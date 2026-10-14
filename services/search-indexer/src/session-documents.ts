@@ -95,7 +95,7 @@ export function buildSessionMessageDocuments(params: {
 }
 
 export function readSessionHistoryItemSeq(item: SessionHistoryItem): number | undefined {
-  const raw = item.__openclaw;
+  const raw = item.__playerOne;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   return positiveInteger((raw as Record<string, unknown>).seq);
 }
@@ -160,7 +160,7 @@ export function chunkText(text: string, maxChars: number): string[] {
 }
 
 function readLocatorMetadata(item: SessionHistoryItem): LocatorMetadata | null {
-  const raw = item.__openclaw;
+  const raw = item.__playerOne;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const metadata = raw as Record<string, unknown>;
   const seq = positiveInteger(metadata.seq);

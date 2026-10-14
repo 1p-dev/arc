@@ -1,4 +1,4 @@
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/account-id";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/account-id";
 import { normalizeAccountId } from "../runtime-api.js";
 import type { CoreConfig, MatrixConfig } from "../types.js";
 import { findMatrixAccountConfig } from "./account-config.js";

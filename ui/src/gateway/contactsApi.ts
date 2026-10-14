@@ -3,7 +3,7 @@
  * contact picture calls of the Contacts page's editor.
  *
  * Thin, like `a2aApi.ts`: each function is one `gateway.request` with the
- * runtime's method name and shape (`runtime/src/gateway/easy-registrations/
+ * runtime's method name and shape (`runtime/src/gateway/player-one-registrations/
  * runtime/contactsGateway.ts`). The Contacts page keeps its own helper for the
  * rest of its larger surface.
  *

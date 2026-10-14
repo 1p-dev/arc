@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { clearRuntimeConfigSnapshot, loadConfig, readConfigFileSnapshot, setRuntimeConfigSnapshot } from "./config.js";
 import { withTempHomeConfig } from "./test-helpers.js";
-import { EasySchema } from "./zod-schema.js";
+import { PlayerOneSchema } from "./zod-schema.js";
 
 describe("config compaction settings", () => {
   it("preserves safeguard compaction values", async () => {
@@ -193,7 +193,7 @@ describe("config compaction settings", () => {
   });
 
   it("rejects report instructions above the bounded operator template limit", () => {
-    const parsed = EasySchema.safeParse({
+    const parsed = PlayerOneSchema.safeParse({
       agents: {
         defaults: {
           compaction: {

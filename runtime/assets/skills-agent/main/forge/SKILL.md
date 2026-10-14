@@ -2,7 +2,7 @@
 name: forge
 description: "The Forge catalogue: a read-only browse and select visualiser in a tab beside the chat where the operator picks a new agent, in gallery or preview mode. It creates nothing; creation happens when you call the agent_forge tool after they confirm. Covers opening it from any chat, the panel_command steer verbs, and matching intent through a verbose forge_templates search. Read alongside agent-router."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F528"
     always: false
 disable-model-invocation: true

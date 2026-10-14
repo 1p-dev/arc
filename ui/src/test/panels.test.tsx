@@ -215,8 +215,8 @@ describe("what the person did with the tabs, told to the agent", () => {
       role: "user",
       content: '[system] The person closed t1 "Draft" (file) in the tabs beside the chat.',
       provenance: { kind: "internal_system" },
-      openclawSystem: { type: "panel-event", severity: "info", forwardToModel: true },
-      __openclaw: { seq },
+      playerOneSystem: { type: "panel-event", severity: "info", forwardToModel: true },
+      __playerOne: { seq },
     };
   }
 
@@ -227,10 +227,10 @@ describe("what the person did with the tabs, told to the agent", () => {
   it("does not split a reply it was steered into", () => {
     const messages = convertToThreadMessages(
       mapRawChatMessages([
-        { role: "user", content: "Build the page", __openclaw: { seq: 1 } },
-        { role: "assistant", content: [{ type: "text", text: "Writing it now." }], __openclaw: { seq: 2 } },
+        { role: "user", content: "Build the page", __playerOne: { seq: 1 } },
+        { role: "assistant", content: [{ type: "text", text: "Writing it now." }], __playerOne: { seq: 2 } },
         panelEvent(3),
-        { role: "assistant", content: [{ type: "text", text: "Done." }], __openclaw: { seq: 4 } },
+        { role: "assistant", content: [{ type: "text", text: "Done." }], __playerOne: { seq: 4 } },
       ]),
     );
     expect(messages.filter((m) => m.role === "assistant")).toHaveLength(1);
@@ -252,14 +252,14 @@ describe("browser controls and the clipboard bridge (the 2026-10-13 review)", ()
     expect(last("id=other")).toMatchObject({ browserLogin: false, active: true });
   });
 
-  it("are given to a page tab on Easy's own site, so a browser-login view opened as a page keeps its controls", () => {
+  it("are given to a page tab on Player One's own site, so a browser-login view opened as a page keeps its controls", () => {
     urlPaneProps.length = 0;
     const own: PanelTab = { id: "t1", kind: "url", title: "Browser", source: { url: "https://gateway.test/v1/browser-login/a/?id=ownpage" }, openedBy: "agent", openedAt: 1 };
     render(<PanelHost panels={api({ tabs: [own], activeTabId: "t1", rev: 1 })} />);
     expect(last("id=ownpage")).toMatchObject({ browserLogin: true, active: true });
   });
 
-  it("are given to a browser tab only on Easy's own site", () => {
+  it("are given to a browser tab only on Player One's own site", () => {
     urlPaneProps.length = 0;
     const own: PanelTab = { id: "t1", kind: "browser", title: "Browser", source: { url: "https://gateway.test/v1/browser-login/a/?id=own" }, openedBy: "agent", openedAt: 1 };
     const foreign: PanelTab = { id: "t2", kind: "browser", title: "Browser", source: { url: "https://attacker.test/v1/browser-login/a/?id=foreign" }, openedBy: "agent", openedAt: 1 };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { resolveInboundSessionProjectId } from "./bindings.js";
 
@@ -12,8 +12,8 @@ import { resolveInboundSessionProjectId } from "./bindings.js";
 const TESTING = "cdb9f4d5-13ee-4c6d-8cd1-33676e4bf37f";
 const OTHER = "f3b4c5b3-fd55-4e0c-804c-e7a1d3c3540f";
 
-function cfg(bindings: unknown[]): EasyConfig {
-  return { bindings } as unknown as EasyConfig;
+function cfg(bindings: unknown[]): PlayerOneConfig {
+  return { bindings } as unknown as PlayerOneConfig;
 }
 
 describe("resolveInboundSessionProjectId", () => {
@@ -118,14 +118,14 @@ describe("resolveInboundSessionProjectId", () => {
 });
 
 describe("CLI-authored bindings", () => {
-  // The CLI is a second door onto the same config: `openclaw agents bind`
+  // The CLI is a second door onto the same config: `1p agents bind`
   // builds bindings directly, bypassing the tool that agents use. It writes the
   // Project explicitly -- defaulting to the default Project rather than leaving
   // the field absent -- so an operator reading the config back can see the
   // field exists and change it without first knowing to look for it.
   it("stamps the default Project when none is given, and honours one that is", async () => {
     const { parseBindingSpecs } = await import("../commands/agents.bindings.js");
-    const config = { agents: { list: [{ id: "bot" }] } } as unknown as EasyConfig;
+    const config = { agents: { list: [{ id: "bot" }] } } as unknown as PlayerOneConfig;
 
     const fallback = parseBindingSpecs({ agentId: "bot", specs: ["telegram"], config });
     expect(fallback.errors).toEqual([]);
@@ -142,7 +142,7 @@ describe("CLI-authored bindings", () => {
     // ...and the value round-trips through the resolver that reads it back.
     expect(
       resolveInboundSessionProjectId({
-        cfg: { bindings: explicit.bindings } as unknown as EasyConfig,
+        cfg: { bindings: explicit.bindings } as unknown as PlayerOneConfig,
         agentId: "bot",
         channel: "telegram",
         accountId: explicit.bindings[0]?.match.accountId,

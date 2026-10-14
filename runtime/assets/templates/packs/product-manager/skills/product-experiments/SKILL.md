@@ -2,7 +2,7 @@
 name: product-experiments
 parent: product-core
 description: "Size the riskiest assumption to the cheapest valid test, then defend the result against the ways experiments lie."
-metadata: {"easy": {"emoji": "🧪", "always": false}}
+metadata: {"player-one": {"emoji": "🧪", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -66,8 +66,8 @@ describe("the fixture's included provider", () => {
   useFixtureCatalogue();
 
   it("is Included for any account, its facts saying so", () => {
-    expect(curatedProviderBillingFacts("easy-fixture-l18")).toEqual({ included: true });
-    expect(accountKindForCredential("easy-fixture-l18", API_KEY)).toBe("included");
-    expect(accountKindForCredential("easy-fixture-l18", undefined)).toBe("included");
+    expect(curatedProviderBillingFacts("player-one-fixture-l18")).toEqual({ included: true });
+    expect(accountKindForCredential("player-one-fixture-l18", API_KEY)).toBe("included");
+    expect(accountKindForCredential("player-one-fixture-l18", undefined)).toBe("included");
   });
 });

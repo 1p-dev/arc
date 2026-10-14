@@ -19,7 +19,7 @@ import type {
   ChannelPlugin,
 } from "../../channels/plugins/types.js";
 import { listChatChannels } from "../../channels/registry.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig, readConfigFileSnapshot } from "../../config/config.js";
 import { getChannelActivity } from "../../infra/channel-activity.js";
 import { formatErrorMessage } from "../../infra/errors.js";
@@ -71,7 +71,7 @@ function channelAccountCheckError(base: { channel: string; accountId: string }):
 
 export async function checkChannelIngress(params: {
   plugin: ChannelPlugin;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   expectation: ChannelIngressExpectation;
 }): Promise<ChannelIngressCheckPayload> {
@@ -209,7 +209,7 @@ function concisePluginError(error: string | undefined): string {
 export async function logoutChannelAccount(params: {
   channelId: ChannelId;
   accountId?: string | null;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   // Narrowed so non-RPC callers (e.g. the in-process logout bridge in
   // server.impl.ts) can pass just the channel-manager surface they have.
   context: Pick<GatewayRequestContext, "stopChannel" | "markChannelLoggedOut">;
@@ -630,7 +630,7 @@ export const channelsHandlers: GatewayRequestHandlers = {
    * the adapter filter block the message passes before any of that.
    *
    * Read-only. The write is an ordinary `config.patch`, so one validated,
-   * leased, hash-checked writer owns `openclaw.json` rather than two.
+   * leased, hash-checked writer owns `1p.json` rather than two.
    */
   "channels.inbound.get": async ({ params, respond }) => {
     if (!validateChannelsInboundGetParams(params)) {

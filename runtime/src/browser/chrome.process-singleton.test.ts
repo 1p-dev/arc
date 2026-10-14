@@ -185,7 +185,7 @@ describe("Chromium ProcessSingleton cleanup", () => {
 // which is what Chromium's children become under a PID 1 that never reaps.
 describe.runIf(process.platform === "linux")("zombie-aware process liveness", () => {
   function fakeProcRoot(entries: Record<number, { state: string; pgrp: number }>): string {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-fake-proc-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-fake-proc-"));
     for (const [pid, entry] of Object.entries(entries)) {
       fs.mkdirSync(path.join(root, pid));
       // Field layout of /proc/<pid>/stat: pid (comm) state ppid pgrp ...

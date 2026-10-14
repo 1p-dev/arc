@@ -70,9 +70,9 @@ async function main() {
     process.exit(1);
   }
 
-  const baseDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-zai-fallback-"));
+  const baseDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-zai-fallback-"));
   const stateDir = path.join(baseDir, "state");
-  const configPath = path.join(baseDir, "openclaw.json");
+  const configPath = path.join(baseDir, "1p.json");
   await fs.mkdir(stateDir, { recursive: true });
 
   const config = {
@@ -92,12 +92,12 @@ async function main() {
   };
   await fs.writeFile(configPath, JSON.stringify(config, null, 2), "utf8");
 
-  const sessionId = process.env.OPENCLAW_ZAI_FALLBACK_SESSION_ID ?? randomUUID();
+  const sessionId = process.env.PLAYER_ONE_ZAI_FALLBACK_SESSION_ID ?? randomUUID();
 
   const baseEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    EASY_CONFIG_PATH: configPath,
-    EASY_STATE_DIR: stateDir,
+    PLAYER_ONE_CONFIG_PATH: configPath,
+    PLAYER_ONE_STATE_DIR: stateDir,
     ZAI_API_KEY: zaiKey,
     Z_AI_API_KEY: "",
   };

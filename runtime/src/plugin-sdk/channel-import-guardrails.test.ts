@@ -392,10 +392,10 @@ describe("channel import guardrails", () => {
   it("keeps bundled extension source files off root and compat plugin-sdk imports", () => {
     for (const file of collectExtensionSourceFiles()) {
       const text = readSource(file);
-      expect(text, `${file} should not import easy/plugin-sdk root`).not.toMatch(
+      expect(text, `${file} should not import player-one/plugin-sdk root`).not.toMatch(
         /["'](?:easy|openclaw)\/plugin-sdk["']/,
       );
-      expect(text, `${file} should not import easy/plugin-sdk/compat`).not.toMatch(
+      expect(text, `${file} should not import player-one/plugin-sdk/compat`).not.toMatch(
         /["'](?:easy|openclaw)\/plugin-sdk\/compat["']/,
       );
     }

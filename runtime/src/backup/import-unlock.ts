@@ -60,8 +60,8 @@ interface ImportUnlock {
   timer: NodeJS.Timeout;
 }
 
-const UNLOCKS = Symbol.for("easy.backup.importUnlocks");
-const LIMITER = Symbol.for("easy.backup.importUnlockLimiter");
+const UNLOCKS = Symbol.for("player-one.backup.importUnlocks");
+const LIMITER = Symbol.for("player-one.backup.importUnlockLimiter");
 
 function unlocks(): Map<string, ImportUnlock> {
   return resolveGlobalMap<string, ImportUnlock>(UNLOCKS);

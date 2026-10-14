@@ -242,7 +242,7 @@ export function appendSystemEntryToTranscript(params: AppendSystemEntryToTranscr
  * stay consistent.
  *
  * Stored as a `role: "user"` message with `internal_system` provenance and the
- * typed `openclawSystem` metadata. Entries reach the model as labelled user-role
+ * typed `playerOneSystem` metadata. Entries reach the model as labelled user-role
  * context in transcript order unless a keyed group explicitly opts into bounded
  * model history; UI visibility and durable storage are independent.
  *
@@ -532,7 +532,7 @@ export function appendModelFitRefusalSystemEntry(params: {
       await ensureSessionTranscriptHeader({
         sessionFile: transcriptPath,
         sessionId,
-        easySessionVersion: entry.easySessionVersion,
+        playerOneSessionVersion: entry.playerOneSessionVersion,
       });
       await prepareTranscriptForSystemEntryAppend(transcriptPath);
       const refusal = params.refusal;

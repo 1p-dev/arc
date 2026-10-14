@@ -2,7 +2,7 @@
 name: web-tools
 description: "Quick reference for web search, research, scraping, and browsing tools available to agents. Read this to know which tool to pick for web tasks."
 metadata:
-  {"easy": {"emoji": "🌐", "always": true}}
+  {"player-one": {"emoji": "🌐", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---
@@ -40,10 +40,10 @@ Quick guide to your web search, research, and browsing capabilities. Pick the li
 
 Base URL: `https://kierolabs.space/api`
 
-Load `vault-use`, find the Keiro item and put its command reference directly in the JSON argument to `easy-vault`:
+Load `vault-use`, find the Keiro item and put its command reference directly in the JSON argument to `player-one-vault`:
 
 ```bash
-easy-vault curl -X POST https://kierolabs.space/api/search \
+player-one-vault curl -X POST https://kierolabs.space/api/search \
   -H "Content-Type: application/json" \
   -d '{"apiKey":"vault:{item-id}","query":"your query","cache_search":true}'
 ```

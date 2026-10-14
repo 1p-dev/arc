@@ -34,7 +34,7 @@
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { easyStatePath } from "../canon/paths.js";
+import { playerOneStatePath } from "../canon/paths.js";
 import { measureProcessTreeMemory } from "../process/process-tree-memory.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
@@ -162,12 +162,12 @@ export type RcloneMemoryWaitNote = {
  * rather than in the database: the condition is "right now there is no room",
  * it clears the moment a pass starts, and a restart clears it honestly. Held on
  * the global for the same reason the sync queue is -- plugin code binds these
- * modules through `easy/plugin-sdk/easy-workspaces`, which the loader evaluates
+ * modules through `player-one/plugin-sdk/player-one-workspaces`, which the loader evaluates
  * in its own graph, and a mount must not be "waiting" in one graph and idle in
  * the other.
  */
 const memoryWaitNotes = resolveGlobalSingleton<Map<string, RcloneMemoryWaitNote>>(
-  Symbol.for("easy.workspaces.rclone-child.memory-waits"),
+  Symbol.for("player-one.workspaces.rclone-child.memory-waits"),
   () => new Map<string, RcloneMemoryWaitNote>(),
 );
 
@@ -327,14 +327,14 @@ export type RcloneChildPaths = {
  * Where a child keeps its config and its bisync state.
  *
  * NEVER a literal path: the state dir is /data/state on a k8s tenant,
- * ~/.easy on host.example.com and something else again on a laptop, so it comes from the
+ * ~/.1p on host.example.com and something else again on a laptop, so it comes from the
  * one resolver. The sidecar kept these on its own PVC subPath, which the
  * gateway container cannot see, so a tenant's first pass in child mode
  * re-baselines (the ordinary, additive first pass of a pair) and every pass
  * after it reuses this workdir.
  */
 export function resolveRcloneChildPaths(env: NodeJS.ProcessEnv = process.env): RcloneChildPaths {
-  const home = env.WORKSPACE_SYNC_RCLONE_HOME?.trim() || easyStatePath("rclone");
+  const home = env.WORKSPACE_SYNC_RCLONE_HOME?.trim() || playerOneStatePath("rclone");
   const cacheDir = env.WORKSPACE_SYNC_RCLONE_CACHE_DIR?.trim() || path.join(home, ".cache", "rclone");
   return {
     configPath: env.RCLONE_CONFIG?.trim() || path.join(home, "rclone.conf"),
@@ -382,7 +382,7 @@ type LiveChild = {
 };
 
 const liveChildren = resolveGlobalSingleton<Map<string, LiveChild>>(
-  Symbol.for("easy.workspaces.rclone-child.live"),
+  Symbol.for("player-one.workspaces.rclone-child.live"),
   () => new Map<string, LiveChild>(),
 );
 

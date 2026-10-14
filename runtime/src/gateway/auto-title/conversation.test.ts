@@ -108,7 +108,7 @@ describe("toAutoTitleMessage", () => {
       toAutoTitleMessage({
         role: "user",
         content: "[system] Model fell back.",
-        openclawSystem: { type: "model-fallback" },
+        playerOneSystem: { type: "model-fallback" },
       }),
     ).toBeUndefined();
     expect(

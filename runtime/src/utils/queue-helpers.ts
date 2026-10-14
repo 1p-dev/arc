@@ -107,7 +107,7 @@ export function applyQueueDropPolicy<T>(params: {
 }
 
 export function waitForQueueDebounce(queue: { debounceMs: number; lastEnqueuedAt: number }): Promise<void> {
-  if (process.env.EASY_TEST_FAST === "1") {
+  if (process.env.PLAYER_ONE_TEST_FAST === "1") {
     return Promise.resolve();
   }
   const debounceMs = Math.max(0, queue.debounceMs);

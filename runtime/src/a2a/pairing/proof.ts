@@ -56,10 +56,10 @@ import { normalizeA2aPairingSecret } from "../pairing-code.js";
  * NO VERSION IN IT, deliberately. The wire version is a field of the
  * transcript, and a version here as well would bind it twice.
  */
-const PROOF_KEY_LABEL = "easy-a2a-pair-proof-key";
+const PROOF_KEY_LABEL = "player-one-a2a-pair-proof-key";
 
 /** First field of every transcript, so a MAC from this scheme is no other's. */
-const PROOF_TRANSCRIPT_LABEL = "easy-a2a-pair-proof-transcript";
+const PROOF_TRANSCRIPT_LABEL = "player-one-a2a-pair-proof-transcript";
 
 /** An Ed25519 public key, raw. */
 const IDENTITY_KEY_BYTES = 32;

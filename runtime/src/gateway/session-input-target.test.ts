@@ -29,11 +29,11 @@ describe("session input target creation", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "session-input-target-"));
     stateDir = path.join(root, "state");
     storePath = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
-    previousStateDir = process.env.EASY_STATE_DIR;
-    process.env.EASY_STATE_DIR = stateDir;
+    previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
     clearConfigCache();
     setSessionsDbPathForTests(path.join(root, "sessions.db"));
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
   });
 
   afterEach(() => {
@@ -42,9 +42,9 @@ describe("session input target creation", () => {
     closeSessionsDb();
     setSessionsDbPathForTests(null);
     if (previousStateDir === undefined) {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
-      process.env.EASY_STATE_DIR = previousStateDir;
+      process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
     }
     clearConfigCache();
     fs.rmSync(root, { recursive: true, force: true });
@@ -75,14 +75,14 @@ describe("session input target creation", () => {
     const entry = SessionStore.get(storePath, SESSION_KEY);
     const header = JSON.parse(fs.readFileSync(transcriptPath(first.sessionId), "utf8").split("\n")[0] ?? "{}") as {
       id?: string;
-      easySessionVersion?: number;
+      playerOneSessionVersion?: number;
     };
 
     expect(retry).toEqual(first);
     expect(first.sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(entry?.sessionId).toBe(first.sessionId);
-    expect(entry?.easySessionVersion).toBe(1);
-    expect(header).toMatchObject({ id: first.sessionId, easySessionVersion: 1 });
+    expect(entry?.playerOneSessionVersion).toBe(1);
+    expect(header).toMatchObject({ id: first.sessionId, playerOneSessionVersion: 1 });
     expect(getChat(SESSION_KEY)?.sessionId).toBe(first.sessionId);
   });
 
@@ -141,7 +141,7 @@ describe("session input target creation", () => {
     await recordExternalUserActivity({ sessionKey: SESSION_KEY, agentId: "main" });
     await SessionStore.upsert(storePath, SESSION_KEY, {
       sessionId,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
       updatedAt: Date.now(),
     });
     const snapshot = captureChatTrashProof({

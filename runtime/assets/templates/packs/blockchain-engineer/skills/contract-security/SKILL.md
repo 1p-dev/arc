@@ -2,7 +2,7 @@
 name: contract-security
 parent: solidity-core
 description: "Audit field craft: the bug classes draining funds in 2025, why fuzzers miss them, severity calibration, and PoC discipline."
-metadata: {"easy": {"emoji": "🛡️", "always": false}}
+metadata: {"player-one": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

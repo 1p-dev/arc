@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { dispatchInboundMessage, withReplyDispatcher } from "./dispatch.js";
 import type { ReplyDispatcher } from "./reply/reply-dispatcher.js";
 import { buildTestCtx } from "./reply/test-ctx.js";
@@ -81,7 +81,7 @@ describe("withReplyDispatcher", () => {
 
     await dispatchInboundMessage({
       ctx: buildTestCtx(),
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       dispatcher,
       replyResolver: async () => ({ text: "ok" }),
     });

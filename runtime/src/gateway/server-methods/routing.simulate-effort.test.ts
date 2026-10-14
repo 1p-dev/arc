@@ -28,8 +28,8 @@ type RespondCall = [boolean, unknown?, unknown?];
 type EffortRow = { model: string; level: string; source: string; ruleId?: string; requested?: string };
 type Payload = { route: { primary: { provider: string; model: string }; fallbacks: string[] }; effort: EffortRow[] };
 
-const A = "easy-dev-fake/echo-32k";
-const B = "easy-dev-fake/echo-64k";
+const A = "player-one-dev-fake/echo-32k";
+const B = "player-one-dev-fake/echo-64k";
 
 function catalogueOf(refs: string[]) {
   return refs.map((ref) => {

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import { resolveMattermostAccount } from "./accounts.js";
 import { createMattermostClient, fetchMattermostUser, normalizeMattermostBaseUrl } from "./client.js";
 
@@ -42,7 +42,7 @@ export function parseMattermostApiStatus(err: unknown): number | undefined {
 
 export async function resolveMattermostOpaqueTarget(params: {
   input: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   accountId?: string | null;
   token?: string;
   baseUrl?: string;

@@ -23,7 +23,7 @@ vi.mock("./session-project-workspace.js", () => ({
 /**
  * #615: a file written by a project session left its project.
  *
- * The agent asked exec to write into `~/.openclaw/workspaces/main` -- its own
+ * The agent asked exec to write into `~/.1p/workspaces/main` -- its own
  * workspace -- while its session belonged to a project, and the absolute path
  * in the result read as unremarkable. exec had no notion of a project: its
  * working directory came from `params.workdir || defaults.cwd || process.cwd()`.

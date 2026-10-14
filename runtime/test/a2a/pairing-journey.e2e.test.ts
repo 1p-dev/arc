@@ -66,7 +66,7 @@ import {
 } from "../../src/a2a/pairing-code.js";
 import { publicKeyRawBase64UrlFromPem } from "../../src/infra/device-identity.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
-import type { EasyInstance } from "./easy-instance.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 import { HARNESS_RESPONSES_MODEL, waitForResponsiveInstance } from "./harness-provider.js";
 import {
   exchangeBySend,
@@ -147,7 +147,7 @@ async function messageCrosses(tag: string): Promise<void> {
 }
 
 /** The a2a agents in an instance's roster: what "imported" finally means to a person. */
-async function importedRosterIds(instance: EasyInstance): Promise<string[]> {
+async function importedRosterIds(instance: PlayerOneInstance): Promise<string[]> {
   const roster = await instance.rpc<Roster>("agents.list", {});
   return roster.agents.filter((agent) => agent.executionKind === "a2a").map((agent) => agent.id);
 }
@@ -235,9 +235,9 @@ async function startForgedOwner(): Promise<ForgedOwner> {
 
 const PROOF_COLUMNS = ["requester_proof", "owner_proof"] as const;
 
-function pairingTable(instance: EasyInstance): { columns: string[]; rows: number } {
+function pairingTable(instance: PlayerOneInstance): { columns: string[]; rows: number } {
   const { DatabaseSync } = requireNodeSqlite();
-  const db = new DatabaseSync(path.join(instance.stateDir, "easy.db"), { readOnly: true });
+  const db = new DatabaseSync(path.join(instance.stateDir, "1p.db"), { readOnly: true });
   try {
     const columns = (db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>).map(
       (column) => column.name,
@@ -250,9 +250,9 @@ function pairingTable(instance: EasyInstance): { columns: string[]; rows: number
 }
 
 /** Back to the shape a wire 3 build left: no proof columns, whatever rows are there kept. */
-function rewindToWire3Shape(instance: EasyInstance): void {
+function rewindToWire3Shape(instance: PlayerOneInstance): void {
   const { DatabaseSync } = requireNodeSqlite();
-  const db = new DatabaseSync(path.join(instance.stateDir, "easy.db"));
+  const db = new DatabaseSync(path.join(instance.stateDir, "1p.db"));
   try {
     for (const column of PROOF_COLUMNS) {
       db.exec(`ALTER TABLE a2a_pairing_requests DROP COLUMN ${column}`);

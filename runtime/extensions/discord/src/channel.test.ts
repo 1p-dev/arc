@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PluginRuntime } from "../../../src/plugins/runtime/types.js";
 import { createStartAccountContext } from "../../../test/helpers/extensions/start-account-context.js";
 import type { ResolvedDiscordAccount } from "./accounts.js";
-import type { EasyConfig } from "./runtime-api.js";
+import type { PlayerOneConfig } from "./runtime-api.js";
 let discordPlugin: typeof import("./channel.js").discordPlugin;
 let setDiscordRuntime: typeof import("./runtime.js").setDiscordRuntime;
 
@@ -34,7 +34,7 @@ vi.mock("./audit.js", async (importOriginal) => {
   };
 });
 
-function createCfg(): EasyConfig {
+function createCfg(): PlayerOneConfig {
   return {
     channels: {
       discord: {
@@ -42,14 +42,14 @@ function createCfg(): EasyConfig {
         token: "discord-token",
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
-function resolveAccount(cfg: EasyConfig): ResolvedDiscordAccount {
+function resolveAccount(cfg: PlayerOneConfig): ResolvedDiscordAccount {
   return discordPlugin.config.resolveAccount(cfg, "default") as ResolvedDiscordAccount;
 }
 
-function startDiscordAccount(cfg: EasyConfig) {
+function startDiscordAccount(cfg: PlayerOneConfig) {
   return discordPlugin.gateway!.startAccount!(
     createStartAccountContext({
       account: resolveAccount(cfg),
@@ -90,7 +90,7 @@ describe("discordPlugin outbound", () => {
     });
 
     const result = await discordPlugin.outbound!.sendMedia!({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       to: "channel:123",
       text: "hi",
       mediaUrl: "/tmp/image.png",
@@ -120,7 +120,7 @@ describe("discordPlugin outbound", () => {
     installDiscordRuntime({ sendComponentMessage, sendMessageDiscord });
 
     const result = await discordPlugin.outbound!.sendPayload!({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       to: "user:1100000000000000001",
       text: "",
       payload: {
@@ -167,7 +167,7 @@ describe("discordPlugin outbound", () => {
     installDiscordRuntime({ sendComponentMessage, sendMessageDiscord });
 
     const result = await discordPlugin.outbound!.sendPayload!({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       to: "channel:123",
       text: "",
       payload: { text: "Pick one", interactive: { blocks: [{ type: "buttons", buttons: [] }] } },
@@ -274,7 +274,7 @@ describe("discordPlugin security", () => {
           dm: { policy: "allowlist", allowFrom: ["  discord:<@!123456789>  "] },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveDmPolicy({
       cfg,
@@ -311,7 +311,7 @@ describe("discordPlugin groups", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(
       discordPlugin.groups?.resolveRequireMention?.({

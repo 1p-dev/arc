@@ -39,7 +39,7 @@ export function guardSessionManager(
     agentId?: string;
     sessionKey?: string;
     clientMessageId?: string;
-    /** A card press: persisted on the user message as `uiResponse`, read on the wire as `__openclaw.uiResponse`. */
+    /** A card press: persisted on the user message as `uiResponse`, read on the wire as `__playerOne.uiResponse`. */
     uiResponse?: UiResponseStamp;
     replyToMessage?: boolean;
     inputProvenance?: InputProvenance;

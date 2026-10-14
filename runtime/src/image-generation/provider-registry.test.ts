@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
 
-const { loadEasyPluginsMock } = vi.hoisted(() => ({
-  loadEasyPluginsMock: vi.fn(() => createEmptyPluginRegistry()),
+const { loadPlayerOnePluginsMock } = vi.hoisted(() => ({
+  loadPlayerOnePluginsMock: vi.fn(() => createEmptyPluginRegistry()),
 }));
 
 vi.mock("../plugins/loader.js", () => ({
-  loadEasyPlugins: loadEasyPluginsMock,
+  loadPlayerOnePlugins: loadPlayerOnePluginsMock,
 }));
 
 let getImageGenerationProvider: typeof import("./provider-registry.js").getImageGenerationProvider;
@@ -16,8 +16,8 @@ let listImageGenerationProviders: typeof import("./provider-registry.js").listIm
 
 describe("image-generation provider registry", () => {
   afterEach(() => {
-    loadEasyPluginsMock.mockReset();
-    loadEasyPluginsMock.mockReturnValue(createEmptyPluginRegistry());
+    loadPlayerOnePluginsMock.mockReset();
+    loadPlayerOnePluginsMock.mockReturnValue(createEmptyPluginRegistry());
     resetPluginRuntimeStateForTest();
   });
 
@@ -32,7 +32,7 @@ describe("image-generation provider registry", () => {
         .map((provider) => provider.id)
         .toSorted(),
     ).toEqual(["fal", "google", "openai", "openai-codex", "openrouter", "xai"]);
-    expect(loadEasyPluginsMock).not.toHaveBeenCalled();
+    expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
   });
 
   it("synthesizes a generic provider only for OpenAI-compatible custom connections", () => {
@@ -49,7 +49,7 @@ describe("image-generation provider registry", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     // A built-in still wins by id.
     expect(getImageGenerationProvider("openai", cfg)?.id).toBe("openai");
     // OpenAI-compatible custom connection -> generic adapter.
@@ -89,7 +89,7 @@ describe("image-generation provider registry", () => {
     const provider = getImageGenerationProvider("custom-image");
 
     expect(provider?.id).toBe("custom-image");
-    expect(loadEasyPluginsMock).not.toHaveBeenCalled();
+    expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
   });
 
   it("ignores prototype-like provider ids and aliases", () => {

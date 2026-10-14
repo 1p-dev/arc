@@ -3,7 +3,7 @@ import path from "node:path";
 import { Type } from "@sinclair/typebox";
 import Ajv from "ajv";
 import { createManagedTempDir, formatXHighModelHint, normalizeThinkLevel, supportsXHighThinking } from "../api.js";
-import type { EasyPluginApi } from "../api.js";
+import type { PlayerOnePluginApi } from "../api.js";
 
 const AjvCtor = Ajv as unknown as typeof import("ajv").default;
 
@@ -41,12 +41,12 @@ type PluginCfg = {
 
 const INVALID_THINKING_LEVELS_HINT = "off, minimal, low, medium, high, adaptive, and xhigh where supported";
 
-export function createLlmTaskTool(api: EasyPluginApi) {
+export function createLlmTaskTool(api: PlayerOnePluginApi) {
   return {
     name: "llm-task",
     label: "LLM Task",
     description:
-      "Run a generic JSON-only LLM task and return schema-validated JSON. Designed for orchestration from Lobster workflows via openclaw.invoke.",
+      "Run a generic JSON-only LLM task and return schema-validated JSON. Designed for orchestration from Lobster workflows via player-one.invoke.",
     parameters: Type.Object({
       prompt: Type.String({ description: "Task instruction for the LLM." }),
       input: Type.Optional(Type.Unknown({ description: "Optional input payload for the task." })),

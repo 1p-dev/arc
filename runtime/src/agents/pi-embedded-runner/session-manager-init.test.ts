@@ -3,13 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it } from "vitest";
-import { createEasySessionTranscriptHeader } from "../../config/sessions/transcript-header.js";
-import { CURRENT_EASY_SESSION_VERSION } from "../../config/sessions/types.js";
+import { createPlayerOneSessionTranscriptHeader } from "../../config/sessions/transcript-header.js";
+import { CURRENT_PLAYER_ONE_SESSION_VERSION } from "../../config/sessions/types.js";
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
 import { flushSessionManagerWithoutAssistant, prepareSessionManagerForRun } from "./session-manager-init.js";
 
 describe("prepareSessionManagerForRun session metadata", () => {
-  it("stamps the Easy session version on a newly created transcript header", async () => {
+  it("stamps the Player One session version on a newly created transcript header", async () => {
     const header: Record<string, unknown> = { type: "session", id: "temporary", cwd: "/old" };
     const sessionManager = {
       sessionId: "temporary",
@@ -23,13 +23,13 @@ describe("prepareSessionManagerForRun session metadata", () => {
       hadSessionFile: false,
       sessionId: "new-session",
       cwd: "/workspace",
-      easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+      playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
     });
 
     expect(header).toMatchObject({
       id: "new-session",
       cwd: "/workspace",
-      easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+      playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
     });
     // A double without pi's private writer (here, or a pinned-pi change) must
     // degrade to pi's own deferred first flush, never throw at run start.
@@ -52,7 +52,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
       cwd: "/workspace",
     });
 
-    expect(header.easySessionVersion).toBeUndefined();
+    expect(header.playerOneSessionVersion).toBeUndefined();
   });
 
   it("does not upgrade a legacy row merely because its transcript is missing", async () => {
@@ -71,7 +71,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
       cwd: "/workspace",
     });
 
-    expect(header.easySessionVersion).toBeUndefined();
+    expect(header.playerOneSessionVersion).toBeUndefined();
   });
 
   it("reconciles a zero-byte transcript header with authoritative session metadata", async () => {
@@ -95,7 +95,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
         hadSessionFile: true,
         sessionId: "authoritative-session",
         cwd: "/workspace",
-        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+        playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       });
     } finally {
       await fs.rm(dir, { recursive: true, force: true });
@@ -104,7 +104,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
     expect(header).toMatchObject({
       id: "authoritative-session",
       cwd: "/workspace",
-      easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+      playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
     });
     expect(sessionManager.sessionId).toBe("authoritative-session");
     expect(sessionManager.flushed).toBe(false);
@@ -120,7 +120,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
     await fs.writeFile(
       sessionFile,
       `${JSON.stringify(
-        createEasySessionTranscriptHeader({
+        createPlayerOneSessionTranscriptHeader({
           sessionId,
           cwd: dir,
           timestamp: "2026-07-20T00:00:00.000Z",
@@ -137,7 +137,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
         hadSessionFile: true,
         sessionId,
         cwd: dir,
-        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+        playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       });
 
       sessionManager.appendMessage({
@@ -197,7 +197,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
     await fs.writeFile(
       sessionFile,
       `${JSON.stringify(
-        createEasySessionTranscriptHeader({
+        createPlayerOneSessionTranscriptHeader({
           sessionId,
           cwd: dir,
           timestamp: "2026-07-20T00:00:00.000Z",
@@ -223,7 +223,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
         hadSessionFile: true,
         sessionId,
         cwd: dir,
-        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+        playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       });
       expect(sessionManager.getEntries().some((entry) => entry.id === firstMessageId)).toBe(true);
 
@@ -277,7 +277,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
         hadSessionFile: false,
         sessionId: "fresh-session",
         cwd: dir,
-        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+        playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       });
 
       // The whole point: the transcript exists BEFORE any message, so a reader
@@ -292,7 +292,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
         type: "session",
         id: "fresh-session",
         cwd: dir,
-        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+        playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       });
       expect((sessionManager as unknown as { flushed: boolean }).flushed).toBe(true);
     } finally {
@@ -312,7 +312,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
         hadSessionFile: false,
         sessionId: "fresh-session",
         cwd: dir,
-        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+        playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       });
 
       const userMessageId = sessionManager.appendMessage({
@@ -348,7 +348,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
         hadSessionFile: false,
         sessionId: "fresh-session",
         cwd: dir,
-        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+        playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       });
       sessionManager.appendMessage({ role: "user", content: "first message", timestamp: 1 });
       const assistantMessageId = sessionManager.appendMessage({

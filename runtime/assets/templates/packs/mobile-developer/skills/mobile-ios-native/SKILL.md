@@ -2,7 +2,7 @@
 name: mobile-ios-native
 parent: mobile-core
 description: "iOS-native field notes the docs bury: @Observable/@State init traps, UIViewRepresentable lifetime, the privacy-manifest signature wall, and the signing order that loses days."
-metadata: {"easy": {"emoji": "🍎", "always": false}}
+metadata: {"player-one": {"emoji": "🍎", "always": false}}
 disable-model-invocation: true
 ---
 

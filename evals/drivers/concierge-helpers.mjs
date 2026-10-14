@@ -6,7 +6,7 @@
 // See platform-tests/.env.test.example for the keys. Run a harness with, e.g.:
 //   node evals/drivers/concierge-e2e.mjs
 //
-// Pattern mirrors evals/drivers/e2e-helpers.mjs (easy-test context + SSH).
+// Pattern mirrors evals/drivers/e2e-helpers.mjs (player-one-test context + SSH).
 
 import { config as dotenvConfig } from "dotenv";
 import { resolve, dirname } from "node:path";
@@ -53,11 +53,11 @@ export function requireEnv(keys = ["BREVO_KEY", "TEST_WORKSPACE_ID", "TEST_IMAP_
 }
 
 export async function openContext() {
-  const { createTestContext } = await import("easy-test");
+  const { createTestContext } = await import("player-one-test");
   return createTestContext({ connectSsh: true });
 }
 export async function closeContext(ctx) {
-  const { teardownTestContext } = await import("easy-test");
+  const { teardownTestContext } = await import("player-one-test");
   try { await teardownTestContext(ctx); } catch { /* ws may have dropped (e.g. after a restart test) */ }
 }
 

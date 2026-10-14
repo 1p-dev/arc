@@ -38,8 +38,8 @@ import { setModelIgnored, writeRoutingTable } from "../routing/store.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "../test-helpers/model-fallback-config-fixture.js";
 import { captureDecisions } from "./decisions.js";
 
-const PRIMARY = "easy-test-harness/alpha";
-const FALLBACK = "easy-test-harness/beta";
+const PRIMARY = "player-one-test-harness/alpha";
+const FALLBACK = "player-one-test-harness/beta";
 
 function arrange() {
   const cfg = makeModelFallbackCfg({
@@ -132,7 +132,7 @@ describe("combination: fallback flow + the reported story (#496 family)", () => 
   it("A2: a flagged-unavailable primary is dropped BROKEN, and rejoins only at the back", async () => {
     const cfg = arrange();
     // The automatic flag: a past dispatch said model_not_found.
-    markRouteModelUnavailable("easy-test-harness", "alpha");
+    markRouteModelUnavailable("player-one-test-harness", "alpha");
 
     const { route, attempted, served, servedModel } = await driveCompiledRoute(cfg);
 
@@ -223,8 +223,8 @@ describe("combination: route changes propagate to the next turn (group B)", () =
 });
 
 describe("combination: availability-state mixes with fallback (group C)", () => {
-  const EXPLICIT = "easy-test-harness/sol-like";
-  const DEFAULT = "easy-test-harness/opus-like";
+  const EXPLICIT = "player-one-test-harness/sol-like";
+  const DEFAULT = "player-one-test-harness/opus-like";
   const EXPLICIT_WINDOW = 372_000; // the live codex-surface figure from the sol->opus case
 
   afterEach(() => {
@@ -248,7 +248,7 @@ describe("combination: availability-state mixes with fallback (group C)", () => 
     const attempted: string[] = [];
     const outcome = await runWithModelFallback<string>({
       cfg,
-      provider: "easy-test-harness",
+      provider: "player-one-test-harness",
       model: "sol-like",
       sessionInputTokens: projected,
       getProjectedInputTokens: () => projected,
@@ -283,7 +283,7 @@ describe("combination: availability-state mixes with fallback (group C)", () => 
       tokens: projected,
       // Counted inside the primary's own family: real evidence about this
       // tokenizer, so the tight margin is entitled to act on it.
-      measuredOn: { provider: "easy-test-harness", model: "sol-like-sibling" },
+      measuredOn: { provider: "player-one-test-harness", model: "sol-like-sibling" },
     });
 
     expect(attempted).toEqual([DEFAULT]);
@@ -338,7 +338,7 @@ describe("combination B3: the compiled route and the choosing surface AGREE (rul
     setModelIgnored(PRIMARY, true);
 
     const route = resolveRoute({ cfg, context: {} });
-    const annotation = collectModelAvailabilityAnnotations()("easy-test-harness", "alpha");
+    const annotation = collectModelAvailabilityAnnotations()("player-one-test-harness", "alpha");
 
     // The annotation side: the choosing surface tells the operator this is
     // THEIR decision, not an outage.
@@ -354,10 +354,10 @@ describe("combination B3: the compiled route and the choosing surface AGREE (rul
 
   it("an automatic flag: annotated as automatic, and allowed at the BACK only", async () => {
     const cfg = arrange();
-    markRouteModelUnavailable("easy-test-harness", "alpha");
+    markRouteModelUnavailable("player-one-test-harness", "alpha");
 
     const route = resolveRoute({ cfg, context: {} });
-    const annotation = collectModelAvailabilityAnnotations()("easy-test-harness", "alpha");
+    const annotation = collectModelAvailabilityAnnotations()("player-one-test-harness", "alpha");
 
     expect(annotation?.reason, "annotation side diverged from the compile").toBe("model_unavailable");
     expect(annotation?.source).toBe("automatic");
@@ -391,8 +391,8 @@ describe("combination B3: the compiled route and the choosing surface AGREE (rul
  * that the whole flow carries it.
  */
 describe("combination: the success record explains the displacement (#497)", () => {
-  const REQUESTED = "easy-test-harness/req";
-  const OTHER = "easy-test-harness/other";
+  const REQUESTED = "player-one-test-harness/req";
+  const OTHER = "player-one-test-harness/other";
 
   afterEach(() => {
     MODEL_CONTEXT_TOKEN_CACHE.delete(REQUESTED);
@@ -411,7 +411,7 @@ describe("combination: the success record explains the displacement (#497)", () 
     try {
       const outcome = await runWithModelFallback<string>({
         cfg: params.cfg,
-        provider: "easy-test-harness",
+        provider: "player-one-test-harness",
         model: "req",
         sessionInputTokens: params.projected,
         getProjectedInputTokens: params.getProjected ?? (() => params.projected),
@@ -442,7 +442,7 @@ describe("combination: the success record explains the displacement (#497)", () 
       projected: 360_000,
       measurement: {
         tokens: 360_000,
-        measuredOn: { provider: "easy-test-harness", model: "req-sibling" },
+        measuredOn: { provider: "player-one-test-harness", model: "req-sibling" },
       },
       run: async () => "served",
     });

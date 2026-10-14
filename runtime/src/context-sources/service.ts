@@ -11,7 +11,7 @@
  */
 
 import { agentHasLocalResourcePrincipal, isAgentJailed } from "../agents/policy/local-resource-principal.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { emitContextConnectionsUpdated } from "../infra/domain-events/publishers.js";
 import {
   ContextProjectRelation,
@@ -83,7 +83,7 @@ export type ContextSource = {
 };
 
 /** Resolve the durable Fold project identity from its first-class column.
- * Legacy config remains a read-only fallback for rows created before easy.db
+ * Legacy config remains a read-only fallback for rows created before 1p.db
  * gained the dedicated identity fields. */
 export function sourceFoldProjectId(source: { config: unknown; foldProjectId?: unknown }): string | null {
   const firstClass = typeof source.foldProjectId === "string" ? source.foldProjectId.trim() : "";
@@ -169,7 +169,7 @@ export async function resolveFoldEndpoints(): Promise<FoldEndpoint[]> {
 /**
  * One per-source Fold client cache for the process, not one per module scope.
  *
- * Plugin code reaches this module through `easy/plugin-sdk/easy-context-sources`,
+ * Plugin code reaches this module through `player-one/plugin-sdk/player-one-context-sources`,
  * which the plugin loader evaluates in its own graph, while the runtime's own
  * callers import it directly. The cache is invalidated by
  * `clearFoldSourceClientCache` when a source's credential or endpoint changes;
@@ -179,7 +179,7 @@ export async function resolveFoldEndpoints(): Promise<FoldEndpoint[]> {
  * wrong", which is the opposite of what happened.
  */
 const _clientCache = resolveGlobalSingleton(
-  Symbol.for("easy.context-sources.fold-client-cache"),
+  Symbol.for("player-one.context-sources.fold-client-cache"),
   () => new Map<string, FoldClient>(),
 );
 
@@ -238,13 +238,13 @@ export function clearFoldSourceClientCache(sourceId: string): void {
 // ---------------------------------------------------------------------------
 
 /**
- * The legacy-import guard: the one-shot copy of a pre-easy.db `context_sources`
+ * The legacy-import guard: the one-shot copy of a pre-1p.db `context_sources`
  * table. Held on the process for the same reason -- two graphs would each run
  * the import once, and the second pass would re-insert rows the first already
  * moved.
  */
 const legacyImportState = resolveGlobalSingleton<{ db: ReturnType<typeof getDb> | null }>(
-  Symbol.for("easy.context-sources.legacy-import-guard"),
+  Symbol.for("player-one.context-sources.legacy-import-guard"),
   () => ({ db: null }),
 );
 
@@ -313,7 +313,7 @@ function legacyResourceSourceIds(db: ReturnType<typeof getDb>, sources: readonly
 }
 
 /**
- * One-time cutover from the plugin database to runtime-owned easy.db.
+ * One-time cutover from the plugin database to runtime-owned 1p.db.
  *
  * Legacy defaults were agent-wide. Preserve their useful intent without
  * retaining that unsafe runtime shape by copying each selected source to every
@@ -432,7 +432,7 @@ export type DeletedAgentLegacyContextCleanup = ReturnType<typeof repairLegacyOrp
 
 /**
  * Retire a deleted agent's legacy defaults after its central project
- * membership has been removed. Repairing Easy's imported Default edge comes
+ * membership has been removed. Repairing Player One's imported Default edge comes
  * first; if that fails, the legacy rows remain as evidence for the boot retry.
  */
 export function cleanupDeletedAgentLegacyContextDefaults(agentId: string): DeletedAgentLegacyContextCleanup {

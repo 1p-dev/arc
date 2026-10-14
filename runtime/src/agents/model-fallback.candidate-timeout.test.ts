@@ -6,7 +6,7 @@ import { makeModelFallbackCfg } from "./test-helpers/model-fallback-config-fixtu
 // provider can't burn the full inner timeout and stack into 10+ minute latency.
 // The primary candidate is never bounded here.
 
-const ENV = "EASY_FALLBACK_CANDIDATE_TIMEOUT_MS";
+const ENV = "PLAYER_ONE_FALLBACK_CANDIDATE_TIMEOUT_MS";
 
 afterEach(() => {
   delete process.env[ENV];

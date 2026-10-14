@@ -3,7 +3,7 @@ name: fold-api-write
 parent: fold-api
 description: "Write knowledge back into a Fold project over HTTP: save an agent memory (a decision, spec, post-mortem, or session note), update it, or delete one. Use when an agent wants to persist what it learned so future sessions can find it, or when correcting/removing a memory it owns. Trigger on 'save this to fold', 'write a fold memory', 'remember this in fold', 'record this decision in fold', 'update a fold memory', 'delete a fold memory'."
 metadata:
-  easy:
+  player-one:
     emoji: "✍️"
 tier: deferred
 tags: [fold, api, write, memory, persist]
@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 # Fold API: writing memories
 
-For every protected example below, prefix `curl` with `easy-vault` and replace `Bearer $FOLD_TOKEN` with the literal `Bearer vault:{item-id}` reference described by `fold-api`.
+For every protected example below, prefix `curl` with `player-one-vault` and replace `Bearer $FOLD_TOKEN` with the literal `Bearer vault:{item-id}` reference described by `fold-api`.
 
 You write to capture **why** and **what was decided**, the things that aren't recoverable from the code itself: an architectural decision, a spec, a gotcha, a session summary. These become `source: agent` memories. Future searches surface them alongside the indexed code, so write them the way you'd want to find them.
 
@@ -70,4 +70,4 @@ Don't re-save what Fold already indexes from the source: the code structure, wha
 
 If this project indexes a real repo, committed files get indexed automatically. Your agent memories are additive on top, they don't replace file indexing, and you don't need to write a memory for something that's already in a tracked file. Reserve writes for the genuinely non-obvious.
 
-> Player One's own per-agent memory (Engram / the Search-Work-Save loop) is a separate system from writing into a Fold *project*. Use Fold writes when you specifically want a note to live alongside an indexed codebase that `context_search` and other agents can retrieve. See `easy-memory-search` for the agent's own memory.
+> Player One's own per-agent memory (Engram / the Search-Work-Save loop) is a separate system from writing into a Fold *project*. Use Fold writes when you specifically want a note to live alongside an indexed codebase that `context_search` and other agents can retrieve. See `player-one-memory-search` for the agent's own memory.

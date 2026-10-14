@@ -2,7 +2,7 @@
 name: cos-planning
 parent: cos-core
 description: "Run the planning cycle: grade last period on the right scale, cut to 3–5 objectives, surface the cross-team dependencies that kill plans, and decide narrow on one-way doors only."
-metadata: {"easy": {"emoji": "🗺️", "always": false}}
+metadata: {"player-one": {"emoji": "🗺️", "always": false}}
 disable-model-invocation: true
 ---
 

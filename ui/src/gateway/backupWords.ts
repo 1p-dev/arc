@@ -26,7 +26,7 @@ import {
 /** A failed backup's short reason in a list row; the full message is behind Details. */
 export const EXPORT_FAILURE_WORDS: Record<ExportFailureCode, string> = {
   credentialShaped: "A file looked like it held a password or key. Back up with secrets, or remove the file.",
-  interrupted: "Easy restarted before the backup finished. Start it again.",
+  interrupted: "Player One restarted before the backup finished. Start it again.",
   notDownloadedInTime: "The parts were not downloaded in time, so the backup stopped. Start it again and keep the page open.",
   failed: "The backup stopped before it finished. Start it again.",
 };
@@ -48,14 +48,14 @@ export const PASSPHRASE_REFUSAL_WORDS: Record<PassphraseRefusalCode, string> = {
 
 /** Why `backup.import.unlock` refused, in plain words. */
 export const UNLOCK_REFUSAL_WORDS: Record<UnlockRefusalCode, string> = {
-  invalid_request: "Easy couldn't check the passphrase. Start the restore again.",
+  invalid_request: "Player One couldn't check the passphrase. Start the restore again.",
   passphrase_required: "Enter the backup's passphrase.",
   wrong_passphrase: "That passphrase is wrong. Try again.",
   too_many_attempts: "Too many wrong passphrases for this backup. Wait 15 minutes, then try again.",
   not_encrypted: "This backup isn't encrypted, so it needs no passphrase.",
   no_part: "There's no part of this backup here yet to check the passphrase against. Add the parts first.",
   integrity: "A part of this backup is damaged, so the passphrase can't be checked. Download that part again.",
-  unsupported: "This backup is encrypted in a way this version of Easy can't open. Update Easy, then try again.",
+  unsupported: "This backup is encrypted in a way this version of Player One can't open. Update Player One, then try again.",
 };
 
 /** Why a move or pull cannot go ahead, in plain words. Exhaustive over the contract's refusals. */
@@ -68,7 +68,7 @@ export const MOVE_REFUSAL_WORDS: Record<MoveRefusal, string> = {
   unreachable: "Can't reach the old instance. Check it is running and online, then try again.",
   no_public_address: "The old instance has no public address, so it can't send a move. Download the backup there instead.",
   part_too_large: "Part of this backup is too large to move. Download the backup instead.",
-  too_new: "This backup is from a newer version of Easy. Update this instance first.",
+  too_new: "This backup is from a newer version of Player One. Update this instance first.",
 };
 
 /** What stops a restore, in plain words. Exhaustive over the contract's blockers. */
@@ -78,11 +78,11 @@ export const PREVIEW_BLOCKER_WORDS: Record<PreviewBlockerCode, string> = {
   integrity: "A part is damaged. Download it again.",
   passphrase_required: "This backup is encrypted. Enter its passphrase.",
   wrong_passphrase: "That passphrase is wrong.",
-  too_new: "This backup is from a newer version of Easy. Update this instance first.",
-  too_old: "This backup is too old for this version of Easy.",
+  too_new: "This backup is from a newer version of Player One. Update this instance first.",
+  too_old: "This backup is too old for this version of Player One.",
   not_fresh: "A full restore needs a new, empty instance.",
   wont_fit: "This backup won't fit on this instance.",
-  check_failed: "Easy could not check that this instance can take this backup. Try again in a moment.",
+  check_failed: "Player One could not check that this instance can take this backup. Try again in a moment.",
 };
 
 /** Why an item of the backup is left out of the restore, in plain words. Exhaustive over the contract's codes. */
@@ -100,7 +100,7 @@ export type FreshFindingGroup = "work" | "accounts" | "added" | "history";
 export const FRESH_FINDING_GROUP_WORDS: Record<FreshFindingGroup, string> = {
   work: "Your work",
   accounts: "Accounts and keys",
-  added: "Things added to Easy",
+  added: "Things added to Player One",
   history: "Settings and history",
 };
 
@@ -111,7 +111,7 @@ export const FRESH_STORE_WORDS: Record<FreshCheckStore, { one: string; many: str
   providerConnections: { one: "provider you set up", many: "providers you set up", group: "accounts" },
   apiKeys: { one: "API key", many: "API keys", group: "accounts" },
   vaultItems: { one: "item in the vault", many: "items in the vault", group: "accounts" },
-  a2aPairings: { one: "paired Easy instance", many: "paired Easy instances", group: "accounts" },
+  a2aPairings: { one: "paired Player One instance", many: "paired Player One instances", group: "accounts" },
   webhookEndpoints: { one: "webhook", many: "webhooks", group: "added" },
   phoneLines: { one: "phone line", many: "phone lines", group: "added" },
   hostedSites: { one: "hosted site", many: "hosted sites", group: "added" },
@@ -143,11 +143,11 @@ export const UNENCRYPTED_BACKUP_WORDS =
 
 /** Said when a backup asks for writes a restore never makes (an `integrity` blocker on the instance part). */
 export const UNRESTORABLE_BACKUP_WORDS =
-  "This backup asks to change parts of Easy that a restore never touches, so it can't be restored whole. Only restore a backup you made.";
+  "This backup asks to change parts of Player One that a restore never touches, so it can't be restored whole. Only restore a backup you made.";
 
-/** Said before Go live when it will restart Easy, and after, while it does. */
+/** Said before Go live when it will restart Player One, and after, while it does. */
 export const GO_LIVE_RESTART_WORDS =
-  "Easy restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself.";
+  "Player One restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself.";
 
 /** What a full restore brings that runs code or grants access, in plain words. Exhaustive over the contract's kinds. */
 export const RESTORE_ACCESS_STORE_WORDS: Record<
@@ -179,7 +179,7 @@ export const RESTORE_ACCESS_STORE_WORDS: Record<
 /** How a store arrives, in plain words. Exhaustive over the contract's arrivals. */
 export const RESTORE_ARRIVAL_WORDS: Record<RestoreAccessStore["arrival"], string> = {
   paused: "Switched off until you press Go live.",
-  live: "Switched on as soon as Easy restarts.",
+  live: "Switched on as soon as Player One restarts.",
   notRestored: "Not restored.",
 };
 
@@ -231,7 +231,7 @@ export function describeHeldItem(item: HeldItem): string {
   }
 }
 
-/** True when Go live will restart Easy: held plugins and hooks, event hooks and program-running secret providers take effect only at start. */
+/** True when Go live will restart Player One: held plugins and hooks, event hooks and program-running secret providers take effect only at start. */
 export function goLiveRestarts(items: readonly HeldItem[]): boolean {
   return items.some(
     (item) =>

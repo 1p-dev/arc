@@ -641,7 +641,7 @@ describe("config help copy quality", () => {
     expect(FIELD_HELP["memory.qmd.paths.pattern"].includes("**/*.md")).toBe(true);
     expect(FIELD_HELP["memory.qmd.update.interval"].includes("5m")).toBe(true);
     expect(FIELD_HELP["memory.qmd.update.embedInterval"].includes("60m")).toBe(true);
-    expect(FIELD_HELP["agents.defaults.memorySearch.store.path"]).toContain("~/.openclaw/memory/{agentId}.sqlite");
+    expect(FIELD_HELP["agents.defaults.memorySearch.store.path"]).toContain("~/.1p/memory/{agentId}.sqlite");
   });
 
   it("documents cron deprecation, migration, and retention formats", () => {

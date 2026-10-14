@@ -41,7 +41,7 @@ func TestCompatibilityProxyRequiresCapabilityAndMarker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy, err := StartCompatibilityProxy(CompatibilityConfig{Binding: contract.UseBinding{Policy: policy}, Marker: "easy-vault:session", Capability: []byte("0123456789abcdef"), Executor: NewExecutor(Config{}), CA: ca, Authorize: func(context.Context) (*opaque.Bytes, error) { return opaque.New([]byte(secretText)), nil }})
+	proxy, err := StartCompatibilityProxy(CompatibilityConfig{Binding: contract.UseBinding{Policy: policy}, Marker: "player-one-vault:session", Capability: []byte("0123456789abcdef"), Executor: NewExecutor(Config{}), CA: ca, Authorize: func(context.Context) (*opaque.Bytes, error) { return opaque.New([]byte(secretText)), nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestCompatibilityProxyRequiresCapabilityAndMarker(t *testing.T) {
 	}
 
 	request, _ := http.NewRequest(http.MethodGet, upstream.URL+"/v1/items", nil)
-	request.Header.Set("Authorization", "Bearer easy-vault:session")
+	request.Header.Set("Authorization", "Bearer player-one-vault:session")
 	request.Header.Set("Proxy-Connection", "Keep-Alive")
 	request.Header.Set("Connection", "X-Client-Hop")
 	request.Header.Set("X-Client-Hop", "remove-me")
@@ -90,7 +90,7 @@ func TestCompatibilityHeadersConsumeOnlyProxyTransportFields(t *testing.T) {
 		"Connection":          {"X-Client-Hop"},
 		"Proxy-Connection":    {"Keep-Alive"},
 		"X-Client-Hop":        {"remove-me"},
-		"Authorization":       {"Bearer easy-vault:session"},
+		"Authorization":       {"Bearer player-one-vault:session"},
 		"X-Application-Value": {"preserve-me"},
 	}
 
@@ -102,7 +102,7 @@ func TestCompatibilityHeadersConsumeOnlyProxyTransportFields(t *testing.T) {
 	if values.Get("Connection") != "" || values.Get("Proxy-Connection") != "" || values.Get("X-Client-Hop") != "" {
 		t.Fatalf("proxy transport fields were retained: %#v", values)
 	}
-	if values.Get("Authorization") != "Bearer easy-vault:session" || values.Get("X-Application-Value") != "preserve-me" {
+	if values.Get("Authorization") != "Bearer player-one-vault:session" || values.Get("X-Application-Value") != "preserve-me" {
 		t.Fatalf("application fields were removed: %#v", values)
 	}
 }
@@ -147,19 +147,19 @@ func TestCompatibilityJSONPointerRequiresExactMarker(t *testing.T) {
 	}
 	request := Request{
 		URL:  "https://api.example.test/v1/search",
-		Body: []byte(`{"auth":{"apiKey":"easy-vault:session"},"query":"safe"}`),
+		Body: []byte(`{"auth":{"apiKey":"player-one-vault:session"},"query":"safe"}`),
 	}
 
-	prepared, err := prepareCompatibilityRequest(policy, "easy-vault:session", request)
+	prepared, err := prepareCompatibilityRequest(policy, "player-one-vault:session", request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(prepared.Body, []byte(`"apiKey":""`)) || bytes.Contains(prepared.Body, []byte("easy-vault:session")) {
+	if !bytes.Contains(prepared.Body, []byte(`"apiKey":""`)) || bytes.Contains(prepared.Body, []byte("player-one-vault:session")) {
 		t.Fatalf("marker was not removed from prepared body: %s", prepared.Body)
 	}
 
-	request.Body = []byte(`{"auth":{"apiKey":"wrong"},"query":"easy-vault:session"}`)
-	if _, err := prepareCompatibilityRequest(policy, "easy-vault:session", request); errorCode(err) != "marker_denied" {
+	request.Body = []byte(`{"auth":{"apiKey":"wrong"},"query":"player-one-vault:session"}`)
+	if _, err := prepareCompatibilityRequest(policy, "player-one-vault:session", request); errorCode(err) != "marker_denied" {
 		t.Fatalf("marker outside the approved pointer was accepted: %v", err)
 	}
 }
@@ -204,7 +204,7 @@ func TestCompatibilityProxyServesPublicTargetWithoutCredential(t *testing.T) {
 	}
 	authorizeCalls := 0
 	proxy, err := StartCompatibilityProxy(CompatibilityConfig{
-		Binding: contract.UseBinding{Policy: policy}, Marker: "easy-vault:session", Capability: []byte("0123456789abcdef"),
+		Binding: contract.UseBinding{Policy: policy}, Marker: "player-one-vault:session", Capability: []byte("0123456789abcdef"),
 		Executor: NewExecutor(Config{RootCAs: upstreamRoots, Resolver: fixedResolver{addresses: []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}}}),
 		CA:       ca,
 		Authorize: func(context.Context) (*opaque.Bytes, error) {
@@ -224,7 +224,7 @@ func TestCompatibilityProxyServesPublicTargetWithoutCredential(t *testing.T) {
 	authority := net.JoinHostPort(host, target.Port())
 	markedRequest := func(rawURL string) *http.Request {
 		request, _ := http.NewRequest(http.MethodGet, rawURL, nil)
-		request.Header.Set("Authorization", "Bearer easy-vault:session")
+		request.Header.Set("Authorization", "Bearer player-one-vault:session")
 		return request
 	}
 
@@ -328,7 +328,7 @@ func TestCompatibilityProxyLaneSelection(t *testing.T) {
 	}
 
 	stripped := proxy.stripCredentialHeaders([]contract.Header{
-		{Name: "authorization", Value: "Bearer easy-vault:session"},
+		{Name: "authorization", Value: "Bearer player-one-vault:session"},
 		{Name: "Accept", Value: "application/json"},
 	})
 	if len(stripped) != 1 || stripped[0].Name != "Accept" {
@@ -369,7 +369,7 @@ func TestCompatibilityProxyInterceptsHTTPSWithChildCAOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy := contract.HTTPPolicy{Protocol: "http", Transport: "proxy", Scheme: "https", Host: host, Port: uint16(port), Methods: []string{"GET"}, PathPrefixes: []string{"/v1/"}, Injection: contract.HTTPInjection{Type: "bearer"}, AllowPrivateNetwork: true, MaxRequestBytes: 1024, MaxResponseBytes: 1024, ResponseMode: "full"}
-	proxy, err := StartCompatibilityProxy(CompatibilityConfig{Binding: contract.UseBinding{Policy: policy}, Marker: "easy-vault:session", Capability: []byte("0123456789abcdef"), Executor: NewExecutor(Config{RootCAs: upstreamRoots, Resolver: fixedResolver{addresses: []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}}}), CA: ca, Authorize: func(context.Context) (*opaque.Bytes, error) { return opaque.New([]byte(secretText)), nil }})
+	proxy, err := StartCompatibilityProxy(CompatibilityConfig{Binding: contract.UseBinding{Policy: policy}, Marker: "player-one-vault:session", Capability: []byte("0123456789abcdef"), Executor: NewExecutor(Config{RootCAs: upstreamRoots, Resolver: fixedResolver{addresses: []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}}}), CA: ca, Authorize: func(context.Context) (*opaque.Bytes, error) { return opaque.New([]byte(secretText)), nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ func TestCompatibilityProxyInterceptsHTTPSWithChildCAOnly(t *testing.T) {
 	childRoots.AppendCertsFromPEM(ca.PublicPEM())
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL), TLSClientConfig: &tls.Config{RootCAs: childRoots}}}
 	request, _ := http.NewRequest(http.MethodGet, "https://"+net.JoinHostPort(host, target.Port())+"/v1/items", nil)
-	request.Header.Set("Authorization", "Bearer easy-vault:session")
+	request.Header.Set("Authorization", "Bearer player-one-vault:session")
 	response, err := client.Do(request)
 	if err != nil {
 		t.Fatal(err)

@@ -28,7 +28,7 @@ const EXTRA_MARKERS = ["openclaw", "clawdbot", "moltbot"] as const;
 export function renderGatewayServiceCleanupHints(
   env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
 ): string[] {
-  const profile = env.EASY_PROFILE;
+  const profile = env.PLAYER_ONE_PROFILE;
   switch (process.platform) {
     case "darwin": {
       const label = resolveGatewayLaunchAgentLabel(profile);
@@ -61,8 +61,8 @@ function detectMarker(content: string): Marker | null {
 
 function hasGatewayServiceMarker(content: string): boolean {
   const lower = content.toLowerCase();
-  const markerKeys = ["openclaw_service_marker"];
-  const kindKeys = ["openclaw_service_kind"];
+  const markerKeys = ["player_one_service_marker"];
+  const kindKeys = ["player_one_service_kind"];
   const markerValues = [GATEWAY_SERVICE_MARKER.toLowerCase()];
   const hasMarkerKey = markerKeys.some((key) => lower.includes(key));
   const hasKindKey = kindKeys.some((key) => lower.includes(key));
@@ -70,7 +70,7 @@ function hasGatewayServiceMarker(content: string): boolean {
   return hasMarkerKey && hasKindKey && hasMarkerValue && lower.includes(GATEWAY_SERVICE_KIND.toLowerCase());
 }
 
-function isOpenClawGatewayLaunchdService(label: string, contents: string): boolean {
+function isPlayerOneGatewayLaunchdService(label: string, contents: string): boolean {
   if (hasGatewayServiceMarker(contents)) {
     return true;
   }
@@ -81,23 +81,23 @@ function isOpenClawGatewayLaunchdService(label: string, contents: string): boole
   return label.startsWith("ai.openclaw.");
 }
 
-function isOpenClawGatewaySystemdService(name: string, contents: string): boolean {
+function isPlayerOneGatewaySystemdService(name: string, contents: string): boolean {
   if (hasGatewayServiceMarker(contents)) {
     return true;
   }
-  if (!name.startsWith("openclaw-gateway")) {
+  if (!name.startsWith("player-one-gateway")) {
     return false;
   }
   return contents.toLowerCase().includes("gateway");
 }
 
-function isOpenClawGatewayTaskName(name: string): boolean {
+function isPlayerOneGatewayTaskName(name: string): boolean {
   const normalized = name.trim().toLowerCase();
   if (!normalized) {
     return false;
   }
   const defaultName = resolveGatewayWindowsTaskName().toLowerCase();
-  return normalized === defaultName || normalized.startsWith("openclaw gateway");
+  return normalized === defaultName || normalized.startsWith("1p gateway");
 }
 
 function tryExtractPlistLabel(contents: string): string | null {
@@ -198,7 +198,7 @@ async function scanLaunchdDir(params: { dir: string; scope: "user" | "system" })
     if (isIgnoredLaunchdLabel(label)) {
       continue;
     }
-    if (marker === "openclaw" && isOpenClawGatewayLaunchdService(label, contents)) {
+    if (marker === "openclaw" && isPlayerOneGatewayLaunchdService(label, contents)) {
       continue;
     }
     results.push({
@@ -227,7 +227,7 @@ async function scanSystemdDir(params: { dir: string; scope: "user" | "system" })
     if (!marker) {
       continue;
     }
-    if (marker === "openclaw" && isOpenClawGatewaySystemdService(name, contents)) {
+    if (marker === "openclaw" && isPlayerOneGatewaySystemdService(name, contents)) {
       continue;
     }
     results.push({
@@ -376,7 +376,7 @@ export async function findExtraGatewayServices(
       if (!name) {
         continue;
       }
-      if (isOpenClawGatewayTaskName(name)) {
+      if (isPlayerOneGatewayTaskName(name)) {
         continue;
       }
       const lowerName = name.toLowerCase();

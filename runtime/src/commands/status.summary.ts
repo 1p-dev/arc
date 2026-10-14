@@ -5,7 +5,7 @@ import { resolveMainSessionKey } from "../config/sessions/main-session.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import { readSessionStoreReadOnly } from "../config/sessions/store-read.js";
 import { resolveFreshSessionTotalTokens, type SessionEntry } from "../config/sessions/types.js";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { listGatewayAgentsBasic } from "../gateway/agent-list.js";
 import { resolveSentrySummaryForAgent } from "../infra/sentry-summary.js";
 import { peekSystemEvents } from "../infra/system-events.js";
@@ -60,7 +60,7 @@ function parseStatusModelRef(raw: string): { provider: string; model: string } |
   return { provider, model };
 }
 
-function resolveConfiguredStatusModelRef(params: { cfg: EasyConfig }):
+function resolveConfiguredStatusModelRef(params: { cfg: PlayerOneConfig }):
   | {
       provider: string;
       model: string;
@@ -156,8 +156,8 @@ export function redactSensitiveStatusSummary(summary: StatusSummary): StatusSumm
 export async function getStatusSummary(
   options: {
     includeSensitive?: boolean;
-    config?: EasyConfig;
-    sourceConfig?: EasyConfig;
+    config?: PlayerOneConfig;
+    sourceConfig?: PlayerOneConfig;
   } = {},
 ): Promise<StatusSummary> {
   const { includeSensitive = true } = options;

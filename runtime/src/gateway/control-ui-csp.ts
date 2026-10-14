@@ -47,9 +47,9 @@ export function computeInlineScriptHashes(html: string): string[] {
 }
 
 /**
- * Frame ancestors an operator has added for the Rider presentations
- * (`ui.frameAncestors`, empty by default; the Easy Rider extensions are built
- * in beside it, rider-extension-origins.ts). Values are origins the Control
+ * Frame ancestors an operator has added for the Sidekick presentations
+ * (`ui.frameAncestors`, empty by default; the Sidekick extensions are built
+ * in beside it, sidekick-extension-origins.ts). Values are origins the Control
  * UI may be framed by. Anything carrying a separator or whitespace is dropped
  * rather than escaped: a source with a `;` in it would end the directive and
  * start another one, and no legitimate origin contains one.
@@ -83,8 +83,8 @@ export function buildControlUiCspHeader(opts?: {
     "default-src 'self'",
     "base-uri 'none'",
     "object-src 'none'",
-    // Default is 'none': nothing may frame the Control UI. Only the Rider
-    // presentation routes are framed at all, by the Rider extensions and any
+    // Default is 'none': nothing may frame the Control UI. Only the Sidekick
+    // presentation routes are framed at all, by the Sidekick extensions and any
     // origin an operator adds, which is where the caller passes
     // frameAncestors (control-ui.ts).
     frameAncestors.length ? `frame-ancestors ${frameAncestors.join(" ")}` : "frame-ancestors 'none'",
@@ -97,7 +97,7 @@ export function buildControlUiCspHeader(opts?: {
     // covers the Vimeo player (ProviderHelpVideo). Not http:: an https page
     // may not frame one anyway (mixed content). This says what the UI may
     // frame, not what may frame the UI: frame-ancestors below is unchanged,
-    // and a framed page is its own origin with no reach into Easy's.
+    // and a framed page is its own origin with no reach into Player One's.
     "frame-src 'self' blob: https:",
     // blob: AudioWorklet processors are loaded with
     // audioWorklet.addModule(URL.createObjectURL(...)), which blob: covers on

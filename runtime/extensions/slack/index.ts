@@ -1,4 +1,4 @@
-import { defineChannelPluginEntry } from "easy/plugin-sdk/core";
+import { defineChannelPluginEntry } from "player-one/plugin-sdk/core";
 import { slackPlugin } from "./src/channel.js";
 import { setSlackRuntime } from "./src/runtime.js";
 

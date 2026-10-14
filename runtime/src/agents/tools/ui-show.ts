@@ -101,7 +101,7 @@ export const UI_FILL_LIST_HINT = `Do as each listed hint says: ${FILL_LIST_WAY_O
  */
 export const UI_FILL_COMPONENTS_IGNORED_HINT = "Your components were ignored: recipe with data draws the recipe. For your own layout, send components without recipe.";
 export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
-  "Cards cannot be shown on this channel. Ask in words here; for a form or a secret, ask the person to answer in Easy, where the card can be shown.";
+  "Cards cannot be shown on this channel. Ask in words here; for a form or a secret, ask the person to answer in Player One, where the card can be shown.";
 export const UI_UNAVAILABLE_MESSAGE =
   "Cards are not available on this runtime right now. Ask in words, and never ask for a secret in chat.";
 /** A second card that waits in one turn, while the first is open (round 33: Opus asked questions 4 and 5 together). */

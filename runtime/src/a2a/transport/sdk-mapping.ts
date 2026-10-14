@@ -1,5 +1,5 @@
 /**
- * The A2A protocol's vocabulary read into Easy's, and nothing the other way.
+ * The A2A protocol's vocabulary read into Player One's, and nothing the other way.
  *
  * ONE PLACE, BECAUSE BOTH HALVES READ THE SAME WIRE. The client reads a peer's
  * task state off a response and the server route reads a peer's message off a
@@ -78,11 +78,11 @@ export function a2aSdkPartsText(parts: readonly Part[] | undefined): string {
 /**
  * Every file-shaped part in a list, as the notice shape section 03 consumes.
  *
- * FILES CROSS AS SETS, and a set's offer is the one thing of Easy's a file part
+ * FILES CROSS AS SETS, and a set's offer is the one thing of Player One's a file part
  * carries (`wire/transfer-offer.ts`). The per-file reference of the first
  * implementation also put a length, a digest and a content version in the
  * part's metadata; nothing sends it any more, and a part an older peer still
- * sends that way is read as the plain A2A file part it also is. Its Easy bag is
+ * sends that way is read as the plain A2A file part it also is. Its Player One bag is
  * IGNORED rather than refused: the message it came with is delivered, and the
  * file is not fetched, because nothing here fetches a single file any more.
  */
@@ -117,7 +117,7 @@ export function a2aSdkFileParts(parts: readonly Part[] | undefined): A2aSdkFileP
       continue;
     }
     if (content.$case === "raw") {
-      // The bytes are NOT carried into Easy's vocabulary here: the transport
+      // The bytes are NOT carried into Player One's vocabulary here: the transport
       // never becomes a downloader (`transport/types.ts`). Only the fact that a
       // file arrived crosses.
       files.push({
@@ -133,7 +133,7 @@ export function a2aSdkFileParts(parts: readonly Part[] | undefined): A2aSdkFileP
  * One SDK artifact as the shape a task snapshot carries.
  *
  * THE FIRST FILE-SHAPED PART AND NO OTHER. An artifact may hold several parts,
- * and an Easy file set is exactly one part: taking the first is what the streaming
+ * and a Player One file set is exactly one part: taking the first is what the streaming
  * arm already does, so a polled artifact and a streamed one describe the same
  * thing rather than two readings of it. An artifact with no file part crosses as
  * its id and its name, which is honest -- the peer offered something this build

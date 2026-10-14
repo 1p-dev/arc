@@ -3,7 +3,7 @@
  *
  * The run itself is the only thing stubbed (`agentCommandFromIngress`), which
  * is what lets each case read the message and the flags the door dispatched.
- * The store is the real one on a real `:memory:` easy.db, the acceptor is the
+ * The store is the real one on a real `:memory:` 1p.db, the acceptor is the
  * real one, and the answer lands the way it lands in production: through an
  * append certificate for the user row the run wrote.
  *
@@ -50,7 +50,7 @@ vi.mock("../session-utils.js", async (importOriginal) => {
 });
 
 const { agentHandlers } = await import("./agent.js");
-const { setEasyDbPathForTests, closeEasyDb } = await import("../../easy-db/database.js");
+const { setPlayerOneDbPathForTests, closePlayerOneDb } = await import("../../player-one-db/database.js");
 const { installUiCards } = await import("../../ui-cards/index.js");
 const { buildUiResponseMarker, parseUiResponseMarkers } = await import("../../ui-cards/compose.js");
 const { publishSessionTranscriptAppend } = await import("../../sessions/transcript-mutations.js");
@@ -139,7 +139,7 @@ function uiResponse(overrides: Record<string, unknown> = {}) {
 function card() {
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId: UI_ID,
     sessionKey: SESSION,
     projectId: null,
@@ -167,22 +167,22 @@ beforeEach(() => {
   session.sendPolicy = undefined;
   env = createA2aTestEnvironment("ui-response-agent-");
   env.writeAgentsConfig([{ id: "main", default: true }]);
-  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-ui-response-agent-"));
+  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-ui-response-agent-"));
   session.storePath = path.join(fixtureDir, "sessions.json");
   session.transcriptPath = path.join(fixtureDir, `${session.sessionId}.jsonl`);
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
   runtime = installUiCards({
     validate: (input) => ({ ok: true, card: { ...(input as CardSpecShape), version: "v0.9.1" } }),
     limits: LIMITS,
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
   });
   runtime.store.create(card());
 });
 
 afterEach(() => {
   runtime.dispose();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(fixtureDir, { recursive: true, force: true });
   env.dispose();
 });

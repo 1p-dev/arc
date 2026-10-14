@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeResolvedSecretInputString } from "../../config/types.secrets.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
 import { withTrustedWebToolsEndpoint } from "./web-guarded-fetch.js";
@@ -14,7 +14,7 @@ import {
   writeCache,
 } from "./web-shared.js";
 
-export type SearchConfigRecord = (NonNullable<EasyConfig["tools"]>["web"] extends infer Web
+export type SearchConfigRecord = (NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
   ? Web extends { search?: infer Search }
     ? Search
     : never
@@ -26,7 +26,7 @@ type UnsupportedWebSearchFilterName = "country" | "language" | "freshness" | "da
 export const DEFAULT_SEARCH_COUNT = 5;
 export const MAX_SEARCH_COUNT = 10;
 
-const SEARCH_CACHE_KEY = Symbol.for("openclaw.web-search.cache");
+const SEARCH_CACHE_KEY = Symbol.for("player-one.web-search.cache");
 
 function getSharedSearchCache(): Map<string, CacheEntry<Record<string, unknown>>> {
   const root = globalThis as Record<PropertyKey, unknown>;

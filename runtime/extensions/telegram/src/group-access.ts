@@ -1,13 +1,13 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { ChannelGroupPolicy } from "easy/plugin-sdk/config-runtime";
-import { resolveOpenProviderRuntimeGroupPolicy } from "easy/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { ChannelGroupPolicy } from "player-one/plugin-sdk/config-runtime";
+import { resolveOpenProviderRuntimeGroupPolicy } from "player-one/plugin-sdk/config-runtime";
 import type {
   TelegramAccountConfig,
   TelegramDirectConfig,
   TelegramGroupConfig,
   TelegramTopicConfig,
-} from "easy/plugin-sdk/config-runtime";
-import { evaluateMatchedGroupAccessForPolicy } from "easy/plugin-sdk/group-access";
+} from "player-one/plugin-sdk/config-runtime";
+import { evaluateMatchedGroupAccessForPolicy } from "player-one/plugin-sdk/group-access";
 import { isSenderAllowed, type NormalizedAllowFrom } from "./bot-access.js";
 import { firstDefined } from "./bot-access.js";
 
@@ -117,7 +117,7 @@ export const resolveTelegramRuntimeGroupPolicy = (params: {
 export const evaluateTelegramGroupPolicyAccess = (params: {
   isGroup: boolean;
   chatId: string | number;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   telegramCfg: TelegramAccountConfig;
   topicConfig?: TelegramTopicConfig;
   groupConfig?: TelegramGroupConfig;

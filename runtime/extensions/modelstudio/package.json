@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/modelstudio-provider",
+  "name": "@player-one/modelstudio-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy Model Studio provider plugin",
+  "description": "Player One Model Studio provider plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

@@ -52,7 +52,7 @@ describe("GatewayHistoryReader", () => {
       if (url.pathname.endsWith("/history")) {
         sendJson(response, {
           sessionKey: "session:a",
-          items: [{ role: "user", content: "hello", __openclaw: { id: "e5", seq: 5, ts: 5 } }],
+          items: [{ role: "user", content: "hello", __playerOne: { id: "e5", seq: 5, ts: 5 } }],
           hasMore: false,
           rev: "rev-a",
           lineage: "lineage-a",

@@ -3,12 +3,12 @@ import { buildChatTraceRecord, isChatTraceEnabled, readChatTraceClientId } from 
 
 describe("chat trace", () => {
   afterEach(() => {
-    delete process.env.EASY_CHAT_TRACE;
+    delete process.env.PLAYER_ONE_CHAT_TRACE;
   });
 
   it("is opt-in", () => {
     expect(isChatTraceEnabled()).toBe(false);
-    process.env.EASY_CHAT_TRACE = "1";
+    process.env.PLAYER_ONE_CHAT_TRACE = "1";
     expect(isChatTraceEnabled()).toBe(true);
   });
 
@@ -30,7 +30,7 @@ describe("chat trace", () => {
     ).toBe("send-direct");
     expect(
       readChatTraceClientId({
-        __openclaw: { clientMessageId: "send-wire" },
+        __playerOne: { clientMessageId: "send-wire" },
         content: "hello",
       }),
     ).toBe("send-wire");

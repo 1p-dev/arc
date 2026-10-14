@@ -28,21 +28,21 @@ const ANTHROPIC_SONNET_TEMPLATE = buildForwardCompatTemplate({
 // uncurated id before the hook runs, so the control is a fixture provider no
 // catalogue names.
 const DYNAMIC_FORWARD_COMPAT_CASE = {
-  provider: "easy-fixture-dynamic",
-  id: "easy-fixture-dynamic-next",
+  provider: "player-one-fixture-dynamic",
+  id: "player-one-fixture-dynamic-next",
   expectedModel: {
-    provider: "easy-fixture-dynamic",
-    id: "easy-fixture-dynamic-next",
+    provider: "player-one-fixture-dynamic",
+    id: "player-one-fixture-dynamic-next",
     api: "openai-responses",
   },
   registryEntries: [
     {
-      provider: "easy-fixture-dynamic",
-      modelId: "easy-fixture-dynamic-template",
+      provider: "player-one-fixture-dynamic",
+      modelId: "player-one-fixture-dynamic-template",
       model: buildForwardCompatTemplate({
-        id: "easy-fixture-dynamic-template",
+        id: "player-one-fixture-dynamic-template",
         name: "Fixture template",
-        provider: "easy-fixture-dynamic",
+        provider: "player-one-fixture-dynamic",
         api: "openai-responses",
         baseUrl: "https://fixture.example.com/v1",
         input: ["text", "image"],
@@ -55,7 +55,7 @@ const DYNAMIC_FORWARD_COMPAT_CASE = {
 
 function createRuntimeHooks() {
   return createProviderRuntimeTestMock({
-    handledDynamicProviders: ["anthropic", "easy-fixture-dynamic", "openai-codex"],
+    handledDynamicProviders: ["anthropic", "player-one-fixture-dynamic", "openai-codex"],
   });
 }
 

@@ -1,5 +1,5 @@
-import type { SpeechProviderPlugin } from "easy/plugin-sdk/core";
-import { openaiTTS, openaiTtsModels, openaiTtsVoices } from "easy/plugin-sdk/speech";
+import type { SpeechProviderPlugin } from "player-one/plugin-sdk/core";
+import { openaiTTS, openaiTtsModels, openaiTtsVoices } from "player-one/plugin-sdk/speech";
 
 export function buildOpenAISpeechProvider(): SpeechProviderPlugin {
   return {

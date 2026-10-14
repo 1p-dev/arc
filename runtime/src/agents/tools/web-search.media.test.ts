@@ -85,8 +85,8 @@ beforeEach(() => {
   vi.stubEnv("BRAVE_API_KEY", "brave-media-test"); // pragma: allowlist secret
   // No public address unless a test gives the picture store one: Brave's
   // addresses are then handed on as Brave sent them, as before the store.
-  vi.stubEnv("EASY_PUBLIC_URL", "");
-  vi.stubEnv("EASY_GATEWAY_PUBLIC_URL", "");
+  vi.stubEnv("PLAYER_ONE_PUBLIC_URL", "");
+  vi.stubEnv("PLAYER_ONE_GATEWAY_PUBLIC_URL", "");
   webSearchTesting.SEARCH_CACHE.clear();
 });
 

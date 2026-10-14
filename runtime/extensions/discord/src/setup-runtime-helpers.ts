@@ -1,6 +1,6 @@
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { ChannelSetupDmPolicy, ChannelSetupWizard, WizardPrompter } from "easy/plugin-sdk/setup-runtime";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "player-one/plugin-sdk/account-id";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { ChannelSetupDmPolicy, ChannelSetupWizard, WizardPrompter } from "player-one/plugin-sdk/setup-runtime";
 import { resolveDefaultDiscordSetupAccountId, resolveDiscordSetupAccountConfig } from "./setup-account-state.js";
 
 export function parseMentionOrPrefixedId(params: {
@@ -47,10 +47,10 @@ function mergeAllowFromEntries(
 }
 
 function patchDiscordChannelConfigForAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   patch: Record<string, unknown>;
-}): EasyConfig {
+}): PlayerOneConfig {
   const accountId = normalizeAccountId(params.accountId);
   const channelConfig = (params.cfg.channels?.discord as Record<string, unknown> | undefined) ?? {};
   if (accountId === DEFAULT_ACCOUNT_ID) {
@@ -88,7 +88,7 @@ function patchDiscordChannelConfigForAccount(params: {
   };
 }
 
-export function setSetupChannelEnabled(cfg: EasyConfig, channel: string, enabled: boolean): EasyConfig {
+export function setSetupChannelEnabled(cfg: PlayerOneConfig, channel: string, enabled: boolean): PlayerOneConfig {
   const channelConfig = (cfg.channels?.[channel] as Record<string, unknown> | undefined) ?? {};
   return {
     ...cfg,
@@ -103,11 +103,11 @@ export function setSetupChannelEnabled(cfg: EasyConfig, channel: string, enabled
 }
 
 export function patchChannelConfigForAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: "discord";
   accountId: string;
   patch: Record<string, unknown>;
-}): EasyConfig {
+}): PlayerOneConfig {
   return patchDiscordChannelConfigForAccount({
     cfg: params.cfg,
     accountId: params.accountId,
@@ -217,7 +217,7 @@ export function createAccountScopedGroupAccessSection<TResolved>(params: {
   updatePrompt: NonNullable<ChannelSetupWizard["groupAccess"]>["updatePrompt"];
   resolveAllowlist?: NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>;
   fallbackResolved: (entries: string[]) => TResolved;
-  applyAllowlist: (params: { cfg: EasyConfig; accountId: string; resolved: TResolved }) => EasyConfig;
+  applyAllowlist: (params: { cfg: PlayerOneConfig; accountId: string; resolved: TResolved }) => PlayerOneConfig;
 }): NonNullable<ChannelSetupWizard["groupAccess"]> {
   return {
     label: params.label,
@@ -329,7 +329,7 @@ export async function resolveEntriesWithOptionalToken<TResult>(params: {
 }
 
 export async function promptLegacyChannelAllowFromForAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: WizardPrompter;
   accountId?: string;
   noteTitle: string;
@@ -343,8 +343,8 @@ export async function promptLegacyChannelAllowFromForAccount(params: {
     entries: string[];
   }) => Promise<Array<{ input: string; resolved: boolean; id?: string | null }>>;
   resolveToken: (accountId: string) => string | null | undefined;
-  resolveExisting: (accountId: string, cfg: EasyConfig) => Array<string | number>;
-}): Promise<EasyConfig> {
+  resolveExisting: (accountId: string, cfg: PlayerOneConfig) => Array<string | number>;
+}): Promise<PlayerOneConfig> {
   const accountId = normalizeAccountId(params.accountId ?? resolveDefaultDiscordSetupAccountId(params.cfg));
   await params.prompter.note(params.noteLines.join("\n"), params.noteTitle);
   const token = params.resolveToken(accountId);

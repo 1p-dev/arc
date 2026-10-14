@@ -1,15 +1,15 @@
 const SUPERVISOR_HINTS = {
-  launchd: ["LAUNCH_JOB_LABEL", "LAUNCH_JOB_NAME", "XPC_SERVICE_NAME", "EASY_LAUNCHD_LABEL"],
-  systemd: ["EASY_SYSTEMD_UNIT", "INVOCATION_ID", "SYSTEMD_EXEC_PID", "JOURNAL_STREAM"],
-  schtasks: ["EASY_WINDOWS_TASK_NAME"],
+  launchd: ["LAUNCH_JOB_LABEL", "LAUNCH_JOB_NAME", "XPC_SERVICE_NAME", "PLAYER_ONE_LAUNCHD_LABEL"],
+  systemd: ["PLAYER_ONE_SYSTEMD_UNIT", "INVOCATION_ID", "SYSTEMD_EXEC_PID", "JOURNAL_STREAM"],
+  schtasks: ["PLAYER_ONE_WINDOWS_TASK_NAME"],
 } as const;
 
 export const SUPERVISOR_HINT_ENV_VARS = [
   ...SUPERVISOR_HINTS.launchd,
   ...SUPERVISOR_HINTS.systemd,
   ...SUPERVISOR_HINTS.schtasks,
-  "EASY_SERVICE_MARKER",
-  "EASY_SERVICE_KIND",
+  "PLAYER_ONE_SERVICE_MARKER",
+  "PLAYER_ONE_SERVICE_KIND",
 ] as const;
 
 export type RespawnSupervisor = "launchd" | "systemd" | "schtasks";
@@ -35,8 +35,8 @@ export function detectRespawnSupervisor(
     if (hasAnyHint(env, SUPERVISOR_HINTS.schtasks)) {
       return "schtasks";
     }
-    const marker = env.EASY_SERVICE_MARKER?.trim();
-    const serviceKind = env.EASY_SERVICE_KIND?.trim();
+    const marker = env.PLAYER_ONE_SERVICE_MARKER?.trim();
+    const serviceKind = env.PLAYER_ONE_SERVICE_KIND?.trim();
     return marker && serviceKind === "gateway" ? "schtasks" : null;
   }
   return null;
@@ -49,7 +49,7 @@ export function detectRespawnSupervisor(
  * startGatewayServer means the boot could not produce a working runtime:
  * startup has no rollback handle, and a partially-started process serving
  * traffic is the #393/#394 zombie. Under a supervisor (Kubernetes injects
- * KUBERNETES_SERVICE_HOST; the tenant wrapper sets EASY_SUPERVISED=1)
+ * KUBERNETES_SERVICE_HOST; the tenant wrapper sets PLAYER_ONE_SUPERVISED=1)
  * the process terminates with one SEVERE log line and lets the supervisor
  * relaunch a clean cold boot — a failure that is deterministic on cold boot
  * would already crash first starts today, so this creates no new crash
@@ -61,5 +61,5 @@ export function detectRespawnSupervisor(
  * restarts (`ops/deploy/start.sh` exits when Node does).
  */
 export function isSupervisedGatewayEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
-  return Boolean(env.KUBERNETES_SERVICE_HOST) || env.EASY_SUPERVISED === "1";
+  return Boolean(env.KUBERNETES_SERVICE_HOST) || env.PLAYER_ONE_SUPERVISED === "1";
 }

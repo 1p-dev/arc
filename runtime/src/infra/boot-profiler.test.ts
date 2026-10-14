@@ -190,8 +190,8 @@ describe("bootRun", () => {
     // Twelve heavy boot tasks fired at once inflated every wall time three to
     // five times over through mutual contention; the bound is why the numbers
     // in the report mean anything.
-    const previous = process.env.EASY_BOOT_CONCURRENCY;
-    process.env.EASY_BOOT_CONCURRENCY = "1";
+    const previous = process.env.PLAYER_ONE_BOOT_CONCURRENCY;
+    process.env.PLAYER_ONE_BOOT_CONCURRENCY = "1";
     try {
       let live = 0;
       let peak = 0;
@@ -209,16 +209,16 @@ describe("bootRun", () => {
       expect(peak).toBe(1);
     } finally {
       if (previous === undefined) {
-        delete process.env.EASY_BOOT_CONCURRENCY;
+        delete process.env.PLAYER_ONE_BOOT_CONCURRENCY;
       } else {
-        process.env.EASY_BOOT_CONCURRENCY = previous;
+        process.env.PLAYER_ONE_BOOT_CONCURRENCY = previous;
       }
     }
   });
 
   it("runs everything at once when the bound is disabled", async () => {
-    const previous = process.env.EASY_BOOT_CONCURRENCY;
-    process.env.EASY_BOOT_CONCURRENCY = "0";
+    const previous = process.env.PLAYER_ONE_BOOT_CONCURRENCY;
+    process.env.PLAYER_ONE_BOOT_CONCURRENCY = "0";
     try {
       let live = 0;
       let peak = 0;
@@ -236,9 +236,9 @@ describe("bootRun", () => {
       expect(peak).toBe(3);
     } finally {
       if (previous === undefined) {
-        delete process.env.EASY_BOOT_CONCURRENCY;
+        delete process.env.PLAYER_ONE_BOOT_CONCURRENCY;
       } else {
-        process.env.EASY_BOOT_CONCURRENCY = previous;
+        process.env.PLAYER_ONE_BOOT_CONCURRENCY = previous;
       }
     }
   });
@@ -269,8 +269,8 @@ function useFreshProfilerState(): void {
   let dir: string;
   beforeEach(() => {
     const g = globalThis as Record<string, unknown>;
-    saved = g.__easyBootProfiler;
-    delete g.__easyBootProfiler;
+    saved = g.__playerOneBootProfiler;
+    delete g.__playerOneBootProfiler;
     dir = mkdtempSync(path.join(os.tmpdir(), "boot-profiler-summary-"));
     setBootTimingReportPathForTests(path.join(dir, "boot-timing.json"));
     setBootLogger(logger);
@@ -278,11 +278,11 @@ function useFreshProfilerState(): void {
   afterEach(() => {
     const g = globalThis as Record<string, unknown>;
     if (saved === undefined) {
-      delete g.__easyBootProfiler;
+      delete g.__playerOneBootProfiler;
     } else {
-      g.__easyBootProfiler = saved;
+      g.__playerOneBootProfiler = saved;
     }
-    setBootTimingReportPathForTests(path.join(os.tmpdir(), "easy-boot-timing.json"));
+    setBootTimingReportPathForTests(path.join(os.tmpdir(), "player-one-boot-timing.json"));
     rmSync(dir, { recursive: true, force: true });
   });
 }
@@ -380,7 +380,7 @@ describe("the summary tells overlapping spans from sequential ones", () => {
 
 /**
  * The `[core-boot]` marks ride in the summary (restoring them after they went
- * silent in 0.3.253). They print as lines only with EASY_BOOT_MARKS=1, and
+ * silent in 0.3.253). They print as lines only with PLAYER_ONE_BOOT_MARKS=1, and
  * nothing else carried them, so no boot said where the window between process
  * start and the first plugin went: ~11 s unattributed on tenant-1a2b3c4e at
  * 0.3.258. They are recorded on every boot and the summary prints them as ONE
@@ -826,7 +826,7 @@ describe("after boot winds down", () => {
   beforeAll(() => {
     // Its own profiler state, so stopping it cannot leak into a sibling file
     // sharing this worker, and its own report file.
-    delete (globalThis as Record<string, unknown>).__easyBootProfiler;
+    delete (globalThis as Record<string, unknown>).__playerOneBootProfiler;
     dir = mkdtempSync(path.join(os.tmpdir(), "boot-profiler-"));
     setBootTimingReportPathForTests(path.join(dir, "boot-timing.json"));
     setBootLogger(logger);
@@ -836,8 +836,8 @@ describe("after boot winds down", () => {
   });
 
   afterAll(() => {
-    delete (globalThis as Record<string, unknown>).__easyBootProfiler;
-    setBootTimingReportPathForTests(path.join(os.tmpdir(), "easy-boot-timing.json"));
+    delete (globalThis as Record<string, unknown>).__playerOneBootProfiler;
+    setBootTimingReportPathForTests(path.join(os.tmpdir(), "player-one-boot-timing.json"));
     rmSync(dir, { recursive: true, force: true });
   });
 

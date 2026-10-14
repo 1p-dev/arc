@@ -45,8 +45,8 @@ import type { SessionEntry } from "../../config/sessions.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
-import { CURRENT_EASY_SESSION_VERSION } from "../../config/sessions/types.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { CURRENT_PLAYER_ONE_SESSION_VERSION } from "../../config/sessions/types.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { ensureAppendableSession } from "../../sessions/chat-append-session.js";
 import { getTrashItem } from "../../trash/store.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
@@ -60,13 +60,13 @@ let tempRoot = "";
 let previousStateDir: string | undefined;
 
 beforeEach(() => {
-  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-spawned-chat-trash-"));
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-spawned-chat-trash-"));
   const stateDir = path.join(tempRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
-  setChatCatalogDbPathForTests(path.join(stateDir, "easy.db"));
+  setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
   setOrchestrationDbPathForTests(path.join(stateDir, "orchestration.db"));
   clearConfigCache();
   mocks.agentCommand.mockClear();
@@ -80,9 +80,9 @@ afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   clearConfigCache();
   fs.rmSync(tempRoot, { recursive: true, force: true });
@@ -140,7 +140,7 @@ async function seedAcpChild(): Promise<string> {
   await SessionStore.upsert(storePath, CHILD, {
     sessionId,
     // What `sessions.patch` stamps on the entry it creates.
-    easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+    playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
     updatedAt: Date.now(),
     spawnedBy: PARENT,
     rootSessionKey: PARENT,

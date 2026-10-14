@@ -14,7 +14,7 @@ vi.mock("./session-locator-history-credential.js", () => ({
 
 import { startSessionLocatorRuntime, stopSessionLocatorRuntime } from "./session-locator-runtime.js";
 
-const bridgeKey = Symbol.for("easy.session-locator.surface-priority");
+const bridgeKey = Symbol.for("player-one.session-locator.surface-priority");
 
 function root(): Record<PropertyKey, unknown> {
   return globalThis as unknown as Record<PropertyKey, unknown>;

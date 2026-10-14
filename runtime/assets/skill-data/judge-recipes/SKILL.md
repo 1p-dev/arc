@@ -4,7 +4,7 @@ description: "Patterns built on the judge tool: inbox triage, a watcher that fir
 parent: judge-router
 tier: deferred
 metadata:
-  easy:
+  player-one:
     emoji: "⚖️"
 disable-model-invocation: true
 ---

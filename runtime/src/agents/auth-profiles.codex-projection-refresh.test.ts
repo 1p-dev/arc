@@ -4,12 +4,12 @@ import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const previousEnv = {
-  EASY_AUTH_SINGLE_STORE: process.env.EASY_AUTH_SINGLE_STORE,
-  EASY_AGENT_DIR: process.env.EASY_AGENT_DIR,
+  PLAYER_ONE_AUTH_SINGLE_STORE: process.env.PLAYER_ONE_AUTH_SINGLE_STORE,
+  PLAYER_ONE_AGENT_DIR: process.env.PLAYER_ONE_AGENT_DIR,
   PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
   CODEX_HOME: process.env.CODEX_HOME,
 };
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const { provisionCliFromCanonical } = await import("./claude-cli-provision.js");
 const { readCodexCliCredentialsCached, resetCliCredentialCachesForTest } = await import("./cli-credentials.js");
@@ -24,13 +24,13 @@ describe("Codex refresh projection", () => {
   let authPath: string;
 
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-codex-refresh-projection-"));
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-codex-refresh-projection-"));
     agentDir = path.join(root, "agent");
     homeDir = path.join(root, "home");
     authPath = path.join(agentDir, "auth-profiles.json");
     fs.mkdirSync(agentDir, { recursive: true });
     fs.mkdirSync(homeDir, { recursive: true });
-    process.env.EASY_AGENT_DIR = agentDir;
+    process.env.PLAYER_ONE_AGENT_DIR = agentDir;
     process.env.PI_CODING_AGENT_DIR = agentDir;
     process.env.CODEX_HOME = path.join(homeDir, ".codex");
     resetCliCredentialCachesForTest();

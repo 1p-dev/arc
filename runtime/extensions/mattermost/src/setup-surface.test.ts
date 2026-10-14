@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import { mattermostSetupWizard } from "./setup-surface.js";
 
 describe("mattermost setup surface", () => {
@@ -20,7 +20,7 @@ describe("mattermost setup surface", () => {
             },
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
     });
 
     expect(configured).toBe(true);
@@ -33,7 +33,7 @@ describe("mattermost setup surface", () => {
           channels: {
             mattermost: {},
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         accountId: "default",
       } as never),
     ).toBe(true);
@@ -51,7 +51,7 @@ describe("mattermost setup surface", () => {
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         accountId: "default",
       } as never),
     ).toBe(false);
@@ -63,14 +63,14 @@ describe("mattermost setup surface", () => {
 
     expect(
       mattermostSetupWizard.envShortcut?.isAvailable?.({
-        cfg: { channels: { mattermost: {} } } as EasyConfig,
+        cfg: { channels: { mattermost: {} } } as PlayerOneConfig,
         accountId: "default",
       } as never),
     ).toBe(true);
 
     expect(
       mattermostSetupWizard.envShortcut?.isAvailable?.({
-        cfg: { channels: { mattermost: {} } } as EasyConfig,
+        cfg: { channels: { mattermost: {} } } as PlayerOneConfig,
         accountId: "work",
       } as never),
     ).toBe(false);
@@ -79,7 +79,7 @@ describe("mattermost setup surface", () => {
   it("keeps env shortcut as a no-op patch for the selected account", () => {
     expect(
       mattermostSetupWizard.envShortcut?.apply?.({
-        cfg: { channels: { mattermost: { enabled: false } } } as EasyConfig,
+        cfg: { channels: { mattermost: { enabled: false } } } as PlayerOneConfig,
         accountId: "default",
       } as never),
     ).toEqual({

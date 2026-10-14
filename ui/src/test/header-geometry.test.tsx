@@ -440,7 +440,7 @@ describe("the floating row's one surface (B34)", () => {
     expect(thread).toContain('"pointer-events-none absolute top-2.5",');
     // The mock's .chat-controls: left 16px while the sidebar is pinned.
     expect(thread).toContain('topLeftClearsSidebarIcon ? "left-[50px]" : "left-4",');
-    expect(thread).toContain("const topLeftClearsSidebarIcon = !isMobile && !riderPanel && (sidebarOff || sidebarHidden);");
+    expect(thread).toContain("const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && (sidebarOff || sidebarHidden);");
   });
 
   it("leaves the pinned sidebar at the shell row's left edge, with nothing in the row's flow before it", () => {

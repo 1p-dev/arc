@@ -6,9 +6,9 @@ import {
   SANDBOX_BUILTINS,
   SUPPORT_TOOLS,
   WORKER_TOOLS,
-} from "easy/plugin-sdk/tool-policy";
-import { resolveTools } from "easy/plugin-sdk/tool-policy";
-import { TOOLS_ANY_ACTIVE } from "easy/plugin-sdk/tool-policy";
+} from "player-one/plugin-sdk/tool-policy";
+import { resolveTools } from "player-one/plugin-sdk/tool-policy";
+import { TOOLS_ANY_ACTIVE } from "player-one/plugin-sdk/tool-policy";
 import { getEffectiveToolsConfig, type PromptConfig } from "../../runtime/src/agents/prompt-config/config.js";
 import { getTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 

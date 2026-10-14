@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
  */
 
 const scriptPath = fileURLToPath(new URL("../scripts/sandbox-browser-setup.sh", import.meta.url));
-const IMAGE = "openclaw-sandbox-browser:bookworm-slim";
+const IMAGE = "player-one-sandbox-browser:bookworm-slim";
 
 const DOCKER_STUB = String.raw`#!/usr/bin/env bash
 S="$STUB_STATE"
@@ -38,14 +38,14 @@ case "$1" in
   ps)
     for filter in "$@"; do :; done
     case "$filter" in
-      label=easy.browser-login.image-keeper=true) awk -F'|' '$4 == "keeper" { print $1 }' "$S/containers" ;;
+      label=player-one.browser-login.image-keeper=true) awk -F'|' '$4 == "keeper" { print $1 }' "$S/containers" ;;
       ancestor=*) awk -F'|' -v id="$(sed 's/^ancestor=//' <<<"$filter")" '$3 == id { print $1 }' "$S/containers" ;;
     esac
     exit 0 ;;
   images)
     tag="$(cat "$S/tag" 2>/dev/null)"
     case "$*" in
-      *"label=easy.browser-login.image=true"*) awk -v tag="$tag" '$2 == 1 && $1 != tag { print $1 }' "$S/images" ;;
+      *"label=player-one.browser-login.image=true"*) awk -v tag="$tag" '$2 == 1 && $1 != tag { print $1 }' "$S/images" ;;
     esac
     exit 0 ;;
   inspect)
@@ -90,7 +90,7 @@ function runSetup(env: Record<string, string> = {}) {
       PATH: `${path.join(dir, "bin")}:/usr/bin:/bin`,
       HOME: dir,
       STUB_STATE: state,
-      EASY_BROWSER_LOGIN_DOCKER_IMAGE: IMAGE,
+      PLAYER_ONE_BROWSER_LOGIN_DOCKER_IMAGE: IMAGE,
       ...env,
     },
   });
@@ -125,7 +125,7 @@ describe("sandbox-browser-setup.sh removes the builds it supersedes (#858)", () 
     setState({
       tag: "sha256:old",
       images: ["sha256:old 1", "sha256:postgres 0"],
-      containers: ["c1|easy-browser-login-image-keeper-old|sha256:old|keeper|true"],
+      containers: ["c1|player-one-browser-login-image-keeper-old|sha256:old|keeper|true"],
     });
     const result = runSetup({ STUB_NEW_ID: "sha256:new" });
     expect(result.status, result.stderr).toBe(0);
@@ -140,7 +140,7 @@ describe("sandbox-browser-setup.sh removes the builds it supersedes (#858)", () 
     setState({
       tag: "sha256:same",
       images: ["sha256:same 1"],
-      containers: ["c1|easy-browser-login-image-keeper-same|sha256:same|keeper|true"],
+      containers: ["c1|player-one-browser-login-image-keeper-same|sha256:same|keeper|true"],
     });
     const result = runSetup({ STUB_NEW_ID: "sha256:same" });
     expect(result.status, result.stderr).toBe(0);
@@ -153,7 +153,7 @@ describe("sandbox-browser-setup.sh removes the builds it supersedes (#858)", () 
       tag: "sha256:old",
       images: ["sha256:old 1"],
       containers: [
-        "c1|easy-browser-login-image-keeper-old|sha256:old|keeper|true",
+        "c1|player-one-browser-login-image-keeper-old|sha256:old|keeper|true",
         "c2|login-session|sha256:old|session|true",
       ],
     });
@@ -183,7 +183,7 @@ describe("sandbox-browser-setup.sh removes the builds it supersedes (#858)", () 
     setState({
       tag: "sha256:old",
       images: ["sha256:old 1", "sha256:someone-elses 0"],
-      containers: ["c1|easy-browser-login-image-keeper-old|sha256:old|keeper|true"],
+      containers: ["c1|player-one-browser-login-image-keeper-old|sha256:old|keeper|true"],
     });
     const result = runSetup({ STUB_NEW_ID: "sha256:new" });
     expect(result.status, result.stderr).toBe(0);
@@ -195,7 +195,7 @@ describe("sandbox-browser-setup.sh removes the builds it supersedes (#858)", () 
     setState({
       tag: "sha256:old",
       images: ["sha256:old 1"],
-      containers: ["c1|easy-browser-login-image-keeper-old|sha256:old|keeper|true"],
+      containers: ["c1|player-one-browser-login-image-keeper-old|sha256:old|keeper|true"],
     });
     const result = runSetup({ STUB_NEW_ID: "sha256:new", STUB_BUILD_FAIL: "1" });
     expect(result.status).not.toBe(0);
@@ -208,7 +208,7 @@ describe("sandbox-browser-setup.sh removes the builds it supersedes (#858)", () 
       tag: "sha256:old",
       // The stub knows no such image, so `image rm` fails.
       images: [],
-      containers: ["c1|easy-browser-login-image-keeper-old|sha256:old|keeper|true"],
+      containers: ["c1|player-one-browser-login-image-keeper-old|sha256:old|keeper|true"],
     });
     const result = runSetup({ STUB_NEW_ID: "sha256:new" });
     expect(result.status, result.stderr).toBe(0);

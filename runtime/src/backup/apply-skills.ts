@@ -5,7 +5,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { mergeNoteContents } from "../agents/skills/notes.js";
-import { easyConfigHomePath, resolveEasyCustomSkillsDir, resolveEasyManagedSkillsDir } from "../canon/paths.js";
+import { playerOneConfigHomePath, resolvePlayerOneCustomSkillsDir, resolvePlayerOneManagedSkillsDir } from "../canon/paths.js";
 import {
   createProjectSkill,
   deleteProjectSkillPermanently,
@@ -31,7 +31,7 @@ import { projectSkillArchiveBase } from "./pack.js";
  * The import-side skill roots come from the canon, and are ONE record per
  * process when a caller overrides them. Same change and same reasons as
  * `skillRootsState` in `pack.ts`: they used to be handed in by
- * `plugin/index.ts` as `os.homedir()` + a hard-coded `.openclaw` segment, and
+ * `plugin/index.ts` as `os.homedir()` + a hard-coded `.1p` segment, and
  * the runtime already resolves that fact through the canon.
  *
  * An unconfigured apply root used to be a real state -- the applier threw
@@ -44,7 +44,7 @@ export interface BackupApplyRoots {
   systemNoteApplyRoots: string[] | null;
 }
 
-export const APPLY_ROOTS_SLOT = Symbol.for("easy.backup.apply-roots");
+export const APPLY_ROOTS_SLOT = Symbol.for("player-one.backup.apply-roots");
 
 export function applyRootsState(): BackupApplyRoots {
   return resolveGlobalSingleton<BackupApplyRoots>(APPLY_ROOTS_SLOT, () => ({
@@ -55,12 +55,12 @@ export function applyRootsState(): BackupApplyRoots {
 
 /** Where an imported shared skill is written: `<configHome>/custom-skills`. */
 export function effectiveSkillApplyRoot(): string {
-  return applyRootsState().skillApplyRoot ?? resolveEasyCustomSkillsDir();
+  return applyRootsState().skillApplyRoot ?? resolvePlayerOneCustomSkillsDir();
 }
 
 /** The bundled system-skill trees, used only to check a skill exists here. */
 export function effectiveSystemNoteApplyRoots(): string[] {
-  return applyRootsState().systemNoteApplyRoots ?? [resolveEasyManagedSkillsDir(), easyConfigHomePath("skill-data")];
+  return applyRootsState().systemNoteApplyRoots ?? [resolvePlayerOneManagedSkillsDir(), playerOneConfigHomePath("skill-data")];
 }
 
 /** Where an imported shared skill lands. The canon's answer unless overridden. */

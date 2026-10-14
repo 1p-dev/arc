@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { resolveSessionKeyFromResolveParams } from "./sessions-resolve.js";
@@ -20,7 +20,7 @@ import { resolveSessionKeyFromResolveParams } from "./sessions-resolve.js";
 
 let tempRoot: string;
 let stateDir: string;
-let cfg: EasyConfig;
+let cfg: PlayerOneConfig;
 let previousStateDir: string | undefined;
 
 function seed(agentId: string, rows: Record<string, SessionEntry>): void {
@@ -30,27 +30,27 @@ function seed(agentId: string, rows: Record<string, SessionEntry>): void {
 }
 
 beforeEach(() => {
-  previousStateDir = process.env.EASY_STATE_DIR;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-resolve-"));
   stateDir = path.join(tempRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  process.env.EASY_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
   cfg = {
     session: { mainKey: "main", store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json") },
     agents: {
       list: [{ id: "main", default: true }, { id: "codex" }],
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 });
 
 afterEach(() => {
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   try {
     fs.rmSync(tempRoot, { recursive: true, force: true });

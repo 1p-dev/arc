@@ -1,6 +1,6 @@
 import { resolveWhatsAppAccount } from "../../../extensions/whatsapp/api.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentMainSessionKey, resolveStorePath, SessionStore } from "../../config/sessions.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { maybeResolveIdLikeTarget } from "../../infra/outbound/target-resolver.js";
@@ -31,7 +31,7 @@ export type DeliveryTargetResolution =
     };
 
 export async function resolveDeliveryTarget(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   agentId: string,
   jobPayload: {
     channel?: "last" | ChannelId;

@@ -5,7 +5,7 @@ color: violet
 emoji: "▶️"
 vibe: Judgement at each step, but on rails — the harness declares the step, you do it, it picks the next.
 metadata:
-  easy:
+  player-one:
     emoji: "▶️"
     always: false
 tier: core

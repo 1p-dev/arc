@@ -14,9 +14,9 @@ export const DEV_FAKE_CHANNEL_ID = "dev-fake-channel";
 
 type Env = Record<string, string | undefined>;
 
-/** `EASY_DEV_FAKE_PROVIDER=1`, and never inside a Kubernetes pod (every customer tenant is one). */
+/** `PLAYER_ONE_DEV_FAKE_PROVIDER=1`, and never inside a Kubernetes pod (every customer tenant is one). */
 export function isDevFakeChannelEnabled(env: Env = process.env): boolean {
-  const devFake = (env.EASY_DEV_FAKE_PROVIDER ?? "").trim() === "1";
+  const devFake = (env.PLAYER_ONE_DEV_FAKE_PROVIDER ?? "").trim() === "1";
   const kubernetes = (env.KUBERNETES_SERVICE_HOST ?? "").trim() !== "";
   return devFake && !kubernetes;
 }

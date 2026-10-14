@@ -7,11 +7,11 @@ import {
   makeWASocket,
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
-import { formatCliCommand } from "easy/plugin-sdk/cli-runtime";
-import { VERSION } from "easy/plugin-sdk/cli-runtime";
-import { danger, shouldLogVerbose, success } from "easy/plugin-sdk/runtime-env";
-import { getChildLogger, toPinoLikeLogger } from "easy/plugin-sdk/runtime-env";
-import { ensureDir, resolveUserPath } from "easy/plugin-sdk/text-runtime";
+import { formatCliCommand } from "player-one/plugin-sdk/cli-runtime";
+import { VERSION } from "player-one/plugin-sdk/cli-runtime";
+import { danger, shouldLogVerbose, success } from "player-one/plugin-sdk/runtime-env";
+import { getChildLogger, toPinoLikeLogger } from "player-one/plugin-sdk/runtime-env";
+import { ensureDir, resolveUserPath } from "player-one/plugin-sdk/text-runtime";
 import qrcode from "qrcode-terminal";
 import {
   maybeRestoreCredsFromBackup,
@@ -103,7 +103,7 @@ export async function createWaSocket(
   verbose: boolean,
   opts: { authDir?: string; onQr?: (qr: string) => void } = {},
 ): Promise<ReturnType<typeof makeWASocket>> {
-  // Honour the global debug toggle (OPENCLAW_LOG_LEVEL=debug / --verbose) in
+  // Honour the global debug toggle (PLAYER_ONE_LOG_LEVEL=debug / --verbose) in
   // addition to the caller's flag, so the LOGIN and 515-restart sockets — which
   // callers always create with verbose=false — still emit Baileys' internal
   // records (including the full <stream:error> node) when debugging a link
@@ -166,7 +166,7 @@ export async function createWaSocket(
       if (connection === "close") {
         const status = getStatusCode(lastDisconnect?.error);
         if (status === LOGGED_OUT_STATUS) {
-          console.error(danger(`WhatsApp session logged out. Run: ${formatCliCommand("openclaw channels login")}`));
+          console.error(danger(`WhatsApp session logged out. Run: ${formatCliCommand("1p channels login")}`));
         }
       }
       if (connection === "open" && verbose) {

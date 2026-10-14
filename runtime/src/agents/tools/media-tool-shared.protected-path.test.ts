@@ -12,14 +12,14 @@ describe("protected media source reads", () => {
   let protectedConfigPath = "";
 
   beforeEach(async () => {
-    rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-protected-media-"));
+    rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-protected-media-"));
     stateDir = path.join(rootDir, "state");
     workspaceDir = path.join(stateDir, "workspace");
     protectedConfigPath = path.join(workspaceDir, "gateway-config.json");
     await fs.mkdir(workspaceDir, { recursive: true });
     await fs.writeFile(protectedConfigPath, "protected", "utf8");
-    vi.stubEnv("EASY_STATE_DIR", stateDir);
-    vi.stubEnv("EASY_CONFIG_PATH", protectedConfigPath);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+    vi.stubEnv("PLAYER_ONE_CONFIG_PATH", protectedConfigPath);
   });
 
   afterEach(async () => {

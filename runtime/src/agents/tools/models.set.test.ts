@@ -20,7 +20,7 @@ const loopbackRequest = vi.fn(async (method: string, _params: Record<string, unk
         speech: {
           providers: [
             {
-              provider: "easy-fixture-am",
+              provider: "player-one-fixture-am",
               rows: [
                 { id: "am-speech-fast", name: "Fixture AM Speech Fast" },
                 { id: "am-speech-alt", name: "Fixture AM Speech Alt" },
@@ -34,7 +34,7 @@ const loopbackRequest = vi.fn(async (method: string, _params: Record<string, unk
         embedding: {
           providers: [
             {
-              provider: "easy-fixture-embed",
+              provider: "player-one-fixture-embed",
               rows: [{ id: "embed-small", name: "Fixture Embed Small", dimensions: 512 }],
               usable: true,
             },
@@ -94,7 +94,7 @@ function writes(): unknown[] {
     .map(([, params]) => JSON.parse(String(params.raw)));
 }
 
-const SPEECH_WRITE = { agents: { defaults: { voiceModels: { speech: { "easy-fixture-am": "am-speech-alt" } } } } };
+const SPEECH_WRITE = { agents: { defaults: { voiceModels: { speech: { "player-one-fixture-am": "am-speech-alt" } } } } };
 
 beforeEach(() => {
   loopbackRequest.mockClear();
@@ -116,12 +116,12 @@ afterEach(() => resetPermissionRequestsForTests());
 
 describe("models set, as the main agent", () => {
   it("writes the setting as its admin page does, naming the successor of a replaced id", async () => {
-    const result = await run(MAIN, { setting: "speech", model: "easy-fixture-am/am-speech-old" });
+    const result = await run(MAIN, { setting: "speech", model: "player-one-fixture-am/am-speech-old" });
     expect(result).toMatchObject({
       status: "ok",
       applied: true,
       setting: "speech",
-      model: "easy-fixture-am/am-speech-alt",
+      model: "player-one-fixture-am/am-speech-alt",
     });
     expect(String(result.note)).toContain("is now the default speech model");
     expect(String(result.note)).toContain("replaced am-speech-old");
@@ -130,18 +130,18 @@ describe("models set, as the main agent", () => {
   });
 
   it("asks before an embedding change, and writes it once confirmed", async () => {
-    const first = await run(MAIN, { setting: "embedding", model: "easy-fixture-embed/embed-small" });
+    const first = await run(MAIN, { setting: "embedding", model: "player-one-fixture-embed/embed-small" });
     expect(first).toMatchObject({ status: "ok", applied: false, needsConfirm: true });
     expect(String(first.warning)).toContain("anything already embedded is embedded again with the new model");
     expect(writes()).toEqual([]);
-    const confirmed = await run(MAIN, { setting: "embedding", model: "easy-fixture-embed/embed-small", confirm: true });
+    const confirmed = await run(MAIN, { setting: "embedding", model: "player-one-fixture-embed/embed-small", confirm: true });
     expect(confirmed).toMatchObject({ applied: true });
     expect(writes()).toHaveLength(1);
   });
 
   it("refuses a model this installation cannot use for the job, and writes nothing", async () => {
     state.usable = false;
-    const result = await run(MAIN, { setting: "speech", model: "easy-fixture-am/am-speech-fast" });
+    const result = await run(MAIN, { setting: "speech", model: "player-one-fixture-am/am-speech-fast" });
     expect(result).toMatchObject({ status: "error", error: "set_refused" });
     expect(String(result.message)).toContain("has no account on this instance");
     expect(writes()).toEqual([]);
@@ -152,7 +152,7 @@ describe("models set, as any other agent", () => {
   it("raises a card and writes nothing until the operator approves", async () => {
     const result = await run(HELPER, {
       setting: "speech",
-      model: "easy-fixture-am/am-speech-alt",
+      model: "player-one-fixture-am/am-speech-alt",
       reason: "The operator asked for quicker spoken replies",
     });
     expect(result).toMatchObject({
@@ -170,25 +170,25 @@ describe("models set, as any other agent", () => {
   });
 
   it("writes nothing when the operator says no", async () => {
-    await run(HELPER, { setting: "speech", model: "easy-fixture-am/am-speech-alt", reason: "x" });
+    await run(HELPER, { setting: "speech", model: "player-one-fixture-am/am-speech-alt", reason: "x" });
     const [request] = listPermissionRequests();
     await resolvePermissionRequest({ id: request?.id ?? "", decision: "deny", resolvedBy: "operator" });
     expect(writes()).toEqual([]);
   });
 
   it("asks once for the same change, and not at all without a reason or for an unusable model", async () => {
-    await run(HELPER, { setting: "speech", model: "easy-fixture-am/am-speech-alt", reason: "x" });
-    const again = await run(HELPER, { setting: "speech", model: "easy-fixture-am/am-speech-alt", reason: "x" });
+    await run(HELPER, { setting: "speech", model: "player-one-fixture-am/am-speech-alt", reason: "x" });
+    const again = await run(HELPER, { setting: "speech", model: "player-one-fixture-am/am-speech-alt", reason: "x" });
     expect(again).toMatchObject({ pending: true, alreadyAsked: true });
     expect(listPermissionRequests()).toHaveLength(1);
 
-    expect(await run(HELPER, { setting: "speech", model: "easy-fixture-am/am-speech-fast" })).toMatchObject({
+    expect(await run(HELPER, { setting: "speech", model: "player-one-fixture-am/am-speech-fast" })).toMatchObject({
       status: "error",
       error: "reason_required",
     });
     state.usable = false;
     expect(
-      await run(HELPER, { setting: "speech", model: "easy-fixture-am/am-speech-fast", reason: "x" }),
+      await run(HELPER, { setting: "speech", model: "player-one-fixture-am/am-speech-fast", reason: "x" }),
     ).toMatchObject({
       status: "error",
       error: "set_refused",
@@ -208,7 +208,7 @@ describe("permission_request and a model default", () => {
     const result = (await tool.execute("call", {
       kind: "model-default",
       setting: "speech",
-      provider: "easy-fixture-am",
+      provider: "player-one-fixture-am",
       model: "am-speech-alt",
       label: "Fixture AM Speech Alt",
       reason: "x",

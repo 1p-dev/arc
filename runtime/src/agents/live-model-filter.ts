@@ -11,7 +11,7 @@ export type ModelRef = {
  *
  * A provider plugin may answer for itself. Most do not: only ten of the
  * thirty-eight bundled providers implement `isModernModelRef`, and openai and
- * openai-codex answer through the agency-agent plugin, which is absent from a
+ * openai-codex answer through the player-one plugin, which is absent from a
  * plugin-less run. This used to return false whenever nobody answered, and
  * false here means SKIP -- so a live run quietly covered ten providers and
  * still reported green, because skipping a model is not failing it.

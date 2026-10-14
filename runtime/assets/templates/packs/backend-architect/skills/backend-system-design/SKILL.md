@@ -2,7 +2,7 @@
 name: backend-system-design
 parent: backend-core
 description: "The hard-won trade-off calls in service boundaries, DDD, and the outbox/CQRS/saga patterns — the gotchas that bite in production, not the textbook definitions."
-metadata: {"easy": {"emoji": "🏛️", "always": false}}
+metadata: {"player-one": {"emoji": "🏛️", "always": false}}
 disable-model-invocation: true
 ---
 

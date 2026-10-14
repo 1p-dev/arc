@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EASY_HOME_ENV, EASY_STATE_DIR_ENV } from "../../runtime/src/canon/env-names.js";
+import { PLAYER_ONE_HOME_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../../runtime/src/canon/env-names.js";
 
 const mem = vi.hoisted(() => ({
   registered: new Map<string, unknown>(),
@@ -14,7 +14,7 @@ const mem = vi.hoisted(() => ({
 }));
 
 // Doubles follow the code: the moved module imports these runtime modules
-// directly, so a double on the easy-knowledge seam would be inert.
+// directly, so a double on the player-one-knowledge seam would be inert.
 vi.mock("../../runtime/src/knowledge/memory-systems.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getMemorySystem: mem.getMemorySystem,
@@ -62,13 +62,13 @@ const log = { info: vi.fn(), warn: vi.fn() };
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "core-memory-"));
-  for (const key of ["HOME", EASY_STATE_DIR_ENV.easy, EASY_STATE_DIR_ENV.legacy, EASY_HOME_ENV.easy, EASY_HOME_ENV.legacy]) {
+  for (const key of ["HOME", PLAYER_ONE_STATE_DIR_ENV.easy, PLAYER_ONE_STATE_DIR_ENV.legacy, PLAYER_ONE_HOME_ENV.easy, PLAYER_ONE_HOME_ENV.legacy]) {
     savedEnv.set(key, process.env[key]);
   }
-  delete process.env[EASY_HOME_ENV.easy];
-  delete process.env[EASY_HOME_ENV.legacy];
+  delete process.env[PLAYER_ONE_HOME_ENV.easy];
+  delete process.env[PLAYER_ONE_HOME_ENV.legacy];
   process.env.HOME = home;
-  process.env.EASY_STATE_DIR = path.join(home, ".openclaw");
+  process.env.PLAYER_ONE_STATE_DIR = path.join(home, ".1p");
   mem.config = {};
   log.info.mockReset();
   log.warn.mockReset();
@@ -140,15 +140,15 @@ describe("core-agent memory provisioning", () => {
     expect(log.warn.mock.calls.some(([m]) => String(m).includes("disk full"))).toBe(true);
   });
 
-  it("follows the config's workspace before a registration exists, never the EASY_HOME convention (verify-61 item 4)", async () => {
-    // The incident: EASY_HOME pointed at an alt tree, main had no registered
-    // workspace row yet at boot, and the old `easyWorkspaceDir(id)` fallback
-    // provisioned main's Memory Space under `<alt>/.openclaw/workspaces/main`
+  it("follows the config's workspace before a registration exists, never the PLAYER_ONE_HOME convention (verify-61 item 4)", async () => {
+    // The incident: PLAYER_ONE_HOME pointed at an alt tree, main had no registered
+    // workspace row yet at boot, and the old `playerOneWorkspaceDir(id)` fallback
+    // provisioned main's Memory Space under `<alt>/.1p/workspaces/main`
     // while the config's literal workspace kept the REAL workspace in the
     // default tree -- a memory the agent never reads.
     const altHome = path.join(home, "alt-tree");
-    fs.mkdirSync(path.join(altHome, ".openclaw"), { recursive: true });
-    process.env.EASY_HOME = altHome;
+    fs.mkdirSync(path.join(altHome, ".1p"), { recursive: true });
+    process.env.PLAYER_ONE_HOME = altHome;
     const realWs = path.join(home, "real-tree", "workspaces", "main");
     mem.config = { agents: { defaults: { workspace: realWs } } };
     // Early bootstrap: nothing registered for anyone.
@@ -158,8 +158,8 @@ describe("core-agent memory provisioning", () => {
 
     // Main's memory landed inside the config-resolved workspace...
     expect(fs.existsSync(path.join(realWs, "memory", "README.md"))).toBe(true);
-    // ...and NOTHING was provisioned under the EASY_HOME convention tree.
-    expect(fs.existsSync(path.join(altHome, ".openclaw", "workspaces"))).toBe(false);
+    // ...and NOTHING was provisioned under the PLAYER_ONE_HOME convention tree.
+    expect(fs.existsSync(path.join(altHome, ".1p", "workspaces"))).toBe(false);
     // The config rung says so out loud, so an alt-tree boot is diagnosable.
     expect(
       log.info.mock.calls.some(([m]) => String(m).includes("config-resolved workspace")),
@@ -188,7 +188,7 @@ describe("core-agent memory provisioning", () => {
         ),
         id,
       ).toBe(true);
-      expect(fs.existsSync(path.join(home, ".openclaw", `workspace-${id}`))).toBe(false);
+      expect(fs.existsSync(path.join(home, ".1p", `workspace-${id}`))).toBe(false);
     }
 
     // Provisioning registers the workspaces; the retry places both correctly.

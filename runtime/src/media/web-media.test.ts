@@ -3,7 +3,7 @@
  *
  * This lived in the WhatsApp extension, next to a byte-for-byte copy of
  * web-media.ts that differed only in its import lines. The copy is gone and the
- * extension now loads media through easy/plugin-sdk/media-runtime, so these
+ * extension now loads media through player-one/plugin-sdk/media-runtime, so these
  * tests moved to the module they were always exercising (#423).
  */
 import fs from "node:fs/promises";
@@ -14,7 +14,7 @@ import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureEnv } from "../../test/helpers/extensions/env.js";
 import { resolveStateDir } from "../config/paths.js";
-import { resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
+import { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
 import { mockPinnedHostnameResolution } from "../test-helpers/ssrf.js";
 import { optimizeImageToPng } from "./image-ops.js";
 
@@ -74,7 +74,7 @@ function cloneStatWithDev<T extends { dev: number | bigint }>(stat: T, dev: numb
 
 beforeAll(async () => {
   ({ LocalMediaAccessError, loadWebMedia, loadWebMediaRaw, optimizeImageToJpeg } = await import("./web-media.js"));
-  fixtureRoot = await fs.mkdtemp(path.join(resolvePreferredEasyTmpDir(), "easy-media-test-"));
+  fixtureRoot = await fs.mkdtemp(path.join(resolvePreferredPlayerOneTmpDir(), "player-one-media-test-"));
   largeJpegBuffer = await sharp({
     create: {
       width: 400,
@@ -137,10 +137,10 @@ beforeEach(async () => {
 
 describe("web media loading", () => {
   beforeAll(() => {
-    // Ensure state dir is stable and not influenced by other tests that stub EASY_STATE_DIR.
-    // Also keep it outside the Easy temp root so default localRoots doesn't accidentally make all state readable.
-    stateDirSnapshot = captureEnv(["EASY_STATE_DIR"]);
-    process.env.EASY_STATE_DIR = path.join(path.parse(os.tmpdir()).root, "var", "lib", "easy-media-state-test");
+    // Ensure state dir is stable and not influenced by other tests that stub PLAYER_ONE_STATE_DIR.
+    // Also keep it outside the Player One temp root so default localRoots doesn't accidentally make all state readable.
+    stateDirSnapshot = captureEnv(["PLAYER_ONE_STATE_DIR"]);
+    process.env.PLAYER_ONE_STATE_DIR = path.join(path.parse(os.tmpdir()).root, "var", "lib", "player-one-media-state-test");
   });
 
   afterAll(() => {
@@ -367,7 +367,7 @@ describe("local media root guard", () => {
 
   it("allows local paths under an explicit root", async () => {
     const result = await loadWebMedia(tinyPngFile, 1024 * 1024, {
-      localRoots: [resolvePreferredEasyTmpDir()],
+      localRoots: [resolvePreferredPlayerOneTmpDir()],
     });
     expect(result.kind).toBe("image");
   });
@@ -378,7 +378,7 @@ describe("local media root guard", () => {
     try {
       await expect(
         loadWebMedia("file://attacker/share/evil.png", 1024 * 1024, {
-          localRoots: [resolvePreferredEasyTmpDir()],
+          localRoots: [resolvePreferredPlayerOneTmpDir()],
         }),
       ).rejects.toMatchObject({ code: "invalid-file-url" });
       expect(realpathSpy).not.toHaveBeenCalled();
@@ -392,9 +392,9 @@ describe("local media root guard", () => {
     const actualStat = await fs.stat(tinyPngFile);
     const zeroDev = typeof actualLstat.dev === "bigint" ? 0n : 0;
     // Resolve the allowed root against the REAL platform: the fixture lives
-    // under the posix `/tmp/easy` dir, and resolvePreferredEasyTmpDir
+    // under the posix `/tmp/player-one` dir, and resolvePreferredPlayerOneTmpDir
     // answers with the os-tmpdir fallback once process.platform reads "win32".
-    const localRoots = [resolvePreferredEasyTmpDir()];
+    const localRoots = [resolvePreferredPlayerOneTmpDir()];
 
     const platformSpy = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
     const lstatSpy = vi.spyOn(fs, "lstat").mockResolvedValue(cloneStatWithDev(actualLstat, zeroDev));
@@ -418,7 +418,7 @@ describe("local media root guard", () => {
     try {
       await expect(
         loadWebMedia("\\\\attacker\\share\\evil.png", 1024 * 1024, {
-          localRoots: [resolvePreferredEasyTmpDir()],
+          localRoots: [resolvePreferredPlayerOneTmpDir()],
         }),
       ).rejects.toMatchObject({ code: "network-path-not-allowed" });
       expect(realpathSpy).not.toHaveBeenCalled();
@@ -460,7 +460,7 @@ describe("local media root guard", () => {
     ).rejects.toMatchObject({ code: "invalid-root" });
   });
 
-  it("allows default Easy state workspace and sandbox roots", async () => {
+  it("allows default Player One state workspace and sandbox roots", async () => {
     const stateDir = resolveStateDir();
     const readFile = vi.fn(async () => Buffer.from("generated-media"));
 
@@ -487,7 +487,7 @@ describe("local media root guard", () => {
     );
   });
 
-  it("rejects default Easy state per-agent workspace-* roots without explicit local roots", async () => {
+  it("rejects default Player One state per-agent workspace-* roots without explicit local roots", async () => {
     const stateDir = resolveStateDir();
     const readFile = vi.fn(async () => Buffer.from("generated-media"));
 

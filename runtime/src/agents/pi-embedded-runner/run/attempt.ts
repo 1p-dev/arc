@@ -14,7 +14,7 @@ import { resolveSentryPrompt } from "../../../auto-reply/sentry.js";
 import { consultDispatchFault } from "../../../canon/provider-result.js";
 import { recordEngramSessionContextChat } from "../../../chat-catalog/store.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import { getSessionEntry, resolveStorePath } from "../../../config/sessions.js";
 import type { ModelCompatConfig } from "../../../config/types.models.js";
 import { resolveEngramPromptBuildResult } from "../../../engram/prompt-boundary.js";
@@ -30,7 +30,7 @@ import {
   ensureGlobalUndiciEnvProxyDispatcher,
   ensureGlobalUndiciStreamTimeouts,
 } from "../../../infra/net/undici-global-dispatcher.js";
-import { withoutOperatorDeviceEntries } from "../../../infra/rider-session-lines.js";
+import { withoutOperatorDeviceEntries } from "../../../infra/sidekick-session-lines.js";
 import { noteDiagnosticSessionProgress } from "../../../logging/diagnostic.js";
 import { MAX_IMAGE_BYTES } from "../../../media/constants.js";
 import { resolveSignalReactionLevel } from "../../../plugin-sdk/signal.js";
@@ -56,7 +56,7 @@ import {
   wrapStreamFnTelephonyModelCapture,
 } from "../../../voice/telephony/model-capture.js";
 import { makeAbortReason, readAbortReason } from "../../abort-reason.js";
-import { resolveEasyCodingAgentDir } from "../../agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../../agent-paths.js";
 import { resolveSessionAgentIds } from "../../agent-scope.js";
 import { createAnthropicPayloadLogger } from "../../anthropic-payload-log.js";
 import { createAnthropicVertexStreamFnForModel } from "../../anthropic-vertex-stream.js";
@@ -75,11 +75,11 @@ import {
   type CompactionBoundaries,
 } from "../../compaction-boundaries.js";
 import {
-  createEasyCompactionScheduler,
-  isEasyCompactionSafeSeamPause,
-  pauseForPendingEasyCompaction,
-  type EasyCompactionRequest,
-  type EasyCompactionSafeSeamPause,
+  createPlayerOneCompactionScheduler,
+  isPlayerOneCompactionSafeSeamPause,
+  pauseForPendingPlayerOneCompaction,
+  type PlayerOneCompactionRequest,
+  type PlayerOneCompactionSafeSeamPause,
 } from "../../compaction-scheduler.js";
 import {
   createCompactionWarningMonitor,
@@ -117,12 +117,12 @@ import {
 import { subscribeEmbeddedPiSession } from "../../pi-embedded-subscribe.js";
 import { ensureRuntimeAuthForModel, installRuntimeApiKeyResolver } from "../../pi-model-discovery.js";
 import { createPreparedEmbeddedPiSettingsManager } from "../../pi-project-settings.js";
-import { applyPiAutoCompactionGuard, isEasyManagedCompactionMode } from "../../pi-settings.js";
+import { applyPiAutoCompactionGuard, isPlayerOneManagedCompactionMode } from "../../pi-settings.js";
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
-import { createEasyCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
+import { createPlayerOneCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
-import { riderEntriesHiddenFrom } from "../../prompt/rider-lines.js";
+import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
 import { repairSessionFileIfNeeded } from "../../session-file-repair.js";
@@ -235,12 +235,12 @@ import {
 import { buildLoadableToolNameSet, wrapStreamFnAutoLoadUnloadedToolCalls } from "./attempt.progressive-tools.js";
 import {
   appendAttemptCacheTtlIfNeeded,
-  captureEasyCompactionSafeSeamSnapshot,
+  capturePlayerOneCompactionSafeSeamSnapshot,
   composeSystemPromptTerminalContext,
   composeSystemPromptWithHookContext,
-  removeEasyCompactionSafeSeamSyntheticTail,
+  removePlayerOneCompactionSafeSeamSyntheticTail,
   resolveAttemptSpawnWorkspaceDir,
-  type EasyCompactionSafeSeamSnapshot,
+  type PlayerOneCompactionSafeSeamSnapshot,
 } from "./attempt.thread-helpers.js";
 import { waitForCompactionRetryWithAggregateTimeout } from "./compaction-retry-aggregate-timeout.js";
 import {
@@ -291,9 +291,9 @@ type PromptBuildHookRunner = {
   ) => Promise<PluginHookBeforeAgentStartResult | undefined>;
 };
 
-const SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE = "openclaw.sessions_yield_interrupt";
-const SESSIONS_YIELD_CONTEXT_CUSTOM_TYPE = "openclaw.sessions_yield";
-const SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = process.env.EASY_TEST_FAST === "1" ? 250 : 2_000;
+const SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE = "player-one.sessions_yield_interrupt";
+const SESSIONS_YIELD_CONTEXT_CUSTOM_TYPE = "player-one.sessions_yield";
+const SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = process.env.PLAYER_ONE_TEST_FAST === "1" ? 250 : 2_000;
 const MIN_SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = 25;
 
 type SessionYieldTriggerOptions = {
@@ -551,7 +551,7 @@ export function isOllamaCompatProvider(model: { provider?: string; baseUrl?: str
   }
 }
 
-export function resolveOllamaCompatNumCtxEnabled(params: { config?: EasyConfig; providerId?: string }): boolean {
+export function resolveOllamaCompatNumCtxEnabled(params: { config?: PlayerOneConfig; providerId?: string }): boolean {
   const providerId = params.providerId?.trim();
   if (!providerId) {
     return true;
@@ -575,7 +575,7 @@ export function resolveOllamaCompatNumCtxEnabled(params: { config?: EasyConfig; 
 
 export function shouldInjectOllamaCompatNumCtx(params: {
   model: { api?: string; provider?: string; baseUrl?: string };
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   providerId?: string;
 }): boolean {
   // Restrict to the OpenAI-compatible adapter path only.
@@ -1646,7 +1646,7 @@ export async function resolvePromptBuildHookResult(params: {
     // Tool-visibility inputs gathered by the plugin on the "tools" phase; the
     // runtime decides from them (resolveTurnAllowList) at the attempt site.
     toolVisibilityInputs: promptBuildResult?.toolVisibilityInputs,
-    // Entries to persist ahead of the turn's input (the Easy Rider lines).
+    // Entries to persist ahead of the turn's input (the Sidekick lines).
     ...(promptBuildResult?.transcriptSystemEntries?.length
       ? { transcriptSystemEntries: promptBuildResult.transcriptSystemEntries }
       : {}),
@@ -1667,7 +1667,7 @@ export function resolvePromptModeForSession(sessionKey?: string): "minimal" | "f
   return isSubagentSessionKey(sessionKey) || isCronSessionKey(sessionKey) ? "minimal" : "full";
 }
 
-export function resolveAttemptFsWorkspaceOnly(params: { config?: EasyConfig; sessionAgentId: string }): boolean {
+export function resolveAttemptFsWorkspaceOnly(params: { config?: PlayerOneConfig; sessionAgentId: string }): boolean {
   return resolveEffectiveToolFsWorkspaceOnly({
     cfg: params.config,
     agentId: params.sessionAgentId,
@@ -1913,7 +1913,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     };
     const workspaceNotes = promptResources?.bootstrap.workspaceNotes;
 
-    const agentDir = params.agentDir ?? resolveEasyCodingAgentDir();
+    const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
     const promptHookCtx: PluginHookAgentContext = {
       agentId: sessionAgentId,
       sessionKey: params.sessionKey,
@@ -1930,7 +1930,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // A turn that may not reach the operator's paired devices does not read
     // the entries about them its chat already holds either (#810): the same
     // facts the device tools are built with below.
-    const riderEntriesHidden = riderEntriesHiddenFrom({
+    const sidekickEntriesHidden = sidekickEntriesHiddenFrom({
       sessionKey: sandboxSessionKey,
       agentId: sessionAgentId,
       spawnedBy: params.spawnedBy ?? undefined,
@@ -1976,7 +1976,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     const modelHasVision = params.model.input?.includes("image") ?? false;
     const toolsRaw = params.disableTools
       ? []
-      : createEasyCodingTools({
+      : createPlayerOneCodingTools({
           agentId: sessionAgentId,
           exec: {
             ...params.execOverrides,
@@ -2018,7 +2018,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           modelProvider: params.model.provider,
           modelId: params.modelId,
           // pi 0.82 narrows Model.compat to per-API pi compat shapes; our runtime
-          // values still carry the Easy compat fields this config type names.
+          // values still carry the Player One compat fields this config type names.
           modelCompat: params.model.compat as ModelCompatConfig | undefined,
           modelContextWindowTokens: params.model.contextWindow,
           modelAuthMode: resolveModelAuthMode(params.model.provider, params.config),
@@ -2454,14 +2454,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         .stat(params.sessionFile)
         .then(() => true)
         .catch(() => false);
-      const easySessionVersion =
+      const playerOneSessionVersion =
         !hadSessionFile && params.sessionKey
           ? (() => {
               const entry = getSessionEntry(
                 resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId }),
                 params.sessionKey,
               );
-              return entry?.sessionId === params.sessionId ? entry.easySessionVersion : undefined;
+              return entry?.sessionId === params.sessionId ? entry.playerOneSessionVersion : undefined;
             })()
           : undefined;
 
@@ -2534,7 +2534,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         hadSessionFile,
         sessionId: params.sessionId,
         cwd: effectiveWorkspace,
-        easySessionVersion,
+        playerOneSessionVersion,
       });
 
       const settingsManager = createPreparedEmbeddedPiSettingsManager({
@@ -2544,7 +2544,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       });
       const engramCompactionSession = isEngramAgentId(sessionAgentId);
       const managedCompactionSession =
-        !engramCompactionSession && isEasyManagedCompactionMode(params.config?.agents?.defaults?.compaction?.mode);
+        !engramCompactionSession && isPlayerOneManagedCompactionMode(params.config?.agents?.defaults?.compaction?.mode);
       applyPiAutoCompactionGuard({
         settingsManager,
         managedSession: managedCompactionSession,
@@ -2560,11 +2560,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       let compactionBoundaries: CompactionBoundaries | undefined;
       let estimatedImmutablePromptTokens = 0;
       let preflightImpossibleFitReason: CompactionBoundaries["impossibleFitReason"];
-      let easyCompactionScheduler: ReturnType<typeof createEasyCompactionScheduler> | undefined;
-      let easyCompactionPaused = false;
-      let easyCompactionPausedRequest: EasyCompactionRequest | undefined;
-      let easyCompactionPausePropagated = false;
-      let easyCompactionSafeSeamSnapshot: EasyCompactionSafeSeamSnapshot | undefined;
+      let playerOneCompactionScheduler: ReturnType<typeof createPlayerOneCompactionScheduler> | undefined;
+      let playerOneCompactionPaused = false;
+      let playerOneCompactionPausedRequest: PlayerOneCompactionRequest | undefined;
+      let playerOneCompactionPausePropagated = false;
+      let playerOneCompactionSafeSeamSnapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
       let compactionWarningMonitor: ReturnType<typeof createCompactionWarningMonitor> | undefined;
       let refreshCompactionBoundaryInputs: (() => void) | undefined;
       const configuredExtraParams = resolveExtraParams({
@@ -2753,10 +2753,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       });
       const activeSession = session;
       const activeSessionManager = sessionManager;
-      const captureEasyCompactionPause = (pause: EasyCompactionSafeSeamPause) => {
-        easyCompactionPausedRequest = pause.request;
-        easyCompactionPaused = true;
-        easyCompactionSafeSeamSnapshot = captureEasyCompactionSafeSeamSnapshot({
+      const capturePlayerOneCompactionPause = (pause: PlayerOneCompactionSafeSeamPause) => {
+        playerOneCompactionPausedRequest = pause.request;
+        playerOneCompactionPaused = true;
+        playerOneCompactionSafeSeamSnapshot = capturePlayerOneCompactionSafeSeamSnapshot({
           session: activeSession,
           sessionManager: activeSessionManager,
         });
@@ -2866,16 +2866,16 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                     estimatedImmutablePromptTokens,
                     preflightImpossibleFitReason !== undefined,
                   );
-                easyCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
+                playerOneCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
                 // transformContext runs after the preceding tool batch is
                 // durable and before the next provider subcall. Pause here so
-                // Easy can compact outside the active Pi session, then resume.
-                pauseForPendingEasyCompaction(easyCompactionScheduler, (pause) => {
+                // Player One can compact outside the active Pi session, then resume.
+                pauseForPendingPlayerOneCompaction(playerOneCompactionScheduler, (pause) => {
                   // Pi deliberately converts transformContext failures into a
                   // zero-usage assistant error. Capture the control signal at
                   // its source so the later message_end observation cannot
                   // erase the pending request before run.ts receives it.
-                  captureEasyCompactionPause(pause);
+                  capturePlayerOneCompactionPause(pause);
                 });
               },
             }
@@ -2940,7 +2940,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         activeSession.agent.streamFunction = streamSimple;
       }
 
-      // EASY_DEBUG_PROMPT_SHAPE=1: each OpenAI-style request's shape (lengths
+      // PLAYER_ONE_DEBUG_PROMPT_SHAPE=1: each OpenAI-style request's shape (lengths
       // and hashes, never content), so a cache that stops early shows where
       // the prompt moved (#867). Innermost, so it sees the final payload and
       // headers. A no-op when the flag is off.
@@ -2949,7 +2949,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       });
 
       // The model-bound messages of a chat the operator has named
-      // (EASY_TELEPHONY_MODEL_CAPTURE=<sessionKey>, or 1 for every run),
+      // (PLAYER_ONE_TELEPHONY_MODEL_CAPTURE=<sessionKey>, or 1 for every run),
       // written to the journal so a live phone call can be read. Innermost on
       // purpose: every wrapper installed below transforms the context on its
       // way in, so this is the last view before the provider. It logs roles
@@ -3010,9 +3010,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // can still modify the context before the public Pi allowance clamp sees it.
       if (managedCompactionSession) {
         activeSession.agent.streamFunction = wrapStreamFnOutputAllowanceGuard(activeSession.agent.streamFunction, {
-          getScheduler: () => easyCompactionScheduler,
+          getScheduler: () => playerOneCompactionScheduler,
           getBoundaries: () => compactionBoundaries,
-          onPause: captureEasyCompactionPause,
+          onPause: capturePlayerOneCompactionPause,
         });
       }
 
@@ -3160,7 +3160,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         activeSession.agent.streamFunction,
         allowedToolNames,
         transcriptPolicy,
-        { dropOperatorDeviceEntries: riderEntriesHidden },
+        { dropOperatorDeviceEntries: sidekickEntriesHidden },
       );
       // The stamp is gated on this run being the delivery, because that is what
       // it writes: the run's own record onto pi's copy of the run input. A
@@ -3299,15 +3299,15 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       }
       // The history as the transcript holds it (post-compaction, typed system
       // metadata intact), kept for the prompt build before the sanitiser below
-      // converts typed entries into model text: the Easy Rider lines compare
-      // against it to write only what changed (`agents/prompt/rider-lines.ts`).
+      // converts typed entries into model text: the Sidekick lines compare
+      // against it to write only what changed (`agents/prompt/sidekick-lines.ts`).
       const transcriptContextMessages: unknown[] = activeSession.messages;
       try {
         const prior = await sanitizeSessionHistory({
           // Before the sanitiser turns typed entries into model text, while
           // they can still be told apart: a turn that may not reach the
           // operator's devices loses the entries about them here.
-          messages: resolveAttemptHistoryForTurn({ messages: activeSession.messages, riderEntriesHidden }),
+          messages: resolveAttemptHistoryForTurn({ messages: activeSession.messages, sidekickEntriesHidden }),
           modelApi: params.model.api,
           modelId: params.modelId,
           provider: params.provider,
@@ -3483,7 +3483,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 }
                 const projectedTokens =
                   /* secret-scan-ok -- token count */ warningMonitor.observeAssistantPromptTokens(promptTokens);
-                easyCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
+                playerOneCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
                 params.onProviderPromptTokens?.(projectedTokens);
               },
             }
@@ -3526,7 +3526,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           await activeSession.steer(text);
         },
         // Mid-run injection: reaches the LLM (pi converts custom -> user) and
-        // persists as one custom_message. Easy's readers may project its clean
+        // persists as one custom_message. Player One's readers may project its clean
         // details.displayText while the model-facing content stays hidden.
         // Mirrors the sessions_yield steer. Returns
         // the exact object pushed onto pi's steering queue -- pi re-emits it by
@@ -3793,7 +3793,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 /* secret-scan-ok -- token count */ managedCompactionSession
                   ? params.config?.agents?.defaults?.compaction?.triggerTokens
                   : undefined,
-              // Safeguard mode disables Pi's reserve threshold. Easy observes
+              // Safeguard mode disables Pi's reserve threshold. Player One observes
               // only an explicit early trigger and the precise output guard.
               // Explicit default mode keeps Pi-native reserve behavior.
               automaticCompactionEnabled: managedCompactionSession ? true : settingsManager.getCompactionEnabled(),
@@ -3826,13 +3826,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             preflightImpossibleFitReason = nextBoundaries.impossibleFitReason;
             compactionWarningMonitor?.updateBoundaries(nextBoundaries);
           };
-          easyCompactionScheduler =
+          playerOneCompactionScheduler =
             managedCompactionSession && !preflightImpossibleFitReason
-              ? createEasyCompactionScheduler({
+              ? createPlayerOneCompactionScheduler({
                   boundaries,
                   thresholdEnabled:
                     params.config?.agents?.defaults?.compaction?.triggerTokens !== undefined &&
-                    !params.suppressEasyCompaction,
+                    !params.suppressPlayerOneCompaction,
                 })
               : undefined;
 
@@ -3999,7 +3999,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // keeps it out of the UI. Prompt-isolated Engram runs never receive
           // this ordinary context. Skip when continuing a persisted turn: the
           // first attempt already injected it.
-          // Durable facts the prompt build asked to record (the Easy Rider
+          // Durable facts the prompt build asked to record (the Sidekick
           // lines, written only when they changed for this chat): first, so
           // the order is [facts][request context][turn] and the operator's
           // message stays the newest thing the model reads (#789, #810).
@@ -4169,12 +4169,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             if (yieldMessage) {
               await persistSessionsYieldContextMessage(activeSession, yieldMessage);
             }
-          } else if (isEasyCompactionSafeSeamPause(err)) {
+          } else if (isPlayerOneCompactionSafeSeamPause(err)) {
             // The preceding assistant/tool batch is complete. Return control to
             // run.ts without classifying this intentional pause as a model error.
-            easyCompactionPausedRequest = err.request;
-            easyCompactionPaused = true;
-            easyCompactionPausePropagated = true;
+            playerOneCompactionPausedRequest = err.request;
+            playerOneCompactionPaused = true;
+            playerOneCompactionPausePropagated = true;
           } else {
             promptError = err;
             promptErrorSource = "prompt";
@@ -4191,9 +4191,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           );
         }
 
-        const removedEasyCompactionSyntheticTail = removeEasyCompactionSafeSeamSyntheticTail({
-          request: easyCompactionPausedRequest,
-          snapshot: easyCompactionSafeSeamSnapshot,
+        const removedPlayerOneCompactionSyntheticTail = removePlayerOneCompactionSafeSeamSyntheticTail({
+          request: playerOneCompactionPausedRequest,
+          snapshot: playerOneCompactionSafeSeamSnapshot,
           session: activeSession,
           sessionManager,
           api: params.model.api,
@@ -4201,12 +4201,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           model: params.model.id,
           sessionKey: params.sessionKey,
         });
-        if (easyCompactionPausedRequest && !easyCompactionPausePropagated && !removedEasyCompactionSyntheticTail) {
+        if (playerOneCompactionPausedRequest && !playerOneCompactionPausePropagated && !removedPlayerOneCompactionSyntheticTail) {
           // The runtime did not propagate the typed pause and its resolved
           // error tail was not the exact Pi control artefact. Treat it as an
           // ordinary assistant failure instead of removing real history.
-          easyCompactionPausedRequest = undefined;
-          easyCompactionPaused = false;
+          playerOneCompactionPausedRequest = undefined;
+          playerOneCompactionPaused = false;
         }
 
         // Capture snapshot before compaction wait so we have complete messages if timeout occurs
@@ -4549,8 +4549,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         ),
         attemptUsage: getUsageTotals(),
         compactionCount: getCompactionCount(),
-        easyCompactionRequest: easyCompactionPausedRequest ?? easyCompactionScheduler?.getPendingRequest(),
-        easyCompactionPaused: easyCompactionPaused || undefined,
+        playerOneCompactionRequest: playerOneCompactionPausedRequest ?? playerOneCompactionScheduler?.getPendingRequest(),
+        playerOneCompactionPaused: playerOneCompactionPaused || undefined,
         preflightImpossibleFitReason,
         // Client tool call detected (OpenResponses hosted tools)
         clientToolCall: clientToolCallDetected ?? undefined,

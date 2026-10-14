@@ -1,7 +1,7 @@
 import {
   DISCORD_DEFAULT_INBOUND_WORKER_TIMEOUT_MS,
   DISCORD_DEFAULT_LISTENER_TIMEOUT_MS,
-} from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/config-runtime";
 
 // The defaults live in core (src/config/discord-timeout-defaults.ts) because
 // core's schema help documents them, and core may not import an extension.

@@ -1,12 +1,12 @@
 import { type Block, type KnownBlock, type WebClient } from "@slack/web-api";
-import { loadConfig, type EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import { fetchWithSsrFGuard, withTrustedEnvProxyGuardedFetchMode } from "easy/plugin-sdk/infra-runtime";
-import { resolveTextChunksWithFallback } from "easy/plugin-sdk/reply-payload";
-import { chunkMarkdownTextWithMode, resolveChunkMode, resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
-import { isSilentReplyText } from "easy/plugin-sdk/reply-runtime";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { loadWebMedia } from "easy/plugin-sdk/web-media";
+import { loadConfig, type PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
+import { fetchWithSsrFGuard, withTrustedEnvProxyGuardedFetchMode } from "player-one/plugin-sdk/infra-runtime";
+import { resolveTextChunksWithFallback } from "player-one/plugin-sdk/reply-payload";
+import { chunkMarkdownTextWithMode, resolveChunkMode, resolveTextChunkLimit } from "player-one/plugin-sdk/reply-runtime";
+import { isSilentReplyText } from "player-one/plugin-sdk/reply-runtime";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { loadWebMedia } from "player-one/plugin-sdk/web-media";
 import type { SlackTokenSource } from "./accounts.js";
 import { resolveSlackAccount } from "./accounts.js";
 import { buildSlackBlocksFallbackText } from "./blocks-fallback.js";
@@ -39,7 +39,7 @@ export type SlackSendIdentity = {
 };
 
 type SlackSendOpts = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   token?: string;
   accountId?: string;
   mediaUrl?: string;

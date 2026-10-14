@@ -152,7 +152,7 @@ function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["c
 
 /**
  * Register a core runtime method AFTER the static map above was composed --
- * the flip's path (plugin-migration chunk 23): `installEasyRegistrations`
+ * the flip's path (plugin-migration chunk 23): `installPlayerOneRegistrations`
  * records the old plugin's methods here during startup, before
  * `listGatewayMethods()` snapshots the advertised list and before the plugin
  * loader takes its collision snapshot. Same map, same dispatch, refuse-by-name

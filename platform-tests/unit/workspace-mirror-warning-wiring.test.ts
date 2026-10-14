@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { workspaceMountList } from "../../runtime/src/workspaces/manager.js";
 import { workspaceSyncMount } from "../../runtime/src/workspaces/sync.js";
 
@@ -17,7 +17,7 @@ let root: string;
 const NOW = "2026-08-22T10:00:00.000Z";
 
 beforeEach(async () => {
-  root = await mkdtemp(path.join(tmpdir(), "easy-mirror-warning-"));
+  root = await mkdtemp(path.join(tmpdir(), "player-one-mirror-warning-"));
   setDbPathForTests(path.join(root, "orchestration.db"));
   const db = getDb();
   db.prepare(

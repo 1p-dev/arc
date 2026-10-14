@@ -3,7 +3,7 @@ name: shakedown-operator
 parent: shakedown
 description: The operator-assisted pass of the shakedown -- the checks a human has to perform by hand. Dropping images, PDFs and documents into the chat, voice calls and microphone handling, channel pairing on a real device, and a short UI walk. Load after the automated sweep has finished, and only if the operator wants it.
 metadata:
-  easy:
+  player-one:
     emoji: "🙋"
     always: false
 disable-model-invocation: true

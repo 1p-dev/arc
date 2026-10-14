@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 let mockStore: AuthProfileStore;
 let mockOrder: string[];
@@ -53,7 +53,7 @@ async function resolveRefOnlyAuthLabel(params: {
   };
   mockOrder = [params.profileId];
 
-  return resolveAuthLabel(params.provider, {} as EasyConfig, "/tmp/models.json", undefined, params.mode);
+  return resolveAuthLabel(params.provider, {} as PlayerOneConfig, "/tmp/models.json", undefined, params.mode);
 }
 
 describe("resolveAuthLabel ref-aware labels", () => {

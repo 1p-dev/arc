@@ -4,7 +4,7 @@ description: "The Engram page (/admin/engram): Memory Space sleep status, the du
 tags: [engram, coordinator, sleep, consolidation, memory-space, global, queue, run-history, schedule, health, cooldown, circuit, recovery, memory-system-sleep-trigger, paused, paused-memory-spaces, resume-now]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F319"
 disable-model-invocation: true
 ---

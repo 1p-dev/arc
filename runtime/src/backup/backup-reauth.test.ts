@@ -5,20 +5,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createEasyAuthService, type EasyAuthService } from "../gateway/easy-auth-service.js";
+import { createPlayerOneAuthService, type PlayerOneAuthService } from "../gateway/player-one-auth-service.js";
 import { REAUTH_REFUSAL_MESSAGES, resetReauthLimiterForTests, signedInUserId, verifyReauthProof } from "./reauth.js";
 
 const PASSWORD = "operator reauth canary 41"; // secret-scan-ok: test credential
 
 describe("the password re-check", () => {
   let baseDir: string;
-  let service: EasyAuthService;
+  let service: PlayerOneAuthService;
   const signedIn = { connect: { device: { id: "browser-1" } } };
 
   beforeEach(async () => {
     resetReauthLimiterForTests();
     baseDir = mkdtempSync(path.join(tmpdir(), "backup-reauth-"));
-    service = await createEasyAuthService({
+    service = await createPlayerOneAuthService({
       env: {},
       seedUsername: "admin",
       seedPassword: PASSWORD,

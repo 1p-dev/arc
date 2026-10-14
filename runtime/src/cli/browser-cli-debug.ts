@@ -194,7 +194,7 @@ export function registerBrowserDebugCommands(browser: Command, parentOpts: (cmd:
   trace
     .command("stop")
     .description("Stop trace recording and write a .zip")
-    .option("--out <path>", "Output path within the Easy temp dir (e.g. trace.zip or /tmp/easy/trace.zip)")
+    .option("--out <path>", "Output path within the Player One temp dir (e.g. trace.zip or /tmp/player-one/trace.zip)")
     .option("--target-id <id>", "CDP target id (or unique prefix)")
     .action(async (opts, cmd) => {
       await withDebugContext(cmd, parentOpts, async ({ parent, profile }) => {

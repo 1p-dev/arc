@@ -22,7 +22,7 @@ const POSIX_ALLOWED_ENV_KEYS = new Set([
   "TMPDIR",
   "TMP",
   "TEMP",
-  "EASY_TOOLS",
+  "PLAYER_ONE_TOOLS",
   "TOOLBOX_DIR",
   "COREPACK_HOME",
   "PNPM_HOME",
@@ -80,14 +80,14 @@ const POSIX_LOCALE_ENV_KEY =
 
 // Directory overrides that decide WHERE managed installs keep their data. These are
 // paths, not credentials, and they must reach child processes: a CLI that inherits
-// HOME but not these resolves the default ~/.openclaw and can initialise a second,
+// HOME but not these resolves the default ~/.1p and can initialise a second,
 // empty state tree beside the real one. Under `legacy-compatible` the whole env is
 // forwarded anyway, so this only changes behaviour for strict (vault-native) installs.
-const OPENCLAW_PATH_ENV_KEYS = new Set(["EASY_STATE_DIR", "EASY_WORKSPACE_DIR"]);
+const PLAYER_ONE_PATH_ENV_KEYS = new Set(["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_WORKSPACE_DIR"]);
 
 function isAllowedEnvironmentKey(key: string, platform: NodeJS.Platform): boolean {
   const normalized = key.toUpperCase();
-  if (COMMON_ALLOWED_ENV_KEYS.has(normalized) || OPENCLAW_PATH_ENV_KEYS.has(normalized)) {
+  if (COMMON_ALLOWED_ENV_KEYS.has(normalized) || PLAYER_ONE_PATH_ENV_KEYS.has(normalized)) {
     return true;
   }
   if (platform === "win32") {

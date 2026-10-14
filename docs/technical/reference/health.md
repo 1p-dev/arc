@@ -6,9 +6,9 @@ Four components answer a health question of their own: the runtime over HTTP and
 
 ## Runtime
 
-The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`gateway.port` in `easy.json`, on a fresh install). All four HTTP probes are served there.
+The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`gateway.port` in `1p.json`, on a fresh install). All four HTTP probes are served there.
 
-`/health` is claimed by the Player One authentication handler in `runtime/src/gateway/easy-auth-http.ts` before the runtime loads its configuration, so it still answers when configuration loading is the thing that failed. The other three are served by the `gateway-probes` stage at the end of the request chain in `runtime/src/gateway/server-http.ts`. That stage's route table also maps `/health` to the shallow live answer, but the fallback is unreachable in the shipped runtime, because the Player One handler is always installed ahead of it.
+`/health` is claimed by the Player One authentication handler in `runtime/src/gateway/player-one-auth-http.ts` before the runtime loads its configuration, so it still answers when configuration loading is the thing that failed. The other three are served by the `gateway-probes` stage at the end of the request chain in `runtime/src/gateway/server-http.ts`. That stage's route table also maps `/health` to the shallow live answer, but the fallback is unreachable in the shipped runtime, because the Player One handler is always installed ahead of it.
 
 ### HTTP probes
 
@@ -75,7 +75,7 @@ The warm-up statuses are `idle`, `starting`, `ready` and `failed`; a state file 
 
 `ready` means the boot is done, not only that the catalogue loaded (#878, v0.3.259). Once the model catalogue has loaded, the warm-up in `runtime/src/platform/gateway-warmup.ts` waits for every boot step still open to close before it writes `ready`, for at most 60 seconds (`BOOT_STEPS_WAIT_CAP_MS` in `runtime/src/infra/boot-profiler.ts`). It logs `[warm-up] readiness held <ms>ms until the boot steps closed (open at catalogue load: <steps>)`, or at the cap `[warm-up] boot steps still open after 60s (<steps>); writing the readiness marker anyway`. `elapsedMs` is the catalogue load alone, without that wait. Before this, the marker went out at catalogue load while the boot steps ran on, and WebSocket connects routed in that window timed out.
 
-All three branches carry `version` and `commit`, so a client learns which build it is polling before the gateway is ready to hold a socket. They are the same pair the handshake reports as `server.version` and `server.commit`: the runtime service version, which a deployment overrides with `EASY_VERSION`, and the commit from the runtime's build stamp. On an unstamped source checkout the commit reads `dev`.
+All three branches carry `version` and `commit`, so a client learns which build it is polling before the gateway is ready to hold a socket. They are the same pair the handshake reports as `server.version` and `server.commit`: the runtime service version, which a deployment overrides with `PLAYER_ONE_VERSION`, and the commit from the runtime's build stamp. On an unstamped source checkout the commit reads `dev`.
 
 `/healthz`, always:
 
@@ -132,12 +132,12 @@ Both are diagnostics, not the probe contract. `/health` reads the JSON with a 75
 
 ### Compatibility listeners
 
-Two optional extra listeners run in the same process, off unless `EASY_COMPAT_PUBLIC_PORT` or `EASY_COMPAT_INTERNAL_PORT` is set. `EASY_COMPAT_PUBLIC_HOST` defaults to `0.0.0.0` and `EASY_COMPAT_INTERNAL_HOST` to `127.0.0.1`. They serve only the Player One authentication and health routes plus plugin `/internal/` routes, never the WebSocket endpoint or the Control UI, and the internal port must differ from the runtime port.
+Two optional extra listeners run in the same process, off unless `PLAYER_ONE_COMPAT_PUBLIC_PORT` or `PLAYER_ONE_COMPAT_INTERNAL_PORT` is set. `PLAYER_ONE_COMPAT_PUBLIC_HOST` defaults to `0.0.0.0` and `PLAYER_ONE_COMPAT_INTERNAL_HOST` to `127.0.0.1`. They serve only the Player One authentication and health routes plus plugin `/internal/` routes, never the WebSocket endpoint or the Control UI, and the internal port must differ from the runtime port.
 
 | Path | Listener | Method | Auth | Body |
 |---|---|---|---|---|
 | `/health` | Both, and the main port | `GET` | None | As above |
-| `/internal/health` | Internal only | `GET` | The `X-Internal-Secret` header, renameable with `EASY_INTERNAL_SECRET_HEADER`, compared in constant time against `EASY_INTERNAL_SECRET` | 200 `{"status": "healthy", "timestamp": "ISO 8601 string"}`; 401 with an empty body when the header is missing or wrong, and whenever no secret is configured |
+| `/internal/health` | Internal only | `GET` | The `X-Internal-Secret` header, renameable with `PLAYER_ONE_INTERNAL_SECRET_HEADER`, compared in constant time against `PLAYER_ONE_INTERNAL_SECRET` | 200 `{"status": "healthy", "timestamp": "ISO 8601 string"}`; 401 with an empty body when the header is missing or wrong, and whenever no secret is configured |
 | `/api/auth/gateway-status` | Both, and the main port | `GET` | None | 200 `{"gatewayReachable": "boolean"}` |
 
 The runtime builds the authentication handler without supplying a reachability probe, so `gatewayReachable` falls back to its default and always answers `true`. Treat that route as one that exists rather than as a signal.
@@ -263,11 +263,11 @@ An empty `tunnels` list means no runtime is connected. A runtime that has droppe
 
 ## Vault broker
 
-The broker has no HTTP surface. It answers a health frame on its Unix control socket, and the `easy-vault health` subcommand is the client.
+The broker has no HTTP surface. It answers a health frame on its Unix control socket, and the `player-one-vault health` subcommand is the client.
 
 | Probe | Invocation | What it checks | Result |
 |---|---|---|---|
-| Control-socket health frame | `easy-vault health [--control-socket <path>] [--timeout <duration>]`, with the socket defaulting to `/run/easy-vault/control.sock` and the timeout to `2s`. The binary sits at `/usr/local/bin/easy-vault` in the shipped image | Connects, writes a health request frame (kind `0x30`) and validates the response frame (kind `0x31`) | Exit 0 with the response as JSON on stdout; exit 1 with the error on stderr otherwise |
+| Control-socket health frame | `player-one-vault health [--control-socket <path>] [--timeout <duration>]`, with the socket defaulting to `/run/player-one-vault/control.sock` and the timeout to `2s`. The binary sits at `/usr/local/bin/player-one-vault` in the shipped image | Connects, writes a health request frame (kind `0x30`) and validates the response frame (kind `0x31`) | Exit 0 with the response as JSON on stdout; exit 1 with the error on stderr otherwise |
 
 ```json
 {

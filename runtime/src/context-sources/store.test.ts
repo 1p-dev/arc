@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { createProject } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
@@ -32,13 +32,13 @@ import {
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-db-fold-sources-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-db-fold-sources-"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -57,7 +57,7 @@ function legacySource(id: string, name: string): LegacyFoldSource {
   };
 }
 
-describe("easy.db Fold-source store", () => {
+describe("1p.db Fold-source store", () => {
   it("round-trips source CRUD, stable ordering, JSON configuration, and optional fields", () => {
     upsertFoldSource({
       id: "fold:zeta",
@@ -100,7 +100,7 @@ describe("easy.db Fold-source store", () => {
       }),
     );
 
-    closeEasyDb();
+    closePlayerOneDb();
     expect(getFoldSource("fold:alpha")).toEqual(
       expect.objectContaining({ name: "Alpha", description: "Alpha source" }),
     );
@@ -349,7 +349,7 @@ describe("easy.db Fold-source store", () => {
     ]);
 
     deleteFoldSource("fold:legacy");
-    closeEasyDb();
+    closePlayerOneDb();
     expect(importLegacyFoldSourcesOnce(snapshot)).toEqual({
       imported: false,
       sourceCount: 0,
@@ -384,7 +384,7 @@ describe("easy.db Fold-source store", () => {
         ],
       }),
     ).toEqual(expect.objectContaining({ imported: true, projectSourceCount: 4 }));
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("UPDATE fold_sources SET updated_at = ? WHERE id = ?")
       .run("2099-01-01T00:00:00.000Z", confirmed.id);
 

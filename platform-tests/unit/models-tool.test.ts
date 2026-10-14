@@ -8,7 +8,7 @@ let routingUnavailable: Array<{ modelKey: string; reason: string }>;
  * ONE fake runtime behind TWO modules.
  *
  * The tool is still a plugin file and reaches the loopback client through
- * `easy/plugin-sdk/easy-gateway`; its helpers moved to the runtime in chunk 11
+ * `player-one/plugin-sdk/player-one-gateway`; its helpers moved to the runtime in chunk 11
  * and import `gateway/loopback/client.js` DIRECTLY. Mocking only the seam would
  * leave `chat.activity` and `routing.get` -- the calls the helpers make -- going
  * to a real connection while this file believed it had stubbed the runtime.
@@ -116,7 +116,7 @@ vi.mock("../../runtime/src/sessions/context-usage.js", async (importOriginal) =>
 }));
 /**
  * The tool is a RUNTIME module since chunk 11's unit 1 released it, so it
- * imports these four directly and a mock of the `easy-model-tool-support` seam
+ * imports these four directly and a mock of the `player-one-model-tool-support` seam
  * would be INERT. Each mock follows its import.
  */
 vi.mock("../../runtime/src/agents/providers/provider-display.js", () => ({
@@ -128,7 +128,7 @@ vi.mock("../../runtime/src/agents/tools/model-billing.js", () => ({
 }));
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyStateDir: () => "state",
+  resolvePlayerOneStateDir: () => "state",
 }));
 /**
  * The instance-wide actions (`ignore`, `unignore`, `set_effort_default`) are

@@ -10,14 +10,14 @@ import {
 /**
  * The wiring is built once and shared. It has to be a `resolveGlobalSingleton`
  * slot rather than a module variable: the plugin loader compiles
- * `easy/plugin-sdk/easy-context-connections` in a registry of its own, so this
+ * `player-one/plugin-sdk/player-one-context-connections` in a registry of its own, so this
  * module is evaluated TWICE, and a module-scoped promise would give the
  * plugin's RPC handlers and its tool factory a second service over the same
  * stores. Nothing here caches store rows, so two would answer alike today --
  * and would stop doing so the first time anything in the wiring remembers
  * something, which is exactly the bug that does not announce itself.
  */
-const SERVICE_STATE_KEY = Symbol.for("easy.context-connections.default-service");
+const SERVICE_STATE_KEY = Symbol.for("player-one.context-connections.default-service");
 
 const state = resolveGlobalSingleton<{ service: Promise<ContextConnectionsService> | undefined }>(
   SERVICE_STATE_KEY,

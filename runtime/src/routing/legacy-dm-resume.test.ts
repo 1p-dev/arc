@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createLegacyDirectResumeProbe } from "./legacy-dm-resume.js";
 import { recordMainChatUnlinks } from "./main-chat-links.js";
 
@@ -18,7 +18,7 @@ const LEGACY_MARKER = {
 
 describe("createLegacyDirectResumeProbe", () => {
   let storePath: string;
-  let cfg: EasyConfig;
+  let cfg: PlayerOneConfig;
   const probe = createLegacyDirectResumeProbe();
 
   const probeTelegram = (peerId = "555000123") =>
@@ -31,8 +31,8 @@ describe("createLegacyDirectResumeProbe", () => {
   beforeEach(async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "legacy-dm-resume-"));
     storePath = path.join(dir, "sessions.json");
-    cfg = { session: { store: storePath } } as EasyConfig;
-    vi.stubEnv("EASY_STATE_DIR", path.join(dir, "state"));
+    cfg = { session: { store: storePath } } as PlayerOneConfig;
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(dir, "state"));
   });
 
   afterEach(() => {
@@ -136,7 +136,7 @@ describe("createLegacyDirectResumeProbe", () => {
 
     it("treats an unreadable record as no record, as before", async () => {
       await writeStore({ [MAIN_KEY]: LEGACY_MARKER });
-      const stateDir = process.env.EASY_STATE_DIR ?? "";
+      const stateDir = process.env.PLAYER_ONE_STATE_DIR ?? "";
       await fs.mkdir(stateDir, { recursive: true });
       await fs.writeFile(path.join(stateDir, "main-chat-links.json"), "{not json", "utf-8");
 

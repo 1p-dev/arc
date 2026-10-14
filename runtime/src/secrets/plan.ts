@@ -49,7 +49,7 @@ export type SecretsApplyPlan = {
   version: 1;
   protocolVersion: 1;
   generatedAt: string;
-  generatedBy: "openclaw secrets configure" | "automatic-vault-boot-v1" | "manual";
+  generatedBy: "1p secrets configure" | "automatic-vault-boot-v1" | "manual";
   providerUpserts?: Record<string, SecretProviderConfig>;
   providerDeletes?: string[];
   targets: SecretsPlanTarget[];

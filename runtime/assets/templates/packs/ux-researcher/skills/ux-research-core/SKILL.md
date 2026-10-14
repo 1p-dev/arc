@@ -1,7 +1,7 @@
 ---
 name: ux-research-core
 description: "The always-applies UX-research operating method — the gates that keep findings honest, the order every study runs on, and the router to the branch PEKs."
-metadata: {"easy": {"emoji": "🔎", "always": false}}
+metadata: {"player-one": {"emoji": "🔎", "always": false}}
 disable-model-invocation: true
 ---
 

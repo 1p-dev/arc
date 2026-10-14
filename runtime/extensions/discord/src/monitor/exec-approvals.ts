@@ -10,19 +10,19 @@ import {
   type TopLevelComponents,
 } from "@buape/carbon";
 import { ButtonStyle, Routes } from "discord-api-types/v10";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
-import type { DiscordExecApprovalConfig } from "easy/plugin-sdk/config-runtime";
-import { GatewayClient } from "easy/plugin-sdk/gateway-runtime";
-import { createOperatorApprovalsGatewayClient } from "easy/plugin-sdk/gateway-runtime";
-import type { EventFrame } from "easy/plugin-sdk/gateway-runtime";
-import { resolveExecApprovalCommandDisplay } from "easy/plugin-sdk/infra-runtime";
-import { getExecApprovalApproverDmNoticeText } from "easy/plugin-sdk/infra-runtime";
-import type { ExecApprovalDecision, ExecApprovalRequest, ExecApprovalResolved } from "easy/plugin-sdk/infra-runtime";
-import { normalizeAccountId, normalizeMessageChannel, resolveAgentIdFromSessionKey } from "easy/plugin-sdk/routing";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { compileSafeRegex, testRegexWithBoundedInput } from "easy/plugin-sdk/security-runtime";
-import { logDebug, logError } from "easy/plugin-sdk/text-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveStorePath, SessionStore } from "player-one/plugin-sdk/config-runtime";
+import type { DiscordExecApprovalConfig } from "player-one/plugin-sdk/config-runtime";
+import { GatewayClient } from "player-one/plugin-sdk/gateway-runtime";
+import { createOperatorApprovalsGatewayClient } from "player-one/plugin-sdk/gateway-runtime";
+import type { EventFrame } from "player-one/plugin-sdk/gateway-runtime";
+import { resolveExecApprovalCommandDisplay } from "player-one/plugin-sdk/infra-runtime";
+import { getExecApprovalApproverDmNoticeText } from "player-one/plugin-sdk/infra-runtime";
+import type { ExecApprovalDecision, ExecApprovalRequest, ExecApprovalResolved } from "player-one/plugin-sdk/infra-runtime";
+import { normalizeAccountId, normalizeMessageChannel, resolveAgentIdFromSessionKey } from "player-one/plugin-sdk/routing";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { compileSafeRegex, testRegexWithBoundedInput } from "player-one/plugin-sdk/security-runtime";
+import { logDebug, logError } from "player-one/plugin-sdk/text-runtime";
 import { createDiscordClient, stripUndefinedFields } from "../send.shared.js";
 import { DiscordUiContainer } from "../ui.js";
 
@@ -90,7 +90,7 @@ export function parseExecApprovalData(
 }
 
 type ExecApprovalContainerParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   title: string;
   description?: string;
@@ -170,7 +170,7 @@ class ExecApprovalActionRow extends Row<Button> {
   }
 }
 
-function resolveExecApprovalAccountId(params: { cfg: EasyConfig; request: ExecApprovalRequest }): string | null {
+function resolveExecApprovalAccountId(params: { cfg: PlayerOneConfig; request: ExecApprovalRequest }): string | null {
   const sessionKey = params.request.request.sessionKey?.trim();
   if (!sessionKey) {
     return null;
@@ -238,7 +238,7 @@ function resolveExecApprovalPreviews(
 
 function createExecApprovalRequestContainer(params: {
   request: ExecApprovalRequest;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   actionRow?: Row<Button>;
 }): ExecApprovalContainer {
@@ -263,7 +263,7 @@ function createResolvedContainer(params: {
   request: ExecApprovalRequest;
   decision: ExecApprovalDecision;
   resolvedBy?: string | null;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
 }): ExecApprovalContainer {
   const { commandPreview, commandSecondaryPreview } = resolveExecApprovalPreviews(params.request.request, 500, 300);
@@ -292,7 +292,7 @@ function createResolvedContainer(params: {
 
 function createExpiredContainer(params: {
   request: ExecApprovalRequest;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
 }): ExecApprovalContainer {
   const { commandPreview, commandSecondaryPreview } = resolveExecApprovalPreviews(params.request.request, 500, 300);
@@ -314,7 +314,7 @@ export type DiscordExecApprovalHandlerOpts = {
   accountId: string;
   config: DiscordExecApprovalConfig;
   gatewayUrl?: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime?: RuntimeEnv;
   onResolve?: (id: string, decision: ExecApprovalDecision) => Promise<void>;
 };

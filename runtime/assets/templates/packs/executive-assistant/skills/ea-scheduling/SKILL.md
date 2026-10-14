@@ -2,7 +2,7 @@
 name: ea-scheduling
 parent: ea-core
 description: "Booking across parties without ping-pong — propose-and-hold with hold expiry, EA-to-EA, the qualified yes, and the agenda as a precondition for the slot."
-metadata: {"easy": {"emoji": "📨", "always": false}}
+metadata: {"player-one": {"emoji": "📨", "always": false}}
 disable-model-invocation: true
 ---
 

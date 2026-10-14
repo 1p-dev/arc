@@ -6,7 +6,7 @@ import { groupModelsByFamily } from "@/components/modelProviders";
 // API group sat above the ChatGPT subscription in a fixed order, and a pick of
 // GPT-6 Sol from the first group spent the API key (2026-09-25).
 
-const MAI_ORDER = ["openai-codex", "anthropic", "xai", "cloud-ollama", "google", "zai", "easy-dev-fake", "moonshot"];
+const MAI_ORDER = ["openai-codex", "anthropic", "xai", "cloud-ollama", "google", "zai", "player-one-dev-fake", "moonshot"];
 const models = [
   { provider: "anthropic", id: "claude-opus-5-5" },
   { provider: "openai", id: "gpt-6-sol" },

@@ -5,9 +5,9 @@ import { createContext } from "react";
  * opens a chat when the page is not the main app.
  *
  * `useOpenChat` pushes a `/chat/...` history entry, which is right inside
- * <Layout>. The Easy Rider side panel is outside it, on its own `/rider/...`
+ * <Layout>. The Sidekick side panel is outside it, on its own `/sidekick/...`
  * routes: there the same click has to go the panel's way, exactly as the
- * panel's chat list already does through SidebarRecentChats's `rider.onOpen`.
+ * panel's chat list already does through SidebarRecentChats's `sidekick.onOpen`.
  * The panel provides its opener here; everywhere else the context is null and
  * the opener behaves as it always did.
  */

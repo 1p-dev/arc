@@ -29,12 +29,12 @@ function mount() {
 }
 
 function stored() {
-  return JSON.parse(localStorage.getItem("easy.siteAssist.v1") ?? "{}") as Record<string, unknown>;
+  return JSON.parse(localStorage.getItem("player-one.siteAssist.v1") ?? "{}") as Record<string, unknown>;
 }
 
 describe("chat about this file", () => {
   it("opens the side chat on a new conversation about the file, and stores nothing but the key until a message", () => {
-    localStorage.setItem("easy.siteAssist.v1", JSON.stringify({ sessionKey: "agent:main:aa:general", bootstrapped: true }));
+    localStorage.setItem("player-one.siteAssist.v1", JSON.stringify({ sessionKey: "agent:main:aa:general", bootstrapped: true }));
     const assist = mount();
     expect(assist.current.sessionKey).toBe("agent:main:aa:general");
 

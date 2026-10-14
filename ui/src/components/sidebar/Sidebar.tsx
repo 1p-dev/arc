@@ -83,7 +83,7 @@ export default function Sidebar({
   // The wordmark is the tenant's site name, the one the tab title shows
   // (ruling 20: text only, no mark).
   const { settings: siteSettings } = useSiteSettings();
-  const siteName = siteSettings.siteName.trim() || "Easy";
+  const siteName = siteSettings.siteName.trim() || "Player One";
   const activeFlowRunCount = useActiveFlowRunCount();
   const cancelScheduledNavigationRef = useRef<(() => void) | null>(null);
   useEffect(() => () => {

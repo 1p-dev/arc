@@ -1,4 +1,4 @@
-import { normalizeResolvedSecretInputString } from "easy/plugin-sdk/secret-input";
+import { normalizeResolvedSecretInputString } from "player-one/plugin-sdk/secret-input";
 
 export function normalizeSlackToken(raw?: unknown): string | undefined {
   return normalizeResolvedSecretInputString({

@@ -357,7 +357,7 @@ export function describeOutOfProjectRejection(
  * different Project selects it. This is the 2026-08-23 sibling of the Memory
  * Space finding above: the flat "not connected to the current project" told
  * the operator's agent nothing, because the source WAS connected -- to three
- * Projects the agent belongs to (Home, Easy, Mai development testing) -- while
+ * Projects the agent belongs to (Home, Player One, Mai development testing) -- while
  * the chat had fallen open to Default Project with no session_projects row. The
  * agent could not see the mismatch and wrote a false "platform bug" memory.
  *

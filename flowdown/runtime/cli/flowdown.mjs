@@ -12,7 +12,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const LOCAL_RUNTIME_TOOL_DESCRIPTORS = {
   channel_send: {
     name: "channel_send",
-    description: "Send a text message through an already configured Easy channel.",
+    description: "Send a text message through an already configured Player One channel.",
     parameters: {
       type: "object",
       required: ["channel", "to", "text"],
@@ -213,7 +213,7 @@ async function cmdDoctor(args) {
   const parsed = parseOptions(args, {
     flags: ["json", "runtime"],
   });
-  const endpoint = process.env.FLOWDOWN_RUNTIME_ENDPOINT || process.env.EASY_GATEWAY_URL || null;
+  const endpoint = process.env.FLOWDOWN_RUNTIME_ENDPOINT || process.env.PLAYER_ONE_GATEWAY_URL || null;
   const cliPath = process.env.FLOWDOWN_CLI_PATH || process.argv[1] || null;
   const local = {
     ok: true,
@@ -228,11 +228,11 @@ async function cmdDoctor(args) {
     },
     env: {
       hasRuntimeEndpoint: Boolean(endpoint),
-      hasRunId: Boolean(process.env.EASY_RUN_ID),
-      hasRunToken: Boolean(process.env.EASY_RUN_TOKEN),
+      hasRunId: Boolean(process.env.PLAYER_ONE_RUN_ID),
+      hasRunToken: Boolean(process.env.PLAYER_ONE_RUN_TOKEN),
       hasCapabilityGrant: Boolean(process.env.FLOWDOWN_CAPABILITY_GRANT || process.env.FLOWDOWN_PROVIDER_GRANT),
-      hasWorkspaceId: Boolean(process.env.EASY_WORKSPACE_ID),
-      hasFlowName: Boolean(process.env.EASY_FLOW_NAME || process.env.EASY_FLOW_ID),
+      hasWorkspaceId: Boolean(process.env.PLAYER_ONE_WORKSPACE_ID),
+      hasFlowName: Boolean(process.env.PLAYER_ONE_FLOW_NAME || process.env.PLAYER_ONE_FLOW_ID),
       hasAppDataDir: Boolean(process.env.FLOWDOWN_APP_DATA_DIR),
     },
     commands: commandCatalogue().commands,
@@ -267,7 +267,7 @@ function commandCatalogue() {
       { name: "status", purpose: "Update operator-facing run status." },
       { name: "progress", purpose: "Report batch progress." },
       { name: "event", purpose: "Emit a typed runtime event." },
-      { name: "call-agent", purpose: "Call an Easy agent or passthrough LLM." },
+      { name: "call-agent", purpose: "Call a Player One agent or passthrough LLM." },
       { name: "tool", purpose: "List, describe, probe, or call exposed Flowdown runtime tools." },
       { name: "result", purpose: "Save the final run result." },
       { name: "heartbeat", purpose: "Check stop status." },
@@ -837,7 +837,7 @@ async function cmdOperatorAsk(args, transport) {
 async function cmdTool(args) {
   const [first, ...rest] = args;
   if (!first) throw new CliError("tool command requires list, describe, probe, or a tool name", EXIT_INVALID_INPUT);
-  const hasEndpoint = Boolean(process.env.FLOWDOWN_RUNTIME_ENDPOINT || process.env.EASY_GATEWAY_URL);
+  const hasEndpoint = Boolean(process.env.FLOWDOWN_RUNTIME_ENDPOINT || process.env.PLAYER_ONE_GATEWAY_URL);
 
   if (first === "list") {
     if (!hasEndpoint) {
@@ -905,15 +905,15 @@ async function callRuntime(transport, method, params) {
 }
 
 function createTransport() {
-  const endpoint = process.env.FLOWDOWN_RUNTIME_ENDPOINT || process.env.EASY_GATEWAY_URL;
+  const endpoint = process.env.FLOWDOWN_RUNTIME_ENDPOINT || process.env.PLAYER_ONE_GATEWAY_URL;
   if (!endpoint) {
-    throw new CliError("FLOWDOWN_RUNTIME_ENDPOINT or EASY_GATEWAY_URL is required", EXIT_RUNTIME_FAILURE);
+    throw new CliError("FLOWDOWN_RUNTIME_ENDPOINT or PLAYER_ONE_GATEWAY_URL is required", EXIT_RUNTIME_FAILURE);
   }
   if (/^https?:\/\//i.test(endpoint)) {
     return new HttpJsonTransport({
       endpoint,
       grant: process.env.FLOWDOWN_CAPABILITY_GRANT || process.env.FLOWDOWN_PROVIDER_GRANT,
-      token: process.env.EASY_GATEWAY_TOKEN || process.env.EASY_RUN_TOKEN,
+      token: process.env.PLAYER_ONE_GATEWAY_TOKEN || process.env.PLAYER_ONE_RUN_TOKEN,
       timeoutMs: Number(process.env.FLOWDOWN_RUNTIME_TIMEOUT_MS || DEFAULT_TIMEOUT_MS),
     });
   }
@@ -982,8 +982,8 @@ function callerErrorCode(status, body) {
 function withRunContext(params) {
   return {
     ...params,
-    runId: params.runId ?? process.env.EASY_RUN_ID,
-    runToken: params.runToken ?? process.env.EASY_RUN_TOKEN,
+    runId: params.runId ?? process.env.PLAYER_ONE_RUN_ID,
+    runToken: params.runToken ?? process.env.PLAYER_ONE_RUN_TOKEN,
     capabilityGrant: params.capabilityGrant ?? process.env.FLOWDOWN_CAPABILITY_GRANT ?? process.env.FLOWDOWN_PROVIDER_GRANT,
   };
 }
@@ -1261,8 +1261,8 @@ Flow Runtime v4 — SURFACE.md § 3:
 Environment:
   FLOWDOWN_RUNTIME_ENDPOINT   Local bridge or runtime HTTP endpoint
   FLOWDOWN_CAPABILITY_GRANT   Short-lived run grant
-  EASY_RUN_ID                 Current run id
-  EASY_RUN_TOKEN              Current run token
+  PLAYER_ONE_RUN_ID                 Current run id
+  PLAYER_ONE_RUN_TOKEN              Current run token
 `);
 }
 

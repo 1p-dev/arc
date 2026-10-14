@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { resolveNodeHostGatewayCredentials } from "./runner.js";
 
-function createRemoteGatewayTokenRefConfig(tokenId: string): EasyConfig {
+function createRemoteGatewayTokenRefConfig(tokenId: string): PlayerOneConfig {
   return {
     secrets: {
       providers: {
@@ -16,10 +16,10 @@ function createRemoteGatewayTokenRefConfig(tokenId: string): EasyConfig {
         token: { source: "env", provider: "default", id: tokenId },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
-async function expectNoGatewayCredentials(config: EasyConfig, env: Record<string, string | undefined>) {
+async function expectNoGatewayCredentials(config: PlayerOneConfig, env: Record<string, string | undefined>) {
   await withEnvAsync(env, async () => {
     const credentials = await resolveNodeHostGatewayCredentials({ config });
     expect(credentials.token).toBeUndefined();
@@ -34,11 +34,11 @@ describe("resolveNodeHostGatewayCredentials", () => {
         mode: "local",
         remote: { token: "remote-only-token" },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await expectNoGatewayCredentials(config, {
-      EASY_GATEWAY_TOKEN: undefined,
-      EASY_GATEWAY_PASSWORD: undefined,
+      PLAYER_ONE_GATEWAY_TOKEN: undefined,
+      PLAYER_ONE_GATEWAY_PASSWORD: undefined,
     });
   });
 
@@ -55,11 +55,11 @@ describe("resolveNodeHostGatewayCredentials", () => {
           token: { source: "env", provider: "default", id: "MISSING_REMOTE_GATEWAY_TOKEN" },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await expectNoGatewayCredentials(config, {
-      EASY_GATEWAY_TOKEN: undefined,
-      EASY_GATEWAY_PASSWORD: undefined,
+      PLAYER_ONE_GATEWAY_TOKEN: undefined,
+      PLAYER_ONE_GATEWAY_PASSWORD: undefined,
       MISSING_REMOTE_GATEWAY_TOKEN: undefined,
     });
   });
@@ -69,8 +69,8 @@ describe("resolveNodeHostGatewayCredentials", () => {
 
     await withEnvAsync(
       {
-        EASY_GATEWAY_TOKEN: undefined,
-        EASY_GATEWAY_PASSWORD: undefined,
+        PLAYER_ONE_GATEWAY_TOKEN: undefined,
+        PLAYER_ONE_GATEWAY_PASSWORD: undefined,
         REMOTE_GATEWAY_TOKEN: "token-from-ref",
       },
       async () => {
@@ -80,13 +80,13 @@ describe("resolveNodeHostGatewayCredentials", () => {
     );
   });
 
-  it("prefers EASY_GATEWAY_TOKEN over configured refs", async () => {
+  it("prefers PLAYER_ONE_GATEWAY_TOKEN over configured refs", async () => {
     const config = createRemoteGatewayTokenRefConfig("REMOTE_GATEWAY_TOKEN");
 
     await withEnvAsync(
       {
-        EASY_GATEWAY_TOKEN: "token-from-env",
-        EASY_GATEWAY_PASSWORD: undefined,
+        PLAYER_ONE_GATEWAY_TOKEN: "token-from-env",
+        PLAYER_ONE_GATEWAY_PASSWORD: undefined,
         REMOTE_GATEWAY_TOKEN: "token-from-ref",
       },
       async () => {
@@ -101,8 +101,8 @@ describe("resolveNodeHostGatewayCredentials", () => {
 
     await withEnvAsync(
       {
-        EASY_GATEWAY_TOKEN: undefined,
-        EASY_GATEWAY_PASSWORD: undefined,
+        PLAYER_ONE_GATEWAY_TOKEN: undefined,
+        PLAYER_ONE_GATEWAY_PASSWORD: undefined,
         MISSING_REMOTE_GATEWAY_TOKEN: undefined,
       },
       async () => {
@@ -125,12 +125,12 @@ describe("resolveNodeHostGatewayCredentials", () => {
           password: { source: "env", provider: "default", id: "MISSING_REMOTE_GATEWAY_PASSWORD" },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await withEnvAsync(
       {
-        EASY_GATEWAY_TOKEN: undefined,
-        EASY_GATEWAY_PASSWORD: undefined,
+        PLAYER_ONE_GATEWAY_TOKEN: undefined,
+        PLAYER_ONE_GATEWAY_PASSWORD: undefined,
         REMOTE_GATEWAY_TOKEN: "token-from-ref",
         MISSING_REMOTE_GATEWAY_PASSWORD: undefined,
       },

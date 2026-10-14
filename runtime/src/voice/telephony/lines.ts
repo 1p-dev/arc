@@ -59,7 +59,7 @@ export const CALL_TOKEN_METADATA_KEY = "callToken";
 export const PHONE_CALL_IDLE_LEASE_MS = 3 * 60_000;
 
 export const NO_PUBLIC_URL_MESSAGE =
-  "EASY_PUBLIC_URL is not configured on this instance, so a phone line would have no public /v1 or /webhooks address. That is an instance setting for whoever administers it; it cannot be fixed from your machine.";
+  "PLAYER_ONE_PUBLIC_URL is not configured on this instance, so a phone line would have no public /v1 or /webhooks address. That is an instance setting for whoever administers it; it cannot be fixed from your machine.";
 
 export function noPhoneLineMessage(agentId: string): string {
   return `No phone line is registered for agent "${agentId}", so it cannot make or take telephone calls yet. Load the "${PHONE_LINE_SKILL}" skill to set one up; it needs an account with a telephony provider and a number on that account.`;
@@ -280,7 +280,7 @@ export async function registerPhoneLine(input: RegisterPhoneLineInput): Promise<
         role: "key",
         value: key.token,
         title: `Phone line ${label}: line key`,
-        description: `The bearer the telephony provider (${provider}) presents on /v1/chat/completions for this line. Hand it over with easy-vault; never print it.`,
+        description: `The bearer the telephony provider (${provider}) presents on /v1/chat/completions for this line. Hand it over with player-one-vault; never print it.`,
       }),
       webhookSecret: await mintPhoneLineSecret({
         lineId,

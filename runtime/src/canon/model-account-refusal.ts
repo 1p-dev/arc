@@ -43,7 +43,7 @@ export type ModelAccountRefusal = {
 };
 
 /** Expiry epoch ms, keyed by profile + provider/model. */
-const refusals = resolveGlobalMap<string, number>(Symbol.for("openclaw.canon.model-account-refusal.v1"));
+const refusals = resolveGlobalMap<string, number>(Symbol.for("player-one.canon.model-account-refusal.v1"));
 
 /**
  * The memo key. Provider and model are compared case-insensitively because the

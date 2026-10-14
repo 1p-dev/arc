@@ -1,10 +1,10 @@
-import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
-import { createRestrictSendersChannelSecurity } from "easy/plugin-sdk/channel-policy";
-import { createAttachedChannelResultAdapter, createEmptyChannelResult } from "easy/plugin-sdk/channel-send-result";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import { createEmptyChannelDirectoryAdapter } from "easy/plugin-sdk/directory-runtime";
-import { resolveOutboundMediaUrls } from "easy/plugin-sdk/reply-payload";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
+import { createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
+import { createRestrictSendersChannelSecurity } from "player-one/plugin-sdk/channel-policy";
+import { createAttachedChannelResultAdapter, createEmptyChannelResult } from "player-one/plugin-sdk/channel-send-result";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { createEmptyChannelDirectoryAdapter } from "player-one/plugin-sdk/directory-runtime";
+import { resolveOutboundMediaUrls } from "player-one/plugin-sdk/reply-payload";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
 import {
   buildTokenChannelStatusSummary,
   clearAccountEntryFields,
@@ -14,7 +14,7 @@ import {
   type ChannelStatusIssue,
   type LineConfig,
   type LineChannelData,
-  type EasyConfig,
+  type PlayerOneConfig,
   type ResolvedLineAccount,
 } from "../api.js";
 import { lineChannelPluginCommon } from "./channel-shared.js";
@@ -34,7 +34,7 @@ const lineSecurityAdapter = createRestrictSendersChannelSecurity<ResolvedLineAcc
   groupAllowFromPath: "channels.line.groupAllowFrom",
   mentionGated: false,
   policyPathSuffix: "dmPolicy",
-  approveHint: "openclaw pairing approve line <code>",
+  approveHint: "1p pairing approve line <code>",
   normalizeDmEntry: (raw) => raw.replace(/^line:(?:user:)?/i, ""),
 });
 
@@ -153,7 +153,7 @@ export const linePlugin: ChannelPlugin<ResolvedLineAccount> = createChatChannelP
       },
       logoutAccount: async ({ accountId, cfg }) => {
         const envToken = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim() ?? "";
-        const nextCfg = { ...cfg } as EasyConfig;
+        const nextCfg = { ...cfg } as PlayerOneConfig;
         const lineConfig = (cfg.channels?.line ?? {}) as LineConfig;
         const nextLine = { ...lineConfig };
         let cleared = false;
@@ -265,7 +265,7 @@ export const linePlugin: ChannelPlugin<ResolvedLineAccount> = createChatChannelP
   pairing: {
     text: {
       idLabel: "lineUserId",
-      message: "OpenClaw: your access has been approved.",
+      message: "Player One: your access has been approved.",
       // LINE IDs are case-sensitive; only strip prefix variants (line: / line:user:).
       normalizeAllowEntry: createPairingPrefixStripper(/^line:(?:user:)?/i),
       notify: async ({ cfg, id, message }) => {

@@ -5,7 +5,7 @@ import { accountPlanMetadata, authProfileOnPlan } from "./account-plan.js";
 
 const cred = (metadata?: Record<string, string>): AuthProfileCredential => ({
   type: "api_key",
-  provider: "easy-fixture-plan",
+  provider: "player-one-fixture-plan",
   key: "k",
   ...(metadata ? { metadata } : {}),
 });

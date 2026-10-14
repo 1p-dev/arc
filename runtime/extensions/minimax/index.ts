@@ -3,16 +3,16 @@ import {
   type ProviderAuthContext,
   type ProviderAuthResult,
   type ProviderCatalogContext,
-} from "easy/plugin-sdk/plugin-entry";
+} from "player-one/plugin-sdk/plugin-entry";
 import {
   MINIMAX_OAUTH_MARKER,
   createProviderApiKeyAuthMethod,
   ensureAuthProfileStore,
   listProfilesForProvider,
-} from "easy/plugin-sdk/provider-auth";
-import { buildOauthProviderAuthResult } from "easy/plugin-sdk/provider-auth";
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
-import { fetchMinimaxUsage } from "easy/plugin-sdk/provider-usage";
+} from "player-one/plugin-sdk/provider-auth";
+import { buildOauthProviderAuthResult } from "player-one/plugin-sdk/provider-auth";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
+import { fetchMinimaxUsage } from "player-one/plugin-sdk/provider-usage";
 import {
   minimaxMediaUnderstandingProvider,
   minimaxPortalMediaUnderstandingProvider,

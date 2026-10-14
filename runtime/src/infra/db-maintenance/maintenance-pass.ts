@@ -10,14 +10,14 @@
  * Its own module rather than a function on the domain-event store: it is not a
  * domain-events concern. It prunes `domain_events` (that chunk's table) and
  * `sync_operations` (the workspaces domain's) in `orchestration.db`, and the
- * A2A pairing leftovers in `easy.db`. The WAL it truncates is the orchestration
+ * A2A pairing leftovers in `1p.db`. The WAL it truncates is the orchestration
  * file's. The domain-events store therefore owns `domain_events` and nothing
  * else.
  */
 
 import { pruneA2aLateSendMarks } from "../../a2a/store/contexts.js";
 import { pruneExpiredA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
-import { checkpointOrchestrationWal } from "../../easy-db/orchestration-store.js";
+import { checkpointOrchestrationWal } from "../../player-one-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { pruneDomainEvents } from "../domain-events/store.js";
 import { pruneSyncOperations } from "./sync-operations-retention.js";
@@ -40,7 +40,7 @@ type DbMaintenanceState = { lastRunAt: number };
  * in a registry of its own, so a module-scoped stamp would let each graph run
  * its own hourly pass over the same file.
  */
-const STATE_KEY = Symbol.for("easy.db-maintenance.state");
+const STATE_KEY = Symbol.for("1p.db-maintenance.state");
 const state = resolveGlobalSingleton<DbMaintenanceState>(STATE_KEY, () => ({ lastRunAt: 0 }));
 
 /**
@@ -56,7 +56,7 @@ const state = resolveGlobalSingleton<DbMaintenanceState>(STATE_KEY, () => ({ las
  * See sync-operations-retention.ts for why an age cutoff there loses user data.
  *
  * The A2A prune is third and has a catch of its own, for two reasons. It writes
- * a DIFFERENT file (`easy.db`), so a failure there is unrelated to the WAL
+ * a DIFFERENT file (`1p.db`), so a failure there is unrelated to the WAL
  * being reclaimed here and must not cost the others an hour; and its tables are
  * only there once the A2A migration has run, which on an instance mid-upgrade
  * is not a fault worth a warn on the whole pass. What it removes is pairing

@@ -31,7 +31,7 @@ let skillRolesCache: AgentEntryCache<SkillRoleSets> | null = null;
 
 function skillRoles(): AgentEntryCache<SkillRoleSets> {
   skillRolesCache ??= createAgentEntryCache<SkillRoleSets>({
-    stateKey: Symbol.for("easy.agents.skill-role-cache"),
+    stateKey: Symbol.for("player-one.agents.skill-role-cache"),
     empty: () => ({ mainIds: new Set<string>(), coordinatorIds: new Set<string>() }),
     project: (entries) => {
       const mainIds = new Set<string>();

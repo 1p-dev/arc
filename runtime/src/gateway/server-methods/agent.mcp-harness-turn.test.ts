@@ -5,7 +5,7 @@ import type { GatewayRequestContext } from "./types.js";
  * A coding harness's turn through the `agent` RPC, as the durable queue
  * dispatches it, and what it is allowed to be.
  *
- * The owner switch (planning/easy-mcp/README.md, "Owner switch"): a harness is
+ * The owner switch (planning/player-one-mcp/README.md, "Owner switch"): a harness is
  * the owner, source `delegated`, only when its key is live with `mcp.owner`,
  * looked up at dispatch so a revoke also covers what the harness queued; an
  * A2A peer never is, whatever its author block says. And a harness's text is
@@ -102,7 +102,7 @@ function harnessTurn(
     inputProvenance: {
       kind: "remote_peer",
       sourceChannel: "mcp",
-      sourceTool: "easy-mcp",
+      sourceTool: "player-one-mcp",
       remoteAuthor: author,
       ...provenance,
     },

@@ -41,18 +41,18 @@ let stateDir: string;
 let previousStateDir: string | undefined;
 
 beforeEach(() => {
-  previousStateDir = process.env.EASY_STATE_DIR;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "signin-errors-"));
-  process.env.EASY_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   pendingOAuthSessions.clear();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
@@ -142,7 +142,7 @@ describe.each(PROVIDERS)("finishing a $label sign-in", ({ provider, label, paste
     expect(result).toEqual({
       ok: false,
       code: "exchange_unreachable",
-      error: `Easy could not reach ${label} to finish the sign-in (a network error). Start the sign-in again.`,
+      error: `Player One could not reach ${label} to finish the sign-in (a network error). Start the sign-in again.`,
     });
     expect(trail().filter((event) => event.event === "oauth_exchange_FAILED").at(-1)).toMatchObject({
       provider,
@@ -165,7 +165,7 @@ describe.each(PROVIDERS)("finishing a $label sign-in", ({ provider, label, paste
       ok: false,
       code: "exchange_unreachable",
       error:
-        `Easy could not reach ${label} to finish the sign-in (it did not answer within 15 seconds). ` +
+        `Player One could not reach ${label} to finish the sign-in (it did not answer within 15 seconds). ` +
         "Start the sign-in again.",
     });
     expect(trail().filter((event) => event.event === "oauth_exchange_FAILED").at(-1)).toMatchObject({
@@ -199,7 +199,7 @@ describe("a sign-in finished after its pending session is gone", () => {
 
     expect(respond).toHaveBeenCalledExactlyOnceWith(false, undefined, {
       code: "onboard_oauth_failed",
-      message: "This sign-in expired because Easy restarted after it began. Start the sign-in again.",
+      message: "This sign-in expired because Player One restarted after it began. Start the sign-in again.",
       details: { reason: "session_restarted" },
     });
     expect(broadcast).not.toHaveBeenCalled();
@@ -234,7 +234,7 @@ describe("a sign-in finished after its pending session is gone", () => {
     expect(status.providers[0]?.lastSignIn).toMatchObject({
       status: "failed",
       code: "session_restarted",
-      summary: "Easy restarted between starting the sign-in and pasting the code",
+      summary: "Player One restarted between starting the sign-in and pasting the code",
     });
     expect(status.providers[1]?.lastSignIn).toBeUndefined();
   });

@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { Logger as TsLogger } from "tslog";
 import { getCommandPathWithRootOptions } from "../cli/argv.js";
-import type { EasyConfig } from "../config/types.js";
-import { POSIX_EASY_TMP_DIR, resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
+import type { PlayerOneConfig } from "../config/types.js";
+import { POSIX_PLAYER_ONE_TMP_DIR, resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
 import { readLoggingConfig } from "./config.js";
 import type { ConsoleStyle } from "./console.js";
 import { resolveEnvLogLevelOverride } from "./env-log-level.js";
@@ -29,11 +29,11 @@ function canUseNodeFs(): boolean {
 }
 
 function resolveDefaultLogDir(): string {
-  return canUseNodeFs() ? resolvePreferredEasyTmpDir() : POSIX_EASY_TMP_DIR;
+  return canUseNodeFs() ? resolvePreferredPlayerOneTmpDir() : POSIX_PLAYER_ONE_TMP_DIR;
 }
 
 function resolveDefaultLogFile(defaultLogDir: string): string {
-  return canUseNodeFs() ? path.join(defaultLogDir, "openclaw.log") : `${POSIX_EASY_TMP_DIR}/openclaw.log`;
+  return canUseNodeFs() ? path.join(defaultLogDir, "player-one.log") : `${POSIX_PLAYER_ONE_TMP_DIR}/player-one.log`;
 }
 
 export const DEFAULT_LOG_DIR = resolveDefaultLogDir();
@@ -88,7 +88,7 @@ function attachExternalTransport(logger: TsLogger<LogObj>, transport: LogTranspo
 function canUseSilentVitestFileLogFastPath(envLevel: LogLevel | undefined): boolean {
   return (
     process.env.VITEST === "true" &&
-    process.env.EASY_TEST_FILE_LOG !== "1" &&
+    process.env.PLAYER_ONE_TEST_FILE_LOG !== "1" &&
     !envLevel &&
     !loggingState.overrideSettings
   );
@@ -114,13 +114,13 @@ function resolveSettings(): ResolvedSettings {
     };
   }
 
-  let cfg: EasyConfig["logging"] | undefined =
+  let cfg: PlayerOneConfig["logging"] | undefined =
     (loggingState.overrideSettings as LoggerSettings | null) ?? readLoggingConfig();
   if (!cfg && !shouldSkipLoadConfigFallback()) {
     try {
       const loaded = requireConfig?.("../config/config.js") as
         | {
-            loadConfig?: () => EasyConfig;
+            loadConfig?: () => PlayerOneConfig;
           }
         | undefined;
       cfg = loaded?.loadConfig?.().logging;
@@ -128,7 +128,7 @@ function resolveSettings(): ResolvedSettings {
       cfg = undefined;
     }
   }
-  const defaultLevel = process.env.VITEST === "true" && process.env.EASY_TEST_FILE_LOG !== "1" ? "silent" : "info";
+  const defaultLevel = process.env.VITEST === "true" && process.env.PLAYER_ONE_TEST_FILE_LOG !== "1" ? "silent" : "info";
   const fromConfig = normalizeLogLevel(cfg?.level, defaultLevel);
   const level = envLevel ?? fromConfig;
   const file = cfg?.file ?? defaultRollingPathForToday();

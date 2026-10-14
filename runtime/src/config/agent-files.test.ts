@@ -24,7 +24,7 @@ import {
   writeAgentEntryFileIfChanged,
 } from "./agent-files.js";
 import { createConfigIO } from "./io.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 import { hashConfigSourceRaw } from "./write-transaction.js";
 
 let tmpDir: string;
@@ -45,7 +45,7 @@ function writeAgentFile(agentDirName: string, agent: Record<string, unknown>): s
   );
 }
 
-function baseConfig(): EasyConfig {
+function baseConfig(): PlayerOneConfig {
   return {
     agents: {
       list: [
@@ -53,12 +53,12 @@ function baseConfig(): EasyConfig {
         { id: "helper", name: "Helper" },
       ],
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-files-test-"));
-  env = { EASY_AGENT_FILES: "1", EASY_STATE_DIR: tmpDir };
+  env = { PLAYER_ONE_AGENT_FILES: "1", PLAYER_ONE_STATE_DIR: tmpDir };
 });
 
 afterEach(() => {
@@ -129,7 +129,7 @@ function standingBackupContent(params: {
 }): string {
   return `${JSON.stringify(
     {
-      format: "openclaw-agents-backup-v2",
+      format: "player-one-agents-backup-v2",
       savedAt: "2026-08-19T00:00:00.000Z",
       sourceRootHash: hashConfigSourceRaw(params.sourceRaw),
       committedRootHash: hashConfigSourceRaw(params.committedRaw),
@@ -145,19 +145,19 @@ describe("agentFilesEnabled / agentFilesMode", () => {
   it("defaults to files-only; the env var is an explicit override", () => {
     expect(agentFilesMode({})).toBe("only");
     expect(agentFilesEnabled({})).toBe(true);
-    expect(agentFilesMode({ EASY_AGENT_FILES: "only" })).toBe("only");
-    expect(agentFilesMode({ EASY_AGENT_FILES: "files-only" })).toBe("only");
-    expect(agentFilesMode({ EASY_AGENT_FILES: "1" })).toBe("dual");
-    expect(agentFilesMode({ EASY_AGENT_FILES: "true" })).toBe("dual");
-    expect(agentFilesMode({ EASY_AGENT_FILES: "0" })).toBe("off");
-    expect(agentFilesMode({ EASY_AGENT_FILES: "false" })).toBe("off");
-    expect(agentFilesEnabled({ EASY_AGENT_FILES: "0" })).toBe(false);
+    expect(agentFilesMode({ PLAYER_ONE_AGENT_FILES: "only" })).toBe("only");
+    expect(agentFilesMode({ PLAYER_ONE_AGENT_FILES: "files-only" })).toBe("only");
+    expect(agentFilesMode({ PLAYER_ONE_AGENT_FILES: "1" })).toBe("dual");
+    expect(agentFilesMode({ PLAYER_ONE_AGENT_FILES: "true" })).toBe("dual");
+    expect(agentFilesMode({ PLAYER_ONE_AGENT_FILES: "0" })).toBe("off");
+    expect(agentFilesMode({ PLAYER_ONE_AGENT_FILES: "false" })).toBe("off");
+    expect(agentFilesEnabled({ PLAYER_ONE_AGENT_FILES: "0" })).toBe(false);
   });
 
   it("unit-test processes (VITEST) default to off for hermetic fixtures", () => {
     expect(agentFilesMode({ VITEST: "true" })).toBe("off");
-    expect(agentFilesMode({ VITEST: "true", EASY_AGENT_FILES: "only" })).toBe("only");
-    expect(agentFilesMode({ VITEST: "true", EASY_AGENT_FILES: "1" })).toBe("dual");
+    expect(agentFilesMode({ VITEST: "true", PLAYER_ONE_AGENT_FILES: "only" })).toBe("only");
+    expect(agentFilesMode({ VITEST: "true", PLAYER_ONE_AGENT_FILES: "1" })).toBe("dual");
   });
 });
 
@@ -165,8 +165,8 @@ describe("stripAgentsListForDisk", () => {
   it("removes only the list in only mode, keeping other agents keys", () => {
     const cfg = {
       agents: { defaults: { model: { primary: "x/y" } }, list: [{ id: "main" }] },
-    } as EasyConfig;
-    const stripped = stripAgentsListForDisk(cfg, { EASY_AGENT_FILES: "only" });
+    } as PlayerOneConfig;
+    const stripped = stripAgentsListForDisk(cfg, { PLAYER_ONE_AGENT_FILES: "only" });
     expect(stripped.agents?.list).toBeUndefined();
     expect((stripped.agents?.defaults?.model as { primary?: string })?.primary).toBe("x/y");
     // input untouched
@@ -175,8 +175,8 @@ describe("stripAgentsListForDisk", () => {
 
   it("is a no-op (same reference) outside only mode, and strips by default", () => {
     const cfg = baseConfig();
-    expect(stripAgentsListForDisk(cfg, { EASY_AGENT_FILES: "1" })).toBe(cfg);
-    expect(stripAgentsListForDisk(cfg, { EASY_AGENT_FILES: "0" })).toBe(cfg);
+    expect(stripAgentsListForDisk(cfg, { PLAYER_ONE_AGENT_FILES: "1" })).toBe(cfg);
+    expect(stripAgentsListForDisk(cfg, { PLAYER_ONE_AGENT_FILES: "0" })).toBe(cfg);
     // Default (unset) is files-only: the list is stripped.
     expect(stripAgentsListForDisk(cfg, {}).agents?.list).toBeUndefined();
   });
@@ -187,7 +187,7 @@ describe("composeAgentsListFromFiles", () => {
     writeAgentFile("helper", { id: "helper", name: "FromFile" });
     const cfg = baseConfig();
     const composed = composeAgentsListFromFiles(cfg, {
-      env: { ...env, EASY_AGENT_FILES: "0" },
+      env: { ...env, PLAYER_ONE_AGENT_FILES: "0" },
     });
     expect(composed).toBe(cfg);
   });
@@ -236,7 +236,7 @@ describe("composeAgentsListFromFiles", () => {
     writeAgentFile("voice", { id: "voice", workspace: "/ws/main" });
     const cfg = {
       agents: { list: [{ id: "main", default: true, workspace: "/ws/main" }] },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const composed = composeAgentsListFromFiles(cfg, { env });
     expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["main", "voice"]);
   });
@@ -245,7 +245,7 @@ describe("composeAgentsListFromFiles", () => {
     writeAgentFile("clone", { id: "clone", agentDir: "/state/agents/main" });
     const cfg = {
       agents: { list: [{ id: "main", default: true, agentDir: "/state/agents/main" }] },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const warnings: string[] = [];
     const composed = composeAgentsListFromFiles(cfg, {
       env,
@@ -293,7 +293,7 @@ describe("syncAgentEntryFilesBestEffort", () => {
 
   it("is a no-op when the gate is off", () => {
     const written = syncAgentEntryFilesBestEffort(baseConfig(), {
-      env: { ...env, EASY_AGENT_FILES: "0" },
+      env: { ...env, PLAYER_ONE_AGENT_FILES: "0" },
     });
     expect(written).toBe(0);
     expect(listAgentEntryFiles(env).entries).toHaveLength(0);
@@ -303,8 +303,8 @@ describe("syncAgentEntryFilesBestEffort", () => {
 describe("migrateAgentsListToFiles", () => {
   const quiet = { info: () => {}, warn: () => {} };
 
-  function configPathInTmp(config: EasyConfig = baseConfig()): string {
-    const configPath = path.join(tmpDir, "openclaw.json");
+  function configPathInTmp(config: PlayerOneConfig = baseConfig()): string {
+    const configPath = path.join(tmpDir, "1p.json");
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
     return configPath;
   }
@@ -313,7 +313,7 @@ describe("migrateAgentsListToFiles", () => {
     const result = await migrateAgentsListToFiles({
       config: baseConfig(),
       configPath: configPathInTmp(),
-      env: { ...env, EASY_AGENT_FILES: "0" },
+      env: { ...env, PLAYER_ONE_AGENT_FILES: "0" },
       logger: quiet,
     });
     expect(result).toBeNull();
@@ -359,7 +359,7 @@ describe("migrateAgentsListToFiles", () => {
 
   it("dual mode rematerializes file-only agents into the on-disk array", async () => {
     writeAgentFile("extra", { id: "extra", name: "Extra" });
-    const configPath = path.join(tmpDir, "openclaw.json");
+    const configPath = path.join(tmpDir, "1p.json");
     fs.writeFileSync(
       configPath,
       `${JSON.stringify({ agents: { list: baseConfig().agents?.list } }, null, 2)}\n`,
@@ -379,8 +379,8 @@ describe("migrateAgentsListToFiles", () => {
   });
 
   it("only mode keeps the array when an entry has no valid agent file", async () => {
-    const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
-    const configPath = path.join(tmpDir, "openclaw.json");
+    const onlyEnv = { ...env, PLAYER_ONE_AGENT_FILES: "only" };
+    const configPath = path.join(tmpDir, "1p.json");
     const legacyConfig = {
       agents: {
         list: [
@@ -388,7 +388,7 @@ describe("migrateAgentsListToFiles", () => {
           { id: "Scout", name: "Legacy noncanonical id" },
         ],
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(legacyConfig, null, 2)}\n`, "utf-8");
 
     const result = await migrateAgentsListToFiles({
@@ -408,8 +408,8 @@ describe("migrateAgentsListToFiles", () => {
   });
 
   it("only mode prunes the array, keeps a standing backup, and is idempotent", async () => {
-    const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
-    const configPath = path.join(tmpDir, "openclaw.json");
+    const onlyEnv = { ...env, PLAYER_ONE_AGENT_FILES: "only" };
+    const configPath = path.join(tmpDir, "1p.json");
     const original = {
       agents: { defaults: { model: { primary: "x/y" } }, list: baseConfig().agents?.list },
       gateway: { port: 18789 },
@@ -438,14 +438,14 @@ describe("migrateAgentsListToFiles", () => {
     expect(backup.agents.map((entry: { id: string }) => entry.id)).toEqual(["main", "helper"]);
 
     // The composed view still serves both agents from files alone.
-    const composed = composeAgentsListFromFiles({ agents: { defaults: original.agents.defaults } } as EasyConfig, {
+    const composed = composeAgentsListFromFiles({ agents: { defaults: original.agents.defaults } } as PlayerOneConfig, {
       env: onlyEnv,
     });
     expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["helper", "main"]);
 
     // Second boot: nothing to write, nothing to prune, no divergence noise.
     const second = await migrateAgentsListToFiles({
-      config: { agents: { defaults: original.agents.defaults } } as EasyConfig,
+      config: { agents: { defaults: original.agents.defaults } } as PlayerOneConfig,
       configPath,
       env: onlyEnv,
       logger: quiet,
@@ -460,7 +460,7 @@ describe("migrateAgentsListToFiles", () => {
 
     // Downgrade path: boot in dual mode rematerializes the array from files.
     const downgrade = await migrateAgentsListToFiles({
-      config: { agents: { defaults: original.agents.defaults } } as EasyConfig,
+      config: { agents: { defaults: original.agents.defaults } } as PlayerOneConfig,
       configPath,
       env,
       logger: quiet,
@@ -480,8 +480,8 @@ describe("migrateAgentsListToFiles", () => {
   ] as const)(
     "fails closed without touching config sources when the $artifact standing-backup path is a $alias include collision",
     async ({ artifact, alias }) => {
-      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
-      const configPath = path.join(tmpDir, "openclaw.json");
+      const onlyEnv = { ...env, PLAYER_ONE_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "1p.json");
       const artifactPath = path.join(
         tmpDir,
         artifact === "final" ? AGENTS_BACKUP_BASENAME : AGENTS_BACKUP_PENDING_BASENAME,
@@ -516,7 +516,7 @@ describe("migrateAgentsListToFiles", () => {
       const logger = { info: vi.fn(), warn: vi.fn() };
 
       const result = await migrateAgentsListToFiles({
-        config: source as EasyConfig,
+        config: source as PlayerOneConfig,
         configPath,
         env: onlyEnv,
         logger,
@@ -535,8 +535,8 @@ describe("migrateAgentsListToFiles", () => {
   );
 
   it("secures the exact legacy roster when an offline central writer performs the first files-only prune", async () => {
-    const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
-    const configPath = path.join(tmpDir, "openclaw.json");
+    const onlyEnv = { ...env, PLAYER_ONE_AGENT_FILES: "only" };
+    const configPath = path.join(tmpDir, "1p.json");
     const agents = structuredClone(baseConfig().agents?.list ?? []);
     fs.writeFileSync(
       configPath,
@@ -566,20 +566,20 @@ describe("migrateAgentsListToFiles", () => {
   it.skipIf(process.platform === "win32")(
     "uses the authoritative target directory for migration and pending recovery through a cross-directory config symlink",
     async () => {
-      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
+      const onlyEnv = { ...env, PLAYER_ONE_AGENT_FILES: "only" };
       const configuredDir = path.join(tmpDir, "configured");
       const authoritativeDir = path.join(tmpDir, "authoritative");
       fs.mkdirSync(configuredDir, { recursive: true });
       fs.mkdirSync(authoritativeDir, { recursive: true });
-      const configuredPath = path.join(configuredDir, "openclaw.json");
-      const authoritativePath = path.join(authoritativeDir, "openclaw.json");
+      const configuredPath = path.join(configuredDir, "1p.json");
+      const authoritativePath = path.join(authoritativeDir, "1p.json");
       const backupPath = path.join(authoritativeDir, AGENTS_BACKUP_BASENAME);
       const pendingPath = path.join(authoritativeDir, AGENTS_BACKUP_PENDING_BASENAME);
       const agents = structuredClone(baseConfig().agents?.list ?? []);
       const source = {
         agents: { list: agents },
         logging: { level: "info" },
-      } satisfies EasyConfig;
+      } satisfies PlayerOneConfig;
       const sourceRaw = `${JSON.stringify(source, null, 2)}\n`;
       fs.writeFileSync(authoritativePath, sourceRaw, "utf-8");
       fs.symlinkSync(authoritativePath, configuredPath);
@@ -608,7 +608,7 @@ describe("migrateAgentsListToFiles", () => {
       fs.writeFileSync(pendingPath, interruptedBackup, "utf-8");
 
       await migrateAgentsListToFiles({
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         configPath: configuredPath,
         env: onlyEnv,
         logger: quiet,
@@ -625,14 +625,14 @@ describe("migrateAgentsListToFiles", () => {
   it.each(["symlink", "hardlink"] as const)(
     "fails closed before normal publication when the backup is a root %s alias",
     async (aliasKind) => {
-      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
-      const configPath = path.join(tmpDir, "openclaw.json");
+      const onlyEnv = { ...env, PLAYER_ONE_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "1p.json");
       const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
       const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
       const source = {
         agents: { list: baseConfig().agents?.list },
         logging: { level: "info" },
-      } satisfies EasyConfig;
+      } satisfies PlayerOneConfig;
       const sourceRaw = `${JSON.stringify(source, null, 2)}\n`;
       fs.writeFileSync(configPath, sourceRaw, "utf-8");
       createConfigAlias(backupPath, configPath, aliasKind);
@@ -656,14 +656,14 @@ describe("migrateAgentsListToFiles", () => {
   it.each(["symlink", "hardlink"] as const)(
     "fails closed before normal publication when the pending backup is a root %s alias",
     async (aliasKind) => {
-      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
-      const configPath = path.join(tmpDir, "openclaw.json");
+      const onlyEnv = { ...env, PLAYER_ONE_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "1p.json");
       const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
       const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
       const source = {
         agents: { list: baseConfig().agents?.list },
         logging: { level: "info" },
-      } satisfies EasyConfig;
+      } satisfies PlayerOneConfig;
       const sourceRaw = `${JSON.stringify(source, null, 2)}\n`;
       fs.writeFileSync(configPath, sourceRaw, "utf-8");
       createConfigAlias(pendingPath, configPath, aliasKind);
@@ -687,8 +687,8 @@ describe("migrateAgentsListToFiles", () => {
   it.each(["symlink", "hardlink"] as const)(
     "fails closed when boot-time pending finalization targets a root %s alias",
     async (aliasKind) => {
-      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
-      const configPath = path.join(tmpDir, "openclaw.json");
+      const onlyEnv = { ...env, PLAYER_ONE_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "1p.json");
       const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
       const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
       const agents = (baseConfig().agents?.list ?? []) as Array<Record<string, unknown>>;
@@ -700,14 +700,14 @@ describe("migrateAgentsListToFiles", () => {
       const logger = { info: vi.fn(), warn: vi.fn() };
 
       await migrateAgentsListToFiles({
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         configPath,
         env: onlyEnv,
         logger,
       });
 
       expect(fs.readFileSync(configPath, "utf-8")).toBe(committedRaw);
-      expect(fs.readFileSync(pendingPath, "utf-8")).toContain("openclaw-agents-backup-v2");
+      expect(fs.readFileSync(pendingPath, "utf-8")).toContain("player-one-agents-backup-v2");
       expect(fs.statSync(backupPath).ino).toBe(fs.statSync(configPath).ino);
       expect(logger.info).not.toHaveBeenCalledWith(expect.stringMatching(/finalized/iu));
       expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/alias|conflict|retry|failed/iu));
@@ -717,8 +717,8 @@ describe("migrateAgentsListToFiles", () => {
   it.each(["symlink", "hardlink"] as const)(
     "fails closed when boot recovery sees a pending root %s alias",
     async (aliasKind) => {
-      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
-      const configPath = path.join(tmpDir, "openclaw.json");
+      const onlyEnv = { ...env, PLAYER_ONE_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "1p.json");
       const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
       const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
       const committedRaw = `${JSON.stringify({ agents: {} }, null, 2)}\n`;
@@ -727,7 +727,7 @@ describe("migrateAgentsListToFiles", () => {
       const logger = { info: vi.fn(), warn: vi.fn() };
 
       await migrateAgentsListToFiles({
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         configPath,
         env: onlyEnv,
         logger,
@@ -742,7 +742,7 @@ describe("migrateAgentsListToFiles", () => {
   );
 
   it("removes a pre-commit pending backup when the root still carries the roster", async () => {
-    const configPath = path.join(tmpDir, "openclaw.json");
+    const configPath = path.join(tmpDir, "1p.json");
     const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
     const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
     const agents = (baseConfig().agents?.list ?? []) as Array<Record<string, unknown>>;
@@ -764,7 +764,7 @@ describe("migrateAgentsListToFiles", () => {
   });
 
   it("removes an invalid pending backup without publishing it", async () => {
-    const configPath = path.join(tmpDir, "openclaw.json");
+    const configPath = path.join(tmpDir, "1p.json");
     const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
     const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
     const sourceRaw = `${JSON.stringify(baseConfig(), null, 2)}\n`;
@@ -788,14 +788,14 @@ describe("migrateAgentsListToFiles", () => {
   it.each(["symlink", "hardlink"] as const)(
     "fails closed when the standing-backup target becomes a root %s alias before copy fallback",
     async (aliasKind) => {
-      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
-      const configPath = path.join(tmpDir, "openclaw.json");
+      const onlyEnv = { ...env, PLAYER_ONE_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "1p.json");
       const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
       const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
       const source = {
         agents: { list: baseConfig().agents?.list },
         logging: { level: "info" },
-      } satisfies EasyConfig;
+      } satisfies PlayerOneConfig;
       const committedRaw = `${JSON.stringify({ agents: {}, logging: { level: "info" } }, null, 2)}\n`;
       fs.writeFileSync(configPath, `${JSON.stringify(source, null, 2)}\n`, "utf-8");
       const realRename = fs.promises.rename.bind(fs.promises);
@@ -819,7 +819,7 @@ describe("migrateAgentsListToFiles", () => {
       });
 
       expect(fs.readFileSync(configPath, "utf-8")).toBe(committedRaw);
-      expect(fs.readFileSync(pendingPath, "utf-8")).toContain("openclaw-agents-backup-v2");
+      expect(fs.readFileSync(pendingPath, "utf-8")).toContain("player-one-agents-backup-v2");
       expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/persisted|finaliz/iu));
     },
   );
@@ -827,8 +827,8 @@ describe("migrateAgentsListToFiles", () => {
   it.each(["symlink", "hardlink"] as const)(
     "fails closed when boot recovery sees a root %s alias before copy fallback",
     async (aliasKind) => {
-      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
-      const configPath = path.join(tmpDir, "openclaw.json");
+      const onlyEnv = { ...env, PLAYER_ONE_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "1p.json");
       const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
       const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
       const agents = (baseConfig().agents?.list ?? []) as Array<Record<string, unknown>>;
@@ -851,7 +851,7 @@ describe("migrateAgentsListToFiles", () => {
       const logger = { info: vi.fn(), warn: vi.fn() };
 
       await migrateAgentsListToFiles({
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         configPath,
         env: onlyEnv,
         logger,
@@ -899,7 +899,7 @@ describe("deletion tombstone", () => {
 describe("agentsDirFingerprint", () => {
   it("changes when an agent is created or removed", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agents-fingerprint-"));
-    const env = { EASY_STATE_DIR: dir, EASY_TEST_FAST: "1", EASY_AGENT_FILES: "only" };
+    const env = { PLAYER_ONE_STATE_DIR: dir, PLAYER_ONE_TEST_FAST: "1", PLAYER_ONE_AGENT_FILES: "only" };
     try {
       fs.mkdirSync(path.join(dir, "agents"), { recursive: true });
       const empty = agentsDirFingerprint(env);
@@ -917,14 +917,14 @@ describe("agentsDirFingerprint", () => {
   });
 
   it("is null when the agent-files layer is off", () => {
-    expect(agentsDirFingerprint({ EASY_AGENT_FILES: "off" })).toBeNull();
+    expect(agentsDirFingerprint({ PLAYER_ONE_AGENT_FILES: "off" })).toBeNull();
   });
 });
 
 describe("deleteAgentEntryFile removes the capability card", () => {
   it("deletes profile.json so a recreated agent cannot inherit it", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-card-"));
-    const env = { EASY_STATE_DIR: dir, EASY_TEST_FAST: "1", EASY_AGENT_FILES: "only" };
+    const env = { PLAYER_ONE_STATE_DIR: dir, PLAYER_ONE_TEST_FAST: "1", PLAYER_ONE_AGENT_FILES: "only" };
     try {
       const agentDir = path.join(dir, "agents", "wanda");
       fs.mkdirSync(agentDir, { recursive: true });
@@ -950,7 +950,7 @@ describe("deleteAgentEntryFile removes the capability card", () => {
 
   it("is a no-op when the agent carries no card", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-nocard-"));
-    const env = { EASY_STATE_DIR: dir, EASY_TEST_FAST: "1", EASY_AGENT_FILES: "only" };
+    const env = { PLAYER_ONE_STATE_DIR: dir, PLAYER_ONE_TEST_FAST: "1", PLAYER_ONE_AGENT_FILES: "only" };
     try {
       fs.mkdirSync(path.join(dir, "agents", "wanda"), { recursive: true });
       expect(() => deleteAgentEntryFile("wanda", env)).not.toThrow();

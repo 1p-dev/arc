@@ -36,7 +36,7 @@ import { streamWithPayloadPatch } from "./stream-payload-utils.js";
  * affinity headers on it, and concurrent chats must not share those.
  */
 
-const KEY_PREFIX = "easy-";
+const KEY_PREFIX = "player-one-";
 
 let scopeMemo: string | undefined;
 

@@ -1,4 +1,4 @@
-import type { EasyPluginApi, GatewayRequestHandlerOptions } from "easy/plugin-sdk/core";
+import type { PlayerOnePluginApi, GatewayRequestHandlerOptions } from "player-one/plugin-sdk/core";
 import { isDevFakeChannelEnabled } from "./gate.js";
 import { injectDevFakeInbound, parseDevFakeInboundParams, type DevFakeInboundRuntime } from "./inbound.js";
 import { getDevFakeOutbox } from "./outbox.js";
@@ -41,7 +41,7 @@ function gateShut(respond: Respond): boolean {
     respond,
     "UNAVAILABLE",
     "dev_fake_channel_disabled",
-    "The dev fake channel runs only on a development machine (EASY_DEV_FAKE_PROVIDER=1, outside Kubernetes).",
+    "The dev fake channel runs only on a development machine (PLAYER_ONE_DEV_FAKE_PROVIDER=1, outside Kubernetes).",
   );
   return true;
 }
@@ -112,7 +112,7 @@ export function createDevFakeChannelHandlers(deps: {
   };
 }
 
-export function registerDevFakeChannelMethods(api: EasyPluginApi): void {
+export function registerDevFakeChannelMethods(api: PlayerOnePluginApi): void {
   const handlers = createDevFakeChannelHandlers({ runtime: api.runtime, logger: api.logger });
   for (const method of DEV_FAKE_CHANNEL_METHODS) {
     api.registerGatewayMethod(method, handlers[method]);

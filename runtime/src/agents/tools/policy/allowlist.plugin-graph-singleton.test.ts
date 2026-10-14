@@ -38,13 +38,13 @@ function writeConfig(alsoAllow: string[], mtime?: Date): void {
 
 beforeAll(async () => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "allowlist-graph-"));
-  configPath = path.join(directory, "openclaw.json");
-  for (const key of ["EASY_CONFIG_PATH", "EASY_AGENT_FILES"]) {
+  configPath = path.join(directory, "1p.json");
+  for (const key of ["PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES"]) {
     previous[key] = process.env[key];
   }
-  process.env.EASY_CONFIG_PATH = configPath;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   // No agent files: the roster is the one in the config above.
-  process.env.EASY_AGENT_FILES = "off";
+  process.env.PLAYER_ONE_AGENT_FILES = "off";
 
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);

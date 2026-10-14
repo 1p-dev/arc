@@ -7,8 +7,8 @@ import {
   type ChannelSetupAdapter,
   type ChannelSetupInput,
   type ChannelSetupWizard,
-  type EasyConfig,
-} from "easy/plugin-sdk/setup";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/setup";
 import { buildTlonAccountFields } from "./account-fields.js";
 import { normalizeShip } from "./targets.js";
 import { listTlonAccountIds, resolveTlonAccount, type TlonResolvedAccount } from "./types.js";
@@ -34,8 +34,8 @@ function isConfigured(account: TlonResolvedAccount): boolean {
 }
 
 type TlonSetupWizardBaseParams = {
-  resolveConfigured: (params: { cfg: EasyConfig }) => boolean | Promise<boolean>;
-  resolveStatusLines?: (params: { cfg: EasyConfig; configured: boolean }) => string[] | Promise<string[]>;
+  resolveConfigured: (params: { cfg: PlayerOneConfig }) => boolean | Promise<boolean>;
+  resolveStatusLines?: (params: { cfg: PlayerOneConfig; configured: boolean }) => string[] | Promise<string[]>;
   finalize: NonNullable<ChannelSetupWizard["finalize"]>;
 };
 
@@ -117,23 +117,23 @@ export function createTlonSetupWizardBase(params: TlonSetupWizardBaseParams): Ch
   };
 }
 
-export async function resolveTlonSetupConfigured(cfg: EasyConfig): Promise<boolean> {
+export async function resolveTlonSetupConfigured(cfg: PlayerOneConfig): Promise<boolean> {
   const accountIds = listTlonAccountIds(cfg);
   return accountIds.length > 0
     ? accountIds.some((accountId) => isConfigured(resolveTlonAccount(cfg, accountId)))
     : isConfigured(resolveTlonAccount(cfg, DEFAULT_ACCOUNT_ID));
 }
 
-export async function resolveTlonSetupStatusLines(cfg: EasyConfig): Promise<string[]> {
+export async function resolveTlonSetupStatusLines(cfg: PlayerOneConfig): Promise<string[]> {
   const configured = await resolveTlonSetupConfigured(cfg);
   return [`Tlon: ${configured ? "configured" : "needs setup"}`];
 }
 
 export function applyTlonSetupConfig(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   input: TlonSetupInput;
-}): EasyConfig {
+}): PlayerOneConfig {
   const { cfg, accountId, input } = params;
   const useDefault = accountId === DEFAULT_ACCOUNT_ID;
   const namedConfig = prepareScopedSetupConfig({

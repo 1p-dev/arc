@@ -2,12 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   createEngramOrphanMemorySettingsMigration,
   ENGRAM_ORPHAN_MEMORY_SETTINGS_ID,
 } from "./2026-08-29-engram-orphan-memory-settings.js";
-import type { EasyMigrationLogger } from "./types.js";
+import type { PlayerOneMigrationLogger } from "./types.js";
 
 /**
  * The one-time removal of `engram_memory_settings` rows whose Memory Space is
@@ -22,13 +22,13 @@ import type { EasyMigrationLogger } from "./types.js";
 let directory: string;
 const STAMP = "2026-07-04T00:00:00.000Z";
 const lines: string[] = [];
-const log: EasyMigrationLogger = {
+const log: PlayerOneMigrationLogger = {
   info: (message) => lines.push(`info:${message}`),
   warn: (message) => lines.push(`warn:${message}`),
 };
 
 function seedSettings(slug: string, sleepEnabled = 1): void {
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO engram_memory_settings
          (slug, title, sleep_enabled, discovered_at, migrated_at, updated_at)
@@ -39,23 +39,23 @@ function seedSettings(slug: string, sleepEnabled = 1): void {
 
 function slugsNow(): string[] {
   return (
-    getEasyDb().prepare("SELECT slug FROM engram_memory_settings ORDER BY slug").all() as Array<{
+    getPlayerOneDb().prepare("SELECT slug FROM engram_memory_settings ORDER BY slug").all() as Array<{
       slug: string;
     }>
   ).map((row) => row.slug);
 }
 
-const context = () => ({ db: getEasyDb(), log });
+const context = () => ({ db: getPlayerOneDb(), log });
 
 beforeEach(() => {
   lines.length = 0;
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "engram-orphans-"));
-  setEasyDbPathForTests(path.join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(path.join(directory, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
@@ -162,7 +162,7 @@ describe("the orphan Memory Space settings migration", () => {
     seedSettings("live-one");
     seedSettings("retired-space");
     const queue = (id: string, slug: string) =>
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(
           `INSERT INTO engram_queue
              (id, slug, trigger_kind, reason, status, queued_at, not_before_at, updated_at)
@@ -181,7 +181,7 @@ describe("the orphan Memory Space settings migration", () => {
     // exists. Worth pinning: it means this migration cleans two tables, and the
     // live Space's entry must survive it.
     const remaining = (
-      getEasyDb().prepare("SELECT id FROM engram_queue ORDER BY id").all() as Array<{ id: string }>
+      getPlayerOneDb().prepare("SELECT id FROM engram_queue ORDER BY id").all() as Array<{ id: string }>
     ).map((row) => row.id);
     expect(remaining).toEqual(["q-live"]);
   });

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { type InboundMediaNoteAttachment, parseStoredInboundMediaNote } from "../auto-reply/media-note.js";
 import { extractInboundSenderLabel, stripInboundMetadata } from "../auto-reply/reply/strip-inbound-meta.js";
-import { easyStatePath, isSamePath } from "../canon/paths.js";
+import { playerOneStatePath, isSamePath } from "../canon/paths.js";
 import { extractMediaUserText } from "../media-understanding/format.js";
 import { readTrailingFileContextBlocks } from "../media/file-context.js";
 import { extractOriginalFilename, isSavedMediaId } from "../media/store.js";
@@ -93,7 +93,7 @@ function isRuntimeWrittenNoteEntry(attachment: InboundMediaNoteAttachment): bool
   if (!path.isAbsolute(filePath) || path.normalize(filePath) !== filePath) {
     return false;
   }
-  if (!isSamePath(easyStatePath("media", "inbound"), path.dirname(filePath), { realpath: false })) {
+  if (!isSamePath(playerOneStatePath("media", "inbound"), path.dirname(filePath), { realpath: false })) {
     return false;
   }
   if (!isSavedMediaId(path.basename(filePath))) {

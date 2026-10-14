@@ -1,16 +1,16 @@
-import type { PluginRuntime } from "easy/plugin-sdk/core";
+import type { PluginRuntime } from "player-one/plugin-sdk/core";
 import { describe, it, expect, beforeEach } from "vitest";
 import { setEmailRuntime, getEmailRuntime, hasEmailRuntime } from "../src/runtime.js";
 
 const fakeRuntime = { fake: true } as unknown as PluginRuntime;
 
 // The runtime container lives on `globalThis` so it survives the multiple
-// plugin-default-export evaluations Easy does per gateway start. These
+// plugin-default-export evaluations Player One does per gateway start. These
 // tests pin that behaviour: a second "module evaluation" (simulated by
 // re-importing) MUST see the same captured runtime, not start from null.
 describe("runtime container on globalThis", () => {
   beforeEach(() => {
-    delete (globalThis as Record<string, unknown>)["__openclawEmailRuntime__"];
+    delete (globalThis as Record<string, unknown>)["__playerOneEmailRuntime__"];
   });
 
   it("hasEmailRuntime returns false before capture", () => {

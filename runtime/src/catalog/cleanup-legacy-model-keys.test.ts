@@ -75,13 +75,13 @@ beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-legacy-model-keys-"));
   stateDir = path.join(tmpDir, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  configPath = path.join(stateDir, "openclaw.json");
-  for (const key of ["EASY_CONFIG_PATH", "EASY_STATE_DIR", "EASY_AGENT_FILES", "HOME", "USERPROFILE"]) {
+  configPath = path.join(stateDir, "1p.json");
+  for (const key of ["PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AGENT_FILES", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_CONFIG_PATH = configPath;
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_AGENT_FILES = "off";
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_AGENT_FILES = "off";
   process.env.HOME = tmpDir;
   process.env.USERPROFILE = tmpDir;
 });

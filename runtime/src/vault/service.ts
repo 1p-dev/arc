@@ -64,7 +64,7 @@ export class VaultAccessDeniedError extends Error {
    * It used to go to the audit log ONLY, so every caller downstream could say
    * no more than "Vault access denied" (#608). An agent handed that has
    * nothing to act on and nothing true to tell the operator -- in the run that
-   * prompted this, the agent's best available answer was "Easy bug", because
+   * prompted this, the agent's best available answer was "Player One bug", because
    * that genuinely was all it knew. Informing the agent beats adding mechanism.
    */
   readonly reason?: string;

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { providersStoreRevision, readProviders } from "./store.js";
 
 /**
@@ -10,7 +10,7 @@ import { providersStoreRevision, readProviders } from "./store.js";
  * Transition-safe + behaviour-neutral: CONFIG WINS. A provider the config
  * already defines is left untouched; the overlay only ADDS providers the config
  * lacks. So the overlay is a no-op for a provider still written in
- * openclaw.json, and supplies the connection for one that is not (a tenant the
+ * 1p.json, and supplies the connection for one that is not (a tenant the
  * retired connection scrub already cleaned, or a provider connected through the
  * RPC, which writes the store only).
  * Only CONNECTION is added (baseUrl / api / non-secret meta), plus an empty
@@ -23,12 +23,12 @@ import { providersStoreRevision, readProviders } from "./store.js";
  * input config unchanged so a config read can never break on store trouble.
  */
 
-type ProvidersMap = NonNullable<NonNullable<EasyConfig["models"]>["providers"]>;
+type ProvidersMap = NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]>;
 type ProviderConfig = ProvidersMap[string];
 
-const overlayMemo = new WeakMap<EasyConfig, { revision: number; merged: EasyConfig }>();
+const overlayMemo = new WeakMap<PlayerOneConfig, { revision: number; merged: PlayerOneConfig }>();
 
-export function applyProvidersOverlay(cfg: EasyConfig): EasyConfig {
+export function applyProvidersOverlay(cfg: PlayerOneConfig): PlayerOneConfig {
   try {
     const providers = readProviders();
     const revision = providersStoreRevision();
@@ -65,7 +65,7 @@ export function applyProvidersOverlay(cfg: EasyConfig): EasyConfig {
       changed = true;
     }
 
-    const merged: EasyConfig = changed ? { ...cfg, models: { ...cfg.models, providers: mergedProviders } } : cfg;
+    const merged: PlayerOneConfig = changed ? { ...cfg, models: { ...cfg.models, providers: mergedProviders } } : cfg;
     overlayMemo.set(cfg, { revision, merged });
     return merged;
   } catch {

@@ -25,8 +25,8 @@ import { capToolCallInputSize } from "./tool-call-input-bounds.js";
 const GUARD_TRUNCATION_SUFFIX =
   "\n\n⚠️ [Content truncated during persistence — original exceeded size limit. " +
   "Use offset/limit parameters or request specific sections for large content.]";
-const RAW_APPEND_MESSAGE = Symbol("openclaw.session.rawAppendMessage");
-const RAW_APPEND_CUSTOM_MESSAGE = Symbol("openclaw.session.rawAppendCustomMessage");
+const RAW_APPEND_MESSAGE = Symbol("player-one.session.rawAppendMessage");
+const RAW_APPEND_CUSTOM_MESSAGE = Symbol("player-one.session.rawAppendCustomMessage");
 
 type SessionManagerWithRawAppend = SessionManager & {
   [RAW_APPEND_MESSAGE]?: SessionManager["appendMessage"];
@@ -381,7 +381,7 @@ export function installSessionToolResultGuard(
           ...(replyToMessage ? { replyToMessage: true } : {}),
           ...(inputProvenance ? { provenance: inputProvenance } : {}),
           ...(teamChat ? { teamChat } : {}),
-          ...(turnNo === undefined ? {} : { openclawTurn: turnNo }),
+          ...(turnNo === undefined ? {} : { playerOneTurn: turnNo }),
         },
         messageId,
         ...(messageSeq === undefined ? {} : { messageSeq }),

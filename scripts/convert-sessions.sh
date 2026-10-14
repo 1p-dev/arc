@@ -1,5 +1,5 @@
 #!/bin/bash
-# convert-sessions.sh - Batch convert Easy JSONL sessions to clean markdown
+# convert-sessions.sh - Batch convert Player One JSONL sessions to clean markdown
 # Usage: convert-sessions.sh [--all | --recent N] [sessions_dir] [output_dir]
 
 set -euo pipefail
@@ -13,8 +13,8 @@ COUNT="${2:-50}"
 # Auto-detect sessions directory
 if [ -n "${3:-}" ]; then
     SESSIONS_DIR="$3"
-elif [ -d "$HOME/.openclaw/agents/main/sessions" ]; then
-    SESSIONS_DIR="$HOME/.openclaw/agents/main/sessions"
+elif [ -d "$HOME/.1p/agents/main/sessions" ]; then
+    SESSIONS_DIR="$HOME/.1p/agents/main/sessions"
 else
     echo "❌ Sessions directory not found. Pass it as argument: convert-sessions.sh --all 50 /path/to/sessions"
     exit 1

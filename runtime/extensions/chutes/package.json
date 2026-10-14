@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/chutes-provider",
+  "name": "@player-one/chutes-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy Chutes.ai provider plugin",
+  "description": "Player One Chutes.ai provider plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

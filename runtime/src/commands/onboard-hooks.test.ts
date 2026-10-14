@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { HookStatusEntry, HookStatusReport } from "../hooks/hooks-status.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { cliCommandPattern } from "../test-utils/cli-command-pattern.js";
@@ -56,7 +56,7 @@ describe("onboard-hooks", () => {
   ) => ({
     blockedReason: (eligible ? undefined : "missing requirements") as HookStatusEntry["blockedReason"],
     ...params,
-    source: "openclaw-bundled" as const,
+    source: "player-one-bundled" as const,
     pluginId: undefined,
     homepage: undefined,
     always: false,
@@ -84,7 +84,7 @@ describe("onboard-hooks", () => {
 
   const createMockHookReport = (eligible = true): HookStatusReport => ({
     workspaceDir: "/mock/workspace",
-    managedHooksDir: "/mock/.openclaw/hooks",
+    managedHooksDir: "/mock/.1p/hooks",
     hooks: [
       createMockHook(
         {
@@ -115,7 +115,7 @@ describe("onboard-hooks", () => {
     ],
   });
 
-  async function runSetupInternalHooks(params: { selected: string[]; cfg?: EasyConfig; eligible?: boolean }) {
+  async function runSetupInternalHooks(params: { selected: string[]; cfg?: PlayerOneConfig; eligible?: boolean }) {
     const { buildWorkspaceHookStatus } = await import("../hooks/hooks-status.js");
     vi.mocked(buildWorkspaceHookStatus).mockReturnValue(createMockHookReport(params.eligible ?? true));
 
@@ -179,7 +179,7 @@ describe("onboard-hooks", () => {
     });
 
     it("should preserve existing hooks config when enabled", async () => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         hooks: {
           enabled: true,
           path: "/webhook",
@@ -201,7 +201,7 @@ describe("onboard-hooks", () => {
     });
 
     it("should preserve existing config when user skips", async () => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: { defaults: { workspace: "/workspace" } },
       };
       const { result } = await runSetupInternalHooks({

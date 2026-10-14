@@ -2,7 +2,7 @@
 name: things-we-can-do
 description: "What Player One can actually do, in operator terms: websites, videos, research, channels, agents, automations and more. Each capability carries example operator phrasings, keywords to drop into context_search to surface the live skills, flows and sessions behind it, and which agent should pick that work up. Read when the operator asks what can you do, what are my options or show me ideas, or when you want better search keywords than your first guess."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9ED"
     always: false
 tier: core
@@ -54,8 +54,8 @@ A handful of skills exist to *route* a class of request to the right place. Wort
 - **`pdf`** -- create, read, edit, OCR, fill, validate or visually review PDFs.
 - **`presentations`** -- create, redesign, edit, render or validate PowerPoint and slide decks.
 - **`communication`** -- reach the operator across any channel; configure channels.
-- **`rider-router`** -- anything on a computer that has Sidekick installed: see its screen, act on it, run commands, reach its files; or get Sidekick installed and connected.
-- **`easy-system`** -- explain what the platform is, how the pieces fit together.
+- **`sidekick-router`** -- anything on a computer that has Sidekick installed: see its screen, act on it, run commands, reach its files; or get Sidekick installed and connected.
+- **`player-one-system`** -- explain what the platform is, how the pieces fit together.
 
 If a request matches one of these cleanly, jump straight to the router and let it dispatch. Otherwise use the catalogue below + `context_search` to find the actual implementation.
 
@@ -216,7 +216,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 
 ### Work on a real computer through Sidekick
 
-> Sidekick is a small app that pairs a Windows PC or a Mac to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Player One may do there: nothing, look only, change things, or everything. The download is **sidekick.1p.dev**. Route through `rider-router`.
+> Sidekick is a small app that pairs a Windows PC or a Mac to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Player One may do there: nothing, look only, change things, or everything. The download is **sidekick.1p.dev**. Route through `sidekick-router`.
 
 - **See what is on a computer's screen** -- "what's on my screen?", "screenshot the office PC", "which windows are open?"
   Keywords: *easy rider, screen capture, window list, observe only*
@@ -226,7 +226,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
   Keywords: *exec host node, easy rider, run commands, persistent shell*
 - **Read or write the folders they shared** -- "list my Documents", "save this into Projects on my PC".
   Keywords: *easy rider, files, folder grants, fs read write*
-- **Get Sidekick installed and connected**, or wake a computer that is paired but not running -- "connect my computer", "install Easy Rider", "my PC isn't showing".
+- **Get Sidekick installed and connected**, or wake a computer that is paired but not running -- "connect my computer", "install Sidekick", "my PC isn't showing".
   Keywords: *easy rider setup, install, pair, sign in with browser, sidekick.1p.dev*
 
 ### Generate images, capture web content

@@ -6,7 +6,7 @@
  */
 import { ADMIN_SCOPE } from "../../gateway/method-scopes.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { EasyPluginApi } from "../../plugins/types.js";
+import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { getVoiceSession } from "../sessions.js";
 import { readTelephonyCallMetadata } from "./entries.js";
 import { endTelephonyCall } from "./exit.js";
@@ -75,6 +75,6 @@ export function createPhoneLineEndHandler(deps: Partial<PhoneLineGatewayDeps> = 
   };
 }
 
-export function registerPhoneLineGatewayMethods(api: EasyPluginApi, deps: Partial<PhoneLineGatewayDeps> = {}): void {
+export function registerPhoneLineGatewayMethods(api: PlayerOnePluginApi, deps: Partial<PhoneLineGatewayDeps> = {}): void {
   api.registerGatewayMethod("phoneLine.end", createPhoneLineEndHandler(deps) as never);
 }

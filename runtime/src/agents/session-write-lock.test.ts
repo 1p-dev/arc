@@ -48,7 +48,7 @@ async function expectCurrentPidOwnsLock(params: { sessionFile: string; timeoutMs
 async function withTempSessionLockFile(
   run: (params: { root: string; sessionFile: string; lockPath: string }) => Promise<void>,
 ) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-lock-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-lock-"));
   try {
     const sessionFile = path.join(root, "sessions.json");
     await run({ root, sessionFile, lockPath: `${sessionFile}.lock` });
@@ -101,7 +101,7 @@ describe("acquireSessionWriteLock", () => {
       return;
     }
 
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-lock-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-lock-"));
     try {
       const realDir = path.join(root, "real");
       const linkDir = path.join(root, "link");
@@ -147,7 +147,7 @@ describe("acquireSessionWriteLock", () => {
   });
 
   it("reclaims stale lock files", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-lock-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-lock-"));
     try {
       const sessionFile = path.join(root, "sessions.json");
       const lockPath = `${sessionFile}.lock`;
@@ -164,7 +164,7 @@ describe("acquireSessionWriteLock", () => {
   });
 
   it("does not reclaim fresh malformed lock files during contention", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-lock-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-lock-"));
     try {
       const sessionFile = path.join(root, "sessions.json");
       const lockPath = `${sessionFile}.lock`;
@@ -261,7 +261,7 @@ describe("acquireSessionWriteLock", () => {
   });
 
   it("watchdog releases stale in-process locks", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-lock-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-lock-"));
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const sessionFile = path.join(root, "session.jsonl");
@@ -316,7 +316,7 @@ describe("acquireSessionWriteLock", () => {
   });
 
   it("cleans stale .jsonl lock files in sessions directories", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-lock-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-lock-"));
     const sessionsDir = path.join(root, "sessions");
     await fs.mkdir(sessionsDir, { recursive: true });
 
@@ -379,7 +379,7 @@ describe("acquireSessionWriteLock", () => {
     process.kill = ((_pid: number, _signal?: NodeJS.Signals) => true) as typeof process.kill;
     try {
       for (const signal of signals) {
-        const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-lock-cleanup-"));
+        const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-lock-cleanup-"));
         try {
           const sessionFile = path.join(root, "sessions.json");
           const lockPath = `${sessionFile}.lock`;
@@ -441,7 +441,7 @@ describe("acquireSessionWriteLock", () => {
     expect(__testing.cleanupSignals).toContain("SIGABRT");
   });
   it("cleans up locks on SIGINT without removing other handlers", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-lock-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-lock-"));
     const originalKill = process.kill.bind(process);
     const killCalls: Array<NodeJS.Signals | undefined> = [];
     let otherHandlerCalled = false;
@@ -518,7 +518,7 @@ describe("session write lock watchdog", () => {
   });
 
   it("stops itself when an acquire armed it and then held nothing", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-lock-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-lock-"));
     try {
       // A parent that is a FILE: mkdir cannot make the session directory, so the
       // acquire arms the watchdog and then throws with nothing in HELD_LOCKS.
@@ -541,7 +541,7 @@ describe("session write lock watchdog", () => {
   it("keeps running while a lock is held, and force-releases it past the hold cap", async () => {
     // The control: stopping on an empty map must not stop the watchdog doing
     // the one job it exists for.
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-lock-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-lock-"));
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const sessionFile = path.join(root, "sessions.json");

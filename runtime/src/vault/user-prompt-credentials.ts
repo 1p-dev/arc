@@ -1,7 +1,7 @@
 /**
  * Legacy plaintext storage for durable `user_prompt secret` values.
  *
- * New writes go to the encrypted Easy vault. These helpers retain the old
+ * New writes go to the encrypted Player One vault. These helpers retain the old
  * read contract while the compatibility bridge mirrors existing files.
  * Do not add new runtime callers of saveUserPromptCredential.
  */

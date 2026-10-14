@@ -2,7 +2,7 @@
 name: sales-discovery-coach
 parent: sales-core
 description: "How to run discovery that surfaces real buying motivation — SPIN/Gap/Sandler mechanics, pain quantification, and the call moves that separate practice from theater."
-metadata: {"easy":{"emoji":"🔍","always":false}}
+metadata: {"player-one":{"emoji":"🔍","always":false}}
 disable-model-invocation: true
 ---
 

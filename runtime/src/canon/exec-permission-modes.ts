@@ -192,13 +192,13 @@ export const EVERYDAY_PROGRAMS: readonly string[] = [
   "rsvg-convert",
   "soffice",
   "libreoffice",
-  // Easy's own document tools and the rest of the PDF pipeline the bundled
+  // Player One's own document tools and the rest of the PDF pipeline the bundled
   // `pdf` skills use (the operator's ruling, 2026-10-02): build, validate,
-  // render and inspect pages, OCR, fonts. `easy-docs pptx build` runs the deck
+  // render and inspect pages, OCR, fonts. `player-one-docs pptx build` runs the deck
   // script it names, as `node deck.mjs` does, so it counts only when it names
   // one; `ocrmypdf` counts only without `--plugin`, which imports a Python file
   // (`isEverydayInvocation`).
-  "easy-docs",
+  "player-one-docs",
   "markitdown",
   "ocrmypdf",
   "img2pdf",
@@ -315,7 +315,7 @@ function isEverydayPandoc(args: readonly string[]): boolean {
  * - `mutool run`, which runs a JavaScript file.
  * - `soffice` and `libreoffice` unless both `--headless` and `--convert-to`
  *   are given, and never with a macro URL.
- * - `easy-docs pptx build` without a deck script to build from. It imports
+ * - `player-one-docs pptx build` without a deck script to build from. It imports
  *   and runs the script it names, as `node deck.mjs` does, which Most things
  *   runs (the coordinator's ruling, 2026-10-02), so naming a file keeps it
  *   everyday. Its `--json` and `--render` flags are read wherever they sit,
@@ -326,7 +326,7 @@ function isEverydayPandoc(args: readonly string[]): boolean {
  * - `find` with an action that runs a program (`-exec`, `-execdir`, `-ok`,
  *   `-okdir`): the program it runs is not judged, so the line asks.
  *
- * `easy-docs` takes its Python from `EASY_DOCS_PYTHON`; an assignment to it
+ * `player-one-docs` takes its Python from `PLAYER_ONE_DOCS_PYTHON`; an assignment to it
  * asks through the host environment policy (`host-env-security-policy.json`),
  * like `PATH`, rather than here.
  *
@@ -343,7 +343,7 @@ export function isEverydayInvocation(argv: readonly string[]): boolean {
       return !args.some((token) => token === "-exec" || token === "-execdir" || token === "-ok" || token === "-okdir");
     case "pandoc":
       return isEverydayPandoc(args);
-    case "easy-docs": {
+    case "player-one-docs": {
       const words = args.filter((token) => token !== "--json" && token !== "--render");
       if (words[0] === "pptx" && words[1] === "build") {
         const script = words[2] ?? "";

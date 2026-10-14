@@ -24,7 +24,7 @@ describe("resolveWindowsLobsterSpawn", () => {
   }
 
   beforeEach(async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-lobster-win-spawn-"));
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-lobster-win-spawn-"));
     setProcessPlatform("win32");
   });
 

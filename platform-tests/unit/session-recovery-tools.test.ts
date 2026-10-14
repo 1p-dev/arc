@@ -5,7 +5,7 @@
  * restore and the reset-stub finder. The delete and trash-restore tools have
  * their own suite (session-delete-trash); this one covers the other eight.
  *
- * Real session store (EASY_STATE_DIR), real easy.db catalogue and trash index;
+ * Real session store (PLAYER_ONE_STATE_DIR), real 1p.db catalogue and trash index;
  * the loopback runtime and the transcript readers are doubled because there is
  * no runtime in a unit test.
  */
@@ -46,9 +46,9 @@ vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOrig
   ...events,
 }));
 
-import { SessionStore } from "easy/plugin-sdk/config-runtime";
-import { putTrashItem } from "easy/plugin-sdk/chat-catalog";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { SessionStore } from "player-one/plugin-sdk/config-runtime";
+import { putTrashItem } from "player-one/plugin-sdk/chat-catalog";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { sessionIndexGet } from "../../runtime/src/chat-catalog/session-index.js";
 import { buildSystemEntryMessage } from "../../runtime/src/sessions/system-entry.js";
 import {
@@ -62,7 +62,7 @@ import {
   createSessionsRestoreFromArchiveTool,
 } from "../../runtime/src/agents/tools/sessions/session-recovery.js";
 
-// One state dir for the whole file: the canon resolver answers EASY_STATE_DIR
+// One state dir for the whole file: the canon resolver answers PLAYER_ONE_STATE_DIR
 // once per process and the session store keeps its sessions.db open there, so
 // a per-test state dir would only look fresh. Tests keep apart by agent id
 // and by session key instead; the catalogue db IS routed per test.
@@ -72,13 +72,13 @@ let testNo = 0;
 
 beforeAll(() => {
   stateDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "session-recovery-tools-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
 });
 
 afterAll(() => {
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   nodeFs.rmSync(stateDir, { recursive: true, force: true });
 });
 
@@ -236,7 +236,7 @@ describe("oc_sessions_adopt", () => {
     expect(await tool.execute("5", { key: "agent:main:aa:missing", sessionId: "sid-adopted" })).toEqual({
       status: "error",
       error: "gateway_error",
-      message: "session was adopted but easy.db chat-catalogue import failed: adopted session was not returned by sessions.list: other",
+      message: "session was adopted but 1p.db chat-catalogue import failed: adopted session was not returned by sessions.list: other",
     });
     expect(events.emitSessionIndexUpdated).toHaveBeenCalledTimes(1);
   });
@@ -506,7 +506,7 @@ describe("oc_sessions_restore_from_archive", () => {
     expect(await tool.execute("11", { key, archive, sessionId: sid })).toEqual({
       status: "error",
       error: "chat_catalogue_error",
-      message: `Session was restored and adopted, but the easy.db chat catalogue could not be updated: adopted session was not returned by sessions.list: ${key}`,
+      message: `Session was restored and adopted, but the 1p.db chat catalogue could not be updated: adopted session was not returned by sessions.list: ${key}`,
     });
     expect(nodeFs.existsSync(archive)).toBe(false);
     expect(nodeFs.existsSync(nodePath.join(dir, `${sid}.jsonl`))).toBe(true);
@@ -631,8 +631,8 @@ describe("oc_sessions_find_reset_stubs", () => {
     });
   });
 
-  // A fresh chat gets typed system entries without anybody speaking: an Easy
-  // Rider line, a mode change, the trailing context. Each is stored as a user
+  // A fresh chat gets typed system entries without anybody speaking: a Player One
+  // Sidekick line, a mode change, the trailing context. Each is stored as a user
   // row, and each used to count as a real turn, so the stub was never found.
   it("does not count typed system entries as turns, so a stub that holds only them is still a stub", async () => {
     const key = `agent:${agent}:aa:entries`;
@@ -641,7 +641,7 @@ describe("oc_sessions_find_reset_stubs", () => {
       header("stub-6", "2026-06-08T12:20:53.828Z"),
       { message: { role: "user", content: "/model claude" } },
       { message: { role: "assistant", model: "gateway-injected", content: "Model set to claude" } },
-      { message: buildSystemEntryMessage({ type: "rider-mode-changed", text: "Easy Rider on Studio PC switched to Full access." }) },
+      { message: buildSystemEntryMessage({ type: "sidekick-mode-changed", text: "Sidekick on Studio PC switched to Full access." }) },
       { message: buildSystemEntryMessage({ type: "mode-change", text: "Speak back is on." }) },
       { message: buildSystemEntryMessage({ type: "agent-turn-context", text: "[Active surfaces: web chat]" }) },
       { message: buildSystemEntryMessage({ type: "system-notice", text: "The voice call ended." }) },

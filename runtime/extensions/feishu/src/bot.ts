@@ -1,8 +1,8 @@
-import { formatMessageLogSummary } from "easy/plugin-sdk/channel-inbound";
-import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "easy/plugin-sdk/conversation-runtime";
-import { getSessionBindingService } from "easy/plugin-sdk/conversation-runtime";
-import { deriveLastRoutePolicy } from "easy/plugin-sdk/routing";
-import { resolveAgentIdFromSessionKey } from "easy/plugin-sdk/routing";
+import { formatMessageLogSummary } from "player-one/plugin-sdk/channel-inbound";
+import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "player-one/plugin-sdk/conversation-runtime";
+import { getSessionBindingService } from "player-one/plugin-sdk/conversation-runtime";
+import { deriveLastRoutePolicy } from "player-one/plugin-sdk/routing";
+import { resolveAgentIdFromSessionKey } from "player-one/plugin-sdk/routing";
 import type { ClawdbotConfig, RuntimeEnv } from "../runtime-api.js";
 import {
   buildAgentMediaPayload,

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 // Covers the postinstall safety-stop patch (scripts/patch-pi-ai-oauth-urls.mjs):
 // upstream pi 0.8x maps Anthropic `refusal` stops to the raw explanation (or a
 // generic fallback) and legacy `sensitive` stops to an error with no message.
-// The patch restores Easy's pre-0.8x texts, which classification and
+// The patch restores Player One's pre-0.8x texts, which classification and
 // operator-facing copy rely on. These tests run against the patched
 // node_modules, so they fail if the patch stops applying.
 

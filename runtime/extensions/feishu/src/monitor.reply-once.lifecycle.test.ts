@@ -30,7 +30,7 @@ const sendMessageFeishuMock = vi.hoisted(() => vi.fn(async () => ({ messageId: "
 
 let handlers: Record<string, (data: unknown) => Promise<void>> = {};
 let lastRuntime: RuntimeEnv | null = null;
-const originalStateDir = process.env.OPENCLAW_STATE_DIR;
+const originalStateDir = process.env.PLAYER_ONE_STATE_DIR;
 
 vi.mock("./client.js", async () => {
   const actual = await vi.importActual<typeof import("./client.js")>("./client.js");
@@ -59,8 +59,8 @@ vi.mock("./send.js", () => ({
   sendMessageFeishu: sendMessageFeishuMock,
 }));
 
-vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/conversation-runtime")>();
+vi.mock("player-one/plugin-sdk/conversation-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/conversation-runtime")>();
   return {
     ...actual,
     getSessionBindingService: () => ({
@@ -190,7 +190,7 @@ describe("Feishu reply-once lifecycle", () => {
     vi.clearAllMocks();
     handlers = {};
     lastRuntime = null;
-    process.env.OPENCLAW_STATE_DIR = `/tmp/openclaw-feishu-lifecycle-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    process.env.PLAYER_ONE_STATE_DIR = `/tmp/player-one-feishu-lifecycle-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
     const dispatcher = {
       sendToolResult: vi.fn(() => false),
@@ -291,10 +291,10 @@ describe("Feishu reply-once lifecycle", () => {
   afterEach(() => {
     vi.useRealTimers();
     if (originalStateDir === undefined) {
-      delete process.env.OPENCLAW_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
       return;
     }
-    process.env.OPENCLAW_STATE_DIR = originalStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = originalStateDir;
   });
 
   it("routes a topic-bound inbound event and emits one reply across duplicate replay", async () => {

@@ -1,6 +1,6 @@
 /**
  * Shots, measurements and pairs for the products gallery (gallery-products.tsx) against the demo's stays and its
- * opened stack card (planning/ui-cards/demo/easy-cards-v2.html has no products section), at 1280 and 390 wide, light
+ * opened stack card (planning/ui-cards/demo/player-one-cards-v2.html has no products section), at 1280 and 390 wide, light
  * and dark. Build the cases and run vite from `ui/` on a free port first:
  *
  *   cd runtime && node --import tsx ../ui/dev-cards/make-recipe-cases.mts
@@ -90,8 +90,8 @@ if (mode === "pair") {
         console.log("missing shots for", key);
         continue;
       }
-      await pair([["v3 demo: stays", need[1]], ["Easy (main's UI): products", need[0]]], path.join(p, `card-${key}.png`));
-      await pair([["v3 demo: a stay", need[3]], ["Easy: a product", need[2]], ["v3 demo: the opened card", need[4]]], path.join(p, `tile-${key}.png`));
+      await pair([["v3 demo: stays", need[1]], ["Player One (main's UI): products", need[0]]], path.join(p, `card-${key}.png`));
+      await pair([["v3 demo: a stay", need[3]], ["Player One: a product", need[2]], ["v3 demo: the opened card", need[4]]], path.join(p, `tile-${key}.png`));
     }
   }
   console.log("pairs in", p);
@@ -103,7 +103,7 @@ if (mode === "pair") {
       const key = `${theme}-${width}`;
       result[key] = {};
       if (mode === "demo") {
-        await page.goto(pathToFileURL(path.join(repo, "planning/ui-cards/demo/easy-cards-v2.html")).href, { waitUntil: "networkidle" });
+        await page.goto(pathToFileURL(path.join(repo, "planning/ui-cards/demo/player-one-cards-v2.html")).href, { waitUntil: "networkidle" });
         await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
         await page.waitForSelector("#hotels");
         await page.evaluate(() => document.fonts.ready);

@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
-import { EasySwoosh } from "@/components/EasySwoosh";
+import { PlayerOneSwoosh } from "@/components/PlayerOneSwoosh";
 
 /*
  * LoginLogo — the sign-in screen's brand marks.
  *
  * With no tenant logo the sign-in screen shows the Player One wordmark in its
- * WHITE colourway: it renders on the brand navy surface (EASY_SURFACE), and the
+ * WHITE colourway: it renders on the brand navy surface (PLAYER_ONE_SURFACE), and the
  * navy wordmark's letterforms are #121A2D, the exact value of that surface.
  *
  * When the tenant has uploaded a display logo, that logo takes the top slot,
  * as is, and the 1P app icon sits small below the panel description
- * (EasyLoginMark): at 16px the wordmark cannot be read. Nothing guarantees a
+ * (PlayerOneLoginMark): at 16px the wordmark cannot be read. Nothing guarantees a
  * display logo reads on dark chrome (on 2026-08-14 a slate wordmark vanished
  * into the slate panel and tenant branding was taken off this screen); on
  * 2026-09-22 the operator brought it back without a backing plate, accepting
@@ -86,7 +86,7 @@ export function LoginLogo({ className = "", tenantLogo, onTenantLogoError }: Log
   // arrives.
   if (tenantLogo === undefined) return <div className={`self-start ${className}`} aria-hidden />;
 
-  if (tenantLogo === null) return <EasyLoginWordmark className={className} />;
+  if (tenantLogo === null) return <PlayerOneLoginWordmark className={className} />;
 
   return (
     <img
@@ -100,7 +100,7 @@ export function LoginLogo({ className = "", tenantLogo, onTenantLogoError }: Log
 }
 
 /** The Player One wordmark in the white colourway, for the navy sign-in surface. */
-export function EasyLoginWordmark({ className = "" }: { className?: string }) {
+export function PlayerOneLoginWordmark({ className = "" }: { className?: string }) {
   return (
     <img
       src="/wordmark-white.svg"
@@ -117,8 +117,8 @@ export function EasyLoginWordmark({ className = "" }: { className?: string }) {
  * The small mark under a tenant's own logo: the 1P app icon. The two-line
  * wordmark and its 1P.DEV line cannot be read at this size (h-4, 16px).
  */
-export function EasyLoginMark({ className = "" }: { className?: string }) {
-  return <EasySwoosh label="Player One" className={`block self-start aspect-square w-auto shrink-0 select-none ${className}`} />;
+export function PlayerOneLoginMark({ className = "" }: { className?: string }) {
+  return <PlayerOneSwoosh label="Player One" className={`block self-start aspect-square w-auto shrink-0 select-none ${className}`} />;
 }
 
 export default LoginLogo;

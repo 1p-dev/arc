@@ -4,7 +4,7 @@ import path from "node:path";
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../../auto-reply/templating.js";
-import { setEasyDbPathForTests } from "../../easy-db/database.js";
+import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import type { GatewayRequestContext } from "./types.js";
 
 const state = vi.hoisted(() => ({
@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
 // A bare-object factory blanked the whole module, and `trash/chat-trash.ts`
 // binds `getChatCatalogDb` at module scope (`const getDb = getChatCatalogDb`),
 // so the import threw at collection the moment chunk 09's move gave the chat
-// handlers that dependency. The real `getChatCatalogDb` returns `getEasyDb()`,
+// handlers that dependency. The real `getChatCatalogDb` returns `getPlayerOneDb()`,
 // which `beforeEach` already points at `:memory:`, so nothing else is needed.
 vi.mock("../../chat-catalog/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../chat-catalog/store.js")>()),
@@ -109,8 +109,8 @@ describe("chat.send command turn stamping", () => {
   let fixtureDir = "";
 
   beforeEach(() => {
-    setEasyDbPathForTests(":memory:");
-    fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-chat-command-turn-"));
+    setPlayerOneDbPathForTests(":memory:");
+    fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-chat-command-turn-"));
     state.transcriptPath = path.join(fixtureDir, "session.jsonl");
     fs.writeFileSync(
       state.transcriptPath,
@@ -126,7 +126,7 @@ describe("chat.send command turn stamping", () => {
   });
 
   afterEach(() => {
-    setEasyDbPathForTests(null);
+    setPlayerOneDbPathForTests(null);
     if (fixtureDir) {
       fs.rmSync(fixtureDir, { recursive: true, force: true });
       fixtureDir = "";
@@ -145,11 +145,11 @@ describe("chat.send command turn stamping", () => {
     expect(
       commandMessages.map((message) => ({
         idempotencyKey: message.idempotencyKey,
-        openclawTurn: message.openclawTurn,
+        playerOneTurn: message.playerOneTurn,
       })),
     ).toEqual([
-      { idempotencyKey: "status-delivery-1", openclawTurn: 1 },
-      { idempotencyKey: "status-delivery-2", openclawTurn: 2 },
+      { idempotencyKey: "status-delivery-1", playerOneTurn: 1 },
+      { idempotencyKey: "status-delivery-2", playerOneTurn: 2 },
     ]);
   });
 });

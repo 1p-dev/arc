@@ -221,7 +221,7 @@ function buildSessionPresentation(params: {
       id: ACP_THOUGHT_LEVEL_CONFIG_ID,
       name: "Thought level",
       category: "thought_level",
-      description: "Controls how much deliberate reasoning Easy requests from the Gateway model.",
+      description: "Controls how much deliberate reasoning Player One requests from the Gateway model.",
       currentValue: currentModeId,
       values: availableLevelIds,
     }),
@@ -235,7 +235,7 @@ function buildSessionPresentation(params: {
     buildSelectConfigOption({
       id: ACP_VERBOSE_LEVEL_CONFIG_ID,
       name: "Tool verbosity",
-      description: "Controls how much tool progress and output detail Easy keeps enabled for the session.",
+      description: "Controls how much tool progress and output detail Player One keeps enabled for the session.",
       currentValue: row.verboseLevel?.trim() || "off",
       values: ["off", "on", "full"],
     }),
@@ -249,7 +249,7 @@ function buildSessionPresentation(params: {
     buildSelectConfigOption({
       id: ACP_RESPONSE_USAGE_CONFIG_ID,
       name: "Usage detail",
-      description: "Controls how much usage information Easy attaches to responses for the session.",
+      description: "Controls how much usage information Player One attaches to responses for the session.",
       currentValue: row.responseUsage?.trim() || "off",
       values: ["off", "tokens", "full"],
     }),
@@ -348,14 +348,14 @@ function buildSystemInputProvenance(originSessionId: string) {
     kind: "external_user" as const,
     originSessionId,
     sourceChannel: "acp",
-    sourceTool: "openclaw_acp",
+    sourceTool: "player_one_acp",
   };
 }
 
 function buildSystemProvenanceReceipt(params: { cwd: string; sessionId: string; sessionKey: string }) {
   return [
     "[Source Receipt]",
-    "bridge=openclaw-acp",
+    "bridge=player-one-acp",
     `originHost=${os.hostname()}`,
     `originCwd=${shortenHomePath(params.cwd)}`,
     `acpSessionId=${params.sessionId}`,
@@ -448,7 +448,7 @@ export class AcpGatewayAgent implements Agent {
     const sessionKey = await this.resolveSessionKeyFromMeta({
       meta,
       // The bridge's own key space, filed under the default agent. `acp:` is
-      // taken: it is Easy's coding-harness child chats, which the gateway
+      // taken: it is Player One's coding-harness child chats, which the gateway
       // refuses to address until its ACP runtime has set them up, so a bridge
       // key there was refused on its first prompt (#771).
       fallbackKey: `acp-bridge:${sessionId}`,
@@ -995,7 +995,7 @@ export class AcpGatewayAgent implements Agent {
   }
 
   private async getGatewaySessionRow(sessionKey: string): Promise<GatewaySessionPresentationRow | undefined> {
-    // A point query, not a search (#727). This fires on every Rider/desktop
+    // A point query, not a search (#727). This fires on every Sidekick/desktop
     // session open; asking for `search: <the key>` made the gateway read and
     // JSON-parse every row of the store, build a runtime row for each, and
     // substring-match -- to find the one row whose key we already knew.
@@ -1152,7 +1152,7 @@ export class AcpGatewayAgent implements Agent {
       return;
     }
     throw new Error(
-      "ACP bridge mode does not support per-session MCP servers. Configure MCP on the Easy runtime or agent instead.",
+      "ACP bridge mode does not support per-session MCP servers. Configure MCP on the Player One runtime or agent instead.",
     );
   }
 

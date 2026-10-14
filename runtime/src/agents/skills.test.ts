@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type EasyConfig } from "../config/config.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneConfig } from "../config/config.js";
 import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.js";
 import { createFixtureSuite } from "../test-utils/fixture-suite.js";
 import { createTempHomeEnv, type TempHomeEnv } from "../test-utils/temp-home.js";
@@ -16,7 +16,7 @@ import {
 } from "./skills.js";
 import { getActiveSkillEnvKeys } from "./skills/env-overrides.js";
 
-const fixtureSuite = createFixtureSuite("easy-skills-suite-");
+const fixtureSuite = createFixtureSuite("player-one-skills-suite-");
 let tempHome: TempHomeEnv | null = null;
 
 const resolveTestSkillDirs = (workspaceDir: string) => ({
@@ -54,14 +54,14 @@ async function writeEnvSkill(workspaceDir: string) {
     dir: skillDir,
     name: "env-skill",
     description: "Needs env",
-    metadata: '{"openclaw":{"requires":{"env":["ENV_KEY"]},"primaryEnv":"ENV_KEY"}}',
+    metadata: '{"player-one":{"requires":{"env":["ENV_KEY"]},"primaryEnv":"ENV_KEY"}}',
   });
 }
 
 beforeAll(async () => {
   await fixtureSuite.setup();
-  tempHome = await createTempHomeEnv("easy-skills-home-");
-  await fs.mkdir(path.join(tempHome.home, ".openclaw", "agents", "main", "sessions"), {
+  tempHome = await createTempHomeEnv("player-one-skills-home-");
+  await fs.mkdir(path.join(tempHome.home, ".1p", "agents", "main", "sessions"), {
     recursive: true,
   });
 });
@@ -152,9 +152,9 @@ describe("buildWorkspaceSkillCommandSpecs", () => {
     expect(cmd?.dispatch).toEqual({ kind: "tool", toolName: "sessions_send", argMode: "raw" });
   });
 
-  it("includes enabled Claude bundle markdown commands as native Easy slash commands", async () => {
+  it("includes enabled Claude bundle markdown commands as native Player One slash commands", async () => {
     const workspaceDir = await makeWorkspace();
-    const pluginRoot = path.join(tempHome!.home, ".openclaw", "extensions", "compound-bundle");
+    const pluginRoot = path.join(tempHome!.home, ".1p", "extensions", "compound-bundle");
     await fs.mkdir(path.join(pluginRoot, ".claude-plugin"), { recursive: true });
     await fs.mkdir(path.join(pluginRoot, "commands"), { recursive: true });
     await fs.writeFile(
@@ -174,7 +174,7 @@ describe("buildWorkspaceSkillCommandSpecs", () => {
       ].join("\n"),
       "utf-8",
     );
-    // Earlier cases in this file resolve plugins while ~/.openclaw/extensions does
+    // Earlier cases in this file resolve plugins while ~/.1p/extensions does
     // not exist yet, and that empty result is held by two independent 60s caches
     // (discovery candidates and the manifest registry). Writing a bundle straight
     // to disk signals neither, so without this the fixture is invisible. The
@@ -203,7 +203,7 @@ describe("buildWorkspaceSkillCommandSpecs", () => {
       ]),
     );
     expect(commands.find((entry) => entry.skillName === "workflows:review")?.sourceFilePath).toContain(
-      "/.openclaw/extensions/compound-bundle/commands/workflows-review.md",
+      "/.1p/extensions/compound-bundle/commands/workflows-review.md",
     );
   });
 });
@@ -378,7 +378,7 @@ describe("applySkillEnvOverrides", () => {
     await writeEnvSkill(workspaceDir);
 
     const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
-    const sourceConfig: EasyConfig = {
+    const sourceConfig: PlayerOneConfig = {
       skills: {
         entries: {
           "env-skill": {
@@ -391,7 +391,7 @@ describe("applySkillEnvOverrides", () => {
         },
       },
     };
-    const runtimeConfig: EasyConfig = {
+    const runtimeConfig: PlayerOneConfig = {
       skills: {
         entries: {
           "env-skill": {
@@ -424,7 +424,7 @@ describe("applySkillEnvOverrides", () => {
       dir: skillDir,
       name: "unsafe-env-skill",
       description: "Needs env",
-      metadata: '{"openclaw":{"requires":{"env":["OPENAI_API_KEY","NODE_OPTIONS"]},"primaryEnv":"OPENAI_API_KEY"}}',
+      metadata: '{"player-one":{"requires":{"env":["OPENAI_API_KEY","NODE_OPTIONS"]},"primaryEnv":"OPENAI_API_KEY"}}',
     });
 
     const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
@@ -464,7 +464,7 @@ describe("applySkillEnvOverrides", () => {
       dir: skillDir,
       name: "dangerous-env-skill",
       description: "Needs env",
-      metadata: '{"openclaw":{"requires":{"env":["BASH_ENV","SHELL"]}}}',
+      metadata: '{"player-one":{"requires":{"env":["BASH_ENV","SHELL"]}}}',
     });
 
     const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
@@ -504,7 +504,7 @@ describe("applySkillEnvOverrides", () => {
       dir: skillDir,
       name: "snapshot-env-skill",
       description: "Needs env",
-      metadata: '{"openclaw":{"requires":{"env":["OPENAI_API_KEY"]}}}',
+      metadata: '{"player-one":{"requires":{"env":["OPENAI_API_KEY"]}}}',
     });
 
     const config = {

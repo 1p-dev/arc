@@ -12,7 +12,7 @@ import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../
  * persistence and never the copy pi keeps in `agent.state.messages`. The
  * annotator therefore carried a fallback -- "the newest user message with no
  * record of its own is the current turn" -- and the runtime's own hidden
- * records are newer than the turn: `openclaw.reply_time_context` is appended at
+ * records are newer than the turn: `player-one.reply_time_context` is appended at
  * pi's steering seam immediately before the provider call, and `convertToLlm`
  * rebuilds every `role: "custom"` record as a bare `{ role: "user", content,
  * timestamp }`, so it arrives indistinguishable from speech. Five agents read

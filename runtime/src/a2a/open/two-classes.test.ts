@@ -16,7 +16,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { createA2aTestKeys } from "../a2a.test-helpers.js";
 import { signA2aRequest } from "../request-auth.js";
 import { authorizeA2aRequest } from "../service.js";
@@ -81,7 +81,7 @@ describe("a paired authorization can never succeed against an open grant", () =>
     // the only way to ask whether anything downstream would have admitted it,
     // and the answer must be no: the guard in the paired arm is a line of code
     // rather than an accident of two id shapes.
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO a2a_peers (peer_id, key_id, public_key, label, is_self, created_at, updated_at)
          VALUES (?, ?, ?, 'forged', 0, 1, 1)`,

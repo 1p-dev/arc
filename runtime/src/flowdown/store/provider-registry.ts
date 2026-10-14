@@ -9,7 +9,7 @@
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import { workspaceList } from "../../workspaces/manager.js";
 import { parseKind, parseRunStatus, parseState, readProviderManifest, sha256 } from "./provider-manifest.js";
 import type {
@@ -559,7 +559,7 @@ function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
 /**
  * Upsert a channel-adapter-managed provider. Distinct from
  * `upsertDiscoveredProvider` (which is for compiled-artifact providers
- * read from disk): this one writes the row reflecting an Easy
+ * read from disk): this one writes the row reflecting a Player One
  * channel adapter's enabled state, and keeps managedBy as
  * `channel-adapter` regardless of any prior row.
  *

@@ -15,7 +15,7 @@ describe("Claude bundle plugin inspect integration", () => {
   let rootDir: string;
 
   beforeAll(() => {
-    rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-claude-bundle-"));
+    rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-claude-bundle-"));
 
     // .claude-plugin/plugin.json
     const manifestDir = path.join(rootDir, ".claude-plugin");

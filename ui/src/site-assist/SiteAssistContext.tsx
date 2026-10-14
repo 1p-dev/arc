@@ -53,7 +53,7 @@ export type AssistPanelMode = "chat" | "greeter";
 // Persisted state -- the continual assist session survives reloads
 // ---------------------------------------------------------------------------
 
-const STORAGE_KEY = "easy.siteAssist.v1";
+const STORAGE_KEY = "player-one.siteAssist.v1";
 
 interface StoredAssistState {
   /** Key of the continual site-assist session on the main agent. Per device
@@ -640,7 +640,7 @@ export function useSiteAssist(): SiteAssistContextValue {
   return ctx;
 }
 
-/** The side chat, or null where there is none (a test, the Easy Rider window). */
+/** The side chat, or null where there is none (a test, the Sidekick window). */
 export function useOptionalSiteAssist(): SiteAssistContextValue | null {
   return useContext(SiteAssistContext);
 }

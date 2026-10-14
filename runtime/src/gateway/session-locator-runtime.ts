@@ -5,7 +5,7 @@ import {
 } from "./chat-history-index.js";
 import { provisionHistoryReadServiceCredential } from "./session-locator-history-credential.js";
 
-const SURFACE_PRIORITY_BRIDGE = Symbol.for("easy.session-locator.surface-priority");
+const SURFACE_PRIORITY_BRIDGE = Symbol.for("player-one.session-locator.surface-priority");
 
 type SurfacePriorityBridge = (sessionKey: string) => void;
 

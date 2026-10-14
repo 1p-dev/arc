@@ -1,19 +1,19 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { normalizeSecretInput } from "easy/plugin-sdk/provider-auth";
-import { normalizeResolvedSecretInputString } from "easy/plugin-sdk/secret-input";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { normalizeSecretInput } from "player-one/plugin-sdk/provider-auth";
+import { normalizeResolvedSecretInputString } from "player-one/plugin-sdk/secret-input";
 
 export const DEFAULT_FIRECRAWL_BASE_URL = "https://api.firecrawl.dev";
 export const DEFAULT_FIRECRAWL_SEARCH_TIMEOUT_SECONDS = 30;
 export const DEFAULT_FIRECRAWL_SCRAPE_TIMEOUT_SECONDS = 60;
 export const DEFAULT_FIRECRAWL_MAX_AGE_MS = 172_800_000;
 
-type WebSearchConfig = NonNullable<EasyConfig["tools"]>["web"] extends infer Web
+type WebSearchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
   ? Web extends { search?: infer Search }
     ? Search
     : undefined
   : undefined;
 
-type WebFetchConfig = NonNullable<EasyConfig["tools"]>["web"] extends infer Web
+type WebFetchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
   ? Web extends { fetch?: infer Fetch }
     ? Fetch
     : undefined
@@ -45,7 +45,7 @@ type FirecrawlFetchConfig =
     }
   | undefined;
 
-function resolveSearchConfig(cfg?: EasyConfig): WebSearchConfig {
+function resolveSearchConfig(cfg?: PlayerOneConfig): WebSearchConfig {
   const search = cfg?.tools?.web?.search;
   if (!search || typeof search !== "object") {
     return undefined;
@@ -53,7 +53,7 @@ function resolveSearchConfig(cfg?: EasyConfig): WebSearchConfig {
   return search as WebSearchConfig;
 }
 
-function resolveFetchConfig(cfg?: EasyConfig): WebFetchConfig {
+function resolveFetchConfig(cfg?: PlayerOneConfig): WebFetchConfig {
   const fetch = cfg?.tools?.web?.fetch;
   if (!fetch || typeof fetch !== "object") {
     return undefined;
@@ -61,7 +61,7 @@ function resolveFetchConfig(cfg?: EasyConfig): WebFetchConfig {
   return fetch as WebFetchConfig;
 }
 
-export function resolveFirecrawlSearchConfig(cfg?: EasyConfig): FirecrawlSearchConfig {
+export function resolveFirecrawlSearchConfig(cfg?: PlayerOneConfig): FirecrawlSearchConfig {
   const pluginConfig = cfg?.plugins?.entries?.firecrawl?.config as PluginEntryConfig;
   const pluginWebSearch = pluginConfig?.webSearch;
   if (pluginWebSearch && typeof pluginWebSearch === "object" && !Array.isArray(pluginWebSearch)) {
@@ -78,7 +78,7 @@ export function resolveFirecrawlSearchConfig(cfg?: EasyConfig): FirecrawlSearchC
   return firecrawl as FirecrawlSearchConfig;
 }
 
-export function resolveFirecrawlFetchConfig(cfg?: EasyConfig): FirecrawlFetchConfig {
+export function resolveFirecrawlFetchConfig(cfg?: PlayerOneConfig): FirecrawlFetchConfig {
   const fetch = resolveFetchConfig(cfg);
   if (!fetch || typeof fetch !== "object") {
     return undefined;
@@ -99,7 +99,7 @@ function normalizeConfiguredSecret(value: unknown, path: string): string | undef
   );
 }
 
-export function resolveFirecrawlApiKey(cfg?: EasyConfig): string | undefined {
+export function resolveFirecrawlApiKey(cfg?: PlayerOneConfig): string | undefined {
   const search = resolveFirecrawlSearchConfig(cfg);
   const fetch = resolveFirecrawlFetchConfig(cfg);
   return (
@@ -111,7 +111,7 @@ export function resolveFirecrawlApiKey(cfg?: EasyConfig): string | undefined {
   );
 }
 
-export function resolveFirecrawlBaseUrl(cfg?: EasyConfig): string {
+export function resolveFirecrawlBaseUrl(cfg?: PlayerOneConfig): string {
   const search = resolveFirecrawlSearchConfig(cfg);
   const fetch = resolveFirecrawlFetchConfig(cfg);
   const configured =
@@ -122,7 +122,7 @@ export function resolveFirecrawlBaseUrl(cfg?: EasyConfig): string {
   return configured || DEFAULT_FIRECRAWL_BASE_URL;
 }
 
-export function resolveFirecrawlOnlyMainContent(cfg?: EasyConfig, override?: boolean): boolean {
+export function resolveFirecrawlOnlyMainContent(cfg?: PlayerOneConfig, override?: boolean): boolean {
   if (typeof override === "boolean") {
     return override;
   }
@@ -133,7 +133,7 @@ export function resolveFirecrawlOnlyMainContent(cfg?: EasyConfig, override?: boo
   return true;
 }
 
-export function resolveFirecrawlMaxAgeMs(cfg?: EasyConfig, override?: number): number {
+export function resolveFirecrawlMaxAgeMs(cfg?: PlayerOneConfig, override?: number): number {
   if (typeof override === "number" && Number.isFinite(override) && override >= 0) {
     return Math.floor(override);
   }
@@ -144,7 +144,7 @@ export function resolveFirecrawlMaxAgeMs(cfg?: EasyConfig, override?: number): n
   return DEFAULT_FIRECRAWL_MAX_AGE_MS;
 }
 
-export function resolveFirecrawlScrapeTimeoutSeconds(cfg?: EasyConfig, override?: number): number {
+export function resolveFirecrawlScrapeTimeoutSeconds(cfg?: PlayerOneConfig, override?: number): number {
   if (typeof override === "number" && Number.isFinite(override) && override > 0) {
     return Math.floor(override);
   }

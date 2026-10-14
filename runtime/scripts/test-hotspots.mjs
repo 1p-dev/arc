@@ -38,7 +38,7 @@ const opts = parseArgs(process.argv.slice(2));
 const reportPath = runVitestJsonReport({
   config: opts.config,
   reportPath: opts.reportPath,
-  prefix: "easy-vitest-hotspots",
+  prefix: "player-one-vitest-hotspots",
 });
 const report = readJsonFile(reportPath);
 const fileResults = collectVitestFileDurations(report).toSorted((a, b) => b.durationMs - a.durationMs);

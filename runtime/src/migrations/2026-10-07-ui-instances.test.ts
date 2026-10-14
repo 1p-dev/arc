@@ -1,5 +1,5 @@
 /**
- * The `ui_instances` migration over a real `:memory:` easy.db, through the real
+ * The `ui_instances` migration over a real `:memory:` 1p.db, through the real
  * schema migrator for everything that is not this table.
  *
  * Pinned: `verify` is false on a database without the table and true after
@@ -11,7 +11,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { UI_INSTANCES_COLUMNS, UI_INSTANCES_TABLE } from "../ui-cards/store.js";
 import { migration } from "./2026-10-07-ui-instances.js";
 
@@ -19,7 +19,7 @@ const log = { info: () => {}, warn: () => {} };
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   return db;
 }
 
@@ -35,7 +35,7 @@ describe("2026-10-07-ui-instances", () => {
 
   it("creates the table with every column the store reads, and verifies from the schema", () => {
     const db = freshDb();
-    // The control: a fresh easy.db has no such table, so verify measures a change.
+    // The control: a fresh 1p.db has no such table, so verify measures a change.
     expect(columnsOf(db)).toEqual([]);
     expect(migration.verify({ db, log })).toBe(false);
 
@@ -55,7 +55,7 @@ describe("2026-10-07-ui-instances", () => {
     db.prepare(
       `INSERT INTO ${UI_INSTANCES_TABLE}
          (ui_id, version, catalogue, session_key, title, spec_json, data_json, final_actions_json, state, created_at, updated_at)
-       VALUES ('ui_aaaaaaaaaaaaaaaaaaaa', 'v0.9.1', 'easy-chat@1', 'agent:main:main', 'Pick one', '{"components":[]}', '{}', '["choose"]', 'open', 't1', 't1')`,
+       VALUES ('ui_aaaaaaaaaaaaaaaaaaaa', 'v0.9.1', 'player-one-chat@1', 'agent:main:main', 'Pick one', '{"components":[]}', '{}', '["choose"]', 'open', 't1', 't1')`,
     ).run();
     const before = db.prepare(`SELECT * FROM ${UI_INSTANCES_TABLE}`).all();
 

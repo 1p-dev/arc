@@ -53,10 +53,10 @@ vi.mock("../../runtime/src/agents/forge/template-search.js", async (importOrigin
 }));
 
 import {
-  closeEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+  closePlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { handleSearchWithHits } from "../../runtime/src/search/context-search.js";
 import { TOOLSETS_GROUP_NOTE } from "../../runtime/src/search/context-search-format.js";
 
@@ -64,7 +64,7 @@ let directory: string;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "context-search-query-aggregation-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 
   mocks.searchTools.mockReset().mockReturnValue([
@@ -100,12 +100,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EASY_HIDE_PROMPT_CATALOGUES;
+  delete process.env.PLAYER_ONE_HIDE_PROMPT_CATALOGUES;
   vi.restoreAllMocks();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

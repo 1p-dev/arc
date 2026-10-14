@@ -1,5 +1,5 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { createCatalogueReasoningEffortWrapper } from "easy/plugin-sdk/provider-stream";
+import { createCatalogueReasoningEffortWrapper } from "player-one/plugin-sdk/provider-stream";
 
 /**
  * Synthetic's wire rules, applied to every Chat Completions request

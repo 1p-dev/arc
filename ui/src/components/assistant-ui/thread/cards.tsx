@@ -41,7 +41,7 @@ import { PermissionRequestNoticeCard } from "@/components/permissions/Permission
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { TelephoneCallEndedCard, TelephoneCallStartedCard } from "@/components/chat/TelephoneCallCard";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
-import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
+import { PlayerOneGatewayOkHeader } from "@/components/chat/PlayerOneGatewayOkHeader";
 import { isModelFresh } from "@/components/ModelPickerModal";
 import {
   groupModelsByFamily,
@@ -99,12 +99,12 @@ import {
   type ParsedSubagentContext,
 } from "./parsing";
 
-/** The name the router's cards carry, given by the operator: "Call it 'Easy
+/** The name the router's cards carry, given by the operator: "Call it 'Player One
  *  Routing'". One constant, so the fallback, refusal and terminal cards cannot
  *  drift into three names for one family -- and so a card can never be titled
  *  by whatever string a provider happened to return. Exported for the tests,
  *  which assert this value rather than a literal. */
-export const ROUTING_CARD_TITLE = "Easy Routing";
+export const ROUTING_CARD_TITLE = "Player One Routing";
 
 /** Renders a parsed subagent-context message as a structured card. */
 export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) => {
@@ -596,7 +596,7 @@ const ErrorBubbleCard = ({
   // continue. Offer Continue here too (alongside switch-model), so the user can
   // just resume rather than only switching provider.
   const isOverloaded = category?.type === "overloaded";
-  // Whether to reassure the user that Easy itself is fine and the fault is at
+  // Whether to reassure the user that Player One itself is fine and the fault is at
   // their provider. Centralised in the classifier so the policy lives in one
   // place across every error surface that reuses this card.
   const providerSide = hasModelFailure || isProviderSideFailure(category);
@@ -670,11 +670,11 @@ const ErrorBubbleCard = ({
 
   return (
     <Notice thread tone="warning" accent>
-      {/* Provider-side failures lead with the green "Easy is working" header, a
+      {/* Provider-side failures lead with the green "Player One is working" header, a
           divider, then the error -- all in this one container. */}
       {providerSide && (
         <>
-          <EasyGatewayOkHeader
+          <PlayerOneGatewayOkHeader
             description={
               hasModelFailure ? "Your model providers need attention. See below." : undefined
             }
@@ -1115,10 +1115,10 @@ const VISIBLE_VOICE_NOTICE_EVENTS = new Set([
   "call-ended",
 ]);
 
-/** A surface-presence announcement -- "Surface attached: rider-desktop (native
+/** A surface-presence announcement -- "Surface attached: sidekick-desktop (native
  *  chat window on ...)", and its detach twin -- written by the runtime's
  *  surface-presence registry (runtime/src/sessions/surface-presence.ts) for
- *  every surface it tracks: webchat, the Site Assist panel, the Easy Rider
+ *  every surface it tracks: webchat, the Site Assist panel, the Sidekick
  *  window and extension, any channel.
  *
  *  The operator never sees these (ruling, 2026-09-11): which window a chat is
@@ -1552,10 +1552,10 @@ const SystemNoticeStrip = ({
   action,
 }: {
   severity: "info" | "warn" | "error";
-  /** Names the FAMILY this card belongs to, not this instance -- "Easy Routing"
+  /** Names the FAMILY this card belongs to, not this instance -- "Player One Routing"
    *  for every card about the router choosing a model. The operator asked for
    *  it by name after a raw fault string turned up where a title should be:
-   *  "Call it 'Easy Routing'". A constant title is the thing a raw string can
+   *  "Call it 'Player One Routing'". A constant title is the thing a raw string can
    *  never displace. */
   title?: string;
   text: string;
@@ -1658,7 +1658,7 @@ const CONNECTION_FAILURE_STATUSES = new Set(["failed", "denied", "expired", "err
 const OnboardingKickoffCard = () => (
   <Notice thread tone="info" accent data-onboarding-kickoff="true">
     <Sparkles aria-hidden="true" />
-    <NoticeTitle>Welcome to Easy onboarding</NoticeTitle>
+    <NoticeTitle>Welcome to Player One onboarding</NoticeTitle>
   </Notice>
 );
 
@@ -1828,14 +1828,14 @@ function InlineUserTurnRejectedCard({ data }: { data?: Record<string, unknown> }
         Inline text was {attemptedBytes.toLocaleString()} bytes. The limit is {formattedLimit}.
       </NoticeText>
       <NoticeText>
-        Cut the long text, then paste it into the composer again. Easy will add it as a
+        Cut the long text, then paste it into the composer again. Player One will add it as a
         pasted-text attachment.
       </NoticeText>
     </Notice>
   );
 }
 
-/** Render a structured system entry (runtime `__openclaw.kind:"system"`) only
+/** Render a structured system entry (runtime `__playerOne.kind:"system"`) only
  *  when that type has an explicit UI treatment. Model-only and unknown entries
  *  stay in transcript context without appearing in the chat. */
 /** The displacement card. Its own component because naming the served model in

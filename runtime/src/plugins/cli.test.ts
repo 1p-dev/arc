@@ -1,15 +1,15 @@
 import { Command } from "commander";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 const mocks = vi.hoisted(() => ({
   memoryRegister: vi.fn(),
   otherRegister: vi.fn(),
-  loadEasyPlugins: vi.fn(),
+  loadPlayerOnePlugins: vi.fn(),
 }));
 
 vi.mock("./loader.js", () => ({
-  loadEasyPlugins: (...args: unknown[]) => mocks.loadEasyPlugins(...args),
+  loadPlayerOnePlugins: (...args: unknown[]) => mocks.loadPlayerOnePlugins(...args),
 }));
 
 import { registerPluginCliCommands } from "./cli.js";
@@ -18,8 +18,8 @@ describe("registerPluginCliCommands", () => {
   beforeEach(() => {
     mocks.memoryRegister.mockClear();
     mocks.otherRegister.mockClear();
-    mocks.loadEasyPlugins.mockReset();
-    mocks.loadEasyPlugins.mockReturnValue({
+    mocks.loadPlayerOnePlugins.mockReset();
+    mocks.loadPlayerOnePlugins.mockReturnValue({
       cliRegistrars: [
         {
           pluginId: "memory-core",
@@ -50,11 +50,11 @@ describe("registerPluginCliCommands", () => {
 
   it("forwards an explicit env to plugin loading", () => {
     const program = new Command();
-    const env = { EASY_HOME: "/srv/openclaw-home" } as NodeJS.ProcessEnv;
+    const env = { PLAYER_ONE_HOME: "/srv/player-one-home" } as NodeJS.ProcessEnv;
 
-    registerPluginCliCommands(program, {} as EasyConfig, env);
+    registerPluginCliCommands(program, {} as PlayerOneConfig, env);
 
-    expect(mocks.loadEasyPlugins).toHaveBeenCalledWith(
+    expect(mocks.loadPlayerOnePlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         env,
       }),

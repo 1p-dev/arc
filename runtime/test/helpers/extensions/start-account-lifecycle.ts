@@ -1,4 +1,4 @@
-import type { ChannelAccountSnapshot, ChannelGatewayContext } from "easy/plugin-sdk/testing";
+import type { ChannelAccountSnapshot, ChannelGatewayContext } from "player-one/plugin-sdk/testing";
 import { expect, vi } from "vitest";
 import { createStartAccountContext } from "./start-account-context.js";
 

@@ -13,7 +13,7 @@ import {
 describe("credential-shaped environment names", () => {
   it("recognises the platform's provider keys and the common credential spellings", () => {
     for (const name of [
-      "LLM_PROVIDER_OPENCLAW_API_KEY",
+      "LLM_PROVIDER_PLAYER_ONE_API_KEY",
       "OPENAI_API_KEY",
       "ANTHROPIC_APIKEY",
       "GITHUB_TOKEN",
@@ -37,7 +37,7 @@ describe("credential-shaped environment names", () => {
       "HOME",
       "SSH_AUTH_SOCK",
       "TOKENIZER",
-      "EASY_PUBLIC_URL",
+      "PLAYER_ONE_PUBLIC_URL",
       "SECRETARY_NAME",
       "NODE_ENV",
     ]) {
@@ -48,15 +48,15 @@ describe("credential-shaped environment names", () => {
 
 describe("redacting known credential values from a command's output", () => {
   const env = {
-    LLM_PROVIDER_OPENCLAW_API_KEY: "sk-platform-0123456789abcdef", // secret-scan-ok -- fixture
+    LLM_PROVIDER_PLAYER_ONE_API_KEY: "sk-platform-0123456789abcdef", // secret-scan-ok -- fixture
     GITHUB_TOKEN: "ghp_abcdefghijklmnop", // secret-scan-ok -- fixture
     SHORT_TOKEN: "abc", // too short to be a secret: never masked
-    EASY_PUBLIC_URL: "https://tenant.example",
+    PLAYER_ONE_PUBLIC_URL: "https://tenant.example",
   };
 
   it("collects the credential-named values long enough to be secrets, longest first", () => {
     expect(collectKnownCredentials(env)).toEqual([
-      { name: "LLM_PROVIDER_OPENCLAW_API_KEY", value: "sk-platform-0123456789abcdef" },
+      { name: "LLM_PROVIDER_PLAYER_ONE_API_KEY", value: "sk-platform-0123456789abcdef" },
       { name: "GITHUB_TOKEN", value: "ghp_abcdefghijklmnop" },
     ]);
     expect(longestKnownCredentialLength(collectKnownCredentials(env))).toBe("sk-platform-0123456789abcdef".length);
@@ -66,7 +66,7 @@ describe("redacting known credential values from a command's output", () => {
     const credentials = collectKnownCredentials(env);
     const listing = [
       "PATH=/usr/bin",
-      "LLM_PROVIDER_OPENCLAW_API_KEY=sk-platform-0123456789abcdef",
+      "LLM_PROVIDER_PLAYER_ONE_API_KEY=sk-platform-0123456789abcdef",
       "GITHUB_TOKEN=ghp_abcdefghijklmnop",
       'curl -H "Authorization: Bearer sk-platform-0123456789abcdef"',
       "SHORT_TOKEN=abc",
@@ -74,8 +74,8 @@ describe("redacting known credential values from a command's output", () => {
     const redacted = redactKnownCredentials(listing, credentials);
     expect(redacted).not.toContain("sk-platform-0123456789abcdef");
     expect(redacted).not.toContain("ghp_abcdefghijklmnop");
-    expect(redacted).toContain("LLM_PROVIDER_OPENCLAW_API_KEY=[REDACTED:LLM_PROVIDER_OPENCLAW_API_KEY]");
-    expect(redacted).toContain("Bearer [REDACTED:LLM_PROVIDER_OPENCLAW_API_KEY]");
+    expect(redacted).toContain("LLM_PROVIDER_PLAYER_ONE_API_KEY=[REDACTED:LLM_PROVIDER_PLAYER_ONE_API_KEY]");
+    expect(redacted).toContain("Bearer [REDACTED:LLM_PROVIDER_PLAYER_ONE_API_KEY]");
     expect(redacted).toContain("GITHUB_TOKEN=[REDACTED:GITHUB_TOKEN]");
     expect(redacted).toContain("SHORT_TOKEN=abc");
     expect(redacted).toContain("PATH=/usr/bin");

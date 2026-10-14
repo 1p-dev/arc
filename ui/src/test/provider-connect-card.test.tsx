@@ -54,7 +54,7 @@ const plan = fixtureModel("plan-default").provider;
 const notes = fixtureModel("notes-default").provider;
 const api = fixtureModel("api-flagship").provider;
 const linked = fixtureModel("links-default").provider;
-/** easy-fixture-l9's page links, as the gateway sends them (never the models endpoint). */
+/** player-one-fixture-l9's page links, as the gateway sends them (never the models endpoint). */
 const linkedPages = fixtureProviderLinks(linked) as Record<string, string>;
 const planAccount = fixtureProviderAccount(plan) as { termsNote: string; billingNote: string };
 const notesAccount = fixtureProviderAccount(notes) as { termsNote: string; billingNote: string };
@@ -99,7 +99,7 @@ function fixtureRows(): unknown[] {
         description: "The fixture's provider with account notes",
         keyPlaceholder: "fixture-notes-...",
         docsUrl: "https://notes.fixture.invalid/docs",
-        logo: "easy-fixture-l5.svg",
+        logo: "player-one-fixture-l5.svg",
       }),
       account: fixtureProviderAccount(notes),
     },
@@ -160,16 +160,16 @@ describe("reading the connectable list", () => {
   it("keeps a whole card, and drops one missing its copy, a logo that is a path, and a lone endpoint", () => {
     const [whole, partial, pathLogo] = parseConnectableProviders({
       providers: [
-        { id: "Easy-Fixture-A", label: "A", card: card({ logo: "a.svg", docsUrl: "https://a.invalid" }) },
-        { id: "easy-fixture-b", label: "B", card: { auth: "api_key", description: "no key copy" } },
+        { id: "Player-One-Fixture-A", label: "A", card: card({ logo: "a.svg", docsUrl: "https://a.invalid" }) },
+        { id: "player-one-fixture-b", label: "B", card: { auth: "api_key", description: "no key copy" } },
         {
-          id: "easy-fixture-c",
+          id: "player-one-fixture-c",
           label: "C",
           card: card({ logo: "../../secret.svg", endpoints: [{ label: "Only", baseUrl: REGION_ONE }] }),
         },
       ],
     });
-    expect(whole).toMatchObject({ id: "easy-fixture-a", card: { logo: "a.svg", docsUrl: "https://a.invalid" } });
+    expect(whole).toMatchObject({ id: "player-one-fixture-a", card: { logo: "a.svg", docsUrl: "https://a.invalid" } });
     expect(partial).not.toHaveProperty("card");
     expect(pathLogo.card).not.toHaveProperty("logo");
     expect(pathLogo.card).not.toHaveProperty("endpoints");
@@ -187,7 +187,7 @@ describe("the generic connect card", () => {
     expect(await screen.findByRole("button", { name: /Fixture Plan/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Fixture Notes/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Fixture API/ })).not.toBeInTheDocument();
-    expect(document.querySelector('img[src="/provider-logos/easy-fixture-l5.svg"]')).not.toBeNull();
+    expect(document.querySelector('img[src="/provider-logos/player-one-fixture-l5.svg"]')).not.toBeNull();
   });
 
   it("never doubles a provider that has a hand-written card", async () => {

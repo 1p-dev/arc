@@ -3,8 +3,8 @@ import { resolveStateDir } from "../config/paths.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { resolveUserPath } from "../utils.js";
 
-export function resolveEasyCodingAgentDir(env: NodeJS.ProcessEnv = process.env): string {
-  const override = env.EASY_AGENT_DIR?.trim() || env.PI_CODING_AGENT_DIR?.trim();
+export function resolvePlayerOneCodingAgentDir(env: NodeJS.ProcessEnv = process.env): string {
+  const override = env.PLAYER_ONE_AGENT_DIR?.trim() || env.PI_CODING_AGENT_DIR?.trim();
   if (override) {
     return resolveUserPath(override, env);
   }
@@ -12,10 +12,10 @@ export function resolveEasyCodingAgentDir(env: NodeJS.ProcessEnv = process.env):
   return resolveUserPath(defaultAgentDir, env);
 }
 
-export function ensureEasyCodingAgentEnv(): string {
-  const dir = resolveEasyCodingAgentDir();
-  if (!process.env.EASY_AGENT_DIR) {
-    process.env.EASY_AGENT_DIR = dir;
+export function ensurePlayerOneCodingAgentEnv(): string {
+  const dir = resolvePlayerOneCodingAgentDir();
+  if (!process.env.PLAYER_ONE_AGENT_DIR) {
+    process.env.PLAYER_ONE_AGENT_DIR = dir;
   }
   if (!process.env.PI_CODING_AGENT_DIR) {
     process.env.PI_CODING_AGENT_DIR = dir;

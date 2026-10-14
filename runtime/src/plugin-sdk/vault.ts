@@ -39,7 +39,7 @@ export {
 } from "../vault/service.js";
 export { VAULT_SEARCH_MATCH_FIELDS, type VaultSearchMatchField } from "../vault/search-ranking.js";
 export {
-  findNativeEasyVaultReferencePaths,
+  findNativePlayerOneVaultReferencePaths,
   listRegisteredVaultItemReferences,
   registerVaultItemReferenceSource,
   VaultReferenceCheckError,
@@ -90,7 +90,7 @@ export {
 export { VAULT_ITEM_KINDS } from "../vault/types.js";
 export { AUTOMATIC_VAULT_BOOT_MIGRATION_ID } from "../vault/migration/ids.js";
 // The four boot-migration entry points come from the chunk-18 registry, the
-// same refuse-by-name route `easy-vault-tools` has used since deploy 52: the
+// same refuse-by-name route `player-one-vault-tools` has used since deploy 52: the
 // runtime's boot registers them (`registerVaultMigrationEntryPointsFromBoot`)
 // and an action arriving before that is refused by name, never a silent empty
 // scan. The lazy `await import()` wrappers this replaces still carried the
@@ -98,9 +98,9 @@ export { AUTOMATIC_VAULT_BOOT_MIGRATION_ID } from "../vault/migration/ids.js";
 // import exactly like a static one -- that chain was half of the shipped
 // seam's discovery reach (plugin-migration chunk 23, ruling R10).
 export {
-  importEasyConfigMigration,
+  importPlayerOneConfigMigration,
   importProviderEnvironmentMigration,
-  scanEasyConfigMigration,
+  scanPlayerOneConfigMigration,
   scanProviderEnvironmentMigration,
 } from "../vault/migration/registry.js";
 
@@ -153,8 +153,8 @@ export {
   type DegradedCredentialConsumer,
 } from "../secrets/degradation-events.js";
 
-// One-release aliases of the SDK-exported OpenClaw* names renamed by the
+// One-release aliases of the SDK-exported Player One* names renamed by the
 // identifier pass (operator ruling 2, 2026-09-02, PLAN §4). The measurement
 // found no out-of-repo consumer; belt-and-braces only. They die at the cut
-// with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
+// with the player-one/plugin-sdk specifier (R9). Marker lines are skipped by
 // the rename tool's identifier mode.

@@ -1,4 +1,4 @@
-export const COMPOSER_DRAFT_STORAGE_PREFIX = "agency-agent:composer-draft:";
+export const COMPOSER_DRAFT_STORAGE_PREFIX = "player-one:composer-draft:";
 export const COMPOSER_DRAFT_TTL_MS = 2 * 24 * 60 * 60 * 1000;
 export const COMPOSER_DRAFT_IDLE_SAVE_MS = 1000;
 export const COMPOSER_DRAFT_MAX_WAIT_MS = 5000;

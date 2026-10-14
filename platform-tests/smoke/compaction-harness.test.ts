@@ -19,8 +19,8 @@
  * carries the session's correlation headers, so a scenario posted for a session
  * scripts the compaction that session triggers.
  *
- * Requires `.env.test`, a live runtime with EASY_TEST_HARNESS_PROVIDER=1, SSH,
- * and EASY_TEST_PROJECT_ID for the dedicated live-test project.
+ * Requires `.env.test`, a live runtime with PLAYER_ONE_TEST_HARNESS_PROVIDER=1, SSH,
+ * and PLAYER_ONE_TEST_PROJECT_ID for the dedicated live-test project.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -28,10 +28,10 @@ import {
   createTestContext,
   teardownTestContext,
   type TestContext,
-} from "easy-test";
+} from "player-one-test";
 import { permanentlyDeleteTestChats } from "../helpers/chat-trash.js";
 
-const HARNESS_PROVIDER = "easy-test-harness";
+const HARNESS_PROVIDER = "player-one-test-harness";
 /**
  * Small enough that a couple of dozen turns overflow it, large enough that the
  * base prompt still fits with room to grow into.
@@ -62,8 +62,8 @@ type HarnessCapture = {
 
 beforeAll(async () => {
   ctx = await createTestContext();
-  projectId = process.env.EASY_TEST_PROJECT_ID?.trim() ?? "";
-  expect(projectId, "EASY_TEST_PROJECT_ID names the dedicated live-test project").toBeTruthy();
+  projectId = process.env.PLAYER_ONE_TEST_PROJECT_ID?.trim() ?? "";
+  expect(projectId, "PLAYER_ONE_TEST_PROJECT_ID names the dedicated live-test project").toBeTruthy();
   const control = JSON.parse(await harnessControl("GET", "/control")) as { provider?: string };
   expect(control.provider, "the harness control plane must be reachable on the gateway").toBe(
     HARNESS_PROVIDER,
@@ -193,8 +193,8 @@ async function latestCompactionState(sessionKey: string): Promise<string> {
       // `value.message` finds nothing and every status silently reads as "none",
       // which is not distinguishable from a compaction that never ran -- the
       // exact confusion this helper exists to prevent.
-      const entry = value as { raw?: { message?: { openclawSystem?: unknown } } };
-      const meta = entry?.raw?.message?.openclawSystem as
+      const entry = value as { raw?: { message?: { playerOneSystem?: unknown } } };
+      const meta = entry?.raw?.message?.playerOneSystem as
         | { type?: string; data?: Record<string, unknown> }
         | undefined;
       if (meta?.type !== "compaction") return undefined;

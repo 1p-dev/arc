@@ -12,7 +12,7 @@
  *   be told that the machine, not the plan, is what bounds the instance today,
  *   and that command admission is already working to the smaller number;
  * - the reclaimable file cache sitting on top (#185 honesty, unchanged);
- * - Easy's own V8 heap against its cap once it is near it. The heap cap is
+ * - Player One's own V8 heap against its cap once it is near it. The heap cap is
  *   `--max-old-space-size=2400` on every tenant whatever the container size,
  *   so it, not the container, is the line the process actually dies on; a
  *   memory sentence that reads healthy while the heap is nearly full is the
@@ -61,7 +61,7 @@ export function formatMemoryPressureLine(snapshot: Pick<ResourceSnapshot, "memor
     gateway &&
     positive(gateway.heapLimitBytes) &&
     gateway.heapUsedBytes >= gateway.heapLimitBytes * HEAP_NEAR_CAP_FRACTION
-      ? `; Easy's own heap is ${mib(gateway.heapUsedBytes)} of its ${mib(gateway.heapLimitBytes)} cap, which is the ceiling the process itself dies at`
+      ? `; Player One's own heap is ${mib(gateway.heapUsedBytes)} of its ${mib(gateway.heapLimitBytes)} cap, which is the ceiling the process itself dies at`
       : "";
   return `${mib(memory.workingSetBytes)} of ${mib(limitBytes)}${pct}${cacheNote}${boundNote}${requestNote}${heapNote}`;
 }

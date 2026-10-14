@@ -7,9 +7,9 @@ import {
   resolveAccountEntry,
   resolveMergedAccountConfig,
   resolveUserPath,
-  type EasyConfig,
-} from "easy/plugin-sdk/account-resolution";
-import { resolveOAuthDir } from "easy/plugin-sdk/state-paths";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/account-resolution";
+import { resolveOAuthDir } from "player-one/plugin-sdk/state-paths";
 import { hasWebCredsSync } from "./auth-store.js";
 import type { DmPolicy, GroupPolicy, WhatsAppAccountConfig } from "./runtime-api.js";
 
@@ -42,7 +42,7 @@ const { listConfiguredAccountIds, listAccountIds, resolveDefaultAccountId } = cr
 export const listWhatsAppAccountIds = listAccountIds;
 export const resolveDefaultWhatsAppAccountId = resolveDefaultAccountId;
 
-export function listWhatsAppAuthDirs(cfg: EasyConfig): string[] {
+export function listWhatsAppAuthDirs(cfg: PlayerOneConfig): string[] {
   const oauthDir = resolveOAuthDir();
   const whatsappDir = path.join(oauthDir, "whatsapp");
   const authDirs = new Set<string>([oauthDir, path.join(whatsappDir, DEFAULT_ACCOUNT_ID)]);
@@ -67,11 +67,11 @@ export function listWhatsAppAuthDirs(cfg: EasyConfig): string[] {
   return Array.from(authDirs);
 }
 
-export function hasAnyWhatsAppAuth(cfg: EasyConfig): boolean {
+export function hasAnyWhatsAppAuth(cfg: PlayerOneConfig): boolean {
   return listWhatsAppAuthDirs(cfg).some((authDir) => hasWebCredsSync(authDir));
 }
 
-function resolveAccountConfig(cfg: EasyConfig, accountId: string): WhatsAppAccountConfig | undefined {
+function resolveAccountConfig(cfg: PlayerOneConfig, accountId: string): WhatsAppAccountConfig | undefined {
   return resolveAccountEntry(cfg.channels?.whatsapp?.accounts, accountId);
 }
 
@@ -92,7 +92,7 @@ function legacyAuthExists(authDir: string): boolean {
   }
 }
 
-export function resolveWhatsAppAuthDir(params: { cfg: EasyConfig; accountId: string }): {
+export function resolveWhatsAppAuthDir(params: { cfg: PlayerOneConfig; accountId: string }): {
   authDir: string;
   isLegacy: boolean;
 } {
@@ -115,7 +115,7 @@ export function resolveWhatsAppAuthDir(params: { cfg: EasyConfig; accountId: str
 }
 
 export function resolveWhatsAppAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }): ResolvedWhatsAppAccount {
   const rootCfg = params.cfg.channels?.whatsapp;
@@ -163,7 +163,7 @@ export function resolveWhatsAppMediaMaxBytes(account: Pick<ResolvedWhatsAppAccou
   return mediaMaxMb * 1024 * 1024;
 }
 
-export function listEnabledWhatsAppAccounts(cfg: EasyConfig): ResolvedWhatsAppAccount[] {
+export function listEnabledWhatsAppAccounts(cfg: PlayerOneConfig): ResolvedWhatsAppAccount[] {
   return listWhatsAppAccountIds(cfg)
     .map((accountId) => resolveWhatsAppAccount({ cfg, accountId }))
     .filter((account) => account.enabled);

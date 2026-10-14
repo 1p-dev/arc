@@ -2,7 +2,7 @@
 name: agent-sandboxed
 description: How to design, create, equip, and maintain sandboxed (customer-facing) agents. Read this before creating any agent that will interact with users outside your organisation, or any time an operator asks about public-facing bots, support agents, intake forms, or external automations.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F6E1\uFE0F"
     always: false
 ---
@@ -181,7 +181,7 @@ Before you call any tool, have a short conversation:
    escalation paths. These become `KNOWLEDGE/*.md` files in the agent's
    workspace.
 5. **Channel** -- how do users reach it? Web chat, WhatsApp, Telegram,
-   email? That's a binding you configure in `openclaw.json`.
+   email? That's a binding you configure in `1p.json`.
 
 Write the agent's purpose and boundary into its `ROLE.md` before
 anything else. Every later decision refers back to that file.
@@ -218,7 +218,7 @@ However it's created, this is what a sandboxed agent gets:
 
 - Provisions a dedicated Linux uid on the host (via the `sandbox-agent`
   CLI).
-- Creates the agent's workspace at `~/.openclaw/workspaces/<id>/`.
+- Creates the agent's workspace at `~/.1p/workspaces/<id>/`.
 - Seeds bootstrap files (`AGENTS.md`, `ROLE.md`).
 - Assigns it the `support` tool group (narrow allow-list, no vault, no
   shell).
@@ -538,4 +538,4 @@ Explain the tradeoff briefly, propose the safe alternative, move on.
 - `telegram-connect` -- bind a sandboxed agent to a Telegram bot.
 - `whatsapp-connect` -- bind a sandboxed agent to a WhatsApp Business number.
 - `email-connect` -- bind a sandboxed agent to an email address.
-- `easy-system` -- the broader Player One platform reference.
+- `player-one-system` -- the broader Player One platform reference.

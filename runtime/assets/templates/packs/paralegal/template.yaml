@@ -30,7 +30,7 @@ antiPatterns:
   - reviewing only the changed lines instead of the whole document
   - flagging a risk without a clause-and-page locator
 credit:
-  author: Easy — synthesise-peks
+  author: Player One — synthesise-peks
   licence: MIT
   attribution: |
     Re-synthesised from first principles into a PEK pack.

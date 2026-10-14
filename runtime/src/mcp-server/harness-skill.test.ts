@@ -14,7 +14,7 @@ import { mcpServerInstructions } from "./instructions.js";
 import { MCP_TOOLS } from "./tools/index.js";
 
 /**
- * The Easy skill a harness saves (runtime/assets/docs/mcp-harness/SKILL.md).
+ * The Player One skill a harness saves (runtime/assets/docs/mcp-harness/SKILL.md).
  * Its version is `metadata.version` in its own front matter; the instructions,
  * `setup` and the MCP page all read it from there.
  */
@@ -30,7 +30,7 @@ const PINNED = { version: "1.1.0", sha256: "4d213ae02872" } as const;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const shippedFile = path.resolve(here, "..", "..", "assets", "docs", "mcp-harness", "SKILL.md");
 
-describe("the shipped Easy skill", () => {
+describe("the shipped Player One skill", () => {
   it("is where the runtime looks for it, in the bundled docs content", () => {
     expect(path.resolve(harnessSkillPath())).toBe(shippedFile);
     expect(readHarnessSkill().text).toBe(fs.readFileSync(shippedFile, "utf8"));
@@ -41,13 +41,13 @@ describe("the shipped Easy skill", () => {
     const changedWithoutBump = skill.sha256 !== PINNED.sha256 && skill.version === PINNED.version;
     expect(
       changedWithoutBump,
-      `The Easy skill's text changed (sha-256 ${skill.sha256}) but metadata.version is still ${PINNED.version}. ` +
+      `The Player One skill's text changed (sha-256 ${skill.sha256}) but metadata.version is still ${PINNED.version}. ` +
         "Bump metadata.version in runtime/assets/docs/mcp-harness/SKILL.md, copy the file to " +
-        "ui/src/lib/easy-harness-skill.md, and update PINNED in this test.",
+        "ui/src/lib/player-one-harness-skill.md, and update PINNED in this test.",
     ).toBe(false);
     expect(
       { version: skill.version, sha256: skill.sha256 },
-      "The Easy skill has a new version: update PINNED in this test to match it.",
+      "The Player One skill has a new version: update PINNED in this test to match it.",
     ).toEqual(PINNED);
   });
 
@@ -73,7 +73,7 @@ describe("the shipped Easy skill", () => {
 
 describe("reading the version", () => {
   it("takes metadata.version from the front matter and nothing else", () => {
-    expect(readHarnessSkillVersion('---\nname: easy\nmetadata:\n  version: "2.3.4"\n---\n# Easy\n')).toBe("2.3.4");
+    expect(readHarnessSkillVersion('---\nname: easy\nmetadata:\n  version: "2.3.4"\n---\n# PlayerOne\n')).toBe("2.3.4");
     expect(readHarnessSkillVersion("---\nname: easy\nmetadata:\n  version: 2.3.4\n---\n")).toBe("2.3.4");
     // A top-level version is not where the version lives.
     expect(readHarnessSkillVersion("---\nname: easy\nversion: 2.3.4\n---\n")).toBeNull();
@@ -83,7 +83,7 @@ describe("reading the version", () => {
   });
 
   it("refuses a skill with no version rather than serving one", () => {
-    expect(() => buildHarnessSkill("---\nname: easy\n---\n# Easy\n")).toThrow(/metadata\.version/);
+    expect(() => buildHarnessSkill("---\nname: easy\n---\n# PlayerOne\n")).toThrow(/metadata\.version/);
   });
 
   it("hashes the text into a short content check", () => {
@@ -95,7 +95,7 @@ describe("the version on connect", () => {
   it("is in the server instructions, with setup named as how to get it", () => {
     const { version } = readHarnessSkill();
     const instructions = mcpServerInstructions(version);
-    expect(instructions).toContain(`The Easy skill is at version ${version}.`);
+    expect(instructions).toContain(`The Player One skill is at version ${version}.`);
     expect(instructions).toContain("call setup and follow it");
     expect(instructions).toContain("Checking is optional.");
   });

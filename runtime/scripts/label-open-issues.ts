@@ -594,7 +594,7 @@ async function classifyItem(
       input: [
         {
           role: "system",
-          content: "You classify GitHub issues and pull requests for Easy. Respond with JSON only, no extra text.",
+          content: "You classify GitHub issues and pull requests for Player One. Respond with JSON only, no extra text.",
         },
         {
           role: "user",
@@ -666,7 +666,7 @@ async function main() {
     throw new Error("OPENAI_API_KEY is required to classify issues and pull requests.");
   }
 
-  logHeader("Easy Issue Label Audit");
+  logHeader("Player One Issue Label Audit");
   logStep(`Mode: ${dryRun ? "dry-run" : "apply labels"}`);
   logStep(`Model: ${model}`);
   logStep(`Issue limit: ${Number.isFinite(limit) ? limit : "unlimited"}`);

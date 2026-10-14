@@ -68,7 +68,7 @@ describe("message-converter hidden input acknowledgements", () => {
       {
         role: "user",
         content: withHiddenKickoff("Begin onboarding."),
-        __openclaw: {
+        __playerOne: {
           id: "hidden-row",
           seq: 1,
           clientMessageId: "hidden-client",
@@ -77,7 +77,7 @@ describe("message-converter hidden input acknowledgements", () => {
       {
         role: "assistant",
         content: "Hello.",
-        __openclaw: { id: "visible-row", seq: 2 },
+        __playerOne: { id: "visible-row", seq: 2 },
       },
     ]);
 
@@ -96,7 +96,7 @@ describe("message-converter transcript entry locators", () => {
     const raw = {
       role: "user",
       content: "Find this exact message.",
-      __openclaw: {
+      __playerOne: {
         id: "entry-user-7",
         seq: 7,
         ts: 1_759_320_123_456,
@@ -323,14 +323,14 @@ describe("message-converter oversized history", () => {
             arguments: { names: ["large-skill"] },
           },
         ],
-        __openclaw: { id: "assistant-large-skill", seq: 510 },
+        __playerOne: { id: "assistant-large-skill", seq: 510 },
       },
       {
         role: "toolResult",
         toolCallId: "load-large-skill",
         toolName: "skills_load",
         content: [{ type: "text", text: "[chat.history omitted: message too large]" }],
-        __openclaw: {
+        __playerOne: {
           id: "result-large-skill",
           seq: 511,
           truncated: true,
@@ -371,7 +371,7 @@ describe("message-converter oversized history", () => {
       {
         role: "assistant",
         content: [{ type: "text", text: "[chat.history omitted: message too large]" }],
-        __openclaw: {
+        __playerOne: {
           id: "large-assistant-message",
           seq: 512,
           truncated: true,
@@ -777,7 +777,7 @@ describe("message-converter assistant footer metadata", () => {
           cache_read_input_tokens: 1_800,
           cache_creation_input_tokens: 400,
         },
-        __openclaw: {
+        __playerOne: {
           seq: 7_030,
           usageLedger: {
             version: 1,
@@ -814,7 +814,7 @@ describe("message-converter assistant footer metadata", () => {
         output_tokens: 250,
         input_tokens_details: { cached_tokens: 8_000, cache_write_tokens: 500 },
       },
-      __openclaw: { seq: 7_031 },
+      __playerOne: { seq: 7_031 },
     };
 
     expect(mapRawChatMessages([message])[0].usage).toEqual({
@@ -836,7 +836,7 @@ describe("message-converter assistant footer metadata", () => {
       extractSeedMeta({
         role: "assistant",
         content: "Seeded answer.",
-        __openclaw: {
+        __playerOne: {
           seq: 7_031,
           usageLedger: {
             version: 1,
@@ -860,7 +860,7 @@ describe("message-converter assistant footer metadata", () => {
         role: "assistant",
         content: "Legacy answer.",
         usage: { input: 100, output: 20 },
-        __openclaw: {
+        __playerOne: {
           seq: 7_032,
           usageLedger: {
             version: 2,
@@ -1541,15 +1541,15 @@ describe("message-converter system entries", () => {
   it("keeps a runtime restart card after an empty failed assistant row", () => {
     const out = convertToThreadMessages(
       mapRawChatMessages([
-        { role: "user", content: "Start", __openclaw: { id: "u-restart", seq: 73 } },
-        { role: "assistant", content: [], __openclaw: { id: "a-failed", seq: 74 } },
+        { role: "user", content: "Start", __playerOne: { id: "u-restart", seq: 73 } },
+        { role: "assistant", content: [], __playerOne: { id: "a-failed", seq: 74 } },
         {
           role: "user",
           content: "[system] The runtime restarted while this conversation was mid-response.",
-          openclawSystem: { type: "gateway-restart", severity: "warn" },
-          __openclaw: { id: "gateway-restart", seq: 75 },
+          playerOneSystem: { type: "gateway-restart", severity: "warn" },
+          __playerOne: { id: "gateway-restart", seq: 75 },
         },
-        { role: "assistant", content: "Resumed", __openclaw: { id: "a-resumed", seq: 76 } },
+        { role: "assistant", content: "Resumed", __playerOne: { id: "a-resumed", seq: 76 } },
       ]),
     );
 
@@ -1565,26 +1565,26 @@ describe("message-converter system entries", () => {
 
   it.each([
     {
-      source: "raw openclawSystem field",
+      source: "raw playerOneSystem field",
       message: {
         role: "user",
         content: "[system] This agent is stopped by the low-disk safeguard.",
-        openclawSystem: {
+        playerOneSystem: {
           type: "disk-safeguard",
           severity: "warn",
           forwardToModel: true,
           rollupKey: "disk-safeguard:episode-42",
           data: { episodeId: "episode-42" },
         },
-        __openclaw: { seq: 72 },
+        __playerOne: { seq: 72 },
       },
     },
     {
-      source: "surfaced __openclaw.system envelope",
+      source: "surfaced __playerOne.system envelope",
       message: {
         role: "user",
         content: "[system] This agent is stopped by the low-disk safeguard.",
-        __openclaw: {
+        __playerOne: {
           seq: 73,
           kind: "system",
           system: {
@@ -1615,23 +1615,23 @@ describe("message-converter system entries", () => {
     expect(converted[0].metadata?.custom?.system).toEqual(mapped[0].system);
   });
 
-  it("routes a system-notice to the system slot from the raw openclawSystem field (no __openclaw.kind)", () => {
+  it("routes a system-notice to the system slot from the raw playerOneSystem field (no __playerOne.kind)", () => {
     // The paged history reader (chat.history.page) and the live broadcasters
     // attach only {id,seq} and never lift kind:"system" -- but they preserve the
-    // raw openclawSystem field. The UI must still route the notice to the system
+    // raw playerOneSystem field. The UI must still route the notice to the system
     // slot from that typed field, not render it as a user bubble.
     const raw = [
       {
         role: "user",
         content: "[system] Voice call started: replies on this session are now spoken aloud.",
-        openclawSystem: {
+        playerOneSystem: {
           type: "system-notice",
           severity: "info",
           forwardToModel: true,
           rollupKey: "voice:call-started",
           data: { source: "voice", event: "call-started" },
         },
-        __openclaw: { seq: 7 },
+        __playerOne: { seq: 7 },
       },
     ];
     const mapped = mapRawChatMessages(raw);
@@ -1656,7 +1656,7 @@ describe("message-converter system entries", () => {
           role: "user",
           content:
             "[system] The operator's audio transcript is ready for agent processing.",
-          openclawSystem: {
+          playerOneSystem: {
             type: "audio-transcript-ready",
             severity: "info",
             data: {
@@ -1666,7 +1666,7 @@ describe("message-converter system entries", () => {
               audioCount: 1,
             },
           },
-          __openclaw: { seq: 8 },
+          __playerOne: { seq: 8 },
         },
       ]),
     );
@@ -1690,12 +1690,12 @@ describe("message-converter system entries", () => {
     });
   });
 
-  it("routes via the surfaced __openclaw.kind:'system' envelope when present", () => {
+  it("routes via the surfaced __playerOne.kind:'system' envelope when present", () => {
     const raw = [
       {
         role: "user",
         content: "[system] Surface attached: site-assist panel.",
-        __openclaw: { seq: 9, kind: "system", system: { type: "system-notice", severity: "info" } },
+        __playerOne: { seq: 9, kind: "system", system: { type: "system-notice", severity: "info" } },
       },
     ];
     const out = convertToThreadMessages(mapRawChatMessages(raw));
@@ -1703,10 +1703,10 @@ describe("message-converter system entries", () => {
     expect(out[0].content).toBe("Surface attached: site-assist panel.");
   });
 
-  it("leaves an ordinary user message untouched (no openclawSystem)", () => {
+  it("leaves an ordinary user message untouched (no playerOneSystem)", () => {
     const out = convertToThreadMessages(
       mapRawChatMessages([
-        { role: "user", content: "just a normal message", __openclaw: { seq: 3 } },
+        { role: "user", content: "just a normal message", __playerOne: { seq: 3 } },
       ]),
     );
     expect(out[0].role).toBe("user");
@@ -1735,7 +1735,7 @@ describe("message-converter typed team chat", () => {
           kind: "inter_session",
           sourceSessionKey: "agent:legacy:main",
         },
-        __openclaw: { seq: 40 },
+        __playerOne: { seq: 40 },
       },
     ]);
     expect(mapped[0].teamChat).toEqual(incoming);
@@ -1763,7 +1763,7 @@ describe("message-converter typed team chat", () => {
         role: "user",
         content: "Morning",
         teamChat: { ...incoming, remoteAuthor },
-        __openclaw: { seq: 42 },
+        __playerOne: { seq: 42 },
       },
     ]);
     expect(mapped[0].teamChat?.remoteAuthor).toEqual(remoteAuthor);
@@ -1781,7 +1781,7 @@ describe("message-converter typed team chat", () => {
         role: "user",
         content: "Morning",
         teamChat: { ...incoming, remoteAuthor: { kind: "human", displayName: "Robin" } },
-        __openclaw: { seq: 43 },
+        __playerOne: { seq: 43 },
       },
     ]);
     expect(mapped[0].teamChat).toBeTruthy();
@@ -1804,7 +1804,7 @@ describe("message-converter typed team chat", () => {
           sourceTool: "a2a-adapter",
           remoteAuthor: { kind: "human", displayName: "Robin", peerId: "peer_1" },
         },
-        __openclaw: { seq: 44 },
+        __playerOne: { seq: 44 },
       },
     ]);
     expect(mapped[0].remotePeer?.author).toMatchObject({ kind: "human", displayName: "Robin" });
@@ -1827,7 +1827,7 @@ describe("message-converter typed team chat", () => {
           sourceChannel: "a2a",
           remoteAuthor: { kind: "human", displayName: "Robin", peerId: "peer_1", contactId: "contact_robin" },
         },
-        __openclaw: { seq: 46 },
+        __playerOne: { seq: 46 },
       },
     ]);
     expect(mapped[0].remotePeer?.author).toEqual({
@@ -1844,7 +1844,7 @@ describe("message-converter typed team chat", () => {
         role: "user",
         content: "Morning",
         provenance: { kind: "remote_peer", remoteAuthor: { kind: "human", displayName: "Robin" } },
-        __openclaw: { seq: 45 },
+        __playerOne: { seq: 45 },
       },
     ]);
     // The row is still marked remote, which is what keeps it off the right-hand
@@ -1869,7 +1869,7 @@ describe("message-converter typed team chat", () => {
           role: "assistant",
           content: [{ type: "text", text: "I sent this" }],
           teamChat: outgoing,
-          __openclaw: { seq: 41 },
+          __playerOne: { seq: 41 },
         },
       ]),
     );
@@ -1885,13 +1885,13 @@ describe("message-converter typed team chat", () => {
         role: "user",
         content:
           '[Team chat: you sent this to agent "main"]\n[thread=thread-9 run=run-9 state=paused]\n\nPing from the aa channel',
-        __openclaw: { seq: 50 },
+        __playerOne: { seq: 50 },
       },
       {
         role: "user",
         content:
           '[Team chat: message from agent "researcher", not the operator]\n[thread=thread-9]\n\nPong back',
-        __openclaw: { seq: 51 },
+        __playerOne: { seq: 51 },
       },
     ]);
     expect(mapped[0].content).toBe("Ping from the aa channel");
@@ -1922,7 +1922,7 @@ describe("message-converter typed team chat", () => {
             text: '[Team chat: you sent this to agent "main"]\n[thread=t-arr run=r-arr]\n\nBody in a block',
           },
         ],
-        __openclaw: { seq: 60 },
+        __playerOne: { seq: 60 },
       },
     ]);
     const block = (mapped[0].content as { type: string; text: string }[])[0];
@@ -1946,7 +1946,7 @@ describe("message-converter typed team chat", () => {
           paused: true,
           notice: "turn_budget_paused",
         },
-        __openclaw: { seq: 53 },
+        __playerOne: { seq: 53 },
       },
     ]);
 
@@ -1962,7 +1962,7 @@ describe("message-converter typed team chat", () => {
         content:
           '[Team chat: message from agent "researcher", not the operator]\n[thread=thread-1 run=run-1]\n\nExact answer',
         teamChat: incoming,
-        __openclaw: { seq: 52 },
+        __playerOne: { seq: 52 },
       },
     ]);
     expect(mapped[0].content).toBe("Exact answer");
@@ -1975,7 +1975,7 @@ describe("message-converter user command display cleaning", () => {
     const raw = {
       role: "user",
       content: "answer",
-      __openclaw: {
+      __playerOne: {
         id: "user-reply-1",
         seq: 21,
         replyToMessage: true,
@@ -1996,7 +1996,7 @@ describe("message-converter user command display cleaning", () => {
     const raw = {
       role: "user",
       content: "hello there",
-      __openclaw: {
+      __playerOne: {
         id: "user-1",
         seq: 22,
         clientMessageId: "send-structured",
@@ -2015,7 +2015,7 @@ describe("message-converter user command display cleaning", () => {
       {
         role: "user",
         content: "hello there\n<!-- clientId:send-legacy -->",
-        __openclaw: { seq: 22, clientMessageId: "send-structured" },
+        __playerOne: { seq: 22, clientMessageId: "send-structured" },
       },
     ]);
 
@@ -2095,7 +2095,7 @@ describe("message-converter voice recording state", () => {
     const out = convertToThreadMessages([
       {
         role: "user",
-        content: [{ type: "audio", url: "blob:https://easy.test/voice" }],
+        content: [{ type: "audio", url: "blob:https://player-one.test/voice" }],
         messageId: "client:voice-1",
         voiceTranscriptionPending: true,
       },
@@ -2147,7 +2147,7 @@ describe("message-converter model-change account metadata", () => {
     const raw = {
       role: "system",
       content: "Switched model",
-      __openclaw: {
+      __playerOne: {
         id: "model-change-account",
         seq: 7_100,
         kind: "model_change",
@@ -2184,7 +2184,7 @@ describe("message-converter model-change account metadata", () => {
     const raw = {
       role: "system",
       content: "Switched model",
-      __openclaw: {
+      __playerOne: {
         id: "model-change-by-agent",
         seq: 7_101,
         kind: "model_change",
@@ -2209,7 +2209,7 @@ describe("message-converter model-change account metadata", () => {
     const raw = {
       role: "system",
       content: "Switched model",
-      __openclaw: {
+      __playerOne: {
         id: "model-change-by-operator",
         seq: 7_102,
         kind: "model_change",
@@ -2393,14 +2393,14 @@ describe("message-converter failed attempts (#510)", () => {
   // three are assistant rows and all three are consecutive.
   const overloadedRun = () =>
     mapRawChatMessages([
-      { role: "user", content: "what's the capital of Portugal?", __openclaw: { seq: 1 } },
+      { role: "user", content: "what's the capital of Portugal?", __playerOne: { seq: 1 } },
       {
         role: "assistant",
         content: [{ type: "text", text: "Lisbon. But an important caveat for your comp" }],
         model: "kimi-k3",
         provider: "moonshot",
         stopReason: "error",
-        __openclaw: { seq: 2 },
+        __playerOne: { seq: 2 },
       },
       {
         role: "assistant",
@@ -2408,7 +2408,7 @@ describe("message-converter failed attempts (#510)", () => {
         model: "kimi-k3",
         provider: "moonshot",
         stopReason: "error",
-        __openclaw: { seq: 3 },
+        __playerOne: { seq: 3 },
       },
       {
         role: "assistant",
@@ -2416,7 +2416,7 @@ describe("message-converter failed attempts (#510)", () => {
         model: "kimi-k3",
         provider: "moonshot",
         stopReason: "stop",
-        __openclaw: { seq: 4 },
+        __playerOne: { seq: 4 },
       },
     ]);
 
@@ -2445,7 +2445,7 @@ describe("message-converter failed attempts (#510)", () => {
           role: "assistant",
           content: [{ type: "text", text: "Starting on the migration" }],
           stopReason: "aborted",
-          __openclaw: { seq: 1 },
+          __playerOne: { seq: 1 },
         },
       ]),
     );
@@ -2465,14 +2465,14 @@ describe("message-converter failed attempts (#510)", () => {
           content: [],
           stopReason: "error",
           usage: { input: 900, output: 0 },
-          __openclaw: { seq: 1 },
+          __playerOne: { seq: 1 },
         },
         {
           role: "assistant",
           content: [{ type: "text", text: "Lisbon." }],
           stopReason: "stop",
           usage: { input: 900, output: 40 },
-          __openclaw: { seq: 2 },
+          __playerOne: { seq: 2 },
         },
       ]),
     );
@@ -2501,13 +2501,13 @@ describe("message-converter failed attempts (#510)", () => {
           content: [],
           stopReason: "error",
           usage: { input: 300_154, output: 100 },
-          __openclaw: { seq: 1 },
+          __playerOne: { seq: 1 },
         },
         {
           role: "assistant",
           content: [{ type: "text", text: "Lisbon." }],
           stopReason: "stop",
-          __openclaw: { seq: 2 },
+          __playerOne: { seq: 2 },
         },
       ]),
     );
@@ -2527,14 +2527,14 @@ describe("message-converter failed attempts (#510)", () => {
           content: [],
           stopReason: "error",
           usage: { input: 300_154, output: 100 },
-          __openclaw: { seq: 1 },
+          __playerOne: { seq: 1 },
         },
         {
           role: "assistant",
           content: [{ type: "text", text: "Lisbon." }],
           stopReason: "stop",
           usage: { input: 0, output: 0 },
-          __openclaw: { seq: 2 },
+          __playerOne: { seq: 2 },
         },
       ]),
     );
@@ -2704,13 +2704,13 @@ describe("message-converter channel photos in the sender's bubble", () => {
     const voicePath = "/state/media/inbound/file_140---6f1c2d3e-0000-4000-8000-000000000003.ogg";
     const content = [{ type: "audio", mediaPath: voicePath, fileName: "file_140.ogg", mimeType: "audio/ogg; codecs=opus" }];
 
-    const signed = await hydrateMediaPathBlocks(content, async () => "https://easy.test/signed/voice");
+    const signed = await hydrateMediaPathBlocks(content, async () => "https://player-one.test/signed/voice");
     const out = convertToThreadMessages([{ role: "user", content: signed!, messageId: "tg-4", transcriptSeqs: [10] }]);
 
     expect(out[0].content).toEqual([
       expect.objectContaining({
         type: "audio",
-        url: "https://easy.test/signed/voice",
+        url: "https://player-one.test/signed/voice",
         filename: "file_140.ogg",
         mimeType: "audio/ogg; codecs=opus",
       }),
@@ -2718,7 +2718,7 @@ describe("message-converter channel photos in the sender's bubble", () => {
     expect(JSON.stringify(out)).not.toContain('"type":"image"');
     // What the sender's bubble takes from those parts: a player, no picture.
     const parts = out[0].content as Array<{ type?: string; url?: string }>;
-    expect(extractAudioParts(parts)).toEqual(["https://easy.test/signed/voice"]);
+    expect(extractAudioParts(parts)).toEqual(["https://player-one.test/signed/voice"]);
     expect(extractImageParts(parts as Parameters<typeof extractImageParts>[0])).toEqual([]);
   });
 
@@ -2739,14 +2739,14 @@ describe("message-converter channel photos in the sender's bubble", () => {
       "look at this",
     );
 
-    const signed = await hydrateMediaPathBlocks(content, async (mediaPath) => `https://easy.test/signed?p=${encodeURIComponent(mediaPath)}`);
+    const signed = await hydrateMediaPathBlocks(content, async (mediaPath) => `https://player-one.test/signed?p=${encodeURIComponent(mediaPath)}`);
     const out = convertToThreadMessages([{ role: "user", content: signed!, messageId: "tg-3", transcriptSeqs: [9] }]);
 
     expect(out[0].content).toEqual([
       { type: "text", text: "look at this" },
       expect.objectContaining({
         type: "image",
-        image: `https://easy.test/signed?p=${encodeURIComponent("/state/media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg")}`,
+        image: `https://player-one.test/signed?p=${encodeURIComponent("/state/media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg")}`,
         filename: "file_133.jpg",
         mimeType: "image/jpeg",
       }),

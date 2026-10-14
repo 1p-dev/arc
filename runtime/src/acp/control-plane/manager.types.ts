@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type {
   SessionAcpIdentity,
   SessionAcpIdentityReconcile,
@@ -37,7 +37,7 @@ export type AcpSessionResolution =
     };
 
 export type AcpInitializeSessionInput = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   agent: string;
   mode: AcpRuntimeSessionMode;
@@ -52,7 +52,7 @@ export type AcpTurnAttachment = {
 };
 
 export type AcpRunTurnInput = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   text: string;
   attachments?: AcpTurnAttachment[];
@@ -63,7 +63,7 @@ export type AcpRunTurnInput = {
 };
 
 export type AcpCloseSessionInput = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   reason: string;
   clearMeta?: boolean;

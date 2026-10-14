@@ -51,7 +51,7 @@ describe("Google Workspace Drive readiness", () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "easy-google-drive-readiness-"));
+    root = await mkdtemp(path.join(tmpdir(), "player-one-google-drive-readiness-"));
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(root, "vault.db"),
       keyProvider: new StaticVaultKeyProvider({

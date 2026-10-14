@@ -465,7 +465,7 @@ export async function runGatewayUpdate(opts: UpdateRunnerOptions = {}): Promise<
       status: "error",
       mode: "unknown",
       root: gitRoot,
-      reason: "not-openclaw-root",
+      reason: "not-player-one-root",
       steps: [],
       durationMs: Date.now() - startedAt,
     };
@@ -812,7 +812,7 @@ export async function runGatewayUpdate(opts: UpdateRunnerOptions = {}): Promise<
       };
     }
 
-    // `openclaw doctor --non-interactive --fix` used to run here to strip unknown config
+    // `1p doctor --non-interactive --fix` used to run here to strip unknown config
     // keys introduced by schema changes between versions. Doctor is disabled: its repairs
     // assume a self-hosted single-tenant layout and damage managed instances. A schema
     // change that leaves unknown keys now surfaces as a startup validation error instead of

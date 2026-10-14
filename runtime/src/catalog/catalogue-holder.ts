@@ -300,7 +300,7 @@ function loadBundledCatalogue(): CatalogueSnapshot {
 
 // ── The holder ──────────────────────────────────────────────────────────────
 
-const HOLDER_KEY = Symbol.for("easy.model-catalogue.holder");
+const HOLDER_KEY = Symbol.for("player-one.model-catalogue.holder");
 
 /** The process-wide holder: the catalogue in hand, and the bundled one it starts on. */
 type Holder = { snapshot: CatalogueSnapshot | undefined; bundled?: CatalogueSnapshot };

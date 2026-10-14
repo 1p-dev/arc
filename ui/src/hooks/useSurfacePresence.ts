@@ -2,9 +2,9 @@ import { useEffect, useRef } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
 /** Surfaces the runtime's `surface.presence` RPC accepts from the UI. The two
- *  Rider ids come from the compact presentation (ui/src/lib/presentation.ts):
+ *  Sidekick ids come from the compact presentation (ui/src/lib/presentation.ts):
  *  a native companion window and the extension's side panel. */
-export type PresenceSurface = "webchat" | "site-assist" | "forge" | "rider-desktop" | "rider-browser";
+export type PresenceSurface = "webchat" | "site-assist" | "forge" | "sidekick-desktop" | "sidekick-browser";
 
 /** Host identifiers a surface may report with itself, rendered by the runtime
  *  as one static line under the standing surface fragment. Identifiers only. */

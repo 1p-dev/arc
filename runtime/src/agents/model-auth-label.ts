@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { ensureAuthProfileStore, resolveAuthProfileDisplayLabel, resolveAuthProfileOrder } from "./auth-profiles.js";
 import { resolveEnvApiKey, resolveUsableCustomProviderApiKey } from "./model-auth.js";
@@ -6,7 +6,7 @@ import { normalizeProviderId } from "./model-selection.js";
 
 export function resolveModelAuthLabel(params: {
   provider?: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   sessionEntry?: SessionEntry;
   agentDir?: string;
 }): string | undefined {

@@ -1,9 +1,9 @@
-import { createScopedChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
+import { createScopedChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
 import {
   listLineAccountIds,
   resolveDefaultLineAccountId,
   resolveLineAccount,
-  type EasyConfig,
+  type PlayerOneConfig,
   type ResolvedLineAccount,
 } from "../runtime-api.js";
 
@@ -11,7 +11,7 @@ export function normalizeLineAllowFrom(entry: string): string {
   return entry.replace(/^line:(?:user:)?/i, "");
 }
 
-export const lineConfigAdapter = createScopedChannelConfigAdapter<ResolvedLineAccount, ResolvedLineAccount, EasyConfig>(
+export const lineConfigAdapter = createScopedChannelConfigAdapter<ResolvedLineAccount, ResolvedLineAccount, PlayerOneConfig>(
   {
     sectionKey: "line",
     listAccountIds: listLineAccountIds,

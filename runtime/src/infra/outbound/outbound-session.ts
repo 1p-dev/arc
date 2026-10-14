@@ -25,7 +25,7 @@ import type { ChatType } from "../../channels/chat-type.js";
 import { normalizeIMessageHandle, parseIMessageTarget } from "../../channels/imessage/api.js";
 import { getChannelPlugin } from "../../channels/plugins/index.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { recordSessionMetaFromInbound, resolveStorePath, updateSessionStoreEntry } from "../../config/sessions.js";
 import { isWhatsAppGroupJid, normalizeWhatsAppTarget } from "../../plugin-sdk/whatsapp-shared.js";
 import {
@@ -50,7 +50,7 @@ export type OutboundSessionRoute = {
 };
 
 export type ResolveOutboundSessionRouteParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChannelId;
   agentId: string;
   accountId?: string | null;
@@ -113,7 +113,7 @@ function inferPeerKind(params: { channel: ChannelId; resolvedTarget?: ResolvedMe
 }
 
 function buildBaseSessionKey(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   channel: ChannelId;
   accountId?: string | null;
@@ -144,7 +144,7 @@ function buildBaseSessionKey(params: {
 
 // Best-effort mpim detection: allowlist/config, then Slack API (if token available).
 async function resolveSlackChannelType(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   channelId: string;
 }): Promise<"channel" | "group" | "dm" | "unknown"> {
@@ -892,7 +892,7 @@ function resolveFallbackSession(params: ResolveOutboundSessionRouteParams): Outb
 }
 
 /**
- * A coding harness (planning/easy-mcp/README.md, "Easy to the harness"). The
+ * A coding harness (planning/player-one-mcp/README.md, "Easy to the harness"). The
  * target is the harness's API key id, the address of its contact on channel
  * `mcp`, and the chat is the sending agent's direct chat with that key:
  * `agent:<sender>:mcp:default:direct:<key id>`. The key id keeps its case in
@@ -997,7 +997,7 @@ export async function resolveOutboundSessionRoute(
 }
 
 export async function ensureOutboundSessionEntry(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   channel: ChannelId;
   accountId?: string | null;

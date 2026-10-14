@@ -362,8 +362,8 @@ describe("measureDiskAttribution", () => {
     await fs.mkdir(path.join(home, "workspaces", "main"), { recursive: true });
     await fs.writeFile(path.join(home, "workspaces", "main", "repo.bin"), Buffer.alloc(7_000));
 
-    const entries = await measureDiskAttribution({ stateDir, easyHome: home });
-    // ~/.openclaw/jobs was invisible before: only <stateDir>/jobs was watched.
+    const entries = await measureDiskAttribution({ stateDir, playerOneHome: home });
+    // ~/.1p/jobs was invisible before: only <stateDir>/jobs was watched.
     expect(entries.find((entry) => entry.label === "jobs")?.bytes).toBe(3_000);
     expect(entries.find((entry) => entry.label === "workspace")?.bytes).toBe(7_000);
   });
@@ -463,7 +463,7 @@ describe("measureDiskAttribution", () => {
       await fs.writeFile(path.join(home, "workspaces", name, "f.bin"), Buffer.alloc(size));
     }
 
-    const entries = await measureDiskAttribution({ stateDir, easyHome: home });
+    const entries = await measureDiskAttribution({ stateDir, playerOneHome: home });
     const workspace = entries.find((entry) => entry.label === "workspace");
     expect(workspace?.bytes).toBe(10_000);
     expect(workspace?.children?.map((child) => [child.name, child.bytes])).toEqual([
@@ -548,10 +548,10 @@ describe("attribution coverage (#918)", () => {
 
   it("puts each row on its longest-prefix mount and the folded other row on the first", () => {
     const [state, workspace] = diskMountAttribution(
-      [mount("/data/state", 100, 50), mount("/home/node/.openclaw/workspace", 50, 10)],
+      [mount("/data/state", 100, 50), mount("/home/node/.1p/workspace", 50, 10)],
       [
         row("other", "", 3),
-        row("workspace", "/home/node/.openclaw/workspace", 20, true),
+        row("workspace", "/home/node/.1p/workspace", 20, true),
         row("sessions", "/data/state/agents", 7),
       ],
     );
@@ -587,8 +587,8 @@ describe("attribution coverage (#918)", () => {
 
   it("sums the remainder over every mount", () => {
     const coverage = diskAttributionCoverage(
-      [mount("/data/state", 100, 50), mount("/home/node/.openclaw/workspace", 50, 10)],
-      [row("sessions", "/data/state/agents", 40), row("workspace", "/home/node/.openclaw/workspace", 30)],
+      [mount("/data/state", 100, 50), mount("/home/node/.1p/workspace", 50, 10)],
+      [row("sessions", "/data/state/agents", 40), row("workspace", "/home/node/.1p/workspace", 30)],
     );
     expect(coverage).toMatchObject({ usedBytes: 90 * GIB, attributedBytes: 70 * GIB, unmeasuredBytes: 20 * GIB });
   });

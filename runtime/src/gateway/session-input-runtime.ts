@@ -80,7 +80,7 @@ const REMOTE_PEER_NOT_AUTHORIZED = "remote peer attribution is not authorized fo
  *
  * TWO PRINCIPALS, ONE DOOR. An A2A peer on a connected instance, and a coding
  * harness the operator connected over MCP with an API key
- * (planning/easy-mcp/README.md, "Harness messages"). Both are somebody who is
+ * (planning/player-one-mcp/README.md, "Harness messages"). Both are somebody who is
  * not the operator, named by what authenticated them, and everything below
  * the door (the steer, the queue, the `agent` method's attribution gate, the
  * annotator, the chat's card) already treats them alike. What tells them apart

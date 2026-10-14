@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readSessionTeam } from "../chat-catalog/session-team.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
-import { clearConfigCache, type EasyConfig } from "../config/config.js";
+import { clearConfigCache, type PlayerOneConfig } from "../config/config.js";
 import { closeSessionsDb, dbUpsertEntry, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { listSessionEntriesPage } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
@@ -47,20 +47,20 @@ const HELPER_B = "agent:flowdown-compile-coordinator:subagent:a2a-6f1d0c2e-0000-
 const OTHER_LEAD = "agent:main:aa:6f1d0c2e-other";
 const OTHER_HELPER = "agent:main:subagent:a2a-6f1d0c2e-0000-4000-8000-000000000005";
 
-const EMPTY_CFG = {} as EasyConfig;
+const EMPTY_CFG = {} as PlayerOneConfig;
 
 let tempRoot = "";
 let stateDir = "";
 let previousStateDir: string | undefined;
 
 beforeEach(() => {
-  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-lineage-cross-store-"));
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-lineage-cross-store-"));
   stateDir = path.join(tempRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
-  setChatCatalogDbPathForTests(path.join(stateDir, "easy.db"));
+  setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
   clearConfigCache();
 });
 
@@ -70,9 +70,9 @@ afterEach(() => {
   closeChatCatalogDbForTests();
   setChatCatalogDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   clearConfigCache();
   fs.rmSync(tempRoot, { recursive: true, force: true });
@@ -253,7 +253,7 @@ describe("the v3 sweep corrects what v2 left", () => {
     seedCatalogueRow(OTHER_LEAD, { leadKey: null, rootKey: OTHER_LEAD, depth: 0 });
     seedCatalogueRow(OTHER_HELPER, { leadKey: OTHER_LEAD, rootKey: OTHER_LEAD, depth: 1 });
     // And v2's done markers, as every install that ran it carries.
-    const meta = getChatCatalogDb().prepare("INSERT INTO easy_meta (key, value) VALUES (?, ?)");
+    const meta = getChatCatalogDb().prepare("INSERT INTO player_one_meta (key, value) VALUES (?, ?)");
     meta.run("session_lineage_backfill:v2:done", "2026-09-16T00:00:00.000Z");
     meta.run("session_lineage_backfill:v2:cursor:main", "4");
     meta.run("session_lineage_backfill:v2:cursor:main:done", "1");

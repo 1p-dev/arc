@@ -2,13 +2,13 @@ import {
   DEFAULT_ACCOUNT_ID,
   normalizeAccountId as normalizeSharedAccountId,
   normalizeOptionalAccountId,
-} from "easy/plugin-sdk/account-id";
-import type { EasyConfig } from "easy/plugin-sdk/account-resolution";
-import { resolveAccountEntry } from "easy/plugin-sdk/account-resolution";
-import { tryReadSecretFileSync } from "easy/plugin-sdk/infra-runtime";
+} from "player-one/plugin-sdk/account-id";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/account-resolution";
+import { resolveAccountEntry } from "player-one/plugin-sdk/account-resolution";
+import { tryReadSecretFileSync } from "player-one/plugin-sdk/infra-runtime";
 import type { LineAccountConfig, LineConfig, LineTokenSource, ResolvedLineAccount } from "./types.js";
 
-export { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/account-id";
+export { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/account-id";
 
 function readFileIfExists(filePath: string | undefined): string | undefined {
   return tryReadSecretFileSync(filePath, "LINE credential file", { rejectSymlink: true });
@@ -83,7 +83,7 @@ function resolveSecret(params: {
   return "";
 }
 
-export function resolveLineAccount(params: { cfg: EasyConfig; accountId?: string }): ResolvedLineAccount {
+export function resolveLineAccount(params: { cfg: PlayerOneConfig; accountId?: string }): ResolvedLineAccount {
   const cfg = params.cfg;
   const accountId = normalizeSharedAccountId(params.accountId);
   const lineConfig = cfg.channels?.line as LineConfig | undefined;
@@ -130,7 +130,7 @@ export function resolveLineAccount(params: { cfg: EasyConfig; accountId?: string
   };
 }
 
-export function listLineAccountIds(cfg: EasyConfig): string[] {
+export function listLineAccountIds(cfg: PlayerOneConfig): string[] {
   const lineConfig = cfg.channels?.line as LineConfig | undefined;
   const accounts = lineConfig?.accounts;
   const ids = new Set<string>();
@@ -152,7 +152,7 @@ export function listLineAccountIds(cfg: EasyConfig): string[] {
   return Array.from(ids);
 }
 
-export function resolveDefaultLineAccountId(cfg: EasyConfig): string {
+export function resolveDefaultLineAccountId(cfg: PlayerOneConfig): string {
   const preferred = normalizeOptionalAccountId((cfg.channels?.line as LineConfig | undefined)?.defaultAccount);
   if (preferred && listLineAccountIds(cfg).some((accountId) => normalizeSharedAccountId(accountId) === preferred)) {
     return preferred;

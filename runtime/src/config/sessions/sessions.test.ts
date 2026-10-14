@@ -6,10 +6,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { upsertAcpSessionMeta } from "../../acp/runtime/session-meta.js";
 import * as jsonFiles from "../../infra/json-files.js";
 import * as transcriptEvents from "../../sessions/transcript-events.js";
-import type { EasyConfig } from "../config.js";
+import type { PlayerOneConfig } from "../config.js";
 import {
   clearSessionStoreCacheForTest,
-  CURRENT_EASY_SESSION_VERSION,
+  CURRENT_PLAYER_ONE_SESSION_VERSION,
   loadSessionStore,
   mergeSessionEntry,
   resolveAndPersistSessionFile,
@@ -62,18 +62,18 @@ describe("session path safety", () => {
   });
 
   it("resolves transcript path inside an explicit sessions dir", () => {
-    const sessionsDir = "/tmp/openclaw/agents/main/sessions";
+    const sessionsDir = "/tmp/player-one/agents/main/sessions";
     const resolved = resolveSessionTranscriptPathInDir("sess-1", sessionsDir, "topic/a+b");
 
     expect(resolved).toBe(path.resolve(sessionsDir, "sess-1-topic-topic%2Fa%2Bb.jsonl"));
   });
 
   it("falls back to derived path when sessionFile is outside known agent sessions dirs", () => {
-    const sessionsDir = "/tmp/openclaw/agents/main/sessions";
+    const sessionsDir = "/tmp/player-one/agents/main/sessions";
 
     const resolved = resolveSessionFilePath(
       "sess-1",
-      { sessionFile: "/tmp/openclaw/agents/work/not-sessions/abc-123.jsonl" },
+      { sessionFile: "/tmp/player-one/agents/work/not-sessions/abc-123.jsonl" },
       { sessionsDir },
     );
     expect(resolved).toBe(path.resolve(sessionsDir, "sess-1.jsonl"));
@@ -95,7 +95,7 @@ describe("session path safety", () => {
     if (process.platform === "win32") {
       return;
     }
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-symlink-session-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-symlink-session-"));
     const realRoot = path.join(tmpDir, "real-state");
     const aliasRoot = path.join(tmpDir, "alias-state");
     try {
@@ -115,7 +115,7 @@ describe("session path safety", () => {
     if (process.platform === "win32") {
       return;
     }
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-symlink-escape-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-symlink-escape-"));
     const sessionsDir = path.join(tmpDir, "agents", "main", "sessions");
     const outsideDir = path.join(tmpDir, "outside");
     try {
@@ -212,7 +212,7 @@ describe("session store lock (Promise chain mutex)", () => {
   }
 
   beforeAll(async () => {
-    lockFixtureRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "easy-lock-test-"));
+    lockFixtureRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "player-one-lock-test-"));
   });
 
   afterAll(async () => {
@@ -313,10 +313,10 @@ describe("session store lock (Promise chain mutex)", () => {
 
   it("versions a newly created session entry without upgrading legacy entries", () => {
     const created = mergeSessionEntry(undefined, { sessionId: "new-session" });
-    expect(created.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
+    expect(created.playerOneSessionVersion).toBe(CURRENT_PLAYER_ONE_SESSION_VERSION);
 
     const legacy = mergeSessionEntry({ sessionId: "legacy-session", updatedAt: 100 }, { model: "gpt-5.2" });
-    expect(legacy.easySessionVersion).toBeUndefined();
+    expect(legacy.playerOneSessionVersion).toBeUndefined();
   });
 
   it("normalizes orphan modelProvider fields at store write boundary", async () => {
@@ -392,7 +392,7 @@ describe("session store lock (Promise chain mutex)", () => {
       session: {
         store: storePath,
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = await upsertAcpSessionMeta({
       cfg,
@@ -632,13 +632,13 @@ describe("resolveAndPersistSessionFile", () => {
     });
 
     expect(result.sessionFile).toBe(fallbackSessionFile);
-    expect(result.sessionEntry.easySessionVersion).toBeUndefined();
+    expect(result.sessionEntry.playerOneSessionVersion).toBeUndefined();
 
     const saved = loadSessionStore(fixture.storePath(), "test", {
       skipCache: true,
     });
     expect(saved[sessionKey]?.sessionFile).toBe(fallbackSessionFile);
-    expect(saved[sessionKey]?.easySessionVersion).toBeUndefined();
+    expect(saved[sessionKey]?.playerOneSessionVersion).toBeUndefined();
   });
 
   it("creates and persists entry when session is not yet present", async () => {
@@ -660,12 +660,12 @@ describe("resolveAndPersistSessionFile", () => {
 
     expect(result.sessionFile).toBe(fallbackSessionFile);
     expect(result.sessionEntry.sessionId).toBe(sessionId);
-    expect(result.sessionEntry.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
+    expect(result.sessionEntry.playerOneSessionVersion).toBe(CURRENT_PLAYER_ONE_SESSION_VERSION);
     const saved = loadSessionStore(fixture.storePath(), "test", {
       skipCache: true,
     });
     expect(saved[sessionKey]?.sessionFile).toBe(fallbackSessionFile);
-    expect(saved[sessionKey]?.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
+    expect(saved[sessionKey]?.playerOneSessionVersion).toBe(CURRENT_PLAYER_ONE_SESSION_VERSION);
   });
 
   it("rejects a stale generation instead of replacing a concurrent reset", async () => {

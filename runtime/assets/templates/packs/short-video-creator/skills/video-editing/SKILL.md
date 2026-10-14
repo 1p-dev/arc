@@ -2,7 +2,7 @@
 name: video-editing
 parent: video-core
 description: "The post-production layer for the cut: pacing/jump-cut cadence, burned-in captions in the safe zone, sound design, and the per-platform export specs that survive re-encode."
-metadata: {"easy":{"emoji":"✂️","always":false}}
+metadata: {"player-one":{"emoji":"✂️","always":false}}
 disable-model-invocation: true
 ---
 

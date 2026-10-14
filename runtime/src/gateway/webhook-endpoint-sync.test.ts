@@ -5,19 +5,19 @@
 // be live, and must come back when hooks are switched on again.
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
-import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { getEndpointByName, listActiveEndpointsBySource } from "../infra/webhook-endpoints.js";
 import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js";
 
-const withHooks = (enabled: boolean): EasyConfig =>
+const withHooks = (enabled: boolean): PlayerOneConfig =>
   ({
     hooks: {
       enabled,
       token: "hook-secret",
       mappings: [{ match: { path: "thrivecart" }, action: "agent", agentId: "main" }],
     },
-  }) as unknown as EasyConfig;
+  }) as unknown as PlayerOneConfig;
 
 describe("reconcileWebhookEndpointsFromConfig (hooks enable/disable)", () => {
   beforeEach(() => setOrchestrationDbPathForTests(":memory:"));

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearWorkspaceSkillCachesForTest } from "../../agents/skills/workspace.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../../config/config.js";
 import { skillsHandlers } from "./skills.js";
 
@@ -51,12 +51,12 @@ function enterTenant() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "skills-status-unresolved-"));
   tempRoots.push(root);
   const home = path.join(root, "home");
-  const managedDir = path.join(home, ".openclaw", "skills");
+  const managedDir = path.join(home, ".1p", "skills");
   const stateDir = path.join(root, "state");
-  const mainWorkspace = path.join(home, ".openclaw", "workspaces", "main");
-  const analystWorkspace = path.join(home, ".openclaw", "workspaces", "analyst");
-  const jailedWorkspace = path.join(home, ".openclaw", "workspaces", "jailed");
-  const remoteWorkspace = path.join(home, ".openclaw", "workspaces", "remote");
+  const mainWorkspace = path.join(home, ".1p", "workspaces", "main");
+  const analystWorkspace = path.join(home, ".1p", "workspaces", "analyst");
+  const jailedWorkspace = path.join(home, ".1p", "workspaces", "jailed");
+  const remoteWorkspace = path.join(home, ".1p", "workspaces", "remote");
   for (const dir of [
     managedDir,
     mainWorkspace,
@@ -68,16 +68,16 @@ function enterTenant() {
     fs.mkdirSync(dir, { recursive: true });
   }
   vi.stubEnv("HOME", home);
-  vi.stubEnv("EASY_HOME", "");
-  vi.stubEnv("OPENCLAW_HOME", "");
-  vi.stubEnv("EASY_STATE_DIR", stateDir);
-  vi.stubEnv("OPENCLAW_STATE_DIR", "");
-  vi.stubEnv("EASY_BUNDLED_SKILLS_DIR", path.join(root, "bundled"));
-  vi.stubEnv("EASY_BUNDLED_PLUGINS_DIR", path.join(stateDir, "no-such-bundled-plugins"));
+  vi.stubEnv("PLAYER_ONE_HOME", "");
+  vi.stubEnv("PLAYER_ONE_HOME", "");
+  vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+  vi.stubEnv("PLAYER_ONE_STATE_DIR", "");
+  vi.stubEnv("PLAYER_ONE_BUNDLED_SKILLS_DIR", path.join(root, "bundled"));
+  vi.stubEnv("PLAYER_ONE_BUNDLED_PLUGINS_DIR", path.join(stateDir, "no-such-bundled-plugins"));
   writeSkill(managedDir, "job-worker");
   writeSkill(managedDir, "web-tools");
   // The jail's kernel ships in the sandbox role tree.
-  writeSkill(path.join(home, ".openclaw", "skills-sandbox"), "sandbox-agent-core");
+  writeSkill(path.join(home, ".1p", "skills-sandbox"), "sandbox-agent-core");
   fs.writeFileSync(
     path.join(stateDir, "agents", "analyst", "profile.json"),
     `${JSON.stringify({ agentId: "analyst", name: "Ada", preloadSkills: ["job-worker-analytics", "web-tools"] })}\n`,
@@ -104,11 +104,11 @@ function enterTenant() {
   };
   // The runtime snapshot is what the handler reads; the file is what the
   // principal projection reads (sandboxed, local, or none here).
-  const configPath = path.join(stateDir, "openclaw.json");
+  const configPath = path.join(stateDir, "1p.json");
   fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-  vi.stubEnv("EASY_CONFIG_PATH", configPath);
-  vi.stubEnv("OPENCLAW_CONFIG_PATH", "");
-  setRuntimeConfigSnapshot(config as unknown as EasyConfig);
+  vi.stubEnv("PLAYER_ONE_CONFIG_PATH", configPath);
+  vi.stubEnv("PLAYER_ONE_CONFIG_PATH", "");
+  setRuntimeConfigSnapshot(config as unknown as PlayerOneConfig);
 }
 
 afterEach(() => {

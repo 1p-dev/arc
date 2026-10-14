@@ -4,7 +4,7 @@ import { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speec
 import { buildMicrosoftSpeechProvider } from "../../extensions/microsoft/speech-provider.ts";
 import { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provider.ts";
 import { fixtureModel, realCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { withEnv } from "../test-utils/env.js";
@@ -104,7 +104,7 @@ const mockAssistantMessage = (content: AssistantMessage["content"]): AssistantMe
   timestamp: Date.now(),
 });
 
-function createOpenAiTelephonyCfg(model: string): EasyConfig {
+function createOpenAiTelephonyCfg(model: string): PlayerOneConfig {
   return {
     messages: {
       tts: {
@@ -302,7 +302,7 @@ describe("tts", () => {
   });
 
   describe("resolveEdgeOutputFormat", () => {
-    const baseCfg: EasyConfig = {
+    const baseCfg: PlayerOneConfig = {
       agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: { tts: {} },
     };
@@ -323,7 +323,7 @@ describe("tts", () => {
                 edge: { outputFormat: "audio-24khz-96kbitrate-mono-mp3" },
               },
             },
-          } as EasyConfig,
+          } as PlayerOneConfig,
           expected: "audio-24khz-96kbitrate-mono-mp3",
         },
       ] as const;
@@ -411,7 +411,7 @@ describe("tts", () => {
     // The summary model is the router's default (no model is written in code),
     // so each case routes one; the fresh module graph gets a fresh store.
     const routed = realCatalogue.recommended("openai");
-    const baseCfg: EasyConfig = {
+    const baseCfg: PlayerOneConfig = {
       messages: { tts: {} },
     };
     let seedRoute: (models: string[]) => void;
@@ -526,7 +526,7 @@ describe("tts", () => {
     });
 
     it("uses summaryModel override when configured", async () => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         messages: { tts: { summaryModel: fixtureModel("api-flagship").ref } },
       };
       const config = resolveTtsConfigForTest(cfg);
@@ -562,7 +562,7 @@ describe("tts", () => {
 
       // Its own api for the provider, base URL and level (the cheap pick's), not the shared `ollama` one.
       expect(ensureCustomApiRegisteredForTest).toHaveBeenCalledWith(
-        expect.stringMatching(/^openclaw-ollama-simple:ollama:http%3A%2F%2F127\.0\.0\.1%3A11434:/),
+        expect.stringMatching(/^player-one-ollama-simple:ollama:http%3A%2F%2F127\.0\.0\.1%3A11434:/),
         expect.any(Function),
       );
     });
@@ -619,7 +619,7 @@ describe("tts", () => {
   });
 
   describe("getTtsProvider", () => {
-    const baseCfg: EasyConfig = {
+    const baseCfg: PlayerOneConfig = {
       agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: { tts: {} },
     };
@@ -685,7 +685,7 @@ describe("tts", () => {
   });
 
   describe("resolveTtsConfig – openai.baseUrl", () => {
-    const baseCfg: EasyConfig = {
+    const baseCfg: PlayerOneConfig = {
       agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: { tts: {} },
     };
@@ -711,7 +711,7 @@ describe("tts", () => {
             messages: {
               tts: { openai: { baseUrl: "http://my-server:9000/v1" } },
             },
-          } as EasyConfig,
+          } as PlayerOneConfig,
           env: { OPENAI_TTS_BASE_URL: "http://localhost:8880/v1" },
           expected: "http://my-server:9000/v1",
         },
@@ -722,7 +722,7 @@ describe("tts", () => {
             messages: {
               tts: { openai: { baseUrl: "http://my-server:9000/v1///" } },
             },
-          } as EasyConfig,
+          } as PlayerOneConfig,
           env: { OPENAI_TTS_BASE_URL: undefined },
           expected: "http://my-server:9000/v1",
         },
@@ -783,7 +783,7 @@ describe("tts", () => {
   });
 
   describe("maybeApplyTtsToPayload", () => {
-    const baseCfg: EasyConfig = {
+    const baseCfg: PlayerOneConfig = {
       agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: {
         tts: {
@@ -799,8 +799,8 @@ describe("tts", () => {
     };
 
     const withMockedAutoTtsFetch = async (run: (fetchMock: ReturnType<typeof vi.fn>) => Promise<void>) => {
-      const prevPrefs = process.env.EASY_TTS_PREFS;
-      process.env.EASY_TTS_PREFS = `/tmp/tts-test-${Date.now()}.json`;
+      const prevPrefs = process.env.PLAYER_ONE_TTS_PREFS;
+      process.env.PLAYER_ONE_TTS_PREFS = `/tmp/tts-test-${Date.now()}.json`;
       const originalFetch = globalThis.fetch;
       const fetchMock = vi.fn(async () => ({
         ok: true,
@@ -811,11 +811,11 @@ describe("tts", () => {
         await run(fetchMock);
       } finally {
         globalThis.fetch = originalFetch;
-        process.env.EASY_TTS_PREFS = prevPrefs;
+        process.env.PLAYER_ONE_TTS_PREFS = prevPrefs;
       }
     };
 
-    const taggedCfg: EasyConfig = {
+    const taggedCfg: PlayerOneConfig = {
       ...baseCfg,
       messages: {
         ...baseCfg.messages!,

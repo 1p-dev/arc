@@ -195,7 +195,7 @@ export async function stagedPartsEncrypted(importId: string): Promise<boolean> {
 /**
  * What stops the `instance` part whatever the instance holds: a bundle that
  * asks for a write the census does not allow, or one that says it carries
- * secrets from an archive that is not encrypted (Easy encrypts every backup
+ * secrets from an archive that is not encrypted (Player One encrypts every backup
  * with secrets, so such an archive is not one it made).
  */
 export function instanceIntegrityBlockers(
@@ -574,8 +574,8 @@ export function startPreview(
 
 /** Census keys of the API key stores, which the checklist asks to reissue when they stay behind. */
 const API_KEY_STORES: ReadonlySet<string> = new Set([
-  censusKey({ kind: "table", database: "easy.db", table: "api_keys" }),
-  censusKey({ kind: "table", database: "easy.db", table: "api_key_usage" }),
+  censusKey({ kind: "table", database: "1p.db", table: "api_keys" }),
+  censusKey({ kind: "table", database: "1p.db", table: "api_key_usage" }),
 ]);
 
 /** Census keys of the webhook stores, which the checklist asks to create again when they stay behind. */

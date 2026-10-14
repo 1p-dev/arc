@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { redrainAllLanes, setLaneWidthGovernor } from "../process/command-queue.js";
@@ -124,7 +124,7 @@ const DENIAL_RETRY_MS = 30_000;
 /** Reconcile cadence: catches stale-snapshot decay and missed edges. */
 const RECONCILE_INTERVAL_MS = 20_000;
 
-export function resolveGovernorConfig(cfg?: EasyConfig): ResolvedGovernorConfig {
+export function resolveGovernorConfig(cfg?: PlayerOneConfig): ResolvedGovernorConfig {
   const resources = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
   const raw = (resources.governor ?? {}) as Record<string, unknown>;
   return {
@@ -139,7 +139,7 @@ export function resolveGovernorConfig(cfg?: EasyConfig): ResolvedGovernorConfig 
 // through this globalThis singleton (resource-monitor pattern) so every
 // bundled entry/chunk shares one posture.
 
-const RESOURCE_GOVERNOR_STATE_KEY = Symbol.for("openclaw.resourceGovernorState");
+const RESOURCE_GOVERNOR_STATE_KEY = Symbol.for("player-one.resourceGovernorState");
 
 type PostureSubscriber = (event: GovernorPostureChangeEvent) => void;
 
@@ -493,10 +493,10 @@ export function resetResourceGovernorForTests(): void {
 
 export type ResourceGovernor = {
   stop: () => void;
-  updateConfig: (cfg: EasyConfig) => void;
+  updateConfig: (cfg: PlayerOneConfig) => void;
 };
 
-export function startResourceGovernor(opts: { cfg?: EasyConfig }): ResourceGovernor {
+export function startResourceGovernor(opts: { cfg?: PlayerOneConfig }): ResourceGovernor {
   // An in-process restart may start a second governor before the first one's
   // close handler ran; tear the old one down so timers and subscriptions
   // never double up.
@@ -639,7 +639,7 @@ export function startResourceGovernor(opts: { cfg?: EasyConfig }): ResourceGover
 
   return {
     stop: cleanup,
-    updateConfig: (cfg: EasyConfig) => {
+    updateConfig: (cfg: PlayerOneConfig) => {
       if (stopped) {
         return;
       }
@@ -649,7 +649,7 @@ export function startResourceGovernor(opts: { cfg?: EasyConfig }): ResourceGover
   };
 }
 
-function safeLoadConfig(): EasyConfig | undefined {
+function safeLoadConfig(): PlayerOneConfig | undefined {
   try {
     return loadConfig();
   } catch {

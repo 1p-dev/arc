@@ -18,16 +18,16 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  *
  * An entry is stored as a `role: "user"` row, so a reader that goes by role
  * alone files it under the operator: memory said the operator had written an
- * Easy Rider line, and a mode change counted as a turn. Every reader that
+ * Sidekick line, and a mode change counted as a turn. Every reader that
  * labels or counts a chat's messages asks this one question instead.
  *
  * One answer for each shape an entry takes:
- *   - as stored: `openclawSystem`, whatever its type. A type an older catalogue
+ *   - as stored: `playerOneSystem`, whatever its type. A type an older catalogue
  *     knew and this one does not is still an entry, so this checks for the
  *     object, never for a valid type;
- *   - as the gateway reader surfaces it: `__openclaw.system` (`chat.history`);
+ *   - as the gateway reader surfaces it: `__playerOne.system` (`chat.history`);
  *   - as converted for the model, live or replayed: the adapter drops
- *     `openclawSystem` and stamps `provenance.kind = "internal_system"`;
+ *     `playerOneSystem` and stamps `provenance.kind = "internal_system"`;
  *   - a platform row with that provenance and no type at all (a `tools_load`
  *     or fallback continuation).
  *
@@ -42,7 +42,7 @@ export function isTypedSystemEntry(message: unknown): boolean {
   if (!record) {
     return false;
   }
-  if (asRecord(record.openclawSystem) || asRecord(asRecord(record.__openclaw)?.system)) {
+  if (asRecord(record.playerOneSystem) || asRecord(asRecord(record.__playerOne)?.system)) {
     return true;
   }
   return (
@@ -57,7 +57,7 @@ export function isTypedSystemEntry(message: unknown): boolean {
  */
 export function readSystemEntryType(message: unknown): string | undefined {
   const record = asRecord(message);
-  const meta = asRecord(record?.openclawSystem) ?? asRecord(asRecord(record?.__openclaw)?.system);
+  const meta = asRecord(record?.playerOneSystem) ?? asRecord(asRecord(record?.__playerOne)?.system);
   return typeof meta?.type === "string" && meta.type ? meta.type : undefined;
 }
 

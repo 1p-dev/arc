@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * docker-setup.mjs -- Pre-flight setup for the Easy container.
+ * docker-setup.mjs -- Pre-flight setup for the Player One container.
  *
  * Runs BEFORE the runtime starts (called from ops/deploy/start.sh).
  * Handles config seeding/migration, auth centralisation, workspace
@@ -11,7 +11,7 @@
  * before this script is invoked).
  *
  * STATE DIR vs CONFIG FILE (read this before touching paths):
- *   - The "state dir" is EASY_STATE_DIR (=/data/state in the image). It is
+ *   - The "state dir" is PLAYER_ONE_STATE_DIR (=/data/state in the image). It is
  *     the root for runtime-owned runtime state: the config file, devices/,
  *     agents/, state credentials, canvas/, cron/, identity/, sessions, etc.
  *     Workspaces, installed skills, canonical auth and legacy user-prompt
@@ -19,14 +19,14 @@
  *   - The config file lives INSIDE the state dir, and WHICH NAME it carries is
  *     the canon's fact, not this script's: resolveContainerConfigFile() below
  *     asks runtime/src/canon/config-path.ts through the
- *     `easy/plugin-sdk/state-paths` seam. NEVER hardcode a config filename
+ *     `player-one/plugin-sdk/state-paths` seam. NEVER hardcode a config filename
  *     here -- this script runs BEFORE the gateway, so the name it seeds is the
  *     name the resolver then finds and agrees with for the life of the install.
- *   This script used to write the config under $HOME/.openclaw while the runtime
- *   read it from $EASY_STATE_DIR -- two divergent files. CONFIG_FILE below now
+ *   This script used to write the config under $HOME/.1p while the runtime
+ *   read it from $PLAYER_ONE_STATE_DIR -- two divergent files. CONFIG_FILE below now
  *   mirrors the runtime's resolution; mergeStateTreesOnce() reconciles the
  *   legacy home path with the authoritative state copy once. NEVER hardcode
- *   $HOME/.openclaw/openclaw.json.
+ *   $HOME/.1p/1p.json.
  */
 
 import * as fs from "fs";
@@ -42,21 +42,21 @@ import {
   replacePathWithSymlink,
   runOneTimeFilesystemRecovery,
   writeJsonFileAtomic,
-} from "easy/plugin-sdk/easy-filesystem-migrations";
-import { EASY_CONFIG_FILENAME, resolveConfigFilenameIn } from "easy/plugin-sdk/state-paths";
+} from "player-one/plugin-sdk/player-one-filesystem-migrations";
+import { PLAYER_ONE_CONFIG_FILENAME, resolveConfigFilenameIn } from "player-one/plugin-sdk/state-paths";
 
 const HOME = process.env.HOME || "/home/node";
-const CONFIG_DIR = path.join(HOME, ".openclaw");
-const STATE_DIR = process.env.EASY_STATE_DIR || "/data/state";
+const CONFIG_DIR = path.join(HOME, ".1p");
+const STATE_DIR = process.env.PLAYER_ONE_STATE_DIR || "/data/state";
 
 /**
  * WHICH CONFIG FILE THIS INSTALL USES.
  *
  * The rule belongs to the canon (runtime/src/canon/config-path.ts) and is
  * reached here through the `state-paths` seam, so there is exactly one copy of
- * it: an explicit EASY_CONFIG_PATH always wins; an install that already has an
+ * it: an explicit PLAYER_ONE_CONFIG_PATH always wins; an install that already has an
  * older-named config keeps that name; an install with no config at all is born
- * on the Easy name.
+ * on the Player One name.
  *
  * This runs BEFORE the runtime, and that is why it matters. The seed lands
  * first, the runtime's own resolver then finds it and agrees with it -- so a
@@ -66,7 +66,7 @@ const STATE_DIR = process.env.EASY_STATE_DIR || "/data/state";
  * chosen.
  *
  * TWO roots are asked, not one. A container can hold an existing install's
- * config in the state dir the runtime reads OR in the legacy $HOME/.openclaw
+ * config in the state dir the runtime reads OR in the legacy $HOME/.1p
  * tree that mergeStateTreesOnce() still reconciles from (the marker-less split
  * shape, the 1.1 census's F3). An older name in EITHER means "existing
  * install", and an existing install keeps its name -- renaming a live tenant's
@@ -77,20 +77,20 @@ export function resolveContainerConfigFile(options = {}) {
   const env = options.env ?? process.env;
   const stateDir = options.stateDir ?? STATE_DIR;
   const configDir = options.configDir ?? CONFIG_DIR;
-  if (env.EASY_CONFIG_PATH) return env.EASY_CONFIG_PATH;
+  if (env.PLAYER_ONE_CONFIG_PATH) return env.PLAYER_ONE_CONFIG_PATH;
   const older = [stateDir, configDir]
     .map((dir) => resolveConfigFilenameIn(dir, env))
-    .find((name) => name !== EASY_CONFIG_FILENAME);
-  return path.join(stateDir, older ?? EASY_CONFIG_FILENAME);
+    .find((name) => name !== PLAYER_ONE_CONFIG_FILENAME);
+  return path.join(stateDir, older ?? PLAYER_ONE_CONFIG_FILENAME);
 }
 
 const CONFIG_FILE = resolveContainerConfigFile();
 // Legacy home-tree config path. Kept only so the one-time reconciliation can
 // preserve or promote it when needed, then leave a symlink for straggler readers.
-const HOME_CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");
-const SEED_CONFIG = "/app/deploy/easy.json";
+const HOME_CONFIG_FILE = path.join(CONFIG_DIR, "1p.json");
+const SEED_CONFIG = "/app/deploy/1p.json";
 const TEMPLATES_DIR = "/app/deploy/templates";
-const WORKSPACE_DIR = path.join(HOME, ".openclaw/workspaces/main");
+const WORKSPACE_DIR = path.join(HOME, ".1p/workspaces/main");
 // File-credential coding-harness homes we keep durable across pod rolls (~/.<name> ->
 // PVC). claude=Claude Code, codex=Codex CLI -- bridged from the runtime's canonical
 // OAuth (see runtime claude-cli-provision.ts). gemini is NOT here: it authenticates
@@ -152,7 +152,7 @@ function seedConfig() {
 // ── Auth profile centralisation ────────────────────────────────────
 //
 // ONE canonical file for the entire system. The runtime config uses
-// agentDir under ~/.openclaw/agents/<name> while /data/state/agents/
+// agentDir under ~/.1p/agents/<name> while /data/state/agents/
 // <name>/agent is legacy workspace state. Both trees must resolve to
 // the same file to prevent cross-file credential divergence (Anthropic
 // rotates refresh tokens, so separate copies revoke each other).
@@ -160,7 +160,7 @@ function seedConfig() {
 export function centraliseAuth(options = {}) {
   const home = options.home ?? HOME;
   const stateDir = options.stateDir ?? STATE_DIR;
-  const canonicalDir = path.join(home, ".openclaw/agents/default/agent");
+  const canonicalDir = path.join(home, ".1p/agents/default/agent");
   const canonical = path.join(canonicalDir, "auth-profiles.json");
   try {
     normaliseCanonicalAuthProfileStore(canonical);
@@ -192,13 +192,13 @@ export function centraliseAuth(options = {}) {
     );
   }
 
-  // Link ~/.openclaw/agents/*/auth-profiles.json and ~/.openclaw/agents/*/agent/auth-profiles.json
-  const easyAgentsDir = path.join(home, ".openclaw/agents");
+  // Link ~/.1p/agents/*/auth-profiles.json and ~/.1p/agents/*/agent/auth-profiles.json
+  const playerOneAgentsDir = path.join(home, ".1p/agents");
   try {
-    if (fs.existsSync(easyAgentsDir)) {
-      for (const entry of fs.readdirSync(easyAgentsDir, { withFileTypes: true })) {
+    if (fs.existsSync(playerOneAgentsDir)) {
+      for (const entry of fs.readdirSync(playerOneAgentsDir, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
-        const agentPath = path.join(easyAgentsDir, entry.name);
+        const agentPath = path.join(playerOneAgentsDir, entry.name);
 
         // Top-level auth-profiles.json
         targets.add(path.join(agentPath, "auth-profiles.json"));
@@ -259,13 +259,13 @@ export function centraliseAuth(options = {}) {
 // ── Workspace template seeding ─────────────────────────────────────
 //
 // Seeds custom templates before the runtime creates defaults.
-// writeFileIfMissing in Easy means our files take precedence if
+// writeFileIfMissing in Player One means our files take precedence if
 // placed first. Skip BOOTSTRAP.md if onboarding is already complete.
 
 function seedTemplates() {
   fs.mkdirSync(WORKSPACE_DIR, { recursive: true });
 
-  const stateFile = path.join(WORKSPACE_DIR, ".openclaw/workspace-state.json");
+  const stateFile = path.join(WORKSPACE_DIR, ".1p/workspace-state.json");
   let onboardingDone = false;
   try {
     const state = fs.readFileSync(stateFile, "utf-8");
@@ -297,7 +297,7 @@ function seedTemplates() {
 //
 // Extensions ship in the image at /app/extensions/<name>/ but need
 // node_modules installed at /data/state/extensions/<name>/ (persistent
-// volume). Easy reconciles plugin paths and allow/entry records under the
+// volume). Player One reconciles plugin paths and allow/entry records under the
 // shared config transaction before plugin discovery.
 
 import { execSync } from "child_process";
@@ -375,7 +375,7 @@ function installExtensions() {
 // The implementation lives in a sibling LF module so it can be unit-tested.
 //
 // Overridable so the path can be redirected away from /app in tests.
-const BUNDLED_PLUGIN_ROOT = process.env.EASY_BUNDLED_PLUGIN_ROOT || "/app";
+const BUNDLED_PLUGIN_ROOT = process.env.PLAYER_ONE_BUNDLED_PLUGIN_ROOT || "/app";
 const BUNDLED_PLUGIN_ROOTS = [
   // team-orchestration left this list with THE FLIP (plugin-migration chunk
   // 23): /app/team-orchestration is pre-flight scripts only since ruling R4
@@ -383,25 +383,25 @@ const BUNDLED_PLUGIN_ROOTS = [
   // and a stale PVC copy is refused at the id level by the plugin loader's
   // RETIRED_PLUGIN_IDS guard, with container-bootstrap scrubbing its load
   // paths per boot.
-  // The email channel and easy-models are bundled runtime extensions, so the
+  // The email channel and player-one-models are bundled runtime extensions, so the
   // image root the sweep keys on is their compiled dist tree, the same root the
-  // runtime's container reconcile detects them under. easy-models joined them
-  // in plugin-migration chunk 11; keying it on /app/easy-models after that
+  // runtime's container reconcile detects them under. player-one-models joined them
+  // in plugin-migration chunk 11; keying it on /app/player-one-models after that
   // would stop the #76 guard quarantining a stale PVC copy, because the path
   // the guard compares against would no longer exist in the image.
   path.join(BUNDLED_PLUGIN_ROOT, "dist", "extensions", "email"),
-  path.join(BUNDLED_PLUGIN_ROOT, "dist", "extensions", "easy-models"),
+  path.join(BUNDLED_PLUGIN_ROOT, "dist", "extensions", "player-one-models"),
 ];
-// The single directory openclaw auto-discovers as "global" origin. It mirrors
+// The single directory Player One auto-discovers as "global" origin. It mirrors
 // openclaw resolveConfigDir(): $EASY_STATE_DIR/extensions when the state dir
-// is set (containers -> /data/state/extensions), else $HOME/.openclaw/extensions.
+// is set (containers -> /data/state/extensions), else $HOME/.1p/extensions.
 // Tracking that resolution exactly means we only ever quarantine a copy in the
 // dir the runtime would actually load from, never an unrelated tree.
-const OPENCLAW_GLOBAL_EXTENSIONS = path.join(
-  process.env.EASY_STATE_DIR?.trim() || CONFIG_DIR,
+const PLAYER_ONE_GLOBAL_EXTENSIONS = path.join(
+  process.env.PLAYER_ONE_STATE_DIR?.trim() || CONFIG_DIR,
   "extensions",
 );
-const EXTENSION_DISCOVERY_ROOTS = [OPENCLAW_GLOBAL_EXTENSIONS];
+const EXTENSION_DISCOVERY_ROOTS = [PLAYER_ONE_GLOBAL_EXTENSIONS];
 
 function pinBundledPluginsForThisHost() {
   pinBundledPlugins({
@@ -414,7 +414,7 @@ function pinBundledPluginsForThisHost() {
 //
 // Historically docker-setup wrote the runtime config to
 // $HOME/.openclaw/openclaw.json while the runtime (with EASY_STATE_DIR set)
-// reads $STATE_DIR/openclaw.json -- two divergent config files that drifted.
+// reads $STATE_DIR/1p.json -- two divergent config files that drifted.
 // This one-time, gated, non-destructive reconciliation keeps an existing
 // state-dir config wholly authoritative, backs up both originals, and leaves a
 // symlink so the home path resolves to the same file forever.
@@ -467,7 +467,7 @@ export function mergeStateTreesOnce(options = {}) {
   let complete = true;
 
   // No divergence to fix when the home path and the resolved config path are the
-  // same file (e.g. EASY_STATE_DIR unset). Just stamp the marker.
+  // same file (e.g. PLAYER_ONE_STATE_DIR unset). Just stamp the marker.
   const sameTarget = path.resolve(homeConfigFile) === path.resolve(configFile);
   if (!sameTarget) {
     const homeExists = fs.existsSync(homeConfigFile);
@@ -502,8 +502,8 @@ export function mergeStateTreesOnce(options = {}) {
             // deliberate removals, so never resurrect them from a stale HOME copy.
             JSON.parse(fs.readFileSync(configFile, "utf-8"));
             JSON.parse(fs.readFileSync(homeConfigFile, "utf-8"));
-            const destinationBackup = backupForMerge(configFile, "state-openclaw.json", backupDir);
-            const sourceBackup = backupForMerge(homeConfigFile, "home-openclaw.json", backupDir);
+            const destinationBackup = backupForMerge(configFile, "state-1p.json", backupDir);
+            const sourceBackup = backupForMerge(homeConfigFile, "home-1p.json", backupDir);
             console.log(
               `[state-merge] config reconciliation source=${homeConfigFile} sourceBytes=${homeStat.size} ` +
                 `destination=${configFile} destinationBytes=${stateStat.size} ` +
@@ -520,7 +520,7 @@ export function mergeStateTreesOnce(options = {}) {
             throw new Error(`legacy home config is not a regular file: ${homeConfigFile}`);
           }
           JSON.parse(fs.readFileSync(homeConfigFile, "utf-8"));
-          const sourceBackup = backupForMerge(homeConfigFile, "home-openclaw.json", backupDir);
+          const sourceBackup = backupForMerge(homeConfigFile, "home-1p.json", backupDir);
           const publication = copyFileAtomicMissingOnly(homeConfigFile, configFile);
           const stateStat = fs.lstatSync(configFile);
           console.log(
@@ -730,7 +730,7 @@ function recoverHistoricalPathsOnce() {
 
 // One-time recovery of the plugin's orchestration.db (jobs, session_index,
 // the chat-history byte-offset index, pinned sessions, nudge state) from the
-// legacy $HOME/.openclaw/jobs tree into the state dir the plugin now resolves
+// legacy $HOME/.1p/jobs tree into the state dir the plugin now resolves
 // via statePath(). Hosts where $HOME/.openclaw != EASY_STATE_DIR (every k8s
 // tenant) otherwise kept this DB in a different tree from everything else the
 // runtime persists. A SQLite backup snapshot folds any committed WAL contents
@@ -822,7 +822,7 @@ export async function migrateOrchestrationDbOnce(options = {}) {
   const markerPath = options.markerPath ?? path.join(stateDir, ".orchestration-db-migrate-v2.done");
   if (fs.existsSync(markerPath)) return { status: "already-complete" };
 
-  const legacyDb = path.join(home, ".openclaw", "jobs", "orchestration.db");
+  const legacyDb = path.join(home, ".1p", "jobs", "orchestration.db");
   const stateDb = path.join(stateDir, "jobs", "orchestration.db");
   let outcome = "absent";
   let failed = 0;
@@ -909,14 +909,14 @@ async function main() {
   const SETUP_MARKER = path.join(STATE_DIR, ".setup-done");
   const isFirstRun = !fs.existsSync(SETUP_MARKER);
 
-  // One-time reconciliation of the legacy $HOME/.openclaw config tree into the
+  // One-time reconciliation of the legacy $HOME/.1p config tree into the
   // state-dir tree the runtime reads. Runs before seed, gated by its own
   // marker, regardless of first-run status.
   mergeStateTreesOnce();
   // Recover files stranded by historical HOME-vs-state path bypasses. This is
   // deliberately fail-open and marks the sweep complete after one attempt.
   recoverHistoricalPathsOnce();
-  // Recover the plugin DB from the legacy $HOME/.openclaw/jobs tree into the
+  // Recover the plugin DB from the legacy $HOME/.1p/jobs tree into the
   // state dir (once). Must run before the gateway/plugin opens the DB.
   await migrateOrchestrationDbOnce();
 
@@ -938,7 +938,7 @@ async function main() {
     fs.writeFileSync(SETUP_MARKER, new Date().toISOString());
     console.log("Pre-flight setup complete.");
   } else {
-    // Config recovery and mutation are Easy-owned. This preflight only
+    // Config recovery and mutation are Player One-owned. This preflight only
     // re-asserts filesystem state and quarantines image-plugin shadows.
     centraliseAuth();
     ensureClaudeDirDurable();

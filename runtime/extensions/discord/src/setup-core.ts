@@ -1,10 +1,10 @@
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/account-id";
-import type { DiscordGuildEntry } from "easy/plugin-sdk/config-runtime";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { createEnvPatchedAccountSetupAdapter } from "easy/plugin-sdk/setup-adapter-runtime";
-import type { ChannelSetupAdapter, ChannelSetupDmPolicy, ChannelSetupWizard } from "easy/plugin-sdk/setup-runtime";
-import { createStandardChannelSetupStatus } from "easy/plugin-sdk/setup-runtime";
-import { formatDocsLink } from "easy/plugin-sdk/setup-tools";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/account-id";
+import type { DiscordGuildEntry } from "player-one/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { createEnvPatchedAccountSetupAdapter } from "player-one/plugin-sdk/setup-adapter-runtime";
+import type { ChannelSetupAdapter, ChannelSetupDmPolicy, ChannelSetupWizard } from "player-one/plugin-sdk/setup-runtime";
+import { createStandardChannelSetupStatus } from "player-one/plugin-sdk/setup-runtime";
+import { formatDocsLink } from "player-one/plugin-sdk/setup-tools";
 import {
   inspectDiscordSetupAccount,
   listDiscordSetupAccountIds,
@@ -31,13 +31,13 @@ export const DISCORD_TOKEN_HELP_LINES = [
 ];
 
 export function setDiscordGuildChannelAllowlist(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   accountId: string,
   entries: Array<{
     guildKey: string;
     channelKey?: string;
   }>,
-): EasyConfig {
+): PlayerOneConfig {
   const baseGuilds =
     accountId === DEFAULT_ACCOUNT_ID
       ? (cfg.channels?.discord?.guilds ?? {})
@@ -118,7 +118,7 @@ export function createDiscordSetupWizardBase(handlers: {
         keepPrompt: "Discord token already configured. Keep it?",
         inputPrompt: "Enter Discord bot token",
         allowEnv: ({ accountId }: { accountId: string }) => accountId === DEFAULT_ACCOUNT_ID,
-        inspect: ({ cfg, accountId }: { cfg: EasyConfig; accountId: string }) => {
+        inspect: ({ cfg, accountId }: { cfg: PlayerOneConfig; accountId: string }) => {
           const account = inspectDiscordSetupAccount({ cfg, accountId });
           return {
             accountConfigured: account.configured,
@@ -132,9 +132,9 @@ export function createDiscordSetupWizardBase(handlers: {
     groupAccess: createAccountScopedGroupAccessSection({
       label: "Discord channels",
       placeholder: "My Server/#general, guildId/channelId, #support",
-      currentPolicy: ({ cfg, accountId }: { cfg: EasyConfig; accountId: string }) =>
+      currentPolicy: ({ cfg, accountId }: { cfg: PlayerOneConfig; accountId: string }) =>
         resolveDiscordSetupAccountConfig({ cfg, accountId }).config.groupPolicy ?? "allowlist",
-      currentEntries: ({ cfg, accountId }: { cfg: EasyConfig; accountId: string }) =>
+      currentEntries: ({ cfg, accountId }: { cfg: PlayerOneConfig; accountId: string }) =>
         Object.entries(resolveDiscordSetupAccountConfig({ cfg, accountId }).config.guilds ?? {}).flatMap(
           ([guildKey, value]) => {
             const channels = value?.channels ?? {};
@@ -146,11 +146,11 @@ export function createDiscordSetupWizardBase(handlers: {
             return channelKeys.map((channelKey) => `${guildKey}/${channelKey}`);
           },
         ),
-      updatePrompt: ({ cfg, accountId }: { cfg: EasyConfig; accountId: string }) =>
+      updatePrompt: ({ cfg, accountId }: { cfg: PlayerOneConfig; accountId: string }) =>
         Boolean(resolveDiscordSetupAccountConfig({ cfg, accountId }).config.guilds),
       resolveAllowlist: handlers.resolveGroupAllowlist,
       fallbackResolved: (entries) => entries.map((input) => ({ input, resolved: false })),
-      applyAllowlist: ({ cfg, accountId, resolved }: { cfg: EasyConfig; accountId: string; resolved: unknown }) =>
+      applyAllowlist: ({ cfg, accountId, resolved }: { cfg: PlayerOneConfig; accountId: string; resolved: unknown }) =>
         setDiscordGuildChannelAllowlist(cfg, accountId, resolved as never),
     }),
     allowFrom: createAccountScopedAllowFromSection({
@@ -172,7 +172,7 @@ export function createDiscordSetupWizardBase(handlers: {
       resolveEntries: handlers.resolveAllowFromEntries,
     }),
     dmPolicy: discordDmPolicy,
-    disable: (cfg: EasyConfig) => setSetupChannelEnabled(cfg, channel, false),
+    disable: (cfg: PlayerOneConfig) => setSetupChannelEnabled(cfg, channel, false),
   } satisfies ChannelSetupWizard;
 }
 export function createDiscordSetupWizardProxy(loadWizard: () => Promise<ChannelSetupWizard>) {

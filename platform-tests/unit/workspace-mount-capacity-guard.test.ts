@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   configureGoogleWorkspaceDriveRuntime,
   resetGoogleWorkspaceDriveRuntimeForTests,
@@ -20,7 +20,7 @@ describe("workspace mount capacity guard", () => {
   beforeEach(async () => {
     resetGoogleWorkspaceDriveRuntimeForTests();
     resetWorkspaceRemoteSizeCacheForTests();
-    root = await mkdtemp(path.join(tmpdir(), "easy-mount-capacity-"));
+    root = await mkdtemp(path.join(tmpdir(), "player-one-mount-capacity-"));
     setDbPathForTests(path.join(root, "orchestration.db"));
     configureGoogleWorkspaceDriveRuntime({
       googleWorkspaceDriveCredentials: async () => ({

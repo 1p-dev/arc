@@ -10,7 +10,7 @@
  *
  * Errors come back as `A2aRpcError` carrying the runtime's own `code` and
  * `message`. The message is rendered verbatim. Nothing here, and nothing that
- * calls it, decides behaviour by reading the words in it: Easy is used in every
+ * calls it, decides behaviour by reading the words in it: Player One is used in every
  * language and the runtime is the layer that speaks.
  */
 

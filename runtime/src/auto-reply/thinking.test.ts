@@ -166,8 +166,8 @@ describe("resolveThinkingDefaultForModel", () => {
     expect(
       resolveThinkingDefaultForModel({
         provider: "custom",
-        model: "easy-fixture-uncurated-reasoner",
-        catalog: [{ provider: "custom", id: "easy-fixture-uncurated-reasoner", reasoning: true }],
+        model: "player-one-fixture-uncurated-reasoner",
+        catalog: [{ provider: "custom", id: "player-one-fixture-uncurated-reasoner", reasoning: true }],
       }),
     ).toBe("low");
   });

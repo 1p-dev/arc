@@ -1,10 +1,10 @@
 // The auth single-store auto-detects ON from the dev box's real
-// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
 // reads and writes the canonical HOME store: seeded profiles never resolve and
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import { mkdtempSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
@@ -56,7 +56,7 @@ describe("provider discovery auth marker guardrails", () => {
   }
 
   async function createAgentDirWithAuthProfiles(profiles: AuthProfilesFile["profiles"]) {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     await writeFile(
       join(agentDir, "auth-profiles.json"),
       JSON.stringify({ version: 1, profiles } satisfies AuthProfilesFile, null, 2),

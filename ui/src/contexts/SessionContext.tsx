@@ -42,7 +42,7 @@ export interface SessionMessage {
   content: string | ChatContentBlock[];
   id?: string;
   createdAt?: Date;
-  /** Transcript seq(s) from `__openclaw.seq`. Carried so the seeded first paint
+  /** Transcript seq(s) from `__playerOne.seq`. Carried so the seeded first paint
    *  keys messages identically to useChatSync's force-fetch -- no remount. */
   transcriptSeqs?: number[];
   /** Assistant provider/model + usage, carried so the footer (model label, copy, overflow

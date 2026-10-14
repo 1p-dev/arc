@@ -1,8 +1,8 @@
-// Retention for runs on an Easy Rider computer: keep the head so paging
+// Retention for runs on a Sidekick computer: keep the head so paging
 // continues where the result stopped, expire on the run's own clock, and leave
 // a tombstone so an expired id is not mistaken for one that never existed.
 //
-// planning/easy-rider/FULL-ACCESS.md gateway item 4 ("head is kept"), and the
+// planning/sidekick/FULL-ACCESS.md gateway item 4 ("head is kept"), and the
 // standing rule that retention is memory this gateway holds
 // (engram/concepts/decisions/exec-memory-governance.md): every one of these
 // has a ceiling.

@@ -1,46 +1,46 @@
 import type { CompactionBoundaries } from "./compaction-boundaries.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "./compaction-policy.js";
 
-export type EasyCompactionRequestCause = "estimated_threshold" | "output_allowance_exhausted";
+export type PlayerOneCompactionRequestCause = "estimated_threshold" | "output_allowance_exhausted";
 
-export type EasyCompactionRequest = {
-  mechanism: "local_easy";
-  cause: EasyCompactionRequestCause;
+export type PlayerOneCompactionRequest = {
+  mechanism: "local_playerOne";
+  cause: PlayerOneCompactionRequestCause;
   projectedInputTokens?: number;
   boundaries: CompactionBoundaries;
 };
 
-export type EasyCompactionScheduler = {
+export type PlayerOneCompactionScheduler = {
   observeProjectedInputTokens: (
     projectedInputTokens: number,
     boundaries?: CompactionBoundaries,
-  ) => EasyCompactionRequest | undefined;
+  ) => PlayerOneCompactionRequest | undefined;
   requestImmediateCompaction: (
-    cause: Extract<EasyCompactionRequestCause, "output_allowance_exhausted">,
+    cause: Extract<PlayerOneCompactionRequestCause, "output_allowance_exhausted">,
     boundaries?: CompactionBoundaries,
-  ) => EasyCompactionRequest | undefined;
-  getPendingRequest: () => EasyCompactionRequest | undefined;
+  ) => PlayerOneCompactionRequest | undefined;
+  getPendingRequest: () => PlayerOneCompactionRequest | undefined;
 };
 
-export type EasyCompactionPausedResolution =
+export type PlayerOneCompactionPausedResolution =
   | { action: "resume_after_compaction" }
   | { action: "retry_once_without_threshold"; reason: "no_real_history" }
   | { action: "impossible_fit"; reason: CompactionImpossibleFitReason }
   | { action: "failed"; reason?: string };
 
-export type EasyCompactionContinuationGate = {
+export type PlayerOneCompactionContinuationGate = {
   resolvePausedCompaction: (result: {
     ok: boolean;
     compacted: boolean;
     reason?: string;
-    cause?: EasyCompactionRequestCause;
-  }) => EasyCompactionPausedResolution;
+    cause?: PlayerOneCompactionRequestCause;
+  }) => PlayerOneCompactionPausedResolution;
   consumeThresholdSuppression: () => boolean;
 };
 
-export const EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE = "Easy compaction is pending at the next pre-call safe seam";
+export const PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE = "Player One compaction is pending at the next pre-call safe seam";
 
-export function createEasyCompactionContinuationGate(): EasyCompactionContinuationGate {
+export function createPlayerOneCompactionContinuationGate(): PlayerOneCompactionContinuationGate {
   let thresholdSuppressionPending = false;
 
   return {
@@ -65,43 +65,43 @@ export function createEasyCompactionContinuationGate(): EasyCompactionContinuati
   };
 }
 
-export class EasyCompactionSafeSeamPause extends Error {
-  readonly request: EasyCompactionRequest;
+export class PlayerOneCompactionSafeSeamPause extends Error {
+  readonly request: PlayerOneCompactionRequest;
 
-  constructor(request: EasyCompactionRequest) {
-    super(EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE);
-    this.name = "EasyCompactionSafeSeamPause";
+  constructor(request: PlayerOneCompactionRequest) {
+    super(PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE);
+    this.name = "PlayerOneCompactionSafeSeamPause";
     this.request = request;
   }
 }
 
-export function pauseForPendingEasyCompaction(
-  scheduler: EasyCompactionScheduler | undefined,
-  onPause?: (pause: EasyCompactionSafeSeamPause) => void,
+export function pauseForPendingPlayerOneCompaction(
+  scheduler: PlayerOneCompactionScheduler | undefined,
+  onPause?: (pause: PlayerOneCompactionSafeSeamPause) => void,
 ): void {
   const request = scheduler?.getPendingRequest();
   if (request) {
-    const pause = new EasyCompactionSafeSeamPause(request);
+    const pause = new PlayerOneCompactionSafeSeamPause(request);
     onPause?.(pause);
     throw pause;
   }
 }
 
-export function isEasyCompactionSafeSeamPause(value: unknown): value is EasyCompactionSafeSeamPause {
-  return value instanceof EasyCompactionSafeSeamPause;
+export function isPlayerOneCompactionSafeSeamPause(value: unknown): value is PlayerOneCompactionSafeSeamPause {
+  return value instanceof PlayerOneCompactionSafeSeamPause;
 }
 
-export function createEasyCompactionScheduler(params: {
+export function createPlayerOneCompactionScheduler(params: {
   boundaries: CompactionBoundaries;
   enabled?: boolean;
   thresholdEnabled?: boolean;
-  onTrigger?: (request: EasyCompactionRequest) => void;
-}): EasyCompactionScheduler {
-  let pendingRequest: EasyCompactionRequest | undefined;
+  onTrigger?: (request: PlayerOneCompactionRequest) => void;
+}): PlayerOneCompactionScheduler {
+  let pendingRequest: PlayerOneCompactionRequest | undefined;
   const enabled = params.enabled !== false;
   const thresholdEnabled = params.thresholdEnabled === true;
 
-  const setPendingRequest = (request: EasyCompactionRequest): EasyCompactionRequest => {
+  const setPendingRequest = (request: PlayerOneCompactionRequest): PlayerOneCompactionRequest => {
     const wasPending = pendingRequest !== undefined;
     pendingRequest = request;
     if (!wasPending) {
@@ -143,7 +143,7 @@ export function createEasyCompactionScheduler(params: {
         return pendingRequest;
       }
       return setPendingRequest({
-        mechanism: "local_easy",
+        mechanism: "local_playerOne",
         cause: "estimated_threshold",
         projectedInputTokens: normalized,
         boundaries,
@@ -158,7 +158,7 @@ export function createEasyCompactionScheduler(params: {
         return pendingRequest;
       }
       return setPendingRequest({
-        mechanism: "local_easy",
+        mechanism: "local_playerOne",
         cause,
         boundaries,
       });

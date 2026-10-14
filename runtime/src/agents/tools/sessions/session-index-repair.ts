@@ -2,7 +2,7 @@
  * oc_session_index_repair, in-process repair for chat-catalogue sessionId drift.
  *
  * Why this exists:
- * - On k8s tenants `OPENCLAW_GATEWAY_URL` is the public ingress URL.
+ * - On k8s tenants `PLAYER_ONE_GATEWAY_LISTEN_URL` is the public ingress URL.
  *   The earlier WS-based recovery tools (`oc_sessions_recover_all` & co.)
  *   honoured that env var, so they tried to open a WebSocket through
  *   Cloudflare and failed at the 101 upgrade.
@@ -12,7 +12,7 @@
  *
  * What this tool does (and does NOT do):
  * - Reads the authoritative runtime session store in `sessions.db` via
- *   `loadSessionStore()` and the runtime-owned `session_index` in `easy.db`.
+ *   `loadSessionStore()` and the runtime-owned `session_index` in `1p.db`.
  * - Compares: rows where `session_index.sessionId` is empty/null BUT
  *   the runtime session store has a non-empty sessionId AND the JSONL exists on
  *   disk -- these are Class 3 drift entries that the lifecycle hook
@@ -44,7 +44,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { resolveEasyStateDir } from "../../../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../../../canon/paths.js";
 import {
   sessionIndexList,
   sessionIndexRepairSessionIds,
@@ -131,7 +131,7 @@ export function createSessionIndexRepairTool() {
     name: "oc_session_index_repair",
     label: "Repair session_index drift (in-process, dry-run by default)",
     description:
-      "Reconciles the runtime-owned chat catalogue in `easy.db` against the authoritative runtime session store in `sessions.db` for chats whose catalogue row has an empty sessionId. Runs in-process and is dry-run by default. It proposes a repair only when the runtime row has a non-empty sessionId and the matching JSONL is proven present. Authoritative absence is reported as already absent and left alone; a permission or I/O probe failure blocks apply. It never writes `sessions.db`, transcript JSONLs, the history paging index, or the legacy orchestration DB copy, and never inserts a new catalogue row. Caps at `maxFixes` (default 200, ceiling 5000).",
+      "Reconciles the runtime-owned chat catalogue in `1p.db` against the authoritative runtime session store in `sessions.db` for chats whose catalogue row has an empty sessionId. Runs in-process and is dry-run by default. It proposes a repair only when the runtime row has a non-empty sessionId and the matching JSONL is proven present. Authoritative absence is reported as already absent and left alone; a permission or I/O probe failure blocks apply. It never writes `sessions.db`, transcript JSONLs, the history paging index, or the legacy orchestration DB copy, and never inserts a new catalogue row. Caps at `maxFixes` (default 200, ceiling 5000).",
     parameters: {
       type: "object",
       properties: {
@@ -181,11 +181,11 @@ export function createSessionIndexRepairTool() {
         );
       }
 
-      const stateDir = resolveEasyStateDir();
+      const stateDir = resolvePlayerOneStateDir();
 
       // GUARD #1: global "session store appears empty" abort.
       // If the state dir resolved wrong (e.g. on k8s where the path bug fell
-      // back to ~/.openclaw instead of /data/state), loadSessionStore reads
+      // back to ~/.1p instead of /data/state), loadSessionStore reads
       // an empty/missing tree and returns {}. Without this guard the rest of
       // the tool would silently say "nothing to fix" -- which is technically
       // safe but misleading. Bail loudly instead so the operator can check
@@ -194,7 +194,7 @@ export function createSessionIndexRepairTool() {
       if (totalStoreEntries === 0) {
         return err(
           "sessions_store_empty",
-          `loadSessionStore() returned 0 entries for ${stateDir}/agents/*. Refusing to proceed -- this is the smell of a misconfigured state dir (e.g. on k8s the stateDir should be /data/state, not ~/.openclaw). Run again only after confirming the state dir actually holds session data.`,
+          `loadSessionStore() returned 0 entries for ${stateDir}/agents/*. Refusing to proceed -- this is the smell of a misconfigured state dir (e.g. on k8s the stateDir should be /data/state, not ~/.1p). Run again only after confirming the state dir actually holds session data.`,
         );
       }
 
@@ -206,7 +206,7 @@ export function createSessionIndexRepairTool() {
         } catch (e) {
           return err(
             "chat_catalogue_query_failed",
-            `Could not enumerate easy.db catalogue agents: ${e instanceof Error ? e.message : String(e)}`,
+            `Could not enumerate 1p.db catalogue agents: ${e instanceof Error ? e.message : String(e)}`,
           );
         }
         sweepAgents = Array.from(

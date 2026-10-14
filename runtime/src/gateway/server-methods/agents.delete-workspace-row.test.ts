@@ -14,8 +14,8 @@
 import fsSync from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { closeEasyDb } from "../../easy-db/database.js";
-import { closeOrchestrationDb, getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
+import { closeOrchestrationDb, getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { createProject, ensureEntityLinked, listProjectsForEntity } from "../../projects/store.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
 import { getAgentWorkspaceIdSync, getAgentWorkspacePathSync } from "../../workspaces/manager.js";
@@ -56,7 +56,7 @@ async function withBootedGatewayAndStore(run: (params: { root: string }) => Prom
       await run({ root });
     } finally {
       closeOrchestrationDb();
-      closeEasyDb();
+      closePlayerOneDb();
     }
   });
 }

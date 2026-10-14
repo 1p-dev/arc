@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 const writePatternFile = (basename: string, value: unknown) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-vitest-unit-config-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-vitest-unit-config-"));
   tempDirs.add(dir);
   const filePath = path.join(dir, basename);
   fs.writeFileSync(filePath, `${JSON.stringify(value)}\n`, "utf8");
@@ -40,7 +40,7 @@ describe("loadIncludePatternsFromEnv", () => {
 
     expect(
       loadIncludePatternsFromEnv({
-        OPENCLAW_VITEST_INCLUDE_FILE: filePath,
+        PLAYER_ONE_VITEST_INCLUDE_FILE: filePath,
       }),
     ).toEqual(["src/infra/update-runner.test.ts", "ui/src/ui/views/chat.test.ts"]);
   });
@@ -61,7 +61,7 @@ describe("loadExtraExcludePatternsFromEnv", () => {
 
     expect(
       loadExtraExcludePatternsFromEnv({
-        OPENCLAW_VITEST_EXTRA_EXCLUDE_FILE: filePath,
+        PLAYER_ONE_VITEST_EXTRA_EXCLUDE_FILE: filePath,
       }),
     ).toEqual(["src/infra/update-runner.test.ts", "ui/src/ui/views/chat.test.ts"]);
   });
@@ -73,7 +73,7 @@ describe("loadExtraExcludePatternsFromEnv", () => {
 
     expect(() =>
       loadExtraExcludePatternsFromEnv({
-        OPENCLAW_VITEST_EXTRA_EXCLUDE_FILE: filePath,
+        PLAYER_ONE_VITEST_EXTRA_EXCLUDE_FILE: filePath,
       }),
     ).toThrow(/JSON array/u);
   });
@@ -90,10 +90,10 @@ describe("unit vitest config", () => {
   });
 
   it.each([
-    { OPENCLAW_TEST_NO_ISOLATE: "1" },
-    { OPENCLAW_TEST_NO_ISOLATE: "true" },
-    { OPENCLAW_TEST_ISOLATE: "0" },
-    { OPENCLAW_TEST_ISOLATE: "false" },
+    { PLAYER_ONE_TEST_NO_ISOLATE: "1" },
+    { PLAYER_ONE_TEST_NO_ISOLATE: "true" },
+    { PLAYER_ONE_TEST_ISOLATE: "0" },
+    { PLAYER_ONE_TEST_ISOLATE: "false" },
   ])("opts out of isolation for %o", (env) => {
     expect(createUnitVitestConfig(env).test?.isolate).toBe(false);
   });

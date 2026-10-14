@@ -1,14 +1,14 @@
 import type { App } from "@slack/bolt";
-import { formatAllowlistMatchMeta } from "easy/plugin-sdk/allow-from";
-import type { EasyConfig, SlackReactionNotificationMode } from "easy/plugin-sdk/config-runtime";
-import { resolveSessionKey, type SessionScope } from "easy/plugin-sdk/config-runtime";
-import type { DmPolicy, GroupPolicy } from "easy/plugin-sdk/config-runtime";
-import { createDedupeCache } from "easy/plugin-sdk/infra-runtime";
-import type { HistoryEntry } from "easy/plugin-sdk/reply-history";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { getChildLogger } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import { formatAllowlistMatchMeta } from "player-one/plugin-sdk/allow-from";
+import type { PlayerOneConfig, SlackReactionNotificationMode } from "player-one/plugin-sdk/config-runtime";
+import { resolveSessionKey, type SessionScope } from "player-one/plugin-sdk/config-runtime";
+import type { DmPolicy, GroupPolicy } from "player-one/plugin-sdk/config-runtime";
+import { createDedupeCache } from "player-one/plugin-sdk/infra-runtime";
+import type { HistoryEntry } from "player-one/plugin-sdk/reply-history";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { getChildLogger } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import type { SlackMessageEvent } from "../types.js";
 import { normalizeAllowList, normalizeAllowListLower, normalizeSlackSlug } from "./allow-list.js";
 import type { SlackChannelConfigEntries } from "./channel-config.js";
@@ -19,7 +19,7 @@ import { isSlackChannelAllowedByPolicy } from "./policy.js";
 export { inferSlackChannelType, normalizeSlackChannelType } from "./channel-type.js";
 
 export type SlackMonitorContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   botToken: string;
   app: App;
@@ -50,7 +50,7 @@ export type SlackMonitorContext = {
   replyToMode: "off" | "first" | "all";
   threadHistoryScope: "thread" | "channel";
   threadInheritParent: boolean;
-  slashCommand: Required<import("easy/plugin-sdk/config-runtime").SlackSlashCommandConfig>;
+  slashCommand: Required<import("player-one/plugin-sdk/config-runtime").SlackSlashCommandConfig>;
   textLimit: number;
   ackReactionScope: string;
   typingReaction: string;
@@ -81,7 +81,7 @@ export type SlackMonitorContext = {
 };
 
 export function createSlackMonitorContext(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   botToken: string;
   app: App;

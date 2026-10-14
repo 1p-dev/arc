@@ -15,11 +15,11 @@
 import * as fs from "fs";
 import * as fsp from "fs/promises";
 import * as path from "path";
-import { resolveEasyStateDir } from "../../../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../../../canon/paths.js";
 import { validateDefinition, type DynamicToolDefinition } from "./schema.js";
 
 function rootDir(): string {
-  return path.join(resolveEasyStateDir(), "dynamic-tools");
+  return path.join(resolvePlayerOneStateDir(), "dynamic-tools");
 }
 
 function toolDir(name: string): string {

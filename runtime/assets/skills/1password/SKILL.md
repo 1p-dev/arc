@@ -6,7 +6,7 @@ tags: [1password, secrets, credentials, vault, op, passwords, tokens]
 homepage: https://developer.1password.com/docs/cli/get-started/
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "🔐",
         "requires": { "bins": ["op"] },
@@ -43,7 +43,7 @@ Follow the official CLI get-started steps. Don't guess install commands.
 6. Verify access inside tmux: `op whoami`.
 7. If multiple accounts: use `--account` or `OP_ACCOUNT`.
 
-Agents may list vaults and non-secret item metadata, but must not run `op read`, `op run`, `op inject`, export an item value, or write it to a file. To use a credential, ask the operator to capture it directly into Player One vault, or configure 1Password as a trusted runtime-side external adapter. Then use the native reference through a trusted integration or `easy-vault` as described by `vault-use`.
+Agents may list vaults and non-secret item metadata, but must not run `op read`, `op run`, `op inject`, export an item value, or write it to a file. To use a credential, ask the operator to capture it directly into Player One vault, or configure 1Password as a trusted runtime-side external adapter. Then use the native reference through a trusted integration or `player-one-vault` as described by `vault-use`.
 
 ## REQUIRED tmux session (T-Max)
 
@@ -52,9 +52,9 @@ The shell tool uses a fresh TTY per command. To avoid re-prompts and failures, a
 Example (see `tmux` skill for socket conventions, do not reuse old session names):
 
 ```bash
-SOCKET_DIR="${EASY_TMUX_SOCKET_DIR:-${TMPDIR:-/tmp}/openclaw-tmux-sockets}"
+SOCKET_DIR="${PLAYER_ONE_TMUX_SOCKET_DIR:-${TMPDIR:-/tmp}/player-one-tmux-sockets}"
 mkdir -p "$SOCKET_DIR"
-SOCKET="$SOCKET_DIR/openclaw-op.sock"
+SOCKET="$SOCKET_DIR/player-one-op.sock"
 SESSION="op-auth-$(date +%Y%m%d-%H%M%S)"
 
 tmux -S "$SOCKET" new -d -s "$SESSION" -n shell

@@ -22,12 +22,12 @@ import {
   type CommandArgDefinition,
   type CommandArgValues,
   type CommandArgs,
-} from "easy/plugin-sdk/command-auth";
-import type { EasyConfig, loadConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
-import type { ResolvedAgentRoute } from "easy/plugin-sdk/routing";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { chunkItems, withTimeout } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/command-auth";
+import type { PlayerOneConfig, loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveStorePath, SessionStore } from "player-one/plugin-sdk/config-runtime";
+import type { ResolvedAgentRoute } from "player-one/plugin-sdk/routing";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { chunkItems, withTimeout } from "player-one/plugin-sdk/text-runtime";
 import { normalizeDiscordSlug } from "./allow-list.js";
 import { resolveDiscordChannelInfo } from "./message-utils.js";
 import {
@@ -49,7 +49,7 @@ import { resolveDiscordBoundConversationRoute } from "./route-resolution.js";
 import type { ThreadBindingManager } from "./thread-bindings.js";
 import { resolveDiscordThreadParentInfo } from "./threading.js";
 
-type DiscordConfig = NonNullable<EasyConfig["channels"]>["discord"];
+type DiscordConfig = NonNullable<PlayerOneConfig["channels"]>["discord"];
 
 const DISCORD_COMMAND_ARG_CUSTOM_ID_KEY = "cmdarg";
 

@@ -81,11 +81,11 @@ describe("tool display details", () => {
     const detail = formatToolDetail(
       resolveToolDisplay({
         name: "web_search",
-        args: { query: "OpenClaw docs", count: 3 },
+        args: { query: "Player One docs", count: 3 },
       }),
     );
 
-    expect(detail).toBe('for "OpenClaw docs" (top 3)');
+    expect(detail).toBe('for "Player One docs" (top 3)');
   });
 
   it("summarizes exec commands with context", () => {
@@ -93,14 +93,14 @@ describe("tool display details", () => {
       resolveToolDisplay({
         name: "exec",
         args: {
-          command: "set -euo pipefail\ngit -C /Users/adityasingh/.openclaw/workspace status --short | head -n 3",
-          workdir: "/Users/adityasingh/.openclaw/workspace",
+          command: "set -euo pipefail\ngit -C /Users/adityasingh/.1p/workspace status --short | head -n 3",
+          workdir: "/Users/adityasingh/.1p/workspace",
         },
       }),
     );
 
     expect(detail).toContain("check git status -> show first 3 lines");
-    expect(detail).toContain(".openclaw/workspace)");
+    expect(detail).toContain(".1p/workspace)");
   });
 
   it("moves cd path to context suffix and appends raw command", () => {
@@ -262,7 +262,7 @@ describe("tool display details", () => {
         name: "exec",
         args: {
           command: "python3 <<PY\nprint('x')\nPY",
-          workdir: "/Users/adityasingh/.openclaw/workspace",
+          workdir: "/Users/adityasingh/.1p/workspace",
         },
       }),
     );
@@ -271,7 +271,7 @@ describe("tool display details", () => {
         name: "exec",
         args: {
           command: "node --check /tmp/test.js",
-          workdir: "/Users/adityasingh/.openclaw/workspace",
+          workdir: "/Users/adityasingh/.1p/workspace",
         },
       }),
     );
@@ -280,7 +280,7 @@ describe("tool display details", () => {
         name: "exec",
         args: {
           command: "node -c /tmp/test.js",
-          workdir: "/Users/adityasingh/.openclaw/workspace",
+          workdir: "/Users/adityasingh/.1p/workspace",
         },
       }),
     );

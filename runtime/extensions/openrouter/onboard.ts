@@ -1,9 +1,9 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
 import {
   applyAgentDefaultModelPrimary,
   withAgentModelAliases,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-onboard";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 import { OPENROUTER_PROVIDER_ID } from "./provider-catalog.js";
 
 /** `openrouter/<id>` of OpenRouter's recommended catalogue row, read when onboarding runs; undefined seeds no model. */
@@ -16,7 +16,7 @@ export function openrouterDefaultModelRef(): string | undefined {
  * alias the operator gave it. The catalogue is OpenRouter's model source, so
  * no model rows are written.
  */
-export function applyOpenrouterProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyOpenrouterProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const modelRef = openrouterDefaultModelRef();
   if (!modelRef) {
     return cfg;
@@ -34,7 +34,7 @@ export function applyOpenrouterProviderConfig(cfg: EasyConfig): EasyConfig {
 }
 
 /** The allowlist entry, with OpenRouter's recommended model as the default. */
-export function applyOpenrouterConfig(cfg: EasyConfig): EasyConfig {
+export function applyOpenrouterConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const modelRef = openrouterDefaultModelRef();
   const next = applyOpenrouterProviderConfig(cfg);
   return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;

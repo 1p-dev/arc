@@ -1,6 +1,6 @@
-import { transcribeFirstAudio as transcribeFirstAudioImpl } from "easy/plugin-sdk/media-runtime";
+import { transcribeFirstAudio as transcribeFirstAudioImpl } from "player-one/plugin-sdk/media-runtime";
 
-type TranscribeFirstAudio = typeof import("easy/plugin-sdk/media-runtime").transcribeFirstAudio;
+type TranscribeFirstAudio = typeof import("player-one/plugin-sdk/media-runtime").transcribeFirstAudio;
 
 export async function transcribeFirstAudio(
   ...args: Parameters<TranscribeFirstAudio>

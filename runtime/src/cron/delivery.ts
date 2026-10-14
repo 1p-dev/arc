@@ -1,7 +1,7 @@
 import type { CliDeps } from "../cli/deps.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import type { CronFailureDestinationConfig } from "../config/types.cron.js";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { resolveAgentOutboundIdentity } from "../infra/outbound/identity.js";
@@ -237,7 +237,7 @@ function cronDeliveryLogger(): ServiceLogger {
 
 export async function sendFailureNotificationAnnounce(
   deps: CliDeps,
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   agentId: string,
   jobId: string,
   target: { channel?: string; to?: string; accountId?: string },

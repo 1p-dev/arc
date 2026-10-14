@@ -16,20 +16,20 @@ function createAgentRuntime(payloads: Array<Record<string, unknown>>) {
       const model = fixtureModel("api-flagship");
       return { provider: model.provider, model: model.id };
     },
-    resolveAgentDir: () => "/tmp/openclaw/agents/main",
-    resolveAgentWorkspaceDir: () => "/tmp/openclaw/workspace/main",
+    resolveAgentDir: () => "/tmp/player-one/agents/main",
+    resolveAgentWorkspaceDir: () => "/tmp/player-one/workspace/main",
     resolveAgentIdentity: () => ({ name: "tester" }),
     resolveThinkingDefault: () => "off",
     resolveAgentTimeoutMs: () => 30_000,
     ensureAgentWorkspace: async () => {},
     runEmbeddedPiAgent,
     session: {
-      resolveStorePath: () => "/tmp/openclaw/sessions.json",
+      resolveStorePath: () => "/tmp/player-one/sessions.json",
       loadSessionStore: () => ({}),
       saveSessionStore: async () => {},
       getSessionEntry: () => undefined,
       upsertSessionStoreEntry: async ({ entry }: { entry: unknown }) => entry,
-      resolveSessionFilePath: () => "/tmp/openclaw/sessions/session.jsonl",
+      resolveSessionFilePath: () => "/tmp/player-one/sessions/session.jsonl",
     },
   } as unknown as CoreAgentDeps;
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { LintResult } from "../lib/types.js";
 

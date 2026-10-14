@@ -34,7 +34,7 @@
  *   - `src/knowledge/context-source-resolver.ts`: the decision itself.
  *   - `src/context-sources/store.ts`: the data access. Every
  *     `project_fold_sources` statement in the tree belongs here.
- *   - `src/easy-db/schema.ts`: the table's own DDL, backfills and migrations.
+ *   - `src/player-one-db/schema.ts`: the table's own DDL, backfills and migrations.
  *
  * Anything else is marked at the site with a reason:
  *
@@ -65,7 +65,7 @@ const ALLOWED_FILES = new Set([
   "src/context-sources/store.ts",
 
   // -- The table's DDL, its indexes, its backfills and its migrations.
-  "src/easy-db/schema.ts",
+  "src/player-one-db/schema.ts",
 ]);
 
 const INLINE_ALLOW = /search-scope-allow:\s*\S/;

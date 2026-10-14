@@ -2,7 +2,7 @@
 name: cos-briefs
 parent: cos-core
 description: "Write the brief or decision memo that lets someone execute or decide without you in the room — one objective, one owner, the success bar and the ask made explicit."
-metadata: {"easy": {"emoji": "📋", "always": false}}
+metadata: {"player-one": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

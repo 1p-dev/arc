@@ -52,5 +52,5 @@ export function deriveA2aSubjectId(subject: A2aLocalSubject): string | undefined
   }
   // A display fact: a key that cannot be derived costs the other side a
   // stable key for this speaker, never the message.
-  return a2aInstanceHmac("easy.a2a.subject", subjectInput(subject));
+  return a2aInstanceHmac("player-one.a2a.subject", subjectInput(subject));
 }

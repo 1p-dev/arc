@@ -13,15 +13,15 @@ function readState(): Record<string, unknown> {
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "preload-skills-"));
-  savedStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
+  savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
 });
 
 afterEach(() => {
   if (savedStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = savedStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
   }
   fs.rmSync(stateDir, { recursive: true, force: true });
 });

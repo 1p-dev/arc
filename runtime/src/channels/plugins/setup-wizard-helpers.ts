@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { DmPolicy, GroupPolicy } from "../../config/types.js";
 import type { SecretInput } from "../../config/types.secrets.js";
 import { resolveSecretInputModeForEnvSelection } from "../../plugins/provider-auth-mode.js";
@@ -156,7 +156,7 @@ export function createStandardChannelSetupStatus(params: {
   unconfiguredScore?: number;
   includeStatusLine?: boolean;
   resolveConfigured: ChannelSetupWizardStatus["resolveConfigured"];
-  resolveExtraStatusLines?: (params: { cfg: EasyConfig; configured: boolean }) => string[] | Promise<string[]>;
+  resolveExtraStatusLines?: (params: { cfg: PlayerOneConfig; configured: boolean }) => string[] | Promise<string[]>;
 }): ChannelSetupWizardStatus {
   const status: ChannelSetupWizardStatus = {
     configuredLabel: params.configuredLabel,
@@ -186,12 +186,12 @@ export function resolveSetupAccountId(params: { accountId?: string; defaultAccou
 }
 
 export async function resolveAccountIdForConfigure(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: WizardPrompter;
   label: string;
   accountOverride?: string;
   shouldPromptAccountIds: boolean;
-  listAccountIds: (cfg: EasyConfig) => string[];
+  listAccountIds: (cfg: PlayerOneConfig) => string[];
   defaultAccountId: string;
 }): Promise<string> {
   const override = params.accountOverride?.trim();
@@ -210,11 +210,11 @@ export async function resolveAccountIdForConfigure(params: {
 }
 
 export function setAccountAllowFromForChannel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: "imessage" | "signal";
   accountId: string;
   allowFrom: string[];
-}): EasyConfig {
+}): PlayerOneConfig {
   const { cfg, channel, accountId, allowFrom } = params;
   return patchConfigForScopedAccount({
     cfg,
@@ -226,12 +226,12 @@ export function setAccountAllowFromForChannel(params: {
 }
 
 export function patchTopLevelChannelConfigSection(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   enabled?: boolean;
   clearFields?: string[];
   patch: Record<string, unknown>;
-}): EasyConfig {
+}): PlayerOneConfig {
   const channelConfig = {
     ...(params.cfg.channels?.[params.channel] as Record<string, unknown> | undefined),
   };
@@ -252,13 +252,13 @@ export function patchTopLevelChannelConfigSection(params: {
 }
 
 export function patchNestedChannelConfigSection(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   section: string;
   enabled?: boolean;
   clearFields?: string[];
   patch: Record<string, unknown>;
-}): EasyConfig {
+}): PlayerOneConfig {
   const channelConfig = {
     ...(params.cfg.channels?.[params.channel] as Record<string, unknown> | undefined),
   };
@@ -285,11 +285,11 @@ export function patchNestedChannelConfigSection(params: {
 }
 
 export function setTopLevelChannelAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   allowFrom: string[];
   enabled?: boolean;
-}): EasyConfig {
+}): PlayerOneConfig {
   return patchTopLevelChannelConfigSection({
     cfg: params.cfg,
     channel: params.channel,
@@ -299,12 +299,12 @@ export function setTopLevelChannelAllowFrom(params: {
 }
 
 export function setNestedChannelAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   section: string;
   allowFrom: string[];
   enabled?: boolean;
-}): EasyConfig {
+}): PlayerOneConfig {
   return patchNestedChannelConfigSection({
     cfg: params.cfg,
     channel: params.channel,
@@ -315,11 +315,11 @@ export function setNestedChannelAllowFrom(params: {
 }
 
 export function setTopLevelChannelDmPolicyWithAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   dmPolicy: DmPolicy;
-  getAllowFrom?: (cfg: EasyConfig) => Array<string | number> | undefined;
-}): EasyConfig {
+  getAllowFrom?: (cfg: PlayerOneConfig) => Array<string | number> | undefined;
+}): PlayerOneConfig {
   const channelConfig = (params.cfg.channels?.[params.channel] as Record<string, unknown> | undefined) ?? {};
   const existingAllowFrom =
     params.getAllowFrom?.(params.cfg) ?? (channelConfig.allowFrom as Array<string | number> | undefined) ?? undefined;
@@ -335,13 +335,13 @@ export function setTopLevelChannelDmPolicyWithAllowFrom(params: {
 }
 
 export function setNestedChannelDmPolicyWithAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   section: string;
   dmPolicy: DmPolicy;
-  getAllowFrom?: (cfg: EasyConfig) => Array<string | number> | undefined;
+  getAllowFrom?: (cfg: PlayerOneConfig) => Array<string | number> | undefined;
   enabled?: boolean;
-}): EasyConfig {
+}): PlayerOneConfig {
   const channelConfig = (params.cfg.channels?.[params.channel] as Record<string, unknown> | undefined) ?? {};
   const sectionConfig = (channelConfig[params.section] as Record<string, unknown> | undefined) ?? {};
   const existingAllowFrom =
@@ -360,11 +360,11 @@ export function setNestedChannelDmPolicyWithAllowFrom(params: {
 }
 
 export function setTopLevelChannelGroupPolicy(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   groupPolicy: GroupPolicy;
   enabled?: boolean;
-}): EasyConfig {
+}): PlayerOneConfig {
   return patchTopLevelChannelConfigSection({
     cfg: params.cfg,
     channel: params.channel,
@@ -378,9 +378,9 @@ export function createTopLevelChannelDmPolicy(params: {
   channel: string;
   policyKey: string;
   allowFromKey: string;
-  getCurrent: (cfg: EasyConfig) => DmPolicy;
+  getCurrent: (cfg: PlayerOneConfig) => DmPolicy;
   promptAllowFrom?: ChannelSetupDmPolicy["promptAllowFrom"];
-  getAllowFrom?: (cfg: EasyConfig) => Array<string | number> | undefined;
+  getAllowFrom?: (cfg: PlayerOneConfig) => Array<string | number> | undefined;
 }): ChannelSetupDmPolicy {
   const setPolicy = createTopLevelChannelDmPolicySetter({
     channel: params.channel,
@@ -403,9 +403,9 @@ export function createNestedChannelDmPolicy(params: {
   section: string;
   policyKey: string;
   allowFromKey: string;
-  getCurrent: (cfg: EasyConfig) => DmPolicy;
+  getCurrent: (cfg: PlayerOneConfig) => DmPolicy;
   promptAllowFrom?: ChannelSetupDmPolicy["promptAllowFrom"];
-  getAllowFrom?: (cfg: EasyConfig) => Array<string | number> | undefined;
+  getAllowFrom?: (cfg: PlayerOneConfig) => Array<string | number> | undefined;
   enabled?: boolean;
 }): ChannelSetupDmPolicy {
   const setPolicy = createNestedChannelDmPolicySetter({
@@ -427,8 +427,8 @@ export function createNestedChannelDmPolicy(params: {
 
 export function createTopLevelChannelDmPolicySetter(params: {
   channel: string;
-  getAllowFrom?: (cfg: EasyConfig) => Array<string | number> | undefined;
-}): (cfg: EasyConfig, dmPolicy: DmPolicy) => EasyConfig {
+  getAllowFrom?: (cfg: PlayerOneConfig) => Array<string | number> | undefined;
+}): (cfg: PlayerOneConfig, dmPolicy: DmPolicy) => PlayerOneConfig {
   return (cfg, dmPolicy) =>
     setTopLevelChannelDmPolicyWithAllowFrom({
       cfg,
@@ -441,9 +441,9 @@ export function createTopLevelChannelDmPolicySetter(params: {
 export function createNestedChannelDmPolicySetter(params: {
   channel: string;
   section: string;
-  getAllowFrom?: (cfg: EasyConfig) => Array<string | number> | undefined;
+  getAllowFrom?: (cfg: PlayerOneConfig) => Array<string | number> | undefined;
   enabled?: boolean;
-}): (cfg: EasyConfig, dmPolicy: DmPolicy) => EasyConfig {
+}): (cfg: PlayerOneConfig, dmPolicy: DmPolicy) => PlayerOneConfig {
   return (cfg, dmPolicy) =>
     setNestedChannelDmPolicyWithAllowFrom({
       cfg,
@@ -458,7 +458,7 @@ export function createNestedChannelDmPolicySetter(params: {
 export function createTopLevelChannelAllowFromSetter(params: {
   channel: string;
   enabled?: boolean;
-}): (cfg: EasyConfig, allowFrom: string[]) => EasyConfig {
+}): (cfg: PlayerOneConfig, allowFrom: string[]) => PlayerOneConfig {
   return (cfg, allowFrom) =>
     setTopLevelChannelAllowFrom({
       cfg,
@@ -472,7 +472,7 @@ export function createNestedChannelAllowFromSetter(params: {
   channel: string;
   section: string;
   enabled?: boolean;
-}): (cfg: EasyConfig, allowFrom: string[]) => EasyConfig {
+}): (cfg: PlayerOneConfig, allowFrom: string[]) => PlayerOneConfig {
   return (cfg, allowFrom) =>
     setNestedChannelAllowFrom({
       cfg,
@@ -486,7 +486,7 @@ export function createNestedChannelAllowFromSetter(params: {
 export function createTopLevelChannelGroupPolicySetter(params: {
   channel: string;
   enabled?: boolean;
-}): (cfg: EasyConfig, groupPolicy: "open" | "allowlist" | "disabled") => EasyConfig {
+}): (cfg: PlayerOneConfig, groupPolicy: "open" | "allowlist" | "disabled") => PlayerOneConfig {
   return (cfg, groupPolicy) =>
     setTopLevelChannelGroupPolicy({
       cfg,
@@ -497,10 +497,10 @@ export function createTopLevelChannelGroupPolicySetter(params: {
 }
 
 export function setChannelDmPolicyWithAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: "imessage" | "signal" | "telegram";
   dmPolicy: DmPolicy;
-}): EasyConfig {
+}): PlayerOneConfig {
   const { cfg, channel, dmPolicy } = params;
   const allowFrom = dmPolicy === "open" ? addWildcardAllowFrom(cfg.channels?.[channel]?.allowFrom) : undefined;
   return {
@@ -517,10 +517,10 @@ export function setChannelDmPolicyWithAllowFrom(params: {
 }
 
 export function setLegacyChannelDmPolicyWithAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: LegacyDmChannel;
   dmPolicy: DmPolicy;
-}): EasyConfig {
+}): PlayerOneConfig {
   const channelConfig = (params.cfg.channels?.[params.channel] as
     | {
         allowFrom?: Array<string | number>;
@@ -543,10 +543,10 @@ export function setLegacyChannelDmPolicyWithAllowFrom(params: {
 }
 
 export function setLegacyChannelAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: LegacyDmChannel;
   allowFrom: string[];
-}): EasyConfig {
+}): PlayerOneConfig {
   return patchLegacyDmChannelConfig({
     cfg: params.cfg,
     channel: params.channel,
@@ -555,11 +555,11 @@ export function setLegacyChannelAllowFrom(params: {
 }
 
 export function setAccountGroupPolicyForChannel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: "discord" | "slack";
   accountId: string;
   groupPolicy: GroupPolicy;
-}): EasyConfig {
+}): PlayerOneConfig {
   return patchChannelConfigForAccount({
     cfg: params.cfg,
     channel: params.channel,
@@ -569,11 +569,11 @@ export function setAccountGroupPolicyForChannel(params: {
 }
 
 export function setAccountDmAllowFromForChannel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: "discord" | "slack";
   accountId: string;
   allowFrom: string[];
-}): EasyConfig {
+}): PlayerOneConfig {
   return patchChannelConfigForAccount({
     cfg: params.cfg,
     channel: params.channel,
@@ -687,7 +687,7 @@ export function createAccountScopedGroupAccessSection<TResolved>(params: {
   updatePrompt: NonNullable<ChannelSetupWizard["groupAccess"]>["updatePrompt"];
   resolveAllowlist?: NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>;
   fallbackResolved: (entries: string[]) => TResolved;
-  applyAllowlist: (params: { cfg: EasyConfig; accountId: string; resolved: TResolved }) => EasyConfig;
+  applyAllowlist: (params: { cfg: PlayerOneConfig; accountId: string; resolved: TResolved }) => PlayerOneConfig;
 }): NonNullable<ChannelSetupWizard["groupAccess"]> {
   return {
     label: params.label,
@@ -737,10 +737,10 @@ type AccountScopedChannel = "bluebubbles" | "discord" | "imessage" | "line" | "s
 type LegacyDmChannel = "discord" | "slack";
 
 export function patchLegacyDmChannelConfig(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: LegacyDmChannel;
   patch: Record<string, unknown>;
-}): EasyConfig {
+}): PlayerOneConfig {
   const { cfg, channel, patch } = params;
   const channelConfig = (cfg.channels?.[channel] as Record<string, unknown> | undefined) ?? {};
   const dmConfig = (channelConfig.dm as Record<string, unknown> | undefined) ?? {};
@@ -760,7 +760,7 @@ export function patchLegacyDmChannelConfig(params: {
   };
 }
 
-export function setSetupChannelEnabled(cfg: EasyConfig, channel: string, enabled: boolean): EasyConfig {
+export function setSetupChannelEnabled(cfg: PlayerOneConfig, channel: string, enabled: boolean): PlayerOneConfig {
   const channelConfig = (cfg.channels?.[channel] as Record<string, unknown> | undefined) ?? {};
   return {
     ...cfg,
@@ -775,12 +775,12 @@ export function setSetupChannelEnabled(cfg: EasyConfig, channel: string, enabled
 }
 
 function patchConfigForScopedAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: AccountScopedChannel;
   accountId: string;
   patch: Record<string, unknown>;
   ensureEnabled: boolean;
-}): EasyConfig {
+}): PlayerOneConfig {
   const { cfg, channel, accountId, patch, ensureEnabled } = params;
   const seededCfg =
     accountId === DEFAULT_ACCOUNT_ID
@@ -800,11 +800,11 @@ function patchConfigForScopedAccount(params: {
 }
 
 export function patchChannelConfigForAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: AccountScopedChannel;
   accountId: string;
   patch: Record<string, unknown>;
-}): EasyConfig {
+}): PlayerOneConfig {
   return patchConfigForScopedAccount({
     ...params,
     ensureEnabled: true,
@@ -812,7 +812,7 @@ export function patchChannelConfigForAccount(params: {
 }
 
 export function applySingleTokenPromptResult(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: "discord" | "telegram";
   accountId: string;
   tokenPatchKey: "token" | "botToken";
@@ -820,7 +820,7 @@ export function applySingleTokenPromptResult(params: {
     useEnv: boolean;
     token: SecretInput | null;
   };
-}): EasyConfig {
+}): PlayerOneConfig {
   let next = params.cfg;
   if (params.tokenResult.useEnv) {
     next = patchChannelConfigForAccount({
@@ -905,7 +905,7 @@ export type SingleChannelSecretInputPromptResult =
   | { action: "set"; value: SecretInput; resolvedValue: string };
 
 export async function runSingleChannelSecretStep(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: Pick<WizardPrompter, "confirm" | "text" | "select" | "note">;
   providerHint: string;
   credentialLabel: string;
@@ -919,10 +919,10 @@ export async function runSingleChannelSecretStep(params: {
   inputPrompt: string;
   preferredEnvVar?: string;
   onMissingConfigured?: () => Promise<void>;
-  applyUseEnv?: (cfg: EasyConfig) => EasyConfig | Promise<EasyConfig>;
-  applySet?: (cfg: EasyConfig, value: SecretInput, resolvedValue: string) => EasyConfig | Promise<EasyConfig>;
+  applyUseEnv?: (cfg: PlayerOneConfig) => PlayerOneConfig | Promise<PlayerOneConfig>;
+  applySet?: (cfg: PlayerOneConfig, value: SecretInput, resolvedValue: string) => PlayerOneConfig | Promise<PlayerOneConfig>;
 }): Promise<{
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   action: SingleChannelSecretInputPromptResult["action"];
   resolvedValue?: string;
 }> {
@@ -975,7 +975,7 @@ export async function runSingleChannelSecretStep(params: {
 }
 
 export async function promptSingleChannelSecretInput(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: Pick<WizardPrompter, "confirm" | "text" | "select" | "note">;
   providerHint: string;
   credentialLabel: string;
@@ -994,7 +994,7 @@ export async function promptSingleChannelSecretInput(params: {
     copy: {
       modeMessage: `How do you want to provide this ${params.credentialLabel}?`,
       plaintextLabel: `Enter ${params.credentialLabel}`,
-      plaintextHint: "Stores the credential directly in Easy config",
+      plaintextHint: "Stores the credential directly in Player One config",
       refLabel: "Use external secret provider",
       refHint: "Stores a reference to env or configured external secret providers",
     },
@@ -1037,8 +1037,8 @@ export async function promptSingleChannelSecretInput(params: {
     preferredEnvVar: params.preferredEnvVar,
     copy: {
       sourceMessage: `Where is this ${params.credentialLabel} stored?`,
-      envVarPlaceholder: params.preferredEnvVar ?? "OPENCLAW_SECRET",
-      envVarFormatError: 'Use an env var name like "OPENCLAW_SECRET" (uppercase letters, numbers, underscores).',
+      envVarPlaceholder: params.preferredEnvVar ?? "PLAYER_ONE_SECRET",
+      envVarFormatError: 'Use an env var name like "PLAYER_ONE_SECRET" (uppercase letters, numbers, underscores).',
       noProvidersMessage:
         "No file/exec secret providers are configured yet. Add one under secrets.providers, or select Environment variable.",
     },
@@ -1052,7 +1052,7 @@ export async function promptSingleChannelSecretInput(params: {
 
 type ParsedAllowFromResult = { entries: string[]; error?: string };
 
-export async function promptParsedAllowFromForAccount<TConfig extends EasyConfig>(params: {
+export async function promptParsedAllowFromForAccount<TConfig extends PlayerOneConfig>(params: {
   cfg: TConfig;
   accountId?: string;
   defaultAccountId: string;
@@ -1102,7 +1102,7 @@ export async function promptParsedAllowFromForAccount<TConfig extends EasyConfig
   });
 }
 
-export function createPromptParsedAllowFromForAccount<TConfig extends EasyConfig>(params: {
+export function createPromptParsedAllowFromForAccount<TConfig extends PlayerOneConfig>(params: {
   defaultAccountId: string | ((cfg: TConfig) => string);
   noteTitle?: string;
   noteLines?: string[];
@@ -1134,7 +1134,7 @@ export function createPromptParsedAllowFromForAccount<TConfig extends EasyConfig
 }
 
 export async function promptParsedAllowFromForScopedChannel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: "imessage" | "signal";
   accountId?: string;
   defaultAccountId: string;
@@ -1144,8 +1144,8 @@ export async function promptParsedAllowFromForScopedChannel(params: {
   message: string;
   placeholder: string;
   parseEntries: (raw: string) => ParsedAllowFromResult;
-  getExistingAllowFrom: (params: { cfg: EasyConfig; accountId: string }) => Array<string | number>;
-}): Promise<EasyConfig> {
+  getExistingAllowFrom: (params: { cfg: PlayerOneConfig; accountId: string }) => Array<string | number>;
+}): Promise<PlayerOneConfig> {
   return await promptParsedAllowFromForAccount({
     cfg: params.cfg,
     accountId: params.accountId,
@@ -1176,7 +1176,7 @@ export function createTopLevelChannelParsedAllowFromPrompt(params: {
   message: string;
   placeholder: string;
   parseEntries: (raw: string) => ParsedAllowFromResult;
-  getExistingAllowFrom?: (cfg: EasyConfig) => Array<string | number>;
+  getExistingAllowFrom?: (cfg: PlayerOneConfig) => Array<string | number>;
   mergeEntries?: (params: { existing: Array<string | number>; parsed: string[] }) => string[];
 }): NonNullable<ChannelSetupDmPolicy["promptAllowFrom"]> {
   const setAllowFrom = createTopLevelChannelAllowFromSetter({
@@ -1209,7 +1209,7 @@ export function createNestedChannelParsedAllowFromPrompt(params: {
   message: string;
   placeholder: string;
   parseEntries: (raw: string) => ParsedAllowFromResult;
-  getExistingAllowFrom?: (cfg: EasyConfig) => Array<string | number>;
+  getExistingAllowFrom?: (cfg: PlayerOneConfig) => Array<string | number>;
   mergeEntries?: (params: { existing: Array<string | number>; parsed: string[] }) => string[];
 }): NonNullable<ChannelSetupDmPolicy["promptAllowFrom"]> {
   const setAllowFrom = createNestedChannelAllowFromSetter({
@@ -1380,7 +1380,7 @@ export async function promptResolvedAllowFrom(params: {
 }
 
 export async function promptLegacyChannelAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: LegacyDmChannel;
   prompter: WizardPrompter;
   existing: Array<string | number>;
@@ -1392,7 +1392,7 @@ export async function promptLegacyChannelAllowFrom(params: {
   parseId: (value: string) => string | null;
   invalidWithoutTokenNote: string;
   resolveEntries: (params: { token: string; entries: string[] }) => Promise<AllowFromResolution[]>;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   await params.prompter.note(params.noteLines.join("\n"), params.noteTitle);
   const unique = await promptResolvedAllowFrom({
     prompter: params.prompter,
@@ -1414,13 +1414,13 @@ export async function promptLegacyChannelAllowFrom(params: {
 }
 
 export async function promptLegacyChannelAllowFromForAccount<TAccount>(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: LegacyDmChannel;
   prompter: WizardPrompter;
   accountId?: string;
   defaultAccountId: string;
-  resolveAccount: (cfg: EasyConfig, accountId: string) => TAccount;
-  resolveExisting: (account: TAccount, cfg: EasyConfig) => Array<string | number>;
+  resolveAccount: (cfg: PlayerOneConfig, accountId: string) => TAccount;
+  resolveExisting: (account: TAccount, cfg: PlayerOneConfig) => Array<string | number>;
   resolveToken: (account: TAccount) => string | null | undefined;
   noteTitle: string;
   noteLines: string[];
@@ -1429,7 +1429,7 @@ export async function promptLegacyChannelAllowFromForAccount<TAccount>(params: {
   parseId: (value: string) => string | null;
   invalidWithoutTokenNote: string;
   resolveEntries: (params: { token: string; entries: string[] }) => Promise<AllowFromResolution[]>;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   const accountId = resolveSetupAccountId({
     accountId: params.accountId,
     defaultAccountId: params.defaultAccountId,

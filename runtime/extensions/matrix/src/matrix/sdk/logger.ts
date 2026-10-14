@@ -1,6 +1,6 @@
 import { format } from "node:util";
-import { redactSensitiveText } from "easy/plugin-sdk/diagnostics-otel";
-import type { RuntimeLogger } from "easy/plugin-sdk/plugin-runtime";
+import { redactSensitiveText } from "player-one/plugin-sdk/diagnostics-otel";
+import type { RuntimeLogger } from "player-one/plugin-sdk/plugin-runtime";
 import { getMatrixRuntime } from "../../runtime.js";
 
 export type Logger = {

@@ -3,7 +3,7 @@ import { MODEL_CONTEXT_TOKEN_CACHE } from "../../agents/context-cache.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import { _routerInternals } from "../../agents/routing/router.js";
 import { CURATED } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { parseInlineDirectives } from "./directive-handling.js";
 import { persistInlineDirectives } from "./directive-handling.persist.js";
@@ -66,7 +66,7 @@ async function persistedContextTokens(params: {
   const cfg = {
     commands: { text: true },
     agents: { defaults },
-  } as unknown as EasyConfig;
+  } as unknown as PlayerOneConfig;
   const sessionEntry = {} as SessionEntry;
   const result = await persistInlineDirectives({
     directives: parseInlineDirectives("hello"),

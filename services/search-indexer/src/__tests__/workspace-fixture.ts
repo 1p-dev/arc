@@ -41,7 +41,7 @@ export function createWorkspaceFixture(): WorkspaceFixture {
   // with it.
   const configHome = path.join(root, "config-home");
   fs.mkdirSync(path.join(configHome, "skills"), { recursive: true });
-  const configPath = path.join(root, "openclaw.json");
+  const configPath = path.join(root, "1p.json");
   fs.writeFileSync(configPath, "{}");
 
   const workspaceRoot = path.join(root, "workspaces", "testing");
@@ -74,9 +74,9 @@ export function createWorkspaceFixture(): WorkspaceFixture {
     gatewayApiKeyFile: path.join(root, "history-read.token"),
     gatewayRequestTimeoutMs: 1_000,
     sessionPaceMs: 0,
-    easyConfigPath: configPath,
-    easyStateDir: stateDir,
-    easyConfigHome: configHome,
+    playerOneConfigPath: configPath,
+    playerOneStateDir: stateDir,
+    playerOneConfigHome: configHome,
     pluginDbPath,
     workspaceBasePath: path.join(root, "workspaces"),
     homeDir: path.join(root, "home"),

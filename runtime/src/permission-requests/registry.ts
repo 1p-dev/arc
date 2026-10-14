@@ -109,7 +109,7 @@ type State = {
 };
 
 /** On `globalThis`: the plugin loader may evaluate this module twice, and both copies must share one set of requests. */
-const state = resolveGlobalSingleton<State>(Symbol.for("easy.permission-requests.state"), () => ({
+const state = resolveGlobalSingleton<State>(Symbol.for("player-one.permission-requests.state"), () => ({
   records: new Map(),
   timers: new Map(),
   applying: new Set(),

@@ -2,4 +2,4 @@
 // Keep this list additive and scoped to symbols used under extensions/open-prose.
 
 export { definePluginEntry } from "./plugin-entry.js";
-export type { EasyPluginApi } from "../plugins/types.js";
+export type { PlayerOnePluginApi } from "../plugins/types.js";

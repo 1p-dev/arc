@@ -1,10 +1,10 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { EasyPluginCommandDefinition, PluginCommandContext } from "easy/plugin-sdk/core";
+import type { PlayerOnePluginCommandDefinition, PluginCommandContext } from "player-one/plugin-sdk/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestPluginApi } from "../../test/helpers/extensions/plugin-api.js";
-import type { EasyPluginApi } from "./api.js";
+import type { PlayerOnePluginApi } from "./api.js";
 
 const pluginApiMocks = vi.hoisted(() => ({
   clearDeviceBootstrapTokens: vi.fn(async () => ({ removed: 2 })),
@@ -14,9 +14,9 @@ const pluginApiMocks = vi.hoisted(() => ({
   })),
   revokeDeviceBootstrapToken: vi.fn(async () => ({ removed: true })),
   renderQrPngBase64: vi.fn(async () => "ZmFrZXBuZw=="),
-  resolvePreferredEasyTmpDir: vi.fn(() => path.join(os.tmpdir(), "openclaw-device-pair-tests")),
+  resolvePreferredPlayerOneTmpDir: vi.fn(() => path.join(os.tmpdir(), "player-one-device-pair-tests")),
   createManagedTempDir: vi.fn(async (prefix: string) => {
-    const root = path.join(os.tmpdir(), "openclaw-device-pair-tests");
+    const root = path.join(os.tmpdir(), "player-one-device-pair-tests");
     await fs.mkdir(root, { recursive: true });
     return await fs.mkdtemp(path.join(root, `${prefix}-`));
   }),
@@ -36,7 +36,7 @@ vi.mock("./api.js", () => {
     listDevicePairing: vi.fn(async () => ({ pending: [] })),
     renderQrPngBase64: pluginApiMocks.renderQrPngBase64,
     revokeDeviceBootstrapToken: pluginApiMocks.revokeDeviceBootstrapToken,
-    resolvePreferredEasyTmpDir: pluginApiMocks.resolvePreferredEasyTmpDir,
+    resolvePreferredPlayerOneTmpDir: pluginApiMocks.resolvePreferredPlayerOneTmpDir,
     resolveGatewayBindUrl: vi.fn(),
     resolveTailnetHostWithRunner: vi.fn(),
     runPluginCommandWithTimeout: vi.fn(),
@@ -54,10 +54,10 @@ import { approveDevicePairing, listDevicePairing } from "./api.js";
 import registerDevicePair from "./index.js";
 
 function createApi(params?: {
-  runtime?: EasyPluginApi["runtime"];
+  runtime?: PlayerOnePluginApi["runtime"];
   pluginConfig?: Record<string, unknown>;
-  registerCommand?: (command: EasyPluginCommandDefinition) => void;
-}): EasyPluginApi {
+  registerCommand?: (command: PlayerOnePluginCommandDefinition) => void;
+}): PlayerOnePluginApi {
   return createTestPluginApi({
     id: "device-pair",
     name: "device-pair",
@@ -74,16 +74,16 @@ function createApi(params?: {
       publicUrl: "ws://51.79.175.165:18789",
       ...(params?.pluginConfig ?? {}),
     },
-    runtime: (params?.runtime ?? {}) as EasyPluginApi["runtime"],
+    runtime: (params?.runtime ?? {}) as PlayerOnePluginApi["runtime"],
     registerCommand: params?.registerCommand,
-  }) as EasyPluginApi;
+  }) as PlayerOnePluginApi;
 }
 
 function registerPairCommand(params?: {
-  runtime?: EasyPluginApi["runtime"];
+  runtime?: PlayerOnePluginApi["runtime"];
   pluginConfig?: Record<string, unknown>;
-}): EasyPluginCommandDefinition {
-  let command: EasyPluginCommandDefinition | undefined;
+}): PlayerOnePluginCommandDefinition {
+  let command: PlayerOnePluginCommandDefinition | undefined;
   registerDevicePair.register(
     createApi({
       ...params,
@@ -109,14 +109,14 @@ function createChannelRuntime(
   runtimeKey: string,
   sendKey: string,
   sendMessage: (...args: unknown[]) => Promise<unknown>,
-): EasyPluginApi["runtime"] {
+): PlayerOnePluginApi["runtime"] {
   return {
     channel: {
       [runtimeKey]: {
         [sendKey]: sendMessage,
       },
     },
-  } as unknown as EasyPluginApi["runtime"];
+  } as unknown as PlayerOnePluginApi["runtime"];
 }
 
 function createCommandContext(params?: Partial<PluginCommandContext>): PluginCommandContext {
@@ -143,11 +143,11 @@ describe("device-pair /pair qr", () => {
       token: "boot-token",
       expiresAtMs: Date.now() + 10 * 60_000,
     });
-    await fs.mkdir(pluginApiMocks.resolvePreferredEasyTmpDir(), { recursive: true });
+    await fs.mkdir(pluginApiMocks.resolvePreferredPlayerOneTmpDir(), { recursive: true });
   });
 
   afterEach(async () => {
-    await fs.rm(pluginApiMocks.resolvePreferredEasyTmpDir(), { recursive: true, force: true });
+    await fs.rm(pluginApiMocks.resolvePreferredPlayerOneTmpDir(), { recursive: true, force: true });
   });
 
   it("returns an inline QR image for webchat surfaces", async () => {
@@ -162,8 +162,8 @@ describe("device-pair /pair qr", () => {
         scopes: [],
       },
     });
-    expect(text).toContain("Scan this QR code with the OpenClaw iOS app:");
-    expect(text).toContain("![OpenClaw pairing QR](data:image/png;base64,ZmFrZXBuZw==)");
+    expect(text).toContain("Scan this QR code with the Player One iOS app:");
+    expect(text).toContain("![Player One pairing QR](data:image/png;base64,ZmFrZXBuZw==)");
     expect(text).toContain("- Security: single-use bootstrap token");
     expect(text).toContain("**Important:** Run `/pair cleanup` after pairing finishes.");
     expect(text).toContain("If this QR code leaks, run `/pair cleanup` immediately.");
@@ -312,7 +312,7 @@ describe("device-pair /pair qr", () => {
       } & Record<string, unknown>,
     ];
     expect(target).toBe(testCase.expectedTarget);
-    expect(caption).toContain("Scan this QR code with the OpenClaw iOS app:");
+    expect(caption).toContain("Scan this QR code with the Player One iOS app:");
     expect(caption).toContain("IMPORTANT: After pairing finishes, run /pair cleanup.");
     expect(caption).toContain("If this QR code leaks, run /pair cleanup immediately.");
     expect(opts.mediaUrl).toMatch(/pair-qr\.png$/);

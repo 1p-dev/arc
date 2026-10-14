@@ -1,4 +1,4 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   DEFAULT_CACHE_TTL_MINUTES,
   normalizeCacheKey,
@@ -6,8 +6,8 @@ import {
   readCache,
   resolveCacheTtlMs,
   writeCache,
-} from "easy/plugin-sdk/provider-web-search";
-import { wrapExternalContent, wrapWebContent } from "easy/plugin-sdk/security-runtime";
+} from "player-one/plugin-sdk/provider-web-search";
+import { wrapExternalContent, wrapWebContent } from "player-one/plugin-sdk/security-runtime";
 import {
   DEFAULT_TAVILY_BASE_URL,
   resolveTavilyApiKey,
@@ -21,7 +21,7 @@ const EXTRACT_CACHE = new Map<string, { value: Record<string, unknown>; expiresA
 const DEFAULT_SEARCH_COUNT = 5;
 
 export type TavilySearchParams = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   query: string;
   searchDepth?: string;
   topic?: string;
@@ -34,7 +34,7 @@ export type TavilySearchParams = {
 };
 
 export type TavilyExtractParams = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   urls: string[];
   query?: string;
   extractDepth?: string;

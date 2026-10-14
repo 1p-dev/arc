@@ -1,6 +1,6 @@
 # Instance transfer
 
-A consumer-owned, authenticated pull of a set of files between two Player One instances. Import only `index.ts`. The component does not import A2A, deliver offers, resolve workspaces, speak to users, or schedule maintenance. It runs transfers in the background and persists their progress in `easy.db`.
+A consumer-owned, authenticated pull of a set of files between two Player One instances. Import only `index.ts`. The component does not import A2A, deliver offers, resolve workspaces, speak to users, or schedule maintenance. It runs transfers in the background and persists their progress in `1p.db`.
 
 ## Wiring a consumer
 
@@ -8,7 +8,7 @@ Create one component at boot with `createInstanceTransfer(ports)`. Register its 
 
 One process has one component, because the route takes one handler. Its consumers share it through `runtime/src/instance-transfer-host/`: A2A's installer builds the component with A2A's ports as the primary set, and every other consumer (the backup move, `runtime/src/backup/move/`) registers there with its purpose kind, peer-id namespace and handle prefix. The dispatch routes each port call by the one thing it is given that names its owner (purpose kind, peer id, source reference or destination handle, or the consumer's own authentication header), refuses to serve one owner's set to another owner's peer, and sends everything unclaimed to A2A unchanged. A new consumer registers there; it does not build a second component.
 
-The optional second argument `{ db, tempRoot, allowLoopbackHttp }` is for isolated tests only. Production omits it: writes use the normal `easy.db` owner and write slot, and staging uses `resolveManagedEasyTmpDir()`, the existing canonical managed-temp resolver. A test database must have passed `migrateEasyDb`. The test temp root must be a private, real directory. The component never closes a supplied database. `allowLoopbackHttp: true` additionally accepts HTTP origins whose host is a loopback IP literal (IPv4 or IPv6), for two gateways tested on one machine. Hostnames, including `localhost`, and non-loopback HTTP remain refused. Both offer and accept enforce this; production remains HTTPS-only.
+The optional second argument `{ db, tempRoot, allowLoopbackHttp }` is for isolated tests only. Production omits it: writes use the normal `1p.db` owner and write slot, and staging uses `resolveManagedPlayerOneTmpDir()`, the existing canonical managed-temp resolver. A test database must have passed `migratePlayerOneDb`. The test temp root must be a private, real directory. The component never closes a supplied database. `allowLoopbackHttp: true` additionally accepts HTTP origins whose host is a loopback IP literal (IPv4 or IPv6), for two gateways tested on one machine. Hostnames, including `localhost`, and non-loopback HTTP remain refused. Both offer and accept enforce this; production remains HTTPS-only.
 
 | Port | Contract | A2A adapter |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ Unknown sets and sets owned by another peer use the same peer-filtered indexed l
 
 ## Verification
 
-Run the named `src/instance-transfer/*.test.ts` files together with `src/easy-db/sqlite-write-census.test.ts` and `src/plugin-sdk/plugin-graph-budget.test.ts` through the repository test wrapper and shared run lock. Stage new writer modules before the census, which reads the Git index. Type-check with the shipping compiler and run scoped type-aware oxlint plus the path-comparison and wire-header guards. No runtime build is needed for these source tests.
+Run the named `src/instance-transfer/*.test.ts` files together with `src/player-one-db/sqlite-write-census.test.ts` and `src/plugin-sdk/plugin-graph-budget.test.ts` through the repository test wrapper and shared run lock. Stage new writer modules before the census, which reads the Git index. Type-check with the shipping compiler and run scoped type-aware oxlint plus the path-comparison and wire-header guards. No runtime build is needed for these source tests.
 
 The test consumer uses real loopback HTTP sockets behind a transport adapter that pins the test peer's HTTPS origin and authenticates requests with a generated shared secret. Each peer has its own SQLite database and private staging/destination directories. Both directions transfer 240 small files, an empty file and a multi-chunk large file. The restart test forks a separate receiver, kills it with SIGKILL after durable partial progress, reopens the sender database and starts a fresh receiver against the saved database. Completed files are not fetched again, the partial resumes by range, and the receipt confirms completion.
 

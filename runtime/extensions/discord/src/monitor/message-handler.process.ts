@@ -1,6 +1,6 @@
 import { ChannelType, type RequestClient } from "@buape/carbon";
-import { resolveAckReaction, resolveHumanDelayConfig } from "easy/plugin-sdk/agent-runtime";
-import { EmbeddedBlockChunker } from "easy/plugin-sdk/agent-runtime";
+import { resolveAckReaction, resolveHumanDelayConfig } from "player-one/plugin-sdk/agent-runtime";
+import { EmbeddedBlockChunker } from "player-one/plugin-sdk/agent-runtime";
 import {
   createStatusReactionController,
   DEFAULT_TIMING,
@@ -8,31 +8,31 @@ import {
   logTypingFailure,
   shouldAckReaction as shouldAckReactionGate,
   type StatusReactionAdapter,
-} from "easy/plugin-sdk/channel-feedback";
+} from "player-one/plugin-sdk/channel-feedback";
 import {
   formatInboundEnvelope,
   formatMessageLogSummary,
   resolveEnvelopeFormatOptions,
-} from "easy/plugin-sdk/channel-inbound";
-import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
-import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
-import { resolveDiscordPreviewStreamMode } from "easy/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import { readSessionUpdatedAt, resolveStorePath } from "easy/plugin-sdk/config-runtime";
-import { recordInboundSession } from "easy/plugin-sdk/conversation-runtime";
-import { getAgentScopedMediaLocalRoots } from "easy/plugin-sdk/media-runtime";
-import { buildPendingHistoryContextFromMap, clearHistoryEntriesIfEnabled } from "easy/plugin-sdk/reply-history";
-import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
-import { resolveChunkMode } from "easy/plugin-sdk/reply-runtime";
-import { dispatchInboundMessage } from "easy/plugin-sdk/reply-runtime";
-import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
-import { createReplyDispatcherWithTyping } from "easy/plugin-sdk/reply-runtime";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
-import { buildAgentSessionKey } from "easy/plugin-sdk/routing";
-import { resolveThreadSessionKeys } from "easy/plugin-sdk/routing";
-import { danger, logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
-import { convertMarkdownTables } from "easy/plugin-sdk/text-runtime";
-import { stripReasoningTagsFromText } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/channel-inbound";
+import { createChannelReplyPipeline } from "player-one/plugin-sdk/channel-reply-pipeline";
+import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
+import { resolveDiscordPreviewStreamMode } from "player-one/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
+import { readSessionUpdatedAt, resolveStorePath } from "player-one/plugin-sdk/config-runtime";
+import { recordInboundSession } from "player-one/plugin-sdk/conversation-runtime";
+import { getAgentScopedMediaLocalRoots } from "player-one/plugin-sdk/media-runtime";
+import { buildPendingHistoryContextFromMap, clearHistoryEntriesIfEnabled } from "player-one/plugin-sdk/reply-history";
+import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
+import { resolveChunkMode } from "player-one/plugin-sdk/reply-runtime";
+import { dispatchInboundMessage } from "player-one/plugin-sdk/reply-runtime";
+import { finalizeInboundContext } from "player-one/plugin-sdk/reply-runtime";
+import { createReplyDispatcherWithTyping } from "player-one/plugin-sdk/reply-runtime";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
+import { buildAgentSessionKey } from "player-one/plugin-sdk/routing";
+import { resolveThreadSessionKeys } from "player-one/plugin-sdk/routing";
+import { danger, logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
+import { convertMarkdownTables } from "player-one/plugin-sdk/text-runtime";
+import { stripReasoningTagsFromText } from "player-one/plugin-sdk/text-runtime";
 import { resolveDiscordMaxLinesPerMessage } from "../accounts.js";
 import { chunkDiscordTextWithMode } from "../chunk.js";
 import { resolveDiscordDraftStreamingChunking } from "../draft-chunking.js";

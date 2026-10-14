@@ -34,7 +34,7 @@ const GENERIC_LIMIT_NAMES = new Set(["maxDepth", "maxComponents"]);
 const limitNames = Object.keys(LIMITS)
   .filter((name) => !GENERIC_LIMIT_NAMES.has(name))
   .join("|");
-const easyOnly = ["ChoiceCards", "FormFlow", "VaultField", "FactList", "CardStack", "SortableList", "KeyValueField", "ConfirmField", "Segmented", "Stepper", "Disclosure", "Route", "Rating", "Mark", "Table", "Chart"].join("|");
+const playerOneOnly = ["ChoiceCards", "FormFlow", "VaultField", "FactList", "CardStack", "SortableList", "KeyValueField", "ConfirmField", "Segmented", "Stepper", "Disclosure", "Route", "Rating", "Mark", "Table", "Chart"].join("|");
 const anyComponent = COMPONENT_NAMES.join("|");
 
 /** The shapes a hand-rolled copy actually takes. */
@@ -44,8 +44,8 @@ const FORBIDDEN = [
     pattern: new RegExp(`\\b(?:${limitNames})\\s*[:=]\\s*\\d`),
   },
   {
-    name: "the component list restated (two catalogue names as adjacent string literals, one of them Easy's own)",
-    pattern: new RegExp(`["'\`](?:${easyOnly})["'\`]\\s*,\\s*["'\`](?:${anyComponent})["'\`]`),
+    name: "the component list restated (two catalogue names as adjacent string literals, one of them Player One's own)",
+    pattern: new RegExp(`["'\`](?:${playerOneOnly})["'\`]\\s*,\\s*["'\`](?:${anyComponent})["'\`]`),
   },
   {
     name: "the vault path decided by hand",
@@ -71,7 +71,7 @@ const KNOWN_RESTATEMENTS: readonly KnownRestatement[] = [
   {
     root: "ui",
     file: "components/ui-cards/chat/frame.ts",
-    rule: "the component list restated (two catalogue names as adjacent string literals, one of them Easy's own)",
+    rule: "the component list restated (two catalogue names as adjacent string literals, one of them Player One's own)",
     // The frame rule is in the chat page's eager graph, which carries no catalogue (`host/eager-graph.test.ts`);
     // `chat/frame.test.ts` pins its two lists equal to `INPUT_COMPONENT_NAMES` and `COLLECTION_COMPONENT_NAMES`.
     owner: "ui-cards (chat)",
@@ -140,7 +140,7 @@ describe("the chat card catalogue has one owner", () => {
       "  const LIMITS = { maxRenderedNodes: 400, maxVaultFields: 4 };",
       '  const COMPONENTS = ["ChoiceCards", "Text", "Button"];',
       '  if (value.path.startsWith("/__vault/")) {',
-      '  const record = { version: "v0.9.1", catalogue: "easy-chat@1" };',
+      '  const record = { version: "v0.9.1", catalogue: "player-one-chat@1" };',
     ];
     for (const [index, rule] of FORBIDDEN.entries()) {
       expect(rule.pattern.test(decoys[index]), `${rule.name} matched nothing`).toBe(true);

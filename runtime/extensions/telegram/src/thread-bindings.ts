@@ -10,12 +10,12 @@ import {
   type BindingTargetKind,
   type SessionBindingAdapter,
   type SessionBindingRecord,
-} from "easy/plugin-sdk/conversation-runtime";
-import { writeJsonAtomic } from "easy/plugin-sdk/infra-runtime";
-import { normalizeAccountId } from "easy/plugin-sdk/routing";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { resolveStateDir } from "easy/plugin-sdk/state-paths";
-import { resolveGlobalSingleton } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/conversation-runtime";
+import { writeJsonAtomic } from "player-one/plugin-sdk/infra-runtime";
+import { normalizeAccountId } from "player-one/plugin-sdk/routing";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { resolveStateDir } from "player-one/plugin-sdk/state-paths";
+import { resolveGlobalSingleton } from "player-one/plugin-sdk/text-runtime";
 
 const DEFAULT_THREAD_BINDING_IDLE_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_THREAD_BINDING_MAX_AGE_MS = 0;
@@ -76,7 +76,7 @@ type TelegramThreadBindingsState = {
  * Keep Telegram thread binding state shared across bundled chunks so routing,
  * binding lookups, and binding mutations all observe the same live registry.
  */
-const TELEGRAM_THREAD_BINDINGS_STATE_KEY = Symbol.for("openclaw.telegramThreadBindingsState");
+const TELEGRAM_THREAD_BINDINGS_STATE_KEY = Symbol.for("player-one.telegramThreadBindingsState");
 const threadBindingsState = resolveGlobalSingleton<TelegramThreadBindingsState>(
   TELEGRAM_THREAD_BINDINGS_STATE_KEY,
   () => ({

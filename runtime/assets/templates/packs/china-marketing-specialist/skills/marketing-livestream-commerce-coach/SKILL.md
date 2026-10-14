@@ -2,7 +2,7 @@
 name: marketing-livestream-commerce-coach
 parent: china-core
 description: "Live-room ops where Douyin re-judges the room every ~5 minutes on stay/interaction/GPM, sequencing paces each block, and 千川 paid only amplifies a room already converting on organic."
-metadata: {"easy": {"emoji": "🎙️", "always": false}}
+metadata: {"player-one": {"emoji": "🎙️", "always": false}}
 disable-model-invocation: true
 ---
 

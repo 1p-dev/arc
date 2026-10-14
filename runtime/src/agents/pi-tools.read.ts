@@ -56,7 +56,7 @@ const ADAPTIVE_READ_CONTEXT_SHARE = 0.2;
 const CHARS_PER_TOKEN_ESTIMATE = 4;
 const MAX_ADAPTIVE_READ_PAGES = 8;
 
-type EasyReadToolOptions = {
+type PlayerOneReadToolOptions = {
   modelContextWindowTokens?: number;
   imageSanitization?: ImageSanitizationLimits;
   /** The root relative paths resolve against, named in the advice on a missed attachment. */
@@ -76,7 +76,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function resolveAdaptiveReadMaxBytes(options?: EasyReadToolOptions): number {
+function resolveAdaptiveReadMaxBytes(options?: PlayerOneReadToolOptions): number {
   const contextWindowTokens = options?.modelContextWindowTokens;
   if (typeof contextWindowTokens !== "number" || !Number.isFinite(contextWindowTokens) || contextWindowTokens <= 0) {
     return DEFAULT_READ_PAGE_MAX_BYTES;
@@ -291,7 +291,7 @@ function rewriteReadImageHeader(text: string, mimeType: string): string {
  * Fixing the message upstream is out of scope for our Pi patch by contract:
  * that patch is headless-runtime mechanics only and must not change behaviour
  * for stock Pi consumers (planning/coding-harness/pi-headless-runtime-patch.md).
- * So correct it on our side, where Easy already normalises this result.
+ * So correct it on our side, where Player One already normalises this result.
  *
  * The byte count is what makes it diagnosable without asserting a cause we
  * cannot prove: a few hundred bytes is plainly not a size problem, and a large
@@ -420,7 +420,7 @@ export function wrapToolWorkspaceRootGuard(tool: AnyAgentTool, root: string): An
  * a project and the file went to the agent's home instead, saying so outright.
  *
  * The live re-run is why this exists. An agent in a project session wrote to
- * `~/.openclaw/workspaces/main`, succeeded, reported an ordinary absolute path,
+ * `~/.1p/workspaces/main`, succeeded, reported an ordinary absolute path,
  * and nothing anywhere contradicted it.
  */
 export function wrapToolWorkspaceWriteNotice(
@@ -558,7 +558,7 @@ export function createSandboxedReadTool(params: SandboxToolParams) {
   const base = createReadTool(params.root, {
     operations: createSandboxReadOperations({ ...params, protectedPathPolicy }),
   }) as unknown as AnyAgentTool;
-  return createEasyReadTool(base, {
+  return createPlayerOneReadTool(base, {
     modelContextWindowTokens: params.modelContextWindowTokens,
     imageSanitization: params.imageSanitization,
     workspaceRoot: params.root,
@@ -611,7 +611,7 @@ export function createSandboxedEditTool(params: SandboxToolParams) {
   return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.edit);
 }
 
-export function createHostWorkspaceReadTool(root: string, options?: EasyReadToolOptions & HostPathPolicyOptions) {
+export function createHostWorkspaceReadTool(root: string, options?: PlayerOneReadToolOptions & HostPathPolicyOptions) {
   const protectedPathPolicy = resolveProtectedPathPolicy(root, options?.protectedPathPolicy);
   const base = createReadTool(root, {
     operations: createHostReadOperations(root, {
@@ -619,7 +619,7 @@ export function createHostWorkspaceReadTool(root: string, options?: EasyReadTool
       protectedPathPolicy,
     }),
   }) as unknown as AnyAgentTool;
-  return createEasyReadTool(base, { ...options, workspaceRoot: options?.workspaceRoot ?? root });
+  return createPlayerOneReadTool(base, { ...options, workspaceRoot: options?.workspaceRoot ?? root });
 }
 
 export function createHostWorkspaceWriteTool(root: string, options?: HostPathPolicyOptions) {
@@ -701,7 +701,7 @@ function addWorkspaceIdPathHint<T extends { isError?: boolean; content?: unknown
   return { ...result, content: [...content, { type: "text" as const, text: hint }] };
 }
 
-export function createEasyReadTool(base: AnyAgentTool, options?: EasyReadToolOptions): AnyAgentTool {
+export function createPlayerOneReadTool(base: AnyAgentTool, options?: PlayerOneReadToolOptions): AnyAgentTool {
   const patched = patchToolSchemaForClaudeCompatibility(base);
   return {
     ...patched,

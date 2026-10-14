@@ -6,7 +6,7 @@
  * settings page) -- derive their provider groups from here. The rule that
  * keeps them in lock-step is the OPEN FALLBACK in `resolveProviderFamily`: a
  * provider that isn't in `PROVIDER_FAMILIES` (a newly added provider, a dev
- * fixture like `easy-dev-fake`) still gets a family, so it is never silently
+ * fixture like `player-one-dev-fake`) still gets a family, so it is never silently
  * dropped from one picker while showing in the other. Membership filtering
  * (credentials, freshness) happens BEFORE grouping in the callers, so both
  * pickers share one set; this module only decides display + grouping.
@@ -74,13 +74,13 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // show in a picker that includes non-chat specialists.
   { id: "typesafe", label: "TypeSafe", providers: ["typesafe"], logo: "/provider-logos/typesafe.png" },
   // Voice-only (no chat models): the platform's own transcription, included
-  // with Easy. Its name is the runtime's (canon/easy-voice.ts), which
+  // with Player One. Its name is the runtime's (canon/player-one-voice.ts), which
   // models.purposes also sends as the group's label.
-  { id: "easy-voice", label: "Easy Provider", providers: ["easy-voice"], logo: "/icon-192.png" },
-  // Dev fake-provider (echo models, only present when EASY_DEV_FAKE_PROVIDER=1).
+  { id: "player-one-voice", label: "Player One Provider", providers: ["player-one-voice"], logo: "/icon-192.png" },
+  // Dev fake-provider (echo models, only present when PLAYER_ONE_DEV_FAKE_PROVIDER=1).
   // Listed here only to give it a friendlier label than the auto-derived
-  // "Easy Dev Fake"; the open fallback below would show it regardless.
-  { id: "easy-dev-fake", label: "Easy Development", providers: ["easy-dev-fake"] },
+  // "Player One Dev Fake"; the open fallback below would show it regardless.
+  { id: "player-one-dev-fake", label: "Player One Development", providers: ["player-one-dev-fake"] },
 ];
 
 const FAMILY_BY_PROVIDER: Record<string, ProviderFamily> = {};
@@ -88,7 +88,7 @@ for (const family of PROVIDER_FAMILIES) {
   for (const provider of family.providers) FAMILY_BY_PROVIDER[provider] = family;
 }
 
-/** Turn a raw provider id into a readable label: "easy-dev-fake" -> "Easy Dev Fake". */
+/** Turn a raw provider id into a readable label: "player-one-dev-fake" -> "Player One Dev Fake". */
 export function prettifyProviderId(id: string): string {
   return (
     id

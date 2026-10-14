@@ -5,16 +5,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { INSTANCE_BOUND_CONFIG_PATHS, isInstanceBoundConfigPath } from "../canon/instance-bound-config.js";
-import { resolveEasyConfigHome, resolveEasyStateDir } from "../canon/paths.js";
-import { EasySchema } from "../config/zod-schema.js";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { resolvePlayerOneConfigHome, resolvePlayerOneStateDir } from "../canon/paths.js";
+import { PlayerOneSchema } from "../config/zod-schema.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../easy-db/orchestration-store.js";
+} from "../player-one-db/orchestration-store.js";
 import { RETIRED_REGISTRY_TABLES } from "../migrations/2026-10-09-ui-cards-recipes.js";
-import { EASY_MIGRATIONS } from "../migrations/registry.js";
+import { PLAYER_ONE_MIGRATIONS } from "../migrations/registry.js";
 import { resolveConfigDir } from "../utils.js";
 import {
   CENSUS,
@@ -53,7 +53,7 @@ import { isSystemStoreEntry } from "./token-scan.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
 const FIXTURES_SCRIPT = path.join(repoRoot, "scripts", "boot-matrix", "lib", "fixtures.mjs");
-const WRITE_CENSUS_TEST = path.join(repoRoot, "runtime", "src", "easy-db", "sqlite-write-census.test.ts");
+const WRITE_CENSUS_TEST = path.join(repoRoot, "runtime", "src", "player-one-db", "sqlite-write-census.test.ts");
 const FRESH_TREE = JSON.parse(fs.readFileSync(path.join(here, "census-fresh-tree.json"), "utf8")) as {
   state: string[];
   stateAgentsDir: string[];
@@ -135,19 +135,19 @@ function fixtureRoots(shape: string): Roots {
   execFileSync(process.execPath, [FIXTURES_SCRIPT, shape, fixture], { stdio: "ignore" });
   let env: NodeJS.ProcessEnv;
   if (shape === "tenant171" || shape === "tenant-fresh") {
-    // The chart mounts the fixture's home at /home/node/.openclaw and pins the
+    // The chart mounts the fixture's home at /home/node/.1p and pins the
     // state dir; a link under a synthetic HOME stands in for the mount.
     const nodeHome = path.join(scratch, `${shape}-node-home`);
     fs.mkdirSync(nodeHome, { recursive: true });
-    fs.symlinkSync(path.join(fixture, "home"), path.join(nodeHome, ".openclaw"));
-    env = { HOME: nodeHome, EASY_STATE_DIR: path.join(fixture, "state") };
+    fs.symlinkSync(path.join(fixture, "home"), path.join(nodeHome, ".1p"));
+    env = { HOME: nodeHome, PLAYER_ONE_STATE_DIR: path.join(fixture, "state") };
   } else {
     env = { HOME: path.join(fixture, "home") };
   }
   const homedir = () => env.HOME ?? "";
   const roots = {
-    state: resolveEasyStateDir(env),
-    home: resolveEasyConfigHome(env, homedir),
+    state: resolvePlayerOneStateDir(env),
+    home: resolvePlayerOneConfigHome(env, homedir),
     cfg: resolveConfigDir(env, homedir),
   };
   fixtureCache.set(shape, roots);
@@ -179,7 +179,7 @@ const DATABASE_LOCATIONS: Record<string, CensusPathCandidate | null> = {
   "<auth profile>.lock": { root: "state", path: "agents/main/auth-profiles.json.lock.sqlite" },
   "<memory store>.sqlite": { root: "state", path: "memory/main.sqlite" },
   "<qmd index>": { root: "state", path: "agents/main/qmd/xdg-cache/qmd/index.sqlite" },
-  "easy.db": { root: "state", path: "easy.db" },
+  "1p.db": { root: "state", path: "1p.db" },
   "orchestration.db": { root: "state", path: "jobs/orchestration.db" },
   "phone-lines.db": { root: "state", path: "phone-lines.db" },
   "providers.db": { root: "state", path: "providers.db" },
@@ -284,17 +284,17 @@ describe("the census names one owner for every store", () => {
   });
 
   it("owns every top-level config key the schema or a fixture knows", () => {
-    const shape = (EasySchema as unknown as { shape?: Record<string, unknown> }).shape;
+    const shape = (PlayerOneSchema as unknown as { shape?: Record<string, unknown> }).shape;
     const schemaKeys = Object.keys(
-      shape ?? (EasySchema as unknown as { _def: { schema: { shape: Record<string, unknown> } } })._def.schema.shape,
+      shape ?? (PlayerOneSchema as unknown as { _def: { schema: { shape: Record<string, unknown> } } })._def.schema.shape,
     );
     expect(schemaKeys.length).toBeGreaterThan(20);
     const fixtureKeys = ["tenant171", "baremetal"].flatMap((shapeName) => {
-      const config = path.join(fixtureRoots(shapeName).state, "openclaw.json");
+      const config = path.join(fixtureRoots(shapeName).state, "1p.json");
       return fs.existsSync(config) ? Object.keys(JSON.parse(fs.readFileSync(config, "utf8")) as object) : [];
     });
     const seed = Object.keys(
-      JSON.parse(fs.readFileSync(path.join(repoRoot, "ops", "deploy", "easy.json"), "utf8")) as object,
+      JSON.parse(fs.readFileSync(path.join(repoRoot, "ops", "deploy", "1p.json"), "utf8")) as object,
     );
     const missing = [...new Set([...schemaKeys, ...fixtureKeys, ...seed])].filter((key) => !censusConfigEntry(key));
     expect(missing).toEqual([]);
@@ -320,29 +320,29 @@ describe("the census owns every table of the row-dump databases", () => {
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "census-tables-"));
     setOrchestrationDbPathForTests(path.join(dir, "orchestration.db"));
-    setEasyDbPathForTests(path.join(dir, "easy.db"));
+    setPlayerOneDbPathForTests(path.join(dir, "1p.db"));
   });
 
   afterEach(() => {
     closeOrchestrationDb();
-    closeEasyDb();
+    closePlayerOneDb();
     setOrchestrationDbPathForTests(null);
-    setEasyDbPathForTests(null);
+    setPlayerOneDbPathForTests(null);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
   /**
-   * What boot adds to easy.db beyond easy-db's own schema: the tables the
+   * What boot adds to 1p.db beyond player-one-db's own schema: the tables the
    * schema migrations create (the cards' `ui_instances`, and the registry's
    * tables the recipes migration drops). Without them a table made by a migration is never seen here,
    * which is how those six went uncensused.
    */
   function bootSchemaMigrations(database: RowDumpDatabase): void {
-    if (database !== "easy.db") {
+    if (database !== "1p.db") {
       return;
     }
-    const db = getEasyDb();
-    for (const migration of EASY_MIGRATIONS) {
+    const db = getPlayerOneDb();
+    for (const migration of PLAYER_ONE_MIGRATIONS) {
       if (migration.kind === "schema") {
         migration.run({ db, log: { info() {}, warn() {} } });
       }
@@ -351,7 +351,7 @@ describe("the census owns every table of the row-dump databases", () => {
 
   function tablesOf(database: RowDumpDatabase): string[] {
     bootSchemaMigrations(database);
-    const db = database === "easy.db" ? getEasyDb() : getOrchestrationDb();
+    const db = database === "1p.db" ? getPlayerOneDb() : getOrchestrationDb();
     const rows = db
       .prepare(
         "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND substr(name, 1, 7) <> 'sqlite_' ORDER BY name",
@@ -365,7 +365,7 @@ describe("the census owns every table of the row-dump databases", () => {
       .map((row) => row.name);
   }
 
-  it.each(["easy.db", "orchestration.db"] as const)(
+  it.each(["1p.db", "orchestration.db"] as const)(
     "%s: every table has one entry, every entry a table",
     (database) => {
       const tables = tablesOf(database);
@@ -384,9 +384,9 @@ describe("the census owns every table of the row-dump databases", () => {
   );
 
   it("sees the cards' table the boot migrations make, and none of the registry's tables the recipes migration drops (ui-cards DECISIONS 60)", () => {
-    const tables = tablesOf("easy.db");
+    const tables = tablesOf("1p.db");
     expect(tables).toContain("ui_instances");
-    expect(censusTableEntry("easy.db", "ui_instances")).toMatchObject({ owner: "rebuild" });
+    expect(censusTableEntry("1p.db", "ui_instances")).toMatchObject({ owner: "rebuild" });
     const retired = new Set<string>(RETIRED_REGISTRY_TABLES);
     expect(tables.filter((table) => retired.has(table))).toEqual([]);
     expect(CENSUS.filter((entry) => entry.store.kind === "table" && retired.has(entry.store.table))).toEqual([]);
@@ -476,7 +476,7 @@ describe("the most specific census entry decides", () => {
   });
 
   it("leaves Chromium's caches and downloads behind, and carries a browser profile's own state with secrets", () => {
-    const profile = "browser/openclaw/user-data";
+    const profile = "browser/player-one/user-data";
     for (const kept of [
       "Local State",
       "Default/Cookies",
@@ -570,7 +570,7 @@ describe("the customer's own content in the instance part", () => {
       "instance/files/cfg/cron/runs/job.jsonl",
       "instance/config.json",
       "instance/instance.json",
-      "instance/rows/easy.db/ui_preferences.jsonl",
+      "instance/rows/1p.db/ui_preferences.jsonl",
       "instance/databases/state/usage.db",
       "instance/vault/items.jsonl",
       // The same names under the secrets folder, another root, or the wrong case.
@@ -632,7 +632,7 @@ describe("boot defaults", () => {
 });
 
 describe("a restore writes only what the census gives the instance part", () => {
-  const k8s = { state: "/data/state", home: "/home/node/.openclaw", cfg: "state" as const };
+  const k8s = { state: "/data/state", home: "/home/node/.1p", cfg: "state" as const };
 
   function file(root: InstanceRoot, relPath: string, secret = false): InstanceBundle["files"][number] {
     const entry = resolveCensusPathOwner([{ root, path: relPath }]);
@@ -652,7 +652,7 @@ describe("a restore writes only what the census gives the instance part", () => 
     const value: InstanceBundle = {
       bundleVersion: 1,
       sourceRuntimeVersion: "0.3.300",
-      sourceRoots: { state: "/data/state", home: "/home/node/.openclaw", cfg: "state" },
+      sourceRoots: { state: "/data/state", home: "/home/node/.1p", cfg: "state" },
       includesSecrets: false,
       configKeys: ["ui", "channels"],
       files: [file("state", "branding/logo.png"), file("cfg", "hooks/notify/handler.js")],
@@ -669,10 +669,10 @@ describe("a restore writes only what the census gives the instance part", () => 
       ],
       rows: [
         {
-          censusKey: "table:easy.db:ui_preferences",
-          database: "easy.db",
+          censusKey: "table:1p.db:ui_preferences",
+          database: "1p.db",
           table: "ui_preferences",
-          archivePath: rowDumpArchivePath("easy.db", "ui_preferences", false),
+          archivePath: rowDumpArchivePath("1p.db", "ui_preferences", false),
           columns: [],
           rowCount: 0,
           sha256: "x",
@@ -699,7 +699,7 @@ describe("a restore writes only what the census gives the instance part", () => 
     ["the A2A identity", "state", "a2a/identity.json"],
     ["the vault key ring", "state", "vault-keys/ring.json"],
     ["the vault store as a file", "state", "vault.db"],
-    ["the live config", "state", "easy.json"],
+    ["the live config", "state", "1p.json"],
     ["a store nobody named", "state", "mystery/data.json"],
     ["a database as a file", "state", "usage.db"],
     ["the gateway's TLS", "cfg", "gateway/tls/key.pem"],
@@ -719,10 +719,10 @@ describe("a restore writes only what the census gives the instance part", () => 
       bundle((value) => {
         value.files.push(file("state", "credentials/whatsapp/creds.json", true));
         value.rows.push({
-          censusKey: "table:easy.db:api_keys",
-          database: "easy.db",
+          censusKey: "table:1p.db:api_keys",
+          database: "1p.db",
           table: "api_keys",
-          archivePath: rowDumpArchivePath("easy.db", "api_keys", true),
+          archivePath: rowDumpArchivePath("1p.db", "api_keys", true),
           columns: [],
           rowCount: 1,
           sha256: "x",
@@ -744,9 +744,9 @@ describe("a restore writes only what the census gives the instance part", () => 
   it("refuses rows for a table it keeps, a database no dump reads, and a snapshot it does not take", () => {
     const problems = bundleCensusProblems(
       bundle((value) => {
-        value.rows.push({ ...value.rows[0], censusKey: "table:easy.db:easy_meta", table: "easy_meta" });
+        value.rows.push({ ...value.rows[0], censusKey: "table:1p.db:player_one_meta", table: "player_one_meta" });
         value.rows.push({ ...value.rows[0], database: "sessions.db" as RowDumpDatabase });
-        value.databases.push({ ...value.databases[0], censusKey: "path:state:easy.db", path: "easy.db" });
+        value.databases.push({ ...value.databases[0], censusKey: "path:state:1p.db", path: "1p.db" });
       }),
       k8s,
     );
@@ -791,7 +791,7 @@ describe("a restore writes only what the census gives the instance part", () => 
   });
 
   it("names the reason plainly, once per store, for an earlier backup that carried a browser's caches", () => {
-    const profile = "browser/openclaw/user-data";
+    const profile = "browser/player-one/user-data";
     const problems = bundleCensusProblems(
       bundle((value) => {
         value.includesSecrets = true;
@@ -805,8 +805,8 @@ describe("a restore writes only what the census gives the instance part", () => 
       k8s,
     );
     expect(problems).toEqual([
-      `file: this backup holds 3 files under cfg:browser/*/user-data/OptGuideOnDeviceModel (cfg:${profile}/OptGuideOnDeviceModel/2025.6.30.1229/weights.bin), which Easy no longer backs up or restores: A model or component Chromium downloads again by itself when it needs it. The backup was made by an earlier version of Easy; make a new backup on the old instance and restore that one.`,
-      `file: this backup holds a file under cfg:browser/*/user-data/*/Cache (cfg:${profile}/Default/Cache/Cache_Data/f_000001), which Easy no longer backs up or restores: A profile's HTTP, script and GPU caches, which pages fill again as they load. The backup was made by an earlier version of Easy; make a new backup on the old instance and restore that one.`,
+      `file: this backup holds 3 files under cfg:browser/*/user-data/OptGuideOnDeviceModel (cfg:${profile}/OptGuideOnDeviceModel/2025.6.30.1229/weights.bin), which Player One no longer backs up or restores: A model or component Chromium downloads again by itself when it needs it. The backup was made by an earlier version of Player One; make a new backup on the old instance and restore that one.`,
+      `file: this backup holds a file under cfg:browser/*/user-data/*/Cache (cfg:${profile}/Default/Cache/Cache_Data/f_000001), which Player One no longer backs up or restores: A profile's HTTP, script and GPU caches, which pages fill again as they load. The backup was made by an earlier version of Player One; make a new backup on the old instance and restore that one.`,
     ]);
   });
 

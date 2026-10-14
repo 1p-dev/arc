@@ -2,10 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { agentHasLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
-import { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
-import { resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
+import { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
+import { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
 
 type BuildMediaLocalRootsOptions = {
   preferredTmpDir?: string;
@@ -15,7 +15,7 @@ let cachedPreferredTmpDir: string | undefined;
 
 function resolveCachedPreferredTmpDir(): string {
   if (!cachedPreferredTmpDir) {
-    cachedPreferredTmpDir = resolvePreferredEasyTmpDir();
+    cachedPreferredTmpDir = resolvePreferredPlayerOneTmpDir();
   }
   return cachedPreferredTmpDir;
 }
@@ -35,7 +35,7 @@ export function getDefaultMediaLocalRoots(): readonly string[] {
   return buildMediaLocalRoots(resolveStateDir());
 }
 
-export function getAgentScopedMediaLocalRoots(cfg: EasyConfig, agentId?: string): readonly string[] {
+export function getAgentScopedMediaLocalRoots(cfg: PlayerOneConfig, agentId?: string): readonly string[] {
   const roots = buildMediaLocalRoots(resolveStateDir());
   if (!agentId?.trim()) {
     return roots;
@@ -62,8 +62,8 @@ let cachedScratchRoot: string | undefined;
 /**
  * The one media root an agent is expected to WRITE to.
  *
- * Resolved, never a literal, on two counts. `/tmp/easy` is only the preferred
- * base -- `resolvePreferredEasyTmpDir` falls back to `os.tmpdir()/easy-<uid>`
+ * Resolved, never a literal, on two counts. `/tmp/player-one` is only the preferred
+ * base -- `resolvePreferredPlayerOneTmpDir` falls back to `os.tmpdir()/player-one-<uid>`
  * when that is missing, unsafe or owned by another user -- and the managed
  * subdirectory beneath it is the half that matters, because that is the one the
  * runtime's reaper prunes after seven days. Scratch written directly under the
@@ -75,7 +75,7 @@ let cachedScratchRoot: string | undefined;
 export function getMediaScratchRoot(): string {
   if (!cachedScratchRoot) {
     try {
-      cachedScratchRoot = resolveManagedEasyTmpDir();
+      cachedScratchRoot = resolveManagedPlayerOneTmpDir();
     } catch {
       cachedScratchRoot = resolveCachedPreferredTmpDir();
     }
@@ -101,7 +101,7 @@ export function getMediaScratchRoot(): string {
  */
 export function filterPresentMediaLocalRoots(
   roots: readonly string[],
-  // Injected the way resolvePreferredEasyTmpDir takes its fs seams: mocking
+  // Injected the way resolvePreferredPlayerOneTmpDir takes its fs seams: mocking
   // node:fs globally breaks the test runner, which itself stats constantly.
   options: { statSync?: (path: string) => { isDirectory(): boolean } } = {},
 ): string[] {

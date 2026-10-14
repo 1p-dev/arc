@@ -31,12 +31,12 @@ import {
   setRoutingDbPathForTests,
   writeRoutingTable,
 } from "../../agents/routing/store.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveCronModelSelection, type ResolveCronModelSelectionParams } from "./model-selection.js";
 
-const PERMITTED = "easy-dev-fake/echo-32k";
-const ALSO_PERMITTED = "easy-dev-fake/echo-64k";
-const FORBIDDEN = "easy-dev-fake/echo-128k";
+const PERMITTED = "player-one-dev-fake/echo-32k";
+const ALSO_PERMITTED = "player-one-dev-fake/echo-64k";
+const FORBIDDEN = "player-one-dev-fake/echo-128k";
 
 /**
  * A non-empty `agents.defaults.models` is what turns admission ON: with none
@@ -45,12 +45,12 @@ const FORBIDDEN = "easy-dev-fake/echo-128k";
  */
 const CFG = {
   agents: { defaults: { models: { [PERMITTED]: {} } } },
-} as unknown as EasyConfig;
+} as unknown as PlayerOneConfig;
 
 function catalogueRows(): ModelCatalogEntry[] {
   return [
-    { provider: "easy-dev-fake", id: "echo-32k", name: "Echo 32k" },
-    { provider: "easy-dev-fake", id: "echo-64k", name: "Echo 64k" },
+    { provider: "player-one-dev-fake", id: "echo-32k", name: "Echo 32k" },
+    { provider: "player-one-dev-fake", id: "echo-64k", name: "Echo 64k" },
   ] as unknown as ModelCatalogEntry[];
 }
 
@@ -120,17 +120,17 @@ describe("a payload model is strict about PERMISSION", () => {
     // admission answers allowAny, so `anthropic/claude-nonexistent-9` passed it
     // and the job ran on the routing default, reporting itself healthy. The
     // spawn path refuses the identical string by name; the run tier must too.
-    const open = {} as unknown as EasyConfig;
+    const open = {} as unknown as PlayerOneConfig;
     const result = await selection({
       cfg: open,
       cfgWithAgentDefaults: open,
-      payload: agentTurn({ model: "easy-dev-fake/echo-nonexistent-9" }),
+      payload: agentTurn({ model: "player-one-dev-fake/echo-nonexistent-9" }),
     });
     expect(result.ok).toBe(false);
     if (result.ok) {
       throw new Error("expected a refusal");
     }
-    expect(result.error).toContain("easy-dev-fake/echo-nonexistent-9");
+    expect(result.error).toContain("player-one-dev-fake/echo-nonexistent-9");
     // The control: the same open admission still runs a model the catalogue carries.
     await expectSelected(
       { cfg: open, cfgWithAgentDefaults: open, payload: agentTurn({ model: PERMITTED }) },
@@ -166,7 +166,7 @@ describe("a payload model is strict about PERMISSION", () => {
 });
 
 describe("a payload model wins for the run it starts", () => {
-  const PINNED_SESSION = { modelOverride: "echo-64k", providerOverride: "easy-dev-fake" };
+  const PINNED_SESSION = { modelOverride: "echo-64k", providerOverride: "player-one-dev-fake" };
 
   it("outranks a pin on the session the run happens in", async () => {
     // [BEHAVIOUR] The core of the cron ruling and the trap in adopting the
@@ -226,7 +226,7 @@ describe("a payload model wins for the run it starts", () => {
 describe("a payload naming nothing resolves exactly as it did", () => {
   it("lets the session pin govern", async () => {
     await expectSelected(
-      { sessionEntry: { modelOverride: "echo-64k", providerOverride: "easy-dev-fake" } },
+      { sessionEntry: { modelOverride: "echo-64k", providerOverride: "player-one-dev-fake" } },
       ALSO_PERMITTED,
     );
   });
@@ -240,7 +240,7 @@ describe("a payload naming nothing resolves exactly as it did", () => {
     // killing a scheduled run, which is the one asymmetry with the run tier.
     await expectSelected(
       {
-        sessionEntry: { modelOverride: "echo-128k", providerOverride: "easy-dev-fake" },
+        sessionEntry: { modelOverride: "echo-128k", providerOverride: "player-one-dev-fake" },
         agentConfigOverride: { subagents: { model: ALSO_PERMITTED } },
       },
       ALSO_PERMITTED,

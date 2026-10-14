@@ -6,8 +6,8 @@ import { validateToolArguments } from "../../runtime/node_modules/@earendil-work
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseFlow } from "../../runtime/src/flowdown/lib/parser.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { issueFlowdownJobDispatchPermit } from "../../runtime/src/flowdown/builds/dispatch-permit-registry.js";
 import {
   completeFlowdownSemanticLint,
@@ -36,15 +36,15 @@ import {
   saveIssuedFlowReadinessReport,
 } from "../../runtime/src/flowdown/builds/readiness-registry.js";
 import { createProvisionedProject } from "../../runtime/src/projects/setup.js";
-import { setSystemAgentIds } from "easy/plugin-sdk/projects";
+import { setSystemAgentIds } from "player-one/plugin-sdk/projects";
 import { appendActivity, listActivities } from "../../runtime/src/jobs/store/activities.js";
 import { getJob, listJobs, saveJob } from "../../runtime/src/jobs/store/jobs.js";
 import { insertTask, listTasks, updateTaskFields } from "../../runtime/src/jobs/store/tasks.js";
 import { JobCreateInput, JobRunInput } from "../../runtime/src/agents/tools/registry/tool-schemas.js";
 import { createFlowdownCheckCapabilitiesTool } from "../../runtime/src/agents/tools/flowdown/flowdown-check-capabilities.js";
-import { createFlowBuildTool } from "../../runtime/src/gateway/easy-registrations/runtime/flowBuildTool.js";
+import { createFlowBuildTool } from "../../runtime/src/gateway/player-one-registrations/runtime/flowBuildTool.js";
 import { createJobCreateTool } from "../../runtime/src/agents/tools/jobs/job-create.js";
-import { setSessionProjectId } from "easy/plugin-sdk/projects";
+import { setSessionProjectId } from "player-one/plugin-sdk/projects";
 import { createJobRunTool } from "../../runtime/src/agents/tools/jobs/job-run.js";
 import {
   createJobProvideInputTool,
@@ -277,7 +277,7 @@ function createSignedFlow(options: {
  * Default Project -- and steer the job with `job_create`'s `project_id`, which
  * has since been removed (#629). That combination (caller context claiming one
  * Project, session saying another) is a shape the runtime cannot produce
- * either: `EasyPluginToolContext` carries no `projectId` at all, so
+ * either: `PlayerOnePluginToolContext` carries no `projectId` at all, so
  * `workspaceCallerContext` always leaves it undefined and the session is the
  * only source. Assigning the session is the real shape.
  */
@@ -418,7 +418,7 @@ beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "flowdown-job-preflight-"));
   previousWorkspaceBase = process.env.WORKSPACE_BASE_PATH;
   process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   setSystemAgentIds(["flowdown-compiler"]);
   setup = await createProvisionedProject({ name: "Flowdown pre-flight" });
@@ -427,9 +427,9 @@ beforeEach(async () => {
 
 afterEach(() => {
   setSystemAgentIds([]);
-  closeEasyDb();
+  closePlayerOneDb();
   closeDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setDbPathForTests(null);
   if (previousWorkspaceBase === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = previousWorkspaceBase;

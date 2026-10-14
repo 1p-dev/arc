@@ -6,7 +6,7 @@ import {
   setScopedCredentialValue,
   setProviderWebSearchPluginConfigValue,
   type WebSearchProviderPlugin,
-} from "easy/plugin-sdk/provider-web-search";
+} from "player-one/plugin-sdk/provider-web-search";
 import { runTavilySearch } from "./tavily-client.js";
 
 const GenericTavilySearchSchema = Type.Object(

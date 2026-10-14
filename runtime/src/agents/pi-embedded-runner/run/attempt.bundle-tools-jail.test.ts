@@ -45,8 +45,8 @@ describe("runEmbeddedAttempt and a plugin bundle's host-side tool servers", () =
   });
 
   async function runUntilTheToolsAreAssembled(sessionKey: string): Promise<void> {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-bundle-jail-workspace-"));
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-bundle-jail-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-bundle-jail-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-bundle-jail-agent-"));
     tempPaths.push(workspaceDir, agentDir);
     const runEmbeddedAttempt = await loadRunEmbeddedAttempt();
     await expect(
@@ -83,7 +83,7 @@ describe("runEmbeddedAttempt and a plugin bundle's host-side tool servers", () =
   });
 
   it("builds neither for a sandboxed run, so no host process is offered to a jailed agent or spawned for one", async () => {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-bundle-jail-sandbox-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-bundle-jail-sandbox-"));
     tempPaths.push(workspaceDir);
     hoisted.resolveSandboxContextMock.mockResolvedValue(
       createPiToolsSandboxContext({

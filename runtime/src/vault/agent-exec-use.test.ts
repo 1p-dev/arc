@@ -27,7 +27,7 @@ const REFERENCE_INPUT = {
   ...WORKSPACE,
   mainAgentId: "main",
   itemIds: ["item-1"],
-  command: "easy-vault tool vault:{item-1}",
+  command: "player-one-vault tool vault:{item-1}",
 };
 const CONNECTION_INPUT = {
   agentId: WORKSPACE.agentId,
@@ -58,7 +58,7 @@ describe("agent exec vault-use bridge", () => {
     const handler = vi.fn(async () => ({
       bindingId: "binding-1",
       sessionId: "session-1",
-      environment: { EXAMPLE_API_KEY: "easy-vault:session-1" },
+      environment: { EXAMPLE_API_KEY: "player-one-vault:session-1" },
     }));
     const unregister = registerAgentExecVaultUseHandler(handler);
     const input = {
@@ -73,7 +73,7 @@ describe("agent exec vault-use bridge", () => {
     await expect(prepareAgentExecVaultUse(input)).resolves.toEqual({
       bindingId: "binding-1",
       sessionId: "session-1",
-      environment: { EXAMPLE_API_KEY: "easy-vault:session-1" },
+      environment: { EXAMPLE_API_KEY: "player-one-vault:session-1" },
     });
     expect(handler).toHaveBeenCalledWith(input);
     unregister();
@@ -101,8 +101,8 @@ describe("agent exec vault-use bridge", () => {
   it("prepares a one-use command-output import through its own trusted bridge", async () => {
     const handler = vi.fn(async () => ({
       environment: {
-        EASY_VAULT_IMPORT_URL: "http://127.0.0.1:18789/__jobs__/vault/import",
-        EASY_VAULT_IMPORT_CAPABILITY: "agent-import:opaque",
+        PLAYER_ONE_VAULT_IMPORT_URL: "http://127.0.0.1:18789/__jobs__/vault/import",
+        PLAYER_ONE_VAULT_IMPORT_CAPABILITY: "agent-import:opaque",
       },
     }));
     const unregister = registerAgentExecVaultImportHandler(handler);
@@ -116,7 +116,7 @@ describe("agent exec vault-use bridge", () => {
     };
 
     await expect(prepareAgentExecVaultImport(input)).resolves.toMatchObject({
-      environment: { EASY_VAULT_IMPORT_CAPABILITY: "agent-import:opaque" },
+      environment: { PLAYER_ONE_VAULT_IMPORT_CAPABILITY: "agent-import:opaque" },
     });
     expect(handler).toHaveBeenCalledWith(input);
     unregister();
@@ -195,20 +195,20 @@ describe("agent exec vault-use bridge", () => {
     await expect(releaseAgentExecVaultUse(RELEASE_INPUT)).rejects.toThrow(/not registered/i);
   });
 
-  it("finds deduplicated refs only in explicit easy-vault commands", () => {
+  it("finds deduplicated refs only in explicit player-one-vault commands", () => {
     const nativeItemId = "11111111-1111-4111-8111-111111111111";
     expect(
-      findVaultCommandRefs("easy-vault tool --password 'vault:{item-1}' --token=vault:{item-2} vault:{item-1}"),
+      findVaultCommandRefs("player-one-vault tool --password 'vault:{item-1}' --token=vault:{item-2} vault:{item-1}"),
     ).toEqual(["item-1", "item-2"]);
-    const bareCommand = `easy-vault env SECRET='vault:${nativeItemId}' command`; // secret-scan-ok: synthetic Vault reference
+    const bareCommand = `player-one-vault env SECRET='vault:${nativeItemId}' command`; // secret-scan-ok: synthetic Vault reference
     expect(findVaultCommandRefs(bareCommand)).toEqual([nativeItemId]);
-    const malformedBareCommand = `easy-vault tool vault:${nativeItemId}-suffix`; // secret-scan-ok: synthetic Vault reference
+    const malformedBareCommand = `player-one-vault tool vault:${nativeItemId}-suffix`; // secret-scan-ok: synthetic Vault reference
     expect(findVaultCommandRefs(malformedBareCommand)).toEqual([]);
     expect(findVaultCommandRefs("printf '%s' 'vault:{item-1}'")).toEqual([]);
   });
 
   it("preserves duplicate reference occurrences for command-shape validation", () => {
-    expect(findVaultReferenceOccurrences("easy-vault tool vault:{item-1}; printf '%s' vault:{item-1}")).toEqual([
+    expect(findVaultReferenceOccurrences("player-one-vault tool vault:{item-1}; printf '%s' vault:{item-1}")).toEqual([
       "item-1",
       "item-1",
     ]);
@@ -220,12 +220,12 @@ describe("agent exec vault-use bridge", () => {
       sessionId: "session-1",
       bindingIds: ["binding-1", "binding-2"],
       sessionIds: ["session-1", "session-2"],
-      environment: { EASY_VAULT_REF_CAPABILITIES: "opaque-map" },
+      environment: { PLAYER_ONE_VAULT_REF_CAPABILITIES: "opaque-map" },
     }));
     registerAgentExecVaultReferenceUseHandler(handler);
     const input = {
       itemIds: ["item-1", "item-2"],
-      command: "easy-vault tool vault:{item-1} vault:{item-2}",
+      command: "player-one-vault tool vault:{item-1} vault:{item-2}",
       agentId: "worker-a",
       mainAgentId: "main",
       sessionKey: "agent:worker-a:test:vault-ref",

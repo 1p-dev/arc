@@ -2,7 +2,7 @@
 name: travel-entry-requirements
 parent: travel-core
 description: "Passport validity, visas, ESTA/ETA/ETIAS and onward-ticket reality — always pointing the traveller to the official authority, never standing in for it."
-metadata: {"easy": {"emoji": "🛂", "always": false}}
+metadata: {"player-one": {"emoji": "🛂", "always": false}}
 disable-model-invocation: true
 ---
 

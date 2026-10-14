@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { EasySchema } from "./zod-schema.js";
+import { PlayerOneSchema } from "./zod-schema.js";
 
 describe("telegram topic agentId schema", () => {
   it("accepts valid agentId in forum group topic config", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       channels: {
         telegram: {
           groups: {
@@ -28,7 +28,7 @@ describe("telegram topic agentId schema", () => {
   });
 
   it("accepts valid agentId in DM topic config", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       channels: {
         telegram: {
           direct: {
@@ -54,7 +54,7 @@ describe("telegram topic agentId schema", () => {
   });
 
   it("accepts empty config without agentId (backward compatible)", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       channels: {
         telegram: {
           groups: {
@@ -81,7 +81,7 @@ describe("telegram topic agentId schema", () => {
   });
 
   it("accepts multiple topics with different agentIds", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       channels: {
         telegram: {
           groups: {
@@ -109,7 +109,7 @@ describe("telegram topic agentId schema", () => {
   });
 
   it("rejects unknown fields in topic config (strict schema)", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       channels: {
         telegram: {
           groups: {

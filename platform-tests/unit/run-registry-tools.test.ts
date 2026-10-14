@@ -7,7 +7,7 @@
  * descriptions promise (distinct-instance note, likelyStuck).
  *
  * The state dir is doubled at the canon resolver the seam re-exports
- * (`statePath = easyStatePath`), so the same double bites after the move.
+ * (`statePath = playerOneStatePath`), so the same double bites after the move.
  */
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -20,8 +20,8 @@ vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => {
   const p = await import("node:path");
   return {
     ...(await importOriginal<typeof import("../../runtime/src/canon/paths.js")>()),
-    resolveEasyStateDir: () => state.stateDir,
-    easyStatePath: (...segments: string[]) => p.join(state.stateDir, ...segments),
+    resolvePlayerOneStateDir: () => state.stateDir,
+    playerOneStatePath: (...segments: string[]) => p.join(state.stateDir, ...segments),
   };
 });
 

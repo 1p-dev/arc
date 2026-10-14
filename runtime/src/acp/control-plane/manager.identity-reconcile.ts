@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import {
@@ -17,7 +17,7 @@ function withCurrentModel(currentModel: string | undefined): { currentModel?: st
 }
 
 export async function reconcileManagerRuntimeSessionIdentifiers(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   runtime: AcpRuntime;
   handle: AcpRuntimeHandle;
@@ -26,7 +26,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
   failOnStatusError: boolean;
   setCachedHandle: (sessionKey: string, handle: AcpRuntimeHandle) => void;
   writeSessionMeta: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
     failOnError?: boolean;

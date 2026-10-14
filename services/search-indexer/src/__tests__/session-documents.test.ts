@@ -15,7 +15,7 @@ describe("gateway session document mapping", () => {
       item: {
         role: "user",
         content: `${"x".repeat(4_100)}\n${"y".repeat(4_100)}`,
-        __openclaw: { id: "entry-a", seq: 7, ts: 1_700_000_000_007, turnNo: 3 },
+        __playerOne: { id: "entry-a", seq: 7, ts: 1_700_000_000_007, turnNo: 3 },
       },
     });
 
@@ -43,11 +43,11 @@ describe("gateway session document mapping", () => {
     const base = { catalog: catalog(), lineage: "lineage-a" };
     expect(buildSessionMessageDocuments({
       ...base,
-      item: { role: "user", content: "marker", __openclaw: { id: "m", seq: 1, ts: 1, kind: "compaction" } },
+      item: { role: "user", content: "marker", __playerOne: { id: "m", seq: 1, ts: 1, kind: "compaction" } },
     })).toEqual([]);
     expect(buildSessionMessageDocuments({
       ...base,
-      item: { role: "toolResult", content: "noise", __openclaw: { id: "t", seq: 2, ts: 2 } },
+      item: { role: "toolResult", content: "noise", __playerOne: { id: "t", seq: 2, ts: 2 } },
     })).toEqual([]);
     expect(buildSessionMessageDocuments({
       ...base,

@@ -2,7 +2,7 @@
 name: finance-pricing-architect
 parent: finance-core
 description: "Architect pricing, packaging, and value metrics — what moves NRR and gross margin vs. what every blog repeats."
-metadata: {"easy": {"emoji": "💰", "always": false}}
+metadata: {"player-one": {"emoji": "💰", "always": false}}
 disable-model-invocation: true
 ---
 

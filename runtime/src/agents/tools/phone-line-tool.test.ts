@@ -169,7 +169,7 @@ describe("phone_line register and remove", () => {
     const serialised = JSON.stringify(receipt);
     expect(serialised).not.toMatch(/ek_[A-Za-z0-9_-]{20,}/);
     expect(serialised).not.toContain("shh");
-    expect(String(receipt.next)).toContain("easy-vault env LINE_KEY='vault:{item-key}'");
+    expect(String(receipt.next)).toContain("player-one-vault env LINE_KEY='vault:{item-key}'");
     expect(String(receipt.next)).toContain("Never printf, echo or paste a secret");
   });
 

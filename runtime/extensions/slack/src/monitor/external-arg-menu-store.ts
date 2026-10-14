@@ -1,4 +1,4 @@
-import { generateSecureToken } from "easy/plugin-sdk/infra-runtime";
+import { generateSecureToken } from "player-one/plugin-sdk/infra-runtime";
 
 const SLACK_EXTERNAL_ARG_MENU_TOKEN_BYTES = 18;
 const SLACK_EXTERNAL_ARG_MENU_TOKEN_LENGTH = Math.ceil((SLACK_EXTERNAL_ARG_MENU_TOKEN_BYTES * 8) / 6);
@@ -10,8 +10,8 @@ const SLACK_EXTERNAL_ARG_MENU_TTL_MS = 10 * 60 * 1000;
  * Slack posts it and sends it back on every keystroke in the menu, so the
  * reader takes either spelling and only the emitted one moves.
  */
-export const SLACK_EXTERNAL_ARG_MENU_PREFIX = "easy_cmdarg_ext:";
-export const LEGACY_SLACK_EXTERNAL_ARG_MENU_PREFIX = "openclaw_cmdarg_ext:";
+export const SLACK_EXTERNAL_ARG_MENU_PREFIX = "player_one_cmdarg_ext:";
+export const LEGACY_SLACK_EXTERNAL_ARG_MENU_PREFIX = "player_one_cmdarg_ext:";
 
 const SLACK_EXTERNAL_ARG_MENU_PREFIXES = [
   SLACK_EXTERNAL_ARG_MENU_PREFIX,

@@ -1,12 +1,12 @@
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
 import {
   adaptScopedAccountAccessor,
   createScopedChannelConfigAdapter,
   createScopedDmSecurityResolver,
-} from "easy/plugin-sdk/channel-config-helpers";
-import { createAllowlistProviderRouteAllowlistWarningCollector } from "easy/plugin-sdk/channel-policy";
-import { createChannelPluginBase } from "easy/plugin-sdk/core";
-import { createDelegatedSetupWizardProxy } from "easy/plugin-sdk/setup";
+} from "player-one/plugin-sdk/channel-config-helpers";
+import { createAllowlistProviderRouteAllowlistWarningCollector } from "player-one/plugin-sdk/channel-policy";
+import { createChannelPluginBase } from "player-one/plugin-sdk/core";
+import { createDelegatedSetupWizardProxy } from "player-one/plugin-sdk/setup";
 import {
   listWhatsAppAccountIds,
   resolveDefaultWhatsAppAccountId,

@@ -1,5 +1,5 @@
 import { findNormalizedProviderKey } from "../agents/provider-id.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AgentModelEntryConfig } from "../config/types.agent-defaults.js";
 import type { ModelApi, ModelDefinitionConfig, ModelProviderConfig } from "../config/types.models.js";
 
@@ -47,12 +47,12 @@ export function withAgentModelAliases(
 }
 
 export function applyOnboardAuthAgentModelsAndProviders(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: {
     agentModels: Record<string, AgentModelEntryConfig>;
     providers: Record<string, ModelProviderConfig>;
   },
-): EasyConfig {
+): PlayerOneConfig {
   return {
     ...cfg,
     agents: {
@@ -69,7 +69,7 @@ export function applyOnboardAuthAgentModelsAndProviders(
   };
 }
 
-export function applyAgentDefaultModelPrimary(cfg: EasyConfig, primary: string): EasyConfig {
+export function applyAgentDefaultModelPrimary(cfg: PlayerOneConfig, primary: string): PlayerOneConfig {
   const existingFallbacks = extractAgentDefaultModelFallbacks(cfg.agents?.defaults?.model);
   return {
     ...cfg,
@@ -87,7 +87,7 @@ export function applyAgentDefaultModelPrimary(cfg: EasyConfig, primary: string):
 }
 
 export function applyProviderConfigWithDefaultModels(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: {
     agentModels: Record<string, AgentModelEntryConfig>;
     providerId: string;
@@ -100,7 +100,7 @@ export function applyProviderConfigWithDefaultModels(
     defaultModels: ModelDefinitionConfig[];
     defaultModelId?: string;
   },
-): EasyConfig {
+): PlayerOneConfig {
   const providerState = resolveProviderModelMergeState(cfg, params.providerId);
 
   const defaultModels = params.defaultModels;
@@ -126,7 +126,7 @@ export function applyProviderConfigWithDefaultModels(
 }
 
 export function applyProviderConfigWithDefaultModel(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: {
     agentModels: Record<string, AgentModelEntryConfig>;
     providerId: string;
@@ -135,7 +135,7 @@ export function applyProviderConfigWithDefaultModel(
     defaultModel: ModelDefinitionConfig;
     defaultModelId?: string;
   },
-): EasyConfig {
+): PlayerOneConfig {
   return applyProviderConfigWithDefaultModels(cfg, {
     agentModels: params.agentModels,
     providerId: params.providerId,
@@ -147,7 +147,7 @@ export function applyProviderConfigWithDefaultModel(
 }
 
 export function applyProviderConfigWithDefaultModelPreset(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: {
     providerId: string;
     api: ModelApi;
@@ -157,7 +157,7 @@ export function applyProviderConfigWithDefaultModelPreset(
     aliases?: readonly AgentModelAliasEntry[];
     primaryModelRef?: string;
   },
-): EasyConfig {
+): PlayerOneConfig {
   const next = applyProviderConfigWithDefaultModel(cfg, {
     agentModels: withAgentModelAliases(cfg.agents?.defaults?.models, params.aliases ?? []),
     providerId: params.providerId,
@@ -170,8 +170,8 @@ export function applyProviderConfigWithDefaultModelPreset(
 }
 
 export type ProviderOnboardPresetAppliers<TArgs extends unknown[]> = {
-  applyProviderConfig: (cfg: EasyConfig, ...args: TArgs) => EasyConfig;
-  applyConfig: (cfg: EasyConfig, ...args: TArgs) => EasyConfig;
+  applyProviderConfig: (cfg: PlayerOneConfig, ...args: TArgs) => PlayerOneConfig;
+  applyConfig: (cfg: PlayerOneConfig, ...args: TArgs) => PlayerOneConfig;
 };
 
 function createProviderPresetAppliers<
@@ -180,8 +180,8 @@ function createProviderPresetAppliers<
     primaryModelRef?: string;
   },
 >(params: {
-  resolveParams: (cfg: EasyConfig, ...args: TArgs) => Omit<TParams, "primaryModelRef"> | null | undefined;
-  applyPreset: (cfg: EasyConfig, preset: TParams) => EasyConfig;
+  resolveParams: (cfg: PlayerOneConfig, ...args: TArgs) => Omit<TParams, "primaryModelRef"> | null | undefined;
+  applyPreset: (cfg: PlayerOneConfig, preset: TParams) => PlayerOneConfig;
   primaryModelRef: string;
 }): ProviderOnboardPresetAppliers<TArgs> {
   return {
@@ -204,7 +204,7 @@ function createProviderPresetAppliers<
 
 export function createDefaultModelPresetAppliers<TArgs extends unknown[]>(params: {
   resolveParams: (
-    cfg: EasyConfig,
+    cfg: PlayerOneConfig,
     ...args: TArgs
   ) => Omit<Parameters<typeof applyProviderConfigWithDefaultModelPreset>[1], "primaryModelRef"> | null | undefined;
   primaryModelRef: string;
@@ -217,7 +217,7 @@ export function createDefaultModelPresetAppliers<TArgs extends unknown[]>(params
 }
 
 export function applyProviderConfigWithDefaultModelsPreset(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: {
     providerId: string;
     api: ModelApi;
@@ -227,7 +227,7 @@ export function applyProviderConfigWithDefaultModelsPreset(
     aliases?: readonly AgentModelAliasEntry[];
     primaryModelRef?: string;
   },
-): EasyConfig {
+): PlayerOneConfig {
   const next = applyProviderConfigWithDefaultModels(cfg, {
     agentModels: withAgentModelAliases(cfg.agents?.defaults?.models, params.aliases ?? []),
     providerId: params.providerId,
@@ -241,7 +241,7 @@ export function applyProviderConfigWithDefaultModelsPreset(
 
 export function createDefaultModelsPresetAppliers<TArgs extends unknown[]>(params: {
   resolveParams: (
-    cfg: EasyConfig,
+    cfg: PlayerOneConfig,
     ...args: TArgs
   ) => Omit<Parameters<typeof applyProviderConfigWithDefaultModelsPreset>[1], "primaryModelRef"> | null | undefined;
   primaryModelRef: string;
@@ -254,7 +254,7 @@ export function createDefaultModelsPresetAppliers<TArgs extends unknown[]>(param
 }
 
 export function applyProviderConfigWithModelCatalog(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: {
     agentModels: Record<string, AgentModelEntryConfig>;
     providerId: string;
@@ -262,7 +262,7 @@ export function applyProviderConfigWithModelCatalog(
     baseUrl: string;
     catalogModels: ModelDefinitionConfig[];
   },
-): EasyConfig {
+): PlayerOneConfig {
   const providerState = resolveProviderModelMergeState(cfg, params.providerId);
   const catalogModels = params.catalogModels;
   const mergedModels =
@@ -286,7 +286,7 @@ export function applyProviderConfigWithModelCatalog(
 }
 
 export function applyProviderConfigWithModelCatalogPreset(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: {
     providerId: string;
     api: ModelApi;
@@ -295,7 +295,7 @@ export function applyProviderConfigWithModelCatalogPreset(
     aliases?: readonly AgentModelAliasEntry[];
     primaryModelRef?: string;
   },
-): EasyConfig {
+): PlayerOneConfig {
   const next = applyProviderConfigWithModelCatalog(cfg, {
     agentModels: withAgentModelAliases(cfg.agents?.defaults?.models, params.aliases ?? []),
     providerId: params.providerId,
@@ -308,7 +308,7 @@ export function applyProviderConfigWithModelCatalogPreset(
 
 export function createModelCatalogPresetAppliers<TArgs extends unknown[]>(params: {
   resolveParams: (
-    cfg: EasyConfig,
+    cfg: PlayerOneConfig,
     ...args: TArgs
   ) => Omit<Parameters<typeof applyProviderConfigWithModelCatalogPreset>[1], "primaryModelRef"> | null | undefined;
   primaryModelRef: string;
@@ -326,7 +326,7 @@ type ProviderModelMergeState = {
   existingModels: ModelDefinitionConfig[];
 };
 
-function resolveProviderModelMergeState(cfg: EasyConfig, providerId: string): ProviderModelMergeState {
+function resolveProviderModelMergeState(cfg: PlayerOneConfig, providerId: string): ProviderModelMergeState {
   const providers = { ...cfg.models?.providers } as Record<string, ModelProviderConfig>;
   const existingProviderKey = findNormalizedProviderKey(providers, providerId);
   const existingProvider =
@@ -341,7 +341,7 @@ function resolveProviderModelMergeState(cfg: EasyConfig, providerId: string): Pr
 }
 
 function applyProviderConfigWithMergedModels(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: {
     agentModels: Record<string, AgentModelEntryConfig>;
     providerId: string;
@@ -351,7 +351,7 @@ function applyProviderConfigWithMergedModels(
     mergedModels: ModelDefinitionConfig[];
     fallbackModels: ModelDefinitionConfig[];
   },
-): EasyConfig {
+): PlayerOneConfig {
   params.providerState.providers[params.providerId] = buildProviderConfig({
     existingProvider: params.providerState.existingProvider,
     api: params.api,

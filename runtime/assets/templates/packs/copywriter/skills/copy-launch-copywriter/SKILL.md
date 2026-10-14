@@ -2,7 +2,7 @@
 name: copy-launch-copywriter
 parent: copy-core
 description: Multi-step launch and promo sequences — where momentum actually comes from, and the mistakes that quietly kill it.
-metadata: {"easy": {"emoji": "🚀", "always": false}}
+metadata: {"player-one": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

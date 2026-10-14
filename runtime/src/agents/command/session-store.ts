@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { mutateSessionStoreEntry, setSessionRuntimeModel, type SessionEntry } from "../../config/sessions.js";
 import {
   applyModelOverrideToSessionEntry,
@@ -156,7 +156,7 @@ export async function stampSessionOwnerAuthority(params: { storePath: string; se
 }
 
 export async function updateSessionStoreAfterAgentRun(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   /** `agents.defaults.contextTokens`: an upper bound, never the window (#573). */
   contextTokensCap?: number;
   sessionId: string;

@@ -7,7 +7,7 @@
  * resolves only a captured vault item, and with none it opens the endpoint with
  * an EMPTY bearer token. Against a foreign Fold that is correct -- there is
  * nothing else to try. Against our own sidecar it is the failure the trigger
- * chat hit: `fold_sources create` answered "Easy could not open that Fold
+ * chat hit: `fold_sources create` answered "Player One could not open that Fold
  * project" for a project sitting on the very endpoint the instance is holding a
  * token for.
  *
@@ -22,15 +22,15 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createProject } from "easy/plugin-sdk/projects";
+import { createProject } from "player-one/plugin-sdk/projects";
 import { getClientForSource, getSource, listSources } from "../../runtime/src/context-sources/service.js";
 import { getFoldSourcesService } from "../../runtime/src/knowledge/fold-sources/default-service.js";
 import { createOrPromoteManualFoldSource } from "../../runtime/src/context-sources/store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { resetFoldClientStateForTests } from "../../runtime/src/knowledge/fold-client.js";
 import { resetFoldEndpointCredentialsForTests } from "../../runtime/src/knowledge/fold-endpoint-credentials.js";
 import {
@@ -51,9 +51,9 @@ const INSTANCE_TOKEN = "instance-fold-token"; // secret-scan-ok: test fixture
 const CAPTURED_TOKEN = "captured-fold-token"; // secret-scan-ok: test fixture
 
 const ENV_NAMES = [
-  "EASY_STATE_DIR",
-  "EASY_CONFIG_PATH",
-  "EASY_VAULT_INSTALLATION_PROFILE",
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_CONFIG_PATH",
+  "PLAYER_ONE_VAULT_INSTALLATION_PROFILE",
   "FOLD_URL",
   "FOLD_TOKEN",
   "FOLD_ENDPOINTS",
@@ -67,16 +67,16 @@ beforeEach(() => {
   for (const name of ENV_NAMES) {
     savedEnv[name] = process.env[name];
   }
-  const configPath = join(directory, "openclaw.json");
+  const configPath = join(directory, "1p.json");
   writeFileSync(configPath, `${JSON.stringify({ fold: { url: INSTANCE_URL } }, null, 2)}\n`, "utf8");
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = configPath;
-  process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
   process.env.FOLD_URL = INSTANCE_URL;
   process.env.FOLD_TOKEN = INSTANCE_TOKEN; // secret-scan-ok: test fixture
   delete process.env.FOLD_ENDPOINTS;
 
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   resetFoldClientStateForTests();
   resetFoldEndpointCredentialsForTests();
@@ -105,9 +105,9 @@ afterEach(() => {
   resetFoldSourceCredentialStoreForTests();
   closeVaultRuntimeForTests();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

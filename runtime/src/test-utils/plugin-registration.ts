@@ -1,13 +1,13 @@
 import { createCapturedPluginRegistration } from "../plugins/captured-registration.js";
-import type { EasyPluginApi, ProviderPlugin } from "../plugins/types.js";
+import type { PlayerOnePluginApi, ProviderPlugin } from "../plugins/types.js";
 
 export { createCapturedPluginRegistration };
 
 type RegistrablePlugin = {
-  register(api: EasyPluginApi): void;
+  register(api: PlayerOnePluginApi): void;
 };
 
-export function registerSingleProviderPlugin(params: { register(api: EasyPluginApi): void }): ProviderPlugin {
+export function registerSingleProviderPlugin(params: { register(api: PlayerOnePluginApi): void }): ProviderPlugin {
   const captured = createCapturedPluginRegistration();
   params.register(captured.api);
   const provider = captured.providers[0];

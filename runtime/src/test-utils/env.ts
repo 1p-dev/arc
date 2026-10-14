@@ -1,22 +1,22 @@
 import path from "node:path";
-import { findEasyEnvAlias } from "../canon/env-names.js";
+import { findPlayerOneEnvAlias } from "../canon/env-names.js";
 
 /**
  * Clearing a canon-paired name clears BOTH its spellings.
  *
- * A pair is one fact under two names, and `readEasyEnv` falls back to the
- * OpenClaw spelling, so removing only one of them leaves the fact standing:
+ * A pair is one fact under two names, and `readPlayerOneEnv` falls back to the
+ * Player One spelling, so removing only one of them leaves the fact standing:
  * the suite believes it isolated itself and did not. Setting is not mirrored
- * -- the Easy name is the one the read sites prefer, so setting it is enough
- * to decide the answer, while a value that must reach a bare `env.EASY_X`
+ * -- the Player One name is the one the read sites prefer, so setting it is enough
+ * to decide the answer, while a value that must reach a bare `env.PLAYER_ONE_X`
  * read has to be written under that name by the caller.
  *
  * A record that names both spellings itself is left exactly as written: that
  * is how a compat-window fixture pins one spelling on purpose.
  *
- * This is the fault that put four `easy-rename-171-jump` cases red on
- * 2026-09-03: the suite cleared `OPENCLAW_TEST_FAST` while `test-env.ts` sets
- * `EASY_TEST_FAST`, which is the spelling `canon/config-path.ts` reads, so the
+ * This is the fault that put four `player-one-rename-171-jump` cases red on
+ * 2026-09-03: the suite cleared `PLAYER_ONE_TEST_FAST` while `test-env.ts` sets
+ * `PLAYER_ONE_TEST_FAST`, which is the spelling `canon/config-path.ts` reads, so the
  * fast-path short-circuit it meant to switch off stayed on and the resolver
  * answered the old names.
  */
@@ -26,7 +26,7 @@ function withClearedPairTwins(env: Record<string, string | undefined>): Record<s
     if (value !== undefined) {
       continue;
     }
-    const pair = findEasyEnvAlias(key);
+    const pair = findPlayerOneEnvAlias(key);
     if (!pair) {
       continue;
     }
@@ -40,8 +40,8 @@ function withClearedPairTwins(env: Record<string, string | undefined>): Record<s
 }
 
 /** Both spellings of a canon-paired name, so a scrub removes the whole fact. */
-export function easyEnvNamesToClear(name: string): string[] {
-  const pair = findEasyEnvAlias(name);
+export function playerOneEnvNamesToClear(name: string): string[] {
+  const pair = findPlayerOneEnvAlias(name);
   return pair ? [pair.easy, pair.legacy] : [name];
 }
 
@@ -78,17 +78,17 @@ function applyEnvValues(env: Record<string, string | undefined>): void {
  * The overrides a path-resolution fixture has to take out of the way. The
  * three canon-paired names expand to both spellings, because the resolver
  * falls back to the OpenClaw one: an Easy-only scrub left a developer's
- * `OPENCLAW_STATE_DIR` answering inside a fixture that thought it had a bare
+ * `PLAYER_ONE_STATE_DIR` answering inside a fixture that thought it had a bare
  * home.
  */
-const PATH_RESOLUTION_OVERRIDE_NAMES = ["EASY_HOME", "EASY_STATE_DIR", "EASY_BUNDLED_PLUGINS_DIR"] as const;
+const PATH_RESOLUTION_OVERRIDE_NAMES = ["PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_BUNDLED_PLUGINS_DIR"] as const;
 
 const PATH_RESOLUTION_ENV_KEYS = [
   "HOME",
   "USERPROFILE",
   "HOMEDRIVE",
   "HOMEPATH",
-  ...PATH_RESOLUTION_OVERRIDE_NAMES.flatMap(easyEnvNamesToClear),
+  ...PATH_RESOLUTION_OVERRIDE_NAMES.flatMap(playerOneEnvNamesToClear),
 ];
 
 function resolveWindowsHomeParts(homeDir: string): { homeDrive?: string; homePath?: string } {
@@ -115,7 +115,7 @@ export function createPathResolutionEnv(
     HOME: resolvedHome,
     USERPROFILE: resolvedHome,
   };
-  for (const name of PATH_RESOLUTION_OVERRIDE_NAMES.flatMap(easyEnvNamesToClear)) {
+  for (const name of PATH_RESOLUTION_OVERRIDE_NAMES.flatMap(playerOneEnvNamesToClear)) {
     nextEnv[name] = undefined;
   }
 

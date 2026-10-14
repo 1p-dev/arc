@@ -55,6 +55,6 @@ describe("Cloudflare AI Gateway onboarding", () => {
     const notes = cloudflareAiGatewaySetupNotes().join("\n");
 
     expect(notes).toContain("models.providers.cloudflare-ai-gateway.models");
-    expect(notes).toContain("not Easy's");
+    expect(notes).toContain("not Player One's");
   });
 });

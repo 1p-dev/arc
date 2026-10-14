@@ -175,11 +175,11 @@ describe("URL schemes", () => {
     "http://example.com",
     "ftp://example.com/x",
     "//example.com/x",
-    // A browser reads a backslash as a slash: `/\evil` is `//evil`, another site in Easy's own tab.
+    // A browser reads a backslash as a slash: `/\evil` is `//evil`, another site in Player One's own tab.
     "/\\evil.example",
     "/\\/evil.example",
     "/chat\\..\\..\\evil",
-    // A path that resolves to `//evil.example` on Easy's own origin, one careless navigate away from leaving it.
+    // A path that resolves to `//evil.example` on Player One's own origin, one careless navigate away from leaving it.
     "/..//evil.example",
     "/.//evil.example",
     "example.com",

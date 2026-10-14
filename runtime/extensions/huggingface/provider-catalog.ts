@@ -1,4 +1,4 @@
-import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 
 export const HUGGINGFACE_PROVIDER_ID = "huggingface";
 /** Hugging Face Inference Providers' OpenAI-compatible router. */

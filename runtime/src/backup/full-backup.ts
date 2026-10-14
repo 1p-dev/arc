@@ -6,7 +6,7 @@
 // and starts the export with the estimate's summary. `startFullBackup` is the
 // full backup the Backup tab's two buttons prepare: the `instance` scope, every
 // type, with workspace files and agent skills. Lane 6 binds it as
-// `prepareFullBackup`, so "Move to another Easy" prepares exactly what
+// `prepareFullBackup`, so "Move to another Player One" prepares exactly what
 // "Download backup" does.
 //
 // The password re-check comes before either is called (the RPC handler's, or
@@ -27,7 +27,7 @@
 // answers with the one building; any other is refused, `in_progress`.
 
 import { createHmac, randomBytes } from "node:crypto";
-import { getEasyBuildInfo } from "../platform/build-info.js";
+import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { archiveEntryLimit, tooManyFilesMessage } from "./entry-limit.js";
 import { estimateExport, preparedSetPlanner, sizingProgressOf } from "./estimate.js";
 import { abandonClaim, claimExport, failClaim, launchExport } from "./export.js";
@@ -288,7 +288,7 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
         scope,
         flags,
         actor: params.actor,
-        platformVersion: params.platformVersion ?? getEasyBuildInfo().commit,
+        platformVersion: params.platformVersion ?? getPlayerOneBuildInfo().commit,
         ttlMs: BACKUP_TTL_MS,
         preparedSetMode: plan.mode,
         storageReservation: plan.reservation,

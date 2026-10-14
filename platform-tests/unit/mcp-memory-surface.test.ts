@@ -1,8 +1,8 @@
 /**
- * The MCP memory surface (planning/easy-mcp/README.md, decision 1 and lane 3).
+ * The MCP memory surface (planning/player-one-mcp/README.md, decision 1 and lane 3).
  *
- * A harness key with `mcp.memory` reaches Easy's memory through two tools and
- * two RPCs, and reaches Fold only through Easy: one search per Memory Space,
+ * A harness key with `mcp.memory` reaches Player One's memory through two tools and
+ * two RPCs, and reaches Fold only through Player One: one search per Memory Space,
  * never Fold's own admin surface (projects, reindex, pause, memories,
  * providers) and never `FoldClient.readFile`, whose path goes into the URL
  * unencoded. A space is always a Memory Space slug; a Fold project that no
@@ -18,7 +18,7 @@
  * call other than `search` is caught whichever path makes it. A refusal is
  * read back the way lane 1's `call` reads one (`resolveGatewayErrorShape`,
  * an MCP code passes through, anything else is `unavailable`), which is the
- * cross-lane contract recorded in planning/easy-mcp/LOG.md.
+ * cross-lane contract recorded in planning/player-one-mcp/LOG.md.
  */
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,12 +44,12 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
 }));
 
 import { upsertSource } from "../../runtime/src/context-sources/service.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import type { ApiKeyCaller } from "../../runtime/src/gateway/api-key-caller.js";
 import { resolveGatewayErrorShape } from "../../runtime/src/gateway/protocol/schema/error-codes.js";
 import { memorySystemsHandlers } from "../../runtime/src/gateway/server-methods/memory-systems.js";
@@ -206,7 +206,7 @@ function foldHit(filePath: string, lineStart: number, lineEnd: number, score: nu
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "mcp-memory-surface-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 
   const research = seedSpace("research", { project: "research-fold", projectId: RESEARCH_PROJECT_ID });
@@ -265,9 +265,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -366,7 +366,7 @@ describe("memory_read", () => {
     expect(read.text).toBe("research:decisions/pricing.md#L2-3\n\nWe charge per seat.\nAnnual plans get two months free.\n");
     expect(read.structured).toMatchObject({ space: "research", path: "decisions/pricing.md", truncated: false });
     expect(ctx.methodsCalled).toEqual(["memory_systems.context_search", "memory_systems.read_file"]);
-    // Reading is Easy's own file read; Fold is asked for nothing.
+    // Reading is Player One's own file read; Fold is asked for nothing.
     expect(foldMethodsCalled()).toEqual(["search"]);
   });
 

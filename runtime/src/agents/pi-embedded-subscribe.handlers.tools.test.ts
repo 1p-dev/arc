@@ -1,6 +1,6 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { describe, expect, it, vi } from "vitest";
-import { EXEC_APPROVAL_WAITING_IN_EASY_LINE } from "../infra/exec-approval-reply.js";
+import { EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE } from "../infra/exec-approval-reply.js";
 import type { MessagingToolSend } from "./pi-embedded-messaging.js";
 import { handleToolExecutionEnd, handleToolExecutionStart } from "./pi-embedded-subscribe.handlers.tools.js";
 import type { ToolCallSummary, ToolHandlerContext } from "./pi-embedded-subscribe.handlers.types.js";
@@ -385,7 +385,7 @@ describe("handleToolExecutionEnd exec approval prompts", () => {
       } as never,
     );
 
-    expect(onToolResult).toHaveBeenCalledWith(expect.objectContaining({ text: EXEC_APPROVAL_WAITING_IN_EASY_LINE }));
+    expect(onToolResult).toHaveBeenCalledWith(expect.objectContaining({ text: EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE }));
     expect(onToolResult).toHaveBeenCalledWith(
       expect.objectContaining({
         text: expect.not.stringContaining("/approve"),

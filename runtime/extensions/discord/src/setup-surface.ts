@@ -1,5 +1,5 @@
-import { type EasyConfig, type WizardPrompter, type ChannelSetupWizard } from "easy/plugin-sdk/setup-runtime";
-import { formatDocsLink } from "easy/plugin-sdk/setup-tools";
+import { type PlayerOneConfig, type WizardPrompter, type ChannelSetupWizard } from "player-one/plugin-sdk/setup-runtime";
+import { formatDocsLink } from "player-one/plugin-sdk/setup-tools";
 import { resolveDiscordChannelAllowlist } from "./resolve-channels.js";
 import { resolveDiscordUserAllowlist } from "./resolve-users.js";
 import { resolveDefaultDiscordSetupAccountId, resolveDiscordSetupAccountConfig } from "./setup-account-state.js";
@@ -38,10 +38,10 @@ async function resolveDiscordAllowFromEntries(params: { token?: string; entries:
 }
 
 async function promptDiscordAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: WizardPrompter;
   accountId?: string;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   return await promptLegacyChannelAllowFromForAccount({
     cfg: params.cfg,
     prompter: params.prompter,
@@ -80,7 +80,7 @@ async function promptDiscordAllowFrom(params: {
 }
 
 async function resolveDiscordGroupAllowlist(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   credentialValues: { token?: string };
   entries: string[];

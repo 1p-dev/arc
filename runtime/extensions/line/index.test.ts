@@ -72,7 +72,7 @@ function collectRuntimeApiOverlapExports(params: { lineRuntimePath: string; runt
     if (!moduleSpecifier) {
       continue;
     }
-    if (moduleSpecifier === "easy/plugin-sdk/line-runtime") {
+    if (moduleSpecifier === "player-one/plugin-sdk/line-runtime") {
       pluginSdkLineRuntimeSeen = true;
       continue;
     }
@@ -139,7 +139,7 @@ function collectRuntimeApiPreExports(runtimeApiPath: string): string[] {
     if (!moduleSpecifier) {
       continue;
     }
-    if (moduleSpecifier === "easy/plugin-sdk/line-runtime") {
+    if (moduleSpecifier === "player-one/plugin-sdk/line-runtime") {
       break;
     }
     const normalized = normalizeModuleSpecifier(moduleSpecifier);

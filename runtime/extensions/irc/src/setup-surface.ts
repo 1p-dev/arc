@@ -1,15 +1,15 @@
-import type { DmPolicy } from "easy/plugin-sdk/config-runtime";
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/routing";
+import type { DmPolicy } from "player-one/plugin-sdk/config-runtime";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/routing";
 import {
   createAllowFromSection,
   createPromptParsedAllowFromForAccount,
   createStandardChannelSetupStatus,
   setSetupChannelEnabled,
-} from "easy/plugin-sdk/setup";
-import type { ChannelSetupDmPolicy } from "easy/plugin-sdk/setup";
-import type { ChannelSetupWizard } from "easy/plugin-sdk/setup";
-import { formatDocsLink } from "easy/plugin-sdk/setup";
-import type { WizardPrompter } from "easy/plugin-sdk/setup";
+} from "player-one/plugin-sdk/setup";
+import type { ChannelSetupDmPolicy } from "player-one/plugin-sdk/setup";
+import type { ChannelSetupWizard } from "player-one/plugin-sdk/setup";
+import { formatDocsLink } from "player-one/plugin-sdk/setup";
+import type { WizardPrompter } from "player-one/plugin-sdk/setup";
 import { listIrcAccountIds, resolveDefaultIrcAccountId, resolveIrcAccount } from "./accounts.js";
 import { isChannelTarget, normalizeIrcAllowEntry, normalizeIrcMessagingTarget } from "./normalize.js";
 import {
@@ -307,7 +307,7 @@ export const ircSetupWizard: ChannelSetupWizard = {
         resolveIrcAccount({ cfg: cfg as CoreConfig, accountId }).config.realname || undefined,
       shouldPrompt: ({ credentialValues }) => credentialValues[USE_ENV_FLAG] !== "1",
       initialValue: ({ cfg, accountId }) =>
-        resolveIrcAccount({ cfg: cfg as CoreConfig, accountId }).config.realname || "OpenClaw",
+        resolveIrcAccount({ cfg: cfg as CoreConfig, accountId }).config.realname || "Player One",
       validate: ({ value }) => (String(value ?? "").trim() ? undefined : "Required"),
       normalizeValue: ({ value }) => String(value).trim(),
       applySet: async ({ cfg, accountId, value }) =>
@@ -409,7 +409,7 @@ export const ircSetupWizard: ChannelSetupWizard = {
     title: "IRC next steps",
     lines: [
       "Next: restart gateway and verify status.",
-      "Command: openclaw channels status --probe",
+      "Command: 1p channels status --probe",
       `Docs: ${formatDocsLink("/channels/irc", "channels/irc")}`,
     ],
   },

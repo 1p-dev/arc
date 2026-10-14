@@ -13,7 +13,7 @@ describe("Qianfan providers", () => {
   // Per-token Qianfan has no curated rows until the catalogue carries CNY
   // prices, so a key alone writes no empty provider.
   it("lists no per-token qianfan provider while it has no rows", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     await withEnvAsync({ [qianfanApiKeyEnv]: "test-key" }, async () => {
       const providers = await resolveImplicitProvidersForTest({ agentDir });
       expect(curatedRowsForProvider("qianfan")).toEqual([]);
@@ -22,7 +22,7 @@ describe("Qianfan providers", () => {
   });
 
   it("includes the Token Plan with its catalogue rows when QIANFAN_TOKEN_PLAN_API_KEY is configured", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     await withEnvAsync({ [qianfanTokenPlanApiKeyEnv]: "test-key" }, async () => {
       const providers = await resolveImplicitProvidersForTest({ agentDir });
       expect(providers?.["qianfan-token-plan"]?.apiKey).toBe("QIANFAN_TOKEN_PLAN_API_KEY");

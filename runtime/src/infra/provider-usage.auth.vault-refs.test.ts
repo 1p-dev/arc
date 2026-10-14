@@ -8,7 +8,7 @@ import { storeProviderVaultCredential } from "../vault/provider-credentials.js";
 import { closeVaultRuntimeForTests, getVaultService, setVaultRuntimeOptionsForTests } from "../vault/runtime.js";
 import type { VaultAuthorizationContext } from "../vault/types.js";
 
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const resolveProviderUsageAuthWithPluginMock = vi.fn();
 
@@ -99,7 +99,7 @@ describe("provider usage auth native vault refs", () => {
                 provider,
                 keyRef: stored.ref,
                 metadata: {
-                  vaultCutover: "easy-vault-v1",
+                  vaultCutover: "player-one-vault-v1",
                   vaultCutoverMode: "secure",
                   vaultManaged: "auth-profile-write-v1",
                 },
@@ -115,7 +115,7 @@ describe("provider usage auth native vault refs", () => {
       const { resolveProviderAuths } = await import("./provider-usage.auth.js");
       const env: NodeJS.ProcessEnv = {
         HOME: root,
-        EASY_STATE_DIR: root,
+        PLAYER_ONE_STATE_DIR: root,
         KIMI_API_KEY: undefined,
         KIMICODE_API_KEY: undefined,
         MOONSHOT_API_KEY: undefined,

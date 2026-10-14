@@ -1,4 +1,4 @@
-import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { parseReplyDirectives } from "../../auto-reply/reply/reply-directives.js";
 import {
   formatBtwTextForExternalDelivery,

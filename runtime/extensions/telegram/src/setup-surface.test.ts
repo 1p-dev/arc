@@ -1,6 +1,6 @@
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/setup";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/setup";
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../src/config/config.js";
 import {
   createTestWizardPrompter,
   runSetupWizardFinalize,
@@ -8,7 +8,7 @@ import {
 } from "../../../test/helpers/extensions/setup-wizard.js";
 import { telegramSetupWizard } from "./setup-surface.js";
 
-async function runPrepare(cfg: EasyConfig, accountId: string) {
+async function runPrepare(cfg: PlayerOneConfig, accountId: string) {
   return await runSetupWizardPrepare({
     prepare: telegramSetupWizard.prepare,
     cfg,
@@ -17,7 +17,7 @@ async function runPrepare(cfg: EasyConfig, accountId: string) {
   });
 }
 
-async function runFinalize(cfg: EasyConfig, accountId: string) {
+async function runFinalize(cfg: PlayerOneConfig, accountId: string) {
   const note = vi.fn(async () => undefined);
 
   await runSetupWizardFinalize({
@@ -32,12 +32,12 @@ async function runFinalize(cfg: EasyConfig, accountId: string) {
 
 function expectPreparedResult(
   prepared: Awaited<ReturnType<typeof runPrepare>>,
-): { cfg: EasyConfig } & Exclude<Awaited<ReturnType<typeof runPrepare>>, void | undefined> {
+): { cfg: PlayerOneConfig } & Exclude<Awaited<ReturnType<typeof runPrepare>>, void | undefined> {
   expect(prepared).toBeDefined();
   if (!prepared || typeof prepared !== "object" || !("cfg" in prepared) || prepared.cfg === undefined) {
     throw new Error("Expected prepare result with cfg");
   }
-  return prepared as { cfg: EasyConfig } & Exclude<Awaited<ReturnType<typeof runPrepare>>, void | undefined>;
+  return prepared as { cfg: PlayerOneConfig } & Exclude<Awaited<ReturnType<typeof runPrepare>>, void | undefined>;
 }
 
 describe("telegramSetupWizard.prepare", () => {
@@ -103,11 +103,11 @@ describe("telegramSetupWizard.finalize", () => {
     );
 
     expect(note).toHaveBeenCalledWith(
-      expect.stringContaining('easy config set channels.telegram.dmPolicy "allowlist"'),
+      expect.stringContaining('1p config set channels.telegram.dmPolicy "allowlist"'),
       "Telegram DM access warning",
     );
     expect(note).toHaveBeenCalledWith(
-      expect.stringContaining(`easy config set channels.telegram.allowFrom '["YOUR_USER_ID"]'`),
+      expect.stringContaining(`1p config set channels.telegram.allowFrom '["YOUR_USER_ID"]'`),
       "Telegram DM access warning",
     );
   });
@@ -129,11 +129,11 @@ describe("telegramSetupWizard.finalize", () => {
     );
 
     expect(note).toHaveBeenCalledWith(
-      expect.stringContaining('easy config set channels.telegram.accounts.alerts.dmPolicy "allowlist"'),
+      expect.stringContaining('1p config set channels.telegram.accounts.alerts.dmPolicy "allowlist"'),
       "Telegram DM access warning",
     );
     expect(note).toHaveBeenCalledWith(
-      expect.stringContaining(`easy config set channels.telegram.accounts.alerts.allowFrom '["YOUR_USER_ID"]'`),
+      expect.stringContaining(`1p config set channels.telegram.accounts.alerts.allowFrom '["YOUR_USER_ID"]'`),
       "Telegram DM access warning",
     );
   });

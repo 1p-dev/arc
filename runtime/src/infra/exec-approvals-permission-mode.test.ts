@@ -146,7 +146,7 @@ describe("the approvals file on disk", () => {
 
   beforeEach(() => {
     previousHome = process.env.HOME;
-    process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), "easy-permission-mode-"));
+    process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-permission-mode-"));
   });
 
   afterEach(() => {

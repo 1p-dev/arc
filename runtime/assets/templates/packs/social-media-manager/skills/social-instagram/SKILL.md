@@ -2,7 +2,7 @@
 name: social-instagram
 parent: social-core
 description: Instagram-specific mechanics — sends-per-reach as the reach lever, watch-time curves, trial reels, the 4:5 grid reality, and post-checkout commerce.
-metadata: {"easy":{"emoji":"📸","always":false}}
+metadata: {"player-one":{"emoji":"📸","always":false}}
 disable-model-invocation: true
 ---
 

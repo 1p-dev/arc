@@ -8,7 +8,7 @@ import {
   resolveUnusableUntil,
 } from "../../canon/availability.js";
 import { formatApproxDuration } from "../../canon/duration.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { authProfileDisplayName, readStoredAccounts } from "./accounts.js";
 import { logAuthProfileFailureStateChange } from "./state-observation.js";
@@ -682,7 +682,7 @@ type ResolvedAuthCooldownConfig = {
   failureWindowMs: number;
 };
 
-function resolveAuthCooldownConfig(params: { cfg?: EasyConfig; providerId: string }): ResolvedAuthCooldownConfig {
+function resolveAuthCooldownConfig(params: { cfg?: PlayerOneConfig; providerId: string }): ResolvedAuthCooldownConfig {
   const defaults = {
     billingBackoffHours: 5,
     billingMaxHours: 24,
@@ -877,7 +877,7 @@ export async function markAuthProfileFailure(params: {
   store: AuthProfileStore;
   profileId: string;
   reason: AuthProfileFailureReason;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir?: string;
   runId?: string;
   /** The provider's own code for the refusal (`providerRefusalCode`), kept with a disable. */

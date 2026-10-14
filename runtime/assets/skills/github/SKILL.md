@@ -5,7 +5,7 @@ tier: deferred
 tags: [github, gh, issues, pull-request, pr, ci, code-review, api]
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "🐙",
         "requires": { "bins": ["gh"] },

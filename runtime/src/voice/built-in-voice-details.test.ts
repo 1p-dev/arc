@@ -23,11 +23,11 @@ const { builtInVoiceRecords } = await import("./credentials.js");
 const { createVoiceCredentialSaveTool } = await import("./setup-tool.js");
 
 describe("builtInVoiceRecords", () => {
-  // easy-fixture-l8 states facts about two of its three realtime voices.
+  // player-one-fixture-l8 states facts about two of its three realtime voices.
   useFixtureCatalogue();
 
   it("lists the realtime default's voices, each with only the facts the provider states", () => {
-    expect(builtInVoiceRecords("easy-fixture-l8")).toEqual([
+    expect(builtInVoiceRecords("player-one-fixture-l8")).toEqual([
       {
         voiceId: "voice-one",
         name: "Voice-one",
@@ -43,7 +43,7 @@ describe("builtInVoiceRecords", () => {
   });
 
   it("lists nothing for a provider with no realtime model", () => {
-    expect(builtInVoiceRecords("easy-fixture-api")).toEqual([]);
+    expect(builtInVoiceRecords("player-one-fixture-api")).toEqual([]);
   });
 });
 

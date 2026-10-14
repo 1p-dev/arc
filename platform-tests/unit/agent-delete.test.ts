@@ -2,12 +2,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { configureEngramCoordinatorClient } from "../../runtime/src/engram/coordinator-bridge.js";
 
 // agent_delete — the safe, CONFIRM-LOCKED delete path (there was none: the
 // admin TOOL surface had create/update/inspect only, and hand-editing
-// openclaw.json is forbidden). Contract under test:
+// 1p.json is forbidden). Contract under test:
 //   - preview by default: no `confirm` (or a wrong one) changes NOTHING
 //   - `confirm` must equal the exact agentId to execute
 //   - protected: main, default agent, core-provisioned agents
@@ -38,15 +38,15 @@ const foldRuntime = vi.hoisted(() => ({
   client: { deleteProject: vi.fn(), getProject: vi.fn() },
 }));
 
-// The double sits on the STORE, not on the `easy-orchestration-db` seam that
+// The double sits on the STORE, not on the `player-one-orchestration-db` seam that
 // re-exports it. Two paths open this database during a delete -- the plugin's
 // `agent-delete-core.ts` through the seam, and the runtime's Memory Space
 // registry directly since chunk 08 moved it -- and a double on the seam is
 // inert for the second. It was: the `memory_space_registrations` step went on
 // succeeding while the test claimed the database could not open.
-vi.mock("../../runtime/src/easy-db/orchestration-store.js", async (importOriginal) => {
+vi.mock("../../runtime/src/player-one-db/orchestration-store.js", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("../../runtime/src/easy-db/orchestration-store.js")>();
+    await importOriginal<typeof import("../../runtime/src/player-one-db/orchestration-store.js")>();
   return {
     ...actual,
     getOrchestrationDb: (...args: Parameters<typeof actual.getOrchestrationDb>) => {
@@ -57,7 +57,7 @@ vi.mock("../../runtime/src/easy-db/orchestration-store.js", async (importOrigina
 });
 
 // The delete's config write goes through the runtime's transaction
-// (easy/plugin-sdk/easy-config -> runtime/src/config/mutate.ts), which
+// (player-one/plugin-sdk/player-one-config -> runtime/src/config/mutate.ts), which
 // imports writeConfigFile from the runtime's io module directly. The double
 // therefore sits on that module: a factory on the plugin-sdk config-runtime
 // namespace would be inert here (nothing on this path reads it), and the
@@ -81,17 +81,17 @@ vi.mock("../../runtime/src/knowledge/fold-client.js", async (importOriginal) => 
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-"));
-  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_AGENT_FILES"]) {
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES"]) {
     savedEnv[k] = process.env[k];
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  delete process.env.EASY_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
   // Vitest defaults agentFilesMode() to "off"; force the real default ("only")
   // so the file-layer deletion path is what's under test.
-  process.env.EASY_AGENT_FILES = "only";
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
 
   fs.writeFileSync(
-    path.join(stateDir, "openclaw.json"),
+    path.join(stateDir, "1p.json"),
     JSON.stringify({ agents: { list: [] } }, null, 2),
   );
 });
@@ -246,7 +246,7 @@ describe("agent_delete confirm lock", () => {
     const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     writeAgentFile("scratch-impact");
     fs.writeFileSync(
-      path.join(stateDir, "openclaw.json"),
+      path.join(stateDir, "1p.json"),
       JSON.stringify(
         {
           agents: { list: [] },
@@ -296,7 +296,7 @@ describe("agent_delete confirm lock", () => {
 
     // reset config for later tests
     fs.writeFileSync(
-      path.join(stateDir, "openclaw.json"),
+      path.join(stateDir, "1p.json"),
       JSON.stringify({ agents: { list: [] } }, null, 2),
     );
   });
@@ -308,7 +308,7 @@ describe("agent_delete confirm lock", () => {
     // none of them crossed from the tool into the config it writes.
     writeAgentFile("rebuilt");
     fs.writeFileSync(
-      path.join(stateDir, "openclaw.json"),
+      path.join(stateDir, "1p.json"),
       JSON.stringify(
         {
           agents: { list: [] },
@@ -358,7 +358,7 @@ describe("agent_delete confirm lock", () => {
     expect(inherited).toEqual([]);
 
     fs.writeFileSync(
-      path.join(stateDir, "openclaw.json"),
+      path.join(stateDir, "1p.json"),
       JSON.stringify({ agents: { list: [] } }, null, 2),
     );
   });

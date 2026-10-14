@@ -2,7 +2,7 @@
 name: study-designer
 parent: ux-research-core
 description: "Frame the decision, then pick the method — generative vs evaluative, the attitudinal/behavioural × qual/quant quadrant, a sample sized to the claim, and a kill-question that earns the study its budget."
-metadata: {"easy": {"emoji": "🧭", "always": false}}
+metadata: {"player-one": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

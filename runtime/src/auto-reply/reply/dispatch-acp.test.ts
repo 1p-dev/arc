@@ -4,7 +4,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AcpRuntimeError } from "../../acp/runtime/errors.js";
 import type { AcpSessionStoreEntry } from "../../acp/runtime/session-meta.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
 import type { ReplyDispatcher } from "./reply-dispatcher.js";
 import { buildTestCtx } from "./test-ctx.js";
@@ -20,8 +20,8 @@ const managerMocks = vi.hoisted(() => ({
 }));
 
 const policyMocks = vi.hoisted(() => ({
-  resolveAcpDispatchPolicyError: vi.fn<(cfg: EasyConfig) => AcpRuntimeError | null>(() => null),
-  resolveAcpAgentPolicyError: vi.fn<(cfg: EasyConfig, agent: string) => AcpRuntimeError | null>(() => null),
+  resolveAcpDispatchPolicyError: vi.fn<(cfg: PlayerOneConfig) => AcpRuntimeError | null>(() => null),
+  resolveAcpAgentPolicyError: vi.fn<(cfg: PlayerOneConfig, agent: string) => AcpRuntimeError | null>(() => null),
 }));
 
 const routeMocks = vi.hoisted(() => ({
@@ -37,11 +37,11 @@ const ttsMocks = vi.hoisted(() => ({
     const params = paramsUnknown as { payload: unknown };
     return params.payload;
   }),
-  resolveTtsConfig: vi.fn((_cfg: EasyConfig) => ({ mode: "final" })),
+  resolveTtsConfig: vi.fn((_cfg: PlayerOneConfig) => ({ mode: "final" })),
 }));
 
 const sessionMetaMocks = vi.hoisted(() => ({
-  readAcpSessionEntry: vi.fn<(params: { sessionKey: string; cfg?: EasyConfig }) => AcpSessionStoreEntry | null>(
+  readAcpSessionEntry: vi.fn<(params: { sessionKey: string; cfg?: PlayerOneConfig }) => AcpSessionStoreEntry | null>(
     () => null,
   ),
 }));
@@ -55,8 +55,8 @@ vi.mock("../../acp/control-plane/manager.js", () => ({
 }));
 
 vi.mock("../../acp/policy.js", () => ({
-  resolveAcpDispatchPolicyError: (cfg: EasyConfig) => policyMocks.resolveAcpDispatchPolicyError(cfg),
-  resolveAcpAgentPolicyError: (cfg: EasyConfig, agent: string) => policyMocks.resolveAcpAgentPolicyError(cfg, agent),
+  resolveAcpDispatchPolicyError: (cfg: PlayerOneConfig) => policyMocks.resolveAcpDispatchPolicyError(cfg),
+  resolveAcpAgentPolicyError: (cfg: PlayerOneConfig, agent: string) => policyMocks.resolveAcpAgentPolicyError(cfg, agent),
 }));
 
 vi.mock("./route-reply.js", () => ({
@@ -69,11 +69,11 @@ vi.mock("../../infra/outbound/message-action-runner.js", () => ({
 
 vi.mock("../../tts/tts.js", () => ({
   maybeApplyTtsToPayload: (params: unknown) => ttsMocks.maybeApplyTtsToPayload(params),
-  resolveTtsConfig: (cfg: EasyConfig) => ttsMocks.resolveTtsConfig(cfg),
+  resolveTtsConfig: (cfg: PlayerOneConfig) => ttsMocks.resolveTtsConfig(cfg),
 }));
 
 vi.mock("../../acp/runtime/session-meta.js", () => ({
-  readAcpSessionEntry: (params: { sessionKey: string; cfg?: EasyConfig }) =>
+  readAcpSessionEntry: (params: { sessionKey: string; cfg?: PlayerOneConfig }) =>
     sessionMetaMocks.readAcpSessionEntry(params),
 }));
 
@@ -110,7 +110,7 @@ function setReadyAcpResolution() {
   });
 }
 
-function createAcpConfigWithVisibleToolTags(): EasyConfig {
+function createAcpConfigWithVisibleToolTags(): PlayerOneConfig {
   return createAcpTestConfig({
     acp: {
       enabled: true,
@@ -126,7 +126,7 @@ function createAcpConfigWithVisibleToolTags(): EasyConfig {
 
 async function runDispatch(params: {
   bodyForAgent: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   dispatcher?: ReplyDispatcher;
   shouldRouteToOriginating?: boolean;
   onReplyStart?: () => void;

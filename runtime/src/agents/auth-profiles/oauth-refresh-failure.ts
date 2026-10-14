@@ -9,7 +9,7 @@ import type { OAuthRefreshFailureState, ResolvedOAuthCredential } from "./types.
 
 const OAUTH_REFRESH_BACKOFF_MS = [60_000, 5 * 60_000, 25 * 60_000, 60 * 60_000] as const;
 const terminalBlocks = resolveGlobalMap<string, OAuthRefreshFailureState>(
-  Symbol.for("openclaw.oauth-refresh-terminal-blocks.v1"),
+  Symbol.for("player-one.oauth-refresh-terminal-blocks.v1"),
 );
 type ActiveOAuthRefreshOwner = {
   operation: Promise<unknown>;
@@ -17,7 +17,7 @@ type ActiveOAuthRefreshOwner = {
 };
 
 const activeRefreshOwners = resolveGlobalMap<string, ActiveOAuthRefreshOwner>(
-  Symbol.for("openclaw.oauth-refresh-active-owners.v2"),
+  Symbol.for("player-one.oauth-refresh-active-owners.v2"),
 );
 
 export type OAuthRefreshFailureScope = {
@@ -268,7 +268,7 @@ export function hashOAuthRefreshCredential(
   credential: Pick<ResolvedOAuthCredential, "provider" | "refresh">, // secret-scan-ok: hashed only
 ): string {
   return createHash("sha256")
-    .update("easy-oauth-refresh-v1\0", "utf8")
+    .update("player-one-oauth-refresh-v1\0", "utf8")
     .update(credential.provider.trim().toLowerCase(), "utf8")
     .update("\0", "utf8")
     .update(credential.refresh, "utf8") // secret-scan-ok: one-way hash input

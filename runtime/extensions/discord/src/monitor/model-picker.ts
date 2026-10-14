@@ -11,9 +11,9 @@ import {
 } from "@buape/carbon";
 import type { APISelectMenuOption } from "discord-api-types/v10";
 import { ButtonStyle } from "discord-api-types/v10";
-import { normalizeProviderId } from "easy/plugin-sdk/agent-runtime";
-import { buildModelsProviderData, type ModelsProviderData } from "easy/plugin-sdk/command-auth";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import { normalizeProviderId } from "player-one/plugin-sdk/agent-runtime";
+import { buildModelsProviderData, type ModelsProviderData } from "player-one/plugin-sdk/command-auth";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 
 export const DISCORD_MODEL_PICKER_CUSTOM_ID_KEY = "mdlpk";
 export const DISCORD_CUSTOM_ID_MAX_CHARS = 100;
@@ -520,7 +520,7 @@ function buildModelRows(params: {
  * Source-of-truth data for Discord picker views. This intentionally reuses the
  * same provider/model resolver used by text and Telegram model commands.
  */
-export async function loadDiscordModelPickerData(cfg: EasyConfig, agentId?: string): Promise<ModelsProviderData> {
+export async function loadDiscordModelPickerData(cfg: PlayerOneConfig, agentId?: string): Promise<ModelsProviderData> {
   return buildModelsProviderData(cfg, agentId);
 }
 

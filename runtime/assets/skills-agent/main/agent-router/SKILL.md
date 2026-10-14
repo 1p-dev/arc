@@ -2,7 +2,7 @@
 name: agent-router
 description: "Router for anything about an agent's existence: create, provision, build, verify, tune, retire. Read FIRST whenever the operator says make an agent, build a bot, set up a support agent, spin up a worker, create a coordinator, add a telegram bot, delete that agent, or asks what an agent can be. Explains what an agent is here, forks trusted-internal from sandboxed customer-facing, and names the skill that owns each stage."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F916"
     always: false
 ---

@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import {
   getWorkerRunBySession,
   isWorkerTerminal,

@@ -2,7 +2,7 @@
 name: tax-credits-incentives
 parent: tax-core
 description: "R&D credit, depreciation timing, and statutory incentives — where the §174A transition, the base-reduction election arithmetic, and the audit hot-buttons decide whether the dollar survives."
-metadata: {"easy": {"emoji": "🔬", "always": false}}
+metadata: {"player-one": {"emoji": "🔬", "always": false}}
 disable-model-invocation: true
 ---
 

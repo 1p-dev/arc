@@ -10,7 +10,7 @@ import { clearConfigCache, loadConfig, readConfigFileSnapshotForWrite, writeConf
 import { withTempHome } from "./home-env.test-harness.js";
 
 /**
- * openclaw.json should hold what the operator set, and nothing else. Runtime
+ * 1p.json should hold what the operator set, and nothing else. Runtime
  * defaults belong to load time, not to the file (#6070).
  *
  * The writer used to persist the validator's output, and Zod materialises every
@@ -24,8 +24,8 @@ import { withTempHome } from "./home-env.test-harness.js";
  */
 describe("config writes persist only what the caller set", () => {
   it("adds no schema defaults the candidate never carried", async () => {
-    await withTempHome("easy-write-defaults-", async (home) => {
-      const configPath = path.join(home, ".openclaw", "openclaw.json");
+    await withTempHome("player-one-write-defaults-", async (home) => {
+      const configPath = path.join(home, ".1p", "1p.json");
       await fs.mkdir(path.dirname(configPath), { recursive: true });
       const seed = {
         gateway: { mode: "local" },

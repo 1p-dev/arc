@@ -171,7 +171,7 @@ function copyModuleImportGraphWithoutNodeModules(params: { modulePath: string; r
   const relativeFiles = collectRelativeImportGraph(params.modulePath);
   const copyRoot = resolveCommonAncestor([packageRoot, ...relativeFiles]);
   const relativeModulePath = path.relative(copyRoot, params.modulePath);
-  const tempParent = path.join(params.repoRoot, ".openclaw-config-doc-cache");
+  const tempParent = path.join(params.repoRoot, ".player-one-config-doc-cache");
   fs.mkdirSync(tempParent, { recursive: true });
   const isolatedRoot = fs.mkdtempSync(path.join(tempParent, `${path.basename(packageRoot)}-`));
 

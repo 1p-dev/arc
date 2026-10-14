@@ -11,7 +11,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, installFixtureCatalogue } from "../../test/helpers/models.js";
 import type { MsgContext } from "../auto-reply/templating.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 const authed = vi.hoisted(() => new Set<string>());
 
@@ -52,7 +52,7 @@ afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
-async function describeSentImage(cfg: EasyConfig, opts: { failing?: string[] } = {}) {
+async function describeSentImage(cfg: PlayerOneConfig, opts: { failing?: string[] } = {}) {
   const file = path.join(dir, "photo.png");
   await fs.writeFile(file, Buffer.from("not really a png, the describers never look"));
   const ctx: MsgContext = { MediaPath: file, MediaType: "image/png" };

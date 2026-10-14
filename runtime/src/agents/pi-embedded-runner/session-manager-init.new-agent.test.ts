@@ -18,7 +18,7 @@ import { prepareSessionManagerForRun } from "./session-manager-init.js";
 const created: string[] = [];
 
 function freshSessionFile(withParent: boolean): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-init-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-session-init-"));
   created.push(root);
   // The shape the runtime resolves for a new agent's first chat.
   const dir = path.join(root, "agents", "mtest-f1-helper", "sessions");

@@ -45,16 +45,16 @@ function writeTranscript(filePath: string, sessionId: string): void {
 /** A home holding `.easy` plus the `.openclaw` compatibility link onto it. */
 function createReHomedInstall(options: { symlinked: boolean }): Fixture {
   const home = path.join(root, "home");
-  const realState = path.join(home, ".easy");
+  const realState = path.join(home, ".1p");
   fs.mkdirSync(realState, { recursive: true });
   // Relative, exactly as the compatibility link on a re-homed install is written.
-  fs.symlinkSync(".easy", path.join(home, ".openclaw"));
-  const spelledState = options.symlinked ? path.join(home, ".openclaw") : realState;
+  fs.symlinkSync(".1p", path.join(home, ".1p"));
+  const spelledState = options.symlinked ? path.join(home, ".1p") : realState;
   const realSessionsDir = path.join(realState, "agents", "main", "sessions");
   const spelledSessionsDir = path.join(spelledState, "agents", "main", "sessions");
   fs.mkdirSync(realSessionsDir, { recursive: true });
-  process.env.EASY_STATE_DIR = spelledState;
-  process.env.EASY_HOME = home;
+  process.env.PLAYER_ONE_STATE_DIR = spelledState;
+  process.env.PLAYER_ONE_HOME = home;
   process.env.HOME = home;
   process.env.USERPROFILE = home;
   return {
@@ -78,8 +78,8 @@ beforeEach(() => {
   // would otherwise prove the platform rather than the code.
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "chat-trash-proof-symlinked-")));
   originalEnvironment = {
-    EASY_STATE_DIR: process.env.EASY_STATE_DIR,
-    EASY_HOME: process.env.EASY_HOME,
+    PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+    PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME,
     HOME: process.env.HOME,
     USERPROFILE: process.env.USERPROFILE,
   };

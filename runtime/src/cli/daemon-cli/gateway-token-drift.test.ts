@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveGatewayTokenForDriftCheck } from "./gateway-token-drift.js";
 
 describe("resolveGatewayTokenForDriftCheck", () => {
@@ -12,9 +12,9 @@ describe("resolveGatewayTokenForDriftCheck", () => {
             token: "config-token",
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       env: {
-        EASY_GATEWAY_TOKEN: "env-token",
+        PLAYER_ONE_GATEWAY_TOKEN: "env-token",
       } as NodeJS.ProcessEnv,
     });
 
@@ -33,12 +33,12 @@ describe("resolveGatewayTokenForDriftCheck", () => {
           gateway: {
             mode: "local",
             auth: {
-              token: { source: "env", provider: "default", id: "EASY_GATEWAY_TOKEN" },
+              token: { source: "env", provider: "default", id: "PLAYER_ONE_GATEWAY_TOKEN" },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         env: {
-          EASY_GATEWAY_TOKEN: "env-token",
+          PLAYER_ONE_GATEWAY_TOKEN: "env-token",
         } as NodeJS.ProcessEnv,
       }),
     ).toThrow(/gateway\.auth\.token/i);
@@ -63,7 +63,7 @@ describe("resolveGatewayTokenForDriftCheck", () => {
               token: "remote-token",
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         env: {} as NodeJS.ProcessEnv,
       }),
     ).toThrow(/gateway\.auth\.token/i);

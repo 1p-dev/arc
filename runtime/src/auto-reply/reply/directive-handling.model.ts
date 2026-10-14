@@ -10,7 +10,7 @@ import {
   resolveModelPinRefusal,
 } from "../../agents/model-selection.js";
 import { isCuratedChatUnsupported } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { shortenHomePath } from "../../utils.js";
 import { resolveSelectedAndActiveModel } from "../model-runtime.js";
@@ -52,7 +52,7 @@ function pushUniqueCatalogEntry(params: {
 }
 
 function buildModelPickerCatalog(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   defaultProvider: string;
   aliasIndex: ModelAliasIndex;
   allowedModelCatalog: Array<{ provider: string; id?: string; name?: string }>;
@@ -187,7 +187,7 @@ function buildModelPickerCatalog(params: {
 
 export async function maybeHandleModelDirectiveInfo(params: {
   directives: InlineDirectives;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir: string;
   activeAgentId: string;
   provider: string;
@@ -376,7 +376,7 @@ function resolveStoredNumericProfileModelDirective(params: { raw: string; agentD
 
 export function resolveModelSelectionFromDirective(params: {
   directives: InlineDirectives;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir: string;
   defaultProvider: string;
   /** The route's model; undefined when the route names none (no provider connected). */

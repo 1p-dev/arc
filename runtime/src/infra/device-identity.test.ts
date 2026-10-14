@@ -11,7 +11,7 @@ import {
 } from "./device-identity.js";
 
 async function withIdentity(run: (identity: ReturnType<typeof loadOrCreateDeviceIdentity>) => void) {
-  await withTempDir("easy-device-identity-", async (dir) => {
+  await withTempDir("player-one-device-identity-", async (dir) => {
     const identity = loadOrCreateDeviceIdentity(path.join(dir, "device.json"));
     run(identity);
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../src/config/config.js";
 import { TelegramExecApprovalHandler } from "./exec-approvals-handler.js";
 
 const baseRequest = {
@@ -18,7 +18,7 @@ const baseRequest = {
   expiresAtMs: 61_000,
 };
 
-function createHandler(cfg: EasyConfig) {
+function createHandler(cfg: PlayerOneConfig) {
   const sendTyping = vi.fn().mockResolvedValue({ ok: true });
   const sendMessage = vi
     .fn()
@@ -54,7 +54,7 @@ describe("TelegramExecApprovalHandler", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const { handler, sendTyping, sendMessage } = createHandler(cfg);
 
     await handler.handleRequested(baseRequest);
@@ -104,7 +104,7 @@ describe("TelegramExecApprovalHandler", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const { handler, sendMessage } = createHandler(cfg);
 
     await handler.handleRequested({
@@ -145,7 +145,7 @@ describe("TelegramExecApprovalHandler", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const { handler, sendMessage } = createHandler(cfg);
 
     await handler.handleRequested({
@@ -174,7 +174,7 @@ describe("TelegramExecApprovalHandler", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const { handler, editReplyMarkup } = createHandler(cfg);
 
     await handler.handleRequested(baseRequest);

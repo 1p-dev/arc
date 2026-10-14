@@ -25,7 +25,7 @@ import {
   type TopLevelComponents,
 } from "@buape/carbon";
 import { ButtonStyle, MessageFlags, TextInputStyle } from "discord-api-types/v10";
-import { hasCoreInteractiveHandler } from "easy/plugin-sdk/interactive-runtime";
+import { hasCoreInteractiveHandler } from "player-one/plugin-sdk/interactive-runtime";
 
 // Some test-only module graphs partially mock `@buape/carbon` and can drop `Modal`.
 // Keep dynamic form definitions loadable instead of crashing unrelated suites.
@@ -630,7 +630,7 @@ export function parseDiscordModalCustomId(id: string): string | null {
 }
 
 function isDiscordComponentWildcardRegistrationId(id: string): boolean {
-  return /^__openclaw_discord_component_[a-z_]+_wildcard__$/.test(id);
+  return /^__player_one_discord_component_[a-z_]+_wildcard__$/.test(id);
 }
 
 export function parseDiscordComponentCustomIdForCarbon(id: string): ComponentParserResult {

@@ -4,7 +4,7 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { type CooldownEvent, setCooldownEventSink } from "./events.js";
 import { reconcileProviderUsageCooldowns } from "./reconcile.js";
 
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const mocks = vi.hoisted(() => ({
   loadAuthProfileStoreForRuntime: vi.fn<() => AuthProfileStore>(),

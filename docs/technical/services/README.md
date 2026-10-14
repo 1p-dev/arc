@@ -2,14 +2,14 @@
 
 Player One runs as one main process, the runtime, plus a small set of separate programs. Each has its own directory under `services/` in the repository. This page says what each one is, why it is separate, how the runtime reaches it, what it stores and what it needs to run.
 
-They are not all the same kind of thing. Three are long-running services with an address of their own: the voice bot, the search indexer and the vault broker. Two are binaries baked into the runtime image that agents run as child processes, `easy-docs` and `claw`. The relay is a Cloudflare Worker the runtime never connects to.
+They are not all the same kind of thing. Three are long-running services with an address of their own: the voice bot, the search indexer and the vault broker. Two are binaries baked into the runtime image that agents run as child processes, `player-one-docs` and `claw`. The relay is a Cloudflare Worker the runtime never connects to.
 
 | Directory | Kind | Language | Reached by | Deployed as |
 |---|---|---|---|---|
 | `services/voice-bot/` | Service | Python | Outbound WebSocket from the runtime | Its own container |
 | `services/search-indexer/` | Service | TypeScript on Node | HTTP, both directions | Its own container |
 | `services/vault/` | Service | Go | Two unix sockets | Included in the runtime image |
-| `services/easy-docs/` | CLI | Node plus Python | Child process | Included in the runtime image |
+| `services/player-one-docs/` | CLI | Node plus Python | Child process | Included in the runtime image |
 | `services/claw-code/` | CLI | Rust (git submodule) | Child process | Included in the runtime image |
 | `services/relay/` | Worker | TypeScript | Browser redirect only | A Cloudflare Worker, deployed once |
 
@@ -42,7 +42,7 @@ It stores one SQLite database: the documents, the FTS5 index, per-session cursor
 | Needs | Value |
 |---|---|
 | Port | 4318 |
-| Environment | `SEARCH_INDEXER_PORT`, `SEARCH_INDEXER_DB_PATH`, `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_GATEWAY_URL`, `SEARCH_INDEXER_GATEWAY_API_KEY_FILE`, `SEARCH_INDEXER_OPENCLAW_CONFIG_PATH`, `SEARCH_INDEXER_OPENCLAW_STATE_DIR`, `SEARCH_INDEXER_OPENCLAW_CONFIG_HOME`, `SEARCH_INDEXER_PLUGIN_DB_PATH`, `SEARCH_INDEXER_WORKSPACE_BASE_PATH`, `SEARCH_INDEXER_HOME_DIR`, `SEARCH_INDEXER_GATEWAY_HEALTH_URL`, `SEARCH_INDEXER_REINDEX_INTERVAL_MS` |
+| Environment | `SEARCH_INDEXER_PORT`, `SEARCH_INDEXER_DB_PATH`, `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_GATEWAY_URL`, `SEARCH_INDEXER_GATEWAY_API_KEY_FILE`, `SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH`, `SEARCH_INDEXER_PLAYER_ONE_STATE_DIR`, `SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME`, `SEARCH_INDEXER_PLUGIN_DB_PATH`, `SEARCH_INDEXER_WORKSPACE_BASE_PATH`, `SEARCH_INDEXER_HOME_DIR`, `SEARCH_INDEXER_GATEWAY_HEALTH_URL`, `SEARCH_INDEXER_REINDEX_INTERVAL_MS` |
 | Runtime side | `SEARCH_INDEXER_URL`, `SEARCH_INDEXER_API_KEY` |
 | Volumes | A writable volume for the database, plus read-only mounts of the state directory, the credential directory, the orchestration database and the workspace root |
 | Status | `GET /admin/status`. The compose file declares no healthcheck for this service, so a monitor has to probe it directly |
@@ -57,26 +57,26 @@ State: shipped. Without `SEARCH_INDEXER_URL` the sink is disabled and search rep
 
 Holds decrypted secret material away from the processes that run agent-authored commands, so a command can use a credential without the value entering a model's context or an agent's environment.
 
-It is a Go binary, `easy-vault`, entry point `services/vault/cmd/easy-vault/main.go`. `easy-vault broker` is the long-running mode; the same binary provides the helper verbs (`request`, `release`, `use`, `proxy`, `ssh`, `sign`, `import`, `health`) that a prepared command invokes. It listens on two unix sockets. The runtime holds one connection to the control socket, `/run/easy-vault/control.sock`, speaking a length-prefixed binary frame protocol (magic `EVLT`, version 1) implemented in `runtime/src/vault/broker-control.ts`: it registers and revokes sessions and answers the broker's authorisation requests. Agent processes get only the data socket, `/run/easy-vault/data.sock`, passed to them as `EASY_VAULT_DATA_SOCKET`. The broker checks peer credentials on both.
+It is a Go binary, `player-one-vault`, entry point `services/vault/cmd/player-one-vault/main.go`. `player-one-vault broker` is the long-running mode; the same binary provides the helper verbs (`request`, `release`, `use`, `proxy`, `ssh`, `sign`, `import`, `health`) that a prepared command invokes. It listens on two unix sockets. The runtime holds one connection to the control socket, `/run/player-one-vault/control.sock`, speaking a length-prefixed binary frame protocol (magic `EVLT`, version 1) implemented in `runtime/src/vault/broker-control.ts`: it registers and revokes sessions and answers the broker's authorisation requests. Agent processes get only the data socket, `/run/player-one-vault/data.sock`, passed to them as `PLAYER_ONE_VAULT_DATA_SOCKET`. The broker checks peer credentials on both.
 
 It stores nothing on disk. The encrypted vault and the keyring belong to the runtime; broker session state is in memory.
 
 | Needs | Value |
 |---|---|
-| Ports | None; two unix sockets under `/run/easy-vault` |
-| Identity | Its own `easy-vault` user; the control socket is group `easy-vault-control`, which the runtime user joins, and `--gateway-uid` names the trusted runtime uid |
-| Environment | `EASY_VAULT_KEY_FILE` and `EASY_VAULT_AUTO_INIT` on the runtime side; the broker itself takes flags, not environment |
+| Ports | None; two unix sockets under `/run/player-one-vault` |
+| Identity | Its own `player-one-vault` user; the control socket is group `player-one-vault-control`, which the runtime user joins, and `--gateway-uid` names the trusted runtime uid |
+| Environment | `PLAYER_ONE_VAULT_KEY_FILE` and `PLAYER_ONE_VAULT_AUTO_INIT` on the runtime side; the broker itself takes flags, not environment |
 | Volumes | None of its own |
 
-Unlike the other two services it is not a separate container. The runtime image copies the binary from a prebuilt artefact image chosen by the `EASY_VAULT_SHA` build argument, and `ops/deploy/start.sh` starts and supervises it inside the runtime container under a dropped identity. On a systemd host it is a unit of its own, `ops/deploy/systemd/easy-vault.service`, hardened with no capabilities and no writable system paths.
+Unlike the other two services it is not a separate container. The runtime image copies the binary from a prebuilt artefact image chosen by the `PLAYER_ONE_VAULT_SHA` build argument, and `ops/deploy/start.sh` starts and supervises it inside the runtime container under a dropped identity. On a systemd host it is a unit of its own, `ops/deploy/systemd/player-one-vault.service`, hardened with no capabilities and no writable system paths.
 
 State: shipped and on by default. If it fails to start the runtime keeps serving and credential operations report unavailable. The mechanism is in [Vault](../subsystems/vault.md).
 
-## easy-docs
+## player-one-docs
 
-The deterministic document toolchain: builds, inspects, renders, patches and checks PDF and PowerPoint files. Package `@easy/easy-docs`, one CLI at `services/easy-docs/cli.mjs` with a Python side-car, `pdf_ops.py`.
+The deterministic document toolchain: builds, inspects, renders, patches and checks PDF and PowerPoint files. Package `@player-one/player-one-docs`, one CLI at `services/player-one-docs/cli.mjs` with a Python side-car, `pdf_ops.py`.
 
-There is no port and no socket. The `document-runtime` Docker stage installs it at `/usr/local/bin/easy-docs` and agents run it as a shell command under the `pdf` and `presentations` skills. The PowerPoint preview in the web UI is a separate path that shells out to LibreOffice directly (`runtime/src/workspaces/pptx-preview.ts`).
+There is no port and no socket. The `document-runtime` Docker stage installs it at `/usr/local/bin/player-one-docs` and agents run it as a shell command under the `pdf` and `presentations` skills. The PowerPoint preview in the web UI is a separate path that shells out to LibreOffice directly (`runtime/src/workspaces/pptx-preview.ts`).
 
 It stores nothing beyond the files it is asked to write, and refuses to overwrite an existing output or render into a directory that is not empty.
 
@@ -84,12 +84,12 @@ It stores nothing beyond the files it is asked to write, and refuses to overwrit
 |---|---|
 | Ports | None |
 | Native tools | LibreOffice Impress and Draw, poppler, qpdf, ocrmypdf, tesseract, pandoc, weasyprint, imagemagick and a font set, all installed by the `document-runtime` stage |
-| Environment | `EASY_DOCS_PYTHON` overrides the interpreter. An agent's command cannot set it: the exec gate refuses it as an override and asks about an assignment to it, as it does for `PATH`, because it chooses the program `easy-docs` runs. `EASY_SOFFICE_PATH` belongs to the web preview, not to `easy-docs` |
-| Volumes | None; Python runs from an isolated venv at `/opt/easy-docs/.venv` so packages installed later cannot shadow it |
+| Environment | `PLAYER_ONE_DOCS_PYTHON` overrides the interpreter. An agent's command cannot set it: the exec gate refuses it as an override and asks about an assignment to it, as it does for `PATH`, because it chooses the program `player-one-docs` runs. `PLAYER_ONE_SOFFICE_PATH` belongs to the web preview, not to `player-one-docs` |
+| Volumes | None; Python runs from an isolated venv at `/opt/player-one-docs/.venv` so packages installed later cannot shadow it |
 
-`easy-docs doctor --json` probes every dependency and exits non-zero when one is missing. The image build runs it, so a broken toolchain fails the build rather than the first deck.
+`player-one-docs doctor --json` probes every dependency and exits non-zero when one is missing. The image build runs it, so a broken toolchain fails the build rather than the first deck.
 
-State: shipped, part of the standard runtime image. A bare-metal host installs the same toolchain with `scripts/install-easy-docs.sh`.
+State: shipped, part of the standard runtime image. A bare-metal host installs the same toolchain with `scripts/install-player-one-docs.sh`.
 
 ## claw-code
 
@@ -127,7 +127,7 @@ State: shipped. It is used by workspace cloud sync, whose OAuth start path fails
 
 ## What a complete installation runs
 
-All of it: the runtime and the web UI behind something that routes HTTP to both, the vault broker, `easy-docs` and `claw` inside the runtime image, the voice bot, the search indexer, Fold with its Qdrant vector store, and the relay deployed once for every installation that uses it. Each backs a feature the product promises: voice, chat and workspace search, semantic memory search, workspace cloud sync.
+All of it: the runtime and the web UI behind something that routes HTTP to both, the vault broker, `player-one-docs` and `claw` inside the runtime image, the voice bot, the search indexer, Fold with its Qdrant vector store, and the relay deployed once for every installation that uses it. Each backs a feature the product promises: voice, chat and workspace search, semantic memory search, workspace cloud sync.
 
 The runtime does start without one of them. The feature it backs then reports itself unconfigured on the matching Admin page and the rest keeps working, which is useful while a service is being repaired and is not a supported way to run Player One.
 

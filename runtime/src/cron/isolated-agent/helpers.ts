@@ -1,4 +1,4 @@
-import { hasOutboundReplyContent } from "easy/plugin-sdk/reply-payload";
+import { hasOutboundReplyContent } from "player-one/plugin-sdk/reply-payload";
 import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../../auto-reply/sentry.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { truncateUtf16Safe } from "../../utils.js";

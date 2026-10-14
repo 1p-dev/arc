@@ -2,8 +2,8 @@ import { usePresentation } from "@/contexts/PresentationContext";
 import { useIsNarrowViewport } from "@/hooks/use-viewport";
 
 /**
- * Whether this document is a PHONE: a narrow viewport that is not the Easy
- * Rider side panel.
+ * Whether this document is a PHONE: a narrow viewport that is not the Player One
+ * Sidekick side panel.
  *
  * It used to be the viewport width alone, and the side panel (460 px by
  * default, 320 at its narrowest) fell on the phone side of every branch that
@@ -18,6 +18,6 @@ import { useIsNarrowViewport } from "@/hooks/use-viewport";
  */
 export function useIsMobile(): boolean {
   const narrow = useIsNarrowViewport();
-  const { sidebar: riderPanel } = usePresentation();
-  return narrow && !riderPanel;
+  const { sidebar: sidekickPanel } = usePresentation();
+  return narrow && !sidekickPanel;
 }

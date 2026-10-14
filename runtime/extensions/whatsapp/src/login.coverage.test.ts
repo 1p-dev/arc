@@ -6,16 +6,16 @@ import { createWaSocket, formatError, waitForCredsSaveQueueWithTimeout, waitForW
 
 const rmMock = vi.spyOn(fs, "rm");
 const testState = vi.hoisted(() => ({
-  authDir: `${(process.env.TMPDIR ?? "/tmp").replace(/\/+$/, "")}/openclaw-wa-creds-${process.pid}-${Math.random().toString(16).slice(2)}`,
+  authDir: `${(process.env.TMPDIR ?? "/tmp").replace(/\/+$/, "")}/player-one-wa-creds-${process.pid}-${Math.random().toString(16).slice(2)}`,
 }));
 
 function resolveTestAuthDir() {
   return testState.authDir;
 }
 
-vi.mock("easy/plugin-sdk/config-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/config-runtime")>(
-    "easy/plugin-sdk/config-runtime",
+vi.mock("player-one/plugin-sdk/config-runtime", async () => {
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/config-runtime")>(
+    "player-one/plugin-sdk/config-runtime",
   );
   return {
     ...actual,

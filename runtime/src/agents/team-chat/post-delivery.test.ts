@@ -73,14 +73,14 @@ describe("next-turn team chat delivery", () => {
         role: "user",
         idempotencyKey: "team-chat-post:post-1:context",
         provenance: { kind: "internal_system" },
-        openclawSystem: { type: "team-chat-guidance" },
+        playerOneSystem: { type: "team-chat-guidance" },
       },
       { role: "user", content: "Second", teamChat: { deliveryMode: "next-turn" } },
       {
         role: "user",
         idempotencyKey: "team-chat-post:post-2:context",
         provenance: { kind: "internal_system" },
-        openclawSystem: { type: "team-chat-guidance" },
+        playerOneSystem: { type: "team-chat-guidance" },
       },
     ]);
     expect(
@@ -109,7 +109,7 @@ describe("next-turn team chat delivery", () => {
       type: "message",
       message: {
         idempotencyKey: "team-chat-post:post-1:context",
-        openclawSystem: { type: "team-chat-guidance" },
+        playerOneSystem: { type: "team-chat-guidance" },
         content: expect.stringContaining('teammate(action="send", sessionKey="agent:main:main", message="<reply>")'),
       },
     });

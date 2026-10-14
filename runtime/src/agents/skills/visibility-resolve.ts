@@ -4,12 +4,12 @@
  * The decision -- what is force-loaded, hinted or merely discoverable, in what
  * order, and in which prompt cache scope -- lives in the runtime
  * (`runtime/src/agents/skills/visibility.ts`, reached through
- * `easy/plugin-sdk/easy-skills`). This file gathers the four things the runtime
+ * `player-one/plugin-sdk/player-one-skills`). This file gathers the four things the runtime
  * cannot reach for itself and passes them in:
  *
  *   - the agent's resolved skills policy, from prompt-config, which chunk 13
  *     moved to `runtime/src/agents/prompt-config/config.ts` and this file now
- *     reaches through `easy/plugin-sdk/easy-prompt-config`. Both halves of the
+ *     reaches through `player-one/plugin-sdk/player-one-prompt-config`. Both halves of the
  *     decision are runtime-owned again, so nothing but this gathering step has
  *     to stay in the plugin;
  *   - whether the agent is jailed;

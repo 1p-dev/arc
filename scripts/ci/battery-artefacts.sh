@@ -13,11 +13,11 @@
 #   runtime/assets/skills-index.json      absent -> platform-tests/unit/
 #                                         legacy-memory-style-skills.test.ts
 #                                         reads as a code failure
-#   platform-tests/easy-test/dist         absent -> tc-tests reports ~20 type
+#   platform-tests/player-one-test/dist         absent -> tc-tests reports ~20 type
 #                                         errors it does not otherwise have,
 #                                         which looks like a real regression
 #                                         against its baseline (it happened on
-#                                         2026-09-03 after the easy-test rename,
+#                                         2026-09-03 after the player-one-test rename,
 #                                         when that baseline was 23; it is 0 now,
 #                                         so the same absence reads as +20)
 #
@@ -30,7 +30,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SKILLS_INDEX="$ROOT/runtime/assets/skills-index.json"
-EASY_TEST_DIST="$ROOT/platform-tests/easy-test/dist/index.js"
+PLAYER_ONE_TEST_DIST="$ROOT/platform-tests/player-one-test/dist/index.js"
 
 MODE="${1:-}"
 
@@ -43,11 +43,11 @@ case "$MODE" in
     # front-matter reader and `--import tsx` resolves from the working
     # directory, where the repository root has no node_modules.
     (cd "$ROOT/runtime" && node --import tsx scripts/build-skills-index.mjs)
-    # easy-test's own devDependencies (typescript) are NOT installed by
+    # player-one-test's own devDependencies (typescript) are NOT installed by
     # platform-tests' `npm ci`: npm installs a file: dependency's
     # `dependencies`, not its `devDependencies`. So it gets its own install.
-    npm --prefix "$ROOT/platform-tests/easy-test" ci
-    npm --prefix "$ROOT/platform-tests/easy-test" run build
+    npm --prefix "$ROOT/platform-tests/player-one-test" ci
+    npm --prefix "$ROOT/platform-tests/player-one-test" run build
     ;;
   verify)
     missing=0
@@ -57,11 +57,11 @@ case "$MODE" in
       echo "  Recipe: cd runtime && node --import tsx scripts/build-skills-index.mjs" >&2
       missing=1
     fi
-    if [ ! -f "$EASY_TEST_DIST" ]; then
-      echo "battery-artefacts: MISSING platform-tests/easy-test/dist" >&2
+    if [ ! -f "$PLAYER_ONE_TEST_DIST" ]; then
+      echo "battery-artefacts: MISSING platform-tests/player-one-test/dist" >&2
       echo "  Without it tc-tests reads ~20 type errors it does not otherwise have --" >&2
       echo "  a false regression against its baseline." >&2
-      echo "  Recipe: npm --prefix platform-tests/easy-test ci && npm --prefix platform-tests/easy-test run build" >&2
+      echo "  Recipe: npm --prefix platform-tests/player-one-test ci && npm --prefix platform-tests/player-one-test run build" >&2
       missing=1
     fi
     if [ "$missing" != "0" ]; then
@@ -69,7 +69,7 @@ case "$MODE" in
       exit 1
     fi
     echo "battery-artefacts: both present"
-    ls -l "$SKILLS_INDEX" "$EASY_TEST_DIST"
+    ls -l "$SKILLS_INDEX" "$PLAYER_ONE_TEST_DIST"
     ;;
   *)
     echo "usage: battery-artefacts.sh build|verify" >&2

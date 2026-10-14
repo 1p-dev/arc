@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 export type EmbeddedPiRunnerTestWorkspace = {
   tempRoot: string;
@@ -27,7 +27,7 @@ export async function cleanupEmbeddedPiRunnerTestWorkspace(
   await fs.rm(workspace.tempRoot, { recursive: true, force: true });
 }
 
-export function createEmbeddedPiRunnerOpenAiConfig(modelIds: string[]): EasyConfig {
+export function createEmbeddedPiRunnerOpenAiConfig(modelIds: string[]): PlayerOneConfig {
   return {
     models: {
       providers: {

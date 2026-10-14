@@ -20,13 +20,13 @@
  * person, whose choice this must not undo. The fault columns stay as they are:
  * they are the Space's diagnostic history, not a switch.
  *
- * Everything is in `engram_memory_settings` in `easy.db`, the connection the
+ * Everything is in `engram_memory_settings` in `1p.db`, the connection the
  * runner hands over, so this is one synchronous statement inside the runner's
  * transaction.
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import type { EasyMigration } from "./types.js";
+import type { PlayerOneMigration } from "./types.js";
 
 export const MEMORY_SPACE_WORKSPACE_GAP_RESUME_ID = "2026-09-30-memory-space-workspace-gap-resume";
 
@@ -67,7 +67,7 @@ function disabledByWorkspaceGap(db: DatabaseSync): string[] {
     .map((row) => row.slug);
 }
 
-export const migration: EasyMigration = {
+export const migration: PlayerOneMigration = {
   id: MEMORY_SPACE_WORKSPACE_GAP_RESUME_ID,
   introducedIn: "0.3.278",
   kind: "boot-once",

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
 
 type WebProviderUnderTest = "brave" | "gemini" | "grok" | "kimi" | "perplexity" | "firecrawl";
@@ -23,8 +23,8 @@ vi.mock("../plugins/web-search-providers.runtime.js", () => ({
   resolvePluginWebSearchProviders: resolvePluginWebSearchProvidersMock,
 }));
 
-function asConfig(value: unknown): EasyConfig {
-  return value as EasyConfig;
+function asConfig(value: unknown): PlayerOneConfig {
+  return value as PlayerOneConfig;
 }
 
 function createTestProvider(params: {
@@ -98,7 +98,7 @@ let clearSecretsRuntimeSnapshot: typeof import("./runtime.js").clearSecretsRunti
 let getActiveRuntimeWebToolsMetadata: typeof import("./runtime.js").getActiveRuntimeWebToolsMetadata;
 let prepareSecretsRuntimeSnapshot: typeof import("./runtime.js").prepareSecretsRuntimeSnapshot;
 
-function createOpenAiFileModelsConfig(): NonNullable<EasyConfig["models"]> {
+function createOpenAiFileModelsConfig(): NonNullable<PlayerOneConfig["models"]> {
   return {
     providers: {
       openai: {
@@ -262,7 +262,7 @@ describe("secrets runtime snapshot", () => {
         SLACK_WORK_APP_TOKEN_REF: "slack-work-app-ref",
         WEB_SEARCH_API_KEY: "web-search-ref", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () =>
         loadAuthStoreWithProfiles({
           "openai:default": {
@@ -409,11 +409,11 @@ describe("secrets runtime snapshot", () => {
   });
 
   it("normalizes inline SecretRef object on token to tokenRef", async () => {
-    const config: EasyConfig = { models: {}, secrets: {} };
+    const config: PlayerOneConfig = { models: {}, secrets: {} };
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config,
       env: { MY_TOKEN: "resolved-token-value" },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () =>
         loadAuthStoreWithProfiles({
           "custom:inline-token": {
@@ -433,11 +433,11 @@ describe("secrets runtime snapshot", () => {
   });
 
   it("normalizes inline SecretRef object on key to keyRef", async () => {
-    const config: EasyConfig = { models: {}, secrets: {} };
+    const config: PlayerOneConfig = { models: {}, secrets: {} };
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config,
       env: { MY_KEY: "resolved-key-value" },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () =>
         loadAuthStoreWithProfiles({
           "custom:inline-key": {
@@ -457,14 +457,14 @@ describe("secrets runtime snapshot", () => {
   });
 
   it("keeps explicit keyRef when inline key SecretRef is also present", async () => {
-    const config: EasyConfig = { models: {}, secrets: {} };
+    const config: PlayerOneConfig = { models: {}, secrets: {} };
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config,
       env: {
         PRIMARY_KEY: "primary-key-value",
         SHADOW_KEY: "shadow-key-value",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () =>
         loadAuthStoreWithProfiles({
           "custom:explicit-keyref": {
@@ -501,7 +501,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         WEB_SEARCH_API_KEY: "web-search-ref", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -540,7 +540,7 @@ describe("secrets runtime snapshot", () => {
         WEB_SEARCH_API_KEY: "web-search-ref", // pragma: allowlist secret
         WEB_SEARCH_GEMINI_API_KEY: "web-search-gemini-ref", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -580,7 +580,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         MIGRATED_GOOGLE_REF: "migrated-google-key", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -616,7 +616,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         WEB_SEARCH_GEMINI_API_KEY: "web-search-gemini-ref", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -646,7 +646,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -674,7 +674,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         WEB_SEARCH_GEMINI_API_KEY: "web-search-gemini-ref", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -699,7 +699,7 @@ describe("secrets runtime snapshot", () => {
     if (process.platform === "win32") {
       return;
     }
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-secrets-file-provider-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-secrets-file-provider-"));
     const secretsPath = path.join(root, "secrets.json");
     try {
       await fs.writeFile(
@@ -745,7 +745,7 @@ describe("secrets runtime snapshot", () => {
 
       const snapshot = await prepareSecretsRuntimeSnapshot({
         config,
-        agentDirs: ["/tmp/openclaw-agent-main"],
+        agentDirs: ["/tmp/player-one-agent-main"],
         loadAuthStore: () => ({ version: 1, profiles: {} }),
       });
 
@@ -759,7 +759,7 @@ describe("secrets runtime snapshot", () => {
     if (process.platform === "win32") {
       return;
     }
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-secrets-file-provider-bad-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-secrets-file-provider-bad-"));
     const secretsPath = path.join(root, "secrets.json");
     try {
       await fs.writeFile(secretsPath, JSON.stringify(["not-an-object"]), "utf8");
@@ -780,7 +780,7 @@ describe("secrets runtime snapshot", () => {
             ...createOpenAiFileModelsConfig(),
           },
         }),
-        agentDirs: ["/tmp/openclaw-agent-main"],
+        agentDirs: ["/tmp/player-one-agent-main"],
         loadAuthStore: () => ({ version: 1, profiles: {} }),
       });
 
@@ -851,7 +851,7 @@ describe("secrets runtime snapshot", () => {
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config,
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -893,7 +893,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -924,7 +924,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         GATEWAY_PASSWORD_REF: "resolved-gateway-password", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -945,7 +945,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         GATEWAY_TOKEN_REF: "resolved-gateway-token",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -967,7 +967,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         GATEWAY_TOKEN_REF: "resolved-gateway-token",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -990,7 +990,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1015,7 +1015,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: { HOOK_TOKEN_REF: "resolved-hook-token" },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1028,7 +1028,7 @@ describe("secrets runtime snapshot", () => {
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config: asConfig({ hooks: { enabled: false, token: ref } }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1045,7 +1045,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1077,7 +1077,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1106,7 +1106,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         GATEWAY_PASSWORD_REF: "resolved-gateway-password", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1134,7 +1134,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         REMOTE_GATEWAY_TOKEN: "remote-token",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1163,7 +1163,7 @@ describe("secrets runtime snapshot", () => {
           },
         }),
         env: {},
-        agentDirs: ["/tmp/openclaw-agent-main"],
+        agentDirs: ["/tmp/player-one-agent-main"],
         loadAuthStore: () => ({ version: 1, profiles: {} }),
       });
 
@@ -1200,7 +1200,7 @@ describe("secrets runtime snapshot", () => {
         REMOTE_TOKEN: "resolved-remote-token",
         REMOTE_PASSWORD: "resolved-remote-password", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1224,7 +1224,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         REMOTE_PASSWORD: "resolved-remote-password", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1245,7 +1245,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         ZALO_BOT_TOKEN: "resolved-zalo-token",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1270,7 +1270,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         ZALO_WORK_BOT_TOKEN: "resolved-zalo-work-token",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1295,7 +1295,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         ZALO_TOP_LEVEL_TOKEN: "resolved-zalo-top-level-token",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1320,7 +1320,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         ZALO_DEFAULT_TOKEN: "resolved-zalo-default-token",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1345,7 +1345,7 @@ describe("secrets runtime snapshot", () => {
         NEXTCLOUD_BOT_SECRET: "resolved-nextcloud-bot-secret", // pragma: allowlist secret
         NEXTCLOUD_API_PASSWORD: "resolved-nextcloud-api-password", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1379,7 +1379,7 @@ describe("secrets runtime snapshot", () => {
         NEXTCLOUD_WORK_BOT_SECRET: "resolved-nextcloud-work-bot-secret", // pragma: allowlist secret
         NEXTCLOUD_WORK_API_PASSWORD: "resolved-nextcloud-work-api-password", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1414,7 +1414,7 @@ describe("secrets runtime snapshot", () => {
         REMOTE_GATEWAY_TOKEN: "tailscale-remote-token",
         REMOTE_GATEWAY_PASSWORD: "tailscale-remote-password", // pragma: allowlist secret
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1450,7 +1450,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1481,7 +1481,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
     // #106: a missing channel token disables just that surface instead of
@@ -1514,7 +1514,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
     expect(snapshot.warnings).toContainEqual(
@@ -1555,7 +1555,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         TELEGRAM_WORK_TOKEN: "telegram-work-token",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1587,7 +1587,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
     // The account is treated as enabled (so its ref is active) -- proven by the
@@ -1619,7 +1619,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1646,7 +1646,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1678,7 +1678,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1712,7 +1712,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         TELEGRAM_BASE_TOKEN: "telegram-base-token",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1743,7 +1743,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1772,7 +1772,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1805,7 +1805,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1843,7 +1843,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1888,7 +1888,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         GOOGLECHAT_WORK_SERVICE_ACCOUNT: "work-service-account-json",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1920,7 +1920,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
     expect(snapshot.warnings).toContainEqual(
@@ -1952,7 +1952,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -1981,7 +1981,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -2031,7 +2031,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -2116,7 +2116,7 @@ describe("secrets runtime snapshot", () => {
         DISCORD_BASE_PK_TOKEN: "base-pk-token",
         DISCORD_ENABLED_OVERRIDE_TTS_OPENAI: "enabled-override-tts-openai",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -2184,7 +2184,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         DISCORD_ENABLED_ONLY_TTS_OPENAI: "enabled-only-tts-openai",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
@@ -2233,7 +2233,7 @@ describe("secrets runtime snapshot", () => {
       env: {
         DISCORD_BASE_TTS_OK: "base-tts-openai",
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
     // The enabled override's missing nested ref degrades (and its surface is
@@ -2249,11 +2249,11 @@ describe("secrets runtime snapshot", () => {
   });
 
   it("does not write inherited auth stores during runtime secret activation", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-secrets-runtime-"));
-    const stateDir = path.join(root, ".openclaw");
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-secrets-runtime-"));
+    const stateDir = path.join(root, ".1p");
     const mainAgentDir = path.join(stateDir, "agents", "main", "agent");
     const workerStorePath = path.join(stateDir, "agents", "worker", "agent", "auth-profiles.json");
-    const prevStateDir = process.env.EASY_STATE_DIR;
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
 
     try {
       await fs.mkdir(mainAgentDir, { recursive: true });
@@ -2270,7 +2270,7 @@ describe("secrets runtime snapshot", () => {
         }),
         "utf8",
       );
-      process.env.EASY_STATE_DIR = stateDir;
+      process.env.PLAYER_ONE_STATE_DIR = stateDir;
 
       await prepareSecretsRuntimeSnapshot({
         config: {
@@ -2284,9 +2284,9 @@ describe("secrets runtime snapshot", () => {
       await expect(fs.access(workerStorePath)).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       if (prevStateDir === undefined) {
-        delete process.env.EASY_STATE_DIR;
+        delete process.env.PLAYER_ONE_STATE_DIR;
       } else {
-        process.env.EASY_STATE_DIR = prevStateDir;
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
       }
       await fs.rm(root, { recursive: true, force: true });
     }

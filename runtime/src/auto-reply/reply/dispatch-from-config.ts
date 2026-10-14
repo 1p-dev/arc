@@ -1,10 +1,10 @@
-import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { resolveConversationBindingRecord, touchConversationBindingRecord } from "../../bindings/records.js";
 import { stampInboundSessionProject } from "../../channels/inbound-session-project.js";
 import { logInboundUnclaimedDrop, resolveInboundUnclaimedPolicy } from "../../channels/inbound-unclaimed.js";
 import { shouldSuppressLocalExecApprovalPrompt } from "../../channels/plugins/exec-approval-local.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { parseSessionThreadInfo } from "../../config/sessions/delivery-info.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
@@ -110,7 +110,7 @@ const isInboundAudioContext = (ctx: FinalizedMsgContext): boolean => {
 
 const resolveSessionStoreLookup = (
   ctx: FinalizedMsgContext,
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
 ): {
   sessionKey?: string;
   entry?: SessionEntry;
@@ -141,7 +141,7 @@ export type DispatchFromConfigResult = {
 
 export async function dispatchReplyFromConfig(params: {
   ctx: FinalizedMsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   dispatcher: ReplyDispatcher;
   replyOptions?: Omit<GetReplyOptions, "onToolResult" | "onBlockReply">;
   replyResolver?: typeof import("./get-reply-from-config.runtime.js").getReplyFromConfig;

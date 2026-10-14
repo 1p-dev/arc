@@ -38,7 +38,7 @@ function writeRegistered(ids: string[]): void {
       `${JSON.stringify({ schemaVersion: 1, agent: { id } })}\n`,
     );
   }
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH!, "{}\n");
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH!, "{}\n");
 }
 
 /** Drop a profile.json on disk for an agent, registered or not. Profiles are
@@ -54,22 +54,22 @@ function writeProfileFile(agentId: string): void {
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-registry-authority-"));
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousAgentFiles = process.env.EASY_AGENT_FILES;
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
-  process.env.EASY_AGENT_FILES = "only";
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  previousAgentFiles = process.env.PLAYER_ONE_AGENT_FILES;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(directory, "1p.json");
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
   clearAgentProfileCache();
 });
 
 afterEach(() => {
-  if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-  else process.env.EASY_CONFIG_PATH = previousConfigPath;
-  if (previousAgentFiles === undefined) delete process.env.EASY_AGENT_FILES;
-  else process.env.EASY_AGENT_FILES = previousAgentFiles;
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+  else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
+  if (previousAgentFiles === undefined) delete process.env.PLAYER_ONE_AGENT_FILES;
+  else process.env.PLAYER_ONE_AGENT_FILES = previousAgentFiles;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   clearAgentProfileCache();
   fs.rmSync(directory, { recursive: true, force: true });
 });
@@ -103,7 +103,7 @@ describe("agent profile registration authority", () => {
   });
 
   it("fails closed before the registration authority can be read", () => {
-    fs.rmSync(process.env.EASY_CONFIG_PATH!, { force: true });
+    fs.rmSync(process.env.PLAYER_ONE_CONFIG_PATH!, { force: true });
 
     expect(getAgentProfile("main")).toBeUndefined();
     expect(getAllAgentProfiles().map((entry) => entry.agentId)).toEqual(["passthrough", "engram"]);
@@ -114,7 +114,7 @@ describe("agent profile registration authority", () => {
     writeProfileFile("scout");
     expect(getAgentProfile("scout")?.agentId).toBe("scout");
 
-    fs.writeFileSync(process.env.EASY_CONFIG_PATH!, "{not-json\n");
+    fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH!, "{not-json\n");
 
     expect(getAgentProfile("scout")).toBeUndefined();
     expect(getAllAgentProfiles().map((entry) => entry.agentId)).toEqual(["passthrough", "engram"]);

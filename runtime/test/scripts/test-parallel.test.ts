@@ -207,7 +207,7 @@ describe("scripts/test-parallel worker budget", () => {
     // CI on linux/windows hands the choice back to vitest; macOS CI pins to one.
     expect(resolveMaxWorkersForRun("unit-fast", { budget, isCI: true })).toBeNull();
     expect(resolveMaxWorkersForRun("unit-fast", { budget, isCI: true, isMacOS: true })).toBe(1);
-    // OPENCLAW_TEST_WORKERS beats every rule, CI included.
+    // PLAYER_ONE_TEST_WORKERS beats every rule, CI included.
     expect(resolveMaxWorkersForRun("gateway", { budget, resolvedOverride: 7, isCI: true })).toBe(7);
   });
 });

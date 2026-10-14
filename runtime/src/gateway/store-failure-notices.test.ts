@@ -43,7 +43,7 @@ describe("store failure notices", () => {
       error: "SQLITE_BUSY: database is locked",
       retries: false,
     });
-    expect(providers).toContain("served from openclaw.json");
+    expect(providers).toContain("served from 1p.json");
     expect(providers).toContain("may not be the ones you set");
     expect(providers).toContain("SQLITE_BUSY: database is locked");
     expect(providers).not.toContain("store unavailable");
@@ -104,7 +104,7 @@ describe("store failure notices", () => {
     expect(append.mock.calls[0]?.[0]).toMatchObject({
       type: "system-notice",
       severity: "error",
-      data: { source: "store-open", store: "providers", servingFrom: "openclaw.json", retries: false },
+      data: { source: "store-open", store: "providers", servingFrom: "1p.json", retries: false },
     });
     unsub();
   });
@@ -142,7 +142,7 @@ describe("store written by a newer build (#560)", () => {
       expected: 2,
       readable: true,
     });
-    expect(text).not.toContain("openclaw.json");
+    expect(text).not.toContain("1p.json");
     expect(text).not.toContain("could not be opened");
     expect(text).toContain("being read anyway");
   });

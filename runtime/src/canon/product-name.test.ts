@@ -1,7 +1,7 @@
 /**
  * Pins for the canon's product name.
  *
- * The operator ruled on 2026-09-02 that the product is Easy. Two things can
+ * The operator ruled on 2026-09-02 that the product is Player One. Two things can
  * quietly undo that: the constant itself, and a printing site that stops
  * importing it and spells the name again. The second is what actually happened
  * before this module existed -- four sites printed the same line from four
@@ -43,15 +43,15 @@ describe("the product name", () => {
     for (const site of PRINTING_SITES) {
       const text = src(site);
       expect(text, site).toMatch(/from "[^"]*canon\/product-name\.js"/);
-      expect(text, site).not.toMatch(/(?<![A-Za-z0-9_$])OpenClaw(?![A-Za-z0-9_$])/);
+      expect(text, site).not.toMatch(/(?<![A-Za-z0-9_$])Player One(?![A-Za-z0-9_$])/);
     }
   });
 
   it("keeps the name out of the other spellings' business", () => {
     // The npm package, the CLI command word, the config directory, the unit and
     // the Windows scheduled task each own their own spelling. A test that only
-    // asserted "no OpenClaw anywhere" would demand they all change, which is
+    // asserted "no Player One anywhere" would demand they all change, which is
     // the opposite of the ruling.
-    expect(src("./cli-launcher.ts")).toContain("openclaw.mjs");
+    expect(src("./cli-launcher.ts")).toContain("1p.mjs");
   });
 });

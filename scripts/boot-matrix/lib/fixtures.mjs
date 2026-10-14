@@ -31,7 +31,7 @@ fs.rmSync(root, { recursive: true, force: true });
  *
  * The split layout the 2026-09-01 fleet survey found: the live config under
  * the chart-pinned state dir (/data/state), a SECOND config tree under the
- * PVC home (/home/node/.openclaw) that the search-indexer is pointed at, four
+ * PVC home (/home/node/.1p) that the search-indexer is pointed at, four
  * `/app/...` plugin load paths, the team-orchestration activation records the
  * retirement scrub removes, an installs record in the old `{version}`-only
  * shape (no `source` -- the required-field violation that was the 1.1 matrix's
@@ -44,9 +44,9 @@ function tenant171() {
   fs.mkdirSync(state, { recursive: true });
   fs.mkdirSync(home, { recursive: true });
 
-  writeJson(path.join(state, "openclaw.json"), {
+  writeJson(path.join(state, "1p.json"), {
     // `gateway.mode: local` is what the shipped tenant seed
-    // (ops/deploy/easy.json) writes on a tenant's very first boot, so
+    // (ops/deploy/1p.json) writes on a tenant's very first boot, so
     // every live tenant carries it. Without it the runtime refuses to start
     // and the boot never reaches the reconcile.
     gateway: { mode: "local" },
@@ -55,8 +55,8 @@ function tenant171() {
       // Pre-agent-files: the registry still lives in the root document, and
       // the boot's agent-files migration must move it out.
       list: [
-        { id: "main", name: "main", workspace: "/home/node/.openclaw/workspaces/main" },
-        { id: "bay", name: "bay", workspace: "/home/node/.openclaw/workspaces/bay" },
+        { id: "main", name: "main", workspace: "/home/node/.1p/workspaces/main" },
+        { id: "bay", name: "bay", workspace: "/home/node/.1p/workspaces/bay" },
       ],
     },
     logging: { level: "info" },
@@ -65,7 +65,7 @@ function tenant171() {
         paths: [
           "/app/team-orchestration",
           "/app/dist/extensions/whatsapp",
-          "/app/easy-models",
+          "/app/player-one-models",
           "/app/email",
         ],
       },
@@ -73,7 +73,7 @@ function tenant171() {
       // The old shape: no `source`. Required today, so the boot's FIRST config
       // read has to salvage it before the reconcile can scrub the record.
       installs: { "team-orchestration": { version: "0.3.171" } },
-      allow: ["team-orchestration", "whatsapp", "email", "easy-models"],
+      allow: ["team-orchestration", "whatsapp", "email", "player-one-models"],
     },
   });
 
@@ -86,10 +86,10 @@ function tenant171() {
 
   // The survey's side-finding: a second config tree under the PVC home, which
   // the chart points the search-indexer at. The jump must not touch it.
-  write(path.join(home, "openclaw.json"), '{"probe":"indexer"}\n');
+  write(path.join(home, "1p.json"), '{"probe":"indexer"}\n');
 
   // Workspaces with content, and persisted absolute paths in both spellings a
-  // 171 tenant carries: the runtime's own (/home/node/.openclaw/workspaces/...)
+  // 171 tenant carries: the runtime's own (/home/node/.1p/workspaces/...)
   // and the one Fold sees for the same directory (/data/workspaces/...).
   write(path.join(home, "workspaces", "main", "SOUL.md"), "# soul\n");
   write(path.join(home, "workspaces", "main", "notes", "brief.md"), "tenant note\n");
@@ -97,7 +97,7 @@ function tenant171() {
   writeJson(path.join(home, "workspaces", "bay", "fold-binding.json"), {
     // A memory_systems-shaped row as a tenant artefact: the gateway spelling
     // it was written with, and the Fold spelling of the same directory.
-    system_root: "/home/node/.openclaw/workspaces/bay",
+    system_root: "/home/node/.1p/workspaces/bay",
     fold_root_path: "/data/workspaces/bay",
   });
 }
@@ -106,7 +106,7 @@ function tenant171() {
  * A brand-new install on a home-default layout: an empty home, no config, no
  * state. Nothing here is seeded -- the point of the shape is that the boot
  * itself decides the names, and the canon resolver's fresh-install default is
- * the Easy one.
+ * the Player One one.
  *
  * The k8s equivalent is `tenant-fresh` below, which is a different question:
  * there the config file is seeded by the container pre-flight before any
@@ -121,7 +121,7 @@ function fresh() {
  * A brand-new k8s TENANT: both chart-owned roots present and empty.
  *
  * The layout is `tenant171`'s exactly -- the PVC home bind-mounted at
- * `/home/node/.openclaw`, the state dir bind-mounted at `/data/state` and
+ * `/home/node/.1p`, the state dir bind-mounted at `/data/state` and
  * env-pinned by the image -- with nothing in either. That is what a tenant
  * provisioned today looks like on its first boot, and it is a different
  * question from the home-default `fresh` shape: here the container pre-flight
@@ -144,25 +144,25 @@ function tenantFresh() {
 }
 
 /**
- * A migrated bare-metal host: a REAL `~/.openclaw` with no path
+ * A migrated bare-metal host: a REAL `~/.1p` with no path
  * env pinning it and no kernel mountpoint under the home, which is the only
- * layout the Easy-name alias step is allowed to write to. `/home/node` is the
- * bind mount, so `~/.openclaw` inside it is an ordinary directory.
+ * layout the Player One-name alias step is allowed to write to. `/home/node` is the
+ * bind mount, so `~/.1p` inside it is an ordinary directory.
  */
 function baremetal() {
   const home = path.join(root, "home");
-  const old = path.join(home, ".openclaw");
+  const old = path.join(home, ".1p");
   fs.mkdirSync(old, { recursive: true });
 
-  writeJson(path.join(old, "openclaw.json"), {
+  writeJson(path.join(old, "1p.json"), {
     gateway: { mode: "local" },
     agents: {
       defaults: {},
-      list: [{ id: "main", name: "main", workspace: "/home/node/.openclaw/workspaces/main" }],
+      list: [{ id: "main", name: "main", workspace: "/home/node/.1p/workspaces/main" }],
     },
     logging: { level: "info" },
     plugins: {
-      load: { paths: [path.posix.join("/home/node/.openclaw", "extensions", "team-orchestration")] },
+      load: { paths: [path.posix.join("/home/node/.1p", "extensions", "team-orchestration")] },
       entries: { "team-orchestration": { enabled: true } },
       installs: { "team-orchestration": { version: "0.3.171" } },
       allow: ["team-orchestration"],
@@ -170,7 +170,7 @@ function baremetal() {
   });
   write(path.join(old, "workspaces", "main", "SOUL.md"), "# soul\n");
   writeJson(path.join(old, "workspaces", "main", "fold-binding.json"), {
-    system_root: "/home/node/.openclaw/workspaces/main",
+    system_root: "/home/node/.1p/workspaces/main",
     fold_root_path: "/data/workspaces/main",
   });
 }

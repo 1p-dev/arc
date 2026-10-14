@@ -19,8 +19,8 @@
  *    policy the caller resolves, and they are pure functions of the agent id.
  *    The cases below build their `effective` input by calling it for real, so
  *    the pin is of the policy and not of a hand-written stand-in.
- *  - the canon path resolver. Every skills path here comes from `EASY_HOME`
- *    through the canon's `easyConfigHomePath`; no literal and no
+ *  - the canon path resolver. Every skills path here comes from `PLAYER_ONE_HOME`
+ *    through the canon's `playerOneConfigHomePath`; no literal and no
  *    `os.homedir()` mock (AGENTS.md rule 4, and the reason T1's handed-in
  *    `legacy-memory-style-skills` case was red).
  *
@@ -119,7 +119,7 @@ vi.mock("../../runtime/src/agents/skills/sync.js", async (importOriginal) => ({
   discoverProjectSkills: async () => stubs.projectSkills,
 }));
 
-// `easy-voice` was one specifier over TWO runtime modules, so the single
+// `player-one-voice` was one specifier over TWO runtime modules, so the single
 // double becomes two -- one per module the wrapper now imports from.
 vi.mock("../../runtime/src/voice/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -131,7 +131,7 @@ vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) 
   shouldUseSpeakBackMode: () => stubs.speakBack,
 }));
 
-import { easyConfigHomePath } from "../../runtime/src/canon/paths.js";
+import { playerOneConfigHomePath } from "../../runtime/src/canon/paths.js";
 import {
   resetWorkspaceSkillsCacheForTest,
   resolveSkillVisibilityFromInputs,
@@ -204,7 +204,7 @@ function indexEntry(name: string, overrides: Partial<IndexEntry> = {}): IndexEnt
     description: `${name} description`,
     tags: [],
     tier: "deferred",
-    path: easyConfigHomePath("skills", name, "SKILL.md"),
+    path: playerOneConfigHomePath("skills", name, "SKILL.md"),
     ...overrides,
   };
 }
@@ -220,9 +220,9 @@ function freshWorkspace(withSkillsDir: boolean): string {
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "skills-visibility-tiers-"));
-  previousHome = process.env.EASY_HOME;
-  process.env.EASY_HOME = home;
-  mkdirSync(join(home, ".openclaw"), { recursive: true });
+  previousHome = process.env.PLAYER_ONE_HOME;
+  process.env.PLAYER_ONE_HOME = home;
+  mkdirSync(join(home, ".1p"), { recursive: true });
   workspace = freshWorkspace(true);
 
   stubs.searchIndex = [];
@@ -240,12 +240,12 @@ beforeEach(() => {
   stubs.resolveCalls = [];
   stubs.workspaceDiscoveryCalls = [];
   resetWorkspaceSkillsCacheForTest();
-  stubs.skillFileFor = (name: string) => easyConfigHomePath("skills", name, "SKILL.md");
+  stubs.skillFileFor = (name: string) => playerOneConfigHomePath("skills", name, "SKILL.md");
 });
 
 afterEach(() => {
-  if (previousHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
+  else process.env.PLAYER_ONE_HOME = previousHome;
   rmSync(home, { recursive: true, force: true });
   vi.restoreAllMocks();
 });
@@ -456,7 +456,7 @@ describe("skills-visibility: sandbox jailing", () => {
     // fallback that a hinted skill-data child depends on.
     stubs.catalogMeta.set("skill-learning", {
       description: "how to turn a lesson into a skill",
-      path: easyConfigHomePath("skill-data", "skill-learning", "SKILL.md"),
+      path: playerOneConfigHomePath("skill-data", "skill-learning", "SKILL.md"),
     });
 
     const result = await visibility(
@@ -586,7 +586,7 @@ describe("skills-visibility: hints", () => {
   });
 
   it("renders a search-hidden child's description from the catalog", async () => {
-    const childPath = easyConfigHomePath("skill-data", "skill-learning", "SKILL.md");
+    const childPath = playerOneConfigHomePath("skill-data", "skill-learning", "SKILL.md");
     stubs.catalogMeta.set("skill-learning", {
       description: "how to turn a lesson into a skill",
       emoji: "📚",
@@ -625,7 +625,7 @@ describe("skills-visibility: hints", () => {
       {
         name: "ghost",
         description: "",
-        path: easyConfigHomePath("skills", "ghost", "SKILL.md"),
+        path: playerOneConfigHomePath("skills", "ghost", "SKILL.md"),
         promptScope: "shared",
       },
     ]);

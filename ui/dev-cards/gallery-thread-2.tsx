@@ -58,7 +58,7 @@ document.body.classList.add("bg-background", "text-foreground");
 const OLD = new Date(0);
 const SHORT: Omit<CardRecord, "uiId" | "sessionKey"> = {
   version: "v0.9.1",
-  catalogue: "easy-chat@1",
+  catalogue: "player-one-chat@1",
   projectId: null,
   title: "Two stays to compare",
   summary: "Fri 13 to Sun 15 November · 2 adults, 1 room",

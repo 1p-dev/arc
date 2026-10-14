@@ -5,7 +5,7 @@ import {
   BYTEPLUS_CODING_MODEL_CATALOG,
   BYTEPLUS_MODEL_CATALOG,
   type ModelProviderConfig,
-} from "easy/plugin-sdk/provider-models";
+} from "player-one/plugin-sdk/provider-models";
 
 export function buildBytePlusProvider(): ModelProviderConfig {
   return {

@@ -1,5 +1,5 @@
-import { normalizeAccountId } from "easy/plugin-sdk/account-id";
-import { listConfiguredAccountIds, resolveNormalizedAccountEntry } from "easy/plugin-sdk/account-resolution";
+import { normalizeAccountId } from "player-one/plugin-sdk/account-id";
+import { listConfiguredAccountIds, resolveNormalizedAccountEntry } from "player-one/plugin-sdk/account-resolution";
 import { DEFAULT_ACCOUNT_ID } from "../runtime-api.js";
 import type { CoreConfig, MatrixAccountConfig, MatrixConfig } from "../types.js";
 

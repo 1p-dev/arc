@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { EASY_STATE_DIR_ENV } from "./canon/env-names.js";
+import { PLAYER_ONE_STATE_DIR_ENV } from "./canon/env-names.js";
 
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const startShPath = resolve(repoRoot, "..", "ops", "deploy", "start.sh");
@@ -35,17 +35,17 @@ function toolsChownBlock(startSh: string): string {
 }
 
 /**
- * Top-level directory names the Dockerfile parks under $EASY_TOOLS, read off its
- * `ENV` lines. `PATH` is composed from the others, and bare `${EASY_TOOLS}` (with
+ * Top-level directory names the Dockerfile parks under $PLAYER_ONE_TOOLS, read off its
+ * `ENV` lines. `PATH` is composed from the others, and bare `${PLAYER_ONE_TOOLS}` (with
  * no trailing segment) names the root itself, so neither contributes a name.
  */
 function declaredToolPrefixes(dockerfile: string): string[] {
   const names = new Set<string>();
   for (const [, name, rawValue] of dockerfile.matchAll(/^ENV\s+([A-Z0-9_]+)=(.+)$/gm)) {
-    if (name === "PATH" || name === "EASY_TOOLS") {
+    if (name === "PATH" || name === "PLAYER_ONE_TOOLS") {
       continue;
     }
-    const segment = /^"?\$\{EASY_TOOLS\}\/([^/"\s:]+)/.exec(rawValue);
+    const segment = /^"?\$\{PLAYER_ONE_TOOLS\}\/([^/"\s:]+)/.exec(rawValue);
     if (segment) {
       names.add(segment[1]);
     }
@@ -184,14 +184,14 @@ describe("ops/deploy/start.sh persistent tool ownership", () => {
     const [startSh, dockerfile] = await Promise.all([readStartSh(), readFile(dockerfilePath, "utf8")]);
 
     // The reclaim hardcodes npm's prefix layout, so it only repairs the real install
-    // path while these three agree. Moving EASY_TOOLS or NPM_CONFIG_PREFIX without
+    // path while these three agree. Moving PLAYER_ONE_TOOLS or NPM_CONFIG_PREFIX without
     // start.sh would leave it diligently chowning a directory nothing installs into.
-    expect(dockerfile).toContain("ENV EASY_TOOLS=/data/state/tools");
-    expect(dockerfile).toContain("ENV NPM_CONFIG_PREFIX=${EASY_TOOLS}/npm");
+    expect(dockerfile).toContain("ENV PLAYER_ONE_TOOLS=/data/state/tools");
+    expect(dockerfile).toContain("ENV NPM_CONFIG_PREFIX=${PLAYER_ONE_TOOLS}/npm");
     // Composed from the canon pair so no legacy literal lands here for a
     // future sweep to flip (1.2 flip, 2026-09-02).
     expect(startSh).toContain(
-      `VAULT_STATE_DIR="\${${EASY_STATE_DIR_ENV.easy}:-\${${EASY_STATE_DIR_ENV.legacy}:-/data/state}}"`,
+      `VAULT_STATE_DIR="\${${PLAYER_ONE_STATE_DIR_ENV.easy}:-\${${PLAYER_ONE_STATE_DIR_ENV.legacy}:-/data/state}}"`,
     );
     expect(startSh).toContain('TOOLS_ROOT="$VAULT_STATE_DIR/tools"');
   });
@@ -199,17 +199,17 @@ describe("ops/deploy/start.sh persistent tool ownership", () => {
 
 /**
  * Agents run their runtime commands as their own Linux user, so a node-owned tool
- * tree blocks every agent install (#300). The easy-tools group is the narrow grant
+ * tree blocks every agent install (#300). The player-one-tools group is the narrow grant
  * that fixes it, and these guard the parts that are easy to get subtly wrong.
  */
 describe("shared tool access for agent runtime principals", () => {
-  it("pins the easy-tools GID in the image", async () => {
+  it("pins the player-one-tools GID in the image", async () => {
     const dockerfile = await readFile(dockerfilePath, "utf8");
 
     // The tool tree is on the PVC and stores numeric GIDs. A system-allocated GID
     // could differ after an image change and orphan every installed file.
-    expect(dockerfile).toContain("groupadd -g 1900 easy-tools");
-    expect(dockerfile).toContain("usermod --append --groups easy-tools node");
+    expect(dockerfile).toContain("groupadd -g 1900 player-one-tools");
+    expect(dockerfile).toContain("usermod --append --groups player-one-tools node");
   });
 
   it("grants the group write with setgid AND a default ACL, never setgid alone", async () => {
@@ -218,9 +218,9 @@ describe("shared tool access for agent runtime principals", () => {
     // setgid inherits the GROUP to new content, but the MODE still comes from the
     // creator's umask (022 -> 0755), so the next agent could not write what the
     // first installed. The default ACL is what actually carries group-write down.
-    expect(startSh).toContain("chgrp easy-tools");
+    expect(startSh).toContain("chgrp player-one-tools");
     expect(startSh).toContain("chmod 2775");
-    expect(startSh).toContain("setfacl -m g:easy-tools:rwx -d -m g:easy-tools:rwx");
+    expect(startSh).toContain("setfacl -m g:player-one-tools:rwx -d -m g:player-one-tools:rwx");
   });
 
   it("keeps credential directories out of the shared group", async () => {
@@ -236,7 +236,7 @@ describe("shared tool access for agent runtime principals", () => {
     expect(loop).not.toContain("SERVICE_CREDENTIALS_DIR");
   });
 
-  it("gives a runtime principal easy-tools and asserts it got nothing else", async () => {
+  it("gives a runtime principal player-one-tools and asserts it got nothing else", async () => {
     const script = await readFile(runtimePrincipalPath, "utf8");
 
     // usermod REPLACES the supplementary set on every ensure run, so the group has
@@ -244,7 +244,7 @@ describe("shared tool access for agent runtime principals", () => {
     expect(script).toContain('-G "$supplementary_groups"');
     expect(script).not.toContain("-G '' -d");
     // The invariant is widened, not dropped: still exactly the primary group plus
-    // easy-tools, so a principal cannot quietly accumulate access.
+    // player-one-tools, so a principal cannot quietly accumulate access.
     expect(script).toContain('[ "$observed_groups" = "$expected_groups" ]');
     expect(script).toContain('die "runtime user has unexpected supplementary groups"');
   });
@@ -256,6 +256,6 @@ describe("shared tool access for agent runtime principals", () => {
     // them in the shared group would defeat the sandbox: they would be able to
     // replace tools that ordinary agents rely on. They need their own tool prefix
     // instead, which is separate work.
-    expect(sandbox).not.toContain("easy-tools");
+    expect(sandbox).not.toContain("player-one-tools");
   });
 });

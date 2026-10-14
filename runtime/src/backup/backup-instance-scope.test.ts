@@ -5,12 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../easy-db/orchestration-store.js";
+} from "../player-one-db/orchestration-store.js";
 import { createProject } from "../projects/store.js";
 import { captureEnv } from "../test-utils/env.js";
 import { listAudit } from "./audit.js";
@@ -91,7 +91,7 @@ vi.mock("./reauth.js", async (importOriginal) => {
 // project scopes reach only project members and refuse global types, which is
 // why a full backup needs a scope of its own.
 
-const ENV_KEYS = ["HOME", "EASY_HOME", "OPENCLAW_HOME", "EASY_STATE_DIR", "OPENCLAW_STATE_DIR", "EASY_CONFIG_PATH"];
+const ENV_KEYS = ["HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"];
 
 let root = "";
 let state = "";
@@ -104,18 +104,18 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "instance-scope-"));
   state = path.join(root, "state");
   const nodeHome = path.join(root, "node");
-  home = path.join(nodeHome, ".openclaw");
+  home = path.join(nodeHome, ".1p");
   fs.mkdirSync(path.join(state, "jobs"), { recursive: true });
   fs.mkdirSync(home, { recursive: true });
   for (const key of ENV_KEYS) {
     delete process.env[key];
   }
   process.env.HOME = nodeHome;
-  process.env.EASY_STATE_DIR = state;
+  process.env.PLAYER_ONE_STATE_DIR = state;
   setOrchestrationDbPathForTests(path.join(state, "jobs", "orchestration.db"));
-  setEasyDbPathForTests(path.join(state, "easy.db"));
+  setPlayerOneDbPathForTests(path.join(state, "1p.db"));
   getOrchestrationDb();
-  getEasyDb();
+  getPlayerOneDb();
   configureSkillRoots([path.join(home, "custom-skills")]);
   configureScheduledTaskAdapter({
     list: async () => [],
@@ -129,9 +129,9 @@ afterEach(() => {
   configureScheduledTaskAdapter(null);
   clearBackupSkillRootOverridesForTests();
   closeOrchestrationDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setOrchestrationDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   env.restore();
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -310,7 +310,7 @@ describe("the instance scope", () => {
     const workspaceId = seedUnlinkedWorkspace();
     // The default agent's Space, provisioned in a folder no Workspace row names
     // (an instance whose config does not list its default agent).
-    const folder = path.join(root, "node", ".easy", "workspace");
+    const folder = path.join(root, "node", ".1p", "workspace");
     fs.mkdirSync(path.join(folder, "memory", "system"), { recursive: true });
     fs.writeFileSync(path.join(folder, "memory", "README.md"), "# Main\n");
     const now = new Date().toISOString();
@@ -351,7 +351,7 @@ describe("the instance scope", () => {
     const bundle = path.join(state, "canvas", "assets", "index-0D45E3IL.js");
     fs.mkdirSync(path.dirname(bundle), { recursive: true });
     fs.writeFileSync(bundle, 'var a="sk-bundleA1b2C3d4E5f6G7h8",b=function(){return a};export{b};\n'); // secret-scan-ok: a test canary, not a credential
-    // With EASY_STATE_DIR set, the config dir is the state dir: plugins live beside canvas.
+    // With PLAYER_ONE_STATE_DIR set, the config dir is the state dir: plugins live beside canvas.
     const vendored = path.join(state, "extensions", "acme", "node_modules", "fixtures-lib");
     fs.mkdirSync(path.join(vendored, "test"), { recursive: true });
     fs.writeFileSync(path.join(vendored, "index.js"), 'const example = "ghp_vendoredFixtureA1b2C3d4E5f6G7h8";\n'); // secret-scan-ok: a test canary, not a credential
@@ -690,8 +690,8 @@ describe("sizing a full backup before it starts", () => {
       path.join(workspace, "skills", "greet", "SKILL.md"),
       "---\nname: greet\ndescription: Greets.\n---\n",
     );
-    const configPath = path.join(root, "easy.json");
-    process.env.EASY_CONFIG_PATH = configPath;
+    const configPath = path.join(root, "1p.json");
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
     fs.writeFileSync(configPath, JSON.stringify({ agents: { list: [{ id: "alice", name: "Alice", workspace }] } }));
     const now = new Date().toISOString();
     getOrchestrationDb()

@@ -138,7 +138,7 @@ describeLive("xai live", () => {
 
     expect(tool).toBeTruthy();
     const result = await tool!.execute("web-search:grok-live", {
-      query: "OpenClaw GitHub",
+      query: "Player One GitHub",
       count: 3,
     });
 

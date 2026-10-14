@@ -99,7 +99,7 @@ export function EffortControl({
         {note(
           shape === "none"
             ? "This model answers without a thinking step, so there is no effort to set."
-            : "Easy has no effort settings for this model.",
+            : "Player One has no effort settings for this model.",
         )}
       </>
     );

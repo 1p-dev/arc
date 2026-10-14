@@ -27,7 +27,7 @@ vi.mock("./session-reaper.js", async (importOriginal) => {
 const sweep = vi.mocked(sweepCronRunSessions);
 const { logger, makeStorePath } = setupCronServiceSuite({ prefix: "cron-reaper-cadence" });
 
-const SESSION_STORE = "/tmp/easy-cadence/agents/main/sessions/sessions.json";
+const SESSION_STORE = "/tmp/player-one-cadence/agents/main/sessions/sessions.json";
 
 async function startServiceWithNoJobs() {
   const { storePath, cleanup } = await makeStorePath();

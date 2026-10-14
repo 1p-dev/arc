@@ -2,7 +2,7 @@
 name: learning-content-writer
 parent: learning-core
 description: "Task-oriented docs that survive the reader actually following them — tutorials, how-tos, SOPs, reference — sorted by user intent, not author convenience."
-metadata: {"easy": {"emoji": "📝", "always": false}}
+metadata: {"player-one": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

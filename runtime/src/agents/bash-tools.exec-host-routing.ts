@@ -96,7 +96,7 @@ export interface ExecHostRoutingParams {
   /**
    * `tools.exec.nodeHost` (default "allow"). The node host has a policy of its
    * own because the other two hosts belong to the instance and the node does
-   * not: a paired Easy Rider computer is the user's own machine, opted in by
+   * not: a paired Sidekick computer is the user's own machine, opted in by
    * them, with its own local access-mode gate as the boundary. Under the plain
    * host rule an agent could only ever reach it by making node the default host
    * for EVERY command, which is the opposite of what asking for it once means.
@@ -127,7 +127,7 @@ const NO_SANDBOX_RUNTIME_WARNING =
  * `host: "node"` is permitted and there is no computer to run it on.
  *
  * The 0.3.197 shakedown found this end of the surface unnamed (N4): a node
- * request on an instance with no Rider node produced an ordinary approval
+ * request on an instance with no Sidekick node produced an ordinary approval
  * preamble reading `Host: gateway`, naming no policy key and no missing node,
  * so the caller could not tell "the computer you asked for is not here" from
  * "your command ran somewhere else". Both facts belong in the refusal: the
@@ -146,7 +146,7 @@ export function nodeHostUnavailableRefusal(params: {
           "(the node registry is empty). This requires a companion app or node host.",
       `tools.exec.nodeHost="allow" permits the request, so this is not a policy refusal: ` +
         "the command did NOT run on the gateway host instead.",
-      `Attach an Easy Rider computer, or omit host to run on ${params.configuredHost}.`,
+      `Attach a Sidekick computer, or omit host to run on ${params.configuredHost}.`,
       "nextAction: escalate_to_operator",
     ].join("\n"),
     nextAction: "escalate_to_operator",
@@ -166,7 +166,7 @@ export function elevatedNodeHostRefusal(params: { configuredHost: ExecHost }): E
     code: "host_not_allowed",
     message: [
       "exec host not allowed (requested node with elevated: true; elevated commands run on the gateway host by design).",
-      "Drop elevated to run on the user's Easy Rider computer, or omit host to run elevated on the gateway.",
+      "Drop elevated to run on the user's Sidekick computer, or omit host to run elevated on the gateway.",
     ].join(" "),
     nextAction: "use_configured_host",
     requestedHost: "node",
@@ -177,7 +177,7 @@ export function elevatedNodeHostRefusal(params: { configuredHost: ExecHost }): E
 const OPERATOR_FIX_KEYS = [
   'agents.defaults.sandbox.mode: "all" -- give this session a sandbox runtime',
   'tools.exec.host: "gateway" -- allow execution outside the sandbox',
-  'tools.exec.nodeHost: "allow" -- let host="node" reach a paired Easy Rider computer',
+  'tools.exec.nodeHost: "allow" -- let host="node" reach a paired Sidekick computer',
   "agents.list[].tools.exec.host -- per-agent override for this agent",
 ];
 
@@ -275,7 +275,7 @@ export function resolveExecHostRouting(params: ExecHostRoutingParams): ExecHostR
           requestedHost === "node"
             ? [
                 `exec host not allowed (requested node; tools.exec.nodeHost="deny").`,
-                `Set tools.exec.nodeHost="allow" to let this agent run commands on the user's Easy Rider computer,`,
+                `Set tools.exec.nodeHost="allow" to let this agent run commands on the user's Sidekick computer,`,
                 `or omit host to run on ${configuredHost}.`,
               ].join(" ")
             : [

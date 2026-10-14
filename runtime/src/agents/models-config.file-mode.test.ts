@@ -1,13 +1,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { resolveEasyCodingAgentDir } from "./agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import {
   CUSTOM_PROXY_MODELS_CONFIG,
   installModelsConfigTestHooks,
   withModelsTempHome as withTempHome,
 } from "./models-config.e2e-harness.js";
-import { ensureEasyModelsJson, resetModelsJsonReadyCacheForTest } from "./models-config.js";
+import { ensurePlayerOneModelsJson, resetModelsJsonReadyCacheForTest } from "./models-config.js";
 
 installModelsConfigTestHooks();
 
@@ -21,8 +21,8 @@ describe("models-config file mode", () => {
       return;
     }
     await withTempHome(async () => {
-      await ensureEasyModelsJson(CUSTOM_PROXY_MODELS_CONFIG);
-      const modelsPath = path.join(resolveEasyCodingAgentDir(), "models.json");
+      await ensurePlayerOneModelsJson(CUSTOM_PROXY_MODELS_CONFIG);
+      const modelsPath = path.join(resolvePlayerOneCodingAgentDir(), "models.json");
       const stat = await fs.stat(modelsPath);
       expect(stat.mode & 0o777).toBe(0o600);
     });
@@ -33,11 +33,11 @@ describe("models-config file mode", () => {
       return;
     }
     await withTempHome(async () => {
-      await ensureEasyModelsJson(CUSTOM_PROXY_MODELS_CONFIG);
-      const modelsPath = path.join(resolveEasyCodingAgentDir(), "models.json");
+      await ensurePlayerOneModelsJson(CUSTOM_PROXY_MODELS_CONFIG);
+      const modelsPath = path.join(resolvePlayerOneCodingAgentDir(), "models.json");
       await fs.chmod(modelsPath, 0o644);
 
-      const result = await ensureEasyModelsJson(CUSTOM_PROXY_MODELS_CONFIG);
+      const result = await ensurePlayerOneModelsJson(CUSTOM_PROXY_MODELS_CONFIG);
       expect(result.wrote).toBe(false);
 
       const stat = await fs.stat(modelsPath);

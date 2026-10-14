@@ -2,7 +2,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { readHistoryPage } from "../gateway/chat-history-index.js";
 import { onSessionTranscriptMutation, type SessionTranscriptMutation } from "./transcript-mutations.js";
 import { classifyTranscriptSeqEntry } from "./transcript-records.js";
@@ -31,13 +31,13 @@ const SESSION = "test-session";
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "transcript-tree-"));
-  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "1p.db"));
   transcriptPath = nodePath.join(tmpDir, "transcript.jsonl");
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -185,7 +185,7 @@ describe("classifyTranscriptSeqEntry", () => {
     expect(
       classifyTranscriptSeqEntry({
         type: "custom_message",
-        customType: "openclaw.mid_turn_message",
+        customType: "player-one.mid_turn_message",
         display: false,
         details: { displayText: "steer" },
       }),
@@ -193,7 +193,7 @@ describe("classifyTranscriptSeqEntry", () => {
     expect(
       classifyTranscriptSeqEntry({
         type: "custom_message",
-        customType: "openclaw.mid_turn_message",
+        customType: "player-one.mid_turn_message",
         display: false,
         details: {},
       }),
@@ -213,13 +213,13 @@ describe("seq parity between the paged history and the mutation resolver", () =>
     const rendered = page.messages as {
       role: string;
       content?: { text?: string }[];
-      __openclaw?: { seq?: number; kind?: string };
+      __playerOne?: { seq?: number; kind?: string };
     }[];
-    const messageItems = rendered.filter((m) => !m.__openclaw?.kind || m.__openclaw.kind === "system");
+    const messageItems = rendered.filter((m) => !m.__playerOne?.kind || m.__playerOne.kind === "system");
     expect(messageItems.length).toBe(4);
 
     for (const item of messageItems) {
-      const seq = item.__openclaw?.seq;
+      const seq = item.__playerOne?.seq;
       expect(seq).toBeTypeOf("number");
       const resolved = resolveCoherentPath(index, seq!);
       expect(resolved.targetFound).toBe(true);
@@ -234,10 +234,10 @@ describe("seq parity between the paged history and the mutation resolver", () =>
     // The UI hands back the seq of the newest message -- 8 here, while only 6
     // message+compaction records exist. Pre-fix this failed targetFound.
     const tail = page.messages[page.messages.length - 1] as {
-      __openclaw?: { seq?: number };
+      __playerOne?: { seq?: number };
       content?: { text?: string }[];
     };
-    expect(tail.__openclaw?.seq).toBe(8);
+    expect(tail.__playerOne?.seq).toBe(8);
 
     const extract = await extractCoherentPath(transcriptPath, 8);
     expect(extract.targetFound).toBe(true);
@@ -491,7 +491,7 @@ describe("selected-path usage projection", () => {
         type: "custom_message",
         id: "steer",
         parentId: "summary",
-        customType: "openclaw.mid_turn_message",
+        customType: "player-one.mid_turn_message",
         content: "steer ".repeat(400),
         display: true,
         details: { displayText: "visible steer" },

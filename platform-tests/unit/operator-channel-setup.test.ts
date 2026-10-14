@@ -14,7 +14,7 @@
  *
  * Written against the plugin implementation immediately before the move, on
  * the base where lane 17 repointed the flow bridge onto
- * `easy/plugin-sdk/easy-flowdown` and dropped the `api` argument from
+ * `player-one/plugin-sdk/player-one-flowdown` and dropped the `api` argument from
  * `emitProviderEvent`. The doubles name the RUNTIME modules the registrar
  * reaches through the seam, so they hold after the move too.
  */
@@ -45,7 +45,7 @@ vi.mock("../../runtime/src/channels/runtime-channel-send.js", async (importOrigi
   sendRuntimeChannelMessage: mocks.sendRuntimeChannelMessage,
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
@@ -245,7 +245,7 @@ describe("setupOperatorChannel: the outbound sender (wiring 2)", () => {
       source: { kind: "agent", agentId: "a" },
       channels: ["telegram"],
     });
-    const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     const row = getDb()
       .prepare("SELECT * FROM operator_request_deliveries WHERE requestId = ?")
       .get(requestId) as Record<string, string>;
@@ -354,7 +354,7 @@ describe("setupOperatorChannel: the timeout sweep (wiring 5)", () => {
       source: { kind: "agent", agentId: "a" },
       timeoutMs: 1,
     });
-    const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     getDb()
       .prepare("UPDATE operator_requests SET deadline = ? WHERE id = ?")
       .run(new Date(Date.now() - 1000).toISOString(), requestId);

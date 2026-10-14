@@ -1,4 +1,4 @@
-import type { MarkdownTableMode, EasyConfig, ReplyPayload, RuntimeEnv } from "../../runtime-api.js";
+import type { MarkdownTableMode, PlayerOneConfig, ReplyPayload, RuntimeEnv } from "../../runtime-api.js";
 import { getMatrixRuntime } from "../../runtime.js";
 import type { MatrixClient } from "../sdk.js";
 import { sendMessageMatrix } from "../send.js";
@@ -29,7 +29,7 @@ function shouldSuppressReasoningReplyText(text?: string): boolean {
 }
 
 export async function deliverMatrixReplies(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   replies: ReplyPayload[];
   roomId: string;
   client: MatrixClient;

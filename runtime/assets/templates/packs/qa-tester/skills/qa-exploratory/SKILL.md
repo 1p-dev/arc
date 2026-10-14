@@ -2,7 +2,7 @@
 name: qa-exploratory
 parent: qa-core
 description: "Unscripted investigation run with discipline — calibrated charters, session metrics that diagnose their own drift, oracle heuristics, and tours that each surface a different defect class."
-metadata: {"easy": {"emoji": "🧭", "always": false}}
+metadata: {"player-one": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

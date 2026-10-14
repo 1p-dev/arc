@@ -1,6 +1,6 @@
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
 import { hasInFlightOAuthRefresh, hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
-import { loadConfig, type EasyConfig } from "../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { resolveProviderUsageSnapshotWithPlugin } from "../plugins/provider-runtime.js";
 import { resolveFetch } from "./fetch.js";
 import { type ProviderAuth, resolveProviderAuths } from "./provider-usage.auth.js";
@@ -112,7 +112,7 @@ type UsageSummaryOptions = {
   auth?: ProviderAuth[];
   agentDir?: string;
   workspaceDir?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   fetch?: typeof fetch;
 };
@@ -161,7 +161,7 @@ function stampProviderIssue(snapshot: ProviderUsageSnapshot, auth: ProviderAuth)
 
 async function resolveProviderUsageSnapshotRaw(params: {
   auth: ProviderAuth;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   agentDir?: string;
   workspaceDir?: string;
@@ -225,7 +225,7 @@ async function resolveProviderUsageSnapshotRaw(params: {
 
 async function fetchProviderUsageSnapshot(params: {
   auth: ProviderAuth;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   agentDir?: string;
   workspaceDir?: string;

@@ -4,7 +4,7 @@ import path from "node:path";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { clearBootstrapSnapshotOnSessionRollover } from "../../agents/bootstrap-cache.js";
 import { normalizeChatType } from "../../channels/chat-type.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
 import { mergeSessionEntryPreservingLoadState } from "../../config/sessions/merge-load-state.js";
 import { deriveSessionMetaPatch } from "../../config/sessions/metadata.js";
@@ -27,7 +27,7 @@ import {
 import {
   copySessionTokenUsage,
   createConservativeSessionTokenUsage,
-  CURRENT_EASY_SESSION_VERSION,
+  CURRENT_PLAYER_ONE_SESSION_VERSION,
   hasKnownSessionProjectedInputTokens,
   resetSessionConversationAccounting,
   resolveSessionProjectedInputTokens,
@@ -41,7 +41,7 @@ import { deliverSessionMaintenanceWarning } from "../../infra/session-maintenanc
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
-import { hasEasySessionVersion } from "../../sessions/legacy-session-version.js";
+import { hasPlayerOneSessionVersion } from "../../sessions/legacy-session-version.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
 import { normalizeInboundTextNewlines } from "./inbound-text.js";
@@ -100,7 +100,7 @@ export type SessionInitResult = {
  * to `resolveSessionKey`, so asking early gives the same answer.
  */
 /** The session a message belongs to, as `initSessionState` resolves it, for a step that runs before it. */
-export function resolveSessionStateKey(params: { ctx: MsgContext; cfg: EasyConfig }): string {
+export function resolveSessionStateKey(params: { ctx: MsgContext; cfg: PlayerOneConfig }): string {
   const { ctx, cfg } = params;
   const targetSessionKey = ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
   const sessionCtxForState =
@@ -123,7 +123,7 @@ export function resolveSessionStateKey(params: { ctx: MsgContext; cfg: EasyConfi
  */
 export async function initSessionState(params: {
   ctx: MsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   commandAuthorized: boolean;
 }): Promise<SessionInitResult> {
   return await withSessionBindingQueue(resolveSessionStateKey(params), async () => await initSessionStateInner(params));
@@ -131,7 +131,7 @@ export async function initSessionState(params: {
 
 async function initSessionStateInner(params: {
   ctx: MsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   commandAuthorized: boolean;
 }): Promise<SessionInitResult> {
   const { ctx, cfg } = params;
@@ -309,8 +309,8 @@ async function initSessionStateInner(params: {
     // A legacy chat starting a turn is upgraded to the current version with this
     // turn's own write; a versioned one keeps its version
     // (sessions/legacy-session-version.ts).
-    easySessionVersion:
-      isNewSession || !hasEasySessionVersion(baseEntry) ? CURRENT_EASY_SESSION_VERSION : baseEntry?.easySessionVersion,
+    playerOneSessionVersion:
+      isNewSession || !hasPlayerOneSessionVersion(baseEntry) ? CURRENT_PLAYER_ONE_SESSION_VERSION : baseEntry?.playerOneSessionVersion,
     updatedAt: Date.now(),
     systemSent,
     abortedLastRun,
@@ -407,7 +407,7 @@ async function initSessionStateInner(params: {
         // A fork keeps the source generation's usage capability. In
         // particular, copying a legacy transcript must not make its historical
         // provider usage appear newly supported.
-        sessionEntry.easySessionVersion = parentEntry.easySessionVersion;
+        sessionEntry.playerOneSessionVersion = parentEntry.playerOneSessionVersion;
         sessionEntry.forkedFromParent = true;
         forkedParentTokenUsage = parentTokenUsage;
         log.warn(`forked session created: file=${forked.sessionFile}`);
@@ -527,7 +527,7 @@ async function initSessionStateInner(params: {
         sessionKey,
         cfg,
         resumedFrom: previousSessionEntry?.sessionId,
-        easySessionVersion: sessionEntry.easySessionVersion,
+        playerOneSessionVersion: sessionEntry.playerOneSessionVersion,
       });
       void hookRunner.runSessionStart(payload.event, payload.context).catch(() => {});
     }

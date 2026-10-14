@@ -22,7 +22,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
+import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 
 const jitiCalls = vi.hoisted(() => [] as string[]);
 
@@ -44,7 +44,7 @@ vi.mock("jiti", async (importOriginal) => {
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };
 
 let root: string;
-const previousBundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR;
+const previousBundledDir = process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
 
 function mkdirReadable(dir: string): void {
   fs.mkdirSync(dir, { recursive: true });
@@ -59,7 +59,7 @@ function writePluginDir(params: { dir: string; id: string; entry: string; body: 
     path.join(params.dir, "package.json"),
     JSON.stringify(
       {
-        name: `@easy-test/${params.id}`,
+        name: `@player-one-test/${params.id}`,
         ...(params.esm ? { type: "module" } : {}),
         openclaw: { extensions: [`./${params.entry}`] },
       },
@@ -69,7 +69,7 @@ function writePluginDir(params: { dir: string; id: string; entry: string; body: 
     "utf-8",
   );
   fs.writeFileSync(
-    path.join(params.dir, "openclaw.plugin.json"),
+    path.join(params.dir, "1p.plugin.json"),
     JSON.stringify({ id: params.id, configSchema: EMPTY_PLUGIN_SCHEMA }, null, 2),
     "utf-8",
   );
@@ -79,7 +79,7 @@ function writePluginDir(params: { dir: string; id: string; entry: string; body: 
 }
 
 function loadBundled(ids: string[]) {
-  return loadEasyPlugins({
+  return loadPlayerOnePlugins({
     cache: false,
     workspaceDir: root,
     config: {
@@ -102,7 +102,7 @@ beforeEach(() => {
     fs.chmodSync(root, 0o755);
   }
   mkdirReadable(path.join(root, "bundled"));
-  process.env.EASY_BUNDLED_PLUGINS_DIR = path.join(root, "bundled");
+  process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = path.join(root, "bundled");
   jitiCalls.length = 0;
   // jiti loaders are kept on a process-wide slot so every load pass shares
   // one; start each case without them so a recorded call is this case's own.
@@ -113,9 +113,9 @@ beforeEach(() => {
 afterEach(() => {
   clearPluginLoaderCache();
   if (previousBundledDir === undefined) {
-    delete process.env.EASY_BUNDLED_PLUGINS_DIR;
+    delete process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
   } else {
-    process.env.EASY_BUNDLED_PLUGINS_DIR = previousBundledDir;
+    process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = previousBundledDir;
   }
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -199,7 +199,7 @@ describe("the jiti path the native one must not take over", () => {
       body: `export default { id: "operator-js", register() {} };`,
     });
 
-    const registry = loadEasyPlugins({
+    const registry = loadPlayerOnePlugins({
       cache: false,
       workspaceDir: root,
       config: {

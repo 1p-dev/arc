@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import { type EasyConfig, loadConfig } from "../../config/config.js";
+import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { capArrayByJsonBytes } from "../../gateway/session-utils.fs.js";
 import { jsonUtf8Bytes } from "../../infra/json-utf8-bytes.js";
@@ -159,7 +159,7 @@ type HistoryOutputFormat = "json" | "chat" | "summary";
 
 /**
  * The name an agent calls this tool by. The factory below builds it as
- * `sessions_history` and `createEasyTools` registers it under the `oc_` prefix,
+ * `sessions_history` and `createPlayerOneTools` registers it under the `oc_` prefix,
  * which is also the catalogue's name, so every invocation this tool hands back
  * names the registered tool; the bare name is not one (#869).
  */
@@ -227,7 +227,7 @@ function readHistorySourceOmission(value: unknown): {
   reason?: string;
   bytes?: number;
 } {
-  const marker = historyRecord(historyRecord(value)?.__openclaw);
+  const marker = historyRecord(historyRecord(value)?.__playerOne);
   return {
     omitted: marker?.truncated === true,
     ...(typeof marker?.reason === "string" && marker.reason ? { reason: marker.reason } : {}),
@@ -241,8 +241,8 @@ function readHistorySystemFields(
   value: unknown,
 ): Pick<HistorySummaryRow, "eventType" | "eventState" | "eventSeverity" | "eventReason" | "operationId"> {
   const message = historyRecord(value);
-  const marker = historyRecord(message?.__openclaw);
-  const system = historyRecord(message?.openclawSystem) ?? historyRecord(historyRecord(marker)?.system);
+  const marker = historyRecord(message?.__playerOne);
+  const system = historyRecord(message?.playerOneSystem) ?? historyRecord(historyRecord(marker)?.system);
   const data = historyRecord(system?.data);
   const eventType =
     typeof system?.type === "string" && system.type
@@ -676,14 +676,14 @@ function historyResolutionText(resolution: HistoryResolution): string {
 export function createSessionsHistoryTool(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   callGateway?: GatewayCaller;
 }): AnyAgentTool {
   return {
     label: "Session History",
     name: "sessions_history",
     description:
-      "Read bounded session transcript data as a compact User/Agent chat by default. Accepts a canonical sessionKey or the chat:...@entryId reference from context_search. Use format='summary' for bounded excerpts, typed system-event state, source omission metadata and ready-to-call expansion/continuation hints; use format='json' for the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the returned message or summary-row budget. Every chat/json message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
+      "Read bounded session transcript data as a compact User/Agent chat by default. Accepts a canonical sessionKey or the chat:...@entryId reference from context_search. Use format='summary' for bounded excerpts, typed system-event state, source omission metadata and ready-to-call expansion/continuation hints; use format='json' for the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the returned message or summary-row budget. Every chat/json message retains its __playerOne marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
     parameters: SessionsHistoryToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;

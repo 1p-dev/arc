@@ -2,25 +2,25 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import {
-  EASY_MIGRATION_MARKER_PREFIX,
-  EASY_MIGRATIONS,
-  easyMigrationMarkerKey,
-  easyMigrationRetireAfter,
-  isValidEasyMigrationId,
-  runEasyMigrations,
+  PLAYER_ONE_MIGRATION_MARKER_PREFIX,
+  PLAYER_ONE_MIGRATIONS,
+  playerOneMigrationMarkerKey,
+  playerOneMigrationRetireAfter,
+  isValidPlayerOneMigrationId,
+  runPlayerOneMigrations,
 } from "./index.js";
-import type { EasyMigration, EasyMigrationLogger } from "./types.js";
+import type { PlayerOneMigration, PlayerOneMigrationLogger } from "./types.js";
 
-const ownershipKey = Symbol.for("openclaw.gatewayProcessOwnership");
+const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
 const ownershipStore = globalThis as Record<PropertyKey, unknown>;
 
-const silentLog: EasyMigrationLogger = { info: () => {}, warn: () => {} };
+const silentLog: PlayerOneMigrationLogger = { info: () => {}, warn: () => {} };
 
 /** A migration that records the order it ran in and can be told to fail. */
-function testMigration(id: string, overrides: Partial<EasyMigration> & { onRun?: () => void } = {}): EasyMigration {
+function testMigration(id: string, overrides: Partial<PlayerOneMigration> & { onRun?: () => void } = {}): PlayerOneMigration {
   const { onRun, ...rest } = overrides;
   return {
     id,
@@ -33,14 +33,14 @@ function testMigration(id: string, overrides: Partial<EasyMigration> & { onRun?:
 }
 
 function readMarker(id: string): string | undefined {
-  const row = getEasyDb().prepare("SELECT value FROM easy_meta WHERE key = ?").get(easyMigrationMarkerKey(id)) as
+  const row = getPlayerOneDb().prepare("SELECT value FROM player_one_meta WHERE key = ?").get(playerOneMigrationMarkerKey(id)) as
     | { value?: unknown }
     | undefined;
   return typeof row?.value === "string" ? row.value : undefined;
 }
 
 function probeRows(): string[] {
-  return (getEasyDb().prepare("SELECT id FROM r2_probe ORDER BY id").all() as { id: string }[]).map((row) => row.id);
+  return (getPlayerOneDb().prepare("SELECT id FROM r2_probe ORDER BY id").all() as { id: string }[]).map((row) => row.id);
 }
 
 /**
@@ -49,30 +49,30 @@ function probeRows(): string[] {
  * asserting it wrote nothing there.
  */
 function unopenableDbPath(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-migrations-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-migrations-"));
   const file = path.join(dir, "not-a-directory");
   fs.writeFileSync(file, "");
-  return path.join(file, "easy.db");
+  return path.join(file, "1p.db");
 }
 
 beforeEach(() => {
-  closeEasyDb();
-  getEasyDb().exec("CREATE TABLE IF NOT EXISTS r2_probe (id TEXT PRIMARY KEY)");
+  closePlayerOneDb();
+  getPlayerOneDb().exec("CREATE TABLE IF NOT EXISTS r2_probe (id TEXT PRIMARY KEY)");
 });
 
 afterEach(() => {
   delete ownershipStore[ownershipKey];
-  setEasyDbPathForTests(null);
-  closeEasyDb();
+  setPlayerOneDbPathForTests(null);
+  closePlayerOneDb();
 });
 
-describe("runEasyMigrations: gateway process only", () => {
+describe("runPlayerOneMigrations: gateway process only", () => {
   it("refuses outside the gateway process, without opening the database", () => {
     // Falsifiable: the path cannot be opened, so a run that reached the
     // database would come back with a failed result instead of a clean refusal.
-    setEasyDbPathForTests(unopenableDbPath());
+    setPlayerOneDbPathForTests(unopenableDbPath());
     let ran = false;
-    const summary = runEasyMigrations({
+    const summary = runPlayerOneMigrations({
       migrations: [testMigration("2026-09-01-refuses", { onRun: () => (ran = true) })],
       log: silentLog,
     });
@@ -86,9 +86,9 @@ describe("runEasyMigrations: gateway process only", () => {
     // The other side of the same condition: identical input, ownership claimed,
     // and the runner now gets as far as the (deliberately broken) open. Without
     // this pair, a runner that never ran anything would pass the test above.
-    setEasyDbPathForTests(unopenableDbPath());
+    setPlayerOneDbPathForTests(unopenableDbPath());
     claimGatewayProcessOwnership();
-    const summary = runEasyMigrations({
+    const summary = runPlayerOneMigrations({
       migrations: [testMigration("2026-09-01-refuses")],
       log: silentLog,
     });
@@ -100,33 +100,33 @@ describe("runEasyMigrations: gateway process only", () => {
   });
 });
 
-describe("runEasyMigrations: empty registry", () => {
+describe("runPlayerOneMigrations: empty registry", () => {
   it("is a no-op with zero migrations, without opening the database", () => {
-    setEasyDbPathForTests(unopenableDbPath());
+    setPlayerOneDbPathForTests(unopenableDbPath());
     claimGatewayProcessOwnership();
 
-    expect(runEasyMigrations({ migrations: [], log: silentLog })).toEqual({
+    expect(runPlayerOneMigrations({ migrations: [], log: silentLog })).toEqual({
       skippedReason: "no-migrations",
       results: [],
     });
   });
 
   it("ships with an empty registry whose entries would all be well formed", () => {
-    for (const migration of EASY_MIGRATIONS) {
-      expect(isValidEasyMigrationId(migration.id)).toBe(true);
-      expect(easyMigrationRetireAfter(migration.introducedIn)).not.toBeNull();
+    for (const migration of PLAYER_ONE_MIGRATIONS) {
+      expect(isValidPlayerOneMigrationId(migration.id)).toBe(true);
+      expect(playerOneMigrationRetireAfter(migration.introducedIn)).not.toBeNull();
     }
-    expect(new Set(EASY_MIGRATIONS.map((migration) => migration.id)).size).toBe(EASY_MIGRATIONS.length);
+    expect(new Set(PLAYER_ONE_MIGRATIONS.map((migration) => migration.id)).size).toBe(PLAYER_ONE_MIGRATIONS.length);
   });
 });
 
-describe("runEasyMigrations: ordering", () => {
+describe("runPlayerOneMigrations: ordering", () => {
   it("runs in id order, not registry order", () => {
     claimGatewayProcessOwnership();
     const order: string[] = [];
     const record = (id: string) => testMigration(id, { onRun: () => order.push(id) });
 
-    runEasyMigrations({
+    runPlayerOneMigrations({
       migrations: [record("2026-09-03-third"), record("2026-09-01-first"), record("2026-09-02-second")],
       log: silentLog,
     });
@@ -136,7 +136,7 @@ describe("runEasyMigrations: ordering", () => {
 
   it("reports results in the same id order it ran them in", () => {
     claimGatewayProcessOwnership();
-    const summary = runEasyMigrations({
+    const summary = runPlayerOneMigrations({
       migrations: [testMigration("2026-09-03-third"), testMigration("2026-09-01-first")],
       log: silentLog,
     });
@@ -146,7 +146,7 @@ describe("runEasyMigrations: ordering", () => {
 
   it("does not let one migration's failure stop the next", () => {
     claimGatewayProcessOwnership();
-    const summary = runEasyMigrations({
+    const summary = runPlayerOneMigrations({
       migrations: [
         testMigration("2026-09-01-throws", {
           run: () => {
@@ -165,10 +165,10 @@ describe("runEasyMigrations: ordering", () => {
   });
 });
 
-describe("runEasyMigrations: the marker and the run are one transaction", () => {
+describe("runPlayerOneMigrations: the marker and the run are one transaction", () => {
   it("commits the work and the marker together", () => {
     claimGatewayProcessOwnership();
-    const summary = runEasyMigrations({
+    const summary = runPlayerOneMigrations({
       migrations: [
         testMigration("2026-09-01-commits", {
           run: ({ db }) => db.prepare("INSERT INTO r2_probe (id) VALUES (?)").run("committed"),
@@ -184,7 +184,7 @@ describe("runEasyMigrations: the marker and the run are one transaction", () => 
 
   it("rolls the work back with the marker when a later step throws", () => {
     claimGatewayProcessOwnership();
-    const summary = runEasyMigrations({
+    const summary = runPlayerOneMigrations({
       migrations: [
         testMigration("2026-09-01-half", {
           run: ({ db }) => {
@@ -204,23 +204,23 @@ describe("runEasyMigrations: the marker and the run are one transaction", () => 
     expect(readMarker("2026-09-01-half")).toBeUndefined();
   });
 
-  it("marks the writer key under the one prefix, in easy_meta", () => {
+  it("marks the writer key under the one prefix, in player_one_meta", () => {
     claimGatewayProcessOwnership();
-    runEasyMigrations({ migrations: [testMigration("2026-09-01-key")], log: silentLog });
+    runPlayerOneMigrations({ migrations: [testMigration("2026-09-01-key")], log: silentLog });
 
-    const keys = (getEasyDb().prepare("SELECT key FROM easy_meta").all() as { key: string }[]).map((row) => row.key);
-    expect(keys).toContain(`${EASY_MIGRATION_MARKER_PREFIX}2026-09-01-key`);
+    const keys = (getPlayerOneDb().prepare("SELECT key FROM player_one_meta").all() as { key: string }[]).map((row) => row.key);
+    expect(keys).toContain(`${PLAYER_ONE_MIGRATION_MARKER_PREFIX}2026-09-01-key`);
   });
 });
 
-describe("runEasyMigrations: idempotence", () => {
+describe("runPlayerOneMigrations: idempotence", () => {
   it("does not run a marked migration again", () => {
     claimGatewayProcessOwnership();
     let runs = 0;
     const migrations = [testMigration("2026-09-01-once", { onRun: () => (runs += 1) })];
 
-    expect(runEasyMigrations({ migrations, log: silentLog }).results[0]?.outcome).toBe("ran");
-    const second = runEasyMigrations({ migrations, log: silentLog });
+    expect(runPlayerOneMigrations({ migrations, log: silentLog }).results[0]?.outcome).toBe("ran");
+    const second = runPlayerOneMigrations({ migrations, log: silentLog });
 
     expect(second.results[0]?.outcome).toBe("already-marked");
     expect(runs).toBe(1);
@@ -229,7 +229,7 @@ describe("runEasyMigrations: idempotence", () => {
   it("marks without running when verify already reports the target shape", () => {
     claimGatewayProcessOwnership();
     let runs = 0;
-    const summary = runEasyMigrations({
+    const summary = runPlayerOneMigrations({
       migrations: [testMigration("2026-09-01-fresh", { verify: () => true, onRun: () => (runs += 1) })],
       log: silentLog,
     });
@@ -241,7 +241,7 @@ describe("runEasyMigrations: idempotence", () => {
 
   it("keeps the marker but reports a run that verify still calls incomplete", () => {
     claimGatewayProcessOwnership();
-    const summary = runEasyMigrations({
+    const summary = runPlayerOneMigrations({
       migrations: [testMigration("2026-09-01-partial", { verify: () => false })],
       log: silentLog,
     });
@@ -251,26 +251,26 @@ describe("runEasyMigrations: idempotence", () => {
   });
 });
 
-describe("runEasyMigrations: a deferral", () => {
+describe("runPlayerOneMigrations: a deferral", () => {
   it("runs nothing and marks nothing while it says not yet, logs it as information, and runs once it says go", () => {
     claimGatewayProcessOwnership();
     let waiting: string | undefined = "the other step has not had long enough";
     let runs = 0;
     const lines: string[] = [];
-    const log: EasyMigrationLogger = {
+    const log: PlayerOneMigrationLogger = {
       info: (line) => lines.push(`info:${line}`),
       warn: (line) => lines.push(`warn:${line}`),
     };
     const migration = testMigration("2026-09-24-waits", { deferral: () => waiting, onRun: () => (runs += 1) });
 
-    const first = runEasyMigrations({ migrations: [migration], log });
+    const first = runPlayerOneMigrations({ migrations: [migration], log });
     expect(first.results[0]).toMatchObject({ outcome: "deferred", deferredBecause: waiting });
     expect(runs).toBe(0);
     expect(readMarker("2026-09-24-waits")).toBeUndefined();
     expect(lines).toEqual([`info:2026-09-24-waits: deferred to a later boot: ${waiting}`]);
 
     waiting = undefined;
-    const second = runEasyMigrations({ migrations: [migration], log });
+    const second = runPlayerOneMigrations({ migrations: [migration], log });
     expect(second.results[0]?.outcome).toBe("ran");
     expect(runs).toBe(1);
     expect(readMarker("2026-09-24-waits")).toBeDefined();
@@ -279,7 +279,7 @@ describe("runEasyMigrations: a deferral", () => {
   it("is never asked for a tenant already in the target shape, which is marked at once", () => {
     claimGatewayProcessOwnership();
     const migration = testMigration("2026-09-24-waits", { verify: () => true, deferral: () => "not yet" });
-    expect(runEasyMigrations({ migrations: [migration], log: silentLog }).results[0]?.outcome).toBe("adopted");
+    expect(runPlayerOneMigrations({ migrations: [migration], log: silentLog }).results[0]?.outcome).toBe("adopted");
   });
 
   it("treats a deferral check that throws as a failure, and never runs", () => {
@@ -291,7 +291,7 @@ describe("runEasyMigrations: a deferral", () => {
       },
       onRun: () => (runs += 1),
     });
-    const result = runEasyMigrations({ migrations: [migration], log: silentLog }).results[0];
+    const result = runPlayerOneMigrations({ migrations: [migration], log: silentLog }).results[0];
     expect(result).toMatchObject({ outcome: "failed", error: "cannot tell" });
     expect(runs).toBe(0);
     expect(readMarker("2026-09-24-waits")).toBeUndefined();
@@ -300,27 +300,27 @@ describe("runEasyMigrations: a deferral", () => {
 
 describe("the retirement rule", () => {
   it("retires two releases after the one that introduced it", () => {
-    expect(easyMigrationRetireAfter("0.3.174")).toBe("0.3.176");
-    expect(easyMigrationRetireAfter("1.0.0")).toBe("1.0.2");
+    expect(playerOneMigrationRetireAfter("0.3.174")).toBe("0.3.176");
+    expect(playerOneMigrationRetireAfter("1.0.0")).toBe("1.0.2");
   });
 
   it("answers null rather than a wrong version for something it cannot read", () => {
-    expect(easyMigrationRetireAfter("0.3.174-dev.1")).toBeNull();
-    expect(easyMigrationRetireAfter("v0.3.174")).toBeNull();
-    expect(easyMigrationRetireAfter("")).toBeNull();
+    expect(playerOneMigrationRetireAfter("0.3.174-dev.1")).toBeNull();
+    expect(playerOneMigrationRetireAfter("v0.3.174")).toBeNull();
+    expect(playerOneMigrationRetireAfter("")).toBeNull();
   });
 });
 
 describe("the file-name convention", () => {
   it("accepts a dated kebab-case slug", () => {
-    expect(isValidEasyMigrationId("2026-09-01-example-slug")).toBe(true);
-    expect(isValidEasyMigrationId("2026-09-01-example")).toBe(true);
+    expect(isValidPlayerOneMigrationId("2026-09-01-example-slug")).toBe(true);
+    expect(isValidPlayerOneMigrationId("2026-09-01-example")).toBe(true);
   });
 
   it("rejects anything the ordering could not read as a date", () => {
-    expect(isValidEasyMigrationId("example-slug")).toBe(false);
-    expect(isValidEasyMigrationId("2026-9-1-example")).toBe(false);
-    expect(isValidEasyMigrationId("2026-09-01")).toBe(false);
-    expect(isValidEasyMigrationId("2026-09-01-Example")).toBe(false);
+    expect(isValidPlayerOneMigrationId("example-slug")).toBe(false);
+    expect(isValidPlayerOneMigrationId("2026-9-1-example")).toBe(false);
+    expect(isValidPlayerOneMigrationId("2026-09-01")).toBe(false);
+    expect(isValidPlayerOneMigrationId("2026-09-01-Example")).toBe(false);
   });
 });

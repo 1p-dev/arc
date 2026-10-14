@@ -13,10 +13,10 @@
 // resolveDeliveryTarget (the exact resolver the dispatch path uses), so there is
 // no second, weaker code path. agent_turn additionally honours
 // hooks.allowedAgents via isHookAgentAllowed. Capability-gated on
-// EASY_PUBLIC_URL and on hooks being enabled; fails closed otherwise.
+// PLAYER_ONE_PUBLIC_URL and on hooks being enabled; fails closed otherwise.
 
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveDeliveryTarget } from "../cron/isolated-agent/delivery-target.js";
 import { getPublicBaseUrl } from "../flowdown/runtime/capabilities.js";
 import {
@@ -69,7 +69,7 @@ export function webhookUnsignedWarning(name: string, chosen: boolean): string {
 }
 
 export type WebhookCreateDeps = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   /** The creating agent (delivery resolution + provenance). Defaults to the runtime default agent. */
   agentId?: string;
   now?: number;
@@ -86,7 +86,7 @@ export type WebhookCreateDeps = {
  * needs.
  */
 async function defaultIngressServesName(name: string): Promise<boolean> {
-  const { webhookIngressServesName } = await import("./easy-registrations/webhooks/webhookIngress.js");
+  const { webhookIngressServesName } = await import("./player-one-registrations/webhooks/webhookIngress.js");
   return await webhookIngressServesName(name);
 }
 
@@ -117,7 +117,7 @@ export async function createWebhookEndpoint(
       ok: false,
       error: "feature_unavailable",
       reason:
-        "EASY_PUBLIC_URL is not configured on this gateway; set it to the externally-reachable base URL to enable inbound webhooks.",
+        "PLAYER_ONE_PUBLIC_URL is not configured on this gateway; set it to the externally-reachable base URL to enable inbound webhooks.",
     };
   }
 

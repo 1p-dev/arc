@@ -27,7 +27,7 @@ afterEach(() => {
   // magic env proxy with a plain object for the REST OF THE SHARED FORK: later
   // files' env writes then never reach getenv(), so os.homedir() and every
   // native env reader ignore their planted HOME. That poisoned whole-lane runs
-  // (easy-models-auth-state read the dev box's real auth store and flaked by
+  // (player-one-models-auth-state read the dev box's real auth store and flaked by
   // execution-order lottery).
   for (const key of Object.keys(process.env)) {
     if (!(key in ORIGINAL_ENV)) delete process.env[key];
@@ -342,20 +342,20 @@ describe("FlowdownRuntime v4 — snake_case aliases", () => {
 });
 
 describe("FlowdownRuntime v4 — env-derived getters", () => {
-  it("rt.reason defaults to 'trigger' when EASY_INVOCATION_REASON unset", () => {
-    delete process.env.EASY_INVOCATION_REASON;
+  it("rt.reason defaults to 'trigger' when PLAYER_ONE_INVOCATION_REASON unset", () => {
+    delete process.env.PLAYER_ONE_INVOCATION_REASON;
     const { runtime } = rt();
     expect(runtime.reason).toBe("trigger");
   });
 
-  it("rt.reason reflects EASY_INVOCATION_REASON when set", () => {
-    process.env.EASY_INVOCATION_REASON = "resume";
+  it("rt.reason reflects PLAYER_ONE_INVOCATION_REASON when set", () => {
+    process.env.PLAYER_ONE_INVOCATION_REASON = "resume";
     const { runtime } = rt();
     expect(runtime.reason).toBe("resume");
   });
 
-  it("rt.resumeEvent parses EASY_RESUME_EVENT_JSON", () => {
-    process.env.EASY_RESUME_EVENT_JSON = JSON.stringify({
+  it("rt.resumeEvent parses PLAYER_ONE_RESUME_EVENT_JSON", () => {
+    process.env.PLAYER_ONE_RESUME_EVENT_JSON = JSON.stringify({
       matchedAwait: { kind: "correlation", id: "cor_x" },
       event: {
         id: "evt_1",
@@ -372,9 +372,9 @@ describe("FlowdownRuntime v4 — env-derived getters", () => {
   });
 
   it("rt.resumeEvent returns null when env var is unset or malformed", () => {
-    delete process.env.EASY_RESUME_EVENT_JSON;
+    delete process.env.PLAYER_ONE_RESUME_EVENT_JSON;
     expect(rt().runtime.resumeEvent).toBeNull();
-    process.env.EASY_RESUME_EVENT_JSON = "{ malformed";
+    process.env.PLAYER_ONE_RESUME_EVENT_JSON = "{ malformed";
     expect(rt().runtime.resumeEvent).toBeNull();
   });
 });

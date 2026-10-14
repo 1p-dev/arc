@@ -9,7 +9,7 @@
  * Extracted from `device-code.ts`, which had it inline, so the A2A peer pairing
  * in `../a2a/` uses the same rule rather than a second copy of it that drifts.
  * Deliberately a pure decision over two numbers: the two callers keep very
- * different stores (a JSON file under `devices/` and a table in `easy.db`) and
+ * different stores (a JSON file under `devices/` and a table in `1p.db`) and
  * only the policy is shared.
  */
 

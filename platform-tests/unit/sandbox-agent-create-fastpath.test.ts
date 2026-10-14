@@ -93,7 +93,7 @@ function layout(): Layout {
   const sshdDir = path.join(tempDir, "sshd_config.d");
   const homeRoot = path.join(tempDir, "home");
   const agentHome = path.join(homeRoot, USER);
-  const configPath = path.join(tempDir, "state", "openclaw.json");
+  const configPath = path.join(tempDir, "state", "1p.json");
   for (const dir of [keyDir, authKeysDir, sshdDir, homeRoot, path.dirname(configPath)]) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -291,7 +291,7 @@ function runCreate(opts: { damage?: Damage } = {}): {
     env: {
       ...process.env,
       SANDBOX_KEY_DIR: l.keyDir,
-      EASY_CONFIG_PATH: l.configPath,
+      PLAYER_ONE_CONFIG_PATH: l.configPath,
       SUDO_USER: "",
     },
   });

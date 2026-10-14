@@ -17,7 +17,7 @@ const fsState = vi.hoisted(() => ({
 }));
 
 const abs = (p: string) => path.resolve(p);
-const fixturesRoot = abs(path.join("__easy_vitest__", "cron", "runs-one-shot"));
+const fixturesRoot = abs(path.join("__player_one_vitest__", "cron", "runs-one-shot"));
 const isFixturePath = (p: string) => {
   const resolved = abs(p);
   const rootPrefix = `${fixturesRoot}${path.sep}`;

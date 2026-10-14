@@ -12,7 +12,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_OPERATOR_REFUSAL_REASONS } from "../contract.js";
@@ -25,7 +25,7 @@ import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../sto
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { setA2aTransport, type A2aOutboundMessage, type A2aSendResult, type A2aTransport } from "../transport/types.js";
-import { readEasyWireEnvelope, writeEasyWireEnvelope } from "../wire/envelope.js";
+import { readPlayerOneWireEnvelope, writePlayerOneWireEnvelope } from "../wire/envelope.js";
 import { A2A_CHAT_JOIN_HOST_REFUSALS, A2A_CHAT_JOIN_LOCAL_REFUSALS } from "./join-refusals.js";
 import { joinA2aChat, type A2aChatJoinFrom } from "./join.js";
 import { a2aChatJoinUrl } from "./link.js";
@@ -68,7 +68,7 @@ async function join(options: { answer?: A2aSendResult; link?: string; from?: A2a
 }
 
 function contextCount(): number {
-  return Number((getEasyDb().prepare("SELECT COUNT(*) AS n FROM a2a_contexts").get() as { n: number }).n);
+  return Number((getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM a2a_contexts").get() as { n: number }).n);
 }
 
 beforeEach(async () => {
@@ -247,13 +247,13 @@ describe("the join vocabulary", () => {
 
   it("carries the token as a member of the envelope, and drops one that is not a token", () => {
     const author = { kind: "human" as const, displayName: "Dana" };
-    const read = readEasyWireEnvelope(writeEasyWireEnvelope({ author, join: TOKEN }));
+    const read = readPlayerOneWireEnvelope(writePlayerOneWireEnvelope({ author, join: TOKEN }));
     expect(read.ok && read.envelope.join).toBe(TOKEN);
-    const plain = readEasyWireEnvelope(writeEasyWireEnvelope({ author }));
+    const plain = readPlayerOneWireEnvelope(writePlayerOneWireEnvelope({ author }));
     expect(plain.ok && "join" in plain.envelope).toBe(false);
     for (const bad of ["", "has space", "x".repeat(257), 42]) {
-      const bag = { "easy.a2a": { v: 1, author, join: bad } };
-      const forged = readEasyWireEnvelope(bag);
+      const bag = { "player-one.a2a": { v: 1, author, join: bad } };
+      const forged = readPlayerOneWireEnvelope(bag);
       // The author still reads: a bad token is no join, never an unreadable message.
       expect(forged.ok, String(bad)).toBe(true);
       expect(forged.ok && forged.envelope.join, String(bad)).toBeUndefined();

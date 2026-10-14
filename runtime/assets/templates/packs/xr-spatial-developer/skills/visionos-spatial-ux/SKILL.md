@@ -2,7 +2,7 @@
 name: visionos-spatial-ux
 parent: spatial-core
 description: "visionOS spatial UX: Liquid Glass (glassEffect/containers), the gaze-error math behind target sizing, depth/placement comfort thresholds, the three RealityKit audio types, and the accessibility APIs entities don't get for free."
-metadata: {"easy": {"emoji": "🫧", "always": false}}
+metadata: {"player-one": {"emoji": "🫧", "always": false}}
 disable-model-invocation: true
 ---
 

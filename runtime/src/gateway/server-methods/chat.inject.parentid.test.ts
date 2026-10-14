@@ -11,7 +11,7 @@ import { createTranscriptFixtureSync } from "./chat.test-helpers.js";
 describe("gateway chat.inject transcript writes", () => {
   it("stores client correlation as metadata while keeping user text clean", () => {
     const { dir, transcriptPath } = createTranscriptFixtureSync({
-      prefix: "easy-chat-inject-client-id-",
+      prefix: "player-one-chat-inject-client-id-",
       sessionId: "sess-client-id",
     });
 
@@ -40,7 +40,7 @@ describe("gateway chat.inject transcript writes", () => {
 
   it("appends a Pi session entry that includes parentId", async () => {
     const { dir, transcriptPath } = createTranscriptFixtureSync({
-      prefix: "easy-chat-inject-",
+      prefix: "player-one-chat-inject-",
       sessionId: "sess-1",
     });
 

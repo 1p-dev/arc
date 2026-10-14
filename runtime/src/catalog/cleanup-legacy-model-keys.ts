@@ -2,7 +2,7 @@
 // migrated the legacy model config into the routing store (routing.db's
 // `migratedFrom` setting is present), the deprecated keys
 // `agents.defaults.model` and `agents.list[].model` are dead weight in
-// openclaw.json -- nothing reads them any more. Remove them through the
+// 1p.json -- nothing reads them any more. Remove them through the
 // plugin's atomic writer so the config converges on the new world.
 //
 // Fail-open like the migration itself: any doubt (no routing.db, unreadable
@@ -10,7 +10,7 @@
 // schema-accepted and unread, so deferring cleanup is always safe.
 
 import { createRequire } from "node:module";
-import { easyStatePath as statePath } from "../canon/paths.js";
+import { playerOneStatePath as statePath } from "../canon/paths.js";
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 

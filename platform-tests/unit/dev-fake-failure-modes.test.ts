@@ -26,7 +26,7 @@ import {
  * repeats it.
  *
  * What was NOT held anywhere, and is held here: the mode vocabulary itself, the
- * response contract (each body embeds the keywords openclaw's failover matchers
+ * response contract (each body embeds the keywords Player One's failover matchers
  * key on, which is the whole point of the fixture), and the entire trigger
  * layer -- `resolveFailMode`, `readFailEveryConfig`, `shouldFailEvery` and the
  * `decideFailure` precedence that decides, per request, whether a turn fails at
@@ -146,7 +146,7 @@ describe("the fail-every cadence", () => {
   it("is disabled by default and by any non-positive value", () => {
     for (const raw of [undefined, "", "0", "-3", "abc"]) {
       const config = readFailEveryConfig(
-        raw === undefined ? {} : { EASY_DEV_FAKE_PROVIDER_FAIL_EVERY: raw },
+        raw === undefined ? {} : { PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_EVERY: raw },
       );
       expect(config.failEvery, String(raw)).toBe(0);
       expect(config.mode).toBe("rate-limit");
@@ -156,14 +156,14 @@ describe("the fail-every cadence", () => {
   it("reads the count and the mode, defaulting the mode to rate-limit", () => {
     expect(
       readFailEveryConfig({
-        EASY_DEV_FAKE_PROVIDER_FAIL_EVERY: "3",
-        EASY_DEV_FAKE_PROVIDER_FAIL_MODE: "billing",
+        PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_EVERY: "3",
+        PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_MODE: "billing",
       }),
     ).toEqual({ failEvery: 3, mode: "billing" });
     expect(
       readFailEveryConfig({
-        EASY_DEV_FAKE_PROVIDER_FAIL_EVERY: "3",
-        EASY_DEV_FAKE_PROVIDER_FAIL_MODE: "nonsense",
+        PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_EVERY: "3",
+        PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_MODE: "nonsense",
       }),
     ).toEqual({ failEvery: 3, mode: "rate-limit" });
   });

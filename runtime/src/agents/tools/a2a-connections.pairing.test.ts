@@ -16,7 +16,7 @@
  * with the answers. It has to be honest: under pairing wire 4 an `approved`
  * with no proof is refused, so an owner that merely says so can only play the
  * attacker (and one case here has it do exactly that). Everything behind the
- * tool is real: the pairing functions, the store, a temp `easy.db`.
+ * tool is real: the pairing functions, the store, a temp `1p.db`.
  */
 
 import { randomBytes } from "node:crypto";
@@ -456,7 +456,7 @@ describe("where a shared agent's new chats land", () => {
   const helper = { sessionKey: "agent:helper:main", agentId: "helper" };
 
   async function publishing<T>(body: () => Promise<T>): Promise<T> {
-    process.env.EASY_GATEWAY_PUBLIC_URL = "https://host.example";
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://host.example";
     env.writeAgentsConfig([
       { id: "main", name: "Main" },
       { id: "helper", name: "Helper" },
@@ -464,7 +464,7 @@ describe("where a shared agent's new chats land", () => {
     try {
       return await body();
     } finally {
-      delete process.env.EASY_GATEWAY_PUBLIC_URL;
+      delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
     }
   }
 
@@ -532,7 +532,7 @@ describe("what the chat draws in a copy box", () => {
   });
 
   it("carries the share link the same way when an agent publishes, and again on inspect", async () => {
-    process.env.EASY_GATEWAY_PUBLIC_URL = "https://host.example";
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://host.example";
     try {
       env.writeAgentsConfig([{ id: "main", name: "Main" }]);
       const published = await run({ action: "publish", agentId: "main", label: "Mai" });
@@ -549,7 +549,7 @@ describe("what the chat draws in a copy box", () => {
       const inspected = copyBoxesIn(await run({ action: "inspect", publicationId }));
       expect(inspected).toEqual([{ kind: "share_link", value: boxes[0]?.value }]);
     } finally {
-      delete process.env.EASY_GATEWAY_PUBLIC_URL;
+      delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
     }
   });
 

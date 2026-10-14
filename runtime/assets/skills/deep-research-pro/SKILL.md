@@ -2,7 +2,7 @@
 name: deep-research-pro
 description: "Multi-source deep research: search the web, synthesise across many sources, deliver a cited report, inline for a quick dig or as a coordinated job with parallel researcher workers. Use for research a topic, deep dive into Y, investigate, compare A vs B, what is the current state of, a sourced or referenced report. Runs on web_search and web_fetch; no extra keys."
 metadata:
-  easy:
+  player-one:
     emoji: "🔬"
     always: false
 tier: deferred

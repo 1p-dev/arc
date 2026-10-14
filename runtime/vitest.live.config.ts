@@ -16,7 +16,7 @@ export default defineConfig({
     // baseConfig, and these suites exist to reach real providers and a real
     // runtime. Opt out here, in the config, so the exemption is visible and
     // scoped to this lane rather than exported into someone's shell.
-    env: { ...(baseTest as { env?: Record<string, string> }).env, OPENCLAW_TEST_ALLOW_NETWORK: "1" },
+    env: { ...(baseTest as { env?: Record<string, string> }).env, PLAYER_ONE_TEST_ALLOW_NETWORK: "1" },
 
     maxWorkers: 1,
     include: ["src/**/*.live.test.ts"],

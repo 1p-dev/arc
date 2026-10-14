@@ -1,7 +1,7 @@
-import type { loadConfig } from "easy/plugin-sdk/config-runtime";
-import type { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { buildAgentSessionKey, deriveLastRoutePolicy } from "easy/plugin-sdk/routing";
-import { buildAgentMainSessionKey, DEFAULT_MAIN_KEY, normalizeAgentId } from "easy/plugin-sdk/routing";
+import type { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import type { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { buildAgentSessionKey, deriveLastRoutePolicy } from "player-one/plugin-sdk/routing";
+import { buildAgentMainSessionKey, DEFAULT_MAIN_KEY, normalizeAgentId } from "player-one/plugin-sdk/routing";
 import { formatError } from "../../session.js";
 import { whatsappInboundLog } from "../loggers.js";
 import type { WebInboundMsg } from "../types.js";

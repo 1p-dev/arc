@@ -2,7 +2,7 @@
 name: agent-delete
 description: "Remove an agent safely and completely -- the confirm-locked agent_delete tool, the follow-ups it deliberately leaves to you (team roster, channel bindings, cron jobs, on-disk data), how to confirm a sandbox deprovision by absence, and what a same-id rebuild inherits from the agent you removed. Load from agent-router when asked to delete, remove or retire an agent."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F5D1"
     always: false
 ---
@@ -10,7 +10,7 @@ metadata:
 # Deleting an agent
 
 `agent_delete` is the ONLY sanctioned way to remove an agent -- never
-edit openclaw.json by hand. It is confirm-locked: the first call (no
+edit 1p.json by hand. It is confirm-locked: the first call (no
 `confirm`) changes nothing and returns a preview of what will be
 removed, what stays, and what breaks; execute by calling again with
 `confirm: "<agentId>"`.

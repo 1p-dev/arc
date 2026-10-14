@@ -2,7 +2,7 @@
 name: research-ops
 description: "The plumbing under honest research — behavioural screeners that defeat fakes, consent and data governance that survive a regulator, fair pay without coercion, and a repository where insights compound instead of rot."
 parent: ux-research-core
-metadata: {"easy": {"emoji": "⚙️", "always": false}}
+metadata: {"player-one": {"emoji": "⚙️", "always": false}}
 disable-model-invocation: true
 ---
 

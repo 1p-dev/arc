@@ -1,7 +1,7 @@
 ---
 name: ai-chatbot-builder
 description: "Chatbot development: conversational design, intent mapping, and platform deployment."
-metadata: {"easy": {"emoji": "💬", "always": false}}
+metadata: {"player-one": {"emoji": "💬", "always": false}}
 disable-model-invocation: true
 ---
 

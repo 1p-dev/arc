@@ -21,7 +21,7 @@ type ProtocolProxyModelSource = typeof import("../gateway/protocol-proxy-inferen
 
 type SlotState = { source: ProtocolProxyModelSource | undefined };
 
-const state = resolveGlobalSingleton<SlotState>(Symbol.for("easy.agents.protocol-proxy-model-source"), () => ({
+const state = resolveGlobalSingleton<SlotState>(Symbol.for("player-one.agents.protocol-proxy-model-source"), () => ({
   source: undefined,
 }));
 

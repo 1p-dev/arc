@@ -167,7 +167,7 @@ export function openLinkContactAddress(publicationId: string, key: string): stri
 
 /**
  * What a speaker on a connection is called when first filed: the claimed name
- * and the connection, "Easy (easy.example)" (operator, 2026-09-23). A person
+ * and the connection, "Player One (player-one.example)" (operator, 2026-09-23). A person
  * who gave no name is the other side's "Operator" here, not "Remote Operator":
  * the connection in brackets already says they are remote.
  */

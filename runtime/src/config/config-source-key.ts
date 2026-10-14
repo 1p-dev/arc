@@ -4,9 +4,9 @@
  * Several hot lookups cache a view derived from the COMPOSED config -- is this
  * agent jailed (agents/sandbox/sandboxed-agents.ts), which skills tree does it
  * load from (agents/skills/agent-skill-role.ts). They cached on the root config
- * file's mtime alone, and under `EASY_AGENT_FILES=only` -- the default, and what
+ * file's mtime alone, and under `PLAYER_ONE_AGENT_FILES=only` -- the default, and what
  * mai runs -- that key does not move when the roster changes: an agent create
- * writes `<state>/agents/<id>/agent.json` and leaves openclaw.json byte-
+ * writes `<state>/agents/<id>/agent.json` and leaves 1p.json byte-
  * identical. A freshly forged sandboxed agent was therefore invisible to both
  * caches, and its very first turn was built on the answer "not sandboxed": the
  * operator nano prompt (97k chars, nano-agent-security and all) went to a
@@ -21,7 +21,7 @@
  * write from another process, which no invalidator can. So this composes the
  * three things that move:
  *
- *  1. the root config file's `mtimeMs` and `size` -- any edit to openclaw.json,
+ *  1. the root config file's `mtimeMs` and `size` -- any edit to 1p.json,
  *     ours or an external one;
  *  2. `agentsDirFingerprint()` -- adding or removing `<state>/agents/<id>/`
  *     moves the agents directory's own mtime, which is every create and every
@@ -38,7 +38,7 @@
  * lookup, no directory walk, no polling, nothing added to a turn.
  *
  * The generation sits on a `Symbol.for` slot rather than a module variable
- * because the plugin loader compiles `easy/plugin-sdk/*` in a registry of its
+ * because the plugin loader compiles `player-one/plugin-sdk/*` in a registry of its
  * own: these modules are evaluated twice, and a module-scoped counter would be
  * one counter per graph -- the writer would bump the copy the reader is not
  * looking at.
@@ -48,7 +48,7 @@ import * as fs from "node:fs";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { agentsDirFingerprint } from "./agent-files.js";
 
-const CONFIG_SOURCE_GENERATION_KEY = Symbol.for("easy.config.source-generation");
+const CONFIG_SOURCE_GENERATION_KEY = Symbol.for("player-one.config.source-generation");
 
 const state = resolveGlobalSingleton<{ generation: number }>(CONFIG_SOURCE_GENERATION_KEY, () => ({
   generation: 0,

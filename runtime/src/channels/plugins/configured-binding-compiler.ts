@@ -1,6 +1,6 @@
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { isDeliveryBinding, listConfiguredBindings } from "../../config/bindings.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { getActivePluginRegistry, getActivePluginRegistryVersion } from "../../plugins/runtime.js";
 import { pickFirstExistingAgentId } from "../../routing/resolve-route.js";
 import { resolveChannelConfiguredBindingProvider } from "./binding-provider.js";
@@ -23,7 +23,7 @@ type CachedCompiledConfiguredBindingRegistry = {
   registry: CompiledConfiguredBindingRegistry;
 };
 
-const compiledRegistryCache = new WeakMap<EasyConfig, CachedCompiledConfiguredBindingRegistry>();
+const compiledRegistryCache = new WeakMap<PlayerOneConfig, CachedCompiledConfiguredBindingRegistry>();
 
 function findChannelPlugin(params: {
   registry:
@@ -90,7 +90,7 @@ function compileConfiguredBindingTarget(params: {
 }
 
 function compileConfiguredBindingRule(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ConfiguredBindingChannel;
   binding: CompiledConfiguredBinding["binding"];
   target: ChannelConfiguredBindingConversationRef;
@@ -148,7 +148,7 @@ function pushCompiledRule(
   target.set(rule.channel, [rule]);
 }
 
-function compileConfiguredBindingRegistry(params: { cfg: EasyConfig }): CompiledConfiguredBindingRegistry {
+function compileConfiguredBindingRegistry(params: { cfg: PlayerOneConfig }): CompiledConfiguredBindingRegistry {
   const rulesByChannel = new Map<ConfiguredBindingChannel, CompiledConfiguredBinding[]>();
 
   for (const binding of listConfiguredBindings(params.cfg)) {
@@ -195,7 +195,7 @@ function compileConfiguredBindingRegistry(params: { cfg: EasyConfig }): Compiled
   };
 }
 
-export function resolveCompiledBindingRegistry(cfg: EasyConfig): CompiledConfiguredBindingRegistry {
+export function resolveCompiledBindingRegistry(cfg: PlayerOneConfig): CompiledConfiguredBindingRegistry {
   const registryVersion = getActivePluginRegistryVersion();
   const cached = compiledRegistryCache.get(cfg);
   if (cached?.registryVersion === registryVersion) {
@@ -212,7 +212,7 @@ export function resolveCompiledBindingRegistry(cfg: EasyConfig): CompiledConfigu
   return registry;
 }
 
-export function primeCompiledBindingRegistry(cfg: EasyConfig): CompiledConfiguredBindingRegistry {
+export function primeCompiledBindingRegistry(cfg: PlayerOneConfig): CompiledConfiguredBindingRegistry {
   const registry = compileConfiguredBindingRegistry({ cfg });
   compiledRegistryCache.set(cfg, {
     registryVersion: getActivePluginRegistryVersion(),

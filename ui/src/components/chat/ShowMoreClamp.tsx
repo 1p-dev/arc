@@ -7,7 +7,7 @@
 //
 // Clamped by RENDERED height, never by characters, so it holds for any markdown
 // (headings, lists, code blocks, tables, pictures): the cut is `lines` times the
-// body's own line height, read off the rendered `.prose` (the Rider panel sets a
+// body's own line height, read off the rendered `.prose` (the Sidekick panel sets a
 // smaller one). The children render once and the toggle never re-renders them:
 // folded only adds a height limit, a clip and a fade at the cut, so opening shows
 // exactly what an unclamped body draws, with no animation.

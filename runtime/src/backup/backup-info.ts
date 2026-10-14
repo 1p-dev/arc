@@ -14,7 +14,7 @@ export interface BackupInfoInput {
   createdAt: Date;
   /** The operator's IANA zone, or UTC. */
   timeZone: string;
-  /** The Easy release that made it, e.g. `0.3.278`. */
+  /** The Player One release that made it, e.g. `0.3.278`. */
   version: string;
   /** True for a backup of the whole instance, false for chosen items. */
   wholeInstance: boolean;
@@ -101,10 +101,10 @@ export function backupInfoText(input: BackupInfoInput): string {
   );
   const emptyHomes = input.emptyHomes ?? 0;
   const lines = [
-    "An Easy backup",
+    "A Player One backup",
     "",
     `Made: ${when(input.createdAt, input.timeZone)}`,
-    `Easy version: ${VERSION_RE.test(input.version) ? input.version : "unknown"}`,
+    `Player One version: ${VERSION_RE.test(input.version) ? input.version : "unknown"}`,
     `Covers: ${input.wholeInstance ? "the whole instance, with its settings" : "chosen items"}`,
     `Holds: ${holds.length > 0 ? holds.join(", ") : "nothing counted"}`,
     ...(!input.wholeInstance && emptyHomes > 0
@@ -121,7 +121,7 @@ export function backupInfoText(input: BackupInfoInput): string {
       : "Encryption: not encrypted. It still holds every chat, contact and file it covers, so keep it somewhere safe.",
     `Parts: ${count(input.partCount, "part", "parts")}, ${size(input.totalBytes)} in all`,
     "",
-    "To restore: keep every part, the manifest and this file together. In Easy, open Backups, then Restore, and drop them all in, or drop the single file if you downloaded the backup as one.",
+    "To restore: keep every part, the manifest and this file together. In Player One, open Backups, then Restore, and drop them all in, or drop the single file if you downloaded the backup as one.",
     "",
   ];
   return lines.join("\n");

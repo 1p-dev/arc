@@ -184,7 +184,7 @@ function teammateRow(text: string) {
           deliveryMode: "wake",
           direction: "incoming",
         },
-        __openclaw: { seq },
+        __playerOne: { seq },
       },
     ]),
   );
@@ -394,7 +394,7 @@ describe("cards and replies that do not fold", () => {
           model: "gpt-6-sol",
           provider: "openai",
           timestamp: Date.UTC(2026, 9, 2, 10, 0, 0),
-          __openclaw: { seq: 900 },
+          __playerOne: { seq: 900 },
         },
       ]),
     );
@@ -409,7 +409,7 @@ describe("cards and replies that do not fold", () => {
   it("the operator's own long message is drawn whole", () => {
     const [own] = convertToThreadMessages(
       mapRawChatMessages([
-        { role: "user", content: LONG_MARKDOWN, timestamp: Date.UTC(2026, 9, 2, 10, 1, 0), __openclaw: { seq: 901 } },
+        { role: "user", content: LONG_MARKDOWN, timestamp: Date.UTC(2026, 9, 2, 10, 1, 0), __playerOne: { seq: 901 } },
       ]),
     );
 

@@ -1,7 +1,7 @@
-import { createRunStateMachine } from "easy/plugin-sdk/channel-lifecycle";
-import { KeyedAsyncQueue } from "easy/plugin-sdk/core";
-import { formatDurationSeconds } from "easy/plugin-sdk/infra-runtime";
-import { danger } from "easy/plugin-sdk/runtime-env";
+import { createRunStateMachine } from "player-one/plugin-sdk/channel-lifecycle";
+import { KeyedAsyncQueue } from "player-one/plugin-sdk/core";
+import { formatDurationSeconds } from "player-one/plugin-sdk/infra-runtime";
+import { danger } from "player-one/plugin-sdk/runtime-env";
 import { materializeDiscordInboundJob, type DiscordInboundJob } from "./inbound-job.js";
 import type { RuntimeEnv } from "./message-handler.preflight.types.js";
 import { processDiscordMessage } from "./message-handler.process.js";

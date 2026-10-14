@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import { definePluginEntry, type GatewayRequestHandlerOptions, type EasyPluginApi } from "./api.js";
+import { definePluginEntry, type GatewayRequestHandlerOptions, type PlayerOnePluginApi } from "./api.js";
 import { registerVoiceCallCli } from "./src/cli.js";
 import {
   VoiceCallConfigSchema,
@@ -142,7 +142,7 @@ export default definePluginEntry({
   name: "Voice Call",
   description: "Voice-call plugin with Telnyx/Twilio/Plivo providers",
   configSchema: voiceCallConfigSchema,
-  register(api: EasyPluginApi) {
+  register(api: PlayerOnePluginApi) {
     const config = resolveVoiceCallConfig(voiceCallConfigSchema.parse(api.pluginConfig));
     const validation = validateProviderConfig(config);
 

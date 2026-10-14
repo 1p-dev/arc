@@ -1,4 +1,4 @@
-import { defineChannelPluginEntry } from "easy/plugin-sdk/core";
+import { defineChannelPluginEntry } from "player-one/plugin-sdk/core";
 import { msteamsPlugin } from "./src/channel.js";
 import { setMSTeamsRuntime } from "./src/runtime.js";
 

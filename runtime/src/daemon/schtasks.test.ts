@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { requireEasyEnvAlias } from "../canon/env-names.js";
+import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import {
   buildTaskScript,
   deriveScheduledTaskRuntimeStatus,
@@ -14,39 +14,39 @@ import {
 describe("scheduled task service environment", () => {
   it("never persists raw vault key material", () => {
     const script = buildTaskScript({
-      description: "Easy Gateway",
-      programArguments: ["openclaw", "gateway"],
+      description: "Player One Gateway",
+      programArguments: ["1p", "gateway"],
       environment: {
         // The legacy spelling, composed from the canon: written out as a
         // literal it degenerates into a duplicate of the case below under a
         // mechanical flip, and the legacy coverage vanishes while both cases
         // still pass (r2-envs, 2026-09-03).
-        [requireEasyEnvAlias("EASY_VAULT_KEY").legacy]: "raw-key-material",
-        EASY_VAULT_KEY_FILE: "C:\\ProgramData\\Easy\\vault-keyring.json",
+        [requirePlayerOneEnvAlias("PLAYER_ONE_VAULT_KEY").legacy]: "raw-key-material",
+        PLAYER_ONE_VAULT_KEY_FILE: "C:\\ProgramData\\PlayerOne\\vault-keyring.json",
       },
     });
     expect(script).not.toContain("raw-key-material");
-    expect(script).toContain("EASY_VAULT_KEY_FILE");
+    expect(script).toContain("PLAYER_ONE_VAULT_KEY_FILE");
   });
 
-  it("never persists raw vault key material under the EASY spelling either", () => {
+  it("never persists raw vault key material under the PLAYER_ONE spelling either", () => {
     const script = buildTaskScript({
-      description: "Easy Gateway",
-      programArguments: ["openclaw", "gateway"],
+      description: "Player One Gateway",
+      programArguments: ["1p", "gateway"],
       environment: {
-        EASY_VAULT_KEY: "raw-key-material",
-        EASY_VAULT_KEY_FILE: "C:\\ProgramData\\Easy\\vault-keyring.json",
+        PLAYER_ONE_VAULT_KEY: "raw-key-material",
+        PLAYER_ONE_VAULT_KEY_FILE: "C:\\ProgramData\\PlayerOne\\vault-keyring.json",
       },
     });
     expect(script).not.toContain("raw-key-material");
-    expect(script).toContain("EASY_VAULT_KEY_FILE");
+    expect(script).toContain("PLAYER_ONE_VAULT_KEY_FILE");
   });
 });
 
 describe("schtasks runtime parsing", () => {
   it.each(["Ready", "Running"])("parses %s status", (status) => {
     const output = [
-      "TaskName: \\OpenClaw Gateway",
+      "TaskName: \\PlayerOne Gateway",
       `Status: ${status}`,
       "Last Run Time: 1/8/2026 1:23:45 AM",
       "Last Run Result: 0x0",
@@ -60,7 +60,7 @@ describe("schtasks runtime parsing", () => {
 
   it("parses 'Last Result' key variant (without 'Run') (#47726)", () => {
     const output = [
-      "TaskName: \\OpenClaw Gateway",
+      "TaskName: \\PlayerOne Gateway",
       "Status: Running",
       "Last Run Time: 2026/3/16 8:34:15",
       "Last Result: 267009",
@@ -160,28 +160,28 @@ describe("scheduled task runtime derivation", () => {
 describe("resolveTaskScriptPath", () => {
   it.each([
     {
-      name: "uses default path when EASY_PROFILE is unset",
+      name: "uses default path when PLAYER_ONE_PROFILE is unset",
       env: { USERPROFILE: "C:\\Users\\test" },
-      expected: path.join("C:\\Users\\test", ".openclaw", "gateway.cmd"),
+      expected: path.join("C:\\Users\\test", ".1p", "gateway.cmd"),
     },
     {
-      name: "uses profile-specific path when EASY_PROFILE is set to a custom value",
-      env: { USERPROFILE: "C:\\Users\\test", EASY_PROFILE: "jbphoenix" },
-      expected: path.join("C:\\Users\\test", ".openclaw-jbphoenix", "gateway.cmd"),
+      name: "uses profile-specific path when PLAYER_ONE_PROFILE is set to a custom value",
+      env: { USERPROFILE: "C:\\Users\\test", PLAYER_ONE_PROFILE: "jbphoenix" },
+      expected: path.join("C:\\Users\\test", ".player-one-jbphoenix", "gateway.cmd"),
     },
     {
-      name: "prefers EASY_STATE_DIR over profile-derived defaults",
+      name: "prefers PLAYER_ONE_STATE_DIR over profile-derived defaults",
       env: {
         USERPROFILE: "C:\\Users\\test",
-        EASY_PROFILE: "rescue",
-        EASY_STATE_DIR: "C:\\State\\openclaw",
+        PLAYER_ONE_PROFILE: "rescue",
+        PLAYER_ONE_STATE_DIR: "C:\\State\\openclaw",
       },
       expected: path.join("C:\\State\\openclaw", "gateway.cmd"),
     },
     {
       name: "falls back to HOME when USERPROFILE is not set",
-      env: { HOME: "/home/test", EASY_PROFILE: "default" },
-      expected: path.join("/home/test", ".openclaw", "gateway.cmd"),
+      env: { HOME: "/home/test", PLAYER_ONE_PROFILE: "default" },
+      expected: path.join("/home/test", ".1p", "gateway.cmd"),
     },
   ])("$name", ({ env, expected }) => {
     expect(resolveTaskScriptPath(env)).toBe(expected);
@@ -196,12 +196,12 @@ describe("readScheduledTaskCommand", () => {
     },
     run: (env: Record<string, string | undefined>) => Promise<void>,
   ) {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-schtasks-test-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-schtasks-test-"));
     try {
       const extraEnv = typeof options.env === "function" ? options.env(tmpDir) : options.env;
       const env = {
         USERPROFILE: tmpDir,
-        EASY_PROFILE: "default",
+        PLAYER_ONE_PROFILE: "default",
         ...extraEnv,
       };
       if (options.scriptLines) {
@@ -250,10 +250,10 @@ describe("readScheduledTaskCommand", () => {
       {
         scriptLines: [
           "@echo off",
-          "rem OpenClaw Gateway",
+          "rem Player One Gateway",
           "cd /d C:\\Projects\\openclaw",
           "set NODE_ENV=production",
-          "set OPENCLAW_PORT=18789",
+          "set PLAYER_ONE_PORT=18789",
           "node gateway.js --verbose",
         ],
       },
@@ -264,7 +264,7 @@ describe("readScheduledTaskCommand", () => {
           workingDirectory: "C:\\Projects\\openclaw",
           environment: {
             NODE_ENV: "production",
-            OPENCLAW_PORT: "18789",
+            PLAYER_ONE_PORT: "18789",
           },
           sourcePath: resolveTaskScriptPath(env),
         });
@@ -301,15 +301,15 @@ describe("readScheduledTaskCommand", () => {
       {
         scriptLines: [
           "@echo off",
-          '"\\\\fileserver\\OpenClaw Share\\node.exe" "\\\\fileserver\\OpenClaw Share\\dist\\index.js" gateway --port 18789',
+          '"\\\\fileserver\\PlayerOne Share\\node.exe" "\\\\fileserver\\PlayerOne Share\\dist\\index.js" gateway --port 18789',
         ],
       },
       async (env) => {
         const result = await readScheduledTaskCommand(env);
         expect(result).toEqual({
           programArguments: [
-            "\\\\fileserver\\OpenClaw Share\\node.exe",
-            "\\\\fileserver\\OpenClaw Share\\dist\\index.js",
+            "\\\\fileserver\\PlayerOne Share\\node.exe",
+            "\\\\fileserver\\PlayerOne Share\\dist\\index.js",
             "gateway",
             "--port",
             "18789",
@@ -320,10 +320,10 @@ describe("readScheduledTaskCommand", () => {
     );
   });
 
-  it("reads script from EASY_STATE_DIR override", async () => {
+  it("reads script from PLAYER_ONE_STATE_DIR override", async () => {
     await withScheduledTaskScript(
       {
-        env: (tmpDir) => ({ EASY_STATE_DIR: path.join(tmpDir, "custom-state") }),
+        env: (tmpDir) => ({ PLAYER_ONE_STATE_DIR: path.join(tmpDir, "custom-state") }),
         scriptLines: ["@echo off", "node gateway.js --from-state-dir"],
       },
       async (env) => {

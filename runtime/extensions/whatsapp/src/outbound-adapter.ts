@@ -2,11 +2,11 @@ import {
   type ChannelOutboundAdapter,
   createAttachedChannelResultAdapter,
   createEmptyChannelResult,
-} from "easy/plugin-sdk/channel-send-result";
-import { resolveOutboundSendDep } from "easy/plugin-sdk/outbound-runtime";
-import { resolveSendableOutboundReplyParts, sendTextMediaPayload } from "easy/plugin-sdk/reply-payload";
-import { chunkText } from "easy/plugin-sdk/reply-runtime";
-import { shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/channel-send-result";
+import { resolveOutboundSendDep } from "player-one/plugin-sdk/outbound-runtime";
+import { resolveSendableOutboundReplyParts, sendTextMediaPayload } from "player-one/plugin-sdk/reply-payload";
+import { chunkText } from "player-one/plugin-sdk/reply-runtime";
+import { shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
 import { resolveWhatsAppOutboundTarget } from "./runtime-api.js";
 import { sendMessageWhatsApp, sendPollWhatsApp } from "./send.js";
 

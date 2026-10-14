@@ -541,7 +541,7 @@ describe("the owner's block at the durable queue", () => {
 });
 
 /**
- * The same door for a coding harness (planning/easy-mcp/README.md, "Harness
+ * The same door for a coding harness (planning/player-one-mcp/README.md, "Harness
  * messages"): one door, two principals, each with its own channel and its
  * own peer id namespace, so neither can come through as the other.
  */
@@ -555,7 +555,7 @@ describe("the attributed-peer door's two principals", () => {
       inputProvenance: {
         kind: "remote_peer",
         sourceChannel: "mcp",
-        sourceTool: "easy-mcp",
+        sourceTool: "player-one-mcp",
         remoteAuthor: { kind: "agent", displayName: "Claude Code (laptop)", peerId: "mcp:ak_laptop" },
         ...provenance,
       },

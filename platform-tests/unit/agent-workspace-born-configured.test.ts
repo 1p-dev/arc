@@ -10,8 +10,8 @@ import { bootstrapAgentWorkspace } from "../../runtime/src/agents/registry/agent
 // sandboxed-agent skills). bootstrapAgentWorkspace is the single choke point
 // every creation path funnels through (direct agent_create AND
 // createAgentFromSpec -> agent_create), so it must seed
-// `.openclaw/workspace-state.json` with `setupCompletedAt` -- otherwise
-// Easy's per-turn ensureAgentWorkspace state machine sees an un-onboarded
+// `.1p/workspace-state.json` with `setupCompletedAt` -- otherwise
+// Player One's per-turn ensureAgentWorkspace state machine sees an un-onboarded
 // workspace and seeds a BOOTSTRAP.md self-gate into it (which is
 // ALWAYS_LOADED, resurrecting the gate this replaces).
 
@@ -28,7 +28,7 @@ afterEach(() => {
 function readState(workspace: string): Record<string, unknown> | null {
   try {
     return JSON.parse(
-      fs.readFileSync(path.join(workspace, ".openclaw", "workspace-state.json"), "utf-8"),
+      fs.readFileSync(path.join(workspace, ".1p", "workspace-state.json"), "utf-8"),
     );
   } catch {
     return null;
@@ -48,7 +48,7 @@ describe("bootstrapAgentWorkspace born-configured marker", () => {
     expect(typeof state?.setupCompletedAt).toBe("string");
     expect(String(state?.setupCompletedAt)).not.toBe("");
     expect(state?.version).toBe(1);
-    expect(result.filesWritten).toContain(".openclaw/workspace-state.json");
+    expect(result.filesWritten).toContain(".1p/workspace-state.json");
     // No self-onboarding gate files.
     expect(fs.existsSync(path.join(workspace, "ONBOARDING.md"))).toBe(false);
     expect(fs.existsSync(path.join(workspace, "BOOTSTRAP.md"))).toBe(false);
@@ -73,7 +73,7 @@ describe("bootstrapAgentWorkspace born-configured marker", () => {
 
   it("leaves an existing workspace-state.json untouched (seed-once)", async () => {
     const workspace = path.join(dir, "ws-existing");
-    const stateDir = path.join(workspace, ".openclaw");
+    const stateDir = path.join(workspace, ".1p");
     fs.mkdirSync(stateDir, { recursive: true });
     const prior = { version: 1, bootstrapSeededAt: "2026-01-01T00:00:00.000Z" };
     fs.writeFileSync(
@@ -87,7 +87,7 @@ describe("bootstrapAgentWorkspace born-configured marker", () => {
       domain: "support",
     });
     expect(readState(workspace)).toEqual(prior);
-    expect(result.filesWritten).not.toContain(".openclaw/workspace-state.json");
+    expect(result.filesWritten).not.toContain(".1p/workspace-state.json");
   });
 
   it("does not create workspace files or the marker for passthrough", async () => {

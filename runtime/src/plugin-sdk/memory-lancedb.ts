@@ -3,4 +3,4 @@
 
 export { definePluginEntry } from "./plugin-entry.js";
 export { resolveStateDir } from "./state-paths.js";
-export type { EasyPluginApi } from "../plugins/types.js";
+export type { PlayerOnePluginApi } from "../plugins/types.js";

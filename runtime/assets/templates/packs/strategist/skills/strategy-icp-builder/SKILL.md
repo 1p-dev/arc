@@ -2,7 +2,7 @@
 name: strategy-icp-builder
 parent: strategy-core
 description: Builds ICPs from retention + loss data and demand-side jobs, not firmographic guesses — separating fit from timing.
-metadata: {"easy": {"emoji": "🎯", "always": false}}
+metadata: {"player-one": {"emoji": "🎯", "always": false}}
 disable-model-invocation: true
 ---
 

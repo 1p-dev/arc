@@ -1,4 +1,4 @@
-import { mapAllowFromEntries } from "easy/plugin-sdk/channel-config-helpers";
+import { mapAllowFromEntries } from "player-one/plugin-sdk/channel-config-helpers";
 import type { RuntimeEnv } from "../../runtime.js";
 import { summarizeStringEntries } from "../../shared/string-sample.js";
 

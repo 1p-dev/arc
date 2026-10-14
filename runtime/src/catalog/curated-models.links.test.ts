@@ -11,12 +11,12 @@ vi.mock("../agents/provider-id.js", async (importOriginal) => {
   return {
     ...actual,
     normalizeProviderId: (provider: string) =>
-      provider.trim().toLowerCase() === "easy-fixture-l9-legacy"
-        ? "easy-fixture-l9"
+      provider.trim().toLowerCase() === "player-one-fixture-l9-legacy"
+        ? "player-one-fixture-l9"
         : actual.normalizeProviderId(provider),
     normalizeProviderIdForAuth: (provider: string) =>
-      provider.trim().toLowerCase() === "easy-fixture-l9-coding"
-        ? "easy-fixture-l9"
+      provider.trim().toLowerCase() === "player-one-fixture-l9-coding"
+        ? "player-one-fixture-l9"
         : actual.normalizeProviderIdForAuth(provider),
   };
 });
@@ -30,32 +30,32 @@ const links = fixtureModel("links-default").provider;
 describe("a provider's links", () => {
   it("are the file's links block, found by the provider id in any case", () => {
     expect(curatedProviderLinks(`  ${links.toUpperCase()} `)).toEqual({
-      models: "https://docs.easy-fixture-l9.example/models",
-      pricing: "https://docs.easy-fixture-l9.example/pricing",
-      deprecations: "https://docs.easy-fixture-l9.example/deprecations",
-      changelog: "https://docs.easy-fixture-l9.example/changelog",
-      docs: "https://docs.easy-fixture-l9.example/api",
-      status: "https://status.easy-fixture-l9.example/",
-      keys: "https://console.easy-fixture-l9.example/keys",
-      terms: "https://easy-fixture-l9.example/terms/api",
-      dataUse: "https://docs.easy-fixture-l9.example/your-data",
-      subscriptionTerms: "https://easy-fixture-l9.example/terms/consumer",
-      subscriptionDataUse: "https://easy-fixture-l9.example/privacy/consumer",
-      modelsEndpoint: { url: "https://api.easy-fixture-l9.example/v1/models", auth: "key" },
+      models: "https://docs.player-one-fixture-l9.example/models",
+      pricing: "https://docs.player-one-fixture-l9.example/pricing",
+      deprecations: "https://docs.player-one-fixture-l9.example/deprecations",
+      changelog: "https://docs.player-one-fixture-l9.example/changelog",
+      docs: "https://docs.player-one-fixture-l9.example/api",
+      status: "https://status.player-one-fixture-l9.example/",
+      keys: "https://console.player-one-fixture-l9.example/keys",
+      terms: "https://player-one-fixture-l9.example/terms/api",
+      dataUse: "https://docs.player-one-fixture-l9.example/your-data",
+      subscriptionTerms: "https://player-one-fixture-l9.example/terms/consumer",
+      subscriptionDataUse: "https://player-one-fixture-l9.example/privacy/consumer",
+      modelsEndpoint: { url: "https://api.player-one-fixture-l9.example/v1/models", auth: "key" },
     });
   });
 
   it("are found through the id normalizer, for an account stored under an older spelling", () => {
-    expect(curatedProviderLinks("easy-fixture-l9-legacy")).toEqual(curatedProviderLinks(links));
+    expect(curatedProviderLinks("player-one-fixture-l9-legacy")).toEqual(curatedProviderLinks(links));
   });
 
   it("are never found through the auth fold, so one surface's terms never land on another", () => {
-    expect(curatedProviderLinks("easy-fixture-l9-coding")).toBeUndefined();
+    expect(curatedProviderLinks("player-one-fixture-l9-coding")).toBeUndefined();
   });
 
   it("are undefined for a provider whose file declares none, and for one with no file", () => {
     expect(curatedProviderLinks(fixtureModel("api-flagship").provider)).toBeUndefined();
-    expect(curatedProviderLinks("easy-fixture-nowhere")).toBeUndefined();
+    expect(curatedProviderLinks("player-one-fixture-nowhere")).toBeUndefined();
   });
 
   it("are a copy, models endpoint included, so a caller cannot change the catalogue in hand", () => {
@@ -64,7 +64,7 @@ describe("a provider's links", () => {
       copy.status = "https://elsewhere.example/";
       copy.modelsEndpoint.auth = "none";
     }
-    expect(curatedProviderLinks(links)?.status).toBe("https://status.easy-fixture-l9.example/");
+    expect(curatedProviderLinks(links)?.status).toBe("https://status.player-one-fixture-l9.example/");
     expect(curatedProviderLinks(links)?.modelsEndpoint?.auth).toBe("key");
   });
 
@@ -78,11 +78,11 @@ describe("a provider's page links, for the operator's screens", () => {
     const { modelsEndpoint: _endpoint, ...pages } = curatedProviderLinks(links) ?? {};
     expect(curatedProviderPageLinks(links)).toEqual(pages);
     expect(curatedProviderPageLinks(links)).not.toHaveProperty("modelsEndpoint");
-    expect(curatedProviderPageLinks("easy-fixture-l9-legacy")).toEqual(pages);
+    expect(curatedProviderPageLinks("player-one-fixture-l9-legacy")).toEqual(pages);
   });
 
   it("are undefined where the provider declares none", () => {
     expect(curatedProviderPageLinks(fixtureModel("api-flagship").provider)).toBeUndefined();
-    expect(curatedProviderPageLinks("easy-fixture-l9-coding")).toBeUndefined();
+    expect(curatedProviderPageLinks("player-one-fixture-l9-coding")).toBeUndefined();
   });
 });

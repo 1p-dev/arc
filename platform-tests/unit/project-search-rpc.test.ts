@@ -11,15 +11,15 @@ vi.mock("../../runtime/src/search/search-indexer.js", () => ({
   triggerSearchIndexerFullReindex: vi.fn(),
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { createProject, linkEntity } from "easy/plugin-sdk/projects";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { createProject, linkEntity } from "player-one/plugin-sdk/projects";
 import { searchEventsHandlers } from "../../runtime/src/gateway/server-methods/search-events.js";
 import { sessionIndexSetProjectId } from "../../runtime/src/chat-catalog/session-index.js";
 
 let directory: string;
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-project-search-rpc-"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-project-search-rpc-"));
   setDbPathForTests(join(directory, "test.db"));
   querySearchIndex.mockReset();
 });

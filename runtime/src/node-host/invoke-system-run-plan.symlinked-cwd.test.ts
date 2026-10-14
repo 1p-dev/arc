@@ -9,7 +9,7 @@ import { hardenApprovedExecutionPaths, revalidateApprovedCwdSnapshot } from "./i
  * compatibility symlink.
  *
  * `~/.openclaw -> .easy` (the re-home shape, and mai's existing
- * `~/.clawdbot -> .openclaw`) puts a symlink under a writable parent in EVERY
+ * `~/.clawdbot -> .1p`) puts a symlink under a writable parent in EVERY
  * workspace cwd. Judging the REQUESTED spelling refused all of them; the
  * canonical chain is what the exec actually runs in, and it is what the
  * revalidation on the other side of the approval already re-examines.
@@ -27,24 +27,24 @@ afterEach(() => {
 type ReHomeFixture = {
   /** The writable directory that holds both spellings. */
   home: string;
-  /** `<home>/.easy/workspaces/w1`, the directory that really exists. */
+  /** `<home>/.1p/workspaces/w1`, the directory that really exists. */
   realWorkspace: string;
-  /** `<home>/.openclaw/workspaces/w1`, the same directory through the symlink. */
+  /** `<home>/.1p/workspaces/w1`, the same directory through the symlink. */
   spelledWorkspace: string;
 };
 
 function createReHomeFixture(): ReHomeFixture {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-symlinked-approval-cwd-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-symlinked-approval-cwd-"));
   temporaryDirectories.push(root);
   const home = path.join(root, "home");
-  const realWorkspace = path.join(home, ".easy", "workspaces", "w1");
+  const realWorkspace = path.join(home, ".1p", "workspaces", "w1");
   fs.mkdirSync(realWorkspace, { recursive: true });
   // Relative, exactly as the compatibility link on a re-homed install is written.
-  fs.symlinkSync(".easy", path.join(home, ".openclaw"));
+  fs.symlinkSync(".1p", path.join(home, ".1p"));
   return {
     home,
     realWorkspace,
-    spelledWorkspace: path.join(home, ".openclaw", "workspaces", "w1"),
+    spelledWorkspace: path.join(home, ".1p", "workspaces", "w1"),
   };
 }
 
@@ -58,7 +58,7 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
     // is dishonest: it is the same directory, spelled through the link the
     // installer left behind.
     expect(fs.accessSync(fixture.home, fs.constants.W_OK)).toBeUndefined();
-    expect(fs.lstatSync(path.join(fixture.home, ".openclaw")).isSymbolicLink()).toBe(true);
+    expect(fs.lstatSync(path.join(fixture.home, ".1p")).isSymbolicLink()).toBe(true);
 
     const hardened = hardenApprovedExecutionPaths({
       approvedByAsk: true,
@@ -87,7 +87,7 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
     // of the answer is (or becomes) a symlink under a writable parent. Driven by
     // making realpathSync return that spelling, which is the only deterministic
     // way to place a symlink in a chain realpath has just resolved.
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-canonical-chain-race-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-canonical-chain-race-"));
     temporaryDirectories.push(root);
     const real = path.join(root, "real", "w");
     fs.mkdirSync(real, { recursive: true });

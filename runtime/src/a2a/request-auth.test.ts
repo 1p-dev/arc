@@ -51,7 +51,7 @@ function directory(...keys: Keys[]): (keyId: string) => string | null {
   return (keyId) => keys.find((key) => key.keyId === keyId)?.publicKey ?? null;
 }
 
-/** A single-use nonce recorder, the in-memory twin of the easy.db table. */
+/** A single-use nonce recorder, the in-memory twin of the 1p.db table. */
 function nonceRecorder(): { consume: (p: { keyId: string; nonce: string }) => boolean; size: () => number } {
   const seen = new Set<string>();
   return {
@@ -301,7 +301,7 @@ describe("A2A request signing", () => {
 
   it("refuses a signature minted for another protocol on the same host", async () => {
     // Everything checks out except the tag, which is what stops a signature
-    // issued for some other Easy surface being lifted into the A2A ingress.
+    // issued for some other Player One surface being lifted into the A2A ingress.
     const body = BODY;
     const signer = createSigner(crypto.createPrivateKey(ALICE.privateKeyPem), "ed25519", ALICE.keyId);
     const now = Date.now();
@@ -315,7 +315,7 @@ describe("A2A request signing", () => {
           created: new Date(now),
           expires: new Date(now + 60_000),
           nonce: "some-other-nonce",
-          tag: "easy-something-else",
+          tag: "player-one-something-else",
         },
       },
       {

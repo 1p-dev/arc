@@ -33,14 +33,14 @@ let previousAgentFiles: string | undefined;
 
 beforeEach(() => {
   env = createA2aTestEnvironment("a2a-roster-kind-");
-  previousAgentFiles = process.env.EASY_AGENT_FILES;
+  previousAgentFiles = process.env.PLAYER_ONE_AGENT_FILES;
 });
 
 afterEach(() => {
   if (previousAgentFiles === undefined) {
-    delete process.env.EASY_AGENT_FILES;
+    delete process.env.PLAYER_ONE_AGENT_FILES;
   } else {
-    process.env.EASY_AGENT_FILES = previousAgentFiles;
+    process.env.PLAYER_ONE_AGENT_FILES = previousAgentFiles;
   }
   env.dispose();
 });
@@ -78,11 +78,11 @@ describe("an imported agent's roster row", () => {
   });
 
   it("still says a2a after the per-agent file round trip production actually uses", async () => {
-    process.env.EASY_AGENT_FILES = "only";
+    process.env.PLAYER_ONE_AGENT_FILES = "only";
     const registered = await completeAnImport();
 
     // In this mode the root document carries no `agents.list` at all; the
-    // entries come back from the files. Compose the way `easy-boot` and
+    // entries come back from the files. Compose the way `player-one-boot` and
     // `mutateConfigFile` do, from a document with nothing in it.
     const composed = composeAgentsIntoConfig({ session: { mainKey: "main" } } as ReturnType<typeof loadConfig>);
     const rows = listAgentsForGateway(composed).agents;

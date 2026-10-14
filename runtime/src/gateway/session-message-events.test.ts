@@ -20,14 +20,14 @@ import {
 installGatewayTestHooks({ minimalGateway: false });
 
 const cleanupDirs: string[] = [];
-const OPENCLAW_META_KEY = "__openclaw" as const;
+const PLAYER_ONE_META_KEY = "__playerOne" as const;
 
 afterEach(async () => {
   await Promise.all(cleanupDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
 async function createSessionStoreFile(): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-message-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-message-"));
   cleanupDirs.push(dir);
   const storePath = path.join(dir, "sessions.json");
   testState.sessionStorePath = storePath;
@@ -255,9 +255,9 @@ describe("session.message websocket events", () => {
         expect(
           (
             event.payload as {
-              message?: { [OPENCLAW_META_KEY]?: { id?: string; seq?: number } };
+              message?: { [PLAYER_ONE_META_KEY]?: { id?: string; seq?: number } };
             }
-          ).message?.[OPENCLAW_META_KEY],
+          ).message?.[PLAYER_ONE_META_KEY],
         ).toMatchObject({
           id: appended.ok ? appended.messageId : undefined,
           seq: 1,
@@ -332,7 +332,7 @@ describe("session.message websocket events", () => {
         const event = await eventPromise;
         expect((event.payload as { messageSeq?: number }).messageSeq).toBe(3);
         expect(
-          (event.payload as { message?: { [OPENCLAW_META_KEY]?: { seq?: number } } }).message?.[OPENCLAW_META_KEY]?.seq,
+          (event.payload as { message?: { [PLAYER_ONE_META_KEY]?: { seq?: number } } }).message?.[PLAYER_ONE_META_KEY]?.seq,
         ).toBe(3);
       } finally {
         ws.close();
@@ -466,7 +466,7 @@ describe("session.message websocket events", () => {
       entries: {
         main: {
           sessionId: "sess-main",
-          easySessionVersion: 1,
+          playerOneSessionVersion: 1,
           updatedAt: Date.now(),
           modelProvider: "openai",
           model: "gpt-5.4",
@@ -543,7 +543,7 @@ describe("session.message websocket events", () => {
           sessionKey: "agent:main:main",
           messageId: "msg-usage",
           messageSeq: 1,
-          easySessionVersion: 1,
+          playerOneSessionVersion: 1,
           totalTokens: 2_400,
           totalTokensFresh: true,
           contextTokens: 123_456,
@@ -553,7 +553,7 @@ describe("session.message websocket events", () => {
           status: "running",
           startedAt: 123,
           session: {
-            easySessionVersion: 1,
+            playerOneSessionVersion: 1,
             totalTokens: 2_400,
             contextTokens: 123_456,
             modelProvider: "openai",
@@ -567,7 +567,7 @@ describe("session.message websocket events", () => {
           phase: "message",
           messageId: "msg-usage",
           messageSeq: 1,
-          easySessionVersion: 1,
+          playerOneSessionVersion: 1,
           totalTokens: 2_400,
           totalTokensFresh: true,
           contextTokens: 123_456,
@@ -577,7 +577,7 @@ describe("session.message websocket events", () => {
           status: "running",
           startedAt: 123,
           session: {
-            easySessionVersion: 1,
+            playerOneSessionVersion: 1,
             totalTokens: 2_400,
             contextTokens: 123_456,
             modelProvider: "openai",

@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isTrustedProxyAddress, resolveClientIp, type EasyConfig } from "../runtime-api.js";
+import { isTrustedProxyAddress, resolveClientIp, type PlayerOneConfig } from "../runtime-api.js";
 import { getMattermostRuntime } from "../runtime.js";
 import { updateMattermostPost, type MattermostClient, type MattermostPost } from "./client.js";
 
@@ -16,8 +16,8 @@ const INTERACTION_BODY_TIMEOUT_MS = 10_000;
  * the button carries and recomputed over whatever arrives, so the key NAME is
  * no part of the signature scheme: reading either key costs the check nothing.
  */
-export const SIGNED_CHANNEL_ID_CONTEXT_KEY = "__easy_channel_id";
-export const LEGACY_SIGNED_CHANNEL_ID_CONTEXT_KEY = "__openclaw_channel_id";
+export const SIGNED_CHANNEL_ID_CONTEXT_KEY = "__player_one_channel_id";
+export const LEGACY_SIGNED_CHANNEL_ID_CONTEXT_KEY = "__player_one_channel_id";
 
 /** The signed channel id off an inbound context, under either key. "" if absent. */
 export function readSignedChannelId(context: Record<string, unknown>): string {
@@ -81,7 +81,7 @@ export function getInteractionCallbackUrl(accountId: string): string | undefined
   return callbackUrls.get(accountId);
 }
 
-type InteractionCallbackConfig = Pick<EasyConfig, "gateway" | "channels"> & {
+type InteractionCallbackConfig = Pick<PlayerOneConfig, "gateway" | "channels"> & {
   interactions?: {
     callbackBaseUrl?: string;
   };
@@ -177,7 +177,7 @@ const interactionSecrets = new Map<string, string>();
 let defaultInteractionSecret: string | undefined;
 
 function deriveInteractionSecret(botToken: string): string {
-  return createHmac("sha256", "openclaw-mattermost-interactions").update(botToken).digest("hex");
+  return createHmac("sha256", "player-one-mattermost-interactions").update(botToken).digest("hex");
 }
 
 export function setInteractionSecret(accountIdOrBotToken: string, botToken?: string): void {

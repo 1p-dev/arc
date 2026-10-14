@@ -8,7 +8,7 @@
 // this replaces. It moves the staged files and database snapshots into place,
 // merges the staged config keys into the live config (never `agents.list`,
 // which the agent applier wrote, and never an instance-bound path), inserts the
-// row dumps into `easy.db` and `orchestration.db` by the columns both schemas
+// row dumps into `1p.db` and `orchestration.db` by the columns both schemas
 // share, clears the markers of every migration introduced after the archive's
 // runtime version so the runner re-checks them against the restored data, and
 // deletes the journal.
@@ -207,7 +207,7 @@ async function finishPendingRestore(
       roots,
       journal,
       "runtime_changed",
-      `The restore was staged by Easy ${journal.targetRuntimeVersion}, but this is ${runtimeVersion}.`,
+      `The restore was staged by Player One ${journal.targetRuntimeVersion}, but this is ${runtimeVersion}.`,
       now,
       log,
     );
@@ -224,7 +224,7 @@ async function finishPendingRestore(
       roots,
       journal,
       "too_new",
-      `This backup is from Easy ${journal.sourceRuntimeVersion}, newer than this instance's ${runtimeVersion}.`,
+      `This backup is from Player One ${journal.sourceRuntimeVersion}, newer than this instance's ${runtimeVersion}.`,
       now,
       log,
     );
@@ -235,7 +235,7 @@ async function finishPendingRestore(
       roots,
       journal,
       "too_old",
-      `This backup is from Easy ${journal.sourceRuntimeVersion}, older than the oldest upgrade this instance still carries (${oldest}).`,
+      `This backup is from Player One ${journal.sourceRuntimeVersion}, older than the oldest upgrade this instance still carries (${oldest}).`,
       now,
       log,
     );
@@ -380,7 +380,7 @@ async function runStep(
       return;
     }
     case "clearMigrationMarkers": {
-      const db = await database("easy.db");
+      const db = await database("1p.db");
       outcome.clearedMigrations = await (options.clearMarkers ?? defaultClearMarkers)(db, step.introducedAfter);
       return;
     }
@@ -529,7 +529,7 @@ async function dropProgressTables(
   database: (name: RowDumpDatabase) => Promise<DatabaseSync>,
   log: BootRestoreLogger,
 ): Promise<void> {
-  for (const name of ["easy.db", "orchestration.db"] as const) {
+  for (const name of ["1p.db", "orchestration.db"] as const) {
     try {
       (await database(name)).exec(`DROP TABLE IF EXISTS ${RESTORE_PROGRESS_TABLE}`);
     } catch (error) {
@@ -551,17 +551,17 @@ async function defaultOpenDatabase(database: RowDumpDatabase): Promise<DatabaseS
   // The stores' own connections: opening them brings each schema up to date,
   // so the dump is inserted into the shape this build reads. Neither file is
   // replaced by a restore, so keeping these handles open into the boot is safe.
-  if (database === "easy.db") {
-    const { getEasyDb } = await import("../easy-db/database.js");
-    return getEasyDb();
+  if (database === "1p.db") {
+    const { getPlayerOneDb } = await import("../player-one-db/database.js");
+    return getPlayerOneDb();
   }
-  const { getOrchestrationDb } = await import("../easy-db/orchestration-store.js");
+  const { getOrchestrationDb } = await import("../player-one-db/orchestration-store.js");
   return getOrchestrationDb();
 }
 
 async function defaultClearMarkers(db: DatabaseSync, release: string): Promise<string[]> {
-  const { clearEasyMigrationMarkersIntroducedAfter } = await import("../migrations/index.js");
-  return clearEasyMigrationMarkersIntroducedAfter(db, release);
+  const { clearPlayerOneMigrationMarkersIntroducedAfter } = await import("../migrations/index.js");
+  return clearPlayerOneMigrationMarkersIntroducedAfter(db, release);
 }
 
 async function defaultMergeConfig(staged: Record<string, unknown>, keys: readonly string[]): Promise<void> {

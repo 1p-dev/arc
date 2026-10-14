@@ -1,6 +1,6 @@
 import "./reply.directive.directive-behavior.e2e-mocks.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { DEFAULT_TEST_MODEL_CATALOG, loadModelCatalog } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 import { createTempHomeHarness, makeReplyConfig } from "./reply.test-harness.js";
@@ -19,11 +19,11 @@ vi.mock("../../extensions/whatsapp/src/session.js", () => ({
 
 import { getReplyFromConfig } from "./reply.js";
 
-const { withTempHome } = createTempHomeHarness({ prefix: "easy-rawbody-" });
+const { withTempHome } = createTempHomeHarness({ prefix: "player-one-rawbody-" });
 
 describe("RawBody directive parsing", () => {
   beforeEach(() => {
-    vi.stubEnv("EASY_TEST_FAST", "1");
+    vi.stubEnv("PLAYER_ONE_TEST_FAST", "1");
     runEmbeddedPiAgentMock.mockClear();
     vi.mocked(loadModelCatalog).mockReset();
     vi.mocked(loadModelCatalog).mockResolvedValue(DEFAULT_TEST_MODEL_CATALOG);
@@ -57,7 +57,7 @@ describe("RawBody directive parsing", () => {
         CommandAuthorized: true,
       };
 
-      const res = await getReplyFromConfig(groupMessageCtx, {}, makeReplyConfig(home) as EasyConfig);
+      const res = await getReplyFromConfig(groupMessageCtx, {}, makeReplyConfig(home) as PlayerOneConfig);
 
       const text = Array.isArray(res) ? res[0]?.text : res?.text;
       expect(text).toBe("ok");

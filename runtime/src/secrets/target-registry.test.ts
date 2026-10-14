@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { discoverConfigSecretTargetsByIds, resolveConfigSecretTargetByPath } from "./target-registry.js";
 
 describe("secret target registry", () => {
@@ -14,7 +14,7 @@ describe("secret target registry", () => {
             token: { source: "env", provider: "default", id: "REMOTE_TOKEN" },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       new Set(["talk.apiKey"]),
     );
 

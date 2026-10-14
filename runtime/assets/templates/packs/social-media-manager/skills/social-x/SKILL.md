@@ -2,7 +2,7 @@
 name: social-x
 parent: social-core
 description: "X craft: engineering the reply-chain conversation the ranker pays 75x for, thread vs long-form choice, and the crisis clock."
-metadata: {"easy": {"emoji": "🐦", "always": false}}
+metadata: {"player-one": {"emoji": "🐦", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -34,7 +34,7 @@ vi.mock("./server/hooks.js", () => ({ resolveHookClientIpConfig: () => ({}) }));
 vi.mock("./server/instance-overview-events.js", () => ({ notifyInstanceOverviewChanged: vi.fn() }));
 vi.mock("./webhook-endpoint-sync.js", () => ({ reconcileWebhookEndpointsFromConfig: vi.fn() }));
 
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { GatewayReloadPlan } from "./config-reload.js";
 import { createGatewayReloadHandlers } from "./server-reload-handlers.js";
 
@@ -81,7 +81,7 @@ describe("a bindings reload reconciles explicit unlinks from the main chat", () 
   });
 
   it("reconciles the main chat's links against the reloaded config", async () => {
-    const nextConfig = { bindings: [] } as unknown as EasyConfig;
+    const nextConfig = { bindings: [] } as unknown as PlayerOneConfig;
 
     await buildReloadHandlers().applyHotReload(hotPlan(["bindings"]), nextConfig);
 
@@ -90,7 +90,7 @@ describe("a bindings reload reconciles explicit unlinks from the main chat", () 
   });
 
   it("leaves a reload that does not touch bindings alone", async () => {
-    await buildReloadHandlers().applyHotReload(hotPlan(["agents.list", "bindingsNote"]), {} as EasyConfig);
+    await buildReloadHandlers().applyHotReload(hotPlan(["agents.list", "bindingsNote"]), {} as PlayerOneConfig);
 
     expect(reconcileMainChatLinks).not.toHaveBeenCalled();
   });
@@ -99,7 +99,7 @@ describe("a bindings reload reconciles explicit unlinks from the main chat", () 
     reconcileMainChatLinks.mockRejectedValueOnce(new Error("disk on fire"));
 
     await expect(
-      buildReloadHandlers().applyHotReload(hotPlan(["bindings"]), {} as EasyConfig),
+      buildReloadHandlers().applyHotReload(hotPlan(["bindings"]), {} as PlayerOneConfig),
     ).resolves.toBeUndefined();
   });
 });

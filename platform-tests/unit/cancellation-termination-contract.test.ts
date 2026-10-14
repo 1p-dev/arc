@@ -20,7 +20,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { createJobCancelTool } from "../../runtime/src/agents/tools/jobs/job-cancel.js";
 import { createWorkerCancelTool } from "../../runtime/src/agents/tools/jobs/workers.js";
 import { recordWorkerSpawn } from "../../runtime/src/jobs/store/worker-ledger.js";

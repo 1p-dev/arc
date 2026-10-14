@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../config/io.js";
-import type { EasyConfig } from "../config/types.js";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import type { PlayerOneConfig } from "../config/types.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { updateDbPath } from "../update-gate/db.js";
 import {
@@ -14,20 +14,20 @@ import {
   migration,
   UPDATE_DB_VERSION_NORMALISE_ID,
 } from "./2026-08-28-update-db-version-normalise.js";
-import { easyMigrationMarkerKey, runEasyMigrations } from "./index.js";
-import type { EasyMigrationLogger } from "./types.js";
+import { playerOneMigrationMarkerKey, runPlayerOneMigrations } from "./index.js";
+import type { PlayerOneMigrationLogger } from "./types.js";
 
 /**
  * The first migration the R2 runner carries: a `lastVersion` the plugin's
  * former dev stamp wrote as a build date (`8.20.1744`) becomes the platform
  * version once, so the next release compares as newer. Exercised through the
- * runner against a temp easy.db, with the update db under a temp workspace
+ * runner against a temp 1p.db, with the update db under a temp workspace
  * the runtime config snapshot points at, the way the gateway resolves it.
  */
 
-const ownershipKey = Symbol.for("openclaw.gatewayProcessOwnership");
+const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
 const ownershipStore = globalThis as Record<PropertyKey, unknown>;
-const silentLog: EasyMigrationLogger = { info: () => {}, warn: () => {} };
+const silentLog: PlayerOneMigrationLogger = { info: () => {}, warn: () => {} };
 
 let root: string;
 let workspace: string;
@@ -43,9 +43,9 @@ function readDb(): Record<string, unknown> {
 }
 
 function readMarker(): string | undefined {
-  const row = getEasyDb()
-    .prepare("SELECT value FROM easy_meta WHERE key = ?")
-    .get(easyMigrationMarkerKey(UPDATE_DB_VERSION_NORMALISE_ID)) as { value?: unknown } | undefined;
+  const row = getPlayerOneDb()
+    .prepare("SELECT value FROM player_one_meta WHERE key = ?")
+    .get(playerOneMigrationMarkerKey(UPDATE_DB_VERSION_NORMALISE_ID)) as { value?: unknown } | undefined;
   return typeof row?.value === "string" ? row.value : undefined;
 }
 
@@ -55,18 +55,18 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "update-db-normalise-"));
   workspace = path.join(root, "workspaces", "main");
   dbPath = updateDbPath(workspace);
-  setEasyDbPathForTests(path.join(root, "easy.db"));
-  closeEasyDb();
+  setPlayerOneDbPathForTests(path.join(root, "1p.db"));
+  closePlayerOneDb();
   claimGatewayProcessOwnership();
-  const cfg = { agents: { list: [{ id: "main", workspace }] } } as EasyConfig;
+  const cfg = { agents: { list: [{ id: "main", workspace }] } } as PlayerOneConfig;
   setRuntimeConfigSnapshot(cfg, cfg);
 });
 
 afterEach(() => {
   clearRuntimeConfigSnapshot();
   delete ownershipStore[ownershipKey];
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -108,7 +108,7 @@ describe("through the runner", () => {
       clearedReason: "walkthrough-complete",
       lock: { sessionKey: "agent:main:direct:x" },
     });
-    const summary = runEasyMigrations({ migrations: [subject], log: silentLog });
+    const summary = runPlayerOneMigrations({ migrations: [subject], log: silentLog });
     expect(summary.results[0]).toMatchObject({
       id: UPDATE_DB_VERSION_NORMALISE_ID,
       outcome: "ran",
@@ -128,7 +128,7 @@ describe("through the runner", () => {
   it("adopts a release-tag lastVersion without touching the file", () => {
     writeDb({ lastVersion: "0.3.171", updatedAt: "2026-08-20T15:51:44.031Z" });
     const before = fs.readFileSync(dbPath, "utf-8");
-    const summary = runEasyMigrations({ migrations: [subject], log: silentLog });
+    const summary = runPlayerOneMigrations({ migrations: [subject], log: silentLog });
     expect(summary.results[0]?.outcome).toBe("adopted");
     expect(fs.readFileSync(dbPath, "utf-8")).toBe(before);
     expect(readMarker()).toBeDefined();
@@ -136,27 +136,27 @@ describe("through the runner", () => {
 
   it("adopts a dev-stamp lastVersion and an absent or unparseable db the same way", () => {
     writeDb({ lastVersion: "0.3.176-dev.202608281551.b61b8c52a", updatedAt: "x" });
-    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("adopted");
+    expect(runPlayerOneMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("adopted");
 
-    closeEasyDb();
-    setEasyDbPathForTests(path.join(root, "easy-2.db"));
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(path.join(root, "player-one-2.db"));
     fs.rmSync(dbPath, { force: true });
-    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("adopted");
+    expect(runPlayerOneMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("adopted");
     expect(fs.existsSync(dbPath)).toBe(false);
 
-    closeEasyDb();
-    setEasyDbPathForTests(path.join(root, "easy-3.db"));
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(path.join(root, "player-one-3.db"));
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     fs.writeFileSync(dbPath, "{not json", "utf-8");
-    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("adopted");
+    expect(runPlayerOneMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("adopted");
     expect(fs.readFileSync(dbPath, "utf-8")).toBe("{not json");
   });
 
   it("a second boot does not run it again, and a later date-shaped write is left to the next migration", () => {
     writeDb({ lastVersion: "8.20.1744", updatedAt: "x" });
-    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("ran");
+    expect(runPlayerOneMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("ran");
     const after = fs.readFileSync(dbPath, "utf-8");
-    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("already-marked");
+    expect(runPlayerOneMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("already-marked");
     expect(fs.readFileSync(dbPath, "utf-8")).toBe(after);
   });
 
@@ -164,7 +164,7 @@ describe("through the runner", () => {
     clearRuntimeConfigSnapshot();
     writeDb({ lastVersion: "8.20.1744", updatedAt: "x" });
     const warnings: string[] = [];
-    const summary = runEasyMigrations({
+    const summary = runPlayerOneMigrations({
       migrations: [subject],
       log: { info: () => {}, warn: (m) => warnings.push(m) },
     });

@@ -13,16 +13,16 @@ describe("the telephone turn's model capture", () => {
 
   it("is off unless the operator asks for it", () => {
     expect(telephonyModelCaptureEnabled(chat, {})).toBe(false);
-    expect(telephonyModelCaptureEnabled(chat, { EASY_TELEPHONY_MODEL_CAPTURE: "" })).toBe(false);
-    expect(telephonyModelCaptureEnabled(chat, { EASY_TELEPHONY_MODEL_CAPTURE: "  " })).toBe(false);
+    expect(telephonyModelCaptureEnabled(chat, { PLAYER_ONE_TELEPHONY_MODEL_CAPTURE: "" })).toBe(false);
+    expect(telephonyModelCaptureEnabled(chat, { PLAYER_ONE_TELEPHONY_MODEL_CAPTURE: "  " })).toBe(false);
   });
 
   it("reads only the chat the operator named, and every run when asked for all", () => {
-    expect(telephonyModelCaptureEnabled(chat, { EASY_TELEPHONY_MODEL_CAPTURE: chat })).toBe(true);
-    expect(telephonyModelCaptureEnabled("agent:main:main", { EASY_TELEPHONY_MODEL_CAPTURE: chat })).toBe(false);
-    expect(telephonyModelCaptureEnabled(undefined, { EASY_TELEPHONY_MODEL_CAPTURE: chat })).toBe(false);
-    expect(telephonyModelCaptureEnabled("agent:main:main", { EASY_TELEPHONY_MODEL_CAPTURE: "1" })).toBe(true);
-    expect(telephonyModelCaptureEnabled(undefined, { EASY_TELEPHONY_MODEL_CAPTURE: "1" })).toBe(true);
+    expect(telephonyModelCaptureEnabled(chat, { PLAYER_ONE_TELEPHONY_MODEL_CAPTURE: chat })).toBe(true);
+    expect(telephonyModelCaptureEnabled("agent:main:main", { PLAYER_ONE_TELEPHONY_MODEL_CAPTURE: chat })).toBe(false);
+    expect(telephonyModelCaptureEnabled(undefined, { PLAYER_ONE_TELEPHONY_MODEL_CAPTURE: chat })).toBe(false);
+    expect(telephonyModelCaptureEnabled("agent:main:main", { PLAYER_ONE_TELEPHONY_MODEL_CAPTURE: "1" })).toBe(true);
+    expect(telephonyModelCaptureEnabled(undefined, { PLAYER_ONE_TELEPHONY_MODEL_CAPTURE: "1" })).toBe(true);
   });
 
   it("reads a message's text whether it is a string or blocks, and names what it will not show", () => {
@@ -40,7 +40,7 @@ describe("the telephone turn's model capture", () => {
     const long = "x".repeat(TELEPHONY_MODEL_CAPTURE_CHARS + 50);
     const lines = summarizeTelephonyModelMessages([
       { role: "user", content: "  Caller (+442079460123):   What model are you running on?  " },
-      { role: "user", content: "[system] Telephone call started.", openclawSystem: { type: "mode-change" } },
+      { role: "user", content: "[system] Telephone call started.", playerOneSystem: { type: "mode-change" } },
       { role: "assistant", content: [{ type: "text", text: long }] },
     ]);
     expect(lines[0]).toContain("[0] user");

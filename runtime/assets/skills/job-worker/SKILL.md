@@ -5,7 +5,7 @@ color: slate
 emoji: "⚙️"
 vibe: One claim, one outcome, one verb. No exceptions.
 metadata:
-  easy:
+  player-one:
     emoji: "⚙️"
 disable-model-invocation: true
 ---

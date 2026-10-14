@@ -1,4 +1,4 @@
-import { loadOutboundMediaFromUrl, type EasyConfig } from "../runtime-api.js";
+import { loadOutboundMediaFromUrl, type PlayerOneConfig } from "../runtime-api.js";
 import { getMattermostRuntime } from "../runtime.js";
 import { resolveMattermostAccount } from "./accounts.js";
 import {
@@ -23,7 +23,7 @@ import {
 import { isMattermostId, resolveMattermostOpaqueTarget } from "./target-resolution.js";
 
 export type MattermostSendOpts = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   botToken?: string;
   baseUrl?: string;
   accountId?: string;
@@ -253,7 +253,7 @@ async function resolveTargetChannelId(params: ResolveTargetChannelIdParams): Pro
 }
 
 type MattermostSendContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   token: string;
   baseUrl: string;

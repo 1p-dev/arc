@@ -4,9 +4,9 @@
 // byte in surface.test.ts. Lifted verbatim out of the deleted a2ui.ts when the
 // Canvas A2UI bundle was removed (operator ruling 2026-08-30).
 
-export const CANVAS_HOST_PATH = "/__openclaw__/canvas";
+export const CANVAS_HOST_PATH = "/__player_one__/canvas";
 
-export const CANVAS_WS_PATH = "/__openclaw__/ws";
+export const CANVAS_WS_PATH = "/__player_one__/ws";
 
 export function injectCanvasLiveReload(html: string): string {
   const snippet = `
@@ -14,9 +14,9 @@ export function injectCanvasLiveReload(html: string): string {
 (() => {
   // Cross-platform action bridge helper.
   // Works on:
-  // - iOS: window.webkit.messageHandlers.openclawCanvasA2UIAction.postMessage(...)
-  // - Android: window.openclawCanvasA2UIAction.postMessage(...)
-  const handlerNames = ["openclawCanvasA2UIAction"];
+  // - iOS: window.webkit.messageHandlers.playerOneCanvasA2UIAction.postMessage(...)
+  // - Android: window.playerOneCanvasA2UIAction.postMessage(...)
+  const handlerNames = ["playerOneCanvasA2UIAction"];
   function postToNode(payload) {
     try {
       const raw = typeof payload === "string" ? payload : JSON.stringify(payload);
@@ -43,11 +43,11 @@ export function injectCanvasLiveReload(html: string): string {
     const action = { ...userAction, id };
     return postToNode({ userAction: action });
   }
-  globalThis.OpenClaw = globalThis.OpenClaw ?? {};
-  globalThis.OpenClaw.postMessage = postToNode;
-  globalThis.OpenClaw.sendUserAction = sendUserAction;
-  globalThis.openclawPostMessage = postToNode;
-  globalThis.openclawSendUserAction = sendUserAction;
+  globalThis.PlayerOne = globalThis.PlayerOne ?? {};
+  globalThis.PlayerOne.postMessage = postToNode;
+  globalThis.PlayerOne.sendUserAction = sendUserAction;
+  globalThis.playerOnePostMessage = postToNode;
+  globalThis.playerOneSendUserAction = sendUserAction;
 
   try {
     const cap = new URLSearchParams(location.search).get("oc_cap");

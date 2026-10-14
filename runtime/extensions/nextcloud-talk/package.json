@@ -1,23 +1,23 @@
 {
-  "name": "@openclaw/nextcloud-talk",
+  "name": "@player-one/nextcloud-talk",
   "version": "2026.3.22",
-  "description": "Easy Nextcloud Talk channel plugin",
+  "description": "Player One Nextcloud Talk channel plugin",
   "type": "module",
   "dependencies": {
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "easy": "workspace:*"
+    "player-one": "workspace:*"
   },
   "peerDependencies": {
-    "easy": ">=2026.3.22"
+    "player-one": ">=2026.3.22"
   },
   "peerDependenciesMeta": {
-    "easy": {
+    "player-one": {
       "optional": true
     }
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],
@@ -40,7 +40,7 @@
       "quickstartAllowFrom": true
     },
     "install": {
-      "npmSpec": "@openclaw/nextcloud-talk",
+      "npmSpec": "@player-one/nextcloud-talk",
       "localPath": "extensions/nextcloud-talk",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

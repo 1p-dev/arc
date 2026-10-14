@@ -30,7 +30,7 @@ import type { GatewayRequestHandlers } from "./types.js";
 // Two kinds of key are made here: a model key (`completions`, the default)
 // and a coding harness's key (a non-empty set of `mcp.*` scopes), which is
 // also a contact on channel `mcp` so what the harness says is attributed to it
-// (planning/easy-mcp/README.md, "Keys and contacts").
+// (planning/player-one-mcp/README.md, "Keys and contacts").
 
 /** Descriptor for one protocol proxy endpoint, as shown on /manage/endpoints. */
 export type EndpointDescriptor = {
@@ -231,7 +231,7 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
         respond(
           false,
           undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, `API key ${id} belongs to an Easy service and cannot be reissued`),
+          errorShape(ErrorCodes.INVALID_REQUEST, `API key ${id} belongs to a Player One service and cannot be reissued`),
         );
         return;
       }

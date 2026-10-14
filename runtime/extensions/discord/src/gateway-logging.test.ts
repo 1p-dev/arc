@@ -1,11 +1,11 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("easy/plugin-sdk/runtime-env", () => ({
+vi.mock("player-one/plugin-sdk/runtime-env", () => ({
   logVerbose: vi.fn(),
 }));
 
-let logVerbose: typeof import("easy/plugin-sdk/runtime-env").logVerbose;
+let logVerbose: typeof import("player-one/plugin-sdk/runtime-env").logVerbose;
 let attachDiscordGatewayLogging: typeof import("./gateway-logging.js").attachDiscordGatewayLogging;
 
 const makeRuntime = () => ({
@@ -17,7 +17,7 @@ const makeRuntime = () => ({
 describe("attachDiscordGatewayLogging", () => {
   beforeEach(async () => {
     vi.resetModules();
-    ({ logVerbose } = await import("easy/plugin-sdk/runtime-env"));
+    ({ logVerbose } = await import("player-one/plugin-sdk/runtime-env"));
     ({ attachDiscordGatewayLogging } = await import("./gateway-logging.js"));
   });
 

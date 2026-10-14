@@ -35,7 +35,7 @@ vi.mock("../secrets/provider-env-vars.js", async (importOriginal) => {
   return {
     ...actual,
     getProviderEnvVars: (providerId: string) =>
-      providerId.startsWith("easy-fixture-")
+      providerId.startsWith("player-one-fixture-")
         ? [`${providerId.toUpperCase().replace(/-/g, "_")}${FIXTURE_ENV_SUFFIX}`]
         : actual.getProviderEnvVars(providerId),
   };
@@ -47,7 +47,7 @@ const FILE_KEY = "test-file-cloud-ollama"; // secret-scan-ok: fixture
 const CONFIG_KEY = "test-config-cloud-ollama"; // secret-scan-ok: fixture
 
 const created: string[] = [];
-const savedEnv = { state: process.env.EASY_STATE_DIR, profile: process.env.EASY_VAULT_INSTALLATION_PROFILE };
+const savedEnv = { state: process.env.PLAYER_ONE_STATE_DIR, profile: process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE };
 
 function makeDirs(): { agentDir: string; stateDir: string } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "r2-curated-gate-"));
@@ -56,7 +56,7 @@ function makeDirs(): { agentDir: string; stateDir: string } {
   const stateDir = path.join(root, "state");
   fs.mkdirSync(agentDir, { recursive: true });
   fs.mkdirSync(stateDir, { recursive: true });
-  process.env.EASY_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   return { agentDir, stateDir };
 }
 
@@ -87,13 +87,13 @@ afterEach(async () => {
   } catch {
     // never written in this case
   }
-  process.env.EASY_STATE_DIR = savedEnv.state;
-  process.env.EASY_VAULT_INSTALLATION_PROFILE = savedEnv.profile;
+  process.env.PLAYER_ONE_STATE_DIR = savedEnv.state;
+  process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = savedEnv.profile;
   if (savedEnv.state === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   }
   if (savedEnv.profile === undefined) {
-    delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
+    delete process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE;
   }
   for (const dir of created.splice(0)) {
     await fsp.rm(dir, { recursive: true, force: true });
@@ -135,13 +135,13 @@ describe("curated gate: the cloud-ollama key source order", () => {
       type: "api_key",
       provider: "cloud-ollama",
       keyRef: { source: "vault", provider: "easy", id: "itm_test" },
-      metadata: { vaultCutover: "easy-vault-v1", vaultCutoverMode: "secure" },
+      metadata: { vaultCutover: "player-one-vault-v1", vaultCutoverMode: "secure" },
     });
     setConfigKey(CONFIG_KEY);
     // A cutover credential resolves to the vault marker, so the config key is
     // never reached. Pinning the marker rather than "not the config key" keeps
     // this honest about which mechanism does the refusing.
-    expect(resolveCuratedProviderGates(withCutover.agentDir).cloudOllamaApiKey).toBe("easy-vault-auth");
+    expect(resolveCuratedProviderGates(withCutover.agentDir).cloudOllamaApiKey).toBe("player-one-vault-auth");
   });
 
   // The guard's OWN live branch. A cutover credential whose conversion is
@@ -162,7 +162,7 @@ describe("curated gate: the cloud-ollama key source order", () => {
     const withMarker = makeDirs();
     writeCloudOllamaProfile(withMarker.agentDir, {
       ...expiredToken,
-      metadata: { vaultCutover: "easy-vault-v1", vaultCutoverMode: "secure" },
+      metadata: { vaultCutover: "player-one-vault-v1", vaultCutoverMode: "secure" },
     });
     setConfigKey(CONFIG_KEY);
     expect(resolveCuratedProviderGates(withMarker.agentDir).cloudOllamaApiKey).toBeUndefined();
@@ -179,7 +179,7 @@ describe("curated gate: the cloud-ollama key source order", () => {
     expect(resolveCuratedProviderGates(legacy.agentDir).cloudOllamaApiKey).toBe(CONFIG_KEY);
 
     const native = makeDirs();
-    process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
+    process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
     setConfigKey(CONFIG_KEY);
     expect(resolveCuratedProviderGates(native.agentDir).cloudOllamaApiKey).toBeUndefined();
   });

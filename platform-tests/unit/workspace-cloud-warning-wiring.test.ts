@@ -5,16 +5,16 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  closeEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+  closePlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
   setProjectLink,
   setSessionProjectId,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import type { WorkspaceCallerContext } from "../../runtime/src/workspaces/access.js";
 import {
   createWorkspaceCloudMkdirTool,
@@ -44,7 +44,7 @@ beforeEach(() => {
   // answers "child", and mkdir then wants a real rclone binary.
   vi.stubEnv("WORKSPACE_SYNC_RCLONE_MODE", "daemon");
   directory = mkdtempSync(join(tmpdir(), "cloud-warning-wiring-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 });
 
@@ -52,9 +52,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

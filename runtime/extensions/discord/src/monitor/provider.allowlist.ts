@@ -4,11 +4,11 @@ import {
   canonicalizeAllowlistWithResolvedIds,
   patchAllowlistUsersInConfigEntries,
   summarizeMapping,
-} from "easy/plugin-sdk/allow-from";
-import type { DiscordGuildEntry } from "easy/plugin-sdk/config-runtime";
-import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { normalizeStringEntries } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/allow-from";
+import type { DiscordGuildEntry } from "player-one/plugin-sdk/config-runtime";
+import { formatErrorMessage } from "player-one/plugin-sdk/infra-runtime";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { normalizeStringEntries } from "player-one/plugin-sdk/text-runtime";
 import { resolveDiscordChannelAllowlist } from "../resolve-channels.js";
 import { resolveDiscordUserAllowlist } from "../resolve-users.js";
 

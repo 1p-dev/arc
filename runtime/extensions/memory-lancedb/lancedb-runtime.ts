@@ -46,7 +46,7 @@ const MEMORY_LANCEDB_RUNTIME_MANIFEST: RuntimeManifest = (() => {
     throw new Error('memory-lancedb package.json is missing "@lancedb/lancedb"');
   }
   return {
-    name: "openclaw-memory-lancedb-runtime",
+    name: "player-one-memory-lancedb-runtime",
     private: true,
     type: "module",
     dependencies: {
@@ -210,7 +210,7 @@ export function createLanceDbRuntimeLoader(overrides: Partial<LanceDbRuntimeLoad
                 // Reinstall below when the cached runtime is incomplete or stale.
               }
             }
-            if (deps.env.OPENCLAW_NIX_MODE === "1") {
+            if (deps.env.PLAYER_ONE_NIX_MODE === "1") {
               throw new Error(
                 buildLoadFailureMessage("failed to load LanceDB and Nix mode disables auto-install", bundledError),
                 { cause: bundledError },

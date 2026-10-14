@@ -1,7 +1,7 @@
 ---
 name: backend-core
 description: "The always-applies backend operating method — the invariants, gates, and order every system-design engagement runs on, plus the router to each branch."
-metadata: {"easy": {"emoji": "🏗️", "always": false}}
+metadata: {"player-one": {"emoji": "🏗️", "always": false}}
 disable-model-invocation: true
 ---
 

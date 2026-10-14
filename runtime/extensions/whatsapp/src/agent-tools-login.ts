@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { ChannelAgentTool } from "easy/plugin-sdk/channel-contract";
+import type { ChannelAgentTool } from "player-one/plugin-sdk/channel-contract";
 import { startWebLoginWithQr, waitForWebLogin } from "../login-qr-api.js";
 
 export function createWhatsAppLoginTool(): ChannelAgentTool {

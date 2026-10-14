@@ -2,7 +2,7 @@
 name: realty-offers
 parent: realty-core
 description: "Drafting offers/counters where contingencies and credits are the lever, not price — with the lender caps and clause traps that quietly kill deals."
-metadata: {"easy": {"emoji": "🤝", "always": false}}
+metadata: {"player-one": {"emoji": "🤝", "always": false}}
 disable-model-invocation: true
 ---
 

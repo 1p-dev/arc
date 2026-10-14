@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { SANDBOX_BUILTINS, SUPPORT_TOOLS } from "easy/plugin-sdk/tool-policy";
+import { SANDBOX_BUILTINS, SUPPORT_TOOLS } from "player-one/plugin-sdk/tool-policy";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 // The list's one owner since chunk 07 stage one moved the policy data into the
-// runtime; the plugin path is a re-export shim of `easy/plugin-sdk/tool-policy`.
+// runtime; the plugin path is a re-export shim of `player-one/plugin-sdk/tool-policy`.
 const policyDir = path.join(repoRoot, "runtime", "src", "agents", "tools", "policy");
 const sourcePath = path.join(policyDir, "agent-groups-access.ts");
 
@@ -32,7 +32,7 @@ describe("the sandbox jail floor", () => {
       "oc_context_usage",
       "operator_notify",
       "read",
-      // Added 2026-09-23: the send to the other side of a chat another Easy
+      // Added 2026-09-23: the send to the other side of a chat another Player One
       // instance opened. Jail-safe because it names nothing: the route is the
       // run's own session key, it refuses in any other chat, and it writes the
       // row an ordinary agent's `teammate` send to that key writes.

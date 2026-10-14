@@ -20,8 +20,8 @@ vi.mock("./providers/discovery-cache.js", async (importOriginal) => ({
 import { registerDiscoveredProviders } from "./pi-model-discovery.js";
 import { KNOWN_PROVIDERS } from "./providers/known-providers.js";
 
-const CURATED_ID = "easy-fixture-curated-connection";
-const CUSTOM_ID = "easy-operator-custom-endpoint";
+const CURATED_ID = "player-one-fixture-curated-connection";
+const CUSTOM_ID = "player-one-operator-custom-endpoint";
 
 const record = (id: string): ProviderRecord => ({
   id,

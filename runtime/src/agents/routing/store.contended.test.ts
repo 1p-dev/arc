@@ -7,7 +7,7 @@ import {
   reportMeasurement,
   startLoopLagProbe,
   type WriteLockHolder,
-} from "../../easy-db/contended-write.test-helpers.js";
+} from "../../player-one-db/contended-write.test-helpers.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import {
   closeRoutingStore,
@@ -25,7 +25,7 @@ import {
  * rather than infer it.
  *
  * Traced with a `node:sqlite` interposer loaded into the CLI with `--require`,
- * a plain `easy models list` opens `<state>/routing.db` read-write and runs
+ * a plain `1p models list` opens `<state>/routing.db` read-write and runs
  * `INSERT INTO routing_settings`. So the competing writer here is not a
  * hypothetical: it is the command an operator or an agent runs, against a
  * running gateway, on the same file. The store's own comment at `open()` said

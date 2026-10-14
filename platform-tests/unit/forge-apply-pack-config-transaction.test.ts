@@ -92,13 +92,13 @@ beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "forge-pack-config-transaction-"));
   workspace = path.join(root, "workspace");
   await fs.mkdir(workspace, { recursive: true });
-  interleave.configPath = path.join(root, "openclaw.json");
-  for (const key of ["EASY_AGENT_FILES", "EASY_CONFIG_PATH", "EASY_STATE_DIR"]) {
+  interleave.configPath = path.join(root, "1p.json");
+  for (const key of ["PLAYER_ONE_AGENT_FILES", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_STATE_DIR"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.EASY_AGENT_FILES = "0";
-  process.env.EASY_CONFIG_PATH = interleave.configPath;
-  process.env.EASY_STATE_DIR = root;
+  process.env.PLAYER_ONE_AGENT_FILES = "0";
+  process.env.PLAYER_ONE_CONFIG_PATH = interleave.configPath;
+  process.env.PLAYER_ONE_STATE_DIR = root;
   await fs.writeFile(
     interleave.configPath,
     `${JSON.stringify({

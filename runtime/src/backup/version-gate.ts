@@ -1,4 +1,4 @@
-// Which Easy versions a full restore's `instance` part may come from.
+// Which Player One versions a full restore's `instance` part may come from.
 //
 // One rule, read twice: by the preview and apply (import-background.ts), which
 // block the restore, and by the boot step (boot-restore.ts), which refuses a

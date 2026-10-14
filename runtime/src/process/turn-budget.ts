@@ -78,7 +78,7 @@ type Waiter = {
   grant: () => void;
 };
 
-const TURN_BUDGET_STATE_KEY = Symbol.for("openclaw.turnBudgetState");
+const TURN_BUDGET_STATE_KEY = Symbol.for("player-one.turnBudgetState");
 
 const state = resolveGlobalSingleton(TURN_BUDGET_STATE_KEY, () => ({
   budget: null as number | null,

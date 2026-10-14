@@ -16,7 +16,7 @@ describe("local runtime gateway capabilities", () => {
       sessionKey: "agent:agent-1:session-1",
       allowedMethods: ["health", "flow.runtime.call", "health"],
       allowedHttpOperations: [LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS],
-      runtimeIdentity: "easy-agent-22001",
+      runtimeIdentity: "player-one-agent-22001",
       runtimeUid: 22_001,
       ttlMs: 60_000,
     });
@@ -30,7 +30,7 @@ describe("local runtime gateway capabilities", () => {
       allowedHttpOperations: ["http.v1.chat.completions"],
       issuedAtMs: 10_000,
       expiresAtMs: 70_000,
-      runtimeIdentity: "easy-agent-22001",
+      runtimeIdentity: "player-one-agent-22001",
       runtimeUid: 22_001,
     });
 

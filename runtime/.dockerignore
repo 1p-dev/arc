@@ -1,7 +1,7 @@
 .git
 .worktrees
 
-# Sensitive files – scripts/docker/setup.sh writes .env with EASY_GATEWAY_TOKEN
+# Sensitive files – scripts/docker/setup.sh writes .env with PLAYER_ONE_GATEWAY_TOKEN
 # into the project root; keep it out of the build context.
 .env
 .env.*
@@ -46,7 +46,7 @@ apps/macos/.build
 apps/ios/build
 **/*.trace
 
-# Test sources — never loaded at runtime, and openclaw lint forbids production
+# Test sources — never loaded at runtime, and Player One lint forbids production
 # code importing them. Excluding here strips ~5 MB of extension test files from
 # the published image and keeps ~20 MB of tests out of the build context.
 **/*.test.ts

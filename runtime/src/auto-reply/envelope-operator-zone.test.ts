@@ -24,7 +24,7 @@ vi.mock("../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
 }));
 
 import { resolveInboundSessionEnvelopeContext } from "../channels/session-envelope.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
 import { resetOperatorTimeZoneForTests } from "../infra/operator-time-zone.js";
 import { enqueueSystemEvent, resetSystemEventsForTest } from "../infra/system-events.js";
@@ -62,7 +62,7 @@ afterEach(() => {
   }
 });
 
-function envelopeFor(cfg: EasyConfig, turn?: { agentId?: string; sessionKey?: string }): string {
+function envelopeFor(cfg: PlayerOneConfig, turn?: { agentId?: string; sessionKey?: string }): string {
   return formatInboundEnvelope({
     channel: "Telegram",
     from: "Alice",
@@ -92,7 +92,7 @@ describe("an incoming message's envelope timestamp", () => {
 
   it("is never the host's, whatever the envelope zone is configured to", () => {
     for (const envelopeTimezone of ["local", "host", "user", "Europe/Vienna"]) {
-      const cfg: EasyConfig = { agents: { defaults: { envelopeTimezone, userTimezone: "Asia/Tokyo" } } };
+      const cfg: PlayerOneConfig = { agents: { defaults: { envelopeTimezone, userTimezone: "Asia/Tokyo" } } };
       expect(envelopeFor(cfg, MAIN), envelopeTimezone).toBe(`[Telegram Alice ${AUCKLAND}] hi`);
       expect(envelopeFor(cfg, JAILED), envelopeTimezone).toBe(`[Telegram Alice ${UTC}] hi`);
     }
@@ -123,12 +123,12 @@ describe("the shared channel helpers pass the route", () => {
   });
 
   it("createInboundEnvelopeBuilder resolves the options for its route", () => {
-    const resolve = vi.fn((cfg: EasyConfig, turn?: { agentId?: string; sessionKey?: string }) =>
+    const resolve = vi.fn((cfg: PlayerOneConfig, turn?: { agentId?: string; sessionKey?: string }) =>
       resolveEnvelopeFormatOptions(cfg, turn),
     );
     const build = (route: { agentId: string; sessionKey: string }) =>
       createInboundEnvelopeBuilder({
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         route,
         resolveStorePath: () => "/nonexistent/sessions.json",
         readSessionUpdatedAt: () => undefined,

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 import { installModelsConfigTestHooks, withModelsTempHome } from "./models-config.e2e-harness.js";
-import { ensureEasyModelsJson } from "./models-config.js";
+import { ensurePlayerOneModelsJson } from "./models-config.js";
 import { readGeneratedModelsJson } from "./models-config.test-utils.js";
 
-function createGoogleModelsConfig(models: ModelDefinitionConfig[]): EasyConfig {
+function createGoogleModelsConfig(models: ModelDefinitionConfig[]): PlayerOneConfig {
   return {
     models: {
       providers: {
@@ -51,7 +51,7 @@ describe("models-config", () => {
     await withModelsTempHome(async () => {
       const cfg = createGoogleModelsConfig([definition(spelled.row.otherIds?.[0] ?? ""), definition(superseded.id)]);
 
-      await ensureEasyModelsJson(cfg);
+      await ensurePlayerOneModelsJson(cfg);
       await expectGeneratedGoogleModelIds([spelled.id, superseded.id]);
     });
   });
@@ -71,7 +71,7 @@ describe("models-config", () => {
         },
       ]);
 
-      await ensureEasyModelsJson(cfg);
+      await ensurePlayerOneModelsJson(cfg);
       await expectGeneratedGoogleModelIds(["gemini-3-flash-preview"]);
     });
   });

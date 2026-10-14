@@ -50,7 +50,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { CHAT_TRASH_TYPE, isProtectedChatKey, trashChatCount, trashChatList } from "../../trash/chat-trash.js";
 import { putTrashItem } from "../../trash/store.js";
@@ -129,8 +129,8 @@ function seedTrashedMain(capturedSessionId: string): void {
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-trash-protected-main-"));
-  setChatCatalogDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-trash-protected-main-"));
+  setChatCatalogDbPathForTests(join(directory, "1p.db"));
   setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
   sessionStoreMocks.get.mockReset();
   sessionStoreMocks.get.mockReturnValue(undefined);

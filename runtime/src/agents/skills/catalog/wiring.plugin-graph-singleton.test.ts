@@ -10,7 +10,7 @@ import { ensureSkillCatalog, resetSkillCatalogForTest } from "./wiring.js";
 /**
  * The skill catalog is ONE per process across the plugin loader's second graph.
  *
- * The plugin reaches the catalog through `easy/plugin-sdk/easy-skills` ->
+ * The plugin reaches the catalog through `player-one/plugin-sdk/player-one-skills` ->
  * `agents/skills/resolution.ts` -> this module, which the loader evaluates in a
  * graph of its own, while the runtime's own callers import it directly. With
  * `instance` / `initPromise` / `sweepTimer` in module scope each graph builds
@@ -23,7 +23,7 @@ import { ensureSkillCatalog, resetSkillCatalogForTest } from "./wiring.js";
  * it is the discriminator.
  */
 
-// catalogSkillMeta left the easy-skills seam with chunk 23's trims; the
+// catalogSkillMeta left the player-one-skills seam with chunk 23's trims; the
 // process-global concern outlives the seam route, so the proof loads the
 // resolution module by path in the loader's jiti.
 type PluginSdkSkills = typeof import("../resolution.js");
@@ -35,15 +35,15 @@ let previousState: string | undefined;
 
 beforeAll(async () => {
   home = mkdtempSync(join(tmpdir(), "catalog-two-graph-"));
-  previousHome = process.env.EASY_HOME;
-  previousState = process.env.EASY_STATE_DIR;
-  process.env.EASY_HOME = home;
-  process.env.EASY_STATE_DIR = join(home, "state");
-  mkdirSync(join(home, ".openclaw"), { recursive: true });
+  previousHome = process.env.PLAYER_ONE_HOME;
+  previousState = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_HOME = home;
+  process.env.PLAYER_ONE_STATE_DIR = join(home, "state");
+  mkdirSync(join(home, ".1p"), { recursive: true });
 
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
@@ -57,10 +57,10 @@ beforeAll(async () => {
 
 afterAll(() => {
   resetSkillCatalogForTest();
-  if (previousHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousHome;
-  if (previousState === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousState;
+  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
+  else process.env.PLAYER_ONE_HOME = previousHome;
+  if (previousState === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousState;
   rmSync(home, { recursive: true, force: true });
 });
 

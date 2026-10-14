@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   createGatewayCredentialPlan,
   type GatewayCredentialPlan,
@@ -41,7 +41,7 @@ export class GatewaySecretRefUnavailableError extends Error {
     super(
       [
         `${path} is configured as a secret reference but is unavailable in this command path.`,
-        "Fix: set EASY_GATEWAY_TOKEN/EASY_GATEWAY_PASSWORD, pass explicit --token/--password,",
+        "Fix: set PLAYER_ONE_GATEWAY_TOKEN/PLAYER_ONE_GATEWAY_PASSWORD, pass explicit --token/--password,",
         "or run a gateway command path that resolves secret references before credential selection.",
       ].join("\n"),
     );
@@ -206,7 +206,7 @@ function resolveRemoteGatewayCredentials(params: {
 }
 
 export function resolveGatewayCredentialsFromConfig(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   explicitAuth?: ExplicitGatewayAuth;
   urlOverride?: string;
@@ -245,7 +245,7 @@ export function resolveGatewayCredentialsFromConfig(params: {
   const mode: GatewayCredentialMode = params.modeOverride ?? plan.configuredMode;
 
   const localTokenPrecedence =
-    params.localTokenPrecedence ?? (env.EASY_SERVICE_KIND === "gateway" ? "config-first" : "env-first");
+    params.localTokenPrecedence ?? (env.PLAYER_ONE_SERVICE_KIND === "gateway" ? "config-first" : "env-first");
   const localPasswordPrecedence = params.localPasswordPrecedence ?? "env-first";
 
   if (mode === "local") {
@@ -272,7 +272,7 @@ export function resolveGatewayCredentialsFromConfig(params: {
 }
 
 export function resolveGatewayProbeCredentialsFromConfig(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   mode: GatewayCredentialMode;
   env?: NodeJS.ProcessEnv;
   explicitAuth?: ExplicitGatewayAuth;
@@ -286,7 +286,7 @@ export function resolveGatewayProbeCredentialsFromConfig(params: {
   });
 }
 
-export function resolveGatewayDriftCheckCredentialsFromConfig(params: { cfg: EasyConfig }): ResolvedGatewayCredentials {
+export function resolveGatewayDriftCheckCredentialsFromConfig(params: { cfg: PlayerOneConfig }): ResolvedGatewayCredentials {
   return resolveGatewayCredentialsFromConfig({
     cfg: params.cfg,
     env: {} as NodeJS.ProcessEnv,

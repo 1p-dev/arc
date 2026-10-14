@@ -95,7 +95,7 @@ export function resolveTranscriptPath(params: {
 export function ensureTranscriptFile(params: {
   transcriptPath: string;
   sessionId: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
 }): {
   ok: boolean;
   error?: string;
@@ -107,7 +107,7 @@ export function ensureTranscriptFile(params: {
     fs.mkdirSync(path.dirname(params.transcriptPath), { recursive: true });
     const header = createSessionTranscriptHeader({
       sessionId: params.sessionId,
-      easySessionVersion: params.easySessionVersion,
+      playerOneSessionVersion: params.playerOneSessionVersion,
     });
     fs.writeFileSync(params.transcriptPath, `${JSON.stringify(header)}\n`, {
       encoding: "utf-8",
@@ -135,7 +135,7 @@ export function appendAssistantTranscriptMessage(params: {
   storePath: string | undefined;
   sessionFile?: string;
   agentId?: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
   createIfMissing?: boolean;
   idempotencyKey?: string;
   abortMeta?: GatewayInjectedAbortMeta;
@@ -164,7 +164,7 @@ export function appendAssistantTranscriptMessage(params: {
     const ensured = ensureTranscriptFile({
       transcriptPath,
       sessionId: params.sessionId,
-      easySessionVersion: params.easySessionVersion,
+      playerOneSessionVersion: params.playerOneSessionVersion,
     });
     if (!ensured.ok) {
       return {
@@ -206,7 +206,7 @@ export function appendUserTranscriptMessage(params: {
   storePath: string | undefined;
   sessionFile?: string;
   agentId?: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
   idempotencyKey?: string;
   clientMessageId?: string;
   provenance?: InputProvenance;
@@ -232,7 +232,7 @@ export function appendUserTranscriptMessage(params: {
     const ensured = ensureTranscriptFile({
       transcriptPath,
       sessionId: params.sessionId,
-      easySessionVersion: params.easySessionVersion,
+      playerOneSessionVersion: params.playerOneSessionVersion,
     });
     if (!ensured.ok) {
       return {

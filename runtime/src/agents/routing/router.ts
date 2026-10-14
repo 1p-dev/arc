@@ -1,7 +1,7 @@
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -49,7 +49,7 @@ import { shouldVoiceRouteOverrideSessionModel } from "./voice-session.js";
 const log = createSubsystemLogger("model-router");
 
 /**
- * The Model Router. THE single place an Easy gateway decides which model
+ * The Model Router. THE single place a Player One gateway decides which model
  * chain a run uses. Every consumer (chat command, auto-reply, OpenAI-compat
  * HTTP, voice, jobs/flows, RPC, the routing tool) calls `resolveRoute` --
  * model choice must never be derived anywhere else.
@@ -318,7 +318,7 @@ let primedCatalog: PrimedCatalog | null = null;
  * windows). A signature change purges stale unavailable flags from the store:
  * this is the "model or provider change detected" moment.
  */
-export async function primeRouterCatalog(cfg?: EasyConfig): Promise<void> {
+export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
   try {
     // Lazy import: the resolver is in the hot synchronous path of every core
     // module; a static edge to model-catalog would drag the provider-plugin
@@ -391,7 +391,7 @@ export async function primeRouterCatalog(cfg?: EasyConfig): Promise<void> {
  * the runtime may migrate, so unit tests and CLI tooling that resolve models
  * with synthetic configs can never write a developer's real routing.db.
  */
-export async function initModelRouter(params: { cfg: EasyConfig }): Promise<void> {
+export async function initModelRouter(params: { cfg: PlayerOneConfig }): Promise<void> {
   migrateLegacyRoutingIntoStore(params.cfg);
   await primeRouterCatalog(params.cfg);
   maintainRoutingStore();
@@ -703,7 +703,7 @@ function liveVoiceRouteHasPriority(context: RoutingContext): boolean {
   return shouldVoiceRouteOverrideSessionModel(context.sessionId);
 }
 
-function compileRoutes(cfg: EasyConfig): CompiledRoutes {
+function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
   const cacheKey = `${routingStoreRevision()}|${primedCatalog?.signature ?? ""}`;
   if (compiledCache?.cacheKey === cacheKey) {
     return compiledCache;
@@ -889,7 +889,7 @@ function isConnectedConfigProvider(providerId: string, entry: unknown): boolean 
  * say WHICH it was (#488: a switched-off provider is intent, not a missing
  * connection).
  */
-export function resolveProviderConnectivity(cfg: EasyConfig): {
+export function resolveProviderConnectivity(cfg: PlayerOneConfig): {
   ids: string[];
   /** Providers the operator switched off, normalised for membership. */
   disabled: ReadonlySet<string>;
@@ -923,7 +923,7 @@ export function resolveProviderConnectivity(cfg: EasyConfig): {
   return { ids, disabled };
 }
 
-function connectedProviderIds(cfg: EasyConfig): string[] {
+function connectedProviderIds(cfg: PlayerOneConfig): string[] {
   return resolveProviderConnectivity(cfg).ids;
 }
 
@@ -1003,7 +1003,7 @@ function orderConnectedProviders(connectedIds: string[], providerOrder?: string[
 }
 
 function implicitDefaultChain(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   connectedIds: string[],
   providerOrder?: string[],
   unavailable: ReadonlySet<string> = new Set(),
@@ -1030,7 +1030,7 @@ function implicitDefaultChain(
  * specialists falls back to row 0), else for catalogue-only providers the
  * primed equivalent.
  */
-function flagshipForProvider(cfg: EasyConfig, providerId: string): string | undefined {
+function flagshipForProvider(cfg: PlayerOneConfig, providerId: string): string | undefined {
   const models = cfg.models?.providers?.[providerId]?.models;
   if (Array.isArray(models) && models.length > 0) {
     const recommended = models.find(
@@ -1061,7 +1061,7 @@ function flagshipForProvider(cfg: EasyConfig, providerId: string): string | unde
  * list shows what each provider would lead with). Keys are provider ids;
  * values bare model ids.
  */
-export function resolveProviderFlagships(cfg: EasyConfig): Record<string, string> {
+export function resolveProviderFlagships(cfg: PlayerOneConfig): Record<string, string> {
   const out: Record<string, string> = {};
   const ids = new Set<string>([
     ...Object.keys(cfg.models?.providers ?? {}),
@@ -1089,7 +1089,7 @@ export function resolveProviderFlagships(cfg: EasyConfig): Record<string, string
  * picker still offers it). Uses the same compiled cache as resolution, so it
  * stays consistent with what resolveRoute would actually pick.
  */
-export function collectRoutedModelKeys(cfg: EasyConfig): Set<string> {
+export function collectRoutedModelKeys(cfg: PlayerOneConfig): Set<string> {
   const compiled = compileRoutes(cfg);
   const keys = new Set<string>();
   // A `{ need }` ref names no model: what it reaches is what it picks now on
@@ -1155,7 +1155,7 @@ export function collectRoutedModelKeys(cfg: EasyConfig): Set<string> {
  * job must not run, why.
  */
 function resolveNeedChain(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   need: RoutingNeed;
   compiled: CompiledRoutes;
   connected: { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> };
@@ -1294,7 +1294,7 @@ function toResolved(params: {
  * (fail-open), and with no provider connected the answer is a route with no
  * model (`source: "none"`), which the caller must handle.
  */
-export function resolveRoute(params: { cfg: EasyConfig | undefined; context: RoutingContext }): ResolvedRoute {
+export function resolveRoute(params: { cfg: PlayerOneConfig | undefined; context: RoutingContext }): ResolvedRoute {
   const cfg = params.cfg ?? {};
   const compiled = compileRoutes(cfg);
   const route = resolveRouteTier(params);
@@ -1333,7 +1333,7 @@ function appendLastResortQuarantined(params: {
   route: ResolvedRoute;
   retryable: ReadonlySet<string>;
   cacheKey: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
 }): ResolvedRoute {
   const route = params.route;
   if (params.retryable.size === 0 || !route.dropped?.length) {
@@ -1405,7 +1405,7 @@ function appendLastResortQuarantined(params: {
   };
 }
 
-function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: RoutingContext }): ResolvedRoute {
+function resolveRouteTier(params: { cfg: PlayerOneConfig | undefined; context: RoutingContext }): ResolvedRoute {
   const cfg = params.cfg ?? {};
   const ctx = params.context;
   const compiled = compileRoutes(cfg);
@@ -1604,7 +1604,7 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
  * (`liveNeedDefault` answers null), because a need cannot name its own account.
  */
 function resolveBelowNeedTiers(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   ctx: RoutingContext;
   compiled: CompiledRoutes;
   connected: () => { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> };

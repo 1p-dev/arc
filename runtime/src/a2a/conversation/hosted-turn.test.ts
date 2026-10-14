@@ -21,8 +21,8 @@ import { buildToolsPhaseResult } from "../../agents/prompt/tools-phase.js";
 import { resolveSkillVisibility } from "../../agents/skills/visibility-resolve.js";
 import { finalizeSystemMessagesForModel, SYSTEM_MESSAGE_MODEL_PREFIX } from "../../agents/system-message-context.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { resolveEasyManagedSkillsDir } from "../../canon/paths.js";
-import { getEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { resolvePlayerOneManagedSkillsDir } from "../../canon/paths.js";
+import { getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import {
   coreTypedHooks,
   registerCoreHookInstallers,
@@ -70,8 +70,8 @@ let installedSkillDir: string;
 
 /** The shipped file, where the boot sync puts a bundled skill. */
 function installShippedSkill(): string {
-  const managed = resolveEasyManagedSkillsDir();
-  const testHome = process.env.OPENCLAW_TEST_HOME;
+  const managed = resolvePlayerOneManagedSkillsDir();
+  const testHome = process.env.PLAYER_ONE_TEST_HOME;
   if (!testHome || !managed.startsWith(testHome)) {
     throw new Error("the managed skills dir is not under the test home; refusing to write into it");
   }
@@ -177,8 +177,8 @@ describe("which chats are hosted", () => {
   it("fails towards the rules when the store will not read", async () => {
     const chat = await hostedChat({ grantId: await pairedGrantId(), agentId: ADVISOR });
     // A directory is not a database: every read throws from here on.
-    setEasyDbPathForTests(harness.env.directory);
-    expect(() => getEasyDb().prepare("SELECT 1").get()).toThrow();
+    setPlayerOneDbPathForTests(harness.env.directory);
+    expect(() => getPlayerOneDb().prepare("SELECT 1").get()).toThrow();
     expect(resolveA2aHostedTurn(chat)).toEqual({ context: null });
     // The line needs no row: the route is the chat's own key.
     expect(buildA2aHostedTurnContext(chat)).toBe(buildA2aSharedChatReminder(chat));
@@ -299,7 +299,7 @@ describe("what the model is given in a hosted chat", () => {
 
   it("a jailed agent whose grant the store will not name keeps capture, which keeps the owner's door shut", async () => {
     const paired = await hostedChat({ grantId: await jailedPairedGrantId(), agentId: harness.agentId });
-    setEasyDbPathForTests(harness.env.directory);
+    setPlayerOneDbPathForTests(harness.env.directory);
     expect(a2aHostedCrossing(paired)).toBe("capture");
     expect(a2aHostedChatOffersRemoteSend(paired)).toBe(false);
   });

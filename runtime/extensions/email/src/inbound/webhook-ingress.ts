@@ -14,7 +14,7 @@
 //
 // AUTH. The route is registered with plugin auth, meaning the gateway does not
 // authenticate it, so this handler must. It compares a shared secret, the
-// account's `inbound.webhook.signingSecret`, against the `x-easy-email-token`
+// account's `inbound.webhook.signingSecret`, against the `x-player-one-email-token`
 // header. An account with no signing secret accepts nothing: an open endpoint
 // that injects mail into an agent is a remote-control surface, so it fails
 // closed rather than open.
@@ -34,7 +34,7 @@ const MAX_BODY_BYTES = 15 * 1024 * 1024;
 // spelled out here and pinned by `src/canon/wire-headers.extension-parity.test.ts`.
 //
 // wire-header-allow: no import path from an extension to the canon table.
-export const EMAIL_WEBHOOK_TOKEN_HEADER = "x-easy-email-token";
+export const EMAIL_WEBHOOK_TOKEN_HEADER = "x-player-one-email-token";
 
 /** The path an account's webhook listens on when its config does not name one. */
 export function defaultEmailWebhookPath(accountId: string): string {

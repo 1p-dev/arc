@@ -31,7 +31,7 @@ import { __testing as providerCapabilitiesTesting } from "./provider-capabilitie
 // "cached" row declares and only while the fixture catalogue is installed.
 const MODEL = fixtureModel("api-flagship");
 const OTHER_MODEL = fixtureModel("api-mini");
-const CACHED_MODEL = fixtureModel("easy-fixture-l16/responses-cached");
+const CACHED_MODEL = fixtureModel("player-one-fixture-l16/responses-cached");
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Mock OpenAIWebSocketManager

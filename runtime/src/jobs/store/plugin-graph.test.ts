@@ -4,13 +4,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import { getJob, saveJob } from "./jobs.js";
 import { insertTask, listTasks } from "./tasks.js";
 
 /**
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime every module the SDK
  * re-exports is evaluated a second time in a registry of its own. The store is
  * the writer of record for six tables, and the plugin writes through the seam
@@ -38,7 +38,7 @@ describe("the jobs store across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of the store in its graph.
-    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
@@ -53,7 +53,7 @@ describe("the jobs store across plugin loader module graphs", () => {
   });
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "easy-jobs-plugin-graph-"));
+    dir = mkdtempSync(join(tmpdir(), "player-one-jobs-plugin-graph-"));
     setOrchestrationDbPathForTests(join(dir, "orchestration.db"));
   });
 

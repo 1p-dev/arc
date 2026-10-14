@@ -149,7 +149,7 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
       headers: {
         "content-type": "application/json",
         authorization: `Bearer ${token}`,
-        "x-easy-agent-id": "main",
+        "x-player-one-agent-id": "main",
       },
       body: JSON.stringify({
         model: "openclaw",
@@ -246,7 +246,7 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
       {
         await expectAgentSessionKeyMatch({
           body: { model: "openclaw", messages: [{ role: "user", content: "hi" }] },
-          headers: { "x-openclaw-agent-id": "beta" },
+          headers: { "x-player-one-agent-id": "beta" },
           matcher: /^agent:beta:/,
         });
       }
@@ -267,7 +267,7 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
             model: "openclaw:beta",
             messages: [{ role: "user", content: "hi" }],
           },
-          headers: { "x-openclaw-agent-id": "alpha" },
+          headers: { "x-player-one-agent-id": "alpha" },
           matcher: /^agent:alpha:/,
         });
       }
@@ -293,8 +293,8 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
           port,
           { model: "openclaw", messages: [{ role: "user", content: "hi" }] },
           {
-            "x-openclaw-agent-id": "beta",
-            "x-openclaw-session-key": "agent:beta:openai:custom",
+            "x-player-one-agent-id": "beta",
+            "x-player-one-session-key": "agent:beta:openai:custom",
           },
         );
         expect(res.status).toBe(200);
@@ -641,7 +641,7 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
         // #545: no fabricated sentence. Empty content, and a field saying
         // which kind of empty, so a caller can tell this from a real answer.
         expect(msg.content).toBe("");
-        expect(json.easy_empty_reason).toBe("no_output");
+        expect(json.player_one_empty_reason).toBe("no_output");
       }
 
       {
@@ -975,14 +975,14 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
       projectId: "project-1",
       sessionKey: "agent:worker-1:issued-session",
       allowedHttpOperations: [LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS],
-      runtimeIdentity: "easy-agent-22001",
+      runtimeIdentity: "player-one-agent-22001",
       runtimeUid: 22_001,
     });
     const capabilityHeaders = {
       authorization: `Bearer ${issued.token}`,
-      "x-easy-agent-id": "main",
-      "x-easy-session-key": "agent:main:attacker-selected",
-      "x-easy-routing-surface": "voice",
+      "x-player-one-agent-id": "main",
+      "x-player-one-session-key": "agent:main:attacker-selected",
+      "x-player-one-routing-surface": "voice",
     };
 
     try {
@@ -1062,14 +1062,14 @@ describe("served-model reporting", () => {
   });
 
   it("answers a qualified request with a qualified id, so the value round-trips", async () => {
-    mockServedBy({ provider: "easy-dev-fake", model: "echo-16k" });
+    mockServedBy({ provider: "player-one-dev-fake", model: "echo-16k" });
     const res = await postChatCompletions(enabledPort, {
-      model: "easy-dev-fake/echo-16k",
+      model: "player-one-dev-fake/echo-16k",
       messages: [{ role: "user", content: "hi" }],
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { model?: string };
-    expect(body.model).toBe("easy-dev-fake/echo-16k");
+    expect(body.model).toBe("player-one-dev-fake/echo-16k");
   });
 
   it("keeps the alias when the caller addressed an agent", async () => {
@@ -1326,7 +1326,7 @@ describe("gateway restart reporting", () => {
 
     expect(res.status).toBe(503);
     expect(body.error?.code).toBe("gateway_restarting");
-    expect(JSON.stringify(body)).not.toContain("No response from OpenClaw.");
+    expect(JSON.stringify(body)).not.toContain("No response from Player One.");
     await resetDraining();
   });
 
@@ -1405,12 +1405,12 @@ describe("gateway restart reporting", () => {
     });
     const body = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
-      easy_empty_reason?: string;
+      player_one_empty_reason?: string;
     };
 
     expect(res.status).toBe(200);
     expect(body.choices?.[0]?.message?.content).toBe("");
-    expect(body.easy_empty_reason).toBe("no_output");
+    expect(body.player_one_empty_reason).toBe("no_output");
   });
 
   it("keeps a classified provider failure's own reason during the drain window", async () => {
@@ -1445,7 +1445,7 @@ describe("empty-turn reporting", () => {
       messages: [{ role: "user", content: "hi" }],
     });
     const body = (await res.json()) as {
-      easy_empty_reason?: string;
+      player_one_empty_reason?: string;
       choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
     };
     return { res, body };
@@ -1455,7 +1455,7 @@ describe("empty-turn reporting", () => {
     const { res, body } = await emptyTurnBody({ payloads: [], meta: { aborted: true } });
     expect(res.status).toBe(200);
     expect(body.choices?.[0]?.message?.content).toBe("");
-    expect(body.easy_empty_reason).toBe("interrupted");
+    expect(body.player_one_empty_reason).toBe("interrupted");
     // The finish reason stays on the standard vocabulary: the extension field
     // carries the detail, so an OpenAI client that ignores it still parses.
     expect(body.choices?.[0]?.finish_reason).toBe("stop");
@@ -1482,7 +1482,7 @@ describe("empty-turn reporting", () => {
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
-      easy_empty_reason?: string;
+      player_one_empty_reason?: string;
       choices?: Array<{
         message?: { tool_calls?: Array<{ id?: string }> };
         finish_reason?: string;
@@ -1490,7 +1490,7 @@ describe("empty-turn reporting", () => {
     };
     expect(body.choices?.[0]?.message?.tool_calls).toHaveLength(1);
     expect(body.choices?.[0]?.finish_reason).toBe("tool_calls");
-    expect("easy_empty_reason" in body).toBe(false);
+    expect("player_one_empty_reason" in body).toBe(false);
   });
 
   it("leaves an ordinary answer byte-for-byte unchanged", async () => {
@@ -1498,7 +1498,7 @@ describe("empty-turn reporting", () => {
     // no new field at all.
     const { body } = await emptyTurnBody({ payloads: [{ text: "hello" }] });
     expect(body.choices?.[0]?.message?.content).toBe("hello");
-    expect("easy_empty_reason" in body).toBe(false);
+    expect("player_one_empty_reason" in body).toBe(false);
   });
 
   it("never sends the old placeholder on any empty path", async () => {
@@ -1509,7 +1509,7 @@ describe("empty-turn reporting", () => {
       { payloads: [], meta: { stopReason: "tool_calls" } },
     ]) {
       const { body } = await emptyTurnBody(result);
-      expect(JSON.stringify(body)).not.toContain("No response from OpenClaw");
+      expect(JSON.stringify(body)).not.toContain("No response from Player One");
     }
   });
 });
@@ -1650,10 +1650,10 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
   const controlRequests: Array<{ url: string; body: unknown }> = [];
 
   beforeAll(async () => {
-    previousPublicUrl = process.env.EASY_PUBLIC_URL;
-    process.env.EASY_PUBLIC_URL = "https://tenant.example.test";
+    previousPublicUrl = process.env.PLAYER_ONE_PUBLIC_URL;
+    process.env.PLAYER_ONE_PUBLIC_URL = "https://tenant.example.test";
     setVaultRuntimeOptionsForTests({
-      dbPath: `${process.env.EASY_STATE_DIR ?? "."}/telephony-vault-${Date.now()}.db`,
+      dbPath: `${process.env.PLAYER_ONE_STATE_DIR ?? "."}/telephony-vault-${Date.now()}.db`,
       keyProvider: new StaticVaultKeyProvider({
         activeKeyId: "telephony-e2e-key",
         keys: { "telephony-e2e-key": Buffer.alloc(32, 11) },
@@ -1693,9 +1693,9 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     closeVaultRuntimeForTests();
     await new Promise<void>((resolve) => controlServer.close(() => resolve()));
     if (previousPublicUrl === undefined) {
-      delete process.env.EASY_PUBLIC_URL;
+      delete process.env.PLAYER_ONE_PUBLIC_URL;
     } else {
-      process.env.EASY_PUBLIC_URL = previousPublicUrl;
+      process.env.PLAYER_ONE_PUBLIC_URL = previousPublicUrl;
     }
   });
 
@@ -2136,7 +2136,7 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
           { role: "user", content: "now" },
         ],
       },
-      { "x-easy-routing-surface": "voice", "x-easy-transport": "voice" },
+      { "x-player-one-routing-surface": "voice", "x-player-one-transport": "voice" },
     );
     expect(res.status).toBe(200);
     await res.text();

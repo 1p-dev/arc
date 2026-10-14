@@ -16,7 +16,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { insertTask, getTask, listTasks, claimTaskConditional, updateTaskFields } from "../../runtime/src/jobs/store/tasks.js";
 import { findMissingDeclaredOutputs } from "../../runtime/src/agents/tools/jobs/task-complete.js";
 import { TaskCompleteInput } from "../../runtime/src/agents/tools/registry/tool-schemas.js";

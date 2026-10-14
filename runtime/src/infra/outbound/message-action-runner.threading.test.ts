@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { prepareOutboundMirrorRoute, resolveAndApplyOutboundThreadId } from "./message-action-threading.js";
 
 const ensureOutboundSessionEntry = vi.fn(async () => undefined);
@@ -11,7 +11,7 @@ const slackConfig = {
       botToken: "xoxb-test",
     },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 const telegramConfig = {
   channels: {
@@ -19,7 +19,7 @@ const telegramConfig = {
       botToken: "telegram-test",
     },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 const defaultTelegramToolContext = {
   currentChannelId: "telegram:123",

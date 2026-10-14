@@ -1,6 +1,6 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { TelegramGroupConfig } from "easy/plugin-sdk/config-runtime";
-import { normalizeAccountId } from "easy/plugin-sdk/routing";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { TelegramGroupConfig } from "player-one/plugin-sdk/config-runtime";
+import { normalizeAccountId } from "player-one/plugin-sdk/routing";
 
 type TelegramGroups = Record<string, TelegramGroupConfig>;
 
@@ -12,7 +12,7 @@ export type TelegramGroupMigrationResult = {
   scopes: MigrationScope[];
 };
 
-function resolveAccountGroups(cfg: EasyConfig, accountId?: string | null): { groups?: TelegramGroups } {
+function resolveAccountGroups(cfg: PlayerOneConfig, accountId?: string | null): { groups?: TelegramGroups } {
   if (!accountId) {
     return {};
   }
@@ -52,7 +52,7 @@ export function migrateTelegramGroupsInPlace(
 }
 
 export function migrateTelegramGroupConfig(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   oldChatId: string;
   newChatId: string;

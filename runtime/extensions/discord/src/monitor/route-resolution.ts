@@ -1,11 +1,11 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   deriveLastRoutePolicy,
   resolveAgentRoute,
   type ResolvedAgentRoute,
   type RoutePeer,
-} from "easy/plugin-sdk/routing";
-import { resolveAgentIdFromSessionKey } from "easy/plugin-sdk/routing";
+} from "player-one/plugin-sdk/routing";
+import { resolveAgentIdFromSessionKey } from "player-one/plugin-sdk/routing";
 
 export function buildDiscordRoutePeer(params: {
   isDirectMessage: boolean;
@@ -20,7 +20,7 @@ export function buildDiscordRoutePeer(params: {
 }
 
 export function resolveDiscordConversationRoute(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   guildId?: string | null;
   memberRoleIds?: string[];
@@ -39,7 +39,7 @@ export function resolveDiscordConversationRoute(params: {
 }
 
 export function resolveDiscordBoundConversationRoute(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   guildId?: string | null;
   memberRoleIds?: string[];

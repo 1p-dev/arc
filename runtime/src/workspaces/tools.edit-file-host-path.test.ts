@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *
  * The 0.3.198 shakedown's 14.2: an ordinary typo in `old_string` answered
  * `old_string not found in 'notes.md' (resolved base:
- * /home/node/.openclaw/workspaces/projects/<uuid>)`. Its own `not_unique`
+ * /home/node/.1p/workspaces/projects/<uuid>)`. Its own `not_unique`
  * sibling names nothing but the relative path, so the tool leaked on one branch
  * and not the other. The 0.3.197 lane fixed the same class on the write path
  * (22832161c) and this branch was not in it.

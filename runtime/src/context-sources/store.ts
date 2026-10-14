@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { isInstanceFoldEndpoint } from "../knowledge/fold-instance-endpoints.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 
@@ -84,7 +84,7 @@ export type ManualFoldSourcePageInput = {
   query?: string;
   limit: number;
   offset: number;
-  /** When set, return only sources directly linked to this Easy project. */
+  /** When set, return only sources directly linked to this Player One project. */
   projectId?: string;
   /** Hide resource-derived identities even if stale data marked them as manual. */
   excludeSourceIds?: readonly string[];
@@ -269,7 +269,7 @@ function requireProject(db: DatabaseSync, projectId: string): void {
 }
 
 export function listFoldSources(): FoldSource[] {
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(
       `${selectFoldSourceSql()}
         ORDER BY name COLLATE NOCASE, id`,
@@ -279,7 +279,7 @@ export function listFoldSources(): FoldSource[] {
 }
 
 export function listManualFoldSources(): FoldSource[] {
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(
       `${selectFoldSourceSql("WHERE is_manual = 1")}
         ORDER BY name COLLATE NOCASE, id`,
@@ -309,7 +309,7 @@ export function listManualFoldSourcesPage(input: ManualFoldSourcePageInput): Man
     ...new Set(input.excludeSourceIds?.map((sourceId) => sourceId.trim()).filter(Boolean) ?? []),
   ];
 
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const join = projectId
     ? "JOIN project_fold_sources project_link ON project_link.source_id = source.id AND project_link.project_id = ?"
     : "";
@@ -369,19 +369,19 @@ export function listManualFoldSourcesPage(input: ManualFoldSourcePageInput): Man
 }
 
 export function getFoldSource(id: string): FoldSource | null {
-  const row = getEasyDb().prepare(selectFoldSourceSql("WHERE id = ?")).get(id) as FoldSourceRow | undefined;
+  const row = getPlayerOneDb().prepare(selectFoldSourceSql("WHERE id = ?")).get(id) as FoldSourceRow | undefined;
   return row ? rowToFoldSource(row) : null;
 }
 
 export function getManualFoldSource(id: string): FoldSource | null {
-  const row = getEasyDb().prepare(selectFoldSourceSql("WHERE id = ? AND is_manual = 1")).get(id) as
+  const row = getPlayerOneDb().prepare(selectFoldSourceSql("WHERE id = ? AND is_manual = 1")).get(id) as
     | FoldSourceRow
     | undefined;
   return row ? rowToFoldSource(row) : null;
 }
 
 export function findFoldSourceByIdentity(endpointUrl: string, foldProjectId: string): FoldSource | null {
-  const row = getEasyDb()
+  const row = getPlayerOneDb()
     .prepare(selectFoldSourceSql("WHERE endpoint_url = ? AND fold_project_id = ?"))
     .get(normalizeFoldEndpointUrl(endpointUrl), normalizeFoldProjectId(foldProjectId)) as FoldSourceRow | undefined;
   return row ? rowToFoldSource(row) : null;
@@ -398,7 +398,7 @@ export function upsertFoldSource(source: FoldSourceUpsert): void {
   }
   const identity = identityFromUpsert(source);
   const now = new Date().toISOString();
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO fold_sources
          (id, name, description, config_json, created_at, updated_at,
@@ -514,7 +514,7 @@ function linkManualSource(db: DatabaseSync, sourceId: string, input: ManualFoldS
 /**
  * Create a new opaque manual source or promote the row which already owns the
  * endpoint/project identity. Supplying a project link keeps promotion and the
- * direct edge in one easy.db transaction.
+ * direct edge in one 1p.db transaction.
  */
 export function createOrPromoteManualFoldSource(
   input: ManualFoldSourceInput,
@@ -530,7 +530,7 @@ export function createOrPromoteManualFoldSource(
   if (input.id !== undefined && !requestedId) {
     throw new Error("fold_source_id_required");
   }
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   let sourceId = "";
 
   db.exec("BEGIN IMMEDIATE");
@@ -604,7 +604,7 @@ export function updateManualFoldSource(sourceIdValue: string, input: Omit<Manual
   }
   const endpointUrl = normalizeFoldEndpointUrl(input.endpointUrl);
   const foldProjectId = requireDurableFoldProjectId(input.foldProjectId);
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const currentRow = requireManualSource(db, sourceId);
   const conflict = db
     .prepare("SELECT id FROM fold_sources WHERE endpoint_url = ? AND fold_project_id = ? AND id <> ?")
@@ -635,7 +635,7 @@ export function listFoldSourceProjectLinks(sourceIdValue: string): ProjectFoldSo
   if (!sourceId) {
     throw new Error("fold_source_id_required");
   }
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(
       `SELECT project_id, source_id, priority, created_at
          FROM project_fold_sources
@@ -660,7 +660,7 @@ export function demoteManualFoldSource(sourceIdValue: string): boolean {
   if (!sourceId) {
     throw new Error("fold_source_id_required");
   }
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   db.exec("BEGIN IMMEDIATE");
   try {
     const row = db.prepare("SELECT is_manual FROM fold_sources WHERE id = ?").get(sourceId) as
@@ -691,12 +691,12 @@ export function deleteManualFoldSource(sourceId: string): boolean {
 }
 
 export function deleteFoldSource(id: string): void {
-  getEasyDb().prepare("DELETE FROM fold_sources WHERE id = ?").run(id);
+  getPlayerOneDb().prepare("DELETE FROM fold_sources WHERE id = ?").run(id);
 }
 
 /** List the direct source edges stored for one project. */
 export function listProjectFoldSources(projectId: string): ProjectFoldSource[] {
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   requireProject(db, projectId);
   const rows = db
     .prepare(
@@ -714,7 +714,7 @@ export function addProjectFoldSource(projectId: string, sourceId: string, priori
   if (!Number.isSafeInteger(priority)) {
     throw new Error("invalid_project_fold_source_priority");
   }
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   db.exec("BEGIN IMMEDIATE");
   try {
     requireProject(db, projectId);
@@ -732,7 +732,7 @@ export function addProjectFoldSource(projectId: string, sourceId: string, priori
 }
 
 export function replaceProjectFoldSources(projectId: string, sourceIds: string[]): void {
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const uniqueSourceIds = [...new Set(sourceIds)];
   const listExisting = db.prepare("SELECT source_id, created_at FROM project_fold_sources WHERE project_id = ?");
   const remove = db.prepare("DELETE FROM project_fold_sources WHERE project_id = ?");
@@ -774,10 +774,10 @@ export function resolveProjectFoldSourceIds(projectId: string): string[] {
 }
 
 export function importLegacyFoldSourcesOnce(snapshot: LegacyFoldSourcesSnapshot): LegacyFoldSourcesImportResult {
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   db.exec("BEGIN IMMEDIATE");
   try {
-    const marker = db.prepare("SELECT value FROM easy_meta WHERE key = ?").get(LEGACY_IMPORT_MARKER) as
+    const marker = db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(LEGACY_IMPORT_MARKER) as
       | { value: string }
       | undefined;
     if (marker) {
@@ -877,7 +877,7 @@ export function importLegacyFoldSourcesOnce(snapshot: LegacyFoldSourcesSnapshot)
       projectSourceCount,
       skippedOrphanProjectSourceCount,
     };
-    db.prepare("INSERT INTO easy_meta (key, value) VALUES (?, ?)").run(
+    db.prepare("INSERT INTO player_one_meta (key, value) VALUES (?, ?)").run(
       LEGACY_IMPORT_MARKER,
       JSON.stringify({ completedAt: new Date().toISOString(), ...result }),
     );
@@ -906,8 +906,8 @@ export function repairLegacyOrphanFoldSourceImports(sourceIds: readonly string[]
     removedProjectSourceCount: 0,
     skippedModifiedSourceCount: 0,
   } satisfies LegacyFoldSourceOrphanRepairResult;
-  const db = getEasyDb();
-  const marker = db.prepare("SELECT value FROM easy_meta WHERE key = ?").get(LEGACY_IMPORT_MARKER) as
+  const db = getPlayerOneDb();
+  const marker = db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(LEGACY_IMPORT_MARKER) as
     | { value: string }
     | undefined;
   if (!marker) {
@@ -995,7 +995,7 @@ export function setFoldSourceAvailability(
   if (updates.length === 0) {
     return { changed: [] };
   }
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const read = db.prepare("SELECT availability, availability_reason FROM fold_sources WHERE id = ?");
   const writeState = db.prepare(
     `UPDATE fold_sources
@@ -1048,7 +1048,7 @@ export function removeStaleMissingFoldSources(
   protectedSourceIds: () => ReadonlySet<string> = () => new Set(),
 ): string[] {
   const cutoff = new Date(now.getTime() - windowMs).toISOString();
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const rows = db
     .prepare(
       `SELECT id FROM fold_sources
@@ -1076,7 +1076,7 @@ export function removeStaleMissingFoldSources(
 /** Every row currently `missing` that is safe to delete, for the
  *  operator-facing removal action. Same protection as the sweep's. */
 export function listMissingFoldSources(protectedSourceIds: ReadonlySet<string> = new Set()): FoldSource[] {
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(`${selectFoldSourceSql("WHERE availability = 'missing'")} ORDER BY name COLLATE NOCASE, id`)
     .all() as FoldSourceRow[];
   return rows.map(rowToFoldSource).filter((source) => !protectedSourceIds.has(source.id));

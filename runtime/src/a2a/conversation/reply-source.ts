@@ -35,7 +35,7 @@
  * A2A task (`docs/conversations.md`: replies, questions and task updates travel
  * through responses, streaming and task webhooks). This module is the half that
  * knows what the agent said; `transport/server-handler.ts` is the half that
- * puts it on the wire. They are separate because the transcript is Easy's own
+ * puts it on the wire. They are separate because the transcript is Player One's own
  * record and must not be read from inside the SDK edge, and because a reader of
  * "what did this chat's agent say" is worth exactly as much to a reconnect as
  * to a live stream.
@@ -64,7 +64,7 @@
  *
  * WHAT THIS IS, EXACTLY: THE CHAT'S TAIL SINCE A MARK, NOT THIS TASK'S REPLY.
  * Worth stating because the two are the same thing only while the chat has one
- * writer. A transcript row carries no run identity -- `openclawTurn` is stamped
+ * writer. A transcript row carries no run identity -- `playerOneTurn` is stamped
  * on an external user's message and nothing is stamped on an assistant row --
  * so there is no fact here that could tie a row to the task that is waiting for
  * it. What keeps the two equal is the other half of the same fix: a hosted
@@ -216,11 +216,11 @@ function parentId(entry: unknown): string | undefined {
 }
 
 /**
- * The provider Easy stamps on an assistant row that is not model output: a
+ * The provider Player One stamps on an assistant row that is not model output: a
  * delivery mirror or a gateway-injected notice, both written from outside the
  * run (`agents/pi-embedded-subscribe.handlers.messages.ts` reads the same pair).
  */
-const EASY_TRANSCRIPT_ONLY_PROVIDER = "openclaw";
+const PLAYER_ONE_TRANSCRIPT_ONLY_PROVIDER = "openclaw";
 
 /**
  * Did the chat's own run write this row, so that it stays on the branch the run
@@ -240,12 +240,12 @@ function isRunRow(entry: unknown, localSessionKey: string): boolean {
   if (!message || typeof message !== "object") {
     return false;
   }
-  const row = message as { role?: unknown; provider?: unknown; openclawSystem?: unknown };
-  if (row.openclawSystem !== undefined) {
+  const row = message as { role?: unknown; provider?: unknown; playerOneSystem?: unknown };
+  if (row.playerOneSystem !== undefined) {
     return false;
   }
   if (row.role === "assistant") {
-    return row.provider !== EASY_TRANSCRIPT_ONLY_PROVIDER;
+    return row.provider !== PLAYER_ONE_TRANSCRIPT_ONLY_PROVIDER;
   }
   if (row.role === "toolResult") {
     return true;

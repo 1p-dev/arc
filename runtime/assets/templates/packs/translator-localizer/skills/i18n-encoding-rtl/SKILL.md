@@ -2,7 +2,7 @@
 name: i18n-encoding-rtl
 parent: localization-core
 description: "The engineering layer of localization — UTF-8/Unicode normalization, RTL/bidi (UAX #9 isolates), ICU MessageFormat plurals/gender, string expansion budgets, and pseudolocalization. Load when the bug is in the bytes, the direction, or the placeholder, not the prose."
-metadata: {"easy": {"emoji": "🔤", "always": false}}
+metadata: {"player-one": {"emoji": "🔤", "always": false}}
 disable-model-invocation: true
 ---
 

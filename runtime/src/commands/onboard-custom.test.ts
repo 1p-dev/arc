@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CONTEXT_WINDOW_HARD_MIN_TOKENS } from "../agents/context-window-guard.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "../agents/ollama-defaults.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { defaultRuntime } from "../runtime.js";
 import { applyCustomApiConfig, parseNonInteractiveCustomApiFlags, promptCustomApiConfig } from "./onboard-custom.js";
 
@@ -71,7 +71,7 @@ function expectOpenAiCompatResult(params: {
 
 function buildCustomProviderConfig(contextWindow?: number) {
   if (contextWindow === undefined) {
-    return {} as EasyConfig;
+    return {} as PlayerOneConfig;
   }
   return {
     models: {
@@ -93,7 +93,7 @@ function buildCustomProviderConfig(contextWindow?: number) {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 function applyCustomModelConfigWithContextWindow(contextWindow?: number) {
@@ -361,7 +361,7 @@ describe("promptCustomApiConfig", () => {
         providers: {
           filemain: {
             source: "file",
-            path: "/tmp/openclaw-missing-provider.json",
+            path: "/tmp/player-one-missing-provider.json",
             mode: "json",
           },
         },
@@ -574,7 +574,7 @@ describe("applyCustomApiConfig", () => {
             },
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       baseUrl: "https://llm.example.com/v1",
       modelId: "foo-large",
       compatibility: "openai",
@@ -602,7 +602,7 @@ describe("applyCustomApiConfig", () => {
             },
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       baseUrl: "https://my-resource.openai.azure.com",
       modelId: "o3-mini",
       compatibility: "openai",

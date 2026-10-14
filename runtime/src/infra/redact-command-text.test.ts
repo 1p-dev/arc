@@ -13,14 +13,14 @@ import {
 const LINE_KEY = "ek_live_9f31c4a7b2e84d5f8c1a6b3d";
 const WEBHOOK_SECRET = "wh_s3cr3t_value_that_must_never_appear_at_all";
 const SK_TOKEN = "sk-abcdefgh1234ijkl";
-const INCIDENT_COMMAND = `printf '%s' '${WEBHOOK_SECRET}' | /usr/local/bin/easy-vault import --name line-webhook`;
+const INCIDENT_COMMAND = `printf '%s' '${WEBHOOK_SECRET}' | /usr/local/bin/player-one-vault import --name line-webhook`;
 
 describe("redactCommandText", () => {
   it("removes a quoted secret and keeps the shape of the command", () => {
     const { text } = redactCommandText(INCIDENT_COMMAND);
     expect(text).not.toContain(WEBHOOK_SECRET);
     expect(text).toBe(
-      `printf '%s' '<redacted ${WEBHOOK_SECRET.length} chars>' | /usr/local/bin/easy-vault import --name line-webhook`,
+      `printf '%s' '<redacted ${WEBHOOK_SECRET.length} chars>' | /usr/local/bin/player-one-vault import --name line-webhook`,
     );
   });
 
@@ -35,7 +35,7 @@ describe("redactCommandText", () => {
   });
 
   it("masks a token shape that is not quoted", () => {
-    const { text } = redactCommandText(`easy-vault import --value ${LINE_KEY}`);
+    const { text } = redactCommandText(`player-one-vault import --value ${LINE_KEY}`);
     expect(text).not.toContain(LINE_KEY);
     expect(text).toContain("ek_liv");
     expect(text).toContain("…");
@@ -97,7 +97,7 @@ describe("redactCommandText", () => {
     const { text } = redactCommandText(`sh -lc "${INCIDENT_COMMAND}"`);
     expect(text).not.toContain(WEBHOOK_SECRET);
     expect(text).toBe(
-      `sh -lc "printf '%s' '<redacted ${WEBHOOK_SECRET.length} chars>' | /usr/local/bin/easy-vault import --name line-webhook"`,
+      `sh -lc "printf '%s' '<redacted ${WEBHOOK_SECRET.length} chars>' | /usr/local/bin/player-one-vault import --name line-webhook"`,
     );
   });
 
@@ -152,7 +152,7 @@ describe("redactCommandText", () => {
 
   it("keeps a Vault reference legible wherever it is quoted", () => {
     const ref = "vault:{01234567-89ab-cdef-0123-456789abcdef}";
-    expect(redactCommandText(`easy-vault use '${ref}'`).text).toBe(`easy-vault use '${ref}'`);
+    expect(redactCommandText(`player-one-vault use '${ref}'`).text).toBe(`player-one-vault use '${ref}'`);
   });
 });
 
@@ -179,7 +179,7 @@ describe("formatRedactedCommand", () => {
 });
 
 describe("maskSecretShapes", () => {
-  it("masks the Easy prefixes that #682 leaked", () => {
+  it("masks the Player One prefixes that #682 leaked", () => {
     for (const token of [LINE_KEY, "uat_9f31c4a7b2e84d5f8c1a6b3d", "fold_9f31c4a7b2e84d5f8c1a6b3d"]) {
       const masked = maskSecretShapes(`value ${token} end`);
       expect(masked, token).not.toContain(token);
@@ -195,7 +195,7 @@ describe("maskSecretShapes", () => {
   it("leaves a Vault reference legible, because a reference is not a secret", () => {
     const ref = "vault:{01234567-89ab-cdef-0123-456789abcdef}";
     expect(maskSecretShapes(`{"ref":"${ref}"}`)).toContain(ref);
-    expect(maskSecretShapes(`EASY_API_KEY=${ref}`)).toContain(ref);
+    expect(maskSecretShapes(`PLAYER_ONE_API_KEY=${ref}`)).toContain(ref);
   });
 
   it("agrees with the Vault module about what a reference looks like", () => {

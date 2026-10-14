@@ -3,7 +3,7 @@ import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { isSamePath, relativeWithin } from "../canon/paths.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import {
   emitWorkspaceDeleted,
   emitWorkspaceFilesUpdated,

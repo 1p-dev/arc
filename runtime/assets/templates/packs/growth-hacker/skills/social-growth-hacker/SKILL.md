@@ -2,7 +2,7 @@
 name: social-growth-hacker
 parent: growth-core
 description: "Viral and social acquisition done right: the loop math, the share-rate reality of 2026 feeds, referral timing, and the collaboration mechanics that actually compound."
-metadata: {"easy": {"emoji": "🚀", "always": false}}
+metadata: {"player-one": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

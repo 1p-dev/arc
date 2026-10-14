@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { DEV_FAKE_CHANNEL_GATE_REASON } from "../dev-fake/gate.js";
 import { normalizePluginsConfig, resolveEffectiveEnableState, resolveEnableState } from "./config-state.js";
 
@@ -179,7 +179,7 @@ describe("resolveEffectiveEnableState", () => {
     // must still bring the bundled channel online without a pod restart.
     const state = resolveBundledTelegramState({
       enabled: true,
-      allow: ["easy-models", "email", "team-orchestration", "whatsapp"],
+      allow: ["player-one-models", "email", "team-orchestration", "whatsapp"],
     });
     expect(state).toEqual({ enabled: true });
   });
@@ -190,7 +190,7 @@ describe("resolveEffectiveEnableState", () => {
       origin: "config",
       config: normalizePluginsConfig({
         enabled: true,
-        allow: ["easy-models"],
+        allow: ["player-one-models"],
       }),
       rootConfig: {
         channels: {
@@ -206,7 +206,7 @@ describe("resolveEffectiveEnableState", () => {
   it("keeps denylist authoritative for a bundled channel even when channel-enabled", () => {
     const state = resolveBundledTelegramState({
       enabled: true,
-      allow: ["easy-models"],
+      allow: ["player-one-models"],
       deny: ["telegram"],
     });
     expect(state).toEqual({ enabled: false, reason: "blocked by denylist" });
@@ -260,7 +260,7 @@ describe("resolveEffectiveEnableState for the bundled email channel", () => {
     expect(
       resolveBundledEmailState({
         enabled: true,
-        allow: ["easy-models", "email", "team-orchestration", "whatsapp"],
+        allow: ["player-one-models", "email", "team-orchestration", "whatsapp"],
       }),
     ).toEqual({ enabled: false, reason: "bundled (disabled by default)" });
   });
@@ -270,7 +270,7 @@ describe("resolveEffectiveEnableState for the bundled email channel", () => {
       resolveBundledEmailState(
         {
           enabled: true,
-          allow: ["easy-models", "email", "team-orchestration", "whatsapp"],
+          allow: ["player-one-models", "email", "team-orchestration", "whatsapp"],
         },
         true,
       ),
@@ -305,7 +305,7 @@ describe("resolveEffectiveEnableState for the bundled email channel", () => {
       resolveBundledEmailState(
         {
           enabled: true,
-          allow: ["easy-models", "team-orchestration"],
+          allow: ["player-one-models", "team-orchestration"],
         },
         true,
       ),
@@ -317,7 +317,7 @@ describe("resolveEffectiveEnableState for the bundled email channel", () => {
       resolveBundledEmailState(
         {
           enabled: true,
-          allow: ["easy-models", "email", "team-orchestration"],
+          allow: ["player-one-models", "email", "team-orchestration"],
           entries: { email: { enabled: false } },
         },
         true,
@@ -330,7 +330,7 @@ describe("resolveEffectiveEnableState for the bundled email channel", () => {
       resolveBundledEmailState(
         {
           enabled: true,
-          allow: ["easy-models", "email", "team-orchestration"],
+          allow: ["player-one-models", "email", "team-orchestration"],
           entries: { email: { enabled: true } },
           deny: ["email"],
         },
@@ -433,7 +433,7 @@ describe("resolveEffectiveEnableState for a bundled extension every instance run
   // mai, 2026-09-23: plugins.allow listed five plugins and not `mcp`, so the
   // coding-harness channel never loaded and `send` on channel mcp answered
   // "unsupported channel: mcp".
-  const maiAllowlist = ["acpx", "easy-models", "email", "voice-call", "nostr"];
+  const maiAllowlist = ["acpx", "player-one-models", "email", "voice-call", "nostr"];
   const resolveMcp = (
     config: Parameters<typeof normalizePluginsConfig>[0],
     origin: Parameters<typeof resolveEffectiveEnableState>[0]["origin"] = "bundled",
@@ -482,7 +482,7 @@ describe("resolveEffectiveEnableState for a bundled extension every instance run
 describe("resolveEffectiveEnableState for the dev fake channel (a development fixture)", () => {
   // The same allowlist as mai's above: `dev-fake-channel` is not on it, and on
   // a development box the dev-fake gate alone must load it.
-  const maiAllowlist = ["acpx", "easy-models", "email", "voice-call", "nostr"];
+  const maiAllowlist = ["acpx", "player-one-models", "email", "voice-call", "nostr"];
   const resolveFakeChannel = (
     config: Parameters<typeof normalizePluginsConfig>[0],
     origin: Parameters<typeof resolveEffectiveEnableState>[0]["origin"] = "bundled",
@@ -494,7 +494,7 @@ describe("resolveEffectiveEnableState for the dev fake channel (a development fi
       rootConfig: { channels: { "dev-fake-channel": { enabled: true } } } as never,
     });
   const devBox = () => {
-    vi.stubEnv("EASY_DEV_FAKE_PROVIDER", "1");
+    vi.stubEnv("PLAYER_ONE_DEV_FAKE_PROVIDER", "1");
     vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
   };
 
@@ -503,7 +503,7 @@ describe("resolveEffectiveEnableState for the dev fake channel (a development fi
   });
 
   it("stays out wherever the gate is shut, whatever the plugin settings say", () => {
-    vi.stubEnv("EASY_DEV_FAKE_PROVIDER", "");
+    vi.stubEnv("PLAYER_ONE_DEV_FAKE_PROVIDER", "");
     vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
     const shut = { enabled: false, reason: DEV_FAKE_CHANNEL_GATE_REASON };
     expect(resolveFakeChannel({})).toEqual(shut);
@@ -513,7 +513,7 @@ describe("resolveEffectiveEnableState for the dev fake channel (a development fi
   });
 
   it("stays out of a Kubernetes pod even with the dev-fake variable set, as on a tenant that wrote it into env.vars", () => {
-    vi.stubEnv("EASY_DEV_FAKE_PROVIDER", "1");
+    vi.stubEnv("PLAYER_ONE_DEV_FAKE_PROVIDER", "1");
     vi.stubEnv("KUBERNETES_SERVICE_HOST", "10.96.0.1");
     expect(resolveFakeChannel({ enabled: true, allow: ["dev-fake-channel"] })).toEqual({
       enabled: false,
@@ -553,7 +553,7 @@ describe("resolveEffectiveEnableState for a bundled web-search plugin", () => {
 
   function resolveSearchPlugin(
     id: string,
-    rootConfig: EasyConfig,
+    rootConfig: PlayerOneConfig,
     env: NodeJS.ProcessEnv = {},
     origin: Parameters<typeof resolveEffectiveEnableState>[0]["origin"] = "bundled",
   ) {
@@ -567,14 +567,14 @@ describe("resolveEffectiveEnableState for a bundled web-search plugin", () => {
   }
 
   it("is enabled by a key shared through the Vault, the shape mai's Brave entry had", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: { entries: { brave: { config: { webSearch: { apiKey: vaultRef } } } } },
     };
     expect(resolveSearchPlugin("brave", config)).toEqual(enabledByKey);
   });
 
   it("is enabled by a key written in its own config", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: { entries: { tavily: { config: { webSearch: { apiKey: "tvly-key" } } } } }, // pragma: allowlist secret
     };
     expect(resolveSearchPlugin("tavily", config)).toEqual(enabledByKey);
@@ -592,23 +592,23 @@ describe("resolveEffectiveEnableState for a bundled web-search plugin", () => {
   });
 
   it("is enabled by tools.web.search.<provider>.apiKey, and Brave also by the shared tools.web.search.apiKey", () => {
-    const scoped = (provider: string): EasyConfig => ({
+    const scoped = (provider: string): PlayerOneConfig => ({
       tools: { web: { search: { [provider]: { apiKey: "scoped-key" } } } }, // pragma: allowlist secret
     });
     expect(resolveSearchPlugin("perplexity", scoped("perplexity"))).toEqual(enabledByKey);
     expect(resolveSearchPlugin("firecrawl", scoped("firecrawl"))).toEqual(enabledByKey);
     expect(resolveSearchPlugin("brave", scoped("brave"))).toEqual(enabledByKey);
-    const shared: EasyConfig = { tools: { web: { search: { apiKey: vaultRef } } } };
+    const shared: PlayerOneConfig = { tools: { web: { search: { apiKey: vaultRef } } } };
     expect(resolveSearchPlugin("brave", shared)).toEqual(enabledByKey);
   });
 
   it("stays disabled by default with no key, a blank key, or another provider's key", () => {
-    const configOnly: EasyConfig = {
+    const configOnly: PlayerOneConfig = {
       plugins: { entries: { brave: { config: { webSearch: { mode: "llm-context" } } } } },
     };
     expect(resolveSearchPlugin("brave", configOnly)).toEqual(disabledByDefault);
     expect(resolveSearchPlugin("brave", {}, { BRAVE_API_KEY: "   " })).toEqual(disabledByDefault);
-    const blank: EasyConfig = {
+    const blank: PlayerOneConfig = {
       plugins: { entries: { brave: { config: { webSearch: { apiKey: "  " } } } } },
       tools: { web: { search: { apiKey: "" } } },
     };
@@ -631,7 +631,7 @@ describe("resolveEffectiveEnableState for a bundled web-search plugin", () => {
   });
 
   it("keeps the denylist authoritative over a key", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: { deny: ["brave"], entries: { brave: { config: { webSearch: { apiKey: vaultRef } } } } },
     };
     expect(resolveSearchPlugin("brave", config, { BRAVE_API_KEY: "BSA-key" })).toEqual({
@@ -641,7 +641,7 @@ describe("resolveEffectiveEnableState for a bundled web-search plugin", () => {
   });
 
   it("keeps entries.<id>.enabled=false authoritative over a key", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: { entries: { brave: { enabled: false, config: { webSearch: { apiKey: vaultRef } } } } },
     };
     expect(resolveSearchPlugin("brave", config, { BRAVE_API_KEY: "BSA-key" })).toEqual({
@@ -670,7 +670,7 @@ describe("resolveEffectiveEnableState for a bundled web-search plugin", () => {
   });
 
   it("leaves an explicitly enabled plugin as it was, with no key reason", () => {
-    const config: EasyConfig = { plugins: { entries: { brave: { enabled: true } } } };
+    const config: PlayerOneConfig = { plugins: { entries: { brave: { enabled: true } } } };
     expect(resolveSearchPlugin("brave", config, { BRAVE_API_KEY: "BSA-key" })).toEqual({ enabled: true });
   });
 });

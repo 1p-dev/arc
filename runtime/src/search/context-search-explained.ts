@@ -32,7 +32,7 @@ const MAX_SESSIONS = 2000;
 type Told = { compactionCount: number; keys: Set<string> };
 
 const store = resolveGlobalSingleton<Map<string, Told>>(
-  Symbol.for("easy.search.context-search-explained"),
+  Symbol.for("player-one.search.context-search-explained"),
   () => new Map(),
 );
 

@@ -15,7 +15,7 @@ import {
   resolveAuthProfileStoreIdentity,
   withAuthProfileStoreLock,
 } from "../../runtime/src/agents/auth-profiles/store.js";
-import type { EasyConfig } from "../../runtime/src/config/config.js";
+import type { PlayerOneConfig } from "../../runtime/src/config/config.js";
 import {
   discoverAuthProfileStorePaths,
   migrateAuthProfilesToSingleStore,
@@ -23,13 +23,13 @@ import {
 
 const previousEnvironment = {
   home: process.env.HOME,
-  easyHome: process.env.EASY_HOME,
-  singleStore: process.env.EASY_AUTH_SINGLE_STORE,
-  stateDir: process.env.EASY_STATE_DIR,
+  playerOneHome: process.env.PLAYER_ONE_HOME,
+  singleStore: process.env.PLAYER_ONE_AUTH_SINGLE_STORE,
+  stateDir: process.env.PLAYER_ONE_STATE_DIR,
 };
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
-function discover(config: EasyConfig = {}): string[] {
+function discover(config: PlayerOneConfig = {}): string[] {
   return discoverAuthProfileStorePaths({
     loadConfig: () => config,
     resolveAgentDir,
@@ -46,14 +46,14 @@ describe("auth profile centralisation locking", () => {
     stateDir = path.join(root, "z-state");
     homeDir = path.join(root, "a-home");
     process.env.HOME = homeDir;
-    process.env.EASY_HOME = homeDir;
-    process.env.EASY_STATE_DIR = stateDir;
-    process.env.EASY_AUTH_SINGLE_STORE = "0";
+    process.env.PLAYER_ONE_HOME = homeDir;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    process.env.EASY_AUTH_SINGLE_STORE = "0";
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
     recheckAuthSingleStoreEnabled();
     fs.rmSync(root, { recursive: true, force: true });
   });
@@ -63,11 +63,11 @@ describe("auth profile centralisation locking", () => {
       const envKey =
         key === "home"
           ? "HOME"
-          : key === "easyHome"
-            ? "EASY_HOME"
+          : key === "playerOneHome"
+            ? "PLAYER_ONE_HOME"
             : key === "singleStore"
-              ? "EASY_AUTH_SINGLE_STORE"
-              : "EASY_STATE_DIR";
+              ? "PLAYER_ONE_AUTH_SINGLE_STORE"
+              : "PLAYER_ONE_STATE_DIR";
       if (value === undefined) {
         delete process.env[envKey];
       } else {
@@ -130,13 +130,13 @@ describe("auth profile centralisation locking", () => {
     });
     await writerEntered;
 
-    // The barren home resolves the Easy config home, so the single-store
-    // canonical lands under ~/.easy (fresh-install default, amended 1.1
+    // The barren home resolves the Player One config home, so the single-store
+    // canonical lands under ~/.1p (fresh-install default, amended 1.1
     // ruling, 03652c89d). The seeded-home cases below keep pinning that an
-    // existing ~/.openclaw wins.
+    // existing ~/.1p wins.
     const canonicalPath = path.join(
       homeDir,
-      ".easy",
+      ".1p",
       "agents",
       "default",
       "agent",
@@ -185,16 +185,16 @@ describe("auth profile centralisation locking", () => {
   });
 
   it("relocks the canonical identity when migration changes a waiting writer's source", async () => {
-    process.env.EASY_AUTH_SINGLE_STORE = "1";
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "1";
     const sourceDir = path.join(stateDir, "agents", "main", "agent");
     const sourcePath = path.join(sourceDir, "auth-profiles.json");
-    // Barren home: the canonical resolves under ~/.easy (fresh-install
+    // Barren home: the canonical resolves under ~/.1p (fresh-install
     // default, 03652c89d). The competing lock below must contend for THIS
     // path, or the relock proof degenerates into locking a name nobody
     // canonicalises to any more.
     const canonicalPath = path.join(
       homeDir,
-      ".easy",
+      ".1p",
       "agents",
       "default",
       "agent",
@@ -304,14 +304,14 @@ describe("auth profile centralisation locking", () => {
     );
     const configTopSource = path.join(
       homeDir,
-      ".openclaw",
+      ".1p",
       "agents",
       "home-top",
       "auth-profiles.json",
     );
     const configNestedSource = path.join(
       homeDir,
-      ".openclaw",
+      ".1p",
       "agents",
       "home-nested",
       "agent",
@@ -354,7 +354,7 @@ describe("auth profile centralisation locking", () => {
     expect(result).toEqual({ status: "complete" });
     const canonicalPath = path.join(
       homeDir,
-      ".openclaw",
+      ".1p",
       "agents",
       "default",
       "agent",
@@ -375,7 +375,7 @@ describe("auth profile centralisation locking", () => {
     const externalPath = path.join(externalDir, "auth-profiles.json");
     const canonicalPath = path.join(
       homeDir,
-      ".openclaw",
+      ".1p",
       "agents",
       "default",
       "agent",
@@ -453,7 +453,7 @@ describe("auth profile centralisation locking", () => {
   });
 
   it("keeps the gateway deferred until the locked migration converges its state path", async () => {
-    process.env.EASY_AUTH_SINGLE_STORE = "1";
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "1";
     const sourcePath = path.join(stateDir, "agents", "main", "agent", "auth-profiles.json");
     fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
     fs.writeFileSync(

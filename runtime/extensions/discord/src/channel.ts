@@ -3,24 +3,24 @@ import {
   buildLegacyDmAccountAllowlistAdapter,
   createAccountScopedAllowlistNameResolver,
   createNestedAllowlistOverrideResolver,
-} from "easy/plugin-sdk/allowlist-config-edit";
-import { createScopedDmSecurityResolver } from "easy/plugin-sdk/channel-config-helpers";
-import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
-import { createOpenProviderConfiguredRouteWarningCollector } from "easy/plugin-sdk/channel-policy";
-import { createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
-import { resolveTargetsWithOptionalToken } from "easy/plugin-sdk/channel-targets";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import { createChannelDirectoryAdapter, createRuntimeDirectoryLiveAdapter } from "easy/plugin-sdk/directory-runtime";
-import { createRuntimeOutboundDelegates, resolveOutboundSendDep } from "easy/plugin-sdk/infra-runtime";
-import { sendTextMediaPayload } from "easy/plugin-sdk/reply-payload";
+} from "player-one/plugin-sdk/allowlist-config-edit";
+import { createScopedDmSecurityResolver } from "player-one/plugin-sdk/channel-config-helpers";
+import { createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
+import { createOpenProviderConfiguredRouteWarningCollector } from "player-one/plugin-sdk/channel-policy";
+import { createAttachedChannelResultAdapter } from "player-one/plugin-sdk/channel-send-result";
+import { resolveTargetsWithOptionalToken } from "player-one/plugin-sdk/channel-targets";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { createChannelDirectoryAdapter, createRuntimeDirectoryLiveAdapter } from "player-one/plugin-sdk/directory-runtime";
+import { createRuntimeOutboundDelegates, resolveOutboundSendDep } from "player-one/plugin-sdk/infra-runtime";
+import { sendTextMediaPayload } from "player-one/plugin-sdk/reply-payload";
 import {
   buildOutboundBaseSessionKey,
   normalizeMessageChannel,
   normalizeOutboundThreadId,
   resolveThreadSessionKeys,
   type RoutePeer,
-} from "easy/plugin-sdk/routing";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/routing";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
 import { listDiscordAccountIds, resolveDiscordAccount, type ResolvedDiscordAccount } from "./accounts.js";
 import { auditDiscordChannelPermissions, collectDiscordAuditChannelIds } from "./audit.js";
 import { listDiscordDirectoryGroupsFromConfig, listDiscordDirectoryPeersFromConfig } from "./directory-config.js";
@@ -43,7 +43,7 @@ import {
   PAIRING_APPROVED_MESSAGE,
   projectCredentialSnapshotFields,
   resolveConfiguredFromCredentialStatuses,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "./runtime-api.js";
 import { getDiscordRuntime } from "./runtime.js";
 import { fetchChannelPermissionsDiscord } from "./send.js";
@@ -105,7 +105,7 @@ const discordMessageActions: ChannelMessageActionAdapter = {
 function buildDiscordCrossContextComponents(params: {
   originLabel: string;
   message: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }) {
   const trimmed = params.message.trim();
@@ -118,7 +118,7 @@ function buildDiscordCrossContextComponents(params: {
   return [new DiscordUiContainer({ cfg: params.cfg, accountId: params.accountId, components })];
 }
 
-function hasDiscordExecApprovalDmRoute(cfg: EasyConfig): boolean {
+function hasDiscordExecApprovalDmRoute(cfg: PlayerOneConfig): boolean {
   return listDiscordAccountIds(cfg).some((accountId) => {
     const execApprovals = resolveDiscordAccount({ cfg, accountId }).config.execApprovals;
     if (!execApprovals?.enabled || (execApprovals.approvers?.length ?? 0) === 0) {
@@ -203,7 +203,7 @@ function parseDiscordExplicitTarget(raw: string) {
 }
 
 function buildDiscordBaseSessionKey(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   accountId?: string | null;
   peer: RoutePeer;
@@ -234,7 +234,7 @@ function resolveDiscordOutboundTargetKindHint(params: {
 }
 
 function resolveDiscordOutboundSessionRoute(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   accountId?: string | null;
   target: string;
@@ -342,7 +342,7 @@ export const discordPlugin: ChannelPlugin<ResolvedDiscordAccount, DiscordProbe> 
     agentPrompt: {
       messageToolHints: () => [
         "- Discord components: set `components` when sending messages to include buttons, selects, or v2 containers.",
-        "- Forms: add `components.modal` (title, fields). OpenClaw adds a trigger button and routes submissions as new messages.",
+        "- Forms: add `components.modal` (title, fields). Player One adds a trigger button and routes submissions as new messages.",
       ],
     },
     messaging: {

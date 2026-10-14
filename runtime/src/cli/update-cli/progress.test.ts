@@ -10,7 +10,7 @@ function makeResult(stepName: string, stderrTail: string, mode: UpdateRunResult[
     steps: [
       {
         name: stepName,
-        command: "npm i -g openclaw@latest",
+        command: "npm i -g player-one@latest",
         cwd: "/tmp",
         durationMs: 1,
         exitCode: 1,

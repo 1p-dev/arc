@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   __testing,
   isAnthropicProviderFamily,
@@ -208,7 +208,7 @@ describe("resolveProviderCapabilities", () => {
   // The operator's switch: `models.thinkingReplayByProvider.<id>` overrides
   // the code default for that provider and no other.
   it("flips the strip for the configured provider only", () => {
-    const config = { models: { thinkingReplayByProvider: { anthropic: true } } } as EasyConfig;
+    const config = { models: { thinkingReplayByProvider: { anthropic: true } } } as PlayerOneConfig;
 
     expect(shouldDropThinkingBlocksForModel({ provider: "anthropic", modelId: "claude-test", config })).toBe(false);
     for (const provider of ["anthropic-vertex", "amazon-bedrock", "github-copilot"]) {
@@ -220,7 +220,7 @@ describe("resolveProviderCapabilities", () => {
   });
 
   it("lets the config turn a provider's replay off as well as on", () => {
-    const config = { models: { thinkingReplayByProvider: { "workspace-claude-replay": false } } } as EasyConfig;
+    const config = { models: { thinkingReplayByProvider: { "workspace-claude-replay": false } } } as PlayerOneConfig;
     const provider = "workspace-claude-replay";
 
     expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test", config })).toBe(true);
@@ -228,7 +228,7 @@ describe("resolveProviderCapabilities", () => {
 
   it("consults the plugin lookup only for providers unknown to the gateway", () => {
     const config = { plugins: { enabled: true } };
-    const env = { EASY_HOME: "/tmp/openclaw-home" } as NodeJS.ProcessEnv;
+    const env = { PLAYER_ONE_HOME: "/tmp/player-one-home" } as NodeJS.ProcessEnv;
 
     const resolved = resolveProviderCapabilities("workspace-fake", {
       config,

@@ -4,9 +4,9 @@ import { MCP_BUDGET } from "../budget.js";
 import { defineMcpTool, type McpToolDefinition } from "../tool-definition.js";
 
 /**
- * Lane 4 of planning/easy-mcp/README.md, "Easy to the harness": the inbox.
+ * Lane 4 of planning/player-one-mcp/README.md, "Easy to the harness": the inbox.
  *
- * Easy's agents leave work for a harness by messaging it (the `message` tool,
+ * Player One's agents leave work for a harness by messaging it (the `message` tool,
  * channel `mcp`, target the harness's key id), and answer in the chats it
  * started. `inbox` reads what they said since the cursor, through `inbox.read`,
  * which takes the harness from its key, never from an argument. It returns at
@@ -24,7 +24,7 @@ type InboxReadPayload = {
 const inbox = defineMcpTool({
   name: "inbox",
   description:
-    "Read what Easy's agents have said to you: messages they sent you, and replies in chats you started. " +
+    "Read what Player One's agents have said to you: messages they sent you, and replies in chats you started. " +
     "Without `after`, what is waiting (what others said since you last spoke in each chat); with `after` " +
     "(the cursor a previous inbox returned), only what is new. Each row names its chat and agent; answer with " +
     "chat_send into that chat. Returns at once; call it again when you want to check.",
@@ -79,5 +79,5 @@ const inbox = defineMcpTool({
   },
 });
 
-/** Owned by lane 4 (Easy to the harness) of planning/easy-mcp/README.md: inbox. */
+/** Owned by lane 4 (Easy to the harness) of planning/player-one-mcp/README.md: inbox. */
 export const INBOX_TOOLS: readonly McpToolDefinition[] = [inbox];

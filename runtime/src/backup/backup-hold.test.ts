@@ -27,7 +27,7 @@ vi.mock("../flowdown/store/trigger-registry.js", async (importOriginal) => ({
 }));
 
 const { closeOrchestrationDb, getOrchestrationDb, setOrchestrationDbPathForTests } =
-  await import("../easy-db/orchestration-store.js");
+  await import("../player-one-db/orchestration-store.js");
 const { restoreFlowTriggerStates } = await import("./apply-flows.js");
 const { scheduledTaskApplier } = await import("./apply-knowledge.js");
 const { flowArchiveSegment } = await import("./pack.js");
@@ -198,7 +198,7 @@ describe("A2A rows in the staging", () => {
       configKeys: [],
       files: [],
       databases: [],
-      rows: [{ database: "easy.db", table: "a2a_peers", rowCount: 2 }],
+      rows: [{ database: "1p.db", table: "a2a_peers", rowCount: 2 }],
       vault: null,
       omitted: { vaultItems: [], secretStores: [] },
       unclassified: [],
@@ -264,9 +264,9 @@ describe("secret providers that run a program", () => {
 describe("a Workspace's own plugins", () => {
   it("are kept aside from the Workspace's files until Go live, and listed", () => {
     const filesDir = join(tmp, "staging/workspaces/ws-1/files");
-    mkdirSync(join(filesDir, ".openclaw/extensions/acme/lib"), { recursive: true });
-    writeFileSync(join(filesDir, ".openclaw/extensions/acme/lib/index.js"), "code\n");
-    writeFileSync(join(filesDir, ".openclaw/extensions/loose.js"), "code\n");
+    mkdirSync(join(filesDir, ".1p/extensions/acme/lib"), { recursive: true });
+    writeFileSync(join(filesDir, ".1p/extensions/acme/lib/index.js"), "code\n");
+    writeFileSync(join(filesDir, ".1p/extensions/loose.js"), "code\n");
     writeFileSync(join(filesDir, "notes.md"), "notes\n");
     const home = join(tmp, "home");
     mkdirSync(home);
@@ -275,7 +275,7 @@ describe("a Workspace's own plugins", () => {
       { kind: "installedCode", store: "plugins", name: "loose.js", workspaceId: "ws-1" },
     ]);
     // Gone from what the Workspace applier merges; the rest of its files stay.
-    expect(existsSync(join(filesDir, ".openclaw/extensions"))).toBe(false);
+    expect(existsSync(join(filesDir, ".1p/extensions"))).toBe(false);
     expect(existsSync(join(filesDir, "notes.md"))).toBe(true);
     expect(readFileSync(join(home, heldWorkspacePluginDir("imp1", "ws-1", "acme"), "lib/index.js"), "utf-8")).toBe(
       "code\n",
@@ -285,15 +285,15 @@ describe("a Workspace's own plugins", () => {
 
   it("are kept aside by the Workspace applier under a full restore, and a failed apply removes the kept copy", async () => {
     const { workspaceApplier } = await import("./apply-entities.js");
-    const { resolveEasyConfigHome } = await import("../canon/paths.js");
-    const saved = { EASY_STATE_DIR: process.env.EASY_STATE_DIR, EASY_HOME: process.env.EASY_HOME };
-    process.env.EASY_STATE_DIR = join(tmp, "state");
-    process.env.EASY_HOME = join(tmp, "home");
+    const { resolvePlayerOneConfigHome } = await import("../canon/paths.js");
+    const saved = { PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR, PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME };
+    process.env.PLAYER_ONE_STATE_DIR = join(tmp, "state");
+    process.env.PLAYER_ONE_HOME = join(tmp, "home");
     try {
       const stagingDir = join(tmp, "import");
       const files = join(stagingDir, "workspaces/ws-1/files");
-      mkdirSync(join(files, ".openclaw/extensions/acme"), { recursive: true });
-      writeFileSync(join(files, ".openclaw/extensions/acme/index.js"), "code\n");
+      mkdirSync(join(files, ".1p/extensions/acme"), { recursive: true });
+      writeFileSync(join(files, ".1p/extensions/acme/index.js"), "code\n");
       writeFileSync(join(files, "notes.md"), "notes\n");
       writeFileSync(
         join(stagingDir, "workspaces/ws-1/metadata.json"),
@@ -319,8 +319,8 @@ describe("a Workspace's own plugins", () => {
         localPath: string;
       };
       expect(readFileSync(join(row.localPath, "notes.md"), "utf-8")).toBe("notes\n");
-      expect(existsSync(join(row.localPath, ".openclaw/extensions/acme"))).toBe(false);
-      const kept = join(resolveEasyConfigHome(), heldWorkspacePluginDir("imp1", "ws-1", "acme"), "index.js");
+      expect(existsSync(join(row.localPath, ".1p/extensions/acme"))).toBe(false);
+      const kept = join(resolvePlayerOneConfigHome(), heldWorkspacePluginDir("imp1", "ws-1", "acme"), "index.js");
       expect(readFileSync(kept, "utf-8")).toBe("code\n");
       for (const undo of fsUndo.toReversed()) {
         await undo();
@@ -341,10 +341,10 @@ describe("a Workspace's own plugins", () => {
     expect(
       workspacePluginNames([
         "workspaces/ws-1/metadata.json",
-        "workspaces/ws-1/files/.openclaw/extensions/acme/index.js",
-        "workspaces/ws-1/files/.openclaw/extensions/acme/package.json",
-        "workspaces/ws-2/files/.openclaw/extensions/beta/index.js",
-        "workspaces/ws-2/files/notes/.openclaw/extensions/not-a-plugin/index.js",
+        "workspaces/ws-1/files/.1p/extensions/acme/index.js",
+        "workspaces/ws-1/files/.1p/extensions/acme/package.json",
+        "workspaces/ws-2/files/.1p/extensions/beta/index.js",
+        "workspaces/ws-2/files/notes/.1p/extensions/not-a-plugin/index.js",
       ]),
     ).toEqual(["acme", "beta"]);
   });
@@ -352,8 +352,8 @@ describe("a Workspace's own plugins", () => {
 
 describe("hosted apps while a restored instance waits for Go live", () => {
   it("never start or restart, whatever asks", async () => {
-    const saved = process.env.EASY_STATE_DIR;
-    process.env.EASY_STATE_DIR = tmp;
+    const saved = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = tmp;
     mkdirSync(join(tmp, ".restore"), { recursive: true });
     writeFileSync(join(tmp, RESTORE_HOLD_MARKER_PATH), "{}\n");
     try {
@@ -378,9 +378,9 @@ describe("hosted apps while a restored instance waits for Go live", () => {
       expect(persistAppState).not.toHaveBeenCalled();
     } finally {
       if (saved === undefined) {
-        delete process.env.EASY_STATE_DIR;
+        delete process.env.PLAYER_ONE_STATE_DIR;
       } else {
-        process.env.EASY_STATE_DIR = saved;
+        process.env.PLAYER_ONE_STATE_DIR = saved;
       }
     }
   });
@@ -845,7 +845,7 @@ describe("Go live", () => {
     expect(answer.enabled).toEqual([{ kind: "installedCode", store: "plugins", name: "acme", workspaceId: "ws-1" }]);
     expect(answer.failed).toEqual(["plugin orphan: the Workspace ws-gone is gone"]);
     expect(answer.restarting).toBe(true);
-    expect(readFileSync(join(workspace, ".openclaw/extensions/acme/index.js"), "utf-8")).toBe("code\n");
+    expect(readFileSync(join(workspace, ".1p/extensions/acme/index.js"), "utf-8")).toBe("code\n");
     expect(existsSync(join(tmp, heldCodeStagingDir(id)))).toBe(false);
   });
 
@@ -995,8 +995,8 @@ describe("API keys in the staged rows", () => {
 });
 
 describe("hosted sites in the staged registry", () => {
-  const roots = { state: "/data/state", home: "/home/node/.openclaw", cfg: "state" as const };
-  const sourceRoots = { state: "/srv/easy/state", home: "/srv/easy/home", cfg: "state" as const };
+  const roots = { state: "/data/state", home: "/home/node/.1p", cfg: "state" as const };
+  const sourceRoots = { state: "/srv/player-one/state", home: "/srv/player-one/home", cfg: "state" as const };
 
   it("keeps each site inside its workspace, drops the source's public address and lists the apps held", () => {
     const prepared = prepareRestoredSiteMounts(
@@ -1011,7 +1011,7 @@ describe("hosted sites in the staged registry", () => {
           permanent: true,
           app: {
             argv: ["node", "server.js"],
-            cwd: "/srv/easy/home/workspaces/w1",
+            cwd: "/srv/player-one/home/workspaces/w1",
             autostart: true,
             respawn: { maxRetries: 5, windowMs: 1 },
             port: 5173,
@@ -1037,7 +1037,7 @@ describe("hosted sites in the staged registry", () => {
     expect(prepared.addresses).toEqual(["shop.old.example"]);
     const app = prepared.mounts.app as { app: Record<string, unknown> };
     expect(app.app.urlBinding).toBeUndefined();
-    expect(app.app.cwd).toBe("/home/node/.openclaw/workspaces/w1");
+    expect(app.app.cwd).toBe("/home/node/.1p/workspaces/w1");
   });
 
   it.each(["/", "../other", "a/../../b", "/etc"])("refuses a site whose folder is %s", (dirPath) => {
@@ -1058,12 +1058,12 @@ describe("the canonical auth store in the staging", () => {
     const merged = keepTargetPlatformProfiles(
       {
         version: 1,
-        profiles: { "groq:easy-voice": managed("source-item"), "openai:me": { type: "api_key", provider: "openai" } },
+        profiles: { "groq:player-one-voice": managed("source-item"), "openai:me": { type: "api_key", provider: "openai" } },
       },
-      { version: 1, profiles: { "groq:easy-voice": managed("target-item") } },
+      { version: 1, profiles: { "groq:player-one-voice": managed("target-item") } },
     ) as { profiles: Record<string, { keyRef?: { id: string } }> };
-    expect(Object.keys(merged.profiles).toSorted()).toEqual(["groq:easy-voice", "openai:me"]);
-    expect(merged.profiles["groq:easy-voice"].keyRef?.id).toBe("target-item");
+    expect(Object.keys(merged.profiles).toSorted()).toEqual(["groq:player-one-voice", "openai:me"]);
+    expect(merged.profiles["groq:player-one-voice"].keyRef?.id).toBe("target-item");
   });
 });
 

@@ -1,5 +1,5 @@
-import type { EasyConfig, SlackSlashCommandConfig } from "easy/plugin-sdk/config-runtime";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import type { PlayerOneConfig, SlackSlashCommandConfig } from "player-one/plugin-sdk/config-runtime";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import type { SlackFile, SlackMessageEvent } from "../types.js";
 
 export type MonitorSlackOpts = {
@@ -7,7 +7,7 @@ export type MonitorSlackOpts = {
   appToken?: string;
   accountId?: string;
   mode?: "socket" | "http";
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   runtime?: RuntimeEnv;
   abortSignal?: AbortSignal;
   mediaMaxMb?: number;

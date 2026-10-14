@@ -138,7 +138,7 @@ export function toAutoTitleMessage(message: unknown): AutoTitleMessage | undefin
     const text = autoTitleMessageText(record.content).trim();
     return text ? { role: "user", text } : undefined;
   }
-  if (record.role !== "assistant" || asRecord(record.openclawSystem)) {
+  if (record.role !== "assistant" || asRecord(record.playerOneSystem)) {
     return undefined;
   }
   const text = autoTitleMessageText(record.content).trim();

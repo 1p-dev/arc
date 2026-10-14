@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { resolveTools, type ResolvedToolConfig } from "easy/plugin-sdk/tool-policy";
+import { resolveTools, type ResolvedToolConfig } from "player-one/plugin-sdk/tool-policy";
 import { loadToolConfigCache, setAgentToolConfig } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 import {
   _resetUnknownRoleWarningsForTests,
@@ -47,14 +47,14 @@ const savedEnv = new Map<string, string | undefined>();
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "lane13-provision-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
   process.env.HOME = stateDir;
   process.env.USERPROFILE = stateDir;
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n", "utf-8");
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, "{}\n", "utf-8");
   // The stored-override cache is a process-global (resolveGlobalSingleton), so
   // a case that seeds one must not leak into the next: reload it from the
   // fresh, empty state dir every time.
@@ -261,7 +261,7 @@ describe("canonicaliseEngramAgentEntry", () => {
   it("IS idempotent: a second pass over its own output reports no change", () => {
     // The gate on the boot config write. If this ever returns true for an
     // already-canonical entry, every boot logs "restored Engram's canonical
-    // system configuration" and rewrites openclaw.json for nothing --
+    // system configuration" and rewrites 1p.json for nothing --
     // exactly what verify-09 saw on mai at deploy #9.
     const entry = legacyEntry();
     expect(canonicaliseEngramAgentEntry(entry, params())).toBe(true);
@@ -295,7 +295,7 @@ describe("isCoreAgentId", () => {
     expect(isCoreAgentId("coordinator")).toBe(true);
     expect(isCoreAgentId("passthrough")).toBe(true);
     expect(isCoreAgentId("engram")).toBe(true);
-    // `main` is Easy's own default slot, not a CORE_AGENTS row.
+    // `main` is Player One's own default slot, not a CORE_AGENTS row.
     expect(isCoreAgentId("main")).toBe(false);
     expect(isCoreAgentId("ada")).toBe(false);
   });

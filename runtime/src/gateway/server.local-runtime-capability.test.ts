@@ -47,7 +47,7 @@ describe("gateway local runtime capability authentication", () => {
         projectId: "project-1",
         sessionKey: "agent:agent-1:session-1",
         allowedMethods: ["health"],
-        runtimeIdentity: "easy-agent-22001",
+        runtimeIdentity: "player-one-agent-22001",
         runtimeUid: 22_001,
       });
       capabilityWs = await openTrackedWebSocket(started.port);
@@ -83,7 +83,7 @@ describe("gateway local runtime capability authentication", () => {
         agentId: "agent-1",
         projectId: "project-1",
         sessionKey: "agent:agent-1:session-1",
-        runtimeIdentity: "easy-agent-22001",
+        runtimeIdentity: "player-one-agent-22001",
         runtimeUid: 22_001,
         lastUsedAtMs: expect.any(Number),
       });

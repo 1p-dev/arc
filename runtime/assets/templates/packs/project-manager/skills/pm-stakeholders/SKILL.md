@@ -2,7 +2,7 @@
 name: pm-stakeholders
 parent: pm-core
 description: "Map stakeholders by power, interest AND stance; add the salience lens to catch who the grid misclassifies; fix accountability where it actually breaks; manage the sponsor up and recover them when they fade."
-metadata: {"easy": {"emoji": "🤝", "always": false}}
+metadata: {"player-one": {"emoji": "🤝", "always": false}}
 disable-model-invocation: true
 ---
 

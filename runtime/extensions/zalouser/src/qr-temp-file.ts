@@ -1,6 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { resolveManagedEasyTmpDir } from "../runtime-api.js";
+import { resolveManagedPlayerOneTmpDir } from "../runtime-api.js";
 
 export async function writeQrDataUrlToTempFile(qrDataUrl: string, profile: string): Promise<string | null> {
   const trimmed = qrDataUrl.trim();
@@ -10,7 +10,7 @@ export async function writeQrDataUrlToTempFile(qrDataUrl: string, profile: strin
     return null;
   }
   const safeProfile = profile.replace(/[^a-zA-Z0-9_-]+/g, "-") || "default";
-  const filePath = path.join(resolveManagedEasyTmpDir(), `openclaw-zalouser-qr-${safeProfile}.png`);
+  const filePath = path.join(resolveManagedPlayerOneTmpDir(), `player-one-zalouser-qr-${safeProfile}.png`);
   await fsp.writeFile(filePath, Buffer.from(base64, "base64"));
   return filePath;
 }

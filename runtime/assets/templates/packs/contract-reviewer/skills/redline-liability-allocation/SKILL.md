@@ -2,7 +2,7 @@
 name: redline-liability-allocation
 parent: redline-core
 description: "Where the loss actually lands — how a cap silently leaks through exclusions vs carve-outs, indemnify-vs-defend (the duty that triggers on filing, not judgment), matching the cap to real insurance limits, and the supercap compromise between zero and unlimited. Real numbers and named market norms."
-metadata: {"easy": {"emoji": "⚖️", "always": false}}
+metadata: {"player-one": {"emoji": "⚖️", "always": false}}
 disable-model-invocation: true
 ---
 

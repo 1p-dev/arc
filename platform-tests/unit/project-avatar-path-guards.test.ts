@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  closeEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
+  closePlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
 import { createProject } from "../../runtime/src/projects/store.js";
 import {
   configureProjectAvatarStorage,
@@ -51,14 +51,14 @@ const TRAVERSALS = [
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "project-avatar-guards-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   configureProjectAvatarStorage(directory);
 });
 
 afterEach(async () => {
   vi.unstubAllGlobals();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   await rm(directory, { recursive: true, force: true });
 });
 

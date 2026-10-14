@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type {
   CreateSandboxBackendParams,
-  EasyConfig,
+  PlayerOneConfig,
   RemoteShellSandboxHandle,
   SandboxBackendCommandParams,
   SandboxBackendCommandResult,
@@ -10,13 +10,13 @@ import type {
   SandboxBackendHandle,
   SandboxBackendManager,
   SshSandboxSession,
-} from "easy/plugin-sdk/sandbox";
+} from "player-one/plugin-sdk/sandbox";
 import {
   createManagedTempDir,
   createRemoteShellSandboxFsBridge,
   disposeSshSandboxSession,
   runSshSandboxCommand,
-} from "easy/plugin-sdk/sandbox";
+} from "player-one/plugin-sdk/sandbox";
 import {
   buildExecRemoteCommand,
   buildRemoteCommand,
@@ -264,7 +264,7 @@ class OpenShellSandboxBackendImpl {
           "/bin/sh",
           "-c",
           params.script,
-          "openclaw-openshell-fs",
+          "player-one-openshell-fs",
           ...(params.args ?? []),
         ]),
         stdin: params.stdin,
@@ -429,7 +429,7 @@ class OpenShellSandboxBackendImpl {
 }
 
 function resolveOpenShellPluginConfigFromConfig(
-  config: EasyConfig,
+  config: PlayerOneConfig,
   fallback: ResolvedOpenShellPluginConfig,
 ): ResolvedOpenShellPluginConfig {
   const pluginConfig = config.plugins?.entries?.openshell?.config;
@@ -447,5 +447,5 @@ function buildOpenShellSandboxName(scopeKey: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 32);
   const hash = Array.from(trimmed).reduce((acc, char) => ((acc * 33) ^ char.charCodeAt(0)) >>> 0, 5381);
-  return `openclaw-${safe || "session"}-${hash.toString(16).slice(0, 8)}`;
+  return `player-one-${safe || "session"}-${hash.toString(16).slice(0, 8)}`;
 }

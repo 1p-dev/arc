@@ -1,12 +1,12 @@
 import { resolveUserTimezone } from "../agents/date-time.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AgentDefaultsConfig } from "../config/types.agent-defaults.js";
 
 type SentryConfig = AgentDefaultsConfig["sentry"];
 
 const ACTIVE_HOURS_TIME_PATTERN = /^(?:([01]\d|2[0-3]):([0-5]\d)|24:00)$/;
 
-function resolveActiveHoursTimezone(cfg: EasyConfig, raw?: string): string {
+function resolveActiveHoursTimezone(cfg: PlayerOneConfig, raw?: string): string {
   const trimmed = raw?.trim();
   if (!trimmed || trimmed === "user") {
     return resolveUserTimezone(cfg.agents?.defaults?.userTimezone);
@@ -67,7 +67,7 @@ function resolveMinutesInTimeZone(nowMs: number, timeZone: string): number | nul
   }
 }
 
-export function isWithinActiveHours(cfg: EasyConfig, sentry?: SentryConfig, nowMs?: number): boolean {
+export function isWithinActiveHours(cfg: PlayerOneConfig, sentry?: SentryConfig, nowMs?: number): boolean {
   const active = sentry?.activeHours;
   if (!active) {
     return true;

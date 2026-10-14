@@ -1,5 +1,5 @@
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
-import type { EasyConfig } from "./config.js";
+import type { PlayerOneConfig } from "./config.js";
 import type { AgentAcpBinding, AgentBinding, AgentDeliveryBinding, AgentRouteBinding } from "./types.agents.js";
 
 export type ConfiguredBindingRule = AgentBinding;
@@ -27,15 +27,15 @@ export function isAcpBinding(binding: AgentBinding): binding is AgentAcpBinding 
   return normalizeBindingType(binding) === "acp";
 }
 
-export function listConfiguredBindings(cfg: EasyConfig): AgentBinding[] {
+export function listConfiguredBindings(cfg: PlayerOneConfig): AgentBinding[] {
   return Array.isArray(cfg.bindings) ? cfg.bindings : [];
 }
 
-export function listRouteBindings(cfg: EasyConfig): AgentRouteBinding[] {
+export function listRouteBindings(cfg: PlayerOneConfig): AgentRouteBinding[] {
   return listConfiguredBindings(cfg).filter(isRouteBinding);
 }
 
-export function listAcpBindings(cfg: EasyConfig): AgentAcpBinding[] {
+export function listAcpBindings(cfg: PlayerOneConfig): AgentAcpBinding[] {
   return listConfiguredBindings(cfg).filter(isAcpBinding);
 }
 
@@ -43,7 +43,7 @@ export function isDeliveryBinding(binding: AgentBinding): binding is AgentDelive
   return normalizeBindingType(binding) === "delivery";
 }
 
-export function listDeliveryBindings(cfg: EasyConfig): AgentDeliveryBinding[] {
+export function listDeliveryBindings(cfg: PlayerOneConfig): AgentDeliveryBinding[] {
   return listConfiguredBindings(cfg).filter(isDeliveryBinding);
 }
 

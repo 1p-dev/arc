@@ -1,7 +1,7 @@
 ---
 name: outbound-core
 description: "The always-applies outbound operating method — the deliverability gates, signal-first order of work, and tiering invariants every prospecting engagement runs on, whatever the branch."
-metadata: {"easy": {"emoji": "🎯", "always": false}}
+metadata: {"player-one": {"emoji": "🎯", "always": false}}
 disable-model-invocation: true
 ---
 

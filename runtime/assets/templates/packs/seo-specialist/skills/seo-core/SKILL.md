@@ -1,7 +1,7 @@
 ---
 name: seo-core
 description: "The always-applies SEO operating method — the gates, invariants, and order every organic-search engagement runs on, whatever the branch."
-metadata: {"easy": {"emoji": "🔎", "always": false}}
+metadata: {"player-one": {"emoji": "🔎", "always": false}}
 disable-model-invocation: true
 ---
 

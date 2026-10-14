@@ -11,8 +11,8 @@ const mocks = vi.hoisted(() => ({
   resolveStorePathMock: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/reply-runtime")>();
+vi.mock("player-one/plugin-sdk/reply-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/reply-runtime")>();
   return {
     ...actual,
     dispatchReplyWithDispatcher: (...args: unknown[]) => mocks.dispatchMock(...args),
@@ -20,16 +20,16 @@ vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/routing", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/routing")>();
+vi.mock("player-one/plugin-sdk/routing", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/routing")>();
   return {
     ...actual,
     resolveAgentRoute: (...args: unknown[]) => mocks.resolveAgentRouteMock(...args),
   };
 });
 
-vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/conversation-runtime")>();
+vi.mock("player-one/plugin-sdk/conversation-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/conversation-runtime")>();
   return {
     ...actual,
     resolveConversationLabel: (...args: unknown[]) => mocks.resolveConversationLabelMock(...args),
@@ -37,8 +37,8 @@ vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>();
+vi.mock("player-one/plugin-sdk/config-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/config-runtime")>();
   return {
     ...actual,
     resolveStorePath: (...args: unknown[]) => mocks.resolveStorePathMock(...args),
@@ -72,5 +72,5 @@ export function resetSlackSlashMocks() {
   mocks.finalizeInboundContextMock.mockReset().mockImplementation((ctx: unknown) => ctx);
   mocks.resolveConversationLabelMock.mockReset().mockReturnValue(undefined);
   mocks.recordSessionMetaFromInboundMock.mockReset().mockResolvedValue(undefined);
-  mocks.resolveStorePathMock.mockReset().mockReturnValue("/tmp/openclaw-sessions.json");
+  mocks.resolveStorePathMock.mockReset().mockReturnValue("/tmp/player-one-sessions.json");
 }

@@ -1,6 +1,6 @@
 import { setCliSessionId } from "../../agents/cli-session.js";
 import { deriveSessionTokenUsageSnapshot, hasNonzeroUsage, type NormalizedUsage } from "../../agents/usage.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import { type SessionSystemPromptReport, type SessionEntry, updateSessionStoreEntry } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
@@ -44,7 +44,7 @@ function applyMemoryReminderReplyIncrement(
 }
 
 function estimateSessionRunCostUsd(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   usage?: NormalizedUsage;
   providerUsed?: string;
   modelUsed?: string;
@@ -65,7 +65,7 @@ function estimateSessionRunCostUsd(params: {
 export async function persistSessionUsageUpdate(params: {
   storePath?: string;
   sessionKey?: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   usage?: NormalizedUsage;
   /**
    * Usage from the last individual API call (not accumulated). When provided,

@@ -2,7 +2,7 @@
 name: concierge-reservation
 parent: concierge-core
 description: "Identity-gated booking lookup and confirmation/modification/cancellation correspondence — lookup-backed, OTA-aware, never a guessed rate or availability."
-metadata: {"easy": {"emoji": "📅", "always": false}}
+metadata: {"player-one": {"emoji": "📅", "always": false}}
 disable-model-invocation: true
 ---
 

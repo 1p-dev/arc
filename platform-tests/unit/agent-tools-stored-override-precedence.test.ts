@@ -21,7 +21,7 @@ vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
   };
 });
 
-import { resolveTools, sameResolvedConfig } from "easy/plugin-sdk/tool-policy";
+import { resolveTools, sameResolvedConfig } from "player-one/plugin-sdk/tool-policy";
 import {
   getAgentToolConfig,
   loadToolConfigCache,
@@ -82,13 +82,13 @@ let handlers: Map<string, Handler>;
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "stored-override-precedence-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousAgentFiles = process.env.EASY_AGENT_FILES;
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
-  process.env.EASY_AGENT_FILES = "only";
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n");
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  previousAgentFiles = process.env.PLAYER_ONE_AGENT_FILES;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(directory, "1p.json");
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, "{}\n");
 
   state.entry = { id: AGENT, tools: { ...MINIMAL } };
   state.mutations = 0;
@@ -115,12 +115,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
-  if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-  else process.env.EASY_CONFIG_PATH = previousConfigPath;
-  if (previousAgentFiles === undefined) delete process.env.EASY_AGENT_FILES;
-  else process.env.EASY_AGENT_FILES = previousAgentFiles;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+  else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
+  if (previousAgentFiles === undefined) delete process.env.PLAYER_ONE_AGENT_FILES;
+  else process.env.PLAYER_ONE_AGENT_FILES = previousAgentFiles;
   fs.rmSync(directory, { recursive: true, force: true });
   loadToolConfigCache();
 });

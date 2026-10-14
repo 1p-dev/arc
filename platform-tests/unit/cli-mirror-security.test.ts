@@ -111,7 +111,7 @@ describe("cli_mirror runtime boundary", () => {
     const command = "claw --model openai/proxy prompt test";
     runtimeMocks.prepareAgentExecRuntime.mockImplementationOnce(async (input) => {
       const env = await input.augmentEnvironment({
-        env: { PATH: "/usr/bin", EASY_GATEWAY_TOKEN: "must-not-pass" },
+        env: { PATH: "/usr/bin", PLAYER_ONE_GATEWAY_TOKEN: "must-not-pass" },
         runtimeIdentity: "uid:1000",
         runtimeUid: 1000,
       });

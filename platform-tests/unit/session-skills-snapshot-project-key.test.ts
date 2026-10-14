@@ -40,16 +40,16 @@ vi.mock("../../runtime/src/gateway/system-entry.js", () => ({
 
 import { bumpSkillsSnapshotVersion } from "../../runtime/src/agents/skills/refresh.js";
 import { ensureSkillSnapshot } from "../../runtime/src/auto-reply/reply/session-updates.js";
-import type { EasyConfig } from "../../runtime/src/config/config.js";
+import type { PlayerOneConfig } from "../../runtime/src/config/config.js";
 import { resolveStorePath, SessionStore } from "../../runtime/src/config/sessions.js";
 import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { changeSessionProject } from "../../runtime/src/sessions/session-project-change.js";
-import { createProject, resolveProjectSkillLibraryRoot } from "easy/plugin-sdk/projects";
+import { createProject, resolveProjectSkillLibraryRoot } from "player-one/plugin-sdk/projects";
 
 const AGENT_ID = "main";
 
@@ -60,7 +60,7 @@ let previousFastTests: string | undefined;
 
 // The watcher is a per-workspace fs.watch; these cases assert on reads, not on
 // invalidation, so leaving watchers behind would only leak handles.
-const cfg = { skills: { load: { watch: false } } } as unknown as EasyConfig;
+const cfg = { skills: { load: { watch: false } } } as unknown as PlayerOneConfig;
 
 function writeSkill(skillsDir: string, name: string, marker: string): void {
   const dir = join(skillsDir, name);
@@ -108,26 +108,26 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "skills-snapshot-project-key-"));
   workspaceDir = join(directory, "workspace");
   writeSkill(join(workspaceDir, "skills"), "workspace-skill", "WORKSPACE SKILL");
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousFastTests = process.env.EASY_TEST_FAST;
-  process.env.EASY_STATE_DIR = directory;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  previousFastTests = process.env.PLAYER_ONE_TEST_FAST;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
   // `ensureSkillSnapshot` returns the stored snapshot untouched under the fast
   // flag, which is exactly the code this suite exists to drive.
-  delete process.env.EASY_TEST_FAST;
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  delete process.env.PLAYER_ONE_TEST_FAST;
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
   mocks.appendSystemEntry.mockClear();
 });
 
 afterEach(() => {
-  closeEasyDb();
+  closePlayerOneDb();
   closeOrchestrationDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setOrchestrationDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
-  if (previousFastTests === undefined) delete process.env.EASY_TEST_FAST;
-  else process.env.EASY_TEST_FAST = previousFastTests;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  if (previousFastTests === undefined) delete process.env.PLAYER_ONE_TEST_FAST;
+  else process.env.PLAYER_ONE_TEST_FAST = previousFastTests;
   rmSync(directory, { recursive: true, force: true });
 });
 

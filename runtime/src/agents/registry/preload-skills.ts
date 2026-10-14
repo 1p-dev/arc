@@ -8,13 +8,13 @@
  */
 
 import fs from "node:fs/promises";
-import { easyStatePath } from "../../canon/paths.js";
+import { playerOneStatePath } from "../../canon/paths.js";
 
 export const PLUGIN_STATE_BASENAME = "plugin-state.json";
 
 /** Persist preloadSkills for an agent to plugin-state.json. */
 export async function persistPreloadSkills(agentId: string, skills: string[]): Promise<void> {
-  const pluginStatePath = easyStatePath(PLUGIN_STATE_BASENAME);
+  const pluginStatePath = playerOneStatePath(PLUGIN_STATE_BASENAME);
   let pluginState: Record<string, unknown> = {};
   try {
     pluginState = JSON.parse(await fs.readFile(pluginStatePath, "utf-8"));

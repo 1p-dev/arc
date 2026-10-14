@@ -8,13 +8,13 @@ A named profile is a durable identity on disk; the browser process over it is di
 
 ## Profiles
 
-Profiles are installation-wide and named, and the default is `easy` (`DEFAULT_EASY_BROWSER_PROFILE_NAME` in `runtime/src/browser/constants.ts`). A profile's data directory is `<state dir>/browser/<name>/user-data` unless it configures its own (`runtime/src/browser/chrome.ts`), so on a fresh install that is `~/.easy/browser/<name>/user-data`. Installations that predate the rename keep their state where it is: `runtime/src/browser/config.ts` synthesises `easy` from the legacy entry and keeps that entry's directory.
+Profiles are installation-wide and named, and the default is `easy` (`DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME` in `runtime/src/browser/constants.ts`). A profile's data directory is `<state dir>/browser/<name>/user-data` unless it configures its own (`runtime/src/browser/chrome.ts`), so on a fresh install that is `~/.1p/browser/<name>/user-data`. Installations that predate the rename keep their state where it is: `runtime/src/browser/config.ts` synthesises `easy` from the legacy entry and keeps that entry's directory.
 
 A profile is an identity, not a password store: it remembers that a session is signed in, not what was typed. Credentials belong in the [vault](vault.md). One profile is one identity, so two accounts on the same site need two profiles, and agents sharing a profile share its browser window, though not each other's tabs.
 
 ## The tool
 
-The runtime tool is `browser` (`runtime/src/agents/tools/browser-tool.ts`) and reaches agents as `oc_browser`, because `runtime/src/agents/easy-tools.ts` prefixes runtime tools with `oc_` unless they are on a short keep-list. Profile resolution: an explicit `profile` argument wins, then the session's Project default, then `easy`.
+The runtime tool is `browser` (`runtime/src/agents/tools/browser-tool.ts`) and reaches agents as `oc_browser`, because `runtime/src/agents/player-one-tools.ts` prefixes runtime tools with `oc_` unless they are on a short keep-list. Profile resolution: an explicit `profile` argument wins, then the session's Project default, then `easy`.
 
 | Group | Actions |
 |---|---|
@@ -31,7 +31,7 @@ Screenshots come from `screenshot`: PNG or JPEG, whole page or one element addre
 
 ## Per-project binding
 
-Bindings live in the table `project_browser_profiles` (`runtime/src/easy-db/schema.ts`), keyed on `(project_id, profile_name)` with an `is_default` column, a cascade from `projects`, and a partial unique index enforcing one default per Project rather than application code. The API is `runtime/src/projects/browser-profiles.ts`.
+Bindings live in the table `project_browser_profiles` (`runtime/src/player-one-db/schema.ts`), keyed on `(project_id, profile_name)` with an `is_default` column, a cascade from `projects`, and a partial unique index enforcing one default per Project rather than application code. The API is `runtime/src/projects/browser-profiles.ts`.
 
 Profiles are shared and bindings are not, which is the difference between the two removal actions: `delete_profile` removes the profile and every binding to it, `unlink_profile` only the current Project's association. Browser data is never duplicated per Project. Sandboxed agents may use `easy` and the profiles linked to their Project even where host browser control is off.
 
@@ -60,11 +60,11 @@ Session state is held in memory, so a runtime restart ends every live link. Note
 
 TigerVNC, Openbox, wmctrl, noVNC and websockify, all listening on loopback. The only public route is the installation's own HTTPS and WSS origin under `/v1/browser-login`, so no VNC port, VPN or tunnel is exposed. The eight-character VNC password generated per handoff rides in the URL fragment, so it never reaches the HTTP server.
 
-The runtime image installs that stack behind the `EASY_INSTALL_BROWSER` build argument (`runtime/Dockerfile`); bare metal can instead run the visible browser in the container built from `runtime/Dockerfile.sandbox-browser`, which mounts the host's browser runtime read-only so both modes use the same executable.
+The runtime image installs that stack behind the `PLAYER_ONE_INSTALL_BROWSER` build argument (`runtime/Dockerfile`); bare metal can instead run the visible browser in the container built from `runtime/Dockerfile.sandbox-browser`, which mounts the host's browser runtime read-only so both modes use the same executable.
 
 ## Downloads
 
-A download made in the visible window lands on the Player One machine, in a per-session folder under `Easy Downloads` inside the profile directory. It is not on the person's device yet.
+A download made in the visible window lands on the Player One machine, in a per-session folder under `Player One Downloads` inside the profile directory. It is not on the person's device yet.
 
 `GET /v1/browser-login/<token>/status` lists the session's completed regular files and `/downloads/<name>` streams one as an attachment. The script injected into the proxied viewer (`runtime/src/browser/novnc-clipboard-bridge.ts`) polls that list and starts a local save for each new file; where the viewing browser blocks it, **Save downloaded file** in the noVNC tray or **Save N** in the preview pill does it by hand. Agents get `downloadDir` and each file's `sourcePath` back, so a file can reach a workspace directly.
 

@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  readonly VITE_EASY_AUTH_URL?: string;
-  // Legacy deployment alias for VITE_EASY_AUTH_URL.
+  readonly VITE_PLAYER_ONE_AUTH_URL?: string;
+  // Legacy deployment alias for VITE_PLAYER_ONE_AUTH_URL.
   readonly VITE_SIDECAR_URL?: string;
   readonly VITE_SITE_URL?: string;
   readonly VITE_APP_VERSION?: string;

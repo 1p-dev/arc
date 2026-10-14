@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * One helper for "tell the operator something, one-way", and who an answer or
  * a notification is from when a coding harness sends it
- * (planning/easy-mcp/README.md, "Reuse map" and Tools).
+ * (planning/player-one-mcp/README.md, "Reuse map" and Tools).
  *
  * The same ask-then-close was written twice, in the `operator_notify` tool and
  * in the Communication page's test send; `notifyOperator` is it once, and all
@@ -21,7 +21,7 @@ vi.mock("./registry.js", async (importOriginal) => {
 });
 
 const { closeOrchestrationDb, getOrchestrationDb, setOrchestrationDbPathForTests } =
-  await import("../../easy-db/orchestration-store.js");
+  await import("../../player-one-db/orchestration-store.js");
 const registry = await import("./registry.js");
 const { operatorHandlers } = await import("../../gateway/server-methods/operator.js");
 const { createOperatorNotifyTool } = await import("../../agents/tools/operator/notify.js");

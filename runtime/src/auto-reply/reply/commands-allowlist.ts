@@ -1,7 +1,7 @@
 import { getChannelPlugin } from "../../channels/plugins/index.js";
 import type { ChannelAllowlistAdapter, ChannelId } from "../../channels/plugins/types.js";
 import { normalizeChannelId } from "../../channels/registry.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   isConfigWriteConflictError,
   readConfigFileSnapshot,
@@ -140,7 +140,7 @@ function parseAllowlistCommand(raw: string): AllowlistCommand | null {
 }
 
 function normalizeAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channelId: ChannelId;
   accountId?: string | null;
   values: Array<string | number>;
@@ -204,7 +204,7 @@ function mapResolvedAllowlistNames(entries: ResolvedAllowlistName[]): Map<string
 }
 
 async function resolveAllowlistNames(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channelId: ChannelId;
   accountId?: string | null;
   scope: "dm" | "group";
@@ -220,7 +220,7 @@ async function resolveAllowlistNames(params: {
   return mapResolvedAllowlistNames(resolved ?? []);
 }
 
-async function readAllowlistConfig(params: { cfg: EasyConfig; channelId: ChannelId; accountId?: string | null }) {
+async function readAllowlistConfig(params: { cfg: PlayerOneConfig; channelId: ChannelId; accountId?: string | null }) {
   const plugin = getChannelPlugin(params.channelId);
   return (
     (await plugin?.allowlist?.readConfig?.({

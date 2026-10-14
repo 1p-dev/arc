@@ -8,7 +8,7 @@ import {
   type OllamaModelWithContext,
 } from "../agents/ollama-models.js";
 import { curatedRowsForProvider } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { WizardCancelledError, type WizardPrompter } from "../wizard/prompts.js";
 import { applyAgentDefaultModelPrimary } from "./provider-onboarding-config.js";
@@ -264,11 +264,11 @@ function buildOllamaModelsConfig(modelNames: string[], discoveredModelsByName?: 
 }
 
 function applyOllamaProviderConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   baseUrl: string,
   modelNames: string[],
   discoveredModelsByName?: Map<string, OllamaModelWithContext>,
-): EasyConfig {
+): PlayerOneConfig {
   return {
     ...cfg,
     models: {
@@ -300,9 +300,9 @@ async function storeOllamaCredential(agentDir?: string): Promise<void> {
  * Model selection is handled by the standard model picker downstream.
  */
 export async function promptAndConfigureOllama(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: WizardPrompter;
-}): Promise<{ config: EasyConfig }> {
+}): Promise<{ config: PlayerOneConfig }> {
   const { prompter } = params;
 
   // 1. Prompt base URL
@@ -402,10 +402,10 @@ export async function promptAndConfigureOllama(params: {
 
 /** Non-interactive: auto-discover models and configure provider. */
 export async function configureOllamaNonInteractive(params: {
-  nextConfig: EasyConfig;
+  nextConfig: PlayerOneConfig;
   opts: OllamaSetupOptions;
   runtime: RuntimeEnv;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   const { opts, runtime } = params;
   const configuredBaseUrl = (opts.customBaseUrl?.trim() || OLLAMA_DEFAULT_BASE_URL).replace(/\/+$/, "");
   const baseUrl = resolveOllamaApiBase(configuredBaseUrl);
@@ -482,7 +482,7 @@ export async function configureOllamaNonInteractive(params: {
 
 /** Pull the configured default Ollama model if it isn't already available locally. */
 export async function ensureOllamaModelPulled(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   model: string;
   prompter: WizardPrompter;
 }): Promise<void> {

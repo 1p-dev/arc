@@ -9,9 +9,9 @@
  */
 import path from "node:path";
 import type { ZodIssue } from "zod";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { CONFIG_PATH } from "../config/config.js";
-import { EasySchema } from "../config/zod-schema.js";
+import { PlayerOneSchema } from "../config/zod-schema.js";
 import { note } from "../terminal/note.js";
 import { isRecord } from "../utils.js";
 
@@ -68,11 +68,11 @@ export function resolveConfigPathTarget(root: unknown, path: Array<string | numb
   return current;
 }
 
-export function stripUnknownConfigKeys(config: EasyConfig): {
-  config: EasyConfig;
+export function stripUnknownConfigKeys(config: PlayerOneConfig): {
+  config: PlayerOneConfig;
   removed: string[];
 } {
-  const parsed = EasySchema.safeParse(config);
+  const parsed = PlayerOneSchema.safeParse(config);
   if (parsed.success) {
     return { config, removed: [] };
   }
@@ -101,7 +101,7 @@ export function stripUnknownConfigKeys(config: EasyConfig): {
   return { config: next, removed };
 }
 
-export function noteOpencodeProviderOverrides(cfg: EasyConfig): void {
+export function noteOpencodeProviderOverrides(cfg: PlayerOneConfig): void {
   const providers = cfg.models?.providers;
   if (!providers) {
     return;

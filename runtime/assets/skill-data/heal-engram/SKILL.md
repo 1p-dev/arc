@@ -3,7 +3,7 @@ name: heal-engram
 parent: heal
 description: Diagnose Engram sleep failures, stalled health checks, queues, cooldowns and global circuit state, then trace the affected Memory Space, Fold binding, Workspace or READ.md and WRITE.md contract and apply only authorised repairs.
 metadata:
-  easy:
+  player-one:
     emoji: "🧠"
     always: false
 disable-model-invocation: true

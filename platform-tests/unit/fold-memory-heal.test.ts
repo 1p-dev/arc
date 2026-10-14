@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 
 // The RC-D indexing gap (2026-07-03): fold-backed memory systems never index
 // on k8s tenants — local fold projects get no initial scan, the tenant fold
@@ -28,11 +28,11 @@ const savedEnv: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "fold-heal-"));
-  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN", "FOLD_WORKSPACE_PREFIX"]) {
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN", "FOLD_WORKSPACE_PREFIX"]) {
     savedEnv[k] = process.env[k];
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  delete process.env.EASY_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
   delete process.env.FOLD_WORKSPACE_PREFIX;
   process.env.FOLD_URL = "http://fold.test.invalid:3030";
   process.env.FOLD_TOKEN = "test-token";
@@ -116,7 +116,7 @@ function writeContracts(systemRoot: string): void {
 }
 
 async function seedWorkspace(id: string, localPath: string, foldProjectId: string | null, foldSubdir?: string): Promise<void> {
-  const { getOrchestrationDb: getDb, sqlParams } = await import("../../runtime/src/easy-db/orchestration-store.js");
+  const { getOrchestrationDb: getDb, sqlParams } = await import("../../runtime/src/player-one-db/orchestration-store.js");
   const db = getDb();
   const now = new Date().toISOString();
   db.prepare(
@@ -128,7 +128,7 @@ async function seedWorkspace(id: string, localPath: string, foldProjectId: strin
 
 /** Clean slate for tests that enumerate the whole registry. */
 async function wipeRegistry(): Promise<void> {
-  const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+  const { getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
   const db = getDb();
   db.prepare("DELETE FROM memory_systems").run();
   db.prepare("DELETE FROM workspaces").run();
@@ -879,7 +879,7 @@ describe("runFoldBindingHealSweep workspace dead bindings", () => {
     await wipeRegistry();
     const { runFoldBindingHealSweep } = await import("../../runtime/src/knowledge/fold-heal.js");
     const { FoldApiError } = await import("../../runtime/src/knowledge/fold-client.js");
-    const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
 
     const mainWs = path.join(stateDir, "main-wsdead-a");
     await seedWorkspace("ws-dead", path.join(stateDir, "corpus-dead"), "gone-1");
@@ -1149,7 +1149,7 @@ describe("foldDetach", () => {
   }
 
   async function readWorkspaceBinding(id: string): Promise<string | null | undefined> {
-    const { getOrchestrationDb: getDb, sqlParams } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb: getDb, sqlParams } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     const row = getDb()
       .prepare("SELECT foldProjectId FROM workspaces WHERE id = ?")
       .get(...sqlParams(id)) as { foldProjectId?: string | null } | undefined;

@@ -4,7 +4,7 @@ tags: [daemon, service, background, boot, autostart, supervised, tailscale, vpn,
 description: "Install and run a long-lived background service or daemon that survives restarts and autostarts on boot: sync agents, userspace VPNs such as Tailscale, watchers, workers. Triggers: run this in the background, start it at boot, keep it running, install a daemon. Covers what persists on this machine, why there is no systemd, and registering a supervised service with the hosting tool."
 keywords: ["background service", "daemon", "autostart", "start at boot", "boot persistence", "systemd", "tailscale", "vpn", "keep running", "survive restart", "supervisor", "service"]
 metadata:
-  {"easy": {"emoji": "🔁"}}
+  {"player-one": {"emoji": "🔁"}}
 disable-model-invocation: true
 tier: deferred
 ---
@@ -32,7 +32,7 @@ The home-directory line is the daemon trap: a service that "worked for weeks" th
 
 ## Step 1: install the binary persistently
 
-Install into the persistent tools directory (see the `toolbox` skill; your package managers and PATH are already wired to it, and it is exported as `$EASY_TOOLS` in container shells). For a downloaded binary, place it in the tools directory's `bin/` and prefer a static (musl) build so an image roll's glibc bump cannot break it. `apt install` is never an option -- it does not survive a restart. Run `hash -r` before first use in the same shell.
+Install into the persistent tools directory (see the `toolbox` skill; your package managers and PATH are already wired to it, and it is exported as `$PLAYER_ONE_TOOLS` in container shells). For a downloaded binary, place it in the tools directory's `bin/` and prefer a static (musl) build so an image roll's glibc bump cannot break it. `apt install` is never an option -- it does not survive a restart. Run `hash -r` before first use in the same shell.
 
 ## Step 2: point its state at persistent storage
 
@@ -75,7 +75,7 @@ Kernel-mode Tailscale needs a TUN device this machine does not have. **Userspace
 ```bash
 # 1. Install the static binaries into the persistent tools bin
 curl -fsSL https://pkgs.tailscale.com/stable/tailscale_latest_amd64.tgz | \
-  tar xz --strip-components=1 -C "$EASY_TOOLS/bin" --wildcards '*/tailscale' '*/tailscaled'
+  tar xz --strip-components=1 -C "$PLAYER_ONE_TOOLS/bin" --wildcards '*/tailscale' '*/tailscaled'
 
 # 2. Persistent state dir for the service
 mkdir -p <state-dir>/services/tailscale

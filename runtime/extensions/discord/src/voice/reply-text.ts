@@ -1,4 +1,4 @@
-import { stripProgressNoteLines } from "easy/plugin-sdk/text-runtime";
+import { stripProgressNoteLines } from "player-one/plugin-sdk/text-runtime";
 
 /**
  * What the voice channel speaks of the agent's reply: its text payloads, joined.

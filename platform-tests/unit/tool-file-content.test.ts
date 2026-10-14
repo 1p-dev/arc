@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFileToolContent, isTextMime } from "easy/plugin-sdk/tool-file-content";
+import { buildFileToolContent, isTextMime } from "player-one/plugin-sdk/tool-file-content";
 
 // A 1x1 PNG, small enough that the sanitiser leaves it alone.
 const PNG_BASE64 =

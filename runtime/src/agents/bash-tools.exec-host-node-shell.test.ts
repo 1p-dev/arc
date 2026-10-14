@@ -1,9 +1,9 @@
-// The Easy Rider exec path, end to end from the tool's side: what goes on the
+// The Sidekick exec path, end to end from the tool's side: what goes on the
 // wire, what comes back to the model, and what the gateway does with a secret
 // on the way out and on the way home.
 //
 // The wire shape is the "Wire contract" section of
-// planning/easy-rider/FULL-ACCESS.md, which the companion is built against in a
+// planning/sidekick/FULL-ACCESS.md, which the companion is built against in a
 // separate repository. These assertions are the gateway half of that agreement,
 // so a change here that is not agreed there breaks a real integration.
 
@@ -22,7 +22,7 @@ vi.mock("./tools/gateway.js", () => ({
 }));
 
 import { deliverNodeShellExit, deliverNodeShellOutput, resetNodeShellRunsForTests } from "../infra/node-shell-runs.js";
-import { withRiderAccessCaps } from "../infra/rider-mode.js";
+import { withSidekickAccessCaps } from "../infra/sidekick-mode.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import {
   registerAgentExecVaultReferenceSecretsHandler,
@@ -38,8 +38,8 @@ import {
   setDurableWakeLedgerPathForTests,
 } from "./durable-wake-ledger.js";
 
-const RIDER: NodeListNode = {
-  nodeId: "rider-1",
+const SIDEKICK: NodeListNode = {
+  nodeId: "sidekick-1",
   displayName: "Frank's PC",
   platform: "windows",
   connected: true,
@@ -47,11 +47,11 @@ const RIDER: NodeListNode = {
   caps: ["vault.substitute"],
 };
 
-const NO_VAULT_RIDER: NodeListNode = { ...RIDER, caps: [] };
+const NO_VAULT_SIDEKICK: NodeListNode = { ...SIDEKICK, caps: [] };
 
 function baseParams(overrides: Record<string, unknown> = {}) {
   return {
-    node: RIDER,
+    node: SIDEKICK,
     command: "Get-ChildItem",
     vaultWorkspaceRoot: "/workspace/main",
     startRequested: false,
@@ -127,7 +127,7 @@ describe("shell.run parameters", () => {
     await executeNodeShellCommand(baseParams({ timeoutSec: 30 }));
     const invoke = lastInvoke();
     expect(invoke.command).toBe("shell.run");
-    expect(invoke.nodeId).toBe("rider-1");
+    expect(invoke.nodeId).toBe("sidekick-1");
     expect(invoke.params).toMatchObject({
       command: "Get-ChildItem",
       shellSessionKey: "agent:main:aa:chat-1",
@@ -241,14 +241,14 @@ describe("the result the model reads", () => {
       runResult({
         ok: false,
         error: {
-          code: "RIDER_MODE_REFUSED",
+          code: "SIDEKICK_MODE_REFUSED",
           message:
-            "Easy Rider on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
+            "Sidekick on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
         },
       }),
     );
     await expect(executeNodeShellCommand(baseParams())).rejects.toThrow(
-      "Easy Rider on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
+      "Sidekick on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
     );
   });
 
@@ -266,12 +266,12 @@ describe("the access mode the computer declares", () => {
     await expect(
       executeNodeShellCommand(
         baseParams({
-          node: { ...RIDER, caps: ["vault.substitute", "rider.mode:observe"] },
+          node: { ...SIDEKICK, caps: ["vault.substitute", "sidekick.mode:observe"] },
           command: "echo vault:{k1}",
         }),
       ),
     ).rejects.toThrow(
-      "Easy Rider on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
+      "Sidekick on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
     );
     expect(mocks.callGatewayTool).not.toHaveBeenCalled();
   });
@@ -281,10 +281,10 @@ describe("the access mode the computer declares", () => {
     // to Full access alone would be a switch they do not need to touch.
     await expect(
       executeNodeShellCommand(
-        baseParams({ node: { ...RIDER, caps: ["rider.mode:control", "rider.tool:screen", "rider.tool:act"] } }),
+        baseParams({ node: { ...SIDEKICK, caps: ["sidekick.mode:control", "sidekick.tool:screen", "sidekick.tool:act"] } }),
       ),
     ).rejects.toThrow(
-      "Easy Rider on Frank's PC is in Change things; shell commands need Run commands ticked or Full access",
+      "Sidekick on Frank's PC is in Change things; shell commands need Run commands ticked or Full access",
     );
     expect(mocks.callGatewayTool).not.toHaveBeenCalled();
   });
@@ -292,25 +292,25 @@ describe("the access mode the computer declares", () => {
   it("runs in Change things once Run commands is ticked", async () => {
     mocks.callGatewayTool.mockResolvedValue(runResult());
     await executeNodeShellCommand(
-      baseParams({ node: { ...RIDER, caps: ["vault.substitute", "rider.mode:control", "rider.tool:shell"] } }),
+      baseParams({ node: { ...SIDEKICK, caps: ["vault.substitute", "sidekick.mode:control", "sidekick.tool:shell"] } }),
     );
     expect(mocks.callGatewayTool).toHaveBeenCalledOnce();
   });
 
   it("follows a tick change the gateway recorded while the computer stayed connected", async () => {
-    // #740: the caps `rider.mode.changed` writes back are exactly what this
+    // #740: the caps `sidekick.mode.changed` writes back are exactly what this
     // pre-check reads, so the two halves are pinned together here. Neither the
     // mode word nor the connection changes across these two calls.
-    const connected = ["vault.substitute", "rider.mode:control", "rider.tool:screen", "rider.tool:shell"];
-    const unticked = withRiderAccessCaps(connected, "control", ["screen"]);
-    await expect(executeNodeShellCommand(baseParams({ node: { ...RIDER, caps: unticked } }))).rejects.toThrow(
-      "Easy Rider on Frank's PC is in Change things; shell commands need Run commands ticked or Full access",
+    const connected = ["vault.substitute", "sidekick.mode:control", "sidekick.tool:screen", "sidekick.tool:shell"];
+    const unticked = withSidekickAccessCaps(connected, "control", ["screen"]);
+    await expect(executeNodeShellCommand(baseParams({ node: { ...SIDEKICK, caps: unticked } }))).rejects.toThrow(
+      "Sidekick on Frank's PC is in Change things; shell commands need Run commands ticked or Full access",
     );
     expect(mocks.callGatewayTool).not.toHaveBeenCalled();
 
     mocks.callGatewayTool.mockResolvedValue(runResult());
     await executeNodeShellCommand(
-      baseParams({ node: { ...RIDER, caps: withRiderAccessCaps(unticked, "control", ["screen", "shell"]) } }),
+      baseParams({ node: { ...SIDEKICK, caps: withSidekickAccessCaps(unticked, "control", ["screen", "shell"]) } }),
     );
     expect(mocks.callGatewayTool).toHaveBeenCalledOnce();
   });
@@ -318,7 +318,7 @@ describe("the access mode the computer declares", () => {
   it("runs when the computer says Full access", async () => {
     mocks.callGatewayTool.mockResolvedValue(runResult());
     await executeNodeShellCommand(
-      baseParams({ node: { ...RIDER, caps: ["vault.substitute", "rider.mode:full-access"] } }),
+      baseParams({ node: { ...SIDEKICK, caps: ["vault.substitute", "sidekick.mode:full-access"] } }),
     );
     expect(mocks.callGatewayTool).toHaveBeenCalledOnce();
   });
@@ -327,7 +327,7 @@ describe("the access mode the computer declares", () => {
     mocks.callGatewayTool.mockResolvedValue(
       runResult({
         ok: false,
-        error: { code: "RIDER_SHELL_MISMATCH", message: "this shell session was started as pwsh" },
+        error: { code: "SIDEKICK_SHELL_MISMATCH", message: "this shell session was started as pwsh" },
       }),
     );
     await expect(executeNodeShellCommand(baseParams({ requestedShell: "bash" }))).rejects.toThrow(
@@ -350,7 +350,7 @@ describe("vault references", () => {
     const released: string[][] = [];
     registerAgentExecVaultReferenceSecretsHandler(async (input) => {
       expect(input.workspaceRoot).toBe("/workspace/main");
-      expect(input.runtimeIdentity).toBe("rider-node:rider-1");
+      expect(input.runtimeIdentity).toBe("sidekick-node:sidekick-1");
       return { sessionIds: ["session-1"], values: new Map(input.itemIds.map((id) => [id, SECRET])) };
     });
     registerAgentExecVaultReleaseHandler(async (input) => {
@@ -405,7 +405,7 @@ describe("vault references", () => {
   it("refuses before dispatch when the computer does not offer substitution", async () => {
     registerVaultBridges();
     await expect(
-      executeNodeShellCommand(baseParams({ node: NO_VAULT_RIDER, command: "echo vault:{k1}" })),
+      executeNodeShellCommand(baseParams({ node: NO_VAULT_SIDEKICK, command: "echo vault:{k1}" })),
     ).rejects.toThrow(/does not offer Vault substitution/);
     expect(mocks.callGatewayTool).not.toHaveBeenCalled();
   });

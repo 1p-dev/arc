@@ -2,7 +2,7 @@
 name: community-engagement
 parent: community-core
 description: "Day-to-day craft — reply velocity, the lurker-conversion trap, moderation restraint, and the real reason people don't post."
-metadata: {"easy": {"emoji": "💬", "always": false}}
+metadata: {"player-one": {"emoji": "💬", "always": false}}
 disable-model-invocation: true
 ---
 

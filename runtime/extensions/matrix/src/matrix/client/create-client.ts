@@ -49,7 +49,7 @@ export async function createMatrixClient(params: {
     deviceId: params.deviceId,
   });
 
-  const cryptoDatabasePrefix = `openclaw-matrix-${storagePaths.accountKey}-${storagePaths.tokenHash}`;
+  const cryptoDatabasePrefix = `player-one-matrix-${storagePaths.accountKey}-${storagePaths.tokenHash}`;
 
   return new MatrixClient(homeserver, params.accessToken, undefined, undefined, {
     userId: matrixClientUserId,

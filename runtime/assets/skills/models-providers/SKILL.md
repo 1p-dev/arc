@@ -4,7 +4,7 @@ description: "Everything about models and providers at runtime: list or search t
 tier: core
 tags: [models, providers, routing, map, catalogue, switch, model, account, plan, search]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9ED"
     always: false
 disable-model-invocation: true
@@ -223,7 +223,7 @@ When a user asks how to call this instance's models from their own app or script
 
 - **OpenAI-compatible**: `<gateway-origin>/proxy/openai/v1` — `POST .../chat/completions`, `POST .../responses`, `GET .../models`. Model IDs are qualified `provider/model`.
 - **Anthropic-compatible, Claude models**: `<gateway-origin>/proxy/anthropic` — `POST .../v1/messages`, `POST .../v1/messages/count_tokens`, `GET .../v1/models`. Model IDs are the plain Anthropic ones. The request body and its `anthropic-beta` / `anthropic-version` headers reach the provider unchanged, so thinking, prompt caching, tool schema fields and betas all work. This is the one to give Claude Code: `ANTHROPIC_BASE_URL=<gateway-origin>/proxy/anthropic` with `ANTHROPIC_AUTH_TOKEN=ek_...`.
-- **Anthropic-compatible, any model**: `<gateway-origin>/proxy/anthropic-any` — the Anthropic wire in front of every family, with qualified `provider/model` IDs. Features the chosen family lacks are dropped and named in an `x-easy-proxy-unsupported` response header; server-side tools, documents and remote image URLs are refused rather than dropped. No `count_tokens`: only Anthropic models can be counted exactly, so a client counts through the messages route instead.
+- **Anthropic-compatible, any model**: `<gateway-origin>/proxy/anthropic-any` — the Anthropic wire in front of every family, with qualified `provider/model` IDs. Features the chosen family lacks are dropped and named in an `x-player-one-proxy-unsupported` response header; server-side tools, documents and remote image URLs are refused rather than dropped. No `count_tokens`: only Anthropic models can be counted exactly, so a client counts through the messages route instead.
 
 The Anthropic base URLs stop before `/v1` because those clients append `/v1/messages` themselves; the OpenAI one includes it because those clients append `/chat/completions`. Copy the base URL from Admin > LLM Endpoints rather than assembling it.
 
@@ -251,7 +251,7 @@ The older `/v1/chat/completions` route uses the same completion engine with runt
 |---|---|
 | Account/plan detail behind the current model, subscription vs API-key economics | `who-am-i` |
 | Model or provider looks WRONG: retired model still listed, "Unknown model", credential not taking effect, whole provider failing (outage check) | `heal-models-providers` |
-| Edit `models.*` in `openclaw.json` (add a provider/model on disk) | `config-models` (via `config-safety` — this config section has caused crash-loops) |
+| Edit `models.*` in `1p.json` (add a provider/model on disk) | `config-models` (via `config-safety` — this config section has caused crash-loops) |
 | Where token spend goes: find the heavy sessions/jobs, decide if Fold, a schedule, or the model is the cause, and cut the bill | `model-usage` |
 
 Pick the one that matches and load it with `skills_load`. Each owns its own

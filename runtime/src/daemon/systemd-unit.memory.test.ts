@@ -44,8 +44,8 @@ function serviceLines(unit: string): string[] {
 describe("the gateway unit's memory limit (#814)", () => {
   it("writes MemoryMax and a lower MemoryHigh into [Service]", () => {
     const unit = buildSystemdUnit({
-      description: "Easy Gateway",
-      programArguments: ["/usr/bin/node", "/opt/easy/dist/index.js", "gateway", "--port", "18789"],
+      description: "Player One Gateway",
+      programArguments: ["/usr/bin/node", "/opt/player-one/dist/index.js", "gateway", "--port", "18789"],
       environment: {},
     });
     const lines = serviceLines(unit);
@@ -56,7 +56,7 @@ describe("the gateway unit's memory limit (#814)", () => {
     expect(unit.match(/^MemoryHigh=/gm)).toHaveLength(1);
   });
 
-  it("keeps MemoryHigh above every line Easy steers by, and below the hard limit", () => {
+  it("keeps MemoryHigh above every line Player One steers by, and below the hard limit", () => {
     const max = percent(GATEWAY_SYSTEMD_MEMORY_MAX);
     const high = percent(GATEWAY_SYSTEMD_MEMORY_HIGH);
     expect(max).toBeGreaterThan(0);
@@ -65,19 +65,19 @@ describe("the gateway unit's memory limit (#814)", () => {
     // The pressure tracker and exec admission both divide by memory.max, which
     // is all the guard reads. The kernel's throttle line (memory.high) must sit
     // above the pressure tracker's `critical` and above the exec reserve line,
-    // so Easy's own graded response always acts first.
+    // so Player One's own graded response always acts first.
     const highShareOfLimit = high / max;
     expect(highShareOfLimit).toBeGreaterThan(DEFAULT_PRESSURE_THRESHOLDS.critical);
     expect(highShareOfLimit).toBeGreaterThan(1 - DEFAULT_EXEC_RESERVE_FRACTION);
   });
 
-  it("regenerating an existing unit (gateway install --force, which `easy update` runs) adds the limit", async () => {
+  it("regenerating an existing unit (gateway install --force, which `1p update` runs) adds the limit", async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "systemd-unit-regen-"));
     try {
-      const unitPath = path.join(home, ".config", "systemd", "user", "openclaw-gateway.service");
+      const unitPath = path.join(home, ".config", "systemd", "user", "player-one-gateway.service");
       fs.mkdirSync(path.dirname(unitPath), { recursive: true });
       // A unit from before #814: no memory directive at all.
-      const oldUnit = "[Unit]\nDescription=Easy Gateway\n\n[Service]\nExecStart=/usr/bin/node gateway\n";
+      const oldUnit = "[Unit]\nDescription=Player One Gateway\n\n[Service]\nExecStart=/usr/bin/node gateway\n";
       fs.writeFileSync(unitPath, oldUnit);
       const systemctlCalls: string[][] = [];
       type ExecFileCallback = (error: Error | null, stdout: string, stderr: string) => void;
@@ -89,7 +89,7 @@ describe("the gateway unit's memory limit (#814)", () => {
       await installSystemdService({
         env: { HOME: home },
         stdout: { write: () => true } as unknown as NodeJS.WritableStream,
-        programArguments: ["/usr/bin/node", "/opt/easy/dist/index.js", "gateway"],
+        programArguments: ["/usr/bin/node", "/opt/player-one/dist/index.js", "gateway"],
         environment: {},
       });
 
@@ -118,7 +118,7 @@ describe("the gateway unit's memory limit (#814)", () => {
 
 describe("a unit's MemoryMax arms the exec memory guard (#814)", () => {
   // The cgroup a systemd user service runs in, as /proc/self/cgroup names it.
-  const SERVICE_CGROUP = "/user.slice/user-1000.slice/user@1000.service/app.slice/openclaw-gateway.service";
+  const SERVICE_CGROUP = "/user.slice/user-1000.slice/user@1000.service/app.slice/player-one-gateway.service";
   const GIB = 1024 ** 3;
   const HOST_TOTAL = 16 * GIB;
   let root: string;

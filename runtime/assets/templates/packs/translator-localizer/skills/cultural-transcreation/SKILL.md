@@ -2,7 +2,7 @@
 name: cultural-transcreation
 description: Recreate persuasive, culturally loaded copy so it lands with the same effect in-market — taglines, brand voice, humour, cultural landmines — delivered as options with back-translation + rationale, not a translation. The branch for "make them feel the same thing", not "say the same words".
 parent: localization-core
-metadata: {"easy":{"emoji":"🎨","always":false}}
+metadata: {"player-one":{"emoji":"🎨","always":false}}
 disable-model-invocation: true
 ---
 

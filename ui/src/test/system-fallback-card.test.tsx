@@ -45,7 +45,7 @@ describe("SystemNoticeCard model fallback", () => {
   });
 
   // The title names the FAMILY, so no provider string can ever occupy it.
-  it("titles the card Easy Routing", () => {
+  it("titles the card Player One Routing", () => {
     render(
       <SystemNoticeCard
         system={{

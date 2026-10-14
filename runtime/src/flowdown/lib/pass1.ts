@@ -2267,7 +2267,7 @@ CHECKERS.EP2 = (flow) => {
 
 CHECKERS.EP3 = (flow) => {
   // Both ## Trigger and ## Entry Point present: artifact must branch
-  // on EASY_INVOCATION_REASON to handle "trigger" / "resume" / "direct".
+  // on PLAYER_ONE_INVOCATION_REASON to handle "trigger" / "resume" / "direct".
   // Warning, not error — the compiler will surface this; we just nudge.
   if (flow.entryPoint && flow.trigger) {
     return [
@@ -2276,7 +2276,7 @@ CHECKERS.EP3 = (flow) => {
         "Flow has both ## Trigger and ## Entry Point — the compiled artifact must handle BOTH invocation reasons (trigger AND direct)",
         undefined,
         flow.entryPoint.line,
-        "Confirm with the operator that the flow should accept BOTH, or remove one. The compiler will wire main() to branch on EASY_INVOCATION_REASON",
+        "Confirm with the operator that the flow should accept BOTH, or remove one. The compiler will wire main() to branch on PLAYER_ONE_INVOCATION_REASON",
       ),
     ];
   }

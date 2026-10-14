@@ -1,6 +1,6 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { SlackChannelConfig } from "easy/plugin-sdk/config-runtime";
-import { normalizeAccountId } from "easy/plugin-sdk/routing";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { SlackChannelConfig } from "player-one/plugin-sdk/config-runtime";
+import { normalizeAccountId } from "player-one/plugin-sdk/routing";
 
 type SlackChannels = Record<string, SlackChannelConfig>;
 
@@ -12,7 +12,7 @@ export type SlackChannelMigrationResult = {
   scopes: MigrationScope[];
 };
 
-function resolveAccountChannels(cfg: EasyConfig, accountId?: string | null): { channels?: SlackChannels } {
+function resolveAccountChannels(cfg: PlayerOneConfig, accountId?: string | null): { channels?: SlackChannels } {
   if (!accountId) {
     return {};
   }
@@ -52,7 +52,7 @@ export function migrateSlackChannelsInPlace(
 }
 
 export function migrateSlackChannelConfig(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   oldChannelId: string;
   newChannelId: string;

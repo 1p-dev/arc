@@ -107,13 +107,13 @@ function boundedString(value: unknown, max: number): string | null {
   return trimmed;
 }
 
-/** The paths on Easy's own site a tab may frame: hosting mounts for a page, the browser-login view for the browser. */
+/** The paths on Player One's own site a tab may frame: hosting mounts for a page, the browser-login view for the browser. */
 const SAME_SITE_PREFIXES: Record<"url" | "browser", string> = { url: "/__files__/", browser: "/v1/browser-login/" };
 const SAME_SITE_BASE = "http://same-site.invalid";
 
 /**
  * A URL a tab may frame, normalised: absolute http(s) as the URL parser writes
- * it, or a path on Easy's own site under the kind's prefix. A path is resolved
+ * it, or a path on Player One's own site under the kind's prefix. A path is resolved
  * against a placeholder origin and must stay on it, which refuses `//host`,
  * `/\\host` and `/<tab>/host` alike (browsers drop tabs and read a backslash
  * as a slash). Null for anything else.

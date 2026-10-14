@@ -1,1 +1,1 @@
-export * from "easy/plugin-sdk/llm-task";
+export * from "player-one/plugin-sdk/llm-task";

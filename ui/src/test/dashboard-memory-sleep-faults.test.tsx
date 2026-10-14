@@ -55,7 +55,7 @@ describe("MemorySleepFaults", () => {
     );
 
     expect(screen.getByRole("alert", { name: "Memory sleep errors" })).toHaveTextContent(
-      "Easy could not finish organising this Memory Space in the background",
+      "Player One could not finish organising this Memory Space in the background",
     );
     expect(screen.queryByText("The inbox could not be cleared.")).not.toBeInTheDocument();
 

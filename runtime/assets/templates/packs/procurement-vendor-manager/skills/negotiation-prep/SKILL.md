@@ -2,7 +2,7 @@
 name: negotiation-prep
 parent: procurement-core
 description: "Preparing the negotiation, not running it: BATNA/ZOPA, the lever map beyond price, target/opening/walkaway thresholds, MESO packages, and a propose-first brief for a human to take into the room."
-metadata: {"easy": {"emoji": "🤝", "always": false}}
+metadata: {"player-one": {"emoji": "🤝", "always": false}}
 disable-model-invocation: true
 ---
 

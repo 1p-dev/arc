@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/tavily-plugin",
+  "name": "@player-one/tavily-plugin",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy Tavily plugin",
+  "description": "Player One Tavily plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

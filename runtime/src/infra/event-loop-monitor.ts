@@ -4,7 +4,7 @@
  * SIGUSR1 is an in-process reload on this runtime (`cli/gateway-cli/run-loop.ts`
  * closes the server and calls `start()` again in the same process), and the
  * config-change route reaches the same signal through `emitGatewayRestart()`.
- * `startGatewayServer` runs `runEasyBootSequence` on every one of those passes,
+ * `startGatewayServer` runs `runPlayerOneBootSequence` on every one of those passes,
  * so a boot step that creates a timer without a guard creates another one per
  * reload. This monitor was that step: after one reload the journal carried the
  * blocked warnings in pairs, and the count grew with the restarts
@@ -40,7 +40,7 @@ type EventLoopMonitorState = {
 };
 
 const state = resolveGlobalSingleton<EventLoopMonitorState>(
-  Symbol.for("easy.infra.event-loop-monitor"),
+  Symbol.for("player-one.infra.event-loop-monitor"),
   (): EventLoopMonitorState => ({ handle: null }),
 );
 

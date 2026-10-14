@@ -413,10 +413,10 @@ describe("Slack native command argument menus", () => {
     agentStatusHandler = requireHandler(harness.commands, "/agentstatus", "/agentstatus");
     // Driven through the LEGACY id on purpose: every assertion in this file
     // about what a menu click does is therefore also a proof that a menu posted
-    // before the R2 rename still works. The Easy id is registered beside it and
+    // before the R2 rename still works. The Player One id is registered beside it and
     // pinned in "registers options handlers ..." below.
-    argMenuHandler = requireHandler(harness.actions, "openclaw_cmdarg", "arg-menu action");
-    argMenuOptionsHandler = requireHandler(harness.options, "openclaw_cmdarg", "arg-menu options");
+    argMenuHandler = requireHandler(harness.actions, "player_one_cmdarg", "arg-menu action");
+    argMenuOptionsHandler = requireHandler(harness.options, "player_one_cmdarg", "arg-menu options");
   });
 
   beforeEach(() => {
@@ -429,10 +429,10 @@ describe("Slack native command argument menus", () => {
     expect(testHarness.commands.size).toBeGreaterThan(0);
     // Both spellings, because Slack keeps the ephemeral message that carries
     // the id: a menu rendered by an older build is picked from by this one.
-    expect(testHarness.actions.has("easy_cmdarg")).toBe(true);
-    expect(testHarness.options.has("easy_cmdarg")).toBe(true);
-    expect(testHarness.actions.has("openclaw_cmdarg")).toBe(true);
-    expect(testHarness.options.has("openclaw_cmdarg")).toBe(true);
+    expect(testHarness.actions.has("player_one_cmdarg")).toBe(true);
+    expect(testHarness.options.has("player_one_cmdarg")).toBe(true);
+    expect(testHarness.actions.has("player_one_cmdarg")).toBe(true);
+    expect(testHarness.options.has("player_one_cmdarg")).toBe(true);
     expect(testHarness.optionsReceiverContexts[0]).toBe(testHarness.app);
   });
 
@@ -488,8 +488,8 @@ describe("Slack native command argument menus", () => {
     // Registration should not throw despite app.options() throwing
     await registerCommands(ctx, account);
     expect(commands.size).toBeGreaterThan(0);
-    expect(actions.has("easy_cmdarg")).toBe(true);
-    expect(actions.has("openclaw_cmdarg")).toBe(true);
+    expect(actions.has("player_one_cmdarg")).toBe(true);
+    expect(actions.has("player_one_cmdarg")).toBe(true);
 
     // The /reportexternal command (140 choices) should fall back to static_select
     // instead of external_select since options registration failed
@@ -522,7 +522,7 @@ describe("Slack native command argument menus", () => {
     const actions = expectArgMenuLayout(respond);
     const element = actions?.elements?.[0];
     expect(element?.type).toBe("static_select");
-    expect(element?.action_id).toBe("easy_cmdarg");
+    expect(element?.action_id).toBe("player_one_cmdarg");
     expect(element?.confirm).toBeTruthy();
   });
 
@@ -535,7 +535,7 @@ describe("Slack native command argument menus", () => {
   it("shows an overflow menu when choices fit compact range", async () => {
     const element = await getFirstActionElementFromCommand(reportCompactHandler);
     expect(element?.type).toBe("overflow");
-    expect(element?.action_id).toBe("easy_cmdarg");
+    expect(element?.action_id).toBe("player_one_cmdarg");
     expect(element?.confirm).toBeTruthy();
   });
 
@@ -601,15 +601,15 @@ describe("Slack native command argument menus", () => {
     const actions = findFirstActionsBlock(payload);
     const element = actions?.elements?.[0];
     expect(element?.type).toBe("external_select");
-    expect(element?.action_id).toBe("easy_cmdarg");
-    expect(blockId).toContain("easy_cmdarg_ext:");
-    const token = (blockId ?? "").slice("easy_cmdarg_ext:".length);
+    expect(element?.action_id).toBe("player_one_cmdarg");
+    expect(blockId).toContain("player_one_cmdarg_ext:");
+    const token = (blockId ?? "").slice("player_one_cmdarg_ext:".length);
     expect(token).toMatch(/^[A-Za-z0-9_-]{24}$/);
   });
 
   it("serves filtered options for external_select menus", async () => {
     const { blockId } = await runCommandAndResolveActionsBlock(reportExternalHandler);
-    expect(blockId).toContain("easy_cmdarg_ext:");
+    expect(blockId).toContain("player_one_cmdarg_ext:");
 
     const ackOptions = vi.fn().mockResolvedValue(undefined);
     await argMenuOptionsHandler({
@@ -631,7 +631,7 @@ describe("Slack native command argument menus", () => {
 
   it("rejects external_select option requests without user identity", async () => {
     const { blockId } = await runCommandAndResolveActionsBlock(reportExternalHandler);
-    expect(blockId).toContain("easy_cmdarg_ext:");
+    expect(blockId).toContain("player_one_cmdarg_ext:");
 
     const ackOptions = vi.fn().mockResolvedValue(undefined);
     await argMenuOptionsHandler({

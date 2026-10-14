@@ -21,7 +21,7 @@ export async function serveAcpGateway(opts: AcpServerOptions = {}): Promise<void
   const gatewayUrlOverrideSource =
     connection.urlSource === "cli --url"
       ? "cli"
-      : connection.urlSource === "env OPENCLAW_GATEWAY_URL"
+      : connection.urlSource === "env PLAYER_ONE_GATEWAY_LISTEN_URL"
         ? "env"
         : undefined;
   const creds = await resolveGatewayConnectionAuth({
@@ -224,7 +224,7 @@ function parseArgs(args: string[]): AcpServerOptions {
 }
 
 function printHelp(): void {
-  console.log(`Usage: openclaw acp [options]
+  console.log(`Usage: 1p acp [options]
 
 Gateway-backed ACP server for IDE integration.
 
@@ -248,11 +248,11 @@ Options:
 if (isMainModule({ currentFile: fileURLToPath(import.meta.url) })) {
   const argv = process.argv.slice(2);
   if (argv.includes("--token") || argv.includes("--gateway-token")) {
-    console.error("Warning: --token can be exposed via process listings. Prefer --token-file or EASY_GATEWAY_TOKEN.");
+    console.error("Warning: --token can be exposed via process listings. Prefer --token-file or PLAYER_ONE_GATEWAY_TOKEN.");
   }
   if (argv.includes("--password") || argv.includes("--gateway-password")) {
     console.error(
-      "Warning: --password can be exposed via process listings. Prefer --password-file or EASY_GATEWAY_PASSWORD.",
+      "Warning: --password can be exposed via process listings. Prefer --password-file or PLAYER_ONE_GATEWAY_PASSWORD.",
     );
   }
   const opts = parseArgs(argv);

@@ -1,5 +1,5 @@
 import type { ChannelMessagingAdapter, ChannelOutboundAdapter, ChannelPlugin } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createTestRegistry } from "../../test-utils/channel-plugins.js";
 
 function parseTelegramTargetForTest(raw: string): {
@@ -89,7 +89,7 @@ export function createTestChannelPlugin(params: {
   label?: string;
   outbound?: ChannelOutboundAdapter;
   messaging?: ChannelMessagingAdapter;
-  resolveDefaultTo?: (params: { cfg: EasyConfig }) => string | undefined;
+  resolveDefaultTo?: (params: { cfg: PlayerOneConfig }) => string | undefined;
 }): ChannelPlugin {
   return {
     id: params.id,

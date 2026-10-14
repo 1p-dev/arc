@@ -1,22 +1,22 @@
 // The auth single-store auto-detects ON from the dev box's real
-// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
 // reads and writes the canonical HOME store: seeded profiles never resolve and
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import { mkdtempSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { MINIMAX_OAUTH_MARKER, NON_ENV_SECRETREF_MARKER, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 
 type ProvidersMap = Awaited<ReturnType<typeof resolveImplicitProvidersForTest>>;
-type ExplicitProviders = NonNullable<NonNullable<EasyConfig["models"]>["providers"]>;
+type ExplicitProviders = NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]>;
 type MatrixCase = {
   name: string;
   env?: NodeJS.ProcessEnv;
@@ -156,7 +156,7 @@ const MATRIX_CASES: MatrixCase[] = [
 
 describe("implicit provider resolution matrix", () => {
   it.each(MATRIX_CASES)("$name", async ({ env, authProfiles, explicitProviders, assertProviders }) => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     await writeAuthProfiles(agentDir, authProfiles);
 
     const providers = await resolveImplicitProvidersForTest({

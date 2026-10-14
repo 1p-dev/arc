@@ -386,7 +386,7 @@ export async function saveMediaSource(
  * handling. One map per process, shared by every module graph that loads this
  * store (core, and the channel plugins through the SDK).
  */
-const admissionLimits = resolveGlobalMap<string, number>(Symbol.for("easy.media.store.admission-limits"));
+const admissionLimits = resolveGlobalMap<string, number>(Symbol.for("player-one.media.store.admission-limits"));
 const ADMISSION_LIMITS_KEPT = 4096;
 
 function rememberAdmissionLimit(filePath: string, maxBytes: number): void {

@@ -7,7 +7,7 @@ import type {
   VideoMessage,
   WebhookEvent,
 } from "@line/bot-sdk";
-import type { BaseProbeResult } from "easy/plugin-sdk/channel-contract";
+import type { BaseProbeResult } from "player-one/plugin-sdk/channel-contract";
 
 export type LineTokenSource = "config" | "env" | "file" | "none";
 

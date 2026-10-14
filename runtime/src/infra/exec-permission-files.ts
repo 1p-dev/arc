@@ -8,11 +8,11 @@ import {
   SHELL_PROGRAMS,
 } from "../canon/exec-permission-modes.js";
 import {
-  easyStatePath,
+  playerOneStatePath,
   isSamePath,
   relativeWithin,
-  resolveEasyAgentsDir,
-  resolveEasyConfigPath,
+  resolvePlayerOneAgentsDir,
+  resolvePlayerOneConfigPath,
 } from "../canon/paths.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
 import { parseShellCommand } from "./exec-shell-parser.js";
@@ -42,8 +42,8 @@ export type { ShellSimpleCommand, ShellWord };
  * an output redirection onto one of the files; a program that writes the
  * files it is given (`tee`, `mv`, `rm`, `cp` onto one, `sed -i` and the like);
  * a script (`python3 -c`, `node -e`, a here-document, SQL for `sqlite3`) that
- * calls a write, in a command that names one of the files; and the Easy CLI's
- * own config and approvals writes (`easy config set`, `easy approvals set`),
+ * calls a write, in a command that names one of the files; and the Player One CLI's
+ * own config and approvals writes (`1p config set`, `1p approvals set`),
  * which name no file. Where the command hides what it writes (a redirection
  * or `rm` onto `$var`, a script file) it is refused if it names one of the
  * files anywhere, so the guard still errs toward refusing for these files
@@ -123,14 +123,14 @@ function permissionFiles(env: NodeJS.ProcessEnv): PermissionFile[] {
     // The two basenames that are ours alone are matched by name too, from any
     // directory; the config's name is common, so it is matched by path only.
     { label: APPROVALS_LABEL, forms: [...homeForms(approvals), path.basename(approvals)] },
-    { label: CONFIG_LABEL, forms: homeForms(resolveEasyConfigPath(env)) },
-    { label: "the tool settings", forms: [...homeForms(easyStatePath("plugin-state.json")), "plugin-state.json"] },
-    { label: "the agents' tool groups", forms: homeForms(easyStatePath("jobs", "orchestration.db")) },
+    { label: CONFIG_LABEL, forms: homeForms(resolvePlayerOneConfigPath(env)) },
+    { label: "the tool settings", forms: [...homeForms(playerOneStatePath("plugin-state.json")), "plugin-state.json"] },
+    { label: "the agents' tool groups", forms: homeForms(playerOneStatePath("jobs", "orchestration.db")) },
   ];
 }
 
 function agentRecordPattern(env: NodeJS.ProcessEnv): RegExp {
-  const dirs = homeForms(resolveEasyAgentsDir(env)).map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
+  const dirs = homeForms(resolvePlayerOneAgentsDir(env)).map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
   return new RegExp(`(?:${dirs.join("|")})/[^/\\s'"]+/agent\\.json`, "u");
 }
 
@@ -206,17 +206,17 @@ function permissionFileAt(absolute: string, scan: Scan): string | null {
   if (same(approvals) || path.basename(absolute) === path.basename(approvals)) {
     return APPROVALS_LABEL;
   }
-  if (same(resolveEasyConfigPath(scan.env))) {
+  if (same(resolvePlayerOneConfigPath(scan.env))) {
     return CONFIG_LABEL;
   }
-  if (same(easyStatePath("plugin-state.json")) || path.basename(absolute) === "plugin-state.json") {
+  if (same(playerOneStatePath("plugin-state.json")) || path.basename(absolute) === "plugin-state.json") {
     return "the tool settings";
   }
-  const db = easyStatePath("jobs", "orchestration.db");
+  const db = playerOneStatePath("jobs", "orchestration.db");
   if (["", "-wal", "-shm", "-journal"].some((suffix) => same(`${db}${suffix}`))) {
     return "the agents' tool groups";
   }
-  const record = relativeWithin(resolveEasyAgentsDir(scan.env), absolute, { env: scan.env, realpath: false });
+  const record = relativeWithin(resolvePlayerOneAgentsDir(scan.env), absolute, { env: scan.env, realpath: false });
   if (record && /^[^/\\]+[/\\]agent\.json$/u.test(record)) {
     return "an agent's record";
   }
@@ -227,10 +227,10 @@ function permissionFileByGlob(absolute: string, scan: Scan): string | null {
   const pattern = globPattern(absolute);
   const candidates: Array<[string, string]> = [
     [resolveExecApprovalsPath(), APPROVALS_LABEL],
-    [resolveEasyConfigPath(scan.env), CONFIG_LABEL],
-    [easyStatePath("plugin-state.json"), "the tool settings"],
-    [easyStatePath("jobs", "orchestration.db"), "the agents' tool groups"],
-    [path.join(resolveEasyAgentsDir(scan.env), "_", "agent.json"), "an agent's record"],
+    [resolvePlayerOneConfigPath(scan.env), CONFIG_LABEL],
+    [playerOneStatePath("plugin-state.json"), "the tool settings"],
+    [playerOneStatePath("jobs", "orchestration.db"), "the agents' tool groups"],
+    [path.join(resolvePlayerOneAgentsDir(scan.env), "_", "agent.json"), "an agent's record"],
   ];
   return candidates.find(([file]) => pattern.test(file))?.[1] ?? null;
 }
@@ -320,7 +320,7 @@ function skipOptions(words: ShellWord[], start: number, valued: readonly string[
 /**
  * The program a simple command runs and its arguments, or null when it runs
  * none. `xargs` adds an opaque argument for the names it reads, and a
- * package runner (`npx easy`) stands for the program it runs.
+ * package runner (`npx player-one`) stands for the program it runs.
  */
 function resolveCall(words: ShellWord[]): Call | null {
   let i = 0;
@@ -367,7 +367,7 @@ function resolveCall(words: ShellWord[]): Call | null {
         wrapped = true;
         continue;
       }
-      if (program !== "npm" && sub && !sub.startsWith("-") && EASY_PROGRAMS.has(sub)) {
+      if (program !== "npm" && sub && !sub.startsWith("-") && PLAYER_ONE_PROGRAMS.has(sub)) {
         i += 1;
         wrapped = true;
         continue;
@@ -423,7 +423,7 @@ const COMPRESSORS = new Set(["gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz",
 /** Shells and interpreters: the one shared list in the canon, which the recursive-delete gate reads too. */
 const SHELLS = SHELL_PROGRAMS;
 
-const EASY_PROGRAMS = new Set(["easy", "openclaw", "easy.mjs", "openclaw.mjs"]);
+const PLAYER_ONE_PROGRAMS = new Set(["easy", "openclaw", "1p.mjs", "1p.mjs"]);
 
 const INTERPRETERS = INTERPRETER_PROGRAMS;
 
@@ -531,7 +531,7 @@ function copierWrite(args: ShellWord[], scan: Scan): string | null {
   if (direct) {
     return direct;
   }
-  // `cp x/exec-approvals.json ~/.openclaw/` writes the file the source is named after.
+  // `cp x/exec-approvals.json ~/.1p/` writes the file the source is named after.
   if (destination.opaque || destination.glob) {
     return null;
   }
@@ -600,8 +600,8 @@ function interpreterWrite(call: Call, simple: ShellSimpleCommand, scan: Scan): s
   return firstHit(positional, scan);
 }
 
-/** A write through the Easy CLI, which names no file: `easy config set`, `easy approvals set`. */
-function easyCliWrite(args: ShellWord[]): string | null {
+/** A write through the Player One CLI, which names no file: `1p config set`, `1p approvals set`. */
+function playerOneCliWrite(args: ShellWord[]): string | null {
   if (args.some((arg) => arg.text === "--help" || arg.text === "-h")) {
     return null;
   }
@@ -686,17 +686,17 @@ function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): 
   const positional = operands(args);
 
   if (call.programWord.opaque) {
-    // `$EDITOR ~/.easy/easy.json`: an unknown program handed one of the files.
+    // `$EDITOR ~/.1p/1p.json`: an unknown program handed one of the files.
     return firstHit(args, scan);
   }
-  if (EASY_PROGRAMS.has(program)) {
-    return easyCliWrite(args);
+  if (PLAYER_ONE_PROGRAMS.has(program)) {
+    return playerOneCliWrite(args);
   }
   if (
     (program === "node" || program === "bun") &&
-    EASY_PROGRAMS.has(normalizeExecutableToken(positional[0]?.text ?? ""))
+    PLAYER_ONE_PROGRAMS.has(normalizeExecutableToken(positional[0]?.text ?? ""))
   ) {
-    return easyCliWrite(args.slice(args.indexOf(positional[0]) + 1));
+    return playerOneCliWrite(args.slice(args.indexOf(positional[0]) + 1));
   }
   if (FILE_CHANGERS.has(program)) {
     return firstHit(positional, scan);
@@ -849,7 +849,7 @@ const JUDGED_BY_NAME = new Set([
 
 function judgedProgram(program: string): boolean {
   return (
-    EASY_PROGRAMS.has(program) ||
+    PLAYER_ONE_PROGRAMS.has(program) ||
     FILE_CHANGERS.has(program) ||
     COPIERS.has(program) ||
     COMPRESSORS.has(program) ||
@@ -973,14 +973,14 @@ function unrecognisedCommandOnFile(simple: ShellSimpleCommand, scan: Scan): stri
  * The permission file a protected basename in the command's de-quoted text
  * names, or null: a last resort for a command the strict parser refuses and the
  * lenient reading cannot pin a write in. Quote and escape characters are
- * removed (so `easy.js'on'` reads as `easy.json`) and the text is split into
+ * removed (so `player-one.js'on'` reads as `1p.json`) and the text is split into
  * path segments, so a whole filename must match, not a name that merely
- * contains one (`easy.json.bak` is not the config).
+ * contains one (`1p.json.bak` is not the config).
  */
 function protectedBasenameInText(command: string, env: NodeJS.ProcessEnv): string | null {
   const bases: Array<[string, string]> = [
     [path.basename(resolveExecApprovalsPath()), APPROVALS_LABEL],
-    [path.basename(resolveEasyConfigPath(env)), CONFIG_LABEL],
+    [path.basename(resolvePlayerOneConfigPath(env)), CONFIG_LABEL],
     ["plugin-state.json", "the tool settings"],
     ["orchestration.db", "the agents' tool groups"],
   ];

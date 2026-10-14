@@ -17,9 +17,9 @@ vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({
   loadConfig: () => ({}),
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 
-const REAPER_STATE = Symbol.for("easy.sessions.passthrough-reaper");
+const REAPER_STATE = Symbol.for("player-one.sessions.passthrough-reaper");
 
 let tmpDir: string;
 let previousStateDir: string | undefined;
@@ -27,8 +27,8 @@ let previousStateDir: string | undefined;
 beforeEach(() => {
   vi.useFakeTimers();
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "passthrough-reaper-start-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = tmpDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = tmpDir;
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
   delete (globalThis as Record<symbol, unknown>)[REAPER_STATE];
 });
@@ -39,8 +39,8 @@ afterEach(() => {
   vi.resetModules();
   closeDb();
   setDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   nodeFs.rmSync(tmpDir, { recursive: true, force: true });
 });
 

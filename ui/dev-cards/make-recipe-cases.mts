@@ -4,7 +4,7 @@
  * components, data and final actions through the runtime's own build, the
  * canon validating and normalising), the card being its components alone, for
  * `gallery-recipes.html`. The reply lines around each card are the v3 demo's
- * for the same section (planning/ui-cards/demo/easy-cards-v2.html), so a card
+ * for the same section (planning/ui-cards/demo/player-one-cards-v2.html), so a card
  * can be set beside its demo section. Nothing here ships.
  *
  *   cd runtime && node --import tsx ../ui/dev-cards/make-recipe-cases.mts
@@ -29,7 +29,7 @@ const REPLY: Record<string, [string, string]> = {
   "tabbed-detail": ["Five different ways to stay in Gozo, each with room for three.", "Dar ta’ Betta is my pick for three; The Duke is easiest without a car."],
   "rows-that-open": ["Three good options with a table tonight. Tap one for details.", "All three can take four at 19:30; Ember & Rye is the shortest walk."],
   "one-tap": ["Which plan should I put it on?", "Pro has staging, which you'll want for the redesign."],
-  fields: ["I need the account details and two keys. The keys go straight into Easy Vault.", "Once it's connected I'll check the webhook with a test event."],
+  fields: ["I need the account details and two keys. The keys go straight into Player One Vault.", "Once it's connected I'll check the webhook with a test event."],
   "linked-rows": ["Google's top hits are below.", "Want me to compare prices across them?"],
   sections: ["Tonight's menu, with the vegetarian and gluten-free dishes marked.", "The lamb shoulder is the one people come back for."],
   "spec-table": ["Side by side. Best in each row is in green.", "The Arden is the all-rounder; the Vela if you want speed."],

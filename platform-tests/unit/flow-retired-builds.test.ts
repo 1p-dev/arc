@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   createFlowBuild,
   getFlowBuild,
@@ -10,7 +10,7 @@ import {
   isDeletedFlow,
   retireFlowBuilds,
 } from "../../runtime/src/flowdown/builds/registry.js";
-import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
+import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 
 // A deleted flow's builds are retired (flowdown.deleteFlow), not removed: the
 // runs that used them still open, but nothing may start from them again. Before

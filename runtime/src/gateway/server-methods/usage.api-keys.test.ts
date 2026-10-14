@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
-import { migrateEasyDb } from "../../easy-db/schema.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { createApiKey, revokeApiKey } from "../api-keys-store.js";
 import { closeUsageDb, setUsageDbPathForTests } from "../usage-db/database.js";
 import { recordUsageEvent } from "../usage-db/store.js";
@@ -32,16 +32,16 @@ let directory = "";
 const TOKENS = { input: 10, output: 5, cacheRead: 2, cacheWrite: 1, costUsd: 0.5 };
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-db-usage-api-keys-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-db-usage-api-keys-"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setUsageDbPathForTests(join(directory, "usage.db"));
-  migrateEasyDb(getEasyDb());
+  migratePlayerOneDb(getPlayerOneDb());
 });
 
 afterEach(() => {
-  closeEasyDb();
+  closePlayerOneDb();
   closeUsageDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setUsageDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });

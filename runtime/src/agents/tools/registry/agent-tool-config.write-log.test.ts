@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EASY_STATE_DIR_ENV } from "../../../canon/env-names.js";
+import { PLAYER_ONE_STATE_DIR_ENV } from "../../../canon/env-names.js";
 
 /**
  * Per-agent tool overrides are written to plugin-state.json, which the config
@@ -46,11 +46,11 @@ const previous: Record<string, string | undefined> = {};
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-tool-config-write-log-"));
-  for (const name of [EASY_STATE_DIR_ENV.easy, EASY_STATE_DIR_ENV.legacy]) {
+  for (const name of [PLAYER_ONE_STATE_DIR_ENV.easy, PLAYER_ONE_STATE_DIR_ENV.legacy]) {
     previous[name] = process.env[name];
     delete process.env[name];
   }
-  process.env.EASY_STATE_DIR = directory;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
   loadToolConfigCache();
   logged.info.mockClear();
 });

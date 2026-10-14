@@ -13,7 +13,7 @@ import { derivePromptTokens, normalizeUsage, type UsageLike } from "../agents/us
 import { PRODUCT_EMOJI, formatProductVersionLine } from "../canon/product-name.js";
 import { resolveChannelModelOverride } from "../channels/model-overrides.js";
 import { isCommandFlagEnabled } from "../config/commands.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   resolveMainSessionKey,
   resolveSessionFilePath,
@@ -51,7 +51,7 @@ import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "./
 /** What the status card shows as the model when nothing is pinned or routed. */
 const NO_MODEL_LABEL = "none (no provider connected)";
 
-type AgentDefaults = NonNullable<NonNullable<EasyConfig["agents"]>["defaults"]>;
+type AgentDefaults = NonNullable<NonNullable<PlayerOneConfig["agents"]>["defaults"]>;
 type AgentConfig = Partial<AgentDefaults> & {
   model?: AgentDefaults["model"] | string;
 };
@@ -68,7 +68,7 @@ type QueueStatus = {
 };
 
 type StatusArgs = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agent: AgentConfig;
   agentId?: string;
   runtimeContextTokens?: number;
@@ -221,7 +221,7 @@ const readUsageFromSessionLog = (
       model?: string;
     }
   | undefined => {
-  // Transcripts are stored at the session file path (fallback: ~/.openclaw/sessions/<SessionId>.jsonl)
+  // Transcripts are stored at the session file path (fallback: ~/.1p/sessions/<SessionId>.jsonl)
   if (!sessionId) {
     return undefined;
   }
@@ -373,7 +373,7 @@ const formatMediaUnderstandingLine = (decisions?: ReadonlyArray<MediaUnderstandi
   return `📎 Media: ${parts.join(" · ")}`;
 };
 
-const formatVoiceModeLine = (config?: EasyConfig, sessionEntry?: SessionEntry): string | null => {
+const formatVoiceModeLine = (config?: PlayerOneConfig, sessionEntry?: SessionEntry): string | null => {
   if (!config) {
     return null;
   }
@@ -400,7 +400,7 @@ export function buildStatusMessage(args: StatusArgs): string {
     agents: {
       defaults: args.agent ?? {},
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
   const contextConfig = args.config
     ? ({
         ...args.config,
@@ -411,12 +411,12 @@ export function buildStatusMessage(args: StatusArgs): string {
             ...args.agent,
           },
         },
-      } as EasyConfig)
+      } as PlayerOneConfig)
     : ({
         agents: {
           defaults: args.agent ?? {},
         },
-      } as EasyConfig);
+      } as PlayerOneConfig);
   const resolved = resolveConfiguredModelRef({ cfg: selectionConfig });
   // Nothing pinned and nothing routed (no provider connected): the card shows
   // that there is no model rather than naming one. The empty strings below
@@ -785,7 +785,7 @@ function groupCommandsByCategory(commands: ChatCommandDefinition[]): Map<Command
   return grouped;
 }
 
-export function buildHelpMessage(cfg?: EasyConfig): string {
+export function buildHelpMessage(cfg?: PlayerOneConfig): string {
   const lines = ["ℹ️ Help", ""];
 
   lines.push("Session");
@@ -904,7 +904,7 @@ function formatCommandList(items: CommandsListItem[]): string {
 }
 
 export function buildCommandsMessage(
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
   skillCommands?: SkillCommandSpec[],
   options?: CommandsMessageOptions,
 ): string {
@@ -913,7 +913,7 @@ export function buildCommandsMessage(
 }
 
 export function buildCommandsMessagePaginated(
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
   skillCommands?: SkillCommandSpec[],
   options?: CommandsMessageOptions,
 ): CommandsMessageResult {

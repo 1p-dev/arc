@@ -3,7 +3,7 @@ name: shakedown-flows
 parent: shakedown
 description: Deep-dive shakedown probes for flows -- authoring, lint, the managed compile, running, triggers, approvals, healing, history -- and the one end-to-end flow that is started before any lane and read last. Load when the shakedown's Automation lane came back red or unclear, when recent change landed in the flow runtime or compiler, or to run the end-to-end flow by hand.
 metadata:
-  easy:
+  player-one:
     emoji: "🧵"
     always: false
 disable-model-invocation: true
@@ -63,7 +63,7 @@ Wait for a build of `shakedown-e2e-<run tag>` that is `built` **and accepted** -
 
 Generated flow code may not touch the vault at all -- `vault_resolve`, secret environment variables and credential headers are rejected by the artifact security lint at compile -- so a flow only ever uses a secret through the broker, bound through a **connection**. On a plain instance there is no test connection to bind, so what this flow proves is the **negative half**: the broker refuses a binding the run does not hold (E.4), and the compile passed the lint. Say `secret=refusal` and nothing more.
 
-The positive half -- a lease granted and a broker-applied authenticated call -- needs the instance booted with a test connection receiver (`EASY_TEST_CONNECTION_RECEIVER_URL`, which registers the `easy-test-service` adapter) and is `secret=granted`. On an instance without that, do not claim it, and do not read refusal as granted.
+The positive half -- a lease granted and a broker-applied authenticated call -- needs the instance booted with a test connection receiver (`PLAYER_ONE_TEST_CONNECTION_RECEIVER_URL`, which registers the `player-one-test-service` adapter) and is `secret=granted`. On an instance without that, do not claim it, and do not read refusal as granted.
 
 Three values, and they are not interchangeable: `secret=granted` (a lease was granted and used), `secret=refusal` (the broker refused an ungranted binding -- the negative half, actually observed), `secret=unverified` (the probe could not be performed here). An agent driver's honest answer is usually the third.
 

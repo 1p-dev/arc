@@ -41,7 +41,7 @@ import {
   transitionChatSessionIdentity,
 } from "../chat-catalog/store.js";
 import * as commandSecretGatewayModule from "../cli/command-secret-gateway.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
 import {
   clearSessionStoreCacheForTest,
@@ -51,8 +51,8 @@ import {
 } from "../config/sessions.js";
 import * as sessionPathsModule from "../config/sessions/paths.js";
 import { ensureSessionTranscriptHeader } from "../config/sessions/transcript.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { createEngramLaunchAdmission } from "../engram/admission.js";
 import { ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR } from "../engram/runtime-policy.js";
 import { claimNextEngram, enqueueEngram, importLegacyEngramSettings, prepareEngramLaunch } from "../engram/store.js";
@@ -111,10 +111,10 @@ vi.mock("../agents/workspace.js", async (importOriginal) => {
   // stay, so a module that imports one more of them still loads; only the
   // directory and its creation are stubbed.
   const actual = await importOriginal<typeof import("../agents/workspace.js")>();
-  const resolveDefaultAgentWorkspaceDir = () => "/tmp/openclaw-workspace";
+  const resolveDefaultAgentWorkspaceDir = () => "/tmp/player-one-workspace";
   return {
     ...actual,
-    DEFAULT_AGENT_WORKSPACE_DIR: "/tmp/openclaw-workspace",
+    DEFAULT_AGENT_WORKSPACE_DIR: "/tmp/player-one-workspace",
     DEFAULT_AGENTS_FILENAME: "AGENTS.md",
     resolveDefaultAgentWorkspaceDir,
     ensureAgentWorkspace: vi.fn(async ({ dir }: { dir: string }) => ({ dir })),
@@ -159,14 +159,14 @@ const setRuntimeConfigSnapshotSpy = vi.spyOn(configModule, "setRuntimeConfigSnap
 const runCliAgentSpy = vi.spyOn(cliRunnerModule, "runCliAgent");
 
 async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
-  return withTempHomeBase(fn, { prefix: "openclaw-agent-" });
+  return withTempHomeBase(fn, { prefix: "player-one-agent-" });
 }
 
 function mockConfig(
   home: string,
   storePath: string,
-  agentOverrides?: Partial<NonNullable<NonNullable<EasyConfig["agents"]>["defaults"]>>,
-  telegramOverrides?: Partial<NonNullable<NonNullable<EasyConfig["channels"]>["telegram"]>>,
+  agentOverrides?: Partial<NonNullable<NonNullable<PlayerOneConfig["agents"]>["defaults"]>>,
+  telegramOverrides?: Partial<NonNullable<NonNullable<PlayerOneConfig["channels"]>["telegram"]>>,
   agentsList?: Array<{ id: string; default?: boolean }>,
 ) {
   const cfg = {
@@ -183,7 +183,7 @@ function mockConfig(
     channels: {
       telegram: telegramOverrides ? { ...telegramOverrides } : undefined,
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
   configSpy.mockReturnValue(cfg);
   return cfg;
 }
@@ -201,8 +201,8 @@ async function runWithDefaultAgentConfig(params: {
 
 async function runEmbeddedWithTempConfig(params: {
   args: Parameters<typeof agentCommand>[0];
-  agentOverrides?: Partial<NonNullable<NonNullable<EasyConfig["agents"]>["defaults"]>>;
-  telegramOverrides?: Partial<NonNullable<NonNullable<EasyConfig["channels"]>["telegram"]>>;
+  agentOverrides?: Partial<NonNullable<NonNullable<PlayerOneConfig["agents"]>["defaults"]>>;
+  telegramOverrides?: Partial<NonNullable<NonNullable<PlayerOneConfig["channels"]>["telegram"]>>;
   agentsList?: Array<{ id: string; default?: boolean }>;
 }) {
   return withTempHome(async (home) => {
@@ -243,7 +243,7 @@ function readSessionStore<T>(storePath: string): Record<string, T> {
 }
 
 async function withCrossAgentResumeFixture(
-  run: (params: { sessionId: string; sessionKey: string; cfg: EasyConfig }) => Promise<void>,
+  run: (params: { sessionId: string; sessionKey: string; cfg: PlayerOneConfig }) => Promise<void>,
 ): Promise<void> {
   await withTempHome(async (home) => {
     const storePattern = path.join(home, "sessions", "{agentId}", "sessions.json");
@@ -293,7 +293,7 @@ async function runAgentWithSessionKey(sessionKey: string): Promise<void> {
 }
 
 async function expectDefaultThinkLevel(params: {
-  agentOverrides?: Partial<NonNullable<NonNullable<EasyConfig["agents"]>["defaults"]>>;
+  agentOverrides?: Partial<NonNullable<NonNullable<PlayerOneConfig["agents"]>["defaults"]>>;
   catalogEntry: Record<string, unknown>;
   expected: string;
 }) {
@@ -370,7 +370,7 @@ beforeEach(() => {
   vi.mocked(loadModelCatalog).mockResolvedValue([]);
   vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
   readConfigFileSnapshotForWriteSpy.mockResolvedValue({
-    snapshot: { valid: false, resolved: {} as EasyConfig },
+    snapshot: { valid: false, resolved: {} as PlayerOneConfig },
     writeOptions: {},
   } as Awaited<ReturnType<typeof configModule.readConfigFileSnapshotForWrite>>);
 });
@@ -476,7 +476,7 @@ describe("agentCommand", () => {
             },
           },
         },
-      } as unknown as EasyConfig;
+      } as unknown as PlayerOneConfig;
       // OpenAI is the connected provider here (a key, no models): the chain
       // names a model on it, since a chain on an unconnected provider is
       // dropped and there is no platform default model.
@@ -496,7 +496,7 @@ describe("agentCommand", () => {
             },
           },
         },
-      } as unknown as EasyConfig;
+      } as unknown as PlayerOneConfig;
       const resolvedConfig = {
         ...loadedConfig,
         models: {
@@ -508,7 +508,7 @@ describe("agentCommand", () => {
             },
           },
         },
-      } as unknown as EasyConfig;
+      } as unknown as PlayerOneConfig;
 
       configSpy.mockReturnValue(loadedConfig);
       readConfigFileSnapshotForWriteSpy.mockResolvedValue({
@@ -598,7 +598,7 @@ describe("agentCommand", () => {
         expect.objectContaining({
           role: "user",
           idempotencyKey: "directive-only-refusal:model-refused:openai/gpt-small",
-          openclawSystem: expect.objectContaining({
+          playerOneSystem: expect.objectContaining({
             type: "model-refused",
             data: {
               candidate: "openai/gpt-small",
@@ -650,7 +650,7 @@ describe("agentCommand", () => {
         const saved = readSessionStore<{ sessionFile?: string }>(store)[sessionKey];
         expect(readSessionMessages(sessionId, store, saved?.sessionFile)).toContainEqual(
           expect.objectContaining({
-            openclawSystem: expect.objectContaining({
+            playerOneSystem: expect.objectContaining({
               type: "model-refused",
               data: expect.objectContaining({ candidate: "openai/gpt-small", candidateContextWindow: 128_000 }),
             }),
@@ -891,7 +891,7 @@ describe("agentCommand", () => {
       const cfg = mockConfig(home, store);
       cfg.tools = {
         elevated: { enabled: true, allowFrom: { telegram: ["12345"] } },
-      } as EasyConfig["tools"];
+      } as PlayerOneConfig["tools"];
 
       // The parent is a Telegram DM whose peer is on the allow-list. No
       // elevatedDefault, so the owner resolves at `on` -- availability, which
@@ -990,7 +990,7 @@ describe("agentCommand", () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
       const sessionKey = "agent:passthrough:openai:fresh-request";
-      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      setChatCatalogDbPathForTests(path.join(home, "1p.db"));
       mockConfig(home, store);
       try {
         await agentCommandFromIngress(
@@ -1046,7 +1046,7 @@ describe("agentCommand", () => {
           updatedAt: 1,
         },
       });
-      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      setChatCatalogDbPathForTests(path.join(home, "1p.db"));
       const cfg = mockConfig(home, store);
       cfg.session = { ...cfg.session, reset: { mode: "idle", idleMinutes: 1 } };
       try {
@@ -1095,7 +1095,7 @@ describe("agentCommand", () => {
           label: "preserve me",
         },
       });
-      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      setChatCatalogDbPathForTests(path.join(home, "1p.db"));
       const cfg = mockConfig(home, store);
       cfg.session = { ...cfg.session, reset: { mode: "idle", idleMinutes: 1 } };
       try {
@@ -1139,7 +1139,7 @@ describe("agentCommand", () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
       const sessionKey = "agent:passthrough:openai:literal-directive";
-      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      setChatCatalogDbPathForTests(path.join(home, "1p.db"));
       mockConfig(home, store);
       try {
         await agentCommandFromIngress(
@@ -1168,7 +1168,7 @@ describe("agentCommand", () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
       const sessionKey = "agent:passthrough:openai:catalogue-load-failure";
-      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      setChatCatalogDbPathForTests(path.join(home, "1p.db"));
       mockConfig(home, store);
       vi.mocked(loadModelCatalog).mockRejectedValueOnce(new Error("catalogue unavailable"));
       try {
@@ -1201,7 +1201,7 @@ describe("agentCommand", () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
       const sessionKey = "agent:passthrough:openai:failed-request";
-      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      setChatCatalogDbPathForTests(path.join(home, "1p.db"));
       mockConfig(home, store);
       vi.mocked(runEmbeddedPiAgent).mockImplementation(async (params) => {
         expect(getChat(sessionKey)?.sessionId).toBe(params.sessionId);
@@ -1254,7 +1254,7 @@ describe("agentCommand", () => {
       writeSessionStoreSeed(store, {
         [sessionKey]: { sessionId, sessionFile, updatedAt: Date.now() },
       });
-      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      setChatCatalogDbPathForTests(path.join(home, "1p.db"));
       mockConfig(home, store);
       try {
         const sessionEntry = readSessionStore<SessionEntry>(store)[sessionKey];
@@ -1281,7 +1281,7 @@ describe("agentCommand", () => {
       const store = path.join(home, "sessions.json");
       const sessionKey = "agent:passthrough:openai:catalogue-conflict";
       const competingSessionId = "competing-catalogue-generation";
-      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      setChatCatalogDbPathForTests(path.join(home, "1p.db"));
       mockConfig(home, store);
       try {
         expect(
@@ -1321,7 +1321,7 @@ describe("agentCommand", () => {
       const store = path.join(home, "sessions.json");
       const sessionKey = "agent:passthrough:openai:reminder-reset";
       const competingSessionId = "reminder-reset-generation";
-      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      setChatCatalogDbPathForTests(path.join(home, "1p.db"));
       mockConfig(home, store);
       vi.mocked(memoryReminderModule.runMemoryReminderIfNeeded).mockImplementationOnce(async (params) => {
         const previousSessionId = params.sessionEntry?.sessionId;
@@ -1385,7 +1385,7 @@ describe("agentCommand", () => {
           staleTerminalEvents.push(event.data);
         }
       });
-      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      setChatCatalogDbPathForTests(path.join(home, "1p.db"));
       mockConfig(home, store);
       vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
         expect(getAgentRunContext(params.runId)?.beforeTranscriptWrite).toEqual(expect.any(Function));
@@ -1737,14 +1737,14 @@ describe("agentCommand", () => {
 
   it("forwards the fallback candidate timeout signal into the live embedded attempt", async () => {
     await withTempHome(async (home) => {
-      const previousTimeout = process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS;
+      const previousTimeout = process.env.PLAYER_ONE_FALLBACK_CANDIDATE_TIMEOUT_MS;
       const store = path.join(home, "sessions.json");
       const chain = ["xai/primary", "anthropic/bounded", "openai/final"];
       seedRoutingDefaultChain(chain);
       mockConfig(home, store, {
         models: Object.fromEntries(chain.map((model) => [model, {}])),
       });
-      process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS = "10";
+      process.env.PLAYER_ONE_FALLBACK_CANDIDATE_TIMEOUT_MS = "10";
       vi.mocked(runEmbeddedPiAgent).mockReset();
       let boundedSignal: AbortSignal | undefined;
       vi.mocked(runEmbeddedPiAgent)
@@ -1800,9 +1800,9 @@ describe("agentCommand", () => {
         expect(boundedSignal?.reason?.abortReason).toBe("candidate_timeout");
       } finally {
         if (previousTimeout === undefined) {
-          delete process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS;
+          delete process.env.PLAYER_ONE_FALLBACK_CANDIDATE_TIMEOUT_MS;
         } else {
-          process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS = previousTimeout;
+          process.env.PLAYER_ONE_FALLBACK_CANDIDATE_TIMEOUT_MS = previousTimeout;
         }
         resetModelFallbackFixture();
       }
@@ -1888,7 +1888,7 @@ describe("agentCommand", () => {
       });
       expect(persistedMessages[2]).toMatchObject({
         idempotencyKey: "pre-prompt-run:system-error",
-        openclawSystem: { type: "run-incomplete" },
+        playerOneSystem: { type: "run-incomplete" },
       });
     });
   });
@@ -2340,7 +2340,7 @@ describe("agentCommand", () => {
       return withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
         // Chains live in the Model Router's routing store; seed a hermetic
-        // throwaway routing.db (the machine's real ~/.openclaw/routing.db must
+        // throwaway routing.db (the machine's real ~/.1p/routing.db must
         // not leak into this test).
         const chain = params.chain ?? ["xai/grok-4.5", "openai/gpt-5.2"];
         seedRoutingDefaultChain(chain);
@@ -3491,7 +3491,7 @@ describe("agentCommand", () => {
 
   it("fails an admitted Engram run before launching a CLI-backed model", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     importLegacyEngramSettings(
       [
         {
@@ -3817,7 +3817,7 @@ describe("agentCommand", () => {
     // chat's own level wins over any entry (planning/models/routing-thinking-level.md).
     afterEach(() => {
       resetModelFallbackFixture();
-      delete process.env.EASY_DEV_RATELIMIT_MODELS;
+      delete process.env.PLAYER_ONE_DEV_RATELIMIT_MODELS;
     });
 
     const catalogue = [
@@ -3861,7 +3861,7 @@ describe("agentCommand", () => {
         vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
         // The dev hook throws a rate-limit failover for the primary, so the
         // walk lands on the fallback the way a real limit would.
-        process.env.EASY_DEV_RATELIMIT_MODELS = "anthropic/claude-test-opus-d";
+        process.env.PLAYER_ONE_DEV_RATELIMIT_MODELS = "anthropic/claude-test-opus-d";
 
         await agentCommand({ message: "hi", sessionKey: "agent:main:main" }, runtime);
         expectLastRunProviderModel("anthropic", "claude-test-sonnet");
@@ -4116,7 +4116,7 @@ describe("agentCommand", () => {
   // process wrote.
   it("keeps a teammate turn's reply out of the gateway's process log", async () => {
     const reply = "zz-logpriv teammate reply 7f3a: the figures are ready";
-    vi.stubEnv("EASY_TEST_RUNTIME_LOG", "1");
+    vi.stubEnv("PLAYER_ONE_TEST_RUNTIME_LOG", "1");
     const written: string[] = [];
     const capture = ((chunk: unknown) => {
       written.push(String(chunk));
@@ -4171,9 +4171,9 @@ describe("agentCommand", () => {
       fn: (params: { home: string; store: string; projectId: string; skillsDir: string }) => Promise<T>,
     ): Promise<T> {
       return await withTempHome(async (home) => {
-        const stateDir = process.env.EASY_STATE_DIR ?? path.join(home, ".openclaw");
+        const stateDir = process.env.PLAYER_ONE_STATE_DIR ?? path.join(home, ".1p");
         fs.mkdirSync(stateDir, { recursive: true });
-        setEasyDbPathForTests(path.join(stateDir, "easy.db"));
+        setPlayerOneDbPathForTests(path.join(stateDir, "1p.db"));
         try {
           const project = createProject({ name: "Destination" });
           const skillsDir = resolveProjectSkillLibraryRoot(project.id, "skills");
@@ -4184,8 +4184,8 @@ describe("agentCommand", () => {
             skillsDir,
           });
         } finally {
-          closeEasyDb();
-          setEasyDbPathForTests(null);
+          closePlayerOneDb();
+          setPlayerOneDbPathForTests(null);
         }
       });
     }

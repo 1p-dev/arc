@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   normalizePluginsConfig,
@@ -12,7 +12,7 @@ import { isPathInsideWithRealpath } from "../../security/scan-paths.js";
 
 const log = createSubsystemLogger("skills");
 
-export function resolvePluginSkillDirs(params: { workspaceDir: string | undefined; config?: EasyConfig }): string[] {
+export function resolvePluginSkillDirs(params: { workspaceDir: string | undefined; config?: PlayerOneConfig }): string[] {
   const workspaceDir = (params.workspaceDir ?? "").trim();
   if (!workspaceDir) {
     return [];

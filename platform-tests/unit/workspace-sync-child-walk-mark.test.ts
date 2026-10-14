@@ -8,7 +8,7 @@ import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { workspaceMountList } from "../../runtime/src/workspaces/manager.js";
 import { MOUNT_LISTING_WALK } from "../../runtime/src/workspaces/mounts.js";
 import { resetRcloneChildStateForTests } from "../../runtime/src/workspaces/rclone-child.js";
@@ -72,7 +72,7 @@ function syncParams(mountId: string, listing: string | null) {
 }
 
 beforeEach(async () => {
-  root = await mkdtemp(path.join(tmpdir(), "easy-rclone-child-"));
+  root = await mkdtemp(path.join(tmpdir(), "player-one-rclone-child-"));
   argvFile = path.join(root, "argv.json");
   setDbPathForTests(path.join(root, "orchestration.db"));
   const db = getDb();

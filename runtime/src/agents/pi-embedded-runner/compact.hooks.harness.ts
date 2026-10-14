@@ -114,7 +114,7 @@ const defaultApiKeyForModel = async (
   source?: string;
 }> => ({ apiKey: "test", mode: "env" });
 export const getApiKeyForModelMock = vi.fn(defaultApiKeyForModel);
-export const createEasyCodingToolsMock = vi.fn(() => []);
+export const createPlayerOneCodingToolsMock = vi.fn(() => []);
 export const resolveBootstrapContextForRunMock = vi.fn(async () => ({ contextFiles: [] }));
 export const createBundleMcpToolRuntimeMock = vi.fn(async () => ({
   tools: [],
@@ -279,8 +279,8 @@ export function resetCompactHooksHarnessMocks(): void {
     truncated: true,
     entriesRemoved: 1,
   });
-  createEasyCodingToolsMock.mockReset();
-  createEasyCodingToolsMock.mockReturnValue([]);
+  createPlayerOneCodingToolsMock.mockReset();
+  createPlayerOneCodingToolsMock.mockReturnValue([]);
   resolveBootstrapContextForRunMock.mockClear();
   createBundleMcpToolRuntimeMock.mockClear();
   createBundleLspToolRuntimeMock.mockClear();
@@ -418,12 +418,12 @@ export async function loadCompactHooksHarness(): Promise<{
 
   vi.doMock("../pi-settings.js", () => ({
     ensurePiCompactionReserveTokens: vi.fn(),
-    isEasyManagedCompactionMode: vi.fn((mode?: string) => mode === "safeguard"),
+    isPlayerOneManagedCompactionMode: vi.fn((mode?: string) => mode === "safeguard"),
     resolveCompactionReserveTokensFloor: vi.fn(() => 0),
   }));
 
   vi.doMock("../models-config.js", () => ({
-    ensureEasyModelsJson: vi.fn(async () => {}),
+    ensurePlayerOneModelsJson: vi.fn(async () => {}),
   }));
 
   vi.doMock("../model-auth.js", () => ({
@@ -504,7 +504,7 @@ export async function loadCompactHooksHarness(): Promise<{
   }));
 
   vi.doMock("../pi-tools.js", () => ({
-    createEasyCodingTools: createEasyCodingToolsMock,
+    createPlayerOneCodingTools: createPlayerOneCodingToolsMock,
   }));
 
   vi.doMock("./google.js", () => ({
@@ -591,7 +591,7 @@ export async function loadCompactHooksHarness(): Promise<{
   }));
 
   vi.doMock("../agent-paths.js", () => ({
-    resolveEasyCodingAgentDir: vi.fn(() => "/tmp"),
+    resolvePlayerOneCodingAgentDir: vi.fn(() => "/tmp"),
   }));
 
   vi.doMock("../agent-scope.js", () => ({

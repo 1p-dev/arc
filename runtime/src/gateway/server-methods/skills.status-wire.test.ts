@@ -7,7 +7,7 @@ function entry(overrides: Partial<StatusEntry>): StatusEntry {
   return {
     name: "example",
     description: "Example skill",
-    source: "openclaw-managed",
+    source: "player-one-managed",
     bundled: false,
     filePath: "/state/skills/example/SKILL.md",
     baseDir: "/state/skills/example",
@@ -28,7 +28,7 @@ describe("skills.status wire entries", () => {
   it("replaces project filesystem paths with logical ownership metadata", () => {
     const result = formatSkillStatusEntryForWire(
       entry({
-        source: "easy-project",
+        source: "player-one-project",
         baseDir: "/state/projects/project-a/skills/example",
         filePath: "/state/projects/project-a/skills/example/SKILL.md",
       }),
@@ -37,7 +37,7 @@ describe("skills.status wire entries", () => {
 
     expect(result).toMatchObject({
       name: "example",
-      source: "easy-project",
+      source: "player-one-project",
       projectId: "project-a",
       library: "skills",
     });

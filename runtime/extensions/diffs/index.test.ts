@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { createMockServerResponse } from "../../test/helpers/extensions/mock-http-response.js";
 import { createTestPluginApi } from "../../test/helpers/extensions/plugin-api.js";
-import type { EasyPluginApi, EasyPluginToolContext } from "./api.js";
+import type { PlayerOnePluginApi, PlayerOnePluginToolContext } from "./api.js";
 import plugin from "./index.js";
 
 describe("diffs plugin registration", () => {
@@ -46,10 +46,10 @@ describe("diffs plugin registration", () => {
     type RegisteredTool = {
       execute?: (toolCallId: string, params: Record<string, unknown>) => Promise<unknown>;
     };
-    type RegisteredHttpRouteParams = Parameters<EasyPluginApi["registerHttpRoute"]>[0];
+    type RegisteredHttpRouteParams = Parameters<PlayerOnePluginApi["registerHttpRoute"]>[0];
 
     let registeredToolFactory:
-      | ((ctx: EasyPluginToolContext) => RegisteredTool | RegisteredTool[] | null | undefined)
+      | ((ctx: PlayerOnePluginToolContext) => RegisteredTool | RegisteredTool[] | null | undefined)
       | undefined;
     let registeredHttpRouteHandler: RegisteredHttpRouteParams["handler"] | undefined;
 
@@ -76,7 +76,7 @@ describe("diffs plugin registration", () => {
         },
       },
       runtime: {} as never,
-      registerTool(tool: Parameters<EasyPluginApi["registerTool"]>[0]) {
+      registerTool(tool: Parameters<PlayerOnePluginApi["registerTool"]>[0]) {
         registeredToolFactory = typeof tool === "function" ? tool : () => tool;
       },
       registerHttpRoute(params: RegisteredHttpRouteParams) {
@@ -84,7 +84,7 @@ describe("diffs plugin registration", () => {
       },
     });
 
-    plugin.register?.(api as unknown as EasyPluginApi);
+    plugin.register?.(api as unknown as PlayerOnePluginApi);
 
     const registeredTool = registeredToolFactory?.({
       agentId: "main",

@@ -4,9 +4,9 @@ import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
-const ensureEasyModelsJsonMock = vi.fn<
+const ensurePlayerOneModelsJsonMock = vi.fn<
   (config: unknown, agentDir: unknown) => Promise<{ agentDir: string; wrote: boolean }>
 >(async () => ({ agentDir: "/tmp/agent", wrote: false }));
 const resolveModelAsyncMock = vi.fn<
@@ -27,12 +27,12 @@ const resolveModelAsyncMock = vi.fn<
 
 vi.mock("../agents/agent-paths.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/agent-paths.js")>()),
-  resolveEasyCodingAgentDir: () => "/tmp/agent",
+  resolvePlayerOneCodingAgentDir: () => "/tmp/agent",
 }));
 
 vi.mock("../agents/models-config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/models-config.js")>()),
-  ensureEasyModelsJson: (config: unknown, agentDir: unknown) => ensureEasyModelsJsonMock(config, agentDir),
+  ensurePlayerOneModelsJson: (config: unknown, agentDir: unknown) => ensurePlayerOneModelsJsonMock(config, agentDir),
 }));
 
 vi.mock("../agents/pi-embedded-runner/model.js", async (importOriginal) => ({
@@ -43,7 +43,7 @@ vi.mock("../agents/pi-embedded-runner/model.js", async (importOriginal) => ({
 
 describe("gateway startup primary model warmup", () => {
   beforeEach(() => {
-    ensureEasyModelsJsonMock.mockClear();
+    ensurePlayerOneModelsJsonMock.mockClear();
     resolveModelAsyncMock.mockClear();
   });
 
@@ -61,7 +61,7 @@ describe("gateway startup primary model warmup", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     // Warmup keys off the router, not agents.defaults.model: without an
     // explicitly configured chain in the routing store the route reads as
     // "platform" and warmup is skipped by design.
@@ -72,7 +72,7 @@ describe("gateway startup primary model warmup", () => {
       log: { warn: vi.fn() },
     });
 
-    expect(ensureEasyModelsJsonMock).toHaveBeenCalledWith(cfg, "/tmp/agent");
+    expect(ensurePlayerOneModelsJsonMock).toHaveBeenCalledWith(cfg, "/tmp/agent");
     expect(resolveModelAsyncMock).toHaveBeenCalledWith("openai-codex", "gpt-5.4", "/tmp/agent", cfg, {
       retryTransientProviderRuntimeMiss: true,
     });
@@ -82,11 +82,11 @@ describe("gateway startup primary model warmup", () => {
     const { __testing } = await import("./server-startup.js");
 
     await __testing.prewarmConfiguredPrimaryModel({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       log: { warn: vi.fn() },
     });
 
-    expect(ensureEasyModelsJsonMock).not.toHaveBeenCalled();
+    expect(ensurePlayerOneModelsJsonMock).not.toHaveBeenCalled();
     expect(resolveModelAsyncMock).not.toHaveBeenCalled();
   });
 });

@@ -41,8 +41,8 @@ import {
   type DeliverSessionInputResult,
 } from "../../agents/session-input/types.js";
 import { createSessionTranscriptHeader } from "../../config/sessions.js";
-import { getEasyDb } from "../../easy-db/database.js";
-import { closeOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { closeOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { CONNECTIONS_LIST_ID, listContacts } from "../../flowdown/runtime/contacts.js";
 import { validateAgentParams } from "../../gateway/protocol/index.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
@@ -61,7 +61,7 @@ import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../sto
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import type { A2aInboundEvent } from "../transport/types.js";
-import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION, readEasyWireEnvelope } from "../wire/envelope.js";
+import { A2A_PLAYER_ONE_METADATA_KEY, A2A_PLAYER_ONE_WIRE_VERSION, readPlayerOneWireEnvelope } from "../wire/envelope.js";
 import { a2aContextKey } from "./correlation.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
 import {
@@ -106,8 +106,8 @@ function fakeDeliver(result: Partial<DeliverSessionInputResult> = {}) {
 }
 
 function peerMessage(overrides: Partial<Extract<A2aInboundEvent, { kind: "message" }>> = {}) {
-  const envelope = readEasyWireEnvelope({
-    [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "agent", displayName: "Rae" } },
+  const envelope = readPlayerOneWireEnvelope({
+    [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "agent", displayName: "Rae" } },
   });
   return {
     kind: "message" as const,
@@ -280,8 +280,8 @@ describe("receiving a peer's message", () => {
 
   it("wakes a local agent through the queue, whatever the author and whatever the wording", async () => {
     const { grant } = await setUpPublished();
-    const humanEnvelope = readEasyWireEnvelope({
-      [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName: "Dana" } },
+    const humanEnvelope = readPlayerOneWireEnvelope({
+      [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "human", displayName: "Dana" } },
     });
     // Wording that reads as addressed to a person, which must not suppress
     // delivery: the operator rejected language-based recipient inference, and
@@ -360,7 +360,7 @@ describe("receiving a peer's message", () => {
     const { grant } = await setUpPublished();
     // The real queue store, so the pin is the durable UNIQUE that survives a
     // restart rather than a fake that agrees with me.
-    const store = createSessionInputQueueStore(getEasyDb());
+    const store = createSessionInputQueueStore(getPlayerOneDb());
     const deliverThroughQueue = async (params: DeliverSessionInputParams) => {
       delivered.push(params);
       return store.enqueue(params);
@@ -376,7 +376,7 @@ describe("receiving a peer's message", () => {
     expect(first.state).toMatchObject({ status: "delivered" });
     expect(retry.state).toMatchObject({ status: "duplicate" });
     expect(delivered[0]?.idempotencyKey).toBe(delivered[1]?.idempotencyKey);
-    const queued = getEasyDb()
+    const queued = getPlayerOneDb()
       .prepare("SELECT count(*) AS n FROM session_input_queue WHERE session_key = ?")
       .get("agent:wanda:main");
     expect(queued).toEqual({ n: 1 });
@@ -396,9 +396,9 @@ describe("receiving a peer's message", () => {
 
   it("refuses when the peer's envelope names a different conversation from the one it addressed", async () => {
     const { grant } = await setUpPublished();
-    const disagreeing = readEasyWireEnvelope({
-      [A2A_EASY_METADATA_KEY]: {
-        v: A2A_EASY_WIRE_VERSION,
+    const disagreeing = readPlayerOneWireEnvelope({
+      [A2A_PLAYER_ONE_METADATA_KEY]: {
+        v: A2A_PLAYER_ONE_WIRE_VERSION,
         author: { kind: "agent", displayName: "Rae" },
         contextId: "ctx-somewhere-else",
       },
@@ -415,9 +415,9 @@ describe("receiving a peer's message", () => {
 
     // An envelope that echoes the id it addressed is delivered as before, and
     // one that echoes nothing says nothing either way.
-    const agreeing = readEasyWireEnvelope({
-      [A2A_EASY_METADATA_KEY]: {
-        v: A2A_EASY_WIRE_VERSION,
+    const agreeing = readPlayerOneWireEnvelope({
+      [A2A_PLAYER_ONE_METADATA_KEY]: {
+        v: A2A_PLAYER_ONE_WIRE_VERSION,
         author: { kind: "agent", displayName: "Rae" },
         contextId: "ctx-1",
       },
@@ -438,7 +438,7 @@ describe("receiving a peer's message", () => {
     expect(outcome.state).toEqual({ status: "refused", reason: "unknown_context" });
     expect(delivered).toEqual([]);
     expect(
-      getEasyDb().prepare("SELECT count(*) AS n FROM a2a_contexts WHERE peer_context_id = 'never-opened'").get(),
+      getPlayerOneDb().prepare("SELECT count(*) AS n FROM a2a_contexts WHERE peer_context_id = 'never-opened'").get(),
     ).toEqual({ n: 0 });
   });
 
@@ -464,7 +464,7 @@ describe("receiving a peer's message", () => {
     );
     expect(later.state).toEqual({ status: "refused", reason: "chat_deleted" });
     expect(delivered).toHaveLength(1);
-    expect(getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
+    expect(getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
       { state: "deleted" },
     );
   });
@@ -486,7 +486,7 @@ describe("receiving a peer's message", () => {
     // The conversation is intact: a registration that comes back makes it
     // usable again, so ending it here would destroy a live conversation over a
     // config reload.
-    expect(getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
+    expect(getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
       { state: "active" },
     );
 
@@ -511,7 +511,7 @@ describe("receiving a peer's message", () => {
 
   it("marks the grant's conversations revoked in the same operator action", async () => {
     const { grant, context } = await setUpPublished();
-    expect(getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
+    expect(getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
       { state: "active" },
     );
 
@@ -519,7 +519,7 @@ describe("receiving a peer's message", () => {
 
     // Not on the next exchange, and not on a sweep somebody remembers to run:
     // the row an operator reads says revoked as soon as the grant does.
-    expect(getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
+    expect(getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
       { state: "revoked" },
     );
 
@@ -613,9 +613,9 @@ describe("receiving a peer's message", () => {
   it("imports a speaking agent's picture once and puts the local copy on the row", async () => {
     resetA2aPeerPictureMemory();
     const { grant } = await setUpPublished({ returnOrigin: "https://asker.example" });
-    const withPicture = readEasyWireEnvelope({
-      [A2A_EASY_METADATA_KEY]: {
-        v: A2A_EASY_WIRE_VERSION,
+    const withPicture = readPlayerOneWireEnvelope({
+      [A2A_PLAYER_ONE_METADATA_KEY]: {
+        v: A2A_PLAYER_ONE_WIRE_VERSION,
         author: { kind: "agent", displayName: "Rae", avatarPath: "/__avatars__/rae" },
       },
     });
@@ -662,9 +662,9 @@ describe("receiving a peer's message", () => {
     resetA2aPeerPictureMemory();
     const { grant } = await setUpPublished({ returnOrigin: "https://asker.example" });
     const path = "/__avatars__/shared/contact-0123456789abcdef0123456789abcdef01234567";
-    const fromPerson = readEasyWireEnvelope({
-      [A2A_EASY_METADATA_KEY]: {
-        v: A2A_EASY_WIRE_VERSION,
+    const fromPerson = readPlayerOneWireEnvelope({
+      [A2A_PLAYER_ONE_METADATA_KEY]: {
+        v: A2A_PLAYER_ONE_WIRE_VERSION,
         author: { kind: "human", displayName: "Ada Example", avatarPath: path },
       },
     });
@@ -803,9 +803,9 @@ describe("receiving a peer's message", () => {
             grantId: grant.grantId,
             event: peerMessage({
               peerMessageId,
-              envelope: readEasyWireEnvelope({
-                [A2A_EASY_METADATA_KEY]: {
-                  v: A2A_EASY_WIRE_VERSION,
+              envelope: readPlayerOneWireEnvelope({
+                [A2A_PLAYER_ONE_METADATA_KEY]: {
+                  v: A2A_PLAYER_ONE_WIRE_VERSION,
                   author: { kind: "agent", displayName: "Rae", avatarPath: "/__avatars__/researcher", avatarVersion },
                 },
               }),
@@ -845,8 +845,8 @@ describe("receiving a peer's message", () => {
     it("does not put the agent's face on a person from the other side", async () => {
       const { grant } = await setUpTeammateReply();
       await writeA2aSharedAvatar({ key: "acme-researcher", bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0] });
-      const fromAPerson = readEasyWireEnvelope({
-        [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName: "Dana" } },
+      const fromAPerson = readPlayerOneWireEnvelope({
+        [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "human", displayName: "Dana" } },
       });
       await receiveA2aPeerMessage(
         { grantId: grant.grantId, event: peerMessage({ envelope: fromAPerson }), publishedAgentName: "Researcher" },
@@ -912,9 +912,9 @@ describe("receiving a peer's message", () => {
   describe("the speaker's contact", () => {
     const SUBJECT = "Rae_subject-id_0123456789abcdefABCDEFxyz";
     const fromRae = () =>
-      readEasyWireEnvelope({
-        [A2A_EASY_METADATA_KEY]: {
-          v: A2A_EASY_WIRE_VERSION,
+      readPlayerOneWireEnvelope({
+        [A2A_PLAYER_ONE_METADATA_KEY]: {
+          v: A2A_PLAYER_ONE_WIRE_VERSION,
           author: { kind: "agent", displayName: "Rae", subjectId: SUBJECT },
         },
       });
@@ -1065,8 +1065,8 @@ describe("receiving a peer's message", () => {
 
   it("attributes an envelope it cannot read to the published agent, never to a person", async () => {
     const { grant } = await setUpPublished();
-    const fromTheFuture = readEasyWireEnvelope({
-      [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION + 1, author: { kind: "human", displayName: "Dana" } },
+    const fromTheFuture = readPlayerOneWireEnvelope({
+      [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION + 1, author: { kind: "human", displayName: "Dana" } },
     });
     const outcome = await receiveA2aPeerMessage(
       { grantId: grant.grantId, event: peerMessage({ envelope: fromTheFuture }), publishedAgentName: "Rae" },
@@ -1083,7 +1083,7 @@ describe("receiving a peer's message", () => {
     // nowhere to answer. The schema's own `json_valid` check means it cannot be
     // broken JSON; what it can be is valid JSON that is not a route, which is
     // what a row from another build looks like.
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("UPDATE a2a_contexts SET return_route_json = ? WHERE context_key = ?")
       .run('{"delivery":{}}', context.contextKey);
 
@@ -1171,9 +1171,9 @@ describe("receiving a peer's message", () => {
   it("carries the exchange's hop count onto the conversation, forwards only", async () => {
     const { grant, context } = await setUpPublished();
     const atHop = (hop: number) =>
-      readEasyWireEnvelope({
-        [A2A_EASY_METADATA_KEY]: {
-          v: A2A_EASY_WIRE_VERSION,
+      readPlayerOneWireEnvelope({
+        [A2A_PLAYER_ONE_METADATA_KEY]: {
+          v: A2A_PLAYER_ONE_WIRE_VERSION,
           author: { kind: "agent", displayName: "Rae" },
           chain: { id: "chain-1", hop },
         },

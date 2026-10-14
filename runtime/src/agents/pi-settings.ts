@@ -1,8 +1,8 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ContextEngineInfo } from "../context-engine/types.js";
 
 export const DEFAULT_PI_COMPACTION_RESERVE_TOKENS_FLOOR = 20_000;
-export const DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS = 5_000;
+export const DEFAULT_PLAYER_ONE_MANAGED_KEEP_RECENT_TOKENS = 5_000;
 
 type PiSettingsManagerLike = {
   getCompactionReserveTokens: () => number;
@@ -34,7 +34,7 @@ export function ensurePiCompactionReserveTokens(params: {
   return { didOverride: true, reserveTokens: minReserveTokens };
 }
 
-export function resolveCompactionReserveTokensFloor(cfg?: EasyConfig): number {
+export function resolveCompactionReserveTokensFloor(cfg?: PlayerOneConfig): number {
   const raw = cfg?.agents?.defaults?.compaction?.reserveTokensFloor;
   if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
     return Math.floor(raw);
@@ -58,7 +58,7 @@ function toPositiveInt(value: unknown): number | undefined {
 
 export function applyPiCompactionSettingsFromConfig(params: {
   settingsManager: PiSettingsManagerLike;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }): {
   didOverride: boolean;
   compaction: { reserveTokens: number; keepRecentTokens: number };
@@ -74,8 +74,8 @@ export function applyPiCompactionSettingsFromConfig(params: {
   const targetReserveTokens = Math.max(configuredReserveTokens ?? currentReserveTokens, reserveTokensFloor);
   const targetKeepRecentTokens =
     configuredKeepRecentTokens ??
-    (isEasyManagedCompactionMode(compactionCfg?.mode)
-      ? DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS
+    (isPlayerOneManagedCompactionMode(compactionCfg?.mode)
+      ? DEFAULT_PLAYER_ONE_MANAGED_KEEP_RECENT_TOKENS
       : currentKeepRecentTokens);
 
   const overrides: { reserveTokens?: number; keepRecentTokens?: number } = {};
@@ -150,8 +150,8 @@ export function applyPiRetryDefaults(params: { settingsManager: PiRetrySettingsM
   return { didOverride: true, maxRetries: DEFAULT_EMBEDDED_PI_MAX_RETRIES };
 }
 
-/** Safeguard mode is the Easy-owned compaction path; default mode stays Pi-native. */
-export function isEasyManagedCompactionMode(mode: "default" | "safeguard" | undefined): boolean {
+/** Safeguard mode is the Player One-owned compaction path; default mode stays Pi-native. */
+export function isPlayerOneManagedCompactionMode(mode: "default" | "safeguard" | undefined): boolean {
   return mode === "safeguard";
 }
 

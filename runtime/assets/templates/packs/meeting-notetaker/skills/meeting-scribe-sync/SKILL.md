@@ -2,7 +2,7 @@
 name: meeting-scribe-sync
 parent: meeting-scribe-core
 description: "Writeback to CRM/doc/wiki — map the four buckets to structured fields, make the write idempotent (no duplicate on retry), append never overwrite, and keep the AI draft physically separate from the human-approved official record."
-metadata: {"easy": {"emoji": "🔁", "always": false}}
+metadata: {"player-one": {"emoji": "🔁", "always": false}}
 disable-model-invocation: true
 ---
 

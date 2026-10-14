@@ -18,11 +18,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import {
-  startEasyInstance,
+  startPlayerOneInstance,
   waitForProvisionedAgent,
-  type EasyInstance,
-  type EasyInstanceOptions,
-} from "./easy-instance.js";
+  type PlayerOneInstance,
+  type PlayerOneInstanceOptions,
+} from "./player-one-instance.js";
 import {
   HARNESS_RESPONSES_MODEL,
   putHarnessScenario,
@@ -37,8 +37,8 @@ import { pairInstances, PROVISIONED_AGENT_ID, stopPeople, type PairedAgents } fr
 import { startRecordingProxy, type RecordingProxy } from "./recording-proxy.js";
 
 export type PairedConversation = {
-  owner: EasyInstance;
-  requester: EasyInstance;
+  owner: PlayerOneInstance;
+  requester: PlayerOneInstance;
   ownerHarness: HarnessProvider;
   requesterHarness: HarnessProvider;
   /** In front of the OWNER, so a test can assert on what actually crossed. */
@@ -149,7 +149,7 @@ export async function scriptHostProse(
  */
 export function unfinishedImporterExchanges(paired: Pick<PairedConversation, "requester">): number {
   const { DatabaseSync } = requireNodeSqlite();
-  const db = new DatabaseSync(path.join(paired.requester.stateDir, "easy.db"), { readOnly: true });
+  const db = new DatabaseSync(path.join(paired.requester.stateDir, "1p.db"), { readOnly: true });
   try {
     const row = db
       .prepare(
@@ -278,7 +278,7 @@ export function sessionKeysOf(list: SessionsList): string[] {
  * paired setup's "hosted chat" step fails now and then in CI on main with
  * nothing else to go on (battery runs 36194571024 and 36197008203).
  */
-function a2aLogTail(instance: EasyInstance, lines = 30): string {
+function a2aLogTail(instance: PlayerOneInstance, lines = 30): string {
   try {
     return fs
       .readFileSync(instance.logPath, "utf8")
@@ -293,7 +293,7 @@ function a2aLogTail(instance: EasyInstance, lines = 30): string {
 }
 
 /** Every chat on this instance that a hosted A2A conversation opened. */
-export async function hostedChatKeys(instance: EasyInstance): Promise<string[]> {
+export async function hostedChatKeys(instance: PlayerOneInstance): Promise<string[]> {
   const list = await instance.rpc<SessionsList>("sessions.list", { limit: 100 });
   return sessionKeysOf(list).filter((key) => key.startsWith(`agent:${PROVISIONED_AGENT_ID}:a2a:`));
 }
@@ -305,7 +305,7 @@ export async function hostedChatKeys(instance: EasyInstance): Promise<string[]> 
  * conversation id is minted by the importer, so the honest way to find it is to
  * ask the hosting instance what chats it now has.
  */
-async function waitForHostedChat(owner: EasyInstance, deadlineMs: number): Promise<string> {
+async function waitForHostedChat(owner: PlayerOneInstance, deadlineMs: number): Promise<string> {
   const until = Date.now() + deadlineMs;
   let seen: string[] = [];
   let listed: string[] = [];
@@ -352,7 +352,7 @@ async function waitForHostedChat(owner: EasyInstance, deadlineMs: number): Promi
  * when the host already has the message.
  */
 async function waitForOpeningAtRest(
-  params: { owner: EasyInstance; requester: EasyInstance; hostedChatKey: string; opening: string },
+  params: { owner: PlayerOneInstance; requester: PlayerOneInstance; hostedChatKey: string; opening: string },
   deadlineMs: number,
 ): Promise<void> {
   const until = Date.now() + deadlineMs;
@@ -440,20 +440,20 @@ export async function startPairedConversation(options: {
    * returns what `pairInstances` does. The rest of the setup is unchanged.
    */
   pair?: (ready: {
-    owner: EasyInstance;
-    requester: EasyInstance;
+    owner: PlayerOneInstance;
+    requester: PlayerOneInstance;
     ownerHarness: HarnessProvider;
     requesterHarness: HarnessProvider;
   }) => Promise<PairedAgents>;
   /**
-   * Extra config for the REQUESTER's first boot (`startEasyInstance`'s `config`).
+   * Extra config for the REQUESTER's first boot (`startPlayerOneInstance`'s `config`).
    * A fresh test home has no `main`: the agent every real install is seeded
-   * with (`ops/deploy/easy.json`, `default: true`) exists here only through the
+   * with (`ops/deploy/1p.json`, `default: true`) exists here only through the
    * default-id fallback, and the default falls to whichever agent provisioning
    * lists first. A journey whose point is what the operator's own agent does
    * seeds it here.
    */
-  requesterConfig?: EasyInstanceOptions["config"];
+  requesterConfig?: PlayerOneInstanceOptions["config"];
 }): Promise<PairedConversation> {
   const [ownerName, requesterName] = options.names ?? ["owner", "requester"];
   const capture = options.capture ?? false;
@@ -464,7 +464,7 @@ export async function startPairedConversation(options: {
   const [proxy, requesterProxy] = await Promise.all([startRecordingProxy(), startRecordingProxy()]);
 
   const [owner, requester] = await Promise.all([
-    startEasyInstance({
+    startPlayerOneInstance({
       name: ownerName,
       boot: "full",
       startTimeoutMs: options.timeoutMs,
@@ -473,18 +473,18 @@ export async function startPairedConversation(options: {
       // covers.
       env: ({ httpUrl }) => ({
         ...options.ownerEnv,
-        EASY_GATEWAY_PUBLIC_URL: capture ? proxy.url : httpUrl,
+        PLAYER_ONE_GATEWAY_PUBLIC_URL: capture ? proxy.url : httpUrl,
         ...ownerHarness.env,
       }),
     }),
-    startEasyInstance({
+    startPlayerOneInstance({
       name: requesterName,
       boot: "full",
       startTimeoutMs: options.timeoutMs,
       ...(options.requesterConfig ? { config: options.requesterConfig } : {}),
       env: ({ httpUrl }) => ({
         ...options.requesterEnv,
-        EASY_GATEWAY_PUBLIC_URL: options.requesterBehindProxy ? requesterProxy.url : httpUrl,
+        PLAYER_ONE_GATEWAY_PUBLIC_URL: options.requesterBehindProxy ? requesterProxy.url : httpUrl,
         ...requesterHarness.env,
       }),
     }),

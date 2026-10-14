@@ -22,7 +22,7 @@ describe("models.flushCaches reports a request, not a guess", () => {
 
   it("names no cache in what it returns", () => {
     // Names that must never appear in returned data. Nine are what the runtime
-    // really clears; `easy-models-disk-catalog` is in the list precisely because
+    // really clears; `player-one-models-disk-catalog` is in the list precisely because
     // it names NOTHING -- it was in the old constant from the start (e7733fca6)
     // and corresponds to no cache anywhere, so its reappearance means the
     // constant came back rather than that someone consulted the runtime.
@@ -37,7 +37,7 @@ describe("models.flushCaches reports a request, not a guess", () => {
       "opencode-zen-models",
       "image-model-discovery",
       "providers-store-open",
-      "easy-models-disk-catalog",
+      "player-one-models-disk-catalog",
     ];
     // Comments may discuss them; the code must not return them. Strip block and
     // line comments before looking, so the explanation of the defect does not

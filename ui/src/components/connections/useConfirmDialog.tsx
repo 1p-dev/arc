@@ -16,7 +16,7 @@ import {
  *
  * Every block on this page ends something for somebody else -- a link, a
  * person's access, a public address -- and each used `window.confirm`, which
- * cannot be styled, reads as the browser speaking rather than Easy, and on a
+ * cannot be styled, reads as the browser speaking rather than Player One, and on a
  * phone covers the sentence that says what the action costs. This is the alert
  * dialog API keys and Vault use, behind a promise so a caller still reads as
  * "ask, then act": the dialog traps focus, Escape and Cancel both answer no, and

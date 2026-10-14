@@ -1,5 +1,5 @@
 import type { MsgContext } from "../auto-reply/templating.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { hasSessionProjectAssignment, setSessionProjectId } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { resolveInboundSessionProjectId } from "../routing/bindings.js";
@@ -33,7 +33,7 @@ import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 export function stampInboundSessionProject(params: {
   sessionKey: string | undefined;
   ctx: Pick<MsgContext, "OriginatingChannel" | "AccountId">;
-  cfg: EasyConfig | null | undefined;
+  cfg: PlayerOneConfig | null | undefined;
 }): void {
   try {
     const sessionKey = (params.sessionKey ?? "").trim().toLowerCase();
@@ -41,7 +41,7 @@ export function stampInboundSessionProject(params: {
       return;
     }
     // The binding is read first: it is config only, and most messages match
-    // no binding that names a Project, so they never touch easy.db.
+    // no binding that names a Project, so they never touch 1p.db.
     const projectId = resolveInboundSessionProjectId({
       cfg: params.cfg,
       agentId: resolveAgentIdFromSessionKey(sessionKey),

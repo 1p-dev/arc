@@ -1,8 +1,8 @@
 import { createHmac, randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
-import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../canon/env-names.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { CgroupReader } from "../infra/resource-cgroup.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { getJob } from "../jobs/store/jobs.js";
@@ -394,11 +394,11 @@ function providerEnv(provider: OAuthProvider): { clientId: string; clientSecret:
 }
 
 function resolveGatewayBaseUrl(): string {
-  const publicBase = optionalEnv("EASY_GATEWAY_PUBLIC_URL");
-  const listenBase = readEasyEnv(process.env, EASY_GATEWAY_LISTEN_URL_ENV);
+  const publicBase = optionalEnv("PLAYER_ONE_GATEWAY_PUBLIC_URL");
+  const listenBase = readPlayerOneEnv(process.env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
   const base = publicBase ?? listenBase;
   if (!base) {
-    throw new Error(`missing_env:${EASY_GATEWAY_LISTEN_URL_ENV.easy}`);
+    throw new Error(`missing_env:${PLAYER_ONE_GATEWAY_LISTEN_URL_ENV.easy}`);
   }
   let parsed: URL;
   try {
@@ -917,7 +917,7 @@ export class CloudProviderRequestError extends Error {
 
 /** The sync module's error codes as the sentences a person reads (the Cloud folders toasts). */
 const SYNC_ERROR_SENTENCES: Record<string, string> = {
-  invalid_gateway_public_url: "EASY_GATEWAY_PUBLIC_URL must be a valid https URL.",
+  invalid_gateway_public_url: "PLAYER_ONE_GATEWAY_PUBLIC_URL must be a valid https URL.",
   invalid_relay_callback_url: "RELAY_CALLBACK_URL must be a valid https URL.",
   invalid_rclone_rc_url: "RCLONE_RC_URL must be a valid http(s) URL.",
   local_workspace_required: "A local workspace is required for cloud sync.",
@@ -954,7 +954,7 @@ export function parseSyncError(error: unknown): string {
     return `Missing environment variable: ${error.message.split(":")[1] ?? "unknown"}`;
   }
   if (error.message === "invalid_gateway_url") {
-    return `${EASY_GATEWAY_LISTEN_URL_ENV.easy} must be a valid https URL.`;
+    return `${PLAYER_ONE_GATEWAY_LISTEN_URL_ENV.easy} must be a valid https URL.`;
   }
   return error.message;
 }
@@ -1578,7 +1578,7 @@ export async function handleWorkspaceOAuthCallback(params: {
  * runtime wrote a 150 to 200 KB dump of its own system prompt to
  * `<workspace>/captures/` and `<workspace>/.prompt-capture.json` on every model
  * call, and a synced workspace uploaded every one of them to the customer's
- * drive: Easy's own debug data, in their Google Drive, at their quota's
+ * drive: Player One's own debug data, in their Google Drive, at their quota's
  * expense. The writer is gone (captures live under the agent's state directory
  * now) and `workspaces/prompt-capture-cleanup.ts` deletes what is left locally,
  * but the filter has to be here as well, and FIRST. Without it, the sweep's
@@ -1732,7 +1732,7 @@ export type RcloneRunnerMode = "daemon" | "child";
  * so a tenant with no cloud folders does nothing at all.
  */
 const rcloneRunnerState = resolveGlobalSingleton<{ mode?: RcloneRunnerMode; probe?: Promise<RcloneRunnerMode> }>(
-  Symbol.for("easy.workspaces.rclone-runner-mode"),
+  Symbol.for("player-one.workspaces.rclone-runner-mode"),
   () => ({}),
 );
 
@@ -2631,7 +2631,7 @@ const WORKSPACE_REMOTE_SIZE_CACHE_MAX = 256;
 /**
  * The remote-size cache, held on the process rather than in module scope.
  *
- * Plugin code reaches this module through `easy/plugin-sdk/easy-workspaces`,
+ * Plugin code reaches this module through `player-one/plugin-sdk/player-one-workspaces`,
  * which the plugin loader evaluates in its own graph, while the runtime's own
  * callers import it directly. Two caches would mean two windows over the same
  * 30-second TTL: the attach preflight and the sync path could read DIFFERENT
@@ -2641,7 +2641,7 @@ const WORKSPACE_REMOTE_SIZE_CACHE_MAX = 256;
  * avoid.
  */
 const workspaceRemoteSizeCache = resolveGlobalSingleton(
-  Symbol.for("easy.workspaces.remote-size-cache"),
+  Symbol.for("player-one.workspaces.remote-size-cache"),
   () => new Map<string, WorkspaceRemoteSizeCacheEntry>(),
 );
 

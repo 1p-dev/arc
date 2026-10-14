@@ -18,14 +18,14 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   bulkMembership,
   createProject,
   setSessionProjectId,
 } from "../../runtime/src/projects/store.js";
-import { createContactListsManageTool } from "../../runtime/src/gateway/easy-registrations/runtime/contactsAgentTools.js";
+import { createContactListsManageTool } from "../../runtime/src/gateway/player-one-registrations/runtime/contactsAgentTools.js";
 import {
   ContactChannelAddressInUseError,
   DEFAULT_CONTACTS_WORKSPACE_ID,
@@ -58,12 +58,12 @@ beforeEach(() => {
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "v4-contacts-"));
   tmpDb = nodePath.join(dir, "test.db");
   setDbPathForTests(tmpDb);
-  setEasyDbPathForTests(nodePath.join(dir, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(dir, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   closeDb();
   setDbPathForTests(null);
   try { nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true }); } catch { /* best effort */ }

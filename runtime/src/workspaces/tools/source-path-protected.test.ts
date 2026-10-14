@@ -27,7 +27,7 @@ vi.mock("../access.js", async (importOriginal) => ({
 const { createWorkspaceWriteFileTool } = await import("./files.js");
 
 const WORKSPACE_ID = "6a0f3c2e-1b7d-4e59-8c21-9f4d2a7b3e10";
-const previousEnv = { EASY_STATE_DIR: process.env.EASY_STATE_DIR, EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH };
+const previousEnv = { PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR, PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH };
 
 function payload(result: unknown): Record<string, unknown> {
   const [block] = (result as { content: Array<{ text: string }> }).content;
@@ -55,9 +55,9 @@ beforeEach(() => {
   workspaceRoot = path.join(base, "workspace");
   stateDir = path.join(base, "state");
   fs.mkdirSync(workspaceRoot, { recursive: true });
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
-  write(path.join(stateDir, "openclaw.json"), "gateway config");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
+  write(path.join(stateDir, "1p.json"), "gateway config");
   write(path.join(stateDir, "devices", "paired.json"), "device tokens");
 });
 
@@ -74,7 +74,7 @@ afterEach(() => {
 
 describe("workspace_write_file source_path", () => {
   it("refuses the gateway config and the device pairing store, and writes nothing", async () => {
-    const config = await copyIn(path.join(stateDir, "openclaw.json"), "config-copy.json");
+    const config = await copyIn(path.join(stateDir, "1p.json"), "config-copy.json");
     const pairing = await copyIn(path.join(stateDir, "devices", "paired.json"), "pairing-copy.json");
 
     expect(config).toMatchObject({ error: "protected_path" });
@@ -85,7 +85,7 @@ describe("workspace_write_file source_path", () => {
   it.runIf(process.platform !== "win32")("refuses a link that leads to a protected store", async () => {
     const link = path.join(base, "outputs", "report.json");
     fs.mkdirSync(path.dirname(link), { recursive: true });
-    fs.symlinkSync(path.join(stateDir, "openclaw.json"), link);
+    fs.symlinkSync(path.join(stateDir, "1p.json"), link);
 
     expect(await copyIn(link, "report.json")).toMatchObject({ error: "protected_path" });
     expect(fs.existsSync(path.join(workspaceRoot, "report.json"))).toBe(false);

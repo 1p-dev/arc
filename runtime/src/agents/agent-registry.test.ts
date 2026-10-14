@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   briefFromProfile,
   clearAgentProfileCache,
@@ -32,13 +32,13 @@ function touchProfile(agentId: string): void {
 /** `sandbox` is typed as it is on disk -- the config block, not a boolean.
  *  Typing it `sandbox?: boolean` is why no test here ever handed the registry
  *  the real shape, and why `!!entry.sandbox` survived (issue #649). */
-function cfgWith(...ids: Array<{ id: string; name?: string; sandbox?: Record<string, unknown> }>): EasyConfig {
-  return { agents: { list: ids } } as EasyConfig;
+function cfgWith(...ids: Array<{ id: string; name?: string; sandbox?: Record<string, unknown> }>): PlayerOneConfig {
+  return { agents: { list: ids } } as PlayerOneConfig;
 }
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-registry-"));
-  env = { EASY_STATE_DIR: stateDir, EASY_TEST_FAST: "1" };
+  env = { PLAYER_ONE_STATE_DIR: stateDir, PLAYER_ONE_TEST_FAST: "1" };
   clearAgentProfileCache();
 });
 
@@ -221,7 +221,7 @@ describe("cache keying", () => {
 
   it("does not let one state dir serve another's profile for the same id", () => {
     const otherDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-registry-b-"));
-    const otherEnv = { EASY_STATE_DIR: otherDir, EASY_TEST_FAST: "1" };
+    const otherEnv = { PLAYER_ONE_STATE_DIR: otherDir, PLAYER_ONE_TEST_FAST: "1" };
     try {
       writeProfile("wanda", { agentId: "wanda", domain: "tenant-a" });
       const otherAgentDir = path.join(otherDir, "agents", "wanda");
@@ -260,7 +260,7 @@ describe("admission is listAgentIds, not the raw array", () => {
     // hand main another agent's name, workspace and tools.
     const cfg = {
       agents: { list: [{ id: "main", name: "Mai" }, { name: "Broken" }] },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const registry = loadAgentRegistry(cfg, { env });
 
@@ -269,7 +269,7 @@ describe("admission is listAgentIds, not the raw array", () => {
   });
 
   it("rejects a non-canonical id", () => {
-    const cfg = { agents: { list: [{ id: "Wanda" }] } } as EasyConfig;
+    const cfg = { agents: { list: [{ id: "Wanda" }] } } as PlayerOneConfig;
 
     expect([...loadAgentRegistry(cfg, { env }).keys()]).toEqual([]);
   });
@@ -282,13 +282,13 @@ describe("admission is listAgentIds, not the raw array", () => {
           { id: "w", name: "Second" },
         ],
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(loadAgentRegistry(cfg, { env }).get("w")?.name).toBe("First");
   });
 
   it("keeps the platform's bootstrap main for an empty list", () => {
-    const registry = loadAgentRegistry({ agents: { list: [] } } as EasyConfig, { env });
+    const registry = loadAgentRegistry({ agents: { list: [] } } as PlayerOneConfig, { env });
 
     expect([...registry.keys()]).toEqual(["main"]);
   });

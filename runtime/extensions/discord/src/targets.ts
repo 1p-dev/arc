@@ -5,8 +5,8 @@ import {
   type MessagingTarget,
   type MessagingTargetKind,
   type MessagingTargetParseOptions,
-} from "easy/plugin-sdk/channel-targets";
-import type { DirectoryConfigParams } from "easy/plugin-sdk/directory-runtime";
+} from "player-one/plugin-sdk/channel-targets";
+import type { DirectoryConfigParams } from "player-one/plugin-sdk/directory-runtime";
 import { rememberDiscordDirectoryUser } from "./directory-cache.js";
 import { listDiscordDirectoryPeersLive } from "./directory-live.js";
 

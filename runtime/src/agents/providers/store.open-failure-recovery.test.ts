@@ -15,7 +15,7 @@ import {
 // turn every read into a failing open. What was missing is the other half: a
 // way out of the latch. `resetProvidersStoreFailure` existed and nothing called
 // it, so one bad second degraded provider connection for the life of the
-// process -- provider data served from openclaw.json until the runtime
+// process -- provider data served from 1p.json until the runtime
 // restarted, however transient the original failure was.
 //
 // The routing store's identical latch is cleared by `flushRouterCaches`. This

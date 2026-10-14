@@ -20,7 +20,7 @@
  *                               profile is not signed in yet; see "Sign-in" below.
  *   --agent <id>                Agent to call (default main).
  *   --profile <dir>             Browser profile (env VOICE_SMOKE_PROFILE). Default
- *                               ~/.local/state/easy-voice-smoke/<host>.
+ *                               ~/.local/state/player-one-voice-smoke/<host>.
  *   --listen <seconds>          How long to wait for the reply after the request
  *                               has been spoken (default 30).
  *   --lead <seconds>            Silence before the request (default 6).
@@ -45,7 +45,7 @@
  * puts it where the web UI keeps its connection settings, and reloads. The UI
  * redeems it, the runtime auto-approves the pairing (a bootstrap token is itself
  * the proof), and the profile keeps the device token it is handed. That is one
- * row on the tenant's Devices page, `openclaw-control-ui` with role operator,
+ * row on the tenant's Devices page, `player-one-control-ui` with role operator,
  * reused by every later run. It is the same authority the runtime token already
  * carries, in a weaker form that can be revoked on its own. Deleting the profile
  * and running again pairs a second device: revoke the old row first.
@@ -140,7 +140,7 @@ const tokenFile = flag("--gateway-token-file") ?? process.env.VOICE_SMOKE_GATEWA
 const profileDir = path.resolve(
   flag("--profile") ??
     process.env.VOICE_SMOKE_PROFILE ??
-    path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local/state"), "easy-voice-smoke", host),
+    path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local/state"), "player-one-voice-smoke", host),
 );
 const listenSeconds = Number.parseFloat(flag("--listen", "30"));
 const leadSeconds = Number.parseFloat(flag("--lead", "6"));
@@ -312,7 +312,7 @@ try {
 } catch (error) {
   startFailure(`the spoken request is not usable: ${error.message}`);
 }
-const scratch = mkdtempSync(path.join(os.tmpdir(), "easy-voice-smoke-"));
+const scratch = mkdtempSync(path.join(os.tmpdir(), "player-one-voice-smoke-"));
 const fakeMic = path.join(scratch, "request.wav");
 writeFileSync(fakeMic, padded.buffer);
 const speechMs = padded.speechSeconds * 1000;
@@ -546,7 +546,7 @@ try {
           (error) => ({ status: 0, body: { error: error.cause?.code ?? error.message } }),
         );
       // A mistyped host must not be handed the token. Ask without it first:
-      // an Easy runtime answers this route 401 "unauthorized", and nothing
+      // a Player One runtime answers this route 401 "unauthorized", and nothing
       // else is trusted with the token.
       const unauthenticated = await post({});
       const minted =
@@ -556,7 +556,7 @@ try {
       if (minted.status === -1) {
         signIn = {
           result: FAIL,
-          evidence: `${host} does not answer the bootstrap route like an Easy runtime (HTTP ${unauthenticated.status} without credentials), so the token was not sent`,
+          evidence: `${host} does not answer the bootstrap route like a Player One runtime (HTTP ${unauthenticated.status} without credentials), so the token was not sent`,
         };
       } else if (minted.status !== 200 || typeof minted.body?.token !== "string") {
         signIn = {
@@ -982,8 +982,8 @@ try {
                       const trimmed = text.trim();
                       return {
                         role: m?.role,
-                        __openclaw: { kind: m?.__openclaw?.kind ?? null },
-                        openclawSystem: Boolean(m?.openclawSystem),
+                        __playerOne: { kind: m?.__playerOne?.kind ?? null },
+                        playerOneSystem: Boolean(m?.playerOneSystem),
                         provenance: m?.provenance?.kind ? { kind: m.provenance.kind } : undefined,
                         content: trimmed ? (trimmed.startsWith("[[oc:") ? "[[oc:]]" : "x") : "",
                       };

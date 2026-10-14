@@ -3,8 +3,8 @@
  * as a message with no text and the button's data as `activity.value`.
  */
 
-/** The data key a button Easy renders carries its value under (`buttons.ts`). */
-export const MSTEAMS_BUTTON_VALUE_KEY = "easyButton";
+/** The data key a button Player One renders carries its value under (`buttons.ts`). */
+export const MSTEAMS_BUTTON_VALUE_KEY = "playerOneButton";
 
 /** Longest press text passed on: a card's data is the presser's to fill. */
 const MAX_PRESS_TEXT = 4000;
@@ -15,7 +15,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * What a press says, as the text of an inbound message: the value of a
- * button Easy rendered (an operator question's `opr:...`, an approval's
+ * button Player One rendered (an operator question's `opr:...`, an approval's
  * `exa:...`, an agent's button), a bare string value as it is, or else the
  * card's data as compact JSON, Teams' own `msteams` key left out. Nothing
  * when the press carries nothing.

@@ -11,7 +11,7 @@
  * the parent's environment.
  *
  * Moved out of `plugin/src/agent-child-runtime.ts` by chunk 13; the two plugin
- * supervisors reach it through `easy/plugin-sdk/easy-agent-child-runtime`.
+ * supervisors reach it through `player-one/plugin-sdk/player-one-agent-child-runtime`.
  * Pinned by `platform-tests/unit/agent-child-runtime.test.ts`.
  */
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";

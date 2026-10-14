@@ -6,7 +6,7 @@
  * `plugin/src/channelProviderReconciler.ts`, then repointed with it at
  * `runtime/src/flowdown/ingress/channel-provider-reconciler.ts`.
  *
- * It is the bridge between openclaw.json's channel adapters and the
+ * It is the bridge between 1p.json's channel adapters and the
  * flow_providers rows a flow's `channel:` capability is substantiated from
  * (17B-f pinned the other end: a channel capability needs a live
  * adapter-managed provider row). It also owns a 60-second timer, which is why
@@ -14,12 +14,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EASY_CONFIG_PATH_ENV } from "../../runtime/src/canon/env-names.js";
+import { PLAYER_ONE_CONFIG_PATH_ENV } from "../../runtime/src/canon/env-names.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   parseChannelAdapterProviderId,
   reconcileChannelProvidersOnce,
@@ -39,9 +39,9 @@ let configPath: string;
 const savedEnv = new Map<string, string | undefined>();
 
 /**
- * The sweep reads the live config through `resolveEasyConfigPath()`, never a
+ * The sweep reads the live config through `resolvePlayerOneConfigPath()`, never a
  * literal. Point the canon resolver at a temp file rather than reaching for a
- * path: on k8s the live config is `/data/state/openclaw.json` and on bare metal
+ * path: on k8s the live config is `/data/state/1p.json` and on bare metal
  * it is somewhere else entirely, and a test that hardcodes either is a test
  * that only runs on one of them.
  */
@@ -96,12 +96,12 @@ function metadataOf(row: FlowProvider | undefined): Record<string, unknown> {
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "channel-reconciler-"));
-  configPath = join(directory, "openclaw.json");
-  for (const key of [EASY_CONFIG_PATH_ENV.easy, EASY_CONFIG_PATH_ENV.legacy]) {
+  configPath = join(directory, "1p.json");
+  for (const key of [PLAYER_ONE_CONFIG_PATH_ENV.easy, PLAYER_ONE_CONFIG_PATH_ENV.legacy]) {
     savedEnv.set(key, process.env[key]);
   }
-  delete process.env[EASY_CONFIG_PATH_ENV.legacy];
-  process.env.EASY_CONFIG_PATH = configPath;
+  delete process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy];
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   setDbPathForTests(join(directory, "orchestration.db"));
 });
 
@@ -456,7 +456,7 @@ describe("reconcileChannelProvidersOnce -- soft-disabling an absent account", ()
     expect(rows.size).toBe(2); // history of trigger fires still points at a real row
     expect(rows.get("channel-message-telegram-retired")).toMatchObject({
       state: "disabled",
-      lastError: "Channel adapter no longer present in openclaw.json",
+      lastError: "Channel adapter no longer present in 1p.json",
     });
     expect(rows.get("channel-message-telegram-main")?.state).toBe("active");
   });

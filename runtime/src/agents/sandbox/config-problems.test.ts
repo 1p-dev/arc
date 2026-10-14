@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { findIntroducedSandboxProblems, listSandboxConfigProblems } from "./config-problems.js";
 
-function cfg(value: unknown): EasyConfig {
-  return value as EasyConfig;
+function cfg(value: unknown): PlayerOneConfig {
+  return value as PlayerOneConfig;
 }
 
 /** The live shape from tenant 4d5e6f71: mode set on the agent, backend absent. */

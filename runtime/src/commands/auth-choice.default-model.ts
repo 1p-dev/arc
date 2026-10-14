@@ -1,17 +1,17 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { ensureModelAllowlistEntry } from "./model-allowlist.js";
 
 export async function applyDefaultModelChoice(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   setDefaultModel: boolean;
   defaultModel: string;
-  applyDefaultConfig: (config: EasyConfig) => EasyConfig;
-  applyProviderConfig: (config: EasyConfig) => EasyConfig;
+  applyDefaultConfig: (config: PlayerOneConfig) => PlayerOneConfig;
+  applyProviderConfig: (config: PlayerOneConfig) => PlayerOneConfig;
   noteDefault?: string;
   noteAgentModel: (model: string) => Promise<void>;
   prompter: WizardPrompter;
-}): Promise<{ config: EasyConfig; agentModelOverride?: string }> {
+}): Promise<{ config: PlayerOneConfig; agentModelOverride?: string }> {
   if (params.setDefaultModel) {
     const next = params.applyDefaultConfig(params.config);
     if (params.noteDefault) {

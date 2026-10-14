@@ -17,7 +17,7 @@
  *     `before-plugins`. They are the first lines a boot writes about its own
  *     start, and they survive a boot that never reaches the summary.
  *   - one `[core-boot] marks` line in the boot timing summary, every mark.
- * One line per mark prints only with `EASY_BOOT_MARKS=1` (thirty lines on
+ * One line per mark prints only with `PLAYER_ONE_BOOT_MARKS=1` (thirty lines on
  * every boot of every tenant was the wrong default, 2026-09-18).
  *
  * History: from 0.3.253 the marks printed only with that switch and nothing
@@ -40,7 +40,7 @@ export type CoreBootMarkRecord = {
   heapUsedMb: number;
 };
 
-const MARKS_KEY = Symbol.for("easy.infra.core-boot-marks");
+const MARKS_KEY = Symbol.for("player-one.infra.core-boot-marks");
 
 /** Enough for every mark of a boot and an in-process restart or two; boot marks do not fire later. */
 const MAX_MARKS = 200;
@@ -137,7 +137,7 @@ export function formatCoreBootWindow(
   );
 }
 
-const WINDOWS_KEY = Symbol.for("easy.infra.core-boot-marks.windows-printed");
+const WINDOWS_KEY = Symbol.for("player-one.infra.core-boot-marks.windows-printed");
 
 /**
  * The window line the first time `label` closes in this process, null after.

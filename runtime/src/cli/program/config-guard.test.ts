@@ -29,7 +29,7 @@ function makeSnapshot() {
     valid: true,
     issues: [],
     legacyIssues: [],
-    path: "/tmp/openclaw.json",
+    path: "/tmp/1p.json",
   };
 }
 
@@ -172,7 +172,7 @@ describe("ensureConfigReady", () => {
     // Three tenants arriving from the 0.3.176 layout printed the red banner on
     // the very boot whose reconcile removed these paths (2026-09-17). The guard
     // asks the bootstrap what it will repair; it writes nothing itself.
-    const stale = ["/app/team-orchestration", "/app/email", "/app/easy-models"];
+    const stale = ["/app/team-orchestration", "/app/email", "/app/player-one-models"];
     const parsed = { plugins: { load: { paths: stale } } };
     const issues = stale.map((entry) => ({
       path: "plugins.load.paths",

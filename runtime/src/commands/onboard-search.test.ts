@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { SEARCH_PROVIDER_OPTIONS, setupSearch } from "./onboard-search.js";
@@ -32,7 +32,7 @@ function createPrompter(params: { selectValue?: string; textValue?: string }): {
   return { prompter, notes };
 }
 
-function createPerplexityConfig(apiKey: string, enabled?: boolean): EasyConfig {
+function createPerplexityConfig(apiKey: string, enabled?: boolean): PlayerOneConfig {
   return {
     tools: {
       web: {
@@ -46,14 +46,14 @@ function createPerplexityConfig(apiKey: string, enabled?: boolean): EasyConfig {
   };
 }
 
-function pluginWebSearchApiKey(config: EasyConfig, pluginId: string): unknown {
+function pluginWebSearchApiKey(config: PlayerOneConfig, pluginId: string): unknown {
   const entry = (
     config.plugins?.entries as Record<string, { config?: { webSearch?: { apiKey?: unknown } } }> | undefined
   )?.[pluginId];
   return entry?.config?.webSearch?.apiKey;
 }
 
-function createDisabledFirecrawlConfig(apiKey?: string): EasyConfig {
+function createDisabledFirecrawlConfig(apiKey?: string): PlayerOneConfig {
   return {
     tools: {
       web: {
@@ -81,7 +81,7 @@ function createDisabledFirecrawlConfig(apiKey?: string): EasyConfig {
   };
 }
 
-function readFirecrawlPluginApiKey(config: EasyConfig): string | undefined {
+function readFirecrawlPluginApiKey(config: PlayerOneConfig): string | undefined {
   const pluginConfig = config.plugins?.entries?.firecrawl?.config as
     | {
         webSearch?: {
@@ -92,7 +92,7 @@ function readFirecrawlPluginApiKey(config: EasyConfig): string | undefined {
   return pluginConfig?.webSearch?.apiKey;
 }
 
-async function runBlankPerplexityKeyEntry(apiKey: string, enabled?: boolean): Promise<EasyConfig> {
+async function runBlankPerplexityKeyEntry(apiKey: string, enabled?: boolean): Promise<PlayerOneConfig> {
   const cfg = createPerplexityConfig(apiKey, enabled);
   const { prompter } = createPrompter({
     selectValue: "perplexity",
@@ -104,7 +104,7 @@ async function runBlankPerplexityKeyEntry(apiKey: string, enabled?: boolean): Pr
 async function runQuickstartPerplexitySetup(
   apiKey: string,
   enabled?: boolean,
-): Promise<{ result: EasyConfig; prompter: WizardPrompter }> {
+): Promise<{ result: PlayerOneConfig; prompter: WizardPrompter }> {
   const cfg = createPerplexityConfig(apiKey, enabled);
   const { prompter } = createPrompter({ selectValue: "perplexity" });
   const result = await setupSearch(cfg, runtime, prompter, {
@@ -115,14 +115,14 @@ async function runQuickstartPerplexitySetup(
 
 describe("setupSearch", () => {
   it("returns config unchanged when user skips", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const { prompter } = createPrompter({ selectValue: "__skip__" });
     const result = await setupSearch(cfg, runtime, prompter);
     expect(result).toBe(cfg);
   });
 
   it("sets provider and key for perplexity", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const { prompter } = createPrompter({
       selectValue: "perplexity",
       textValue: "pplx-test-key",
@@ -135,7 +135,7 @@ describe("setupSearch", () => {
   });
 
   it("sets provider and key for brave", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const { prompter } = createPrompter({
       selectValue: "brave",
       textValue: "BSA-test-key",
@@ -148,7 +148,7 @@ describe("setupSearch", () => {
   });
 
   it("sets provider and key for gemini", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const { prompter } = createPrompter({
       selectValue: "gemini",
       textValue: "AIza-test",
@@ -166,7 +166,7 @@ describe("setupSearch", () => {
   });
 
   it("sets provider and key for firecrawl and enables the plugin", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const { prompter } = createPrompter({
       selectValue: "firecrawl",
       textValue: "fc-test-key",
@@ -197,7 +197,7 @@ describe("setupSearch", () => {
   // (src/plugins/bundled-web-search-provider-ids.ts:6-7). exa is the
   // equivalent env-var-backed provider that replaced it in the list.
   it("sets provider and key for exa", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const { prompter } = createPrompter({
       selectValue: "exa",
       textValue: "exa-test",
@@ -210,7 +210,7 @@ describe("setupSearch", () => {
   });
 
   it("sets provider and key for kimi", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const { prompter } = createPrompter({
       selectValue: "kimi",
       textValue: "sk-moonshot",
@@ -223,7 +223,7 @@ describe("setupSearch", () => {
   });
 
   it("sets provider and key for tavily and enables the plugin", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const { prompter } = createPrompter({
       selectValue: "tavily",
       textValue: "tvly-test-key",
@@ -239,7 +239,7 @@ describe("setupSearch", () => {
     const original = process.env.BRAVE_API_KEY;
     delete process.env.BRAVE_API_KEY;
     try {
-      const cfg: EasyConfig = {};
+      const cfg: PlayerOneConfig = {};
       const { prompter, notes } = createPrompter({
         selectValue: "brave",
         textValue: "",
@@ -297,7 +297,7 @@ describe("setupSearch", () => {
   });
 
   it("quickstart skips key prompt when canonical plugin config key exists", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         web: {
           search: {
@@ -332,7 +332,7 @@ describe("setupSearch", () => {
     const original = process.env.EXA_API_KEY;
     delete process.env.EXA_API_KEY;
     try {
-      const cfg: EasyConfig = {};
+      const cfg: PlayerOneConfig = {};
       const { prompter } = createPrompter({ selectValue: "exa", textValue: "" });
       const result = await setupSearch(cfg, runtime, prompter, {
         quickstartDefaults: true,
@@ -350,7 +350,7 @@ describe("setupSearch", () => {
   });
 
   it("uses provider-specific credential copy for kimi in onboarding", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const { prompter } = createPrompter({
       selectValue: "kimi",
       textValue: "",
@@ -367,7 +367,7 @@ describe("setupSearch", () => {
     const orig = process.env.BRAVE_API_KEY;
     process.env.BRAVE_API_KEY = "env-brave-key"; // pragma: allowlist secret
     try {
-      const cfg: EasyConfig = {};
+      const cfg: PlayerOneConfig = {};
       const { prompter } = createPrompter({ selectValue: "brave" });
       const result = await setupSearch(cfg, runtime, prompter, {
         quickstartDefaults: true,
@@ -401,7 +401,7 @@ describe("setupSearch", () => {
   it("preserves disabled firecrawl plugin state and allowlist when web search stays disabled", async () => {
     const original = process.env.FIRECRAWL_API_KEY;
     process.env.FIRECRAWL_API_KEY = "env-firecrawl-key"; // pragma: allowlist secret
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         web: {
           search: {
@@ -443,7 +443,7 @@ describe("setupSearch", () => {
     const originalOpenRouter = process.env.OPENROUTER_API_KEY;
     delete process.env.PERPLEXITY_API_KEY;
     delete process.env.OPENROUTER_API_KEY;
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     try {
       const { prompter } = createPrompter({ selectValue: "perplexity" });
       const result = await setupSearch(cfg, runtime, prompter, {
@@ -475,7 +475,7 @@ describe("setupSearch", () => {
     const originalOpenRouter = process.env.OPENROUTER_API_KEY;
     delete process.env.PERPLEXITY_API_KEY;
     process.env.OPENROUTER_API_KEY = "sk-or-test";
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     try {
       const { prompter } = createPrompter({ selectValue: "perplexity" });
       const result = await setupSearch(cfg, runtime, prompter, {
@@ -502,7 +502,7 @@ describe("setupSearch", () => {
   });
 
   it("stores env-backed SecretRef when secretInputMode=ref for brave", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const { prompter } = createPrompter({ selectValue: "brave" });
     const result = await setupSearch(cfg, runtime, prompter, {
       secretInputMode: "ref", // pragma: allowlist secret
@@ -520,7 +520,7 @@ describe("setupSearch", () => {
   it("stores env-backed SecretRef when secretInputMode=ref for tavily", async () => {
     const original = process.env.TAVILY_API_KEY;
     delete process.env.TAVILY_API_KEY;
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     try {
       const { prompter } = createPrompter({ selectValue: "tavily" });
       const result = await setupSearch(cfg, runtime, prompter, {
@@ -544,7 +544,7 @@ describe("setupSearch", () => {
   });
 
   it("stores plaintext key when secretInputMode is unset", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const { prompter } = createPrompter({
       selectValue: "brave",
       textValue: "BSA-plain",

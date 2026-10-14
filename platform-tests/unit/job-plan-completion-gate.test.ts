@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { createJobCloseTool } from "../../runtime/src/agents/tools/jobs/job-close.js";
 import { createJobStatusTool } from "../../runtime/src/agents/tools/jobs/job-status.js";
 import { createRunCompleteTool } from "../../runtime/src/agents/tools/jobs/run-complete.js";

@@ -57,7 +57,7 @@ function rpcReason(reply: { body: string }): string | undefined {
     const parsed = JSON.parse(reply.body) as {
       error?: { data?: Array<{ metadata?: Record<string, string> }> };
     };
-    return parsed.error?.data?.[0]?.metadata?.easyReason;
+    return parsed.error?.data?.[0]?.metadata?.playerOneReason;
   } catch {
     return undefined;
   }
@@ -80,7 +80,7 @@ function rpcErrorCode(reply: { body: string }): number | undefined {
  */
 function trustLoopbackProxy(): void {
   fs.writeFileSync(
-    path.join(harness.env.directory, "easy.json"),
+    path.join(harness.env.directory, "1p.json"),
     `${JSON.stringify({ agents: { list: [] }, gateway: { trustedProxies: ["127.0.0.1"] } })}\n`,
   );
   clearConfigCache();
@@ -175,13 +175,13 @@ describe("the A2A protocol route refuses before it does anything", () => {
   });
 
   it("refuses a request addressed at an origin this instance does not answer for", async () => {
-    process.env.EASY_GATEWAY_PUBLIC_URL = "https://somewhere-else.example";
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://somewhere-else.example";
     try {
       const reply = await harness.post({ body: a2aRpcBody({}) });
       expect(reply.status).toBe(400);
       expect(tokenOf(reply)).toBe("wrong_origin");
     } finally {
-      process.env.EASY_GATEWAY_PUBLIC_URL = harness.origin;
+      process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = harness.origin;
     }
   });
 
@@ -205,14 +205,14 @@ describe("the A2A protocol route refuses before it does anything", () => {
     expect(tokenOf(reply)).toBe("malformed_body");
   });
 
-  it("refuses a message with no Easy envelope", async () => {
+  it("refuses a message with no Player One envelope", async () => {
     const reply = await harness.post({ body: a2aRpcBody({}) });
     expect(reply.status).toBe(400);
     expect(tokenOf(reply)).toBe("wire_envelope_absent");
   });
 
   it("refuses a message whose envelope cannot be read", async () => {
-    const reply = await harness.post({ body: a2aRpcBody({ metadata: { "easy.a2a": { v: 1, author: {} } } }) });
+    const reply = await harness.post({ body: a2aRpcBody({ metadata: { "player-one.a2a": { v: 1, author: {} } } }) });
     expect(reply.status).toBe(400);
     expect(tokenOf(reply)).toBe("wire_envelope_malformed");
   });
@@ -443,9 +443,9 @@ describe("the A2A protocol route refuses before it does anything", () => {
     expect((await harness.post({ body: "not json, one more" })).status).toBe(429);
   });
 
-  it("charges an SDK refusal that carries no Easy token, which is what a task probe gets", async () => {
+  it("charges an SDK refusal that carries no Player One token, which is what a task probe gets", async () => {
     // `GetTask` for an id nobody has answers the SDK's own `TaskNotFoundError`,
-    // with no `easyReason` on it. It is also exactly what naming somebody
+    // with no `playerOneReason` on it. It is also exactly what naming somebody
     // else's task answers (B1), so keying the charge on the token alone would
     // have made that probe the one free reset.
     let lockedOut = false;
@@ -460,7 +460,7 @@ describe("the A2A protocol route refuses before it does anything", () => {
       });
       if (reply.status === 200) {
         expect(JSON.parse(reply.body).error, "the control: the probe is refused").toBeDefined();
-        expect(rpcReason(reply), "the control: and carries no Easy token").toBeUndefined();
+        expect(rpcReason(reply), "the control: and carries no Player One token").toBeUndefined();
       }
       lockedOut = reply.status === 429;
     }
@@ -504,7 +504,7 @@ describe("the A2A protocol route refuses before it does anything", () => {
         messageId: `m-receipt-${attempt}`,
         text: "",
         metadata: {
-          "easy.a2a": {
+          "player-one.a2a": {
             v: 1,
             author: { kind: "agent", displayName: "the other instance" },
             receipt: writeA2aWireReceipt({
@@ -604,7 +604,7 @@ describe("the agent card", () => {
     expect(normalise(published, A2A_TEST_HOST_AGENT)).toBe(normalise(invented, "no-such-agent-here"));
   });
 
-  it("advertises streaming, the Easy extension, and push notifications for a late reply", async () => {
+  it("advertises streaming, the Player One extension, and push notifications for a late reply", async () => {
     const reply = await harness.get();
     const card = JSON.parse(reply.body) as {
       capabilities?: { streaming?: boolean; pushNotifications?: boolean; extensions?: Array<{ uri: string }> };

@@ -2,7 +2,7 @@ import type { ExecToolDefaults } from "../../../agents/bash-tools.js";
 import type { SessionOwnerAuthoritySource } from "../../../agents/session-owner-authority.js";
 import type { SkillSnapshot } from "../../../agents/skills.js";
 import type { AttemptThinkingInputs } from "../../../agents/thinking-resolution.js";
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import type { SessionEntry } from "../../../config/sessions.js";
 import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
@@ -125,7 +125,7 @@ export type FollowupRun = {
     ownerAuthoritySource?: SessionOwnerAuthoritySource;
     sessionFile: string;
     workspaceDir: string;
-    config: EasyConfig;
+    config: PlayerOneConfig;
     skillsSnapshot?: SkillSnapshot;
     provider: string;
     model: string;
@@ -164,7 +164,7 @@ export type FollowupRun = {
 };
 
 export type ResolveQueueSettingsParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel?: string;
   sessionEntry?: SessionEntry;
   inlineMode?: QueueMode;

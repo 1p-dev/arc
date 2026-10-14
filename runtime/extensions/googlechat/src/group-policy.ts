@@ -1,8 +1,8 @@
-import { resolveChannelGroupRequireMention } from "easy/plugin-sdk/channel-policy";
-import type { EasyConfig } from "easy/plugin-sdk/core";
+import { resolveChannelGroupRequireMention } from "player-one/plugin-sdk/channel-policy";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/core";
 
 type GoogleChatGroupContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   groupId?: string | null;
 };

@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import "./test-helpers/fast-coding-tools.js";
-import type { EasyConfig } from "../config/config.js";
-import { createEasyCodingTools } from "./pi-tools.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { createPlayerOneCodingTools } from "./pi-tools.js";
 import type { SandboxDockerConfig } from "./sandbox.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import { createRestrictedAgentSandboxConfig } from "./test-helpers/sandbox-agent-config-fixtures.js";
@@ -42,7 +42,7 @@ describe("Agent-specific tool filtering", () => {
     opts: { workspaceOnly?: boolean },
     run: (params: { applyPatchTool: ToolWithExecute; escapedPath: string; patch: string }) => Promise<void>,
   ) {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-pi-tools-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pi-tools-"));
     const escapedPath = path.join(
       path.dirname(workspaceDir),
       `escaped-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.txt`,
@@ -50,7 +50,7 @@ describe("Agent-specific tool filtering", () => {
     const relativeEscape = path.relative(workspaceDir, escapedPath);
 
     try {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         tools: {
           allow: ["read", "exec"],
           exec: {
@@ -62,7 +62,7 @@ describe("Agent-specific tool filtering", () => {
         },
       };
 
-      const tools = createEasyCodingTools({
+      const tools = createPlayerOneCodingTools({
         config: cfg,
         sessionKey: "agent:main:main",
         workspaceDir,
@@ -92,8 +92,8 @@ describe("Agent-specific tool filtering", () => {
     }
   }
 
-  function createMainSessionTools(cfg: EasyConfig) {
-    return createEasyCodingTools({
+  function createMainSessionTools(cfg: PlayerOneConfig) {
+    return createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:main",
       workspaceDir: "/tmp/test",
@@ -102,16 +102,16 @@ describe("Agent-specific tool filtering", () => {
   }
 
   function createMainAgentConfig(params: {
-    tools: NonNullable<EasyConfig["tools"]>;
-    agentTools?: NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number]["tools"];
-  }): EasyConfig {
+    tools: NonNullable<PlayerOneConfig["tools"]>;
+    agentTools?: NonNullable<NonNullable<PlayerOneConfig["agents"]>["list"]>[number]["tools"];
+  }): PlayerOneConfig {
     return {
       tools: params.tools,
       agents: {
         list: [
           {
             id: "main",
-            workspace: "~/openclaw",
+            workspace: "~/player-one",
             ...(params.agentTools ? { tools: params.agentTools } : {}),
           },
         ],
@@ -119,7 +119,7 @@ describe("Agent-specific tool filtering", () => {
     };
   }
 
-  function createExecHostDefaultsConfig(agents: Array<{ id: string; execHost?: "gateway" | "sandbox" }>): EasyConfig {
+  function createExecHostDefaultsConfig(agents: Array<{ id: string; execHost?: "gateway" | "sandbox" }>): PlayerOneConfig {
     return {
       tools: {
         exec: {
@@ -183,7 +183,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should allow apply_patch when exec is allow-listed and applyPatch is enabled", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         allow: ["read", "exec"],
         exec: {
@@ -192,7 +192,7 @@ describe("Agent-specific tool filtering", () => {
       },
     };
 
-    const tools = createEasyCodingTools({
+    const tools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:main",
       workspaceDir: "/tmp/test",
@@ -223,7 +223,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should apply agent-specific tool policy", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         allow: ["read", "write", "exec"],
         deny: [],
@@ -232,7 +232,7 @@ describe("Agent-specific tool filtering", () => {
         list: [
           {
             id: "restricted",
-            workspace: "~/openclaw-restricted",
+            workspace: "~/player-one-restricted",
             tools: {
               allow: ["read"], // Agent override: only read
               deny: ["exec", "write", "edit"],
@@ -242,7 +242,7 @@ describe("Agent-specific tool filtering", () => {
       },
     };
 
-    const tools = createEasyCodingTools({
+    const tools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:restricted:main",
       workspaceDir: "/tmp/test-restricted",
@@ -256,7 +256,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should apply provider-specific tool policy", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         allow: ["read", "write", "exec"],
         byProvider: {
@@ -267,7 +267,7 @@ describe("Agent-specific tool filtering", () => {
       },
     };
 
-    const tools = createEasyCodingTools({
+    const tools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:main",
       workspaceDir: "/tmp/test-provider",
@@ -280,7 +280,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should apply provider-specific tool profile overrides", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         profile: "coding",
         byProvider: {
@@ -291,7 +291,7 @@ describe("Agent-specific tool filtering", () => {
       },
     };
 
-    const tools = createEasyCodingTools({
+    const tools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:main",
       workspaceDir: "/tmp/test-provider-profile",
@@ -308,17 +308,17 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should allow different tool policies for different agents", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [
           {
             id: "main",
-            workspace: "~/openclaw",
+            workspace: "~/player-one",
             // No tools restriction - all tools available
           },
           {
             id: "family",
-            workspace: "~/openclaw-family",
+            workspace: "~/player-one-family",
             tools: {
               allow: ["read"],
               deny: ["exec", "write", "edit", "process"],
@@ -329,7 +329,7 @@ describe("Agent-specific tool filtering", () => {
     };
 
     // main agent: all tools
-    const mainTools = createEasyCodingTools({
+    const mainTools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:main",
       workspaceDir: "/tmp/test-main",
@@ -342,7 +342,7 @@ describe("Agent-specific tool filtering", () => {
     expect(mainToolNames).not.toContain("apply_patch");
 
     // family agent: restricted
-    const familyTools = createEasyCodingTools({
+    const familyTools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:family:whatsapp:group:123",
       workspaceDir: "/tmp/test-family",
@@ -357,7 +357,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should apply group tool policy overrides (group-specific beats wildcard)", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         whatsapp: {
           groups: {
@@ -372,7 +372,7 @@ describe("Agent-specific tool filtering", () => {
       },
     };
 
-    const trustedTools = createEasyCodingTools({
+    const trustedTools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:whatsapp:group:trusted",
       messageProvider: "whatsapp",
@@ -383,7 +383,7 @@ describe("Agent-specific tool filtering", () => {
     expect(trustedNames).toContain("read");
     expect(trustedNames).toContain("exec");
 
-    const defaultTools = createEasyCodingTools({
+    const defaultTools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:whatsapp:group:unknown",
       messageProvider: "whatsapp",
@@ -396,7 +396,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should apply per-sender tool policies for group tools", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         whatsapp: {
           groups: {
@@ -411,7 +411,7 @@ describe("Agent-specific tool filtering", () => {
       },
     };
 
-    const aliceTools = createEasyCodingTools({
+    const aliceTools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:whatsapp:group:family",
       senderId: "alice",
@@ -422,7 +422,7 @@ describe("Agent-specific tool filtering", () => {
     expect(aliceNames).toContain("read");
     expect(aliceNames).toContain("exec");
 
-    const bobTools = createEasyCodingTools({
+    const bobTools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:whatsapp:group:family",
       senderId: "bob",
@@ -435,7 +435,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should not let default sender policy override group tools", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         whatsapp: {
           groups: {
@@ -452,7 +452,7 @@ describe("Agent-specific tool filtering", () => {
       },
     };
 
-    const adminTools = createEasyCodingTools({
+    const adminTools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:whatsapp:group:locked",
       senderId: "admin",
@@ -465,7 +465,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should resolve telegram group tool policy for topic session keys", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         telegram: {
           groups: {
@@ -477,7 +477,7 @@ describe("Agent-specific tool filtering", () => {
       },
     };
 
-    const tools = createEasyCodingTools({
+    const tools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:telegram:group:123:topic:456",
       messageProvider: "telegram",
@@ -490,7 +490,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should inherit group tool policy for subagents from spawnedBy session keys", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         whatsapp: {
           groups: {
@@ -502,7 +502,7 @@ describe("Agent-specific tool filtering", () => {
       },
     };
 
-    const tools = createEasyCodingTools({
+    const tools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:subagent:test",
       spawnedBy: "agent:main:whatsapp:group:trusted",
@@ -515,7 +515,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should apply global tool policy before agent-specific policy", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         deny: ["browser"], // Global deny
       },
@@ -523,7 +523,7 @@ describe("Agent-specific tool filtering", () => {
         list: [
           {
             id: "work",
-            workspace: "~/openclaw-work",
+            workspace: "~/player-one-work",
             tools: {
               deny: ["exec", "process"], // Agent deny (override)
             },
@@ -532,7 +532,7 @@ describe("Agent-specific tool filtering", () => {
       },
     };
 
-    const tools = createEasyCodingTools({
+    const tools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:work:slack:dm:user123",
       workspaceDir: "/tmp/test-work",
@@ -559,7 +559,7 @@ describe("Agent-specific tool filtering", () => {
       },
     });
 
-    const tools = createEasyCodingTools({
+    const tools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:restricted:main",
       workspaceDir: "/tmp/test-restricted",
@@ -603,7 +603,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should run exec synchronously when process is denied", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         deny: ["process"],
         exec: {
@@ -613,7 +613,7 @@ describe("Agent-specific tool filtering", () => {
       },
     };
 
-    const tools = createEasyCodingTools({
+    const tools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:main",
       workspaceDir: "/tmp/test-main",
@@ -632,7 +632,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("keeps sandbox as the implicit exec host default without forcing gateway approvals", async () => {
-    const tools = createEasyCodingTools({
+    const tools = createPlayerOneCodingTools({
       config: {},
       sessionKey: "agent:main:main",
       workspaceDir: "/tmp/test-main-implicit-sandbox",
@@ -667,7 +667,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("fails closed when exec host=sandbox is requested without sandbox runtime", async () => {
-    const tools = createEasyCodingTools({
+    const tools = createPlayerOneCodingTools({
       config: {},
       sessionKey: "agent:main:main",
       workspaceDir: "/tmp/test-main-fail-closed",
@@ -686,7 +686,7 @@ describe("Agent-specific tool filtering", () => {
   it("should apply agent-specific exec host defaults over global defaults", async () => {
     const cfg = createExecHostDefaultsConfig([{ id: "main", execHost: "gateway" }, { id: "helper" }]);
 
-    const mainTools = createEasyCodingTools({
+    const mainTools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:main:main",
       workspaceDir: "/tmp/test-main-exec-defaults",
@@ -707,7 +707,7 @@ describe("Agent-specific tool filtering", () => {
       }),
     ).rejects.toThrow("exec host not allowed");
 
-    const helperTools = createEasyCodingTools({
+    const helperTools = createPlayerOneCodingTools({
       config: cfg,
       sessionKey: "agent:helper:main",
       workspaceDir: "/tmp/test-helper-exec-defaults",
@@ -733,7 +733,7 @@ describe("Agent-specific tool filtering", () => {
   it("applies explicit agentId exec defaults when sessionKey is opaque", async () => {
     const cfg = createExecHostDefaultsConfig([{ id: "main", execHost: "gateway" }]);
 
-    const tools = createEasyCodingTools({
+    const tools = createPlayerOneCodingTools({
       config: cfg,
       agentId: "main",
       sessionKey: "run-opaque-123",

@@ -74,7 +74,7 @@ Before anyone is alerted, a self-help pass runs at disk `high` or above, at most
 
 Every sample records the ceiling beside the limit, and the binding input is written to the event log once at boot and again whenever it changes, so a later reading of the history answers what bounded the instance at the time.
 
-Samples and events go to SQLite at `resource-monitor/history.db` inside the state directory, `~/.easy` on a fresh install, with the runtime as the single writer. Raw samples last 2 hours, one-minute buckets 48 hours and ten-minute buckets 30 days, which keeps a month of history to a few thousand rows; events share the longest window. Retention is overridable under `resources.retention`, and the store fails open: with SQLite unavailable, writes are dropped and reads behave as empty.
+Samples and events go to SQLite at `resource-monitor/history.db` inside the state directory, `~/.1p` on a fresh install, with the runtime as the single writer. Raw samples last 2 hours, one-minute buckets 48 hours and ten-minute buckets 30 days, which keeps a month of history to a few thousand rows; events share the longest window. Retention is overridable under `resources.retention`, and the store fails open: with SQLite unavailable, writes are dropped and reads behave as empty.
 
 ## The Resources page
 

@@ -10,14 +10,14 @@ import type {
   WizardProgress,
   WizardSelectParams,
 } from "../../wizard/prompts.js";
-import type { EasyPluginApi, ProviderPlugin } from "../types.js";
+import type { PlayerOnePluginApi, ProviderPlugin } from "../types.js";
 
-type LoginOpenAICodexOAuth = (typeof import("easy/plugin-sdk/provider-auth-login"))["loginOpenAICodexOAuth"];
+type LoginOpenAICodexOAuth = (typeof import("player-one/plugin-sdk/provider-auth-login"))["loginOpenAICodexOAuth"];
 type LoginMiniMaxPortalOAuth = (typeof import("../../../extensions/minimax/oauth.js"))["loginMiniMaxPortalOAuth"];
-type GithubCopilotLoginCommand = (typeof import("easy/plugin-sdk/provider-auth-login"))["githubCopilotLoginCommand"];
+type GithubCopilotLoginCommand = (typeof import("player-one/plugin-sdk/provider-auth-login"))["githubCopilotLoginCommand"];
 type CreateVpsAwareHandlers = (typeof import("../provider-oauth-flow.js"))["createVpsAwareOAuthHandlers"];
-type EnsureAuthProfileStore = typeof import("easy/plugin-sdk/agent-runtime").ensureAuthProfileStore;
-type ListProfilesForProvider = typeof import("easy/plugin-sdk/agent-runtime").listProfilesForProvider;
+type EnsureAuthProfileStore = typeof import("player-one/plugin-sdk/agent-runtime").ensureAuthProfileStore;
+type ListProfilesForProvider = typeof import("player-one/plugin-sdk/agent-runtime").listProfilesForProvider;
 
 const loginOpenAICodexOAuthMock = vi.hoisted(() => vi.fn<LoginOpenAICodexOAuth>());
 const loginMiniMaxPortalOAuthMock = vi.hoisted(() => vi.fn<LoginMiniMaxPortalOAuth>());
@@ -25,8 +25,8 @@ const githubCopilotLoginCommandMock = vi.hoisted(() => vi.fn<GithubCopilotLoginC
 const ensureAuthProfileStoreMock = vi.hoisted(() => vi.fn<EnsureAuthProfileStore>());
 const listProfilesForProviderMock = vi.hoisted(() => vi.fn<ListProfilesForProvider>());
 
-vi.mock("easy/plugin-sdk/provider-auth-login", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/provider-auth-login")>();
+vi.mock("player-one/plugin-sdk/provider-auth-login", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/provider-auth-login")>();
   return {
     ...actual,
     loginOpenAICodexOAuth: loginOpenAICodexOAuthMock,
@@ -34,8 +34,8 @@ vi.mock("easy/plugin-sdk/provider-auth-login", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/agent-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/agent-runtime")>();
+vi.mock("player-one/plugin-sdk/agent-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/agent-runtime")>();
   return {
     ...actual,
     ensureAuthProfileStore: ensureAuthProfileStoreMock,
@@ -52,7 +52,7 @@ import minimaxPlugin from "../../../extensions/minimax/index.js";
 import { MINIMAX_BASE_URL } from "../../../extensions/minimax/provider-catalog.js";
 import openAIPlugin from "../../../extensions/openai/index.js";
 
-function registerProviders(...plugins: Array<{ register(api: EasyPluginApi): void }>) {
+function registerProviders(...plugins: Array<{ register(api: PlayerOnePluginApi): void }>) {
   const captured = createCapturedPluginRegistration();
   for (const plugin of plugins) {
     plugin.register(captured.api);

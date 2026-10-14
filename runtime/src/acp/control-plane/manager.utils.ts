@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { canonicalizeMainSessionAlias, resolveMainSessionKey } from "../../config/sessions/main-session.js";
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../../routing/session-key.js";
@@ -38,7 +38,7 @@ export function normalizeSessionKey(sessionKey: string): string {
   return sessionKey.trim();
 }
 
-export function canonicalizeAcpSessionKey(params: { cfg: EasyConfig; sessionKey: string }): string {
+export function canonicalizeAcpSessionKey(params: { cfg: PlayerOneConfig; sessionKey: string }): string {
   const normalized = normalizeSessionKey(params.sessionKey);
   if (!normalized) {
     return "";
@@ -98,7 +98,7 @@ export function isRecoverableAcpxExitMessage(message: string): boolean {
   return /^acpx exited with code \d+/i.test(message.trim());
 }
 
-export function resolveRuntimeIdleTtlMs(cfg: EasyConfig): number {
+export function resolveRuntimeIdleTtlMs(cfg: PlayerOneConfig): number {
   const ttlMinutes = cfg.acp?.runtime?.ttlMinutes;
   if (typeof ttlMinutes !== "number" || !Number.isFinite(ttlMinutes) || ttlMinutes <= 0) {
     return 0;

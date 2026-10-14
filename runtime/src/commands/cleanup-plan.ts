@@ -1,9 +1,9 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig, resolveConfigPath, resolveCredentialLayout, resolveStateDir } from "../config/config.js";
 import { buildCleanupPlan } from "./cleanup-utils.js";
 
 export function resolveCleanupPlanFromDisk(): {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   stateDir: string;
   configPath: string;
   oauthDir: string;

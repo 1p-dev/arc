@@ -10,11 +10,11 @@
  *
  * WHERE IT RIDES. The A2A message's own metadata bag, under a key of its own,
  * so a plain A2A client (and the web widget or SDK, when there is one) can send
- * it with nothing Easy-specific but this:
+ * it with nothing Player One-specific but this:
  *
- *   message.metadata["easy.caller"] = { kind: "agent" }   // or "person"
+ *   message.metadata["player-one.caller"] = { kind: "agent" }   // or "person"
  *
- * Deliberately NOT under `easy.a2a`, which the open route deletes before
+ * Deliberately NOT under `player-one.a2a`, which the open route deletes before
  * anything reads the body (`http/open-route.ts`): that envelope is refused
  * whole because it carries a name and a causal chain, and this carries
  * neither.
@@ -25,7 +25,7 @@
  */
 
 /** The metadata key a public caller declares itself under. */
-export const A2A_OPEN_CALLER_METADATA_KEY = "easy.caller";
+export const A2A_OPEN_CALLER_METADATA_KEY = "player-one.caller";
 
 export type A2aOpenCallerDeclaration = "agent" | "person";
 

@@ -2,7 +2,7 @@
 name: pr-press-release-writer
 parent: pr-core
 description: "Announcement copy that survives the skim-cliff and gets lifted — headline math, the liftable block, AP gotchas, and embargo mechanics that don't burn."
-metadata: {"easy": {"emoji": "📰", "always": false}}
+metadata: {"player-one": {"emoji": "📰", "always": false}}
 disable-model-invocation: true
 ---
 

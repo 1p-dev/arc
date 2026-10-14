@@ -3,7 +3,7 @@
 import { openContext, closeContext, log } from "./concierge-helpers.mjs";
 
 const WS = "main", FLOW = "ga-setup-smoke", VARIANT = "ga-setup-smoke-vip";
-const ROOT = "/home/operator/.openclaw/workspaces/main/flows";
+const ROOT = "/home/operator/.1p/workspaces/main/flows";
 
 const ctx = await openContext();
 try {

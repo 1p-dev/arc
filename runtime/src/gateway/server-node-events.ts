@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
-import { parseRiderCdpEventPayload } from "../browser/cdp-relay/contract.js";
+import { parseSidekickCdpEventPayload } from "../browser/cdp-relay/contract.js";
 import { deliverCdpRelayEventForNode, failCdpRelayEndpointForNode } from "../browser/cdp-relay/registry.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import { loadConfig } from "../config/config.js";
-import { CURRENT_EASY_SESSION_VERSION, updateSessionStoreKeys } from "../config/sessions.js";
+import { CURRENT_PLAYER_ONE_SESSION_VERSION, updateSessionStoreKeys } from "../config/sessions.js";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { deliverNodeShellExit, deliverNodeShellOutput } from "../infra/node-shell-runs.js";
@@ -16,26 +16,26 @@ import { buildOutboundSessionContext } from "../infra/outbound/session-context.j
 import { resolveOutboundTarget } from "../infra/outbound/targets.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
 import {
-  RIDER_CDP_EVENT,
-  RIDER_DEFAULT_SURFACE,
-  readRiderSurfaceFromCaps,
-  type RiderSurface,
-} from "../infra/rider-contract.js";
+  SIDEKICK_CDP_EVENT,
+  SIDEKICK_DEFAULT_SURFACE,
+  readSidekickSurfaceFromCaps,
+  type SidekickSurface,
+} from "../infra/sidekick-contract.js";
 import {
-  parseRiderMode,
-  parseRiderTools,
-  readRiderModeFromCaps,
-  readRiderToolsFromCaps,
-  riderToolList,
-  sameRiderTools,
-  withRiderAccessCaps,
-  type RiderMode,
-  type RiderSurfaceTool,
-} from "../infra/rider-mode.js";
+  parseSidekickMode,
+  parseSidekickTools,
+  readSidekickModeFromCaps,
+  readSidekickToolsFromCaps,
+  sidekickToolList,
+  sameSidekickTools,
+  withSidekickAccessCaps,
+  type SidekickMode,
+  type SidekickSurfaceTool,
+} from "../infra/sidekick-mode.js";
 import { normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { parseMessageWithAttachments } from "./chat-attachments.js";
-import { announceRiderModeChange } from "./rider-mode-entry.js";
+import { announceSidekickModeChange } from "./sidekick-mode-entry.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./server-methods/attachment-normalize.js";
 import type { NodeEvent, NodeEventContext } from "./server-node-events-types.js";
 import {
@@ -211,7 +211,7 @@ async function touchSessionStore(params: {
       const next = {
         ...current,
         sessionId: params.sessionId,
-        easySessionVersion: current ? current.easySessionVersion : CURRENT_EASY_SESSION_VERSION,
+        playerOneSessionVersion: current ? current.playerOneSessionVersion : CURRENT_PLAYER_ONE_SESSION_VERSION,
         updatedAt: params.now,
       };
       store[primaryKey] = next;
@@ -597,14 +597,14 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       ctx.nodeUnsubscribe(nodeId, sessionKey);
       return;
     }
-    case "rider.mode.changed": {
+    case "sidekick.mode.changed": {
       // The access rides in `caps`, so a change while the node stays connected
       // has to be written back into the live registry entry or `node.list` and
       // the exec tool keep answering with the access the computer had when it
       // connected. The local gate on the computer is still the boundary; this
       // only keeps what we tell the agent true.
       const obj = parsePayloadObject(evt.payloadJSON);
-      const mode = parseRiderMode(obj?.mode);
+      const mode = parseSidekickMode(obj?.mode);
       if (!mode) {
         return;
       }
@@ -622,37 +622,37 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       // to the access the event reports it had. The folder grants are not
       // touched: this payload carries none, and a grant the gateway invented or
       // dropped would have the model plan against folders nobody opened.
-      let registryMode: RiderMode | undefined;
-      let registryTools: RiderSurfaceTool[] | undefined;
+      let registryMode: SidekickMode | undefined;
+      let registryTools: SidekickSurfaceTool[] | undefined;
       // The surface is the registry's as well, for the same reason: it says
       // which ticks the payload can name at all. A browser's `page` read
       // against a computer's boxes is dropped, and the standing line would then
       // offer acting on a page the agent cannot see. A node the registry does
       // not have is read as a desktop, which is what silence has always meant.
-      let surface: RiderSurface = RIDER_DEFAULT_SURFACE;
+      let surface: SidekickSurface = SIDEKICK_DEFAULT_SURFACE;
       const updated =
         ctx.updateNodeCaps?.(nodeId, (caps) => {
-          registryMode = readRiderModeFromCaps(caps);
-          registryTools = readRiderToolsFromCaps(caps);
-          surface = readRiderSurfaceFromCaps(caps);
-          return withRiderAccessCaps(caps, mode, parseRiderTools(obj?.tools, surface));
+          registryMode = readSidekickModeFromCaps(caps);
+          registryTools = readSidekickToolsFromCaps(caps);
+          surface = readSidekickSurfaceFromCaps(caps);
+          return withSidekickAccessCaps(caps, mode, parseSidekickTools(obj?.tools, surface));
         }) ?? false;
-      const tools = parseRiderTools(obj?.tools, surface);
-      const previousMode = updated ? registryMode : parseRiderMode(obj?.previousMode);
-      const previousTools = updated ? registryTools : parseRiderTools(obj?.previousTools, surface);
+      const tools = parseSidekickTools(obj?.tools, surface);
+      const previousMode = updated ? registryMode : parseSidekickMode(obj?.previousMode);
+      const previousTools = updated ? registryTools : parseSidekickTools(obj?.previousTools, surface);
       const closed = typeof obj?.closedShellSessions === "number" ? obj.closedShellSessions : undefined;
       // A repeated mode word with a different set of boxes is the case this log
       // line read as a no-op five times in the customer's timeline, so it names
       // the ticks whenever they are what moved.
       const movedTicks =
-        tools && previousTools && previousMode === mode && !sameRiderTools(tools, previousTools)
+        tools && previousTools && previousMode === mode && !sameSidekickTools(tools, previousTools)
           ? { tools, previousTools }
           : undefined;
       ctx.logGateway.warn(
-        `node ${nodeId} Easy Rider mode is now ${mode}` +
+        `node ${nodeId} Sidekick mode is now ${mode}` +
           (typeof obj?.previousMode === "string" ? ` (was ${obj.previousMode})` : "") +
           (movedTicks
-            ? `; ticks now ${riderToolList(movedTicks.tools)} (was ${riderToolList(movedTicks.previousTools)})`
+            ? `; ticks now ${sidekickToolList(movedTicks.tools)} (was ${sidekickToolList(movedTicks.previousTools)})`
             : "") +
           (closed ? `; ${closed} shell session(s) closed` : ""),
       );
@@ -664,7 +664,7 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       }
       // The standing prompt line only reaches a chat on its next turn, so the
       // sessions that were driving this computer are told directly.
-      announceRiderModeChange({
+      announceSidekickModeChange({
         nodeId,
         mode,
         surface,
@@ -675,7 +675,7 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       });
       return;
     }
-    case RIDER_CDP_EVENT: {
+    case SIDEKICK_CDP_EVENT: {
       // One raw CDP event frame from the tab a person let the agent into, on
       // its way to the Playwright connected to this node's relay endpoint
       // (`browser/cdp-relay/`). Written straight out in the order it arrived:
@@ -683,7 +683,7 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       // and nothing awaited between here and the socket. A frame for a node
       // with no endpoint is dropped, which is what an event that overtook a
       // detach looks like.
-      const frame = parseRiderCdpEventPayload(parsePayloadObject(evt.payloadJSON));
+      const frame = parseSidekickCdpEventPayload(parsePayloadObject(evt.payloadJSON));
       if (!frame) {
         return;
       }
@@ -692,7 +692,7 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
     }
     case "shell.output":
     case "shell.exit": {
-      // Easy Rider streams a backgrounded shell run here. The exec tool owns
+      // Sidekick streams a backgrounded shell run here. The exec tool owns
       // the run and its process-registry session; this case only routes, so a
       // chunk for a run nobody is holding is dropped rather than logged, which
       // is what a run whose gateway turn has already ended looks like.

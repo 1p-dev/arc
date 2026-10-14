@@ -2,7 +2,7 @@
 name: brand-voice
 parent: brand-core
 description: "Verbal identity that survives AI drafting: voice as scored dimensions, sound-symbolic naming, an anti-gold lexicon, and delight that never costs comprehension."
-metadata: {"easy": {"emoji": "🗣️", "always": false}}
+metadata: {"player-one": {"emoji": "🗣️", "always": false}}
 disable-model-invocation: true
 ---
 

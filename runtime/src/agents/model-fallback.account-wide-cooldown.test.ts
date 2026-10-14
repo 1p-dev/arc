@@ -19,7 +19,7 @@
 // for the provider HTTP call and counts dispatches.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 
 vi.mock("./auth-profiles.js", async (importOriginal) => {
@@ -77,7 +77,7 @@ function storeWithCooledAccounts(params: { until: number; reason: string | undef
   return store;
 }
 
-function chainCfg(): EasyConfig {
+function chainCfg(): PlayerOneConfig {
   return makeCfg({
     agents: {
       defaults: {
@@ -87,7 +87,7 @@ function chainCfg(): EasyConfig {
         },
       },
     },
-  } as unknown as Partial<EasyConfig>);
+  } as unknown as Partial<PlayerOneConfig>);
 }
 
 async function walk(store: AuthProfileStore) {

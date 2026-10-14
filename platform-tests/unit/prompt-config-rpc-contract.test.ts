@@ -58,17 +58,17 @@ async function call(method: string, params: unknown): Promise<{ ok: boolean; bod
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "lane13-pcrpc-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
   process.env.HOME = stateDir;
   process.env.USERPROFILE = stateDir;
   setRuntimeConfigSnapshot({ diagnostics: { promptCapture: true } } as never);
   for (const id of [AGENT, "bob", "engram"]) fs.mkdirSync(workspaceOf(id), { recursive: true });
   fs.writeFileSync(
-    process.env.EASY_CONFIG_PATH,
+    process.env.PLAYER_ONE_CONFIG_PATH,
     `${JSON.stringify({
       agents: {
         list: [AGENT, "bob", "engram"].map((id) => ({ id, name: id, workspace: workspaceOf(id) })),

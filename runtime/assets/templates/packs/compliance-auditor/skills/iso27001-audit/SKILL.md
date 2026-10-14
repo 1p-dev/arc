@@ -2,7 +2,7 @@
 name: iso27001-audit
 parent: audit-core
 description: "ISO 27001:2022 field notes: the SoA-traceability triangle, the 2022 control battleground, the surveillance clock, and the RCA depth that closes a nonconformity."
-metadata: {"easy": {"emoji": "🔒", "always": false}}
+metadata: {"player-one": {"emoji": "🔒", "always": false}}
 disable-model-invocation: true
 ---
 

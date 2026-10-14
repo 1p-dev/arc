@@ -11,7 +11,7 @@ import {
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelAccountSnapshot, ChannelPlugin } from "../channels/plugins/types.js";
 import { inspectReadOnlyChannelAccount } from "../channels/read-only-account-inspect.js";
-import { type EasyConfig, loadConfig } from "../config/config.js";
+import { type PlayerOneConfig, loadConfig } from "../config/config.js";
 import { DEFAULT_ACCOUNT_ID } from "../routing/session-key.js";
 import { theme } from "../terminal/theme.js";
 import { formatTimeAgo } from "./format-time/format-relative.ts";
@@ -19,7 +19,7 @@ import { formatTimeAgo } from "./format-time/format-relative.ts";
 export type ChannelSummaryOptions = {
   colorize?: boolean;
   includeAllowFrom?: boolean;
-  sourceConfig?: EasyConfig;
+  sourceConfig?: PlayerOneConfig;
 };
 
 const DEFAULT_OPTIONS: Omit<Required<ChannelSummaryOptions>, "sourceConfig"> = {
@@ -49,7 +49,7 @@ const accountLine = (label: string, details: string[]) =>
 const buildAccountDetails = (params: {
   entry: ChannelAccountEntry;
   plugin: ChannelPlugin;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   includeAllowFrom: boolean;
 }): string[] => {
   const details: string[] = [];
@@ -102,7 +102,7 @@ const buildAccountDetails = (params: {
   return details;
 };
 
-async function inspectChannelAccount(plugin: ChannelPlugin, cfg: EasyConfig, accountId: string) {
+async function inspectChannelAccount(plugin: ChannelPlugin, cfg: PlayerOneConfig, accountId: string) {
   return (
     plugin.config.inspectAccount?.(cfg, accountId) ??
     (await inspectReadOnlyChannelAccount({
@@ -113,7 +113,7 @@ async function inspectChannelAccount(plugin: ChannelPlugin, cfg: EasyConfig, acc
   );
 }
 
-export async function buildChannelSummary(cfg?: EasyConfig, options?: ChannelSummaryOptions): Promise<string[]> {
+export async function buildChannelSummary(cfg?: PlayerOneConfig, options?: ChannelSummaryOptions): Promise<string[]> {
   const effective = cfg ?? loadConfig();
   const lines: string[] = [];
   const resolved = { ...DEFAULT_OPTIONS, ...options };
@@ -123,7 +123,7 @@ export async function buildChannelSummary(cfg?: EasyConfig, options?: ChannelSum
 
   for (const plugin of listChannelPlugins()) {
     // One channel that cannot describe itself must not take the whole
-    // summary down: instance.overview (the Rider companion's first call) and
+    // summary down: instance.overview (the Sidekick companion's first call) and
     // the status command both read this list, and an email section with no
     // accounts throws from the plugin's default-account hook (One
     // tenant, 2026-09-13: every overview answered UNAVAILABLE). The channel
@@ -142,8 +142,8 @@ export async function buildChannelSummary(cfg?: EasyConfig, options?: ChannelSum
 
 async function buildOnePluginSummary(params: {
   plugin: ChannelPlugin;
-  effective: EasyConfig;
-  sourceConfig: EasyConfig;
+  effective: PlayerOneConfig;
+  sourceConfig: PlayerOneConfig;
   resolved: typeof DEFAULT_OPTIONS & ChannelSummaryOptions;
   tint: (value: string, color?: (input: string) => string) => string;
 }): Promise<string[]> {

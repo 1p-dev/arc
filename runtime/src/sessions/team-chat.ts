@@ -558,7 +558,7 @@ export function isTeamChatGuidanceSystemEntry(message: unknown): boolean {
     return false;
   }
   return (
-    normalizeSystemEntryMeta((message as Record<string, unknown>).openclawSystem)?.type ===
+    normalizeSystemEntryMeta((message as Record<string, unknown>).playerOneSystem)?.type ===
     TEAM_CHAT_GUIDANCE_SYSTEM_ENTRY_TYPE
   );
 }

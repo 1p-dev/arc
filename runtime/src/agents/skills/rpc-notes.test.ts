@@ -6,7 +6,7 @@
  * renders: the homes in the order a load attaches them, each entry split into
  * the date it carries and what it says, and file order left alone.
  *
- * Directories come from `EASY_HOME` through the canon, never a literal, so the
+ * Directories come from `PLAYER_ONE_HOME` through the canon, never a literal, so the
  * two config-home spellings and the k8s / bare-metal layouts stay decided in
  * one place. The catalog is mocked at its own module: a real one would sweep
  * on a timer, and no case here depends on a workspace BODY resolving.
@@ -22,7 +22,7 @@ vi.mock("./catalog/wiring.js", async (importOriginal) => ({
   catalogWorkspaceSkillFileByDir: async () => null,
 }));
 
-import { resolveEasyCustomSkillsDir } from "../../canon/paths.js";
+import { resolvePlayerOneCustomSkillsDir } from "../../canon/paths.js";
 import type { SkillNotesPayload } from "./rpc-notes.js";
 import { buildSkillsHandlers } from "./rpc.js";
 
@@ -64,23 +64,23 @@ async function callNotes(
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "skill-notes-rpc-"));
-  previousHome = process.env.EASY_HOME;
-  process.env.EASY_HOME = home;
-  mkdirSync(join(home, ".openclaw"), { recursive: true });
+  previousHome = process.env.PLAYER_ONE_HOME;
+  process.env.PLAYER_ONE_HOME = home;
+  mkdirSync(join(home, ".1p"), { recursive: true });
   workspace = join(home, "workspace");
   mkdirSync(join(workspace, "skills"), { recursive: true });
 });
 
 afterEach(() => {
-  if (previousHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
+  else process.env.PLAYER_ONE_HOME = previousHome;
   rmSync(home, { recursive: true, force: true });
 });
 
 describe("skills.notes", () => {
   it("groups both homes shared-first and splits each entry from its date", async () => {
     writeNotes(
-      join(resolveEasyCustomSkillsDir(), SKILL),
+      join(resolvePlayerOneCustomSkillsDir(), SKILL),
       "- 2026-08-14 [lesson] Chase on the due date, not the day after.\n" +
         "- May 5th 2026 Always attach the original invoice.\n",
     );
@@ -118,7 +118,7 @@ describe("skills.notes", () => {
 
   it("keeps an undated note and the file's own newest-first order", async () => {
     writeNotes(
-      join(resolveEasyCustomSkillsDir(), SKILL),
+      join(resolvePlayerOneCustomSkillsDir(), SKILL),
       "- 2026-08-14 The newest lesson.\n- An older note with no date.\n",
     );
 

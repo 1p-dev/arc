@@ -2,7 +2,7 @@
 name: legal-due-diligence
 description: "M&A transactional diligence — data-room indexing, request-list tracking, and the data-room-as-disclosure trap that decides who eats the loss post-closing."
 parent: legal-core
-metadata: {"easy":{"emoji":"🗂️","always":false}}
+metadata: {"player-one":{"emoji":"🗂️","always":false}}
 disable-model-invocation: true
 ---
 

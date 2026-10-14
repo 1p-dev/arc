@@ -2,7 +2,7 @@
 name: remediation-tracking
 parent: audit-core
 description: "Gaps and findings to verified closure — the deficiency mechanics auditors actually use: containment vs correction vs corrective action, re-test on fresh population, and where management response really lives."
-metadata: {"easy": {"emoji": "✅", "always": false}}
+metadata: {"player-one": {"emoji": "✅", "always": false}}
 disable-model-invocation: true
 ---
 

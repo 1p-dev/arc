@@ -12,7 +12,7 @@ import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { onContactsChanged } from "./contact-events.js";
 import {
   CONTACT_LAST_SEEN_WRITE_THROTTLE_MS,

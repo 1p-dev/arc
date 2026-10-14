@@ -80,14 +80,14 @@ async function call(name: string, params: Record<string, unknown> = {}): Promise
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "platform-observe-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
   process.env.HOME = stateDir;
   process.env.USERPROFILE = stateDir;
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, `${JSON.stringify({ agents: { list: [] } })}\n`, "utf-8");
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, `${JSON.stringify({ agents: { list: [] } })}\n`, "utf-8");
   setSwitch(true);
   handlers = {};
   // The plugin registered these through api.registerGatewayMethod; they are a

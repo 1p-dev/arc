@@ -2,7 +2,7 @@
 name: devrel-docs
 parent: devrel-core
 description: "Reference & getting-started on the Diátaxis split: complete API reference with documented errors, generated from source so it can't drift."
-metadata: {"easy": {"emoji": "📚", "always": false}}
+metadata: {"player-one": {"emoji": "📚", "always": false}}
 disable-model-invocation: true
 ---
 

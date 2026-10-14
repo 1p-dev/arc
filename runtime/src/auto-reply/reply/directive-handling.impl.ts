@@ -2,7 +2,7 @@ import { resolveAgentConfig, resolveAgentDir, resolveSessionAgentId } from "../.
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { type SessionEntry, upsertSessionStoreEntry } from "../../config/sessions.js";
 import { appendModelFitRefusalSystemEntry } from "../../gateway/system-entry.js";
 import type { ExecAsk, ExecHost, ExecSecurity } from "../../infra/exec-approvals.js";
@@ -27,7 +27,7 @@ import {
 } from "./directive-handling.shared.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel } from "./directives.js";
 
-function resolveExecDefaults(params: { cfg: EasyConfig; sessionEntry?: SessionEntry; agentId?: string }): {
+function resolveExecDefaults(params: { cfg: PlayerOneConfig; sessionEntry?: SessionEntry; agentId?: string }): {
   host: ExecHost;
   security: ExecSecurity;
   ask: ExecAsk;

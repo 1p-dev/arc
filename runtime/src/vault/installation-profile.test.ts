@@ -57,7 +57,7 @@ describe("vault installation profile", () => {
     const first = initializeVaultInstallationProfile({
       stateDir,
       homeDir: path.join(root, "home"),
-      env: { EASY_VAULT_INSTALLATION_PROFILE: "legacy-compatible" },
+      env: { PLAYER_ONE_VAULT_INSTALLATION_PROFILE: "legacy-compatible" },
     });
     expect(first).toMatchObject({ profile: "legacy-compatible", source: "operator-env" });
 
@@ -66,7 +66,7 @@ describe("vault installation profile", () => {
       initializeVaultInstallationProfile({
         stateDir,
         homeDir: path.join(root, "home"),
-        env: { EASY_VAULT_INSTALLATION_PROFILE: "vault-native" },
+        env: { PLAYER_ONE_VAULT_INSTALLATION_PROFILE: "vault-native" },
       }),
     ).toMatchObject({ profile: "legacy-compatible", source: "operator-env" });
   });

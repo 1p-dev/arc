@@ -1,6 +1,6 @@
 import type { IncomingHttpHeaders } from "http";
 
-export const VAULT_ALLOW_LOOPBACK_ORIGINS_ENV = "EASY_VAULT_ALLOW_LOOPBACK_ORIGINS";
+export const VAULT_ALLOW_LOOPBACK_ORIGINS_ENV = "PLAYER_ONE_VAULT_ALLOW_LOOPBACK_ORIGINS";
 
 interface VaultCorsOptions {
   allowLoopbackOrigins?: boolean;

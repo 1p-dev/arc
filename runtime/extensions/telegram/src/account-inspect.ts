@@ -1,10 +1,10 @@
-import { resolveAccountWithDefaultFallback } from "easy/plugin-sdk/account-resolution";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { coerceSecretRef } from "easy/plugin-sdk/config-runtime";
-import { tryReadSecretFileSync } from "easy/plugin-sdk/infra-runtime";
-import { resolveDefaultSecretProviderAlias } from "easy/plugin-sdk/provider-auth";
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/routing";
-import { hasConfiguredSecretInput, normalizeSecretInputString } from "easy/plugin-sdk/secret-input";
+import { resolveAccountWithDefaultFallback } from "player-one/plugin-sdk/account-resolution";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { coerceSecretRef } from "player-one/plugin-sdk/config-runtime";
+import { tryReadSecretFileSync } from "player-one/plugin-sdk/infra-runtime";
+import { resolveDefaultSecretProviderAlias } from "player-one/plugin-sdk/provider-auth";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "player-one/plugin-sdk/routing";
+import { hasConfiguredSecretInput, normalizeSecretInputString } from "player-one/plugin-sdk/secret-input";
 import type { TelegramAccountConfig } from "../runtime-api.js";
 import {
   mergeTelegramAccountConfig,
@@ -44,7 +44,7 @@ function inspectTokenFile(pathValue: unknown): {
   };
 }
 
-function canResolveEnvSecretRefInReadOnlyPath(params: { cfg: EasyConfig; provider: string; id: string }): boolean {
+function canResolveEnvSecretRefInReadOnlyPath(params: { cfg: PlayerOneConfig; provider: string; id: string }): boolean {
   const providerConfig = params.cfg.secrets?.providers?.[params.provider];
   if (!providerConfig) {
     return params.provider === resolveDefaultSecretProviderAlias(params.cfg, "env");
@@ -56,7 +56,7 @@ function canResolveEnvSecretRefInReadOnlyPath(params: { cfg: EasyConfig; provide
   return !allowlist || allowlist.includes(params.id);
 }
 
-function inspectTokenValue(params: { cfg: EasyConfig; value: unknown }): {
+function inspectTokenValue(params: { cfg: PlayerOneConfig; value: unknown }): {
   token: string;
   tokenSource: "config" | "env" | "none";
   tokenStatus: TelegramCredentialStatus;
@@ -110,7 +110,7 @@ function inspectTokenValue(params: { cfg: EasyConfig; value: unknown }): {
 }
 
 function inspectTelegramAccountPrimary(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   envToken?: string | null;
 }): InspectedTelegramAccount {
@@ -206,7 +206,7 @@ function inspectTelegramAccountPrimary(params: {
 }
 
 export function inspectTelegramAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   envToken?: string | null;
 }): InspectedTelegramAccount {

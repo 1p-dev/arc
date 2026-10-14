@@ -49,10 +49,10 @@ describe("auth store unreadable fail-safe", () => {
   };
 
   beforeEach(() => {
-    agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-failsafe-"));
+    agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-auth-failsafe-"));
     authPath = path.join(agentDir, "auth-profiles.json");
-    setEnv("EASY_AUTH_SINGLE_STORE", "0");
-    setEnv("EASY_AGENT_DIR", agentDir);
+    setEnv("PLAYER_ONE_AUTH_SINGLE_STORE", "0");
+    setEnv("PLAYER_ONE_AGENT_DIR", agentDir);
     setEnv("PI_CODING_AGENT_DIR", agentDir);
     mocks.syncExternalCliCredentials.mockClear();
   });

@@ -16,7 +16,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import type { WorkerRunStatus } from "../../orchestration/types.js";
 import {
   getWorkerRunBySession,

@@ -26,8 +26,8 @@ from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.openai.realtime.events import ConversationItem, ItemContent
 
 from voice_bot.config import load_config
-from voice_bot.control import easy as control
-from voice_bot.control.easy import EasyControlError
+from voice_bot.control import player_one as control
+from voice_bot.control.player_one import PlayerOneControlError
 from voice_bot.models import SessionDescriptor
 from voice_bot.providers import realtime_instructions
 from voice_bot.realtime_transcript import (
@@ -179,7 +179,7 @@ class TranscriptTests(unittest.IsolatedAsyncioTestCase):
 
         async def refuse(role, text, seq, at):
             calls.append(seq)
-            raise EasyControlError("unknown control action: transcript", 400)
+            raise PlayerOneControlError("unknown control action: transcript", 400)
 
         recorder = RealtimeTranscriptRecorder(refuse)
         recorder.caller_line("hello")
@@ -195,7 +195,7 @@ class TranscriptTests(unittest.IsolatedAsyncioTestCase):
         async def flaky(role, text, seq, at):
             calls.append(seq)
             if seq == 0:
-                raise EasyControlError("tunnel busy", 500)
+                raise PlayerOneControlError("tunnel busy", 500)
 
         recorder = RealtimeTranscriptRecorder(flaky)
         recorder.caller_line("one")

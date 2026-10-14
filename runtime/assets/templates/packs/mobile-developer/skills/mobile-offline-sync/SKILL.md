@@ -2,7 +2,7 @@
 name: mobile-offline-sync
 parent: mobile-core
 description: "Offline-first sync done right: local-as-truth, a per-mutation state machine that won't infinite-retry or silently lose edits, and the clock/dedup/conflict traps."
-metadata: {"easy": {"emoji": "🔁", "always": false}}
+metadata: {"player-one": {"emoji": "🔁", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: analytics-kpi-strategist
 description: "Designing KPIs that survive contact with incentives — validated leading indicators, counter-metrics, and targets set from the distribution, not the gut."
 parent: strategy-core
-metadata: {"easy":{"emoji":"📋","always":false}}
+metadata: {"player-one":{"emoji":"📋","always":false}}
 disable-model-invocation: true
 ---
 

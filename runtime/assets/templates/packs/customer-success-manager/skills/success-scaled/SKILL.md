@@ -2,7 +2,7 @@
 name: success-scaled
 parent: success-core
 description: "Digital / tech-touch / one-to-many CS for the long tail — segment by journey and listening-depth (never ACV alone), multiply touchpoints don't replace them, and route every automated signal to a named action."
-metadata: {"easy": {"emoji": "🔁", "always": false}}
+metadata: {"player-one": {"emoji": "🔁", "always": false}}
 disable-model-invocation: true
 ---
 

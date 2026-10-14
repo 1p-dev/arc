@@ -46,7 +46,7 @@ const builtAt = new Date().toISOString();
 // is stamped over it by whichever path is building: the image builds rewrite
 // package.json BEFORE this runs ("<tag>" for CI releases, "0.0.0-dev.<utc>+<commit>"
 // otherwise), and the bare-metal deploy, which stamps a STAGED copy this build
-// never sees, passes the same value in EASY_BUILD_VERSION. Either way
+// never sees, passes the same value in PLAYER_ONE_BUILD_VERSION. Either way
 // build-info.json records the version that will be deployed rather than the
 // sentinel -- a 0.0.0 here now means a build nothing stamped. See
 // resolveBuildInfoVersion in src/version.ts.

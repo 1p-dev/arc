@@ -81,7 +81,7 @@ import { PinnedChatsSection } from "./PinnedChatsSection";
 const PINS_DEFAULT = 6;
 
 /**
- * The Easy Rider side panel's use of this list (pages/RiderPanel.tsx). The
+ * The Sidekick side panel's use of this list (pages/SidekickPanel.tsx). The
  * panel used to draw a list of its own from the same hooks, and it lagged
  * behind this one: no day groups, no "Mark all read", no unread filter, no
  * Show / All / Hidden on the pinned and folder sections (operator,
@@ -92,12 +92,12 @@ const PINS_DEFAULT = 6;
  * route and the shared selection), the chat it has open (the site's list reads
  * that off `/chat/...`), and how to open a chat on the panel's own route.
  * The project scope is the shared one, which the panel's footer picker sets
- * (RiderFooter): "All projects" by default, or one project, and the list
+ * (SidekickFooter): "All projects" by default, or one project, and the list
  * follows it as the site's does (operator, 2026-09-13: "the project setting
  * doesnt seem to affect chats list at all", after an earlier build pinned
  * the panel to every project).
  */
-export interface SidebarRecentChatsRiderScope {
+export interface SidebarRecentChatsSidekickScope {
   agentId: string | null;
   activeKey: string | null;
   onOpen: (sessionKey: string) => void;
@@ -110,7 +110,7 @@ export interface SidebarRecentChatsProps {
   menuPulse?: number;
   onPickerActivity?: () => void;
   topContent?: ReactNode;
-  rider?: SidebarRecentChatsRiderScope;
+  rider?: SidebarRecentChatsSidekickScope;
 }
 
 /**
@@ -265,7 +265,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // because deep-linked URLs can differ in case from the index.
   const onChatSurface = location.pathname === "/" || location.pathname === "/chat" || location.pathname.startsWith("/chat/");
   const activeKey = rider
-    ? rider.activeKey?.toLowerCase()
+    ? sidekick.activeKey?.toLowerCase()
     : onChatSurface && !isNewChatPath(location.pathname)
       ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key)?.toLowerCase()
       : undefined;
@@ -275,7 +275,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // the sidebar's list shows at least SIDEBAR_MIN_HELPERS even when they are
   // old (operator, 2026-09-16), the strip keeps the active window.
   const activeTeamKey = rider
-    ? rider.activeKey ?? ""
+    ? sidekick.activeKey ?? ""
     : onChatSurface && !isNewChatPath(location.pathname)
       ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key ?? "")
       : "";
@@ -346,7 +346,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const routeScopeIntent = sidebarAgentRouteIntent(location.pathname);
   // The panel's header owns the agent; the site's list reads it off the route
   // and the shared selection.
-  const requestedAgentId = rider ? rider.agentId : sidebarAgentIdForPath(location.pathname, selectedAgentId);
+  const requestedAgentId = rider ? sidekick.agentId : sidebarAgentIdForPath(location.pathname, selectedAgentId);
   const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
   const interactionScopeKey = projectScopeReady
@@ -732,8 +732,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       markFolderReadLocal(key);
       void continueSession(key);
       // On the panel's own route, or the route guard would only have to put
-      // a `/chat/...` entry back there (RiderRouteGuard).
-      if (rider) rider.onOpen(key);
+      // a `/chat/...` entry back there (SidekickRouteGuard).
+      if (rider) sidekick.onOpen(key);
       else pushSidebarChatHistoryEntry(navigate, key);
       // Tell the parent shell we've navigated so it can dismiss any
       // overlay it's hosting us inside. On desktop the prop is unset
@@ -1434,7 +1434,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     setPinnedDropTarget(null);
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData(
-      "application/x-easy-sidebar-chat",
+      "application/x-player-one-sidebar-chat",
       JSON.stringify(chatKeys),
     );
     event.dataTransfer.setData(
@@ -1502,7 +1502,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   );
 
   return (
-    <div data-sidebar-chat-list data-rider-list={rider ? "" : undefined} className="relative flex-1 min-h-0 flex flex-col">
+    <div data-sidebar-chat-list data-sidekick-list={rider ? "" : undefined} className="relative flex-1 min-h-0 flex flex-col">
       {/* ONE scroller for the whole sidebar body: the nav (passed in as
           topContent), the agent-scope row, and the chat list scroll
           together, so every row shares the same right edge. The native
@@ -1537,7 +1537,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       {/* The agent scope row (the demo's `.scope-row`): the switcher, and the
           filter menu's sliders on the same row at its right edge, where the
           glyph lines up with the pins below. The panel's header is its agent
-          switcher (RiderHeader), so the panel keeps the filter in its first
+          switcher (SidekickHeader), so the panel keeps the filter in its first
           heading instead. */}
       {!rider && (
         <div data-sidebar-scope-row className="flex items-center gap-1 px-2 py-0.5">

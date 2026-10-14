@@ -400,7 +400,7 @@ export async function sendA2aConversationMessage(params: {
       storePath,
       sessionFile: entry.sessionFile,
       agentId: context.localAgentId,
-      easySessionVersion: entry.easySessionVersion,
+      playerOneSessionVersion: entry.playerOneSessionVersion,
       idempotencyKey: params.idempotencyKey,
       ...(params.clientMessageId ? { clientMessageId: params.clientMessageId } : {}),
       ...(params.provenance ? { provenance: params.provenance } : {}),

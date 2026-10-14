@@ -123,7 +123,7 @@ describe("isModernModelRef coverage ledger", () => {
   // "glm-5" and "glm-4.7" prefixes were an id rule the catalogue answers without.
   //
   // Pinning the set makes a change a visible edit. openai and openai-codex are
-  // absent on purpose: the agency-agent plugin owns their hook.
+  // absent on purpose: the player-one plugin owns their hook.
   const PROVIDERS_WITH_MODERN_HOOK: string[] = [];
 
   it("matches the bundled providers that implement the hook", () => {

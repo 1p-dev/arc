@@ -25,7 +25,7 @@ import {
 } from "../catalog/curated-models.js";
 import { isRemovedModel } from "../catalog/removed-models.js";
 import { formatCliCommand } from "../cli/command-format.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { AgentToolsConfig } from "../config/types.tools.js";
 import { resolveGatewayAuth } from "../gateway/auth.js";
@@ -48,7 +48,7 @@ const SMALL_MODEL_PARAM_B_MAX = 300;
 // Helpers
 // --------------------------------------------------------------------------
 
-function summarizeGroupPolicy(cfg: EasyConfig): {
+function summarizeGroupPolicy(cfg: PlayerOneConfig): {
   open: number;
   allowlist: number;
   other: number;
@@ -93,7 +93,7 @@ function looksLikeEnvRef(value: string): boolean {
   return v.startsWith("${") && v.endsWith("}");
 }
 
-function isGatewayRemotelyExposed(cfg: EasyConfig): boolean {
+function isGatewayRemotelyExposed(cfg: PlayerOneConfig): boolean {
   const bind = typeof cfg.gateway?.bind === "string" ? cfg.gateway.bind : "loopback";
   if (bind !== "loopback") {
     return true;
@@ -115,7 +115,7 @@ function addModel(models: ModelRef[], raw: unknown, source: string) {
   models.push({ id, source });
 }
 
-function collectModels(cfg: EasyConfig): ModelRef[] {
+function collectModels(cfg: PlayerOneConfig): ModelRef[] {
   const out: ModelRef[] = [];
   addModel(out, resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model), "agents.defaults.model.primary");
   for (const f of resolveAgentModelFallbackValues(cfg.agents?.defaults?.model)) {
@@ -241,8 +241,8 @@ function normalizeNodeCommand(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function listKnownNodeCommands(cfg: EasyConfig): Set<string> {
-  const baseCfg: EasyConfig = {
+function listKnownNodeCommands(cfg: PlayerOneConfig): Set<string> {
+  const baseCfg: PlayerOneConfig = {
     ...cfg,
     gateway: {
       ...cfg.gateway,
@@ -334,7 +334,7 @@ function suggestKnownNodeCommands(unknown: string, known: Set<string>): string[]
 }
 
 function resolveToolPolicies(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentTools?: AgentToolsConfig;
   sandboxMode?: "off" | "non-main" | "all";
   agentId?: string | null;
@@ -364,12 +364,12 @@ function resolveToolPolicies(params: {
   return policies;
 }
 
-function hasWebSearchKey(cfg: EasyConfig, env: NodeJS.ProcessEnv): boolean {
+function hasWebSearchKey(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): boolean {
   const search = cfg.tools?.web?.search;
   return Boolean(search?.apiKey || search?.perplexity?.apiKey || env.BRAVE_API_KEY || env.PERPLEXITY_API_KEY);
 }
 
-function isWebSearchEnabled(cfg: EasyConfig, env: NodeJS.ProcessEnv): boolean {
+function isWebSearchEnabled(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): boolean {
   const enabled = cfg.tools?.web?.search?.enabled;
   if (enabled === false) {
     return false;
@@ -380,7 +380,7 @@ function isWebSearchEnabled(cfg: EasyConfig, env: NodeJS.ProcessEnv): boolean {
   return hasWebSearchKey(cfg, env);
 }
 
-function isWebFetchEnabled(cfg: EasyConfig): boolean {
+function isWebFetchEnabled(cfg: PlayerOneConfig): boolean {
   const enabled = cfg.tools?.web?.fetch?.enabled;
   if (enabled === false) {
     return false;
@@ -388,7 +388,7 @@ function isWebFetchEnabled(cfg: EasyConfig): boolean {
   return true;
 }
 
-function isBrowserEnabled(cfg: EasyConfig): boolean {
+function isBrowserEnabled(cfg: PlayerOneConfig): boolean {
   try {
     return resolveBrowserConfig(cfg.browser, cfg).enabled;
   } catch {
@@ -396,7 +396,7 @@ function isBrowserEnabled(cfg: EasyConfig): boolean {
   }
 }
 
-function listGroupPolicyOpen(cfg: EasyConfig): string[] {
+function listGroupPolicyOpen(cfg: PlayerOneConfig): string[] {
   const out: string[] = [];
   const channels = cfg.channels as Record<string, unknown> | undefined;
   if (!channels || typeof channels !== "object") {
@@ -434,7 +434,7 @@ function hasConfiguredGroupTargets(section: Record<string, unknown>): boolean {
   });
 }
 
-function listPotentialMultiUserSignals(cfg: EasyConfig): string[] {
+function listPotentialMultiUserSignals(cfg: PlayerOneConfig): string[] {
   const out = new Set<string>();
   const channels = cfg.channels as Record<string, unknown> | undefined;
   if (!channels || typeof channels !== "object") {
@@ -499,7 +499,7 @@ function listPotentialMultiUserSignals(cfg: EasyConfig): string[] {
   return Array.from(out);
 }
 
-function collectRiskyToolExposureContexts(cfg: EasyConfig): {
+function collectRiskyToolExposureContexts(cfg: PlayerOneConfig): {
   riskyContexts: string[];
   hasRuntimeRisk: boolean;
 } {
@@ -554,7 +554,7 @@ function collectRiskyToolExposureContexts(cfg: EasyConfig): {
 // Exported collectors
 // --------------------------------------------------------------------------
 
-export function collectAttackSurfaceSummaryFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+export function collectAttackSurfaceSummaryFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const group = summarizeGroupPolicy(cfg);
   const elevated = cfg.tools?.elevated?.enabled !== false;
   const webhooksEnabled = cfg.hooks?.enabled === true;
@@ -592,13 +592,13 @@ export function collectSyncedFolderFindings(params: { stateDir: string; configPa
       severity: "warn",
       title: "State/config path looks like a synced folder",
       detail: `stateDir=${params.stateDir}, configPath=${params.configPath}. Synced folders (iCloud/Dropbox/OneDrive/Google Drive) can leak tokens and transcripts onto other devices.`,
-      remediation: `Keep EASY_STATE_DIR on a local-only volume and re-run "${formatCliCommand("openclaw security audit --fix")}".`,
+      remediation: `Keep PLAYER_ONE_STATE_DIR on a local-only volume and re-run "${formatCliCommand("1p security audit --fix")}".`,
     });
   }
   return findings;
 }
 
-export function collectSecretsInConfigFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+export function collectSecretsInConfigFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const password = typeof cfg.gateway?.auth?.password === "string" ? cfg.gateway.auth.password.trim() : "";
   if (password && !looksLikeEnvRef(password)) {
@@ -608,7 +608,7 @@ export function collectSecretsInConfigFindings(cfg: EasyConfig): SecurityAuditFi
       title: "Gateway password is stored in config",
       detail:
         "gateway.auth.password is set in the config file; prefer environment variables for secrets when possible.",
-      remediation: "Prefer EASY_GATEWAY_PASSWORD (env) and remove gateway.auth.password from disk.",
+      remediation: "Prefer PLAYER_ONE_GATEWAY_PASSWORD (env) and remove gateway.auth.password from disk.",
     });
   }
 
@@ -626,7 +626,7 @@ export function collectSecretsInConfigFindings(cfg: EasyConfig): SecurityAuditFi
 }
 
 export function collectHooksHardeningFindings(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
@@ -649,13 +649,13 @@ export function collectHooksHardeningFindings(
     tailscaleMode: cfg.gateway?.tailscale?.mode ?? "off",
     env,
   });
-  const openclawGatewayToken =
-    typeof env.EASY_GATEWAY_TOKEN === "string" && env.EASY_GATEWAY_TOKEN.trim() ? env.EASY_GATEWAY_TOKEN.trim() : null;
+  const playerOneGatewayToken =
+    typeof env.PLAYER_ONE_GATEWAY_TOKEN === "string" && env.PLAYER_ONE_GATEWAY_TOKEN.trim() ? env.PLAYER_ONE_GATEWAY_TOKEN.trim() : null;
   const gatewayToken =
     gatewayAuth.mode === "token" && typeof gatewayAuth.token === "string" && gatewayAuth.token.trim()
       ? gatewayAuth.token.trim()
-      : openclawGatewayToken
-        ? openclawGatewayToken
+      : playerOneGatewayToken
+        ? playerOneGatewayToken
         : null;
   if (token && gatewayToken && token === gatewayToken) {
     findings.push({
@@ -734,7 +734,7 @@ export function collectHooksHardeningFindings(
   return findings;
 }
 
-export function collectGatewayHttpSessionKeyOverrideFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+export function collectGatewayHttpSessionKeyOverrideFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const chatCompletionsEnabled = cfg.gateway?.http?.endpoints?.chatCompletions?.enabled === true;
   const responsesEnabled = cfg.gateway?.http?.endpoints?.responses?.enabled === true;
@@ -752,14 +752,14 @@ export function collectGatewayHttpSessionKeyOverrideFindings(cfg: EasyConfig): S
     severity: "info",
     title: "HTTP API session-key override is enabled",
     detail:
-      `${enabledEndpoints.join(", ")} accept x-openclaw-session-key for per-request session routing. ` +
+      `${enabledEndpoints.join(", ")} accept x-player-one-session-key for per-request session routing. ` +
       "Treat API credential holders as trusted principals.",
   });
 
   return findings;
 }
 
-export function collectGatewayHttpNoAuthFindings(cfg: EasyConfig, env: NodeJS.ProcessEnv): SecurityAuditFinding[] {
+export function collectGatewayHttpNoAuthFindings(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const tailscaleMode = cfg.gateway?.tailscale?.mode ?? "off";
   const auth = resolveGatewayAuth({ authConfig: cfg.gateway?.auth, tailscaleMode, env });
@@ -790,7 +790,7 @@ export function collectGatewayHttpNoAuthFindings(cfg: EasyConfig, env: NodeJS.Pr
   return findings;
 }
 
-export function collectSandboxDockerNoopFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+export function collectSandboxDockerNoopFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const configuredPaths: string[] = [];
   const agents = Array.isArray(cfg.agents?.list) ? cfg.agents.list : [];
@@ -838,7 +838,7 @@ export function collectSandboxDockerNoopFindings(cfg: EasyConfig): SecurityAudit
   return findings;
 }
 
-export function collectSandboxDangerousConfigFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+export function collectSandboxDangerousConfigFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const agents = Array.isArray(cfg.agents?.list) ? cfg.agents.list : [];
 
@@ -976,7 +976,7 @@ export function collectSandboxDangerousConfigFindings(cfg: EasyConfig): Security
         "These sandbox browser configs use Docker bridge networking with no CDP source restriction:\n" +
         browserExposurePaths.map((entry) => `- ${entry}`).join("\n"),
       remediation:
-        "Set sandbox.browser.network to a dedicated bridge network (recommended default: openclaw-sandbox-browser), " +
+        "Set sandbox.browser.network to a dedicated bridge network (recommended default: player-one-sandbox-browser), " +
         "or set sandbox.browser.cdpSourceRange (for example 172.21.0.1/32) to restrict container-edge CDP ingress.",
     });
   }
@@ -984,7 +984,7 @@ export function collectSandboxDangerousConfigFindings(cfg: EasyConfig): Security
   return findings;
 }
 
-export function collectNodeDenyCommandPatternFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+export function collectNodeDenyCommandPatternFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const denyListRaw = cfg.gateway?.nodes?.denyCommands;
   if (!Array.isArray(denyListRaw) || denyListRaw.length === 0) {
@@ -1037,7 +1037,7 @@ export function collectNodeDenyCommandPatternFindings(cfg: EasyConfig): Security
   return findings;
 }
 
-export function collectNodeDangerousAllowCommandFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+export function collectNodeDangerousAllowCommandFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const allowRaw = cfg.gateway?.nodes?.allowCommands;
   if (!Array.isArray(allowRaw) || allowRaw.length === 0) {
@@ -1070,7 +1070,7 @@ export function collectNodeDangerousAllowCommandFindings(cfg: EasyConfig): Secur
   return findings;
 }
 
-export function collectMinimalProfileOverrideFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+export function collectMinimalProfileOverrideFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   if (cfg.tools?.profile !== "minimal") {
     return findings;
@@ -1114,7 +1114,7 @@ export function collectMinimalProfileOverrideFindings(cfg: EasyConfig): Security
  * catalogue does not curate gets no verdict: the audit says once that its
  * models are not graded, rather than guessing from the name.
  */
-export function collectModelHygieneFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+export function collectModelHygieneFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const models = collectModels(cfg);
   if (models.length === 0) {
@@ -1183,7 +1183,7 @@ export function collectModelHygieneFindings(cfg: EasyConfig): SecurityAuditFindi
 }
 
 export function collectSmallModelRiskFindings(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
 }): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
@@ -1277,7 +1277,7 @@ export function collectSmallModelRiskFindings(params: {
   return findings;
 }
 
-export function collectExposureMatrixFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+export function collectExposureMatrixFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const openGroups = listGroupPolicyOpen(cfg);
   if (openGroups.length === 0) {
@@ -1316,7 +1316,7 @@ export function collectExposureMatrixFindings(cfg: EasyConfig): SecurityAuditFin
   return findings;
 }
 
-export function collectLikelyMultiUserSetupFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+export function collectLikelyMultiUserSetupFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const signals = listPotentialMultiUserSignals(cfg);
   if (signals.length === 0) {
@@ -1340,7 +1340,7 @@ export function collectLikelyMultiUserSetupFindings(cfg: EasyConfig): SecurityAu
       "Heuristic signals indicate this gateway may be reachable by multiple users:\n" +
       signals.map((signal) => `- ${signal}`).join("\n") +
       `\n${impactLine}\n${riskyContextsDetail}\n` +
-      "Easy's default security model is personal-assistant (one trusted operator boundary), not hostile multi-tenant isolation on one shared gateway.",
+      "Player One's default security model is personal-assistant (one trusted operator boundary), not hostile multi-tenant isolation on one shared gateway.",
     remediation:
       'If users may be mutually untrusted, split trust boundaries (separate gateways + credentials, ideally separate OS users/hosts). If you intentionally run shared-user access, set agents.defaults.sandbox.mode="all", keep tools.fs.workspaceOnly=true, deny runtime/fs/web tools unless required, and keep personal/private identities + credentials off that runtime.',
   });

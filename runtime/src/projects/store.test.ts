@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type EasyConfig } from "../config/config.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneConfig } from "../config/config.js";
 import {
   createManualFoldSource,
   deleteFoldSource,
@@ -10,7 +10,7 @@ import {
   replaceProjectFoldSources,
   upsertFoldSource,
 } from "../context-sources/store.js";
-import { closeEasyDb, getEasyDb, resolveEasyDbPath, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, resolvePlayerOneDbPath, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { registerAgentProjectEntityPresenceCheck } from "./agent-presence.js";
 import { clearProjectEntityPresenceChecks, registerProjectEntityPresenceCheck } from "./entity-presence.js";
 import { onProjectsChanged } from "./events.js";
@@ -68,8 +68,8 @@ import {
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-db-projects-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-db-projects-"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setSystemAgentIds([]);
 });
 
@@ -80,27 +80,27 @@ afterEach(() => {
   clearProjectEntityPresenceChecks();
   clearRuntimeConfigSnapshot();
   vi.unstubAllEnvs();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
 /** Pin the composed registration projection the agent presence check reads. */
 function pinAgentRegistrations(agentIds: string[]): void {
-  vi.stubEnv("EASY_AGENT_FILES", "off");
+  vi.stubEnv("PLAYER_ONE_AGENT_FILES", "off");
   setRuntimeConfigSnapshot({
     agents: { list: agentIds.map((id) => ({ id })) },
-  } as EasyConfig);
+  } as PlayerOneConfig);
 }
 
-describe("easy.db Projects store", () => {
-  it("uses easy.db, seeds Default Project once, and survives a reopen", () => {
-    expect(resolveEasyDbPath()).toBe(join(directory, "easy.db"));
+describe("1p.db Projects store", () => {
+  it("uses 1p.db, seeds Default Project once, and survives a reopen", () => {
+    expect(resolvePlayerOneDbPath()).toBe(join(directory, "1p.db"));
     expect(listProjects()).toEqual([expect.objectContaining({ id: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME })]);
     const persistent = createProject({ name: "Persistent" });
     expect(setProjectPinned(persistent.id, true)).toBe(true);
     expect(setProjectPinned(persistent.id, true)).toBe(false);
-    closeEasyDb();
+    closePlayerOneDb();
     expect(listProjects().map((project) => project.name)).toEqual([DEFAULT_PROJECT_NAME, "Persistent"]);
     expect(listPinnedProjectIds()).toEqual([persistent.id]);
     expect(setProjectPinned(persistent.id, false)).toBe(true);
@@ -162,7 +162,7 @@ describe("easy.db Projects store", () => {
       id: project.id,
       defaultWorkspaceId: "workspace-primary",
     });
-    closeEasyDb();
+    closePlayerOneDb();
     expect(getProject(project.id)?.defaultWorkspaceId).toBe("workspace-primary");
 
     expect(setProjectDefaultWorkspace(project.id, null).defaultWorkspaceId).toBeNull();
@@ -404,7 +404,7 @@ describe("easy.db Projects store", () => {
       ["job", "job-ghost"],
       ["flow", "ws::flow"],
     ] as const) {
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(
           `INSERT INTO project_links (project_id, entity_type, entity_id, created_at, access)
            VALUES (?, ?, ?, ?, 'use')`,
@@ -452,7 +452,7 @@ describe("easy.db Projects store", () => {
 
     // And the boot sweep clears one nobody removes by hand.
     linkEntity("agent", "coder", project.id);
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO project_links (project_id, entity_type, entity_id, created_at, access)
          VALUES (?, 'agent', 'no-such-agent-rerun', ?, 'use')`,
@@ -507,7 +507,7 @@ describe("easy.db Projects store", () => {
     const project = createProject({ name: "Delivery" });
     const now = new Date().toISOString();
     for (const agentId of ["main", "coordinator", "passthrough"]) {
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(
           `INSERT OR IGNORE INTO project_links (project_id, entity_type, entity_id, created_at, access)
            VALUES (?, 'agent', ?, ?, 'use')`,
@@ -617,7 +617,7 @@ describe("easy.db Projects store", () => {
         expect.objectContaining({ entityId: "main", mutable: false }),
       ]),
     );
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("DELETE FROM project_links WHERE project_id = ? AND entity_type = 'agent' AND entity_id = 'main'")
       .run(one.id);
     expect(reconcileRequiredAgentProjectLinks({ systemAgentIds: ["coordinator", "passthrough"] })).toEqual({
@@ -850,7 +850,7 @@ describe("easy.db Projects store", () => {
     expect(getSessionProjectId(engramKey)).toBe(DEFAULT_PROJECT_ID);
     expect(getSessionProjectIds([engramKey]).get(engramKey)).toBe(DEFAULT_PROJECT_ID);
 
-    const db = getEasyDb();
+    const db = getPlayerOneDb();
     db.exec(`
       DROP TRIGGER trg_session_projects_engram_default_insert;
       DROP TRIGGER trg_session_projects_engram_default_update;
@@ -919,7 +919,7 @@ describe("easy.db Projects store", () => {
     expect(flowProjectEntityId(" workspace-1 ", " Daily brief ")).toBe("workspace-1::Daily brief");
   });
 
-  it("round-trips every Projects-owned easy.db table as one logical snapshot", () => {
+  it("round-trips every Projects-owned 1p.db table as one logical snapshot", () => {
     const project = createProject({
       name: "Backed Up",
       avatar: { kind: "icon", value: "lucide:archive" },
@@ -1173,7 +1173,7 @@ describe("easy.db Projects store", () => {
     expect(getProject("11111111-1111-4111-8111-111111111111")).toBeNull();
   });
 
-  it("rolls a failed Projects restore back without leaving easy.db half-empty", () => {
+  it("rolls a failed Projects restore back without leaving 1p.db half-empty", () => {
     const project = createProject({ name: "Keep Me" });
     linkEntity("workspace", "workspace-a", project.id);
     createManualFoldSource({

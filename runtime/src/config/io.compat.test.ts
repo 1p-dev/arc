@@ -4,10 +4,10 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { VERSION } from "../version.js";
 import { createConfigIO } from "./io.js";
-import { parseEasyVersion } from "./version.js";
+import { parsePlayerOneVersion } from "./version.js";
 
 async function withTempHome(run: (home: string) => Promise<void>): Promise<void> {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-config-"));
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-config-"));
   try {
     await run(home);
   } finally {
@@ -15,7 +15,7 @@ async function withTempHome(run: (home: string) => Promise<void>): Promise<void>
   }
 }
 
-async function writeConfig(home: string, dirname: ".openclaw", port: number, filename: string = "openclaw.json") {
+async function writeConfig(home: string, dirname: ".1p", port: number, filename: string = "1p.json") {
   const dir = path.join(home, dirname);
   await fs.mkdir(dir, { recursive: true });
   const configPath = path.join(dir, filename);
@@ -31,42 +31,42 @@ function createIoForHome(home: string, env: NodeJS.ProcessEnv = {} as NodeJS.Pro
 }
 
 describe("config io paths", () => {
-  it("uses ~/.openclaw/openclaw.json when config exists", async () => {
+  it("uses ~/.1p/1p.json when config exists", async () => {
     await withTempHome(async (home) => {
-      const configPath = await writeConfig(home, ".openclaw", 19001);
+      const configPath = await writeConfig(home, ".1p", 19001);
       const io = createIoForHome(home);
       expect(io.configPath).toBe(configPath);
       expect(io.loadConfig().gateway?.port).toBe(19001);
     });
   });
 
-  it("defaults to ~/.easy/easy.json when config is missing (fresh install)", async () => {
-    // Fresh installs are born on the Easy names (amended 1.1 ruling,
+  it("defaults to ~/.1p/1p.json when config is missing (fresh install)", async () => {
+    // Fresh installs are born on the Player One names (amended 1.1 ruling,
     // 03652c89d); the existing-install case above keeps pinning that a real
-    // ~/.openclaw/openclaw.json always wins.
+    // ~/.1p/1p.json always wins.
     await withTempHome(async (home) => {
       const io = createIoForHome(home);
-      expect(io.configPath).toBe(path.join(home, ".easy", "easy.json"));
+      expect(io.configPath).toBe(path.join(home, ".1p", "1p.json"));
     });
   });
 
-  it("uses EASY_HOME for default config path", async () => {
+  it("uses PLAYER_ONE_HOME for default config path", async () => {
     await withTempHome(async (home) => {
       const io = createConfigIO({
-        env: { EASY_HOME: path.join(home, "svc-home") } as NodeJS.ProcessEnv,
+        env: { PLAYER_ONE_HOME: path.join(home, "svc-home") } as NodeJS.ProcessEnv,
         homedir: () => path.join(home, "ignored-home"),
       });
-      // The barren svc-home resolves the Easy names (fresh-install default,
-      // 03652c89d); the pin's subject is that EASY_HOME steers the location,
+      // The barren svc-home resolves the Player One names (fresh-install default,
+      // 03652c89d); the pin's subject is that PLAYER_ONE_HOME steers the location,
       // not the ignored homedir.
-      expect(io.configPath).toBe(path.join(home, "svc-home", ".easy", "easy.json"));
+      expect(io.configPath).toBe(path.join(home, "svc-home", ".1p", "1p.json"));
     });
   });
 
-  it("honors explicit EASY_CONFIG_PATH override", async () => {
+  it("honors explicit PLAYER_ONE_CONFIG_PATH override", async () => {
     await withTempHome(async (home) => {
-      const customPath = await writeConfig(home, ".openclaw", 20002, "custom.json");
-      const io = createIoForHome(home, { EASY_CONFIG_PATH: customPath } as NodeJS.ProcessEnv);
+      const customPath = await writeConfig(home, ".1p", 20002, "custom.json");
+      const io = createIoForHome(home, { PLAYER_ONE_CONFIG_PATH: customPath } as NodeJS.ProcessEnv);
       expect(io.configPath).toBe(customPath);
       expect(io.loadConfig().gateway?.port).toBe(20002);
     });
@@ -74,9 +74,9 @@ describe("config io paths", () => {
 
   it("normalizes safe-bin config entries at config load time", async () => {
     await withTempHome(async (home) => {
-      const configDir = path.join(home, ".openclaw");
+      const configDir = path.join(home, ".1p");
       await fs.mkdir(configDir, { recursive: true });
-      const configPath = path.join(configDir, "openclaw.json");
+      const configPath = path.join(configDir, "1p.json");
       await fs.writeFile(
         configPath,
         JSON.stringify(
@@ -134,9 +134,9 @@ describe("config io paths", () => {
 
   it("logs invalid config path details and throws on invalid config", async () => {
     await withTempHome(async (home) => {
-      const configDir = path.join(home, ".openclaw");
+      const configDir = path.join(home, ".1p");
       await fs.mkdir(configDir, { recursive: true });
-      const configPath = path.join(configDir, "openclaw.json");
+      const configPath = path.join(configDir, "1p.json");
       await fs.writeFile(configPath, JSON.stringify({ gateway: { port: "not-a-number" } }, null, 2));
 
       const logger = {
@@ -157,16 +157,16 @@ describe("config io paths", () => {
   });
 
   it("does not warn when config was last touched by a same-base correction publish", async () => {
-    const parsedVersion = parseEasyVersion(VERSION);
+    const parsedVersion = parsePlayerOneVersion(VERSION);
     if (!parsedVersion) {
       throw new Error(`Unable to parse VERSION: ${VERSION}`);
     }
     const touchedVersion = `${parsedVersion.major}.${parsedVersion.minor}.${parsedVersion.patch}-${(parsedVersion.revision ?? 0) + 1}`;
 
     await withTempHome(async (home) => {
-      const configDir = path.join(home, ".openclaw");
+      const configDir = path.join(home, ".1p");
       await fs.mkdir(configDir, { recursive: true });
-      const configPath = path.join(configDir, "openclaw.json");
+      const configPath = path.join(configDir, "1p.json");
       await fs.writeFile(configPath, JSON.stringify({ meta: { lastTouchedVersion: touchedVersion } }, null, 2));
 
       const logger = {
@@ -182,22 +182,22 @@ describe("config io paths", () => {
 
       io.loadConfig();
 
-      expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining("Config was last written by a newer Easy"));
+      expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining("Config was last written by a newer Player One"));
       expect(io.configPath).toBe(configPath);
     });
   });
 
   it("does not warn for same-base prerelease configs when current version is newer", async () => {
-    const parsedVersion = parseEasyVersion(VERSION);
+    const parsedVersion = parsePlayerOneVersion(VERSION);
     if (!parsedVersion) {
       throw new Error(`Unable to parse VERSION: ${VERSION}`);
     }
     const touchedVersion = `${parsedVersion.major}.${parsedVersion.minor}.${parsedVersion.patch}-beta.1`;
 
     await withTempHome(async (home) => {
-      const configDir = path.join(home, ".openclaw");
+      const configDir = path.join(home, ".1p");
       await fs.mkdir(configDir, { recursive: true });
-      const configPath = path.join(configDir, "openclaw.json");
+      const configPath = path.join(configDir, "1p.json");
       await fs.writeFile(configPath, JSON.stringify({ meta: { lastTouchedVersion: touchedVersion } }, null, 2));
 
       const logger = {
@@ -213,7 +213,7 @@ describe("config io paths", () => {
 
       io.loadConfig();
 
-      expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining("Config was last written by a newer Easy"));
+      expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining("Config was last written by a newer Player One"));
       expect(io.configPath).toBe(configPath);
     });
   });

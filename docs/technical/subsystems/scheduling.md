@@ -24,7 +24,7 @@ A task is one record in a JSON store, defined by `CronJob` in `runtime/src/cron/
 | `agentId`, `sessionKey` | Which agent runs it and which conversation it is bound to. |
 | `state` | Runtime only: next run, last run, last status, consecutive errors, delivery status, attempt count. |
 
-The store is `<state>/cron/jobs.json`, on a fresh install `~/.easy/cron/jobs.json`, overridable with `cron.store`. Writes go through a temporary file and an atomic rename at mode `0600`, keeping one `.bak` copy, which is skipped when only runtime state changed so the sidecar holds the last real edit. Run history is separate: an append-only JSONL file per task at `<state>/cron/runs/<jobId>.jsonl`, one line per finished run, pruned to 2,000,000 bytes and 2,000 lines by default (`cron.runLog`).
+The store is `<state>/cron/jobs.json`, on a fresh install `~/.1p/cron/jobs.json`, overridable with `cron.store`. Writes go through a temporary file and an atomic rename at mode `0600`, keeping one `.bak` copy, which is skipped when only runtime state changed so the sidecar holds the last real edit. Run history is separate: an append-only JSONL file per task at `<state>/cron/runs/<jobId>.jsonl`, one line per finished run, pruned to 2,000,000 bytes and 2,000 lines by default (`cron.runLog`).
 
 ## Elevation
 
@@ -77,11 +77,11 @@ A failing repeating task slows down and carries on. Consecutive errors drive a b
 
 Pause is not a freeze. Clearing `enabled` drops the stored next-run time, so the next slot is not taken, and resuming computes a fresh one from the current time with no catch-up for the gap. On the page that is the switch on each row, labelled Pause or Resume for what it will do, and the Pause or Resume button on a job's own page. The list (`ui/src/pages/CronJobs.tsx`, `ui/src/components/cron/`, redesigned on 2026-10-13) groups jobs Running now, Needs attention, Up next and Paused, with a Status dropdown (All jobs, Active, Needs attention, Paused) and a Sort dropdown in the URL; each row has the schedule in words, its last result over a strip of recent runs read from one `cron.runs` page across the scope, and its next run. `/cron/<jobId>` is the job's own page (its facts, every run, and what it tells its agent) and `/cron/<jobId>/<runTs>` opens one run on it. Neither page polls while idle: it arms one timer on the nearest next run and polls every 5 seconds only while a job runs. The row menu's Clone (0.3.266) opens the editor on `Copy of <name>` with the original's schedule and timezone, and saving creates a new job. A read-only panel below mirrors schedule triggers declared inside flow files, each row linking into the Flows page where they are changed. The Dashboard's Running and recent list (`/dashboard`) is the wider view.
 
-When the scheduler is off globally (`cron.enabled: false` or `EASY_SKIP_CRON=1`), `cron.add` and `cron.update` still succeed and return a normal-looking task, and nothing fires. `cron.status` is the check.
+When the scheduler is off globally (`cron.enabled: false` or `PLAYER_ONE_SKIP_CRON=1`), `cron.add` and `cron.update` still succeed and return a normal-looking task, and nothing fires. `cron.status` is the check.
 
 ## Watchers
 
-A watcher is the event-driven variant, and a pattern rather than a record type. The durable shape is a recurring isolated task whose prompt fetches the current value, calls the `watch-state` self-action to compare it against a hash of the previous observation, delivers only when `changed` is true and `firstObservation` is false, and calls `disable-self` once the condition is met. Both self-actions resolve the calling task from its own session key, and `EASY_CRON_JOB_ID` is injected into the run's shell environment for watchers written as raw shell. The lighter shape is a one-shot `inotifywait` on a single path, which lasts until it fires or the runtime restarts. The shipped `watchers` skill covers both and requires a notification self-test in the foreground before anything is armed, because the failure mode of a watcher is the notify half dying quietly.
+A watcher is the event-driven variant, and a pattern rather than a record type. The durable shape is a recurring isolated task whose prompt fetches the current value, calls the `watch-state` self-action to compare it against a hash of the previous observation, delivers only when `changed` is true and `firstObservation` is false, and calls `disable-self` once the condition is met. Both self-actions resolve the calling task from its own session key, and `PLAYER_ONE_CRON_JOB_ID` is injected into the run's shell environment for watchers written as raw shell. The lighter shape is a one-shot `inotifywait` on a single path, which lasts until it fires or the runtime restarts. The shipped `watchers` skill covers both and requires a notification self-test in the foreground before anything is armed, because the failure mode of a watcher is the notify half dying quietly.
 
 ## Inbound webhooks
 
@@ -92,7 +92,7 @@ Inbound endpoints live in one registry owned by the runtime, in the orchestratio
 
 The address is `<public base>/webhooks/<name>`. Give out that form: the runtime serves the same endpoints under its own `hooks.path` (default `/hooks`), but only `/webhooks` is routed to it by standard ingress. Names are limited to RFC 3986 unreserved characters, and an omitted name gets an unguessable one that is itself the secret, since agent-created endpoints use path auth only and the shared bearer token is not accepted on them.
 
-Creation is gated twice and fails closed: `EASY_PUBLIC_URL` must be set, and `hooks.enabled` must be true with a token configured. An agent-created endpoint also may not deliver to an arbitrary recipient, since the target goes through the same `resolveDeliveryTarget` the scheduled-task path uses, and `agent_turn` honours `hooks.allowedAgents`.
+Creation is gated twice and fails closed: `PLAYER_ONE_PUBLIC_URL` must be set, and `hooks.enabled` must be true with a token configured. An agent-created endpoint also may not deliver to an arbitrary recipient, since the target goes through the same `resolveDeliveryTarget` the scheduled-task path uses, and `agent_turn` honours `hooks.allowedAgents`.
 
 An inbound POST is handled in this order, in `runtime/src/gateway/webhook-dispatch.ts`:
 

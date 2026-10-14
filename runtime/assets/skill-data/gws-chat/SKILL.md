@@ -3,7 +3,7 @@ name: gws-chat
 version: 1.0.0
 description: "Google Chat: Manage Chat spaces and messages."
 metadata:
-  easy:
+  player-one:
     emoji: "💬"
     category: "productivity"
     requires:

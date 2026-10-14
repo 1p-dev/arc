@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { loadJsonFile, saveJsonFile } from "easy/plugin-sdk/json-store";
-import { normalizeAccountId, resolveAgentIdFromSessionKey } from "easy/plugin-sdk/routing";
-import { resolveStateDir } from "easy/plugin-sdk/state-paths";
-import { resolveGlobalSingleton } from "easy/plugin-sdk/text-runtime";
+import { loadJsonFile, saveJsonFile } from "player-one/plugin-sdk/json-store";
+import { normalizeAccountId, resolveAgentIdFromSessionKey } from "player-one/plugin-sdk/routing";
+import { resolveStateDir } from "player-one/plugin-sdk/state-paths";
+import { resolveGlobalSingleton } from "player-one/plugin-sdk/text-runtime";
 import {
   DEFAULT_THREAD_BINDING_IDLE_TIMEOUT_MS,
   DEFAULT_THREAD_BINDING_MAX_AGE_MS,
@@ -30,7 +30,7 @@ type ThreadBindingsGlobalState = {
 
 // Plugin hooks can load this module via Jiti while core imports it via ESM.
 // Store mutable state on globalThis so both loader paths share one registry.
-const THREAD_BINDINGS_STATE_KEY = Symbol.for("openclaw.discordThreadBindingsState");
+const THREAD_BINDINGS_STATE_KEY = Symbol.for("player-one.discordThreadBindingsState");
 
 function createThreadBindingsGlobalState(): ThreadBindingsGlobalState {
   return {

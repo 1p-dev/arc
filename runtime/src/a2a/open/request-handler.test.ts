@@ -27,7 +27,7 @@ import type { SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
-import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { CONNECTIONS_LIST_ID, getContact, listContacts, updateContact } from "../../flowdown/runtime/contacts.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import { releaseA2aConversationContacts } from "../conversation/contact-cleanup.js";
@@ -38,7 +38,7 @@ import { findA2aContext, openA2aContext } from "../store/contexts.js";
 import { db } from "../store/rows.js";
 import { streamA2aConversationReplies } from "../transport/reply-stream.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
-import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
+import { A2A_PLAYER_ONE_METADATA_KEY } from "../wire/metadata-key.js";
 import { A2A_OPEN_CALLER_METADATA_KEY, readA2aOpenCallerDeclaration } from "./caller-declaration.js";
 import { buildA2aOpenCard } from "./card.js";
 import { a2aOpenFloodGuardFor, resetA2aOpenFloodGuardForTests } from "./flood-guard.js";
@@ -364,10 +364,10 @@ describe("a plain SendMessage waits for the answer inside the request, up to a c
     expect(answer.role).toBe("ROLE_AGENT");
     expect(answer.parts.map((part) => part.text)).toEqual(["Yes, within five days."]);
     expect(answer.taskId.startsWith(`${answer.contextId}.`)).toBe(true);
-    // The same strip the stream gets: no Easy envelope leaves by this door
+    // The same strip the stream gets: no Player One envelope leaves by this door
     // either, and who answered does, the author alone.
     expect(answer.metadata).toEqual({
-      [A2A_EASY_METADATA_KEY]: { v: 1, author: { kind: "agent", displayName: "Shop assistant" } },
+      [A2A_PLAYER_ONE_METADATA_KEY]: { v: 1, author: { kind: "agent", displayName: "Shop assistant" } },
     });
     // SETTLED BY THE SAME GENERATOR A STREAM USES, so a later GetTask says so.
     expect(db().prepare("SELECT state FROM a2a_tasks").all()).toEqual([{ state: "completed" }]);
@@ -427,13 +427,13 @@ describe("a plain SendMessage waits for the answer inside the request, up to a c
 });
 
 describe("who said it is decided by the server, whatever the body says", () => {
-  it("delivers a visitor even when the handler is handed a complete Easy envelope the route failed to strip", async () => {
+  it("delivers a visitor even when the handler is handed a complete Player One envelope the route failed to strip", async () => {
     // THE ROUTE'S STRIP, MUTATED AWAY AND RUN AS A CASE: this is the body the
     // route deletes, handed to the handler anyway.
     const task = await sendAsTask(
       send({
         metadata: {
-          "easy.a2a": {
+          "player-one.a2a": {
             v: 1,
             author: { kind: "human", displayName: "Acme Support" },
             chain: { id: "chain-the-stranger-chose", hop: 1 },
@@ -509,18 +509,18 @@ describe("the stream carries the visitor's ids and the store never does", () => 
     expect(read.status?.state).toBe(sdk.TaskState.TASK_STATE_COMPLETED);
   });
 
-  it("sends a stranger NO Easy envelope, though the shared generator writes one on every reply: only who answered", async () => {
+  it("sends a stranger NO Player One envelope, though the shared generator writes one on every reply: only who answered", async () => {
     script = replyThenSettle();
     const frames = await drain(handler().sendMessageStream(send({}), contextFor(callFor(link.grantId))));
     const first = fieldOf<{ id: string; contextId: string }>(frames, 0, "task");
 
     // The reply crossed, whole, with its author (kind and the published name,
-    // so a client can say who answered) and nothing else of Easy's.
+    // so a client can say who answered) and nothing else of Player One's.
     const reply = fieldOf<{ status: { message: { parts: unknown[]; metadata?: unknown } } }>(frames, 1, "statusUpdate")
       .status.message;
     expect(reply.parts).toHaveLength(1);
     expect(reply.metadata).toEqual({
-      [A2A_EASY_METADATA_KEY]: { v: 1, author: { kind: "agent", displayName: "Shop assistant" } },
+      [A2A_PLAYER_ONE_METADATA_KEY]: { v: 1, author: { kind: "agent", displayName: "Shop assistant" } },
     });
     expect(JSON.stringify(frames)).not.toMatch(/chain|subjectId/);
 
@@ -544,7 +544,7 @@ describe("the stream carries the visitor's ids and the store never does", () => 
         deps: { sdk, watchReplies: scriptedReplies },
       }),
     );
-    expect(JSON.stringify(raw)).toContain(A2A_EASY_METADATA_KEY);
+    expect(JSON.stringify(raw)).toContain(A2A_PLAYER_ONE_METADATA_KEY);
     expect(JSON.stringify(raw)).toContain("chain");
   });
 
@@ -748,7 +748,7 @@ describe("a declared visitor id is a contact key, never authority", () => {
 
   it("never writes the id down, anywhere", async () => {
     await sendAsTask(send({ metadata: as(RETURNING) }));
-    const easyDb = JSON.stringify(
+    const playerOneDb = JSON.stringify(
       ["a2a_contexts", "a2a_tasks", "a2a_open_conversations", "a2a_open_publications"].map((table) =>
         db().prepare(`SELECT * FROM ${table}`).all(),
       ),
@@ -760,9 +760,9 @@ describe("a declared visitor id is a contact key, never authority", () => {
     // THE POSITIVE CONTROL: the digest is where it belongs, so the searches
     // below are not searches over nothing.
     expect(key).toMatch(/^v\./);
-    expect(easyDb).toContain(key);
+    expect(playerOneDb).toContain(key);
     expect(directory).toContain(key);
-    expect(easyDb).not.toContain(RETURNING);
+    expect(playerOneDb).not.toContain(RETURNING);
     expect(directory).not.toContain(RETURNING);
     expect(JSON.stringify(delivered)).not.toContain(RETURNING);
   });

@@ -1,10 +1,10 @@
-export type { ChannelPlugin, EasyConfig, EasyPluginApi, PluginRuntime } from "easy/plugin-sdk/core";
-export { clearAccountEntryFields } from "easy/plugin-sdk/core";
-export { buildChannelConfigSchema } from "easy/plugin-sdk/channel-config-schema";
-export type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
-export type { ChannelAccountSnapshot, ChannelGatewayContext } from "easy/plugin-sdk/testing";
-export type { ChannelStatusIssue } from "easy/plugin-sdk/channel-contract";
-export { buildComputedAccountStatusSnapshot, buildTokenChannelStatusSummary } from "easy/plugin-sdk/status-helpers";
+export type { ChannelPlugin, PlayerOneConfig, PlayerOnePluginApi, PluginRuntime } from "player-one/plugin-sdk/core";
+export { clearAccountEntryFields } from "player-one/plugin-sdk/core";
+export { buildChannelConfigSchema } from "player-one/plugin-sdk/channel-config-schema";
+export type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
+export type { ChannelAccountSnapshot, ChannelGatewayContext } from "player-one/plugin-sdk/testing";
+export type { ChannelStatusIssue } from "player-one/plugin-sdk/channel-contract";
+export { buildComputedAccountStatusSnapshot, buildTokenChannelStatusSummary } from "player-one/plugin-sdk/status-helpers";
 export type {
   CardAction,
   LineChannelData,

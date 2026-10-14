@@ -45,7 +45,7 @@ describe("getSubagentDepthFromSessionStore", () => {
   });
 
   it("resolves prefixed store keys when caller key omits the agent prefix", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-subagent-depth-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-subagent-depth-"));
     const storeTemplate = path.join(tmpDir, "sessions-{agentId}.json");
     const prefixedKey = "agent:main:subagent:flat";
     const storePath = storeTemplate.replaceAll("{agentId}", "main");
@@ -83,7 +83,7 @@ describe("getSubagentDepthFromSessionStore", () => {
   // survives the migration -- the raw-file reader silently returned nothing
   // once the JSON was renamed, which disabled the spawn depth limit.
   it("resolves depth through the store API after the sessions.json migration", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-subagent-depth-db-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-subagent-depth-db-"));
     const storeTemplate = path.join(tmpDir, "sessions-{agentId}.json");
     const storePath = storeTemplate.replaceAll("{agentId}", "main");
     fs.writeFileSync(

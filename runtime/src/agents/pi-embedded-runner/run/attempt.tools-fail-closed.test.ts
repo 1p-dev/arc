@@ -88,8 +88,8 @@ describe("runEmbeddedAttempt when the tools phase throws", () => {
   });
 
   async function toolsBuiltFor(sessionKey: string, inputProvenance?: InputProvenance): Promise<string[]> {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-fail-closed-workspace-"));
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-fail-closed-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-fail-closed-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-fail-closed-agent-"));
     tempPaths.push(workspaceDir, agentDir);
     const runEmbeddedAttempt = await loadRunEmbeddedAttempt();
     await expect(

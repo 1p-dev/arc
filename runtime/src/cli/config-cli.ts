@@ -2,7 +2,7 @@ import type { Command } from "commander";
 import JSON5 from "json5";
 import { OLLAMA_DEFAULT_BASE_URL } from "../agents/ollama-defaults.js";
 import { unsetConfigValueAtPath } from "../config/config-paths.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { readConfigFileSnapshot, readConfigFileSnapshotForWrite, writeConfigFile } from "../config/config.js";
 import { formatConfigIssueLines, normalizeConfigIssues } from "../config/issue-format.js";
 import { CONFIG_PATH } from "../config/paths.js";
@@ -66,14 +66,14 @@ const OLLAMA_API_KEY_PATH: PathSegment[] = ["models", "providers", "ollama", "ap
 const OLLAMA_PROVIDER_PATH: PathSegment[] = ["models", "providers", "ollama"];
 const GATEWAY_AUTH_MODE_PATH: PathSegment[] = ["gateway", "auth", "mode"];
 const SECRET_PROVIDER_PATH_PREFIX: PathSegment[] = ["secrets", "providers"];
-const CONFIG_SET_EXAMPLE_VALUE = formatCliCommand("openclaw config set gateway.port 19001 --strict-json");
+const CONFIG_SET_EXAMPLE_VALUE = formatCliCommand("1p config set gateway.port 19001 --strict-json");
 const CONFIG_SET_EXAMPLE_REF = formatCliCommand(
-  "openclaw config set channels.discord.token --ref-provider default --ref-source env --ref-id DISCORD_BOT_TOKEN",
+  "1p config set channels.discord.token --ref-provider default --ref-source env --ref-id DISCORD_BOT_TOKEN",
 );
 const CONFIG_SET_EXAMPLE_PROVIDER = formatCliCommand(
-  "openclaw config set secrets.providers.vault --provider-source file --provider-path /etc/openclaw/secrets.json --provider-mode json",
+  "1p config set secrets.providers.vault --provider-source file --provider-path /etc/player-one/secrets.json --provider-mode json",
 );
-const CONFIG_SET_EXAMPLE_BATCH = formatCliCommand("openclaw config set --batch-file ./config-set.batch.json --dry-run");
+const CONFIG_SET_EXAMPLE_BATCH = formatCliCommand("1p config set --batch-file ./config-set.batch.json --dry-run");
 const CONFIG_SET_DESCRIPTION = [
   "Set config values by path (value mode, ref/provider builder mode, or batch JSON mode).",
   "Examples:",
@@ -726,7 +726,7 @@ function buildSingleSetOperations(params: {
   ];
 }
 
-function collectDryRunRefs(params: { config: EasyConfig; operations: ConfigSetOperation[] }): SecretRef[] {
+function collectDryRunRefs(params: { config: PlayerOneConfig; operations: ConfigSetOperation[] }): SecretRef[] {
   const refsByKey = new Map<string, SecretRef>();
   const targetPaths = new Set<string>();
   const providerAliases = new Set<string>();
@@ -766,7 +766,7 @@ function collectDryRunRefs(params: { config: EasyConfig; operations: ConfigSetOp
 
 async function collectDryRunResolvabilityErrors(params: {
   refs: SecretRef[];
-  config: EasyConfig;
+  config: PlayerOneConfig;
 }): Promise<ConfigSetDryRunError[]> {
   const failures: ConfigSetDryRunError[] = [];
   for (const ref of params.refs) {
@@ -788,7 +788,7 @@ async function collectDryRunResolvabilityErrors(params: {
 
 function collectDryRunStaticErrorsForSkippedExecRefs(params: {
   refs: SecretRef[];
-  config: EasyConfig;
+  config: PlayerOneConfig;
 }): ConfigSetDryRunError[] {
   const failures: ConfigSetDryRunError[] = [];
   for (const ref of params.refs) {
@@ -846,7 +846,7 @@ function selectDryRunRefsForResolution(params: { refs: SecretRef[]; allowExecInD
   return { refsToResolve, skippedExecRefs };
 }
 
-function collectDryRunSchemaErrors(config: EasyConfig): ConfigSetDryRunError[] {
+function collectDryRunSchemaErrors(config: PlayerOneConfig): ConfigSetDryRunError[] {
   const validated = validateConfigObjectRaw(config);
   if (validated.ok) {
     return [];
@@ -930,7 +930,7 @@ export async function runConfigSet(opts: {
       root: next,
       operations,
     });
-    const nextConfig = next as EasyConfig;
+    const nextConfig = next as PlayerOneConfig;
 
     if (opts.cliOptions.dryRun) {
       const hasJsonMode = operations.some((operation) => operation.inputMode === "json");
@@ -1116,7 +1116,7 @@ export async function runConfigFile(opts: { runtime?: RuntimeEnv }) {
 
 export async function runConfigValidate(opts: { json?: boolean; runtime?: RuntimeEnv } = {}) {
   const runtime = opts.runtime ?? defaultRuntime;
-  let outputPath = CONFIG_PATH ?? "openclaw.json";
+  let outputPath = CONFIG_PATH ?? "1p.json";
 
   try {
     const snapshot = await readConfigFileSnapshot();
@@ -1203,7 +1203,7 @@ export function registerConfigCli(program: Command) {
     .option("--json", "Legacy alias for --strict-json", false)
     .option(
       "--dry-run",
-      "Validate changes without writing openclaw.json (checks run in builder/json/batch modes; exec SecretRefs are skipped unless --allow-exec is set)",
+      "Validate changes without writing 1p.json (checks run in builder/json/batch modes; exec SecretRefs are skipped unless --allow-exec is set)",
       false,
     )
     .option(

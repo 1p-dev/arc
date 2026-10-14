@@ -7,7 +7,7 @@ const binding = {
   agentId: "agent-1",
   projectId: "project-1",
   runtimeIdentity: "uid:22001",
-  consumer: "easy-use",
+  consumer: "player-one-use",
   purpose: "call the billing API",
 };
 

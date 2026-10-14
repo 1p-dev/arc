@@ -21,7 +21,7 @@ import type { GatewayRequestHandlers } from "./types.js";
 // is sub-millisecond, but the UI polls per provider (ollama + xai) on every
 // visible tab every 30s, so several identical calls can land in the same
 // window -- the cache collapses them to one query. Anchored on globalThis
-// because Easy evaluates the plugin module more than once per process.
+// because Player One evaluates the plugin module more than once per process.
 const TOKEN_USAGE_CACHE_TTL_MS = 10_000;
 type TokenUsageCacheEntry = { expiresAt: number; windows: ProviderUsageWindow[] };
 const _gv = globalThis as Record<string, unknown>;
@@ -50,7 +50,7 @@ _gv.__g1_tokenUsageCache = tokenUsageCache;
  * `context.logGateway.info`, which is the same sink.
  *
  * The profiler stores its inspector Session on `globalThis.__cpuProfileSession`
- * so a start/stop pair survives the Easy double-eval of the plugin
+ * so a start/stop pair survives the Player One double-eval of the plugin
  * module (same pattern as the other guards documented in the
  * modularisation engram note).
  */
@@ -366,7 +366,7 @@ export const debugHandlers: GatewayRequestHandlers = {
       }
 
       // One shared mapper with the debug_session_read agent tool -- surfaces
-      // system entries (openclawSystem), real per-message usage, and metadata.
+      // system entries (playerOneSystem), real per-message usage, and metadata.
       result.messages = entries.map((entry: any, idx: number) =>
         mapTranscriptEntryForDebug(entry, (offset ?? 0) + idx),
       );

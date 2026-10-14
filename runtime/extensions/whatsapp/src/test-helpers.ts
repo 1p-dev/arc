@@ -36,13 +36,13 @@ export function resetLoadConfigMock() {
 function resolveStorePathFallback(store?: string, opts?: { agentId?: string }) {
   if (!store) {
     const agentId = (opts?.agentId?.trim() || "main").toLowerCase();
-    return path.join(process.env.HOME ?? "/tmp", ".openclaw", "agents", agentId, "sessions", "sessions.json");
+    return path.join(process.env.HOME ?? "/tmp", ".1p", "agents", agentId, "sessions", "sessions.json");
   }
   return path.resolve(store.replaceAll("{agentId}", opts?.agentId?.trim() || "main"));
 }
 
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>();
+vi.mock("player-one/plugin-sdk/config-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/config-runtime")>();
   const mockModule = Object.create(null) as Record<string, unknown>;
   Object.defineProperties(mockModule, Object.getOwnPropertyDescriptors(actual));
   Object.defineProperties(mockModule, {
@@ -114,7 +114,7 @@ vi.mock("../../config/config.js", async (importOriginal) => {
   // `../../config/config.js` is correct for modules under `src/web/auto-reply/*`.
   // For typing in this file (which lives in `src/web/*`), refer to the same module
   // via the local relative path.
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>();
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/config-runtime")>();
   const mockModule = Object.create(null) as Record<string, unknown>;
   Object.defineProperties(mockModule, Object.getOwnPropertyDescriptors(actual));
   Object.defineProperty(mockModule, "loadConfig", {
@@ -132,8 +132,8 @@ vi.mock("../../config/config.js", async (importOriginal) => {
   return mockModule;
 });
 
-vi.mock("easy/plugin-sdk/media-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/media-runtime")>();
+vi.mock("player-one/plugin-sdk/media-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/media-runtime")>();
   const mockModule = Object.create(null) as Record<string, unknown>;
   Object.defineProperties(mockModule, Object.getOwnPropertyDescriptors(actual));
   Object.defineProperty(mockModule, "saveMediaBuffer", {
@@ -150,11 +150,11 @@ vi.mock("easy/plugin-sdk/media-runtime", async (importOriginal) => {
   return mockModule;
 });
 
-vi.mock("easy/plugin-sdk/state-paths", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/state-paths")>();
+vi.mock("player-one/plugin-sdk/state-paths", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/state-paths")>();
   return {
     ...actual,
-    resolveOAuthDir: () => "/tmp/openclaw-oauth",
+    resolveOAuthDir: () => "/tmp/player-one-oauth",
   };
 });
 

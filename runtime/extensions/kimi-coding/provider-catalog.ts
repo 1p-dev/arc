@@ -2,7 +2,7 @@ import {
   curatedDefaultModelRef,
   curatedModelDefinitionsForProvider,
   type ModelProviderConfig,
-} from "easy/plugin-sdk/provider-models";
+} from "player-one/plugin-sdk/provider-models";
 
 // The curated catalogue is Kimi Code's only model source: there is no list in
 // code and no fallback id. Older names for a row (kimi-code, k2p5) are that

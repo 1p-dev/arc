@@ -56,7 +56,7 @@ describe("gateway CLI config recovery", () => {
 
   it("recovers a corrupt first-boot config before gateway startup reads it", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "gateway-cli-recovery-"));
-    const configPath = path.join(root, "openclaw.json");
+    const configPath = path.join(root, "1p.json");
     const backup = {
       commands: { ownerDisplaySecret: "fixture-owner-display-secret-that-is-long-enough" },
       gateway: {
@@ -72,10 +72,10 @@ describe("gateway CLI config recovery", () => {
     try {
       await withEnvAsync(
         {
-          EASY_CONFIG_PATH: configPath,
-          EASY_CONFIG_RECOVERY: undefined,
-          EASY_STATE_DIR: root,
-          EASY_TEST_FAST: "1",
+          PLAYER_ONE_CONFIG_PATH: configPath,
+          PLAYER_ONE_CONFIG_RECOVERY: undefined,
+          PLAYER_ONE_STATE_DIR: root,
+          PLAYER_ONE_TEST_FAST: "1",
           VITEST: "true",
         },
         async () => {
@@ -92,7 +92,7 @@ describe("gateway CLI config recovery", () => {
 
           expect(runtime.startGatewayServer).toHaveBeenCalledTimes(1);
           const siblings = await fs.readdir(root);
-          expect(siblings.some((entry) => entry.includes("openclaw.json.broken."))).toBe(true);
+          expect(siblings.some((entry) => entry.includes("1p.json.broken."))).toBe(true);
           expect(runtime.errors.join("\n")).toContain("stop after config recovery fixture");
         },
       );

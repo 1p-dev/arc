@@ -30,7 +30,7 @@ vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
 
 let closeOwnedChromeByCdp: typeof import("./chrome.js").closeOwnedChromeByCdp;
 let isOwnedChromeByCdp: typeof import("./chrome.js").isOwnedChromeByCdp;
-let stopEasyChrome: typeof import("./chrome.js").stopEasyChrome;
+let stopPlayerOneChrome: typeof import("./chrome.js").stopPlayerOneChrome;
 
 async function withOwnedChromeCdpServer(params: {
   browserPid?: number;
@@ -116,7 +116,7 @@ async function withOwnedChromeCdpServer(params: {
 }
 
 beforeEach(async () => {
-  ({ closeOwnedChromeByCdp, isOwnedChromeByCdp, stopEasyChrome } = await import("./chrome.js"));
+  ({ closeOwnedChromeByCdp, isOwnedChromeByCdp, stopPlayerOneChrome } = await import("./chrome.js"));
   processMocks.ownerPid = 42;
   processMocks.alivePids.clear();
   processMocks.alivePids.add(42);
@@ -225,7 +225,7 @@ describe("owned Chromium recovery", () => {
             } as unknown as RunningChrome["proc"],
           };
 
-          await stopEasyChrome(running, 500);
+          await stopPlayerOneChrome(running, 500);
         },
       });
 
@@ -280,7 +280,7 @@ describe("owned Chromium recovery", () => {
             } as unknown as RunningChrome["proc"],
           };
 
-          await stopEasyChrome(running, 500);
+          await stopPlayerOneChrome(running, 500);
         },
       });
 
@@ -307,7 +307,7 @@ describe("owned Chromium recovery", () => {
 
     try {
       await expect(
-        stopEasyChrome(
+        stopPlayerOneChrome(
           {
             pid: rootPid,
             exe: { kind: "chromium", path: "/usr/bin/chromium" },

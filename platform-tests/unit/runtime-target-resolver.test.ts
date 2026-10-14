@@ -11,7 +11,7 @@
  *   { kind: "contact" }   → Contacts directory by id
  *
  * The resolver consults `resolveConversationBindingRecord` from the
- * Easy plugin-sdk; we mock it via vitest's vi.mock so the tests
+ * Player One plugin-sdk; we mock it via vitest's vi.mock so the tests
  * run with no live runtime. The contacts paths exercise the actual
  * SQLite-backed contacts module against a temp DB so the channel-row
  * walk + urgency filter are real.
@@ -22,7 +22,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 
-// Mock the Easy conversation-runtime adapter so the resolver's
+// Mock the Player One conversation-runtime adapter so the resolver's
 // binding lookup is deterministic. vi.hoisted lets the mock factory
 // access a top-level variable we can reassign per test.
 const bindingMock = vi.hoisted(() => ({
@@ -40,13 +40,13 @@ vi.mock("../../runtime/src/bindings/records.js", () => ({
   resolveConversationBindingRecord: bindingMock.resolveConversationBindingRecord,
 }));
 
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   DEFAULT_CONTACTS_WORKSPACE_ID,
   addChannel,
   createContact,
 } from "../../runtime/src/flowdown/runtime/contacts.js";
-import { resolveAskTarget } from "../../runtime/src/gateway/easy-registrations/runtime/targetResolver.js";
+import { resolveAskTarget } from "../../runtime/src/gateway/player-one-registrations/runtime/targetResolver.js";
 
 let tmpDb: string;
 

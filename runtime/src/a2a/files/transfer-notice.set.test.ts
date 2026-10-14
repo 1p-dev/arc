@@ -17,7 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { TransferEvent } from "../../instance-transfer/index.js";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { ensureA2aImportedChat, ensureA2aLocalChat } from "../conversation/local-chat.js";
@@ -129,7 +129,7 @@ beforeEach(async () => {
     { id: LOCAL_AGENT },
     { id: IMPORTED_AGENT, runtime: { type: "a2a" } },
   ]);
-  getEasyDb();
+  getPlayerOneDb();
   const self = await ensureSelfA2aPeer();
   if (!self.ok) {
     throw new Error(`self peer unavailable: ${self.reason}`);

@@ -5,7 +5,7 @@
  * `writeConfigFile` (lease, CAS, validation, agent-file staging, backup ring,
  * runtime refresh). This helper exists only for onboarding's best-effort
  * `clawdbot.json` / secondary-state copies, which the runtime never serves on
- * an Easy host, and it refuses the live config and every symlink or hard-link
+ * a Player One host, and it refuses the live config and every symlink or hard-link
  * alias of it before creating a temp file. Retiring the legacy copies
  * altogether is an input-compatibility question for the normalizer table
  * (.local/plugin-migration/R2-migrations, section 6), not a move.
@@ -13,7 +13,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { resolveEasyConfigPath } from "../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { uniqueTempPath } from "../infra/atomic-write.js";
 
 function canonicalTargetPath(filePath: string): string {
@@ -44,7 +44,7 @@ function pathsAlias(left: string, right: string): boolean {
 }
 
 export function writeLegacyConfigCopySync(configPath: string, config: unknown): void {
-  const canonicalPath = resolveEasyConfigPath();
+  const canonicalPath = resolvePlayerOneConfigPath();
   if (pathsAlias(configPath, canonicalPath)) {
     throw new Error("legacy config writer refused the canonical live config target");
   }

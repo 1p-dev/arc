@@ -1,7 +1,7 @@
 // Narrow shared Matrix runtime exports for light runtime-api consumers.
 
 export type { ChannelDirectoryEntry, ChannelMessageActionContext } from "../channels/plugins/types.js";
-export type { EasyConfig } from "../config/config.js";
+export type { PlayerOneConfig } from "../config/config.js";
 export { formatZonedTimestamp } from "../infra/format-time/format-datetime.js";
 export type { PluginRuntime, RuntimeLogger } from "../plugins/runtime/types.js";
 export type { RuntimeEnv } from "../runtime.js";

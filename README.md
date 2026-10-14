@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/easy-logo-white.svg">
-  <img src="docs/images/easy-logo-black.svg" alt="Player One" width="340">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/player-one-logo-white.svg">
+  <img src="docs/images/player-one-logo-black.svg" alt="Player One" width="340">
 </picture>
 <br><br>
 
@@ -58,7 +58,7 @@ Player One is provider-agnostic. An installation connects the AI accounts it is 
 | [Vault broker](docs/technical/subsystems/vault.md) | `services/vault/` | A Go binary that injects secrets into child processes over a Unix socket, so a credential can be used without entering a model's context |
 | [Search indexer](docs/technical/memory/search.md) | `services/search-indexer/` | A full-text index (SQLite FTS5) over chats, jobs, agents, skills and workspace files, fed by the runtime |
 | [Voice bot](docs/technical/subsystems/voice.md) | `services/voice-bot/` | A Python service that runs real-time voice calls against the same agents and memory as text |
-| [Document toolchain](docs/technical/services/README.md) | `services/easy-docs/` | The PDF and PowerPoint command line behind the document skills, installed in the runtime image |
+| [Document toolchain](docs/technical/services/README.md) | `services/player-one-docs/` | The PDF and PowerPoint command line behind the document skills, installed in the runtime image |
 | [OAuth relay](docs/technical/services/README.md) | `services/relay/` | A Cloudflare Worker giving every installation one fixed OAuth callback for workspace cloud sync |
 | [Sandbox images](docs/technical/subsystems/sandbox.md) | `runtime/Dockerfile.sandbox*` | The containers agents run commands in, and the browser image for human-assisted sign-in |
 
@@ -66,7 +66,7 @@ A complete installation runs all of these. The runtime and the web UI ship as tw
 
 ## Documentation
 
-- [Using Player One](https://docs.1p.dev/): what the platform does and how to work with it, for the people who run a business on it. The source lives in the `agency-agent/1p.dev` repository, under `docs/` on the `ops/site-restructure` branch, not in this one.
+- [Using Player One](https://docs.1p.dev/): what the platform does and how to work with it, for the people who run a business on it. The source lives in the `player-one/1p.dev` repository, under `docs/` on the `ops/site-restructure` branch, not in this one.
 - [Technical documentation](docs/technical/README.md): architecture, the runtime, each subsystem, Flowdown, the memory stack, generated reference pages, and how to develop, test and operate an installation.
 
 Reference pages are generated from the source tree: [RPC methods](docs/technical/reference/rpc-methods.md), [tools and toolsets](docs/technical/reference/tools.md), [configuration keys](docs/technical/reference/configuration.md), [environment variables](docs/technical/reference/environment.md), [UI routes](docs/technical/reference/ui-routes.md) and [Flowdown lint rules](docs/technical/reference/flowdown-lint-rules.md).

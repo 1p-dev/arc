@@ -7,11 +7,11 @@ import { buildSystemEntryMessage, type SystemEntryType } from "../sessions/syste
  *
  * Each entry is built by the real `buildSystemEntryMessage`, so it has exactly
  * the stored shape: a `role: "user"` row with `internal_system` provenance and
- * `openclawSystem`, its text prefixed `[system]`. That shape is why the readers
+ * `playerOneSystem`, its text prefixed `[system]`. That shape is why the readers
  * took them for the operator.
  *
  * The chat opens with two entries before the operator says anything, the way
- * an Easy Rider line and a mode change land in a fresh chat, so a reader that
+ * a Sidekick line and a mode change land in a fresh chat, so a reader that
  * takes the first user row as the operator's first words is caught.
  */
 
@@ -22,7 +22,7 @@ export const AGENT_SECOND = "Sent.";
 
 /** The text of each entry, by the kind the readers mislabelled. */
 export const TYPED_ENTRY_TEXT = {
-  rider: "Easy Rider on Studio PC switched to Full access.",
+  rider: "Sidekick on Studio PC switched to Full access.",
   mode: "Speak back is on.",
   notice: "The voice call ended.",
   turnContext: "[Active surfaces: web chat]",
@@ -45,13 +45,13 @@ function entry(type: SystemEntryType, text: string, at: number): Record<string, 
 
 /**
  * The chat's messages in order. The operator speaks twice and the agent twice;
- * everything else is an entry: an Easy Rider line, a conversation-mode change,
+ * everything else is an entry: a Sidekick line, a conversation-mode change,
  * a notice, the trailing context (`agent-turn-context`) after each operator
  * message, a job completion, and a platform continuation with no type.
  */
 export function typedEntryChatMessages(): Array<Record<string, unknown>> {
   return [
-    entry("rider-mode-changed", TYPED_ENTRY_TEXT.rider, 0),
+    entry("sidekick-mode-changed", TYPED_ENTRY_TEXT.rider, 0),
     entry("mode-change", TYPED_ENTRY_TEXT.mode, 1_000),
     { role: "user", content: OPERATOR_FIRST, timestamp: BASE_TS + 2_000 },
     entry("agent-turn-context", TYPED_ENTRY_TEXT.turnContext, 2_001),

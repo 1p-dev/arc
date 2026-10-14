@@ -43,7 +43,7 @@ export type AcpServerOptions = {
 };
 
 export const ACP_AGENT_INFO = {
-  name: "openclaw-acp",
-  title: "Easy ACP Runtime",
+  name: "player-one-acp",
+  title: "Player One ACP Runtime",
   version: VERSION,
 };

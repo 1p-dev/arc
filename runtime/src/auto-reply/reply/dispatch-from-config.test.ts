@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
 import type { PluginTargetedInboundClaimOutcome } from "../../plugins/hooks.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
@@ -95,7 +95,7 @@ const ttsMocks = vi.hoisted(() => {
       return params.payload;
     }),
     normalizeTtsAutoMode: vi.fn((value: unknown) => (typeof value === "string" ? value : undefined)),
-    resolveTtsConfig: vi.fn((_cfg: EasyConfig) => ({ mode: "final" })),
+    resolveTtsConfig: vi.fn((_cfg: PlayerOneConfig) => ({ mode: "final" })),
   };
 });
 
@@ -188,18 +188,18 @@ vi.mock("../../infra/outbound/session-binding-service.js", async (importOriginal
 vi.mock("../../tts/tts.js", () => ({
   maybeApplyTtsToPayload: (params: unknown) => ttsMocks.maybeApplyTtsToPayload(params),
   normalizeTtsAutoMode: (value: unknown) => ttsMocks.normalizeTtsAutoMode(value),
-  resolveTtsConfig: (cfg: EasyConfig) => ttsMocks.resolveTtsConfig(cfg),
+  resolveTtsConfig: (cfg: PlayerOneConfig) => ttsMocks.resolveTtsConfig(cfg),
 }));
 vi.mock("../../tts/tts.runtime.js", () => ({
   maybeApplyTtsToPayload: (params: unknown) => ttsMocks.maybeApplyTtsToPayload(params),
 }));
 vi.mock("../../tts/tts-config.js", () => ({
   normalizeTtsAutoMode: (value: unknown) => ttsMocks.normalizeTtsAutoMode(value),
-  resolveConfiguredTtsMode: (cfg: EasyConfig) => ttsMocks.resolveTtsConfig(cfg).mode,
+  resolveConfiguredTtsMode: (cfg: PlayerOneConfig) => ttsMocks.resolveTtsConfig(cfg).mode,
 }));
 
 const noAbortResult = { handled: false, aborted: false } as const;
-const emptyConfig = {} as EasyConfig;
+const emptyConfig = {} as PlayerOneConfig;
 let dispatchReplyFromConfig: typeof import("./dispatch-from-config.js").dispatchReplyFromConfig;
 let resetInboundDedupe: typeof import("./inbound-dedupe.js").resetInboundDedupe;
 let acpManagerTesting: typeof import("../../acp/control-plane/manager.js").__testing;
@@ -526,7 +526,7 @@ describe("dispatchReplyFromConfig", () => {
       OriginatingTo: "channel:C123",
     });
 
-    const replyResolver = async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: EasyConfig) =>
+    const replyResolver = async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: PlayerOneConfig) =>
       ({ text: "hi" }) satisfies ReplyPayload;
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
@@ -548,7 +548,7 @@ describe("dispatchReplyFromConfig", () => {
       OriginatingTo: "telegram:999",
     });
 
-    const replyResolver = async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: EasyConfig) =>
+    const replyResolver = async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: PlayerOneConfig) =>
       ({ text: "hi" }) satisfies ReplyPayload;
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
@@ -794,7 +794,7 @@ describe("dispatchReplyFromConfig", () => {
       OriginatingTo: "imessage:+15550001111",
     });
 
-    const replyResolver = async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: EasyConfig) =>
+    const replyResolver = async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: PlayerOneConfig) =>
       ({ text: "hi" }) satisfies ReplyPayload;
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
@@ -815,7 +815,7 @@ describe("dispatchReplyFromConfig", () => {
       ExplicitDeliverRoute: true,
     });
 
-    const replyResolver = async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: EasyConfig) =>
+    const replyResolver = async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: PlayerOneConfig) =>
       ({ text: "hi" }) satisfies ReplyPayload;
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
@@ -841,7 +841,7 @@ describe("dispatchReplyFromConfig", () => {
       OriginatingTo: "telegram:999",
     });
 
-    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: PlayerOneConfig) => {
       expect(opts?.onToolResult).toBeDefined();
       await opts?.onToolResult?.({
         text: "NO_REPLY",
@@ -870,7 +870,7 @@ describe("dispatchReplyFromConfig", () => {
       ChatType: "direct",
     });
 
-    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: PlayerOneConfig) => {
       expect(opts?.onToolResult).toBeDefined();
       expect(typeof opts?.onToolResult).toBe("function");
       return { text: "hi" } satisfies ReplyPayload;
@@ -889,7 +889,7 @@ describe("dispatchReplyFromConfig", () => {
       ChatType: "group",
     });
 
-    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: PlayerOneConfig) => {
       expect(opts?.onToolResult).toBeDefined();
       await opts?.onToolResult?.({ text: "🔧 exec: ls" });
       await opts?.onToolResult?.({
@@ -917,7 +917,7 @@ describe("dispatchReplyFromConfig", () => {
       ChatType: "group",
     });
 
-    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: PlayerOneConfig) => {
       await opts?.onToolResult?.({
         text: "Approval required.\n\n```txt\n/approve 117ba06d allow-once\n```",
         channelData: {
@@ -958,7 +958,7 @@ describe("dispatchReplyFromConfig", () => {
       ChatType: "direct",
     });
 
-    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: PlayerOneConfig) => {
       // Simulate tool result emission
       await opts?.onToolResult?.({ text: "🔧 exec: ls" });
       return { text: "done" } satisfies ReplyPayload;
@@ -979,7 +979,7 @@ describe("dispatchReplyFromConfig", () => {
       CommandSource: "native",
     });
 
-    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: PlayerOneConfig) => {
       expect(opts?.onToolResult).toBeDefined();
       await opts?.onToolResult?.({ text: "🔧 tools/sessions_send" });
       await opts?.onToolResult?.({
@@ -1006,7 +1006,7 @@ describe("dispatchReplyFromConfig", () => {
       CommandSource: "native",
     });
 
-    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: PlayerOneConfig) => {
       await opts?.onToolResult?.({
         text: "Approval required.\n\n```txt\n/approve 117ba06d allow-once\n```",
         channelData: {
@@ -1116,7 +1116,7 @@ describe("dispatchReplyFromConfig", () => {
         dispatch: { enabled: true },
         stream: { coalesceIdleMs: 0, maxChunkChars: 128 },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1201,7 +1201,7 @@ describe("dispatchReplyFromConfig", () => {
         enabled: true,
         dispatch: { enabled: true },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1278,7 +1278,7 @@ describe("dispatchReplyFromConfig", () => {
         enabled: true,
         dispatch: { enabled: true },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1360,7 +1360,7 @@ describe("dispatchReplyFromConfig", () => {
         enabled: true,
         dispatch: { enabled: true },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1414,7 +1414,7 @@ describe("dispatchReplyFromConfig", () => {
           default: "deny",
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1463,7 +1463,7 @@ describe("dispatchReplyFromConfig", () => {
           default: "deny",
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1520,7 +1520,7 @@ describe("dispatchReplyFromConfig", () => {
           default: "allow",
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1573,7 +1573,7 @@ describe("dispatchReplyFromConfig", () => {
           default: "deny",
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1629,7 +1629,7 @@ describe("dispatchReplyFromConfig", () => {
           default: "deny",
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1688,7 +1688,7 @@ describe("dispatchReplyFromConfig", () => {
         dispatch: { enabled: true },
         stream: { coalesceIdleMs: 0, maxChunkChars: 256 },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1736,7 +1736,7 @@ describe("dispatchReplyFromConfig", () => {
         dispatch: { enabled: true },
         stream: { coalesceIdleMs: 0, maxChunkChars: 256 },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1784,7 +1784,7 @@ describe("dispatchReplyFromConfig", () => {
         dispatch: { enabled: true },
         stream: { coalesceIdleMs: 0, maxChunkChars: 128 },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1836,7 +1836,7 @@ describe("dispatchReplyFromConfig", () => {
         enabled: true,
         dispatch: { enabled: true },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1877,7 +1877,7 @@ describe("dispatchReplyFromConfig", () => {
         enabled: true,
         dispatch: { enabled: false },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1906,7 +1906,7 @@ describe("dispatchReplyFromConfig", () => {
         enabled: true,
         dispatch: { enabled: true },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -1955,7 +1955,7 @@ describe("dispatchReplyFromConfig", () => {
         enabled: true,
         dispatch: { enabled: true },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -2007,7 +2007,7 @@ describe("dispatchReplyFromConfig", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "discord",
@@ -2253,7 +2253,7 @@ describe("dispatchReplyFromConfig", () => {
       channels: {
         telegram: { accounts: { default: { inbound: { unclaimed: "none" } } } },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "telegram",
@@ -2289,7 +2289,7 @@ describe("dispatchReplyFromConfig", () => {
       channels: {
         telegram: { accounts: { default: { inbound: { unclaimed: "agent" } } } },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "telegram",
@@ -2369,7 +2369,7 @@ describe("dispatchReplyFromConfig", () => {
 
   it("emits diagnostics when enabled", async () => {
     setNoAbort();
-    const cfg = { diagnostics: { enabled: true } } as EasyConfig;
+    const cfg = { diagnostics: { enabled: true } } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
       Provider: "slack",
@@ -2402,7 +2402,7 @@ describe("dispatchReplyFromConfig", () => {
     hookMocks.runner.hasHooks.mockImplementation(
       ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
-    hookMocks.registry.plugins = [{ id: "openclaw-codex-app-server", status: "loaded" }];
+    hookMocks.registry.plugins = [{ id: "player-one-codex-app-server", status: "loaded" }];
     hookMocks.runner.runInboundClaimForPluginOutcome.mockResolvedValue({
       status: "handled",
       result: { handled: true },
@@ -2420,8 +2420,8 @@ describe("dispatchReplyFromConfig", () => {
       boundAt: 1710000000000,
       metadata: {
         pluginBindingOwner: "plugin",
-        pluginId: "openclaw-codex-app-server",
-        pluginRoot: "/Users/huntharo/github/openclaw-app-server",
+        pluginId: "player-one-codex-app-server",
+        pluginRoot: "/Users/huntharo/github/player-one-app-server",
       },
     } satisfies SessionBindingRecord);
     const cfg = emptyConfig;
@@ -2450,7 +2450,7 @@ describe("dispatchReplyFromConfig", () => {
     expect(result).toEqual({ queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } });
     expect(sessionBindingMocks.touch).toHaveBeenCalledWith("binding-1");
     expect(hookMocks.runner.runInboundClaimForPluginOutcome).toHaveBeenCalledWith(
-      "openclaw-codex-app-server",
+      "player-one-codex-app-server",
       expect.objectContaining({
         channel: "discord",
         accountId: "default",
@@ -2472,7 +2472,7 @@ describe("dispatchReplyFromConfig", () => {
     hookMocks.runner.hasHooks.mockImplementation(
       ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
-    hookMocks.registry.plugins = [{ id: "openclaw-codex-app-server", status: "loaded" }];
+    hookMocks.registry.plugins = [{ id: "player-one-codex-app-server", status: "loaded" }];
     hookMocks.runner.runInboundClaimForPluginOutcome.mockResolvedValue({
       status: "handled",
       result: { handled: true },
@@ -2490,8 +2490,8 @@ describe("dispatchReplyFromConfig", () => {
       boundAt: 1710000000000,
       metadata: {
         pluginBindingOwner: "plugin",
-        pluginId: "openclaw-codex-app-server",
-        pluginRoot: "/Users/huntharo/github/openclaw-app-server",
+        pluginId: "player-one-codex-app-server",
+        pluginRoot: "/Users/huntharo/github/player-one-app-server",
       },
     } satisfies SessionBindingRecord);
     const cfg = emptyConfig;
@@ -2521,7 +2521,7 @@ describe("dispatchReplyFromConfig", () => {
     expect(result).toEqual({ queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } });
     expect(sessionBindingMocks.touch).toHaveBeenCalledWith("binding-dm-1");
     expect(hookMocks.runner.runInboundClaimForPluginOutcome).toHaveBeenCalledWith(
-      "openclaw-codex-app-server",
+      "player-one-codex-app-server",
       expect.objectContaining({
         channel: "discord",
         accountId: "default",
@@ -2538,7 +2538,7 @@ describe("dispatchReplyFromConfig", () => {
     expect(replyResolver).not.toHaveBeenCalled();
   });
 
-  it("falls back to Easy once per startup when a bound plugin is missing", async () => {
+  it("falls back to Player One once per startup when a bound plugin is missing", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
       ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
@@ -2559,9 +2559,9 @@ describe("dispatchReplyFromConfig", () => {
       boundAt: 1710000000000,
       metadata: {
         pluginBindingOwner: "plugin",
-        pluginId: "openclaw-codex-app-server",
+        pluginId: "player-one-codex-app-server",
         pluginName: "Codex App Server",
-        pluginRoot: "/Users/huntharo/github/openclaw-app-server",
+        pluginRoot: "/Users/huntharo/github/player-one-app-server",
         detachHint: "/codex_detach",
       },
     } satisfies SessionBindingRecord);
@@ -2591,7 +2591,7 @@ describe("dispatchReplyFromConfig", () => {
     const firstNotice = (firstDispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
       | ReplyPayload
       | undefined;
-    expect(firstNotice?.text).toContain("Routing this message to Easy instead.");
+    expect(firstNotice?.text).toContain("Routing this message to Player One instead.");
     expect(firstNotice?.text).toContain("/codex_detach");
     expect(replyResolver).toHaveBeenCalledTimes(1);
     expect(hookMocks.runner.runInboundClaim).not.toHaveBeenCalled();
@@ -2654,7 +2654,7 @@ describe("dispatchReplyFromConfig", () => {
           pluginBindingOwner: "plugin",
           pluginId: "team-orchestration",
           pluginName: "Job Orchestration",
-          pluginRoot: "/home/node/.openclaw/extensions/team-orchestration",
+          pluginRoot: "/home/node/.1p/extensions/team-orchestration",
           detachHint: "/flow_detach",
         },
       } satisfies SessionBindingRecord);
@@ -2681,24 +2681,24 @@ describe("dispatchReplyFromConfig", () => {
       });
 
       // The IIFE ran (no runner method), recognised the core-owned id as
-      // never-missing, and the dispatch fell back to Easy without a
+      // never-missing, and the dispatch fell back to Player One without a
       // crash -- the notice and the resolver prove the whole path executed.
       const notice = (dispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
         | ReplyPayload
         | undefined;
-      expect(notice?.text).toContain("Routing this message to Easy instead.");
+      expect(notice?.text).toContain("Routing this message to Player One instead.");
       expect(replyResolver).toHaveBeenCalledTimes(1);
     } finally {
       hookMocks.runner.runInboundClaimForPluginOutcome = savedOutcomeMethod;
     }
   });
 
-  it("falls back to Easy when the bound plugin is loaded but has no inbound_claim handler", async () => {
+  it("falls back to Player One when the bound plugin is loaded but has no inbound_claim handler", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
       ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
-    hookMocks.registry.plugins = [{ id: "openclaw-codex-app-server", status: "loaded" }];
+    hookMocks.registry.plugins = [{ id: "player-one-codex-app-server", status: "loaded" }];
     hookMocks.runner.runInboundClaimForPluginOutcome.mockResolvedValue({
       status: "no_handler",
     });
@@ -2715,9 +2715,9 @@ describe("dispatchReplyFromConfig", () => {
       boundAt: 1710000000000,
       metadata: {
         pluginBindingOwner: "plugin",
-        pluginId: "openclaw-codex-app-server",
+        pluginId: "player-one-codex-app-server",
         pluginName: "Codex App Server",
-        pluginRoot: "/Users/huntharo/github/openclaw-app-server",
+        pluginRoot: "/Users/huntharo/github/player-one-app-server",
       },
     } satisfies SessionBindingRecord);
     const dispatcher = createDispatcher();
@@ -2745,7 +2745,7 @@ describe("dispatchReplyFromConfig", () => {
     const notice = (dispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
       | ReplyPayload
       | undefined;
-    expect(notice?.text).toContain("Routing this message to Easy instead.");
+    expect(notice?.text).toContain("Routing this message to Player One instead.");
     expect(replyResolver).toHaveBeenCalledTimes(1);
     expect(hookMocks.runner.runInboundClaim).not.toHaveBeenCalled();
   });
@@ -2755,7 +2755,7 @@ describe("dispatchReplyFromConfig", () => {
     hookMocks.runner.hasHooks.mockImplementation(
       ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
-    hookMocks.registry.plugins = [{ id: "openclaw-codex-app-server", status: "loaded" }];
+    hookMocks.registry.plugins = [{ id: "player-one-codex-app-server", status: "loaded" }];
     hookMocks.runner.runInboundClaimForPluginOutcome.mockResolvedValue({
       status: "declined",
     });
@@ -2772,9 +2772,9 @@ describe("dispatchReplyFromConfig", () => {
       boundAt: 1710000000000,
       metadata: {
         pluginBindingOwner: "plugin",
-        pluginId: "openclaw-codex-app-server",
+        pluginId: "player-one-codex-app-server",
         pluginName: "Codex App Server",
-        pluginRoot: "/Users/huntharo/github/openclaw-app-server",
+        pluginRoot: "/Users/huntharo/github/player-one-app-server",
         detachHint: "/codex_detach",
       },
     } satisfies SessionBindingRecord);
@@ -2814,7 +2814,7 @@ describe("dispatchReplyFromConfig", () => {
     hookMocks.runner.hasHooks.mockImplementation(
       ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
-    hookMocks.registry.plugins = [{ id: "openclaw-codex-app-server", status: "loaded" }];
+    hookMocks.registry.plugins = [{ id: "player-one-codex-app-server", status: "loaded" }];
     hookMocks.runner.runInboundClaimForPluginOutcome.mockResolvedValue({
       status: "error",
       error: "boom",
@@ -2832,9 +2832,9 @@ describe("dispatchReplyFromConfig", () => {
       boundAt: 1710000000000,
       metadata: {
         pluginBindingOwner: "plugin",
-        pluginId: "openclaw-codex-app-server",
+        pluginId: "player-one-codex-app-server",
         pluginName: "Codex App Server",
-        pluginRoot: "/Users/huntharo/github/openclaw-app-server",
+        pluginRoot: "/Users/huntharo/github/player-one-app-server",
       },
     } satisfies SessionBindingRecord);
     const dispatcher = createDispatcher();
@@ -2870,7 +2870,7 @@ describe("dispatchReplyFromConfig", () => {
 
   it("marks diagnostics skipped for duplicate inbound messages", async () => {
     setNoAbort();
-    const cfg = { diagnostics: { enabled: true } } as EasyConfig;
+    const cfg = { diagnostics: { enabled: true } } as PlayerOneConfig;
     const ctx = buildTestCtx({
       Provider: "whatsapp",
       OriginatingChannel: "whatsapp",

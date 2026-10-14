@@ -14,10 +14,10 @@ The runtime is a fork of an open-source agent runtime and no longer tracks it; t
 | Web UI | `ui/` | A React and TypeScript single-page app built with Vite. Served as a static bundle by nginx, with no server of its own; it talks to the runtime directly. |
 | Bundled extensions | `runtime/extensions/` | One directory per chat channel or model provider, compiled into the runtime image and switched on or off per installation from configuration. |
 | Flowdown library | `flowdown/` | The flow linter, the runtime entry schema, and the CLI and SDK that compiled flow artefacts call while they run. |
-| Vault broker | `services/vault/` | A Go binary, `easy-vault`, that runs as its own system user and mediates access to stored secrets. |
+| Vault broker | `services/vault/` | A Go binary, `player-one-vault`, that runs as its own system user and mediates access to stored secrets. |
 | Search indexer | `services/search-indexer/` | A service with an embedded SQLite database and an FTS5 index over sessions, jobs, tasks, agents, skills and workspace file names. |
 | Voice bot | `services/voice-bot/` | A Python service that runs real-time voice calls. |
-| Document CLI | `services/easy-docs/` | The PDF and PowerPoint command line behind the document skills, installed in the runtime image at `/opt/easy-docs`. |
+| Document CLI | `services/player-one-docs/` | The PDF and PowerPoint command line behind the document skills, installed in the runtime image at `/opt/player-one-docs`. |
 | OAuth relay | `services/relay/` | A Cloudflare Worker that completes the OAuth handshake for workspace sync. Deployed separately from the images. |
 | Sandbox images | `runtime/Dockerfile.sandbox`, `runtime/Dockerfile.sandbox-common`, `runtime/Dockerfile.sandbox-browser` | The Debian images agents run commands in: a minimal base, a toolchain layer on top of it, and a browser image carrying Chromium, openbox and noVNC. |
 
@@ -25,7 +25,7 @@ Two more pieces come from outside the repository: Fold, the memory store that gi
 
 ## How the pieces ship
 
-The repository builds two images from the same source tree: the root `Dockerfile` builds the runtime image, and `Dockerfile.ui` builds the UI image. The runtime image carries the compiled runtime and its extensions, the bundled content under `/app/assets` (skills, templates, flow backbones, release notes), the document CLI, the `easy-vault` binary and the `claw` coding CLI. The search indexer and the voice bot build their own images from `services/`, each with its own CI workflow.
+The repository builds two images from the same source tree: the root `Dockerfile` builds the runtime image, and `Dockerfile.ui` builds the UI image. The runtime image carries the compiled runtime and its extensions, the bundled content under `/app/assets` (skills, templates, flow backbones, release notes), the document CLI, the `player-one-vault` binary and the `claw` coding CLI. The search indexer and the voice bot build their own images from `services/`, each with its own CI workflow.
 
 Every installation receives the runtime and the UI from the same commit, and they deploy as one unit. Nothing negotiates a version with anything else, and a mixed-version installation is a broken deploy to fix rather than a state the code supports.
 
@@ -41,8 +41,8 @@ The orchestration that used to live in a separate plugin under `plugin/` now com
 4. The runtime answers `hello-ok` with the protocol version, server information, the methods and events this connection may use, a state snapshot and the connection policy. An unpaired device is refused with `PAIRING_REQUIRED` and waits for approval on Admin > Devices (`/admin/devices`).
 5. Every later call is one JSON frame, `{ type: "req", id, method, params }`, answered by one `{ type: "res", id, ok, payload }`. Anything the runtime pushes, such as streamed assistant text, job progress or state changes, arrives as `{ type: "event", event, payload }`. The frame types are in `ui/src/gateway/types.ts` and the methods are registered under `runtime/src/gateway/server-methods/`.
 6. A chat turn assembles instructions, skills and memory into a prompt, calls the configured model provider over HTTPS, and streams the reply back as events.
-7. Tool calls run in one of three places: in the runtime process, inside a sandbox container that the runtime creates and drives through Docker, or under the vault broker when the command needs a secret. The broker speaks a binary protocol over a Unix socket at `/run/easy-vault/control.sock`, which is how a command can use a credential the runtime authorises but never puts in a model's context.
-8. Images, attachments, workspace files, agent avatars and branding assets are fetched over ordinary HTTP from the runtime under `/__files__`, `/__jobs__`, `/__avatars__` and `/__branding__`, registered in `runtime/src/gateway/easy-http/routes.ts`.
+7. Tool calls run in one of three places: in the runtime process, inside a sandbox container that the runtime creates and drives through Docker, or under the vault broker when the command needs a secret. The broker speaks a binary protocol over a Unix socket at `/run/player-one-vault/control.sock`, which is how a command can use a credential the runtime authorises but never puts in a model's context.
+8. Images, attachments, workspace files, agent avatars and branding assets are fetched over ordinary HTTP from the runtime under `/__files__`, `/__jobs__`, `/__avatars__` and `/__branding__`, registered in `runtime/src/gateway/player-one-http/routes.ts`.
 9. When the turn ends, the runtime writes the transcript under the state directory and tells the search indexer which scopes changed, so the next search sees them.
 
 Three conversations do not start in the browser:
@@ -55,9 +55,9 @@ Three conversations do not start in the browser:
 
 Player One keeps two roots, and they coincide only on a single-host install.
 
-**The state directory** holds mutable runtime state: the live configuration file (`easy.json` on a fresh install), per-agent registration, sessions and transcripts under `agents/`, and the databases.
+**The state directory** holds mutable runtime state: the live configuration file (`1p.json` on a fresh install), per-agent registration, sessions and transcripts under `agents/`, and the databases.
 
-**The config home** holds the trees a person expects to find in a home directory: workspaces, custom and synced skills, agent templates and the credential store. On a fresh install it is `~/.easy`.
+**The config home** holds the trees a person expects to find in a home directory: workspaces, custom and synced skills, agent templates and the credential store. On a fresh install it is `~/.1p`.
 
 Code never derives either path by hand. `runtime/src/canon/paths.ts` is the single resolver, because the two roots diverge in a clustered deployment and a path that works on one layout proves nothing about another.
 

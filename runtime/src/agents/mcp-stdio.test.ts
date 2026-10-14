@@ -4,7 +4,7 @@
 // the strict allowlist, so it has to pin the profile: getVaultInstallationProfile
 // reads the process env when no marker file exists, and the temp test home has
 // none. Without this the suite silently measures legacy behaviour.
-process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
+process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
 
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -18,9 +18,9 @@ describe("MCP child-process boundary", () => {
         PATH: "/usr/bin",
         HOME: "/gateway",
         OPENAI_API_KEY: "provider-secret", // pragma: allowlist secret
-        EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+        PLAYER_ONE_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
         SIDECAR__ADMIN_TOKEN: "admin-secret", // pragma: allowlist secret
-        OPENCLAW_AUTH_PROFILE: "profile-secret", // pragma: allowlist secret
+        PLAYER_ONE_AUTH_PROFILE: "profile-secret", // pragma: allowlist secret
         VAULT_CAPABILITY: "vault-secret", // pragma: allowlist secret
       },
       configuredEnv: {
@@ -34,16 +34,16 @@ describe("MCP child-process boundary", () => {
       MCP_LOG_LEVEL: "debug",
     });
     expect(env.OPENAI_API_KEY).toBeUndefined();
-    expect(env.EASY_GATEWAY_TOKEN).toBeUndefined();
+    expect(env.PLAYER_ONE_GATEWAY_TOKEN).toBeUndefined();
     expect(env.SIDECAR__ADMIN_TOKEN).toBeUndefined();
-    expect(env.OPENCLAW_AUTH_PROFILE).toBeUndefined();
+    expect(env.PLAYER_ONE_AUTH_PROFILE).toBeUndefined();
     expect(env.VAULT_CAPABILITY).toBeUndefined();
   });
 
   // The refusal names every blocked key and `mcp-stdio.ts` sorts them, so the
   // ORDER below is derived from the spellings: renaming the runtime token's
   // legacy spelling to EASY_GATEWAY_TOKEN (2cfc08147, "feat(env): flip the
-  // read sites -- EASY_* is canonical, tool-applied") moved it from last to second and
+  // read sites -- PLAYER_ONE_* is canonical, tool-applied") moved it from last to second and
   // left this regex pinning an order the guard can no longer produce. The tool
   // rewrote the identifier inside the literal; nothing told it that the literal
   // encoded a sort.
@@ -51,13 +51,13 @@ describe("MCP child-process boundary", () => {
     expect(() =>
       resolveStdioMcpServerSpawnEnv({
         configuredEnv: {
-          EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+          PLAYER_ONE_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
           AWS_ACCESS_KEY_ID: "access-key-id", // pragma: allowlist secret
           OAUTH_CLIENT_ID: "oauth-client-id", // pragma: allowlist secret
           GOOGLE_APPLICATION_CREDENTIALS: "/run/secrets/google.json",
         },
       }),
-    ).toThrow(/AWS_ACCESS_KEY_ID, EASY_GATEWAY_TOKEN, GOOGLE_APPLICATION_CREDENTIALS, OAUTH_CLIENT_ID/u);
+    ).toThrow(/AWS_ACCESS_KEY_ID, PLAYER_ONE_GATEWAY_TOKEN, GOOGLE_APPLICATION_CREDENTIALS, OAUTH_CLIENT_ID/u);
   });
 
   it("launches as the gateway user in the workspace and preserves exact argv", () => {
@@ -74,7 +74,7 @@ describe("MCP child-process boundary", () => {
       platform: "linux",
       sourceEnv: {
         PATH: "/usr/bin",
-        EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+        PLAYER_ONE_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
       },
     });
 
@@ -83,7 +83,7 @@ describe("MCP child-process boundary", () => {
     expect(launch.args).toEqual(["server script.js", "--name='alpha'"]);
     expect(launch.cwd).toBe(workspaceDir);
     expect(launch.env).toEqual({ PATH: "/usr/bin", MCP_MODE: "stdio" });
-    expect(launch.env.EASY_GATEWAY_TOKEN).toBeUndefined();
+    expect(launch.env.PLAYER_ONE_GATEWAY_TOKEN).toBeUndefined();
     // The identity is the gateway's own, so it is the process uid on Linux.
     const uid = process.getuid?.();
     if (uid && uid > 0) {

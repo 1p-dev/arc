@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import JSON5 from "json5";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../agents/workspace.js";
-import { type EasyConfig, createConfigIO, writeConfigFile } from "../config/config.js";
+import { type PlayerOneConfig, createConfigIO, writeConfigFile } from "../config/config.js";
 import { formatConfigPath, logConfigUpdated } from "../config/logging.js";
 import { resolveSessionTranscriptsDir } from "../config/sessions.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -11,13 +11,13 @@ import { shortenHomePath } from "../utils.js";
 
 async function readConfigFileRaw(configPath: string): Promise<{
   exists: boolean;
-  parsed: EasyConfig;
+  parsed: PlayerOneConfig;
 }> {
   try {
     const raw = await fs.readFile(configPath, "utf-8");
     const parsed = JSON5.parse(raw);
     if (parsed && typeof parsed === "object") {
-      return { exists: true, parsed: parsed as EasyConfig };
+      return { exists: true, parsed: parsed as PlayerOneConfig };
     }
     return { exists: true, parsed: {} };
   } catch {
@@ -37,14 +37,14 @@ export async function setupCommand(opts?: { workspace?: string }, runtime: Runti
   // rejects, so it must not go through validation to get at them. It also
   // carries no read provenance, and the writer refuses a candidate it cannot
   // trace to a read, so take the baseline from the same file separately.
-  // Without this, `openclaw setup` over an existing config fails closed with a
+  // Without this, `1p setup` over an existing config fails closed with a
   // conflict no retry can clear (#439).
   const { writeOptions } = await io.readConfigFileSnapshotForWrite();
   const defaults = cfg.agents?.defaults ?? {};
 
   const workspace = desiredWorkspace ?? defaults.workspace ?? DEFAULT_AGENT_WORKSPACE_DIR;
 
-  const next: EasyConfig = {
+  const next: PlayerOneConfig = {
     ...cfg,
     agents: {
       ...cfg.agents,

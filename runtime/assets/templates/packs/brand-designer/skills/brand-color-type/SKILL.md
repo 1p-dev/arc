@@ -2,7 +2,7 @@
 name: brand-color-type
 parent: brand-core
 description: "Colour and type as a system: build the ramp in a perceptual space, gate it with APCA not just WCAG ratios, give type named roles — so the brand survives dark mode and real screens."
-metadata: {"easy": {"emoji": "🎨", "always": false}}
+metadata: {"player-one": {"emoji": "🎨", "always": false}}
 disable-model-invocation: true
 ---
 

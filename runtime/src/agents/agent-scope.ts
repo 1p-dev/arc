@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isWithin } from "../canon/paths.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
@@ -27,7 +27,7 @@ function stripNullBytes(s: string): string {
 
 export { resolveAgentIdFromSessionKey };
 
-type AgentEntry = NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number];
+type AgentEntry = NonNullable<NonNullable<PlayerOneConfig["agents"]>["list"]>[number];
 
 type ResolvedAgentConfig = {
   name?: string;
@@ -50,7 +50,7 @@ type ResolvedAgentConfig = {
 
 let defaultAgentWarned = false;
 
-export function listAgentEntries(cfg: EasyConfig): AgentEntry[] {
+export function listAgentEntries(cfg: PlayerOneConfig): AgentEntry[] {
   const list = cfg.agents?.list;
   if (!Array.isArray(list)) {
     return [];
@@ -58,7 +58,7 @@ export function listAgentEntries(cfg: EasyConfig): AgentEntry[] {
   return list.filter((entry): entry is AgentEntry => Boolean(entry && typeof entry === "object"));
 }
 
-function listCanonicalAgentEntries(cfg: EasyConfig): AgentEntry[] {
+function listCanonicalAgentEntries(cfg: PlayerOneConfig): AgentEntry[] {
   return listAgentEntries(cfg).filter((entry) => {
     const rawId = entry?.id;
     return isValidAgentId(rawId) && rawId === normalizeAgentId(rawId);
@@ -75,12 +75,12 @@ function listCanonicalAgentEntries(cfg: EasyConfig): AgentEntry[] {
  * apart from an id it simply cannot describe. Re-deriving the condition is how
  * the two quietly merge.
  */
-export function isBootstrapAgentRegistration(cfg: EasyConfig): boolean {
+export function isBootstrapAgentRegistration(cfg: PlayerOneConfig): boolean {
   const configuredList = cfg.agents?.list;
   return configuredList === undefined || (Array.isArray(configuredList) && configuredList.length === 0);
 }
 
-export function listAgentIds(cfg: EasyConfig): string[] {
+export function listAgentIds(cfg: PlayerOneConfig): string[] {
   if (isBootstrapAgentRegistration(cfg)) {
     return [DEFAULT_AGENT_ID];
   }
@@ -107,7 +107,7 @@ export function listAgentIds(cfg: EasyConfig): string[] {
  * or workspace directory as proof that an agent exists. An empty legacy
  * configuration retains the platform's bootstrap `main` registration.
  */
-export function isRegisteredAgentId(cfg: EasyConfig, agentId: string): boolean {
+export function isRegisteredAgentId(cfg: PlayerOneConfig, agentId: string): boolean {
   if (!isValidAgentId(agentId)) {
     return false;
   }
@@ -124,7 +124,7 @@ export function isRegisteredAgentId(cfg: EasyConfig, agentId: string): boolean {
  * itself. Nothing stops an operator marking one default by hand, and the
  * failure would be silent and everywhere.
  */
-export function resolveDefaultAgentId(cfg: EasyConfig): string {
+export function resolveDefaultAgentId(cfg: PlayerOneConfig): string {
   const agents = listCanonicalAgentEntries(cfg).filter((agent) => {
     const id = agent?.id?.trim();
     return !id || agentHasLocalResourcePrincipal(id);
@@ -141,7 +141,7 @@ export function resolveDefaultAgentId(cfg: EasyConfig): string {
   return normalizeAgentId(chosen || DEFAULT_AGENT_ID);
 }
 
-export function resolveSessionAgentIds(params: { sessionKey?: string; config?: EasyConfig; agentId?: string }): {
+export function resolveSessionAgentIds(params: { sessionKey?: string; config?: PlayerOneConfig; agentId?: string }): {
   defaultAgentId: string;
   sessionAgentId: string;
 } {
@@ -155,16 +155,16 @@ export function resolveSessionAgentIds(params: { sessionKey?: string; config?: E
   return { defaultAgentId, sessionAgentId };
 }
 
-export function resolveSessionAgentId(params: { sessionKey?: string; config?: EasyConfig }): string {
+export function resolveSessionAgentId(params: { sessionKey?: string; config?: PlayerOneConfig }): string {
   return resolveSessionAgentIds(params).sessionAgentId;
 }
 
-function resolveAgentEntry(cfg: EasyConfig, agentId: string): AgentEntry | undefined {
+function resolveAgentEntry(cfg: PlayerOneConfig, agentId: string): AgentEntry | undefined {
   const id = normalizeAgentId(agentId);
   return listCanonicalAgentEntries(cfg).find((entry) => entry.id === id);
 }
 
-export function resolveAgentConfig(cfg: EasyConfig, agentId: string): ResolvedAgentConfig | undefined {
+export function resolveAgentConfig(cfg: PlayerOneConfig, agentId: string): ResolvedAgentConfig | undefined {
   const id = normalizeAgentId(agentId);
   const entry = resolveAgentEntry(cfg, id);
   if (!entry) {
@@ -191,7 +191,7 @@ export function resolveAgentConfig(cfg: EasyConfig, agentId: string): ResolvedAg
   };
 }
 
-export function resolveAgentSkillsFilter(cfg: EasyConfig, agentId: string): string[] | undefined {
+export function resolveAgentSkillsFilter(cfg: PlayerOneConfig, agentId: string): string[] | undefined {
   return normalizeSkillFilter(resolveAgentConfig(cfg, agentId)?.skills);
 }
 
@@ -202,23 +202,23 @@ export function resolveAgentSkillsFilter(cfg: EasyConfig, agentId: string): stri
 // unread; the boot migration moves them into the routing store.
 
 /** Primary from a rule scoped to this agent (undefined when only default/platform routing applies). */
-export function resolveAgentExplicitModelPrimary(cfg: EasyConfig, agentId: string): string | undefined {
+export function resolveAgentExplicitModelPrimary(cfg: PlayerOneConfig, agentId: string): string | undefined {
   const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
   return route.source === "rule" ? `${route.primary.provider}/${route.primary.model}` : undefined;
 }
 
-export function resolveAgentEffectiveModelPrimary(cfg: EasyConfig, agentId: string): string | undefined {
+export function resolveAgentEffectiveModelPrimary(cfg: PlayerOneConfig, agentId: string): string | undefined {
   const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
   return route.source === "platform" || !route.primary ? undefined : `${route.primary.provider}/${route.primary.model}`;
 }
 
 // Backward-compatible alias. Prefer explicit/effective helpers at new call sites.
-export function resolveAgentModelPrimary(cfg: EasyConfig, agentId: string): string | undefined {
+export function resolveAgentModelPrimary(cfg: PlayerOneConfig, agentId: string): string | undefined {
   return resolveAgentExplicitModelPrimary(cfg, agentId);
 }
 
 /** Fallback chain from a rule scoped to this agent (undefined when no rule matched). */
-export function resolveAgentModelFallbacksOverride(cfg: EasyConfig, agentId: string): string[] | undefined {
+export function resolveAgentModelFallbacksOverride(cfg: PlayerOneConfig, agentId: string): string[] | undefined {
   const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
   return route.source === "rule" ? route.fallbacks : undefined;
 }
@@ -237,7 +237,7 @@ export function resolveFallbackAgentId(params: { agentId?: string | null; sessio
  * to reading the deprecated config keys.
  */
 export function resolveRunModelFallbacksOverride(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   agentId?: string | null;
   sessionKey?: string | null;
 }): string[] | undefined {
@@ -275,7 +275,7 @@ export function resolveRunModelFallbacksOverride(params: {
  * whether some unrelated provider on the instance still has a free account.
  */
 export function resolveRunModelChain(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   agentId?: string | null;
   sessionKey?: string | null;
 }): string[] {
@@ -297,7 +297,7 @@ export function resolveRunModelChain(params: {
 }
 
 export function hasConfiguredModelFallbacks(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   agentId?: string | null;
   sessionKey?: string | null;
 }): boolean {
@@ -321,7 +321,7 @@ export function hasConfiguredModelFallbacks(params: {
  * before anything is resolved on their behalf. A sweep asking for a path is not
  * an agent asking for a resource.
  */
-export function resolveAgentWorkspaceDir(cfg: EasyConfig, agentId: string) {
+export function resolveAgentWorkspaceDir(cfg: PlayerOneConfig, agentId: string) {
   const id = normalizeAgentId(agentId);
   const configured = resolveAgentConfig(cfg, id)?.workspace?.trim();
   if (configured) {
@@ -367,7 +367,7 @@ function isPathWithinRoot(candidatePath: string, rootPath: string): boolean {
   return isWithin(rootPath, candidatePath);
 }
 
-export function resolveAgentIdsByWorkspacePath(cfg: EasyConfig, workspacePath: string): string[] {
+export function resolveAgentIdsByWorkspacePath(cfg: PlayerOneConfig, workspacePath: string): string[] {
   const normalizedWorkspacePath = normalizePathForComparison(workspacePath);
   const ids = listAgentIds(cfg);
   const matches: Array<{ id: string; workspaceDir: string; order: number }> = [];
@@ -392,11 +392,11 @@ export function resolveAgentIdsByWorkspacePath(cfg: EasyConfig, workspacePath: s
   return matches.map((entry) => entry.id);
 }
 
-export function resolveAgentIdByWorkspacePath(cfg: EasyConfig, workspacePath: string): string | undefined {
+export function resolveAgentIdByWorkspacePath(cfg: PlayerOneConfig, workspacePath: string): string | undefined {
   return resolveAgentIdsByWorkspacePath(cfg, workspacePath)[0];
 }
 
-export function resolveAgentDir(cfg: EasyConfig, agentId: string, env: NodeJS.ProcessEnv = process.env) {
+export function resolveAgentDir(cfg: PlayerOneConfig, agentId: string, env: NodeJS.ProcessEnv = process.env) {
   const id = normalizeAgentId(agentId);
   const configured = resolveAgentConfig(cfg, id)?.agentDir?.trim();
   if (configured) {

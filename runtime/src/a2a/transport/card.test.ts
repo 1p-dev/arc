@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 import { buildA2aOpenCard } from "../open/card.js";
-import { A2A_EASY_CARD_EXTENSION_URI } from "../wire/envelope.js";
+import { A2A_PLAYER_ONE_CARD_EXTENSION_URI } from "../wire/envelope.js";
 import { A2A_CARD_PROTOCOL_VERSION, A2A_CARD_SKILL, A2A_CARD_SURFACE_VERSION, buildA2aAgentCard } from "./card.js";
 import { loadA2aSdk } from "./sdk-load.js";
 
@@ -44,7 +44,7 @@ describe("the agent card", () => {
     expect(card.capabilities?.pushNotifications).toBe(true);
     expect(buildA2aOpenCard({ endpointUrl: ENDPOINT }).capabilities?.pushNotifications).toBe(false);
     expect(card.capabilities?.extendedAgentCard ?? false).toBe(false);
-    expect(card.capabilities?.extensions?.map((extension) => extension.uri)).toEqual([A2A_EASY_CARD_EXTENSION_URI]);
+    expect(card.capabilities?.extensions?.map((extension) => extension.uri)).toEqual([A2A_PLAYER_ONE_CARD_EXTENSION_URI]);
     expect(card.securitySchemes).toEqual({});
   });
 
@@ -107,6 +107,6 @@ describe("the agent card", () => {
     const restored = sdk.AgentCard.fromJSON(sdk.AgentCard.toJSON(card));
     expect(restored.supportedInterfaces[0]?.url).toBe(ENDPOINT);
     expect(restored.supportedInterfaces[0]?.protocolBinding).toBe("JSONRPC");
-    expect(restored.capabilities?.extensions?.[0]?.uri).toBe(A2A_EASY_CARD_EXTENSION_URI);
+    expect(restored.capabilities?.extensions?.[0]?.uri).toBe(A2A_PLAYER_ONE_CARD_EXTENSION_URI);
   });
 });

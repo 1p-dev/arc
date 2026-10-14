@@ -1,8 +1,8 @@
 // Register the curated providers into a freshly built per-run ModelRegistry so
-// curated model ids resolve via registry.find() with NO openclaw.json row.
+// curated model ids resolve via registry.find() with NO 1p.json row.
 //
 // THE ONE PATH (dispatch source for curated models). The old boot injector that
-// wrote curated rows into openclaw.json is REMOVED, and so is the boot scrub
+// wrote curated rows into 1p.json is REMOVED, and so is the boot scrub
 // that removed its rows again; THIS registration is now how a curated id
 // dispatches. It reads the single source of truth, curated-models.ts, via
 // toModelDefinition. An inline config row still WINS resolution first
@@ -19,7 +19,7 @@
 // older Claude/GPT snapshots) drop out. This is the v2-intended "curated only"
 // shrink. It stays user-invisible today: dispatch of curated/configured models
 // resolves via inline config first, and the display catalogue already hides
-// non-curated built-ins via the easy-models suppress hooks. Off-menu pins are
+// non-curated built-ins via the player-one-models suppress hooks. Off-menu pins are
 // healed by model-routing-check and the model-fallback chain.
 
 import type { ModelRegistry as PiModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
@@ -34,7 +34,7 @@ type ProviderConfigInput = Parameters<PiModelRegistry["registerProvider"]>[1];
 // (we never set `authHeader`). Real auth for anthropic / openai / openai-codex
 // flows through auth-profiles, unchanged -- exactly what the boot injector
 // relies on today (it deliberately writes no apiKey either).
-const INERT_REGISTRATION_API_KEY = "easy-curated-registration"; // pragma: allowlist secret
+const INERT_REGISTRATION_API_KEY = "player-one-curated-registration"; // pragma: allowlist secret
 
 /** One curated provider's registry connection: its id and how pi reaches it. */
 export interface CuratedRegistryProvider {

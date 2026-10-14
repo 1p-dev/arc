@@ -29,12 +29,12 @@ const stubClient = {
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/engram"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/engram\.ts$/);
+  expect(aliasMap["player-one/plugin-sdk/engram"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/engram\.ts$/);
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/engram")) as PluginSdkEngram;
+  pluginGraph = (await jiti.import("player-one/plugin-sdk/engram")) as PluginSdkEngram;
 }, 180_000);
 
 async function rejectionMessage(run: () => Promise<unknown>): Promise<string> {

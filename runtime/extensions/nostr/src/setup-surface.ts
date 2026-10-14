@@ -1,6 +1,6 @@
-import type { ChannelSetupAdapter } from "easy/plugin-sdk/channel-setup";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/routing";
+import type { ChannelSetupAdapter } from "player-one/plugin-sdk/channel-setup";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/routing";
 import {
   createTopLevelChannelParsedAllowFromPrompt,
   createTopLevelChannelDmPolicy,
@@ -9,10 +9,10 @@ import {
   parseSetupEntriesWithParser,
   patchTopLevelChannelConfigSection,
   splitSetupEntries,
-} from "easy/plugin-sdk/setup";
-import type { ChannelSetupDmPolicy } from "easy/plugin-sdk/setup";
-import type { ChannelSetupWizard } from "easy/plugin-sdk/setup";
-import { formatDocsLink } from "easy/plugin-sdk/setup";
+} from "player-one/plugin-sdk/setup";
+import type { ChannelSetupDmPolicy } from "player-one/plugin-sdk/setup";
+import type { ChannelSetupWizard } from "player-one/plugin-sdk/setup";
+import { formatDocsLink } from "player-one/plugin-sdk/setup";
 import { DEFAULT_RELAYS } from "./default-relays.js";
 import { getPublicKeyFromPrivate, normalizePubkey } from "./nostr-bus.js";
 import { resolveNostrAccount } from "./types.js";

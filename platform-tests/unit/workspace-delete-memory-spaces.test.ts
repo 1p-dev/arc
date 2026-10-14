@@ -4,12 +4,12 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   deleteMemorySystem,
   registerMemorySystem,
@@ -61,7 +61,7 @@ function spaceAt(slug: string, workspacePath: string, root: string, title: strin
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "workspace-delete-memory-spaces-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
   previousWorkspaceBase = process.env.WORKSPACE_BASE_PATH;
   process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
@@ -69,9 +69,9 @@ beforeEach(() => {
 
 afterEach(() => {
   closeOrchestrationDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setOrchestrationDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   if (previousWorkspaceBase === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = previousWorkspaceBase;
   rmSync(directory, { recursive: true, force: true });

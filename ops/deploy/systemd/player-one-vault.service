@@ -1,0 +1,53 @@
+[Unit]
+Description=Player One Vault credential broker
+Documentation=https://github.com/agency-agent/agency-agent
+After=local-fs.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=player-one-vault
+Group=player-one-vault
+SupplementaryGroups=player-one-vault-control
+RuntimeDirectory=player-one-vault
+RuntimeDirectoryMode=0755
+UMask=0077
+EnvironmentFile=/etc/player-one-vault/player-one-vault.env
+ExecStart=/usr/local/bin/player-one-vault broker --control-socket /run/player-one-vault/control.sock --data-socket /run/player-one-vault/data.sock --gateway-uid ${PLAYER_ONE_VAULT_GATEWAY_UID}
+ExecStartPost=+/bin/sh -c 'i=0; while [ "$i" -lt 50 ]; do if [ -S /run/player-one-vault/control.sock ] && [ -S /run/player-one-vault/data.sock ]; then chown player-one-vault:player-one-vault-control /run/player-one-vault/control.sock && chmod 0660 /run/player-one-vault/control.sock && chown player-one-vault:player-one-vault /run/player-one-vault/data.sock && chmod 0666 /run/player-one-vault/data.sock && exit 0; fi; i=$((i + 1)); sleep 0.1; done; exit 1'
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=15s
+TimeoutStopSec=10s
+LimitCORE=0
+
+# The broker needs outbound HTTP(S) and its two local sockets, but no host
+# devices, home directories, writable system paths or Linux capabilities.
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/run/player-one-vault
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+KeyringMode=private
+RemoveIPC=true
+
+[Install]
+WantedBy=multi-user.target

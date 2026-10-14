@@ -1,4 +1,4 @@
-import { buildUntrustedChannelMetadata, wrapExternalContent } from "easy/plugin-sdk/security-runtime";
+import { buildUntrustedChannelMetadata, wrapExternalContent } from "player-one/plugin-sdk/security-runtime";
 import {
   resolveDiscordOwnerAllowFrom,
   type DiscordChannelConfigResolved,

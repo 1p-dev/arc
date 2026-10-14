@@ -1,4 +1,4 @@
-import { defineChannelPluginEntry } from "easy/plugin-sdk/core";
+import { defineChannelPluginEntry } from "player-one/plugin-sdk/core";
 import { MCP_CHANNEL_ID, mcpChannelPlugin } from "./src/channel.js";
 
 export { mcpChannelPlugin } from "./src/channel.js";

@@ -224,7 +224,7 @@ export const EMPTY_USER_PROMPT_LEDGER: UserPromptLedger = Object.freeze({
   stateOf: () => ({ issued: false, answered: false }),
 });
 
-const MID_TURN_MESSAGE_CUSTOM_TYPE = "openclaw.mid_turn_message";
+const MID_TURN_MESSAGE_CUSTOM_TYPE = "player-one.mid_turn_message";
 
 function messageText(content: unknown): string {
   if (typeof content === "string") {
@@ -274,7 +274,7 @@ function answeredPromptId(record: Record<string, unknown>): string | undefined {
   const message = isPlainObject(record.message) ? record.message : undefined;
   let text: string | undefined;
   if (message) {
-    if (message.role !== "user" || message.openclawSystem !== undefined) {
+    if (message.role !== "user" || message.playerOneSystem !== undefined) {
       return undefined;
     }
     if (!isPersonsAnswerRow(message.provenance, message.teamChat)) {

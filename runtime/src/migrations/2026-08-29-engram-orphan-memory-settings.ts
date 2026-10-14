@@ -22,7 +22,7 @@
  * misconfiguration an operator cannot see, and it is why these rows are removed
  * rather than left to age out.
  *
- * The two tables are in DIFFERENT databases -- settings in `easy.db`, the
+ * The two tables are in DIFFERENT databases -- settings in `1p.db`, the
  * registry in `orchestration.db` -- so this cannot be a SQL join. The
  * registered slugs are read through the orchestration store module, never by
  * opening a file.
@@ -36,8 +36,8 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
-import type { EasyMigration, EasyMigrationLogger } from "./types.js";
+import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
+import type { PlayerOneMigration, PlayerOneMigrationLogger } from "./types.js";
 
 export const ENGRAM_ORPHAN_MEMORY_SETTINGS_ID = "2026-08-29-engram-orphan-memory-settings";
 
@@ -66,7 +66,7 @@ function settingsSlugs(db: DatabaseSync): string[] {
 function orphanSlugs(
   db: DatabaseSync,
   registeredSlugs: () => readonly string[] | null,
-  log?: EasyMigrationLogger,
+  log?: PlayerOneMigrationLogger,
 ): string[] | null {
   const registered = registeredSlugs();
   if (registered === null) {
@@ -89,7 +89,7 @@ function orphanSlugs(
 
 export function createEngramOrphanMemorySettingsMigration(
   deps: { registeredSlugs?: () => readonly string[] | null } = {},
-): EasyMigration {
+): PlayerOneMigration {
   const registeredSlugs = deps.registeredSlugs ?? readRegisteredSlugs;
 
   return {
@@ -123,4 +123,4 @@ export function createEngramOrphanMemorySettingsMigration(
   };
 }
 
-export const migration: EasyMigration = createEngramOrphanMemorySettingsMigration();
+export const migration: PlayerOneMigration = createEngramOrphanMemorySettingsMigration();

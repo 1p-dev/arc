@@ -6,10 +6,10 @@ import { CLI_LAUNCHER_BASENAMES } from "../canon/cli-launcher.js";
 import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
 import { curatedContextWindow } from "../catalog/curated-models.js";
 import { loadConfig } from "../config/config.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { computeBackoff, type BackoffPolicy } from "../infra/backoff.js";
 import { consumeRootOptionToken, FLAG_TERMINATOR } from "../infra/cli-root-options.js";
-import { resolveEasyCodingAgentDir } from "./agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import { contextWindowCacheKey, lookupCachedContextTokens, MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { normalizeProviderId } from "./model-selection.js";
 
@@ -78,7 +78,7 @@ export function applyConfiguredContextWindows(params: {
 }
 
 let loadPromise: Promise<void> | null = null;
-let configuredConfig: EasyConfig | undefined;
+let configuredConfig: PlayerOneConfig | undefined;
 let configLoadFailures = 0;
 let nextConfigLoadAttemptAtMs = 0;
 let modelsConfigRuntimePromise: Promise<typeof import("./models-config.runtime.js")> | undefined;
@@ -88,7 +88,7 @@ function loadModelsConfigRuntime() {
   return modelsConfigRuntimePromise;
 }
 
-function isLikelyEasyCliProcess(argv: string[] = process.argv): boolean {
+function isLikelyPlayerOneCliProcess(argv: string[] = process.argv): boolean {
   const entryBasename = path
     .basename(argv[1] ?? "")
     .trim()
@@ -143,21 +143,21 @@ const SKIP_EAGER_WARMUP_PRIMARY_COMMANDS = new Set([
 ]);
 
 function shouldEagerWarmContextWindowCache(argv: string[] = process.argv): boolean {
-  // Keep this gate tied to the real Easy CLI entrypoints.
+  // Keep this gate tied to the real Player One CLI entrypoints.
   //
   // This module can also land inside shared dist chunks that are imported from
   // plugin-sdk/library surfaces during smoke tests and plugin loading. If we do
   // eager warmup for those generic Node script imports, merely importing the
-  // built plugin-sdk can call ensureEasyModelsJson(), which cascades into
+  // built plugin-sdk can call ensurePlayerOneModelsJson(), which cascades into
   // plugin discovery and breaks dist/source singleton assumptions.
-  if (!isLikelyEasyCliProcess(argv)) {
+  if (!isLikelyPlayerOneCliProcess(argv)) {
     return false;
   }
   const [primary] = getCommandPathFromArgv(argv);
   return Boolean(primary) && !SKIP_EAGER_WARMUP_PRIMARY_COMMANDS.has(primary);
 }
 
-function primeConfiguredContextWindows(): EasyConfig | undefined {
+function primeConfiguredContextWindows(): PlayerOneConfig | undefined {
   if (configuredConfig) {
     return configuredConfig;
   }
@@ -195,14 +195,14 @@ function ensureContextWindowCacheLoaded(): Promise<void> {
 
   loadPromise = (async () => {
     try {
-      await (await loadModelsConfigRuntime()).ensureEasyModelsJson(cfg);
+      await (await loadModelsConfigRuntime()).ensurePlayerOneModelsJson(cfg);
     } catch {
       // Continue with best-effort discovery/overrides.
     }
 
     try {
       const { discoverAuthStorage, discoverModels } = await import("./pi-model-discovery-runtime.js");
-      const agentDir = resolveEasyCodingAgentDir();
+      const agentDir = resolvePlayerOneCodingAgentDir();
       const authStorage = discoverAuthStorage(agentDir);
       // discoverModels is async under pi 0.8x; without the await the cast hid
       // a Promise and the catch silently dropped discovered context windows.
@@ -297,7 +297,7 @@ function resolveProviderModelRef(params: {
 // the cache holds one key per canonical provider, so it cannot keep an exact
 // config key apart from an alias of it (below).
 function resolveConfiguredProviderContextWindow(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   provider: string,
   model: string,
 ): number | undefined {
@@ -344,7 +344,7 @@ function resolveConfiguredProviderContextWindow(
 }
 
 export function resolveContextTokensForModel(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   provider?: string;
   model?: string;
   /**
@@ -373,7 +373,7 @@ export function resolveContextTokensForModel(params: {
 }
 
 function resolveContextTokensForModelInner(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   provider?: string;
   model?: string;
   contextTokensOverride?: number;

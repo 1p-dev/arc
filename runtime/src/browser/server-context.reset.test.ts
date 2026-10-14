@@ -25,7 +25,7 @@ beforeEach(async () => {
   ({ createProfileResetOps } = await import("./server-context.reset.js"));
 });
 
-function localEasyProfile(): Parameters<typeof createProfileResetOps>[0]["profile"] {
+function localPlayerOneProfile(): Parameters<typeof createProfileResetOps>[0]["profile"] {
   return {
     name: "openclaw",
     cdpUrl: "http://127.0.0.1:18800",
@@ -38,8 +38,8 @@ function localEasyProfile(): Parameters<typeof createProfileResetOps>[0]["profil
   };
 }
 
-function createLocalEasyResetOps(params: Omit<Parameters<typeof createProfileResetOps>[0], "profile">) {
-  return createProfileResetOps({ profile: localEasyProfile(), ...params });
+function createLocalPlayerOneResetOps(params: Omit<Parameters<typeof createProfileResetOps>[0], "profile">) {
+  return createProfileResetOps({ profile: localPlayerOneProfile(), ...params });
 }
 
 function createStatelessResetOps(profile: Parameters<typeof createProfileResetOps>[0]["profile"]) {
@@ -48,14 +48,14 @@ function createStatelessResetOps(profile: Parameters<typeof createProfileResetOp
     getProfileState: () => ({ profile: {} as never, running: null }),
     stopRunningBrowser: vi.fn(async () => ({ stopped: false })),
     isHttpReachable: vi.fn(async () => false),
-    resolveEasyUserDataDir: (name: string) => `/tmp/${name}`,
+    resolvePlayerOneUserDataDir: (name: string) => `/tmp/${name}`,
   });
 }
 
 describe("createProfileResetOps", () => {
   it("rejects remote non-extension profiles", async () => {
     const ops = createStatelessResetOps({
-      ...localEasyProfile(),
+      ...localPlayerOneProfile(),
       name: "remote",
       cdpUrl: "https://browserless.example/chrome",
       cdpHost: "browserless.example",
@@ -68,7 +68,7 @@ describe("createProfileResetOps", () => {
   });
 
   it("stops local browser, closes playwright connection, and trashes profile dir", async () => {
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-reset-"));
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-reset-"));
     const profileDir = path.join(tempRoot, "openclaw");
     fs.mkdirSync(profileDir, { recursive: true });
 
@@ -79,11 +79,11 @@ describe("createProfileResetOps", () => {
       running: { pid: 1 } as never,
     }));
 
-    const ops = createLocalEasyResetOps({
+    const ops = createLocalPlayerOneResetOps({
       getProfileState,
       stopRunningBrowser,
       isHttpReachable,
-      resolveEasyUserDataDir: () => profileDir,
+      resolvePlayerOneUserDataDir: () => profileDir,
     });
 
     const result = await ops.resetProfile();
@@ -101,16 +101,16 @@ describe("createProfileResetOps", () => {
   });
 
   it("forces playwright disconnect when loopback cdp is occupied by non-owned process", async () => {
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-reset-no-own-"));
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-reset-no-own-"));
     const profileDir = path.join(tempRoot, "openclaw");
     fs.mkdirSync(profileDir, { recursive: true });
 
     const stopRunningBrowser = vi.fn(async () => ({ stopped: false }));
-    const ops = createLocalEasyResetOps({
+    const ops = createLocalPlayerOneResetOps({
       getProfileState: () => ({ profile: {} as never, running: null }),
       stopRunningBrowser,
       isHttpReachable: vi.fn(async () => true),
-      resolveEasyUserDataDir: () => profileDir,
+      resolvePlayerOneUserDataDir: () => profileDir,
     });
 
     await ops.resetProfile();

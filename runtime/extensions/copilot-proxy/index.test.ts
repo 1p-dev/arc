@@ -22,12 +22,12 @@ describe("copilot-proxy provider plugin", () => {
   }
 
   it("suggests no model ids, and defaults to the first id the operator typed", async () => {
-    const { prompts, result } = await connect("easy-fixture-proxy-a, easy-fixture-proxy-b");
+    const { prompts, result } = await connect("player-one-fixture-proxy-a, player-one-fixture-proxy-b");
     const idsPrompt = prompts[1];
     expect(idsPrompt?.initialValue).toBeUndefined();
-    expect(result.defaultModel).toBe("copilot-proxy/easy-fixture-proxy-a");
+    expect(result.defaultModel).toBe("copilot-proxy/player-one-fixture-proxy-a");
     const models = (result.configPatch as { models: { providers: Record<string, { models: Array<{ id: string }> }> } })
       .models.providers["copilot-proxy"]?.models;
-    expect(models?.map((model) => model.id)).toEqual(["easy-fixture-proxy-a", "easy-fixture-proxy-b"]);
+    expect(models?.map((model) => model.id)).toEqual(["player-one-fixture-proxy-a", "player-one-fixture-proxy-b"]);
   });
 });

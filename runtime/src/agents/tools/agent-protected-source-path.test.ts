@@ -10,7 +10,7 @@ describe("agent-protected source paths", () => {
   let protectedConfigPath = "";
 
   beforeEach(async () => {
-    rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-protected-source-"));
+    rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-protected-source-"));
     const rawStateDir = path.join(rootDir, "state");
     await fs.mkdir(rawStateDir, { recursive: true });
     stateDir = await fs.realpath(rawStateDir);
@@ -18,8 +18,8 @@ describe("agent-protected source paths", () => {
     protectedConfigPath = path.join(workspaceDir, "gateway-config.jsonl");
     await fs.mkdir(workspaceDir, { recursive: true });
     await fs.writeFile(protectedConfigPath, '{"protected":true}\n', "utf8");
-    vi.stubEnv("EASY_STATE_DIR", stateDir);
-    vi.stubEnv("EASY_CONFIG_PATH", protectedConfigPath);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+    vi.stubEnv("PLAYER_ONE_CONFIG_PATH", protectedConfigPath);
   });
 
   afterEach(async () => {

@@ -3,7 +3,7 @@ name: agent-sandboxed-explain
 description: "Plain-language explanation of what a sandboxed agent is, what information it can use, which actions it can take, and why it never joins teams or jobs. Any agent can explain this; only main can create or alter one. Load when an operator asks what a sandboxed, jailed, customer-facing or public agent can and cannot do, how it differs from a worker, or whether it can reach data, tools, channels or other agents."
 tags: [sandbox, agents, customer-facing, capabilities, explanation]
 metadata:
-  easy:
+  player-one:
     emoji: "🔒"
 ---
 

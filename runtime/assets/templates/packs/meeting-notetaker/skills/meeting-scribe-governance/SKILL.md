@@ -2,7 +2,7 @@
 name: meeting-scribe-governance
 parent: meeting-scribe-core
 description: "Formal minutes that become the legal record — motions with mover and vote tally, quorum tracking, and the draft→approved transition. Load when a body votes under bylaws/Robert's Rules and the minutes are an official artefact, not informal notes."
-metadata: {"easy": {"emoji": "🏛️", "always": false}}
+metadata: {"player-one": {"emoji": "🏛️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -97,7 +97,7 @@ describe("mapTranscriptEntryForDebug", () => {
         role: "user",
         content: "Provider unavailable",
         timestamp: "2026-08-01T10:00:00.000Z",
-        openclawSystem: {
+        playerOneSystem: {
           type: "provider_failure",
           severity: "warning",
           data: { attempt: 2 },
@@ -113,7 +113,7 @@ describe("mapTranscriptEntryForDebug", () => {
       role: "system-entry",
       storedRole: "user",
       content: "Provider unavailable",
-      system: entry.message.openclawSystem,
+      system: entry.message.playerOneSystem,
       contentLength: "Provider unavailable".length,
       estimatedTokens: 5,
       timestamp: "2026-08-01T10:00:00.000Z",

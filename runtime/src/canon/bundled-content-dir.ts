@@ -36,7 +36,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
+import { resolvePlayerOnePackageRootSync } from "../infra/player-one-root.js";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -52,7 +52,7 @@ export const BUNDLED_CONTENT_ROOT_DIRNAME = "assets";
  * Pure: no filesystem reads. Exported so the layout can be pinned without a
  * real install.
  */
-export function easyBundledContentDirCandidates(
+export function playerOneBundledContentDirCandidates(
   packageRoot: string | null,
   dirname: string,
   _env: Env = process.env,
@@ -71,10 +71,10 @@ export function easyBundledContentDirCandidates(
  * put it -- so the caller's "no such directory" stays the same shape it has
  * always been rather than becoming an exception at a new layer.
  */
-export function resolveEasyBundledContentDir(dirname: string, env: Env = process.env): string {
+export function resolvePlayerOneBundledContentDir(dirname: string, env: Env = process.env): string {
   const packageRoot =
-    resolveEasyPackageRootSync({ moduleUrl: import.meta.url }) ?? resolveEasyPackageRootSync({ cwd: process.cwd() });
-  const candidates = easyBundledContentDirCandidates(packageRoot, dirname, env);
+    resolvePlayerOnePackageRootSync({ moduleUrl: import.meta.url }) ?? resolvePlayerOnePackageRootSync({ cwd: process.cwd() });
+  const candidates = playerOneBundledContentDirCandidates(packageRoot, dirname, env);
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {
       return candidate;
@@ -100,6 +100,6 @@ export const BUNDLED_SKILLS_DIRNAME = "skills";
  * `runtime/src/skills`, which exists nowhere, and the watcher would simply
  * stop watching the shipped skills with nothing to show for it.
  */
-export function resolveEasyBundledSkillsDir(env: Env = process.env): string {
-  return resolveEasyBundledContentDir(BUNDLED_SKILLS_DIRNAME, env);
+export function resolvePlayerOneBundledSkillsDir(env: Env = process.env): string {
+  return resolvePlayerOneBundledContentDir(BUNDLED_SKILLS_DIRNAME, env);
 }

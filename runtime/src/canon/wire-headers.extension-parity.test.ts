@@ -39,7 +39,7 @@ const EMAIL_INGRESS = fileURLToPath(new URL("../../extensions/email/src/inbound/
 describe("email webhook ingress", () => {
   const source = readFileSync(EMAIL_INGRESS, "utf-8");
 
-  it("spells the born-Easy token header the way the canon does", () => {
+  it("spells the born-Player-One token header the way the canon does", () => {
     expect(source).toContain(`export const EMAIL_WEBHOOK_TOKEN_HEADER = "${EMAIL_WEBHOOK_TOKEN_HEADER}";`);
   });
 

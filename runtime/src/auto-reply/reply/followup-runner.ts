@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
@@ -243,7 +243,7 @@ export function createFollowupRunner(params: {
             bashElevated: queued.run.bashElevated,
             tokenBudget: candidate.contextWindowTokens,
             force: true,
-            trigger: "local_easy",
+            trigger: "local_playerOne",
             extraSystemPrompt: queued.run.extraSystemPrompt,
             ownerNumbers: queued.run.ownerNumbers,
             abortSignal: queued.deferredDispatch?.abortSignal,

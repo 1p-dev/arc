@@ -1,7 +1,7 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import * as v8 from "node:v8";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -369,7 +369,7 @@ const DISK_EMERGENCY_SAMPLE_INTERVAL_MS = 2_000;
 /** A tick slower than its own cadence must not reschedule itself at zero. */
 const MIN_SCHEDULE_DELAY_MS = 250;
 
-export function resolveResourcesConfig(cfg?: EasyConfig): ResolvedResourcesConfig {
+export function resolveResourcesConfig(cfg?: PlayerOneConfig): ResolvedResourcesConfig {
   const raw = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
   const thresholds = (raw.thresholds ?? {}) as Partial<PressureThresholds>;
   const retention = (raw.retention ?? {}) as Partial<ResourceRetention>;
@@ -459,7 +459,7 @@ export interface DiskSafeguardChangeEvent {
 
 type DiskSafeguardSubscriber = (event: DiskSafeguardChangeEvent) => void;
 
-const RESOURCE_MONITOR_STATE_KEY = Symbol.for("openclaw.resourceMonitorState");
+const RESOURCE_MONITOR_STATE_KEY = Symbol.for("player-one.resourceMonitorState");
 
 const sharedState = resolveGlobalSingleton(RESOURCE_MONITOR_STATE_KEY, () => ({
   lastSnapshot: null as ResourceSnapshot | null,
@@ -633,11 +633,11 @@ export function setDiskSafeguardStatusForTests(status: DiskSafeguardStatus): voi
 
 export type ResourceMonitor = {
   stop: () => void;
-  updateConfig: (cfg: EasyConfig) => void;
+  updateConfig: (cfg: PlayerOneConfig) => void;
 };
 
 export function startResourceMonitor(opts: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   onPressureChange?: (snapshot: ResourceSnapshot, previous: PressureState) => void;
   /** Fired on disk-state transitions (#138 Phase 5); NOT wired to the governor. */
   onDiskStateChange?: (snapshot: ResourceSnapshot, previousDisk: PressureState) => void;
@@ -657,7 +657,7 @@ export function startResourceMonitor(opts: {
   // Kept alongside `resolved` because the ceiling's floor uses the exec
   // budget's reserve policy, which lives in the raw config rather than in
   // resolveResourcesConfig's view of it.
-  let cfgSnapshot: EasyConfig | undefined = opts.cfg ?? safeLoadConfig();
+  let cfgSnapshot: PlayerOneConfig | undefined = opts.cfg ?? safeLoadConfig();
   let resolved = resolveResourcesConfig(cfgSnapshot);
   let reader: CgroupReader;
   try {
@@ -1450,7 +1450,7 @@ export function startResourceMonitor(opts: {
 
   return {
     stop,
-    updateConfig: (cfg: EasyConfig) => {
+    updateConfig: (cfg: PlayerOneConfig) => {
       const next = resolveResourcesConfig(cfg);
       cfgSnapshot = cfg;
       const wasEnabled = resolved.enabled;
@@ -1502,7 +1502,7 @@ export function startResourceMonitor(opts: {
   };
 }
 
-function safeLoadConfig(): EasyConfig | undefined {
+function safeLoadConfig(): PlayerOneConfig | undefined {
   try {
     return loadConfig();
   } catch {

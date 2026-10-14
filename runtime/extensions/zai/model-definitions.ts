@@ -1,4 +1,4 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
 
 // The curated catalogue is Z.AI's only model source: there is no list in code
 // and no fallback id. The recommended row is read when asked, never at import,

@@ -15,7 +15,7 @@ const COPY_MEDIA_ELEMENT_RE = /<(audio|video|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/gi
 const COPY_MEDIA_TAG_RE = /<\/?(?:audio|video|iframe|source|track)\b[^>]*>/gi;
 const TILDE_CODE_FENCE_RE = /~{3,}[\s\S]*?~{3,}/g;
 const BACKTICK_CODE_RE = /(`+)[\s\S]*?\1/g;
-const COPY_CODE_TOKEN_RE = /\[\[easy-copy-code:(\d+)\]\]/g;
+const COPY_CODE_TOKEN_RE = /\[\[player-one-copy-code:(\d+)\]\]/g;
 
 function protectCopyCode(
   text: string,
@@ -23,7 +23,7 @@ function protectCopyCode(
   protectedCode: string[],
 ): string {
   return text.replace(pattern, (code) => {
-    const token = `[[easy-copy-code:${protectedCode.length}]]`; // secret-scan-ok -- internal placeholder, not a credential
+    const token = `[[player-one-copy-code:${protectedCode.length}]]`; // secret-scan-ok -- internal placeholder, not a credential
     protectedCode.push(code);
     return token;
   });

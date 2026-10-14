@@ -1,13 +1,13 @@
 import { getChannelPlugin } from "../../channels/plugins/index.js";
 import type { ChannelId, ChannelStructuredComponents } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 export type CrossContextComponentsBuilder = (message: string) => ChannelStructuredComponents;
 
 export type CrossContextComponentsFactory = (params: {
   originLabel: string;
   message: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }) => ChannelStructuredComponents;
 

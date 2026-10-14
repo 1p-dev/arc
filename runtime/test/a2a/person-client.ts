@@ -7,7 +7,7 @@
  * `a2a.pair.approve` are a person reading a code out and another person typing
  * it in; the runtime reads `client.mode` and turns away a connection that
  * declares itself automation (the independent review of chunks B and C traced
- * `easy gateway call` reaching both with the CLI's default operator scopes).
+ * `1p gateway call` reaching both with the CLI's default operator scopes).
  *
  * So a test that stands in for the two PEOPLE opens a client that says so. It
  * is the same handshake through the same helper as the fixture's, with the mode
@@ -23,12 +23,12 @@ import type { GatewayClient } from "../../src/gateway/client.js";
 import { connectGatewayClient } from "../../src/gateway/test-helpers.e2e.js";
 import { loadOrCreateDeviceIdentity } from "../../src/infra/device-identity.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../../src/utils/message-channel.js";
-import type { EasyInstance } from "./easy-instance.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 
-const clients = new WeakMap<EasyInstance, Promise<GatewayClient>>();
+const clients = new WeakMap<PlayerOneInstance, Promise<GatewayClient>>();
 
 /** One person-shaped client per instance, reused across calls. */
-async function personClient(instance: EasyInstance): Promise<GatewayClient> {
+async function personClient(instance: PlayerOneInstance): Promise<GatewayClient> {
   let pending = clients.get(instance);
   if (!pending) {
     pending = connectGatewayClient({
@@ -57,7 +57,7 @@ async function personClient(instance: EasyInstance): Promise<GatewayClient> {
  * keep going through the fixture's own client.
  */
 export async function personRpc<T = unknown>(
-  instance: EasyInstance,
+  instance: PlayerOneInstance,
   method: string,
   params: Record<string, unknown> = {},
 ): Promise<T> {
@@ -80,7 +80,7 @@ export async function personRpc<T = unknown>(
 }
 
 /** Close a person's client, if this instance has one. Safe to call twice. */
-export async function stopPersonClient(instance: EasyInstance): Promise<void> {
+export async function stopPersonClient(instance: PlayerOneInstance): Promise<void> {
   const pending = clients.get(instance);
   if (!pending) {
     return;

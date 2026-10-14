@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { migrateEasyDb } from "../../easy-db/schema.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { enqueueCommandInLane, getQueueSize } from "../../process/command-queue.js";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";
@@ -109,7 +109,7 @@ function createHarness(options: { prepareMs?: number; runMs?: number } = {}) {
   const prepareMs = options.prepareMs ?? 30;
   const runMs = options.runMs ?? 220;
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   const store = createSessionInputQueueStore(db);
   const injected: Injected[] = [];
   const dispatched: string[] = [];

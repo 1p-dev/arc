@@ -2,10 +2,10 @@ import { z } from "zod";
 import { McpToolError, defineMcpTool, type McpToolDefinition } from "../tool-definition.js";
 
 /**
- * Owned by lane 3 (memory) of planning/easy-mcp/README.md: memory_search, memory_read.
+ * Owned by lane 3 (memory) of planning/player-one-mcp/README.md: memory_search, memory_read.
  *
  * Both are thin calls onto `memory_systems.*` RPCs, so a harness reaches Fold
- * only through Easy, only through one search, and only for a Memory Space:
+ * only through Player One, only through one search, and only for a Memory Space:
  * Fold's own admin surface (projects, reindex, memories, providers) is never
  * reachable from here (decision 1).
  */
@@ -80,7 +80,7 @@ export function parseMemoryRef(value: string): MemoryRef | null {
 const memorySearch = defineMcpTool({
   name: "memory_search",
   description:
-    "Search what Easy knows: semantic search over Easy's Memory Spaces (its agents' and projects' memory). " +
+    "Search what Player One knows: semantic search over Player One's Memory Spaces (its agents' and projects' memory). " +
     "Returns hits, best first, each with a `ref` to pass to memory_read for the full text. " +
     "Omit `space` to search every searchable Memory Space.",
   scope: "mcp.memory",

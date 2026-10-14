@@ -1,6 +1,6 @@
-import { DEFAULT_ACCOUNT_ID, type EasyConfig } from "easy/plugin-sdk/account-resolution";
-import { waitUntilAbort } from "easy/plugin-sdk/channel-lifecycle";
-import { registerPluginHttpRoute } from "easy/plugin-sdk/webhook-ingress";
+import { DEFAULT_ACCOUNT_ID, type PlayerOneConfig } from "player-one/plugin-sdk/account-resolution";
+import { waitUntilAbort } from "player-one/plugin-sdk/channel-lifecycle";
+import { registerPluginHttpRoute } from "player-one/plugin-sdk/webhook-ingress";
 import { listAccountIds, resolveAccount } from "./accounts.js";
 import { dispatchSynologyChatInboundTurn } from "./inbound-turn.js";
 import type { ResolvedSynologyChatAccount } from "./types.js";
@@ -62,7 +62,7 @@ function createUnknownArgsLogAdapter(log?: SynologyGatewayLog): WebhookHandlerDe
 }
 
 export function collectSynologyGatewayStartupIssues(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   account: ResolvedSynologyChatAccount;
   accountId: string;
 }): SynologyGatewayStartupIssue[] {
@@ -126,7 +126,7 @@ export function collectSynologyGatewayStartupIssues(params: {
 }
 
 export function collectSynologyGatewayRoutingWarnings(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   account: ResolvedSynologyChatAccount;
 }): string[] {
   return collectSynologyGatewayStartupIssues({
@@ -139,7 +139,7 @@ export function collectSynologyGatewayRoutingWarnings(params: {
 }
 
 export function validateSynologyGatewayAccountStartup(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   account: ResolvedSynologyChatAccount;
   accountId: string;
   log?: SynologyGatewayLog;

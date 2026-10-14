@@ -102,7 +102,7 @@ export async function resolveGatewayRuntimeConfig(params: {
   // (Plan 04). Runs after plugins are loaded (so the registry bridge is set) and
   // is fail-open: a failure here never affects runtime startup.
   reconcileWebhookEndpointsFromConfig(params.cfg);
-  const canvasHostEnabled = process.env.EASY_SKIP_CANVAS_HOST !== "1" && params.cfg.canvasHost?.enabled !== false;
+  const canvasHostEnabled = process.env.PLAYER_ONE_SKIP_CANVAS_HOST !== "1" && params.cfg.canvasHost?.enabled !== false;
 
   const trustedProxies = params.cfg.gateway?.trustedProxies ?? [];
   const controlUiAllowedOrigins = (params.cfg.gateway?.controlUi?.allowedOrigins ?? [])
@@ -115,7 +115,7 @@ export async function resolveGatewayRuntimeConfig(params: {
   assertGatewayAuthConfigured(resolvedAuth, params.cfg.gateway?.auth);
   if (tailscaleMode === "funnel" && authMode !== "password") {
     throw new Error(
-      "tailscale funnel requires gateway auth mode=password (set gateway.auth.password or EASY_GATEWAY_PASSWORD)",
+      "tailscale funnel requires gateway auth mode=password (set gateway.auth.password or PLAYER_ONE_GATEWAY_PASSWORD)",
     );
   }
   if (tailscaleMode !== "off" && !isLoopbackHost(bindHost)) {
@@ -123,7 +123,7 @@ export async function resolveGatewayRuntimeConfig(params: {
   }
   if (!isLoopbackHost(bindHost) && !hasSharedSecret && authMode !== "trusted-proxy") {
     throw new Error(
-      `refusing to bind gateway to ${bindHost}:${params.port} without auth (set gateway.auth.token/password, or set EASY_GATEWAY_TOKEN/EASY_GATEWAY_PASSWORD)`,
+      `refusing to bind gateway to ${bindHost}:${params.port} without auth (set gateway.auth.token/password, or set PLAYER_ONE_GATEWAY_TOKEN/PLAYER_ONE_GATEWAY_PASSWORD)`,
     );
   }
   if (

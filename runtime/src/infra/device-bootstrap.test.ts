@@ -11,7 +11,7 @@ import {
 } from "./device-bootstrap.js";
 
 const tempDirs = createTrackedTempDirs();
-const createTempDir = () => tempDirs.make("easy-device-bootstrap-test-");
+const createTempDir = () => tempDirs.make("player-one-device-bootstrap-test-");
 
 function resolveBootstrapPath(baseDir: string): string {
   return path.join(baseDir, "devices", "bootstrap.json");

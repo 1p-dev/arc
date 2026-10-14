@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseFeishuConversationId } from "../../extensions/feishu/src/conversation-id.js";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import type { ChannelConfiguredBindingProvider, ChannelPlugin } from "../channels/plugins/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createChannelTestPluginBase, createTestRegistry } from "../test-utils/channel-plugins.js";
 import { parseTelegramTopicConversation } from "./conversation-id.js";
@@ -47,7 +47,7 @@ let persistentBindingsResolveModule: Pick<
   "resolveConfiguredAcpBindingRecord" | "resolveConfiguredAcpBindingSpecBySessionKey"
 >;
 
-type ConfiguredBinding = NonNullable<EasyConfig["bindings"]>[number];
+type ConfiguredBinding = NonNullable<PlayerOneConfig["bindings"]>[number];
 type BindingRecordInput = Parameters<PersistentBindingsModule["resolveConfiguredAcpBindingRecord"]>[0];
 type BindingSpec = Parameters<PersistentBindingsModule["ensureConfiguredAcpBindingSession"]>[0]["spec"];
 
@@ -56,7 +56,7 @@ const baseCfg = {
   agents: {
     list: [{ id: "codex" }, { id: "claude" }],
   },
-} satisfies EasyConfig;
+} satisfies PlayerOneConfig;
 
 const defaultDiscordConversationId = "1478836151241412759";
 const defaultDiscordAccountId = "default";
@@ -181,12 +181,12 @@ function createConfiguredBindingTestPlugin(
   };
 }
 
-function createCfgWithBindings(bindings: ConfiguredBinding[], overrides?: Partial<EasyConfig>): EasyConfig {
+function createCfgWithBindings(bindings: ConfiguredBinding[], overrides?: Partial<PlayerOneConfig>): PlayerOneConfig {
   return {
     ...baseCfg,
     ...overrides,
     bindings,
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 function createDiscordBinding(params: {
@@ -245,7 +245,7 @@ function createFeishuBinding(params: {
   } as ConfiguredBinding;
 }
 
-function resolveBindingRecord(cfg: EasyConfig, overrides: Partial<BindingRecordInput> = {}) {
+function resolveBindingRecord(cfg: PlayerOneConfig, overrides: Partial<BindingRecordInput> = {}) {
   return persistentBindings.resolveConfiguredAcpBindingRecord({
     cfg,
     channel: "discord",
@@ -255,7 +255,7 @@ function resolveBindingRecord(cfg: EasyConfig, overrides: Partial<BindingRecordI
   });
 }
 
-function resolveDiscordBindingSpecBySession(cfg: EasyConfig, conversationId = defaultDiscordConversationId) {
+function resolveDiscordBindingSpecBySession(cfg: PlayerOneConfig, conversationId = defaultDiscordConversationId) {
   const resolved = resolveBindingRecord(cfg, { conversationId });
   return persistentBindings.resolveConfiguredAcpBindingSpecBySessionKey({
     cfg,
@@ -338,7 +338,7 @@ describe("resolveConfiguredAcpBindingRecord", () => {
       createDiscordBinding({
         agentId: "codex",
         conversationId: defaultDiscordConversationId,
-        acp: { cwd: "/repo/openclaw" },
+        acp: { cwd: "/repo/player-one" },
       }),
     ]);
     const resolved = resolveBindingRecord(cfg);
@@ -660,7 +660,7 @@ describe("resolveConfiguredAcpBindingRecord", () => {
       ],
       {
         agents: {
-          list: [{ id: "codex", workspace: "/workspace/openclaw" }, { id: "claude" }],
+          list: [{ id: "codex", workspace: "/workspace/player-one" }, { id: "claude" }],
         },
       },
     );
@@ -765,7 +765,7 @@ describe("ensureConfiguredAcpBindingSession", () => {
     const spec = createDiscordPersistentSpec();
     const sessionKey = mockReadySession({
       spec,
-      cwd: "/workspace/openclaw",
+      cwd: "/workspace/player-one",
     });
 
     const ensured = await persistentBindings.ensureConfiguredAcpBindingSession({
@@ -916,7 +916,7 @@ describe("resetAcpSessionInPlace", () => {
       agents: {
         list: [{ id: "main" }, { id: "coding" }],
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
     const sessionKey = "agent:coding:acp:binding:discord:default:9373ab192b2317f4";
     sessionMetaMocks.readAcpSessionEntry.mockReturnValue({
       acp: {

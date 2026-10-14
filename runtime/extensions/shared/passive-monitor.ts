@@ -1,4 +1,4 @@
-import { runPassiveAccountLifecycle } from "easy/plugin-sdk/channel-lifecycle";
+import { runPassiveAccountLifecycle } from "player-one/plugin-sdk/channel-lifecycle";
 
 type StoppableMonitor = {
   stop: () => void;

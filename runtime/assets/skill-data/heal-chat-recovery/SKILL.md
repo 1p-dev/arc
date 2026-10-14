@@ -3,7 +3,7 @@ name: heal-chat-recovery
 parent: heal
 description: "Recover lost or missing chats, broken or missing child-chat links, orphaned or broken session rows, missing transcript files, `.deleted.*` and `.reset.*` archives, stale chat metadata and typed Trash. Load when asked to heal a lost chat, find a missing child, repair a broken session, recover a missing file or transcript, restore Trash, or recover a deleted chat."
 metadata:
-  easy:
+  player-one:
     emoji: "🛟"
     always: false
 tags: [heal, chat, recovery, lost-chat, missing-child, broken-session, missing-transcript, trash]

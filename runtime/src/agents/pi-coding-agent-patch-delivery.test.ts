@@ -178,7 +178,7 @@ describe("strict Pi coding-agent patch installer", () => {
     for (const directory of new Set(
       PI_CODING_AGENT_PATCH_TARGETS.map((target) => path.dirname(path.join(piRoot, target.relativePath))),
     )) {
-      expect(fs.readdirSync(directory).filter((entry) => entry.includes(".easy-patch-"))).toEqual([]);
+      expect(fs.readdirSync(directory).filter((entry) => entry.includes(".player-one-patch-"))).toEqual([]);
     }
   });
 

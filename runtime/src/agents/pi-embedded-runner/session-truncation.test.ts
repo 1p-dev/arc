@@ -286,7 +286,7 @@ describe("truncateSessionAfterCompaction", () => {
     const branch = sm.getBranch();
     const firstKeptEntryId = branch[branch.length - 1].id;
     const compactionEntryId = sm.appendCompaction("Conversation checkpoint.", firstKeptEntryId, 5000, { operationId });
-    const reportEntryId = sm.appendCustomEntry("openclaw.compaction_report", {
+    const reportEntryId = sm.appendCustomEntry("player-one.compaction_report", {
       operationId,
       compactionEntryId,
       coveredRange: {
@@ -307,7 +307,7 @@ describe("truncateSessionAfterCompaction", () => {
     const reportEntry = smAfter.getEntries().find((entry) => entry.id === reportEntryId);
     expect(reportEntry).toMatchObject({
       type: "custom",
-      customType: "openclaw.compaction_report",
+      customType: "player-one.compaction_report",
       data: {
         operationId,
         compactionEntryId,
@@ -316,7 +316,7 @@ describe("truncateSessionAfterCompaction", () => {
     });
     const context = smAfter.buildSessionContext();
     expect(JSON.stringify(context.messages)).not.toContain(reportText);
-    expect(JSON.stringify(context.messages)).not.toContain("openclaw.compaction_report");
+    expect(JSON.stringify(context.messages)).not.toContain("player-one.compaction_report");
   });
 
   it("drops label entries whose target message was truncated", async () => {

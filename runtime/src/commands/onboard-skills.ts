@@ -1,7 +1,7 @@
 import { installSkill } from "../agents/skills-install.js";
 import { buildWorkspaceSkillStatus } from "../agents/skills-status.js";
 import { formatCliCommand } from "../cli/command-format.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
@@ -27,7 +27,7 @@ function formatSkillHint(skill: { description?: string; install: Array<{ label: 
   return combined.length > maxLen ? `${combined.slice(0, maxLen - 1)}…` : combined;
 }
 
-function upsertSkillEntry(cfg: EasyConfig, skillKey: string, patch: { apiKey?: string }): EasyConfig {
+function upsertSkillEntry(cfg: PlayerOneConfig, skillKey: string, patch: { apiKey?: string }): PlayerOneConfig {
   const entries = { ...cfg.skills?.entries };
   const existing = (entries[skillKey] as { apiKey?: string } | undefined) ?? {};
   entries[skillKey] = { ...existing, ...patch };
@@ -41,11 +41,11 @@ function upsertSkillEntry(cfg: EasyConfig, skillKey: string, patch: { apiKey?: s
 }
 
 export async function setupSkills(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   workspaceDir: string,
   runtime: RuntimeEnv,
   prompter: WizardPrompter,
-): Promise<EasyConfig> {
+): Promise<PlayerOneConfig> {
   const report = buildWorkspaceSkillStatus(workspaceDir, { config: cfg });
   const eligible = report.skills.filter((s) => s.eligible);
   const unsupportedOs = report.skills.filter((s) => !s.disabled && !s.blockedByAllowlist && s.missing.os.length > 0);
@@ -73,7 +73,7 @@ export async function setupSkills(
   }
 
   const installable = missing.filter((skill) => skill.install.length > 0 && skill.missing.bins.length > 0);
-  let next: EasyConfig = cfg;
+  let next: PlayerOneConfig = cfg;
   if (installable.length > 0) {
     const toInstall = await prompter.multiselect({
       message: "Install missing skill dependencies",
@@ -180,7 +180,7 @@ export async function setupSkills(
       } else if (result.stdout) {
         runtime.log(result.stdout.trim());
       }
-      runtime.log(`Tip: run \`${formatCliCommand("openclaw skills list")}\` to review skills + requirements.`);
+      runtime.log(`Tip: run \`${formatCliCommand("1p skills list")}\` to review skills + requirements.`);
       runtime.log("Docs: https://docs.openclaw.ai/skills");
     }
   }

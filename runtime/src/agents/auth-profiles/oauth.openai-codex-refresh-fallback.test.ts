@@ -111,7 +111,7 @@ function createExpiredOauthStore(params: { profileId: string; provider: string; 
 }
 
 describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
-  const envSnapshot = captureEnv(["EASY_STATE_DIR", "EASY_AGENT_DIR", "PI_CODING_AGENT_DIR", "EASY_AUTH_SINGLE_STORE"]);
+  const envSnapshot = captureEnv(["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AGENT_DIR", "PI_CODING_AGENT_DIR", "PLAYER_ONE_AUTH_SINGLE_STORE"]);
   let tempRoot = "";
   let agentDir = "";
 
@@ -128,15 +128,15 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
     buildProviderAuthDoctorHintWithPluginMock.mockReset();
     buildProviderAuthDoctorHintWithPluginMock.mockResolvedValue(undefined);
     clearRuntimeAuthProfileStoreSnapshots();
-    tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-codex-refresh-fallback-"));
+    tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-codex-refresh-fallback-"));
     agentDir = path.join(tempRoot, "agents", "main", "agent");
     await fs.mkdir(agentDir, { recursive: true });
-    process.env.EASY_STATE_DIR = tempRoot;
-    process.env.EASY_AGENT_DIR = agentDir;
+    process.env.PLAYER_ONE_STATE_DIR = tempRoot;
+    process.env.PLAYER_ONE_AGENT_DIR = agentDir;
     process.env.PI_CODING_AGENT_DIR = agentDir;
     // Keep this file hermetic on Windows, where os.homedir() continues to
     // resolve the real user profile despite Vitest's HOME/USERPROFILE sandbox.
-    process.env.EASY_AUTH_SINGLE_STORE = "0";
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
   });
 
   afterEach(async () => {

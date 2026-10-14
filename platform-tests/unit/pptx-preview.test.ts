@@ -105,14 +105,14 @@ describe("PowerPoint preview conversion", () => {
     expect(args).toHaveLength(11);
   });
 
-  it("takes the executable from the option, then EASY_SOFFICE_PATH, then soffice", async () => {
+  it("takes the executable from the option, then PLAYER_ONE_SOFFICE_PATH, then soffice", async () => {
     const { input, cacheRoot } = await deckRoot();
     const runner = producingRunner();
-    vi.stubEnv("EASY_SOFFICE_PATH", "/env/soffice");
+    vi.stubEnv("PLAYER_ONE_SOFFICE_PATH", "/env/soffice");
     try {
       await createPptxPreviewService({ cacheRoot: join(cacheRoot, "a"), runner, sofficePath: " /opt/lo/soffice " }).renderPdf(input);
       await createPptxPreviewService({ cacheRoot: join(cacheRoot, "b"), runner }).renderPdf(input);
-      vi.stubEnv("EASY_SOFFICE_PATH", "");
+      vi.stubEnv("PLAYER_ONE_SOFFICE_PATH", "");
       await createPptxPreviewService({ cacheRoot: join(cacheRoot, "c"), runner }).renderPdf(input);
     } finally {
       vi.unstubAllEnvs();

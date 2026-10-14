@@ -554,7 +554,7 @@ test.describe("two instances pair through the Agent Sharing page", () => {
     await test.step("alpha ends the access", async () => {
       await alpha.goto("/admin/agent-sharing");
       await alpha.getByRole("button", { name: "End access" }).click();
-      // ASKED FIRST, in Easy's own dialog, which says what ending costs. The
+      // ASKED FIRST, in Player One's own dialog, which says what ending costs. The
       // same verb is on the button that goes ahead, so it is looked for inside
       // the dialog.
       const confirmEnd = alpha.getByRole("alertdialog");

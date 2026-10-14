@@ -3,7 +3,7 @@
  *
  * One home for the not-found vocabulary, so the plugin's failure trackers, the
  * loop breaker beside this file and the runtime's own consumers cannot drift
- * apart on either the regex or the ranking. (The Easy circuit breaker keeps
+ * apart on either the regex or the ranking. (The Player One circuit breaker keeps
  * its own copy of the shape in `agents/tools/tool-error-context.ts`; it
  * predates this owner and is a separate decision.)
  *
@@ -69,7 +69,7 @@ export function classifyNotFoundFromAllowlist(params: {
   if (allowlist && !allowlist.has(toolName)) {
     return { notFoundCase: "policy_denied" };
   }
-  // Owner-only: in the role, but Easy strips it for a non-owner sender,
+  // Owner-only: in the role, but Player One strips it for a non-owner sender,
   // so it returns "not found" at dispatch. tools_load cannot attach it for a
   // non-owner -> terminal, do NOT loop on tools_load. Decided by the name
   // alone: an owner-only tool the catalogue does not list (whatsapp_login, an

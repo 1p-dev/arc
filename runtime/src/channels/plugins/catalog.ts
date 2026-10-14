@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { MANIFEST_KEY } from "../../compat/legacy-names.js";
-import { resolveEasyPackageRootSync } from "../../infra/easy-root.js";
+import { resolvePlayerOnePackageRootSync } from "../../infra/player-one-root.js";
 import { resolveBundledPluginsDir } from "../../plugins/bundled-dir.js";
-import { discoverEasyPlugins } from "../../plugins/discovery.js";
+import { discoverPlayerOnePlugins } from "../../plugins/discovery.js";
 import { loadPluginManifest } from "../../plugins/manifest.js";
-import type { EasyPackageManifest } from "../../plugins/manifest.js";
+import type { PlayerOnePackageManifest } from "../../plugins/manifest.js";
 import type { PackageManifest as PluginPackageManifest } from "../../plugins/manifest.js";
 import type { PluginOrigin } from "../../plugins/types.js";
 import { isRecord, resolveConfigDir, resolveUserPath } from "../../utils.js";
@@ -59,9 +59,9 @@ type ExternalCatalogEntry = {
   name?: string;
   version?: string;
   description?: string;
-} & Partial<Record<ManifestKey, EasyPackageManifest>>;
+} & Partial<Record<ManifestKey, PlayerOnePackageManifest>>;
 
-const ENV_CATALOG_PATHS = ["EASY_PLUGIN_CATALOG_PATHS", "EASY_MPM_CATALOG_PATHS"];
+const ENV_CATALOG_PATHS = ["PLAYER_ONE_PLUGIN_CATALOG_PATHS", "PLAYER_ONE_MPM_CATALOG_PATHS"];
 const OFFICIAL_CHANNEL_CATALOG_RELATIVE_PATH = path.join("dist", "channel-catalog.json");
 
 type ManifestKey = typeof MANIFEST_KEY;
@@ -144,8 +144,8 @@ function resolveOfficialCatalogPaths(options: CatalogOptions): string[] {
   }
 
   const packageRoots = [
-    resolveEasyPackageRootSync({ cwd: process.cwd() }),
-    resolveEasyPackageRootSync({ moduleUrl: import.meta.url }),
+    resolvePlayerOnePackageRootSync({ cwd: process.cwd() }),
+    resolvePlayerOnePackageRootSync({ moduleUrl: import.meta.url }),
   ].filter((entry, index, all): entry is string => Boolean(entry) && all.indexOf(entry) === index);
 
   const candidates = packageRoots.map((packageRoot) => path.join(packageRoot, OFFICIAL_CHANNEL_CATALOG_RELATIVE_PATH));
@@ -166,7 +166,7 @@ function loadOfficialCatalogEntries(options: CatalogOptions): ChannelPluginCatal
 }
 
 function toChannelMeta(params: {
-  channel: NonNullable<EasyPackageManifest["channel"]>;
+  channel: NonNullable<PlayerOnePackageManifest["channel"]>;
   id: string;
 }): ChannelMeta | null {
   const label = params.channel.label?.trim();
@@ -212,7 +212,7 @@ function toChannelMeta(params: {
 }
 
 function resolveInstallInfo(params: {
-  manifest: EasyPackageManifest;
+  manifest: PlayerOnePackageManifest;
   packageName?: string;
   packageDir?: string;
   workspaceDir?: string;
@@ -254,7 +254,7 @@ function buildCatalogEntry(candidate: {
   rootDir?: string;
   origin?: PluginOrigin;
   workspaceDir?: string;
-  packageManifest?: EasyPackageManifest;
+  packageManifest?: PlayerOnePackageManifest;
 }): ChannelPluginCatalogEntry | null {
   const manifest = candidate.packageManifest;
   if (!manifest?.channel) {
@@ -365,7 +365,7 @@ export function buildChannelUiCatalog(plugins: Array<{ id: string; meta: Channel
 }
 
 export function listChannelPluginCatalogEntries(options: CatalogOptions = {}): ChannelPluginCatalogEntry[] {
-  const discovery = discoverEasyPlugins({
+  const discovery = discoverPlayerOnePlugins({
     workspaceDir: options.workspaceDir,
     env: options.env,
   });

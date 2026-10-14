@@ -43,7 +43,7 @@ const AUTH_PROFILE_TYPES = new Set<AuthProfileCredential["type"]>(["api_key", "o
 const GATEWAY_STORE_KEYS = new Set(["version", "profiles", "order", "lastGood", "usageStats", "operatorDisabled"]);
 
 /**
- * Top-level keys the runtime does not own -- e.g. the agency-agent plugin's
+ * Top-level keys the runtime does not own -- e.g. the player-one plugin's
  * `accounts` map of parsed sign-in identities, written into the same file by
  * an out-of-process writer. Every load/save here must carry them through
  * untouched, or the next usage-stats save erases that writer's data.
@@ -281,14 +281,14 @@ export const __testing = {
  * Normalise a raw auth-profiles.json credential entry.
  *
  * The official format uses `type` and (for api_key credentials) `key`.
- * A common mistake — caused by the similarity with the `openclaw.json`
+ * A common mistake — caused by the similarity with the `1p.json`
  * `auth.profiles` section which uses `mode` — is to write `mode` instead of
  * `type` and `apiKey` instead of `key`.  Accept both spellings so users don't
  * silently lose their credentials.
  */
 function normalizeRawCredentialEntry(raw: Record<string, unknown>): Partial<AuthProfileCredential> {
   const entry = { ...raw } as Record<string, unknown>;
-  // mode → type alias (openclaw.json uses "mode"; auth-profiles.json uses "type")
+  // mode → type alias (1p.json uses "mode"; auth-profiles.json uses "type")
   if (!("type" in entry) && typeof entry["mode"] === "string") {
     entry["type"] = entry["mode"];
   }
@@ -720,7 +720,7 @@ export async function repairAuthProfileStoreReferences(params: { agentDir?: stri
 }
 
 function shouldLogAuthStoreTiming(): boolean {
-  return process.env.EASY_DEBUG_INGRESS_TIMING === "1";
+  return process.env.PLAYER_ONE_DEBUG_INGRESS_TIMING === "1";
 }
 
 function syncExternalCliCredentialsTimed(
@@ -866,7 +866,7 @@ function loadAuthProfileStoreForAgentDetailed(
   // Keep external CLI credentials visible in runtime even during read-only loads.
   const syncedCli = syncExternalCli ? syncExternalCliCredentialsTimed(store, { log: !readOnly }) : false;
   reconcileAuthProfileStoreReferences(store);
-  const forceReadOnly = process.env.EASY_AUTH_STORE_READONLY === "1";
+  const forceReadOnly = process.env.PLAYER_ONE_AUTH_STORE_READONLY === "1";
   const persistOnMutation = !forceReadOnly && (legacy !== null || mergedOAuth || syncedCli);
 
   if (!forMutation && !readOnly) {

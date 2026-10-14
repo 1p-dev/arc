@@ -1,11 +1,11 @@
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/account-id";
-import { createHybridChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { createChatChannelPlugin, type ChannelPlugin } from "easy/plugin-sdk/core";
-import { createLazyRuntimeModule } from "easy/plugin-sdk/lazy-runtime";
-import { createRuntimeOutboundDelegates } from "easy/plugin-sdk/outbound-runtime";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/account-id";
+import { createHybridChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { createChatChannelPlugin, type ChannelPlugin } from "player-one/plugin-sdk/core";
+import { createLazyRuntimeModule } from "player-one/plugin-sdk/lazy-runtime";
+import { createRuntimeOutboundDelegates } from "player-one/plugin-sdk/outbound-runtime";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
 import { tlonChannelConfigSchema } from "./config-schema.js";
 import { resolveTlonOutboundSessionRoute } from "./session-route.js";
 import {

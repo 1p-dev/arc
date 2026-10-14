@@ -49,7 +49,7 @@ type Case = {
   wait?: boolean;
 };
 
-/** The demo's flights (planning/ui-cards/demo/easy-cards-v2.html, section 7), as an agent would carry them. */
+/** The demo's flights (planning/ui-cards/demo/player-one-cards-v2.html, section 7), as an agent would carry them. */
 export const FLIGHTS = [
   {
     from: { label: "07:15", sublabel: "LHR" },

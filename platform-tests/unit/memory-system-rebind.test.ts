@@ -2,15 +2,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import {
   readSettingsForSleep,
   zonePolicyForPath,
 } from "../../runtime/src/knowledge/memory-systems.js";
-import { bulkMembership, createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
+import { bulkMembership, createProject, setSessionProjectId } from "player-one/plugin-sdk/projects";
 
-// The easy-support-kb incident (2026-07-03, tenant-1a2b3c4e): a memory system
+// The player-one-support-kb incident (2026-07-03, tenant-1a2b3c4e): a memory system
 // created once before its owner agent existed (→ shared home) and once after
 // (→ agent workspace) ended up with its registry row pointing at the new home,
 // its Fold project indexing the abandoned one, its binding slug wiped, the
@@ -28,11 +28,11 @@ const savedEnv: Record<string, string | undefined> = {};
 // One state dir for the whole file: db.ts caches its handle per process.
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "mem-rebind-"));
-  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "FOLD_URL", "FOLD_WORKSPACE_PREFIX"]) {
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "FOLD_URL", "FOLD_WORKSPACE_PREFIX"]) {
     savedEnv[k] = process.env[k];
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  delete process.env.EASY_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
   delete process.env.FOLD_WORKSPACE_PREFIX;
   process.env.FOLD_URL = "http://fold.test.invalid:3030";
 });

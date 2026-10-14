@@ -3,8 +3,8 @@
 
 export { definePluginEntry } from "./plugin-entry.js";
 export type {
-  EasyPluginApi,
-  EasyPluginCommandDefinition,
-  EasyPluginService,
+  PlayerOnePluginApi,
+  PlayerOnePluginCommandDefinition,
+  PlayerOnePluginService,
   PluginCommandContext,
 } from "../plugins/types.js";

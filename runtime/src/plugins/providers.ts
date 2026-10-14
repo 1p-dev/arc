@@ -110,7 +110,7 @@ export function resolveNonBundledProviderPluginIds(params: {
 /**
  * The plugins whose catalogue-level hooks (`suppressBuiltInModel`,
  * `augmentModelCatalog`) can apply (#824): the bundled hook-only plugins, whose
- * declared providers are all catalogue-hook ids (easy-models), and every plugin
+ * declared providers are all catalogue-hook ids (player-one-models), and every plugin
  * that is not bundled. A bundled plugin that owns a provider type implements
  * neither hook (`catalogue-hook-owners.contract.test.ts`), so the catalogue
  * build no longer loads every bundled provider plugin to ask them.

@@ -4,7 +4,7 @@ description: "Router for presentation work: create or redesign an editable Power
 tier: deferred
 tags: [router, presentation, powerpoint, pptx, slides, deck, design, edit, create, validate]
 metadata:
-  easy:
+  player-one:
     emoji: "📊"
 disable-model-invocation: true
 ---
@@ -24,6 +24,6 @@ Load the child skills that match the request.
 
 Local PowerPoint output must remain editable unless the operator explicitly asks for a flattened rendition. A PDF export is a companion, not a replacement for the `.pptx`.
 
-A customer-supplied deck, template, logo, palette, type system, or reference image is the design authority. EasyOne may be used only when the customer chooses it as a reference or template. Do not impose a Player One house style.
+A customer-supplied deck, template, logo, palette, type system, or reference image is the design authority. PlayerOneOne may be used only when the customer chooses it as a reference or template. Do not impose a Player One house style.
 
 Before delivery, load `presentation-qa` and inspect rendered slides. A valid ZIP package can still contain clipped text, missing fonts, broken charts, or unreadable layouts.

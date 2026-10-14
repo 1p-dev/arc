@@ -1,10 +1,10 @@
-import { curatedDispatchModelId, curatedImageModelIdsForProvider } from "easy/plugin-sdk/curated-models";
+import { curatedDispatchModelId, curatedImageModelIdsForProvider } from "player-one/plugin-sdk/curated-models";
 import type {
   GeneratedImageAsset,
   ImageGenerationProvider,
   ImageGenerationResult,
-} from "easy/plugin-sdk/image-generation";
-import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
+} from "player-one/plugin-sdk/image-generation";
+import { resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
 
 // xAI's image API is OpenAI-Images-compatible (POST /images/generations,
 // b64_json output) at api.x.ai/v1, so this mirrors the openai adapter. xai is

@@ -12,7 +12,7 @@ import { ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest } fr
  * The search index is ONE per process across the plugin loader's second graph.
  *
  * The plugin's boot calls `ensureOrchestrationSkills` through
- * `easy/plugin-sdk/easy-skills`, which the loader evaluates in a graph of its
+ * `player-one/plugin-sdk/player-one-skills`, which the loader evaluates in a graph of its
  * own, while `skills_search`, `context_search` and the hinted-metadata lookup
  * read `getSearchIndex()` -- some of them from the runtime's graph. Two
  * module-scoped arrays would leave one filled and the other permanently empty:
@@ -20,7 +20,7 @@ import { ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest } fr
  * error anywhere and nothing in the logs. This is matrix row C7.
  */
 
-// The sync surface left the easy-skills seam with chunk 23's boot move; the
+// The sync surface left the player-one-skills seam with chunk 23's boot move; the
 // process-global concern outlives the seam route, so the proof loads the
 // sync module by path in the loader's jiti.
 type PluginSdkSkills = typeof import("./sync.js");
@@ -35,7 +35,7 @@ const log = { info: () => {}, warn: () => {} };
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
@@ -84,11 +84,11 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "sync-two-graph-"));
   bundle = join(home, "bundle");
   mkdirSync(bundle, { recursive: true });
-  previousHome = process.env.EASY_HOME;
-  previousState = process.env.EASY_STATE_DIR;
-  process.env.EASY_HOME = home;
-  process.env.EASY_STATE_DIR = join(home, "state");
-  mkdirSync(join(home, ".openclaw"), { recursive: true });
+  previousHome = process.env.PLAYER_ONE_HOME;
+  previousState = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_HOME = home;
+  process.env.PLAYER_ONE_STATE_DIR = join(home, "state");
+  mkdirSync(join(home, ".1p"), { recursive: true });
   buildBundle();
   // The index is process-global. Without this a case passes on the previous
   // case's state, which is exactly how the first draft of this file agreed with
@@ -97,10 +97,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (previousHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousHome;
-  if (previousState === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousState;
+  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
+  else process.env.PLAYER_ONE_HOME = previousHome;
+  if (previousState === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousState;
   rmSync(home, { recursive: true, force: true });
 });
 

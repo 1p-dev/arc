@@ -15,7 +15,7 @@ import {
 } from "../../agents/model-selection.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
@@ -49,7 +49,7 @@ type ModelSelectionState = {
 };
 
 function shouldLogModelSelectionTiming(): boolean {
-  return process.env.EASY_DEBUG_INGRESS_TIMING === "1";
+  return process.env.PLAYER_ONE_DEBUG_INGRESS_TIMING === "1";
 }
 
 let modelCatalogRuntimePromise: Promise<typeof import("../../agents/model-catalog.runtime.js")> | undefined;
@@ -103,7 +103,7 @@ export function resolveStoredModelOverride(params: {
   sessionKey?: string;
   parentSessionKey?: string;
   /** Without it a per-token pin is read as stored (no subscription preference). */
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }): StoredModelOverride | null {
   // A pin on a superseded model moves to its successor before it is read, and
   // a pin on a per-token key to a subscription the operator's order puts first.
@@ -239,9 +239,9 @@ function scoreFuzzyMatch(params: {
 }
 
 export async function createModelSelectionState(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId?: string;
-  agentCfg: NonNullable<NonNullable<EasyConfig["agents"]>["defaults"]> | undefined;
+  agentCfg: NonNullable<NonNullable<PlayerOneConfig["agents"]>["defaults"]> | undefined;
   sessionEntry?: SessionEntry;
   sessionStore?: Record<string, SessionEntry>;
   sessionKey?: string;
@@ -668,8 +668,8 @@ export function resolveModelDirectiveSelection(params: {
 }
 
 export function resolveContextTokens(params: {
-  cfg?: EasyConfig;
-  agentCfg: NonNullable<NonNullable<EasyConfig["agents"]>["defaults"]> | undefined;
+  cfg?: PlayerOneConfig;
+  agentCfg: NonNullable<NonNullable<PlayerOneConfig["agents"]>["defaults"]> | undefined;
   provider?: string;
   /** Undefined when nothing names a model; the configured cap or the platform window then answers. */
   model: string | undefined;

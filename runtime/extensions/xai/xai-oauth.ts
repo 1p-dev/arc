@@ -1,6 +1,6 @@
 // xAI OAuth credential refresh for the bundled xAI provider.
 //
-// Onboarding (obtaining the initial token) is driven by the Easy UI through the
+// Onboarding (obtaining the initial token) is driven by the Player One UI through the
 // plugin's `onboard.oauth.*` RPCs, which write an `oauth` auth profile for the
 // `xai` provider. Dispatch then resolves that profile generically (the access
 // token is used as the bearer key against the xAI Responses API). The one piece
@@ -13,13 +13,13 @@
 // discovery fetch is cheap, and it keeps the stored credential shape identical
 // to the other OAuth providers (access/refresh/expires/clientId).
 
-import type { ResolvedOAuthCredential } from "easy/plugin-sdk/provider-auth";
+import type { ResolvedOAuthCredential } from "player-one/plugin-sdk/provider-auth";
 
 const XAI_OAUTH_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828";
 const XAI_OAUTH_ISSUER = "https://auth.x.ai";
 const XAI_OAUTH_DISCOVERY_URL = `${XAI_OAUTH_ISSUER}/.well-known/openid-configuration`;
 const XAI_OAUTH_FETCH_TIMEOUT_MS = 30 * 1000;
-const XAI_OAUTH_USER_AGENT = "openclaw-xai-oauth";
+const XAI_OAUTH_USER_AGENT = "player-one-xai-oauth";
 
 type XaiOAuthTokens = {
   access: string;

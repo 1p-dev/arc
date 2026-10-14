@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
 import { getPath, setPathCreateStrict } from "./path-utils.js";
 import { listSecretTargetRegistryEntries } from "./target-registry.js";
@@ -118,8 +118,8 @@ function toConcretePathSegments(pathPattern: string, wildcardSegment = "sample")
   return out;
 }
 
-function buildConfigForEasyTarget(entry: SecretRegistryEntry, envId: string): EasyConfig {
-  const config = {} as EasyConfig;
+function buildConfigForPlayerOneTarget(entry: SecretRegistryEntry, envId: string): PlayerOneConfig {
+  const config = {} as PlayerOneConfig;
   const refTargetPath =
     entry.secretShape === "sibling_ref" && entry.refPathPattern // pragma: allowlist secret
       ? entry.refPathPattern
@@ -288,15 +288,15 @@ describe("secrets runtime target coverage", () => {
     vi.resetModules();
   });
 
-  it("handles every openclaw.json registry target when configured as active", async () => {
-    const entries = listSecretTargetRegistryEntries().filter((entry) => entry.configFile === "openclaw.json");
+  it("handles every 1p.json registry target when configured as active", async () => {
+    const entries = listSecretTargetRegistryEntries().filter((entry) => entry.configFile === "1p.json");
     for (const [index, entry] of entries.entries()) {
-      const envId = `OPENCLAW_SECRET_TARGET_${index}`;
+      const envId = `PLAYER_ONE_SECRET_TARGET_${index}`;
       const expectedValue = `resolved-${entry.id}`;
       const snapshot = await prepareSecretsRuntimeSnapshot({
-        config: buildConfigForEasyTarget(entry, envId),
+        config: buildConfigForPlayerOneTarget(entry, envId),
         env: { [envId]: expectedValue },
-        agentDirs: ["/tmp/openclaw-agent-main"],
+        agentDirs: ["/tmp/player-one-agent-main"],
         loadAuthStore: () => ({ version: 1, profiles: {} }),
       });
       const resolved = getPath(snapshot.config, toConcretePathSegments(entry.pathPattern, wildcardSegmentFor(entry)));
@@ -311,12 +311,12 @@ describe("secrets runtime target coverage", () => {
   it("handles every auth-profiles registry target", async () => {
     const entries = listSecretTargetRegistryEntries().filter((entry) => entry.configFile === "auth-profiles.json");
     for (const [index, entry] of entries.entries()) {
-      const envId = `OPENCLAW_AUTH_SECRET_TARGET_${index}`;
+      const envId = `PLAYER_ONE_AUTH_SECRET_TARGET_${index}`;
       const expectedValue = `resolved-${entry.id}`;
       const snapshot = await prepareSecretsRuntimeSnapshot({
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         env: { [envId]: expectedValue },
-        agentDirs: ["/tmp/openclaw-agent-main"],
+        agentDirs: ["/tmp/player-one-agent-main"],
         loadAuthStore: () => buildAuthStoreForTarget(entry, envId),
       });
       const store = snapshot.authStores[0]?.store;

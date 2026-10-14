@@ -1,17 +1,17 @@
-# @openclaw/twitch
+# @player-one/twitch
 
 Twitch channel plugin for Player One.
 
 ## Install (local checkout)
 
 ```bash
-openclaw plugins install ./extensions/twitch
+1p plugins install ./extensions/twitch
 ```
 
 ## Install (npm)
 
 ```bash
-openclaw plugins install @openclaw/twitch
+1p plugins install @player-one/twitch
 ```
 
 Onboarding: select Twitch and confirm the install prompt to fetch the plugin automatically.

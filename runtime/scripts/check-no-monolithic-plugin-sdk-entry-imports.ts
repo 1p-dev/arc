@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { discoverEasyPlugins } from "../src/plugins/discovery.js";
+import { discoverPlayerOnePlugins } from "../src/plugins/discovery.js";
 import { collectFilesSync, isCodeFile, relativeToCwd } from "./check-file-utils.js";
 
 // Match exact monolithic-root specifier in any code path:
@@ -54,7 +54,7 @@ function collectBundledExtensionSourceFiles(): string[] {
 }
 
 function main() {
-  const discovery = discoverEasyPlugins({});
+  const discovery = discoverPlayerOnePlugins({});
   const bundledCandidates = discovery.candidates.filter((c) => c.origin === "bundled");
   const filesToCheck = new Set<string>();
   for (const candidate of bundledCandidates) {
@@ -89,20 +89,20 @@ function main() {
 
   if (monolithicOffenders.length > 0 || legacyCompatOffenders.length > 0) {
     if (monolithicOffenders.length > 0) {
-      console.error("Bundled plugin source files must not import monolithic easy/plugin-sdk.");
+      console.error("Bundled plugin source files must not import monolithic player-one/plugin-sdk.");
       for (const file of monolithicOffenders.toSorted()) {
         console.error(`- ${relativeToCwd(file)}`);
       }
     }
     if (legacyCompatOffenders.length > 0) {
-      console.error("Bundled plugin source files must not import legacy easy/plugin-sdk/compat.");
+      console.error("Bundled plugin source files must not import legacy player-one/plugin-sdk/compat.");
       for (const file of legacyCompatOffenders.toSorted()) {
         console.error(`- ${relativeToCwd(file)}`);
       }
     }
     if (monolithicOffenders.length > 0 || legacyCompatOffenders.length > 0) {
       console.error(
-        "Use easy/plugin-sdk/<domain> or easy/plugin-sdk/<channel> subpaths for bundled plugins; root and compat are legacy surfaces only.",
+        "Use player-one/plugin-sdk/<domain> or player-one/plugin-sdk/<channel> subpaths for bundled plugins; root and compat are legacy surfaces only.",
       );
     }
     process.exit(1);

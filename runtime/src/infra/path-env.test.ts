@@ -37,13 +37,13 @@ vi.mock("./env.js", () => ({
   isTruthyEnvValue: (value?: string) => value === "1" || value === "true",
 }));
 
-let ensureEasyCliOnPath: typeof import("./path-env.js").ensureEasyCliOnPath;
+let ensurePlayerOneCliOnPath: typeof import("./path-env.js").ensurePlayerOneCliOnPath;
 
-describe("ensureEasyCliOnPath", () => {
+describe("ensurePlayerOneCliOnPath", () => {
   const envKeys = [
     "PATH",
-    "EASY_PATH_BOOTSTRAPPED",
-    "EASY_ALLOW_PROJECT_LOCAL_BIN",
+    "PLAYER_ONE_PATH_BOOTSTRAPPED",
+    "PLAYER_ONE_ALLOW_PROJECT_LOCAL_BIN",
     "MISE_DATA_DIR",
     "HOMEBREW_PREFIX",
     "HOMEBREW_BREW_FILE",
@@ -52,7 +52,7 @@ describe("ensureEasyCliOnPath", () => {
   let envSnapshot: Record<(typeof envKeys)[number], string | undefined>;
 
   beforeAll(async () => {
-    ({ ensureEasyCliOnPath } = await import("./path-env.js"));
+    ({ ensurePlayerOneCliOnPath } = await import("./path-env.js"));
   });
 
   beforeEach(() => {
@@ -77,7 +77,7 @@ describe("ensureEasyCliOnPath", () => {
   });
 
   function setupAppCliRoot(name: string) {
-    const tmp = abs(`/tmp/openclaw-path/${name}`);
+    const tmp = abs(`/tmp/player-one-path/${name}`);
     const appBinDir = path.join(tmp, "AppBin");
     const appCli = path.join(appBinDir, "openclaw");
     setDir(tmp);
@@ -93,14 +93,14 @@ describe("ensureEasyCliOnPath", () => {
     platform: NodeJS.Platform;
     allowProjectLocalBin?: boolean;
   }) {
-    ensureEasyCliOnPath(params);
+    ensurePlayerOneCliOnPath(params);
     return (process.env.PATH ?? "").split(path.delimiter);
   }
 
   it("prepends the bundled app bin dir when a sibling openclaw exists", () => {
     const { tmp, appBinDir, appCli } = setupAppCliRoot("case-bundled");
     process.env.PATH = "/usr/bin";
-    delete process.env.EASY_PATH_BOOTSTRAPPED;
+    delete process.env.PLAYER_ONE_PATH_BOOTSTRAPPED;
 
     const updated = bootstrapPath({
       execPath: appCli,
@@ -113,8 +113,8 @@ describe("ensureEasyCliOnPath", () => {
 
   it("is idempotent", () => {
     process.env.PATH = "/bin";
-    process.env.EASY_PATH_BOOTSTRAPPED = "1";
-    ensureEasyCliOnPath({
+    process.env.PLAYER_ONE_PATH_BOOTSTRAPPED = "1";
+    ensurePlayerOneCliOnPath({
       execPath: "/tmp/does-not-matter",
       cwd: "/tmp",
       homeDir: "/tmp",
@@ -132,7 +132,7 @@ describe("ensureEasyCliOnPath", () => {
 
     process.env.MISE_DATA_DIR = miseDataDir;
     process.env.PATH = "/usr/bin";
-    delete process.env.EASY_PATH_BOOTSTRAPPED;
+    delete process.env.PLAYER_ONE_PATH_BOOTSTRAPPED;
 
     const updated = bootstrapPath({
       execPath: appCli,
@@ -166,8 +166,8 @@ describe("ensureEasyCliOnPath", () => {
     setExe(localCli);
 
     process.env.PATH = "/usr/bin";
-    delete process.env.EASY_PATH_BOOTSTRAPPED;
-    delete process.env.EASY_ALLOW_PROJECT_LOCAL_BIN;
+    delete process.env.PLAYER_ONE_PATH_BOOTSTRAPPED;
+    delete process.env.PLAYER_ONE_ALLOW_PROJECT_LOCAL_BIN;
 
     const withoutOptIn = bootstrapPath({
       execPath: appCli,
@@ -178,11 +178,11 @@ describe("ensureEasyCliOnPath", () => {
     expect(withoutOptIn.includes(localBinDir)).toBe(false);
 
     process.env.PATH = "/usr/bin";
-    delete process.env.EASY_PATH_BOOTSTRAPPED;
+    delete process.env.PLAYER_ONE_PATH_BOOTSTRAPPED;
     if (envValue === undefined) {
-      delete process.env.EASY_ALLOW_PROJECT_LOCAL_BIN;
+      delete process.env.PLAYER_ONE_ALLOW_PROJECT_LOCAL_BIN;
     } else {
-      process.env.EASY_ALLOW_PROJECT_LOCAL_BIN = envValue;
+      process.env.PLAYER_ONE_ALLOW_PROJECT_LOCAL_BIN = envValue;
     }
 
     const withOptIn = bootstrapPath({
@@ -208,7 +208,7 @@ describe("ensureEasyCliOnPath", () => {
 
     process.env.PATH = "/usr/bin";
     process.env.XDG_BIN_HOME = xdgBinHome;
-    delete process.env.EASY_PATH_BOOTSTRAPPED;
+    delete process.env.PLAYER_ONE_PATH_BOOTSTRAPPED;
 
     const updated = bootstrapPath({
       execPath: appCli,
@@ -220,7 +220,7 @@ describe("ensureEasyCliOnPath", () => {
   });
 
   it("prepends Linuxbrew dirs when present", () => {
-    const tmp = abs("/tmp/openclaw-path/case-linuxbrew");
+    const tmp = abs("/tmp/player-one-path/case-linuxbrew");
     const execDir = path.join(tmp, "exec");
     setDir(tmp);
     setDir(execDir);
@@ -233,7 +233,7 @@ describe("ensureEasyCliOnPath", () => {
     setDir(linuxbrewSbin);
 
     process.env.PATH = "/usr/bin";
-    delete process.env.EASY_PATH_BOOTSTRAPPED;
+    delete process.env.PLAYER_ONE_PATH_BOOTSTRAPPED;
     delete process.env.HOMEBREW_PREFIX;
     delete process.env.HOMEBREW_BREW_FILE;
     delete process.env.XDG_BIN_HOME;

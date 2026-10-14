@@ -47,7 +47,7 @@ export interface StartArtifactRunParams {
   buildId?: string;
   sourceHash?: string | null;
   /**
-   * Sets `EASY_INVOCATION_REASON` on the first invocation. Default
+   * Sets `PLAYER_ONE_INVOCATION_REASON` on the first invocation. Default
    * "trigger" (artifact was fired by an external provider). Pass
    * "direct" when an agent or operator started the run with explicit
    * input via flow_runs_start (the flow's declared `## Entry Point`).
@@ -104,7 +104,7 @@ export interface FlowShapeExecutor {
  * on that side fails, and the message points at the shape rather than at the
  * graph, which is the last place anyone would look.
  */
-const EXECUTORS_KEY = Symbol.for("easy.flowdown.runtime.shape-executors");
+const EXECUTORS_KEY = Symbol.for("player-one.flowdown.runtime.shape-executors");
 
 function executorMap(): Map<FlowShape, FlowShapeExecutor> {
   return resolveGlobalSingleton(EXECUTORS_KEY, () => new Map<FlowShape, FlowShapeExecutor>());

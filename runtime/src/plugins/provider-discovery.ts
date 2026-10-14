@@ -1,5 +1,5 @@
 import { normalizeProviderId } from "../agents/model-selection.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.js";
 import { resolvePluginProviders } from "./providers.runtime.js";
 import type { ProviderDiscoveryOrder, ProviderPlugin } from "./types.js";
@@ -11,7 +11,7 @@ function resolveProviderCatalogHook(provider: ProviderPlugin) {
 }
 
 export function resolvePluginDiscoveryProviders(params: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
   /**
@@ -77,7 +77,7 @@ export function normalizePluginDiscoveryResult(params: {
 
 export function runProviderCatalog(params: {
   provider: ProviderPlugin;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;

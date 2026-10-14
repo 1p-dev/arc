@@ -15,10 +15,10 @@ describe("clawhub helpers", () => {
   const originalHome = process.env.HOME;
 
   afterEach(() => {
-    delete process.env.EASY_CLAWHUB_TOKEN;
+    delete process.env.PLAYER_ONE_CLAWHUB_TOKEN;
     delete process.env.CLAWHUB_TOKEN;
     delete process.env.CLAWHUB_AUTH_TOKEN;
-    delete process.env.EASY_CLAWHUB_CONFIG_PATH;
+    delete process.env.PLAYER_ONE_CLAWHUB_CONFIG_PATH;
     delete process.env.CLAWHUB_CONFIG_PATH;
     delete process.env.CLAWDHUB_CONFIG_PATH;
     delete process.env.XDG_CONFIG_HOME;
@@ -90,9 +90,9 @@ describe("clawhub helpers", () => {
   });
 
   it("resolves ClawHub auth token from config.json", async () => {
-    const configRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-clawhub-config-"));
+    const configRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-clawhub-config-"));
     const configPath = path.join(configRoot, "clawhub", "config.json");
-    process.env.EASY_CLAWHUB_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_CLAWHUB_CONFIG_PATH = configPath;
     await fs.mkdir(path.dirname(configPath), { recursive: true });
     await fs.writeFile(configPath, JSON.stringify({ auth: { token: "cfg-token-123" } }), "utf8");
 
@@ -100,7 +100,7 @@ describe("clawhub helpers", () => {
   });
 
   it("resolves ClawHub auth token from the legacy config path override", async () => {
-    const configRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-clawdhub-config-"));
+    const configRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-clawdhub-config-"));
     const configPath = path.join(configRoot, "config.json");
     process.env.CLAWDHUB_CONFIG_PATH = configPath;
     await fs.writeFile(configPath, JSON.stringify({ token: "legacy-token-123" }), "utf8");
@@ -111,7 +111,7 @@ describe("clawhub helpers", () => {
   it.runIf(process.platform === "darwin")(
     "resolves ClawHub auth token from the macOS Application Support path",
     async () => {
-      const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-clawhub-home-"));
+      const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-clawhub-home-"));
       const configPath = path.join(fakeHome, "Library", "Application Support", "clawhub", "config.json");
       const homedirSpy = vi.spyOn(os, "homedir").mockReturnValue(fakeHome);
       try {
@@ -128,8 +128,8 @@ describe("clawhub helpers", () => {
   it.runIf(process.platform === "darwin")(
     "falls back to XDG_CONFIG_HOME on macOS when Application Support has no config",
     async () => {
-      const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-clawhub-home-"));
-      const xdgRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-clawhub-xdg-"));
+      const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-clawhub-home-"));
+      const xdgRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-clawhub-xdg-"));
       const configPath = path.join(xdgRoot, "clawhub", "config.json");
       const homedirSpy = vi.spyOn(os, "homedir").mockReturnValue(fakeHome);
       process.env.XDG_CONFIG_HOME = xdgRoot;
@@ -145,7 +145,7 @@ describe("clawhub helpers", () => {
   );
 
   it("injects resolved auth token into ClawHub requests", async () => {
-    process.env.EASY_CLAWHUB_TOKEN = "env-token-123";
+    process.env.PLAYER_ONE_CLAWHUB_TOKEN = "env-token-123";
     const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
       expect(url).toContain("/api/v1/search");

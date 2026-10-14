@@ -47,13 +47,13 @@ const CONTROL_COMMANDS = [
   "input.drag",
 ];
 
-function riderPc(mode = "control") {
+function sidekickPc(mode = "control") {
   return {
     nodeId: "pc-1",
     displayName: "Frank's PC",
     connected: true,
     commands: CONTROL_COMMANDS,
-    caps: [`rider.mode:${mode}`],
+    caps: [`sidekick.mode:${mode}`],
   };
 }
 
@@ -233,13 +233,13 @@ function everyInvokeOf(command: string): Record<string, unknown>[] {
     .filter((args): args is Record<string, unknown> => args?.command === command);
 }
 
-describe("createNodesTool Easy Rider control actions", () => {
+describe("createNodesTool Sidekick control actions", () => {
   beforeEach(() => {
     gatewayMocks.callGatewayTool.mockReset();
     gatewayMocks.readGatewayCallOptions.mockReset();
     gatewayMocks.readGatewayCallOptions.mockReturnValue({});
     nodeUtilsMocks.listNodes.mockReset();
-    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc()]);
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc()]);
     nodeUtilsMocks.resolveNode.mockReset();
     nodeUtilsMocks.resolveNode.mockResolvedValue({ nodeId: "pc-1", commands: CONTROL_COMMANDS });
     clock = 0;
@@ -470,7 +470,7 @@ describe("createNodesTool Easy Rider control actions", () => {
   // not this one, so this is the answer a drag gets until the driver ships it.
   // The control below is what makes the refusal about the verb.
   it("says so when the computer does not offer dragging, and still clicks", async () => {
-    const noDrag = { ...riderPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "input.drag") };
+    const noDrag = { ...sidekickPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "input.drag") };
     nodeUtilsMocks.resolveNode.mockResolvedValue(noDrag);
     nodeUtilsMocks.listNodes.mockResolvedValue([noDrag]);
     answerWith({ "input.click": { action: "input.click", effect: "unverifiable", route: "accessibility" } });
@@ -487,7 +487,7 @@ describe("createNodesTool Easy Rider control actions", () => {
     expect(result?.content).toEqual([
       {
         type: "text",
-        text: "this computer does not offer dragging and drawing; it may be an older Easy Rider or a headless node",
+        text: "this computer does not offer dragging and drawing; it may be an older Sidekick or a headless node",
       },
     ]);
     expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
@@ -503,16 +503,16 @@ describe("createNodesTool Easy Rider control actions", () => {
 
   it("reads a drag's refusals through the same table as a click's", async () => {
     answerWith({
-      "input.drag": { ok: false, error: { code: "RIDER_TAKEOVER_REQUIRED", message: "the user denied it" } },
+      "input.drag": { ok: false, error: { code: "SIDEKICK_TAKEOVER_REQUIRED", message: "the user denied it" } },
     });
     const tool = createNodesTool();
     const drag = { action: "input_drag", window: "331942", from: { x: 1, y: 2 }, to: { x: 3, y: 4 } };
 
     await expect(tool.execute("call-1", drag)).rejects.toThrow(
-      "this action needs the foreground; ask the user to allow it once in Easy Rider (or turn on auto takeover)",
+      "this action needs the foreground; ask the user to allow it once in Sidekick (or turn on auto takeover)",
     );
 
-    answerWith({ "input.drag": { ok: false, error: { code: "RIDER_BACKGROUND_UNAVAILABLE" } } });
+    answerWith({ "input.drag": { ok: false, error: { code: "SIDEKICK_BACKGROUND_UNAVAILABLE" } } });
     await expect(tool.execute("call-2", drag)).rejects.toThrow("does not take background input for that action");
 
     answerWith({ "input.drag": { action: "input.drag", effect: "suspected_noop", route: "global_input" } });
@@ -558,40 +558,40 @@ describe("createNodesTool Easy Rider control actions", () => {
   it("names Change things in a mode refusal, and the mode the picker is actually on", async () => {
     // A click needs the mode that changes things; the snapshot below it does
     // not, which is why the two refusals do not name the same mode.
-    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc("observe")]);
-    answerWith({ "input.click": { ok: false, error: { code: "RIDER_MODE_REFUSED" } } });
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc("observe")]);
+    answerWith({ "input.click": { ok: false, error: { code: "SIDEKICK_MODE_REFUSED" } } });
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "input_click", window: "331942", x: 10, y: 20 })).rejects.toThrow(
-      "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
+      "the user's Sidekick is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
   });
 
   it("asks only for Observe only when a snapshot is refused, since reading a window changes nothing", async () => {
-    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc("off")]);
-    answerWith({ "ui.snapshot": { ok: false, error: { code: "RIDER_MODE_REFUSED" } } });
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc("off")]);
+    answerWith({ "ui.snapshot": { ok: false, error: { code: "SIDEKICK_MODE_REFUSED" } } });
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "ui_snapshot", window: "331942" })).rejects.toThrow(
-      "the user's Easy Rider is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
+      "the user's Sidekick is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
     );
   });
 
   it("asks for the foreground rather than retrying when a takeover is required", async () => {
     answerWith({
-      "input.click": { ok: false, error: { code: "RIDER_TAKEOVER_REQUIRED", message: "the user denied it" } },
+      "input.click": { ok: false, error: { code: "SIDEKICK_TAKEOVER_REQUIRED", message: "the user denied it" } },
     });
     const tool = createNodesTool();
 
     await expect(
       tool.execute("call-1", { action: "input_click", window: "331942", element: "e2", foreground: true }),
     ).rejects.toThrow(
-      "this action needs the foreground; ask the user to allow it once in Easy Rider (or turn on auto takeover), then retry with foreground: true (the user denied it)",
+      "this action needs the foreground; ask the user to allow it once in Sidekick (or turn on auto takeover), then retry with foreground: true (the user denied it)",
     );
   });
 
   it("waits when the user has taken control", async () => {
-    answerWith({ "input.type": { ok: false, error: { code: "RIDER_PAUSED_BY_USER" } } });
+    answerWith({ "input.type": { ok: false, error: { code: "SIDEKICK_PAUSED_BY_USER" } } });
     const tool = createNodesTool();
 
     await expect(
@@ -600,20 +600,20 @@ describe("createNodesTool Easy Rider control actions", () => {
   });
 
   it("snapshots again after a hand-back and for a stale token", async () => {
-    answerWith({ "input.key": { ok: false, error: { code: "RIDER_REOBSERVE_REQUIRED" } } });
+    answerWith({ "input.key": { ok: false, error: { code: "SIDEKICK_REOBSERVE_REQUIRED" } } });
     const tool = createNodesTool();
     await expect(tool.execute("call-1", { action: "input_key", window: "331942", keys: "return" })).rejects.toThrow(
       "snapshot the window again before acting",
     );
 
-    answerWith({ "input.click": { ok: false, error: { code: "RIDER_STALE_ELEMENT" } } });
+    answerWith({ "input.click": { ok: false, error: { code: "SIDEKICK_STALE_ELEMENT" } } });
     await expect(tool.execute("call-2", { action: "input_click", window: "331942", element: "e2" })).rejects.toThrow(
       "snapshot again, the element token is stale",
     );
   });
 
   it("offers the foreground when a window will not take background input", async () => {
-    answerWith({ "input.scroll": { ok: false, error: { code: "RIDER_BACKGROUND_UNAVAILABLE" } } });
+    answerWith({ "input.scroll": { ok: false, error: { code: "SIDEKICK_BACKGROUND_UNAVAILABLE" } } });
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "input_scroll", window: "331942", dy: 3 })).rejects.toThrow(
@@ -625,7 +625,7 @@ describe("createNodesTool Easy Rider control actions", () => {
     answerWith({
       "input.key": {
         ok: false,
-        error: { code: "RIDER_BACKGROUND_UNAVAILABLE", message: "this app exposes no accelerator for that hotkey" },
+        error: { code: "SIDEKICK_BACKGROUND_UNAVAILABLE", message: "this app exposes no accelerator for that hotkey" },
       },
     });
     const tool = createNodesTool();
@@ -638,7 +638,7 @@ describe("createNodesTool Easy Rider control actions", () => {
 
   it("keeps that rule when the refusal arrives as a thrown gateway error, which is how it arrives live", async () => {
     gatewayMocks.callGatewayTool.mockRejectedValue(
-      new Error("node.invoke failed: RIDER_BACKGROUND_UNAVAILABLE (this app exposes no accelerator for that hotkey)"),
+      new Error("node.invoke failed: SIDEKICK_BACKGROUND_UNAVAILABLE (this app exposes no accelerator for that hotkey)"),
     );
     const tool = createNodesTool();
 
@@ -649,7 +649,7 @@ describe("createNodesTool Easy Rider control actions", () => {
   });
 
   it("reads a control refusal out of a thrown gateway error too", async () => {
-    gatewayMocks.callGatewayTool.mockRejectedValue(new Error("node.invoke failed: RIDER_PAUSED_BY_USER"));
+    gatewayMocks.callGatewayTool.mockRejectedValue(new Error("node.invoke failed: SIDEKICK_PAUSED_BY_USER"));
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "ui_snapshot", window: "331942" })).rejects.toThrow(
@@ -669,7 +669,7 @@ describe("createNodesTool Easy Rider control actions", () => {
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "input_click", window: "331942", element: "e2" })).rejects.toThrow(
-      "Easy Rider could not confirm the action took effect (suspected_noop, over synthetic_events)",
+      "Sidekick could not confirm the action took effect (suspected_noop, over synthetic_events)",
     );
   });
 
@@ -690,7 +690,7 @@ describe("createNodesTool Easy Rider control actions", () => {
     expect(result?.content).toEqual([
       {
         type: "text",
-        text: "this computer does not offer clicking, typing and scrolling; it may be an older Easy Rider or a headless node",
+        text: "this computer does not offer clicking, typing and scrolling; it may be an older Sidekick or a headless node",
       },
     ]);
     expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
@@ -701,11 +701,11 @@ describe("createNodesTool Easy Rider control actions", () => {
   // the snapshot the model was holding and named no way forward. The companion
   // here is exactly that one -- every element verb but ui.verify.
   it("names ui.verify and a way round when a computer that snapshots cannot verify", async () => {
-    const olderRider = { ...riderPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "ui.verify") };
+    const olderSidekick = { ...sidekickPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "ui.verify") };
     // Not `once`: the control below must reach the SAME companion, or it would
     // prove a snapshot on a node that declared nothing rather than on this one.
-    nodeUtilsMocks.resolveNode.mockResolvedValue(olderRider);
-    nodeUtilsMocks.listNodes.mockResolvedValue([olderRider]);
+    nodeUtilsMocks.resolveNode.mockResolvedValue(olderSidekick);
+    nodeUtilsMocks.listNodes.mockResolvedValue([olderSidekick]);
     answerWith({ "ui.snapshot": SNAPSHOT_PAYLOAD });
     const tool = createNodesTool();
 
@@ -719,7 +719,7 @@ describe("createNodesTool Easy Rider control actions", () => {
     expect(result?.content).toEqual([
       {
         type: "text",
-        text: "this computer does not offer checking what a window shows (ui.verify); it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead",
+        text: "this computer does not offer checking what a window shows (ui.verify); it may be an older Sidekick; confirm with ui_snapshot or screen_capture instead",
       },
     ]);
     expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
@@ -732,32 +732,32 @@ describe("createNodesTool Easy Rider control actions", () => {
   });
 
   // The same companion, with no node named: the picker answered "no connected
-  // computer serves ui.verify; ask the user to connect Easy Rider and set a
+  // computer serves ui.verify; ask the user to connect Sidekick and set a
   // mode", about a computer that was connected, in Change things, and answering
   // everything else.
   it("names the attached computer, not the mode switch, when it is too old to verify", async () => {
-    const olderRider = { ...riderPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "ui.verify") };
-    nodeUtilsMocks.listNodes.mockResolvedValue([olderRider]);
+    const olderSidekick = { ...sidekickPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "ui.verify") };
+    nodeUtilsMocks.listNodes.mockResolvedValue([olderSidekick]);
     const tool = createNodesTool();
 
     await expect(
       tool.execute("call-1", { action: "ui_verify", window: "331942", exists: { role: "Button", label: "Save" } }),
     ).rejects.toThrow(
       "Frank's PC is connected but does not offer checking what a window shows (ui.verify); " +
-        "it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead",
+        "it may be an older Sidekick; confirm with ui_snapshot or screen_capture instead",
     );
     expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
   });
 
   // The control for the two above: nothing attached is still the one case the
   // old sentence was right about.
-  it("still asks for Easy Rider when nothing is attached at all", async () => {
+  it("still asks for Sidekick when nothing is attached at all", async () => {
     nodeUtilsMocks.listNodes.mockResolvedValue([]);
     const tool = createNodesTool();
 
     await expect(
       tool.execute("call-1", { action: "ui_verify", window: "331942", exists: { role: "Button", label: "Save" } }),
-    ).rejects.toThrow("no connected computer serves ui.verify; ask the user to connect Easy Rider and set a mode");
+    ).rejects.toThrow("no connected computer serves ui.verify; ask the user to connect Sidekick and set a mode");
   });
 
   it("still blames the older companion generically for a verb with no way round", async () => {
@@ -772,7 +772,7 @@ describe("createNodesTool Easy Rider control actions", () => {
     expect(result?.content).toEqual([
       {
         type: "text",
-        text: "this computer does not offer reading the elements of a window; it may be an older Easy Rider or a headless node",
+        text: "this computer does not offer reading the elements of a window; it may be an older Sidekick or a headless node",
       },
     ]);
     expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
@@ -789,8 +789,8 @@ describe("createNodesTool Easy Rider control actions", () => {
 
   it("refuses to guess which computer to act on", async () => {
     nodeUtilsMocks.listNodes.mockResolvedValue([
-      riderPc(),
-      { ...riderPc(), nodeId: "mac-1", displayName: "Ada's Mac" },
+      sidekickPc(),
+      { ...sidekickPc(), nodeId: "mac-1", displayName: "Ada's Mac" },
     ]);
     const tool = createNodesTool();
 
@@ -901,7 +901,7 @@ describe("createNodesTool Easy Rider control actions", () => {
   });
 
   it("sends no follow-up when the action itself was refused or undelivered", async () => {
-    answerWith({ "input.click": { ok: false, error: { code: "RIDER_STALE_ELEMENT" } } });
+    answerWith({ "input.click": { ok: false, error: { code: "SIDEKICK_STALE_ELEMENT" } } });
     const tool = createNodesTool();
     const click = {
       action: "input_click",
@@ -946,7 +946,7 @@ describe("createNodesTool Easy Rider control actions", () => {
         route: "accessibility",
         target: { kind: "window", id: 331_942, element: "e7" },
       },
-      "ui.snapshot": { ok: false, error: { code: "RIDER_TARGET_NOT_FOUND", message: "window 331942 is gone" } },
+      "ui.snapshot": { ok: false, error: { code: "SIDEKICK_TARGET_NOT_FOUND", message: "window 331942 is gone" } },
     });
     const tool = createNodesTool();
 
@@ -971,12 +971,12 @@ describe("createNodesTool Easy Rider control actions", () => {
   });
 
   // The companion this shipped against may have no ui.verify at all: it is the
-  // one verb an older Easy Rider lacks while everything round it works. The
+  // one verb an older Sidekick lacks while everything round it works. The
   // check is lost, the click is not, and the snapshot still runs.
   it("carries on when the computer is too old to run the check", async () => {
-    const olderRider = { ...riderPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "ui.verify") };
-    nodeUtilsMocks.resolveNode.mockResolvedValue(olderRider);
-    nodeUtilsMocks.listNodes.mockResolvedValue([olderRider]);
+    const olderSidekick = { ...sidekickPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "ui.verify") };
+    nodeUtilsMocks.resolveNode.mockResolvedValue(olderSidekick);
+    nodeUtilsMocks.listNodes.mockResolvedValue([olderSidekick]);
     answerWith({
       "input.click": { action: "input.click", effect: "unverifiable", route: "accessibility" },
       "ui.snapshot": SNAPSHOT_PAYLOAD,
@@ -994,7 +994,7 @@ describe("createNodesTool Easy Rider control actions", () => {
     expect(invokedCommands()).toEqual(["input.click", "ui.snapshot"]);
     expect(resultText(result)).toContain(
       "the check could not be run (this computer does not offer checking what a window shows (ui.verify); " +
-        "it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead); the action was delivered, " +
+        "it may be an older Sidekick; confirm with ui_snapshot or screen_capture instead); the action was delivered, " +
         "so look again rather than sending it a second time.",
     );
     expect(resultText(result)).toContain("index  role      label");
@@ -1262,7 +1262,7 @@ describe("createNodesTool Easy Rider control actions", () => {
     answerWith({
       "ui.snapshot": [SAVE_LOOKUP, REDRAWN_LOOKUP],
       "input.click": [
-        { ok: false, error: { code: "RIDER_STALE_ELEMENT" } },
+        { ok: false, error: { code: "SIDEKICK_STALE_ELEMENT" } },
         { ...SAVE_CLICK, target: undefined },
       ],
     });
@@ -1286,7 +1286,7 @@ describe("createNodesTool Easy Rider control actions", () => {
   it("returns a second stale answer as the refusal it is", async () => {
     answerWith({
       "ui.snapshot": SAVE_LOOKUP,
-      "input.click": { ok: false, error: { code: "RIDER_STALE_ELEMENT" } },
+      "input.click": { ok: false, error: { code: "SIDEKICK_STALE_ELEMENT" } },
     });
     const tool = createNodesTool();
 
@@ -1301,7 +1301,7 @@ describe("createNodesTool Easy Rider control actions", () => {
   it("retries nothing else, whatever the refusal", async () => {
     answerWith({
       "ui.snapshot": SAVE_LOOKUP,
-      "input.click": { ok: false, error: { code: "RIDER_TAKEOVER_REQUIRED" } },
+      "input.click": { ok: false, error: { code: "SIDEKICK_TAKEOVER_REQUIRED" } },
     });
     const tool = createNodesTool();
 

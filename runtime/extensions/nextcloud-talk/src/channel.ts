@@ -1,23 +1,23 @@
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import { formatAllowFromLowercase } from "easy/plugin-sdk/allow-from";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
+import { formatAllowFromLowercase } from "player-one/plugin-sdk/allow-from";
 import {
   adaptScopedAccountAccessor,
   createScopedChannelConfigAdapter,
   createScopedDmSecurityResolver,
-} from "easy/plugin-sdk/channel-config-helpers";
-import { createAccountStatusSink } from "easy/plugin-sdk/channel-lifecycle";
-import { createLoggedPairingApprovalNotifier, createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
-import { createAllowlistProviderRouteAllowlistWarningCollector } from "easy/plugin-sdk/channel-policy";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import { runStoppablePassiveMonitor } from "easy/plugin-sdk/extension-shared";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/channel-config-helpers";
+import { createAccountStatusSink } from "player-one/plugin-sdk/channel-lifecycle";
+import { createLoggedPairingApprovalNotifier, createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
+import { createAllowlistProviderRouteAllowlistWarningCollector } from "player-one/plugin-sdk/channel-policy";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { runStoppablePassiveMonitor } from "player-one/plugin-sdk/extension-shared";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
 import {
   buildBaseChannelStatusSummary,
   buildChannelConfigSchema,
   clearAccountEntryFields,
   DEFAULT_ACCOUNT_ID,
   type ChannelPlugin,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "../runtime-api.js";
 import {
   listNextcloudTalkAccountIds,
@@ -208,7 +208,7 @@ export const nextcloudTalkPlugin: ChannelPlugin<ResolvedNextcloudTalkAccount> = 
         });
       },
       logoutAccount: async ({ accountId, cfg }) => {
-        const nextCfg = { ...cfg } as EasyConfig;
+        const nextCfg = { ...cfg } as PlayerOneConfig;
         const nextSection = cfg.channels?.["nextcloud-talk"] ? { ...cfg.channels["nextcloud-talk"] } : undefined;
         let cleared = false;
         let changed = false;
@@ -244,7 +244,7 @@ export const nextcloudTalkPlugin: ChannelPlugin<ResolvedNextcloudTalkAccount> = 
             const nextChannels = { ...nextCfg.channels } as Record<string, unknown>;
             delete nextChannels["nextcloud-talk"];
             if (Object.keys(nextChannels).length > 0) {
-              nextCfg.channels = nextChannels as EasyConfig["channels"];
+              nextCfg.channels = nextChannels as PlayerOneConfig["channels"];
             } else {
               delete nextCfg.channels;
             }
@@ -272,7 +272,7 @@ export const nextcloudTalkPlugin: ChannelPlugin<ResolvedNextcloudTalkAccount> = 
   pairing: {
     text: {
       idLabel: "nextcloudUserId",
-      message: "OpenClaw: your access has been approved.",
+      message: "Player One: your access has been approved.",
       normalizeAllowEntry: createPairingPrefixStripper(/^(nextcloud-talk|nc-talk|nc):/i, (entry) =>
         entry.toLowerCase(),
       ),

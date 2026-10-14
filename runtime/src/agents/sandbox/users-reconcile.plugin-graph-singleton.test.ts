@@ -27,7 +27,7 @@ describe("the sandbox-user boot gate across plugin loader module graphs", () => 
   beforeAll(async () => {
     const modulePath = fileURLToPath(import.meta.url);
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
-    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {

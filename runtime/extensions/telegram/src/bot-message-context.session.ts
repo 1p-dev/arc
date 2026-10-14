@@ -4,18 +4,18 @@ import {
   resolveEnvelopeFormatOptions,
   toLocationContext,
   type NormalizedLocation,
-} from "easy/plugin-sdk/channel-inbound";
-import { normalizeCommandBody } from "easy/plugin-sdk/command-auth";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { readSessionUpdatedAt, resolveStorePath } from "easy/plugin-sdk/config-runtime";
-import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "easy/plugin-sdk/config-runtime";
-import { recordInboundSession } from "easy/plugin-sdk/conversation-runtime";
-import { buildPendingHistoryContextFromMap, type HistoryEntry } from "easy/plugin-sdk/reply-history";
-import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
-import type { ResolvedAgentRoute } from "easy/plugin-sdk/routing";
-import { resolveInboundLastRouteSessionKey } from "easy/plugin-sdk/routing";
-import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
-import { resolvePinnedMainDmOwnerFromAllowlist } from "easy/plugin-sdk/security-runtime";
+} from "player-one/plugin-sdk/channel-inbound";
+import { normalizeCommandBody } from "player-one/plugin-sdk/command-auth";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { readSessionUpdatedAt, resolveStorePath } from "player-one/plugin-sdk/config-runtime";
+import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "player-one/plugin-sdk/config-runtime";
+import { recordInboundSession } from "player-one/plugin-sdk/conversation-runtime";
+import { buildPendingHistoryContextFromMap, type HistoryEntry } from "player-one/plugin-sdk/reply-history";
+import { finalizeInboundContext } from "player-one/plugin-sdk/reply-runtime";
+import type { ResolvedAgentRoute } from "player-one/plugin-sdk/routing";
+import { resolveInboundLastRouteSessionKey } from "player-one/plugin-sdk/routing";
+import { logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
+import { resolvePinnedMainDmOwnerFromAllowlist } from "player-one/plugin-sdk/security-runtime";
 import { normalizeAllowFrom } from "./bot-access.js";
 import type { TelegramMediaRef, TelegramMessageContextOptions } from "./bot-message-context.types.js";
 import {
@@ -31,7 +31,7 @@ import type { TelegramContext } from "./bot/types.js";
 import { resolveTelegramGroupPromptSettings } from "./group-config-helpers.js";
 
 export async function buildTelegramInboundContextPayload(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   primaryCtx: TelegramContext;
   msg: TelegramContext["message"];
   allMedia: TelegramMediaRef[];

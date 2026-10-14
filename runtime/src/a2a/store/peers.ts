@@ -10,7 +10,7 @@
  */
 
 import crypto from "node:crypto";
-import { runEasyDbWrite } from "../../easy-db/database.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 // The one Ed25519 fingerprint derivation in this runtime. Named for devices
 // because devices got here first; the derivation is the key's, not the
 // device's, and a private copy here would be a second spelling of one id.
@@ -73,7 +73,7 @@ export async function upsertA2aPeer(params: {
   const existing = getA2aPeerByKeyId(keyId);
   if (existing) {
     if (params.label !== undefined && params.label !== existing.label) {
-      await runEasyDbWrite(() =>
+      await runPlayerOneDbWrite(() =>
         db()
           .prepare("UPDATE a2a_peers SET label = ?, updated_at = ? WHERE peer_id = ?")
           .run(params.label ?? null, now, existing.peerId),
@@ -83,7 +83,7 @@ export async function upsertA2aPeer(params: {
     return existing;
   }
   const peerId = crypto.randomUUID();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `INSERT INTO a2a_peers (peer_id, key_id, public_key, label, is_self, created_at, updated_at)
@@ -121,7 +121,7 @@ export async function setA2aPeerLabel(params: {
     return null;
   }
   const now = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare("UPDATE a2a_peers SET label = ?, updated_at = ? WHERE peer_id = ?")
       .run(params.label, now, params.peerId),
@@ -154,7 +154,7 @@ export async function setA2aPeerLabel(params: {
  * probe's row leaves with the request it created.
  */
 export async function pruneUnapprovedA2aPeers(): Promise<number> {
-  const result = await runEasyDbWrite(() =>
+  const result = await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `DELETE FROM a2a_peers
@@ -174,7 +174,7 @@ export async function moveA2aPeerToKey(params: {
   now?: () => number;
 }): Promise<A2aPeer | null> {
   const now = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare("UPDATE a2a_peers SET key_id = ?, public_key = ?, updated_at = ? WHERE peer_id = ? AND is_self = 1")
       .run(deriveA2aPeerKeyId(params.publicKey), params.publicKey, now, params.peerId),

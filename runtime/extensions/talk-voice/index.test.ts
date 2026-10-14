@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyPluginCommandDefinition } from "../../test/helpers/extensions/plugin-command.js";
+import type { PlayerOnePluginCommandDefinition } from "../../test/helpers/extensions/plugin-command.js";
 import { createPluginRuntimeMock } from "../../test/helpers/extensions/plugin-runtime-mock.js";
 import register from "./index.js";
 
 function createHarness(config: Record<string, unknown>) {
-  let command: EasyPluginCommandDefinition | undefined;
+  let command: PlayerOnePluginCommandDefinition | undefined;
   const runtime = createPluginRuntimeMock({
     config: {
       loadConfig: vi.fn(() => config),
@@ -16,7 +16,7 @@ function createHarness(config: Record<string, unknown>) {
   });
   const api = {
     runtime,
-    registerCommand: vi.fn((definition: EasyPluginCommandDefinition) => {
+    registerCommand: vi.fn((definition: PlayerOnePluginCommandDefinition) => {
       command = definition;
     }),
   };

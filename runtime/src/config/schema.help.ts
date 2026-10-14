@@ -7,8 +7,8 @@ import { IRC_FIELD_HELP } from "./schema.irc.js";
 import { describeTalkSilenceTimeoutDefaults } from "./talk-defaults.js";
 
 export const FIELD_HELP: Record<string, string> = {
-  meta: "Metadata fields automatically maintained by Easy to record write/version history for this config file. Keep these values system-managed and avoid manual edits unless debugging migration history.",
-  "meta.lastTouchedVersion": "Auto-set when Easy writes the config.",
+  meta: "Metadata fields automatically maintained by Player One to record write/version history for this config file. Keep these values system-managed and avoid manual edits unless debugging migration history.",
+  "meta.lastTouchedVersion": "Auto-set when Player One writes the config.",
   "meta.lastTouchedAt": "ISO timestamp of the last config write (auto-set).",
   env: "Environment import and override settings used to supply runtime variables to the gateway process. Use this section to control shell-env loading and explicit variable injection behavior.",
   "env.shellEnv":
@@ -18,13 +18,13 @@ export const FIELD_HELP: Record<string, string> = {
   "env.shellEnv.timeoutMs":
     "Maximum time in milliseconds allowed for shell environment resolution before fallback behavior applies. Use tighter timeouts for faster startup, or increase when shell initialization is heavy.",
   "env.vars":
-    "Explicit key/value environment variable overrides merged into runtime process environment for Easy. Use this for deterministic env configuration instead of relying only on shell profile side effects.",
+    "Explicit key/value environment variable overrides merged into runtime process environment for Player One. Use this for deterministic env configuration instead of relying only on shell profile side effects.",
   wizard:
     "Setup wizard state tracking fields that record the most recent guided setup run details. Keep these fields for observability and troubleshooting of setup flows across upgrades.",
   "wizard.lastRunAt":
     "ISO timestamp for when the setup wizard most recently completed on this host. Use this to confirm setup recency during support and operational audits.",
   "wizard.lastRunVersion":
-    "Easy version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
+    "Player One version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
   "wizard.lastRunCommit":
     "Source commit identifier recorded for the last wizard execution in development builds. Use this to correlate setup behavior with exact source state during debugging.",
   "wizard.lastRunCommand":
@@ -59,7 +59,7 @@ export const FIELD_HELP: Record<string, string> = {
   "cli.banner.taglineMode":
     'Controls tagline style in the CLI startup banner: "random" (default) picks from the rotating tagline pool, "default" always shows the neutral default tagline, and "off" hides tagline text while keeping the banner version line.',
   update:
-    "Update-channel and startup-check behavior for keeping Easy runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
+    "Update-channel and startup-check behavior for keeping Player One runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
   "update.channel": 'Update channel for git + npm installs ("stable", "beta", or "dev").',
   "update.checkOnStart": "Check for npm updates when the gateway starts (default: true).",
   "update.auto.enabled": "Enable background auto-update for package installs (default: false).",
@@ -213,13 +213,13 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.list[].fastModeDefault":
     "Optional per-agent default for fast mode. Applies when no per-message or session fast-mode override is set.",
   "agents.list[].runtime":
-    "Optional runtime descriptor for this agent. Use embedded for default Easy execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
+    "Optional runtime descriptor for this agent. Use embedded for default Player One execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
   "agents.list[].runtime.type":
-    'Runtime type for this agent: "embedded" (default Easy runtime), "acp" (ACP harness defaults) or "a2a" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).',
+    'Runtime type for this agent: "embedded" (default Player One runtime), "acp" (ACP harness defaults) or "a2a" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).',
   "agents.list[].runtime.acp":
     "ACP runtime defaults for this agent when runtime.type=acp. Binding-level ACP overrides still take precedence per conversation.",
   "agents.list[].runtime.acp.agent":
-    "Optional ACP harness agent id to use for this Easy agent (for example codex, claude).",
+    "Optional ACP harness agent id to use for this Player One agent (for example codex, claude).",
   "agents.list[].runtime.acp.backend":
     "Optional ACP backend override for this agent's ACP sessions (falls back to global acp.backend).",
   "agents.list[].runtime.acp.mode": "Optional ACP session mode default for this agent (persistent or oneshot).",
@@ -304,7 +304,7 @@ export const FIELD_HELP: Record<string, string> = {
   "discovery.wideArea.enabled":
     "Enables wide-area discovery signaling when your environment needs non-local gateway discovery. Keep disabled unless cross-network discovery is operationally required.",
   "discovery.wideArea.domain":
-    "Optional unicast DNS-SD domain for wide-area discovery, such as openclaw.internal. Use this when you intentionally publish gateway discovery beyond local mDNS scopes.",
+    "Optional unicast DNS-SD domain for wide-area discovery, such as player-one.internal. Use this when you intentionally publish gateway discovery beyond local mDNS scopes.",
   "discovery.mdns":
     "mDNS discovery configuration group for local network advertisement and discovery behavior tuning. Keep minimal mode for routine LAN discovery unless extra metadata is required.",
   tools:
@@ -326,7 +326,7 @@ export const FIELD_HELP: Record<string, string> = {
   "tools.exec.node":
     "Node binding configuration for exec tooling when command execution is delegated through connected nodes. Use explicit node binding only when multi-node routing is required.",
   "tools.exec.nodeHost":
-    'Whether an explicit host="node" may run on the user\'s Easy Rider computer whatever tools.exec.host is set to (default: allow). Set deny to refuse the node host unless it is also the configured default host.',
+    'Whether an explicit host="node" may run on the user\'s Sidekick computer whatever tools.exec.host is set to (default: allow). Set deny to refuse the node host unless it is also the configured default host.',
   "tools.agentToAgent":
     "Policy for cross-agent session tool calls (sessions_send / sessions_history / cross-agent visibility). Enabled by default in code for every agent except sandboxed and passthrough agents; set enabled=false to hard-disable, or use allow to scope which agents may participate on either side.",
   "tools.agentToAgent.enabled":
@@ -379,7 +379,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Required by default for gateway access (unless using Tailscale Serve identity); required for non-loopback binds.",
   "gateway.auth.password": "Required for Tailscale funnel.",
   "agents.defaults.sandbox.browser.network":
-    "Docker network for sandbox browser containers (default: openclaw-sandbox-browser). Avoid bridge if you need stricter isolation.",
+    "Docker network for sandbox browser containers (default: player-one-sandbox-browser). Avoid bridge if you need stricter isolation.",
   "agents.list[].sandbox.browser.network": "Per-agent override for sandbox browser Docker network.",
   "agents.defaults.sandbox.docker.dangerouslyAllowContainerNamespaceJoin":
     "DANGEROUS break-glass override that allows sandbox Docker network mode container:<id>. This joins another container namespace and weakens sandbox isolation.",
@@ -388,7 +388,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.sandbox.browser.cdpSourceRange":
     "Optional CIDR allowlist for container-edge CDP ingress (for example 172.21.0.1/32).",
   "agents.list[].sandbox.browser.cdpSourceRange": "Per-agent override for CDP source CIDR allowlist.",
-  "gateway.controlUi.basePath": "Optional URL prefix where the Control UI is served (e.g. /openclaw).",
+  "gateway.controlUi.basePath": "Optional URL prefix where the Control UI is served (e.g. /player-one).",
   "gateway.controlUi.root":
     "Filesystem root of the dashboard bundle this runtime serves: a directory holding index.html, or that index.html itself. There is no default -- unset means nothing is served at /.",
   "gateway.controlUi.allowedOrigins":
@@ -440,7 +440,7 @@ export const FIELD_HELP: Record<string, string> = {
     'Node browser routing ("auto" = pick single connected browser node, "manual" = require node param, "off" = disable).',
   "gateway.nodes.browser.node": "Pin browser routing to a specific node id or name (optional).",
   "gateway.nodes.allowCommands":
-    "Extra node.invoke commands to allow beyond the gateway defaults (array of command strings). Enabling dangerous commands here is a security-sensitive override and is flagged by `openclaw security audit`.",
+    "Extra node.invoke commands to allow beyond the gateway defaults (array of command strings). Enabling dangerous commands here is a security-sensitive override and is flagged by `1p security audit`.",
   "gateway.nodes.denyCommands":
     "Node command names to block even if present in node claims or default allowlist (exact command-name matching only, e.g. `system.run`; does not inspect shell text inside that command).",
   nodeHost:
@@ -450,7 +450,7 @@ export const FIELD_HELP: Record<string, string> = {
   "nodeHost.browserProxy.enabled":
     "Expose the local browser control server through node proxy routing so remote clients can use this host's browser capabilities. Keep disabled unless remote automation explicitly depends on it.",
   "nodeHost.browserProxy.allowProfiles":
-    "Optional allowlist of browser profile names exposed through node proxy routing. Leave empty to preserve the default full profile surface, including profile create/delete routes. When set, Easy enforces least-privilege profile access and blocks persistent profile create/delete through the proxy.",
+    "Optional allowlist of browser profile names exposed through node proxy routing. Leave empty to preserve the default full profile surface, including profile create/delete routes. When set, Player One enforces least-privilege profile access and blocks persistent profile create/delete through the proxy.",
   media:
     "Top-level media behavior shared across providers and tools that handle inbound files. Keep defaults unless you need stable filenames for external processing pipelines or longer-lived inbound media retention.",
   "media.preserveFilenames":
@@ -530,7 +530,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Interval in milliseconds for periodic telemetry flush from buffers to the collector. Increase to reduce export chatter, or lower for faster visibility during active incident response.",
   "diagnostics.cacheTrace.enabled": "Log cache trace snapshots for embedded agent runs (default: false).",
   "diagnostics.cacheTrace.filePath":
-    "JSONL output path for cache trace logs (default: $EASY_STATE_DIR/logs/cache-trace.jsonl).",
+    "JSONL output path for cache trace logs (default: $PLAYER_ONE_STATE_DIR/logs/cache-trace.jsonl).",
   "diagnostics.cacheTrace.includeMessages": "Include full message payloads in trace output (default: true).",
   "diagnostics.cacheTrace.includePrompt": "Include prompt text in trace output (default: true).",
   "diagnostics.cacheTrace.includeSystem": "Include system prompt in trace output (default: true).",
@@ -702,7 +702,7 @@ export const FIELD_HELP: Record<string, string> = {
   "models.providers.*.api":
     "Provider API adapter selection controlling request/response compatibility handling for model calls. Use the adapter that matches your upstream provider protocol to avoid feature mismatch.",
   "models.providers.*.injectNumCtxForOpenAICompat":
-    "Controls whether Easy injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
+    "Controls whether Player One injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
   "models.providers.*.headers":
     "Static HTTP headers merged into provider requests for tenant routing, proxy auth, or custom gateway requirements. Use this sparingly and keep sensitive header values in secrets.",
   "models.providers.*.authHeader":
@@ -710,7 +710,7 @@ export const FIELD_HELP: Record<string, string> = {
   "models.providers.*.models":
     "Declared model list for a provider including identifiers, metadata, and optional compatibility/cost hints. Keep IDs exact to provider catalog values so selection and fallback resolve correctly.",
   "models.thinkingReplayByProvider":
-    'Per provider id, whether to send the model\'s thinking blocks back on later calls instead of stripping them. Applies only to the models that provider would otherwise strip; absent or false keeps the built-in default, which strips. What happens to a block whose earlier conversation changed is set separately, on every request to a model that binds its thinking: it is dropped ("drop_block"), or refused when EASY_THINKING_BINDING_MISMATCH=error, for tests.',
+    'Per provider id, whether to send the model\'s thinking blocks back on later calls instead of stripping them. Applies only to the models that provider would otherwise strip; absent or false keeps the built-in default, which strips. What happens to a block whose earlier conversation changed is set separately, on every request to a model that binds its thinking: it is dropped ("drop_block"), or refused when PLAYER_ONE_THINKING_BINDING_MISMATCH=error, for tests.',
   "models.bedrockDiscovery":
     "Automatic AWS Bedrock model discovery settings used to synthesize provider model entries from account visibility. Keep discovery scoped and refresh intervals conservative to reduce API churn.",
   "models.bedrockDiscovery.enabled":
@@ -809,7 +809,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.memorySearch.fallback":
     'Backup provider used when primary embeddings fail: "openai", "gemini", "voyage", "mistral", "ollama", "local", or "none". Set a real fallback for production reliability; use "none" only if you prefer explicit failures.',
   "agents.defaults.memorySearch.store.path":
-    "Sets where the SQLite memory index is stored on disk for each agent. Keep the default `~/.openclaw/memory/{agentId}.sqlite` unless you need custom storage placement or backup policy alignment.",
+    "Sets where the SQLite memory index is stored on disk for each agent. Keep the default `~/.1p/memory/{agentId}.sqlite` unless you need custom storage placement or backup policy alignment.",
   "agents.defaults.memorySearch.store.vector.enabled":
     "Enables the sqlite-vec extension used for vector similarity queries in memory search (default: true). Keep this enabled for normal semantic recall; disable only for debugging or fallback-only operation.",
   "agents.defaults.memorySearch.store.vector.extensionPath":
@@ -842,7 +842,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Caches computed chunk embeddings in SQLite so reindexing and incremental updates run faster (default: true). Keep this enabled unless investigating cache correctness or minimizing disk usage.",
   memory: "Memory backend configuration (global).",
   "memory.backend":
-    'Selects the global memory engine: "builtin" uses Easy memory internals, while "qmd" uses the QMD sidecar pipeline. Keep "builtin" unless you intentionally operate QMD.',
+    'Selects the global memory engine: "builtin" uses Player One memory internals, while "qmd" uses the QMD sidecar pipeline. Keep "builtin" unless you intentionally operate QMD.',
   "memory.citations":
     'Controls citation visibility in replies: "auto" shows citations when useful, "on" always shows them, and "off" hides them. Keep "auto" for a balanced signal-to-noise default.',
   "memory.qmd.command":
@@ -919,7 +919,7 @@ export const FIELD_HELP: Record<string, string> = {
   "ui.seamColor":
     "Primary accent color used by UI surfaces for emphasis, badges, and visual identity cues. Use high-contrast values that remain readable across light/dark themes.",
   "ui.frameAncestors":
-    "Extra origins allowed to embed the Rider presentation routes (/chat/...?presentation=compact, /rider?presentation=sidebar) in a frame. The Easy Rider browser extensions are allowed on those routes by default and need no entry here; every other route stays unframeable whatever is listed.",
+    "Extra origins allowed to embed the Sidekick presentation routes (/chat/...?presentation=compact, /sidekick?presentation=sidebar) in a frame. The Sidekick browser extensions are allowed on those routes by default and need no entry here; every other route stays unframeable whatever is listed.",
   "ui.assistant":
     "Assistant display identity settings for name and avatar shown in UI surfaces. Keep these values aligned with your operator-facing persona and support expectations.",
   "ui.assistant.name":
@@ -963,11 +963,11 @@ export const FIELD_HELP: Record<string, string> = {
     "Per-plugin environment variable map injected for that plugin runtime context only. Use this to scope provider credentials to one plugin instead of sharing global process environment.",
   "plugins.entries.*.config":
     "Plugin-defined configuration payload interpreted by that plugin's own schema and validation rules. Use only documented fields from the plugin to prevent ignored or invalid settings.",
-  "plugins.installs": "CLI-managed install metadata (used by `openclaw plugins update` to locate install sources).",
+  "plugins.installs": "CLI-managed install metadata (used by `1p plugins update` to locate install sources).",
   "plugins.installs.*.source": 'Install source ("npm", "archive", or "path").',
   "plugins.installs.*.spec": "Original npm spec used for install (if source is npm).",
   "plugins.installs.*.sourcePath": "Original archive/path used for install (if any).",
-  "plugins.installs.*.installPath": "Resolved install directory (usually ~/.openclaw/extensions/<id>).",
+  "plugins.installs.*.installPath": "Resolved install directory (usually ~/.1p/extensions/<id>).",
   "plugins.installs.*.version": "Version recorded at install time (if available).",
   "plugins.installs.*.resolvedName": "Resolved npm package name from the fetched artifact.",
   "plugins.installs.*.resolvedVersion":
@@ -1026,15 +1026,15 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.compaction.keepRecentTokens":
     "Minimum token budget preserved from the most recent conversation window during compaction (safeguard default: 5000). This retained trail remains verbatim after the checkpoint; use higher values to protect immediate continuity and lower values to keep more long-tail history.",
   "agents.defaults.compaction.triggerTokens":
-    "Optional projected-input token threshold for Easy-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Easy raises values that would compact too little history and clamps values beyond the physical window.",
+    "Optional projected-input token threshold for Player One-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Player One raises values that would compact too little history and clamps values beyond the physical window.",
   "agents.defaults.compaction.checkpointOutputAllowanceTokens":
-    "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Easy preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
+    "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Player One preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
   "agents.defaults.compaction.reportOutputAllowanceTokens":
-    "Soft output target for the searchable compaction history summary (default: 15000 tokens). Easy preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
+    "Soft output target for the searchable compaction history summary (default: 15000 tokens). Player One preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
   "agents.defaults.compaction.reportInstructions":
-    "Optional operator-owned content template for searchable compaction history summaries (maximum 4,000 characters). It controls which substantive facts are listed; Easy still enforces the history tag, one-item-per-line format and exact entry-id citation grammar.",
+    "Optional operator-owned content template for searchable compaction history summaries (maximum 4,000 characters). It controls which substantive facts are listed; Player One still enforces the history tag, one-item-per-line format and exact entry-id citation grammar.",
   "agents.defaults.compaction.openaiServerCompaction":
-    "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Easy-owned warning, scheduling and persistence semantics.",
+    "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Player One-owned warning, scheduling and persistence semantics.",
   "agents.defaults.compaction.reserveTokensFloor":
     "Minimum floor enforced for reserveTokens in Pi compaction paths (0 disables the floor guard). Use a non-zero floor to avoid over-aggressive compression under fluctuating token estimates.",
   "agents.defaults.compaction.maxHistoryShare":
@@ -1062,7 +1062,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.compaction.truncateAfterCompaction":
     "Deprecated compatibility key. Keep it only in older configs that already contain it; its value is ignored. Compaction always retains the full session transcript.",
   "agents.defaults.embeddedPi":
-    "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Easy sessions.",
+    "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Player One sessions.",
   "agents.defaults.embeddedPi.projectSettingsPolicy":
     'How embedded Pi handles workspace-local `.pi/config/settings.json`: "sanitize" (default) strips shellPath/shellCommandPrefix, "ignore" disables project settings entirely, and "trusted" applies project settings as-is.',
   "agents.defaults.humanDelay.mode": 'Delay style for block replies ("off", "natural", "custom").',
@@ -1080,7 +1080,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Allow bash chat command (`!`; `/bash` alias) to run host shell commands (default: false; requires tools.elevated).",
   "commands.bashForegroundMs": "How long bash waits before backgrounding (default: 2000; 0 backgrounds immediately).",
   "commands.config": "Allow /config chat command to read/write config on disk (default: false).",
-  "commands.mcp": "Allow /mcp chat command to manage Easy MCP server config under mcp.servers (default: false).",
+  "commands.mcp": "Allow /mcp chat command to manage Player One MCP server config under mcp.servers (default: false).",
   "commands.plugins":
     "Allow /plugins chat command to list discovered plugins and toggle plugin enablement in config (default: false).",
   "commands.debug": "Allow /debug chat command for runtime-only overrides (default: false).",
@@ -1094,9 +1094,9 @@ export const FIELD_HELP: Record<string, string> = {
     "Optional secret used to HMAC hash owner IDs when ownerDisplay=hash. Prefer env substitution.",
   "commands.allowFrom":
     "Defines elevated command allow rules by channel and sender for owner-level command surfaces. Use narrow provider-specific identities so privileged commands are not exposed to broad chat audiences.",
-  mcp: "Global MCP server definitions managed by Easy. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
+  mcp: "Global MCP server definitions managed by Player One. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
   "mcp.servers":
-    "Named MCP server definitions. Easy stores them in its own config and runtime adapters decide which transports are supported at execution time.",
+    "Named MCP server definitions. Player One stores them in its own config and runtime adapters decide which transports are supported at execution time.",
   session:
     "Global session routing, reset, delivery policy, and maintenance controls for conversation history behavior. Keep defaults unless you need stricter isolation, retention, or delivery constraints.",
   "session.scope":
@@ -1136,7 +1136,7 @@ export const FIELD_HELP: Record<string, string> = {
   "session.typingMode":
     'Controls typing behavior timing: "never", "instant", "thinking", or "message" based emission points. Keep conservative modes in high-volume channels to avoid unnecessary typing noise.',
   "session.parentForkMaxTokens":
-    "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, Easy starts a fresh thread session instead of forking; set 0 to disable this protection.",
+    "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, Player One starts a fresh thread session instead of forking; set 0 to disable this protection.",
   "session.mainKey":
     "Overrides the canonical main session key used for continuity when routing resolves to the agent's main session. Use a stable value only if you intentionally need custom session anchoring.",
   "session.sendPolicy":
@@ -1272,7 +1272,7 @@ export const FIELD_HELP: Record<string, string> = {
   "resources.disk.paths":
     "Extra mount paths to watch beyond the implicit state dir and workspace root (max 8). On Kubernetes only add PVC-backed mounts — statfs on the container root or emptyDirs reports the node's disk, not the pod's budget.",
   hooks:
-    "Inbound webhook automation surface for mapping external events into wake or agent actions in Easy. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
+    "Inbound webhook automation surface for mapping external events into wake or agent actions in Player One. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
   "hooks.enabled":
     "Enables the hooks endpoint and mapping execution pipeline for inbound webhook requests. Keep disabled unless you are actively routing external events into the gateway.",
   "hooks.path":
@@ -1454,7 +1454,7 @@ export const FIELD_HELP: Record<string, string> = {
   "channels.mattermost":
     "Mattermost channel provider configuration for bot credentials, base URL, and message trigger modes. Keep mention/trigger rules strict in high-volume team channels.",
   "channels.irc":
-    "IRC channel provider configuration and compatibility settings for classic IRC transport workflows. Use this section when bridging legacy chat infrastructure into Easy.",
+    "IRC channel provider configuration and compatibility settings for classic IRC transport workflows. Use this section when bridging legacy chat infrastructure into Player One.",
   "channels.defaults":
     "Default channel behavior applied across providers when provider-specific settings are not set. Use this to enforce consistent baseline policy before per-provider tuning.",
   "channels.defaults.groupPolicy":
@@ -1613,7 +1613,7 @@ export const FIELD_HELP: Record<string, string> = {
   "channels.discord.retry.jitter": "Jitter factor (0-1) applied to Discord retry delays.",
   "channels.discord.maxLinesPerMessage": "Soft max line count per Discord message (default: 17).",
   "channels.discord.inboundWorker.runTimeoutMs": `Optional queued Discord inbound worker timeout in ms. This is separate from Carbon listener timeouts; defaults to ${DISCORD_DEFAULT_INBOUND_WORKER_TIMEOUT_MS} and can be disabled with 0. Set per account via channels.discord.accounts.<id>.inboundWorker.runTimeoutMs.`,
-  "channels.discord.eventQueue.listenerTimeout": `Canonical Discord listener timeout control in ms for gateway normalization/enqueue handlers. Default is ${DISCORD_DEFAULT_LISTENER_TIMEOUT_MS} in Easy; set per account via channels.discord.accounts.<id>.eventQueue.listenerTimeout.`,
+  "channels.discord.eventQueue.listenerTimeout": `Canonical Discord listener timeout control in ms for gateway normalization/enqueue handlers. Default is ${DISCORD_DEFAULT_LISTENER_TIMEOUT_MS} in Player One; set per account via channels.discord.accounts.<id>.eventQueue.listenerTimeout.`,
   "channels.discord.eventQueue.maxQueueSize":
     "Optional Discord EventQueue capacity override (max queued events before backpressure). Set per account via channels.discord.accounts.<id>.eventQueue.maxQueueSize.",
   "channels.discord.eventQueue.maxConcurrency":

@@ -1,7 +1,7 @@
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import type { EasyPluginCommandDefinition } from "./types.js";
+import type { PlayerOnePluginCommandDefinition } from "./types.js";
 
-export type RegisteredPluginCommand = EasyPluginCommandDefinition & {
+export type RegisteredPluginCommand = PlayerOnePluginCommandDefinition & {
   pluginId: string;
   pluginName?: string;
   pluginRoot?: string;
@@ -12,7 +12,7 @@ type PluginCommandState = {
   registryLocked: boolean;
 };
 
-const PLUGIN_COMMAND_STATE_KEY = Symbol.for("openclaw.pluginCommandsState");
+const PLUGIN_COMMAND_STATE_KEY = Symbol.for("player-one.pluginCommandsState");
 
 const state = resolveGlobalSingleton<PluginCommandState>(PLUGIN_COMMAND_STATE_KEY, () => ({
   pluginCommands: new Map<string, RegisteredPluginCommand>(),
@@ -41,7 +41,7 @@ export function clearPluginCommandsForPlugin(pluginId: string): void {
   }
 }
 
-function resolvePluginNativeName(command: EasyPluginCommandDefinition, provider?: string): string {
+function resolvePluginNativeName(command: PlayerOnePluginCommandDefinition, provider?: string): string {
   const providerName = provider?.trim().toLowerCase();
   const providerOverride = providerName ? command.nativeNames?.[providerName] : undefined;
   if (typeof providerOverride === "string" && providerOverride.trim()) {

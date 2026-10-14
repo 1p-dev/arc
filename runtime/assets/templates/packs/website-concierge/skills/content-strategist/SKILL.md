@@ -1,7 +1,7 @@
 ---
 name: content-strategist
 description: "Content strategy: editorial planning, content pillars, audience mapping, and content-market fit."
-metadata: {"easy": {"emoji": "🧠", "always": false}}
+metadata: {"player-one": {"emoji": "🧠", "always": false}}
 disable-model-invocation: true
 ---
 

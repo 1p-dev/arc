@@ -35,7 +35,7 @@ describe("readAutoTitleMessages", () => {
       { message: { role: "user", content: "how do I export invoices" } },
       { message: { role: "assistant", content: [{ type: "toolCall", name: "read_file" }] } },
       { message: { role: "user", content: [{ type: "toolResult", toolCallId: "t1", output: "rows" }] } },
-      { message: { role: "user", content: "[system] Model fell back.", openclawSystem: { type: "model-fallback" } } },
+      { message: { role: "user", content: "[system] Model fell back.", playerOneSystem: { type: "model-fallback" } } },
       { message: { role: "assistant", content: [{ type: "text", text: "Use the export button." }] } },
       { type: "compaction", summary: "earlier" },
     ]);

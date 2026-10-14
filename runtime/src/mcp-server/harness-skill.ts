@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
+import { resolvePlayerOneBundledContentDir } from "../canon/bundled-content-dir.js";
 
 /**
- * The skill a coding harness saves so it knows how to work with Easy: one
+ * The skill a coding harness saves so it knows how to work with Player One: one
  * file, shipped with the runtime under its bundled `docs` content, served by
- * the `setup` tool and offered on the MCP page (planning/easy-mcp/LOG.md,
+ * the `setup` tool and offered on the MCP page (planning/player-one-mcp/LOG.md,
  * lane 6).
  *
  * Its version is `metadata.version` in the file's own front matter and
@@ -15,7 +15,7 @@ import { resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
  * read it from the file; `harness-skill.test.ts` pins the pair (version,
  * sha-256), so the text cannot change without the version moving.
  *
- * The UI keeps a byte-identical copy (`ui/src/lib/easy-harness-skill.md`),
+ * The UI keeps a byte-identical copy (`ui/src/lib/player-one-harness-skill.md`),
  * because the UI build cannot reach this file; `harness.ui-parity.test.ts`
  * fails when the two differ.
  */
@@ -27,7 +27,7 @@ export const HARNESS_SKILL_NAME = "easy";
 const HARNESS_SKILL_DOCS_PATH = ["mcp-harness", "SKILL.md"] as const;
 
 export function harnessSkillPath(): string {
-  return path.join(resolveEasyBundledContentDir("docs"), ...HARNESS_SKILL_DOCS_PATH);
+  return path.join(resolvePlayerOneBundledContentDir("docs"), ...HARNESS_SKILL_DOCS_PATH);
 }
 
 export type HarnessSkill = {
@@ -49,14 +49,14 @@ export type HarnessSkill = {
  * VS Code all read. The page's copy is pinned by `harness.ui-parity.test.ts`.
  */
 export const HARNESS_SKILL_LOCATIONS: ReadonlyArray<{ harness: string; user: string; project: string }> = [
-  { harness: "Claude Code", user: "~/.claude/skills/easy/SKILL.md", project: ".claude/skills/easy/SKILL.md" },
-  { harness: "Codex", user: "~/.agents/skills/easy/SKILL.md", project: ".agents/skills/easy/SKILL.md" },
-  { harness: "Cursor", user: "~/.cursor/skills/easy/SKILL.md", project: ".cursor/skills/easy/SKILL.md" },
-  { harness: "VS Code", user: "~/.copilot/skills/easy/SKILL.md", project: ".github/skills/easy/SKILL.md" },
+  { harness: "Claude Code", user: "~/.claude/skills/player-one/SKILL.md", project: ".claude/skills/player-one/SKILL.md" },
+  { harness: "Codex", user: "~/.agents/skills/player-one/SKILL.md", project: ".agents/skills/player-one/SKILL.md" },
+  { harness: "Cursor", user: "~/.cursor/skills/player-one/SKILL.md", project: ".cursor/skills/player-one/SKILL.md" },
+  { harness: "VS Code", user: "~/.copilot/skills/player-one/SKILL.md", project: ".github/skills/player-one/SKILL.md" },
   {
     harness: "Any other harness that reads Agent Skills",
-    user: "~/.agents/skills/easy/SKILL.md",
-    project: ".agents/skills/easy/SKILL.md",
+    user: "~/.agents/skills/player-one/SKILL.md",
+    project: ".agents/skills/player-one/SKILL.md",
   },
 ];
 

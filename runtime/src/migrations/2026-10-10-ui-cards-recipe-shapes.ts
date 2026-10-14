@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { RECIPE_RENAMES } from "../ui-cards/recipes/renames.js";
 import { UI_INSTANCES_TABLE } from "../ui-cards/store.js";
-import type { EasyMigration } from "./types.js";
+import type { PlayerOneMigration } from "./types.js";
 
 /**
  * The a2ui recipes are named by the shape of the card now (planning/ui-cards
@@ -53,7 +53,7 @@ function oldNamed(db: DatabaseSync): number {
   return Object.keys(RECIPE_RENAMES).reduce((sum, old) => sum + (count.get(old) as { n: number }).n, 0);
 }
 
-export const migration: EasyMigration = {
+export const migration: PlayerOneMigration = {
   id: "2026-10-10-ui-cards-recipe-shapes",
   introducedIn: "0.3.287",
   kind: "boot-once",

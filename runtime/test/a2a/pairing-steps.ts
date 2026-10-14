@@ -49,7 +49,7 @@ import { A2A_PAIRING_WIRE_VERSION } from "../../src/a2a/contract.js";
 import { normalizeA2aPairingSecret } from "../../src/a2a/pairing-code.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
 import { publicKeyRawBase64UrlFromPem } from "../../src/infra/device-identity.js";
-import type { EasyInstance } from "./easy-instance.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 import { personRpc, stopPersonClient } from "./person-client.js";
 
 /**
@@ -115,13 +115,13 @@ function require<T>(value: T | undefined | null, step: string, what: string): T 
  * Safe to call when no pairing happened and safe to call twice. It is the other
  * half of this module's contract: see the header.
  */
-export async function stopPeople(...instances: EasyInstance[]): Promise<void> {
+export async function stopPeople(...instances: PlayerOneInstance[]): Promise<void> {
   await Promise.allSettled(instances.map(async (instance) => await stopPersonClient(instance)));
 }
 
 /** The owner publishes one of its agents and gets the link back. */
 export async function publishAgent(params: {
-  owner: EasyInstance;
+  owner: PlayerOneInstance;
   agentId?: string;
   displayName?: string;
 }): Promise<PublishedAgent> {
@@ -152,7 +152,7 @@ export async function publishAgent(params: {
  * that declares itself automation is the caller that opening is not for.
  */
 export async function requestPairing(params: {
-  requester: EasyInstance;
+  requester: PlayerOneInstance;
   shareUrl: string;
   label?: string;
 }): Promise<string> {
@@ -172,7 +172,7 @@ export async function requestPairing(params: {
  * and the signature are wire 3's and are kept, because every paired scenario
  * calls this.
  */
-export async function readPairingCode(params: { requester: EasyInstance; requestId: string }): Promise<string> {
+export async function readPairingCode(params: { requester: PlayerOneInstance; requestId: string }): Promise<string> {
   // AS THE PERSON. `a2a.pair.code` and `a2a.pair.approve` are refused to a
   // connection that declares an automation client mode, and {07}'s operator
   // client is cli-mode by construction; `person-client.ts` is the one that says
@@ -191,7 +191,7 @@ export async function readPairingCode(params: { requester: EasyInstance; request
  * the owner's. Matched on the publication rather than on being the only pending
  * row, so a suite that pairs twice does not approve the wrong one.
  */
-export async function findOwnerPairingRequest(params: { owner: EasyInstance; publicationId: string }): Promise<string> {
+export async function findOwnerPairingRequest(params: { owner: PlayerOneInstance; publicationId: string }): Promise<string> {
   const pending = await params.owner.rpc<PairList>("a2a.pair.list", { direction: "export" });
   const row = (pending.requests ?? []).find(
     (request) => request.direction === "export" && request.publicationId === params.publicationId,
@@ -201,7 +201,7 @@ export async function findOwnerPairingRequest(params: { owner: EasyInstance; pub
 
 /** The owner's person types the code in. */
 export async function approvePairing(params: {
-  owner: EasyInstance;
+  owner: PlayerOneInstance;
   ownerRequestId: string;
   code: string;
 }): Promise<string> {
@@ -229,7 +229,7 @@ export async function approvePairing(params: {
  * loopback peer, which the fixture's cli-mode client is refused.
  */
 export async function claimPairing(params: {
-  requester: EasyInstance;
+  requester: PlayerOneInstance;
   requestId: string;
 }): Promise<{ importedAgentId: string; dispatchable: boolean; reason?: string }> {
   const claimed = await personRpc<ClaimResult>(params.requester, "a2a.pair.claim", { requestId: params.requestId });
@@ -249,8 +249,8 @@ export async function claimPairing(params: {
  * agent id and they live on different machines.
  */
 export async function pairInstances(params: {
-  owner: EasyInstance;
-  requester: EasyInstance;
+  owner: PlayerOneInstance;
+  requester: PlayerOneInstance;
   agentId?: string;
   displayName?: string;
   label?: string;
@@ -287,8 +287,8 @@ export async function pairInstances(params: {
  * which is what makes it a revocation's control as well as its assertion.
  */
 export async function signedPairingStatus(params: {
-  owner: EasyInstance;
-  requester: EasyInstance;
+  owner: PlayerOneInstance;
+  requester: PlayerOneInstance;
   requestId: string;
   /** Which publication the answer is about, as the wire names one. */
   shareToken: string;

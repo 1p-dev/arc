@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { claimGatewayProcessOwnership, type GatewayProcessOwnershipClaim } from "../infra/gateway-process-context.js";
 
 // mai, 2026-09-27: turning Telegram exec approvals on crashed the channel at
@@ -33,7 +33,7 @@ const vaultTokenConfig = {
     port: 18789,
     auth: { mode: "token", token: { source: "vault", provider: "easy", id: "gateway-token-item" } },
   },
-} as unknown as EasyConfig;
+} as unknown as PlayerOneConfig;
 
 describe("the exec-approval client's gateway credential", () => {
   let ownership: GatewayProcessOwnershipClaim | undefined;
@@ -41,9 +41,9 @@ describe("the exec-approval client's gateway credential", () => {
   beforeEach(() => {
     constructed.options.length = 0;
     // Inside the gateway process, as the systemd unit runs it.
-    vi.stubEnv("EASY_SERVICE_KIND", "gateway");
-    vi.stubEnv("EASY_GATEWAY_TOKEN", "env-token-from-the-unit");
-    for (const name of ["EASY_GATEWAY_LISTEN_URL", "OPENCLAW_GATEWAY_URL", "EASY_GATEWAY_PORT"]) {
+    vi.stubEnv("PLAYER_ONE_SERVICE_KIND", "gateway");
+    vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", "env-token-from-the-unit");
+    for (const name of ["PLAYER_ONE_GATEWAY_LISTEN_URL", "PLAYER_ONE_GATEWAY_LISTEN_URL", "PLAYER_ONE_GATEWAY_PORT"]) {
       vi.stubEnv(name, "");
     }
     ownership = claimGatewayProcessOwnership();
@@ -76,7 +76,7 @@ describe("the exec-approval client's gateway credential", () => {
     publishInProcessGatewayCredential({ token: LIVE_TOKEN });
     const plainConfig = {
       gateway: { mode: "local", auth: { mode: "token", token: "configured-token" } }, // secret-scan-ok: test fixture
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     await createOperatorApprovalsGatewayClient({
       config: plainConfig,

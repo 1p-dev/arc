@@ -1,6 +1,6 @@
 /**
  * The press's metadata on the user entry: stamped once by the guard, lifted
- * into `__openclaw` by both wire projections, read back from either shape,
+ * into `__playerOne` by both wire projections, read back from either shape,
  * and never written onto anything but a user message.
  */
 
@@ -10,7 +10,7 @@ import path from "node:path";
 import { CURRENT_SESSION_VERSION, SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it } from "vitest";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
-import { attachEasyTranscriptMeta } from "../gateway/session-utils.fs.js";
+import { attachPlayerOneTranscriptMeta } from "../gateway/session-utils.fs.js";
 import { readMidTurnUiResponse } from "../sessions/transcript-records.js";
 import { applyUiResponseStampToUserMessage, normalizeUiResponseStamp, readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
 
@@ -36,21 +36,21 @@ describe("the uiResponse stamp", () => {
 
   it("reads the persisted and the wire spellings, and a drained steer's details", () => {
     expect(readUiResponseStamp({ role: "user", uiResponse: stamp })).toEqual(stamp);
-    expect(readUiResponseStamp({ role: "user", __openclaw: { uiResponse: stamp } })).toEqual(stamp);
+    expect(readUiResponseStamp({ role: "user", __playerOne: { uiResponse: stamp } })).toEqual(stamp);
     expect(readUiResponseStamp({ role: "user" })).toBeUndefined();
-    expect(readMidTurnUiResponse({ type: "custom_message", customType: "openclaw.mid_turn_message", details: { uiResponse: stamp } })).toEqual(stamp);
+    expect(readMidTurnUiResponse({ type: "custom_message", customType: "player-one.mid_turn_message", details: { uiResponse: stamp } })).toEqual(stamp);
     expect(readMidTurnUiResponse({ type: "custom_message", customType: "other", details: { uiResponse: stamp } })).toBeUndefined();
   });
 
-  it("is lifted into __openclaw by the wire projection, off the top level", () => {
-    const wire = attachEasyTranscriptMeta({ role: "user", content: "x", clientMessageId: "press-1", uiResponse: stamp }, { id: "e1", seq: 3 }) as Record<string, unknown>;
+  it("is lifted into __playerOne by the wire projection, off the top level", () => {
+    const wire = attachPlayerOneTranscriptMeta({ role: "user", content: "x", clientMessageId: "press-1", uiResponse: stamp }, { id: "e1", seq: 3 }) as Record<string, unknown>;
     expect(wire.uiResponse).toBeUndefined();
     expect(wire.clientMessageId).toBeUndefined();
-    expect(wire.__openclaw).toEqual({ clientMessageId: "press-1", uiResponse: stamp, id: "e1", seq: 3 });
+    expect(wire.__playerOne).toEqual({ clientMessageId: "press-1", uiResponse: stamp, id: "e1", seq: 3 });
   });
 
   it("is applied by the session-manager guard on the way to disk, beside the client message id", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-ui-cards-stamp-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-ui-cards-stamp-"));
     try {
       const transcript = path.join(dir, "session.jsonl");
       fs.writeFileSync(transcript, `${JSON.stringify({ type: "session", version: CURRENT_SESSION_VERSION, id: "s1", timestamp: new Date(0).toISOString(), cwd: dir })}\n`);

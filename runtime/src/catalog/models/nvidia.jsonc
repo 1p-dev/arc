@@ -16,7 +16,7 @@
 // Super pages), with headroom for the rows that think by default.
 //
 // Thinking: the OpenAI-compatible adapter detects this endpoint and sends no reasoning_effort and no
-// chat_template_kwargs, so nothing Easy sends changes a model's thinking here. Each row carries the endpoint's default
+// chat_template_kwargs, so nothing Player One sends changes a model's thinking here. Each row carries the endpoint's default
 // as a single fixed level, from its page. Wiring the switch (chat_template_kwargs.enable_thinking for Nemotron,
 // reasoning_effort for GLM) needs a catalogue field and is a follow-up.
 //
@@ -145,7 +145,7 @@
       "docs": "https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b",
     },
     // https://build.nvidia.com/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning: 262,144 tokens; video, audio, image and
-    // text in (Easy sends text and images); "Reasoning is on by default"; supports tool calling; released 28 Apr 2026.
+    // text in (Player One sends text and images); "Reasoning is on by default"; supports tool calling; released 28 Apr 2026.
     {
       "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
       "name": "Nemotron 3 Nano Omni 30B",
@@ -289,7 +289,7 @@
       "description": "GLM-5.3 Flash (25 Aug 2026) on NVIDIA: Z.ai's 320B-parameter (18B active) multimodal mixture-of-experts with a 1M-token context, reasoning and tool calling. Free on NVIDIA's trial API.",
     },
     // https://build.nvidia.com/google/gemma-4-31b-it: dense 31B, 262,144 tokens, text, image and video in, function
-    // calling; thinking is enabled only by a <|think|> token in the system prompt, which Easy does not add; on
+    // calling; thinking is enabled only by a <|think|> token in the system prompt, which Player One does not add; on
     // build.nvidia.com since 2 Apr 2026.
     {
       "id": "google/gemma-4-31b-it",

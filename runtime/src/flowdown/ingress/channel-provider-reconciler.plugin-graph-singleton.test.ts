@@ -1,17 +1,17 @@
 /**
  * The channel-provider reconciler must be ONE timer per process.
  *
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime this module is
  * evaluated a second time in a graph of its own. That second graph is the
  * production arrangement: `plugin/src/flowProviderRuntime.ts` calls
- * `startChannelProviderReconciler()` through the `easy-flowdown-tools` seam
+ * `startChannelProviderReconciler()` through the `player-one-flowdown-tools` seam
  * while the runtime's own callers reach it directly.
  *
  * As module `let`s, `_timer` and `_running` split per graph. The
  * `if (timer) return` guard that makes start idempotent -- and which the
  * function's own doc comment promises -- can only see its own graph's timer, so
- * two graphs would run TWO 60-second intervals over one openclaw.json and one
+ * two graphs would run TWO 60-second intervals over one 1p.json and one
  * set of flow_providers rows, with the `running` re-entrancy guard equally
  * unable to see across. Nothing throws: it just reconciles twice as often,
  * doubles the config reads, and lets two sweeps race on a real change.
@@ -32,7 +32,7 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of this module in its graph.
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {

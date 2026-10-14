@@ -28,7 +28,7 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { waitForProvisionedAgent } from "./easy-instance.js";
+import { waitForProvisionedAgent } from "./player-one-instance.js";
 import { waitForResponsiveInstance } from "./harness-provider.js";
 import {
   exchangeBySend,

@@ -203,7 +203,7 @@ export class ClawHubRequestError extends Error {
 }
 
 function normalizeBaseUrl(baseUrl?: string): string {
-  const envValue = process.env.EASY_CLAWHUB_URL?.trim() || process.env.CLAWHUB_URL?.trim() || DEFAULT_CLAWHUB_URL;
+  const envValue = process.env.PLAYER_ONE_CLAWHUB_URL?.trim() || process.env.CLAWHUB_URL?.trim() || DEFAULT_CLAWHUB_URL;
   const value = (baseUrl?.trim() || envValue).replace(/\/+$/, "");
   return value || DEFAULT_CLAWHUB_URL;
 }
@@ -231,7 +231,7 @@ function extractTokenFromClawHubConfig(value: unknown): string | undefined {
 
 function resolveClawHubConfigPaths(): string[] {
   const explicit =
-    process.env.EASY_CLAWHUB_CONFIG_PATH?.trim() ||
+    process.env.PLAYER_ONE_CLAWHUB_CONFIG_PATH?.trim() ||
     process.env.CLAWHUB_CONFIG_PATH?.trim() ||
     process.env.CLAWDHUB_CONFIG_PATH?.trim(); // legacy misspelling from older clawhub CLI builds; keep for back-compat
   if (explicit) {

@@ -11,14 +11,14 @@
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { easyShippedUpdatesDirCandidates } from "../../runtime/src/update-gate/shipped-updates-dir.js";
-import { resolveEasyPackageRootSync } from "../../runtime/src/infra/easy-root.js";
+import { playerOneShippedUpdatesDirCandidates } from "../../runtime/src/update-gate/shipped-updates-dir.js";
+import { resolvePlayerOnePackageRootSync } from "../../runtime/src/infra/player-one-root.js";
 
 describe("the shipped release-notes directory", () => {
   it("names the repo's committed assets/version-updates in this source checkout", () => {
-    const packageRoot = resolveEasyPackageRootSync({ cwd: path.resolve(process.cwd(), "..", "runtime") });
+    const packageRoot = resolvePlayerOnePackageRootSync({ cwd: path.resolve(process.cwd(), "..", "runtime") });
     expect(packageRoot, "the gateway package root resolves from the checkout").toBeTruthy();
-    const [sourceCheckout] = easyShippedUpdatesDirCandidates(packageRoot);
+    const [sourceCheckout] = playerOneShippedUpdatesDirCandidates(packageRoot);
     expect(sourceCheckout).toBe(
       path.resolve(process.cwd(), "..", "runtime", "assets", "version-updates"),
     );

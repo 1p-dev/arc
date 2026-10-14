@@ -45,8 +45,8 @@ const CASES: Array<{ key: string; depth: number; kind: ChatKind; why: string }> 
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-session-kind-"));
-  setChatCatalogDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-session-kind-"));
+  setChatCatalogDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {

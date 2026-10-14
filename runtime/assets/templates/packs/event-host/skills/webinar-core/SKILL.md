@@ -1,7 +1,7 @@
 ---
 name: webinar-core
 description: "The always-applies webinar production method — the one-thing spine, the time budget, the engagement floor, and the order every live online event runs on, whatever the branch."
-metadata: {"easy": {"emoji": "🎥", "always": false}}
+metadata: {"player-one": {"emoji": "🎥", "always": false}}
 disable-model-invocation: true
 ---
 

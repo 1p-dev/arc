@@ -1,5 +1,5 @@
 import { loadConfig } from "../config/config.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
 import { emitDiagnosticEvent } from "../infra/diagnostic-events.js";
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
@@ -55,7 +55,7 @@ function markActivity() {
   lastActivityAt = Date.now();
 }
 
-export function resolveStuckSessionWarnMs(config?: EasyConfig): number {
+export function resolveStuckSessionWarnMs(config?: PlayerOneConfig): number {
   const raw = config?.diagnostics?.stuckSessionWarnMs;
   if (typeof raw !== "number" || !Number.isFinite(raw)) {
     return DEFAULT_STUCK_SESSION_WARN_MS;
@@ -393,7 +393,7 @@ export function logActiveRuns() {
 let heartbeatInterval: NodeJS.Timeout | null = null;
 let stopProgressListener: (() => void) | null = null;
 
-export function startDiagnosticHeartbeat(config?: EasyConfig) {
+export function startDiagnosticHeartbeat(config?: PlayerOneConfig) {
   if (heartbeatInterval) {
     return;
   }

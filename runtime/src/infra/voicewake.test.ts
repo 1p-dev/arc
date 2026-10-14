@@ -6,7 +6,7 @@ import { defaultVoiceWakeTriggers, loadVoiceWakeConfig, setVoiceWakeTriggers } f
 
 describe("voicewake config", () => {
   it("returns defaults when missing", async () => {
-    await withTempDir("easy-voicewake-", async (baseDir) => {
+    await withTempDir("player-one-voicewake-", async (baseDir) => {
       await expect(loadVoiceWakeConfig(baseDir)).resolves.toEqual({
         triggers: defaultVoiceWakeTriggers(),
         updatedAtMs: 0,
@@ -15,7 +15,7 @@ describe("voicewake config", () => {
   });
 
   it("sanitizes and persists triggers", async () => {
-    await withTempDir("easy-voicewake-", async (baseDir) => {
+    await withTempDir("player-one-voicewake-", async (baseDir) => {
       const saved = await setVoiceWakeTriggers(["  hi  ", "", "  there "], baseDir);
       expect(saved.triggers).toEqual(["hi", "there"]);
       expect(saved.updatedAtMs).toBeGreaterThan(0);
@@ -28,7 +28,7 @@ describe("voicewake config", () => {
   });
 
   it("falls back to defaults for empty or malformed persisted values", async () => {
-    await withTempDir("easy-voicewake-", async (baseDir) => {
+    await withTempDir("player-one-voicewake-", async (baseDir) => {
       const emptySaved = await setVoiceWakeTriggers(["", "   "], baseDir);
       expect(emptySaved.triggers).toEqual(defaultVoiceWakeTriggers());
 

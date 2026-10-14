@@ -4,7 +4,7 @@
  *
  * The orchestrator asks this on every tick from the runtime's graph while
  * `task_spawn_worker` asks it from the plugin's, through
- * `easy/plugin-sdk/easy-jobs-orchestration`, which the loader evaluates a
+ * `player-one/plugin-sdk/player-one-jobs-orchestration`, which the loader evaluates a
  * second time. A module-scoped cache would give each graph its own ten-second
  * window: the instance would read the auth store from disk twice as often on a
  * thirty-second sweep, and a hold taken on one side would be invisible on the
@@ -29,7 +29,7 @@ type CapacityCache = {
   value: { at: number; retryAt: number | null; exhausted: boolean } | null;
 };
 
-const SLOT = Symbol.for("easy.jobs.orchestrator.provider-capacity-cache");
+const SLOT = Symbol.for("player-one.jobs.orchestrator.provider-capacity-cache");
 
 let pluginGraph: PluginSdkJobsOrchestration;
 
@@ -40,7 +40,7 @@ function slot(): CapacityCache {
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {

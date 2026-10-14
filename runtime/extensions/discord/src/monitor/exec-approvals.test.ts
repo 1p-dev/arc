@@ -14,7 +14,7 @@ import type { DiscordExecApprovalConfig } from "../../../../src/config/types.dis
 // so the account-filter cases silently see an empty store and stop filtering.
 // That passes on a clean box and fails on the second run, which is the worst
 // way for a test to be wrong.
-const STORE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-exec-approvals-store-"));
+const STORE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-exec-approvals-store-"));
 const STORE_PATH = path.join(STORE_DIR, "sessions.json");
 
 const writeStore = (store: Record<string, unknown>) => {
@@ -42,8 +42,8 @@ beforeEach(() => {
     }) => {
       const configToken = params.config?.gateway?.auth?.token;
       const configPassword = params.config?.gateway?.auth?.password;
-      const envToken = params.env.OPENCLAW_GATEWAY_TOKEN;
-      const envPassword = params.env.OPENCLAW_GATEWAY_PASSWORD;
+      const envToken = params.env.PLAYER_ONE_GATEWAY_TOKEN;
+      const envPassword = params.env.PLAYER_ONE_GATEWAY_PASSWORD;
       return { token: envToken ?? configToken, password: envPassword ?? configPassword };
     },
   );
@@ -77,8 +77,8 @@ vi.mock("../send.shared.js", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/gateway-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/gateway-runtime")>();
+vi.mock("player-one/plugin-sdk/gateway-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/gateway-runtime")>();
   type CreateOperatorApprovalsGatewayClientParams = Parameters<typeof actual.createOperatorApprovalsGatewayClient>[0];
   class MockGatewayClient {
     private params: Record<string, unknown>;
@@ -102,7 +102,7 @@ vi.mock("easy/plugin-sdk/gateway-runtime", async (importOriginal) => {
     GatewayClient: MockGatewayClient,
     createOperatorApprovalsGatewayClient: async (params: CreateOperatorApprovalsGatewayClientParams) => {
       mockCreateOperatorApprovalsGatewayClient(params);
-      const envUrl = process.env.OPENCLAW_GATEWAY_URL?.trim();
+      const envUrl = process.env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
       const gatewayUrl = params.gatewayUrl?.trim() || envUrl || "ws://127.0.0.1:18789";
       const urlOverrideSource = params.gatewayUrl?.trim() ? "cli" : envUrl ? "env" : undefined;
       const auth = await mockResolveGatewayConnectionAuth({
@@ -132,8 +132,8 @@ vi.mock("easy/plugin-sdk/gateway-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/text-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/text-runtime")>();
+vi.mock("player-one/plugin-sdk/text-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/text-runtime")>();
   return {
     ...actual,
     logDebug: vi.fn(),
@@ -784,8 +784,8 @@ describe("DiscordExecApprovalHandler gateway auth", () => {
     });
   });
 
-  it("prefers OPENCLAW_GATEWAY_TOKEN when config token is missing", async () => {
-    vi.stubEnv("OPENCLAW_GATEWAY_TOKEN", "env-gateway-token");
+  it("prefers PLAYER_ONE_GATEWAY_TOKEN when config token is missing", async () => {
+    vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", "env-gateway-token");
     const handler = new DiscordExecApprovalHandler({
       token: "discord-bot-token",
       accountId: "default",
@@ -973,9 +973,9 @@ describe("DiscordExecApprovalHandler gateway auth resolution", () => {
   });
 
   it("passes env URL overrides to shared gateway auth resolver", async () => {
-    const previousGatewayUrl = process.env.OPENCLAW_GATEWAY_URL;
+    const previousGatewayUrl = process.env.PLAYER_ONE_GATEWAY_LISTEN_URL;
     try {
-      process.env.OPENCLAW_GATEWAY_URL = "wss://gateway-from-env.example/ws";
+      process.env.PLAYER_ONE_GATEWAY_LISTEN_URL = "wss://gateway-from-env.example/ws";
       const handler = new DiscordExecApprovalHandler({
         token: "test-token",
         accountId: "default",
@@ -992,9 +992,9 @@ describe("DiscordExecApprovalHandler gateway auth resolution", () => {
       await handler.stop();
     } finally {
       if (typeof previousGatewayUrl === "string") {
-        process.env.OPENCLAW_GATEWAY_URL = previousGatewayUrl;
+        process.env.PLAYER_ONE_GATEWAY_LISTEN_URL = previousGatewayUrl;
       } else {
-        delete process.env.OPENCLAW_GATEWAY_URL;
+        delete process.env.PLAYER_ONE_GATEWAY_LISTEN_URL;
       }
     }
   });

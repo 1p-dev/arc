@@ -35,12 +35,12 @@ import {
 import { createA2aPairingRequest } from "../../a2a/store/pairing-requests.js";
 import { listA2aPeers, upsertA2aPeer } from "../../a2a/store/peers.js";
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { appendDomainEvent } from "../domain-events/store.js";
 import type { DomainEvent } from "../domain-events/types.js";
 import { dbMaintenanceLastRunForTests, runDbMaintenance, setDbMaintenanceLastRunForTests } from "./maintenance-pass.js";
@@ -81,36 +81,36 @@ function recordingLogger(): {
 
 let tmpDir: string;
 const savedEnv = {
-  domainCap: process.env.EASY_DOMAIN_EVENT_CAP,
-  syncCap: process.env.EASY_SYNC_OPERATION_CAP,
+  domainCap: process.env.PLAYER_ONE_DOMAIN_EVENT_CAP,
+  syncCap: process.env.PLAYER_ONE_SYNC_OPERATION_CAP,
 };
 
 beforeEach(() => {
   resetMaintenanceThrottle();
-  delete process.env.EASY_DOMAIN_EVENT_CAP;
-  delete process.env.EASY_SYNC_OPERATION_CAP;
+  delete process.env.PLAYER_ONE_DOMAIN_EVENT_CAP;
+  delete process.env.PLAYER_ONE_SYNC_OPERATION_CAP;
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "db-maintenance-"));
   setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
-  // The pass touches `easy.db` too now. Redirected here or these cases would
+  // The pass touches `1p.db` too now. Redirected here or these cases would
   // sweep the developer's real state directory.
-  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "1p.db"));
 });
 
 afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   resetMaintenanceThrottle();
   if (savedEnv.domainCap === undefined) {
-    delete process.env.EASY_DOMAIN_EVENT_CAP;
+    delete process.env.PLAYER_ONE_DOMAIN_EVENT_CAP;
   } else {
-    process.env.EASY_DOMAIN_EVENT_CAP = savedEnv.domainCap;
+    process.env.PLAYER_ONE_DOMAIN_EVENT_CAP = savedEnv.domainCap;
   }
   if (savedEnv.syncCap === undefined) {
-    delete process.env.EASY_SYNC_OPERATION_CAP;
+    delete process.env.PLAYER_ONE_SYNC_OPERATION_CAP;
   } else {
-    process.env.EASY_SYNC_OPERATION_CAP = savedEnv.syncCap;
+    process.env.PLAYER_ONE_SYNC_OPERATION_CAP = savedEnv.syncCap;
   }
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
@@ -167,8 +167,8 @@ function count(table: "domain_events" | "sync_operations"): number {
 
 describe("runDbMaintenance", () => {
   it("prunes both tables and truncates the WAL in one pass", async () => {
-    process.env.EASY_DOMAIN_EVENT_CAP = "10";
-    process.env.EASY_SYNC_OPERATION_CAP = "5";
+    process.env.PLAYER_ONE_DOMAIN_EVENT_CAP = "10";
+    process.env.PLAYER_ONE_SYNC_OPERATION_CAP = "5";
     await seedDomainEvents(40);
     seedSyncOperations(30);
 
@@ -273,7 +273,7 @@ describe("runDbMaintenance", () => {
   });
 
   it("does nothing on a second call inside the hour", async () => {
-    process.env.EASY_DOMAIN_EVENT_CAP = "10";
+    process.env.PLAYER_ONE_DOMAIN_EVENT_CAP = "10";
     await seedDomainEvents(40);
 
     const first = recordingLogger();
@@ -294,7 +294,7 @@ describe("runDbMaintenance", () => {
   });
 
   it("runs again once the window has passed", async () => {
-    process.env.EASY_DOMAIN_EVENT_CAP = "10";
+    process.env.PLAYER_ONE_DOMAIN_EVENT_CAP = "10";
     await runDbMaintenance();
 
     setDbMaintenanceLastRunForTests(Date.now() - 61 * 60 * 1000);
@@ -344,8 +344,8 @@ describe("runDbMaintenance", () => {
   });
 
   it("falls back to the default caps when the env values are not positive numbers", async () => {
-    process.env.EASY_DOMAIN_EVENT_CAP = "not-a-number";
-    process.env.EASY_SYNC_OPERATION_CAP = "-3";
+    process.env.PLAYER_ONE_DOMAIN_EVENT_CAP = "not-a-number";
+    process.env.PLAYER_ONE_SYNC_OPERATION_CAP = "-3";
     await seedDomainEvents(20);
     seedSyncOperations(20);
 

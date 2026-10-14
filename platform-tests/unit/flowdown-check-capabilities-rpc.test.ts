@@ -28,7 +28,7 @@ const inventory = vi.hoisted(() => ({ calls: [] as any[] }));
 /**
  * One double covers both readers: the handler takes `workspaceGet` from the
  * manager, and so does `resolveFlowPath` over in flowdown-lint. Before the move
- * the handler reached it through easy/plugin-sdk/easy-workspaces and the
+ * the handler reached it through player-one/plugin-sdk/player-one-workspaces and the
  * resolver did not, so two doubles were needed and a single one left them
  * disagreeing about which Workspaces exist.
  */

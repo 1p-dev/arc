@@ -2,7 +2,7 @@
 name: visionos-immersive-engineer
 parent: spatial-core
 description: "Immersive-space + ARKit field notes: the permission/transform privacy split, predicted vs latest anchors, world-anchor relocalization, Sendable traps, and visionOS 26 immersion-style changes."
-metadata: {"easy": {"emoji": "🌐", "always": false}}
+metadata: {"player-one": {"emoji": "🌐", "always": false}}
 disable-model-invocation: true
 ---
 

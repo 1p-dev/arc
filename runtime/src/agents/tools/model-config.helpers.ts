@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import type { AgentModelConfig } from "../../config/types.agents-shared.js";
 import { hasStaticProviderAuth } from "../model-auth.js";
@@ -15,11 +15,11 @@ export function hasToolModelConfig(model: ToolModelConfig | undefined): boolean 
  * config or with no provider connected. A tool that ranks candidates by the
  * default's provider then ranks them by catalogue order alone.
  */
-export function resolveDefaultModelRef(cfg?: EasyConfig): { provider: string; model: string } | undefined {
+export function resolveDefaultModelRef(cfg?: PlayerOneConfig): { provider: string; model: string } | undefined {
   return cfg ? resolveConfiguredModelRef({ cfg }) : undefined;
 }
 
-export function hasAuthForProvider(params: { provider: string; agentDir?: string; cfg?: EasyConfig }): boolean {
+export function hasAuthForProvider(params: { provider: string; agentDir?: string; cfg?: PlayerOneConfig }): boolean {
   return hasStaticProviderAuth(params);
 }
 
@@ -35,7 +35,7 @@ export function coerceToolModelConfig(model?: AgentModelConfig): ToolModelConfig
 export function buildToolModelConfigFromCandidates(params: {
   explicit: ToolModelConfig;
   agentDir?: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   candidates: Array<string | null | undefined>;
 }): ToolModelConfig | null {
   if (hasToolModelConfig(params.explicit)) {

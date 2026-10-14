@@ -46,7 +46,7 @@ type TranscriptMessageEntry = {
     role?: string;
     content?: unknown;
     idempotencyKey?: string;
-    openclawSystem?: {
+    playerOneSystem?: {
       type?: string;
       severity?: string;
       rollupKey?: string;
@@ -99,7 +99,7 @@ describe("appendSystemEntryInSessionLane", () => {
   });
 
   function createTranscript(sessionKey: string) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-system-entry-lane-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-system-entry-lane-"));
     tempDirs.push(dir);
     const sessionManager = SessionManager.create(dir, dir);
     sessionManager.appendMessage({ role: "user", content: "seed", timestamp: 0 });
@@ -180,7 +180,7 @@ describe("appendSystemEntryInSessionLane", () => {
           role: "user",
           content: "[system] Voice call ended.",
           idempotencyKey: "voice-end:instance-1",
-          openclawSystem: { type: "mode-change" },
+          playerOneSystem: { type: "mode-change" },
         },
       });
     } finally {
@@ -241,7 +241,7 @@ describe("appendSystemEntryInSessionLane", () => {
         content:
           "[system] Can't switch to `openai/gpt-small`: this thread is ~180k tokens; that model's window is 128k. Pick a model with a larger context window or compact the conversation first.",
         idempotencyKey: "run-1:model-refused:openai/gpt-small",
-        openclawSystem: {
+        playerOneSystem: {
           type: "model-refused",
           severity: "warn",
           rollupKey: "model-refused:openai/gpt-small",
@@ -304,9 +304,9 @@ describe("appendSystemEntryInSessionLane", () => {
       message: {
         role: "user",
         content:
-          "[system] Attempted inline text: 30721 UTF-8 bytes. Limit: 30720 bytes. Cut the long text, then paste it into the composer again so Easy adds it as a pasted-text attachment.",
+          "[system] Attempted inline text: 30721 UTF-8 bytes. Limit: 30720 bytes. Cut the long text, then paste it into the composer again so Player One adds it as a pasted-text attachment.",
         idempotencyKey: "turn-1:inline-user-turn-rejected",
-        openclawSystem: {
+        playerOneSystem: {
           type: "inline-user-turn-rejected",
           severity: "warn",
           data: { attemptedBytes: 30_721, limitBytes: 30_720 },

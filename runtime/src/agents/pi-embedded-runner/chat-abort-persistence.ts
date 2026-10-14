@@ -23,8 +23,8 @@ export type PendingChatAbortPersistence = {
 
 type AbortPersistenceSessionManager = Pick<SessionManager, "appendMessage">;
 
-const PENDING_ABORT_PERSISTENCE_KEY = Symbol.for("openclaw.pendingChatAbortPersistence");
-const PERSISTED_ABORT_KEYS_KEY = Symbol.for("openclaw.persistedChatAbortKeys");
+const PENDING_ABORT_PERSISTENCE_KEY = Symbol.for("player-one.pendingChatAbortPersistence");
+const PERSISTED_ABORT_KEYS_KEY = Symbol.for("player-one.persistedChatAbortKeys");
 const PENDING_ABORT_TTL_MS = 15 * 60_000;
 
 function pendingStore(): Map<string, PendingChatAbortPersistence> {

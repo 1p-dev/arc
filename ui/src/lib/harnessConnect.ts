@@ -1,6 +1,6 @@
 /**
  * How a coding harness connects to this instance's `/mcp` endpoint with a
- * harness key (planning/easy-mcp/README.md, "Keys and contacts"), and the
+ * harness key (planning/player-one-mcp/README.md, "Keys and contacts"), and the
  * prompts that have it set itself up. One module for every place that shows
  * them: the MCP page and the API keys MCP tab, with the real key once the page
  * holds one and `<your key>` until then.
@@ -22,8 +22,8 @@
  *   (code.visualstudio.com/docs/agents/reference/mcp-configuration).
  * - Any other client: the common `mcpServers` shape with `type: "http"`. A
  *   client that runs only local (stdio) servers bridges with `mcp-remote`
- *   (planning/easy-mcp/README.md, decision 10), whose README puts the header
- *   in `env` because some clients mangle spaces inside `args`. Easy ships no
+ *   (planning/player-one-mcp/README.md, decision 10), whose README puts the header
+ *   in `env` because some clients mangle spaces inside `args`. Player One ships no
  *   stdio package of its own.
  *
  * No `@/` imports: the runtime's parity test loads this file by path.
@@ -176,7 +176,7 @@ const HARNESS_SPECS: readonly HarnessSpec[] = [
     label: "Other",
     addYourself: (url, authorization) =>
       [
-        "Add Easy to your MCP settings as a remote server over HTTP:",
+        "Add Player One to your MCP settings as a remote server over HTTP:",
         httpClientConfig(url, authorization),
         "If you can run only local (stdio) servers, use this command as the server instead. It needs Node.js:",
         mcpRemoteCommand(url, authorization),
@@ -214,13 +214,13 @@ function authorizationFor(key: string | null): string {
   return `Bearer ${key ?? HARNESS_KEY_PLACEHOLDER}`;
 }
 
-/** The command or config that adds Easy to one harness, by hand. */
+/** The command or config that adds Player One to one harness, by hand. */
 export function harnessAddByHand(harness: HarnessId, origin: string, key: string | null): HarnessSnippet[] {
   return spec(harness).addByHand(mcpEndpointUrl(origin), authorizationFor(key));
 }
 
 /**
- * The one prompt that has a harness do everything itself: add Easy's server to
+ * The one prompt that has a harness do everything itself: add Player One's server to
  * its own settings with the real address and key, say what the operator must
  * do for the new server to load, then call `setup`, save the skill where it
  * says, and say what it can do. With no key yet it carries `<your key>` and
@@ -229,18 +229,18 @@ export function harnessAddByHand(harness: HarnessId, origin: string, key: string
 export function harnessAgentPrompt(harness: HarnessId, origin: string, key: string | null): string {
   const entry = spec(harness);
   return [
-    "Connect yourself to my Easy instance and set yourself up, doing each step yourself.",
+    "Connect yourself to my Player One instance and set yourself up, doing each step yourself.",
     "",
-    "1. Add Easy's MCP server to your user settings, not this project's files, so the key is never committed.",
-    ...(key ? [] : [`Where it says ${HARNESS_KEY_PLACEHOLDER}, ask me for my Easy key first.`]),
+    "1. Add Player One's MCP server to your user settings, not this project's files, so the key is never committed.",
+    ...(key ? [] : [`Where it says ${HARNESS_KEY_PLACEHOLDER}, ask me for my Player One key first.`]),
     entry.addYourself(mcpEndpointUrl(origin), authorizationFor(key)),
     "",
     `2. If you cannot use the ${HARNESS_SERVER_NAME} server's tools yet, tell me exactly what to do to load it (${entry.toLoad}), then stop. When I say it is loaded, carry on from step 3.`,
-    `3. Call the ${MCP_SETUP_TOOL} tool on the ${HARNESS_SERVER_NAME} server. Save the Easy skill it returns, unchanged, where it says for ${entry.called}.`,
-    "4. Tell me in a line or two what you can do in Easy.",
+    `3. Call the ${MCP_SETUP_TOOL} tool on the ${HARNESS_SERVER_NAME} server. Save the Player One skill it returns, unchanged, where it says for ${entry.called}.`,
+    "4. Tell me in a line or two what you can do in Player One.",
     "",
     "The key is a secret: keep it in that one setting, and do not repeat it or save it anywhere else.",
-    `Later, when Easy's server instructions name a newer skill version than the one you saved, call ${MCP_SETUP_TOOL} again and replace your copy. When I ask you to connect to Easy and watch, keep an eye on your inbox there and answer in the same chat.`,
+    `Later, when Player One's server instructions name a newer skill version than the one you saved, call ${MCP_SETUP_TOOL} again and replace your copy. When I ask you to connect to Player One and watch, keep an eye on your inbox there and answer in the same chat.`,
   ].join("\n");
 }
 
@@ -255,15 +255,15 @@ export function harnessAgentPrompt(harness: HarnessId, origin: string, key: stri
 export function harnessSetupPrompt(origin: string, keyLabel?: string): string {
   const label = keyLabel?.trim();
   return [
-    `You are connected to my Easy instance at ${mcpEndpointUrl(origin)}, as the MCP server "${HARNESS_SERVER_NAME}"${label ? `, with the key "${label}"` : ""}.`,
-    `1. Call the ${MCP_SETUP_TOOL} tool on that server. Save the Easy skill it returns, unchanged, where it says for your harness.`,
-    "2. Tell me in a line or two what you can do in Easy.",
-    `Later, when Easy's server instructions name a newer skill version than the one you saved, call ${MCP_SETUP_TOOL} again and replace your copy. When I ask you to connect to Easy and watch, keep an eye on your inbox there and answer in the same chat.`,
+    `You are connected to my Player One instance at ${mcpEndpointUrl(origin)}, as the MCP server "${HARNESS_SERVER_NAME}"${label ? `, with the key "${label}"` : ""}.`,
+    `1. Call the ${MCP_SETUP_TOOL} tool on that server. Save the Player One skill it returns, unchanged, where it says for your harness.`,
+    "2. Tell me in a line or two what you can do in Player One.",
+    `Later, when Player One's server instructions name a newer skill version than the one you saved, call ${MCP_SETUP_TOOL} again and replace your copy. When I ask you to connect to Player One and watch, keep an eye on your inbox there and answer in the same chat.`,
   ].join("\n");
 }
 
-/** The line to paste when the operator wants the harness to watch Easy. */
-export const HARNESS_WATCH_PROMPT = "Connect to Easy and watch your inbox; take up what arrives and answer in the same chat.";
+/** The line to paste when the operator wants the harness to watch Player One. */
+export const HARNESS_WATCH_PROMPT = "Connect to Player One and watch your inbox; take up what arrives and answer in the same chat.";
 
 export type HarnessConnectLine = {
   harness: string;
@@ -300,19 +300,19 @@ export function harnessStdioConfig(origin: string, key: string | null): string {
 }
 
 /**
- * Where each harness keeps the Easy skill, for saving it by hand. A copy of
+ * Where each harness keeps the Player One skill, for saving it by hand. A copy of
  * `HARNESS_SKILL_LOCATIONS` in runtime/src/mcp-server/harness-skill.ts, which
  * the `setup` tool gives a harness; the parity test pins the two.
  */
 export const HARNESS_SKILL_LOCATIONS: ReadonlyArray<{ harness: string; user: string; project: string }> = [
-  { harness: "Claude Code", user: "~/.claude/skills/easy/SKILL.md", project: ".claude/skills/easy/SKILL.md" },
-  { harness: "Codex", user: "~/.agents/skills/easy/SKILL.md", project: ".agents/skills/easy/SKILL.md" },
-  { harness: "Cursor", user: "~/.cursor/skills/easy/SKILL.md", project: ".cursor/skills/easy/SKILL.md" },
-  { harness: "VS Code", user: "~/.copilot/skills/easy/SKILL.md", project: ".github/skills/easy/SKILL.md" },
+  { harness: "Claude Code", user: "~/.claude/skills/player-one/SKILL.md", project: ".claude/skills/player-one/SKILL.md" },
+  { harness: "Codex", user: "~/.agents/skills/player-one/SKILL.md", project: ".agents/skills/player-one/SKILL.md" },
+  { harness: "Cursor", user: "~/.cursor/skills/player-one/SKILL.md", project: ".cursor/skills/player-one/SKILL.md" },
+  { harness: "VS Code", user: "~/.copilot/skills/player-one/SKILL.md", project: ".github/skills/player-one/SKILL.md" },
   {
     harness: "Any other harness that reads Agent Skills",
-    user: "~/.agents/skills/easy/SKILL.md",
-    project: ".agents/skills/easy/SKILL.md",
+    user: "~/.agents/skills/player-one/SKILL.md",
+    project: ".agents/skills/player-one/SKILL.md",
   },
 ];
 

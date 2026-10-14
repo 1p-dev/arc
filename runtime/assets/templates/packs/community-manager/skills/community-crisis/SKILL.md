@@ -2,7 +2,7 @@
 name: community-crisis
 description: "An active in-channel blow-up: triage by spread not anger, the lock-screen line that replaced the holding statement, de-escalation that doesn't feed the fire."
 parent: community-core
-metadata: {"easy": {"emoji": "🛡️", "always": false}}
+metadata: {"player-one": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

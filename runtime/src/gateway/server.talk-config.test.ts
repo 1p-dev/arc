@@ -46,7 +46,7 @@ type TalkSpeakPayload = {
   mimeType?: string;
   fileExtension?: string;
 };
-const TALK_CONFIG_DEVICE_PATH = path.join(os.tmpdir(), `easy-talk-config-device-${process.pid}.json`);
+const TALK_CONFIG_DEVICE_PATH = path.join(os.tmpdir(), `player-one-talk-config-device-${process.pid}.json`);
 const TALK_CONFIG_DEVICE = loadOrCreateDeviceIdentity(TALK_CONFIG_DEVICE_PATH);
 
 async function createFreshOperatorDevice(scopes: string[], nonce: string) {
@@ -145,7 +145,7 @@ describe("gateway talk.config", () => {
       expect(res.ok).toBe(true);
       expectElevenLabsTalkConfig(res.payload?.config?.talk, {
         voiceId: "voice-123",
-        apiKey: "__OPENCLAW_REDACTED__",
+        apiKey: "__PLAYER_ONE_REDACTED__",
         silenceTimeoutMs: 1500,
       });
       expect(res.payload?.config?.session?.mainKey).toBe("main-test");

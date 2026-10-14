@@ -26,7 +26,7 @@ import { MOVE_AUTH_HEADER, MOVE_CLAIM_HEADER, MOVE_PULLER_HEADER } from "../../c
 import { moveSourceSidePeerId } from "../full-contracts.js";
 
 /** Version tag every signed string starts with. */
-const SIGNATURE_LABEL = "easy-move-1";
+const SIGNATURE_LABEL = "player-one-move-1";
 /** How far a request's time may be from this instance's clock. */
 export const MOVE_SIGNATURE_WINDOW_MS = 60_000;
 /** Nonces remembered at most, so a flood cannot grow the map without bound. */
@@ -46,7 +46,7 @@ export function moveKeyId(secret: string): string {
 
 /** The request-signing key both sides derive from the secret; the only form of it the old instance keeps. */
 export function moveSigningKey(secret: string): Buffer {
-  return createHmac("sha256", Buffer.from(secret, "utf8")).update("easy-move-1 request signing").digest();
+  return createHmac("sha256", Buffer.from(secret, "utf8")).update("player-one-move-1 request signing").digest();
 }
 
 /** A fresh 32-byte secret or claim token, base64url. */

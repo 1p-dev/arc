@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Message } from "@grammyjs/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importInboundMediaAttachments } from "../../../../src/auto-reply/reply/inbound-media-attachments.js";
-import type { EasyConfig } from "../../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../../src/config/config.js";
 import { MEDIA_MAX_BYTES } from "../../../../src/media/store.js";
 import { resolveTelegramInboundMediaMaxBytes } from "../inbound-media-limit.js";
 import type { TelegramContext } from "./types.js";
@@ -13,8 +13,8 @@ import type { TelegramContext } from "./types.js";
 // limit Telegram admitted the file under is what the store remembers.
 const fetchRemoteMedia = vi.fn();
 
-vi.mock("easy/plugin-sdk/media-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/media-runtime")>();
+vi.mock("player-one/plugin-sdk/media-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/media-runtime")>();
   return { ...actual, fetchRemoteMedia: (...args: unknown[]) => fetchRemoteMedia(...args) };
 });
 
@@ -50,7 +50,7 @@ describe("a Telegram document larger than the media store's default", () => {
     root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "tg-inbound-copy-")));
     workspaceDir = path.join(root, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });
-    vi.stubEnv("EASY_STATE_DIR", path.join(root, "state"));
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(root, "state"));
     fetchRemoteMedia.mockReset();
   });
 
@@ -77,7 +77,7 @@ describe("a Telegram document larger than the media store's default", () => {
 
     const refs = await importInboundMediaAttachments({
       ctx: { MediaPath: media?.path, MediaType: media?.contentType, Provider: "telegram" },
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       agentId: "main",
       sessionKey: "agent:main:telegram:direct:1",
       workspaceDir,

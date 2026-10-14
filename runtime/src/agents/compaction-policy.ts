@@ -9,7 +9,7 @@ export const DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS = 15_000;
 export const COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS = 64;
 export const MIN_COMPACTOR_SOURCE_INPUT_RATIO = 0.2;
 
-export const COMPACTION_MECHANISMS = ["local_easy", "manual", "overflow_recovery", "openai_server"] as const;
+export const COMPACTION_MECHANISMS = ["local_playerOne", "manual", "overflow_recovery", "openai_server"] as const;
 
 export type CompactionMechanism = (typeof COMPACTION_MECHANISMS)[number];
 
@@ -313,7 +313,7 @@ export function resolveCompactionPolicy(params: {
     });
     // One turn holding real content is NOT an empty history. Reporting it as
     // one sent a paused mid-turn tool loop down the "nothing to do" path, and
-    // the loop could not resume: the run died with "Easy compaction could not
+    // the loop could not resume: the run died with "Player One compaction could not
     // resume the paused tool loop: no_real_history". Name it for what it is so
     // the caller can hand the cut to pi, which can split a turn.
     const singleTurnWithContent = turns.length > 0 && compactableTranscriptTokens > 0;

@@ -1,7 +1,7 @@
 /**
  * DECISIONS 90 (lane cards-clickable-rows): a row, tile or item of a List, a Grid, a strip or any repeated item that
  * carries exactly one link and is not a pick opens that link from anywhere on it, through the link itself (so the same
- * opener and the same rules as a Card's page: https in a new tab with no opener, a page in Easy in the same tab, the
+ * opener and the same rules as a Card's page: https in a new tab with no opener, a page in Player One in the same tab, the
  * link policy's allow-list). Everything active inside keeps its own press; a row with two links or none, and a row of
  * a choice, are as they were. The cards are drawn through the real surface from `ui/dev-cards/clickable-rows-cases.json`
  * (the operator's chess-engines card and the edge cases; the gallery draws the same file through the canon's own
@@ -96,7 +96,7 @@ describe("a row with one link opens it from anywhere on it (DECISIONS 90)", () =
     expect(around).not.toHaveBeenCalled();
   });
 
-  it("opens through the row's own link: https in a new tab with no opener, a page in Easy in this tab", async () => {
+  it("opens through the row's own link: https in a new tab with no opener, a page in Player One in this tab", async () => {
     const { container } = await draw(named("mixed"), { opener: false });
     const clicked: Array<{ href: string | null; target: string | null; rel: string | null }> = [];
     for (const anchor of container.querySelectorAll("a")) {
@@ -275,11 +275,11 @@ describe("a row with one link opens it from anywhere on it (DECISIONS 90)", () =
       sites: [
         { name: "Priya", line: "Writes the newsletter", href: "mailto:priya@example.com", link: "Email Priya" },
         { name: "The club", line: "Thursdays at seven", href: "tel:+442079460123", link: "Call" },
-        { name: "Our chat", line: "In Easy", href: "/chat/agent/main/aa/0ec54be2", link: " " },
+        { name: "Our chat", line: "In Player One", href: "/chat/agent/main/aa/0ec54be2", link: " " },
       ],
     };
     const { openLink } = await draw(plain, { data, ready: "Priya" });
-    for (const words of ["Writes the newsletter", "Thursdays at seven", "In Easy"]) {
+    for (const words of ["Writes the newsletter", "Thursdays at seven", "In Player One"]) {
       fireEvent.mouseOver(screen.getByText(words));
       fireEvent.click(screen.getByText(words));
     }

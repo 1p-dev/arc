@@ -2,7 +2,7 @@
 name: travel-booking-handoff
 parent: travel-core
 description: "Turn a chosen option into a ready-to-pay checkout: assemble the exact selection and hand the traveller a deep link to the provider's secure checkout — they complete payment themselves. The agent never pays."
-metadata: {"easy": {"emoji": "🎫", "always": false}}
+metadata: {"player-one": {"emoji": "🎫", "always": false}}
 disable-model-invocation: true
 ---
 

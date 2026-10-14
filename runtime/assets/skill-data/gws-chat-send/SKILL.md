@@ -3,7 +3,7 @@ name: gws-chat-send
 version: 1.0.0
 description: "Google Chat: Send a message to a space."
 metadata:
-  easy:
+  player-one:
     emoji: "💬"
     category: "productivity"
     requires:

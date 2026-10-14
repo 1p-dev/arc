@@ -8,7 +8,7 @@
 // never saw it because the lenient channel parse applies defaults on the way
 // in; the dry run reaches the account directly, so it has to parse too.
 
-import type { EasyPluginApi } from "easy/plugin-sdk/core";
+import type { PlayerOnePluginApi } from "player-one/plugin-sdk/core";
 import { describe, expect, it, vi } from "vitest";
 import { registerEmailGatewayMethods } from "../src/gateway-methods.js";
 
@@ -41,7 +41,7 @@ function registerWith(config: unknown) {
     registerGatewayMethod: (method: string, handler: Handler) => handlers.set(method, handler),
     runtime: { config: { loadConfig: async () => config } },
     logger: { info: vi.fn(), warn: vi.fn() },
-  } as unknown as EasyPluginApi;
+  } as unknown as PlayerOnePluginApi;
   registerEmailGatewayMethods(api);
   return async (params: Record<string, unknown>) => {
     let result: { ok: boolean; payload?: unknown } | null = null;

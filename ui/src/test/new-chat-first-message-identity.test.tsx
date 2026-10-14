@@ -4,7 +4,7 @@
  * #837: the operator's first message in a new chat must stay the same bubble
  * when its transcript echo lands.
  *
- * The runtime writes a turn's own system entries (the Easy Rider lines) just
+ * The runtime writes a turn's own system entries (the Sidekick lines) just
  * before the turn's input, stamped with the same client id. On a chat's first
  * turn nothing sits above them to fold onto, so they used to take list slots
  * of their own ahead of the operator's message. assistant-ui keys the thread's
@@ -42,33 +42,33 @@ const CLIENT_ID = "ab5f6feb-cf50-4eaf-839f-59aeaa2020cd";
 const TEXT = "jump probe, please reply ok";
 const SENT_AT = Date.parse("2026-09-25T00:20:51.993Z");
 
-/** A Rider line as the runtime stores it: a user-role row with typed system
+/** A Sidekick line as the runtime stores it: a user-role row with typed system
  *  meta, written for the turn and carrying that turn's client id. */
-function riderLine(id: string, seq: number, line: string): Record<string, unknown> {
+function sidekickLine(id: string, seq: number, line: string): Record<string, unknown> {
   return {
     role: "user",
     content: `[system] [${line}]`,
     timestamp: SENT_AT + seq,
-    openclawSystem: {
-      type: "rider-mode-changed",
+    playerOneSystem: {
+      type: "sidekick-mode-changed",
       severity: "info",
-      rollupKey: `rider-mode:${id}`,
+      rollupKey: `sidekick-mode:${id}`,
       data: { line },
     },
-    __openclaw: { id, seq, ts: SENT_AT + seq, clientMessageId: CLIENT_ID },
+    __playerOne: { id, seq, ts: SENT_AT + seq, clientMessageId: CLIENT_ID },
   };
 }
 
 /** The first turn's durable rows, in the order the transcript holds them. */
 function firstTurnDurableRows(): RawChatMessage[] {
   return mapRawChatMessages([
-    riderLine("08b2fd16", 3, "Easy Rider in a browser"),
-    riderLine("cf210414", 4, "Easy Rider on a computer"),
+    sidekickLine("08b2fd16", 3, "Sidekick in a browser"),
+    sidekickLine("cf210414", 4, "Sidekick on a computer"),
     {
       role: "user",
       content: [{ type: "text", text: TEXT }],
       timestamp: SENT_AT + 5,
-      __openclaw: { id: "60a7cfd2", seq: 5, ts: SENT_AT + 5, turnNo: 1, clientMessageId: CLIENT_ID },
+      __playerOne: { id: "60a7cfd2", seq: 5, ts: SENT_AT + 5, turnNo: 1, clientMessageId: CLIENT_ID },
     },
   ]);
 }
@@ -134,8 +134,8 @@ describe("a new chat's first message across its transcript echo (#837)", () => {
     // The entries keep their own, distinct identities (they are React keys).
     expect(before?.map((entry) => entry.id)).toEqual(["msg-seq-3", "msg-seq-4"]);
     expect(before?.map((entry) => (entry.custom?.system as { type?: string } | undefined)?.type)).toEqual([
-      "rider-mode-changed",
-      "rider-mode-changed",
+      "sidekick-mode-changed",
+      "sidekick-mode-changed",
     ]);
   });
 

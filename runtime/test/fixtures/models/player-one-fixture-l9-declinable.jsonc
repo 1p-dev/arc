@@ -1,0 +1,36 @@
+// A provider every account of which is on a plan unless the operator unticks it (lane {L9}, C2b-2, 2026-09-25):
+// `account.plan: "always"` with `planUnlessDeclined`, as Ollama Cloud is. An account never answered (an older
+// connection, an env key) stays on the plan and costs nothing per token; one whose stored answer is "off" is priced at
+// the row's rate. The row is priced, so a declined account has a price to pay.
+//
+// Every id here is fake, like the rest of the fixture.
+{
+  "provider": "player-one-fixture-l9-declinable",
+  "account": {
+    "billingNote": "Usage is metered per token against the fixture plan's credits.",
+    "plan": "always",
+    "planUnlessDeclined": true,
+  },
+  "models": [
+    {
+      "id": "declinable-default",
+      "name": "Fixture Declinable Default",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 8000,
+      "cost": { "input": 2, "output": 8, "cacheRead": 0.5, "cacheWrite": 0 },
+      "tokenizerFamily": "player-one-fixture-l9-declinable",
+      "capabilities": { "agentic": "native" },
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "releasedAt": "2026-03-01",
+      "tagline": "Fixture on a plan unless declined",
+      "description": "The fixture's provider whose accounts are on a plan unless the operator unticks it.",
+    },
+  ],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+}

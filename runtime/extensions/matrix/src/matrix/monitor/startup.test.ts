@@ -68,7 +68,7 @@ function createLegacyCryptoRestoreResult(
 const hoisted = vi.hoisted(() => ({
   maybeRestoreLegacyMatrixBackup: vi.fn(async () => createLegacyCryptoRestoreResult()),
   summarizeMatrixDeviceHealth: vi.fn(() => ({
-    staleOpenClawDevices: [] as Array<{ deviceId: string }>,
+    stalePlayerOneDevices: [] as Array<{ deviceId: string }>,
   })),
   syncMatrixOwnProfile: vi.fn(async () => createProfileSyncResult()),
   ensureMatrixStartupVerification: vi.fn(async () => createStartupVerificationOutcome("verified")),
@@ -98,7 +98,7 @@ vi.mock("./startup-verification.js", () => ({
 describe("runMatrixStartupMaintenance", () => {
   beforeEach(() => {
     hoisted.maybeRestoreLegacyMatrixBackup.mockClear().mockResolvedValue(createLegacyCryptoRestoreResult());
-    hoisted.summarizeMatrixDeviceHealth.mockClear().mockReturnValue({ staleOpenClawDevices: [] });
+    hoisted.summarizeMatrixDeviceHealth.mockClear().mockReturnValue({ stalePlayerOneDevices: [] });
     hoisted.syncMatrixOwnProfile.mockClear().mockResolvedValue(createProfileSyncResult());
     hoisted.ensureMatrixStartupVerification.mockClear().mockResolvedValue(createStartupVerificationOutcome("verified"));
     hoisted.updateMatrixAccountConfig.mockClear().mockImplementation((cfg: unknown) => cfg);
@@ -177,7 +177,7 @@ describe("runMatrixStartupMaintenance", () => {
     const params = createParams();
     params.auth.encryption = true;
     hoisted.summarizeMatrixDeviceHealth.mockReturnValue({
-      staleOpenClawDevices: [{ deviceId: "DEV123" }],
+      stalePlayerOneDevices: [{ deviceId: "DEV123" }],
     });
     hoisted.ensureMatrixStartupVerification.mockResolvedValue(createStartupVerificationOutcome("pending"));
     hoisted.maybeRestoreLegacyMatrixBackup.mockResolvedValue(
@@ -192,7 +192,7 @@ describe("runMatrixStartupMaintenance", () => {
     await runMatrixStartupMaintenance(params);
 
     expect(params.logger.warn).toHaveBeenCalledWith(
-      "matrix: stale OpenClaw devices detected for @bot:example.org: DEV123. Run 'openclaw matrix devices prune-stale --account ops' to keep encrypted-room trust healthy.",
+      "matrix: stale Player One devices detected for @bot:example.org: DEV123. Run 'openclaw matrix devices prune-stale --account ops' to keep encrypted-room trust healthy.",
     );
     expect(params.logger.info).toHaveBeenCalledWith(
       "matrix: device not verified — run 'openclaw matrix verify device <key>' to enable E2EE",

@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createMSTeamsTestPlugin, createTestRegistry } from "../test-utils/channel-plugins.js";
 import { createIMessageTestPlugin } from "../test-utils/imessage-test-plugin.js";
@@ -16,7 +16,7 @@ import {
 } from "./hooks.js";
 
 describe("gateway hooks helpers", () => {
-  const resolveHooksConfigOrThrow = (cfg: EasyConfig) => {
+  const resolveHooksConfigOrThrow = (cfg: PlayerOneConfig) => {
     const resolved = resolveHooksConfig(cfg);
     expect(resolved).not.toBeNull();
     if (!resolved) {
@@ -35,7 +35,7 @@ describe("gateway hooks helpers", () => {
       agents: {
         list: [{ id: "main", default: true }, { id: "hooks" }],
       },
-    }) as EasyConfig;
+    }) as PlayerOneConfig;
 
   beforeEach(() => {
     setActivePluginRegistry(emptyRegistry);
@@ -51,7 +51,7 @@ describe("gateway hooks helpers", () => {
         token: "secret",
         path: "hooks///",
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const resolved = resolveHooksConfig(base);
     expect(resolved?.basePath).toBe("/hooks");
     expect(resolved?.token).toBe("secret");
@@ -61,7 +61,7 @@ describe("gateway hooks helpers", () => {
   test("resolveHooksConfig rejects root path", () => {
     const cfg = {
       hooks: { enabled: true, token: "x", path: "/" },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(() => resolveHooksConfig(cfg)).toThrow("hooks.path may not be '/'");
   });
 
@@ -71,7 +71,7 @@ describe("gateway hooks helpers", () => {
         enabled: true,
         token: { source: "vault", provider: "easy", id: "hook-token-item" },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(() => resolveHooksConfig(cfg)).toThrow(/hooks\.token: unresolved SecretRef/);
   });
 
@@ -79,14 +79,14 @@ describe("gateway hooks helpers", () => {
     const req = {
       headers: {
         authorization: "Bearer top",
-        "x-openclaw-token": "header",
+        "x-player-one-token": "header",
       },
     } as unknown as IncomingMessage;
     const result1 = extractHookToken(req);
     expect(result1).toBe("top");
 
     const req2 = {
-      headers: { "x-openclaw-token": "header" },
+      headers: { "x-player-one-token": "header" },
     } as unknown as IncomingMessage;
     const result2 = extractHookToken(req2);
     expect(result2).toBe("header");
@@ -96,32 +96,32 @@ describe("gateway hooks helpers", () => {
     expect(result3).toBeUndefined();
   });
 
-  test("extractHookToken takes the Easy spelling of the token header", () => {
-    const easyOnly = {
-      headers: { "x-easy-token": "easy-header" },
+  test("extractHookToken takes the Player One spelling of the token header", () => {
+    const playerOneOnly = {
+      headers: { "x-player-one-token": "player-one-header" },
     } as unknown as IncomingMessage;
-    expect(extractHookToken(easyOnly)).toBe("easy-header");
+    expect(extractHookToken(playerOneOnly)).toBe("player-one-header");
 
-    // Both sent: the Easy value wins. A shipped skill still documents the
+    // Both sent: the Player One value wins. A shipped skill still documents the
     // legacy name, so both keep working.
     const both = {
-      headers: { "x-easy-token": "easy-header", "x-openclaw-token": "legacy-header" },
+      headers: { "x-player-one-token": "player-one-header", "x-player-one-token": "legacy-header" },
     } as unknown as IncomingMessage;
-    expect(extractHookToken(both)).toBe("easy-header");
+    expect(extractHookToken(both)).toBe("player-one-header");
   });
 
-  test("extractHookToken takes the Easy spelling of the token header", () => {
-    const easyOnly = {
-      headers: { "x-easy-token": "easy-header" },
+  test("extractHookToken takes the Player One spelling of the token header", () => {
+    const playerOneOnly = {
+      headers: { "x-player-one-token": "player-one-header" },
     } as unknown as IncomingMessage;
-    expect(extractHookToken(easyOnly)).toBe("easy-header");
+    expect(extractHookToken(playerOneOnly)).toBe("player-one-header");
 
-    // Both sent: the Easy value wins. A shipped skill still documents the
+    // Both sent: the Player One value wins. A shipped skill still documents the
     // legacy name, so both keep working.
     const both = {
-      headers: { "x-easy-token": "easy-header", "x-openclaw-token": "legacy-header" },
+      headers: { "x-player-one-token": "player-one-header", "x-player-one-token": "legacy-header" },
     } as unknown as IncomingMessage;
-    expect(extractHookToken(both)).toBe("easy-header");
+    expect(extractHookToken(both)).toBe("player-one-header");
   });
 
   test("normalizeWakePayload trims + validates", () => {
@@ -202,7 +202,7 @@ describe("gateway hooks helpers", () => {
       agents: {
         list: [{ id: "main", default: true }, { id: "hooks" }],
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const resolved = resolveHooksConfig(cfg);
     expect(resolved).not.toBeNull();
     if (!resolved) {
@@ -237,7 +237,7 @@ describe("gateway hooks helpers", () => {
   test("resolveHookSessionKey disables request sessionKey by default", () => {
     const cfg = {
       hooks: { enabled: true, token: "secret" },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const resolved = resolveHooksConfig(cfg);
     expect(resolved).not.toBeNull();
     if (!resolved) {
@@ -254,7 +254,7 @@ describe("gateway hooks helpers", () => {
   test("resolveHookSessionKey allows request sessionKey when explicitly enabled", () => {
     const cfg = {
       hooks: { enabled: true, token: "secret", allowRequestSessionKey: true },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const resolved = resolveHooksConfig(cfg);
     expect(resolved).not.toBeNull();
     if (!resolved) {
@@ -276,7 +276,7 @@ describe("gateway hooks helpers", () => {
         allowRequestSessionKey: true,
         allowedSessionKeyPrefixes: ["hook:"],
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const resolved = resolveHooksConfig(cfg);
     expect(resolved).not.toBeNull();
     if (!resolved) {
@@ -305,7 +305,7 @@ describe("gateway hooks helpers", () => {
         token: "secret",
         defaultSessionKey: "hook:ingress",
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const resolved = resolveHooksConfig(cfg);
     expect(resolved).not.toBeNull();
     if (!resolved) {
@@ -346,7 +346,7 @@ describe("gateway hooks helpers", () => {
           defaultSessionKey: "agent:main:main",
           allowedSessionKeyPrefixes: ["hook:"],
         },
-      } as EasyConfig),
+      } as PlayerOneConfig),
     ).toThrow("hooks.defaultSessionKey must match hooks.allowedSessionKeyPrefixes");
 
     expect(() =>
@@ -356,7 +356,7 @@ describe("gateway hooks helpers", () => {
           token: "secret",
           allowedSessionKeyPrefixes: ["agent:"],
         },
-      } as EasyConfig),
+      } as PlayerOneConfig),
     ).toThrow("hooks.allowedSessionKeyPrefixes must include 'hook:' when hooks.defaultSessionKey is unset");
   });
 });

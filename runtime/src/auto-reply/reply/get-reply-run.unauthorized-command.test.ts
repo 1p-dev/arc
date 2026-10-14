@@ -1,7 +1,7 @@
 /**
  * A refused command on the dashboard says so.
  *
- * The int-7 probe of mai sent `/model easy-dev-fake/tool-128k` over `chat.send`
+ * The int-7 probe of mai sent `/model player-one-dev-fake/tool-128k` over `chat.send`
  * from a write-scoped connection. The RPC answered
  * `{"runId":...,"status":"started"}` and then nothing happened: no assistant
  * reply, no refusal, and `providerOverride`/`modelOverride` still null
@@ -106,7 +106,7 @@ vi.mock("./typing-mode.js", () => ({
 
 import { runReplyAgent } from "./agent-runner.runtime.js";
 
-const MODEL_COMMAND = "/model easy-dev-fake/tool-128k";
+const MODEL_COMMAND = "/model player-one-dev-fake/tool-128k";
 
 function baseParams(
   overrides: Partial<Parameters<typeof runPreparedReply>[0]> = {},
@@ -215,7 +215,7 @@ describe("an unauthorised command on the internal channel", () => {
     );
 
     expect((result as { text: string }).text).toContain("/compact was not run");
-    expect((result as { text: string }).text).not.toContain("easy-dev-fake");
+    expect((result as { text: string }).text).not.toContain("player-one-dev-fake");
   });
 
   it("stays silent on a shared channel", async () => {

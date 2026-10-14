@@ -3,14 +3,14 @@
 // ---------------------------------------------------------------------------
 
 export interface GatewayConfig {
-  url: string;            // wss://openclaw.gateway (the gateway runtime) from Easy login
+  url: string;            // wss://player-one.gateway (the gateway runtime) from Player One login
   token: string;          // runtime auth token (shared) - migration fallback only
-  bootstrapToken?: string;// per-device bootstrap token from Easy login/refresh;
+  bootstrapToken?: string;// per-device bootstrap token from Player One login/refresh;
                           // redeemed once on connect to pair + obtain a deviceToken
   sessionKey: string;     // default: "team-agent-main"
   language: string;       // default: "English"
-  sidecarUrl: string;     // Legacy field name for the runtime-owned Easy auth API origin
-  sidecarToken: string;   // Legacy field name for the opaque Easy auth session token
+  sidecarUrl: string;     // Legacy field name for the runtime-owned Player One auth API origin
+  sidecarToken: string;   // Legacy field name for the opaque Player One auth session token
   // When this browser received that token and when it lapses unless renewed,
   // both on this browser's clock (settings.ts sessionFrom). Absent when the
   // runtime did not say, and then nothing renews the session but a page load.
@@ -18,8 +18,8 @@ export interface GatewayConfig {
   sidecarExpiresAtMs?: number;
 }
 
-export interface EasyAuthLoginResponse {
-  token: string;          // Easy auth session token
+export interface PlayerOneAuthLoginResponse {
+  token: string;          // Player One auth session token
   gatewayToken?: string;  // REMOVED: shared master token is no longer returned to
                           // the browser; optional only for backward compatibility
   bootstrapToken?: string;// per-device bootstrap token (null if issuance unavailable)
@@ -47,7 +47,7 @@ export type ConnectionStatus =
   | "error";              // unrecoverable (bad token, etc.)
 
 // ---------------------------------------------------------------------------
-// Easy frame types
+// Player One frame types
 // ---------------------------------------------------------------------------
 
 export interface RequestFrame {

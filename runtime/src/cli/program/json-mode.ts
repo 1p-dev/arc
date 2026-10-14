@@ -1,8 +1,8 @@
 import type { Command } from "commander";
 import { hasFlag } from "../argv.js";
 
-const jsonModeSymbol = Symbol("openclaw.cli.jsonMode");
-const stdoutProtocolSymbol = Symbol("easy.cli.stdoutProtocol");
+const jsonModeSymbol = Symbol("player-one.cli.jsonMode");
+const stdoutProtocolSymbol = Symbol("player-one.cli.stdoutProtocol");
 
 type JsonMode = "output" | "parse-only";
 type JsonModeCommand = Command & {

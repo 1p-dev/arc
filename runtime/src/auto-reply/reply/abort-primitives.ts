@@ -29,7 +29,7 @@ const ABORT_TRIGGERS = new Set([
   "stopp",
   "pare",
   "stop openclaw",
-  "openclaw stop",
+  "1p stop",
   "stop action",
   "stop current action",
   "stop run",

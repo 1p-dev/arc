@@ -2,7 +2,7 @@
 name: seo-content-writer
 parent: seo-core
 description: "Writing content that ranks and gets cited: briefs, entity coverage, detectable E-E-A-T, SERP-format match, fan-out for AI Overviews, decay refresh."
-metadata: {"easy": {"emoji": "✍️", "always": false}}
+metadata: {"player-one": {"emoji": "✍️", "always": false}}
 disable-model-invocation: true
 ---
 

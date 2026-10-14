@@ -264,7 +264,7 @@ describe("what a transcript says about one prompt", () => {
     ).toBe("answered");
     const steered = JSON.stringify({
       type: "custom_message",
-      customType: "openclaw.mid_turn_message",
+      customType: "player-one.mid_turn_message",
       content: `[Mid-turn message — the user sent this]\n\n${formAnswer()}`,
       display: false,
       details: { source: "user", displayText: formAnswer() },
@@ -290,7 +290,7 @@ describe("what a transcript says about one prompt", () => {
       classifyUserPromptTranscriptLine(userRow(answer, { teamChat: { direction: "incoming" } }), PROMPT_ID),
     ).toBeUndefined();
     expect(
-      classifyUserPromptTranscriptLine(userRow(answer, { openclawSystem: { type: "system-notice" } }), PROMPT_ID),
+      classifyUserPromptTranscriptLine(userRow(answer, { playerOneSystem: { type: "system-notice" } }), PROMPT_ID),
     ).toBeUndefined();
     // The control on the same row: without those it is an answer.
     expect(classifyUserPromptTranscriptLine(userRow(answer), PROMPT_ID)).toBe("answered");

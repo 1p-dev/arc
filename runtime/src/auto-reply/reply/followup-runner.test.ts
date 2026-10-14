@@ -120,7 +120,7 @@ describe("createFollowupRunner deferred dispatch", () => {
 
 describe("createFollowupRunner compaction", () => {
   it("adds verbose auto-compaction notice and tracks count", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-")), "sessions.json");
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "player-one-compaction-")), "sessions.json");
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
@@ -161,7 +161,7 @@ describe("createFollowupRunner compaction", () => {
   });
 
   it("tracks auto-compaction from embedded result metadata even when no compaction event is emitted", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-meta-")), "sessions.json");
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "player-one-compaction-meta-")), "sessions.json");
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       sessionFile: path.join(path.dirname(storePath), "session.jsonl"),
@@ -213,7 +213,7 @@ describe("createFollowupRunner compaction", () => {
   });
 
   it("refreshes queued followup runs to the rotated transcript", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-queue-")), "sessions.json");
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "player-one-compaction-queue-")), "sessions.json");
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       sessionFile: path.join(path.dirname(storePath), "session.jsonl"),
@@ -272,7 +272,7 @@ describe("createFollowupRunner compaction", () => {
   });
 
   it("does not count failed compaction end events in followup runs", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-failed-")), "sessions.json");
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "player-one-compaction-failed-")), "sessions.json");
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
@@ -542,7 +542,7 @@ describe("createFollowupRunner messaging tool dedupe", () => {
   });
 
   it("persists usage even when replies are suppressed", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-")), "sessions.json");
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "player-one-followup-usage-")), "sessions.json");
     const sessionKey = "main";
     const sessionEntry: SessionEntry = {
       sessionId: "session",
@@ -591,7 +591,7 @@ describe("createFollowupRunner messaging tool dedupe", () => {
   });
 
   it("passes queued config into usage persistence during drained followups", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-cfg-")), "sessions.json");
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "player-one-followup-usage-cfg-")), "sessions.json");
     const sessionKey = "main";
     const sessionEntry: SessionEntry = {
       sessionId: "session",
@@ -651,7 +651,7 @@ describe("createFollowupRunner messaging tool dedupe", () => {
   });
 
   it("passes the run's plan answer into usage persistence", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-plan-")), "sessions.json");
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "player-one-followup-usage-plan-")), "sessions.json");
     const sessionKey = "main";
     const persistSpy = vi.spyOn(sessionRunAccounting, "persistRunSessionUsage");
     try {
@@ -664,7 +664,7 @@ describe("createFollowupRunner messaging tool dedupe", () => {
           meta: {
             agentMeta: {
               usage: { input: 10, output: 5 },
-              provider: "easy-fixture-l5-plan",
+              provider: "player-one-fixture-l5-plan",
               model: "plan-priced",
               accountPlan,
             },
@@ -674,7 +674,7 @@ describe("createFollowupRunner messaging tool dedupe", () => {
           opts: { onBlockReply: createAsyncReplySpy() },
           typing: createMockTypingController(),
           typingMode: "instant",
-          defaultModel: "easy-fixture-l5-plan/plan-priced",
+          defaultModel: "player-one-fixture-l5-plan/plan-priced",
           sessionEntry,
           sessionStore,
           sessionKey,

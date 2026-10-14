@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentRoute, setLegacyDirectResumeProbe } from "./resolve-route.js";
 
 const CANONICAL_KEY = "agent:main:telegram:bot-a:direct:555000123";
 
-function cfgWithLink(overrides: Record<string, unknown> = {}): EasyConfig {
+function cfgWithLink(overrides: Record<string, unknown> = {}): PlayerOneConfig {
   return {
     bindings: [
       {
@@ -14,10 +14,10 @@ function cfgWithLink(overrides: Record<string, unknown> = {}): EasyConfig {
         ...overrides,
       },
     ],
-  } as unknown as EasyConfig;
+  } as unknown as PlayerOneConfig;
 }
 
-function resolveTelegramDm(cfg: EasyConfig, peerId = "555000123") {
+function resolveTelegramDm(cfg: PlayerOneConfig, peerId = "555000123") {
   return resolveAgentRoute({
     cfg,
     channel: "telegram",
@@ -75,7 +75,7 @@ describe("delivery binding as the inbound channel-to-session link", () => {
           destination: { channel: "telegram", accountId: "bot-a", to: "555000123" },
         },
       ],
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     expect(resolveTelegramDm(cfg).sessionKey).toBe(CANONICAL_KEY);
   });
@@ -159,7 +159,7 @@ describe("an unverified peer", () => {
         destination: { channel: "email", accountId: "inbox", to: "owner@example.com" },
       },
     ],
-  } as unknown as EasyConfig;
+  } as unknown as PlayerOneConfig;
   const route = (peerId: string) =>
     resolveAgentRoute({ cfg, channel: "email", accountId: "inbox", peer: { kind: "direct", id: peerId } });
 

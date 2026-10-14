@@ -13,7 +13,7 @@ Nothing here is legal advice. A licence appears on this page only where a file i
 | Shipped skills, skill data and template packs | `runtime/assets/skills/`, `runtime/assets/skill-data/`, `runtime/assets/templates/packs/` | None | No `LICENSE` file and no `license` key in any skill or template front matter. The one exception is the vendored `prose` skill listed below |
 | Web UI | `ui/` | None | `ui/package.json` carries no `license` field and is marked `"private": true` |
 | Flowdown library | `flowdown/` | None | `flowdown/runtime/js/package.json` carries no `license` field and is marked `"private": true` |
-| Document service | `services/easy-docs/` | None | `services/easy-docs/package.json` carries no `license` field |
+| Document service | `services/player-one-docs/` | None | `services/player-one-docs/package.json` carries no `license` field |
 | OAuth relay | `services/relay/` | None | `services/relay/package.json` carries no `license` field |
 | Search indexer | `services/search-indexer/` | None | `services/search-indexer/package.json` carries no `license` field |
 | Vault | `services/vault/` | None | Go module, and `services/vault/go.mod` declares no licence |
@@ -23,7 +23,7 @@ Nothing here is legal advice. A licence appears on this page only where a file i
 
 The repository root carries `LICENSE`, the MIT licence for Player One itself (copyright 2026 Player One), and `NOTICE`, which names the projects Player One is derived from or built on and where their notices live. There is no `THIRD-PARTY-LICENSES` file. The other tracked licence files are `runtime/LICENSE`, `runtime/extensions/open-prose/skills/prose/LICENSE` and `ui/src/lib/pipecat-ws/LICENSE`.
 
-Two files in the pinned tree state different things and are best read together. `runtime/package.json` declares `"license": "MIT"` for the package that contains the fork and the platform's changes to it. The licence section of `runtime/README.md` states that the upstream project is MIT-licensed, that its licence and copyright notice are preserved in `runtime/LICENSE`, and that modifications made for the Easy platform are proprietary and not published under an open-source licence.
+Two files in the pinned tree state different things and are best read together. `runtime/package.json` declares `"license": "MIT"` for the package that contains the fork and the platform's changes to it. The licence section of `runtime/README.md` states that the upstream project is MIT-licensed, that its licence and copyright notice are preserved in `runtime/LICENSE`, and that modifications made for the Player One platform are proprietary and not published under an open-source licence.
 
 ## The upstream licence and what it requires
 
@@ -102,4 +102,4 @@ Open an issue on the repository. No file in the tree names another route for lic
 
 ## Trademarks
 
-The Player One name, logo and wordmark are trademarks of Player One, and the MIT licence does not grant them. The repository root's `TRADEMARKS.md` says what may be done without asking (truthful compatibility claims, unmodified redistribution, services described as such, writing and community events) and what needs written permission, chiefly shipping a modified build under the Easy name.
+The Player One name, logo and wordmark are trademarks of Player One, and the MIT licence does not grant them. The repository root's `TRADEMARKS.md` says what may be done without asking (truthful compatibility claims, unmodified redistribution, services described as such, writing and community events) and what needs written permission, chiefly shipping a modified build under the Player One name.

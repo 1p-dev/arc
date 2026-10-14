@@ -7,7 +7,7 @@ const dotenvState = vi.hoisted(() => {
   return {
     state,
     loadDotEnv: vi.fn(() => {
-      state.profileAtDotenvLoad = process.env.EASY_PROFILE;
+      state.profileAtDotenvLoad = process.env.PLAYER_ONE_PROFILE;
     }),
   };
 });
@@ -25,7 +25,7 @@ vi.mock("../infra/runtime-guard.js", () => ({
 }));
 
 vi.mock("../infra/path-env.js", () => ({
-  ensureEasyCliOnPath: vi.fn(),
+  ensurePlayerOneCliOnPath: vi.fn(),
 }));
 
 vi.mock("./route.js", () => ({
@@ -39,41 +39,41 @@ vi.mock("./windows-argv.js", () => ({
 import { runCli } from "./run-main.js";
 
 describe("runCli profile env bootstrap", () => {
-  const originalProfile = process.env.EASY_PROFILE;
-  const originalStateDir = process.env.EASY_STATE_DIR;
-  const originalConfigPath = process.env.EASY_CONFIG_PATH;
+  const originalProfile = process.env.PLAYER_ONE_PROFILE;
+  const originalStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  const originalConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
 
   beforeEach(() => {
-    delete process.env.EASY_PROFILE;
-    delete process.env.EASY_STATE_DIR;
-    delete process.env.EASY_CONFIG_PATH;
+    delete process.env.PLAYER_ONE_PROFILE;
+    delete process.env.PLAYER_ONE_STATE_DIR;
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
     dotenvState.state.profileAtDotenvLoad = undefined;
     dotenvState.loadDotEnv.mockClear();
   });
 
   afterEach(() => {
     if (originalProfile === undefined) {
-      delete process.env.EASY_PROFILE;
+      delete process.env.PLAYER_ONE_PROFILE;
     } else {
-      process.env.EASY_PROFILE = originalProfile;
+      process.env.PLAYER_ONE_PROFILE = originalProfile;
     }
     if (originalStateDir === undefined) {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
-      process.env.EASY_STATE_DIR = originalStateDir;
+      process.env.PLAYER_ONE_STATE_DIR = originalStateDir;
     }
     if (originalConfigPath === undefined) {
-      delete process.env.EASY_CONFIG_PATH;
+      delete process.env.PLAYER_ONE_CONFIG_PATH;
     } else {
-      process.env.EASY_CONFIG_PATH = originalConfigPath;
+      process.env.PLAYER_ONE_CONFIG_PATH = originalConfigPath;
     }
   });
 
   it("applies --profile before dotenv loading", async () => {
-    await runCli(["node", "openclaw", "--profile", "rawdog", "status"]);
+    await runCli(["node", "1p", "--profile", "rawdog", "status"]);
 
     expect(dotenvState.loadDotEnv).toHaveBeenCalledOnce();
     expect(dotenvState.state.profileAtDotenvLoad).toBe("rawdog");
-    expect(process.env.EASY_PROFILE).toBe("rawdog");
+    expect(process.env.PLAYER_ONE_PROFILE).toBe("rawdog");
   });
 });

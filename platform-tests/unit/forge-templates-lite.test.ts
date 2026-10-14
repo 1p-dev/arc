@@ -12,7 +12,7 @@
  *
  * Uses AGENCY_BUNDLED_TEMPLATES_DIR to point the registry at a synthetic
  * index in a temp dir. Ids are prefixed "zz-lite-" so hits are ours even if
- * the machine running the tests has real user templates in ~/.openclaw.
+ * the machine running the tests has real user templates in ~/.player-one.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -297,14 +297,14 @@ describe("listTemplatesLite torn-read resilience", () => {
 describe("lite user-pack scan (avatar-free, knowledge paths only)", () => {
   it("surfaces a user pack with knowledgePaths but does not require reading avatar/knowledge content", async () => {
     await writeIndex([indexEntry({})]);
-    // Build a user pack on disk under a temp HOME so ~/.openclaw/agent-templates resolves to it.
+    // Build a user pack on disk under a temp HOME so ~/.1p/agent-templates resolves to it.
     const home = await fs.mkdtemp(path.join(os.tmpdir(), "lite-home-"));
     const prevHome = process.env.HOME;
     const prevUserProfile = process.env.USERPROFILE;
     process.env.HOME = home;
     process.env.USERPROFILE = home;
     try {
-      const packDir = path.join(home, ".openclaw", "agent-templates", "packs", "zz-user-pack");
+      const packDir = path.join(home, ".1p", "agent-templates", "packs", "zz-user-pack");
       await fs.mkdir(path.join(packDir, "KNOWLEDGE"), { recursive: true });
       await fs.writeFile(
         path.join(packDir, "template.yaml"),

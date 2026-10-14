@@ -125,7 +125,7 @@ describe("applyConfiguredContextWindows", () => {
 describe("the same model id on two providers (#589)", () => {
   const SMALL = { provider: "provider-small", window: 128_000 };
   const LARGE = { provider: "provider-large", window: 1_050_000 };
-  const ID = "easy-test-shared-model";
+  const ID = "player-one-test-shared-model";
 
   const resolveFor = (provider: string | undefined) =>
     resolveContextTokensForModel({ provider, model: ID, allowAsyncLoad: false });
@@ -295,9 +295,9 @@ describe("resolveContextTokensForModel", () => {
 
   it("does not widen an id the catalogue does not know when context1m is set", () => {
     const result = resolveContextTokensForModel({
-      cfg: { agents: { defaults: { models: { "anthropic/easy-unlisted-model": { params: { context1m: true } } } } } },
+      cfg: { agents: { defaults: { models: { "anthropic/player-one-unlisted-model": { params: { context1m: true } } } } } },
       provider: "anthropic",
-      model: "easy-unlisted-model",
+      model: "player-one-unlisted-model",
       fallbackContextTokens: 200_000,
       allowAsyncLoad: false,
     });

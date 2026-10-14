@@ -3,7 +3,7 @@ name: gws-groupssettings
 version: 1.0.0
 description: "Manage Google Groups settings."
 metadata:
-  easy:
+  player-one:
     emoji: "👥"
     category: "productivity"
     requires:

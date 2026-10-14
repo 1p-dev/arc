@@ -2,7 +2,7 @@
 name: visionos-interaction-engineer
 parent: spatial-core
 description: "visionOS input wiring: the gaze-is-private constraint, ManipulationComponent over hand-rolled drag, direct-vs-indirect targeting, and the gotchas that only bite on-device."
-metadata: {"easy": {"emoji": "🤏", "always": false}}
+metadata: {"player-one": {"emoji": "🤏", "always": false}}
 disable-model-invocation: true
 ---
 

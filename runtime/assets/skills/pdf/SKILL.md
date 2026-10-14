@@ -4,7 +4,7 @@ description: "Router for any PDF task: read or analyse a PDF, create a polished 
 tier: deferred
 tags: [router, pdf, document, create, edit, read, ocr, forms, validate, design]
 metadata:
-  easy:
+  player-one:
     emoji: "📄"
 disable-model-invocation: true
 ---

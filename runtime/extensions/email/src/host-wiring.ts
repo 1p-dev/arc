@@ -1,6 +1,6 @@
 // Host-wiring runtime.
 //
-// The Easy channel plugin SDK (easy/plugin-sdk/core,
+// The Player One channel plugin SDK (player-one/plugin-sdk/core,
 // channel-contract, channel-config-helpers, etc.) expects a `ChannelPlugin`
 // object with ~30 adapter slots (setup, pairing, threading, security,
 // outbound, directory, gateway methods, doctor, agent prompt, ...). The host
@@ -24,13 +24,13 @@
 import { createHash } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { writeJsonFileAtomically } from "easy/plugin-sdk/json-store";
-import { claimedPeerId, unverifiedPeerId } from "easy/plugin-sdk/routing";
+import { writeJsonFileAtomically } from "player-one/plugin-sdk/json-store";
+import { claimedPeerId, unverifiedPeerId } from "player-one/plugin-sdk/routing";
 import {
   normalizePluginHttpPath,
   registerPluginHttpRoute,
   type PluginHttpRouteOutcome,
-} from "easy/plugin-sdk/webhook-ingress";
+} from "player-one/plugin-sdk/webhook-ingress";
 import { normaliseAddress, resolveAccount, resolveDefaultAccountId } from "./accounts.js";
 import { createConnectionAccessTokenProvider } from "./auth/access-token.js";
 import { dispatchAcceptedEmail } from "./dispatch.js";

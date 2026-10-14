@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isChannelConfigured } from "./channel-configured.js";
-import type { EasyConfig } from "./config.js";
+import type { PlayerOneConfig } from "./config.js";
 
 /**
  * WhatsApp is "configured" when a linked device left creds on disk, even with nothing in
@@ -17,7 +17,7 @@ describe("isChannelConfigured(whatsapp) credential presence", () => {
   let oauthDir: string;
   let previousOAuthDir: string | undefined;
 
-  const emptyConfig = {} as EasyConfig;
+  const emptyConfig = {} as PlayerOneConfig;
 
   function writeCreds(dir: string, contents = '{"me":{"id":"1"}}'): void {
     mkdirSync(dir, { recursive: true });
@@ -26,15 +26,15 @@ describe("isChannelConfigured(whatsapp) credential presence", () => {
 
   beforeEach(() => {
     oauthDir = mkdtempSync(path.join(tmpdir(), "wa-auth-"));
-    previousOAuthDir = process.env.EASY_OAUTH_DIR;
-    process.env.EASY_OAUTH_DIR = oauthDir;
+    previousOAuthDir = process.env.PLAYER_ONE_OAUTH_DIR;
+    process.env.PLAYER_ONE_OAUTH_DIR = oauthDir;
   });
 
   afterEach(() => {
     if (previousOAuthDir === undefined) {
-      delete process.env.EASY_OAUTH_DIR;
+      delete process.env.PLAYER_ONE_OAUTH_DIR;
     } else {
-      process.env.EASY_OAUTH_DIR = previousOAuthDir;
+      process.env.PLAYER_ONE_OAUTH_DIR = previousOAuthDir;
     }
     rmSync(oauthDir, { recursive: true, force: true });
   });
@@ -63,7 +63,7 @@ describe("isChannelConfigured(whatsapp) credential presence", () => {
     writeCreds(custom);
     const cfg = {
       channels: { whatsapp: { accounts: { work: { authDir: custom } } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(isChannelConfigured(cfg, "whatsapp")).toBe(true);
   });
 
@@ -76,7 +76,7 @@ describe("isChannelConfigured(whatsapp) credential presence", () => {
   it("still falls back to meaningful config when no credentials exist", () => {
     const cfg = {
       channels: { whatsapp: { enabled: true, defaultTo: "1234" } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(isChannelConfigured(cfg, "whatsapp")).toBe(true);
   });
 });

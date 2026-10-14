@@ -1,2 +1,2 @@
-export { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
-export type { EasyPluginApi } from "easy/plugin-sdk/core";
+export { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
+export type { PlayerOnePluginApi } from "player-one/plugin-sdk/core";

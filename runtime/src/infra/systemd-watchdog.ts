@@ -88,7 +88,7 @@ export type SystemdWatchdogHandle = {
   stop: () => void;
 };
 
-const WATCHDOG_SINGLETON = Symbol.for("easy.systemdWatchdog");
+const WATCHDOG_SINGLETON = Symbol.for("player-one.systemdWatchdog");
 
 export type StartSystemdWatchdogOptions = {
   env?: NodeJS.ProcessEnv;
@@ -184,7 +184,7 @@ export function startSystemdWatchdog(opts: StartSystemdWatchdogOptions = {}): Sy
 }
 
 /**
- * Deliberate unhappy-path drill (#468): `EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS=<n>`
+ * Deliberate unhappy-path drill (#468): `PLAYER_ONE_WATCHDOG_DRILL_BLOCK_AFTER_MS=<n>`
  * blocks the event loop forever n ms after arming, so an operator can watch
  * systemd kill and restart the runtime and the post-restart notice appear.
  * Only honoured when the watchdog is armed (NOTIFY_SOCKET + WATCHDOG_USEC),
@@ -196,7 +196,7 @@ export function scheduleWatchdogDrillIfRequested(
   armed: boolean = false,
   logger: Pick<typeof log, "warn" | "error"> = log,
 ): boolean {
-  const raw = env.EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS?.trim();
+  const raw = env.PLAYER_ONE_WATCHDOG_DRILL_BLOCK_AFTER_MS?.trim();
   if (!raw) {
     return false;
   }
@@ -206,13 +206,13 @@ export function scheduleWatchdogDrillIfRequested(
   }
   if (!armed) {
     logger.warn(
-      "EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS is set but the watchdog is not armed (no NOTIFY_SOCKET/WATCHDOG_USEC); ignoring the drill",
+      "PLAYER_ONE_WATCHDOG_DRILL_BLOCK_AFTER_MS is set but the watchdog is not armed (no NOTIFY_SOCKET/WATCHDOG_USEC); ignoring the drill",
     );
     return false;
   }
   setTimeout(() => {
     logger.error(
-      `WATCHDOG DRILL: blocking the event loop forever now (EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS=${afterMs}); systemd should kill and restart this gateway`,
+      `WATCHDOG DRILL: blocking the event loop forever now (PLAYER_ONE_WATCHDOG_DRILL_BLOCK_AFTER_MS=${afterMs}); systemd should kill and restart this gateway`,
     );
     // Synchronous spin: no awaits, no yields. This is the #464 shape on purpose.
     for (;;) {
@@ -234,7 +234,7 @@ export function scheduleWatchdogDrillIfRequested(
  * consumes it on the next boot and turns it into an ERROR journal line plus a
  * durable operator card (see gateway/watchdog-restart-notices.ts).
  */
-export const WATCHDOG_RESTART_MARKER_ENV = "EASY_WATCHDOG_RESTART_MARKER";
+export const WATCHDOG_RESTART_MARKER_ENV = "PLAYER_ONE_WATCHDOG_RESTART_MARKER";
 
 export type WatchdogRestartMarker = {
   /** ISO timestamp the hook wrote, i.e. when systemd finished killing the wedged process. */

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import { resolveSecretRefString } from "../secrets/resolve.js";
@@ -12,7 +12,7 @@ import {
   createExitThrowingRuntime,
   createWizardPrompter,
   readAuthProfilesForAgent,
-  requireEasyCodingAgentDir,
+  requirePlayerOneCodingAgentDir,
   setupAuthTestEnv,
 } from "./test-wizard-helpers.js";
 
@@ -20,14 +20,14 @@ import {
 // system default now resolves the one canonical HOME-relative store
 // (src/agents/auth-profiles/paths.ts). Opt out at module scope -- the decision
 // is memoised on the first resolveAuthStorePath call.
-const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 afterAll(() => {
   if (previousSingleStore === undefined) {
-    delete process.env.EASY_AUTH_SINGLE_STORE;
+    delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
   } else {
-    process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = previousSingleStore;
   }
 });
 
@@ -50,7 +50,7 @@ async function resolveStoredApiKey(profile: StoredProfile | undefined) {
   }
   const integrationId = `provider:${(profile.provider ?? "").trim().toLowerCase()}`;
   return await resolveSecretRefString(ref, {
-    config: {} as EasyConfig,
+    config: {} as PlayerOneConfig,
     env: process.env,
     vaultResolver: createVaultSecretRefResolver({
       principalType: "integration",
@@ -71,14 +71,14 @@ function createPrompter(overrides: Partial<WizardPrompter>): WizardPrompter {
 
 describe("applyAuthChoice (moonshot)", () => {
   const lifecycle = createAuthTestLifecycle([
-    "EASY_STATE_DIR",
-    "EASY_AGENT_DIR",
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_AGENT_DIR",
     "PI_CODING_AGENT_DIR",
     "MOONSHOT_API_KEY",
   ]);
 
   async function setupTempState() {
-    const env = await setupAuthTestEnv("openclaw-auth-");
+    const env = await setupAuthTestEnv("player-one-auth-");
     lifecycle.setStateDir(env.stateDir);
     delete process.env.MOONSHOT_API_KEY;
   }
@@ -86,7 +86,7 @@ describe("applyAuthChoice (moonshot)", () => {
   async function readAuthProfiles() {
     return await readAuthProfilesForAgent<{
       profiles?: Record<string, StoredProfile>;
-    }>(requireEasyCodingAgentDir());
+    }>(requirePlayerOneCodingAgentDir());
   }
 
   async function runMoonshotCnFlow(params: { config: Record<string, unknown>; setDefaultModel: boolean }) {

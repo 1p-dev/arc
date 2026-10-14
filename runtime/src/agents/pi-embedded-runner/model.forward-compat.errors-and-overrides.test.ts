@@ -6,7 +6,7 @@ vi.mock("../pi-model-discovery.js", () => ({
   discoverModels: vi.fn(() => ({ find: vi.fn(() => null) })),
 }));
 
-// Built-in-model suppression POLICY lives out of tree (the agency-agent
+// Built-in-model suppression POLICY lives out of tree (the player-one
 // plugin's removed-models.ts owns which ids are withdrawn; nothing in this
 // repo registers a suppressBuiltInModel hook any more). These suites test the
 // in-tree MECHANISM, so the hook is mocked with per-test synthetic rules --
@@ -20,7 +20,7 @@ vi.mock("../model-suppression.js", () => ({
     suppressionRules.get(`${params.provider}/${params.id}`),
 }));
 
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { discoverModels, type DiscoveredModelRegistry } from "../pi-model-discovery.js";
 import {
   expectResolvedForwardCompatFallbackResult,
@@ -55,7 +55,7 @@ function createRuntimeHooks() {
   });
 }
 
-function resolveModelForTest(provider: string, modelId: string, agentDir?: string, cfg?: EasyConfig) {
+function resolveModelForTest(provider: string, modelId: string, agentDir?: string, cfg?: PlayerOneConfig) {
   return resolveModel(provider, modelId, agentDir, cfg, {
     // The mocked discoverModels returns the registry object synchronously.
     modelRegistry: discoverModels(
@@ -116,7 +116,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const result = resolveModelForTest("openai", "gpt-5.3-codex-spark", "/tmp/agent", cfg);
 
@@ -137,7 +137,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
   });
 
   it("uses codex fallback even when openai-codex provider is configured", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       models: {
         providers: {
           "openai-codex": {
@@ -145,7 +145,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     expectResolvedForwardCompatFallbackResult({
       result: resolveModelForTest("openai-codex", "gpt-5.4", "/tmp/agent", cfg),
@@ -160,7 +160,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
   it("uses codex fallback when inline model omits api (#39682)", () => {
     mockOpenAICodexTemplateModel();
 
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       models: {
         providers: {
           "openai-codex": {
@@ -170,7 +170,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const result = resolveModelForTest("openai-codex", "gpt-5.4", "/tmp/agent", cfg);
     expect(result.error).toBeUndefined();
@@ -186,7 +186,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
   it("normalizes openai-codex gpt-5.4 overrides away from /v1/responses", () => {
     mockOpenAICodexTemplateModel();
 
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       models: {
         providers: {
           "openai-codex": {
@@ -195,7 +195,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     expectResolvedForwardCompatFallbackResult({
       result: resolveModelForTest("openai-codex", "gpt-5.4", "/tmp/agent", cfg),
@@ -211,7 +211,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
   it("does not rewrite openai baseUrl when openai-codex api stays non-codex", () => {
     mockOpenAICodexTemplateModel();
 
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       models: {
         providers: {
           "openai-codex": {
@@ -220,7 +220,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     expectResolvedForwardCompatFallbackResult({
       result: resolveModelForTest("openai-codex", "gpt-5.4", "/tmp/agent", cfg),
@@ -283,7 +283,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const result = resolveModelForTest("anthropic", "claude-sonnet-4-5", "/tmp/agent", cfg);
     expect(result.error).toBeUndefined();
@@ -316,7 +316,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const result = resolveModelForTest("anthropic", "claude-sonnet-4-5", "/tmp/agent", cfg);
     expect(result.error).toBeUndefined();
@@ -355,7 +355,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const result = resolveModelForTest("kimi", "kimi-code", "/tmp/agent", cfg);
     expect(result.error).toBeUndefined();

@@ -28,7 +28,7 @@ export async function createChildAdapter(params: {
   const stdinMode = params.stdinMode ?? (params.input !== undefined ? "pipe-closed" : "inherit");
 
   // Every POSIX run needs its own process group. Service managers still retain
-  // cgroup/job ownership, while the private group lets Easy terminate one run
+  // cgroup/job ownership, while the private group lets Player One terminate one run
   // without either orphaning its descendants or signalling the runtime group.
   const useDetached = process.platform !== "win32";
 

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AgentModelListConfig } from "../config/types.js";
 
 export function resolvePrimaryModel(model?: AgentModelListConfig | string): string | undefined {
@@ -11,8 +11,8 @@ export function resolvePrimaryModel(model?: AgentModelListConfig | string): stri
   return undefined;
 }
 
-export function applyAgentDefaultPrimaryModel(params: { cfg: EasyConfig; model: string; legacyModels?: Set<string> }): {
-  next: EasyConfig;
+export function applyAgentDefaultPrimaryModel(params: { cfg: PlayerOneConfig; model: string; legacyModels?: Set<string> }): {
+  next: PlayerOneConfig;
   changed: boolean;
 } {
   const current = resolvePrimaryModel(params.cfg.agents?.defaults?.model)?.trim();
@@ -42,7 +42,7 @@ export function applyAgentDefaultPrimaryModel(params: { cfg: EasyConfig; model: 
   };
 }
 
-export function applyPrimaryModel(cfg: EasyConfig, model: string): EasyConfig {
+export function applyPrimaryModel(cfg: PlayerOneConfig, model: string): PlayerOneConfig {
   const defaults = cfg.agents?.defaults;
   const existingModel = defaults?.model;
   const existingModels = defaults?.models;

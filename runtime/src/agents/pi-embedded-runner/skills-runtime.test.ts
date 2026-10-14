@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type EasyConfig } from "../../config/config.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneConfig } from "../../config/config.js";
 import * as skillsModule from "../skills.js";
 import type { SkillSnapshot } from "../skills.js";
 
@@ -15,7 +15,7 @@ describe("resolveEmbeddedRunSkillEntries", () => {
   });
 
   it("loads skill entries with config when no resolved snapshot skills exist", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         entries: {
           diffs: { enabled: true },
@@ -38,7 +38,7 @@ describe("resolveEmbeddedRunSkillEntries", () => {
   });
 
   it("prefers the active runtime snapshot when caller config still contains SecretRefs", () => {
-    const sourceConfig: EasyConfig = {
+    const sourceConfig: PlayerOneConfig = {
       skills: {
         entries: {
           diffs: {
@@ -51,7 +51,7 @@ describe("resolveEmbeddedRunSkillEntries", () => {
         },
       },
     };
-    const runtimeConfig: EasyConfig = {
+    const runtimeConfig: PlayerOneConfig = {
       skills: {
         entries: {
           diffs: {

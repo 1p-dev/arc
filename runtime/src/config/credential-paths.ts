@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { easyConfigHomeUnder } from "../canon/paths.js";
+import { playerOneConfigHomeUnder } from "../canon/paths.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { resolveOAuthDir, resolveStateDir } from "./paths.js";
 
@@ -11,7 +11,7 @@ export type CredentialLayout = {
   oauthDir: string;
   /**
    * Historical home root used by legacy user-prompt credentials. Follows
-   * EASY_HOME when the run is scoped, like every other path here (#553):
+   * PLAYER_ONE_HOME when the run is scoped, like every other path here (#553):
    * a scoped run reads and writes inside its scope, so it will not find
    * pre-migration credentials sitting in the real home. That is what scoped
    * means, and it is deliberate -- do not restore a direct `env.HOME` read
@@ -55,7 +55,7 @@ export function resolveCredentialLayout(
   const env = params.env ?? process.env;
   const stateDir = path.resolve(params.stateDir ?? resolveStateDir(env));
   // The shared resolver, not a direct `env.HOME` read: it is the only place
-  // EASY_HOME is given precedence, and reading HOME here made the legacy
+  // PLAYER_ONE_HOME is given precedence, and reading HOME here made the legacy
   // credentials dir the one path in this layout a scoped run could not move
   // (#553). `allCredentialDirs` is a MUTATION list -- `security audit --fix`
   // chmods every entry -- so a run scoped to a scratch home reached into the
@@ -63,7 +63,7 @@ export function resolveCredentialLayout(
   const legacyHomeDir = path.resolve(params.legacyHomeDir ?? resolveRequiredHomeDir(env, os.homedir));
   const stateCredentialsDir = path.join(stateDir, "credentials");
   const oauthDir = path.resolve(resolveOAuthDir(env, stateDir));
-  const legacyHomeCredentialsDir = path.join(easyConfigHomeUnder(legacyHomeDir, env), "credentials");
+  const legacyHomeCredentialsDir = path.join(playerOneConfigHomeUnder(legacyHomeDir, env), "credentials");
 
   return {
     stateCredentialsDir,

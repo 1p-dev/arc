@@ -12,7 +12,7 @@ import {
   type JudgementState,
 } from "../canon/judgement-contract.js";
 import { curatedDispatchModelId, curatedJudgementChain } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
 import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
 
@@ -70,7 +70,7 @@ export type JudgementAccount =
  */
 export function judgementAccountFor(
   provider: string,
-  params: { cfg?: EasyConfig; agentDir?: string },
+  params: { cfg?: PlayerOneConfig; agentDir?: string },
 ): JudgementAccount {
   let store: ReturnType<typeof ensureAuthProfileStore>;
   try {
@@ -111,7 +111,7 @@ export interface JudgeServiceDeps {
   dispatchModelId?: (provider: string, model: string) => string;
 }
 
-function productionDeps(params: { cfg?: EasyConfig; agentDir?: string }): JudgeServiceDeps {
+function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: string }): JudgeServiceDeps {
   const readStore = (provider: string) => {
     try {
       return getProvider(provider);
@@ -173,7 +173,7 @@ function usableTargets(deps: JudgeServiceDeps): JudgementTarget[] {
  * The refusal when nothing can answer: which provider is blocked and why,
  * past "not connected", and the operator's choice when it names one.
  */
-function notUsableMessage(params: { cfg?: EasyConfig }, deps: JudgeServiceDeps): string {
+function notUsableMessage(params: { cfg?: PlayerOneConfig }, deps: JudgeServiceDeps): string {
   const reasons = deps
     .chain()
     .map(splitRef)
@@ -207,7 +207,7 @@ function splitRef(ref: string): JudgementTarget {
  * serve or has no adapter falls to the chain, as if nothing were chosen.
  */
 export function resolveJudgementTarget(
-  params: { cfg?: EasyConfig; agentDir?: string; model?: string },
+  params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string },
   deps: JudgeServiceDeps = productionDeps(params),
 ): JudgementTarget | null {
   const usable = usableTargets(deps);
@@ -240,7 +240,7 @@ export async function judge(
     questions: JudgementQuestions;
     /** `provider/model` or a bare model id. Omit to take the catalogue's lead. */
     model?: string;
-    cfg?: EasyConfig;
+    cfg?: PlayerOneConfig;
     agentDir?: string;
     deadlineMs?: number;
     signal?: AbortSignal;

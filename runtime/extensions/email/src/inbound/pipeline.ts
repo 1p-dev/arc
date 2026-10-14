@@ -11,7 +11,7 @@
 // - Filter and security rejects ALSO emit operator alerts for visibility
 //   but never silently drop (SPEC decision 5: no silent drops).
 // - Accepted messages return a ready-to-dispatch envelope with a sender peer
-//   so the channel layer can hand them into openclaw's existing
+//   so the channel layer can hand them into Player One's existing
 //   debounce + route-resolution + queue pipeline.
 
 import { logDomain } from "../log-address.js";

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { MEDIA_MAX_BYTES, saveMediaBuffer } from "../../media/store.js";
 import type { GeneratedMediaDestination } from "../../sessions/generated-media-destination.js";
 import { importInboundMediaAttachments, resolveInboundMediaCopyMaxBytes } from "./inbound-media-attachments.js";
@@ -23,7 +23,7 @@ describe("importInboundMediaAttachments", () => {
     workspaceDir = path.join(root, "workspace");
     await fs.mkdir(inboundDir, { recursive: true });
     await fs.mkdir(workspaceDir, { recursive: true });
-    vi.stubEnv("EASY_STATE_DIR", stateDir);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
     destination = {
       workspaceDir,
       workspaceId: "ws-main",
@@ -40,7 +40,7 @@ describe("importInboundMediaAttachments", () => {
   const run = (ctx: Record<string, unknown>, resolved: GeneratedMediaDestination | null = destination) =>
     importInboundMediaAttachments({
       ctx,
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       agentId: "main",
       sessionKey: "agent:main:telegram:direct:1",
       workspaceDir,

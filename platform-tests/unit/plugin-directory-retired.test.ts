@@ -56,7 +56,7 @@ const OPERATIVE_FILES = [
 
 /**
  * A `plugin/` that is a path into the retired directory, and not `plugin-sdk`,
- * `plugins`, `openclaw.plugin.json` or a hyphenated npm package name.
+ * `plugins`, `1p.plugin.json` or a hyphenated npm package name.
  */
 const RETIRED_PATH = /(?<![\w-])plugin\/(?!sdk\b)/u;
 
@@ -112,11 +112,11 @@ describe("the plugin directory is retired", () => {
       }
     }
     for (const nearMiss of [
-      'import { x } from "easy/plugin-sdk/state-paths";',
-      "runtime/src/plugin-sdk/budgets/easy-filesystem-migrations.json",
-      "ENV EASY_BUNDLED_PLUGINS_DIR=/app/dist/extensions",
+      'import { x } from "player-one/plugin-sdk/state-paths";',
+      "runtime/src/plugin-sdk/budgets/player-one-filesystem-migrations.json",
+      "ENV PLAYER_ONE_BUNDLED_PLUGINS_DIR=/app/dist/extensions",
       'name: "@vitejs/plugin-react-swc"',
-      "cat > \"$dir_plugin/openclaw.plugin.json\"",
+      "cat > \"$dir_plugin/1p.plugin.json\"",
     ]) {
       expect(RETIRED_PATH.test(nearMiss), nearMiss).toBe(false);
     }
@@ -156,6 +156,6 @@ describe("the plugin directory is retired", () => {
     const bootstrap = read("runtime/src/config/container-bootstrap.ts");
     expect(bootstrap).toMatch(/RETIRED_PLUGIN_IDS/u);
     expect(bootstrap).toContain("removed retired plugin allow entry");
-    expect(read("ops/deploy/easy.json")).toContain("/app/team-orchestration");
+    expect(read("ops/deploy/1p.json")).toContain("/app/team-orchestration");
   });
 });

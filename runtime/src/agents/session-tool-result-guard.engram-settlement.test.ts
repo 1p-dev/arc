@@ -18,7 +18,7 @@ describe("Engram completion result persistence", () => {
     const completionText = JSON.stringify({
       result: { status: "completed", message: "pending work cleared" },
     });
-    const sessionDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-engram-settlement-"));
+    const sessionDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-engram-settlement-"));
     let sessionFile: string | undefined;
     const settlePersistedSleepCompletion = vi.fn(async () => {
       expect(sessionFile).toBeTruthy();

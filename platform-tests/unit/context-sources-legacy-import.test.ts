@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { importLegacyFoldSourcesOnce } from "../../runtime/src/plugin-sdk/context-sources.js";
 import {
   cleanupDeletedAgentLegacyContextDefaults,
@@ -13,27 +13,27 @@ import {
   listSources,
   repairOrphanedLegacyContextSourceImports,
 } from "../../runtime/src/context-sources/service.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   DEFAULT_PROJECT_ID,
   createProject,
   deleteLinksForEntity,
   linkEntity,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 
 let directory: string;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "context-sources-import-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -168,7 +168,7 @@ describe("legacy context source import", () => {
       removedProjectSourceCount: 0,
     });
 
-    // easy.db's import marker is authoritative. Reopening the legacy plugin DB
+    // 1p.db's import marker is authoritative. Reopening the legacy plugin DB
     // after deleting the new source must not resurrect old defaults.
     deleteSource("fold:legacy");
     deleteSource("fold:orphaned");

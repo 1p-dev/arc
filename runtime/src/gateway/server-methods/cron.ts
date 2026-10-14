@@ -113,7 +113,7 @@ function resolveCronCreatedByFromClient(client: GatewayClient | null | undefined
  * (`server/ws-connection/message-handler.ts`).
  *
  * Every other identity-less connection -- the `cli` client behind
- * `easy gateway call`, any backend client holding only the shared token -- gets
+ * `1p gateway call`, any backend client holding only the shared token -- gets
  * its wire `createdBy` refused. Before this check the gate was
  * `if (clientIdentity)`, so those callers had their wire value stored unchecked
  * and the elevation ladder later resolved `allowFrom` against an identity the
@@ -389,7 +389,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     // copied them into an `agentTurn` payload, and a patch with no payload has
     // nothing to copy them into -- so `{ patch: { model: "x" } }` reached the
     // store as `{}` and the caller was told the update succeeded (0.3.194
-    // shakedown, N3). `easy cron edit <id>` with no flags landed here too.
+    // shakedown, N3). `1p cron edit <id>` with no flags landed here too.
     if (!Object.keys(patch as Record<string, unknown>).length) {
       respond(
         false,

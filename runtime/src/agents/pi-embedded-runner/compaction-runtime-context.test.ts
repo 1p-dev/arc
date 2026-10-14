@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
 
 describe("buildEmbeddedCompactionRuntimeContext", () => {
@@ -16,7 +16,7 @@ describe("buildEmbeddedCompactionRuntimeContext", () => {
         authProfileId: "openai:p1",
         workspaceDir: "/tmp/workspace",
         agentDir: "/tmp/agent",
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         senderIsOwner: true,
         senderId: "user-123",
         provider: "openai-codex",

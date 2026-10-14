@@ -8,7 +8,7 @@
  * those is invisible until a search stops finding something.
  *
  * The job- and workspace-store readers are doubled at the REAL runtime modules,
- * not at their `easy/plugin-sdk/*` seams, so the same doubles bite after
+ * not at their `player-one/plugin-sdk/*` seams, so the same doubles bite after
  * `search-documents.ts` moves and imports them directly.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";

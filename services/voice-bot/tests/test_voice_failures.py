@@ -36,7 +36,7 @@ def make_config(
             auth_secret=None,
         ),
         chat=ChatConfig(
-            target="easy",
+            target="player_one",
             api_base_url="http://gateway.test/v1",
             api_key=None,
             default_model="test-model",

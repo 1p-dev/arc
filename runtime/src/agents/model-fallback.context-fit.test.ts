@@ -44,7 +44,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     MODEL_CONTEXT_TOKEN_CACHE.delete(`provider-b/shared-model`);
     MODEL_CONTEXT_TOKEN_CACHE.delete("custom/foo");
     MODEL_CONTEXT_TOKEN_CACHE.delete("anthropic/previous-large-model");
-    delete process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS;
+    delete process.env.PLAYER_ONE_FALLBACK_CANDIDATE_TIMEOUT_MS;
     setLoggerOverride(null);
     resetLogger();
   });
@@ -472,36 +472,36 @@ describe("runWithModelFallback context-window fit gate", () => {
   it("uses primed catalogue windows for runtime-only fallback candidates", async () => {
     const cfg = makeModelFallbackCfg();
     _routerInternals.primedCatalogForTests = {
-      known: new Set(["easy-test-harness/chat-32k", "easy-dev-fake/echo-64k"]),
+      known: new Set(["player-one-test-harness/chat-32k", "player-one-dev-fake/echo-64k"]),
       capabilities: new Map(),
       contextWindows: new Map([
-        ["easy-test-harness/chat-32k", 32_000],
-        ["easy-dev-fake/echo-64k", 64_000],
+        ["player-one-test-harness/chat-32k", 32_000],
+        ["player-one-dev-fake/echo-64k", 64_000],
       ]),
       firstModelByProvider: new Map(),
       signature: "runtime-only-context-windows",
     };
-    expect(getPrimedContextWindow("easy-test-harness", "chat-32k")).toBe(32_000);
+    expect(getPrimedContextWindow("player-one-test-harness", "chat-32k")).toBe(32_000);
     const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
 
     const result = await runWithModelFallback({
       cfg,
-      provider: "easy-test-harness",
+      provider: "player-one-test-harness",
       model: "chat-32k",
-      fallbacksOverride: ["easy-dev-fake/echo-64k"],
+      fallbacksOverride: ["player-one-dev-fake/echo-64k"],
       sessionInputTokens: 34_000,
       // Same-family evidence (#503) so the primed 32k window may demote the
       // primary; the subject here is the primed-window read, not the doctrine.
       getProjectedInputMeasurement: () => ({
         tokens: 34_000,
-        measuredOn: { provider: "easy-test-harness", model: "chat-32k" },
+        measuredOn: { provider: "player-one-test-harness", model: "chat-32k" },
       }),
-      activeCandidate: { provider: "easy-dev-fake", model: "echo-128k" },
+      activeCandidate: { provider: "player-one-dev-fake", model: "echo-128k" },
       run,
     });
 
-    expect(result.result).toBe("easy-dev-fake/echo-64k");
-    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual(["easy-dev-fake/echo-64k"]);
+    expect(result.result).toBe("player-one-dev-fake/echo-64k");
+    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual(["player-one-dev-fake/echo-64k"]);
   });
 
   it("dispatches a later fitting candidate before an undersized selected primary", async () => {
@@ -601,7 +601,7 @@ describe("runWithModelFallback context-window fit gate", () => {
         tokens: controller.getProjectedInputTokens(),
         measuredOn: { provider: "anthropic", model: SMALL_MODEL },
       }),
-      activeCandidate: { provider: "easy-dev-fake", model: "echo-128k" },
+      activeCandidate: { provider: "player-one-dev-fake", model: "echo-128k" },
       beforeUndersizedCandidate: (candidate) => controller.beforeUndersizedCandidate(candidate),
       run,
     });
@@ -729,7 +729,7 @@ describe("runWithModelFallback context-window fit gate", () => {
   });
 
   it("keeps compaction outside the fallback candidate timeout", async () => {
-    process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS = "5";
+    process.env.PLAYER_ONE_FALLBACK_CANDIDATE_TIMEOUT_MS = "5";
     MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 8_000);
     const cfg = makeModelFallbackCfg({
       agents: {

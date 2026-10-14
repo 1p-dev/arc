@@ -4,7 +4,7 @@ description: "The Dashboard (/dashboard): status cards, health warnings and one 
 tags: [dashboard, home, running, active, completed, failed, history, progress, bar, jobs, flows, scheduled, tasks, agents, queued, stop, status, kind, filter, automations, background, ran]
 parent: ui-assistant
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F3E0"
 disable-model-invocation: true
 ---

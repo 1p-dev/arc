@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   applyModelAllowlist,
   applyModelFallbacksFromSelection,
@@ -125,7 +125,7 @@ describe("promptDefaultModel", () => {
       return (vllm?.value ?? "") as never;
     });
     const prompter = makePrompter({ select });
-    const config = { agents: { defaults: {} } } as EasyConfig;
+    const config = { agents: { defaults: {} } } as PlayerOneConfig;
 
     const result = await promptDefaultModel({
       config,
@@ -134,7 +134,7 @@ describe("promptDefaultModel", () => {
       includeManual: false,
       includeProviderPluginSetups: true,
       ignoreAllowlist: true,
-      agentDir: "/tmp/openclaw-agent",
+      agentDir: "/tmp/player-one-agent",
       runtime: {} as never,
     });
 
@@ -171,7 +171,7 @@ describe("promptModelAllowlist", () => {
 
     const multiselect = createSelectAllMultiselect();
     const prompter = makePrompter({ multiselect });
-    const config = { agents: { defaults: {} } } as EasyConfig;
+    const config = { agents: { defaults: {} } } as PlayerOneConfig;
 
     await promptModelAllowlist({
       config,
@@ -204,7 +204,7 @@ describe("promptModelAllowlist", () => {
 
     const multiselect = createSelectAllMultiselect();
     const prompter = makePrompter({ multiselect });
-    const config = { agents: { defaults: {} } } as EasyConfig;
+    const config = { agents: { defaults: {} } } as PlayerOneConfig;
 
     await promptModelAllowlist({
       config,
@@ -228,7 +228,7 @@ describe("router model filtering", () => {
     const multiselect = createSelectAllMultiselect();
     const defaultPrompter = makePrompter({ select });
     const allowlistPrompter = makePrompter({ multiselect });
-    const config = { agents: { defaults: {} } } as EasyConfig;
+    const config = { agents: { defaults: {} } } as PlayerOneConfig;
 
     await promptDefaultModel({
       config,
@@ -260,7 +260,7 @@ describe("applyModelAllowlist", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const next = applyModelAllowlist(config, ["openai/gpt-5.2"]);
     expect(next.agents?.defaults?.models).toEqual({
@@ -277,7 +277,7 @@ describe("applyModelAllowlist", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const next = applyModelAllowlist(config, []);
     expect(next.agents?.defaults?.models).toBeUndefined();
@@ -309,7 +309,7 @@ describe("applyModelFallbacksFromSelection", () => {
           model: { primary: resolvedPrimary },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const next = applyModelFallbacksFromSelection(config, [resolvedPrimary, "anthropic/claude-sonnet-4-5"]);
     expect(next.agents?.defaults?.model).toEqual({
@@ -325,7 +325,7 @@ describe("applyModelFallbacksFromSelection", () => {
           model: { primary: resolvedPrimary, fallbacks: ["openai/gpt-5.2"] },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     // Two entries so the multi-selection branch is actually reached, neither of
     // which is the resolved primary.

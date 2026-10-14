@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import type { GatewayBroadcastFn } from "../gateway/server-broadcast.js";
 import { invalidateProviderUsageSummaryCache } from "../infra/provider-usage.js";
 import { getResourceGovernorStatus, type GovernorStatus } from "../infra/resource-governor.js";
@@ -267,7 +267,7 @@ export class EngramCoordinator {
   private lastBroadcastFingerprint: string | null = null;
 
   constructor(deps: EngramCoordinatorDependencies = {}) {
-    this.db = deps.db ?? getEasyDb();
+    this.db = deps.db ?? getPlayerOneDb();
     this.now = deps.now ?? Date.now;
     this.runtimeAdapter =
       deps.getRuntimeAdapter ??

@@ -6,11 +6,11 @@
  * would let a resource be reached through a Project its owner is not in. Only a
  * standalone Workspace, and only a shared Memory Space with no owning agent,
  * are directly linkable. The project store enforces nothing here -- membership
- * rows live in easy.db, while the Workspace and Memory-Space rows live in the
+ * rows live in 1p.db, while the Workspace and Memory-Space rows live in the
  * orchestration store -- so this module is the one place that joins them.
  */
 import path from "node:path";
-import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 
 export type ProjectWorkspaceOwnership = {
   standalone: boolean;

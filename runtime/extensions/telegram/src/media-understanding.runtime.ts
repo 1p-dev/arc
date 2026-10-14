@@ -1,10 +1,10 @@
 import {
   describeImageWithModel as describeImageWithModelImpl,
   transcribeFirstAudio as transcribeFirstAudioImpl,
-} from "easy/plugin-sdk/media-runtime";
+} from "player-one/plugin-sdk/media-runtime";
 
-type DescribeImageWithModel = typeof import("easy/plugin-sdk/media-runtime").describeImageWithModel;
-type TranscribeFirstAudio = typeof import("easy/plugin-sdk/media-runtime").transcribeFirstAudio;
+type DescribeImageWithModel = typeof import("player-one/plugin-sdk/media-runtime").describeImageWithModel;
+type TranscribeFirstAudio = typeof import("player-one/plugin-sdk/media-runtime").transcribeFirstAudio;
 
 export async function describeImageWithModel(
   ...args: Parameters<DescribeImageWithModel>

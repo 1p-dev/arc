@@ -13,7 +13,7 @@ import type { CronJob, CronJobCreate } from "./types.js";
 
 // Monday 28 September 2026, midday UTC.
 const { logger, makeStorePath } = setupCronServiceSuite({
-  prefix: "easy-cron-times-",
+  prefix: "player-one-cron-times-",
   baseTimeIso: "2026-09-28T12:00:00.000Z",
 });
 

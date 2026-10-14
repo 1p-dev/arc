@@ -14,8 +14,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { easyWorkspaceDir, resolveEasyAgentDir } from "../../src/canon/paths.js";
-import { type EasyInstancePair, startEasyInstancePair } from "./easy-instance.js";
+import { playerOneWorkspaceDir, resolvePlayerOneAgentDir } from "../../src/canon/paths.js";
+import { type PlayerOneInstancePair, startPlayerOneInstancePair } from "./player-one-instance.js";
 
 const BOOT_AND_RESTART_TIMEOUT_MS = 300_000;
 
@@ -32,7 +32,7 @@ const transcriptsOf = async (agentDir: string): Promise<string[]> =>
   (await fs.readdir(path.join(agentDir, "sessions")).catch(() => [] as string[])).sort();
 
 describe("restarting one instance of a pair", () => {
-  let pair: EasyInstancePair;
+  let pair: PlayerOneInstancePair;
   let agentId: string;
   let session: CreatedSession;
   let transcriptsBefore: string[];
@@ -40,15 +40,15 @@ describe("restarting one instance of a pair", () => {
   let betaPidBefore: number | undefined;
 
   beforeAll(async () => {
-    pair = await startEasyInstancePair({ names: ["restart-alpha", "restart-beta"] });
+    pair = await startPlayerOneInstancePair({ names: ["restart-alpha", "restart-beta"] });
     const { alpha, beta } = pair;
 
     agentId = `a2a-restart-${Date.now().toString(36)}`;
-    await alpha.rpc("agents.create", { name: agentId, workspace: easyWorkspaceDir(agentId, alpha.env) });
+    await alpha.rpc("agents.create", { name: agentId, workspace: playerOneWorkspaceDir(agentId, alpha.env) });
     // `runStarted: false`, so this writes a session and its transcript without
     // asking a model for anything.
     session = await alpha.rpc<CreatedSession>("sessions.create", { agentId });
-    transcriptsBefore = await transcriptsOf(resolveEasyAgentDir(agentId, alpha.env));
+    transcriptsBefore = await transcriptsOf(resolvePlayerOneAgentDir(agentId, alpha.env));
 
     alphaPidBefore = alpha.child.pid;
     betaPidBefore = beta.child.pid;
@@ -72,15 +72,15 @@ describe("restarting one instance of a pair", () => {
     const listed = await alpha.rpc<AgentsList>("agents.list");
     expect(listed.agents?.map((agent) => agent.id)).toContain(agentId);
     expect(await fs.readFile(alpha.configPath, "utf8")).toContain(agentId);
-    expect(await exists(resolveEasyAgentDir(agentId, alpha.env))).toBe(true);
-    expect(await exists(easyWorkspaceDir(agentId, alpha.env))).toBe(true);
+    expect(await exists(resolvePlayerOneAgentDir(agentId, alpha.env))).toBe(true);
+    expect(await exists(playerOneWorkspaceDir(agentId, alpha.env))).toBe(true);
   });
 
   it("still has the transcript the session wrote before the restart", async () => {
     const { alpha } = pair;
     expect(session.sessionId).toBeTruthy();
     expect(transcriptsBefore.length).toBeGreaterThan(0);
-    expect(await transcriptsOf(resolveEasyAgentDir(agentId, alpha.env))).toEqual(transcriptsBefore);
+    expect(await transcriptsOf(resolvePlayerOneAgentDir(agentId, alpha.env))).toEqual(transcriptsBefore);
     // Deliberately no assertion on `sessions.list`: it counts the session before
     // the restart and not after, and that is THIS HARNESS, not the product.
     // `config/sessions/sessions-db.ts:114-122` returns `":memory:"` for the
@@ -89,7 +89,7 @@ describe("restarting one instance of a pair", () => {
     // process that looks like a test run. So the store dies with the process
     // while the transcript above, being a file, does not. A scenario that needs
     // a durable session store across a restart has to boot these instances with
-    // `EASY_TEST_MINIMAL_GATEWAY: "0"` and pay for a full boot.
+    // `PLAYER_ONE_TEST_MINIMAL_GATEWAY: "0"` and pay for a full boot.
   });
 
   it("leaves the other instance of the pair running and unaware", async () => {
@@ -102,7 +102,7 @@ describe("restarting one instance of a pair", () => {
     // agent its neighbour created and kept through a restart.
     const listed = await beta.rpc<AgentsList>("agents.list");
     expect(listed.agents?.map((agent) => agent.id)).not.toContain(agentId);
-    expect(await exists(resolveEasyAgentDir(agentId, beta.env))).toBe(false);
+    expect(await exists(resolvePlayerOneAgentDir(agentId, beta.env))).toBe(false);
     expect(beta.port).not.toBe(alpha.port);
   });
 });

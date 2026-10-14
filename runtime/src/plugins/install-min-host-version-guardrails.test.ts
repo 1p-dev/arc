@@ -46,7 +46,7 @@ describe("install minHostVersion guardrails", () => {
       const manifest = JSON.parse(fs.readFileSync(path.resolve(relativePath), "utf-8")) as PackageJsonLike;
       const requirement = parseMinHostVersionRequirement(manifest.openclaw?.install?.minHostVersion);
 
-      expect(requirement, `${relativePath} should declare openclaw.install.minHostVersion`).not.toBeNull();
+      expect(requirement, `${relativePath} should declare player-one.install.minHostVersion`).not.toBeNull();
       if (!requirement) {
         continue;
       }
@@ -57,7 +57,7 @@ describe("install minHostVersion guardrails", () => {
       }
       expect(
         isAtLeast(minimum, baseline),
-        `${relativePath} should require at least Easy ${MIN_HOST_VERSION_BASELINE}`,
+        `${relativePath} should require at least Player One ${MIN_HOST_VERSION_BASELINE}`,
       ).toBe(true);
     }
   });

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { EASY_CONFIG_PATH_ENV } from "../canon/env-names.js";
+import { PLAYER_ONE_CONFIG_PATH_ENV } from "../canon/env-names.js";
 
 /**
  * The skill watchers start after the boot.
@@ -41,7 +41,7 @@ const { initializePluginEvents, resetPluginEventsForTests } = await import("./in
 let home: string;
 let skillsRoot: string;
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["HOME", EASY_CONFIG_PATH_ENV.easy, EASY_CONFIG_PATH_ENV.legacy, "SEARCH_INDEXER_URL"] as const;
+const ENV_KEYS = ["HOME", PLAYER_ONE_CONFIG_PATH_ENV.easy, PLAYER_ONE_CONFIG_PATH_ENV.legacy, "SEARCH_INDEXER_URL"] as const;
 const api = { logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } } as never;
 
 function skillWatches(): string[] {
@@ -63,8 +63,8 @@ beforeAll(() => {
   }
   home = mkdtempSync(path.join(os.tmpdir(), "events-skill-watch-"));
   process.env.HOME = home;
-  process.env[EASY_CONFIG_PATH_ENV.easy] = path.join(home, "absent", "easy.json");
-  process.env[EASY_CONFIG_PATH_ENV.legacy] = process.env[EASY_CONFIG_PATH_ENV.easy];
+  process.env[PLAYER_ONE_CONFIG_PATH_ENV.easy] = path.join(home, "absent", "1p.json");
+  process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy] = process.env[PLAYER_ONE_CONFIG_PATH_ENV.easy];
   delete process.env.SEARCH_INDEXER_URL;
   // The one root that follows HOME directly (`~/.agents/skills`).
   skillsRoot = path.join(home, ".agents", "skills");

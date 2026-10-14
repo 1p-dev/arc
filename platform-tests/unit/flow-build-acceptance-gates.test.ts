@@ -8,7 +8,7 @@ import {
   setFlowRuntimeCredentialExecutor,
   validateAgentSafeFlowArtifact,
   validateDeclaredCredentialsAreUsed,
-} from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
+} from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 
 /**
  * Pins for the four exports of flowRuntimeGateway.ts that no test named, all of
@@ -21,14 +21,14 @@ let previousHome: string | undefined;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-gates-"));
-  previousHome = process.env.EASY_HOME;
-  process.env.EASY_HOME = tmpDir;
+  previousHome = process.env.PLAYER_ONE_HOME;
+  process.env.PLAYER_ONE_HOME = tmpDir;
 });
 
 afterEach(() => {
   setFlowRuntimeCredentialExecutor(undefined);
-  if (previousHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
+  else process.env.PLAYER_ONE_HOME = previousHome;
   nodeFs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -56,9 +56,9 @@ describe("executeInstalledFlowRuntimeCredentialRequest", () => {
 
 describe("isEmailSenderAllowed", () => {
   function writeConfig(config: unknown): void {
-    const dir = nodePath.join(tmpDir, ".easy");
+    const dir = nodePath.join(tmpDir, ".1p");
     nodeFs.mkdirSync(dir, { recursive: true });
-    nodeFs.writeFileSync(nodePath.join(dir, "openclaw.json"), JSON.stringify(config));
+    nodeFs.writeFileSync(nodePath.join(dir, "1p.json"), JSON.stringify(config));
   }
 
   /**
@@ -77,9 +77,9 @@ describe("isEmailSenderAllowed", () => {
   });
 
   it("allows when the config is unreadable rather than refusing the message", () => {
-    const dir = nodePath.join(tmpDir, ".easy");
+    const dir = nodePath.join(tmpDir, ".1p");
     nodeFs.mkdirSync(dir, { recursive: true });
-    nodeFs.writeFileSync(nodePath.join(dir, "openclaw.json"), "{ not json");
+    nodeFs.writeFileSync(nodePath.join(dir, "1p.json"), "{ not json");
     expect(isEmailSenderAllowed("primary", "someone@example.com")).toBe(true);
   });
 
@@ -195,7 +195,7 @@ describe("the flow runtime gateway's export surface", () => {
    * leaving it is a decision, not a side effect.
    */
   it("is exactly these names", async () => {
-    const surface = await import("../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js");
+    const surface = await import("../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js");
     expect(Object.keys(surface).toSorted()).toEqual([
       "assertFlowdownModernBuildAcceptance",
       "callAgent",

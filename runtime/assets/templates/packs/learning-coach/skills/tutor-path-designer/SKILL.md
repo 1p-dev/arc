@@ -2,7 +2,7 @@
 name: tutor-path-designer
 parent: tutor-core
 description: "Sequence a mastery-based path from here to the target: decompose the goal into prerequisite-ordered learning objectives, find the critical path, and surface the map."
-metadata: {"easy": {"emoji": "🗺️", "always": false}}
+metadata: {"player-one": {"emoji": "🗺️", "always": false}}
 disable-model-invocation: true
 ---
 

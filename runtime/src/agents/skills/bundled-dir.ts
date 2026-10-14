@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUNDLED_SKILLS_DIRNAME, easyBundledContentDirCandidates } from "../../canon/bundled-content-dir.js";
-import { resolveEasyPackageRootSync } from "../../infra/easy-root.js";
+import { BUNDLED_SKILLS_DIRNAME, playerOneBundledContentDirCandidates } from "../../canon/bundled-content-dir.js";
+import { resolvePlayerOnePackageRootSync } from "../../infra/player-one-root.js";
 
 function looksLikeSkillsDir(dir: string): boolean {
   try {
@@ -35,7 +35,7 @@ export type BundledSkillsResolveOptions = {
 };
 
 export function resolveBundledSkillsDir(opts: BundledSkillsResolveOptions = {}): string | undefined {
-  const override = process.env.EASY_BUNDLED_SKILLS_DIR?.trim();
+  const override = process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR?.trim();
   if (override) {
     return override;
   }
@@ -58,7 +58,7 @@ export function resolveBundledSkillsDir(opts: BundledSkillsResolveOptions = {}):
     const moduleDir = path.dirname(fileURLToPath(moduleUrl));
     const argv1 = opts.argv1 ?? process.argv[1];
     const cwd = opts.cwd ?? process.cwd();
-    const packageRoot = resolveEasyPackageRootSync({
+    const packageRoot = resolvePlayerOnePackageRootSync({
       argv1,
       moduleUrl,
       cwd,
@@ -72,7 +72,7 @@ export function resolveBundledSkillsDir(opts: BundledSkillsResolveOptions = {}):
       // `/app/skills`, which no build creates -- and each boot logged
       // "Bundled skills directory could not be resolved" while
       // `/app/assets/skills` sat beside the code (#751).
-      for (const candidate of easyBundledContentDirCandidates(packageRoot, BUNDLED_SKILLS_DIRNAME)) {
+      for (const candidate of playerOneBundledContentDirCandidates(packageRoot, BUNDLED_SKILLS_DIRNAME)) {
         if (looksLikeSkillsDir(candidate)) {
           return candidate;
         }

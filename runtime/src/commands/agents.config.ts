@@ -6,7 +6,7 @@ import {
 } from "../agents/agent-scope.js";
 import { composeAgentsListFromFiles } from "../config/agent-files.js";
 import { listRouteBindings, partitionBindingsForDeletedAgent } from "../config/bindings.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 
 export type AgentSummary = {
@@ -25,7 +25,7 @@ export type AgentSummary = {
   isDefault: boolean;
 };
 
-type AgentEntry = NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number];
+type AgentEntry = NonNullable<NonNullable<PlayerOneConfig["agents"]>["list"]>[number];
 
 export { listAgentEntries };
 
@@ -38,12 +38,12 @@ export { listAgentEntries };
  * and answers "not found" for every agent the runtime lists. Look agents up
  * through this; write the config the command read, never this view.
  */
-export function withRegisteredAgents(cfg: EasyConfig): EasyConfig {
+export function withRegisteredAgents(cfg: PlayerOneConfig): PlayerOneConfig {
   return composeAgentsListFromFiles(cfg);
 }
 
 /** Every registered agent's entry, from the config and the registration files. */
-export function listRegisteredAgentEntries(cfg: EasyConfig): AgentEntry[] {
+export function listRegisteredAgentEntries(cfg: PlayerOneConfig): AgentEntry[] {
   return listAgentEntries(withRegisteredAgents(cfg));
 }
 
@@ -52,12 +52,12 @@ export function findAgentEntryIndex(list: AgentEntry[], agentId: string): number
   return list.findIndex((entry) => normalizeAgentId(entry.id) === id);
 }
 
-function resolveAgentName(cfg: EasyConfig, agentId: string) {
+function resolveAgentName(cfg: PlayerOneConfig, agentId: string) {
   const entry = listAgentEntries(cfg).find((agent) => normalizeAgentId(agent.id) === normalizeAgentId(agentId));
   return entry?.name?.trim() || undefined;
 }
 
-function resolveAgentModel(cfg: EasyConfig, agentId: string) {
+function resolveAgentModel(cfg: PlayerOneConfig, agentId: string) {
   const entry = listAgentEntries(cfg).find((agent) => normalizeAgentId(agent.id) === normalizeAgentId(agentId));
   if (entry?.model) {
     if (typeof entry.model === "string" && entry.model.trim()) {
@@ -77,7 +77,7 @@ function resolveAgentModel(cfg: EasyConfig, agentId: string) {
   return raw?.primary?.trim() || undefined;
 }
 
-export function buildAgentSummaries(fileConfig: EasyConfig): AgentSummary[] {
+export function buildAgentSummaries(fileConfig: PlayerOneConfig): AgentSummary[] {
   const cfg = withRegisteredAgents(fileConfig);
   const defaultAgentId = normalizeAgentId(resolveDefaultAgentId(cfg));
   const configuredAgents = listAgentEntries(cfg);
@@ -113,7 +113,7 @@ export function buildAgentSummaries(fileConfig: EasyConfig): AgentSummary[] {
 }
 
 export function applyAgentConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: {
     agentId: string;
     name?: string;
@@ -131,7 +131,7 @@ export function applyAgentConfig(
      */
     runtime?: AgentEntry["runtime"];
   },
-): EasyConfig {
+): PlayerOneConfig {
   const agentId = normalizeAgentId(params.agentId);
   const name = params.name?.trim();
   const list = listAgentEntries(cfg);
@@ -171,10 +171,10 @@ export function applyAgentConfig(
 }
 
 export function pruneAgentConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   agentId: string,
 ): {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   /** Route/ACP bindings that named this agent. */
   removedBindings: number;
   /**

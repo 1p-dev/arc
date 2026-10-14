@@ -3,7 +3,7 @@ name: config-audio-talk
 description: "Writing to `audio.*`, `talk.*`, `broadcast.*` (and the embedded `messages.tts.*` TTS config). Covers transcription command, Talk-mode voice/model/output, ElevenLabs/OpenAI/Edge/Microsoft TTS providers, and broadcast fan-out routing. Read before enabling voice, before rotating a voice API key, before configuring broadcast distribution."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F50A"
 disable-model-invocation: true
 ---

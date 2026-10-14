@@ -16,7 +16,7 @@ const log = createSubsystemLogger("catalog-events");
  * modal, the agent `providers` tool, the heal flow, or a second browser tab).
  *
  * The providers store + the in-memory catalogue caches are separate from
- * openclaw.json, so these changes emit no config.changed of their own; this sink
+ * 1p.json, so these changes emit no config.changed of their own; this sink
  * bridges them. The runtime wires it to a `config.changed` broadcast -- the event
  * the picker already listens for -- so no client change is needed. Unset sink =
  * log-only; the subsystem never depends on a listener being present (mirrors

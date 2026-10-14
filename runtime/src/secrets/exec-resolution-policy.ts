@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import { formatExecSecretRefIdValidationMessage, isValidExecSecretRefId } from "./ref-contract.js";
 
@@ -18,7 +18,7 @@ export function selectRefsForExecPolicy(params: { refs: SecretRef[]; allowExec: 
   return { refsToResolve, skippedExecRefs };
 }
 
-export function getSkippedExecRefStaticError(params: { ref: SecretRef; config: EasyConfig }): string | null {
+export function getSkippedExecRefStaticError(params: { ref: SecretRef; config: PlayerOneConfig }): string | null {
   const id = params.ref.id.trim();
   const refLabel = `${params.ref.source}:${params.ref.provider}:${id}`;
   if (!id) {

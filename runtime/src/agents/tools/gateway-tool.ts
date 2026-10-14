@@ -1,7 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { isRestartEnabled } from "../../config/commands.js";
 import { getConfigValueAtPath, parseConfigPath } from "../../config/config-paths.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveConfigSnapshotHash } from "../../config/io.js";
 import { extractDeliveryInfo } from "../../config/sessions.js";
 import {
@@ -102,7 +102,7 @@ const GatewayToolSchema = Type.Object({
 // - Claude/Vertex has other JSON Schema quirks.
 // Conditional requirements (like `raw` for config.apply) are enforced at runtime.
 
-export function createGatewayTool(opts?: { agentSessionKey?: string; config?: EasyConfig }): AnyAgentTool {
+export function createGatewayTool(opts?: { agentSessionKey?: string; config?: PlayerOneConfig }): AnyAgentTool {
   return {
     label: "Gateway",
     name: "gateway",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { createTeammateTool } from "./teammate-tool.js";
@@ -9,7 +9,7 @@ const config = {
     sessions: { visibility: "all" },
     agentToAgent: { enabled: true, allow: ["main"] },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 describe("teammate tool", () => {
   it("exposes start, send and the wait that is only for an agent on a connected instance", () => {

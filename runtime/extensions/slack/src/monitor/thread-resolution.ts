@@ -1,6 +1,6 @@
 import type { WebClient as SlackWebClient } from "@slack/web-api";
-import { pruneMapToMaxSize } from "easy/plugin-sdk/infra-runtime";
-import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
+import { pruneMapToMaxSize } from "player-one/plugin-sdk/infra-runtime";
+import { logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
 import type { SlackMessageEvent } from "../types.js";
 
 type ThreadTsCacheEntry = {

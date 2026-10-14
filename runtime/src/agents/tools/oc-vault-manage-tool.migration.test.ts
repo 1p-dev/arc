@@ -27,13 +27,13 @@ const config = { agents: { list: [{ id: "main", default: true }] } };
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "oc-vault-manage-migration-"));
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousHome = process.env.EASY_HOME;
-  process.env.EASY_CONFIG_PATH = path.join(root, "openclaw.json");
-  process.env.EASY_STATE_DIR = root;
-  process.env.EASY_HOME = root;
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify(config));
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  previousHome = process.env.PLAYER_ONE_HOME;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(root, "1p.json");
+  process.env.PLAYER_ONE_STATE_DIR = root;
+  process.env.PLAYER_ONE_HOME = root;
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, JSON.stringify(config));
   invalidateSandboxCache();
   setVaultRuntimeOptionsForTests({
     dbPath: path.join(root, "vault.db"),
@@ -50,9 +50,9 @@ afterEach(() => {
   clearVaultMigrationEntryPointsForTests();
   invalidateSandboxCache();
   for (const [key, value] of [
-    ["EASY_CONFIG_PATH", previousConfigPath],
-    ["EASY_STATE_DIR", previousStateDir],
-    ["EASY_HOME", previousHome],
+    ["PLAYER_ONE_CONFIG_PATH", previousConfigPath],
+    ["PLAYER_ONE_STATE_DIR", previousStateDir],
+    ["PLAYER_ONE_HOME", previousHome],
   ] as const) {
     if (value === undefined) {
       delete process.env[key];
@@ -92,19 +92,19 @@ async function run(action: string): Promise<ToolResult> {
 describe("oc_vault_manage reaches the migrations through the registry", () => {
   it("delegates migration_status to the registered entry points", async () => {
     const scanProviderEnvironment = vi.fn(async (_runtime: unknown) => EMPTY_SCAN);
-    const scanEasyConfig = vi.fn(async (_runtime: unknown) => EMPTY_SCAN);
+    const scanPlayerOneConfig = vi.fn(async (_runtime: unknown) => EMPTY_SCAN);
     registerVaultMigrationEntryPoints({
       scanProviderEnvironment,
-      scanEasyConfig,
+      scanPlayerOneConfig,
       importProviderEnvironment: vi.fn() as never,
-      importEasyConfig: vi.fn() as never,
+      importPlayerOneConfig: vi.fn() as never,
     });
 
     const result = await run("migration_status");
 
     expect(result.isError).not.toBe(true);
     expect(scanProviderEnvironment).toHaveBeenCalledTimes(1);
-    expect(scanEasyConfig).toHaveBeenCalledTimes(1);
+    expect(scanPlayerOneConfig).toHaveBeenCalledTimes(1);
     // The runtime it hands over is the live vault service and the operator's own
     // authorization, not a fabricated one.
     const handedOver = scanProviderEnvironment.mock.calls[0]?.[0] as {

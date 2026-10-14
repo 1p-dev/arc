@@ -1,5 +1,5 @@
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId, type EasyConfig } from "easy/plugin-sdk/account-resolution";
-import { hasConfiguredSecretInput, normalizeSecretInputString } from "easy/plugin-sdk/secret-input";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId, type PlayerOneConfig } from "player-one/plugin-sdk/account-resolution";
+import { hasConfiguredSecretInput, normalizeSecretInputString } from "player-one/plugin-sdk/secret-input";
 import type { SlackAccountSurfaceFields } from "./account-surface-fields.js";
 import { mergeSlackAccountConfig, resolveDefaultSlackAccountId, type SlackTokenSource } from "./accounts.js";
 import type { SlackAccountConfig } from "./runtime-api.js";
@@ -53,7 +53,7 @@ function inspectSlackToken(value: unknown): {
 }
 
 export function inspectSlackAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   envBotToken?: string | null;
   envAppToken?: string | null;

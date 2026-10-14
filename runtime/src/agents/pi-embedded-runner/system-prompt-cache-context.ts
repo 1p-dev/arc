@@ -1,6 +1,6 @@
 import type { Context } from "@earendil-works/pi-ai";
 
-const FINAL_SYSTEM_CONTEXT = Symbol("openclaw.final-system-context");
+const FINAL_SYSTEM_CONTEXT = Symbol("player-one.final-system-context");
 
 type ContextWithFinalSystemContext = Context & {
   [FINAL_SYSTEM_CONTEXT]?: string;

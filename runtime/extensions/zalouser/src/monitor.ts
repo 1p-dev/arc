@@ -1,14 +1,14 @@
-import { DM_GROUP_ACCESS_REASON, resolveDmGroupAccessWithLists } from "easy/plugin-sdk/channel-policy";
-import { KeyedAsyncQueue } from "easy/plugin-sdk/core";
-import { createDeferred } from "easy/plugin-sdk/extension-shared";
+import { DM_GROUP_ACCESS_REASON, resolveDmGroupAccessWithLists } from "player-one/plugin-sdk/channel-policy";
+import { KeyedAsyncQueue } from "player-one/plugin-sdk/core";
+import { createDeferred } from "player-one/plugin-sdk/extension-shared";
 import {
   DEFAULT_GROUP_HISTORY_LIMIT,
   type HistoryEntry,
   buildPendingHistoryContextFromMap,
   clearHistoryEntriesIfEnabled,
   recordPendingHistoryEntryIfEnabled,
-} from "easy/plugin-sdk/reply-history";
-import type { MarkdownTableMode, EasyConfig, OutboundReplyPayload, RuntimeEnv } from "../runtime-api.js";
+} from "player-one/plugin-sdk/reply-history";
+import type { MarkdownTableMode, PlayerOneConfig, OutboundReplyPayload, RuntimeEnv } from "../runtime-api.js";
 import {
   createChannelPairingController,
   createChannelReplyPipeline,
@@ -34,7 +34,7 @@ import { listZaloFriends, listZaloGroups, resolveZaloGroupContext, startZaloList
 
 export type ZalouserMonitorOptions = {
   account: ResolvedZalouserAccount;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   runtime: RuntimeEnv;
   abortSignal: AbortSignal;
   statusSink?: (patch: { lastInboundAt?: number; lastOutboundAt?: number }) => void;
@@ -109,14 +109,14 @@ function resolveInboundQueueKey(message: ZaloInboundMessage): string {
   return `direct:${senderId || threadId}`;
 }
 
-function resolveZalouserDmSessionScope(config: EasyConfig) {
+function resolveZalouserDmSessionScope(config: PlayerOneConfig) {
   const configured = config.session?.dmScope;
   return configured === "main" || !configured ? "per-channel-peer" : configured;
 }
 
 function resolveZalouserInboundSessionKey(params: {
   core: ZalouserCoreRuntime;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   route: { agentId: string; accountId: string; sessionKey: string };
   storePath: string;
   isGroup: boolean;
@@ -222,7 +222,7 @@ async function sendZalouserDeliveryAcks(params: {
 async function processMessage(
   message: ZaloInboundMessage,
   account: ResolvedZalouserAccount,
-  config: EasyConfig,
+  config: PlayerOneConfig,
   core: ZalouserCoreRuntime,
   runtime: RuntimeEnv,
   historyState: ZalouserGroupHistoryState,
@@ -641,7 +641,7 @@ async function deliverZalouserReply(params: {
   isGroup: boolean;
   runtime: RuntimeEnv;
   core: ZalouserCoreRuntime;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   accountId?: string;
   statusSink?: (patch: { lastInboundAt?: number; lastOutboundAt?: number }) => void;
   tableMode?: MarkdownTableMode;
@@ -883,7 +883,7 @@ export const __testing = {
   processMessage: async (params: {
     message: ZaloInboundMessage;
     account: ResolvedZalouserAccount;
-    config: EasyConfig;
+    config: PlayerOneConfig;
     runtime: RuntimeEnv;
     historyState?: {
       historyLimit?: number;

@@ -4,7 +4,7 @@ description: "Entry point for the skills system: make, create, write, build, edi
 tier: core
 tags: [skills, routing, map, overview, create, author, write, edit, first-principles, marketplace, import, install, refactor, split, configure, capture, learn]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F5FA"
     always: false
 disable-model-invocation: true

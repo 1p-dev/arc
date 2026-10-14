@@ -29,14 +29,14 @@ import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { applySessionsPatchToStore } from "./sessions-patch.js";
 
 const SUBAGENT_MODEL = "synthetic/hf:moonshotai/Kimi-K2.5";
 const KIMI_SUBAGENT_KEY = "agent:kimi:subagent:child";
 const MAIN_SESSION_KEY = "agent:main:main";
-const EMPTY_CFG = {} as EasyConfig;
+const EMPTY_CFG = {} as PlayerOneConfig;
 
 afterEach(() => {
   authStoreMock.store = null;
@@ -49,7 +49,7 @@ type ApplySessionsPatchArgs = Parameters<typeof applySessionsPatchToStore>[0];
 async function runPatch(params: {
   patch: ApplySessionsPatchArgs["patch"];
   store?: Record<string, SessionEntry>;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   storeKey?: string;
   loadGatewayModelCatalog?: ApplySessionsPatchArgs["loadGatewayModelCatalog"];
 }) {
@@ -78,7 +78,7 @@ function expectPatchError(result: Awaited<ReturnType<typeof applySessionsPatchTo
   expect(result.error.message).toContain(message);
 }
 
-async function applySubagentModelPatch(cfg: EasyConfig) {
+async function applySubagentModelPatch(cfg: PlayerOneConfig) {
   return expectPatchOk(
     await runPatch({
       cfg,
@@ -99,7 +99,7 @@ function makeKimiSubagentCfg(params: {
   agentPrimaryModel: string;
   agentSubagentModel?: string;
   defaultsSubagentModel?: string;
-}): EasyConfig {
+}): PlayerOneConfig {
   return {
     agents: {
       defaults: {
@@ -117,10 +117,10 @@ function makeKimiSubagentCfg(params: {
         },
       ],
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
-function createAllowlistedAnthropicModelCfg(): EasyConfig {
+function createAllowlistedAnthropicModelCfg(): PlayerOneConfig {
   return {
     agents: {
       defaults: {
@@ -130,7 +130,7 @@ function createAllowlistedAnthropicModelCfg(): EasyConfig {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 describe("gateway sessions patch", () => {
@@ -171,7 +171,7 @@ describe("gateway sessions patch", () => {
             models: { "anthropic/claude-haiku-4-5-20251001": {} },
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       patch: {
         key: MAIN_SESSION_KEY,
         model: "anthropic/claude-haiku-4-5-20251001",
@@ -544,7 +544,7 @@ describe("gateway sessions patch", () => {
   test("accepts an uncurated provider's allowlisted ref absent from the bundled catalog", async () => {
     const entry = expectPatchOk(
       await runPatch({
-        cfg: { agents: { defaults: { models: { "custom-proxy/some-model": {} } } } } as EasyConfig,
+        cfg: { agents: { defaults: { models: { "custom-proxy/some-model": {} } } } } as PlayerOneConfig,
         patch: { key: MAIN_SESSION_KEY, model: "custom-proxy/some-model" },
         loadGatewayModelCatalog: async () => [
           { provider: "anthropic", id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
@@ -564,7 +564,7 @@ describe("gateway sessions patch", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const entry = expectPatchOk(
       await runPatch({

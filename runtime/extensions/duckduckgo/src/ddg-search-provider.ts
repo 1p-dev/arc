@@ -6,7 +6,7 @@ import {
   readStringParam,
   setScopedCredentialValue,
   type WebSearchProviderPlugin,
-} from "easy/plugin-sdk/provider-web-search";
+} from "player-one/plugin-sdk/provider-web-search";
 import { runDuckDuckGoSearch } from "./ddg-client.js";
 
 const DuckDuckGoSearchSchema = Type.Object(

@@ -10,7 +10,7 @@
 
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { isA2aHostedChat } from "../conversation/admission.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { listA2aContextsForSession, markA2aContextDeleted, openA2aContext } from "../store/contexts.js";
@@ -95,7 +95,7 @@ describe("making an invite", () => {
       throw new Error(made.reason);
     }
     const token = tokenOf(made.url);
-    const row = getEasyDb().prepare("SELECT * FROM a2a_chat_invites").get() as Record<string, unknown>;
+    const row = getPlayerOneDb().prepare("SELECT * FROM a2a_chat_invites").get() as Record<string, unknown>;
     for (const [column, value] of Object.entries(row)) {
       expect(String(value), `${column} holds the token`).not.toContain(token);
     }
@@ -120,7 +120,7 @@ describe("making an invite", () => {
       const made = await invite({ sessionKey });
       expect(made).toMatchObject({ ok: false, reason: "not_hosted_chat" });
     }
-    expect(getEasyDb().prepare("SELECT COUNT(*) AS n FROM a2a_chat_invites").get()).toEqual({ n: 0 });
+    expect(getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM a2a_chat_invites").get()).toEqual({ n: 0 });
   });
 
   it("refuses a public link's chat, and a chat holding a public link's conversation", async () => {
@@ -139,7 +139,7 @@ describe("making an invite", () => {
       returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
     });
     expect(await invite()).toMatchObject({ ok: false, reason: "not_hosted_chat" });
-    expect(getEasyDb().prepare("SELECT COUNT(*) AS n FROM a2a_chat_invites").get()).toEqual({ n: 0 });
+    expect(getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM a2a_chat_invites").get()).toEqual({ n: 0 });
   });
 
   it("refuses an expiry or a use limit out of range, and a missing origin", async () => {
@@ -213,7 +213,7 @@ describe("a room's facts are asked of every conversation in it, never the oldest
     const otherPublication = await room.publishOther(JAILED_AGENT);
     await joinRoom(await room.connect({ publicationId: otherPublication }), "other-publication-in-room");
     expect(await invite()).toMatchObject({ ok: false, reason: "not_hosted_chat" });
-    expect(getEasyDb().prepare("SELECT COUNT(*) AS n FROM a2a_chat_invites").get()).toEqual({ n: 0 });
+    expect(getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM a2a_chat_invites").get()).toEqual({ n: 0 });
   });
 });
 

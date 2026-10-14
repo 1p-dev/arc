@@ -4,7 +4,7 @@ import { listAgentIds, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { HOOK_TOKEN_HEADER, IDEMPOTENCY_KEY_HEADER, readWireHeader } from "../canon/wire-headers.js";
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelId } from "../channels/plugins/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeResolvedSecretInputString } from "../config/types.secrets.js";
 import { readJsonBodyWithLimit, requestBodyErrorToText } from "../infra/http-body.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
@@ -46,7 +46,7 @@ export type HookSessionPolicyResolved = {
   allowedSessionKeyPrefixes?: string[];
 };
 
-export function resolveHooksConfig(cfg: EasyConfig): HooksConfigResolved | null {
+export function resolveHooksConfig(cfg: PlayerOneConfig): HooksConfigResolved | null {
   if (cfg.hooks?.enabled !== true) {
     return null;
   }
@@ -104,7 +104,7 @@ export function resolveHooksConfig(cfg: EasyConfig): HooksConfigResolved | null 
   };
 }
 
-function resolveKnownAgentIds(cfg: EasyConfig, defaultAgentId: string): Set<string> {
+function resolveKnownAgentIds(cfg: PlayerOneConfig, defaultAgentId: string): Set<string> {
   const known = new Set(listAgentIds(cfg));
   known.add(defaultAgentId);
   return known;

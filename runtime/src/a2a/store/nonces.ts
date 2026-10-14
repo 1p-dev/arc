@@ -7,7 +7,7 @@
  * it was fresh.
  */
 
-import { runEasyDbWrite } from "../../easy-db/database.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { db } from "./rows.js";
 
 /**
@@ -27,7 +27,7 @@ export async function consumeA2aNonce(params: {
   now?: () => number;
 }): Promise<boolean> {
   const at = (params.now ?? Date.now)();
-  return await runEasyDbWrite(() => {
+  return await runPlayerOneDbWrite(() => {
     const result = db()
       .prepare(
         `INSERT INTO a2a_seen_nonces (key_id, nonce, expires_at) VALUES (?, ?, ?)
@@ -36,7 +36,7 @@ export async function consumeA2aNonce(params: {
       .run(params.keyId, params.nonce, params.expiresAtMs);
     return Number(result.changes) === 1;
   }).then(async (fresh) => {
-    await runEasyDbWrite(() => db().prepare("DELETE FROM a2a_seen_nonces WHERE expires_at <= ?").run(at));
+    await runPlayerOneDbWrite(() => db().prepare("DELETE FROM a2a_seen_nonces WHERE expires_at <= ?").run(at));
     return fresh;
   });
 }

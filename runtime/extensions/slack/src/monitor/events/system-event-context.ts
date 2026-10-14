@@ -1,4 +1,4 @@
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { authorizeSlackSystemEventSender } from "../auth.js";
 import { resolveSlackChannelLabel } from "../channel-config.js";
 import type { SlackMonitorContext } from "../context.js";

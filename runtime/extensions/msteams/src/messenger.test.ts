@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { resolvePreferredEasyTmpDir } from "../../../src/infra/tmp-easy-dir.js";
+import { resolvePreferredPlayerOneTmpDir } from "../../../src/infra/tmp-player-one-dir.js";
 import { createPluginRuntimeMock } from "../../../test/helpers/extensions/plugin-runtime-mock.js";
 import { SILENT_REPLY_TOKEN, type PluginRuntime } from "../runtime-api.js";
 import type { StoredConversationReference } from "./conversation-store.js";
@@ -217,7 +217,7 @@ describe("msteams messenger", () => {
     });
 
     it("does not send a channel file without a SharePoint site, and says why instead of trying the bot's OneDrive", async () => {
-      const tmpDir = await mkdtemp(path.join(resolvePreferredEasyTmpDir(), "msteams-nosite-"));
+      const tmpDir = await mkdtemp(path.join(resolvePreferredPlayerOneTmpDir(), "msteams-nosite-"));
       const localFile = path.join(tmpDir, "note.txt");
       await writeFile(localFile, "hello");
       const fetchSpy = vi.spyOn(globalThis, "fetch");

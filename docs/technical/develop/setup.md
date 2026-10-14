@@ -23,7 +23,7 @@ Nothing else is needed to reach a first chat from source. A complete installatio
 
 ```bash
 git clone https://github.com/agency-agent/agency-agent.git
-cd agency-agent
+cd player-one
 ```
 
 `services/claw-code` is the repository's only submodule and is needed only for the coding harness CLI. Fetch it with `git submodule update --init --recursive` if you want it.
@@ -57,19 +57,19 @@ Expected result: both installs finish, leaving a `node_modules` tree in each dir
 From `runtime/`, with the sign-in user and the browser-facing address set:
 
 ```bash
-EASY_SEED_USERNAME=dev \
-EASY_SEED_PASSWORD='<choose a password>' \
-EASY_GATEWAY_URL=ws://127.0.0.1:19001/ws \
+PLAYER_ONE_SEED_USERNAME=dev \
+PLAYER_ONE_SEED_PASSWORD='<choose a password>' \
+PLAYER_ONE_GATEWAY_URL=ws://127.0.0.1:19001/ws \
 pnpm gateway:dev
 ```
 
 | Variable | Effect |
 |---|---|
-| `EASY_SEED_USERNAME` | username of the seeded admin user (`runtime/src/gateway/easy-auth-service.ts`) |
-| `EASY_SEED_PASSWORD` | its password. With only one of the pair set, no user is created and every sign-in fails |
-| `EASY_GATEWAY_URL` | the WebSocket address the login response hands the browser. Its default is the standard port 18789, which the dev profile is not using |
+| `PLAYER_ONE_SEED_USERNAME` | username of the seeded admin user (`runtime/src/gateway/player-one-auth-service.ts`) |
+| `PLAYER_ONE_SEED_PASSWORD` | its password. With only one of the pair set, no user is created and every sign-in fails |
+| `PLAYER_ONE_GATEWAY_URL` | the WebSocket address the login response hands the browser. Its default is the standard port 18789, which the dev profile is not using |
 
-`pnpm gateway:dev` rebuilds `dist/` when it is stale, then runs the runtime from source under the `dev` profile. That profile isolates state under `~/.openclaw-dev`, listens on port 19001 instead of the default 18789, and shifts the derived browser and canvas ports, so it never touches a normal install. It also skips channel start, so messaging channels are not loaded in a dev run. Use `pnpm gateway:dev:reset` to start from clean state, or `pnpm gateway:watch` to restart on change.
+`pnpm gateway:dev` rebuilds `dist/` when it is stale, then runs the runtime from source under the `dev` profile. That profile isolates state under `~/.player-one-dev`, listens on port 19001 instead of the default 18789, and shifts the derived browser and canvas ports, so it never touches a normal install. It also skips channel start, so messaging channels are not loaded in a dev run. Use `pnpm gateway:dev:reset` to start from clean state, or `pnpm gateway:watch` to restart on change.
 
 The runtime generates and persists its own WebSocket auth token on first start, so there is nothing to set for the socket itself.
 
@@ -123,7 +123,7 @@ If you want the whole stack rather than a checkout to edit, use Docker Compose: 
 | Piece | Where | Notes |
 |---|---|---|
 | Voice | `services/voice-bot` | A Python service the runtime connects out to. Voice is hidden in the UI when it is not configured. See [Voice](../subsystems/voice.md) |
-| Vault broker | `services/vault` | A Go secrets broker, installed on systemd hosts by `scripts/install-easy-vault.sh`. See [Vault](../subsystems/vault.md) |
+| Vault broker | `services/vault` | A Go secrets broker, installed on systemd hosts by `scripts/install-player-one-vault.sh`. See [Vault](../subsystems/vault.md) |
 | Search stack | `services/search-indexer`, with Fold and Qdrant | Compose services in `ops/deploy/docker-compose.yml`. See [Fold, full-text search and context search](../memory/search.md) and [Search deployment](../operate/search.md) |
 | OAuth relay | `services/relay` | A Cloudflare Worker, deployed with wrangler. See [Services](../services/README.md) |
 

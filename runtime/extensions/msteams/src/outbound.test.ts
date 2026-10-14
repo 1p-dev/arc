@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 
 const mocks = vi.hoisted(() => ({
   sendMessageMSTeams: vi.fn(),
@@ -57,7 +57,7 @@ describe("msteamsOutbound cfg threading", () => {
           appId: "resolved-app-id",
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await msteamsOutbound.sendText!({
       cfg,
@@ -79,7 +79,7 @@ describe("msteamsOutbound cfg threading", () => {
           appId: "resolved-app-id",
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await msteamsOutbound.sendMedia!({
       cfg,
@@ -105,7 +105,7 @@ describe("msteamsOutbound cfg threading", () => {
           appId: "resolved-app-id",
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await msteamsOutbound.sendPoll!({
       cfg,
@@ -133,7 +133,7 @@ describe("msteamsOutbound cfg threading", () => {
   });
 
   describe("a payload with buttons", () => {
-    const cfg = { channels: { msteams: { appId: "app" } } } as EasyConfig;
+    const cfg = { channels: { msteams: { appId: "app" } } } as PlayerOneConfig;
 
     beforeEach(() => {
       mocks.sendAdaptiveCardMSTeams.mockReset();

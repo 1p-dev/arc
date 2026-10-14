@@ -14,8 +14,8 @@ import {
   TraceCollector,
   expectToolCalled,
   expectToolNotCalled,
-} from "easy-test";
-import type { Trace } from "easy-test";
+} from "player-one-test";
+import type { Trace } from "player-one-test";
 import { getOrCreateSharedSmokeWorkspace } from "../../platform-tests/helpers/shared-workspace.js";
 import { testPrompt } from "../../platform-tests/helpers/test-prompt.js";
 
@@ -70,7 +70,7 @@ function frontMatterValue(markdown: string, key: string): string {
 describe("flowdown provider authoring", () => {
   it("creates a plain-English flow and a draft provider with an operator-facing description", async () => {
     const workspace = await getOrCreateSharedSmokeWorkspace(ctx.client, {
-      description: "Reusable workspace for Easy smoke and live tests",
+      description: "Reusable workspace for Player One smoke and live tests",
     });
     const suffix = Date.now();
     const flowName = `agent-provider-authoring-${suffix}`;

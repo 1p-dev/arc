@@ -2,7 +2,7 @@
 name: edit-shot-list
 parent: edit-core
 description: "Shot list & storyboard that guarantees a cuttable edit: coverage, the line-reset shots, clean frames, and the safety takes editors always wish they had."
-metadata: {"easy": {"emoji": "🎞️", "always": false}}
+metadata: {"player-one": {"emoji": "🎞️", "always": false}}
 disable-model-invocation: true
 ---
 

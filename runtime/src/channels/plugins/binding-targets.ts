@@ -1,10 +1,10 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ConfiguredBindingResolution } from "./binding-types.js";
 import { ensureStatefulTargetBuiltinsRegistered } from "./stateful-target-builtins.js";
 import { getStatefulBindingTargetDriver, resolveStatefulBindingTargetBySessionKey } from "./stateful-target-drivers.js";
 
 export async function ensureConfiguredBindingTargetReady(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   bindingResolution: ConfiguredBindingResolution | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   ensureStatefulTargetBuiltinsRegistered();
@@ -25,7 +25,7 @@ export async function ensureConfiguredBindingTargetReady(params: {
 }
 
 export async function resetConfiguredBindingTargetInPlace(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   reason: "new" | "reset";
 }): Promise<{ ok: true } | { ok: false; skipped?: boolean; error?: string }> {
@@ -47,7 +47,7 @@ export async function resetConfiguredBindingTargetInPlace(params: {
 }
 
 export async function ensureConfiguredBindingTargetSession(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   bindingResolution: ConfiguredBindingResolution;
 }): Promise<{ ok: true; sessionKey: string } | { ok: false; sessionKey: string; error: string }> {
   ensureStatefulTargetBuiltinsRegistered();

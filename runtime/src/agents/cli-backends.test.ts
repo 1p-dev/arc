@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixtureCatalogue, fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveCliBackendConfig } from "./cli-backends.js";
 import { normalizeCliModel } from "./cli-runner/helpers.js";
 
@@ -48,7 +48,7 @@ describe("resolveCliBackendConfig reliability merge", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const resolved = resolveCliBackendConfig("codex-cli", cfg);
 
@@ -86,7 +86,7 @@ describe("resolveCliBackendConfig claude-cli defaults", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const resolved = resolveCliBackendConfig("claude-cli", cfg);
 
@@ -118,7 +118,7 @@ describe("resolveCliBackendConfig claude-cli defaults", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const resolved = resolveCliBackendConfig("claude-cli", cfg);
 
@@ -150,7 +150,7 @@ describe("resolveCliBackendConfig claude-cli defaults", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const resolved = resolveCliBackendConfig("claude-cli", cfg);
 
@@ -165,7 +165,7 @@ describe("resolveCliBackendConfig claude-cli defaults", () => {
 });
 
 describe("claude-cli model names from the catalogue", () => {
-  // On the fixture: the easy-fixture-l3 rows carry claude-cli harness names, and
+  // On the fixture: the player-one-fixture-l3 rows carry claude-cli harness names, and
   // two superseded keys (a dropped id and its old spelling) point at one of them.
   useFixtureCatalogue();
   const named = () => fixtureModel("named-flagship");
@@ -174,7 +174,7 @@ describe("claude-cli model names from the catalogue", () => {
     Object.entries(fixtureCatalogue().providers.find((entry) => entry.id === named().provider)?.superseded ?? {})
       .filter(([, successor]) => successor === named().id)
       .map(([key]) => key);
-  const cliModel = (id: string, cfg?: EasyConfig) => {
+  const cliModel = (id: string, cfg?: PlayerOneConfig) => {
     const backend = resolveCliBackendConfig("claude-cli", cfg);
     if (!backend) {
       throw new Error("no claude-cli backend");
@@ -203,7 +203,7 @@ describe("claude-cli model names from the catalogue", () => {
       agents: {
         defaults: { cliBackends: { "claude-cli": { command: "claude", modelAliases: { [key ?? ""]: "own" } } } },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
     expect(cliModel(key ?? "", cfg)).toBe("own");
   });
 });

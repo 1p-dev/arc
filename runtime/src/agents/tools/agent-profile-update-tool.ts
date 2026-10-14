@@ -5,7 +5,7 @@
  * searchKeywords). Identity and skills fields stay with
  * `site_admin(update_agent)`; per-agent tool policy stays with the operator's
  * Advanced > Tools surface (`agent.tools.set`). This tool never touches
- * openclaw.json.
+ * 1p.json.
  *
  * Merge semantics match the (fixed) `agent.profile.update` RPC: the existing
  * profile is spread first, only the fields you pass change, and the persisted
@@ -148,7 +148,7 @@ export function createAgentProfileUpdateTool() {
         setField("searchKeywords", searchKeywords);
       }
 
-      // Persist WITHOUT `model`: boot applies the openclaw.json model.primary
+      // Persist WITHOUT `model`: boot applies the 1p.json model.primary
       // override in-memory only ("runtime only, not persisted"); writing it
       // here would leave a stale pin in profile.json. Same rule as the
       // agent.profile.update RPC.

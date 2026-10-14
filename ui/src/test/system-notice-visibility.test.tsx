@@ -183,14 +183,14 @@ describe("SystemNoticeCard explicit notice visibility", () => {
   // default. The entry itself is untouched: the model still reads it.
   it.each([
     {
-      name: "a native Rider window attaching",
-      data: { source: "surface", surface: "rider-desktop", event: "attached", instanceId: "w1" },
-      text: "Surface attached: rider-desktop (native chat window on STUDIO-01).",
+      name: "a native Sidekick window attaching",
+      data: { source: "surface", surface: "sidekick-desktop", event: "attached", instanceId: "w1" },
+      text: "Surface attached: sidekick-desktop (native chat window on STUDIO-01).",
     },
     {
-      name: "the Rider extension detaching",
-      data: { source: "surface", surface: "rider-browser", event: "detached", instanceId: "b1" },
-      text: "Surface detached: rider-browser (Easy Rider extension, attached to example.com). Its formatting rules no longer apply.",
+      name: "the Sidekick extension detaching",
+      data: { source: "surface", surface: "sidekick-browser", event: "detached", instanceId: "b1" },
+      text: "Surface detached: sidekick-browser (Sidekick extension, attached to example.com). Its formatting rules no longer apply.",
     },
     {
       name: "the Site Assist panel attaching",

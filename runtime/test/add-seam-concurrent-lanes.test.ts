@@ -73,7 +73,7 @@ function fixture(seams: string[]): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "add-seam-lanes-"));
   created.push(root);
 
-  const existing = "abcdefghijklmnopqrstuvwxyz".split("").map((letter) => `easy-${letter}${letter}`);
+  const existing = "abcdefghijklmnopqrstuvwxyz".split("").map((letter) => `player-one-${letter}${letter}`);
   put(root, "runtime/src/plugin-sdk/leaf.ts", `export const leaf = 2;\n`);
   for (const name of [...existing, ...seams]) {
     put(root, `runtime/src/plugin-sdk/${name}.ts`, `import { leaf } from "./leaf";\nexport const seamValue = leaf;\n`);
@@ -157,14 +157,14 @@ describe("two lanes registering seams at once", () => {
     // The real case, and the one that failed three times: two chunks, two
     // unrelated names. Every registration point is either a file of its own or
     // a derived block the two names land in different parts of.
-    const root = fixture(["easy-alpha", "easy-yankee"]);
-    laneBranch(root, "lane-a", "easy-alpha");
-    laneBranch(root, "lane-b", "easy-yankee");
+    const root = fixture(["player-one-alpha", "player-one-yankee"]);
+    laneBranch(root, "lane-a", "player-one-alpha");
+    laneBranch(root, "lane-b", "player-one-yankee");
 
     expect(mergeSecondIntoFirst(root, "lane-a", "lane-b").conflicted).toEqual([]);
 
     // And both seams survive the merge, fully registered.
-    for (const name of ["easy-alpha", "easy-yankee"]) {
+    for (const name of ["player-one-alpha", "player-one-yankee"]) {
       const check = execFileSync(process.execPath, [SCRIPT, "--check", name, "--root", root], {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
@@ -172,8 +172,8 @@ describe("two lanes registering seams at once", () => {
       expect(check).toContain("all registrations consistent");
     }
     const exports = JSON.parse(fs.readFileSync(path.join(root, "runtime/package.json"), "utf8")).exports;
-    expect(Object.keys(exports)).toContain("./plugin-sdk/easy-alpha");
-    expect(Object.keys(exports)).toContain("./plugin-sdk/easy-yankee");
+    expect(Object.keys(exports)).toContain("./plugin-sdk/player-one-alpha");
+    expect(Object.keys(exports)).toContain("./plugin-sdk/player-one-yankee");
   });
 
   it("keeps the per-seam files conflict-free even when the names sort adjacently", () => {
@@ -188,9 +188,9 @@ describe("two lanes registering seams at once", () => {
     // than a judgement -- the block is fully derived, so
     // `pnpm plugin-sdk:sync-exports` regenerates it -- and it is documented in
     // the migration-lane skill.
-    const root = fixture(["easy-mid-a", "easy-mid-b"]);
-    laneBranch(root, "lane-a", "easy-mid-a");
-    laneBranch(root, "lane-b", "easy-mid-b");
+    const root = fixture(["player-one-mid-a", "player-one-mid-b"]);
+    laneBranch(root, "lane-a", "player-one-mid-a");
+    laneBranch(root, "lane-b", "player-one-mid-b");
 
     const { conflicted } = mergeSecondIntoFirst(root, "lane-a", "lane-b");
     // Stated exactly, so this test says which file is still shared rather than
@@ -202,11 +202,11 @@ describe("two lanes registering seams at once", () => {
     // Two of the four original insertion points are gone entirely rather than
     // made merge-free: add-seam writes no alias (the catch-all covers it) and no
     // row in the guard (the budget is its own file).
-    const root = fixture(["easy-alpha"]);
+    const root = fixture(["player-one-alpha"]);
     const before = {
       alias: fs.readFileSync(path.join(root, "platform-tests/vitest.config.ts"), "utf8"),
     };
-    addSeam(root, "easy-alpha");
+    addSeam(root, "player-one-alpha");
     expect(fs.readFileSync(path.join(root, "platform-tests/vitest.config.ts"), "utf8")).toBe(before.alias);
     expect(git(root, ["status", "--porcelain"])).not.toContain("platform-tests/vitest.config.ts");
   });

@@ -30,7 +30,7 @@ const log = createSubsystemLogger("agent/session-tool-plan");
  */
 const MAX_REMEMBERED_SESSIONS = 512;
 
-const STORE_KEY = Symbol.for("easy.pi-embedded-runner.session-tool-plan.v1");
+const STORE_KEY = Symbol.for("player-one.pi-embedded-runner.session-tool-plan.v1");
 
 interface RememberedPlan {
   fingerprint: string;

@@ -26,8 +26,8 @@ export function resolveEnvApiKey(provider: string, env: NodeJS.ProcessEnv = proc
   const applied = new Set(getShellEnvAppliedKeys());
   const pick = (envVar: string): EnvApiKeyResult | null => {
     // A platform credential is never a provider API key: GROQ_API_KEY is the
-    // platform's key for Easy Provider's voice, and taking it here is what let
-    // an explicit `groq/<model>` chat pick run on it (canon/easy-voice.ts).
+    // platform's key for Player One Provider's voice, and taking it here is what let
+    // an explicit `groq/<model>` chat pick run on it (canon/player-one-voice.ts).
     if (isPlatformCredentialEnvironmentKey(envVar)) {
       return null;
     }

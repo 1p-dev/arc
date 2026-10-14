@@ -29,7 +29,7 @@ export type ProviderFirstContentTimeoutEvent = {
 };
 
 export function resolveProviderFirstContentTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.EASY_PROVIDER_FIRST_CONTENT_TIMEOUT_MS?.trim();
+  const raw = env.PLAYER_ONE_PROVIDER_FIRST_CONTENT_TIMEOUT_MS?.trim();
   if (raw !== undefined && raw !== "") {
     const parsed = Number(raw);
     if (Number.isFinite(parsed) && parsed >= 0) {
@@ -42,7 +42,7 @@ export function resolveProviderFirstContentTimeoutMs(env: NodeJS.ProcessEnv = pr
 export function formatProviderFirstContentStallMessage(timeoutMs: number): string {
   const seconds = Math.max(1, Math.ceil(timeoutMs / 1000));
   // Keep "timeout" out of this text. Pi retries every timeout-shaped error
-  // inside the same model, which would multiply the stall before Easy can
+  // inside the same model, which would multiply the stall before Player One can
   // move to the next fallback candidate.
   return `Provider response stalled before first content (${seconds}s).`;
 }
@@ -50,7 +50,7 @@ export function formatProviderFirstContentStallMessage(timeoutMs: number): strin
 export function formatProviderStreamStallMessage(timeoutMs: number): string {
   const seconds = Math.max(1, Math.ceil(timeoutMs / 1000));
   // Same rule as the first-content text: no "timeout" here, so Pi does not
-  // retry the silent model before Easy's fallback can move on.
+  // retry the silent model before Player One's fallback can move on.
   return `Provider response stalled mid-stream (no events for ${seconds}s).`;
 }
 

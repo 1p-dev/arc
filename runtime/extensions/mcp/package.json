@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/mcp",
+  "name": "@player-one/mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "The coding-harness channel: an Easy agent's message to a harness connected over MCP, which the harness reads from its inbox.",
+  "description": "The coding-harness channel: a Player One agent's message to a harness connected over MCP, which the harness reads from its inbox.",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],

@@ -16,7 +16,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMPACTION_INTERRUPTED_BY_RESTART } from "../agents/compaction-service.js";
 import { appendCompactionStatusToTranscript } from "../agents/compaction-status.js";
-import { easyStatePath } from "../canon/paths.js";
+import { playerOneStatePath } from "../canon/paths.js";
 import { clearSessionStoreCacheForTest, upsertSessionStoreEntry } from "../config/sessions.js";
 import { recoverInterruptedRuns } from "./active-runs.js";
 
@@ -53,13 +53,13 @@ function readStatusRows(): StatusRow[] {
     if (!line.trim()) {
       continue;
     }
-    let parsed: { message?: { openclawSystem?: { type?: string; data?: Record<string, unknown> } } };
+    let parsed: { message?: { playerOneSystem?: { type?: string; data?: Record<string, unknown> } } };
     try {
       parsed = JSON.parse(line);
     } catch {
       continue;
     }
-    const meta = parsed.message?.openclawSystem;
+    const meta = parsed.message?.playerOneSystem;
     if (meta?.type !== "compaction" || meta.data?.event !== "status") {
       continue;
     }
@@ -85,14 +85,14 @@ async function boot() {
 }
 
 beforeEach(async () => {
-  previousStateDir = process.env.EASY_STATE_DIR;
-  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-compaction-boot-"));
-  process.env.EASY_STATE_DIR = stateDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-compaction-boot-"));
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   clearSessionStoreCacheForTest();
   transcriptPath = path.join(stateDir, "agents", "main", "sessions", "session.jsonl");
   writeTranscript(transcriptPath);
   await upsertSessionStoreEntry({
-    storePath: easyStatePath("agents", "main", "sessions", "sessions.json"),
+    storePath: playerOneStatePath("agents", "main", "sessions", "sessions.json"),
     sessionKey: SESSION_KEY,
     entry: { sessionId: "session", sessionFile: transcriptPath, updatedAt: 1_700_000_000_000 } as never,
   });
@@ -101,9 +101,9 @@ beforeEach(async () => {
 afterEach(() => {
   clearSessionStoreCacheForTest();
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   fs.rmSync(stateDir, { recursive: true, force: true });
 });

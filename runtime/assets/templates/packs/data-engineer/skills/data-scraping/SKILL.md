@@ -2,7 +2,7 @@
 name: data-scraping
 parent: data-core
 description: "Extraction from hostile sources — fingerprint coherence, the browser→HTTP handoff, and catching silent structure drift before it corrupts the table."
-metadata: {"easy": {"emoji": "🕷️", "always": false}}
+metadata: {"player-one": {"emoji": "🕷️", "always": false}}
 disable-model-invocation: true
 ---
 

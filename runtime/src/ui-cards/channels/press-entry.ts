@@ -50,7 +50,7 @@ export type CardPressOutcome =
 
 type PressSlot = { answer: ((press: CardChannelPress) => Promise<CardPressOutcome>) | null };
 
-const slot = resolveGlobalSingleton<PressSlot>(Symbol.for("easy.ui-cards.channel-press"), () => ({ answer: null }));
+const slot = resolveGlobalSingleton<PressSlot>(Symbol.for("player-one.ui-cards.channel-press"), () => ({ answer: null }));
 
 /** Installed by the cards runtime; returns the uninstall. */
 export function installCardPressAnswerer(answer: NonNullable<PressSlot["answer"]>): () => void {

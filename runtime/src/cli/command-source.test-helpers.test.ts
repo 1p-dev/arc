@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 function makeTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-command-source-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-command-source-"));
   tempDirs.push(dir);
   return dir;
 }

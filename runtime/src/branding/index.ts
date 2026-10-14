@@ -9,10 +9,10 @@
  *
  * `paths.ts` is the security-relevant part: every filesystem path is built
  * there, and `brandingFile` basenames the request-derived filename so a URL
- * like `../../openclaw.json` collapses inside the branding directory.
+ * like `../../1p.json` collapses inside the branding directory.
  *
  * Moved out of `plugin/src/branding/` by chunk 13; plugin code reaches it
- * through `easy/plugin-sdk/easy-branding`.
+ * through `player-one/plugin-sdk/player-one-branding`.
  */
 /**
  * Branding asset pipeline — public surface.

@@ -96,7 +96,7 @@ interface ChatHeaderControlsProps {
    *  person had the thin edge tab on desktop and nothing at all on mobile. */
   onOpenPreview?: () => void;
   /** No box of its own: the controls sit in a bar that already has one (the
-   *  Easy Rider panel's chat bar, RiderChatBar) rather than floating over the
+   *  Sidekick panel's chat bar, SidekickChatBar) rather than floating over the
    *  transcript. */
   flat?: boolean;
 }
@@ -367,8 +367,8 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   // Floating, the controls are the mock's .chat-controls: 26px circles in the
   // muted tone, the hover tone under the pointer and while their panel is open,
   // with the corner's 16px glyphs at its 1.75 stroke (B34). A touch screen gets
-  // a finger's reach of about 44px tall (FLOATING_REACH). Flat, in the Easy
-  // Rider panel's chat bar, they keep that bar's sizes.
+  // a finger's reach of about 44px tall (FLOATING_REACH). Flat, in the Player One
+  // Sidekick panel's chat bar, they keep that bar's sizes.
   const triggerClass = flat
     ? "h-9 w-9 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8"
     : "relative h-[26px] w-[26px] rounded-full [corner-shape:round] text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
@@ -376,7 +376,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const reach = flat ? null : <ShellTouchReach className={FLOATING_REACH} />;
 
   // The two pickers, as the desktop's side-opening submenus or, on a phone
-  // and in the Easy Rider panel, as bottom sheets (RowActionSheet: a Radix
+  // and in the Sidekick panel, as bottom sheets (RowActionSheet: a Radix
   // submenu assumes room beside the menu, and a 460 px column has none).
   const sheets = useSubmenusAsSheets();
   const [sheet, setSheet] = useState<"folder" | "project" | null>(null);

@@ -3,7 +3,7 @@ name: gws-tasks
 version: 1.0.0
 description: "Google Tasks: Manage task lists and tasks."
 metadata:
-  easy:
+  player-one:
     emoji: "✅"
     category: "productivity"
     requires:

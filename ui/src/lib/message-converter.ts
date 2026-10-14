@@ -122,10 +122,10 @@ export type RawChatMessage = {
    */
   uiResponse?: { uiId: string; action: string; round: number; revision: number; values?: Record<string, unknown>; context?: Record<string, unknown> };
   /** Stable message identity used for merge-by-ID in useChatSync.
-   *  Server messages derive this from `__openclaw.id` or `__openclaw.seq`.
+   *  Server messages derive this from `__playerOne.id` or `__playerOne.seq`.
    *  Optimistic (client-side) messages use a client-generated UUID. */
   messageId?: string;
-  /** Easy toolResult messages carry these at the message level. */
+  /** Player One toolResult messages carry these at the message level. */
   toolCallId?: string;
   toolName?: string;
   isError?: boolean;
@@ -170,7 +170,7 @@ export type RawChatMessage = {
    */
   liveTail?: boolean;
   /**
-   * Transcript sequence number(s) from `__openclaw.seq`.
+   * Transcript sequence number(s) from `__playerOne.seq`.
    * Single value for unmerged messages; multiple when tool-result pairing or
    * consecutive-assistant merging collapses several raw messages into one.
    */
@@ -197,15 +197,15 @@ export type RawChatMessage = {
   replyToMessage?: boolean;
   /**
    * Set when this is a compaction boundary marker (runtime emits a system
-   * message tagged `__openclaw.kind:"compaction"`). `id` is the compaction
+   * message tagged `__playerOne.kind:"compaction"`). `id` is the compaction
    * entry id, used to lazily match its durable `chat.reports.list` report.
    */
   compaction?: UiCompactionMarker;
   /**
    * Set when this is a system entry (error / limit / restart / notice) the
-   * runtime tagged `__openclaw.kind:"system"`. Carries the typed metadata so the
+   * runtime tagged `__playerOne.kind:"system"`. Carries the typed metadata so the
    * converter routes it to the SystemNoticeCard instead of a plain user bubble.
-   * See openclaw/src/sessions/system-entry.ts.
+   * See player-one/src/sessions/system-entry.ts.
    */
   system?: UiSystemEntryMeta;
   /**
@@ -217,7 +217,7 @@ export type RawChatMessage = {
   compactionEpisode?: CompactionEpisode;
   /**
    * Set when this is a mid-conversation model switch (runtime emits a system
-   * message tagged `__openclaw.kind:"model_change"` for transcript model_change
+   * message tagged `__playerOne.kind:"model_change"` for transcript model_change
    * records after conversation has begun). Rendered as a "Switched to <model>"
    * divider; `thinkingLevel` is the effort level in effect at the switch, so
    * the divider reads "Switched to <model> · <level>" (a simultaneous effort
@@ -233,7 +233,7 @@ export type RawChatMessage = {
   };
   /**
    * Set when this is a mid-conversation effort (thinking level) switch
-   * (`__openclaw.kind:"thinking_level_change"`). Rendered as an
+   * (`__playerOne.kind:"thinking_level_change"`). Rendered as an
    * "Effort <level>" wavy divider, the effort twin of modelChange.
    */
   thinkingChange?: { level?: string };
@@ -330,7 +330,7 @@ export type UiSystemEntryMeta = {
   data?: Record<string, unknown>;
 };
 
-/** Read + lightly validate the `__openclaw.system` meta a system entry carries. */
+/** Read + lightly validate the `__playerOne.system` meta a system entry carries. */
 function readSystemEntryMeta(value: unknown): UiSystemEntryMeta | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const r = value as Record<string, unknown>;
@@ -508,9 +508,9 @@ function readAssistantUsage(value: unknown): AssistantUsageBuckets | undefined {
 }
 
 /** Per-message metadata that `chat.history` / `chat.history.page` attach via
- *  `__openclaw` plus the assistant `model`/`usage` fields. */
+ *  `__playerOne` plus the assistant `model`/`usage` fields. */
 export interface SeedMessageMeta {
-  /** Stable id (`__openclaw.id`, else `seq:<n>`) for useChatSync's merge-by-id. */
+  /** Stable id (`__playerOne.id`, else `seq:<n>`) for useChatSync's merge-by-id. */
   messageId?: string;
   transcriptSeqs?: number[];
   entryLocators?: TranscriptEntryLocator[];
@@ -547,7 +547,7 @@ export interface SeedMessageMeta {
  */
 export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
   const meta: SeedMessageMeta = {};
-  const oc = msg.__openclaw as
+  const oc = msg.__playerOne as
     | {
         seq?: number;
         id?: string;
@@ -739,7 +739,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
   let carryClientIds: string[] = [];
   let carryHiddenInputs: HiddenSyntheticInputKind[] = [];
   for (const msg of raw) {
-    const ocMeta = (msg as Record<string, unknown>).__openclaw as
+    const ocMeta = (msg as Record<string, unknown>).__playerOne as
       | {
           seq?: number;
           id?: string;
@@ -768,8 +768,8 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     }
     // Skip persisted abort partials -- these duplicate text already in the
     // transcript from the Pi runner's own flush.  The runtime writes them as
-    // a safety net with an `openclawAbort` marker.
-    if ((msg as Record<string, unknown>).openclawAbort) {
+    // a safety net with an `playerOneAbort` marker.
+    if ((msg as Record<string, unknown>).playerOneAbort) {
       if (ocSeq != null) carrySeqs.push(ocSeq);
       continue;
     }
@@ -872,7 +872,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       if (failedAttempt) entry.failedAttempt = failedAttempt;
     }
 
-    // Preserve Easy toolResult metadata for pairing
+    // Preserve Player One toolResult metadata for pairing
     if (role === "toolResult") {
       if (msg.toolCallId) entry.toolCallId = msg.toolCallId as string;
       if (msg.toolName) entry.toolName = msg.toolName as string;
@@ -938,18 +938,18 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     // System entry (error / limit / restart / notice) -- carry the typed meta so
     // the converter routes it to the SystemNoticeCard instead of a user bubble.
     //
-    // Source of truth is the typed `openclawSystem` field on the stored message.
-    // The runtime *core* reader lifts it onto `__openclaw.kind:"system"`, but the
+    // Source of truth is the typed `playerOneSystem` field on the stored message.
+    // The runtime *core* reader lifts it onto `__playerOne.kind:"system"`, but the
     // paged history reader (chat.history.page / offset-index reconstruct) and the
     // live broadcasters only attach {id,seq} and never lift kind:"system" -- they
-    // do preserve the raw `openclawSystem` field, though. So prefer the surfaced
+    // do preserve the raw `playerOneSystem` field, though. So prefer the surfaced
     // envelope, and fall back to the raw field, so a system notice lands in the
     // system slot on every wire path rather than rendering as a user bubble.
     if (ocMeta?.kind === "system") {
       const systemMeta = readSystemEntryMeta(ocMeta.system);
       if (systemMeta) entry.system = systemMeta;
     } else {
-      const systemMeta = readSystemEntryMeta((msg as Record<string, unknown>).openclawSystem);
+      const systemMeta = readSystemEntryMeta((msg as Record<string, unknown>).playerOneSystem);
       if (systemMeta) entry.system = systemMeta;
     }
 
@@ -986,14 +986,14 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
 
     // A telephone caller's turn: the runtime stamps `senderLabel` on the
     // stored message the way it does for any channel sender, so it survives
-    // every wire path like `openclawSystem` above.
+    // every wire path like `playerOneSystem` above.
     if (role === "user") {
       const caller = parseCallerSenderLabel((msg as Record<string, unknown>).senderLabel);
       if (caller) entry.caller = caller;
     }
 
     // Team chat (inter-session) provenance travels on the raw stored message
-    // (like `openclawSystem` above), so it survives every wire path -- core
+    // (like `playerOneSystem` above), so it survives every wire path -- core
     // reader, paged history, and live broadcast -- without runtime lifting.
     if (role === "user") {
       const prov = (msg as Record<string, unknown>).provenance as
@@ -1028,7 +1028,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     }
 
     // Stable message identity for merge-by-ID.
-    // Prefer __openclaw.id, fall back to seq-based ID.
+    // Prefer __playerOne.id, fall back to seq-based ID.
     if (typeof ocMeta?.id === "string") {
       entry.messageId = ocMeta.id;
     } else if (typeof ocMeta?.seq === "number") {
@@ -1486,7 +1486,7 @@ function extractFileUrl(block: ChatContentBlock): string | undefined {
  * Try to extract an image URL from an image content block.
  * Handles four formats:
  *   1. Anthropic nested base64: { source: { type: "base64", media_type, data } }
- *   2. Easy flat:           { data: "base64...", mimeType: "image/jpeg" }
+ *   2. Player One flat:           { data: "base64...", mimeType: "image/jpeg" }
  *   3. URL source (workspace):  { source: { type: "url", url: "https://..." } }
  *   4. Sanitised:               { omitted: true } -- returns undefined
  */
@@ -1502,7 +1502,7 @@ function extractImageDataUrl(block: ChatContentBlock): string | undefined {
   if (source?.type === "url" && typeof source.url === "string" && source.url.length > 0) {
     return source.url;
   }
-  // Format 2: Easy flat (data + mimeType at top level)
+  // Format 2: Player One flat (data + mimeType at top level)
   const data = (block as Record<string, unknown>).data as string | undefined;
   const mimeType = (block as Record<string, unknown>).mimeType as string | undefined;
   if (typeof data === "string" && data.length > 0) {
@@ -1571,7 +1571,7 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
         const matchingCall = toolCallMap.get(useId);
         if (!matchingCall) break;
         // Mutate the tool-call part to attach the result.
-        // Text only, on purpose. An image inside a tool result (a Rider
+        // Text only, on purpose. An image inside a tool result (a Sidekick
         // screenshot, a camera snap) is the MODEL'S copy: a base64 block the
         // runtime adds for a vision model. The chat never renders it. The same
         // picture is saved as a workspace file and reaches the card through the
@@ -1708,7 +1708,7 @@ function stableMessageId(msg: RawChatMessage, index: number): string {
   // later when the transcript row arrived. Server-originated rows have no
   // clientId and still fall through to the seq below.
   // The runtime also stamps that client id on the system entries it writes for
-  // the same turn (the Easy Rider lines). Those are not the operator's message:
+  // the same turn (the Sidekick lines). Those are not the operator's message:
   // keyed on the client id they took `msg-client-<uuid>` ahead of the durable
   // echo, which then fell back to a `~<entry id>` suffix and remounted anyway,
   // and two of them folded onto one row shared a React key. They key on their
@@ -2133,7 +2133,7 @@ function ownsHeldSystemEntries(
 function foldSystemTimelineEntries(messages: RawChatMessage[]): FoldedTimelineRow[] {
   const rows: FoldedTimelineRow[] = [];
   // Entries with no row above them to fold onto. On a chat's first turn the
-  // turn's own entries (the Easy Rider lines) land ahead of the operator's
+  // turn's own entries (the Sidekick lines) land ahead of the operator's
   // message; as rows of their own they pushed that message down the list, and
   // assistant-ui keys rows by position, so the optimistic bubble was unmounted
   // and a new one mounted as the transcript echo arrived: the bubble vanished
@@ -2905,7 +2905,7 @@ function mergeAssistantUsage(
  *      assistant: [text, tool_use]
  *      user: [tool_result]            (role=user, content is tool_result blocks)
  *
- * 2. Easy internal format:
+ * 2. Player One internal format:
  *      assistant: [text, toolCall]
  *      toolResult: { toolCallId, toolName, content, isError }  (role=toolResult)
  */
@@ -2915,7 +2915,7 @@ function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i];
 
-    // Format 2: Easy toolResult role -- synthesise a tool_result block
+    // Format 2: Player One toolResult role -- synthesise a tool_result block
     // and merge it into the preceding assistant message.
     if (msg.role === "toolResult" && msg.toolCallId) {
       if (result.length > 0) {

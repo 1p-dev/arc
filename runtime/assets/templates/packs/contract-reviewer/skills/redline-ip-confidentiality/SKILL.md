@@ -2,7 +2,7 @@
 name: redline-ip-confidentiality
 description: "IP ownership and confidentiality depth for contract review — present-vs-future assignment tense, the payment-conditioned assignment gap, background-IP licence-back scope, the feedback/improvements grab, and NDA duration/residuals traps. Load when the work touches who owns what or who may use what."
 parent: redline-core
-metadata: {"easy": {"emoji": "🔐", "always": false}}
+metadata: {"player-one": {"emoji": "🔐", "always": false}}
 disable-model-invocation: true
 ---
 

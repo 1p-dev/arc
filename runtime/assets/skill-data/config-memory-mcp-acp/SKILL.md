@@ -3,7 +3,7 @@ name: config-memory-mcp-acp
 description: "Writing to `memory.*`, `mcp.*`, `acp.*` -- global memory backend (builtin vs QMD), MCP server definitions consumed by embedded Pi and runtime adapters, and ACP runtime (dispatch, backend, allowedAgents, stream projection). Read before switching memory engines, before adding an MCP server, or before tuning ACP behaviour."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9E0"
 disable-model-invocation: true
 ---

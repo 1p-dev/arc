@@ -4,7 +4,7 @@ description: "The Files page (/workspaces): the workspaces agents keep their fil
 tags: [files, workspaces, workspace, files-menu, upload, download, browse, preview, edit, connect-storage, cloud-sync, sync-now, full-resync, detach, onedrive, google-drive, dropbox, box, sharepoint, webdav, s3, sftp, knowledge, fold, indexing, use, use-and-update, manual, agent, job]
 parent: ui-assistant
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4C1"
 disable-model-invocation: true
 ---

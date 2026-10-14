@@ -54,10 +54,10 @@ function usage() {
     "Usage: node scripts/trash-migration-dry-run.mjs [options]",
     "",
     "Options:",
-    "  --state-dir <path>          Easy state directory",
-    "  --config <path>             Override Easy config path",
+    "  --state-dir <path>          Player One state directory",
+    "  --config <path>             Override Player One config path",
     "  --sessions-db <path>        Override sessions.db",
-    "  --easy-db <path>            Override easy.db",
+    "  --player-one-db <path>            Override 1p.db",
     "  --orchestration-db <path>   Override legacy orchestration.db",
     "  --include-items              Include hashed item diagnostics",
     "  --pretty                     Pretty-print JSON",
@@ -71,7 +71,7 @@ function parseArgs(argv) {
     ["--state-dir", "stateDir"],
     ["--config", "configPath"],
     ["--sessions-db", "sessionsDb"],
-    ["--easy-db", "easyDb"],
+    ["--player-one-db", "playerOneDb"],
     ["--orchestration-db", "orchestrationDb"],
   ]);
 
@@ -104,7 +104,7 @@ function resolvePaths(options) {
   const resolveSuppliedPath = (value) => path.resolve(expandHome(String(value)));
   const homeDirectory = effectiveHomeDirectory();
   const defaultStateCandidates = [
-    path.join(homeDirectory, ".openclaw"),
+    path.join(homeDirectory, ".1p"),
     path.join(homeDirectory, ".clawdbot"),
     path.join(homeDirectory, ".moldbot"),
   ];
@@ -118,17 +118,17 @@ function resolvePaths(options) {
     }) ?? defaultStateCandidates[0];
   const stateDir = options.stateDir
     ? resolveSuppliedPath(options.stateDir)
-    : process.env.EASY_STATE_DIR
-      ? resolveSuppliedPath(process.env.EASY_STATE_DIR)
-      : process.env.EASY_STATE_DIR
-        ? resolveSuppliedPath(process.env.EASY_STATE_DIR)
+    : process.env.PLAYER_ONE_STATE_DIR
+      ? resolveSuppliedPath(process.env.PLAYER_ONE_STATE_DIR)
+      : process.env.PLAYER_ONE_STATE_DIR
+        ? resolveSuppliedPath(process.env.PLAYER_ONE_STATE_DIR)
         : defaultStateDir;
-  const explicitConfigPath = options.configPath ?? process.env.EASY_CONFIG_PATH;
+  const explicitConfigPath = options.configPath ?? process.env.PLAYER_ONE_CONFIG_PATH;
   const configCandidates = (
     explicitConfigPath
       ? [explicitConfigPath]
       : [
-          path.join(stateDir, "openclaw.json"),
+          path.join(stateDir, "1p.json"),
           path.join(stateDir, "clawdbot.json"),
           path.join(stateDir, "moldbot.json"),
         ]
@@ -150,7 +150,7 @@ function resolvePaths(options) {
     sessionsDb: options.sessionsDb
       ? resolveSuppliedPath(options.sessionsDb)
       : path.join(stateDir, "sessions.db"),
-    easyDb: options.easyDb ? resolveSuppliedPath(options.easyDb) : path.join(stateDir, "easy.db"),
+    playerOneDb: options.playerOneDb ? resolveSuppliedPath(options.playerOneDb) : path.join(stateDir, "1p.db"),
     orchestrationDb: options.orchestrationDb
       ? resolveSuppliedPath(options.orchestrationDb)
       : path.join(stateDir, "jobs", "orchestration.db"),
@@ -181,7 +181,7 @@ function canonicalAgentId(sessionKey) {
 
 function effectiveHomeDirectory() {
   const configured =
-    process.env.EASY_HOME ?? process.env.HOME ?? process.env.USERPROFILE ?? os.homedir();
+    process.env.PLAYER_ONE_HOME ?? process.env.HOME ?? process.env.USERPROFILE ?? os.homedir();
   if (configured === "~") return path.resolve(os.homedir());
   if (configured.startsWith("~/") || configured.startsWith("~\\")) {
     return path.resolve(os.homedir(), configured.slice(2));
@@ -393,7 +393,7 @@ function makeCandidate(key, origin = "key") {
     sessionFiles: new Set(),
     runtimeRows: 0,
     legacyRows: 0,
-    easyRows: 0,
+    playerOneRows: 0,
     tombstones: 0,
     trashRows: 0,
     deletedArchives: 0,
@@ -622,8 +622,8 @@ function ingestCatalogueTable(db, table, sourceKind, source, candidates, totals)
       candidate.legacyRows += 1;
       totals.legacyCatalogueRows += 1;
     } else {
-      candidate.easyRows += 1;
-      totals.easyCatalogueRows += 1;
+      candidate.playerOneRows += 1;
+      totals.playerOneCatalogueRows += 1;
     }
     source.rows += 1;
     addString(candidate.sessionIds, row.sessionId);
@@ -1155,8 +1155,8 @@ function buildTranscriptPlans(discovery, stateDir, candidates) {
     addTranscriptPlan(plans, sessionsDir, [agentId]);
   }
   addTranscriptPlan(plans, path.join(stateDir, "sessions"), [DEFAULT_AGENT_ID]);
-  if (process.env.EASY_HOME || path.basename(stateDir) === ".openclaw") {
-    addTranscriptPlan(plans, path.join(effectiveHomeDirectory(), ".openclaw", "sessions"), [
+  if (process.env.PLAYER_ONE_HOME || path.basename(stateDir) === ".1p") {
+    addTranscriptPlan(plans, path.join(effectiveHomeDirectory(), ".1p", "sessions"), [
       DEFAULT_AGENT_ID,
     ]);
   }
@@ -1367,7 +1367,7 @@ function classifyBase(candidate, context) {
   }
 
   const hasRuntime = candidate.runtimeRows > 0;
-  const hasCatalogue = candidate.legacyRows > 0 || candidate.easyRows > 0;
+  const hasCatalogue = candidate.legacyRows > 0 || candidate.playerOneRows > 0;
   const hasLive = candidate.liveTranscripts > 0;
   const hasDeleted = candidate.deletedArchives > 0;
   const hasReset = candidate.resetArchives > 0;
@@ -1414,8 +1414,8 @@ function classifyBase(candidate, context) {
     return "stale_absent";
   }
   if (!typedTrash && !tombstone && hasRuntime && hasCatalogue && hasLive && !hasDeleted) {
-    const bothCataloguesExpected = context.easyCataloguePresent && context.legacyCataloguePresent;
-    if (bothCataloguesExpected && (candidate.easyRows === 0 || candidate.legacyRows === 0)) {
+    const bothCataloguesExpected = context.playerOneCataloguePresent && context.legacyCataloguePresent;
+    if (bothCataloguesExpected && (candidate.playerOneRows === 0 || candidate.legacyRows === 0)) {
       candidate.reasons.add("catalogue_divergence");
       return "recoverable_orphan";
     }
@@ -1553,7 +1553,7 @@ function applyChildSafety(candidates, edges, totals) {
 function classifyCandidates(candidates, sources, totals, globalProbeReasons) {
   const context = {
     globalProbeReasons,
-    easyCataloguePresent: sources.easyDb.recognizedTables.some((table) =>
+    playerOneCataloguePresent: sources.playerOneDb.recognizedTables.some((table) =>
       CATALOGUE_TABLES.includes(table),
     ),
     legacyCataloguePresent: sources.orchestrationDb.recognizedTables.some((table) =>
@@ -1593,7 +1593,7 @@ export function scanTrashMigration(options = {}) {
     candidates: 0,
     runtimeRows: 0,
     legacyCatalogueRows: 0,
-    easyCatalogueRows: 0,
+    playerOneCatalogueRows: 0,
     legacyTombstones: 0,
     interruptedArchives: 0,
     existingTrash: 0,
@@ -1608,7 +1608,7 @@ export function scanTrashMigration(options = {}) {
   const sources = {
     config: null,
     sessionsDb: null,
-    easyDb: null,
+    playerOneDb: null,
     orchestrationDb: null,
   };
 
@@ -1631,12 +1631,12 @@ export function scanTrashMigration(options = {}) {
   closeDatabase(sessions.db, globalProbeReasons, "sessions_db");
   if (!sessions.source.present) globalProbeReasons.add("sessions_db_missing");
 
-  const easy = openReadOnlyDatabase(paths.easyDb, "easy_db", globalProbeReasons);
-  sources.easyDb = easy.source;
-  if (easy.db) {
-    ingestCatalogueDb(easy.db, "easy_db", easy.source, candidates, totals, globalProbeReasons);
+  const easy = openReadOnlyDatabase(paths.playerOneDb, "player_one_db", globalProbeReasons);
+  sources.playerOneDb = player-one.source;
+  if (1p.db) {
+    ingestCatalogueDb(1p.db, "player_one_db", player-one.source, candidates, totals, globalProbeReasons);
   }
-  closeDatabase(easy.db, globalProbeReasons, "easy_db");
+  closeDatabase(1p.db, globalProbeReasons, "player_one_db");
 
   const orchestration = openReadOnlyDatabase(
     paths.orchestrationDb,
@@ -1689,7 +1689,7 @@ export function scanTrashMigration(options = {}) {
       candidate.deletedArchives > 0 &&
       candidate.trashRows === 0 &&
       candidate.tombstones === 0 &&
-      (candidate.legacyRows > 0 || candidate.easyRows > 0),
+      (candidate.legacyRows > 0 || candidate.playerOneRows > 0),
   ).length;
 
   const edges = classifyCandidates(candidates, sources, totals, globalProbeReasons);

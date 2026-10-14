@@ -150,7 +150,7 @@ export function wrapNoteMessage(message: string, options: { maxWidth?: number; c
 }
 
 export function note(message: string, title?: string) {
-  if (isSuppressedByEnv(process.env.EASY_SUPPRESS_NOTES)) {
+  if (isSuppressedByEnv(process.env.PLAYER_ONE_SUPPRESS_NOTES)) {
     return;
   }
   clackNote(wrapNoteMessage(message), stylePromptTitle(title));

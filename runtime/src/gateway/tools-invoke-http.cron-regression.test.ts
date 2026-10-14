@@ -40,8 +40,8 @@ vi.mock("../plugins/tools.js", async (importOriginal) => ({
   getPluginToolMeta: noPluginToolMeta,
 }));
 
-vi.mock("../agents/easy-tools.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../agents/easy-tools.js")>();
+vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/player-one-tools.js")>();
   const tools = [
     {
       name: "cron",
@@ -56,7 +56,7 @@ vi.mock("../agents/easy-tools.js", async (importOriginal) => {
   ];
   return {
     ...actual,
-    createEasyTools: () => tools,
+    createPlayerOneTools: () => tools,
   };
 });
 

@@ -31,7 +31,7 @@ type PackageManifest = PluginPackageManifest & {
 };
 
 const MISSING_EXTENSIONS_ERROR =
-  'package.json missing openclaw.extensions; update the plugin package to include openclaw.extensions (for example ["./dist/index.js"]). See https://docs.openclaw.ai/help/troubleshooting#plugin-install-fails-with-missing-openclaw-extensions';
+  'package.json missing player-one.extensions; update the plugin package to include player-one.extensions (for example ["./dist/index.js"]). See https://docs.openclaw.ai/help/troubleshooting#plugin-install-fails-with-missing-openclaw-extensions';
 const PLUGIN_ARCHIVE_ROOT_MARKERS = [
   "package.json",
   ...PLUGIN_MANIFEST_FILENAMES,
@@ -43,8 +43,8 @@ const PLUGIN_ARCHIVE_ROOT_MARKERS = [
 /**
  * Codes returned to whoever asked for the install, over the plugin RPC and the
  * CLI. The key and the value spell the same thing; product gap 77 was two of
- * them that did not (`MISSING_EASY_EXTENSIONS` carrying
- * `"missing_openclaw_extensions"`), which reads as a bug every time somebody
+ * them that did not (`MISSING_PLAYER_ONE_EXTENSIONS` carrying
+ * `"missing_player_one_extensions"`), which reads as a bug every time somebody
  * greps for one and finds the other.
  */
 export const PLUGIN_INSTALL_ERROR_CODE = {
@@ -52,8 +52,8 @@ export const PLUGIN_INSTALL_ERROR_CODE = {
   INVALID_MIN_HOST_VERSION: "invalid_min_host_version",
   UNKNOWN_HOST_VERSION: "unknown_host_version",
   INCOMPATIBLE_HOST_VERSION: "incompatible_host_version",
-  MISSING_EASY_EXTENSIONS: "missing_easy_extensions",
-  EMPTY_EASY_EXTENSIONS: "empty_easy_extensions",
+  MISSING_PLAYER_ONE_EXTENSIONS: "missing_player_one_extensions",
+  EMPTY_PLAYER_ONE_EXTENSIONS: "empty_player_one_extensions",
   NPM_PACKAGE_NOT_FOUND: "npm_package_not_found",
   PLUGIN_ID_MISMATCH: "plugin_id_mismatch",
 } as const;
@@ -66,8 +66,8 @@ export const PLUGIN_INSTALL_ERROR_CODE = {
  * go through rather than an equality test against a literal.
  */
 export const LEGACY_PLUGIN_INSTALL_ERROR_CODE = {
-  MISSING_EASY_EXTENSIONS: "missing_openclaw_extensions",
-  EMPTY_EASY_EXTENSIONS: "empty_openclaw_extensions",
+  MISSING_PLAYER_ONE_EXTENSIONS: "missing_player_one_extensions",
+  EMPTY_PLAYER_ONE_EXTENSIONS: "empty_player_one_extensions",
 } as const satisfies Partial<Record<keyof typeof PLUGIN_INSTALL_ERROR_CODE, string>>;
 
 export type PluginInstallErrorCode = (typeof PLUGIN_INSTALL_ERROR_CODE)[keyof typeof PLUGIN_INSTALL_ERROR_CODE];
@@ -181,7 +181,7 @@ function matchesExpectedPluginId(params: {
   );
 }
 
-function ensureEasyExtensions(params: { manifest: PackageManifest }):
+function ensurePlayerOneExtensions(params: { manifest: PackageManifest }):
   | {
       ok: true;
       entries: string[];
@@ -196,14 +196,14 @@ function ensureEasyExtensions(params: { manifest: PackageManifest }):
     return {
       ok: false,
       error: MISSING_EXTENSIONS_ERROR,
-      code: PLUGIN_INSTALL_ERROR_CODE.MISSING_EASY_EXTENSIONS,
+      code: PLUGIN_INSTALL_ERROR_CODE.MISSING_PLAYER_ONE_EXTENSIONS,
     };
   }
   if (resolved.status === "empty") {
     return {
       ok: false,
-      error: "package.json openclaw.extensions is empty",
-      code: PLUGIN_INSTALL_ERROR_CODE.EMPTY_EASY_EXTENSIONS,
+      error: "package.json player-one.extensions is empty",
+      code: PLUGIN_INSTALL_ERROR_CODE.EMPTY_PLAYER_ONE_EXTENSIONS,
     };
   }
   return {
@@ -414,7 +414,7 @@ async function installBundleFromSourceDir(
     });
   } catch (err) {
     logger.warn?.(
-      `Bundle "${pluginId}" code safety scan failed (${String(err)}). Installation continues; run "openclaw security audit --deep" after install.`,
+      `Bundle "${pluginId}" code safety scan failed (${String(err)}). Installation continues; run "1p security audit --deep" after install.`,
     );
   }
 
@@ -469,7 +469,7 @@ async function detectNativePackageInstallSource(packageDir: string): Promise<boo
 
   try {
     const manifest = await runtime.readJsonFile<PackageManifest>(manifestPath);
-    return ensureEasyExtensions({ manifest }).ok;
+    return ensurePlayerOneExtensions({ manifest }).ok;
   } catch {
     return false;
   }
@@ -495,7 +495,7 @@ async function installPluginFromPackageDir(
     return { ok: false, error: `invalid package.json: ${String(err)}` };
   }
 
-  const extensionsResult = ensureEasyExtensions({
+  const extensionsResult = ensurePlayerOneExtensions({
     manifest,
   });
   if (!extensionsResult.ok) {
@@ -512,7 +512,7 @@ async function installPluginFromPackageDir(
 
   // Prefer the canonical `id` from the plugin manifest over the npm package name.
   // This avoids a latent key-mismatch bug: if the manifest id (e.g. "memory-cognee")
-  // differs from the npm package name (e.g. "cognee-openclaw"), the plugin registry
+  // differs from the npm package name (e.g. "cognee-player-one"), the plugin registry
   // uses the manifest id as the authoritative key, so the config entry must match it.
   const ocManifestResult = runtime.loadPluginManifest(params.packageDir);
   const manifestPluginId =
@@ -553,20 +553,20 @@ async function installPluginFromPackageDir(
     if (minHostVersionCheck.kind === "invalid") {
       return {
         ok: false,
-        error: `invalid package.json openclaw.install.minHostVersion: ${minHostVersionCheck.error}`,
+        error: `invalid package.json player-one.install.minHostVersion: ${minHostVersionCheck.error}`,
         code: PLUGIN_INSTALL_ERROR_CODE.INVALID_MIN_HOST_VERSION,
       };
     }
     if (minHostVersionCheck.kind === "unknown_host_version") {
       return {
         ok: false,
-        error: `plugin "${pluginId}" requires Easy >=${minHostVersionCheck.requirement.minimumLabel}, but this host version could not be determined. Re-run from a released build or set EASY_VERSION and retry.`,
+        error: `plugin "${pluginId}" requires Player One >=${minHostVersionCheck.requirement.minimumLabel}, but this host version could not be determined. Re-run from a released build or set PLAYER_ONE_VERSION and retry.`,
         code: PLUGIN_INSTALL_ERROR_CODE.UNKNOWN_HOST_VERSION,
       };
     }
     return {
       ok: false,
-      error: `plugin "${pluginId}" requires Easy >=${minHostVersionCheck.requirement.minimumLabel}, but this host is ${minHostVersionCheck.currentVersion}. Upgrade Easy and retry.`,
+      error: `plugin "${pluginId}" requires Player One >=${minHostVersionCheck.requirement.minimumLabel}, but this host is ${minHostVersionCheck.currentVersion}. Upgrade Player One and retry.`,
       code: PLUGIN_INSTALL_ERROR_CODE.INCOMPATIBLE_HOST_VERSION,
     };
   }
@@ -579,7 +579,7 @@ async function installPluginFromPackageDir(
     });
   } catch (err) {
     logger.warn?.(
-      `Plugin "${pluginId}" code safety scan failed (${String(err)}). Installation continues; run "openclaw security audit --deep" after install.`,
+      `Plugin "${pluginId}" code safety scan failed (${String(err)}). Installation continues; run "1p security audit --deep" after install.`,
     );
   }
 
@@ -631,7 +631,7 @@ export async function installPluginFromArchive(
 
   return await runtime.withExtractedArchiveRoot({
     archivePath,
-    tempDirPrefix: "openclaw-plugin-",
+    tempDirPrefix: "player-one-plugin-",
     timeoutMs,
     logger,
     rootMarkers: PLUGIN_ARCHIVE_ROOT_MARKERS,
@@ -752,7 +752,7 @@ export async function installPluginFromNpmSpec(params: {
 
   logger.info?.(`Downloading ${spec}…`);
   const flowResult = await runtime.installFromNpmSpecArchiveWithInstaller({
-    tempDirPrefix: "openclaw-npm-pack-",
+    tempDirPrefix: "player-one-npm-pack-",
     spec,
     timeoutMs,
     expectedIntegrity: params.expectedIntegrity,

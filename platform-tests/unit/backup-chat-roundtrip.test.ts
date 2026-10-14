@@ -11,14 +11,14 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   orchestrationDataDir as dataDir,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
   sqlParams,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { startExport } from "../../runtime/src/backup/export.js";
 import type { ExportRecord } from "../../runtime/src/backup/registry.js";
 import {
@@ -44,7 +44,7 @@ import { restoreChatSession } from "../../runtime/src/sessions/session-restore.j
 import { resolveSessionTranscriptPath } from "../../runtime/src/config/sessions/paths.js";
 import { SessionStore } from "../../runtime/src/config/sessions/session-store.js";
 import { sessionStorePathForAgent } from "../../runtime/src/sessions/session-restore.js";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 
 const AGENT_ID = "main";
 const SESSION_KEY = "agent:main:web:chat-export-sample";
@@ -59,18 +59,18 @@ let previousConfigPath: string | undefined;
 
 beforeEach(async () => {
   directory = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-chat-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = nodePath.join(directory, "openclaw.json");
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = nodePath.join(directory, "1p.json");
   // The chat depends on its agent, so the target has to have one: without it
   // every import is correctly refused with a missing dependency.
   nodeFs.writeFileSync(
-    process.env.EASY_CONFIG_PATH,
+    process.env.PLAYER_ONE_CONFIG_PATH,
     `${JSON.stringify({ agents: { list: [{ id: AGENT_ID, name: "Main" }] } })}\n`,
   );
   setDbPathForTests(nodePath.join(directory, "data", "orchestration.db"));
-  setEasyDbPathForTests(nodePath.join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(directory, "1p.db"));
 
   workspaceRoot = nodePath.join(directory, "workspace-chat");
   nodeFs.mkdirSync(nodePath.join(workspaceRoot, "uploads"), { recursive: true });
@@ -88,12 +88,12 @@ beforeEach(async () => {
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   for (const [name, value] of [
-    ["EASY_STATE_DIR", previousStateDir],
-    ["EASY_CONFIG_PATH", previousConfigPath],
+    ["PLAYER_ONE_STATE_DIR", previousStateDir],
+    ["PLAYER_ONE_CONFIG_PATH", previousConfigPath],
   ] as const) {
     if (value === undefined) {
       delete process.env[name];
@@ -208,7 +208,7 @@ describe("chat export and import", () => {
     const header = JSON.parse(nodeFs.readFileSync(transcript, "utf-8").split("\n")[0]) as Record<string, unknown>;
     expect(header.id).toBe(SOURCE_SESSION_ID);
     expect(header.cwd).toBe(workspaceRoot);
-    expect(header.easySessionVersion).toBe(1);
+    expect(header.playerOneSessionVersion).toBe(1);
 
     const runtime = SessionStore.get(sessionStorePathForAgent(AGENT_ID), SESSION_KEY);
     expect(runtime?.sessionId).toBe(SOURCE_SESSION_ID);
@@ -383,7 +383,7 @@ describe("chat export and import", () => {
     expect(packed).toContain("sk-abc");
     // Everything else in the conversation survives.
     expect(packed).toContain("Thanks, that is what I needed.");
-    expect(packed).toContain("<easy-checkpoint>");
+    expect(packed).toContain("<player-one-checkpoint>");
   });
 
   it("round-trips into a wiped instance: file, rows, project and upload all come back", async () => {

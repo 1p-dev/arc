@@ -16,12 +16,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { clearConfigCache, clearConfigSnapshotCache, clearRuntimeConfigSnapshot } from "../config/io.js";
-import { closeEasyDb, getEasyDb } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import { resolveExecApprovalsPath, type ExecApprovalsFile } from "../infra/exec-approvals.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
-import { captureEnv, easyEnvNamesToClear } from "../test-utils/env.js";
+import { captureEnv, playerOneEnvNamesToClear } from "../test-utils/env.js";
 import {
   EXEC_PERMISSION_MODES_MIGRATION_ID,
   createExecPermissionModesMigration,
@@ -29,10 +29,10 @@ import {
   instanceHasSessionTranscripts,
   migration,
 } from "./2026-09-24-exec-permission-modes.js";
-import { EASY_MIGRATIONS, easyMigrationMarkerKey, runEasyMigrations } from "./index.js";
-import type { EasyMigrationLogger } from "./types.js";
+import { PLAYER_ONE_MIGRATIONS, playerOneMigrationMarkerKey, runPlayerOneMigrations } from "./index.js";
+import type { PlayerOneMigrationLogger } from "./types.js";
 
-const config = (value: unknown) => value as EasyConfig;
+const config = (value: unknown) => value as PlayerOneConfig;
 const approvals = (value: unknown) => value as ExecApprovalsFile;
 const EMPTY_APPROVALS = approvals({ version: 1, agents: {} });
 
@@ -195,7 +195,7 @@ describe("agents with their own exec settings", () => {
     expect(stamp.agents).toEqual({ gauge: "conservative" });
   });
 
-  it("an agent whose commands go to the paired computer gets no mode: Easy Rider's access level governs it", () => {
+  it("an agent whose commands go to the paired computer gets no mode: Sidekick's access level governs it", () => {
     const stamp = decideExecPermissionStamp({
       config: config({ agents: { list: [agent("main"), agent("rider", { tools: { exec: { host: "node" } } })] } }),
       approvals: EMPTY_APPROVALS,
@@ -238,16 +238,16 @@ describe("a new instance", () => {
 });
 
 describe("at boot, through the common runner", () => {
-  const ownershipKey = Symbol.for("openclaw.gatewayProcessOwnership");
+  const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
   const envKeys = [
     "HOME",
-    "EASY_STATE_DIR",
-    "EASY_CONFIG_PATH",
-    "EASY_DISABLE_CONFIG_CACHE",
-    ...easyEnvNamesToClear("EASY_HOME"),
-    ...easyEnvNamesToClear("EASY_CONFIG_DIR"),
-    ...easyEnvNamesToClear("EASY_TEST_FAST"),
-    ...easyEnvNamesToClear("EASY_AGENT_FILES"),
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_CONFIG_PATH",
+    "PLAYER_ONE_DISABLE_CONFIG_CACHE",
+    ...playerOneEnvNamesToClear("PLAYER_ONE_HOME"),
+    ...playerOneEnvNamesToClear("PLAYER_ONE_CONFIG_DIR"),
+    ...playerOneEnvNamesToClear("PLAYER_ONE_TEST_FAST"),
+    ...playerOneEnvNamesToClear("PLAYER_ONE_AGENT_FILES"),
   ];
   let envSnapshot: ReturnType<typeof captureEnv>;
   let root: string;
@@ -255,18 +255,18 @@ describe("at boot, through the common runner", () => {
   let stateDir: string;
   let configPath: string;
   let lines: string[];
-  const log: EasyMigrationLogger = {
+  const log: PlayerOneMigrationLogger = {
     info: (line) => lines.push(line),
     warn: (line) => lines.push(`warn: ${line}`),
   };
 
-  const boot = () => runEasyMigrations({ migrations: [migration], log });
+  const boot = () => runPlayerOneMigrations({ migrations: [migration], log });
   const stored = () => JSON.parse(fs.readFileSync(resolveExecApprovalsPath(), "utf8")) as ExecApprovalsFile;
   const marked = () =>
     Boolean(
-      getEasyDb()
-        .prepare("SELECT 1 FROM easy_meta WHERE key = ?")
-        .get(easyMigrationMarkerKey(EXEC_PERMISSION_MODES_MIGRATION_ID)),
+      getPlayerOneDb()
+        .prepare("SELECT 1 FROM player_one_meta WHERE key = ?")
+        .get(playerOneMigrationMarkerKey(EXEC_PERMISSION_MODES_MIGRATION_ID)),
     );
 
   function writeConfig(value: unknown): void {
@@ -293,7 +293,7 @@ describe("at boot, through the common runner", () => {
     fs.writeFileSync(resolveExecApprovalsPath(), `${JSON.stringify(value, null, 2)}\n`);
   }
 
-  /** Every file under `dir` by content hash, easy.db (the runner's own store) left out. */
+  /** Every file under `dir` by content hash, 1p.db (the runner's own store) left out. */
   function snapshotTree(dir: string): Record<string, string> {
     const rows: Record<string, string> = {};
     const walk = (current: string) => {
@@ -301,7 +301,7 @@ describe("at boot, through the common runner", () => {
         const full = path.join(current, entry.name);
         if (entry.isDirectory()) {
           walk(full);
-        } else if (!entry.name.startsWith("easy.db")) {
+        } else if (!entry.name.startsWith("1p.db")) {
           rows[path.relative(dir, full)] = crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex");
         }
       }
@@ -318,29 +318,29 @@ describe("at boot, through the common runner", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "exec-permission-modes-boot-"));
     home = path.join(root, "home");
     stateDir = path.join(root, "state");
-    configPath = path.join(stateDir, "openclaw.json");
+    configPath = path.join(stateDir, "1p.json");
     fs.mkdirSync(home, { recursive: true });
     fs.mkdirSync(stateDir, { recursive: true });
     process.env.HOME = home;
-    process.env.EASY_STATE_DIR = stateDir;
-    process.env.EASY_CONFIG_PATH = configPath;
-    process.env.EASY_DISABLE_CONFIG_CACHE = "1";
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_DISABLE_CONFIG_CACHE = "1";
     // As shipped: agents live in their own files (vitest's default is off).
-    process.env.EASY_AGENT_FILES = "only";
+    process.env.PLAYER_ONE_AGENT_FILES = "only";
     // The config home exists on every running instance; a home with none has
     // a test of its own below.
     fs.mkdirSync(path.dirname(resolveExecApprovalsPath()), { recursive: true });
     clearRuntimeConfigSnapshot();
     clearConfigCache();
     clearConfigSnapshotCache();
-    closeEasyDb();
+    closePlayerOneDb();
     claimGatewayProcessOwnership();
     lines = [];
   });
 
   afterEach(() => {
     delete (globalThis as Record<PropertyKey, unknown>)[ownershipKey];
-    closeEasyDb();
+    closePlayerOneDb();
     clearRuntimeConfigSnapshot();
     clearConfigCache();
     clearConfigSnapshotCache();
@@ -349,7 +349,7 @@ describe("at boot, through the common runner", () => {
   });
 
   it("is registered with the common runner", () => {
-    expect(EASY_MIGRATIONS.map((entry) => entry.id)).toContain(EXEC_PERMISSION_MODES_MIGRATION_ID);
+    expect(PLAYER_ONE_MIGRATIONS.map((entry) => entry.id)).toContain(EXEC_PERMISSION_MODES_MIGRATION_ID);
     expect(migration.id).toBe(EXEC_PERMISSION_MODES_MIGRATION_ID);
   });
 
@@ -361,7 +361,7 @@ describe("at boot, through the common runner", () => {
     writeTranscript("main");
     writeApprovals({
       version: 1,
-      socket: { path: "~/.openclaw/exec-approvals.sock", token: "fixture-token" },
+      socket: { path: "~/.1p/exec-approvals.sock", token: "fixture-token" },
       defaults: {},
       agents: { main: { allowlist: [{ id: "keep-me", pattern: "/usr/bin/jq", lastUsedAt: 1 }] } },
     });
@@ -381,7 +381,7 @@ describe("at boot, through the common runner", () => {
     expect(after.agents?.gauge).toBeUndefined();
     expect(after.agents?.main?.mode).toBeUndefined();
     expect(after.agents?.main?.allowlist).toEqual([{ id: "keep-me", pattern: "/usr/bin/jq", lastUsedAt: 1 }]);
-    expect(after.socket).toEqual({ path: "~/.openclaw/exec-approvals.sock", token: "fixture-token" });
+    expect(after.socket).toEqual({ path: "~/.1p/exec-approvals.sock", token: "fixture-token" });
     expect(fs.readFileSync(resolveExecApprovalsPath(), "utf8")).not.toBe(approvalsBefore);
 
     // The operator's config and agent files are byte for byte what they were:
@@ -450,20 +450,20 @@ describe("at boot, through the common runner", () => {
     expect(marked()).toBe(false);
   });
 
-  it("stamps a fresh install under the Easy name where it lives, and grows no ~/.openclaw", () => {
+  it("stamps a fresh install under the Player One name where it lives, and grows no ~/.1p", () => {
     // The store resolves the file under the config home, so a home with
-    // neither spelling gets ~/.easy, the name a fresh install has (the
+    // neither spelling gets ~/.1p, the name a fresh install has (the
     // 171-jump fresh-install pin holds the same for the whole boot).
     writeConfig({ agents: { defaults: {} } });
-    fs.rmSync(path.join(home, ".easy"), { recursive: true, force: true });
-    fs.rmSync(path.join(home, ".openclaw"), { recursive: true, force: true });
+    fs.rmSync(path.join(home, ".1p"), { recursive: true, force: true });
+    fs.rmSync(path.join(home, ".1p"), { recursive: true, force: true });
 
     const summary = boot();
 
     expect(summary.results.map((result) => result.outcome)).toEqual(["ran"]);
-    expect(resolveExecApprovalsPath()).toBe(path.join(home, ".easy", "exec-approvals.json"));
+    expect(resolveExecApprovalsPath()).toBe(path.join(home, ".1p", "exec-approvals.json"));
     expect(stored().defaults?.mode).toBe("most-things");
-    expect(fs.existsSync(path.join(home, ".openclaw"))).toBe(false);
+    expect(fs.existsSync(path.join(home, ".1p"))).toBe(false);
   });
 
   it("decides from the config it is given, so the decision and the boot cannot drift apart", () => {
@@ -472,7 +472,7 @@ describe("at boot, through the common runner", () => {
       used: () => true,
     });
 
-    runEasyMigrations({ migrations: [injected], log });
+    runPlayerOneMigrations({ migrations: [injected], log });
 
     expect(stored().defaults?.mode).toBe("conservative");
   });

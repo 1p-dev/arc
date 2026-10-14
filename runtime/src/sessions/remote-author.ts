@@ -182,7 +182,7 @@ export function presentRemoteAuthorName(author: Pick<TeamChatRemoteAuthor, "kind
  * What a stranger on a public link is called, and it is not negotiable.
  *
  * A visitor supplies no name and is never asked for one: the open endpoint
- * refuses the Easy envelope outright, so there is no field they could put one
+ * refuses the Player One envelope outright, so there is no field they could put one
  * in, and an invented person rendered beside their words is the impersonation
  * `planning/a2a-agent-sharing/docs/access.md` forbids. A constant is also what
  * keeps the model marker below free of anything the caller wrote.
@@ -215,7 +215,7 @@ export function buildNoticeRemoteAuthor(input: { peerId: string; peerLabel: stri
 /**
  * A CODING HARNESS the operator connected over MCP (Claude Code, Codex, Cursor):
  * an agent on the operator's own machine, speaking into a chat here with an
- * API key (planning/easy-mcp/README.md, "Harness messages").
+ * API key (planning/player-one-mcp/README.md, "Harness messages").
  *
  * It rides the same `remote_peer` door and the same author block as a
  * connected instance, because it is the same fact: somebody who is not the
@@ -234,7 +234,7 @@ export function buildNoticeRemoteAuthor(input: { peerId: string; peerLabel: stri
 export const MCP_HARNESS_CHANNEL = MCP_CHANNEL_ID;
 export const MCP_HARNESS_PEER_ID_PREFIX = "mcp:";
 /** The `sourceTool` on a harness turn's provenance. */
-export const MCP_HARNESS_SOURCE_TOOL = "easy-mcp";
+export const MCP_HARNESS_SOURCE_TOOL = "player-one-mcp";
 
 export function mcpHarnessPeerId(keyId: string): string {
   return `${MCP_HARNESS_PEER_ID_PREFIX}${keyId}`;
@@ -439,7 +439,7 @@ export type RemoteSpeakerContact = {
 
 /**
  * The model-facing tag for one remote speaker:
- * `[remote agent "Easy (example.test)" ✓ c-7kq2]`, `[remote person "Visitor 3f2a9b" c-9a01]`.
+ * `[remote agent "Player One (example.test)" ✓ c-7kq2]`, `[remote person "Visitor 3f2a9b" c-9a01]`.
  *
  * SHORT, AND EXPLAINED ONCE. The operator asked for small prompts, so the tag
  * carries only what differs per speaker and the `remote-agent-writing` skill

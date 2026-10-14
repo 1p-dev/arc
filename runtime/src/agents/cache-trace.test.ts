@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveUserPath } from "../utils.js";
 import { createCacheTrace } from "./cache-trace.js";
 
@@ -13,7 +13,7 @@ afterEach(() => {
 describe("createCacheTrace", () => {
   it("returns null when diagnostics cache tracing is disabled", () => {
     const trace = createCacheTrace({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       env: {},
     });
 
@@ -27,7 +27,7 @@ describe("createCacheTrace", () => {
         diagnostics: {
           cacheTrace: {
             enabled: true,
-            filePath: "~/.openclaw/logs/cache-trace.jsonl",
+            filePath: "~/.1p/logs/cache-trace.jsonl",
           },
         },
       },
@@ -39,7 +39,7 @@ describe("createCacheTrace", () => {
     });
 
     expect(trace).not.toBeNull();
-    expect(trace?.filePath).toBe(resolveUserPath("~/.openclaw/logs/cache-trace.jsonl"));
+    expect(trace?.filePath).toBe(resolveUserPath("~/.1p/logs/cache-trace.jsonl"));
 
     trace?.recordStage("session:loaded", {
       messages: [],
@@ -86,7 +86,7 @@ describe("createCacheTrace", () => {
         },
       },
       env: {
-        EASY_CACHE_TRACE: "0",
+        PLAYER_ONE_CACHE_TRACE: "0",
       },
       writer: {
         filePath: "memory",
@@ -246,7 +246,7 @@ describe("createCacheTrace", () => {
             includeSystem: false,
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       env: {},
       provider: "openai",
       modelId: "gpt-test",
@@ -261,7 +261,7 @@ describe("createCacheTrace", () => {
         {
           role: "user",
           content: "mode changed",
-          openclawSystem: {
+          playerOneSystem: {
             type: "mode-change",
             data: { source: "conversation-mode", mode: "research" },
           },

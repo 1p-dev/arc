@@ -14,7 +14,7 @@
  * verbatim under rule 10's two controls (coverage: every non-blank line lands
  * in exactly one module; identity: each body re-derived from the original's
  * line ranges and compared). What stayed is the 31 that reach
- * `EasyPluginApi` -- `registerFlowRuntimeGateway`, the handler map it
+ * `PlayerOnePluginApi` -- `registerFlowRuntimeGateway`, the handler map it
  * installs, `injectMessageIntoSession`, `callAgent` -- which wait on the boot
  * wiring's retirement.
  *
@@ -31,7 +31,7 @@
  * modules a second time, and the plugin's boot writes through the seam.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { resolveDefaultEmailAccountId } from "../../channels/runtime-channel-send.js";
 import { listEvents } from "../store/runs.js";
 import { flowTriggerRequiresStagedActivation, type FlowTriggerRuntimeState } from "../store/trigger-registry.js";
@@ -88,7 +88,7 @@ export function isEmailSenderAllowed(accountIdInput: string | null | undefined, 
     if (!addr) {
       return true;
     }
-    const cfgPath = resolveEasyConfigPath();
+    const cfgPath = resolvePlayerOneConfigPath();
     if (!existsSync(cfgPath)) {
       return true;
     }

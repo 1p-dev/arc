@@ -318,7 +318,7 @@ describe("a peer agent's picture through the real pipeline", () => {
     requests = 0;
     // Two instances on one box are the one case a loopback return origin may
     // be opened, and this is that case; `two-instance-test-mode.ts` owns it.
-    vi.stubEnv("EASY_TEST_HARNESS_PROVIDER", "1");
+    vi.stubEnv("PLAYER_ONE_TEST_HARNESS_PROVIDER", "1");
     vi.stubEnv(A2A_TWO_INSTANCE_TEST_ENV, "1000");
   });
 

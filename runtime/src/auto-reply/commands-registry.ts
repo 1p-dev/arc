@@ -1,7 +1,7 @@
 import { resolveConfiguredModelRef } from "../agents/model-selection.js";
 import type { SkillCommandSpec } from "../agents/skills.js";
 import { isCommandFlagEnabled } from "../config/commands.js";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { escapeRegExp } from "../utils.js";
 import { getChatCommands, getNativeCommandSurfaces } from "./commands-registry.data.js";
 import type {
@@ -91,7 +91,7 @@ export function listChatCommands(params?: { skillCommands?: SkillCommandSpec[] }
   return [...commands, ...buildSkillCommandDefinitions(params.skillCommands)];
 }
 
-export function isCommandEnabled(cfg: EasyConfig, commandKey: string): boolean {
+export function isCommandEnabled(cfg: PlayerOneConfig, commandKey: string): boolean {
   if (commandKey === "config") {
     return isCommandFlagEnabled(cfg, "config");
   }
@@ -111,7 +111,7 @@ export function isCommandEnabled(cfg: EasyConfig, commandKey: string): boolean {
 }
 
 export function listChatCommandsForConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params?: { skillCommands?: SkillCommandSpec[] },
 ): ChatCommandDefinition[] {
   const base = getChatCommands().filter((command) => isCommandEnabled(cfg, command.key));
@@ -168,7 +168,7 @@ export function listNativeCommandSpecs(params?: {
 }
 
 export function listNativeCommandSpecsForConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params?: { skillCommands?: SkillCommandSpec[]; provider?: string },
 ): NativeCommandSpec[] {
   return listNativeSpecsFromCommands(listChatCommandsForConfig(cfg, params), params?.provider);
@@ -270,11 +270,11 @@ export function buildCommandTextFromArgs(command: ChatCommandDefinition, args?: 
 }
 
 /** The router's default model for choice menus; both absent with no provider connected. */
-function resolveDefaultCommandContext(cfg?: EasyConfig): {
+function resolveDefaultCommandContext(cfg?: PlayerOneConfig): {
   provider?: string;
   model?: string;
 } {
-  const resolved = resolveConfiguredModelRef({ cfg: cfg ?? ({} as EasyConfig) });
+  const resolved = resolveConfiguredModelRef({ cfg: cfg ?? ({} as PlayerOneConfig) });
   return { provider: resolved?.provider, model: resolved?.model };
 }
 
@@ -283,7 +283,7 @@ export type ResolvedCommandArgChoice = { value: string; label: string };
 export function resolveCommandArgChoices(params: {
   command: ChatCommandDefinition;
   arg: CommandArgDefinition;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   provider?: string;
   model?: string;
 }): ResolvedCommandArgChoice[] {
@@ -311,7 +311,7 @@ export function resolveCommandArgChoices(params: {
 export function resolveCommandArgMenu(params: {
   command: ChatCommandDefinition;
   args?: CommandArgs;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }): { arg: CommandArgDefinition; choices: ResolvedCommandArgChoice[]; title?: string } | null {
   const { command, args, cfg } = params;
   if (!command.args || !command.argsMenu) {
@@ -400,7 +400,7 @@ export function isCommandMessage(raw: string): boolean {
   return trimmed.startsWith("/");
 }
 
-export function getCommandDetection(_cfg?: EasyConfig): CommandDetection {
+export function getCommandDetection(_cfg?: PlayerOneConfig): CommandDetection {
   const commands = getChatCommands();
   if (cachedDetection && cachedDetectionCommands === commands) {
     return cachedDetection;
@@ -433,7 +433,7 @@ export function getCommandDetection(_cfg?: EasyConfig): CommandDetection {
   return cachedDetection;
 }
 
-export function maybeResolveTextAlias(raw: string, cfg?: EasyConfig) {
+export function maybeResolveTextAlias(raw: string, cfg?: PlayerOneConfig) {
   const trimmed = normalizeCommandBody(raw).trim();
   if (!trimmed.startsWith("/")) {
     return null;
@@ -456,7 +456,7 @@ export function maybeResolveTextAlias(raw: string, cfg?: EasyConfig) {
 
 export function resolveTextCommand(
   raw: string,
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
 ): {
   command: ChatCommandDefinition;
   args?: string;

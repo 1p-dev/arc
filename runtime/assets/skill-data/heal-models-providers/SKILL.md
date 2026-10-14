@@ -5,7 +5,7 @@ color: amber
 emoji: "♻️"
 vibe: Models and providers are config + auth on disk, wrapped in caches. When a cache disagrees with disk, the operator sees a stale or phantom model. Flush the caches; don't invent models that aren't there.
 metadata:
-  easy:
+  player-one:
     emoji: "♻️"
     always: false
 tier: core
@@ -26,7 +26,7 @@ A model the operator can pick or an agent can run is the product of three on-dis
    resolves with NO config row, and the picker (`models` tool / `models.list`) shows
    it with its grades + metadata. **You cannot add, remove, or re-grade a curated
    model on the instance** — that is a runtime code change + redeploy, not a heal
-   action; escalate it. (Curated rows used to be written into `openclaw.json`; that
+   action; escalate it. (Curated rows used to be written into `1p.json`; that
    is gone — don't go looking for them there.) A model *referenced* (a session pin, a
    Model Router chain — routing lives in the runtime's routing store, see the `routing`
    tool) but not in the curated catalogue or any connected provider resolves to
@@ -37,7 +37,7 @@ A model the operator can pick or an agent can run is the product of three on-dis
    connected from a KEY ALONE — the Admin → Providers card, or the `providers.connect`
    RPC — and the runtime fills its endpoint and chooses curated vs live-discovery, so
    no base URL is hand-typed.
-3. **`openclaw.json` → `models.providers.<provider>.models[]`** — config-declared
+3. **`1p.json` → `models.providers.<provider>.models[]`** — config-declared
    connection + models. For curated brands this is mostly EMPTY now (their models come
    from the runtime, source #1); a leftover `models.providers.<curated-provider>` block
    is legacy cruft that leaks retired ids into the picker — remove it. Operator-pointed
@@ -81,7 +81,7 @@ These are fixed in the runtime build (dispatch + display read the same source), 
 All of these are cleared in one shot by `oc_flush_model_caches` (below):
 
 - **Runtime, in-memory:** auth-profile snapshots, the model catalogue, provider runtime hooks, the plugin manifest registry, model pricing, the per-provider model caches, and the custom-provider discovery cache. These reload from disk / re-discover on the next request after a flush. The custom-provider discovery cache also self-invalidates the model catalogue when it lands new models, so a custom provider re-appears within a few seconds of a gateway restart without a manual flush.
-- There is no plugin-side on-disk catalogue cache any more — curated display data comes straight from the runtime catalogue. If you find stale `~/.openclaw/<provider>-catalog.json` files on an older host, they are harmless leftovers (nothing reads them).
+- There is no plugin-side on-disk catalogue cache any more — curated display data comes straight from the runtime catalogue. If you find stale `~/.1p/<provider>-catalog.json` files on an older host, they are harmless leftovers (nothing reads them).
 
 ## The tool
 
@@ -133,16 +133,16 @@ A provider-wide failure is NOT a cache problem; flushing will not help. Converse
 ## Decide: stale cache, or wrong truth?
 
 - **Stale cache** (flush fixes it): the on-disk sources are correct but the running view is old. A model you just removed from config still shows; a token you just refreshed still 401s; a curated change isn't visible yet.
-- **Wrong truth** (flush will NOT fix it): the model is referenced but absent from every source (→ `Unknown model`), or a stale `models.providers.<provider>` row in `openclaw.json` lists a model the curation suppresses. Here you must correct the source — remove the stale row / repoint the pin — *then* flush.
+- **Wrong truth** (flush will NOT fix it): the model is referenced but absent from every source (→ `Unknown model`), or a stale `models.providers.<provider>` row in `1p.json` lists a model the curation suppresses. Here you must correct the source — remove the stale row / repoint the pin — *then* flush.
 
-`xai` and `google` are runtime-curated and must NOT have a `models.providers.<provider>` block in `openclaw.json`. If one exists, it is legacy cruft: it leaks retired ids (e.g. `grok-4`, withdrawn at xAI) into the picker while dispatch suppresses them. Remove the block, then flush.
+`xai` and `google` are runtime-curated and must NOT have a `models.providers.<provider>` block in `1p.json`. If one exists, it is legacy cruft: it leaks retired ids (e.g. `grok-4`, withdrawn at xAI) into the picker while dispatch suppresses them. Remove the block, then flush.
 
 ## Common problems → solution path
 
 | Symptom | Likely cause | Solution path |
 | --- | --- | --- |
 | Every model on one provider failing (5xx / timeouts / all ids erroring) while other providers work | Upstream provider outage, not us | Check that provider's status page (table above). If there's an incident, tell the operator it's an outage — do NOT flush or touch config. |
-| Retired/removed model still in the picker | Cache holds the old catalogue, OR a stale `models.providers.<provider>` row still declares it | `oc_flush_model_caches`. If it persists, check `openclaw.json` for a stale provider block / pin declaring it and remove that, then flush again. |
+| Retired/removed model still in the picker | Cache holds the old catalogue, OR a stale `models.providers.<provider>` row still declares it | `oc_flush_model_caches`. If it persists, check `1p.json` for a stale provider block / pin declaring it and remove that, then flush again. |
 | "Unknown model: `<provider>/<id>`" on send | The id is referenced (pin / fallback / default / a leaked picker row) but absent from every source, or suppressed from dispatch | Don't flush first. Find the reference (`agents.defaults.model`, per-agent model, a stale `models.providers` row) and repoint it to a real curated id; remove leaked rows. Then flush. |
 | Just refreshed/connected a credential, still failing | In-memory auth snapshot is stale | `oc_flush_model_caches` (re-auth/refresh already flush, so this is the manual catch-up). Confirm the on-disk token is valid before assuming a deeper fault. |
 | Config edit (e.g. removed a stale provider block) not visible | Runtime in-memory caches are stale | `oc_flush_model_caches`. Curated changes are NOT config — they need a runtime redeploy, not a flush. |
@@ -184,5 +184,5 @@ The operator-facing UI gauge in the composer divides a turn's prompt tokens by t
 ## Guardrails
 
 - Flushing is cheap and safe — no restart, no dropped connections. Prefer it over "Restart Runtime" for any model/provider staleness.
-- Never hand-edit `openclaw.json`, `auth-profiles.json` or vault state to repair or remove a provider. Use the auth action or `providers`: `connect` creates the encrypted item, native reference and store row; `disconnect` removes the binding, store row and provider-owned vault item. Then flush.
+- Never hand-edit `1p.json`, `auth-profiles.json` or vault state to repair or remove a provider. Use the auth action or `providers`: `connect` creates the encrypted item, native reference and store row; `disconnect` removes the binding, store row and provider-owned vault item. Then flush.
 - A flush is not a fix for a missing credential or a genuinely-absent model. If the picker is empty for a provider, that provider is not connected — that's an auth task, not a cache task.

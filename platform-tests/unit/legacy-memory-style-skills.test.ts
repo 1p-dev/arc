@@ -11,15 +11,15 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { parseSkillNames } from "../../runtime/src/gateway/easy-registrations/runtime/skills-injection.js";
+import { parseSkillNames } from "../../runtime/src/gateway/player-one-registrations/runtime/skills-injection.js";
 import { resolveSkillWithContext } from "../../runtime/src/agents/skills/resolution.js";
 import { readCanonicalBundledSkill as readCanonicalBundledSkillWithRoots } from "../../runtime/src/agents/skills/sync.js";
-import { resolveEasyBundledContentDir } from "../../runtime/src/canon/bundled-content-dir.js";
+import { resolvePlayerOneBundledContentDir } from "../../runtime/src/canon/bundled-content-dir.js";
 
 // The plugin's skills-sync shim retired with boot/init.ts (chunk 23); the
 // canon answers the bundled root the shim used to carry.
 const readCanonicalBundledSkill = (name: string) =>
-  readCanonicalBundledSkillWithRoots(name, [resolveEasyBundledContentDir("")]);
+  readCanonicalBundledSkillWithRoots(name, [resolvePlayerOneBundledContentDir("")]);
 
 const NAMES = [
   "memory-style-agent-history",
@@ -33,7 +33,7 @@ const NAMES = [
 
 /**
  * The config home is chosen by the canon resolver, and the canon reads
- * `EASY_HOME` (either spelling) first, then `HOME`, then `USERPROFILE`, and only
+ * `PLAYER_ONE_HOME` (either spelling) first, then `HOME`, then `USERPROFILE`, and only
  * then `os.homedir()`. Mocking `node:os` therefore never bit here: the test
  * process already has `HOME` set, so the resolver answered the real `~`, where
  * no child skill had been written. Steer the home through the env pair the
@@ -45,13 +45,13 @@ let previousHome: string | undefined;
 
 beforeEach(() => {
   home = mkdtempSync(resolve(tmpdir(), "legacy-memory-style-skills-"));
-  previousHome = process.env.EASY_HOME;
-  process.env.EASY_HOME = home;
+  previousHome = process.env.PLAYER_ONE_HOME;
+  process.env.PLAYER_ONE_HOME = home;
 });
 
 afterEach(() => {
-  if (previousHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
+  else process.env.PLAYER_ONE_HOME = previousHome;
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -80,7 +80,7 @@ describe("legacy memory-style child skills", () => {
 
   it("resolves an installed hidden child by exact name", async () => {
     const name = "memory-style-wiki";
-    const childDir = resolve(home, ".openclaw", "skill-data", name);
+    const childDir = resolve(home, ".1p", "skill-data", name);
     mkdirSync(childDir, { recursive: true });
     writeFileSync(
       resolve(childDir, "SKILL.md"),

@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/moonshot-provider",
+  "name": "@player-one/moonshot-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy Moonshot provider plugin",
+  "description": "Player One Moonshot provider plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

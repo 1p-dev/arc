@@ -11,9 +11,9 @@
  */
 
 import * as fs from "fs";
-import { resolveEasyConfigPath } from "../../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
-import type { EasyConfig } from "../../../config/types.js";
+import type { PlayerOneConfig } from "../../../config/types.js";
 import { isAgentJailed } from "../../policy/local-resource-principal.js";
 import { isToolReachableBySandboxAgent } from "../../sandbox/reachability.js";
 import { aliasTargetRejectionReason } from "./alias-targets.js";
@@ -108,9 +108,9 @@ function aliasTargetCheck(def: DynamicToolDefinition) {
  * return type is named now only because the runtime's predicate is typed,
  * where the plugin-sdk declaration took `unknown`.
  */
-function loadComposedConfig(): EasyConfig | undefined {
+function loadComposedConfig(): PlayerOneConfig | undefined {
   try {
-    return composeAgentsIntoConfig(JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as EasyConfig);
+    return composeAgentsIntoConfig(JSON.parse(fs.readFileSync(resolvePlayerOneConfigPath(), "utf-8")) as PlayerOneConfig);
   } catch {
     return undefined;
   }
@@ -515,7 +515,7 @@ export function createToolSecretSetTool(callerAgentId: string, projectId?: strin
     name: "tool_secret_set",
     label: "Register a secret for dynamic tools",
     description:
-      "Attach an existing Easy Vault item to a named dynamic-tool slot so definitions can reference {{secret:<name>}}. Collect the value with a persistent secret field in a form card (ui_show), then pass only its native vault ref. Raw values are rejected. Replaces the previous slot link without copying secret material. Owner-only.",
+      "Attach an existing Player One Vault item to a named dynamic-tool slot so definitions can reference {{secret:<name>}}. Collect the value with a persistent secret field in a form card (ui_show), then pass only its native vault ref. Raw values are rejected. Replaces the previous slot link without copying secret material. Owner-only.",
     parameters: {
       type: "object",
       additionalProperties: false,

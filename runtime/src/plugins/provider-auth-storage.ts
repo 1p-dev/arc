@@ -1,4 +1,4 @@
-import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { upsertAuthProfileVaultBacked } from "../agents/auth-profiles.js";
 import type { SecretInput } from "../config/types.secrets.js";
 import {
@@ -9,7 +9,7 @@ import {
 } from "./provider-auth-helpers.js";
 import { KILOCODE_DEFAULT_MODEL_REF } from "./provider-model-kilocode.js";
 
-const resolveAuthAgentDir = (agentDir?: string) => agentDir ?? resolveEasyCodingAgentDir();
+const resolveAuthAgentDir = (agentDir?: string) => agentDir ?? resolvePlayerOneCodingAgentDir();
 
 export { KILOCODE_DEFAULT_MODEL_REF };
 export { buildApiKeyCredential, type ApiKeyStorageOptions, writeOAuthCredentials, type WriteOAuthCredentialsOptions };

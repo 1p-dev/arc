@@ -17,7 +17,7 @@ vi.mock("../../runtime/src/engram/coordinator-bridge.js", async (importOriginal)
   deleteCoordinatedMemory: coordinator.remove,
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { getMemorySystem, registerMemorySystem } from "../../runtime/src/knowledge/memory-systems.js";
 import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
 import {
@@ -318,15 +318,15 @@ describe("where a memory system may live", () => {
 
   it("refuses a root that holds the gateway's state folder", async () => {
     const root = writeSystem("stateful", access(), path.join(ws(), "memories", "stateful"));
-    const previous = process.env.EASY_STATE_DIR;
-    process.env.EASY_STATE_DIR = path.join(root, "gateway-state");
+    const previous = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = path.join(root, "gateway-state");
     try {
       expect(await registerWith("stateful", ws(), root)).toMatchObject({ error: "invalid_system_root" });
     } finally {
       if (previous === undefined) {
-        delete process.env.EASY_STATE_DIR;
+        delete process.env.PLAYER_ONE_STATE_DIR;
       } else {
-        process.env.EASY_STATE_DIR = previous;
+        process.env.PLAYER_ONE_STATE_DIR = previous;
       }
     }
   });

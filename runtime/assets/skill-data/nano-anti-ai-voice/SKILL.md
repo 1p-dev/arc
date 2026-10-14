@@ -2,7 +2,7 @@
 name: nano-anti-ai-voice
 description: Voice rules to avoid sounding like AI -- banned words (delve, foster, pivotal, robust, leverage, synergy, holistic, granular...), banned patterns (dramatic fragments, staccato rhythm, padding phrases, cliche templates, excessive hedging, grandiose claims). Routes to the writing-style skill for substantial prose.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F5E3"
     always: false
 disable-model-invocation: true

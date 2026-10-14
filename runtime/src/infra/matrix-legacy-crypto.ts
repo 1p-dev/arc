@@ -5,7 +5,7 @@ import {
   resolveConfiguredMatrixAccountIds,
   resolveMatrixLegacyFlatStoragePaths,
 } from "../../extensions/matrix/runtime-api.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { writeJsonFileAtomically as writeJsonFileAtomicallyImpl } from "../plugin-sdk/json-store.js";
 import { resolveLegacyMatrixFlatStoreTarget, resolveMatrixMigrationAccountTarget } from "./matrix-migration-config.js";
@@ -99,7 +99,7 @@ function detectLegacyBotSdkCryptoStore(cryptoRootDir: string): {
         detected: false,
         warning:
           `Legacy Matrix encrypted state path exists but is not a directory: ${cryptoRootDir}. ` +
-          "Easy skipped automatic crypto migration for that path.",
+          "Player One skipped automatic crypto migration for that path.",
       };
     }
   } catch (err) {
@@ -107,7 +107,7 @@ function detectLegacyBotSdkCryptoStore(cryptoRootDir: string): {
       detected: false,
       warning:
         `Failed reading legacy Matrix encrypted state path (${cryptoRootDir}): ${String(err)}. ` +
-        "Easy skipped automatic crypto migration for that path.",
+        "Player One skipped automatic crypto migration for that path.",
     };
   }
 
@@ -128,17 +128,17 @@ function detectLegacyBotSdkCryptoStore(cryptoRootDir: string): {
       detected: false,
       warning:
         `Failed scanning legacy Matrix encrypted state path (${cryptoRootDir}): ${String(err)}. ` +
-        "Easy skipped automatic crypto migration for that path.",
+        "Player One skipped automatic crypto migration for that path.",
     };
   }
 }
 
-function resolveMatrixAccountIds(cfg: EasyConfig): string[] {
+function resolveMatrixAccountIds(cfg: PlayerOneConfig): string[] {
   return resolveConfiguredMatrixAccountIds(cfg);
 }
 
 function resolveLegacyMatrixFlatStorePlan(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
 }): MatrixLegacyCryptoPlan | { warning: string } | null {
   const legacy = resolveMatrixLegacyFlatStoragePaths(resolveStateDir(params.env, os.homedir));
@@ -196,7 +196,7 @@ function loadLegacyBotSdkMetadata(cryptoRootDir: string): MatrixLegacyBotSdkMeta
 }
 
 function resolveMatrixLegacyCryptoPlans(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
 }): MatrixLegacyCryptoDetection {
   const warnings: string[] = [];
@@ -288,7 +288,7 @@ async function persistLegacyMigrationState(params: {
 }
 
 export function detectLegacyMatrixCrypto(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
 }): MatrixLegacyCryptoDetection {
   const detection = resolveMatrixLegacyCryptoPlans({
@@ -311,7 +311,7 @@ export function detectLegacyMatrixCrypto(params: {
 }
 
 export async function autoPrepareLegacyMatrixCrypto(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   log?: { info?: (message: string) => void; warn?: (message: string) => void };
   deps?: Partial<MatrixLegacyCryptoPrepareDeps>;
@@ -356,7 +356,7 @@ export async function autoPrepareLegacyMatrixCrypto(params: {
     if (!plan.deviceId) {
       warnings.push(
         `Legacy Matrix encrypted state detected at ${plan.legacyCryptoPath}, but no device ID was found for account "${plan.accountId}". ` +
-          `Easy will continue, but old encrypted history cannot be recovered automatically.`,
+          `Player One will continue, but old encrypted history cannot be recovered automatically.`,
       );
       continue;
     }

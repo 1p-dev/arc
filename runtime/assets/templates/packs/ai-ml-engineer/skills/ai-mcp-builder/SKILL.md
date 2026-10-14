@@ -2,7 +2,7 @@
 name: ai-mcp-builder
 parent: ai-core
 description: "Building MCP servers/tools that real agents use correctly: consolidation, token-budgeted responses, descriptions that survive eval transcripts."
-metadata: {"easy": {"emoji": "🔌", "always": false}}
+metadata: {"player-one": {"emoji": "🔌", "always": false}}
 disable-model-invocation: true
 ---
 

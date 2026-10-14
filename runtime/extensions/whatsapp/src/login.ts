@@ -1,9 +1,9 @@
 import { DisconnectReason } from "@whiskeysockets/baileys";
-import { formatCliCommand } from "easy/plugin-sdk/cli-runtime";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { danger, info, success } from "easy/plugin-sdk/runtime-env";
-import { defaultRuntime, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { logInfo } from "easy/plugin-sdk/text-runtime";
+import { formatCliCommand } from "player-one/plugin-sdk/cli-runtime";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { danger, info, success } from "player-one/plugin-sdk/runtime-env";
+import { defaultRuntime, type RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { logInfo } from "player-one/plugin-sdk/text-runtime";
 import { resolveWhatsAppAccount } from "./accounts.js";
 import {
   createWaSocket,
@@ -61,7 +61,7 @@ export async function loginWeb(
       });
       console.error(
         danger(
-          `WhatsApp reported the session is logged out. Cleared cached web session; please rerun ${formatCliCommand("openclaw channels login")} and scan the QR again.`,
+          `WhatsApp reported the session is logged out. Cleared cached web session; please rerun ${formatCliCommand("1p channels login")} and scan the QR again.`,
         ),
       );
       throw new Error("Session logged out; cache cleared. Re-run login.", { cause: err });

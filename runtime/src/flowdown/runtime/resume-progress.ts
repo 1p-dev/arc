@@ -93,7 +93,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import type { FlowEventKind, FlowRun } from "../lib/types.js";
 import { listRecentEvents } from "../store/runs.js";
 import { listAsks } from "./pending-asks.js";
@@ -341,7 +341,7 @@ const SEP = "\u0000";
 /**
  * Digest of the run's durable K/V state.
  *
- * The table's writer is `gateway/easy-registrations/runtime/runState.ts`, which
+ * The table's writer is `gateway/player-one-registrations/runtime/runState.ts`, which
  * this layer must not import (the runtime is imported BY the registrations, not
  * the other way about), so the read is here. It is a read of three derived
  * columns and never of a whole value: `length` catches an edit that changes the

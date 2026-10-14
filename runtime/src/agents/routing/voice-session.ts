@@ -25,10 +25,10 @@ const VOICE_ROUTING_SESSION_TTL_MS = 24 * 60 * 60 * 1_000;
 // even though they share one runtime process. Anchor the map on globalThis so
 // both sides see the same lifecycle state; it still vanishes on process restart.
 const voiceRoutingGlobal = globalThis as typeof globalThis & {
-  __easyRuntimeVoiceRoutingSessions?: Map<string, VoiceRoutingSession>;
+  __playerOneRuntimeVoiceRoutingSessions?: Map<string, VoiceRoutingSession>;
 };
-const sessions = voiceRoutingGlobal.__easyRuntimeVoiceRoutingSessions ?? new Map<string, VoiceRoutingSession>();
-voiceRoutingGlobal.__easyRuntimeVoiceRoutingSessions = sessions;
+const sessions = voiceRoutingGlobal.__playerOneRuntimeVoiceRoutingSessions ?? new Map<string, VoiceRoutingSession>();
+voiceRoutingGlobal.__playerOneRuntimeVoiceRoutingSessions = sessions;
 
 function clean(value: string): string {
   return value.trim();

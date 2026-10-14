@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { applyDefaultModelChoice } from "./auth-choice.default-model.js";
 import { applyGoogleGeminiModelDefault } from "./google-gemini-model-default.js";
@@ -23,21 +23,21 @@ function makePrompter(): WizardPrompter {
   };
 }
 
-function expectPrimaryModelChanged(applied: { changed: boolean; next: EasyConfig }, primary: string) {
+function expectPrimaryModelChanged(applied: { changed: boolean; next: PlayerOneConfig }, primary: string) {
   expect(applied.changed).toBe(true);
   expect(applied.next.agents?.defaults?.model).toEqual({ primary });
 }
 
-function expectConfigUnchanged(applied: { changed: boolean; next: EasyConfig }, cfg: EasyConfig) {
+function expectConfigUnchanged(applied: { changed: boolean; next: PlayerOneConfig }, cfg: PlayerOneConfig) {
   expect(applied.changed).toBe(false);
   expect(applied.next).toEqual(cfg);
 }
 
 type SharedDefaultModelCase = {
-  apply: (cfg: EasyConfig) => { changed: boolean; next: EasyConfig };
+  apply: (cfg: PlayerOneConfig) => { changed: boolean; next: PlayerOneConfig };
   defaultModel: string;
-  overrideConfig: EasyConfig;
-  alreadyDefaultConfig: EasyConfig;
+  overrideConfig: PlayerOneConfig;
+  alreadyDefaultConfig: PlayerOneConfig;
 };
 
 const SHARED_DEFAULT_MODEL_CASES: SharedDefaultModelCase[] = [
@@ -46,10 +46,10 @@ const SHARED_DEFAULT_MODEL_CASES: SharedDefaultModelCase[] = [
     defaultModel: GOOGLE_GEMINI_DEFAULT_MODEL,
     overrideConfig: {
       agents: { defaults: { model: { primary: "anthropic/claude-opus-4-5" } } },
-    } as EasyConfig,
+    } as PlayerOneConfig,
     alreadyDefaultConfig: {
       agents: { defaults: { model: { primary: GOOGLE_GEMINI_DEFAULT_MODEL } } },
-    } as EasyConfig,
+    } as PlayerOneConfig,
   },
 ];
 
@@ -62,8 +62,8 @@ describe("applyDefaultModelChoice", () => {
       setDefaultModel: false,
       defaultModel,
       // Simulate a provider function that does not explicitly add the entry.
-      applyProviderConfig: (config: EasyConfig) => config,
-      applyDefaultConfig: (config: EasyConfig) => config,
+      applyProviderConfig: (config: PlayerOneConfig) => config,
+      applyDefaultConfig: (config: PlayerOneConfig) => config,
       noteAgentModel,
       prompter: makePrompter(),
     });
@@ -80,8 +80,8 @@ describe("applyDefaultModelChoice", () => {
       config: {},
       setDefaultModel: false,
       defaultModel,
-      applyProviderConfig: (config: EasyConfig) => config,
-      applyDefaultConfig: (config: EasyConfig) => config,
+      applyProviderConfig: (config: PlayerOneConfig) => config,
+      applyDefaultConfig: (config: PlayerOneConfig) => config,
       noteAgentModel: async () => {},
       prompter: makePrompter(),
     });
@@ -98,8 +98,8 @@ describe("applyDefaultModelChoice", () => {
       config: {},
       setDefaultModel: false,
       defaultModel: superseded.ref,
-      applyProviderConfig: (config: EasyConfig) => config,
-      applyDefaultConfig: (config: EasyConfig) => config,
+      applyProviderConfig: (config: PlayerOneConfig) => config,
+      applyDefaultConfig: (config: PlayerOneConfig) => config,
       noteAgentModel: async () => {},
       prompter: makePrompter(),
     });
@@ -113,7 +113,7 @@ describe("applyDefaultModelChoice", () => {
       config: {},
       setDefaultModel: true,
       defaultModel,
-      applyProviderConfig: (config: EasyConfig) => config,
+      applyProviderConfig: (config: PlayerOneConfig) => config,
       applyDefaultConfig: () => ({
         agents: {
           defaults: {
@@ -134,7 +134,7 @@ describe("applyDefaultModelChoice", () => {
 describe("shared default model behavior", () => {
   it("sets defaults when model is unset", () => {
     for (const testCase of SHARED_DEFAULT_MODEL_CASES) {
-      const cfg: EasyConfig = { agents: { defaults: {} } };
+      const cfg: PlayerOneConfig = { agents: { defaults: {} } };
       const applied = testCase.apply(cfg);
       expectPrimaryModelChanged(applied, testCase.defaultModel);
     }

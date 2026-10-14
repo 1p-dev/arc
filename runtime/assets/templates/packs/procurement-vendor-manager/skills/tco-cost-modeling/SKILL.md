@@ -2,7 +2,7 @@
 name: tco-cost-modeling
 parent: procurement-core
 description: "Build the TCO and should-cost/clean-sheet models that beat sticker price — lifecycle cost buckets, ground-up cost decomposition, NPV/annualization, and like-for-like benchmarking that survives a CFO."
-metadata: {"easy": {"emoji": "💰", "always": false}}
+metadata: {"player-one": {"emoji": "💰", "always": false}}
 disable-model-invocation: true
 ---
 

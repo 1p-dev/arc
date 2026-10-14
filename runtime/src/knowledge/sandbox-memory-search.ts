@@ -7,7 +7,7 @@ import * as path from "path";
  * read-only bind mounts of shared workspaces into the jail -- needed
  * CAP_SYS_ADMIN the k8s pods don't have, and the fs-bridge never whitelisted
  * the mounts anyway, so jailed agents could not reach their knowledge base at
- * all (live incident: easy-support-2, 2026-07-03; full analysis in
+ * all (live incident: player-one-support-2, 2026-07-03; full analysis in
  * planning/sandbox-fixes/sandbox-kb-pipeline-fix-prompt.md). Operator decision (2026-07-03):
  * serve knowledge through HOST-SIDE tools instead of OS-level sharing. No
  * mounts, no ACL copies, no staleness (every read hits the live file), instant
@@ -453,7 +453,7 @@ export type FileUnderRootRead =
  * The one read path for a file under a Memory Space's indexed root: the jailed
  * `sandbox_search_get_file` calls it after its own grant check, and
  * `memory_systems.read_file` calls it for the operator and a harness key
- * (planning/easy-mcp/README.md, "Reuse map"). Access is the caller's job; this
+ * (planning/player-one-mcp/README.md, "Reuse map"). Access is the caller's job; this
  * only decides which bytes of which file under `root` come back.
  */
 export async function readFileUnderRoot(

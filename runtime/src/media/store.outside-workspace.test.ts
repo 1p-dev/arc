@@ -32,7 +32,7 @@ describe("media store outside-workspace mapping", () => {
   });
 
   beforeAll(async () => {
-    tempHome = await createTempHomeEnv("easy-media-store-test-home-");
+    tempHome = await createTempHomeEnv("player-one-media-store-test-home-");
     home = tempHome.home;
   });
 

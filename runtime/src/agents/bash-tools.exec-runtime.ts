@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
-import { requireEasyEnvAlias } from "../canon/env-names.js";
+import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { DEFAULT_EXEC_APPROVAL_TIMEOUT_MS, type ExecHost } from "../infra/exec-approvals.js";
 import type { ExecMemoryClass } from "../infra/exec-memory-class.js";
@@ -85,7 +85,7 @@ export function validateHostEnv(env: Record<string, string>): void {
 }
 export const DEFAULT_MAX_OUTPUT = clampWithDefault(readEnvInt("PI_BASH_MAX_OUTPUT_CHARS"), 200_000, 1_000, 200_000);
 export const DEFAULT_PENDING_MAX_OUTPUT = clampWithDefault(
-  readEnvInt("EASY_BASH_PENDING_MAX_OUTPUT_CHARS"),
+  readEnvInt("PLAYER_ONE_BASH_PENDING_MAX_OUTPUT_CHARS"),
   30_000,
   1_000,
   200_000,
@@ -106,7 +106,7 @@ export const EXEC_ASK_VALUES = ["off", "on-miss", "always"] as const;
 export const execSchema = Type.Object({
   command: Type.String({
     description:
-      "Shell command to execute. To use an approved secret, wrap the command with easy-vault and pass immutable placeholders such as vault:{item-id}; the gateway handles permission and replacement.",
+      "Shell command to execute. To use an approved secret, wrap the command with player-one-vault and pass immutable placeholders such as vault:{item-id}; the gateway handles permission and replacement.",
   }),
   workdir: Type.Optional(
     Type.String({
@@ -126,13 +126,13 @@ export const execSchema = Type.Object({
   env: Type.Optional(
     Type.Record(Type.String(), Type.String(), {
       description:
-        "Extra environment variables for the command. Values are passed through literally, so a Vault reference here is rejected rather than resolved; route secrets through the command with easy-vault instead.",
+        "Extra environment variables for the command. Values are passed through literally, so a Vault reference here is rejected rather than resolved; route secrets through the command with player-one-vault instead.",
     }),
   ),
   vaultBinding: Type.Optional(
     Type.String({
       description:
-        "Compatibility-only destination-scoped HTTP proxy binding. Normal agent commands use easy-vault refs or a stable connectionRef; Easy prepares and closes their runtime sessions automatically.",
+        "Compatibility-only destination-scoped HTTP proxy binding. Normal agent commands use player-one-vault refs or a stable connectionRef; Player One prepares and closes their runtime sessions automatically.",
     }),
   ),
   connectionRef: Type.Optional(
@@ -158,7 +158,7 @@ export const execSchema = Type.Object({
       ],
       {
         description:
-          "Stable Google Workspace connection reference for a direct gws schema or API command. Easy derives the destination-bound proxy session and closes it when the command ends. Legacy native Vault refs remain accepted.",
+          "Stable Google Workspace connection reference for a direct gws schema or API command. Player One derives the destination-bound proxy session and closes it when the command ends. Legacy native Vault refs remain accepted.",
       },
     ),
   ),
@@ -193,7 +193,7 @@ export const execSchema = Type.Object({
   background: Type.Optional(
     Type.Boolean({
       description:
-        "Run in Easy's managed background immediately. Prefer this to shell & or nohup. Ordinary interactive chat receives the completion callback; scheduled and orchestrated runs must stay active and await the command with process.",
+        "Run in Player One's managed background immediately. Prefer this to shell & or nohup. Ordinary interactive chat receives the completion callback; scheduled and orchestrated runs must stay active and await the command with process.",
     }),
   ),
   memoryClass: Type.Optional(
@@ -223,7 +223,7 @@ export const execSchema = Type.Object({
   ),
   host: optionalStringEnum(EXEC_HOST_VALUES, {
     description:
-      "Exec host (sandbox|gateway|node). node runs on the user's own computer through Easy Rider when one is attached: the shell persists across calls and Vault references work inline.",
+      "Exec host (sandbox|gateway|node). node runs on the user's own computer through Sidekick when one is attached: the shell persists across calls and Vault references work inline.",
   }),
   security: optionalStringEnum(EXEC_SECURITY_VALUES, {
     description: "Exec security mode (deny|allowlist|full).",
@@ -596,7 +596,7 @@ export function formatExecFailureReason(params: {
         );
       }
       return (
-        `Command stopped to protect Easy from running out of memory${measured}${limit}. ` +
+        `Command stopped to protect Player One from running out of memory${measured}${limit}. ` +
         "Do not immediately repeat the same command; reduce its concurrency or split the work."
       );
     }
@@ -725,22 +725,22 @@ export async function runExecProcess(opts: {
     // shell startup files, so dropping the legacy name would break a
     // .bashrc written against it. The legacy spelling is composed from the
     // canon pair and lives until the operator ends the compat window.
-    EASY_SHELL: "exec",
-    [requireEasyEnvAlias("EASY_SHELL").legacy]: "exec",
+    PLAYER_ONE_SHELL: "exec",
+    [requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy]: "exec",
   };
   // Expose the calling cron job id to shell watchers (gap G1) so a shell-driven
   // poll can self-disable with `openclaw cron edit "$EASY_CRON_JOB_ID"
   // --disable` instead of hardcoding its id. Derived from the run's own session
   // key (`agent:<agentId>:cron:<jobId>`); empty for non-cron runs. Injected after
-  // env sanitization like EASY_SHELL -- the value is gateway-derived, not
-  // caller-supplied, and EASY_CRON_JOB_ID is not a blocked env name.
+  // env sanitization like PLAYER_ONE_SHELL -- the value is gateway-derived, not
+  // caller-supplied, and PLAYER_ONE_CRON_JOB_ID is not a blocked env name.
   const cronJobId = extractCronJobIdFromSessionKey(opts.sessionKey);
   if (cronJobId) {
     // Both spellings (1.2 flip): a tenant's saved watcher script reads whichever
     // spelling it was written against; the legacy name is composed from the
     // canon pair and lives until the operator ends the compat window.
-    shellRuntimeEnv.EASY_CRON_JOB_ID = cronJobId;
-    shellRuntimeEnv[requireEasyEnvAlias("EASY_CRON_JOB_ID").legacy] = cronJobId;
+    shellRuntimeEnv.PLAYER_ONE_CRON_JOB_ID = cronJobId;
+    shellRuntimeEnv[requirePlayerOneEnvAlias("PLAYER_ONE_CRON_JOB_ID").legacy] = cronJobId;
   }
   const session: ProcessSession = {
     id: sessionId,

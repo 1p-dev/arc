@@ -1,4 +1,4 @@
-import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
@@ -10,13 +10,13 @@ import {
   curatedCatalogueNewsSince,
   curatedRankingSources,
 } from "../../catalog/curated-models.js";
-import { type EasyConfig, loadConfig } from "../../config/config.js";
+import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { ErrorCodes, errorShape, formatValidationErrors, validateModelsListParams } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 function withConfiguredEffort(params: {
   entry: ModelCatalogEntry;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   catalog: ModelCatalogEntry[];
 }): ModelCatalogEntry {
   return {
@@ -70,7 +70,7 @@ export const modelsHandlers: GatewayRequestHandlers = {
       // copies never mutate shared catalog entries.
       const availabilityFor = collectModelAvailabilityAnnotations();
       const connectedByProvider = new Map<string, boolean>();
-      const agentDir = resolveEasyCodingAgentDir();
+      const agentDir = resolvePlayerOneCodingAgentDir();
       for (const entry of base) {
         if (connectedByProvider.has(entry.provider)) {
           continue;

@@ -8,7 +8,7 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../canon/paths.js";
 
 /** The directory every restore's staging and journal live in, relative to a root: never backed up, never moved. */
 export const RESTORE_DIRNAME = ".restore";
@@ -21,6 +21,6 @@ export const RESTORE_DIRNAME = ".restore";
 export const RESTORE_HOLD_MARKER_PATH = `${RESTORE_DIRNAME}/hold.json`;
 
 /** True while a restored instance waits for Go live. One `existsSync`: cheap enough for every channel start. */
-export function isRestoreHoldActive(roots: { state: string } = { state: resolveEasyStateDir() }): boolean {
+export function isRestoreHoldActive(roots: { state: string } = { state: resolvePlayerOneStateDir() }): boolean {
   return existsSync(join(roots.state, RESTORE_HOLD_MARKER_PATH));
 }

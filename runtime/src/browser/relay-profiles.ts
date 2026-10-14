@@ -3,7 +3,7 @@ import type { BrowserProfileConfig } from "../config/config.js";
 
 /**
  * The browser profiles that live CDP relays stand behind, owned by the runtime
- * and never written to `openclaw.json`.
+ * and never written to `1p.json`.
  *
  * The browser layer addresses a browser by PROFILE NAME: every route in
  * `browser/routes/` resolves one, and the profile carries the `cdpUrl` that
@@ -16,7 +16,7 @@ import type { BrowserProfileConfig } from "../config/config.js";
  * given at attach and it dies with the attachment, so a row on disk would
  * outlive the thing it names, come back after a crash pointing at nothing, and
  * put a compare-and-swap config write on the path of an ordinary tool call.
- * `openclaw.json` is the runtime's lifeline; an ephemeral attachment has no
+ * `1p.json` is the runtime's lifeline; an ephemeral attachment has no
  * business in it.
  *
  * `browser/config.ts` merges this map into every resolved profile table. That
@@ -26,7 +26,7 @@ import type { BrowserProfileConfig } from "../config/config.js";
  */
 
 /** What every relay profile's name begins with, so one read tells them apart. */
-export const CDP_RELAY_PROFILE_PREFIX = "rider-";
+export const CDP_RELAY_PROFILE_PREFIX = "sidekick-";
 
 /**
  * Its own color, so the Devices page and `browser profiles` do not show a

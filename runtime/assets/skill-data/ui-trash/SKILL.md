@@ -4,7 +4,7 @@ description: "The Trash page (/trash): deleted chats grouped by project, with pr
 tags: [trash, deleted, delete, restore, recover, undelete, empty-trash, permanent, bulk, selection, child-chats, preview, project-scope, generation, safety]
 parent: ui-assistant
 metadata:
-  easy:
+  player-one:
     emoji: "🗑️"
 disable-model-invocation: true
 ---

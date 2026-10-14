@@ -10,14 +10,14 @@ import { createScopedVitestConfig, resolveVitestIsolation } from "../vitest.scop
 describe("resolveVitestIsolation", () => {
   it("isolates by default, because a shared worker invents failures", () => {
     expect(resolveVitestIsolation({})).toBe(true);
-    expect(resolveVitestIsolation({ OPENCLAW_TEST_ISOLATE: "1" })).toBe(true);
-    expect(resolveVitestIsolation({ OPENCLAW_TEST_NO_ISOLATE: "0" })).toBe(true);
+    expect(resolveVitestIsolation({ PLAYER_ONE_TEST_ISOLATE: "1" })).toBe(true);
+    expect(resolveVitestIsolation({ PLAYER_ONE_TEST_NO_ISOLATE: "0" })).toBe(true);
   });
 
   it("drops isolation only when opted out deliberately", () => {
-    expect(resolveVitestIsolation({ OPENCLAW_TEST_NO_ISOLATE: "1" })).toBe(false);
-    expect(resolveVitestIsolation({ OPENCLAW_TEST_NO_ISOLATE: "true" })).toBe(false);
-    expect(resolveVitestIsolation({ OPENCLAW_TEST_ISOLATE: "0" })).toBe(false);
+    expect(resolveVitestIsolation({ PLAYER_ONE_TEST_NO_ISOLATE: "1" })).toBe(false);
+    expect(resolveVitestIsolation({ PLAYER_ONE_TEST_NO_ISOLATE: "true" })).toBe(false);
+    expect(resolveVitestIsolation({ PLAYER_ONE_TEST_ISOLATE: "0" })).toBe(false);
   });
 });
 
@@ -32,7 +32,7 @@ describe("createScopedVitestConfig", () => {
 
   it("still supports the non-isolated opt-out", () => {
     const config = createScopedVitestConfig(["src/example.test.ts"], {
-      env: { OPENCLAW_TEST_NO_ISOLATE: "1" },
+      env: { PLAYER_ONE_TEST_NO_ISOLATE: "1" },
     });
     expect(config.test?.isolate).toBe(false);
   });
@@ -67,8 +67,8 @@ describe("scoped vitest configs", () => {
     expect(defaultChannelsConfig.test?.isolate).toBe(true);
   });
 
-  it("loads channel include overrides from OPENCLAW_VITEST_INCLUDE_FILE", () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-vitest-channels-"));
+  it("loads channel include overrides from PLAYER_ONE_VITEST_INCLUDE_FILE", () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-vitest-channels-"));
     try {
       const includeFile = path.join(tempDir, "include.json");
       fs.writeFileSync(
@@ -78,7 +78,7 @@ describe("scoped vitest configs", () => {
       );
 
       const config = createChannelsVitestConfig({
-        OPENCLAW_VITEST_INCLUDE_FILE: includeFile,
+        PLAYER_ONE_VITEST_INCLUDE_FILE: includeFile,
       });
 
       expect(config.test?.include).toEqual([

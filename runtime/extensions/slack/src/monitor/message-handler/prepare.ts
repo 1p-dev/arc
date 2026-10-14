@@ -1,5 +1,5 @@
-import { resolveAckReaction } from "easy/plugin-sdk/agent-runtime";
-import { shouldAckReaction as shouldAckReactionGate, type AckReactionScope } from "easy/plugin-sdk/channel-feedback";
+import { resolveAckReaction } from "player-one/plugin-sdk/agent-runtime";
+import { shouldAckReaction as shouldAckReactionGate, type AckReactionScope } from "player-one/plugin-sdk/channel-feedback";
 import {
   buildMentionRegexes,
   formatInboundEnvelope,
@@ -8,19 +8,19 @@ import {
   matchesMentionWithExplicit,
   resolveEnvelopeFormatOptions,
   resolveMentionGatingWithBypass,
-} from "easy/plugin-sdk/channel-inbound";
-import { resolveControlCommandGate } from "easy/plugin-sdk/command-auth";
-import { hasControlCommand } from "easy/plugin-sdk/command-auth";
-import { shouldHandleTextCommands } from "easy/plugin-sdk/command-auth";
-import { readSessionUpdatedAt, resolveStorePath } from "easy/plugin-sdk/config-runtime";
-import { recordInboundSession, resolveConversationLabel } from "easy/plugin-sdk/conversation-runtime";
-import { buildPendingHistoryContextFromMap, recordPendingHistoryEntryIfEnabled } from "easy/plugin-sdk/reply-history";
-import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
-import type { FinalizedMsgContext } from "easy/plugin-sdk/reply-runtime";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { resolveThreadSessionKeys } from "easy/plugin-sdk/routing";
-import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
-import { resolvePinnedMainDmOwnerFromAllowlist } from "easy/plugin-sdk/security-runtime";
+} from "player-one/plugin-sdk/channel-inbound";
+import { resolveControlCommandGate } from "player-one/plugin-sdk/command-auth";
+import { hasControlCommand } from "player-one/plugin-sdk/command-auth";
+import { shouldHandleTextCommands } from "player-one/plugin-sdk/command-auth";
+import { readSessionUpdatedAt, resolveStorePath } from "player-one/plugin-sdk/config-runtime";
+import { recordInboundSession, resolveConversationLabel } from "player-one/plugin-sdk/conversation-runtime";
+import { buildPendingHistoryContextFromMap, recordPendingHistoryEntryIfEnabled } from "player-one/plugin-sdk/reply-history";
+import { finalizeInboundContext } from "player-one/plugin-sdk/reply-runtime";
+import type { FinalizedMsgContext } from "player-one/plugin-sdk/reply-runtime";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { resolveThreadSessionKeys } from "player-one/plugin-sdk/routing";
+import { logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
+import { resolvePinnedMainDmOwnerFromAllowlist } from "player-one/plugin-sdk/security-runtime";
 import { resolveSlackReplyToMode, type ResolvedSlackAccount } from "../../accounts.js";
 import { reactSlackMessage } from "../../actions.js";
 import { sendMessageSlack } from "../../send.js";

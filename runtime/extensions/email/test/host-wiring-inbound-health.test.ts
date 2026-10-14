@@ -25,7 +25,7 @@ const routeRegistry = vi.hoisted(() => ({
   unregisterCalls: 0,
 }));
 
-vi.mock("easy/plugin-sdk/webhook-ingress", () => ({
+vi.mock("player-one/plugin-sdk/webhook-ingress", () => ({
   normalizePluginHttpPath: (path: string | null, fallback: string) => path ?? fallback,
   registerPluginHttpRoute: (params: {
     path: string;

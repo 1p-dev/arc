@@ -1,4 +1,4 @@
-import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 
 export const CHUTES_PROVIDER_ID = "chutes";
 export const CHUTES_BASE_URL = "https://llm.chutes.ai/v1";

@@ -2,7 +2,7 @@
 name: reddit-playbook
 parent: community-core
 description: "Reddit's hidden enforcement layer — Contributor Quality Score, pHash/account-graph spam detection, the warm-up curve, and AMAs that survive contact with the crowd."
-metadata: {"easy": {"emoji": "🟠", "always": false}}
+metadata: {"player-one": {"emoji": "🟠", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,5 +1,5 @@
-import { listSupersededModels } from "easy/plugin-sdk/curated-models";
-import * as providerAuth from "easy/plugin-sdk/provider-auth";
+import { listSupersededModels } from "player-one/plugin-sdk/curated-models";
+import * as providerAuth from "player-one/plugin-sdk/provider-auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { buildOpenAIImageGenerationProvider } from "./image-generation-provider.js";

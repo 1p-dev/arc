@@ -25,7 +25,7 @@
 
 import { formatChainEntry, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import { curatedPicksForNeed, curatedProviderAccount, type RankedModelNeed } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { accountPlanZeroesCost } from "./account-plan-predicate.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import { normalizeProviderId } from "./provider-id.js";
@@ -113,7 +113,7 @@ function accountServedOnPlan(account: NeedAccount, now: number): boolean {
 }
 
 /** The operator's own pick for a need (`agents.defaults.modelPicks`), as written, or undefined. */
-export function configuredModelPick(cfg: EasyConfig | undefined, need: RankedModelNeed): string | undefined {
+export function configuredModelPick(cfg: PlayerOneConfig | undefined, need: RankedModelNeed): string | undefined {
   const entry = cfg?.agents?.defaults?.modelPicks?.[need];
   const trimmed = typeof entry === "string" ? entry.trim() : "";
   return trimmed || undefined;
@@ -155,7 +155,7 @@ const sameRef = (a: NeedModelRef, b: NeedModelRef) =>
 export function pickFor(
   need: RankedModelNeed,
   params: {
-    cfg: EasyConfig | undefined;
+    cfg: PlayerOneConfig | undefined;
     account: NeedAccount;
     /** The model the job's session runs on, and its level: the fallback. */
     sessionModel?: NeedPickEntry;

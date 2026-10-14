@@ -90,7 +90,7 @@ vi.mock("../workspaces/manager.js", async (importOriginal) => ({
   // The lines the search indexer writes above ws-1's files (#827).
   workspaceGet: async (id: string) =>
     id === "ws-1"
-      ? { id, name: "Team space", slug: "team-space", localPath: "/home/node/.openclaw/workspaces/docs" }
+      ? { id, name: "Team space", slug: "team-space", localPath: "/home/node/.1p/workspaces/docs" }
       : null,
   getAgentWorkspaceIdSync: () => "ws-agent",
 }));
@@ -159,7 +159,7 @@ function foldSource(id: string, slug: string, extra: Record<string, unknown> = {
 }
 
 const SOURCES = [
-  foldSource("fold:easy-docs", "easy-docs", { rootPath: "/data/workspaces/docs" }),
+  foldSource("fold:player-one-docs", "player-one-docs", { rootPath: "/data/workspaces/docs" }),
   foldSource("fold:team-notes", "team-notes"),
   foldSource("fold:broken", "broken"),
   foldSource("fold:empty", "empty"),
@@ -481,7 +481,7 @@ beforeEach(() => {
   // A container's shape: Fold mounts the workspaces under its own prefix, so
   // a root there prints as the host path (#827).
   vi.stubEnv("FOLD_WORKSPACE_PREFIX", "/data/workspaces");
-  vi.stubEnv("WORKSPACE_BASE_PATH", "/home/node/.openclaw/workspaces");
+  vi.stubEnv("WORKSPACE_BASE_PATH", "/home/node/.1p/workspaces");
   stubs.listSources.mockReset().mockReturnValue(SOURCES);
   stubs.getClientForSource.mockReset().mockImplementation(async (source: { config: { projectId: string } }) => ({
     search: async (project: string, params: { query: string }) => ({
@@ -730,7 +730,7 @@ const EXPECTED: Record<string, string> = {
     "- 3.00 | Travel Agent [travel] (travel)",
     "  Plans trips and books travel.",
     "",
-    "[fold:easy-docs]",
+    "[fold:player-one-docs]",
     "- 0.81 | runtime/extensions/telegram/src/channel.ts:292-677",
     "  Telegram channel start-up and message handling, including voice notes.",
     "  ↳ also in this file (+1 more):",
@@ -778,7 +778,7 @@ const EXPECTED: Record<string, string> = {
     "No matches: fold:empty (fold project project-empty)",
     "",
     "Roots (Fold file paths above are relative):",
-    "  [fold:easy-docs] /home/node/.openclaw/workspaces/docs",
+    "  [fold:player-one-docs] /home/node/.1p/workspaces/docs",
     "  [fold:team-notes memory-space:team-notes] /data/memory/team-notes",
   ].join("\n"),
   twoQueries: [
@@ -827,7 +827,7 @@ const EXPECTED: Record<string, string> = {
     "- q1:2.50 | provider:telegram-inbound [channel-message|active|ws:*]",
     "  Inbound Telegram messages, including voice notes.",
     "",
-    "[fold:easy-docs]",
+    "[fold:player-one-docs]",
     "- q1:0.81 q2:0.66 | runtime/extensions/telegram/src/channel.ts:292-677",
     "  Telegram channel start-up and message handling, including voice notes.",
     "  ↳ also in this file (+1 more):",
@@ -882,7 +882,7 @@ const EXPECTED: Record<string, string> = {
     "No matches: fold:empty (fold project project-empty)",
     "",
     "Roots (Fold file paths above are relative):",
-    "  [fold:easy-docs] /home/node/.openclaw/workspaces/docs",
+    "  [fold:player-one-docs] /home/node/.1p/workspaces/docs",
     "  [fold:team-notes memory-space:team-notes] /data/memory/team-notes",
   ].join("\n"),
   forgeVerbose: [
@@ -949,7 +949,7 @@ const EXPECTED: Record<string, string> = {
     "- job:job-17",
     "  Telegram onboarding: Walk the operator through BotFather for telegram.",
     "",
-    "Skipped: skills (no timestamp support), tools (no timestamp support), flows (no timestamp support), triggers (no timestamp support), agents (no timestamp support), fold:easy-docs (no natural-language query -- semantic sources need `query`), fold:team-notes (no natural-language query -- semantic sources need `query`), fold:broken (no natural-language query -- semantic sources need `query`), fold:empty (no natural-language query -- semantic sources need `query`)",
+    "Skipped: skills (no timestamp support), tools (no timestamp support), flows (no timestamp support), triggers (no timestamp support), agents (no timestamp support), fold:player-one-docs (no natural-language query -- semantic sources need `query`), fold:team-notes (no natural-language query -- semantic sources need `query`), fold:broken (no natural-language query -- semantic sources need `query`), fold:empty (no natural-language query -- semantic sources need `query`)",
   ].join("\n"),
   resultCapAndDetail: [
     'context_search: "set up telegram voice notes" + kw:"telegram voice" | 0ms | 4 results | 1 error(s)',
@@ -976,7 +976,7 @@ const EXPECTED: Record<string, string> = {
     "",
     "No matches: fold:empty (fold project project-empty)",
     "",
-    "Not shown (result cap): triggers, agents, fold:easy-docs, fold:team-notes -- matched, then trimmed. Raise `limit` or narrow `sources` to see them.",
+    "Not shown (result cap): triggers, agents, fold:player-one-docs, fold:team-notes -- matched, then trimmed. Raise `limit` or narrow `sources` to see them.",
   ].join("\n"),
   sessionsWithDetail: [
     'context_search: kw:"telegram voice" | 0ms | 7 results | 2 session chats, 4 matching messages',
@@ -1055,7 +1055,7 @@ describe("context_search raw: true with a pinned source this chat cannot search 
     const out = await run({ query: "set up telegram voice notes", sources: ["fold:engram"] });
     const lines = out.split("\n");
     expect(lines[0]).toBe(
-      "Not searchable from this chat: fold:engram (backing Workspace is outside the current project). Searchable here: fold:easy-docs, fold:team-notes, fold:broken, fold:empty.",
+      "Not searchable from this chat: fold:engram (backing Workspace is outside the current project). Searchable here: fold:player-one-docs, fold:team-notes, fold:broken, fold:empty.",
     );
     expect(lines.slice(1).join("\n")).toBe(await run({ query: "set up telegram voice notes" }));
     const asked = stubs.getClientForSource.mock.calls.map(
@@ -1068,6 +1068,6 @@ describe("context_search raw: true with a pinned source this chat cannot search 
     const out = await run({ query: "set up telegram voice notes", sources: ["fold:engram", "fold:team-notes"] });
     expect(out.split("\n")[0]).toMatch(/^Not searchable from this chat: fold:engram \(/);
     expect(out).toContain("[fold:team-notes memory-space:team-notes]");
-    expect(out).not.toContain("[fold:easy-docs]");
+    expect(out).not.toContain("[fold:player-one-docs]");
   });
 });

@@ -174,7 +174,7 @@ export function resolveUnusableUntil(stats: AvailabilityStats): number | null {
 export type AvailabilityFaultHook = (input: { provider?: string; profileId?: string }) => AccountAvailability | null;
 
 const availabilityFaultSlot = resolveGlobalSingleton<{ hook: AvailabilityFaultHook | null }>(
-  Symbol.for("openclaw.canon.availability-fault-hook.v1"),
+  Symbol.for("player-one.canon.availability-fault-hook.v1"),
   () => ({ hook: null }),
 );
 

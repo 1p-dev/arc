@@ -97,13 +97,13 @@ const ConnectionsInput = Type.Object(
     access: Type.Optional(
       stringEnum(["readonly", "readwrite"] as const, {
         description:
-          "Ask the user to choose. Recommend readwrite for normal day-to-day use; readonly limits Easy to viewing and searching. Pass the user's explicit choice unchanged.",
+          "Ask the user to choose. Recommend readwrite for normal day-to-day use; readonly limits Player One to viewing and searching. Pass the user's explicit choice unchanged.",
       }),
     ),
     gmailSettings: Type.Optional(
       Type.Boolean({
         description:
-          "Google Workspace only, opt-in, off by default. Lets Easy create and change Gmail filters and the vacation reply, which the ordinary Gmail read/write access cannot do. Needs gmail in services and access readwrite. Pass true only when the operator explicitly turned it on; filters can archive, delete or relabel incoming mail. For an existing connection, start again with its same connectionRef: Google keeps the access already granted.",
+          "Google Workspace only, opt-in, off by default. Lets Player One create and change Gmail filters and the vacation reply, which the ordinary Gmail read/write access cannot do. Needs gmail in services and access readwrite. Pass true only when the operator explicitly turned it on; filters can archive, delete or relabel incoming mail. For an existing connection, start again with its same connectionRef: Google keeps the access already granted.",
       }),
     ),
     credentialRef: Type.Optional(VaultRefSchema),
@@ -197,7 +197,7 @@ export function createConnectionsTool(
     label: "Connections",
     ownerOnly: true,
     description:
-      "Set up and manage tenant-owned external connections through one runtime-owned catalogue. Start with catalogue, then show each selected adapter setup step at the stated stage with ui_show, passing the step's card as it is (its title, components, data and finalActions). Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. Easy owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
+      "Set up and manage tenant-owned external connections through one runtime-owned catalogue. Start with catalogue, then show each selected adapter setup step at the stated stage with ui_show, passing the step's card as it is (its title, components, data and finalActions). Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. Player One owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
     parameters: ConnectionsInput,
     async execute(_id, args) {
       if (caller.agentId !== "main" || caller.senderIsOwner !== true) {
@@ -293,7 +293,7 @@ export function createConnectionsTool(
           if (!credentialRef) {
             return failure(
               "credential_ref_required",
-              "A native Easy Vault reference is required to start a connection.",
+              "A native Player One Vault reference is required to start a connection.",
               "Capture the client configuration with the setup form card's secret field and pass its Vault reference.",
               "config",
             );
@@ -311,7 +311,7 @@ export function createConnectionsTool(
           if (!connectionId && !credentialRef) {
             return failure(
               "connection_id_or_ref_required",
-              "A connection ID or native Easy Vault reference is required.",
+              "A connection ID or native Player One Vault reference is required.",
               "Use the ID returned by start or the Vault reference used for the connection.",
               "config",
             );
@@ -330,7 +330,7 @@ export function createConnectionsTool(
           if (!credentialRef) {
             return failure(
               "credential_ref_required",
-              "A native Easy Vault reference is required to disconnect.",
+              "A native Player One Vault reference is required to disconnect.",
               "Use the Vault reference associated with the connection.",
               "config",
             );

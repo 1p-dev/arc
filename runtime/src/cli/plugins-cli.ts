@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import type { Command } from "commander";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig, writeConfigFile } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
@@ -56,7 +56,7 @@ export type PluginUninstallOptions = {
   dryRun?: boolean;
 };
 
-function resolvePluginUninstallId(params: { rawId: string; config: EasyConfig; plugins: PluginRecord[] }): {
+function resolvePluginUninstallId(params: { rawId: string; config: PlayerOneConfig; plugins: PluginRecord[] }): {
   pluginId: string;
   plugin?: PluginRecord;
 } {
@@ -195,7 +195,7 @@ function formatInstallLines(install: PluginInstallRecord | undefined): string[] 
 export function registerPluginsCli(program: Command) {
   const plugins = program
     .command("plugins")
-    .description("Manage Easy plugins and extensions")
+    .description("Manage Player One plugins and extensions")
     .addHelpText(
       "after",
       () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/plugins", "docs.openclaw.ai/cli/plugins")}\n`,
@@ -511,7 +511,7 @@ export function registerPluginsCli(program: Command) {
     .action(async (id: string) => {
       const cfg = loadConfig();
       const enableResult = enablePluginInConfig(cfg, id);
-      let next: EasyConfig = enableResult.config;
+      let next: PlayerOneConfig = enableResult.config;
       const slotResult = applySlotSelectionForPlugin(next, id);
       next = slotResult.config;
       await writeConfigFile(next);

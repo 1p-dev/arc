@@ -1,4 +1,4 @@
-import { createPatchedAccountSetupAdapter } from "easy/plugin-sdk/setup";
+import { createPatchedAccountSetupAdapter } from "player-one/plugin-sdk/setup";
 
 const channel = "zalouser" as const;
 

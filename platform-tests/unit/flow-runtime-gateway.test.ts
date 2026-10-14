@@ -2,9 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { createProject, linkEntity } from "easy/plugin-sdk/projects";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { createProject, linkEntity } from "player-one/plugin-sdk/projects";
 import { createRun, getRun, listEvents, listRuns } from "../../runtime/src/flowdown/store/runs.js";
 import {
   clearFlowRuntimeHealingHostForTests,
@@ -17,11 +17,11 @@ import {
   resolveAcceptedBuildTriggerState,
   setFlowRuntimeCredentialExecutor,
   validateJsonSchema,
-} from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
+} from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 import { createFlowRuntimeGrant } from "../../runtime/src/flowdown/runtime/grants.js";
 import { getFlowRuntimeLocalBridgeHandlerForTests } from "../../runtime/src/flowdown/runtime/local-bridge.js";
 import { buildAcceptanceAgentFixtureEnvironment } from "../../runtime/src/flowdown/builds/acceptance.js";
-import { registerCoreVerbs } from "../../runtime/src/gateway/easy-registrations/runtime/verbs.js";
+import { registerCoreVerbs } from "../../runtime/src/gateway/player-one-registrations/runtime/verbs.js";
 import { setFlowBuildArtifactRootForTests } from "../../runtime/src/flowdown/builds/artifacts.js";
 import {
   clearFlowVaultInvocationsForTests,
@@ -70,7 +70,7 @@ beforeEach(() => {
   tmpDb = nodePath.join(dir, "test.db");
   setFlowBuildArtifactRootForTests(tmpArtifactRoot);
   setDbPathForTests(tmpDb);
-  setEasyDbPathForTests(nodePath.join(dir, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(dir, "1p.db"));
   // A run always names a Project that exists: resolveRunProjectId validates it
   // against the store at run start. Create a real one so these fixtures match a
   // real tenant rather than a dangling id.
@@ -82,9 +82,9 @@ afterEach(() => {
   setFlowRuntimeCredentialExecutor(undefined);
   clearFlowVaultInvocationsForTests();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setFlowBuildArtifactRootForTests(null);
   try {
     nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true });

@@ -92,7 +92,7 @@
       "id": "gemini-3.1-pro-preview",
       "name": "Gemini 3.1 Pro",
       "family": "gemini-3.1-pro",
-      // A short name older Easy configs used for this row.
+      // A short name older Player One configs used for this row.
       "otherIds": ["gemini-3.1-pro"],
       "api": "google-generative-ai",
       "reasoning": true,
@@ -185,7 +185,7 @@
       "id": "gemini-3-flash-preview",
       "name": "Gemini 3 Flash",
       "family": "gemini-3-flash",
-      // Short names older Easy configs used. `gemini-3.1-flash` and its preview name come from earlier Easy docs, not
+      // Short names older Player One configs used. `gemini-3.1-flash` and its preview name come from earlier Player One docs, not
       // from Google's model list, and have always resolved to this row.
       "otherIds": ["gemini-3-flash", "gemini-3.1-flash", "gemini-3.1-flash-preview"],
       // Media understanding's audio and video jobs on Google run on this row, sent to generateContent with the media
@@ -347,7 +347,7 @@
     "gemini-3.5-flash": "gemini-3.8-flash",
     // Gemini 3 Pro Preview, withdrawn 2026-06-25; Google names 3.1 Pro Preview as the replacement
     // (ai.google.dev/gemini-api/docs/deprecations); $2/$12 -> $2.50/$15. A withdrawn model has no row to keep, so its
-    // ids go to the named same-tier replacement whatever the price. `gemini-3-pro` is the short name older Easy
+    // ids go to the named same-tier replacement whatever the price. `gemini-3-pro` is the short name older Player One
     // configs used for it.
     "gemini-3-pro-preview": "gemini-3.1-pro-preview",
     "gemini-3-pro": "gemini-3.1-pro-preview",

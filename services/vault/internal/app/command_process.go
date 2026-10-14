@@ -46,7 +46,7 @@ func runMaterialisedCommand(
 
 func startAndWaitCommand(ctx context.Context, command *exec.Cmd, processGroup bool) error {
 	if err := command.Start(); err != nil {
-		return errors.New("easy-vault could not start the command")
+		return errors.New("player-one-vault could not start the command")
 	}
 	return waitStartedCommand(ctx, command, processGroup)
 }

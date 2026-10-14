@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
 
 const mocks = vi.hoisted(() => ({
-  resolvePluginWebSearchProviders: vi.fn<(params?: { config?: EasyConfig }) => PluginWebSearchProviderEntry[]>(
+  resolvePluginWebSearchProviders: vi.fn<(params?: { config?: PlayerOneConfig }) => PluginWebSearchProviderEntry[]>(
     () => [],
   ),
   listBundledWebSearchProviders: vi.fn<() => PluginWebSearchProviderEntry[]>(() => []),
@@ -93,7 +93,7 @@ describe("onboard-search provider resolution", () => {
     mocks.resolvePluginWebSearchProviders.mockImplementation((params) => (params?.config ? [customEntry] : []));
 
     const mod = await import("./onboard-search.js");
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         web: {
           search: {
@@ -129,7 +129,7 @@ describe("onboard-search provider resolution", () => {
     mocks.resolvePluginWebSearchProviders.mockImplementation((params) => (params?.config ? [customEntry] : []));
 
     const mod = await import("./onboard-search.js");
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       plugins: {
         installs: {
           "custom-plugin": {
@@ -177,7 +177,7 @@ describe("onboard-search provider resolution", () => {
     mocks.resolveBundledWebSearchPluginId.mockReturnValue("firecrawl");
 
     const mod = await import("./onboard-search.js");
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         web: {
           search: {
@@ -227,7 +227,7 @@ describe("onboard-search provider resolution", () => {
       progress: vi.fn(() => ({ update: vi.fn(), stop: vi.fn() })),
     };
 
-    const result = await mod.setupSearch({} as EasyConfig, {} as never, prompter as never);
+    const result = await mod.setupSearch({} as PlayerOneConfig, {} as never, prompter as never);
 
     expect(result.tools?.web?.search?.provider).toBe("duckduckgo");
     expect(result.plugins?.entries?.duckduckgo?.enabled).toBe(true);

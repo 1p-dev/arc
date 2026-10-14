@@ -1,8 +1,8 @@
-import type { GatewayAuthConfig, EasyConfig } from "../config/config.js";
+import type { GatewayAuthConfig, PlayerOneConfig } from "../config/config.js";
 import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { resolveRequiredConfiguredSecretRefInputString } from "./resolve-configured-secret-input-string.js";
 
-export function withGatewayAuthPassword(cfg: EasyConfig, password: string): EasyConfig {
+export function withGatewayAuthPassword(cfg: PlayerOneConfig, password: string): PlayerOneConfig {
   return {
     ...cfg,
     gateway: {
@@ -33,12 +33,12 @@ function shouldResolveGatewayPasswordSecretRef(params: {
 }
 
 export async function resolveGatewayPasswordSecretRef(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   mode?: GatewayAuthConfig["mode"];
   hasPasswordCandidate: boolean;
   hasTokenCandidate: boolean;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   const authPassword = params.cfg.gateway?.auth?.password;
   const { ref } = resolveSecretInputRef({
     value: authPassword,

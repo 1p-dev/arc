@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { isTruthyEnvValue } from "../../infra/env.js";
 import { getPrimaryCommand, hasHelpOrVersion } from "../argv.js";
 import { reparseProgramFromActionArgs } from "./action-reparse.js";
@@ -19,7 +19,7 @@ type SubCliEntry = SubCliDescriptor & {
 };
 
 const shouldRegisterPrimaryOnly = (argv: string[]) => {
-  if (isTruthyEnvValue(process.env.EASY_DISABLE_LAZY_SUBCOMMANDS)) {
+  if (isTruthyEnvValue(process.env.PLAYER_ONE_DISABLE_LAZY_SUBCOMMANDS)) {
     return false;
   }
   if (hasHelpOrVersion(argv)) {
@@ -29,10 +29,10 @@ const shouldRegisterPrimaryOnly = (argv: string[]) => {
 };
 
 const shouldEagerRegisterSubcommands = (_argv: string[]) => {
-  return isTruthyEnvValue(process.env.EASY_DISABLE_LAZY_SUBCOMMANDS);
+  return isTruthyEnvValue(process.env.PLAYER_ONE_DISABLE_LAZY_SUBCOMMANDS);
 };
 
-export const loadValidatedConfigForPluginRegistration = async (): Promise<EasyConfig | null> => {
+export const loadValidatedConfigForPluginRegistration = async (): Promise<PlayerOneConfig | null> => {
   const mod = await import("../../config/config.js");
   const snapshot = await mod.readConfigFileSnapshot();
   if (!snapshot.valid) {
@@ -232,7 +232,7 @@ const entries: SubCliEntry[] = [
   },
   {
     name: "plugins",
-    description: "Manage Easy plugins and extensions",
+    description: "Manage Player One plugins and extensions",
     hasSubcommands: true,
     register: async (program) => {
       const mod = await import("../plugins-cli.js");
@@ -291,7 +291,7 @@ const entries: SubCliEntry[] = [
   },
   {
     name: "update",
-    description: "Update Easy and inspect update channel status",
+    description: "Update Player One and inspect update channel status",
     hasSubcommands: true,
     register: async (program) => {
       const mod = await import("../update-cli.js");

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { DEFAULT_BROWSER_EVALUATE_ENABLED } from "../../browser/constants.js";
 import { ensureBrowserControlAuth, resolveBrowserControlAuth } from "../../browser/control-auth.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import { defaultRuntime } from "../../runtime.js";
 import { resolveUserPath } from "../../utils.js";
@@ -22,7 +22,7 @@ import { hideWriteOnlyWorkspaceFiles } from "./write-only-files.js";
 async function ensureSandboxWorkspaceLayout(params: {
   cfg: ReturnType<typeof resolveSandboxConfigForAgent>;
   rawSessionKey: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   agentId: string;
 }): Promise<{
@@ -89,7 +89,7 @@ export async function resolveSandboxDockerUser(params: {
   }
 }
 
-function resolveSandboxSession(params: { config?: EasyConfig; sessionKey?: string }) {
+function resolveSandboxSession(params: { config?: PlayerOneConfig; sessionKey?: string }) {
   const rawSessionKey = params.sessionKey?.trim();
   if (!rawSessionKey) {
     return null;
@@ -108,7 +108,7 @@ function resolveSandboxSession(params: { config?: EasyConfig; sessionKey?: strin
 }
 
 export async function resolveSandboxContext(params: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sessionKey?: string;
   workspaceDir?: string;
 }): Promise<SandboxContext | null> {
@@ -215,7 +215,7 @@ export async function resolveSandboxContext(params: {
 }
 
 export async function ensureSandboxWorkspaceForSession(params: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sessionKey?: string;
   workspaceDir?: string;
 }): Promise<SandboxWorkspaceInfo | null> {

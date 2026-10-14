@@ -51,8 +51,8 @@ const BACKUPS_ASSIST_DEF = defineAssist({
   },
   summary:
     "Backups: the Backup tab prepares one backup of the whole instance. Back up now offers two choices, Download a " +
-    "backup or Move to another Easy by code; choosing one shows only that way, Change goes back, and Past backups " +
-    "are listed, folded, below. The Restore tab pulls one by code or takes dropped files, restarts Easy once and arrives " +
+    "backup or Move to another Player One by code; choosing one shows only that way, Change goes back, and Past backups " +
+    "are listed, folded, below. The Restore tab pulls one by code or takes dropped files, restarts Player One once and arrives " +
     "paused until Go live. The Log tab lists what was backed up, restored, moved or deleted. The ... menu holds " +
     "Back up or restore everything (the way back to the tabs), the per-type sections and Import chosen items (the " +
     "merge into an instance in use); an open section shows as its own tab. The backup-router skill holds the detail.",
@@ -64,9 +64,9 @@ const BACKUPS_ASSIST_DEF = defineAssist({
   },
   prompts: [
     {
-      id: "move-to-new-easy",
-      label: "Move to a new Easy",
-      prompt: "I want to move everything to a new Easy instance. Which way should I use, and what do I do on each side?",
+      id: "move-to-new-player-one",
+      label: "Move to a new Player One",
+      prompt: "I want to move everything to a new Player One instance. Which way should I use, and what do I do on each side?",
     },
     {
       id: "keep-a-copy",

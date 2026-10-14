@@ -20,7 +20,7 @@ import {
   onDiskSafeguardChange,
   type DiskSafeguardChangeEvent,
 } from "../../infra/resource-monitor.js";
-import type { EasyPluginApi } from "../../plugins/types.js";
+import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { listJobs } from "../store/jobs.js";
 
 const CALLER = "system:disk-safeguard";
@@ -72,7 +72,7 @@ function parseToolResult(result: unknown): Record<string, unknown> | null {
  * passes (`register-agent-tools.ts`), taken from the plugin runtime this
  * handler already holds.
  */
-export function createStopDependencies(api: EasyPluginApi): StopDependencies {
+export function createStopDependencies(api: PlayerOnePluginApi): StopDependencies {
   return {
     listJobs,
     cancelJob: async (jobId, reason) => {
@@ -168,7 +168,7 @@ function currentEpisode(status: DiskSafeguardStatus): string | null {
  * state after subscribing so a start mid-episode still stops the persisted
  * orchestration jobs.
  */
-export function startDiskSafeguardOrchestrationHandler(api: EasyPluginApi): void {
+export function startDiskSafeguardOrchestrationHandler(api: PlayerOnePluginApi): void {
   const globals = globalThis as HandlerGlobals;
   if (globals.__g1_diskSafeguardOrchestrationStarted) {
     return;

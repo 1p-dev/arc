@@ -5,7 +5,7 @@ parent: presentations
 tier: deferred
 tags: [pitch-deck, fundraising, investor, narrative, deck-writing]
 metadata:
-  easy:
+  player-one:
     emoji: "📈"
 disable-model-invocation: true
 ---

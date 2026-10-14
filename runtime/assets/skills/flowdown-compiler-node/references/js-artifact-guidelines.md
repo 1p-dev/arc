@@ -7,11 +7,11 @@ Use this reference when compiling a Flowdown `FLOW.md` into a Node artifact.
 Player One starts the program with environment variables such as:
 
 ```text
-EASY_FLOW_INPUT_JSON
-EASY_RUN_ID
-EASY_WORKSPACE_ID
-EASY_FLOW_NAME
-EASY_AGENT_ID
+PLAYER_ONE_FLOW_INPUT_JSON
+PLAYER_ONE_RUN_ID
+PLAYER_ONE_WORKSPACE_ID
+PLAYER_ONE_FLOW_NAME
+PLAYER_ONE_AGENT_ID
 FLOWDOWN_RUNTIME_ENDPOINT
 FLOWDOWN_CAPABILITY_GRANT (optional bridge token)
 FLOWDOWN_CLI_PATH
@@ -79,7 +79,7 @@ Artifacts must accept JSON configuration without recompilation. Merge config in 
 1. `default-config.json`
 2. `FLOWDOWN_FLOW_CONFIG_JSON`
 3. `FLOWDOWN_FLOW_CONFIG_PATH`
-4. `EASY_FLOW_INPUT_JSON.config`
+4. `PLAYER_ONE_FLOW_INPUT_JSON.config`
 
 Validate the merged object against `config.schema.json` before doing work. Put tunable parameters in config: inbox names, batch limits, timeouts, retry counts, dry-run mode, notification destinations, API endpoint names, and similar operational values. Do not put secrets in config files committed with the artifact.
 
@@ -101,7 +101,7 @@ The app should create tables and indexes at startup and apply simple migrations.
 
 ## Runtime input shape
 
-`readInput()` returns the parsed `EASY_FLOW_INPUT_JSON` object.
+`readInput()` returns the parsed `PLAYER_ONE_FLOW_INPUT_JSON` object.
 
 Manual starts may pass any documented JSON object. Provider-triggered starts always pass an envelope:
 

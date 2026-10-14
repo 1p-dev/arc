@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../infra/canonical-gateway-device.js", () => ({
-  EASY_INTERNAL_NETWORK_DEVICE_NAME: "Easy Internal Network",
+  PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME: "Player One Internal Network",
   resolveCanonicalGatewayDeviceIdentity: mocks.loadOrCreateDeviceIdentity,
 }));
 
@@ -109,7 +109,7 @@ describe("reserved gateway device", () => {
         paired: [
           expect.objectContaining({
             deviceId: RESERVED_DEVICE_ID,
-            displayName: "Easy Internal Network",
+            displayName: "Player One Internal Network",
             reserved: true,
           }),
           expect.objectContaining({ deviceId: "browser-device", reserved: false }),

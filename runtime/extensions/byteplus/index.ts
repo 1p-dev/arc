@@ -1,6 +1,6 @@
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
-import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
-import { ensureModelAllowlistEntry } from "easy/plugin-sdk/provider-onboard";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
+import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
+import { ensureModelAllowlistEntry } from "player-one/plugin-sdk/provider-onboard";
 import { buildBytePlusCodingProvider, buildBytePlusProvider } from "./provider-catalog.js";
 
 const PROVIDER_ID = "byteplus";

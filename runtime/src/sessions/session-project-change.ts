@@ -3,7 +3,7 @@ import {
   sessionIndexSetProjectIdsAsync,
   type SessionProjectAssignment,
 } from "../chat-catalog/session-index.js";
-import { isSqliteBusyError } from "../easy-db/write-slot.js";
+import { isSqliteBusyError } from "../player-one-db/write-slot.js";
 import { appendSystemEntryWarm, type AppendSystemEntryResult } from "../gateway/system-entry.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import { getProject, getSessionProjectId } from "../projects/store.js";
@@ -27,7 +27,7 @@ export type SessionProjectChange = SessionProjectAssignment & {
  * injected-dependency contract. That reasoning does not survive a second
  * reading: the pragma's wait is a sleep-retry loop on the event-loop thread,
  * measured here at 4983 ms of dead loop against a nine-second cross-process
- * holder, and it is the same easy.db connection whichever caller reaches it.
+ * holder, and it is the same 1p.db connection whichever caller reaches it.
  * A stamp that no evidence has named yet is still a stamp that can stop the
  * process for five seconds; the ripple is four call sites and a type.
  */

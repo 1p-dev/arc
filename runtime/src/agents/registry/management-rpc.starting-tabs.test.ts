@@ -11,7 +11,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const tmp = mkdtempSync(join(tmpdir(), "agents-starting-tabs-"));
-const configPath = join(tmp, "openclaw.json");
+const configPath = join(tmp, "1p.json");
 const AGENTS: string[] = [];
 const index = vi.hoisted(() => ({ get: vi.fn(), ensureRow: vi.fn() }));
 const panelsOpen = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
@@ -22,8 +22,8 @@ const panelsTabs = vi.hoisted(() => ({ tabs: [] as Array<{ kind: string; source:
 // uses is inert: the stub is never the thing the handler calls.
 vi.mock("../../canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyConfigPath: () => configPath,
-  resolveEasyWorkspacesDir: () => tmp,
+  resolvePlayerOneConfigPath: () => configPath,
+  resolvePlayerOneWorkspacesDir: () => tmp,
 }));
 
 vi.mock("../../config/mutate.js", async (importOriginal) => ({

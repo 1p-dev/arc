@@ -85,7 +85,7 @@ describe.skipIf(process.platform === "win32")("program-name entries", () => {
   });
 
   it("allows a bare program name wherever a PATH lookup finds it", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-name-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-name-"));
     const rsync = makeProgram(path.join(root, "bin"), "rsync");
     const entries: ExecAllowlistEntry[] = [{ pattern: "rsync" }];
 
@@ -94,7 +94,7 @@ describe.skipIf(process.platform === "win32")("program-name entries", () => {
   });
 
   it("does not let a bare name allow a same-named file outside PATH", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-name-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-name-"));
     const planted = makeProgram(path.join(root, "workspace"), "rsync");
 
     expect(
@@ -105,7 +105,7 @@ describe.skipIf(process.platform === "win32")("program-name entries", () => {
   });
 
   it("keeps an old absolute-path entry, and matches the same program by name on PATH", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-name-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-name-"));
     const stored = makeProgram(path.join(root, "usr-bin"), "node");
     const moved = makeProgram(path.join(root, "usr-local-bin"), "node");
     const entries: ExecAllowlistEntry[] = [{ pattern: stored }];
@@ -119,7 +119,7 @@ describe.skipIf(process.platform === "win32")("program-name entries", () => {
   });
 
   it("matches an old entry through a symlinked alias of its path", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-name-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-name-"));
     const real = makeProgram(path.join(root, "usr", "bin"), "ssh");
     fs.symlinkSync(path.join(root, "usr", "bin"), path.join(root, "bin"));
 
@@ -131,7 +131,7 @@ describe.skipIf(process.platform === "win32")("program-name entries", () => {
   });
 
   it("never lets a blocked entry allow anything", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-name-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-name-"));
     const rsync = makeProgram(path.join(root, "bin"), "rsync");
 
     expect(
@@ -142,7 +142,7 @@ describe.skipIf(process.platform === "win32")("program-name entries", () => {
   });
 
   it("blocks a program by name however it is invoked", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-name-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-name-"));
     const onPath = makeProgram(path.join(root, "bin"), "rsync");
     const elsewhere = makeProgram(path.join(root, "workspace"), "rsync");
     const blocked: ExecAllowlistEntry[] = [{ pattern: "rsync", blocked: true }];

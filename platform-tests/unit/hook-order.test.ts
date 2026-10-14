@@ -9,7 +9,7 @@
  * prompt-hooks-registration.test.ts); this file drives those installers with
  * a recording api in that sequence and pins, per event, the owners in order.
  * Since THE FLIP (chunk 23) every installer here is called by
- * runtime/src/gateway/easy-registrations/install.ts (its hook replays are
+ * runtime/src/gateway/player-one-registrations/install.ts (its hook replays are
  * PREPENDED to the core list, so they still lead the trio), and
  * core-registrations.test.ts pins that the runner's per-event order equals
  * the lists here.
@@ -24,8 +24,8 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { installAgentBootstrapHook } from "../../runtime/src/agents/prompt/bootstrap-hook.js";
-import { installUnattendedPromiseGuard } from "../../runtime/src/gateway/easy-registrations/unattended-promise-guard.js";
-import { installSilentExitReminderHook } from "../../runtime/src/gateway/easy-registrations/silent-exit-reminder.js";
+import { installUnattendedPromiseGuard } from "../../runtime/src/gateway/player-one-registrations/unattended-promise-guard.js";
+import { installSilentExitReminderHook } from "../../runtime/src/gateway/player-one-registrations/silent-exit-reminder.js";
 import { installWorkerLedgerHooks } from "../../runtime/src/jobs/orchestrator/worker-ledger-hooks.js";
 import { installLlmCaptureHooks } from "../../runtime/src/sessions/llm-capture-hooks.js";
 import { installPassthroughHook } from "../../runtime/src/gateway/passthrough-hooks.js";
@@ -127,10 +127,10 @@ describe("typed hook order per event, from the plugin graph", () => {
 describe("the dispatcher's before_message_write observer, from the source", () => {
   it("registers between the unattended guard and the session-index hooks in install.ts", () => {
     const index = readFileSync(
-      join(process.cwd(), "..", "runtime", "src", "gateway", "easy-registrations", "install.ts"),
+      join(process.cwd(), "..", "runtime", "src", "gateway", "player-one-registrations", "install.ts"),
       "utf8",
     );
-    const body = index.slice(index.indexOf("installEasyRegistrations"));
+    const body = index.slice(index.indexOf("installPlayerOneRegistrations"));
     const guard = body.indexOf("installUnattendedPromiseGuard(api)");
     const dispatcher = body.indexOf("startDispatcherV4(api)");
     const sessionIndex = body.indexOf("installSessionIndexHooks(api)");
@@ -138,7 +138,7 @@ describe("the dispatcher's before_message_write observer, from the source", () =
     expect(dispatcher).toBeGreaterThan(guard);
     expect(sessionIndex).toBeGreaterThan(dispatcher);
     const dispatcherSource = readFileSync(
-      join(process.cwd(), "..", "runtime", "src", "gateway", "easy-registrations", "runtime", "dispatcher.ts"),
+      join(process.cwd(), "..", "runtime", "src", "gateway", "player-one-registrations", "runtime", "dispatcher.ts"),
       "utf8",
     );
     expect(dispatcherSource).toContain('.on?.("before_message_write"');

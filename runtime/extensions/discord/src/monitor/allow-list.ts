@@ -1,12 +1,12 @@
 import type { Guild, User } from "@buape/carbon";
-import type { AllowlistMatch } from "easy/plugin-sdk/allow-from";
+import type { AllowlistMatch } from "player-one/plugin-sdk/allow-from";
 import {
   buildChannelKeyCandidates,
   resolveChannelEntryMatchWithFallback,
   resolveChannelMatchConfig,
   type ChannelMatchSource,
-} from "easy/plugin-sdk/channel-targets";
-import { evaluateGroupRouteAccessForPolicy } from "easy/plugin-sdk/group-access";
+} from "player-one/plugin-sdk/channel-targets";
+import { evaluateGroupRouteAccessForPolicy } from "player-one/plugin-sdk/group-access";
 import { formatDiscordUserTag } from "./format.js";
 
 export type DiscordAllowList = {

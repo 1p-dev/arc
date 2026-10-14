@@ -1,10 +1,10 @@
 // The auth single-store auto-detects ON from the dev box's real
-// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
 // reads and writes the canonical HOME store: seeded profiles never resolve and
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import { mkdtempSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
@@ -22,7 +22,7 @@ describe("vercel-ai-gateway provider resolution", () => {
     const envSnapshot = captureEnv(["AI_GATEWAY_API_KEY"]);
     process.env.AI_GATEWAY_API_KEY = "vercel-gateway-test-key"; // pragma: allowlist secret
     try {
-      const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+      const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
       const providers = await resolveImplicitProvidersForTest({ agentDir });
       const provider = providers?.["vercel-ai-gateway"];
       expect(provider?.apiKey).toBe("AI_GATEWAY_API_KEY");
@@ -37,7 +37,7 @@ describe("vercel-ai-gateway provider resolution", () => {
   });
 
   it("prefers env keyRef marker over runtime plaintext for persistence", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["AI_GATEWAY_API_KEY"]);
     delete process.env.AI_GATEWAY_API_KEY;
 
@@ -70,7 +70,7 @@ describe("vercel-ai-gateway provider resolution", () => {
   });
 
   it("uses non-env marker for non-env keyRef vercel profiles", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     await writeFile(
       join(agentDir, "auth-profiles.json"),
       JSON.stringify(

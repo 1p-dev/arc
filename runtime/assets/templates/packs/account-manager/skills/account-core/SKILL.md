@@ -1,7 +1,7 @@
 ---
 name: account-core
 description: "The always-applies post-sale account-management method — the gates, invariants, and order of work behind net revenue retention, whatever the branch."
-metadata: {"easy": {"emoji": "🗺️", "always": false}}
+metadata: {"player-one": {"emoji": "🗺️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,10 +1,10 @@
 ---
 name: ui-voice
 description: "The Admin Voice Models page (/admin/voice): the models that speak, narrate, transcribe and run Fast voice, and on its Health and agents tab the voice checks and each agent's voice. Load when the operator asks which model speaks or transcribes, why voice is not working, or where an agent's voice is set."
-tags: [voice, voice-models, speech, spoken-replies, tts, stt, transcription, voice-notes, narration, live-call, realtime, fast-voice, voice-key, easy-provider, included, files, voice-health, health-and-agents, voice-checks, diagnostics, per-agent, per-provider, models, page, tab]
+tags: [voice, voice-models, speech, spoken-replies, tts, stt, transcription, voice-notes, narration, live-call, realtime, fast-voice, voice-key, player-one-provider, included, files, voice-health, health-and-agents, voice-checks, diagnostics, per-agent, per-provider, models, page, tab]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F399"
 disable-model-invocation: true
 ---
@@ -36,7 +36,7 @@ Every list but Files is **one pick per voice provider**, because a voice job run
 
 - **Choosing the installation's voice models**: the operator picks on the Models tab, or you set one provider's pick with the `models` tool's `set` (setting `speech`, `narration`, `realtime-transcription` or `realtime-voice`, a `provider/model` from its `list` with that kind). As the main agent it applies at once; any other agent's set asks the operator on an approval card in its chat. A live-call pick must be a model that streams; the runtime refuses one that does not. Files is not a `models` setting: it stays the operator's pick here, or a config change if they ask (the `config-safety` skill governs that write).
 - **An agent's own voice** (provider, voice, speed, its own model pins, Fast voice) is set on that agent's page, Advanced > Voice, or with the `voice_setup` tool, which saves provider keys, lists the voices and sets the agent's voice. When the operator asks to "change the voice", act on the agent, not this page. Leaving models out of a voice setup follows this page's picks.
-- **The browser's own voice options** (the recorder cog's Microphone, Speak back, Continue listening and Auto send, and the Voice Harness's call profile) are saved in the operator's browser; the `easy-voice` skill describes them.
+- **The browser's own voice options** (the recorder cog's Microphone, Speak back, Continue listening and Auto send, and the Voice Harness's call profile) are saved in the operator's browser; the `player-one-voice` skill describes them.
 
 ## Related places
 
@@ -51,7 +51,7 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 
 ## Deep material
 
-- The `easy-voice` skill -- the consumer picture of voice on Player One (what it feels like, how a call starts).
+- The `player-one-voice` skill -- the consumer picture of voice on Player One (what it feels like, how a call starts).
 - The `channel-voice` skill -- speech-style rules during a live call (no markdown, stop means stop). It is about talking on a call, not configuring voice.
 
 ## Coverage

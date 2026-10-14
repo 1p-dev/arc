@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildThreadingToolContext } from "../../../../../src/auto-reply/reply/agent-runner-utils.js";
 import type { TemplateContext } from "../../../../../src/auto-reply/templating.js";
 import { expectChannelInboundContextContract as expectInboundContextContract } from "../../../../../src/channels/plugins/contracts/suites.js";
-import type { EasyConfig } from "../../../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../../../src/config/config.js";
 
 let capturedCtx: unknown;
 let capturedDispatchParams: unknown;
@@ -120,7 +120,7 @@ describe("web processMessage inbound context", () => {
     capturedDispatchParams = undefined;
     backgroundTasks = new Set();
     deliverWebReplyMock.mockClear();
-    sessionDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-process-message-"));
+    sessionDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-process-message-"));
     sessionStorePath = path.join(sessionDir, "sessions.json");
   });
 
@@ -265,7 +265,7 @@ describe("web processMessage inbound context", () => {
 
       const toolContext = buildThreadingToolContext({
         sessionCtx: ctx,
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         hasRepliedRef: undefined,
       });
 

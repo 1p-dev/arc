@@ -1,10 +1,10 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveThreadSessionKeys } from "easy/plugin-sdk/routing";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveThreadSessionKeys } from "player-one/plugin-sdk/routing";
 import { describe, expect, it } from "vitest";
 import { resolveTelegramConversationBaseSessionKey } from "./conversation-route.js";
 
 describe("resolveTelegramConversationBaseSessionKey", () => {
-  const cfg: EasyConfig = {};
+  const cfg: PlayerOneConfig = {};
 
   it("keeps the routed session key for the default account", () => {
     expect(

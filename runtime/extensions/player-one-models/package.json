@@ -1,0 +1,20 @@
+{
+  "name": "@player-one/player-one-models",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Curated model catalogues for the Player One gateway: prunes each bundled provider to the gateway's curated model set.",
+  "type": "module",
+  "devDependencies": {
+    "player-one": "workspace:*"
+  },
+  "player-one": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "providers": [
+      "player-one-curated-anthropic",
+      "player-one-curated-openai",
+      "player-one-curated-openai-codex"
+    ]
+  }
+}

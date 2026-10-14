@@ -33,7 +33,7 @@ const {
 } = await import("./schtasks.js");
 
 function resolveStartupEntryPath(env: Record<string, string>) {
-  return path.join(env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "OpenClaw Gateway.cmd");
+  return path.join(env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "Player One Gateway.cmd");
 }
 
 async function writeStartupFallbackEntry(env: Record<string, string>) {
@@ -80,7 +80,7 @@ afterEach(() => {
 
 describe("Windows startup fallback", () => {
   it("falls back to a Startup-folder launcher when schtasks create is denied", async () => {
-    await withWindowsEnv("easy-win-startup-", async ({ env }) => {
+    await withWindowsEnv("player-one-win-startup-", async ({ env }) => {
       schtasksResponses.push(
         { code: 0, stdout: "", stderr: "" },
         { code: 5, stdout: "", stderr: "ERROR: Access is denied." },
@@ -96,7 +96,7 @@ describe("Windows startup fallback", () => {
         env,
         stdout,
         programArguments: ["node", "gateway.js", "--port", "18789"],
-        environment: { EASY_GATEWAY_PORT: "18789" },
+        environment: { PLAYER_ONE_GATEWAY_PORT: "18789" },
       });
 
       const startupEntryPath = resolveStartupEntryPath(env);
@@ -115,7 +115,7 @@ describe("Windows startup fallback", () => {
   });
 
   it("falls back to a Startup-folder launcher when schtasks create hangs", async () => {
-    await withWindowsEnv("easy-win-startup-", async ({ env }) => {
+    await withWindowsEnv("player-one-win-startup-", async ({ env }) => {
       schtasksResponses.push(
         { code: 0, stdout: "", stderr: "" },
         { code: 124, stdout: "", stderr: "schtasks timed out after 15000ms" },
@@ -126,7 +126,7 @@ describe("Windows startup fallback", () => {
         env,
         stdout,
         programArguments: ["node", "gateway.js", "--port", "18789"],
-        environment: { EASY_GATEWAY_PORT: "18789" },
+        environment: { PLAYER_ONE_GATEWAY_PORT: "18789" },
       });
 
       await expect(fs.access(resolveStartupEntryPath(env))).resolves.toBeUndefined();
@@ -135,7 +135,7 @@ describe("Windows startup fallback", () => {
   });
 
   it("treats an installed Startup-folder launcher as loaded", async () => {
-    await withWindowsEnv("easy-win-startup-", async ({ env }) => {
+    await withWindowsEnv("player-one-win-startup-", async ({ env }) => {
       addStartupFallbackMissingResponses();
       await writeStartupFallbackEntry(env);
 
@@ -144,7 +144,7 @@ describe("Windows startup fallback", () => {
   });
 
   it("reports runtime from the gateway listener when using the Startup fallback", async () => {
-    await withWindowsEnv("easy-win-startup-", async ({ env }) => {
+    await withWindowsEnv("player-one-win-startup-", async ({ env }) => {
       addStartupFallbackMissingResponses();
       await writeStartupFallbackEntry(env);
       inspectPortUsage.mockResolvedValue({
@@ -162,7 +162,7 @@ describe("Windows startup fallback", () => {
   });
 
   it("restarts the Startup fallback by killing the current pid and relaunching the entry", async () => {
-    await withWindowsEnv("easy-win-startup-", async ({ env }) => {
+    await withWindowsEnv("player-one-win-startup-", async ({ env }) => {
       addStartupFallbackMissingResponses([
         { code: 0, stdout: "", stderr: "" },
         { code: 1, stdout: "", stderr: "not found" },
@@ -185,7 +185,7 @@ describe("Windows startup fallback", () => {
   });
 
   it("kills the Startup fallback runtime even when the CLI env omits the gateway port", async () => {
-    await withWindowsEnv("easy-win-startup-", async ({ env }) => {
+    await withWindowsEnv("player-one-win-startup-", async ({ env }) => {
       schtasksResponses.push({ code: 0, stdout: "", stderr: "" });
       await writeGatewayScript(env);
       await writeStartupFallbackEntry(env);
@@ -211,7 +211,7 @@ describe("Windows startup fallback", () => {
 
       const stdout = new PassThrough();
       const envWithoutPort = { ...env };
-      delete envWithoutPort.EASY_GATEWAY_PORT;
+      delete envWithoutPort.PLAYER_ONE_GATEWAY_PORT;
       await stopScheduledTask({ env: envWithoutPort, stdout });
 
       expectGatewayTermination(5151);

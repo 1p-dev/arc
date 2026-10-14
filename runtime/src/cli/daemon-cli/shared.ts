@@ -98,11 +98,11 @@ export function pickProbeHostForBind(bindMode: string, tailnetIPv4: string | und
 }
 
 const SAFE_DAEMON_ENV_KEYS = [
-  "EASY_PROFILE",
-  "EASY_STATE_DIR",
-  "EASY_CONFIG_PATH",
-  "EASY_GATEWAY_PORT",
-  "EASY_NIX_MODE",
+  "PLAYER_ONE_PROFILE",
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_CONFIG_PATH",
+  "PLAYER_ONE_GATEWAY_PORT",
+  "PLAYER_ONE_NIX_MODE",
 ];
 
 export function filterDaemonEnv(env: Record<string, string> | undefined): Record<string, string> {
@@ -151,7 +151,7 @@ export function renderRuntimeHints(
     }
   })();
   if (runtime.missingUnit) {
-    hints.push(`Service not installed. Run: ${formatCliCommand("openclaw gateway install", env)}`);
+    hints.push(`Service not installed. Run: ${formatCliCommand("1p gateway install", env)}`);
     if (fileLog) {
       hints.push(`File logs: ${fileLog}`);
     }
@@ -164,8 +164,8 @@ export function renderRuntimeHints(
     hints.push(
       ...buildPlatformRuntimeLogHints({
         env,
-        systemdServiceName: resolveGatewaySystemdServiceName(env.EASY_PROFILE),
-        windowsTaskName: resolveGatewayWindowsTaskName(env.EASY_PROFILE),
+        systemdServiceName: resolveGatewaySystemdServiceName(env.PLAYER_ONE_PROFILE),
+        windowsTaskName: resolveGatewayWindowsTaskName(env.PLAYER_ONE_PROFILE),
       }),
     );
   }
@@ -173,10 +173,10 @@ export function renderRuntimeHints(
 }
 
 export function renderGatewayServiceStartHints(env: NodeJS.ProcessEnv = process.env): string[] {
-  const profile = env.EASY_PROFILE;
+  const profile = env.PLAYER_ONE_PROFILE;
   return buildPlatformServiceStartHints({
-    installCommand: formatCliCommand("openclaw gateway install", env),
-    startCommand: formatCliCommand("openclaw gateway", env),
+    installCommand: formatCliCommand("1p gateway install", env),
+    startCommand: formatCliCommand("1p gateway", env),
     launchAgentPlistPath: `~/Library/LaunchAgents/${resolveGatewayLaunchAgentLabel(profile)}.plist`,
     systemdServiceName: resolveGatewaySystemdServiceName(profile),
     windowsTaskName: resolveGatewayWindowsTaskName(profile),

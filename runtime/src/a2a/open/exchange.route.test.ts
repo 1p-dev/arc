@@ -18,7 +18,7 @@ import { A2A_CONTENT_VERSION } from "../files/content-contract.js";
 import { A2A_OPEN_SSE_KEEP_ALIVE, a2aOpenHttpHandler, resetA2aOpenRouteForTests } from "../http/open-route.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { db } from "../store/rows.js";
-import { writeEasyWireEnvelope } from "../wire/envelope.js";
+import { writePlayerOneWireEnvelope } from "../wire/envelope.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
 import { A2A_OPEN_UNKNOWN_MESSAGE } from "./request-handler.js";
 import {
@@ -93,25 +93,25 @@ const everythingStored = (): string =>
 
 beforeEach(async () => {
   harness = await startOpenTestHarness({ prefix: "a2a-open-exchange-" });
-  process.env.EASY_GATEWAY_PUBLIC_URL = "https://acme.example";
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://acme.example";
   link = await openTheLink(harness);
   lit = lightOpenRouteForTest();
 });
 
 afterEach(() => {
   resetA2aOpenRouteForTests();
-  delete process.env.EASY_GATEWAY_PUBLIC_URL;
+  delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
   harness.dispose();
 });
 
-describe("a stranger's complete Easy envelope changes nothing", () => {
+describe("a stranger's complete Player One envelope changes nothing", () => {
   it("gains no author, no chain, no receipt and no file transfer, over the real route and store", async () => {
     const transfersBefore = (db().prepare("SELECT COUNT(*) AS n FROM a2a_file_transfers").get() as { n: number }).n;
 
     // BUILT BY THE PRODUCTION WRITER, so it is the envelope a paired peer would
     // really send and not this test's idea of one: the owner as author, a chain
     // at a hop the stranger chose, and a receipt for a file.
-    const envelope = writeEasyWireEnvelope({
+    const envelope = writePlayerOneWireEnvelope({
       author: { kind: "human", displayName: "The Owner" },
       chain: { id: "chain-the-stranger-chose", hop: 1 },
       receipt: {
@@ -205,8 +205,8 @@ describe("a plain SendMessage, over the route", () => {
     expect(String(answer.headers["content-type"])).toContain("application/json");
     expect(answer.body).toContain("Yes, within five days.");
     expect(answer.body).toContain("ROLE_AGENT");
-    // Who answered, and nothing else of Easy's: no chain, no subject digest.
-    expect(answer.body).toContain('"easy.a2a"');
+    // Who answered, and nothing else of Player One's: no chain, no subject digest.
+    expect(answer.body).toContain('"player-one.a2a"');
     expect(answer.body).toContain('"author"');
     expect(answer.body).not.toMatch(/chain|subjectId/);
     expect(db().prepare("SELECT state FROM a2a_tasks").all()).toEqual([{ state: "completed" }]);

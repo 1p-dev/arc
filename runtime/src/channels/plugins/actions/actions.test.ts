@@ -1,6 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import type { ChannelMessageActionAdapter } from "../types.js";
 
 const actionResult = (): AgentToolResult<unknown> => ({
@@ -25,13 +25,13 @@ let signalReactionModule: typeof import("../../../../extensions/signal/src/send-
 
 function getDescribedActions(params: {
   describeMessageTool?: ChannelMessageActionAdapter["describeMessageTool"];
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
 }) {
   return [...(params.describeMessageTool?.({ cfg: params.cfg })?.actions ?? [])];
 }
 
-function telegramCfg(): EasyConfig {
-  return { channels: { telegram: { botToken: "tok" } } } as EasyConfig;
+function telegramCfg(): PlayerOneConfig {
+  return { channels: { telegram: { botToken: "tok" } } } as PlayerOneConfig;
 }
 
 type TelegramActionInput = Parameters<NonNullable<typeof telegramMessageActions.handleAction>>[0];
@@ -39,7 +39,7 @@ type TelegramActionInput = Parameters<NonNullable<typeof telegramMessageActions.
 async function runTelegramAction(
   action: TelegramActionInput["action"],
   params: TelegramActionInput["params"],
-  options?: { cfg?: EasyConfig; accountId?: string },
+  options?: { cfg?: PlayerOneConfig; accountId?: string },
 ) {
   const cfg = options?.cfg ?? telegramCfg();
   const handleAction = telegramMessageActions.handleAction;
@@ -62,12 +62,12 @@ async function runSignalAction(
   action: SignalActionInput["action"],
   params: SignalActionInput["params"],
   options?: {
-    cfg?: EasyConfig;
+    cfg?: PlayerOneConfig;
     accountId?: string;
     toolContext?: SignalActionInput["toolContext"];
   },
 ) {
-  const cfg = options?.cfg ?? ({ channels: { signal: { account: "+15550001111" } } } as EasyConfig);
+  const cfg = options?.cfg ?? ({ channels: { signal: { account: "+15550001111" } } } as PlayerOneConfig);
   const handleAction = signalMessageActions.handleAction;
   if (!handleAction) {
     throw new Error("signal handleAction unavailable");
@@ -84,7 +84,7 @@ async function runSignalAction(
 }
 
 function slackHarness() {
-  const cfg = { channels: { slack: { botToken: "tok" } } } as EasyConfig;
+  const cfg = { channels: { slack: { botToken: "tok" } } } as PlayerOneConfig;
   const actions = createSlackActions("slack", {
     invoke: async (action, invokeCfg, toolContext) => await handleSlackAction(action, invokeCfg, toolContext),
   });
@@ -123,7 +123,7 @@ function expectChannelCreateAction(actions: string[], expected: boolean) {
   expect(actions).not.toContain("channel-create");
 }
 
-function createSignalAccountOverrideCfg(): EasyConfig {
+function createSignalAccountOverrideCfg(): PlayerOneConfig {
   return {
     channels: {
       signal: {
@@ -133,10 +133,10 @@ function createSignalAccountOverrideCfg(): EasyConfig {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
-function createDiscordModerationOverrideCfg(params?: { channelsEnabled?: boolean }): EasyConfig {
+function createDiscordModerationOverrideCfg(params?: { channelsEnabled?: boolean }): PlayerOneConfig {
   const accountActions = params?.channelsEnabled ? { moderation: true, channels: true } : { moderation: true };
   return {
     channels: {
@@ -147,10 +147,10 @@ function createDiscordModerationOverrideCfg(params?: { channelsEnabled?: boolean
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
-async function expectSignalActionRejected(params: Record<string, unknown>, error: RegExp, cfg: EasyConfig) {
+async function expectSignalActionRejected(params: Record<string, unknown>, error: RegExp, cfg: PlayerOneConfig) {
   const handleAction = signalMessageActions.handleAction;
   if (!handleAction) {
     throw new Error("signal handleAction unavailable");
@@ -209,7 +209,7 @@ describe("discord message actions", () => {
     const cases = [
       {
         name: "defaults",
-        cfg: { channels: { discord: { token: "d0" } } } as EasyConfig,
+        cfg: { channels: { discord: { token: "d0" } } } as PlayerOneConfig,
         expectUploads: true,
         expectChannelCreate: true,
         expectModeration: false,
@@ -218,7 +218,7 @@ describe("discord message actions", () => {
         name: "disabled channel actions",
         cfg: {
           channels: { discord: { token: "d0", actions: { channels: false } } },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectUploads: true,
         expectChannelCreate: false,
         expectModeration: false,
@@ -233,7 +233,7 @@ describe("discord message actions", () => {
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectUploads: true,
         expectChannelCreate: true,
         expectModeration: true,
@@ -249,7 +249,7 @@ describe("discord message actions", () => {
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectUploads: true,
         expectChannelCreate: true,
         expectModeration: true,
@@ -265,7 +265,7 @@ describe("discord message actions", () => {
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectUploads: true,
         expectChannelCreate: true,
         expectModeration: false,
@@ -468,7 +468,7 @@ describe("handleDiscordMessageAction", () => {
     it(testCase.name, async () => {
       await handleDiscordMessageAction({
         ...testCase.input,
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
       });
 
       const call = handleDiscordAction.mock.calls.at(-1);
@@ -486,7 +486,7 @@ describe("handleDiscordMessageAction", () => {
         durationMin: 5,
         senderUserId: "spoofed-admin-id",
       },
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       requesterSenderId: "trusted-sender-id",
       toolContext: { currentChannelProvider: "discord" },
     });
@@ -515,7 +515,7 @@ describe("handleDiscordMessageAction", () => {
               channelId: "123",
               emoji: "ok",
             },
-            cfg: {} as EasyConfig,
+            cfg: {} as PlayerOneConfig,
             toolContext: { currentMessageId: "9001" },
           });
         },
@@ -541,7 +541,7 @@ describe("handleDiscordMessageAction", () => {
                 channelId: "123",
                 emoji: "ok",
               },
-              cfg: {} as EasyConfig,
+              cfg: {} as PlayerOneConfig,
             }),
           ).rejects.toThrow(/messageId required/i);
         },
@@ -577,7 +577,7 @@ describe("telegramMessageActions", () => {
               actions: { editForumTopic: true },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectPoll: true,
         expectTopicEdit: true,
       },
@@ -590,7 +590,7 @@ describe("telegramMessageActions", () => {
               actions: { sendMessage: false },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectPoll: false,
         expectTopicEdit: true,
       },
@@ -603,7 +603,7 @@ describe("telegramMessageActions", () => {
               actions: { poll: false },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectPoll: false,
         expectTopicEdit: true,
       },
@@ -630,7 +630,7 @@ describe("telegramMessageActions", () => {
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectPoll: false,
         expectTopicEdit: true,
       },
@@ -669,7 +669,7 @@ describe("telegramMessageActions", () => {
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectSticker: true,
       },
       {
@@ -683,7 +683,7 @@ describe("telegramMessageActions", () => {
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectSticker: false,
       },
     ] as const;
@@ -907,7 +907,7 @@ describe("telegramMessageActions", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const actions = getDescribedActions({
       describeMessageTool: telegramMessageActions.describeMessageTool,
       cfg,
@@ -1005,7 +1005,7 @@ it("forwards trusted mediaLocalRoots for send actions", async () => {
         await handleDiscordMessageAction({
           action: "send",
           params: { to: "channel:123", message: "hi", media: "/tmp/file.png" },
-          cfg: {} as EasyConfig,
+          cfg: {} as PlayerOneConfig,
           mediaLocalRoots: ["/tmp/agent-root"],
         });
       },
@@ -1062,14 +1062,14 @@ describe("signalMessageActions", () => {
     const cases = [
       {
         name: "no configured accounts",
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         expected: [],
       },
       {
         name: "reactions disabled",
         cfg: {
           channels: { signal: { account: "+15550001111", actions: { reactions: false } } },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expected: ["send"],
       },
       {
@@ -1094,7 +1094,7 @@ describe("signalMessageActions", () => {
   it("blocks reactions when action gate is disabled", async () => {
     const cfg = {
       channels: { signal: { account: "+15550001111", actions: { reactions: false } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     await expectSignalActionRejected({ to: "+15550001111", messageId: "123", emoji: "✅" }, /actions\.reactions/, cfg);
   });
 
@@ -1112,7 +1112,7 @@ describe("signalMessageActions", () => {
       },
       {
         name: "normalizes uuid recipients",
-        cfg: { channels: { signal: { account: "+15550001111" } } } as EasyConfig,
+        cfg: { channels: { signal: { account: "+15550001111" } } } as PlayerOneConfig,
         accountId: undefined,
         params: {
           recipient: "uuid:123e4567-e89b-12d3-a456-426614174000",
@@ -1126,7 +1126,7 @@ describe("signalMessageActions", () => {
       },
       {
         name: "passes groupId and targetAuthor for group reactions",
-        cfg: { channels: { signal: { account: "+15550001111" } } } as EasyConfig,
+        cfg: { channels: { signal: { account: "+15550001111" } } } as PlayerOneConfig,
         accountId: undefined,
         params: {
           to: "signal:group:group-id",
@@ -1145,7 +1145,7 @@ describe("signalMessageActions", () => {
       },
       {
         name: "falls back to toolContext.currentMessageId when messageId is omitted",
-        cfg: { channels: { signal: { account: "+15550001111" } } } as EasyConfig,
+        cfg: { channels: { signal: { account: "+15550001111" } } } as PlayerOneConfig,
         accountId: undefined,
         params: { to: "+15559999999", emoji: "🔥" },
         expectedRecipient: "+15559999999",
@@ -1178,7 +1178,7 @@ describe("signalMessageActions", () => {
   it("rejects invalid signal reaction inputs before dispatch", async () => {
     const cfg = {
       channels: { signal: { account: "+15550001111" } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     for (const testCase of [
       {
         params: { to: "+15559999999", emoji: "✅" },

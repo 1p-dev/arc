@@ -1,26 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { type EasyConfig, DEFAULT_GATEWAY_PORT } from "../config/config.js";
+import { type PlayerOneConfig, DEFAULT_GATEWAY_PORT } from "../config/config.js";
 import { buildDefaultHookUrl, buildTopicPath, parseTopicPath, resolveGmailHookRuntimeConfig } from "./gmail.js";
 
 const baseConfig = {
   hooks: {
     token: "hook-token",
     gmail: {
-      account: "openclaw@gmail.com",
+      account: "player-one@gmail.com",
       topic: "projects/demo/topics/gog-gmail-watch",
       pushToken: "push-token",
     },
   },
-} satisfies EasyConfig;
+} satisfies PlayerOneConfig;
 
 describe("gmail hook config", () => {
-  function resolveWithGmailOverrides(overrides: Partial<NonNullable<EasyConfig["hooks"]>["gmail"]>) {
+  function resolveWithGmailOverrides(overrides: Partial<NonNullable<PlayerOneConfig["hooks"]>["gmail"]>) {
     return resolveGmailHookRuntimeConfig(
       {
         hooks: {
           token: "hook-token",
           gmail: {
-            account: "openclaw@gmail.com",
+            account: "player-one@gmail.com",
             topic: "projects/demo/topics/gog-gmail-watch",
             pushToken: "push-token",
             ...overrides,
@@ -64,7 +64,7 @@ describe("gmail hook config", () => {
     const result = resolveGmailHookRuntimeConfig(baseConfig, {});
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.value.account).toBe("openclaw@gmail.com");
+      expect(result.value.account).toBe("player-one@gmail.com");
       expect(result.value.label).toBe("INBOX");
       expect(result.value.includeBody).toBe(true);
       expect(result.value.serve.port).toBe(8788);
@@ -77,7 +77,7 @@ describe("gmail hook config", () => {
       {
         hooks: {
           gmail: {
-            account: "openclaw@gmail.com",
+            account: "player-one@gmail.com",
             topic: "projects/demo/topics/gog-gmail-watch",
             pushToken: "push-token",
           },

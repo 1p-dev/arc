@@ -1,5 +1,5 @@
 /**
- * The durable transfer row, against the real easy.db.
+ * The durable transfer row, against the real 1p.db.
  *
  * THE CASE THAT MATTERS MOST is the conditional claim and what a caller is
  * handed back from it. A row that did not move is not a row that moved, and
@@ -11,7 +11,7 @@
  */
 
 import { beforeEach, afterEach, describe, expect, it } from "vitest";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import {
   a2aFileTransferKey,
@@ -36,7 +36,7 @@ const DIGEST = "a".repeat(64);
 
 beforeEach(() => {
   env = createA2aTestEnvironment("a2a-file-transfer-store-");
-  getEasyDb();
+  getPlayerOneDb();
 });
 
 afterEach(() => {

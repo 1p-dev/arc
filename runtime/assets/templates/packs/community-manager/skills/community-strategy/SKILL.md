@@ -2,7 +2,7 @@
 name: community-strategy
 parent: community-core
 description: "Pick the one SPACES objective, discover (don't decree) a north-star that survives causation scrutiny, and locate the FeverBee lifecycle stage so role matches reality."
-metadata: {"easy": {"emoji": "🧭", "always": false}}
+metadata: {"player-one": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

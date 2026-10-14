@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("easy/plugin-sdk/provider-auth", async () => {
+vi.mock("player-one/plugin-sdk/provider-auth", async () => {
   const [profiles, store, integrity, credentialState] = await Promise.all([
     import("../../runtime/src/agents/auth-profiles/profiles.js"),
     import("../../runtime/src/agents/auth-profiles/store.js"),
@@ -28,7 +28,7 @@ vi.mock("easy/plugin-sdk/provider-auth", async () => {
 
 import { checkOnboardStatus } from "../../runtime/src/agents/auth-profiles/onboard-status.js";
 
-// Issue #94: onboard.status read the raw openclaw.json only, so a provider whose
+// Issue #94: onboard.status read the raw 1p.json only, so a provider whose
 // CONNECTION the runtime moved into providers.db (model-system v2) and the plugin
 // scrubbed out of the config read as "no credentials" -- wrongly re-triggering
 // onboarding on a fully configured tenant. checkOnboardStatus now folds the
@@ -73,18 +73,18 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "onboard-store-"));
     saved.clear();
     for (const k of [
-      "EASY_STATE_DIR",
-      "EASY_CONFIG_PATH",
-      "EASY_AUTH_SINGLE_STORE",
+      "PLAYER_ONE_STATE_DIR",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_AUTH_SINGLE_STORE",
       "HOME",
       "USERPROFILE",
       ...LLM_ENV_VARS,
     ]) {
       stash(k);
     }
-    process.env.EASY_STATE_DIR = dir;
-    process.env.EASY_AUTH_SINGLE_STORE = "1";
-    delete process.env.EASY_CONFIG_PATH; // resolve <dir>/openclaw.json
+    process.env.PLAYER_ONE_STATE_DIR = dir;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "1";
+    delete process.env.PLAYER_ONE_CONFIG_PATH; // resolve <dir>/1p.json
     process.env.HOME = dir;
     process.env.USERPROFILE = dir;
     for (const k of LLM_ENV_VARS) delete process.env[k];
@@ -99,10 +99,10 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
   });
 
   const writeConfig = (obj: unknown) =>
-    fs.writeFileSync(path.join(dir, "openclaw.json"), JSON.stringify(obj, null, 2));
+    fs.writeFileSync(path.join(dir, "1p.json"), JSON.stringify(obj, null, 2));
 
   const writeAuthStore = (store: Record<string, unknown>) => {
-    const authDir = path.join(dir, ".openclaw", "agents", "default", "agent");
+    const authDir = path.join(dir, ".1p", "agents", "default", "agent");
     fs.mkdirSync(authDir, { recursive: true });
     fs.writeFileSync(
       path.join(authDir, "auth-profiles.json"),
@@ -228,7 +228,7 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
   it("does not treat an infrastructure-managed Groq profile as a chat provider", () => {
     writeConfig({ models: {} });
     writeAuthProfiles({
-      "groq:easy-infrastructure": {
+      "groq:player-one-infrastructure": {
         type: "api_key",
         provider: "groq",
         keyRef: { source: "vault", provider: "easy", id: "managed-groq-item" },
@@ -308,9 +308,9 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
 
   it("still folds the store in when the config is unreadable (the regression-fix branch)", () => {
     // The headline restructure: a config-read failure must NOT skip the store
-    // fold. Write a malformed openclaw.json so JSON.parse throws; the enabled
+    // fold. Write a malformed 1p.json so JSON.parse throws; the enabled
     // store provider must still be counted.
-    fs.writeFileSync(path.join(dir, "openclaw.json"), "{ this is not valid json");
+    fs.writeFileSync(path.join(dir, "1p.json"), "{ this is not valid json");
     makeProvidersDb(dir, [{ id: "ollama" }]);
 
     const status = checkOnboardStatus(dir);

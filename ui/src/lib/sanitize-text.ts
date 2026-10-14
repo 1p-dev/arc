@@ -13,7 +13,7 @@ const SILENT_PREFIX_RE = /^[A-Z_]+$/;
 
 /**
  * True when `raw` (trimmed) is a prefix of NO_REPLY that hasn't fully streamed
- * yet -- e.g. "NO", "NO_", "NO_R", "NO_RE", "NO_REPL". Mirrors openclaw's
+ * yet -- e.g. "NO", "NO_", "NO_R", "NO_RE", "NO_REPL". Mirrors Player One's
  * `isSilentReplyPrefixText` so partial fragments never paint mid-stream and
  * leak as "NO!". Guards against false positives on natural-language replies
  * by requiring uppercase A-Z/underscore only AND either containing `_` or

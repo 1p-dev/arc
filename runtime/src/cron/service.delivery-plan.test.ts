@@ -4,7 +4,7 @@ import { CronService, type CronServiceDeps } from "./service.js";
 import { createCronStoreHarness, createNoopLogger, withCronServiceForTest } from "./service.test-harness.js";
 
 const noopLogger = createNoopLogger();
-const { makeStorePath } = createCronStoreHarness({ prefix: "easy-cron-delivery-" });
+const { makeStorePath } = createCronStoreHarness({ prefix: "player-one-cron-delivery-" });
 
 type DeliveryMode = "none" | "announce";
 

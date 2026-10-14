@@ -4,11 +4,11 @@ import { pruneExpiredPending, resolvePairingPaths, upsertPendingPairingRequest }
 
 describe("pairing file helpers", () => {
   it("resolves pairing file paths from explicit base dirs", () => {
-    expect(resolvePairingPaths("/tmp/openclaw-state", "devices")).toEqual({
-      dir: path.join("/tmp/openclaw-state", "devices"),
-      pendingPath: path.join("/tmp/openclaw-state", "devices", "pending.json"),
-      pairedPath: path.join("/tmp/openclaw-state", "devices", "paired.json"),
-      revokedPath: path.join("/tmp/openclaw-state", "devices", "revoked.json"),
+    expect(resolvePairingPaths("/tmp/player-one-state", "devices")).toEqual({
+      dir: path.join("/tmp/player-one-state", "devices"),
+      pendingPath: path.join("/tmp/player-one-state", "devices", "pending.json"),
+      pairedPath: path.join("/tmp/player-one-state", "devices", "paired.json"),
+      revokedPath: path.join("/tmp/player-one-state", "devices", "revoked.json"),
     });
   });
 

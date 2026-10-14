@@ -71,7 +71,7 @@ import { resolveConfigPath, resolveDefaultConfigCandidates, resolveStateDir } fr
 import { isBlockedObjectKey } from "./prototype-keys.js";
 import { applyConfigOverrides } from "./runtime-overrides.js";
 import { RedactedSecretRefWriteError, restoreRedactedSecretRefs } from "./secret-ref-guard.js";
-import type { EasyConfig, ConfigFileSnapshot, ConfigValidationIssue, LegacyConfigIssue } from "./types.js";
+import type { PlayerOneConfig, ConfigFileSnapshot, ConfigValidationIssue, LegacyConfigIssue } from "./types.js";
 import { validateConfigObjectRawWithPlugins, validateConfigObjectWithPlugins } from "./validation.js";
 import { shouldWarnOnTouchedVersion } from "./version.js";
 import {
@@ -115,8 +115,8 @@ const SHELL_ENV_EXPECTED_KEYS = [
   "DISCORD_BOT_TOKEN",
   "SLACK_BOT_TOKEN",
   "SLACK_APP_TOKEN",
-  "EASY_GATEWAY_TOKEN",
-  "EASY_GATEWAY_PASSWORD",
+  "PLAYER_ONE_GATEWAY_TOKEN",
+  "PLAYER_ONE_GATEWAY_PASSWORD",
 ];
 
 const OPEN_DM_POLICY_ALLOW_FROM_RE =
@@ -229,7 +229,7 @@ export type RawConfigStructuralWritePlan<T> = {
   /** Exact next root document. Literal `${VAR}` and `$include` syntax is preserved by the caller. */
   raw: string;
   /** Full agent view to stage while the root document is still unchanged. */
-  agentConfig?: EasyConfig;
+  agentConfig?: PlayerOneConfig;
   /** Entries which must exist byte-for-value in the file store before root replacement. */
   requiredAgentFileEntries?: readonly AgentEntry[];
   /** A durable artifact prepared before, and published only after, the root commit. */
@@ -254,11 +254,11 @@ type RawConfigPostCommitArtifact = NonNullable<RawConfigStructuralWritePlan<unkn
 
 type ConfigWriteCommitResult = {
   sourceIdentity: ConfigSourceIdentity;
-  sourceConfig: EasyConfig;
+  sourceConfig: PlayerOneConfig;
 };
 
 export type RuntimeConfigSnapshotRefreshParams = {
-  sourceConfig: EasyConfig;
+  sourceConfig: PlayerOneConfig;
 };
 
 export type RuntimeConfigSnapshotRefreshHandler = {
@@ -307,7 +307,7 @@ function hashConfigRaw(raw: string | null): string {
  * helper). Mirror security/fix.ts (see chmodCredentialsAndAgentState): from a
  * silent, recurring path, preserve the group octet (and setgid/sticky bits)
  * and tighten only the unambiguous bits. Full group tightening stays with the
- * explicit, operator-visible paths (`openclaw security audit --fix`, doctor).
+ * explicit, operator-visible paths (`1p security audit --fix`, doctor).
  *
  * Exported for tests only.
  */
@@ -325,7 +325,7 @@ export async function tightenStateDirPermissionsIfNeeded(params: {
   const stateDir = resolveStateDir(params.env, params.homedir);
   const configDir = path.dirname(params.configPath);
   // Spelling-aware: `configPath` reaches here through the caller's own
-  // resolution (an existing candidate, or `EASY_CONFIG_PATH`), the state dir
+  // resolution (an existing candidate, or `PLAYER_ONE_CONFIG_PATH`), the state dir
   // through the canonical resolver. Raw, one directory wearing both names
   // reads as two and the hardening silently never runs.
   if (!isSamePath(configDir, stateDir, { env: params.env, homedir: params.homedir })) {
@@ -360,10 +360,10 @@ function formatConfigValidationFailure(pathLabel: string, issueMessage: string):
     `Configuration mismatch: ${policyPath} is "open", but ${allowPath} does not include "*".`,
     "",
     "Fix with:",
-    `  openclaw config set ${allowPath} '["*"]'`,
+    `  1p config set ${allowPath} '["*"]'`,
     "",
     "Or switch policy:",
-    `  openclaw config set ${policyPath} "pairing"`,
+    `  1p config set ${policyPath} "pairing"`,
   ].join("\n");
 }
 
@@ -485,7 +485,7 @@ function unsetPathForWriteAt(value: unknown, pathSegments: string[], depth: numb
   };
 }
 
-function unsetPathForWrite(root: EasyConfig, pathSegments: string[]): { changed: boolean; next: EasyConfig } {
+function unsetPathForWrite(root: PlayerOneConfig, pathSegments: string[]): { changed: boolean; next: PlayerOneConfig } {
   if (pathSegments.length === 0) {
     return { changed: false, next: root };
   }
@@ -515,11 +515,11 @@ export function resolveConfigSnapshotHash(snapshot: { hash?: string; raw?: strin
   return hashConfigRaw(snapshot.raw);
 }
 
-function coerceConfig(value: unknown): EasyConfig {
+function coerceConfig(value: unknown): PlayerOneConfig {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return {};
   }
-  return value as EasyConfig;
+  return value as PlayerOneConfig;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -714,9 +714,9 @@ function restoreEnvRefsFromMap(
 
 /**
  * Where the config audit log lives. Exported for the one non-io writer of an
- * audit record: the easy-rename migration, whose rename of the config FILE
+ * audit record: the player-one-rename migration, whose rename of the config FILE
  * itself is attributed here rather than left as a digest that moved paths
- * with no explanation (`migrations/2026-09-01-easy-rename.ts`).
+ * with no explanation (`migrations/2026-09-01-player-one-rename.ts`).
  */
 export function resolveConfigAuditLogPath(
   env: NodeJS.ProcessEnv = process.env,
@@ -1013,7 +1013,7 @@ async function publishRawConfigPostCommitArtifact(params: {
     deps,
   });
   // Never fall back to copy-over-target. copyFile follows a symlink or hardlink
-  // alias introduced at the call boundary and could overwrite openclaw.json.
+  // alias introduced at the call boundary and could overwrite 1p.json.
   // Keeping the durable pending artifact is the safe, boot-recoverable failure.
   await deps.fs.promises.rename(artifact.stagedPath, artifact.targetPath);
   await deps.fs.promises.chmod(artifact.targetPath, 0o600).catch(() => undefined);
@@ -1053,7 +1053,7 @@ function warnOnConfigMiskeys(raw: unknown, logger: Pick<typeof console, "warn">)
   }
 }
 
-function stampConfigVersion(cfg: EasyConfig, previousRevision?: unknown): EasyConfig {
+function stampConfigVersion(cfg: PlayerOneConfig, previousRevision?: unknown): PlayerOneConfig {
   const now = nextConfigRevision(previousRevision);
   return {
     ...cfg,
@@ -1065,13 +1065,13 @@ function stampConfigVersion(cfg: EasyConfig, previousRevision?: unknown): EasyCo
   };
 }
 
-function warnIfConfigFromFuture(cfg: EasyConfig, logger: Pick<typeof console, "warn">): void {
+function warnIfConfigFromFuture(cfg: PlayerOneConfig, logger: Pick<typeof console, "warn">): void {
   const touched = cfg.meta?.lastTouchedVersion;
   if (!touched) {
     return;
   }
   if (shouldWarnOnTouchedVersion(VERSION, touched)) {
-    logger.warn(`Config was last written by a newer Easy (${touched}); current version is ${VERSION}.`);
+    logger.warn(`Config was last written by a newer Player One (${touched}); current version is ${VERSION}.`);
   }
 }
 
@@ -1250,7 +1250,7 @@ function resolveConfigIncludesForRead(
 function resolveConfigForRead(resolvedIncludes: unknown, env: NodeJS.ProcessEnv): ConfigReadResolution {
   // Apply config.env to process.env BEFORE substitution so ${VAR} can reference config-defined vars.
   if (resolvedIncludes && typeof resolvedIncludes === "object" && "env" in resolvedIncludes) {
-    applyConfigEnvVars(resolvedIncludes as EasyConfig, env);
+    applyConfigEnvVars(resolvedIncludes as PlayerOneConfig, env);
   }
 
   // Collect missing env var references as warnings instead of throwing,
@@ -1289,7 +1289,7 @@ function registerSnapshotSourceLineage(
 // Apply the runtime defaults + normalization a valid config snapshot carries.
 // Shared so the boot-sanitize path produces the exact same shape as a normal
 // valid read.
-function finalizeSnapshotConfig(validatedConfig: EasyConfig): EasyConfig {
+function finalizeSnapshotConfig(validatedConfig: PlayerOneConfig): PlayerOneConfig {
   // The compaction and context-pruning defaults ride here as well as in
   // loadConfig(): a snapshot config is what the gateway pins as its runtime
   // view after a sanitised boot, and what every secrets refresh re-derives
@@ -1318,7 +1318,7 @@ function finalizeSnapshotConfig(validatedConfig: EasyConfig): EasyConfig {
 // Operators can force the strict (fatal-on-invalid) boot behavior by setting
 // this -- e.g. if they would rather crash-loop than boot on a sanitized config.
 function isBootConfigSanitizeDisabled(env: NodeJS.ProcessEnv): boolean {
-  return Boolean(env.EASY_DISABLE_BOOT_CONFIG_SANITIZE?.trim());
+  return Boolean(env.PLAYER_ONE_DISABLE_BOOT_CONFIG_SANITIZE?.trim());
 }
 
 export function createConfigIO(overrides: ConfigIoDeps = {}) {
@@ -1357,7 +1357,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     }
   }
 
-  function loadConfig(): EasyConfig {
+  function loadConfig(): PlayerOneConfig {
     try {
       maybeLoadDotEnvForConfig(deps.env);
       if (!deps.fs.existsSync(configPath)) {
@@ -1370,7 +1370,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             timeoutMs: resolveShellEnvFallbackTimeoutMs(deps.env),
           });
         }
-        const emptyConfig: EasyConfig = {};
+        const emptyConfig: PlayerOneConfig = {};
         registerConfigSourceLineage(
           createConfigSourceIdentity({
             configPath,
@@ -1406,7 +1406,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       if (typeof resolvedConfig !== "object" || resolvedConfig === null) {
         return {};
       }
-      const preValidationDuplicates = findDuplicateAgentDirs(resolvedConfig as EasyConfig, {
+      const preValidationDuplicates = findDuplicateAgentDirs(resolvedConfig as PlayerOneConfig, {
         env: deps.env,
         homedir: deps.homedir,
       });
@@ -1434,7 +1434,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       // Merge per-agent files (<state>/agents/<id>/agent.json) into
       // agents.list BEFORE the defaults pipeline so file-sourced entries get
       // the same defaults/normalization as array entries. No-op (same
-      // reference) when EASY_AGENT_FILES is off or no files exist.
+      // reference) when PLAYER_ONE_AGENT_FILES is off or no files exist.
       const composedConfig = composeAgentsListFromFiles(validated.config, {
         env: deps.env,
         logger: deps.logger,
@@ -1553,9 +1553,9 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     maybeLoadDotEnvForConfig(deps.env);
     // Stat-validated snapshot cache (see configSnapshotCache). An unchanged config
     // file (same path+mtime+size) skips the whole read+parse+validate pipeline.
-    // Disabled for test fakes without statSync and via EASY_DISABLE_CONFIG_CACHE.
+    // Disabled for test fakes without statSync and via PLAYER_ONE_DISABLE_CONFIG_CACHE.
     const snapshotCacheEnabled =
-      !options?.bypassCache && !deps.env.EASY_DISABLE_CONFIG_CACHE?.trim() && typeof deps.fs.statSync === "function";
+      !options?.bypassCache && !deps.env.PLAYER_ONE_DISABLE_CONFIG_CACHE?.trim() && typeof deps.fs.statSync === "function";
     let statForCache: { mtimeMs: number; size: number } | null = null;
     let agentsFingerprintForCache: string | null = null;
     if (snapshotCacheEnabled) {
@@ -1889,7 +1889,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       bypassCache: true,
       allowRecovery: false,
     });
-    // A write baseline composes (#663). In files-only mode openclaw.json holds
+    // A write baseline composes (#663). In files-only mode 1p.json holds
     // no agents.list, so an uncomposed baseline shows a writer NO agents: its
     // existence checks answer wrong and any list it builds names only the ids
     // it invented, which is how a nine-key registration on mai became a
@@ -2408,7 +2408,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
   }
 
   async function writeConfigFileWithCommit(
-    cfg: EasyConfig,
+    cfg: PlayerOneConfig,
     options: ConfigWriteOptions = {},
   ): Promise<ConfigWriteCommitResult> {
     const persistedState: { commit: ConfigWriteCommitResult | null } = { commit: null };
@@ -2540,7 +2540,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           // read path keeps separate for exactly this reason (#6070). Validation
           // stays where it belongs, gating the write above rather than supplying
           // its content.
-          let cfgToWrite = persistCandidate as EasyConfig;
+          let cfgToWrite = persistCandidate as PlayerOneConfig;
           try {
             if (deps.fs.existsSync(configPath)) {
               const currentRaw = await deps.fs.promises.readFile(configPath, "utf-8");
@@ -2550,7 +2550,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
                 // TOCTOU issues where env changes between load and write. Falls back to
                 // live env if no snapshot exists (e.g., first write before any load).
                 const envForRestore = options.envSnapshotForRestore ?? deps.env;
-                cfgToWrite = restoreEnvVarRefs(cfgToWrite, parsedRes.parsed, envForRestore) as EasyConfig;
+                cfgToWrite = restoreEnvVarRefs(cfgToWrite, parsedRes.parsed, envForRestore) as PlayerOneConfig;
               }
             }
           } catch {
@@ -2560,7 +2560,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           const dir = path.dirname(writePath);
           const outputConfigBase =
             envRefMap && changedPaths
-              ? (restoreEnvRefsFromMap(cfgToWrite, "", envRefMap, changedPaths) as EasyConfig)
+              ? (restoreEnvRefsFromMap(cfgToWrite, "", envRefMap, changedPaths) as PlayerOneConfig)
               : cfgToWrite;
           let outputConfig = outputConfigBase;
           if (options.unsetPaths?.length) {
@@ -2618,9 +2618,9 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           // before this it still rotated .bak and stamped a new revision on a
           // file whose content had not moved.
           if (snapshot.exists && typeof snapshot.raw === "string" && json !== snapshot.raw) {
-            const diskMeta = (snapshot.parsed as EasyConfig | null)?.meta;
+            const diskMeta = (snapshot.parsed as PlayerOneConfig | null)?.meta;
             if (diskMeta) {
-              const carryingDiskStamp = { ...outputConfig, meta: diskMeta } as EasyConfig;
+              const carryingDiskStamp = { ...outputConfig, meta: diskMeta } as PlayerOneConfig;
               const withDiskStamp = stripAgentsListForDisk(carryingDiskStamp, deps.env);
               const withDiskStampJson = JSON.stringify(withDiskStamp, null, 2).trimEnd().concat("\n");
               if (withDiskStampJson === snapshot.raw) {
@@ -2669,7 +2669,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               return;
             }
             const isVitest = deps.env.VITEST === "true";
-            const shouldLogInVitest = deps.env.EASY_TEST_CONFIG_OVERWRITE_LOG === "1";
+            const shouldLogInVitest = deps.env.PLAYER_ONE_TEST_CONFIG_OVERWRITE_LOG === "1";
             if (isVitest && !shouldLogInVitest) {
               return;
             }
@@ -2688,7 +2688,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             }
             // Tests often write minimal configs (missing meta, etc); keep output quiet unless requested.
             const isVitest = deps.env.VITEST === "true";
-            const shouldLogInVitest = deps.env.EASY_TEST_CONFIG_WRITE_ANOMALY_LOG === "1";
+            const shouldLogInVitest = deps.env.PLAYER_ONE_TEST_CONFIG_WRITE_ANOMALY_LOG === "1";
             if (isVitest && !shouldLogInVitest) {
               return;
             }
@@ -2704,7 +2704,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             // Same suppression as `Config overwrite:` -- config tests create and
             // delete agents constantly and the line is for a live journal.
             const isVitest = deps.env.VITEST === "true";
-            if (isVitest && deps.env.EASY_TEST_CONFIG_OVERWRITE_LOG !== "1") {
+            if (isVitest && deps.env.PLAYER_ONE_TEST_CONFIG_OVERWRITE_LOG !== "1") {
               return;
             }
             const writer = options.writerLabel ? `writer=${options.writerLabel}` : "writer=unlabelled";
@@ -2728,14 +2728,14 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             cwd: process.cwd(),
             argv: process.argv.slice(0, 8),
             execArgv: process.execArgv.slice(0, 8),
-            watchMode: deps.env.EASY_WATCH_MODE === "1",
+            watchMode: deps.env.PLAYER_ONE_WATCH_MODE === "1",
             watchSession:
-              typeof deps.env.EASY_WATCH_SESSION === "string" && deps.env.EASY_WATCH_SESSION.trim().length > 0
-                ? deps.env.EASY_WATCH_SESSION.trim()
+              typeof deps.env.PLAYER_ONE_WATCH_SESSION === "string" && deps.env.PLAYER_ONE_WATCH_SESSION.trim().length > 0
+                ? deps.env.PLAYER_ONE_WATCH_SESSION.trim()
                 : null,
             watchCommand:
-              typeof deps.env.EASY_WATCH_COMMAND === "string" && deps.env.EASY_WATCH_COMMAND.trim().length > 0
-                ? deps.env.EASY_WATCH_COMMAND.trim()
+              typeof deps.env.PLAYER_ONE_WATCH_COMMAND === "string" && deps.env.PLAYER_ONE_WATCH_COMMAND.trim().length > 0
+                ? deps.env.PLAYER_ONE_WATCH_COMMAND.trim()
                 : null,
             existsBefore: snapshot.exists,
             previousHash: previousHash ?? null,
@@ -3031,7 +3031,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     }
   }
 
-  async function writeConfigFile(cfg: EasyConfig, options: ConfigWriteOptions = {}): Promise<void> {
+  async function writeConfigFile(cfg: PlayerOneConfig, options: ConfigWriteOptions = {}): Promise<void> {
     await writeConfigFileWithCommit(cfg, options);
   }
 
@@ -3049,7 +3049,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
 }
 
 // NOTE: These wrappers intentionally do *not* cache the resolved config path at
-// module scope. `EASY_CONFIG_PATH` (and friends) are expected to work even
+// module scope. `PLAYER_ONE_CONFIG_PATH` (and friends) are expected to work even
 // when set after the module has been imported (tests, one-off scripts, etc.).
 const DEFAULT_CONFIG_CACHE_MS = 200;
 const AUTO_OWNER_DISPLAY_SECRET_BY_PATH = new Map<string, string>();
@@ -3063,7 +3063,7 @@ const AUTO_OWNER_DISPLAY_SECRET_PERSIST_WARNED = new Set<string>();
 let configCache: {
   configPath: string;
   expiresAt: number;
-  config: EasyConfig;
+  config: PlayerOneConfig;
 } | null = null;
 // Stat-validated source-snapshot cache. readConfigFileSnapshot[ForWrite] runs the
 // full read+parse+include+envsub+validate+defaults pipeline on every call, and the
@@ -3080,7 +3080,7 @@ let configSnapshotCache: {
   mtimeMs: number;
   size: number;
   /** Change-detector for <state>/agents/<id>/agent.json, which the composed
-   *  agents.list depends on but openclaw.json's stat cannot see. */
+   *  agents.list depends on but 1p.json's stat cannot see. */
   agentsFingerprint: string | null;
   result: ReadConfigFileSnapshotInternalResult;
 } | null = null;
@@ -3098,17 +3098,17 @@ function cloneSnapshotResult(
   }
 }
 
-let runtimeConfigSnapshot: EasyConfig | null = null;
-let runtimeConfigSourceSnapshot: EasyConfig | null = null;
+let runtimeConfigSnapshot: PlayerOneConfig | null = null;
+let runtimeConfigSourceSnapshot: PlayerOneConfig | null = null;
 let runtimeConfigSnapshotRefreshHandler: RuntimeConfigSnapshotRefreshHandler | null = null;
 type ConfigRefreshRetryReceipt = {
   intentDigest: string;
   committedSource: ConfigSourceIdentity;
-  committedSourceConfig: EasyConfig;
+  committedSourceConfig: PlayerOneConfig;
 };
 const configRefreshRetryReceipts = new WeakMap<ConfigWriteOptions, ConfigRefreshRetryReceipt>();
 
-function configWriteIntentDigest(cfg: EasyConfig, options: ConfigWriteOptions): string | null {
+function configWriteIntentDigest(cfg: PlayerOneConfig, options: ConfigWriteOptions): string | null {
   try {
     return hashConfigSourceRaw(
       JSON.stringify({
@@ -3125,7 +3125,7 @@ function configWriteIntentDigest(cfg: EasyConfig, options: ConfigWriteOptions): 
 }
 
 function resolveConfigCacheMs(env: NodeJS.ProcessEnv): number {
-  const raw = env.EASY_CONFIG_CACHE_MS?.trim();
+  const raw = env.PLAYER_ONE_CONFIG_CACHE_MS?.trim();
   if (raw === "" || raw === "0") {
     return 0;
   }
@@ -3140,7 +3140,7 @@ function resolveConfigCacheMs(env: NodeJS.ProcessEnv): number {
 }
 
 function shouldUseConfigCache(env: NodeJS.ProcessEnv): boolean {
-  if (env.EASY_DISABLE_CONFIG_CACHE?.trim()) {
+  if (env.PLAYER_ONE_DISABLE_CONFIG_CACHE?.trim()) {
     return false;
   }
   return resolveConfigCacheMs(env) > 0;
@@ -3168,7 +3168,7 @@ export function clearConfigSnapshotCache(): void {
 }
 
 /** Carry opaque read authority only across an explicit in-process derivation. */
-export function inheritConfigSourceLineage(source: EasyConfig, ...targets: EasyConfig[]): ConfigSourceIdentity | null {
+export function inheritConfigSourceLineage(source: PlayerOneConfig, ...targets: PlayerOneConfig[]): ConfigSourceIdentity | null {
   const identity = resolveConfigWriteBaseline({
     canonicalPath: canonicalizeConfigPathSync(resolveConfigPath()),
     candidate: source,
@@ -3181,8 +3181,8 @@ export function inheritConfigSourceLineage(source: EasyConfig, ...targets: EasyC
 }
 
 export function setRuntimeConfigSnapshot(
-  config: EasyConfig,
-  sourceConfig?: EasyConfig,
+  config: PlayerOneConfig,
+  sourceConfig?: PlayerOneConfig,
   sourceIdentity?: ConfigSourceIdentity,
 ): void {
   // The secrets-runtime refresh path pins snapshots from the config that was
@@ -3190,7 +3190,7 @@ export function setRuntimeConfigSnapshot(
   // per-agent files here too so the runtime view always includes them. The
   // SOURCE snapshot stays uncomposed on purpose: it mirrors the on-disk file,
   // and the write-time merge-patch projects against it. No-op (same
-  // reference) when EASY_AGENT_FILES is off or no files exist.
+  // reference) when PLAYER_ONE_AGENT_FILES is off or no files exist.
   // The runtime view also carries the compaction and context-pruning
   // defaults, so a snapshot pinned from the on-disk shape (secrets refresh
   // after a write, sanitised boot) answers loadConfig() exactly as a fresh
@@ -3220,17 +3220,17 @@ export function clearRuntimeConfigSnapshot(): void {
   clearConfigCache();
 }
 
-export function getRuntimeConfigSnapshot(): EasyConfig | null {
+export function getRuntimeConfigSnapshot(): PlayerOneConfig | null {
   return runtimeConfigSnapshot;
 }
 
-export function getRuntimeConfigSourceSnapshot(): EasyConfig | null {
+export function getRuntimeConfigSourceSnapshot(): PlayerOneConfig | null {
   return runtimeConfigSourceSnapshot;
 }
 
 function isCompatibleTopLevelRuntimeProjectionShape(params: {
-  runtimeSnapshot: EasyConfig;
-  candidate: EasyConfig;
+  runtimeSnapshot: PlayerOneConfig;
+  candidate: PlayerOneConfig;
 }): boolean {
   const runtime = params.runtimeSnapshot as Record<string, unknown>;
   const candidate = params.candidate as Record<string, unknown>;
@@ -3253,7 +3253,7 @@ function isCompatibleTopLevelRuntimeProjectionShape(params: {
   return true;
 }
 
-export function projectConfigOntoRuntimeSourceSnapshot(config: EasyConfig): EasyConfig {
+export function projectConfigOntoRuntimeSourceSnapshot(config: PlayerOneConfig): PlayerOneConfig {
   if (!runtimeConfigSnapshot || !runtimeConfigSourceSnapshot) {
     return config;
   }
@@ -3290,7 +3290,7 @@ export function setRuntimeConfigSnapshotRefreshHandler(
   runtimeConfigSnapshotRefreshHandler = refreshHandler;
 }
 
-export function loadConfig(): EasyConfig {
+export function loadConfig(): PlayerOneConfig {
   // applyProvidersOverlay merges the providers-store connections into
   // models.providers (config wins in transition; memoised by config identity +
   // store revision; fail-open). Applied at every return path -- the raw config
@@ -3322,7 +3322,7 @@ export function loadConfig(): EasyConfig {
   return applyProvidersOverlay(config);
 }
 
-export async function readBestEffortConfig(): Promise<EasyConfig> {
+export async function readBestEffortConfig(): Promise<PlayerOneConfig> {
   const snapshot = await readConfigFileSnapshot();
   return snapshot.valid ? loadConfig() : snapshot.config;
 }
@@ -3397,7 +3397,7 @@ export async function writeRawConfigStructuralTransaction<T>(params: {
 async function refreshRuntimeAfterWrite(params: {
   io: ReturnType<typeof createConfigIO>;
   committedSource: ConfigSourceIdentity;
-  committedSourceConfig: EasyConfig;
+  committedSourceConfig: PlayerOneConfig;
   hadBothSnapshots: boolean;
   hadRuntimeSnapshot: boolean;
 }): Promise<void> {
@@ -3432,7 +3432,7 @@ async function refreshRuntimeAfterWrite(params: {
   }
 }
 
-export async function writeConfigFile(cfg: EasyConfig, options: ConfigWriteOptions = {}): Promise<void> {
+export async function writeConfigFile(cfg: PlayerOneConfig, options: ConfigWriteOptions = {}): Promise<void> {
   const io = createConfigIO();
   /** Is there a persisted source a candidate could be stale against? */
   const hasPersistedConfigSource = (): boolean => {
@@ -3454,7 +3454,7 @@ export async function writeConfigFile(cfg: EasyConfig, options: ConfigWriteOptio
         const intentDigest = configWriteIntentDigest(cfg, options);
         const retryReceipt = configRefreshRetryReceipts.get(options);
         let committedSource: ConfigSourceIdentity;
-        let committedSourceConfig: EasyConfig;
+        let committedSourceConfig: PlayerOneConfig;
         if (retryReceipt && intentDigest === retryReceipt.intentDigest) {
           const current = await io.readConfigFileSnapshotForWrite();
           if (!current.snapshot.valid) {

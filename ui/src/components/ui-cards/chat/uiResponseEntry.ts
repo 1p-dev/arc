@@ -4,7 +4,7 @@
  * `key: value`), a blank line, then the marker
  * `<!-- ui_response:<uiId> {"action","round","revision","values","context"?} -->`,
  * the context only when the pressed control had one (which row's button).
- * The doors wiring stamps the same facts as `__openclaw.uiResponse` on the
+ * The doors wiring stamps the same facts as `__playerOne.uiResponse` on the
  * entry. Metadata is read first and the marker is the fallback: the browser's
  * own preview of a press (useChatSync's optimistic row, before the runtime's
  * row lands) has no marker and carries the press as `uiResponse` metadata, so

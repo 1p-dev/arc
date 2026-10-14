@@ -1,0 +1,18 @@
+{
+  "id": "player-one-models",
+  "name": "Player One Models (curated)",
+  "description": "Plugin-owned curated model catalogues for Anthropic, OpenAI, OpenAI Codex, xAI, and Z.AI. Adding a new model is a plugin-only edit.",
+  "enabledByDefault": true,
+  "providers": [
+    "player-one-curated-anthropic",
+    "player-one-curated-openai",
+    "player-one-curated-openai-codex",
+    "player-one-curated-xai",
+    "player-one-curated-zai"
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

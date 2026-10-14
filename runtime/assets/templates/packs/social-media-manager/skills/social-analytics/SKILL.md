@@ -2,7 +2,7 @@
 name: social-analytics
 parent: social-core
 description: "The measurement gotchas: which rate actually predicts distribution, why most of your social wins land in the 'direct' bucket, and how to prove lift you can't see in analytics."
-metadata: {"easy": {"emoji": "📊", "always": false}}
+metadata: {"player-one": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

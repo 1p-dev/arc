@@ -2,7 +2,7 @@
 name: recruiting-compliance-cn
 parent: recruiting-core
 description: "PRC Labour Contract Law thresholds that bind a CN hire — post-Sept-2025 Interpretation II reality on contracts, probation, non-compete, severance."
-metadata: {"easy": {"emoji": "⚖️", "always": false}}
+metadata: {"player-one": {"emoji": "⚖️", "always": false}}
 disable-model-invocation: true
 ---
 

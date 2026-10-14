@@ -2,7 +2,7 @@
 name: nano-team
 description: "Team awareness: if your AGENTS.md names a team, check team-skill before starting work a teammate may own (for main, any specialist work) and hand it to the owner it names; any agent or team change follows team-management."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F465"
     always: false
 disable-model-invocation: true

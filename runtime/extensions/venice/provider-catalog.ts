@@ -1,4 +1,4 @@
-import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 
 export const VENICE_PROVIDER_ID = "venice";
 export const VENICE_BASE_URL = "https://api.venice.ai/api/v1";

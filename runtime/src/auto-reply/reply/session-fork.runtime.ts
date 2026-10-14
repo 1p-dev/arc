@@ -37,7 +37,7 @@ export function forkSessionFromParentRuntime(params: {
       timestamp,
       cwd: manager.getCwd(),
       parentSession: parentSessionFile,
-      easySessionVersion: params.parentEntry.easySessionVersion,
+      playerOneSessionVersion: params.parentEntry.playerOneSessionVersion,
     });
     fs.writeFileSync(sessionFile, `${JSON.stringify(header)}\n`, {
       encoding: "utf-8",

@@ -28,7 +28,7 @@ export function parseFrontmatterBool(value: string | undefined, fallback: boolea
   return parsed === undefined ? fallback : parsed;
 }
 
-export function resolveEasyManifestBlock(params: {
+export function resolvePlayerOneManifestBlock(params: {
   frontmatter: Record<string, unknown>;
   key?: string;
 }): Record<string, unknown> | undefined {
@@ -38,7 +38,7 @@ export function resolveEasyManifestBlock(params: {
   }
 
   try {
-    // Both spellings, canonical first: shipped files carry the Easy key, and a
+    // Both spellings, canonical first: shipped files carry the Player One key, and a
     // skill or hook authored anywhere else keeps its own (canon/frontmatter-metadata-key.ts).
     return readFrontmatterMetadataBlock(JSON5.parse(raw));
   } catch {
@@ -46,14 +46,14 @@ export function resolveEasyManifestBlock(params: {
   }
 }
 
-export type EasyManifestRequires = {
+export type PlayerOneManifestRequires = {
   bins: string[];
   anyBins: string[];
   env: string[];
   config: string[];
 };
 
-export function resolveEasyManifestRequires(metadataObj: Record<string, unknown>): EasyManifestRequires | undefined {
+export function resolvePlayerOneManifestRequires(metadataObj: Record<string, unknown>): PlayerOneManifestRequires | undefined {
   const requiresRaw =
     typeof metadataObj.requires === "object" && metadataObj.requires !== null
       ? (metadataObj.requires as Record<string, unknown>)
@@ -69,7 +69,7 @@ export function resolveEasyManifestRequires(metadataObj: Record<string, unknown>
   };
 }
 
-export function resolveEasyManifestInstall<T>(
+export function resolvePlayerOneManifestInstall<T>(
   metadataObj: Record<string, unknown>,
   parseInstallSpec: (input: unknown) => T | undefined,
 ): T[] {
@@ -77,11 +77,11 @@ export function resolveEasyManifestInstall<T>(
   return installRaw.map((entry) => parseInstallSpec(entry)).filter((entry): entry is T => Boolean(entry));
 }
 
-export function resolveEasyManifestOs(metadataObj: Record<string, unknown>): string[] {
+export function resolvePlayerOneManifestOs(metadataObj: Record<string, unknown>): string[] {
   return normalizeStringList(metadataObj.os);
 }
 
-export type ParsedEasyManifestInstallBase = {
+export type ParsedPlayerOneManifestInstallBase = {
   raw: Record<string, unknown>;
   kind: string;
   id?: string;
@@ -89,10 +89,10 @@ export type ParsedEasyManifestInstallBase = {
   bins?: string[];
 };
 
-export function parseEasyManifestInstallBase(
+export function parsePlayerOneManifestInstallBase(
   input: unknown,
   allowedKinds: readonly string[],
-): ParsedEasyManifestInstallBase | undefined {
+): ParsedPlayerOneManifestInstallBase | undefined {
   if (!input || typeof input !== "object") {
     return undefined;
   }
@@ -103,7 +103,7 @@ export function parseEasyManifestInstallBase(
     return undefined;
   }
 
-  const spec: ParsedEasyManifestInstallBase = {
+  const spec: ParsedPlayerOneManifestInstallBase = {
     raw,
     kind,
   };
@@ -120,9 +120,9 @@ export function parseEasyManifestInstallBase(
   return spec;
 }
 
-export function applyEasyManifestInstallCommonFields<T extends { id?: string; label?: string; bins?: string[] }>(
+export function applyPlayerOneManifestInstallCommonFields<T extends { id?: string; label?: string; bins?: string[] }>(
   spec: T,
-  parsed: Pick<ParsedEasyManifestInstallBase, "id" | "label" | "bins">,
+  parsed: Pick<ParsedPlayerOneManifestInstallBase, "id" | "label" | "bins">,
 ): T {
   if (parsed.id) {
     spec.id = parsed.id;

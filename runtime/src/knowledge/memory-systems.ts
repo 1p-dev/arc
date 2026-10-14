@@ -7,10 +7,10 @@
  * `memory_systems.register` RPC populate.
  *
  * Two flavours of memory system are tracked:
- *   - Legacy engram — lives in the main Easy workspace at <workspace>/engram/
+ *   - Legacy engram — lives in the main Player One workspace at <workspace>/engram/
  *     (or <workspace>/fold/engram/). Detected by the v0.2.2 upgrade after
  *     contract files exist at that root. `is_legacy_engram = 1`.
- *   - Two-zone systems — their own Easy workspace `mem-<slug>/` with
+ *   - Two-zone systems — their own Player One workspace `mem-<slug>/` with
  *     `system/` + `memory/` subdirs. `is_legacy_engram = 0`.
  *
  * The data-access functions never reach the filesystem on their own — the
@@ -36,8 +36,8 @@ import { getFoldSource } from "../context-sources/store.js";
 import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
-} from "../easy-db/orchestration-schema.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+} from "../player-one-db/orchestration-schema.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
 import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";

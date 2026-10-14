@@ -4,20 +4,20 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import { ChannelType, type Client, ReadyListener } from "@buape/carbon";
 import type { VoicePlugin } from "@buape/carbon/voice";
-import { resolveAgentDir } from "easy/plugin-sdk/agent-runtime";
-import { agentCommandFromIngress } from "easy/plugin-sdk/agent-runtime";
-import { resolveTtsConfig, type ResolvedTtsConfig } from "easy/plugin-sdk/agent-runtime";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
-import type { DiscordAccountConfig, TtsConfig } from "easy/plugin-sdk/config-runtime";
-import { createManagedTempDir, formatErrorMessage, requireExtensionDependency } from "easy/plugin-sdk/infra-runtime";
-import { transcribeAudioFile } from "easy/plugin-sdk/media-understanding-runtime";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
-import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { parseTtsDirectives } from "easy/plugin-sdk/speech";
-import { textToSpeech } from "easy/plugin-sdk/speech-runtime";
+import { resolveAgentDir } from "player-one/plugin-sdk/agent-runtime";
+import { agentCommandFromIngress } from "player-one/plugin-sdk/agent-runtime";
+import { resolveTtsConfig, type ResolvedTtsConfig } from "player-one/plugin-sdk/agent-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
+import type { DiscordAccountConfig, TtsConfig } from "player-one/plugin-sdk/config-runtime";
+import { createManagedTempDir, formatErrorMessage, requireExtensionDependency } from "player-one/plugin-sdk/infra-runtime";
+import { transcribeAudioFile } from "player-one/plugin-sdk/media-understanding-runtime";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { parseTtsDirectives } from "player-one/plugin-sdk/speech";
+import { textToSpeech } from "player-one/plugin-sdk/speech-runtime";
 import { formatMention } from "../mentions.js";
 import { resolveDiscordOwnerAccess } from "../monitor/allow-list.js";
 import { formatDiscordUserTag } from "../monitor/format.js";
@@ -95,8 +95,8 @@ function mergeTtsConfig(base: TtsConfig, override?: TtsConfig): TtsConfig {
   };
 }
 
-function resolveVoiceTtsConfig(params: { cfg: EasyConfig; override?: TtsConfig }): {
-  cfg: EasyConfig;
+function resolveVoiceTtsConfig(params: { cfg: PlayerOneConfig; override?: TtsConfig }): {
+  cfg: PlayerOneConfig;
   resolved: ResolvedTtsConfig;
 } {
   if (!params.override) {
@@ -213,7 +213,7 @@ function scheduleTempCleanup(tempDir: string, delayMs: number = 30 * 60 * 1000):
 }
 
 async function transcribeAudio(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   filePath: string;
 }): Promise<string | undefined> {
@@ -245,7 +245,7 @@ export class DiscordVoiceManager {
   constructor(
     private params: {
       client: Client;
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       discordConfig: DiscordAccountConfig;
       accountId: string;
       runtime: RuntimeEnv;

@@ -1,10 +1,10 @@
 // The auth single-store auto-detects ON from the dev box's real
-// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
 // reads and writes the canonical HOME store: seeded profiles never resolve and
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import fs from "node:fs";
 import os from "node:os";
@@ -41,7 +41,7 @@ describe("auth profiles read-only external CLI sync", () => {
   });
 
   it("syncs external CLI credentials in-memory without writing auth-profiles.json in read-only mode", () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-readonly-sync-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-auth-readonly-sync-"));
     try {
       const authPath = path.join(agentDir, "auth-profiles.json");
       const baseline: AuthProfileStore = {
@@ -80,11 +80,11 @@ describe("auth profiles read-only external CLI sync", () => {
   });
 
   it("keeps the main-store load API write-free while exposing CLI credentials in memory", () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-main-load-"));
-    const previousAgentDir = process.env.EASY_AGENT_DIR;
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-auth-main-load-"));
+    const previousAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
     try {
-      process.env.EASY_AGENT_DIR = agentDir;
+      process.env.PLAYER_ONE_AGENT_DIR = agentDir;
       process.env.PI_CODING_AGENT_DIR = agentDir;
       const authPath = path.join(agentDir, "auth-profiles.json");
       const baseline: AuthProfileStore = {
@@ -106,9 +106,9 @@ describe("auth profiles read-only external CLI sync", () => {
       expect(fs.readFileSync(authPath, "utf8")).toBe(baselineText);
     } finally {
       if (previousAgentDir === undefined) {
-        delete process.env.EASY_AGENT_DIR;
+        delete process.env.PLAYER_ONE_AGENT_DIR;
       } else {
-        process.env.EASY_AGENT_DIR = previousAgentDir;
+        process.env.PLAYER_ONE_AGENT_DIR = previousAgentDir;
       }
       if (previousPiAgentDir === undefined) {
         delete process.env.PI_CODING_AGENT_DIR;
@@ -120,7 +120,7 @@ describe("auth profiles read-only external CLI sync", () => {
   });
 
   it("keeps an ordinary load write-free and persists the CLI sync only inside a locked mutation", async () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-sync-lock-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-auth-sync-lock-"));
     try {
       const authPath = path.join(agentDir, "auth-profiles.json");
       const baseline: AuthProfileStore = {

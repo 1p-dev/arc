@@ -31,8 +31,8 @@
  *     is never looked at.
  *  3. SPELLING SAFE. Workspaces come from the registry and from the agent
  *     roster, both resolved through the canon path authority, and are
- *     de-duplicated BY REALPATH, so the two home spellings (`.easy` and the
- *     legacy `.openclaw`) that resolve to one directory are visited once. A
+ *     de-duplicated BY REALPATH, so the two home spellings (`.1p` and the
+ *     legacy `.1p`) that resolve to one directory are visited once. A
  *     registered path that no longer exists is skipped and logged, never
  *     guessed at.
  *  4. READ-ONLY PRE-CHECK WITH CEILINGS. A first pass only counts, and what it
@@ -51,7 +51,7 @@
  *     half-finished run is retried on the next boot rather than recorded as
  *     done.
  *
- * `dryRun` (a parameter, or `EASY_PROMPT_CAPTURE_CLEANUP_DRY_RUN`) logs exactly
+ * `dryRun` (a parameter, or `PLAYER_ONE_PROMPT_CAPTURE_CLEANUP_DRY_RUN`) logs exactly
  * what a real run would remove and touches nothing -- for an operator who wants
  * to look first, and for the tests.
  */
@@ -470,7 +470,7 @@ export async function runPromptCaptureCleanup(params: {
   /** Override the ceilings; the constants are the defaults. */
   ceilings?: Partial<CleanupCeilings>;
 }): Promise<PromptCaptureCleanupResult> {
-  const dryRun = params.dryRun ?? Boolean(process.env.EASY_PROMPT_CAPTURE_CLEANUP_DRY_RUN?.trim());
+  const dryRun = params.dryRun ?? Boolean(process.env.PLAYER_ONE_PROMPT_CAPTURE_CLEANUP_DRY_RUN?.trim());
   const logger = params.logger;
   const empty = {
     dryRun,
@@ -498,7 +498,7 @@ export async function runPromptCaptureCleanup(params: {
   const check = preCheckPlans(plans, { ...DEFAULT_CEILINGS, ...params.ceilings });
   if (check.instanceRefusal) {
     logger?.warn?.(
-      `[prompt-capture-cleanup] REFUSED, nothing deleted and no marker written: ${check.instanceRefusal}. Set EASY_PROMPT_CAPTURE_CLEANUP_DRY_RUN=1 and look before raising a ceiling.`,
+      `[prompt-capture-cleanup] REFUSED, nothing deleted and no marker written: ${check.instanceRefusal}. Set PLAYER_ONE_PROMPT_CAPTURE_CLEANUP_DRY_RUN=1 and look before raising a ceiling.`,
     );
     return { ...empty, ran: false, reason: "refused", skipped: [...skipped, check.instanceRefusal] };
   }
@@ -511,7 +511,7 @@ export async function runPromptCaptureCleanup(params: {
     refusedRoots.add(refusal.root);
     precheckSkipped.push(refusal.reason);
     logger?.warn?.(
-      `[prompt-capture-cleanup] SKIPPED ${refusal.reason}. Nothing deleted there and no marker written, so the next boot counts it again. Set EASY_PROMPT_CAPTURE_CLEANUP_DRY_RUN=1 and look before raising a ceiling.`,
+      `[prompt-capture-cleanup] SKIPPED ${refusal.reason}. Nothing deleted there and no marker written, so the next boot counts it again. Set PLAYER_ONE_PROMPT_CAPTURE_CLEANUP_DRY_RUN=1 and look before raising a ceiling.`,
     );
   }
 

@@ -1,4 +1,4 @@
-import { resolveMergedAccountConfig } from "easy/plugin-sdk/account-resolution";
+import { resolveMergedAccountConfig } from "player-one/plugin-sdk/account-resolution";
 import { resolveConfiguredMatrixAccountIds, resolveMatrixDefaultOrOnlyAccountId } from "../account-selection.js";
 import { DEFAULT_ACCOUNT_ID, hasConfiguredSecretInput, normalizeAccountId } from "../runtime-api.js";
 import type { CoreConfig, MatrixConfig } from "../types.js";

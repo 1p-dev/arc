@@ -15,7 +15,7 @@ import {
 } from "../../../test/helpers/models.js";
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "../../media-understanding/bundled-providers.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import type { PluginWebSearchProviderEntry } from "../../plugins/types.js";
@@ -32,11 +32,11 @@ import {
 } from "./model-purposes.js";
 
 // The fixture's providers, by the part each plays here.
-const IMAGE = "easy-fixture-l2"; // two image rows, one marked for image description
-const API = "easy-fixture-api"; // image rows, a superseded id and a removed id
-const KINDS = "easy-fixture-l6"; // a speech, transcription, realtime and embedding block
-const SEARCH = "easy-fixture-l3"; // a row marked for web search
-const JUDGE = "easy-fixture-media"; // a judgement row
+const IMAGE = "player-one-fixture-l2"; // two image rows, one marked for image description
+const API = "player-one-fixture-api"; // image rows, a superseded id and a removed id
+const KINDS = "player-one-fixture-l6"; // a speech, transcription, realtime and embedding block
+const SEARCH = "player-one-fixture-l3"; // a row marked for web search
+const JUDGE = "player-one-fixture-media"; // a judgement row
 
 function mediaProvider(id: string, can: Array<"image" | "audio">): MediaUnderstandingProvider {
   return {
@@ -64,7 +64,7 @@ function searchPlugin(
 }
 
 function deps(
-  overrides: Partial<ModelPurposesDeps> & { cfg?: EasyConfig; connected?: string[] } = {},
+  overrides: Partial<ModelPurposesDeps> & { cfg?: PlayerOneConfig; connected?: string[] } = {},
 ): ModelPurposesDeps {
   const connected = new Set(overrides.connected ?? [IMAGE, API, KINDS, SEARCH, JUDGE]);
   return {
@@ -161,7 +161,7 @@ describe("models.purposes", () => {
     it("says a hand-made tools.media.image list decides first", () => {
       const cfg = {
         tools: { media: { image: { models: [{ provider: IMAGE, model: fixtureModel("l2-flagship").id }] } } },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       expect(modelPurposesPayload(deps({ cfg })).purposes["image-description"].custom).toBe(true);
       expect(modelPurposesPayload(deps()).purposes["image-description"].custom).toBeUndefined();
     });
@@ -180,7 +180,7 @@ describe("models.purposes", () => {
     it("reads one configured entry as the choice, a superseded model as its successor", () => {
       const cfg = {
         tools: { media: { audio: { models: [{ provider: KINDS, model: "transcribe-old" }] } } },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       expect(provider(modelPurposesPayload(deps({ cfg })), "transcription", KINDS).current).toEqual({
         saved: "transcribe-old",
         row: "transcribe-file",
@@ -189,15 +189,15 @@ describe("models.purposes", () => {
     });
 
     it("reads an entry with no model as the provider's default", () => {
-      const cfg = { tools: { media: { audio: { models: [{ provider: KINDS }] } } } } as EasyConfig;
+      const cfg = { tools: { media: { audio: { models: [{ provider: KINDS }] } } } } as PlayerOneConfig;
       expect(provider(modelPurposesPayload(deps({ cfg })), "transcription", KINDS).current).toMatchObject({
         row: "transcribe-file",
         status: "current",
       });
     });
 
-    it("lists the platform's voice provider first as Easy Provider, Included, in effect while nothing is chosen", () => {
-      // KINDS stands in for easy-voice: the provider holding the platform's key.
+    it("lists the platform's voice provider first as Player One Provider, Included, in effect while nothing is chosen", () => {
+      // KINDS stands in for player-one-voice: the provider holding the platform's key.
       const media = () => [
         mediaProvider(IMAGE, ["image"]),
         mediaProvider(API, ["audio"]),
@@ -209,28 +209,28 @@ describe("models.purposes", () => {
       const [first] = payload.purposes.transcription.providers;
       expect(first).toMatchObject({
         provider: KINDS,
-        label: "Easy Provider",
+        label: "Player One Provider",
         accountKind: "included",
         usable: true,
         current: { row: "transcribe-file", status: "current" },
       });
-      // A CLI entry is not a provider choice, so Easy Provider stays in effect.
-      const cli = { tools: { media: { audio: { models: [{ type: "cli", command: "transcribe" }] } } } } as EasyConfig;
+      // A CLI entry is not a provider choice, so Player One Provider stays in effect.
+      const cli = { tools: { media: { audio: { models: [{ type: "cli", command: "transcribe" }] } } } } as PlayerOneConfig;
       const withCli = modelPurposesPayload(deps({ cfg: cli, platformProviders: () => [KINDS], connected: [] }));
       expect(provider(withCli, "transcription", KINDS).current).toMatchObject({ status: "current" });
     });
 
-    it("an explicit choice wins over Easy Provider", () => {
-      const cfg = { tools: { media: { audio: { models: [{ provider: API }] } } } } as EasyConfig;
+    it("an explicit choice wins over Player One Provider", () => {
+      const cfg = { tools: { media: { audio: { models: [{ provider: API }] } } } } as PlayerOneConfig;
       const media = () => [mediaProvider(API, ["audio"]), mediaProvider(KINDS, ["audio"])];
       const payload = modelPurposesPayload(deps({ cfg, platformProviders: () => [KINDS], mediaProviders: media }));
       expect(provider(payload, "transcription", KINDS).current).toBeUndefined();
     });
 
-    it("never lists Easy Provider without the platform's key, and never as an operator's unconnected account", () => {
-      const media = () => [mediaProvider("easy-voice", ["audio"]), mediaProvider(KINDS, ["audio"])];
+    it("never lists Player One Provider without the platform's key, and never as an operator's unconnected account", () => {
+      const media = () => [mediaProvider("player-one-voice", ["audio"]), mediaProvider(KINDS, ["audio"])];
       const payload = modelPurposesPayload(deps({ mediaProviders: media }));
-      expect(payload.purposes.transcription.providers.map((entry) => entry.provider)).not.toContain("easy-voice");
+      expect(payload.purposes.transcription.providers.map((entry) => entry.provider)).not.toContain("player-one-voice");
     });
 
     it("offers a transcriber that runs on its voice key when the key is there, as an API key", () => {
@@ -262,7 +262,7 @@ describe("models.purposes", () => {
     it("calls a list of several entries, or a CLI entry, custom", () => {
       const several = {
         tools: { media: { audio: { models: [{ provider: KINDS }, { type: "cli", command: "transcribe" }] } } },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       const answer = modelPurposesPayload(deps({ cfg: several })).purposes.transcription;
       expect(answer.custom).toBe(true);
       expect(answer.providers.every((entry) => entry.current === undefined)).toBe(true);
@@ -291,7 +291,7 @@ describe("models.purposes", () => {
     });
 
     it("carries what the provider states about a row's voices, and nothing where it states none", () => {
-      const STATED = "easy-fixture-l8"; // speech and realtime rows with voiceDetails
+      const STATED = "player-one-fixture-l8"; // speech and realtime rows with voiceDetails
       const stated = deps({ voiceProviders: () => [KINDS, STATED], voiceKeyProviders: () => new Set([KINDS, STATED]) });
       const payload = modelPurposesPayload(stated);
       const speech = provider(payload, "speech", STATED).rows[0];
@@ -322,7 +322,7 @@ describe("models.purposes", () => {
             },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       const payload = modelPurposesPayload(deps({ cfg }));
       expect(provider(payload, "speech", KINDS).current).toEqual({
         saved: "speech-classic",
@@ -490,7 +490,7 @@ describe("models.purposes", () => {
     });
 
     it("reads the configured provider and model, and reports the provider in effect", () => {
-      const cfg = { tools: { web: { search: { provider: "fixture-search" } } } } as EasyConfig;
+      const cfg = { tools: { web: { search: { provider: "fixture-search" } } } } as PlayerOneConfig;
       const payload = modelPurposesPayload(deps({ cfg, activeWebSearchProvider: () => "fixture-search" }));
       expect(provider(payload, "web-search", SEARCH).current).toEqual({
         saved: "named-small",
@@ -502,7 +502,7 @@ describe("models.purposes", () => {
     });
 
     it("reports a configured search provider that runs no model, which no row can show", () => {
-      const cfg = { tools: { web: { search: { provider: "keyless" } } } } as EasyConfig;
+      const cfg = { tools: { web: { search: { provider: "keyless" } } } } as PlayerOneConfig;
       const answer = modelPurposesPayload(deps({ cfg })).purposes["web-search"];
       expect(answer.configured).toBe("keyless");
       expect(answer.providers.every((entry) => entry.current === undefined)).toBe(true);
@@ -547,7 +547,7 @@ describe("models.purposes", () => {
       });
       expect(read(`${JUDGE}/media-judge-unlisted`)).toEqual({ saved: "media-judge-unlisted", status: "not-offered" });
       // A choice on another provider says nothing about this one.
-      expect(read("easy-fixture-judge-elsewhere/judge-x")).toBeUndefined();
+      expect(read("player-one-fixture-judge-elsewhere/judge-x")).toBeUndefined();
     });
   });
 });
@@ -561,7 +561,7 @@ describe("models.purposes: the kind of account each list shows beside a provider
     restore?.();
   });
 
-  const INCLUDED = "easy-fixture-l18"; // the platform's own provider, one file transcription row
+  const INCLUDED = "player-one-fixture-l18"; // the platform's own provider, one file transcription row
 
   it("gives a use on the provider's own accounts their kind, and says nothing where none is known", () => {
     const kinds: Record<string, "api" | "subscription" | "included"> = {

@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { createProject, linkEntity } from "easy/plugin-sdk/projects";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { createProject, linkEntity } from "player-one/plugin-sdk/projects";
 import { clearJobs, getJob, listJobs, saveJob } from "../../runtime/src/jobs/store/jobs.js";
 import { jobInView, listJobsView } from "../../runtime/src/jobs/store/job-views.js";
 import type { JobView } from "../../runtime/src/jobs/store/job-views.js";
@@ -29,7 +29,7 @@ const STALE = new Date(Date.now() - 30 * 60_000).toISOString();   // 30 min ago 
 let dir: string;
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), "easy-jobs-view-sql-"));
+  dir = mkdtempSync(join(tmpdir(), "player-one-jobs-view-sql-"));
   setDbPathForTests(join(dir, "orchestration.db"));
   await clearJobs();
   await seedAllStates();

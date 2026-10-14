@@ -209,19 +209,19 @@ describe("a Memory Space whose folder lost its workspace registration", () => {
     expect(existsSync(folder)).toBe(true);
   });
 
-  it("never registers a folder that holds Easy's own state", async () => {
+  it("never registers a folder that holds Player One's own state", async () => {
     const root = join(sandbox, "spaces", "client-notes");
     scaffoldSpace(root);
     mocks.row.workspace_path = sandbox;
     mocks.row.system_root = root;
-    vi.stubEnv("EASY_STATE_DIR", join(sandbox, "state"));
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", join(sandbox, "state"));
 
     await expect(
       createMemorySpaceProvider().getSnapshot({ slug: mocks.row.slug }),
     ).rejects.toMatchObject({
       engramFailure: {
         code: "memory_workspace_not_registered",
-        reason: expect.stringContaining("also holds Easy's own state"),
+        reason: expect.stringContaining("also holds Player One's own state"),
       },
     });
     expect(ensureNamedWorkspaceForLocalPath).not.toHaveBeenCalled();

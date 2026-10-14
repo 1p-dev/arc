@@ -35,7 +35,7 @@ describe("graph upload helpers", () => {
 
     const folder = resolveMSTeamsUploadFolder("19:chat-a@thread.v2");
     expect(fetchFn).toHaveBeenCalledWith(
-      `https://graph.microsoft.com/v1.0/sites/site-123/drive/root:/OpenClawShared/${folder}/b.txt:/content?@microsoft.graph.conflictBehavior=rename`,
+      `https://graph.microsoft.com/v1.0/sites/site-123/drive/root:/PlayerOneShared/${folder}/b.txt:/content?@microsoft.graph.conflictBehavior=rename`,
       expect.objectContaining({
         method: "PUT",
         headers: expect.objectContaining({
@@ -252,9 +252,9 @@ describe("SharePoint uploads are scoped to their conversation", () => {
       });
       const folder = resolveMSTeamsUploadFolder("19:chat-a@thread.v2");
       const url = graph.calls[0]?.url ?? "";
-      const segment = url.slice(url.indexOf(`/OpenClawShared/${folder}/`) + `/OpenClawShared/${folder}/`.length);
+      const segment = url.slice(url.indexOf(`/PlayerOneShared/${folder}/`) + `/PlayerOneShared/${folder}/`.length);
       const name = segment.slice(0, segment.indexOf(":/content"));
-      expect(url).toContain(`/OpenClawShared/${folder}/`);
+      expect(url).toContain(`/PlayerOneShared/${folder}/`);
       expect(decodeURIComponent(name)).toBe(sanitizeMSTeamsUploadFilename(hostile));
       expect(decodeURIComponent(name)).not.toMatch(/[\\/]|^\.+$|[?#%]/);
     }

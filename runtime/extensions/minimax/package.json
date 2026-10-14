@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/minimax-provider",
+  "name": "@player-one/minimax-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy MiniMax provider and OAuth plugin",
+  "description": "Player One MiniMax provider and OAuth plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

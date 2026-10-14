@@ -68,18 +68,18 @@ describe("what an offer claims about itself", () => {
 });
 
 describe("the offer on a part", () => {
-  it("rides under the one Easy key, whole, and is read back without being looked into", () => {
+  it("rides under the one Player One key, whole, and is read back without being looked into", () => {
     const made = { ...offer(2, 20), somethingNewer: [1, 2] };
     const part = a2aTransferOfferPartJson(made);
     expect(part).toEqual({
-      filename: "easy-transfer-manifest.json",
+      filename: "player-one-transfer-manifest.json",
       mediaType: "application/json",
       url: "https://x.example/m",
-      metadata: { "easy.a2a": { transfer: made } },
+      metadata: { "player-one.a2a": { transfer: made } },
     });
     expect(readA2aWireTransferOffer(part.metadata)).toBe(made);
     // Not validated here: `accept()` is the only validator, so even nonsense is handed on as it came.
-    expect(readA2aWireTransferOffer({ "easy.a2a": { transfer: "nonsense" } })).toBe("nonsense");
+    expect(readA2aWireTransferOffer({ "player-one.a2a": { transfer: "nonsense" } })).toBe("nonsense");
   });
 
   it("answers undefined for an ordinary part, another key, and a bag that is not one", () => {
@@ -89,11 +89,11 @@ describe("the offer on a part", () => {
       "x",
       [],
       {},
-      { "easy.a2a": null },
-      { "easy.a2a": [] },
-      { "easy.a2a": { file: {} } },
+      { "player-one.a2a": null },
+      { "player-one.a2a": [] },
+      { "player-one.a2a": { file: {} } },
       { other: { transfer: 1 } },
-      { "easy.a2a": { transfer: null } },
+      { "player-one.a2a": { transfer: null } },
     ]) {
       expect(readA2aWireTransferOffer(metadata)).toBeUndefined();
     }

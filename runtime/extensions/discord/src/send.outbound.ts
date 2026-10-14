@@ -3,18 +3,18 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { serializePayload, type MessagePayloadObject, type RequestClient } from "@buape/carbon";
 import { ChannelType, Routes } from "discord-api-types/v10";
-import { loadConfig, type EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import { recordChannelActivity } from "easy/plugin-sdk/infra-runtime";
-import type { RetryConfig } from "easy/plugin-sdk/infra-runtime";
-import { resolveManagedEasyTmpDir } from "easy/plugin-sdk/infra-runtime";
-import { maxBytesForKind } from "easy/plugin-sdk/media-runtime";
-import { extensionForMime } from "easy/plugin-sdk/media-runtime";
-import { unlinkIfExists } from "easy/plugin-sdk/media-runtime";
-import type { PollInput } from "easy/plugin-sdk/media-runtime";
-import { resolveChunkMode } from "easy/plugin-sdk/reply-runtime";
-import { convertMarkdownTables } from "easy/plugin-sdk/text-runtime";
-import { loadWebMediaRaw } from "easy/plugin-sdk/web-media";
+import { loadConfig, type PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
+import { recordChannelActivity } from "player-one/plugin-sdk/infra-runtime";
+import type { RetryConfig } from "player-one/plugin-sdk/infra-runtime";
+import { resolveManagedPlayerOneTmpDir } from "player-one/plugin-sdk/infra-runtime";
+import { maxBytesForKind } from "player-one/plugin-sdk/media-runtime";
+import { extensionForMime } from "player-one/plugin-sdk/media-runtime";
+import { unlinkIfExists } from "player-one/plugin-sdk/media-runtime";
+import type { PollInput } from "player-one/plugin-sdk/media-runtime";
+import { resolveChunkMode } from "player-one/plugin-sdk/reply-runtime";
+import { convertMarkdownTables } from "player-one/plugin-sdk/text-runtime";
+import { loadWebMediaRaw } from "player-one/plugin-sdk/web-media";
 import { resolveDiscordAccount } from "./accounts.js";
 import { rewriteDiscordKnownMentions } from "./mentions.js";
 import {
@@ -40,7 +40,7 @@ import type { DiscordSendResult } from "./send.types.js";
 import { ensureOggOpus, getVoiceMessageMetadata, sendDiscordVoiceMessage } from "./voice-message.js";
 
 type DiscordSendOpts = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   token?: string;
   accountId?: string;
   mediaUrl?: string;
@@ -311,7 +311,7 @@ export async function sendMessageDiscord(
 }
 
 type DiscordWebhookSendOpts = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   webhookId: string;
   webhookToken: string;
   accountId?: string;
@@ -460,7 +460,7 @@ export async function sendPollDiscord(
 }
 
 type VoiceMessageOpts = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   token?: string;
   accountId?: string;
   verbose?: boolean;
@@ -477,7 +477,7 @@ async function materializeVoiceMessageInput(mediaUrl: string): Promise<{ filePat
   const extFromName = media.fileName ? path.extname(media.fileName) : "";
   const extFromMime = media.contentType ? extensionForMime(media.contentType) : "";
   const ext = extFromName || extFromMime || ".bin";
-  const tempDir = resolveManagedEasyTmpDir();
+  const tempDir = resolveManagedPlayerOneTmpDir();
   const filePath = path.join(tempDir, `voice-src-${crypto.randomUUID()}${ext}`);
   await fs.writeFile(filePath, media.buffer, { mode: 0o600 });
   return { filePath };

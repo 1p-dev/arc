@@ -28,7 +28,7 @@ antiPatterns:
   - writing to the architecture instead of the reader's task
   - leaving broken links or a stale build unflagged
 credit:
-  author: Easy — synthesise-peks
+  author: Player One — synthesise-peks
   licence: MIT
   attribution: |
     Re-synthesised from first principles into a PEK pack.

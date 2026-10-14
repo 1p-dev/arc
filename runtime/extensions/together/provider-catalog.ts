@@ -1,4 +1,4 @@
-import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 
 export const TOGETHER_PROVIDER_ID = "together";
 export const TOGETHER_BASE_URL = "https://api.together.xyz/v1";

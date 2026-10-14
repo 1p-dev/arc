@@ -1,11 +1,11 @@
 import { Command } from "commander";
 import { vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createCliRuntimeCapture } from "./test-runtime-capture.js";
 
-export const loadConfig = vi.fn<() => EasyConfig>(() => ({}) as EasyConfig);
-export const writeConfigFile = vi.fn<(config: EasyConfig) => Promise<void>>(async () => undefined);
-export const resolveStateDir = vi.fn(() => "/tmp/openclaw-state");
+export const loadConfig = vi.fn<() => PlayerOneConfig>(() => ({}) as PlayerOneConfig);
+export const writeConfigFile = vi.fn<(config: PlayerOneConfig) => Promise<void>>(async () => undefined);
+export const resolveStateDir = vi.fn(() => "/tmp/player-one-state");
 export const installPluginFromMarketplace = vi.fn();
 export const listMarketplacePlugins = vi.fn();
 export const resolveMarketplaceInstallShortcut = vi.fn();
@@ -36,7 +36,7 @@ vi.mock("../runtime.js", () => ({
 
 vi.mock("../config/config.js", () => ({
   loadConfig: () => loadConfig(),
-  writeConfigFile: (config: EasyConfig) => writeConfigFile(config),
+  writeConfigFile: (config: PlayerOneConfig) => writeConfigFile(config),
 }));
 
 vi.mock("../config/paths.js", () => ({
@@ -156,27 +156,27 @@ export function resetPluginsCliTestState() {
   installHooksFromPath.mockReset();
   recordHookInstall.mockReset();
 
-  loadConfig.mockReturnValue({} as EasyConfig);
+  loadConfig.mockReturnValue({} as PlayerOneConfig);
   writeConfigFile.mockResolvedValue(undefined);
-  resolveStateDir.mockReturnValue("/tmp/openclaw-state");
+  resolveStateDir.mockReturnValue("/tmp/player-one-state");
   resolveMarketplaceInstallShortcut.mockResolvedValue(null);
   installPluginFromMarketplace.mockResolvedValue({
     ok: false,
     error: "marketplace install failed",
   });
-  enablePluginInConfig.mockImplementation((cfg: EasyConfig) => ({ config: cfg }));
-  recordPluginInstall.mockImplementation((cfg: EasyConfig) => cfg);
+  enablePluginInConfig.mockImplementation((cfg: PlayerOneConfig) => ({ config: cfg }));
+  recordPluginInstall.mockImplementation((cfg: PlayerOneConfig) => cfg);
   buildPluginStatusReport.mockReturnValue({
     plugins: [],
     diagnostics: [],
   });
-  applyExclusiveSlotSelection.mockImplementation(({ config }: { config: EasyConfig }) => ({
+  applyExclusiveSlotSelection.mockImplementation(({ config }: { config: PlayerOneConfig }) => ({
     config,
     warnings: [],
   }));
   uninstallPlugin.mockResolvedValue({
     ok: true,
-    config: {} as EasyConfig,
+    config: {} as PlayerOneConfig,
     warnings: [],
     actions: {
       entry: false,
@@ -190,12 +190,12 @@ export function resetPluginsCliTestState() {
   updateNpmInstalledPlugins.mockResolvedValue({
     outcomes: [],
     changed: false,
-    config: {} as EasyConfig,
+    config: {} as PlayerOneConfig,
   });
   updateNpmInstalledHookPacks.mockResolvedValue({
     outcomes: [],
     changed: false,
-    config: {} as EasyConfig,
+    config: {} as PlayerOneConfig,
   });
   promptYesNo.mockResolvedValue(true);
   installPluginFromPath.mockResolvedValue({ ok: false, error: "path install disabled in test" });
@@ -216,5 +216,5 @@ export function resetPluginsCliTestState() {
     ok: false,
     error: "hook npm install disabled in test",
   });
-  recordHookInstall.mockImplementation((cfg: EasyConfig) => cfg);
+  recordHookInstall.mockImplementation((cfg: PlayerOneConfig) => cfg);
 }

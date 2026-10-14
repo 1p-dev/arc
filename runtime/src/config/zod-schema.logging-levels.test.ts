@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { EasySchema } from "./zod-schema.js";
+import { PlayerOneSchema } from "./zod-schema.js";
 
-describe("EasySchema logging levels", () => {
+describe("PlayerOneSchema logging levels", () => {
   it("accepts valid logging level values for level and consoleLevel", () => {
     expect(() =>
-      EasySchema.parse({
+      PlayerOneSchema.parse({
         logging: {
           level: "debug",
           consoleLevel: "warn",
@@ -15,14 +15,14 @@ describe("EasySchema logging levels", () => {
 
   it("rejects invalid logging level values", () => {
     expect(() =>
-      EasySchema.parse({
+      PlayerOneSchema.parse({
         logging: {
           level: "loud",
         },
       }),
     ).toThrow();
     expect(() =>
-      EasySchema.parse({
+      PlayerOneSchema.parse({
         logging: {
           consoleLevel: "verbose",
         },

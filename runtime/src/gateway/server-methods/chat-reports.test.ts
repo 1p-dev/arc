@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { chatReportsHandlers } from "./chat-reports.js";
 import type { GatewayRequestHandlerOptions } from "./types.js";
 
@@ -10,17 +10,17 @@ let directory = "";
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "chat-reports-rpc-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
 function seedReport(params: { sessionKey: string; operationId: string; createdAt: string }): void {
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO compaction_reports
         (sessionKey, operationId, reportEntryId, compactionEntryId, firstEntryId,
@@ -61,7 +61,7 @@ function operatorUiClient(): GatewayRequestHandlerOptions["client"] {
     connect: {
       role: "operator",
       scopes: ["operator.read"],
-      client: { id: "openclaw-control-ui", mode: "webchat", version: "test", platform: "test" },
+      client: { id: "player-one-control-ui", mode: "webchat", version: "test", platform: "test" },
       minProtocol: 1,
       maxProtocol: 1,
     },

@@ -18,14 +18,14 @@ import {
   type TestContext,
   type Trace,
   type TraceEvent,
-} from "easy-test";
+} from "player-one-test";
 import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { permanentlyDeleteTestChats } from "../../platform-tests/helpers/chat-trash.js";
 
-const ADAPTER_ID = "easy-test-service";
+const ADAPTER_ID = "player-one-test-service";
 const CAPABILITY = "scheduler";
-const RECEIVER_URL_ENV = "EASY_TEST_CONNECTION_RECEIVER_URL";
+const RECEIVER_URL_ENV = "PLAYER_ONE_TEST_CONNECTION_RECEIVER_URL";
 const RECEIVER_CONFIG = (() => {
   const configured = process.env[RECEIVER_URL_ENV]?.trim();
   if (!configured) return undefined;
@@ -562,10 +562,10 @@ async function waitForTurnEnd(runId: string, timeoutMs = AGENT_TURN_TIMEOUT_MS):
 }
 
 function persistedHistorySequence(entry: unknown, label: string): number {
-  if (!isRecord(entry) || !isRecord(entry.__openclaw)) {
+  if (!isRecord(entry) || !isRecord(entry.__playerOne)) {
     throw new Error(`${label} had no durable transcript metadata`);
   }
-  const sequence = entry.__openclaw.seq;
+  const sequence = entry.__playerOne.seq;
   if (typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence <= 0) {
     throw new Error(`${label} had no valid durable transcript sequence`);
   }
@@ -578,7 +578,7 @@ function isExactDurableConnectionStatusEntry(
   expectedConnectionRef: ConnectionRef,
 ): boolean {
   const idempotencyKey = `${ADAPTER_ID}:${connectionId}:connected`;
-  const transcriptMeta = isRecord(entry.__openclaw) ? entry.__openclaw : undefined;
+  const transcriptMeta = isRecord(entry.__playerOne) ? entry.__playerOne : undefined;
   const provenance = isRecord(entry.provenance) ? entry.provenance : undefined;
   if (
     entry.role !== "user" ||
@@ -592,7 +592,7 @@ function isExactDurableConnectionStatusEntry(
     transcriptMeta?.kind === "system" && isRecord(transcriptMeta.system)
       ? transcriptMeta.system
       : undefined;
-  const projectedSystemMeta = isRecord(entry.openclawSystem) ? entry.openclawSystem : undefined;
+  const projectedSystemMeta = isRecord(entry.playerOneSystem) ? entry.playerOneSystem : undefined;
   return [embeddedSystemMeta, projectedSystemMeta].some((systemMeta) => {
     const data = isRecord(systemMeta?.data) ? systemMeta.data : undefined;
     const connection = findConnectionRef(data);
@@ -1580,9 +1580,9 @@ async function cleanupVaultFixture(): Promise<void> {
 
 beforeAll(async () => {
   if (!LIVE_ENABLED) return;
-  projectId = requiredEnvironment("EASY_TEST_PROJECT_ID");
-  clientId = process.env.EASY_TEST_CONNECTION_CLIENT_ID?.trim() || "easy-e2e-client";
-  clientSecret = requiredEnvironment("EASY_TEST_CONNECTION_CLIENT_SECRET"); // secret-scan-ok: runtime environment
+  projectId = requiredEnvironment("PLAYER_ONE_TEST_PROJECT_ID");
+  clientId = process.env.PLAYER_ONE_TEST_CONNECTION_CLIENT_ID?.trim() || "player-one-e2e-client";
+  clientSecret = requiredEnvironment("PLAYER_ONE_TEST_CONNECTION_CLIENT_SECRET"); // secret-scan-ok: runtime environment
   ctx = await createTestContext();
   await resetReceiver();
   const health = await remoteFetch(`${RECEIVER_ORIGIN}/health`, "GET", true);
@@ -1669,21 +1669,21 @@ describe("durable OAuth callback provenance", () => {
       role: "user",
       idempotencyKey,
       provenance: { kind: "internal_system" },
-      __openclaw: embeddedSystemMetadata
+      __playerOne: embeddedSystemMetadata
         ? { seq: sequence++, kind: "system", system: systemMeta }
         : {
             seq: sequence++,
             clientMessageId: idempotencyKey,
             id: "callback-status-entry-1",
           },
-      ...(embeddedSystemMetadata ? {} : { openclawSystem: systemMeta }),
+      ...(embeddedSystemMetadata ? {} : { playerOneSystem: systemMeta }),
     };
     entries.push(statusEntry);
     if (options.ordinaryUserAt === "before-call") {
       entries.push({
         role: "user",
         content: "Did it work?",
-        __openclaw: { seq: sequence++ },
+        __playerOne: { seq: sequence++ },
       });
     }
     const toolCallMessage: JsonRecord = {
@@ -1702,7 +1702,7 @@ describe("durable OAuth callback provenance", () => {
         },
       ],
       stopReason: "toolUse",
-      __openclaw: { seq: sequence++ },
+      __playerOne: { seq: sequence++ },
     };
     entries.push(toolCallMessage);
     const toolResult: JsonRecord = {
@@ -1710,14 +1710,14 @@ describe("durable OAuth callback provenance", () => {
       toolCallId: "callback-status-call-1",
       toolName: "connections",
       content: JSON.stringify({ connectionRef: expectedConnectionRef }),
-      __openclaw: { seq: sequence++ },
+      __playerOne: { seq: sequence++ },
     };
     entries.push(toolResult);
     if (options.ordinaryUserAt === "after-result") {
       entries.push({
         role: "user",
         content: "Did it work?",
-        __openclaw: { seq: sequence++ },
+        __playerOne: { seq: sequence++ },
       });
     }
     if (options.includeCompletion !== false) {
@@ -1730,7 +1730,7 @@ describe("durable OAuth callback provenance", () => {
           },
         ],
         stopReason: "stop",
-        __openclaw: { seq: sequence++ },
+        __playerOne: { seq: sequence++ },
       });
     }
     return entries.reverse();
@@ -2170,7 +2170,7 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
         `Use the exact job slug '${jobSlug}'. All operator choices are resolved; do not ask another question.`,
         `The connected account is ${JSON.stringify(activeConnectionRef)}.`,
         `The generated manifest must declare one semantic credential named 'scheduler' with that connectionRef, capability '${CAPABILITY}', and access 'readonly'. It must not contain a raw binding ID.`,
-        `For real direct runs, the Node artifact must assign const firstRequest = rt.credentials.use('scheduler', ...) and then const secondRequest = rt.credentials.use('scheduler', ...) as GET requests to '${RECEIVER_ORIGIN}${API_PATH}', without awaiting either call. Give firstRequest the 'x-easy-test-correlation' header value \`\${input.correlation}:first\` and secondRequest the value \`\${input.correlation}:second\`. Only after both calls have started, use exactly await Promise.all([firstRequest, secondRequest]). Never set an authorisation header.`,
+        `For real direct runs, the Node artifact must assign const firstRequest = rt.credentials.use('scheduler', ...) and then const secondRequest = rt.credentials.use('scheduler', ...) as GET requests to '${RECEIVER_ORIGIN}${API_PATH}', without awaiting either call. Give firstRequest the 'x-player-one-test-correlation' header value \`\${input.correlation}:first\` and secondRequest the value \`\${input.correlation}:second\`. Only after both calls have started, use exactly await Promise.all([firstRequest, secondRequest]). Never set an authorisation header.`,
         "The acceptance-smoke branch must be the first branch after FlowdownRuntime.fromEnv(). Detect process.env.FLOWDOWN_ACCEPTANCE_SMOKE === '1', return a deterministic success through rt.result, and do not inspect rt.reason, contact the receiver or open the connection on that branch.",
         "Follow flowdown-compile: main must not write the generated artifact or call flow_build itself. Dispatch the coordinator and compiler workers through job_create, then report the accepted result back here.",
       ].join("\n\n"),

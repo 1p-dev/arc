@@ -55,7 +55,7 @@ function formatAge(timestamp: number): string {
  * and layer per-agent add/remove on top. The group template defines a
  * baseline; `alsoAllow` adds tools on top; `deny` removes tools from the
  * baseline. All three are resolved server-side into the concrete tool
- * config written to openclaw.json.
+ * config written to 1p.json.
  */
 export function AgentToolsTab({ agentId, agentLabel }: Props) {
   const gw = useContext(GatewayContext);
@@ -112,7 +112,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   }, [groupInfo]);
 
   /**
-   * The Easy profile this agent runs on: the group template's, or the
+   * The Player One profile this agent runs on: the group template's, or the
    * agent's own when it carries a hand-authored policy with no group.
    */
   const effectiveProfile: string | null =

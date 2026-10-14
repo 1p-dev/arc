@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
-import { closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { listCatalogue, setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
 import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 import { readDefinition, writeDefinition } from "../../runtime/src/agents/tools/dynamic/storage.js";
@@ -86,11 +86,11 @@ function body(overrides: Record<string, unknown> = {}): Record<string, unknown> 
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "dyn-lifecycle-"));
-  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) savedEnv[k] = process.env[k];
-  process.env.EASY_STATE_DIR = dir;
-  delete process.env.EASY_CONFIG_PATH;
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) savedEnv[k] = process.env[k];
+  process.env.PLAYER_ONE_STATE_DIR = dir;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
   fs.writeFileSync(
-    path.join(dir, "openclaw.json"),
+    path.join(dir, "1p.json"),
     JSON.stringify({ agents: { list: [{ id: "jailbot", sandbox: { mode: "all" } }] } }),
   );
   invalidateSandboxCache();
@@ -422,7 +422,7 @@ describe("tool_secret_set", () => {
       }),
     );
     expect(result.error).toBe("set_failed");
-    expect(String(result.message)).toContain("native Easy VaultRef");
+    expect(String(result.message)).toContain("native Player One VaultRef");
   });
 });
 

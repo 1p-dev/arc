@@ -13,7 +13,7 @@
  * card's `child` reference and hands it over under that name.
  *
  * A Card with an `href` opens that page as a whole (DECISIONS 74): a click on
- * the card, or Enter on it, opens the page as a Link would (a path in Easy in
+ * the card, or Enter on it, opens the page as a Link would (a path in Player One in
  * the same tab, anything else in a new tab that cannot reach back). The
  * keyboard reaches it through a real link laid over the card, named by the
  * card's heading, which carries the focus ring; the pointer's click is

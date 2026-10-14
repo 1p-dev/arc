@@ -21,11 +21,11 @@ vi.mock("../config/config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/config.js")>();
   return {
     ...actual,
-    loadConfig: () => ({ tools: { exec: { notifyOnExit: notifyOnExitSetting() } } }) as unknown as EasyConfig,
+    loadConfig: () => ({ tools: { exec: { notifyOnExit: notifyOnExitSetting() } } }) as unknown as PlayerOneConfig,
   };
 });
 
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ProcessSession } from "./bash-process-registry.js";
 import {
   createExecWakeSend,

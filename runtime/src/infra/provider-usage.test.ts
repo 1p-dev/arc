@@ -247,7 +247,7 @@ describe("provider usage loading", () => {
     await withTempHome(
       async (tempHome) => {
         const agentDir = path.join(
-          process.env.EASY_STATE_DIR ?? path.join(tempHome, ".openclaw"),
+          process.env.PLAYER_ONE_STATE_DIR ?? path.join(tempHome, ".1p"),
           "agents",
           "main",
           "agent",
@@ -306,9 +306,9 @@ describe("provider usage loading", () => {
       },
       {
         env: {
-          EASY_STATE_DIR: (home) => path.join(home, ".openclaw"),
+          PLAYER_ONE_STATE_DIR: (home) => path.join(home, ".1p"),
         },
-        prefix: "easy-provider-usage-",
+        prefix: "player-one-provider-usage-",
       },
     );
   });

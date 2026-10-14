@@ -3,7 +3,7 @@ import {
   APNS_RELAY_DEVICE_ID_HEADER,
   APNS_RELAY_SIGNATURE_HEADER,
   APNS_RELAY_SIGNED_AT_HEADER,
-  EASY_ONLY_WIRE_HEADERS,
+  PLAYER_ONE_ONLY_WIRE_HEADERS,
   SESSION_KEY_HEADER,
   TRANSPORT_HEADER,
   WIRE_HEADER_PAIRS,
@@ -29,40 +29,40 @@ describe("the pair table", () => {
     // A row removed is a reader that stops accepting a spelling somebody is
     // still sending, so the population is pinned rather than counted.
     expect(WIRE_HEADER_PAIRS.map((pair) => pair.easy)).toEqual([
-      "x-easy-agent-id",
-      "x-easy-agent",
-      "x-easy-session-key",
-      "x-easy-message-channel",
-      "x-easy-account-id",
-      "x-easy-message-to",
-      "x-easy-thread-id",
-      "x-easy-transport",
-      "x-easy-token",
-      "x-easy-password",
-      "x-easy-requester-session-key",
-      "x-easy-idempotency-key",
-      "x-easy-voice-model",
-      "x-easy-voice-model-provider",
-      "x-easy-gateway-device-id",
-      "x-easy-gateway-signature",
-      "x-easy-gateway-signed-at-ms",
+      "x-player-one-agent-id",
+      "x-player-one-agent",
+      "x-player-one-session-key",
+      "x-player-one-message-channel",
+      "x-player-one-account-id",
+      "x-player-one-message-to",
+      "x-player-one-thread-id",
+      "x-player-one-transport",
+      "x-player-one-token",
+      "x-player-one-password",
+      "x-player-one-requester-session-key",
+      "x-player-one-idempotency-key",
+      "x-player-one-voice-model",
+      "x-player-one-voice-model-provider",
+      "x-player-one-gateway-device-id",
+      "x-player-one-gateway-signature",
+      "x-player-one-gateway-signed-at-ms",
     ]);
   });
 
   it("pairs each row on ONE suffix, in the two prefixes and no others", () => {
     for (const pair of WIRE_HEADER_PAIRS) {
-      expect(pair.easy.startsWith("x-easy-"), pair.easy).toBe(true);
-      expect(pair.legacy.startsWith("x-openclaw-"), pair.legacy).toBe(true);
+      expect(pair.easy.startsWith("x-player-one-"), pair.easy).toBe(true);
+      expect(pair.legacy.startsWith("x-player-one-"), pair.legacy).toBe(true);
       // The rename is a prefix swap. A row whose halves differ anywhere else
       // is two headers wearing one name.
-      expect(pair.easy.slice("x-easy-".length)).toBe(pair.legacy.slice("x-openclaw-".length));
+      expect(pair.easy.slice("x-player-one-".length)).toBe(pair.legacy.slice("x-player-one-".length));
       expect(pair.easy).toBe(pair.easy.toLowerCase());
       expect(pair.legacy).toBe(pair.legacy.toLowerCase());
     }
   });
 
-  it("names nothing twice, across the pairs and the born-Easy names alike", () => {
-    const every = [...WIRE_HEADER_PAIRS.flatMap((pair) => [pair.easy, pair.legacy]), ...EASY_ONLY_WIRE_HEADERS];
+  it("names nothing twice, across the pairs and the born-Player-One names alike", () => {
+    const every = [...WIRE_HEADER_PAIRS.flatMap((pair) => [pair.easy, pair.legacy]), ...PLAYER_ONE_ONLY_WIRE_HEADERS];
     expect(new Set(every).size).toBe(every.length);
   });
 
@@ -71,32 +71,32 @@ describe("the pair table", () => {
       expect(isWireHeaderName(pair.easy), pair.easy).toBe(true);
       expect(isWireHeaderName(pair.legacy), pair.legacy).toBe(true);
     }
-    for (const name of EASY_ONLY_WIRE_HEADERS) {
+    for (const name of PLAYER_ONE_ONLY_WIRE_HEADERS) {
       expect(isWireHeaderName(name), name).toBe(true);
     }
   });
 
-  it("registers the born-Easy names, which have no twin to pair", () => {
-    expect(EASY_ONLY_WIRE_HEADERS).toEqual([
-      "x-easy-routing-surface",
-      "x-easy-harness-session",
-      "x-easy-harness-run",
-      "x-easy-harness-scenario",
-      "x-easy-harness-cooldown-until",
-      "x-easy-vault-import-capability",
-      "x-easy-vault-runtime-identity",
-      "x-easy-post-token",
-      "x-easy-proxy-unsupported",
-      "x-easy-email-token",
-      "x-easy-a2a-content-version",
-      "x-easy-a2a-content-sha256",
-      "x-easy-a2a-chunk-bytes",
-      "x-easy-a2a-refusal",
-      "x-easy-move-auth",
-      "x-easy-move-claim",
-      "x-easy-move-puller",
+  it("registers the born-Player-One names, which have no twin to pair", () => {
+    expect(PLAYER_ONE_ONLY_WIRE_HEADERS).toEqual([
+      "x-player-one-routing-surface",
+      "x-player-one-harness-session",
+      "x-player-one-harness-run",
+      "x-player-one-harness-scenario",
+      "x-player-one-harness-cooldown-until",
+      "x-player-one-vault-import-capability",
+      "x-player-one-vault-runtime-identity",
+      "x-player-one-post-token",
+      "x-player-one-proxy-unsupported",
+      "x-player-one-email-token",
+      "x-player-one-a2a-content-version",
+      "x-player-one-a2a-content-sha256",
+      "x-player-one-a2a-chunk-bytes",
+      "x-player-one-a2a-refusal",
+      "x-player-one-move-auth",
+      "x-player-one-move-claim",
+      "x-player-one-move-puller",
     ]);
-    const legacyTwins = EASY_ONLY_WIRE_HEADERS.map((name) => name.replace("x-easy-", "x-openclaw-"));
+    const legacyTwins = PLAYER_ONE_ONLY_WIRE_HEADERS.map((name) => name.replace("x-player-one-", "x-player-one-"));
     const registered = new Set(WIRE_HEADER_PAIRS.map((pair) => pair.legacy));
     for (const twin of legacyTwins) {
       expect(registered.has(twin), twin).toBe(false);
@@ -105,29 +105,29 @@ describe("the pair table", () => {
 
   it("emits the APNs relay names in the legacy spelling, deliberately", () => {
     // The reader is a separate deployed service outside this repository. The
-    // Easy names are reserved so both ends can be flipped together; until then
+    // Player One names are reserved so both ends can be flipped together; until then
     // the emitter must keep sending the spelling the relay knows, and this is
     // the assertion that makes a "helpful" flip fail here rather than in prod.
     expect([
       APNS_RELAY_DEVICE_ID_HEADER.legacy,
       APNS_RELAY_SIGNATURE_HEADER.legacy,
       APNS_RELAY_SIGNED_AT_HEADER.legacy,
-    ]).toEqual(["x-openclaw-gateway-device-id", "x-openclaw-gateway-signature", "x-openclaw-gateway-signed-at-ms"]);
+    ]).toEqual(["x-player-one-gateway-device-id", "x-player-one-gateway-signature", "x-player-one-gateway-signed-at-ms"]);
   });
 });
 
 describe("isWireHeaderName", () => {
   it("takes both prefixes and is case-insensitive, as HTTP header names are", () => {
-    expect(WIRE_HEADER_PREFIXES).toEqual(["x-easy-", "x-openclaw-"]);
-    expect(isWireHeaderName("X-Easy-Session-Key")).toBe(true);
-    expect(isWireHeaderName("X-OpenClaw-Session-Key")).toBe(true);
+    expect(WIRE_HEADER_PREFIXES).toEqual(["x-player-one-", "x-player-one-"]);
+    expect(isWireHeaderName("X-Player-One-Session-Key")).toBe(true);
+    expect(isWireHeaderName("X-Player-One-Session-Key")).toBe(true);
   });
 
   it("leaves alone the headers that merely start similarly", () => {
     expect(isWireHeaderName("x-easyfoo")).toBe(false);
     expect(isWireHeaderName("authorization")).toBe(false);
     expect(isWireHeaderName("x-synology-token")).toBe(false);
-    expect(isWireHeaderName("application/x-easy-sidebar-folder")).toBe(false);
+    expect(isWireHeaderName("application/x-player-one-sidebar-folder")).toBe(false);
   });
 });
 
@@ -139,7 +139,7 @@ describe("readWireHeader", () => {
     }
   });
 
-  it("lets Easy win when a caller sends both", () => {
+  it("lets Player One win when a caller sends both", () => {
     const read = readerFor({
       [SESSION_KEY_HEADER.easy]: "agent:main:easy",
       [SESSION_KEY_HEADER.legacy]: "agent:main:legacy",
@@ -147,9 +147,9 @@ describe("readWireHeader", () => {
     expect(readWireHeader(read, SESSION_KEY_HEADER)).toBe("agent:main:easy");
   });
 
-  it("falls through a blank Easy value to the legacy twin", () => {
+  it("falls through a blank Player One value to the legacy twin", () => {
     // A blank header is not a choice; treating it as one would let an empty
-    // `x-easy-transport` void a voice call's continuation spanning.
+    // `x-player-one-transport` void a voice call's continuation spanning.
     const read = readerFor({
       [TRANSPORT_HEADER.easy]: "   ",
       [TRANSPORT_HEADER.legacy]: "voice",

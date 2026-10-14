@@ -1,5 +1,5 @@
 import type { AcpSessionUpdateTag } from "../../acp/runtime/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { clampPositiveInteger, resolveEffectiveBlockStreamingConfig } from "./block-streaming.js";
 
 const DEFAULT_ACP_STREAM_COALESCE_IDLE_MS = 350;
@@ -57,21 +57,21 @@ function resolveAcpHiddenBoundarySeparator(
   return fallback;
 }
 
-function resolveAcpStreamCoalesceIdleMs(cfg: EasyConfig): number {
+function resolveAcpStreamCoalesceIdleMs(cfg: PlayerOneConfig): number {
   return clampPositiveInteger(cfg.acp?.stream?.coalesceIdleMs, DEFAULT_ACP_STREAM_COALESCE_IDLE_MS, {
     min: 0,
     max: 5_000,
   });
 }
 
-function resolveAcpStreamMaxChunkChars(cfg: EasyConfig): number {
+function resolveAcpStreamMaxChunkChars(cfg: PlayerOneConfig): number {
   return clampPositiveInteger(cfg.acp?.stream?.maxChunkChars, DEFAULT_ACP_STREAM_MAX_CHUNK_CHARS, {
     min: 50,
     max: 4_000,
   });
 }
 
-export function resolveAcpProjectionSettings(cfg: EasyConfig): AcpProjectionSettings {
+export function resolveAcpProjectionSettings(cfg: PlayerOneConfig): AcpProjectionSettings {
   const stream = cfg.acp?.stream;
   const deliveryMode = resolveAcpDeliveryMode(stream?.deliveryMode);
   const hiddenBoundaryFallback: AcpHiddenBoundarySeparator =
@@ -93,7 +93,7 @@ export function resolveAcpProjectionSettings(cfg: EasyConfig): AcpProjectionSett
 }
 
 export function resolveAcpStreamingConfig(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   provider?: string;
   accountId?: string;
   deliveryMode?: AcpDeliveryMode;

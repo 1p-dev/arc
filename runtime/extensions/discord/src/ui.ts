@@ -1,5 +1,5 @@
 import { Container } from "@buape/carbon";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { inspectDiscordAccount } from "./account-inspect.js";
 
 const DEFAULT_DISCORD_ACCENT_COLOR = "#5865F2";
@@ -7,7 +7,7 @@ const DEFAULT_DISCORD_ACCENT_COLOR = "#5865F2";
 type DiscordContainerComponents = ConstructorParameters<typeof Container>[0];
 
 type ResolveDiscordAccentColorParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 };
 
@@ -31,7 +31,7 @@ export function resolveDiscordAccentColor(params: ResolveDiscordAccentColorParam
 
 export class DiscordUiContainer extends Container {
   constructor(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     components?: DiscordContainerComponents;
     accentColor?: string;

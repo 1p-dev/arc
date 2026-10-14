@@ -735,7 +735,7 @@ function BrowserTab({ url, reloadAt, visible, onClose }: { url: string; reloadAt
 }
 
 /**
- * A page. A page on Easy's own site that is the browser-login view still gets
+ * A page. A page on Player One's own site that is the browser-login view still gets
  * the browser controls, in case it was opened as a page; a page on any other
  * origin never does, whatever its path looks like (the 2026-10-13 review).
  */
@@ -820,7 +820,7 @@ function restoredPageUrl(url: string, saved: unknown): string {
   return site && saved.startsWith(site) ? saved : url;
 }
 
-/** Whether a URL is on Easy's own site: the page's origin or the gateway's. Only there do the browser controls and the clipboard bridge apply. */
+/** Whether a URL is on Player One's own site: the page's origin or the gateway's. Only there do the browser controls and the clipboard bridge apply. */
 function useOnEasysOwnSite(url: string): boolean {
   const gateway = useGateway();
   return useMemo(() => {

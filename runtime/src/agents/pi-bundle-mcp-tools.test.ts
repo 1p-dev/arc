@@ -76,8 +76,8 @@ afterEach(async () => {
 
 describe("createBundleMcpToolRuntime", () => {
   it("loads bundle MCP tools and executes them", async () => {
-    const workspaceDir = await makeTempDir("easy-bundle-mcp-tools-");
-    const pluginRoot = path.join(workspaceDir, ".openclaw", "extensions", "bundle-probe");
+    const workspaceDir = await makeTempDir("player-one-bundle-mcp-tools-");
+    const pluginRoot = path.join(workspaceDir, ".1p", "extensions", "bundle-probe");
     const serverScriptPath = path.join(pluginRoot, "servers", "bundle-probe.mjs");
     await writeBundleProbeMcpServer(serverScriptPath);
     await writeClaudeBundle({ pluginRoot, serverScriptPath });
@@ -110,8 +110,8 @@ describe("createBundleMcpToolRuntime", () => {
   });
 
   it("skips bundle MCP tools that collide with existing tool names", async () => {
-    const workspaceDir = await makeTempDir("easy-bundle-mcp-tools-");
-    const pluginRoot = path.join(workspaceDir, ".openclaw", "extensions", "bundle-probe");
+    const workspaceDir = await makeTempDir("player-one-bundle-mcp-tools-");
+    const pluginRoot = path.join(workspaceDir, ".1p", "extensions", "bundle-probe");
     const serverScriptPath = path.join(pluginRoot, "servers", "bundle-probe.mjs");
     await writeBundleProbeMcpServer(serverScriptPath);
     await writeClaudeBundle({ pluginRoot, serverScriptPath });
@@ -136,7 +136,7 @@ describe("createBundleMcpToolRuntime", () => {
   });
 
   it("loads configured stdio MCP tools without a bundle", async () => {
-    const workspaceDir = await makeTempDir("easy-bundle-mcp-tools-");
+    const workspaceDir = await makeTempDir("player-one-bundle-mcp-tools-");
     const serverScriptPath = path.join(workspaceDir, "servers", "configured-probe.mjs");
     await writeBundleProbeMcpServer(serverScriptPath);
 

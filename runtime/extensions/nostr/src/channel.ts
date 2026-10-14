@@ -1,13 +1,13 @@
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
 import {
   createScopedDmSecurityResolver,
   createTopLevelChannelConfigAdapter,
-} from "easy/plugin-sdk/channel-config-helpers";
-import { createChannelPairingController } from "easy/plugin-sdk/channel-pairing";
-import { attachChannelToResult } from "easy/plugin-sdk/channel-send-result";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import { buildPassiveChannelStatusSummary, buildTrafficStatusSummary } from "easy/plugin-sdk/extension-shared";
-import { createComputedAccountStatusAdapter } from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/channel-config-helpers";
+import { createChannelPairingController } from "player-one/plugin-sdk/channel-pairing";
+import { attachChannelToResult } from "player-one/plugin-sdk/channel-send-result";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { buildPassiveChannelStatusSummary, buildTrafficStatusSummary } from "player-one/plugin-sdk/extension-shared";
+import { createComputedAccountStatusAdapter } from "player-one/plugin-sdk/status-helpers";
 import {
   buildChannelConfigSchema,
   collectStatusIssuesFromLastError,

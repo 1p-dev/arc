@@ -1,24 +1,24 @@
-import { resolveAgentDir } from "easy/plugin-sdk/agent-runtime";
-import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "easy/plugin-sdk/agent-runtime";
-import { resolveDefaultModelForAgent } from "easy/plugin-sdk/agent-runtime";
-import { logAckFailure, logTypingFailure, removeAckReactionAfterReply } from "easy/plugin-sdk/channel-feedback";
-import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
-import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import { getSessionEntry, resolveStorePath } from "easy/plugin-sdk/config-runtime";
+import { resolveAgentDir } from "player-one/plugin-sdk/agent-runtime";
+import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "player-one/plugin-sdk/agent-runtime";
+import { resolveDefaultModelForAgent } from "player-one/plugin-sdk/agent-runtime";
+import { logAckFailure, logTypingFailure, removeAckReactionAfterReply } from "player-one/plugin-sdk/channel-feedback";
+import { createChannelReplyPipeline } from "player-one/plugin-sdk/channel-reply-pipeline";
+import { resolveMarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
+import { getSessionEntry, resolveStorePath } from "player-one/plugin-sdk/config-runtime";
 import type {
-  EasyConfig,
+  PlayerOneConfig,
   ReplyToMode,
   TelegramAccountConfig,
   TelegramDirectConfig,
-} from "easy/plugin-sdk/config-runtime";
-import { getAgentScopedMediaLocalRoots } from "easy/plugin-sdk/media-runtime";
-import { clearHistoryEntriesIfEnabled } from "easy/plugin-sdk/reply-history";
-import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
-import { resolveChunkMode } from "easy/plugin-sdk/reply-runtime";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
-import { resolveAutoTopicLabelConfig, generateTopicLabel } from "easy/plugin-sdk/reply-runtime";
-import { danger, logVerbose } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/config-runtime";
+import { getAgentScopedMediaLocalRoots } from "player-one/plugin-sdk/media-runtime";
+import { clearHistoryEntriesIfEnabled } from "player-one/plugin-sdk/reply-history";
+import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
+import { resolveChunkMode } from "player-one/plugin-sdk/reply-runtime";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
+import { resolveAutoTopicLabelConfig, generateTopicLabel } from "player-one/plugin-sdk/reply-runtime";
+import { danger, logVerbose } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import type { Bot } from "grammy";
 import { defaultTelegramBotDeps, type TelegramBotDeps } from "./bot-deps.js";
 import type { TelegramMessageContext } from "./bot-message-context.js";
@@ -51,7 +51,7 @@ const EMPTY_RESPONSE_FALLBACK = "No response generated. Please try again.";
 /** Minimum chars before sending first streaming message (improves push notification UX) */
 const DRAFT_MIN_INITIAL_CHARS = 30;
 
-async function resolveStickerVisionSupport(cfg: EasyConfig, agentId: string) {
+async function resolveStickerVisionSupport(cfg: PlayerOneConfig, agentId: string) {
   try {
     const catalog = await loadModelCatalog({ config: cfg });
     const defaultModel = resolveDefaultModelForAgent({ cfg, agentId });
@@ -93,7 +93,7 @@ export function pruneStickerMediaFromContext(
 type DispatchTelegramMessageParams = {
   context: TelegramMessageContext;
   bot: Bot;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime: RuntimeEnv;
   replyToMode: ReplyToMode;
   streamMode: TelegramStreamMode;
@@ -106,7 +106,7 @@ type DispatchTelegramMessageParams = {
 type TelegramReasoningLevel = "off" | "on" | "stream";
 
 function resolveTelegramReasoningLevel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey?: string;
   agentId: string;
   telegramDeps: TelegramBotDeps;

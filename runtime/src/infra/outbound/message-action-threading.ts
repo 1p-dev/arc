@@ -1,6 +1,6 @@
 import { readStringParam } from "../../agents/tools/common.js";
 import type { ChannelId, ChannelThreadingAdapter, ChannelThreadingToolContext } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { OutboundSessionRoute, ResolveOutboundSessionRouteParams } from "./outbound-session.js";
 import type { ResolvedMessagingTarget } from "./target-resolver.js";
 
@@ -9,7 +9,7 @@ type ResolveAutoThreadId = NonNullable<ChannelThreadingAdapter["resolveAutoThrea
 export function resolveAndApplyOutboundThreadId(
   actionParams: Record<string, unknown>,
   context: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     to: string;
     accountId?: string | null;
     toolContext?: ChannelThreadingToolContext;
@@ -33,7 +33,7 @@ export function resolveAndApplyOutboundThreadId(
 }
 
 export async function prepareOutboundMirrorRoute(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChannelId;
   to: string;
   actionParams: Record<string, unknown>;
@@ -45,7 +45,7 @@ export async function prepareOutboundMirrorRoute(params: {
   resolveAutoThreadId?: ResolveAutoThreadId;
   resolveOutboundSessionRoute: (params: ResolveOutboundSessionRouteParams) => Promise<OutboundSessionRoute | null>;
   ensureOutboundSessionEntry: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     agentId: string;
     channel: ChannelId;
     accountId?: string | null;

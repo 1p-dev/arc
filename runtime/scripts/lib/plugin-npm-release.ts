@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { parseReleaseVersion } from "../easy-npm-release-check.ts";
+import { parseReleaseVersion } from "../player-one-npm-release-check.ts";
 
 export type PluginPackageJson = {
   name?: string;
@@ -152,8 +152,8 @@ export function collectPublishablePluginPackageErrors(candidate: PublishablePlug
   const packageVersion = packageJson.version?.trim() ?? "";
   const extensions = packageJson.openclaw?.extensions ?? [];
 
-  if (!packageName.startsWith("@openclaw/")) {
-    errors.push(`package name must start with "@openclaw/"; found "${packageName || "<missing>"}".`);
+  if (!packageName.startsWith("@player-one/")) {
+    errors.push(`package name must start with "@player-one/"; found "${packageName || "<missing>"}".`);
   }
   if (packageJson.private === true) {
     errors.push("package.json private must not be true.");
@@ -164,10 +164,10 @@ export function collectPublishablePluginPackageErrors(candidate: PublishablePlug
     errors.push(`package.json version must match YYYY.M.D, YYYY.M.D-N, or YYYY.M.D-beta.N; found "${packageVersion}".`);
   }
   if (!Array.isArray(extensions) || extensions.length === 0) {
-    errors.push("openclaw.extensions must contain at least one entry.");
+    errors.push("player-one.extensions must contain at least one entry.");
   }
   if (extensions.some((entry) => typeof entry !== "string" || !entry.trim())) {
-    errors.push("openclaw.extensions must contain only non-empty strings.");
+    errors.push("player-one.extensions must contain only non-empty strings.");
   }
 
   return errors;
@@ -321,7 +321,7 @@ export function resolveChangedPublishablePluginPackages(params: {
 }
 
 export function isPluginVersionPublished(packageName: string, version: string): boolean {
-  const tempDir = mkdtempSync(join(tmpdir(), "easy-plugin-npm-view-"));
+  const tempDir = mkdtempSync(join(tmpdir(), "player-one-plugin-npm-view-"));
   const userconfigPath = join(tempDir, "npmrc");
   writeFileSync(userconfigPath, "");
 

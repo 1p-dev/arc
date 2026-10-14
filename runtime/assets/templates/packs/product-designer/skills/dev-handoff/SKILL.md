@@ -2,7 +2,7 @@
 name: dev-handoff
 parent: design-core
 description: "Annotated, dev-mode-ready specs that encode layout intent and system mapping so the build matches the design instead of inspection's literal pixels."
-metadata: {"easy": {"emoji": "🤝", "always": false}}
+metadata: {"player-one": {"emoji": "🤝", "always": false}}
 disable-model-invocation: true
 ---
 

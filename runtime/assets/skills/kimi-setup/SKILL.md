@@ -2,7 +2,7 @@
 name: kimi-setup
 description: "Install and set up the Kimi Code CLI (Moonshot AI) on this instance as a coding harness, in chat through acpx and as the kimi CLI: install it, enable the ACP runtime, sign in with the user's Kimi or Moonshot account, and verify. Triggers: set up or install Kimi, use Kimi here, enable the Kimi coding agent, kimi cli."
 metadata:
-  easy:
+  player-one:
     emoji: "🌙"
 tier: deferred
 tags: [coding, kimi, moonshot, setup, install, acp, acpx, onboarding, harness]
@@ -51,7 +51,7 @@ oc_acpx_setup({ agent: "kimi" })
 ```
 
 Idempotently turns on the acpx runtime + `acp` config via the sanctioned writer (never
-hand-edit `openclaw.json`). **Read its `nextStep`** — it says exactly what's left.
+hand-edit `1p.json`). **Read its `nextStep`** — it says exactly what's left.
 A first-time enable needs a runtime restart, which the runtime schedules itself and
 defers while runs are in flight (up to 5 minutes): `backendRegistered: false` means
 "written, waiting for that restart", and ACP spawns fail until it lands. Wait for it
@@ -93,7 +93,7 @@ policy. The acpx adapter command is `kimi acp` (built in — never override it t
 
 ## Do not
 
-- **Don't hand-edit `openclaw.json`** — use `oc_acpx_setup`.
+- **Don't hand-edit `1p.json`** — use `oc_acpx_setup`.
 - **Don't sign in without an explicit yes** this turn.
 - **Don't install acpx** — it's baked. Only the `kimi` CLI installs on demand.
 - **Don't copy credentials between harnesses** — Kimi's login is its own.

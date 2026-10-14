@@ -14,7 +14,7 @@ describe("loadVitestExperimentalConfig", () => {
   it("enables the filesystem module cache explicitly", () => {
     expect(
       loadVitestExperimentalConfig({
-        OPENCLAW_VITEST_FS_MODULE_CACHE: "1",
+        PLAYER_ONE_VITEST_FS_MODULE_CACHE: "1",
       }),
     ).toEqual({
       experimental: {
@@ -26,7 +26,7 @@ describe("loadVitestExperimentalConfig", () => {
   it("allows disabling the filesystem module cache explicitly", () => {
     expect(
       loadVitestExperimentalConfig({
-        OPENCLAW_VITEST_FS_MODULE_CACHE: "0",
+        PLAYER_ONE_VITEST_FS_MODULE_CACHE: "0",
       }),
     ).toEqual({});
   });
@@ -34,8 +34,8 @@ describe("loadVitestExperimentalConfig", () => {
   it("enables import timing output and import breakdown reporting", () => {
     expect(
       loadVitestExperimentalConfig({
-        OPENCLAW_VITEST_IMPORT_DURATIONS: "true",
-        OPENCLAW_VITEST_PRINT_IMPORT_BREAKDOWN: "1",
+        PLAYER_ONE_VITEST_IMPORT_DURATIONS: "true",
+        PLAYER_ONE_VITEST_PRINT_IMPORT_BREAKDOWN: "1",
       }),
     ).toEqual({
       experimental: {
@@ -59,14 +59,14 @@ describe("resolveVitestCompileCacheDir", () => {
     expect(resolveVitestCompileCacheDir({ NODE_COMPILE_CACHE: "  " }, "/repo")).toBe(expected);
   });
 
-  it("turns off for EASY_TEST_NO_COMPILE_CACHE, explicit dir or not", () => {
-    expect(resolveVitestCompileCacheDir({ EASY_TEST_NO_COMPILE_CACHE: "1" }, "/repo")).toBeNull();
-    expect(resolveVitestCompileCacheDir({ EASY_TEST_NO_COMPILE_CACHE: "true" }, "/repo")).toBeNull();
+  it("turns off for PLAYER_ONE_TEST_NO_COMPILE_CACHE, explicit dir or not", () => {
+    expect(resolveVitestCompileCacheDir({ PLAYER_ONE_TEST_NO_COMPILE_CACHE: "1" }, "/repo")).toBeNull();
+    expect(resolveVitestCompileCacheDir({ PLAYER_ONE_TEST_NO_COMPILE_CACHE: "true" }, "/repo")).toBeNull();
     expect(
-      resolveVitestCompileCacheDir({ EASY_TEST_NO_COMPILE_CACHE: "1", NODE_COMPILE_CACHE: "/elsewhere" }, "/repo"),
+      resolveVitestCompileCacheDir({ PLAYER_ONE_TEST_NO_COMPILE_CACHE: "1", NODE_COMPILE_CACHE: "/elsewhere" }, "/repo"),
     ).toBeNull();
     // Anything else is not an opt-out: "0", "off" and an empty value all keep it on.
-    expect(resolveVitestCompileCacheDir({ EASY_TEST_NO_COMPILE_CACHE: "0" }, "/repo")).toBe(expected);
-    expect(resolveVitestCompileCacheDir({ EASY_TEST_NO_COMPILE_CACHE: "" }, "/repo")).toBe(expected);
+    expect(resolveVitestCompileCacheDir({ PLAYER_ONE_TEST_NO_COMPILE_CACHE: "0" }, "/repo")).toBe(expected);
+    expect(resolveVitestCompileCacheDir({ PLAYER_ONE_TEST_NO_COMPILE_CACHE: "" }, "/repo")).toBe(expected);
   });
 });

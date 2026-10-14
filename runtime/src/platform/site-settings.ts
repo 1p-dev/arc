@@ -30,7 +30,7 @@ type LegacyOperatorSiteSettingKey = (typeof LEGACY_OPERATOR_SITE_SETTING_KEYS)[n
 export type LegacyOperatorSiteSettings = { userName?: string; userRole?: string; userAvatarDataUrl?: string };
 
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
-  siteName: "Easy",
+  siteName: "Player One",
   siteDescription: "AI agent orchestration platform",
 };
 

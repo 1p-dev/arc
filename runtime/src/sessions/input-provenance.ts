@@ -19,7 +19,7 @@ import {
  * Where a turn's input came from, as the one vocabulary every reader compares
  * against.
  *
- * `remote_peer` is an A2A peer on another Easy instance, and it is a fourth
+ * `remote_peer` is an A2A peer on another Player One instance, and it is a fourth
  * kind rather than a reuse of either neighbour. Not `external_user`: that kind
  * is the flag `chat.send` reads to suppress a session's owner-authority
  * inheritance, and it is also what the external-user activity index and the
@@ -225,7 +225,7 @@ export function readHttpApiApp(value: unknown): HttpApiApp | undefined {
 /**
  * The flow that wrote this turn, or undefined (#770): `internal_system` from
  * the flow channel with the flow named, which is what
- * `gateway/easy-registrations/flowRuntimeGateway.ts` writes.
+ * `gateway/player-one-registrations/flowRuntimeGateway.ts` writes.
  */
 export function readFlowInputSource(value: unknown): FlowInputSource | undefined {
   const provenance = normalizeInputProvenance(value);

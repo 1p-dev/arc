@@ -4,7 +4,7 @@ import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 
 /**
  * One MCP tool: a thin call onto gateway RPCs, made in-process as the harness
- * (planning/easy-mcp/README.md, decision 2). A tool holds no business logic;
+ * (planning/player-one-mcp/README.md, decision 2). A tool holds no business logic;
  * where an RPC lacks something, the RPC gains it.
  *
  * `methods` is the single source of the key's method allowlist: a key may reach
@@ -30,7 +30,7 @@ export type McpToolScope = McpScope | typeof MCP_ANY_SCOPE;
 
 /** What the route knows about this request beyond the key. */
 export type McpConnection = {
-  /** The origin the harness reached this instance at (`https://easy.example.com`), or null when the request did not say. */
+  /** The origin the harness reached this instance at (`https://player-one.example.com`), or null when the request did not say. */
   origin: string | null;
   /** The harness contact's short handle (`c-7kq2`), read only when asked; null when the contact is gone. */
   contactHandle(): Promise<string | null>;

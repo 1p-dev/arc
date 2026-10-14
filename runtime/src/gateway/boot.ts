@@ -4,7 +4,7 @@ import path from "node:path";
 import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import type { CliDeps } from "../cli/deps.js";
 import { agentCommand } from "../commands/agent.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   resolveAgentIdFromSessionKey,
   resolveAgentMainSessionKey,
@@ -71,7 +71,7 @@ async function loadBootFile(workspaceDir: string): Promise<{ content?: string; s
   }
 }
 
-function snapshotMainSessionMapping(params: { cfg: EasyConfig; sessionKey: string }): SessionMappingSnapshot {
+function snapshotMainSessionMapping(params: { cfg: PlayerOneConfig; sessionKey: string }): SessionMappingSnapshot {
   const agentId = resolveAgentIdFromSessionKey(params.sessionKey);
   const storePath = resolveStorePath(params.cfg.session?.store, { agentId });
   try {
@@ -139,7 +139,7 @@ async function restoreMainSessionMapping(snapshot: SessionMappingSnapshot): Prom
 }
 
 export async function runBootOnce(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   deps: CliDeps;
   workspaceDir: string;
   agentId?: string;

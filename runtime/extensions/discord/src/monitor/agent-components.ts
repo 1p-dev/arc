@@ -18,34 +18,34 @@ import {
 } from "@buape/carbon";
 import type { APIStringSelectComponent } from "discord-api-types/v10";
 import { ButtonStyle, ChannelType, MessageFlags } from "discord-api-types/v10";
-import { resolveHumanDelayConfig } from "easy/plugin-sdk/agent-runtime";
-import { formatInboundEnvelope, resolveEnvelopeFormatOptions } from "easy/plugin-sdk/channel-inbound";
-import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import { readSessionUpdatedAt, resolveStorePath } from "easy/plugin-sdk/config-runtime";
-import type { DiscordAccountConfig } from "easy/plugin-sdk/config-runtime";
+import { resolveHumanDelayConfig } from "player-one/plugin-sdk/agent-runtime";
+import { formatInboundEnvelope, resolveEnvelopeFormatOptions } from "player-one/plugin-sdk/channel-inbound";
+import { createChannelReplyPipeline } from "player-one/plugin-sdk/channel-reply-pipeline";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
+import { readSessionUpdatedAt, resolveStorePath } from "player-one/plugin-sdk/config-runtime";
+import type { DiscordAccountConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   buildPluginBindingResolvedText,
   parsePluginBindingApprovalCustomId,
   resolvePluginConversationBindingApproval,
-} from "easy/plugin-sdk/conversation-runtime";
-import { recordInboundSession } from "easy/plugin-sdk/conversation-runtime";
-import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
-import { getAgentScopedMediaLocalRoots } from "easy/plugin-sdk/media-runtime";
+} from "player-one/plugin-sdk/conversation-runtime";
+import { recordInboundSession } from "player-one/plugin-sdk/conversation-runtime";
+import { enqueueSystemEvent } from "player-one/plugin-sdk/infra-runtime";
+import { getAgentScopedMediaLocalRoots } from "player-one/plugin-sdk/media-runtime";
 import {
   dispatchPluginInteractiveHandler,
   type PluginInteractiveDiscordHandlerContext,
-} from "easy/plugin-sdk/plugin-runtime";
-import { resolveChunkMode, resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
-import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
-import { dispatchReplyWithBufferedBlockDispatcher } from "easy/plugin-sdk/reply-runtime";
-import { createReplyReferencePlanner } from "easy/plugin-sdk/reply-runtime";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { createNonExitingRuntime, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { logDebug, logError } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/plugin-runtime";
+import { resolveChunkMode, resolveTextChunkLimit } from "player-one/plugin-sdk/reply-runtime";
+import { finalizeInboundContext } from "player-one/plugin-sdk/reply-runtime";
+import { dispatchReplyWithBufferedBlockDispatcher } from "player-one/plugin-sdk/reply-runtime";
+import { createReplyReferencePlanner } from "player-one/plugin-sdk/reply-runtime";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { createNonExitingRuntime, type RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { logDebug, logError } from "player-one/plugin-sdk/text-runtime";
 import { resolveDiscordMaxLinesPerMessage } from "../accounts.js";
 import { resolveDiscordComponentEntry, resolveDiscordModalEntry } from "../components-registry.js";
 import {
@@ -1065,7 +1065,7 @@ export class AgentSelectMenu extends StringSelectMenu {
 
 class DiscordComponentButton extends Button {
   label = "component";
-  customId = "__openclaw_discord_component_button_wildcard__";
+  customId = "__player_one_discord_component_button_wildcard__";
   style = ButtonStyle.Primary;
   customIdParser = parseDiscordComponentCustomIdForCarbon;
   private ctx: AgentComponentContext;
@@ -1102,7 +1102,7 @@ class DiscordComponentButton extends Button {
 }
 
 class DiscordComponentStringSelect extends StringSelectMenu {
-  customId = "__openclaw_discord_component_string_select_wildcard__";
+  customId = "__player_one_discord_component_string_select_wildcard__";
   options: APIStringSelectComponent["options"] = [];
   customIdParser = parseDiscordComponentCustomIdForCarbon;
   private ctx: AgentComponentContext;
@@ -1125,7 +1125,7 @@ class DiscordComponentStringSelect extends StringSelectMenu {
 }
 
 class DiscordComponentUserSelect extends UserSelectMenu {
-  customId = "__openclaw_discord_component_user_select_wildcard__";
+  customId = "__player_one_discord_component_user_select_wildcard__";
   customIdParser = parseDiscordComponentCustomIdForCarbon;
   private ctx: AgentComponentContext;
 
@@ -1147,7 +1147,7 @@ class DiscordComponentUserSelect extends UserSelectMenu {
 }
 
 class DiscordComponentRoleSelect extends RoleSelectMenu {
-  customId = "__openclaw_discord_component_role_select_wildcard__";
+  customId = "__player_one_discord_component_role_select_wildcard__";
   customIdParser = parseDiscordComponentCustomIdForCarbon;
   private ctx: AgentComponentContext;
 
@@ -1169,7 +1169,7 @@ class DiscordComponentRoleSelect extends RoleSelectMenu {
 }
 
 class DiscordComponentMentionableSelect extends MentionableSelectMenu {
-  customId = "__openclaw_discord_component_mentionable_select_wildcard__";
+  customId = "__player_one_discord_component_mentionable_select_wildcard__";
   customIdParser = parseDiscordComponentCustomIdForCarbon;
   private ctx: AgentComponentContext;
 
@@ -1191,7 +1191,7 @@ class DiscordComponentMentionableSelect extends MentionableSelectMenu {
 }
 
 class DiscordComponentChannelSelect extends ChannelSelectMenu {
-  customId = "__openclaw_discord_component_channel_select_wildcard__";
+  customId = "__player_one_discord_component_channel_select_wildcard__";
   customIdParser = parseDiscordComponentCustomIdForCarbon;
   private ctx: AgentComponentContext;
 
@@ -1213,8 +1213,8 @@ class DiscordComponentChannelSelect extends ChannelSelectMenu {
 }
 
 class DiscordComponentModal extends Modal {
-  title = "OpenClaw form";
-  customId = "__openclaw_discord_component_modal_wildcard__";
+  title = "Player One form";
+  customId = "__player_one_discord_component_modal_wildcard__";
   components = [];
   customIdParser = parseDiscordModalCustomIdForCarbon;
   private ctx: AgentComponentContext;

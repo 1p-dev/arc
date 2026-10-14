@@ -7,8 +7,8 @@
 // and the group-data importers left in chunks 05 and 13 import them from here. This seam stays PURE (data and pure functions, so the
 // plugin harness resolves it at the real module); the reader, the classifier,
 // the loop tracker and the loader, which all touch IO or process state, are
-// `easy/plugin-sdk/easy-tool-visibility`. Deleted with its last consumer.
-// Import as `easy/plugin-sdk/tool-policy`.
+// `player-one/plugin-sdk/player-one-tool-visibility`. Deleted with its last consumer.
+// Import as `player-one/plugin-sdk/tool-policy`.
 
 export * from "../agents/tools/policy/agent-tool-groups.js";
 export * from "../agents/tools/policy/agent-groups-access.js";

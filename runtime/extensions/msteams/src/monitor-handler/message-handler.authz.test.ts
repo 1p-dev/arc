@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig, PluginRuntime, RuntimeEnv } from "../../runtime-api.js";
+import type { PlayerOneConfig, PluginRuntime, RuntimeEnv } from "../../runtime-api.js";
 import type { MSTeamsMessageHandlerDeps } from "../monitor-handler.js";
 import { setMSTeamsRuntime } from "../runtime.js";
 import { createMSTeamsMessageHandler } from "./message-handler.js";
 
 describe("msteams monitor handler authz", () => {
-  function createDeps(cfg: EasyConfig) {
+  function createDeps(cfg: PlayerOneConfig) {
     const readAllowFromStore = vi.fn(async () => ["attacker-aad"]);
     setMSTeamsRuntime({
       logging: { shouldLogVerbose: () => false },
@@ -68,7 +68,7 @@ describe("msteams monitor handler authz", () => {
           groupAllowFrom: [],
         },
       },
-    } as EasyConfig);
+    } as PlayerOneConfig);
 
     const handler = createMSTeamsMessageHandler(deps);
     await handler({
@@ -106,7 +106,7 @@ describe("msteams monitor handler authz", () => {
     const SENTINEL = "SENTINEL-msteams-content";
     const { deps } = createDeps({
       channels: { msteams: { dmPolicy: "allowlist", allowFrom: ["someone-else"] } },
-    } as EasyConfig);
+    } as PlayerOneConfig);
 
     const handler = createMSTeamsMessageHandler(deps);
     await handler({
@@ -147,7 +147,7 @@ describe("msteams monitor handler authz", () => {
           },
         },
       },
-    } as EasyConfig);
+    } as PlayerOneConfig);
 
     const handler = createMSTeamsMessageHandler(deps);
     await handler({

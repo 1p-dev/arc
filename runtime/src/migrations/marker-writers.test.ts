@@ -37,21 +37,21 @@ const LIVE_ROOTS = ["runtime/src"];
 const RETIRED_ROOTS = ["plugin/src"];
 const RUNNER = "runtime/src/migrations/index.ts";
 
-/** Writes to `easy_meta`, the one table the runner keeps its markers in. */
-const EASY_META_WRITE = /\b(?:INSERT(?:\s+OR\s+[A-Z]+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+easy_meta\b/i;
+/** Writes to `player_one_meta`, the one table the runner keeps its markers in. */
+const PLAYER_ONE_META_WRITE = /\b(?:INSERT(?:\s+OR\s+[A-Z]+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+player_one_meta\b/i;
 /**
  * Writes to a bare `meta` table: the orchestration store's marker home, which is
- * the second of the four. `\bmeta` cannot match inside `easy_meta`, so the two
+ * the second of the four. `\bmeta` cannot match inside `player_one_meta`, so the two
  * checks stay disjoint.
  */
 const META_WRITE = /\b(?:INSERT(?:\s+OR\s+[A-Z]+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+meta\s*[({]/i;
 /** Builds a path inside the state directory's `migrations` folder: the third. */
 const MARKER_FILE = /statePath\(\s*"migrations"|["'`]migrations["'`]\s*,\s*[A-Za-z_"'`]/;
 
-type Check = "easy_meta" | "meta" | "marker-file";
+type Check = "player_one_meta" | "meta" | "marker-file";
 
 const CHECKS: { id: Check; pattern: RegExp; hint: string }[] = [
-  { id: "easy_meta", pattern: EASY_META_WRITE, hint: "easy_meta" },
+  { id: "player_one_meta", pattern: PLAYER_ONE_META_WRITE, hint: "player_one_meta" },
   { id: "meta", pattern: META_WRITE, hint: "meta" },
   { id: "marker-file", pattern: MARKER_FILE, hint: "migrations" },
 ];
@@ -63,8 +63,8 @@ const CHECKS: { id: Check; pattern: RegExp; hint: string }[] = [
 const ALLOWLIST: Record<string, string> = {
   "runtime/src/sessions/session-lineage-backfill.ts":
     "helper-chat lineage sweep: a resumable cursor plus a done marker for a projection refill that a reindex re-arms. Rebuildable, not a one-time migration.",
-  "runtime/src/easy-db/schema.ts":
-    "the migrator that owns easy_meta: stamps schema_version and hands the engram schedule reset to the store. Schema-version bookkeeping, not a one-time migration marker.",
+  "runtime/src/player-one-db/schema.ts":
+    "the migrator that owns player_one_meta: stamps schema_version and hands the engram schedule reset to the store. Schema-version bookkeeping, not a one-time migration marker.",
   "runtime/src/gateway/chat-history-index.ts":
     "orphan-sweep cursor. A resumable position for a recurring sweep, not a one-time marker; losing it repeats one slice.",
   "runtime/src/gateway/compaction-reports-store.ts":
@@ -72,12 +72,12 @@ const ALLOWLIST: Record<string, string> = {
   "runtime/src/context-sources/store.ts":
     "one-time legacy Fold-sources import marker. Pre-dates this runner; R2 section 4 retires it.",
   "runtime/src/engram/store.ts":
-    "engram_settings_import_v1, a one-time import marker in easy_meta that pre-dates this runner. The engram_schedule_defaults_v25 handoff that used to be named here was deleted on 2026-08-29; the plugin's similarly-named engram_quieter_schedule_v1 lives in db.ts and belongs to chunk 02.",
+    "engram_settings_import_v1, a one-time import marker in player_one_meta that pre-dates this runner. The engram_schedule_defaults_v25 handoff that used to be named here was deleted on 2026-08-29; the plugin's similarly-named engram_quieter_schedule_v1 lives in db.ts and belongs to chunk 02.",
   "runtime/src/memory/manager-sync-ops.ts":
     "the memory-index database, not the orchestration store. Its meta table holds one index-metadata blob under a single key and marks no migration.",
-  "runtime/src/easy-db/orchestration-store.ts":
+  "runtime/src/player-one-db/orchestration-store.ts":
     "the orchestration store's store_version stamp (#576): what the store as a whole IS and which build last had it, written on every open. A format gate, not a migration marker.",
-  "runtime/src/easy-db/orchestration-schema.ts":
+  "runtime/src/player-one-db/orchestration-schema.ts":
     "the orchestration store's one migrator: its flowdown_schema_version stamp, the agent_tags_seeded fresh-install seed (a durable seeded flag so a deleted tag stays deleted, not a migration) and the sync_baselines_authoritative forensic stamp. Its one-time marker migrations were retired on 2026-08-29 at fleet floor v0.3.171.",
   "runtime/src/agents/skills/sync.ts":
     "a custom-skills cache kept under the state directory's migrations folder. It is not a migration marker: the two that were (migration-of-custom-skills.done, forge-skills-workspace-sweep.done) were deleted on 2026-08-29. The folder is a poor home for a cache, but moving it is a state-path change, not this runner's business. The skills-synced hash that used to sit beside it was replaced by the installed-skills manifest in the config home (2026-09-28). Keyed at plugin/src/skills-sync.ts until the sync engine moved into the gateway on 2026-08-29.",
@@ -143,15 +143,15 @@ describe("the marker-writer detector", () => {
   // A detector that can only return nothing would pass every assertion below
   // while proving nothing, so prove it bites before trusting what it says.
   it("finds each of the three marker homes in a fabricated writer", () => {
-    expect(detect('db.prepare("INSERT INTO easy_meta (key, value) VALUES (?, ?)")')).toContain("easy_meta");
-    expect(detect('db.prepare("UPDATE easy_meta SET value = ? WHERE key = ?")')).toContain("easy_meta");
+    expect(detect('db.prepare("INSERT INTO player_one_meta (key, value) VALUES (?, ?)")')).toContain("player_one_meta");
+    expect(detect('db.prepare("UPDATE player_one_meta SET value = ? WHERE key = ?")')).toContain("player_one_meta");
     expect(detect("db.prepare(`INSERT OR REPLACE INTO meta (key, value)\n  VALUES (?, ?)`)")).toContain("meta");
     expect(detect('const marker = statePath("migrations", "something-v1.done");')).toContain("marker-file");
   });
 
-  it("does not report a reader, or an easy_meta write as a bare meta write", () => {
-    expect(detect('db.prepare("SELECT value FROM easy_meta WHERE key = ?")')).toEqual([]);
-    expect(detect('db.prepare("INSERT INTO easy_meta (key, value) VALUES (?, ?)")')).not.toContain("meta");
+  it("does not report a reader, or an player_one_meta write as a bare meta write", () => {
+    expect(detect('db.prepare("SELECT value FROM player_one_meta WHERE key = ?")')).toEqual([]);
+    expect(detect('db.prepare("INSERT INTO player_one_meta (key, value) VALUES (?, ?)")')).not.toContain("meta");
   });
 });
 
@@ -176,7 +176,7 @@ describe("the scan over a retired root", () => {
     fs.mkdirSync(path.join(fixture, "emptied", "husk"), { recursive: true });
     fs.writeFileSync(
       path.join(fixture, "present", "nested", "fabricated-migration.ts"),
-      'db.prepare("INSERT INTO easy_meta (key, value) VALUES (?, ?)").run("fixture_v1", "1");\n',
+      'db.prepare("INSERT INTO player_one_meta (key, value) VALUES (?, ?)").run("fixture_v1", "1");\n',
       "utf8",
     );
   });
@@ -187,7 +187,7 @@ describe("the scan over a retired root", () => {
 
   it("still reports an offender that is present", () => {
     expect([...scanTree(fixture, { live: [], retired: ["present"] })]).toEqual([
-      ["present/nested/fabricated-migration.ts", ["easy_meta"]],
+      ["present/nested/fabricated-migration.ts", ["player_one_meta"]],
     ]);
   });
 
@@ -206,10 +206,10 @@ describe("the scan over a retired root", () => {
 describe("only the migrations runner writes a migration marker", () => {
   const writers = scanTree();
 
-  it("recognizes the runner itself as the one permitted easy_meta writer", () => {
+  it("recognizes the runner itself as the one permitted player_one_meta writer", () => {
     // If this fails the runner has stopped writing markers, and every other
     // assertion in this file has quietly become vacuous.
-    expect(writers.get(RUNNER)).toContain("easy_meta");
+    expect(writers.get(RUNNER)).toContain("player_one_meta");
   });
 
   it("finds no marker writer outside the runner and the allowlist", () => {

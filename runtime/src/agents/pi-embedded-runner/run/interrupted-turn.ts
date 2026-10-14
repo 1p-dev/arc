@@ -11,13 +11,13 @@
  * message is dangling, append an assistant-role closer: role ordering is
  * restored and the model is told the message may not have been acted on.
  *
- * Forwarded system entries (user-role with `openclawSystem` metadata) are not
+ * Forwarded system entries (user-role with `playerOneSystem` metadata) are not
  * dangling turns -- they are designed to reach the model in transcript order,
  * and the wire turn validators (validateAnthropicTurns/validateGeminiTurns)
  * merge any consecutive user-role messages per provider.
  *
  * Neither are user messages appended without starting a run (user-role with
- * `openclawAppendedWithoutRun`): no run ever took them as input, so no run can
+ * `playerOneAppendedWithoutRun`): no run ever took them as input, so no run can
  * have died owing them a reply. The streaming voice recorder produces a run of
  * them before every dictated turn -- see `sessions/appended-without-run.ts`.
  */
@@ -52,7 +52,7 @@ export function closeInterruptedTurnIfNeeded(sessionManager: InterruptedTurnSess
   let cursor = sessionManager.getLeafEntry();
   while (cursor?.type === "message" && cursor.message.role === "user") {
     const message = cursor.message as unknown as Record<string, unknown>;
-    const systemMeta = normalizeSystemEntryMeta(message.openclawSystem);
+    const systemMeta = normalizeSystemEntryMeta(message.playerOneSystem);
     if (!systemMeta && !isAppendedWithoutRunMessage(message)) {
       hasDanglingUserTurn = true;
       break;

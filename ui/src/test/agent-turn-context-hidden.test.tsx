@@ -41,12 +41,12 @@ function contextEntry(seq: number) {
     role: "user",
     content: `[system] ${CONTEXT}`,
     provenance: { kind: "internal_system" },
-    openclawSystem: {
+    playerOneSystem: {
       type: "agent-turn-context",
       severity: "info",
       forwardToModel: true,
     },
-    __openclaw: { seq },
+    __playerOne: { seq },
   };
 }
 
@@ -70,13 +70,13 @@ describe("the hidden trailing-context entry", () => {
         {
           role: "user",
           content: "Is the rollout done?",
-          __openclaw: { seq: 1 },
+          __playerOne: { seq: 1 },
         },
         contextEntry(2),
         {
           role: "assistant",
           content: [{ type: "text", text: "Yes." }],
-          __openclaw: { seq: 3 },
+          __playerOne: { seq: 3 },
         },
       ]),
     );
@@ -130,7 +130,7 @@ describe("a trailing-context copy written in the middle of a reply", () => {
 
   function speakBackTurn() {
     return mapRawChatMessages([
-      { role: "user", content: "Can you hear me?", __openclaw: { seq: 1 } },
+      { role: "user", content: "Can you hear me?", __playerOne: { seq: 1 } },
       contextEntry(2),
       {
         role: "assistant",
@@ -142,7 +142,7 @@ describe("a trailing-context copy written in the middle of a reply", () => {
             arguments: { text: SPOKEN },
           },
         ],
-        __openclaw: { seq: 3 },
+        __playerOne: { seq: 3 },
       },
       {
         role: "toolResult",
@@ -150,13 +150,13 @@ describe("a trailing-context copy written in the middle of a reply", () => {
         toolName: "audio_say",
         content: [{ type: "text", text: JSON.stringify({ audioTag: AUDIO_TAG }) }],
         isError: false,
-        __openclaw: { seq: 4 },
+        __playerOne: { seq: 4 },
       },
       contextEntry(5),
       {
         role: "assistant",
         content: [{ type: "text", text: SPOKEN }],
-        __openclaw: { seq: 6 },
+        __playerOne: { seq: 6 },
       },
     ]);
   }

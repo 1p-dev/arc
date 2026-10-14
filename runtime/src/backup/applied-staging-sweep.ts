@@ -66,7 +66,7 @@ interface SweepSlot {
   running: boolean;
 }
 
-const SLOT = Symbol.for("easy.backup.applied-staging-sweep");
+const SLOT = Symbol.for("player-one.backup.applied-staging-sweep");
 
 function slot(): SweepSlot {
   return resolveGlobalSingleton<SweepSlot>(SLOT, () => ({ timer: null, running: false }));

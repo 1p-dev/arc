@@ -2,7 +2,7 @@
 name: onboarding-culture-connection
 parent: onboarding-core
 description: "Connection and Culture done with the practitioner's playbook: dose-not-presence buddy frequency, bridging-tie engineering, and pull-not-push network entry — the levers that actually retain."
-metadata: {"easy": {"emoji": "🫂", "always": false}}
+metadata: {"player-one": {"emoji": "🫂", "always": false}}
 disable-model-invocation: true
 ---
 

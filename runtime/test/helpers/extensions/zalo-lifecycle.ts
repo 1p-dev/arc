@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 import type { ResolvedZaloAccount } from "../../../extensions/zalo/src/accounts.js";
 import { clearZaloWebhookSecurityStateForTest, monitorZaloProvider } from "../../../extensions/zalo/src/monitor.js";
-import type { EasyConfig } from "../../../extensions/zalo/src/runtime-api.js";
+import type { PlayerOneConfig } from "../../../extensions/zalo/src/runtime-api.js";
 import { normalizeSecretInputString } from "../../../extensions/zalo/src/secret-input.js";
 import { createEmptyPluginRegistry } from "../../../src/plugins/registry.js";
 import { setActivePluginRegistry } from "../../../src/plugins/runtime.js";
@@ -63,7 +63,7 @@ export function createLifecycleConfig(params: {
   allowFrom?: string[];
   webhookUrl?: string;
   webhookSecret?: string;
-}): EasyConfig {
+}): PlayerOneConfig {
   const webhookUrl = params.webhookUrl ?? "https://example.com/hooks/zalo";
   const webhookSecret = params.webhookSecret ?? "supersecret";
   return {
@@ -81,7 +81,7 @@ export function createLifecycleConfig(params: {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 export function createLifecycleAccount(params: {
@@ -151,7 +151,7 @@ export async function postWebhookUpdate(params: {
 
 export async function startWebhookLifecycleMonitor(params: {
   account: ResolvedZaloAccount;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   token?: string;
   webhookUrl?: string;
   webhookSecret?: string;

@@ -1,14 +1,14 @@
-import { PRODUCT_FAVICON_SVG, PRODUCT_ICON_SVG } from "@/lib/easy-mark";
+import { PRODUCT_FAVICON_SVG, PRODUCT_ICON_SVG } from "@/lib/player-one-mark";
 
 /** Site names that mean the operator never named the site (runtime/src/branding/defaults.ts). */
-const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", "Easy", "Player One"]);
+const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", "Player One", "Player One"]);
 
 /* The light theme's primary and its foreground (--primary and
  * --primary-foreground in index.css, planning/ui-shell ruling 7). Written as
  * hexes because the icon is a standalone SVG and PNG, outside the page's CSS. */
 const BG = "#262523";
 const FG = "#FCFCFA";
-const DEFAULT_NAME = "Easy";
+const DEFAULT_NAME = "Player One";
 const DEFAULT_DESCRIPTION = "AI agent orchestration platform";
 
 /** Generate an SVG app icon with a single letter on a near-black rounded-rect. */
@@ -207,7 +207,7 @@ export async function updateAppIcons(
     const meta = document.querySelector<HTMLMetaElement>(
       'meta[name="apple-mobile-web-app-title"]',
     );
-    if (meta) meta.content = siteName || "Easy";
+    if (meta) meta.content = siteName || "Player One";
 
     const ogImage = useHostedLogo
       ? assetUrl("og.svg")

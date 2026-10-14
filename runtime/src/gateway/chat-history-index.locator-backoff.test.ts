@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   locatorCatchupDelayMs,
   prioritizeSessionLocator,
@@ -28,9 +28,9 @@ let originalStateDir: string | undefined;
 
 beforeEach(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "locator-backoff-"));
-  originalStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = tempDir;
-  setEasyDbPathForTests(path.join(tempDir, "easy.db"));
+  originalStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = tempDir;
+  setPlayerOneDbPathForTests(path.join(tempDir, "1p.db"));
   resetSessionLocatorCatchupRuntimeForTests();
   resetCompactionReportsStoreForTest();
 });
@@ -40,12 +40,12 @@ afterEach(() => {
   vi.useRealTimers();
   resetSessionLocatorCatchupRuntimeForTests();
   resetCompactionReportsStoreForTest();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   if (originalStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = originalStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = originalStateDir;
   }
   fs.rmSync(tempDir, { recursive: true, force: true });
 });

@@ -7,7 +7,7 @@ import { resolveBrowserControlAuth } from "../browser/control-auth.js";
 import { hasPotentialConfiguredChannels } from "../channels/config-presence.js";
 import type { listChannelPlugins } from "../channels/plugins/index.js";
 import { formatCliCommand } from "../cli/command-format.js";
-import type { ConfigFileSnapshot, EasyConfig } from "../config/config.js";
+import type { ConfigFileSnapshot, PlayerOneConfig } from "../config/config.js";
 import {
   isControlUiTrustToggleDisabled,
   resolveControlUiAllowInsecureAuth,
@@ -66,8 +66,8 @@ export type SecurityAuditReport = {
 };
 
 export type SecurityAuditOptions = {
-  config: EasyConfig;
-  sourceConfig?: EasyConfig;
+  config: PlayerOneConfig;
+  sourceConfig?: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   deep?: boolean;
@@ -96,8 +96,8 @@ export type SecurityAuditOptions = {
 };
 
 type AuditExecutionContext = {
-  cfg: EasyConfig;
-  sourceConfig: EasyConfig;
+  cfg: PlayerOneConfig;
+  sourceConfig: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   platform: NodeJS.Platform;
   includeFilesystem: boolean;
@@ -194,7 +194,7 @@ function hasNonEmptyString(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function isFeishuDocToolEnabled(cfg: EasyConfig): boolean {
+function isFeishuDocToolEnabled(cfg: PlayerOneConfig): boolean {
   const channels = asRecord(cfg.channels);
   const feishu = asRecord(channels?.feishu);
   if (!feishu || feishu.enabled === false) {
@@ -262,7 +262,7 @@ async function collectFilesystemFindings(params: {
         checkId: "fs.state_dir.perms_world_writable",
         severity: "critical",
         title: "State dir is world-writable",
-        detail: `${formatPermissionDetail(params.stateDir, stateDirPerms)}; other users can write into your Easy state.`,
+        detail: `${formatPermissionDetail(params.stateDir, stateDirPerms)}; other users can write into your Player One state.`,
         remediation: formatPermissionRemediation({
           targetPath: params.stateDir,
           perms: stateDirPerms,
@@ -276,7 +276,7 @@ async function collectFilesystemFindings(params: {
         checkId: "fs.state_dir.perms_group_writable",
         severity: "warn",
         title: "State dir is group-writable",
-        detail: `${formatPermissionDetail(params.stateDir, stateDirPerms)}; group users can write into your Easy state.`,
+        detail: `${formatPermissionDetail(params.stateDir, stateDirPerms)}; group users can write into your Player One state.`,
         remediation: formatPermissionRemediation({
           targetPath: params.stateDir,
           perms: stateDirPerms,
@@ -366,8 +366,8 @@ async function collectFilesystemFindings(params: {
 }
 
 function collectGatewayConfigFindings(
-  cfg: EasyConfig,
-  sourceConfig: EasyConfig,
+  cfg: PlayerOneConfig,
+  sourceConfig: PlayerOneConfig,
   env: NodeJS.ProcessEnv,
 ): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
@@ -388,8 +388,8 @@ function collectGatewayConfigFindings(
   const trustedProxies = Array.isArray(cfg.gateway?.trustedProxies) ? cfg.gateway.trustedProxies : [];
   const hasToken = typeof auth.token === "string" && auth.token.trim().length > 0;
   const hasPassword = typeof auth.password === "string" && auth.password.trim().length > 0;
-  const envTokenConfigured = hasNonEmptyString(env.EASY_GATEWAY_TOKEN);
-  const envPasswordConfigured = hasNonEmptyString(env.EASY_GATEWAY_PASSWORD);
+  const envTokenConfigured = hasNonEmptyString(env.PLAYER_ONE_GATEWAY_TOKEN);
+  const envPasswordConfigured = hasNonEmptyString(env.PLAYER_ONE_GATEWAY_PASSWORD);
   const tokenConfiguredFromConfig = hasConfiguredSecretInput(
     sourceConfig.gateway?.auth?.token,
     sourceConfig.secrets?.defaults,
@@ -764,7 +764,7 @@ function isStrictLoopbackTrustedProxyEntry(entry: string): boolean {
   return false;
 }
 
-function collectBrowserControlFindings(cfg: EasyConfig, env: NodeJS.ProcessEnv): SecurityAuditFinding[] {
+function collectBrowserControlFindings(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
 
   let resolved: ReturnType<typeof resolveBrowserConfig>;
@@ -776,7 +776,7 @@ function collectBrowserControlFindings(cfg: EasyConfig, env: NodeJS.ProcessEnv):
       severity: "warn",
       title: "Browser control config looks invalid",
       detail: String(err),
-      remediation: `Fix browser.cdpUrl in ${resolveConfigPath()} and re-run "${formatCliCommand("openclaw security audit --deep")}".`,
+      remediation: `Fix browser.cdpUrl in ${resolveConfigPath()} and re-run "${formatCliCommand("1p security audit --deep")}".`,
     });
     return findings;
   }
@@ -789,7 +789,7 @@ function collectBrowserControlFindings(cfg: EasyConfig, env: NodeJS.ProcessEnv):
   const explicitAuthMode = cfg.gateway?.auth?.mode;
   const tokenConfigured =
     Boolean(browserAuth.token) ||
-    hasNonEmptyString(env.EASY_GATEWAY_TOKEN) ||
+    hasNonEmptyString(env.PLAYER_ONE_GATEWAY_TOKEN) ||
     hasConfiguredSecretInput(cfg.gateway?.auth?.token, cfg.secrets?.defaults);
   const passwordCanWin =
     explicitAuthMode === "password" ||
@@ -800,7 +800,7 @@ function collectBrowserControlFindings(cfg: EasyConfig, env: NodeJS.ProcessEnv):
   const passwordConfigured =
     Boolean(browserAuth.password) ||
     (passwordCanWin &&
-      (hasNonEmptyString(env.EASY_GATEWAY_PASSWORD) ||
+      (hasNonEmptyString(env.PLAYER_ONE_GATEWAY_PASSWORD) ||
         hasConfiguredSecretInput(cfg.gateway?.auth?.password, cfg.secrets?.defaults)));
   if (!tokenConfigured && !passwordConfigured) {
     findings.push({
@@ -853,7 +853,7 @@ function collectBrowserControlFindings(cfg: EasyConfig, env: NodeJS.ProcessEnv):
   return findings;
 }
 
-function collectLoggingFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+function collectLoggingFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const redact = cfg.logging?.redactSensitive;
   if (redact !== "off") {
     return [];
@@ -869,7 +869,7 @@ function collectLoggingFindings(cfg: EasyConfig): SecurityAuditFinding[] {
   ];
 }
 
-function collectElevatedFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+function collectElevatedFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const enabled = cfg.tools?.elevated?.enabled;
   const allowFrom = cfg.tools?.elevated?.allowFrom ?? {};
@@ -904,7 +904,7 @@ function collectElevatedFindings(cfg: EasyConfig): SecurityAuditFinding[] {
   return findings;
 }
 
-function collectExecRuntimeFindings(cfg: EasyConfig): SecurityAuditFinding[] {
+function collectExecRuntimeFindings(cfg: PlayerOneConfig): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
   const globalExecHost = cfg.tools?.exec?.host;
   const globalStrictInlineEval = cfg.tools?.exec?.strictInlineEval === true;
@@ -1195,7 +1195,7 @@ function collectExecRuntimeFindings(cfg: EasyConfig): SecurityAuditFinding[] {
   return findings;
 }
 
-function collectOpenExecSurfacePaths(cfg: EasyConfig): string[] {
+function collectOpenExecSurfacePaths(cfg: PlayerOneConfig): string[] {
   const channels = asRecord(cfg.channels);
   if (!channels) {
     return [];
@@ -1263,7 +1263,7 @@ function collectInterpreterAllowlistHits(params: {
 }
 
 async function maybeProbeGateway(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   timeoutMs: number;
   probe: ProbeGatewayFn;
@@ -1474,7 +1474,7 @@ export async function runSecurityAudit(opts: SecurityAuditOptions): Promise<Secu
       severity: "warn",
       title: "Gateway probe failed (deep)",
       detail: deep.gateway.error ?? "gateway unreachable",
-      remediation: `Run "${formatCliCommand("openclaw status --all")}" to debug connectivity/auth, then re-run "${formatCliCommand("openclaw security audit --deep")}".`,
+      remediation: `Run "${formatCliCommand("1p status --all")}" to debug connectivity/auth, then re-run "${formatCliCommand("1p security audit --deep")}".`,
     });
   }
   if (deepProbeResult?.authWarning) {
@@ -1483,7 +1483,7 @@ export async function runSecurityAudit(opts: SecurityAuditOptions): Promise<Secu
       severity: "warn",
       title: "Gateway probe auth SecretRef is unavailable",
       detail: deepProbeResult.authWarning,
-      remediation: `Set EASY_GATEWAY_TOKEN/EASY_GATEWAY_PASSWORD in this shell or resolve the external secret provider, then re-run "${formatCliCommand("openclaw security audit --deep")}".`,
+      remediation: `Set PLAYER_ONE_GATEWAY_TOKEN/PLAYER_ONE_GATEWAY_PASSWORD in this shell or resolve the external secret provider, then re-run "${formatCliCommand("1p security audit --deep")}".`,
     });
   }
 

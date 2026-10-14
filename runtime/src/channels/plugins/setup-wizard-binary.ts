@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { detectBinary as defaultDetectBinary } from "../../plugins/setup-binary.js";
 import type { ChannelSetupWizard, ChannelSetupWizardStatus, ChannelSetupWizardTextInput } from "./setup-wizard.js";
 
@@ -14,8 +14,8 @@ export function createDetectedBinaryStatus(params: {
   unconfiguredHint: string;
   configuredScore: number;
   unconfiguredScore: number;
-  resolveConfigured: (params: { cfg: EasyConfig }) => boolean | Promise<boolean>;
-  resolveBinaryPath: (params: { cfg: EasyConfig }) => string;
+  resolveConfigured: (params: { cfg: PlayerOneConfig }) => boolean | Promise<boolean>;
+  resolveBinaryPath: (params: { cfg: PlayerOneConfig }) => string;
   detectBinary?: (path: string) => Promise<boolean>;
 }): ChannelSetupWizardStatus {
   const detectBinary = params.detectBinary ?? defaultDetectBinary;

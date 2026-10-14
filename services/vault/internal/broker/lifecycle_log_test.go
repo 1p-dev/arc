@@ -19,7 +19,7 @@ import (
 // TestSessionLifecycleReachesTheLog opens a session and releases it over the
 // data socket, and pins the two records the broker writes for it. Before this,
 // the broker wrote nothing at all and a session's open and close could not be
-// read on the host (`journalctl -u easy-vault` was empty across three mediated
+// read on the host (`journalctl -u player-one-vault` was empty across three mediated
 // commands). The exact keys are the contract a host census greps.
 func TestSessionLifecycleReachesTheLog(t *testing.T) {
 	clock := &steppedClock{at: time.UnixMilli(1_757_000_000_000).UTC()}
@@ -134,14 +134,14 @@ func lifecycleRegistration(now time.Time) contract.BrokerSessionRegistration {
 			ItemVersion: 1, PolicyEpoch: 1, BindingRevision: 1,
 			PrincipalID: "agent-lifecycle", RuntimeIdentity: "uid:22001",
 			AgentID: "agent-lifecycle", ProjectID: "project-lifecycle",
-			Consumer: "easy-request", Purpose: "lifecycle log test",
+			Consumer: "player-one-request", Purpose: "lifecycle log test",
 			CreatedAt: created, LastUsedAt: created,
 			IdleExpiresAt: created + 60_000, ExpiresAt: created + 120_000,
 		},
 		Binding: contract.UseBinding{
 			ID: "binding-lifecycle", ItemID: "item-lifecycle", CreatedItemVersion: 1,
 			PolicyEpoch: 1, Revision: 1, PrincipalType: "agent", PrincipalID: "agent-lifecycle",
-			ProjectID: "project-lifecycle", Consumer: "easy-request", Purpose: "lifecycle log test",
+			ProjectID: "project-lifecycle", Consumer: "player-one-request", Purpose: "lifecycle log test",
 			Policy: contract.HTTPPolicy{
 				Protocol: "http", Transport: "structured", Scheme: "https", Host: "api.example.com", Port: 443,
 				Methods: []string{"GET"}, PathPrefixes: []string{"/v1/"},

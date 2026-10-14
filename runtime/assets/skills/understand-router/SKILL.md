@@ -4,7 +4,7 @@ description: "Router for reading, analysing, extracting, summarising, transcribi
 tier: core
 tags: [router, understand, analyse, read, extract, summarise, ocr, document, image, audio, webpage, dataset]
 metadata:
-  easy:
+  player-one:
     emoji: "🔎"
 disable-model-invocation: true
 ---

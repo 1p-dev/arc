@@ -1,22 +1,22 @@
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId, normalizeOptionalAccountId } from "easy/plugin-sdk/account-id";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId, normalizeOptionalAccountId } from "player-one/plugin-sdk/account-id";
 import {
   listCombinedAccountIds,
   listConfiguredAccountIds,
   resolveListedDefaultAccountId,
   resolveNormalizedAccountEntry,
-} from "easy/plugin-sdk/account-resolution";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/account-resolution";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { listMatrixEnvAccountIds } from "./env-vars.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-export function resolveMatrixChannelConfig(cfg: EasyConfig): Record<string, unknown> | null {
+export function resolveMatrixChannelConfig(cfg: PlayerOneConfig): Record<string, unknown> | null {
   return isRecord(cfg.channels?.matrix) ? cfg.channels.matrix : null;
 }
 
-export function findMatrixAccountEntry(cfg: EasyConfig, accountId: string): Record<string, unknown> | null {
+export function findMatrixAccountEntry(cfg: PlayerOneConfig, accountId: string): Record<string, unknown> | null {
   const channel = resolveMatrixChannelConfig(cfg);
   if (!channel) {
     return null;
@@ -30,7 +30,7 @@ export function findMatrixAccountEntry(cfg: EasyConfig, accountId: string): Reco
   return isRecord(entry) ? entry : null;
 }
 
-export function resolveConfiguredMatrixAccountIds(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): string[] {
+export function resolveConfiguredMatrixAccountIds(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): string[] {
   const channel = resolveMatrixChannelConfig(cfg);
   return listCombinedAccountIds({
     configuredAccountIds: listConfiguredAccountIds({
@@ -42,7 +42,7 @@ export function resolveConfiguredMatrixAccountIds(cfg: EasyConfig, env: NodeJS.P
   });
 }
 
-export function resolveMatrixDefaultOrOnlyAccountId(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): string {
+export function resolveMatrixDefaultOrOnlyAccountId(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): string {
   const channel = resolveMatrixChannelConfig(cfg);
   if (!channel) {
     return DEFAULT_ACCOUNT_ID;
@@ -59,7 +59,7 @@ export function resolveMatrixDefaultOrOnlyAccountId(cfg: EasyConfig, env: NodeJS
   });
 }
 
-export function requiresExplicitMatrixDefaultAccount(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): boolean {
+export function requiresExplicitMatrixDefaultAccount(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): boolean {
   const channel = resolveMatrixChannelConfig(cfg);
   if (!channel) {
     return false;

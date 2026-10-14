@@ -7,9 +7,9 @@ import {
 } from "./provider-attribution.js";
 
 describe("provider attribution", () => {
-  it("resolves the canonical Easy product and runtime version", () => {
+  it("resolves the canonical Player One product and runtime version", () => {
     const identity = resolveProviderAttributionIdentity({
-      EASY_VERSION: "2026.3.99",
+      PLAYER_ONE_VERSION: "2026.3.99",
     });
 
     expect(identity).toEqual({
@@ -20,7 +20,7 @@ describe("provider attribution", () => {
 
   it("returns a documented OpenRouter attribution policy", () => {
     const policy = resolveProviderAttributionPolicy("openrouter", {
-      EASY_VERSION: "2026.3.22",
+      PLAYER_ONE_VERSION: "2026.3.22",
     });
 
     expect(policy).toEqual({
@@ -43,7 +43,7 @@ describe("provider attribution", () => {
   it("normalizes aliases when resolving provider headers", () => {
     expect(
       resolveProviderAttributionHeaders("OpenRouter", {
-        EASY_VERSION: "2026.3.22",
+        PLAYER_ONE_VERSION: "2026.3.22",
       }),
     ).toEqual({
       "HTTP-Referer": "https://openclaw.ai",
@@ -53,7 +53,7 @@ describe("provider attribution", () => {
   });
 
   it("returns a hidden-spec OpenAI attribution policy", () => {
-    expect(resolveProviderAttributionPolicy("openai", { EASY_VERSION: "2026.3.22" })).toEqual({
+    expect(resolveProviderAttributionPolicy("openai", { PLAYER_ONE_VERSION: "2026.3.22" })).toEqual({
       provider: "openai",
       enabledByDefault: true,
       verification: "vendor-hidden-api-spec",
@@ -67,14 +67,14 @@ describe("provider attribution", () => {
         "User-Agent": "openclaw/2026.3.22",
       },
     });
-    expect(resolveProviderAttributionHeaders("openai", { EASY_VERSION: "2026.3.22" })).toEqual({
+    expect(resolveProviderAttributionHeaders("openai", { PLAYER_ONE_VERSION: "2026.3.22" })).toEqual({
       originator: "openclaw",
       "User-Agent": "openclaw/2026.3.22",
     });
   });
 
   it("returns a hidden-spec OpenAI Codex attribution policy", () => {
-    expect(resolveProviderAttributionPolicy("openai-codex", { EASY_VERSION: "2026.3.22" })).toEqual({
+    expect(resolveProviderAttributionPolicy("openai-codex", { PLAYER_ONE_VERSION: "2026.3.22" })).toEqual({
       provider: "openai-codex",
       enabledByDefault: true,
       verification: "vendor-hidden-api-spec",
@@ -92,7 +92,7 @@ describe("provider attribution", () => {
 
   it("lists the current attribution support matrix", () => {
     expect(
-      listProviderAttributionPolicies({ EASY_VERSION: "2026.3.22" }).map((policy) => [
+      listProviderAttributionPolicies({ PLAYER_ONE_VERSION: "2026.3.22" }).map((policy) => [
         policy.provider,
         policy.enabledByDefault,
         policy.verification,

@@ -7,11 +7,11 @@ import {
   syncSources,
   type ContextSource,
 } from "../../context-sources/service.js";
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import {
-  listProjects as listEasyProjects,
+  listProjects as listPlayerOneProjects,
   listProjectsForEntity,
-  type Project as EasyProject,
+  type Project as PlayerOneProject,
 } from "../../projects/store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
@@ -485,7 +485,7 @@ function memoryDisplayName(memory: MemorySystemRow): string {
   return memory.title?.trim() || memory.slug;
 }
 
-function safeEasyProjectsFor(entityType: "memory" | "workspace", entityId: string): EasyProject[] {
+function safePlayerOneProjectsFor(entityType: "memory" | "workspace", entityId: string): PlayerOneProject[] {
   try {
     return listProjectsForEntity(entityType, entityId);
   } catch {
@@ -524,7 +524,7 @@ export class FoldRuntimeService {
     const candidates = new Map<string, Candidate>();
     const sources = listSources();
     const sourcesByProject = new Map<string, ContextSource[]>();
-    // Which credential each saved source resolved to, so the Easy-project pass
+    // Which credential each saved source resolved to, so the Player One-project pass
     // below can find that source's candidate without resolving its client a
     // second time (a vault read per source on a large install).
     const credentialKeyBySource = new Map<string, string>();
@@ -652,7 +652,7 @@ export class FoldRuntimeService {
         slug: memory.slug,
         name: memoryDisplayName(memory),
       });
-      for (const project of safeEasyProjectsFor("memory", memory.slug)) {
+      for (const project of safePlayerOneProjectsFor("memory", memory.slug)) {
         candidate.associations.projects.set(project.id, {
           id: project.id,
           name: project.name,
@@ -675,7 +675,7 @@ export class FoldRuntimeService {
         id: workspace.id,
         name: workspace.name?.trim() || workspace.slug?.trim() || workspace.id,
       });
-      for (const project of safeEasyProjectsFor("workspace", workspace.id)) {
+      for (const project of safePlayerOneProjectsFor("workspace", workspace.id)) {
         candidate.associations.projects.set(project.id, {
           id: project.id,
           name: project.name,
@@ -683,22 +683,22 @@ export class FoldRuntimeService {
       }
     }
 
-    let easyProjects: EasyProject[] = [];
+    let playerOneProjects: PlayerOneProject[] = [];
     try {
-      easyProjects = listEasyProjects();
+      playerOneProjects = listPlayerOneProjects();
     } catch {
-      easyProjects = [];
+      playerOneProjects = [];
     }
-    for (const easyProject of easyProjects) {
+    for (const playerOneProject of playerOneProjects) {
       let sourceIds: string[] = [];
       try {
         const { getProjectSourceIds } = await import("../../context-sources/service.js");
         // search-scope-allow: the Fold RUNTIME inventory, labelling each Fold
-        // endpoint/project pair with the Easy projects that reference it. It is
+        // endpoint/project pair with the Player One projects that reference it. It is
         // an operator-facing display of what exists, not a set anything
         // searches, and it is built once for the whole install rather than per
         // caller -- there is no caller here to own anything.
-        sourceIds = getProjectSourceIds(easyProject.id);
+        sourceIds = getProjectSourceIds(playerOneProject.id);
       } catch {
         sourceIds = [];
       }
@@ -715,9 +715,9 @@ export class FoldRuntimeService {
         const candidate = candidates.get(
           candidateKey(sourceEndpoint(source), projectRef, credentialKeyBySource.get(source.id) ?? "none"),
         );
-        candidate?.associations.projects.set(easyProject.id, {
-          id: easyProject.id,
-          name: easyProject.name,
+        candidate?.associations.projects.set(playerOneProject.id, {
+          id: playerOneProject.id,
+          name: playerOneProject.name,
         });
       }
     }
@@ -1193,7 +1193,7 @@ export class FoldRuntimeService {
 /**
  * One runtime service per process, not one per module scope.
  *
- * Plugin code reaches this module through `easy/plugin-sdk/easy-fold`,
+ * Plugin code reaches this module through `player-one/plugin-sdk/player-one-fold`,
  * which the plugin loader evaluates in its own graph, while the runtime's own
  * callers import it directly. The service holds the per-endpoint Fold clients
  * it has built and the candidate resolution behind them, so two of it would
@@ -1202,7 +1202,7 @@ export class FoldRuntimeService {
  * container with a fifth of a CPU would apply to each set separately.
  */
 const state = resolveGlobalSingleton<{ service: FoldRuntimeService | null }>(
-  Symbol.for("easy.knowledge.fold-runtime.service"),
+  Symbol.for("player-one.knowledge.fold-runtime.service"),
   () => ({ service: null }),
 );
 

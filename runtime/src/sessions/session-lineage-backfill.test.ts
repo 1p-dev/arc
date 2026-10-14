@@ -86,13 +86,13 @@ function storePath(): string {
 }
 
 beforeEach(() => {
-  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-lineage-backfill-"));
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-lineage-backfill-"));
   stateDir = path.join(tempRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
-  setChatCatalogDbPathForTests(path.join(stateDir, "easy.db"));
+  setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
   clearConfigCache();
 });
 
@@ -102,9 +102,9 @@ afterEach(() => {
   closeChatCatalogDbForTests();
   setChatCatalogDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   clearConfigCache();
   fs.rmSync(tempRoot, { recursive: true, force: true });
@@ -646,7 +646,7 @@ describe("every namespace of the shared store", () => {
 
   it("the v1 marker of 0.3.238 does not stop the v2 sweep", async () => {
     getChatCatalogDb()
-      .prepare(`INSERT INTO easy_meta (key, value) VALUES (?, ?)`)
+      .prepare(`INSERT INTO player_one_meta (key, value) VALUES (?, ?)`)
       .run("session_lineage_backfill:done", "2026-09-15T14:59:39.304Z");
     seed({ [LEAD_KEY]: entry() });
     expect(isLineageBackfillDone()).toBe(false);

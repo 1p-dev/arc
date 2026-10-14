@@ -1,7 +1,7 @@
 ---
 name: realty-core
 description: "The always-applies real-estate operating method — the gates, invariants, and order behind every listing, comp, offer, and transaction, plus the router to the craft's branches."
-metadata: {"easy": {"emoji": "🏠", "always": false}}
+metadata: {"player-one": {"emoji": "🏠", "always": false}}
 disable-model-invocation: true
 ---
 

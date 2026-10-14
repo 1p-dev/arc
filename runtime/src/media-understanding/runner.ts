@@ -5,7 +5,7 @@ import path from "node:path";
 import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
 import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "../agents/model-catalog.js";
 import type { MsgContext } from "../auto-reply/templating.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
@@ -57,7 +57,7 @@ export type RunCapabilityResult = {
 
 export function buildProviderRegistry(
   overrides?: Record<string, MediaUnderstandingProvider>,
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
 ): ProviderRegistry {
   return buildMediaUnderstandingRegistry(overrides, cfg);
 }
@@ -66,7 +66,7 @@ export function normalizeMediaAttachments(ctx: MsgContext): MediaAttachment[] {
   return normalizeAttachments(ctx);
 }
 
-export function resolveMediaAttachmentLocalRoots(params: { cfg: EasyConfig; ctx: MsgContext }): readonly string[] {
+export function resolveMediaAttachmentLocalRoots(params: { cfg: PlayerOneConfig; ctx: MsgContext }): readonly string[] {
   return mergeInboundPathRoots(
     getDefaultMediaLocalRoots(),
     resolveIMessageAttachmentRoots({
@@ -312,7 +312,7 @@ async function resolveGeminiCliEntry(
 }
 
 async function resolveKeyEntry(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir?: string;
   providerRegistry: ProviderRegistry;
   capability: MediaUnderstandingCapability;
@@ -396,7 +396,7 @@ async function resolveKeyEntry(params: {
   return null;
 }
 
-function resolveImageModelFromAgentDefaults(cfg: EasyConfig): MediaUnderstandingModelConfig[] {
+function resolveImageModelFromAgentDefaults(cfg: PlayerOneConfig): MediaUnderstandingModelConfig[] {
   const refs: string[] = [];
   const primary = resolveAgentModelPrimaryValue(cfg.agents?.defaults?.imageModel);
   if (primary?.trim()) {
@@ -426,7 +426,7 @@ function resolveImageModelFromAgentDefaults(cfg: EasyConfig): MediaUnderstanding
 }
 
 async function resolveAutoEntries(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir?: string;
   providerRegistry: ProviderRegistry;
   capability: MediaUnderstandingCapability;
@@ -438,7 +438,7 @@ async function resolveAutoEntries(params: {
   const imageModelEntries = params.capability === "image" ? resolveImageModelFromAgentDefaults(params.cfg) : [];
   if (params.capability === "audio") {
     // Nothing configured: a local transcriber first, as before, then the same
-    // order a web-chat recording uses -- Easy Provider when the platform
+    // order a web-chat recording uses -- Player One Provider when the platform
     // supplies it, then the operator's providers in their order -- ahead of
     // the chat model's own provider (recording-transcriber.ts).
     const localAudio = await resolveLocalAudioEntry();
@@ -481,7 +481,7 @@ async function resolveAutoEntries(params: {
 }
 
 export async function resolveAutoImageModel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir?: string;
   activeModel?: ActiveMediaModel;
 }): Promise<ActiveMediaModel | null> {
@@ -522,7 +522,7 @@ export async function resolveAutoImageModel(params: {
 }
 
 async function resolveActiveModelEntry(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir?: string;
   providerRegistry: ProviderRegistry;
   capability: MediaUnderstandingCapability;
@@ -566,7 +566,7 @@ async function resolveActiveModelEntry(params: {
 
 async function runAttachmentEntries(params: {
   capability: MediaUnderstandingCapability;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   ctx: MsgContext;
   attachmentIndex: number;
   agentDir?: string;
@@ -651,7 +651,7 @@ async function runAttachmentEntries(params: {
 
 export async function runCapability(params: {
   capability: MediaUnderstandingCapability;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   ctx: MsgContext;
   attachments: MediaAttachmentCache;
   media: MediaAttachment[];

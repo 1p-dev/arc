@@ -2,7 +2,7 @@
 name: ttv-metrics
 parent: ttv-core
 description: "Measure onboarding the way it actually fails — time-to-first-value, activation, completion, a 0-100 health score for the first 60-90 days, and the leading risk signals that move before the project tracker turns red."
-metadata: {"easy": {"emoji": "📊", "always": false}}
+metadata: {"player-one": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -77,7 +77,7 @@ describe("installPluginFromClawHub", () => {
     installPluginFromArchiveMock.mockResolvedValue({
       ok: true,
       pluginId: "demo",
-      targetDir: "/tmp/openclaw/plugins/demo",
+      targetDir: "/tmp/player-one/plugins/demo",
       version: "2026.3.22",
     });
   });
@@ -136,7 +136,7 @@ describe("installPluginFromClawHub", () => {
     await expect(installPluginFromClawHub({ spec: "clawhub:demo" })).resolves.toMatchObject({
       ok: false,
       code: CLAWHUB_INSTALL_ERROR_CODE.INCOMPATIBLE_PLUGIN_API,
-      error: 'Plugin "demo" requires plugin API >=2026.3.22, but this Easy runtime exposes 2026.3.21.',
+      error: 'Plugin "demo" requires plugin API >=2026.3.22, but this Player One runtime exposes 2026.3.21.',
     });
   });
 
@@ -156,7 +156,7 @@ describe("installPluginFromClawHub", () => {
     await expect(installPluginFromClawHub({ spec: "clawhub:calendar" })).resolves.toMatchObject({
       ok: false,
       code: CLAWHUB_INSTALL_ERROR_CODE.SKILL_PACKAGE,
-      error: '"calendar" is a skill. Use "openclaw skills install calendar" instead.',
+      error: '"calendar" is a skill. Use "1p skills install calendar" instead.',
     });
   });
 

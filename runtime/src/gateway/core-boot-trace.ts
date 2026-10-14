@@ -21,14 +21,14 @@ let lastMarkMs: number | null = null;
  * The switch. The marks are a boot instrument, not a log the platform needs
  * every day: thirty lines per boot on every tenant for ever is the wrong
  * default (operator ruling 2026-09-18), so they print only when the process
- * is started with `EASY_BOOT_MARKS=1` (also `true`, `yes`, `on`). Its own
- * switch, not `EASY_BOOT_TRACE`: that one is the per-module load firehose in
+ * is started with `PLAYER_ONE_BOOT_MARKS=1` (also `true`, `yes`, `on`). Its own
+ * switch, not `PLAYER_ONE_BOOT_TRACE`: that one is the per-module load firehose in
  * infra/boot-module-trace.ts, and the marks are readable without it. The entry
  * file checks the same variable inline because it must not import this chunk.
  * Read once: the variable is set by the environment that starts the gateway,
  * never changed underneath a running process.
  */
-const BOOT_TRACE_ENABLED = /^(1|true|yes|on)$/i.test((process.env.EASY_BOOT_MARKS ?? "").trim());
+const BOOT_TRACE_ENABLED = /^(1|true|yes|on)$/i.test((process.env.PLAYER_ONE_BOOT_MARKS ?? "").trim());
 
 export function isCoreBootTraceEnabled(): boolean {
   return BOOT_TRACE_ENABLED;
@@ -80,7 +80,7 @@ export function coreBootMark(phase: string): void {
  * Called on the line after the window's closing `coreBootMark`, not in its
  * place: `coreBootMark("before-plugins")` is the boot's plugin anchor, and
  * source pins (`vault/migration/registry.boot.test.ts`,
- * `gateway/easy-rename-171-jump.test.ts`) find it by that text.
+ * `gateway/player-one-rename-171-jump.test.ts`) find it by that text.
  */
 const CORE_BOOT_WINDOWS: Record<string, { label: string; start: string | null; note?: string }> = {
   "cli-entry": { label: "pre-main", start: null, note: "nothing logs in it" },

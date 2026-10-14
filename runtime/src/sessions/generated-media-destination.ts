@@ -1,7 +1,7 @@
 import * as nodePath from "path";
 import { resolveAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
 import { resolveSessionProjectWorkspace } from "../agents/session-project-workspace.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../jobs/model/coordination-context.js";
 
 /**
@@ -45,7 +45,7 @@ export type GeneratedMediaParams = {
   agentId?: string;
   /** The run's workspace, when the caller has one (the hook's ctx does not). */
   runtimeWorkspaceDir?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
 };
 
 /**

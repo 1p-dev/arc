@@ -2,7 +2,7 @@
 name: analytics-stat-testing
 parent: analytics-core
 description: "A/B tests and effect estimation the way platform teams actually run them — SRM, variance reduction, peeking math, and the traps that fake wins live in."
-metadata: {"easy": {"emoji": "🧪", "always": false}}
+metadata: {"player-one": {"emoji": "🧪", "always": false}}
 disable-model-invocation: true
 ---
 

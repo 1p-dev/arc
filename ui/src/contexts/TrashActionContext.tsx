@@ -282,7 +282,7 @@ export function TrashActionProvider({ children }: { children: ReactNode }) {
             <DialogDescription className="min-h-10">
               {progress?.cancelRequested
                 ? "Finishing the current chat. The rest will stay in Trash; keep this tab open."
-                : `${progress?.completed ?? 0} of ${progress?.total ?? 0} complete. You can minimise this and continue elsewhere in Easy; keep this tab open.`}
+                : `${progress?.completed ?? 0} of ${progress?.total ?? 0} complete. You can minimise this and continue elsewhere in Player One; keep this tab open.`}
             </DialogDescription>
             <Button
               type="button"

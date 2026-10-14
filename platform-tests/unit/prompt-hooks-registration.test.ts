@@ -93,7 +93,7 @@ describe("the install order in the flip recorder", () => {
   // once, in the old order, and the three core-registered hooks not from here.
   it("keeps the flip-registered installers in their places, and does not install the three core-registered hooks", () => {
     const source = readFileSync(
-      join(process.cwd(), "..", "runtime", "src", "gateway", "easy-registrations", "install.ts"),
+      join(process.cwd(), "..", "runtime", "src", "gateway", "player-one-registrations", "install.ts"),
       "utf8",
     );
     const body = source;

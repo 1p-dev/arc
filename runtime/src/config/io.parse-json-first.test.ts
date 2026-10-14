@@ -15,8 +15,8 @@ describe("config io parses JSON first", () => {
   const silent = { warn: () => {}, error: () => {} };
 
   beforeEach(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "easy-config-json-first-"));
-    await fs.mkdir(path.join(home, ".openclaw"), { recursive: true });
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-config-json-first-"));
+    await fs.mkdir(path.join(home, ".1p"), { recursive: true });
   });
 
   afterEach(async () => {
@@ -25,7 +25,7 @@ describe("config io parses JSON first", () => {
   });
 
   async function readWith(raw: string) {
-    await fs.writeFile(path.join(home, ".openclaw", "openclaw.json"), raw, "utf-8");
+    await fs.writeFile(path.join(home, ".1p", "1p.json"), raw, "utf-8");
     const io = createConfigIO({ env: {} as NodeJS.ProcessEnv, homedir: () => home, logger: silent });
     return io.readConfigFileSnapshot();
   }

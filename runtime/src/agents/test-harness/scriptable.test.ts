@@ -49,7 +49,7 @@ async function post(origin: string, path: string, body: unknown, sessionId: stri
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "x-easy-harness-session": sessionId,
+      "x-player-one-harness-session": sessionId,
     },
     body: JSON.stringify(body),
   });

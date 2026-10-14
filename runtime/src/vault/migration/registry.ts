@@ -3,7 +3,7 @@
  * instead of by import.
  *
  * `oc_vault_manage` is the only production caller of the provider-environment
- * and openclaw-config migrations. It used to import them, which put
+ * and player-one-config migrations. It used to import them, which put
  * `vault/migration/config.ts` -> `secrets/apply.ts` -> the secrets runtime ->
  * the web-search providers -> the bundled extensions inside the import graph of
  * every seam that reaches the tool: 8,731 modules and a live edge into
@@ -18,7 +18,7 @@
  * boot and from nowhere a seam can see -- names the migrations.
  *
  * The slot is a `resolveGlobalSingleton` because the plugin loader compiles
- * `easy/plugin-sdk/*` into a module registry of its own, so this module is
+ * `player-one/plugin-sdk/*` into a module registry of its own, so this module is
  * evaluated twice; registered in one graph and read from the other, a
  * module-scoped slot would read empty and every migration action would refuse.
  */
@@ -30,11 +30,11 @@ import type { VaultMigrationImportResult, VaultMigrationScanResult } from "./typ
 export type VaultMigrationEntryPoints = {
   scanProviderEnvironment: (runtime: MigrationRuntime) => Promise<VaultMigrationScanResult>;
   importProviderEnvironment: (runtime: MigrationRuntime) => Promise<VaultMigrationImportResult>;
-  scanEasyConfig: (runtime: ConfigMigrationRuntime) => Promise<VaultMigrationScanResult>;
-  importEasyConfig: (runtime: ConfigMigrationRuntime) => Promise<VaultMigrationImportResult>;
+  scanPlayerOneConfig: (runtime: ConfigMigrationRuntime) => Promise<VaultMigrationScanResult>;
+  importPlayerOneConfig: (runtime: ConfigMigrationRuntime) => Promise<VaultMigrationImportResult>;
 };
 
-const VAULT_MIGRATION_ENTRY_POINTS_KEY = Symbol.for("easy.vault.migration.entry-points");
+const VAULT_MIGRATION_ENTRY_POINTS_KEY = Symbol.for("player-one.vault.migration.entry-points");
 
 const slot = resolveGlobalSingleton<{ current?: VaultMigrationEntryPoints }>(
   VAULT_MIGRATION_ENTRY_POINTS_KEY,
@@ -84,10 +84,10 @@ export async function importProviderEnvironmentMigration(
   return await entryPoints("import provider environment").importProviderEnvironment(runtime);
 }
 
-export async function scanEasyConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationScanResult> {
-  return await entryPoints("scan openclaw config").scanEasyConfig(runtime);
+export async function scanPlayerOneConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationScanResult> {
+  return await entryPoints("scan openclaw config").scanPlayerOneConfig(runtime);
 }
 
-export async function importEasyConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationImportResult> {
-  return await entryPoints("import openclaw config").importEasyConfig(runtime);
+export async function importPlayerOneConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationImportResult> {
+  return await entryPoints("import openclaw config").importPlayerOneConfig(runtime);
 }

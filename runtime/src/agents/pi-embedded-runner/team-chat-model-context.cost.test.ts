@@ -33,7 +33,7 @@ import { annotateIncomingTeamChatMessagesForModel } from "./team-chat-model-cont
 // fixture's Anthropic row on its other tokenizer, and OpenAI's recommended row.
 const ANTHROPIC_RECOMMENDED_FAMILY = realCatalogue.recommended("anthropic").row.tokenizerFamily ?? "";
 // No shipped Anthropic row is on the older tokenizer any more (Claude Haiku 4.5 was the last), so the fixture's row on it
-// stands in (test/fixtures/models/easy-fixture-l22.jsonc).
+// stands in (test/fixtures/models/player-one-fixture-l22.jsonc).
 const ANTHROPIC_OTHER_FAMILY = fixtureModel("pre-47-small").row.tokenizerFamily ?? "";
 const OPENAI_FAMILY = realCatalogue.recommended("openai").row.tokenizerFamily ?? "";
 

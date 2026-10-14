@@ -23,7 +23,7 @@ let requestThrows: Error | null = null;
 
 /**
  * The modules moved to the runtime in chunk 11, so they import the loopback
- * client DIRECTLY instead of through `easy/plugin-sdk/easy-gateway`. Mocking
+ * client DIRECTLY instead of through `player-one/plugin-sdk/player-one-gateway`. Mocking
  * the seam here would be inert -- the suite would pass while every case ran
  * against a real connection attempt -- so the mock follows the import.
  */

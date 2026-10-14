@@ -21,7 +21,7 @@ afterEach(async () => {
 
 describe("enforceSessionDiskBudget", () => {
   it("does not treat referenced transcripts with marker-like session IDs as archived artifacts", async () => {
-    const dir = await createCaseDir("easy-disk-budget-");
+    const dir = await createCaseDir("player-one-disk-budget-");
     const storePath = path.join(dir, "sessions.json");
     const sessionId = "keep.deleted.keep";
     const activeKey = "agent:main:main";
@@ -56,7 +56,7 @@ describe("enforceSessionDiskBudget", () => {
   });
 
   it("projects archive cleanup in dry-run without removing chat generations", async () => {
-    const dir = await createCaseDir("easy-disk-budget-");
+    const dir = await createCaseDir("player-one-disk-budget-");
     const storePath = path.join(dir, "sessions.json");
     const sessionId = "keep";
     const transcriptPath = path.join(dir, `${sessionId}.jsonl`);

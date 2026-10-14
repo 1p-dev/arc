@@ -20,7 +20,7 @@ interface WebPageReplyCardProps {
 /**
  * Reply card for `[[e:web-page-reply]]` messages -- a hosted interactive page
  * (mounted via `host_site`) posted a structured reply into the operator's chat
- * via `Easy.reply(text, data)`. The raw marker would be noise; this swaps it
+ * via `PlayerOne.reply(text, data)`. The raw marker would be noise; this swaps it
  * for a card with the prose text shown directly and the structured `data`
  * payload hidden behind a "Show data" expander.
  *

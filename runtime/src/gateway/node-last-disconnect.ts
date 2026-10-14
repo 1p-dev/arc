@@ -18,7 +18,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  * and a second copy would leave the teardown path stamping disconnects that
  * `node.list` never reads.
  */
-const NODE_DISCONNECT_KEY = Symbol.for("easy.node.lastDisconnect");
+const NODE_DISCONNECT_KEY = Symbol.for("player-one.node.lastDisconnect");
 
 /** Bound, so a long-lived gateway that sees many machines cannot grow this. */
 const MAX_NODES = 200;

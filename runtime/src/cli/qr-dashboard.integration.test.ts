@@ -109,7 +109,7 @@ describe("cli integration: qr + dashboard token SecretRef", () => {
   let envSnapshot: ReturnType<typeof captureEnv>;
 
   beforeAll(() => {
-    envSnapshot = captureEnv(["SHARED_GATEWAY_TOKEN", "EASY_GATEWAY_TOKEN", "EASY_GATEWAY_PASSWORD"]);
+    envSnapshot = captureEnv(["SHARED_GATEWAY_TOKEN", "PLAYER_ONE_GATEWAY_TOKEN", "PLAYER_ONE_GATEWAY_PASSWORD"]);
   });
 
   beforeAll(async () => {
@@ -132,8 +132,8 @@ describe("cli integration: qr + dashboard token SecretRef", () => {
     runtimeLogs.length = 0;
     runtimeErrors.length = 0;
     vi.clearAllMocks();
-    delete process.env.EASY_GATEWAY_TOKEN;
-    delete process.env.EASY_GATEWAY_PASSWORD;
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_PASSWORD;
     delete process.env.SHARED_GATEWAY_TOKEN;
   });
 
@@ -142,7 +142,7 @@ describe("cli integration: qr + dashboard token SecretRef", () => {
     process.env.SHARED_GATEWAY_TOKEN = "shared-token-123";
     loadConfigMock.mockReturnValue(fixture);
     readConfigFileSnapshotMock.mockResolvedValue({
-      path: "/tmp/openclaw.json",
+      path: "/tmp/1p.json",
       exists: true,
       valid: true,
       issues: [],
@@ -172,7 +172,7 @@ describe("cli integration: qr + dashboard token SecretRef", () => {
     const fixture = createGatewayTokenRefFixture();
     loadConfigMock.mockReturnValue(fixture);
     readConfigFileSnapshotMock.mockResolvedValue({
-      path: "/tmp/openclaw.json",
+      path: "/tmp/1p.json",
       exists: true,
       valid: true,
       issues: [],
@@ -190,6 +190,6 @@ describe("cli integration: qr + dashboard token SecretRef", () => {
     expect(joined).toContain("Dashboard URL: http://127.0.0.1:18789/");
     expect(joined).not.toContain("#token=");
     expect(joined).toContain("Token auto-auth unavailable");
-    expect(joined).toContain("Set EASY_GATEWAY_TOKEN");
+    expect(joined).toContain("Set PLAYER_ONE_GATEWAY_TOKEN");
   });
 });

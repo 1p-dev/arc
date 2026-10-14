@@ -2,7 +2,7 @@
 name: support-retention
 parent: support-core
 description: "Saving a leaver: match the save to the stated reason, treat involuntary churn as the bigger pool, and win back on a short clock."
-metadata: {"easy": {"emoji": "🪢", "always": false}}
+metadata: {"player-one": {"emoji": "🪢", "always": false}}
 disable-model-invocation: true
 ---
 

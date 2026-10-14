@@ -49,7 +49,7 @@ export async function connectGatewayClient(params: {
 }) {
   const role = params.role ?? "operator";
   const platform = params.platform ?? process.platform;
-  const identityRoot = process.env.EASY_STATE_DIR ?? process.env.HOME ?? os.tmpdir();
+  const identityRoot = process.env.PLAYER_ONE_STATE_DIR ?? process.env.HOME ?? os.tmpdir();
   const deviceIdentity =
     params.deviceIdentity ??
     loadOrCreateDeviceIdentity(
@@ -230,7 +230,7 @@ export async function startGatewayWithClient(params: {
   clientDisplayName?: string;
 }) {
   await writeFile(params.configPath, `${JSON.stringify(params.cfg, null, 2)}\n`);
-  process.env.EASY_CONFIG_PATH = params.configPath;
+  process.env.PLAYER_ONE_CONFIG_PATH = params.configPath;
   clearRuntimeConfigSnapshot();
   clearConfigCache();
   clearSessionStoreCacheForTest();

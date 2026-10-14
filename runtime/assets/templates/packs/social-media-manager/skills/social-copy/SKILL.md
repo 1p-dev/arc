@@ -2,7 +2,7 @@
 name: social-copy
 parent: social-core
 description: "The line-by-line craft of social copy — hooks that earn the dwell without breaking trust, one-idea discipline, hashtags-as-labels, and voice the feed reads as native not advertised."
-metadata: {"easy": {"emoji": "✍️", "always": false}}
+metadata: {"player-one": {"emoji": "✍️", "always": false}}
 disable-model-invocation: true
 ---
 

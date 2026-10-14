@@ -2,7 +2,7 @@
 name: job-worker-research
 description: "Domain expertise for research tasks: information gathering, source evaluation, analysis methodology, synthesis, and structured reporting. Checks for specialised research skills on each task."
 metadata:
-  {"easy": {"emoji": "🔍", "always": true}}
+  {"player-one": {"emoji": "🔍", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

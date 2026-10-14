@@ -1,4 +1,4 @@
-import { resolveChannelMediaMaxBytes, type EasyConfig, type PluginRuntime } from "../runtime-api.js";
+import { resolveChannelMediaMaxBytes, type PlayerOneConfig, type PluginRuntime } from "../runtime-api.js";
 import type { MSTeamsAccessTokenProvider } from "./attachments/types.js";
 import { createMSTeamsConversationStoreFs } from "./conversation-store-fs.js";
 import type { MSTeamsConversationStore, StoredConversationReference } from "./conversation-store.js";
@@ -93,7 +93,7 @@ async function findConversationReference(recipient: {
 }
 
 export async function resolveMSTeamsSendContext(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   to: string;
 }): Promise<MSTeamsProactiveContext> {
   const msteamsCfg = params.cfg.channels?.msteams;

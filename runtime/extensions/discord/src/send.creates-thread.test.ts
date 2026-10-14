@@ -1,10 +1,10 @@
 import { RateLimitError } from "@buape/carbon";
 import { ChannelType, Routes } from "discord-api-types/v10";
-import { loadWebMediaRaw } from "easy/plugin-sdk/web-media";
+import { loadWebMediaRaw } from "player-one/plugin-sdk/web-media";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeDiscordRest } from "./send.test-harness.js";
 
-vi.mock("easy/plugin-sdk/web-media", async () => {
+vi.mock("player-one/plugin-sdk/web-media", async () => {
   const { discordWebMediaMockFactory } = await import("./send.test-harness.js");
   return discordWebMediaMockFactory();
 });
@@ -293,8 +293,8 @@ describe("uploadStickerDiscord", () => {
     await uploadStickerDiscord(
       {
         guildId: "g1",
-        name: "openclaw_wave",
-        description: "OpenClaw waving",
+        name: "player_one_wave",
+        description: "Player One waving",
         tags: "👋",
         mediaUrl: "file:///tmp/wave.png",
       },
@@ -304,8 +304,8 @@ describe("uploadStickerDiscord", () => {
       Routes.guildStickers("g1"),
       expect.objectContaining({
         body: {
-          name: "openclaw_wave",
-          description: "OpenClaw waving",
+          name: "player_one_wave",
+          description: "Player One waving",
           tags: "👋",
           files: [
             expect.objectContaining({

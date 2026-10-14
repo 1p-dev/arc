@@ -2,7 +2,7 @@
  * A public link, used by a client built from the A2A SDK ALONE.
  *
  * The operator's ruling is that a stranger's client, written from the published
- * specification with no Easy code, header, envelope, secret or pairing, has to
+ * specification with no Player One code, header, envelope, secret or pairing, has to
  * work. So the caller in this file is `@a2a-js/sdk`'s own `ClientFactory`
  * given ONE thing, the address the operator was handed, and the other end is a
  * real gateway in its own process: the real route registration, the real
@@ -21,7 +21,7 @@
  *   the registration: eligibility at the door, the jail floor, and the open
  *   allow-list on top of it.
  * - **`recordingFetch`.** The SDK is handed a `fetch` that records what it
- *   sends and changes nothing, which is how "no Easy header anywhere" is a
+ *   sends and changes nothing, which is how "no Player One header anywhere" is a
  *   reading rather than a belief.
  *
  * ## Cost
@@ -52,7 +52,7 @@ import { A2A_OPEN_ROUTE_PREFIX } from "../../src/a2a/open/types.js";
 import { OPEN_TURN_TOOLS, OPEN_TURN_WITHHELD_TOOLS } from "../../src/agents/tools/policy/turn-allow-list.js";
 import { CONNECTIONS_LIST_ID } from "../../src/flowdown/runtime/contacts.js";
 import { scaleTestTimeout } from "../helpers/timeout-scale.js";
-import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "./easy-instance.js";
+import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
 import {
   HARNESS_RESPONSES_MODEL,
   type HarnessProvider,
@@ -75,7 +75,7 @@ const JAILED_AGENT = {
   id: AGENT_ID,
   name: "Shop assistant",
   model: HARNESS_RESPONSES_MODEL,
-  sandbox: { mode: "all", backend: "ssh", ssh: { target: "easy-jail@127.0.0.1:9" } },
+  sandbox: { mode: "all", backend: "ssh", ssh: { target: "player-one-jail@127.0.0.1:9" } },
 };
 
 type Sent = { url: string; method: string; headers: Record<string, string>; body: string };
@@ -146,18 +146,18 @@ function asTask(answer: unknown): Task {
 }
 
 describe("a public link, used by a client built from the A2A SDK alone", () => {
-  let instance: EasyInstance;
+  let instance: PlayerOneInstance;
   let harness: HarnessProvider;
   let publicationId: string;
   let address: string;
 
   beforeAll(async () => {
     harness = await reserveHarnessProvider();
-    instance = await startEasyInstance({
+    instance = await startPlayerOneInstance({
       name: "public",
       boot: "full",
       startTimeoutMs: BOOT_TIMEOUT_MS,
-      env: ({ httpUrl }) => ({ EASY_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
+      env: ({ httpUrl }) => ({ PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
       config: { agents: { list: [JAILED_AGENT] } },
     });
     // The roster is the one this file wrote: a config that arrives with an
@@ -255,9 +255,9 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
       const streamedTask = payloadOf(streamed[0]).value as Task;
       expect(streamedTask.contextId).toBe(firstTask.contextId);
       expect(textOf(streamed)).toContain(reply2);
-      // NO EASY ENVELOPE LEAVES BY THIS DOOR, on any frame: who answered does,
+      // NO PLAYER_ONE ENVELOPE LEAVES BY THIS DOOR, on any frame: who answered does,
       // the author alone, and nothing of the chain or the subject digest.
-      expect(textOf(streamed)).toContain("easy.a2a");
+      expect(textOf(streamed)).toContain("player-one.a2a");
       expect(textOf(streamed)).not.toContain("chain");
       expect(textOf(streamed)).not.toContain("subjectId");
 
@@ -324,9 +324,9 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
         // Same origin, same path, every time: the address is the whole contract.
         expect(request.url).toBe(address);
         for (const header of Object.keys(request.headers)) {
-          expect(header, `${request.method} sent "${header}"`).not.toMatch(/easy|signature|authorization|cookie/i);
+          expect(header, `${request.method} sent "${header}"`).not.toMatch(/player-one|signature|authorization|cookie/i);
         }
-        expect(request.body).not.toContain("easy.a2a");
+        expect(request.body).not.toContain("player-one.a2a");
       }
     },
     TURN_TIMEOUT_MS,
@@ -384,7 +384,7 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
             messageId: randomUUID(),
             role: "ROLE_USER",
             parts: [{ text }],
-            metadata: { "easy.visitor": { id: visitorId } },
+            metadata: { "player-one.visitor": { id: visitorId } },
           },
           configuration: { returnImmediately: true },
         });

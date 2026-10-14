@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { easyShippedUpdatesDirCandidates, resolveEasyShippedUpdatesDir } from "./shipped-updates-dir.js";
+import { playerOneShippedUpdatesDirCandidates, resolvePlayerOneShippedUpdatesDir } from "./shipped-updates-dir.js";
 
 /**
  * The shipped release notes are bundled CONTENT, and since ruling R4 they
@@ -16,17 +16,17 @@ import { easyShippedUpdatesDirCandidates, resolveEasyShippedUpdatesDir } from ".
 describe("where the shipped release notes are", () => {
   it("answers the package's assets/version-updates, and no dead layout", () => {
     const packageRoot = path.join("/tmp", "shipped-updates-shape", "pkg");
-    expect(easyShippedUpdatesDirCandidates(packageRoot)).toEqual([
+    expect(playerOneShippedUpdatesDirCandidates(packageRoot)).toEqual([
       path.resolve(packageRoot, "assets", "version-updates"),
     ]);
   });
 
   it("has no candidates without a package root", () => {
-    expect(easyShippedUpdatesDirCandidates(null)).toEqual([]);
+    expect(playerOneShippedUpdatesDirCandidates(null)).toEqual([]);
   });
 
   it("resolves the repo's committed notes when this suite runs from a checkout", () => {
-    const resolved = resolveEasyShippedUpdatesDir();
+    const resolved = resolvePlayerOneShippedUpdatesDir();
     expect(resolved.endsWith(path.join("assets", "version-updates"))).toBe(true);
     // The committed tree is really there -- an empty resolve would auto-clear
     // every release note silently.

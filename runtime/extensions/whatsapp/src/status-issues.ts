@@ -1,6 +1,6 @@
-import type { ChannelAccountSnapshot, ChannelStatusIssue } from "easy/plugin-sdk/channel-contract";
-import { formatCliCommand } from "easy/plugin-sdk/cli-runtime";
-import { asString, collectIssuesForEnabledAccounts, isRecord } from "easy/plugin-sdk/status-helpers";
+import type { ChannelAccountSnapshot, ChannelStatusIssue } from "player-one/plugin-sdk/channel-contract";
+import { formatCliCommand } from "player-one/plugin-sdk/cli-runtime";
+import { asString, collectIssuesForEnabledAccounts, isRecord } from "player-one/plugin-sdk/status-helpers";
 
 type WhatsAppAccountStatus = {
   accountId?: unknown;
@@ -50,7 +50,7 @@ export function collectWhatsAppStatusIssues(accounts: ChannelAccountSnapshot[]):
           accountId,
           kind: "auth",
           message: "Not linked (no WhatsApp Web session).",
-          fix: `Run: ${formatCliCommand("openclaw channels login")} (scan QR on the gateway host).`,
+          fix: `Run: ${formatCliCommand("1p channels login")} (scan QR on the gateway host).`,
         });
         return;
       }
@@ -89,7 +89,7 @@ export function collectWhatsAppStatusIssues(accounts: ChannelAccountSnapshot[]):
           accountId,
           kind: "auth",
           message: `Linked session logged out${lastError ? `: ${lastError}` : "."}`,
-          fix: `Run: ${formatCliCommand("openclaw channels login")} (scan QR on the gateway host).`,
+          fix: `Run: ${formatCliCommand("1p channels login")} (scan QR on the gateway host).`,
         });
         return;
       }

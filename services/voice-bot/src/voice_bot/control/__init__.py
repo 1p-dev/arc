@@ -1,1 +1,1 @@
-"""Control-plane helpers for Easy integrations."""
+"""Control-plane helpers for Player One integrations."""

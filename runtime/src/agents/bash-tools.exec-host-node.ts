@@ -25,7 +25,7 @@ import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
 import { nodeHostUnavailableRefusal } from "./bash-tools.exec-host-routing.js";
 import * as execHostShared from "./bash-tools.exec-host-shared.js";
 import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
-import { isRiderShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
+import { isSidekickShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
 import { createApprovalSlug } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { callGatewayTool } from "./tools/gateway.js";
@@ -47,17 +47,17 @@ export type ExecuteNodeHostCommandParams = {
   maxOutputBytes: number;
   /** The `maxOutput` the model asked for, if it asked; host=node shell path only. */
   requestedOutputChars?: number;
-  /** `tools.exec.nodeOutput`: shown, retained and wire limits for a Rider computer. */
+  /** `tools.exec.nodeOutput`: shown, retained and wire limits for a Sidekick computer. */
   nodeOutput?: NodeOutputConfig;
   startRequested: boolean;
   /**
-   * The clamped `yieldMs` window, for the Easy Rider shell path that waits it
+   * The clamped `yieldMs` window, for the Sidekick shell path that waits it
    * out before backgrounding. Zero or absent is `background: true`.
    */
   yieldWindowMs?: number | null;
   notifyOnExit: boolean;
   scopeKey?: string;
-  /** Set when the env parameter carries a Vault reference; only a Rider node may. */
+  /** Set when the env parameter carries a Vault reference; only a Sidekick node may. */
   envVaultRefusal?: string | null;
   sessionKey?: string;
   turnSourceChannel?: string;
@@ -119,8 +119,8 @@ export async function executeNodeHostCommand(
   }
   const nodeInfo = selection.node;
   const nodeId = nodeInfo.nodeId;
-  if (isRiderShellNode(nodeInfo)) {
-    // An Easy Rider computer runs commands in a shell that lives across calls,
+  if (isSidekickShellNode(nodeInfo)) {
+    // A Sidekick computer runs commands in a shell that lives across calls,
     // so it takes its own path end to end; `system.run` below is untouched.
     return await executeNodeShellCommand({
       node: nodeInfo,

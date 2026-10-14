@@ -127,7 +127,7 @@ function pushLog(entry: RunningApp, chunk: Buffer | string): void {
  * counts toward the cap.
  */
 /** Why no app starts while a restored instance waits for Go live (backup/restore-hold.ts). */
-export const RESTORE_HOLD_APP_ERROR = "Easy was restored from a backup and waits for Go live; apps start then.";
+export const RESTORE_HOLD_APP_ERROR = "Player One was restored from a backup and waits for Go live; apps start then.";
 
 export async function launchApp(
   mount: AppMountView,

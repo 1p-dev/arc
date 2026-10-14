@@ -180,7 +180,7 @@ export async function startChromiumNode(): Promise<ChromiumNode> {
   if (!executable) {
     throw new Error("no Playwright headless shell installed; run `npx playwright install chromium-headless-shell`");
   }
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-cdp-relay-"));
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-cdp-relay-"));
   const child: ChildProcess = spawn(
     executable,
     [

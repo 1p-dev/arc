@@ -5,7 +5,7 @@
  *
  * Split verbatim out of `provision.ts` (chunk 13). Bodies are unchanged.
  */
-import { easyStatePath, easyWorkspaceDir } from "../../canon/paths.js";
+import { playerOneStatePath, playerOneWorkspaceDir } from "../../canon/paths.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
 import { writeAgentProfile } from "../agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
@@ -45,7 +45,7 @@ export const CORE_AGENTS: AgentDef[] = BUILTIN_PROFILES.filter((p): p is AgentPr
 /**
  * Is this a core-provisioned agent id? `ensureCoreAgents` re-creates these on
  * every boot, so deleting one is a foot-gun (it silently resurrects). Used by
- * `agent_delete` to refuse. `main` is not in CORE_AGENTS (Easy's own
+ * `agent_delete` to refuse. `main` is not in CORE_AGENTS (Player One's own
  * default slot) — callers guard it separately.
  */
 export function isCoreAgentId(agentId: string): boolean {
@@ -53,11 +53,11 @@ export function isCoreAgentId(agentId: string): boolean {
 }
 
 export function agentWorkspaceDir(agentId: string): string {
-  return easyWorkspaceDir(agentId);
+  return playerOneWorkspaceDir(agentId);
 }
 
 export function agentDir(agentId: string): string {
-  return easyStatePath("agents", agentId);
+  return playerOneStatePath("agents", agentId);
 }
 
 export function findAgent(config: Record<string, any>, agentId: string): Record<string, any> | undefined {

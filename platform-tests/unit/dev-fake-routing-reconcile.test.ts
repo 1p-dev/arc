@@ -20,7 +20,7 @@ let failuresRemaining = 0;
 
 /**
  * The reconcile moved to the runtime in chunk 11 and imports the loopback
- * client DIRECTLY, so mocking `easy/plugin-sdk/easy-gateway` would be INERT --
+ * client DIRECTLY, so mocking `player-one/plugin-sdk/player-one-gateway` would be INERT --
  * and not silently: every case would spend its six retries against a real
  * connection before failing. Enumerated rather than spread over
  * `importOriginal`, because the real client's graph reaches the session tools

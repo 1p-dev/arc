@@ -1,11 +1,11 @@
-import { curatedDefaultFor } from "easy/plugin-sdk/curated-models";
-import type { AudioTranscriptionRequest, AudioTranscriptionResult } from "easy/plugin-sdk/media-understanding";
+import { curatedDefaultFor } from "player-one/plugin-sdk/curated-models";
+import type { AudioTranscriptionRequest, AudioTranscriptionResult } from "player-one/plugin-sdk/media-understanding";
 import {
   assertOkOrThrowHttpError,
   normalizeBaseUrl,
   postTranscriptionRequest,
   requireTranscriptionText,
-} from "easy/plugin-sdk/media-understanding";
+} from "player-one/plugin-sdk/media-understanding";
 
 export const DEFAULT_DEEPGRAM_AUDIO_BASE_URL = "https://api.deepgram.com/v1";
 /** The configured model, else the model catalogue's Deepgram transcription default, read when a request runs. */

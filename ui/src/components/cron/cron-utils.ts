@@ -1,7 +1,7 @@
 // Cron job utilities: types, formatting, validation, and template presets.
 
 // ---------------------------------------------------------------------------
-// Types (mirroring Easy runtime cron schema)
+// Types (mirroring Player One runtime cron schema)
 // ---------------------------------------------------------------------------
 
 /** Weekdays as the runtime stores them (`runtime/src/cron/times.ts`), Monday first. */

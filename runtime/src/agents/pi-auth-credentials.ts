@@ -2,7 +2,7 @@ import { coerceSecretRef } from "../config/types.secrets.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./auth-profiles.js";
 import { normalizeProviderId } from "./model-selection.js";
 
-const VAULT_AUTH_MARKER = "easy-vault-auth"; // pragma: allowlist secret
+const VAULT_AUTH_MARKER = "player-one-vault-auth"; // pragma: allowlist secret
 
 export type PiApiKeyCredential = { type: "api_key"; key: string };
 export type PiOAuthCredential = {

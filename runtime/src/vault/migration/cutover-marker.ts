@@ -9,7 +9,7 @@ import type { AuthProfileCredential } from "../../agents/auth-profiles/types.js"
  * whole agent command surface and the embeddings stack. That one import cost ~5,000
  * modules on any cold provider resolution.
  */
-export const VAULT_CUTOVER_MARKER = "easy-vault-v1";
+export const VAULT_CUTOVER_MARKER = "player-one-vault-v1";
 
 export function isVaultCutoverCredential(credential: AuthProfileCredential /* secret-scan-ok */ | undefined): boolean {
   if (!credential) {

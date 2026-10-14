@@ -7,7 +7,7 @@ import {
 import { ENGRAM_AGENT_ID, isRequiredSystemAgentId, isSystemAgentTag } from "../agents/policy/system-agents.js";
 import { getAgentTags } from "../agents/tags/store.js";
 import { isSamePath, isWithin, relativeWithin } from "../canon/paths.js";
-import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
 import { listMemorySystems } from "../knowledge/memory-systems.js";
@@ -140,10 +140,10 @@ function normaliseBasePath(value: string | undefined): string | undefined {
  * Spelling-aware containment, through the canon comparison API.
  *
  * The root is a PERSISTED `workspaces.localPath` and the target is routinely
- * DERIVED (`resolveEasyWorkspacesDir`, an agent's resolved workspace, a path
+ * DERIVED (`resolvePlayerOneWorkspacesDir`, an agent's resolved workspace, a path
  * the caller built from the config home). Since the 2026-09-02 resolver ruling
- * the derived side spells the config home `~/.easy` while every row written
- * before it says `~/.openclaw`, for the same directory -- so a raw prefix test
+ * the derived side spells the config home `~/.1p` while every row written
+ * before it says `~/.1p`, for the same directory -- so a raw prefix test
  * answered "outside every Workspace" for a path that is inside one, and the
  * whole file-tool surface failed closed.
  *
@@ -496,7 +496,7 @@ export async function requireWorkspacePathAccess(
   // The match and the remainder come from ONE call, because the remainder is
   // only meaningful against the spelling that matched: testing containment
   // over both spellings and then measuring `path.relative` against the row's
-  // own spelling gives a correct yes and a `../../.openclaw/...` remainder.
+  // own spelling gives a correct yes and a `../../.1p/...` remainder.
   const matches = (await workspaceList())
     .map((candidate) => ({ candidate, relative: relativeWithin(candidate.localPath, target) }))
     .filter((entry): entry is { candidate: Workspace; relative: string } => entry.relative !== null)

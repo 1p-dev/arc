@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { isLiveTestEnabled } from "./live-test-helpers.js";
 
 describe("isLiveTestEnabled", () => {
-  it("treats LIVE and EASY_LIVE_TEST as shared live gates", () => {
+  it("treats LIVE and PLAYER_ONE_LIVE_TEST as shared live gates", () => {
     expect(isLiveTestEnabled([], { LIVE: "1" })).toBe(true);
-    expect(isLiveTestEnabled([], { EASY_LIVE_TEST: "1" })).toBe(true);
+    expect(isLiveTestEnabled([], { PLAYER_ONE_LIVE_TEST: "1" })).toBe(true);
     expect(isLiveTestEnabled([], {})).toBe(false);
   });
 

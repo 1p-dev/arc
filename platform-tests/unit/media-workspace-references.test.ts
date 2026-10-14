@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { resolveManagedEasyTmpDir } from "easy/plugin-sdk/infra-runtime";
+import { resolveManagedPlayerOneTmpDir } from "player-one/plugin-sdk/infra-runtime";
 
 import {
   parseWorkspaceMediaReference,
@@ -18,7 +18,7 @@ function createDeps(): WorkspaceMediaReferenceDeps {
       fileName: reference.fileName,
       sourcePath: `/workspaces/project-files/${reference.relativePath}`,
     })),
-    stage: vi.fn(async (file) => `/tmp/easy/staged-${++sequence}-${file.fileName}`),
+    stage: vi.fn(async (file) => `/tmp/player-one/staged-${++sequence}-${file.fileName}`),
     remove: vi.fn(async () => {}),
   };
 }
@@ -69,8 +69,8 @@ describe("workspace media references", () => {
     expect(result.outcome).toBe("ready");
     if (result.outcome !== "ready") return;
     expect(result.params).toMatchObject({
-      image: "/tmp/easy/staged-1-cover.png",
-      images: ["https://example.com/reference.png", "/tmp/easy/staged-2-page-2.png"],
+      image: "/tmp/player-one/staged-1-cover.png",
+      images: ["https://example.com/reference.png", "/tmp/player-one/staged-2-page-2.png"],
       prompt: "Check the layout",
     });
     expect(deps.read).toHaveBeenNthCalledWith(
@@ -107,10 +107,10 @@ describe("workspace media references", () => {
       code: "workspace_media_access_denied",
       errorContext: { kind: "policy", retriable: false },
     });
-    expect(deps.remove).toHaveBeenCalledWith("/tmp/easy/staged-1-first.png");
+    expect(deps.remove).toHaveBeenCalledWith("/tmp/player-one/staged-1-first.png");
   });
 
-  // Issue #423: this remedy hardcoded "/tmp/easy/managed/<job>", a path that is
+  // Issue #423: this remedy hardcoded "/tmp/player-one/managed/<job>", a path that is
   // wrong wherever the temp or state roots differ -- k8s versus bare metal -- and
   // that invited a literal "<job>" segment.
   it("names the resolved scratch root when staging fails", async () => {
@@ -131,7 +131,7 @@ describe("workspace media references", () => {
       code: "workspace_media_stage_failed",
       errorContext: { kind: "transient", retriable: true },
     });
-    expect(blocked.errorContext.remedy).toContain(resolveManagedEasyTmpDir());
+    expect(blocked.errorContext.remedy).toContain(resolveManagedPlayerOneTmpDir());
     expect(blocked.errorContext.remedy).not.toContain("<job>");
   });
 
@@ -158,10 +158,10 @@ describe("workspace media references", () => {
       },
       { toolName: "pdf", sessionKey: "agent:main:project:alpha" },
     );
-    expect(adjusted?.params.pdf).toBe("/tmp/easy/staged-1-report.pdf");
+    expect(adjusted?.params.pdf).toBe("/tmp/player-one/staged-1-report.pdf");
 
     await after?.({ toolName: "pdf", params: adjusted.params });
-    expect(deps.remove).toHaveBeenCalledWith("/tmp/easy/staged-1-report.pdf");
+    expect(deps.remove).toHaveBeenCalledWith("/tmp/player-one/staged-1-report.pdf");
   });
 
   // --- pins added by plugin-migration chunk 23 before the module moved: the
@@ -283,7 +283,7 @@ describe("workspace media references", () => {
 
     const ready = await before({ params: { image: "workspace://ws/a.png" } }, { toolName: "image" });
     const staged = ready.params.image as string;
-    expect(staged).toMatch(/^\/tmp\/easy\/staged-/);
+    expect(staged).toMatch(/^\/tmp\/player-one\/staged-/);
 
     // A value the hook never staged is left alone; the staged one is removed once.
     await after({ toolName: "image", params: { image: "/somewhere/else.png" } });

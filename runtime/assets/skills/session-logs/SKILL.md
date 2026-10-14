@@ -3,7 +3,7 @@ name: session-logs
 description: "Search and analyse your own session logs (older or parent conversations) with jq. Activate when the user says: search my past sessions, what did we discuss earlier, find that old conversation, look through my history."
 tier: deferred
 tags: [session, logs, history, search, conversations, recall]
-metadata: { "easy": { "emoji": "📜", "requires": { "bins": ["jq", "rg"] } } }
+metadata: { "player-one": { "emoji": "📜", "requires": { "bins": ["jq", "rg"] } } }
 ---
 
 # session-logs
@@ -67,7 +67,7 @@ dir) with the jq/rg patterns below to read content.
 ### List all sessions by date and size
 
 ```bash
-STATE_DIR="${EASY_STATE_DIR:-$HOME/.openclaw}"
+STATE_DIR="${PLAYER_ONE_STATE_DIR:-$HOME/.1p}"
 for f in "$STATE_DIR"/agents/<agentId>/sessions/*.jsonl; do
   date=$(head -1 "$f" | jq -r '.timestamp' | cut -dT -f1)
   size=$(ls -lh "$f" | awk '{print $5}')
@@ -78,7 +78,7 @@ done | sort -r
 ### Find sessions from a specific day
 
 ```bash
-STATE_DIR="${EASY_STATE_DIR:-$HOME/.openclaw}"
+STATE_DIR="${PLAYER_ONE_STATE_DIR:-$HOME/.1p}"
 for f in "$STATE_DIR"/agents/<agentId>/sessions/*.jsonl; do
   head -1 "$f" | jq -r '.timestamp' | grep -q "2026-01-06" && echo "$f"
 done
@@ -105,7 +105,7 @@ jq -s '[.[] | .message.usage.cost.total // 0] | add' <session>.jsonl
 ### Daily cost summary
 
 ```bash
-STATE_DIR="${EASY_STATE_DIR:-$HOME/.openclaw}"
+STATE_DIR="${PLAYER_ONE_STATE_DIR:-$HOME/.1p}"
 for f in "$STATE_DIR"/agents/<agentId>/sessions/*.jsonl; do
   date=$(head -1 "$f" | jq -r '.timestamp' | cut -dT -f1)
   cost=$(jq -s '[.[] | .message.usage.cost.total // 0] | add' "$f")
@@ -134,7 +134,7 @@ jq -r '.message.content[]? | select(.type == "toolCall") | .name' <session>.json
 ### Search across ALL sessions for a phrase
 
 ```bash
-STATE_DIR="${EASY_STATE_DIR:-$HOME/.openclaw}"
+STATE_DIR="${PLAYER_ONE_STATE_DIR:-$HOME/.1p}"
 rg -l "phrase" "$STATE_DIR"/agents/<agentId>/sessions/*.jsonl
 ```
 
@@ -148,6 +148,6 @@ rg -l "phrase" "$STATE_DIR"/agents/<agentId>/sessions/*.jsonl
 ## Fast text-only hint (low noise)
 
 ```bash
-STATE_DIR="${EASY_STATE_DIR:-$HOME/.openclaw}"
+STATE_DIR="${PLAYER_ONE_STATE_DIR:-$HOME/.1p}"
 jq -r 'select(.type=="message") | .message.content[]? | select(.type=="text") | .text' "$STATE_DIR"/agents/<agentId>/sessions/<id>.jsonl | rg 'keyword'
 ```

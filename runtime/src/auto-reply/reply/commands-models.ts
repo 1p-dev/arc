@@ -15,7 +15,7 @@ import {
   resolveDefaultModelForAgent,
   resolveModelRefFromString,
 } from "../../agents/model-selection.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import type { ReplyPayload } from "../types.js";
 import { rejectUnauthorizedCommand } from "./command-gates.js";
@@ -35,7 +35,7 @@ export type ModelsProviderData = {
  * Build provider/model data from config and catalog.
  * Exported for reuse by callback handlers.
  */
-export async function buildModelsProviderData(cfg: EasyConfig, agentId?: string): Promise<ModelsProviderData> {
+export async function buildModelsProviderData(cfg: PlayerOneConfig, agentId?: string): Promise<ModelsProviderData> {
   const resolvedDefault = resolveDefaultModelForAgent({
     cfg,
     agentId,
@@ -189,7 +189,7 @@ function parseModelsArgs(raw: string): {
 
 function resolveProviderLabel(params: {
   provider: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir?: string;
   sessionEntry?: SessionEntry;
 }): string {
@@ -208,7 +208,7 @@ function resolveProviderLabel(params: {
 export function formatModelsAvailableHeader(params: {
   provider: string;
   total: number;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir?: string;
   sessionEntry?: SessionEntry;
 }): string {
@@ -222,7 +222,7 @@ export function formatModelsAvailableHeader(params: {
 }
 
 export async function resolveModelsCommandReply(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   commandBodyNormalized: string;
   surface?: string;
   currentModel?: string;

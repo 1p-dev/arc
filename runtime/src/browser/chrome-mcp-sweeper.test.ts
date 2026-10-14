@@ -208,8 +208,8 @@ describe("Chrome MCP sweep execution", () => {
     });
 
     const browserConfig = resolved({ enabled: false });
-    const configuredEasyDir = path.join(MANAGED_ROOT, "easy-live", "user-data");
-    browserConfig.profiles.easy.userDataDir = configuredEasyDir;
+    const configuredPlayerOneDir = path.join(MANAGED_ROOT, "player-one-live", "user-data");
+    browserConfig.profiles.easy.userDataDir = configuredPlayerOneDir;
 
     const result = await runSweep({
       resolved: browserConfig,
@@ -220,7 +220,7 @@ describe("Chrome MCP sweep execution", () => {
     expect(sweeperMocks.reapOrphans).toHaveBeenCalledWith({
       managedRoot: MANAGED_ROOT,
       excludePids: [40],
-      excludeUserDataDirs: ["managed-live", configuredEasyDir],
+      excludeUserDataDirs: ["managed-live", configuredPlayerOneDir],
       onWarn: expect.any(Function),
     });
     expect(result.reapedPids).toEqual([91, 92]);

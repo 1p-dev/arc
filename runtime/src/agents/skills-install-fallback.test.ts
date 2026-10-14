@@ -79,7 +79,7 @@ describe("skills-install fallback edge cases", () => {
   let workspaceDir: string;
 
   beforeAll(async () => {
-    workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-fallback-test-"));
+    workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-fallback-test-"));
     await writeSkillWithInstaller(workspaceDir, "go-tool-single", "go", {
       module: "example.com/tool@latest",
     });

@@ -1,6 +1,6 @@
 /**
  * The recipes migration (planning/ui-cards DECISIONS 60) over a real `:memory:`
- * easy.db in the shape the previous release left it: `ui_instances` with
+ * 1p.db in the shape the previous release left it: `ui_instances` with
  * `template_json` and no `recipe_json`, and the template registry's tables,
  * triggers and rows as `2026-10-08-ui-templates-registry` created them (the
  * DDL below is that file's, retired with this one).
@@ -14,11 +14,11 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { createUiInstancesStore, UI_INSTANCES_TABLE } from "../ui-cards/store.js";
 import { migration as uiInstances } from "./2026-10-07-ui-instances.js";
 import { migration, RETIRED_REGISTRY_TABLES } from "./2026-10-09-ui-cards-recipes.js";
-import { EASY_MIGRATIONS } from "./registry.js";
+import { PLAYER_ONE_MIGRATIONS } from "./registry.js";
 
 /** `ui_instances` as release 0.3.286 created it. */
 const PREVIOUS_UI_INSTANCES = `
@@ -111,15 +111,15 @@ const CARDS: Card[] = [
   { uiId: "ui_brokenbrokenbroken", template: '{"version":1}', spec: SPEC("Broken"), data: "{}" },
 ];
 
-/** An easy.db as the previous release left it, cards and registry rows included. */
+/** An 1p.db as the previous release left it, cards and registry rows included. */
 function previousDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   db.exec(PREVIOUS_UI_INSTANCES);
   db.exec(PREVIOUS_REGISTRY);
   const insert = db.prepare(
     `INSERT INTO ui_instances (ui_id, version, catalogue, session_key, title, spec_json, data_json, template_json, final_actions_json, wait, state, created_at, updated_at)
-     VALUES (?, 'v0.9.1', 'easy-chat@1', 'agent:main:main', ?, ?, ?, ?, '["choose"]', 1, 'answered', ?, ?)`,
+     VALUES (?, 'v0.9.1', 'player-one-chat@1', 'agent:main:main', ?, ?, ?, ?, '["choose"]', 1, 'answered', ?, ?)`,
   );
   CARDS.forEach((card, index) => {
     const at = new Date(Date.UTC(2026, 9, 8, 12, 0, index)).toISOString();
@@ -130,7 +130,7 @@ function previousDb(): DatabaseSync {
       VALUES ('tpl_confirm', 'confirm', 'template', 'builtin', 1, 't', 't');
     INSERT INTO ui_template_versions (version_id, item_id, version, use_for, data_shape, spec_json, schema_json, defaults_json,
         final_actions_json, wait, a2ui_version, catalogue, platform_version, content_hash, created_at)
-      VALUES ('ver_confirm_1', 'tpl_confirm', 1, 'a yes or no', '{body}', '{}', '{}', '{}', '["confirm"]', 1, 'v0.9.1', 'easy-chat@1', '0.3.286', 'h', 't');
+      VALUES ('ver_confirm_1', 'tpl_confirm', 1, 'a yes or no', '{body}', '{}', '{}', '{}', '["confirm"]', 1, 'v0.9.1', 'player-one-chat@1', '0.3.286', 'h', 't');
     INSERT INTO ui_template_dependencies (version_id, kind, name) VALUES ('ver_confirm_1', 'method', 'ui.cards.get');
     INSERT INTO ui_quicklists (list_id, version, slugs_json, origin, created_at) VALUES ('ql_builtin_1', 1, '["confirm"]', 'builtin', 't');
   `);
@@ -152,9 +152,9 @@ describe("2026-10-09-ui-cards-recipes", () => {
   it("is named, kinded and registered, after the table it changes", () => {
     expect(migration.id).toBe("2026-10-09-ui-cards-recipes");
     expect(migration.kind).toBe("schema");
-    expect(EASY_MIGRATIONS).toContain(migration);
+    expect(PLAYER_ONE_MIGRATIONS).toContain(migration);
     expect(migration.id > uiInstances.id).toBe(true);
-    expect(EASY_MIGRATIONS.map((m) => m.id)).not.toContain("2026-10-08-ui-templates-registry");
+    expect(PLAYER_ONE_MIGRATIONS.map((m) => m.id)).not.toContain("2026-10-08-ui-templates-registry");
   });
 
   it("freezes every card shown from a template as its stored components, named after the template, and moves nothing else", () => {
@@ -233,7 +233,7 @@ describe("2026-10-09-ui-cards-recipes", () => {
 
   it("finds a fresh install already there: the table has its recipe column, no template_json, and there is no registry", () => {
     const db = new DatabaseSync(":memory:");
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     uiInstances.run({ db, log });
     const fresh = (db.prepare(`PRAGMA table_info(${UI_INSTANCES_TABLE})`).all() as Array<{ name: string }>).map((c) => c.name);
     expect(fresh).toContain("recipe_json");
@@ -243,7 +243,7 @@ describe("2026-10-09-ui-cards-recipes", () => {
     expect(migration.verify({ db, log })).toBe(true);
     // And an install that never had cards at all.
     const bare = new DatabaseSync(":memory:");
-    migrateEasyDb(bare);
+    migratePlayerOneDb(bare);
     expect(migration.verify({ db: bare, log })).toBe(true);
     migration.run({ db: bare, log });
     expect(migration.verify({ db: bare, log })).toBe(true);

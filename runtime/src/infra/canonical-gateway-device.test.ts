@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import {
-  EASY_INTERNAL_NETWORK_DEVICE_NAME,
+  PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
   ensureCanonicalGatewayDevicePairing,
   resolveCanonicalGatewayDeviceIdentity,
 } from "./canonical-gateway-device.js";
@@ -21,7 +21,7 @@ import {
 } from "./device-pairing.js";
 
 async function createStateDir(): Promise<string> {
-  return await mkdtemp(path.join(tmpdir(), "easy-canonical-gateway-device-"));
+  return await mkdtemp(path.join(tmpdir(), "player-one-canonical-gateway-device-"));
 }
 
 describe("canonical gateway device pairing", () => {
@@ -34,7 +34,7 @@ describe("canonical gateway device pairing", () => {
     expect(first).toMatchObject({ created: true, changed: true });
     expect(paired).toMatchObject({
       deviceId: identity.deviceId,
-      displayName: EASY_INTERNAL_NETWORK_DEVICE_NAME,
+      displayName: PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
       clientId: "gateway-client",
       clientMode: "backend",
       role: "operator",
@@ -66,7 +66,7 @@ describe("canonical gateway device pairing", () => {
       role: "operator",
       token,
       scopes: before?.tokens?.operator?.scopes,
-      env: { EASY_STATE_DIR: stateDir },
+      env: { PLAYER_ONE_STATE_DIR: stateDir },
     });
     await removePairedDevice(identity.deviceId, stateDir);
     await requestDevicePairing(
@@ -120,7 +120,7 @@ describe("canonical gateway device pairing", () => {
     const list = await listDevicePairing(stateDir);
     expect(list.paired.filter((device) => device.deviceId === identity.deviceId)).toHaveLength(1);
     expect(list.paired[0]).toMatchObject({
-      displayName: EASY_INTERNAL_NETWORK_DEVICE_NAME,
+      displayName: PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
     });
     expect(list.paired[0]?.platform).toBeUndefined();
     expect(list.paired[0]?.deviceFamily).toBeUndefined();
@@ -133,7 +133,7 @@ describe("canonical gateway device pairing", () => {
       reconcileReservedDevicePairing({
         deviceId: "not-the-key-fingerprint",
         publicKey: publicKeyRawBase64UrlFromPem(identity.publicKeyPem),
-        displayName: EASY_INTERNAL_NETWORK_DEVICE_NAME,
+        displayName: PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
         clientId: "gateway-client",
         clientMode: "backend",
         role: "operator",

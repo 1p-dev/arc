@@ -1,11 +1,11 @@
-import { normalizeAccountId } from "easy/plugin-sdk/account-resolution";
-import type { ChannelGroupContext } from "easy/plugin-sdk/channel-contract";
+import { normalizeAccountId } from "player-one/plugin-sdk/account-resolution";
+import type { ChannelGroupContext } from "player-one/plugin-sdk/channel-contract";
 import {
   resolveToolsBySender,
   type GroupToolPolicyBySenderConfig,
   type GroupToolPolicyConfig,
-} from "easy/plugin-sdk/channel-policy";
-import { normalizeHyphenSlug } from "easy/plugin-sdk/core";
+} from "player-one/plugin-sdk/channel-policy";
+import { normalizeHyphenSlug } from "player-one/plugin-sdk/core";
 import { mergeSlackAccountConfig, resolveDefaultSlackAccountId } from "./accounts.js";
 
 type SlackChannelPolicyEntry = {

@@ -13,16 +13,16 @@ afterEach(async () => {
 
 describe("loadEnabledClaudeBundleCommands", () => {
   it("loads enabled Claude bundle markdown commands and skips disabled-model-invocation entries", async () => {
-    const env = captureEnv(["HOME", "USERPROFILE", "EASY_HOME", "EASY_STATE_DIR"]);
+    const env = captureEnv(["HOME", "USERPROFILE", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR"]);
     try {
-      const homeDir = await tempHarness.createTempDir("easy-bundle-commands-home-");
-      const workspaceDir = await tempHarness.createTempDir("easy-bundle-commands-workspace-");
+      const homeDir = await tempHarness.createTempDir("player-one-bundle-commands-home-");
+      const workspaceDir = await tempHarness.createTempDir("player-one-bundle-commands-workspace-");
       process.env.HOME = homeDir;
       process.env.USERPROFILE = homeDir;
-      delete process.env.EASY_HOME;
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_HOME;
+      delete process.env.PLAYER_ONE_STATE_DIR;
 
-      const pluginRoot = path.join(homeDir, ".openclaw", "extensions", "compound-bundle");
+      const pluginRoot = path.join(homeDir, ".1p", "extensions", "compound-bundle");
       await fs.mkdir(path.join(pluginRoot, ".claude-plugin"), { recursive: true });
       await fs.mkdir(path.join(pluginRoot, "commands", "workflows"), { recursive: true });
       await fs.writeFile(

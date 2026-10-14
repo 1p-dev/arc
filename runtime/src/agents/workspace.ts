@@ -2,7 +2,7 @@ import syncFs from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { easyWorkspaceStatePath, resolveEasyConfigHome } from "../canon/paths.js";
+import { playerOneWorkspaceStatePath, resolvePlayerOneConfigHome } from "../canon/paths.js";
 import { FALLBACK_AGENT_ID } from "../gateway/http-utils.js";
 import { openBoundaryFile } from "../infra/boundary-file-read.js";
 import { runCommandWithTimeout } from "../process/exec.js";
@@ -14,8 +14,8 @@ export function resolveDefaultAgentWorkspaceDir(
   env: NodeJS.ProcessEnv = process.env,
   homedir: () => string = os.homedir,
 ): string {
-  const configHome = resolveEasyConfigHome(env, homedir);
-  const profile = env.EASY_PROFILE?.trim();
+  const configHome = resolvePlayerOneConfigHome(env, homedir);
+  const profile = env.PLAYER_ONE_PROFILE?.trim();
   if (profile && profile.toLowerCase() !== "default") {
     return path.join(configHome, `workspace-${profile}`);
   }
@@ -255,7 +255,7 @@ async function refreshUnfinishedBootstrap(bootstrapPath: string): Promise<void> 
   }
 }
 
-const resolveWorkspaceStatePath = easyWorkspaceStatePath;
+const resolveWorkspaceStatePath = playerOneWorkspaceStatePath;
 
 function parseWorkspaceSetupState(raw: string): WorkspaceSetupState | null {
   try {

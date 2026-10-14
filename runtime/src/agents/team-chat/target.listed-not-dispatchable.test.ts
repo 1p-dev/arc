@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { systemAgentDispatchBlock } from "../policy/system-agents.js";
 import { __testing, createAgentChatRuntime } from "./runtime.js";
 import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "./thread-store.js";
@@ -37,7 +37,7 @@ afterEach(() => {
 const cfg = {
   agents: { list: [{ id: "main" }, { id: "engram" }, { id: "passthrough" }] },
   tools: { sessions: { visibility: "all" } },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 async function startWith(agentId: string) {
   const execute = createAgentChatRuntime(

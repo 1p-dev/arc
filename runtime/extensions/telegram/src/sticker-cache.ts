@@ -1,15 +1,15 @@
 import path from "node:path";
-import { resolveApiKeyForProvider } from "easy/plugin-sdk/agent-runtime";
-import type { ModelCatalogEntry } from "easy/plugin-sdk/agent-runtime";
-import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "easy/plugin-sdk/agent-runtime";
-import { resolveDefaultModelForAgent } from "easy/plugin-sdk/agent-runtime";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { loadJsonFile, saveJsonFile } from "easy/plugin-sdk/json-store";
-import { AUTO_IMAGE_KEY_PROVIDERS, defaultImageModelFor } from "easy/plugin-sdk/media-runtime";
-import { resolveAutoImageModel } from "easy/plugin-sdk/media-runtime";
-import { describeImageFileWithModel } from "easy/plugin-sdk/media-understanding-runtime";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { STATE_DIR } from "easy/plugin-sdk/state-paths";
+import { resolveApiKeyForProvider } from "player-one/plugin-sdk/agent-runtime";
+import type { ModelCatalogEntry } from "player-one/plugin-sdk/agent-runtime";
+import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "player-one/plugin-sdk/agent-runtime";
+import { resolveDefaultModelForAgent } from "player-one/plugin-sdk/agent-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { loadJsonFile, saveJsonFile } from "player-one/plugin-sdk/json-store";
+import { AUTO_IMAGE_KEY_PROVIDERS, defaultImageModelFor } from "player-one/plugin-sdk/media-runtime";
+import { resolveAutoImageModel } from "player-one/plugin-sdk/media-runtime";
+import { describeImageFileWithModel } from "player-one/plugin-sdk/media-understanding-runtime";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { STATE_DIR } from "player-one/plugin-sdk/state-paths";
 
 const CACHE_FILE = path.join(STATE_DIR, "telegram", "sticker-cache.json");
 const CACHE_VERSION = 1;
@@ -140,7 +140,7 @@ const STICKER_DESCRIPTION_PROMPT =
 
 export interface DescribeStickerParams {
   imagePath: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir?: string;
   agentId?: string;
 }

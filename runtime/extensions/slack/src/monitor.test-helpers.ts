@@ -226,12 +226,12 @@ export function resetSlackTestState(config: Record<string, unknown> = defaultSla
   getSlackHandlers()?.clear();
 }
 
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>();
+vi.mock("player-one/plugin-sdk/config-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/config-runtime")>();
   return {
     ...actual,
     loadConfig: () => slackTestState.config,
-    resolveStorePath: vi.fn(() => "/tmp/openclaw-sessions.json"),
+    resolveStorePath: vi.fn(() => "/tmp/player-one-sessions.json"),
     updateLastRoute: (...args: unknown[]) => slackTestState.updateLastRouteMock(...args),
     resolveSessionKey: vi.fn(),
     readSessionUpdatedAt: vi.fn(() => undefined),
@@ -239,8 +239,8 @@ vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/reply-runtime")>();
+vi.mock("player-one/plugin-sdk/reply-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/reply-runtime")>();
   const replyResolver: typeof actual.getReplyFromConfig = (...args) =>
     slackTestState.replyMock(...args) as ReturnType<typeof actual.getReplyFromConfig>;
   return {
@@ -288,8 +288,8 @@ vi.mock("./send.js", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/conversation-runtime")>();
+vi.mock("player-one/plugin-sdk/conversation-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/conversation-runtime")>();
   return {
     ...actual,
     readChannelAllowFromStore: (...args: unknown[]) => slackTestState.readAllowFromStoreMock(...args),

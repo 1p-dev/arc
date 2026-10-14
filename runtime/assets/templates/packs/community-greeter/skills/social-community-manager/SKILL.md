@@ -1,7 +1,7 @@
 ---
 name: social-community-manager
 description: "Community engagement, comment moderation, crisis response, and audience relationship building."
-metadata: {"easy": {"emoji": "💬", "always": false}}
+metadata: {"player-one": {"emoji": "💬", "always": false}}
 disable-model-invocation: true
 ---
 

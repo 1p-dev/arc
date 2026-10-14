@@ -16,10 +16,10 @@ import { createUiTools } from "../agents/tools/ui-show.js";
 import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
 import { createUiResponseAcceptor, type UiResponseAcceptor } from "./accept.js";
-import { easyCatalogueSchema } from "./catalogue-schema.js";
+import { playerOneCatalogueSchema } from "./catalogue-schema.js";
 import { getRecipe } from "./recipes/index.js";
 import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
@@ -33,7 +33,7 @@ let accept: UiResponseAcceptor;
 
 beforeEach(() => {
   const db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   migration.run({ db, log: { info() {}, warn() {} } });
   store = createUiInstancesStore({ db, now: () => 0 });
   accept = createUiResponseAcceptor({ store, now: () => 0, limits: LIMITS });
@@ -48,7 +48,7 @@ async function show(args: Record<string, unknown>): Promise<{ out: Record<string
     validateDataModel,
     limits: LIMITS,
     catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-    schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+    schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
     store,
     now: () => 0,
     locateTranscript: () => null,

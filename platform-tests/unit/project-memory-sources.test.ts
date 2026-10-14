@@ -18,12 +18,12 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 import {
-  closeEasyDb,
-  getEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
+  closePlayerOneDb,
+  getPlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
 import { upsertFoldSource } from "../../runtime/src/context-sources/store.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   getContextSourceResourceBindings,
   getAgentMemorySystemSourceIds,
@@ -31,7 +31,7 @@ import {
   setProjectSources,
   upsertSource,
 } from "../../runtime/src/context-sources/service.js";
-import { createProject, listLinksForProject, setProjectLink } from "easy/plugin-sdk/projects";
+import { createProject, listLinksForProject, setProjectLink } from "player-one/plugin-sdk/projects";
 import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
 import {
   buildProjectContextSearchScope,
@@ -43,15 +43,15 @@ let directory: string;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "project-memory-sources-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -99,7 +99,7 @@ describe("project-aware memory source fan-out", () => {
     expect(() => setProjectSources(one.id, ["fold:memory-two"])).toThrow(
       "fold_source_not_manual",
     );
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
          VALUES (?, ?, 0, ?)`,

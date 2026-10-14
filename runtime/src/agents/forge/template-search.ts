@@ -20,8 +20,8 @@
  *
  * Moved out of `plugin/src/forge-templates.ts` by chunk 13, once chunk 08 had
  * moved `template-registry.ts`: runtime code reaches the registry directly
- * rather than through the `easy-templates` seam. Plugin code reaches this
- * module through `easy/plugin-sdk/easy-forge-templates`.
+ * rather than through the `player-one-templates` seam. Plugin code reaches this
+ * module through `player-one/plugin-sdk/player-one-forge-templates`.
  */
 
 import { listTemplatesLite, type ForgeTemplateLite } from "../template-registry.js";

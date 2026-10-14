@@ -14,14 +14,14 @@ describe("buildDockerExecArgs", () => {
     });
 
     const commandArg = args[args.length - 1];
-    expect(args).toContain("EASY_PREPEND_PATH=/custom/bin:/usr/local/bin:/usr/bin");
-    expect(commandArg).toContain('export PATH="${EASY_PREPEND_PATH}:$PATH"');
+    expect(args).toContain("PLAYER_ONE_PREPEND_PATH=/custom/bin:/usr/local/bin:/usr/bin");
+    expect(commandArg).toContain('export PATH="${PLAYER_ONE_PREPEND_PATH}:$PATH"');
     expect(commandArg).toContain("echo hello");
-    expect(commandArg).toBe('export PATH="${EASY_PREPEND_PATH}:$PATH"; unset EASY_PREPEND_PATH; echo hello');
+    expect(commandArg).toBe('export PATH="${PLAYER_ONE_PREPEND_PATH}:$PATH"; unset PLAYER_ONE_PREPEND_PATH; echo hello');
   });
 
   it("does not interpolate PATH into the shell command", () => {
-    const injectedPath = "$(touch /tmp/openclaw-path-injection)";
+    const injectedPath = "$(touch /tmp/player-one-path-injection)";
     const args = buildDockerExecArgs({
       containerName: "test-container",
       command: "echo hello",
@@ -33,9 +33,9 @@ describe("buildDockerExecArgs", () => {
     });
 
     const commandArg = args[args.length - 1];
-    expect(args).toContain(`EASY_PREPEND_PATH=${injectedPath}`);
+    expect(args).toContain(`PLAYER_ONE_PREPEND_PATH=${injectedPath}`);
     expect(commandArg).not.toContain(injectedPath);
-    expect(commandArg).toContain("EASY_PREPEND_PATH");
+    expect(commandArg).toContain("PLAYER_ONE_PREPEND_PATH");
   });
 
   it("does not add PATH export when PATH is not in env", () => {

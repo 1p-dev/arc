@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import { requireEasyEnvAlias } from "../canon/env-names.js";
+import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { PERMISSION_MODE_POLICIES } from "../canon/exec-permission-modes.js";
 import { loadConfig } from "../config/config.js";
 import {
@@ -36,7 +36,7 @@ import {
   type ExecMemoryBudget,
 } from "../infra/resource-exec-budget.js";
 import { resolveMemoryCeilingFor } from "../infra/resource-memory-ceiling.js";
-import { RIDER_DEFAULT_NODE_HOST_POLICY } from "../infra/rider-contract.js";
+import { SIDEKICK_DEFAULT_NODE_HOST_POLICY } from "../infra/sidekick-contract.js";
 import { getShellPathFromLoginShell, resolveShellEnvFallbackTimeoutMs } from "../infra/shell-env.js";
 import { logInfo, logWarn } from "../logger.js";
 import {
@@ -348,13 +348,13 @@ async function validateScriptFileForShellBleed(params: { command: string; workdi
 /**
  * Refuse a Vault reference handed to a child through the `env` parameter (#422).
  *
- * References are resolved from a command's ARGV, by easy-vault, and only for the
- * item ids the runtime authorised into `EASY_VAULT_REF_CAPABILITIES`. Nothing
+ * References are resolved from a command's ARGV, by player-one-vault, and only for the
+ * item ids the runtime authorised into `PLAYER_ONE_VAULT_REF_CAPABILITIES`. Nothing
  * looks at `env`, so a placeholder put there reaches the child verbatim: the
  * command then runs with a credential-shaped string that is not a credential,
  * and fails somewhere far from the cause -- or worse, proceeds unauthenticated
  * as though that were intended. There is no indirect route either, because
- * easy-vault rejects any reference the runtime did not prepare a capability for.
+ * player-one-vault rejects any reference the runtime did not prepare a capability for.
  *
  * Fail at the boundary instead, naming the form that does work.
  */
@@ -370,7 +370,7 @@ function describeVaultReferencesInEnv(env: Record<string, string> | undefined): 
     if (!itemId) {
       continue;
     }
-    return `exec denied: the env parameter does not resolve Vault references, so '${key}' would reach the command as literal text. Pass it through the command instead: easy-vault env ${key}=vault:{${itemId}} -- <command>.`;
+    return `exec denied: the env parameter does not resolve Vault references, so '${key}' would reach the command as literal text. Pass it through the command instead: player-one-vault env ${key}=vault:{${itemId}} -- <command>.`;
   }
   return null;
 }
@@ -434,7 +434,7 @@ export function createExecTool(
     name: "exec",
     label: "exec",
     description:
-      "Execute shell commands. host=node runs on the user's own computer through Easy Rider when one is attached; the shell persists across calls, so a cd or an exported variable is still there on the next call, and Vault references work inline. In an ordinary interactive chat, use the default yieldMs of 10000, or another short sensible window, so the chat is free while a one-shot in-memory completion callback waits in the same session; do not poll for it. Never use that callback inside an orchestrated background task or while acting as its worker, including scheduled tasks; keep that run active until its command finishes and report through its own lifecycle. The callback survives a gateway restart, up to three delivery attempts; after a restart the exit status itself is not available, so the wake says so. Use pty=true for TTY-required commands (terminal UIs, coding agents).",
+      "Execute shell commands. host=node runs on the user's own computer through Sidekick when one is attached; the shell persists across calls, so a cd or an exported variable is still there on the next call, and Vault references work inline. In an ordinary interactive chat, use the default yieldMs of 10000, or another short sensible window, so the chat is free while a one-shot in-memory completion callback waits in the same session; do not poll for it. Never use that callback inside an orchestrated background task or while acting as its worker, including scheduled tasks; keep that run active until its command finishes and report through its own lifecycle. The callback survives a gateway restart, up to three delivery attempts; after a restart the exit status itself is not available, so the wake says so. Use pty=true for TTY-required commands (terminal UIs, coding agents).",
     parameters: execSchema,
     execute: async (_toolCallId, args, signal, onUpdate) => {
       const params = args as {
@@ -462,7 +462,7 @@ export function createExecTool(
       if (!params.command) {
         throw new Error("Provide a command to start.");
       }
-      // Deferred rather than thrown here: an Easy Rider computer substitutes
+      // Deferred rather than thrown here: a Sidekick computer substitutes
       // environment values itself, and which computer this is is not known
       // until the host and node are resolved below. Every other host still
       // refuses at the first opportunity, which is where `host` is settled.
@@ -497,7 +497,7 @@ export function createExecTool(
           Boolean,
         ).length > 1
       ) {
-        throw new Error("Use only one of connectionRef, easy-vault refs, vaultBinding or vaultImport for a command.");
+        throw new Error("Use only one of connectionRef, player-one-vault refs, vaultBinding or vaultImport for a command.");
       }
       if (connectionRef && !googleWorkspaceSchema && !googleWorkspaceApi) {
         throw new Error("connectionRef is accepted only for a direct Google Workspace schema or API command.");
@@ -521,7 +521,7 @@ export function createExecTool(
         ? Math.max(1_000, Math.min(DEFAULT_MAX_OUTPUT, Math.floor(params.maxOutput as number)))
         : DEFAULT_MAX_OUTPUT;
       // Undefined means "the model did not ask", which is a different state from
-      // "the model asked for the default": on an Easy Rider computer the first
+      // "the model asked for the default": on a Sidekick computer the first
       // holds the whole run for paging and the second caps it at the wire.
       const requestedOutputChars = modelAskedForOutputChars ? requestedMaxOutput : undefined;
       const warnings: string[] = [];
@@ -576,7 +576,7 @@ export function createExecTool(
         );
       } else if (elevationDroppedForNodeHost) {
         logInfo(
-          `exec: running unelevated on the user's Easy Rider computer; this agent's default elevation applies to the gateway host only: ${truncateMiddle(
+          `exec: running unelevated on the user's Sidekick computer; this agent's default elevation applies to the gateway host only: ${truncateMiddle(
             params.command,
             120,
           )}`,
@@ -609,9 +609,9 @@ export function createExecTool(
           configuredHost,
           configuredHostIsExplicit: defaults?.host !== undefined,
           sandboxRuntimeAvailable: Boolean(defaults?.sandbox),
-          // Default "allow": a paired Easy Rider computer is the user's own
+          // Default "allow": a paired Sidekick computer is the user's own
           // opt-in, and its local access mode is the gate that matters.
-          nodeHostPolicy: defaults?.nodeHost ?? RIDER_DEFAULT_NODE_HOST_POLICY,
+          nodeHostPolicy: defaults?.nodeHost ?? SIDEKICK_DEFAULT_NODE_HOST_POLICY,
         });
         if (routing.kind === "refuse") {
           throw new PlatformRefusalError(routing.refusal.message);
@@ -655,7 +655,7 @@ export function createExecTool(
       }
 
       // A mode speaks for commands that run on this computer outside a jail:
-      // Easy Rider's own access level governs the user's computer, and a
+      // Sidekick's own access level governs the user's computer, and a
       // sandboxed agent's commands run in its jail.
       const permission = host === "node" || (host === "sandbox" && defaults?.sandbox) ? null : storedPermission;
       const permissionPolicy = permission ? PERMISSION_MODE_POLICIES[permission.mode] : null;
@@ -790,15 +790,15 @@ export function createExecTool(
         const runtimeEnv: Record<string, string> = {
           ...env,
           // Both spellings (R2): tenant shell startup files read either.
-          EASY_SHELL: "exec",
-          [requireEasyEnvAlias("EASY_SHELL").legacy]: "exec",
+          PLAYER_ONE_SHELL: "exec",
+          [requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy]: "exec",
         };
         const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
         if (cronJobId) {
           // Both spellings (1.2 flip): tenant scripts read either; legacy composed
           // from the canon pair.
-          runtimeEnv.EASY_CRON_JOB_ID = cronJobId;
-          runtimeEnv[requireEasyEnvAlias("EASY_CRON_JOB_ID").legacy] = cronJobId;
+          runtimeEnv.PLAYER_ONE_CRON_JOB_ID = cronJobId;
+          runtimeEnv[requirePlayerOneEnvAlias("PLAYER_ONE_CRON_JOB_ID").legacy] = cronJobId;
         }
         const shell = getShellConfig();
         const runtime = await prepareAgentExecRuntime({
@@ -807,7 +807,7 @@ export function createExecTool(
           env: runtimeEnv,
           usePty,
           shell: {
-            command: "/usr/local/bin/easy-vault",
+            command: "/usr/local/bin/player-one-vault",
             args: ["import", "--", shell.shell, ...shell.args],
           },
           augmentEnvironment: async ({ env: childEnv, runtimeIdentity }) => {
@@ -861,7 +861,7 @@ export function createExecTool(
           throw new Error(
             "Connected tool use is local-only; remote node and SSH commands need a separately trusted runtime." +
               (vaultCommandRefs.length > 0
-                ? " The easy-vault launcher does not exist on a paired computer: on an Easy Rider computer, drop the easy-vault wrapper and write vault:{id} directly in the command instead."
+                ? " The player-one-vault launcher does not exist on a paired computer: on a Sidekick computer, drop the player-one-vault wrapper and write vault:{id} directly in the command instead."
                 : ""),
           );
         }
@@ -1020,15 +1020,15 @@ export function createExecTool(
             const runtimeEnv: Record<string, string> = {
               ...env,
               // Both spellings (R2): tenant shell startup files read either.
-              EASY_SHELL: "exec",
-              [requireEasyEnvAlias("EASY_SHELL").legacy]: "exec",
+              PLAYER_ONE_SHELL: "exec",
+              [requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy]: "exec",
             };
             const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
             if (cronJobId) {
               // Both spellings (1.2 flip): tenant scripts read either; legacy
               // composed from the canon pair.
-              runtimeEnv.EASY_CRON_JOB_ID = cronJobId;
-              runtimeEnv[requireEasyEnvAlias("EASY_CRON_JOB_ID").legacy] = cronJobId;
+              runtimeEnv.PLAYER_ONE_CRON_JOB_ID = cronJobId;
+              runtimeEnv[requirePlayerOneEnvAlias("PLAYER_ONE_CRON_JOB_ID").legacy] = cronJobId;
             }
             const shell = getShellConfig();
             // A Vault-backed command runs through the launcher, which resolves
@@ -1036,7 +1036,7 @@ export function createExecTool(
             const launcher =
               vaultBindingId || (connectionRef && googleWorkspaceApi)
                 ? {
-                    command: "/usr/local/bin/easy-vault",
+                    command: "/usr/local/bin/player-one-vault",
                     args: ["use", "--", shell.shell, ...shell.args],
                   }
                 : undefined;

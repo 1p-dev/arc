@@ -4,7 +4,7 @@
  * context_search scope clamping, workspace_write_file's protected paths, the
  * owner-only edit guard and the UI lock all branch on this one predicate, so a
  * false negative silently un-jails an agent. The 2026-04-18 incident is the
- * shape to keep pinned: `sandbox: {mode: "off"}` is Easy's explicit "not
+ * shape to keep pinned: `sandbox: {mode: "off"}` is Player One's explicit "not
  * sandboxed" marker, and treating any truthy sandbox block as active
  * classified main on host.example.com as sandboxed and stripped exec from it on every
  * provisioning sweep.
@@ -38,20 +38,20 @@ function writeConfig(agents: Array<Record<string, unknown>>, mtimeSeconds?: numb
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-sandbox-flag-"));
-  configPath = path.join(directory, "openclaw.json");
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousAgentFiles = process.env.EASY_AGENT_FILES;
-  process.env.EASY_CONFIG_PATH = configPath;
-  process.env.EASY_STATE_DIR = directory;
+  configPath = path.join(directory, "1p.json");
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  previousAgentFiles = process.env.PLAYER_ONE_AGENT_FILES;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
   invalidateSandboxCache();
 });
 
 afterEach(() => {
   for (const [name, value] of [
-    ["EASY_CONFIG_PATH", previousConfigPath],
-    ["EASY_STATE_DIR", previousStateDir],
-    ["EASY_AGENT_FILES", previousAgentFiles],
+    ["PLAYER_ONE_CONFIG_PATH", previousConfigPath],
+    ["PLAYER_ONE_STATE_DIR", previousStateDir],
+    ["PLAYER_ONE_AGENT_FILES", previousAgentFiles],
   ] as const) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
@@ -167,8 +167,8 @@ describe("isAgentJailed", () => {
 
   it("reads a file-only agent through the config composition", () => {
     // Registration lives in per-agent files in production, so the flag has to
-    // see a sandbox block that never appears in openclaw.json's own list.
-    process.env.EASY_AGENT_FILES = "only";
+    // see a sandbox block that never appears in 1p.json's own list.
+    process.env.PLAYER_ONE_AGENT_FILES = "only";
     const agentDir = path.join(directory, "agents", "file-jailed");
     fs.mkdirSync(agentDir, { recursive: true });
     fs.writeFileSync(

@@ -1,6 +1,6 @@
-import { createActionGate, jsonResult, readStringParam } from "easy/plugin-sdk/agent-runtime";
-import { resolveReactionMessageId } from "easy/plugin-sdk/channel-actions";
-import type { ChannelMessageActionAdapter, ChannelMessageActionName } from "easy/plugin-sdk/channel-contract";
+import { createActionGate, jsonResult, readStringParam } from "player-one/plugin-sdk/agent-runtime";
+import { resolveReactionMessageId } from "player-one/plugin-sdk/channel-actions";
+import type { ChannelMessageActionAdapter, ChannelMessageActionName } from "player-one/plugin-sdk/channel-contract";
 import { listEnabledSignalAccounts, resolveSignalAccount } from "./accounts.js";
 import { resolveSignalReactionLevel } from "./reaction-level.js";
 import { removeReactionSignal, sendReactionSignal } from "./send-reactions.js";

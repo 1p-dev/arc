@@ -381,7 +381,7 @@ describe("createImageGenerateTool", () => {
       images: [{ buffer: Buffer.from("png"), mimeType: "image/png", fileName: "one.png" }],
     });
     vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
-      path: "/home/x/.openclaw/media/tool-image-generation/one.png",
+      path: "/home/x/.1p/media/tool-image-generation/one.png",
       id: "one.png",
       size: 5,
       contentType: "image/png",
@@ -398,7 +398,7 @@ describe("createImageGenerateTool", () => {
     const savedLine = text.split("\n").find((line) => line.startsWith("Saved: "));
     expect(savedLine).toBeDefined();
     expect(JSON.parse(savedLine!.slice("Saved: ".length))).toEqual({
-      path: "/home/x/.openclaw/media/tool-image-generation/one.png",
+      path: "/home/x/.1p/media/tool-image-generation/one.png",
       fileName: "one.png",
       mimeType: "image/png",
       size: 5,

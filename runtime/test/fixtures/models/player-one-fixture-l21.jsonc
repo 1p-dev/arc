@@ -1,0 +1,72 @@
+// Lane {L21}, 2026-09-28: speech rows that say which streaming sockets serve them (`sockets`) and which voice settings
+// they take (`voiceSettings`). Tests serve this file under a real voice provider's id
+// (voice-models.test-support.ts), because the live-call socket and the request builders are that provider's.
+//
+// - Speech: a speech default on the Text to Speech socket; a row that states neither field (unknown: sent as before);
+//   a narration default and a second row served only on the Text to Dialogue socket, each taking two voice settings;
+//   a row served on no socket that takes no voice settings; and a superseded id that moves to the narration default.
+// - Transcription: a live default, so a live call can start.
+//
+// Every id here is fake, like the rest of the fixture.
+{
+  "provider": "player-one-fixture-l21",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "speech": {
+    "models": [
+      {
+        "id": "l21-speech-socket",
+        "name": "Fixture L21 Speech Socket",
+        "defaultFor": ["speech"],
+        "price": { "perMillionCharacters": 40 },
+        "sockets": ["text-to-speech"],
+      },
+      {
+        "id": "l21-speech-unstated",
+        "name": "Fixture L21 Speech Unstated",
+        "price": { "perMillionCharacters": 60 },
+      },
+      {
+        "id": "l21-speech-dialogue",
+        "name": "Fixture L21 Speech Dialogue",
+        "defaultFor": ["narration"],
+        "price": { "perMillionCharacters": 80 },
+        "sockets": ["text-to-dialogue"],
+        "voiceSettings": ["stability", "similarity_boost"],
+      },
+      {
+        "id": "l21-speech-dialogue-fast",
+        "name": "Fixture L21 Speech Dialogue Fast",
+        "price": { "perMillionCharacters": 40 },
+        "sockets": ["text-to-dialogue"],
+        "voiceSettings": ["stability", "similarity_boost"],
+      },
+      {
+        "id": "l21-speech-plain",
+        "name": "Fixture L21 Speech Plain",
+        "price": { "perMillionCharacters": 20 },
+        "sockets": [],
+        "voiceSettings": [],
+      },
+    ],
+    "superseded": { "l21-speech-old": "l21-speech-dialogue" },
+    "removed": [],
+    "disabled": [],
+  },
+  "transcription": {
+    "models": [
+      {
+        "id": "l21-transcribe-live",
+        "name": "Fixture L21 Transcribe Live",
+        "defaultFor": ["realtime-transcription"],
+        "realtime": true,
+        "price": { "perMinute": 0.006 },
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+}

@@ -2,7 +2,7 @@
 name: strategy-channel-strategist
 description: "Channel mix, owned/earned/paid selection, and cross-channel fit — picked by marginal return and incremental truth, not platform-reported ROAS."
 parent: strategy-core
-metadata: {"easy": {"emoji": "🧭", "always": false}}
+metadata: {"player-one": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

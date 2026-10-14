@@ -30,7 +30,7 @@
  *
  * STRANGERS SEND NO RECEIPTS. An open publication's grant is refused here by
  * its grantee (`@open`), on this module's own authority. The open route already
- * strips `easy.a2a` from the body before it dispatches, so nothing should ever
+ * strips `player-one.a2a` from the body before it dispatches, so nothing should ever
  * reach this check -- and that is exactly why the check is here: a rule that
  * depends on another lane remembering a strip is a rule with one owner too few.
  * Under an open grant one publication is one grant shared by every visitor
@@ -50,7 +50,7 @@
  * THE CHAT IS TOLD HERE, through `transfer-notice.ts`'s one door, because this
  * is the only place on the sending instance that learns a file arrived.
  *
- * REUSE. `readEasyWireEnvelope` / `readEasyWireReceipt` (the wire),
+ * REUSE. `readPlayerOneWireEnvelope` / `readPlayerOneWireReceipt` (the wire),
  * `findA2aFileTransferByContent` / `claimA2aFileTransferReceipt` /
  * `markA2aFileTransfer{Received,Failed}` (the transfer row),
  * `noteA2aTransferState` (what the chat is told), `findA2aContext` (the
@@ -72,7 +72,7 @@ import {
   type A2aFileTransfer,
 } from "../store/file-transfers.js";
 import { getA2aGrant } from "../store/grants.js";
-import { readEasyWireEnvelope, readEasyWireReceipt } from "../wire/envelope.js";
+import { readPlayerOneWireEnvelope, readPlayerOneWireReceipt } from "../wire/envelope.js";
 import { A2A_TRANSFER_REFUSALS, a2aTransferTag } from "./transfer-contract.js";
 import { noteA2aTransferState } from "./transfer-notice.js";
 
@@ -127,13 +127,13 @@ function settle(
  */
 export async function acceptA2aFileReceipt(params: A2aInboundReceiptParams): Promise<A2aInboundReceiptOutcome> {
   // AN UNREADABLE ENVELOPE IS AN ORDINARY MESSAGE, not a receipt this build
-  // could not read. `readEasyWireReceipt` answers `malformed` for both, so the
+  // could not read. `readPlayerOneWireReceipt` answers `malformed` for both, so the
   // envelope is read first: without this, every peer whose envelope broke would
   // have its messages swallowed as delivery facts and never delivered at all.
-  if (!readEasyWireEnvelope(params.metadata).ok) {
+  if (!readPlayerOneWireEnvelope(params.metadata).ok) {
     return { handled: false };
   }
-  const read = readEasyWireReceipt(params.metadata);
+  const read = readPlayerOneWireReceipt(params.metadata);
   if (!read.ok && read.reason === "absent") {
     return { handled: false };
   }

@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  getEasyDb,
-  closeEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
+  getPlayerOneDb,
+  closePlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
 import { ConnectionOAuthIntentStore } from "../../runtime/src/connections/store.js";
 import {
   createGoogleWorkspaceConnectionAdapter,
@@ -81,10 +81,10 @@ describe("runtime-owned Google Workspace connection journey", () => {
   let baseNow: number;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "easy-google-workspace-connection-"));
-    dbPath = path.join(root, "easy.db");
+    root = await mkdtemp(path.join(tmpdir(), "player-one-google-workspace-connection-"));
+    dbPath = path.join(root, "1p.db");
     baseNow = Date.now();
-    setEasyDbPathForTests(dbPath);
+    setPlayerOneDbPathForTests(dbPath);
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(root, "vault.db"),
       keyProvider: new StaticVaultKeyProvider({
@@ -96,15 +96,15 @@ describe("runtime-owned Google Workspace connection journey", () => {
   });
 
   afterEach(async () => {
-    closeEasyDb();
-    setEasyDbPathForTests(null);
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(null);
     closeVaultRuntimeForTests();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
   });
 
   function adapter(overrides: Partial<GoogleWorkspaceConnectionAdapterDependencies> = {}) {
     return createGoogleWorkspaceConnectionAdapter({
-      store: new ConnectionOAuthIntentStore(getEasyDb()),
+      store: new ConnectionOAuthIntentStore(getPlayerOneDb()),
       callbackUrl: CALLBACK_URL,
       deliver: async () => ({ deliveryId: "delivery-default", status: "queued" }),
       ...overrides,
@@ -168,13 +168,13 @@ describe("runtime-owned Google Workspace connection journey", () => {
     expect(
       getGoogleWorkspaceConnectionRequirements(
         { services: ["calendar"], access: "readonly" },
-        { env: { EASY_PUBLIC_URL: "https://tenant.example.test/" } },
+        { env: { PLAYER_ONE_PUBLIC_URL: "https://tenant.example.test/" } },
       ).callbackUrl,
     ).toBe(CALLBACK_URL);
     expect(() =>
       getGoogleWorkspaceConnectionRequirements(
         { services: ["calendar"], access: "readonly" },
-        { env: { EASY_PUBLIC_URL: "http://tenant.example.test" } },
+        { env: { PLAYER_ONE_PUBLIC_URL: "http://tenant.example.test" } },
       ),
     ).toThrow("public gateway URL must be a valid HTTPS URL");
   });
@@ -398,12 +398,12 @@ describe("runtime-owned Google Workspace connection journey", () => {
     expect(authorisationUrl.searchParams.get("prompt")).toBe("consent");
     expect(authorisationUrl.searchParams.get("redirect_uri")).toBe(CALLBACK_URL);
 
-    const intentRow = getEasyDb()
+    const intentRow = getPlayerOneDb()
       .prepare("SELECT * FROM connection_oauth_intents WHERE id = ?")
       .get(state) as Record<string, unknown>;
     expect(JSON.stringify(intentRow)).not.toContain("workspace-client-secret");
-    closeEasyDb();
-    setEasyDbPathForTests(dbPath);
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(dbPath);
 
     const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
@@ -591,7 +591,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
       const requested = new URL(started.authorizationUrl).searchParams.get("scope")?.split(" ") ?? [];
       expect(requested).toEqual(started.scopes);
 
-      const intentRow = getEasyDb()
+      const intentRow = getPlayerOneDb()
         .prepare("SELECT options_json FROM connection_oauth_intents WHERE id = ?")
         .get(state) as { options_json: string };
       expect(JSON.parse(intentRow.options_json)).toEqual({
@@ -618,7 +618,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
       })) as { scopes: string[] };
 
       expect(started.scopes).not.toContain(GMAIL_SETTINGS_BASIC);
-      const intentRow = getEasyDb()
+      const intentRow = getPlayerOneDb()
         .prepare("SELECT options_json FROM connection_oauth_intents WHERE id = ?")
         .get(state) as { options_json: string };
       expect(JSON.parse(intentRow.options_json)).toEqual({ services: ["gmail"], access: "readwrite" });

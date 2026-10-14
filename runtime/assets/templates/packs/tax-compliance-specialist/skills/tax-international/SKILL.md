@@ -2,7 +2,7 @@
 name: tax-international
 parent: tax-core
 description: "Cross-border position — NCTI (ex-GILTI)/FTC, treaties/withholding, Pillar Two top-up — where the rule for the year and the jurisdiction IS the answer, and 2025→2026 just rewrote it."
-metadata: {"easy": {"emoji": "🌐", "always": false}}
+metadata: {"player-one": {"emoji": "🌐", "always": false}}
 disable-model-invocation: true
 ---
 

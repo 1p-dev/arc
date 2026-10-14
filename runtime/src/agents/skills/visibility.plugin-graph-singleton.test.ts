@@ -17,7 +17,7 @@ import {
  * second graph.
  *
  * The prompt builder still lives in the plugin and reaches this resolver through
- * `easy/plugin-sdk/easy-skills`, which the loader evaluates in a graph of its
+ * `player-one/plugin-sdk/player-one-skills`, which the loader evaluates in a graph of its
  * own, while the runtime's own callers import the module directly. With the
  * cache in module scope each graph would hold its own Map, so every workspace
  * would be scanned once per graph instead of once per change -- a full tree walk
@@ -26,7 +26,7 @@ import {
  * fortnight removing. Nothing would raise; turns would just get slower.
  */
 
-// resolveSkillVisibilityFromInputs left the easy-skills seam with chunk 23's
+// resolveSkillVisibilityFromInputs left the player-one-skills seam with chunk 23's
 // trims; the proof loads the visibility module by path in the loader's jiti.
 type PluginSdkSkills = typeof import("./visibility.js");
 
@@ -35,7 +35,7 @@ let pluginGraph: PluginSdkSkills;
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {

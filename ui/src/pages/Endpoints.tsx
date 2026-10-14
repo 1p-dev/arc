@@ -190,7 +190,7 @@ function buildAnthropicQuickstart(
           `# Then run: claude`,
         ].join("\n"),
     note: ep.translate
-      ? "This endpoint serves every connected model family, so ids are qualified (provider/model) and features Anthropic has that the chosen family does not are dropped, named in an x-easy-proxy-unsupported response header."
+      ? "This endpoint serves every connected model family, so ids are qualified (provider/model) and features Anthropic has that the chosen family does not are dropped, named in an x-player-one-proxy-unsupported response header."
       : "This endpoint serves Claude models only, under their plain Anthropic ids, and forwards your request and its anthropic-beta headers to the provider unchanged.",
   };
 }
@@ -210,7 +210,7 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
   summary:
     "The LLM Endpoints page: OpenAI-compatible and Anthropic-compatible HTTP endpoints that give external apps direct access to every model " +
     "connected to this installation. These are raw model streams, " +
-    "not Easy agents or their sandboxed sessions. The endpoint card shows its base URL for SDKs and agents, the raw " +
+    "not Player One agents or their sandboxed sessions. The endpoint card shows its base URL for SDKs and agents, the raw " +
     "endpoint paths, model count and a copy-paste quickstart; the table below manages the keys (create, expiry, revoke).",
   skills: ["ui-endpoints"],
   panel: {
@@ -223,7 +223,7 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
       id: "configure-endpoint-client",
       label: "Connect an external app",
       mode: "draft",
-      prompt: "Help me connect this external app to the Easy LLM endpoint: ",
+      prompt: "Help me connect this external app to the Player One LLM endpoint: ",
     },
     {
       id: "explain-endpoint-keys",
@@ -286,7 +286,7 @@ export default function Endpoints() {
               title="Help with LLM endpoints"
             />
           )}
-          description="OpenAI-compatible and Anthropic-compatible endpoints for external apps. They provide raw model streams from your registered providers, not Easy agents or their sandboxed sessions."
+          description="OpenAI-compatible and Anthropic-compatible endpoints for external apps. They provide raw model streams from your registered providers, not Player One agents or their sandboxed sessions."
           actions={
             <Button
               variant="outline"
@@ -313,7 +313,7 @@ export default function Endpoints() {
           <Notice tone="warning" accent>
             <NoticeTitle>Your runtime doesn't support endpoints yet</NoticeTitle>
             <NoticeText>
-              This page needs a newer version of the Easy runtime. Update the runtime, then reload this page.
+              This page needs a newer version of the Player One runtime. Update the runtime, then reload this page.
             </NoticeText>
           </Notice>
         ) : error ? (

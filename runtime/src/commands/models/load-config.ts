@@ -4,17 +4,17 @@ import {
   loadConfig,
   readConfigFileSnapshotForWrite,
   setRuntimeConfigSnapshot,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "../../config/config.js";
 import type { RuntimeEnv } from "../../runtime.js";
 
 export type LoadedModelsConfig = {
-  sourceConfig: EasyConfig;
-  resolvedConfig: EasyConfig;
+  sourceConfig: PlayerOneConfig;
+  resolvedConfig: PlayerOneConfig;
   diagnostics: string[];
 };
 
-async function loadSourceConfigSnapshot(fallback: EasyConfig): Promise<EasyConfig> {
+async function loadSourceConfigSnapshot(fallback: PlayerOneConfig): Promise<PlayerOneConfig> {
   try {
     const { snapshot } = await readConfigFileSnapshotForWrite();
     if (snapshot.valid) {
@@ -50,6 +50,6 @@ export async function loadModelsConfigWithSource(params: {
   };
 }
 
-export async function loadModelsConfig(params: { commandName: string; runtime?: RuntimeEnv }): Promise<EasyConfig> {
+export async function loadModelsConfig(params: { commandName: string; runtime?: RuntimeEnv }): Promise<PlayerOneConfig> {
   return (await loadModelsConfigWithSource(params)).resolvedConfig;
 }

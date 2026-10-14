@@ -1,5 +1,5 @@
 export type {
-  EasyPluginApi,
+  PlayerOnePluginApi,
   ProviderAuthContext,
   ProviderAuthMethodNonInteractiveContext,
   ProviderAuthResult,

@@ -213,7 +213,7 @@ The platform controls compaction. Do not attempt to start, defer or cancel it.`,
     expect(canonical).toMatchObject({
       type: "message",
       message: {
-        openclawSystem: { type: "compaction-warning" },
+        playerOneSystem: { type: "compaction-warning" },
       },
     });
     expect(JSON.stringify(canonical)).not.toContain(SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE);
@@ -624,11 +624,11 @@ describe("compaction warning generations", () => {
     }
     const message = entry.message as {
       content: string;
-      openclawSystem?: { data?: Record<string, unknown> };
+      playerOneSystem?: { data?: Record<string, unknown> };
     };
     expect(message.content).toContain("cannot be compacted enough for this model");
     expect(message.content).not.toContain("was not needed");
-    expect(message.openclawSystem?.data).toMatchObject({
+    expect(message.playerOneSystem?.data).toMatchObject({
       state: "skipped",
       reason: "base_prompt_exceeds_model_window",
     });

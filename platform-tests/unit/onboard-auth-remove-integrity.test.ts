@@ -14,19 +14,19 @@ const configRuntime = vi.hoisted(() => ({
   // fail-closed cases assert was never called.
   //
   // It used to be a double of `writeConfigFile` on
-  // `easy/plugin-sdk/config-runtime`, which onboard-auth.ts does not import
+  // `player-one/plugin-sdk/config-runtime`, which onboard-auth.ts does not import
   // at all: its config writes go through `mutateConfigFile` on
-  // `easy/plugin-sdk/easy-config` (-> src/config/mutate.ts, which takes the
+  // `player-one/plugin-sdk/player-one-config` (-> src/config/mutate.ts, which takes the
   // writer straight from src/config/io.ts). So the double sat outside the code
   // path entirely -- the two cases that expect a rewritten config failed, and
   // the two `not.toHaveBeenCalled` assertions passed without measuring
   // anything. Third suite bitten by that leftover of 01p's write-path move
-  // (after 01m and agent-delete). The easy-config double below calls this on
+  // (after 01m and agent-delete). The player-one-config double below calls this on
   // every real write, so all four assertions are about the handler again.
   writeConfigFile: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/provider-auth", async () => {
+vi.mock("player-one/plugin-sdk/provider-auth", async () => {
   const [profiles, store, integrity, credentialState] = await Promise.all([
     import("../../runtime/src/agents/auth-profiles/profiles.js"),
     import("../../runtime/src/agents/auth-profiles/store.js"),
@@ -47,10 +47,10 @@ vi.mock("easy/plugin-sdk/provider-auth", async () => {
     upsertAuthProfileVaultBacked: profiles.upsertAuthProfileVaultBacked,
   };
 });
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => ({
+vi.mock("player-one/plugin-sdk/config-runtime", async (importOriginal) => ({
   // `loadConfig` only: this seam is not onboard-auth's write path, and a double
   // of its writer here is inert (see the note on configRuntime above).
-  ...(await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>()),
+  ...(await importOriginal<typeof import("player-one/plugin-sdk/config-runtime")>()),
   loadConfig: configRuntime.loadConfig,
 }));
 // The write path the handler actually uses. `importOriginal` keeps the rest of
@@ -142,8 +142,8 @@ describe("handleOnboardAuthRemove auth-store integrity (#351)", () => {
 
     rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "onboard-auth-remove-"));
     stateDir = path.join(rootDir, "state");
-    paths.configPath = path.join(stateDir, "openclaw.json");
-    storePath = path.join(rootDir, ".openclaw", "agents", "default", "agent", "auth-profiles.json");
+    paths.configPath = path.join(stateDir, "1p.json");
+    storePath = path.join(rootDir, ".1p", "agents", "default", "agent", "auth-profiles.json");
     fs.mkdirSync(path.dirname(storePath), { recursive: true });
     fs.mkdirSync(stateDir, { recursive: true });
 
@@ -151,17 +151,17 @@ describe("handleOnboardAuthRemove auth-store integrity (#351)", () => {
     for (const key of [
       "HOME",
       "USERPROFILE",
-      "EASY_STATE_DIR",
-      "EASY_CONFIG_PATH",
-      "EASY_AUTH_SINGLE_STORE",
+      "PLAYER_ONE_STATE_DIR",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_AUTH_SINGLE_STORE",
     ]) {
       savedEnv.set(key, process.env[key]);
     }
     process.env.HOME = rootDir;
     process.env.USERPROFILE = rootDir;
-    process.env.EASY_STATE_DIR = stateDir;
-    process.env.EASY_CONFIG_PATH = paths.configPath;
-    process.env.EASY_AUTH_SINGLE_STORE = "1";
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_CONFIG_PATH = paths.configPath;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "1";
 
     configRuntime.writeConfigFile.mockImplementation(async (config: unknown) => {
       fs.writeFileSync(paths.configPath, `${JSON.stringify(config, null, 2)}\n`);

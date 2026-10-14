@@ -14,7 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { onContactsChanged } from "../../flowdown/runtime/contact-events.js";
 import { createContact, getContact, OperatorCardFieldRefusal, updateContact } from "../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard, readOperatorTeamChatDisplay } from "../../flowdown/runtime/operator-card.js";

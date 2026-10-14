@@ -2,7 +2,7 @@
 name: communication
 description: "The unified way to reach the human operator: ask a question, send a notification, configure channels. Anything in the system that needs the operator, whether an agent, a flow, a cron job or a webhook, comes through here. Covers the operator tools, the channels admin page, routing across Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE and in-app, and how replies flow back."
 metadata:
-  easy:
+  player-one:
     emoji: "📨"
     always: false
 tier: core
@@ -88,7 +88,7 @@ Agent / flow / cron / webhook
            ├─────────────► In-app bell (always mirrored)
            ├─────────────► Telegram  (if configured)
            ├─────────────► Slack     (if configured)
-           └─────────────► ...any Easy channel plugin
+           └─────────────► ...any Player One channel plugin
 
 Operator replies from any channel ────────► inbound_claim hook
                                               │ observes Reply metadata or
@@ -167,7 +167,7 @@ Use this to *guide* the operator into a conversation rather than just telling th
 
 ### `operator_channel_config({ action, ... })`
 
-Reads and writes the operator's channel configuration through the platform state-path resolver, with automatic recovery from the legacy home-tree file. Use this when the operator tells you to set up, change or remove a channel. The registry stays separate from `openclaw.json` because that config has a strict schema.
+Reads and writes the operator's channel configuration through the platform state-path resolver, with automatic recovery from the legacy home-tree file. Use this when the operator tells you to set up, change or remove a channel. The registry stays separate from `1p.json` because that config has a strict schema.
 
 Actions:
 - `get` -- return current config (channels + routing)

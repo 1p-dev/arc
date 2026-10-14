@@ -2,7 +2,7 @@ import { resolveChannelDefaultAccountId } from "../channels/plugins/helpers.js";
 import { getChannelPlugin, listChannelPlugins, normalizeChannelId } from "../channels/plugins/index.js";
 import type { ChannelId } from "../channels/plugins/types.js";
 import { listAgentTargetedBindings } from "../config/bindings.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AgentBinding } from "../config/types.js";
 import { DEFAULT_ACCOUNT_ID } from "../routing/session-key.js";
 
@@ -33,7 +33,7 @@ function formatProviderState(entry: ProviderAccountStatus): string {
   return parts.join(", ");
 }
 
-export async function buildProviderStatusIndex(cfg: EasyConfig): Promise<Map<string, ProviderAccountStatus>> {
+export async function buildProviderStatusIndex(cfg: PlayerOneConfig): Promise<Map<string, ProviderAccountStatus>> {
   const map = new Map<string, ProviderAccountStatus>();
 
   for (const plugin of listChannelPlugins()) {
@@ -80,7 +80,7 @@ export async function buildProviderStatusIndex(cfg: EasyConfig): Promise<Map<str
   return map;
 }
 
-function resolveDefaultAccountId(cfg: EasyConfig, provider: ChannelId): string {
+function resolveDefaultAccountId(cfg: PlayerOneConfig, provider: ChannelId): string {
   const plugin = getChannelPlugin(provider);
   if (!plugin) {
     return DEFAULT_ACCOUNT_ID;
@@ -88,7 +88,7 @@ function resolveDefaultAccountId(cfg: EasyConfig, provider: ChannelId): string {
   return resolveChannelDefaultAccountId({ plugin, cfg });
 }
 
-function shouldShowProviderEntry(entry: ProviderAccountStatus, cfg: EasyConfig): boolean {
+function shouldShowProviderEntry(entry: ProviderAccountStatus, cfg: PlayerOneConfig): boolean {
   const plugin = getChannelPlugin(entry.provider);
   if (!plugin) {
     return Boolean(entry.configured);
@@ -109,7 +109,7 @@ function formatProviderEntry(entry: ProviderAccountStatus): string {
   return `${label}: ${formatProviderState(entry)}`;
 }
 
-export function summarizeBindings(cfg: EasyConfig, bindings: AgentBinding[]): string[] {
+export function summarizeBindings(cfg: PlayerOneConfig, bindings: AgentBinding[]): string[] {
   if (bindings.length === 0) {
     return [];
   }
@@ -134,7 +134,7 @@ export function summarizeBindings(cfg: EasyConfig, bindings: AgentBinding[]): st
 
 export function listProvidersForAgent(params: {
   summaryIsDefault: boolean;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   bindings: AgentBinding[];
   providerStatus: Map<string, ProviderAccountStatus>;
 }): string[] {

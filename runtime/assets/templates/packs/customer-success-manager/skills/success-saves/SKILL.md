@@ -2,7 +2,7 @@
 name: success-saves
 parent: success-core
 description: "Churn-risk detection and structured save plays — multi-signal convergence over single flags, the 48-hour intervention window, root-cause discipline, and the post-mortem that feeds the next save."
-metadata: {"easy": {"emoji": "🛟", "always": false}}
+metadata: {"player-one": {"emoji": "🛟", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,20 +1,20 @@
 import * as nodePath from "path";
 import { buildA2aHostedTurnContext } from "../../a2a/conversation/hosted-turn.js";
-import { resolveEasyConfigPath, resolveEasyManagedSkillsDir, resolveEasyStateDir } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath, resolvePlayerOneManagedSkillsDir, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { renderOpenOperatorQuestionsSection } from "../../channels/operator/open-questions.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
-import type { RiderLineEntry } from "../../infra/rider-session-lines.js";
+import type { SidekickLineEntry } from "../../infra/sidekick-session-lines.js";
 import { readCachedDiskSafeguardStatus } from "../../jobs/orchestrator/disk-safeguard.js";
 import { buildOpenTabsContext } from "../../panels/context.js";
-import { getEasyBuildInfo } from "../../platform/build-info.js";
+import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { buildComponentVersionsSection } from "../../platform/component-versions.js";
-import type { EasyPluginApi } from "../../plugins/types.js";
+import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { detectPromptSource } from "../../routing/prompt-source.js";
 import { resolveGatewayChannelForPrompt } from "../../routing/session-key-channel.js";
 import { buildSurfaceContext } from "../../sessions/surface-presence.js";
 import { buildMainUpdateDirective } from "../../update-gate/gate.js";
-import { resolveEasyShippedUpdatesDir } from "../../update-gate/shipped-updates-dir.js";
+import { resolvePlayerOneShippedUpdatesDir } from "../../update-gate/shipped-updates-dir.js";
 import { buildConversationModeContext } from "../../voice/conversation-modes.js";
 import {
   hasPendingLargeUploads,
@@ -45,7 +45,7 @@ import { isOrchestrationAgent } from "../tools/registry/tool-schemas.js";
 import { buildBootstrapBlock } from "./bootstrap-section.js";
 import { DISK_SAFEGUARD_SKILL, buildDiskSafeguardDirective } from "./disk-safeguard-section.js";
 // Moved out of `plugin/src/hooks/prompt-builder.ts` by plugin-migration chunk 22, body verbatim:
-// every `easy/plugin-sdk/*` seam import became the runtime module the seam re-exported, the
+// every `player-one/plugin-sdk/*` seam import became the runtime module the seam re-exported, the
 // plugin's own relative imports became this directory's siblings, the shipped release-notes
 // directory comes from the runtime fact (update-gate/shipped-updates-dir.ts, ruling R2) and
 // the disk safeguard is read through jobs/orchestrator/disk-safeguard.ts (chunk 19's module).
@@ -62,7 +62,7 @@ import {
 import { buildJobContext } from "./job-context.js";
 import { buildOperatorPromptBlock, buildOperatorTimeZoneLine, withholdsOperatorFacts } from "./operator-section.js";
 import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
-import { execReachesRiderComputer, resolveRiderLineEntries, resolveRiderReach } from "./rider-lines.js";
+import { execReachesSidekickComputer, resolveSidekickLineEntries, resolveSidekickReach } from "./sidekick-lines.js";
 import { buildSkillSections } from "./skill-injections.js";
 import { buildForceLoadedSection } from "./skills-sections.js";
 import { buildSystemPathPromptSections } from "./system-paths.js";
@@ -71,10 +71,10 @@ import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.
 import { buildUiCardsSection } from "./ui-cards-section.js";
 
 // The seam names the plugin bound, kept as local aliases so the body below reads verbatim.
-const getConfigPath = resolveEasyConfigPath;
-const getStateDir = resolveEasyStateDir;
-const getBuildInfo = getEasyBuildInfo;
-const resolveShippedUpdatesDir = resolveEasyShippedUpdatesDir;
+const getConfigPath = resolvePlayerOneConfigPath;
+const getStateDir = resolvePlayerOneStateDir;
+const getBuildInfo = getPlayerOneBuildInfo;
+const resolveShippedUpdatesDir = resolvePlayerOneShippedUpdatesDir;
 
 // The shipped-updates directory is a fact of the install layout, fixed for the
 // life of the process; resolving it walks the package roots (three package.json
@@ -86,9 +86,9 @@ function shippedUpdatesDirOnce(): string {
 }
 
 /**
- * Register the `before_prompt_build` hook on the Easy plugin API.
+ * Register the `before_prompt_build` hook on the Player One plugin API.
  *
- * Two phases are handled in a single callback (Easy fires both):
+ * Two phases are handled in a single callback (Player One fires both):
  *   1. `phase === "tools"`: returns `{ toolVisibilityInputs }` -- the
  *      gathered visibility inputs. The runtime decides the per-turn allow
  *      list from them (resolveTurnAllowList, agents/tools/policy/) at the
@@ -107,7 +107,7 @@ function shippedUpdatesDirOnce(): string {
  * is a module import.
  */
 /** What a turn's build decided to write into the chat's transcript. */
-type TurnEntrySink = { transcriptSystemEntries?: RiderLineEntry[] };
+type TurnEntrySink = { transcriptSystemEntries?: SidekickLineEntry[] };
 
 function withTurnEntries<T>(result: T, sink: TurnEntrySink): T {
   const entries = sink.transcriptSystemEntries;
@@ -117,12 +117,12 @@ function withTurnEntries<T>(result: T, sink: TurnEntrySink): T {
   return { ...result, transcriptSystemEntries: entries };
 }
 
-export function installPromptBuilderHook(api: EasyPluginApi): void {
-  // Per-turn timing (EASY_TURN_TIMING=1): time each hook phase so the
+export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
+  // Per-turn timing (PLAYER_ONE_TURN_TIMING=1): time each hook phase so the
   // "delay before the response starts" can be attributed. The wrapper is a
   // pass-through when the flag is off. See ../turn-timing.ts.
   api.on("before_prompt_build", async (_event: any, ctx: any) => {
-    // The turn's transcript entries (the Easy Rider lines) are decided inside
+    // The turn's transcript entries (the Sidekick lines) are decided inside
     // the build and attached here, once, so no return path can drop them.
     const turnEntries: TurnEntrySink = {};
     if (!turnTimingEnabled()) {
@@ -169,7 +169,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     const isFirstTurn = !event.messages || event.messages.length === 0;
 
     // G1 patch (tiered-tools-visibility): "tools" phase fires early, before
-    // Easy builds effectiveTools. Since chunk 07 stage-one step 2 this
+    // Player One builds effectiveTools. Since chunk 07 stage-one step 2 this
     // phase DECIDES NOTHING: it gathers the visibility inputs the plugin
     // still holds (prompt config, stored-policy allowlist, session loads,
     // registry names, speak-back mode, the persisted jail floor) and returns
@@ -205,7 +205,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // runtime/assets/skills/channel-{webchat,voice,telegram,...}). The standing
     // `[Active surfaces: ...]` block keeps the model aware of every surface
     // attached to this session -- birth channel plus dynamic viewers (voice
-    // call, web UI viewer, site-assist panel, Easy Rider window) and the
+    // call, web UI viewer, site-assist panel, Sidekick window) and the
     // machine line each attached window reports. It rides the model-bound tail,
     // not the system prompt: see volatileModelContext below, and
     // planning/chat-surface/surface-presence.md.
@@ -229,12 +229,12 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // A sandboxed agent, and any agent in a chat somebody on another instance
     // started, gets the operator's name only: no notes and no zone
     // (`operator-section.ts`, the one rule; the coordinator's ruling of
-    // 2026-09-24). The Easy Rider lines follow the same rule, and are not in
+    // 2026-09-24). The Sidekick lines follow the same rule, and are not in
     // the prompt at all: they are transcript entries written when they change
-    // for a chat (`rider-lines.ts`, attached by the hook handler above, #810).
+    // for a chat (`sidekick-lines.ts`, attached by the hook handler above, #810).
     const operatorFactsWithheld = withholdsOperatorFacts({ agentId, sessionKey });
 
-    // Easy identity and platform knowledge are in the
+    // Player One identity and platform knowledge are in the
     // `system-knowledge` skill (hinted on main by default) and referenced from
     // `nano-main-identity` (force-loaded on main). Only environment-specific paths
     // are injected here -- the skill points at this block as the source of
@@ -244,13 +244,13 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // workspace block follows role-specific content.
     const stateDir = getStateDir();
     const configFile = getConfigPath();
-    const persistenceNoteOff = /^(1|true|yes|on)$/i.test((process.env.EASY_HIDE_PERSISTENCE_NOTE ?? "").trim());
+    const persistenceNoteOff = /^(1|true|yes|on)$/i.test((process.env.PLAYER_ONE_HIDE_PERSISTENCE_NOTE ?? "").trim());
     const systemPathSections = buildSystemPathPromptSections({
       stateDir,
       configFile,
       workspaceDir,
-      publicUrl: process.env.EASY_PUBLIC_URL?.trim().replace(/\/+$/, ""),
-      toolsDir: process.env.EASY_TOOLS?.trim() || nodePath.join(stateDir, "tools"),
+      publicUrl: process.env.PLAYER_ONE_PUBLIC_URL?.trim().replace(/\/+$/, ""),
+      toolsDir: process.env.PLAYER_ONE_TOOLS?.trim() || nodePath.join(stateDir, "tools"),
       showPersistenceNote: stateDir.startsWith("/data") && !persistenceNoteOff,
     });
 
@@ -342,9 +342,9 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
 
     // --- Tiered skills injection: force-loaded (full content) + hinted (name+desc).
     // Gated by the skillPreload toggle in prompt config.
-    // Our hook injects skills sections directly; Easy's native <available_skills>
+    // Our hook injects skills sections directly; Player One's native <available_skills>
     // is suppressed via skills.limits.maxSkillsInPrompt=0 (set by skills-sync).
-    // Sub-stage timing for the context phase (EASY_TURN_TIMING=1): collected
+    // Sub-stage timing for the context phase (PLAYER_ONE_TURN_TIMING=1): collected
     // unconditionally (Date.now is free at this rate), logged only when the
     // flag is on, via logPromptSubStages at each exit below.
     const subStages: string[] = [];
@@ -394,12 +394,12 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // is noise -- pass isSandbox so the sandbox branch (hinted: []) applies.
     const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, sandboxed);
 
-    // The Easy Rider lines this chat has not been told yet: written into its
+    // The Sidekick lines this chat has not been told yet: written into its
     // transcript ahead of the turn by the runner, only for a chat the
     // operator-device decider lets reach the operator's computers and whose
     // tools include one that does (every tool it may load counts), never on a
     // voice turn or where the operator's facts are withheld. Usually none (#810).
-    turnEntries.transcriptSystemEntries = resolveRiderLineEntries({
+    turnEntries.transcriptSystemEntries = resolveSidekickLineEntries({
       transcriptMessages: event.transcriptMessages,
       agentId,
       sessionKey,
@@ -411,13 +411,13 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       spawnedBy: typeof ctx.spawnedBy === "string" ? ctx.spawnedBy : undefined,
       telephonyTurn: ctx.telephonyTurn === true ? true : undefined,
       teamChatChain: ctx.teamChatChain,
-      reach: resolveRiderReach({
+      reach: resolveSidekickReach({
         toolNames: new Set(
           [...toolsVisibility.forceLoaded, ...toolsVisibility.hinted, ...toolsVisibility.discoverable].map(
             (tool) => tool.name,
           ),
         ),
-        execReachesNode: execReachesRiderComputer(runtimeConfig, agentId),
+        execReachesNode: execReachesSidekickComputer(runtimeConfig, agentId),
       }),
     });
     console.log(
@@ -441,7 +441,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
 
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.
-    const skillsDir = resolveEasyManagedSkillsDir();
+    const skillsDir = resolvePlayerOneManagedSkillsDir();
     const preloadSkillNames =
       !sharedSkillsPrompt &&
       !roleSpecificSkillsPrompt &&
@@ -500,7 +500,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       : "";
     subStages.push(`instructions=${Date.now() - tInstructions}ms`);
 
-    // --- Compact runtime footer (replaces Easy's verbose ## Runtime).
+    // --- Compact runtime footer (replaces Player One's verbose ## Runtime).
     // One line. Full status is available via oc_session_status / /status.
     // Includes the agent's friendly name so the LLM knows what to call
     // itself even when ROLE.md is empty or doesn't carry an identity anchor.
@@ -564,10 +564,10 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // the surfaces on every attach, detach, mode change and five-minute sweep
     // of a dead window's record; the conversation mode when speak-back is
     // toggled or a live call takes precedence over it; the loop-break warning
-    // between attempts of a single turn. (The Easy Rider lines rode here until
+    // between attempts of a single turn. (The Sidekick lines rode here until
     // 2026-09-24. Re-created after the newest message on every call, they read
     // as news every time and derailed a helper, so they are now transcript
-    // entries written when they change: `rider-lines.ts`, #810.) They ride `appendTrailingModelContext`, which
+    // entries written when they change: `sidekick-lines.ts`, #810.) They ride `appendTrailingModelContext`, which
     // lands after the final cache breakpoint as a hidden per-turn entry, so the
     // model still reads what is attached RIGHT NOW on every turn while a
     // transition costs only its own tokens (operator ruling 2026-09-11 -- the
@@ -640,8 +640,8 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     };
 
     // NB: job context, the surfaces, the conversation mode and the loop-break
-    // warning are deliberately NOT members here, and nor are the Easy Rider
-    // lines, which are transcript entries now (`rider-lines.ts`). Each
+    // warning are deliberately NOT members here, and nor are the Sidekick
+    // lines, which are transcript entries now (`sidekick-lines.ts`). Each
     // changes between the turns of one session, and anything in the system
     // block that moves invalidates the whole message cache behind it (both
     // providers cache tools -> system -> messages). They ride

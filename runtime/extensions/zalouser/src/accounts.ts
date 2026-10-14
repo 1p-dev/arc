@@ -3,8 +3,8 @@ import {
   DEFAULT_ACCOUNT_ID,
   normalizeAccountId,
   resolveMergedAccountConfig,
-} from "easy/plugin-sdk/account-resolution";
-import type { EasyConfig } from "../runtime-api.js";
+} from "player-one/plugin-sdk/account-resolution";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import type { ResolvedZalouserAccount, ZalouserAccountConfig, ZalouserConfig } from "./types.js";
 import { checkZaloAuthenticated, getZaloUserInfo } from "./zalo-js.js";
 
@@ -12,7 +12,7 @@ const { listAccountIds: listZalouserAccountIds, resolveDefaultAccountId: resolve
   createAccountListHelpers("zalouser");
 export { listZalouserAccountIds, resolveDefaultZalouserAccountId };
 
-function mergeZalouserAccountConfig(cfg: EasyConfig, accountId: string): ZalouserAccountConfig {
+function mergeZalouserAccountConfig(cfg: PlayerOneConfig, accountId: string): ZalouserAccountConfig {
   const merged = resolveMergedAccountConfig<ZalouserAccountConfig>({
     channelConfig: cfg.channels?.zalouser as ZalouserAccountConfig | undefined,
     accounts: (cfg.channels?.zalouser as ZalouserConfig | undefined)?.accounts as
@@ -44,7 +44,7 @@ function resolveProfile(config: ZalouserAccountConfig, accountId: string): strin
   return "default";
 }
 
-function resolveZalouserAccountBase(params: { cfg: EasyConfig; accountId?: string | null }) {
+function resolveZalouserAccountBase(params: { cfg: PlayerOneConfig; accountId?: string | null }) {
   const accountId = normalizeAccountId(params.accountId);
   const baseEnabled = (params.cfg.channels?.zalouser as ZalouserConfig | undefined)?.enabled !== false;
   const merged = mergeZalouserAccountConfig(params.cfg, accountId);
@@ -57,7 +57,7 @@ function resolveZalouserAccountBase(params: { cfg: EasyConfig; accountId?: strin
 }
 
 export async function resolveZalouserAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }): Promise<ResolvedZalouserAccount> {
   const { accountId, enabled, merged, profile } = resolveZalouserAccountBase(params);
@@ -74,7 +74,7 @@ export async function resolveZalouserAccount(params: {
 }
 
 export function resolveZalouserAccountSync(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }): ResolvedZalouserAccount {
   const { accountId, enabled, merged, profile } = resolveZalouserAccountBase(params);
@@ -89,7 +89,7 @@ export function resolveZalouserAccountSync(params: {
   };
 }
 
-export async function listEnabledZalouserAccounts(cfg: EasyConfig): Promise<ResolvedZalouserAccount[]> {
+export async function listEnabledZalouserAccounts(cfg: PlayerOneConfig): Promise<ResolvedZalouserAccount[]> {
   const ids = listZalouserAccountIds(cfg);
   const accounts = await Promise.all(ids.map((accountId) => resolveZalouserAccount({ cfg, accountId })));
   return accounts.filter((account) => account.enabled);

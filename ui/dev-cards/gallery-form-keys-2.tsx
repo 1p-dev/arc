@@ -58,7 +58,7 @@ type Case = {
   answeredSecrets?: string[];
 };
 
-const BEFORE = "I need the account details and two keys. The keys go straight into Easy Vault.";
+const BEFORE = "I need the account details and two keys. The keys go straight into Player One Vault.";
 const AFTER = "Each key goes to the vault as you leave its field; nothing is kept in the chat.";
 
 const field = (id: string, component: string, props: Record<string, unknown>) => ({ id, component, ...props });

@@ -5,7 +5,7 @@ import {
   normalizeProviderIdForAuth,
   resolveModelRefFromString,
 } from "../../agents/model-selection.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveProfileOverride } from "./directive-handling.auth-profile.js";
 import type { InlineDirectives } from "./directive-handling.parse.js";
 import { type ModelDirectiveSelection, resolveModelDirectiveSelection } from "./model-selection.js";
@@ -45,7 +45,7 @@ function resolveStoredNumericProfileModelDirective(params: { raw: string; agentD
 
 export function resolveModelSelectionFromDirective(params: {
   directives: InlineDirectives;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir: string;
   defaultProvider: string;
   /** The route's model; undefined when the route names none (no provider connected). */

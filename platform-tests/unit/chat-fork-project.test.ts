@@ -52,7 +52,7 @@ vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   getActiveSurfaces: vi.fn(() => []),
   recordSurfaceChange: vi.fn(),
   buildSurfaceContext: vi.fn(() => undefined),
-  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
+  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "sidekick", "forge"]),
   hasDynamicSurface: vi.fn(() => false),
 }));
 
@@ -64,7 +64,7 @@ vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOrig
   emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { chatAppendHandlers } from "../../runtime/src/gateway/server-methods/chat-append.js";
 import {
   clearGatewaySessionInputRuntime,
@@ -249,7 +249,7 @@ describe("chat.appendMessage persistence failure", () => {
       sessionId: "header-only-session",
       filePath: join(directory, "header-only.jsonl"),
       created: true,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     mocks.appendTranscriptMessage.mockImplementation(() => {
       throw new Error("Transcript append was not persisted: message-id");
@@ -283,7 +283,7 @@ describe("chat.appendMessage persistence failure", () => {
       sessionId: "header-only-session",
       filePath: join(directory, "header-only.jsonl"),
       created: true,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     mocks.deliverSessionInput.mockResolvedValue({
       deliveryId: "voice-delivery-id",
@@ -364,7 +364,7 @@ describe("chat.appendMessage persistence failure", () => {
       sessionId: "audio-session",
       filePath: join(directory, "audio.jsonl"),
       created: false,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     mocks.deliverSessionInput.mockResolvedValue({
       deliveryId: "audio-delivery-id",
@@ -447,7 +447,7 @@ describe("chat.appendMessage persistence failure", () => {
       sessionId: "audio-session",
       filePath: join(directory, "audio.jsonl"),
       created: false,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     mocks.deliverSessionInput.mockResolvedValue({ deliveryId: "mixed-delivery-id", status: "queued" });
 
@@ -484,7 +484,7 @@ describe("chat.appendMessage persistence failure", () => {
       sessionId: "audio-session",
       filePath: join(directory, "audio.jsonl"),
       created: false,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     mocks.requireChatAttachmentRefsAccess.mockRejectedValueOnce(
       new Error("workspace_not_found_or_inaccessible"),
@@ -534,7 +534,7 @@ describe("chat.appendMessage persistence failure", () => {
       sessionId: "voice-session",
       filePath: join(directory, "voice.jsonl"),
       created: false,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     mocks.transcribeAudioAttachmentRefs.mockResolvedValueOnce(["Recorded words"]);
     mocks.appendAttachmentManifestToText.mockReturnValueOnce("Recorded words with manifest");
@@ -595,7 +595,7 @@ describe("chat.appendMessage persistence failure", () => {
       sessionId: "existing-session",
       filePath: join(directory, "existing.jsonl"),
       created: false,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
 
     let response: { ok: boolean; payload: any } | undefined;
@@ -642,7 +642,7 @@ describe("chat.appendMessage persistence failure", () => {
       sessionId: "existing-session",
       filePath: join(directory, "existing.jsonl"),
       created: false,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     mocks.deliverSessionInput.mockResolvedValue({
       deliveryId: "dropped-delivery-id",

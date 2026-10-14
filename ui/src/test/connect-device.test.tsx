@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * `/connect-device`, the browser half of Easy Rider's sign-in.
+ * `/connect-device`, the browser half of Sidekick's sign-in.
  *
  * Two things are load-bearing here and neither is cosmetic. The page hands a
  * one-time code to whatever `redirect_uri` says, so the loopback guard is the
@@ -24,15 +24,15 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/gateway/settings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/settings")>()),
-  getEasyAuthUrl: () => "https://instance.example.test",
+  getPlayerOneAuthUrl: () => "https://instance.example.test",
   loadConfig: () => ({ sidecarToken: state.sessionToken }),
   saveConfig: vi.fn(),
   resolveGatewayUrl: (url: string) => url,
 }));
 
-vi.mock("@/gateway/easyAuthApi", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/gateway/easyAuthApi")>()),
-  createEasyAuthApi: () => ({ createDeviceCode: state.createDeviceCode, login: state.login }),
+vi.mock("@/gateway/playerOneAuthApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/playerOneAuthApi")>()),
+  createPlayerOneAuthApi: () => ({ createDeviceCode: state.createDeviceCode, login: state.login }),
 }));
 
 vi.mock("@/lib/device-connect", async (importOriginal) => ({
@@ -50,7 +50,7 @@ import {
   parseSelfReturnRedirect,
 } from "@/lib/device-connect";
 
-const STATE = "state-nonce-value-from-rider";
+const STATE = "state-nonce-value-from-sidekick";
 const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const REDIRECT = "http://127.0.0.1:53125/callback";
 const EXTENSION_ID = "nkjfmhcjdnbakpgkhlmldcgkhbanjfpo";
@@ -187,7 +187,7 @@ describe("the redirect guard", () => {
 describe("the consent page", () => {
   it("names the computer and what approving grants", () => {
     renderPage(connectQuery());
-    expect(screen.getByRole("heading", { name: "Connect Easy Rider on Frank's PC?" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Connect Sidekick on Frank's PC?" })).toBeInTheDocument();
     expect(screen.getByText(/lets agents on this instance reach this computer/i)).toBeInTheDocument();
     expect(screen.getByText("Windows")).toBeInTheDocument();
     // Nothing is asked for until the user says so.
@@ -246,7 +246,7 @@ describe("the consent page", () => {
     renderPage(extensionQuery());
 
     expect(
-      screen.getByRole("heading", { name: "Connect Easy Rider in Brave on Windows?" }),
+      screen.getByRole("heading", { name: "Connect Sidekick in Brave on Windows?" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/lets agents on this instance reach this browser/i)).toBeInTheDocument();
     expect(screen.getByText("Browser extension")).toBeInTheDocument();
@@ -289,7 +289,7 @@ describe("the consent page", () => {
   it("keeps the computer's words for a computer, whatever the extension is shown", () => {
     renderPage(connectQuery());
 
-    expect(screen.getByRole("heading", { name: "Connect Easy Rider on Frank's PC?" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Connect Sidekick on Frank's PC?" })).toBeInTheDocument();
     expect(screen.getByText(/reach this computer/i)).toBeInTheDocument();
     expect(screen.queryByText(/^Extension /)).not.toBeInTheDocument();
   });
@@ -310,7 +310,7 @@ describe("the consent page", () => {
 describe("the browser coming back from its own approval", () => {
   it("says the sign in is finishing, and asks for no second approval", () => {
     renderPage("/connect-device?code=abc123&state=xyz");
-    expect(screen.getByRole("heading", { name: "Easy Rider is signing in" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Sidekick is signing in" })).toBeTruthy();
     expect(screen.getByText(/You can close this tab/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
   });

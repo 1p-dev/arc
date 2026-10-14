@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { parseFrontmatterBlock } from "../markdown/frontmatter.js";
 import { isPathInsideWithRealpath } from "../security/scan-paths.js";
@@ -154,7 +154,7 @@ function loadBundleCommandsFromRoot(params: { pluginId: string; commandRoot: str
 
 export function loadEnabledClaudeBundleCommands(params: {
   workspaceDir: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }): ClaudeBundleCommandSpec[] {
   const registry = loadPluginManifestRegistry({
     workspaceDir: params.workspaceDir,

@@ -34,11 +34,11 @@ afterEach(() => {
 
 describe("bare metal: one root", () => {
   it("lists the old zero-byte databases at the root and leaves the live ones alone", () => {
-    const home = path.join(root, ".openclaw");
-    touch(path.join(home, "easy.db"), "live");
+    const home = path.join(root, ".1p");
+    touch(path.join(home, "1p.db"), "live");
     touch(path.join(home, "sessions.db"), "live");
-    touch(path.join(home, "openclaw.json"), "{}");
-    touch(path.join(home, "openclaw.json.bak"), "{}");
+    touch(path.join(home, "1p.json"), "{}");
+    touch(path.join(home, "1p.json.bak"), "{}");
     const core = touch(path.join(home, "core.db"), "");
     const gateway = touch(path.join(home, "gateway.db"), "");
     touch(path.join(home, "just-created.db"), "", FRESH);
@@ -52,7 +52,7 @@ describe("bare metal: one root", () => {
   });
 
   it("names the orphan databases at the state root even when they carry bytes", () => {
-    const home = path.join(root, ".openclaw");
+    const home = path.join(root, ".1p");
     const orphan = touch(path.join(home, "team-orchestration.db"), "old rows");
     const empty = touch(path.join(home, "plugin.db"), "");
     const findings = listStrayStateFiles({ stateDir: home, configHome: home, now: NOW });
@@ -63,8 +63,8 @@ describe("bare metal: one root", () => {
   });
 
   it("an all-clear tree reports nothing, and a missing root is not an error", () => {
-    const home = path.join(root, ".openclaw");
-    touch(path.join(home, "easy.db"), "live");
+    const home = path.join(root, ".1p");
+    touch(path.join(home, "1p.db"), "live");
     expect(listStrayStateFiles({ stateDir: home, configHome: home, now: NOW })).toEqual([]);
     expect(
       listStrayStateFiles({
@@ -78,13 +78,13 @@ describe("bare metal: one root", () => {
 describe("k8s: the state dir and the config home are separate mounts", () => {
   it("flags regular config copies and their ring, and a state database, under the config home", () => {
     const stateDir = path.join(root, "data", "state");
-    const home = path.join(root, "home", "node", ".openclaw");
-    touch(path.join(stateDir, "openclaw.json"), "{}");
-    touch(path.join(stateDir, "openclaw.json.bak"), "{}");
+    const home = path.join(root, "home", "node", ".1p");
+    touch(path.join(stateDir, "1p.json"), "{}");
+    touch(path.join(stateDir, "1p.json.bak"), "{}");
     touch(path.join(stateDir, "sessions.db"), "live");
-    const copy = touch(path.join(home, "openclaw.json"), "{}");
-    const bak1 = touch(path.join(home, "openclaw.json.bak.1"), "{}");
-    const broken = touch(path.join(home, "openclaw.json.broken.2026-06-01"), "{");
+    const copy = touch(path.join(home, "1p.json"), "{}");
+    const bak1 = touch(path.join(home, "1p.json.bak.1"), "{}");
+    const broken = touch(path.join(home, "1p.json.broken.2026-06-01"), "{");
     const staleDb = touch(path.join(home, "sessions.db"), "stale");
     touch(path.join(home, "workspaces", "bay", "notes.md"), "keep");
     touch(path.join(home, "custom-skills", "x", "SKILL.md"), "keep");
@@ -96,27 +96,27 @@ describe("k8s: the state dir and the config home are separate mounts", () => {
       ["config-copy-at-config-home", broken],
       ["state-db-at-config-home", staleDb],
     ]);
-    expect(findings[0]?.reason).toContain(path.join(stateDir, "openclaw.json"));
+    expect(findings[0]?.reason).toContain(path.join(stateDir, "1p.json"));
   });
 
   it("a symlink from the config home to the live config is the intended bridge, not a stray", () => {
     const stateDir = path.join(root, "data", "state");
-    const home = path.join(root, "home", "node", ".openclaw");
-    const live = touch(path.join(stateDir, "openclaw.json"), "{}");
+    const home = path.join(root, "home", "node", ".1p");
+    const live = touch(path.join(stateDir, "1p.json"), "{}");
     fs.mkdirSync(home, { recursive: true });
-    fs.symlinkSync(live, path.join(home, "openclaw.json"));
+    fs.symlinkSync(live, path.join(home, "1p.json"));
     expect(listStrayStateFiles({ stateDir, configHome: home, now: NOW })).toEqual([]);
   });
 
   it("the state root's own ring and live databases are never flagged", () => {
     const stateDir = path.join(root, "data", "state");
-    const home = path.join(root, "home", "node", ".openclaw");
+    const home = path.join(root, "home", "node", ".1p");
     fs.mkdirSync(home, { recursive: true });
-    touch(path.join(stateDir, "openclaw.json"), "{}");
-    for (const name of ["openclaw.json.bak", "openclaw.json.bak.1", "openclaw.json.good.1", "openclaw.json.broken.1"]) {
+    touch(path.join(stateDir, "1p.json"), "{}");
+    for (const name of ["1p.json.bak", "1p.json.bak.1", "1p.json.good.1", "1p.json.broken.1"]) {
       touch(path.join(stateDir, name), "{}");
     }
-    touch(path.join(stateDir, "easy.db"), "live");
+    touch(path.join(stateDir, "1p.db"), "live");
     touch(path.join(stateDir, "sessions.db"), "live");
     expect(listStrayStateFiles({ stateDir, configHome: home, now: NOW })).toEqual([]);
   });
@@ -124,10 +124,10 @@ describe("k8s: the state dir and the config home are separate mounts", () => {
   it("resolves both roots from the environment when none are given", () => {
     const stateDir = path.join(root, "data", "state");
     const home = path.join(root, "home", "node");
-    const copy = touch(path.join(home, ".openclaw", "openclaw.json"), "{}");
+    const copy = touch(path.join(home, ".1p", "1p.json"), "{}");
     fs.mkdirSync(stateDir, { recursive: true });
     const findings = listStrayStateFiles({
-      env: { HOME: home, EASY_STATE_DIR: stateDir } as NodeJS.ProcessEnv,
+      env: { HOME: home, PLAYER_ONE_STATE_DIR: stateDir } as NodeJS.ProcessEnv,
       now: NOW,
     });
     expect(findings.map((f) => f.path)).toEqual([copy]);

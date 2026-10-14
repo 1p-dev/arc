@@ -1,6 +1,6 @@
-import type { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveStorePath, updateLastRoute } from "easy/plugin-sdk/config-runtime";
-import type { MsgContext } from "easy/plugin-sdk/reply-runtime";
+import type { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveStorePath, updateLastRoute } from "player-one/plugin-sdk/config-runtime";
+import type { MsgContext } from "player-one/plugin-sdk/reply-runtime";
 import { formatError } from "../../session.js";
 
 export function trackBackgroundTask(backgroundTasks: Set<Promise<unknown>>, task: Promise<unknown>) {

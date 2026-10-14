@@ -1,7 +1,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
 import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
-import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import {
   applyLocalNoAuthHeaderOverride,
@@ -14,8 +14,8 @@ import { createAnthropicEffortWrapper } from "../agents/pi-embedded-runner/anthr
 import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } from "../agents/pi-model-discovery.js";
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
-import { isVoiceOnlyProvider } from "../canon/easy-voice.js";
-import type { EasyConfig } from "../config/config.js";
+import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
@@ -32,7 +32,7 @@ export type ProtocolProxyModel = {
 type RawRegistry = Pick<DiscoveredModelRegistry, "find" | "getAll">;
 
 async function loadRawRegistry(): Promise<RawRegistry> {
-  const agentDir = resolveEasyCodingAgentDir();
+  const agentDir = resolvePlayerOneCodingAgentDir();
   const credentials = discoverAuthStorage(agentDir);
   return discoverModels(credentials, agentDir, {
     apiProviderResolver: getBuiltInApiProvider,
@@ -70,7 +70,7 @@ function carriesNonApiKeyCredential(model: Model<Api>): boolean {
  */
 async function resolveForwardableAuth(params: {
   model: Model<Api>;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir: string;
 }): Promise<ResolvedProviderAuth | undefined> {
   const anyKind = carriesNonApiKeyCredential(params.model);
@@ -103,7 +103,7 @@ async function resolveForwardableAuth(params: {
 
 async function resolveEligibleModel(params: {
   model: Model<Api>;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir: string;
 }): Promise<ProtocolProxyModel | undefined> {
   if (params.model.provider === TEST_HARNESS_PROVIDER_ID || isVoiceOnlyProvider(params.model.provider)) {
@@ -128,8 +128,8 @@ async function resolveEligibleModel(params: {
   };
 }
 
-export async function listProtocolProxyModels(cfg?: EasyConfig): Promise<ProtocolProxyModel[]> {
-  const agentDir = resolveEasyCodingAgentDir();
+export async function listProtocolProxyModels(cfg?: PlayerOneConfig): Promise<ProtocolProxyModel[]> {
+  const agentDir = resolvePlayerOneCodingAgentDir();
   const registry = await loadRawRegistry();
   const unique = new Map<string, Model<Api>>();
   for (const model of registry.getAll()) {
@@ -165,14 +165,14 @@ export async function listProtocolProxyModels(cfg?: EasyConfig): Promise<Protoco
 
 export async function resolveProtocolProxyModel(params: {
   requested: string | undefined;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }): Promise<ProtocolProxyModel | undefined> {
   const parsed = parseProtocolProxyModel(params.requested);
-  // Easy Provider only transcribes voice: the proxy never forwards to it.
+  // Player One Provider only transcribes voice: the proxy never forwards to it.
   if (!parsed || isVoiceOnlyProvider(parsed.provider)) {
     return undefined;
   }
-  const agentDir = resolveEasyCodingAgentDir();
+  const agentDir = resolvePlayerOneCodingAgentDir();
   const registry = await loadRawRegistry();
   const model = registry.find(parsed.provider, parsed.model) as Model<Api> | null;
   if (!model || model.provider !== parsed.provider || model.id !== parsed.model) {

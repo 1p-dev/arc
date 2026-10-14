@@ -1,6 +1,6 @@
-import { resolveFetch } from "easy/plugin-sdk/infra-runtime";
-import { generateSecureUuid } from "easy/plugin-sdk/infra-runtime";
-import { fetchWithTimeout } from "easy/plugin-sdk/text-runtime";
+import { resolveFetch } from "player-one/plugin-sdk/infra-runtime";
+import { generateSecureUuid } from "player-one/plugin-sdk/infra-runtime";
+import { fetchWithTimeout } from "player-one/plugin-sdk/text-runtime";
 
 export type SignalRpcOptions = {
   baseUrl: string;

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { DiskSafeguardStatus } from "../infra/resource-disk.js";
 import { getDiskSafeguardStatus, isDiskSafeguardActive } from "../infra/resource-monitor.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
@@ -28,7 +28,7 @@ export type DiskSafeguardAffectedSession = {
 
 type AffectedSessionSubscriber = (event: DiskSafeguardAffectedSession) => void;
 
-const DISK_SAFEGUARD_RUNTIME_KEY = Symbol.for("openclaw.diskSafeguardRuntime");
+const DISK_SAFEGUARD_RUNTIME_KEY = Symbol.for("player-one.diskSafeguardRuntime");
 const runtimeState = resolveGlobalSingleton(DISK_SAFEGUARD_RUNTIME_KEY, () => ({
   affectedByEpisode: new Map<string, Set<string>>(),
   affectedSessionSubscribers: new Set<AffectedSessionSubscriber>(),
@@ -68,7 +68,7 @@ export function clearDiskSafeguardAffectedEpisode(episodeId: string): void {
  * advisory. The configured default agent stays available for recovery.
  */
 export function checkDiskSafeguardAdmission(params: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sessionKey?: string;
   agentId?: string;
   /** Explicit background producer, even when it runs as the default agent. */

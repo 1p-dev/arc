@@ -1,7 +1,7 @@
 import { Container, Separator, TextDisplay } from "@buape/carbon";
 import { beforeEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 let applyCrossContextDecoration: typeof import("./outbound-policy.js").applyCrossContextDecoration;
 let buildCrossContextDecoration: typeof import("./outbound-policy.js").buildCrossContextDecoration;
@@ -49,13 +49,13 @@ const slackConfig = {
       appToken: "xapp-test",
     },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 const discordConfig = {
   channels: {
     discord: {},
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 describe("outbound policy helpers", () => {
   beforeEach(async () => {
@@ -85,7 +85,7 @@ describe("outbound policy helpers", () => {
       tools: {
         message: { crossContext: { allowAcrossProviders: true } },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(() =>
       enforceCrossContextPolicy({
@@ -116,7 +116,7 @@ describe("outbound policy helpers", () => {
       tools: {
         message: { crossContext: { allowWithinProvider: false } },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(() =>
       enforceCrossContextPolicy({

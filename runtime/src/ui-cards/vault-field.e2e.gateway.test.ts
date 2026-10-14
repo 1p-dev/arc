@@ -68,7 +68,7 @@ vi.mock("../commands/agent.js", async () => {
 });
 
 const { agentHandlers } = await import("../gateway/server-methods/agent.js");
-const { jobsHttpHandler } = await import("../gateway/easy-http/handler.js");
+const { jobsHttpHandler } = await import("../gateway/player-one-http/handler.js");
 const { installUiCardsAtBoot } = await import("./boot.js");
 const { uiCardsHandlers } = await import("./index.js");
 type UiCardsRuntime = import("./index.js").UiCardsRuntime;
@@ -190,10 +190,10 @@ async function putCapture(ticket: string, value: string, query = "") {
 
 beforeEach(() => {
   run.dispatched = [];
-  vi.stubEnv("EASY_GATEWAY_TOKEN", TOKEN);
+  vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", TOKEN);
   env = createA2aTestEnvironment("ui-cards-vault-e2e-");
   env.writeAgentsConfig([{ id: "main", default: true }]);
-  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-ui-cards-vault-e2e-"));
+  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-ui-cards-vault-e2e-"));
   session.storePath = path.join(fixtureDir, "sessions.json");
   session.transcriptPath = path.join(fixtureDir, `${session.sessionId}.jsonl`);
   fs.writeFileSync(

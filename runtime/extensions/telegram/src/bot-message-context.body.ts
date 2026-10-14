@@ -1,5 +1,5 @@
-import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "easy/plugin-sdk/agent-runtime";
-import { resolveDefaultModelForAgent } from "easy/plugin-sdk/agent-runtime";
+import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "player-one/plugin-sdk/agent-runtime";
+import { resolveDefaultModelForAgent } from "player-one/plugin-sdk/agent-runtime";
 import {
   buildMentionRegexes,
   formatLocationText,
@@ -7,14 +7,14 @@ import {
   matchesMentionWithExplicit,
   resolveMentionGatingWithBypass,
   type NormalizedLocation,
-} from "easy/plugin-sdk/channel-inbound";
-import { resolveControlCommandGate } from "easy/plugin-sdk/command-auth";
-import { hasControlCommand } from "easy/plugin-sdk/command-auth";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "easy/plugin-sdk/config-runtime";
-import { recordPendingHistoryEntryIfEnabled, type HistoryEntry } from "easy/plugin-sdk/reply-history";
-import type { MsgContext } from "easy/plugin-sdk/reply-runtime";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/channel-inbound";
+import { resolveControlCommandGate } from "player-one/plugin-sdk/command-auth";
+import { hasControlCommand } from "player-one/plugin-sdk/command-auth";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "player-one/plugin-sdk/config-runtime";
+import { recordPendingHistoryEntryIfEnabled, type HistoryEntry } from "player-one/plugin-sdk/reply-history";
+import type { MsgContext } from "player-one/plugin-sdk/reply-runtime";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import type { NormalizedAllowFrom } from "./bot-access.js";
 import { isSenderAllowed } from "./bot-access.js";
 import type { TelegramLogger, TelegramMediaRef, TelegramMessageContextOptions } from "./bot-message-context.types.js";
@@ -42,7 +42,7 @@ export type TelegramInboundBodyResult = {
   locationData?: NormalizedLocation;
 };
 
-async function resolveStickerVisionSupport(params: { cfg: EasyConfig; agentId?: string }): Promise<boolean> {
+async function resolveStickerVisionSupport(params: { cfg: PlayerOneConfig; agentId?: string }): Promise<boolean> {
   try {
     const catalog = await loadModelCatalog({ config: params.cfg });
     const defaultModel = resolveDefaultModelForAgent({
@@ -60,7 +60,7 @@ async function resolveStickerVisionSupport(params: { cfg: EasyConfig; agentId?: 
 }
 
 export async function resolveTelegramInboundBody(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   primaryCtx: TelegramContext;
   msg: TelegramContext["message"];
   allMedia: TelegramMediaRef[];

@@ -6,7 +6,7 @@ tags: [places, google, location, maps, search, business]
 homepage: https://github.com/steipete/goplaces
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "📍",
         "requires": { "bins": ["goplaces"] },
@@ -34,7 +34,7 @@ Install
 
 Credential use
 
-- Load `vault-use`, find the Google Places item, then run commands as `easy-vault env GOOGLE_PLACES_API_KEY='vault:{item-id}' goplaces ...`.
+- Load `vault-use`, find the Google Places item, then run commands as `player-one-vault env GOOGLE_PLACES_API_KEY='vault:{item-id}' goplaces ...`.
 - An existing grant works immediately; otherwise request access with `oc_vault`. Reuse it for route and directions calls only when it is the intended key.
 - Do not use a key file or persistent environment variable. Keep API restrictions and quota limits enabled because these calls may be billed.
 

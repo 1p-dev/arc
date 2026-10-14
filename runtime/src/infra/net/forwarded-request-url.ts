@@ -9,7 +9,7 @@
  * the peer about what host the request was addressed to. Core cannot import an
  * extension, so the choice was a second copy or a move, and a second copy of a
  * host-injection guard is the worst kind of copy to have. voice-call now
- * imports it back through `easy/plugin-sdk/forwarded-url`.
+ * imports it back through `player-one/plugin-sdk/forwarded-url`.
  *
  * WHAT IT GUARDS. A forwarding header is a claim by whatever sat in front of
  * the process, so it is trusted only when the caller said which hosts are

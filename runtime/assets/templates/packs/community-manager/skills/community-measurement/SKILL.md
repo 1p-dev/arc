@@ -2,7 +2,7 @@
 name: community-measurement
 parent: community-core
 description: "Prove the community with a north-star plus leading health signals, attribute value in dollars finance trusts, and never report the vanity number."
-metadata: {"easy": {"emoji": "📊", "always": false}}
+metadata: {"player-one": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

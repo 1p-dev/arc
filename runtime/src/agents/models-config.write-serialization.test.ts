@@ -1,13 +1,13 @@
 import fs from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   CUSTOM_PROXY_MODELS_CONFIG,
   installModelsConfigTestHooks,
   withModelsTempHome,
 } from "./models-config.e2e-harness.js";
-import { ensureEasyModelsJson, resetModelsJsonReadyCacheForTest } from "./models-config.js";
+import { ensurePlayerOneModelsJson, resetModelsJsonReadyCacheForTest } from "./models-config.js";
 import { readGeneratedModelsJson } from "./models-config.test-utils.js";
 
 installModelsConfigTestHooks();
@@ -16,7 +16,7 @@ const NAME_A = "Proxy A";
 const NAME_B = "Proxy B with longer name";
 
 /** The shared fixture with the first custom-proxy model renamed. */
-function proxyConfigNamed(name: string): EasyConfig {
+function proxyConfigNamed(name: string): PlayerOneConfig {
   const config = structuredClone(CUSTOM_PROXY_MODELS_CONFIG);
   const model = config.models?.providers?.["custom-proxy"]?.models?.[0];
   if (!model) {
@@ -63,7 +63,7 @@ describe("models-config write serialization", () => {
       });
 
       try {
-        await Promise.all([ensureEasyModelsJson(first), ensureEasyModelsJson(second)]);
+        await Promise.all([ensurePlayerOneModelsJson(first), ensurePlayerOneModelsJson(second)]);
       } finally {
         writeSpy.mockRestore();
       }
@@ -82,7 +82,7 @@ describe("models-config write serialization", () => {
       expect([NAME_A, NAME_B]).toContain(persistedName);
 
       resetModelsJsonReadyCacheForTest();
-      const replay = await ensureEasyModelsJson(proxyConfigNamed(persistedName ?? ""));
+      const replay = await ensurePlayerOneModelsJson(proxyConfigNamed(persistedName ?? ""));
       expect(replay.wrote).toBe(false);
       expect(await readPersistedProxyName()).toBe(persistedName);
     });
@@ -90,10 +90,10 @@ describe("models-config write serialization", () => {
 
   it("lets the later of two ordered writes win", async () => {
     await withModelsTempHome(async () => {
-      await ensureEasyModelsJson(proxyConfigNamed(NAME_A));
+      await ensurePlayerOneModelsJson(proxyConfigNamed(NAME_A));
       expect(await readPersistedProxyName()).toBe(NAME_A);
 
-      await ensureEasyModelsJson(proxyConfigNamed(NAME_B));
+      await ensurePlayerOneModelsJson(proxyConfigNamed(NAME_B));
       expect(await readPersistedProxyName()).toBe(NAME_B);
     });
   });

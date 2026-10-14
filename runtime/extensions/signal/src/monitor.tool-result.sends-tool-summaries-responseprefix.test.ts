@@ -1,7 +1,7 @@
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { normalizeE164 } from "easy/plugin-sdk/text-runtime";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { normalizeE164 } from "player-one/plugin-sdk/text-runtime";
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../src/config/config.js";
 import {
   config,
   flush,
@@ -30,7 +30,7 @@ const SIGNAL_BASE_URL = "http://127.0.0.1:8080";
 type MonitorSignalProviderOptions = Parameters<typeof monitorSignalProvider>[0];
 
 function createSignalConfig(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  const base = config as EasyConfig;
+  const base = config as PlayerOneConfig;
   const channels = (base.channels ?? {}) as Record<string, unknown>;
   const signal = (channels.signal ?? {}) as Record<string, unknown>;
   return {
@@ -50,7 +50,7 @@ function createSignalConfig(overrides: Record<string, unknown> = {}): Record<str
 
 async function runMonitorWithMocks(opts: MonitorSignalProviderOptions) {
   return monitorSignalProvider({
-    config: config as EasyConfig,
+    config: config as PlayerOneConfig,
     waitForTransportReady: waitForTransportReadyMock as any,
     ...opts,
   });
@@ -80,7 +80,7 @@ async function receiveSignalPayloads(params: { payloads: unknown[]; opts?: Parti
 
 function hasQueuedReactionEventFor(sender: string) {
   const route = resolveAgentRoute({
-    cfg: config as EasyConfig,
+    cfg: config as PlayerOneConfig,
     channel: "signal",
     accountId: "default",
     peer: { kind: "direct", id: normalizeE164(sender) },

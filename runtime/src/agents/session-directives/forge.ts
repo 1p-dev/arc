@@ -11,7 +11,7 @@
  */
 
 import * as nodePath from "path";
-import { resolveEasyConfigHome } from "../../canon/paths.js";
+import { resolvePlayerOneConfigHome } from "../../canon/paths.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 /**
@@ -24,7 +24,7 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
  * durable session-index fallback to rescue it; this map is the only authority.
  */
 export const forgeActiveSessions = resolveGlobalSingleton(
-  Symbol.for("easy.agents.forge-active-sessions"),
+  Symbol.for("player-one.agents.forge-active-sessions"),
   () => new Map<string, number>(),
 );
 
@@ -37,9 +37,9 @@ export function isForgeSession(sessionKey: string): boolean {
 
 export function buildForgeSessionDirective(): string {
   // Emit absolute paths so main doesn't guess a prefix and hit ENOENT (cwd at
-  // runtime is the agent workspace, not the openclaw root).
-  const easyHome = resolveEasyConfigHome();
-  const forgeSkillPath = nodePath.join(easyHome, "skills-main", "forge", "SKILL.md");
+  // runtime is the agent workspace, not the Player One root).
+  const playerOneHome = resolvePlayerOneConfigHome();
+  const forgeSkillPath = nodePath.join(playerOneHome, "skills-main", "forge", "SKILL.md");
   return [
     "## Forge session",
     "The operator has the Agent Forge catalogue open (a read-only browse/select pane in the right panel). Help them pick and create an agent; don't drift into generic assistant chat.",

@@ -1,9 +1,9 @@
-import { resolveMentionGating } from "easy/plugin-sdk/channel-inbound";
-import { hasControlCommand } from "easy/plugin-sdk/command-auth";
-import type { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { recordPendingHistoryEntryIfEnabled } from "easy/plugin-sdk/reply-history";
-import { parseActivationCommand } from "easy/plugin-sdk/reply-runtime";
-import { normalizeE164 } from "easy/plugin-sdk/text-runtime";
+import { resolveMentionGating } from "player-one/plugin-sdk/channel-inbound";
+import { hasControlCommand } from "player-one/plugin-sdk/command-auth";
+import type { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { recordPendingHistoryEntryIfEnabled } from "player-one/plugin-sdk/reply-history";
+import { parseActivationCommand } from "player-one/plugin-sdk/reply-runtime";
+import { normalizeE164 } from "player-one/plugin-sdk/text-runtime";
 import type { MentionConfig } from "../mentions.js";
 import { buildMentionConfig, debugMention, resolveOwnerList } from "../mentions.js";
 import type { WebInboundMsg } from "../types.js";

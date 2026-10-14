@@ -3,7 +3,7 @@ name: config-secrets
 description: "Writing native Player One vault references and operator-managed external secret providers into config. Covers the `{source:vault,provider:easy,id}` contract used by channel tokens and plugin secrets, plus legacy/external env, file and exec adapters. Read before writing any SecretRef or configuring `secrets.*`."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F511"
 disable-model-invocation: true
 ---
@@ -21,7 +21,7 @@ auth profile. Use this skill for other config fields that accept SecretRef.
 Anywhere a non-provider config field accepts a secret (`channels.discord.token`, `gateway.auth.token`, `plugins.entries.*.apiKey`, `hooks.gmail.pushToken`, etc.), prefer a native Player One vault reference:
 
 ```jsonc
-// encrypted Easy vault
+// encrypted Player One vault
 { "source": "vault", "provider": "easy", "id": "vault-item-id" }
 
 // operator-managed external sources, retained as adapters
@@ -69,7 +69,7 @@ new local plaintext store.
 ```jsonc
 "secrets.providers.vaultfile": {
   "source": "file",
-  "path": "/etc/openclaw/secrets.json",     // REQUIRED, non-empty
+  "path": "/etc/player-one/secrets.json",     // REQUIRED, non-empty
   "mode": "json",                            // "singleValue" | "json" (default json)
   "timeoutMs": 5000,                         // optional, 1..120000
   "maxBytes": 1048576                        // optional, 1..20MB
@@ -84,7 +84,7 @@ new local plaintext store.
 ```jsonc
 "secrets.providers.vault": {
   "source": "exec",
-  "command": "/usr/local/bin/openclaw-vault",  // REQUIRED, absolute path, validated safe
+  "command": "/usr/local/bin/player-one-vault",  // REQUIRED, absolute path, validated safe
   "args": ["read", "openai/api-key"],          // optional, max 128 entries, each max 1024 chars
   "timeoutMs": 5000,                           // 1..120000
   "noOutputTimeoutMs": 3000,                   // 1..120000
@@ -133,7 +133,7 @@ Keep defaults unless resolving many refs is a measurable bottleneck.
 Inline the SecretRef object as the update value -- the schema validates the shape before the write lands:
 
 ```
-// Native Easy vault ref (preferred)
+// Native Player One vault ref (preferred)
 site_admin({
   action: "update_config",
   section: "channels",
@@ -178,7 +178,7 @@ site_admin({
     providers: {
       vault: {
         source: "exec",
-        command: "/usr/local/bin/openclaw-vault",
+        command: "/usr/local/bin/player-one-vault",
         args: ["read", "openai/api-key"],
         jsonOnly: true,
         passEnv: ["VAULT_TOKEN"],

@@ -62,7 +62,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
 
 const { ProviderSetupScreen } = await import("@/components/setup/ProviderSetupScreen");
 
-const RESTARTED = "This sign-in expired because Easy restarted after it began. Start the sign-in again.";
+const RESTARTED = "This sign-in expired because Player One restarted after it began. Start the sign-in again.";
 
 type Answer = { ok: boolean; payload?: unknown; error?: { code: string; message: string; details?: unknown } };
 
@@ -131,7 +131,7 @@ describe("the sign-in window", () => {
 
     await pasteCode();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Easy answered without confirming the sign-in.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Player One answered without confirming the sign-in.");
     await act(() => new Promise((resolve) => setTimeout(resolve, 1700)));
     expect(onSuccess).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toBeInTheDocument();
@@ -194,7 +194,7 @@ describe("the sign-in window", () => {
     await pasteCode();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Easy did not answer within 30 seconds, so this sign-in may or may not have finished. " +
+      "Player One did not answer within 30 seconds, so this sign-in may or may not have finished. " +
         "Check this account's card: if it still needs signing in, start the sign-in again.",
     );
     expect(onSuccess).not.toHaveBeenCalled();
@@ -209,7 +209,7 @@ describe("the sign-in window", () => {
     await pasteCode();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The connection to Easy dropped before it answered, so this sign-in may or may not have finished.",
+      "The connection to Player One dropped before it answered, so this sign-in may or may not have finished.",
     );
   });
 
@@ -221,7 +221,7 @@ describe("the sign-in window", () => {
     renderSignIn();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Easy is not connected, so the sign-in could not start. Wait until Easy is connected, then try again.",
+      "Player One is not connected, so the sign-in could not start. Wait until Player One is connected, then try again.",
     );
   });
 

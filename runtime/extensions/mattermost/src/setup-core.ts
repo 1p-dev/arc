@@ -1,4 +1,4 @@
-import type { ChannelSetupAdapter } from "easy/plugin-sdk/channel-setup";
+import type { ChannelSetupAdapter } from "player-one/plugin-sdk/channel-setup";
 import { resolveMattermostAccount, type ResolvedMattermostAccount } from "./mattermost/accounts.js";
 import { normalizeMattermostBaseUrl } from "./mattermost/client.js";
 import {
@@ -7,7 +7,7 @@ import {
   DEFAULT_ACCOUNT_ID,
   migrateBaseNameToDefaultAccount,
   normalizeAccountId,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "./runtime-api.js";
 import { hasConfiguredSecretInput } from "./secret-input.js";
 
@@ -18,7 +18,7 @@ export function isMattermostConfigured(account: ResolvedMattermostAccount): bool
   return tokenConfigured && Boolean(account.baseUrl);
 }
 
-export function resolveMattermostAccountWithSecrets(cfg: EasyConfig, accountId: string) {
+export function resolveMattermostAccountWithSecrets(cfg: PlayerOneConfig, accountId: string) {
   return resolveMattermostAccount({
     cfg,
     accountId,

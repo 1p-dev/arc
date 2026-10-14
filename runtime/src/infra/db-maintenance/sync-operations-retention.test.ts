@@ -20,7 +20,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { pruneSyncOperations } from "./sync-operations-retention.js";
 
 let tmpDir: string;
@@ -219,9 +219,9 @@ describe("pruneSyncOperations", () => {
     expect(rowExists("older-0")).toBe(false);
   });
 
-  it("takes the cap from EASY_SYNC_OPERATION_CAP when the caller passes none", async () => {
-    const saved = process.env.EASY_SYNC_OPERATION_CAP;
-    process.env.EASY_SYNC_OPERATION_CAP = "5";
+  it("takes the cap from PLAYER_ONE_SYNC_OPERATION_CAP when the caller passes none", async () => {
+    const saved = process.env.PLAYER_ONE_SYNC_OPERATION_CAP;
+    process.env.PLAYER_ONE_SYNC_OPERATION_CAP = "5";
     try {
       for (let i = 0; i < 40; i += 1) {
         insertOp({ id: `op-${i}`, startedAt: daysAgo(300 - i) });
@@ -230,16 +230,16 @@ describe("pruneSyncOperations", () => {
       expect(countRows()).toBe(5);
     } finally {
       if (saved === undefined) {
-        delete process.env.EASY_SYNC_OPERATION_CAP;
+        delete process.env.PLAYER_ONE_SYNC_OPERATION_CAP;
       } else {
-        process.env.EASY_SYNC_OPERATION_CAP = saved;
+        process.env.PLAYER_ONE_SYNC_OPERATION_CAP = saved;
       }
     }
   });
 
   it("ignores a junk env cap and uses the default of 50", async () => {
-    const saved = process.env.EASY_SYNC_OPERATION_CAP;
-    process.env.EASY_SYNC_OPERATION_CAP = "0";
+    const saved = process.env.PLAYER_ONE_SYNC_OPERATION_CAP;
+    process.env.PLAYER_ONE_SYNC_OPERATION_CAP = "0";
     try {
       for (let i = 0; i < 40; i += 1) {
         insertOp({ id: `op-${i}`, startedAt: daysAgo(300 - i) });
@@ -249,9 +249,9 @@ describe("pruneSyncOperations", () => {
       expect(countRows()).toBe(40);
     } finally {
       if (saved === undefined) {
-        delete process.env.EASY_SYNC_OPERATION_CAP;
+        delete process.env.PLAYER_ONE_SYNC_OPERATION_CAP;
       } else {
-        process.env.EASY_SYNC_OPERATION_CAP = saved;
+        process.env.PLAYER_ONE_SYNC_OPERATION_CAP = saved;
       }
     }
   });

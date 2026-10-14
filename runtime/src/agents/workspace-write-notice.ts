@@ -13,7 +13,7 @@ import {
  * it points, so a file written to the wrong workspace looks exactly like one
  * written to the right one, and the operator has no way to tell. Second, and
  * this is what the live re-run proved: an agent in a project session passed
- * `workdir: ~/.openclaw/workspaces/main` EXPLICITLY, the write succeeded, and
+ * `workdir: ~/.1p/workspaces/main` EXPLICITLY, the write succeeded, and
  * nothing in the result contradicted it. Defaults do not help when the caller
  * overrides them, and neither does a tool description the agent has already
  * read and talked itself out of.
@@ -100,7 +100,7 @@ function describeLanded(landed: WorkspaceIdentity, sessionKey: string | undefine
  * `workspaces.localPath` and the target is the directory a tool actually wrote
  * to, which may be an agent-supplied workdir or a resolver-derived workspace.
  * This module's own docblock names the failure (#615) -- raw, an agent writing
- * to `~/.openclaw/workspaces/main` was told it had missed the project
+ * to `~/.1p/workspaces/main` was told it had missed the project
  * workspace that IS that directory.
  */
 function isInside(target: string, root: string): boolean {

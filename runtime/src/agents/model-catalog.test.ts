@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { CURATED, curatedModelGrades, recommendedModelForProvider, toModelEntry } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import {
@@ -24,14 +24,14 @@ import {
 // hooks live in provider plugins, and resolving them triggers bundled
 // extension discovery (a synchronous jiti compile that takes minutes on a
 // cold checkout and blocks even the test timeout). Catalogue curation is
-// plugin-owned (agency-agent plugin); this file only tests the
+// plugin-owned (player-one plugin); this file only tests the
 // merge/normalisation logic in model-catalog.ts itself.
 vi.mock("./models-config.js", () => ({
-  ensureEasyModelsJson: vi.fn().mockResolvedValue({ agentDir: "/tmp", wrote: false }),
+  ensurePlayerOneModelsJson: vi.fn().mockResolvedValue({ agentDir: "/tmp", wrote: false }),
 }));
 
 vi.mock("./agent-paths.js", () => ({
-  resolveEasyCodingAgentDir: () => "/tmp/openclaw",
+  resolvePlayerOneCodingAgentDir: () => "/tmp/player-one",
 }));
 
 vi.mock("./model-suppression.runtime.js", () => ({
@@ -75,7 +75,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     try {
       const getCallCount = mockCatalogImportFailThenRecover();
 
-      const cfg = {} as EasyConfig;
+      const cfg = {} as PlayerOneConfig;
       const first = await loadModelCatalog({ config: cfg });
       expect(first).toEqual([]);
 
@@ -115,7 +115,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
           }) as unknown as PiSdkModule,
       );
 
-      const result = await loadModelCatalog({ config: {} as EasyConfig });
+      const result = await loadModelCatalog({ config: {} as PlayerOneConfig });
       expect(result).toEqual([{ id: "gpt-4.1", name: "GPT-4.1", provider: "openai" }]);
       expect(warnSpy).toHaveBeenCalledTimes(1);
     } finally {
@@ -126,8 +126,8 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
 
   // NOTE: catalogue curation -- curated model lists, withdrawn-model
   // suppression (e.g. the retired gpt-5.x-codex variants), and forward-compat
-  // entries -- is owned by the agency-agent plugin (inject-curated-models +
-  // the easy-models extension), not by this module. The old tests asserting
+  // entries -- is owned by the player-one plugin (inject-curated-models +
+  // the player-one-models extension), not by this module. The old tests asserting
   // bundled-extension augmentation were removed when those hooks moved out.
 
   it("overlays curated config fields onto models that also exist in the discovery registry", async () => {
@@ -179,7 +179,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
     });
 
     const haiku = result.filter((m) => m.provider === "anthropic" && m.id === cheap.id);
@@ -194,7 +194,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
 
   it("overlays curated supplemental fields onto live-discovered duplicates and adds new rows", async () => {
     // Gemini case: Google's models arrive via live discovery (bare rows), and
-    // the easy-models augment supplies the SAME ids enriched with agentic
+    // the player-one-models augment supplies the SAME ids enriched with agentic
     // grades + display metadata. The duplicate must enrich the discovered row
     // (not be dropped), while genuinely new curated ids still append.
     mockPiDiscoveryModels([
@@ -225,7 +225,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     ];
     __setModelCatalogAugmentForTest(async () => curatedSupplemental);
     try {
-      const result = await loadModelCatalog({ config: {} as EasyConfig });
+      const result = await loadModelCatalog({ config: {} as PlayerOneConfig });
 
       const pro = result.filter((m) => m.provider === "google" && m.id === "gemini-3.1-pro-preview");
       expect(pro).toHaveLength(1);
@@ -246,7 +246,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     // The keystone: display reads the SAME discoverModels registry as dispatch,
     // which registers curated providers as bare dispatch rows (no tagline /
     // capability grades). Those must be enriched from the curated catalogue
-    // here -- the job the easy-models augment hook used to do. augment is mocked
+    // here -- the job the player-one-models augment hook used to do. augment is mocked
     // to [] (top-of-file vi.mock) and there is NO config row, so a pass proves
     // the curated-catalogue overlay alone carries the picker metadata.
     // The subject is DERIVED, never pinned. This asserted `recommended: true`
@@ -256,7 +256,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     const curated = CURATED.zai.find((model) => model.id === flagshipId)!;
     mockPiDiscoveryModels([{ id: flagshipId, provider: "zai", name: flagshipId }]);
 
-    const result = await loadModelCatalog({ config: {} as EasyConfig });
+    const result = await loadModelCatalog({ config: {} as PlayerOneConfig });
 
     const flagship = result.find((m) => m.provider === "zai" && m.id === flagshipId);
     expect(flagship).toBeTruthy();
@@ -297,7 +297,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
       { id: "uncurated-model", provider: "custom-endpoint", name: "Uncurated", maxTokens: 8192 },
     ]);
 
-    const result = await loadModelCatalog({ config: {} as EasyConfig });
+    const result = await loadModelCatalog({ config: {} as PlayerOneConfig });
 
     const fields = (
       entry: { maxTokens?: number; knowledgeCutoff?: string; retiresOn?: string; docs?: string } | undefined,
@@ -353,7 +353,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
     });
 
     const entry = result.find((m) => m.id === "google/gemini-3-pro-preview");
@@ -387,7 +387,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
             },
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
     });
 
     expect(result).toContainEqual(
@@ -436,7 +436,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
             },
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
     });
 
     const matches = result.filter((entry) => entry.provider === "kilocode" && entry.id === "kilo/auto");
@@ -446,7 +446,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
 
   it("suppresses config opt-in models a provider hook rejects (cloud-ollama curation)", () => {
     // The fork now runs config opt-in models through suppressBuiltInModel so a
-    // provider plugin (easy-models) can prune them. Without a hook, everything
+    // provider plugin (player-one-models) can prune them. Without a hook, everything
     // merges as before; with one, rejected ids are dropped.
     const models: ModelCatalogEntry[] = [];
     const config = {
@@ -462,7 +462,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     mergeConfiguredOptInProviderModels({
       config,
@@ -488,7 +488,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     mergeConfiguredOptInProviderModels({ config, models });
 

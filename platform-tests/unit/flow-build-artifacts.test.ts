@@ -162,7 +162,7 @@ describe("immutable Flowdown build artifacts", () => {
   it("accepts a candidate reached through a link that stays in the Workspace, and refuses one that escapes", () => {
     // A link whose target is inside the Workspace is a naming detail, not an
     // escape: this is the shape of every path on a migrated install, where the
-    // Easy-name alias sits on the home component (mai, 2026-09-14).
+    // Player One-name alias sits on the home component (mai, 2026-09-14).
     const workspaceRoot = nodePath.join(root, "workspace");
     const linkedRoot = nodePath.join(root, "workspace", "linked-flow");
     nodeFs.symlinkSync(sourceDir, linkedRoot, process.platform === "win32" ? "junction" : "dir");

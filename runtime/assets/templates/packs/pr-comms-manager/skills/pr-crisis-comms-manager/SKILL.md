@@ -2,7 +2,7 @@
 name: pr-crisis-comms-manager
 parent: pr-core
 description: "The first hour of a crisis: the lock-screen line, the legally-safe apology, and who you tell before the public."
-metadata: {"easy": {"emoji": "🛡️", "always": false}}
+metadata: {"player-one": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

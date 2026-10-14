@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliverSessionInputParams } from "../../agents/session-input/types.js";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
@@ -24,7 +24,7 @@ import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { findA2aContext, listA2aContextsForSession, openA2aContext } from "../store/contexts.js";
 import { revokeA2aGrant } from "../store/grants.js";
-import { readEasyWireEnvelope, writeEasyWireEnvelope, type A2aWireAuthor } from "../wire/envelope.js";
+import { readPlayerOneWireEnvelope, writePlayerOneWireEnvelope, type A2aWireAuthor } from "../wire/envelope.js";
 import { createA2aChatInvite } from "./invites.js";
 import { admitA2aChatJoin, A2A_CHAT_JOINED_ENTRY_TYPE } from "./join-host.js";
 import { parseA2aChatJoinUrl } from "./link.js";
@@ -105,8 +105,8 @@ async function join(
       peerContextId,
       peerMessageId: `join-${peerContextId}`,
       joinToken: token,
-      envelope: readEasyWireEnvelope(
-        writeEasyWireEnvelope({ author: options.author ?? RAE, contextId: peerContextId, join: token }),
+      envelope: readPlayerOneWireEnvelope(
+        writePlayerOneWireEnvelope({ author: options.author ?? RAE, contextId: peerContextId, join: token }),
       ),
     },
     { now: () => options.now ?? NOW + 1 },
@@ -128,7 +128,7 @@ function joinedLines(): Array<{ text: string; data: Record<string, unknown> }> {
       continue;
     }
     const message = (JSON.parse(line) as { message?: Record<string, unknown> }).message;
-    const system = message?.openclawSystem as { type?: string; data?: Record<string, unknown> } | undefined;
+    const system = message?.playerOneSystem as { type?: string; data?: Record<string, unknown> } | undefined;
     if (system?.type !== A2A_CHAT_JOINED_ENTRY_TYPE) {
       continue;
     }
@@ -144,7 +144,7 @@ function joinedLines(): Array<{ text: string; data: Record<string, unknown> }> {
 }
 
 function contextCount(): number {
-  return Number((getEasyDb().prepare("SELECT COUNT(*) AS n FROM a2a_contexts").get() as { n: number }).n);
+  return Number((getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM a2a_contexts").get() as { n: number }).n);
 }
 
 /** The four absences every refusal owes. */
@@ -223,7 +223,7 @@ describe("a join with a valid invite", () => {
             peerMessageId: `m-${connection.peerId}`,
             peerContextId,
             text,
-            envelope: readEasyWireEnvelope(writeEasyWireEnvelope({ author, contextId: peerContextId })),
+            envelope: readPlayerOneWireEnvelope(writePlayerOneWireEnvelope({ author, contextId: peerContextId })),
           },
           publishedAgentName: "Advisor",
           signedRequest: true,

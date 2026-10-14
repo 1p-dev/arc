@@ -1,14 +1,14 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveConfiguredBindingRoute, type ConfiguredBindingRouteResult } from "easy/plugin-sdk/conversation-runtime";
-import { getSessionBindingService } from "easy/plugin-sdk/conversation-runtime";
-import { isPluginOwnedSessionBindingRecord } from "easy/plugin-sdk/conversation-runtime";
-import { buildAgentSessionKey, deriveLastRoutePolicy, resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { buildAgentMainSessionKey, resolveAgentIdFromSessionKey, sanitizeAgentId } from "easy/plugin-sdk/routing";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveConfiguredBindingRoute, type ConfiguredBindingRouteResult } from "player-one/plugin-sdk/conversation-runtime";
+import { getSessionBindingService } from "player-one/plugin-sdk/conversation-runtime";
+import { isPluginOwnedSessionBindingRecord } from "player-one/plugin-sdk/conversation-runtime";
+import { buildAgentSessionKey, deriveLastRoutePolicy, resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { buildAgentMainSessionKey, resolveAgentIdFromSessionKey, sanitizeAgentId } from "player-one/plugin-sdk/routing";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { buildTelegramGroupPeerId, buildTelegramParentPeer, resolveTelegramDirectPeerId } from "./bot/helpers.js";
 
 export function resolveTelegramConversationRoute(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   chatId: number | string;
   isGroup: boolean;
@@ -147,7 +147,7 @@ export function resolveTelegramConversationRoute(params: {
 }
 
 export function resolveTelegramConversationBaseSessionKey(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   route: Pick<
     ReturnType<typeof resolveTelegramConversationRoute>["route"],
     "agentId" | "accountId" | "matchedBy" | "sessionKey"

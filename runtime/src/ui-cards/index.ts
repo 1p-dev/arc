@@ -5,7 +5,7 @@ import { createUiTools, type UiToolContext, type UiTool } from "../agents/tools/
 import { setCardOwnerLookup } from "../panels/card-owner.js";
 import { getPanelsService } from "../panels/service.js";
 import { PANEL_TITLE_MAX } from "../panels/types.js";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { resolveTranscriptPath } from "../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
@@ -42,7 +42,7 @@ export type { CardRecord, CardSpec, CardState, UiResponse } from "./types.js";
  *
  * - `installUiCards({ validate, limits, catalogue, schemas })` once, after
  *   the migrations and before tools and RPCs: it opens the store over
- *   easy.db, builds the tool factories and the acceptor, and subscribes the
+ *   1p.db, builds the tool factories and the acceptor, and subscribes the
  *   answer watcher. The collaborators are the canon catalogue's (seam S1).
  * - `uiCardsHandlers`: the two read RPCs, to spread into the core handlers.
  * - the returned `tools.uiShow(ctx)` and `tools.uiUpdate(ctx)`, to register
@@ -61,7 +61,7 @@ export type { CardRecord, CardSpec, CardState, UiResponse } from "./types.js";
 export type UiCardsInstall = Omit<CardBuildDeps, "resolveProjectId"> & {
   resolveProjectId?: CardBuildDeps["resolveProjectId"];
   now?: () => number;
-  /** Test seam: the database to open the store on. Defaults to easy.db. */
+  /** Test seam: the database to open the store on. Defaults to 1p.db. */
   db?: DatabaseSync;
   /** The vault field's collaborators (lane vault-field): tickets, their TTL and the hardened save. Without them a press carrying a secret is refused. */
   vault?: CardVaultDeps;
@@ -132,7 +132,7 @@ export function readTranscriptEntries(transcriptPath: string): TranscriptEntry[]
 export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
   current?.dispose();
   const now = params.now ?? (() => Date.now());
-  const db = params.db ?? getEasyDb();
+  const db = params.db ?? getPlayerOneDb();
   const vault = params.vault ? createCardVault(params.vault) : null;
   // The store's moves drop a card's capture tickets and staged secrets when it is dismissed, answered or reopened,
   // and every move is published for `ui.cards.changed`.

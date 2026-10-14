@@ -257,16 +257,16 @@ describe("this agent's send to the other side", () => {
       sendToTheirSide({
         remoteRecipient: {
           kind: "agent",
-          displayName: "Easy",
+          displayName: "Player One",
           peerId: "peer-1",
           avatarRef: "/__avatars__/shared/peer-abc?v=1",
         },
       }),
     );
     const recipient = document.querySelector("[data-a2a-peer-send-to]");
-    expect(recipient).toHaveTextContent("Easy");
+    expect(recipient).toHaveTextContent("Player One");
     expect(recipient?.closest("button")).toBeNull();
-    const face = screen.getByAltText("Easy avatar");
+    const face = screen.getByAltText("Player One avatar");
     expect(recipient?.contains(face)).toBe(true);
     expect(face.getAttribute("src")).toContain("/__avatars__/shared/peer-abc");
     expect(recipient?.querySelector("[data-connection-label]")).toHaveTextContent("Acme Ltd");

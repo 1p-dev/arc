@@ -2,7 +2,7 @@
 name: tax-transfer-pricing
 parent: tax-core
 description: "Price intercompany dealings at arm's length and survive a three-tier-documentation audit — where it's lost is the range edge, the year-end true-up, and the CbCR cross-read, not the method label."
-metadata: {"easy": {"emoji": "🔗", "always": false}}
+metadata: {"player-one": {"emoji": "🔗", "always": false}}
 disable-model-invocation: true
 ---
 

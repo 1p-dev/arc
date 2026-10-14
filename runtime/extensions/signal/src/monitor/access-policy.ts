@@ -1,6 +1,6 @@
-import { createChannelPairingChallengeIssuer } from "easy/plugin-sdk/channel-pairing";
-import { upsertChannelPairingRequest } from "easy/plugin-sdk/conversation-runtime";
-import { readStoreAllowFromForDmPolicy, resolveDmGroupAccessWithLists } from "easy/plugin-sdk/security-runtime";
+import { createChannelPairingChallengeIssuer } from "player-one/plugin-sdk/channel-pairing";
+import { upsertChannelPairingRequest } from "player-one/plugin-sdk/conversation-runtime";
+import { readStoreAllowFromForDmPolicy, resolveDmGroupAccessWithLists } from "player-one/plugin-sdk/security-runtime";
 import { isSignalSenderAllowed, type SignalSender } from "../identity.js";
 
 type SignalDmPolicy = "open" | "pairing" | "allowlist" | "disabled";

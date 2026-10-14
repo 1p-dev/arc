@@ -3,7 +3,7 @@
  * PDF with headless LibreOffice, fingerprinted by source path, size and mtime
  * into a private cache under the managed temp root. Moved verbatim from the
  * plugin by plugin-migration chunk 23; the HTTP handler reaches it through the
- * `easy-workspaces` seam until it moves too.
+ * `player-one-workspaces` seam until it moves too.
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -11,7 +11,7 @@ import { chmod, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promis
 import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
+import { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 const execFileAsync = promisify(execFile);
@@ -68,11 +68,11 @@ async function existingNonEmptyFile(filePath: string): Promise<boolean> {
 }
 
 export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}): PptxPreviewService {
-  const cacheRoot = resolve(options.cacheRoot ?? join(resolveManagedEasyTmpDir(), "pptx-preview"));
+  const cacheRoot = resolve(options.cacheRoot ?? join(resolveManagedPlayerOneTmpDir(), "pptx-preview"));
   const cacheMaxAgeMs = options.cacheMaxAgeMs ?? DEFAULT_CACHE_MAX_AGE_MS;
   const maxSourceBytes = options.maxSourceBytes ?? DEFAULT_MAX_SOURCE_BYTES;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const sofficePath = options.sofficePath?.trim() || process.env.EASY_SOFFICE_PATH?.trim() || "soffice";
+  const sofficePath = options.sofficePath?.trim() || process.env.PLAYER_ONE_SOFFICE_PATH?.trim() || "soffice";
   const runner = options.runner ?? defaultRunner;
   const inFlight = new Map<string, Promise<string>>();
   let lastCleanupAt = 0;
@@ -187,7 +187,7 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
  * `pptx-preview.plugin-graph-singleton.test.ts`.
  */
 const DEFAULT_PPTX_PREVIEW_SERVICE_KEY: unique symbol = Symbol.for(
-  "easy.workspaces.pptx-preview",
+  "player-one.workspaces.pptx-preview",
 ) as unknown as typeof DEFAULT_PPTX_PREVIEW_SERVICE_KEY;
 
 const defaultPptxPreviewService = resolveGlobalSingleton<PptxPreviewService>(DEFAULT_PPTX_PREVIEW_SERVICE_KEY, () =>

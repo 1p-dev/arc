@@ -1,4 +1,4 @@
-import type { EasyPluginApi } from "../../plugins/types.js";
+import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import {
   markWorkerEndedFromHook,
   pruneOldTerminalWorkerRuns,
@@ -7,9 +7,9 @@ import {
 } from "../store/worker-ledger.js";
 import { releaseClaimsForTerminalWorker } from "./worker-terminal-release.js";
 
-const PRUNED = Symbol.for("easy.workerLedger.pruned");
+const PRUNED = Symbol.for("player-one.workerLedger.pruned");
 
-export function installWorkerLedgerHooks(api: EasyPluginApi): void {
+export function installWorkerLedgerHooks(api: PlayerOnePluginApi): void {
   // The release wakes the coordinator, and a wake needs somewhere to deliver.
   // This hook is the ONLY caller that reaches the release without a session
   // input, and for two releases that made the wake a no-op: it returned at its

@@ -3,8 +3,8 @@ import {
   buildChannelKeyCandidates,
   resolveChannelEntryMatchWithFallback,
   type ChannelMatchSource,
-} from "easy/plugin-sdk/channel-targets";
-import type { SlackReactionNotificationMode } from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/channel-targets";
+import type { SlackReactionNotificationMode } from "player-one/plugin-sdk/config-runtime";
 import type { SlackMessageEvent } from "../types.js";
 import { allowListMatches, normalizeAllowListLower, normalizeSlackSlug } from "./allow-list.js";
 

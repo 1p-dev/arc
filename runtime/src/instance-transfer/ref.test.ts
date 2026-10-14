@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { LIMITS } from "./contract.js";
 import { pair, PURPOSE, type TestPeer } from "./transfer.test-helpers.js";
 
@@ -159,8 +159,8 @@ it("finds a live ref with one indexed read, and an existing table gains the colu
     purpose_ref TEXT NOT NULL, state TEXT NOT NULL, manifest_sha256 TEXT NOT NULL, file_count INTEGER NOT NULL,
     total_bytes INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER NOT NULL DEFAULT 0,
     receipt_state TEXT NOT NULL DEFAULT 'none', manifest TEXT, revision INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL)`);
-  migrateEasyDb(old);
-  migrateEasyDb(old);
+  migratePlayerOneDb(old);
+  migratePlayerOneDb(old);
   const columns = old.prepare("PRAGMA table_info(instance_transfer_sets)").all() as Array<{ name: string }>;
   expect(columns.map((column) => column.name)).toContain("ref");
   expect(old.prepare("SELECT name FROM sqlite_master WHERE name = 'idx_instance_transfer_ref'").get()).toBeTruthy();

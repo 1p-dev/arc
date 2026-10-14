@@ -11,7 +11,7 @@
  * the seal exists to prevent.
  *
  * The subject is `runtime/src/flowdown/builds/execution-project.ts`; plugin
- * modules reach it through the `easy/plugin-sdk/easy-flowdown` seam.
+ * modules reach it through the `player-one/plugin-sdk/player-one-flowdown` seam.
  */
 
 import * as nodeFs from "node:fs";
@@ -20,7 +20,7 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   createProject,
   flowProjectEntityId,
@@ -32,12 +32,12 @@ let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-exec-project-"));
-  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {

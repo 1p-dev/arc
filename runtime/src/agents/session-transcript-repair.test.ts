@@ -412,7 +412,7 @@ describe("sanitizeToolCallInputs", () => {
     expect((toolCalls[0] ?? {}).name).toBe("SESSIONS_SPAWN");
     const inputObj = (toolCalls[0]?.input ?? {}) as Record<string, unknown>;
     const attachments = (inputObj.attachments ?? []) as Array<Record<string, unknown>>;
-    expect(attachments[0]?.content).toBe("__OPENCLAW_REDACTED__");
+    expect(attachments[0]?.content).toBe("__PLAYER_ONE_REDACTED__");
   });
 
   it("redacts sessions_spawn attachments carried as a tools_load call, and leaves other carried calls alone", () => {
@@ -446,7 +446,7 @@ describe("sanitizeToolCallInputs", () => {
 
     expect(toolCalls[0]?.arguments).toEqual({
       tools: ["sessions_spawn"],
-      call: { task: "hello", attachments: [{ name: "a.txt", content: "__OPENCLAW_REDACTED__" }] },
+      call: { task: "hello", attachments: [{ name: "a.txt", content: "__PLAYER_ONE_REDACTED__" }] },
     });
     expect(Object.keys(toolCalls[0]?.arguments ?? {})).toEqual(["tools", "call"]);
     expect(toolCalls[1]?.arguments).toEqual({ tools: ["write"], call: { path: "a.md", content: "kept" } });

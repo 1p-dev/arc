@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { isHostedSitePath, sitePathOf, workspaceFileTargetOf } from "@/lib/site-link";
 
 describe("site-link", () => {
-  const origins = ["https://easy.test", "https://gw.easy.test"];
+  const origins = ["https://player-one.test", "https://gw.player-one.test"];
   it("reads the runtime's paths, relative or on this site's origins, and nothing else", () => {
     expect(sitePathOf("/__files__/abc/", origins)).toBe("/__files__/abc/");
-    expect(sitePathOf("https://gw.easy.test/__files__/abc/index.html?x=1#top", origins)).toBe("/__files__/abc/index.html?x=1#top");
+    expect(sitePathOf("https://gw.player-one.test/__files__/abc/index.html?x=1#top", origins)).toBe("/__files__/abc/index.html?x=1#top");
     expect(sitePathOf("https://elsewhere.test/__files__/abc/", origins)).toBeNull();
     expect(sitePathOf("/jobs/123", origins)).toBeNull();
     expect(sitePathOf("//evil.test/__files__/x", origins)).toBeNull();

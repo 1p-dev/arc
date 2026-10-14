@@ -30,7 +30,7 @@ describe("0.3.145 notes cleanup update", () => {
     const result = spawnSync(process.execPath, [helperPath], { encoding: "utf8" });
 
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain("pass --openclaw-dir and --state-dir");
+    expect(result.stderr).toContain("pass --player-one-dir and --state-dir");
   });
 
   it("requires complete large-file review and explains the token cost", () => {
@@ -38,7 +38,7 @@ describe("0.3.145 notes cleanup update", () => {
 
     expect(update).toContain("find-oversized-notes.mjs");
     expect(update).toContain("system paths already injected into your base prompt");
-    expect(update).toContain('--openclaw-dir "<injected .openclaw directory>"');
+    expect(update).toContain('--player-one-dir "<injected .1p directory>"');
     expect(update).toContain('--state-dir "<injected State dir>"');
     expect(update).toContain("protected runtime-principal directory");
     expect(update).toContain("every regular file named exactly `NOTES.md`");

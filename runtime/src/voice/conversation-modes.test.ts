@@ -61,14 +61,14 @@ vi.mock("./sessions.js", () => ({ hasActiveVoiceCall }));
 const STATE_DIR = "/state-under-test";
 let previousStateDir: string | undefined;
 beforeAll(() => {
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = STATE_DIR;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = STATE_DIR;
 });
 afterAll(() => {
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
 });
 

@@ -21,7 +21,7 @@ import {
  * same computer pairs again after a normal sign-in.
  */
 
-const DEVICE_ID = "rider-device-1";
+const DEVICE_ID = "sidekick-device-1";
 
 async function pairNodeDevice(baseDir: string) {
   const request = await requestDevicePairing(
@@ -41,7 +41,7 @@ function verifyNodeToken(baseDir: string, token: string) {
 
 describe("a self-unpaired device", () => {
   it("is refused as not paired, not as revoked", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-unpair-self-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-unpair-self-"));
     const token = await pairNodeDevice(baseDir);
 
     // Control: the token works while the pairing stands, so the refusal below
@@ -57,7 +57,7 @@ describe("a self-unpaired device", () => {
   });
 
   it("can pair again on the same device identity", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-unpair-self-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-unpair-self-"));
     await pairNodeDevice(baseDir);
     await removePairedDevice(DEVICE_ID, baseDir, { revoke: false });
 
@@ -66,7 +66,7 @@ describe("a self-unpaired device", () => {
   });
 
   it("is the opposite of the operator's remove, which revokes the identity", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-unpair-self-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-unpair-self-"));
     await pairNodeDevice(baseDir);
 
     await removePairedDevice(DEVICE_ID, baseDir);

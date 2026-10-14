@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { isDiagnosticFlagEnabled, matchesDiagnosticFlag, resolveDiagnosticFlags } from "./diagnostic-flags.js";
 
 describe("resolveDiagnosticFlags", () => {
   it("normalizes and dedupes config and env flags", () => {
     const cfg = {
       diagnostics: { flags: [" Telegram.Http ", "cache.*", "CACHE.*"] },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const env = {
-      EASY_DIAGNOSTICS: " foo, Cache.*  telegram.http  ",
+      PLAYER_ONE_DIAGNOSTICS: " foo, Cache.*  telegram.http  ",
     } as NodeJS.ProcessEnv;
 
     expect(resolveDiagnosticFlags(cfg, env)).toEqual(["telegram.http", "cache.*", "foo"]);
@@ -17,12 +17,12 @@ describe("resolveDiagnosticFlags", () => {
   it("treats false-like env values as no extra flags", () => {
     const cfg = {
       diagnostics: { flags: ["telegram.http"] },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     for (const raw of ["0", "false", "off", "none", "   "]) {
       expect(
         resolveDiagnosticFlags(cfg, {
-          EASY_DIAGNOSTICS: raw,
+          PLAYER_ONE_DIAGNOSTICS: raw,
         } as NodeJS.ProcessEnv),
       ).toEqual(["telegram.http"]);
     }
@@ -49,9 +49,9 @@ describe("isDiagnosticFlagEnabled", () => {
   it("resolves config and env together before matching", () => {
     const cfg = {
       diagnostics: { flags: ["gateway.*"] },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const env = {
-      EASY_DIAGNOSTICS: "telegram.http",
+      PLAYER_ONE_DIAGNOSTICS: "telegram.http",
     } as NodeJS.ProcessEnv;
 
     expect(isDiagnosticFlagEnabled("gateway.ws", cfg, env)).toBe(true);

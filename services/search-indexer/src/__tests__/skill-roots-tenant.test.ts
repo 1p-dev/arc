@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config.js";
-import { readEasySkillDocuments } from "../sources/easy.js";
+import { readPlayerOneSkillDocuments } from "../sources/player-one.js";
 
 /**
  * The indexer on a container tenant (#751).
@@ -42,10 +42,10 @@ function makeTenant(): Tenant {
   const root = makeTempRoot("indexer-tenant-");
   const stateDir = path.join(root, "data", "state");
   const homeDir = path.join(root, "home");
-  const configHome = path.join(homeDir, ".openclaw");
+  const configHome = path.join(homeDir, ".1p");
   fs.mkdirSync(stateDir, { recursive: true });
   fs.mkdirSync(path.join(configHome, "skills"), { recursive: true });
-  const configPath = path.join(stateDir, "openclaw.json");
+  const configPath = path.join(stateDir, "1p.json");
   fs.writeFileSync(configPath, "{}", "utf-8");
   return { configPath, stateDir, configHome, homeDir };
 }
@@ -54,9 +54,9 @@ function makeTenant(): Tenant {
 function tenantEnvironment(tenant: Tenant): NodeJS.ProcessEnv {
   return {
     SEARCH_INDEXER_DB_PATH: path.join(tenant.stateDir, "search-indexer.db"),
-    SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: tenant.configPath,
-    SEARCH_INDEXER_OPENCLAW_STATE_DIR: tenant.stateDir,
-    SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: tenant.configHome,
+    SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH: tenant.configPath,
+    SEARCH_INDEXER_PLAYER_ONE_STATE_DIR: tenant.stateDir,
+    SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: tenant.configHome,
     SEARCH_INDEXER_PLUGIN_DB_PATH: path.join(tenant.stateDir, "orchestration.db"),
     SEARCH_INDEXER_WORKSPACE_BASE_PATH: path.join(tenant.configHome, "workspaces"),
     SEARCH_INDEXER_HOME_DIR: tenant.homeDir,
@@ -74,7 +74,7 @@ describe("skill roots on a container tenant", () => {
     const tenant = makeTenant();
     writeSkill(path.join(tenant.configHome, "skills"), "tenant-managed");
 
-    const docs = readEasySkillDocuments({
+    const docs = readPlayerOneSkillDocuments({
       configPath: tenant.configPath,
       stateDir: tenant.stateDir,
       configHome: tenant.configHome,
@@ -91,7 +91,7 @@ describe("skill roots on a container tenant", () => {
     const tenant = makeTenant();
     writeSkill(path.join(tenant.stateDir, "skills"), "state-dir-only");
 
-    const docs = readEasySkillDocuments({
+    const docs = readPlayerOneSkillDocuments({
       configPath: tenant.configPath,
       stateDir: tenant.stateDir,
       configHome: tenant.configHome,
@@ -105,7 +105,7 @@ describe("skill roots on a container tenant", () => {
     const tenant = makeTenant();
     writeSkill(path.join(tenant.configHome, "skills"), "shared-root");
 
-    const docs = readEasySkillDocuments({
+    const docs = readPlayerOneSkillDocuments({
       configPath: tenant.configPath,
       stateDir: tenant.configHome,
       configHome: tenant.configHome,
@@ -123,7 +123,7 @@ describe("skill roots on a container tenant", () => {
     const tenant = makeTenant();
     writeSkill(path.join(tenant.homeDir, ".agents", "skills"), "personal-agents");
 
-    const docs = readEasySkillDocuments({
+    const docs = readPlayerOneSkillDocuments({
       configPath: tenant.configPath,
       stateDir: tenant.stateDir,
       configHome: tenant.configHome,
@@ -147,7 +147,7 @@ describe("skill roots on a container tenant", () => {
     const saved = process.env.SEARCH_INDEXER_HOME_DIR;
     process.env.SEARCH_INDEXER_HOME_DIR = elsewhere.homeDir;
     try {
-      const ids = readEasySkillDocuments({
+      const ids = readPlayerOneSkillDocuments({
         configPath: tenant.configPath,
         stateDir: tenant.stateDir,
         configHome: tenant.configHome,
@@ -175,16 +175,16 @@ describe("the config home this service is told", () => {
     // pins from the other side that no such copy comes back.
     const tenant = makeTenant();
     const env = { ...tenantEnvironment(tenant) };
-    delete env.SEARCH_INDEXER_OPENCLAW_CONFIG_HOME;
+    delete env.SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME;
 
-    expect(() => loadConfig(env)).toThrow(/SEARCH_INDEXER_OPENCLAW_CONFIG_HOME/);
+    expect(() => loadConfig(env)).toThrow(/SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME/);
   });
 
   it("is carried on the loaded config verbatim, so the skills reader is never handed the state dir", () => {
     const tenant = makeTenant();
     const config = loadConfig(tenantEnvironment(tenant));
 
-    expect(config.easyConfigHome).toBe(tenant.configHome);
-    expect(config.easyConfigHome).not.toBe(config.easyStateDir);
+    expect(config.playerOneConfigHome).toBe(tenant.configHome);
+    expect(config.playerOneConfigHome).not.toBe(config.playerOneStateDir);
   });
 });

@@ -2,14 +2,14 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { MANAGED_EASY_TMP_MAX_AGE_MS, managedTempTesting } from "./managed-temp.js";
+import { MANAGED_PLAYER_ONE_TMP_MAX_AGE_MS, managedTempTesting } from "./managed-temp.js";
 
 const { reapStaleManagedTempEntriesInRoot } = managedTempTesting;
 
 const testRoots: string[] = [];
 
 async function privateTempRoot(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-managed-temp-test-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-managed-temp-test-"));
   await fs.chmod(root, 0o700);
   testRoots.push(root);
   return root;
@@ -36,7 +36,7 @@ describe("reapStaleManagedTempEntries", () => {
     await fs.writeFile(freshFile, "fresh");
 
     const baseNow = Date.now();
-    const sweepNow = baseNow + MANAGED_EASY_TMP_MAX_AGE_MS + 60_000;
+    const sweepNow = baseNow + MANAGED_PLAYER_ONE_TMP_MAX_AGE_MS + 60_000;
     await setEntryAge(freshFile, sweepNow);
 
     const result = await reapStaleManagedTempEntriesInRoot(root, { nowMs: sweepNow });
@@ -66,7 +66,7 @@ describe("reapStaleManagedTempEntries", () => {
     await fs.writeFile(outside, "keep");
     await fs.symlink(outside, link, "file");
 
-    const sweepNow = Date.now() + MANAGED_EASY_TMP_MAX_AGE_MS + 60_000;
+    const sweepNow = Date.now() + MANAGED_PLAYER_ONE_TMP_MAX_AGE_MS + 60_000;
     const result = await reapStaleManagedTempEntriesInRoot(root, { nowMs: sweepNow });
 
     expect(result).toEqual({ removed: 1, skipped: 0, failed: 0 });
@@ -85,7 +85,7 @@ describe("reapStaleManagedTempEntries", () => {
     await fs.mkdir(candidate);
     await fs.symlink(outside, path.join(candidate, "outside-link"), process.platform === "win32" ? "junction" : "dir");
 
-    const sweepNow = Date.now() + MANAGED_EASY_TMP_MAX_AGE_MS + 60_000;
+    const sweepNow = Date.now() + MANAGED_PLAYER_ONE_TMP_MAX_AGE_MS + 60_000;
     const result = await reapStaleManagedTempEntriesInRoot(root, { nowMs: sweepNow });
 
     expect(result).toEqual({ removed: 1, skipped: 0, failed: 0 });
@@ -108,7 +108,7 @@ describe("reapStaleManagedTempEntries", () => {
       await fs.writeFile(outsideFile, "keep");
 
       let swapped = false;
-      const sweepNow = Date.now() + MANAGED_EASY_TMP_MAX_AGE_MS + 60_000;
+      const sweepNow = Date.now() + MANAGED_PLAYER_ONE_TMP_MAX_AGE_MS + 60_000;
       const result = await reapStaleManagedTempEntriesInRoot(root, {
         nowMs: sweepNow,
         beforeDeleteForTest: async () => {

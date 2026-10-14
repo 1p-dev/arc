@@ -6,7 +6,7 @@ import nodePath from "node:path";
  * flowdown_scan_scripts -- deterministic static scan of helper scripts
  * a flow shells out to. Catches the class of bug that bit the
  * zendesk-draft-replies migration on mai (2026-05-16): the helper
- * scripts referenced /home/node/.openclaw/skills/zendesk/scripts/zd,
+ * scripts referenced /home/node/.1p/skills/zendesk/scripts/zd,
  * a path baked in from the original tenant container, which the
  * compiler accepted (smoke used fixture short-circuits, never the
  * real scripts) and the first live run crashed on.
@@ -96,13 +96,13 @@ function scanLine(line: string, lineNum: number, scriptPath: string): Finding[] 
       severity: "error",
       suggestion:
         "Hardcoded paths break on other hosts (different user, different layout). " +
-        "Use $HOME or resolve at runtime, e.g. \"$HOME/.openclaw/...\" or `os.path.expanduser('~/...')`.",
+        "Use $HOME or resolve at runtime, e.g. \"$HOME/.1p/...\" or `os.path.expanduser('~/...')`.",
     });
   }
 
-  // 2. External skill references: ~/.openclaw/skills/<name>/...
-  //    or $HOME/.openclaw/skills/<name>/... or absolute /<...>/.openclaw/skills/<name>/...
-  const skillRefMatch = line.match(/(?:[~$]HOME|~|\/[^\s'"`)]*?)\/\.openclaw\/skills\/([a-zA-Z0-9_-]+)\/([^\s'"`)]+)/);
+  // 2. External skill references: ~/.1p/skills/<name>/...
+  //    or $HOME/.1p/skills/<name>/... or absolute /<...>/.1p/skills/<name>/...
+  const skillRefMatch = line.match(/(?:[~$]HOME|~|\/[^\s'"`)]*?)\/\.1p\/skills\/([a-zA-Z0-9_-]+)\/([^\s'"`)]+)/);
   if (skillRefMatch) {
     findings.push({
       script: scriptPath,
@@ -208,7 +208,7 @@ export function createFlowdownScanScriptsTool(workspaceDir: string) {
       "Static scan of helper scripts a flow shells out to (Check 1 + " +
       "Check 3 from the pre-flight contract). Catches hardcoded user-home " +
       "paths (`/home/node/...`), references to external skills not in the " +
-      "workspace (`~/.openclaw/skills/<name>/...`), bare calls to known " +
+      "workspace (`~/.1p/skills/<name>/...`), bare calls to known " +
       "external binaries, and hardcoded absolute binary paths. Compile " +
       "workers MUST run this before `flow_build` and refuse the build " +
       "if any error-severity finding lands.",

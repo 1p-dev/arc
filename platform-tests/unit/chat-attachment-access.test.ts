@@ -22,7 +22,7 @@ vi.mock("../../runtime/src/media-understanding/runtime.js", () => ({
 
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyStateDir: vi.fn(),
+  resolvePlayerOneStateDir: vi.fn(),
 }));
 vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

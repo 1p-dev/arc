@@ -4,13 +4,13 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readDurableEasyChromeOwner, stopDurableEasyChromeOwner } from "./chrome.js";
+import { readDurablePlayerOneChromeOwner, stopDurablePlayerOneChromeOwner } from "./chrome.js";
 
 const HOST = "test-pod";
 const OWNER_PID = 4242;
 
 function makeProfileDir(name: string, lockTarget = `${HOST}-${OWNER_PID}`): string {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `easy-durable-${name}-`));
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `player-one-durable-${name}-`));
   fs.symlinkSync(lockTarget, path.join(userDataDir, "SingletonLock"));
   fs.symlinkSync("/tmp/.org.chromium.Chromium.socket", path.join(userDataDir, "SingletonSocket"));
   fs.symlinkSync("1234567890", path.join(userDataDir, "SingletonCookie"));
@@ -38,7 +38,7 @@ describe("durable ownership of a managed Chromium with no working websocket", ()
     const userDataDir = makeProfileDir("owned");
 
     expect(
-      readDurableEasyChromeOwner({
+      readDurablePlayerOneChromeOwner({
         cdpPort: 18816,
         userDataDir,
         hostname: HOST,
@@ -52,7 +52,7 @@ describe("durable ownership of a managed Chromium with no working websocket", ()
     const userDataDir = makeProfileDir("no-proc");
 
     expect(
-      readDurableEasyChromeOwner({
+      readDurablePlayerOneChromeOwner({
         cdpPort: 18816,
         userDataDir,
         hostname: HOST,
@@ -66,7 +66,7 @@ describe("durable ownership of a managed Chromium with no working websocket", ()
     const userDataDir = makeProfileDir("reused-pid");
 
     expect(
-      readDurableEasyChromeOwner({
+      readDurablePlayerOneChromeOwner({
         cdpPort: 18816,
         userDataDir,
         hostname: HOST,
@@ -80,7 +80,7 @@ describe("durable ownership of a managed Chromium with no working websocket", ()
     const userDataDir = makeProfileDir("other-port");
 
     expect(
-      readDurableEasyChromeOwner({
+      readDurablePlayerOneChromeOwner({
         cdpPort: 18816,
         userDataDir,
         hostname: HOST,
@@ -96,7 +96,7 @@ describe("durable ownership of a managed Chromium with no working websocket", ()
     const readCommandLine = vi.fn(() => managedCommandLine(deadDir, 18816));
 
     expect(
-      readDurableEasyChromeOwner({
+      readDurablePlayerOneChromeOwner({
         cdpPort: 18816,
         userDataDir: deadDir,
         hostname: HOST,
@@ -105,7 +105,7 @@ describe("durable ownership of a managed Chromium with no working websocket", ()
       }),
     ).toBeNull();
     expect(
-      readDurableEasyChromeOwner({
+      readDurablePlayerOneChromeOwner({
         cdpPort: 18816,
         userDataDir: foreignDir,
         hostname: HOST,
@@ -118,10 +118,10 @@ describe("durable ownership of a managed Chromium with no working websocket", ()
   });
 
   it("returns nothing for a profile that has never been launched", () => {
-    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-durable-empty-"));
+    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-durable-empty-"));
 
     expect(
-      readDurableEasyChromeOwner({
+      readDurablePlayerOneChromeOwner({
         cdpPort: 18816,
         userDataDir,
         hostname: HOST,
@@ -195,7 +195,7 @@ describe("stopping a durably owned Chromium without a websocket", () => {
       });
 
       await expect(
-        stopDurableEasyChromeOwner({
+        stopDurablePlayerOneChromeOwner({
           owner: { pid: OWNER_PID, hostname: HOST, commandLineVerified: true },
           cdpUrl,
           userDataDir,
@@ -219,7 +219,7 @@ describe("stopping a durably owned Chromium without a websocket", () => {
       const killSpy = spyOnProcessSignals({ isAlive: () => true, onSignal: () => {} });
 
       await expect(
-        stopDurableEasyChromeOwner({
+        stopDurablePlayerOneChromeOwner({
           owner: { pid: OWNER_PID, hostname: HOST, commandLineVerified: true },
           cdpUrl,
           userDataDir,

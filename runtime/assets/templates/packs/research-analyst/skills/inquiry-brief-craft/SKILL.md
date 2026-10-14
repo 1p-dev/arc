@@ -2,7 +2,7 @@
 name: inquiry-brief-craft
 description: "Structure the deliverable so the reader can act and audit — BLUF fitted to the decision, layered fact/inference/speculation, inline citations that resolve and support the claim, a clean reference list, and confidence plus open questions where they belong."
 parent: inquiry-core
-metadata: {"easy": {"emoji": "📝", "always": false}}
+metadata: {"player-one": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

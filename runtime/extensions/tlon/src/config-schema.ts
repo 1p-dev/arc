@@ -1,4 +1,4 @@
-import { buildChannelConfigSchema } from "easy/plugin-sdk/core";
+import { buildChannelConfigSchema } from "player-one/plugin-sdk/core";
 import { z } from "zod";
 
 const ShipSchema = z.string().min(1);

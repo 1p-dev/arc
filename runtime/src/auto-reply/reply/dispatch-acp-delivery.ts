@@ -1,5 +1,5 @@
-import { hasOutboundReplyContent } from "easy/plugin-sdk/reply-payload";
-import type { EasyConfig } from "../../config/config.js";
+import { hasOutboundReplyContent } from "player-one/plugin-sdk/reply-payload";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { logVerbose } from "../../globals.js";
 import { runMessageAction } from "../../infra/outbound/message-action-runner.js";
@@ -41,7 +41,7 @@ export type AcpDispatchDeliveryCoordinator = {
 };
 
 export function createAcpDispatchDeliveryCoordinator(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   ctx: FinalizedMsgContext;
   dispatcher: ReplyDispatcher;
   inboundAudio: boolean;

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { registerNodesInvokeCommands } from "./register.invoke.js";
 
 /**
- * `easy nodes run --env K=V` accumulates into an array, and the accumulator has
+ * `1p nodes run --env K=V` accumulates into an array, and the accumulator has
  * to survive the FIRST occurrence.
  *
  * Commander calls an option's `parseArg(value, previous)` with `previous` set to

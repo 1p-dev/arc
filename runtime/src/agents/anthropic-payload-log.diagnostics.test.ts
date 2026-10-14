@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { createAnthropicPayloadLogger } from "./anthropic-payload-log.js";
 
 const ENV = {
-  EASY_ANTHROPIC_PAYLOAD_LOG: "1",
-  EASY_ANTHROPIC_CACHE_DIAGNOSIS: "1",
+  PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG: "1",
+  PLAYER_ONE_ANTHROPIC_CACHE_DIAGNOSIS: "1",
 } as NodeJS.ProcessEnv;
 
 const MODEL = { api: "anthropic-messages", provider: "anthropic", id: "claude-opus-5" };

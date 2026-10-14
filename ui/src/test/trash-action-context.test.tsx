@@ -74,7 +74,7 @@ function renderRoutes() {
         <Link to="/elsewhere">Leave Trash</Link>
         <Routes>
           <Route path="/trash" element={<TrashRoute />} />
-          <Route path="/elsewhere" element={<p>Another Easy page</p>} />
+          <Route path="/elsewhere" element={<p>Another Player One page</p>} />
         </Routes>
       </TrashActionProvider>
     </MemoryRouter>,
@@ -117,7 +117,7 @@ describe("TrashActionProvider", () => {
     fireEvent.click(screen.getByRole("button", { name: "Minimise progress" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Deleting chats" })).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole("link", { name: "Leave Trash" }));
-    expect(await screen.findByText("Another Easy page")).toBeInTheDocument();
+    expect(await screen.findByText("Another Player One page")).toBeInTheDocument();
 
     await act(async () => completions[0]?.(1));
     await waitFor(() => expect(completions).toHaveLength(2));
@@ -127,7 +127,7 @@ describe("TrashActionProvider", () => {
 
     await waitFor(() => expect(state.permanentlyDeleteChat).toHaveBeenCalledTimes(3));
     expect(state.toast.success).toHaveBeenCalledWith("3 chats permanently deleted");
-    expect(screen.getByText("Another Easy page")).toBeInTheDocument();
+    expect(screen.getByText("Another Player One page")).toBeInTheDocument();
 
     await waitFor(() => {
       const unloadEvent = new Event("beforeunload", { cancelable: true });

@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { captureEnv } from "../../test-utils/env.js";
 
-const envSnapshot = captureEnv(["EASY_AUTH_SINGLE_STORE", "EASY_STATE_DIR", "EASY_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+const envSnapshot = captureEnv(["PLAYER_ONE_AUTH_SINGLE_STORE", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const { __testing, resolveAuthProfileStoreIdentity, resolveAuthProfileStoreIdentityForProfile } =
   await import("./store.js");
@@ -21,8 +21,8 @@ describe("auth profile store identity", () => {
     secondaryAgentDir = path.join(tempDir, "agents", "secondary", "agent");
     await fs.mkdir(mainAgentDir, { recursive: true });
     await fs.mkdir(secondaryAgentDir, { recursive: true });
-    process.env.EASY_STATE_DIR = tempDir;
-    process.env.EASY_AGENT_DIR = mainAgentDir;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    process.env.PLAYER_ONE_AGENT_DIR = mainAgentDir;
     process.env.PI_CODING_AGENT_DIR = mainAgentDir;
   });
 

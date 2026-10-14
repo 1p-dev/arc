@@ -7,7 +7,7 @@ import {
 } from "../../agents/harness-model.js";
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import type { AcpRuntime, AcpRuntimeCapabilities, AcpRuntimeHandle } from "../runtime/types.js";
@@ -62,7 +62,7 @@ export async function resolveManagerRuntimeCapabilities(params: {
  * keeps its baked default rather than silently spending. The level written on
  * a rule's chain entry (`provider/model[level]`) comes with it.
  */
-function resolveHarnessModelRequest(params: { cfg: EasyConfig; meta: SessionAcpMeta }): {
+function resolveHarnessModelRequest(params: { cfg: PlayerOneConfig; meta: SessionAcpMeta }): {
   request?: HarnessModelRequest;
   thinking?: HarnessRoute["thinking"];
 } {
@@ -109,7 +109,7 @@ async function readAdvertisedModels(params: {
 
 /**
  * chooseHarnessModel, with the notice worded by how the backend launches the
- * agent (an adapter Easy runs, or a CLI on PATH). The backend is asked only
+ * agent (an adapter Player One runs, or a CLI on PATH). The backend is asked only
  * when there is a notice to word; a failed or absent answer keeps the neutral
  * wording.
  */
@@ -154,7 +154,7 @@ async function chooseAdvertisedHarnessModel(params: {
  * mismatch before the first turn; the turn makes the same choice when it sends.
  */
 export async function chooseSessionHarnessModel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime: AcpRuntime;
   handle: AcpRuntimeHandle;
   meta: SessionAcpMeta;
@@ -171,7 +171,7 @@ export async function chooseSessionHarnessModel(params: {
 }
 
 export async function applyManagerRuntimeControls(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   runtime: AcpRuntime;
   handle: AcpRuntimeHandle;

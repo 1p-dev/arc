@@ -28,16 +28,16 @@ function resolveSurfaceMeta(raw: unknown, env: SurfaceEnv | undefined): string |
  *
  * Callers: the web UI's chat view (surface `webchat`, registry-only), the
  * site-assist panel (surface `site-assist`), and the compact presentation the
- * Easy Rider companion and extension host (`rider-desktop` / `rider-browser`,
+ * Sidekick companion and extension host (`sidekick-desktop` / `sidekick-browser`,
  * both entry-worthy). Voice does NOT come through here -- its presence is
  * owned by the voice.session.* lifecycle, which carries richer call state.
  *
  * Two optional fields ride with the surface, both identifiers and both static
- * for the attachment's life (planning/easy-rider/PLAN.md section 6):
+ * for the attachment's life (planning/sidekick/PLAN.md section 6):
  * `env`, an allowlisted object rendered as ONE extra line under the surface
  * fragment, and `meta`, the single value the descriptor folds into its own
- * label (the computer for `rider-desktop`, the attached page's origin for
- * `rider-browser`). Unknown env keys are dropped and every value is trimmed
+ * label (the computer for `sidekick-desktop`, the attached page's origin for
+ * `sidekick-browser`). Unknown env keys are dropped and every value is trimmed
  * and capped, so a client cannot write free text into the prompt.
  *
  * Contract: `attach` on open, `refresh` on a slow timer while open (60s),

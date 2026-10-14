@@ -6,7 +6,7 @@ import { isMainModule } from "../infra/is-main.js";
 import {
   CLI_LAUNCHER_BASENAMES,
   CLI_WRAPPER_ENTRY_PAIRS,
-  EASY_CLI_LAUNCHER,
+  PLAYER_ONE_CLI_LAUNCHER,
   LEGACY_CLI_LAUNCHER,
 } from "./cli-launcher.js";
 
@@ -14,7 +14,7 @@ import {
  * Plan step 1.3: renaming the launcher is safe only while every module that
  * branches on its BASENAME learns the new one.
  *
- * The file census for `openclaw.mjs` finds the Dockerfiles, `start.sh` and the
+ * The file census for `1p.mjs` finds the Dockerfiles, `start.sh` and the
  * scripts, and all of those fail loudly. The five basename readers do not: they
  * fail by quietly answering "no". `isMainModule` answering no means the CLI
  * runs no entry-point code and exits 0; `isGatewayArgv` answering no means a
@@ -26,10 +26,10 @@ const source = (relativePath: string): string =>
   readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
 
 describe("the canon launcher pair", () => {
-  it("names the Easy launcher first and keeps the OpenClaw one", () => {
-    expect(EASY_CLI_LAUNCHER).toBe("easy.mjs");
-    expect(LEGACY_CLI_LAUNCHER).toBe("openclaw.mjs");
-    expect(CLI_LAUNCHER_BASENAMES).toEqual(["easy.mjs", "openclaw.mjs"]);
+  it("names the Player One launcher first and keeps the Player One one", () => {
+    expect(PLAYER_ONE_CLI_LAUNCHER).toBe("1p.mjs");
+    expect(LEGACY_CLI_LAUNCHER).toBe("1p.mjs");
+    expect(CLI_LAUNCHER_BASENAMES).toEqual(["1p.mjs", "1p.mjs"]);
   });
 });
 
@@ -81,7 +81,7 @@ describe("recognising a running gateway by its argv", () => {
   });
 
   it("still refuses an argv that is not a gateway", () => {
-    expect(isGatewayArgv(["node", `/app/${EASY_CLI_LAUNCHER}`, "status"])).toBe(false);
+    expect(isGatewayArgv(["node", `/app/${PLAYER_ONE_CLI_LAUNCHER}`, "status"])).toBe(false);
     expect(isGatewayArgv(["node", "/app/unrelated.mjs", "gateway"])).toBe(false);
   });
 });
@@ -95,11 +95,11 @@ describe("the other basename readers name the canon, not a literal", () => {
   it.each([
     { file: "../agents/context.ts", reads: "CLI_LAUNCHER_BASENAMES" },
     { file: "../infra/gateway-process-argv.ts", reads: "CLI_LAUNCHER_BASENAMES" },
-    { file: "../cli/update-cli/shared.ts", reads: "EASY_CLI_LAUNCHER" },
-    { file: "../commands/doctor-completion.ts", reads: "EASY_CLI_LAUNCHER" },
+    { file: "../cli/update-cli/shared.ts", reads: "PLAYER_ONE_CLI_LAUNCHER" },
+    { file: "../commands/doctor-completion.ts", reads: "PLAYER_ONE_CLI_LAUNCHER" },
   ])("$file", ({ file, reads }) => {
     const text = source(file);
     expect(text).toContain(reads);
-    expect(text).not.toContain('"openclaw.mjs"');
+    expect(text).not.toContain('"1p.mjs"');
   });
 });

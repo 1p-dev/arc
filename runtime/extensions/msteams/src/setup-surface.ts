@@ -9,9 +9,9 @@ import {
   splitSetupEntries,
   type ChannelSetupDmPolicy,
   type ChannelSetupWizard,
-  type EasyConfig,
+  type PlayerOneConfig,
   type WizardPrompter,
-} from "easy/plugin-sdk/setup";
+} from "player-one/plugin-sdk/setup";
 import type { MSTeamsTeamConfig } from "../runtime-api.js";
 import {
   parseMSTeamsTeamEntry,
@@ -61,7 +61,7 @@ async function promptMSTeamsCredentials(prompter: WizardPrompter): Promise<{
   return { appId, appPassword, tenantId };
 }
 
-async function promptMSTeamsAllowFrom(params: { cfg: EasyConfig; prompter: WizardPrompter }): Promise<EasyConfig> {
+async function promptMSTeamsAllowFrom(params: { cfg: PlayerOneConfig; prompter: WizardPrompter }): Promise<PlayerOneConfig> {
   const existing = params.cfg.channels?.msteams?.allowFrom ?? [];
   await params.prompter.note(
     [
@@ -132,9 +132,9 @@ async function noteMSTeamsCredentialHelp(prompter: WizardPrompter): Promise<void
 }
 
 function setMSTeamsTeamsAllowlist(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   entries: Array<{ teamKey: string; channelKey?: string }>,
-): EasyConfig {
+): PlayerOneConfig {
   const baseTeams = cfg.channels?.msteams?.teams ?? {};
   const teams: Record<string, { channels?: Record<string, unknown> }> = { ...baseTeams };
   for (const entry of entries) {
@@ -164,7 +164,7 @@ function setMSTeamsTeamsAllowlist(
   };
 }
 
-function listMSTeamsGroupEntries(cfg: EasyConfig): string[] {
+function listMSTeamsGroupEntries(cfg: PlayerOneConfig): string[] {
   return Object.entries(cfg.channels?.msteams?.teams ?? {}).flatMap(([teamKey, value]) => {
     const channels = value?.channels ?? {};
     const channelKeys = Object.keys(channels);
@@ -176,7 +176,7 @@ function listMSTeamsGroupEntries(cfg: EasyConfig): string[] {
 }
 
 async function resolveMSTeamsGroupAllowlist(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   entries: string[];
   prompter: Pick<WizardPrompter, "note">;
 }): Promise<Array<{ teamKey: string; channelKey?: string }>> {

@@ -1,7 +1,7 @@
 ---
 name: localization-core
 description: "The always-applies translation & localization method — meaning over literalism, never add/omit, localize to the target's conventions, flag ambiguity, and route high-stakes work to a human. Routes every localization branch."
-metadata: {"easy": {"emoji": "🌐", "always": false}}
+metadata: {"player-one": {"emoji": "🌐", "always": false}}
 disable-model-invocation: true
 ---
 

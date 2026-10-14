@@ -3,7 +3,7 @@ name: operator-notes
 description: "Keep what every agent here knows about the operator on their contact card: the notes, their time zone and their language, with the operator_notes tool. Load when the operator tells you something lasting about themselves, asks you to remember or forget it, or their time zone or language is missing or wrong."
 tier: deferred
 tags: [operator, notes, profile, preferences, timezone, time-zone, language, voice-notes, transcription, about-me, user, notes-for-agents, remember, forget, user-md]
-metadata: { "easy": { "emoji": "🪪" } }
+metadata: { "player-one": { "emoji": "🪪" } }
 ---
 
 # The operator's notes

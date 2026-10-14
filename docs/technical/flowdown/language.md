@@ -109,7 +109,7 @@ The bullet grammar is `` - `argName` (type, modifier) - description ``. The pare
 
 A `default` value is coerced to a number, to `true`, `false` or `null`, to parsed JSON, or otherwise to the string with its surrounding quotes removed. The bullets compile to a JSON Schema with `additionalProperties: false`; `contactId` becomes `{ "type": "string", "format": "contactId" }`. An Entry Point section with no parsable bullet fails EP1.
 
-Declaring both a Trigger and an Entry Point is allowed and warns (EP3): the compiled artifact reads `EASY_INVOCATION_REASON` to tell a trigger event from a direct call.
+Declaring both a Trigger and an Entry Point is allowed and warns (EP3): the compiled artifact reads `PLAYER_ONE_INVOCATION_REASON` to tell a trigger event from a direct call.
 
 ### Inputs
 

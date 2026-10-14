@@ -2,12 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveUserPath } from "../utils.js";
 
 const hoisted = vi.hoisted(() => ({
-  loadEasyPlugins: vi.fn(),
+  loadPlayerOnePlugins: vi.fn(),
   getActivePluginRegistryKey: vi.fn<() => string | null>(),
 }));
 
 vi.mock("../plugins/loader.js", () => ({
-  loadEasyPlugins: hoisted.loadEasyPlugins,
+  loadPlayerOnePlugins: hoisted.loadPlayerOnePlugins,
 }));
 
 vi.mock("../plugins/runtime.js", () => ({
@@ -16,7 +16,7 @@ vi.mock("../plugins/runtime.js", () => ({
 
 describe("ensureRuntimePluginsLoaded", () => {
   beforeEach(() => {
-    hoisted.loadEasyPlugins.mockReset();
+    hoisted.loadPlayerOnePlugins.mockReset();
     hoisted.getActivePluginRegistryKey.mockReset();
     hoisted.getActivePluginRegistryKey.mockReturnValue(null);
     vi.resetModules();
@@ -32,7 +32,7 @@ describe("ensureRuntimePluginsLoaded", () => {
       allowGatewaySubagentBinding: true,
     });
 
-    expect(hoisted.loadEasyPlugins).not.toHaveBeenCalled();
+    expect(hoisted.loadPlayerOnePlugins).not.toHaveBeenCalled();
   });
 
   it("loads runtime plugins when no active registry exists", async () => {
@@ -44,7 +44,7 @@ describe("ensureRuntimePluginsLoaded", () => {
       allowGatewaySubagentBinding: true,
     });
 
-    expect(hoisted.loadEasyPlugins).toHaveBeenCalledWith({
+    expect(hoisted.loadPlayerOnePlugins).toHaveBeenCalledWith({
       config: {} as never,
       workspaceDir: resolveUserPath("/tmp/workspace"),
       runtimeOptions: {

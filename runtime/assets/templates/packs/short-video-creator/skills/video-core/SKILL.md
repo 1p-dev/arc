@@ -1,7 +1,7 @@
 ---
 name: video-core
 description: "The always-applies short-video method — the retention gates, invariants, and order of work every clip runs on, plus the router to the branch PEKs."
-metadata: {"easy": {"emoji": "🎬", "always": false}}
+metadata: {"player-one": {"emoji": "🎬", "always": false}}
 disable-model-invocation: true
 ---
 

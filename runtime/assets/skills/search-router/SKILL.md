@@ -2,7 +2,7 @@
 name: search-router
 description: "Tune, fix or explain a `context_search` call: a sharper brief, a second query angle, date windows, raw mode and its filters, source access, reading ranked or raw results, and backend-capacity errors. Load when a search missed, ranking failed, or a result needs explaining."
 metadata:
-  easy:
+  player-one:
     emoji: "🔍"
     always: false
 tags: [search, brief, ranking, raw, query2, filters, sources, missed, recall, scores, diagnose]
@@ -49,7 +49,7 @@ Only raw mode takes `types` (narrow the full-text layer to document types), `tim
 Ranked:
 
 - One list, best first across every kind. The number is the ranker's estimate that you need the item for your brief; each ranker keeps its own thresholds, so read it as an order and a rough confidence.
-- Each row carries the identifier for the next call: the skill to load, the tool to call (kind `tool, needs tools_load` is loaded first), the absolute file path and line range to read, the `chat:...@<entry>` reference for `oc_sessions_history`, the `job:` or `task:` id, the flow with its `ws:` workspace. `easy-context-search` lists every kind.
+- Each row carries the identifier for the next call: the skill to load, the tool to call (kind `tool, needs tools_load` is loaded first), the absolute file path and line range to read, the `chat:...@<entry>` reference for `oc_sessions_history`, the `job:` or `task:` id, the flow with its `ws:` workspace. `player-one-context-search` lists every kind.
 - `ranking failed (<reason>)` returns nothing. Decide whether to repeat the call with `raw: true`; nothing falls back by itself.
 - `Not searched:` names the sources that did not answer, with the reason. They are not empty results.
 
@@ -73,7 +73,7 @@ These appear inline in raw output and on the `Not searched:` line of a ranked on
 
 | Need | Load |
 |---|---|
-| Full `context_search` reference: brief examples, result shapes, raw parameters | `easy-context-search` |
+| Full `context_search` reference: brief examples, result shapes, raw parameters | `player-one-context-search` |
 | Inspect or change Project, Memory Space, Workspace or standalone Fold source access | `context-sources` |
 | Direct Fold administration or known-project operations | `fold-api` |
 | Full-text index health and indexing behaviour | `search-index` |

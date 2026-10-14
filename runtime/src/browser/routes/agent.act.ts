@@ -37,7 +37,7 @@ function browserEvaluateDisabledMessage(action: "wait" | "evaluate"): string {
     action === "wait"
       ? "wait --fn is disabled by config (browser.evaluateEnabled=false)."
       : "act:evaluate is disabled by config (browser.evaluateEnabled=false).",
-    "Docs: /gateway/configuration#browser-openclaw-managed-browser",
+    "Docs: /gateway/configuration#browser-player-one-managed-browser",
   ].join("\n");
 }
 

@@ -18,7 +18,7 @@
  */
 
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
-import { getEasyBuildInfo as getBuildInfo } from "../../platform/build-info.js";
+import { getPlayerOneBuildInfo as getBuildInfo } from "../../platform/build-info.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -50,7 +50,7 @@ export function createEnvInfoTool() {
           try {
             domainFromUrl = new URL(publicUrl).host;
           } catch {
-            /* malformed EASY_PUBLIC_URL -- leave the derived domain null */
+            /* malformed PLAYER_ONE_PUBLIC_URL -- leave the derived domain null */
           }
         }
 
@@ -71,7 +71,7 @@ export function createEnvInfoTool() {
           commit: build.commit,
           note: publicUrl
             ? "publicUrl is the tenant's externally-reachable address and identifies this instance. instanceDomain/instanceId/instancePlan come from PaaS env and may be absent (null) on dev or un-provisioned hosts. There is no agencyId/userId on the tenant side. Safe allowlist only -- no secrets are exposed."
-            : "EASY_PUBLIC_URL is not set on this gateway, so the public URL is unknown -- if you need the page/instance, ask the user to copy the address from their browser bar. Safe allowlist only -- no secrets are exposed.",
+            : "PLAYER_ONE_PUBLIC_URL is not set on this gateway, so the public URL is unknown -- if you need the page/instance, ask the user to copy the address from their browser bar. Safe allowlist only -- no secrets are exposed.",
         });
       } catch (e) {
         return err("env_info_failed", e instanceof Error ? e.message : String(e));

@@ -6,7 +6,7 @@ color: indigo
 emoji: "🤝"
 disable-model-invocation: true
 metadata:
-  easy:
+  player-one:
     emoji: "🤝"
 ---
 

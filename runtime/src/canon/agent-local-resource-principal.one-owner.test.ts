@@ -170,7 +170,7 @@ const ALLOWED_VOCABULARY = new Map<string, string>([
  */
 const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/agent-scope.ts",
-  "agents/easy-tools.ts",
+  "agents/player-one-tools.ts",
   "agents/memory/save-memory.ts",
   "agents/policy/imported-agents.ts",
   "agents/prompt/bootstrap-hook.ts",

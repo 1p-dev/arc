@@ -1,9 +1,9 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ToolProfileId } from "../config/types.tools.js";
 
 export const ONBOARDING_DEFAULT_TOOLS_PROFILE: ToolProfileId = "coding";
 
-export function applyLocalSetupWorkspaceConfig(baseConfig: EasyConfig, workspaceDir: string): EasyConfig {
+export function applyLocalSetupWorkspaceConfig(baseConfig: PlayerOneConfig, workspaceDir: string): PlayerOneConfig {
   return {
     ...baseConfig,
     agents: {

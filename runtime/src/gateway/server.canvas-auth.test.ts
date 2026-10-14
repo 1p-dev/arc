@@ -258,7 +258,7 @@ describe("gateway canvas host auth", () => {
           await expectWsRejected(`ws://${host}:${listener.port}${activeWsPath}`, {});
         },
       });
-    }, "easy-canvas-auth-test-");
+    }, "player-one-canvas-auth-test-");
   }, 60_000);
 
   test("denies canvas auth when trusted proxy omits forwarded client headers", async () => {
@@ -296,13 +296,13 @@ describe("gateway canvas host auth", () => {
         expect(res.status).toBe(401);
 
         // The Canvas A2UI bundle and its route were removed (operator ruling
-        // 2026-08-30). `/__openclaw__/a2ui` is not a canvas path any more, so the
+        // 2026-08-30). `/__player_one__/a2ui` is not a canvas path any more, so the
         // canvas auth gate does not claim it (401 was the old answer) and nothing
         // serves the A2UI page. What answers instead is whatever the runtime's
         // ordinary chain does with an unknown path, which is not this lane's to pin.
-        const a2ui = await fetch(`http://127.0.0.1:${listener.port}/__openclaw__/a2ui/`);
+        const a2ui = await fetch(`http://127.0.0.1:${listener.port}/__player_one__/a2ui/`);
         expect(a2ui.status).not.toBe(401);
-        expect(await a2ui.text()).not.toContain("openclaw-a2ui-host");
+        expect(await a2ui.text()).not.toContain("player-one-a2ui-host");
 
         await expectWsRejected(`ws://127.0.0.1:${listener.port}${CANVAS_WS_PATH}`, {});
       },

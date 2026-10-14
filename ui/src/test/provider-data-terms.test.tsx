@@ -132,7 +132,7 @@ describe("the provider data terms memory", () => {
 
   it("says whose terms apply, by name, and keeps another company's terms general", () => {
     const subscription = providerDataTermsCopy("Anthropic", "subscription");
-    expect(subscription.label).toContain("Anthropic handles my data under its own terms, not Easy's");
+    expect(subscription.label).toContain("Anthropic handles my data under its own terms, not Player One's");
     expect(subscription.detail).toContain("may use your chats for training");
     expect(providerDataTermsCopy("Anthropic", "api_key").detail).toContain("API accounts usually have their own commercial terms");
     expect(providerDataTermsCopy("", "custom_endpoint").label).toContain("whoever runs this endpoint");
@@ -171,7 +171,7 @@ describe("connecting a provider waits for the data terms tick", () => {
     render(<ProviderSetupScreen embedded initialProviderId="codex" recheck={() => {}} />);
     const signIn = await screen.findByRole("button", { name: "Sign in with ChatGPT" });
     expect(signIn).toBeDisabled();
-    expect(screen.getByRole("checkbox")).toHaveAccessibleName(/handles my data under its own terms, not Easy's/);
+    expect(screen.getByRole("checkbox")).toHaveAccessibleName(/handles my data under its own terms, not Player One's/);
 
     fireEvent.click(consentBox());
     expect(screen.getByRole("button", { name: "Sign in with ChatGPT" })).toBeEnabled();
@@ -209,7 +209,7 @@ describe("a generic catalogue card asks too", () => {
     fireEvent.click(document.querySelector(`[data-provider-card="${HELP_PROVIDER}"]`) as HTMLElement);
     fireEvent.change(await passwordField(), { target: { value: "fixture-key" } });
 
-    expect(consentBox()).toHaveAccessibleName(/Fixture Help handles my data under its own terms, not Easy's/);
+    expect(consentBox()).toHaveAccessibleName(/Fixture Help handles my data under its own terms, not Player One's/);
     const save = screen.getByRole("button", { name: "Save provider" });
     expect(consentBox().checked).toBe(false);
     expect(save).toBeDisabled();

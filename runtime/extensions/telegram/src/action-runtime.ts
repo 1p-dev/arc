@@ -1,6 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { readBooleanParam } from "easy/plugin-sdk/boolean-param";
-import { resolveReactionMessageId } from "easy/plugin-sdk/channel-actions";
+import { readBooleanParam } from "player-one/plugin-sdk/boolean-param";
+import { resolveReactionMessageId } from "player-one/plugin-sdk/channel-actions";
 import {
   jsonResult,
   readNumberParam,
@@ -9,7 +9,7 @@ import {
   readStringOrNumberParam,
   readStringParam,
   resolvePollMaxSelections,
-  type EasyConfig,
+  type PlayerOneConfig,
   type TelegramActionConfig,
 } from "../runtime-api.js";
 import { createTelegramActionGate, resolveTelegramPollActionGateState } from "./accounts.js";
@@ -178,7 +178,7 @@ function readTelegramSendContent(params: { args: Record<string, unknown>; mediaU
 
 export async function handleTelegramAction(
   params: Record<string, unknown>,
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   options?: {
     mediaLocalRoots?: readonly string[];
   },

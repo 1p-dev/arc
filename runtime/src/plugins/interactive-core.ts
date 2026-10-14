@@ -19,7 +19,7 @@ export type RegisteredInteractiveHandler = PluginInteractiveHandlerRegistration 
 };
 
 export const coreInteractiveHandlers = resolveGlobalSingleton<Map<string, RegisteredInteractiveHandler>>(
-  Symbol.for("openclaw.coreInteractiveHandlers"),
+  Symbol.for("player-one.coreInteractiveHandlers"),
   () => new Map<string, RegisteredInteractiveHandler>(),
 );
 

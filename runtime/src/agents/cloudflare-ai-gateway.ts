@@ -1,5 +1,5 @@
 // Cloudflare AI Gateway: a proxy in front of other providers' APIs, not a model
-// source of its own. Easy connects it to the gateway's Anthropic passthrough,
+// source of its own. Player One connects it to the gateway's Anthropic passthrough,
 // so the operator's Anthropic key is forwarded to Anthropic, which serves and
 // bills the request
 // (https://developers.cloudflare.com/ai-gateway/usage/providers/anthropic/).

@@ -1,6 +1,6 @@
 /**
  * The vault field on the runtime side (lane vault-field), through the real
- * pieces: the cards install over a real `:memory:` easy.db brought up by the
+ * pieces: the cards install over a real `:memory:` 1p.db brought up by the
  * real migrator and the `ui_instances` migration, the canon validator and the
  * `ui.cards.get`, the press acceptor, and the hardened
  * `saveUserPromptVaultCredential` writing into a real vault store and service
@@ -32,7 +32,7 @@ import {
 } from "../canon/a2ui-chat-catalogue.mjs";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { GATEWAY_CLIENT_NAMES } from "../gateway/protocol/client-info.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
@@ -40,7 +40,7 @@ import { VaultService } from "../vault/service.js";
 import { VaultStore } from "../vault/store.js";
 import type { VaultAuthorizationContext } from "../vault/types.js";
 import { saveUserPromptVaultCredential, userPromptVaultSourceId } from "../vault/user-prompt-vault.js";
-import { easyCatalogueSchema } from "./catalogue-schema.js";
+import { playerOneCatalogueSchema } from "./catalogue-schema.js";
 import { acceptUiResponseAtDoor, installUiCards, type UiCardsRuntime, uiCardsHandlers } from "./index.js";
 import { recipeShowArgs } from "./recipes/recipes.test-helpers.js";
 import type { CardRecord } from "./types.js";
@@ -89,11 +89,11 @@ let previousStateDir: string | undefined;
 
 beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), "ui-cards-vault-field-"));
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_CONFIG_PATH = path.join(root, "openclaw.json");
-  process.env.EASY_STATE_DIR = root;
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify(config));
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(root, "1p.json");
+  process.env.PLAYER_ONE_STATE_DIR = root;
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, JSON.stringify(config));
   invalidateSandboxCache();
   vaultStore = new VaultStore({
     dbPath: path.join(root, "vault.db"),
@@ -108,7 +108,7 @@ beforeEach(async () => {
 
   clock = T0;
   const db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   migration.run({ db, log: { info() {}, warn() {} } });
   tickets = new CardVaultTickets({ now: () => clock });
   runtime = installUiCards({
@@ -116,7 +116,7 @@ beforeEach(async () => {
     validateDataModel,
     limits: LIMITS,
     catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-    schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+    schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
     db,
     now: () => clock,
     vault: { tickets, ticketTtlMs: () => HOUR, save: saveUserPromptVaultCredential, service: async () => service },
@@ -128,14 +128,14 @@ afterEach(async () => {
   vaultStore.close();
   invalidateSandboxCache();
   if (previousConfigPath === undefined) {
-    delete process.env.EASY_CONFIG_PATH;
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
   } else {
-    process.env.EASY_CONFIG_PATH = previousConfigPath;
+    process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
   }
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   await rm(root, { recursive: true, force: true });
 });

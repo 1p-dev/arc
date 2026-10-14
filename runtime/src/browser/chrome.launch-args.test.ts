@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { buildEasyChromeLaunchArgs } from "./chrome.js";
+import { buildPlayerOneChromeLaunchArgs } from "./chrome.js";
 import type { ResolvedBrowserConfig, ResolvedBrowserProfile } from "./config.js";
 
 const RESOLVED: ResolvedBrowserConfig = {
@@ -43,10 +43,10 @@ describe("browser chrome launch args", () => {
   it("opens maximised with a full-HD window instead of Chromium's 800x600 default", () => {
     // Chromium's default window gives a page a 780x493 viewport, so sites serve
     // their tablet layout and every screenshot comes back cramped (#672).
-    const args = buildEasyChromeLaunchArgs({
+    const args = buildPlayerOneChromeLaunchArgs({
       resolved: RESOLVED,
       profile: PROFILE,
-      userDataDir: "/tmp/openclaw-test-user-data",
+      userDataDir: "/tmp/player-one-test-user-data",
     });
 
     expect(args).toContain("--start-maximized");
@@ -55,10 +55,10 @@ describe("browser chrome launch args", () => {
   });
 
   it("lets a configured window size win over the default", () => {
-    const args = buildEasyChromeLaunchArgs({
+    const args = buildPlayerOneChromeLaunchArgs({
       resolved: { ...RESOLVED, extraArgs: ["--window-size=1280,720"] },
       profile: PROFILE,
-      userDataDir: "/tmp/openclaw-test-user-data",
+      userDataDir: "/tmp/player-one-test-user-data",
     });
 
     // Chromium takes the last value of a repeated switch, so the caller's own
@@ -68,7 +68,7 @@ describe("browser chrome launch args", () => {
   });
 
   it("does not force an about:blank tab at startup", () => {
-    const args = buildEasyChromeLaunchArgs({
+    const args = buildPlayerOneChromeLaunchArgs({
       resolved: {
         enabled: true,
         idleFailsafe: { enabled: true, idleMs: 6 * 60 * 60 * 1000 },
@@ -102,12 +102,12 @@ describe("browser chrome launch args", () => {
         driver: "openclaw",
         attachOnly: false,
       },
-      userDataDir: "/tmp/openclaw-test-user-data",
+      userDataDir: "/tmp/player-one-test-user-data",
     });
 
     expect(args).not.toContain("about:blank");
     expect(args).toContain("--remote-debugging-port=18800");
-    expect(args).toContain("--user-data-dir=/tmp/openclaw-test-user-data");
+    expect(args).toContain("--user-data-dir=/tmp/player-one-test-user-data");
     expect(args).toContain("--disable-infobars");
     expect(args).not.toContain("--keep-alive-for-test");
     expect(args).not.toContain("--no-startup-window");

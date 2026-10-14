@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 // The `agent:bootstrap` filter registers onto the internal hook system from here (plugin-migration
 // chunk 22): this module fires the event, and no plugin-sdk seam reaches it.
 import "./prompt/register-core-hooks.js";
@@ -10,7 +10,7 @@ import type { WorkspaceBootstrapFile } from "./workspace.js";
 export async function applyBootstrapHookOverrides(params: {
   files: WorkspaceBootstrapFile[];
   workspaceDir: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sessionKey?: string;
   sessionId?: string;
   agentId?: string;

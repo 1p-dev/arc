@@ -7,7 +7,7 @@
  * The kind is what every surface shows beside a provider or account name:
  * "API" (an API key, billed per token by the provider), "Subscription" (a
  * plan or sign-in, not a pay-per-token key) or "Included" (provided with
- * Easy). It comes from the provider's catalogue file (`included`, `billing`,
+ * Player One). It comes from the provider's catalogue file (`included`, `billing`,
  * and, for a provider that bills both ways, the `account` block's rule applied
  * to the account's own credential). A provider with no catalogue file has a
  * kind only from the credential: an API key is "API"; a sign-in, a token or
@@ -27,7 +27,7 @@ export const ACCOUNT_KIND_LABELS: Readonly<Record<AccountKind, string>> = {
 export const ACCOUNT_KIND_MEANINGS: Readonly<Record<AccountKind, string>> = {
   api: "an API key, billed per token by the provider",
   subscription: "a plan or sign-in, not a pay-per-token key",
-  included: "provided with Easy, at no cost to you",
+  included: "provided with Player One, at no cost to you",
 };
 
 export function accountKindTitle(kind: AccountKind): string {

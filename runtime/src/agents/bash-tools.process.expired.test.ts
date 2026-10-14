@@ -43,13 +43,13 @@ beforeEach(() => {
 
 describe("process log on an expired session", () => {
   it("says the output expired rather than that the session never existed", async () => {
-    expireRun("rider-run-1");
+    expireRun("sidekick-run-1");
     const tool = createProcessTool();
 
-    const result = await tool.execute("call-1", { action: "log", sessionId: "rider-run-1" });
+    const result = await tool.execute("call-1", { action: "log", sessionId: "sidekick-run-1" });
 
     const text = textOf(result);
-    expect(text).toContain("Session rider-run-1 finished");
+    expect(text).toContain("Session sidekick-run-1 finished");
     expect(text).toContain("its output is no longer retained");
     expect(text).toContain("Output is kept for 2m after a run finishes");
     expect(text).not.toContain("No session found");
@@ -57,10 +57,10 @@ describe("process log on an expired session", () => {
   });
 
   it("answers poll the same way, so a wait does not look like a lost id", async () => {
-    expireRun("rider-run-2");
+    expireRun("sidekick-run-2");
     const tool = createProcessTool();
 
-    const result = await tool.execute("call-2", { action: "poll", sessionId: "rider-run-2" });
+    const result = await tool.execute("call-2", { action: "poll", sessionId: "sidekick-run-2" });
 
     expect(textOf(result)).toContain("its output is no longer retained");
   });
@@ -74,11 +74,11 @@ describe("process log on an expired session", () => {
   });
 
   it("does not leak another scope's expired run", async () => {
-    expireRun("rider-run-3", { scopeKey: "agent-a" });
+    expireRun("sidekick-run-3", { scopeKey: "agent-a" });
     const tool = createProcessTool({ scopeKey: "agent-b" });
 
-    const result = await tool.execute("call-4", { action: "log", sessionId: "rider-run-3" });
+    const result = await tool.execute("call-4", { action: "log", sessionId: "sidekick-run-3" });
 
-    expect(textOf(result)).toBe("No session found for rider-run-3");
+    expect(textOf(result)).toBe("No session found for sidekick-run-3");
   });
 });

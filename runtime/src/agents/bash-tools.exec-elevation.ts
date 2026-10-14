@@ -8,7 +8,7 @@
  * line that sits AFTER the availability gate. Minutes later the same session,
  * and a second independent caller, were refused with
  * `Failing gates: enabled (tools.elevated.enabled / ...)`. Nothing had been
- * written: `openclaw.json` still carried its previous day's mtime and the pod
+ * written: `1p.json` still carried its previous day's mtime and the pod
  * had not restarted. The gate named two config keys, both of which were
  * correct, so the driver went looking in the config and found nothing wrong.
  *
@@ -90,7 +90,7 @@ export type ExecElevationInputs = {
   requested: boolean | undefined;
   /** A vault reference, vaultBinding, connectionRef or vaultImport is in play. */
   isolatedConnectionRequested: boolean;
-  /** The call named `host: "node"` -- the user's own Easy Rider computer. */
+  /** The call named `host: "node"` -- the user's own Sidekick computer. */
   nodeHostRequested: boolean;
   /** Reported in the refusal so an operator can tell the two runtimes apart. */
   sandboxed: boolean;

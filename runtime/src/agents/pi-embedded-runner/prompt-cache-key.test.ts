@@ -29,7 +29,7 @@ import { createXaiPromptCacheAffinityWrapper } from "./xai-stream-wrappers.js";
 
 const MODEL_ID = fixtureModel("api-flagship").id;
 const OTHER_MODEL_ID = fixtureModel("api-mini").id;
-const KEY_SHAPE = /^easy-[A-Za-z0-9_-]{43}$/;
+const KEY_SHAPE = /^player-one-[A-Za-z0-9_-]{43}$/;
 
 function responsesModel(provider = "openai"): Model<"openai-responses"> {
   return { api: "openai-responses", provider, id: MODEL_ID } as Model<"openai-responses">;
@@ -74,8 +74,8 @@ describe("agentPromptCacheKey", () => {
 
 describe("resolvePromptCacheScope", () => {
   it("is the persisted device id, so a restart keeps the key and its warm cache", async () => {
-    await withTempDir("easy-prompt-cache-scope-", async (stateDir) => {
-      await withEnvAsync({ EASY_STATE_DIR: stateDir }, async () => {
+    await withTempDir("player-one-prompt-cache-scope-", async (stateDir) => {
+      await withEnvAsync({ PLAYER_ONE_STATE_DIR: stateDir }, async () => {
         const identity = loadOrCreateDeviceIdentity(path.join(stateDir, "identity", "device.json"));
         const scope = resolvePromptCacheScope();
         expect(scope).toBe(`device:${identity.deviceId}`);
@@ -90,8 +90,8 @@ describe("resolvePromptCacheScope", () => {
   });
 
   it("stands in with the host and state dir when there is no identity, and never mints one", async () => {
-    await withTempDir("easy-prompt-cache-scope-", async (stateDir) => {
-      await withEnvAsync({ EASY_STATE_DIR: stateDir }, async () => {
+    await withTempDir("player-one-prompt-cache-scope-", async (stateDir) => {
+      await withEnvAsync({ PLAYER_ONE_STATE_DIR: stateDir }, async () => {
         const fallback = resolvePromptCacheScope();
         expect(fallback).toMatch(/^host:/);
         expect(fallback).toContain(stateDir);
@@ -102,8 +102,8 @@ describe("resolvePromptCacheScope", () => {
   });
 
   it("reads the identity file once per process, not once per request", async () => {
-    await withTempDir("easy-prompt-cache-scope-", async (stateDir) => {
-      await withEnvAsync({ EASY_STATE_DIR: stateDir }, async () => {
+    await withTempDir("player-one-prompt-cache-scope-", async (stateDir) => {
+      await withEnvAsync({ PLAYER_ONE_STATE_DIR: stateDir }, async () => {
         const identityPath = path.join(stateDir, "identity", "device.json");
         loadOrCreateDeviceIdentity(identityPath);
         const readFileSync = vi.spyOn(fs, "readFileSync");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createDirectoryTestRuntime, expectDirectorySurface } from "../../../test/helpers/extensions/directory.ts";
 import { whatsappPlugin } from "./channel.js";
-import type { EasyConfig } from "./runtime-api.js";
+import type { PlayerOneConfig } from "./runtime-api.js";
 
 describe("whatsapp directory", () => {
   const runtimeEnv = createDirectoryTestRuntime() as never;
@@ -18,7 +18,7 @@ describe("whatsapp directory", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const directory = expectDirectorySurface(whatsappPlugin.directory);
 

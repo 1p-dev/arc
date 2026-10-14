@@ -5,10 +5,10 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { VERSION } from "../version.js";
 import {
-  getEasyBuildInfo,
-  readEasyBuildStamp,
-  resetEasyBuildInfoForTests,
-  resolveEasyBuildInfo,
+  getPlayerOneBuildInfo,
+  readPlayerOneBuildStamp,
+  resetPlayerOneBuildInfoForTests,
+  resolvePlayerOneBuildInfo,
   UNSTAMPED_BUILT_AT,
   UNSTAMPED_COMMIT,
 } from "./build-info.js";
@@ -24,7 +24,7 @@ import {
 const tempDirs: string[] = [];
 
 function makeTree(): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-build-info-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-build-info-"));
   tempDirs.push(root);
   fs.mkdirSync(path.join(root, "dist", "platform"), { recursive: true });
   return root;
@@ -43,7 +43,7 @@ function writeStamp(root: string, relative: string, stamp: unknown): void {
 const noCheckout = () => null;
 
 afterEach(() => {
-  resetEasyBuildInfoForTests();
+  resetPlayerOneBuildInfoForTests();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir) {
@@ -61,7 +61,7 @@ describe("build info: a built gateway", () => {
       builtAt: "2026-08-28T17:04:46.873Z",
     });
     expect(
-      resolveEasyBuildInfo({
+      resolvePlayerOneBuildInfo({
         moduleUrl: moduleUrlIn(root),
         version: "0.3.176-dev.202608281704.0c81f8a1a",
         commitFallback: noCheckout,
@@ -78,20 +78,20 @@ describe("build info: a built gateway", () => {
     // package.json, so its `version` is the `0.0.0` sentinel on every host.
     const root = makeTree();
     writeStamp(root, "dist/build-info.json", { version: "0.0.0", commit: "abc1234", builtAt: "x" });
-    const info = resolveEasyBuildInfo({
+    const info = resolvePlayerOneBuildInfo({
       moduleUrl: moduleUrlIn(root),
       version: "0.3.176",
       commitFallback: noCheckout,
     });
     expect(info.version).toBe("0.3.176");
-    expect(readEasyBuildStamp(moduleUrlIn(root))).toMatchObject({ version: "0.0.0" });
+    expect(readPlayerOneBuildStamp(moduleUrlIn(root))).toMatchObject({ version: "0.0.0" });
   });
 
   it("walks the candidate list: a stamp two levels up is found, the nearest wins", () => {
     const root = makeTree();
     writeStamp(root, "build-info.json", { commit: "farther", builtAt: "far" });
     expect(
-      resolveEasyBuildInfo({
+      resolvePlayerOneBuildInfo({
         moduleUrl: moduleUrlIn(root),
         version: "v",
         commitFallback: noCheckout,
@@ -99,7 +99,7 @@ describe("build info: a built gateway", () => {
     ).toMatchObject({ commit: "farther", builtAt: "far" });
     writeStamp(root, "dist/build-info.json", { commit: "nearer", builtAt: "near" });
     expect(
-      resolveEasyBuildInfo({
+      resolvePlayerOneBuildInfo({
         moduleUrl: moduleUrlIn(root),
         version: "v",
         commitFallback: noCheckout,
@@ -112,7 +112,7 @@ describe("build info: a built gateway", () => {
     writeStamp(root, "dist/build-info.json", "{not json");
     writeStamp(root, "build-info.json", { commit: "good", builtAt: "later" });
     expect(
-      resolveEasyBuildInfo({
+      resolvePlayerOneBuildInfo({
         moduleUrl: moduleUrlIn(root),
         version: "v",
         commitFallback: noCheckout,
@@ -125,7 +125,7 @@ describe("build info: an unstamped checkout", () => {
   it("reports the commit from the checkout and unknown for the build time", () => {
     const root = makeTree();
     expect(
-      resolveEasyBuildInfo({
+      resolvePlayerOneBuildInfo({
         moduleUrl: moduleUrlIn(root),
         version: "0.0.0",
         commitFallback: () => "deadbee",
@@ -136,7 +136,7 @@ describe("build info: an unstamped checkout", () => {
   it("reports dev when no commit is reachable at all", () => {
     const root = makeTree();
     expect(
-      resolveEasyBuildInfo({
+      resolvePlayerOneBuildInfo({
         moduleUrl: moduleUrlIn(root),
         version: "0.0.0",
         commitFallback: noCheckout,
@@ -148,7 +148,7 @@ describe("build info: an unstamped checkout", () => {
     const root = makeTree();
     writeStamp(root, "dist/build-info.json", { commit: "  ", builtAt: "2026-08-28T00:00:00Z" });
     expect(
-      resolveEasyBuildInfo({
+      resolvePlayerOneBuildInfo({
         moduleUrl: moduleUrlIn(root),
         version: "0.0.0",
         commitFallback: () => "fromgit",
@@ -161,7 +161,7 @@ describe("build info: an unstamped checkout", () => {
     // sentinel at every boot, which fed the update gate a version that no
     // release tag could ever exceed. The runtime reports what it is.
     const root = makeTree();
-    const info = resolveEasyBuildInfo({
+    const info = resolvePlayerOneBuildInfo({
       moduleUrl: moduleUrlIn(root),
       version: "0.0.0",
       commitFallback: noCheckout,
@@ -171,19 +171,19 @@ describe("build info: an unstamped checkout", () => {
   });
 
   it("a module URL that is not a file URL yields no stamp", () => {
-    expect(readEasyBuildStamp("data:text/javascript,")).toBeNull();
+    expect(readPlayerOneBuildStamp("data:text/javascript,")).toBeNull();
   });
 });
 
 describe("build info: the running gateway", () => {
   it("reports its own VERSION and caches the identity for the process", () => {
-    const first = getEasyBuildInfo();
+    const first = getPlayerOneBuildInfo();
     expect(first.version).toBe(VERSION);
     expect(first.commit.length).toBeGreaterThan(0);
     expect(first.builtAt.length).toBeGreaterThan(0);
-    expect(getEasyBuildInfo()).toBe(first);
-    resetEasyBuildInfoForTests();
-    expect(getEasyBuildInfo()).not.toBe(first);
-    expect(getEasyBuildInfo()).toEqual(first);
+    expect(getPlayerOneBuildInfo()).toBe(first);
+    resetPlayerOneBuildInfoForTests();
+    expect(getPlayerOneBuildInfo()).not.toBe(first);
+    expect(getPlayerOneBuildInfo()).toEqual(first);
   });
 });

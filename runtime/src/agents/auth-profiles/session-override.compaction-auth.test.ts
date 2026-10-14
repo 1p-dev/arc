@@ -1,13 +1,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { withStateDirEnv } from "../../test-helpers/state-dir-env.js";
 import { resolveSessionAuthProfileOverride } from "./session-override.js";
 
 it("clears a manual-compaction profile that belongs to another provider", async () => {
-  await withStateDirEnv("openclaw-auth-", async ({ stateDir }) => {
+  await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
     const agentDir = path.join(stateDir, "agent");
     await fs.mkdir(agentDir, { recursive: true });
     await fs.writeFile(
@@ -31,7 +31,7 @@ it("clears a manual-compaction profile that belongs to another provider", async 
     const sessionStore = { "agent:main:main": sessionEntry };
 
     const resolved = await resolveSessionAuthProfileOverride({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       provider: "openai",
       agentDir,
       sessionEntry,

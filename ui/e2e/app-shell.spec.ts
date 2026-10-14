@@ -24,7 +24,7 @@ test("app shell renders without a configured gateway", async ({ page }) => {
   await page.goto("/");
 
   // Brand mark
-  await expect(page.getByRole("img", { name: /easy/i }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("img", { name: /player-one/i }).first()).toBeVisible({ timeout: 15_000 });
 
   // The sign-in form -- shown when there's no saved auth.
   const heading = page.getByRole("heading", { name: /Connect to runtime|Sign in/i });

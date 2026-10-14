@@ -15,7 +15,7 @@
  *     launcher imports `dist/entry.js`, so `argv[1]` is the launcher and the
  *     entry file is not the main module by the ordinary test; the pairing is
  *     what tells it otherwise. A launcher basename missing from this list means
- *     `easy gateway` exits 0 having done nothing at all.
+ *     `1p gateway` exits 0 having done nothing at all.
  *   - `../infra/gateway-process-argv.ts` recognises a running runtime by its
  *     argv (restart, stale-pid cleanup, port ownership).
  *   - `../agents/context.ts` recognises "this process is the CLI".
@@ -23,21 +23,21 @@
  *     spawn the launcher out of a resolved package root to write the
  *     completion cache.
  *
- * One owner, so that adding a third spelling -- or dropping the OpenClaw one at
+ * One owner, so that adding a third spelling -- or dropping the Player One one at
  * the cut -- is one edit rather than five and a defect.
  */
 
 /** The launcher, named after the product. `bin.easy` and `bin.openclaw` both point here. */
-export const EASY_CLI_LAUNCHER = "easy.mjs";
+export const PLAYER_ONE_CLI_LAUNCHER = "1p.mjs";
 
 /**
  * The launcher's OpenClaw name, kept as a shim that imports the Easy one. It
- * dies at the cut, with the rest of the Easy compatibility surface.
+ * dies at the cut, with the rest of the Player One compatibility surface.
  */
-export const LEGACY_CLI_LAUNCHER = "openclaw.mjs";
+export const LEGACY_CLI_LAUNCHER = "1p.mjs";
 
 /** Canonical name first, the way every other name pair in the canon is ordered. */
-export const CLI_LAUNCHER_BASENAMES: readonly string[] = [EASY_CLI_LAUNCHER, LEGACY_CLI_LAUNCHER];
+export const CLI_LAUNCHER_BASENAMES: readonly string[] = [PLAYER_ONE_CLI_LAUNCHER, LEGACY_CLI_LAUNCHER];
 
 export type CliWrapperEntryPair = {
   /** The launcher's basename, as it appears in `argv[1]`. */
@@ -47,8 +47,8 @@ export type CliWrapperEntryPair = {
 };
 
 /**
- * The launcher-to-entry pairing `isMainModule` needs. `openclaw.js` is here for
- * installs that predate the `.mjs` launcher; it has no Easy twin because no
+ * The launcher-to-entry pairing `isMainModule` needs. `player-one.js` is here for
+ * installs that predate the `.mjs` launcher; it has no Player One twin because no
  * install has ever shipped one.
  */
 export const CLI_WRAPPER_ENTRY_PAIRS: readonly CliWrapperEntryPair[] = [
@@ -56,5 +56,5 @@ export const CLI_WRAPPER_ENTRY_PAIRS: readonly CliWrapperEntryPair[] = [
     wrapperBasename,
     entryBasename: "entry.js",
   })),
-  { wrapperBasename: "openclaw.js", entryBasename: "entry.js" },
+  { wrapperBasename: "player-one.js", entryBasename: "entry.js" },
 ];

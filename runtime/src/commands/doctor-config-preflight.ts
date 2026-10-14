@@ -6,7 +6,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { readConfigFileSnapshot } from "../config/config.js";
 import { formatConfigIssueLines } from "../config/issue-format.js";
 import { scanOrphanedAccountSessions } from "../config/sessions/orphaned-account-scan.js";
@@ -22,8 +22,8 @@ async function maybeMigrateLegacyConfig(): Promise<string[]> {
     return changes;
   }
 
-  const targetDir = path.join(home, ".openclaw");
-  const targetPath = path.join(targetDir, "openclaw.json");
+  const targetDir = path.join(home, ".1p");
+  const targetPath = path.join(targetDir, "1p.json");
   try {
     await fs.access(targetPath);
     return changes;
@@ -60,7 +60,7 @@ async function maybeMigrateLegacyConfig(): Promise<string[]> {
 
 export type DoctorConfigPreflightResult = {
   snapshot: Awaited<ReturnType<typeof readConfigFileSnapshot>>;
-  baseConfig: EasyConfig;
+  baseConfig: PlayerOneConfig;
 };
 
 export async function runDoctorConfigPreflight(
@@ -117,7 +117,7 @@ export async function runDoctorConfigPreflight(
       note(
         "No session store could be read, so conversations were not checked against the\n" +
           "configured channel accounts. If an account was renamed, chats on the old id\n" +
-          "may no longer receive delivery; `openclaw agents pin-delivery` relinks them.",
+          "may no longer receive delivery; `1p agents pin-delivery` relinks them.",
         "Channel accounts",
       );
     }

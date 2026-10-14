@@ -1,7 +1,7 @@
-import { formatCliCommand } from "easy/plugin-sdk/cli-runtime";
-import type { PollInput } from "easy/plugin-sdk/media-runtime";
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/routing";
-import { resolveGlobalSingleton } from "easy/plugin-sdk/text-runtime";
+import { formatCliCommand } from "player-one/plugin-sdk/cli-runtime";
+import type { PollInput } from "player-one/plugin-sdk/media-runtime";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/routing";
+import { resolveGlobalSingleton } from "player-one/plugin-sdk/text-runtime";
 
 export type ActiveWebSendOptions = {
   gifPlayback?: boolean;
@@ -31,7 +31,7 @@ export type ActiveWebListener = {
 
 // Use process-global symbol keys to survive bundler code-splitting and loader
 // cache splits without depending on fragile string property names.
-const WHATSAPP_ACTIVE_LISTENER_STATE_KEY = Symbol.for("openclaw.whatsapp.activeListenerState");
+const WHATSAPP_ACTIVE_LISTENER_STATE_KEY = Symbol.for("player-one.whatsapp.activeListenerState");
 
 type ActiveListenerState = {
   listeners: Map<string, ActiveWebListener>;
@@ -63,7 +63,7 @@ export function requireActiveWebListener(accountId?: string | null): {
   const listener = state.listeners.get(id) ?? null;
   if (!listener) {
     throw new Error(
-      `No active WhatsApp Web listener (account: ${id}). Start the gateway, then link WhatsApp with: ${formatCliCommand(`openclaw channels login --channel whatsapp --account ${id}`)}.`,
+      `No active WhatsApp Web listener (account: ${id}). Start the gateway, then link WhatsApp with: ${formatCliCommand(`1p channels login --channel whatsapp --account ${id}`)}.`,
     );
   }
   return { accountId: id, listener };

@@ -1,5 +1,5 @@
 /**
- * The fixture catalogue with a fixture voice provider's file (easy-fixture-am,
+ * The fixture catalogue with a fixture voice provider's file (player-one-fixture-am,
  * its speech, transcription and realtime blocks) also served under a real voice
  * provider's id. audio_say and Fast voice only run on a real provider
  * (ElevenLabs, OpenAI), so a test of their model resolution needs that
@@ -12,7 +12,7 @@ import path from "node:path";
 import { FIXTURE_CATALOGUE_DIR, loadFixtureCatalogue } from "../../test/helpers/models.js";
 import { currentCatalogue, replaceCatalogue } from "../catalog/catalogue-holder.js";
 
-const FIXTURE_VOICE_PROVIDER = "easy-fixture-am";
+const FIXTURE_VOICE_PROVIDER = "player-one-fixture-am";
 
 /**
  * Installs it; returns the function that puts the previous catalogue back.

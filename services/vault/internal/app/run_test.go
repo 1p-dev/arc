@@ -24,7 +24,7 @@ func TestDispatcherRejectsMissingOrIncompleteCommands(t *testing.T) {
 func TestDispatcherTreatsUnknownNamesAsCommands(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	code := Run(context.Background(), []string{"easy-vault-command-that-does-not-exist"}, &stdout, &stderr)
+	code := Run(context.Background(), []string{"player-one-vault-command-that-does-not-exist"}, &stdout, &stderr)
 	if code != 1 || stdout.Len() != 0 || strings.Contains(stderr.String(), usage) {
 		t.Fatalf("unexpected command dispatch: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}

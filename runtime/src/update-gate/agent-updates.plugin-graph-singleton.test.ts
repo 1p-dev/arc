@@ -4,19 +4,19 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { consumeUpdatesForAgent, hasPendingUpdates, initUpdates } from "./agent-updates.js";
 
 /**
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so this module is evaluated a SECOND time in a
  * registry of its own. That is the production shape: the plugin's boot fills
  * the queues through the `update-gate` seam (`initUpdates`), and the runtime's
  * prompt builder drains them on an agent's first turn. Two module-scoped
  * queues would deliver nothing, with a boot log that says the notes were
  * found. The state is held on
- * `resolveGlobalSingleton(Symbol.for("easy.update-gate.agent-updates"))` for
+ * `resolveGlobalSingleton(Symbol.for("player-one.update-gate.agent-updates"))` for
  * exactly that reason; this file is the evidence, in both directions.
  */
 
@@ -38,7 +38,7 @@ describe("the silent update channel across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of this module in its graph.
-    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {

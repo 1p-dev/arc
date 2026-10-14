@@ -3,4 +3,4 @@ export {
   hasConfiguredSecretInput,
   normalizeResolvedSecretInputString,
   normalizeSecretInputString,
-} from "easy/plugin-sdk/secret-input";
+} from "player-one/plugin-sdk/secret-input";

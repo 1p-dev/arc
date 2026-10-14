@@ -2,7 +2,7 @@
 name: sales-deal-closer
 parent: sales-core
 description: "Late-stage closing — readiness signals, mutual action plans, and surviving paper/procurement/security."
-metadata: {"easy": {"emoji": "♟️", "always": false}}
+metadata: {"player-one": {"emoji": "♟️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -7,7 +7,7 @@
  * One row per entry: "dir", "link:<target>" (never followed), or
  * "sha256:<hex>". Byte-level no-op means two snapshots compare equal, which is
  * the same instrument the shipped unit spec uses
- * (runtime/src/gateway/easy-rename-171-jump.test.ts `snapshotTree`).
+ * (runtime/src/gateway/player-one-rename-171-jump.test.ts `snapshotTree`).
  */
 import crypto from "node:crypto";
 import fs from "node:fs";

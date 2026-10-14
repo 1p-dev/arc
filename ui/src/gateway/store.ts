@@ -32,7 +32,7 @@ async function tryInitialConnect(): Promise<void> {
   const savedConfig = loadConfig();
   if (!isConfigured(savedConfig)) return;
 
-  // If we have an Easy auth token, refresh it first (skip in direct mode).
+  // If we have a Player One auth token, refresh it first (skip in direct mode).
   // Every tab shares that token, so the refresh runs once across them and
   // only a session the server has ended signs out (sessionRefresh.ts, #892).
   if (savedConfig.sidecarToken && !isDirectMode()) {
@@ -41,11 +41,11 @@ async function tryInitialConnect(): Promise<void> {
     return;
   }
 
-  // No Easy auth token. Try the existing config as a direct-mode fallback.
+  // No Player One auth token. Try the existing config as a direct-mode fallback.
   gatewayClient.connect(savedConfig);
 }
 
-// Start connecting at module load so the Easy auth token refresh overlaps with
+// Start connecting at module load so the Player One auth token refresh overlaps with
 // React initialisation instead of waiting for the first useEffect to fire.
 // Exported so a test can await one tab's load-time sign-in.
 export const initialConnectPromise = tryInitialConnect();

@@ -4,7 +4,7 @@ import path from "node:path";
 import { resolveBrewPathDirs } from "./brew.js";
 import { isTruthyEnvValue } from "./env.js";
 
-type EnsureEasyPathOpts = {
+type EnsurePlayerOnePathOpts = {
   execPath?: string;
   cwd?: string;
   homeDir?: string;
@@ -49,7 +49,7 @@ function mergePath(params: { existing: string; prepend?: string[]; append?: stri
   return merged.join(path.delimiter);
 }
 
-function candidateBinDirs(opts: EnsureEasyPathOpts): { prepend: string[]; append: string[] } {
+function candidateBinDirs(opts: EnsurePlayerOnePathOpts): { prepend: string[]; append: string[] } {
   const execPath = opts.execPath ?? process.execPath;
   const cwd = opts.cwd ?? process.cwd();
   const homeDir = opts.homeDir ?? os.homedir();
@@ -72,7 +72,7 @@ function candidateBinDirs(opts: EnsureEasyPathOpts): { prepend: string[]; append
   // Project-local installs are a common repo-based attack vector (bin hijacking). Keep this
   // disabled by default; if an operator explicitly enables it, only append (never prepend).
   const allowProjectLocalBin =
-    opts.allowProjectLocalBin === true || isTruthyEnvValue(process.env.EASY_ALLOW_PROJECT_LOCAL_BIN);
+    opts.allowProjectLocalBin === true || isTruthyEnvValue(process.env.PLAYER_ONE_ALLOW_PROJECT_LOCAL_BIN);
   if (allowProjectLocalBin) {
     const localBinDir = path.join(cwd, "node_modules", ".bin");
     if (isExecutable(path.join(localBinDir, "openclaw"))) {
@@ -108,11 +108,11 @@ function candidateBinDirs(opts: EnsureEasyPathOpts): { prepend: string[]; append
  * Best-effort PATH bootstrap so skills that require the `openclaw` CLI can run
  * under launchd/minimal environments (and inside the macOS app bundle).
  */
-export function ensureEasyCliOnPath(opts: EnsureEasyPathOpts = {}) {
-  if (isTruthyEnvValue(process.env.EASY_PATH_BOOTSTRAPPED)) {
+export function ensurePlayerOneCliOnPath(opts: EnsurePlayerOnePathOpts = {}) {
+  if (isTruthyEnvValue(process.env.PLAYER_ONE_PATH_BOOTSTRAPPED)) {
     return;
   }
-  process.env.EASY_PATH_BOOTSTRAPPED = "1";
+  process.env.PLAYER_ONE_PATH_BOOTSTRAPPED = "1";
 
   const existing = opts.pathEnv ?? process.env.PATH ?? "";
   const { prepend, append } = candidateBinDirs(opts);

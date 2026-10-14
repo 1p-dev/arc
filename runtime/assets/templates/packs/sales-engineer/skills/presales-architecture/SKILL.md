@@ -2,7 +2,7 @@
 name: presales-architecture
 parent: presales-core
 description: "Prove technical fit where engineers and infosec actually decide: integration mechanics, the selective-residency pattern, scale non-functionals, and reframing hard objections without bluffing."
-metadata: {"easy": {"emoji": "🏗️", "always": false}}
+metadata: {"player-one": {"emoji": "🏗️", "always": false}}
 disable-model-invocation: true
 ---
 

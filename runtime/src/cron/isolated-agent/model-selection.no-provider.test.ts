@@ -22,7 +22,7 @@ import { formatTerminalModelFailureForUser, noConnectedProviderFailure } from ".
 import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveCronModelSelection, type ResolveCronModelSelectionParams } from "./model-selection.js";
 
 useFixtureCatalogue();
@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 function selection(overrides: Partial<ResolveCronModelSelectionParams> = {}) {
-  const cfg = {} as EasyConfig;
+  const cfg = {} as PlayerOneConfig;
   return resolveCronModelSelection({
     cfg,
     cfgWithAgentDefaults: cfg,

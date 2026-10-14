@@ -3,18 +3,18 @@ import { validateRegistryNpmSpec } from "../../infra/npm-registry-spec.js";
 import { parseFrontmatterBlock } from "../../markdown/frontmatter.js";
 import { resolveEmojiAndHomepage } from "../../shared/entry-metadata.js";
 import {
-  applyEasyManifestInstallCommonFields,
+  applyPlayerOneManifestInstallCommonFields,
   getFrontmatterString,
   normalizeStringList,
-  parseEasyManifestInstallBase,
+  parsePlayerOneManifestInstallBase,
   parseFrontmatterBool,
-  resolveEasyManifestBlock,
-  resolveEasyManifestInstall,
-  resolveEasyManifestOs,
-  resolveEasyManifestRequires,
+  resolvePlayerOneManifestBlock,
+  resolvePlayerOneManifestInstall,
+  resolvePlayerOneManifestOs,
+  resolvePlayerOneManifestRequires,
 } from "../../shared/frontmatter.js";
 import type {
-  EasySkillMetadata,
+  PlayerOneSkillMetadata,
   ParsedSkillFrontmatter,
   SkillEntry,
   SkillInstallSpec,
@@ -105,12 +105,12 @@ function normalizeSafeDownloadUrl(raw: unknown): string | undefined {
 }
 
 function parseInstallSpec(input: unknown): SkillInstallSpec | undefined {
-  const parsed = parseEasyManifestInstallBase(input, ["brew", "node", "go", "uv", "download"]);
+  const parsed = parsePlayerOneManifestInstallBase(input, ["brew", "node", "go", "uv", "download"]);
   if (!parsed) {
     return undefined;
   }
   const { raw } = parsed;
-  const spec = applyEasyManifestInstallCommonFields<SkillInstallSpec>(
+  const spec = applyPlayerOneManifestInstallCommonFields<SkillInstallSpec>(
     {
       kind: parsed.kind as SkillInstallSpec["kind"],
     },
@@ -179,14 +179,14 @@ function parseInstallSpec(input: unknown): SkillInstallSpec | undefined {
   return spec;
 }
 
-export function resolveEasyMetadata(frontmatter: ParsedSkillFrontmatter): EasySkillMetadata | undefined {
-  const metadataObj = resolveEasyManifestBlock({ frontmatter });
+export function resolvePlayerOneMetadata(frontmatter: ParsedSkillFrontmatter): PlayerOneSkillMetadata | undefined {
+  const metadataObj = resolvePlayerOneManifestBlock({ frontmatter });
   if (!metadataObj) {
     return undefined;
   }
-  const requires = resolveEasyManifestRequires(metadataObj);
-  const install = resolveEasyManifestInstall(metadataObj, parseInstallSpec);
-  const osRaw = resolveEasyManifestOs(metadataObj);
+  const requires = resolvePlayerOneManifestRequires(metadataObj);
+  const install = resolvePlayerOneManifestInstall(metadataObj, parseInstallSpec);
+  const osRaw = resolvePlayerOneManifestOs(metadataObj);
   return {
     always: typeof metadataObj.always === "boolean" ? metadataObj.always : undefined,
     emoji: typeof metadataObj.emoji === "string" ? metadataObj.emoji : undefined,
@@ -212,7 +212,7 @@ export function resolveEasyMetadata(frontmatter: ParsedSkillFrontmatter): EasySk
  */
 export function resolveSkillEmoji(content: string): string | undefined {
   const frontmatter = parseFrontmatter(content);
-  return resolveEmojiAndHomepage({ metadata: resolveEasyMetadata(frontmatter), frontmatter }).emoji;
+  return resolveEmojiAndHomepage({ metadata: resolvePlayerOneMetadata(frontmatter), frontmatter }).emoji;
 }
 
 export function resolveSkillInvocationPolicy(frontmatter: ParsedSkillFrontmatter): SkillInvocationPolicy {

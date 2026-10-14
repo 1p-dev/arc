@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-  type EasyConfig,
+  type PlayerOneConfig,
   DEFAULT_GATEWAY_PORT,
   type HooksGmailTailscaleMode,
   resolveGatewayPort,
@@ -96,7 +96,7 @@ export function buildDefaultHookUrl(hooksPath?: string, port: number = DEFAULT_G
 }
 
 export function resolveGmailHookRuntimeConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   overrides: GmailHookOverrides,
 ): { ok: true; value: GmailHookRuntimeConfig } | { ok: false; error: string } {
   const hooks = cfg.hooks;

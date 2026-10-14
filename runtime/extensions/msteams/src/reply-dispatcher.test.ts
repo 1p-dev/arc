@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPluginRuntimeMock } from "../../../test/helpers/extensions/plugin-runtime-mock.js";
-import type { EasyConfig, PluginRuntime, RuntimeEnv } from "../runtime-api.js";
+import type { PlayerOneConfig, PluginRuntime, RuntimeEnv } from "../runtime-api.js";
 import { MSTeamsFileNotSentError } from "./graph-upload.js";
 import type { MSTeamsRenderedMessage } from "./messenger.js";
 import { createMSTeamsReplyDispatcher } from "./reply-dispatcher.js";
@@ -43,7 +43,7 @@ function setup() {
   );
   const log = { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const created = createMSTeamsReplyDispatcher({
-    cfg: {} as EasyConfig,
+    cfg: {} as PlayerOneConfig,
     agentId: "main",
     runtime: { error: vi.fn() } as unknown as RuntimeEnv,
     log: log as never,

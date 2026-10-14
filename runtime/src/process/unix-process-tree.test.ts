@@ -7,7 +7,7 @@ import { listUnixProcessTreePids } from "./unix-process-tree.js";
 const tempRoots: string[] = [];
 
 function createProcFixture(entries: Array<{ pid: number; ppid: number }>) {
-  const procRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-proc-tree-"));
+  const procRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-proc-tree-"));
   tempRoots.push(procRoot);
   for (const entry of entries) {
     const processDir = path.join(procRoot, String(entry.pid));

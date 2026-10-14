@@ -1,11 +1,11 @@
 import { resolveAllowlistModelKey } from "../agents/model-selection.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 export function ensureModelAllowlistEntry(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   modelRef: string;
   defaultProvider?: string;
-}): EasyConfig {
+}): PlayerOneConfig {
   const rawModelRef = params.modelRef.trim();
   if (!rawModelRef) {
     return params.cfg;

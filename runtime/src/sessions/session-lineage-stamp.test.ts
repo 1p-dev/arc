@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sessionIndexBulkUpsert, sessionIndexOnStart } from "../chat-catalog/session-index.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
-import { clearConfigCache, type EasyConfig } from "../config/config.js";
+import { clearConfigCache, type PlayerOneConfig } from "../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { applySessionsPatchToStore } from "../gateway/sessions-patch.js";
@@ -35,20 +35,20 @@ const SUBAGENT_KEY = `agent:${LEAD_AGENT}:subagent:job-42`;
 const ACP_KEY = `agent:${LEAD_AGENT}:acp:child-7`;
 const DASHBOARD_CHILD_KEY = `agent:${LEAD_AGENT}:aa:dashboard-child`;
 
-const EMPTY_CFG = {} as EasyConfig;
+const EMPTY_CFG = {} as PlayerOneConfig;
 
 let tempRoot = "";
 let stateDir = "";
 let previousStateDir: string | undefined;
 
 beforeEach(() => {
-  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-lineage-stamp-"));
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-lineage-stamp-"));
   stateDir = path.join(tempRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
-  setChatCatalogDbPathForTests(path.join(stateDir, "easy.db"));
+  setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
   clearConfigCache();
 });
 
@@ -58,9 +58,9 @@ afterEach(() => {
   closeChatCatalogDbForTests();
   setChatCatalogDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   clearConfigCache();
   fs.rmSync(tempRoot, { recursive: true, force: true });

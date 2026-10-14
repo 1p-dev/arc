@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { SessionBindingAdapter } from "easy/plugin-sdk/conversation-runtime";
+import type { SessionBindingAdapter } from "player-one/plugin-sdk/conversation-runtime";
 import {
   readJsonFileWithFallback,
   registerSessionBindingAdapter,

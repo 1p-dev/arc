@@ -2,7 +2,7 @@
 name: edit-captions
 parent: edit-core
 description: "Caption copy and timing the way subtitlers actually spec it: CPS ceilings, frame-gap rules, clause-aware breaks that pass QC, and burned-in vs SRT reality on muted feeds."
-metadata: {"easy": {"emoji": "💬", "always": false}}
+metadata: {"player-one": {"emoji": "💬", "always": false}}
 disable-model-invocation: true
 ---
 

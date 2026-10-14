@@ -3,7 +3,7 @@ import "./test-helpers/fast-coding-tools.js";
 
 /**
  * Hosted and visitor turns cannot target the operator's paired devices, per
- * route, through the real tool assembly (`createEasyCodingTools`): exec with
+ * route, through the real tool assembly (`createPlayerOneCodingTools`): exec with
  * host=node, the nodes tool, and the browser tool aimed at a person's own
  * browser. Which chats are hosted is stubbed at its one owner
  * (`a2a/conversation/hosted-turn.ts`); the node registry is stubbed so a
@@ -34,7 +34,7 @@ vi.mock("./tools/nodes-utils.js", async (importOriginal) => ({
   listNodes: (...args: unknown[]) => listNodes(...(args as [])),
 }));
 
-const { createEasyCodingTools } = await import("./pi-tools.js");
+const { createPlayerOneCodingTools } = await import("./pi-tools.js");
 const { __testing: browserToolTesting } = await import("./tools/browser-tool.js");
 
 const HOSTED = "agent:main:a2a:0123456789abcdef";
@@ -42,10 +42,10 @@ const OWN_CHAT = "agent:main:main";
 const REFUSED_COMPUTER = /^Refused: the operator's paired computer is out of reach here/;
 const REFUSED_BROWSER = /^Refused: the operator's own browser is out of reach here/;
 
-type Turn = Parameters<typeof createEasyCodingTools>[0];
+type Turn = Parameters<typeof createPlayerOneCodingTools>[0];
 
 function toolNamed(turn: Turn, ...names: string[]) {
-  const tool = createEasyCodingTools(turn).find((candidate) => names.includes(candidate.name));
+  const tool = createPlayerOneCodingTools(turn).find((candidate) => names.includes(candidate.name));
   if (!tool) {
     throw new Error(`no ${names.join("/")} tool in this turn`);
   }
@@ -53,7 +53,7 @@ function toolNamed(turn: Turn, ...names: string[]) {
 }
 
 function toolNames(turn: Turn): string[] {
-  return createEasyCodingTools(turn).map((tool) => tool.name);
+  return createPlayerOneCodingTools(turn).map((tool) => tool.name);
 }
 
 beforeEach(() => {

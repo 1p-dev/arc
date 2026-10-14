@@ -48,7 +48,7 @@ export type ProfileRuntimeState = {
 };
 
 /**
- * A running openclaw-driver browser this control server owns, as the idle
+ * A running player-one-driver browser this control server owns, as the idle
  * lifecycle, the agent's `sessions` view and resource diagnostics see it.
  */
 export type NativeBrowserRuntimeInfo = {
@@ -108,7 +108,7 @@ export type BrowserRouteContext = {
   state: () => BrowserServerState;
   forProfile: (profileName?: string) => ProfileContext;
   listProfiles: (signal?: AbortSignal) => Promise<ProfileStatus[]>;
-  /** Side-effect free: the owned openclaw-driver browsers currently running. */
+  /** Side-effect free: the owned player-one-driver browsers currently running. */
   listNativeRuntimes: (nowMs?: number) => NativeBrowserRuntimeInfo[];
   // Legacy methods delegate to default profile for backward compatibility
   mapTabError: (err: unknown) => { status: number; message: string } | null;

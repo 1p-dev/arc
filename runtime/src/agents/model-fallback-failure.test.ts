@@ -214,7 +214,7 @@ describe("presentTerminalModelFailure", () => {
     const result = presentTerminalModelFailure({
       attempts: [
         {
-          provider: "easy-dev-fake",
+          provider: "player-one-dev-fake",
           model: "echo-128k",
           error: "Skipped: context window 128k can't hold this thread (~195k tokens)",
           reason: "context_too_small",
@@ -225,7 +225,7 @@ describe("presentTerminalModelFailure", () => {
 
     expect(result).toMatchObject({
       reason: "context_too_small",
-      provider: "easy-dev-fake",
+      provider: "player-one-dev-fake",
       title: "Conversation does not fit the configured models",
       message: "Compact the conversation, or choose a model with a larger context window.",
       action: { label: "Choose a larger model", path: "/admin/models" },

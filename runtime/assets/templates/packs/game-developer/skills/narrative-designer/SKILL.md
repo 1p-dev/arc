@@ -2,7 +2,7 @@
 name: narrative-designer
 parent: game-design-core
 description: "Spec story as a state machine, not a script — choose a branching structure that won't explode, make consequence felt without rewriting the world, and bind narrative to the verb."
-metadata: {"easy": {"emoji": "📖", "always": false}}
+metadata: {"player-one": {"emoji": "📖", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -24,7 +24,7 @@ import { MCP_SETUP_TOOL, MCP_TOOL_SUMMARIES } from "@/lib/mcpTools";
 
 /**
  * Admin > Communications > MCP (`/admin/mcp`): connect a coding harness in
- * three steps (planning/easy-mcp/LOG.md, lane 7). 1, a key: create one, or
+ * three steps (planning/player-one-mcp/LOG.md, lane 7). 1, a key: create one, or
  * choose an existing one and paste or reissue it; 2, the harness, Claude Code
  * first, with one prompt that has the harness do it all, or the lines to do it
  * by hand; 3, the line that has it watch. Every prompt and line carries the
@@ -199,10 +199,10 @@ describe("the MCP page, before it holds a key", () => {
   });
 
   it("prefers the origin the runtime answers on, when the page is served from elsewhere", () => {
-    gateway.httpBaseUrl = "https://easy.example.test";
+    gateway.httpBaseUrl = "https://player-one.example.test";
     renderPage();
-    expect(document.querySelector("[data-mcp-server-url]")?.textContent).toBe("https://easy.example.test/mcp");
-    expect(codeIn("Claude Code agent prompt")).toContain("https://easy.example.test/mcp");
+    expect(document.querySelector("[data-mcp-server-url]")?.textContent).toBe("https://player-one.example.test/mcp");
+    expect(codeIn("Claude Code agent prompt")).toContain("https://player-one.example.test/mcp");
   });
 
   it("starts on Claude Code, with the prompt that has the agent do it all", () => {
@@ -228,7 +228,7 @@ describe("the MCP page, before it holds a key", () => {
 
   it("says <your key> everywhere, asks the harness to ask for it, and sends the operator back to step 1", async () => {
     renderPage();
-    expect(codeIn("Claude Code agent prompt")).toContain(`Where it says ${HARNESS_KEY_PLACEHOLDER}, ask me for my Easy key first.`);
+    expect(codeIn("Claude Code agent prompt")).toContain(`Where it says ${HARNESS_KEY_PLACEHOLDER}, ask me for my Player One key first.`);
     const nudge = document.querySelector("[data-harness-no-key]") as HTMLElement;
     expect(nudge.textContent).toContain(HARNESS_KEY_PLACEHOLDER);
     fireEvent.click(within(nudge).getByRole("button", { name: "Choose a key" }));
@@ -243,13 +243,13 @@ describe("the MCP page, before it holds a key", () => {
     renderPage();
     expect(codeIn("Watch prompt")).toBe(HARNESS_WATCH_PROMPT);
     expect(HARNESS_WATCH_PROMPT).toBe(
-      "Connect to Easy and watch your inbox; take up what arrives and answer in the same chat.",
+      "Connect to Player One and watch your inbox; take up what arrives and answer in the same chat.",
     );
   });
 
   it("keeps the detail in panels that start closed", () => {
     renderPage();
-    for (const name of ["What a harness can do", "The Easy skill", "Stdio-only clients"]) {
+    for (const name of ["What a harness can do", "The Player One skill", "Stdio-only clients"]) {
       expect(screen.getByRole("button", { name }).getAttribute("aria-expanded"), name).toBe("false");
     }
     expect(document.querySelector("[data-mcp-capabilities]")).toBeNull();
@@ -457,20 +457,20 @@ describe("step 2: every prompt and line carries the key the page holds", () => {
 
 describe("the prompts", () => {
   it("has each harness add the server the way its own documentation says", () => {
-    const origin = "https://easy.example.test/";
+    const origin = "https://player-one.example.test/";
     const add = (harness: (typeof HARNESSES)[number]["id"]) => harnessAgentPrompt(harness, origin, "ek_x");
     expect(add("claude-code")).toContain(
-      'claude mcp add --transport http easy https://easy.example.test/mcp --header "Authorization: Bearer ek_x" --scope user',
+      'claude mcp add --transport http easy https://player-one.example.test/mcp --header "Authorization: Bearer ek_x" --scope user',
     );
     expect(add("codex")).toContain(
-      '[mcp_servers.easy]\nurl = "https://easy.example.test/mcp"\nhttp_headers = { Authorization = "Bearer ek_x" }',
+      '[mcp_servers.easy]\nurl = "https://player-one.example.test/mcp"\nhttp_headers = { Authorization = "Bearer ek_x" }',
     );
     expect(add("codex")).toContain("~/.codex/config.toml");
     expect(add("cursor")).toContain("~/.cursor/mcp.json");
     expect(add("vscode")).toContain(
-      `code --add-mcp '{"name":"easy","type":"http","url":"https://easy.example.test/mcp","headers":{"Authorization":"Bearer ek_x"}}'`,
+      `code --add-mcp '{"name":"easy","type":"http","url":"https://player-one.example.test/mcp","headers":{"Authorization":"Bearer ek_x"}}'`,
     );
-    expect(add("other")).toContain('npx mcp-remote https://easy.example.test/mcp --header "Authorization: Bearer ek_x"');
+    expect(add("other")).toContain('npx mcp-remote https://player-one.example.test/mcp --header "Authorization: Bearer ek_x"');
     for (const harness of HARNESSES) {
       const prompt = add(harness.id);
       expect(prompt).toContain(`the ${MCP_SETUP_TOOL} tool`);
@@ -482,12 +482,12 @@ describe("the prompts", () => {
   });
 
   it("names the key in the short setup prompt only when it is given one, and never carries a key", () => {
-    expect(harnessSetupPrompt("https://easy.example.test/", "Claude Code (laptop)")).toContain(
-      'at https://easy.example.test/mcp, as the MCP server "easy", with the key "Claude Code (laptop)".',
+    expect(harnessSetupPrompt("https://player-one.example.test/", "Claude Code (laptop)")).toContain(
+      'at https://player-one.example.test/mcp, as the MCP server "easy", with the key "Claude Code (laptop)".',
     );
-    expect(harnessSetupPrompt("https://easy.example.test", "  ")).not.toContain("with the key");
-    expect(harnessSetupPrompt("https://easy.example.test")).toContain(`the ${MCP_SETUP_TOOL} tool`);
-    expect(harnessSetupPrompt("https://easy.example.test")).not.toContain("Bearer");
+    expect(harnessSetupPrompt("https://player-one.example.test", "  ")).not.toContain("with the key");
+    expect(harnessSetupPrompt("https://player-one.example.test")).toContain(`the ${MCP_SETUP_TOOL} tool`);
+    expect(harnessSetupPrompt("https://player-one.example.test")).not.toContain("Bearer");
   });
 });
 
@@ -508,26 +508,26 @@ describe("the panels", () => {
     expect(owner.textContent).toContain("your authority");
   });
 
-  it("offers the Easy skill to download or copy, at the version its own front matter carries", async () => {
+  it("offers the Player One skill to download or copy, at the version its own front matter carries", async () => {
     renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "The Easy skill" }));
+    fireEvent.click(screen.getByRole("button", { name: "The Player One skill" }));
     expect(HARNESS_SKILL_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(HARNESS_SKILL_VERSION).toBe(readHarnessSkillVersion(HARNESS_SKILL_TEXT));
     const download = screen.getByRole("link", { name: "Download SKILL.md" });
     expect(download.getAttribute("download")).toBe("SKILL.md");
     const href = download.getAttribute("href") ?? "";
     expect(decodeURIComponent(href.slice(href.indexOf(",") + 1))).toBe(HARNESS_SKILL_TEXT);
-    expect(codeIn("Easy skill")).toBe(HARNESS_SKILL_TEXT);
-    expect(document.querySelector("[data-mcp-skill-locations]")?.textContent).toContain("~/.claude/skills/easy/SKILL.md");
-    expect(await copied("Easy skill")).toBe(HARNESS_SKILL_TEXT);
+    expect(codeIn("Player One skill")).toBe(HARNESS_SKILL_TEXT);
+    expect(document.querySelector("[data-mcp-skill-locations]")?.textContent).toContain("~/.claude/skills/player-one/SKILL.md");
+    expect(await copied("Player One skill")).toBe(HARNESS_SKILL_TEXT);
   });
 });
 
 describe("readHarnessSkillVersion", () => {
   it("reads metadata.version from the front matter and nothing else", () => {
-    expect(readHarnessSkillVersion('---\nname: easy\nmetadata:\n  version: "2.3.4"\n---\n# Easy\n')).toBe("2.3.4");
+    expect(readHarnessSkillVersion('---\nname: easy\nmetadata:\n  version: "2.3.4"\n---\n# PlayerOne\n')).toBe("2.3.4");
     expect(readHarnessSkillVersion("---\nname: easy\nversion: 2.3.4\n---\n")).toBeNull();
-    expect(readHarnessSkillVersion("# Easy\n\nmetadata:\n  version: 9.9.9\n")).toBeNull();
+    expect(readHarnessSkillVersion("# PlayerOne\n\nmetadata:\n  version: 9.9.9\n")).toBeNull();
   });
 });
 

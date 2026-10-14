@@ -15,7 +15,7 @@
 import * as fs from "fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import * as nodePath from "path";
-import { easyStatePath, isWithin, resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { playerOneStatePath, isWithin, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
@@ -193,11 +193,11 @@ export async function teardownAgentRegistration(params: {
   const agentWorkspace: string =
     typeof agentEntry.workspace === "string" && agentEntry.workspace
       ? agentEntry.workspace
-      : nodePath.join(resolveEasyWorkspacesDir(), agentId);
+      : nodePath.join(resolvePlayerOneWorkspacesDir(), agentId);
 
   let db: DatabaseSync | null = null;
   try {
-    const { getOrchestrationDb } = await import("../../easy-db/orchestration-store.js");
+    const { getOrchestrationDb } = await import("../../player-one-db/orchestration-store.js");
     db = getOrchestrationDb();
   } catch (err) {
     record("plugin_db_open", false, String(err));
@@ -335,7 +335,7 @@ export async function teardownAgentRegistration(params: {
         return false;
       }
       // Through the canon API: `agentWorkspace` comes from the registry entry
-      // or `resolveEasyWorkspacesDir`, while `row.system_root` is PERSISTED.
+      // or `resolvePlayerOneWorkspacesDir`, while `row.system_root` is PERSISTED.
       // Raw, a Space written under the other spelling was not seen as living
       // under the workspace and its row was orphaned (#643's class).
       return isWithin(agentWorkspace, row.system_root);
@@ -416,7 +416,7 @@ export async function teardownAgentRegistration(params: {
   //    dead agent's role, domain and strengths.
   try {
     const { clearAgentProfileCache } = await import("../agent-registry.js");
-    await fs.unlink(easyStatePath("agents", agentId, "profile.json")).catch(() => {});
+    await fs.unlink(playerOneStatePath("agents", agentId, "profile.json")).catch(() => {});
     clearAgentProfileCache(agentId);
     record("registry_and_profile", true);
   } catch (err) {
@@ -425,7 +425,7 @@ export async function teardownAgentRegistration(params: {
 
   // 8) preloadSkills entry in plugin-state.json.
   try {
-    const pluginStatePath = easyStatePath("extensions", "team-orchestration", "plugin-state.json");
+    const pluginStatePath = playerOneStatePath("extensions", "team-orchestration", "plugin-state.json");
     const raw = await fs.readFile(pluginStatePath, "utf-8");
     const state = JSON.parse(raw);
     if (state.preloadSkills?.[agentId]) {

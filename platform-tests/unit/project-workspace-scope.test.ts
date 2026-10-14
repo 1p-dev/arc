@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { isDirectProjectResourceLinkable, isSharedProjectMemoryId, isStandaloneProjectWorkspaceId, projectWorkspaceOwnershipById } from "../../runtime/src/projects/workspace-scope.js";
 
 let directory: string;
@@ -64,7 +64,7 @@ function insertMemorySystem(
 }
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-workspace-scope-"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-workspace-scope-"));
   setDbPathForTests(join(directory, "test.db"));
 });
 

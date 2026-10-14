@@ -1012,7 +1012,7 @@ describe("checkRetirements (the publish gate's --as-of rule)", () => {
   });
 });
 
-describe("included: Easy's own provider", () => {
+describe("included: Player One's own provider", () => {
   const voiceOnly = (extra: Record<string, unknown> = {}) =>
     providerFile({
       models: [],
@@ -1041,7 +1041,7 @@ describe("included: Easy's own provider", () => {
 
   it("is refused on a provider that serves chat rows, current or paused, so an included account never serves chat", () => {
     const message =
-      "fixture-provider is included with Easy, so it serves no chat rows: its models and disabled stay empty";
+      "fixture-provider is included with Player One, so it serves no chat rows: its models and disabled stay empty";
     expect(errorsOf(providerFile({ included: true }))).toContain(message);
     expect(errorsOf(voiceOnly({ included: true, disabled: [chatRow("fixture-paused")] }))).toContain(message);
   });

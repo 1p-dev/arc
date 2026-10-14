@@ -2,7 +2,7 @@
 name: security-ai-llm
 parent: security-core
 description: "Securing LLM agents: the lethal trifecta, exfil sinks that survive naive fixes, and the design patterns that actually contain prompt injection."
-metadata: {"easy": {"emoji": "🤖", "always": false}}
+metadata: {"player-one": {"emoji": "🤖", "always": false}}
 disable-model-invocation: true
 ---
 

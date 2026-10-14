@@ -2,7 +2,7 @@
 name: success-health
 description: "Design an account health score that predicts churn instead of reporting it — leading signals weighted by correlation, normalized per-segment, validated by backtest, not a green dashboard that lies."
 parent: success-core
-metadata: {"easy": {"emoji": "🩺", "always": false}}
+metadata: {"player-one": {"emoji": "🩺", "always": false}}
 disable-model-invocation: true
 ---
 

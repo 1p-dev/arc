@@ -33,7 +33,7 @@ function appendSystemEntryMessage(sm: SessionManager, text: string, timestamp: n
     content: `[system] ${text}`,
     timestamp,
     provenance: { kind: "internal_system" },
-    openclawSystem: {
+    playerOneSystem: {
       type: "gateway-restart",
       severity: "warn",
       forwardToModel: true,
@@ -135,7 +135,7 @@ describe("closeInterruptedTurnIfNeeded", () => {
       JSON.stringify(tail[0].type === "message" ? (tail[0].message as { content?: unknown }).content : ""),
     ).toContain("do it");
     expect(
-      tail[1].type === "message" && (tail[1].message as unknown as Record<string, unknown>).openclawSystem,
+      tail[1].type === "message" && (tail[1].message as unknown as Record<string, unknown>).playerOneSystem,
     ).toBeTruthy();
     expect(tail[2].type === "message" && tail[2].message.role).toBe("assistant");
     expect(leafText(sm)).toBe(INTERRUPTED_TURN_CLOSER_TEXT);

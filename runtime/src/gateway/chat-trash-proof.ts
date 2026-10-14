@@ -306,8 +306,8 @@ function knownGatewayRestartHeaderRace(text: string, expectedSessionId: string):
       ? (message.provenance as Record<string, unknown>)
       : null;
   const system =
-    message?.openclawSystem && typeof message.openclawSystem === "object"
-      ? (message.openclawSystem as Record<string, unknown>)
+    message?.playerOneSystem && typeof message.playerOneSystem === "object"
+      ? (message.playerOneSystem as Record<string, unknown>)
       : null;
   const data = system?.data && typeof system.data === "object" ? (system.data as Record<string, unknown>) : null;
   const runId = typeof data?.runId === "string" ? data.runId.trim() : "";

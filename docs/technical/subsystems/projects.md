@@ -6,7 +6,7 @@ A project is Player One's context boundary for one initiative. It groups chats a
 
 ## The project record
 
-Project state lives in `easy.db`, the runtime's SQLite database in the resolved state directory. The tables are defined in `runtime/src/easy-db/schema.ts`.
+Project state lives in `1p.db`, the runtime's SQLite database in the resolved state directory. The tables are defined in `runtime/src/player-one-db/schema.ts`.
 
 | Table | Holds |
 |---|---|

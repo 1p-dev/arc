@@ -22,9 +22,9 @@
  *   - No build version: `version` is the protocol surface's, because a build
  *     stamp is the most useful thing a stranger learns about a machine they are
  *     deciding whether to attack (`docs/access.md`).
- *   - No Easy conversation extension. It is not required of an open caller and
+ *   - No Player One conversation extension. It is not required of an open caller and
  *     nothing reads it from one, and advertising an extension an implementer
- *     might then implement would be an Easy-specific requirement arriving by
+ *     might then implement would be a Player One-specific requirement arriving by
  *     the back door.
  *   - `pushNotifications` unset, so the four configuration operations refuse,
  *     which is what A2A section 3.3.4 requires and what keeps this endpoint out

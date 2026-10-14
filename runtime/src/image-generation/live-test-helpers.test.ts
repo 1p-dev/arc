@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   parseCaseFilter,
   parseCsvFilter,
@@ -41,7 +41,7 @@ describe("image-generation live-test helpers", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(resolveConfiguredLiveImageModels(cfg)).toEqual(
       new Map([

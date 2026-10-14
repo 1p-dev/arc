@@ -80,8 +80,8 @@ import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/noti
  */
 
 const TAB_DESCRIPTIONS: Record<ApiKeysTab, string> = {
-  llm: "Keys for apps and scripts that call Easy's models through the LLM endpoints. Each is shown in full exactly once, when you create it.",
-  mcp: "Keys for coding harnesses such as Claude Code, Codex or Cursor, which connect to Easy over MCP. Each is shown in full once; a lost one can be reissued.",
+  llm: "Keys for apps and scripts that call Player One's models through the LLM endpoints. Each is shown in full exactly once, when you create it.",
+  mcp: "Keys for coding harnesses such as Claude Code, Codex or Cursor, which connect to Player One over MCP. Each is shown in full once; a lost one can be reissued.",
 };
 
 type ApiKeyRecord = {
@@ -120,7 +120,7 @@ type ApiKeyCreateResponse = {
 /**
  * The two kinds of key this page lists. A model key calls models through the
  * LLM endpoints; a harness key lets a coding harness (Claude Code, Codex,
- * Cursor) connect to Easy over MCP, as its own contact.
+ * Cursor) connect to Player One over MCP, as its own contact.
  */
 function isHarnessKey(k: Pick<ApiKeyRecord, "scopes">): boolean {
   return k.scopes.some(isMcpScope);
@@ -239,7 +239,7 @@ const HARNESS_KEYS_ASSIST_DEF = defineAssist({
   },
   summary:
     "Admin > API keys, MCP tab: Harness access (MCP), the keys a coding harness such as Claude Code, Codex or Cursor " +
-    "uses to connect to Easy. Each row says what the harness may do (Read, Chat, Decide, Notify, Memory, and Owner " +
+    "uses to connect to Player One. Each row says what the harness may do (Read, Chat, Decide, Notify, Memory, and Owner " +
     "when it is on), when it was made and when it was last used, with Revoke. Each harness appears in Contacts as " +
     "an agent of its own. New harness key opens the same key picker as the MCP page: create a key, or choose an " +
     "existing one and paste the key the operator saved or reissue it. Once the dialog holds a key it shows it " +
@@ -283,7 +283,7 @@ const KEY_CREATED_ASSIST_DEF = defineAssist({
   },
   summary:
     "The new key is visible exactly once. Copy it into the external app's secure credential store before closing " +
-    "this dialog; Easy keeps only the safe prefix and cannot show the full key again.",
+    "this dialog; Player One keeps only the safe prefix and cannot show the full key again.",
   skills: ["ui-endpoints"],
 });
 
@@ -553,7 +553,7 @@ export default function ApiKeys() {
                   <EmptyState
                     icon={KeyRound}
                     title="No API keys yet"
-                    description="Create a key to call Easy models from an external app or script."
+                    description="Create a key to call Player One models from an external app or script."
                   />
                 </div>
               )}
@@ -689,7 +689,7 @@ export default function ApiKeys() {
                 <h2 className="text-base font-semibold">Harness access (MCP)</h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Let a coding harness such as Claude Code, Codex or Cursor read your chats, talk to
-                  agents and pick up work Easy leaves for it. Each key appears in Contacts as an agent of
+                  agents and pick up work Player One leaves for it. Each key appears in Contacts as an agent of
                   its own, so what the harness says is never shown as yours. Connect one on the{" "}
                   <Link
                     to={MCP_PAGE_PATH}
@@ -711,7 +711,7 @@ export default function ApiKeys() {
                 <EmptyState
                   icon={TerminalSquare}
                   title="No harness keys yet"
-                  description="Create one to connect Claude Code, Codex, Cursor or VS Code to Easy."
+                  description="Create one to connect Claude Code, Codex, Cursor or VS Code to Player One."
                 />
               </div>
             )}
@@ -785,7 +785,7 @@ export default function ApiKeys() {
           <DialogHeader>
             <DialogTitle>New API key</DialogTitle>
             <DialogDescription>
-              Create a key an external app can use to call Easy models through the LLM endpoints.
+              Create a key an external app can use to call Player One models through the LLM endpoints.
             </DialogDescription>
           </DialogHeader>
 

@@ -5,7 +5,7 @@ color: emerald
 emoji: "📐"
 vibe: Turns rough process ideas into readable, auditable Flowdown source that people can understand before implementation.
 metadata:
-  easy:
+  player-one:
     emoji: "📐"
 disable-model-invocation: true
 ---
@@ -141,7 +141,7 @@ Catch-all for unhandled failures.
 
 A flow needs at least ONE invocation source: a `## Trigger` (external provider — cron/webhook/channel message) OR an `## Entry Point` (agent or operator calls it directly with arguments) OR both. Neither = uninvokable.
 
-A channel-message flow runs alongside the agent by default, so both reply. If this flow is meant to BE the answer on that channel, say so in `## Trigger` in plain English: "Easy should not reply to these itself", "this flow handles them instead of the assistant". That sentence is what the compiler turns into the flow owning the message, and without it the operator gets two replies. Keep it plain, as ever: no field names, no JSON.
+A channel-message flow runs alongside the agent by default, so both reply. If this flow is meant to BE the answer on that channel, say so in `## Trigger` in plain English: "Player One should not reply to these itself", "this flow handles them instead of the assistant". That sentence is what the compiler turns into the flow owning the message, and without it the operator gets two replies. Keep it plain, as ever: no field names, no JSON.
 
 ## Description (the long one, not the tagline)
 
@@ -245,7 +245,7 @@ The `> Example call:` blockquote is shown to consuming agents via `flow_describe
 | — | ✓ | Direct-callable only |
 | ✓ | ✓ | Both — accepts trigger events AND direct calls |
 
-"Both" is common for campaign-style flows (operator starts directly; inbound replies arrive via trigger). The artifact reads `EASY_INVOCATION_REASON` to know which path (see runtime SURFACE.md).
+"Both" is common for campaign-style flows (operator starts directly; inbound replies arrive via trigger). The artifact reads `PLAYER_ONE_INVOCATION_REASON` to know which path (see runtime SURFACE.md).
 
 ## Keywords
 

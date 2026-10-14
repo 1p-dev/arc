@@ -12,7 +12,7 @@ import {
 } from "./archive.js";
 
 const tempDirs = createTrackedTempDirs();
-const createTempDir = () => tempDirs.make("easy-archive-helper-test-");
+const createTempDir = () => tempDirs.make("player-one-archive-helper-test-");
 
 afterEach(async () => {
   vi.useRealTimers();

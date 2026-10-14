@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { DeliveryTargetResolution } from "../cron/isolated-agent/delivery-target.js";
-import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { registerSubscription } from "../flowdown/ingress/subscriptions.js";
 import { getEndpointByName } from "../infra/webhook-endpoints.js";
 import { createWebhookEndpoint, type WebhookCreateDeps } from "./webhook-create.js";
 
-const cfg = { hooks: { enabled: true, token: "tok" } } as unknown as EasyConfig;
+const cfg = { hooks: { enabled: true, token: "tok" } } as unknown as PlayerOneConfig;
 const okTarget: DeliveryTargetResolution = { ok: true, channel: "telegram", to: "123", mode: "explicit" };
 const badTarget: DeliveryTargetResolution = {
   ok: false,
@@ -28,7 +28,7 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
   beforeEach(() => setOrchestrationDbPathForTests(":memory:"));
   afterEach(() => setOrchestrationDbPathForTests(null));
 
-  it("fails closed when EASY_PUBLIC_URL is unset", async () => {
+  it("fails closed when PLAYER_ONE_PUBLIC_URL is unset", async () => {
     const r = await createWebhookEndpoint(
       { kind: "notify", target: { channel: "telegram", to: "123" } },
       deps({ publicBaseUrl: () => null }),
@@ -39,7 +39,7 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
   it("fails closed when hooks are disabled", async () => {
     const r = await createWebhookEndpoint(
       { kind: "notify", target: {} },
-      deps({ cfg: { hooks: { enabled: false } } as unknown as EasyConfig }),
+      deps({ cfg: { hooks: { enabled: false } } as unknown as PlayerOneConfig }),
     );
     expect(r).toMatchObject({ ok: false, error: "feature_unavailable" });
   });

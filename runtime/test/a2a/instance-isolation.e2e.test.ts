@@ -1,5 +1,5 @@
 /**
- * The A2A harness's foundation check: two Easy instances that share NOTHING.
+ * The A2A harness's foundation check: two Player One instances that share NOTHING.
  *
  * Every later sharing scenario reads its result against one instance and
  * asserts it is absent from the other, so all of them are worthless the moment
@@ -10,22 +10,22 @@
  *
  * Roots are read back through `src/canon/paths.ts`, never spelled here, because
  * a literal path proves isolation only on the layout it was written for. See
- * `easy-instance.ts` for why each instance is a child process.
+ * `player-one-instance.ts` for why each instance is a child process.
  */
 
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  easyWorkspaceDir,
-  resolveEasyAgentDir,
-  resolveEasyConfigHome,
-  resolveEasyConfigPath,
-  resolveEasyStateDir,
-  resolveEasyWorkspacesDir,
+  playerOneWorkspaceDir,
+  resolvePlayerOneAgentDir,
+  resolvePlayerOneConfigHome,
+  resolvePlayerOneConfigPath,
+  resolvePlayerOneStateDir,
+  resolvePlayerOneWorkspacesDir,
 } from "../../src/canon/paths.js";
-import { POSIX_EASY_TMP_DIR } from "../../src/infra/tmp-easy-dir.js";
-import { type EasyInstancePair, startEasyInstancePair, tryConnectWithToken } from "./easy-instance.js";
+import { POSIX_PLAYER_ONE_TMP_DIR } from "../../src/infra/tmp-player-one-dir.js";
+import { type PlayerOneInstancePair, startPlayerOneInstancePair, tryConnectWithToken } from "./player-one-instance.js";
 
 const BOOT_TIMEOUT_MS = 240_000;
 const CHECK_TIMEOUT_MS = 60_000;
@@ -38,11 +38,11 @@ const exists = async (target: string): Promise<boolean> =>
     .then(() => true)
     .catch(() => false);
 
-describe("two isolated Easy instances", () => {
-  let pair: EasyInstancePair;
+describe("two isolated Player One instances", () => {
+  let pair: PlayerOneInstancePair;
 
   beforeAll(async () => {
-    pair = await startEasyInstancePair();
+    pair = await startPlayerOneInstancePair();
   }, BOOT_TIMEOUT_MS);
 
   afterAll(async () => {
@@ -55,14 +55,14 @@ describe("two isolated Easy instances", () => {
     // The canon, asked about each instance's own environment, is the authority
     // on where that instance keeps things -- so ask it again here rather than
     // trusting what the fixture recorded.
-    expect(resolveEasyStateDir(alpha.env)).toBe(alpha.stateDir);
-    expect(resolveEasyStateDir(beta.env)).toBe(beta.stateDir);
-    expect(resolveEasyConfigHome(alpha.env)).toBe(alpha.configHome);
-    expect(resolveEasyConfigHome(beta.env)).toBe(beta.configHome);
-    expect(resolveEasyConfigPath(alpha.env)).toBe(alpha.configPath);
-    expect(resolveEasyConfigPath(beta.env)).toBe(beta.configPath);
-    expect(resolveEasyWorkspacesDir(alpha.env)).toBe(alpha.workspacesDir);
-    expect(resolveEasyWorkspacesDir(beta.env)).toBe(beta.workspacesDir);
+    expect(resolvePlayerOneStateDir(alpha.env)).toBe(alpha.stateDir);
+    expect(resolvePlayerOneStateDir(beta.env)).toBe(beta.stateDir);
+    expect(resolvePlayerOneConfigHome(alpha.env)).toBe(alpha.configHome);
+    expect(resolvePlayerOneConfigHome(beta.env)).toBe(beta.configHome);
+    expect(resolvePlayerOneConfigPath(alpha.env)).toBe(alpha.configPath);
+    expect(resolvePlayerOneConfigPath(beta.env)).toBe(beta.configPath);
+    expect(resolvePlayerOneWorkspacesDir(alpha.env)).toBe(alpha.workspacesDir);
+    expect(resolvePlayerOneWorkspacesDir(beta.env)).toBe(beta.workspacesDir);
 
     expect(alpha.stateDir).not.toBe(beta.stateDir);
     expect(alpha.configHome).not.toBe(beta.configHome);
@@ -111,7 +111,7 @@ describe("two isolated Easy instances", () => {
       const before = await beta.rpc<AgentsList>("agents.list");
       expect(before.agents?.map((agent) => agent.id)).not.toContain(agentId);
 
-      await alpha.rpc("agents.create", { name: agentId, workspace: easyWorkspaceDir(agentId, alpha.env) });
+      await alpha.rpc("agents.create", { name: agentId, workspace: playerOneWorkspaceDir(agentId, alpha.env) });
 
       const onAlpha = await alpha.rpc<AgentsList>("agents.list");
       const onBeta = await beta.rpc<AgentsList>("agents.list");
@@ -120,10 +120,10 @@ describe("two isolated Easy instances", () => {
 
       // On disk, in both roots the canon owns: the registration under the state
       // dir and the workspace under the config home.
-      expect(await exists(resolveEasyAgentDir(agentId, alpha.env))).toBe(true);
-      expect(await exists(resolveEasyAgentDir(agentId, beta.env))).toBe(false);
-      expect(await exists(easyWorkspaceDir(agentId, alpha.env))).toBe(true);
-      expect(await exists(easyWorkspaceDir(agentId, beta.env))).toBe(false);
+      expect(await exists(resolvePlayerOneAgentDir(agentId, alpha.env))).toBe(true);
+      expect(await exists(resolvePlayerOneAgentDir(agentId, beta.env))).toBe(false);
+      expect(await exists(playerOneWorkspaceDir(agentId, alpha.env))).toBe(true);
+      expect(await exists(playerOneWorkspaceDir(agentId, beta.env))).toBe(false);
 
       // And in the config file each instance actually loads.
       const alphaConfig = await fs.readFile(alpha.configPath, "utf8");
@@ -154,7 +154,7 @@ describe("two isolated Easy instances", () => {
         (
           await fetch(`${target.httpUrl}/hooks/wake`, {
             method: "POST",
-            headers: { "content-type": "application/json", "x-openclaw-token": token },
+            headers: { "content-type": "application/json", "x-player-one-token": token },
             body: JSON.stringify({ text: "cross-instance auth probe", mode: "now" }),
           })
         ).status;
@@ -166,12 +166,12 @@ describe("two isolated Easy instances", () => {
     },
   );
 
-  it("writes its gateway log to its own home, not the shared /tmp/easy one", async () => {
+  it("writes its gateway log to its own home, not the shared /tmp/player-one one", async () => {
     const { alpha, beta } = pair;
     expect(alpha.logPath).not.toBe(beta.logPath);
     for (const instance of [alpha, beta]) {
       expect(path.dirname(instance.logPath)).toBe(instance.homeDir);
-      expect(path.dirname(instance.logPath)).not.toBe(POSIX_EASY_TMP_DIR);
+      expect(path.dirname(instance.logPath)).not.toBe(POSIX_PLAYER_ONE_TMP_DIR);
       expect(await exists(instance.logPath)).toBe(true);
     }
   });

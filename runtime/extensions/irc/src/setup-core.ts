@@ -1,12 +1,12 @@
-import type { ChannelSetupAdapter, ChannelSetupInput } from "easy/plugin-sdk/channel-setup";
-import type { DmPolicy } from "easy/plugin-sdk/config-runtime";
-import { normalizeAccountId } from "easy/plugin-sdk/routing";
+import type { ChannelSetupAdapter, ChannelSetupInput } from "player-one/plugin-sdk/channel-setup";
+import type { DmPolicy } from "player-one/plugin-sdk/config-runtime";
+import { normalizeAccountId } from "player-one/plugin-sdk/routing";
 import {
   applyAccountNameToChannelSection,
   createTopLevelChannelAllowFromSetter,
   createTopLevelChannelDmPolicySetter,
   patchScopedAccountConfig,
-} from "easy/plugin-sdk/setup";
+} from "player-one/plugin-sdk/setup";
 import type { CoreConfig, IrcAccountConfig, IrcNickServConfig } from "./types.js";
 
 const channel = "irc" as const;

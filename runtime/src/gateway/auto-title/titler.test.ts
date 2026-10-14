@@ -116,7 +116,7 @@ describe("scheduleAutoTitle", () => {
         {
           id: "chat-titles",
           when: [{ provider: "scope", value: "auto-title" }],
-          use: { models: ["easy-dev-fake/echo-32k"] },
+          use: { models: ["player-one-dev-fake/echo-32k"] },
         },
       ],
     });
@@ -126,7 +126,7 @@ describe("scheduleAutoTitle", () => {
     await flush();
 
     expect(completeSimpleText).toHaveBeenCalledTimes(1);
-    expect(completeSimpleText.mock.calls[0][0].modelRef).toEqual({ provider: "easy-dev-fake", model: "echo-32k" });
+    expect(completeSimpleText.mock.calls[0][0].modelRef).toEqual({ provider: "player-one-dev-fake", model: "echo-32k" });
   });
 
   it("stays on the account the chat uses, with its pinned credential", async () => {
@@ -137,17 +137,17 @@ describe("scheduleAutoTitle", () => {
       transcriptPath: "/state/x.jsonl",
       title: null,
       titleSource: null,
-      modelProvider: "easy-dev-fake",
+      modelProvider: "player-one-dev-fake",
       model: "echo-32k",
-      authProfileOverride: "easy-dev-fake:me",
+      authProfileOverride: "player-one-dev-fake:me",
     });
 
     scheduleAutoTitle({ sessionKey: CHAT });
     await flush();
 
     expect(completeSimpleText.mock.calls[0][0]).toMatchObject({
-      modelRef: { provider: "easy-dev-fake", model: "echo-32k" },
-      profileId: "easy-dev-fake:me",
+      modelRef: { provider: "player-one-dev-fake", model: "echo-32k" },
+      profileId: "player-one-dev-fake:me",
     });
   });
 
@@ -157,7 +157,7 @@ describe("scheduleAutoTitle", () => {
         {
           id: "chat-titles",
           when: [{ provider: "scope", value: "auto-title" }],
-          use: { models: ["easy-dev-fake/echo-32k[low]"] },
+          use: { models: ["player-one-dev-fake/echo-32k[low]"] },
         },
       ],
     });
@@ -167,7 +167,7 @@ describe("scheduleAutoTitle", () => {
     await flush();
 
     expect(completeSimpleText.mock.calls[0][0]).toMatchObject({
-      modelRef: { provider: "easy-dev-fake", model: "echo-32k" },
+      modelRef: { provider: "player-one-dev-fake", model: "echo-32k" },
       thinking: "low",
     });
   });
@@ -181,7 +181,7 @@ describe("scheduleAutoTitle", () => {
           {
             id: "chat-titles",
             when: [{ provider: "scope", value: "auto-title" }],
-            use: { models: ["easy-dev-fake/echo-32k", "easy-dev-fake/echo-128k"] },
+            use: { models: ["player-one-dev-fake/echo-32k", "player-one-dev-fake/echo-128k"] },
           },
         ],
       });
@@ -240,7 +240,7 @@ describe("scheduleAutoTitle", () => {
         {
           id: "coding-only",
           when: [{ provider: "scope", value: "coding" }],
-          use: { models: ["easy-dev-fake/echo-128k"] },
+          use: { models: ["player-one-dev-fake/echo-128k"] },
         },
       ],
     });
@@ -251,7 +251,7 @@ describe("scheduleAutoTitle", () => {
 
     expect(completeSimpleText).toHaveBeenCalledTimes(1);
     expect(completeSimpleText.mock.calls[0][0].modelRef).not.toEqual({
-      provider: "easy-dev-fake",
+      provider: "player-one-dev-fake",
       model: "echo-128k",
     });
   });

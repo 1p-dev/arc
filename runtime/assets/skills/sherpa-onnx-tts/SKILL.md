@@ -5,7 +5,7 @@ tier: deferred
 tags: [tts, speech, sherpa, offline, local, voice, onnx]
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "🔉",
         "os": ["darwin", "linux", "win32"],
@@ -68,9 +68,9 @@ Local TTS using the sherpa-onnx offline CLI.
 1. Download the runtime for your OS (extracts into `<tools dir>/sherpa-onnx-tts/runtime`)
 2. Download a voice model (extracts into `<tools dir>/sherpa-onnx-tts/models`)
 
-`<tools dir>` is the persistent tools directory named in your system prompt (`$EASY_TOOLS`,
+`<tools dir>` is the persistent tools directory named in your system prompt (`$PLAYER_ONE_TOOLS`,
 otherwise `tools/` under the State directory). Do not write a `~` path: the values below go
-into `openclaw.json` verbatim and nothing expands a tilde -- use the absolute path.
+into `1p.json` verbatim and nothing expands a tilde -- use the absolute path.
 
 Set the skill's env in config (see the `config-skills` skill for the safe way to
 edit `skills.entries.*`):

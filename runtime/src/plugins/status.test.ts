@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const loadConfigMock = vi.fn();
-const loadEasyPluginsMock = vi.fn();
+const loadPlayerOnePluginsMock = vi.fn();
 let buildPluginStatusReport: typeof import("./status.js").buildPluginStatusReport;
 let buildPluginInspectReport: typeof import("./status.js").buildPluginInspectReport;
 let buildAllPluginInspectReports: typeof import("./status.js").buildAllPluginInspectReports;
@@ -15,7 +15,7 @@ vi.mock("../config/config.js", () => ({
 }));
 
 vi.mock("./loader.js", () => ({
-  loadEasyPlugins: (...args: unknown[]) => loadEasyPluginsMock(...args),
+  loadPlayerOnePlugins: (...args: unknown[]) => loadPlayerOnePluginsMock(...args),
 }));
 
 vi.mock("../agents/agent-scope.js", () => ({
@@ -31,9 +31,9 @@ describe("buildPluginStatusReport", () => {
   beforeEach(async () => {
     vi.resetModules();
     loadConfigMock.mockReset();
-    loadEasyPluginsMock.mockReset();
+    loadPlayerOnePluginsMock.mockReset();
     loadConfigMock.mockReturnValue({});
-    loadEasyPluginsMock.mockReturnValue({
+    loadPlayerOnePluginsMock.mockReturnValue({
       plugins: [],
       diagnostics: [],
       channels: [],
@@ -64,7 +64,7 @@ describe("buildPluginStatusReport", () => {
   });
 
   it("forwards an explicit env to plugin loading", () => {
-    const env = { HOME: "/tmp/openclaw-home" } as NodeJS.ProcessEnv;
+    const env = { HOME: "/tmp/player-one-home" } as NodeJS.ProcessEnv;
 
     buildPluginStatusReport({
       config: {},
@@ -72,7 +72,7 @@ describe("buildPluginStatusReport", () => {
       env,
     });
 
-    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         config: {},
         workspaceDir: "/workspace",
@@ -82,7 +82,7 @@ describe("buildPluginStatusReport", () => {
   });
 
   it("normalizes bundled plugin versions to the core base release", () => {
-    loadEasyPluginsMock.mockReturnValue({
+    loadPlayerOnePluginsMock.mockReturnValue({
       plugins: [
         {
           id: "whatsapp",
@@ -131,7 +131,7 @@ describe("buildPluginStatusReport", () => {
     const report = buildPluginStatusReport({
       config: {},
       env: {
-        EASY_VERSION: "2026.3.23-1",
+        PLAYER_ONE_VERSION: "2026.3.23-1",
       } as NodeJS.ProcessEnv,
     });
 
@@ -152,7 +152,7 @@ describe("buildPluginStatusReport", () => {
         },
       },
     });
-    loadEasyPluginsMock.mockReturnValue({
+    loadPlayerOnePluginsMock.mockReturnValue({
       plugins: [
         {
           id: "google",
@@ -235,7 +235,7 @@ describe("buildPluginStatusReport", () => {
   });
 
   it("builds inspect reports for every loaded plugin", () => {
-    loadEasyPluginsMock.mockReturnValue({
+    loadPlayerOnePluginsMock.mockReturnValue({
       plugins: [
         {
           id: "lca",
@@ -331,7 +331,7 @@ describe("buildPluginStatusReport", () => {
   });
 
   it("builds compatibility warnings for legacy compatibility paths", () => {
-    loadEasyPluginsMock.mockReturnValue({
+    loadPlayerOnePluginsMock.mockReturnValue({
       plugins: [
         {
           id: "lca",
@@ -390,7 +390,7 @@ describe("buildPluginStatusReport", () => {
   });
 
   it("builds structured compatibility notices with deterministic ordering", () => {
-    loadEasyPluginsMock.mockReturnValue({
+    loadPlayerOnePluginsMock.mockReturnValue({
       plugins: [
         {
           id: "hook-only",
@@ -496,7 +496,7 @@ describe("buildPluginStatusReport", () => {
   });
 
   it("returns no compatibility warnings for modern capability plugins", () => {
-    loadEasyPluginsMock.mockReturnValue({
+    loadPlayerOnePluginsMock.mockReturnValue({
       plugins: [
         {
           id: "modern",
@@ -546,7 +546,7 @@ describe("buildPluginStatusReport", () => {
   });
 
   it("populates bundleCapabilities from plugin record", () => {
-    loadEasyPluginsMock.mockReturnValue({
+    loadPlayerOnePluginsMock.mockReturnValue({
       plugins: [
         {
           id: "claude-bundle",
@@ -604,7 +604,7 @@ describe("buildPluginStatusReport", () => {
   });
 
   it("returns empty bundleCapabilities and mcpServers for non-bundle plugins", () => {
-    loadEasyPluginsMock.mockReturnValue({
+    loadPlayerOnePluginsMock.mockReturnValue({
       plugins: [
         {
           id: "plain-plugin",

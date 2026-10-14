@@ -14,7 +14,7 @@ installGatewayTestHooks({ scope: "suite" });
 // and the case would turn on whichever of them happens to ship next.
 let bundledSkillsDir: string | undefined;
 async function createBundledDiscordSkillDir(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-skills-status-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-skills-status-"));
   const skillDir = path.join(root, "discord");
   await fs.mkdir(skillDir, { recursive: true });
   await fs.writeFile(
@@ -23,7 +23,7 @@ async function createBundledDiscordSkillDir(): Promise<string> {
       "---",
       "name: discord",
       "description: Discord channel skill fixture.",
-      'metadata: { "openclaw": { "requires": { "config": ["channels.discord.token"] } } }',
+      'metadata: { "player-one": { "requires": { "config": ["channels.discord.token"] } } }',
       "---",
       "",
       "# Discord",
@@ -43,7 +43,7 @@ afterAll(async () => {
 
 describe("gateway skills.status", () => {
   it("does not expose raw config values to operator.read clients", async () => {
-    await withEnvAsync({ EASY_BUNDLED_SKILLS_DIR: await createBundledDiscordSkillDir() }, async () => {
+    await withEnvAsync({ PLAYER_ONE_BUNDLED_SKILLS_DIR: await createBundledDiscordSkillDir() }, async () => {
       const secret = "discord-token-secret-abc"; // pragma: allowlist secret
       const { writeConfigFile } = await import("../config/config.js");
       await writeConfigFile({

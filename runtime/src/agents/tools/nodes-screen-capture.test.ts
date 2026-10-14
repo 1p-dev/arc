@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { RIDER_VERBS_BY_TOOL } from "../../infra/rider-contract.js";
+import { SIDEKICK_VERBS_BY_TOOL } from "../../infra/sidekick-contract.js";
 import {
   compactDisplays,
   compactWindows,
@@ -10,13 +10,13 @@ import {
   parseDisplaysPayload,
   parseScreenCapturePayload,
   parseWindowsPayload,
-  pickRiderComputer,
+  pickSidekickComputer,
   resolveWindowId,
-  RIDER_MODE_NEEDED,
-  riderDetailInMessage,
-  riderMessageFailure,
-  riderPayloadFailure,
-  riderScreenFailureText,
+  SIDEKICK_MODE_NEEDED,
+  sidekickDetailInMessage,
+  sidekickMessageFailure,
+  sidekickPayloadFailure,
+  sidekickScreenFailureText,
   SCREEN_CAPTURE_COMMAND,
   SCREEN_DISPLAYS_COMMAND,
   SCREEN_RECORD_COMMAND,
@@ -51,7 +51,7 @@ describe("seeing verbs", () => {
     // Three of the five See the screen verbs live here; `ui.snapshot` and
     // `ui.verify` are the same tool read in `nodes-control.ts`.
     for (const command of [SCREEN_CAPTURE_COMMAND, SCREEN_DISPLAYS_COMMAND, WINDOWS_LIST_COMMAND]) {
-      expect(RIDER_VERBS_BY_TOOL.screen, `${command} is a seeing verb`).toContain(command);
+      expect(SIDEKICK_VERBS_BY_TOOL.screen, `${command} is a seeing verb`).toContain(command);
     }
   });
 });
@@ -231,11 +231,11 @@ describe("resolveWindowId", () => {
   });
 });
 
-describe("pickRiderComputer", () => {
+describe("pickSidekickComputer", () => {
   const command = "screen.capture";
 
   it("uses the one connected computer that serves the verb", () => {
-    const picked = pickRiderComputer(
+    const picked = pickSidekickComputer(
       [
         { nodeId: "phone-1", connected: true, commands: ["camera.snap"] },
         { nodeId: "pc-1", displayName: "Frank's PC", connected: true, commands: ["screen.capture"] },
@@ -246,14 +246,14 @@ describe("pickRiderComputer", () => {
   });
 
   it("refuses when nothing serves it", () => {
-    expect(() => pickRiderComputer([{ nodeId: "phone-1", commands: ["camera.snap"] }], command)).toThrow(
+    expect(() => pickSidekickComputer([{ nodeId: "phone-1", commands: ["camera.snap"] }], command)).toThrow(
       /no connected computer serves screen\.capture/,
     );
   });
 
   it("refuses to guess between two computers and names them", () => {
     expect(() =>
-      pickRiderComputer(
+      pickSidekickComputer(
         [
           { nodeId: "pc-1", displayName: "Frank's PC", connected: true, commands: ["screen.capture"] },
           { nodeId: "mac-1", displayName: "Ada's Mac", connected: true, commands: ["screen.capture"] },
@@ -264,22 +264,22 @@ describe("pickRiderComputer", () => {
   });
 
   // The defect: a companion that shipped before the verb was answered with
-  // "connect Easy Rider and set a mode". It IS connected, and no mode its owner
+  // "connect Sidekick and set a mode". It IS connected, and no mode its owner
   // can pick will add a verb the build does not have.
   it("names the older companion instead of sending its owner to the mode switch", () => {
     expect(() =>
-      pickRiderComputer(
+      pickSidekickComputer(
         [{ nodeId: "pc-1", displayName: "Frank's PC", connected: true, commands: ["ui.snapshot", "windows.list"] }],
         command,
       ),
     ).toThrow(
-      "Frank's PC is connected but does not offer screen capture; it may be an older Easy Rider or a headless node",
+      "Frank's PC is connected but does not offer screen capture; it may be an older Sidekick or a headless node",
     );
   });
 
   it("names both when neither of two attached computers offers it", () => {
     expect(() =>
-      pickRiderComputer(
+      pickSidekickComputer(
         [
           { nodeId: "pc-1", displayName: "Frank's PC", connected: true, commands: ["ui.snapshot"] },
           { nodeId: "mac-1", displayName: "Ada's Mac", connected: true, commands: ["ui.snapshot"] },
@@ -293,7 +293,7 @@ describe("pickRiderComputer", () => {
   // caller hands its own sentence in. What the picker adds is the name.
   it("says the caller's own sentence, with the computer named", () => {
     expect(() =>
-      pickRiderComputer(
+      pickSidekickComputer(
         [{ nodeId: "pc-1", displayName: "Frank's PC", connected: true, commands: ["ui.snapshot"] }],
         "ui.verify",
         (node, verb) => undeclaredCommandMessage(node, verb, "checking what a window shows"),
@@ -301,25 +301,25 @@ describe("pickRiderComputer", () => {
     ).toThrow("Frank's PC is connected but does not offer checking what a window shows");
   });
 
-  // A phone is not an old Easy Rider, and telling its owner it is would be the
+  // A phone is not an old Sidekick, and telling its owner it is would be the
   // same wrong remedy pointing the other way: they have no companion at all.
-  it("still asks for Easy Rider when the only connected node is a phone", () => {
+  it("still asks for Sidekick when the only connected node is a phone", () => {
     expect(() =>
-      pickRiderComputer([{ nodeId: "phone-1", connected: true, commands: ["camera.snap", "location.get"] }], command),
-    ).toThrow("no connected computer serves screen.capture; ask the user to connect Easy Rider and set a mode");
+      pickSidekickComputer([{ nodeId: "phone-1", connected: true, commands: ["camera.snap", "location.get"] }], command),
+    ).toThrow("no connected computer serves screen.capture; ask the user to connect Sidekick and set a mode");
   });
 
   // Silence is not a denial: the `node.pair.list` fallback carries no command
   // list, and a node that declared nothing has not said it cannot do this.
   it("does not call a computer that declared nothing an old one", () => {
-    expect(() => pickRiderComputer([{ nodeId: "pc-1", connected: true }], command)).toThrow(
+    expect(() => pickSidekickComputer([{ nodeId: "pc-1", connected: true }], command)).toThrow(
       "no connected computer serves screen.capture",
     );
   });
 
   it("ignores a computer that is not connected", () => {
     expect(() =>
-      pickRiderComputer(
+      pickSidekickComputer(
         [
           { nodeId: "pc-1", connected: false, commands: ["screen.capture"] },
           { nodeId: "mac-1", connected: false, commands: ["screen.capture"] },
@@ -332,82 +332,82 @@ describe("pickRiderComputer", () => {
 
 describe("rider refusals", () => {
   it("turns a mode refusal into the one instruction that helps", () => {
-    expect(riderScreenFailureText({ code: "RIDER_MODE_REFUSED", mode: "Off" })).toBe(
-      "the user's Easy Rider is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Off" })).toBe(
+      "the user's Sidekick is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
     );
   });
 
   it("falls back honestly when the mode is unknown", () => {
-    expect(riderScreenFailureText({ code: "RIDER_MODE_REFUSED" })).toContain(
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_MODE_REFUSED" })).toContain(
       "in a lower mode; this needs Observe only or higher",
     );
   });
 
   it("names the mode the verb actually needs", () => {
-    expect(riderScreenFailureText({ code: "RIDER_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
-      "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
+      "the user's Sidekick is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
-    expect(RIDER_MODE_NEEDED[SCREEN_CAPTURE_COMMAND]).toBe("Observe only");
-    expect(RIDER_MODE_NEEDED[SCREEN_DISPLAYS_COMMAND]).toBe("Observe only");
-    expect(RIDER_MODE_NEEDED[WINDOWS_LIST_COMMAND]).toBe("Observe only");
+    expect(SIDEKICK_MODE_NEEDED[SCREEN_CAPTURE_COMMAND]).toBe("Observe only");
+    expect(SIDEKICK_MODE_NEEDED[SCREEN_DISPLAYS_COMMAND]).toBe("Observe only");
+    expect(SIDEKICK_MODE_NEEDED[WINDOWS_LIST_COMMAND]).toBe("Observe only");
     // A recording is not one frame of somebody's screen: it needs the mode that
     // changes things, not the one that reads.
-    expect(RIDER_MODE_NEEDED[SCREEN_RECORD_COMMAND]).toBe("Change things");
+    expect(SIDEKICK_MODE_NEEDED[SCREEN_RECORD_COMMAND]).toBe("Change things");
   });
 
   it("sends an unticked tool to the box, not to the mode picker", () => {
     // Every mode above Off carries ticks, so the mode can be right while the
     // box beside this tool is not. The refusal names the box the person will
     // see on the connection page, not the wire spelling.
-    expect(riderScreenFailureText({ code: "RIDER_TOOL_NOT_GRANTED", tool: "screen" })).toBe(
-      "Easy Rider on this computer does not have See the screen ticked; " +
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", tool: "screen" })).toBe(
+      "Sidekick on this computer does not have See the screen ticked; " +
         "ask the user to tick See the screen on the connection page, do not retry",
     );
-    expect(riderScreenFailureText({ code: "RIDER_TOOL_NOT_GRANTED", tool: "act" })).toContain("Act on the screen");
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", tool: "act" })).toContain("Act on the screen");
     // A companion newer than this gateway names a tool it has never heard of.
-    expect(riderScreenFailureText({ code: "RIDER_TOOL_NOT_GRANTED", tool: "camera" })).toContain("have camera ticked");
-    expect(riderScreenFailureText({ code: "RIDER_TOOL_NOT_GRANTED" })).toBe(
-      "Easy Rider on this computer does not have this tool ticked; ask the user to tick it on the connection page, do not retry",
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", tool: "camera" })).toContain("have camera ticked");
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED" })).toBe(
+      "Sidekick on this computer does not have this tool ticked; ask the user to tick it on the connection page, do not retry",
     );
   });
 
   it("takes the tool out of the refusal's details, where the contract puts it", () => {
     expect(
-      riderPayloadFailure({ ok: false, error: { code: "RIDER_TOOL_NOT_GRANTED", details: { tool: "files" } } }),
+      sidekickPayloadFailure({ ok: false, error: { code: "SIDEKICK_TOOL_NOT_GRANTED", details: { tool: "files" } } }),
     ).toContain("does not have Files ticked");
   });
 
   it("gives each other code its own next move", () => {
-    expect(riderScreenFailureText({ code: "RIDER_TARGET_NOT_FOUND" })).toContain("list displays or windows again");
-    expect(riderScreenFailureText({ code: "RIDER_DRIVER_UNAVAILABLE" })).toContain("not answering");
-    expect(riderScreenFailureText({ code: "RIDER_CAPTURE_FAILED" })).toContain("one retry is reasonable");
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_TARGET_NOT_FOUND" })).toContain("list displays or windows again");
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_DRIVER_UNAVAILABLE" })).toContain("not answering");
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_CAPTURE_FAILED" })).toContain("one retry is reasonable");
   });
 
   it("calls a missing driver helper an installation problem, not a permission", () => {
     // The bug this wording exists for. A Mac release shipped with no
-    // easy-rider-driver in the bundle, so the null driver answered every verb
+    // sidekick-driver in the bundle, so the null driver answered every verb
     // with the path it had looked at, and the old sentence sent the owner to
     // Screen Recording -- a switch that was already on and could not have
     // helped. See engram, 2026-09-12.
-    const missing = riderScreenFailureText({
-      code: "RIDER_DRIVER_UNAVAILABLE",
-      message: "no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/EasyRider",
+    const missing = sidekickScreenFailureText({
+      code: "SIDEKICK_DRIVER_UNAVAILABLE",
+      message: "no sidekick-driver beside /Applications/Sidekick.app/Contents/MacOS/Sidekick",
     });
     expect(missing).toContain("has no desktop driver in it");
     expect(missing).toContain("installation problem and not a permission");
-    expect(missing).toContain("(no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/EasyRider)");
+    expect(missing).toContain("(no sidekick-driver beside /Applications/Sidekick.app/Contents/MacOS/Sidekick)");
     expect(missing).not.toContain("Screen Recording");
     // The platform that has none at all reads the same way.
     expect(
-      riderScreenFailureText({
-        code: "RIDER_DRIVER_UNAVAILABLE",
-        message: "Easy Rider has no desktop driver on linux",
+      sidekickScreenFailureText({
+        code: "SIDEKICK_DRIVER_UNAVAILABLE",
+        message: "Sidekick has no desktop driver on linux",
       }),
     ).toContain("has no desktop driver in it");
     // A helper that is installed and went wrong is a fault, not an absence,
     // and still never a permission.
-    const broken = riderScreenFailureText({
-      code: "RIDER_DRIVER_UNAVAILABLE",
+    const broken = sidekickScreenFailureText({
+      code: "SIDEKICK_DRIVER_UNAVAILABLE",
       message: "the driver helper exited",
     });
     expect(broken).toContain("not answering");
@@ -417,28 +417,28 @@ describe("rider refusals", () => {
 
   it("keeps the Screen Recording guidance for the refusal that is one", () => {
     // The driver has no distinct code for it: a denied grant arrives from
-    // ScreenCaptureKit as RIDER_CAPTURE_FAILED naming the call that was
+    // ScreenCaptureKit as SIDEKICK_CAPTURE_FAILED naming the call that was
     // refused (core/crates/driver-cua/src/mac/displays.rs).
-    const refused = riderScreenFailureText({
-      code: "RIDER_CAPTURE_FAILED",
+    const refused = sidekickScreenFailureText({
+      code: "SIDEKICK_CAPTURE_FAILED",
       message: "SCShareableContent::get: the user declined TCCs",
     });
     expect(refused).toContain("Screen Recording");
     expect(refused).toContain("(SCShareableContent::get: the user declined TCCs)");
-    expect(riderScreenFailureText({ code: "RIDER_CAPTURE_FAILED", message: "the window was minimised" })).toContain(
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_CAPTURE_FAILED", message: "the window was minimised" })).toContain(
       "one retry is reasonable",
     );
   });
 
   it("passes a missing operating-system permission on in the computer's own words", () => {
     // The Mac driver now asks AXIsProcessTrusted() once a walk of an untrusted
-    // process has come back empty, and answers RIDER_PERMISSION_REQUIRED naming
-    // the permission and where it is granted (Rider 0b070fe). The sentence goes
+    // process has come back empty, and answers SIDEKICK_PERMISSION_REQUIRED naming
+    // the permission and where it is granted (Sidekick 0b070fe). The sentence goes
     // through whole: only the companion knows which permission and which
     // settings page, and rewording it here could only make it less exact.
     const said =
-      "Easy Rider needs the Accessibility permission to read this window. Grant it in System Settings > Privacy & Security > Accessibility, then try again.";
-    const refused = riderScreenFailureText({ code: "RIDER_PERMISSION_REQUIRED", message: said });
+      "Sidekick needs the Accessibility permission to read this window. Grant it in System Settings > Privacy & Security > Accessibility, then try again.";
+    const refused = sidekickScreenFailureText({ code: "SIDEKICK_PERMISSION_REQUIRED", message: said });
     expect(refused).toBe(`${said}; do not retry until the user says they have granted it`);
     expect(refused).toContain("Accessibility");
     // Not the driver's installation wording: a permission is exactly what that
@@ -449,37 +449,37 @@ describe("rider refusals", () => {
   });
 
   it("still refuses to invent the permission when the computer named none", () => {
-    const quiet = riderScreenFailureText({ code: "RIDER_PERMISSION_REQUIRED" });
+    const quiet = sidekickScreenFailureText({ code: "SIDEKICK_PERMISSION_REQUIRED" });
     expect(quiet).toContain("did not say which");
     expect(quiet).toContain("do not retry until they say they have granted it");
     expect(quiet, "no permission the gateway guessed at").not.toContain("Accessibility");
   });
 
   it("keeps what the computer said as detail", () => {
-    expect(riderScreenFailureText({ code: "RIDER_TARGET_NOT_FOUND", message: "window 44 closed" })).toContain(
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_TARGET_NOT_FOUND", message: "window 44 closed" })).toContain(
       "(window 44 closed)",
     );
   });
 
-  it("passes an unrecognised RIDER_ code through and ignores anything else", () => {
-    expect(riderScreenFailureText({ code: "RIDER_SOMETHING_NEW", message: "nope" })).toBe("nope");
-    expect(riderScreenFailureText({ code: "ETIMEDOUT" })).toBeNull();
-    expect(riderScreenFailureText({})).toBeNull();
+  it("passes an unrecognised SIDEKICK_ code through and ignores anything else", () => {
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_SOMETHING_NEW", message: "nope" })).toBe("nope");
+    expect(sidekickScreenFailureText({ code: "ETIMEDOUT" })).toBeNull();
+    expect(sidekickScreenFailureText({})).toBeNull();
   });
 
   it("reads a refusal out of the payload and leaves a good capture alone", () => {
-    expect(riderPayloadFailure({ ok: false, error: { code: "RIDER_MODE_REFUSED" } }, "Observe only")).toContain(
+    expect(sidekickPayloadFailure({ ok: false, error: { code: "SIDEKICK_MODE_REFUSED" } }, "Observe only")).toContain(
       "is in Observe only",
     );
-    expect(riderPayloadFailure({ format: "png", base64: ONE_PIXEL_PNG, width: 1, height: 1 })).toBeNull();
-    expect(riderPayloadFailure({ ok: true })).toBeNull();
+    expect(sidekickPayloadFailure({ format: "png", base64: ONE_PIXEL_PNG, width: 1, height: 1 })).toBeNull();
+    expect(sidekickPayloadFailure({ ok: true })).toBeNull();
   });
 
   it("reads a refusal out of a thrown gateway message", () => {
-    expect(riderMessageFailure("node.invoke failed: RIDER_MODE_REFUSED", "Change things")).toContain(
+    expect(sidekickMessageFailure("node.invoke failed: SIDEKICK_MODE_REFUSED", "Change things")).toContain(
       "is in Change things",
     );
-    expect(riderMessageFailure("connection closed")).toBeNull();
+    expect(sidekickMessageFailure("connection closed")).toBeNull();
   });
 
   it("keeps the computer's reason when the refusal arrives as a thrown error", () => {
@@ -487,19 +487,19 @@ describe("rider refusals", () => {
     // (gateway/server-methods/nodes.helpers.ts). Reading only the code out of
     // it is what left today's refusal with no detail at all while the driver
     // had named the file it could not find.
-    const thrown = riderMessageFailure(
-      "RIDER_DRIVER_UNAVAILABLE: no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/EasyRider",
+    const thrown = sidekickMessageFailure(
+      "SIDEKICK_DRIVER_UNAVAILABLE: no sidekick-driver beside /Applications/Sidekick.app/Contents/MacOS/Sidekick",
     );
-    expect(thrown).toContain("(no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/EasyRider)");
+    expect(thrown).toContain("(no sidekick-driver beside /Applications/Sidekick.app/Contents/MacOS/Sidekick)");
     expect(thrown).toContain("has no desktop driver in it");
     // The two paths must read the same. This is the same refusal in the shape
     // it takes when it comes back inside the payload instead.
     expect(
-      riderPayloadFailure({
+      sidekickPayloadFailure({
         ok: false,
         error: {
-          code: "RIDER_DRIVER_UNAVAILABLE",
-          message: "no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/EasyRider",
+          code: "SIDEKICK_DRIVER_UNAVAILABLE",
+          message: "no sidekick-driver beside /Applications/Sidekick.app/Contents/MacOS/Sidekick",
         },
       }),
     ).toBe(thrown);
@@ -508,25 +508,25 @@ describe("rider refusals", () => {
   it("takes the reason apart only at the joint the gateway made", () => {
     // The match has to come from the string it is read out of: the index is
     // where the slice starts.
-    const detail = (text: string) => riderDetailInMessage(text, text.match(/RIDER_[A-Z_]+/) as RegExpMatchArray);
-    const said = "no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/EasyRider";
-    expect(detail(`RIDER_DRIVER_UNAVAILABLE: ${said}`)).toBe(said);
+    const detail = (text: string) => sidekickDetailInMessage(text, text.match(/SIDEKICK_[A-Z_]+/) as RegExpMatchArray);
+    const said = "no sidekick-driver beside /Applications/Sidekick.app/Contents/MacOS/Sidekick";
+    expect(detail(`SIDEKICK_DRIVER_UNAVAILABLE: ${said}`)).toBe(said);
     // A code with nothing after it is an absence, not an empty parenthesis in
     // the sentence.
-    expect(detail("RIDER_MODE_REFUSED")).toBeUndefined();
-    expect(detail("node.invoke failed: RIDER_MODE_REFUSED")).toBeUndefined();
+    expect(detail("SIDEKICK_MODE_REFUSED")).toBeUndefined();
+    expect(detail("node.invoke failed: SIDEKICK_MODE_REFUSED")).toBeUndefined();
     // Whatever else follows the code is kept as it stands; only the joint goes.
-    expect(detail("RIDER_CAPTURE_FAILED the window went away")).toBe("the window went away");
+    expect(detail("SIDEKICK_CAPTURE_FAILED the window went away")).toBe("the window went away");
   });
 });
 
 describe("undeclaredCommandMessage", () => {
   it("says the computer does not offer the capability", () => {
     expect(undeclaredCommandMessage({ nodeId: "pc-1", commands: ["shell.run"] }, SCREEN_CAPTURE_COMMAND)).toBe(
-      "this computer does not offer screen capture; it may be an older Easy Rider or a headless node",
+      "this computer does not offer screen capture; it may be an older Sidekick or a headless node",
     );
     expect(undeclaredCommandMessage({ nodeId: "pc-1", commands: ["shell.run"] }, SCREEN_RECORD_COMMAND)).toBe(
-      "this computer does not offer screen recording; it may be an older Easy Rider or a headless node",
+      "this computer does not offer screen recording; it may be an older Sidekick or a headless node",
     );
   });
 
@@ -546,7 +546,7 @@ describe("screen capture files", () => {
   it("names the file after the CLI and writes a real PNG", async () => {
     const tmpDir = await makeTmpDir();
     const filePath = screenCaptureTempPath({ ext: "png", tmpDir, id: "abc" });
-    expect(filePath).toBe(path.join(tmpDir, "easy-screen-capture-abc.png"));
+    expect(filePath).toBe(path.join(tmpDir, "player-one-screen-capture-abc.png"));
 
     const written = await writeScreenCapturePayloadToFile(filePath, ONE_PIXEL_PNG);
     expect(written.path).toBe(filePath);

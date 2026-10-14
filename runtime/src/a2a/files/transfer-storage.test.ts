@@ -18,7 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { registerAgentProtectedPath } from "../../infra/agent-protected-path.js";
 import { resetStorageAdmissionForTests, storageOutstandingBytes } from "../../infra/storage-admission.js";
 import { workspaceCreate } from "../../workspaces/manager.js";
@@ -73,7 +73,7 @@ beforeAll(async () => {
   // unless they fall inside the throwaway home the shared setup installs.
   // Compared as spelled AND as the temp root really is, without `realpath` on
   // the workspaces directory, which a fresh throwaway home does not have.
-  const workspaces = path.resolve(resolveEasyWorkspacesDir());
+  const workspaces = path.resolve(resolvePlayerOneWorkspacesDir());
   const tempRoots = [path.resolve(os.tmpdir()), fs.realpathSync.native(os.tmpdir())];
   if (!tempRoots.some((temp) => workspaces.startsWith(`${temp}${path.sep}`))) {
     throw new Error("the workspaces root is not under the temp directory; refusing to provision anything here");

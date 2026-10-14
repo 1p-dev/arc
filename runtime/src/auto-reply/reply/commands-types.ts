@@ -2,7 +2,7 @@ import type { BlockReplyChunking } from "../../agents/pi-embedded-block-chunker.
 import type { SessionOwnerAuthoritySource } from "../../agents/session-owner-authority.js";
 import type { SkillCommandSpec } from "../../agents/skills.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry, SessionScope } from "../../config/sessions.js";
 import type { MsgContext } from "../templating.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../thinking.js";
@@ -29,7 +29,7 @@ export type CommandContext = {
 
 export type HandleCommandsParams = {
   ctx: MsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   command: CommandContext;
   agentId?: string;
   agentDir?: string;

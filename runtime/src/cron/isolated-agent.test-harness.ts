@@ -5,12 +5,12 @@ import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.j
 import { buildMigratedRoutingTable } from "../agents/routing/migrate.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { writeRoutingTable } from "../agents/routing/store.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { type SessionEntry, SessionStore } from "../config/sessions.js";
 import type { CronJob } from "./types.js";
 
 export async function withTempCronHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
-  return withTempHomeBase(fn, { prefix: "openclaw-cron-" });
+  return withTempHomeBase(fn, { prefix: "player-one-cron-" });
 }
 
 export async function writeSessionStore(
@@ -30,7 +30,7 @@ export async function writeSessionStoreEntries(
   home: string,
   entries: Record<string, Record<string, unknown>>,
 ): Promise<string> {
-  const dir = path.join(home, ".openclaw", "sessions");
+  const dir = path.join(home, ".1p", "sessions");
   await fs.mkdir(dir, { recursive: true });
   const storePath = path.join(dir, "sessions.json");
   // Seed through the SessionStore API so entries land in the authoritative
@@ -46,8 +46,8 @@ export async function writeSessionStoreEntries(
 /** The model the cron fixtures run on: a connected provider's recommended row, read by role. */
 export const CRON_TEST_MODEL_REF = realCatalogue.recommended("anthropic").ref;
 
-export function makeCfg(home: string, storePath: string, overrides: Partial<EasyConfig> = {}): EasyConfig {
-  const base: EasyConfig = {
+export function makeCfg(home: string, storePath: string, overrides: Partial<PlayerOneConfig> = {}): PlayerOneConfig {
+  const base: PlayerOneConfig = {
     agents: {
       defaults: {
         model: CRON_TEST_MODEL_REF,
@@ -55,7 +55,7 @@ export function makeCfg(home: string, storePath: string, overrides: Partial<Easy
       },
     },
     session: { store: storePath, mainKey: "main" },
-  } as EasyConfig;
+  } as PlayerOneConfig;
   const cfg = { ...base, ...overrides };
   // The router reads the chain from its store, and the legacy
   // agents.defaults.model key is migrated only at gateway boot: replay that

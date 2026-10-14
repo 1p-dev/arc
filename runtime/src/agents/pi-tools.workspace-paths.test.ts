@@ -2,8 +2,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
-import { createEasyCodingTools } from "./pi-tools.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { createPlayerOneCodingTools } from "./pi-tools.js";
 import { createHostSandboxFsBridge } from "./test-helpers/host-sandbox-fs-bridge.js";
 import { expectReadWriteEditTools, getTextContent } from "./test-helpers/pi-tools-fs-helpers.js";
 import { createPiToolsSandboxContext } from "./test-helpers/pi-tools-sandbox-context.js";
@@ -22,7 +22,7 @@ async function withTempDir<T>(prefix: string, fn: (dir: string) => Promise<T>) {
 }
 
 function createExecTool(workspaceDir: string) {
-  const tools = createEasyCodingTools({
+  const tools = createPlayerOneCodingTools({
     workspaceDir,
     exec: { host: "gateway", ask: "off", security: "full" },
   });
@@ -49,11 +49,11 @@ async function expectExecCwdResolvesTo(
 
 describe("workspace path resolution", () => {
   it("resolves relative read/write/edit paths against workspaceDir even after cwd changes", async () => {
-    await withTempDir("easy-ws-", async (workspaceDir) => {
-      await withTempDir("easy-cwd-", async (otherDir) => {
+    await withTempDir("player-one-ws-", async (workspaceDir) => {
+      await withTempDir("player-one-cwd-", async (otherDir) => {
         const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(otherDir);
         try {
-          const tools = createEasyCodingTools({ workspaceDir });
+          const tools = createPlayerOneCodingTools({ workspaceDir });
           const { readTool, writeTool, editTool } = expectReadWriteEditTools(tools);
 
           const readFile = "read.txt";
@@ -84,14 +84,14 @@ describe("workspace path resolution", () => {
   });
 
   it("allows deletion edits with empty newText", async () => {
-    await withTempDir("easy-ws-", async (workspaceDir) => {
-      await withTempDir("easy-cwd-", async (otherDir) => {
+    await withTempDir("player-one-ws-", async (workspaceDir) => {
+      await withTempDir("player-one-cwd-", async (otherDir) => {
         const testFile = "delete.txt";
         await fs.writeFile(path.join(workspaceDir, testFile), "hello world", "utf8");
 
         const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(otherDir);
         try {
-          const tools = createEasyCodingTools({ workspaceDir });
+          const tools = createPlayerOneCodingTools({ workspaceDir });
           const { editTool } = expectReadWriteEditTools(tools);
 
           await editTool.execute("ws-edit-delete", {
@@ -109,15 +109,15 @@ describe("workspace path resolution", () => {
   });
 
   it("defaults exec cwd to workspaceDir when workdir is omitted", async () => {
-    await withTempDir("easy-ws-", async (workspaceDir) => {
+    await withTempDir("player-one-ws-", async (workspaceDir) => {
       const execTool = createExecTool(workspaceDir);
       await expectExecCwdResolvesTo(execTool, "ws-exec", { command: "echo ok" }, workspaceDir);
     });
   });
 
   it("lets exec workdir override the workspace default", async () => {
-    await withTempDir("easy-ws-", async (workspaceDir) => {
-      await withTempDir("easy-override-", async (overrideDir) => {
+    await withTempDir("player-one-ws-", async (workspaceDir) => {
+      await withTempDir("player-one-override-", async (overrideDir) => {
         const execTool = createExecTool(workspaceDir);
         await expectExecCwdResolvesTo(
           execTool,
@@ -130,12 +130,12 @@ describe("workspace path resolution", () => {
   });
 
   it("rejects @-prefixed absolute paths outside workspace when workspaceOnly is enabled", async () => {
-    await withTempDir("easy-ws-", async (workspaceDir) => {
-      const cfg: EasyConfig = { tools: { fs: { workspaceOnly: true } } };
-      const tools = createEasyCodingTools({ workspaceDir, config: cfg });
+    await withTempDir("player-one-ws-", async (workspaceDir) => {
+      const cfg: PlayerOneConfig = { tools: { fs: { workspaceOnly: true } } };
+      const tools = createPlayerOneCodingTools({ workspaceDir, config: cfg });
       const { readTool } = expectReadWriteEditTools(tools);
 
-      const outsideAbsolute = path.resolve(path.parse(workspaceDir).root, "outside-openclaw.txt");
+      const outsideAbsolute = path.resolve(path.parse(workspaceDir).root, "outside-player-one.txt");
       await expect(readTool.execute("ws-read-at-prefix", { path: `@${outsideAbsolute}` })).rejects.toThrow(
         /Path escapes sandbox root/i,
       );
@@ -146,9 +146,9 @@ describe("workspace path resolution", () => {
     if (process.platform === "win32") {
       return;
     }
-    await withTempDir("easy-ws-", async (workspaceDir) => {
-      const cfg: EasyConfig = { tools: { fs: { workspaceOnly: true } } };
-      const tools = createEasyCodingTools({ workspaceDir, config: cfg });
+    await withTempDir("player-one-ws-", async (workspaceDir) => {
+      const cfg: PlayerOneConfig = { tools: { fs: { workspaceOnly: true } } };
+      const tools = createPlayerOneCodingTools({ workspaceDir, config: cfg });
       const { readTool, writeTool } = expectReadWriteEditTools(tools);
       const outsidePath = path.join(path.dirname(workspaceDir), `outside-hardlink-${process.pid}-${Date.now()}.txt`);
       const hardlinkPath = path.join(workspaceDir, "linked.txt");
@@ -180,8 +180,8 @@ describe("workspace path resolution", () => {
 
 describe("sandboxed workspace paths", () => {
   it("uses sandbox workspace for relative read/write/edit", async () => {
-    await withTempDir("openclaw-sandbox-", async (sandboxDir) => {
-      await withTempDir("openclaw-workspace-", async (workspaceDir) => {
+    await withTempDir("player-one-sandbox-", async (sandboxDir) => {
+      await withTempDir("player-one-workspace-", async (workspaceDir) => {
         const sandbox = createPiToolsSandboxContext({
           workspaceDir: sandboxDir,
           agentWorkspaceDir: workspaceDir,
@@ -194,7 +194,7 @@ describe("sandboxed workspace paths", () => {
         await fs.writeFile(path.join(sandboxDir, testFile), "sandbox read", "utf8");
         await fs.writeFile(path.join(workspaceDir, testFile), "workspace read", "utf8");
 
-        const tools = createEasyCodingTools({ workspaceDir, sandbox });
+        const tools = createPlayerOneCodingTools({ workspaceDir, sandbox });
         const { readTool, writeTool, editTool } = expectReadWriteEditTools(tools);
 
         const result = await readTool?.execute("sbx-read", { path: testFile });

@@ -1,1 +1,1 @@
-export { ensureEasyModelsJson } from "./models-config.js";
+export { ensurePlayerOneModelsJson } from "./models-config.js";

@@ -2,8 +2,8 @@
  * Canon fact: WHAT executes an agent's turns, and whether that kind of agent is
  * a local resource principal.
  *
- * Three kinds today. `embedded` is Easy's own runtime. `acp` is an external ACP
- * harness driven by this instance. `a2a` is an agent imported from another Easy
+ * Three kinds today. `embedded` is Player One's own runtime. `acp` is an external ACP
+ * harness driven by this instance. `a2a` is an agent imported from another Player One
  * instance over the A2A protocol: it is a dispatch identity and nothing else.
  *
  * The second half of the fact is the one that matters and the one that used to

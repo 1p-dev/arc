@@ -1,4 +1,4 @@
-import { coerceStatusIssueAccountId, readStatusIssueFields } from "easy/plugin-sdk/extension-shared";
+import { coerceStatusIssueAccountId, readStatusIssueFields } from "player-one/plugin-sdk/extension-shared";
 import type { ChannelAccountSnapshot, ChannelStatusIssue } from "../runtime-api.js";
 
 const ZALOUSER_STATUS_FIELDS = ["accountId", "enabled", "configured", "dmPolicy", "lastError"] as const;
@@ -24,7 +24,7 @@ export function collectZalouserStatusIssues(accounts: ChannelAccountSnapshot[]):
         accountId,
         kind: "auth",
         message: "Not authenticated (no saved Zalo session).",
-        fix: "Run: openclaw channels login --channel zalouser",
+        fix: "Run: 1p channels login --channel zalouser",
       });
       continue;
     }

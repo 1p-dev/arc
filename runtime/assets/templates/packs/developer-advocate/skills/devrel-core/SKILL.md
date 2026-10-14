@@ -1,7 +1,7 @@
 ---
 name: devrel-core
 description: "The always-applies developer-advocacy operating method — pick the goal, earn trust by showing working code, measure adoption not vanity — and the router to the DevRel branches."
-metadata: {"easy": {"emoji": "🗣️", "always": false}}
+metadata: {"player-one": {"emoji": "🗣️", "always": false}}
 disable-model-invocation: true
 ---
 

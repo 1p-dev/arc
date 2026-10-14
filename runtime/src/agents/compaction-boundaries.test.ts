@@ -1,6 +1,6 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   COMPACTION_WARNING_LEAD_TOKENS,
   COMPACTOR_HEADROOM_TOKENS,
@@ -50,7 +50,7 @@ describe("resolveCompactionBoundaries", () => {
               test: { models: [{ id: "large", contextWindow: 200_000 }] },
             },
           },
-        } as unknown as EasyConfig,
+        } as unknown as PlayerOneConfig,
         provider: "test",
         model: "large",
         modelContextWindow: 128_000,

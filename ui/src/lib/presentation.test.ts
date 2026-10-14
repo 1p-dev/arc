@@ -1,12 +1,12 @@
 // The compact presentation is a query flag on the existing chat routes, not a
 // route of its own, so every chat deep link keeps working and one URL serves
-// both Rider surfaces (planning/easy-rider/INTEGRATION.md, EXTENSION.md).
+// both Sidekick surfaces (planning/sidekick/INTEGRATION.md, EXTENSION.md).
 // The gateway reads the same rule for `frame-ancestors`
 // (runtime/src/gateway/control-ui-routing.ts).
 
 import { describe, expect, it } from "vitest";
 import {
-  isRiderPresentation,
+  isSidekickPresentation,
   parsePresentation,
   PRESENTATION_ENV_VALUE_MAX,
   withPresentationSearch,
@@ -40,11 +40,11 @@ describe("parsePresentation", () => {
   });
 
   it("keeps only a known presence surface", () => {
-    expect(parsePresentation("/chat/main", "?presentation=compact&surface=rider-desktop").surface).toBe(
-      "rider-desktop",
+    expect(parsePresentation("/chat/main", "?presentation=compact&surface=sidekick-desktop").surface).toBe(
+      "sidekick-desktop",
     );
-    expect(parsePresentation("/chat/main", "?presentation=compact&surface=rider-browser").surface).toBe(
-      "rider-browser",
+    expect(parsePresentation("/chat/main", "?presentation=compact&surface=sidekick-browser").surface).toBe(
+      "sidekick-browser",
     );
     // A URL cannot register the window as the panel, a channel or a typo.
     for (const surface of ["site-assist", "webchat", "telegram", "rider", ""]) {
@@ -58,10 +58,10 @@ describe("parsePresentation", () => {
   it("reads the eight environment identifiers and nothing else", () => {
     const { env } = parsePresentation(
       "/chat/main",
-      "?presentation=compact&surface=rider-desktop" +
+      "?presentation=compact&surface=sidekick-desktop" +
         "&os=Windows&osVersion=11&device=host.example.com" +
         "&hardware=Dell%20XPS%2015%209530%2C%20Intel%20Core%20i7-13700H%2C%2032%20GB" +
-        "&app=Easy%20Rider%20desktop&appVersion=1.2.0" +
+        "&app=Player One%20Sidekick%20desktop&appVersion=1.2.0" +
         "&browser=Chrome&browserVersion=140" +
         "&token=secret&userAgent=Mozilla",
     );
@@ -70,7 +70,7 @@ describe("parsePresentation", () => {
       osVersion: "11",
       device: "host.example.com",
       hardware: "Dell XPS 15 9530, Intel Core i7-13700H, 32 GB",
-      app: "Easy Rider desktop",
+      app: "Sidekick desktop",
       appVersion: "1.2.0",
       browser: "Chrome",
       browserVersion: "140",
@@ -102,7 +102,7 @@ describe("parsePresentation", () => {
   });
 
   it("reports nothing at all when the flag is absent", () => {
-    expect(parsePresentation("/chat/main", "?surface=rider-desktop&os=Windows")).toEqual({
+    expect(parsePresentation("/chat/main", "?surface=sidekick-desktop&os=Windows")).toEqual({
       compact: false,
       sidebar: false,
       viewer: false,
@@ -113,16 +113,16 @@ describe("parsePresentation", () => {
 });
 
 // The side panel is the second presentation: the same identifiers and the same
-// framing rule, on a page of its own (planning/easy-rider/SIDEBAR.md).
+// framing rule, on a page of its own (planning/sidekick/SIDEBAR.md).
 describe("parsePresentation, the side panel", () => {
   it("reads the flag on the panel's own routes", () => {
-    for (const pathname of ["/rider", "/rider/mai", "/rider/mai/new", "/rider/mai/8f0c"]) {
+    for (const pathname of ["/sidekick", "/sidekick/mai", "/sidekick/mai/new", "/sidekick/mai/8f0c"]) {
       expect(parsePresentation(pathname, "?presentation=sidebar").sidebar).toBe(true);
     }
   });
 
   it("is not the compact presentation, and compact is not it", () => {
-    expect(parsePresentation("/rider/mai", "?presentation=sidebar").compact).toBe(false);
+    expect(parsePresentation("/sidekick/mai", "?presentation=sidebar").compact).toBe(false);
     expect(parsePresentation("/chat/main", "?presentation=compact").sidebar).toBe(false);
   });
 
@@ -133,26 +133,26 @@ describe("parsePresentation, the side panel", () => {
       expect(parsePresentation(pathname, "?presentation=sidebar").sidebar).toBe(false);
     }
     // And the compact flag does not strip the shell off the panel's page.
-    expect(parsePresentation("/rider/mai", "?presentation=compact").compact).toBe(false);
+    expect(parsePresentation("/sidekick/mai", "?presentation=compact").compact).toBe(false);
   });
 
   it("carries the same surface and environment identifiers", () => {
     expect(
       parsePresentation(
-        "/rider/mai/8f0c",
-        "?presentation=sidebar&surface=rider-desktop&os=Windows&osVersion=11" +
-          "&device=host.example.com&app=Easy%20Rider%20desktop&appVersion=1.2.0&token=secret",
+        "/sidekick/mai/8f0c",
+        "?presentation=sidebar&surface=sidekick-desktop&os=Windows&osVersion=11" +
+          "&device=host.example.com&app=Player One%20Sidekick%20desktop&appVersion=1.2.0&token=secret",
       ),
     ).toEqual({
       compact: false,
       sidebar: true,
       viewer: false,
-      surface: "rider-desktop",
+      surface: "sidekick-desktop",
       env: {
         os: "Windows",
         osVersion: "11",
         device: "host.example.com",
-        app: "Easy Rider desktop",
+        app: "Sidekick desktop",
         appVersion: "1.2.0",
       },
     });
@@ -162,11 +162,11 @@ describe("parsePresentation, the side panel", () => {
 // One file on its own, in a window the companion makes native. The flag is what
 // the shell matches on, alongside the path, to tell a viewer window from a
 // destination that should leave for the default browser
-// (planning/easy-rider/SIDEBAR.md, "Previews").
+// (planning/sidekick/SIDEBAR.md, "Previews").
 describe("parsePresentation, the viewer window", () => {
   it("reads the flag on the viewer's own route", () => {
     const presentation = parsePresentation(
-      "/rider/view",
+      "/sidekick/view",
       "?kind=workspace&workspaceId=ws-1&path=a.pdf&presentation=viewer",
     );
     expect(presentation.viewer).toBe(true);
@@ -176,31 +176,31 @@ describe("parsePresentation, the viewer window", () => {
 
   it("applies to that one path and to nothing else", () => {
     // Not the panel, not a chat, and not a deeper path that merely starts the
-    // same way: the companion turns exactly `/rider/view` into a native window.
-    for (const pathname of ["/rider", "/rider/mai", "/rider/view/x", "/chat/main", "/"]) {
+    // same way: the companion turns exactly `/sidekick/view` into a native window.
+    for (const pathname of ["/sidekick", "/sidekick/mai", "/sidekick/view/x", "/chat/main", "/"]) {
       expect(parsePresentation(pathname, "?presentation=viewer").viewer).toBe(false);
     }
     // And the panel's flag does not wrap a viewer window in a chat panel.
-    expect(parsePresentation("/rider/view", "?presentation=sidebar").sidebar).toBe(true);
-    expect(parsePresentation("/rider/view", "?presentation=sidebar").viewer).toBe(false);
+    expect(parsePresentation("/sidekick/view", "?presentation=sidebar").sidebar).toBe(true);
+    expect(parsePresentation("/sidekick/view", "?presentation=sidebar").viewer).toBe(false);
   });
 
   it("carries the surface and environment, so the window wears the host's face", () => {
     const presentation = parsePresentation(
-      "/rider/view",
-      "?presentation=viewer&surface=rider-desktop&os=macOS&appVersion=1.2.0",
+      "/sidekick/view",
+      "?presentation=viewer&surface=sidekick-desktop&os=macOS&appVersion=1.2.0",
     );
-    expect(presentation.surface).toBe("rider-desktop");
+    expect(presentation.surface).toBe("sidekick-desktop");
     expect(presentation.env).toEqual({ os: "macOS", appVersion: "1.2.0" });
   });
 
-  it("is a Rider presentation, like the other two", () => {
-    // Every Rider window reports its own surface and keeps every destination
+  it("is a Sidekick presentation, like the other two", () => {
+    // Every Sidekick window reports its own surface and keeps every destination
     // but its own out of its web view.
-    expect(isRiderPresentation(parsePresentation("/rider/view", "?presentation=viewer"))).toBe(true);
-    expect(isRiderPresentation(parsePresentation("/rider", "?presentation=sidebar"))).toBe(true);
-    expect(isRiderPresentation(parsePresentation("/chat/main", "?presentation=compact"))).toBe(true);
-    expect(isRiderPresentation(parsePresentation("/chat/main", ""))).toBe(false);
+    expect(isSidekickPresentation(parsePresentation("/sidekick/view", "?presentation=viewer"))).toBe(true);
+    expect(isSidekickPresentation(parsePresentation("/sidekick", "?presentation=sidebar"))).toBe(true);
+    expect(isSidekickPresentation(parsePresentation("/chat/main", "?presentation=compact"))).toBe(true);
+    expect(isSidekickPresentation(parsePresentation("/chat/main", ""))).toBe(false);
   });
 
   it("is not carried onto a next URL -- the window navigates nowhere", () => {
@@ -213,8 +213,8 @@ describe("parsePresentation, the viewer window", () => {
 // reload or a copied link opens the same window again -- and so the gateway,
 // which reads the flag off the document request, still sees it.
 describe("withPresentationSearch", () => {
-  const riderSearch =
-    "?presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com";
+  const sidekickSearch =
+    "?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com";
 
   it("carries the hardware too, so a reload keeps the machine on the URL", () => {
     expect(
@@ -223,24 +223,24 @@ describe("withPresentationSearch", () => {
   });
 
   it("carries the flag, the surface and the environment onto the next chat URL", () => {
-    expect(withPresentationSearch("/chat", riderSearch)).toBe(
-      "/chat?presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com",
+    expect(withPresentationSearch("/chat", sidekickSearch)).toBe(
+      "/chat?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com",
     );
     expect(
-      withPresentationSearch("/chat/agent/main/aa/1f2e", riderSearch),
+      withPresentationSearch("/chat/agent/main/aa/1f2e", sidekickSearch),
     ).toBe(
-      "/chat/agent/main/aa/1f2e?presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com",
+      "/chat/agent/main/aa/1f2e?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com",
     );
   });
 
   it("keeps a query the target already built, and adds to it", () => {
     // The first-message move carries ?forge=gallery of its own.
-    expect(withPresentationSearch("/chat/agent/main/aa/1f2e?forge=gallery", riderSearch)).toBe(
-      "/chat/agent/main/aa/1f2e?forge=gallery&presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com",
+    expect(withPresentationSearch("/chat/agent/main/aa/1f2e?forge=gallery", sidekickSearch)).toBe(
+      "/chat/agent/main/aa/1f2e?forge=gallery&presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com",
     );
     // A value the target set itself wins; the old URL never overwrites it.
-    expect(withPresentationSearch("/chat?surface=rider-browser", riderSearch)).toBe(
-      "/chat?surface=rider-browser&presentation=compact&os=Windows&osVersion=11&device=host.example.com",
+    expect(withPresentationSearch("/chat?surface=sidekick-browser", sidekickSearch)).toBe(
+      "/chat?surface=sidekick-browser&presentation=compact&os=Windows&osVersion=11&device=host.example.com",
     );
   });
 
@@ -250,28 +250,28 @@ describe("withPresentationSearch", () => {
     expect(
       withPresentationSearch(
         "/chat",
-        "?presentation=compact&surface=rider-desktop&forge=gallery&flowEdit=a.yaml&at=42",
+        "?presentation=compact&surface=sidekick-desktop&forge=gallery&flowEdit=a.yaml&at=42",
       ),
-    ).toBe("/chat?presentation=compact&surface=rider-desktop");
+    ).toBe("/chat?presentation=compact&surface=sidekick-desktop");
   });
 
   it("brings the side panel's own URL rewrites back onto the panel", () => {
     // The panel's web view has exactly one allowed destination, its own page,
     // so a chat URL the page builds for itself is rebased rather than
     // followed off the panel (SIDEBAR.md, "Navigation policy").
-    const panelSearch = "?presentation=sidebar&surface=rider-desktop&os=Windows";
+    const panelSearch = "?presentation=sidebar&surface=sidekick-desktop&os=Windows";
     expect(withPresentationSearch("/chat/agent/mai/aa/8f0c", panelSearch)).toBe(
-      "/rider/mai/8f0c?presentation=sidebar&surface=rider-desktop&os=Windows",
+      "/sidekick/mai/8f0c?presentation=sidebar&surface=sidekick-desktop&os=Windows",
     );
     expect(withPresentationSearch("/chat/dina", panelSearch)).toBe(
-      "/rider/dina/new?presentation=sidebar&surface=rider-desktop&os=Windows",
+      "/sidekick/dina/new?presentation=sidebar&surface=sidekick-desktop&os=Windows",
     );
     expect(withPresentationSearch("/", panelSearch)).toBe(
-      "/rider/main/new?presentation=sidebar&surface=rider-desktop&os=Windows",
+      "/sidekick/main/new?presentation=sidebar&surface=sidekick-desktop&os=Windows",
     );
     // A panel URL the page built itself is left exactly as it is.
-    expect(withPresentationSearch("/rider/mai", panelSearch)).toBe(
-      "/rider/mai?presentation=sidebar&surface=rider-desktop&os=Windows",
+    expect(withPresentationSearch("/sidekick/mai", panelSearch)).toBe(
+      "/sidekick/mai?presentation=sidebar&surface=sidekick-desktop&os=Windows",
     );
     // And a compact window is unaffected: its base is the chat routes.
     expect(withPresentationSearch("/chat/dina", "?presentation=compact")).toBe(
@@ -284,7 +284,7 @@ describe("withPresentationSearch", () => {
     expect(withPresentationSearch("/chat", "")).toBe("/chat");
     // A stray surface or environment parameter without the flag is not a
     // presentation, so nothing travels.
-    expect(withPresentationSearch("/chat", "?surface=rider-desktop&os=Windows")).toBe("/chat");
+    expect(withPresentationSearch("/chat", "?surface=sidekick-desktop&os=Windows")).toBe("/chat");
     expect(withPresentationSearch("/chat", "?presentation=full")).toBe("/chat");
   });
 });

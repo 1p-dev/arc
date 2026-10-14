@@ -1,6 +1,6 @@
 import type { EventEmitter } from "node:events";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 
 type GatewayEmitter = Pick<EventEmitter, "on" | "removeListener">;
 

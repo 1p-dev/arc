@@ -31,7 +31,7 @@ function buildAccount(): ResolvedIrcAccount {
     tls: true,
     nick: "openclaw",
     username: "openclaw",
-    realname: "OpenClaw",
+    realname: "Player One",
     password: "",
     passwordSource: "none",
     config: {} as ResolvedIrcAccount["config"],

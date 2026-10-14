@@ -25,7 +25,7 @@ process.env.VITEST = "true";
 // Scope and honesty: it wraps global fetch only, so undici/http.request users
 // bypass it; loopback stays allowed for suites that spawn their own servers;
 // relative URLs pass through (same-process helpers). A suite that must talk to
-// the outside world opts out per-process with OPENCLAW_TEST_ALLOW_NETWORK=1
+// the outside world opts out per-process with PLAYER_ONE_TEST_ALLOW_NETWORK=1
 // and says why in the test file.
 // ---------------------------------------------------------------------------
 const HERMETIC_REAL_FETCH = globalThis.fetch;
@@ -59,7 +59,7 @@ function hermeticNormalizeHost(hostname: string): string {
   return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
 }
 
-if (process.env.OPENCLAW_TEST_ALLOW_NETWORK !== "1" && typeof HERMETIC_REAL_FETCH === "function") {
+if (process.env.PLAYER_ONE_TEST_ALLOW_NETWORK !== "1" && typeof HERMETIC_REAL_FETCH === "function") {
   globalThis.fetch = function hermeticGuardedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const hostname = hermeticHostname(input);
     if (hostname && !HERMETIC_LOOPBACK_HOSTS.has(hermeticNormalizeHost(hostname))) {
@@ -67,7 +67,7 @@ if (process.env.OPENCLAW_TEST_ALLOW_NETWORK !== "1" && typeof HERMETIC_REAL_FETC
         new Error(
           `Hermetic test violation: fetch to "${hostname}" from a unit test. ` +
             "Mock the module or inject fetchFn; a real provider must never see test traffic. " +
-            "A deliberately non-hermetic suite sets OPENCLAW_TEST_ALLOW_NETWORK=1 and documents why.",
+            "A deliberately non-hermetic suite sets PLAYER_ONE_TEST_ALLOW_NETWORK=1 and documents why.",
         ),
       );
     }
@@ -76,7 +76,7 @@ if (process.env.OPENCLAW_TEST_ALLOW_NETWORK !== "1" && typeof HERMETIC_REAL_FETC
 }
 // Config validation walks plugin manifests; keep an aggressive cache in tests to avoid
 // repeated filesystem discovery across suites/workers.
-process.env.EASY_PLUGIN_MANIFEST_CACHE_MS ??= "60000";
+process.env.PLAYER_ONE_PLUGIN_MANIFEST_CACHE_MS ??= "60000";
 // Vitest vm forks can load transitive lockfile helpers many times per worker.
 // Raise listener budget to avoid noisy MaxListeners warnings and warning-stack overhead.
 const TEST_PROCESS_MAX_LISTENERS = 128;
@@ -84,7 +84,7 @@ if (process.getMaxListeners() > 0 && process.getMaxListeners() < TEST_PROCESS_MA
   process.setMaxListeners(TEST_PROCESS_MAX_LISTENERS);
 }
 
-// IMPORTANT: this setup file must not STATICALLY import runtime Easy
+// IMPORTANT: this setup file must not STATICALLY import runtime Player One
 // modules (anything under src/ with runtime exports). Setup executes before
 // each test file registers its vi.mock factories, so a static import here
 // instantiates the module's entire dependency graph UNMOCKED; call sites
@@ -95,12 +95,12 @@ if (process.getMaxListeners() > 0 && process.getMaxListeners() < TEST_PROCESS_MA
 // lazily inside hooks below, which run after the test file's mocks exist.
 import { createTopLevelChannelReplyToModeResolver } from "../src/channels/plugins/threading-helpers.js"; // type-only deps; safe
 import type { ChannelId, ChannelOutboundAdapter, ChannelPlugin } from "../src/channels/plugins/types.js";
-import type { EasyConfig } from "../src/config/config.js";
+import type { PlayerOneConfig } from "../src/config/config.js";
 import type { OutboundSendDeps } from "../src/infra/outbound/deliver.js";
 import type { PluginRegistry } from "../src/plugins/registry.js";
 import { withIsolatedTestHome } from "./test-env.js";
 
-// Set HOME/state isolation before importing any runtime Easy modules.
+// Set HOME/state isolation before importing any runtime Player One modules.
 const testEnv = withIsolatedTestHome();
 
 afterAll(() => {
@@ -138,7 +138,7 @@ async function runLazyTestResets(): Promise<void> {
   ]);
 }
 
-const REGISTRY_STATE = Symbol.for("openclaw.pluginRegistryState");
+const REGISTRY_STATE = Symbol.for("player-one.pluginRegistryState");
 
 type RegistryState = {
   registry: PluginRegistry | null;
@@ -174,7 +174,7 @@ const pickSendFn = (id: ChannelId, deps?: OutboundSendDeps) => {
   return deps?.[id] as ((...args: unknown[]) => Promise<unknown>) | undefined;
 };
 
-function resolveSlackStubReplyToMode(params: { cfg: EasyConfig; chatType?: string | null }): "off" | "first" | "all" {
+function resolveSlackStubReplyToMode(params: { cfg: PlayerOneConfig; chatType?: string | null }): "off" | "first" | "all" {
   const entry = (
     params.cfg.channels as
       | Record<
@@ -236,7 +236,7 @@ const createStubPlugin = (params: {
   deliveryMode?: ChannelOutboundAdapter["deliveryMode"];
   preferSessionLookupForAnnounceTarget?: boolean;
   resolveReplyToMode?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     chatType?: string | null;
   }) => "off" | "first" | "all";
@@ -258,7 +258,7 @@ const createStubPlugin = (params: {
       }
     : undefined,
   config: {
-    listAccountIds: (cfg: EasyConfig) => {
+    listAccountIds: (cfg: PlayerOneConfig) => {
       const channels = cfg.channels as Record<string, unknown> | undefined;
       const entry = channels?.[params.id];
       if (!entry || typeof entry !== "object") {
@@ -268,7 +268,7 @@ const createStubPlugin = (params: {
       const ids = accounts ? Object.keys(accounts).filter(Boolean) : [];
       return ids.length > 0 ? ids : ["default"];
     },
-    resolveAccount: (cfg: EasyConfig, accountId?: string | null) => {
+    resolveAccount: (cfg: PlayerOneConfig, accountId?: string | null) => {
       const channels = cfg.channels as Record<string, unknown> | undefined;
       const entry = channels?.[params.id];
       if (!entry || typeof entry !== "object") {
@@ -278,7 +278,7 @@ const createStubPlugin = (params: {
       const match = accountId ? accounts?.[accountId] : undefined;
       return (match && typeof match === "object") || typeof match === "string" ? match : entry;
     },
-    isConfigured: async (_account, cfg: EasyConfig) => {
+    isConfigured: async (_account, cfg: PlayerOneConfig) => {
       const channels = cfg.channels as Record<string, unknown> | undefined;
       return Boolean(channels?.[params.id]);
     },

@@ -1,14 +1,14 @@
 import { randomUUID } from "crypto";
 import { createTaskAddTool } from "../agents/tools/jobs/task-add.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import type { MailboxMessage, Run, WorkspaceRef } from "../orchestration/types.js";
 import { findWorkspaceRefInputProblems } from "../orchestration/types.js";
-import { getEasyBuildInfo as getBuildInfo } from "../platform/build-info.js";
-import type { EasyPluginApi } from "../plugins/types.js";
+import { getPlayerOneBuildInfo as getBuildInfo } from "../platform/build-info.js";
+import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { projectIdsForJobNotifications } from "../projects/notification-projects.js";
 import { projectMembershipSet } from "../projects/store.js";
 import { findOwningWorkspaceIdForLocalPath } from "../search/search-documents.js";
@@ -149,7 +149,7 @@ export function operatorCallerLabel(client: GatewayClient | null | undefined): s
 
 const log = getTaggedLogger("job-rpc");
 
-export function registerJobRpcs(api: EasyPluginApi): void {
+export function registerJobRpcs(api: PlayerOnePluginApi): void {
   api.registerGatewayMethod("job.ping", async ({ respond }: any) => {
     const jobs = await listJobs();
     const build = getBuildInfo();

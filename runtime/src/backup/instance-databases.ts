@@ -19,7 +19,7 @@ import { once } from "node:events";
 import { createWriteStream } from "node:fs";
 import { basename } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import { compactSqliteFile } from "../easy-db/sqlite-snapshot.js";
+import { compactSqliteFile } from "../player-one-db/sqlite-snapshot.js";
 import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { yieldTick } from "./pack-types.js";
 import { isSecretKey, isSecretReference, redactSecretValues, SECRET_SENTINEL } from "./redact.js";

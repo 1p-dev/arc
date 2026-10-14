@@ -4,7 +4,7 @@
  * A peer sends a message, the agent that runs here answers, and that answer
  * goes back down the stream the peer is already holding open. This is the whole
  * of the reply path for a message inside a task, and it is the standard A2A
- * shape rather than an Easy one: `docs/conversations.md` puts replies and
+ * shape rather than a Player One one: `docs/conversations.md` puts replies and
  * questions on responses, streaming and task updates, and a general A2A client
  * with no inbound endpoint of its own gets exactly this and nothing less.
  *
@@ -48,7 +48,7 @@ import { advanceA2aContextChain } from "../store/contexts.js";
 import { recordA2aTaskState } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import { deriveA2aSubjectId } from "../subject-id.js";
-import { writeEasyWireEnvelope } from "../wire/envelope.js";
+import { writePlayerOneWireEnvelope } from "../wire/envelope.js";
 import { logA2aRefusal } from "./refusals.js";
 import type { A2aSdk } from "./sdk-load.js";
 import { a2aSdkTaskStateName } from "./sdk-mapping.js";
@@ -364,7 +364,7 @@ export async function* streamA2aConversationReplies(params: {
       taskId: params.peerTaskId,
       role: "ROLE_AGENT",
       parts: sdkParts(parts),
-      metadata: writeEasyWireEnvelope({
+      metadata: writePlayerOneWireEnvelope({
         author: {
           kind: "agent",
           displayName: params.publishedAgentName,

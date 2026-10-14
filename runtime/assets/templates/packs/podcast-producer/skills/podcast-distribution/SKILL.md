@@ -2,7 +2,7 @@
 name: podcast-distribution
 parent: podcast-core
 description: "RSS metadata that survives validators, titles/descriptions that get tapped in-app, and China's platform-type-vs-universal-client distribution map — including the content-review trap on RSS submission."
-metadata: {"easy": {"emoji": "📡", "always": false}}
+metadata: {"player-one": {"emoji": "📡", "always": false}}
 disable-model-invocation: true
 ---
 

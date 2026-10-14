@@ -72,7 +72,7 @@ describe("sessions.messages.open", () => {
       throughSeq: 1,
       rev: "rev-one",
       resetRequired: false,
-      easySessionVersion: 4,
+      playerOneSessionVersion: 4,
     };
     const activity = {
       sessionKey: "agent:main:main",
@@ -119,7 +119,7 @@ describe("sessions.messages.open", () => {
           totalCount: 1,
           throughSeq: 1,
           rev: "rev-one",
-          easySessionVersion: 4,
+          playerOneSessionVersion: 4,
         },
       },
       undefined,

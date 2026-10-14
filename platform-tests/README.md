@@ -8,8 +8,8 @@ The platform's own test package: the unit battery, the live smoke harness, and t
 - `smoke/` -- deterministic tests that drive tool endpoints and database state through a **running runtime**, with no model in the loop. They need a runtime to point at.
 - `helpers/` -- scaffolding shared across the tree (prompt helpers, device auth, workspace setup). `evals/` imports these too.
 - `fixtures/` -- flow and connection fixture data read by the suites.
-- `easy-test/` -- the test harness package (WebSocket RPC client, agent trace collection). It is a real built package, declared as a `file:` dependency of this one and imported as `easy-test`; the probes under `scripts/probes/` and the suites under `evals/` consume it too.
-- `setup.ts`, `vitest.config.ts` -- the shared runner configuration, including the alias table that lets a suite import runtime source through `easy/plugin-sdk/*`.
+- `player-one-test/` -- the test harness package (WebSocket RPC client, agent trace collection). It is a real built package, declared as a `file:` dependency of this one and imported as `player-one-test`; the probes under `scripts/probes/` and the suites under `evals/` consume it too.
+- `setup.ts`, `vitest.config.ts` -- the shared runner configuration, including the alias table that lets a suite import runtime source through `player-one/plugin-sdk/*`.
 
 ## Running them
 

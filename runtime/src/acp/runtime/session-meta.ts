@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import {
   listSessionEntriesWithAcp,
@@ -12,7 +12,7 @@ import { mergeSessionEntry, type SessionAcpMeta, type SessionEntry } from "../..
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 
 export type AcpSessionStoreEntry = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   storePath: string;
   sessionKey: string;
   storeSessionKey: string;
@@ -21,8 +21,8 @@ export type AcpSessionStoreEntry = {
   storeReadFailed?: boolean;
 };
 
-export function resolveSessionStorePathForAcp(params: { sessionKey: string; cfg?: EasyConfig }): {
-  cfg: EasyConfig;
+export function resolveSessionStorePathForAcp(params: { sessionKey: string; cfg?: PlayerOneConfig }): {
+  cfg: PlayerOneConfig;
   storePath: string;
 } {
   const cfg = params.cfg ?? loadConfig();
@@ -33,7 +33,7 @@ export function resolveSessionStorePathForAcp(params: { sessionKey: string; cfg?
   return { cfg, storePath };
 }
 
-export function readAcpSessionEntry(params: { sessionKey: string; cfg?: EasyConfig }): AcpSessionStoreEntry | null {
+export function readAcpSessionEntry(params: { sessionKey: string; cfg?: PlayerOneConfig }): AcpSessionStoreEntry | null {
   const sessionKey = params.sessionKey.trim();
   if (!sessionKey) {
     return null;
@@ -59,7 +59,7 @@ export function readAcpSessionEntry(params: { sessionKey: string; cfg?: EasyConf
 }
 
 export async function listAcpSessionEntries(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
 }): Promise<AcpSessionStoreEntry[]> {
   const cfg = params.cfg ?? loadConfig();
@@ -91,7 +91,7 @@ export async function listAcpSessionEntries(params: {
 
 export async function upsertAcpSessionMeta(params: {
   sessionKey: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
 }): Promise<SessionEntry | null> {
   const sessionKey = params.sessionKey.trim();

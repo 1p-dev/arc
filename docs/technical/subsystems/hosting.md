@@ -15,7 +15,7 @@ Four tools put something in front of the operator, and they are not interchangea
 
 ## One route, no new ingress
 
-The runtime registers `/__files__` in `runtime/src/gateway/easy-http/routes.ts` with `auth: "plugin"` rather than `auth: "gateway"`, so the bearer token is not enforced on it. `serveFileHttpHandler` in `runtime/src/agents/tools/serve-file.ts` matches `/__files__/<token>[/<rest>]` and offers the token to `tryServeMountedSite` first; anything that is not a site mount falls through to the ephemeral store `serve_file` owns.
+The runtime registers `/__files__` in `runtime/src/gateway/player-one-http/routes.ts` with `auth: "plugin"` rather than `auth: "gateway"`, so the bearer token is not enforced on it. `serveFileHttpHandler` in `runtime/src/agents/tools/serve-file.ts` matches `/__files__/<token>[/<rest>]` and offers the token to `tryServeMountedSite` first; anything that is not a site mount falls through to the ephemeral store `serve_file` owns.
 
 Reusing that route is the design decision worth knowing. Every deployment already routes `/__files__` to the runtime, so a published site needs no ingress rule, no second listener and no DNS. The cost is that a page lives under a path prefix rather than at a domain root, which gives agents their one rule: every `href`, `src`, `import` and `fetch` must be relative, since a leading slash resolves past the mount and answers 404.
 
@@ -23,7 +23,7 @@ Serving is plain: a request without the trailing slash is redirected, a director
 
 ## What is temporary and what is permanent
 
-A mount is a row in one registry, `site-mounts.json` in the runtime state directory (`~/.easy` on a fresh install). The registry persists, so a static mount serves again after a restart.
+A mount is a row in one registry, `site-mounts.json` in the runtime state directory (`~/.1p` on a fresh install). The registry persists, so a static mount serves again after a restart.
 
 | Action | Effect |
 |---|---|
@@ -50,10 +50,10 @@ Omitting `port` registers a background service: supervised and autostarted like 
 
 Interactive wiring is on by default for a `mount`, and skipped by `interactive: false` or by a registration that captured no session key. With it on, the entry stores a second secret and the `sessionKey` of the agent that made the mount, and the route serves two paths that never touch disk:
 
-- `GET /__files__/<id>/__easy.js`: the shim, generated per mount with the post token in a module-local variable rather than on the object. It defines `window.Easy` with `message(text, data)`, `reply(text, data)` and the raw `post({ kind, text, data })`.
+- `GET /__files__/<id>/__player_one.js`: the shim, generated per mount with the post token in a module-local variable rather than on the object. It defines `window.Player One` with `message(text, data)`, `reply(text, data)` and the raw `post({ kind, text, data })`.
 - `POST /__files__/<id>/__post__`: the receiving end, and the only path on the mount that accepts POST.
 
-A post must reach a mount that has wiring, come from the same origin, carry the matching `X-Easy-Post-Token` (compared in constant time), stay under 256 KB, parse as JSON and name `kind` as `message` or `reply`. Each failure has its own status code.
+A post must reach a mount that has wiring, come from the same origin, carry the matching `X-Player-One-Post-Token` (compared in constant time), stay under 256 KB, parse as JSON and name `kind` as `message` or `reply`. Each failure has its own status code.
 
 The two kinds share a transport and differ in framing. `message` lands as a plain user turn, with any `data` appended as a fenced JSON block under a `[data from page]` line. `reply` is prefixed with a `[[e:web-page-reply mount=<id>]]` marker, so an agent can tell an answer to a question it asked from a spontaneous click.
 

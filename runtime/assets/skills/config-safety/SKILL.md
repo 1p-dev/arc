@@ -4,7 +4,7 @@ description: "MANDATORY before any write to openclaw.json, whether by agent file
 tier: deferred
 tags: [config, openclaw, schema, validation, safety, providers, models]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F6E1"
     always: false
 disable-model-invocation: true
@@ -12,11 +12,11 @@ disable-model-invocation: true
 
 # Config Safety -- mandatory schema gate
 
-Read this **before** writing to `openclaw.json`. After is too late.
+Read this **before** writing to `1p.json`. After is too late.
 
 ## What "bad write" actually does
 
-The runtime re-reads `openclaw.json` on every restart and validates it against [openclaw/src/config/zod-schema.ts](../../../openclaw/src/config/zod-schema.ts). Every schema is `.strict()`. If validation fails:
+The runtime re-reads `1p.json` on every restart and validates it against [player-one/src/config/zod-schema.ts](../../../player-one/src/config/zod-schema.ts). Every schema is `.strict()`. If validation fails:
 
 1. Runtime exits with code 1, printing `Config invalid` + the failing path.
 2. Runtime startup and readiness probes fail. The deployment remains unavailable.
@@ -27,7 +27,7 @@ This is GitHub issue [#63](https://github.com/agency-agent/agency-agent/issues/6
 
 ## The non-negotiables
 
-1. **Use the sanctioned writer.** `site_admin` (action `update_config` / `update_agent` / `batch`) validates against the schema, takes a lock, snapshots a backup, atomically rewrites, and returns the diff. It is the only writer that survives in v0.2.29+. Don't try to shell out to `easy config set` (that CLI isn't available in the container) and don't try to `write`/`edit` the file (deny rule).
+1. **Use the sanctioned writer.** `site_admin` (action `update_config` / `update_agent` / `batch`) validates against the schema, takes a lock, snapshots a backup, atomically rewrites, and returns the diff. It is the only writer that survives in v0.2.29+. Don't try to shell out to `1p config set` (that CLI isn't available in the container) and don't try to `write`/`edit` the file (deny rule).
 2. **Strict mode means unknown keys are fatal.** Every zod schema uses `.strict()`. If you add a property that isn't in the schema for that section, the runtime refuses to start. There is no "merge tolerant of extra fields" mode. The #63 case was exactly this: an `output` key on a model entry that the schema does not accept.
 3. **Enums are closed.** If a field has a fixed set of values (provider `api`, `gateway.bind`, `logging.level`, `queue.mode`, etc.) and you write a value outside the enum, the runtime refuses to start. Look up the enum in the child skill for that section before guessing.
 4. **Restart is implicit.** Most config changes apply via the reload watcher in hybrid mode -- if the change is "hot-safe" it applies in-process; otherwise the runtime restarts. Either way, expect a restart window. Tell the operator first.
@@ -36,7 +36,7 @@ This is GitHub issue [#63](https://github.com/agency-agent/agency-agent/issues/6
 
 ## How to actually write config
 
-The sanctioned general config writer is `site_admin`. It takes a per-request lock, validates against the strict schema, snapshots the live file into `config-backups/<ts>.bak.json`, atomically rewrites the target (resolving the state-dir symlink), and returns the before -> after diff. Per-agent tool policy is the exception: operators manage it in **Agents > Advanced > Tools** through `agent.tools.set`, and `site_admin` rejects agent `tools` and `tools.*` fields. **Direct file writes to `openclaw.json` are blocked** at the tool layer (since v0.2.29).
+The sanctioned general config writer is `site_admin`. It takes a per-request lock, validates against the strict schema, snapshots the live file into `config-backups/<ts>.bak.json`, atomically rewrites the target (resolving the state-dir symlink), and returns the before -> after diff. Per-agent tool policy is the exception: operators manage it in **Agents > Advanced > Tools** through `agent.tools.set`, and `site_admin` rejects agent `tools` and `tools.*` fields. **Direct file writes to `1p.json` are blocked** at the tool layer (since v0.2.29).
 
 The actual config file path is shown in the System paths block of your system prompt -- you don't need to hardcode it, and it differs between k8s tenants (`EASY_STATE_DIR/openclaw.json`) and bare-metal installs (`~/.openclaw/openclaw.json`). Use `site_admin` actions and the runtime looks the file up correctly.
 
@@ -46,7 +46,7 @@ The actual config file path is shown in the System paths block of your system pr
 | `site_admin` action `update_agent` | Editing one agent's identity, display or skills fields | Same as above, scoped to the matching `agents.list[]` entry | `agentId` + `updates` (e.g. `{name, "identity.emoji"}`). Per-agent tool policy is rejected; use Advanced > Tools. A `skills` name that exists nowhere is refused (`unresolved_skills`); take names from `skills_search`. |
 | `site_admin` action `batch` | Several updates atomically | Same | Array of `update_agent` / `update_config` operations; all-or-nothing. |
 | Runtime `config.patch` RPC | Programmatic via WS (rare from agents) | Server-side; rate-limited 3/req; `acknowledged_skills_loaded: true` required | Root merge-patch (RFC 7386). Path-less. See "raw is a root merge-patch" below. |
-| `write` / `edit` / `apply_patch` on `openclaw.json` | **Blocked.** | n/a | The file path is in `tool-deny` since v0.2.29. Attempts return an error pointing back to `site_admin`. |
+| `write` / `edit` / `apply_patch` on `1p.json` | **Blocked.** | n/a | The file path is in `tool-deny` since v0.2.29. Attempts return an error pointing back to `site_admin`. |
 
 ### Two ways direct file edits used to go wrong (background)
 
@@ -83,18 +83,18 @@ The flag is not a substitute for the rest of this skill -- dry-run, operator con
 - To change a nested key, send the full object from the root down. Set `channels.email.accounts.gmail.address`: send `{"channels":{"email":{"accounts":{"gmail":{"address":"..."}}}}}` -- **not** a bare `{"address":"..."}` with `path:"channels.email.accounts.gmail"`.
 - To delete, merge-patch treats `null` as removal: `{"channels":{"email":{"accounts":{"gmail":null}}}}` drops that account and leaves its siblings intact. This is true of `config.patch` / `config.apply` ONLY -- `site_admin update_config` ignores nulls and cannot delete (see below).
 
-`easy config set <path> <value>` is the path-addressed surface; `config.patch` / `config.apply` are root-merge surfaces. Don't confuse the two.
+`1p config set <path> <value>` is the path-addressed surface; `config.patch` / `config.apply` are root-merge surfaces. Don't confuse the two.
 
 ### What the `site_admin` writer does for you (#73)
 
 `site_admin` (update_agent / update_config / batch) is the sanctioned agent writer. It delegates persistence to Player One's shared config transaction, which also owns boot-time recovery and migrations. The transaction:
 
 - **validates** the candidate against the schema first -- on failure the live file is untouched;
-- takes a **date-stamped backup** of the current file into `config-backups/` next to `openclaw.json` (a ring of the last ~30) before overwriting;
+- takes a **date-stamped backup** of the current file into `config-backups/` next to `1p.json` (a ring of the last ~30) before overwriting;
 - writes **atomically** (temp file + rename) under a **cross-process lock**, so a crash or a race can never leave a half-written or trailing-garbage file that crash-loops the gateway at boot;
 - returns the **diff** (the changed key-paths plus a size-drop alert) in its result -- there is no separate diff tool. If the result shows `suspiciousShrink` or a `<root>` change you didn't intend, stop and inspect the backup before restarting.
 
-Because this writer exists, direct `Write`/`Edit` -- and the workspace file tools (`workspace_write_file` / `workspace_edit_file`) -- are **blocked** on `openclaw.json` at the tool layer. Don't try to route around the block; use `site_admin`.
+Because this writer exists, direct `Write`/`Edit` -- and the workspace file tools (`workspace_write_file` / `workspace_edit_file`) -- are **blocked** on `1p.json` at the tool layer. Don't try to route around the block; use `site_admin`.
 
 ### Deleting a config key -- which writer can, and at what depth
 
@@ -130,7 +130,7 @@ If the operator hasn't already confirmed this specific change in this conversati
 2. State the restart impact ("the runtime will restart and reconnect").
 3. State the failure mode ("if this is wrong, the runtime won't start and recovery needs shell on the host").
 4. Get explicit `yes` with a `confirm` card -- not a casual "ok?".
-5. **Only then** call `config.patch` / `easy config set` / file-edit.
+5. **Only then** call `config.patch` / `1p config set` / file-edit.
 
 Routing rule from [nano-config-safety](../nano-config-safety/SKILL.md): if the operator is not technically advanced or hasn't been directed to make this change by an admin, **do not write**. Refer them to their admin.
 
@@ -179,33 +179,33 @@ The full per-section gotcha list lives in each child skill.
 ## After a write
 
 1. If you used `config.patch` RPC -- the runtime already validated and applied. Done.
-2. If you used `easy config set` -- the CLI already validated. Done.
-3. If you direct-edited the file -- run `easy config validate --json` IMMEDIATELY. If `ok` is false, revert your edit before any restart.
+2. If you used `1p config set` -- the CLI already validated. Done.
+3. If you direct-edited the file -- run `1p config validate --json` IMMEDIATELY. If `ok` is false, revert your edit before any restart.
 4. State to the operator: "Wrote `<path>`. Runtime is restarting -- if your UI shows reconnecting for more than ~60s, ping me to roll back."
 
 ## Source of truth
 
 If this skill or its children disagree with the actual schema, the schema wins. Authoritative sources, in order of preference:
 
-- [openclaw/src/config/zod-schema.ts](../../../openclaw/src/config/zod-schema.ts) -- root schema + sections that don't have their own file
-- [openclaw/src/config/zod-schema.core.ts](../../../openclaw/src/config/zod-schema.core.ts) -- models, secrets, SecretRef, queue/typing/reply enums, TTS, human delay, broadcast, media understanding, links
-- [openclaw/src/config/zod-schema.agents.ts](../../../openclaw/src/config/zod-schema.agents.ts) -- agents, audio, bindings, broadcast
-- [openclaw/src/config/zod-schema.providers.ts](../../../openclaw/src/config/zod-schema.providers.ts) -- channels
-- [openclaw/src/config/zod-schema.session.ts](../../../openclaw/src/config/zod-schema.session.ts) -- session, commands, messages, session.sendPolicy
-- [openclaw/src/config/zod-schema.hooks.ts](../../../openclaw/src/config/zod-schema.hooks.ts) -- hooks, gmail hooks, internal hooks
-- [openclaw/src/config/zod-schema.approvals.ts](../../../openclaw/src/config/zod-schema.approvals.ts) -- approvals
-- [openclaw/src/config/zod-schema.agent-runtime.ts](../../../openclaw/src/config/zod-schema.agent-runtime.ts) -- tools, agent runtime, heartbeat
-- [openclaw/src/config/types.openclaw.ts](../../../openclaw/src/config/types.openclaw.ts) -- root TypeScript type with the 35 top-level sections
-- [openclaw/src/config/schema.help.ts](../../../openclaw/src/config/schema.help.ts) -- per-field human-readable help (1639 entries)
+- [player-one/src/config/zod-schema.ts](../../../player-one/src/config/zod-schema.ts) -- root schema + sections that don't have their own file
+- [player-one/src/config/zod-schema.core.ts](../../../player-one/src/config/zod-schema.core.ts) -- models, secrets, SecretRef, queue/typing/reply enums, TTS, human delay, broadcast, media understanding, links
+- [player-one/src/config/zod-schema.agents.ts](../../../player-one/src/config/zod-schema.agents.ts) -- agents, audio, bindings, broadcast
+- [player-one/src/config/zod-schema.providers.ts](../../../player-one/src/config/zod-schema.providers.ts) -- channels
+- [player-one/src/config/zod-schema.session.ts](../../../player-one/src/config/zod-schema.session.ts) -- session, commands, messages, session.sendPolicy
+- [player-one/src/config/zod-schema.hooks.ts](../../../player-one/src/config/zod-schema.hooks.ts) -- hooks, gmail hooks, internal hooks
+- [player-one/src/config/zod-schema.approvals.ts](../../../player-one/src/config/zod-schema.approvals.ts) -- approvals
+- [player-one/src/config/zod-schema.agent-runtime.ts](../../../player-one/src/config/zod-schema.agent-runtime.ts) -- tools, agent runtime, heartbeat
+- [player-one/src/config/types.player-one.ts](../../../player-one/src/config/types.player-one.ts) -- root TypeScript type with the 35 top-level sections
+- [player-one/src/config/schema.help.ts](../../../player-one/src/config/schema.help.ts) -- per-field human-readable help (1639 entries)
 - [openclaw/docs/cli/config.md](../../../openclaw/docs/cli/config.md) -- full CLI reference for `easy config get/set/unset/validate`
-- [openclaw/docs/gateway/configuration.md](../../../openclaw/docs/gateway/configuration.md) -- hot reload and `config.patch`/`config.apply` RPC docs
+- [player-one/docs/gateway/configuration.md](../../../player-one/docs/gateway/configuration.md) -- hot reload and `config.patch`/`config.apply` RPC docs
 
 ## Recovery -- if it's already broken
 
 If the runtime is in CrashLoopBackOff because of a bad config write you just made:
 
 1. You probably cannot fix it through Player One -- Player One is no longer running.
-2. Tell the operator: "The write failed validation and the runtime won't start. Recovery needs shell access to the box: `ssh <host>` then edit `openclaw.json` and revert your last edit, then restart the runtime."
+2. Tell the operator: "The write failed validation and the runtime won't start. Recovery needs shell access to the box: `ssh <host>` then edit `1p.json` and revert your last edit, then restart the runtime."
 3. For k8s tenants: see the `k8s-tenant-fixes` skill's "fix-pod" PVC mount procedure.
 4. After recovery, identify what went wrong -- the runtime logs print the failing path verbatim.
 
@@ -215,11 +215,11 @@ Do not retry the write. Find what the schema rejected first.
 
 If the boot log shows `SyntaxError: Unexpected non-whitespace character after JSON at position <N>`, the file's first N bytes are valid and there's residue past the close. **Current Player One boot recovery handles this under the shared config lock** -- it validates the repair candidate, atomically rewrites the root, and archives the corrupt original under `config-backups/<ts>.bak.json` before migrations or plugin discovery run. For older images or to recover manually, from a container that has a read-write mount of the state dir:
 
-1. Copy the broken file aside: `cp -a openclaw.json openclaw.json.corrupt.<ts>`. Never delete it -- you may need it.
-2. Find the last root-closing brace at column 0: `grep -n '^}' openclaw.json | head -1`. Take that line number L.
-3. `head -n L openclaw.json | node -e 'let d=""; process.stdin.on("data",c=>d+=c); process.stdin.on("end",()=>JSON.parse(d))'` -- if it parses without throwing, the head-L truncation is the recovery candidate.
-4. `head -n L openclaw.json > openclaw.json.fix && mv openclaw.json.fix openclaw.json`. Fix ownership (`chown 1000:1000`) and mode (`chmod 600`).
-5. Restart the agency-agent container (delete the pod for k8s). The runtime will boot and re-run any in-flight migrations.
+1. Copy the broken file aside: `cp -a 1p.json 1p.json.corrupt.<ts>`. Never delete it -- you may need it.
+2. Find the last root-closing brace at column 0: `grep -n '^}' 1p.json | head -1`. Take that line number L.
+3. `head -n L 1p.json | node -e 'let d=""; process.stdin.on("data",c=>d+=c); process.stdin.on("end",()=>JSON.parse(d))'` -- if it parses without throwing, the head-L truncation is the recovery candidate.
+4. `head -n L 1p.json > 1p.json.fix && mv 1p.json.fix 1p.json`. Fix ownership (`chown 1000:1000`) and mode (`chmod 600`).
+5. Restart the player-one container (delete the pod for k8s). The runtime will boot and re-run any in-flight migrations.
 
 The recovered file is the last consistent snapshot before the bad partial write. Any keys that existed *only* in the post-corruption tail are now gone -- if the operator was mid-edit, they may need to redo it.
 

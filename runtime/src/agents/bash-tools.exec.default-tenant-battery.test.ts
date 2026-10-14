@@ -43,7 +43,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearConfigCache } from "../config/config.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 const harness = vi.hoisted(() => ({
   callGatewayTool: vi.fn(
@@ -111,7 +111,7 @@ vi.mock("../vault/agent-exec-use.js", async (importOriginal) => {
 const TENANT_CONFIG = {
   agents: { list: [{ id: "main", default: true }] },
   tools: { elevated: { enabled: true, allowFrom: { webchat: ["*"] } } },
-} as unknown as EasyConfig;
+} as unknown as PlayerOneConfig;
 
 const DASHBOARD_SESSION_KEY = "agent:main:dashboard:27d393f1-1874-414d-b894-9d999809077f";
 
@@ -240,16 +240,16 @@ describe("the default tenant configuration, on the exec routes it actually has",
     vi.resetModules();
     previousHome = process.env.HOME;
     previousUserProfile = process.env.USERPROFILE;
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-battery-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-battery-"));
     process.env.HOME = tempDir;
     process.env.USERPROFILE = tempDir;
     workspaceDir = path.join(tempDir, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });
     // The empty allowlist, written out so the premise is on the page: every one
     // of these commands is an allowlist miss.
-    await fs.mkdir(path.join(tempDir, ".openclaw"), { recursive: true });
+    await fs.mkdir(path.join(tempDir, ".1p"), { recursive: true });
     await fs.writeFile(
-      path.join(tempDir, ".openclaw", "exec-approvals.json"),
+      path.join(tempDir, ".1p", "exec-approvals.json"),
       JSON.stringify({ agents: { main: { allowlist: [] } } }, null, 2),
     );
 

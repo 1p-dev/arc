@@ -16,9 +16,9 @@ const readAllowFromStoreMock = vi.fn().mockResolvedValue([]);
 const upsertPairingRequestMock = vi.fn().mockResolvedValue({ code: "PAIRCODE", created: true });
 const saveMediaBufferSpy = vi.fn();
 
-vi.mock("easy/plugin-sdk/config-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/config-runtime")>(
-    "easy/plugin-sdk/config-runtime",
+vi.mock("player-one/plugin-sdk/config-runtime", async () => {
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/config-runtime")>(
+    "player-one/plugin-sdk/config-runtime",
   );
   return {
     ...actual,
@@ -47,8 +47,8 @@ vi.mock("../../../src/pairing/pairing-store.js", () => {
   };
 });
 
-vi.mock("easy/plugin-sdk/media-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/media-runtime")>("easy/plugin-sdk/media-runtime");
+vi.mock("player-one/plugin-sdk/media-runtime", async () => {
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/media-runtime")>("player-one/plugin-sdk/media-runtime");
   return {
     ...actual,
     saveMediaBuffer: vi.fn(async (...args: Parameters<typeof actual.saveMediaBuffer>) => {
@@ -58,7 +58,7 @@ vi.mock("easy/plugin-sdk/media-runtime", async () => {
   };
 });
 
-const HOME = path.join(os.tmpdir(), `openclaw-inbound-media-${crypto.randomUUID()}`);
+const HOME = path.join(os.tmpdir(), `player-one-inbound-media-${crypto.randomUUID()}`);
 process.env.HOME = HOME;
 
 vi.mock("@whiskeysockets/baileys", async (importOriginal) => {

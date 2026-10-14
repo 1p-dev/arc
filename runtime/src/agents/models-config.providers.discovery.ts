@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
@@ -26,7 +26,7 @@ export {
 
 export { resolveOllamaApiBase } from "./ollama-models.js";
 
-type ModelsConfig = NonNullable<EasyConfig["models"]>;
+type ModelsConfig = NonNullable<PlayerOneConfig["models"]>;
 type ProviderConfig = NonNullable<ModelsConfig["providers"]>[string];
 
 const log = createSubsystemLogger("agents/model-providers");

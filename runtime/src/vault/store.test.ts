@@ -19,7 +19,7 @@ describe("vault store", () => {
   const stores: VaultStore[] = [];
 
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-vault-"));
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-vault-"));
     dbPath = path.join(root, "vault.db");
   });
 

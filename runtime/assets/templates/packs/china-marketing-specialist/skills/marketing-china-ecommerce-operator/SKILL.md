@@ -2,7 +2,7 @@
 name: marketing-china-ecommerce-operator
 parent: china-core
 description: "Marketplace ops on Tmall/Taobao/JD/PDD — the ranking currency is UV价值/坑产 not raw clicks, paid traffic exists to ignite the free feed, and the festival is decided in the warm-up weeks before the date."
-metadata: {"easy": {"emoji": "🛒", "always": false}}
+metadata: {"player-one": {"emoji": "🛒", "always": false}}
 disable-model-invocation: true
 ---
 

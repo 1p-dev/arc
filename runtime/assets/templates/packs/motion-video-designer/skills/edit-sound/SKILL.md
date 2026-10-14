@@ -2,7 +2,7 @@
 name: edit-sound
 parent: edit-core
 description: "The audio spec layer: brief music to the energy curve, anchor on dialogue, duck/spot to picture, clear the licence, and deliver to dialog-gated loudness per platform."
-metadata: {"easy": {"emoji": "🎵", "always": false}}
+metadata: {"player-one": {"emoji": "🎵", "always": false}}
 disable-model-invocation: true
 ---
 

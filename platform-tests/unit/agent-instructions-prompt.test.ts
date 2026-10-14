@@ -28,13 +28,13 @@ const state = vi.hoisted(() => ({
 
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/canon/paths.js")>()),
-  resolveEasyConfigPath: () => nodePath.join(state.stateDir, "openclaw.json"),
-  resolveEasyStateDir: () => state.stateDir,
-  resolveEasyWorkspacesDir: () => state.workspacesDir,
-  easyConfigHomePath: (...parts: string[]) => nodePath.join(state.stateDir, "config-home", ...parts),
+  resolvePlayerOneConfigPath: () => nodePath.join(state.stateDir, "1p.json"),
+  resolvePlayerOneStateDir: () => state.stateDir,
+  resolvePlayerOneWorkspacesDir: () => state.workspacesDir,
+  playerOneConfigHomePath: (...parts: string[]) => nodePath.join(state.stateDir, "config-home", ...parts),
 }));
 
-// `easy/plugin-sdk/projects` was one seam over two runtime modules, and the
+// `player-one/plugin-sdk/projects` was one seam over two runtime modules, and the
 // moved instruction-files imports both DIRECTLY -- so this double had to split
 // or it would have been inert. This suite names instruction-files only in prose,
 // never in an import, which is why a consumer census does not find it.
@@ -56,7 +56,7 @@ vi.mock("../../runtime/src/instructions/store.js", async (importOriginal) => ({
 vi.mock("../../runtime/src/projects/store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getSessionProjectId: (sessionKey: string) => {
-    if (state.projectLookupThrows) throw new Error("easy_db_unavailable");
+    if (state.projectLookupThrows) throw new Error("player_one_db_unavailable");
     return state.sessionProjects.get(sessionKey) ?? "default";
   },
   getProject: (projectId: string) =>
@@ -66,7 +66,7 @@ vi.mock("../../runtime/src/projects/store.js", async (importOriginal) => ({
 }));
 
 vi.mock("../../runtime/src/agents/prompt-config/config.js", async (importOriginal) => ({
-  // Spread the real module: the `easy/plugin-sdk/easy-prompt-config` seam
+  // Spread the real module: the `player-one/plugin-sdk/player-one-prompt-config` seam
   // re-exports thirty-odd names from here, so a bare-object factory blanks
   // the seam for every other importer and the module fails to evaluate.
   ...(await importOriginal<typeof import("../../runtime/src/agents/prompt-config/config.js")>()),
@@ -137,7 +137,7 @@ vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   hasDynamicSurface: () => false,
   recordSurfaceChange: vi.fn(),
   buildSurfaceContext: () => "",
-  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
+  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "sidekick", "forge"]),
 }));
 vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/voice/conversation-modes.js")>()),
@@ -173,7 +173,7 @@ vi.mock("../../runtime/src/update-gate/gate.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/update-gate/gate.js")>()), buildMainUpdateDirective: async () => "" }));
 vi.mock("../../runtime/src/platform/build-info.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/platform/build-info.js")>()),
-  getEasyBuildInfo: () => ({ version: "test", commit: "dev", builtAt: "unknown" }),
+  getPlayerOneBuildInfo: () => ({ version: "test", commit: "dev", builtAt: "unknown" }),
 }));
 vi.mock("../../runtime/src/platform/component-versions.js", () => ({
   buildComponentVersionsSection: () => "",
@@ -318,12 +318,12 @@ beforeEach(() => {
   state.basePromptMode = "custom";
   state.agentsFileEnabled = true;
   // The prompt file cache lives on globalThis and outlives a test file.
-  delete (globalThis as Record<string, unknown>).__easyPromptFileCache;
+  delete (globalThis as Record<string, unknown>).__playerOnePromptFileCache;
 });
 
 afterEach(() => {
   fs.rmSync(fixtureRoot, { recursive: true, force: true });
-  delete (globalThis as Record<string, unknown>).__easyPromptFileCache;
+  delete (globalThis as Record<string, unknown>).__playerOnePromptFileCache;
 });
 
 describe("instruction hierarchy ordering and headings", () => {
@@ -342,7 +342,7 @@ describe("instruction hierarchy ordering and headings", () => {
     expect(projectAt).toBeGreaterThan(siteAt);
     expect(agentAt).toBeGreaterThan(projectAt);
 
-    expect(prompt).toContain("Applies to every agent on this Easy site.");
+    expect(prompt).toContain("Applies to every agent on this Player One site.");
     expect(prompt).toContain('Applies to every agent and chat in the project "Alpha".');
     expect(prompt).toContain("Applies to you alone.");
     expect(prompt).toContain("Site rule: answer in British English.");

@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, vi } from "vitest";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
 import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { MockFn } from "../test-utils/vitest-mock-fn.js";
 import { resolveImplicitProviders } from "./models-config.providers.js";
 
@@ -18,7 +18,7 @@ import { resolveImplicitProviders } from "./models-config.providers.js";
  * `provider-resolution-timing.probe.test.ts` owns the reason it costs that
  * much: resolving one provider loads that plugin's whole import graph, 8,618
  * modules, and that is a guarded fact rather than a defect. Four plugins carry
- * almost all of it -- anthropic 22.9s, device-pair 16.0s, easy-models 14.6s,
+ * almost all of it -- anthropic 22.9s, device-pair 16.0s, player-one-models 14.6s,
  * amazon-bedrock 9.2s of a 71.3s total across all eighty.
  *
  * So this is not a timeout that a healthy machine should ever reach: it is a
@@ -84,7 +84,7 @@ beforeAll(async () => {
 }, PLUGIN_GRAPH_WARMUP_BUDGET_MS);
 
 export async function withModelsTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
-  return withTempHomeBase(fn, { prefix: "easy-models-" });
+  return withTempHomeBase(fn, { prefix: "player-one-models-" });
 }
 
 export function installModelsConfigTestHooks(opts?: { restoreFetch?: boolean }) {
@@ -172,7 +172,7 @@ export const MODELS_CONFIG_IMPLICIT_ENV_VARS = [
   "MOONSHOT_API_KEY",
   "NVIDIA_API_KEY",
   "OLLAMA_API_KEY",
-  "EASY_AGENT_DIR",
+  "PLAYER_ONE_AGENT_DIR",
   "OPENAI_API_KEY",
   "OPENROUTER_API_KEY",
   "PI_CODING_AGENT_DIR",
@@ -229,7 +229,7 @@ export async function resolveImplicitProvidersForTest(params: Parameters<typeof 
   });
 }
 
-export const CUSTOM_PROXY_MODELS_CONFIG: EasyConfig = {
+export const CUSTOM_PROXY_MODELS_CONFIG: PlayerOneConfig = {
   models: {
     providers: {
       "custom-proxy": {

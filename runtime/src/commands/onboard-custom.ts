@@ -1,7 +1,7 @@
 import { CONTEXT_WINDOW_HARD_MIN_TOKENS } from "../agents/context-window-guard.js";
 import { buildModelAliasIndex, modelKey } from "../agents/model-selection.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "../agents/ollama-defaults.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.models.js";
 import { isSecretRef, type SecretInput } from "../config/types.secrets.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -97,14 +97,14 @@ function hasSameHost(a: string, b: string): boolean {
 export type CustomApiCompatibility = "openai" | "anthropic";
 type CustomApiCompatibilityChoice = CustomApiCompatibility | "unknown";
 export type CustomApiResult = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   providerId?: string;
   modelId?: string;
   providerIdRenamedFrom?: string;
 };
 
 export type ApplyCustomApiConfigParams = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   baseUrl: string;
   modelId: string;
   compatibility: CustomApiCompatibility;
@@ -148,7 +148,7 @@ export class CustomApiError extends Error {
 }
 
 export type ResolveCustomProviderIdParams = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   baseUrl: string;
   providerId?: string;
 };
@@ -223,7 +223,7 @@ function resolveUniqueEndpointId(params: {
   return { providerId: candidate, renamed: true };
 }
 
-function resolveAliasError(params: { raw: string; cfg: EasyConfig; modelRef: string }): string | undefined {
+function resolveAliasError(params: { raw: string; cfg: PlayerOneConfig; modelRef: string }): string | undefined {
   const trimmed = params.raw.trim();
   if (!trimmed) {
     return undefined;
@@ -408,7 +408,7 @@ async function requestAnthropicVerification(params: {
 
 async function promptBaseUrlAndKey(params: {
   prompter: WizardPrompter;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   secretInputMode?: SecretInputMode;
   initialBaseUrl?: string;
 }): Promise<{ baseUrl: string; apiKey?: SecretInput; resolvedApiKey: string }> {
@@ -473,7 +473,7 @@ async function promptCustomApiModelId(prompter: WizardPrompter): Promise<string>
 
 async function applyCustomApiRetryChoice(params: {
   prompter: WizardPrompter;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   secretInputMode?: SecretInputMode;
   retryChoice: CustomApiRetryChoice;
   current: { baseUrl: string; apiKey?: SecretInput; resolvedApiKey: string; modelId: string };
@@ -649,7 +649,7 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
   const providerApi = isAzureOpenAi ? ("openai-responses" as const) : resolveProviderApi(params.compatibility);
   const azureHeaders = isAzure && normalizedApiKey ? { "api-key": normalizedApiKey } : undefined;
 
-  let config: EasyConfig = {
+  let config: PlayerOneConfig = {
     ...params.config,
     models: {
       ...params.config.models,
@@ -726,7 +726,7 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
 export async function promptCustomApiConfig(params: {
   prompter: WizardPrompter;
   runtime: RuntimeEnv;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   secretInputMode?: SecretInputMode;
 }): Promise<CustomApiResult> {
   const { prompter, runtime, config } = params;

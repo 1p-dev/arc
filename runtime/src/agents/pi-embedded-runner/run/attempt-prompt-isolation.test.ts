@@ -165,7 +165,7 @@ describe("Engram attempt prompt isolation", () => {
     expect(replyTime.subscribe).toHaveBeenCalledOnce();
     replyTime.subscribe.mock.calls[0]?.[0]({ type: "agent_start" });
     expect(replyTime.agent.steeringQueue.drain()).toEqual([
-      expect.objectContaining({ customType: "openclaw.reply_time_context", display: false }),
+      expect.objectContaining({ customType: "player-one.reply_time_context", display: false }),
     ]);
     remove?.();
     expect(replyTime.agent.steeringQueue.drain).toBe(replyTime.steeringDrain);
@@ -182,7 +182,7 @@ describe("Engram attempt prompt isolation", () => {
     ).resolves.toBe(true);
     expect(sendCustomMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        customType: "openclaw.inbound_context",
+        customType: "player-one.inbound_context",
         content: "ordinary inbound context",
         display: false,
       }),
@@ -213,15 +213,15 @@ describe("the attempt's reply times and the operator's zone", () => {
   });
 });
 
-describe("the transcript entries a prompt build asks for (the Easy Rider lines, #810)", () => {
-  const LINE = "[Easy Rider on Frank's PC: Full access, PowerShell 7]";
+describe("the transcript entries a prompt build asks for (the Sidekick lines, #810)", () => {
+  const LINE = "[Sidekick on Frank's PC: Full access, PowerShell 7]";
   const ENTRY = {
-    type: "rider-mode-changed" as const,
+    type: "sidekick-mode-changed" as const,
     text: LINE,
-    rollupKey: "rider-mode:n-pc",
+    rollupKey: "sidekick-mode:n-pc",
     modelContextLimit: 1,
     data: { nodeId: "n-pc", computer: "Frank's PC", mode: "full-access", line: LINE },
-    idempotencyKey: "rider-line:n-pc:up:abc123def456",
+    idempotencyKey: "sidekick-line:n-pc:up:abc123def456",
   };
 
   function liveSession() {
@@ -263,13 +263,13 @@ describe("the transcript entries a prompt build asks for (the Easy Rider lines, 
     expect(messages[1]).toMatchObject({
       role: "user",
       provenance: { kind: "internal_system" },
-      openclawSystem: {
-        type: "rider-mode-changed",
-        rollupKey: "rider-mode:n-pc",
+      playerOneSystem: {
+        type: "sidekick-mode-changed",
+        rollupKey: "sidekick-mode:n-pc",
         modelContextLimit: 1,
         data: { nodeId: "n-pc", line: LINE },
       },
-      idempotencyKey: "run-1:rider-line:n-pc:up:abc123def456",
+      idempotencyKey: "run-1:sidekick-line:n-pc:up:abc123def456",
     });
     // One transcript, one parent chain: the write did not fork it.
     expect(live.sessionManager.getBranch().map((entry) => entry.type)).toEqual(["message", "message", "message"]);
@@ -280,7 +280,7 @@ describe("the transcript entries a prompt build asks for (the Easy Rider lines, 
 
     persist(live);
 
-    expect(live.agent.state.messages.at(-1)).toMatchObject({ openclawSystem: { type: "rider-mode-changed" } });
+    expect(live.agent.state.messages.at(-1)).toMatchObject({ playerOneSystem: { type: "sidekick-mode-changed" } });
   });
 
   it("writes an entry once when an attempt of the same run is retried", () => {
@@ -289,10 +289,10 @@ describe("the transcript entries a prompt build asks for (the Easy Rider lines, 
     persist(live);
     persist(live);
 
-    const riderEntries = live.sessionManager
+    const sidekickEntries = live.sessionManager
       .buildSessionContext()
-      .messages.filter((message) => (message as { openclawSystem?: unknown }).openclawSystem);
-    expect(riderEntries).toHaveLength(1);
+      .messages.filter((message) => (message as { playerOneSystem?: unknown }).playerOneSystem);
+    expect(sidekickEntries).toHaveLength(1);
   });
 
   it("writes nothing for a resumed turn, whose first attempt wrote them, or for Engram", () => {
@@ -307,23 +307,23 @@ describe("the transcript entries a prompt build asks for (the Easy Rider lines, 
 });
 
 describe("the history a turn's model reads, when that turn may not reach the operator's devices (#810 follow-up)", () => {
-  const riderLine = {
+  const sidekickLine = {
     role: "user",
-    content: "[system] [Easy Rider on Frank's PC: Full access]",
-    openclawSystem: { type: "rider-mode-changed", severity: "info", forwardToModel: true, data: { nodeId: "n-pc" } },
+    content: "[system] [Sidekick on Frank's PC: Full access]",
+    playerOneSystem: { type: "sidekick-mode-changed", severity: "info", forwardToModel: true, data: { nodeId: "n-pc" } },
   };
   const ownerMessage = { role: "user", content: "run the build on my PC" };
   const reply = { role: "assistant", content: [{ type: "text", text: "done" }] };
 
-  it("takes the Rider entries an owner's turn wrote out of a stranger's turn, before they become model text", () => {
+  it("takes the Sidekick entries an owner's turn wrote out of a stranger's turn, before they become model text", () => {
     // After the sanitiser they are plain `[System message]` text with no type
     // left to recognise, so this has to happen on the transcript's own copy.
-    const history = [ownerMessage, riderLine, reply];
+    const history = [ownerMessage, sidekickLine, reply];
 
-    expect(resolveAttemptHistoryForTurn({ messages: history, riderEntriesHidden: true })).toEqual([
+    expect(resolveAttemptHistoryForTurn({ messages: history, sidekickEntriesHidden: true })).toEqual([
       ownerMessage,
       reply,
     ]);
-    expect(resolveAttemptHistoryForTurn({ messages: history, riderEntriesHidden: false })).toBe(history);
+    expect(resolveAttemptHistoryForTurn({ messages: history, sidekickEntriesHidden: false })).toBe(history);
   });
 });

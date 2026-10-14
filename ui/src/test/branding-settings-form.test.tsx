@@ -14,7 +14,7 @@ vi.mock("@/components/AvatarCropDialog", () => ({
 vi.mock("@/contexts/SiteSettingsContext", () => ({
   useSiteSettings: () => ({
     settings: {
-      siteName: "Easy",
+      siteName: "Player One",
       siteDescription: "AI agent orchestration platform",
       hasSiteLogo: true,
       hasSiteIcon: false,
@@ -95,7 +95,7 @@ describe("BrandingSettingsForm image handling", () => {
     expect(screen.getByRole("heading", { name: "Identity" })).toBeInTheDocument();
     expect(screen.getByLabelText("Display logo image file")).toBeInTheDocument();
     expect(screen.getByLabelText("App icon image file")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Easy")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Player One")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("AI agent orchestration platform")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Save branding/ }));
@@ -104,7 +104,7 @@ describe("BrandingSettingsForm image handling", () => {
     for (const key of ["topbarColor", "accentColor", "topbarIconColor"]) {
       expect(patch).not.toHaveProperty(key);
     }
-    expect(patch).toMatchObject({ siteName: "Easy", siteDescription: "AI agent orchestration platform" });
+    expect(patch).toMatchObject({ siteName: "Player One", siteDescription: "AI agent orchestration platform" });
   });
 
   it("has no topbar logo control, and Save sends no topbarLogoDataUrl (retired on 2026-10-13, B69)", async () => {

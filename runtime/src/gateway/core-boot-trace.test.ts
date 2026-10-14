@@ -1,24 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// The tracer reads EASY_BOOT_MARKS once at module load, so each case imports
+// The tracer reads PLAYER_ONE_BOOT_MARKS once at module load, so each case imports
 // a fresh copy of the module under the environment it wants to test.
 async function loadTracer(env: string | undefined) {
   vi.resetModules();
   if (env === undefined) {
-    delete process.env.EASY_BOOT_MARKS;
+    delete process.env.PLAYER_ONE_BOOT_MARKS;
   } else {
-    process.env.EASY_BOOT_MARKS = env;
+    process.env.PLAYER_ONE_BOOT_MARKS = env;
   }
   return await import("./core-boot-trace.js");
 }
 
 describe("core boot marks", () => {
-  const saved = process.env.EASY_BOOT_MARKS;
+  const saved = process.env.PLAYER_ONE_BOOT_MARKS;
   afterEach(() => {
     if (saved === undefined) {
-      delete process.env.EASY_BOOT_MARKS;
+      delete process.env.PLAYER_ONE_BOOT_MARKS;
     } else {
-      process.env.EASY_BOOT_MARKS = saved;
+      process.env.PLAYER_ONE_BOOT_MARKS = saved;
     }
     vi.restoreAllMocks();
   });
@@ -39,7 +39,7 @@ describe("core boot marks", () => {
     expect(coreBootMarks().map((mark) => mark.phase)).toContain("recorded-without-the-switch");
   });
 
-  it("prints the mark with its delta when EASY_BOOT_MARKS is on", async () => {
+  it("prints the mark with its delta when PLAYER_ONE_BOOT_MARKS is on", async () => {
     const { coreBootMark, isCoreBootTraceEnabled } = await loadTracer("1");
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     coreBootMark("config-loaded");
@@ -56,8 +56,8 @@ describe("core boot marks", () => {
     const { coreBootMark, printCoreBootWindow } = await loadTracer(undefined);
     // A process of its own: no marks and no windows printed yet.
     const store = globalThis as Record<PropertyKey, unknown>;
-    delete store[Symbol.for("easy.infra.core-boot-marks")];
-    delete store[Symbol.for("easy.infra.core-boot-marks.windows-printed")];
+    delete store[Symbol.for("player-one.infra.core-boot-marks")];
+    delete store[Symbol.for("player-one.infra.core-boot-marks.windows-printed")];
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     coreBootMark("window-test-subcli");
     coreBootMark("cli-entry");

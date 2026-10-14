@@ -12,11 +12,11 @@ const coreAuth = vi.hoisted(() => ({
 }));
 const cliProjection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }));
 
-vi.mock("easy/plugin-sdk/provider-auth", () => coreAuth);
-vi.mock("easy/plugin-sdk/claude-cli", () => cliProjection);
+vi.mock("player-one/plugin-sdk/provider-auth", () => coreAuth);
+vi.mock("player-one/plugin-sdk/claude-cli", () => cliProjection);
 vi.mock("../../runtime/src/canon/paths.js", () => ({
   getCanonicalAuthDir: () => paths.canonicalDir,
-  getConfigPath: () => `${paths.stateDir}/openclaw.json`,
+  getConfigPath: () => `${paths.stateDir}/1p.json`,
   getStateDir: () => paths.stateDir,
   statePath: (...parts: string[]) => [paths.stateDir, ...parts].join("/"),
 }));
@@ -41,9 +41,9 @@ vi.mock("../../runtime/src/config/legacy-config-copy.js", () => ({
 // them the seam doubles are inert and the real writers run against the fixture.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyStateDir: () => paths.stateDir,
-  resolveEasyConfigPath: () => `${paths.stateDir}/openclaw.json`,
-  resolveEasyCanonicalAuthDir: () => paths.canonicalDir,
+  resolvePlayerOneStateDir: () => paths.stateDir,
+  resolvePlayerOneConfigPath: () => `${paths.stateDir}/1p.json`,
+  resolvePlayerOneCanonicalAuthDir: () => paths.canonicalDir,
 }));
 vi.mock("../../runtime/src/agents/claude-cli-provision.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

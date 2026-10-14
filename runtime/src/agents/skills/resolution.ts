@@ -37,7 +37,7 @@
 
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { easyConfigHomePath, resolveEasyCustomSkillsDir, resolveEasyManagedSkillsDir } from "../../canon/paths.js";
+import { playerOneConfigHomePath, resolvePlayerOneCustomSkillsDir, resolvePlayerOneManagedSkillsDir } from "../../canon/paths.js";
 import {
   listProjectSkills,
   readProjectSkillFile,
@@ -176,11 +176,11 @@ async function resolveWorkspaceSkillBody(
 function sharedSkillLegs(skillName: string, agentRole: string | undefined): Array<{ dir: string; source: string }> {
   return [
     ...(agentRole
-      ? [{ dir: easyConfigHomePath(`skills-${agentRole}`, skillName), source: `global/${agentRole}` }]
+      ? [{ dir: playerOneConfigHomePath(`skills-${agentRole}`, skillName), source: `global/${agentRole}` }]
       : []),
-    { dir: path.join(resolveEasyCustomSkillsDir(), skillName), source: "custom" },
-    { dir: path.join(resolveEasyManagedSkillsDir(), skillName), source: "global" },
-    { dir: easyConfigHomePath("skill-data", skillName), source: "child" },
+    { dir: path.join(resolvePlayerOneCustomSkillsDir(), skillName), source: "custom" },
+    { dir: path.join(resolvePlayerOneManagedSkillsDir(), skillName), source: "global" },
+    { dir: playerOneConfigHomePath("skill-data", skillName), source: "child" },
   ];
 }
 
@@ -323,7 +323,7 @@ export async function resolveSkillWithContext(
  * child. Returns null for anything outside the workspace (the caller renders it
  * as a miss). Same host-side read as the workspace branch of resolveSkill; no
  * fs-bridge needed (a jailed agent's pack skills are installed host-side under
- * ~/.openclaw/workspaces/<id>/skills/).
+ * ~/.1p/workspaces/<id>/skills/).
  */
 export async function resolveWorkspaceSkill(
   skillName: string,

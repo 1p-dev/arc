@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const watcherInstances: Array<{ root: string; closed: boolean }> = [];
 let capturedSubscriber: ((event: Record<string, unknown>) => void) | null = null;
 
-// Mutable so one case can move the base onto the Easy spelling while the
+// Mutable so one case can move the base onto the Player One spelling while the
 // persisted rows keep the old one (see the last describe).
 const base = vi.hoisted(() => ({ path: "/base/workspaces" }));
 
@@ -37,7 +37,7 @@ vi.mock("chokidar", () => ({
 }));
 
 // TWO factories now, not one. Before chunk 08 moved the watcher these names
-// came from one seam (`easy/plugin-sdk/easy-domain-events`) and had to be one
+// came from one seam (`player-one/plugin-sdk/player-one-domain-events`) and had to be one
 // mock; the watcher is runtime code now and takes the bus and the publishers
 // from their own modules, so each gets its own. Left as the single seam mock,
 // both doubles are INERT -- the real subscriber runs, `capturedSubscriber`
@@ -174,9 +174,9 @@ describe("workspace watcher registration", () => {
 
 /**
  * CHARACTERISATION, not a wish (operator ruling of 2026-09-02, the spelling
- * flip). The resolver now answers `~/.easy/workspaces` as the base, while the
+ * flip). The resolver now answers `~/.1p/workspaces` as the base, while the
  * `workspaces.localPath` column keeps whatever spelling was current when the
- * row was written -- `~/.openclaw/workspaces/...` on every migrated host, and
+ * row was written -- `~/.1p/workspaces/...` on every migrated host, and
  * never rewritten by design.
  *
  * So an existing workspace no longer tests as "under the base" and is watched
@@ -187,7 +187,7 @@ describe("workspace watcher registration", () => {
  *
  * It is pinned because the tempting one-line "fix" -- matching the base over
  * both spellings so these fall back under it -- would make chokidar emit
- * Easy-spelled paths against old-spelled rows and silently stop matching
+ * Player One-spelled paths against old-spelled rows and silently stop matching
  * anything. Converging this needs the event-to-workspace match canonicalised
  * in the same change, and that is not this lane's.
  */
@@ -195,34 +195,34 @@ describe("workspace watcher after the config-home spelling flip", () => {
   beforeEach(() => {
     watcherInstances.length = 0;
     capturedSubscriber = null;
-    base.path = "/home/x/.easy/workspaces";
+    base.path = "/home/x/.1p/workspaces";
     workspaces.clear();
-    workspaces.set("ws-a", { id: "ws-a", localPath: "/home/x/.openclaw/workspaces/alpha" });
+    workspaces.set("ws-a", { id: "ws-a", localPath: "/home/x/.1p/workspaces/alpha" });
   });
 
-  it("watches an old-spelled persisted workspace on its own root, not the Easy base", async () => {
+  it("watches an old-spelled persisted workspace on its own root, not the Player One base", async () => {
     const watcher = startWorkspaceWatcher();
     await settle();
 
     const stats = watcher.stats();
     expect(stats.workspaceCount).toBe(1);
     // The root is the OLD spelling, which is what keeps the watcher's event
-    // paths comparable with the row it has to attribute them to. The Easy
+    // paths comparable with the row it has to attribute them to. The Player One
     // base gets no watcher at all, because nothing tests as under it.
-    expect(stats.roots).toEqual([{ root: "/home/x/.openclaw/workspaces/alpha", workspaces: 1 }]);
+    expect(stats.roots).toEqual([{ root: "/home/x/.1p/workspaces/alpha", workspaces: 1 }]);
     watcher.stop();
   });
 
   it("control: a row written under the NEW base still shares the base watcher", async () => {
     // Without this the pin above would pass for a watcher that had stopped
     // grouping under the base at all.
-    workspaces.set("ws-b", { id: "ws-b", localPath: "/home/x/.easy/workspaces/beta" });
+    workspaces.set("ws-b", { id: "ws-b", localPath: "/home/x/.1p/workspaces/beta" });
     const watcher = startWorkspaceWatcher();
     await settle();
 
     const stats = watcher.stats();
     expect(stats.workspaceCount).toBe(2);
-    expect(stats.roots).toContainEqual({ root: "/home/x/.easy/workspaces", workspaces: 1 });
+    expect(stats.roots).toContainEqual({ root: "/home/x/.1p/workspaces", workspaces: 1 });
     watcher.stop();
   });
 });

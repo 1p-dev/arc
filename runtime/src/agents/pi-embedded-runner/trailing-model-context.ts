@@ -82,7 +82,7 @@ import { agentTurnContextBody, isAgentTurnContextMessage } from "../system-messa
  * applies, present and future.
  */
 
-const EPHEMERAL_MODEL_CONTENT = Symbol("openclaw.ephemeral-model-content");
+const EPHEMERAL_MODEL_CONTENT = Symbol("player-one.ephemeral-model-content");
 
 type ContextWithEphemeralModelContent = Context & {
   [EPHEMERAL_MODEL_CONTENT]?: readonly string[];

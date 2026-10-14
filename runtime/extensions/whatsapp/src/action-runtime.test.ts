@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../src/config/config.js";
 import { DEFAULT_ACCOUNT_ID } from "../../../src/routing/session-key.js";
 import { handleWhatsAppAction, whatsAppActionRuntime } from "./action-runtime.js";
 
@@ -8,7 +8,7 @@ const sendReactionWhatsApp = vi.fn(async () => undefined);
 
 const enabledConfig = {
   channels: { whatsapp: { actions: { reactions: true } } },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 describe("handleWhatsAppAction", () => {
   beforeEach(() => {
@@ -97,7 +97,7 @@ describe("handleWhatsAppAction", () => {
   it("respects reaction gating", async () => {
     const cfg = {
       channels: { whatsapp: { actions: { reactions: false } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     await expect(
       handleWhatsAppAction(
         {
@@ -124,7 +124,7 @@ describe("handleWhatsAppAction", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await expect(
       handleWhatsAppAction(
@@ -154,7 +154,7 @@ describe("handleWhatsAppAction", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await handleWhatsAppAction(
       {

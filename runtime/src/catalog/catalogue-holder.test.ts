@@ -259,7 +259,7 @@ describe("one catalogue per process", () => {
   });
 
   it("confirms the cache once per process, whichever copy asks", async () => {
-    const confirmedKey = Symbol.for("easy.model-catalogue.cache-confirmed");
+    const confirmedKey = Symbol.for("player-one.model-catalogue.cache-confirmed");
     const scope = globalThis as Record<PropertyKey, unknown>;
     const before = scope[confirmedKey];
     scope[confirmedKey] = true;
@@ -282,7 +282,7 @@ describe("one catalogue per process", () => {
     const other = await secondCopy<typeof import("./catalogue-refresh.js")>("./catalogue-refresh.js");
     // The started guard is process-wide: a refresher one copy started is the
     // one every other copy returns, so none starts a second.
-    const slot = (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.model-catalogue.refresher")] as {
+    const slot = (globalThis as Record<PropertyKey, unknown>)[Symbol.for("player-one.model-catalogue.refresher")] as {
       refresher: unknown;
     };
     const running = { stop: () => {}, checkNow: async () => ({ outcome: "not-modified" as const }) };

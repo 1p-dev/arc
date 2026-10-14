@@ -61,7 +61,7 @@ function rowToJob(row: Record<string, unknown>): Job {
  * have left rows with only `{"coordinator": {...}}` — no `members`, no
  * `config`. Any downstream call that does `job.team.members.some(...)`
  * or `job.team.config.planApproval` would then throw, and because that
- * throw bubbles out of `before_prompt_build` Easy silently falls back
+ * throw bubbles out of `before_prompt_build` Player One silently falls back
  * to its native base prompt — no skills get force-loaded. Normalising at
  * this single boundary protects every consumer of `listJobs()` / `getJob()`
  * without each caller having to repeat the guard.

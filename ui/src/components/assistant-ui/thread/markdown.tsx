@@ -63,7 +63,7 @@ const mediaSanitizeSchema = {
       ...(defaultSchema.protocols?.href ?? []),
       "workspace",
       "preview-url",
-      "easy-chat-location",
+      "player-one-chat-location",
     ],
     src: ["http", "https", "workspace"],
   },
@@ -171,7 +171,7 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
 };
 
 const PREVIEW_URL_LINK_PREFIX = "preview-url://";
-const CHAT_LOCATION_MARKER_URL = "easy-chat-location:";
+const CHAT_LOCATION_MARKER_URL = "player-one-chat-location:";
 const SAFE_URL_PREFIXES = ["http://", "https://", "mailto:", "tel:", WORKSPACE_LINK_PREFIX, PREVIEW_URL_LINK_PREFIX, CHAT_LOCATION_MARKER_URL];
 
 type MarkdownAstNode = {
@@ -732,7 +732,7 @@ function MarkdownAudio({
 function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: string }) {
   const gateway = useGateway();
   const [errored, setErrored] = useState(false);
-  // Only the Easy Rider side panel sets this: there a picture opens in the
+  // Only the Sidekick side panel sets this: there a picture opens in the
   // panel's own overlay rather than staying an inert `<img>` or leaving for
   // the browser (SIDEBAR.md, "Previews"). In the ordinary web app it is
   // undefined and the image below renders exactly as it always has.
@@ -960,9 +960,9 @@ const MarkdownTextInner = ({
   // Old transcripts carry raw `workspace://` paths; a space in one would drop
   // the link to plain text, so it is encoded before parsing (#871).
   const cleanText = repairLegacyWorkspaceLinks(allowHtml ? hideIncompleteHtml(text) : text);
-  // The Easy Rider side panel's web view has exactly one allowed destination,
+  // The Sidekick side panel's web view has exactly one allowed destination,
   // its own page, so every link the agent produces opens in the default
-  // browser -- same-site ones included (planning/easy-rider/SIDEBAR.md,
+  // browser -- same-site ones included (planning/sidekick/SIDEBAR.md,
   // "Navigation policy"). The shell cancels the new-window request and hands
   // it to the browser; marking the link here is the page half of that rule, so
   // the two layers agree instead of one silently overriding the other.
@@ -1065,7 +1065,7 @@ const MarkdownTextInner = ({
           }
 
           // Relative SPA path (e.g. `/jobs/<id>`, `/manage/memories`). The
-          // webchat lives inside the Easy UI, so internal links must stay
+          // webchat lives inside the Player One UI, so internal links must stay
           // in-app — never `target="_blank"` and never a full page reload.
           // `//foo` is a protocol-relative external URL; explicitly excluded.
           if (href.startsWith("/") && !href.startsWith("//") && !linksLeaveTheWebView) {

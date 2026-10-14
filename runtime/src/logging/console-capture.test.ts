@@ -147,7 +147,7 @@ describe("enableConsoleCapture", () => {
 });
 
 function tempLogPath() {
-  return path.join(os.tmpdir(), `easy-log-${crypto.randomUUID()}.log`);
+  return path.join(os.tmpdir(), `player-one-log-${crypto.randomUUID()}.log`);
 }
 
 function eioError() {

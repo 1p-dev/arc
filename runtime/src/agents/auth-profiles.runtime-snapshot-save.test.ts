@@ -1,10 +1,10 @@
 // The auth single-store auto-detects ON from the dev box's real
-// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
 // reads and writes the canonical HOME store: seeded profiles never resolve and
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -19,7 +19,7 @@ import { ensureAuthProfileStore, markAuthProfileUsed } from "./auth-profiles.js"
 
 describe("auth profile runtime snapshot persistence", () => {
   it("does not write resolved plaintext keys during usage updates", async () => {
-    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-auth-runtime-save-"));
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-auth-runtime-save-"));
     const agentDir = path.join(stateDir, "agents", "main", "agent");
     const authPath = path.join(agentDir, "auth-profiles.json");
     try {

@@ -45,7 +45,7 @@ import { VoiceAgentsSection } from "@/components/settings/VoiceAgentsSection";
 import { VOICE_SUB_TABS, voiceSubTabFromPath } from "@/components/settings/voice-tabs";
 import { advancedSubTabPath } from "@/pages/agents/agent-advanced-tabs";
 
-const SECOND = "easy-fixture-voice-b";
+const SECOND = "player-one-fixture-voice-b";
 
 function purposes(): ModelPurposes {
   return state.purposes as ModelPurposes;
@@ -267,11 +267,11 @@ describe("Admin > Voice Models > Models: files, one pick for the installation", 
     await waitFor(() => expect(patches()[1]).toEqual({ tools: { media: { audio: { models: null } } } }));
   });
 
-  it("shows Easy Provider first, labelled Included, and selected while the operator has chosen nothing", async () => {
+  it("shows Player One Provider first, labelled Included, and selected while the operator has chosen nothing", async () => {
     // What models.purposes answers on an instance the platform gives its voice key.
     answer("transcription").providers.unshift({
-      provider: "easy-voice",
-      label: "Easy Provider",
+      provider: "player-one-voice",
+      label: "Player One Provider",
       accountKind: "included",
       rows: [{ id: "whisper-large-v3-turbo", name: "Whisper Large v3 Turbo", realtime: false }],
       default: "whisper-large-v3-turbo",
@@ -281,13 +281,13 @@ describe("Admin > Voice Models > Models: files, one pick for the installation", 
     renderModels();
     const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
     const [first] = within(list).getAllByRole("region");
-    expect(first.getAttribute("aria-label")).toBe("Easy Provider");
+    expect(first.getAttribute("aria-label")).toBe("Player One Provider");
     expect(within(first).getByText("Included")).toBeTruthy();
     // The one account-kind label, not a badge of its own.
     expect(first.querySelector('[data-account-kind="included"]')).not.toBeNull();
     // Never Groq, and never the key: the name is the platform's.
     expect(within(list).queryByText(/groq/i)).toBeNull();
-    expect(cardFor(list, "easy-voice", "whisper-large-v3-turbo").getAttribute("aria-pressed")).toBe("true");
+    expect(cardFor(list, "player-one-voice", "whisper-large-v3-turbo").getAttribute("aria-pressed")).toBe("true");
     expect(within(list).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("false");
   });
 
@@ -300,23 +300,23 @@ describe("Admin > Voice Models > Models: files, one pick for the installation", 
     });
     // As models.purposes answers for a signed-in provider, one never connected, and one connected but switched off.
     answer("transcription").providers.push(
-      copy("easy-fixture-subscribed", { accountKind: "subscription" }),
-      copy("easy-fixture-unconnected", { usable: false, reason: "not-connected", accountKind: "api" }),
-      copy("easy-fixture-switched-off", { usable: false, reason: "switched-off", accountKind: "api" }),
+      copy("player-one-fixture-subscribed", { accountKind: "subscription" }),
+      copy("player-one-fixture-unconnected", { usable: false, reason: "not-connected", accountKind: "api" }),
+      copy("player-one-fixture-switched-off", { usable: false, reason: "switched-off", accountKind: "api" }),
     );
     renderModels();
     const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
 
     const own = cardFor(list, files.provider, files.default!).closest("section") as HTMLElement;
     expect(within(own).getByText("API")).toBeTruthy();
-    const subscribed = cardFor(list, "easy-fixture-subscribed", files.default!);
+    const subscribed = cardFor(list, "player-one-fixture-subscribed", files.default!);
     expect(subscribed.disabled).toBe(false);
     expect(within(subscribed.closest("section") as HTMLElement).getByText("Subscription")).toBeTruthy();
 
     // Never connected: not offered at all.
-    expect(cardFor(list, "easy-fixture-unconnected", files.default!)).toBeNull();
+    expect(cardFor(list, "player-one-fixture-unconnected", files.default!)).toBeNull();
     // Connected but switched off: still shown, greyed, and says why.
-    const off = cardFor(list, "easy-fixture-switched-off", files.default!);
+    const off = cardFor(list, "player-one-fixture-switched-off", files.default!);
     expect(off.disabled).toBe(true);
     expect(within(off.closest("section") as HTMLElement).getByText("Switched off.")).toBeTruthy();
   });
@@ -325,14 +325,14 @@ describe("Admin > Voice Models > Models: files, one pick for the installation", 
     const files = voiceProvider("transcription");
     answer("transcription").providers.push({
       ...structuredClone(files),
-      provider: "easy-fixture-unconnected",
+      provider: "player-one-fixture-unconnected",
       usable: false,
       reason: "not-connected",
       current: { saved: files.default!, row: files.default!, status: "current" },
     });
     renderModels();
     const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
-    const saved = cardFor(list, "easy-fixture-unconnected", files.default!);
+    const saved = cardFor(list, "player-one-fixture-unconnected", files.default!);
     expect(saved).toBeTruthy();
     expect(saved.getAttribute("aria-pressed")).toBe("true");
     expect(within(list).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("false");
@@ -437,7 +437,7 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
     ];
     state.voiceConfigs = {
       "fixture-agent-a": { ttsProvider: speech.provider, ttsVoiceName: "Fixture Voice" },
-      "fixture-agent-b": { ttsProvider: "easy-fixture-voice-unlisted", ttsVoiceName: "Other Voice" },
+      "fixture-agent-b": { ttsProvider: "player-one-fixture-voice-unlisted", ttsVoiceName: "Other Voice" },
     };
     renderAgents();
     const table = await screen.findByRole("table", { name: "Agents' voices" });
@@ -462,7 +462,7 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
   });
 
   it("shows the account's own labels for a library voice, and nothing where none are stated", async () => {
-    const library = "easy-fixture-voice-library";
+    const library = "player-one-fixture-voice-library";
     state.agents = [
       { id: "fixture-agent-a", name: "Fixture Agent A" },
       { id: "fixture-agent-b", name: "Fixture Agent B" },

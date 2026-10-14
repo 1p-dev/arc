@@ -3,7 +3,7 @@
 // Every surface that chooses or shows a model or an account says what kind of
 // account it is: "API" (an API key, billed per token by the provider),
 // "Subscription" (a plan or sign-in, not a pay-per-token key) or "Included"
-// (provided with Easy). On mai (2026-09-25) the picker listed the OpenAI API
+// (provided with Player One). On mai (2026-09-25) the picker listed the OpenAI API
 // group above ChatGPT with the same logo, and an API key was spent by accident.
 // The label is one quiet element (AccountKindLabel), and the kind is read off
 // the same onboard.status row the pickers rank their groups by. Fixture
@@ -44,7 +44,7 @@ import { FIXTURE_CATALOGUE_DIR, fixtureModel, fixtureModels, fixtureProviders, p
 const METERED = fixtureModel("api-flagship");
 const ALWAYS = fixtureModel("always-default");
 const SIGN_IN_PLAN = fixtureModel("oauth-priced").provider;
-const INCLUDED = "easy-fixture-l18";
+const INCLUDED = "player-one-fixture-l18";
 
 type Credential = { source?: "profile" | "env"; type?: string; accountPlan?: boolean; accountPlanDeclined?: boolean };
 
@@ -147,7 +147,7 @@ describe("AccountKindLabel", () => {
     expect(labels.map((label) => [label.textContent, label.getAttribute("title")])).toEqual([
       ["API", "API: an API key, billed per token by the provider."],
       ["Subscription", "Subscription: a plan or sign-in, not a pay-per-token key."],
-      ["Included", "Included: provided with Easy, at no cost to you."],
+      ["Included", "Included: provided with Player One, at no cost to you."],
     ]);
     // One neutral tone for all three: the muted tag the admin model lists use for "Default".
     for (const label of labels) {
@@ -240,7 +240,7 @@ describe("the admin model lists (Voice, Image, Embedding, Judgement, Web Search)
         <ModelChoiceList
           label="Transcription models"
           groups={[
-            { provider: INCLUDED, label: "Easy Provider", rows: [{ id: "included-transcribe", name: "Included" }], usable: true, accountKind: "included" },
+            { provider: INCLUDED, label: "Player One Provider", rows: [{ id: "included-transcribe", name: "Included" }], usable: true, accountKind: "included" },
             { provider: METERED.provider, rows: [{ id: "fixture-a", name: "Fixture A" }], usable: true, accountKind: "api" },
             { provider: "self-hosted", rows: [{ id: "fixture-b", name: "Fixture B" }], usable: true },
           ]}
@@ -251,7 +251,7 @@ describe("the admin model lists (Voice, Image, Embedding, Judgement, Web Search)
         />
       </MemoryRouter>,
     );
-    expect(kindIn(screen.getByRole("region", { name: "Easy Provider" }))).toBe("Included");
+    expect(kindIn(screen.getByRole("region", { name: "Player One Provider" }))).toBe("Included");
     expect(kindIn(screen.getByRole("region", { name: resolveProviderFamily(METERED.provider).label }))).toBe("API");
     expect(kindIn(screen.getByRole("region", { name: resolveProviderFamily("self-hosted").label }))).toBeUndefined();
   });

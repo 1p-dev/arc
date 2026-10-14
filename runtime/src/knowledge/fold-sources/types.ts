@@ -101,7 +101,7 @@ export function parseFoldSourceCredentialRef(value: unknown): VaultRef {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new FoldSourcesError(
       "invalid_credential_ref",
-      "credentialRef must be a permanent native Easy VaultRef object. Raw credentials and legacy vault: tokens are not accepted.",
+      "credentialRef must be a permanent native Player One VaultRef object. Raw credentials and legacy vault: tokens are not accepted.",
     );
   }
   const candidate = value as Record<string, unknown>;
@@ -112,7 +112,7 @@ export function parseFoldSourceCredentialRef(value: unknown): VaultRef {
   if (candidate.source !== "vault" || candidate.provider !== "easy" || !id || id.length > 200) {
     throw new FoldSourcesError(
       "invalid_credential_ref",
-      "credentialRef must be a permanent native Easy VaultRef object.",
+      "credentialRef must be a permanent native Player One VaultRef object.",
     );
   }
   return { source: "vault", provider: "easy", id };

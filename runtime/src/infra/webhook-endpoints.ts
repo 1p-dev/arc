@@ -8,20 +8,20 @@
 // `one_shot` are Plan 04's later phases: nothing writes them yet, and flow
 // triggers, one-shot waits and in-process consumer subscriptions are still
 // served from their own tables by the `/webhooks/` ingress
-// (`gateway/easy-registrations/webhooks/webhookIngress.ts`). There is no
+// (`gateway/player-one-registrations/webhooks/webhookIngress.ts`). There is no
 // `consumer` kind here: a consumer is a subscription row, not a registry one.
 //
 // The gateway /hooks handler, the config reconcile and `webhook.list`
-// (`gateway/easy-registrations/webhooks/webhookVerbs.ts`) all call this module
+// (`gateway/player-one-registrations/webhooks/webhookVerbs.ts`) all call this module
 // directly. The table sits in the orchestration store
-// (`easy-db/orchestration-store.ts`, the runtime's one connection to
+// (`player-one-db/orchestration-store.ts`, the runtime's one connection to
 // `<state>/jobs/orchestration.db`); its DDL is in the store's one migrator
-// (`easy-db/orchestration-schema.ts`), and this module owns the rows.
+// (`player-one-db/orchestration-schema.ts`), and this module owns the rows.
 //
 // Build spec: planning/scheduling-automation/04-unified-webhooks.md section 11.
 
 import { createHash, randomBytes } from "node:crypto";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 
 // ---------------------------------------------------------------------------
 // Types

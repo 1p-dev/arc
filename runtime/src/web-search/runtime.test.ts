@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
@@ -97,7 +97,7 @@ describe("web search runtime", () => {
     });
     setActivePluginRegistry(registry);
 
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         entries: {
           "custom-search": {
@@ -217,8 +217,8 @@ function kimiOf(providers: PluginWebSearchProviderEntry[]): PluginWebSearchProvi
   return kimi;
 }
 
-function searchConfig(search: Record<string, unknown>): EasyConfig {
-  return { tools: { web: { search } } } as EasyConfig;
+function searchConfig(search: Record<string, unknown>): PlayerOneConfig {
+  return { tools: { web: { search } } } as PlayerOneConfig;
 }
 
 /** Registers `providers` as the active plugin registry, as the gateway loads them. */

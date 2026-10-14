@@ -2,8 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { markSyncBaselinesAuthoritative } from "../../runtime/src/easy-db/orchestration-schema.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { markSyncBaselinesAuthoritative } from "../../runtime/src/player-one-db/orchestration-schema.js";
 import { recordSyncBaseline } from "../../runtime/src/workspaces/sync-baselines.js";
 import { pruneSyncOperations } from "../../runtime/src/infra/db-maintenance/sync-operations-retention.js";
 import { refreshSyncOperation, workspaceMountHasSuccessfulSync, workspaceSync } from "../../runtime/src/workspaces/sync.js";
@@ -27,7 +27,7 @@ const NOW = "2026-08-22T10:00:00.000Z";
 const OLD = "2025-07-01T10:00:00.000Z";
 
 beforeEach(async () => {
-  root = await mkdtemp(path.join(tmpdir(), "easy-sync-authority-"));
+  root = await mkdtemp(path.join(tmpdir(), "player-one-sync-authority-"));
   setDbPathForTests(path.join(root, "orchestration.db"));
   const db = getDb();
   db.prepare(

@@ -2,22 +2,22 @@ import {
   buildLegacyDmAccountAllowlistAdapter,
   createAccountScopedAllowlistNameResolver,
   createFlatAllowlistOverrideResolver,
-} from "easy/plugin-sdk/allowlist-config-edit";
-import { adaptScopedAccountAccessor, createScopedDmSecurityResolver } from "easy/plugin-sdk/channel-config-helpers";
-import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
-import { createOpenProviderConfiguredRouteWarningCollector } from "easy/plugin-sdk/channel-policy";
-import { resolveTargetsWithOptionalToken } from "easy/plugin-sdk/channel-targets";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import { createChannelDirectoryAdapter, createRuntimeDirectoryLiveAdapter } from "easy/plugin-sdk/directory-runtime";
-import { buildPassiveProbedChannelStatusSummary } from "easy/plugin-sdk/extension-shared";
-import { createRuntimeOutboundDelegates, resolveOutboundSendDep } from "easy/plugin-sdk/outbound-runtime";
+} from "player-one/plugin-sdk/allowlist-config-edit";
+import { adaptScopedAccountAccessor, createScopedDmSecurityResolver } from "player-one/plugin-sdk/channel-config-helpers";
+import { createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
+import { createOpenProviderConfiguredRouteWarningCollector } from "player-one/plugin-sdk/channel-policy";
+import { resolveTargetsWithOptionalToken } from "player-one/plugin-sdk/channel-targets";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { createChannelDirectoryAdapter, createRuntimeDirectoryLiveAdapter } from "player-one/plugin-sdk/directory-runtime";
+import { buildPassiveProbedChannelStatusSummary } from "player-one/plugin-sdk/extension-shared";
+import { createRuntimeOutboundDelegates, resolveOutboundSendDep } from "player-one/plugin-sdk/outbound-runtime";
 import {
   buildOutboundBaseSessionKey,
   normalizeOutboundThreadId,
   resolveThreadSessionKeys,
   type RoutePeer,
-} from "easy/plugin-sdk/routing";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/routing";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
 import {
   listEnabledSlackAccounts,
   resolveSlackAccount,
@@ -44,7 +44,7 @@ import {
   projectCredentialSnapshotFields,
   resolveConfiguredFromRequiredCredentialStatuses,
   type ChannelPlugin,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "./runtime-api.js";
 import { getSlackRuntime } from "./runtime.js";
 import { fetchSlackScopes } from "./scopes.js";
@@ -145,7 +145,7 @@ function parseSlackExplicitTarget(raw: string) {
 }
 
 function buildSlackBaseSessionKey(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   accountId?: string | null;
   peer: RoutePeer;
@@ -154,7 +154,7 @@ function buildSlackBaseSessionKey(params: {
 }
 
 async function resolveSlackChannelType(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   channelId: string;
 }): Promise<"channel" | "group" | "dm" | "unknown"> {
@@ -217,7 +217,7 @@ async function resolveSlackChannelType(params: {
 }
 
 async function resolveSlackOutboundSessionRoute(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   accountId?: string | null;
   target: string;
@@ -430,7 +430,7 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
       invoke: async (action, cfg, toolContext) =>
         await getSlackRuntime().channel.slack.handleSlackAction(
           action,
-          cfg as EasyConfig,
+          cfg as PlayerOneConfig,
           toolContext as SlackActionContext | undefined,
         ),
     }),

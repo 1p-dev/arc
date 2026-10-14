@@ -1,7 +1,7 @@
 import type { ModelCatalogEntry } from "../model-catalog.js";
 
-export const TEST_HARNESS_PROVIDER_ID = "easy-test-harness";
-export const TEST_HARNESS_API_KEY = "easy-test-harness-local"; // secret-scan-ok: inert loopback fixture
+export const TEST_HARNESS_PROVIDER_ID = "player-one-test-harness";
+export const TEST_HARNESS_API_KEY = "player-one-test-harness-local"; // secret-scan-ok: inert loopback fixture
 export const TEST_HARNESS_DEFAULT_PORT = 19791;
 
 export const TEST_HARNESS_APIS = ["openai-completions", "openai-responses", "anthropic-messages"] as const;
@@ -130,11 +130,11 @@ export function testHarnessCatalogEntries(env: NodeJS.ProcessEnv = process.env):
 }
 
 export function isTestHarnessProviderEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return (env.EASY_TEST_HARNESS_PROVIDER ?? "").trim() === "1";
+  return (env.PLAYER_ONE_TEST_HARNESS_PROVIDER ?? "").trim() === "1";
 }
 
 export function resolveTestHarnessPort(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = (env.EASY_TEST_HARNESS_PROVIDER_PORT ?? "").trim();
+  const raw = (env.PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT ?? "").trim();
   const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
   return Number.isInteger(parsed) && parsed > 0 && parsed < 65_536 ? parsed : TEST_HARNESS_DEFAULT_PORT;
 }

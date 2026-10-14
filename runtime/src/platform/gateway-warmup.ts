@@ -5,7 +5,7 @@
  * does not pay the compile cost. State is tracked on globalThis so repeated
  * evaluations share the same promise, and mirrored to /tmp/gateway-ready* so
  * external health checks can observe it without loading any of this
- * (`easy-auth-http.ts` reads the JSON, and the Dockerfile's health probe reads
+ * (`player-one-auth-http.ts` reads the JSON, and the Dockerfile's health probe reads
  * the marker: both paths are a contract, deliberately not state-dir paths).
  *
  * Moved out of the plugin in plugin-migration chunk 14. The bodies are the
@@ -33,7 +33,7 @@
  *    `diffJitiCache` watch the cache directories, not the loader, and the
  *    2026-07 blockage is still read off `compiledDuringWarmup`.
  *  - `dist-path.ts` and `createRequire` therefore do NOT go, which the hand-in
- *    expected them to. `resolveEasyDistDir` has a second caller: it supplies
+ *    expected them to. `resolvePlayerOneDistDir` has a second caller: it supplies
  *    `snapshotJitiCache` with the `<dist>/../node_modules/.cache/jiti`
  *    candidate, which is the k8s shape where the cache lives in the image layer
  *    rather than in /tmp. Package RESOLUTION stays; module LOADING moved.
@@ -50,15 +50,15 @@ import os from "node:os";
 import * as nodePath from "node:path";
 import { bootEmitNow, bootRecord, waitForBootStepsToClose } from "../infra/boot-profiler.js";
 import { recordCoreBootMark } from "../infra/core-boot-marks.js";
-import type { EasyPluginApi } from "../plugins/types.js";
-import { resolveEasyDistDir } from "./dist-path.js";
+import type { PlayerOnePluginApi } from "../plugins/types.js";
+import { resolvePlayerOneDistDir } from "./dist-path.js";
 
 /**
  * What the warm-up reads of its caller: whether the process owns the runtime
  * lifecycle, and a logger. The plugin api satisfies it; the runtime's own
  * `health.ready` handler passes a host that says so directly.
  */
-export type GatewayWarmupHost = Pick<EasyPluginApi, "logger"> & {
+export type GatewayWarmupHost = Pick<PlayerOnePluginApi, "logger"> & {
   runtime: { process?: { isGateway?: boolean } };
 };
 
@@ -164,7 +164,7 @@ let readinessPaths: GatewayReadinessPaths = {
 };
 
 /**
- * The /tmp paths are a contract with `easy-auth-http.ts` and the Dockerfile
+ * The /tmp paths are a contract with `player-one-auth-http.ts` and the Dockerfile
  * probe, so a test that reaches the ready branch would clobber the real marker
  * on whatever machine ran it. This redirects both files for the test's
  * lifetime; pass null to restore the contract paths.
@@ -188,7 +188,7 @@ export function getGatewayWarmupState(): GatewayWarmupState {
   return initial;
 }
 
-type WarmupLogger = Pick<EasyPluginApi["logger"], "info" | "warn">;
+type WarmupLogger = Pick<PlayerOnePluginApi["logger"], "info" | "warn">;
 
 /**
  * Replace `target` with `content` in one step: write a sibling temp file and
@@ -422,9 +422,9 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
     try {
       // Only the jiti instrument needs this now: it supplies the
       // `<dist>/../node_modules/.cache/jiti` candidate. It cannot throw
-      // (`resolveEasyDistDir` falls back rather than failing), and a wrong
+      // (`resolvePlayerOneDistDir` falls back rather than failing), and a wrong
       // answer costs a diagnostic candidate, not readiness.
-      const distDir = resolveEasyDistDir(cjsRequire.resolve, process.argv[1]);
+      const distDir = resolvePlayerOneDistDir(cjsRequire.resolve, process.argv[1]);
       const cacheBefore = snapshotJitiCache(distDir);
       api.logger.info(
         `[warm-up] loading model catalog (jiti cache: ${cacheBefore.files.size} files in ${cacheBefore.dirs.join(", ") || "no cache dir yet"})...`,

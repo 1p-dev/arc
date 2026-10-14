@@ -79,7 +79,7 @@ const FALLBACK_ENTRY_KEY_SUFFIX = ":model-fallback";
 /**
  * A model-fallback entry is never the turn's input. It is recognised by its
  * typed metadata while that survives, and by its stable key family after
- * history sanitisation removes `openclawSystem` (the identity and the
+ * history sanitisation removes `playerOneSystem` (the identity and the
  * internal-system provenance are what survive the provider seam).
  */
 function isFallbackTransitionEntry(
@@ -89,7 +89,7 @@ function isFallbackTransitionEntry(
   if (!message) {
     return false;
   }
-  if (normalizeSystemEntryMeta(message.openclawSystem)?.type === "model-fallback") {
+  if (normalizeSystemEntryMeta(message.playerOneSystem)?.type === "model-fallback") {
     return true;
   }
   if (!fallbackKeyBase) {
@@ -154,7 +154,7 @@ function matchesFallbackTransition(params: {
   runId: string;
 }): boolean {
   const message = asMessageRecord(params.message);
-  const meta = normalizeSystemEntryMeta(message?.openclawSystem);
+  const meta = normalizeSystemEntryMeta(message?.playerOneSystem);
   const data = meta?.data;
   return (
     message?.role === "user" &&
@@ -482,7 +482,7 @@ export function prepareGuardedFallbackContinuation(params: {
 export async function continueFailedTurn(session: AgentSession, fallbackEntryIdempotencyKey?: string): Promise<void> {
   stripTrailingFailedAssistantMessages(session);
   const messages = session.agent.state.messages;
-  // History sanitization removes openclawSystem before the provider seam but
+  // History sanitization removes playerOneSystem before the provider seam but
   // preserves the stable entry identity and internal-system provenance.
   const hasFallbackEntry =
     fallbackEntryIdempotencyKey === undefined ||

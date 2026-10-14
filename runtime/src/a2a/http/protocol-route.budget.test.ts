@@ -43,7 +43,7 @@ function tokenOf(reply: { body: string }): string | undefined {
 function rpcReason(reply: { body: string }): string | undefined {
   try {
     const parsed = JSON.parse(reply.body) as { error?: { data?: Array<{ metadata?: Record<string, string> }> } };
-    return parsed.error?.data?.[0]?.metadata?.easyReason;
+    return parsed.error?.data?.[0]?.metadata?.playerOneReason;
   } catch {
     return undefined;
   }

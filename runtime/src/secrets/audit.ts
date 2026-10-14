@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { isNonSecretApiKeyMarker, isSecretRefHeaderValueMarker } from "../agents/model-auth-markers.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
-import { resolveStateDir, type EasyConfig } from "../config/config.js";
+import { resolveStateDir, type PlayerOneConfig } from "../config/config.js";
 import { coerceSecretRef } from "../config/types.secrets.js";
 import { resolveSecretInputRef, type SecretRef } from "../config/types.secrets.js";
 import { resolveConfigDir, resolveUserPath } from "../utils.js";
@@ -190,7 +190,7 @@ function collectEnvPlaintext(params: { envPath: string; collector: AuditCollecto
   }
 }
 
-function collectConfigSecrets(params: { config: EasyConfig; configPath: string; collector: AuditCollector }): void {
+function collectConfigSecrets(params: { config: PlayerOneConfig; configPath: string; collector: AuditCollector }): void {
   const defaults = params.config.secrets?.defaults;
   for (const target of discoverConfigSecretTargets(params.config)) {
     if (!target.entry.includeInAudit) {
@@ -433,7 +433,7 @@ function collectModelsJsonSecrets(params: { modelsJsonPath: string; collector: A
 
 async function collectUnresolvedRefFindings(params: {
   collector: AuditCollector;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   allowExec: boolean;
 }): Promise<{ refsChecked: number; skippedExecRefs: number }> {
@@ -591,7 +591,7 @@ function collectShadowingFindings(collector: AuditCollector): void {
       addFinding(collector, {
         code: "REF_SHADOWED",
         severity: "warn",
-        file: "openclaw.json",
+        file: "1p.json",
         jsonPath: configPath,
         message: `Auth profile credentials (${modeText}) take precedence for provider "${provider}", so this config ref may never be used.`,
         provider,
@@ -632,7 +632,7 @@ export async function runSecretsAudit(
 
   const stateDir = resolveStateDir(env, os.homedir);
   const envPath = path.join(resolveConfigDir(env, os.homedir), ".env");
-  const config = snapshot.valid ? snapshot.config : ({} as EasyConfig);
+  const config = snapshot.valid ? snapshot.config : ({} as PlayerOneConfig);
   let resolution = {
     refsChecked: 0,
     skippedExecRefs: 0,

@@ -1,11 +1,11 @@
 import { getChannelPlugin, normalizeChannelId } from "../../channels/plugins/index.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ReplyToMode } from "../../config/types.js";
 import type { OriginatingChannelType } from "../templating.js";
 import type { ReplyPayload } from "../types.js";
 
 export function resolveReplyToMode(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   channel?: OriginatingChannelType,
   accountId?: string | null,
   chatType?: string | null,

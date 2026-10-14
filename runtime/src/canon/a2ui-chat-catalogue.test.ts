@@ -93,7 +93,7 @@ function stored(input: unknown, id: string) {
 describe("the exports seam S1 names", () => {
   it("carries the version, catalogue id and limits", () => {
     expect(A2UI_VERSION).toBe("v0.9.1");
-    expect(CATALOGUE_ID).toBe("easy-chat");
+    expect(CATALOGUE_ID).toBe("player-one-chat");
     expect(CATALOGUE_VERSION).toBe(1);
     expect(LIMITS).toEqual({
       maxComponents: 120,
@@ -307,7 +307,7 @@ describe("rule: component names from the catalogue, with a hint", () => {
     expect(errors[0]).toMatchObject({ path: "/components/0/component", hint: "did you mean Column?" });
   });
 
-  it("refuses the standard components Easy does not keep", () => {
+  it("refuses the standard components Player One does not keep", () => {
     for (const name of ["Modal", "Video"]) {
       const errors = refused(card({ id: "root", component: name, url: "https://x/y.mp4", trigger: "a", content: "b" }));
       expect(errors[0].message).toContain(`unknown component "${name}"`);
@@ -419,7 +419,7 @@ describe("rule: enums enforced", () => {
     expect(errors[0].hint).toContain("VaultField");
   });
 
-  it("accepts every standard enum value Easy keeps", () => {
+  it("accepts every standard enum value Player One keeps", () => {
     for (const variant of ["h1", "h2", "h3", "h4", "h5", "caption", "body", "overline"]) {
       accepted(card(text("root", "x", { variant })));
     }
@@ -688,7 +688,7 @@ describe("rule: links and media only on allowed protocols", () => {
   it("leaves a bound href to the renderer, which asks the same predicate", () => {
     accepted(card({ id: "root", component: "Link", href: { path: "/url" } }));
     expect(isAllowedLinkHref("https://x")).toBe(true);
-    // A page inside Easy is a link; a protocol-relative or schemed path is not.
+    // A page inside Player One is a link; a protocol-relative or schemed path is not.
     expect(isAllowedLinkHref("/chat/agent/main/aa/0ec54be2")).toBe(true);
     expect(isAllowedLinkHref("/jobs/12d6eaac")).toBe(true);
     expect(isAllowedLinkHref("//evil.example")).toBe(false);
@@ -1066,8 +1066,8 @@ describe("the vendored v0.9.1 schemas", () => {
     expect(c2s.properties.version.enum).toContain(A2UI_VERSION);
   });
 
-  it("agree with this module on every standard component Easy keeps", () => {
-    // Each upstream prop is in Easy's spec or in the documented differences;
+  it("agree with this module on every standard component Player One keeps", () => {
+    // Each upstream prop is in Player One's spec or in the documented differences;
     // each upstream required prop is required here unless documented. The
     // differences are the ones the module header and DESIGN section 2 name.
     const documented = new Set(["TextField.validationRegexp", "Button.child:required"]);
@@ -1080,13 +1080,13 @@ describe("the vendored v0.9.1 schemas", () => {
         if (prop === "component") {
           continue;
         }
-        expect(prop in easy.props || documented.has(`${name}.${prop}`), `${name}.${prop} is in the standard and not here`).toBe(true);
+        expect(prop in player-one.props || documented.has(`${name}.${prop}`), `${name}.${prop} is in the standard and not here`).toBe(true);
       }
       for (const prop of upstream.required as string[]) {
         if (prop === "component") {
           continue;
         }
-        expect(easy.props[prop]?.required === true || documented.has(`${name}.${prop}:required`), `${name}.${prop} is required upstream`).toBe(true);
+        expect(player-one.props[prop]?.required === true || documented.has(`${name}.${prop}:required`), `${name}.${prop} is required upstream`).toBe(true);
       }
     }
     expect(Object.keys(basic.components).filter((name) => !kept.includes(name)).toSorted()).toEqual(["Modal", "Video"]);
@@ -1118,7 +1118,7 @@ describe("the icon names are lucide's", () => {
 
 describe("the vault path name grammar is the vault's", () => {
   it("accepts and refuses the same names as USER_PROMPT_CREDENTIAL_NAME_RE", () => {
-    const names = ["stripe.api-key", "a", "A1", "easy-one-server-root", "x_y.z", "a".repeat(128), "a".repeat(129), ".hidden", "-x", "has space", "a/b", "", "ünï", "a..b", "x-", "_x"];
+    const names = ["stripe.api-key", "a", "A1", "player-one-server-root", "x_y.z", "a".repeat(128), "a".repeat(129), ".hidden", "-x", "has space", "a/b", "", "ünï", "a..b", "x-", "_x"];
     for (const name of names) {
       expect(VAULT_PATH_PATTERN.test(`/__vault/${name}`), name).toBe(USER_PROMPT_CREDENTIAL_NAME_RE.test(name));
     }

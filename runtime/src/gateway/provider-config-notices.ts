@@ -7,7 +7,7 @@ import { appendBootSystemEntry } from "./system-entry.js";
 
 const log = createSubsystemLogger("gateway/provider-config-notices");
 
-// What openclaw.json still says about providers, told to the operator once per
+// What 1p.json still says about providers, told to the operator once per
 // boot instead of being silently rewritten.
 //
 // Two boot scrubs used to edit the config file on the operator's behalf: one
@@ -203,7 +203,7 @@ const RECONNECT_REMEDY =
 
 export function formatCloudOllamaConfigKeyNotice(): string {
   return (
-    `Cloud Ollama's API key is stored in plain text in openclaw.json, at ${CLOUD_OLLAMA_KEY_PATH}. ` +
+    `Cloud Ollama's API key is stored in plain text in 1p.json, at ${CLOUD_OLLAMA_KEY_PATH}. ` +
     "It still works -- registration reads it as its last source -- but anything that can read " +
     "the config file can read the key, and the gateway no longer copies it out of there. " +
     RECONNECT_REMEDY
@@ -218,7 +218,7 @@ export function formatInjectedCuratedRowsNotice(rows: readonly string[]): string
   // imperative reads to the model as a task it has been given. It states what is
   // true and what removing the rows would mean; the operator decides.
   return (
-    `openclaw.json defines ${rows.length} model row(s) for providers whose catalogue this ` +
+    `1p.json defines ${rows.length} model row(s) for providers whose catalogue this ` +
     `build owns: ${listed}${tail}. An inline config row WINS over the gateway's curated ` +
     "registry, so those rows -- not the platform catalogue -- decide each model's context " +
     "window, cost and capabilities, and a row for a withdrawn model keeps it selectable. " +
@@ -246,7 +246,7 @@ export function formatInlineCredentialNotice(paths: readonly string[]): string {
   const rest = paths.length - MAX_LISTED_ROWS;
   const tail = rest > 0 ? `, and ${rest} more` : "";
   return (
-    `openclaw.json holds ${paths.length} provider credential(s) in plain text: ` +
+    `1p.json holds ${paths.length} provider credential(s) in plain text: ` +
     `${listed}${tail}. This installation keeps its credentials in the encrypted vault, so ` +
     "these are outside it, and anything that can read the config file can read them. " +
     RECONNECT_REMEDY

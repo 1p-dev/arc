@@ -32,13 +32,13 @@ function writeAgentFile(agentId: string, agent: Record<string, unknown>): void {
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-workspace-"));
-  configPath = path.join(stateDir, "openclaw.json");
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_AGENT_FILES"]) {
+  configPath = path.join(stateDir, "1p.json");
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = configPath;
-  process.env.EASY_AGENT_FILES = "only";
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
   writeConfig({ agents: { defaults: {} } });
 });
 
@@ -110,7 +110,7 @@ describe("agent workspace resolution", () => {
     );
   });
 
-  it("uses Easy's fallback for a registered agent without an explicit path", async () => {
+  it("uses Player One's fallback for a registered agent without an explicit path", async () => {
     const custom = path.join(stateDir, "custom", "coordinator");
     writeAgentFile("coordinator", { id: "coordinator", default: true, workspace: custom });
     writeAgentFile("conventional", { id: "conventional" });

@@ -38,7 +38,7 @@ export type PrepareAgentExecRuntimeParams = {
   workdir: string;
   env: Record<string, string>;
   usePty: boolean;
-  /** The program that runs `command` as its last argument: the shell, or a launcher such as `easy-vault use -- <shell>`. */
+  /** The program that runs `command` as its last argument: the shell, or a launcher such as `player-one-vault use -- <shell>`. */
   shell: ExecRuntimeShell;
   platform?: NodeJS.Platform;
   /** Test seam for the process uid. */

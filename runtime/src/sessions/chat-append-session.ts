@@ -4,10 +4,10 @@
  * Moved out of `plugin/src/chat-attachments.ts` by plugin-migration chunk 09
  * series B, and kept apart from the manifest and media half in the same move
  * because the import-graph guard measured the alternative: hanging the whole
- * file off `easy/plugin-sdk/easy-session-index` -- which one plugin caller
+ * file off `player-one/plugin-sdk/player-one-session-index` -- which one plugin caller
  * needs, `rpc/onboarding-kickoff.ts` (chunk 11), through a dynamic import --
  * pulled the media-understanding runtime and the Workspace layer behind it and
- * added 239 modules to that seam and 237 to `easy-agent-model-tools`, which
+ * added 239 modules to that seam and 237 to `player-one-agent-model-tools`, which
  * reaches it. This half needs the session store and nothing else.
  *
  * Body verbatim from the plugin module.
@@ -16,10 +16,10 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { SessionStore } from "../config/sessions.js";
-import { createEasySessionTranscriptHeader } from "../config/sessions/transcript-header.js";
-import { CURRENT_EASY_SESSION_VERSION } from "../config/sessions/types.js";
+import { createPlayerOneSessionTranscriptHeader } from "../config/sessions/transcript-header.js";
+import { CURRENT_PLAYER_ONE_SESSION_VERSION } from "../config/sessions/types.js";
 import { loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "./session-files.js";
 
 export async function ensureAppendableSession(sessionKey: string): Promise<{
@@ -27,7 +27,7 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
   sessionId: string;
   filePath: string;
   created: boolean;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
 }> {
   const rawAgentId = parseAgentIdFromKey(sessionKey) ?? "main";
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(rawAgentId)) {
@@ -42,7 +42,7 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
   const meta = !loadedAgentDir || loadedAgentDir.trim().toLowerCase() === agentId ? loadedMeta : undefined;
   const proposedSessionId =
     typeof meta?.sessionId === "string" && meta.sessionId.trim().length > 0 ? meta.sessionId : randomUUID();
-  const sessionsDir = nodePath.join(resolveEasyStateDir(), "agents", agentId, "sessions");
+  const sessionsDir = nodePath.join(resolvePlayerOneStateDir(), "agents", agentId, "sessions");
   await fs.mkdir(sessionsDir, { recursive: true });
 
   // Resolve identity and version inside the point-write lock. A creator that
@@ -60,7 +60,7 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
       typeof base.sessionId === "string" && base.sessionId.trim().length > 0 ? base.sessionId : proposedSessionId;
     base.sessionId = authoritativeSessionId;
     if (created) {
-      base.easySessionVersion = CURRENT_EASY_SESSION_VERSION;
+      base.playerOneSessionVersion = CURRENT_PLAYER_ONE_SESSION_VERSION;
     }
     if (typeof base.sessionFile !== "string" || base.sessionFile.trim().length === 0) {
       base.sessionFile = nodePath.join(sessionsDir, `${authoritativeSessionId}.jsonl`);
@@ -73,7 +73,7 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
   }
 
   const sessionId = stored.sessionId;
-  const easySessionVersion = typeof stored.easySessionVersion === "number" ? stored.easySessionVersion : undefined;
+  const playerOneSessionVersion = typeof stored.playerOneSessionVersion === "number" ? stored.playerOneSessionVersion : undefined;
   const resolutionMeta = { ...stored, __agentDir: agentId };
   let filePath = await resolveSessionFile(resolutionMeta, sessionKey);
   if (!filePath) {
@@ -84,8 +84,8 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
     await fs.access(filePath);
   } catch {
     const initialContents =
-      easySessionVersion === CURRENT_EASY_SESSION_VERSION
-        ? `${JSON.stringify(createEasySessionTranscriptHeader({ sessionId }))}\n`
+      playerOneSessionVersion === CURRENT_PLAYER_ONE_SESSION_VERSION
+        ? `${JSON.stringify(createPlayerOneSessionTranscriptHeader({ sessionId }))}\n`
         : "";
     try {
       await fs.writeFile(filePath, initialContents, { encoding: "utf-8", flag: "wx" });
@@ -96,5 +96,5 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
     }
   }
 
-  return { agentId, sessionId, filePath, created, easySessionVersion };
+  return { agentId, sessionId, filePath, created, playerOneSessionVersion };
 }

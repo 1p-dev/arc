@@ -2,7 +2,7 @@
 name: deployment-ops
 parent: solidity-core
 description: "Mainnet deploy/handover field notes: why simulation lies, how to verify a Safe tx-hash before signing, and the monitoring stack that's actually live in 2026."
-metadata: {"easy": {"emoji": "🚀", "always": false}}
+metadata: {"player-one": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

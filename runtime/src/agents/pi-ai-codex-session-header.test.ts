@@ -152,24 +152,24 @@ describe.skipIf(!PATCHED)("pi-ai's Codex session-id header follows the prompt ca
   });
 
   it("sends the shared key as session-id on the WebSocket, and names each chat in thread-id", async () => {
-    const chatA = await send("chat-a", { onPayload: withCacheKey("easy-agent-key") });
-    const chatB = await send("chat-b", { onPayload: withCacheKey("easy-agent-key") });
+    const chatA = await send("chat-a", { onPayload: withCacheKey("player-one-agent-key") });
+    const chatB = await send("chat-b", { onPayload: withCacheKey("player-one-agent-key") });
     expect(cacheHeaders(chatA)).toEqual({
-      "session-id": "easy-agent-key",
+      "session-id": "player-one-agent-key",
       "thread-id": "chat-a",
       "x-client-request-id": "chat-a",
     });
     expect(cacheHeaders(chatB)).toEqual({
-      "session-id": "easy-agent-key",
+      "session-id": "player-one-agent-key",
       "thread-id": "chat-b",
       "x-client-request-id": "chat-b",
     });
   });
 
   it("does the same over SSE", async () => {
-    const headers = await send("chat-c", { onPayload: withCacheKey("easy-agent-key"), transport: "sse" });
+    const headers = await send("chat-c", { onPayload: withCacheKey("player-one-agent-key"), transport: "sse" });
     expect(cacheHeaders(headers)).toEqual({
-      "session-id": "easy-agent-key",
+      "session-id": "player-one-agent-key",
       "thread-id": "chat-c",
       "x-client-request-id": "chat-c",
     });

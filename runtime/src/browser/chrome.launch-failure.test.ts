@@ -38,7 +38,7 @@ vi.mock("./chrome.executables.js", async (importOriginal) => ({
 }));
 
 vi.mock("./chrome.profile-decoration.js", () => ({
-  decorateEasyProfile: vi.fn(),
+  decoratePlayerOneProfile: vi.fn(),
   ensureProfileCleanExit: vi.fn(),
   isProfileDecorated: vi.fn(() => true),
 }));
@@ -53,7 +53,7 @@ vi.mock("./cdp.helpers.js", async (importOriginal) => ({
 }));
 
 import { CHROME_LAUNCH_READY_WINDOW_MS } from "./cdp-timeouts.js";
-import { launchEasyChrome } from "./chrome.js";
+import { launchPlayerOneChrome } from "./chrome.js";
 import type { ResolvedBrowserConfig, ResolvedBrowserProfile } from "./config.js";
 
 type FakeChromeProcess = EventEmitter & {
@@ -107,7 +107,7 @@ function makeProfile(): ResolvedBrowserProfile {
 const resolved = { headless: true, noSandbox: true, extraArgs: [] } as unknown as ResolvedBrowserConfig;
 
 async function launchAndCollectFailure(): Promise<string> {
-  const outcome = launchEasyChrome(resolved, makeProfile()).then(
+  const outcome = launchPlayerOneChrome(resolved, makeProfile()).then(
     () => "launched",
     (err: unknown) => String(err),
   );
@@ -117,7 +117,7 @@ async function launchAndCollectFailure(): Promise<string> {
 
 beforeEach(() => {
   hoisted.lines.length = 0;
-  userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-launch-failure-"));
+  userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-launch-failure-"));
   // An existing profile, so the launch skips the first-run bootstrap.
   fs.writeFileSync(path.join(userDataDir, "Local State"), "{}");
   fs.mkdirSync(path.join(userDataDir, "Default"));
@@ -131,7 +131,7 @@ afterEach(() => {
   fs.rmSync(userDataDir, { recursive: true, force: true });
 });
 
-describe("launchEasyChrome failure evidence (#847)", () => {
+describe("launchPlayerOneChrome failure evidence (#847)", () => {
   it("says the browser exited during startup, and who holds the profile, when it handed the profile over", async () => {
     // A live process (this test) holds the profile's ProcessSingleton lock.
     fs.symlinkSync(`${os.hostname()}-${process.pid}`, path.join(userDataDir, "SingletonLock"));

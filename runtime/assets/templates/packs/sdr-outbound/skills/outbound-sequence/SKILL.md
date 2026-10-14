@@ -2,7 +2,7 @@
 name: outbound-sequence
 parent: outbound-core
 description: "Orchestrate the touches: a signal-decay-paced multi-channel sequence where each touch adds a real angle, engagement branches it, and a breakup closes it clean."
-metadata: {"easy": {"emoji": "🔄", "always": false}}
+metadata: {"player-one": {"emoji": "🔄", "always": false}}
 disable-model-invocation: true
 ---
 

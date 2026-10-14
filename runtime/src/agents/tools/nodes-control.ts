@@ -1,5 +1,5 @@
 /**
- * The Easy Rider element verbs as the `nodes` tool sees them: `ui.snapshot`,
+ * The Sidekick element verbs as the `nodes` tool sees them: `ui.snapshot`,
  * `ui.verify` and the five input verbs they feed.
  *
  * They are two tools, not one. `ui.snapshot` and `ui.verify` read the screen
@@ -9,7 +9,7 @@
  * they share the element table, not because they share a gate.
  *
  * The wire shapes belong to the companion, and which access mode admits each
- * verb belongs to `infra/rider-contract.ts`. This module is the reading of what
+ * verb belongs to `infra/sidekick-contract.ts`. This module is the reading of what
  * comes back, the params that go out, and the words a refusal reaches the model
  * in -- the same split `nodes-screen-capture.ts` holds for the other three
  * seeing verbs, and it borrows that module's refusal wording for the codes both
@@ -34,7 +34,7 @@
  * Playwright's MCP server and computer-use hand back the new state with every
  * action. The rule above is unchanged -- the check is what proves it, and a
  * check that could not be run leaves the action delivered and unproven -- but
- * the proving no longer costs two more model turns. `describeRiderStep` is the
+ * the proving no longer costs two more model turns. `describeSidekickStep` is the
  * whole of that composition's wording.
  *
  * The same day, and for the same reason, an action can name its element rather
@@ -45,13 +45,13 @@
  */
 
 import { asBoolean, asNumber, asRecord, asString } from "../../cli/nodes-media-utils.js";
-import { RIDER_VERBS_BY_TOOL } from "../../infra/rider-contract.js";
-import { riderModeNeededFor } from "../../infra/rider-mode.js";
+import { SIDEKICK_VERBS_BY_TOOL } from "../../infra/sidekick-contract.js";
+import { sidekickModeNeededFor } from "../../infra/sidekick-mode.js";
 import {
   asId,
-  riderDetailInMessage,
-  riderRefusalTool,
-  riderScreenFailureText,
+  sidekickDetailInMessage,
+  sidekickRefusalTool,
+  sidekickScreenFailureText,
   UNDECLARED_COMPUTER_PREFIX,
 } from "./nodes-screen-capture.js";
 
@@ -62,8 +62,8 @@ import {
  * between the two is a compile error in this file rather than a `node command
  * not allowed` on somebody's computer.
  */
-type ScreenVerb = (typeof RIDER_VERBS_BY_TOOL.screen)[number];
-type ActVerb = (typeof RIDER_VERBS_BY_TOOL.act)[number];
+type ScreenVerb = (typeof SIDEKICK_VERBS_BY_TOOL.screen)[number];
+type ActVerb = (typeof SIDEKICK_VERBS_BY_TOOL.act)[number];
 const screenVerb = <T extends ScreenVerb>(verb: T): T => verb;
 const actVerb = <T extends ActVerb>(verb: T): T => verb;
 
@@ -81,7 +81,7 @@ export const INPUT_DRAG_COMMAND = actVerb("input.drag");
  * five that act on it. Derived from the contract, so a verb that moves between
  * the seeing set and the acting set takes its refusal with it.
  */
-export const RIDER_CONTROL_MODE_NEEDED: Record<string, string> = riderModeNeededFor([
+export const SIDEKICK_CONTROL_MODE_NEEDED: Record<string, string> = sidekickModeNeededFor([
   UI_SNAPSHOT_COMMAND,
   UI_VERIFY_COMMAND,
   INPUT_CLICK_COMMAND,
@@ -95,10 +95,10 @@ export const RIDER_CONTROL_MODE_NEEDED: Record<string, string> = riderModeNeeded
  * What a verb is called when telling somebody their computer does not do it.
  *
  * A companion advertises every verb whatever mode it is in, so a missing one is
- * an older Easy Rider that shipped before these verbs existed -- for which the
+ * an older Sidekick that shipped before these verbs existed -- for which the
  * useful sentence names the capability, not the wire verb.
  */
-export const RIDER_CONTROL_CAPABILITY_LABEL: Record<string, string> = {
+export const SIDEKICK_CONTROL_CAPABILITY_LABEL: Record<string, string> = {
   [UI_SNAPSHOT_COMMAND]: "reading the elements of a window",
   [UI_VERIFY_COMMAND]: "checking what a window shows",
   [INPUT_CLICK_COMMAND]: "clicking, typing and scrolling",
@@ -129,18 +129,18 @@ export const RIDER_CONTROL_CAPABILITY_LABEL: Record<string, string> = {
  * decision to say it.
  *
  * The head is the shared `UNDECLARED_COMPUTER_PREFIX` rather than its own copy
- * of those words, because `pickRiderComputer` re-heads these sentences with the
+ * of those words, because `pickSidekickComputer` re-heads these sentences with the
  * name of the computer it chose. A sentence that started differently would
  * reach that reader with two heads or none.
  */
-export const RIDER_CONTROL_UNDECLARED_MESSAGE: Record<string, string> = {
+export const SIDEKICK_CONTROL_UNDECLARED_MESSAGE: Record<string, string> = {
   [UI_VERIFY_COMMAND]:
-    `${UNDECLARED_COMPUTER_PREFIX}${RIDER_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]} (${UI_VERIFY_COMMAND}); ` +
-    "it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead",
+    `${UNDECLARED_COMPUTER_PREFIX}${SIDEKICK_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]} (${UI_VERIFY_COMMAND}); ` +
+    "it may be an older Sidekick; confirm with ui_snapshot or screen_capture instead",
 };
 
 /** The buttons `input.click` and `input.drag` hold down. */
-export const RIDER_CLICK_BUTTONS = ["left", "right", "middle"] as const;
+export const SIDEKICK_CLICK_BUTTONS = ["left", "right", "middle"] as const;
 
 /** How many snapshot rows reach the model before the rest are summarised away. */
 export const MAX_SNAPSHOT_ROWS = 60;
@@ -155,7 +155,7 @@ export const MAX_SNAPSHOT_ROWS = 60;
  * the number sits well above any one window's worth of elements sharing a
  * label.
  */
-export const RIDER_FIND_MAX_ELEMENTS = 500;
+export const SIDEKICK_FIND_MAX_ELEMENTS = 500;
 
 /** How many candidates a `find` refusal names before it counts the rest. */
 export const MAX_FIND_CANDIDATE_ROWS = 10;
@@ -163,7 +163,7 @@ export const MAX_FIND_CANDIDATE_ROWS = 10;
 /** Longer than this and a value is counted rather than quoted in the table. */
 const MAX_TABLE_VALUE_CHARS = 40;
 
-export type RiderElement = {
+export type SidekickElement = {
   token: string;
   index?: number;
   role?: string;
@@ -174,21 +174,21 @@ export type RiderElement = {
   parentIndex?: number;
 };
 
-export type RiderSnapshotWindow = {
+export type SidekickSnapshotWindow = {
   id: string;
   title?: string;
   process?: string;
   focused?: boolean;
 };
 
-export type RiderUiSnapshot = {
-  window: RiderSnapshotWindow;
+export type SidekickUiSnapshot = {
+  window: SidekickSnapshotWindow;
   snapshotId: string;
-  elements: RiderElement[];
+  elements: SidekickElement[];
   totalElementCount?: number;
 };
 
-function parseSnapshotWindow(value: unknown): RiderSnapshotWindow | undefined {
+function parseSnapshotWindow(value: unknown): SidekickSnapshotWindow | undefined {
   const obj = asRecord(value);
   const id = asId(obj.id);
   if (!id) {
@@ -210,7 +210,7 @@ function parseSnapshotWindow(value: unknown): RiderSnapshotWindow | undefined {
  * only handle an input verb takes: a row the model cannot act on is noise in a
  * table it is reading in order to act.
  */
-function parseElement(value: unknown): RiderElement | undefined {
+function parseElement(value: unknown): SidekickElement | undefined {
   const obj = asRecord(value);
   const token = asString(obj.token)?.trim();
   if (!token) {
@@ -235,14 +235,14 @@ function parseElement(value: unknown): RiderElement | undefined {
   };
 }
 
-export function parseUiSnapshotPayload(value: unknown): RiderUiSnapshot {
+export function parseUiSnapshotPayload(value: unknown): SidekickUiSnapshot {
   const obj = asRecord(value);
   const window = parseSnapshotWindow(obj.window);
   const snapshotId = asString(obj.snapshotId)?.trim();
   if (!window || !snapshotId || !Array.isArray(obj.elements)) {
     throw new Error("invalid ui.snapshot payload");
   }
-  const elements: RiderElement[] = [];
+  const elements: SidekickElement[] = [];
   for (const row of obj.elements) {
     const element = parseElement(row);
     if (element) {
@@ -292,7 +292,7 @@ function renderTable(headers: readonly string[], rows: readonly (readonly string
   return [line(headers), ...rows.map(line)].join("\n");
 }
 
-function describeSnapshotWindow(window: RiderSnapshotWindow): string {
+function describeSnapshotWindow(window: SidekickSnapshotWindow): string {
   return [`window ${window.id}`, window.title ? `"${window.title}"` : "", window.process ? `(${window.process})` : ""]
     .filter(Boolean)
     .join(" ");
@@ -307,7 +307,7 @@ function describeSnapshotWindow(window: RiderSnapshotWindow): string {
  * reach the transcript. A silent cap would have the model conclude a control it
  * cannot see is not on the screen.
  */
-export function describeUiSnapshot(snapshot: RiderUiSnapshot, maxRows: number = MAX_SNAPSHOT_ROWS): string {
+export function describeUiSnapshot(snapshot: SidekickUiSnapshot, maxRows: number = MAX_SNAPSHOT_ROWS): string {
   const returned = snapshot.elements.length;
   const total = snapshot.totalElementCount;
   const inWindow = total !== undefined && total > returned ? total : returned;
@@ -348,7 +348,7 @@ export function describeUiSnapshot(snapshot: RiderUiSnapshot, maxRows: number = 
  * role is the only one of its kind in the window. `readElementFind` is what
  * keeps a find from arriving empty.
  */
-export type RiderElementFind = { role?: string; label?: string };
+export type SidekickElementFind = { role?: string; label?: string };
 
 /**
  * What the three verbs that cannot take `find` take instead.
@@ -358,7 +358,7 @@ export type RiderElementFind = { role?: string; label?: string };
  * say. Telling a model its parameter was wrong costs a turn to guess again;
  * telling it what this verb addresses costs none.
  */
-export const RIDER_FIND_UNSUPPORTED: Record<string, string> = {
+export const SIDEKICK_FIND_UNSUPPORTED: Record<string, string> = {
   [INPUT_KEY_COMMAND]: "input_key presses keys at the window, so there is no element to find; pass keys instead",
   [INPUT_SCROLL_COMMAND]: "input_scroll scrolls the window, so there is no element to find; pass dx or dy instead",
   [INPUT_DRAG_COMMAND]:
@@ -372,12 +372,12 @@ export const RIDER_FIND_UNSUPPORTED: Record<string, string> = {
  * verb that does not take it is refused before a `windows.list` has run on
  * somebody's computer.
  */
-export function readElementFind(params: Record<string, unknown>, command: string): RiderElementFind | undefined {
+export function readElementFind(params: Record<string, unknown>, command: string): SidekickElementFind | undefined {
   const raw = params.find;
   if (raw === undefined || raw === null) {
     return undefined;
   }
-  const unsupported = RIDER_FIND_UNSUPPORTED[command];
+  const unsupported = SIDEKICK_FIND_UNSUPPORTED[command];
   if (unsupported) {
     throw new Error(unsupported);
   }
@@ -414,7 +414,7 @@ function sameText(value: string | undefined, wanted: string): boolean {
  * matches and the one-match rule below decides whether the role was unique
  * enough to act on.
  */
-export function findElementMatches(elements: readonly RiderElement[], find: RiderElementFind): RiderElement[] {
+export function findElementMatches(elements: readonly SidekickElement[], find: SidekickElementFind): SidekickElement[] {
   const wanted = find.label?.trim().toLowerCase();
   return elements.filter((element) => {
     if (find.role !== undefined && !sameText(element.role, find.role)) {
@@ -435,7 +435,7 @@ export function findElementMatches(elements: readonly RiderElement[], find: Ride
  * the one rule that is always true: one row of that role is the element, and
  * several are the ambiguity the caller is shown.
  */
-export function pickFoundElement(matches: readonly RiderElement[], find: RiderElementFind): RiderElement | undefined {
+export function pickFoundElement(matches: readonly SidekickElement[], find: SidekickElementFind): SidekickElement | undefined {
   const label = find.label;
   if (label !== undefined) {
     const exact = matches.filter((element) => sameText(element.label, label));
@@ -447,25 +447,25 @@ export function pickFoundElement(matches: readonly RiderElement[], find: RiderEl
 }
 
 /** A find in the words a result or a refusal names it in. */
-export function describeElementFind(find: RiderElementFind): string {
+export function describeElementFind(find: SidekickElementFind): string {
   return [find.role ?? "", find.label === undefined ? "" : `"${find.label}"`].filter(Boolean).join(" ");
 }
 
 /** The element a find resolved to, token and all, so the agent can reuse it. */
-export function describeFoundElement(element: RiderElement): string {
+export function describeFoundElement(element: SidekickElement): string {
   const named = [element.role ?? "", element.label ? `"${oneLine(element.label)}"` : ""].filter(Boolean).join(" ");
   return `found ${named || "the element"} (${element.token})`;
 }
 
 /** Role, label and the token: what `find` takes, plus the handle it wanted. */
-function findRowTable(rows: readonly RiderElement[]): string {
+function findRowTable(rows: readonly SidekickElement[]): string {
   return renderTable(
     ["role", "label", "token"],
     rows.map((element) => [element.role ?? "", oneLine(element.label ?? ""), element.token]),
   );
 }
 
-function cappedFindRows(rows: readonly RiderElement[]): { table: string; rest: number } {
+function cappedFindRows(rows: readonly SidekickElement[]): { table: string; rest: number } {
   const shown = rows.slice(0, MAX_FIND_CANDIDATE_ROWS);
   return { table: findRowTable(shown), rest: rows.length - shown.length };
 }
@@ -480,7 +480,7 @@ function cappedFindRows(rows: readonly RiderElement[]): { table: string; rest: n
  * `describeUiSnapshot` states its two -- a silent cap has the model conclude a
  * control it cannot see is not on the screen.
  */
-export function riderFindNoMatchText(params: { find: RiderElementFind; snapshot: RiderUiSnapshot }): string {
+export function sidekickFindNoMatchText(params: { find: SidekickElementFind; snapshot: SidekickUiSnapshot }): string {
   const { find, snapshot } = params;
   const rows = snapshot.elements;
   const head = `nothing matched find ${describeElementFind(find)} in ${describeSnapshotWindow(snapshot.window)}, so nothing was sent.`;
@@ -490,8 +490,8 @@ export function riderFindNoMatchText(params: { find: RiderElementFind; snapshot:
   const { table, rest } = cappedFindRows(rows);
   const more = rest > 0 ? `, of which these ${MAX_FIND_CANDIDATE_ROWS}` : "";
   const capped =
-    rows.length >= RIDER_FIND_MAX_ELEMENTS
-      ? ` The computer sent the ${RIDER_FIND_MAX_ELEMENTS} elements this lookup asks for and stopped, so there may be more it did not send.`
+    rows.length >= SIDEKICK_FIND_MAX_ELEMENTS
+      ? ` The computer sent the ${SIDEKICK_FIND_MAX_ELEMENTS} elements this lookup asks for and stopped, so there may be more it did not send.`
       : "";
   return (
     `${head} The lookup returned ${rows.length} element${rows.length === 1 ? "" : "s"}${more}:\n\n${table}\n\n` +
@@ -508,7 +508,7 @@ export function riderFindNoMatchText(params: { find: RiderElementFind; snapshot:
  * of the two moves, and it names what this find is missing: a role-only find
  * cannot be given a longer label it never had.
  */
-export function riderFindSeveralText(params: { find: RiderElementFind; matches: readonly RiderElement[] }): string {
+export function sidekickFindSeveralText(params: { find: SidekickElementFind; matches: readonly SidekickElement[] }): string {
   const { find, matches } = params;
   const { table, rest } = cappedFindRows(matches);
   const narrower = find.label === undefined ? "a label narrows it." : "a longer label, or a role, narrows it.";
@@ -519,25 +519,25 @@ export function riderFindSeveralText(params: { find: RiderElementFind; matches: 
   );
 }
 
-export type RiderActionTarget = {
+export type SidekickActionTarget = {
   kind: string;
   id?: string;
   title?: string;
   element?: string;
 };
 
-export type RiderActionResult = {
+export type SidekickActionResult = {
   action: string;
   effect: string;
   route?: string;
   mode?: string;
-  target?: RiderActionTarget;
+  target?: SidekickActionTarget;
   evidence?: string;
   pointerMoved?: boolean;
   acquired?: boolean;
 };
 
-function parseActionTarget(value: unknown): RiderActionTarget | undefined {
+function parseActionTarget(value: unknown): SidekickActionTarget | undefined {
   const obj = asRecord(value);
   const kind = asString(obj.kind)?.trim();
   const id = asId(obj.id);
@@ -554,7 +554,7 @@ function parseActionTarget(value: unknown): RiderActionTarget | undefined {
   };
 }
 
-export function parseRiderActionPayload(value: unknown): RiderActionResult {
+export function parseSidekickActionPayload(value: unknown): SidekickActionResult {
   const obj = asRecord(value);
   const action = asString(obj.action)?.trim();
   const effect = asString(obj.effect)?.trim();
@@ -578,7 +578,7 @@ export function parseRiderActionPayload(value: unknown): RiderActionResult {
   };
 }
 
-function describeActionTarget(target: RiderActionTarget | undefined): string {
+function describeActionTarget(target: SidekickActionTarget | undefined): string {
   if (!target) {
     return "the window";
   }
@@ -592,8 +592,8 @@ function describeActionTarget(target: RiderActionTarget | undefined): string {
 }
 
 /** `confirmed` is proven; these two are delivered and not yet proven. */
-export const RIDER_CONFIRMED_EFFECT = "confirmed";
-export const RIDER_DELIVERED_EFFECTS = [RIDER_CONFIRMED_EFFECT, "unverifiable", "partial"] as const;
+export const SIDEKICK_CONFIRMED_EFFECT = "confirmed";
+export const SIDEKICK_DELIVERED_EFFECTS = [SIDEKICK_CONFIRMED_EFFECT, "unverifiable", "partial"] as const;
 
 /**
  * What an action did, with no terminator, so a step can carry on the same line
@@ -602,8 +602,8 @@ export const RIDER_DELIVERED_EFFECTS = [RIDER_CONFIRMED_EFFECT, "unverifiable", 
  * `pointerMoved` is omitted rather than read as false when the computer did not
  * send it: whether somebody's mouse moved is not a thing to guess at.
  */
-function riderActionClauses(result: RiderActionResult): string {
-  const proven = result.effect.toLowerCase() === RIDER_CONFIRMED_EFFECT;
+function sidekickActionClauses(result: SidekickActionResult): string {
+  const proven = result.effect.toLowerCase() === SIDEKICK_CONFIRMED_EFFECT;
   const route = result.route ? ` via ${result.route}` : "";
   const head = proven ? `${result.action} confirmed${route}` : `${result.action} delivered${route} (${result.effect})`;
   const clauses: string[] = [`${head} on ${describeActionTarget(result.target)}`];
@@ -639,9 +639,9 @@ function riderActionClauses(result: RiderActionResult): string {
  * trip it just paid for. Whether the looking happened is the step's own
  * sentences to say.
  */
-export function describeRiderAction(result: RiderActionResult, options?: { followUpAsked?: boolean }): string {
-  const proven = result.effect.toLowerCase() === RIDER_CONFIRMED_EFFECT;
-  const line = riderActionClauses(result);
+export function describeSidekickAction(result: SidekickActionResult, options?: { followUpAsked?: boolean }): string {
+  const proven = result.effect.toLowerCase() === SIDEKICK_CONFIRMED_EFFECT;
+  const line = sidekickActionClauses(result);
   return proven || options?.followUpAsked
     ? `${line}.`
     : `${line}; verify with ui_verify or ui_snapshot before relying on it.`;
@@ -654,15 +654,15 @@ export function describeRiderAction(result: RiderActionResult, options?: { follo
  * its own, so this should never fire; it fires anyway, because the alternative
  * is a tool that reports a click that never happened as one that did.
  */
-export function riderUndeliveredActionText(result: RiderActionResult): string | null {
+export function sidekickUndeliveredActionText(result: SidekickActionResult): string | null {
   const effect = result.effect.toLowerCase();
-  if (RIDER_DELIVERED_EFFECTS.some((delivered) => delivered === effect)) {
+  if (SIDEKICK_DELIVERED_EFFECTS.some((delivered) => delivered === effect)) {
     return null;
   }
   const detail = [result.effect, result.route ? `over ${result.route}` : "", result.evidence ?? ""]
     .filter(Boolean)
     .join(", ");
-  return riderControlFailureText({ code: "RIDER_ACTION_UNVERIFIED", message: detail });
+  return sidekickControlFailureText({ code: "SIDEKICK_ACTION_UNVERIFIED", message: detail });
 }
 
 /**
@@ -674,15 +674,15 @@ export function riderUndeliveredActionText(result: RiderActionResult): string | 
  * and is not folded into `unsatisfied`: the computer could not tell, which is
  * a reason to look rather than a reason to conclude nothing happened.
  */
-export const RIDER_VERIFY_STATUSES = ["satisfied", "unsatisfied", "unknown"] as const;
-export type RiderVerifyStatus = (typeof RIDER_VERIFY_STATUSES)[number];
+export const SIDEKICK_VERIFY_STATUSES = ["satisfied", "unsatisfied", "unknown"] as const;
+export type SidekickVerifyStatus = (typeof SIDEKICK_VERIFY_STATUSES)[number];
 
-export type RiderVerifyResult = { status: RiderVerifyStatus; reason?: string };
+export type SidekickVerifyResult = { status: SidekickVerifyStatus; reason?: string };
 
-export function parseRiderVerifyPayload(value: unknown): RiderVerifyResult {
+export function parseSidekickVerifyPayload(value: unknown): SidekickVerifyResult {
   const obj = asRecord(value);
   const status = asString(obj.status)?.trim().toLowerCase();
-  const known = RIDER_VERIFY_STATUSES.find((candidate) => candidate === status);
+  const known = SIDEKICK_VERIFY_STATUSES.find((candidate) => candidate === status);
   if (!known) {
     throw new Error("invalid ui.verify payload");
   }
@@ -696,26 +696,26 @@ export function parseRiderVerifyPayload(value: unknown): RiderVerifyResult {
  * `query` does -- the element whose label contains it -- so one spelling of
  * "find the element" serves both verbs.
  */
-export type RiderVerifyPredicate = {
+export type SidekickVerifyPredicate = {
   kind: "window_exists" | "element_exists" | "element_value_equals" | "element_enabled" | "element_selected";
   role?: string;
   label?: string;
   value?: string;
 };
 
-export type RiderElementMatch = { role?: string; label?: string };
+export type SidekickElementMatch = { role?: string; label?: string };
 
 /**
  * One predicate per call. Two would need an answer per predicate, and a single
  * `satisfied` covering both is exactly the ambiguity a verify exists to remove.
  */
 export function verifyPredicate(params: {
-  exists?: RiderElementMatch;
-  valueEquals?: RiderElementMatch & { value?: string };
-  enabled?: RiderElementMatch;
-  selected?: RiderElementMatch;
-}): RiderVerifyPredicate {
-  const asked: Array<{ kind: RiderVerifyPredicate["kind"]; match: RiderElementMatch & { value?: string } }> = [];
+  exists?: SidekickElementMatch;
+  valueEquals?: SidekickElementMatch & { value?: string };
+  enabled?: SidekickElementMatch;
+  selected?: SidekickElementMatch;
+}): SidekickVerifyPredicate {
+  const asked: Array<{ kind: SidekickVerifyPredicate["kind"]; match: SidekickElementMatch & { value?: string } }> = [];
   if (params.exists) {
     asked.push({ kind: "element_exists", match: params.exists });
   }
@@ -752,7 +752,7 @@ export function verifyPredicate(params: {
   };
 }
 
-export function verifyParams(params: { predicate: RiderVerifyPredicate; timeoutMs?: number }): Record<string, unknown> {
+export function verifyParams(params: { predicate: SidekickVerifyPredicate; timeoutMs?: number }): Record<string, unknown> {
   return {
     predicate: params.predicate,
     ...(params.timeoutMs === undefined ? {} : { timeoutMs: params.timeoutMs }),
@@ -767,7 +767,7 @@ export function verifyParams(params: { predicate: RiderVerifyPredicate; timeoutM
 export function readVerifyMatch(
   params: Record<string, unknown>,
   key: string,
-): (RiderElementMatch & { value?: string }) | undefined {
+): (SidekickElementMatch & { value?: string }) | undefined {
   const raw = params[key];
   if (raw === undefined || raw === null) {
     return undefined;
@@ -787,7 +787,7 @@ export function readVerifyMatch(
 }
 
 /** The predicate in the words somebody reading the result would use. */
-export function describeVerifyPredicate(predicate: RiderVerifyPredicate): string {
+export function describeVerifyPredicate(predicate: SidekickVerifyPredicate): string {
   const element =
     [predicate.role, predicate.label ? `"${predicate.label}"` : ""].filter(Boolean).join(" ") || "element";
   switch (predicate.kind) {
@@ -815,9 +815,9 @@ export function describeVerifyPredicate(predicate: RiderVerifyPredicate): string
  * is holding -- which would cost the model turn the composed step exists to
  * save.
  */
-export function describeRiderVerify(
-  result: RiderVerifyResult,
-  predicate: RiderVerifyPredicate,
+export function describeSidekickVerify(
+  result: SidekickVerifyResult,
+  predicate: SidekickVerifyPredicate,
   options?: { snapshotFollows?: boolean },
 ): string {
   const asked = describeVerifyPredicate(predicate);
@@ -844,8 +844,8 @@ export function describeRiderVerify(
  * 2026-09-15 had a 7.9 s call with no way to tell a slow computer from a slow
  * link, let alone a slow snapshot from a slow click.
  */
-export const RIDER_STEP_LEGS = ["find", "action", "check", "snapshot"] as const;
-export type RiderStepLeg = (typeof RIDER_STEP_LEGS)[number];
+export const SIDEKICK_STEP_LEGS = ["find", "action", "check", "snapshot"] as const;
+export type SidekickStepLeg = (typeof SIDEKICK_STEP_LEGS)[number];
 
 /**
  * What one leg cost: the gateway's wall clock around the call, the computer's
@@ -853,19 +853,19 @@ export type RiderStepLeg = (typeof RIDER_STEP_LEGS)[number];
  * deciding on a takeover prompt.
  *
  * `companionMs` is optional everywhere because it is: the companion started
- * reporting `tookMs` after these verbs shipped, so every Rider in the field
+ * reporting `tookMs` after these verbs shipped, so every Sidekick in the field
  * today answers without it. `waitedForPersonMs` comes with it, on the verbs
  * that put a prompt up.
  */
-export type RiderLegTiming = {
-  leg: RiderStepLeg;
+export type SidekickLegTiming = {
+  leg: SidekickStepLeg;
   gatewayMs: number;
   companionMs?: number;
   waitedForPersonMs?: number;
 };
 
 /** Long enough that the leg, not the work, is what the agent should act on. */
-export const RIDER_SLOW_LEG_MS = 3000;
+export const SIDEKICK_SLOW_LEG_MS = 3000;
 
 function readNonNegativeMs(payload: unknown, key: string): number | undefined {
   const ms = asNumber(asRecord(payload)[key]);
@@ -890,7 +890,7 @@ export function readNodeWaitedForPersonMs(payload: unknown): number | undefined 
   return readNonNegativeMs(payload, "waitedForPersonMs");
 }
 
-export function riderLegTiming(leg: RiderStepLeg, gatewayMs: number, payload: unknown): RiderLegTiming {
+export function sidekickLegTiming(leg: SidekickStepLeg, gatewayMs: number, payload: unknown): SidekickLegTiming {
   const companionMs = readNodeTookMs(payload);
   const waitedForPersonMs = readNodeWaitedForPersonMs(payload);
   return {
@@ -928,11 +928,11 @@ function describeSeconds(ms: number): string {
  * be known, and nothing is subtracted.
  */
 export function slowLegSentence(
-  timing: RiderLegTiming,
+  timing: SidekickLegTiming,
   about?: { action?: string; hadQuery?: boolean; checkSatisfied?: boolean },
 ): string | null {
   const ms = Math.max(0, (timing.companionMs ?? timing.gatewayMs) - (timing.waitedForPersonMs ?? 0));
-  if (ms < RIDER_SLOW_LEG_MS) {
+  if (ms < SIDEKICK_SLOW_LEG_MS) {
     return null;
   }
   const took = `${describeSeconds(ms)} ${timing.companionMs === undefined ? "end to end" : "on that computer"}`;
@@ -953,28 +953,28 @@ export function slowLegSentence(
 }
 
 /** A result and the sentences a slow leg added to it, as one block of text. */
-export function appendRiderNotes(text: string, notes: readonly string[]): string {
+export function appendSidekickNotes(text: string, notes: readonly string[]): string {
   return [text, ...notes].join("\n\n");
 }
 
 /** The check an action carried: what was asked, and what the computer said. */
-export type RiderStepCheck = { result: RiderVerifyResult; predicate: RiderVerifyPredicate };
+export type SidekickStepCheck = { result: SidekickVerifyResult; predicate: SidekickVerifyPredicate };
 
 /**
  * One step as the agent reads it: the action, the check it carried, the
  * snapshot that followed, and anything that could not be run.
  */
-export type RiderStep = {
-  action: RiderActionResult;
+export type SidekickStep = {
+  action: SidekickActionResult;
   /**
    * The element a `find` resolved to. Named on the action's own line, token
    * included, so the next step can address it directly and pay for no lookup.
    */
-  found?: RiderElement;
-  check?: RiderStepCheck;
+  found?: SidekickElement;
+  check?: SidekickStepCheck;
   /** Why the check could not be run, when one was asked for. */
   checkUnrun?: string;
-  snapshot?: RiderUiSnapshot;
+  snapshot?: SidekickUiSnapshot;
   snapshotUnrun?: string;
   notes?: readonly string[];
 };
@@ -989,7 +989,7 @@ export type RiderStep = {
  * dies. So the sentence names what could not be run and why, then says the
  * answer is to look, in the one form that covers both legs failing.
  */
-function riderUnrunSentence(step: RiderStep): string | null {
+function sidekickUnrunSentence(step: SidekickStep): string | null {
   const unrun = [
     step.checkUnrun ? `the check could not be run (${step.checkUnrun})` : "",
     step.snapshotUnrun ? `the snapshot could not be taken (${step.snapshotUnrun})` : "",
@@ -1004,33 +1004,33 @@ function riderUnrunSentence(step: RiderStep): string | null {
  * The whole step in one result: what a `find` found, the action's line carrying
  * its check, then the snapshot's table, then whatever a slow leg had to say.
  *
- * With no find, no check and no snapshot asked for this is `describeRiderAction`
+ * With no find, no check and no snapshot asked for this is `describeSidekickAction`
  * and nothing else, down to the closing hint, because a call that asked for
  * none of them is the call this tool has always made.
  */
-export function describeRiderStep(step: RiderStep): string {
+export function describeSidekickStep(step: SidekickStep): string {
   const followUpAsked =
     step.check !== undefined ||
     step.checkUnrun !== undefined ||
     step.snapshot !== undefined ||
     step.snapshotUnrun !== undefined;
   const acted = step.check
-    ? `${riderActionClauses(step.action)}; check ${describeRiderVerify(step.check.result, step.check.predicate, { snapshotFollows: step.snapshot !== undefined })}`
-    : describeRiderAction(step.action, { followUpAsked });
+    ? `${sidekickActionClauses(step.action)}; check ${describeSidekickVerify(step.check.result, step.check.predicate, { snapshotFollows: step.snapshot !== undefined })}`
+    : describeSidekickAction(step.action, { followUpAsked });
   const line = step.found ? `${describeFoundElement(step.found)}; ${acted}` : acted;
   const blocks = [line];
-  const unrun = riderUnrunSentence(step);
+  const unrun = sidekickUnrunSentence(step);
   if (unrun) {
     blocks.push(unrun);
   }
   if (step.snapshot) {
     blocks.push(describeUiSnapshot(step.snapshot));
   }
-  return appendRiderNotes(blocks.join("\n\n"), step.notes ?? []);
+  return appendSidekickNotes(blocks.join("\n\n"), step.notes ?? []);
 }
 
-const RIDER_STALE_ELEMENT_CODE = "RIDER_STALE_ELEMENT";
-const RIDER_STALE_ELEMENT_TEXT = "snapshot again, the element token is stale";
+const SIDEKICK_STALE_ELEMENT_CODE = "SIDEKICK_STALE_ELEMENT";
+const SIDEKICK_STALE_ELEMENT_TEXT = "snapshot again, the element token is stale";
 
 /**
  * Whether a refusal is the stale-token one, whichever way it reached the tool.
@@ -1043,8 +1043,8 @@ const RIDER_STALE_ELEMENT_TEXT = "snapshot again, the element token is stale";
  * the code, the gateway-error path keeps the code in the message -- so both are
  * read, and the sentence is the constant below rather than a second copy of it.
  */
-export function isRiderStaleElementRefusal(message: string): boolean {
-  return message.includes(RIDER_STALE_ELEMENT_CODE) || message.includes(RIDER_STALE_ELEMENT_TEXT);
+export function isSidekickStaleElementRefusal(message: string): boolean {
+  return message.includes(SIDEKICK_STALE_ELEMENT_CODE) || message.includes(SIDEKICK_STALE_ELEMENT_TEXT);
 }
 
 /**
@@ -1057,11 +1057,11 @@ export function isRiderStaleElementRefusal(message: string): boolean {
  * Retrying is the wrong move for all of them, which is why none of these
  * sentences ends in "try again".
  *
- * The codes every part of Rider shares -- `RIDER_MODE_REFUSED` above all --
+ * The codes every part of Sidekick shares -- `SIDEKICK_MODE_REFUSED` above all --
  * fall through to `nodes-screen-capture.ts`'s wording, so the same refusal
  * reads the same whichever verb met it.
  */
-export function riderControlFailureText(params: {
+export function sidekickControlFailureText(params: {
   code?: string;
   message?: string;
   mode?: string;
@@ -1071,42 +1071,42 @@ export function riderControlFailureText(params: {
   foreground?: boolean;
 }): string | null {
   const code = params.code?.trim();
-  if (!code?.startsWith("RIDER_")) {
+  if (!code?.startsWith("SIDEKICK_")) {
     return null;
   }
   const said = params.message?.trim();
   const detail = said ? ` (${said})` : "";
   switch (code) {
-    case "RIDER_TAKEOVER_REQUIRED":
-      return `this action needs the foreground; ask the user to allow it once in Easy Rider (or turn on auto takeover), then retry with foreground: true${detail}`;
-    case "RIDER_PAUSED_BY_USER":
+    case "SIDEKICK_TAKEOVER_REQUIRED":
+      return `this action needs the foreground; ask the user to allow it once in Sidekick (or turn on auto takeover), then retry with foreground: true${detail}`;
+    case "SIDEKICK_PAUSED_BY_USER":
       return `the user has taken control; wait for them to hand back${detail}`;
-    case "RIDER_REOBSERVE_REQUIRED":
+    case "SIDEKICK_REOBSERVE_REQUIRED":
       return `snapshot the window again before acting${detail}`;
-    case "RIDER_ACTION_UNVERIFIED":
-      return `Easy Rider could not confirm the action took effect${detail}; take a screenshot or snapshot to check before retrying`;
-    case RIDER_STALE_ELEMENT_CODE:
-      return `${RIDER_STALE_ELEMENT_TEXT}${detail}`;
-    case "RIDER_BACKGROUND_UNAVAILABLE":
+    case "SIDEKICK_ACTION_UNVERIFIED":
+      return `Sidekick could not confirm the action took effect${detail}; take a screenshot or snapshot to check before retrying`;
+    case SIDEKICK_STALE_ELEMENT_CODE:
+      return `${SIDEKICK_STALE_ELEMENT_TEXT}${detail}`;
+    case "SIDEKICK_BACKGROUND_UNAVAILABLE":
       // A modern Windows app takes a hotkey only through an accelerator it
       // exposes, foreground or not, so once the foreground was asked for the
       // way round is the element or the menu, never the same key again.
       return params.foreground
         ? `this window did not take that input even in the foreground${detail}; click the element or open the menu it lives in instead`
         : `this window does not take background input for that action${detail}; retry with foreground: true, which asks the user to allow it once`;
-    case "RIDER_ACTION_FAILED":
+    case "SIDEKICK_ACTION_FAILED":
       return `the action failed before anything was delivered${detail}; snapshot the window again and check the target before retrying`;
     default:
-      return riderScreenFailureText(params);
+      return sidekickScreenFailureText(params);
   }
 }
 
 /**
- * A `RIDER_*` refusal reaches the tool two ways: inside the payload, the way
+ * A `SIDEKICK_*` refusal reaches the tool two ways: inside the payload, the way
  * `shell.run` reports one, or as a thrown gateway error carrying the code in
  * its message. Both are the same refusal and must read the same.
  */
-export function riderControlPayloadFailure(
+export function sidekickControlPayloadFailure(
   payload: unknown,
   mode?: string,
   needs?: string,
@@ -1121,33 +1121,33 @@ export function riderControlPayloadFailure(
   if (!code) {
     return null;
   }
-  return riderControlFailureText({
+  return sidekickControlFailureText({
     code,
     message: asString(error.message),
     mode,
     needs,
-    tool: riderRefusalTool(error),
+    tool: sidekickRefusalTool(error),
     foreground,
   });
 }
 
-export function riderControlMessageFailure(
+export function sidekickControlMessageFailure(
   message: string,
   mode?: string,
   needs?: string,
   foreground?: boolean,
 ): string | null {
-  const match = message.match(/RIDER_[A-Z_]+/);
+  const match = message.match(/SIDEKICK_[A-Z_]+/);
   if (!match) {
     return null;
   }
   // The reason travels with the code, as it does on the payload path above.
-  // See `riderDetailInMessage`: the gateway flattens a node's refusal into one
+  // See `sidekickDetailInMessage`: the gateway flattens a node's refusal into one
   // string, and reading only the code out of it threw away what the computer
   // actually said.
-  return riderControlFailureText({
+  return sidekickControlFailureText({
     code: match[0],
-    message: riderDetailInMessage(message, match),
+    message: sidekickDetailInMessage(message, match),
     mode,
     needs,
     foreground,
@@ -1182,7 +1182,7 @@ function foregroundParams(foreground?: boolean): Record<string, unknown> {
  * window title costs a `windows.list` round trip on the person's computer, and
  * a call that is malformed anyway should be refused before it is spent.
  */
-export type RiderWindowTarget = { foreground?: boolean };
+export type SidekickWindowTarget = { foreground?: boolean };
 
 export function uiSnapshotParams(params: { query?: string; maxElements?: number }): Record<string, unknown> {
   return {
@@ -1202,9 +1202,9 @@ export function uiSnapshotParams(params: { query?: string; maxElements?: number 
  * two ways at once is refused with nothing spent on somebody's computer.
  */
 export function clickParams(
-  params: RiderWindowTarget & {
+  params: SidekickWindowTarget & {
     element?: string;
-    find?: RiderElementFind;
+    find?: SidekickElementFind;
     x?: number;
     y?: number;
     button?: string;
@@ -1234,12 +1234,12 @@ export function clickParams(
 }
 
 /** A point in the window's own pixels, from its top-left. */
-export type RiderDragPoint = { x: number; y: number };
+export type SidekickDragPoint = { x: number; y: number };
 
 /** One end of a drag: an element from the last snapshot, or a point. */
-export type RiderDragEnd = { element: string } | RiderDragPoint;
+export type SidekickDragEnd = { element: string } | SidekickDragPoint;
 
-function readDragPoint(value: unknown, what: string): RiderDragPoint {
+function readDragPoint(value: unknown, what: string): SidekickDragPoint {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`input_drag ${what} takes an object, like {x: 40, y: 12} in window pixels`);
   }
@@ -1262,7 +1262,7 @@ function readDragPoint(value: unknown, what: string): RiderDragPoint {
  * wrong, since "input_drag needs a point" about a call carrying `from` reads
  * as a contradiction.
  */
-export function readDragEnd(params: Record<string, unknown>, end: "from" | "to"): RiderDragEnd {
+export function readDragEnd(params: Record<string, unknown>, end: "from" | "to"): SidekickDragEnd {
   const element = asString(params[`${end}Element`])?.trim();
   const point = params[end];
   const hasPoint = point !== undefined && point !== null;
@@ -1289,7 +1289,7 @@ export function readDragEnd(params: Record<string, unknown>, end: "from" | "to")
  * not what this is for -- a drawing is several short drags, each verified --
  * and the companion decides what it can deliver.
  */
-export function readDragPath(params: Record<string, unknown>): RiderDragPoint[] | undefined {
+export function readDragPath(params: Record<string, unknown>): SidekickDragPoint[] | undefined {
   const raw = params.dragPath;
   if (raw === undefined || raw === null) {
     return undefined;
@@ -1314,9 +1314,9 @@ export function readDragPath(params: Record<string, unknown>): RiderDragPoint[] 
  * the way it is on the other four.
  */
 export function dragParams(params: {
-  from: RiderDragEnd;
-  to: RiderDragEnd;
-  path?: readonly RiderDragPoint[];
+  from: SidekickDragEnd;
+  to: SidekickDragEnd;
+  path?: readonly SidekickDragPoint[];
   button?: string;
   durationMs?: number;
 }): Record<string, unknown> {
@@ -1336,7 +1336,7 @@ export function dragParams(params: {
 
 /** Typing takes the same two ways of naming a field, and one of them at a time. */
 export function typeParams(
-  params: RiderWindowTarget & { text?: string; element?: string; find?: RiderElementFind },
+  params: SidekickWindowTarget & { text?: string; element?: string; find?: SidekickElementFind },
 ): Record<string, unknown> {
   const text = params.text ?? "";
   if (!text) {
@@ -1352,7 +1352,7 @@ export function typeParams(
   };
 }
 
-export function keyParams(params: RiderWindowTarget & { keys?: string }): Record<string, unknown> {
+export function keyParams(params: SidekickWindowTarget & { keys?: string }): Record<string, unknown> {
   const keys = params.keys?.trim();
   if (!keys) {
     throw new Error('input_key needs keys, like "return" or "ctrl+s": modifiers first, one key last');
@@ -1367,7 +1367,7 @@ export function keyParams(params: RiderWindowTarget & { keys?: string }): Record
  * One axis per call, because the companion scrolls one axis per call: a request
  * carrying both would silently lose one of them.
  */
-export function scrollParams(params: RiderWindowTarget & { dx?: number; dy?: number }): Record<string, unknown> {
+export function scrollParams(params: SidekickWindowTarget & { dx?: number; dy?: number }): Record<string, unknown> {
   const { dx, dy } = params;
   if (dx !== undefined && dy !== undefined) {
     throw new Error("input_scroll takes dx or dy, one axis per call");

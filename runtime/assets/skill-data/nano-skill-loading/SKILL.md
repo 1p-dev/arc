@@ -2,7 +2,7 @@
 name: nano-skill-loading
 description: Core skill-loading rule for every active agent. ALWAYS prefer skills_load over the file-reading tool, even when skills_search returned a concrete path. The file tool misses hidden skill-data entries and never attaches the skill's NOTES.md (accumulated lessons), so reading directly returns a stale, partial skill.
 metadata:
-  easy:
+  player-one:
     emoji: "📚"
     always: false
 disable-model-invocation: true
@@ -57,7 +57,7 @@ minus a tool call". It is a strictly worse load that misses content.
 ## Common mistake to avoid
 
 A `skills_search` result containing a path like
-`/home/.../.openclaw/skills/foo/SKILL.md` is **not** an invitation to read
+`/home/.../.1p/skills/foo/SKILL.md` is **not** an invitation to read
 that file. Call `skills_load({ skill: "foo" })` instead — or
 `skills_load({ skills: ["foo", "bar"] })` if you need several at once.
 

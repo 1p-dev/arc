@@ -2,7 +2,7 @@
 name: webdev-speed-optimiser
 parent: frontend-core
 description: Diagnose Core Web Vitals by subpart, set enforceable asset budgets, and triage INP with field-attributed evidence rather than Lighthouse guesses.
-metadata: {"easy": {"emoji": "⚡", "always": false}}
+metadata: {"player-one": {"emoji": "⚡", "always": false}}
 disable-model-invocation: true
 ---
 

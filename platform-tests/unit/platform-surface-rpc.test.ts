@@ -144,8 +144,8 @@ describe("surface.presence validation", () => {
     expect(Array.from(RPC_ATTACHABLE_SURFACES)).toEqual([
       "webchat",
       "site-assist",
-      "rider-desktop",
-      "rider-browser",
+      "sidekick-desktop",
+      "sidekick-browser",
       "forge",
     ]);
   });
@@ -298,11 +298,11 @@ describe("surface.presence mark-read", () => {
 });
 
 describe("surface.presence environment", () => {
-  // planning/easy-rider/PLAN.md section 6: identifiers only, allowlisted by
+  // planning/sidekick/PLAN.md section 6: identifiers only, allowlisted by
   // name, capped per value, rendered as ONE extra line, static for the life of
   // the attachment. A client cannot write free text into the prompt through it.
   const env = {
-    app: "Easy Rider desktop",
+    app: "Sidekick desktop",
     appVersion: "1.2.0",
     os: "Windows",
     osVersion: "11",
@@ -313,30 +313,30 @@ describe("surface.presence environment", () => {
     const sessionKey = nextKey();
     await presence({
       sessionKey,
-      surface: "rider-desktop",
+      surface: "sidekick-desktop",
       instanceId: "win-1",
       event: "attach",
       env,
     });
     expect(buildSurfaceContext(sessionKey, false)).toBe(
-      "[Active surfaces: rider-desktop (native chat window on host.example.com)]\n" +
-        "[Easy Rider desktop 1.2.0 on Windows 11, host.example.com]",
+      "[Active surfaces: sidekick-desktop (native chat window on host.example.com)]\n" +
+        "[Sidekick desktop 1.2.0 on Windows 11, host.example.com]",
     );
-    detachSurface(sessionKey, "rider-desktop", "win-1");
+    detachSurface(sessionKey, "sidekick-desktop", "win-1");
   });
 
   it("carries the machine end to end: the name, then the hardware", async () => {
     // Operator ruling 2026-09-11: the agent should know what computer it is,
-    // "like an M5 Mac". The Rider window puts `hardware` on its URL, the UI
+    // "like an M5 Mac". The Sidekick window puts `hardware` on its URL, the UI
     // sends it here, and this is the line the prompt is built from.
     const sessionKey = nextKey();
     await presence({
       sessionKey,
-      surface: "rider-desktop",
+      surface: "sidekick-desktop",
       instanceId: "win-1",
       event: "attach",
       env: {
-        app: "Easy Rider desktop",
+        app: "Sidekick desktop",
         appVersion: "1.2.0",
         os: "macOS",
         osVersion: "15.6",
@@ -345,17 +345,17 @@ describe("surface.presence environment", () => {
       },
     });
     expect(buildSurfaceContext(sessionKey, false)).toBe(
-      "[Active surfaces: rider-desktop (native chat window on Frank's MacBook Air)]\n" +
-        "[Easy Rider desktop 1.2.0 on macOS 15.6, Frank's MacBook Air (MacBook Air (Mac15,12), Apple M3, 16 GB)]",
+      "[Active surfaces: sidekick-desktop (native chat window on Frank's MacBook Air)]\n" +
+        "[Sidekick desktop 1.2.0 on macOS 15.6, Frank's MacBook Air (MacBook Air (Mac15,12), Apple M3, 16 GB)]",
     );
-    detachSurface(sessionKey, "rider-desktop", "win-1");
+    detachSurface(sessionKey, "sidekick-desktop", "win-1");
   });
 
   it("drops unknown keys and caps each value it keeps", async () => {
     const sessionKey = nextKey();
     await presence({
       sessionKey,
-      surface: "rider-desktop",
+      surface: "sidekick-desktop",
       instanceId: "win-1",
       event: "attach",
       env: { os: "  Windows  ", device: "d".repeat(SURFACE_ENV_VALUE_MAX + 40), token: "secret" },
@@ -364,39 +364,39 @@ describe("surface.presence environment", () => {
     expect(context).toContain(`[Windows, ${"d".repeat(SURFACE_ENV_VALUE_MAX)}]`);
     expect(context).not.toContain("secret");
     expect(context).not.toContain("d".repeat(SURFACE_ENV_VALUE_MAX + 1));
-    detachSurface(sessionKey, "rider-desktop", "win-1");
+    detachSurface(sessionKey, "sidekick-desktop", "win-1");
   });
 
   it("takes an explicit meta over the device, for the extension's attached page", async () => {
     const sessionKey = nextKey();
     await presence({
       sessionKey,
-      surface: "rider-browser",
+      surface: "sidekick-browser",
       instanceId: "panel-1",
       event: "attach",
       meta: "https://news.example.com",
       env: { browser: "Chrome", browserVersion: "140", device: "host.example.com" },
     });
     expect(buildSurfaceContext(sessionKey, false)).toBe(
-      "[Active surfaces: rider-browser (Easy Rider extension, attached to https://news.example.com)]\n" +
+      "[Active surfaces: sidekick-browser (Sidekick extension, attached to https://news.example.com)]\n" +
         "[Chrome 140, host.example.com]",
     );
-    detachSurface(sessionKey, "rider-browser", "panel-1");
+    detachSurface(sessionKey, "sidekick-browser", "panel-1");
   });
 
   it("leaves the fragment plain when no env or meta is sent", async () => {
     const sessionKey = nextKey();
-    await presence({ sessionKey, surface: "rider-desktop", instanceId: "win-1", event: "attach" });
+    await presence({ sessionKey, surface: "sidekick-desktop", instanceId: "win-1", event: "attach" });
     expect(buildSurfaceContext(sessionKey, false)).toBe(
-      "[Active surfaces: rider-desktop (native chat window in the Easy Rider companion)]",
+      "[Active surfaces: sidekick-desktop (native chat window in the Sidekick companion)]",
     );
-    detachSurface(sessionKey, "rider-desktop", "win-1");
+    detachSurface(sessionKey, "sidekick-desktop", "win-1");
   });
 
   it("keeps the env line across the refresh heartbeat that re-registers it", async () => {
     const sessionKey = nextKey();
-    await presence({ sessionKey, surface: "rider-desktop", instanceId: "win-1", event: "refresh", env });
-    expect(buildSurfaceContext(sessionKey, false)).toContain("[Easy Rider desktop 1.2.0 on Windows 11, host.example.com]");
-    detachSurface(sessionKey, "rider-desktop", "win-1");
+    await presence({ sessionKey, surface: "sidekick-desktop", instanceId: "win-1", event: "refresh", env });
+    expect(buildSurfaceContext(sessionKey, false)).toContain("[Sidekick desktop 1.2.0 on Windows 11, host.example.com]");
+    detachSurface(sessionKey, "sidekick-desktop", "win-1");
   });
 });

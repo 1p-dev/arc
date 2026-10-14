@@ -4,7 +4,7 @@ description: "Judgement models and the judge tool: typed questions about a piece
 tier: deferred
 tags: [judge, judgement, judgment, typesafe, type-safe, jev, system-one, noul, calibrated, probabilities]
 metadata:
-  easy:
+  player-one:
     emoji: "⚖️"
 ---
 

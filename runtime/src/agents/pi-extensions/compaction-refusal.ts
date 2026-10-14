@@ -40,7 +40,7 @@ export type CompactionRefusal = {
 
 type RefusalSlot = { current?: CompactionRefusal };
 
-const slot = resolveGlobalSingleton<RefusalSlot>(Symbol.for("easy.compaction.refusal.slot"), () => ({}));
+const slot = resolveGlobalSingleton<RefusalSlot>(Symbol.for("player-one.compaction.refusal.slot"), () => ({}));
 
 export function recordCompactionRefusal(refusal: CompactionRefusal): void {
   slot.current = refusal;

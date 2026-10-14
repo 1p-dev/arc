@@ -1,7 +1,7 @@
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { expect, vi } from "vitest";
 import type { SkillCommandSpec } from "../../../src/agents/skills.js";
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import type { TelegramBotDeps } from "./bot-deps.js";
 import {
   createNativeCommandTestParams as createBaseNativeCommandTestParams,
@@ -22,7 +22,7 @@ type CreateCommandBotResult = {
 };
 
 const skillCommandMocks = vi.hoisted(() => ({
-  listSkillCommandsForAgents: vi.fn<(params: { cfg: EasyConfig; agentIds?: string[] }) => SkillCommandSpec[]>(() => []),
+  listSkillCommandsForAgents: vi.fn<(params: { cfg: PlayerOneConfig; agentIds?: string[] }) => SkillCommandSpec[]>(() => []),
 }));
 
 const deliveryMocks = vi.hoisted(() => ({
@@ -32,8 +32,8 @@ const deliveryMocks = vi.hoisted(() => ({
 export const listSkillCommandsForAgents = skillCommandMocks.listSkillCommandsForAgents;
 export const deliverReplies = deliveryMocks.deliverReplies;
 
-vi.mock("easy/plugin-sdk/command-auth", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/command-auth")>();
+vi.mock("player-one/plugin-sdk/command-auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/command-auth")>();
   return {
     ...actual,
     listSkillCommandsForAgents,
@@ -75,7 +75,7 @@ export function createCommandBot(): CreateCommandBotResult {
 }
 
 export function createNativeCommandTestParams(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: Partial<RegisterTelegramNativeCommandsParams> = {},
 ): RegisterTelegramNativeCommandsParams {
   const dispatchResult: Awaited<ReturnType<TelegramBotDeps["dispatchReplyWithBufferedBlockDispatcher"]>> = {
@@ -83,7 +83,7 @@ export function createNativeCommandTestParams(
     counts: { block: 0, final: 0, tool: 0 },
   };
   const telegramDeps: TelegramBotDeps = {
-    loadConfig: vi.fn(() => ({}) as EasyConfig) as TelegramBotDeps["loadConfig"],
+    loadConfig: vi.fn(() => ({}) as PlayerOneConfig) as TelegramBotDeps["loadConfig"],
     resolveStorePath: vi.fn(
       (storePath?: string) => storePath ?? "/tmp/sessions.json",
     ) as TelegramBotDeps["resolveStorePath"],

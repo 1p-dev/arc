@@ -2,7 +2,7 @@
 name: redline-agreement-types
 parent: redline-core
 description: "What's load-bearing per contract family — NDA, MSA, SOW, order form, SaaS subscription — and the order-of-precedence trap where a hurried SOW silently overrides the MSA's liability cap. Load when you need to know which terms move risk in this document type and which document wins a conflict."
-metadata: {"easy": {"emoji": "🗂️", "always": false}}
+metadata: {"player-one": {"emoji": "🗂️", "always": false}}
 disable-model-invocation: true
 ---
 

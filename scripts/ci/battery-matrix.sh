@@ -22,7 +22,7 @@
 #   runtime-unit 21m  tests-unit 16-23m  runtime-channels 13m  runtime-agents 13m
 #   runtime-extensions 7m  runtime-gateway 5m  runtime-auto-reply 4m
 #   runtime-gateway-full-boot 9m (2026-09-04, its own measurement: the same
-#     files with EASY_TEST_MINIMAL_GATEWAY=0, back to back after the minimal
+#     files with PLAYER_ONE_TEST_MINIMAL_GATEWAY=0, back to back after the minimal
 #     lane's 5m in one lock window, so an upper bound)
 #   runtime-commands 2.5m  ui 2m  ui-build 1m  runtime-browser 1m
 #   runtime-line 0m  search-indexer/tc-* under a minute

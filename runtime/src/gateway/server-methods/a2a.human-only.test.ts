@@ -14,7 +14,7 @@
  * by a reviewer and by nothing else.
  *
  * WHAT THIS IS WORTH. `client.mode` is self-declared, so the gate raises the
- * bar and is not a boundary -- `easy gateway call` is unvalidated and carries
+ * bar and is not a boundary -- `1p gateway call` is unvalidated and carries
  * the CLI's default operator scopes, so an agent with approved host exec can
  * declare any mode it likes. The same is true of `device.pair.approve` today.
  * The test pins the shape of the rule, not a claim that it cannot be walked

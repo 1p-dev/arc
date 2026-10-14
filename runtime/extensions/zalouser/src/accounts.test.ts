@@ -1,6 +1,6 @@
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/account-id";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/account-id";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import {
   getZcaUserInfo,
   listEnabledZalouserAccounts,
@@ -19,8 +19,8 @@ vi.mock("./zalo-js.js", () => ({
 const mockCheckAuthenticated = vi.mocked(checkZaloAuthenticated);
 const mockGetUserInfo = vi.mocked(getZaloUserInfo);
 
-function asConfig(value: unknown): EasyConfig {
-  return value as EasyConfig;
+function asConfig(value: unknown): PlayerOneConfig {
+  return value as PlayerOneConfig;
 }
 
 describe("zalouser account resolution", () => {

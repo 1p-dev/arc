@@ -38,7 +38,7 @@ describe("isContentHashedAsset", () => {
       "assets/index-CVAe4lB.js",
       "index-CVAe4lBE.js",
       "assets/nested/index-CVAe4lBE.js",
-      "og-image-easy-one.png",
+      "og-image-player-one.png",
     ]) {
       expect(isContentHashedAsset(name), name).toBe(false);
       expect(cacheControlFor(name)).toBe(REVALIDATE_CACHE_CONTROL);

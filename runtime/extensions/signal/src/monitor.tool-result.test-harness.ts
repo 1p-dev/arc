@@ -1,4 +1,4 @@
-import type { MockFn } from "easy/plugin-sdk/testing";
+import type { MockFn } from "player-one/plugin-sdk/testing";
 import { beforeEach, vi } from "vitest";
 import type { SignalDaemonExitEvent, SignalDaemonHandle } from "./daemon.js";
 
@@ -71,22 +71,22 @@ export function createMockSignalDaemonHandle(
 
 // Use importActual so shared-worker mocks from earlier test files do not leak
 // into this harness's partial overrides.
-vi.mock("easy/plugin-sdk/config-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/config-runtime")>(
-    "easy/plugin-sdk/config-runtime",
+vi.mock("player-one/plugin-sdk/config-runtime", async () => {
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/config-runtime")>(
+    "player-one/plugin-sdk/config-runtime",
   );
   return {
     ...actual,
     loadConfig: () => config,
-    resolveStorePath: vi.fn(() => "/tmp/openclaw-sessions.json"),
+    resolveStorePath: vi.fn(() => "/tmp/player-one-sessions.json"),
     updateLastRoute: (...args: unknown[]) => updateLastRouteMock(...args),
     readSessionUpdatedAt: vi.fn(() => undefined),
     recordSessionMetaFromInbound: vi.fn().mockResolvedValue(undefined),
   };
 });
 
-vi.mock("easy/plugin-sdk/reply-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/reply-runtime")>("easy/plugin-sdk/reply-runtime");
+vi.mock("player-one/plugin-sdk/reply-runtime", async () => {
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/reply-runtime")>("player-one/plugin-sdk/reply-runtime");
   return {
     ...actual,
     getReplyFromConfig: (...args: unknown[]) => replyMock(...args),
@@ -121,9 +121,9 @@ vi.mock("./send.js", async () => {
   };
 });
 
-vi.mock("easy/plugin-sdk/conversation-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/conversation-runtime")>(
-    "easy/plugin-sdk/conversation-runtime",
+vi.mock("player-one/plugin-sdk/conversation-runtime", async () => {
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/conversation-runtime")>(
+    "player-one/plugin-sdk/conversation-runtime",
   );
   return {
     ...actual,
@@ -132,9 +132,9 @@ vi.mock("easy/plugin-sdk/conversation-runtime", async () => {
   };
 });
 
-vi.mock("easy/plugin-sdk/security-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/security-runtime")>(
-    "easy/plugin-sdk/security-runtime",
+vi.mock("player-one/plugin-sdk/security-runtime", async () => {
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/security-runtime")>(
+    "player-one/plugin-sdk/security-runtime",
   );
   return {
     ...actual,
@@ -156,8 +156,8 @@ vi.mock("./daemon.js", async () => {
   };
 });
 
-vi.mock("easy/plugin-sdk/infra-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/infra-runtime")>("easy/plugin-sdk/infra-runtime");
+vi.mock("player-one/plugin-sdk/infra-runtime", async () => {
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/infra-runtime")>("player-one/plugin-sdk/infra-runtime");
   return {
     ...actual,
     waitForTransportReady: (...args: unknown[]) => waitForTransportReadyMock(...args),
@@ -171,8 +171,8 @@ vi.mock("easy/plugin-sdk/infra-runtime", async () => {
 export function installSignalToolResultTestHooks() {
   beforeEach(async () => {
     const [{ resetInboundDedupe }, { resetSystemEventsForTest }] = await Promise.all([
-      import("easy/plugin-sdk/reply-runtime"),
-      import("easy/plugin-sdk/infra-runtime"),
+      import("player-one/plugin-sdk/reply-runtime"),
+      import("player-one/plugin-sdk/infra-runtime"),
     ]);
     resetInboundDedupe();
     config = {

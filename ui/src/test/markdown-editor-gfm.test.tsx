@@ -43,13 +43,13 @@ describe("the rich Markdown editor", () => {
 
   it("draws a workspace picture from the file's folder when it knows it, and names it when it does not", async () => {
     const md = "![chart](img/chart.png)\n";
-    const resolveAssetUrl = async (path: string) => `https://easy.test/f?path=${path}`;
+    const resolveAssetUrl = async (path: string) => `https://player-one.test/f?path=${path}`;
     const { unmount } = render(
       <MarkdownAssetsContext.Provider value={{ baseDir: "reports", resolveAssetUrl }}>
         <MarkdownEditor value={md} />
       </MarkdownAssetsContext.Provider>,
     );
-    await waitFor(() => expect(screen.getByRole("img", { name: "chart" }).getAttribute("src")).toBe("https://easy.test/f?path=reports/img/chart.png"));
+    await waitFor(() => expect(screen.getByRole("img", { name: "chart" }).getAttribute("src")).toBe("https://player-one.test/f?path=reports/img/chart.png"));
     unmount();
     render(<MarkdownEditor value={md} />);
     expect(screen.getByText("Image: chart")).toBeTruthy();

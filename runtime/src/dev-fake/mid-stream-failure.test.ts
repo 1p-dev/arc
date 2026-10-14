@@ -136,16 +136,16 @@ describe("mid-stream failure modes", () => {
   });
 
   it("stops after the configured number of content frames", async () => {
-    const previous = process.env.EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER;
-    process.env.EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER = "1";
+    const previous = process.env.PLAYER_ONE_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER;
+    process.env.PLAYER_ONE_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER = "1";
     try {
       const { frames } = await streamRequest("stream-error");
       expect(contentOf(frames)).toHaveLength(1);
     } finally {
       if (previous === undefined) {
-        delete process.env.EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER;
+        delete process.env.PLAYER_ONE_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER;
       } else {
-        process.env.EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER = previous;
+        process.env.PLAYER_ONE_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER = previous;
       }
     }
   });
@@ -197,9 +197,9 @@ describe("mid-stream failure vocabulary", () => {
 
   it("defaults to two content frames, and honors an override", () => {
     expect(resolveStreamFailAfterChunks({})).toBe(2);
-    expect(resolveStreamFailAfterChunks({ EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER: "5" })).toBe(5);
+    expect(resolveStreamFailAfterChunks({ PLAYER_ONE_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER: "5" })).toBe(5);
     for (const bad of ["0", "-1", "nonsense", ""]) {
-      expect(resolveStreamFailAfterChunks({ EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER: bad })).toBe(2);
+      expect(resolveStreamFailAfterChunks({ PLAYER_ONE_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER: bad })).toBe(2);
     }
   });
 });

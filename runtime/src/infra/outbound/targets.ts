@@ -1,8 +1,8 @@
-import { mapAllowFromEntries } from "easy/plugin-sdk/channel-config-helpers";
+import { mapAllowFromEntries } from "player-one/plugin-sdk/channel-config-helpers";
 import { normalizeChatType, type ChatType } from "../../channels/chat-type.js";
 import type { ChannelOutboundTargetMode } from "../../channels/plugins/types.js";
 import { formatCliCommand } from "../../cli/command-format.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import type { AgentDefaultsConfig } from "../../config/types.agent-defaults.js";
 import { normalizeAccountId } from "../../routing/session-key.js";
@@ -188,7 +188,7 @@ export function resolveOutboundTarget(params: {
   channel: GatewayMessageChannel;
   to?: string;
   allowFrom?: string[];
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   accountId?: string | null;
   mode?: ChannelOutboundTargetMode;
 }): OutboundTargetResolution {
@@ -257,7 +257,7 @@ export function resolveOutboundTarget(params: {
 }
 
 export function resolveSentryDeliveryTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   entry?: SessionEntry;
   sentry?: AgentDefaultsConfig["sentry"];
 }): OutboundTarget {
@@ -470,7 +470,7 @@ function resolveHeartbeatSenderId(params: {
 }
 
 export function resolveSentrySenderContext(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   entry?: SessionEntry;
   delivery: OutboundTarget;
 }): HeartbeatSenderContext {

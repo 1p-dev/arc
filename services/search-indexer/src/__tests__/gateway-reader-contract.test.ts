@@ -108,7 +108,7 @@ describe("gateway session-reader wire contract", () => {
     expect(page.lineage).toBeTruthy();
     // The indexer builds every message document id from this locator, so its
     // survival through parsing is the part that matters.
-    const locator = page.items[0]?.__openclaw as Record<string, unknown>;
+    const locator = page.items[0]?.__playerOne as Record<string, unknown>;
     expect(locator).toMatchObject({ id: "015393fd", seq: 1 });
     expect(typeof locator.ts).toBe("number");
   });

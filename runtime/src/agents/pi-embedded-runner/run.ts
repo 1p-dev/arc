@@ -25,7 +25,7 @@ import { withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
-import { resolveEasyCodingAgentDir } from "../agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { hasConfiguredModelFallbacks } from "../agent-scope.js";
 import {
   type AccountPreferenceSource,
@@ -48,7 +48,7 @@ import {
 import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "../compaction-policy.js";
-import { createEasyCompactionContinuationGate } from "../compaction-scheduler.js";
+import { createPlayerOneCompactionContinuationGate } from "../compaction-scheduler.js";
 import { recordCompactionEdge } from "../compaction-service.js";
 import { describeUnknownOverflowShape, detectContextOverflow } from "../context-overflow-detection.js";
 import {
@@ -79,7 +79,7 @@ import {
 } from "../model-auth.js";
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
 import { resolveRunModelRef } from "../model-selection.js";
-import { ensureEasyModelsJson } from "../models-config.js";
+import { ensurePlayerOneModelsJson } from "../models-config.js";
 import {
   formatBillingErrorMessage,
   classifyFailoverReason,
@@ -512,7 +512,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
             }
             let provider = runModelRef.provider;
             let modelId = runModelRef.model;
-            const agentDir = params.agentDir ?? resolveEasyCodingAgentDir();
+            const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
             // An explicit account probe has no outer model-fallback loop, but it must
             // still take the runner's FailoverError path. Otherwise an assistant-side
             // provider failure can resolve as an error payload and be mistaken for a
@@ -524,7 +524,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                 agentId: params.agentId,
                 sessionKey: params.sessionKey,
               });
-            await ensureEasyModelsJson(params.config, agentDir);
+            await ensurePlayerOneModelsJson(params.config, agentDir);
 
             // Run before_model_resolve hooks early so plugins can override the
             // provider/model before resolveModel().
@@ -1428,7 +1428,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
               let authRetryPending = false;
               // #498: profiles that already spent their one-shot refresh rescue.
               const rescuedOAuthProfiles = new Set<string>();
-              const easyCompactionContinuationGate = createEasyCompactionContinuationGate();
+              const playerOneCompactionContinuationGate = createPlayerOneCompactionContinuationGate();
               // Monotonic, explicit persistence state. Credential/model failures can
               // happen after the embedded session exists but before prompt submission,
               // so merely returning from an attempt is not evidence that a turn exists.
@@ -1601,7 +1601,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
                   contextEngine,
                   contextTokenBudget: ctxInfo.tokens,
-                  suppressEasyCompaction: easyCompactionContinuationGate.consumeThresholdSuppression(),
+                  suppressPlayerOneCompaction: playerOneCompactionContinuationGate.consumeThresholdSuppression(),
                   skillsSnapshot: params.skillsSnapshot,
                   prompt,
                   inputSystemEntry: params.inputSystemEntry,
@@ -2387,12 +2387,12 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                 }
 
                 if (
-                  attempt.easyCompactionRequest &&
+                  attempt.playerOneCompactionRequest &&
                   !aborted &&
                   !promptError &&
-                  (attempt.easyCompactionPaused || lastAssistant?.stopReason !== "error")
+                  (attempt.playerOneCompactionPaused || lastAssistant?.stopReason !== "error")
                 ) {
-                  const request = attempt.easyCompactionRequest;
+                  const request = attempt.playerOneCompactionRequest;
                   const outputAllowanceExhausted = request.cause === "output_allowance_exhausted";
                   const localCompactionDiagId = createCompactionDiagId();
                   const localRuntimeContext = {
@@ -2422,7 +2422,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     }),
                     runId: params.runId,
                     diagId: localCompactionDiagId,
-                    trigger: "local_easy",
+                    trigger: "local_playerOne",
                     mechanism: request.mechanism,
                     ...(request.projectedInputTokens !== undefined
                       ? { currentTokenCount: request.projectedInputTokens }
@@ -2430,7 +2430,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     triggerPolicy: request.boundaries.diagnostics,
                   };
                   log.info(
-                    `[compaction] mechanism=local_easy provider=${provider}/${modelId} ` +
+                    `[compaction] mechanism=local_playerOne provider=${provider}/${modelId} ` +
                       `cause=${request.cause} ` +
                       `contextWindow=${request.boundaries.contextWindowTokens} ` +
                       `warningBoundary=${request.boundaries.warningBoundaryTokens} ` +
@@ -2456,7 +2456,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   // transcript snapshot, which during a run generally arrives after
                   // the run has finished, so a compaction lasting minutes showed the
                   // operator a chat that simply sat there. Only the pi auto-compaction
-                  // subscriber emitted this stream before, which is why the Easy path
+                  // subscriber emitted this stream before, which is why the Player One path
                   // -- the one that actually runs here -- was invisible.
                   const writeDurableLocalCompactionStatus = (
                     state: "running" | "completed" | "cancelled" | "failed" | "skipped",
@@ -2469,11 +2469,11 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       signalRunId: params.runId,
                       operationId: localCompactionOperationId,
                       state,
-                      trigger: "local_easy",
+                      trigger: "local_playerOne",
                     });
                     if (!statusResult.ok) {
                       log.warn(
-                        `local Easy compaction status entry not written: ${statusResult.error ?? "unknown error"}`,
+                        `local Player One compaction status entry not written: ${statusResult.error ?? "unknown error"}`,
                       );
                     }
                     return durable && statusResult.ok;
@@ -2486,7 +2486,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                         hookCtx,
                       );
                     } catch (hookError) {
-                      log.warn(`before_compaction hook failed during local Easy compaction: ${String(hookError)}`);
+                      log.warn(`before_compaction hook failed during local Player One compaction: ${String(hookError)}`);
                     }
                   }
                   let compactResult: Awaited<ReturnType<typeof contextEngine.compact>>;
@@ -2515,12 +2515,12 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       });
                     } else {
                       log.warn(
-                        `[compaction] mechanism=local_easy outcome=${compactResult.reason ?? "no_real_history"}`,
+                        `[compaction] mechanism=local_playerOne outcome=${compactResult.reason ?? "no_real_history"}`,
                       );
                     }
                   } catch (error) {
                     compactResult = { ok: false, compacted: false, reason: String(error) };
-                    log.warn(`[compaction] mechanism=local_easy outcome=failed error=${describeUnknownError(error)}`);
+                    log.warn(`[compaction] mechanism=local_playerOne outcome=failed error=${describeUnknownError(error)}`);
                   }
                   writeDurableLocalCompactionStatus(
                     params.abortSignal?.aborted
@@ -2548,11 +2548,11 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                         hookCtx,
                       );
                     } catch (hookError) {
-                      log.warn(`after_compaction hook failed during local Easy compaction: ${String(hookError)}`);
+                      log.warn(`after_compaction hook failed during local Player One compaction: ${String(hookError)}`);
                     }
                   }
-                  if (attempt.easyCompactionPaused) {
-                    const pausedResolution = easyCompactionContinuationGate.resolvePausedCompaction({
+                  if (attempt.playerOneCompactionPaused) {
+                    const pausedResolution = playerOneCompactionContinuationGate.resolvePausedCompaction({
                       ...compactResult,
                       cause: request.cause,
                     });
@@ -2563,8 +2563,8 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     }
                     if (pausedResolution.action === "retry_once_without_threshold") {
                       log.info(
-                        `[compaction] mechanism=local_easy outcome=${pausedResolution.reason} ` +
-                          "continuing once without the Easy threshold scheduler",
+                        `[compaction] mechanism=local_playerOne outcome=${pausedResolution.reason} ` +
+                          "continuing once without the Player One threshold scheduler",
                       );
                       continue;
                     }
@@ -2585,7 +2585,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       });
                     }
                     throw new Error(
-                      `Easy compaction could not resume the paused tool loop: ${pausedResolution.reason ?? "unknown"}`,
+                      `Player One compaction could not resume the paused tool loop: ${pausedResolution.reason ?? "unknown"}`,
                     );
                   }
                 }

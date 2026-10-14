@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   getCompactionReport,
   getCoveredRangeForEntry,
@@ -103,19 +103,19 @@ function seedOffsetsIndex(params: {
 }): void {
   const now = "2026-08-02T10:00:00.000Z";
   const fileSize = fs.statSync(params.transcriptPath).size;
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO session_index (sessionKey, sessionId, agentId, lastTextAt, createdAt, updatedAt)
        VALUES (?, ?, 'main', ?, ?, ?)`,
     )
     .run(params.sessionKey, params.sessionId, now, now, now);
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO chat_history_index (sessionId, transcriptPath, schemaVersion, fileSize, mtimeMs, updatedAt)
        VALUES (?, ?, 7, ?, 0, ?)`,
     )
     .run(params.sessionId, params.transcriptPath, fileSize, now);
-  const insert = getEasyDb().prepare(
+  const insert = getPlayerOneDb().prepare(
     `INSERT INTO chat_history_offsets (sessionId, seq, byteStart, byteLen, kind)
      VALUES (?, ?, ?, ?, ?)`,
   );
@@ -125,16 +125,16 @@ function seedOffsetsIndex(params: {
 }
 
 beforeEach(() => {
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-compaction-reports-store-"));
-  setEasyDbPathForTests(path.join(tempDir, "easy.db"));
-  getEasyDb();
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-compaction-reports-store-"));
+  setPlayerOneDbPathForTests(path.join(tempDir, "1p.db"));
+  getPlayerOneDb();
   resetCompactionReportsStoreForTest();
 });
 
 afterEach(() => {
   resetCompactionReportsStoreForTest();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
@@ -195,8 +195,8 @@ describe("report revisions for the session catalog", () => {
     // The catalog is the entry point for the whole sweep; a revision lookup must
     // never be what takes it down. Degrading to "no revisions" costs the skip and
     // nothing else.
-    closeEasyDb();
-    setEasyDbPathForTests(path.join(tempDir, "does", "not", "exist", "easy.db"));
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(path.join(tempDir, "does", "not", "exist", "1p.db"));
 
     expect(() => getReportRevsBySessionKeys([SESSION_KEY])).not.toThrow();
     expect(getReportRevsBySessionKeys([SESSION_KEY]).size).toBe(0);
@@ -332,14 +332,14 @@ describe("compaction reports store", () => {
     upsertCompactionReport(report);
     upsertCompactionReport(catalogueAbsent);
     const now = "2026-08-02T10:00:00.000Z";
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO session_index
            (sessionKey, sessionId, agentId, lastTextAt, createdAt, updatedAt)
          VALUES (?, 'replacement-session', 'main', ?, ?, ?)`,
       )
       .run(SESSION_KEY, now, now, now);
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO trash_index
           (entityType, entityKey, parentKey, parentRelation, projectId, title,
@@ -374,7 +374,7 @@ describe("compaction reports store", () => {
     expect(upsertCompactionReportFromEntry(SESSION_KEY, entry)).toBe(true);
 
     expect(
-      getEasyDb().prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?").get(SESSION_KEY),
+      getPlayerOneDb().prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?").get(SESSION_KEY),
     ).toEqual({ count: 1 });
     expect(getCompactionReport(SESSION_KEY, "op-a")).toEqual({
       sessionKey: SESSION_KEY,
@@ -467,7 +467,7 @@ describe("compaction reports store", () => {
       compactionEntryId: "compaction-op-a",
     });
     expect(
-      getEasyDb().prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?").get(SESSION_KEY),
+      getPlayerOneDb().prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?").get(SESSION_KEY),
     ).toEqual({ count: 1 });
   });
 
@@ -529,7 +529,7 @@ describe("compaction reports store", () => {
     // page plus one of converged sessions: the first slice must scan exactly
     // one page and move the cursor past it, the second must find the short
     // last page, reset the cursor and go idle.
-    const db = getEasyDb();
+    const db = getPlayerOneDb();
     const now = "2026-08-02T10:00:00.000Z";
     const insertSession = db.prepare(
       `INSERT INTO session_index (sessionKey, sessionId, agentId, lastTextAt, createdAt, updatedAt)
@@ -553,7 +553,7 @@ describe("compaction reports store", () => {
     }
     const readCursor = () =>
       (
-        db.prepare("SELECT value FROM easy_meta WHERE key = 'compaction_report_repair_sweep_cursor'").get() as
+        db.prepare("SELECT value FROM player_one_meta WHERE key = 'compaction_report_repair_sweep_cursor'").get() as
           | { value?: unknown }
           | undefined
       )?.value ?? "";

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from voice_bot.auth import DEFAULT_AUTH_MODE, parse_auth_mode
 from voice_bot.speech_models import ELEVENLABS_REPLY_TTS, ELEVENLABS_STT
-from voice_bot.wire import EASY_CHAT_TARGET, gateway_token, normalise_chat_target
+from voice_bot.wire import PLAYER_ONE_CHAT_TARGET, gateway_token, normalise_chat_target
 
 
 def _load_local_env() -> None:
@@ -99,10 +99,10 @@ class AppConfig:
 
 
 def load_config() -> AppConfig:
-    # Both spellings, Easy first, from the one env helper in `wire.py`: this
+    # Both spellings, Player One first, from the one env helper in `wire.py`: this
     # voice-bot is shared, so its environment can have been written by a
     # deployment of any age.
-    easy_gateway_token = gateway_token()
+    player_one_gateway_token = gateway_token()
 
     runtime = RuntimeConfig(
         host=os.getenv("VOICE_BOT_HOST", "0.0.0.0"),
@@ -115,9 +115,9 @@ def load_config() -> AppConfig:
     )
 
     chat = ChatConfig(
-        target=normalise_chat_target(os.getenv("VOICE_CHAT_TARGET", EASY_CHAT_TARGET)),
+        target=normalise_chat_target(os.getenv("VOICE_CHAT_TARGET", PLAYER_ONE_CHAT_TARGET)),
         api_base_url=os.getenv("VOICE_CHAT_API_BASE_URL", "http://gateway:18789/v1").rstrip("/"),
-        api_key=(os.getenv("VOICE_CHAT_API_KEY") or easy_gateway_token or "").strip() or None,
+        api_key=(os.getenv("VOICE_CHAT_API_KEY") or player_one_gateway_token or "").strip() or None,
         default_model=(os.getenv("VOICE_CHAT_DEFAULT_MODEL") or "").strip() or None,
     )
 

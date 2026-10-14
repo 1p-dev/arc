@@ -58,7 +58,7 @@ export function isExternalUserConversationalMessage(message: unknown): boolean {
   if (normalizeInputProvenance(record.provenance)?.kind === "internal_system") {
     return false;
   }
-  if (asRecord(record.openclawSystem) || hasToolResultContent(record.content)) {
+  if (asRecord(record.playerOneSystem) || hasToolResultContent(record.content)) {
     return false;
   }
   const text = readMessageTextContent(record.content);
@@ -117,15 +117,15 @@ export function readStampedTurnNo(entry: unknown): number | undefined {
     return undefined;
   }
   return (
-    normalizeTurnNo(record.openclawTurn) ??
-    normalizeTurnNo(asRecord(record.message)?.openclawTurn) ??
-    normalizeTurnNo(asRecord(record.details)?.openclawTurn)
+    normalizeTurnNo(record.playerOneTurn) ??
+    normalizeTurnNo(asRecord(record.message)?.playerOneTurn) ??
+    normalizeTurnNo(asRecord(record.details)?.playerOneTurn)
   );
 }
 
 export function stampMessageWithTurn(message: AgentMessage, turnNo: number): AgentMessage {
   return {
     ...(message as unknown as Record<string, unknown>),
-    openclawTurn: turnNo,
+    playerOneTurn: turnNo,
   } as unknown as AgentMessage;
 }

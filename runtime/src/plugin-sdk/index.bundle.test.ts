@@ -12,7 +12,7 @@ const bundledCoverageEntrySources = buildPluginSdkEntrySources(bundledRepresenta
 
 describe("plugin-sdk bundled exports", () => {
   it("emits importable bundled subpath entries", { timeout: 120_000 }, async () => {
-    const bundleTempRoot = path.join(process.cwd(), "node_modules", ".cache", "easy-plugin-sdk-build");
+    const bundleTempRoot = path.join(process.cwd(), "node_modules", ".cache", "player-one-plugin-sdk-build");
     await fs.mkdir(bundleTempRoot, { recursive: true });
     const outDir = path.join(bundleTempRoot, "bundle");
     await fs.rm(outDir, { recursive: true, force: true });

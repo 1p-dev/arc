@@ -2,26 +2,26 @@ import { describe, expect, it, vi } from "vitest";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import type { VaultHttpUsePolicy } from "../vault/types.js";
 import {
-  EASY_TEST_CONNECTION_RECEIVER_URL_ENV,
-  EASY_TEST_SERVICE_BROKER_CONSUMER,
-  EasyTestServiceAccessTokenProjector,
-  parseEasyTestServiceOAuthBundle,
-  resolveEasyTestServiceReceiverUrl,
-  serializeEasyTestServiceOAuthBundle,
-  type EasyTestServiceEnvironment,
-  type EasyTestServiceMaterialProjectionInput,
-} from "./easy-test-service-oauth.js";
+  PLAYER_ONE_TEST_CONNECTION_RECEIVER_URL_ENV,
+  PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER,
+  PlayerOneTestServiceAccessTokenProjector,
+  parsePlayerOneTestServiceOAuthBundle,
+  resolvePlayerOneTestServiceReceiverUrl,
+  serializePlayerOneTestServiceOAuthBundle,
+  type PlayerOneTestServiceEnvironment,
+  type PlayerOneTestServiceMaterialProjectionInput,
+} from "./player-one-test-service-oauth.js";
 import { GOOGLE_WORKSPACE_BROKER_CONSUMER, serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
 import { projectConnectionBrokerMaterial } from "./material-projector.js";
 
 const RECEIVER_URL = "http://127.0.0.1:19800";
 
-function receiverEnvironment(url = RECEIVER_URL): EasyTestServiceEnvironment {
-  return { [EASY_TEST_CONNECTION_RECEIVER_URL_ENV]: url };
+function receiverEnvironment(url = RECEIVER_URL): PlayerOneTestServiceEnvironment {
+  return { [PLAYER_ONE_TEST_CONNECTION_RECEIVER_URL_ENV]: url };
 }
 
 function oauthMaterial(env = receiverEnvironment()): Buffer {
-  return serializeEasyTestServiceOAuthBundle(
+  return serializePlayerOneTestServiceOAuthBundle(
     {
       clientId: "test-client", // secret-scan-ok
       clientSecret: "test-client-secret", // secret-scan-ok
@@ -34,8 +34,8 @@ function oauthMaterial(env = receiverEnvironment()): Buffer {
 
 function projectionInput(
   material: Buffer,
-  consumer = EASY_TEST_SERVICE_BROKER_CONSUMER,
-): EasyTestServiceMaterialProjectionInput {
+  consumer = PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER,
+): PlayerOneTestServiceMaterialProjectionInput {
   return {
     material,
     binding: {
@@ -101,7 +101,7 @@ function projectionInput(
   };
 }
 
-function httpPolicy(input: EasyTestServiceMaterialProjectionInput): VaultHttpUsePolicy {
+function httpPolicy(input: PlayerOneTestServiceMaterialProjectionInput): VaultHttpUsePolicy {
   const policy = input.binding.policy;
   if (policy.protocol !== "http") {
     throw new Error("expected HTTP test policy");
@@ -109,10 +109,10 @@ function httpPolicy(input: EasyTestServiceMaterialProjectionInput): VaultHttpUse
   return policy;
 }
 
-describe("Easy test service receiver gate", () => {
+describe("Player One test service receiver gate", () => {
   it("accepts only an explicit IPv4 loopback HTTP origin with a port", () => {
-    expect(resolveEasyTestServiceReceiverUrl({})).toBeUndefined();
-    expect(resolveEasyTestServiceReceiverUrl(receiverEnvironment())?.href).toBe("http://127.0.0.1:19800/");
+    expect(resolvePlayerOneTestServiceReceiverUrl({})).toBeUndefined();
+    expect(resolvePlayerOneTestServiceReceiverUrl(receiverEnvironment())?.href).toBe("http://127.0.0.1:19800/");
 
     for (const value of [
       "https://127.0.0.1:19800",
@@ -124,15 +124,15 @@ describe("Easy test service receiver gate", () => {
       "http://127.0.0.1:19800?mode=test",
       "not-a-url",
     ]) {
-      expect(() => resolveEasyTestServiceReceiverUrl(receiverEnvironment(value))).toThrow(
-        "Easy test service receiver URL is invalid",
+      expect(() => resolvePlayerOneTestServiceReceiverUrl(receiverEnvironment(value))).toThrow(
+        "Player One test service receiver URL is invalid",
       );
     }
   });
 
   it("gates strict OAuth bundle serialization and parsing on the receiver", () => {
     const env = receiverEnvironment();
-    const material = serializeEasyTestServiceOAuthBundle(
+    const material = serializePlayerOneTestServiceOAuthBundle(
       {
         clientId: "test-client", // secret-scan-ok
         clientSecret: "test-client-secret", // secret-scan-ok
@@ -141,20 +141,20 @@ describe("Easy test service receiver gate", () => {
       },
       env,
     );
-    expect(parseEasyTestServiceOAuthBundle(material, env)).toEqual({
+    expect(parsePlayerOneTestServiceOAuthBundle(material, env)).toEqual({
       version: 1,
-      provider: EASY_TEST_SERVICE_BROKER_CONSUMER,
+      provider: PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER,
       clientId: "test-client",
       clientSecret: "test-client-secret", // secret-scan-ok
       refreshToken: "test-refresh-token", // secret-scan-ok
       scopes: ["appointments.read", "appointments.write"],
     });
     expect(JSON.parse(material.toString("utf8"))).not.toHaveProperty("accessToken");
-    expect(() => parseEasyTestServiceOAuthBundle(material, {})).toThrow(
-      "Easy test service connection receiver is disabled",
+    expect(() => parsePlayerOneTestServiceOAuthBundle(material, {})).toThrow(
+      "Player One test service connection receiver is disabled",
     );
     expect(() =>
-      serializeEasyTestServiceOAuthBundle(
+      serializePlayerOneTestServiceOAuthBundle(
         {
           clientId: "test-client", // secret-scan-ok
           clientSecret: "test-client-secret", // secret-scan-ok
@@ -163,9 +163,9 @@ describe("Easy test service receiver gate", () => {
         },
         {},
       ),
-    ).toThrow("Easy test service connection receiver is disabled");
+    ).toThrow("Player One test service connection receiver is disabled");
     expect(() =>
-      parseEasyTestServiceOAuthBundle(
+      parsePlayerOneTestServiceOAuthBundle(
         Buffer.from(
           JSON.stringify({
             ...JSON.parse(material.toString("utf8")),
@@ -174,12 +174,12 @@ describe("Easy test service receiver gate", () => {
         ),
         env,
       ),
-    ).toThrow("Easy test service OAuth bundle is invalid");
+    ).toThrow("Player One test service OAuth bundle is invalid");
     material.fill(0);
   });
 });
 
-describe("Easy test service access token projection", () => {
+describe("Player One test service access token projection", () => {
   it("refreshes only at the fixed token endpoint and caches the projected token", async () => {
     const fetch = vi.fn(
       async (_input: string | URL | Request, _init?: RequestInit) =>
@@ -192,7 +192,7 @@ describe("Easy test service access token projection", () => {
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
     );
-    const projector = new EasyTestServiceAccessTokenProjector({
+    const projector = new PlayerOneTestServiceAccessTokenProjector({
       env: receiverEnvironment(),
       fetch: fetch as typeof globalThis.fetch,
       now: () => 1_000_000,
@@ -232,7 +232,7 @@ describe("Easy test service access token projection", () => {
         { status: 200 },
       );
     });
-    const projector = new EasyTestServiceAccessTokenProjector({
+    const projector = new PlayerOneTestServiceAccessTokenProjector({
       env: receiverEnvironment(),
       fetch: fetch as typeof globalThis.fetch,
       refreshSkewMs: 30_000,
@@ -256,20 +256,20 @@ describe("Easy test service access token projection", () => {
   it("fails clearly when the test receiver is disabled", async () => {
     const material = oauthMaterial();
     const fetch = vi.fn();
-    const projector = new EasyTestServiceAccessTokenProjector({
+    const projector = new PlayerOneTestServiceAccessTokenProjector({
       env: {},
       fetch: fetch as typeof globalThis.fetch,
     });
 
     await expect(projector.project(projectionInput(material))).rejects.toThrow(
-      "Easy test service connection receiver is disabled",
+      "Player One test service connection receiver is disabled",
     );
     expect(fetch).not.toHaveBeenCalled();
     material.fill(0);
   });
 
   it("requires the exact structured loopback API policy", async () => {
-    const invalidPolicies: Array<[string, (input: EasyTestServiceMaterialProjectionInput) => void]> = [
+    const invalidPolicies: Array<[string, (input: PlayerOneTestServiceMaterialProjectionInput) => void]> = [
       ["proxy transport", (input) => (httpPolicy(input).transport = "proxy")],
       ["HTTPS", (input) => (httpPolicy(input).scheme = "https")],
       ["another host", (input) => (httpPolicy(input).host = "127.0.0.2")],
@@ -283,7 +283,7 @@ describe("Easy test service access token projection", () => {
       ["same-origin redirects", (input) => (httpPolicy(input).allowSameOriginRedirects = true)],
     ];
     const fetch = vi.fn();
-    const projector = new EasyTestServiceAccessTokenProjector({
+    const projector = new PlayerOneTestServiceAccessTokenProjector({
       env: receiverEnvironment(),
       fetch: fetch as typeof globalThis.fetch,
     });
@@ -292,7 +292,7 @@ describe("Easy test service access token projection", () => {
     for (const [label, mutate] of invalidPolicies) {
       const input = projectionInput(material);
       mutate(input);
-      await expect(projector.project(input), label).rejects.toThrow("Easy test service vault binding is invalid");
+      await expect(projector.project(input), label).rejects.toThrow("Player One test service vault binding is invalid");
     }
     expect(fetch).not.toHaveBeenCalled();
     material.fill(0);
@@ -300,10 +300,10 @@ describe("Easy test service access token projection", () => {
 
   it("never projects a tagged test bundle through another consumer", async () => {
     const material = oauthMaterial();
-    const projector = new EasyTestServiceAccessTokenProjector({ env: {} });
+    const projector = new PlayerOneTestServiceAccessTokenProjector({ env: {} });
 
     await expect(projector.project(projectionInput(material, "another-consumer"))).rejects.toThrow(
-      "Easy test service OAuth material requires the easy test service consumer",
+      "Player One test service OAuth material requires the easy test service consumer",
     );
 
     const ordinary = Buffer.from("ordinary-secret"); // secret-scan-ok
@@ -325,7 +325,7 @@ describe("connection broker material dispatch", () => {
   it("fails closed when an OAuth bundle is paired with the wrong consumer", async () => {
     const testMaterial = oauthMaterial();
     await expect(projectConnectionBrokerMaterial(projectionInput(testMaterial, "another-consumer"))).rejects.toThrow(
-      "Easy test service OAuth material requires the easy test service consumer",
+      "Player One test service OAuth material requires the easy test service consumer",
     );
     testMaterial.fill(0);
 
@@ -348,7 +348,7 @@ describe("connection broker material dispatch", () => {
     );
     googleLike.fill(0);
 
-    const testLike = Buffer.from('{"provider":"easy-test-service","value":"ordinary"}');
+    const testLike = Buffer.from('{"provider":"player-one-test-service","value":"ordinary"}');
     await expect(projectConnectionBrokerMaterial(projectionInput(testLike, "another-consumer"))).resolves.toBe(
       testLike,
     );
@@ -356,18 +356,18 @@ describe("connection broker material dispatch", () => {
   });
 
   it("dispatches the test consumer to its disabled gate", async () => {
-    const previous = process.env[EASY_TEST_CONNECTION_RECEIVER_URL_ENV];
-    delete process.env[EASY_TEST_CONNECTION_RECEIVER_URL_ENV];
+    const previous = process.env[PLAYER_ONE_TEST_CONNECTION_RECEIVER_URL_ENV];
+    delete process.env[PLAYER_ONE_TEST_CONNECTION_RECEIVER_URL_ENV];
     const material = oauthMaterial();
     try {
       await expect(projectConnectionBrokerMaterial(projectionInput(material))).rejects.toThrow(
-        "Easy test service connection receiver is disabled",
+        "Player One test service connection receiver is disabled",
       );
     } finally {
       if (previous === undefined) {
-        delete process.env[EASY_TEST_CONNECTION_RECEIVER_URL_ENV];
+        delete process.env[PLAYER_ONE_TEST_CONNECTION_RECEIVER_URL_ENV];
       } else {
-        process.env[EASY_TEST_CONNECTION_RECEIVER_URL_ENV] = previous;
+        process.env[PLAYER_ONE_TEST_CONNECTION_RECEIVER_URL_ENV] = previous;
       }
       material.fill(0);
     }

@@ -25,13 +25,13 @@ export function loadVitestExperimentalConfig(env: EnvMap = process.env): {
     printImportBreakdown?: true;
   } = {};
 
-  if (!isDisabled(env.OPENCLAW_VITEST_FS_MODULE_CACHE)) {
+  if (!isDisabled(env.PLAYER_ONE_VITEST_FS_MODULE_CACHE)) {
     experimental.fsModuleCache = true;
   }
-  if (isEnabled(env.OPENCLAW_VITEST_IMPORT_DURATIONS)) {
+  if (isEnabled(env.PLAYER_ONE_VITEST_IMPORT_DURATIONS)) {
     experimental.importDurations = { print: true };
   }
-  if (isEnabled(env.OPENCLAW_VITEST_PRINT_IMPORT_BREAKDOWN)) {
+  if (isEnabled(env.PLAYER_ONE_VITEST_PRINT_IMPORT_BREAKDOWN)) {
     experimental.printImportBreakdown = true;
   }
 
@@ -60,11 +60,11 @@ export function loadVitestExperimentalConfig(env: EnvMap = process.env): {
  * It has to be an environment variable set BEFORE the process starts, so the
  * config module is the last place it can be set and still work: vitest reads
  * `{ ...process.env }` when it spawns each pool worker, so an assignment here
- * reaches every fork. Opt out with EASY_TEST_NO_COMPILE_CACHE=1; an explicit
+ * reaches every fork. Opt out with PLAYER_ONE_TEST_NO_COMPILE_CACHE=1; an explicit
  * NODE_COMPILE_CACHE always wins.
  */
 export function resolveVitestCompileCacheDir(env: EnvMap = process.env, repoRoot = "."): string | null {
-  if (isEnabled(env.EASY_TEST_NO_COMPILE_CACHE)) {
+  if (isEnabled(env.PLAYER_ONE_TEST_NO_COMPILE_CACHE)) {
     return null;
   }
   const explicit = env.NODE_COMPILE_CACHE?.trim();

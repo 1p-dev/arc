@@ -5,7 +5,7 @@
  * The platform keeps two roots (canon/paths.ts): the state dir and the config
  * home, coinciding only on bare metal. Every time a resolver disagreed with
  * another, a file landed in the wrong tree and stayed: six empty `.db` files
- * at mai's config-home root, a same-named `openclaw.json` with its `.bak` ring
+ * at mai's config-home root, a same-named `1p.json` with its `.bak` ring
  * and a `sessions.db` under a k8s tenant's config home beside the live copies
  * in `/data/state`, stray `team-orchestration.db` and `plugin.db` at a state
  * root. None of them is read by anything; all of them mislead the next person
@@ -17,12 +17,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { CONFIG_FILENAME } from "../canon/config-path.js";
 import { isSamePath } from "../canon/paths.js";
-import { resolveEasyConfigHome, resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneConfigHome, resolvePlayerOneStateDir } from "../canon/paths.js";
 
 export type StrayStateFileKind =
   /** A zero-byte `.db` at a root: a database opened by a resolver that never wrote to it. */
   | "empty-db-at-root"
-  /** A regular `openclaw.json` (or a member of its backup ring) under a config home that is not the state dir. */
+  /** A regular `1p.json` (or a member of its backup ring) under a config home that is not the state dir. */
   | "config-copy-at-config-home"
   /** A non-empty `.db` under a config home that is not the state dir: state kept in the wrong tree. */
   | "state-db-at-config-home"
@@ -54,7 +54,7 @@ function isConfigRingMember(name: string): boolean {
 
 /**
  * Spelling-aware: the two sides come from DIFFERENT resolver routes
- * (`resolveEasyStateDir` honours `EASY_STATE_DIR`, `resolveEasyConfigHome` is
+ * (`resolvePlayerOneStateDir` honours `PLAYER_ONE_STATE_DIR`, `resolvePlayerOneConfigHome` is
  * HOME-relative). Raw, a bare-metal host whose one tree answers to both names
  * reads as a split layout, and the diagnostic reports the live config, its
  * whole backup ring and every real database as strays "nothing reads".
@@ -88,8 +88,8 @@ export function listStrayStateFiles(
   } = {},
 ): StrayStateFile[] {
   const env = options.env ?? process.env;
-  const stateDir = path.resolve(options.stateDir ?? resolveEasyStateDir(env));
-  const configHome = path.resolve(options.configHome ?? resolveEasyConfigHome(env));
+  const stateDir = path.resolve(options.stateDir ?? resolvePlayerOneStateDir(env));
+  const configHome = path.resolve(options.configHome ?? resolvePlayerOneConfigHome(env));
   const now = options.now ?? Date.now();
   const split = !samePath(stateDir, configHome);
   const findings: StrayStateFile[] = [];

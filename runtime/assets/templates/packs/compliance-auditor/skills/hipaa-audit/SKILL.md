@@ -2,7 +2,7 @@
 name: hipaa-audit
 parent: audit-core
 description: "HIPAA field notes: the Risk Analysis Initiative, the addressable/required regime that's ending, the breach presumption, ePHI scope, and BAA chains."
-metadata: {"easy": {"emoji": "🏥", "always": false}}
+metadata: {"player-one": {"emoji": "🏥", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,1 +1,1 @@
-export { getProxyUrlFromFetch, makeProxyFetch } from "easy/plugin-sdk/infra-runtime";
+export { getProxyUrlFromFetch, makeProxyFetch } from "player-one/plugin-sdk/infra-runtime";

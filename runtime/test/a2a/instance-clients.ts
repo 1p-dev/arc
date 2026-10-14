@@ -32,7 +32,7 @@ export type ConnectTarget = {
  * An operator client bound to a device identity under THIS instance's home.
  *
  * `connectGatewayClient` otherwise derives the identity path from the TEST
- * process's `EASY_STATE_DIR ?? HOME`, so two instances end up talked to by one
+ * process's `PLAYER_ONE_STATE_DIR ?? HOME`, so two instances end up talked to by one
  * device and a cross-instance auth assertion proves nothing.
  *
  * Retried, because a gateway that has just come back can answer `/healthz` a
@@ -167,8 +167,8 @@ export async function waitForProvisionedAgent(
 
 /**
  * An operator client for a SIGNED-IN browser device: what a password re-check
- * needs. The instance must boot with a seed user (`EASY_SEED_USERNAME` and
- * `EASY_SEED_PASSWORD`, the platform's own variables). This signs in through
+ * needs. The instance must boot with a seed user (`PLAYER_ONE_SEED_USERNAME` and
+ * `PLAYER_ONE_SEED_PASSWORD`, the platform's own variables). This signs in through
  * `POST /api/auth/login` with the device id of the identity the client then
  * presents on the handshake, exactly as the browser does, so the runtime finds
  * the user behind the connection by its device.

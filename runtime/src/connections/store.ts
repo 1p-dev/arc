@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionInputOrigin } from "../agents/session-input/types.js";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import type { ConnectionOAuthIntent, ConnectionOAuthIntentStatus } from "./types.js";
 
 const TERMINAL_RETENTION_MS = 30 * 24 * 60 * 60_000;
@@ -75,7 +75,7 @@ function rowToIntent(row: Record<string, unknown>): ConnectionOAuthIntent {
 export class ConnectionOAuthIntentStore {
   readonly #db: DatabaseSync;
 
-  constructor(db: DatabaseSync = getEasyDb()) {
+  constructor(db: DatabaseSync = getPlayerOneDb()) {
     this.#db = db;
   }
 

@@ -1,5 +1,5 @@
 /**
- * Three of the Easy Rider seeing verbs as the `nodes` tool sees them:
+ * Three of the Sidekick seeing verbs as the `nodes` tool sees them:
  * `screen.capture`, `screen.displays` and `windows.list`.
  *
  * The other two, `ui.snapshot` and `ui.verify`, read the screen through the
@@ -8,7 +8,7 @@
  * all five; only the parsing is different.
  *
  * The wire shapes belong to the companion, and which access mode admits each
- * verb belongs to `infra/rider-contract.ts`. This module is the reading of what
+ * verb belongs to `infra/sidekick-contract.ts`. This module is the reading of what
  * comes back, plus the words a refusal reaches the model in.
  *
  * Parsing is tolerant in one direction only, the way
@@ -29,8 +29,8 @@ import * as path from "node:path";
 import { resolveCliName } from "../../cli/cli-name.js";
 import { writeBase64ToFile } from "../../cli/nodes-camera.js";
 import { asNumber, asRecord, asString, resolveTempPathParts } from "../../cli/nodes-media-utils.js";
-import { RIDER_VERBS, RIDER_VERBS_BY_TOOL } from "../../infra/rider-contract.js";
-import { riderModeLabel, riderModeNeededFor, riderToolLabel } from "../../infra/rider-mode.js";
+import { SIDEKICK_VERBS, SIDEKICK_VERBS_BY_TOOL } from "../../infra/sidekick-contract.js";
+import { sidekickModeLabel, sidekickModeNeededFor, sidekickToolLabel } from "../../infra/sidekick-mode.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 
 /**
@@ -40,7 +40,7 @@ import type { NodeListNode } from "../../shared/node-list-types.js";
  * than a `node command not allowed` on somebody's computer -- the failure this
  * whole contract exists to stop.
  */
-type ScreenVerb = (typeof RIDER_VERBS_BY_TOOL.screen)[number];
+type ScreenVerb = (typeof SIDEKICK_VERBS_BY_TOOL.screen)[number];
 const screenVerb = <T extends ScreenVerb>(verb: T): T => verb;
 
 export const SCREEN_CAPTURE_COMMAND = screenVerb("screen.capture");
@@ -48,8 +48,8 @@ export const SCREEN_DISPLAYS_COMMAND = screenVerb("screen.displays");
 export const WINDOWS_LIST_COMMAND = screenVerb("windows.list");
 
 /**
- * `screen.record` predates the Rider contract and phones serve it too, so it is
- * not one of `RIDER_VERBS_BY_TOOL`. On a companion it takes a recording of
+ * `screen.record` predates the Sidekick contract and phones serve it too, so it is
+ * not one of `SIDEKICK_VERBS_BY_TOOL`. On a companion it takes a recording of
  * somebody's screen over time rather than one frame of it, so it sits at Change
  * things rather than with the seeing verbs.
  */
@@ -60,13 +60,13 @@ export const SCREEN_RECORD_COMMAND = "screen.record";
  * words. Derived from the contract, so the day a verb moves between the seeing
  * set and the acting set the refusal moves with it.
  */
-export const RIDER_MODE_NEEDED: Record<string, string> = {
-  ...riderModeNeededFor([SCREEN_CAPTURE_COMMAND, SCREEN_DISPLAYS_COMMAND, WINDOWS_LIST_COMMAND]),
-  [SCREEN_RECORD_COMMAND]: riderModeLabel("control"),
+export const SIDEKICK_MODE_NEEDED: Record<string, string> = {
+  ...sidekickModeNeededFor([SCREEN_CAPTURE_COMMAND, SCREEN_DISPLAYS_COMMAND, WINDOWS_LIST_COMMAND]),
+  [SCREEN_RECORD_COMMAND]: sidekickModeLabel("control"),
 };
 
 /** What a verb is called when telling somebody their computer does not do it. */
-export const RIDER_CAPABILITY_LABEL: Record<string, string> = {
+export const SIDEKICK_CAPABILITY_LABEL: Record<string, string> = {
   [SCREEN_CAPTURE_COMMAND]: "screen capture",
   [SCREEN_DISPLAYS_COMMAND]: "screen capture",
   [WINDOWS_LIST_COMMAND]: "screen capture",
@@ -95,14 +95,14 @@ export type ScreenCapturePayload = {
   downscaledFrom?: ScreenCaptureSize;
 };
 
-export type RiderDisplay = {
+export type SidekickDisplay = {
   id: string;
   name?: string;
   scale?: number;
   primary?: boolean;
 };
 
-export type RiderWindow = {
+export type SidekickWindow = {
   id: string;
   title?: string;
   process?: string;
@@ -172,10 +172,10 @@ export function parseScreenCapturePayload(value: unknown): ScreenCapturePayload 
   };
 }
 
-export function parseDisplaysPayload(value: unknown): RiderDisplay[] {
+export function parseDisplaysPayload(value: unknown): SidekickDisplay[] {
   const obj = asRecord(value);
   const rows = Array.isArray(obj.displays) ? obj.displays : [];
-  const displays: RiderDisplay[] = [];
+  const displays: SidekickDisplay[] = [];
   for (const row of rows) {
     const entry = asRecord(row);
     const id = asId(entry.id);
@@ -194,10 +194,10 @@ export function parseDisplaysPayload(value: unknown): RiderDisplay[] {
   return displays;
 }
 
-export function parseWindowsPayload(value: unknown): RiderWindow[] {
+export function parseWindowsPayload(value: unknown): SidekickWindow[] {
   const obj = asRecord(value);
   const rows = Array.isArray(obj.windows) ? obj.windows : [];
-  const windows: RiderWindow[] = [];
+  const windows: SidekickWindow[] = [];
   for (const row of rows) {
     const entry = asRecord(row);
     const id = asId(entry.id);
@@ -261,27 +261,27 @@ export function describeScreenCapture(payload: ScreenCapturePayload): string {
 }
 
 /**
- * The two shapes of `RIDER_DRIVER_UNAVAILABLE` that mean the computer's build
+ * The two shapes of `SIDEKICK_DRIVER_UNAVAILABLE` that mean the computer's build
  * has no driver in it at all, in the driver bridge's own words.
  *
  * `crates/driver/src/lib.rs`, `platform_driver()`, builds a null driver with
  * one of two reasons and every verb then answers with it: `no
- * easy-rider-driver beside <the running executable>` when the helper is not
- * installed next to the app, and `Easy Rider has no desktop driver on <os>`
+ * sidekick-driver beside <the running executable>` when the helper is not
+ * installed next to the app, and `Sidekick has no desktop driver on <os>`
  * when the platform has none. Neither is a permission, and that distinction is
  * the whole point of reading the reason: on 2026-09-11 a Mac release shipped
  * with no helper in the bundle, every capture answered
- * RIDER_DRIVER_UNAVAILABLE, and the sentence here sent the owner to Screen
+ * SIDEKICK_DRIVER_UNAVAILABLE, and the sentence here sent the owner to Screen
  * Recording for a day (engram, 2026-09-12). The remaining reasons -- a helper
  * that would not start, stopped listening or exited -- are faults rather than
  * absences, and get the other sentence.
  */
 function noDesktopDriver(reason: string | undefined): boolean {
-  return /no easy-rider-driver beside|has no desktop driver on/i.test(reason ?? "");
+  return /no sidekick-driver beside|has no desktop driver on/i.test(reason ?? "");
 }
 
 /**
- * A `RIDER_CAPTURE_FAILED` that is the operating system saying no, rather than
+ * A `SIDEKICK_CAPTURE_FAILED` that is the operating system saying no, rather than
  * a capture that went wrong.
  *
  * This is the case the Screen Recording sentence was always for, and the
@@ -300,23 +300,23 @@ function screenRecordingRefused(reason: string | undefined): boolean {
 /**
  * A refusal the model must be able to act on rather than retry.
  *
- * The companion answers a failed seeing verb with a `RIDER_*` code, and each
+ * The companion answers a failed seeing verb with a `SIDEKICK_*` code, and each
  * one has a different next move: a mode the owner has to raise, a tool they
  * have not ticked, a target that has gone, a driver permission only the owner
  * can grant, or a capture that genuinely failed and is worth one more attempt.
  * Collapsing them into "screen capture failed" is how an agent ends up retrying
  * something that will never work.
  *
- * `RIDER_TOOL_NOT_GRANTED` lives here rather than in one family's own reading
+ * `SIDEKICK_TOOL_NOT_GRANTED` lives here rather than in one family's own reading
  * because every family can meet it: the person ticks the tools one at a time
  * under whichever mode they chose, so a screenshot, a click and a file read are
  * each refused by an unticked box, and all three need the same sentence.
- * `RIDER_PERMISSION_REQUIRED` is shared the same way and for the same reason:
+ * `SIDEKICK_PERMISSION_REQUIRED` is shared the same way and for the same reason:
  * the element verbs raise it today, the acting verbs reach it through
- * `riderControlFailureText`'s fall-through, and a permission the operating
+ * `sidekickControlFailureText`'s fall-through, and a permission the operating
  * system is withholding reads identically whichever verb met it.
  */
-export function riderScreenFailureText(params: {
+export function sidekickScreenFailureText(params: {
   code?: string;
   message?: string;
   mode?: string;
@@ -325,44 +325,44 @@ export function riderScreenFailureText(params: {
   tool?: string;
 }): string | null {
   const code = params.code?.trim();
-  if (!code?.startsWith("RIDER_")) {
+  if (!code?.startsWith("SIDEKICK_")) {
     return null;
   }
   const said = params.message?.trim();
   const detail = said ? ` (${said})` : "";
   switch (code) {
-    case "RIDER_MODE_REFUSED":
-      return `the user's Easy Rider is in ${params.mode ?? "a lower mode"}; this needs ${
-        params.needs ?? riderModeLabel("observe")
+    case "SIDEKICK_MODE_REFUSED":
+      return `the user's Sidekick is in ${params.mode ?? "a lower mode"}; this needs ${
+        params.needs ?? sidekickModeLabel("observe")
       } or higher; ask the user to raise it, do not retry`;
-    case "RIDER_TOOL_NOT_GRANTED": {
+    case "SIDEKICK_TOOL_NOT_GRANTED": {
       // The mode is already the right one: the box beside this tool is not
       // ticked. Sending the owner to the mode picker instead is a loop.
-      const label = params.tool?.trim() ? riderToolLabel(params.tool) : "";
+      const label = params.tool?.trim() ? sidekickToolLabel(params.tool) : "";
       return label
-        ? `Easy Rider on this computer does not have ${label} ticked; ask the user to tick ${label} on the connection page, do not retry`
-        : `Easy Rider on this computer does not have this tool ticked${detail}; ask the user to tick it on the connection page, do not retry`;
+        ? `Sidekick on this computer does not have ${label} ticked; ask the user to tick ${label} on the connection page, do not retry`
+        : `Sidekick on this computer does not have this tool ticked${detail}; ask the user to tick it on the connection page, do not retry`;
     }
-    case "RIDER_TARGET_NOT_FOUND":
+    case "SIDEKICK_TARGET_NOT_FOUND":
       return `that display or window is not there any more${detail}; list displays or windows again and pick from what comes back`;
-    case "RIDER_DRIVER_UNAVAILABLE":
+    case "SIDEKICK_DRIVER_UNAVAILABLE":
       return noDesktopDriver(said)
-        ? `that computer's Easy Rider build has no desktop driver in it${detail}, so it cannot see a screen at all; this is an installation problem and not a permission, and no setting the user changes will help. Tell them to reinstall Easy Rider from a build that carries the driver helper, and do not retry`
+        ? `that computer's Sidekick build has no desktop driver in it${detail}, so it cannot see a screen at all; this is an installation problem and not a permission, and no setting the user changes will help. Tell them to reinstall Sidekick from a build that carries the driver helper, and do not retry`
         : `the computer's desktop driver is not answering${detail}; it is not a permission, so nothing the user grants will help; tell them rather than retrying`;
-    case "RIDER_PERMISSION_REQUIRED":
+    case "SIDEKICK_PERMISSION_REQUIRED":
       // The companion's own sentence, whole. It is the only thing that knows
       // which permission is missing and where the person grants it -- on a Mac
       // without Accessibility the element verbs used to just come back empty,
       // so the driver now asks the operating system and says so in the words
-      // of that operating system's own settings (Rider 0b070fe). Rewording it
+      // of that operating system's own settings (Sidekick 0b070fe). Rewording it
       // here could only make it less exact, and a gateway that has never heard
       // of the code already passes it through unchanged.
       return said
         ? `${said}; do not retry until the user says they have granted it`
-        : `Easy Rider needs a permission on that computer's operating system that it has not been granted, and it did not say which; ask the user to check Easy Rider's permissions in their system settings, and do not retry until they say they have granted it`;
-    case "RIDER_CAPTURE_FAILED":
+        : `Sidekick needs a permission on that computer's operating system that it has not been granted, and it did not say which; ask the user to check Sidekick's permissions in their system settings, and do not retry until they say they have granted it`;
+    case "SIDEKICK_CAPTURE_FAILED":
       return screenRecordingRefused(said)
-        ? `the computer's operating system refused the capture${detail}; on macOS the owner grants Screen Recording to Easy Rider in System Settings > Privacy & Security and restarts it; do not retry until they say they have`
+        ? `the computer's operating system refused the capture${detail}; on macOS the owner grants Screen Recording to Sidekick in System Settings > Privacy & Security and restarts it; do not retry until they say they have`
         : `the capture failed on the computer${detail}; one retry is reasonable, then tell the user rather than trying again`;
     default:
       return said || code;
@@ -374,25 +374,25 @@ export function riderScreenFailureText(params: {
  *
  * The wire contract puts what a sentence has to name -- the tool, the root, the
  * granted roots -- in `details` and leaves `message` as prose
- * (`planning/easy-rider/PLAN.md` section 6, settled 2026-09-07). Reading the
+ * (`planning/sidekick/PLAN.md` section 6, settled 2026-09-07). Reading the
  * prose for those facts is how a refusal ends up saying `Projects is read-only
  * is read-only`.
  */
-export function riderRefusalDetails(error: Record<string, unknown>): Record<string, unknown> {
+export function sidekickRefusalDetails(error: Record<string, unknown>): Record<string, unknown> {
   return asRecord(error.details);
 }
 
 /** The tool an unticked-box refusal names, in the contract's spelling. */
-export function riderRefusalTool(error: Record<string, unknown>): string | undefined {
-  return asString(riderRefusalDetails(error).tool)?.trim() || undefined;
+export function sidekickRefusalTool(error: Record<string, unknown>): string | undefined {
+  return asString(sidekickRefusalDetails(error).tool)?.trim() || undefined;
 }
 
 /**
- * A `RIDER_*` refusal reaches the tool two ways: inside the payload, the way
+ * A `SIDEKICK_*` refusal reaches the tool two ways: inside the payload, the way
  * `shell.run` reports one, or as a thrown gateway error carrying the code in
  * its message. Both are the same refusal and must read the same.
  */
-export function riderPayloadFailure(payload: unknown, mode?: string, needs?: string): string | null {
+export function sidekickPayloadFailure(payload: unknown, mode?: string, needs?: string): string | null {
   const obj = asRecord(payload);
   if (obj.ok === true) {
     return null;
@@ -402,7 +402,7 @@ export function riderPayloadFailure(payload: unknown, mode?: string, needs?: str
   if (!code) {
     return null;
   }
-  return riderScreenFailureText({ code, message: asString(error.message), mode, needs, tool: riderRefusalTool(error) });
+  return sidekickScreenFailureText({ code, message: asString(error.message), mode, needs, tool: sidekickRefusalTool(error) });
 }
 
 /**
@@ -411,29 +411,29 @@ export function riderPayloadFailure(payload: unknown, mode?: string, needs?: str
  *
  * The two paths are not symmetrical and that cost a day. A refusal that comes
  * back inside the payload is a `{code, message}` object and
- * `riderPayloadFailure` hands both on. A refusal that arrives as a thrown
+ * `sidekickPayloadFailure` hands both on. A refusal that arrives as a thrown
  * gateway error has been flattened into one string on the way:
  * `gateway/server-methods/nodes.helpers.ts` writes `<code>: <message>` when a
  * node answers `ok: false`, and every reader here pulled the code out of it
  * with a regular expression and threw the rest away. So the model was told
  * `the computer cannot capture its screen` with no reason at all, while the
- * driver had said exactly what was wrong: `no easy-rider-driver beside
- * /Applications/Easy Rider.app/Contents/MacOS/EasyRider`. This is what keeps
+ * driver had said exactly what was wrong: `no sidekick-driver beside
+ * /Applications/Sidekick.app/Contents/MacOS/Sidekick`. This is what keeps
  * the two paths reading the same, which is the rule the note above states.
  */
-export function riderDetailInMessage(message: string, code: RegExpMatchArray): string | undefined {
+export function sidekickDetailInMessage(message: string, code: RegExpMatchArray): string | undefined {
   const after = message.slice((code.index ?? 0) + code[0].length);
   // The gateway's separator is ": ". Anything else that follows the code is
   // kept as it stands rather than parsed further; this only removes the joint.
   return after.replace(/^\s*:?\s*/, "").trim() || undefined;
 }
 
-export function riderMessageFailure(message: string, mode?: string, needs?: string): string | null {
-  const match = message.match(/RIDER_[A-Z_]+/);
+export function sidekickMessageFailure(message: string, mode?: string, needs?: string): string | null {
+  const match = message.match(/SIDEKICK_[A-Z_]+/);
   if (!match) {
     return null;
   }
-  return riderScreenFailureText({ code: match[0], message: riderDetailInMessage(message, match), mode, needs });
+  return sidekickScreenFailureText({ code: match[0], message: sidekickDetailInMessage(message, match), mode, needs });
 }
 
 /**
@@ -460,8 +460,8 @@ export function undeclaredCommandMessage(node: NodeListNode, command: string, la
   if (declared.length === 0 || declared.includes(command)) {
     return null;
   }
-  const shown = label ?? RIDER_CAPABILITY_LABEL[command] ?? command;
-  return `${UNDECLARED_COMPUTER_PREFIX}${shown}; it may be an older Easy Rider or a headless node`;
+  const shown = label ?? SIDEKICK_CAPABILITY_LABEL[command] ?? command;
+  return `${UNDECLARED_COMPUTER_PREFIX}${shown}; it may be an older Sidekick or a headless node`;
 }
 
 /**
@@ -483,21 +483,21 @@ export function nameUndeclaredComputers(message: string, names: readonly string[
     : `${shown} are connected but none of them offers ${rest}`;
 }
 
-const RIDER_VERB_SET: ReadonlySet<string> = new Set(RIDER_VERBS);
+const SIDEKICK_VERB_SET: ReadonlySet<string> = new Set(SIDEKICK_VERBS);
 
 /**
- * Whether a node is an Easy Rider computer at all, as against a phone or a
+ * Whether a node is a Sidekick computer at all, as against a phone or a
  * headless node host.
  *
  * A companion advertises the contract's verbs and nothing else does: a phone
  * serves `camera.snap` and `location.get`, a node host serves `system.run`.
  * The distinction matters because the two refusals below send the reader
- * somewhere different -- "connect Easy Rider" and "your Easy Rider is too old"
+ * somewhere different -- "connect Sidekick" and "your Sidekick is too old"
  * -- and telling somebody whose phone is attached that their phone is an old
  * companion is the same wrong remedy pointing the other way.
  */
-function isRiderComputer(node: NodeListNode): boolean {
-  return Array.isArray(node.commands) && node.commands.some((command) => RIDER_VERB_SET.has(command));
+function isSidekickComputer(node: NodeListNode): boolean {
+  return Array.isArray(node.commands) && node.commands.some((command) => SIDEKICK_VERB_SET.has(command));
 }
 
 /** What to call a computer in a refusal: the name its owner gave it. */
@@ -514,16 +514,16 @@ function computerName(node: NodeListNode): string {
  * the way `exec host=node` does.
  *
  * Nothing to send to is two answers, and only one of them used to be given.
- * With no companion attached the answer is to connect Easy Rider and set a
+ * With no companion attached the answer is to connect Sidekick and set a
  * mode. With one attached that never advertised the verb the answer is that it
- * is an older Easy Rider: its owner can move the mode switch all day without
+ * is an older Sidekick: its owner can move the mode switch all day without
  * changing anything, so saying the first sentence to them is a remedy that
  * cannot work. `undeclared` is the caller's reading of that second case --
  * `nodes-tool.ts` passes the same one every named-node refusal uses, labels,
  * wire verb and way round included -- because the acting and Files words live
  * in modules that import this one.
  */
-export function pickRiderComputer(
+export function pickSidekickComputer(
   nodes: readonly NodeListNode[],
   command: string,
   undeclared: (node: NodeListNode, command: string) => string | null = undeclaredCommandMessage,
@@ -540,12 +540,12 @@ export function pickRiderComputer(
   // A companion that declared nothing at all is not judged here, exactly as it
   // is not judged above: silence is not a denial, and `undeclared` is the one
   // place that decision is taken.
-  const older = connected.filter((node) => isRiderComputer(node) && undeclared(node, command) !== null);
+  const older = connected.filter((node) => isSidekickComputer(node) && undeclared(node, command) !== null);
   const message = older.length > 0 ? undeclared(older[0], command) : null;
   if (message) {
     throw new Error(nameUndeclaredComputers(message, older.map(computerName)));
   }
-  throw new Error(`no connected computer serves ${command}; ask the user to connect Easy Rider and set a mode`);
+  throw new Error(`no connected computer serves ${command}; ask the user to connect Sidekick and set a mode`);
 }
 
 /**
@@ -553,7 +553,7 @@ export function pickRiderComputer(
  * number nobody has in front of them and the title is what the user just said.
  * An ambiguous title is answered with the candidates, never with a guess.
  */
-export function resolveWindowId(windows: readonly RiderWindow[], query: string): string {
+export function resolveWindowId(windows: readonly SidekickWindow[], query: string): string {
   const wanted = query.trim();
   const byId = windows.find((window) => window.id === wanted);
   if (byId) {

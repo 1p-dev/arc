@@ -53,7 +53,7 @@ export function buildGatewayInjectedAssistantMessage(params: {
   label?: string;
   idempotencyKey?: string;
   abortMeta?: GatewayInjectedAbortMeta;
-  /** Typed system-entry metadata stored under `openclawSystem` (see sessions/system-entry.ts). */
+  /** Typed system-entry metadata stored under `playerOneSystem` (see sessions/system-entry.ts). */
   system?: Record<string, unknown>;
   /** A remote live voice line's record, stored under `remoteLiveVoice` (see voice/remote-live-voice.ts). */
   remoteLiveVoice?: Record<string, unknown>;
@@ -90,14 +90,14 @@ export function buildGatewayInjectedAssistantMessage(params: {
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
     ...(params.abortMeta
       ? {
-          openclawAbort: {
+          playerOneAbort: {
             aborted: true,
             origin: params.abortMeta.origin,
             runId: params.abortMeta.runId,
           },
         }
       : {}),
-    ...(params.system ? { openclawSystem: params.system } : {}),
+    ...(params.system ? { playerOneSystem: params.system } : {}),
     ...(params.remoteLiveVoice ? { remoteLiveVoice: params.remoteLiveVoice } : {}),
   };
 }
@@ -108,7 +108,7 @@ export function appendInjectedAssistantMessageToTranscript(params: {
   label?: string;
   idempotencyKey?: string;
   abortMeta?: GatewayInjectedAbortMeta;
-  /** Typed system-entry metadata stored under `openclawSystem` (see sessions/system-entry.ts). */
+  /** Typed system-entry metadata stored under `playerOneSystem` (see sessions/system-entry.ts). */
   system?: Record<string, unknown>;
   /** A remote live voice line's record, stored under `remoteLiveVoice` (see voice/remote-live-voice.ts). */
   remoteLiveVoice?: Record<string, unknown>;
@@ -228,7 +228,7 @@ export function appendInjectedUserMessageToTranscript(params: {
   mediaFields?: Record<string, unknown>;
   /** Input provenance (e.g. { kind: "internal_system" }) so readers don't treat this as end-user input. */
   provenance?: Record<string, unknown>;
-  /** Typed system-entry metadata stored under `openclawSystem` (see sessions/system-entry.ts). */
+  /** Typed system-entry metadata stored under `playerOneSystem` (see sessions/system-entry.ts). */
   system?: Record<string, unknown>;
   /** A remote live voice line's record, stored under `remoteLiveVoice` (see voice/remote-live-voice.ts). */
   remoteLiveVoice?: Record<string, unknown>;
@@ -293,7 +293,7 @@ export function appendInjectedUserMessageToTranscript(params: {
     ...(params.clientMessageId && { clientMessageId: params.clientMessageId }),
     ...params.mediaFields,
     ...(params.provenance ? { provenance: params.provenance } : {}),
-    ...(params.system ? { openclawSystem: params.system } : {}),
+    ...(params.system ? { playerOneSystem: params.system } : {}),
     ...(params.remoteLiveVoice ? { remoteLiveVoice: params.remoteLiveVoice } : {}),
   };
 

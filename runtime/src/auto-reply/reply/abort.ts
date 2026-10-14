@@ -3,7 +3,7 @@ import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded.js";
 import { listSubagentRunsForController, markSubagentRunTerminated } from "../../agents/subagent-registry.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "../../agents/tools/sessions-helpers.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   normalizeStoreSessionKey,
   resolveSessionStoreEntry,
@@ -108,7 +108,7 @@ function resolveAbortTargetKey(ctx: MsgContext): string | undefined {
   return sessionKey || undefined;
 }
 
-function normalizeRequesterSessionKey(cfg: EasyConfig, key: string | undefined): string | undefined {
+function normalizeRequesterSessionKey(cfg: PlayerOneConfig, key: string | undefined): string | undefined {
   const cleaned = key?.trim();
   if (!cleaned) {
     return undefined;
@@ -118,7 +118,7 @@ function normalizeRequesterSessionKey(cfg: EasyConfig, key: string | undefined):
 }
 
 function stopActiveSubagentRun(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   run: {
     runId: string;
     childSessionKey: string;
@@ -143,7 +143,7 @@ function stopActiveSubagentRun(params: {
   return markedTerminated || aborted || cleared.followupCleared > 0 || cleared.laneCleared > 0;
 }
 
-export function stopSubagentsForRequester(params: { cfg: EasyConfig; requesterSessionKey?: string }): {
+export function stopSubagentsForRequester(params: { cfg: PlayerOneConfig; requesterSessionKey?: string }): {
   stopped: number;
 } {
   const requesterKey = normalizeRequesterSessionKey(params.cfg, params.requesterSessionKey);
@@ -191,7 +191,7 @@ export function stopSubagentsForRequester(params: { cfg: EasyConfig; requesterSe
  * children so health checks and websocket traffic can continue.
  */
 export async function stopSubagentsForRequesterYielding(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   requesterSessionKey?: string;
 }): Promise<{ stopped: number }> {
   const requesterKey = normalizeRequesterSessionKey(params.cfg, params.requesterSessionKey);
@@ -235,7 +235,7 @@ export async function stopSubagentsForRequesterYielding(params: {
 
 export async function tryFastAbortFromMessage(params: {
   ctx: FinalizedMsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
 }): Promise<{ handled: boolean; aborted: boolean; stoppedSubagents?: number }> {
   const { ctx, cfg } = params;
   const targetKey = resolveAbortTargetKey(ctx);

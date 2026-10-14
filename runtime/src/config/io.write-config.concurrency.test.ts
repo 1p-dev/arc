@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createConfigIO } from "./io.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 
 type Deferred = {
   promise: Promise<void>;
@@ -52,17 +52,17 @@ function isExplicitConflict(value: unknown): boolean {
 
 describe("config io write concurrency", () => {
   it("rejects a stale candidate instead of losing a successful independent write", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-config-cas-"));
-    const configPath = path.join(root, "openclaw.json");
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-config-cas-"));
+    const configPath = path.join(root, "1p.json");
     await fs.writeFile(configPath, "{}\n", "utf-8");
     try {
       const io = createConfigIO({
         configPath,
         env: {
           ...process.env,
-          EASY_AGENT_FILES: "0",
-          EASY_STATE_DIR: root,
-          EASY_TEST_FAST: "1",
+          PLAYER_ONE_AGENT_FILES: "0",
+          PLAYER_ONE_STATE_DIR: root,
+          PLAYER_ONE_TEST_FAST: "1",
         },
         logger: { warn: () => {}, error: () => {} },
       });
@@ -74,11 +74,11 @@ describe("config io write concurrency", () => {
       };
       const [firstRead, secondRead] = await Promise.all([readAtSharedBaseline(), readAtSharedBaseline()]);
 
-      const firstCandidate: EasyConfig = {
+      const firstCandidate: PlayerOneConfig = {
         ...firstRead.snapshot.config,
         logging: { level: "debug" },
       };
-      const secondCandidate: EasyConfig = {
+      const secondCandidate: PlayerOneConfig = {
         ...secondRead.snapshot.config,
         gateway: { port: 18790 },
       };

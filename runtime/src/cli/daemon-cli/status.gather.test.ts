@@ -42,16 +42,16 @@ const serviceReadCommand = vi.fn<
 >(async (_env?: NodeJS.ProcessEnv) => ({
   programArguments: ["/bin/node", "cli", "gateway", "--port", "19001"],
   environment: {
-    EASY_STATE_DIR: "/tmp/openclaw-daemon",
-    EASY_CONFIG_PATH: "/tmp/openclaw-daemon/openclaw.json",
+    PLAYER_ONE_STATE_DIR: "/tmp/player-one-daemon",
+    PLAYER_ONE_CONFIG_PATH: "/tmp/player-one-daemon/1p.json",
   },
 }));
 const resolveGatewayBindHost = vi.fn(async (_bindMode?: string, _customBindHost?: string) => "0.0.0.0");
 const pickPrimaryTailnetIPv4 = vi.fn(() => "100.64.0.9");
 const resolveGatewayPort = vi.fn((_cfg?: unknown, _env?: unknown) => 18789);
-const resolveStateDir = vi.fn((env: NodeJS.ProcessEnv) => env.EASY_STATE_DIR ?? "/tmp/openclaw-cli");
+const resolveStateDir = vi.fn((env: NodeJS.ProcessEnv) => env.PLAYER_ONE_STATE_DIR ?? "/tmp/player-one-cli");
 const resolveConfigPath = vi.fn((env: NodeJS.ProcessEnv, stateDir: string) => {
-  return env.EASY_CONFIG_PATH ?? `${stateDir}/openclaw.json`;
+  return env.PLAYER_ONE_CONFIG_PATH ?? `${stateDir}/1p.json`;
 });
 let daemonLoadedConfig: Record<string, unknown> = {
   gateway: {
@@ -72,7 +72,7 @@ let cliLoadedConfig: Record<string, unknown> = {
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
   createConfigIO: ({ configPath }: { configPath: string }) => {
-    const isDaemon = configPath.includes("/openclaw-daemon/");
+    const isDaemon = configPath.includes("/player-one-daemon/");
     return {
       readConfigFileSnapshot: async () => ({
         path: configPath,
@@ -144,17 +144,17 @@ describe("gatherDaemonStatus", () => {
 
   beforeEach(() => {
     envSnapshot = captureEnv([
-      "EASY_STATE_DIR",
-      "EASY_CONFIG_PATH",
-      "EASY_GATEWAY_TOKEN",
-      "EASY_GATEWAY_PASSWORD",
+      "PLAYER_ONE_STATE_DIR",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_GATEWAY_TOKEN",
+      "PLAYER_ONE_GATEWAY_PASSWORD",
       "DAEMON_GATEWAY_TOKEN",
       "DAEMON_GATEWAY_PASSWORD",
     ]);
-    process.env.EASY_STATE_DIR = "/tmp/openclaw-cli";
-    process.env.EASY_CONFIG_PATH = "/tmp/openclaw-cli/openclaw.json";
-    delete process.env.EASY_GATEWAY_TOKEN;
-    delete process.env.EASY_GATEWAY_PASSWORD;
+    process.env.PLAYER_ONE_STATE_DIR = "/tmp/player-one-cli";
+    process.env.PLAYER_ONE_CONFIG_PATH = "/tmp/player-one-cli/1p.json";
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_PASSWORD;
     delete process.env.DAEMON_GATEWAY_TOKEN;
     delete process.env.DAEMON_GATEWAY_PASSWORD;
     callGatewayStatusProbe.mockClear();
@@ -201,7 +201,7 @@ describe("gatherDaemonStatus", () => {
   it("probes a bare-metal gateway whose token is in the vault with the host CLI credential (#786)", async () => {
     // What a bare-metal tenant has: the config's token is a vault reference only
     // the gateway's broker can open, and the generated unit's environment (which
-    // this command merges over the shell's) carries EASY_SERVICE_KIND=gateway.
+    // this command merges over the shell's) carries PLAYER_ONE_SERVICE_KIND=gateway.
     // Before the fix the probe credentials failed on the unresolved reference,
     // the probe went out with no token, and callGateway refused its own
     // loopback probe URL with "gateway url override requires explicit credentials".
@@ -219,10 +219,10 @@ describe("gatherDaemonStatus", () => {
       serviceReadCommand.mockResolvedValueOnce({
         programArguments: ["/bin/node", "cli", "gateway", "--port", "19001"],
         environment: {
-          EASY_STATE_DIR: stateDir,
-          EASY_CONFIG_PATH: "/tmp/openclaw-daemon/openclaw.json",
-          EASY_SERVICE_KIND: "gateway",
-          EASY_SYSTEMD_UNIT: "openclaw-gateway.service",
+          PLAYER_ONE_STATE_DIR: stateDir,
+          PLAYER_ONE_CONFIG_PATH: "/tmp/player-one-daemon/1p.json",
+          PLAYER_ONE_SERVICE_KIND: "gateway",
+          PLAYER_ONE_SYSTEMD_UNIT: "player-one-gateway.service",
         },
       });
 
@@ -292,14 +292,14 @@ describe("gatherDaemonStatus", () => {
     serviceReadCommand.mockResolvedValueOnce({
       programArguments: ["/bin/node", "cli", "gateway", "--port", "19001"],
       environment: {
-        EASY_GATEWAY_PORT: "19001",
-        EASY_CONFIG_PATH: "/tmp/openclaw-daemon/openclaw.json",
-        EASY_STATE_DIR: "/tmp/openclaw-daemon",
+        PLAYER_ONE_GATEWAY_PORT: "19001",
+        PLAYER_ONE_CONFIG_PATH: "/tmp/player-one-daemon/1p.json",
+        PLAYER_ONE_STATE_DIR: "/tmp/player-one-daemon",
       } as Record<string, string>,
     });
     serviceReadRuntime.mockImplementationOnce(async (env?: NodeJS.ProcessEnv) => ({
-      status: env?.EASY_GATEWAY_PORT === "19001" ? "running" : "unknown",
-      detail: env?.EASY_GATEWAY_PORT ?? "missing-port",
+      status: env?.PLAYER_ONE_GATEWAY_PORT === "19001" ? "running" : "unknown",
+      detail: env?.PLAYER_ONE_GATEWAY_PORT ?? "missing-port",
     }));
 
     const status = await gatherDaemonStatus({
@@ -310,7 +310,7 @@ describe("gatherDaemonStatus", () => {
 
     expect(serviceReadRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
-        EASY_GATEWAY_PORT: "19001",
+        PLAYER_ONE_GATEWAY_PORT: "19001",
       }),
     );
     expect(status.service.runtime).toMatchObject({
@@ -492,8 +492,8 @@ describe("gatherDaemonStatus", () => {
         },
       },
     };
-    process.env.EASY_GATEWAY_TOKEN = "env-token";
-    process.env.EASY_GATEWAY_PASSWORD = "env-password"; // pragma: allowlist secret
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "env-token";
+    process.env.PLAYER_ONE_GATEWAY_PASSWORD = "env-password"; // pragma: allowlist secret
 
     await gatherDaemonStatus({
       rpc: {},
@@ -527,7 +527,7 @@ describe("gatherDaemonStatus", () => {
       portUsage: {
         port: 19001,
         status: "busy",
-        listeners: [{ pid: 9000, ppid: 8999, commandLine: "openclaw-gateway" }],
+        listeners: [{ pid: 9000, ppid: 8999, commandLine: "player-one-gateway" }],
         hints: [],
       },
       healthy: false,

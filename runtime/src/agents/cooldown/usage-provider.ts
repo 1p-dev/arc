@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ProviderAuth } from "../../infra/provider-usage.auth.js";
 import { loadProviderUsageSummary } from "../../infra/provider-usage.load.js";
 import { resolveUsageProviderId } from "../../infra/provider-usage.shared.js";
@@ -86,7 +86,7 @@ export interface AccountUsageParams {
   /** The failing account (auth-profile id), e.g. "anthropic:work". */
   profileId: string;
   store: AuthProfileStore;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir?: string;
 }
 

@@ -11,7 +11,7 @@ These are **not** changelogs for humans. They're instructions written at another
 - If any are found, main's system prompt receives a `Platform update pending` directive pointing at the `main-update` skill.
 - Main loads the skill, reads every pending file **up front**, plans across the whole set (supersession, dependencies), walks the operator through briefly, applies the changes, then writes the new version to `update-db.json` and the directive goes away.
 
-See [`runtime/src/update-gate/`](../../../runtime/src/update-gate/), [`plugin/skills-agent/main/main-update/SKILL.md`](../../../plugin/skills-agent/main/main-update/SKILL.md), and [dev-skills/setup/SKILL.md -- Platform update gate](../../../dev-skills/setup/SKILL.md#platform-update-gate-openclaw_update_gate) for the plumbing.
+See [`runtime/src/update-gate/`](../../../runtime/src/update-gate/), [`plugin/skills-agent/main/main-update/SKILL.md`](../../../plugin/skills-agent/main/main-update/SKILL.md), and [dev-skills/setup/SKILL.md -- Platform update gate](../../../dev-skills/setup/SKILL.md#platform-update-gate-player_one_update_gate) for the plumbing.
 
 The gate is gateway code; these notes are plugin content. The image copies this directory to `/app/team-orchestration/version-updates`, beside the plugin bundle, and [`resolveShippedUpdatesDir()`](../../plugin/src/updates.ts) finds it by walking `..` from a module at the top of `plugin/src`. The gate takes that path as an argument rather than deriving it, because the same walk from the gateway resolves a directory no tenant has -- and the miss is silent, since an absent directory legitimately means "no pending updates".
 
@@ -173,9 +173,9 @@ Before shipping:
 
 ## Disabling the gate
 
-Some installs don't want the automatic prompt -- local dev boxes, shared staging, etc. Those set `EASY_UPDATE_GATE=off` (or `skip|disabled|false|0`) in their gateway env. The reading agent still has access to this folder; operators there can ask main "walk me through the platform updates" for a manual run.
+Some installs don't want the automatic prompt -- local dev boxes, shared staging, etc. Those set `PLAYER_ONE_UPDATE_GATE=off` (or `skip|disabled|false|0`) in their gateway env. The reading agent still has access to this folder; operators there can ask main "walk me through the platform updates" for a manual run.
 
-See [dev-skills/setup/SKILL.md -- Platform update gate](../../dev-skills/setup/SKILL.md#platform-update-gate-openclaw_update_gate).
+See [dev-skills/setup/SKILL.md -- Platform update gate](../../dev-skills/setup/SKILL.md#platform-update-gate-player_one_update_gate).
 
 ## Files in this folder
 

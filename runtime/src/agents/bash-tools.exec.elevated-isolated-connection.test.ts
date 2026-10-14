@@ -37,7 +37,7 @@ vi.mock("../infra/exec-runtime.js", () => ({
 vi.mock("../vault/agent-exec-use.js", async (importOriginal) => ({
   findVaultReferenceOccurrences: (await importOriginal<typeof import("../vault/agent-exec-use.js")>())
     .findVaultReferenceOccurrences,
-  // The Easy Rider exec path reads the literal reference tokens, and refuses
+  // The Sidekick exec path reads the literal reference tokens, and refuses
   // before it would ever resolve one, so both come from the real module.
   findVaultReferenceTokens: (await importOriginal<typeof import("../vault/agent-exec-use.js")>())
     .findVaultReferenceTokens,
@@ -62,7 +62,7 @@ vi.mock("../logger.js", async (importOriginal) => ({
   logInfo: (...args: unknown[]) => runtimeMocks.logInfo(...args),
 }));
 
-const VAULT_COMMAND = "easy-vault env API_KEY='vault:{item-1}' -- sh -c 'printf %s \"$API_KEY\" | wc -c'";
+const VAULT_COMMAND = "player-one-vault env API_KEY='vault:{item-1}' -- sh -c 'printf %s \"$API_KEY\" | wc -c'";
 const ORDINARY_COMMAND = "node -e \"process.stdout.write('ordinary')\"";
 
 /** The agent config the shakedown ran with: elevation on by default, never asked for per call. */

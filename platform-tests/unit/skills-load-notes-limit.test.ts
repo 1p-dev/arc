@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({
+vi.mock("player-one/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
 
@@ -25,7 +25,7 @@ vi.mock("easy/plugin-sdk/system-entry", () => ({
 // nothing this module provides is dropped by the mock; the refresh the load
 // tool's workspace rescue (#711) asks for on a miss is answered "unchanged", or
 // the spread original would boot a real catalog against this machine's home.
-// Mocked at the catalog module itself, not at the `easy/plugin-sdk/skill-catalog`
+// Mocked at the catalog module itself, not at the `player-one/plugin-sdk/skill-catalog`
 // seam: the resolver moved into the runtime and imports `catalog/wiring.js`
 // directly, so a mock on the seam specifier is an inert double that lets every
 // case fail as "No skill matched". Mocking wiring.js covers both the direct
@@ -42,14 +42,14 @@ vi.mock("../../runtime/src/agents/skills/catalog/wiring.js", async (importOrigin
   },
 }));
 
-// Mocked at the CANON, not at the `easy-paths` seam. The seam's
-// `getCustomSkillsDir()` is a call-through to `resolveEasyCustomSkillsDir`, so
+// Mocked at the CANON, not at the `player-one-paths` seam. The seam's
+// `getCustomSkillsDir()` is a call-through to `resolvePlayerOneCustomSkillsDir`, so
 // overriding the canon covers the plugin modules that still go through the seam
 // AND the runtime resolver, which now imports the canon directly. Overriding
 // only the seam would leave the resolver reading the real custom-skills dir.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyCustomSkillsDir: () => testPaths.customSkillsDir,
+  resolvePlayerOneCustomSkillsDir: () => testPaths.customSkillsDir,
 }));
 
 import { createSkillsLoadTool } from "../../runtime/src/agents/skills/tools/load-tool.js";

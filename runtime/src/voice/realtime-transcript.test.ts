@@ -43,7 +43,7 @@ beforeEach(() => {
   lookup.loadSessionEntry.mockReturnValue({
     cfg: {},
     storePath: "/state/sessions.db",
-    entry: { sessionId: "sess-1", sessionFile: "/state/sess-1.jsonl", easySessionVersion: 1 },
+    entry: { sessionId: "sess-1", sessionFile: "/state/sess-1.jsonl", playerOneSessionVersion: 1 },
     canonicalKey: "agent:ada:voice:call-1",
   });
   append.appendUserTranscriptMessage.mockReturnValue({ ok: true, messageId: "m-user", message: { role: "user" } });

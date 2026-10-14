@@ -1,7 +1,7 @@
 {
-  "name": "@openclaw/voice-call",
+  "name": "@player-one/voice-call",
   "version": "2026.3.22",
-  "description": "Easy voice-call plugin",
+  "description": "Player One voice-call plugin",
   "type": "module",
   "dependencies": {
     "@sinclair/typebox": "0.34.48",
@@ -10,17 +10,17 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "easy": "workspace:*"
+    "player-one": "workspace:*"
   },
   "peerDependencies": {
-    "easy": ">=2026.3.22"
+    "player-one": ">=2026.3.22"
   },
   "peerDependenciesMeta": {
-    "easy": {
+    "player-one": {
       "optional": true
     }
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],

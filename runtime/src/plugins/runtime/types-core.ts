@@ -26,7 +26,7 @@ export type PluginRuntimeCore = {
      * there is no model written in code to stand in for it.
      */
     resolveDefaultModelRef: (
-      cfg: import("../../config/config.js").EasyConfig,
+      cfg: import("../../config/config.js").PlayerOneConfig,
     ) => import("../../agents/model-selection.js").ModelRef | undefined;
     resolveAgentDir: typeof import("../../agents/agent-scope.js").resolveAgentDir;
     resolveAgentWorkspaceDir: typeof import("../../agents/agent-scope.js").resolveAgentWorkspaceDir;
@@ -102,12 +102,12 @@ export type PluginRuntimeCore = {
     /** Resolve auth for a model. Only provider/model and optional cfg are used. */
     getApiKeyForModel: (params: {
       model: import("@earendil-works/pi-ai").Model<import("@earendil-works/pi-ai").Api>;
-      cfg?: import("../../config/config.js").EasyConfig;
+      cfg?: import("../../config/config.js").PlayerOneConfig;
     }) => Promise<import("../../agents/model-auth.js").ResolvedProviderAuth>;
     /** Resolve auth for a provider by name. Only provider and optional cfg are used. */
     resolveApiKeyForProvider: (params: {
       provider: string;
-      cfg?: import("../../config/config.js").EasyConfig;
+      cfg?: import("../../config/config.js").PlayerOneConfig;
     }) => Promise<import("../../agents/model-auth.js").ResolvedProviderAuth>;
   };
 };

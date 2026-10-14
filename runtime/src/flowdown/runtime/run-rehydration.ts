@@ -129,7 +129,7 @@ const TERMINAL_STATUSES = new Set(["completed", "failed", "stopped", "cancelled"
  * twice. Scheduling and doing are gated separately so the extra contexts do not
  * each sit through the boot-window wait before finding the work already done.
  */
-const gate = resolveGlobalSingleton(Symbol.for("easy.flowdown.run-rehydration"), () => ({
+const gate = resolveGlobalSingleton(Symbol.for("player-one.flowdown.run-rehydration"), () => ({
   done: false,
   scheduled: false,
 })) as { done: boolean; scheduled: boolean };

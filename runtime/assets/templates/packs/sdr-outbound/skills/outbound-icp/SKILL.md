@@ -2,7 +2,7 @@
 name: outbound-icp
 parent: outbound-core
 description: "Derive the ICP from closed-won/lost evidence, set hard disqualifiers, tier by fit×win-rate — and route around the CRM data that lies to you while doing it."
-metadata: {"easy": {"emoji": "🧭", "always": false}}
+metadata: {"player-one": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

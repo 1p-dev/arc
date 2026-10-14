@@ -88,8 +88,8 @@ export function createChatInfoTool(registrationCtx?: { sessionKey?: string }) {
                 transcriptPath,
                 sessionKey,
                 // The entry is the version's authority, not the transcript header.
-                ...(typeof meta?.easySessionVersion === "number"
-                  ? { easySessionVersion: meta.easySessionVersion }
+                ...(typeof meta?.playerOneSessionVersion === "number"
+                  ? { playerOneSessionVersion: meta.playerOneSessionVersion }
                   : {}),
               });
             }

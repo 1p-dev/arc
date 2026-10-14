@@ -14,12 +14,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveDefaultModel } from "./directive-handling.defaults.js";
 
-const A = "easy-dev-fake/echo-32k";
-const B = "easy-dev-fake/echo-64k";
-const C = "easy-dev-fake/echo-128k";
+const A = "player-one-dev-fake/echo-32k";
+const B = "player-one-dev-fake/echo-64k";
+const C = "player-one-dev-fake/echo-128k";
 
 function freshStore(): void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reply-default-model-"));
@@ -48,7 +48,7 @@ describe("resolveDefaultModel on the messaging path", () => {
       default: { models: [C] },
     });
     const resolved = resolveDefaultModel({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       agentId: "main",
       sessionKey: "agent:main:tl-probe:1",
       messageChannel: "webchat",
@@ -71,7 +71,7 @@ describe("resolveDefaultModel on the messaging path", () => {
     });
     // A three-segment key carries no scope; the default answers.
     const plain = resolveDefaultModel({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       agentId: "main",
       sessionKey: "agent:main:main",
       surface: "messaging",
@@ -80,7 +80,7 @@ describe("resolveDefaultModel on the messaging path", () => {
     expect(plain.route.source).toBe("default");
     // The explicit surface is the caller's fact and wins over anything derived.
     const fold = resolveDefaultModel({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       agentId: "main",
       sessionKey: "agent:main:main",
       surface: "fold",

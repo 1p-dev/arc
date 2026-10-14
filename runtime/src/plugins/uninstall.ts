@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import { isSamePath } from "../canon/paths.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { resolvePluginInstallDir } from "./install.js";
 import { defaultSlotIdForKey } from "./slots.js";
@@ -17,7 +17,7 @@ export type UninstallActions = {
 export type UninstallPluginResult =
   | {
       ok: true;
-      config: EasyConfig;
+      config: PlayerOneConfig;
       pluginId: string;
       actions: UninstallActions;
       warnings: string[];
@@ -67,9 +67,9 @@ export function resolveUninstallDirectoryTarget(params: {
  * Returns a new config with the plugin removed from entries, installs, allow, load.paths, and slots.
  */
 export function removePluginFromConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   pluginId: string,
-): { config: EasyConfig; actions: Omit<UninstallActions, "directory"> } {
+): { config: PlayerOneConfig; actions: Omit<UninstallActions, "directory"> } {
   const actions: Omit<UninstallActions, "directory"> = {
     entry: false,
     install: false,
@@ -159,7 +159,7 @@ export function removePluginFromConfig(
     delete cleanedPlugins.slots;
   }
 
-  const config: EasyConfig = {
+  const config: PlayerOneConfig = {
     ...cfg,
     plugins: Object.keys(cleanedPlugins).length > 0 ? cleanedPlugins : undefined,
   };
@@ -168,7 +168,7 @@ export function removePluginFromConfig(
 }
 
 export type UninstallPluginParams = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   pluginId: string;
   deleteFiles?: boolean;
   extensionsDir?: string;

@@ -162,7 +162,7 @@ export function mergeBrowserRuntimeProfileStatuses(
     profile.connectionCount += activity.connectionCount;
     profile.activeCalls += activity.activeCalls;
   }
-  // The managed openclaw-driver browser's own idle reading (#621). The process
+  // The managed player-one-driver browser's own idle reading (#621). The process
   // rows cannot know it, and an inactive owned browser here is as releasable as
   // an inactive chrome-mcp session: the release hint has to say so.
   const managedRoot = path.join(CONFIG_DIR, "browser");

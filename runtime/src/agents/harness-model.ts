@@ -7,7 +7,7 @@ import {
   harnessModelIdFor,
   isCuratedProvider,
 } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveCanonicalCliHarness } from "./claude-cli-provision.js";
 import { modelKey, type ThinkLevel } from "./model-selection.js";
@@ -29,7 +29,7 @@ const HARNESS_PROVIDER: Record<string, string> = {
 /**
  * True when a harness's turns draw on a plan rather than bill per token: its provider's
  * account is a plan for every account (`account.plan: "always"`), or a sign-in is a plan
- * (`"oauth"`) and the harness runs on Easy's canonical sign-in (the credential bridge
+ * (`"oauth"`) and the harness runs on Player One's canonical sign-in (the credential bridge
  * projects it). A plan harness gets a silent catalogue default; a per-token one does NOT
  * (no silent spend) unless an operator routes it. Read from the catalogue in hand.
  */
@@ -41,7 +41,7 @@ export function harnessRunsOnPlan(harness: string): boolean {
 
 /**
  * Resolve, from the MODEL ROUTER + CURATED CATALOGUE (never a hardcoded id), the model a
- * coding harness should run on. The harness CLIs bypass Easy's model router for their own
+ * coding harness should run on. The harness CLIs bypass Player One's model router for their own
  * turns, so we resolve here and inject the result via the acpx `model` config control.
  *
  * Precedence:
@@ -57,13 +57,13 @@ export function harnessRunsOnPlan(harness: string): boolean {
  * Returns a `<provider>/<id>` ref; `harnessModelIdFor` translates it into the harness
  * CLI's own id before it is sent. Best-effort: never throws.
  */
-export function resolveHarnessModel(harness: string, opts?: { cfg?: EasyConfig }): string | undefined {
+export function resolveHarnessModel(harness: string, opts?: { cfg?: PlayerOneConfig }): string | undefined {
   return resolveHarnessRoute(harness, opts)?.model;
 }
 
 /**
  * The model a coding harness should run on, and where it came from: `rule` is
- * the operator's `harness:<name>` route (a pin), `catalogue` Easy's own default
+ * the operator's `harness:<name>` route (a pin), `catalogue` Player One's own default
  * for the harness.
  */
 export interface HarnessRoute {
@@ -80,7 +80,7 @@ export interface HarnessRoute {
  * default effort. Same precedence and same best-effort contract as
  * `resolveHarnessModel`, which is this function's model half.
  */
-export function resolveHarnessRoute(harness: string, opts?: { cfg?: EasyConfig }): HarnessRoute | undefined {
+export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneConfig }): HarnessRoute | undefined {
   try {
     // 1. Operator route on the text-keyed harness scope. Works for ANY harness — the
     //    three known ones AND any future/unknown acpx harness (kimi, opencode, …): an
@@ -129,8 +129,8 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: EasyConfig }
 }
 
 // ── Picking from what the agent advertises ───────────────────────────────────
-// A harness CLI only runs the models its own build knows. Easy's catalogue can
-// be ahead of an operator's CLI (or behind it), so the id Easy asks for is
+// A harness CLI only runs the models its own build knows. Player One's catalogue can
+// be ahead of an operator's CLI (or behind it), so the id Player One asks for is
 // checked against the list the ACP agent advertises for the session before it
 // is sent (agency-agent#852). Nothing here keeps an id list: the candidates are
 // the catalogue's rows, translated through harnessModelIdFor, and the agent's
@@ -142,7 +142,7 @@ export interface HarnessModelRequest {
   ref: string;
   /**
    * `pin`: the operator named it (a `harness:<name>` rule, or the session's
-   * own model). `catalogue`: Easy's default for the harness.
+   * own model). `catalogue`: Player One's default for the harness.
    */
   source: "pin" | "catalogue";
 }
@@ -207,7 +207,7 @@ function requestedRowName(ref: string): string | undefined {
 
 /**
  * The notice's first half: who lacks the model, named by what the operator can
- * change (agency-agent#852). An adapter Easy runs for itself is Easy's, so it
+ * change (agency-agent#852). An adapter Player One runs for itself is Player One's, so it
  * "doesn't offer ... yet" when it is behind the catalogue, and the operator is
  * never told to update a CLI for it. A CLI on PATH is the operator's own. With
  * no source, the agent is named and nothing is blamed.
@@ -222,7 +222,7 @@ function whoLacks(params: {
   const pinned = params.pinned ? ", the model pinned for it" : "";
   switch (params.agentSource?.kind) {
     case "bundled":
-      return `Easy's bundled ${params.harness} adapter (${params.agentSource.package}) doesn't offer ${params.requested}${params.behind ? " yet" : ""}${pinned}`;
+      return `Player One's bundled ${params.harness} adapter (${params.agentSource.package}) doesn't offer ${params.requested}${params.behind ? " yet" : ""}${pinned}`;
     case "path":
       return `The ${params.agentSource.command} CLI on this machine doesn't offer ${params.requested}${pinned}`;
     default:

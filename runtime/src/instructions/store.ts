@@ -3,7 +3,7 @@
  *
  * Three scopes are loaded into every ordinary agent prompt, in this order:
  *
- *   1. `ALL-AGENTS.md`      -- every agent on this Easy site
+ *   1. `ALL-AGENTS.md`      -- every agent on this Player One site
  *   2. `PROJECT-AGENTS.md`  -- every agent and chat in one Project
  *   3. `AGENTS.md`          -- one agent (its workspace file, owned elsewhere)
  *

@@ -2,14 +2,14 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { MANAGED_EASY_TMP_SUBDIRECTORY, resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
+import { MANAGED_PLAYER_ONE_TMP_SUBDIRECTORY, resolveManagedPlayerOneTmpDir } from "../../infra/managed-temp.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
 import { describeMediaToolLocalRoots } from "./media-tool-shared.js";
 
 /**
  * Issue #423: the image and PDF tool descriptions hardcoded
- * "/tmp/easy/managed/<job>" while the path-not-allowed remedy hardcoded
- * "/tmp/easy". Both were wrong twice over -- they disagreed with each other, and
+ * "/tmp/player-one/managed/<job>" while the path-not-allowed remedy hardcoded
+ * "/tmp/player-one". Both were wrong twice over -- they disagreed with each other, and
  * neither path is guaranteed to exist, since the temp root falls back to
  * os.tmpdir() and every other root hangs off resolveStateDir(), which differs
  * between bare metal and k8s. Both strings now render from the roots the tool
@@ -25,7 +25,7 @@ describe("describeMediaToolLocalRoots", () => {
       expect(described).toContain(root);
     }
     // The literals the old text baked in, on an instance that has neither.
-    expect(described).not.toContain("/tmp/easy");
+    expect(described).not.toContain("/tmp/player-one");
     expect(described).not.toContain("<job>");
   });
 
@@ -40,7 +40,7 @@ describe("describeMediaToolLocalRoots", () => {
   });
 
   it("points scratch media at a directory that is genuinely inside an allowed root", async () => {
-    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-roots-"));
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-roots-"));
     try {
       const scratchRoot = getMediaScratchRoot();
       // The scratch root sits inside the temp root rather than being it, so the
@@ -59,7 +59,7 @@ describe("describeMediaToolLocalRoots", () => {
   it("prefers the managed temp root, which the reaper prunes", () => {
     let managedRoot: string;
     try {
-      managedRoot = resolveManagedEasyTmpDir();
+      managedRoot = resolveManagedPlayerOneTmpDir();
     } catch {
       // A host whose /tmp cannot carry a private runtime-owned root degrades to
       // the plain temp root by design, and there is nothing to assert there.
@@ -67,11 +67,11 @@ describe("describeMediaToolLocalRoots", () => {
     }
 
     expect(getMediaScratchRoot()).toBe(managedRoot);
-    expect(path.basename(managedRoot)).toBe(MANAGED_EASY_TMP_SUBDIRECTORY);
+    expect(path.basename(managedRoot)).toBe(MANAGED_PLAYER_ONE_TMP_SUBDIRECTORY);
   });
 
   it("drops the scratch advice under a workspace-only policy", async () => {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-ws-only-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-ws-only-"));
     try {
       const described = describeMediaToolLocalRoots([workspaceDir]);
 

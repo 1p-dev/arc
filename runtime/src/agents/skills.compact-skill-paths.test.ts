@@ -6,7 +6,7 @@ import { buildWorkspaceSkillsPrompt } from "./skills.js";
 import { writeSkill } from "./skills.test-helpers.js";
 
 async function withTempWorkspace(run: (workspaceDir: string) => Promise<void>) {
-  const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-compact-"));
+  const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-compact-"));
   try {
     await run(workspaceDir);
   } finally {

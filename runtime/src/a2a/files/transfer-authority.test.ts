@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { A2A_INCOMING_GRANT_DIRECTION, A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { TransferFetchRefusal, type TransferFetchInit } from "../../instance-transfer/index.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
@@ -43,9 +43,9 @@ let server: Server;
 let origin: string;
 let seen: Seen[];
 let answer: (req: IncomingMessage, body: Buffer) => Promise<{ status: number; body: string }>;
-const previousPublicUrl = process.env.EASY_GATEWAY_PUBLIC_URL;
+const previousPublicUrl = process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
 const previousTestMode = process.env[A2A_TWO_INSTANCE_TEST_ENV];
-const previousHarness = process.env.EASY_TEST_HARNESS_PROVIDER;
+const previousHarness = process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER;
 
 beforeEach(async () => {
   env = createA2aTestEnvironment("a2a-transfer-authority-");
@@ -65,16 +65,16 @@ beforeEach(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  process.env.EASY_GATEWAY_PUBLIC_URL = origin;
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = origin;
   delete process.env[A2A_TWO_INSTANCE_TEST_ENV];
-  delete process.env.EASY_TEST_HARNESS_PROVIDER;
+  delete process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER;
 });
 
 afterEach(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  restore("EASY_GATEWAY_PUBLIC_URL", previousPublicUrl);
+  restore("PLAYER_ONE_GATEWAY_PUBLIC_URL", previousPublicUrl);
   restore(A2A_TWO_INSTANCE_TEST_ENV, previousTestMode);
-  restore("EASY_TEST_HARNESS_PROVIDER", previousHarness);
+  restore("PLAYER_ONE_TEST_HARNESS_PROVIDER", previousHarness);
   env.dispose();
 });
 
@@ -195,7 +195,7 @@ describe("whose set it is", () => {
     // (`open/two-classes.test.ts` plants the same one). With it, the signer's id
     // EQUALS the grantee's, and only the refusal of `@open` in its own right
     // stands between a stranger's conversation and a file.
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO a2a_peers (peer_id, key_id, public_key, label, is_self, created_at, updated_at)
          VALUES (?, ?, ?, 'forged', 0, 1, 1)`,
@@ -284,7 +284,7 @@ describe("who signed a request for a set", () => {
     });
     const verdicts: Array<{ ok: boolean }> = [];
     answer = async (req) => {
-      delete process.env.EASY_GATEWAY_PUBLIC_URL;
+      delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
       verdicts.push(await verifyA2aTransferRequest(req, null));
       return { status: 200, body: "{}" };
     };
@@ -406,7 +406,7 @@ describe("where a request for a set may go", () => {
     process.env[A2A_TWO_INSTANCE_TEST_ENV] = "1000";
     expect(await refusal(signedFetch(peer.peerId, url, init()))).toEqual({ refused: "unauthorized" });
     expect(seen).toHaveLength(0);
-    process.env.EASY_TEST_HARNESS_PROVIDER = "1";
+    process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
     expect(await refusal(signedFetch(peer.peerId, url, init()))).toEqual({ status: 200 });
     expect(seen).toHaveLength(1);
   });

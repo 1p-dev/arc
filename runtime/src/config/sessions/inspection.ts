@@ -1,7 +1,7 @@
 import path from "node:path";
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveStateDir } from "../paths.js";
-import type { EasyConfig } from "../types.easy.js";
+import type { PlayerOneConfig } from "../types.player-one.js";
 import { resolveStorePath } from "./paths.js";
 import {
   inspectSessionsDbNamespace,
@@ -131,7 +131,7 @@ function inspectTarget(target: SessionStoreTarget): SessionStoreNamespaceInspect
  * and preserves unavailable/corrupt states instead of reporting false emptiness.
  */
 export function inspectSessionStoreNamespacesSync(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   options: InspectSessionStoreNamespacesOptions = {},
 ): SessionStoreInspectionReport {
   const env = options.env ?? process.env;

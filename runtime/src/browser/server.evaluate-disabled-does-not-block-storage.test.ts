@@ -73,12 +73,12 @@ describe("browser control evaluate gating", () => {
     vi.resetModules();
     ({ startBrowserControlServerFromConfig, stopBrowserControlServer } = await import("./server.js"));
     testPort = await getFreePort();
-    prevGatewayPort = process.env.EASY_GATEWAY_PORT;
-    process.env.EASY_GATEWAY_PORT = String(testPort - 2);
-    prevGatewayToken = process.env.EASY_GATEWAY_TOKEN;
-    prevGatewayPassword = process.env.EASY_GATEWAY_PASSWORD;
-    delete process.env.EASY_GATEWAY_TOKEN;
-    delete process.env.EASY_GATEWAY_PASSWORD;
+    prevGatewayPort = process.env.PLAYER_ONE_GATEWAY_PORT;
+    process.env.PLAYER_ONE_GATEWAY_PORT = String(testPort - 2);
+    prevGatewayToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
+    prevGatewayPassword = process.env.PLAYER_ONE_GATEWAY_PASSWORD;
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_PASSWORD;
 
     pwMocks.cookiesGetViaPlaywright.mockClear();
     pwMocks.storageGetViaPlaywright.mockClear();
@@ -90,19 +90,19 @@ describe("browser control evaluate gating", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     if (prevGatewayPort === undefined) {
-      delete process.env.EASY_GATEWAY_PORT;
+      delete process.env.PLAYER_ONE_GATEWAY_PORT;
     } else {
-      process.env.EASY_GATEWAY_PORT = prevGatewayPort;
+      process.env.PLAYER_ONE_GATEWAY_PORT = prevGatewayPort;
     }
     if (prevGatewayToken === undefined) {
-      delete process.env.EASY_GATEWAY_TOKEN;
+      delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
     } else {
-      process.env.EASY_GATEWAY_TOKEN = prevGatewayToken;
+      process.env.PLAYER_ONE_GATEWAY_TOKEN = prevGatewayToken;
     }
     if (prevGatewayPassword === undefined) {
-      delete process.env.EASY_GATEWAY_PASSWORD;
+      delete process.env.PLAYER_ONE_GATEWAY_PASSWORD;
     } else {
-      process.env.EASY_GATEWAY_PASSWORD = prevGatewayPassword;
+      process.env.PLAYER_ONE_GATEWAY_PASSWORD = prevGatewayPassword;
     }
 
     await stopBrowserControlServer();

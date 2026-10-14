@@ -1,5 +1,5 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
-import { applyProviderConfigWithDefaultModelsPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
+import { applyProviderConfigWithDefaultModelsPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import { VOLCENGINE_PLAN_BASE_URL, VOLCENGINE_PLAN_PROVIDER_ID } from "./provider-catalog.js";
 
 // Onboarding writes the Coding Plan's connection only (base URL and adapter),
@@ -12,7 +12,7 @@ export function volcenginePlanDefaultModelRef(): string | undefined {
   return curatedDefaultModelRef(VOLCENGINE_PLAN_PROVIDER_ID);
 }
 
-function applyPlanConnection(cfg: EasyConfig, primaryModelRef?: string): EasyConfig {
+function applyPlanConnection(cfg: PlayerOneConfig, primaryModelRef?: string): PlayerOneConfig {
   return applyProviderConfigWithDefaultModelsPreset(cfg, {
     providerId: VOLCENGINE_PLAN_PROVIDER_ID,
     api: "openai-completions",
@@ -22,10 +22,10 @@ function applyPlanConnection(cfg: EasyConfig, primaryModelRef?: string): EasyCon
   });
 }
 
-export function applyVolcenginePlanProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyVolcenginePlanProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyPlanConnection(cfg);
 }
 
-export function applyVolcenginePlanConfig(cfg: EasyConfig): EasyConfig {
+export function applyVolcenginePlanConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyPlanConnection(cfg, volcenginePlanDefaultModelRef());
 }

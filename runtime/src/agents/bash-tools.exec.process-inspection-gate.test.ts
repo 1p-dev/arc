@@ -63,7 +63,7 @@ describe("the process inspection gate follows where the command runs", () => {
   beforeEach(async () => {
     previousHome = process.env.HOME;
     previousUserProfile = process.env.USERPROFILE;
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-inspection-gate-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-inspection-gate-"));
     process.env.HOME = tempDir;
     process.env.USERPROFILE = tempDir;
     workspaceDir = path.join(tempDir, "workspace");
@@ -112,7 +112,7 @@ describe("the process inspection gate follows where the command runs", () => {
       security: "full",
       ask: "off",
       sandbox: {
-        containerName: "easy-sandbox-agent-test-1",
+        containerName: "player-one-sandbox-agent-test-1",
         workspaceDir,
         containerWorkdir: "/workspace",
       },

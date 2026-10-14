@@ -487,7 +487,7 @@ export const instanceApplier: EntityApplier = {
       );
     };
     for (const dump of bundle.rows) {
-      if (dump.database === "easy.db" && dump.table.startsWith("a2a_") && !a2aHere) {
+      if (dump.database === "1p.db" && dump.table.startsWith("a2a_") && !a2aHere) {
         a2aLeftBehind ||= dump.table === "a2a_peers" && dump.rowCount > 0;
         continue;
       }
@@ -499,14 +499,14 @@ export const instanceApplier: EntityApplier = {
         const rows = await readRows();
         held.push(...holdWebhookRows(rows));
         writeRows(staged, rows);
-      } else if (dump.database === "easy.db" && dump.table === "api_keys") {
+      } else if (dump.database === "1p.db" && dump.table === "api_keys") {
         const keys = holdApiKeyRows(await readRows(), heldAt);
         revokedApiKeys = keys.revoked; // secret-scan-ok: key names, not credentials
         writeRows(staged, keys.rows);
-      } else if (dump.database === "easy.db" && dump.table === "a2a_peers") {
+      } else if (dump.database === "1p.db" && dump.table === "a2a_peers") {
         // Never the source's own identity: this instance keeps its own.
         writeRows(staged, withoutSelfPeerRows(await readRows()));
-      } else if (dump.database === "easy.db" && dump.table === "a2a_grants") {
+      } else if (dump.database === "1p.db" && dump.table === "a2a_grants") {
         // A paired instance is let in only after Go live.
         const rows = await readRows();
         held.push(...holdA2aGrantRows(rows));

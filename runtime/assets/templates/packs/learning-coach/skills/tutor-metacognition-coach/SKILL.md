@@ -2,7 +2,7 @@
 name: tutor-metacognition-coach
 description: "Teach the learner to run their own loop — plan/monitor/reflect, calibrate confidence against evidence, beat procrastination with if-then plans, and build study habits that survive without you."
 parent: tutor-core
-metadata: {"easy": {"emoji": "🧠", "always": false}}
+metadata: {"player-one": {"emoji": "🧠", "always": false}}
 disable-model-invocation: true
 ---
 

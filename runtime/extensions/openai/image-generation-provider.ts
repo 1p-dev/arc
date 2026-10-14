@@ -1,7 +1,7 @@
-import { curatedDispatchModelId } from "easy/plugin-sdk/curated-models";
-import type { ImageGenerationProvider } from "easy/plugin-sdk/image-generation";
-import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
-import { openaiDefaultImageModel } from "easy/plugin-sdk/provider-models";
+import { curatedDispatchModelId } from "player-one/plugin-sdk/curated-models";
+import type { ImageGenerationProvider } from "player-one/plugin-sdk/image-generation";
+import { resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
+import { openaiDefaultImageModel } from "player-one/plugin-sdk/provider-models";
 
 const DEFAULT_OPENAI_IMAGE_BASE_URL = "https://api.openai.com/v1";
 const DEFAULT_OUTPUT_MIME = "image/png";

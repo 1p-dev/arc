@@ -1,7 +1,7 @@
-export { definePluginEntry } from "easy/plugin-sdk/core";
-export type { AnyAgentTool, EasyPluginApi, EasyPluginToolContext, EasyPluginToolFactory } from "easy/plugin-sdk/core";
+export { definePluginEntry } from "player-one/plugin-sdk/core";
+export type { AnyAgentTool, PlayerOnePluginApi, PlayerOnePluginToolContext, PlayerOnePluginToolFactory } from "player-one/plugin-sdk/core";
 export {
   applyWindowsSpawnProgramPolicy,
   materializeWindowsSpawnProgram,
   resolveWindowsSpawnProgramCandidate,
-} from "easy/plugin-sdk/windows-spawn";
+} from "player-one/plugin-sdk/windows-spawn";

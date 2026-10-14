@@ -1,7 +1,7 @@
 // Inbound dispatch.
 //
 // When an inbound email is accepted by the pipeline, we hand it off to
-// Easy's standard `dispatchReplyFromConfig` -- the same entry point
+// Player One's standard `dispatchReplyFromConfig` -- the same entry point
 // every other channel plugin (Telegram, Mattermost, Feishu, Matrix, Signal)
 // uses. That call:
 //   1. Fires the `message_received` plugin hook -- this is the hook every
@@ -18,8 +18,8 @@
 // subscribe on the same account; multiple accounts can be configured side
 // by side; flows can filter by accountId, from, subject, etc.
 
-import type { PluginRuntime } from "easy/plugin-sdk/core";
-import { unverifiedPeerId } from "easy/plugin-sdk/routing";
+import type { PluginRuntime } from "player-one/plugin-sdk/core";
+import { unverifiedPeerId } from "player-one/plugin-sdk/routing";
 import { normaliseAddress } from "./accounts.js";
 import type { AcceptedInbound, AutoReplyOutcome } from "./inbound/pipeline.js";
 import type { NormalisedInboundEmail } from "./types.js";
@@ -38,7 +38,7 @@ const NOOP_DISPATCHER = {
 /**
  * Compose the agent-readable body for an inbound email.
  *
- * The Easy plugin-event shape passed to `message_received` listeners
+ * The Player One plugin-event shape passed to `message_received` listeners
  * (and through to flow triggers) doesn't carry Subject, From, or auth-
  * results as separate envelope fields — it was built for short-form chat
  * channels (Telegram, Slack, WhatsApp) where the whole message is one
@@ -123,7 +123,7 @@ export async function dispatchAcceptedEmail(params: {
   const email = outcome.message;
 
   // Load fresh config -- it can change between when the plugin was
-  // registered and when this email arrives (operator edits openclaw.json).
+  // registered and when this email arrives (operator edits 1p.json).
   const cfg = await runtime.config.loadConfig();
 
   const fromAddress = email.from.address || "";

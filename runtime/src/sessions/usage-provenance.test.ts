@@ -17,7 +17,7 @@ import { admissionTokens, resolveThreadSize } from "./thread-size.js";
 type ModelRef = { provider: string; model: string };
 
 // Claude-shaped rows on the two Anthropic tokenizer generations, from the fixture: no shipped row is on the older one any
-// more (test/fixtures/models/easy-fixture-l22.jsonc).
+// more (test/fixtures/models/player-one-fixture-l22.jsonc).
 useFixtureCatalogue();
 
 function modelOf(name: string): ModelRef {

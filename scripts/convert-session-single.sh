@@ -1,5 +1,5 @@
 #!/bin/bash
-# convert-session-single.sh - Convert a single Easy JSONL session to clean markdown
+# convert-session-single.sh - Convert a single Player One JSONL session to clean markdown
 # Usage: convert-session-single.sh /path/to/session.jsonl [output_dir]
 
 set -euo pipefail

@@ -1,4 +1,4 @@
-import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
+import type { PlayerOnePluginApi } from "player-one/plugin-sdk/plugin-runtime";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { runTavilyExtract } = vi.hoisted(() => ({
@@ -11,10 +11,10 @@ vi.mock("./tavily-client.js", () => ({
 
 let createTavilyExtractTool: typeof import("./tavily-extract-tool.js").createTavilyExtractTool;
 
-function fakeApi(): EasyPluginApi {
+function fakeApi(): PlayerOnePluginApi {
   return {
     config: {},
-  } as EasyPluginApi;
+  } as PlayerOnePluginApi;
 }
 
 describe("tavily_extract", () => {

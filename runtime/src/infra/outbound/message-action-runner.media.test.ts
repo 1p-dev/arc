@@ -4,10 +4,10 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonResult } from "../../agents/tools/common.js";
 import type { ChannelPlugin } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createChannelTestPluginBase, createTestRegistry } from "../../test-utils/channel-plugins.js";
-import { resolvePreferredEasyTmpDir } from "../tmp-easy-dir.js";
+import { resolvePreferredPlayerOneTmpDir } from "../tmp-player-one-dir.js";
 
 vi.mock("../../media/web-media.js", async () => {
   const actual = await vi.importActual<typeof import("../../media/web-media.js")>("../../media/web-media.js");
@@ -24,7 +24,7 @@ const slackConfig = {
       appToken: "xapp-test",
     },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 async function withSandbox(test: (sandboxDir: string) => Promise<void>) {
   const sandboxDir = await fs.mkdtemp(path.join(os.tmpdir(), "msg-sandbox-"));
@@ -35,7 +35,7 @@ async function withSandbox(test: (sandboxDir: string) => Promise<void>) {
   }
 }
 
-const runDrySend = (params: { cfg: EasyConfig; actionParams: Record<string, unknown>; sandboxRoot?: string }) =>
+const runDrySend = (params: { cfg: PlayerOneConfig; actionParams: Record<string, unknown>; sandboxRoot?: string }) =>
   runMessageAction({
     cfg: params.cfg,
     action: "send",
@@ -122,7 +122,7 @@ describe("runMessageAction media behavior", () => {
           password: "test-password",
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const attachmentPlugin: ChannelPlugin = {
       id: "bluebubbles",
       meta: {
@@ -382,8 +382,8 @@ describe("runMessageAction media behavior", () => {
       }
     });
 
-    it("allows media paths under preferred Easy tmp root", async () => {
-      const tmpRoot = resolvePreferredEasyTmpDir();
+    it("allows media paths under preferred Player One tmp root", async () => {
+      const tmpRoot = resolvePreferredPlayerOneTmpDir();
       await fs.mkdir(tmpRoot, { recursive: true });
       const sandboxDir = await fs.mkdtemp(path.join(os.tmpdir(), "msg-sandbox-"));
       try {
@@ -406,7 +406,7 @@ describe("runMessageAction media behavior", () => {
           throw new Error("expected send result");
         }
         expect(result.sendResult?.mediaUrl).toBe(path.resolve(tmpFile));
-        const hostTmpOutsideEasy = path.join(os.tmpdir(), "outside-openclaw", "test-media.png");
+        const hostTmpOutsidePlayerOne = path.join(os.tmpdir(), "outside-player-one", "test-media.png");
         await expect(
           runMessageAction({
             cfg: slackConfig,
@@ -414,7 +414,7 @@ describe("runMessageAction media behavior", () => {
             params: {
               channel: "slack",
               target: "#C12345678",
-              media: hostTmpOutsideEasy,
+              media: hostTmpOutsidePlayerOne,
               message: "",
             },
             sandboxRoot: sandboxDir,

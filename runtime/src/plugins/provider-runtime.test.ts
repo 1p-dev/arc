@@ -18,7 +18,7 @@ const resolveNonBundledProviderPluginIdsMock = vi.fn<ResolveNonBundledProviderPl
 const resolveOwningPluginIdsForProviderMock = vi.fn<ResolveOwningPluginIdsForProvider>(
   (_) => undefined as string[] | undefined,
 );
-const resolveCatalogueHookPluginIdsMock = vi.fn<ResolveCatalogueHookPluginIds>((_) => ["easy-models"]);
+const resolveCatalogueHookPluginIdsMock = vi.fn<ResolveCatalogueHookPluginIds>((_) => ["player-one-models"]);
 
 let augmentModelCatalogWithProviderPlugins: typeof import("./provider-runtime.js").augmentModelCatalogWithProviderPlugins;
 let buildProviderAuthDoctorHintWithPlugin: typeof import("./provider-runtime.js").buildProviderAuthDoctorHintWithPlugin;
@@ -99,7 +99,7 @@ describe("provider-runtime", () => {
     resolveOwningPluginIdsForProviderMock.mockReset();
     resolveOwningPluginIdsForProviderMock.mockReturnValue(undefined);
     resolveCatalogueHookPluginIdsMock.mockReset();
-    resolveCatalogueHookPluginIdsMock.mockReturnValue(["easy-models"]);
+    resolveCatalogueHookPluginIdsMock.mockReturnValue(["player-one-models"]);
   });
 
   it("matches providers by alias for runtime hook lookup", () => {
@@ -533,7 +533,7 @@ describe("provider-runtime", () => {
   // Unscoped, the first catalogue build registered every bundled provider
   // plugin in one synchronous stretch.
   it("scopes the catalogue hooks to the plugins that can carry them, once per config and env", () => {
-    resolveCatalogueHookPluginIdsMock.mockReturnValue(["easy-models", "workspace-plugin"]);
+    resolveCatalogueHookPluginIdsMock.mockReturnValue(["player-one-models", "workspace-plugin"]);
     const config = {};
     const env = {} as NodeJS.ProcessEnv;
     const context = { env, provider: "demo", modelId: "demo-model" };
@@ -544,7 +544,7 @@ describe("provider-runtime", () => {
     expect(resolveCatalogueHookPluginIdsMock).toHaveBeenCalledTimes(1);
     expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(1);
     expect(resolvePluginProvidersMock).toHaveBeenCalledWith(
-      expect.objectContaining({ onlyPluginIds: ["easy-models", "workspace-plugin"], activate: false }),
+      expect.objectContaining({ onlyPluginIds: ["player-one-models", "workspace-plugin"], activate: false }),
     );
   });
 

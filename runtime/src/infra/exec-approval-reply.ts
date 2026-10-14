@@ -1,6 +1,6 @@
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { describeProgram, recursiveForceDeleteTargets } from "../canon/exec-permission-modes.js";
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import type { ExecHost } from "./exec-approvals.js";
 
 export type ExecApprovalReplyDecision = "allow-once" | "allow-always" | "deny";
@@ -139,7 +139,7 @@ export function execApprovalProgramsOf(request: ExecApprovalQuestionRequest): st
 
 /** The agent as the operator knows it: its identity name, its name, or its id. */
 export function resolveExecApprovalAgentName(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   agentId: string | null | undefined,
 ): string | undefined {
   const id = agentId?.trim();
@@ -211,11 +211,11 @@ export type ExecApprovalUnavailableReplyParams = {
 
 /**
  * What a chat that cannot answer an approval is told: a question is waiting,
- * in Easy. No words, so it needs no language (the operator's rule of
+ * in Player One. No words, so it needs no language (the operator's rule of
  * 2026-09-16); the agent is told in its own words
  * (`bash-tools.exec-host-shared.ts`).
  */
-export const EXEC_APPROVAL_WAITING_IN_EASY_LINE = "🔐 ⏳ → Easy";
+export const EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE = "🔐 ⏳ → Player One";
 
 export function getExecApprovalApproverDmNoticeText(): string {
   return "Approval required. I sent the allowed approvers DMs.";
@@ -300,5 +300,5 @@ export function buildExecApprovalUnavailableReplyPayload(params: ExecApprovalUna
       text: [...(warningText ? [warningText] : []), getExecApprovalApproverDmNoticeText()].join("\n\n"),
     };
   }
-  return { text: EXEC_APPROVAL_WAITING_IN_EASY_LINE };
+  return { text: EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE };
 }

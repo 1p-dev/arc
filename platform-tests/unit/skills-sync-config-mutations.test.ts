@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applySkillsConfigMutations } from "../../runtime/src/agents/skills/sync.js";
 
-// Issue #88: ensureSkillsEnabled used to read openclaw.json unlocked and write
+// Issue #88: ensureSkillsEnabled used to read 1p.json unlocked and write
 // it back via raw writeConfigAtomic, racing agent_create and every other config
 // writer during forge commits. The mutation body is now a pure function run
 // inside mutateConfigFile's critical section; these tests pin its behaviour,

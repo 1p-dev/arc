@@ -13,8 +13,8 @@ import {
 } from "../../runtime/src/update-gate/index.js";
 // The gate is runtime-owned and so is resolving the shipped notes (chunk 23);
 // the notes ship as a runtime asset since ruling R4.
-import { easyShippedUpdatesDirCandidates } from "../../runtime/src/update-gate/shipped-updates-dir.js";
-import { resolveEasyPackageRootSync } from "../../runtime/src/infra/easy-root.js";
+import { playerOneShippedUpdatesDirCandidates } from "../../runtime/src/update-gate/shipped-updates-dir.js";
+import { resolvePlayerOnePackageRootSync } from "../../runtime/src/infra/player-one-root.js";
 
 let tmpDir: string;
 // Private per test: the gate takes this directory as an argument, so nothing
@@ -297,7 +297,7 @@ describe("listPendingUpdateVersions version window", () => {
 });
 
 /**
- * The runtime owns finding the notes (`resolveEasyShippedUpdatesDir`), and
+ * The runtime owns finding the notes (`resolvePlayerOneShippedUpdatesDir`), and
  * since ruling R4 they ship as a runtime asset: one layout,
  * `<package root>/assets/version-updates` (the former ops/updates). Losing
  * the shape is silent -- the gate finds zero notes, auto-clears, and no
@@ -306,10 +306,10 @@ describe("listPendingUpdateVersions version window", () => {
  */
 describe("shipped updates dir deploy shape", () => {
   it("resolves the committed version-updates asset tree", () => {
-    const packageRoot = resolveEasyPackageRootSync({
+    const packageRoot = resolvePlayerOnePackageRootSync({
       cwd: path.resolve(process.cwd(), "..", "runtime"),
     });
-    const [dir] = easyShippedUpdatesDirCandidates(packageRoot);
+    const [dir] = playerOneShippedUpdatesDirCandidates(packageRoot);
     expect(path.basename(dir)).toBe("version-updates");
     expect(path.basename(path.dirname(dir))).toBe("assets");
     // The committed notes are really there: a shape that resolved an empty

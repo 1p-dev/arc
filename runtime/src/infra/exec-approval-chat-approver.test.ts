@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import {
   isChannelOwnerByIdentity,
   isExecApprovalChatOperatorSender,
@@ -37,7 +37,7 @@ describe("the operator's address in the operator channel config", () => {
 
 describe("the paired owner", () => {
   it("is the owner the channel's commands already recognise, and nobody else", () => {
-    const cfg = { commands: { ownerAllowFrom: [`telegram:${OWNER}`] } } as unknown as EasyConfig;
+    const cfg = { commands: { ownerAllowFrom: [`telegram:${OWNER}`] } } as unknown as PlayerOneConfig;
     for (const isGroup of [false, true]) {
       expect(isChannelOwnerByIdentity({ cfg, channel: "telegram", senderId: OWNER, isGroup })).toBe(true);
       expect(isChannelOwnerByIdentity({ cfg, channel: "telegram", senderId: STRANGER, isGroup })).toBe(false);
@@ -45,7 +45,7 @@ describe("the paired owner", () => {
   });
 
   it("is nobody where every sender is allowed and no owner is named", () => {
-    const cfg = { channels: { telegram: { allowFrom: ["*"] } } } as unknown as EasyConfig;
+    const cfg = { channels: { telegram: { allowFrom: ["*"] } } } as unknown as PlayerOneConfig;
     expect(
       isExecApprovalChatOperatorSender({
         cfg,

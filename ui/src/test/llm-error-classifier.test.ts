@@ -149,7 +149,7 @@ describe("classifyLLMError — overloaded", () => {
   it("classifies the runtime's transient-throttle copy as overloaded (provider-side)", () => {
     // The runtime rewrites Anthropic's bare "Rate limited" throttle to this copy;
     // the UI must read it as an overload (provider busy), not the user's limit, so
-    // the "Easy is working" reassurance and a calm retry treatment apply.
+    // the "Player One is working" reassurance and a calm retry treatment apply.
     const msg =
       "⚠️ The provider is temporarily limiting requests (not your usage limit). Please try again in a moment.";
     const cat = classifyLLMError(msg);
@@ -218,7 +218,7 @@ describe("classifyLLMError — detail-less run failure (run_incomplete)", () => 
     expect(copy).toEqual({ title: "Response didn't finish", hint: undefined });
   });
 
-  it("is NOT treated as a provider-side failure (Easy may be the transient cause)", () => {
+  it("is NOT treated as a provider-side failure (Player One may be the transient cause)", () => {
     expect(isProviderSideFailure(classifyLLMError(FALLBACKS[0]))).toBe(false);
   });
 
@@ -236,7 +236,7 @@ describe("classifyLLMError — detail-less run failure (run_incomplete)", () => 
 });
 
 describe("isProviderSideFailure", () => {
-  it("is true for failures we can pin on the model/provider while Easy is up", () => {
+  it("is true for failures we can pin on the model/provider while Player One is up", () => {
     const providerCases = [
       "API rate limit reached. Please try again later.", // rate_limit
       "Anthropic is temporarily overloaded, try again shortly.", // overloaded
@@ -250,7 +250,7 @@ describe("isProviderSideFailure", () => {
     }
   });
 
-  it("is false for Easy/session-side, intentional, or unattributable failures", () => {
+  it("is false for PlayerOne/session-side, intentional, or unattributable failures", () => {
     expect(isProviderSideFailure(classifyLLMError(TOOL_RESULT_MISMATCH))).toBe(false); // transcript_corrupt
     expect(isProviderSideFailure(classifyLLMError("[Response interrupted by user]"))).toBe(false); // aborted
     expect(isProviderSideFailure(classifyLLMError("maximum context length exceeded"))).toBe(false); // context_overflow

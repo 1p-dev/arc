@@ -105,14 +105,14 @@ afterAll(() => {
 beforeEach(async () => {
   records.length = 0;
   harness = await startOpenTestHarness({ prefix: "a2a-open-log-" });
-  process.env.EASY_GATEWAY_PUBLIC_URL = OPEN_TEST_ORIGIN;
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = OPEN_TEST_ORIGIN;
   link = await openTheLink(harness);
   lit = lightOpenRouteForTest();
 });
 
 afterEach(() => {
   resetA2aOpenRouteForTests();
-  delete process.env.EASY_GATEWAY_PUBLIC_URL;
+  delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
   harness.dispose();
 });
 

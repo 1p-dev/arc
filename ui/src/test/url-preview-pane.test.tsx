@@ -111,7 +111,7 @@ describe("UrlPreviewPane", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(
       <UrlPreviewPane
-        url="https://gateway.example/v1/browser-login/token/vnc.html?resize=remote#__easy_preview=1"
+        url="https://gateway.example/v1/browser-login/token/vnc.html?resize=remote#__player_one_preview=1"
         onClose={onClose}
       />,
     );
@@ -134,7 +134,7 @@ describe("UrlPreviewPane", () => {
     );
     expect(postMessage).toHaveBeenCalledWith(
       {
-        channel: "easy.browser.clipboard.v1",
+        channel: "player-one.browser.clipboard.v1",
         action: "view-only",
       },
       "https://gateway.example",
@@ -320,7 +320,7 @@ describe("UrlPreviewPane", () => {
     expect(screen.getByTitle("URL Preview")).toBe(originalFrame);
     expect(postMessage).toHaveBeenCalledWith(
       {
-        channel: "easy.browser.clipboard.v1",
+        channel: "player-one.browser.clipboard.v1",
         action: "refresh-control",
       },
       "https://gateway.example",
@@ -435,7 +435,7 @@ describe("UrlPreviewPane", () => {
     expect(readText).toHaveBeenCalledOnce();
     expect(postMessage).toHaveBeenCalledWith(
       {
-        channel: "easy.browser.clipboard.v1",
+        channel: "player-one.browser.clipboard.v1",
         action: "paste",
         text: "text from this computer",
       },
@@ -445,7 +445,7 @@ describe("UrlPreviewPane", () => {
 
     const pastedEvent = new MessageEvent("message", {
       data: {
-        channel: "easy.browser.clipboard.v1",
+        channel: "player-one.browser.clipboard.v1",
         action: "pasted",
       },
       origin: "https://gateway.example",
@@ -469,7 +469,7 @@ describe("UrlPreviewPane", () => {
     fireEvent.load(frame);
     const clipboardEvent = new MessageEvent("message", {
       data: {
-        channel: "easy.browser.clipboard.v1",
+        channel: "player-one.browser.clipboard.v1",
         action: "remote-text",
         text: "wp-application-password",
       },
@@ -504,13 +504,13 @@ describe("UrlPreviewPane", () => {
     // ever reaches this page -- it has to ask the bridge to run the copy.
     fireEvent.keyDown(window, { code: "KeyC", ctrlKey: true });
     expect(postMessage).toHaveBeenCalledWith(
-      { channel: "easy.browser.clipboard.v1", action: "copy" },
+      { channel: "player-one.browser.clipboard.v1", action: "copy" },
       "https://gateway.example",
     );
 
     const result = new MessageEvent("message", {
       data: {
-        channel: "easy.browser.clipboard.v1",
+        channel: "player-one.browser.clipboard.v1",
         action: "copy-result",
         text: "wp-application-password",
       },
@@ -548,7 +548,7 @@ describe("UrlPreviewPane", () => {
     fireEvent.keyDown(window, { code: "KeyC", ctrlKey: true });
 
     expect(postMessage).not.toHaveBeenCalledWith(
-      { channel: "easy.browser.clipboard.v1", action: "copy" },
+      { channel: "player-one.browser.clipboard.v1", action: "copy" },
       "https://gateway.example",
     );
   });
@@ -567,7 +567,7 @@ describe("UrlPreviewPane", () => {
     // ...and the shortcut inside the viewer is answered with a reason.
     const needsControl = new MessageEvent("message", {
       data: {
-        channel: "easy.browser.clipboard.v1",
+        channel: "player-one.browser.clipboard.v1",
         action: "clipboard-needs-control",
         intent: "paste",
       },
@@ -590,7 +590,7 @@ describe("UrlPreviewPane", () => {
     fireEvent.load(frame);
     const blocked = new MessageEvent("message", {
       data: {
-        channel: "easy.browser.clipboard.v1",
+        channel: "player-one.browser.clipboard.v1",
         action: "clipboard-blocked",
         intent: "copy",
       },
@@ -639,7 +639,7 @@ describe("UrlPreviewPane", () => {
     fireEvent.load(frame);
     const clipboardEvent = new MessageEvent("message", {
       data: {
-        channel: "easy.browser.clipboard.v1",
+        channel: "player-one.browser.clipboard.v1",
         action: "remote-text",
         text: "text from remote Chrome",
       },

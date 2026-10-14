@@ -90,7 +90,7 @@ const MANAGED_BROWSER_ROOT = path.join(CONFIG_DIR, "browser");
  * Keep their MCP registry process-wide so actions, inventory, the sweeper and
  * shutdown all operate on the same sessions whichever chunk called them.
  */
-const CHROME_MCP_SESSION_STATE_KEY = Symbol.for("openclaw.chromeMcpSessionState");
+const CHROME_MCP_SESSION_STATE_KEY = Symbol.for("player-one.chromeMcpSessionState");
 const chromeMcpState = resolveGlobalSingleton(CHROME_MCP_SESSION_STATE_KEY, () => ({
   sessions: new Map<string, ChromeMcpSession>(),
   pendingSessions: new Map<string, PendingChromeMcpSession>(),
@@ -414,7 +414,7 @@ async function createRealSession(profileName: string, userDataDir?: string): Pro
   });
   const client = new mcp.Client(
     {
-      name: "openclaw-browser",
+      name: "player-one-browser",
       version: "0.0.0",
     },
     {},

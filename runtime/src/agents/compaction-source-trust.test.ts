@@ -3,7 +3,7 @@ import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js"
 import { resolveCompactorSourceTrust } from "./compaction-source-trust.js";
 
 // The fixture's two Claude-shaped rows: one on the older Anthropic tokenizer with a small window, one on the newer
-// tokenizer with a wide one (test/fixtures/models/easy-fixture-l22.jsonc).
+// tokenizer with a wide one (test/fixtures/models/player-one-fixture-l22.jsonc).
 const PRE_47_SMALL = (() => {
   const { provider, id } = fixtureModel("pre-47-small");
   return { provider, id };

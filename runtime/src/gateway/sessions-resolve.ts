@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   findSessionEntriesByLabel,
   findSessionEntriesBySessionId,
@@ -52,7 +52,7 @@ function buildCandidateStore(
 }
 
 /** The store path a resolve response reports, matching the combined read's. */
-function resolveReportedStorePath(cfg: EasyConfig, targets: ReadonlyArray<{ storePath: string }>): string {
+function resolveReportedStorePath(cfg: PlayerOneConfig, targets: ReadonlyArray<{ storePath: string }>): string {
   const storeConfig = cfg.session?.store;
   if (typeof storeConfig === "string" && storeConfig.trim() && !storeConfig.includes("{agentId}")) {
     return targets[0]?.storePath ?? storeConfig.trim();
@@ -92,7 +92,7 @@ function linkPassedAsSessionKey(key: string): string | null {
 }
 
 export async function resolveSessionKeyFromResolveParams(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   p: SessionsResolveParams;
 }): Promise<SessionsResolveResult> {
   const { cfg, p } = params;

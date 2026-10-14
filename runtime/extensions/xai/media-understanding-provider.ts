@@ -1,4 +1,4 @@
-import { curatedDefaultFor } from "easy/plugin-sdk/curated-models";
+import { curatedDefaultFor } from "player-one/plugin-sdk/curated-models";
 import {
   assertOkOrThrowHttpError,
   normalizeBaseUrl,
@@ -7,7 +7,7 @@ import {
   type AudioTranscriptionRequest,
   type AudioTranscriptionResult,
   type MediaUnderstandingProvider,
-} from "easy/plugin-sdk/media-understanding";
+} from "player-one/plugin-sdk/media-understanding";
 
 /**
  * xAI's speech to text for files (docs.x.ai, "Speech to Text", read 2026-09-26):

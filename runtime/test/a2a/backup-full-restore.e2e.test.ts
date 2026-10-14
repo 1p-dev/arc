@@ -14,7 +14,7 @@
  * is real: each instance boots with the platform's seed user and the client
  * signs in as a browser device (`connectSignedInOperator`).
  *
- * Full boot, because the minimal one keeps `easy.db` and the session store in
+ * Full boot, because the minimal one keeps `1p.db` and the session store in
  * memory, and the cron service on, because scheduled tasks are part of the
  * hold. The harness disables respawn and supervises nothing, so the restore
  * waits for a manual restart; `beta.restart()` is the operator's restart.
@@ -30,15 +30,15 @@ import type {
   ImportStatusResponse,
   ImportStatusV7,
 } from "../../src/backup/full-contracts.js";
-import { easyWorkspaceDir } from "../../src/canon/paths.js";
+import { playerOneWorkspaceDir } from "../../src/canon/paths.js";
 import type { GatewayClient } from "../../src/gateway/client.js";
 import { sleep } from "../../src/utils.js";
 import {
-  type EasyInstance,
-  type EasyInstancePair,
-  startEasyInstancePair,
+  type PlayerOneInstance,
+  type PlayerOneInstancePair,
+  startPlayerOneInstancePair,
   waitForProvisionedAgent,
-} from "./easy-instance.js";
+} from "./player-one-instance.js";
 import { waitForResponsiveInstance } from "./harness-provider.js";
 import { connectSignedInOperator } from "./instance-clients.js";
 
@@ -66,12 +66,12 @@ type CronJob = { id: string; name?: string; enabled?: boolean };
 const STDERR_TAIL_CHARS = 8_000;
 
 /** Runs a step; if it fails, the failure carries the tail of each child gateway's stderr, where the cause usually is. */
-async function withGatewayLogs<T>(instances: Array<EasyInstance | undefined>, step: () => Promise<T>): Promise<T> {
+async function withGatewayLogs<T>(instances: Array<PlayerOneInstance | undefined>, step: () => Promise<T>): Promise<T> {
   try {
     return await step();
   } catch (error) {
     const tails = instances
-      .filter((instance): instance is EasyInstance => instance !== undefined)
+      .filter((instance): instance is PlayerOneInstance => instance !== undefined)
       .map(
         (instance) => `--- ${instance.name} stderr (tail) ---\n${instance.stderr.join("").slice(-STDERR_TAIL_CHARS)}`,
       );
@@ -115,7 +115,7 @@ async function cronJobs(client: GatewayClient): Promise<CronJob[]> {
 
 /** Backs alpha up whole and downloads every prepared part, the manifest last. */
 async function backUpAndDownload(
-  alpha: EasyInstance,
+  alpha: PlayerOneInstance,
   client: GatewayClient,
 ): Promise<Array<{ name: string; bytes: Buffer }>> {
   const started = await client.request<ExportStartResponse>("backup.export.start", {
@@ -163,7 +163,7 @@ async function backUpAndDownload(
 
 /** Drops files on an instance's Restore tab: one import, each file through the chunked upload, as the drop zone does. */
 async function drop(
-  target: EasyInstance,
+  target: PlayerOneInstance,
   client: GatewayClient,
   files: Array<{ name: string; bytes: Buffer }>,
 ): Promise<string> {
@@ -203,7 +203,7 @@ async function drop(
 }
 
 describe("a full backup restored into a fresh instance by download and drop", () => {
-  let pair: EasyInstancePair;
+  let pair: PlayerOneInstancePair;
   let alphaClient: GatewayClient;
   let betaClient: GatewayClient;
   let files: Array<{ name: string; bytes: Buffer }>;
@@ -212,10 +212,10 @@ describe("a full backup restored into a fresh instance by download and drop", ()
   let taskId: string;
 
   beforeAll(async () => {
-    pair = await startEasyInstancePair({
+    pair = await startPlayerOneInstancePair({
       names: ["restore-alpha", "restore-beta"],
       boot: "full",
-      env: { EASY_SEED_USERNAME: OPERATOR, EASY_SEED_PASSWORD: PASSWORD, EASY_SKIP_CRON: "0" },
+      env: { PLAYER_ONE_SEED_USERNAME: OPERATOR, PLAYER_ONE_SEED_PASSWORD: PASSWORD, PLAYER_ONE_SKIP_CRON: "0" },
       startTimeoutMs: BOOT_TIMEOUT_MS,
     });
     await withGatewayLogs([pair.alpha, pair.beta], async () => await seedAlpha());
@@ -225,7 +225,7 @@ describe("a full backup restored into a fresh instance by download and drop", ()
   async function seedAlpha(): Promise<void> {
     await Promise.all([waitForProvisionedAgent(pair.alpha), waitForProvisionedAgent(pair.beta)]);
     await Promise.all([waitForResponsiveInstance(pair.alpha), waitForResponsiveInstance(pair.beta)]);
-    const signIn = async (instance: EasyInstance) =>
+    const signIn = async (instance: PlayerOneInstance) =>
       await connectSignedInOperator({
         target: instance,
         token: instance.gatewayToken, // secret-scan-ok: test credential plumbing
@@ -236,10 +236,10 @@ describe("a full backup restored into a fresh instance by download and drop", ()
     betaClient = await signIn(pair.beta);
 
     // Seed alpha: an agent of the operator's own and a scheduled task that runs.
-    await alphaClient.request("agents.create", { name: agentId, workspace: easyWorkspaceDir(agentId, pair.alpha.env) });
+    await alphaClient.request("agents.create", { name: agentId, workspace: playerOneWorkspaceDir(agentId, pair.alpha.env) });
     // The task names an agent both instances have. Without an agent id, cron
     // targets the default agent, `main`, which a tenant gets from its deploy
-    // config (ops/deploy/easy.json) and this harness's config never lists.
+    // config (ops/deploy/1p.json) and this harness's config never lists.
     const task = await alphaClient.request<{ id: string }>("cron.add", {
       name: "Restore e2e morning summary",
       enabled: true,

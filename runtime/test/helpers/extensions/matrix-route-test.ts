@@ -1,4 +1,4 @@
-export type { EasyConfig } from "../../../src/config/config.js";
+export type { PlayerOneConfig } from "../../../src/config/config.js";
 export {
   __testing as sessionBindingTesting,
   registerSessionBindingAdapter,

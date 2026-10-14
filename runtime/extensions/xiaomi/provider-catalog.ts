@@ -1,5 +1,5 @@
-import type { ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
-import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import type { ProviderRuntimeModel } from "player-one/plugin-sdk/plugin-entry";
+import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 
 // Two surfaces, one vendor. `xiaomi` is the pay-as-you-go MiMo Open Platform
 // (an `sk-` key, billed per token). `xiaomi-token-plan` is the Token Plan

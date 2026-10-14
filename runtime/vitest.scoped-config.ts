@@ -45,16 +45,16 @@ function relativizeScopedPatterns(values: string[], dir?: string): string[] {
  * data-retention defect and a quota leak sat in it undetected.
  *
  * The cost is real: roughly 7x wall clock on that lane. Pay it by default and
- * opt out deliberately for local iteration with `OPENCLAW_TEST_NO_ISOLATE=1`,
- * rather than the other way round. Shard CI (`OPENCLAW_TEST_SHARDS`) if the
+ * opt out deliberately for local iteration with `PLAYER_ONE_TEST_NO_ISOLATE=1`,
+ * rather than the other way round. Shard CI (`PLAYER_ONE_TEST_SHARDS`) if the
  * total matters more than the machine time.
  */
 export function resolveVitestIsolation(env: Record<string, string | undefined> = process.env): boolean {
   const optOut =
-    env.OPENCLAW_TEST_NO_ISOLATE === "1" ||
-    env.OPENCLAW_TEST_NO_ISOLATE === "true" ||
-    env.OPENCLAW_TEST_ISOLATE === "0" ||
-    env.OPENCLAW_TEST_ISOLATE === "false";
+    env.PLAYER_ONE_TEST_NO_ISOLATE === "1" ||
+    env.PLAYER_ONE_TEST_NO_ISOLATE === "true" ||
+    env.PLAYER_ONE_TEST_ISOLATE === "0" ||
+    env.PLAYER_ONE_TEST_ISOLATE === "false";
   return !optOut;
 }
 

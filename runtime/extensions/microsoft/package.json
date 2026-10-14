@@ -1,13 +1,13 @@
 {
-  "name": "@openclaw/microsoft-speech",
+  "name": "@player-one/microsoft-speech",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy Microsoft speech plugin",
+  "description": "Player One Microsoft speech plugin",
   "type": "module",
   "dependencies": {
     "node-edge-tts": "^1.2.10"
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

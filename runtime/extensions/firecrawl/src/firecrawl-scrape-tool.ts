@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
-import { jsonResult, readNumberParam, readStringParam } from "easy/plugin-sdk/agent-runtime";
-import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
+import { jsonResult, readNumberParam, readStringParam } from "player-one/plugin-sdk/agent-runtime";
+import type { PlayerOnePluginApi } from "player-one/plugin-sdk/plugin-runtime";
 import { runFirecrawlScrape } from "./firecrawl-client.js";
 
 function optionalStringEnum<const T extends readonly string[]>(values: T, options: { description?: string } = {}) {
@@ -54,7 +54,7 @@ const FirecrawlScrapeToolSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export function createFirecrawlScrapeTool(api: EasyPluginApi) {
+export function createFirecrawlScrapeTool(api: PlayerOnePluginApi) {
   return {
     name: "firecrawl_scrape",
     label: "Firecrawl Scrape",

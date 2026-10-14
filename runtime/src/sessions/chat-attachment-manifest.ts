@@ -2,7 +2,7 @@
  * Helpers for the `chat.appendMessage` runtime path: locating/creating
  * the target session file, encoding/decoding the attachment manifest
  * embedded in the message text, and transcribing audio attachments through
- * Easy's shared media-understanding service.
+ * Player One's shared media-understanding service.
  *
  * Moved out of `plugin/src/chat-attachments.ts` by plugin-migration chunk 09
  * series B. `ensureAppendableSession` lives in `chat-append-session.ts` and is
@@ -39,7 +39,7 @@ export type ChatAppendRole = "user" | "assistant";
 /**
  * Build the transcript row for the append-only half of `chat.appendMessage`
  * (`startTurn=false`). A user row built here is stamped
- * `openclawAppendedWithoutRun` because no run is being started for it: see
+ * `playerOneAppendedWithoutRun` because no run is being started for it: see
  * `sessions/appended-without-run.ts` for why the interrupted-turn closer must
  * be able to tell those rows apart from a real dangling turn. Assistant rows
  * carry no mark -- they are already a reply, so they never look dangling.

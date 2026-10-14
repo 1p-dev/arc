@@ -16,7 +16,7 @@ vi.mock("./node-require.js", () => ({
 }));
 
 let originalTestFileLog: string | undefined;
-let originalEasyLogLevel: string | undefined;
+let originalPlayerOneLogLevel: string | undefined;
 let logging: typeof import("../logging.js");
 
 beforeAll(async () => {
@@ -24,10 +24,10 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  originalTestFileLog = process.env.EASY_TEST_FILE_LOG;
-  originalEasyLogLevel = process.env.EASY_LOG_LEVEL;
-  delete process.env.EASY_TEST_FILE_LOG;
-  delete process.env.EASY_LOG_LEVEL;
+  originalTestFileLog = process.env.PLAYER_ONE_TEST_FILE_LOG;
+  originalPlayerOneLogLevel = process.env.PLAYER_ONE_LOG_LEVEL;
+  delete process.env.PLAYER_ONE_TEST_FILE_LOG;
+  delete process.env.PLAYER_ONE_LOG_LEVEL;
   readLoggingConfigMock.mockClear();
   fallbackRequireMock.mockClear();
   logging.resetLogger();
@@ -36,14 +36,14 @@ beforeEach(() => {
 
 afterEach(() => {
   if (originalTestFileLog === undefined) {
-    delete process.env.EASY_TEST_FILE_LOG;
+    delete process.env.PLAYER_ONE_TEST_FILE_LOG;
   } else {
-    process.env.EASY_TEST_FILE_LOG = originalTestFileLog;
+    process.env.PLAYER_ONE_TEST_FILE_LOG = originalTestFileLog;
   }
-  if (originalEasyLogLevel === undefined) {
-    delete process.env.EASY_LOG_LEVEL;
+  if (originalPlayerOneLogLevel === undefined) {
+    delete process.env.PLAYER_ONE_LOG_LEVEL;
   } else {
-    process.env.EASY_LOG_LEVEL = originalEasyLogLevel;
+    process.env.PLAYER_ONE_LOG_LEVEL = originalPlayerOneLogLevel;
   }
   logging.resetLogger();
   logging.setLoggerOverride(null);
@@ -59,7 +59,7 @@ describe("getResolvedLoggerSettings", () => {
   });
 
   it("reads logging config when test file logging is explicitly enabled", () => {
-    process.env.EASY_TEST_FILE_LOG = "1";
+    process.env.PLAYER_ONE_TEST_FILE_LOG = "1";
     const settings = logging.getResolvedLoggerSettings();
     expect(settings.level).toBe("info");
   });

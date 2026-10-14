@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 ## Authentication
 
-Keiro expects `apiKey` in the JSON body for most calls. Load `vault-use`, find the item and run authenticated requests through `easy-vault` with its literal `vault:{item-id}` command reference. An existing grant works immediately; otherwise request access with `oc_vault`. Existing ENV or file-based setups should load `heal-vault-migration`.
+Keiro expects `apiKey` in the JSON body for most calls. Load `vault-use`, find the item and run authenticated requests through `player-one-vault` with its literal `vault:{item-id}` command reference. An existing grant works immediately; otherwise request access with `oc_vault`. Existing ENV or file-based setups should load `heal-vault-migration`.
 
 Manage API keys at: https://www.keirolabs.cloud/dashboard/keys
 
@@ -41,7 +41,7 @@ No authentication required.
 Basic web search with content extraction from results.
 
 ```bash
-easy-vault curl -X POST https://kierolabs.space/api/search \
+player-one-vault curl -X POST https://kierolabs.space/api/search \
   -H "Content-Type: application/json" \
   -d '{"apiKey":"vault:{item-id}","query":"your query","cache_search":true}'
 ```
@@ -62,7 +62,7 @@ Enhanced search with more extractions, metadata, and related queries. Same param
 Deep research: searches, extracts content from multiple sources, returns a summary with key points.
 
 ```bash
-easy-vault curl -X POST https://kierolabs.space/api/research \
+player-one-vault curl -X POST https://kierolabs.space/api/research \
   -H "Content-Type: application/json" \
   -d '{"apiKey":"vault:{item-id}","query":"your research topic","cache_search":true}'
 ```
@@ -78,7 +78,7 @@ Enhanced research with more sources and detailed analysis. Same parameters as Se
 AI-generated answer with sources. Returns `data.answer` string.
 
 ```bash
-easy-vault curl -X POST https://kierolabs.space/api/answer \
+player-one-vault curl -X POST https://kierolabs.space/api/answer \
   -H "Content-Type: application/json" \
   -d '{"apiKey":"vault:{item-id}","query":"your question"}'
 ```
@@ -93,7 +93,7 @@ easy-vault curl -X POST https://kierolabs.space/api/answer \
 Scrape and extract structured content from a URL.
 
 ```bash
-easy-vault curl -X POST https://kierolabs.space/api/web-crawler \
+player-one-vault curl -X POST https://kierolabs.space/api/web-crawler \
   -H "Content-Type: application/json" \
   -d '{"apiKey":"vault:{item-id}","url":"https://example.com"}'
 ```
@@ -108,7 +108,7 @@ easy-vault curl -X POST https://kierolabs.space/api/web-crawler \
 Quick search results without content extraction (fastest, cheapest).
 
 ```bash
-easy-vault curl -X POST https://kierolabs.space/api/search-engine \
+player-one-vault curl -X POST https://kierolabs.space/api/search-engine \
   -H "Content-Type: application/json" \
   -d '{"apiKey":"vault:{item-id}","query":"your query","top_n":10}'
 ```
@@ -193,7 +193,7 @@ All Drift search endpoints require `apiKey`, `drift_id` (workspace ID), and `que
 | POST /drift/answer | 5 | 5 | AI-generated answer with sources |
 
 ```bash
-easy-vault curl -X POST https://kierolabs.space/api/drift/search \
+player-one-vault curl -X POST https://kierolabs.space/api/drift/search \
   -H "Content-Type: application/json" \
   -d '{"apiKey":"vault:{item-id}","query":"React hooks best practices","drift_id":"YOUR_WORKSPACE_ID","topN":10}'
 ```
@@ -227,7 +227,7 @@ easy-vault curl -X POST https://kierolabs.space/api/drift/search \
 | POST | /drift/api/workspaces | Create a workspace (`name` required, `description` optional) |
 | GET | /drift/api/workspaces/:id | Get workspace details, domains, settings, episode count |
 
-Keiro uses `apiKey` as a query parameter for GET requests and in the body for POST. For GET, use `easy-vault curl --get --data-urlencode 'apiKey=vault:{item-id}' ...` so curl performs the URL encoding.
+Keiro uses `apiKey` as a query parameter for GET requests and in the body for POST. For GET, use `player-one-vault curl --get --data-urlencode 'apiKey=vault:{item-id}' ...` so curl performs the URL encoding.
 
 Dashboard: https://www.keirolabs.cloud/dashboard/drift
 

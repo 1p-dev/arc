@@ -23,7 +23,7 @@ import { installToolResultContextGuard } from "./tool-result-context-guard.js";
  * moments it reported one. What the model was handed was the runtime's own
  * hidden time context wearing a teammate's name.
  *
- * `installAgentReplyTimeContext` appends an `openclaw.reply_time_context`
+ * `installAgentReplyTimeContext` appends an `player-one.reply_time_context`
  * custom record at pi's steering seam, so it is the LAST message of the
  * provider payload. `convertToLlm` rebuilds every custom record as a bare
  * `{ role: "user", content, timestamp }` -- customType, details and provenance
@@ -156,7 +156,7 @@ async function createHarness(name: string, existingSessionManager?: SessionManag
 async function sendInboundContext(harness: Harness): Promise<void> {
   await harness.session.sendCustomMessage(
     {
-      customType: "openclaw.inbound_context",
+      customType: "player-one.inbound_context",
       content: inboundContext,
       display: false,
       details: { source: "request_context" },
@@ -448,7 +448,7 @@ describe("team-chat attribution against the real pi payload", () => {
     );
     await session.sendCustomMessage(
       {
-        customType: "openclaw.inbound_context",
+        customType: "player-one.inbound_context",
         content: inboundContext,
         display: false,
         details: { source: "request_context" },

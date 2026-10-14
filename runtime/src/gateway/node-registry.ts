@@ -188,8 +188,8 @@ export class NodeRegistry {
    * Replace a live node's declared capabilities.
    *
    * The connect frame is closed to extra fields and there is no metadata
-   * method, so an Easy Rider computer reports its access mode as a capability
-   * (`rider.mode:<mode>`). A mode change while connected would otherwise leave
+   * method, so a Sidekick computer reports its access mode as a capability
+   * (`sidekick.mode:<mode>`). A mode change while connected would otherwise leave
    * `node.list` and the exec tool reading the mode the computer had at connect
    * time, which is the one fact they must not be stale about.
    */

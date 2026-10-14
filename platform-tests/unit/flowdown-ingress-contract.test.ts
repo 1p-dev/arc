@@ -7,7 +7,7 @@
  * the wildcard rule are all contract, not implementation.
  *
  * The subject is `runtime/src/flowdown/ingress/contract.ts`; plugin modules
- * reach it through the `easy/plugin-sdk/easy-flowdown` seam.
+ * reach it through the `player-one/plugin-sdk/player-one-flowdown` seam.
  */
 
 import { describe, expect, it } from "vitest";

@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { createRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
 import {
   clearFlowRuntimeHealingHostForTests,
@@ -44,15 +44,15 @@ beforeEach(() => {
   });
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-refusal-notice-"));
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
-  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "1p.db"));
 });
 
 afterEach(() => {
   clearFlowRuntimeHealingHostForTests();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {

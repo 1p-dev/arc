@@ -1,15 +1,15 @@
 {
-  "name": "@openclaw/telegram",
+  "name": "@player-one/telegram",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy Telegram channel plugin",
+  "description": "Player One Telegram channel plugin",
   "type": "module",
   "dependencies": {
     "@grammyjs/runner": "^2.0.3",
     "@grammyjs/transformer-throttler": "^1.2.1",
     "grammy": "^1.43.0"
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],

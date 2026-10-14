@@ -2,7 +2,7 @@
 name: edit-delivery
 parent: edit-core
 description: "Delivery spec sheet: per-platform safe zones, the export numbers that survive re-encode, VFR/font-licence traps, and the master-vs-cut-down plan."
-metadata: {"easy": {"emoji": "📐", "always": false}}
+metadata: {"player-one": {"emoji": "📐", "always": false}}
 disable-model-invocation: true
 ---
 

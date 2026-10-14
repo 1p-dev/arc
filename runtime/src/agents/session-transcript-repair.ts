@@ -72,7 +72,7 @@ function redactSessionsSpawnAttachmentsArgs(value: unknown): unknown {
       return item;
     }
     const { content: _content, ...rest } = a;
-    return { ...rest, content: "__OPENCLAW_REDACTED__" };
+    return { ...rest, content: "__PLAYER_ONE_REDACTED__" };
   });
   return { ...rec, attachments: next };
 }

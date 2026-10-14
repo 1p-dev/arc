@@ -33,8 +33,8 @@ import * as nodeOs from "node:os";
 import {
   setOrchestrationDbPathForTests as setDbPathForTests,
   closeOrchestrationDb as closeDb,
-} from "../../runtime/src/easy-db/orchestration-store.js";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import { createRun, applyTransition, getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
 import { createWait, getWait, markMatched, markTimedOut, listOpenWaits } from "../../runtime/src/flowdown/runtime/run-waits.js";
 import { createAsk, markCompleted as markAskCompleted } from "../../runtime/src/flowdown/runtime/pending-asks.js";
@@ -282,7 +282,7 @@ describe("rehydrateFlowRunsOnBoot", () => {
     // compares the row it reloads under the run's lock against the one that was
     // classified.
     const { getOrchestrationDb } = await import(
-      "../../runtime/src/easy-db/orchestration-store.js"
+      "../../runtime/src/player-one-db/orchestration-store.js"
     );
     const moved = newRun("moved");
     const still = newRun("still");

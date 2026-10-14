@@ -2,7 +2,7 @@
 name: presales-demo
 parent: presales-core
 description: "Build and run the demo the Great Demo! way — last thing first, Situation Slide, only confirmed capabilities — engineered against the conversation-pattern data that actually predicts closed deals."
-metadata: {"easy": {"emoji": "🎬", "always": false}}
+metadata: {"player-one": {"emoji": "🎬", "always": false}}
 disable-model-invocation: true
 ---
 

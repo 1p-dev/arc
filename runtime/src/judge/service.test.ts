@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fixtureModel, installFixtureCatalogue } from "../../test/helpers/models.js";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import { curatedDispatchModelId } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { judge, resolveJudgementTarget, type JudgeServiceDeps } from "./service.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
 
@@ -131,15 +131,15 @@ describe("judge", () => {
 // The operator's choice, Admin > Judgement Models: `agents.defaults.judgementModel`.
 // Two fixture judgement providers, each with an adapter, so the choice has somewhere to go.
 describe("the installation's judgement model", () => {
-  const LEAD = "easy-fixture-judge-a";
-  const OTHER = "easy-fixture-judge-b";
+  const LEAD = "player-one-fixture-judge-a";
+  const OTHER = "player-one-fixture-judge-b";
   const two = (overrides: Partial<JudgeServiceDeps> = {}) =>
     deps({
       chain: () => [`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-lead`],
       adapters: [adapter({ provider: LEAD }), adapter({ provider: OTHER })],
       ...overrides,
     });
-  const chosen = (ref: string): EasyConfig => ({ agents: { defaults: { judgementModel: ref } } });
+  const chosen = (ref: string): PlayerOneConfig => ({ agents: { defaults: { judgementModel: ref } } });
 
   it("answers with the chosen model when a call pins none and its provider is usable", () => {
     expect(resolveJudgementTarget({ cfg: chosen(`${OTHER}/judge-b-other`) }, two())).toEqual({
@@ -160,7 +160,7 @@ describe("the installation's judgement model", () => {
     expect(resolveJudgementTarget(choice, two({ isConnected: (provider) => provider !== OTHER }))).toEqual(lead);
     expect(resolveJudgementTarget(choice, two({ isSwitchedOff: (provider) => provider === OTHER }))).toEqual(lead);
     expect(resolveJudgementTarget(choice, two({ adapters: [adapter({ provider: LEAD })] }))).toEqual(lead);
-    expect(resolveJudgementTarget({ cfg: chosen("easy-fixture-judge-gone/judge-x") }, two())).toEqual(lead);
+    expect(resolveJudgementTarget({ cfg: chosen("player-one-fixture-judge-gone/judge-x") }, two())).toEqual(lead);
   });
 
   it("runs a superseded choice as its successor", () => {

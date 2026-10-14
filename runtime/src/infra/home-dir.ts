@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { EASY_HOME_ENV, readEasyEnv } from "../canon/env-names.js";
+import { PLAYER_ONE_HOME_ENV, readPlayerOneEnv } from "../canon/env-names.js";
 
 function normalize(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
@@ -33,7 +33,7 @@ function resolveRawHomeDir(env: NodeJS.ProcessEnv, homedir: () => string): strin
   // EASY_HOME preferred, the legacy OpenClaw spelling accepted -- the canon owns the pair, and
   // `normalize` (which also rejects the strings "undefined" and "null") decides
   // whether a spelling carries a value, for both of them.
-  const explicitHome = readEasyEnv(env, EASY_HOME_ENV, normalize);
+  const explicitHome = readPlayerOneEnv(env, PLAYER_ONE_HOME_ENV, normalize);
   if (explicitHome) {
     if (explicitHome === "~" || explicitHome.startsWith("~/") || explicitHome.startsWith("~\\")) {
       const fallbackHome = resolveRawOsHomeDir(env, homedir);

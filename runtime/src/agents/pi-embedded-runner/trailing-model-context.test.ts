@@ -74,13 +74,13 @@ describe("trailing model context", () => {
       role: string;
       content: unknown;
       provenance: unknown;
-      openclawSystem: { type: string };
+      playerOneSystem: { type: string };
     };
 
     expect(entry.role).toBe("user");
     expect(entry.content).toBe(`[system] ${COUNTERS}`);
     expect(entry.provenance).toEqual({ kind: "internal_system" });
-    expect(entry.openclawSystem.type).toBe("agent-turn-context");
+    expect(entry.playerOneSystem.type).toBe("agent-turn-context");
   });
 
   it("builds the introducing call's shape: the copy appended, the caller's array untouched", () => {
@@ -154,7 +154,7 @@ describe("a trailing-context copy is identified the same way live and after a re
 
     expect(replayed).toBeDefined();
     // The reload converted it: its typed metadata is gone, its stamp is not.
-    expect((replayed as unknown as Record<string, unknown>).openclawSystem).toBeUndefined();
+    expect((replayed as unknown as Record<string, unknown>).playerOneSystem).toBeUndefined();
     expect((replayed as unknown as Record<string, unknown>)[AGENT_TURN_CONTEXT_WIRE_STAMP]).toBe(true);
     for (const shape of [live, sent, replayed, finalizeSystemMessagesForModel([replayed as AgentMessage])[0]]) {
       expect(isAgentTurnContextMessage(shape)).toBe(true);

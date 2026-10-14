@@ -7,7 +7,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
 import type { SessionTranscriptAppendCertificate, SessionTranscriptMutation } from "../sessions/transcript-mutations.js";
 import { buildUiResponseMarker } from "./compose.js";
@@ -21,7 +21,7 @@ const UI_ID = "ui_abcdefghijklmnopqrst";
 function card(uiId = UI_ID): CardRecord {
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId,
     sessionKey: "agent:main:main",
     projectId: null,
@@ -67,7 +67,7 @@ let reads: Array<[string, number, number]>;
 
 beforeEach(() => {
   const db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   migration.run({ db, log: { info() {}, warn() {} } });
   store = createUiInstancesStore({ db, now: () => 0 });
   store.create(card(), { transcriptPath: PATH });
@@ -98,7 +98,7 @@ describe("the append watcher", () => {
   });
 
   it("answers from a drained mid-turn steer record too", () => {
-    entries[`${PATH}:0:100`] = { type: "custom_message", id: "s1", customType: "openclaw.mid_turn_message", details: { clientMessageId: "press-1" } };
+    entries[`${PATH}:0:100`] = { type: "custom_message", id: "s1", customType: "player-one.mid_turn_message", details: { clientMessageId: "press-1" } };
     watch().onMutation(append("s1"));
     expect(store.get(UI_ID)).toMatchObject({ state: "answered", answeredEntryId: "s1" });
   });
@@ -130,7 +130,7 @@ describe("the append watcher", () => {
     expect(store.sessionIsStale("agent:main:main")).toBe(true);
 
     const db = new DatabaseSync(":memory:");
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     migration.run({ db, log: { info() {}, warn() {} } });
     store = createUiInstancesStore({ db, now: () => 0 });
     store.create(card(), { transcriptPath: PATH });
@@ -163,7 +163,7 @@ describe("the answer's values in the data model", () => {
     entries[`${PATH}:0:100`] = {
       type: "custom_message",
       id: "s1",
-      customType: "openclaw.mid_turn_message",
+      customType: "player-one.mid_turn_message",
       details: { clientMessageId: "press-1", displayText: `T: ok\n\n${own({ plan: "pro" })}` },
     };
     watch().onMutation(append("s1"));
@@ -209,8 +209,8 @@ describe("a dismiss or a reopen in flight", () => {
 describe("entryClientMessageId", () => {
   it("reads the plain and the wire-metadata spellings on a user row, and a steer's details", () => {
     expect(entryClientMessageId({ message: { role: "user", clientMessageId: "a" } })).toBe("a");
-    expect(entryClientMessageId({ message: { role: "user", __openclaw: { clientMessageId: "b" } } })).toBe("b");
-    expect(entryClientMessageId({ customType: "openclaw.mid_turn_message", details: { clientMessageId: "c" } })).toBe("c");
+    expect(entryClientMessageId({ message: { role: "user", __playerOne: { clientMessageId: "b" } } })).toBe("b");
+    expect(entryClientMessageId({ customType: "player-one.mid_turn_message", details: { clientMessageId: "c" } })).toBe("c");
     expect(entryClientMessageId({ message: { role: "assistant" } })).toBeUndefined();
   });
 });

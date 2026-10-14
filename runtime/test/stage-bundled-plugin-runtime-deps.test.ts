@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 function manifestDir(manifest: Record<string, unknown>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-stage-runtime-deps-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-stage-runtime-deps-"));
   tempDirs.push(dir);
   fs.writeFileSync(path.join(dir, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   return dir;
@@ -41,7 +41,7 @@ describe("sanitizeBundledManifestForRuntimeInstall", () => {
   for (const name of ["easy", "openclaw"]) {
     it(`strips the gateway link named ${name} from every section and keeps the rest`, () => {
       const dir = manifestDir({
-        name: "@openclaw/discord",
+        name: "@player-one/discord",
         dependencies: { "discord-api-types": "^0.38.0" },
         devDependencies: { [name]: "workspace:*", vitest: "^3.0.0" },
         peerDependencies: { [name]: ">=2026.3.22", zod: "^4.0.0" },
@@ -51,7 +51,7 @@ describe("sanitizeBundledManifestForRuntimeInstall", () => {
       sanitizeBundledManifestForRuntimeInstall(dir);
 
       expect(readManifest(dir)).toEqual({
-        name: "@openclaw/discord",
+        name: "@player-one/discord",
         dependencies: { "discord-api-types": "^0.38.0" },
         devDependencies: { vitest: "^3.0.0" },
         peerDependencies: { zod: "^4.0.0" },
@@ -61,7 +61,7 @@ describe("sanitizeBundledManifestForRuntimeInstall", () => {
 
   it("strips both names when a manifest carries both", () => {
     const dir = manifestDir({
-      name: "@openclaw/matrix",
+      name: "@player-one/matrix",
       dependencies: { "matrix-js-sdk": "^1.0.0" },
       devDependencies: { easy: "workspace:*", openclaw: "workspace:*" },
       peerDependencies: { easy: ">=2026.3.22", openclaw: ">=2026.3.22" },
@@ -71,14 +71,14 @@ describe("sanitizeBundledManifestForRuntimeInstall", () => {
     sanitizeBundledManifestForRuntimeInstall(dir);
 
     expect(readManifest(dir)).toEqual({
-      name: "@openclaw/matrix",
+      name: "@player-one/matrix",
       dependencies: { "matrix-js-sdk": "^1.0.0" },
     });
   });
 
   it("leaves a manifest without the gateway link byte-identical", () => {
     const dir = manifestDir({
-      name: "@openclaw/acpx",
+      name: "@player-one/acpx",
       dependencies: { "@agentclientprotocol/sdk": "^0.20.0" },
       devDependencies: { vitest: "^3.0.0" },
     });
@@ -109,7 +109,7 @@ type FakeInstall = {
 };
 
 function repoRootDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-stage-runtime-deps-repo-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-stage-runtime-deps-repo-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -123,7 +123,7 @@ function writeDistExtension(repoRoot: string, id: string, manifest: Record<strin
 
 function stagedManifest(id: string, dependencies: Record<string, string>): Record<string, unknown> {
   return {
-    name: `@openclaw/${id}`,
+    name: `@player-one/${id}`,
     version: "2026.3.22",
     dependencies,
     devDependencies: { easy: "workspace:*" },
@@ -201,11 +201,11 @@ describe("stageBundledPluginRuntimeDeps", () => {
   it("stages only opted-in extensions and clears a stale tree from the rest", async () => {
     const repoRoot = repoRootDir();
     const optedOut = writeDistExtension(repoRoot, "matrix", {
-      name: "@openclaw/matrix",
+      name: "@player-one/matrix",
       dependencies: { "matrix-js-sdk": "^1.0.0" },
     });
     const noDeps = writeDistExtension(repoRoot, "diffs", {
-      name: "@openclaw/diffs",
+      name: "@player-one/diffs",
       openclaw: { bundle: { stageRuntimeDependencies: true } },
     });
     writeDistExtension(repoRoot, "acpx", stagedManifest("acpx", { acpx: "^1.0.0" }));
@@ -237,8 +237,8 @@ describe("stageBundledPluginRuntimeDeps", () => {
   it("installs in parallel by DEFAULT, with no width passed", async () => {
     // The pin above passes `concurrency: 4`, so it says nothing about the
     // shipped default. This one is what stops the default going back to serial.
-    vi.stubEnv("EASY_STAGE_DEPS_CONCURRENCY", "");
-    vi.stubEnv("EASY_SEQUENTIAL", "");
+    vi.stubEnv("PLAYER_ONE_STAGE_DEPS_CONCURRENCY", "");
+    vi.stubEnv("PLAYER_ONE_SEQUENTIAL", "");
     const repoRoot = repoRootDir();
     for (const id of ["acpx", "discord", "email", "feishu", "slack", "telegram"]) {
       writeDistExtension(repoRoot, id, stagedManifest(id, { [`${id}-dep`]: "^1.0.0" }));
@@ -263,11 +263,11 @@ describe("stageBundledPluginRuntimeDeps", () => {
     expect(runner.peakConcurrency).toBe(1);
   });
 
-  it("installs one at a time when the host says EASY_SEQUENTIAL", async () => {
+  it("installs one at a time when the host says PLAYER_ONE_SEQUENTIAL", async () => {
     // The deploy's existing "this host cannot take parallel build work" switch.
     // host.example.com sets it (OOM history) and deploy-remote.sh forwards it to the remote.
-    vi.stubEnv("EASY_STAGE_DEPS_CONCURRENCY", "");
-    vi.stubEnv("EASY_SEQUENTIAL", "1");
+    vi.stubEnv("PLAYER_ONE_STAGE_DEPS_CONCURRENCY", "");
+    vi.stubEnv("PLAYER_ONE_SEQUENTIAL", "1");
     const repoRoot = repoRootDir();
     for (const id of ["acpx", "discord", "email", "feishu", "slack", "telegram"]) {
       writeDistExtension(repoRoot, id, stagedManifest(id, { [`${id}-dep`]: "^1.0.0" }));
@@ -280,9 +280,9 @@ describe("stageBundledPluginRuntimeDeps", () => {
     expect(runner.peakConcurrency).toBe(1);
   });
 
-  it("lets an explicit width beat an inherited EASY_SEQUENTIAL", async () => {
-    vi.stubEnv("EASY_SEQUENTIAL", "1");
-    vi.stubEnv("EASY_STAGE_DEPS_CONCURRENCY", "4");
+  it("lets an explicit width beat an inherited PLAYER_ONE_SEQUENTIAL", async () => {
+    vi.stubEnv("PLAYER_ONE_SEQUENTIAL", "1");
+    vi.stubEnv("PLAYER_ONE_STAGE_DEPS_CONCURRENCY", "4");
     const repoRoot = repoRootDir();
     for (const id of ["acpx", "discord", "email", "feishu", "slack", "telegram"]) {
       writeDistExtension(repoRoot, id, stagedManifest(id, { [`${id}-dep`]: "^1.0.0" }));
@@ -295,13 +295,13 @@ describe("stageBundledPluginRuntimeDeps", () => {
     expect(runner.peakConcurrency).toBeLessThanOrEqual(4);
   });
 
-  it("reads an EMPTY EASY_SEQUENTIAL as off, which is the shape the deploy forwards", async () => {
-    // deploy-remote.sh sends `EASY_SEQUENTIAL='${EASY_SEQUENTIAL:-}'`, so the
+  it("reads an EMPTY PLAYER_ONE_SEQUENTIAL as off, which is the shape the deploy forwards", async () => {
+    // deploy-remote.sh sends `PLAYER_ONE_SEQUENTIAL='${PLAYER_ONE_SEQUENTIAL:-}'`, so the
     // variable is present and empty on every host that has not asked for
     // serial. Reading presence rather than a non-empty value would make every
     // deploy serial and quietly undo this change.
-    vi.stubEnv("EASY_STAGE_DEPS_CONCURRENCY", "");
-    vi.stubEnv("EASY_SEQUENTIAL", "");
+    vi.stubEnv("PLAYER_ONE_STAGE_DEPS_CONCURRENCY", "");
+    vi.stubEnv("PLAYER_ONE_SEQUENTIAL", "");
     const repoRoot = repoRootDir();
     for (const id of ["acpx", "discord", "email", "feishu", "slack", "telegram"]) {
       writeDistExtension(repoRoot, id, stagedManifest(id, { [`${id}-dep`]: "^1.0.0" }));

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { easyStatePath as statePath } from "../../canon/paths.js";
+import { playerOneStatePath as statePath } from "../../canon/paths.js";
 import { isSamePath, isWithin, relativeWithin } from "../../canon/paths.js";
 import { resolvePathViaExistingAncestorSync } from "../../infra/boundary-path.js";
 import { resolveRequiredHomeDir } from "../../infra/home-dir.js";
@@ -390,11 +390,11 @@ function rebasePathInsideDirectory(value: string, sourceCwd: string, targetCwd: 
  *
  * This guard used to walk every component of `artifact.cwd` from the
  * filesystem root and refuse the build if any of them was a symlink. On a
- * migrated install that refuses every build there is: the Easy-name alias
+ * migrated install that refuses every build there is: the Player One-name alias
  * (`~/.easy` beside `~/.openclaw`, either direction depending on whether the
  * install was re-homed) is a symlink on the home component of every Workspace
  * path, and the Workspace's registered `localPath` carries whichever spelling
- * was current when it was registered. mai, 2026-09-14: "`/home/.../.openclaw`
+ * was current when it was registered. mai, 2026-09-14: "`/home/.../.1p`
  * contains a symlink component", on a flow whose files had never moved.
  *
  * The ruled answer (rename-and-cut plan 1.1, and the containment census that

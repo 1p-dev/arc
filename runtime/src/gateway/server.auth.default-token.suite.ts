@@ -77,8 +77,8 @@ export function registerDefaultAuthTokenSuite(): void {
 
     test("closes silent handshakes after timeout", async () => {
       vi.useRealTimers();
-      const prevHandshakeTimeout = process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS;
-      process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS = "20";
+      const prevHandshakeTimeout = process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS;
+      process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = "20";
       try {
         const ws = await openWs(port);
         const handshakeTimeoutMs = getHandshakeTimeoutMs();
@@ -94,32 +94,32 @@ export function registerDefaultAuthTokenSuite(): void {
         await expect(closeFrame).resolves.toEqual({ code: 1000, reason: "handshake timeout" });
       } finally {
         if (prevHandshakeTimeout === undefined) {
-          delete process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS;
+          delete process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS;
         } else {
-          process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS = prevHandshakeTimeout;
+          process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = prevHandshakeTimeout;
         }
       }
     });
 
-    test("prefers EASY_HANDSHAKE_TIMEOUT_MS and falls back on empty string", () => {
-      const prevHandshakeTimeout = process.env.EASY_HANDSHAKE_TIMEOUT_MS;
-      const prevTestHandshakeTimeout = process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS;
-      process.env.EASY_HANDSHAKE_TIMEOUT_MS = "75";
-      process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS = "20";
+    test("prefers PLAYER_ONE_HANDSHAKE_TIMEOUT_MS and falls back on empty string", () => {
+      const prevHandshakeTimeout = process.env.PLAYER_ONE_HANDSHAKE_TIMEOUT_MS;
+      const prevTestHandshakeTimeout = process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS;
+      process.env.PLAYER_ONE_HANDSHAKE_TIMEOUT_MS = "75";
+      process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = "20";
       try {
         expect(getHandshakeTimeoutMs()).toBe(75);
-        process.env.EASY_HANDSHAKE_TIMEOUT_MS = "";
+        process.env.PLAYER_ONE_HANDSHAKE_TIMEOUT_MS = "";
         expect(getHandshakeTimeoutMs()).toBe(20);
       } finally {
         if (prevHandshakeTimeout === undefined) {
-          delete process.env.EASY_HANDSHAKE_TIMEOUT_MS;
+          delete process.env.PLAYER_ONE_HANDSHAKE_TIMEOUT_MS;
         } else {
-          process.env.EASY_HANDSHAKE_TIMEOUT_MS = prevHandshakeTimeout;
+          process.env.PLAYER_ONE_HANDSHAKE_TIMEOUT_MS = prevHandshakeTimeout;
         }
         if (prevTestHandshakeTimeout === undefined) {
-          delete process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS;
+          delete process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS;
         } else {
-          process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS = prevTestHandshakeTimeout;
+          process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = prevTestHandshakeTimeout;
         }
       }
     });
@@ -153,24 +153,24 @@ export function registerDefaultAuthTokenSuite(): void {
       for (const testCase of [
         {
           env: {
-            EASY_VERSION: " ",
-            EASY_SERVICE_VERSION: "2.4.6-service",
+            PLAYER_ONE_VERSION: " ",
+            PLAYER_ONE_SERVICE_VERSION: "2.4.6-service",
             npm_package_version: "1.0.0-package",
           },
           expectedVersion: usableRuntimeVersion ?? "2.4.6-service",
         },
         {
           env: {
-            EASY_VERSION: "9.9.9-cli",
-            EASY_SERVICE_VERSION: "2.4.6-service",
+            PLAYER_ONE_VERSION: "9.9.9-cli",
+            PLAYER_ONE_SERVICE_VERSION: "2.4.6-service",
             npm_package_version: "1.0.0-package",
           },
           expectedVersion: "9.9.9-cli",
         },
         {
           env: {
-            EASY_VERSION: " ",
-            EASY_SERVICE_VERSION: "\t",
+            PLAYER_ONE_VERSION: " ",
+            PLAYER_ONE_SERVICE_VERSION: "\t",
             npm_package_version: "1.0.0-package",
           },
           expectedVersion: usableRuntimeVersion ?? "1.0.0-package",
@@ -260,7 +260,7 @@ export function registerDefaultAuthTokenSuite(): void {
         scopes: [],
         clientId: GATEWAY_CLIENT_NAMES.TEST,
         clientMode: GATEWAY_CLIENT_MODES.TEST,
-        identityPath: path.join(os.tmpdir(), `easy-test-device-${randomUUID()}.json`),
+        identityPath: path.join(os.tmpdir(), `player-one-test-device-${randomUUID()}.json`),
         nonce,
       });
 

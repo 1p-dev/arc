@@ -94,7 +94,7 @@ export async function runGatewayLoop(params: {
         `full process restart failed (${respawn.detail ?? "unknown error"}); falling back to in-process restart`,
       );
     } else {
-      gatewayLog.info(`restart mode: in-process restart (${respawn.detail ?? "EASY_NO_RESPAWN"})`);
+      gatewayLog.info(`restart mode: in-process restart (${respawn.detail ?? "PLAYER_ONE_NO_RESPAWN"})`);
     }
     if (hadLock && !(await reacquireLockForInProcessRestart())) {
       return;

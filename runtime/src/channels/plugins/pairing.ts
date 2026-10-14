@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { RuntimeEnv } from "../../runtime.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins, normalizeChannelId } from "./index.js";
 import type { ChannelPairingAdapter } from "./types.js";
@@ -38,7 +38,7 @@ export function resolvePairingChannel(raw: unknown): ChannelId {
 export async function notifyPairingApproved(params: {
   channelId: ChannelId;
   id: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime?: RuntimeEnv;
   /** Extension channels can pass their adapter directly to bypass registry lookup. */
   pairingAdapter?: ChannelPairingAdapter;

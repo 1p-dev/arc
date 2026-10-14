@@ -3,7 +3,7 @@ import {
   buildCatchallMultiAccountChannelSchema,
   DmPolicySchema,
   GroupPolicySchema,
-} from "easy/plugin-sdk/channel-config-schema";
+} from "player-one/plugin-sdk/channel-config-schema";
 import { z } from "zod";
 import { MarkdownConfigSchema, ToolPolicySchema } from "../runtime-api.js";
 

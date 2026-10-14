@@ -22,7 +22,7 @@ vi.mock("../logging/subsystem.js", () => {
 });
 
 import { CHROME_STDERR_HINT_MAX_CHARS } from "./cdp-timeouts.js";
-import { attachManagedBrowserProcessDiagnostics, formatManagedBrowserExitLine, stopEasyChrome } from "./chrome.js";
+import { attachManagedBrowserProcessDiagnostics, formatManagedBrowserExitLine, stopPlayerOneChrome } from "./chrome.js";
 
 type FakeChromeProcess = EventEmitter & {
   pid: number;
@@ -46,7 +46,7 @@ function attach(proc: FakeChromeProcess, startedAt = Date.now()) {
   return attachManagedBrowserProcessDiagnostics({
     proc: proc as unknown as Parameters<typeof attachManagedBrowserProcessDiagnostics>[0]["proc"],
     profileName: "easy",
-    userDataDir: "/tmp/easy-browser-user-data-does-not-exist",
+    userDataDir: "/tmp/player-one-browser-user-data-does-not-exist",
     startedAt,
   });
 }
@@ -95,13 +95,13 @@ describe("managed browser exit diagnostics", () => {
     proc.stderr.emit("data", Buffer.from("libva error: /usr/lib/dri driver not found\n"));
     proc.exitCode = 0;
 
-    await stopEasyChrome({
+    await stopPlayerOneChrome({
       pid: -1,
       exe: { kind: "chromium", path: "/usr/bin/chromium" },
-      userDataDir: "/tmp/easy-browser-user-data-does-not-exist",
+      userDataDir: "/tmp/player-one-browser-user-data-does-not-exist",
       cdpPort: 18800,
       startedAt: Date.now(),
-      proc: proc as unknown as Parameters<typeof stopEasyChrome>[0]["proc"],
+      proc: proc as unknown as Parameters<typeof stopPlayerOneChrome>[0]["proc"],
     });
     endProcess(proc, 0, null);
 
@@ -118,13 +118,13 @@ describe("managed browser exit diagnostics", () => {
     // The owner's exit handler (attachRunning) stops the dead browser, and that
     // stop marks it stop-requested before the deferred exit line is written.
     proc.once("exit", () => {
-      void stopEasyChrome({
+      void stopPlayerOneChrome({
         pid: -1,
         exe: { kind: "chromium", path: "/usr/bin/chromium" },
-        userDataDir: "/tmp/easy-browser-user-data-does-not-exist",
+        userDataDir: "/tmp/player-one-browser-user-data-does-not-exist",
         cdpPort: 18800,
         startedAt: Date.now(),
-        proc: proc as unknown as Parameters<typeof stopEasyChrome>[0]["proc"],
+        proc: proc as unknown as Parameters<typeof stopPlayerOneChrome>[0]["proc"],
       });
     });
     proc.stderr.emit("data", Buffer.from("Check failed: renderer launch\n"));

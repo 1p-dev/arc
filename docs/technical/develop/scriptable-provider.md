@@ -1,17 +1,17 @@
 # The scriptable provider
 
-`easy-test-harness` is the runtime's own model provider for tests that need a model to do something particular. It runs in this process, over loopback, with no credential and no network, and it does exactly what the test tells it to do, turn by turn.
+`player-one-test-harness` is the runtime's own model provider for tests that need a model to do something particular. It runs in this process, over loopback, with no credential and no network, and it does exactly what the test tells it to do, turn by turn.
 
-Enable it with `EASY_TEST_HARNESS_PROVIDER=1`. With the gate off the provider is absent from discovery, nothing listens, and the turn path does not know it exists, so an unselected fixture costs nothing.
+Enable it with `PLAYER_ONE_TEST_HARNESS_PROVIDER=1`. With the gate off the provider is absent from discovery, nothing listens, and the turn path does not know it exists, so an unselected fixture costs nothing.
 
 ## What it is
 
 - Registered on the model registry in process by `registerTestHarnessProvider`, credentialled by provider name in `runtime/src/agents/model-auth.ts`. No config entry, no auth profile, no key to place.
 - Four context sizes (`16k`, `32k`, `64k`, `128k`) on each of three wire paths, OpenAI Chat Completions (`chat-*`), OpenAI Responses (`responses-*`) and Anthropic Messages (`anthropic-*`), plus a tool-less and a vision model per path.
 - One image generation model, `avatar-image`, which returns avatars from the runtime's avatar pool as test images. See "Images" below.
-- A real HTTP server on `127.0.0.1:19791` (`EASY_TEST_HARNESS_PROVIDER_PORT` moves it), so the request that arrives is the request the runtime actually built.
+- A real HTTP server on `127.0.0.1:19791` (`PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT` moves it), so the request that arrives is the request the runtime actually built.
 
-Select it with a session model override such as `easy-test-harness/chat-128k`. The embedded runner tags every request with the session key and run id, which is how a scenario and its recording find each other.
+Select it with a session model override such as `player-one-test-harness/chat-128k`. The embedded runner tags every request with the session key and run id, which is how a scenario and its recording find each other.
 
 ## Scripting a turn
 
@@ -69,18 +69,18 @@ The RPCs answer `enabled: false` when the provider is not enabled in that runtim
 
 ## Images
 
-`easy-test-harness/avatar-image` makes images the way a real image provider does, through the image generation registry, `generateImage` and the `image_generate` tool, with no network and no cost. Each image is an avatar picked at random from `runtime/assets/avatars/pool/`, returned as it is on disk.
+`player-one-test-harness/avatar-image` makes images the way a real image provider does, through the image generation registry, `generateImage` and the `image_generate` tool, with no network and no cost. Each image is an avatar picked at random from `runtime/assets/avatars/pool/`, returned as it is on disk.
 
 - It serves only when chosen: pinned with `model`, or set as the image generation model. It has no default model, so Automatic never picks it, and a failing real provider never falls through to it.
 - `count` is honoured, up to 4 distinct files. Size, aspect ratio and resolution are accepted and not applied; reference-image edits are refused.
-- The result says it is a test image. `image_generate` prints the notice on the line after "Generated N images with easy-test-harness/avatar-image.", names each file `test-avatar-<pool file>`, and puts `{ testImage: true, avatars, seed? }` in `details.metadata`.
+- The result says it is a test image. `image_generate` prints the notice on the line after "Generated N images with player-one-test-harness/avatar-image.", names each file `test-avatar-<pool file>`, and puts `{ testImage: true, avatars, seed? }` in `details.metadata`.
 - A prompt that starts `SEED <n>` makes the pick deterministic: the same seed and count give the same files wherever the pool is the same. A test computes the expected files with `pickTestHarnessAvatars` and `seededRandom` from `runtime/src/agents/test-harness/image-generation.ts`.
 
 The harness's chat models declare that they make no images (`capabilities.image: "unsupported"`), and `avatar-image` declares that it makes nothing else, so the Admin Image Models page lists `avatar-image` alone for the harness rather than every harness model as "imported".
 
 ## The other fixture
 
-`easy-dev-fake` (`EASY_DEV_FAKE_PROVIDER=1`) serves its `dev-fake-*` agents, their Model Router pins, its legacy message grammar and the compaction acceptance script. It stays as it is; new protocol, timing, failure and recording behaviour belongs here, where the output cap is honoured and the recording is first-class.
+`player-one-dev-fake` (`PLAYER_ONE_DEV_FAKE_PROVIDER=1`) serves its `dev-fake-*` agents, their Model Router pins, its legacy message grammar and the compaction acceptance script. It stays as it is; new protocol, timing, failure and recording behaviour belongs here, where the output cap is honoured and the recording is first-class.
 
 ## See also
 

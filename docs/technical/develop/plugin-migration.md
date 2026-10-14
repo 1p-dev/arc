@@ -8,13 +8,13 @@ The move is finished. `plugin/src` and the plugin's manifest are gone, and the l
 
 | What it was | Where it is now |
 |---|---|
-| The plugin's `register()` body | `runtime/src/gateway/easy-registrations/install.ts` |
-| One-shot boot side effects | `runtime/src/gateway/easy-boot.ts` |
+| The plugin's `register()` body | `runtime/src/gateway/player-one-registrations/install.ts` |
+| One-shot boot side effects | `runtime/src/gateway/player-one-boot.ts` |
 | Job orchestration, worker ledger, job RPCs | `runtime/src/jobs/` |
-| Flow runtime verbs, dispatcher, asks, contacts, flow tools | `runtime/src/gateway/easy-registrations/runtime/` |
-| Flow triggers, providers, cron scheduler | `runtime/src/gateway/easy-registrations/` |
+| Flow runtime verbs, dispatcher, asks, contacts, flow tools | `runtime/src/gateway/player-one-registrations/runtime/` |
+| Flow triggers, providers, cron scheduler | `runtime/src/gateway/player-one-registrations/` |
 | Flow event bus, capabilities, artifact runner | `runtime/src/flowdown/runtime/` |
-| Webhook verbs and ingress route | `runtime/src/gateway/easy-registrations/webhooks/` |
+| Webhook verbs and ingress route | `runtime/src/gateway/player-one-registrations/webhooks/` |
 | Session tools and session hooks | `runtime/src/agents/tools/sessions/`, `runtime/src/sessions/` |
 | Backup export and import | `runtime/src/backup/` |
 | The email channel | `runtime/extensions/email/` |
@@ -24,13 +24,13 @@ The move is finished. `plugin/src` and the plugin's manifest are gone, and the l
 | Job prompt templates | `runtime/assets/jobs/` |
 | Release notes | `runtime/assets/version-updates/<year>/` |
 
-`installEasyRegistrations` runs once per process, from `server.impl.ts`, at the position the loader used to call `register()`: after the boot sequence and before the remaining plugins load, so every registration lands before the advertised method list is snapshotted. Each registration maps onto the core path that already carried its family: `registerGatewayMethod` becomes `registerCoreGatewayHandler`, `registerTool` becomes `registerCoreToolFactory`, and the recorded hooks replay as one core installer prepended to the list.
+`installPlayerOneRegistrations` runs once per process, from `server.impl.ts`, at the position the loader used to call `register()`: after the boot sequence and before the remaining plugins load, so every registration lands before the advertised method list is snapshotted. Each registration maps onto the core path that already carried its family: `registerGatewayMethod` becomes `registerCoreGatewayHandler`, `registerTool` becomes `registerCoreToolFactory`, and the recorded hooks replay as one core installer prepended to the list.
 
-Content is found by `resolveEasyBundledContentDir` in `runtime/src/canon/bundled-content-dir.ts`, which answers `<package root>/assets/<dir>` in a checkout, in the image and on a bare-metal install. The old answers are dead by design: an unconverged deploy leaves husks at the old locations, and a resolver that still found them would read stale content silently.
+Content is found by `resolvePlayerOneBundledContentDir` in `runtime/src/canon/bundled-content-dir.ts`, which answers `<package root>/assets/<dir>` in a checkout, in the image and on a bare-metal install. The old answers are dead by design: an unconverged deploy leaves husks at the old locations, and a resolver that still found them would read stale content silently.
 
 ## The census
 
-`runtime/src/gateway/easy-registrations/registration-order.json` is the frozen record of the surface: 149 RPC methods, 28 hook registrations across 15 events, one HTTP route (`/webhooks/`, matched by prefix), three services, 31 tool factories with their tool names, and no CLI commands. The methods group by namespace as `flow` (60), `job` (31), `flowdown` (19), `contacts` (16), `backup` (13) and `webhook` (6), plus `platform.versions`, `models.flushCaches`, `provider.test` and `agent.tasks`.
+`runtime/src/gateway/player-one-registrations/registration-order.json` is the frozen record of the surface: 149 RPC methods, 28 hook registrations across 15 events, one HTTP route (`/webhooks/`, matched by prefix), three services, 31 tool factories with their tool names, and no CLI commands. The methods group by namespace as `flow` (60), `job` (31), `flowdown` (19), `contacts` (16), `backup` (13) and `webhook` (6), plus `platform.versions`, `models.flushCaches`, `provider.test` and `agent.tasks`.
 
 The pin began as a capture of the plugin's own registration order. That capture ran with the plugin SDK seams mocked, so registrars behind a mocked seam were invisible to it; those names were spliced in at their call positions when the pin was frozen. `install.test.ts` runs every module for real and walks the result against the pin name by name and in order, so a registration that moves, vanishes or arrives late fails there first. It is the quickest way to see what the runtime advertises without booting it.
 
@@ -40,7 +40,7 @@ The pin began as a capture of the plugin's own registration order. That capture 
 |---|---|---|
 | `openclaw.plugin.json` | `INHERITED_PLUGIN_MANIFEST_FILENAME`, `runtime/src/canon/plugin-manifest-filename.ts` | One half of the manifest filename pair. The loader reads both and prefers `easy.plugin.json`; extensions inherited from the fork keep the old name, and so does a third-party package that ships it |
 | The `openclaw` key in a plugin's `package.json` | `MANIFEST_KEY`, `runtime/src/compat/legacy-names.ts` | Same: it is read from packages the runtime does not own |
-| `<workspace>/.openclaw/extensions` | `runtime/src/plugins/roots.ts`, `WORKSPACE_STATE_DIRNAME` in `runtime/src/canon/paths.ts` | Workspace discovery root, present in existing workspaces |
+| `<workspace>/.1p/extensions` | `runtime/src/plugins/roots.ts`, `WORKSPACE_STATE_DIRNAME` in `runtime/src/canon/paths.ts` | Workspace discovery root, present in existing workspaces |
 | `OPENCLAW_*` variables | `runtime/src/canon/env-names.ts` | Aliases mapped onto the `EASY_*` names, including `EASY_EXTENSIONS` and `EASY_BUNDLED_PLUGINS_DIR` |
 | `team-orchestration` | the census `services` entry, the image directory `/app/team-orchestration` | The retired id is preserved wherever renaming it would change behaviour |
 
@@ -52,11 +52,11 @@ There is no `plugin/` directory. Its TypeScript moved into `runtime/src/` with t
 
 The retired plugin id outlives the directory in one place on purpose: the retirement scrub in `runtime/src/config/container-bootstrap.ts` still removes `team-orchestration` load paths, entries, installs and allow entries from a tenant's persisted configuration. It acts on config a 171-era volume carries, not on a folder in this repository, so it stays.
 
-One migration seam outlived the move: `easy/plugin-sdk/easy-filesystem-migrations`, kept because `ops/deploy/docker-setup.mjs` resolves it by bare specifier at container pre-flight. The rest of the plugin SDK under `runtime/src/plugin-sdk/` is the extension surface, not migration scaffolding: see [Plugin SDK and extensions](../runtime/plugins-and-extensions.md).
+One migration seam outlived the move: `player-one/plugin-sdk/player-one-filesystem-migrations`, kept because `ops/deploy/docker-setup.mjs` resolves it by bare specifier at container pre-flight. The rest of the plugin SDK under `runtime/src/plugin-sdk/` is the extension surface, not migration scaffolding: see [Plugin SDK and extensions](../runtime/plugins-and-extensions.md).
 
 ## Meeting a stale reference
 
-Comments, skills and documents written during the move still name paths that have gone. Three you are likely to meet: the header of `runtime/src/gateway/easy-boot.ts` says the `platform.versions` RPC, the guard hooks, the three services and the `registerTool` wrap still run in `plugin/index.ts`, when they are in `install.ts`; the `repo-orientation` dev-skill lists `plugin/index.ts`, `plugin/src/tools/` and `plugin/skills/`; and the root `AGENTS.md` points the canonical skill-writing document at `plugin/skill-data/` and names `plugin/src/types/` as a file a new SDK seam must touch. Several `dev-skills` pages do the same, `build` above all, whose plugin build and its `scp` deploy recipe describe a bundle that stopped existing at the flip. None of them is load-bearing, all of them are a documentation sweep of their own, and each one is a path that no longer resolves.
+Comments, skills and documents written during the move still name paths that have gone. Three you are likely to meet: the header of `runtime/src/gateway/player-one-boot.ts` says the `platform.versions` RPC, the guard hooks, the three services and the `registerTool` wrap still run in `plugin/index.ts`, when they are in `install.ts`; the `repo-orientation` dev-skill lists `plugin/index.ts`, `plugin/src/tools/` and `plugin/skills/`; and the root `AGENTS.md` points the canonical skill-writing document at `plugin/skill-data/` and names `plugin/src/types/` as a file a new SDK seam must touch. Several `dev-skills` pages do the same, `build` above all, whose plugin build and its `scp` deploy recipe describe a bundle that stopped existing at the flip. None of them is load-bearing, all of them are a documentation sweep of their own, and each one is a path that no longer resolves.
 
 Fix them where you find them, in the same change as the work that surfaced them. For content, the destination is `runtime/assets/<dir>`. For a registration, the census names the owner. For a module, search `runtime/src/` for the exported symbol rather than the old path, since files were split as they moved and one plugin module often became several.
 

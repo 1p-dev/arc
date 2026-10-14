@@ -18,7 +18,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { A2A_CONNECTIONS_TAB_LABELS } from "../contract.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
 import type { A2aPublishedAgent } from "../store/types.js";
@@ -79,7 +79,7 @@ describe("the agent label on a pairing notice", () => {
     expect(
       a2aPairingNoticeAgentLabel(
         notice({ direction: "export", publication: publication({ hostAgentId: "researcher" }) }),
-        { agents: { list: [{ id: "researcher" }] } } as EasyConfig,
+        { agents: { list: [{ id: "researcher" }] } } as PlayerOneConfig,
       ),
     ).toBe("researcher");
   });
@@ -88,7 +88,7 @@ describe("the agent label on a pairing notice", () => {
     // Operator, 2026-09-23: a row that said "eira" was an agent the roster
     // calls something else. The roster's order: identity.name, then name.
     const ours = publication({ hostAgentId: "eira", displayName: "Testy" });
-    const cfg = (entry: Record<string, unknown>) => ({ agents: { list: [{ id: "eira", ...entry }] } }) as EasyConfig;
+    const cfg = (entry: Record<string, unknown>) => ({ agents: { list: [{ id: "eira", ...entry }] } }) as PlayerOneConfig;
     expect(
       a2aPairingNoticeAgentLabel(
         notice({ direction: "export", publication: ours }),
@@ -111,7 +111,7 @@ describe("the agent label on a pairing notice", () => {
 
   it("never looks a PEER'S agent up in our config, even when the ids collide", () => {
     const theirs = publication({ hostAgentId: "eira", displayName: "Planner" });
-    const cfg = { agents: { list: [{ id: "eira", name: "Our Eira" }] } } as EasyConfig;
+    const cfg = { agents: { list: [{ id: "eira", name: "Our Eira" }] } } as PlayerOneConfig;
     expect(a2aPairingNoticeAgentLabel(notice({ direction: "import", publication: theirs }), cfg)).toBe("Planner");
     expect(
       a2aPairingNoticeAgentLabel(
@@ -149,8 +149,8 @@ describe("where a pairing notice sends a person", () => {
       notice({ kind: "requested", requestId: "req-1", direction: "import" } as never),
     );
     expect(made).toContain(`Agent Sharing > ${A2A_CONNECTIONS_TAB_LABELS.sharedWithYou}`);
-    // And the other person's step is said to be on THEIR Easy.
-    expect(made).toMatch(/on their own Easy/);
+    // And the other person's step is said to be on THEIR Player One.
+    expect(made).toMatch(/on their own PlayerOne/);
     const opened = a2aPairingNoticeTextForTests(
       notice({ kind: "approved", grantId: "grant-1", direction: "export", grantee: "open" } as never),
     );

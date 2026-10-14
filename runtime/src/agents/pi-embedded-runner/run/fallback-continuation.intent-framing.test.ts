@@ -134,7 +134,7 @@ describe("fallback card framing by cause", () => {
     expect(entry.content).toBe("[system] Serving from xai/grok-4.6. You've ignored openai-codex/gpt-5.6-terra.");
     expect(entry.content).not.toContain("Attempting model fallback");
     expect(entry).toMatchObject({
-      openclawSystem: {
+      playerOneSystem: {
         type: "model-fallback",
         severity: "info",
         data: {
@@ -167,7 +167,7 @@ describe("fallback card framing by cause", () => {
     expect(entry.content).not.toContain("ignored");
     expect(entry.content).not.toContain("Attempting model fallback");
     expect(entry).toMatchObject({
-      openclawSystem: {
+      playerOneSystem: {
         type: "model-fallback",
         severity: "info",
         data: {
@@ -200,7 +200,7 @@ describe("fallback card framing by cause", () => {
       "[system] Serving from anthropic/claude-opus-5. Switched off by you: openai-codex/gpt-5.6-terra.",
     );
     expect(entry.content).not.toContain("ignored");
-    const data = (entry as { openclawSystem?: { data?: Record<string, unknown> } }).openclawSystem?.data;
+    const data = (entry as { playerOneSystem?: { data?: Record<string, unknown> } }).playerOneSystem?.data;
     expect(data && "detail" in data ? data.detail : undefined).toBeUndefined();
   });
 
@@ -221,9 +221,9 @@ describe("fallback card framing by cause", () => {
     expect(entry.content).toBe("[system] Fallen back to openai-codex/gpt-5.6-terra.");
     expect(entry.content).not.toContain("Serving from");
     expect(entry).toMatchObject({
-      openclawSystem: { type: "model-fallback", severity: "warn" },
+      playerOneSystem: { type: "model-fallback", severity: "warn" },
     });
-    const data = (entry as { openclawSystem?: { data?: Record<string, unknown> } }).openclawSystem?.data;
+    const data = (entry as { playerOneSystem?: { data?: Record<string, unknown> } }).playerOneSystem?.data;
     expect(data && "cause" in data ? data.cause : undefined).toBeUndefined();
   });
 });

@@ -13,7 +13,7 @@ const UNPAIR_SELF_CLOSE_CODE = 1000;
 const UNPAIR_SELF_CLOSE_REASON = "device unpaired";
 
 /**
- * `node.unpair.self` -- an Easy Rider computer forgetting its own pairing.
+ * `node.unpair.self` -- a Sidekick computer forgetting its own pairing.
  *
  * Sign out in the companion "ends the connection and forgets the pairing on
  * both sides", so the instance side of that has to be callable BY the computer:

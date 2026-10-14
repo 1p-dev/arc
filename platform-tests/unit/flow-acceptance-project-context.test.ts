@@ -65,9 +65,9 @@ import {
   flowProjectEntityId,
   getProjectLink,
   linkEntity,
-} from "easy/plugin-sdk/projects";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+} from "player-one/plugin-sdk/projects";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { createFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
 import {
   removeFlowBuildArtifactDirectory,
@@ -81,7 +81,7 @@ import {
   runFlowBuild,
   runFlowInstantiate,
   runFlowPatchConfig,
-} from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
+} from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 
 let artifactRoot: string;
 
@@ -316,7 +316,7 @@ describe("Flowdown acceptance project context", () => {
     nodeFs.mkdirSync(sourceDir, { recursive: true });
     nodeFs.writeFileSync(flowPath, "# Flow: manifest-source\n\nRun the accepted branch.\n");
     nodeFs.writeFileSync(nodePath.join(sourceDir, "artifact.mjs"), "process.exit(0);\n");
-    setEasyDbPathForTests(nodePath.join(root, "easy.db"));
+    setPlayerOneDbPathForTests(nodePath.join(root, "1p.db"));
     setDbPathForTests(nodePath.join(root, "test.db"));
     linkEntity(
       "flow",
@@ -447,9 +447,9 @@ describe("Flowdown acceptance project context", () => {
       ]);
     } finally {
       closeDb();
-      closeEasyDb();
+      closePlayerOneDb();
       setDbPathForTests(null);
-      setEasyDbPathForTests(null);
+      setPlayerOneDbPathForTests(null);
       nodeFs.rmSync(root, { recursive: true, force: true });
     }
   });

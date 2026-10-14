@@ -1,5 +1,5 @@
 import path from "node:path";
-import { definePluginEntry, resolveManagedEasyTmpDir, type EasyPluginApi } from "./api.js";
+import { definePluginEntry, resolveManagedPlayerOneTmpDir, type PlayerOnePluginApi } from "./api.js";
 import { diffsPluginConfigSchema, resolveDiffsPluginDefaults, resolveDiffsPluginSecurity } from "./src/config.js";
 import { createDiffsHttpHandler } from "./src/http.js";
 import { DIFFS_AGENT_GUIDANCE } from "./src/prompt-guidance.js";
@@ -11,11 +11,11 @@ export default definePluginEntry({
   name: "Diffs",
   description: "Read-only diff viewer and PNG/PDF renderer for agents.",
   configSchema: diffsPluginConfigSchema,
-  register(api: EasyPluginApi) {
+  register(api: PlayerOnePluginApi) {
     const defaults = resolveDiffsPluginDefaults(api.pluginConfig);
     const security = resolveDiffsPluginSecurity(api.pluginConfig);
     const store = new DiffArtifactStore({
-      rootDir: path.join(resolveManagedEasyTmpDir(), "diffs"),
+      rootDir: path.join(resolveManagedPlayerOneTmpDir(), "diffs"),
       logger: api.logger,
     });
 

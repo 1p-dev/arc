@@ -434,7 +434,7 @@ export class CgroupReader {
       return {
         pid,
         ppid: null,
-        name: "easy-gateway",
+        name: "player-one-gateway",
         rssBytes: process.memoryUsage().rss,
       };
     }
@@ -484,13 +484,13 @@ export class CgroupReader {
 
 /**
  * Product-facing process names: the platform is "easy"; the binary still
- * titles itself openclaw-*. /proc comm is truncated to 15 chars, so the
- * runtime reads as "openclaw-gatewa" — special-case it, then swap the prefix
+ * titles itself player-one-*. /proc comm is truncated to 15 chars, so the
+ * runtime reads as "player-one-gatewa" — special-case it, then swap the prefix
  * for anything else in the family. Display only: kills/attribution use PIDs.
  */
 function friendlyProcessName(name: string): string {
-  if (name.startsWith("openclaw-gatewa")) {
-    return "easy-gateway";
+  if (name.startsWith("player-one-gatewa")) {
+    return "player-one-gateway";
   }
   if (name.startsWith("openclaw")) {
     return `easy${name.slice("openclaw".length)}`;

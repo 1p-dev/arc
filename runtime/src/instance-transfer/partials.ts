@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
+import { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { LIMITS } from "./contract.js";
 import { digest } from "./validation.js";
-const locks = () => resolveGlobalSingleton<Set<string>>(Symbol.for("easy.instance-transfer.partials"), () => new Set());
+const locks = () => resolveGlobalSingleton<Set<string>>(Symbol.for("player-one.instance-transfer.partials"), () => new Set());
 export class Partials {
   readonly prefix: string;
   constructor(
@@ -19,7 +19,7 @@ export class Partials {
   /** The temp root, or the set's own root when it has one. Only the temp root is reaped. */
   root(setId?: string): string {
     const root =
-      (setId === undefined ? undefined : this.rootOf?.(setId)) ?? this.override ?? resolveManagedEasyTmpDir();
+      (setId === undefined ? undefined : this.rootOf?.(setId)) ?? this.override ?? resolveManagedPlayerOneTmpDir();
     const stat = fs.lstatSync(root);
     if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.mode & 0o022) !== 0) {
       throw new Error("unsafe_temp_root");

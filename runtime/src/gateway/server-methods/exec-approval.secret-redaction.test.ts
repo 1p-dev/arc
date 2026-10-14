@@ -25,7 +25,7 @@ import { createExecApprovalHandlers } from "./exec-approval.js";
 
 const LINE_KEY = "ek_live_9f31c4a7b2e84d5f8c1a6b3d";
 const WEBHOOK_SECRET = "wh_s3cr3t_value_that_must_never_appear_at_all";
-const COMMAND = `printf '%s' '${WEBHOOK_SECRET}' | /usr/local/bin/easy-vault import --key ${LINE_KEY}`;
+const COMMAND = `printf '%s' '${WEBHOOK_SECRET}' | /usr/local/bin/player-one-vault import --key ${LINE_KEY}`;
 const SESSION_KEY = "agent:main:main";
 const COMMAND_HASH = hashCommandText(COMMAND);
 
@@ -110,7 +110,7 @@ describe("exec approval messages never carry the raw command (#682)", () => {
     // The program and the structure survive, so an operator still sees what
     // kind of thing is being asked for.
     expect(requestedEntry!.text).toContain("printf");
-    expect(requestedEntry!.text).toContain("/usr/local/bin/easy-vault import");
+    expect(requestedEntry!.text).toContain("/usr/local/bin/player-one-vault import");
   });
 
   it("keeps the secret out of the approved entry", async () => {

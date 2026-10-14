@@ -15,7 +15,7 @@
  *     profile is.
  */
 
-import { resolveEasyStateDir } from "../../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { backfillAccountProfiles } from "../auth-profiles/account-identity.js";
 import { checkOnboardStatus, type OnboardStatus, type ProviderInfo } from "../auth-profiles/onboard-status.js";
@@ -40,7 +40,7 @@ function err(code: string, message: string) {
  *  onboard.status data, resolved in-process. Best-effort on the backfill so a
  *  flaky provider endpoint never fails the tool. */
 async function loadProviderStatus(): Promise<OnboardStatus> {
-  const stateDir = resolveEasyStateDir();
+  const stateDir = resolvePlayerOneStateDir();
   const status = checkOnboardStatus(stateDir);
   try {
     await backfillAccountProfiles(stateDir, status, NOOP_LOG);

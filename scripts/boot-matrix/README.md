@@ -31,7 +31,7 @@ around the whole run, as above, and say how long you will hold it.
 | `tenant171` | A k8s tenant's PVC as it stood at v0.3.171, booting the current image | the shipped `CMD` (`sh /app/deploy/start.sh`) |
 | `tenant-fresh` | A brand-new k8s tenant: the same two chart-owned roots, both empty | the shipped `CMD` |
 | `fresh` | A brand-new home-default install: one empty home, no path env | the runtime entry, `--allow-unconfigured` |
-| `baremetal` | A migrated bare-metal host: a real `~/.openclaw`, no path env, no mountpoint | the systemd-unit entry (`node /app/openclaw.mjs gateway`) |
+| `baremetal` | A migrated bare-metal host: a real `~/.1p`, no path env, no mountpoint | the systemd-unit entry (`node /app/1p.mjs gateway`) |
 
 The two home-default shapes bind **loopback**. A non-loopback bind refuses to
 start without `gateway.controlUi.allowedOrigins`, which the tenant seed carries
@@ -45,8 +45,8 @@ to converge; the second has to change nothing.
 ### `tenant171`
 
 The fixture is the split layout the 2026-09-01 fleet survey found on real
-tenants: the live config at `/data/state/openclaw.json`, a second config tree
-at `/home/node/.openclaw/openclaw.json` that the chart points the
+tenants: the live config at `/data/state/1p.json`, a second config tree
+at `/home/node/.1p/1p.json` that the chart points the
 search-indexer at, four `/app/...` plugin load paths, the team-orchestration
 entry/install/allow records the retirement scrub removes, an installs record in
 the old `{version}`-only shape, agents still in `agents.list`, and workspaces
@@ -54,22 +54,22 @@ carrying persisted absolute paths in both the gateway spelling and the Fold
 spelling (`/data/workspaces/...`).
 
 Both persistent roots are bind mounts, and the image itself pins the state dir
-(`ENV EASY_STATE_DIR=/data/state`), so the Player One-name alias step is refused on
+(`ENV PLAYER_ONE_STATE_DIR=/data/state`), so the Player One-name alias step is refused on
 each of its two independent conditions -- mountpoint and env-pin -- exactly as
 it is on a real tenant.
 
 Checks: one boot converges (config guard non-fatal on the source-less installs
 record, retirement scrub, retired load paths dropped, agent-files migration);
-health ready; the Player One-name step is a structural no-op (no `~/.easy`, no
-`easy.json`, no links created, no Player One spelling anywhere in the persisted
-config, every tenant-owned artefact byte-identical); zero `[easy-name-split]`
-and zero `[easyclaw-load-path]` notices; the second boot is a no-op (config
+health ready; the Player One-name step is a structural no-op (no `~/.1p`, no
+`1p.json`, no links created, no Player One spelling anywhere in the persisted
+config, every tenant-owned artefact byte-identical); zero `[player-one-name-split]`
+and zero `[player-one-load-path]` notices; the second boot is a no-op (config
 byte-identical, no `Config overwrite` line, no new links, no Player One-named entry).
 
 ### `tenant-fresh`
 
 `tenant171`'s layout with nothing in it: `/data/state` and
-`/home/node/.openclaw` are both empty bind mounts, and the state dir is
+`/home/node/.1p` are both empty bind mounts, and the state dir is
 env-pinned by the image. This is a tenant provisioned today, on its first boot.
 
 It asks a different question from `fresh`. On a tenant the container pre-flight
@@ -78,7 +78,7 @@ It asks a different question from `fresh`. On a tenant the container pre-flight
 picks is the name the resolver then finds and agrees with for the life of the
 install. Until 2026-09-03 that name was hardcoded to the legacy one and a fresh
 tenant was born on it whatever the resolver would have chosen; the pre-flight
-now asks the canon through the `easy/plugin-sdk/state-paths` seam, and this
+now asks the canon through the `player-one/plugin-sdk/state-paths` seam, and this
 shape is what proves it end to end.
 
 The mounted home keeps the name the **chart** gives it. A container cannot
@@ -89,10 +89,10 @@ Checks: the install is born on `/data/state/easy.json` with no `openclaw.json`
 beside it; the seeded config was actually read and converged (the retirement
 scrub dropped the template's `/app/team-orchestration` load path, which is the
 positive control proving the inspected file is the live one); the chart's
-mountpoint is untouched and no `~/.easy` appeared beside it; the chart-owned
+mountpoint is untouched and no `~/.1p` appeared beside it; the chart-owned
 compatibility path still resolves to the live config; no other legacy-named
-entry is created anywhere in either root; zero `[easy-name-split]` and
-`[easyclaw-load-path]` notices; the second boot is a no-op.
+entry is created anywhere in either root; zero `[player-one-name-split]` and
+`[player-one-load-path]` notices; the second boot is a no-op.
 
 One more, for the full backup: every top-level entry the boot creates in either root, and every entry under `agents/<id>/`, must be named in `runtime/src/backup/census-fresh-tree.json` (`census.fresh-tree`), whose names `runtime/src/backup/census.test.ts` gives each an owner. A store a release starts creating fails here until it joins the census.
 
@@ -109,7 +109,7 @@ name in the home tree, and a missing link breaks the indexer; both still fail,
 and `check.test.sh` pins each.
 
 Approximation: the chart also pins the workspace directory
-(`OPENCLAW_WORKSPACE_DIR=/data/workspaces`), which this shape leaves unset, so
+(`PLAYER_ONE_WORKSPACE_DIR=/data/workspaces`), which this shape leaves unset, so
 workspaces land under the mounted home instead of a third root. That moves
 where the F5 exception below shows up; it changes no naming verdict.
 
@@ -122,24 +122,24 @@ resolver's fresh-install default is the Player One one. Checks: the install is b
 created anywhere; the second boot is a no-op.
 
 One recorded exception is reported as **KNOWN**, never hidden: the
-per-workspace state directory is still named `.openclaw`
+per-workspace state directory is still named `.1p`
 (`WORKSPACE_STATE_DIRNAME` in `runtime/src/canon/paths.ts`), so a fresh install
 creates one inside its default workspace and one inside each named workspace.
 Found by the 1.1 matrix on 2026-09-02 (F5); owned by the workspace-naming work.
-The exception is scoped to exactly those two roots -- a `.openclaw` anywhere
+The exception is scoped to exactly those two roots -- a `.1p` anywhere
 else in a fresh tree fails.
 
 ### `baremetal`
 
-`/home/node` is the bind mount, so `~/.openclaw` inside it is an ordinary
+`/home/node` is the bind mount, so `~/.1p` inside it is an ordinary
 directory on the same device -- the only layout the alias step is allowed to
-write to. Every path env is emptied, and `OPENCLAW_BUNDLED_PLUGIN_ROOT` points
+write to. Every path env is emptied, and `PLAYER_ONE_BUNDLED_PLUGIN_ROOT` points
 at an empty directory baked into the image, because a bare-metal host has no
 `/app` for the container-shaping probe to find. That is the same fixture
 condition the shipped unit spec uses for its bare-metal case
-(`runtime/src/gateway/easy-rename-171-jump.test.ts`).
+(`runtime/src/gateway/player-one-rename-171-jump.test.ts`).
 
-Checks: the alias links are created with **relative** targets (`~/.easy ->
+Checks: the alias links are created with **relative** targets (`~/.1p ->
 .openclaw`, `easy.json -> openclaw.json`); the shipped resolver answers the
 Player One spelling after the boot and the legacy one before it (the control); all
 four spellings of the config file are the same inode; the retirement scrub ran;
@@ -157,7 +157,7 @@ resolves every `FROM` before it prunes the graph, so `--target runtime-assets`
 against the production file fails there. CI exercises those stages at tag time.
 
 Deliberately absent from the rehearsal image, and why none of it changes a boot
-verdict: the claw and easy-vault binaries (start.sh degrades to a warning and
+verdict: the claw and player-one-vault binaries (start.sh degrades to a warning and
 the runtime boots without the broker), chromium / playwright / acpx / mcporter
 / uv (agent runtime tooling, reached long after readiness), sshd and the
 sandbox agent runtime (start.sh warns and continues), and `pnpm typecheck`
@@ -170,7 +170,7 @@ is a defect in the harness.
 ## What the fixtures approximate
 
 - **The vault installation profile.** `start.sh` classifies a marker-less
-  volume, and an empty one is classified `vault-native`. The `easy-vault`
+  volume, and an empty one is classified `vault-native`. The `player-one-vault`
   broker binary is private and absent here, so the vault-native branch has no
   broker to talk to. CI's image build is where that pairing is exercised.
 - **The state-tree merge marker.** The `tenant171` fixture carries

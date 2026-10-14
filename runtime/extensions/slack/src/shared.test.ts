@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ResolvedSlackAccount } from "./accounts.js";
-import type { EasyConfig } from "./runtime-api.js";
+import type { PlayerOneConfig } from "./runtime-api.js";
 import {
   buildSlackSetupLines,
   isSlackPluginAccountConfigured,
@@ -64,9 +64,9 @@ describe("slackConfigAdapter", () => {
     if (!resolveAllowFrom) {
       throw new Error("slack resolveAllowFrom unavailable");
     }
-    const resolve = (slack: NonNullable<EasyConfig["channels"]>["slack"]) =>
+    const resolve = (slack: NonNullable<PlayerOneConfig["channels"]>["slack"]) =>
       resolveAllowFrom({
-        cfg: { channels: { slack } } as EasyConfig,
+        cfg: { channels: { slack } } as PlayerOneConfig,
         accountId: "default",
       });
 
@@ -81,14 +81,14 @@ describe("slackConfigAdapter", () => {
 });
 
 describe("buildSlackSetupLines", () => {
-  it("uses Easy for the default and fallback app display name", () => {
+  it("uses Player One for the default and fallback app display name", () => {
     for (const manifest of [readGeneratedManifest(), readGeneratedManifest("   ")]) {
-      expect(manifest.display_information?.name).toBe("Easy");
-      expect(manifest.display_information?.description).toBe("Slack connector for Easy");
-      expect(manifest.features?.bot_user?.display_name).toBe("Easy");
+      expect(manifest.display_information?.name).toBe("Player One");
+      expect(manifest.display_information?.description).toBe("Slack connector for Player One");
+      expect(manifest.features?.bot_user?.display_name).toBe("Player One");
       expect(manifest.features?.slash_commands).toContainEqual({
-        command: "/openclaw",
-        description: "Send a message to Easy",
+        command: "/player-one",
+        description: "Send a message to Player One",
         should_escape: false,
       });
     }
@@ -113,7 +113,7 @@ describe("buildSlackSetupLines", () => {
     expect(guidance).toContain("xoxb-");
   });
 
-  it("subscribes to the channel lifecycle events Easy handles", () => {
+  it("subscribes to the channel lifecycle events Player One handles", () => {
     const manifest = readGeneratedManifest();
 
     expect(manifest.settings?.event_subscriptions?.bot_events).toEqual(
@@ -121,7 +121,7 @@ describe("buildSlackSetupLines", () => {
     );
   });
 
-  it("keeps Slack token rotation off because Easy uses static tokens", () => {
+  it("keeps Slack token rotation off because Player One uses static tokens", () => {
     const manifest = readGeneratedManifest();
 
     expect(manifest.settings?.socket_mode_enabled).toBe(true);
@@ -148,9 +148,9 @@ describe("buildSlackSetupLines", () => {
   });
 
   // #904: an app made from this manifest rendered no button presses back to
-  // Easy (interactivity off) and posted every message as the app rather than
+  // Player One (interactivity off) and posted every message as the app rather than
   // the agent (no chat:write.customize).
-  it("turns interactivity on, so button presses reach Easy over the socket", () => {
+  it("turns interactivity on, so button presses reach Player One over the socket", () => {
     expect(readGeneratedManifest().settings?.interactivity).toEqual({ is_enabled: true });
   });
 

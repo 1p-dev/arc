@@ -1,4 +1,4 @@
-import { SYSTEM_MARK } from "easy/plugin-sdk/infra-runtime";
+import { SYSTEM_MARK } from "player-one/plugin-sdk/infra-runtime";
 import type { ThreadBindingRecord } from "./thread-bindings.types.js";
 
 const THREAD_BINDING_PERSONA_MAX_CHARS = 80;

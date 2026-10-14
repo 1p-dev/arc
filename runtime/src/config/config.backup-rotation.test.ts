@@ -8,16 +8,16 @@ import {
 } from "./backup-rotation.js";
 import { expectPosixMode, IS_WINDOWS, resolveConfigPathFromTempState } from "./config.backup-rotation.test-helpers.js";
 import { withTempHome } from "./test-helpers.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 
 describe("config backup rotation", () => {
   it("keeps a 5-deep backup ring for config writes", async () => {
     await withTempHome(async () => {
       const configPath = resolveConfigPathFromTempState();
-      const buildConfig = (version: number): EasyConfig =>
+      const buildConfig = (version: number): PlayerOneConfig =>
         ({
           agents: { list: [{ id: `v${version}` }] },
-        }) as EasyConfig;
+        }) as PlayerOneConfig;
 
       const writeVersion = async (version: number) => {
         const json = JSON.stringify(buildConfig(version), null, 2).trimEnd().concat("\n");

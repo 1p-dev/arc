@@ -118,7 +118,7 @@ export function registerPreActionHooks(program: Command, programVersion: string)
     }
     const hideBanner =
       stdoutProtocol ||
-      isTruthyEnvValue(process.env.EASY_HIDE_BANNER) ||
+      isTruthyEnvValue(process.env.PLAYER_ONE_HIDE_BANNER) ||
       commandPath[0] === "update" ||
       commandPath[0] === "completion" ||
       (commandPath[0] === "plugins" && commandPath[1] === "update");
@@ -129,7 +129,7 @@ export function registerPreActionHooks(program: Command, programVersion: string)
     setVerbose(verbose);
     const cliLogLevel = getCliLogLevel(actionCommand);
     if (cliLogLevel) {
-      process.env.EASY_LOG_LEVEL = cliLogLevel;
+      process.env.PLAYER_ONE_LOG_LEVEL = cliLogLevel;
     }
     if (!verbose) {
       process.env.NODE_NO_WARNINGS ??= "1";

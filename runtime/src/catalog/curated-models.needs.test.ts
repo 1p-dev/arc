@@ -181,6 +181,6 @@ describe("the cheap need for one provider", () => {
 
   it("is nothing for a provider whose terms rule out unattended work, or one the catalogue does not know", () => {
     expect(cheapestCuratedChatModelForProvider(TRIAL)).toBeUndefined();
-    expect(cheapestCuratedChatModelForProvider("easy-fixture-not-a-provider")).toBeUndefined();
+    expect(cheapestCuratedChatModelForProvider("player-one-fixture-not-a-provider")).toBeUndefined();
   });
 });

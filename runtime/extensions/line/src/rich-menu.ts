@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { messagingApi } from "@line/bot-sdk";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { resolveLineAccount } from "./accounts.js";
 import { datetimePickerAction, messageAction, postbackAction, uriAction } from "./actions.js";
 import { resolveLineChannelAccessToken } from "./channel-access-token.js";

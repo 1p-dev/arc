@@ -14,7 +14,7 @@ import {
   getPackageManifestMetadata,
   type PluginManifest,
   resolvePackageExtensionEntries,
-  type EasyPackageManifest,
+  type PlayerOnePackageManifest,
   type PackageManifest,
 } from "./manifest.js";
 import { formatPosixMode, isPathInside, safeRealpathSync, safeStatSync } from "./path-safety.js";
@@ -44,7 +44,7 @@ export type PluginCandidate = {
   packageVersion?: string;
   packageDescription?: string;
   packageDir?: string;
-  packageManifest?: EasyPackageManifest;
+  packageManifest?: PlayerOnePackageManifest;
   bundledManifest?: PluginManifest;
   bundledManifestPath?: string;
 };
@@ -69,7 +69,7 @@ export function clearPluginDiscoveryCache(): void {
 }
 
 function resolveDiscoveryCacheMs(env: NodeJS.ProcessEnv): number {
-  const raw = env.EASY_PLUGIN_DISCOVERY_CACHE_MS?.trim();
+  const raw = env.PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS?.trim();
   if (raw === "" || raw === "0") {
     return 0;
   }
@@ -84,7 +84,7 @@ function resolveDiscoveryCacheMs(env: NodeJS.ProcessEnv): number {
 }
 
 function shouldUseDiscoveryCache(env: NodeJS.ProcessEnv): boolean {
-  const disabled = env.EASY_DISABLE_PLUGIN_DISCOVERY_CACHE?.trim();
+  const disabled = env.PLAYER_ONE_DISABLE_PLUGIN_DISCOVERY_CACHE?.trim();
   if (disabled) {
     return false;
   }
@@ -348,7 +348,7 @@ function deriveIdHint(params: { filePath: string; packageName?: string; hasMulti
   }
 
   // Prefer the unscoped name so config keys stay stable even when the npm
-  // package is scoped (example: @openclaw/voice-call -> voice-call).
+  // package is scoped (example: @player-one/voice-call -> voice-call).
   const unscoped = rawPackageName.includes("/") ? (rawPackageName.split("/").pop() ?? rawPackageName) : rawPackageName;
   const canonicalPackageId = CANONICAL_PACKAGE_ID_ALIASES[unscoped] ?? unscoped;
   const normalizedPackageId =
@@ -861,7 +861,7 @@ function discoverBundledMetadataInDirectory(params: {
   return coveredDirectories;
 }
 
-export function discoverEasyPlugins(params: {
+export function discoverPlayerOnePlugins(params: {
   workspaceDir?: string;
   extraPaths?: string[];
   ownershipUid?: number | null;

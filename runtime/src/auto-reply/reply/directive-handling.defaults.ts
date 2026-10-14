@@ -1,10 +1,10 @@
 import { buildModelAliasIndex, type ModelAliasIndex } from "../../agents/model-selection.js";
 import { deriveRoutingContextFromSessionKey } from "../../agents/routing/providers.js";
 import { type ResolvedRoute, resolveRoute } from "../../agents/routing/router.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 export function resolveDefaultModel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId?: string;
   /** Model Router context for this reply (session/channel let per-chat and channel rules match). */
   sessionKey?: string;

@@ -18,7 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
+import { PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 import {
   buildModelCopyCaptureRecord,
   createModelCopyCapture,
@@ -39,12 +39,12 @@ const previousEnv: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "model-copy-capture-"));
-  for (const name of [EASY_STATE_DIR_ENV.easy, EASY_STATE_DIR_ENV.legacy]) {
+  for (const name of [PLAYER_ONE_STATE_DIR_ENV.easy, PLAYER_ONE_STATE_DIR_ENV.legacy]) {
     previousEnv[name] = process.env[name];
   }
-  process.env.EASY_STATE_DIR = path.join(root, "state");
-  delete process.env[EASY_STATE_DIR_ENV.legacy];
-  fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
+  process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
+  delete process.env[PLAYER_ONE_STATE_DIR_ENV.legacy];
+  fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 });
 
 afterAll(() => {
@@ -137,7 +137,7 @@ describe("model-copy capture: off by default", () => {
   });
 
   it("refuses to read outside its own directory", () => {
-    expect(readModelCopyCapture({ agentId: AGENT, sessionId: SESSION_ID, file: "../../../easy.json" })).toBeUndefined();
+    expect(readModelCopyCapture({ agentId: AGENT, sessionId: SESSION_ID, file: "../../../1p.json" })).toBeUndefined();
     expect(readModelCopyCapture({ agentId: AGENT, sessionId: SESSION_ID, file: "run-on-1.txt" })).toBeUndefined();
   });
 });
@@ -157,7 +157,7 @@ describe("model-copy capture: redaction", () => {
         },
         {
           role: "user",
-          customType: "openclaw.inbound_context",
+          customType: "player-one.inbound_context",
           content: "envelope",
           details: { source: "request_context", apiKey: "sk-live-not-a-real-key", channel: "team-chat" },
         },
@@ -201,11 +201,11 @@ describe("model-copy capture: redaction", () => {
 
   it("carries the runtime's typed-entry marker and a custom record's own type", () => {
     const [entry, custom] = projectModelCopyMessages([
-      { role: "user", content: "mode changed", openclawSystem: { type: "mode-change" } },
-      { role: "user", content: "envelope", customType: "openclaw.reply_time_context" },
+      { role: "user", content: "mode changed", playerOneSystem: { type: "mode-change" } },
+      { role: "user", content: "envelope", customType: "player-one.reply_time_context" },
     ]);
     expect(entry.entry).toBe("mode-change");
-    expect(custom.customType).toBe("openclaw.reply_time_context");
+    expect(custom.customType).toBe("player-one.reply_time_context");
   });
 });
 

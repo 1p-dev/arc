@@ -1,4 +1,4 @@
-import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { resolveChannelDefaultAccountId } from "../../channels/plugins/helpers.js";
 import { normalizeChannelId } from "../../channels/plugins/index.js";

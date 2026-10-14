@@ -1,5 +1,5 @@
-import type { ChannelPlugin } from "easy/plugin-sdk/core";
-import { defineChannelPluginEntry } from "easy/plugin-sdk/core";
+import type { ChannelPlugin } from "player-one/plugin-sdk/core";
+import { defineChannelPluginEntry } from "player-one/plugin-sdk/core";
 import { ircPlugin } from "./src/channel.js";
 import { setIrcRuntime } from "./src/runtime.js";
 

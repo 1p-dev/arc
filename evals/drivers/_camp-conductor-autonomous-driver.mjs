@@ -43,7 +43,7 @@ try {
 
   // Count flow_step tool calls in main's session that referenced this flow.
   const transcriptHits = await ctx.ssh.exec(
-    `f=$(ls -t ~/.openclaw/agents/main/sessions/*.jsonl | head -8 | xargs grep -l "${FLOW}" 2>/dev/null | head -1); ` +
+    `f=$(ls -t ~/.1p/agents/main/sessions/*.jsonl | head -8 | xargs grep -l "${FLOW}" 2>/dev/null | head -1); ` +
     `if [ -n "$f" ]; then echo "session: $f"; grep -oE 'flow_step|flow_runs_start|backbone.*conductor|runId.*00mp[a-z0-9]+' "$f" | sort -u; fi`,
   );
 

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ConfiguredBindingResolution, StatefulBindingTargetDescriptor } from "./binding-types.js";
 
 export type StatefulBindingTargetReadyResult = { ok: true } | { ok: false; error: string };
@@ -10,19 +10,19 @@ export type StatefulBindingTargetResetResult = { ok: true } | { ok: false; skipp
 export type StatefulBindingTargetDriver = {
   id: string;
   ensureReady: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     bindingResolution: ConfiguredBindingResolution;
   }) => Promise<StatefulBindingTargetReadyResult>;
   ensureSession: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     bindingResolution: ConfiguredBindingResolution;
   }) => Promise<StatefulBindingTargetSessionResult>;
   resolveTargetBySessionKey?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
   }) => StatefulBindingTargetDescriptor | null;
   resetInPlace?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     bindingTarget: StatefulBindingTargetDescriptor;
     reason: "new" | "reset";
@@ -61,7 +61,7 @@ export function getStatefulBindingTargetDriver(id: string): StatefulBindingTarge
 }
 
 export function resolveStatefulBindingTargetBySessionKey(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
 }): { driver: StatefulBindingTargetDriver; bindingTarget: StatefulBindingTargetDescriptor } | null {
   const sessionKey = params.sessionKey.trim();

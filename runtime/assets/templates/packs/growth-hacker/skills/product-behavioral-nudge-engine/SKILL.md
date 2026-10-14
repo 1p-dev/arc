@@ -2,7 +2,7 @@
 name: product-behavioral-nudge-engine
 description: Activation, habit-loop and nudge mechanics — finding the aha metric that actually predicts retention, then triggering behavior without burning the channel.
 parent: growth-core
-metadata: {"easy":{"emoji":"🧠","always":false}}
+metadata: {"player-one":{"emoji":"🧠","always":false}}
 disable-model-invocation: true
 ---
 

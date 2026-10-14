@@ -271,14 +271,14 @@ describe("commands registry", () => {
   });
 
   it("normalizes telegram-style command mentions for the current bot", () => {
-    expect(normalizeCommandBody("/help@openclaw", { botUsername: "openclaw" })).toBe("/help");
+    expect(normalizeCommandBody("/help@player-one", { botUsername: "openclaw" })).toBe("/help");
     expect(
-      normalizeCommandBody("/help@openclaw args", {
+      normalizeCommandBody("/help@player-one args", {
         botUsername: "openclaw",
       }),
     ).toBe("/help args");
     expect(
-      normalizeCommandBody("/help@openclaw: args", {
+      normalizeCommandBody("/help@player-one: args", {
         botUsername: "openclaw",
       }),
     ).toBe("/help args");

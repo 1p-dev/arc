@@ -98,7 +98,7 @@ export interface MessageCallbacks {
   onPreviewUrlOpen?: (target: PreviewUrlOpenTarget) => void;
   /** Show a picture the chat already has a URL for -- an inline image in a
    *  message, a generated image, an attachment with no workspace reference --
-   *  in a viewer of the surface's choosing. Set only by the Easy Rider side
+   *  in a viewer of the surface's choosing. Set only by the Sidekick side
    *  panel, which shows it in its own overlay (SIDEBAR.md, "Previews"); left
    *  undefined everywhere else, where such an image stays an inert `<img>`. */
   onImagePreviewOpen?: (target: { url: string; fileName?: string }) => void;

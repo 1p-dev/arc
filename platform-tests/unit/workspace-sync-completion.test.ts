@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   buildRcloneTransferRequest,
   refreshSyncOperation,
@@ -25,7 +25,7 @@ describe("workspace sync completion", () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "easy-sync-completion-"));
+    root = await mkdtemp(path.join(tmpdir(), "player-one-sync-completion-"));
     setDbPathForTests(path.join(root, "orchestration.db"));
   });
 

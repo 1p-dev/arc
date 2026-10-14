@@ -2,9 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { MEMORY_SPACE_WORKSPACE_GAP_RESUME_ID, migration } from "./2026-09-30-memory-space-workspace-gap-resume.js";
-import type { EasyMigrationLogger } from "./types.js";
+import type { PlayerOneMigrationLogger } from "./types.js";
 
 /**
  * agency-agent#901: a Memory Space turned off for good only because its folder
@@ -14,11 +14,11 @@ import type { EasyMigrationLogger } from "./types.js";
  */
 let directory: string;
 const lines: string[] = [];
-const log: EasyMigrationLogger = {
+const log: PlayerOneMigrationLogger = {
   info: (message) => lines.push(`info:${message}`),
   warn: (message) => lines.push(`warn:${message}`),
 };
-const context = () => ({ db: getEasyDb(), log });
+const context = () => ({ db: getPlayerOneDb(), log });
 
 const FAULT_AT = "2026-09-26T08:00:00.000Z";
 
@@ -32,7 +32,7 @@ function seed(
     lastStartedAt?: string | null;
   } = {},
 ): void {
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO engram_memory_settings
          (slug, title, sleep_enabled, discovered_at, last_started_at, fault_at, fault_reason,
@@ -59,7 +59,7 @@ function seed(
 }
 
 function state(slug: string) {
-  return getEasyDb()
+  return getPlayerOneDb()
     .prepare(
       "SELECT sleep_enabled, fault_code, fault_at, fault_reason, baseline_next_check_at FROM engram_memory_settings WHERE slug = ?",
     )
@@ -75,12 +75,12 @@ function state(slug: string) {
 beforeEach(() => {
   lines.length = 0;
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "memory-gap-resume-"));
-  setEasyDbPathForTests(path.join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(path.join(directory, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(directory, { recursive: true, force: true });
 });
 

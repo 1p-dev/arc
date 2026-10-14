@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { registerProtocolProxyModelSource, requireProtocolProxyModelSource } from "./protocol-proxy-model-source.js";
 
-const SLOT = Symbol.for("easy.agents.protocol-proxy-model-source");
+const SLOT = Symbol.for("player-one.agents.protocol-proxy-model-source");
 
 describe("the protocol-proxy model source slot", () => {
   it("refuses by name before registration, and serves the registered lister after", async () => {

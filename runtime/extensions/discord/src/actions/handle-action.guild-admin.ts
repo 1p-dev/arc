@@ -4,8 +4,8 @@ import {
   readNumberParam,
   readStringArrayParam,
   readStringParam,
-} from "easy/plugin-sdk/agent-runtime";
-import type { ChannelMessageActionContext } from "easy/plugin-sdk/channel-contract";
+} from "player-one/plugin-sdk/agent-runtime";
+import type { ChannelMessageActionContext } from "player-one/plugin-sdk/channel-contract";
 import { handleDiscordAction } from "./runtime.js";
 import { isDiscordModerationAction, readDiscordModerationCommand } from "./runtime.moderation-shared.js";
 

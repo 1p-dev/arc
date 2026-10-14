@@ -2,7 +2,7 @@
 name: kb-authoring-standards
 parent: knowledge-core
 description: "Writing articles that both answer and retrieve — the KCS content standard (Issue/Environment/Resolution/Cause + confidence), answer-first/question-shaped structure, chunk-safe sections, and capture-in-the-flow with propose-first publish. Load when authoring, templating, or standardising KB content."
-metadata: {"easy": {"emoji": "✍️", "always": false}}
+metadata: {"player-one": {"emoji": "✍️", "always": false}}
 disable-model-invocation: true
 ---
 

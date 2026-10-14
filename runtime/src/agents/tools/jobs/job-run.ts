@@ -192,7 +192,7 @@ export function createJobRunTool(
               type: "text",
               text: JSON.stringify({
                 error: "config_required",
-                message: `Job delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}). Without this, the coordinator cannot spawn sub-agents and tasks will not be delegated. Set it in openclaw.json and restart the gateway.`,
+                message: `Job delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}). Without this, the coordinator cannot spawn sub-agents and tasks will not be delegated. Set it in 1p.json and restart the gateway.`,
               }),
             },
           ],

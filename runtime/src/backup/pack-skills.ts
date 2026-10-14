@@ -7,7 +7,7 @@
 import { readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { easyConfigHomePath, resolveEasyCustomSkillsDir, resolveEasyManagedSkillsDir } from "../canon/paths.js";
+import { playerOneConfigHomePath, resolvePlayerOneCustomSkillsDir, resolvePlayerOneManagedSkillsDir } from "../canon/paths.js";
 import {
   getProjectSkill,
   listProjectSkills,
@@ -112,15 +112,15 @@ export const projectSkillPacker: EntityPacker = {
  * process when a caller overrides them.
  *
  * They used to be handed in by `plugin/index.ts`, which built them as
- * `os.homedir()` + a hard-coded `.openclaw` segment. That is the same fact the
- * runtime's own skill catalogue resolves through `resolveEasyConfigHome()` and
- * `resolveEasyCustomSkillsDir()` (`agents/skills/catalog/wiring.ts`), so this
+ * `os.homedir()` + a hard-coded `.1p` segment. That is the same fact the
+ * runtime's own skill catalogue resolves through `resolvePlayerOneConfigHome()` and
+ * `resolvePlayerOneCustomSkillsDir()` (`agents/skills/catalog/wiring.ts`), so this
  * reads it from there instead of taking a second answer on trust.
  *
  * The override still exists because tests need to point the packer at a
  * fixture, and it is a record per process for the same reason the rest of this
  * domain's state is: the plugin reaches this module through
- * `easy/plugin-sdk/easy-backup`, so it is evaluated in two graphs.
+ * `player-one/plugin-sdk/player-one-backup`, so it is evaluated in two graphs.
  */
 export interface BackupSkillRoots {
   /** null = not overridden; the canon answers. */
@@ -128,7 +128,7 @@ export interface BackupSkillRoots {
   systemSkillRoots: string[] | null;
 }
 
-export const SKILL_ROOTS_SLOT = Symbol.for("easy.backup.skill-roots");
+export const SKILL_ROOTS_SLOT = Symbol.for("player-one.backup.skill-roots");
 
 export function skillRootsState(): BackupSkillRoots {
   return resolveGlobalSingleton<BackupSkillRoots>(SKILL_ROOTS_SLOT, () => ({
@@ -139,7 +139,7 @@ export function skillRootsState(): BackupSkillRoots {
 
 /** Where SHARED custom skills live: `<configHome>/custom-skills`. */
 export function effectiveSkillRoots(): string[] {
-  return skillRootsState().skillRoots ?? [resolveEasyCustomSkillsDir()];
+  return skillRootsState().skillRoots ?? [resolvePlayerOneCustomSkillsDir()];
 }
 
 /**
@@ -147,7 +147,7 @@ export function effectiveSkillRoots(): string[] {
  * `<configHome>/skill-data`, the same two trees skills-sync maintains.
  */
 export function effectiveSystemSkillRoots(): string[] {
-  return skillRootsState().systemSkillRoots ?? [resolveEasyManagedSkillsDir(), easyConfigHomePath("skill-data")];
+  return skillRootsState().systemSkillRoots ?? [resolvePlayerOneManagedSkillsDir(), playerOneConfigHomePath("skill-data")];
 }
 
 /** The roots the shared-skill packer walks. The canon's answer unless overridden. */

@@ -826,13 +826,13 @@ const COMPOSER_FRAME_HANDOFF_CLASS =
   "data-[preserve-navigation-focus=true]:transition-none";
 
 export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; footnote?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
-  // Which of the three surfaces this is (hooks/use-surface.ts). The Easy
-  // Rider side panel is narrower than the tablet breakpoint and is not a
+  // Which of the three surfaces this is (hooks/use-surface.ts). The Player One
+  // Sidekick side panel is narrower than the tablet breakpoint and is not a
   // phone: it is a desktop area with a mouse and a keyboard, so it takes the
   // desktop controls (the effort zone, the context gauge, the shortcuts, the
   // voice controls in their desktop places) inside the phone's flat frame
   // (operator, 2026-09-13). `isMobile` is already false there.
-  const { riderPanel: inRiderPanel, mobile: isMobile } = useSurface();
+  const { sidekickPanel: inSidekickPanel, mobile: isMobile } = useSurface();
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   // When the OS keyboard is open on mobile, the bottom safe-area inset (the home
   // indicator strip) sits behind the keyboard, so reserving for it just leaves a
@@ -860,7 +860,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // site's rounded composer under its greeting, as it did before (operator,
   // 2026-09-13: "the new chat page should use the same rounded input as it
   // used to").
-  const flat = sidebarHidden || squeezed || isMobile || (inRiderPanel && !!started);
+  const flat = sidebarHidden || squeezed || isMobile || (inSidekickPanel && !!started);
   const composerRef = useRef<HTMLFormElement>(null);
   const {
     queuedCount,
@@ -1743,8 +1743,8 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                           // [data-presentation] scope cannot reach it; the
                           // mark travels with it instead (index.css, "The
                           // composer's more menu in the side panel").
-                          data-rider-dense={inRiderPanel ? "" : undefined}
-                          className={cn("w-60 rounded-xl p-1 shadow-lg", inRiderPanel && "w-56")}
+                          data-sidekick-dense={inSidekickPanel ? "" : undefined}
+                          className={cn("w-60 rounded-xl p-1 shadow-lg", inSidekickPanel && "w-56")}
                         >
                           <div className="max-h-[calc(100dvh-5rem)] overflow-x-hidden overflow-y-auto">
                             {!hideSpeakBack && (

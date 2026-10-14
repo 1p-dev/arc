@@ -18,7 +18,7 @@ const MAX_SESSION_RESOLUTION_ATTEMPTS = 3;
 type ResolvedHistorySource = {
   sessionId: string;
   filePath: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
 };
 
 type HistorySourceErrorCode = "session_not_found" | "transcript_not_found";
@@ -28,7 +28,7 @@ type HistorySourceFailure = {
   message: string;
   /** Present for `transcript_not_found`: the session is real, its file is not. */
   sessionId?: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
 };
 
 type HistorySourceResolution = { source: ResolvedHistorySource } | HistorySourceFailure;
@@ -59,7 +59,7 @@ export type ChatHistoryPagePayload = {
   throughSeq: number;
   rev: string;
   resetRequired: boolean;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
   resetReason?: string;
   resolution?: ReturnType<typeof readHistoryPage>["resolution"];
   resolvedEntryId?: ReturnType<typeof readHistoryPage>["resolvedEntryId"];
@@ -94,7 +94,7 @@ function hasInvalidLocatorWindow(params: unknown): boolean {
 
 function resolveHistorySource(sessionKey: string): HistorySourceResolution {
   const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
-  // A legacy chat read here is upgraded to the current Easy session version
+  // A legacy chat read here is upgraded to the current Player One session version
   // first, so this very page is read, and its index rebuilt, at that version
   // (sessions/legacy-session-version.ts).
   upgradeLegacySessionVersion({ entry, storePath, sessionKey: canonicalKey ?? sessionKey });
@@ -103,12 +103,12 @@ function resolveHistorySource(sessionKey: string): HistorySourceResolution {
     return { error: "session_not_found", message: `No session for ${sessionKey}` };
   }
 
-  const rawEasySessionVersion = (entry as { easySessionVersion?: unknown } | undefined)?.easySessionVersion;
-  const easySessionVersion =
-    typeof rawEasySessionVersion === "number" &&
-    Number.isSafeInteger(rawEasySessionVersion) &&
-    rawEasySessionVersion > 0
-      ? rawEasySessionVersion
+  const rawPlayerOneSessionVersion = (entry as { playerOneSessionVersion?: unknown } | undefined)?.playerOneSessionVersion;
+  const playerOneSessionVersion =
+    typeof rawPlayerOneSessionVersion === "number" &&
+    Number.isSafeInteger(rawPlayerOneSessionVersion) &&
+    rawPlayerOneSessionVersion > 0
+      ? rawPlayerOneSessionVersion
       : undefined;
 
   const filePath = resolveSessionTranscriptCandidates(sessionId, storePath, entry?.sessionFile).find((candidate) =>
@@ -121,7 +121,7 @@ function resolveHistorySource(sessionKey: string): HistorySourceResolution {
       error: "transcript_not_found",
       message: "Could not locate transcript file.",
       sessionId,
-      ...(easySessionVersion !== undefined ? { easySessionVersion } : {}),
+      ...(playerOneSessionVersion !== undefined ? { playerOneSessionVersion } : {}),
     };
   }
 
@@ -129,7 +129,7 @@ function resolveHistorySource(sessionKey: string): HistorySourceResolution {
     source: {
       sessionId,
       filePath: path.resolve(filePath),
-      ...(easySessionVersion !== undefined ? { easySessionVersion } : {}),
+      ...(playerOneSessionVersion !== undefined ? { playerOneSessionVersion } : {}),
     },
   };
 }
@@ -138,7 +138,7 @@ function isSameHistorySource(left: ResolvedHistorySource, right: ResolvedHistory
   return (
     left.sessionId === right.sessionId &&
     left.filePath === right.filePath &&
-    left.easySessionVersion === right.easySessionVersion
+    left.playerOneSessionVersion === right.playerOneSessionVersion
   );
 }
 
@@ -178,7 +178,7 @@ function emptyHistoryPage(sessionKey: string, resolution: HistorySourceFailure &
     throughSeq: 0,
     rev: missingHistoryRev(resolution.sessionId),
     resetRequired: false,
-    ...(resolution.easySessionVersion !== undefined ? { easySessionVersion: resolution.easySessionVersion } : {}),
+    ...(resolution.playerOneSessionVersion !== undefined ? { playerOneSessionVersion: resolution.playerOneSessionVersion } : {}),
   } satisfies ChatHistoryPagePayload;
 }
 
@@ -218,7 +218,7 @@ export function readChatHistoryPage({
               limit,
               sessionKey,
               after: Number.MAX_SAFE_INTEGER,
-              ...(source.easySessionVersion !== undefined ? { easySessionVersion: source.easySessionVersion } : {}),
+              ...(source.playerOneSessionVersion !== undefined ? { playerOneSessionVersion: source.playerOneSessionVersion } : {}),
             }
           : {
               limit,
@@ -231,7 +231,7 @@ export function readChatHistoryPage({
               ...(aroundEntryId !== undefined ? { aroundEntryId } : {}),
               ...(aroundTs !== undefined ? { aroundTs } : {}),
               ...(turnRange !== undefined ? { turnRange } : {}),
-              ...(source.easySessionVersion !== undefined ? { easySessionVersion: source.easySessionVersion } : {}),
+              ...(source.playerOneSessionVersion !== undefined ? { playerOneSessionVersion: source.playerOneSessionVersion } : {}),
             },
       );
     } catch (error) {
@@ -275,10 +275,10 @@ export function readChatHistoryPage({
         resetRequired: sessionChanged || page.resetRequired,
         ...(page.resolution ? { resolution: page.resolution } : {}),
         ...(page.resolvedEntryId ? { resolvedEntryId: page.resolvedEntryId } : {}),
-        ...(source.easySessionVersion !== undefined
-          ? { easySessionVersion: source.easySessionVersion }
-          : page.easySessionVersion !== undefined
-            ? { easySessionVersion: page.easySessionVersion }
+        ...(source.playerOneSessionVersion !== undefined
+          ? { playerOneSessionVersion: source.playerOneSessionVersion }
+          : page.playerOneSessionVersion !== undefined
+            ? { playerOneSessionVersion: page.playerOneSessionVersion }
             : {}),
         ...(sessionChanged
           ? { resetReason: "session_changed" }

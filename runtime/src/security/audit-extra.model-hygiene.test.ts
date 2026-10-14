@@ -7,7 +7,7 @@ import {
   realCatalogue,
   useFixtureCatalogue,
 } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { collectModelHygieneFindings, type SecurityAuditFinding } from "./audit-extra.sync.js";
 
 // The model hygiene check reads the catalogue's own grades: a configured model
@@ -17,7 +17,7 @@ import { collectModelHygieneFindings, type SecurityAuditFinding } from "./audit-
 // one note that its models are not graded. No model is named here: every row
 // comes from the catalogue by role, or from the fixture.
 
-function withPrimary(model: string): EasyConfig {
+function withPrimary(model: string): PlayerOneConfig {
   return { agents: { defaults: { model: { primary: model } } } };
 }
 

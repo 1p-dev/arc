@@ -2,7 +2,7 @@
 name: analytics-dashboard-builder
 parent: pipeline-core
 description: "Pipeline dashboards that survive contact with leadership — snapshot history, role-matched views, and the cached-data traps that silently lie."
-metadata: {"easy": {"emoji": "📊", "always": false}}
+metadata: {"player-one": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,22 +1,20 @@
 {
-  "name": "easy",
+  "name": "player-one",
   "version": "0.0.0",
-  "description": "Easy platform gateway and CLI runtime (hard fork of OpenClaw)",
+  "description": "Player One platform gateway and CLI runtime",
   "keywords": [],
   "license": "MIT",
   "author": "",
   "bin": {
-    "easy": "easy.mjs",
-    "openclaw": "easy.mjs"
+    "1p": "1p.mjs"
   },
   "directories": {
     "doc": "docs",
     "test": "test"
   },
   "files": [
-    "easy.mjs",
+    "1p.mjs",
     "LICENSE",
-    "openclaw.mjs",
     "README-header.png",
     "README.md",
     "assets/",
@@ -194,9 +192,9 @@
       "types": "./dist/plugin-sdk/discord-core.d.ts",
       "default": "./dist/plugin-sdk/discord-core.js"
     },
-    "./plugin-sdk/easy-filesystem-migrations": {
-      "types": "./dist/plugin-sdk/easy-filesystem-migrations.d.ts",
-      "default": "./dist/plugin-sdk/easy-filesystem-migrations.js"
+    "./plugin-sdk/player-one-filesystem-migrations": {
+      "types": "./dist/plugin-sdk/player-one-filesystem-migrations.d.ts",
+      "default": "./dist/plugin-sdk/player-one-filesystem-migrations.js"
     },
     "./plugin-sdk/engram": {
       "types": "./dist/plugin-sdk/engram.d.ts",
@@ -655,7 +653,7 @@
       "default": "./dist/plugin-sdk/zalouser.js"
     },
     "./extension-api": "./dist/extensionAPI.js",
-    "./cli-entry": "./easy.mjs"
+    "./cli-entry": "./1p.mjs"
   },
   "scripts": {
     "audit:seams": "node scripts/audit-seams.mjs",
@@ -693,8 +691,8 @@
     "format:check": "oxfmt --check --threads=1",
     "format:diff": "oxfmt --write && git --no-pager diff",
     "format:fix": "oxfmt --write",
-    "gateway:dev": "EASY_SKIP_CHANNELS=1 node scripts/run-node.mjs --dev gateway",
-    "gateway:dev:reset": "EASY_SKIP_CHANNELS=1 node scripts/run-node.mjs --dev gateway --reset",
+    "gateway:dev": "PLAYER_ONE_SKIP_CHANNELS=1 node scripts/run-node.mjs --dev gateway",
+    "gateway:dev:reset": "PLAYER_ONE_SKIP_CHANNELS=1 node scripts/run-node.mjs --dev gateway --reset",
     "gateway:watch": "node scripts/watch-node.mjs gateway --force",
     "ghsa:patch": "node scripts/ghsa-patch.mjs",
     "lint": "oxlint --type-aware",
@@ -725,7 +723,7 @@
     "lint:webhook:no-low-level-body-read": "node scripts/check-webhook-auth-body-order.mjs",
     "lint:wire:header-names": "node scripts/check-wire-header-names.mjs",
     "moltbot:rpc": "node scripts/run-node.mjs agent --mode rpc --json",
-    "openclaw": "node scripts/run-node.mjs",
+    "player-one": "node scripts/run-node.mjs",
     "openclaw:rpc": "node scripts/run-node.mjs agent --mode rpc --json",
     "plugin-sdk:api:check": "node --import tsx scripts/generate-plugin-sdk-api-baseline.ts --check",
     "plugin-sdk:api:gen": "node --import tsx scripts/generate-plugin-sdk-api-baseline.ts --write",
@@ -738,7 +736,7 @@
     "protocol:check": "pnpm protocol:gen && git diff --exit-code -- dist/protocol.schema.json",
     "protocol:gen": "node --import tsx scripts/protocol-gen.ts",
     "release:check": "pnpm config:docs:check && pnpm plugin-sdk:api:check && node scripts/stage-bundled-plugin-runtime-deps.mjs && node --import tsx scripts/release-check.ts",
-    "release:easy:npm:check": "node --import tsx scripts/easy-npm-release-check.ts",
+    "release:easy:npm:check": "node --import tsx scripts/player-one-npm-release-check.ts",
     "release:plugins:npm:check": "node --import tsx scripts/plugin-npm-release-check.ts",
     "release:plugins:npm:plan": "node --import tsx scripts/plugin-npm-release-plan.ts",
     "stage:bundled-plugin-runtime-deps": "node scripts/stage-bundled-plugin-runtime-deps.mjs",
@@ -750,11 +748,11 @@
     "test:browser": "vitest run --config vitest.config.ts src/browser",
     "test:build:singleton": "node scripts/test-built-plugin-singleton.mjs",
     "test:changed": "pnpm test -- --changed origin/main",
-    "test:channels": "OPENCLAW_TEST_SKIP_DEFAULT=1 OPENCLAW_TEST_INCLUDE_CHANNELS=1 node scripts/test-parallel.mjs",
+    "test:channels": "PLAYER_ONE_TEST_SKIP_DEFAULT=1 PLAYER_ONE_TEST_INCLUDE_CHANNELS=1 node scripts/test-parallel.mjs",
     "test:commands": "vitest run --config vitest.config.ts src/commands",
     "test:contracts": "pnpm test:contracts:channels && pnpm test:contracts:plugins",
-    "test:contracts:channels": "OPENCLAW_TEST_PROFILE=low pnpm test -- src/channels/plugins/contracts",
-    "test:contracts:plugins": "OPENCLAW_TEST_PROFILE=low pnpm test -- src/plugins/contracts",
+    "test:contracts:channels": "PLAYER_ONE_TEST_PROFILE=low pnpm test -- src/channels/plugins/contracts",
+    "test:contracts:plugins": "PLAYER_ONE_TEST_PROFILE=low pnpm test -- src/plugins/contracts",
     "test:coverage": "vitest run --config vitest.unit.config.ts --coverage",
     "test:coverage:changed": "vitest run --config vitest.unit.config.ts --coverage --changed origin/main",
     "test:docker:all": "pnpm test:docker:live-models && pnpm test:docker:live-gateway && pnpm test:docker:onboard && pnpm test:docker:gateway-network && pnpm test:docker:qr && pnpm test:docker:plugins && pnpm test:docker:cleanup",
@@ -766,21 +764,21 @@
     "test:docker:plugins": "bash scripts/e2e/plugins-docker.sh",
     "test:docker:qr": "bash scripts/e2e/qr-import-docker.sh",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "test:e2e:openshell": "OPENCLAW_E2E_OPENSHELL=1 vitest run --config vitest.e2e.config.ts test/openshell-sandbox.e2e.test.ts",
+    "test:e2e:openshell": "PLAYER_ONE_E2E_OPENSHELL=1 vitest run --config vitest.e2e.config.ts test/openshell-sandbox.e2e.test.ts",
     "test:extension": "node scripts/test-extension.mjs",
-    "test:extensions": "OPENCLAW_TEST_SKIP_DEFAULT=1 OPENCLAW_TEST_INCLUDE_EXTENSIONS=1 node scripts/test-parallel.mjs",
+    "test:extensions": "PLAYER_ONE_TEST_SKIP_DEFAULT=1 PLAYER_ONE_TEST_INCLUDE_EXTENSIONS=1 node scripts/test-parallel.mjs",
     "test:extensions:memory": "node scripts/profile-extension-memory.mjs",
     "test:fast": "vitest run --config vitest.unit.config.ts",
     "test:force": "node --import tsx scripts/test-force.ts",
     "test:gateway": "vitest run --config vitest.gateway.config.ts --pool=forks",
-    "test:gateway:full-boot": "EASY_TEST_MINIMAL_GATEWAY=0 vitest run --config vitest.gateway.config.ts --pool=forks",
+    "test:gateway:full-boot": "PLAYER_ONE_TEST_MINIMAL_GATEWAY=0 vitest run --config vitest.gateway.config.ts --pool=forks",
     "test:gateway:watch-regression": "node scripts/check-gateway-watch-regression.mjs",
     "test:install:e2e": "bash scripts/test-install-sh-e2e-docker.sh",
-    "test:install:e2e:anthropic": "OPENCLAW_E2E_MODELS=anthropic bash scripts/test-install-sh-e2e-docker.sh",
-    "test:install:e2e:openai": "OPENCLAW_E2E_MODELS=openai bash scripts/test-install-sh-e2e-docker.sh",
+    "test:install:e2e:anthropic": "PLAYER_ONE_E2E_MODELS=anthropic bash scripts/test-install-sh-e2e-docker.sh",
+    "test:install:e2e:openai": "PLAYER_ONE_E2E_MODELS=openai bash scripts/test-install-sh-e2e-docker.sh",
     "test:install:smoke": "bash scripts/test-install-sh-docker.sh",
-    "test:live": "EASY_LIVE_TEST=1 vitest run --config vitest.live.config.ts",
-    "test:macmini": "OPENCLAW_TEST_PROFILE=macmini node scripts/test-parallel.mjs",
+    "test:live": "PLAYER_ONE_LIVE_TEST=1 vitest run --config vitest.live.config.ts",
+    "test:macmini": "PLAYER_ONE_TEST_PROFILE=macmini node scripts/test-parallel.mjs",
     "test:parallels:linux": "bash scripts/e2e/parallels-linux-smoke.sh",
     "test:parallels:macos": "bash scripts/e2e/parallels-macos-smoke.sh",
     "test:parallels:npm-update": "bash scripts/e2e/parallels-npm-update-smoke.sh",
@@ -788,8 +786,8 @@
     "test:perf:budget": "node scripts/test-perf-budget.mjs",
     "test:perf:find-thread-candidates": "node scripts/test-find-thread-candidates.mjs",
     "test:perf:hotspots": "node scripts/test-hotspots.mjs",
-    "test:perf:imports": "OPENCLAW_VITEST_IMPORT_DURATIONS=1 OPENCLAW_VITEST_PRINT_IMPORT_BREAKDOWN=1 pnpm test",
-    "test:perf:imports:changed": "OPENCLAW_VITEST_IMPORT_DURATIONS=1 OPENCLAW_VITEST_PRINT_IMPORT_BREAKDOWN=1 pnpm test -- --changed origin/main",
+    "test:perf:imports": "PLAYER_ONE_VITEST_IMPORT_DURATIONS=1 PLAYER_ONE_VITEST_PRINT_IMPORT_BREAKDOWN=1 pnpm test",
+    "test:perf:imports:changed": "PLAYER_ONE_VITEST_IMPORT_DURATIONS=1 PLAYER_ONE_VITEST_PRINT_IMPORT_BREAKDOWN=1 pnpm test -- --changed origin/main",
     "test:perf:profile:main": "node scripts/run-vitest-profile.mjs main",
     "test:perf:profile:runner": "node scripts/run-vitest-profile.mjs runner",
     "test:perf:update-memory-hotspots": "node scripts/test-update-memory-hotspots.mjs",
@@ -800,7 +798,7 @@
     "test:watch": "vitest",
     "tsgo": "node ./node_modules/@typescript/native/bin/tsc",
     "tui": "node scripts/run-node.mjs tui",
-    "tui:dev": "EASY_PROFILE=dev node scripts/run-node.mjs --dev tui",
+    "tui:dev": "PLAYER_ONE_PROFILE=dev node scripts/run-node.mjs --dev tui",
     "typecheck": "pnpm tsgo -p tsconfig.json",
     "ui-cards:skill:check": "node --import tsx scripts/generate-ui-cards-skill.ts --check",
     "ui-cards:skill:gen": "node --import tsx scripts/generate-ui-cards-skill.ts --write"

@@ -37,7 +37,7 @@ async function setTitle(params: Record<string, unknown>, state: "changed" | "unc
     context: { logGateway: { info, warn: vi.fn(), debug: vi.fn() } } as unknown as GatewayRequestContext,
     client: {
       connId: "conn-7",
-      connect: { client: { id: "easy-web", mode: "webchat" } },
+      connect: { client: { id: "player-one-web", mode: "webchat" } },
     } as unknown as GatewayClient,
     isWebchatConnect: () => true,
   });
@@ -56,7 +56,7 @@ describe("sessions.title.set user-write log (#754)", () => {
     expect(info).toHaveBeenCalledTimes(1);
     const line = String(info.mock.calls[0]?.[0]);
     expect(line).toContain(SESSION_KEY);
-    expect(line).toContain("easy-web");
+    expect(line).toContain("player-one-web");
     expect(line).toContain("conn-7");
     expect(line).not.toContain("Balcony garden guide");
   });

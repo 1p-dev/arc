@@ -457,7 +457,7 @@ function buildDashboardSessionKey(agentId: string): string {
   return `agent:${agentId}:dashboard:${randomUUID()}`;
 }
 
-function readTranscriptEasySessionVersion(transcriptPath: string | undefined): number | undefined {
+function readTranscriptPlayerOneSessionVersion(transcriptPath: string | undefined): number | undefined {
   if (!transcriptPath) {
     return undefined;
   }
@@ -472,7 +472,7 @@ function readTranscriptEasySessionVersion(transcriptPath: string | undefined): n
       return undefined;
     }
     const header = JSON.parse(line) as Record<string, unknown>;
-    const version = header.type === "session" ? header.easySessionVersion : undefined;
+    const version = header.type === "session" ? header.playerOneSessionVersion : undefined;
     return typeof version === "number" && Number.isSafeInteger(version) && version > 0 ? version : undefined;
   } catch {
     return undefined;
@@ -1395,7 +1395,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           agentId: targetAgentId,
           storePath: target.storePath,
           sessionFile: created.entry.sessionFile,
-          easySessionVersion: created.entry.easySessionVersion,
+          playerOneSessionVersion: created.entry.playerOneSessionVersion,
         }),
         { requireCatalogueRow },
       );
@@ -1830,7 +1830,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
     }
-    const targetEasySessionVersion = readTranscriptEasySessionVersion(targetTranscriptPath);
+    const targetPlayerOneSessionVersion = readTranscriptPlayerOneSessionVersion(targetTranscriptPath);
     let targetTranscriptBytes = Number.MAX_SAFE_INTEGER;
     if (targetTranscriptPath) {
       try {
@@ -1932,10 +1932,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           next.parentSessionKey = p.parentSessionKey.trim();
           delete next.spawnedBy;
         }
-        if (targetEasySessionVersion !== undefined) {
-          next.easySessionVersion = targetEasySessionVersion;
+        if (targetPlayerOneSessionVersion !== undefined) {
+          next.playerOneSessionVersion = targetPlayerOneSessionVersion;
         } else {
-          delete next.easySessionVersion;
+          delete next.playerOneSessionVersion;
         }
         // Drop the redundant sessionFile field -- the resolver will derive from
         // sessionId on the next read. This is the single most common drift
@@ -1972,7 +1972,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const conversationChanged = created || repointedConversationChanged;
     updateChat(childKey, {
       sessionId: newSessionId,
-      usageSchemaVersion: targetEasySessionVersion ?? 0,
+      usageSchemaVersion: targetPlayerOneSessionVersion ?? 0,
       ...(conversationChanged ? createChatUsageResetPatch() : {}),
       lastTurnPromptTokens: projectedTokens, // secret-scan-ok -- numeric token projection
       contextProjectionSource: null,
@@ -2113,7 +2113,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     );
   },
   // The scriptable fixture's own recording, read the way the model copy is read.
-  // `easy-test-harness` records every request it SERVES, so this pair answers
+  // `player-one-test-harness` records every request it SERVES, so this pair answers
   // "what did the model actually get" with no capture flag to switch on first --
   // and answers "the harness is not enabled here" as its own state, which is a
   // different fact from "this session made no requests".
@@ -2148,7 +2148,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "the easy-test-harness provider is not enabled in this runtime"),
+        errorShape(ErrorCodes.INVALID_REQUEST, "the player-one-test-harness provider is not enabled in this runtime"),
       );
       return;
     }

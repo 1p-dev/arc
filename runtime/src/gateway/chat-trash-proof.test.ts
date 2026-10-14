@@ -67,7 +67,7 @@ function writeRestartHeaderRaceTranscript(filePath: string, provenanceKind = "in
           timestamp: Date.parse(leadingTimestamp),
           idempotencyKey: restartId ? `${runId}:gateway-restart:${restartId}` : `${runId}:gateway-restart`,
           provenance: { kind: provenanceKind },
-          openclawSystem: {
+          playerOneSystem: {
             type: "gateway-restart",
             severity: "warn",
             rollupKey: "gateway-restart",
@@ -119,7 +119,7 @@ function capture(): ChatTrashProofSnapshotV1 {
 }
 
 function seedThreeGenerationLineage(): string[] {
-  const legacyDir = path.join(homeDir, ".openclaw", "sessions");
+  const legacyDir = path.join(homeDir, ".1p", "sessions");
   const paths = [
     path.join(sessionsDir, `${CURRENT_ID}.jsonl`),
     deletedArchivePath(legacyDir, CURRENT_ID),
@@ -142,13 +142,13 @@ beforeEach(() => {
   fs.mkdirSync(sessionsDir, { recursive: true });
   fs.mkdirSync(homeDir, { recursive: true });
   originalEnvironment = {
-    EASY_STATE_DIR: process.env.EASY_STATE_DIR,
-    EASY_HOME: process.env.EASY_HOME,
+    PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+    PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME,
     HOME: process.env.HOME,
     USERPROFILE: process.env.USERPROFILE,
   };
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_HOME = homeDir;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_HOME = homeDir;
   process.env.HOME = homeDir;
   process.env.USERPROFILE = homeDir;
 });

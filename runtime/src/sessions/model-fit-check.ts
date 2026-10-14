@@ -20,11 +20,11 @@ import { admissionTokens, resolveThreadSize, type ThreadSize } from "./thread-si
  * Equal-or-larger-window moves are allowed outright, with no cushion and no
  * physical-fit check: they make the session no worse than its current admitted
  * state, and growth on arrival is the destination model's compaction boundary
- * to handle. The original 15% refusal margin predated Easy-owned compaction and
+ * to handle. The original 15% refusal margin predated Player One-owned compaction and
  * is no longer needed to protect sessions from an unrecoverable overflow.
  *
  * Keep in sync with the UI mirror in
- * `agency-agent/ui/src/components/ModelPickerModal.tsx`
+ * `player-one/ui/src/components/ModelPickerModal.tsx`
  * (`MODEL_FIT_DOWNSIZE_MARGIN`).
  */
 export const MODEL_FIT_DOWNSIZE_MARGIN = 1.05;

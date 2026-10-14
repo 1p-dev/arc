@@ -1,5 +1,5 @@
-import { easyConfigHomePath } from "../canon/paths.js";
-import type { BrowserConfig, BrowserProfileConfig, EasyConfig } from "../config/config.js";
+import { playerOneConfigHomePath } from "../canon/paths.js";
+import type { BrowserConfig, BrowserProfileConfig, PlayerOneConfig } from "../config/config.js";
 import { resolveGatewayPort } from "../config/paths.js";
 import {
   deriveDefaultBrowserCdpPortRange,
@@ -11,12 +11,12 @@ import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { resolveUserPath } from "../utils.js";
 import type { BrowserWatchdogPolicy } from "./action-watchdog.js";
 import {
-  DEFAULT_EASY_BROWSER_COLOR,
-  DEFAULT_EASY_BROWSER_ENABLED,
+  DEFAULT_PLAYER_ONE_BROWSER_COLOR,
+  DEFAULT_PLAYER_ONE_BROWSER_ENABLED,
   DEFAULT_BROWSER_EVALUATE_ENABLED,
   DEFAULT_BROWSER_DEFAULT_PROFILE_NAME,
-  DEFAULT_EASY_BROWSER_PROFILE_NAME,
-  LEGACY_OPENCLAW_BROWSER_PROFILE_NAME,
+  DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME,
+  LEGACY_PLAYER_ONE_BROWSER_PROFILE_NAME,
 } from "./constants.js";
 import { CDP_PORT_RANGE_START } from "./profiles.js";
 import { cdpRelayProfiles } from "./relay-profiles.js";
@@ -78,11 +78,11 @@ export type ResolvedBrowserProfile = {
 function normalizeHexColor(raw: string | undefined) {
   const value = (raw ?? "").trim();
   if (!value) {
-    return DEFAULT_EASY_BROWSER_COLOR;
+    return DEFAULT_PLAYER_ONE_BROWSER_COLOR;
   }
   const normalized = value.startsWith("#") ? value : `#${value}`;
   if (!/^#[0-9a-fA-F]{6}$/.test(normalized)) {
-    return DEFAULT_EASY_BROWSER_COLOR;
+    return DEFAULT_PLAYER_ONE_BROWSER_COLOR;
   }
   return normalized.toUpperCase();
 }
@@ -205,9 +205,9 @@ function ensureDefaultProfile(
   legacyCdpUrl?: string,
 ): Record<string, BrowserProfileConfig> {
   const result = { ...profiles };
-  const legacyProfile = result[LEGACY_OPENCLAW_BROWSER_PROFILE_NAME];
-  if (!result[DEFAULT_EASY_BROWSER_PROFILE_NAME]) {
-    result[DEFAULT_EASY_BROWSER_PROFILE_NAME] = {
+  const legacyProfile = result[LEGACY_PLAYER_ONE_BROWSER_PROFILE_NAME];
+  if (!result[DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME]) {
+    result[DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME] = {
       ...(legacyProfile ?? {
         cdpPort: legacyCdpPort ?? derivedDefaultCdpPort ?? CDP_PORT_RANGE_START,
         color: defaultColor,
@@ -219,14 +219,14 @@ function ensureDefaultProfile(
       // still keeps its own directory, which is the point of the `??`:
       // authenticated sessions survive the rename.
       userDataDir:
-        legacyProfile?.userDataDir ?? easyConfigHomePath("browser", LEGACY_OPENCLAW_BROWSER_PROFILE_NAME, "user-data"),
+        legacyProfile?.userDataDir ?? playerOneConfigHomePath("browser", LEGACY_PLAYER_ONE_BROWSER_PROFILE_NAME, "user-data"),
       // Preserve the full cdpUrl for ws/wss endpoints so resolveProfile()
       // doesn't reconstruct from cdpProtocol/cdpHost/cdpPort (which drops
       // the WebSocket protocol and query params like API keys).
       ...(legacyCdpUrl ? { cdpUrl: legacyCdpUrl } : {}),
     };
   }
-  delete result[LEGACY_OPENCLAW_BROWSER_PROFILE_NAME];
+  delete result[LEGACY_PLAYER_ONE_BROWSER_PROFILE_NAME];
   return result;
 }
 
@@ -263,8 +263,8 @@ function ensureDefaultUserBrowserProfile(
   return result;
 }
 
-export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?: EasyConfig): ResolvedBrowserConfig {
-  const enabled = cfg?.enabled ?? DEFAULT_EASY_BROWSER_ENABLED;
+export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?: PlayerOneConfig): ResolvedBrowserConfig {
+  const enabled = cfg?.enabled ?? DEFAULT_PLAYER_ONE_BROWSER_ENABLED;
   const evaluateEnabled = cfg?.evaluateEnabled ?? DEFAULT_BROWSER_EVALUATE_ENABLED;
   const gatewayPort = resolveGatewayPort(rootConfig);
   const controlPort = deriveDefaultBrowserControlPort(gatewayPort ?? DEFAULT_BROWSER_CONTROL_PORT);
@@ -310,8 +310,8 @@ export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?
 
   const configuredDefaultProfile = cfg?.defaultProfile?.trim() || undefined;
   const defaultProfileFromConfig =
-    configuredDefaultProfile === LEGACY_OPENCLAW_BROWSER_PROFILE_NAME
-      ? DEFAULT_EASY_BROWSER_PROFILE_NAME
+    configuredDefaultProfile === LEGACY_PLAYER_ONE_BROWSER_PROFILE_NAME
+      ? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME
       : configuredDefaultProfile;
   // Use legacy cdpUrl port for backward compatibility when no profiles configured
   const legacyCdpPort = rawCdpUrl ? cdpInfo.port : undefined;
@@ -328,8 +328,8 @@ export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?
     defaultProfileFromConfig ??
     (profiles[DEFAULT_BROWSER_DEFAULT_PROFILE_NAME]
       ? DEFAULT_BROWSER_DEFAULT_PROFILE_NAME
-      : profiles[DEFAULT_EASY_BROWSER_PROFILE_NAME]
-        ? DEFAULT_EASY_BROWSER_PROFILE_NAME
+      : profiles[DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME]
+        ? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME
         : "user");
 
   const extraArgs = Array.isArray(cfg?.extraArgs)
@@ -369,8 +369,8 @@ export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?
  */
 export function resolveProfile(resolved: ResolvedBrowserConfig, profileName: string): ResolvedBrowserProfile | null {
   const resolvedProfileName =
-    !resolved.profiles[profileName] && profileName === LEGACY_OPENCLAW_BROWSER_PROFILE_NAME
-      ? DEFAULT_EASY_BROWSER_PROFILE_NAME
+    !resolved.profiles[profileName] && profileName === LEGACY_PLAYER_ONE_BROWSER_PROFILE_NAME
+      ? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME
       : profileName;
   const profile = resolved.profiles[resolvedProfileName];
   if (!profile) {

@@ -1,21 +1,21 @@
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import { formatNormalizedAllowFromEntries } from "easy/plugin-sdk/allow-from";
-import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
+import { formatNormalizedAllowFromEntries } from "player-one/plugin-sdk/allow-from";
+import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
 import {
   composeAccountWarningCollectors,
   composeWarningCollectors,
   createAllowlistProviderGroupPolicyWarningCollector,
   createAllowlistProviderOpenWarningCollector,
-} from "easy/plugin-sdk/channel-policy";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
+} from "player-one/plugin-sdk/channel-policy";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
 import {
   createChannelDirectoryAdapter,
   listResolvedDirectoryGroupEntriesFromMapKeys,
   listResolvedDirectoryUserEntriesFromAllowFrom,
-} from "easy/plugin-sdk/directory-runtime";
-import { buildPassiveProbedChannelStatusSummary } from "easy/plugin-sdk/extension-shared";
-import { createLazyRuntimeNamedExport } from "easy/plugin-sdk/lazy-runtime";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/directory-runtime";
+import { buildPassiveProbedChannelStatusSummary } from "player-one/plugin-sdk/extension-shared";
+import { createLazyRuntimeNamedExport } from "player-one/plugin-sdk/lazy-runtime";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
 import {
   buildChannelConfigSchema,
   DEFAULT_ACCOUNT_ID,
@@ -27,7 +27,7 @@ import {
   runPassiveAccountLifecycle,
   type ChannelMessageActionAdapter,
   type ChannelStatusIssue,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "../runtime-api.js";
 import { GoogleChatConfigSchema } from "../runtime-api.js";
 import {
@@ -111,7 +111,7 @@ const collectGoogleChatGroupPolicyWarnings = createAllowlistProviderOpenWarningC
 const collectGoogleChatSecurityWarnings = composeAccountWarningCollectors<
   ResolvedGoogleChatAccount,
   {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     account: ResolvedGoogleChatAccount;
   }
 >(

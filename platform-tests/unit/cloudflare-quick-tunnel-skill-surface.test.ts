@@ -28,7 +28,7 @@ describe("cloudflare-quick-tunnel skill surface", () => {
   });
 
   it("is reachable from every router whose question it answers", () => {
-    for (const router of ["hosting-router", "rider-router", "models-providers"]) {
+    for (const router of ["hosting-router", "sidekick-router", "models-providers"]) {
       expect(read(router)).toContain("`cloudflare-quick-tunnel`");
     }
   });
@@ -38,7 +38,7 @@ describe("cloudflare-quick-tunnel skill surface", () => {
       "hosting-router",
       "background-services",
       "toolbox",
-      "rider-router",
+      "sidekick-router",
       "models-providers",
       "ssh-into-windows",
     ];

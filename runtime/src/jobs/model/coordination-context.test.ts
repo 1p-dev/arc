@@ -20,7 +20,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import type { Job, Task, WorkspaceRef } from "../../orchestration/types.js";
 import {
   backfillRunSessionKeys,

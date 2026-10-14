@@ -156,7 +156,7 @@ export function normalizeToolParams(params: unknown): Record<string, unknown> | 
   // pi-coding-agent 0.82 made edits[] the canonical edit shape while retaining
   // legacy top-level oldText/newText support in prepareArguments. AgentTool.execute
   // does not run prepareArguments itself, so canonicalize both forms here before
-  // Easy's required-parameter guard or the underlying handler sees the call.
+  // Player One's required-parameter guard or the underlying handler sees the call.
   if ("edits" in normalized) {
     normalized.edits = normalizeEditArray(normalized.edits);
   }

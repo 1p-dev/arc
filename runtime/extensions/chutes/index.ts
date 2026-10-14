@@ -1,12 +1,12 @@
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import {
   createProviderApiKeyAuthMethod,
   resolveOAuthApiKeyMarker,
   type ProviderAuthContext,
   type ProviderAuthResult,
-} from "easy/plugin-sdk/provider-auth";
-import { buildOauthProviderAuthResult } from "easy/plugin-sdk/provider-auth";
-import { loginChutes } from "easy/plugin-sdk/provider-auth-login";
+} from "player-one/plugin-sdk/provider-auth";
+import { buildOauthProviderAuthResult } from "player-one/plugin-sdk/provider-auth";
+import { loginChutes } from "player-one/plugin-sdk/provider-auth-login";
 import { applyChutesApiKeyConfig, applyChutesProviderConfig, chutesDefaultModelRef } from "./onboard.js";
 import { buildChutesProvider } from "./provider-catalog.js";
 

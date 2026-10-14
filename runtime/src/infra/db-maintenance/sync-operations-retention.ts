@@ -1,4 +1,4 @@
-import { getOrchestrationDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 
 /**
  * Retention for `sync_operations`: a disposable operational log.
@@ -66,7 +66,7 @@ function resolveCap(override?: number): number {
   if (typeof override === "number" && Number.isFinite(override) && override > 0) {
     return Math.floor(override);
   }
-  const raw = process.env.EASY_SYNC_OPERATION_CAP;
+  const raw = process.env.PLAYER_ONE_SYNC_OPERATION_CAP;
   const parsed = raw ? Number(raw) : NaN;
   if (Number.isFinite(parsed) && parsed > 0) {
     return Math.floor(parsed);

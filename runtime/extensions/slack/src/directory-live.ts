@@ -1,4 +1,4 @@
-import type { ChannelDirectoryEntry, DirectoryConfigParams } from "easy/plugin-sdk/directory-runtime";
+import type { ChannelDirectoryEntry, DirectoryConfigParams } from "player-one/plugin-sdk/directory-runtime";
 import { resolveSlackAccount } from "./accounts.js";
 import { createSlackWebClient } from "./client.js";
 

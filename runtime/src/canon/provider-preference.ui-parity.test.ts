@@ -24,7 +24,7 @@ let ui: UiModule;
 
 const ORDERS: string[][] = [
   [],
-  ["openai-codex", "anthropic", "xai", "cloud-ollama", "google", "zai", "easy-dev-fake", "moonshot"],
+  ["openai-codex", "anthropic", "xai", "cloud-ollama", "google", "zai", "player-one-dev-fake", "moonshot"],
   ["openai", "openai-codex"],
   [" OpenAI-Codex ", "XAI"],
   ["anthropic"],

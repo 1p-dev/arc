@@ -15,7 +15,7 @@
  *
  * Subjects: `runtime/src/flowdown/builds/revision.ts` and
  * `runtime/src/flowdown/builds/registry.ts`; plugin modules reach both
- * through the `easy/plugin-sdk/easy-flowdown` seam.
+ * through the `player-one/plugin-sdk/player-one-flowdown` seam.
  */
 
 import { createHash } from "node:crypto";
@@ -25,7 +25,7 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import type { Job } from "../../runtime/src/orchestration/types.js";
 import {
   computeFlowSourceHash,

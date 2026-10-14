@@ -5,7 +5,7 @@ import type {
   ChannelOutboundAdapter,
   ChannelPlugin,
 } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createChannelTestPluginBase, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import { runMessageAction } from "./message-action-runner.js";
@@ -17,7 +17,7 @@ const slackConfig = {
       appToken: "xapp-test",
     },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 const whatsappConfig = {
   channels: {
@@ -25,10 +25,10 @@ const whatsappConfig = {
       allowFrom: ["*"],
     },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 const runDryAction = (params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   action: "send" | "thread-reply" | "broadcast";
   actionParams: Record<string, unknown>;
   toolContext?: Record<string, unknown>;
@@ -46,7 +46,7 @@ const runDryAction = (params: {
   });
 
 const runDrySend = (params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   actionParams: Record<string, unknown>;
   toolContext?: Record<string, unknown>;
   abortSignal?: AbortSignal;
@@ -84,7 +84,7 @@ function normalizeSlackTarget(raw: string): string {
 
 function createConfiguredTestPlugin(params: {
   id: "slack" | "telegram" | "whatsapp";
-  isConfigured: (cfg: EasyConfig) => boolean;
+  isConfigured: (cfg: PlayerOneConfig) => boolean;
   normalizeTarget: (raw: string) => string | undefined;
   resolveTarget: (input: string) => ResolvedTestTarget | null;
 }): ChannelPlugin {
@@ -303,7 +303,7 @@ describe("runMessageAction context isolation", () => {
             botToken: "telegram-test",
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       actionParams: {
         channel: "telegram",
         target: "123456",
@@ -494,7 +494,7 @@ describe("runMessageAction context isolation", () => {
             token: "tg-test",
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       action: "send" as const,
       actionParams: {
         message: "hi",
@@ -564,7 +564,7 @@ describe("runMessageAction context isolation", () => {
             },
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       actionParams: {
         channel: "slack",
         target: "channel:C99999999",

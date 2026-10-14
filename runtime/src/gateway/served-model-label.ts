@@ -16,7 +16,7 @@ import { resolveAgentIdFromModel } from "./http-utils.js";
  *
  * **Vocabulary.** `agentMeta` carries `provider` and `model` separately and
  * `model` is the BARE id (`echo-16k`), while a caller that names a model on
- * these surfaces writes it provider-qualified (`easy-dev-fake/echo-16k`).
+ * these surfaces writes it provider-qualified (`player-one-dev-fake/echo-16k`).
  * Returning the bare id would change what the field means AND break
  * round-trip: a bare id has no `/`, so the next request is no longer
  * classified as a provider-qualified override and takes a different branch
@@ -119,7 +119,7 @@ export function resolveServedModelLabel(params: {
  * True for anything that is not an agent alias: `provider/model`, a bare
  * id with no provider, or a string routing cannot place at all. False only for
  * `agent:<id>` and its `easy:<id>` / `easy/<id>` / `openclaw:<id>` /
- * `openclaw/<id>` spellings, which
+ * `player-one/<id>` spellings, which
  * select an agent and never claimed to be a model. Proxy mode is handled by
  * its own flag at the call sites, since `proxy` is a mode rather than a name.
  */

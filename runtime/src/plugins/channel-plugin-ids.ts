@@ -1,5 +1,5 @@
 import { listPotentialConfiguredChannelIds } from "../channels/config-presence.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   channelIdLiftingPluginGate,
   normalizePluginsConfig,
@@ -14,7 +14,7 @@ import { loadPluginManifestRegistry } from "./manifest-registry.js";
 export type ChannelPluginGate = { code: PluginGateCode; enablePatch?: Record<string, unknown> };
 
 export function resolveChannelPluginIds(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
 }): string[] {
@@ -28,7 +28,7 @@ export function resolveChannelPluginIds(params: {
 }
 
 export function resolveConfiguredChannelPluginIds(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
 }): string[] {
@@ -42,7 +42,7 @@ export function resolveConfiguredChannelPluginIds(params: {
 }
 
 export function resolveConfiguredDeferredChannelPluginIds(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
 }): string[] {
@@ -66,7 +66,7 @@ export function resolveConfiguredDeferredChannelPluginIds(params: {
 }
 
 export function resolveGatewayStartupPluginIds(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
 }): string[] {
@@ -98,7 +98,7 @@ export function resolveGatewayStartupPluginIds(params: {
         // Built-in channels already have a static setup catalogue and stay lazy
         // until configured. Enabled external channels must register, however, so
         // their setup metadata appears before the first account exists; so does
-        // a bundled channel whose manifest opts in (`openclaw.startup
+        // a bundled channel whose manifest opts in (`player-one.startup
         // .registerChannelBeforeConfigured`), because its channel id is not a
         // built-in one and it has no static catalogue entry to fall back on.
         return plugin.origin !== "bundled" || plugin.startupRegisterChannelBeforeConfigured === true;
@@ -127,7 +127,7 @@ export function resolveGatewayStartupPluginIds(params: {
  * The code is the config-origin copy's when there is one, as that copy wins.
  */
 export function resolveChannelPluginGates(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
 }): Map<string, ChannelPluginGate> {

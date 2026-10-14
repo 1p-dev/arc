@@ -93,7 +93,7 @@ type ProviderInfo = {
   disabled?: { until: number | null; setAt: number; note?: string };
   /** Canonical provider id for env rows (e.g. GEMINI_API_KEY -> "google"). */
   canonicalProvider?: string;
-  /** env rows: "config" = openclaw.json env.vars (config-removable); "process" =
+  /** env rows: "config" = 1p.json env.vars (config-removable); "process" =
    *  baked container/systemd env (migratable to the store, not config-removable). */
   envSource?: "config" | "process";
   /** env rows: true when this legacy env credential can be migrated to the store. */
@@ -131,7 +131,7 @@ function parseLastSignIn(value: unknown): LastSignIn | undefined {
   return { at: v.at, status: v.status, summary: v.summary };
 }
 
-const DISMISSED_SIGN_INS_KEY = "easy.providers.dismissedSignIns";
+const DISMISSED_SIGN_INS_KEY = "player-one.providers.dismissedSignIns";
 
 function readDismissedSignIns(): Record<string, string> {
   try {
@@ -616,7 +616,7 @@ export function ProvidersSection({
 
       // Detect custom models.providers entries not in onboard.status.
       // WORKAROUND: runtime doesn't report env-var-only provider plugins
-      // in onboard.status. Remove when Easy fixes this upstream.
+      // in onboard.status. Remove when Player One fixes this upstream.
       if (configRes.ok) {
         const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }).config;
         const customProviders = cfg?.models?.providers ?? {};
@@ -806,7 +806,7 @@ export function ProvidersSection({
   // MIGRATE a legacy env-var credential onto the secure store (auth-profiles +
   // providers.db) via the plugin's providers.migrateFromEnv RPC. Hot, no restart:
   // the runtime stores the key (reused providers.connect path) and clears the
-  // openclaw.json env.vars entry under the config lock.
+  // 1p.json env.vars entry under the config lock.
   const handleMigrate = useCallback(
     (p: ProviderInfo) => {
       const target = p.canonicalProvider ?? p.provider;
@@ -1089,7 +1089,7 @@ export function ProvidersSection({
     // The provider (or the runtime) refused the refresh: say why on the card,
     // where it stays until dismissed, and open this account's sign-in with the
     // same reason above it.
-    const reason = res.error?.message ?? "Easy gave no reason";
+    const reason = res.error?.message ?? "Player One gave no reason";
     setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: `Refresh failed: ${reason}`, ok: false } }));
     openModal(setupIdForProvider(p), p.id, `Refreshing this account failed: ${reason}. Sign in again to reconnect it.`);
   }, [gw, openModal, loadProviders]);

@@ -1,1 +1,1 @@
-export * from "easy/plugin-sdk/thread-ownership";
+export * from "player-one/plugin-sdk/thread-ownership";

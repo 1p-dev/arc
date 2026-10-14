@@ -2,7 +2,7 @@
 name: recruiting-screening
 parent: recruiting-core
 description: "Build the highest-validity screen: the post-Sackett predictor ranking, what actually drives interview validity, and how to catch faked/AI-assisted answers."
-metadata: {"easy": {"emoji": "🔍", "always": false}}
+metadata: {"player-one": {"emoji": "🔍", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -9,8 +9,8 @@ import {
   splitSetupEntries,
   type ChannelSetupAdapter,
   type ChannelSetupWizard,
-  type EasyConfig,
-} from "easy/plugin-sdk/setup";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/setup";
 import { listAccountIds, resolveAccount } from "./accounts.js";
 import type { SynologyChatAccountRaw, SynologyChatChannelConfig } from "./types.js";
 
@@ -34,11 +34,11 @@ const SYNOLOGY_ALLOW_FROM_HELP_LINES = [
   `Docs: ${formatDocsLink("/channels/synology-chat", "channels/synology-chat")}`,
 ];
 
-function getChannelConfig(cfg: EasyConfig): SynologyChatChannelConfig {
+function getChannelConfig(cfg: PlayerOneConfig): SynologyChatChannelConfig {
   return (cfg.channels?.[channel] as SynologyChatChannelConfig | undefined) ?? {};
 }
 
-function getRawAccountConfig(cfg: EasyConfig, accountId: string): SynologyChatAccountRaw {
+function getRawAccountConfig(cfg: PlayerOneConfig, accountId: string): SynologyChatAccountRaw {
   const channelConfig = getChannelConfig(cfg);
   if (accountId === DEFAULT_ACCOUNT_ID) {
     return channelConfig;
@@ -47,12 +47,12 @@ function getRawAccountConfig(cfg: EasyConfig, accountId: string): SynologyChatAc
 }
 
 function patchSynologyChatAccountConfig(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   patch: Record<string, unknown>;
   clearFields?: string[];
   enabled?: boolean;
-}): EasyConfig {
+}): PlayerOneConfig {
   const channelConfig = getChannelConfig(params.cfg);
   if (params.accountId === DEFAULT_ACCOUNT_ID) {
     const nextChannelConfig = { ...channelConfig } as Record<string, unknown>;
@@ -96,7 +96,7 @@ function patchSynologyChatAccountConfig(params: {
   };
 }
 
-function isSynologyChatConfigured(cfg: EasyConfig, accountId: string): boolean {
+function isSynologyChatConfigured(cfg: PlayerOneConfig, accountId: string): boolean {
   const account = resolveAccount(cfg, accountId);
   return Boolean(account.token.trim() && account.incomingUrl.trim());
 }
@@ -126,7 +126,7 @@ function parseSynologyUserId(value: string): string | null {
   return /^\d+$/.test(cleaned) ? cleaned : null;
 }
 
-function resolveExistingAllowedUserIds(cfg: EasyConfig, accountId: string): string[] {
+function resolveExistingAllowedUserIds(cfg: PlayerOneConfig, accountId: string): string[] {
   const raw = getRawAccountConfig(cfg, accountId).allowedUserIds;
   if (Array.isArray(raw)) {
     return raw.map((value) => String(value).trim()).filter(Boolean);
@@ -237,7 +237,7 @@ export const synologyChatSetupWizard: ChannelSetupWizard = {
       helpTitle: "Synology Chat incoming webhook",
       helpLines: [
         "Use the incoming webhook URL from Synology Chat integrations.",
-        "This is the URL OpenClaw uses to send replies back to Chat.",
+        "This is the URL Player One uses to send replies back to Chat.",
       ],
       currentValue: ({ cfg, accountId }) => getRawAccountConfig(cfg, accountId).incomingUrl?.trim(),
       keepPrompt: (value) => `Incoming webhook URL set (${value}). Keep it?`,

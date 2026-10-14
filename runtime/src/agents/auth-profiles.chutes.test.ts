@@ -27,14 +27,14 @@ describe("auth-profiles (chutes)", () => {
   });
 
   it("refreshes expired Chutes OAuth credentials", async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-chutes-"));
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-chutes-"));
     const agentDir = path.join(tempDir, "agents", "main", "agent");
     await withEnvAsync(
       {
-        EASY_STATE_DIR: tempDir,
-        EASY_AGENT_DIR: agentDir,
+        PLAYER_ONE_STATE_DIR: tempDir,
+        PLAYER_ONE_AGENT_DIR: agentDir,
         PI_CODING_AGENT_DIR: agentDir,
-        EASY_AUTH_SINGLE_STORE: "0",
+        PLAYER_ONE_AUTH_SINGLE_STORE: "0",
         CHUTES_CLIENT_ID: undefined,
       },
       async () => {
@@ -101,14 +101,14 @@ describe("auth-profiles (chutes)", () => {
   });
 
   it("never reuses a Chutes refresh token after a malformed 2xx response", async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-chutes-consumed-"));
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-chutes-consumed-"));
     const agentDir = path.join(tempDir, "agents", "main", "agent");
     await withEnvAsync(
       {
-        EASY_STATE_DIR: tempDir,
-        EASY_AGENT_DIR: agentDir,
+        PLAYER_ONE_STATE_DIR: tempDir,
+        PLAYER_ONE_AGENT_DIR: agentDir,
         PI_CODING_AGENT_DIR: agentDir,
-        EASY_AUTH_SINGLE_STORE: "0",
+        PLAYER_ONE_AUTH_SINGLE_STORE: "0",
         CHUTES_CLIENT_ID: undefined,
       },
       async () => {

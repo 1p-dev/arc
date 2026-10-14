@@ -13,12 +13,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveEasyConfigHome } from "../canon/paths.js";
+import { resolvePlayerOneConfigHome } from "../canon/paths.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../easy-db/orchestration-store.js";
+} from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { VERSION } from "../version.js";
 import { runAppliedStagingSweep } from "./applied-staging-sweep.js";
@@ -136,7 +136,7 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
     const bundle: InstanceBundle = {
       bundleVersion: 1,
       sourceRuntimeVersion: VERSION,
-      sourceRoots: { state: "/data/state", home: "/home/node/.openclaw", cfg: "state" },
+      sourceRoots: { state: "/data/state", home: "/home/node/.1p", cfg: "state" },
       includesSecrets: false,
       configKeys: Object.keys(configObject),
       files: [
@@ -168,7 +168,7 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
       vault: null,
       omitted: {
         vaultItems: [{ id: "v1", title: "Stripe key", kind: "api-key" }],
-        secretStores: ["table:easy.db:api_keys"],
+        secretStores: ["table:1p.db:api_keys"],
       },
       unclassified: [],
       sourceA2aOrigin: null,
@@ -258,7 +258,7 @@ const everything: ImportResolutionV7 = {
 };
 
 function stateDir(): string {
-  return process.env.EASY_STATE_DIR!;
+  return process.env.PLAYER_ONE_STATE_DIR!;
 }
 
 async function previewed(options: ArchiveOptions & { inUse?: boolean } = {}): Promise<string> {
@@ -272,11 +272,11 @@ async function previewed(options: ArchiveOptions & { inUse?: boolean } = {}): Pr
 
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), "backup-bg-"));
-  savedEnv = { EASY_STATE_DIR: process.env.EASY_STATE_DIR, EASY_HOME: process.env.EASY_HOME };
-  process.env.EASY_STATE_DIR = join(tmp, "state");
-  process.env.EASY_HOME = join(tmp, "home");
-  mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
-  mkdirSync(resolveEasyConfigHome(), { recursive: true });
+  savedEnv = { PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR, PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME };
+  process.env.PLAYER_ONE_STATE_DIR = join(tmp, "state");
+  process.env.PLAYER_ONE_HOME = join(tmp, "home");
+  mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
+  mkdirSync(resolvePlayerOneConfigHome(), { recursive: true });
   setOrchestrationDbPathForTests(join(tmp, "data", "orchestration.db"));
   jobs = new Map();
   configureScheduledTaskAdapter({
@@ -589,10 +589,10 @@ describe("what a full restore may write", () => {
     const id = await previewed({
       editBundle: (bundle) => {
         bundle.rows.push({
-          censusKey: "table:easy.db:easy_meta",
-          database: "easy.db",
-          table: "easy_meta",
-          archivePath: "instance/rows/easy.db/easy_meta.jsonl",
+          censusKey: "table:1p.db:player_one_meta",
+          database: "1p.db",
+          table: "player_one_meta",
+          archivePath: "instance/rows/1p.db/player_one_meta.jsonl",
           columns: [],
           rowCount: 0,
           sha256: "",
@@ -611,7 +611,7 @@ describe("what a full restore may write", () => {
       },
     });
     const detail = JSON.stringify((await buildImportStatusResponse(getImport(id)!)).preview!.blockers[0].detail);
-    expect(detail).toContain("easy.db:easy_meta");
+    expect(detail).toContain("1p.db:player_one_meta");
     expect(detail).toContain("state:vault.db");
   });
 

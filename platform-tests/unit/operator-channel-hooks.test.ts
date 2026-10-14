@@ -36,7 +36,7 @@ const mocks = vi.hoisted(() => ({
 // The doubles name the modules the code under test actually imports. The
 // eleven handlers are runtime modules now and reach the store, the project
 // lookup, the outbound send and the conversation locks DIRECTLY; a `vi.mock`
-// of `easy/plugin-sdk/easy-operator-channel` would be inert against them and
+// of `player-one/plugin-sdk/player-one-operator-channel` would be inert against them and
 // the real store would read this machine's operator.json. Mocking the runtime
 // modules covers the plugin registrar too, because the seam re-exports them.
 vi.mock("../../runtime/src/flowdown/runtime/provider-events.js", () => ({
@@ -67,7 +67,7 @@ vi.mock("../../runtime/src/channels/flow-conversation-locks.js", async (importOr
   isConversationLocked: mocks.isConversationLocked,
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   askOperator,
   cancelOperatorRequest,
@@ -1829,7 +1829,7 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     });
     const noticeMessageId = lastMessageId;
     // The window has passed and the sweep has run.
-    const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     getOrchestrationDb()
       .prepare("UPDATE operator_request_deliveries SET expiresAt = ?")
       .run(new Date(Date.now() - 1_000).toISOString());

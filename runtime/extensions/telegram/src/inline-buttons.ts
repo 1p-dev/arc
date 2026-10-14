@@ -1,5 +1,5 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { TelegramInlineButtonsScope } from "easy/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { TelegramInlineButtonsScope } from "player-one/plugin-sdk/config-runtime";
 import { listTelegramAccountIds, resolveTelegramAccount } from "./accounts.js";
 
 const DEFAULT_INLINE_BUTTONS_SCOPE: TelegramInlineButtonsScope = "allowlist";
@@ -31,14 +31,14 @@ function resolveInlineButtonsScopeFromCapabilities(capabilities: unknown): Teleg
 }
 
 export function resolveTelegramInlineButtonsScope(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }): TelegramInlineButtonsScope {
   const account = resolveTelegramAccount({ cfg: params.cfg, accountId: params.accountId });
   return resolveInlineButtonsScopeFromCapabilities(account.config.capabilities);
 }
 
-export function isTelegramInlineButtonsEnabled(params: { cfg: EasyConfig; accountId?: string | null }): boolean {
+export function isTelegramInlineButtonsEnabled(params: { cfg: PlayerOneConfig; accountId?: string | null }): boolean {
   if (params.accountId) {
     return resolveTelegramInlineButtonsScope(params) !== "off";
   }

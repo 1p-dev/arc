@@ -23,12 +23,12 @@ import { resetDynamicToolSecretStoreForTests } from "./secret-store.js";
  */
 
 type SecretStoreState = { legacyMigration: Promise<void> | null };
-const STATE_KEY = Symbol.for("easy.dynamic-tools.secret-store.state");
+const STATE_KEY = Symbol.for("player-one.dynamic-tools.secret-store.state");
 const slot = (): SecretStoreState | undefined =>
   (globalThis as Record<symbol, unknown>)[STATE_KEY] as SecretStoreState | undefined;
 
 let dir: string;
-const savedStateDir = process.env.EASY_STATE_DIR;
+const savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
 
 describe("dynamic-tool secret store across plugin loader module graphs", () => {
   let pluginGraph: typeof import("../../../agents/tools/dynamic/secret-store.js");
@@ -42,10 +42,10 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
       JSON.stringify({ version: 1, profile: "vault-native", source: "managed-first-boot" }),
       { mode: 0o600 },
     );
-    process.env.EASY_STATE_DIR = dir;
+    process.env.PLAYER_ONE_STATE_DIR = dir;
 
     const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));
-    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
@@ -68,9 +68,9 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
 
   afterAll(() => {
     if (savedStateDir === undefined) {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
-      process.env.EASY_STATE_DIR = savedStateDir;
+      process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
     }
     resetDynamicToolSecretStoreForTests();
     fs.rmSync(dir, { recursive: true, force: true });

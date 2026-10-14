@@ -1,10 +1,10 @@
 // The auth single-store auto-detects ON from the dev box's real
-// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
 // reads and writes the canonical HOME store: seeded profiles never resolve and
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import fs from "node:fs";
 import os from "node:os";
@@ -33,8 +33,8 @@ const PROFILES = {
 } as const;
 
 function makeAgentDir(label: string): string {
-  const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), `easy-cli-sync-${label}-`));
-  process.env.EASY_AGENT_DIR = agentDir;
+  const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), `player-one-cli-sync-${label}-`));
+  process.env.PLAYER_ONE_AGENT_DIR = agentDir;
   process.env.PI_CODING_AGENT_DIR = agentDir;
   return agentDir;
 }
@@ -81,7 +81,7 @@ afterEach(() => {
   clearRuntimeAuthProfileStoreSnapshots();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
-  delete process.env.EASY_AGENT_DIR;
+  delete process.env.PLAYER_ONE_AGENT_DIR;
   delete process.env.PI_CODING_AGENT_DIR;
 });
 
@@ -95,12 +95,12 @@ afterEach(() => {
  * the CLI readers are TTL-cached -- so an info line per run is a line per
  * dispatch that says nothing happened.
  */
-describe("external-cli-sync stage timing (EASY_DEBUG_INGRESS_TIMING=1)", () => {
+describe("external-cli-sync stage timing (PLAYER_ONE_DEBUG_INGRESS_TIMING=1)", () => {
   it("says nothing at info when the stage changed nothing and took no time", () => {
     const agentDir = makeAgentDir("quiet");
     try {
       writeDiskStore(agentDir);
-      vi.stubEnv("EASY_DEBUG_INGRESS_TIMING", "1");
+      vi.stubEnv("PLAYER_ONE_DEBUG_INGRESS_TIMING", "1");
       const lines = captureConsole("info");
 
       ensureAuthProfileStore(agentDir);
@@ -118,7 +118,7 @@ describe("external-cli-sync stage timing (EASY_DEBUG_INGRESS_TIMING=1)", () => {
     const agentDir = makeAgentDir("debug");
     try {
       writeDiskStore(agentDir);
-      vi.stubEnv("EASY_DEBUG_INGRESS_TIMING", "1");
+      vi.stubEnv("PLAYER_ONE_DEBUG_INGRESS_TIMING", "1");
       const lines = captureConsole("debug");
 
       ensureAuthProfileStore(agentDir);
@@ -138,7 +138,7 @@ describe("external-cli-sync stage timing (EASY_DEBUG_INGRESS_TIMING=1)", () => {
     try {
       writeDiskStore(agentDir);
       mocks.syncExternalCliCredentials.mockImplementation(() => true);
-      vi.stubEnv("EASY_DEBUG_INGRESS_TIMING", "1");
+      vi.stubEnv("PLAYER_ONE_DEBUG_INGRESS_TIMING", "1");
       const lines = captureConsole("info");
 
       ensureAuthProfileStore(agentDir);
@@ -165,7 +165,7 @@ describe("external-cli-sync stage timing (EASY_DEBUG_INGRESS_TIMING=1)", () => {
         }
         return false;
       });
-      vi.stubEnv("EASY_DEBUG_INGRESS_TIMING", "1");
+      vi.stubEnv("PLAYER_ONE_DEBUG_INGRESS_TIMING", "1");
       const lines = captureConsole("info");
 
       ensureAuthProfileStore(agentDir);
@@ -185,7 +185,7 @@ describe("external-cli-sync stage timing (EASY_DEBUG_INGRESS_TIMING=1)", () => {
     try {
       writeDiskStore(agentDir);
       mocks.syncExternalCliCredentials.mockImplementation(() => true);
-      vi.stubEnv("EASY_DEBUG_INGRESS_TIMING", "0");
+      vi.stubEnv("PLAYER_ONE_DEBUG_INGRESS_TIMING", "0");
       const lines = captureConsole("debug");
 
       ensureAuthProfileStore(agentDir);

@@ -3,8 +3,8 @@ import {
   isSenderIdAllowed,
   mergeDmAllowFromSources,
   type AllowlistMatch,
-} from "easy/plugin-sdk/allow-from";
-import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/allow-from";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
 
 export type NormalizedAllowFrom = {
   entries: string[];

@@ -4,21 +4,21 @@ import {
   createTestWizardPrompter,
   runSetupWizardConfigure,
 } from "../../../test/helpers/extensions/setup-wizard.js";
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import "./zalo-js.test-mocks.js";
 import { zalouserPlugin } from "./channel.js";
 
 const zalouserConfigure = createPluginSetupWizardConfigure(zalouserPlugin);
 
 async function runSetup(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   prompter: ReturnType<typeof createTestWizardPrompter>;
   options?: Record<string, unknown>;
   forceAllowFrom?: boolean;
 }) {
   return await runSetupWizardConfigure({
     configure: zalouserConfigure,
-    cfg: params.cfg as EasyConfig | undefined,
+    cfg: params.cfg as PlayerOneConfig | undefined,
     prompter: params.prompter,
     options: params.options,
     forceAllowFrom: params.forceAllowFrom,
@@ -225,7 +225,7 @@ describe("zalouser setup wizard", () => {
         plugins: {
           allow: ["telegram"],
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       prompter,
     });
 

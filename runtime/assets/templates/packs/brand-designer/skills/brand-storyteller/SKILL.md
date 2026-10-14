@@ -2,7 +2,7 @@
 name: brand-storyteller
 parent: brand-core
 description: "Turn the positioning into a visual narrative and art direction that survive contact with every touchpoint — measured by recognition from a fragment, not by following the guidelines."
-metadata: {"easy": {"emoji": "🎬", "always": false}}
+metadata: {"player-one": {"emoji": "🎬", "always": false}}
 disable-model-invocation: true
 ---
 

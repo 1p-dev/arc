@@ -1,7 +1,7 @@
 /**
  * The read route, served by the REAL avatar handler
- * (`gateway/easy-http/routes.ts`, `createAgentAvatarHttpHandler`) on a real
- * HTTP server, reading the folder the store writes (`EASY_STATE_DIR`'s
+ * (`gateway/player-one-http/routes.ts`, `createAgentAvatarHttpHandler`) on a real
+ * HTTP server, reading the folder the store writes (`PLAYER_ONE_STATE_DIR`'s
  * runtime cache). It serves a kept picture as the type its bytes were sniffed
  * as, and nothing else: not the folder's secret, not a half-written file, not
  * a link out of the folder, not a path that steps anywhere.
@@ -12,7 +12,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAgentAvatarHttpHandler } from "../gateway/easy-http/routes.js";
+import { createAgentAvatarHttpHandler } from "../gateway/player-one-http/routes.js";
 import { resolveWebPicturesDir, WEB_PICTURE_URL_PREFIX } from "./files.js";
 import { parseWebPicturePath } from "./route.js";
 import { jpeg, png } from "./web-pictures.test-helpers.js";
@@ -59,7 +59,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   // Per test: the runner restores stubbed variables after each one.
-  vi.stubEnv("EASY_STATE_DIR", stateDir);
+  vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${KEY}.jpg`), PHOTO, { mode: 0o600 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   buildPluginStatusReport,
   loadConfig,
@@ -29,12 +29,12 @@ describe("plugins cli uninstall", () => {
         installs: {
           alpha: {
             source: "path",
-            sourcePath: "/tmp/openclaw-state/extensions/alpha",
-            installPath: "/tmp/openclaw-state/extensions/alpha",
+            sourcePath: "/tmp/player-one-state/extensions/alpha",
+            installPath: "/tmp/player-one-state/extensions/alpha",
           },
         },
       },
-    } as EasyConfig);
+    } as PlayerOneConfig);
     buildPluginStatusReport.mockReturnValue({
       plugins: [{ id: "alpha", name: "alpha" }],
       diagnostics: [],
@@ -56,18 +56,18 @@ describe("plugins cli uninstall", () => {
         installs: {
           alpha: {
             source: "path",
-            sourcePath: "/tmp/openclaw-state/extensions/alpha",
-            installPath: "/tmp/openclaw-state/extensions/alpha",
+            sourcePath: "/tmp/player-one-state/extensions/alpha",
+            installPath: "/tmp/player-one-state/extensions/alpha",
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const nextConfig = {
       plugins: {
         entries: {},
         installs: {},
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     loadConfig.mockReturnValue(baseConfig);
     buildPluginStatusReport.mockReturnValue({
@@ -106,7 +106,7 @@ describe("plugins cli uninstall", () => {
         entries: {},
         installs: {},
       },
-    } as EasyConfig);
+    } as PlayerOneConfig);
     buildPluginStatusReport.mockReturnValue({
       plugins: [{ id: "alpha", name: "alpha" }],
       diagnostics: [],
@@ -132,7 +132,7 @@ describe("plugins cli uninstall", () => {
           },
         },
       },
-    } as EasyConfig);
+    } as PlayerOneConfig);
     buildPluginStatusReport.mockReturnValue({
       plugins: [{ id: "linkmind-context", name: "linkmind-context" }],
       diagnostics: [],
@@ -163,7 +163,7 @@ describe("plugins cli uninstall", () => {
           },
         },
       },
-    } as EasyConfig);
+    } as PlayerOneConfig);
     buildPluginStatusReport.mockReturnValue({
       plugins: [{ id: "linkmind-context", name: "linkmind-context" }],
       diagnostics: [],

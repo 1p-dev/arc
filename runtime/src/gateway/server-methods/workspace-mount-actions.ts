@@ -19,7 +19,7 @@
  * parameter guard all three share).
  */
 
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import { workspaceSyncAll } from "../../workspaces/manager.js";
 import { classifySyncError } from "../../workspaces/mounts.js";
 import { rcloneChildProgress } from "../../workspaces/rclone-child.js";

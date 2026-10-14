@@ -1,6 +1,6 @@
 import { listDeliveryBindings } from "../config/bindings.js";
 import { isConfigWriteConflictError, readConfigFileSnapshotForWrite, writeConfigFile } from "../config/config.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import type { AgentBinding, AgentDeliveryBinding } from "../config/types.js";
 import { forgetMainChatUnlinks, recordMainChatUnlinks } from "../routing/main-chat-links.js";
@@ -20,7 +20,7 @@ type ConfigWriteBaseline = Awaited<ReturnType<typeof readConfigFileSnapshotForWr
 async function loadConfigForWrite(
   runtime: RuntimeEnv,
   json: boolean | undefined,
-): Promise<{ cfg: EasyConfig; writeOptions: ConfigWriteBaseline } | null> {
+): Promise<{ cfg: PlayerOneConfig; writeOptions: ConfigWriteBaseline } | null> {
   const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
   if (!snapshot.valid) {
     failWith(runtime, json, "Config file is invalid; fix it before changing delivery bindings.");

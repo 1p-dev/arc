@@ -31,7 +31,7 @@ describe("connect params client id validation", () => {
   );
 
   test("rejects unknown client ids", () => {
-    const ok = validateConnectParams(makeConnectParams("easy-mobile"));
+    const ok = validateConnectParams(makeConnectParams("player-one-mobile"));
     expect(ok).toBe(false);
   });
 });

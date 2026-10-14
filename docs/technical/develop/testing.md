@@ -13,7 +13,7 @@ The fuller procedure lives in the repository's development skills: `router-testi
 | `ui/` | `ui/vitest.config.ts` (jsdom, 337 files under `ui/src/test/`) | `pnpm -C ui exec vitest run <files>` |
 | `services/search-indexer/` | its own vitest config | `npm test` in that directory |
 
-`platform-tests/` holds the plugin-side unit tests: 640 files that import runtime and plugin source by relative path and mock the heavy dependencies. Its config aliases every `easy/plugin-sdk/<subpath>` specifier, with a last-resort rule that maps any unlisted subpath to the runtime source, so a suite whose module graph reaches an unexpected subpath still resolves.
+`platform-tests/` holds the plugin-side unit tests: 640 files that import runtime and plugin source by relative path and mock the heavy dependencies. Its config aliases every `player-one/plugin-sdk/<subpath>` specifier, with a last-resort rule that maps any unlisted subpath to the runtime source, so a suite whose module graph reaches an unexpected subpath still resolves.
 
 `evals/` sends real prompts to a real installation, and `platform-tests/smoke/` holds the one smoke test kept from the layers quarantined on 2026-08-19, run only by its own script. Neither is part of a suite-wide run.
 
@@ -22,7 +22,7 @@ The fuller procedure lives in the repository's development skills: `router-testi
 | Tier | Config | Collects | Command |
 |---|---|---|---|
 | Unit | `vitest.unit.config.ts` | `src/**` and `test/**` plus a named list of `ui/src/ui/*` files, minus `src/gateway`, `extensions`, `src/browser`, `src/line`, `src/agents`, `src/auto-reply` and `src/commands` | `pnpm test` (the default lane) |
-| Server (`src/gateway`) | `vitest.gateway.config.ts` | `src/gateway/**/*.test.ts` | `pnpm test:gateway`, or `OPENCLAW_TEST_INCLUDE_GATEWAY=1` |
+| Server (`src/gateway`) | `vitest.gateway.config.ts` | `src/gateway/**/*.test.ts` | `pnpm test:gateway`, or `PLAYER_ONE_TEST_INCLUDE_GATEWAY=1` |
 | Channels | `vitest.channels.config.ts` | the roots in `vitest.channel-paths.mjs`: six channel extensions plus `src/browser` and `src/line` | `pnpm test:channels` |
 | Extensions | `vitest.extensions.config.ts` | `extensions/**/*.test.ts` minus the channel roots | `pnpm test:extensions` |
 | E2E | `vitest.e2e.config.ts` | `**/*.e2e.test.ts`, which every other config excludes | `pnpm test:e2e` |
@@ -35,13 +35,13 @@ The fuller procedure lives in the repository's development skills: `router-testi
 A suite that calls `installGatewayTestHooks` asks for the **minimal** gateway boot, which skips about forty side systems, the resource monitor and governor, disk safeguards, notices, heartbeats, Sentry, the update check, the config reloader, the engram coordinator, lifecycle hooks. Two commands, and which one you want:
 
 - `pnpm -C runtime test:gateway`, the default, and what the `runtime-gateway` battery lane runs. Minimal wherever a suite opted in. Use it for anything about a gateway method, a handler, auth, routing, a session: the boot is not what you are testing and it costs a fifth of the wall clock.
-- `pnpm -C runtime test:gateway:full-boot`, the same 308 files with `EASY_TEST_MINIMAL_GATEWAY=0`, so every suite boots the real gateway. Battery lane `runtime-gateway-full-boot`. Use it when you touched the boot sequence itself, anything the minimal path stubs out, or `server.impl.ts`; and read it in a battery as the lane that proves the real boot still works.
+- `pnpm -C runtime test:gateway:full-boot`, the same 308 files with `PLAYER_ONE_TEST_MINIMAL_GATEWAY=0`, so every suite boots the real gateway. Battery lane `runtime-gateway-full-boot`. Use it when you touched the boot sequence itself, anything the minimal path stubs out, or `server.impl.ts`; and read it in a battery as the lane that proves the real boot still works.
 
 The minimal mode was dead from June to 2026-09-04 (both gates compared vitest's marker against `"1"` while vitest writes `"true"`), so every gateway suite booted fully by accident. The full-boot lane exists so that fixing it did not quietly delete that coverage. `canon/test-gateway-mode.ts` owns the decision; a suite that genuinely needs a full boot opts itself out rather than widening the mode.
 
-Heavy tiers are opt-in. `OPENCLAW_TEST_SKIP_DEFAULT=1` runs only the ones you named. `OPENCLAW_TEST_PROFILE=low` is the contract profile. These developer variables keep their `OPENCLAW_TEST_` prefix by design and were left out of the environment rename.
+Heavy tiers are opt-in. `PLAYER_ONE_TEST_SKIP_DEFAULT=1` runs only the ones you named. `PLAYER_ONE_TEST_PROFILE=low` is the contract profile. These developer variables keep their `PLAYER_ONE_TEST_` prefix by design and were left out of the environment rename.
 
-Isolation is on by default and costs about seven times the wall clock. `OPENCLAW_TEST_NO_ISOLATE=1` batches files into one fork where they share a module registry: measured on `src/agents` on 2026-08-13, the non-isolated run reported 485 failures against the isolated run's 209, so 276 of them did not exist. Use the opt-out while iterating on one file you are watching, never to judge whether the tree is healthy.
+Isolation is on by default and costs about seven times the wall clock. `PLAYER_ONE_TEST_NO_ISOLATE=1` batches files into one fork where they share a module registry: measured on `src/agents` on 2026-08-13, the non-isolated run reported 485 failures against the isolated run's 209, so 276 of them did not exist. Use the opt-out while iterating on one file you are watching, never to judge whether the tree is healthy.
 
 `src/agents` belongs to no lane. Run it explicitly with `pnpm -C runtime exec vitest run --config vitest.config.ts src/agents`. `scripts/test-all.sh` gives that directory and the other unclaimed ones one lane each, so a lane that collects nothing shows zero rather than passing quietly.
 
@@ -94,8 +94,8 @@ The runtime's method census is not a snapshot. `runtime/src/gateway/server-metho
 
 Two deterministic fixtures exist so a behavioural test never pins a curated model id, which would turn routine catalogue work into a cascade of unrelated breaks.
 
-1. For protocol, cache, malformed-call, timing, safety-stop and compaction tests, enable `EASY_TEST_HARNESS_PROVIDER=1`. It serves four context sizes on each of three wire paths from loopback, needs no credential, and takes scripted scenarios and request captures over its control endpoints on `127.0.0.1:19791`. It scripts a turn step by step, tool calls, failures, a mid-turn pause, a stream that drops, and records every request it served: see [The scriptable provider](scriptable-provider.md).
-2. For context overflow, provider failures and real tool loops, enable `EASY_DEV_FAKE_PROVIDER=1`. It registers `easy-dev-fake/*` models pinned to `dev-fake-*` agents by fixture-owned router rules, so a fake test cannot fall through to a paid model.
+1. For protocol, cache, malformed-call, timing, safety-stop and compaction tests, enable `PLAYER_ONE_TEST_HARNESS_PROVIDER=1`. It serves four context sizes on each of three wire paths from loopback, needs no credential, and takes scripted scenarios and request captures over its control endpoints on `127.0.0.1:19791`. It scripts a turn step by step, tool calls, failures, a mid-turn pause, a stream that drops, and records every request it served: see [The scriptable provider](scriptable-provider.md).
+2. For context overflow, provider failures and real tool loops, enable `PLAYER_ONE_DEV_FAKE_PROVIDER=1`. It registers `player-one-dev-fake/*` models pinned to `dev-fake-*` agents by fixture-owned router rules, so a fake test cannot fall through to a paid model.
 3. For a catalogue test, assert an invariant rather than an id, and derive the flagship with `recommendedModelForProvider(provider)`.
 
 A live run against a real provider is the exception, and the isolation it gives up is the reason. Every other run gets a sealed environment from `runtime/test/setup.ts`: a temporary home, `EASY_CONFIG_PATH` and `EASY_STATE_DIR` deleted so state is derived from that home, channel tokens and provider API keys cleared, and a fetch guard that throws on any non-loopback host unless `OPENCLAW_TEST_ALLOW_NETWORK=1`. A live run sets `OPENCLAW_LIVE_TEST=1`, and the setup then steps aside and uses your real home, real state directory and real credentials. So when you need one:

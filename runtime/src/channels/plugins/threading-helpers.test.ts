@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   createScopedAccountReplyToModeResolver,
   createStaticReplyToModeResolver,
@@ -8,8 +8,8 @@ import {
 
 describe("createStaticReplyToModeResolver", () => {
   it("always returns the configured mode", () => {
-    expect(createStaticReplyToModeResolver("off")({ cfg: {} as EasyConfig })).toBe("off");
-    expect(createStaticReplyToModeResolver("all")({ cfg: {} as EasyConfig })).toBe("all");
+    expect(createStaticReplyToModeResolver("off")({ cfg: {} as PlayerOneConfig })).toBe("off");
+    expect(createStaticReplyToModeResolver("all")({ cfg: {} as PlayerOneConfig })).toBe("all");
   });
 });
 
@@ -18,14 +18,14 @@ describe("createTopLevelChannelReplyToModeResolver", () => {
     const resolver = createTopLevelChannelReplyToModeResolver("discord");
     expect(
       resolver({
-        cfg: { channels: { discord: { replyToMode: "first" } } } as EasyConfig,
+        cfg: { channels: { discord: { replyToMode: "first" } } } as PlayerOneConfig,
       }),
     ).toBe("first");
   });
 
   it("falls back to off", () => {
     const resolver = createTopLevelChannelReplyToModeResolver("discord");
-    expect(resolver({ cfg: {} as EasyConfig })).toBe("off");
+    expect(resolver({ cfg: {} as PlayerOneConfig })).toBe("off");
   });
 });
 
@@ -51,7 +51,7 @@ describe("createScopedAccountReplyToModeResolver", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(resolver({ cfg, accountId: "assistant" })).toBe("all");
     expect(resolver({ cfg, accountId: "default" })).toBe("off");
@@ -67,7 +67,7 @@ describe("createScopedAccountReplyToModeResolver", () => {
       },
     });
 
-    expect(resolver({ cfg: {} as EasyConfig, chatType: "group" })).toBe("first");
+    expect(resolver({ cfg: {} as PlayerOneConfig, chatType: "group" })).toBe("first");
     expect(seen).toEqual(["group"]);
   });
 });

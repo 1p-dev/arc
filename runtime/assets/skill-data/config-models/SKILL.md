@@ -3,7 +3,7 @@ name: config-models
 description: "The `models.*` schema-safety + overlay reference -- the `api` adapter enum, strict keys, compat, merge/replace mode, the issue #63 crash-loop lesson. Adding providers and keys has moved to the providers store and `providers` tool: connections live in providers.db, key material in the encrypted vault, and auth profiles contain native references. Model selection belongs to `routing`. Read before touching an inline/custom provider block or debugging the overlay."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9E0"
 disable-model-invocation: true
 ---
@@ -15,7 +15,7 @@ This is the most failure-prone section. Issue [#63](https://github.com/agency-ag
 ## READ FIRST -- provider connection has moved out of config
 
 Provider CONNECTION (endpoint, api type, enabled, discovery, order) now lives in
-the runtime-owned **providers store** (`providers.db`), not `openclaw.json`. A
+the runtime-owned **providers store** (`providers.db`), not `1p.json`. A
 config overlay re-injects each connected provider into `models.providers` for
 legacy readers -- always with `models: []`, because the model list comes from
 the runtime's baked-in **curated catalogue** (known brands) or **live
@@ -179,7 +179,7 @@ If the runtime is now in a restart loop after your write, the log will print:
 
 ```
 Config invalid
-File: openclaw.json
+File: 1p.json
 Problem:
   - models.providers.<id>.api: Invalid option: expected one of ...
   - models.providers.<id>.models.0.<field>: Unrecognized key: "<key>"

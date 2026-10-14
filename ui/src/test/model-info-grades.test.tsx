@@ -43,7 +43,7 @@ const SOURCES = [
 const MODEL: ModelChoice = {
   id: "fixture-mini",
   name: "Fixture Mini",
-  provider: "easy-fixture-host",
+  provider: "player-one-fixture-host",
   grades: { provider: { power: 5, cost: 4, speed: 8 } },
 };
 
@@ -80,7 +80,7 @@ beforeEach(() => {
 describe("the model card's grades on this provider", () => {
   it("shows power, cost and speed out of 10, with speed at its quickest setting", () => {
     render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
-    expect(screen.getByText("On Easy Fixture Host")).toBeTruthy();
+    expect(screen.getByText("On Player One Fixture Host")).toBeTruthy();
     expect(tile("power")).toContain("5 / 10");
     expect(tile("cost")).toContain("4 / 10");
     expect(tile("cost")).toContain("from its list price");
@@ -93,7 +93,7 @@ describe("the model card's grades on this provider", () => {
     render(<ModelInfoModal model={MODEL} subscription onClose={vi.fn()} />);
     expect(tile("cost")).toContain("In your plan");
     expect(tile("cost")).toContain("drawn from your plan");
-    // "Included" means only "provided with Easy", the account kind (ruling of 2026-09-26).
+    // "Included" means only "provided with Player One", the account kind (ruling of 2026-09-26).
     expect(tile("cost")).not.toContain("Included");
     expect(tile("cost")).not.toContain("/ 10");
   });

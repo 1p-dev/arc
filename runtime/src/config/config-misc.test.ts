@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { getConfigValueAtPath, parseConfigPath, setConfigValueAtPath, unsetConfigValueAtPath } from "./config-paths.js";
 import { readConfigFileSnapshot, validateConfigObject } from "./config.js";
-import { buildWebSearchProviderConfig, withTempHome, writeEasyConfig } from "./test-helpers.js";
-import { EasySchema } from "./zod-schema.js";
+import { buildWebSearchProviderConfig, withTempHome, writePlayerOneConfig } from "./test-helpers.js";
+import { PlayerOneSchema } from "./zod-schema.js";
 
 describe("$schema key in config (#14998)", () => {
   it("accepts config with $schema string", () => {
-    const result = EasySchema.safeParse({
+    const result = PlayerOneSchema.safeParse({
       $schema: "https://openclaw.ai/config.json",
     });
     expect(result.success).toBe(true);
@@ -16,19 +16,19 @@ describe("$schema key in config (#14998)", () => {
   });
 
   it("accepts config without $schema", () => {
-    const result = EasySchema.safeParse({});
+    const result = PlayerOneSchema.safeParse({});
     expect(result.success).toBe(true);
   });
 
   it("rejects non-string $schema", () => {
-    const result = EasySchema.safeParse({ $schema: 123 });
+    const result = PlayerOneSchema.safeParse({ $schema: 123 });
     expect(result.success).toBe(false);
   });
 });
 
 describe("plugins.slots.contextEngine", () => {
   it("accepts a contextEngine slot id", () => {
-    const result = EasySchema.safeParse({
+    const result = PlayerOneSchema.safeParse({
       plugins: {
         slots: {
           contextEngine: "my-context-engine",
@@ -97,7 +97,7 @@ describe("ui.seamColor", () => {
 
 describe("plugins.entries.*.hooks.allowPromptInjection", () => {
   it("accepts boolean values", () => {
-    const result = EasySchema.safeParse({
+    const result = PlayerOneSchema.safeParse({
       plugins: {
         entries: {
           "voice-call": {
@@ -112,7 +112,7 @@ describe("plugins.entries.*.hooks.allowPromptInjection", () => {
   });
 
   it("rejects non-boolean values", () => {
-    const result = EasySchema.safeParse({
+    const result = PlayerOneSchema.safeParse({
       plugins: {
         entries: {
           "voice-call": {
@@ -129,7 +129,7 @@ describe("plugins.entries.*.hooks.allowPromptInjection", () => {
 
 describe("plugins.entries.*.subagent", () => {
   it("accepts trusted subagent override settings", () => {
-    const result = EasySchema.safeParse({
+    const result = PlayerOneSchema.safeParse({
       plugins: {
         entries: {
           "voice-call": {
@@ -145,7 +145,7 @@ describe("plugins.entries.*.subagent", () => {
   });
 
   it("rejects invalid trusted subagent override settings", () => {
-    const result = EasySchema.safeParse({
+    const result = PlayerOneSchema.safeParse({
       plugins: {
         entries: {
           "voice-call": {
@@ -327,7 +327,7 @@ describe("gateway.channelHealthCheckMinutes", () => {
 
 describe("cron webhook schema", () => {
   it("accepts cron.webhookToken and legacy cron.webhook", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       cron: {
         enabled: true,
         webhook: "https://example.invalid/legacy-cron-webhook",
@@ -339,7 +339,7 @@ describe("cron webhook schema", () => {
   });
 
   it("accepts cron.webhookToken SecretRef values", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       cron: {
         webhook: "https://example.invalid/legacy-cron-webhook",
         webhookToken: {
@@ -354,7 +354,7 @@ describe("cron webhook schema", () => {
   });
 
   it("rejects non-http cron.webhook URLs", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       cron: {
         webhook: "ftp://example.invalid/legacy-cron-webhook",
       },
@@ -364,7 +364,7 @@ describe("cron webhook schema", () => {
   });
 
   it("accepts cron.retry config", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       cron: {
         retry: {
           maxAttempts: 5,
@@ -501,7 +501,7 @@ describe("config strict validation", () => {
 
   it("flags legacy config entries without auto-migrating", async () => {
     await withTempHome(async (home) => {
-      await writeEasyConfig(home, {
+      await writePlayerOneConfig(home, {
         agents: { list: [{ id: "pi" }] },
         routing: { allowFrom: ["+15555550123"] },
       });
@@ -515,12 +515,12 @@ describe("config strict validation", () => {
 
   it("does not mark resolved-only gateway.bind aliases as auto-migratable legacy", async () => {
     await withTempHome(async (home) => {
-      await writeEasyConfig(home, {
-        gateway: { bind: "${OPENCLAW_BIND}" },
+      await writePlayerOneConfig(home, {
+        gateway: { bind: "${PLAYER_ONE_BIND}" },
       });
 
-      const prev = process.env.OPENCLAW_BIND;
-      process.env.OPENCLAW_BIND = "0.0.0.0";
+      const prev = process.env.PLAYER_ONE_BIND;
+      process.env.PLAYER_ONE_BIND = "0.0.0.0";
       try {
         const snap = await readConfigFileSnapshot();
         expect(snap.valid).toBe(false);
@@ -528,9 +528,9 @@ describe("config strict validation", () => {
         expect(snap.issues.some((issue) => issue.path === "gateway.bind")).toBe(true);
       } finally {
         if (prev === undefined) {
-          delete process.env.OPENCLAW_BIND;
+          delete process.env.PLAYER_ONE_BIND;
         } else {
-          process.env.OPENCLAW_BIND = prev;
+          process.env.PLAYER_ONE_BIND = prev;
         }
       }
     });
@@ -538,7 +538,7 @@ describe("config strict validation", () => {
 
   it("still marks literal gateway.bind host aliases as legacy", async () => {
     await withTempHome(async (home) => {
-      await writeEasyConfig(home, {
+      await writePlayerOneConfig(home, {
         gateway: { bind: "0.0.0.0" },
       });
 

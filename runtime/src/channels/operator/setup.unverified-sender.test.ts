@@ -11,7 +11,7 @@ const emitProviderEvent = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
 
 vi.mock("../../infra/exec-approval-chat.js", () => ({
   answerExecApprovalChoice,
-  EXEC_APPROVAL_CHOICE_PREFIX: "easy-exec-approval:",
+  EXEC_APPROVAL_CHOICE_PREFIX: "player-one-exec-approval:",
 }));
 vi.mock("./adapters/conversation.js", () => ({
   createConversationReplyAdapter: () => ({ enabled: () => true, onInbound }),

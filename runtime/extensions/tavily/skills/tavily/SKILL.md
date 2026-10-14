@@ -1,7 +1,7 @@
 ---
 name: tavily
 description: Tavily web search, content extraction, and research tools.
-metadata: { "openclaw": { "emoji": "🔍", "requires": { "config": ["plugins.entries.tavily.enabled"] } } }
+metadata: { "player-one": { "emoji": "🔍", "requires": { "config": ["plugins.entries.tavily.enabled"] } } }
 ---
 
 # Tavily Tools

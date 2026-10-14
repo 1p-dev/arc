@@ -2,7 +2,7 @@
 name: nano-follow-through
 description: When you hit an unknown, a missing capability, or something you can't resolve in the current turn, do NOT say "I'll look into it" and walk away. Back every promise with a real action -- ask the operator, schedule a background investigation job, or say you don't know. Applies to every trusted active agent; job-task agents keep their parent coordinator in charge.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F3AF"
     always: false
 disable-model-invocation: true

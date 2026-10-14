@@ -74,7 +74,7 @@ describe("the spoken-reply summariser's model", () => {
     // The Ollama transport is registered per level; this one fixes off into it.
     expect(model).toMatchObject({
       provider: "cloud-ollama",
-      api: "openclaw-ollama-simple:cloud-ollama:https%3A%2F%2Follama.com:off",
+      api: "player-one-ollama-simple:cloud-ollama:https%3A%2F%2Follama.com:off",
     });
   });
 

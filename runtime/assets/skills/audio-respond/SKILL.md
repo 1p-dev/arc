@@ -3,7 +3,7 @@ name: audio-respond
 description: "Reply with inline audio in webchat through the audio_say tool, which renders as a compact player. Use when asked to say it, read this out, pronounce or speak that. Narration or voiceover: voiceover. No TTS credential: voice-setup. Never oc_tts for webchat."
 tags: [audio, tts, speak, voice, say, read-aloud, pronounce, audio_say, webchat, player, speech]
 metadata:
-  easy:
+  player-one:
     emoji: "🔊"
     always: false
 disable-model-invocation: true

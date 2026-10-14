@@ -266,7 +266,7 @@ export const SessionsModelCopyReadParamsSchema = Type.Object(
 );
 
 // The scriptable fixture's own recording (`agents/test-harness/captures.ts`):
-// every provider request `easy-test-harness` served for one session, projected
+// every provider request `player-one-test-harness` served for one session, projected
 // and redacted exactly as the model copy above is. Same shape, same admin gate,
 // same bound -- the difference is that the harness records what it RECEIVED,
 // with no capture flag to switch on first.

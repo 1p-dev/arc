@@ -12,8 +12,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import { applyTransition, createRun } from "../../runtime/src/flowdown/store/runs.js";
 import type { FlowEvent } from "../../runtime/src/flowdown/runtime/types.js";
 import {

@@ -1685,7 +1685,7 @@ type PassthroughReaperState = {
  * proves it holds across a second evaluation.
  */
 const reaperState = resolveGlobalSingleton(
-  Symbol.for("easy.sessions.passthrough-reaper"),
+  Symbol.for("player-one.sessions.passthrough-reaper"),
   (): PassthroughReaperState => ({ started: false, handle: null }),
 );
 

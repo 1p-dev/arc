@@ -2,7 +2,7 @@
 name: webinar-promotion
 parent: webinar-core
 description: "Win show-up before go-live: a curiosity-gap registration page, a per-registrant commitment device, and a pre-framing (not educating) reminder cadence."
-metadata: {"easy": {"emoji": "📣", "always": false}}
+metadata: {"player-one": {"emoji": "📣", "always": false}}
 disable-model-invocation: true
 ---
 

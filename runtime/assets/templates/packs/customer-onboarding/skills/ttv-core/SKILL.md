@@ -1,7 +1,7 @@
 ---
 name: ttv-core
 description: "The always-applies customer-onboarding method — gates, order of work, and the propose-first rule that drive a new SaaS customer to first value and a clean CSM handoff, whatever the branch."
-metadata: {"easy": {"emoji": "🚀", "always": false}}
+metadata: {"player-one": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

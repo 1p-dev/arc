@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
 import { MODEL_NEEDS } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   ModelRoutingSchema,
   ROUTING_NEEDS,
@@ -177,7 +177,7 @@ describe("the need tier", () => {
     connect(API, PLAN);
     const cfg = {
       agents: { defaults: { modelPicks: { cheap: `${PLAN}/plan-strong[high]` } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const route = resolveRoute({ cfg, context: { need: "cheap" } });
     expect(route.primary).toEqual({ provider: PLAN, model: "plan-strong" });
     expect(route.thinking?.[`${PLAN}/plan-strong`]).toBe("high");
@@ -186,8 +186,8 @@ describe("the need tier", () => {
     expect(route.needPick?.source).toBe("modelPicks");
 
     const elsewhere = {
-      agents: { defaults: { modelPicks: { cheap: "easy-fixture-not-connected/some-model" } } },
-    } as unknown as EasyConfig;
+      agents: { defaults: { modelPicks: { cheap: "player-one-fixture-not-connected/some-model" } } },
+    } as unknown as PlayerOneConfig;
     expect(resolveRoute({ cfg: elsewhere, context: { need: "cheap" } }).primary).toEqual({
       provider: API,
       model: "l7-small",
@@ -199,7 +199,7 @@ describe("the need tier", () => {
     // (resolveRunPrimaryRefusal, which #815 moved chat.send onto); the router's tiers
     // never consult it, and the need tier is one of them.
     connect(API, PLAN);
-    const cfg = { agents: { defaults: { models: { [FLAGSHIP.ref]: {} } } } } as unknown as EasyConfig;
+    const cfg = { agents: { defaults: { models: { [FLAGSHIP.ref]: {} } } } } as unknown as PlayerOneConfig;
     expect(resolveRoute({ cfg, context: { need: "cheap" } }).primary).toEqual({ provider: API, model: "l7-small" });
   });
 

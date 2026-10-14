@@ -16,7 +16,7 @@ const PROTOCOL_VERSION = 1;
 const HEADER_BYTES = 20;
 const MAX_METADATA_BYTES = 64 * 1024;
 const MAX_CAPABILITY_BYTES = 1024;
-const DEFAULT_CONTROL_SOCKET = "/run/easy-vault/control.sock";
+const DEFAULT_CONTROL_SOCKET = "/run/player-one-vault/control.sock";
 const CONNECT_TIMEOUT_MS = 5_000;
 const START_RETRY_DELAYS_MS = [100, 250, 500, 1_000] as const;
 
@@ -289,7 +289,7 @@ function refusalReason(error: unknown): string {
 
 function encodeFrame(kind: number, streamId: bigint, payload: Uint8Array): Buffer {
   if (streamId <= 0n || payload.byteLength > 0xffff_ffff) {
-    throw new Error("easy-vault frame is invalid");
+    throw new Error("player-one-vault frame is invalid");
   }
   const frame = Buffer.allocUnsafe(HEADER_BYTES + payload.byteLength);
   MAGIC.copy(frame, 0);
@@ -306,7 +306,7 @@ function encodeJsonFrame(kind: number, streamId: bigint, value: unknown): Buffer
   const payload = Buffer.from(JSON.stringify(value), "utf8");
   if (payload.byteLength > MAX_METADATA_BYTES) {
     payload.fill(0);
-    throw new Error("easy-vault metadata frame is too large");
+    throw new Error("player-one-vault metadata frame is too large");
   }
   try {
     return encodeFrame(kind, streamId, payload);
@@ -426,7 +426,7 @@ export class VaultBrokerControlClient {
       // Never silent again. When the broker refused this frame on the 0.3.189
       // candidate the only trace anywhere was the broker's own journal on the
       // box; the gateway logged nothing and the exec simply failed.
-      this.#logger?.error?.(`[vault] easy-vault broker refused the registerSession frame (${refusalReason(error)})`);
+      this.#logger?.error?.(`[vault] player-one-vault broker refused the registerSession frame (${refusalReason(error)})`);
       throw error;
     }
   }
@@ -517,7 +517,7 @@ export class VaultBrokerControlClient {
       if (!hello.ok) {
         throw new Error("Vault broker rejected the control connection");
       }
-      this.#logger?.info?.("[vault] easy-vault broker control connected");
+      this.#logger?.info?.("[vault] player-one-vault broker control connected");
     } catch (error) {
       socket.destroy();
       throw error;
@@ -780,7 +780,7 @@ export class VaultBrokerControlClient {
         // rejection on top of the one the constructor already observed.
       });
     if (!this.#stopped) {
-      this.#logger?.warn?.("[vault] easy-vault broker control disconnected");
+      this.#logger?.warn?.("[vault] player-one-vault broker control disconnected");
     }
   }
 }
@@ -790,10 +790,10 @@ export class VaultBrokerControlClient {
  * rather than a module `let`.
  *
  * It holds the single connection to the vault broker's unix control socket.
- * Runtime boot starts it (`src/gateway/easy-boot.ts` -> `startVaultBrokerControl`) while
+ * Runtime boot starts it (`src/gateway/player-one-boot.ts` -> `startVaultBrokerControl`) while
  * five other plugin modules -- the artifact runner, the provider vault runtime,
  * `vault-exec-use` and the two vault tools -- reach it through the
- * `easy-flowdown-tools` seam with `getVaultBrokerControl()`. The plugin loader
+ * `player-one-flowdown-tools` seam with `getVaultBrokerControl()`. The plugin loader
  * compiles the seam in a graph of its own, so a module-scoped slot would split:
  * boot would start one client and every tool would get a SECOND that nothing
  * ever started -- no socket, no handshake, every vault use failing closed while
@@ -802,7 +802,7 @@ export class VaultBrokerControlClient {
  * A vault that is not running is as bad as none, which is why this is asserted
  * rather than assumed: `broker-control.plugin-graph-singleton.test.ts`.
  */
-const CONTROL_CLIENT_KEY = Symbol.for("easy.vault.broker-control.client");
+const CONTROL_CLIENT_KEY = Symbol.for("player-one.vault.broker-control.client");
 
 type ControlClientSlot = { client: VaultBrokerControlClient | undefined };
 
@@ -824,7 +824,7 @@ export function startVaultBrokerControl(options: VaultBrokerControlOptions = {})
     // An ERROR, not a warn: the runtime is up but every vault-backed feature
     // on this instance is dead until the named remedy is applied. It must not
     // read like routine noise.
-    const message = `[vault] easy-vault broker unavailable; secure use will fail closed (${error instanceof Error ? error.message : String(error)})`;
+    const message = `[vault] player-one-vault broker unavailable; secure use will fail closed (${error instanceof Error ? error.message : String(error)})`;
     if (options.logger?.error) {
       options.logger.error(message);
     } else {

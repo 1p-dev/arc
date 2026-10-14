@@ -1,4 +1,4 @@
-import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
+import { defineSingleProviderPluginEntry } from "player-one/plugin-sdk/provider-entry";
 import { applySyntheticConfig, syntheticDefaultModelRef } from "./onboard.js";
 import { buildSyntheticProvider, SYNTHETIC_PROVIDER_ID } from "./provider-catalog.js";
 import { wrapSyntheticStream } from "./stream.js";

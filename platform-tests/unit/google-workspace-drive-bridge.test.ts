@@ -11,7 +11,7 @@ import {
   resetGoogleWorkspaceDriveRuntimeForTests,
   resolveGoogleWorkspaceDriveFs,
 } from "../../runtime/src/workspaces/google-workspace-drive.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { workspaceSyncAll } from "../../runtime/src/workspaces/manager.js";
 import {
   buildRcloneTransferRequest,
@@ -32,7 +32,7 @@ describe("Google Workspace Drive rclone bridge", () => {
   beforeEach(async () => {
     resetGoogleWorkspaceDriveRuntimeForTests();
     resetWorkspaceRemoteSizeCacheForTests();
-    root = await mkdtemp(path.join(tmpdir(), "easy-google-drive-bridge-"));
+    root = await mkdtemp(path.join(tmpdir(), "player-one-google-drive-bridge-"));
     setDbPathForTests(path.join(root, "orchestration.db"));
   });
 
@@ -420,7 +420,7 @@ describe("Google Workspace Drive rclone bridge", () => {
       `INSERT INTO workspace_mount_points
        (id, workspaceId, remoteId, remotePath, localSubPath, direction, createdAt)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run("mount-1", "workspace-1", remote.id, "Easy", "Google Drive", "bisync", now);
+    ).run("mount-1", "workspace-1", remote.id, "Player One", "Google Drive", "bisync", now);
     db.prepare(
       `INSERT INTO sync_operations
        (id, jobId, remoteId, mountId, direction, status, startedAt, completedAt, error, rcloneJobId)
@@ -485,7 +485,7 @@ describe("Google Workspace Drive rclone bridge", () => {
       `INSERT INTO workspace_mount_points
        (id, workspaceId, remoteId, remotePath, localSubPath, direction, createdAt)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run("mount-circuit", "workspace-circuit", remote.id, "Easy", "Google Drive", "bisync", now);
+    ).run("mount-circuit", "workspace-circuit", remote.id, "Player One", "Google Drive", "bisync", now);
     const insertFailure = db.prepare(
       `INSERT INTO sync_operations
        (id, jobId, remoteId, mountId, direction, status, startedAt, completedAt, error)
@@ -575,12 +575,12 @@ describe("Google Workspace Drive rclone bridge", () => {
       `INSERT INTO workspace_mount_points
        (id, workspaceId, remoteId, remotePath, localSubPath, direction, createdAt)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run("mount-lost", "workspace-lost", remote.id, "Easy", "Google Drive", "bisync", now);
+    ).run("mount-lost", "workspace-lost", remote.id, "Player One", "Google Drive", "bisync", now);
     db.prepare(
       `INSERT INTO workspace_mount_points
        (id, workspaceId, remoteId, remotePath, localSubPath, direction, createdAt)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run("mount-masked", "workspace-lost", remote.id, "Easy", "Drive Masked", "bisync", now);
+    ).run("mount-masked", "workspace-lost", remote.id, "Player One", "Drive Masked", "bisync", now);
     const insertOp = db.prepare(
       `INSERT INTO sync_operations
        (id, jobId, remoteId, mountId, direction, status, startedAt, completedAt, error)

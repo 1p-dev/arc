@@ -15,7 +15,7 @@ import commonTypes from "../../canon/a2ui/common_types.json" with { type: "json"
 import serverToClient from "../../canon/a2ui/server_to_client.json" with { type: "json" };
 import { createCardBuilder } from "../build.js";
 import { projectCard } from "../channels/projection.js";
-import { easyCatalogueSchema } from "../catalogue-schema.js";
+import { playerOneCatalogueSchema } from "../catalogue-schema.js";
 import { collectDeclaredActions } from "../spec-fields.js";
 import { checkFillData, DETAILS_LABEL_KEY, fillRecipe, sampleKeysLine } from "./fill.js";
 import {
@@ -52,7 +52,7 @@ const builder = createCardBuilder({
   validateDataModel,
   limits: LIMITS,
   catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-  schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+  schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
 });
 
 /**
@@ -172,7 +172,7 @@ describe("the recipe set", () => {
         }
       });
 
-      it("reads on a channel such as Telegram: its head once, then its words; a card that waits answers there, a form links to Easy", () => {
+      it("reads on a channel such as Telegram: its head once, then its words; a card that waits answers there, a form links to Player One", () => {
         const built = builder.build(
           { title: recipe.title, ...(recipe.summary ? { summary: recipe.summary } : {}), components: recipe.components, ...(recipe.data ? { data: recipe.data } : {}), ...(recipe.finalActions ? { finalActions: recipe.finalActions } : {}) },
           { sessionKey: "agent:main:main" },

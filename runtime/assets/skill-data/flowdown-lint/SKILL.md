@@ -5,7 +5,7 @@ color: emerald
 emoji: "🔍"
 vibe: The rules that an LLM applies when reviewing a FLOW.md for things the structural check can't see.
 metadata:
-  easy:
+  player-one:
     emoji: "🔍"
 disable-model-invocation: true
 ---

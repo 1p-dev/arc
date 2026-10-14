@@ -2,7 +2,7 @@
 name: trigger-debugging
 description: Diagnose Flowdown triggers and providers when automatic runs do not fire, fire too often, stay in draft, fail approval, emit bad events, or do not start the expected accepted flow build. Also when the agent has gone quiet on a channel or a message vanished without a flow running.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9ED"
     always: false
 disable-model-invocation: true
@@ -22,7 +22,7 @@ An automatic run needs every link:
 2. The flow has an accepted compiled build.
 3. For external sources: a provider exists, is approved, and active.
 4. For channel triggers: the channel adapter (Telegram, Slack, etc.) is
-   enabled in `openclaw.json` and present as a
+   enabled in `1p.json` and present as a
    `channel-message` provider row in `flow_providers` with
    `managedBy='channel-adapter'`.
 5. The provider emits or the channel adapter delivers a declared event

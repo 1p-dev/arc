@@ -7,7 +7,7 @@ import type { listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelId } from "../channels/plugins/types.js";
 import { inspectReadOnlyChannelAccount } from "../channels/read-only-account-inspect.js";
 import { resolveNativeCommandsEnabled, resolveNativeSkillsEnabled } from "../config/commands.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { isDangerousNameMatchingEnabled } from "../config/dangerous-name-matching.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { createLazyRuntimeSurface } from "../shared/lazy-runtime.js";
@@ -130,7 +130,7 @@ function dedupeFindings(findings: SecurityAuditFinding[]): SecurityAuditFinding[
   return out;
 }
 
-function hasExplicitProviderAccountConfig(cfg: EasyConfig, provider: string, accountId: string): boolean {
+function hasExplicitProviderAccountConfig(cfg: PlayerOneConfig, provider: string, accountId: string): boolean {
   const channel = cfg.channels?.[provider];
   if (!channel || typeof channel !== "object") {
     return false;
@@ -151,14 +151,14 @@ function formatChannelAccountNote(params: {
 }
 
 export async function collectChannelSecurityFindings(params: {
-  cfg: EasyConfig;
-  sourceConfig?: EasyConfig;
+  cfg: PlayerOneConfig;
+  sourceConfig?: PlayerOneConfig;
   plugins: ReturnType<typeof listChannelPlugins>;
 }): Promise<SecurityAuditFinding[]> {
   const findings: SecurityAuditFinding[] = [];
   const sourceConfig = params.sourceConfig ?? params.cfg;
 
-  const inspectChannelAccount = async (plugin: (typeof params.plugins)[number], cfg: EasyConfig, accountId: string) =>
+  const inspectChannelAccount = async (plugin: (typeof params.plugins)[number], cfg: PlayerOneConfig, accountId: string) =>
     plugin.config.inspectAccount?.(cfg, accountId) ??
     (await inspectReadOnlyChannelAccount({
       channelId: plugin.id,

@@ -40,7 +40,7 @@ const NODE_ROLE_METHODS = new Set([
  * takes the method away from operators instead of sharing it.
  *
  * A method belongs here only when both roles genuinely need the same answer.
- * `instance.overview` is the first: the Easy Rider companion connects as a
+ * `instance.overview` is the first: the Sidekick companion connects as a
  * node, the web client as an operator, and both draw the same instance header
  * (operator ruling, 2026-09-06). It stays classified for the operator side as
  * well -- READ in METHOD_SCOPE_GROUPS -- so a read-only operator token can call
@@ -261,9 +261,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A file under a Memory Space's indexed root, through the jail boundary.
     // New in core rather than moved, so it is classified for what it does: it
     // reads and writes nothing. `mcp.memory` keys reach it through
-    // `memory_read` (planning/easy-mcp/README.md).
+    // `memory_read` (planning/player-one-mcp/README.md).
     "memory_systems.read_file",
-    // A coding harness's inbox (planning/easy-mcp/README.md, "Easy to the
+    // A coding harness's inbox (planning/player-one-mcp/README.md, "Easy to the
     // harness"): rows other speakers wrote in the chats addressed to the key.
     // New in core and classified for what it does: it reads and writes nothing.
     // `mcp.read` keys reach it through `inbox`; any other caller is refused by
@@ -559,7 +559,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "operator.setConfig",
     "operator.testChannel",
     // One-way notification; its caller is a harness through `/mcp`, whose key
-    // allowlist is what admits it (planning/easy-mcp/README.md).
+    // allowlist is what admits it (planning/player-one-mcp/README.md).
     "operator.notify",
     "context_connections.bulk_update",
     "fold_sources.create",
@@ -718,7 +718,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
 
     // THE FLIP (plugin-migration chunk 23): the whole team-orchestration
     // registration surface, run by the runtime itself
-    // (gateway/easy-registrations/install.ts). Every one of these was a
+    // (gateway/player-one-registrations/install.ts). Every one of these was a
     // plugin-registered, unclassified method resolving to this WRITE default;
     // listing them keeps the gate identical and makes the classification
     // deliberate. The ordered authority is registration-order.json beside the

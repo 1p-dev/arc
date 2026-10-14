@@ -2,7 +2,7 @@
 name: voice-of-customer
 parent: research-core
 description: "Pull primary customer truth without poisoning it — interviews that read commitment not compliments, surveys that survive a panel full of bots, listening read as an alert not a metric."
-metadata: {"easy": {"emoji": "🎤", "always": false}}
+metadata: {"player-one": {"emoji": "🎤", "always": false}}
 disable-model-invocation: true
 ---
 

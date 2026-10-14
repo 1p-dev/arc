@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { isRecord } from "../utils.js";
 import {
   mergeProviders,
@@ -14,7 +14,7 @@ import {
   type ProviderConfig,
 } from "./models-config.providers.js";
 
-type ModelsConfig = NonNullable<EasyConfig["models"]>;
+type ModelsConfig = NonNullable<PlayerOneConfig["models"]>;
 
 export type ModelsJsonPlan =
   | {
@@ -31,7 +31,7 @@ export type ModelsJsonPlan =
     };
 
 async function resolveProvidersForModelsJson(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir: string;
   env: NodeJS.ProcessEnv;
 }): Promise<Record<string, ProviderConfig>> {
@@ -49,7 +49,7 @@ async function resolveProvidersForModelsJson(params: {
   });
 }
 
-function resolveExplicitBaseUrlProviders(providers: EasyConfig["models"] | undefined): ReadonlySet<string> {
+function resolveExplicitBaseUrlProviders(providers: PlayerOneConfig["models"] | undefined): ReadonlySet<string> {
   return new Set(
     Object.entries(providers?.providers ?? {})
       .map(([key, provider]) => [key.trim(), provider] as const)
@@ -83,9 +83,9 @@ async function resolveProvidersForMode(params: {
   });
 }
 
-export async function planEasyModelsJson(params: {
-  cfg: EasyConfig;
-  sourceConfigForSecrets?: EasyConfig;
+export async function planPlayerOneModelsJson(params: {
+  cfg: PlayerOneConfig;
+  sourceConfigForSecrets?: PlayerOneConfig;
   agentDir: string;
   env: NodeJS.ProcessEnv;
   existingRaw: string;

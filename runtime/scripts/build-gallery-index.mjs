@@ -13,7 +13,7 @@
  * filter), and writes the result as a single JSON file. The runtime then
  * reads that file in one go instead of walking the filesystem.
  *
- * User templates at ~/.openclaw/agent-templates are still scanned live --
+ * User templates at ~/.1p/agent-templates are still scanned live --
  * this index only covers bundled templates.
  *
  * Usage:
@@ -69,14 +69,14 @@ const tmpFile = path.join(tmpdir(), `agency-gallery-index-${process.pid}-${Date.
 // used to be imported through. Any other plugin-sdk import that reaches this
 // bundle still fails the build here, before the image does.
 const buildTimeConfigHome = path.join(tmpdir(), `agency-gallery-index-${process.pid}-no-config-home`);
-const stubEasyPathsPlugin = {
-  name: "stub-easy-paths-at-build-time",
+const stubPlayerOnePathsPlugin = {
+  name: "stub-player-one-paths-at-build-time",
   setup(build) {
     build.onResolve(
-      { filter: /(?:^(?:easy|openclaw)\/plugin-sdk\/easy-paths$|[\\/]canon[\\/]paths\.js$)/ },
-      (args) => ({ path: args.path, namespace: "easy-paths-build-stub" }),
+      { filter: /(?:^(?:easy|openclaw)\/plugin-sdk\/player-one-paths$|[\\/]canon[\\/]paths\.js$)/ },
+      (args) => ({ path: args.path, namespace: "player-one-paths-build-stub" }),
     );
-    build.onLoad({ filter: /.*/, namespace: "easy-paths-build-stub" }, () => ({
+    build.onLoad({ filter: /.*/, namespace: "player-one-paths-build-stub" }, () => ({
       contents: `
         const path = require("node:path");
         const home = ${JSON.stringify(buildTimeConfigHome)};
@@ -85,8 +85,8 @@ const stubEasyPathsPlugin = {
           getConfigHome: () => home,
           configHomePath,
           // The canon's own spellings, which the registry imports directly now.
-          resolveEasyConfigHome: () => home,
-          easyConfigHomePath: configHomePath,
+          resolvePlayerOneConfigHome: () => home,
+          playerOneConfigHomePath: configHomePath,
         };
       `,
       loader: "js",
@@ -96,17 +96,17 @@ const stubEasyPathsPlugin = {
 };
 
 // The truncation helper is the runtime's since chunk 07 stage two, reached
-// through `easy/plugin-sdk/easy-infra`. Unlike the path canon above it CANNOT
+// through `player-one/plugin-sdk/player-one-infra`. Unlike the path canon above it CANNOT
 // be stubbed: `buildTemplateSearchText` runs it over knowledge-file content, so
 // the bytes of the index this script writes depend on the real implementation.
 // Resolve the seam at the runtime's own module instead; esbuild bundles the one
 // leaf it needs and tree-shakes the rest of the seam.
-const easyInfraSrc = path.join(runtimePackageRoot, "src", "plugin-sdk", "easy-infra.ts");
-const realEasyInfraPlugin = {
-  name: "real-easy-infra-at-build-time",
+const playerOneInfraSrc = path.join(runtimePackageRoot, "src", "plugin-sdk", "player-one-infra.ts");
+const realPlayerOneInfraPlugin = {
+  name: "real-player-one-infra-at-build-time",
   setup(build) {
-    build.onResolve({ filter: /^(?:easy|openclaw)\/plugin-sdk\/easy-infra$/ }, () => ({
-      path: easyInfraSrc,
+    build.onResolve({ filter: /^(?:easy|openclaw)\/plugin-sdk\/player-one-infra$/ }, () => ({
+      path: playerOneInfraSrc,
     }));
   },
 };
@@ -140,7 +140,7 @@ await esbuild.build({
     "process",
     "node:process",
   ],
-  plugins: [stubEasyPathsPlugin, realEasyInfraPlugin],
+  plugins: [stubPlayerOnePathsPlugin, realPlayerOneInfraPlugin],
   logLevel: "warning",
 });
 

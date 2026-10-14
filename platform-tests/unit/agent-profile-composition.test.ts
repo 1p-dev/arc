@@ -50,7 +50,7 @@ function register(entries: Array<Record<string, unknown> & { id: string }>): voi
       `${JSON.stringify({ schemaVersion: 1, agent: entry })}\n`,
     );
   }
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH!, "{}\n");
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH!, "{}\n");
   clearAgentProfileCache();
 }
 
@@ -69,20 +69,20 @@ function readCard(agentId: string): Record<string, unknown> {
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-profile-composition-"));
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousAgentFiles = process.env.EASY_AGENT_FILES;
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
-  process.env.EASY_AGENT_FILES = "only";
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  previousAgentFiles = process.env.PLAYER_ONE_AGENT_FILES;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(directory, "1p.json");
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
   clearAgentProfileCache();
 });
 
 afterEach(() => {
   for (const [name, value] of [
-    ["EASY_CONFIG_PATH", previousConfigPath],
-    ["EASY_AGENT_FILES", previousAgentFiles],
-    ["EASY_STATE_DIR", previousStateDir],
+    ["PLAYER_ONE_CONFIG_PATH", previousConfigPath],
+    ["PLAYER_ONE_AGENT_FILES", previousAgentFiles],
+    ["PLAYER_ONE_STATE_DIR", previousStateDir],
   ] as const) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
@@ -407,7 +407,7 @@ describe("buildAgentSelectionBlock", () => {
   });
 
   it("still renders the rules when the registration authority is unreadable", () => {
-    fs.writeFileSync(process.env.EASY_CONFIG_PATH!, "{not json\n");
+    fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH!, "{not json\n");
 
     const block = selectionFor(["general"]);
     expect(block).toContain("(no worker agents are available in this job's Project)");

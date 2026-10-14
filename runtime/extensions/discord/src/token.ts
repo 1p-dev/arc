@@ -1,8 +1,8 @@
-import type { BaseTokenResolution } from "easy/plugin-sdk/channel-contract";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/routing";
-import { resolveAccountEntry } from "easy/plugin-sdk/routing";
-import { normalizeResolvedSecretInputString } from "easy/plugin-sdk/secret-input";
+import type { BaseTokenResolution } from "player-one/plugin-sdk/channel-contract";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "player-one/plugin-sdk/routing";
+import { resolveAccountEntry } from "player-one/plugin-sdk/routing";
+import { normalizeResolvedSecretInputString } from "player-one/plugin-sdk/secret-input";
 
 export type DiscordTokenSource = "env" | "config" | "none";
 
@@ -19,7 +19,7 @@ export function normalizeDiscordToken(raw: unknown, path: string): string | unde
 }
 
 export function resolveDiscordToken(
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
   opts: { accountId?: string | null; envToken?: string | null } = {},
 ): DiscordTokenResolution {
   const accountId = normalizeAccountId(opts.accountId);

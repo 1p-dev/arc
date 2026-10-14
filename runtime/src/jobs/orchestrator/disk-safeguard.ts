@@ -5,7 +5,7 @@
 // measurement.
 //
 // It used to resolve the getter through a cached, feature-detected dynamic
-// import of `easy/plugin-sdk/resource-monitor`, because a plugin could be
+// import of `player-one/plugin-sdk/resource-monitor`, because a plugin could be
 // running against an older runtime that did not ship the export. Both halves
 // now ship from one commit and one restart, so the only thing that layer could
 // do was hide a genuine failure behind "unknown". What survives is the part

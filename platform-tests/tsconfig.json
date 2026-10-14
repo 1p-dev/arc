@@ -26,15 +26,15 @@
     // base property are legal under it. Left at the default, the lane raised
     // TS2612 against sources that are clean in their own package.
     "useDefineForClassFields": false,
-    // vitest resolves `openclaw/plugin-sdk/*` through the alias list in
+    // vitest resolves `player-one/plugin-sdk/*` through the alias list in
     // vitest.config.ts. tsc followed the package export map instead, whose
     // `types` points at ./dist/plugin-sdk/<name>.d.ts -- and that directory
     // holds 157 .js files and no .d.ts at all, so every subpath import was
     // TS2307 and everything downstream of it became implicit `any`. Pointing
     // at source is what the aliases already do for the resolvable half.
     // The bare specifier needs its own entry: `*` does not match the empty
-    // segment, so `openclaw/plugin-sdk` fell through to the ambient shim that
-    // used to sit in types/, whose `OpenClawPluginApi` was `[key: string]:
+    // segment, so `player-one/plugin-sdk` fell through to the ambient shim that
+    // used to sit in types/, whose `PlayerOnePluginApi` was `[key: string]:
     // unknown`. Every `api.registerGatewayMethod(...)` in plugin sources was
     // then TS18046 -- 227 of them. Pointing at the real source checks that code
     // against the SDK it actually receives.
@@ -42,10 +42,10 @@
     // the name it answered to before the rename, kept for one release (R1
     // step 4).
     "paths": {
-      "easy/plugin-sdk": ["../runtime/src/plugin-sdk/index.ts"],
-      "easy/plugin-sdk/*": ["../runtime/src/plugin-sdk/*.ts"],
-      "openclaw/plugin-sdk": ["../runtime/src/plugin-sdk/index.ts"],
-      "openclaw/plugin-sdk/*": ["../runtime/src/plugin-sdk/*.ts"]
+      "player-one/plugin-sdk": ["../runtime/src/plugin-sdk/index.ts"],
+      "player-one/plugin-sdk/*": ["../runtime/src/plugin-sdk/*.ts"],
+      "player-one/plugin-sdk": ["../runtime/src/plugin-sdk/index.ts"],
+      "player-one/plugin-sdk/*": ["../runtime/src/plugin-sdk/*.ts"]
     }
   },
   // runtime's ambient module declarations. This lane follows imports straight
@@ -65,6 +65,6 @@
     // The RPC framework package type-checks itself with its own tsconfig
     // (npm run build). It sits here because platform-tests/ is its only consumer, not
     // because this lane owns its sources.
-    "easy-test/**"
+    "player-one-test/**"
   ]
 }

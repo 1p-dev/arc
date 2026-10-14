@@ -92,14 +92,14 @@ export type ThinkingPrefixMismatchBehavior = "drop_block" | "error";
  * The binding field every request to a binding model carries on adaptive
  * thinking: drop a block whose prefix changed rather than refuse the request,
  * so an edit the runtime could not avoid degrades to lost reasoning instead of
- * a 400. `EASY_THINKING_BINDING_MISMATCH=error` asks for the refusal instead,
+ * a 400. `PLAYER_ONE_THINKING_BINDING_MISMATCH=error` asks for the refusal instead,
  * where an edit can only mean a bug: tests and test instances (#888). The one
  * place the value is decided, for the shaper and the stopgap beside it.
  */
 export function thinkingBlockBinding(env: NodeJS.ProcessEnv = process.env): {
   prefix_mismatch_behavior: ThinkingPrefixMismatchBehavior;
 } {
-  const behavior = env.EASY_THINKING_BINDING_MISMATCH?.trim().toLowerCase() === "error" ? "error" : "drop_block";
+  const behavior = env.PLAYER_ONE_THINKING_BINDING_MISMATCH?.trim().toLowerCase() === "error" ? "error" : "drop_block";
   return { prefix_mismatch_behavior: behavior };
 }
 

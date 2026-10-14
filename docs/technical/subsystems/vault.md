@@ -17,7 +17,7 @@ What is and is not encrypted:
 | Each item version's material | Item id, kind, title, description, tags, aliases, provenance, status, version, project, creator, access mode, dates, expiry |
 | The per-database fingerprint key | Grants, access requests, access events, audit records, use bindings, sessions |
 
-Encryption is envelope-shaped. `runtime/src/vault/crypto.ts` mints a random 32-byte data key per record and encrypts with `aes-256-gcm`, binding the vault id, record type, record id and version in as additional authenticated data, then wraps that key through a key provider, so the database never holds its own unlocking key. Providers are tiered `external`, `mounted-file`, `environment` and `memory` (`runtime/src/vault/key-provider.ts`); a normal install auto-creates an owner-only `keyring.json` under the state directory at mode `0600`, and `EASY_VAULT_KEY_FILE` names a mounted file instead. A missing key never generates a replacement: the store reports `locked` and keeps the ciphertext for recovery.
+Encryption is envelope-shaped. `runtime/src/vault/crypto.ts` mints a random 32-byte data key per record and encrypts with `aes-256-gcm`, binding the vault id, record type, record id and version in as additional authenticated data, then wraps that key through a key provider, so the database never holds its own unlocking key. Providers are tiered `external`, `mounted-file`, `environment` and `memory` (`runtime/src/vault/key-provider.ts`); a normal install auto-creates an owner-only `keyring.json` under the state directory at mode `0600`, and `PLAYER_ONE_VAULT_KEY_FILE` names a mounted file instead. A missing key never generates a replacement: the store reports `locked` and keeps the ciphertext for recovery.
 
 ## Items and references
 
@@ -53,21 +53,21 @@ Administration is not an agent surface: `oc_vault_manage` is `ownerOnly` and har
 
 Any of them forces the local `gateway` host and runs as the gateway process's own user, the node user on a tenant (`prepareAgentExecRuntime` in `runtime/src/infra/exec-runtime.ts`). The broker session is registered for that uid (`uid:<process.getuid()>`), and the broker serves the data socket only to a peer with exactly that uid, so the capability in the child's environment is usable by the gateway's children and nothing else. Binding validation and broker registration happen before spawn, so an unauthorised reference fails without running anything, and the broker session closes when the process settles. A sandboxed agent's commands still run in its jail (`runtime/src/agents/sandbox/*`); the jail, not the Vault, is the boundary against an agent that goes looking. The previous per-agent Linux principals and loopback SSH transport were removed under the single-user model (operator ruling 2026-09-07; history at tag `identity-separation-last`).
 
-The launcher is the Go service under `services/vault/`, installed as `easy-vault` and reaching a broker over `/run/easy-vault/control.sock` on Linux. It takes three shapes:
+The launcher is the Go service under `services/vault/`, installed as `player-one-vault` and reaching a broker over `/run/player-one-vault/control.sock` on Linux. It takes three shapes:
 
 ```
-easy-vault <consumer> --password 'vault:{item-id}'      # into child argv
-easy-vault env NAME='vault:{item-id}' <consumer>        # into that variable
-easy-vault file NAME='vault:{item-id}' -- <consumer>    # a temporary file path
+player-one-vault <consumer> --password 'vault:{item-id}'      # into child argv
+player-one-vault env NAME='vault:{item-id}' <consumer>        # into that variable
+player-one-vault file NAME='vault:{item-id}' -- <consumer>    # a temporary file path
 ```
 
-The consumer is a real child process, keeping its terminal, signals and exit status. `services/vault/internal/redact/writer.go` removes exact secret byte sequences from stdout and stderr, replacing them with `[REDACTED]`, and makes no claim about transformed or encoded forms. A granted use replaces generic [command approval](../runtime/tools.md#permission-modes-and-command-approvals) where every reference stays inside its own `easy-vault` segment; heredocs, redirects, strict inline evaluation and obfuscation fail immediately rather than opening an approval wait. Vault authority does not cross an SSH hop.
+The consumer is a real child process, keeping its terminal, signals and exit status. `services/vault/internal/redact/writer.go` removes exact secret byte sequences from stdout and stderr, replacing them with `[REDACTED]`, and makes no claim about transformed or encoded forms. A granted use replaces generic [command approval](../runtime/tools.md#permission-modes-and-command-approvals) where every reference stays inside its own `player-one-vault` segment; heredocs, redirects, strict inline evaluation and obfuscation fail immediately rather than opening an approval wait. Vault authority does not cross an SSH hop.
 
 ## Getting a secret in
 
 Nothing model-authored supplies material. Three write paths:
 
-**Typed into a card.** A secret field in a card (a `VaultField` bound to `/__vault/<name>`, inside a `FormFlow`; [UI cards](ui-cards.md) covers the card itself) renders masked. The card carries one capture ticket per such field, issued by `ui.cards.get` to the operator's own chat only and bound to the card, the field, the session, the round and the revision. The browser stages the raw bytes with `PUT /__jobs__/vault/capture/<ticket>` (`?persist=1` when "Save permanently" is ticked) under bearer authentication, and nothing reaches the vault until the answer is accepted: then the runtime saves it under the field's `persist` name, or a `capture-` name, and the answer the agent receives carries the reference alone. Captures are same-origin unless `EASY_VAULT_ALLOW_LOOPBACK_ORIGINS` is set for local development, which reflects the exact loopback origin and never a wildcard.
+**Typed into a card.** A secret field in a card (a `VaultField` bound to `/__vault/<name>`, inside a `FormFlow`; [UI cards](ui-cards.md) covers the card itself) renders masked. The card carries one capture ticket per such field, issued by `ui.cards.get` to the operator's own chat only and bound to the card, the field, the session, the round and the revision. The browser stages the raw bytes with `PUT /__jobs__/vault/capture/<ticket>` (`?persist=1` when "Save permanently" is ticked) under bearer authentication, and nothing reaches the vault until the answer is accepted: then the runtime saves it under the field's `persist` name, or a `capture-` name, and the answer the agent receives carries the reference alone. Captures are same-origin unless `PLAYER_ONE_VAULT_ALLOW_LOOPBACK_ORIGINS` is set for local development, which reflects the exact loopback origin and never a wildcard.
 
 **Generated.** `oc_vault` `generate` mints a value server-side, 16 to 256 characters (default 32) in `hex`, `base64url`, `alphanumeric` or paste-safe `printable`; reusing a name rotates that item and keeps its reference. `reveal: true` returns the value once in that receipt, and no later read surface exists.
 

@@ -18,7 +18,7 @@
 #       [--admin]                      grant this agent admin rights to run
 #                                      sandbox-agent (for Mai / coordinator)
 #       [--no-register]                accepted legacy no-op; registration is
-#                                      always owned by Easy's transaction
+#                                      always owned by Player One's transaction
 #   agent delete <id>                  reverse OS sandbox resources only
 #       [--no-unregister]              accepted legacy no-op
 #   agent list
@@ -183,22 +183,22 @@ allocate_gid() {
 # spellings: the config file is `easy.json` or `openclaw.json`, and the config
 # home is `~/.easy` or `~/.openclaw`. On a migrated host the two names are ONE
 # entry (the first-boot alias migration links them); on a host installed since
-# the flip only the Easy name exists; on a 171-era host only the old one does.
+# the flip only the Player One name exists; on a 171-era host only the old one does.
 #
-# runtime/src/canon/config-path.ts owns the rule -- prefer the Easy name
+# runtime/src/canon/config-path.ts owns the rule -- prefer the Player One name
 # wherever it exists, real or link, fall back to the old name otherwise -- and
 # this is the copy that census cannot reach, exactly like runtime-principal.sh's
 # canonical_path: bash, run as root, before any TypeScript exists. Keep the two
 # in step, or this helper reads a different file from the runtime it serves.
 #
-# #674: the detector below knew `openclaw.json` and `.openclaw` alone. It found
-# nothing on an install born on the Easy names, and every branch it gates then
+# #674: the detector below knew `1p.json` and `.1p` alone. It found
+# nothing on an install born on the Player One names, and every branch it gates then
 # behaved as if the host had no config at all. mai hid it, because there
 # `easy.json` is a link onto a real `openclaw.json`.
-EASY_CONFIG_FILENAME="easy.json"
-LEGACY_CONFIG_FILENAME="openclaw.json"
-EASY_STATE_DIRNAME=".easy"
-LEGACY_STATE_DIRNAME=".openclaw"
+PLAYER_ONE_CONFIG_FILENAME="1p.json"
+LEGACY_CONFIG_FILENAME="1p.json"
+PLAYER_ONE_STATE_DIRNAME=".1p"
+LEGACY_STATE_DIRNAME=".1p"
 
 # The canonical form of a path, for the split comparison below. `-m`, not `-f`:
 # `readlink -f` prints nothing when a component is missing and two empty strings
@@ -213,28 +213,28 @@ canonical_path() {
 }
 
 # The split-tree valve, in shell (config-path.ts noteSplitSpelling). Two
-# distinct real entries are not an alias pair, and choosing the Easy one could
+# distinct real entries are not an alias pair, and choosing the Player One one could
 # hand this helper a config the runtime never wrote, so the old name keeps
 # winning and one loud line names both -- the split gets found and fixed rather
-# than guessed at. The `[easy-name-split]` tag is the runtime's own, so one grep
+# than guessed at. The `[player-one-name-split]` tag is the runtime's own, so one grep
 # of the journal finds both halves of the platform complaining.
 warn_split_spelling() {
-  warn "[easy-name-split] $1 and $2 are two different real entries, not an alias pair; keeping $1 as the live one. Remove or merge the unexpected $2 to converge on the Easy name."
+  warn "[player-one-name-split] $1 and $2 are two different real entries, not an alias pair; keeping $1 as the live one. Remove or merge the unexpected $2 to converge on the Player One name."
 }
 
-# The canon's choice between an old-named path and its Easy twin
-# (config-path.ts preferEasySpelling). $1 is the existence test to apply: `-f`
+# The canon's choice between an old-named path and its Player One twin
+# (config-path.ts preferPlayerOneSpelling). $1 is the existence test to apply: `-f`
 # for the config file, `-d` for the config home. Prints the winner and returns
-# 0; returns 1 when the Easy name is absent, so the caller carries on down its
+# 0; returns 1 when the Player One name is absent, so the caller carries on down its
 # own ladder.
-prefer_easy_spelling() {
-  local test_op="$1" old_path="$2" easy_path="$3"
-  [ "$test_op" "$easy_path" ] || return 1
-  [ "$test_op" "$old_path" ] || { printf '%s\n' "$easy_path"; return 0; }
-  if [ "$(canonical_path "$easy_path")" = "$(canonical_path "$old_path")" ]; then
-    printf '%s\n' "$easy_path"; return 0
+prefer_player_one_spelling() {
+  local test_op="$1" old_path="$2" player_one_path="$3"
+  [ "$test_op" "$player_one_path" ] || return 1
+  [ "$test_op" "$old_path" ] || { printf '%s\n' "$player_one_path"; return 0; }
+  if [ "$(canonical_path "$player_one_path")" = "$(canonical_path "$old_path")" ]; then
+    printf '%s\n' "$player_one_path"; return 0
   fi
-  warn_split_spelling "$old_path" "$easy_path"
+  warn_split_spelling "$old_path" "$player_one_path"
   printf '%s\n' "$old_path"
 }
 
@@ -244,54 +244,54 @@ prefer_easy_spelling() {
 # host or a direct `sudo sandbox-agent ...` gets only whichever the operator
 # set, so both are read here. Empty when neither is set.
 resolve_state_dir_override() {
-  local dir="${EASY_STATE_DIR:-${OPENCLAW_STATE_DIR:-}}"
+  local dir="${PLAYER_ONE_STATE_DIR:-${PLAYER_ONE_STATE_DIR:-}}"
   printf '%s' "${dir%/}"
 }
 
-# The live config inside ONE directory: both filenames, the Easy one first.
+# The live config inside ONE directory: both filenames, the Player One one first.
 config_in_dir() {
-  local dir="${1%/}" easy_path legacy_path chosen
+  local dir="${1%/}" player_one_path legacy_path chosen
   [ -n "$dir" ] || return 1
-  easy_path="$dir/$EASY_CONFIG_FILENAME"
+  player_one_path="$dir/$PLAYER_ONE_CONFIG_FILENAME"
   legacy_path="$dir/$LEGACY_CONFIG_FILENAME"
-  if chosen=$(prefer_easy_spelling -f "$legacy_path" "$easy_path"); then
+  if chosen=$(prefer_player_one_spelling -f "$legacy_path" "$player_one_path"); then
     printf '%s' "$chosen"; return 0
   fi
   [ -f "$legacy_path" ] || return 1
   printf '%s' "$legacy_path"
 }
 
-# The config home under ONE home directory: the Easy name when it exists (real,
+# The config home under ONE home directory: the Player One name when it exists (real,
 # or the migration's link onto the old one), else an existing old name, else the
-# Easy name as the fresh-install default. Mirrors config-path.ts
+# Player One name as the fresh-install default. Mirrors config-path.ts
 # resolvePreferredConfigHome -- and it must, because this is the directory
 # `agent create` CREATES: `install -d` makes the parents, so minting
 # `<home>/.openclaw` beside a real `<home>/.easy` would hand the runtime's own
 # resolver a split tree and flip its config home at the next boot.
 resolve_config_home() {
-  local home="${1%/}" easy_dir legacy_dir preferred
-  easy_dir="$home/$EASY_STATE_DIRNAME"
+  local home="${1%/}" player_one_dir legacy_dir preferred
+  player_one_dir="$home/$PLAYER_ONE_STATE_DIRNAME"
   legacy_dir="$home/$LEGACY_STATE_DIRNAME"
-  if preferred=$(prefer_easy_spelling -d "$legacy_dir" "$easy_dir"); then
+  if preferred=$(prefer_player_one_spelling -d "$legacy_dir" "$player_one_dir"); then
     printf '%s' "$preferred"; return 0
   fi
   [ -d "$legacy_dir" ] && { printf '%s' "$legacy_dir"; return 0; }
-  printf '%s' "$easy_dir"
+  printf '%s' "$player_one_dir"
 }
 
 # Both config-home spellings under one home, preferred first. Membership never
 # changes -- both names are always tried -- so only the ORDER carries the
 # preference and a config under either name is still found.
 config_home_order() {
-  local home="${1%/}" preferred easy_dir legacy_dir
+  local home="${1%/}" preferred player_one_dir legacy_dir
   [ -n "$home" ] || return 1
-  easy_dir="$home/$EASY_STATE_DIRNAME"
+  player_one_dir="$home/$PLAYER_ONE_STATE_DIRNAME"
   legacy_dir="$home/$LEGACY_STATE_DIRNAME"
   preferred=$(resolve_config_home "$home")
   if [ "$preferred" = "$legacy_dir" ]; then
-    printf '%s\n%s\n' "$legacy_dir" "$easy_dir"
+    printf '%s\n%s\n' "$legacy_dir" "$player_one_dir"
   else
-    printf '%s\n%s\n' "$easy_dir" "$legacy_dir"
+    printf '%s\n%s\n' "$player_one_dir" "$legacy_dir"
   fi
 }
 
@@ -315,12 +315,12 @@ config_under_home() {
 # Detect the live config path in priority order. NO hardcoded usernames: this
 # script runs on every deployment (bare-metal, docker, k8s tenants) and the
 # runtime user differs per host. Every location is probed under both spellings
-# through the one pair of helpers above, so an Easy-named install, a migrated
+# through the one pair of helpers above, so a Player One-named install, a migrated
 # link layout and a 171-era legacy-only install all resolve.
-detect_easy_config() {
+detect_player_one_config() {
   local explicit state_dir sudo_home home found
   local matches=()
-  for explicit in "${EASY_CONFIG_PATH:-}" "${OPENCLAW_CONFIG_PATH:-}" "${OPENCLAW_CONFIG:-}"; do
+  for explicit in "${PLAYER_ONE_CONFIG_PATH:-}" "${PLAYER_ONE_CONFIG_PATH:-}" "${PLAYER_ONE_CONFIG:-}"; do
     if [ -n "$explicit" ] && [ -f "$explicit" ]; then
       printf '%s' "$explicit"; return 0
     fi
@@ -360,7 +360,7 @@ resolve_gateway_home() {
     local sudo_home; sudo_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)
     if [ -n "$sudo_home" ] && [ -d "$sudo_home" ]; then echo "$sudo_home"; return 0; fi
   fi
-  [ -n "$cfg" ] && [ -f "$cfg" ] || cfg=$(detect_easy_config 2>/dev/null || true)
+  [ -n "$cfg" ] && [ -f "$cfg" ] || cfg=$(detect_player_one_config 2>/dev/null || true)
   if [ -n "$cfg" ] && [ -f "$cfg" ]; then
     local cfg_owner cfg_owner_home cfg_parent
     cfg_owner=$(stat -c %U "$cfg" 2>/dev/null || true)
@@ -370,7 +370,7 @@ resolve_gateway_home() {
     fi
     cfg_parent=$(dirname "$cfg")
     case "$(basename "$cfg_parent")" in
-      "$EASY_STATE_DIRNAME"|"$LEGACY_STATE_DIRNAME") dirname "$cfg_parent"; return 0 ;;
+      "$PLAYER_ONE_STATE_DIRNAME"|"$LEGACY_STATE_DIRNAME") dirname "$cfg_parent"; return 0 ;;
     esac
   fi
   echo "$HOME"
@@ -598,7 +598,7 @@ cmd_agent_delete() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-unregister) shift ;;
-      --config)        warn "--config is ignored; agent registration is owned by Easy"
+      --config)        warn "--config is ignored; agent registration is owned by Player One"
                        shift 2 ;;
       *) die "unknown flag: $1" ;;
     esac
@@ -628,7 +628,7 @@ cmd_agent_delete() {
   local del_key_dir; del_key_dir=$(resolve_key_dir)
   sudo rm -f "$del_key_dir/$agent_id" "$del_key_dir/$agent_id.pub"
   local stray_home
-  for stray_home in "$HOME/$EASY_STATE_DIRNAME" "$HOME/$LEGACY_STATE_DIRNAME"; do
+  for stray_home in "$HOME/$PLAYER_ONE_STATE_DIRNAME" "$HOME/$LEGACY_STATE_DIRNAME"; do
     sudo rm -f "$stray_home/sandbox-keys/$agent_id" "$stray_home/sandbox-keys/$agent_id.pub" 2>/dev/null || true
   done
 
@@ -1070,18 +1070,18 @@ def expand_gateway_home(value, label):
 
 cfg_path = Path(config_path)
 if not config_path or not cfg_path.is_file():
-    emit("config", f"openclaw config is missing at {config_path or '<unset>'}")
+    emit("config", f"1p config is missing at {config_path or '<unset>'}")
 cfg, cfg_error = load_json(cfg_path)
 if cfg_error:
-    emit("config", f"openclaw config is unreadable: {cfg_error}")
+    emit("config", f"1p config is unreadable: {cfg_error}")
 if not isinstance(cfg, dict):
-    emit("config", "openclaw config is not an object")
+    emit("config", "1p config is not an object")
 
 roots = []
 if state_override.strip():
-    state_root = expand_gateway_home(state_override.strip(), "EASY_STATE_DIR")
+    state_root = expand_gateway_home(state_override.strip(), "PLAYER_ONE_STATE_DIR")
     if not Path(state_root).is_absolute():
-        emit("config", "EASY_STATE_DIR is relative and cannot be checked reliably")
+        emit("config", "PLAYER_ONE_STATE_DIR is relative and cannot be checked reliably")
     roots.append(Path(state_root))
 else:
     try:
@@ -1115,11 +1115,11 @@ if agent_file is not None:
 
 agents = cfg.get("agents", {})
 if not isinstance(agents, dict):
-    emit("config", "openclaw config agents field must be an object")
+    emit("config", "1p config agents field must be an object")
 if agent is None:
     inline_list = agents.get("list", [])
     if not isinstance(inline_list, list):
-        emit("config", "openclaw config agents.list must be an array")
+        emit("config", "1p config agents.list must be an array")
     for inline in inline_list:
         if isinstance(inline, dict) and normalize_agent_id(inline.get("id")) == normalize_agent_id(agent_id):
             agent = validate_agent(inline, f"inline agent {agent_id}")
@@ -1129,7 +1129,7 @@ if agent is None:
 
 defaults = agents.get("defaults", {})
 if not isinstance(defaults, dict):
-    emit("config", "openclaw config agents.defaults must be an object")
+    emit("config", "1p config agents.defaults must be an object")
 global_sandbox = validate_sandbox(defaults.get("sandbox"), "agents.defaults.sandbox")
 agent_sandbox = validate_sandbox(agent.get("sandbox"), f"agent {agent_id}.sandbox")
 
@@ -1218,7 +1218,7 @@ cmd_check() {
   # Resolve key dir for agent-identity-file checks (must be runtime user's
   # home, not root's under sudo). Keep the resolved config: the per-agent
   # loop below consults it for each agent's sandbox backend.
-  local _rc; _rc=$(detect_easy_config 2>/dev/null || true)
+  local _rc; _rc=$(detect_player_one_config 2>/dev/null || true)
   local check_key_dir; check_key_dir=$(resolve_key_dir "$_rc")
 
   # Gateway-user home must be mode 700 (protects IP from agents)

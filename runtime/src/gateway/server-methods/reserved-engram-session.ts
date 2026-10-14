@@ -1,6 +1,6 @@
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { isRegisteredAgentId, resolveSessionAgentId } from "../../agents/agent-scope.js";
-import type { EasyConfig } from "../../config/types.easy.js";
+import type { PlayerOneConfig } from "../../config/types.player-one.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { isAcpSessionKey, isValidAgentId, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
@@ -70,7 +70,7 @@ function reservedMutationSessionKeys(method: string, requestParams: Record<strin
   return typeof value === "string" && value.trim() ? [value.trim()] : [];
 }
 
-export function isReservedEngramSession(params: { sessionKey: string; config: EasyConfig }): boolean {
+export function isReservedEngramSession(params: { sessionKey: string; config: PlayerOneConfig }): boolean {
   return isEngramAgentId(
     resolveSessionAgentId({
       sessionKey: params.sessionKey,
@@ -85,7 +85,7 @@ export function isReservedEngramSession(params: { sessionKey: string; config: Ea
  */
 export function rejectReservedEngramSessionMutation(params: {
   sessionKey: string;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   respond: RespondFn;
 }): boolean {
   if (!isReservedEngramSession(params)) {
@@ -102,7 +102,7 @@ export function rejectReservedEngramSessionMutation(params: {
 export function rejectReservedEngramGatewayMutation(params: {
   method: string;
   requestParams: Record<string, unknown>;
-  loadConfig: () => EasyConfig;
+  loadConfig: () => PlayerOneConfig;
   respond: RespondFn;
 }): boolean {
   const sessionKeys = reservedMutationSessionKeys(params.method, params.requestParams);
@@ -130,7 +130,7 @@ export function rejectReservedEngramGatewayMutation(params: {
 export function rejectUnregisteredPluginChatAppend(params: {
   method: string;
   requestParams: Record<string, unknown>;
-  loadConfig: () => EasyConfig;
+  loadConfig: () => PlayerOneConfig;
   respond: RespondFn;
 }): boolean {
   if (params.method !== "chat.appendMessage") {

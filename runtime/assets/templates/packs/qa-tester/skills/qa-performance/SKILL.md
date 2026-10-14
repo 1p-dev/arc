@@ -2,7 +2,7 @@
 name: qa-performance
 parent: qa-core
 description: "Performance testing that survives scrutiny — open-model load, coordinated-omission-proof p99, and the lab/field gap that makes green dashboards lie."
-metadata: {"easy": {"emoji": "⏱️", "always": false}}
+metadata: {"player-one": {"emoji": "⏱️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/openrouter-provider",
+  "name": "@player-one/openrouter-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy OpenRouter provider plugin",
+  "description": "Player One OpenRouter provider plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

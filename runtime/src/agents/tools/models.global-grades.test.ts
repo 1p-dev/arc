@@ -2,7 +2,7 @@
  * The models tool shows both groups of a chat model's grades (the model
  * itself across every provider, and the model on this provider), filters on
  * the global grades and relative cost, and sorts by any grade. Fixture rows
- * throughout (easy-fixture-families names families in the fixture's index), so no
+ * throughout (player-one-fixture-families names families in the fixture's index), so no
  * real model is named; the loopback gateway is faked.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";

@@ -307,7 +307,7 @@ describe("an importer's files, on the message that carries them", () => {
 
   it("accepts an older peer's message carrying the per-file part, and ignores the part", async () => {
     // THE PART THIS BUILD NO LONGER SENDS, exactly as the first implementation
-    // wrote it: a url part with `{ file: { cv, length, sha256 } }` under Easy's
+    // wrote it: a url part with `{ file: { cv, length, sha256 } }` under Player One's
     // key. Sent through the real route with the real signature, because the
     // client transport cannot shape it any more.
     configureWith({ outputs: [SETTLED] });
@@ -327,7 +327,7 @@ describe("an importer's files, on the message that carries them", () => {
                 filename: "q3.csv",
                 mediaType: "text/csv",
                 url: "https://older.example/__files__/a2a_abc/q3.csv",
-                metadata: { "easy.a2a": { file: { cv: 1, length: 4096, sha256: "b".repeat(64) } } },
+                metadata: { "player-one.a2a": { file: { cv: 1, length: 4096, sha256: "b".repeat(64) } } },
               },
             ],
             metadata: a2aTestEnvelope(),

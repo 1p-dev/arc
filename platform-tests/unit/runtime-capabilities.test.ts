@@ -29,7 +29,7 @@ import {
   listFeatureStatuses,
 } from "../../runtime/src/flowdown/runtime/capabilities.js";
 
-const ENV_KEY = "EASY_PUBLIC_URL";
+const ENV_KEY = "PLAYER_ONE_PUBLIC_URL";
 
 describe("runtime capabilities", () => {
   let prev: string | undefined;
@@ -77,7 +77,7 @@ describe("runtime capabilities", () => {
     it("reports webhooks unavailable with a remediation reason when env unset", () => {
       const caps = getRuntimeCapabilities();
       expect(caps.webhooks.available).toBe(false);
-      expect(caps.webhooks.reason).toMatch(/EASY_PUBLIC_URL/);
+      expect(caps.webhooks.reason).toMatch(/PLAYER_ONE_PUBLIC_URL/);
       // Remediation doc moved from OPERATIONS.md into the dev-skills tree.
       expect(caps.webhooks.reason).toMatch(/dev-skills\/operations\/SKILL\.md/);
     });

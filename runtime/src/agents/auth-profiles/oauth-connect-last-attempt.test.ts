@@ -50,7 +50,7 @@ describe("each row's last sign-in attempt", () => {
       at: at(15 * MINUTE),
       status: "failed",
       code: "session_restarted",
-      summary: "Easy restarted between starting the sign-in and pasting the code",
+      summary: "Player One restarted between starting the sign-in and pasting the code",
     });
   });
 
@@ -154,16 +154,16 @@ describe("reading it back from the trail on disk", () => {
   let stateDir: string;
 
   beforeEach(() => {
-    previousStateDir = process.env.EASY_STATE_DIR;
+    previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth-last-attempt-"));
-    process.env.EASY_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
   });
 
   afterEach(() => {
     if (previousStateDir === undefined) {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
-      process.env.EASY_STATE_DIR = previousStateDir;
+      process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
     }
     fs.rmSync(stateDir, { recursive: true, force: true });
   });

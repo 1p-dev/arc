@@ -2,7 +2,7 @@
 name: realty-buyer
 parent: realty-core
 description: "Buyer intake and triage in the post-NAR world — touring agreement before showings, a verified pre-approval, and the compensation-gap math everyone gets wrong."
-metadata: {"easy": {"emoji": "🔑", "always": false}}
+metadata: {"player-one": {"emoji": "🔑", "always": false}}
 disable-model-invocation: true
 ---
 

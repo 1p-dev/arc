@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { cleanupFlowBuildArtifacts } from "../../runtime/src/flowdown/builds/artifact-cleanup.js";
 import { createFlowBuild, getFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
 import { clearRuns, createRun } from "../../runtime/src/flowdown/store/runs.js";

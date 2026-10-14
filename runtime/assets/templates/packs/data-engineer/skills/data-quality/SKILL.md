@@ -2,7 +2,7 @@
 name: data-quality
 parent: data-core
 description: "Data-quality field notes: the checks that catch real incidents, distribution-drift thresholds that don't cry wolf, and the DLQ traps pros learn the hard way."
-metadata: {"easy": {"emoji": "✅", "always": false}}
+metadata: {"player-one": {"emoji": "✅", "always": false}}
 disable-model-invocation: true
 ---
 

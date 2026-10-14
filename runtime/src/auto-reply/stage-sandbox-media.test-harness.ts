@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { MsgContext, TemplateContext } from "./templating.js";
 
 export async function withSandboxMediaTempHome<T>(prefix: string, fn: (home: string) => Promise<T>): Promise<T> {
@@ -24,7 +24,7 @@ export function createSandboxMediaContexts(mediaPath: string): {
   return { ctx, sessionCtx: { ...ctx } };
 }
 
-export function createSandboxMediaStageConfig(home: string): EasyConfig {
+export function createSandboxMediaStageConfig(home: string): PlayerOneConfig {
   return {
     agents: {
       defaults: {
@@ -38,5 +38,5 @@ export function createSandboxMediaStageConfig(home: string): EasyConfig {
     },
     channels: { whatsapp: { allowFrom: ["*"] } },
     session: { store: join(home, "sessions.json") },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }

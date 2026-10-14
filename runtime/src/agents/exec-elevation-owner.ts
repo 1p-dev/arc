@@ -39,7 +39,7 @@
 import { resolveElevatedPermissions } from "../auto-reply/reply/reply-elevated.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import { normalizeElevatedLevel, type ElevatedLevel } from "../auto-reply/thinking.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { resolveAgentConfig } from "./agent-scope.js";
@@ -125,7 +125,7 @@ export function isFlowOwnedSessionKey(sessionKey: string | undefined | null): bo
  * or on the agent. An instance with none has never been asked the question,
  * which is not the same as having answered "nobody".
  */
-export function elevationAllowFromWritten(cfg: EasyConfig, agentId: string, provider: string): boolean {
+export function elevationAllowFromWritten(cfg: PlayerOneConfig, agentId: string, provider: string): boolean {
   const key = provider.trim().toLowerCase();
   const globalList = (cfg.tools?.elevated?.allowFrom as Record<string, unknown> | undefined)?.[key];
   const agentList = (
@@ -253,7 +253,7 @@ export function isSenderlessDashboardOwner(owner: ExecElevationOwner): boolean {
  * and it is read the same way whether the run is a chat turn, a scheduled run or
  * a spawned child.
  */
-export function resolveAgentElevatedDefault(cfg: EasyConfig, agentId: string): ElevatedLevel | undefined {
+export function resolveAgentElevatedDefault(cfg: PlayerOneConfig, agentId: string): ElevatedLevel | undefined {
   const id = agentId.trim();
   const list = cfg.agents?.list;
   const entry = Array.isArray(list)
@@ -278,7 +278,7 @@ export function resolveAgentElevatedDefault(cfg: EasyConfig, agentId: string): E
  * "unresolved" itself; that is a caller policy, not this function's.
  */
 export function resolveOwnerExecElevation(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   owner: ExecElevationOwner | undefined;
   /** A stored per-conversation level, e.g. from an earlier `/elevated`. */

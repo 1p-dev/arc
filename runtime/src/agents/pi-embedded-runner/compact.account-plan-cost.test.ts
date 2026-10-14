@@ -17,7 +17,7 @@ import {
  * and the listed price under a per-token one.
  *
  * The provider is the fixture's priced provider with the plan switch
- * (runtime/test/fixtures/models/easy-fixture-l5-plan.jsonc), installed from the
+ * (runtime/test/fixtures/models/player-one-fixture-l5-plan.jsonc), installed from the
  * compaction's own module registry after the harness resets it.
  */
 

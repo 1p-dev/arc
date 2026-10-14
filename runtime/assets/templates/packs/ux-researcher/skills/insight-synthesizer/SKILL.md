@@ -2,7 +2,7 @@
 name: insight-synthesizer
 parent: ux-research-core
 description: "Bottom-up synthesis to insights, evidence-backed personas, and journey maps — affinity/thematic coding, the observation/interpretation/so-what split kept honest, every persona trait and emotion point traceable to a transcript line."
-metadata: {"easy": {"emoji": "🧩", "always": false}}
+metadata: {"player-one": {"emoji": "🧩", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,5 +1,5 @@
-import type { ProviderResolveDynamicModelContext, ProviderRuntimeModel } from "easy/plugin-sdk/core";
-import { applyXaiModelCompat, normalizeModelCompat } from "easy/plugin-sdk/provider-models";
+import type { ProviderResolveDynamicModelContext, ProviderRuntimeModel } from "player-one/plugin-sdk/core";
+import { applyXaiModelCompat, normalizeModelCompat } from "player-one/plugin-sdk/provider-models";
 import { resolveXaiCatalogEntry, XAI_BASE_URL, xaiCatalogueApi } from "./model-definitions.js";
 
 /**

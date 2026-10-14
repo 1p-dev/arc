@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { onProjectsChanged } from "./events.js";
 import { SKILL_NOTES_MAX_BYTES } from "./skill-notes-limit.js";
 import {
@@ -54,18 +54,18 @@ function writeInput(
 
 beforeEach(async () => {
   fixtureRoot = await mkdtemp(path.join(os.tmpdir(), "project-skills-store-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = path.join(fixtureRoot, "state");
-  setEasyDbPathForTests(path.join(fixtureRoot, "easy.db"));
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = path.join(fixtureRoot, "state");
+  setPlayerOneDbPathForTests(path.join(fixtureRoot, "1p.db"));
 });
 
 afterEach(async () => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   await rm(fixtureRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 10 });
 });
@@ -273,7 +273,7 @@ describe("project skill store", () => {
     ]);
     expect((await readProjectSkillFile({ ...ref, filePath: "SKILL.md" })).toString("utf8")).toContain("second");
 
-    const auditPath = path.join(process.env.EASY_STATE_DIR!, "projects", ".project-skills", "audit.jsonl");
+    const auditPath = path.join(process.env.PLAYER_ONE_STATE_DIR!, "projects", ".project-skills", "audit.jsonl");
     const actions = (await readFile(auditPath, "utf8"))
       .trim()
       .split("\n")
@@ -302,7 +302,7 @@ describe("project skill store", () => {
       "Follow the project approval sequence.",
     );
 
-    const auditPath = path.join(process.env.EASY_STATE_DIR!, "projects", ".project-skills", "audit.jsonl");
+    const auditPath = path.join(process.env.PLAYER_ONE_STATE_DIR!, "projects", ".project-skills", "audit.jsonl");
     const actions = (await readFile(auditPath, "utf8"))
       .trim()
       .split("\n")

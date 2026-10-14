@@ -4,7 +4,7 @@ import {
   VLLM_MODEL_PLACEHOLDER,
   VLLM_PROVIDER_LABEL,
 } from "../agents/vllm-defaults.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import {
   applyProviderDefaultModel,
@@ -20,9 +20,9 @@ export const VLLM_DEFAULT_MAX_TOKENS = SELF_HOSTED_DEFAULT_MAX_TOKENS;
 export const VLLM_DEFAULT_COST = SELF_HOSTED_DEFAULT_COST;
 
 export async function promptAndConfigureVllm(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: WizardPrompter;
-}): Promise<{ config: EasyConfig; modelId: string; modelRef: string }> {
+}): Promise<{ config: PlayerOneConfig; modelId: string; modelRef: string }> {
   const result = await promptAndConfigureOpenAICompatibleSelfHostedProvider({
     cfg: params.cfg,
     prompter: params.prompter,

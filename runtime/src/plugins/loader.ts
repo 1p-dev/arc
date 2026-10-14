@@ -5,7 +5,7 @@ import { createJiti } from "jiti";
 import { isSamePath, isWithin } from "../canon/paths.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { isChannelConfigured } from "../config/channel-configured.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { isCoreBootTraceEnabled } from "../gateway/core-boot-trace.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
@@ -28,7 +28,7 @@ import {
   type NormalizedPluginsConfig,
 } from "./config-state.js";
 import { CORE_SUCCEEDED_PLUGIN_IDS, installCoreCommands } from "./core-registrations.js";
-import { discoverEasyPlugins } from "./discovery.js";
+import { discoverPlayerOnePlugins } from "./discovery.js";
 import { initializeGlobalHookRunner } from "./hook-runner-global.js";
 import { clearPluginInteractiveHandlers } from "./interactive.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
@@ -53,8 +53,8 @@ import {
   shouldPreferNativeJiti,
 } from "./sdk-alias.js";
 import type {
-  EasyPluginDefinition,
-  EasyPluginModule,
+  PlayerOnePluginDefinition,
+  PlayerOnePluginModule,
   PluginDiagnostic,
   PluginBundleFormat,
   PluginFormat,
@@ -64,7 +64,7 @@ import type {
 export type PluginLoadResult = PluginRegistry;
 
 export type PluginLoadOptions = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   // Allows callers to resolve plugin roots and load paths against an explicit env
   // instead of the process-global environment.
@@ -340,8 +340,8 @@ function validatePluginConfig(params: { schema?: Record<string, unknown>; cacheK
 }
 
 function resolvePluginModuleExport(moduleExport: unknown): {
-  definition?: EasyPluginDefinition;
-  register?: EasyPluginDefinition["register"];
+  definition?: PlayerOnePluginDefinition;
+  register?: PlayerOnePluginDefinition["register"];
 } {
   const resolved =
     moduleExport && typeof moduleExport === "object" && "default" in (moduleExport as Record<string, unknown>)
@@ -349,11 +349,11 @@ function resolvePluginModuleExport(moduleExport: unknown): {
       : moduleExport;
   if (typeof resolved === "function") {
     return {
-      register: resolved as EasyPluginDefinition["register"],
+      register: resolved as PlayerOnePluginDefinition["register"],
     };
   }
   if (resolved && typeof resolved === "object") {
-    const def = resolved as EasyPluginDefinition;
+    const def = resolved as PlayerOnePluginDefinition;
     const register = def.register ?? def.activate;
     return { definition: def, register };
   }
@@ -385,7 +385,7 @@ function shouldLoadChannelPluginInSetupRuntime(params: {
   manifestChannels: string[];
   setupSource?: string;
   startupDeferConfiguredChannelFullLoadUntilAfterListen?: boolean;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   preferSetupRuntimeForChannelPlugins?: boolean;
 }): boolean {
@@ -456,7 +456,7 @@ function createPluginRecord(params: {
  * Plugins whose load/register failure must take the runtime DOWN rather than boot it into a
  * broken state (the pattern that caught the 2026-06-22 stale-deploy: a silent failure boots a
  * dead shell). Empty since THE FLIP (plugin-migration chunk 23): team-orchestration's
- * registrations are the runtime's own (`gateway/easy-registrations/install.ts`), so there is
+ * registrations are the runtime's own (`gateway/player-one-registrations/install.ts`), so there is
  * no critical plugin left -- a compile failure in the flipped surface fails the BUILD, which
  * is even louder.
  */
@@ -487,7 +487,7 @@ function recordPluginError(params: {
   fatalOnCriticalActivation: boolean;
 }) {
   const errorText =
-    process.env.EASY_PLUGIN_LOADER_DEBUG_STACKS === "1" &&
+    process.env.PLAYER_ONE_PLUGIN_LOADER_DEBUG_STACKS === "1" &&
     params.error instanceof Error &&
     typeof params.error.stack === "string"
       ? params.error.stack
@@ -512,14 +512,14 @@ function recordPluginError(params: {
   if (
     params.fatalOnCriticalActivation &&
     CRITICAL_PLUGIN_IDS.has(params.record.id) &&
-    process.env.EASY_ALLOW_CRITICAL_PLUGIN_FAILURE !== "1"
+    process.env.PLAYER_ONE_ALLOW_CRITICAL_PLUGIN_FAILURE !== "1"
   ) {
     params.logger.error(
       `[plugins] FATAL: critical plugin "${params.record.id}" failed to load/register, so the ` +
         `gateway cannot serve app RPCs -- every method would answer "unknown method" and the UI ` +
         `would fall back to onboarding. Exiting so the failure is visible and systemd restarts; a ` +
         `broken or version-skewed deploy must fail loud, not boot into a dead shell. Set ` +
-        `EASY_ALLOW_CRITICAL_PLUGIN_FAILURE=1 to boot anyway. Error: ${displayError}`,
+        `PLAYER_ONE_ALLOW_CRITICAL_PLUGIN_FAILURE=1 to boot anyway. Error: ${displayError}`,
     );
     process.exit(1);
   }
@@ -584,7 +584,7 @@ function matchesPathMatcher(matcher: PathMatcher, sourcePath: string): boolean {
   }
   // Spelling-aware on both halves: the matcher holds CONFIGURED paths
   // (`plugins.load.paths`, `plugins.installs[*].installPath`) while the
-  // candidate source is DERIVED from `resolveEasyConfigHome`. Raw, a plugin
+  // candidate source is DERIVED from `resolvePlayerOneConfigHome`. Raw, a plugin
   // recorded before the 2026-09-02 spelling flip stops matching its own
   // registration and loses explicit-install precedence to a bundled copy.
   for (const exactPath of matcher.exact) {
@@ -596,7 +596,7 @@ function matchesPathMatcher(matcher: PathMatcher, sourcePath: string): boolean {
 }
 
 function buildProvenanceIndex(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   normalizedLoadPaths: string[];
   env: NodeJS.ProcessEnv;
 }): PluginProvenanceIndex {
@@ -662,7 +662,7 @@ function matchesExplicitInstallRule(params: {
 }
 
 function resolveCandidateDuplicateRank(params: {
-  candidate: ReturnType<typeof discoverEasyPlugins>["candidates"][number];
+  candidate: ReturnType<typeof discoverPlayerOnePlugins>["candidates"][number];
   manifestByRoot: Map<string, ReturnType<typeof loadPluginManifestRegistry>["plugins"][number]>;
   provenance: PluginProvenanceIndex;
   env: NodeJS.ProcessEnv;
@@ -696,8 +696,8 @@ function resolveCandidateDuplicateRank(params: {
 }
 
 function compareDuplicateCandidateOrder(params: {
-  left: ReturnType<typeof discoverEasyPlugins>["candidates"][number];
-  right: ReturnType<typeof discoverEasyPlugins>["candidates"][number];
+  left: ReturnType<typeof discoverPlayerOnePlugins>["candidates"][number];
+  right: ReturnType<typeof discoverPlayerOnePlugins>["candidates"][number];
   manifestByRoot: Map<string, ReturnType<typeof loadPluginManifestRegistry>["plugins"][number]>;
   provenance: PluginProvenanceIndex;
   env: NodeJS.ProcessEnv;
@@ -786,7 +786,7 @@ function warnAboutUntrackedLoadedPlugins(params: {
   }
 }
 
-function activatePluginRegistry(registry: PluginRegistry, cacheKey: string, config: EasyConfig | undefined): void {
+function activatePluginRegistry(registry: PluginRegistry, cacheKey: string, config: PlayerOneConfig | undefined): void {
   setActivePluginRegistry(registry, cacheKey);
   initializeGlobalHookRunner(registry, config);
   // The runtime's own commands, appended AFTER the registry's (ruling R1):
@@ -809,7 +809,7 @@ type RegistryBuild = {
   /** Where the registrations land. */
   generation: PluginGeneration;
   /** The discovery the generation key was derived from, so it is walked once per call. */
-  discovery: ReturnType<typeof discoverEasyPlugins>;
+  discovery: ReturnType<typeof discoverPlayerOnePlugins>;
   manifestRegistry: ReturnType<typeof loadPluginManifestRegistry>;
 };
 
@@ -819,7 +819,7 @@ type RegistryBuild = {
  * scoped call registers only the plugins it names (a utility process never
  * imports the bundle it did not ask for); an unscoped call completes the
  * generation. The caching, scoping and activation decisions are the
- * orchestrator's (`loadEasyPlugins`); this function only registers.
+ * orchestrator's (`loadPlayerOnePlugins`); this function only registers.
  */
 function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): void {
   const generation = build.generation;
@@ -1043,7 +1043,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
   // BEFORE the heavy module load, so a plugin that blocks the boot is named by
   // the last line before the log gap.
   // The first-build trace is part of the boot instrument and prints only with
-  // `EASY_BOOT_MARKS=1`; the activating boot's lines are as they always were.
+  // `PLAYER_ONE_BOOT_MARKS=1`; the activating boot's lines are as they always were.
   const traceBoot = !validateOnly && (shouldActivate || (!firstBuildTraced && isCoreBootTraceEnabled()));
   if (!validateOnly) {
     firstBuildTraced = true;
@@ -1195,7 +1195,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
           level: "warn",
           pluginId: record.id,
           source: record.source,
-          message: `bundle capability detected but not wired into Easy yet: ${capability}`,
+          message: `bundle capability detected but not wired into Player One yet: ${capability}`,
         });
       }
       if (
@@ -1284,7 +1284,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
       );
     }
 
-    let mod: EasyPluginModule | null = null;
+    let mod: PlayerOnePluginModule | null = null;
     try {
       if (candidate.origin === "bundled" && shouldPreferNativeJiti(safeSource)) {
         // A bundled entry that ships compiled is Node's to load, with no jiti
@@ -1296,17 +1296,17 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
         // into a second module graph, then failed anyway: Node's own error is
         // the useful one. Source (.ts) entries and installed plugins, which do
         // need the aliases and the transform, keep the jiti path below.
-        mod = nativeRequire(safeSource) as EasyPluginModule;
+        mod = nativeRequire(safeSource) as PlayerOnePluginModule;
       } else if (safeSource.endsWith(".cjs")) {
         try {
-          mod = nativeRequire(safeSource) as EasyPluginModule;
+          mod = nativeRequire(safeSource) as PlayerOnePluginModule;
         } catch {
           // Fall back to jiti for .cjs entries native require cannot handle
           // (e.g. bare specifiers that only resolve through the alias map).
-          mod = getJiti(safeSource)(safeSource) as EasyPluginModule;
+          mod = getJiti(safeSource)(safeSource) as PlayerOnePluginModule;
         }
       } else {
-        mod = getJiti(safeSource)(safeSource) as EasyPluginModule;
+        mod = getJiti(safeSource)(safeSource) as PlayerOnePluginModule;
       }
     } catch (err) {
       recordPluginError({
@@ -1585,16 +1585,16 @@ function buildRegistryView(
  * "once per process" hold across agents and turns, not only across the boot's
  * four passes.
  */
-function discoverForGeneration(options: PluginLoadOptions, cfg: EasyConfig, env: NodeJS.ProcessEnv) {
+function discoverForGeneration(options: PluginLoadOptions, cfg: PlayerOneConfig, env: NodeJS.ProcessEnv) {
   const normalized = normalizePluginsConfig(cfg.plugins);
   // `cache: false` asks for fresh discovery only from a caller that ACTIVATES
   // (a plugin installed since the last build). A snapshot must pass it (see
-  // loadEasyPlugins), and there it means only "do not keep this load's
+  // loadPlayerOnePlugins), and there it means only "do not keep this load's
   // result": discovery and the manifest registry keep their caches, whose
   // freshness the explicit clears own. Passing it through made every provider
   // lookup re-walk every plugin root and re-read every manifest (#824).
   const discoveryCache = options.cache === false && options.activate !== false ? false : undefined;
-  const discovery = discoverEasyPlugins({
+  const discovery = discoverPlayerOnePlugins({
     workspaceDir: options.workspaceDir,
     extraPaths: normalized.loadPaths,
     cache: discoveryCache,
@@ -1627,11 +1627,11 @@ function hasExplicitRuntime(options: PluginLoadOptions): boolean {
   return Boolean(runtime?.subagent || runtime?.sessionInput || runtime?.connections);
 }
 
-export function loadEasyPlugins(options: PluginLoadOptions = {}): PluginRegistry {
+export function loadPlayerOnePlugins(options: PluginLoadOptions = {}): PluginRegistry {
   // Snapshot (non-activating) loads must disable the cache to avoid storing a registry
   // whose commands were never globally registered.
   if (options.activate === false && options.cache !== false) {
-    throw new Error("loadEasyPlugins: activate:false requires cache:false to prevent command registry divergence");
+    throw new Error("loadPlayerOnePlugins: activate:false requires cache:false to prevent command registry divergence");
   }
   const env = options.env ?? process.env;
   const cfg = applyTestPluginDefaults(options.config ?? {}, env);

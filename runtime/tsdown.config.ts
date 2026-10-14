@@ -32,7 +32,7 @@ const SUPPRESSED_EVAL_WARNING_PATHS = [
 ] as const;
 
 function buildInputOptions(options: InputOptionsArg): InputOptionsReturn {
-  if (process.env.OPENCLAW_BUILD_VERBOSE === "1") {
+  if (process.env.PLAYER_ONE_BUILD_VERBOSE === "1") {
     return undefined;
   }
 
@@ -74,9 +74,9 @@ function nodeBuildConfig(config: UserConfig): UserConfig {
     // Minify the shipped bundle: strip whitespace/comments, drop dead code, and
     // mangle identifiers. rolldown/oxc exposes no keep-names option, so function
     // and class identifiers are mangled too (stack traces show mangled names).
-    // This is for IP protection, not size. Set EASY_NO_MINIFY=1 for a readable
+    // This is for IP protection, not size. Set PLAYER_ONE_NO_MINIFY=1 for a readable
     // build when you need to debug a production stack trace.
-    minify: process.env.EASY_NO_MINIFY !== "1",
+    minify: process.env.PLAYER_ONE_NO_MINIFY !== "1",
     inputOptions: buildInputOptions,
   };
 }

@@ -5,7 +5,7 @@ import {
   runSetupWizardConfigure,
   type WizardPrompter,
 } from "../../../test/helpers/extensions/setup-wizard.js";
-import type { EasyConfig } from "../api.js";
+import type { PlayerOneConfig } from "../api.js";
 import { linePlugin } from "./channel.js";
 
 const lineConfigure = createPluginSetupWizardConfigure(linePlugin);
@@ -26,7 +26,7 @@ describe("line setup wizard", () => {
 
     const result = await runSetupWizardConfigure({
       configure: lineConfigure,
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       prompter,
       options: {},
     });

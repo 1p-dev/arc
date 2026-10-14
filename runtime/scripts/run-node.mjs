@@ -192,7 +192,7 @@ const hasSourceMtimeChanged = (stampMtime, deps) => {
 };
 
 const shouldBuild = (deps) => {
-  if (deps.env.OPENCLAW_FORCE_BUILD === "1") {
+  if (deps.env.PLAYER_ONE_FORCE_BUILD === "1") {
     return true;
   }
   const stamp = readBuildStamp(deps);
@@ -234,14 +234,14 @@ const shouldBuild = (deps) => {
 };
 
 const logRunner = (message, deps) => {
-  if (deps.env.OPENCLAW_RUNNER_LOG === "0") {
+  if (deps.env.PLAYER_ONE_RUNNER_LOG === "0") {
     return;
   }
   deps.stderr.write(`[openclaw] ${message}\n`);
 };
 
-const runEasy = async (deps) => {
-  const nodeProcess = deps.spawn(deps.execPath, ["easy.mjs", ...deps.args], {
+const runPlayerOne = async (deps) => {
+  const nodeProcess = deps.spawn(deps.execPath, ["1p.mjs", ...deps.args], {
     cwd: deps.cwd,
     env: deps.env,
     stdio: "inherit",
@@ -310,7 +310,7 @@ export async function runNodeMain(params = {}) {
     if (!(await syncRuntimeArtifacts(deps))) {
       return 1;
     }
-    return await runEasy(deps);
+    return await runPlayerOne(deps);
   }
 
   logRunner("Building TypeScript (dist is stale).", deps);
@@ -335,7 +335,7 @@ export async function runNodeMain(params = {}) {
     return 1;
   }
   writeBuildStamp(deps);
-  return await runEasy(deps);
+  return await runPlayerOne(deps);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

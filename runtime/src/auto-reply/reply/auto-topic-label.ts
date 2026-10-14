@@ -15,7 +15,7 @@
 import { jobAccount } from "../../agents/model-selection.js";
 import { AUTO_TITLE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { completeSimpleText } from "../../agents/simple-completion.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 export { resolveAutoTopicLabelConfig } from "./auto-topic-label-config.js";
 export type { AutoTopicLabelConfig } from "../../config/types.telegram.js";
@@ -29,7 +29,7 @@ export type AutoTopicLabelParams = {
   /** System prompt for the LLM. */
   prompt: string;
   /** The full config object. */
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   /** Agent ID for model resolution. */
   agentId?: string;
   /** Routed agent directory for model/auth resolution. */
@@ -43,7 +43,7 @@ export type AutoTopicLabelParams = {
 export async function generateTopicLabel(params: {
   userMessage: string;
   prompt: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId?: string;
   agentDir?: string;
   /** The DM's session as the caller read it: the account its label runs on. */

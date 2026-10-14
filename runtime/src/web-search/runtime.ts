@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   coerceSecretRef,
   normalizeResolvedSecretInputString,
@@ -13,14 +13,14 @@ import { sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-provi
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 
-type WebSearchConfig = NonNullable<EasyConfig["tools"]>["web"] extends infer Web
+type WebSearchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
   ? Web extends { search?: infer Search }
     ? Search
     : undefined
   : undefined;
 
 export type ResolveWebSearchDefinitionParams = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sandboxed?: boolean;
   runtimeWebSearch?: RuntimeWebSearchMetadata;
   providerId?: string;
@@ -31,7 +31,7 @@ export type RunWebSearchParams = ResolveWebSearchDefinitionParams & {
   args: Record<string, unknown>;
 };
 
-function resolveSearchConfig(cfg?: EasyConfig): WebSearchConfig {
+function resolveSearchConfig(cfg?: PlayerOneConfig): WebSearchConfig {
   const search = cfg?.tools?.web?.search;
   if (!search || typeof search !== "object") {
     return undefined;
@@ -68,7 +68,7 @@ function hasEntryCredential(
     PluginWebSearchProviderEntry,
     "credentialPath" | "envVars" | "getConfiguredCredentialValue" | "getCredentialValue" | "requiresCredential"
   >,
-  config: EasyConfig | undefined,
+  config: PlayerOneConfig | undefined,
   search: WebSearchConfig | undefined,
 ): boolean {
   if (!providerRequiresCredential(provider)) {
@@ -91,7 +91,7 @@ function hasEntryCredential(
  * (`WebSearchProviderPlugin.hasConnectedAccount`). A check that throws counts
  * as no account.
  */
-function hasConnectedAccount(provider: PluginWebSearchProviderEntry, config: EasyConfig | undefined): boolean {
+function hasConnectedAccount(provider: PluginWebSearchProviderEntry, config: PlayerOneConfig | undefined): boolean {
   try {
     return provider.hasConnectedAccount?.(config) === true;
   } catch {
@@ -107,7 +107,7 @@ function hasConnectedAccount(provider: PluginWebSearchProviderEntry, config: Eas
  * only the selected provider's reference into its snapshot; an account's key
  * is likewise read when a search runs.
  */
-export function hasWebSearchProviderCredential(provider: PluginWebSearchProviderEntry, config?: EasyConfig): boolean {
+export function hasWebSearchProviderCredential(provider: PluginWebSearchProviderEntry, config?: PlayerOneConfig): boolean {
   if (!providerRequiresCredential(provider)) {
     return true;
   }
@@ -121,14 +121,14 @@ export function hasWebSearchProviderCredential(provider: PluginWebSearchProvider
   return Boolean(readProviderEnvValue(provider.envVars)) || hasConnectedAccount(provider, config);
 }
 
-export function listWebSearchProviders(params?: { config?: EasyConfig }): PluginWebSearchProviderEntry[] {
+export function listWebSearchProviders(params?: { config?: PlayerOneConfig }): PluginWebSearchProviderEntry[] {
   return resolveRuntimeWebSearchProviders({
     config: params?.config,
     bundledAllowlistCompat: true,
   });
 }
 
-export function listConfiguredWebSearchProviders(params?: { config?: EasyConfig }): PluginWebSearchProviderEntry[] {
+export function listConfiguredWebSearchProviders(params?: { config?: PlayerOneConfig }): PluginWebSearchProviderEntry[] {
   return resolvePluginWebSearchProviders({
     config: params?.config,
     bundledAllowlistCompat: true,
@@ -149,7 +149,7 @@ export function listConfiguredWebSearchProviders(params?: { config?: EasyConfig 
  */
 export function resolveWebSearchProviderId(params: {
   search?: WebSearchConfig;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   providers?: PluginWebSearchProviderEntry[];
 }): string {
   const providers = sortWebSearchProvidersForAutoDetect(

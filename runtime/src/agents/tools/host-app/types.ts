@@ -18,13 +18,13 @@ export interface AppRespawnPolicy {
   windowMs: number;
 }
 
-/** The stable public URL binding for a process-backed site, managed through Easy Admin. */
+/** The stable public URL binding for a process-backed site, managed through Player One Admin. */
 export interface AppUrlBinding {
   /** Local port the public URL routes to. */
   port: number;
   /** The STABLE public subdomain / custom domain. The URL is a function of this. */
   domain: string;
-  /** Easy Admin binding GUID once created. */
+  /** Player One Admin binding GUID once created. */
   bindingId?: string;
   /** "allocated" = first minted by /internal/sites; "custom" = operator-owned domain. */
   kind: "allocated" | "custom";
@@ -41,7 +41,7 @@ export interface AppUrlBinding {
   notRouting?: {
     /** Epoch ms of the failed re-bind. */
     since: number;
-    /** What Easy Admin said, for the operator and the heal path. */
+    /** What Player One Admin said, for the operator and the heal path. */
     reason: string;
   };
 }

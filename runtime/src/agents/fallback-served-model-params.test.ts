@@ -18,7 +18,7 @@
  * entry's params.
  */
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveExtraParams } from "./pi-embedded-runner/extra-params.js";
 import { resolveAttemptThinking } from "./thinking-resolution.js";
 
@@ -28,7 +28,7 @@ const SERVED = { provider: "xai", model: "grok-4.7" } as const;
 /** mai's shape: one line of effort config, on the requested model only. */
 const MAI_CONFIG = {
   agents: { defaults: { models: { "openai-codex/gpt-5.6-terra": { params: { thinking: "medium" } } } } },
-} as unknown as EasyConfig;
+} as unknown as PlayerOneConfig;
 
 describe("a served fallback candidate and the requested model's config entry", () => {
   it("runs the served model at its own catalogue default, not the requested model's configured medium", () => {
@@ -71,7 +71,7 @@ describe("a served fallback candidate and the requested model's config entry", (
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     expect(resolveAttemptThinking({ cfg, ...SERVED, requestedModel: REQUESTED, session: "medium" })).toMatchObject({
       level: "low",

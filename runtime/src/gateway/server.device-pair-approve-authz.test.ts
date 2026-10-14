@@ -25,7 +25,7 @@ import {
 installGatewayTestHooks({ scope: "suite" });
 
 function resolveDeviceIdentityPath(name: string): string {
-  const root = process.env.EASY_STATE_DIR ?? process.env.HOME ?? os.tmpdir();
+  const root = process.env.PLAYER_ONE_STATE_DIR ?? process.env.HOME ?? os.tmpdir();
   return path.join(root, "test-device-identities", `${name}.json`);
 }
 

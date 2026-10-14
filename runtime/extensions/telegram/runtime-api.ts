@@ -1,15 +1,15 @@
 export type {
   ChannelMessageActionAdapter,
   ChannelPlugin,
-  EasyConfig,
-  EasyPluginApi,
+  PlayerOneConfig,
+  PlayerOnePluginApi,
   PluginRuntime,
   TelegramAccountConfig,
   TelegramActionConfig,
   TelegramNetworkConfig,
-} from "easy/plugin-sdk/telegram";
+} from "player-one/plugin-sdk/telegram";
 export type { TelegramApiOverride } from "./src/send.js";
-export type { EasyPluginService, EasyPluginServiceContext, PluginLogger } from "easy/plugin-sdk/core";
+export type { PlayerOnePluginService, PlayerOnePluginServiceContext, PluginLogger } from "player-one/plugin-sdk/core";
 export type {
   AcpRuntime,
   AcpRuntimeCapabilities,
@@ -21,8 +21,8 @@ export type {
   AcpRuntimeTurnInput,
   AcpRuntimeErrorCode,
   AcpSessionUpdateTag,
-} from "easy/plugin-sdk/acp-runtime";
-export { AcpRuntimeError } from "easy/plugin-sdk/acp-runtime";
+} from "player-one/plugin-sdk/acp-runtime";
+export { AcpRuntimeError } from "player-one/plugin-sdk/acp-runtime";
 
 export {
   buildTokenChannelStatusSummary,
@@ -34,7 +34,7 @@ export {
   projectCredentialSnapshotFields,
   resolveConfiguredFromCredentialStatuses,
   resolveTelegramPollVisibility,
-} from "easy/plugin-sdk/telegram";
+} from "player-one/plugin-sdk/telegram";
 export {
   buildChannelConfigSchema,
   getChatChannelMeta,
@@ -46,7 +46,7 @@ export {
   readStringParam,
   resolvePollMaxSelections,
   TelegramConfigSchema,
-} from "easy/plugin-sdk/telegram-core";
+} from "player-one/plugin-sdk/telegram-core";
 export type { TelegramProbe } from "./src/probe.js";
 export { auditTelegramGroupMembership, collectTelegramUnmentionedGroupIds } from "./src/audit.js";
 export { telegramMessageActions } from "./src/channel-actions.js";

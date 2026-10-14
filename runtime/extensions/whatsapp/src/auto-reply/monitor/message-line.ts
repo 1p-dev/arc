@@ -1,6 +1,6 @@
-import { resolveMessagePrefix } from "easy/plugin-sdk/agent-runtime";
-import { formatInboundEnvelope, type EnvelopeFormatOptions } from "easy/plugin-sdk/channel-inbound";
-import type { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { resolveMessagePrefix } from "player-one/plugin-sdk/agent-runtime";
+import { formatInboundEnvelope, type EnvelopeFormatOptions } from "player-one/plugin-sdk/channel-inbound";
+import type { loadConfig } from "player-one/plugin-sdk/config-runtime";
 import type { WebInboundMsg } from "../types.js";
 
 export function formatReplyContext(msg: WebInboundMsg) {

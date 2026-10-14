@@ -1,8 +1,8 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { ChannelGroupPolicy } from "easy/plugin-sdk/config-runtime";
-import type { TelegramAccountConfig } from "easy/plugin-sdk/config-runtime";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import type { MockFn } from "easy/plugin-sdk/testing";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { ChannelGroupPolicy } from "player-one/plugin-sdk/config-runtime";
+import type { TelegramAccountConfig } from "player-one/plugin-sdk/config-runtime";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import type { MockFn } from "player-one/plugin-sdk/testing";
 import { vi } from "vitest";
 import {
   createNativeCommandTestParams,
@@ -11,14 +11,14 @@ import {
 import type { RegisterTelegramNativeCommandsParams } from "./bot-native-commands.js";
 import { registerTelegramNativeCommands } from "./bot-native-commands.js";
 
-type GetPluginCommandSpecsFn = typeof import("easy/plugin-sdk/plugin-runtime").getPluginCommandSpecs;
-type MatchPluginCommandFn = typeof import("easy/plugin-sdk/plugin-runtime").matchPluginCommand;
-type ExecutePluginCommandFn = typeof import("easy/plugin-sdk/plugin-runtime").executePluginCommand;
+type GetPluginCommandSpecsFn = typeof import("player-one/plugin-sdk/plugin-runtime").getPluginCommandSpecs;
+type MatchPluginCommandFn = typeof import("player-one/plugin-sdk/plugin-runtime").matchPluginCommand;
+type ExecutePluginCommandFn = typeof import("player-one/plugin-sdk/plugin-runtime").executePluginCommand;
 type DispatchReplyWithBufferedBlockDispatcherFn =
-  typeof import("easy/plugin-sdk/reply-runtime").dispatchReplyWithBufferedBlockDispatcher;
+  typeof import("player-one/plugin-sdk/reply-runtime").dispatchReplyWithBufferedBlockDispatcher;
 type DispatchReplyWithBufferedBlockDispatcherResult = Awaited<ReturnType<DispatchReplyWithBufferedBlockDispatcherFn>>;
 type RecordInboundSessionMetaSafeFn =
-  typeof import("easy/plugin-sdk/conversation-runtime").recordInboundSessionMetaSafe;
+  typeof import("player-one/plugin-sdk/conversation-runtime").recordInboundSessionMetaSafe;
 type AnyMock = MockFn<(...args: unknown[]) => unknown>;
 type AnyAsyncMock = MockFn<(...args: unknown[]) => Promise<unknown>>;
 type NativeCommandHarness = {
@@ -38,7 +38,7 @@ export const getPluginCommandSpecs = pluginCommandMocks.getPluginCommandSpecs;
 export const matchPluginCommand = pluginCommandMocks.matchPluginCommand;
 export const executePluginCommand = pluginCommandMocks.executePluginCommand;
 
-vi.mock("easy/plugin-sdk/plugin-runtime", () => ({
+vi.mock("player-one/plugin-sdk/plugin-runtime", () => ({
   getPluginCommandSpecs: pluginCommandMocks.getPluginCommandSpecs,
   matchPluginCommand: pluginCommandMocks.matchPluginCommand,
   executePluginCommand: pluginCommandMocks.executePluginCommand,
@@ -60,24 +60,24 @@ const replyPipelineMocks = vi.hoisted(() => {
 });
 export const dispatchReplyWithBufferedBlockDispatcher = replyPipelineMocks.dispatchReplyWithBufferedBlockDispatcher;
 
-vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/reply-runtime")>();
+vi.mock("player-one/plugin-sdk/reply-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/reply-runtime")>();
   return {
     ...actual,
     finalizeInboundContext: replyPipelineMocks.finalizeInboundContext,
     dispatchReplyWithBufferedBlockDispatcher: replyPipelineMocks.dispatchReplyWithBufferedBlockDispatcher,
   };
 });
-vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/conversation-runtime")>();
+vi.mock("player-one/plugin-sdk/conversation-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/conversation-runtime")>();
   return {
     ...actual,
     recordInboundSessionMetaSafe: replyPipelineMocks.recordInboundSessionMetaSafe,
     readChannelAllowFromStore: vi.fn(async () => []),
   };
 });
-vi.mock("easy/plugin-sdk/channel-reply-pipeline", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/channel-reply-pipeline")>();
+vi.mock("player-one/plugin-sdk/channel-reply-pipeline", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/channel-reply-pipeline")>();
   return {
     ...actual,
     createChannelReplyPipeline: replyPipelineMocks.createChannelReplyPipeline,
@@ -93,7 +93,7 @@ vi.mock("./bot/delivery.replies.js", () => ({ deliverReplies: deliveryMocks.deli
 export { createNativeCommandTestParams };
 
 export function createNativeCommandsHarness(params?: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   runtime?: RuntimeEnv;
   telegramCfg?: TelegramAccountConfig;
   allowFrom?: string[];
@@ -108,7 +108,7 @@ export function createNativeCommandsHarness(params?: {
   const setMyCommands: AnyAsyncMock = vi.fn(async () => undefined);
   const log: AnyMock = vi.fn();
   const telegramDeps = {
-    loadConfig: vi.fn(() => params?.cfg ?? ({} as EasyConfig)),
+    loadConfig: vi.fn(() => params?.cfg ?? ({} as PlayerOneConfig)),
     resolveStorePath: vi.fn((storePath?: string) => storePath ?? "/tmp/sessions.json"),
     readChannelAllowFromStore: vi.fn(async () => []),
     upsertChannelPairingRequest: vi.fn(async () => ({ code: "PAIRCODE", created: true })),
@@ -134,7 +134,7 @@ export function createNativeCommandsHarness(params?: {
 
   registerTelegramNativeCommands({
     bot,
-    cfg: params?.cfg ?? ({} as EasyConfig),
+    cfg: params?.cfg ?? ({} as PlayerOneConfig),
     runtime: params?.runtime ?? ({ log } as unknown as RuntimeEnv),
     accountId: "default",
     telegramCfg: params?.telegramCfg ?? ({} as TelegramAccountConfig),

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
+import { resolvePlayerOnePackageRootSync } from "../infra/player-one-root.js";
 import { resolveUserPath } from "../utils.js";
 
 // How far above the package root to look for the checkout marker. The package
@@ -41,7 +41,7 @@ function isSourceCheckoutRoot(packageRoot: string): boolean {
 }
 
 export function resolveBundledPluginsDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const override = env.EASY_BUNDLED_PLUGINS_DIR?.trim();
+  const override = env.PLAYER_ONE_BUNDLED_PLUGINS_DIR?.trim();
   if (override) {
     return resolveUserPath(override, env);
   }
@@ -50,8 +50,8 @@ export function resolveBundledPluginsDir(env: NodeJS.ProcessEnv = process.env): 
 
   try {
     const packageRoots = [
-      resolveEasyPackageRootSync({ cwd: process.cwd() }),
-      resolveEasyPackageRootSync({ moduleUrl: import.meta.url }),
+      resolvePlayerOnePackageRootSync({ cwd: process.cwd() }),
+      resolvePlayerOnePackageRootSync({ moduleUrl: import.meta.url }),
     ].filter((entry, index, all): entry is string => Boolean(entry) && all.indexOf(entry) === index);
     for (const packageRoot of packageRoots) {
       const sourceExtensionsDir = path.join(packageRoot, "extensions");

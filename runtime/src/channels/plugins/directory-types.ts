@@ -1,7 +1,7 @@
-import type { EasyConfig } from "../../config/types.js";
+import type { PlayerOneConfig } from "../../config/types.js";
 
 export type DirectoryConfigParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   query?: string | null;
   limit?: number | null;

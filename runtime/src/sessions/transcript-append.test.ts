@@ -4,7 +4,7 @@ import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeInterruptedTurnIfNeeded } from "../agents/pi-embedded-runner/run/interrupted-turn.js";
-import { createEasySessionTranscriptHeader } from "../config/sessions/transcript-header.js";
+import { createPlayerOneSessionTranscriptHeader } from "../config/sessions/transcript-header.js";
 import { isAppendedWithoutRunMessage } from "./appended-without-run.js";
 import { buildAppendedTranscriptMessage } from "./chat-attachment-manifest.js";
 import { appendTranscriptMessage } from "./transcript-append.js";
@@ -19,10 +19,10 @@ afterEach(() => {
 });
 
 function createHeaderOnlyTranscript(): string {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "easy-plugin-transcript-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-plugin-transcript-"));
   tempDirs.push(directory);
   const sessionFilePath = path.join(directory, "session.jsonl");
-  const header = createEasySessionTranscriptHeader({
+  const header = createPlayerOneSessionTranscriptHeader({
     sessionId: "header-only-session",
     cwd: directory,
     timestamp: "2026-07-20T00:00:00.000Z",

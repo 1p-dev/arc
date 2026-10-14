@@ -7,13 +7,13 @@ import {
   DEFAULT_ACCOUNT_ID,
   listCombinedAccountIds,
   resolveMergedAccountConfig,
-  type EasyConfig,
-} from "easy/plugin-sdk/account-resolution";
-import { resolveDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/account-resolution";
+import { resolveDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
 import type { SynologyChatChannelConfig, ResolvedSynologyChatAccount, SynologyWebhookPathSource } from "./types.js";
 
-/** Extract the channel config from the full OpenClaw config object. */
-function getChannelConfig(cfg: EasyConfig): SynologyChatChannelConfig | undefined {
+/** Extract the channel config from the full Player One config object. */
+function getChannelConfig(cfg: PlayerOneConfig): SynologyChatChannelConfig | undefined {
   return cfg?.channels?.["synology-chat"];
 }
 
@@ -71,7 +71,7 @@ function parseRateLimitPerMinute(raw: string | undefined): number {
  * List all configured account IDs for this channel.
  * Returns ["default"] if there's a base config, plus any named accounts.
  */
-export function listAccountIds(cfg: EasyConfig): string[] {
+export function listAccountIds(cfg: PlayerOneConfig): string[] {
   const channelCfg = getChannelConfig(cfg);
   if (!channelCfg) {
     return [];
@@ -87,7 +87,7 @@ export function listAccountIds(cfg: EasyConfig): string[] {
  * Resolve a specific account by ID with full defaults applied.
  * Falls back to env vars for the "default" account.
  */
-export function resolveAccount(cfg: EasyConfig, accountId?: string | null): ResolvedSynologyChatAccount {
+export function resolveAccount(cfg: PlayerOneConfig, accountId?: string | null): ResolvedSynologyChatAccount {
   const channelCfg = getChannelConfig(cfg) ?? {};
   const id = accountId || DEFAULT_ACCOUNT_ID;
   const accountOverrides = id === DEFAULT_ACCOUNT_ID ? undefined : (channelCfg.accounts?.[id] ?? undefined);
@@ -106,7 +106,7 @@ export function resolveAccount(cfg: EasyConfig, accountId?: string | null): Reso
   const envNasHost = process.env.SYNOLOGY_NAS_HOST ?? "localhost";
   const envAllowedUserIds = process.env.SYNOLOGY_ALLOWED_USER_IDS ?? "";
   const envRateLimitValue = parseRateLimitPerMinute(process.env.SYNOLOGY_RATE_LIMIT);
-  const envBotName = process.env.OPENCLAW_BOT_NAME ?? "OpenClaw";
+  const envBotName = process.env.PLAYER_ONE_BOT_NAME ?? "Player One";
   const webhookPathSource = resolveWebhookPathSource({ accountId: id, channelCfg, rawAccount });
   const dangerouslyAllowInheritedWebhookPath =
     rawAccount.dangerouslyAllowInheritedWebhookPath ?? channelCfg.dangerouslyAllowInheritedWebhookPath ?? false;

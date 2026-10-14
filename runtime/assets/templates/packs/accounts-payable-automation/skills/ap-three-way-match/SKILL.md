@@ -2,7 +2,7 @@
 name: ap-three-way-match
 parent: ap-core
 description: "Reconcile invoice ↔ PO ↔ receipt — match keys, category tolerances, the exception taxonomy, and how to clear or queue each mismatch before an invoice is ever eligible for a run."
-metadata: {"easy": {"emoji": "🔗", "always": false}}
+metadata: {"player-one": {"emoji": "🔗", "always": false}}
 disable-model-invocation: true
 ---
 

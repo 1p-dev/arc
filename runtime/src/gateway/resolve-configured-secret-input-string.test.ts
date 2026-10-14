@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import {
   resolveConfiguredSecretInputWithFallback,
   resolveRequiredConfiguredSecretRefInputString,
 } from "./resolve-configured-secret-input-string.js";
 
-function createConfig(value: unknown): EasyConfig {
+function createConfig(value: unknown): PlayerOneConfig {
   return {
     gateway: {
       auth: {
@@ -17,7 +17,7 @@ function createConfig(value: unknown): EasyConfig {
         default: { source: "env" },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 describe("resolveConfiguredSecretInputWithFallback", () => {

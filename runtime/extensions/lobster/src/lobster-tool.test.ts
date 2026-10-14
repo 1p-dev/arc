@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyPluginApi, EasyPluginToolContext } from "../runtime-api.js";
+import type { PlayerOnePluginApi, PlayerOnePluginToolContext } from "../runtime-api.js";
 import {
   createWindowsCmdShimFixture,
   restorePlatformPathEnv,
@@ -27,7 +27,7 @@ vi.mock("node:child_process", async (importOriginal) => {
 
 let createLobsterTool: typeof import("./lobster-tool.js").createLobsterTool;
 
-function fakeApi(overrides: Partial<EasyPluginApi> = {}): EasyPluginApi {
+function fakeApi(overrides: Partial<PlayerOnePluginApi> = {}): PlayerOnePluginApi {
   return {
     id: "lobster",
     name: "lobster",
@@ -61,7 +61,7 @@ function fakeApi(overrides: Partial<EasyPluginApi> = {}): EasyPluginApi {
   };
 }
 
-function fakeCtx(overrides: Partial<EasyPluginToolContext> = {}): EasyPluginToolContext {
+function fakeCtx(overrides: Partial<PlayerOnePluginToolContext> = {}): PlayerOnePluginToolContext {
   return {
     config: {},
     workspaceDir: "/tmp",
@@ -82,7 +82,7 @@ describe("lobster plugin tool", () => {
   beforeAll(async () => {
     ({ createLobsterTool } = await import("./lobster-tool.js"));
 
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-lobster-plugin-"));
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-lobster-plugin-"));
   });
 
   afterEach(() => {
@@ -306,7 +306,7 @@ describe("lobster plugin tool", () => {
 
   it("can be gated off in sandboxed contexts", async () => {
     const api = fakeApi();
-    const factoryTool = (ctx: EasyPluginToolContext) => {
+    const factoryTool = (ctx: PlayerOnePluginToolContext) => {
       if (ctx.sandboxed) {
         return null;
       }

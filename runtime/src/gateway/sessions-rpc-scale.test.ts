@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { resolveStoredSubagentCapabilities } from "../agents/subagent-capabilities.js";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import { clearConfigCache } from "../config/config.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import {
   countSessionEntries,
@@ -80,7 +80,7 @@ const SUBAGENT_RUNS = 300;
 
 let tempRoot: string;
 let stateDir: string;
-let cfg: EasyConfig;
+let cfg: PlayerOneConfig;
 let previousStateDir: string | undefined;
 
 function storePathFor(agentId: string): string {
@@ -172,11 +172,11 @@ async function wholeMapListMs(): Promise<number> {
 }
 
 beforeEach(() => {
-  previousStateDir = process.env.EASY_STATE_DIR;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-rpc-scale-"));
   stateDir = path.join(tempRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  process.env.EASY_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
   resetSubagentRegistryForTests();
   // A live gateway's runs registry is not empty, and the per-row registry scans
@@ -209,16 +209,16 @@ beforeEach(() => {
       store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
     },
     agents: { list: AGENTS.map((id, i) => ({ id, default: i === 0 })) },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 });
 
 afterEach(() => {
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   clearConfigCache();
   try {

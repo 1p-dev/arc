@@ -219,14 +219,14 @@ describe("gateway hot reload", () => {
   let prevGeminiApiKey: string | undefined;
 
   beforeEach(() => {
-    prevSkipChannels = process.env.EASY_SKIP_CHANNELS;
-    prevSkipGmail = process.env.EASY_SKIP_GMAIL_WATCHER;
-    prevSkipProviders = process.env.EASY_SKIP_PROVIDERS;
+    prevSkipChannels = process.env.PLAYER_ONE_SKIP_CHANNELS;
+    prevSkipGmail = process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER;
+    prevSkipProviders = process.env.PLAYER_ONE_SKIP_PROVIDERS;
     prevOpenAiApiKey = process.env.OPENAI_API_KEY;
     prevGeminiApiKey = process.env.GEMINI_API_KEY;
-    process.env.EASY_SKIP_CHANNELS = "0";
-    delete process.env.EASY_SKIP_GMAIL_WATCHER;
-    delete process.env.EASY_SKIP_PROVIDERS;
+    process.env.PLAYER_ONE_SKIP_CHANNELS = "0";
+    delete process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER;
+    delete process.env.PLAYER_ONE_SKIP_PROVIDERS;
     // These live in vi.hoisted() and are shared by every test in the file, so a
     // previous test's server shutdown otherwise leaks into the call counts here.
     hoisted.browserStop.mockClear();
@@ -243,19 +243,19 @@ describe("gateway hot reload", () => {
 
   afterEach(() => {
     if (prevSkipChannels === undefined) {
-      delete process.env.EASY_SKIP_CHANNELS;
+      delete process.env.PLAYER_ONE_SKIP_CHANNELS;
     } else {
-      process.env.EASY_SKIP_CHANNELS = prevSkipChannels;
+      process.env.PLAYER_ONE_SKIP_CHANNELS = prevSkipChannels;
     }
     if (prevSkipGmail === undefined) {
-      delete process.env.EASY_SKIP_GMAIL_WATCHER;
+      delete process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER;
     } else {
-      process.env.EASY_SKIP_GMAIL_WATCHER = prevSkipGmail;
+      process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER = prevSkipGmail;
     }
     if (prevSkipProviders === undefined) {
-      delete process.env.EASY_SKIP_PROVIDERS;
+      delete process.env.PLAYER_ONE_SKIP_PROVIDERS;
     } else {
-      process.env.EASY_SKIP_PROVIDERS = prevSkipProviders;
+      process.env.PLAYER_ONE_SKIP_PROVIDERS = prevSkipProviders;
     }
     if (prevOpenAiApiKey === undefined) {
       delete process.env.OPENAI_API_KEY;
@@ -284,9 +284,9 @@ describe("gateway hot reload", () => {
   }
 
   async function writeConfigFile(config: unknown) {
-    const configPath = process.env.EASY_CONFIG_PATH;
+    const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
     if (!configPath) {
-      throw new Error("EASY_CONFIG_PATH is not set");
+      throw new Error("PLAYER_ONE_CONFIG_PATH is not set");
     }
     await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
   }
@@ -377,9 +377,9 @@ describe("gateway hot reload", () => {
    * that points `gateway.auth.token` at it.
    */
   async function writeGatewayAuthExecFixture() {
-    const stateDir = process.env.EASY_STATE_DIR;
+    const stateDir = process.env.PLAYER_ONE_STATE_DIR;
     if (!stateDir) {
-      throw new Error("EASY_STATE_DIR is not set");
+      throw new Error("PLAYER_ONE_STATE_DIR is not set");
     }
     const resolverScriptPath = path.join(stateDir, "gateway-auth-token-resolver.cjs");
     const modePath = path.join(stateDir, "gateway-auth-token-resolver.mode");
@@ -541,9 +541,9 @@ process.stdin.on("end", () => {
   }
 
   async function writeDisabledSurfaceRefConfig() {
-    const configPath = process.env.EASY_CONFIG_PATH;
+    const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
     if (!configPath) {
-      throw new Error("EASY_CONFIG_PATH is not set");
+      throw new Error("PLAYER_ONE_CONFIG_PATH is not set");
     }
     await fs.writeFile(
       configPath,
@@ -576,9 +576,9 @@ process.stdin.on("end", () => {
   }
 
   async function writeGatewayTokenRefConfig() {
-    const configPath = process.env.EASY_CONFIG_PATH;
+    const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
     if (!configPath) {
-      throw new Error("EASY_CONFIG_PATH is not set");
+      throw new Error("PLAYER_ONE_CONFIG_PATH is not set");
     }
     await fs.writeFile(
       configPath,
@@ -615,7 +615,7 @@ process.stdin.on("end", () => {
             missing: {
               type: "api_key",
               provider: "openai",
-              keyRef: { source: "env", provider: "default", id: "MISSING_EASY_AUTH_REF" },
+              keyRef: { source: "env", provider: "default", id: "MISSING_PLAYER_ONE_AUTH_REF" },
             },
           },
           selectedProfileId: "missing",
@@ -630,9 +630,9 @@ process.stdin.on("end", () => {
   }
 
   async function writeWebSearchGeminiRefConfig() {
-    const configPath = process.env.EASY_CONFIG_PATH;
+    const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
     if (!configPath) {
-      throw new Error("EASY_CONFIG_PATH is not set");
+      throw new Error("PLAYER_ONE_CONFIG_PATH is not set");
     }
     await fs.writeFile(
       configPath,
@@ -928,14 +928,14 @@ process.stdin.on("end", () => {
   it("replaces an unavailable gateway credential rather than crash-looping", async () => {
     await writeGatewayTraversalExecRefConfig();
     const previousGatewayAuth = testState.gatewayAuth;
-    const previousGatewayTokenEnv = process.env.EASY_GATEWAY_TOKEN;
+    const previousGatewayTokenEnv = process.env.PLAYER_ONE_GATEWAY_TOKEN;
     testState.gatewayAuth = undefined;
-    delete process.env.EASY_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
     try {
       await expect(withGatewayServer(async () => {})).resolves.toBeUndefined();
-      const configPath = process.env.EASY_CONFIG_PATH;
+      const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
       if (!configPath) {
-        throw new Error("EASY_CONFIG_PATH is not set");
+        throw new Error("PLAYER_ONE_CONFIG_PATH is not set");
       }
       const persisted = JSON.parse(await fs.readFile(configPath, "utf8")) as {
         gateway?: { auth?: { mode?: string; token?: unknown } };
@@ -945,9 +945,9 @@ process.stdin.on("end", () => {
     } finally {
       testState.gatewayAuth = previousGatewayAuth;
       if (previousGatewayTokenEnv === undefined) {
-        delete process.env.EASY_GATEWAY_TOKEN;
+        delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
       } else {
-        process.env.EASY_GATEWAY_TOKEN = previousGatewayTokenEnv;
+        process.env.PLAYER_ONE_GATEWAY_TOKEN = previousGatewayTokenEnv;
       }
     }
   });
@@ -976,7 +976,7 @@ process.stdin.on("end", () => {
 
   it("boots degraded when auth-profile credential refs are unresolved", async () => {
     await writeAuthProfileEnvRefStore();
-    delete process.env.MISSING_EASY_AUTH_REF;
+    delete process.env.MISSING_PLAYER_ONE_AUTH_REF;
     try {
       await withGatewayServer(async () => {
         expect(getStartupDegradedState()).toEqual(
@@ -985,7 +985,7 @@ process.stdin.on("end", () => {
             entries: expect.arrayContaining([
               expect.objectContaining({
                 code: "CREDENTIAL_UNRESOLVED",
-                message: expect.stringContaining("MISSING_EASY_AUTH_REF"),
+                message: expect.stringContaining("MISSING_PLAYER_ONE_AUTH_REF"),
               }),
             ]),
           }),
@@ -1211,9 +1211,9 @@ process.stdin.on("end", () => {
     const { modePath, tokenValue } = fixture;
 
     const previousGatewayAuth = testState.gatewayAuth;
-    const previousGatewayTokenEnv = process.env.EASY_GATEWAY_TOKEN;
+    const previousGatewayTokenEnv = process.env.PLAYER_ONE_GATEWAY_TOKEN;
     testState.gatewayAuth = undefined;
-    delete process.env.EASY_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
 
     const { started } = await startServerWithExecResolvedToken(fixture);
     const { server, ws, envSnapshot } = started;
@@ -1251,9 +1251,9 @@ process.stdin.on("end", () => {
     } finally {
       testState.gatewayAuth = previousGatewayAuth;
       if (previousGatewayTokenEnv === undefined) {
-        delete process.env.EASY_GATEWAY_TOKEN;
+        delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
       } else {
-        process.env.EASY_GATEWAY_TOKEN = previousGatewayTokenEnv;
+        process.env.PLAYER_ONE_GATEWAY_TOKEN = previousGatewayTokenEnv;
       }
       envSnapshot.restore();
       ws.close();
@@ -1276,17 +1276,17 @@ process.stdin.on("end", () => {
     const fixture = await writeGatewayAuthExecFixture();
     await fs.writeFile(fixture.modePath, "fail\n", "utf8");
     const previousGatewayAuth = testState.gatewayAuth;
-    const previousGatewayTokenEnv = process.env.EASY_GATEWAY_TOKEN;
+    const previousGatewayTokenEnv = process.env.PLAYER_ONE_GATEWAY_TOKEN;
     testState.gatewayAuth = undefined;
-    delete process.env.EASY_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
     try {
       await run(fixture);
     } finally {
       testState.gatewayAuth = previousGatewayAuth;
       if (previousGatewayTokenEnv === undefined) {
-        delete process.env.EASY_GATEWAY_TOKEN;
+        delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
       } else {
-        process.env.EASY_GATEWAY_TOKEN = previousGatewayTokenEnv;
+        process.env.PLAYER_ONE_GATEWAY_TOKEN = previousGatewayTokenEnv;
       }
     }
   }

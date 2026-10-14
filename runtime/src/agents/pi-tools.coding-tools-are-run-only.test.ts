@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createEasyTools } from "./easy-tools.js";
-import { createEasyCodingTools } from "./pi-tools.js";
+import { createPlayerOneTools } from "./player-one-tools.js";
+import { createPlayerOneCodingTools } from "./pi-tools.js";
 import { TOOLS_CODING } from "./tools/policy/agent-tool-groups.js";
 
 /**
@@ -8,17 +8,17 @@ import { TOOLS_CODING } from "./tools/policy/agent-tool-groups.js";
  * turn" (`gateway/tools-invoke-http.ts`). That sentence is a claim about where
  * these tools are built, and this is what keeps it true: the run's factory has
  * them, the standalone factory the HTTP route calls does not. If one ever
- * moved into `createEasyTools`, the route would start serving it while still
+ * moved into `createPlayerOneTools`, the route would start serving it while still
  * telling callers it cannot, so this fails before a caller sees the lie.
  */
 describe("the coding tools exist only in the agent run", () => {
-  const codingNames = createEasyCodingTools().map((tool) => tool.name);
-  const standaloneNames = createEasyTools({}).map((tool) => tool.name);
+  const codingNames = createPlayerOneCodingTools().map((tool) => tool.name);
+  const standaloneNames = createPlayerOneTools({}).map((tool) => tool.name);
   const runOnly = [...codingNames].filter((name) => !standaloneNames.includes(name)).toSorted();
 
   it("keeps every coding tool out of the standalone set the HTTP route builds", () => {
     for (const name of TOOLS_CODING) {
-      expect(standaloneNames.includes(name), `${name} is now in createEasyTools; the refusal message lies`).toBe(false);
+      expect(standaloneNames.includes(name), `${name} is now in createPlayerOneTools; the refusal message lies`).toBe(false);
     }
   });
 

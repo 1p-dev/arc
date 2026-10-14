@@ -173,7 +173,7 @@ describe("team-chat model context", () => {
 
   // Shakedown 0.3.193, N5: five team-chat messages "delivered with an empty
   // body" in five sessions. Nothing was delivered. The runtime appends a hidden
-  // `openclaw.reply_time_context` custom record at pi's steering seam, so it is
+  // `player-one.reply_time_context` custom record at pi's steering seam, so it is
   // the newest user message of every provider payload; `convertToLlm` rebuilds
   // it as a bare user message, and the run-record fallback marked THAT -- so
   // the model read a fresh teammate message whose whole body was a timestamp,
@@ -511,11 +511,11 @@ describe("the agent's own teammate send", () => {
   it("says a send across a shared chat went to the other side, not to the chat's own agent", () => {
     const annotated = annotateIncomingTeamChatMessagesForModel([
       peerTurn("Hi, can you say hello to Frank?", REMOTE_HUMAN),
-      sendRow("Hello, Easy. Please pass Frank my hello too.", peerSend),
+      sendRow("Hello, Player One. Please pass Frank my hello too.", peerSend),
     ]);
     expect(firstText(annotated[0])).toBe(`${REMOTE_HUMAN_MARKER}\n\nHi, can you say hello to Frank?`);
     expect((annotated[1] as unknown as { content: string }).content).toBe(
-      `${PEER_SEND_MARKER}\n\nHello, Easy. Please pass Frank my hello too.`,
+      `${PEER_SEND_MARKER}\n\nHello, Player One. Please pass Frank my hello too.`,
     );
   });
 

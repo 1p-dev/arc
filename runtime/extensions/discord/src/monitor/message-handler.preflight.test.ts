@@ -59,7 +59,7 @@ function createThreadBinding(
 }
 
 function createPreflightArgs(params: {
-  cfg: import("../../../../src/config/config.js").EasyConfig;
+  cfg: import("../../../../src/config/config.js").PlayerOneConfig;
   discordConfig: DiscordConfig;
   data: DiscordMessageEvent;
   client: DiscordClient;
@@ -150,7 +150,7 @@ async function runGuildPreflight(params: {
   guildId: string;
   message: import("@buape/carbon").Message;
   discordConfig: DiscordConfig;
-  cfg?: import("../../../../src/config/config.js").EasyConfig;
+  cfg?: import("../../../../src/config/config.js").PlayerOneConfig;
   guildEntries?: Parameters<typeof preflightDiscordMessage>[0]["guildEntries"];
   includeGuildObject?: boolean;
 }) {
@@ -273,7 +273,7 @@ describe("preflightDiscordMessage", () => {
       author: {
         id: "relay-bot-1",
         bot: true,
-        username: "OpenClaw",
+        username: "Player One",
       },
     });
 
@@ -305,8 +305,8 @@ describe("preflightDiscordMessage", () => {
               },
               metadata: {
                 pluginBindingOwner: "plugin",
-                pluginId: "openclaw-codex-app-server",
-                pluginRoot: "/Users/huntharo/github/openclaw-app-server",
+                pluginId: "player-one-codex-app-server",
+                pluginRoot: "/Users/huntharo/github/player-one-app-server",
               },
             })
           : null,
@@ -339,7 +339,7 @@ describe("preflightDiscordMessage", () => {
       },
       metadata: {
         pluginBindingOwner: "plugin",
-        pluginId: "openclaw-codex-app-server",
+        pluginId: "player-one-codex-app-server",
       },
     });
   });
@@ -466,7 +466,7 @@ describe("preflightDiscordMessage", () => {
       createPreflightArgs({
         cfg: {
           ...DEFAULT_PREFLIGHT_CFG,
-        } as import("../../../../src/config/config.js").EasyConfig,
+        } as import("../../../../src/config/config.js").PlayerOneConfig,
         discordConfig: {
           allowBots: true,
         } as DiscordConfig,
@@ -510,8 +510,8 @@ describe("preflightDiscordMessage", () => {
     const message = createDiscordMessage({
       id: "m-bot-mentions-on",
       channelId,
-      content: "hi <@openclaw-bot>",
-      mentionedUsers: [{ id: "openclaw-bot" }],
+      content: "hi <@player-one-bot>",
+      mentionedUsers: [{ id: "player-one-bot" }],
       author: {
         id: "relay-bot-1",
         bot: true,
@@ -725,7 +725,7 @@ describe("preflightDiscordMessage", () => {
               mentionPatterns: ["openclaw"],
             },
           },
-        } as import("../../../../src/config/config.js").EasyConfig,
+        } as import("../../../../src/config/config.js").PlayerOneConfig,
         discordConfig: {} as DiscordConfig,
         data: createGuildEvent({
           channelId,

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
 
 type ProviderUnderTest = "brave" | "gemini" | "grok" | "kimi" | "perplexity" | "duckduckgo";
@@ -31,8 +31,8 @@ vi.mock("../plugins/web-search-providers.runtime.js", () => ({
 /** Providers a test connects a provider account for (`hasConnectedAccount`), as Kimi's is by a Kimi API account. */
 const connectedAccounts = new Set<ProviderUnderTest>();
 
-function asConfig(value: unknown): EasyConfig {
-  return value as EasyConfig;
+function asConfig(value: unknown): PlayerOneConfig {
+  return value as PlayerOneConfig;
 }
 
 function providerPluginId(provider: ProviderUnderTest): string {
@@ -60,7 +60,7 @@ function ensureRecord(target: Record<string, unknown>, key: string): Record<stri
   return next;
 }
 
-function setConfiguredProviderKey(configTarget: EasyConfig, pluginId: string, value: unknown): void {
+function setConfiguredProviderKey(configTarget: PlayerOneConfig, pluginId: string, value: unknown): void {
   const plugins = ensureRecord(configTarget as Record<string, unknown>, "plugins");
   const entries = ensureRecord(plugins, "entries");
   const pluginEntry = ensureRecord(entries, pluginId);
@@ -123,7 +123,7 @@ function buildTestWebSearchProviders(): PluginWebSearchProviderEntry[] {
   ];
 }
 
-async function runRuntimeWebTools(params: { config: EasyConfig; env?: NodeJS.ProcessEnv }) {
+async function runRuntimeWebTools(params: { config: PlayerOneConfig; env?: NodeJS.ProcessEnv }) {
   const sourceConfig = structuredClone(params.config);
   const resolvedConfig = structuredClone(params.config);
   const context = createResolverContext({
@@ -138,7 +138,7 @@ async function runRuntimeWebTools(params: { config: EasyConfig; env?: NodeJS.Pro
   return { metadata, resolvedConfig, context };
 }
 
-function createProviderSecretRefConfig(provider: ProviderUnderTest, envRefId: string): EasyConfig {
+function createProviderSecretRefConfig(provider: ProviderUnderTest, envRefId: string): PlayerOneConfig {
   return asConfig({
     tools: {
       web: {
@@ -163,7 +163,7 @@ function createProviderSecretRefConfig(provider: ProviderUnderTest, envRefId: st
   });
 }
 
-function readProviderKey(config: EasyConfig, provider: ProviderUnderTest): unknown {
+function readProviderKey(config: PlayerOneConfig, provider: ProviderUnderTest): unknown {
   const pluginConfig = config.plugins?.entries?.[providerPluginId(provider)]?.config as
     | { webSearch?: { apiKey?: unknown } }
     | undefined;

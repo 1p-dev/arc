@@ -1,7 +1,7 @@
 ---
 name: prose
 description: OpenProse VM skill pack. Activate on any `prose` command, .prose files, or OpenProse mentions; orchestrates multi-agent workflows.
-metadata: { "openclaw": { "emoji": "🪶", "homepage": "https://www.prose.md" } }
+metadata: { "player-one": { "emoji": "🪶", "homepage": "https://www.prose.md" } }
 ---
 
 # OpenProse Skill

@@ -4,12 +4,12 @@
 // grants the account-scoped integration principal use of a vault-backed item.
 import { afterEach, describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { collectConfigVaultGrantTargets } from "../vault/config-grants.js";
 import { clearSecretsRuntimeSnapshot, prepareSecretsRuntimeSnapshot } from "./runtime.js";
 
 const emptyAuthStore = (): AuthProfileStore => ({ version: 1, profiles: {} });
-const asConfig = (value: unknown): EasyConfig => value as EasyConfig;
+const asConfig = (value: unknown): PlayerOneConfig => value as PlayerOneConfig;
 const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
 
 type EmailAccountRecord = {
@@ -39,7 +39,7 @@ describe("email channel secret runtime (#501)", () => {
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config: emailChannelConfig({ main: emailAccount(envRef("MAIL_PASS")) }),
       env: { MAIL_PASS: "resolved-mailbox-pass" }, // secret-scan-ok
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: emptyAuthStore,
     });
 
@@ -57,7 +57,7 @@ describe("email channel secret runtime (#501)", () => {
         healthy: emailAccount(envRef("MAIL_PASS")),
       }),
       env: { MAIL_PASS: "resolved-mailbox-pass" }, // secret-scan-ok
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: emptyAuthStore,
     });
 
@@ -86,7 +86,7 @@ describe("email channel secret runtime (#501)", () => {
         plain: emailAccount("stored-plaintext"),
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: emptyAuthStore,
     });
 
@@ -104,7 +104,7 @@ describe("email channel secret runtime (#501)", () => {
         off: { ...emailAccount(envRef("MISSING_MAIL_PASS")), enabled: false },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: emptyAuthStore,
     });
 
@@ -132,7 +132,7 @@ describe("email channel secret runtime (#501)", () => {
         },
       }),
       env: {},
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: emptyAuthStore,
     });
     const channels = snapshot.config.channels as {

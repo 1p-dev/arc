@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { EasyLoader } from "@/components/EasyLoader";
-import { EasyMark } from "@/components/EasyMark";
+import { PlayerOneLoader } from "@/components/PlayerOneLoader";
+import { PlayerOneMark } from "@/components/PlayerOneMark";
 import { ErrorInfoBox, getErrorInfo, INSTANCE_UNAVAILABLE } from "./setupErrors";
 
 // ---------------------------------------------------------------------------
@@ -139,7 +139,7 @@ export function GatewayModal({
               {/* Inline, not an <img>: this modal is on screen precisely when
                   the gateway is unreachable, and the UI is served by that same
                   gateway, so a fetched asset is guaranteed to fail here. */}
-              <EasyMark className="h-9 w-9" />
+              <PlayerOneMark className="h-9 w-9" />
             </div>
           </div>
 
@@ -153,7 +153,7 @@ export function GatewayModal({
           <div>
             {/* One brand spinner, consistent across every state -- no gray wheel */}
             <div className="flex items-center justify-center">
-              <EasyLoader size={22} label={copy.title} />
+              <PlayerOneLoader size={22} label={copy.title} />
             </div>
             {/* Contextual detail. Reveal animates the card's HEIGHT (grid
                 rows 0fr -> 1fr) so the modal visibly grows as it appears. */}

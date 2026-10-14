@@ -119,7 +119,7 @@ export function readCompletedCompactionOperationId(message: unknown): string | u
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return undefined;
   }
-  const meta = (message as { openclawSystem?: unknown }).openclawSystem;
+  const meta = (message as { playerOneSystem?: unknown }).playerOneSystem;
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
     return undefined;
   }
@@ -206,7 +206,7 @@ export function readCompactionStatusEdge(message: unknown): CompactionStatusEdge
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return undefined;
   }
-  const meta = (message as { openclawSystem?: unknown }).openclawSystem;
+  const meta = (message as { playerOneSystem?: unknown }).playerOneSystem;
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
     return undefined;
   }

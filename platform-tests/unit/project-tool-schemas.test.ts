@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { AgentCreateInput, AgentForgeInput, JobCreateInput } from "../../runtime/src/agents/tools/registry/tool-schemas.js";
-import { createContactListsManageTool } from "../../runtime/src/gateway/easy-registrations/runtime/contactsAgentTools.js";
-import { createFlowBuildTool } from "../../runtime/src/gateway/easy-registrations/runtime/flowBuildTool.js";
+import { createContactListsManageTool } from "../../runtime/src/gateway/player-one-registrations/runtime/contactsAgentTools.js";
+import { createFlowBuildTool } from "../../runtime/src/gateway/player-one-registrations/runtime/flowBuildTool.js";
 import { createMemorySystemCreateTool } from "../../runtime/src/knowledge/memory-system-create.js";
 import { createWorkspaceCreateTool } from "../../runtime/src/workspaces/create-tool.js";
 

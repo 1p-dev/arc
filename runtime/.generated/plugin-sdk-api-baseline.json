@@ -42,7 +42,7 @@
           }
         },
         {
-          "declaration": "export function emptyPluginConfigSchema(): EasyPluginConfigSchema;",
+          "declaration": "export function emptyPluginConfigSchema(): PlayerOnePluginConfigSchema;",
           "exportName": "emptyPluginConfigSchema",
           "kind": "function",
           "source": {
@@ -249,12 +249,12 @@
           }
         },
         {
-          "declaration": "export type EasyConfig = EasyConfig;",
+          "declaration": "export type PlayerOneConfig = PlayerOneConfig;",
           "exportName": "ClawdbotConfig",
           "kind": "type",
           "source": {
             "line": 22,
-            "path": "src/config/types.easy.ts"
+            "path": "src/config/types.player-one.ts"
           }
         },
         {
@@ -330,17 +330,17 @@
           }
         },
         {
-          "declaration": "export type EasyConfig = EasyConfig;",
-          "exportName": "EasyConfig",
+          "declaration": "export type PlayerOneConfig = PlayerOneConfig;",
+          "exportName": "PlayerOneConfig",
           "kind": "type",
           "source": {
             "line": 22,
-            "path": "src/config/types.easy.ts"
+            "path": "src/config/types.player-one.ts"
           }
         },
         {
-          "declaration": "export type EasyPluginApi = EasyPluginApi;",
-          "exportName": "EasyPluginApi",
+          "declaration": "export type PlayerOnePluginApi = PlayerOnePluginApi;",
+          "exportName": "PlayerOnePluginApi",
           "kind": "type",
           "source": {
             "line": 1318,
@@ -348,8 +348,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginConfigSchema = EasyPluginConfigSchema;",
-          "exportName": "EasyPluginConfigSchema",
+          "declaration": "export type PlayerOnePluginConfigSchema = PlayerOnePluginConfigSchema;",
+          "exportName": "PlayerOnePluginConfigSchema",
           "kind": "type",
           "source": {
             "line": 87,
@@ -636,7 +636,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk",
+      "importSpecifier": "player-one/plugin-sdk",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/index.ts"
@@ -890,7 +890,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/allow-from",
+      "importSpecifier": "player-one/plugin-sdk/allow-from",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/allow-from.ts"
@@ -946,7 +946,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/channel-actions",
+      "importSpecifier": "player-one/plugin-sdk/channel-actions",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-actions.ts"
@@ -1029,7 +1029,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/channel-config-schema",
+      "importSpecifier": "player-one/plugin-sdk/channel-config-schema",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-config-schema.ts"
@@ -1166,7 +1166,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/channel-contract",
+      "importSpecifier": "player-one/plugin-sdk/channel-contract",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-contract.ts"
@@ -1195,7 +1195,7 @@
           }
         },
         {
-          "declaration": "export function createLoggedPairingApprovalNotifier(format: string | ((params: { cfg: EasyConfig; id: string; accountId?: string | undefined; runtime?: RuntimeEnv | undefined; }) => string), log?: (message: string) => void): (params: { ...; }) => Promise<...>;",
+          "declaration": "export function createLoggedPairingApprovalNotifier(format: string | ((params: { cfg: PlayerOneConfig; id: string; accountId?: string | undefined; runtime?: RuntimeEnv | undefined; }) => string), log?: (message: string) => void): (params: { ...; }) => Promise<...>;",
           "exportName": "createLoggedPairingApprovalNotifier",
           "kind": "function",
           "source": {
@@ -1213,7 +1213,7 @@
           }
         },
         {
-          "declaration": "export function createTextPairingAdapter(params: { idLabel: string; message: string; normalizeAllowEntry?: ((entry: string) => string) | undefined; notify: (params: { cfg: EasyConfig; id: string; accountId?: string | undefined; runtime?: RuntimeEnv | undefined; } & { ...; }) => void | Promise<...>; }): ChannelPairingAdapter;",
+          "declaration": "export function createTextPairingAdapter(params: { idLabel: string; message: string; normalizeAllowEntry?: ((entry: string) => string) | undefined; notify: (params: { cfg: PlayerOneConfig; id: string; accountId?: string | undefined; runtime?: RuntimeEnv | undefined; } & { ...; }) => void | Promise<...>; }): ChannelPairingAdapter;",
           "exportName": "createTextPairingAdapter",
           "kind": "function",
           "source": {
@@ -1231,7 +1231,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/channel-pairing",
+      "importSpecifier": "player-one/plugin-sdk/channel-pairing",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-pairing.ts"
@@ -1242,7 +1242,7 @@
       "entrypoint": "channel-reply-pipeline",
       "exports": [
         {
-          "declaration": "export function createChannelReplyPipeline(params: { cfg: EasyConfig; agentId: string; channel?: string | undefined; accountId?: string | undefined; typing?: CreateTypingCallbacksParams | undefined; typingCallbacks?: TypingCallbacks | undefined; }): ChannelReplyPipeline;",
+          "declaration": "export function createChannelReplyPipeline(params: { cfg: PlayerOneConfig; agentId: string; channel?: string | undefined; accountId?: string | undefined; typing?: CreateTypingCallbacksParams | undefined; typingCallbacks?: TypingCallbacks | undefined; }): ChannelReplyPipeline;",
           "exportName": "createChannelReplyPipeline",
           "kind": "function",
           "source": {
@@ -1305,7 +1305,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/channel-reply-pipeline",
+      "importSpecifier": "player-one/plugin-sdk/channel-reply-pipeline",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-reply-pipeline.ts"
@@ -1325,7 +1325,7 @@
           }
         },
         {
-          "declaration": "export function createReplyPrefixContext(params: { cfg: EasyConfig; agentId: string; channel?: string | undefined; accountId?: string | undefined; }): ReplyPrefixContextBundle;",
+          "declaration": "export function createReplyPrefixContext(params: { cfg: PlayerOneConfig; agentId: string; channel?: string | undefined; accountId?: string | undefined; }): ReplyPrefixContextBundle;",
           "exportName": "createReplyPrefixContext",
           "kind": "function",
           "source": {
@@ -1334,7 +1334,7 @@
           }
         },
         {
-          "declaration": "export function createReplyPrefixOptions(params: { cfg: EasyConfig; agentId: string; channel?: string | undefined; accountId?: string | undefined; }): ReplyPrefixOptions;",
+          "declaration": "export function createReplyPrefixOptions(params: { cfg: PlayerOneConfig; agentId: string; channel?: string | undefined; accountId?: string | undefined; }): ReplyPrefixOptions;",
           "exportName": "createReplyPrefixOptions",
           "kind": "function",
           "source": {
@@ -1478,7 +1478,7 @@
           }
         },
         {
-          "declaration": "export function resolveWhatsAppSentryRecipients(cfg: EasyConfig, opts?: SentryRecipientsOpts): SentryRecipientsResult;",
+          "declaration": "export function resolveWhatsAppSentryRecipients(cfg: PlayerOneConfig, opts?: SentryRecipientsOpts): SentryRecipientsResult;",
           "exportName": "resolveWhatsAppSentryRecipients",
           "kind": "function",
           "source": {
@@ -2243,7 +2243,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/channel-runtime",
+      "importSpecifier": "player-one/plugin-sdk/channel-runtime",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-runtime.ts"
@@ -2281,7 +2281,7 @@
           }
         },
         {
-          "declaration": "export function createTopLevelChannelDmPolicy(params: { label: string; channel: string; policyKey: string; allowFromKey: string; getCurrent: (cfg: EasyConfig) => DmPolicy; promptAllowFrom?: ((params: { cfg: EasyConfig; prompter: WizardPrompter; accountId?: string | undefined; }) => Promise<...>) | undefined; getAllowFrom?: ((cfg: EasyConfig) => (string | number)[] | undefined) | undefined; }): ChannelSetupDmPolicy;",
+          "declaration": "export function createTopLevelChannelDmPolicy(params: { label: string; channel: string; policyKey: string; allowFromKey: string; getCurrent: (cfg: PlayerOneConfig) => DmPolicy; promptAllowFrom?: ((params: { cfg: PlayerOneConfig; prompter: WizardPrompter; accountId?: string | undefined; }) => Promise<...>) | undefined; getAllowFrom?: ((cfg: PlayerOneConfig) => (string | number)[] | undefined) | undefined; }): ChannelSetupDmPolicy;",
           "exportName": "createTopLevelChannelDmPolicy",
           "kind": "function",
           "source": {
@@ -2299,7 +2299,7 @@
           }
         },
         {
-          "declaration": "export function setSetupChannelEnabled(cfg: EasyConfig, channel: string, enabled: boolean): EasyConfig;",
+          "declaration": "export function setSetupChannelEnabled(cfg: PlayerOneConfig, channel: string, enabled: boolean): PlayerOneConfig;",
           "exportName": "setSetupChannelEnabled",
           "kind": "function",
           "source": {
@@ -2371,7 +2371,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/channel-setup",
+      "importSpecifier": "player-one/plugin-sdk/channel-setup",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/channel-setup.ts"
@@ -2382,7 +2382,7 @@
       "entrypoint": "command-auth",
       "exports": [
         {
-          "declaration": "export function buildCommandsMessage(cfg?: EasyConfig | undefined, skillCommands?: SkillCommandSpec[] | undefined, options?: CommandsMessageOptions | undefined): string;",
+          "declaration": "export function buildCommandsMessage(cfg?: PlayerOneConfig | undefined, skillCommands?: SkillCommandSpec[] | undefined, options?: CommandsMessageOptions | undefined): string;",
           "exportName": "buildCommandsMessage",
           "kind": "function",
           "source": {
@@ -2391,7 +2391,7 @@
           }
         },
         {
-          "declaration": "export function buildCommandsMessagePaginated(cfg?: EasyConfig | undefined, skillCommands?: SkillCommandSpec[] | undefined, options?: CommandsMessageOptions | undefined): CommandsMessageResult;",
+          "declaration": "export function buildCommandsMessagePaginated(cfg?: PlayerOneConfig | undefined, skillCommands?: SkillCommandSpec[] | undefined, options?: CommandsMessageOptions | undefined): CommandsMessageResult;",
           "exportName": "buildCommandsMessagePaginated",
           "kind": "function",
           "source": {
@@ -2427,7 +2427,7 @@
           }
         },
         {
-          "declaration": "export function buildHelpMessage(cfg?: EasyConfig | undefined): string;",
+          "declaration": "export function buildHelpMessage(cfg?: PlayerOneConfig | undefined): string;",
           "exportName": "buildHelpMessage",
           "kind": "function",
           "source": {
@@ -2436,7 +2436,7 @@
           }
         },
         {
-          "declaration": "export function buildModelsProviderData(cfg: EasyConfig, agentId?: string | undefined): Promise<ModelsProviderData>;",
+          "declaration": "export function buildModelsProviderData(cfg: PlayerOneConfig, agentId?: string | undefined): Promise<ModelsProviderData>;",
           "exportName": "buildModelsProviderData",
           "kind": "function",
           "source": {
@@ -2463,7 +2463,7 @@
           }
         },
         {
-          "declaration": "export function formatModelsAvailableHeader(params: { provider: string; total: number; cfg: EasyConfig; agentDir?: string | undefined; sessionEntry?: SessionEntry | undefined; }): string;",
+          "declaration": "export function formatModelsAvailableHeader(params: { provider: string; total: number; cfg: PlayerOneConfig; agentDir?: string | undefined; sessionEntry?: SessionEntry | undefined; }): string;",
           "exportName": "formatModelsAvailableHeader",
           "kind": "function",
           "source": {
@@ -2472,7 +2472,7 @@
           }
         },
         {
-          "declaration": "export function getCommandDetection(_cfg?: EasyConfig | undefined): CommandDetection;",
+          "declaration": "export function getCommandDetection(_cfg?: PlayerOneConfig | undefined): CommandDetection;",
           "exportName": "getCommandDetection",
           "kind": "function",
           "source": {
@@ -2481,7 +2481,7 @@
           }
         },
         {
-          "declaration": "export function hasControlCommand(text?: string | undefined, cfg?: EasyConfig | undefined, options?: CommandNormalizeOptions | undefined): boolean;",
+          "declaration": "export function hasControlCommand(text?: string | undefined, cfg?: PlayerOneConfig | undefined, options?: CommandNormalizeOptions | undefined): boolean;",
           "exportName": "hasControlCommand",
           "kind": "function",
           "source": {
@@ -2499,7 +2499,7 @@
           }
         },
         {
-          "declaration": "export function isCommandEnabled(cfg: EasyConfig, commandKey: string): boolean;",
+          "declaration": "export function isCommandEnabled(cfg: PlayerOneConfig, commandKey: string): boolean;",
           "exportName": "isCommandEnabled",
           "kind": "function",
           "source": {
@@ -2517,7 +2517,7 @@
           }
         },
         {
-          "declaration": "export function isControlCommandMessage(text?: string | undefined, cfg?: EasyConfig | undefined, options?: CommandNormalizeOptions | undefined): boolean;",
+          "declaration": "export function isControlCommandMessage(text?: string | undefined, cfg?: PlayerOneConfig | undefined, options?: CommandNormalizeOptions | undefined): boolean;",
           "exportName": "isControlCommandMessage",
           "kind": "function",
           "source": {
@@ -2544,7 +2544,7 @@
           }
         },
         {
-          "declaration": "export function listChatCommandsForConfig(cfg: EasyConfig, params?: { skillCommands?: SkillCommandSpec[] | undefined; } | undefined): ChatCommandDefinition[];",
+          "declaration": "export function listChatCommandsForConfig(cfg: PlayerOneConfig, params?: { skillCommands?: SkillCommandSpec[] | undefined; } | undefined): ChatCommandDefinition[];",
           "exportName": "listChatCommandsForConfig",
           "kind": "function",
           "source": {
@@ -2562,7 +2562,7 @@
           }
         },
         {
-          "declaration": "export function listNativeCommandSpecsForConfig(cfg: EasyConfig, params?: { skillCommands?: SkillCommandSpec[] | undefined; provider?: string | undefined; } | undefined): NativeCommandSpec[];",
+          "declaration": "export function listNativeCommandSpecsForConfig(cfg: PlayerOneConfig, params?: { skillCommands?: SkillCommandSpec[] | undefined; provider?: string | undefined; } | undefined): NativeCommandSpec[];",
           "exportName": "listNativeCommandSpecsForConfig",
           "kind": "function",
           "source": {
@@ -2580,7 +2580,7 @@
           }
         },
         {
-          "declaration": "export function listSkillCommandsForAgents(params: { cfg: EasyConfig; agentIds?: string[] | undefined; }): SkillCommandSpec[];",
+          "declaration": "export function listSkillCommandsForAgents(params: { cfg: PlayerOneConfig; agentIds?: string[] | undefined; }): SkillCommandSpec[];",
           "exportName": "listSkillCommandsForAgents",
           "kind": "function",
           "source": {
@@ -2589,7 +2589,7 @@
           }
         },
         {
-          "declaration": "export function listSkillCommandsForAgentsInSlices(params: { cfg: EasyConfig; agentIds?: string[] | undefined; yieldBetween?: (() => Promise<void>) | undefined; }): Promise<SkillCommandSpec[]>;",
+          "declaration": "export function listSkillCommandsForAgentsInSlices(params: { cfg: PlayerOneConfig; agentIds?: string[] | undefined; yieldBetween?: (() => Promise<void>) | undefined; }): Promise<SkillCommandSpec[]>;",
           "exportName": "listSkillCommandsForAgentsInSlices",
           "kind": "function",
           "source": {
@@ -2598,7 +2598,7 @@
           }
         },
         {
-          "declaration": "export function listSkillCommandsForWorkspace(params: { workspaceDir: string; cfg: EasyConfig; skillFilter?: string[] | undefined; sessionKey?: string | undefined; agentId?: string | undefined; }): SkillCommandSpec[];",
+          "declaration": "export function listSkillCommandsForWorkspace(params: { workspaceDir: string; cfg: PlayerOneConfig; skillFilter?: string[] | undefined; sessionKey?: string | undefined; agentId?: string | undefined; }): SkillCommandSpec[];",
           "exportName": "listSkillCommandsForWorkspace",
           "kind": "function",
           "source": {
@@ -2607,7 +2607,7 @@
           }
         },
         {
-          "declaration": "export function maybeResolveTextAlias(raw: string, cfg?: EasyConfig | undefined): string | null;",
+          "declaration": "export function maybeResolveTextAlias(raw: string, cfg?: PlayerOneConfig | undefined): string | null;",
           "exportName": "maybeResolveTextAlias",
           "kind": "function",
           "source": {
@@ -2634,7 +2634,7 @@
           }
         },
         {
-          "declaration": "export function resolveCommandArgChoices(params: { command: ChatCommandDefinition; arg: CommandArgDefinition; cfg?: EasyConfig | undefined; provider?: string | undefined; model?: string | undefined; }): ResolvedCommandArgChoice[];",
+          "declaration": "export function resolveCommandArgChoices(params: { command: ChatCommandDefinition; arg: CommandArgDefinition; cfg?: PlayerOneConfig | undefined; provider?: string | undefined; model?: string | undefined; }): ResolvedCommandArgChoice[];",
           "exportName": "resolveCommandArgChoices",
           "kind": "function",
           "source": {
@@ -2643,7 +2643,7 @@
           }
         },
         {
-          "declaration": "export function resolveCommandArgMenu(params: { command: ChatCommandDefinition; args?: CommandArgs | undefined; cfg?: EasyConfig | undefined; }): { arg: CommandArgDefinition; choices: ResolvedCommandArgChoice[]; title?: string | undefined; } | null;",
+          "declaration": "export function resolveCommandArgMenu(params: { command: ChatCommandDefinition; args?: CommandArgs | undefined; cfg?: PlayerOneConfig | undefined; }): { arg: CommandArgDefinition; choices: ResolvedCommandArgChoice[]; title?: string | undefined; } | null;",
           "exportName": "resolveCommandArgMenu",
           "kind": "function",
           "source": {
@@ -2652,7 +2652,7 @@
           }
         },
         {
-          "declaration": "export function resolveCommandAuthorization(params: { ctx: MsgContext; cfg: EasyConfig; commandAuthorized: boolean; }): CommandAuthorization;",
+          "declaration": "export function resolveCommandAuthorization(params: { ctx: MsgContext; cfg: PlayerOneConfig; commandAuthorized: boolean; }): CommandAuthorization;",
           "exportName": "resolveCommandAuthorization",
           "kind": "function",
           "source": {
@@ -2697,7 +2697,7 @@
           }
         },
         {
-          "declaration": "export function resolveInboundDirectDmAccessWithRuntime(params: { cfg: EasyConfig; channel: ChannelId; accountId: string; dmPolicy?: string | null | undefined; allowFrom?: (string | number)[] | null | undefined; senderId: string; ... 4 more ...; readStoreAllowFrom?: ((provider: ChannelId, accountId: string) => Promise<...>) | undefined; }): Promise<...>;",
+          "declaration": "export function resolveInboundDirectDmAccessWithRuntime(params: { cfg: PlayerOneConfig; channel: ChannelId; accountId: string; dmPolicy?: string | null | undefined; allowFrom?: (string | number)[] | null | undefined; senderId: string; ... 4 more ...; readStoreAllowFrom?: ((provider: ChannelId, accountId: string) => Promise<...>) | undefined; }): Promise<...>;",
           "exportName": "resolveInboundDirectDmAccessWithRuntime",
           "kind": "function",
           "source": {
@@ -2706,7 +2706,7 @@
           }
         },
         {
-          "declaration": "export function resolveModelsCommandReply(params: { cfg: EasyConfig; commandBodyNormalized: string; surface?: string | undefined; currentModel?: string | undefined; agentId?: string | undefined; agentDir?: string | undefined; sessionEntry?: SessionEntry | undefined; }): Promise<...>;",
+          "declaration": "export function resolveModelsCommandReply(params: { cfg: PlayerOneConfig; commandBodyNormalized: string; surface?: string | undefined; currentModel?: string | undefined; agentId?: string | undefined; agentDir?: string | undefined; sessionEntry?: SessionEntry | undefined; }): Promise<...>;",
           "exportName": "resolveModelsCommandReply",
           "kind": "function",
           "source": {
@@ -2751,7 +2751,7 @@
           }
         },
         {
-          "declaration": "export function resolveStoredModelOverride(params: { sessionEntry?: SessionEntry | undefined; storePath?: string | undefined; sessionKey?: string | undefined; parentSessionKey?: string | undefined; cfg?: EasyConfig | undefined; }): StoredModelOverride | null;",
+          "declaration": "export function resolveStoredModelOverride(params: { sessionEntry?: SessionEntry | undefined; storePath?: string | undefined; sessionKey?: string | undefined; parentSessionKey?: string | undefined; cfg?: PlayerOneConfig | undefined; }): StoredModelOverride | null;",
           "exportName": "resolveStoredModelOverride",
           "kind": "function",
           "source": {
@@ -2760,7 +2760,7 @@
           }
         },
         {
-          "declaration": "export function resolveTextCommand(raw: string, cfg?: EasyConfig | undefined): { command: ChatCommandDefinition; args?: string | undefined; } | null;",
+          "declaration": "export function resolveTextCommand(raw: string, cfg?: PlayerOneConfig | undefined): { command: ChatCommandDefinition; args?: string | undefined; } | null;",
           "exportName": "resolveTextCommand",
           "kind": "function",
           "source": {
@@ -2778,7 +2778,7 @@
           }
         },
         {
-          "declaration": "export function shouldComputeCommandAuthorized(text?: string | undefined, cfg?: EasyConfig | undefined, options?: CommandNormalizeOptions | undefined): boolean;",
+          "declaration": "export function shouldComputeCommandAuthorized(text?: string | undefined, cfg?: PlayerOneConfig | undefined, options?: CommandNormalizeOptions | undefined): boolean;",
           "exportName": "shouldComputeCommandAuthorized",
           "kind": "function",
           "source": {
@@ -3003,7 +3003,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/command-auth",
+      "importSpecifier": "player-one/plugin-sdk/command-auth",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/command-auth.ts"
@@ -3014,7 +3014,7 @@
       "entrypoint": "core",
       "exports": [
         {
-          "declaration": "export function applyAccountNameToChannelSection(params: { cfg: EasyConfig; channelKey: string; accountId: string; name?: string | undefined; alwaysUseAccounts?: boolean | undefined; }): EasyConfig;",
+          "declaration": "export function applyAccountNameToChannelSection(params: { cfg: PlayerOneConfig; channelKey: string; accountId: string; name?: string | undefined; alwaysUseAccounts?: boolean | undefined; }): PlayerOneConfig;",
           "exportName": "applyAccountNameToChannelSection",
           "kind": "function",
           "source": {
@@ -3041,7 +3041,7 @@
           }
         },
         {
-          "declaration": "export function buildChannelOutboundSessionRoute(params: { cfg: EasyConfig; agentId: string; channel: string; accountId?: string | null | undefined; peer: { kind: \"direct\" | \"group\" | \"channel\"; id: string; }; chatType: \"direct\" | \"group\" | \"channel\"; from: string; to: string; threadId?: string | ... 1 more ... | undefined; }): ChannelOutboundSessionRoute;",
+          "declaration": "export function buildChannelOutboundSessionRoute(params: { cfg: PlayerOneConfig; agentId: string; channel: string; accountId?: string | null | undefined; peer: { kind: \"direct\" | \"group\" | \"channel\"; id: string; }; chatType: \"direct\" | \"group\" | \"channel\"; from: string; to: string; threadId?: string | ... 1 more ... | undefined; }): ChannelOutboundSessionRoute;",
           "exportName": "buildChannelOutboundSessionRoute",
           "kind": "function",
           "source": {
@@ -3131,7 +3131,7 @@
           }
         },
         {
-          "declaration": "export function deleteAccountFromConfigSection(params: { cfg: EasyConfig; sectionKey: string; accountId: string; clearBaseFields?: string[] | undefined; }): EasyConfig;",
+          "declaration": "export function deleteAccountFromConfigSection(params: { cfg: PlayerOneConfig; sectionKey: string; accountId: string; clearBaseFields?: string[] | undefined; }): PlayerOneConfig;",
           "exportName": "deleteAccountFromConfigSection",
           "kind": "function",
           "source": {
@@ -3140,7 +3140,7 @@
           }
         },
         {
-          "declaration": "export function emptyPluginConfigSchema(): EasyPluginConfigSchema;",
+          "declaration": "export function emptyPluginConfigSchema(): PlayerOnePluginConfigSchema;",
           "exportName": "emptyPluginConfigSchema",
           "kind": "function",
           "source": {
@@ -3194,7 +3194,7 @@
           }
         },
         {
-          "declaration": "export function migrateBaseNameToDefaultAccount(params: { cfg: EasyConfig; channelKey: string; alwaysUseAccounts?: boolean | undefined; }): EasyConfig;",
+          "declaration": "export function migrateBaseNameToDefaultAccount(params: { cfg: PlayerOneConfig; channelKey: string; alwaysUseAccounts?: boolean | undefined; }): PlayerOneConfig;",
           "exportName": "migrateBaseNameToDefaultAccount",
           "kind": "function",
           "source": {
@@ -3284,7 +3284,7 @@
           }
         },
         {
-          "declaration": "export function setAccountEnabledInConfigSection(params: { cfg: EasyConfig; sectionKey: string; accountId: string; enabled: boolean; allowTopLevel?: boolean | undefined; }): EasyConfig;",
+          "declaration": "export function setAccountEnabledInConfigSection(params: { cfg: PlayerOneConfig; sectionKey: string; accountId: string; enabled: boolean; allowTopLevel?: boolean | undefined; }): PlayerOneConfig;",
           "exportName": "setAccountEnabledInConfigSection",
           "kind": "function",
           "source": {
@@ -3383,7 +3383,7 @@
           }
         },
         {
-          "declaration": "export type ChannelOutboundSessionRouteParams = {    cfg: EasyConfig;    agentId: string;    accountId?: string | null;    target: string;    resolvedTarget?: {        to: string;        kind: import(\"src/channels/plugins/types.core\").ChannelDirectoryEntryKind | \"channel\";        display?: string;        source: \"normalized\" | \"directory\";    };    replyToId?: string | null;    threadId?: string | number | null;};",
+          "declaration": "export type ChannelOutboundSessionRouteParams = {    cfg: PlayerOneConfig;    agentId: string;    accountId?: string | null;    target: string;    resolvedTarget?: {        to: string;        kind: import(\"src/channels/plugins/types.core\").ChannelDirectoryEntryKind | \"channel\";        display?: string;        source: \"normalized\" | \"directory\";    };    replyToId?: string | null;    threadId?: string | number | null;};",
           "exportName": "ChannelOutboundSessionRouteParams",
           "kind": "type",
           "source": {
@@ -3401,17 +3401,17 @@
           }
         },
         {
-          "declaration": "export type EasyConfig = EasyConfig;",
-          "exportName": "EasyConfig",
+          "declaration": "export type PlayerOneConfig = PlayerOneConfig;",
+          "exportName": "PlayerOneConfig",
           "kind": "type",
           "source": {
             "line": 22,
-            "path": "src/config/types.easy.ts"
+            "path": "src/config/types.player-one.ts"
           }
         },
         {
-          "declaration": "export type EasyPluginApi = EasyPluginApi;",
-          "exportName": "EasyPluginApi",
+          "declaration": "export type PlayerOnePluginApi = PlayerOnePluginApi;",
+          "exportName": "PlayerOnePluginApi",
           "kind": "type",
           "source": {
             "line": 1318,
@@ -3419,8 +3419,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginCommandDefinition = EasyPluginCommandDefinition;",
-          "exportName": "EasyPluginCommandDefinition",
+          "declaration": "export type PlayerOnePluginCommandDefinition = PlayerOnePluginCommandDefinition;",
+          "exportName": "PlayerOnePluginCommandDefinition",
           "kind": "type",
           "source": {
             "line": 1073,
@@ -3428,8 +3428,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginConfigSchema = EasyPluginConfigSchema;",
-          "exportName": "EasyPluginConfigSchema",
+          "declaration": "export type PlayerOnePluginConfigSchema = PlayerOnePluginConfigSchema;",
+          "exportName": "PlayerOnePluginConfigSchema",
           "kind": "type",
           "source": {
             "line": 87,
@@ -3437,8 +3437,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginDefinition = EasyPluginDefinition;",
-          "exportName": "EasyPluginDefinition",
+          "declaration": "export type PlayerOnePluginDefinition = PlayerOnePluginDefinition;",
+          "exportName": "PlayerOnePluginDefinition",
           "kind": "type",
           "source": {
             "line": 1302,
@@ -3446,8 +3446,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginService = EasyPluginService;",
-          "exportName": "EasyPluginService",
+          "declaration": "export type PlayerOnePluginService = PlayerOnePluginService;",
+          "exportName": "PlayerOnePluginService",
           "kind": "type",
           "source": {
             "line": 1291,
@@ -3455,8 +3455,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginServiceContext = EasyPluginServiceContext;",
-          "exportName": "EasyPluginServiceContext",
+          "declaration": "export type PlayerOnePluginServiceContext = PlayerOnePluginServiceContext;",
+          "exportName": "PlayerOnePluginServiceContext",
           "kind": "type",
           "source": {
             "line": 1283,
@@ -3464,8 +3464,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginToolContext = EasyPluginToolContext;",
-          "exportName": "EasyPluginToolContext",
+          "declaration": "export type PlayerOnePluginToolContext = PlayerOnePluginToolContext;",
+          "exportName": "PlayerOnePluginToolContext",
           "kind": "type",
           "source": {
             "line": 102,
@@ -3473,8 +3473,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginToolFactory = EasyPluginToolFactory;",
-          "exportName": "EasyPluginToolFactory",
+          "declaration": "export type PlayerOnePluginToolFactory = PlayerOnePluginToolFactory;",
+          "exportName": "PlayerOnePluginToolFactory",
           "kind": "type",
           "source": {
             "line": 138,
@@ -3887,7 +3887,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/core",
+      "importSpecifier": "player-one/plugin-sdk/core",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/core.ts"
@@ -4051,7 +4051,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/engram",
+      "importSpecifier": "player-one/plugin-sdk/engram",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/engram.ts"
@@ -4359,7 +4359,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/memory-spaces",
+      "importSpecifier": "player-one/plugin-sdk/memory-spaces",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/memory-spaces.ts"
@@ -4379,7 +4379,7 @@
           }
         },
         {
-          "declaration": "export function emptyPluginConfigSchema(): EasyPluginConfigSchema;",
+          "declaration": "export function emptyPluginConfigSchema(): PlayerOnePluginConfigSchema;",
           "exportName": "emptyPluginConfigSchema",
           "kind": "function",
           "source": {
@@ -4397,17 +4397,17 @@
           }
         },
         {
-          "declaration": "export type EasyConfig = EasyConfig;",
-          "exportName": "EasyConfig",
+          "declaration": "export type PlayerOneConfig = PlayerOneConfig;",
+          "exportName": "PlayerOneConfig",
           "kind": "type",
           "source": {
             "line": 22,
-            "path": "src/config/types.easy.ts"
+            "path": "src/config/types.player-one.ts"
           }
         },
         {
-          "declaration": "export type EasyPluginApi = EasyPluginApi;",
-          "exportName": "EasyPluginApi",
+          "declaration": "export type PlayerOnePluginApi = PlayerOnePluginApi;",
+          "exportName": "PlayerOnePluginApi",
           "kind": "type",
           "source": {
             "line": 1318,
@@ -4415,8 +4415,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginCommandDefinition = EasyPluginCommandDefinition;",
-          "exportName": "EasyPluginCommandDefinition",
+          "declaration": "export type PlayerOnePluginCommandDefinition = PlayerOnePluginCommandDefinition;",
+          "exportName": "PlayerOnePluginCommandDefinition",
           "kind": "type",
           "source": {
             "line": 1073,
@@ -4424,8 +4424,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginConfigSchema = EasyPluginConfigSchema;",
-          "exportName": "EasyPluginConfigSchema",
+          "declaration": "export type PlayerOnePluginConfigSchema = PlayerOnePluginConfigSchema;",
+          "exportName": "PlayerOnePluginConfigSchema",
           "kind": "type",
           "source": {
             "line": 87,
@@ -4433,8 +4433,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginDefinition = EasyPluginDefinition;",
-          "exportName": "EasyPluginDefinition",
+          "declaration": "export type PlayerOnePluginDefinition = PlayerOnePluginDefinition;",
+          "exportName": "PlayerOnePluginDefinition",
           "kind": "type",
           "source": {
             "line": 1302,
@@ -4442,8 +4442,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginService = EasyPluginService;",
-          "exportName": "EasyPluginService",
+          "declaration": "export type PlayerOnePluginService = PlayerOnePluginService;",
+          "exportName": "PlayerOnePluginService",
           "kind": "type",
           "source": {
             "line": 1291,
@@ -4451,8 +4451,8 @@
           }
         },
         {
-          "declaration": "export type EasyPluginServiceContext = EasyPluginServiceContext;",
-          "exportName": "EasyPluginServiceContext",
+          "declaration": "export type PlayerOnePluginServiceContext = PlayerOnePluginServiceContext;",
+          "exportName": "PlayerOnePluginServiceContext",
           "kind": "type",
           "source": {
             "line": 1283,
@@ -4748,7 +4748,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/plugin-entry",
+      "importSpecifier": "player-one/plugin-sdk/plugin-entry",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/plugin-entry.ts"
@@ -4759,7 +4759,7 @@
       "entrypoint": "provider-onboard",
       "exports": [
         {
-          "declaration": "export function applyAgentDefaultModelPrimary(cfg: EasyConfig, primary: string): EasyConfig;",
+          "declaration": "export function applyAgentDefaultModelPrimary(cfg: PlayerOneConfig, primary: string): PlayerOneConfig;",
           "exportName": "applyAgentDefaultModelPrimary",
           "kind": "function",
           "source": {
@@ -4768,7 +4768,7 @@
           }
         },
         {
-          "declaration": "export function applyCloudflareAiGatewayConfig(cfg: EasyConfig, params?: { accountId?: string | undefined; gatewayId?: string | undefined; } | undefined): EasyConfig;",
+          "declaration": "export function applyCloudflareAiGatewayConfig(cfg: PlayerOneConfig, params?: { accountId?: string | undefined; gatewayId?: string | undefined; } | undefined): PlayerOneConfig;",
           "exportName": "applyCloudflareAiGatewayConfig",
           "kind": "function",
           "source": {
@@ -4777,7 +4777,7 @@
           }
         },
         {
-          "declaration": "export function applyCloudflareAiGatewayProviderConfig(cfg: EasyConfig, params?: { accountId?: string | undefined; gatewayId?: string | undefined; } | undefined): EasyConfig;",
+          "declaration": "export function applyCloudflareAiGatewayProviderConfig(cfg: PlayerOneConfig, params?: { accountId?: string | undefined; gatewayId?: string | undefined; } | undefined): PlayerOneConfig;",
           "exportName": "applyCloudflareAiGatewayProviderConfig",
           "kind": "function",
           "source": {
@@ -4786,7 +4786,7 @@
           }
         },
         {
-          "declaration": "export function applyOnboardAuthAgentModelsAndProviders(cfg: EasyConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providers: Record<string, ModelProviderConfig>; }): EasyConfig;",
+          "declaration": "export function applyOnboardAuthAgentModelsAndProviders(cfg: PlayerOneConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providers: Record<string, ModelProviderConfig>; }): PlayerOneConfig;",
           "exportName": "applyOnboardAuthAgentModelsAndProviders",
           "kind": "function",
           "source": {
@@ -4795,7 +4795,7 @@
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithDefaultModel(cfg: EasyConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api: \"github-copilot\" | \"openai-completions\" | ... 5 more ... | \"ollama\"; baseUrl: string; defaultModel: ModelDefinitionConfig; defaultModelId?: string | undefined; }): EasyConfig;",
+          "declaration": "export function applyProviderConfigWithDefaultModel(cfg: PlayerOneConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api: \"github-copilot\" | \"openai-completions\" | ... 5 more ... | \"ollama\"; baseUrl: string; defaultModel: ModelDefinitionConfig; defaultModelId?: string | undefined; }): PlayerOneConfig;",
           "exportName": "applyProviderConfigWithDefaultModel",
           "kind": "function",
           "source": {
@@ -4804,7 +4804,7 @@
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithDefaultModelPreset(cfg: EasyConfig, params: { providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }): EasyConfig;",
+          "declaration": "export function applyProviderConfigWithDefaultModelPreset(cfg: PlayerOneConfig, params: { providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }): PlayerOneConfig;",
           "exportName": "applyProviderConfigWithDefaultModelPreset",
           "kind": "function",
           "source": {
@@ -4813,7 +4813,7 @@
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithDefaultModels(cfg: EasyConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api?: \"github-copilot\" | \"openai-completions\" | ... 6 more ... | undefined; baseUrl: string; defaultModels: ModelDefinitionConfig[]; defaultModelId?: string | undefined; }): EasyConfig;",
+          "declaration": "export function applyProviderConfigWithDefaultModels(cfg: PlayerOneConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api?: \"github-copilot\" | \"openai-completions\" | ... 6 more ... | undefined; baseUrl: string; defaultModels: ModelDefinitionConfig[]; defaultModelId?: string | undefined; }): PlayerOneConfig;",
           "exportName": "applyProviderConfigWithDefaultModels",
           "kind": "function",
           "source": {
@@ -4822,7 +4822,7 @@
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithDefaultModelsPreset(cfg: EasyConfig, params: { providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }): EasyConfig;",
+          "declaration": "export function applyProviderConfigWithDefaultModelsPreset(cfg: PlayerOneConfig, params: { providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }): PlayerOneConfig;",
           "exportName": "applyProviderConfigWithDefaultModelsPreset",
           "kind": "function",
           "source": {
@@ -4831,7 +4831,7 @@
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithModelCatalog(cfg: EasyConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api: \"github-copilot\" | \"openai-completions\" | ... 5 more ... | \"ollama\"; baseUrl: string; catalogModels: ModelDefinitionConfig[]; }): EasyConfig;",
+          "declaration": "export function applyProviderConfigWithModelCatalog(cfg: PlayerOneConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api: \"github-copilot\" | \"openai-completions\" | ... 5 more ... | \"ollama\"; baseUrl: string; catalogModels: ModelDefinitionConfig[]; }): PlayerOneConfig;",
           "exportName": "applyProviderConfigWithModelCatalog",
           "kind": "function",
           "source": {
@@ -4840,7 +4840,7 @@
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithModelCatalogPreset(cfg: EasyConfig, params: { providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\"; baseUrl: string; catalogModels: ModelDefinitionConfig[]; aliases?: readonly AgentModelAliasEntry[] | undefined; primaryModelRef?: string | undefined; }): EasyConfig;",
+          "declaration": "export function applyProviderConfigWithModelCatalogPreset(cfg: PlayerOneConfig, params: { providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\"; baseUrl: string; catalogModels: ModelDefinitionConfig[]; aliases?: readonly AgentModelAliasEntry[] | undefined; primaryModelRef?: string | undefined; }): PlayerOneConfig;",
           "exportName": "applyProviderConfigWithModelCatalogPreset",
           "kind": "function",
           "source": {
@@ -4849,7 +4849,7 @@
           }
         },
         {
-          "declaration": "export function applyVercelAiGatewayConfig(cfg: EasyConfig): EasyConfig;",
+          "declaration": "export function applyVercelAiGatewayConfig(cfg: PlayerOneConfig): PlayerOneConfig;",
           "exportName": "applyVercelAiGatewayConfig",
           "kind": "function",
           "source": {
@@ -4858,7 +4858,7 @@
           }
         },
         {
-          "declaration": "export function applyVercelAiGatewayProviderConfig(cfg: EasyConfig): EasyConfig;",
+          "declaration": "export function applyVercelAiGatewayProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig;",
           "exportName": "applyVercelAiGatewayProviderConfig",
           "kind": "function",
           "source": {
@@ -4867,7 +4867,7 @@
           }
         },
         {
-          "declaration": "export function createDefaultModelPresetAppliers<TArgs extends unknown[]>(params: { resolveParams: (cfg: EasyConfig, ...args: TArgs) => Omit<{ providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | ... 4 more ... | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }, \"primaryModelRef\"> | null | undefined; primaryModelRef: string; }): ProviderOnboardPresetAppliers<...>;",
+          "declaration": "export function createDefaultModelPresetAppliers<TArgs extends unknown[]>(params: { resolveParams: (cfg: PlayerOneConfig, ...args: TArgs) => Omit<{ providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | ... 4 more ... | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }, \"primaryModelRef\"> | null | undefined; primaryModelRef: string; }): ProviderOnboardPresetAppliers<...>;",
           "exportName": "createDefaultModelPresetAppliers",
           "kind": "function",
           "source": {
@@ -4876,7 +4876,7 @@
           }
         },
         {
-          "declaration": "export function createDefaultModelsPresetAppliers<TArgs extends unknown[]>(params: { resolveParams: (cfg: EasyConfig, ...args: TArgs) => Omit<{ providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | ... 4 more ... | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }, \"primaryModelRef\"> | null | undefined; primaryModelRef: string; }): ProviderOnboardPresetAppliers<...>;",
+          "declaration": "export function createDefaultModelsPresetAppliers<TArgs extends unknown[]>(params: { resolveParams: (cfg: PlayerOneConfig, ...args: TArgs) => Omit<{ providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | ... 4 more ... | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }, \"primaryModelRef\"> | null | undefined; primaryModelRef: string; }): ProviderOnboardPresetAppliers<...>;",
           "exportName": "createDefaultModelsPresetAppliers",
           "kind": "function",
           "source": {
@@ -4885,7 +4885,7 @@
           }
         },
         {
-          "declaration": "export function createModelCatalogPresetAppliers<TArgs extends unknown[]>(params: { resolveParams: (cfg: EasyConfig, ...args: TArgs) => Omit<{ providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | ... 4 more ... | \"ollama\"; baseUrl: string; catalogModels: ModelDefinitionConfig[]; aliases?: readonly AgentModelAliasEntry[] | undefined; primaryModelRef?: string | undefined; }, \"primaryModelRef\"> | null | undefined; primaryModelRef: string; }): ProviderOnboardPresetAppliers<...>;",
+          "declaration": "export function createModelCatalogPresetAppliers<TArgs extends unknown[]>(params: { resolveParams: (cfg: PlayerOneConfig, ...args: TArgs) => Omit<{ providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | ... 4 more ... | \"ollama\"; baseUrl: string; catalogModels: ModelDefinitionConfig[]; aliases?: readonly AgentModelAliasEntry[] | undefined; primaryModelRef?: string | undefined; }, \"primaryModelRef\"> | null | undefined; primaryModelRef: string; }): ProviderOnboardPresetAppliers<...>;",
           "exportName": "createModelCatalogPresetAppliers",
           "kind": "function",
           "source": {
@@ -4894,7 +4894,7 @@
           }
         },
         {
-          "declaration": "export function ensureModelAllowlistEntry(params: { cfg: EasyConfig; modelRef: string; defaultProvider?: string | undefined; }): EasyConfig;",
+          "declaration": "export function ensureModelAllowlistEntry(params: { cfg: PlayerOneConfig; modelRef: string; defaultProvider?: string | undefined; }): PlayerOneConfig;",
           "exportName": "ensureModelAllowlistEntry",
           "kind": "function",
           "source": {
@@ -4921,12 +4921,12 @@
           }
         },
         {
-          "declaration": "export type EasyConfig = EasyConfig;",
-          "exportName": "EasyConfig",
+          "declaration": "export type PlayerOneConfig = PlayerOneConfig;",
+          "exportName": "PlayerOneConfig",
           "kind": "type",
           "source": {
             "line": 22,
-            "path": "src/config/types.easy.ts"
+            "path": "src/config/types.player-one.ts"
           }
         },
         {
@@ -4966,7 +4966,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/provider-onboard",
+      "importSpecifier": "player-one/plugin-sdk/provider-onboard",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/provider-onboard.ts"
@@ -5202,7 +5202,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/reply-payload",
+      "importSpecifier": "player-one/plugin-sdk/reply-payload",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/reply-payload.ts"
@@ -5231,7 +5231,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/runtime-store",
+      "importSpecifier": "player-one/plugin-sdk/runtime-store",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/runtime-store.ts"
@@ -5305,7 +5305,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/secret-input",
+      "importSpecifier": "player-one/plugin-sdk/secret-input",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/secret-input.ts"
@@ -5370,12 +5370,12 @@
           }
         },
         {
-          "declaration": "export type EasyConfig = EasyConfig;",
-          "exportName": "EasyConfig",
+          "declaration": "export type PlayerOneConfig = PlayerOneConfig;",
+          "exportName": "PlayerOneConfig",
           "kind": "type",
           "source": {
             "line": 22,
-            "path": "src/config/types.easy.ts"
+            "path": "src/config/types.player-one.ts"
           }
         },
         {
@@ -5406,7 +5406,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/testing",
+      "importSpecifier": "player-one/plugin-sdk/testing",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/testing.ts"
@@ -5534,7 +5534,7 @@
           }
         },
         {
-          "declaration": "export function registerPluginHttpRoute(params: { path?: string | null | undefined; fallbackPath?: string | null | undefined; handler: PluginHttpRouteHandler; auth: EasyPluginHttpRouteAuth; ... 7 more ...; onOutcome?: ((outcome: PluginHttpRouteOutcome) => void) | undefined; }): () => void;",
+          "declaration": "export function registerPluginHttpRoute(params: { path?: string | null | undefined; fallbackPath?: string | null | undefined; handler: PluginHttpRouteHandler; auth: PlayerOnePluginHttpRouteAuth; ... 7 more ...; onOutcome?: ((outcome: PluginHttpRouteOutcome) => void) | undefined; }): () => void;",
           "exportName": "registerPluginHttpRoute",
           "kind": "function",
           "source": {
@@ -5768,7 +5768,7 @@
           }
         }
       ],
-      "importSpecifier": "easy/plugin-sdk/webhook-ingress",
+      "importSpecifier": "player-one/plugin-sdk/webhook-ingress",
       "source": {
         "line": 1,
         "path": "src/plugin-sdk/webhook-ingress.ts"

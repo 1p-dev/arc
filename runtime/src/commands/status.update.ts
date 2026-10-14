@@ -1,5 +1,5 @@
 import { formatCliCommand } from "../cli/command-format.js";
-import { resolveEasyPackageRoot } from "../infra/easy-root.js";
+import { resolvePlayerOnePackageRoot } from "../infra/player-one-root.js";
 import { checkUpdateStatus, compareSemverStrings, type UpdateCheckResult } from "../infra/update-check.js";
 import { VERSION } from "../version.js";
 
@@ -8,7 +8,7 @@ export async function getUpdateCheckResult(params: {
   fetchGit: boolean;
   includeRegistry: boolean;
 }): Promise<UpdateCheckResult> {
-  const root = await resolveEasyPackageRoot({
+  const root = await resolvePlayerOnePackageRoot({
     moduleUrl: import.meta.url,
     argv1: process.argv[1],
     cwd: process.cwd(),

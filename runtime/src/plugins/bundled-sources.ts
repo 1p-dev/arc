@@ -1,4 +1,4 @@
-import { discoverEasyPlugins } from "./discovery.js";
+import { discoverPlayerOnePlugins } from "./discovery.js";
 import { loadPluginManifest } from "./manifest.js";
 
 export type BundledPluginSource = {
@@ -33,7 +33,7 @@ export function resolveBundledPluginSources(params: {
   /** Use an explicit env when bundled roots should resolve independently from process.env. */
   env?: NodeJS.ProcessEnv;
 }): Map<string, BundledPluginSource> {
-  const discovery = discoverEasyPlugins({
+  const discovery = discoverPlayerOnePlugins({
     workspaceDir: params.workspaceDir,
     env: params.env,
   });

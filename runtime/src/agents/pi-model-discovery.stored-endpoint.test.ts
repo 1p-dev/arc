@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveModel } from "./pi-embedded-runner/model.js";
 import { AuthProfilesCredentialStore, discoverModels } from "./pi-model-discovery.js";
 
@@ -42,11 +42,11 @@ afterEach(() => {
 });
 
 /** A connection as the providers store overlays it: a base URL, an api and no model rows. */
-function storedConnection(provider: string, baseUrl: string, api: string): EasyConfig {
-  return { models: { providers: { [provider]: { baseUrl, api, models: [] } } } } as unknown as EasyConfig;
+function storedConnection(provider: string, baseUrl: string, api: string): PlayerOneConfig {
+  return { models: { providers: { [provider]: { baseUrl, api, models: [] } } } } as unknown as PlayerOneConfig;
 }
 
-async function dispatchHost(provider: string, cfg: EasyConfig | undefined): Promise<string | undefined> {
+async function dispatchHost(provider: string, cfg: PlayerOneConfig | undefined): Promise<string | undefined> {
   const modelRegistry = await discoverModels(new AuthProfilesCredentialStore({}), agentDir);
   const { id } = realCatalogue.recommended(provider);
   const { model, error } = resolveModel(provider, id, agentDir, cfg, { modelRegistry });

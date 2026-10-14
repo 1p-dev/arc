@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { importChats } from "../chat-catalog/store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { createProject, setSessionProjectId } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
@@ -31,12 +31,12 @@ function addChat(sessionKey: string, minute: number): void {
 }
 
 beforeEach(() => {
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
 });
 
 describe("chat folder store", () => {

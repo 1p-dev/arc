@@ -1,6 +1,6 @@
-import { buildMentionRegexes, normalizeMentionText } from "easy/plugin-sdk/channel-inbound";
-import type { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { isSelfChatMode, jidToE164, normalizeE164 } from "easy/plugin-sdk/text-runtime";
+import { buildMentionRegexes, normalizeMentionText } from "player-one/plugin-sdk/channel-inbound";
+import type { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { isSelfChatMode, jidToE164, normalizeE164 } from "player-one/plugin-sdk/text-runtime";
 import type { WebInboundMsg } from "./types.js";
 
 export type MentionConfig = {

@@ -3,10 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { EASY_PLUGIN_MANIFEST_FILENAME } from "./lib/plugin-manifest-filenames.mjs";
+import { PLAYER_ONE_PLUGIN_MANIFEST_FILENAME } from "./lib/plugin-manifest-filenames.mjs";
 import { stageBundledPluginRuntime } from "./stage-bundled-plugin-runtime.mjs";
 
-const warningFilterKey = Symbol.for("openclaw.warning-filter");
+const warningFilterKey = Symbol.for("player-one.warning-filter");
 
 function installProcessWarningFilter() {
   if (globalThis[warningFilterKey]?.installed) {
@@ -45,16 +45,16 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 const smokeEntryPath = path.join(repoRoot, "dist", "plugins", "build-smoke-entry.js");
 assert.ok(fs.existsSync(smokeEntryPath), `missing build output: ${smokeEntryPath}`);
 
-const { clearPluginCommands, getPluginCommandSpecs, loadEasyPlugins, matchPluginCommand } = await import(
+const { clearPluginCommands, getPluginCommandSpecs, loadPlayerOnePlugins, matchPluginCommand } = await import(
   pathToFileURL(smokeEntryPath).href
 );
 
-assert.equal(typeof loadEasyPlugins, "function", "built loader export missing");
+assert.equal(typeof loadPlayerOnePlugins, "function", "built loader export missing");
 assert.equal(typeof clearPluginCommands, "function", "clearPluginCommands missing");
 assert.equal(typeof getPluginCommandSpecs, "function", "getPluginCommandSpecs missing");
 assert.equal(typeof matchPluginCommand, "function", "matchPluginCommand missing");
 
-const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-build-smoke-"));
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-build-smoke-"));
 
 function cleanup() {
   clearPluginCommands();
@@ -79,7 +79,7 @@ fs.writeFileSync(
   path.join(distPluginDir, "package.json"),
   JSON.stringify(
     {
-      name: "@openclaw/build-smoke-plugin",
+      name: "@player-one/build-smoke-plugin",
       type: "module",
       openclaw: {
         extensions: ["./index.js"],
@@ -91,7 +91,7 @@ fs.writeFileSync(
   "utf8",
 );
 fs.writeFileSync(
-  path.join(distPluginDir, EASY_PLUGIN_MANIFEST_FILENAME),
+  path.join(distPluginDir, PLAYER_ONE_PLUGIN_MANIFEST_FILENAME),
   JSON.stringify(
     {
       id: pluginId,
@@ -109,7 +109,7 @@ fs.writeFileSync(
 fs.writeFileSync(
   path.join(distPluginDir, "index.js"),
   [
-    "import sdk from 'easy/plugin-sdk';",
+    "import sdk from 'player-one/plugin-sdk';",
     "const { emptyPluginConfigSchema } = sdk;",
     "",
     "export default {",
@@ -144,13 +144,13 @@ assert.equal(
 
 clearPluginCommands();
 
-const registry = loadEasyPlugins({
+const registry = loadPlayerOnePlugins({
   cache: false,
   workspaceDir: tempRoot,
   env: {
     ...process.env,
-    EASY_BUNDLED_PLUGINS_DIR: path.join(tempRoot, "dist-runtime", "extensions"),
-    EASY_DISABLE_PLUGIN_DISCOVERY_CACHE: "1",
+    PLAYER_ONE_BUNDLED_PLUGINS_DIR: path.join(tempRoot, "dist-runtime", "extensions"),
+    PLAYER_ONE_DISABLE_PLUGIN_DISCOVERY_CACHE: "1",
   },
   config: {
     plugins: {

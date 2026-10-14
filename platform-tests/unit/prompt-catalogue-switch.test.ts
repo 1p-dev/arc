@@ -14,10 +14,10 @@ const SKILLS = [
 const TOOLS = [{ name: "oc_cron", description: "Schedule jobs" }];
 
 afterEach(() => {
-  delete process.env.EASY_HIDE_PROMPT_CATALOGUES;
+  delete process.env.PLAYER_ONE_HIDE_PROMPT_CATALOGUES;
 });
 
-describe("EASY_HIDE_PROMPT_CATALOGUES", () => {
+describe("PLAYER_ONE_HIDE_PROMPT_CATALOGUES", () => {
   it("renders the catalogue tables by default", () => {
     expect(buildHintedSection(SKILLS)).toContain("## Available Skills");
     expect(buildHintedToolsSection(TOOLS)).toContain("## Available Tools");
@@ -27,16 +27,16 @@ describe("EASY_HIDE_PROMPT_CATALOGUES", () => {
   });
 
   it("drops all three tables when the switch is on", () => {
-    process.env.EASY_HIDE_PROMPT_CATALOGUES = "1";
+    process.env.PLAYER_ONE_HIDE_PROMPT_CATALOGUES = "1";
     expect(buildHintedSection(SKILLS)).toBe("");
     expect(buildHintedToolsSection(TOOLS)).toBe("");
     expect(buildToolsetsSection()).toBe("");
   });
 
   it("only accepts an explicit on value", () => {
-    process.env.EASY_HIDE_PROMPT_CATALOGUES = "0";
+    process.env.PLAYER_ONE_HIDE_PROMPT_CATALOGUES = "0";
     expect(buildHintedToolsSection(TOOLS)).toContain("## Available Tools");
-    process.env.EASY_HIDE_PROMPT_CATALOGUES = "";
+    process.env.PLAYER_ONE_HIDE_PROMPT_CATALOGUES = "";
     expect(buildHintedToolsSection(TOOLS)).toContain("## Available Tools");
   });
 });

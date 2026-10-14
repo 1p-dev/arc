@@ -102,7 +102,7 @@ describe("canvas host", () => {
     const wsModule = await vi.importActual<typeof import("ws")>("ws");
     WebSocketClient = wsModule.WebSocket;
     WebSocketServerClass = wsModule.WebSocketServer;
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-canvas-fixtures-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-canvas-fixtures-"));
   });
 
   beforeEach(() => {
@@ -118,8 +118,8 @@ describe("canvas host", () => {
     const out = injectCanvasLiveReload("<html><body>Hello</body></html>");
     expect(out).toContain(CANVAS_WS_PATH);
     expect(out).toContain("location.reload");
-    expect(out).toContain("openclawCanvasA2UIAction");
-    expect(out).toContain("openclawSendUserAction");
+    expect(out).toContain("playerOneCanvasA2UIAction");
+    expect(out).toContain("playerOneSendUserAction");
   });
 
   it("creates a default index.html when missing", async () => {
@@ -138,7 +138,7 @@ describe("canvas host", () => {
       const { res, html } = await fetchCanvasHtml(server.port);
       expect(res.status).toBe(200);
       expect(html).toContain("Interactive test page");
-      expect(html).toContain("openclawSendUserAction");
+      expect(html).toContain("playerOneSendUserAction");
       expect(html).toContain(CANVAS_WS_PATH);
     } finally {
       await server.close();

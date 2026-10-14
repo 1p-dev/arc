@@ -1,4 +1,4 @@
-import { createLoggerBackedRuntime } from "easy/plugin-sdk/runtime";
+import { createLoggerBackedRuntime } from "player-one/plugin-sdk/runtime";
 
 export function resolveLoggerBackedRuntime<TRuntime>(
   runtime: TRuntime | undefined,

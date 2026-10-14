@@ -2,7 +2,7 @@
 name: qa-automation
 parent: qa-core
 description: "Building automated/E2E suites that stay trustworthy at scale — right shape, scope-down for reliability, and killing flake at the root not with reruns."
-metadata: {"easy": {"emoji": "🤖", "always": false}}
+metadata: {"player-one": {"emoji": "🤖", "always": false}}
 disable-model-invocation: true
 ---
 

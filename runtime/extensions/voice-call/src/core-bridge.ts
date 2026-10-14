@@ -1,4 +1,4 @@
-import type { EasyPluginApi } from "../api.js";
+import type { PlayerOnePluginApi } from "../api.js";
 import type { VoiceCallTtsConfig } from "./config.js";
 
 export type CoreConfig = {
@@ -11,4 +11,4 @@ export type CoreConfig = {
   [key: string]: unknown;
 };
 
-export type CoreAgentDeps = EasyPluginApi["runtime"]["agent"];
+export type CoreAgentDeps = PlayerOnePluginApi["runtime"]["agent"];

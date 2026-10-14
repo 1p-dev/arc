@@ -14,7 +14,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 
 /** Plugin-SDK subpaths a bundled test module may import, mapped to the one source file it needs. */
 const SDK_SUBPATH_SOURCES: Record<string, string> = {
-  "easy/plugin-sdk/infra-runtime": path.join(repoRoot, "src", "infra", "extension-dependency.ts"),
+  "player-one/plugin-sdk/infra-runtime": path.join(repoRoot, "src", "infra", "extension-dependency.ts"),
 };
 
 /**

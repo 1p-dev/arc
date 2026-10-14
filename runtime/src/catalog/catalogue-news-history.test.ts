@@ -22,7 +22,7 @@ const item = (revision: number, text = `## News of revision ${revision}\n\nA fix
   revision,
   text,
 });
-const index = { schemaVersion: 1, revision: 20, news: null, providers: ["easy-fixture-api"] };
+const index = { schemaVersion: 1, revision: 20, news: null, providers: ["player-one-fixture-api"] };
 const errorsOf = (raw: unknown) => {
   const read = readIndexSource(raw);
   return read.ok ? [] : read.errors;

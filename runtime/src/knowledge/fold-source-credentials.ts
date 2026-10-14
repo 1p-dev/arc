@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
 import path from "node:path";
-import { easyStatePath, resolveEasyStateDir } from "../canon/paths.js";
+import { playerOneStatePath, resolvePlayerOneStateDir } from "../canon/paths.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getVaultInstallationProfile } from "../vault/installation-profile.js";
@@ -20,7 +20,7 @@ const SOURCE_TYPE = "fold-source";
  * The legacy-import guard and the write serialiser, held on the process rather
  * than in module scope.
  *
- * Plugin code reaches this module through `easy/plugin-sdk/easy-fold`, which
+ * Plugin code reaches this module through `player-one/plugin-sdk/player-one-fold`, which
  * the plugin loader evaluates in its own graph, while the runtime's own callers
  * import it directly. Two module scopes would mean two of each: the one-shot
  * legacy import would run twice, and the second run would fail unlinking a file
@@ -34,7 +34,7 @@ type FoldSourceCredentialState = {
 };
 
 const state = resolveGlobalSingleton<FoldSourceCredentialState>(
-  Symbol.for("easy.knowledge.fold-source-credentials.state"),
+  Symbol.for("player-one.knowledge.fold-source-credentials.state"),
   () => ({ migrationPromise: null, mutationQueue: Promise.resolve() }),
 );
 
@@ -169,7 +169,7 @@ async function saveLegacyCredential(
 
 async function migrateLegacyStore(): Promise<void> {
   const legacyPath = path.join(
-    resolveCredentialLayout({ stateDir: resolveEasyStateDir() }).stateCredentialsDir,
+    resolveCredentialLayout({ stateDir: resolvePlayerOneStateDir() }).stateCredentialsDir,
     "fold-sources.json",
   );
   let credentials: Record<string, string>; // secret-scan-ok
@@ -208,7 +208,7 @@ async function migrateLegacyStore(): Promise<void> {
       expected.fill(0);
     }
   }
-  if (getVaultInstallationProfile({ stateDir: easyStatePath() }).profile !== "legacy-compatible") {
+  if (getVaultInstallationProfile({ stateDir: playerOneStatePath() }).profile !== "legacy-compatible") {
     await unlink(legacyPath);
   }
 }

@@ -34,9 +34,9 @@ import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
 import type { A2aContext } from "../../a2a/store/types.js";
 import { setA2aTransport, type A2aOutboundMessage, type A2aTransport } from "../../a2a/transport/types.js";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../../a2a/two-instance-test-mode.js";
-import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
-import type { EasyConfig } from "../../config/config.js";
-import { getEasyDb } from "../../easy-db/database.js";
+import { resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { workspaceCreate } from "../../workspaces/manager.js";
 import { guardSessionManager } from "../session-tool-result-guard-wrapper.js";
@@ -50,7 +50,7 @@ const TOOL_CONFIG = {
     sessions: { visibility: "all" },
     agentToAgent: { enabled: true, allow: ["main"] },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 const REMOTE_KEYS = createA2aTestKeys();
 const IMPORTED = "acme-researcher";
@@ -138,7 +138,7 @@ describe("who the other side is told is speaking", () => {
   it("hands the sending agent's name down, so the message does not cross under a person's role word", async () => {
     // The config the turn was built with, handed over as the tool hands it:
     // the loaded config is cached across a file write within one process.
-    const named = { agents: { list: [{ id: COORDINATOR, name: "Wanda" }] } } as EasyConfig;
+    const named = { agents: { list: [{ id: COORDINATOR, name: "Wanda" }] } } as PlayerOneConfig;
 
     await answerRemoteTeammateAction({
       action: "send",
@@ -506,7 +506,7 @@ describe("the row a teammate message to another instance leaves", () => {
     const config = {
       ...TOOL_CONFIG,
       agents: { list: [{ id: COORDINATOR }, { id: IMPORTED, runtime: { type: "a2a" } }] },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const tool = createTeammateTool({ agentSessionKey: COORDINATOR_CHAT, config });
     const result = await tool.execute("call-remote", args);
     const sm = guardSessionManager(SessionManager.inMemory());
@@ -571,15 +571,15 @@ describe("the row a teammate message to another instance leaves", () => {
    * was handed and has not answered yet.
    */
   describe("a message that names a file", () => {
-    const ENV_NAMES = ["EASY_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "EASY_TEST_HARNESS_PROVIDER"] as const;
+    const ENV_NAMES = ["PLAYER_ONE_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "PLAYER_ONE_TEST_HARNESS_PROVIDER"] as const;
     const previousEnv = new Map<string, string | undefined>();
     let crossed: A2aOutboundMessage[];
     let workspace: { id: string; localPath: string };
 
     beforeEach(async () => {
       crossed = [];
-      getEasyDb();
-      const root = path.resolve(resolveEasyWorkspacesDir());
+      getPlayerOneDb();
+      const root = path.resolve(resolvePlayerOneWorkspacesDir());
       const temps = [path.resolve(os.tmpdir()), fs.realpathSync.native(os.tmpdir())];
       if (!temps.some((temp) => root.startsWith(`${temp}${path.sep}`))) {
         throw new Error("the workspaces root is not under the temp directory; refusing to provision anything here");
@@ -594,9 +594,9 @@ describe("the row a teammate message to another instance leaves", () => {
         previousEnv.set(name, process.env[name]);
       }
       // Nothing is fetched, so nothing listens here: an offer only needs an address to name.
-      process.env.EASY_GATEWAY_PUBLIC_URL = "http://127.0.0.1:9";
+      process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "http://127.0.0.1:9";
       process.env[A2A_TWO_INSTANCE_TEST_ENV] = "1000";
-      process.env.EASY_TEST_HARNESS_PROVIDER = "1";
+      process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
       setA2aTransport({
         carriesFiles: true,
         stream: (message: A2aOutboundMessage) => {

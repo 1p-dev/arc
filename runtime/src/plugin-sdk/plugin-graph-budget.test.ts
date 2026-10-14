@@ -144,13 +144,13 @@ describe("provider plugin import graph budget", () => {
 /**
  * The same guard, pointed at the migration seams.
  *
- * The entry above measures ONE provider plugin, which is why six `easy-*` seams could be
+ * The entry above measures ONE provider plugin, which is why six `player-one-*` seams could be
  * added during chunk 01 with this file green throughout: no `src/plugin-sdk/*` entrypoint
  * was ever an entry of it, so a seam reaching a channel extension was invisible. These
  * entries close that. A seam is exactly the shape that goes wrong -- it is imported by
  * plugin code that runs in the runtime process and, in the plugin test lane, by suites
  * whose aliases cover only a handful of subpaths, so an accidental edge into an extension
- * surfaces there as "cannot find package easy/plugin-sdk/<something>" in a file the
+ * surfaces there as "cannot find package player-one/plugin-sdk/<something>" in a file the
  * suite has never heard of.
  *
  * Ceilings are the measured size of each graph at the time of writing, with no slack, per
@@ -187,7 +187,7 @@ const BUDGET_DIR = resolve(HERE, "budgets");
  * one owner of the Easy/OpenClaw environment-name pairs. It is a leaf (no imports
  * of its own) and it is reached from `infra/home-dir.ts`, which every graph here
  * already pulls, so the cost is exactly one module and it lands everywhere. The
- * alternatives were worse: restating the EASY_HOME pair inside home-dir.ts splits
+ * alternatives were worse: restating the PLAYER_ONE_HOME pair inside home-dir.ts splits
  * the owner, and putting it in config-path.ts makes a cycle (config-path already
  * imports home-dir).
  */

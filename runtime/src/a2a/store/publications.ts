@@ -21,7 +21,7 @@
  */
 
 import crypto from "node:crypto";
-import { runEasyDbWrite } from "../../easy-db/database.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { isA2aShareTokenShape } from "../share-token.js";
 import { db, optionalText, type Row, rowToPublication } from "./rows.js";
 import type { A2aPublishedAgent } from "./types.js";
@@ -111,7 +111,7 @@ export async function upsertA2aPublishedAgent(params: {
     ) {
       return existing;
     }
-    await runEasyDbWrite(() =>
+    await runPlayerOneDbWrite(() =>
       db()
         .prepare(
           `UPDATE a2a_published_agents
@@ -131,7 +131,7 @@ export async function upsertA2aPublishedAgent(params: {
     return { ...existing, cardUrl, displayName, description, shareToken, projectId, updatedAtMs: now };
   }
   const publicationId = crypto.randomUUID();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `INSERT INTO a2a_published_agents

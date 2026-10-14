@@ -38,13 +38,13 @@ function setEnv(name: string, value: string | undefined): void {
 }
 
 function writeConfig(value: unknown): void {
-  writeFileSync(path.join(root, "openclaw.json"), JSON.stringify(value), "utf8");
+  writeFileSync(path.join(root, "1p.json"), JSON.stringify(value), "utf8");
 }
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), "easy-voice-config-"));
-  setEnv("EASY_STATE_DIR", root);
-  setEnv("EASY_CONFIG_PATH", undefined);
+  root = mkdtempSync(path.join(tmpdir(), "player-one-voice-config-"));
+  setEnv("PLAYER_ONE_STATE_DIR", root);
+  setEnv("PLAYER_ONE_CONFIG_PATH", undefined);
   setEnv("VOICE_BOT_URL", undefined);
   setEnv("VOICE_BOT_PUBLIC_URL", undefined);
   resetVoiceBotUrlCacheForTests();
@@ -91,7 +91,7 @@ describe("voice-bot URLs", () => {
   it("survives a missing or unparseable config file", () => {
     expect(getVoiceBotUrl()).toBeUndefined();
     resetVoiceBotUrlCacheForTests();
-    writeFileSync(path.join(root, "openclaw.json"), "{not json", "utf8");
+    writeFileSync(path.join(root, "1p.json"), "{not json", "utf8");
     expect(getVoiceBotUrl()).toBeUndefined();
     expect(getVoiceBotPublicUrl()).toBeUndefined();
   });
@@ -193,10 +193,10 @@ describe("per-agent voice config", () => {
   });
 
   it("honours an explicit stateDir over the ambient one", () => {
-    const other = mkdtempSync(path.join(tmpdir(), "easy-voice-other-"));
+    const other = mkdtempSync(path.join(tmpdir(), "player-one-voice-other-"));
     try {
       writeFileSync(
-        path.join(other, "openclaw.json"),
+        path.join(other, "1p.json"),
         JSON.stringify({ agents: { list: [{ id: "support", workspace: path.join(other, "ws") }] } }),
         "utf8",
       );

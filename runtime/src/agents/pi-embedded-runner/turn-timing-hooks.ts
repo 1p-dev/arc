@@ -1,4 +1,4 @@
-// Per-turn timing instrumentation (opt-in via EASY_TURN_TIMING=1).
+// Per-turn timing instrumentation (opt-in via PLAYER_ONE_TURN_TIMING=1).
 //
 // Answers "where does the time go between sending a message and the response
 // starting?" by logging one breakdown line per turn:
@@ -9,15 +9,15 @@
 //
 // The complementary stages -- runtime entry, lane wait, session load, true
 // time-to-first-token -- are in turn-timing.ts beside this file, under the same
-// [turn-timing] prefix. That one also honours OPENCLAW_TURN_TIMING; this one
-// reads EASY_TURN_TIMING only, which is the flag its call sites have always
+// [turn-timing] prefix. That one also honours PLAYER_ONE_TURN_TIMING; this one
+// reads PLAYER_ONE_TURN_TIMING only, which is the flag its call sites have always
 // used.
 //
 // Stage boundaries (all hook-visible; core work before the tools phase --
 // session lock, transcript JSONL load -- is NOT visible here and shows up as
 // missing time between the user's send and the first line):
 //   - tools-phase / context-phase: our before_prompt_build hook, both phases.
-//   - hook-end->llm_input: openclaw core assembling history + messages after
+//   - hook-end->llm_input: Player One core assembling history + messages after
 //     our hook returns, until the llm_input hook fires (request is about to
 //     go to the provider).
 //   - provider: llm_input -> llm_output, i.e. the full provider round-trip
@@ -45,15 +45,15 @@ type TurnMarks = {
 const MAX_ENTRIES = 200;
 
 export function turnTimingEnabled(): boolean {
-  return /^(1|true|yes|on)$/i.test((process.env.EASY_TURN_TIMING ?? "").trim());
+  return /^(1|true|yes|on)$/i.test((process.env.PLAYER_ONE_TURN_TIMING ?? "").trim());
 }
 
 function getMap(): Map<string, TurnMarks> {
   const g = globalThis as Record<string, unknown>;
-  let m = g.__easyTurnTiming as Map<string, TurnMarks> | undefined;
+  let m = g.__playerOneTurnTiming as Map<string, TurnMarks> | undefined;
   if (!m) {
     m = new Map();
-    g.__easyTurnTiming = m;
+    g.__playerOneTurnTiming = m;
   }
   return m;
 }

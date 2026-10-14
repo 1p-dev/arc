@@ -2,7 +2,7 @@
 name: email-copywriter
 parent: email-core
 description: "What actually moves opens, replies, and clicks — and the 2025/26 traps that quietly kill copy."
-metadata: {"easy": {"emoji": "✍️", "always": false}}
+metadata: {"player-one": {"emoji": "✍️", "always": false}}
 disable-model-invocation: true
 ---
 

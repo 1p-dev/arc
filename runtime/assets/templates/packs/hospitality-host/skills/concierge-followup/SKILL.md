@@ -2,7 +2,7 @@
 name: concierge-followup
 parent: concierge-core
 description: "Timed post-stay follow-up, review nudges and loyalty queries — without building the review-gating funnel that's now illegal, or quoting points that haven't posted yet."
-metadata: {"easy": {"emoji": "✉️", "always": false}}
+metadata: {"player-one": {"emoji": "✉️", "always": false}}
 disable-model-invocation: true
 ---
 

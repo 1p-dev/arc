@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ReplyDispatcher } from "./reply-dispatcher.js";
 import { buildTestCtx } from "./test-ctx.js";
 
@@ -33,7 +33,7 @@ const cfg = {
       match: { channel: "email", accountId: "zz-mail" },
     },
   ],
-} as unknown as EasyConfig;
+} as unknown as PlayerOneConfig;
 
 function dispatcher(): ReplyDispatcher {
   return {
@@ -120,7 +120,7 @@ describe("an inbound channel message dispatched without recordInboundSession", (
 
   it("still dispatches the turn when filing fails", async () => {
     store.hasSessionProjectAssignment.mockImplementation(() => {
-      throw new Error("easy.db locked");
+      throw new Error("1p.db locked");
     });
     const replyResolver = vi.fn(async () => undefined);
 

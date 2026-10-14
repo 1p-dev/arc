@@ -83,7 +83,7 @@ export const A2A_REMOTE_SEND_TOOL = "remote_send";
  * Whose grant is behind a hosted chat.
  *
  *   `open`        a PUBLIC LINK's: anybody on the internet is typing.
- *   `connection`  another Easy instance's, through a grant our operator gave.
+ *   `connection`  another Player One instance's, through a grant our operator gave.
  *   `unknown`     shaped like a hosted chat, and the store would not say.
  *
  * Null for every chat nobody outside started. `a2a/open/turn.ts` reads the same

@@ -2,7 +2,7 @@
 name: mobile-android-native
 parent: mobile-core
 description: "Android-native field notes: Compose stability post-strong-skipping, the FGS exemption list, OEM background-kill reality, and the Play vitals thresholds that gate visibility."
-metadata: {"easy": {"emoji": "🤖", "always": false}}
+metadata: {"player-one": {"emoji": "🤖", "always": false}}
 disable-model-invocation: true
 ---
 

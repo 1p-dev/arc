@@ -8,7 +8,7 @@ describe("device-auth payload vectors", () => {
       build: () =>
         buildDeviceAuthPayload({
           deviceId: "dev-1",
-          clientId: "openclaw-macos",
+          clientId: "player-one-macos",
           clientMode: "ui",
           role: "operator",
           scopes: ["operator.admin", "operator.read"],
@@ -16,14 +16,14 @@ describe("device-auth payload vectors", () => {
           token: null,
           nonce: "nonce-abc",
         }),
-      expected: "v2|dev-1|openclaw-macos|ui|operator|operator.admin,operator.read|1700000000000||nonce-abc",
+      expected: "v2|dev-1|player-one-macos|ui|operator|operator.admin,operator.read|1700000000000||nonce-abc",
     },
     {
       name: "builds canonical v3 payloads",
       build: () =>
         buildDeviceAuthPayloadV3({
           deviceId: "dev-1",
-          clientId: "openclaw-macos",
+          clientId: "player-one-macos",
           clientMode: "ui",
           role: "operator",
           scopes: ["operator.admin", "operator.read"],
@@ -34,21 +34,21 @@ describe("device-auth payload vectors", () => {
           deviceFamily: "  iPhone  ",
         }),
       expected:
-        "v3|dev-1|openclaw-macos|ui|operator|operator.admin,operator.read|1700000000000|tok-123|nonce-abc|ios|iphone",
+        "v3|dev-1|player-one-macos|ui|operator|operator.admin,operator.read|1700000000000|tok-123|nonce-abc|ios|iphone",
     },
     {
       name: "keeps empty metadata slots in v3 payloads",
       build: () =>
         buildDeviceAuthPayloadV3({
           deviceId: "dev-2",
-          clientId: "openclaw-ios",
+          clientId: "player-one-ios",
           clientMode: "ui",
           role: "operator",
           scopes: ["operator.read"],
           signedAtMs: 1_700_000_000_001,
           nonce: "nonce-def",
         }),
-      expected: "v3|dev-2|openclaw-ios|ui|operator|operator.read|1700000000001||nonce-def||",
+      expected: "v3|dev-2|player-one-ios|ui|operator|operator.read|1700000000001||nonce-def||",
     },
   ])("$name", ({ build, expected }) => {
     expect(build()).toBe(expected);

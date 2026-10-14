@@ -5,13 +5,13 @@ import { truncateUtf16Safe } from "../../utils.js";
 
 /**
  * The compact form of a chat transcript: which messages are the conversation,
- * what each says, who said it, and where it sits (`__openclaw` coordinates),
+ * what each says, who said it, and where it sits (`__playerOne` coordinates),
  * with credentials redacted and oversized text cut.
  *
  * Lifted out of the `sessions_history` tool so every reader of a chat renders
  * it the same way: the tool's `chat` and `summary` formats, and the MCP tools
  * a coding harness reads chats with (`chat_read`, and the inbox after it;
- * planning/easy-mcp/README.md, "Rows"). The bodies are the tool's, unchanged.
+ * planning/player-one-mcp/README.md, "Rows"). The bodies are the tool's, unchanged.
  */
 
 /** What a message with nothing readable in it renders as. */
@@ -45,7 +45,7 @@ export function isSystemHistoryMessage(value: unknown): boolean {
     return true;
   }
   // The reader's own dividers: compaction, model and thinking-level changes.
-  const marker = historyRecord(message.__openclaw);
+  const marker = historyRecord(message.__playerOne);
   return typeof marker?.kind === "string" && SYSTEM_HISTORY_KINDS.has(marker.kind);
 }
 
@@ -260,8 +260,8 @@ export function sanitizeHistoryMessage(
     }
   } else {
     const meta =
-      entry.__openclaw && typeof entry.__openclaw === "object" && !Array.isArray(entry.__openclaw)
-        ? (entry.__openclaw as Record<string, unknown>)
+      entry.__playerOne && typeof entry.__playerOne === "object" && !Array.isArray(entry.__playerOne)
+        ? (entry.__playerOne as Record<string, unknown>)
         : undefined;
     if (Number.isSafeInteger(meta?.turnNo) && (meta?.turnNo as number) > 0) {
       entry.turnLabel = `Turn ${String(meta!.turnNo)}`;
@@ -298,7 +298,7 @@ export function readHistoryMarker(value: unknown): HistoryMarker | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
-  const meta = (value as { __openclaw?: unknown }).__openclaw;
+  const meta = (value as { __playerOne?: unknown }).__playerOne;
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
     return undefined;
   }
@@ -317,7 +317,7 @@ export function readHistoryMarker(value: unknown): HistoryMarker | undefined {
 
 /**
  * The line the compact chat puts above a message: `[Speaker | coordinates]`.
- * The coordinates are the message's own `__openclaw` marker, so a reader can
+ * The coordinates are the message's own `__playerOne` marker, so a reader can
  * page or expand from exactly this message.
  */
 export function formatHistoryMessageHeader(message: unknown): string {

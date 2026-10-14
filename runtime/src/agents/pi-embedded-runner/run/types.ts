@@ -5,7 +5,7 @@ import type { SessionSystemPromptReport } from "../../../config/sessions/types.j
 import type { ContextEngine } from "../../../context-engine/types.js";
 import type { PluginHookBeforeAgentStartResult } from "../../../plugins/types.js";
 import type { AbortReason } from "../../abort-reason.js";
-import type { EasyCompactionRequest } from "../../compaction-scheduler.js";
+import type { PlayerOneCompactionRequest } from "../../compaction-scheduler.js";
 import type { ResolvedProviderAuth } from "../../model-auth.js";
 import type { MessagingToolSend } from "../../pi-embedded-messaging.js";
 import type { AuthProfilesCredentialStore, DiscoveredModelRegistry } from "../../pi-model-discovery.js";
@@ -23,8 +23,8 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   contextEngine?: ContextEngine;
   /** Resolved model context window in tokens for assemble/compact budgeting. */
   contextTokenBudget?: number;
-  /** Skip the Easy threshold scheduler for this one continuation attempt only. */
-  suppressEasyCompaction?: boolean;
+  /** Skip the Player One threshold scheduler for this one continuation attempt only. */
+  suppressPlayerOneCompaction?: boolean;
   /** Auth profile resolved for this attempt's provider/model call. */
   authProfileId?: string;
   /** Credential class selected for this attempt, without account identity. */
@@ -79,10 +79,10 @@ export type EmbeddedRunAttemptResult = {
   cloudCodeAssistFormatError: boolean;
   attemptUsage?: NormalizedUsage;
   compactionCount?: number;
-  /** Easy-owned threshold or exhausted-output compaction queued at a safe seam. */
-  easyCompactionRequest?: EasyCompactionRequest;
-  /** Provider dispatch paused before a subcall so Easy can compact, then resume. */
-  easyCompactionPaused?: boolean;
+  /** Player One-owned threshold or exhausted-output compaction queued at a safe seam. */
+  playerOneCompactionRequest?: PlayerOneCompactionRequest;
+  /** Provider dispatch paused before a subcall so Player One can compact, then resume. */
+  playerOneCompactionPaused?: boolean;
   /** Conservative pre-call fit warning, confirmed only if the provider rejects the prompt. */
   preflightImpossibleFitReason?: "base_prompt_exceeds_model_window";
   /** Client tool call detected (OpenResponses hosted tools). */

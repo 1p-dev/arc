@@ -30,7 +30,7 @@ import {
   writeConfigFile,
 } from "./io.js";
 import type { ReadConfigFileSnapshotForWriteResult } from "./io.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 import { validateConfigObjectWithPlugins } from "./validation.js";
 import { withConfigWriteLease } from "./write-transaction.js";
 
@@ -79,19 +79,19 @@ function jsonRaw(value: unknown): string {
 }
 
 async function withFixture<T>(options: FixtureOptions, run: (fixture: Fixture) => Promise<T>): Promise<T> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-config-transaction-"));
-  const configPath = path.join(root, "openclaw.json");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-config-transaction-"));
+  const configPath = path.join(root, "1p.json");
   if (options.initialRaw !== null) {
     await fs.writeFile(configPath, options.initialRaw, "utf-8");
   }
   const env: NodeJS.ProcessEnv = {
     VITEST: "true",
-    EASY_AGENT_FILES: options.agentFilesMode ?? "0",
-    EASY_CONFIG_PATH: configPath,
-    EASY_CONFIG_RECOVERY: "0",
-    EASY_STATE_DIR: root,
-    EASY_TEST_FAST: "1",
-    ...(options.cache ? {} : { EASY_DISABLE_CONFIG_CACHE: "1" }),
+    PLAYER_ONE_AGENT_FILES: options.agentFilesMode ?? "0",
+    PLAYER_ONE_CONFIG_PATH: configPath,
+    PLAYER_ONE_CONFIG_RECOVERY: "0",
+    PLAYER_ONE_STATE_DIR: root,
+    PLAYER_ONE_TEST_FAST: "1",
+    ...(options.cache ? {} : { PLAYER_ONE_DISABLE_CONFIG_CACHE: "1" }),
   };
   const io = createConfigIO({
     configPath,
@@ -215,7 +215,7 @@ function expectEventsInOrder(events: readonly string[], expected: readonly strin
   }
 }
 
-function withGatewayPort(config: EasyConfig, port: number): EasyConfig {
+function withGatewayPort(config: PlayerOneConfig, port: number): PlayerOneConfig {
   return {
     ...config,
     gateway: {
@@ -225,8 +225,8 @@ function withGatewayPort(config: EasyConfig, port: number): EasyConfig {
   };
 }
 
-async function readPersistedConfig(configPath: string): Promise<EasyConfig> {
-  return JSON.parse(await fs.readFile(configPath, "utf-8")) as EasyConfig;
+async function readPersistedConfig(configPath: string): Promise<PlayerOneConfig> {
+  return JSON.parse(await fs.readFile(configPath, "utf-8")) as PlayerOneConfig;
 }
 
 async function fileIdentity(filePath: string): Promise<{
@@ -508,7 +508,7 @@ function childMessages(child: ReturnType<typeof spawn>): {
   };
 }
 
-function currentCandidate(read: ReadConfigFileSnapshotForWriteResult): EasyConfig {
+function currentCandidate(read: ReadConfigFileSnapshotForWriteResult): PlayerOneConfig {
   return withGatewayPort(structuredClone(read.snapshot.config), 18790);
 }
 
@@ -547,7 +547,7 @@ describe("config transaction revision identity", () => {
         lastTouchedAt: "2026-08-19T00:00:00.000Z",
       },
       logging: { level: "info" },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
     await withFixture({ initialRaw: jsonRaw(initial) }, async ({ io }) => {
       const untracked = withGatewayPort(structuredClone(initial), 18790);
 
@@ -559,7 +559,7 @@ describe("config transaction revision identity", () => {
     const initialRaw = jsonRaw({ logging: { level: "info" } });
     await withFixture({ initialRaw }, async ({ configPath, io }) => {
       const trustedSnapshot = await io.readConfigFileSnapshot();
-      const unrelatedNakedCandidate: EasyConfig = {
+      const unrelatedNakedCandidate: PlayerOneConfig = {
         gateway: { port: 18790 },
       };
 
@@ -580,7 +580,7 @@ describe("config transaction revision identity", () => {
       meta: { lastTouchedVersion: "", lastTouchedAt: "" },
     },
   ])("does not infer write authority from $name public revision metadata", async ({ meta }) => {
-    const initial: EasyConfig = meta ? { meta } : {};
+    const initial: PlayerOneConfig = meta ? { meta } : {};
     await withFixture({ initialRaw: jsonRaw(initial) }, async ({ io }) => {
       await expectConfigConflict(io.writeConfigFile(withGatewayPort(initial, 18790)));
     });
@@ -599,7 +599,7 @@ describe("config transaction revision identity", () => {
       await fs.writeFile(otherPath, raw, "utf-8");
       const otherIo = createConfigIO({
         configPath: otherPath,
-        env: { ...env, EASY_CONFIG_PATH: otherPath },
+        env: { ...env, PLAYER_ONE_CONFIG_PATH: otherPath },
         homedir: () => root,
         logger: quietLogger,
       });
@@ -674,13 +674,13 @@ describe("config transaction revision identity", () => {
 
   const transformations: Array<{
     name: string;
-    transform: (config: EasyConfig) => EasyConfig;
+    transform: (config: PlayerOneConfig) => PlayerOneConfig;
   }> = [
     { name: "top-level spread", transform: (config) => ({ ...config }) },
     { name: "structured clone", transform: (config) => structuredClone(config) },
     {
       name: "JSON round trip",
-      transform: (config) => JSON.parse(JSON.stringify(config)) as EasyConfig,
+      transform: (config) => JSON.parse(JSON.stringify(config)) as PlayerOneConfig,
     },
     {
       name: "Zod validation normalization",
@@ -1612,11 +1612,11 @@ describe("config transaction locking", () => {
     "preserves a config symlink and treats its target as the same lease path",
     async () => {
       await withFixture({ initialRaw: "{}\n" }, async ({ root, configPath, env }) => {
-        const aliasPath = path.join(root, "openclaw-alias.json");
+        const aliasPath = path.join(root, "player-one-alias.json");
         await fs.symlink(configPath, aliasPath);
         const aliasIo = createConfigIO({
           configPath: aliasPath,
-          env: { ...env, EASY_CONFIG_PATH: aliasPath },
+          env: { ...env, PLAYER_ONE_CONFIG_PATH: aliasPath },
           homedir: () => root,
           logger: quietLogger,
         });
@@ -1881,7 +1881,7 @@ describe("config transaction source graph", () => {
       const fileOnlyAgent = await writeAgentFile(root, "file-only", "File Only");
       const fileOnlyIdentity = await fileIdentity(fileOnlyAgent.path);
       const read = await io.readConfigFileSnapshotForWrite();
-      const rootOnlyCandidate = structuredClone(read.snapshot.parsed) as EasyConfig;
+      const rootOnlyCandidate = structuredClone(read.snapshot.parsed) as PlayerOneConfig;
       rootOnlyCandidate.logging = { level: "debug" };
 
       await io.writeConfigFile(rootOnlyCandidate, read.writeOptions);
@@ -1918,8 +1918,8 @@ describe("config transaction side-effect boundary", () => {
       const read = await io.readConfigFileSnapshotForWrite();
       expect(read.snapshot.valid).toBe(false);
       expect(read.snapshot.raw).toBe(invalidRaw);
-      const invalidCandidate: EasyConfig = {
-        bindings: "not-an-array" as unknown as EasyConfig["bindings"],
+      const invalidCandidate: PlayerOneConfig = {
+        bindings: "not-an-array" as unknown as PlayerOneConfig["bindings"],
       };
 
       await expect(io.writeConfigFile(invalidCandidate, read.writeOptions)).rejects.toThrow(
@@ -1941,7 +1941,7 @@ describe("config transaction side-effect boundary", () => {
       const observedInvalidRead = new Promise<void>((resolve) => {
         signalObserved = resolve;
       });
-      const recoveryEnv = { ...env, EASY_CONFIG_RECOVERY: "1" };
+      const recoveryEnv = { ...env, PLAYER_ONE_CONFIG_RECOVERY: "1" };
       const recoveryIo = createConfigIO({
         configPath,
         env: recoveryEnv,
@@ -1985,7 +1985,7 @@ describe("config transaction side-effect boundary", () => {
       const hooked = createFsWithRecoveryTempHook({ configPath, repairedRaw });
       const recoveryIo = createConfigIO({
         configPath,
-        env: { ...env, EASY_CONFIG_RECOVERY: "1" },
+        env: { ...env, PLAYER_ONE_CONFIG_RECOVERY: "1" },
         fs: hooked.fsModule,
         homedir: () => root,
         logger: quietLogger,
@@ -2260,7 +2260,7 @@ describe("config transaction side-effect boundary", () => {
         const read = await readConfigFileSnapshotForWrite();
         const runtimeConfig = loadConfig();
         setRuntimeConfigSnapshot(runtimeConfig, structuredClone(read.snapshot.config));
-        const unrelatedNakedCandidate: EasyConfig = {
+        const unrelatedNakedCandidate: PlayerOneConfig = {
           logging: { level: "debug" },
         };
         const refresh = vi.fn(async () => true);
@@ -2287,9 +2287,9 @@ describe("config transaction side-effect boundary", () => {
           throw new Error("helper agent missing from fixture");
         }
         helper.name = "Bravo";
-        const invalidCandidate: EasyConfig = {
+        const invalidCandidate: PlayerOneConfig = {
           ...candidate,
-          bindings: "not-an-array" as unknown as EasyConfig["bindings"],
+          bindings: "not-an-array" as unknown as PlayerOneConfig["bindings"],
         };
         const refresh = vi.fn(async () => true);
         setRuntimeConfigSnapshotRefreshHandler({ refresh });
@@ -2598,7 +2598,7 @@ describe("config transaction side-effect boundary", () => {
         candidate.logging = { level: "debug" };
         const options = read.writeOptions;
         const refresh = vi
-          .fn<(params: { sourceConfig: EasyConfig }) => Promise<boolean>>()
+          .fn<(params: { sourceConfig: PlayerOneConfig }) => Promise<boolean>>()
           .mockRejectedValueOnce(new Error("refresh fixture failure"))
           .mockResolvedValueOnce(true);
         setRuntimeConfigSnapshotRefreshHandler({ refresh });
@@ -2672,7 +2672,7 @@ describe("config transaction side-effect boundary", () => {
         }
         helper.name = "Bravo";
         const refresh = vi
-          .fn<(params: { sourceConfig: EasyConfig }) => Promise<boolean>>()
+          .fn<(params: { sourceConfig: PlayerOneConfig }) => Promise<boolean>>()
           .mockRejectedValueOnce(new Error("refresh fixture failure"))
           .mockResolvedValueOnce(true);
         setRuntimeConfigSnapshotRefreshHandler({ refresh });
@@ -2707,10 +2707,10 @@ describe("config transaction side-effect boundary", () => {
 describe("raw structural config transaction durability", () => {
   it("fsyncs the pending artifact and root before publishing the final artifact", async () => {
     const initialRaw = jsonRaw({ logging: { level: "info" } });
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-structural-durability-"));
-    const configPath = path.join(root, "openclaw.json");
-    const stagedArtifactPath = path.join(root, "openclaw-agents-backup.json.pending");
-    const finalArtifactPath = path.join(root, "openclaw-agents-backup.json");
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-structural-durability-"));
+    const configPath = path.join(root, "1p.json");
+    const stagedArtifactPath = path.join(root, "player-one-agents-backup.json.pending");
+    const finalArtifactPath = path.join(root, "player-one-agents-backup.json");
     const events: string[] = [];
     await fs.writeFile(configPath, initialRaw, "utf-8");
     const fsModule = createDurabilityTrackingFs({
@@ -2723,11 +2723,11 @@ describe("raw structural config transaction durability", () => {
       configPath,
       env: {
         VITEST: "true",
-        EASY_AGENT_FILES: "0",
-        EASY_CONFIG_PATH: configPath,
-        EASY_CONFIG_RECOVERY: "0",
-        EASY_DISABLE_CONFIG_CACHE: "1",
-        EASY_STATE_DIR: root,
+        PLAYER_ONE_AGENT_FILES: "0",
+        PLAYER_ONE_CONFIG_PATH: configPath,
+        PLAYER_ONE_CONFIG_RECOVERY: "0",
+        PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
+        PLAYER_ONE_STATE_DIR: root,
       },
       fs: fsModule,
       homedir: () => root,
@@ -2772,10 +2772,10 @@ describe("raw structural config transaction durability", () => {
   it("cleans the pending artifact and never publishes the final artifact on conflict", async () => {
     const initialRaw = jsonRaw({ logging: { level: "info" } });
     const winnerRaw = jsonRaw({ logging: { level: "warn" } });
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-structural-conflict-"));
-    const configPath = path.join(root, "openclaw.json");
-    const stagedArtifactPath = path.join(root, "openclaw-agents-backup.json.pending");
-    const finalArtifactPath = path.join(root, "openclaw-agents-backup.json");
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-structural-conflict-"));
+    const configPath = path.join(root, "1p.json");
+    const stagedArtifactPath = path.join(root, "player-one-agents-backup.json.pending");
+    const finalArtifactPath = path.join(root, "player-one-agents-backup.json");
     const events: string[] = [];
     await fs.writeFile(configPath, initialRaw, "utf-8");
     const fsModule = createDurabilityTrackingFs({
@@ -2791,11 +2791,11 @@ describe("raw structural config transaction durability", () => {
       configPath,
       env: {
         VITEST: "true",
-        EASY_AGENT_FILES: "0",
-        EASY_CONFIG_PATH: configPath,
-        EASY_CONFIG_RECOVERY: "0",
-        EASY_DISABLE_CONFIG_CACHE: "1",
-        EASY_STATE_DIR: root,
+        PLAYER_ONE_AGENT_FILES: "0",
+        PLAYER_ONE_CONFIG_PATH: configPath,
+        PLAYER_ONE_CONFIG_RECOVERY: "0",
+        PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
+        PLAYER_ONE_STATE_DIR: root,
       },
       fs: fsModule,
       homedir: () => root,

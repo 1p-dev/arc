@@ -1,6 +1,6 @@
 /**
  * The recipe shapes migration (planning/ui-cards DECISIONS 75) over a real
- * `:memory:` easy.db holding cards as the previous release left them: cards
+ * `:memory:` 1p.db holding cards as the previous release left them: cards
  * shown before recipes under the name `2026-10-09-ui-cards-recipes` kept,
  * cards filled from a recipe under its old name and marked filled, cards sent
  * as components with no recipe, and names that were never a recipe's.
@@ -16,12 +16,12 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { RECIPE_RENAMES } from "../ui-cards/recipes/renames.js";
 import { createUiInstancesStore, ensureUiInstancesTable, UI_INSTANCES_TABLE } from "../ui-cards/store.js";
 import { migration as uiCardsRecipes } from "./2026-10-09-ui-cards-recipes.js";
 import { migration } from "./2026-10-10-ui-cards-recipe-shapes.js";
-import { EASY_MIGRATIONS } from "./registry.js";
+import { PLAYER_ONE_MIGRATIONS } from "./registry.js";
 
 const log = { info: () => {}, warn: () => {} };
 const SPEC = (text: string) => JSON.stringify({ components: [{ id: "root", component: "Text", text }], root: "root", version: "v0.9.1" });
@@ -42,11 +42,11 @@ const CARDS: Array<[uiId: string, recipe: string | null]> = [
 
 function previousDb(cards: ReadonlyArray<[string, string | null]> = CARDS): DatabaseSync {
   const db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   ensureUiInstancesTable(db);
   const insert = db.prepare(
     `INSERT INTO ${UI_INSTANCES_TABLE} (ui_id, version, catalogue, session_key, title, spec_json, data_json, recipe_json, final_actions_json, wait, state, created_at, updated_at)
-     VALUES (?, 'v0.9.1', 'easy-chat@1', 'agent:main:main', ?, ?, '{}', ?, '["choose"]', 1, 'answered', ?, ?)`,
+     VALUES (?, 'v0.9.1', 'player-one-chat@1', 'agent:main:main', ?, ?, '{}', ?, '["choose"]', 1, 'answered', ?, ?)`,
   );
   cards.forEach(([uiId, recipe], index) => {
     const at = new Date(Date.UTC(2026, 9, 10, 12, 0, index)).toISOString();
@@ -61,7 +61,7 @@ describe("2026-10-10-ui-cards-recipe-shapes", () => {
   it("is named, kinded and registered, after the recipes migration whose names it renames", () => {
     expect(migration.id).toBe("2026-10-10-ui-cards-recipe-shapes");
     expect(migration.kind).toBe("boot-once");
-    expect(EASY_MIGRATIONS).toContain(migration);
+    expect(PLAYER_ONE_MIGRATIONS).toContain(migration);
     expect(migration.id > uiCardsRecipes.id).toBe(true);
   });
 
@@ -145,7 +145,7 @@ describe("2026-10-10-ui-cards-recipe-shapes", () => {
 
   it("is already there on a fresh install, with no cards, and on a table from before recipes", () => {
     const fresh = new DatabaseSync(":memory:");
-    migrateEasyDb(fresh);
+    migratePlayerOneDb(fresh);
     expect(migration.verify({ db: fresh, log })).toBe(true);
     expect(() => migration.run({ db: fresh, log })).not.toThrow();
 
@@ -153,7 +153,7 @@ describe("2026-10-10-ui-cards-recipe-shapes", () => {
     expect(migration.verify({ db: empty, log })).toBe(true);
 
     const templates = new DatabaseSync(":memory:");
-    migrateEasyDb(templates);
+    migratePlayerOneDb(templates);
     templates.exec(`CREATE TABLE ${UI_INSTANCES_TABLE} (ui_id TEXT PRIMARY KEY, template_json TEXT)`);
     expect(migration.verify({ db: templates, log })).toBe(true);
     expect(() => migration.run({ db: templates, log })).not.toThrow();
@@ -161,7 +161,7 @@ describe("2026-10-10-ui-cards-recipe-shapes", () => {
 
   it("ends the previous release's chain on the shape names: a template card, frozen as a recipe, renamed by its shape", () => {
     const db = new DatabaseSync(":memory:");
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     db.exec(`
       CREATE TABLE ui_instances (
         ui_id TEXT PRIMARY KEY, version TEXT NOT NULL, catalogue TEXT NOT NULL, session_key TEXT NOT NULL,
@@ -176,11 +176,11 @@ describe("2026-10-10-ui-cards-recipe-shapes", () => {
     `);
     const insert = db.prepare(
       `INSERT INTO ui_instances (ui_id, version, catalogue, session_key, title, spec_json, data_json, template_json, final_actions_json, state, created_at, updated_at)
-       VALUES (?, 'v0.9.1', 'easy-chat@1', 'agent:main:main', 'Card', ?, '{}', ?, '["confirm"]', 'answered', ?, ?)`,
+       VALUES (?, 'v0.9.1', 'player-one-chat@1', 'agent:main:main', 'Card', ?, '{}', ?, '["confirm"]', 'answered', ?, ?)`,
     );
     insert.run("ui_confirmconfirmconfi", SPEC("Send it?"), '{"name":"confirm","version":1,"args":{}}', "2026-10-08T12:00:00.000Z", "2026-10-08T12:00:00.000Z");
     insert.run("ui_hotelshotelshotelsh", SPEC("The Ned"), '{"name":"hotels","version":3,"args":{}}', "2026-10-08T12:00:01.000Z", "2026-10-08T12:00:01.000Z");
-    for (const step of EASY_MIGRATIONS.filter((m) => m.id.startsWith("2026-10-09-ui-cards") || m === migration).toSorted((a, b) => (a.id < b.id ? -1 : 1))) {
+    for (const step of PLAYER_ONE_MIGRATIONS.filter((m) => m.id.startsWith("2026-10-09-ui-cards") || m === migration).toSorted((a, b) => (a.id < b.id ? -1 : 1))) {
       step.run({ db, log });
     }
     expect(rows(db).map((row) => [row.recipe_json, row.template_json])).toEqual([

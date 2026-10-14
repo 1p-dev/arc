@@ -36,7 +36,7 @@ describe("vault use bindings", () => {
   const stores: VaultStore[] = [];
 
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-vault-binding-"));
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-vault-binding-"));
     dbPath = path.join(root, "vault.db");
   });
 
@@ -65,7 +65,7 @@ describe("vault use bindings", () => {
       projectId: "project-1",
       principalType: "agent",
       principalId: "agent-1",
-      consumer: "easy-use",
+      consumer: "player-one-use",
       purpose: "read charges",
       policy: httpPolicy,
       expiresAt: 20_000,
@@ -95,7 +95,7 @@ describe("vault use bindings", () => {
     const binding = store.addUseBinding({
       itemId: item.id,
       principalType: "trusted-agents",
-      consumer: "easy-use",
+      consumer: "player-one-use",
       purpose: "read status",
       policy: { ...httpPolicy, methods: ["GET"], pathPrefixes: ["/v1/status"] },
     });

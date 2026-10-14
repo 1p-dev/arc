@@ -79,7 +79,7 @@ const browserLoginMocks = vi.hoisted(() => ({
     startedAt: "2026-07-23T10:00:00.000Z",
     expiresAt: "2026-07-23T10:30:00.000Z",
     path: "/v1/browser-login/token/",
-    url: "https://easy.example/v1/browser-login/token/",
+    url: "https://player-one.example/v1/browser-login/token/",
   })),
   startBrowserObserve: vi.fn(async (..._args: unknown[]) => ({
     active: false,
@@ -89,7 +89,7 @@ const browserLoginMocks = vi.hoisted(() => ({
     startedAt: "2026-07-23T10:00:00.000Z",
     expiresAt: "2026-07-23T10:30:00.000Z",
     path: "/v1/browser-login/token/?mode=observe",
-    url: "https://easy.example/v1/browser-login/token/?mode=observe",
+    url: "https://player-one.example/v1/browser-login/token/?mode=observe",
   })),
   touchBrowserObserve: vi.fn((..._args: unknown[]) => {}),
 }));
@@ -226,7 +226,7 @@ vi.mock("./common.js", async () => {
 
 import { isAgentBrowserExecution } from "../../browser/agent-activity.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
-import { detachSurface, refreshSurface, RIDER_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
+import { detachSurface, refreshSurface, SIDEKICK_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
 import { CONFIG_DIR } from "../../utils.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
 import { __testing as browserToolTesting, createBrowserTool } from "./browser-tool.js";
@@ -392,7 +392,7 @@ describe("browser tool managed profiles", () => {
     expect(description).toContain("the tab in front of them");
     expect(description).toContain("browser=<its name>");
     expect(description).toContain("They are asked before it is touched, may refuse");
-    expect(description).toContain("Load easy-rider-use before working there");
+    expect(description).toContain("Load sidekick-use before working there");
 
     expect(description).not.toContain("never auto-routed");
     expect(description).not.toContain("relay=true");
@@ -1493,10 +1493,10 @@ const HEADLESS_NODE = {
 };
 
 const EXTENSION_NODE = {
-  nodeId: "rider-browser-1",
+  nodeId: "sidekick-browser-1",
   displayName: "Brave on Windows",
   connected: true,
-  caps: ["rider.surface:browser", "rider.mode:control", "rider.tool:page", "rider.tool:act"],
+  caps: ["sidekick.surface:browser", "sidekick.mode:control", "sidekick.tool:page", "sidekick.tool:act"],
   commands: ["browser.proxy"],
 };
 
@@ -1521,7 +1521,7 @@ describe("browser tool node selection skips a person's own browser", () => {
     withNodes([EXTENSION_NODE]);
 
     await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "node" })).resolves.toEqual({
-      nodeId: "rider-browser-1",
+      nodeId: "sidekick-browser-1",
       label: "Brave on Windows",
     });
   });
@@ -1530,16 +1530,16 @@ describe("browser tool node selection skips a person's own browser", () => {
     withNodes([EXTENSION_NODE]);
 
     await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows" })).resolves.toEqual({
-      nodeId: "rider-browser-1",
+      nodeId: "sidekick-browser-1",
       label: "Brave on Windows",
     });
   });
 
   it("chooses the extension when the config names it", async () => {
-    withNodes([EXTENSION_NODE], { mode: "auto", node: "rider-browser-1" });
+    withNodes([EXTENSION_NODE], { mode: "auto", node: "sidekick-browser-1" });
 
     await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toEqual({
-      nodeId: "rider-browser-1",
+      nodeId: "sidekick-browser-1",
       label: "Brave on Windows",
     });
   });
@@ -1611,7 +1611,7 @@ describe("browser tool node selection skips a person's own browser", () => {
  * Nobody types `target="node"` for this. The signal is the chat's own surface
  * presence -- the extension's side panel reporting itself on the session it has
  * open -- and the tie to a node is exactly one connected browser, which is all
- * this runtime honestly holds (`browser/rider-browser-choice.ts`). The cases
+ * this runtime honestly holds (`browser/sidekick-browser-choice.ts`). The cases
  * that must NOT route are the point of the block, so they are named.
  */
 describe("a chat the person is talking to us from, in their own browser", () => {
@@ -1623,7 +1623,7 @@ describe("a chat the person is talking to us from, in their own browser", () => 
   const chatKey = (shape = "agent:main:aa") => `${shape}:browser-choice-${(presenceSeq += 1)}`;
 
   function panelOpenOn(sessionKey: string) {
-    refreshSurface(sessionKey, { surface: RIDER_BROWSER_SURFACE, instanceId: "panel-1" });
+    refreshSurface(sessionKey, { surface: SIDEKICK_BROWSER_SURFACE, instanceId: "panel-1" });
     return sessionKey;
   }
 
@@ -1640,7 +1640,7 @@ describe("a chat the person is talking to us from, in their own browser", () => 
     const sessionKey = panelOpenOn(chatKey());
 
     await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toEqual({
-      nodeId: "rider-browser-1",
+      nodeId: "sidekick-browser-1",
       label: "Brave on Windows",
     });
   });
@@ -1650,7 +1650,7 @@ describe("a chat the person is talking to us from, in their own browser", () => 
     const sessionKey = panelOpenOn(chatKey());
 
     await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toEqual({
-      nodeId: "rider-browser-1",
+      nodeId: "sidekick-browser-1",
       label: "Brave on Windows",
     });
   });
@@ -1665,10 +1665,10 @@ describe("a chat the person is talking to us from, in their own browser", () => 
     const sessionKey = panelOpenOn(chatKey());
     await browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey });
 
-    detachSurface(sessionKey, RIDER_BROWSER_SURFACE, "panel-1");
+    detachSurface(sessionKey, SIDEKICK_BROWSER_SURFACE, "panel-1");
 
     await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toEqual({
-      nodeId: "rider-browser-1",
+      nodeId: "sidekick-browser-1",
       label: "Brave on Windows",
     });
   });
@@ -1685,10 +1685,10 @@ describe("a chat the person is talking to us from, in their own browser", () => 
         .map((body) => body?.nodeId);
 
     await tool.execute?.("call-1", { action: "status" });
-    detachSurface(sessionKey, RIDER_BROWSER_SURFACE, "panel-1");
+    detachSurface(sessionKey, SIDEKICK_BROWSER_SURFACE, "panel-1");
     const second = await tool.execute?.("call-2", { action: "status" });
 
-    expect(sentTo()).toEqual(["rider-browser-1", "rider-browser-1"]);
+    expect(sentTo()).toEqual(["sidekick-browser-1", "sidekick-browser-1"]);
     expect(browserClientMocks.browserStatus).not.toHaveBeenCalled();
     // And it says so, because they may no longer be watching.
     expect(JSON.stringify(second?.content)).toContain("no longer the one open");
@@ -1725,7 +1725,7 @@ describe("a chat the person is talking to us from, in their own browser", () => 
   });
 
   it("will not guess whose browser it is when two are connected", async () => {
-    const otherBrowser = { ...EXTENSION_NODE, nodeId: "rider-browser-2", displayName: "Chrome on macOS" };
+    const otherBrowser = { ...EXTENSION_NODE, nodeId: "sidekick-browser-2", displayName: "Chrome on macOS" };
     withNodes([EXTENSION_NODE, otherBrowser]);
     const sessionKey = panelOpenOn(chatKey());
 
@@ -1733,7 +1733,7 @@ describe("a chat the person is talking to us from, in their own browser", () => 
     // Naming one still reaches it, exactly as it always did.
     await expect(
       browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey, requestedNode: "Chrome on macOS" }),
-    ).resolves.toEqual({ nodeId: "rider-browser-2", label: "Chrome on macOS" });
+    ).resolves.toEqual({ nodeId: "sidekick-browser-2", label: "Chrome on macOS" });
   });
 
   it("leaves an explicit sandbox or host target exactly where it was", async () => {

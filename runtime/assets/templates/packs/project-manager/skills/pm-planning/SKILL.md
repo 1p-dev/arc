@@ -2,7 +2,7 @@
 name: pm-planning
 parent: pm-core
 description: "Decompose to deliverables, find the path that actually carries risk, estimate from the outside view at 50%, and pool the safety into one right-sized buffer."
-metadata: {"easy": {"emoji": "🗺️", "always": false}}
+metadata: {"player-one": {"emoji": "🗺️", "always": false}}
 disable-model-invocation: true
 ---
 

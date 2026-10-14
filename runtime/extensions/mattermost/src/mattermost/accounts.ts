@@ -1,6 +1,6 @@
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
-import { resolveMergedAccountConfig } from "easy/plugin-sdk/account-resolution";
-import { createAccountListHelpers, type EasyConfig } from "../runtime-api.js";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "player-one/plugin-sdk/account-id";
+import { resolveMergedAccountConfig } from "player-one/plugin-sdk/account-resolution";
+import { createAccountListHelpers, type PlayerOneConfig } from "../runtime-api.js";
 import { normalizeResolvedSecretInputString, normalizeSecretInputString } from "../secret-input.js";
 import type {
   MattermostAccountConfig,
@@ -34,7 +34,7 @@ const { listAccountIds: listMattermostAccountIds, resolveDefaultAccountId: resol
   createAccountListHelpers("mattermost");
 export { listMattermostAccountIds, resolveDefaultMattermostAccountId };
 
-function mergeMattermostAccountConfig(cfg: EasyConfig, accountId: string): MattermostAccountConfig {
+function mergeMattermostAccountConfig(cfg: PlayerOneConfig, accountId: string): MattermostAccountConfig {
   return resolveMergedAccountConfig<MattermostAccountConfig>({
     channelConfig: cfg.channels?.mattermost as MattermostAccountConfig | undefined,
     accounts: cfg.channels?.mattermost?.accounts as Record<string, Partial<MattermostAccountConfig>> | undefined,
@@ -58,7 +58,7 @@ function resolveMattermostRequireMention(config: MattermostAccountConfig): boole
 }
 
 export function resolveMattermostAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   allowUnresolvedSecretRef?: boolean;
 }): ResolvedMattermostAccount {
@@ -118,7 +118,7 @@ export function resolveMattermostReplyToMode(
   return account.config.replyToMode ?? "off";
 }
 
-export function listEnabledMattermostAccounts(cfg: EasyConfig): ResolvedMattermostAccount[] {
+export function listEnabledMattermostAccounts(cfg: PlayerOneConfig): ResolvedMattermostAccount[] {
   return listMattermostAccountIds(cfg)
     .map((accountId) => resolveMattermostAccount({ cfg, accountId }))
     .filter((account) => account.enabled);

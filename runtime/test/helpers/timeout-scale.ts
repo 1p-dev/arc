@@ -34,7 +34,7 @@
  */
 
 /** The env the workflow sets. New name, so there is no legacy spelling. */
-export const TEST_TIMEOUT_SCALE_ENV = "EASY_TEST_TIMEOUT_SCALE";
+export const TEST_TIMEOUT_SCALE_ENV = "PLAYER_ONE_TEST_TIMEOUT_SCALE";
 
 /**
  * Above this, a budget stops being a budget. A typo (`30` for `3`) would push

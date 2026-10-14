@@ -13,17 +13,17 @@ import {
 
 const ROOT_DIR = path.parse(process.cwd()).root;
 const CONFIG_DIR = path.join(ROOT_DIR, "config");
-const ETC_OPENCLAW_DIR = path.join(ROOT_DIR, "etc", "openclaw");
+const ETC_PLAYER_ONE_DIR = path.join(ROOT_DIR, "etc", "openclaw");
 const SHARED_DIR = path.join(ROOT_DIR, "shared");
 
-const DEFAULT_BASE_PATH = path.join(CONFIG_DIR, "openclaw.json");
+const DEFAULT_BASE_PATH = path.join(CONFIG_DIR, "1p.json");
 
 function configPath(...parts: string[]) {
   return path.join(CONFIG_DIR, ...parts);
 }
 
-function etcOpenClawPath(...parts: string[]) {
-  return path.join(ETC_OPENCLAW_DIR, ...parts);
+function etcPlayerOnePath(...parts: string[]) {
+  return path.join(ETC_PLAYER_ONE_DIR, ...parts);
 }
 
 function sharedPath(...parts: string[]) {
@@ -80,7 +80,7 @@ describe("resolveConfigIncludes", () => {
   });
 
   it("rejects absolute path outside config directory (CWE-22)", () => {
-    const absolute = etcOpenClawPath("agents.json");
+    const absolute = etcPlayerOnePath("agents.json");
     const files = { [absolute]: { list: [{ id: "main" }] } };
     const obj = { agents: { $include: absolute } };
     expectResolveIncludeError(() => resolve(obj, files), /escapes config directory/);
@@ -313,7 +313,7 @@ describe("resolveConfigIncludes", () => {
         resolve(
           { $include: "../../shared/common.json" },
           { [sharedPath("common.json")]: { shared: true } },
-          configPath("sub", "openclaw.json"),
+          configPath("sub", "1p.json"),
         ),
       /escapes config directory/,
     );
@@ -605,7 +605,7 @@ describe("security: path traversal protection (CWE-22)", () => {
     });
 
     it("allows include files when the config root path is a symlink", async () => {
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-includes-symlink-"));
+      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-includes-symlink-"));
       try {
         const realRoot = path.join(tempRoot, "real");
         const linkRoot = path.join(tempRoot, "link");
@@ -619,7 +619,7 @@ describe("security: path traversal protection (CWE-22)", () => {
 
         const result = resolveConfigIncludes(
           { $include: "./includes/extra.json5" },
-          path.join(linkRoot, "openclaw.json"),
+          path.join(linkRoot, "1p.json"),
         );
         expect(result).toEqual({ logging: { redactSensitive: "tools" } });
       } finally {
@@ -631,7 +631,7 @@ describe("security: path traversal protection (CWE-22)", () => {
       if (process.platform === "win32") {
         return;
       }
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-includes-hardlink-"));
+      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-includes-hardlink-"));
       try {
         const configDir = path.join(tempRoot, "config");
         const outsideDir = path.join(tempRoot, "outside");
@@ -650,7 +650,7 @@ describe("security: path traversal protection (CWE-22)", () => {
         }
 
         expect(() =>
-          resolveConfigIncludes({ $include: "./extra.json5" }, path.join(configDir, "openclaw.json")),
+          resolveConfigIncludes({ $include: "./extra.json5" }, path.join(configDir, "1p.json")),
         ).toThrow(/security checks|hardlink/i);
       } finally {
         await fs.rm(tempRoot, { recursive: true, force: true });
@@ -658,7 +658,7 @@ describe("security: path traversal protection (CWE-22)", () => {
     });
 
     it("rejects oversized include files", async () => {
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-includes-big-"));
+      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-includes-big-"));
       try {
         const configDir = path.join(tempRoot, "config");
         await fs.mkdir(configDir, { recursive: true });
@@ -666,7 +666,7 @@ describe("security: path traversal protection (CWE-22)", () => {
         const payload = "a".repeat(MAX_INCLUDE_FILE_BYTES + 1);
         await fs.writeFile(includePath, `{"blob":"${payload}"}`, "utf-8");
 
-        expect(() => resolveConfigIncludes({ $include: "./big.json5" }, path.join(configDir, "openclaw.json"))).toThrow(
+        expect(() => resolveConfigIncludes({ $include: "./big.json5" }, path.join(configDir, "1p.json"))).toThrow(
           /security checks|max/i,
         );
       } finally {

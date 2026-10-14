@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { isNodeVersionManagerRuntime, resolveLinuxSystemCaBundle } from "../bootstrap/node-extra-ca-certs.js";
 import { resolveNodeStartupTlsEnvironment } from "../bootstrap/node-startup-env.js";
-import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
+import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 import { VERSION } from "../version.js";
 import {
   GATEWAY_SERVICE_KIND,
@@ -32,9 +32,9 @@ type BuildServicePathOptions = MinimalServicePathOptions & {
 };
 
 type SharedServiceEnvironmentFields = {
-  easyStateDir: string | undefined;
+  playerOneStateDir: string | undefined;
   legacyStateDir: string | undefined;
-  easyConfigPath: string | undefined;
+  playerOneConfigPath: string | undefined;
   legacyConfigPath: string | undefined;
   tmpDir: string;
   minimalPath: string | undefined;
@@ -249,20 +249,20 @@ export function buildServiceEnvironment(params: {
   const { env, port, launchdLabel, extraPathDirs } = params;
   const platform = params.platform ?? process.platform;
   const sharedEnv = resolveSharedServiceEnvironmentFields(env, platform, extraPathDirs, params.execPath);
-  const profile = env.EASY_PROFILE;
+  const profile = env.PLAYER_ONE_PROFILE;
   const resolvedLaunchdLabel =
     launchdLabel || (platform === "darwin" ? resolveGatewayLaunchAgentLabel(profile) : undefined);
   const systemdUnit = `${resolveGatewaySystemdServiceName(profile)}.service`;
   return {
     ...buildCommonServiceEnvironment(env, sharedEnv),
-    EASY_PROFILE: profile,
-    EASY_GATEWAY_PORT: String(port),
-    EASY_LAUNCHD_LABEL: resolvedLaunchdLabel,
-    EASY_SYSTEMD_UNIT: systemdUnit,
-    EASY_WINDOWS_TASK_NAME: resolveGatewayWindowsTaskName(profile),
-    EASY_SERVICE_MARKER: GATEWAY_SERVICE_MARKER,
-    EASY_SERVICE_KIND: GATEWAY_SERVICE_KIND,
-    EASY_SERVICE_VERSION: VERSION,
+    PLAYER_ONE_PROFILE: profile,
+    PLAYER_ONE_GATEWAY_PORT: String(port),
+    PLAYER_ONE_LAUNCHD_LABEL: resolvedLaunchdLabel,
+    PLAYER_ONE_SYSTEMD_UNIT: systemdUnit,
+    PLAYER_ONE_WINDOWS_TASK_NAME: resolveGatewayWindowsTaskName(profile),
+    PLAYER_ONE_SERVICE_MARKER: GATEWAY_SERVICE_MARKER,
+    PLAYER_ONE_SERVICE_KIND: GATEWAY_SERVICE_KIND,
+    PLAYER_ONE_SERVICE_VERSION: VERSION,
   };
 }
 
@@ -275,18 +275,18 @@ export function buildNodeServiceEnvironment(params: {
   const { env, extraPathDirs } = params;
   const platform = params.platform ?? process.platform;
   const sharedEnv = resolveSharedServiceEnvironmentFields(env, platform, extraPathDirs, params.execPath);
-  const gatewayToken = env.EASY_GATEWAY_TOKEN?.trim() || undefined;
+  const gatewayToken = env.PLAYER_ONE_GATEWAY_TOKEN?.trim() || undefined;
   return {
     ...buildCommonServiceEnvironment(env, sharedEnv),
-    EASY_GATEWAY_TOKEN: gatewayToken,
-    EASY_LAUNCHD_LABEL: resolveNodeLaunchAgentLabel(),
-    EASY_SYSTEMD_UNIT: resolveNodeSystemdServiceName(),
-    EASY_WINDOWS_TASK_NAME: resolveNodeWindowsTaskName(),
-    EASY_TASK_SCRIPT_NAME: NODE_WINDOWS_TASK_SCRIPT_NAME,
-    EASY_LOG_PREFIX: "node",
-    EASY_SERVICE_MARKER: NODE_SERVICE_MARKER,
-    EASY_SERVICE_KIND: NODE_SERVICE_KIND,
-    EASY_SERVICE_VERSION: VERSION,
+    PLAYER_ONE_GATEWAY_TOKEN: gatewayToken,
+    PLAYER_ONE_LAUNCHD_LABEL: resolveNodeLaunchAgentLabel(),
+    PLAYER_ONE_SYSTEMD_UNIT: resolveNodeSystemdServiceName(),
+    PLAYER_ONE_WINDOWS_TASK_NAME: resolveNodeWindowsTaskName(),
+    PLAYER_ONE_TASK_SCRIPT_NAME: NODE_WINDOWS_TASK_SCRIPT_NAME,
+    PLAYER_ONE_LOG_PREFIX: "node",
+    PLAYER_ONE_SERVICE_MARKER: NODE_SERVICE_MARKER,
+    PLAYER_ONE_SERVICE_KIND: NODE_SERVICE_KIND,
+    PLAYER_ONE_SERVICE_VERSION: VERSION,
   };
 }
 
@@ -301,24 +301,24 @@ function buildCommonServiceEnvironment(
     NODE_EXTRA_CA_CERTS: sharedEnv.nodeCaCerts,
     NODE_USE_SYSTEM_CA: sharedEnv.nodeUseSystemCa,
     // Each spelling is passed through AS FOUND in the installing environment,
-    // never cross-copied (R1/D1 class, 2026-09-02): inventing the Easy name
+    // never cross-copied (R1/D1 class, 2026-09-02): inventing the Player One name
     // from a host-set legacy value would mask the genuine [deprecated-env]
     // straggler notice at every boot of the installed service, and inventing
     // the legacy name from an Easy value would resurrect the old spelling on a
     // converted host. A profile-derived env carries both spellings already.
-    [EASY_STATE_DIR_ENV.legacy]: sharedEnv.legacyStateDir,
-    [EASY_CONFIG_PATH_ENV.legacy]: sharedEnv.legacyConfigPath,
+    [PLAYER_ONE_STATE_DIR_ENV.legacy]: sharedEnv.legacyStateDir,
+    [PLAYER_ONE_CONFIG_PATH_ENV.legacy]: sharedEnv.legacyConfigPath,
   };
-  // The Easy names are added only when set: the install plan merges this map
+  // The Player One names are added only when set: the install plan merges this map
   // over the durable env layers with Object.assign, where a present-but-
   // undefined key CLOBBERS a lower layer's value. The legacy keys have always
-  // been present (head behaviour, kept); the Easy keys must not introduce a
-  // new clobber for installs that carry the Easy spelling in config env vars.
-  if (sharedEnv.easyStateDir !== undefined) {
-    serviceEnv[EASY_STATE_DIR_ENV.easy] = sharedEnv.easyStateDir;
+  // been present (head behaviour, kept); the Player One keys must not introduce a
+  // new clobber for installs that carry the Player One spelling in config env vars.
+  if (sharedEnv.playerOneStateDir !== undefined) {
+    serviceEnv[PLAYER_ONE_STATE_DIR_ENV.easy] = sharedEnv.playerOneStateDir;
   }
-  if (sharedEnv.easyConfigPath !== undefined) {
-    serviceEnv[EASY_CONFIG_PATH_ENV.easy] = sharedEnv.easyConfigPath;
+  if (sharedEnv.playerOneConfigPath !== undefined) {
+    serviceEnv[PLAYER_ONE_CONFIG_PATH_ENV.easy] = sharedEnv.playerOneConfigPath;
   }
   if (sharedEnv.minimalPath) {
     serviceEnv.PATH = sharedEnv.minimalPath;
@@ -332,10 +332,10 @@ function resolveSharedServiceEnvironmentFields(
   extraPathDirs: string[] | undefined,
   execPath?: string,
 ): SharedServiceEnvironmentFields {
-  const easyStateDir = env[EASY_STATE_DIR_ENV.easy];
-  const legacyStateDir = env[EASY_STATE_DIR_ENV.legacy];
-  const easyConfigPath = env[EASY_CONFIG_PATH_ENV.easy];
-  const legacyConfigPath = env[EASY_CONFIG_PATH_ENV.legacy];
+  const playerOneStateDir = env[PLAYER_ONE_STATE_DIR_ENV.easy];
+  const legacyStateDir = env[PLAYER_ONE_STATE_DIR_ENV.legacy];
+  const playerOneConfigPath = env[PLAYER_ONE_CONFIG_PATH_ENV.easy];
+  const legacyConfigPath = env[PLAYER_ONE_CONFIG_PATH_ENV.legacy];
   // Keep a usable temp directory for supervised services even when the host env omits TMPDIR.
   const tmpDir = env.TMPDIR?.trim() || os.tmpdir();
   const proxyEnv = readServiceProxyEnvironment(env);
@@ -349,9 +349,9 @@ function resolveSharedServiceEnvironmentFields(
     execPath,
   });
   return {
-    easyStateDir,
+    playerOneStateDir,
     legacyStateDir,
-    easyConfigPath,
+    playerOneConfigPath,
     legacyConfigPath,
     tmpDir,
     // On Windows, Scheduled Tasks should inherit the current task PATH instead of

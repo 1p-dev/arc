@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  PlayerOneAdminApiError,
+  PlayerOneAdminClient,
+  getPlayerOneAdminConfig,
+} from "../../runtime/src/platform/player-one-admin/client.js";
+
+interface FetchCall {
+  method: string;
+  path: string;
+  body?: unknown;
+  authorization: string | null;
+}
+
+function jsonResponse(value: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => (value === undefined ? "" : JSON.stringify(value)),
+  } as Response;
+}
+
+function recordingFetch(respond: (call: FetchCall) => Response = () => jsonResponse({})) {
+  const calls: FetchCall[] = [];
+  const fetchImpl = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const headers = new Headers(init?.headers);
+    const call: FetchCall = {
+      method: init?.method ?? "GET",
+      path: String(input).replace("https://admin.example", ""),
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      authorization: headers.get("authorization"),
+    };
+    calls.push(call);
+    return respond(call);
+  };
+  return { calls, fetchImpl: fetchImpl as typeof fetch };
+}
+
+describe("PlayerOneAdminClient configuration", () => {
+  it("prefers canonical environment variables and trims the base URL", () => {
+    expect(
+      getPlayerOneAdminConfig({
+        PLAYER_ONE_ADMIN_API_URL: " https://admin.example/ ",
+        PLAYER_ONE_ADMIN_INSTANCE_TOKEN: "canonical-token",
+        Sidecar__AdminApiUrl: "https://old.example",
+        Sidecar__InstanceToken: "old-token",
+      }),
+    ).toEqual({ baseUrl: "https://admin.example", instanceToken: "canonical-token" });
+  });
+
+  it("supports the ASP.NET environment names as a fallback", () => {
+    expect(
+      getPlayerOneAdminConfig({
+        Sidecar__AdminApiUrl: "https://admin.example/",
+        Sidecar__InstanceToken: "fallback-token",
+      }),
+    ).toEqual({ baseUrl: "https://admin.example", instanceToken: "fallback-token" });
+    expect(getPlayerOneAdminConfig({ PLAYER_ONE_ADMIN_API_URL: "https://admin.example" })).toBeUndefined();
+  });
+});
+
+describe("PlayerOneAdminClient operations", () => {
+  it("sends every current admin contract with Bearer authentication", async () => {
+    const fixture = recordingFetch((call) => {
+      if (call.path === "/api/sidecar/config") {
+        return jsonResponse({
+          instanceId: "instance-id",
+          limits: { maxSites: 3, maxCustomDomains: 2, maxStorageGb: 5 },
+          plan: { code: "test", name: "Test" },
+        });
+      }
+      if (call.path === "/api/sidecar/bindings" && call.method === "GET") {
+        return jsonResponse([]);
+      }
+      if (call.path === "/api/sidecar/sites" && call.method === "POST") {
+        return jsonResponse({ domain: "app.example", port: 3000 });
+      }
+      if (call.path === "/api/sidecar/domains" && call.method === "GET") {
+        return jsonResponse([]);
+      }
+      if (call.path === "/api/sidecar/domains" && call.method === "POST") {
+        return jsonResponse({
+          domain: "app.example",
+          type: "custom",
+          verified: false,
+          cnameTarget: "target.example",
+          message: null,
+        });
+      }
+      if (call.path.endsWith("/verify")) {
+        return jsonResponse({ domain: "app.example", verified: true, message: null });
+      }
+      if (call.path === "/api/sidecar/bindings" && call.method === "POST") {
+        return jsonResponse({
+          id: "11111111-1111-1111-1111-111111111111",
+          port: 3000,
+          domain: "app.example",
+          isActive: true,
+        });
+      }
+      if (call.method === "PUT") {
+        return jsonResponse({
+          id: "11111111-1111-1111-1111-111111111111",
+          port: 3000,
+          domain: "app.example",
+          isActive: false,
+        });
+      }
+      return jsonResponse(undefined);
+    });
+    const client = new PlayerOneAdminClient(
+      { baseUrl: "https://admin.example/", instanceToken: "instance-token" },
+      fixture.fetchImpl,
+    );
+    const bindingId = "11111111-1111-1111-1111-111111111111";
+
+    await client.getConfig();
+    await client.getBindings();
+    await client.createSite(3000);
+    await client.stopSite(3000);
+    await client.postEvents([{ type: "started", message: "Ready" }]);
+    await client.getDomains();
+    await client.addDomain("app.example");
+    await client.verifyDomain("app.example");
+    await client.deleteDomain("app.example");
+    await client.createBinding(3000, "app.example");
+    await client.updateBinding(bindingId, false);
+    await client.deleteBinding(bindingId);
+
+    expect(fixture.calls.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+      { method: "GET", path: "/api/sidecar/config", body: undefined },
+      { method: "GET", path: "/api/sidecar/bindings", body: undefined },
+      { method: "POST", path: "/api/sidecar/sites", body: { port: 3000 } },
+      { method: "POST", path: "/api/sidecar/sites/3000/stop", body: undefined },
+      {
+        method: "POST",
+        path: "/api/sidecar/events",
+        body: { events: [{ type: "started", message: "Ready" }] },
+      },
+      { method: "GET", path: "/api/sidecar/domains", body: undefined },
+      { method: "POST", path: "/api/sidecar/domains", body: { domain: "app.example" } },
+      { method: "POST", path: "/api/sidecar/domains/app.example/verify", body: undefined },
+      { method: "DELETE", path: "/api/sidecar/domains/app.example", body: undefined },
+      {
+        method: "POST",
+        path: "/api/sidecar/bindings",
+        body: { port: 3000, domain: "app.example" },
+      },
+      {
+        method: "PUT",
+        path: `/api/sidecar/bindings/${bindingId}`,
+        body: { isActive: false },
+      },
+      {
+        method: "DELETE",
+        path: `/api/sidecar/bindings/${bindingId}`,
+        body: undefined,
+      },
+    ]);
+    expect(fixture.calls.every((call) => call.authorization === "Bearer instance-token")).toBe(true);
+  });
+
+  it("preserves an upstream status and body in PlayerOneAdminApiError", async () => {
+    const fixture = recordingFetch(() => ({
+      ok: false,
+      status: 429,
+      text: async () => "quota reached",
+    } as Response));
+    const client = new PlayerOneAdminClient(
+      { baseUrl: "https://admin.example", instanceToken: "instance-token" },
+      fixture.fetchImpl,
+    );
+
+    const error = await client.createSite(3000).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(PlayerOneAdminApiError);
+    expect(error).toMatchObject({
+      status: 429,
+      body: "quota reached",
+      method: "POST",
+      path: "/api/sidecar/sites",
+      message: "Failed to create site: quota reached",
+    });
+  });
+});

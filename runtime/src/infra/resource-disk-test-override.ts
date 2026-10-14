@@ -31,7 +31,7 @@ interface DiskTestOverrideState {
   clearing: boolean;
 }
 
-const DISK_TEST_OVERRIDE_STATE_KEY = Symbol.for("openclaw.diskTestOverrideState");
+const DISK_TEST_OVERRIDE_STATE_KEY = Symbol.for("player-one.diskTestOverrideState");
 const sharedState = resolveGlobalSingleton<DiskTestOverrideState>(DISK_TEST_OVERRIDE_STATE_KEY, () => ({
   value: null,
   clearing: false,

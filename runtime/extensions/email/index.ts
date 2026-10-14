@@ -1,11 +1,11 @@
 // Email channel plugin entry point.
 //
-// Default export is the plugin entry the OpenClaw host loads via
+// Default export is the plugin entry the Player One host loads via
 // plugins.load.paths. Named exports expose the schema, types, runtime, and
 // host-binding seam for host code that wants to drive the plugin directly
 // (e.g. wire the operator-inbox alert emitter).
 
-import { defineChannelPluginEntry } from "easy/plugin-sdk/core";
+import { defineChannelPluginEntry } from "player-one/plugin-sdk/core";
 import { CHANNEL_ID, emailChannelPlugin, setEmailChannelStateDirResolver } from "./src/channel.js";
 import { registerEmailGatewayMethods } from "./src/gateway-methods.js";
 import { setEmailRuntime } from "./src/runtime.js";

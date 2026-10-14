@@ -4,7 +4,7 @@
 // pulling GPT-5.3 Codex from the Codex/ChatGPT subscription), its provider file
 // in `models/` gains a `removed` entry. The boot-time model-routing scan
 // (`model-routing-check.ts`) strips any config or per-agent pin matching one of
-// these from openclaw.json: the value is REMOVED, not replaced -- a stale scalar
+// these from 1p.json: the value is REMOVED, not replaced -- a stale scalar
 // slot is deleted so the resolver falls back to the system default, and a
 // fallback-array entry is dropped.
 //

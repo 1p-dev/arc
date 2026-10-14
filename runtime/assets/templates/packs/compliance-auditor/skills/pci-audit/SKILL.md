@@ -2,7 +2,7 @@
 name: pci-audit
 parent: audit-core
 description: "PCI DSS 4.0.1 field notes: CDE scoping + tested segmentation, the SAQ-A iframe trap, e-skimming controls, authenticated scans, and the customized-approach cost."
-metadata: {"easy": {"emoji": "💳", "always": false}}
+metadata: {"player-one": {"emoji": "💳", "always": false}}
 disable-model-invocation: true
 ---
 

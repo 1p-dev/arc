@@ -548,7 +548,7 @@ type Boot = {
   unregister?: () => void;
   unobserve?: () => void;
 };
-const boot = () => resolveGlobalSingleton<Boot>(Symbol.for("easy.a2a.instance-transfer-adapter"), () => ({}));
+const boot = () => resolveGlobalSingleton<Boot>(Symbol.for("player-one.a2a.instance-transfer-adapter"), () => ({}));
 
 /**
  * Build the component and register its route, once per process.

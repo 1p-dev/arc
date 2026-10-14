@@ -1,7 +1,7 @@
 import type { messagingApi } from "@line/bot-sdk";
-import { stripMarkdown } from "easy/plugin-sdk/text-runtime";
+import { stripMarkdown } from "player-one/plugin-sdk/text-runtime";
 import { createReceiptCard, toFlexMessage, type FlexBubble } from "./flex-templates.js";
-export { stripMarkdown } from "easy/plugin-sdk/text-runtime";
+export { stripMarkdown } from "player-one/plugin-sdk/text-runtime";
 
 type FlexMessage = messagingApi.FlexMessage;
 type FlexComponent = messagingApi.FlexComponent;

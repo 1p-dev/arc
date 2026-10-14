@@ -50,7 +50,7 @@ export interface ToolVisibilityTurnInputs {
    * default -- the caller resolves that fallback). When present, the jail
    * branch below applies: the persisted list is the authority, clamped to
    * keep the agent's own `sandbox_` dynamics, then unioned back on, minus
-   * deny. Easy's baseTools intersection remains the backstop, so this
+   * deny. Player One's baseTools intersection remains the backstop, so this
    * can never widen the jail.
    */
   sandboxFloor?: { persistedAllow: string[]; deny: string[] };
@@ -63,7 +63,7 @@ export interface ToolVisibilityTurnInputs {
   openTurn?: { restoreWithheldTools: boolean };
   /**
    * Jailed agents only: true when this session is a CONNECTION chat another
-   * Easy instance opened (`a2a/conversation/hosted-turn.ts`,
+   * Player One instance opened (`a2a/conversation/hosted-turn.ts`,
    * `a2aHostedChatOffersRemoteSend`). The names in
    * `CONNECTION_CHAT_ONLY_TOOLS` stay on the jailed kernel only then.
    */

@@ -1,17 +1,17 @@
 import type { RequestClient } from "@buape/carbon";
-import { resolveAgentAvatar } from "easy/plugin-sdk/agent-runtime";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { MarkdownTableMode, ReplyToMode } from "easy/plugin-sdk/config-runtime";
-import { resolveRetryConfig, retryAsync, type RetryConfig, type RetryRunner } from "easy/plugin-sdk/infra-runtime";
+import { resolveAgentAvatar } from "player-one/plugin-sdk/agent-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { MarkdownTableMode, ReplyToMode } from "player-one/plugin-sdk/config-runtime";
+import { resolveRetryConfig, retryAsync, type RetryConfig, type RetryRunner } from "player-one/plugin-sdk/infra-runtime";
 import {
   resolveSendableOutboundReplyParts,
   resolveTextChunksWithFallback,
   sendMediaWithLeadingCaption,
-} from "easy/plugin-sdk/reply-payload";
-import type { ChunkMode } from "easy/plugin-sdk/reply-runtime";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { convertMarkdownTables } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/reply-payload";
+import type { ChunkMode } from "player-one/plugin-sdk/reply-runtime";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { convertMarkdownTables } from "player-one/plugin-sdk/text-runtime";
 import { resolveDiscordAccount } from "../accounts.js";
 import { chunkDiscordTextWithMode } from "../chunk.js";
 import { createDiscordRetryRunner } from "../retry.js";
@@ -102,7 +102,7 @@ function resolveBoundThreadBinding(params: {
 }
 
 function resolveBindingPersona(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   binding: DiscordThreadBindingLookupRecord | undefined,
 ): {
   username?: string;
@@ -127,7 +127,7 @@ function resolveBindingPersona(
 }
 
 async function sendDiscordChunkWithFallback(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   target: string;
   text: string;
   token: string;
@@ -204,7 +204,7 @@ async function sendDiscordChunkWithFallback(params: {
 }
 
 export async function deliverDiscordReply(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   replies: ReplyPayload[];
   target: string;
   token: string;

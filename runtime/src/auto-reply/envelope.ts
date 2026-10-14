@@ -1,7 +1,7 @@
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { normalizeChatType } from "../channels/chat-type.js";
 import { resolveSenderLabel, type SenderLabelParams } from "../channels/sender-label.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   type FormatTimestampOptions,
   formatUtcTimestamp,
@@ -69,7 +69,7 @@ function sanitizeEnvelopeHeaderPart(value: string): string {
  * is (operator, 2026-09-23). `agents.defaults.envelopeTimezone: "utc"` pins
  * UTC for every turn; its other values follow the same rule.
  */
-export function resolveEnvelopeFormatOptions(cfg?: EasyConfig, turn?: EnvelopeTurn): EnvelopeFormatOptions {
+export function resolveEnvelopeFormatOptions(cfg?: PlayerOneConfig, turn?: EnvelopeTurn): EnvelopeFormatOptions {
   const defaults = cfg?.agents?.defaults;
   const pinnedUtc = isUtcName(defaults?.envelopeTimezone);
   return {

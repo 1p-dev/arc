@@ -46,7 +46,7 @@ export function PairingCodeHandover({ code }: { code: string }) {
       </div>
       <p className="mt-1.5 text-[11px] text-muted-foreground">
         Send this code, whole, to the person who owns the agent, in a message only they will read. Whoever enters it is
-        who gets connected, so it goes to them and nowhere else. They paste it on their own Easy, under Agent Sharing,{" "}
+        who gets connected, so it goes to them and nowhere else. They paste it on their own Player One, under Agent Sharing,{" "}
         {CONNECTIONS_TAB_LABELS.requests}. This is the path to send them; it opens on their address, not yours.
       </p>
       <ShareLink

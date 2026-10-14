@@ -3,7 +3,7 @@ name: config-misc
 description: "Writing to the remaining smaller sections: `env`, `ui`, `web`, `canvasHost`, `discovery`, `cron`, `update`, `cli`, `meta`, `wizard`. Also reminders that `meta.*` and `wizard.*` are system-managed and should not be hand-edited."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9F0"
 disable-model-invocation: true
 ---
@@ -90,7 +90,7 @@ Keep `root` narrow -- don't point at a broad repo root. `liveReload` is for dev 
 ```
 discovery.mdns.mode                  -- "minimal" (default) | "full" | "off"
 discovery.wideArea.enabled
-discovery.wideArea.domain            -- unicast DNS-SD domain, e.g. openclaw.internal
+discovery.wideArea.domain            -- unicast DNS-SD domain, e.g. player-one.internal
 ```
 
 `mdns.mode: "full"` exposes `cliPath` / `sshPort` to LAN browsers. Use `"minimal"` unless you specifically want full advertisement.

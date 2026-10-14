@@ -117,8 +117,8 @@ describe.skipIf(!hasChromiumHeadlessShell())("a person's browser, reached throug
     // v1 works in the tab the person attached and only there. Playwright asks
     // the browser target for a new page, the relay refuses, and the caller is
     // told rather than finding an empty tab in somebody's window.
-    await expect(browser.contexts()[0].newPage()).rejects.toThrow(/not served by the Easy Rider browser relay/);
-    await expect(browser.contexts()[0].cookies()).rejects.toThrow(/not served by the Easy Rider browser relay/);
+    await expect(browser.contexts()[0].newPage()).rejects.toThrow(/not served by the Sidekick browser relay/);
+    await expect(browser.contexts()[0].cookies()).rejects.toThrow(/not served by the Sidekick browser relay/);
   }, 60_000);
 
   it("fails the Playwright connection when the browser detaches underneath it", async () => {

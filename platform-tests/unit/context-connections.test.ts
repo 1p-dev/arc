@@ -14,7 +14,7 @@ import {
 } from "../../runtime/src/context-connections/types.js";
 import { contextConnectionsHandlers } from "../../runtime/src/gateway/server-methods/context-connections.js";
 import { createContextConnectionsTool } from "../../runtime/src/context-connections/tool.js";
-import { TOOLS_ANY_ACTIVE } from "easy/plugin-sdk/tool-policy";
+import { TOOLS_ANY_ACTIVE } from "player-one/plugin-sdk/tool-policy";
 import { vi } from "vitest";
 
 // The RPC handlers are core since chunk 23 and reach the service through the
@@ -158,7 +158,7 @@ function makeHarness(options: {
     }],
   ]);
   const agents = [
-    { id: "main", name: "Easy", description: "Main agent" },
+    { id: "main", name: "Player One", description: "Main agent" },
     { id: "a", name: "Agent A", description: null },
     { id: "b", name: "Agent B", description: null },
     { id: "system", name: "System", description: null },

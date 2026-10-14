@@ -23,7 +23,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { resolveEasyConfigPath } from "../../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../../canon/paths.js";
 import {
   TOOLS_CHANNEL_ADMIN,
   TOOLS_CODING,
@@ -148,12 +148,12 @@ export function aliasTargetRejectionReason(target: string): string | null {
 
 // Same resolution order as the plugin's http-handler getGatewayToken: env
 // wins for deterministic prod, but fall back to CLAWDBOT_/FLOWDOWN_ envs and
-// finally gateway.auth.token in openclaw.json so a dev runtime started
+// finally gateway.auth.token in 1p.json so a dev runtime started
 // without an exported token env var can still serve loopback invokes.
 let _cachedConfigToken: string | null | undefined;
 function resolveGatewayToken(): string | undefined {
   const env =
-    process.env.EASY_GATEWAY_TOKEN?.trim() ||
+    process.env.PLAYER_ONE_GATEWAY_TOKEN?.trim() ||
     process.env.CLAWDBOT_GATEWAY_TOKEN?.trim() ||
     process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
   if (env) {
@@ -161,7 +161,7 @@ function resolveGatewayToken(): string | undefined {
   }
   if (_cachedConfigToken === undefined) {
     try {
-      const parsed = JSON.parse(readFileSync(resolveEasyConfigPath(), "utf-8")) as {
+      const parsed = JSON.parse(readFileSync(resolvePlayerOneConfigPath(), "utf-8")) as {
         gateway?: { auth?: { token?: unknown } };
       };
       const t = parsed?.gateway?.auth?.token;
@@ -197,11 +197,11 @@ export async function invokeAliasTarget(
   args: Record<string, unknown>,
   opts: { agentId: string; sessionKey?: string; timeoutMs: number },
 ): Promise<unknown> {
-  const port = process.env.EASY_GATEWAY_PORT?.trim() || "18789";
+  const port = process.env.PLAYER_ONE_GATEWAY_PORT?.trim() || "18789";
   const token = resolveGatewayToken();
   if (!token) {
     throw new Error(
-      "no gateway token available (EASY_GATEWAY_TOKEN / CLAWDBOT_GATEWAY_TOKEN / FLOWDOWN_AGENT_GATEWAY_TOKEN / gateway.auth.token)",
+      "no gateway token available (PLAYER_ONE_GATEWAY_TOKEN / CLAWDBOT_GATEWAY_TOKEN / FLOWDOWN_AGENT_GATEWAY_TOKEN / gateway.auth.token)",
     );
   }
 

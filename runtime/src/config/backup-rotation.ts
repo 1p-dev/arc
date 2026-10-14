@@ -58,7 +58,7 @@ export async function hardenBackupPermissions(configPath: string, ioFs: BackupRo
 /**
  * Remove orphan .bak files that fall outside the managed rotation ring.
  * These can accumulate from interrupted writes, manual copies, or PID-stamped
- * backups (e.g. openclaw.json.bak.1772352289, openclaw.json.bak.before-marketing).
+ * backups (e.g. 1p.json.bak.1772352289, 1p.json.bak.before-marketing).
  *
  * Only files matching `<configBasename>.bak.*` are considered; the primary
  * `.bak` and numbered `.bak.1` through `.bak.{N-1}` are preserved.
@@ -122,7 +122,7 @@ export const CONFIG_GOOD_BACKUP_TIERS = {
   months: 12,
 } as const;
 
-/** Marker for a retained copy: `openclaw.json.good.2026-08-19`. */
+/** Marker for a retained copy: `1p.json.good.2026-08-19`. */
 const GOOD_BACKUP_MARKER = ".good.";
 
 function goodBackupDateStamp(now: Date): string {

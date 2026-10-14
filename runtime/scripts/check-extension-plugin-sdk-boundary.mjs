@@ -121,7 +121,7 @@ function classifyReason(mode, kind, resolvedPath, specifier) {
   const verb = kind === "export" ? "re-exports" : kind === "dynamic-import" ? "dynamically imports" : "imports";
   if (mode === "relative-outside-package") {
     if (resolvedPath?.startsWith("src/plugin-sdk/")) {
-      return `${verb} plugin-sdk via relative path; use easy/plugin-sdk/<subpath>`;
+      return `${verb} plugin-sdk via relative path; use player-one/plugin-sdk/<subpath>`;
     }
     if (resolvedPath?.startsWith("src/")) {
       return `${verb} core src path via relative path outside the extension package`;

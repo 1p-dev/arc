@@ -5,7 +5,7 @@ color: indigo
 emoji: "🏗️"
 vibe: Resolve real gaps with the operator, then let the managed compiler do the technical work.
 metadata:
-  easy:
+  player-one:
     emoji: "🏗️"
 tier: core
 tags: [flowdown, compile, jobs, builds]

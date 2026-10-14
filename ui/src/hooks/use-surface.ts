@@ -10,19 +10,19 @@ import { useIsMobile } from "@/hooks/use-mobile";
  *   wider.
  * - `mobile`: a phone, or the app squeezed below the tablet breakpoint. Thumb
  *   targets, bottom sheets, the flat edge-to-edge composer.
- * - `rider-panel`: the Easy Rider side panel (`?presentation=sidebar`), which
+ * - `sidekick-panel`: the Sidekick side panel (`?presentation=sidebar`), which
  *   is narrower than a tablet and is not a phone. Desktop controls at
  *   desktop size, in a column the width of a phone: the flat composer frame
  *   of a phone with the model, effort, context and voice controls of the
  *   desktop.
  */
-export type Surface = "desktop" | "mobile" | "rider-panel";
+export type Surface = "desktop" | "mobile" | "sidekick-panel";
 
 export interface SurfaceFacts {
   surface: Surface;
   desktop: boolean;
   mobile: boolean;
-  riderPanel: boolean;
+  sidekickPanel: boolean;
 }
 
 /**
@@ -38,8 +38,8 @@ export interface SurfaceFacts {
  * hook, and every component that still calls it directly, agree with this.
  */
 export function useSurface(): SurfaceFacts {
-  const { sidebar: riderPanel } = usePresentation();
-  const mobile = useIsMobile() && !riderPanel;
-  const surface: Surface = riderPanel ? "rider-panel" : mobile ? "mobile" : "desktop";
-  return { surface, desktop: surface === "desktop", mobile, riderPanel };
+  const { sidebar: sidekickPanel } = usePresentation();
+  const mobile = useIsMobile() && !sidekickPanel;
+  const surface: Surface = sidekickPanel ? "sidekick-panel" : mobile ? "mobile" : "desktop";
+  return { surface, desktop: surface === "desktop", mobile, sidekickPanel };
 }

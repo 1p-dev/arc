@@ -2,7 +2,7 @@
 name: discovery-research
 parent: design-core
 description: "Recover the real problem from switch stories and behaviour, then converge to one problem statement and a metric you can actually baseline."
-metadata: {"easy": {"emoji": "🔬", "always": false}}
+metadata: {"player-one": {"emoji": "🔬", "always": false}}
 disable-model-invocation: true
 ---
 

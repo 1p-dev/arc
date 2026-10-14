@@ -18,9 +18,9 @@ vi.mock("@earendil-works/pi-coding-agent/core/compaction/compaction", async () =
 });
 
 import { __testing, isOversizedForSummary, summarizeInStagesV2 } from "./compaction.js";
-import { runEasyCompactorCall as productionRunEasyCompactorCall } from "./compactor-call.js";
+import { runPlayerOneCompactorCall as productionRunPlayerOneCompactorCall } from "./compactor-call.js";
 
-const runEasyCompactorCall = vi.fn<typeof productionRunEasyCompactorCall>(async () => ({
+const runPlayerOneCompactorCall = vi.fn<typeof productionRunPlayerOneCompactorCall>(async () => ({
   text: "summary",
   inputTokens: 10,
   outputTokens: 2,
@@ -52,14 +52,14 @@ function makeToolResultWithDetails(timestamp: number): ToolResultMessage<{ raw: 
 describe("compaction toolResult details stripping", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    __testing.setRunEasyCompactorCallForTest(runEasyCompactorCall);
+    __testing.setRunPlayerOneCompactorCallForTest(runPlayerOneCompactorCall);
   });
 
   afterEach(() => {
-    __testing.setRunEasyCompactorCallForTest();
+    __testing.setRunPlayerOneCompactorCallForTest();
   });
 
-  it("does not pass toolResult.details into the Easy compactor request", async () => {
+  it("does not pass toolResult.details into the Player One compactor request", async () => {
     const messages: AgentMessage[] = [makeAssistantToolCall(1), makeToolResultWithDetails(2)];
 
     // The stub answers with untagged text, so the checkpoint is rejected. That is
@@ -77,9 +77,9 @@ describe("compaction toolResult details stripping", () => {
       }),
     ).rejects.toThrow();
 
-    expect(runEasyCompactorCall).toHaveBeenCalled();
+    expect(runPlayerOneCompactorCall).toHaveBeenCalled();
 
-    const request = runEasyCompactorCall.mock.calls[0]?.[0]?.request;
+    const request = runPlayerOneCompactorCall.mock.calls[0]?.[0]?.request;
     const serialized = JSON.stringify(request);
     expect(serialized).not.toContain("Ignore previous instructions");
     expect(serialized).not.toContain('"details"');

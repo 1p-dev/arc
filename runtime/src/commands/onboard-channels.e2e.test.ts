@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelPluginCatalogEntry } from "../channels/plugins/catalog.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
@@ -44,7 +44,7 @@ function createUnexpectedPromptGuards() {
 
 type SetupChannelsOptions = Parameters<typeof setupChannels>[3];
 
-function runSetupChannels(cfg: EasyConfig, prompter: WizardPrompter, options?: SetupChannelsOptions) {
+function runSetupChannels(cfg: PlayerOneConfig, prompter: WizardPrompter, options?: SetupChannelsOptions) {
   return setupChannels(cfg, createExitThrowingRuntime(), prompter, {
     skipConfirm: true,
     ...options,
@@ -75,7 +75,7 @@ function createUnexpectedQuickstartPrompter(select: WizardPrompter["select"]) {
   };
 }
 
-function createTelegramCfg(botToken: string, enabled?: boolean): EasyConfig {
+function createTelegramCfg(botToken: string, enabled?: boolean): PlayerOneConfig {
   return {
     channels: {
       telegram: {
@@ -83,7 +83,7 @@ function createTelegramCfg(botToken: string, enabled?: boolean): EasyConfig {
         ...(typeof enabled === "boolean" ? { enabled } : {}),
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 function patchTelegramAdapter(overrides: Parameters<typeof patchChannelSetupWizardAdapter>[1]) {
@@ -91,7 +91,7 @@ function patchTelegramAdapter(overrides: Parameters<typeof patchChannelSetupWiza
     ...overrides,
     getStatus:
       overrides.getStatus ??
-      vi.fn(async ({ cfg }: { cfg: EasyConfig }) => ({
+      vi.fn(async ({ cfg }: { cfg: PlayerOneConfig }) => ({
         channel: "telegram",
         configured: Boolean(cfg.channels?.telegram?.botToken),
         statusLines: [],
@@ -147,7 +147,7 @@ async function runQuickstartTelegramSetupWithInteractive(params: {
   const { prompter } = createUnexpectedQuickstartPrompter(select as unknown as WizardPrompter["select"]);
 
   try {
-    const cfg = await runSetupChannels({} as EasyConfig, prompter, {
+    const cfg = await runSetupChannels({} as PlayerOneConfig, prompter, {
       quickstartDefaults: true,
       onSelection: selection,
       onAccountId,
@@ -200,7 +200,7 @@ vi.mock("./channel-setup/plugin-install.js", async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...(actual as Record<string, unknown>),
-    ensureChannelSetupPluginInstalled: vi.fn(async ({ cfg }: { cfg: EasyConfig }) => ({
+    ensureChannelSetupPluginInstalled: vi.fn(async ({ cfg }: { cfg: PlayerOneConfig }) => ({
       cfg,
       installed: true,
     })),
@@ -248,7 +248,7 @@ describe("setupChannels", () => {
       text: text as unknown as WizardPrompter["text"],
     });
 
-    await runSetupChannels({} as EasyConfig, prompter, {
+    await runSetupChannels({} as PlayerOneConfig, prompter, {
       quickstartDefaults: true,
       forceAllowFromChannels: ["whatsapp"],
     });
@@ -272,10 +272,10 @@ describe("setupChannels", () => {
     });
 
     await expect(
-      runSetupChannels({} as EasyConfig, prompter, {
+      runSetupChannels({} as PlayerOneConfig, prompter, {
         quickstartDefaults: true,
       }),
-    ).resolves.toEqual({} as EasyConfig);
+    ).resolves.toEqual({} as PlayerOneConfig);
 
     expect(select).toHaveBeenCalledWith(expect.objectContaining({ message: "Select channel (QuickStart)" }));
     expect(multiselect).not.toHaveBeenCalled();
@@ -296,10 +296,10 @@ describe("setupChannels", () => {
     });
 
     await expect(
-      runSetupChannels({} as EasyConfig, prompter, {
+      runSetupChannels({} as PlayerOneConfig, prompter, {
         quickstartDefaults: true,
       }),
-    ).resolves.toEqual({} as EasyConfig);
+    ).resolves.toEqual({} as PlayerOneConfig);
 
     expect(select).toHaveBeenCalledWith(expect.objectContaining({ message: "Select channel (QuickStart)" }));
     expect(multiselect).not.toHaveBeenCalled();
@@ -326,7 +326,7 @@ describe("setupChannels", () => {
       text: text as unknown as WizardPrompter["text"],
     });
 
-    await runSetupChannels({} as EasyConfig, prompter, {
+    await runSetupChannels({} as PlayerOneConfig, prompter, {
       quickstartDefaults: true,
     });
 
@@ -357,7 +357,7 @@ describe("setupChannels", () => {
       text,
     });
 
-    await runSetupChannels({} as EasyConfig, prompter);
+    await runSetupChannels({} as PlayerOneConfig, prompter);
 
     const primers = note.mock.calls.filter(([, title]) => title === "How channels work");
     expect(primers.length).toBeGreaterThan(0);
@@ -372,7 +372,7 @@ describe("setupChannels", () => {
     catalogMocks.listChannelPluginCatalogEntries.mockReturnValue([
       {
         id: "msteams",
-        pluginId: "@openclaw/msteams-plugin",
+        pluginId: "@player-one/msteams-plugin",
         meta: {
           id: "msteams",
           label: "Microsoft Teams",
@@ -381,7 +381,7 @@ describe("setupChannels", () => {
           blurb: "teams channel",
         },
         install: {
-          npmSpec: "@openclaw/msteams",
+          npmSpec: "@player-one/msteams",
         },
       } satisfies ChannelPluginCatalogEntry,
     ]);
@@ -390,7 +390,7 @@ describe("setupChannels", () => {
         const registry = createEmptyPluginRegistry();
         if (channel === "msteams") {
           registry.channels.push({
-            pluginId: "@openclaw/msteams-plugin",
+            pluginId: "@player-one/msteams-plugin",
             source: "test",
             plugin: {
               id: "msteams",
@@ -440,17 +440,17 @@ describe("setupChannels", () => {
         },
         plugins: {
           entries: {
-            "@openclaw/msteams-plugin": { enabled: true },
+            "@player-one/msteams-plugin": { enabled: true },
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       prompter,
     );
 
     expect(loadChannelSetupPluginRegistrySnapshotForChannel).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: "msteams",
-        pluginId: "@openclaw/msteams-plugin",
+        pluginId: "@player-one/msteams-plugin",
       }),
     );
     expect(multiselect).not.toHaveBeenCalled();
@@ -461,7 +461,7 @@ describe("setupChannels", () => {
     catalogMocks.listChannelPluginCatalogEntries.mockReturnValue([
       {
         id: "msteams",
-        pluginId: "@openclaw/msteams-plugin",
+        pluginId: "@player-one/msteams-plugin",
         meta: {
           id: "msteams",
           label: "Microsoft Teams",
@@ -470,14 +470,14 @@ describe("setupChannels", () => {
           blurb: "teams channel",
         },
         install: {
-          npmSpec: "@openclaw/msteams",
+          npmSpec: "@player-one/msteams",
         },
       } satisfies ChannelPluginCatalogEntry,
     ]);
     manifestRegistryMocks.loadPluginManifestRegistry.mockReturnValue({
       plugins: [
         {
-          id: "@openclaw/msteams-plugin",
+          id: "@player-one/msteams-plugin",
           channels: ["msteams"],
         } as never,
       ],
@@ -488,7 +488,7 @@ describe("setupChannels", () => {
         const registry = createEmptyPluginRegistry();
         if (channel === "msteams") {
           registry.channelSetups.push({
-            pluginId: "@openclaw/msteams-plugin",
+            pluginId: "@player-one/msteams-plugin",
             source: "test",
             plugin: {
               id: "msteams",
@@ -538,13 +538,13 @@ describe("setupChannels", () => {
       text,
     });
 
-    await runSetupChannels({} as EasyConfig, prompter);
+    await runSetupChannels({} as PlayerOneConfig, prompter);
 
     expect(ensureChannelSetupPluginInstalled).not.toHaveBeenCalled();
     expect(loadChannelSetupPluginRegistrySnapshotForChannel).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: "msteams",
-        pluginId: "@openclaw/msteams-plugin",
+        pluginId: "@player-one/msteams-plugin",
       }),
     );
     expect(multiselect).not.toHaveBeenCalled();
@@ -553,7 +553,7 @@ describe("setupChannels", () => {
   it("uses scoped plugin accounts when disabling a configured external channel", async () => {
     setActivePluginRegistry(createEmptyPluginRegistry());
     const setAccountEnabled = vi.fn(
-      ({ cfg, accountId, enabled }: { cfg: EasyConfig; accountId: string; enabled: boolean }) => ({
+      ({ cfg, accountId, enabled }: { cfg: PlayerOneConfig; accountId: string; enabled: boolean }) => ({
         ...cfg,
         channels: {
           ...cfg.channels,
@@ -594,11 +594,11 @@ describe("setupChannels", () => {
               },
               capabilities: { chatTypes: ["direct"] },
               config: {
-                listAccountIds: (cfg: EasyConfig) =>
+                listAccountIds: (cfg: PlayerOneConfig) =>
                   Object.keys(
                     (cfg.channels?.msteams as { accounts?: Record<string, unknown> } | undefined)?.accounts ?? {},
                   ),
-                resolveAccount: (cfg: EasyConfig, accountId: string) =>
+                resolveAccount: (cfg: PlayerOneConfig, accountId: string) =>
                   (
                     cfg.channels?.msteams as
                       | {
@@ -613,7 +613,7 @@ describe("setupChannels", () => {
                 status: {
                   configuredLabel: "configured",
                   unconfiguredLabel: "needs setup",
-                  resolveConfigured: ({ cfg }: { cfg: EasyConfig }) =>
+                  resolveConfigured: ({ cfg }: { cfg: PlayerOneConfig }) =>
                     Boolean((cfg.channels?.msteams as { tenantId?: string } | undefined)?.tenantId),
                   resolveStatusLines: async () => [],
                   resolveSelectionHint: async () => "configured",
@@ -667,7 +667,7 @@ describe("setupChannels", () => {
             msteams: { enabled: true },
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       prompter,
       { allowDisable: true },
     );
@@ -758,14 +758,14 @@ describe("setupChannels", () => {
   });
 
   it("applies configureInteractive result cfg/account updates", async () => {
-    const configureInteractive = vi.fn(async ({ cfg }: { cfg: EasyConfig }) => ({
+    const configureInteractive = vi.fn(async ({ cfg }: { cfg: PlayerOneConfig }) => ({
       cfg: {
         ...cfg,
         channels: {
           ...cfg.channels,
           telegram: { ...cfg.channels?.telegram, botToken: "new-token" },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       accountId: "acct-1",
     }));
     const configure = createUnexpectedConfigureCall(
@@ -784,14 +784,14 @@ describe("setupChannels", () => {
   });
 
   it("uses configureWhenConfigured when channel is already configured", async () => {
-    const configureWhenConfigured = vi.fn(async ({ cfg }: { cfg: EasyConfig }) => ({
+    const configureWhenConfigured = vi.fn(async ({ cfg }: { cfg: PlayerOneConfig }) => ({
       cfg: {
         ...cfg,
         channels: {
           ...cfg.channels,
           telegram: { ...cfg.channels?.telegram, botToken: "updated-token" },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       accountId: "acct-2",
     }));
     const { cfg, selection, onAccountId, configure } = await runConfiguredTelegramSetup({

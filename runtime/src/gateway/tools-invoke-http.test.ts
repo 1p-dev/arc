@@ -22,7 +22,7 @@ const hookMocks = vi.hoisted(() => ({
 
 let cfg: Record<string, unknown> = {};
 const requiredArgsToolCalls: Array<Record<string, unknown>> = [];
-let lastCreateEasyToolsContext: Record<string, unknown> | undefined;
+let lastCreatePlayerOneToolsContext: Record<string, unknown> | undefined;
 
 // Perf: keep this suite pure unit. Mock heavyweight config/session modules.
 vi.mock("../config/config.js", async (importOriginal) => ({
@@ -70,8 +70,8 @@ vi.mock("../plugins/tools.js", async (importOriginal) => ({
 
 // Perf: the real tool factory instantiates many tools per request; for these HTTP
 // routing/policy tests we only need a small set of tool names.
-vi.mock("../agents/easy-tools.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../agents/easy-tools.js")>();
+vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/player-one-tools.js")>();
   const toolInputError = (message: string) => {
     const err = new Error(message);
     err.name = "ToolInputError";
@@ -101,8 +101,8 @@ vi.mock("../agents/easy-tools.js", async (importOriginal) => {
       execute: async () => ({
         ok: true,
         route: {
-          agentTo: lastCreateEasyToolsContext?.agentTo,
-          agentThreadId: lastCreateEasyToolsContext?.agentThreadId,
+          agentTo: lastCreatePlayerOneToolsContext?.agentTo,
+          agentThreadId: lastCreatePlayerOneToolsContext?.agentThreadId,
         },
       }),
     },
@@ -189,8 +189,8 @@ vi.mock("../agents/easy-tools.js", async (importOriginal) => {
 
   return {
     ...actual,
-    createEasyTools: (ctx: Record<string, unknown>) => {
-      lastCreateEasyToolsContext = ctx;
+    createPlayerOneTools: (ctx: Record<string, unknown>) => {
+      lastCreatePlayerOneToolsContext = ctx;
       return tools;
     },
   };
@@ -255,11 +255,11 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  delete process.env.EASY_GATEWAY_TOKEN;
-  delete process.env.EASY_GATEWAY_PASSWORD;
+  delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
+  delete process.env.PLAYER_ONE_GATEWAY_PASSWORD;
   pluginHttpHandlers = [];
   cfg = {};
-  lastCreateEasyToolsContext = undefined;
+  lastCreatePlayerOneToolsContext = undefined;
   hookMocks.resolveToolLoopDetectionConfig.mockClear();
   hookMocks.resolveToolLoopDetectionConfig.mockImplementation(() => ({ warnAt: 3 }));
   hookMocks.runBeforeToolCallHook.mockClear();
@@ -396,7 +396,7 @@ describe("POST /tools/invoke", () => {
     const body = await res.json();
     expect(body.ok).toBe(true);
     expect(body).toHaveProperty("result");
-    expect(lastCreateEasyToolsContext?.allowMediaInvokeCommands).toBe(true);
+    expect(lastCreatePlayerOneToolsContext?.allowMediaInvokeCommands).toBe(true);
     expect(hookMocks.runBeforeToolCallHook).toHaveBeenCalledWith(
       expect.objectContaining({
         toolName: "agents_list",
@@ -506,7 +506,7 @@ describe("POST /tools/invoke", () => {
     const res = await invokeAgentsListAuthed({ sessionKey: "main" });
 
     expect(res.status).toBe(200);
-    expect(lastCreateEasyToolsContext?.allowGatewaySubagentBinding).toBe(true);
+    expect(lastCreatePlayerOneToolsContext?.allowGatewaySubagentBinding).toBe(true);
   });
 
   it("rejects caller-supplied Engram session keys before constructing tools", async () => {
@@ -531,7 +531,7 @@ describe("POST /tools/invoke", () => {
         type: "reserved_agent_boundary",
       },
     });
-    expect(lastCreateEasyToolsContext).toBeUndefined();
+    expect(lastCreatePlayerOneToolsContext).toBeUndefined();
   });
 
   it("blocks tool execution when before_tool_call rejects the invoke", async () => {
@@ -907,8 +907,8 @@ describe("POST /tools/invoke", () => {
       port: sharedPort,
       headers: {
         ...gatewayAuthHeaders(),
-        "x-openclaw-message-to": "channel:24514",
-        "x-openclaw-thread-id": "thread-24514",
+        "x-player-one-message-to": "channel:24514",
+        "x-player-one-thread-id": "thread-24514",
       },
       tool: "sessions_spawn",
       sessionKey: "main",
@@ -921,7 +921,7 @@ describe("POST /tools/invoke", () => {
     });
   });
 
-  it("propagates the Easy spelling of the message target/thread headers", async () => {
+  it("propagates the Player One spelling of the message target/thread headers", async () => {
     cfg = {
       ...cfg,
       agents: {
@@ -934,8 +934,8 @@ describe("POST /tools/invoke", () => {
       port: sharedPort,
       headers: {
         ...gatewayAuthHeaders(),
-        "x-easy-message-to": "channel:24514",
-        "x-easy-thread-id": "thread-24514",
+        "x-player-one-message-to": "channel:24514",
+        "x-player-one-thread-id": "thread-24514",
       },
       tool: "sessions_spawn",
       sessionKey: "main",

@@ -1,7 +1,7 @@
 /**
  * The model and effort picker's look, from design A of
  * planning/ui-shell/model-picker-mock.html (B32: the mock is the contract),
- * expressed in Easy's tokens. One place, so the trigger, the desktop panel and
+ * expressed in Player One's tokens. One place, so the trigger, the desktop panel and
  * the phone panel cannot drift apart.
  *
  * The mock's tones map onto the shell's: its page is `--background`, its
@@ -112,7 +112,7 @@ export const TOUCH_REACH = "absolute hidden [@media(pointer:coarse)]:block";
  * The trigger's room (B63). The composer's model controls fill what its
  * controls row leaves beside the agent's avatar, and that box is a size
  * container the trigger reads, so "narrow" is the room the trigger has, not
- * the screen's width: a composer squeezed anywhere else (the Easy Rider
+ * the screen's width: a composer squeezed anywhere else (the Sidekick
  * panel, a chat beside a tab) follows the same rule.
  *
  * Under 200px of room the trigger shows the model alone: its effort word and

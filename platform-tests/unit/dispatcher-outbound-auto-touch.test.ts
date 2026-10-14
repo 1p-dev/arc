@@ -20,7 +20,7 @@ vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", async (importOrigi
   touchIdleDeadline: asks.touchIdleDeadline,
 }));
 
-import { startDispatcher } from "../../runtime/src/gateway/easy-registrations/runtime/dispatcher.js";
+import { startDispatcher } from "../../runtime/src/gateway/player-one-registrations/runtime/dispatcher.js";
 
 type Hook = (event: unknown, ctx: unknown) => unknown;
 

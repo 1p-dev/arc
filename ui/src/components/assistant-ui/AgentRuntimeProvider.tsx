@@ -66,9 +66,9 @@ import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurfacePresence, type PresenceSurface } from "@/hooks/useSurfacePresence";
-import { useRiderFrontTab } from "@/lib/rider-frontTab";
+import { useSidekickFrontTab } from "@/lib/sidekick-frontTab";
 import { usePresentation } from "@/contexts/PresentationContext";
-import { isRiderPresentation } from "@/lib/presentation";
+import { isSidekickPresentation } from "@/lib/presentation";
 import { useProject } from "@/contexts/ProjectContext";
 import { DEFAULT_PROJECT_ID, stampSessionProject } from "@/monitors/projects";
 import { useAgentList } from "@/monitors/hooks";
@@ -483,23 +483,23 @@ export function AgentRuntimeProvider({
   // Tell the runtime a viewer of this kind has the session open (feeds the
   // agent's standing [Active surfaces: ...] prompt line).
   //
-  // A compact window says what it really is: a Rider chat window or the
+  // A compact window says what it really is: a Sidekick chat window or the
   // extension's side panel, with the host environment it reported in its URL.
   // It replaces the default webchat viewer only -- a panel that named its own
   // surface (site-assist, forge) keeps it, since it is a viewer inside the
   // window rather than the window itself.
   const presentation = usePresentation();
-  const riderSurface = isRiderPresentation(presentation) ? presentation.surface : null;
-  const surface = riderSurface && presenceSurface === "webchat" ? riderSurface : presenceSurface;
+  const sidekickSurface = isSidekickPresentation(presentation) ? presentation.surface : null;
+  const surface = sidekickSurface && presenceSurface === "webchat" ? sidekickSurface : presenceSurface;
   // The tab the person is looking at, for a browser the extension pairs. Only
   // that surface reports one; everywhere else it is undefined, which leaves
   // the runtime's record alone rather than clearing it.
-  const riderFrontTab = useRiderFrontTab();
+  const sidekickFrontTab = useSidekickFrontTab();
   useSurfacePresence(
     effectiveKey,
     surface,
-    surface === riderSurface ? presentation.env : null,
-    surface === riderSurface ? riderFrontTab : undefined,
+    surface === sidekickSurface ? presentation.env : null,
+    surface === sidekickSurface ? sidekickFrontTab : undefined,
   );
 
   // Convert SessionMessage[] to RawChatMessage[] for useChatSync seed

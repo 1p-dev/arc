@@ -206,7 +206,7 @@ describe("turning an older vault file over to incremental auto-vacuum", () => {
 
   it("does not try again after a failure until the gateway restarts", async () => {
     makeOlderFile(dbPath);
-    setVaultRuntimeOptionsForTests({ dbPath, env: { EASY_VAULT_AUTO_INIT: "0" } });
+    setVaultRuntimeOptionsForTests({ dbPath, env: { PLAYER_ONE_VAULT_AUTO_INIT: "0" } });
     await getVaultRuntimeStatus();
     const store = getOpenVaultStoreForMaintenance()!;
     const convert = vi.spyOn(store, "convertToIncrementalAutoVacuum").mockImplementation(() => {

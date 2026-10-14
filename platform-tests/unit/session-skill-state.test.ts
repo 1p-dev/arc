@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
+import { resolveStorePath, SessionStore } from "player-one/plugin-sdk/config-runtime";
 import {
   clearSessionSkillStateForProjectChange,
   getLoadedSkills,
@@ -34,14 +34,14 @@ async function seed(sessionKey: string, extra: Record<string, unknown> = {}) {
 }
 
 beforeAll(() => {
-  previousStateDir = process.env.EASY_STATE_DIR;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
   stateDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "session-skill-state-"));
-  process.env.EASY_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
 });
 
 afterAll(() => {
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   nodeFs.rmSync(stateDir, { recursive: true, force: true });
 });
 

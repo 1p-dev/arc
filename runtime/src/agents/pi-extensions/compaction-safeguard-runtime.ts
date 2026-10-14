@@ -1,12 +1,12 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { AgentCompactionIdentifierPolicy } from "../../config/types.agent-defaults.js";
 import { createSessionManagerRuntimeRegistry } from "./session-manager-runtime-registry.js";
 
 export type CompactionSafeguardRuntimeValue = {
   /** Exact direct-compaction operation currently invoking session_before_compact. */
   activeOperationId?: string;
-  /** Exact raw user-entry turn start selected by Easy's complete-turn policy. */
+  /** Exact raw user-entry turn start selected by Player One's complete-turn policy. */
   forcedFirstKeptEntryId?: string;
   safeguardEnabled?: boolean;
   /**
@@ -46,7 +46,7 @@ export type CompactionSafeguardRuntimeValue = {
    * absent, the compactor falls back to the single pre-resolved binding, which
    * is what it did before rotation existed.
    */
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   /** The active candidate's account. A preference, never a lock. */

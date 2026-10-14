@@ -14,7 +14,7 @@
 
 import crypto from "node:crypto";
 import { isA2aGrantUsable, type A2aGrantDirection, type A2aGrantState } from "../../canon/a2a-grant-state.js";
-import { runEasyDbWrite } from "../../easy-db/database.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { ensureEntityLinked } from "../../projects/store.js";
 import { normalizeA2aOrigin } from "../origin.js";
 import { markA2aContextsRevoked } from "./contexts.js";
@@ -111,7 +111,7 @@ export async function createA2aGrant(params: {
   const state: A2aGrantState = params.state ?? "pending";
   const grantId = crypto.randomUUID();
   const returnOrigin = normalizeA2aOrigin(params.returnOrigin);
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `INSERT INTO a2a_grants
@@ -169,7 +169,7 @@ export function a2aGrantReturnOrigin(grantId: string): string | null {
  */
 export async function activateA2aGrant(grantId: string, now: () => number = Date.now): Promise<A2aGrant | null> {
   const at = now();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         "UPDATE a2a_grants SET state = 'active', approved_at = ?, updated_at = ? WHERE grant_id = ? AND state = 'pending'",
@@ -196,7 +196,7 @@ export async function activateA2aGrant(grantId: string, now: () => number = Date
  */
 export async function revokeA2aGrant(grantId: string, now: () => number = Date.now): Promise<A2aGrant | null> {
   const at = now();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         "UPDATE a2a_grants SET state = 'revoked', revoked_at = ?, updated_at = ? WHERE grant_id = ? AND state <> 'revoked'",
@@ -250,7 +250,7 @@ export async function deleteA2aImportedAgent(localAgentId: string): Promise<bool
   if (!existing) {
     return false;
   }
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db().prepare("DELETE FROM a2a_imported_agents WHERE local_agent_id = ?").run(localAgentId),
   );
   return true;
@@ -284,7 +284,7 @@ export async function registerA2aImportedAgent(params: {
     return existing;
   }
   const now = (params.now ?? Date.now)();
-  await runEasyDbWrite(() => {
+  await runPlayerOneDbWrite(() => {
     const handle = db();
     handle.exec("BEGIN IMMEDIATE");
     try {

@@ -12,7 +12,7 @@ import { migration as uiInstances } from "./2026-10-07-ui-instances.js";
 import { migration as uiCardDeliveries } from "./2026-10-08-ui-card-deliveries.js";
 import { migration as uiCardsRecipes } from "./2026-10-09-ui-cards-recipes.js";
 import { migration as uiCardsRecipeShapes } from "./2026-10-10-ui-cards-recipe-shapes.js";
-import type { EasyMigration } from "./types.js";
+import type { PlayerOneMigration } from "./types.js";
 
 /**
  * Every migration this runtime runs, and the only place they are listed.
@@ -24,7 +24,7 @@ import type { EasyMigration } from "./types.js";
  * Empty is the normal state: a migration lives here only between the release
  * that introduces it and the release that retires it (see README.md).
  */
-export const EASY_MIGRATIONS: readonly EasyMigration[] = [
+export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   updateDbVersionNormalise,
   engramOrphanMemorySettings,
   operatorCardFromBranding,

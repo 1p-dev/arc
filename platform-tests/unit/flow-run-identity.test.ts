@@ -25,8 +25,8 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import {
   CLEAR_RUNS_SCOPES,
   NON_TERMINAL_RUN_STATUSES,

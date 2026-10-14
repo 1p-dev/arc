@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import {
   adoptEngramContinuationRun,
@@ -17,7 +17,7 @@ const NOW = Date.parse("2026-07-22T12:00:00.000Z");
 
 function createDb(): DatabaseSync {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   openDatabases.push(db);
   return db;
 }

@@ -1,14 +1,14 @@
-import type { ReplyToMode } from "easy/plugin-sdk/config-runtime";
-import type { TelegramAccountConfig } from "easy/plugin-sdk/config-runtime";
+import type { ReplyToMode } from "player-one/plugin-sdk/config-runtime";
+import type { TelegramAccountConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   deriveInboundMessageHookContext,
   fireAndForgetHook,
   toPluginMessageContext,
   toPluginMessageReceivedEvent,
-} from "easy/plugin-sdk/hook-runtime";
-import { getGlobalHookRunner } from "easy/plugin-sdk/plugin-runtime";
-import { danger, logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/hook-runtime";
+import { getGlobalHookRunner } from "player-one/plugin-sdk/plugin-runtime";
+import { danger, logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import type { TelegramBotDeps } from "./bot-deps.js";
 import {
   buildTelegramMessageContext,
@@ -94,7 +94,7 @@ export const createTelegramMessageProcessor = (deps: TelegramMessageProcessorDep
       typeof options?.receivedAtMs === "number" && Number.isFinite(options.receivedAtMs)
         ? options.receivedAtMs
         : undefined;
-    const ingressDebugEnabled = shouldLogVerbose() || process.env.OPENCLAW_DEBUG_TELEGRAM_INGRESS === "1";
+    const ingressDebugEnabled = shouldLogVerbose() || process.env.PLAYER_ONE_DEBUG_TELEGRAM_INGRESS === "1";
     const ingressContextStartMs = ingressReceivedAtMs ? Date.now() : undefined;
     const context = await buildTelegramMessageContext({
       primaryCtx,

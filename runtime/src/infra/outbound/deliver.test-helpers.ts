@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { signalOutbound, telegramOutbound, whatsappOutbound } from "../../../test/channel-outbounds.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import { createIMessageTestPlugin } from "../../test-utils/imessage-test-plugin.js";
@@ -133,7 +133,7 @@ vi.mock("../../logging/subsystem.js", () => ({
   },
 }));
 
-export const whatsappChunkConfig: EasyConfig = {
+export const whatsappChunkConfig: PlayerOneConfig = {
   channels: { whatsapp: { textChunkLimit: 4000 } },
 };
 
@@ -213,7 +213,7 @@ export async function runChunkedWhatsAppDelivery(params: {
     .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
     .mockResolvedValueOnce({ messageId: "w1", toJid: "jid" })
     .mockResolvedValueOnce({ messageId: "w2", toJid: "jid" });
-  const cfg: EasyConfig = {
+  const cfg: PlayerOneConfig = {
     channels: { whatsapp: { textChunkLimit: 2 } },
   };
   const results = await params.deliverOutboundPayloads({

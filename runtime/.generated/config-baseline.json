@@ -926,7 +926,7 @@
         "security"
       ],
       "label": "Compaction Checkpoint Output Target",
-      "help": "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Easy preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
+      "help": "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Player One preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
       "hasChildren": false
     },
     {
@@ -1035,7 +1035,7 @@
         "advanced"
       ],
       "label": "OpenAI Server Compaction",
-      "help": "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Easy-owned warning, scheduling and persistence semantics.",
+      "help": "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Player One-owned warning, scheduling and persistence semantics.",
       "hasChildren": false
     },
     {
@@ -1148,7 +1148,7 @@
         "advanced"
       ],
       "label": "Compaction History Instructions",
-      "help": "Optional operator-owned content template for searchable compaction history summaries (maximum 4,000 characters). It controls which substantive facts are listed; Easy still enforces the history tag, one-item-per-line format and exact entry-id citation grammar.",
+      "help": "Optional operator-owned content template for searchable compaction history summaries (maximum 4,000 characters). It controls which substantive facts are listed; Player One still enforces the history tag, one-item-per-line format and exact entry-id citation grammar.",
       "hasChildren": false
     },
     {
@@ -1164,7 +1164,7 @@
         "security"
       ],
       "label": "Compaction History Output Target",
-      "help": "Soft output target for the searchable compaction history summary (default: 15000 tokens). Easy preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
+      "help": "Soft output target for the searchable compaction history summary (default: 15000 tokens). Player One preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
       "hasChildren": false
     },
     {
@@ -1223,7 +1223,7 @@
         "security"
       ],
       "label": "Compaction Trigger Tokens",
-      "help": "Optional projected-input token threshold for Easy-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Easy raises values that would compact too little history and clamps values beyond the physical window.",
+      "help": "Optional projected-input token threshold for Player One-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Player One raises values that would compact too little history and clamps values beyond the physical window.",
       "hasChildren": false
     },
     {
@@ -1461,7 +1461,7 @@
         "advanced"
       ],
       "label": "Embedded Pi",
-      "help": "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Easy sessions.",
+      "help": "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Player One sessions.",
       "hasChildren": true
     },
     {
@@ -2644,7 +2644,7 @@
         "storage"
       ],
       "label": "Memory Search Index Path",
-      "help": "Sets where the SQLite memory index is stored on disk for each agent. Keep the default `~/.openclaw/memory/{agentId}.sqlite` unless you need custom storage placement or backup policy alignment.",
+      "help": "Sets where the SQLite memory index is stored on disk for each agent. Keep the default `~/.1p/memory/{agentId}.sqlite` unless you need custom storage placement or backup policy alignment.",
       "hasChildren": false
     },
     {
@@ -3230,7 +3230,7 @@
         "storage"
       ],
       "label": "Sandbox Browser Network",
-      "help": "Docker network for sandbox browser containers (default: openclaw-sandbox-browser). Avoid bridge if you need stricter isolation.",
+      "help": "Docker network for sandbox browser containers (default: player-one-sandbox-browser). Avoid bridge if you need stricter isolation.",
       "hasChildren": false
     },
     {
@@ -5667,7 +5667,7 @@
         "advanced"
       ],
       "label": "Agent Runtime",
-      "help": "Optional runtime descriptor for this agent. Use embedded for default Easy execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
+      "help": "Optional runtime descriptor for this agent. Use embedded for default Player One execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
       "hasChildren": true
     },
     {
@@ -5695,7 +5695,7 @@
         "advanced"
       ],
       "label": "Agent ACP Harness Agent",
-      "help": "Optional ACP harness agent id to use for this Easy agent (for example codex, claude).",
+      "help": "Optional ACP harness agent id to use for this Player One agent (for example codex, claude).",
       "hasChildren": false
     },
     {
@@ -5755,7 +5755,7 @@
         "advanced"
       ],
       "label": "Agent Runtime Type",
-      "help": "Runtime type for this agent: \"embedded\" (default Easy runtime), \"acp\" (ACP harness defaults) or \"a2a\" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).",
+      "help": "Runtime type for this agent: \"embedded\" (default Player One runtime), \"acp\" (ACP harness defaults) or \"a2a\" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).",
       "hasChildren": false
     },
     {
@@ -9226,7 +9226,7 @@
         "channels",
         "network"
       ],
-      "label": "@openclaw/dev-fake-channel",
+      "label": "@player-one/dev-fake-channel",
       "help": "Development-only fake operator channel: the platform's sends land in an in-memory outbox and gateway methods speak as the operator. Loads only where the dev-fake gate is open.",
       "hasChildren": false
     },
@@ -12998,7 +12998,7 @@
         "performance"
       ],
       "label": "Discord EventQueue Listener Timeout (ms)",
-      "help": "Canonical Discord listener timeout control in ms for gateway normalization/enqueue handlers. Default is 120000 in Easy; set per account via channels.discord.accounts.<id>.eventQueue.listenerTimeout.",
+      "help": "Canonical Discord listener timeout control in ms for gateway normalization/enqueue handlers. Default is 120000 in Player One; set per account via channels.discord.accounts.<id>.eventQueue.listenerTimeout.",
       "hasChildren": false
     },
     {
@@ -15282,7 +15282,7 @@
         "network"
       ],
       "label": "Email",
-      "help": "Receive and send email as a first-class Easy channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounce surfacing to operator inbox.",
+      "help": "Receive and send email as a first-class Player One channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounce surfacing to operator inbox.",
       "hasChildren": true
     },
     {
@@ -24110,8 +24110,8 @@
         "channels",
         "network"
       ],
-      "label": "@openclaw/mcp",
-      "help": "The coding-harness channel: an Easy agent's message to a harness connected over MCP, which the harness reads from its inbox.",
+      "label": "@player-one/mcp",
+      "help": "The coding-harness channel: a Player One agent's message to a harness connected over MCP, which the harness reads from its inbox.",
       "hasChildren": false
     },
     {
@@ -31207,7 +31207,7 @@
         "network"
       ],
       "label": "Synology Chat",
-      "help": "Connect your Synology NAS Chat to Easy with full agent capabilities.",
+      "help": "Connect your Synology NAS Chat to Player One with full agent capabilities.",
       "hasChildren": true
     },
     {
@@ -39234,7 +39234,7 @@
         "advanced"
       ],
       "label": "Allow /mcp",
-      "help": "Allow /mcp chat command to manage Easy MCP server config under mcp.servers (default: false).",
+      "help": "Allow /mcp chat command to manage Player One MCP server config under mcp.servers (default: false).",
       "hasChildren": false
     },
     {
@@ -39837,7 +39837,7 @@
         "storage"
       ],
       "label": "Cache Trace File Path",
-      "help": "JSONL output path for cache trace logs (default: $EASY_STATE_DIR/logs/cache-trace.jsonl).",
+      "help": "JSONL output path for cache trace logs (default: $PLAYER_ONE_STATE_DIR/logs/cache-trace.jsonl).",
       "hasChildren": false
     },
     {
@@ -40189,7 +40189,7 @@
         "network"
       ],
       "label": "Wide-area Discovery Domain",
-      "help": "Optional unicast DNS-SD domain for wide-area discovery, such as openclaw.internal. Use this when you intentionally publish gateway discovery beyond local mDNS scopes.",
+      "help": "Optional unicast DNS-SD domain for wide-area discovery, such as player-one.internal. Use this when you intentionally publish gateway discovery beyond local mDNS scopes.",
       "hasChildren": false
     },
     {
@@ -40283,7 +40283,7 @@
         "advanced"
       ],
       "label": "Environment Variable Overrides",
-      "help": "Explicit key/value environment variable overrides merged into runtime process environment for Easy. Use this for deterministic env configuration instead of relying only on shell profile side effects.",
+      "help": "Explicit key/value environment variable overrides merged into runtime process environment for Player One. Use this for deterministic env configuration instead of relying only on shell profile side effects.",
       "hasChildren": true
     },
     {
@@ -40714,7 +40714,7 @@
         "storage"
       ],
       "label": "Control UI Base Path",
-      "help": "Optional URL prefix where the Control UI is served (e.g. /openclaw).",
+      "help": "Optional URL prefix where the Control UI is served (e.g. /player-one).",
       "hasChildren": false
     },
     {
@@ -41361,7 +41361,7 @@
         "network"
       ],
       "label": "Gateway Node Allowlist (Extra Commands)",
-      "help": "Extra node.invoke commands to allow beyond the gateway defaults (array of command strings). Enabling dangerous commands here is a security-sensitive override and is flagged by `openclaw security audit`.",
+      "help": "Extra node.invoke commands to allow beyond the gateway defaults (array of command strings). Enabling dangerous commands here is a security-sensitive override and is flagged by `1p security audit`.",
       "hasChildren": true
     },
     {
@@ -41997,7 +41997,7 @@
         "advanced"
       ],
       "label": "Hooks",
-      "help": "Inbound webhook automation surface for mapping external events into wake or agent actions in Easy. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
+      "help": "Inbound webhook automation surface for mapping external events into wake or agent actions in Player One. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
       "hasChildren": true
     },
     {
@@ -43351,7 +43351,7 @@
         "advanced"
       ],
       "label": "MCP",
-      "help": "Global MCP server definitions managed by Easy. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
+      "help": "Global MCP server definitions managed by Player One. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
       "hasChildren": true
     },
     {
@@ -43365,7 +43365,7 @@
         "advanced"
       ],
       "label": "MCP Servers",
-      "help": "Named MCP server definitions. Easy stores them in its own config and runtime adapters decide which transports are supported at execution time.",
+      "help": "Named MCP server definitions. Player One stores them in its own config and runtime adapters decide which transports are supported at execution time.",
       "hasChildren": true
     },
     {
@@ -43538,7 +43538,7 @@
         "storage"
       ],
       "label": "Memory Backend",
-      "help": "Selects the global memory engine: \"builtin\" uses Easy memory internals, while \"qmd\" uses the QMD sidecar pipeline. Keep \"builtin\" unless you intentionally operate QMD.",
+      "help": "Selects the global memory engine: \"builtin\" uses Player One memory internals, while \"qmd\" uses the QMD sidecar pipeline. Keep \"builtin\" unless you intentionally operate QMD.",
       "hasChildren": false
     },
     {
@@ -45399,7 +45399,7 @@
         "advanced"
       ],
       "label": "Metadata",
-      "help": "Metadata fields automatically maintained by Easy to record write/version history for this config file. Keep these values system-managed and avoid manual edits unless debugging migration history.",
+      "help": "Metadata fields automatically maintained by Player One to record write/version history for this config file. Keep these values system-managed and avoid manual edits unless debugging migration history.",
       "hasChildren": true
     },
     {
@@ -45427,7 +45427,7 @@
         "media"
       ],
       "label": "Config Last Touched Version",
-      "help": "Auto-set when Easy writes the config.",
+      "help": "Auto-set when Player One writes the config.",
       "hasChildren": false
     },
     {
@@ -45795,7 +45795,7 @@
         "models"
       ],
       "label": "Model Provider Inject num_ctx (OpenAI Compat)",
-      "help": "Controls whether Easy injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
+      "help": "Controls whether Player One injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
       "hasChildren": false
     },
     {
@@ -46253,7 +46253,7 @@
         "models"
       ],
       "label": "Thinking Replay by Provider",
-      "help": "Per provider id, whether to send the model's thinking blocks back on later calls instead of stripping them. Applies only to the models that provider would otherwise strip; absent or false keeps the built-in default, which strips. What happens to a block whose earlier conversation changed is set separately, on every request to a model that binds its thinking: it is dropped (\"drop_block\"), or refused when EASY_THINKING_BINDING_MISMATCH=error, for tests.",
+      "help": "Per provider id, whether to send the model's thinking blocks back on later calls instead of stripping them. Applies only to the models that provider would otherwise strip; absent or false keeps the built-in default, which strips. What happens to a block whose earlier conversation changed is set separately, on every request to a model that binds its thinking: it is dropped (\"drop_block\"), or refused when PLAYER_ONE_THINKING_BINDING_MISMATCH=error, for tests.",
       "hasChildren": true
     },
     {
@@ -46307,7 +46307,7 @@
         "storage"
       ],
       "label": "Node Browser Proxy Allowed Profiles",
-      "help": "Optional allowlist of browser profile names exposed through node proxy routing. Leave empty to preserve the default full profile surface, including profile create/delete routes. When set, Easy enforces least-privilege profile access and blocks persistent profile create/delete through the proxy.",
+      "help": "Optional allowlist of browser profile names exposed through node proxy routing. Leave empty to preserve the default full profile surface, including profile create/delete routes. When set, Player One enforces least-privilege profile access and blocks persistent profile create/delete through the proxy.",
       "hasChildren": true
     },
     {
@@ -46724,7 +46724,7 @@
         "advanced"
       ],
       "label": "Queue Owner TTL Seconds",
-      "help": "Idle queue-owner TTL for acpx prompt turns. Keep this short in Easy to avoid delayed completion after each turn.",
+      "help": "Idle queue-owner TTL for acpx prompt turns. Keep this short in Player One to avoid delayed completion after each turn.",
       "hasChildren": false
     },
     {
@@ -46767,7 +46767,7 @@
         "advanced"
       ],
       "label": "Vault Bindings",
-      "help": "Approved easy-vault binding IDs keyed by ACP harness, for example gemini. Values are references, never credentials.",
+      "help": "Approved player-one-vault binding IDs keyed by ACP harness, for example gemini. Values are references, never credentials.",
       "hasChildren": true
     },
     {
@@ -46883,8 +46883,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/amazon-bedrock-provider",
-      "help": "Easy Amazon Bedrock provider plugin (plugin: amazon-bedrock)",
+      "label": "@player-one/amazon-bedrock-provider",
+      "help": "Player One Amazon Bedrock provider plugin (plugin: amazon-bedrock)",
       "hasChildren": true
     },
     {
@@ -46897,7 +46897,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/amazon-bedrock-provider Config",
+      "label": "@player-one/amazon-bedrock-provider Config",
       "help": "Plugin-defined config payload for amazon-bedrock.",
       "hasChildren": false
     },
@@ -46911,7 +46911,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/amazon-bedrock-provider",
+      "label": "Enable @player-one/amazon-bedrock-provider",
       "hasChildren": false
     },
     {
@@ -47004,8 +47004,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/anthropic-provider",
-      "help": "Easy Anthropic provider plugin (plugin: anthropic)",
+      "label": "@player-one/anthropic-provider",
+      "help": "Player One Anthropic provider plugin (plugin: anthropic)",
       "hasChildren": true
     },
     {
@@ -47018,7 +47018,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/anthropic-provider Config",
+      "label": "@player-one/anthropic-provider Config",
       "help": "Plugin-defined config payload for anthropic.",
       "hasChildren": false
     },
@@ -47032,7 +47032,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/anthropic-provider",
+      "label": "Enable @player-one/anthropic-provider",
       "hasChildren": false
     },
     {
@@ -47125,8 +47125,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/brave-plugin",
-      "help": "Easy Brave plugin (plugin: brave)",
+      "label": "@player-one/brave-plugin",
+      "help": "Player One Brave plugin (plugin: brave)",
       "hasChildren": true
     },
     {
@@ -47139,7 +47139,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/brave-plugin Config",
+      "label": "@player-one/brave-plugin Config",
       "help": "Plugin-defined config payload for brave.",
       "hasChildren": true
     },
@@ -47199,7 +47199,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/brave-plugin",
+      "label": "Enable @player-one/brave-plugin",
       "hasChildren": false
     },
     {
@@ -47292,8 +47292,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/byteplus-provider",
-      "help": "Easy BytePlus provider plugin (plugin: byteplus)",
+      "label": "@player-one/byteplus-provider",
+      "help": "Player One BytePlus provider plugin (plugin: byteplus)",
       "hasChildren": true
     },
     {
@@ -47306,7 +47306,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/byteplus-provider Config",
+      "label": "@player-one/byteplus-provider Config",
       "help": "Plugin-defined config payload for byteplus.",
       "hasChildren": false
     },
@@ -47320,7 +47320,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/byteplus-provider",
+      "label": "Enable @player-one/byteplus-provider",
       "hasChildren": false
     },
     {
@@ -47413,8 +47413,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/chutes-provider",
-      "help": "Easy Chutes.ai provider plugin (plugin: chutes)",
+      "label": "@player-one/chutes-provider",
+      "help": "Player One Chutes.ai provider plugin (plugin: chutes)",
       "hasChildren": true
     },
     {
@@ -47427,7 +47427,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/chutes-provider Config",
+      "label": "@player-one/chutes-provider Config",
       "help": "Plugin-defined config payload for chutes.",
       "hasChildren": false
     },
@@ -47441,7 +47441,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/chutes-provider",
+      "label": "Enable @player-one/chutes-provider",
       "hasChildren": false
     },
     {
@@ -47534,8 +47534,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/cloudflare-ai-gateway-provider",
-      "help": "Easy Cloudflare AI Gateway provider plugin (plugin: cloudflare-ai-gateway)",
+      "label": "@player-one/cloudflare-ai-gateway-provider",
+      "help": "Player One Cloudflare AI Gateway provider plugin (plugin: cloudflare-ai-gateway)",
       "hasChildren": true
     },
     {
@@ -47548,7 +47548,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/cloudflare-ai-gateway-provider Config",
+      "label": "@player-one/cloudflare-ai-gateway-provider Config",
       "help": "Plugin-defined config payload for cloudflare-ai-gateway.",
       "hasChildren": false
     },
@@ -47562,7 +47562,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/cloudflare-ai-gateway-provider",
+      "label": "Enable @player-one/cloudflare-ai-gateway-provider",
       "hasChildren": false
     },
     {
@@ -47655,8 +47655,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/copilot-proxy",
-      "help": "Easy Copilot Proxy provider plugin (plugin: copilot-proxy)",
+      "label": "@player-one/copilot-proxy",
+      "help": "Player One Copilot Proxy provider plugin (plugin: copilot-proxy)",
       "hasChildren": true
     },
     {
@@ -47669,7 +47669,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/copilot-proxy Config",
+      "label": "@player-one/copilot-proxy Config",
       "help": "Plugin-defined config payload for copilot-proxy.",
       "hasChildren": false
     },
@@ -47683,7 +47683,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/copilot-proxy",
+      "label": "Enable @player-one/copilot-proxy",
       "hasChildren": false
     },
     {
@@ -47776,8 +47776,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/deepgram-provider",
-      "help": "Easy Deepgram media-understanding provider (plugin: deepgram)",
+      "label": "@player-one/deepgram-provider",
+      "help": "Player One Deepgram media-understanding provider (plugin: deepgram)",
       "hasChildren": true
     },
     {
@@ -47790,7 +47790,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/deepgram-provider Config",
+      "label": "@player-one/deepgram-provider Config",
       "help": "Plugin-defined config payload for deepgram.",
       "hasChildren": false
     },
@@ -47804,7 +47804,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/deepgram-provider",
+      "label": "Enable @player-one/deepgram-provider",
       "hasChildren": false
     },
     {
@@ -47897,8 +47897,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/deepseek-provider",
-      "help": "Easy DeepSeek provider plugin (plugin: deepseek)",
+      "label": "@player-one/deepseek-provider",
+      "help": "Player One DeepSeek provider plugin (plugin: deepseek)",
       "hasChildren": true
     },
     {
@@ -47911,7 +47911,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/deepseek-provider Config",
+      "label": "@player-one/deepseek-provider Config",
       "help": "Plugin-defined config payload for deepseek.",
       "hasChildren": false
     },
@@ -47925,7 +47925,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/deepseek-provider",
+      "label": "Enable @player-one/deepseek-provider",
       "hasChildren": false
     },
     {
@@ -48018,7 +48018,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/dev-fake-channel",
+      "label": "@player-one/dev-fake-channel",
       "help": "Development-only fake operator channel: the platform's sends land in an in-memory outbox and gateway methods speak as the operator. Loads only where the dev-fake gate is open. (plugin: dev-fake-channel)",
       "hasChildren": true
     },
@@ -48032,7 +48032,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/dev-fake-channel Config",
+      "label": "@player-one/dev-fake-channel Config",
       "help": "Plugin-defined config payload for dev-fake-channel.",
       "hasChildren": false
     },
@@ -48046,7 +48046,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/dev-fake-channel",
+      "label": "Enable @player-one/dev-fake-channel",
       "hasChildren": false
     },
     {
@@ -48274,8 +48274,8 @@
       "tags": [
         "observability"
       ],
-      "label": "@openclaw/diagnostics-otel",
-      "help": "Easy diagnostics OpenTelemetry exporter (plugin: diagnostics-otel)",
+      "label": "@player-one/diagnostics-otel",
+      "help": "Player One diagnostics OpenTelemetry exporter (plugin: diagnostics-otel)",
       "hasChildren": true
     },
     {
@@ -48288,7 +48288,7 @@
       "tags": [
         "observability"
       ],
-      "label": "@openclaw/diagnostics-otel Config",
+      "label": "@player-one/diagnostics-otel Config",
       "help": "Plugin-defined config payload for diagnostics-otel.",
       "hasChildren": false
     },
@@ -48302,7 +48302,7 @@
       "tags": [
         "observability"
       ],
-      "label": "Enable @openclaw/diagnostics-otel",
+      "label": "Enable @player-one/diagnostics-otel",
       "hasChildren": false
     },
     {
@@ -48853,8 +48853,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/discord",
-      "help": "Easy Discord channel plugin (plugin: discord)",
+      "label": "@player-one/discord",
+      "help": "Player One Discord channel plugin (plugin: discord)",
       "hasChildren": true
     },
     {
@@ -48867,7 +48867,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/discord Config",
+      "label": "@player-one/discord Config",
       "help": "Plugin-defined config payload for discord.",
       "hasChildren": false
     },
@@ -48881,7 +48881,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/discord",
+      "label": "Enable @player-one/discord",
       "hasChildren": false
     },
     {
@@ -48974,8 +48974,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/duckduckgo-plugin",
-      "help": "Easy DuckDuckGo plugin (plugin: duckduckgo)",
+      "label": "@player-one/duckduckgo-plugin",
+      "help": "Player One DuckDuckGo plugin (plugin: duckduckgo)",
       "hasChildren": true
     },
     {
@@ -48988,7 +48988,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/duckduckgo-plugin Config",
+      "label": "@player-one/duckduckgo-plugin Config",
       "help": "Plugin-defined config payload for duckduckgo.",
       "hasChildren": true
     },
@@ -49045,7 +49045,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/duckduckgo-plugin",
+      "label": "Enable @player-one/duckduckgo-plugin",
       "hasChildren": false
     },
     {
@@ -49129,7 +49129,7 @@
       "hasChildren": false
     },
     {
-      "path": "plugins.entries.easy-models",
+      "path": "plugins.entries.player-one-models",
       "kind": "plugin",
       "type": "object",
       "required": false,
@@ -49138,12 +49138,12 @@
       "tags": [
         "advanced"
       ],
-      "label": "Easy Models (curated)",
-      "help": "Plugin-owned curated model catalogues for Anthropic, OpenAI, OpenAI Codex, xAI, and Z.AI. Adding a new model is a plugin-only edit. (plugin: easy-models)",
+      "label": "Player One Models (curated)",
+      "help": "Plugin-owned curated model catalogues for Anthropic, OpenAI, OpenAI Codex, xAI, and Z.AI. Adding a new model is a plugin-only edit. (plugin: player-one-models)",
       "hasChildren": true
     },
     {
-      "path": "plugins.entries.easy-models.config",
+      "path": "plugins.entries.player-one-models.config",
       "kind": "plugin",
       "type": "object",
       "required": false,
@@ -49152,12 +49152,12 @@
       "tags": [
         "advanced"
       ],
-      "label": "Easy Models (curated) Config",
-      "help": "Plugin-defined config payload for easy-models.",
+      "label": "Player One Models (curated) Config",
+      "help": "Plugin-defined config payload for player-one-models.",
       "hasChildren": false
     },
     {
-      "path": "plugins.entries.easy-models.enabled",
+      "path": "plugins.entries.player-one-models.enabled",
       "kind": "plugin",
       "type": "boolean",
       "required": false,
@@ -49166,11 +49166,11 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable Easy Models (curated)",
+      "label": "Enable Player One Models (curated)",
       "hasChildren": false
     },
     {
-      "path": "plugins.entries.easy-models.hooks",
+      "path": "plugins.entries.player-one-models.hooks",
       "kind": "plugin",
       "type": "object",
       "required": false,
@@ -49184,7 +49184,7 @@
       "hasChildren": true
     },
     {
-      "path": "plugins.entries.easy-models.hooks.allowPromptInjection",
+      "path": "plugins.entries.player-one-models.hooks.allowPromptInjection",
       "kind": "plugin",
       "type": "boolean",
       "required": false,
@@ -49198,7 +49198,7 @@
       "hasChildren": false
     },
     {
-      "path": "plugins.entries.easy-models.subagent",
+      "path": "plugins.entries.player-one-models.subagent",
       "kind": "plugin",
       "type": "object",
       "required": false,
@@ -49212,7 +49212,7 @@
       "hasChildren": true
     },
     {
-      "path": "plugins.entries.easy-models.subagent.allowedModels",
+      "path": "plugins.entries.player-one-models.subagent.allowedModels",
       "kind": "plugin",
       "type": "array",
       "required": false,
@@ -49226,7 +49226,7 @@
       "hasChildren": true
     },
     {
-      "path": "plugins.entries.easy-models.subagent.allowedModels.*",
+      "path": "plugins.entries.player-one-models.subagent.allowedModels.*",
       "kind": "plugin",
       "type": "string",
       "required": false,
@@ -49236,7 +49236,7 @@
       "hasChildren": false
     },
     {
-      "path": "plugins.entries.easy-models.subagent.allowModelOverride",
+      "path": "plugins.entries.player-one-models.subagent.allowModelOverride",
       "kind": "plugin",
       "type": "boolean",
       "required": false,
@@ -49259,8 +49259,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/elevenlabs-speech",
-      "help": "Easy ElevenLabs speech plugin (plugin: elevenlabs)",
+      "label": "@player-one/elevenlabs-speech",
+      "help": "Player One ElevenLabs speech plugin (plugin: elevenlabs)",
       "hasChildren": true
     },
     {
@@ -49273,7 +49273,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/elevenlabs-speech Config",
+      "label": "@player-one/elevenlabs-speech Config",
       "help": "Plugin-defined config payload for elevenlabs.",
       "hasChildren": false
     },
@@ -49287,7 +49287,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/elevenlabs-speech",
+      "label": "Enable @player-one/elevenlabs-speech",
       "hasChildren": false
     },
     {
@@ -49380,8 +49380,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/email",
-      "help": "Email channel plugin for the Easy gateway (IMAP inbound, SMTP outbound). (plugin: email)",
+      "label": "@player-one/email",
+      "help": "Email channel plugin for the Player One gateway (IMAP inbound, SMTP outbound). (plugin: email)",
       "hasChildren": true
     },
     {
@@ -49394,7 +49394,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/email Config",
+      "label": "@player-one/email Config",
       "help": "Plugin-defined config payload for email.",
       "hasChildren": false
     },
@@ -49408,7 +49408,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/email",
+      "label": "Enable @player-one/email",
       "hasChildren": false
     },
     {
@@ -49501,8 +49501,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/exa-plugin",
-      "help": "Easy Exa plugin (plugin: exa)",
+      "label": "@player-one/exa-plugin",
+      "help": "Player One Exa plugin (plugin: exa)",
       "hasChildren": true
     },
     {
@@ -49515,7 +49515,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/exa-plugin Config",
+      "label": "@player-one/exa-plugin Config",
       "help": "Plugin-defined config payload for exa.",
       "hasChildren": true
     },
@@ -49557,7 +49557,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/exa-plugin",
+      "label": "Enable @player-one/exa-plugin",
       "hasChildren": false
     },
     {
@@ -49650,8 +49650,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/fal-provider",
-      "help": "Easy fal provider plugin (plugin: fal)",
+      "label": "@player-one/fal-provider",
+      "help": "Player One fal provider plugin (plugin: fal)",
       "hasChildren": true
     },
     {
@@ -49664,7 +49664,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/fal-provider Config",
+      "label": "@player-one/fal-provider Config",
       "help": "Plugin-defined config payload for fal.",
       "hasChildren": false
     },
@@ -49678,7 +49678,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/fal-provider",
+      "label": "Enable @player-one/fal-provider",
       "hasChildren": false
     },
     {
@@ -49771,8 +49771,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/feishu",
-      "help": "Easy Feishu/Lark channel plugin (community maintained by @m1heng) (plugin: feishu)",
+      "label": "@player-one/feishu",
+      "help": "Player One Feishu/Lark channel plugin (community maintained by @m1heng) (plugin: feishu)",
       "hasChildren": true
     },
     {
@@ -49785,7 +49785,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/feishu Config",
+      "label": "@player-one/feishu Config",
       "help": "Plugin-defined config payload for feishu.",
       "hasChildren": false
     },
@@ -49799,7 +49799,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/feishu",
+      "label": "Enable @player-one/feishu",
       "hasChildren": false
     },
     {
@@ -49892,8 +49892,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/firecrawl-plugin",
-      "help": "Easy Firecrawl plugin (plugin: firecrawl)",
+      "label": "@player-one/firecrawl-plugin",
+      "help": "Player One Firecrawl plugin (plugin: firecrawl)",
       "hasChildren": true
     },
     {
@@ -49906,7 +49906,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/firecrawl-plugin Config",
+      "label": "@player-one/firecrawl-plugin Config",
       "help": "Plugin-defined config payload for firecrawl.",
       "hasChildren": true
     },
@@ -49962,7 +49962,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/firecrawl-plugin",
+      "label": "Enable @player-one/firecrawl-plugin",
       "hasChildren": false
     },
     {
@@ -50055,8 +50055,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/github-copilot-provider",
-      "help": "Easy GitHub Copilot provider plugin (plugin: github-copilot)",
+      "label": "@player-one/github-copilot-provider",
+      "help": "Player One GitHub Copilot provider plugin (plugin: github-copilot)",
       "hasChildren": true
     },
     {
@@ -50069,7 +50069,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/github-copilot-provider Config",
+      "label": "@player-one/github-copilot-provider Config",
       "help": "Plugin-defined config payload for github-copilot.",
       "hasChildren": false
     },
@@ -50083,7 +50083,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/github-copilot-provider",
+      "label": "Enable @player-one/github-copilot-provider",
       "hasChildren": false
     },
     {
@@ -50176,8 +50176,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/google-plugin",
-      "help": "Easy Google plugin (plugin: google)",
+      "label": "@player-one/google-plugin",
+      "help": "Player One Google plugin (plugin: google)",
       "hasChildren": true
     },
     {
@@ -50190,7 +50190,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/google-plugin Config",
+      "label": "@player-one/google-plugin Config",
       "help": "Plugin-defined config payload for google.",
       "hasChildren": true
     },
@@ -50246,7 +50246,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/google-plugin",
+      "label": "Enable @player-one/google-plugin",
       "hasChildren": false
     },
     {
@@ -50339,8 +50339,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/googlechat",
-      "help": "Easy Google Chat channel plugin (plugin: googlechat)",
+      "label": "@player-one/googlechat",
+      "help": "Player One Google Chat channel plugin (plugin: googlechat)",
       "hasChildren": true
     },
     {
@@ -50353,7 +50353,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/googlechat Config",
+      "label": "@player-one/googlechat Config",
       "help": "Plugin-defined config payload for googlechat.",
       "hasChildren": false
     },
@@ -50367,7 +50367,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/googlechat",
+      "label": "Enable @player-one/googlechat",
       "hasChildren": false
     },
     {
@@ -50460,8 +50460,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/groq-provider",
-      "help": "Easy Groq media-understanding provider (plugin: groq)",
+      "label": "@player-one/groq-provider",
+      "help": "Player One Groq media-understanding provider (plugin: groq)",
       "hasChildren": true
     },
     {
@@ -50474,7 +50474,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/groq-provider Config",
+      "label": "@player-one/groq-provider Config",
       "help": "Plugin-defined config payload for groq.",
       "hasChildren": false
     },
@@ -50488,7 +50488,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/groq-provider",
+      "label": "Enable @player-one/groq-provider",
       "hasChildren": false
     },
     {
@@ -50581,8 +50581,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/huggingface-provider",
-      "help": "Easy Hugging Face provider plugin (plugin: huggingface)",
+      "label": "@player-one/huggingface-provider",
+      "help": "Player One Hugging Face provider plugin (plugin: huggingface)",
       "hasChildren": true
     },
     {
@@ -50595,7 +50595,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/huggingface-provider Config",
+      "label": "@player-one/huggingface-provider Config",
       "help": "Plugin-defined config payload for huggingface.",
       "hasChildren": false
     },
@@ -50609,7 +50609,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/huggingface-provider",
+      "label": "Enable @player-one/huggingface-provider",
       "hasChildren": false
     },
     {
@@ -50702,8 +50702,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/irc",
-      "help": "Easy IRC channel plugin (plugin: irc)",
+      "label": "@player-one/irc",
+      "help": "Player One IRC channel plugin (plugin: irc)",
       "hasChildren": true
     },
     {
@@ -50716,7 +50716,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/irc Config",
+      "label": "@player-one/irc Config",
       "help": "Plugin-defined config payload for irc.",
       "hasChildren": false
     },
@@ -50730,7 +50730,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/irc",
+      "label": "Enable @player-one/irc",
       "hasChildren": false
     },
     {
@@ -50823,8 +50823,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/kilocode-provider",
-      "help": "Easy Kilo Gateway provider plugin (plugin: kilocode)",
+      "label": "@player-one/kilocode-provider",
+      "help": "Player One Kilo Gateway provider plugin (plugin: kilocode)",
       "hasChildren": true
     },
     {
@@ -50837,7 +50837,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/kilocode-provider Config",
+      "label": "@player-one/kilocode-provider Config",
       "help": "Plugin-defined config payload for kilocode.",
       "hasChildren": false
     },
@@ -50851,7 +50851,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/kilocode-provider",
+      "label": "Enable @player-one/kilocode-provider",
       "hasChildren": false
     },
     {
@@ -50944,8 +50944,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/kimi-provider",
-      "help": "Easy Kimi provider plugin (plugin: kimi)",
+      "label": "@player-one/kimi-provider",
+      "help": "Player One Kimi provider plugin (plugin: kimi)",
       "hasChildren": true
     },
     {
@@ -50958,7 +50958,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/kimi-provider Config",
+      "label": "@player-one/kimi-provider Config",
       "help": "Plugin-defined config payload for kimi.",
       "hasChildren": false
     },
@@ -50972,7 +50972,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/kimi-provider",
+      "label": "Enable @player-one/kimi-provider",
       "hasChildren": false
     },
     {
@@ -51065,8 +51065,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/line",
-      "help": "Easy LINE channel plugin (plugin: line)",
+      "label": "@player-one/line",
+      "help": "Player One LINE channel plugin (plugin: line)",
       "hasChildren": true
     },
     {
@@ -51079,7 +51079,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/line Config",
+      "label": "@player-one/line Config",
       "help": "Plugin-defined config payload for line.",
       "hasChildren": false
     },
@@ -51093,7 +51093,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/line",
+      "label": "Enable @player-one/line",
       "hasChildren": false
     },
     {
@@ -51498,8 +51498,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/matrix",
-      "help": "Easy Matrix channel plugin (plugin: matrix)",
+      "label": "@player-one/matrix",
+      "help": "Player One Matrix channel plugin (plugin: matrix)",
       "hasChildren": true
     },
     {
@@ -51512,7 +51512,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/matrix Config",
+      "label": "@player-one/matrix Config",
       "help": "Plugin-defined config payload for matrix.",
       "hasChildren": false
     },
@@ -51526,7 +51526,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/matrix",
+      "label": "Enable @player-one/matrix",
       "hasChildren": false
     },
     {
@@ -51619,8 +51619,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/mattermost",
-      "help": "Easy Mattermost channel plugin (plugin: mattermost)",
+      "label": "@player-one/mattermost",
+      "help": "Player One Mattermost channel plugin (plugin: mattermost)",
       "hasChildren": true
     },
     {
@@ -51633,7 +51633,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/mattermost Config",
+      "label": "@player-one/mattermost Config",
       "help": "Plugin-defined config payload for mattermost.",
       "hasChildren": false
     },
@@ -51647,7 +51647,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/mattermost",
+      "label": "Enable @player-one/mattermost",
       "hasChildren": false
     },
     {
@@ -51740,8 +51740,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/mcp",
-      "help": "The coding-harness channel: an Easy agent's message to a harness connected over MCP, which the harness reads from its inbox. (plugin: mcp)",
+      "label": "@player-one/mcp",
+      "help": "The coding-harness channel: a Player One agent's message to a harness connected over MCP, which the harness reads from its inbox. (plugin: mcp)",
       "hasChildren": true
     },
     {
@@ -51754,7 +51754,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/mcp Config",
+      "label": "@player-one/mcp Config",
       "help": "Plugin-defined config payload for mcp.",
       "hasChildren": false
     },
@@ -51768,7 +51768,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/mcp",
+      "label": "Enable @player-one/mcp",
       "hasChildren": false
     },
     {
@@ -51861,8 +51861,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/memory-core",
-      "help": "Easy core memory search plugin (plugin: memory-core)",
+      "label": "@player-one/memory-core",
+      "help": "Player One core memory search plugin (plugin: memory-core)",
       "hasChildren": true
     },
     {
@@ -51875,7 +51875,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/memory-core Config",
+      "label": "@player-one/memory-core Config",
       "help": "Plugin-defined config payload for memory-core.",
       "hasChildren": false
     },
@@ -51889,7 +51889,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/memory-core",
+      "label": "Enable @player-one/memory-core",
       "hasChildren": false
     },
     {
@@ -51982,8 +51982,8 @@
       "tags": [
         "storage"
       ],
-      "label": "@openclaw/memory-lancedb",
-      "help": "Easy LanceDB-backed long-term memory plugin with auto-recall/capture (plugin: memory-lancedb)",
+      "label": "@player-one/memory-lancedb",
+      "help": "Player One LanceDB-backed long-term memory plugin with auto-recall/capture (plugin: memory-lancedb)",
       "hasChildren": true
     },
     {
@@ -51996,7 +51996,7 @@
       "tags": [
         "storage"
       ],
-      "label": "@openclaw/memory-lancedb Config",
+      "label": "@player-one/memory-lancedb Config",
       "help": "Plugin-defined config payload for memory-lancedb.",
       "hasChildren": true
     },
@@ -52139,7 +52139,7 @@
       "tags": [
         "storage"
       ],
-      "label": "Enable @openclaw/memory-lancedb",
+      "label": "Enable @player-one/memory-lancedb",
       "hasChildren": false
     },
     {
@@ -52232,8 +52232,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/microsoft-speech",
-      "help": "Easy Microsoft speech plugin (plugin: microsoft)",
+      "label": "@player-one/microsoft-speech",
+      "help": "Player One Microsoft speech plugin (plugin: microsoft)",
       "hasChildren": true
     },
     {
@@ -52246,7 +52246,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/microsoft-speech Config",
+      "label": "@player-one/microsoft-speech Config",
       "help": "Plugin-defined config payload for microsoft.",
       "hasChildren": false
     },
@@ -52260,7 +52260,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/microsoft-speech",
+      "label": "Enable @player-one/microsoft-speech",
       "hasChildren": false
     },
     {
@@ -52353,8 +52353,8 @@
       "tags": [
         "performance"
       ],
-      "label": "@openclaw/minimax-provider",
-      "help": "Easy MiniMax provider and OAuth plugin (plugin: minimax)",
+      "label": "@player-one/minimax-provider",
+      "help": "Player One MiniMax provider and OAuth plugin (plugin: minimax)",
       "hasChildren": true
     },
     {
@@ -52367,7 +52367,7 @@
       "tags": [
         "performance"
       ],
-      "label": "@openclaw/minimax-provider Config",
+      "label": "@player-one/minimax-provider Config",
       "help": "Plugin-defined config payload for minimax.",
       "hasChildren": false
     },
@@ -52381,7 +52381,7 @@
       "tags": [
         "performance"
       ],
-      "label": "Enable @openclaw/minimax-provider",
+      "label": "Enable @player-one/minimax-provider",
       "hasChildren": false
     },
     {
@@ -52474,8 +52474,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/mistral-provider",
-      "help": "Easy Mistral provider plugin (plugin: mistral)",
+      "label": "@player-one/mistral-provider",
+      "help": "Player One Mistral provider plugin (plugin: mistral)",
       "hasChildren": true
     },
     {
@@ -52488,7 +52488,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/mistral-provider Config",
+      "label": "@player-one/mistral-provider Config",
       "help": "Plugin-defined config payload for mistral.",
       "hasChildren": false
     },
@@ -52502,7 +52502,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/mistral-provider",
+      "label": "Enable @player-one/mistral-provider",
       "hasChildren": false
     },
     {
@@ -52595,8 +52595,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/modelstudio-provider",
-      "help": "Easy Model Studio provider plugin (plugin: modelstudio)",
+      "label": "@player-one/modelstudio-provider",
+      "help": "Player One Model Studio provider plugin (plugin: modelstudio)",
       "hasChildren": true
     },
     {
@@ -52609,7 +52609,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/modelstudio-provider Config",
+      "label": "@player-one/modelstudio-provider Config",
       "help": "Plugin-defined config payload for modelstudio.",
       "hasChildren": false
     },
@@ -52623,7 +52623,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/modelstudio-provider",
+      "label": "Enable @player-one/modelstudio-provider",
       "hasChildren": false
     },
     {
@@ -52716,8 +52716,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/moonshot-provider",
-      "help": "Easy Moonshot provider plugin (plugin: moonshot)",
+      "label": "@player-one/moonshot-provider",
+      "help": "Player One Moonshot provider plugin (plugin: moonshot)",
       "hasChildren": true
     },
     {
@@ -52730,7 +52730,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/moonshot-provider Config",
+      "label": "@player-one/moonshot-provider Config",
       "help": "Plugin-defined config payload for moonshot.",
       "hasChildren": true
     },
@@ -52818,7 +52818,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/moonshot-provider",
+      "label": "Enable @player-one/moonshot-provider",
       "hasChildren": false
     },
     {
@@ -52911,8 +52911,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/msteams",
-      "help": "Easy Microsoft Teams channel plugin (plugin: msteams)",
+      "label": "@player-one/msteams",
+      "help": "Player One Microsoft Teams channel plugin (plugin: msteams)",
       "hasChildren": true
     },
     {
@@ -52925,7 +52925,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/msteams Config",
+      "label": "@player-one/msteams Config",
       "help": "Plugin-defined config payload for msteams.",
       "hasChildren": false
     },
@@ -52939,7 +52939,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/msteams",
+      "label": "Enable @player-one/msteams",
       "hasChildren": false
     },
     {
@@ -53032,8 +53032,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/nextcloud-talk",
-      "help": "Easy Nextcloud Talk channel plugin (plugin: nextcloud-talk)",
+      "label": "@player-one/nextcloud-talk",
+      "help": "Player One Nextcloud Talk channel plugin (plugin: nextcloud-talk)",
       "hasChildren": true
     },
     {
@@ -53046,7 +53046,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/nextcloud-talk Config",
+      "label": "@player-one/nextcloud-talk Config",
       "help": "Plugin-defined config payload for nextcloud-talk.",
       "hasChildren": false
     },
@@ -53060,7 +53060,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/nextcloud-talk",
+      "label": "Enable @player-one/nextcloud-talk",
       "hasChildren": false
     },
     {
@@ -53153,8 +53153,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/nostr",
-      "help": "Easy Nostr channel plugin for NIP-04 encrypted DMs (plugin: nostr)",
+      "label": "@player-one/nostr",
+      "help": "Player One Nostr channel plugin for NIP-04 encrypted DMs (plugin: nostr)",
       "hasChildren": true
     },
     {
@@ -53167,7 +53167,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/nostr Config",
+      "label": "@player-one/nostr Config",
       "help": "Plugin-defined config payload for nostr.",
       "hasChildren": false
     },
@@ -53181,7 +53181,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/nostr",
+      "label": "Enable @player-one/nostr",
       "hasChildren": false
     },
     {
@@ -53274,8 +53274,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/nvidia-provider",
-      "help": "Easy NVIDIA provider plugin (plugin: nvidia)",
+      "label": "@player-one/nvidia-provider",
+      "help": "Player One NVIDIA provider plugin (plugin: nvidia)",
       "hasChildren": true
     },
     {
@@ -53288,7 +53288,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/nvidia-provider Config",
+      "label": "@player-one/nvidia-provider Config",
       "help": "Plugin-defined config payload for nvidia.",
       "hasChildren": false
     },
@@ -53302,7 +53302,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/nvidia-provider",
+      "label": "Enable @player-one/nvidia-provider",
       "hasChildren": false
     },
     {
@@ -53395,8 +53395,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/ollama-provider",
-      "help": "Easy Ollama provider plugin (plugin: ollama)",
+      "label": "@player-one/ollama-provider",
+      "help": "Player One Ollama provider plugin (plugin: ollama)",
       "hasChildren": true
     },
     {
@@ -53409,7 +53409,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/ollama-provider Config",
+      "label": "@player-one/ollama-provider Config",
       "help": "Plugin-defined config payload for ollama.",
       "hasChildren": false
     },
@@ -53423,7 +53423,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/ollama-provider",
+      "label": "Enable @player-one/ollama-provider",
       "hasChildren": false
     },
     {
@@ -53637,8 +53637,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/openai-provider",
-      "help": "Easy OpenAI provider plugins (plugin: openai)",
+      "label": "@player-one/openai-provider",
+      "help": "Player One OpenAI provider plugins (plugin: openai)",
       "hasChildren": true
     },
     {
@@ -53651,7 +53651,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/openai-provider Config",
+      "label": "@player-one/openai-provider Config",
       "help": "Plugin-defined config payload for openai.",
       "hasChildren": false
     },
@@ -53665,7 +53665,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/openai-provider",
+      "label": "Enable @player-one/openai-provider",
       "hasChildren": false
     },
     {
@@ -53758,8 +53758,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/opencode-provider",
-      "help": "Easy OpenCode Zen provider plugin (plugin: opencode)",
+      "label": "@player-one/opencode-provider",
+      "help": "Player One OpenCode Zen provider plugin (plugin: opencode)",
       "hasChildren": true
     },
     {
@@ -53772,8 +53772,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/opencode-go-provider",
-      "help": "Easy OpenCode Go provider plugin (plugin: opencode-go)",
+      "label": "@player-one/opencode-go-provider",
+      "help": "Player One OpenCode Go provider plugin (plugin: opencode-go)",
       "hasChildren": true
     },
     {
@@ -53786,7 +53786,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/opencode-go-provider Config",
+      "label": "@player-one/opencode-go-provider Config",
       "help": "Plugin-defined config payload for opencode-go.",
       "hasChildren": false
     },
@@ -53800,7 +53800,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/opencode-go-provider",
+      "label": "Enable @player-one/opencode-go-provider",
       "hasChildren": false
     },
     {
@@ -53893,7 +53893,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/opencode-provider Config",
+      "label": "@player-one/opencode-provider Config",
       "help": "Plugin-defined config payload for opencode.",
       "hasChildren": false
     },
@@ -53907,7 +53907,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/opencode-provider",
+      "label": "Enable @player-one/opencode-provider",
       "hasChildren": false
     },
     {
@@ -54000,8 +54000,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/openrouter-provider",
-      "help": "Easy OpenRouter provider plugin (plugin: openrouter)",
+      "label": "@player-one/openrouter-provider",
+      "help": "Player One OpenRouter provider plugin (plugin: openrouter)",
       "hasChildren": true
     },
     {
@@ -54014,7 +54014,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/openrouter-provider Config",
+      "label": "@player-one/openrouter-provider Config",
       "help": "Plugin-defined config payload for openrouter.",
       "hasChildren": false
     },
@@ -54028,7 +54028,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/openrouter-provider",
+      "label": "Enable @player-one/openrouter-provider",
       "hasChildren": false
     },
     {
@@ -54409,8 +54409,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/perplexity-plugin",
-      "help": "Easy Perplexity plugin (plugin: perplexity)",
+      "label": "@player-one/perplexity-plugin",
+      "help": "Player One Perplexity plugin (plugin: perplexity)",
       "hasChildren": true
     },
     {
@@ -54423,7 +54423,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/perplexity-plugin Config",
+      "label": "@player-one/perplexity-plugin Config",
       "help": "Plugin-defined config payload for perplexity.",
       "hasChildren": true
     },
@@ -54493,7 +54493,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/perplexity-plugin",
+      "label": "Enable @player-one/perplexity-plugin",
       "hasChildren": false
     },
     {
@@ -54707,8 +54707,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/qianfan-provider",
-      "help": "Easy Qianfan provider plugin (plugin: qianfan)",
+      "label": "@player-one/qianfan-provider",
+      "help": "Player One Qianfan provider plugin (plugin: qianfan)",
       "hasChildren": true
     },
     {
@@ -54721,7 +54721,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/qianfan-provider Config",
+      "label": "@player-one/qianfan-provider Config",
       "help": "Plugin-defined config payload for qianfan.",
       "hasChildren": false
     },
@@ -54735,7 +54735,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/qianfan-provider",
+      "label": "Enable @player-one/qianfan-provider",
       "hasChildren": false
     },
     {
@@ -54828,8 +54828,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/sglang-provider",
-      "help": "Easy SGLang provider plugin (plugin: sglang)",
+      "label": "@player-one/sglang-provider",
+      "help": "Player One SGLang provider plugin (plugin: sglang)",
       "hasChildren": true
     },
     {
@@ -54842,7 +54842,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/sglang-provider Config",
+      "label": "@player-one/sglang-provider Config",
       "help": "Plugin-defined config payload for sglang.",
       "hasChildren": false
     },
@@ -54856,7 +54856,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/sglang-provider",
+      "label": "Enable @player-one/sglang-provider",
       "hasChildren": false
     },
     {
@@ -54949,8 +54949,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/signal",
-      "help": "Easy Signal channel plugin (plugin: signal)",
+      "label": "@player-one/signal",
+      "help": "Player One Signal channel plugin (plugin: signal)",
       "hasChildren": true
     },
     {
@@ -54963,7 +54963,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/signal Config",
+      "label": "@player-one/signal Config",
       "help": "Plugin-defined config payload for signal.",
       "hasChildren": false
     },
@@ -54977,7 +54977,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/signal",
+      "label": "Enable @player-one/signal",
       "hasChildren": false
     },
     {
@@ -55070,8 +55070,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/slack",
-      "help": "Easy Slack channel plugin (plugin: slack)",
+      "label": "@player-one/slack",
+      "help": "Player One Slack channel plugin (plugin: slack)",
       "hasChildren": true
     },
     {
@@ -55084,7 +55084,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/slack Config",
+      "label": "@player-one/slack Config",
       "help": "Plugin-defined config payload for slack.",
       "hasChildren": false
     },
@@ -55098,7 +55098,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/slack",
+      "label": "Enable @player-one/slack",
       "hasChildren": false
     },
     {
@@ -55191,8 +55191,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/synology-chat",
-      "help": "Synology Chat channel plugin for Easy (plugin: synology-chat)",
+      "label": "@player-one/synology-chat",
+      "help": "Synology Chat channel plugin for Player One (plugin: synology-chat)",
       "hasChildren": true
     },
     {
@@ -55205,7 +55205,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/synology-chat Config",
+      "label": "@player-one/synology-chat Config",
       "help": "Plugin-defined config payload for synology-chat.",
       "hasChildren": false
     },
@@ -55219,7 +55219,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/synology-chat",
+      "label": "Enable @player-one/synology-chat",
       "hasChildren": false
     },
     {
@@ -55312,8 +55312,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/synthetic-provider",
-      "help": "Easy Synthetic provider plugin (plugin: synthetic)",
+      "label": "@player-one/synthetic-provider",
+      "help": "Player One Synthetic provider plugin (plugin: synthetic)",
       "hasChildren": true
     },
     {
@@ -55326,7 +55326,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/synthetic-provider Config",
+      "label": "@player-one/synthetic-provider Config",
       "help": "Plugin-defined config payload for synthetic.",
       "hasChildren": false
     },
@@ -55340,7 +55340,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/synthetic-provider",
+      "label": "Enable @player-one/synthetic-provider",
       "hasChildren": false
     },
     {
@@ -55554,8 +55554,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/tavily-plugin",
-      "help": "Easy Tavily plugin (plugin: tavily)",
+      "label": "@player-one/tavily-plugin",
+      "help": "Player One Tavily plugin (plugin: tavily)",
       "hasChildren": true
     },
     {
@@ -55568,7 +55568,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/tavily-plugin Config",
+      "label": "@player-one/tavily-plugin Config",
       "help": "Plugin-defined config payload for tavily.",
       "hasChildren": true
     },
@@ -55624,7 +55624,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/tavily-plugin",
+      "label": "Enable @player-one/tavily-plugin",
       "hasChildren": false
     },
     {
@@ -55717,8 +55717,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/telegram",
-      "help": "Easy Telegram channel plugin (plugin: telegram)",
+      "label": "@player-one/telegram",
+      "help": "Player One Telegram channel plugin (plugin: telegram)",
       "hasChildren": true
     },
     {
@@ -55731,7 +55731,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/telegram Config",
+      "label": "@player-one/telegram Config",
       "help": "Plugin-defined config payload for telegram.",
       "hasChildren": false
     },
@@ -55745,7 +55745,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/telegram",
+      "label": "Enable @player-one/telegram",
       "hasChildren": false
     },
     {
@@ -55997,8 +55997,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/tlon",
-      "help": "Easy Tlon/Urbit channel plugin (plugin: tlon)",
+      "label": "@player-one/tlon",
+      "help": "Player One Tlon/Urbit channel plugin (plugin: tlon)",
       "hasChildren": true
     },
     {
@@ -56011,7 +56011,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/tlon Config",
+      "label": "@player-one/tlon Config",
       "help": "Plugin-defined config payload for tlon.",
       "hasChildren": false
     },
@@ -56025,7 +56025,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/tlon",
+      "label": "Enable @player-one/tlon",
       "hasChildren": false
     },
     {
@@ -56118,8 +56118,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/together-provider",
-      "help": "Easy Together provider plugin (plugin: together)",
+      "label": "@player-one/together-provider",
+      "help": "Player One Together provider plugin (plugin: together)",
       "hasChildren": true
     },
     {
@@ -56132,7 +56132,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/together-provider Config",
+      "label": "@player-one/together-provider Config",
       "help": "Plugin-defined config payload for together.",
       "hasChildren": false
     },
@@ -56146,7 +56146,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/together-provider",
+      "label": "Enable @player-one/together-provider",
       "hasChildren": false
     },
     {
@@ -56239,8 +56239,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/twitch",
-      "help": "Easy Twitch channel plugin (plugin: twitch)",
+      "label": "@player-one/twitch",
+      "help": "Player One Twitch channel plugin (plugin: twitch)",
       "hasChildren": true
     },
     {
@@ -56253,7 +56253,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/twitch Config",
+      "label": "@player-one/twitch Config",
       "help": "Plugin-defined config payload for twitch.",
       "hasChildren": false
     },
@@ -56267,7 +56267,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/twitch",
+      "label": "Enable @player-one/twitch",
       "hasChildren": false
     },
     {
@@ -56360,8 +56360,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/venice-provider",
-      "help": "Easy Venice provider plugin (plugin: venice)",
+      "label": "@player-one/venice-provider",
+      "help": "Player One Venice provider plugin (plugin: venice)",
       "hasChildren": true
     },
     {
@@ -56374,7 +56374,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/venice-provider Config",
+      "label": "@player-one/venice-provider Config",
       "help": "Plugin-defined config payload for venice.",
       "hasChildren": false
     },
@@ -56388,7 +56388,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/venice-provider",
+      "label": "Enable @player-one/venice-provider",
       "hasChildren": false
     },
     {
@@ -56481,8 +56481,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/vercel-ai-gateway-provider",
-      "help": "Easy Vercel AI Gateway provider plugin (plugin: vercel-ai-gateway)",
+      "label": "@player-one/vercel-ai-gateway-provider",
+      "help": "Player One Vercel AI Gateway provider plugin (plugin: vercel-ai-gateway)",
       "hasChildren": true
     },
     {
@@ -56495,7 +56495,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/vercel-ai-gateway-provider Config",
+      "label": "@player-one/vercel-ai-gateway-provider Config",
       "help": "Plugin-defined config payload for vercel-ai-gateway.",
       "hasChildren": false
     },
@@ -56509,7 +56509,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/vercel-ai-gateway-provider",
+      "label": "Enable @player-one/vercel-ai-gateway-provider",
       "hasChildren": false
     },
     {
@@ -56602,8 +56602,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/vllm-provider",
-      "help": "Easy vLLM provider plugin (plugin: vllm)",
+      "label": "@player-one/vllm-provider",
+      "help": "Player One vLLM provider plugin (plugin: vllm)",
       "hasChildren": true
     },
     {
@@ -56616,7 +56616,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/vllm-provider Config",
+      "label": "@player-one/vllm-provider Config",
       "help": "Plugin-defined config payload for vllm.",
       "hasChildren": false
     },
@@ -56630,7 +56630,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/vllm-provider",
+      "label": "Enable @player-one/vllm-provider",
       "hasChildren": false
     },
     {
@@ -56723,8 +56723,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/voice-call",
-      "help": "Easy voice-call plugin (plugin: voice-call)",
+      "label": "@player-one/voice-call",
+      "help": "Player One voice-call plugin (plugin: voice-call)",
       "hasChildren": true
     },
     {
@@ -56737,7 +56737,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/voice-call Config",
+      "label": "@player-one/voice-call Config",
       "help": "Plugin-defined config payload for voice-call.",
       "hasChildren": true
     },
@@ -58107,7 +58107,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/voice-call",
+      "label": "Enable @player-one/voice-call",
       "hasChildren": false
     },
     {
@@ -58200,8 +58200,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/volcengine-provider",
-      "help": "Easy Volcengine provider plugin (plugin: volcengine)",
+      "label": "@player-one/volcengine-provider",
+      "help": "Player One Volcengine provider plugin (plugin: volcengine)",
       "hasChildren": true
     },
     {
@@ -58214,7 +58214,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/volcengine-provider Config",
+      "label": "@player-one/volcengine-provider Config",
       "help": "Plugin-defined config payload for volcengine.",
       "hasChildren": false
     },
@@ -58228,7 +58228,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/volcengine-provider",
+      "label": "Enable @player-one/volcengine-provider",
       "hasChildren": false
     },
     {
@@ -58321,8 +58321,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/whatsapp",
-      "help": "Easy WhatsApp channel plugin (plugin: whatsapp)",
+      "label": "@player-one/whatsapp",
+      "help": "Player One WhatsApp channel plugin (plugin: whatsapp)",
       "hasChildren": true
     },
     {
@@ -58335,7 +58335,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/whatsapp Config",
+      "label": "@player-one/whatsapp Config",
       "help": "Plugin-defined config payload for whatsapp.",
       "hasChildren": false
     },
@@ -58349,7 +58349,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/whatsapp",
+      "label": "Enable @player-one/whatsapp",
       "hasChildren": false
     },
     {
@@ -58442,8 +58442,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/xai-plugin",
-      "help": "Easy xAI plugin (plugin: xai)",
+      "label": "@player-one/xai-plugin",
+      "help": "Player One xAI plugin (plugin: xai)",
       "hasChildren": true
     },
     {
@@ -58456,7 +58456,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/xai-plugin Config",
+      "label": "@player-one/xai-plugin Config",
       "help": "Plugin-defined config payload for xai.",
       "hasChildren": true
     },
@@ -58526,7 +58526,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/xai-plugin",
+      "label": "Enable @player-one/xai-plugin",
       "hasChildren": false
     },
     {
@@ -58619,8 +58619,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/xiaomi-provider",
-      "help": "Easy Xiaomi provider plugin (plugin: xiaomi)",
+      "label": "@player-one/xiaomi-provider",
+      "help": "Player One Xiaomi provider plugin (plugin: xiaomi)",
       "hasChildren": true
     },
     {
@@ -58633,7 +58633,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/xiaomi-provider Config",
+      "label": "@player-one/xiaomi-provider Config",
       "help": "Plugin-defined config payload for xiaomi.",
       "hasChildren": false
     },
@@ -58647,7 +58647,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/xiaomi-provider",
+      "label": "Enable @player-one/xiaomi-provider",
       "hasChildren": false
     },
     {
@@ -58740,8 +58740,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/zai-provider",
-      "help": "Easy Z.AI provider plugin (plugin: zai)",
+      "label": "@player-one/zai-provider",
+      "help": "Player One Z.AI provider plugin (plugin: zai)",
       "hasChildren": true
     },
     {
@@ -58754,7 +58754,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/zai-provider Config",
+      "label": "@player-one/zai-provider Config",
       "help": "Plugin-defined config payload for zai.",
       "hasChildren": false
     },
@@ -58768,7 +58768,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/zai-provider",
+      "label": "Enable @player-one/zai-provider",
       "hasChildren": false
     },
     {
@@ -58861,8 +58861,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/zalo",
-      "help": "Easy Zalo channel plugin (plugin: zalo)",
+      "label": "@player-one/zalo",
+      "help": "Player One Zalo channel plugin (plugin: zalo)",
       "hasChildren": true
     },
     {
@@ -58875,7 +58875,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/zalo Config",
+      "label": "@player-one/zalo Config",
       "help": "Plugin-defined config payload for zalo.",
       "hasChildren": false
     },
@@ -58889,7 +58889,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/zalo",
+      "label": "Enable @player-one/zalo",
       "hasChildren": false
     },
     {
@@ -58982,8 +58982,8 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/zalouser",
-      "help": "Easy Zalo Personal Account plugin via native zca-js integration (plugin: zalouser)",
+      "label": "@player-one/zalouser",
+      "help": "Player One Zalo Personal Account plugin via native zca-js integration (plugin: zalouser)",
       "hasChildren": true
     },
     {
@@ -58996,7 +58996,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "@openclaw/zalouser Config",
+      "label": "@player-one/zalouser Config",
       "help": "Plugin-defined config payload for zalouser.",
       "hasChildren": false
     },
@@ -59010,7 +59010,7 @@
       "tags": [
         "advanced"
       ],
-      "label": "Enable @openclaw/zalouser",
+      "label": "Enable @player-one/zalouser",
       "hasChildren": false
     },
     {
@@ -59104,7 +59104,7 @@
         "advanced"
       ],
       "label": "Plugin Install Records",
-      "help": "CLI-managed install metadata (used by `openclaw plugins update` to locate install sources).",
+      "help": "CLI-managed install metadata (used by `1p plugins update` to locate install sources).",
       "hasChildren": true
     },
     {
@@ -59182,7 +59182,7 @@
         "storage"
       ],
       "label": "Plugin Install Path",
-      "help": "Resolved install directory (usually ~/.openclaw/extensions/<id>).",
+      "help": "Resolved install directory (usually ~/.1p/extensions/<id>).",
       "hasChildren": false
     },
     {
@@ -60596,7 +60596,7 @@
         "storage"
       ],
       "label": "Session Parent Fork Max Tokens",
-      "help": "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, Easy starts a fresh thread session instead of forking; set 0 to disable this protection.",
+      "help": "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, Player One starts a fresh thread session instead of forking; set 0 to disable this protection.",
       "hasChildren": false
     },
     {
@@ -62305,7 +62305,7 @@
         "tools"
       ],
       "label": "Exec Node Host Policy",
-      "help": "Whether an explicit host=\"node\" may run on the user's Easy Rider computer whatever tools.exec.host is set to (default: allow). Set deny to refuse the node host unless it is also the configured default host.",
+      "help": "Whether an explicit host=\"node\" may run on the user's Sidekick computer whatever tools.exec.host is set to (default: allow). Set deny to refuse the node host unless it is also the configured default host.",
       "hasChildren": false
     },
     {
@@ -66657,7 +66657,7 @@
         "advanced"
       ],
       "label": "Compact Presentation Frame Ancestors",
-      "help": "Extra origins allowed to embed the Rider presentation routes (/chat/...?presentation=compact, /rider?presentation=sidebar) in a frame. The Easy Rider browser extensions are allowed on those routes by default and need no entry here; every other route stays unframeable whatever is listed.",
+      "help": "Extra origins allowed to embed the Sidekick presentation routes (/chat/...?presentation=compact, /sidekick?presentation=sidebar) in a frame. The Sidekick browser extensions are allowed on those routes by default and need no entry here; every other route stays unframeable whatever is listed.",
       "hasChildren": true
     },
     {
@@ -66695,7 +66695,7 @@
         "advanced"
       ],
       "label": "Updates",
-      "help": "Update-channel and startup-check behavior for keeping Easy runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
+      "help": "Update-channel and startup-check behavior for keeping Player One runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
       "hasChildren": true
     },
     {
@@ -66999,7 +66999,7 @@
         "advanced"
       ],
       "label": "Wizard Last Run Version",
-      "help": "Easy version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
+      "help": "Player One version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
       "hasChildren": false
     }
   ]

@@ -1,16 +1,16 @@
-import type { PluginRuntime } from "easy/plugin-sdk/core";
+import type { PluginRuntime } from "player-one/plugin-sdk/core";
 
-// Easy evaluates each plugin's default export multiple times per gateway
+// Player One evaluates each plugin's default export multiple times per gateway
 // start (hooks context, gateway context, per-agent contexts, ...). Each
 // evaluation gets its OWN closure scope, so module-level `let` variables are
 // NOT shared across evaluations. Without `globalThis`, every evaluation
 // re-runs bootstrap and spins up a new IMAP monitor.
 //
-// See engram/concepts/problems/openclaw-plugin-double-evaluation.md for the
+// See engram/concepts/problems/player-one-plugin-double-evaluation.md for the
 // canonical fix pattern: stash shared state on `globalThis` under a
 // stable key and treat hook effects as idempotent.
 
-const KEY = "__openclawEmailRuntime__";
+const KEY = "__playerOneEmailRuntime__";
 
 type Holder = { runtime: PluginRuntime | null };
 

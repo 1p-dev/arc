@@ -5,7 +5,7 @@ color: teal
 emoji: "🧱"
 vibe: The shape catalogue -- match a process to a building block, copy its reference flow, compose the rest.
 metadata:
-  easy:
+  player-one:
     emoji: "🧱"
 disable-model-invocation: true
 tier: core
@@ -16,7 +16,7 @@ tags: [flowdown, flows, shapes, authoring, reference]
 
 A flow is composed from a small set of shapes. Each shape has a reference flow you copy and adapt; they compose into one flow (a webhook can call a pricing block, ask a human to approve, fan out to a team, then run a check). When structuring a new flow, match the process to the closest shape, copy its reference, and compose the rest.
 
-For routing between Flowdown sub-workflows read `flow-router`; for the whole-system model read `easy-flows`; for step-by-step authoring read `flowdown`. This skill only catalogues the shapes.
+For routing between Flowdown sub-workflows read `flow-router`; for the whole-system model read `player-one-flows`; for step-by-step authoring read `flowdown`. This skill only catalogues the shapes.
 
 ## The shapes
 

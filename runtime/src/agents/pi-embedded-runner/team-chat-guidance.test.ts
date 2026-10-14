@@ -57,7 +57,7 @@ describe("trailing team-chat guidance", () => {
       timestamp: 123,
       idempotencyKey: "delivery-1:team-chat-guidance",
       provenance: { kind: "internal_system" },
-      openclawSystem: { type: "team-chat-guidance" },
+      playerOneSystem: { type: "team-chat-guidance" },
     });
     const content = (guidance as unknown as { content?: string } | undefined)?.content;
     expect(content).toBeTypeOf("string");
@@ -160,7 +160,7 @@ describe("trailing team-chat guidance", () => {
       {
         role: "user",
         idempotencyKey: "delivery-3:team-chat-guidance",
-        openclawSystem: { type: "team-chat-guidance" },
+        playerOneSystem: { type: "team-chat-guidance" },
       },
       { role: "assistant", content: [{ type: "text", text: "done" }] },
     ]);

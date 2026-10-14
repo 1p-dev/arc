@@ -4,17 +4,17 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createProject, linkEntity } from "easy/plugin-sdk/projects";
+import { createProject, linkEntity } from "player-one/plugin-sdk/projects";
 import { clearAgentProfileCache } from "../../runtime/src/agents/agent-registry.js";
 import type { AgentProfile } from "../../runtime/src/agents/registry/builtin-profiles.js";
 import { createJobStatusTool } from "../../runtime/src/agents/tools/jobs/job-status.js";
 import { claimTaskInternal, createTaskClaimTool } from "../../runtime/src/agents/tools/jobs/task-claim.js";
 import { createTaskSpawnWorkerTool } from "../../runtime/src/agents/tools/jobs/task-spawn-worker.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { MAX_ASSIGNMENT_REASON_LENGTH } from "../../runtime/src/jobs/model/task-assignment.js";
 import { getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
 import { insertRun } from "../../runtime/src/jobs/store/runs.js";
@@ -179,14 +179,14 @@ const SPLIT_BRIEF =
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "job-named-agent-assignment-"));
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousAgentFiles = process.env.EASY_AGENT_FILES;
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = join(directory, "openclaw.json");
-  process.env.EASY_AGENT_FILES = "only";
-  writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n");
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  previousAgentFiles = process.env.PLAYER_ONE_AGENT_FILES;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = join(directory, "1p.json");
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
+  writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, "{}\n");
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   registerAgent("general");
   registerAgent(SEO, "seo");
@@ -198,15 +198,15 @@ beforeEach(() => {
 afterEach(() => {
   clearAgentProfileCache();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
-  if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-  else process.env.EASY_CONFIG_PATH = previousConfigPath;
-  if (previousAgentFiles === undefined) delete process.env.EASY_AGENT_FILES;
-  else process.env.EASY_AGENT_FILES = previousAgentFiles;
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  setPlayerOneDbPathForTests(null);
+  if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+  else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
+  if (previousAgentFiles === undefined) delete process.env.PLAYER_ONE_AGENT_FILES;
+  else process.env.PLAYER_ONE_AGENT_FILES = previousAgentFiles;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   rmSync(directory, { recursive: true, force: true });
 });
 

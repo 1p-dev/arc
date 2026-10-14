@@ -1,5 +1,5 @@
-import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
+import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
 import type { TelegramInlineButtons } from "./button-types.js";
 import type { TelegramDraftStream } from "./draft-stream.js";
 import {

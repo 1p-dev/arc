@@ -2,7 +2,7 @@
 name: pm-risk
 parent: pm-core
 description: "Run the RAID log as a live instrument: cause-event-effect risk statements, proximity-driven Medium hunting, and a named actionee per external item — not a P×I scoreboard."
-metadata: {"easy": {"emoji": "⚠️", "always": false}}
+metadata: {"player-one": {"emoji": "⚠️", "always": false}}
 disable-model-invocation: true
 ---
 

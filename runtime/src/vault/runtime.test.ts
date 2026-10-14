@@ -37,7 +37,7 @@ describe("vault runtime", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-runtime-locked-"));
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(root, "vault.db"),
-      env: { EASY_VAULT_AUTO_INIT: "0" },
+      env: { PLAYER_ONE_VAULT_AUTO_INIT: "0" },
     });
 
     await expect(getVaultRuntimeStatus()).resolves.toMatchObject({

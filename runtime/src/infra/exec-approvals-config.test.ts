@@ -17,11 +17,11 @@ import {
 describe("exec approvals wildcard agent", () => {
   it("merges wildcard allowlist entries with agent entries", () => {
     const dir = makeTempDir();
-    const prevEasyHome = process.env.EASY_HOME;
+    const prevPlayerOneHome = process.env.PLAYER_ONE_HOME;
 
     try {
-      process.env.EASY_HOME = dir;
-      const approvalsPath = path.join(dir, ".openclaw", "exec-approvals.json");
+      process.env.PLAYER_ONE_HOME = dir;
+      const approvalsPath = path.join(dir, ".1p", "exec-approvals.json");
       fs.mkdirSync(path.dirname(approvalsPath), { recursive: true });
       fs.writeFileSync(
         approvalsPath,
@@ -41,10 +41,10 @@ describe("exec approvals wildcard agent", () => {
       const resolved = resolveExecApprovals("main");
       expect(resolved.allowlist.map((entry) => entry.pattern)).toEqual(["/bin/hostname", "/usr/bin/uname"]);
     } finally {
-      if (prevEasyHome === undefined) {
-        delete process.env.EASY_HOME;
+      if (prevPlayerOneHome === undefined) {
+        delete process.env.PLAYER_ONE_HOME;
       } else {
-        process.env.EASY_HOME = prevEasyHome;
+        process.env.PLAYER_ONE_HOME = prevPlayerOneHome;
       }
     }
   });

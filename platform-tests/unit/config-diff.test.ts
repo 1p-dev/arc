@@ -64,21 +64,21 @@ describe("diffConfig", () => {
   });
 });
 
-// #146: on files-only hosts the persisted openclaw.json carries no agents.list
+// #146: on files-only hosts the persisted 1p.json carries no agents.list
 // (entries live in per-agent files), but the writer holds a composed config with
 // the roster materialised. Diffing the composed config against the on-disk file
 // reported a phantom `+agents.list` (~30KB) on every write and computed the
 // size-drop alert on non-persisted bytes. The writer now diffs the disk
 // projection (stripAgentsListForDisk) on both sides.
 describe("#146 files-only agents.list is not a phantom diff", () => {
-  const prev = process.env.EASY_AGENT_FILES;
+  const prev = process.env.PLAYER_ONE_AGENT_FILES;
   afterEach(() => {
-    if (prev === undefined) delete process.env.EASY_AGENT_FILES;
-    else process.env.EASY_AGENT_FILES = prev;
+    if (prev === undefined) delete process.env.PLAYER_ONE_AGENT_FILES;
+    else process.env.PLAYER_ONE_AGENT_FILES = prev;
   });
 
   it("does not report agents.list as added when files-only strips it from disk", () => {
-    process.env.EASY_AGENT_FILES = "only";
+    process.env.PLAYER_ONE_AGENT_FILES = "only";
     // `before` = the persisted disk file: a prior files-only write already
     // stripped agents.list, so its `agents` object carries only non-list keys.
     // `after` = the composed in-memory config the writer holds, WITH the roster
@@ -106,7 +106,7 @@ describe("#146 files-only agents.list is not a phantom diff", () => {
   });
 
   it("still reports a real agents.list change when NOT files-only (strip is a no-op)", () => {
-    process.env.EASY_AGENT_FILES = "0"; // legacy array mode: list IS persisted
+    process.env.PLAYER_ONE_AGENT_FILES = "0"; // legacy array mode: list IS persisted
     const before = { agents: { list: [] } };
     const after = { agents: { list: [{ id: "main" }] } };
     const d = diffConfig(stripAgentsListForDisk(before), stripAgentsListForDisk(after));

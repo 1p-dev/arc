@@ -20,7 +20,7 @@ export const UPDATE_DB_FILENAME = "update-db.json";
  * wrong tree looks exactly like a gate that never fired.
  */
 export function updateDbPath(mainWorkspace: string): string {
-  return path.join(mainWorkspace, ".openclaw", UPDATE_DB_FILENAME);
+  return path.join(mainWorkspace, ".1p", UPDATE_DB_FILENAME);
 }
 
 export async function readUpdateDb(dbPath: string): Promise<UpdateDb | null> {
@@ -50,7 +50,7 @@ export async function writeUpdateDb(dbPath: string, db: UpdateDb): Promise<void>
  * failing on towards a visible update is the safe direction.
  */
 export function envOverride(): string | null {
-  const raw = process.env.EASY_UPDATE_GATE;
+  const raw = process.env.PLAYER_ONE_UPDATE_GATE;
   if (!raw) {
     return null;
   }

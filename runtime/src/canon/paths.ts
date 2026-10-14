@@ -1,15 +1,15 @@
 /**
  * Canon fact: where the platform's trees are.
  *
- * Easy keeps two roots on purpose, and they coincide only on bare metal:
+ * Player One keeps two roots on purpose, and they coincide only on bare metal:
  *
  *   the STATE DIR   -- `EASY_STATE_DIR` (or its legacy OpenClaw spelling), else the
  *                      config home. Mutable runtime state: the live config
  *                      file, per-agent registration and session stores, the
  *                      databases. `/data/state` on a k8s tenant, the config
  *                      home on mai.
- *   the CONFIG HOME -- an existing `~/.easy` first, real or the migration's
- *                      symlink onto `~/.openclaw`; else an existing
+ *   the CONFIG HOME -- an existing `~/.1p` first, real or the migration's
+ *                      symlink onto `~/.1p`; else an existing
  *                      `~/.openclaw`; else `~/.easy`. Two DISTINCT real trees
  *                      keep the old one and say so loudly (the split valve in
  *                      `./config-path.ts`). Under the effective home
@@ -18,16 +18,16 @@
  *                      and custom skills, skill-data, agent templates,
  *                      extensions, the canonical auth store.
  *
- * Both names work everywhere and mean the same thing (R1 stage 1): the Easy
+ * Both names work everywhere and mean the same thing (R1 stage 1): the Player One
  * spelling is preferred, the old one accepted, and nothing here creates a tree
  * or a file under the new name -- `./env-names.ts` owns the pairs, and
  * `./config-path.ts` owns the two "preferred when present" rules.
  *
  * A path check that passes on mai therefore proves nothing about k8s. Every
  * consumer, runtime or plugin, picks the root its artefact actually lives in
- * through the resolvers here; nothing else derives `~/.openclaw` or
+ * through the resolvers here; nothing else derives `~/.1p` or
  * `<stateDir>/...` on its own. The 2026-06-14 incident (the plugin resolved
- * `os.homedir()` where the runtime read `EASY_STATE_DIR`, and put its
+ * `os.homedir()` where the runtime read `PLAYER_ONE_STATE_DIR`, and put its
  * database in a different tree on k8s) and the 2026-08-17 one (two writes to a
  * same-named config under the config home that the runtime never reads) are
  * both this fact restated by hand.
@@ -46,7 +46,7 @@ import { resolvePathViaExistingAncestorSync } from "../infra/boundary-path.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { normalizeWindowsPathForComparison } from "../infra/path-guards.js";
 import {
-  EASY_STATE_DIRNAME,
+  PLAYER_ONE_STATE_DIRNAME,
   LEGACY_STATE_DIRNAMES,
   NEW_STATE_DIRNAME,
   resolveCanonicalConfigPath,
@@ -64,45 +64,45 @@ export const WORKSPACES_DIRNAME = "workspaces";
 export const CUSTOM_SKILLS_DIRNAME = "custom-skills";
 /** `<configHome>/skills` -- the managed tree skills-sync writes every boot. */
 export const MANAGED_SKILLS_DIRNAME = "skills";
-/** `<workspace>/.openclaw/workspace-state.json` -- the setup-complete marker. */
-export const WORKSPACE_STATE_DIRNAME = ".openclaw";
+/** `<workspace>/.1p/workspace-state.json` -- the setup-complete marker. */
+export const WORKSPACE_STATE_DIRNAME = ".1p";
 export const WORKSPACE_STATE_FILENAME = "workspace-state.json";
 
 /**
- * The state dir: `EASY_STATE_DIR` (trimmed, `~`-expanded, resolved), else
+ * The state dir: `PLAYER_ONE_STATE_DIR` (trimmed, `~`-expanded, resolved), else
  * an existing `~/.easy`, else an existing `~/.openclaw`, else an existing
- * legacy dir, else `~/.easy`.
- * Delegates to the config-location fact; kept here as the one Easy-named entry.
+ * legacy dir, else `~/.1p`.
+ * Delegates to the config-location fact; kept here as the one Player One-named entry.
  */
-export function resolveEasyStateDir(env: Env = process.env): string {
+export function resolvePlayerOneStateDir(env: Env = process.env): string {
   return resolveStateDir(env);
 }
 
 /** A path under the state dir. */
-export function easyStatePath(...segments: string[]): string {
-  return path.join(resolveEasyStateDir(), ...segments);
+export function playerOneStatePath(...segments: string[]): string {
+  return path.join(resolvePlayerOneStateDir(), ...segments);
 }
 
 /**
- * The live config file: `EASY_CONFIG_PATH` (trimmed, `~`-expanded,
- * resolved), else `<stateDir>/easy.json` where the Easy name is present and
- * `<stateDir>/openclaw.json` where only an older one is. This is the canonical answer;
+ * The live config file: `PLAYER_ONE_CONFIG_PATH` (trimmed, `~`-expanded,
+ * resolved), else `<stateDir>/1p.json` where the Player One name is present and
+ * `<stateDir>/1p.json` where only an older one is. This is the canonical answer;
  * the runtime's existing-candidate preference (`resolveConfigPathCandidate`,
  * which also honours legacy filenames and dirs) gives the same answer on every
- * Easy layout, which `paths.test.ts` pins.
+ * Player One layout, which `paths.test.ts` pins.
  */
-export function resolveEasyConfigPath(env: Env = process.env): string {
+export function resolvePlayerOneConfigPath(env: Env = process.env): string {
   return resolveCanonicalConfigPath(env);
 }
 
 /**
  * The config home under the effective home (`EASY_HOME`, else its legacy OpenClaw spelling,
- * else HOME, else the OS home): an existing `~/.easy` first, else an
+ * else HOME, else the OS home): an existing `~/.1p` first, else an
  * existing `~/.openclaw`, else `~/.easy` (`config-path.ts`'s
  * resolvePreferredConfigHome). NOT the state dir: on a k8s tenant the two
  * diverge, and mixing them up stays invisible until it reaches one.
  */
-export function resolveEasyConfigHome(env: Env = process.env, homedir: () => string = os.homedir): string {
+export function resolvePlayerOneConfigHome(env: Env = process.env, homedir: () => string = os.homedir): string {
   return resolvePreferredConfigHome(() => resolveRequiredHomeDir(env, homedir), env);
 }
 
@@ -112,15 +112,15 @@ export function resolveEasyConfigHome(env: Env = process.env, homedir: () => str
  * For the callers that are handed an explicit home and must not let the
  * environment override it -- `config/credential-paths.ts` resolves the legacy
  * credentials root from a home a scoped run supplies, and passing that through
- * `resolveEasyConfigHome` would let HOME win over it (#553).
+ * `resolvePlayerOneConfigHome` would let HOME win over it (#553).
  */
-export function easyConfigHomeUnder(home: string, env: Env = process.env): string {
+export function playerOneConfigHomeUnder(home: string, env: Env = process.env): string {
   return resolvePreferredConfigHome(() => home, env);
 }
 
 /** A path under the config home. */
-export function easyConfigHomePath(...segments: string[]): string {
-  return path.join(resolveEasyConfigHome(), ...segments);
+export function playerOneConfigHomePath(...segments: string[]): string {
+  return path.join(resolvePlayerOneConfigHome(), ...segments);
 }
 
 /**
@@ -138,7 +138,7 @@ export function configHomeFileCandidates(
     resolvePreferredConfigHome(() => home, env),
     name,
   );
-  const spellings = [NEW_STATE_DIRNAME, EASY_STATE_DIRNAME].map((dir) => path.join(home, dir, name));
+  const spellings = [NEW_STATE_DIRNAME, PLAYER_ONE_STATE_DIRNAME].map((dir) => path.join(home, dir, name));
   return [preferred, ...spellings.filter((candidate) => candidate !== preferred)];
 }
 
@@ -146,8 +146,8 @@ export function configHomeFileCandidates(
  * A file that belongs under the config home: there, unless the file already
  * exists under the other spelling, which then stays in use so what it holds is
  * never orphaned by a fresh copy beside it. Creates nothing. For files that
- * were once written to a literal `~/.openclaw` path (the exec approvals file
- * and its socket), which on a fresh `~/.easy` install created the old tree.
+ * were once written to a literal `~/.1p` path (the exec approvals file
+ * and its socket), which on a fresh `~/.1p` install created the old tree.
  */
 export function resolveConfigHomeFile(
   name: string,
@@ -172,13 +172,13 @@ function existsQuietly(candidate: string): boolean {
 }
 
 /** `<stateDir>/agents`. */
-export function resolveEasyAgentsDir(env: Env = process.env): string {
-  return path.join(resolveEasyStateDir(env), AGENTS_DIRNAME);
+export function resolvePlayerOneAgentsDir(env: Env = process.env): string {
+  return path.join(resolvePlayerOneStateDir(env), AGENTS_DIRNAME);
 }
 
 /** `<stateDir>/agents/<agentId>`: the agent's registration file, sessions and transcripts. */
-export function resolveEasyAgentDir(agentId: string, env: Env = process.env): string {
-  return path.join(resolveEasyAgentsDir(env), agentId);
+export function resolvePlayerOneAgentDir(agentId: string, env: Env = process.env): string {
+  return path.join(resolvePlayerOneAgentsDir(env), agentId);
 }
 
 /**
@@ -187,17 +187,17 @@ export function resolveEasyAgentDir(agentId: string, env: Env = process.env): st
  * custom or shared path, so resolve an EXISTING agent's workspace from its
  * registration (`agents/workspace.ts`), never by deriving it from the id.
  */
-export function resolveEasyWorkspacesDir(env: Env = process.env): string {
-  return path.join(resolveEasyConfigHome(env), WORKSPACES_DIRNAME);
+export function resolvePlayerOneWorkspacesDir(env: Env = process.env): string {
+  return path.join(resolvePlayerOneConfigHome(env), WORKSPACES_DIRNAME);
 }
 
 /** The explicit conventional workspace path used when creating an agent. */
-export function easyWorkspaceDir(agentId: string, env: Env = process.env): string {
-  return path.join(resolveEasyWorkspacesDir(env), agentId);
+export function playerOneWorkspaceDir(agentId: string, env: Env = process.env): string {
+  return path.join(resolvePlayerOneWorkspacesDir(env), agentId);
 }
 
-/** `<workspace>/.openclaw/workspace-state.json`, wherever the workspace is. */
-export function easyWorkspaceStatePath(workspaceDir: string): string {
+/** `<workspace>/.1p/workspace-state.json`, wherever the workspace is. */
+export function playerOneWorkspaceStatePath(workspaceDir: string): string {
   return path.join(workspaceDir, WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME);
 }
 
@@ -207,8 +207,8 @@ export function easyWorkspaceStatePath(workspaceDir: string): string {
  * single-store is enabled (`agents/auth-profiles/paths.ts` decides); a caller
  * asking where the live credential is gates on that, never on this path alone.
  */
-export function resolveEasyCanonicalAuthDir(env: Env = process.env): string {
-  return path.join(resolveEasyConfigHome(env), AGENTS_DIRNAME, "default", "agent");
+export function resolvePlayerOneCanonicalAuthDir(env: Env = process.env): string {
+  return path.join(resolvePlayerOneConfigHome(env), AGENTS_DIRNAME, "default", "agent");
 }
 
 /**
@@ -216,8 +216,8 @@ export function resolveEasyCanonicalAuthDir(env: Env = process.env): string {
  * share. Separate from the bundled `<configHome>/skills`, which skills-sync
  * overwrites every boot, so a redeploy never clears it.
  */
-export function resolveEasyCustomSkillsDir(env: Env = process.env): string {
-  return path.join(resolveEasyConfigHome(env), CUSTOM_SKILLS_DIRNAME);
+export function resolvePlayerOneCustomSkillsDir(env: Env = process.env): string {
+  return path.join(resolvePlayerOneConfigHome(env), CUSTOM_SKILLS_DIRNAME);
 }
 
 /**
@@ -225,12 +225,12 @@ export function resolveEasyCustomSkillsDir(env: Env = process.env): string {
  * are this instance's skills".
  *
  * Resolved the way its WRITER resolves it. `agents/skills/sync.ts` writes every
- * shipped skill here through `resolveEasyConfigHome`, so a reader that derives
+ * shipped skill here through `resolvePlayerOneConfigHome`, so a reader that derives
  * the root from the STATE dir reads a different directory on any tenant that
- * sets `EASY_STATE_DIR` -- which every container deploy does. That is #751: the
+ * sets `PLAYER_ONE_STATE_DIR` -- which every container deploy does. That is #751: the
  * catalogue resolved the config home and worked, while the old workspace loader,
  * the `skills.status` listing and the change watcher each joined `"skills"` onto
- * the runtime's `CONFIG_DIR` (`EASY_STATE_DIR` when set) and read `/data/state/
+ * the runtime's `CONFIG_DIR` (`PLAYER_ONE_STATE_DIR` when set) and read `/data/state/
  * skills`, a root holding nothing. `skills.status` answered `skills: []`, both
  * admin pages rendered empty, and the watcher covered no shipped skill. Bare
  * metal leaves the variable unset, where the two roots coincide, so nobody saw
@@ -240,17 +240,17 @@ export function resolveEasyCustomSkillsDir(env: Env = process.env): string {
  * and froze the answer for the process, which is also why a test could not move
  * the root under the reader.
  */
-export function resolveEasyManagedSkillsDir(env: Env = process.env): string {
-  return path.join(resolveEasyConfigHome(env), MANAGED_SKILLS_DIRNAME);
+export function resolvePlayerOneManagedSkillsDir(env: Env = process.env): string {
+  return path.join(resolvePlayerOneConfigHome(env), MANAGED_SKILLS_DIRNAME);
 }
 
 /**
  * The workspace base the orchestration layer scans and the Fold translation
  * strips: `WORKSPACE_BASE_PATH` when set, else the conventional workspaces root.
  */
-export function resolveEasyWorkspaceBase(env: Env = process.env): string {
+export function resolvePlayerOneWorkspaceBase(env: Env = process.env): string {
   const explicit = env.WORKSPACE_BASE_PATH?.trim();
-  return explicit && explicit.length > 0 ? explicit : resolveEasyWorkspacesDir(env);
+  return explicit && explicit.length > 0 ? explicit : resolvePlayerOneWorkspacesDir(env);
 }
 
 /**
@@ -277,7 +277,7 @@ export function toFoldPath(localPath: string, env: Env = process.env): string {
     return localPath;
   }
 
-  const base = resolveEasyWorkspaceBase(env);
+  const base = resolvePlayerOneWorkspaceBase(env);
   const relative = stripHomeSpellingPrefix(base, localPath, env); // e.g. "/bay"
   if (relative === undefined) {
     return localPath;
@@ -299,7 +299,7 @@ export function toFoldPath(localPath: string, env: Env = process.env): string {
  * for every `p` under the workspace base, pinned in `paths.test.ts`.
  */
 export function fromFoldPath(foldPath: string, env: Env = process.env): string | undefined {
-  const base = resolveEasyWorkspaceBase(env);
+  const base = resolvePlayerOneWorkspaceBase(env);
   const normalised = path.posix.normalize(foldPath);
   const foldPrefix = env.FOLD_WORKSPACE_PREFIX?.trim();
   if (!foldPrefix) {
@@ -323,12 +323,12 @@ export function fromFoldPath(foldPath: string, env: Env = process.env): string |
  * bare `startsWith(root + sep)` -- and each answered a slightly different
  * question. Deploy 93 (mai, 2026-09-02) is what that costs: the runtime
  * refused to start because ONE of them compared
- * `/home/.../.openclaw/hooks/transforms` against
- * `/home/.../.easy/hooks/transforms` and called them different directories.
+ * `/home/.../.1p/hooks/transforms` against
+ * `/home/.../.1p/hooks/transforms` and called them different directories.
  *
  * They are not different directories. Since the 2026-09-02 resolver ruling the
  * Easy name wins wherever it exists, and on every migrated host `~/.openclaw`
- * is a symlink onto `~/.easy`. So the config home has TWO SPELLINGS: a path
+ * is a symlink onto `~/.1p`. So the config home has TWO SPELLINGS: a path
  * persisted or configured before the flip carries the old one, anything
  * derived now carries the new one, and comparing those as bytes is the bug.
  *
@@ -365,7 +365,7 @@ export function fromFoldPath(foldPath: string, env: Env = process.env): string |
  * separate `path.relative`. Asking twice gives a correct "yes" and a remainder
  * that climbs out of the tree -- containment matched the twin spelling, the
  * remainder was measured against the original, and the caller receives
- * `../../.openclaw/workspaces/bay/notes.txt`.
+ * `../../.1p/workspaces/bay/notes.txt`.
  *
  * ## What must NOT be normalised: `toFoldPath`'s OUTPUT
  *
@@ -382,8 +382,8 @@ export function fromFoldPath(foldPath: string, env: Env = process.env): string |
  * Approved by the coordinator, 2026-09-02. Do not "fix" it.
  * ------------------------------------------------------------------------- */
 
-/** Every dirname the config home has ever had, Easy first. */
-const STATE_DIRNAMES: readonly string[] = [EASY_STATE_DIRNAME, NEW_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES];
+/** Every dirname the config home has ever had, Player One first. */
+const STATE_DIRNAMES: readonly string[] = [PLAYER_ONE_STATE_DIRNAME, NEW_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES];
 
 /**
  * The same path written under each spelling of the config home, the given one

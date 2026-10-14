@@ -14,23 +14,23 @@ import { createExecTool } from "./bash-tools.exec.js";
 // whose deliberate contract is to forward everything except platform
 // credentials. Pin the profile this suite asserts. Same reasoning as
 // mcp-stdio.test.ts.
-process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
+process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
 
 describe("exec agent runtime environment", () => {
   let envSnapshot: ReturnType<typeof captureEnv>;
   let workspaceDir: string;
 
   beforeEach(() => {
-    workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-runtime-env-"));
+    workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-runtime-env-"));
     envSnapshot = captureEnv([
       "OPENAI_API_KEY",
-      "EASY_GATEWAY_TOKEN",
+      "PLAYER_ONE_GATEWAY_TOKEN",
       "HTTPS_PROXY",
       "SSH_AUTH_SOCK",
       "DEPLOYMENT_SECRET",
     ]);
     process.env.OPENAI_API_KEY = "gateway-openai-key";
-    process.env.EASY_GATEWAY_TOKEN = "gateway-token";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "gateway-token";
     process.env.HTTPS_PROXY = "http://name:password@proxy.invalid";
     process.env.SSH_AUTH_SOCK = "/tmp/gateway-agent.sock";
     process.env.DEPLOYMENT_SECRET = "gateway-deployment-secret";
@@ -53,7 +53,7 @@ describe("exec agent runtime environment", () => {
     const command =
       'node -e "process.stdout.write(JSON.stringify([' +
       "process.env.OPENAI_API_KEY || ''," +
-      "process.env.EASY_GATEWAY_TOKEN || ''," +
+      "process.env.PLAYER_ONE_GATEWAY_TOKEN || ''," +
       "process.env.HTTPS_PROXY || ''," +
       "process.env.SSH_AUTH_SOCK || ''," +
       "process.env.DEPLOYMENT_SECRET || ''" +

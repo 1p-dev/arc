@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { parseFrontmatter } from "../agents/skills/frontmatter.js";
 import { resolveStateDir } from "../config/paths.js";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { writeTextAtomic } from "../infra/json-files.js";
 import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { isPathInside } from "../security/scan-paths.js";
@@ -155,7 +155,7 @@ const PROTECTED_PROJECT_SKILL_NAMES = new Set(["sandbox-agent-core", "sandbox-re
 const mutationQueue = new KeyedAsyncQueue();
 
 function requireRegisteredProject(projectId: string): void {
-  if (!getEasyDb().prepare("SELECT 1 FROM projects WHERE id = ?").get(projectId)) {
+  if (!getPlayerOneDb().prepare("SELECT 1 FROM projects WHERE id = ?").get(projectId)) {
     throw new Error("project_not_found");
   }
 }

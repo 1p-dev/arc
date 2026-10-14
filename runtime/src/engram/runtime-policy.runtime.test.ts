@@ -2,7 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it } from "vitest";
 import "../agents/test-helpers/fast-coding-tools.js";
 import { sanitizeToolsForGoogle } from "../agents/pi-embedded-runner/google.js";
-import { createEasyCodingTools } from "../agents/pi-tools.js";
+import { createPlayerOneCodingTools } from "../agents/pi-tools.js";
 import { getPluginInstanceIdentity } from "../plugins/plugin-instance.js";
 import { pinGatewayPluginToolRegistry, resetPluginRuntimeStateForTest } from "../plugins/runtime.js";
 import { clampEngramTools, ENGRAM_NATIVE_TOOL_NAMES } from "./runtime-policy.js";
@@ -48,7 +48,7 @@ describe("Engram native runtime tool surface", () => {
       diagnostics: [],
     } as never);
 
-    const transformed = createEasyCodingTools({
+    const transformed = createPlayerOneCodingTools({
       agentId: "engram",
       sessionKey: "agent:engram:sleep:test-memory:run-1",
       workspaceDir: "/test/workspace",

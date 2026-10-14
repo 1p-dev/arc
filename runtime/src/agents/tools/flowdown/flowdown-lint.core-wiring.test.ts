@@ -25,8 +25,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../../../easy-db/database.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../../player-one-db/database.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import { coreToolFactories } from "../../../plugins/core-registrations.js";
 // Side-effect import: the module calls `installCoreAgentTools()` at the bottom,
 // which is exactly how the runtime installs these tools (server.impl.ts).
@@ -107,15 +107,15 @@ beforeEach(() => {
   flowPath = join(workspace, "flows", "core-wiring-lint", "FLOW.md");
   mkdirSync(join(workspace, "flows", "core-wiring-lint"), { recursive: true });
   writeFileSync(flowPath, SOURCE, "utf8");
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
 });
 
 afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

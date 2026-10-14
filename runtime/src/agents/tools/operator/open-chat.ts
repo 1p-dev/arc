@@ -13,7 +13,7 @@
  *
  * Moved from the plugin in plugin-migration chunk 16; the body is the
  * plugin's. `plugin/src/register-agent-tools.ts` still registers it, through
- * the `easy/plugin-sdk/easy-operator-channel` seam, until chunk 23 moves that
+ * the `player-one/plugin-sdk/player-one-operator-channel` seam, until chunk 23 moves that
  * registrar.
  */
 

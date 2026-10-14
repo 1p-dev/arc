@@ -1,5 +1,5 @@
 /**
- * The boot call, over a real `:memory:` easy.db: the installed runtime is the
+ * The boot call, over a real `:memory:` 1p.db: the installed runtime is the
  * one the doors and the tool factories reach, and it runs the real catalogue
  * and vendored schemas (the `yes-or-no` recipe sent as components is accepted
  * and waits; a card the catalogue refuses is a located error).
@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildUiCardsSection } from "../agents/prompt/ui-cards-section.js";
 import { TOOLS_COMMUNICATION } from "../agents/tools/policy/agent-tool-groups.js";
 import { SANDBOX_BUILTINS } from "../agents/tools/policy/agent-groups-access.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { installUiCardsAtBoot } from "./boot.js";
 import { createUiShowTool, createUiUpdateTool, readRecipeCard } from "../agents/tools/ui-show.js";
 import { getUiCardsRuntime, uiCardsTools, type UiCardsRuntime } from "./index.js";
@@ -18,14 +18,14 @@ import { recipeShowArgs } from "./recipes/recipes.test-helpers.js";
 let runtime: UiCardsRuntime | null = null;
 
 beforeEach(() => {
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
 });
 
 afterEach(() => {
   runtime?.dispose();
   runtime = null;
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
 });
 
 describe("installUiCardsAtBoot", () => {
@@ -65,7 +65,7 @@ describe("installUiCardsAtBoot", () => {
     expect(out.final).toEqual(["confirm", "cancel"]);
     const card = runtime.store.get(out.uiId as string);
     expect(card?.state).toBe("open");
-    expect(card?.catalogue).toBe("easy-chat@1");
+    expect(card?.catalogue).toBe("player-one-chat@1");
   });
 
   it("refuses a card the catalogue refuses, with a located error", async () => {

@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 function makeTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-check-file-utils-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-check-file-utils-"));
   tempDirs.push(dir);
   return dir;
 }

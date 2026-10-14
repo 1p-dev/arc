@@ -19,7 +19,7 @@
 import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
 import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
   resolveRecordingTranscribers,
@@ -125,7 +125,7 @@ function asNormalized(att: ChatAttachmentLike): NormalizedAttachment | null {
 export async function transcribeAudioAttachments(params: {
   message: string;
   attachments: ChatAttachmentLike[];
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId?: string;
   /** The chat the audio was sent in: with the agent, who is speaking (`operatorLanguageForTurn`). */
   sessionKey?: string;

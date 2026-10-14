@@ -6,18 +6,18 @@ import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plug
 import { VaultAgentImportStore, VaultCaptureStore, vaultAgentImportStore, vaultCaptureStore } from "./capture.js";
 
 /**
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so these modules are evaluated a SECOND time in a
  * registry of their own. The capture stores are a rendezvous between the two
  * halves of one HTTP exchange: `http-handler.ts` opens a capture (or an agent
- * import) in one graph, the browser or the `easy-vault import` shim comes back
+ * import) in one graph, the browser or the `player-one-vault import` shim comes back
  * to the endpoint, and the record has to be found in the other. Two
  * module-scoped `new` calls would put the pending record in a map nothing looks
  * in, and every capture would answer "invalid or already used" -- a plausible
  * product failure, not a crash.
  *
  * These tests hold both graphs at once and assert they meet. The stores are
- * held on `resolveGlobalSingleton(Symbol.for("easy.vault.capture-stores"))` for
+ * held on `resolveGlobalSingleton(Symbol.for("player-one.vault.capture-stores"))` for
  * exactly that reason.
  */
 
@@ -64,7 +64,7 @@ describe("vault capture stores across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of these modules in its graph.
-    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
@@ -72,7 +72,7 @@ describe("vault capture stores across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "capture.ts"))) as CaptureModule;
-    // The capture stores left the easy-vault-tools seam with chunk 23's http
+    // The capture stores left the player-one-vault-tools seam with chunk 23's http
     // move; the proof compiles the module by path -- the same second evaluation
     // any transitive plugin-graph import gets.
   });

@@ -29,7 +29,7 @@ export type AgentProfile = {
 
   // --- Provisioning fields (consumed by agent-provision.ts) ---
   // Present only on agents that plugin-startup should auto-create workspace
-  // + config entries for. `main` is provisioned by Easy itself so its
+  // + config entries for. `main` is provisioned by Player One itself so its
   // profile carries only the runtime/routing fields above.
   /** Free-text description seeded into the agent's bootstrap workspace. */
   description?: string;
@@ -56,7 +56,7 @@ export type AgentProfile = {
 export const BUILTIN_PROFILES: AgentProfile[] = [
   {
     agentId: "main",
-    name: "Easy",
+    name: "Player One",
     domain: "general",
     role: "worker",
     capabilities: ["conversation", "triage", "task-routing", "general-purpose", "multi-domain"],

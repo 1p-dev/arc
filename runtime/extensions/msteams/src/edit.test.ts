@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 
 // The `edit` action replaces one of the bot's own messages, the way an
 // answered question or approval settles its buttons (the gateway settles
@@ -40,7 +40,7 @@ vi.mock("./runtime.js", () => ({
 import { msteamsPlugin } from "./channel.js";
 import { editMessageMSTeams } from "./send.js";
 
-const CONFIGURED = { channels: { msteams: { appId: "a", appPassword: "p", tenantId: "t" } } } as unknown as EasyConfig;
+const CONFIGURED = { channels: { msteams: { appId: "a", appPassword: "p", tenantId: "t" } } } as unknown as PlayerOneConfig;
 
 describe("msteams edit", () => {
   beforeEach(() => {
@@ -71,7 +71,7 @@ describe("msteams edit", () => {
     const discovery = msteamsPlugin.actions?.describeMessageTool?.({ cfg: CONFIGURED } as never);
     expect(discovery?.actions).toContain("edit");
     expect(discovery?.capabilities).toEqual(expect.arrayContaining(["buttons", "interactive"]));
-    const unconfigured = msteamsPlugin.actions?.describeMessageTool?.({ cfg: {} as EasyConfig } as never);
+    const unconfigured = msteamsPlugin.actions?.describeMessageTool?.({ cfg: {} as PlayerOneConfig } as never);
     expect(unconfigured?.capabilities ?? []).not.toContain("buttons");
   });
 

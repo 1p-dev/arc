@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The k8s memory-system indexing gap (2026-07-03): fold's own file watcher is
-// off on tenants and the Easy notifier keyed only on workspaces.foldProjectId,
+// off on tenants and the Player One notifier keyed only on workspaces.foldProjectId,
 // so memory writes never reached fold. The reworked notifier:
 //   1. batches per BINDING (`ws:<id>` / `ms:<slug>`) and sends paths relative
 //      to the PROJECT'S indexed root — fold joins them onto root_path, so the
@@ -123,17 +123,17 @@ describe("fold change notifier", () => {
 
   it("watch-ignore filter is scoped BELOW the root — a dot-dir in the root's own path must not kill the watcher", async () => {
     // Live incident (tenant-1a2b3c4e, 2026-07-04): the standard workspace base is
-    // ~/.openclaw/workspaces; testing the dot-regex against ABSOLUTE paths
-    // matched "/.openclaw/" and chokidar ignored the root itself — zero dirs
+    // ~/.1p/workspaces; testing the dot-regex against ABSOLUTE paths
+    // matched "/.1p/" and chokidar ignored the root itself — zero dirs
     // watched on every standard install since the chokidar switch.
     const { makeWatchIgnoreFilter } = await import("../../runtime/src/events/workspace-watcher.js");
-    const root = "/home/node/.openclaw/workspaces";
+    const root = "/home/node/.1p/workspaces";
     const ignore = makeWatchIgnoreFilter(root);
     expect(ignore(root)).toBe(false); // the root itself
     expect(ignore(`${root}/main-mem`)).toBe(false);
     expect(ignore(`${root}/main-mem/memory/inbox/x.md`)).toBe(false);
     expect(ignore(`${root}/main/.git/objects/aa`)).toBe(true);
-    expect(ignore(`${root}/main/.openclaw/workspace-state.json`)).toBe(true);
+    expect(ignore(`${root}/main/.1p/workspace-state.json`)).toBe(true);
     expect(ignore(`${root}/main/node_modules/pkg/index.js`)).toBe(true);
     expect(ignore(`${root}/main/repo/node_modules`)).toBe(true);
     expect(ignore(`${root}/main/captures/ce2e903c9473c5d8d60cf77de972b8db.json`)).toBe(true);

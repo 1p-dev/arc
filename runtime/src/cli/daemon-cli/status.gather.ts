@@ -1,5 +1,5 @@
 import { createConfigIO, resolveConfigPath, resolveGatewayPort, resolveStateDir } from "../../config/config.js";
-import type { EasyConfig, GatewayBindMode, GatewayControlUiConfig } from "../../config/types.js";
+import type { PlayerOneConfig, GatewayBindMode, GatewayControlUiConfig } from "../../config/types.js";
 import { readLastGatewayErrorLine } from "../../daemon/diagnostics.js";
 import type { FindExtraGatewayServicesOptions } from "../../daemon/inspect.js";
 import { findExtraGatewayServices } from "../../daemon/inspect.js";
@@ -48,8 +48,8 @@ type PortStatusSummary = {
 
 type DaemonConfigContext = {
   mergedDaemonEnv: Record<string, string | undefined>;
-  cliCfg: EasyConfig;
-  daemonCfg: EasyConfig;
+  cliCfg: PlayerOneConfig;
+  daemonCfg: PlayerOneConfig;
   cliConfigSummary: ConfigSummary;
   daemonConfigSummary: ConfigSummary;
   configMismatch: boolean;
@@ -181,8 +181,8 @@ async function loadDaemonConfigContext(serviceEnv?: Record<string, string>): Pro
 }
 
 async function resolveGatewayStatusSummary(params: {
-  daemonCfg: EasyConfig;
-  cliCfg: EasyConfig;
+  daemonCfg: PlayerOneConfig;
+  cliCfg: PlayerOneConfig;
   mergedDaemonEnv: Record<string, string | undefined>;
   commandProgramArguments?: string[];
   rpcUrlOverride?: string;

@@ -46,13 +46,13 @@ export type FoldRetryUnindexedResult = {
  * The containment test goes through the canon's `relativeWithin`, which is the
  * one API in this repository allowed to answer "is this path inside that root"
  * -- a hand-rolled prefix test here would be helper fifty-one, the class that
- * stopped a runtime booting on 2026-09-02 by reading `~/.openclaw/...` and
- * `~/.easy/...` as different directories. Answering containment and the
+ * stopped a runtime booting on 2026-09-02 by reading `~/.1p/...` and
+ * `~/.1p/...` as different directories. Answering containment and the
  * remainder in ONE call is also the rule that keeps the two from disagreeing.
  *
  * `realpath: false` because these paths are in FOLD's path space, not this
  * runtime's: one workspace is `/data/workspaces/bay` to Fold and
- * `/home/node/.openclaw/workspaces/bay` here. Statting Fold's spelling on our
+ * `/home/node/.1p/workspaces/bay` here. Statting Fold's spelling on our
  * filesystem would ask a question about the wrong machine's disk and answer it
  * wrongly, so the comparison stays lexical, which is all that is needed for a
  * path that came from Fold and is going straight back to it.

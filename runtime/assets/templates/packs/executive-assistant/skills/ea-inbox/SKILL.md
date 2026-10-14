@@ -2,7 +2,7 @@
 name: ea-inbox
 parent: ea-core
 description: "Inbox triage — sort every message into handle / route / flag / defer, draft in the principal's voice, hold replies, and hold the line on what is never sent for them."
-metadata: {"easy": {"emoji": "📥", "always": false}}
+metadata: {"player-one": {"emoji": "📥", "always": false}}
 disable-model-invocation: true
 ---
 

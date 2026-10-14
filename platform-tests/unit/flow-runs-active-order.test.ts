@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import { createRun, listRuns } from "../../runtime/src/flowdown/store/runs.js";
 // The run status is flowdown's own type; the orchestration seam does not
 // re-export it, and the registry this suite drives reads it from there.
@@ -17,7 +17,7 @@ import type { FlowRunStatus } from "../../runtime/src/flowdown/lib/types.js";
 let dir: string;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "easy-flow-active-order-"));
+  dir = mkdtempSync(join(tmpdir(), "player-one-flow-active-order-"));
   setDbPathForTests(join(dir, "orchestration.db"));
 });
 

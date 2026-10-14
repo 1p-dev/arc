@@ -22,7 +22,7 @@ const {
 
 // Doubled at the modules `setup-tool.ts` imports, NOT at the seam. It moved
 // into the runtime with this chunk and now imports `./credentials.js` and
-// `./config.js` directly, so a double aimed at `easy/plugin-sdk/easy-voice`
+// `./config.js` directly, so a double aimed at `player-one/plugin-sdk/player-one-voice`
 // resolves nothing the code under test binds: the real readers run, find no
 // credentials on the machine, and every case fails as `no_credential` -- which
 // reads as a defect in the tool rather than a mis-aimed double.

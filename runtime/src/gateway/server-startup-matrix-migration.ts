@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { autoPrepareLegacyMatrixCrypto } from "../infra/matrix-legacy-crypto.js";
 import { autoMigrateLegacyMatrixState } from "../infra/matrix-legacy-state.js";
 import {
@@ -28,7 +28,7 @@ async function runBestEffortMatrixMigrationStep(params: {
 }
 
 export async function runStartupMatrixMigration(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   log: MatrixMigrationLogger;
   trigger?: string;

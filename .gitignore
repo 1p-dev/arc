@@ -45,8 +45,8 @@ dev-certs/
 # Claude Code local state
 .claude/
 
-# Easy local config
-.openclaw/
+# Player One local config
+.1p/
 .local*
 
 # Cloudflare Wrangler local cache
@@ -62,7 +62,7 @@ runtime/.state/
 *.swp
 *.swo
 *~
-/.openclaw
+/.1p
 .docker-volumes/
 .docker-files/
 .tmp*

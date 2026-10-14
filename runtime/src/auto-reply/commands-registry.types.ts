@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 
 export type CommandScope = "text" | "native" | "both";
 
@@ -7,7 +7,7 @@ export type CommandCategory = "session" | "options" | "status" | "management" | 
 export type CommandArgType = "string" | "number" | "boolean";
 
 export type CommandArgChoiceContext = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   provider?: string;
   model?: string;
   command: ChatCommandDefinition;
@@ -74,7 +74,7 @@ export type CommandDetection = {
 };
 
 export type ShouldHandleTextCommandsParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   surface: string;
   commandSource?: "text" | "native";
 };

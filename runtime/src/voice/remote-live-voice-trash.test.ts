@@ -26,7 +26,7 @@ vi.mock("./remote-live-voice.js", async (importOriginal) => ({
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { clearConfigCache } from "../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { trashHandlers } from "../gateway/server-methods/trash.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { getTrashItem } from "../trash/store.js";
@@ -39,13 +39,13 @@ let tempRoot = "";
 let previousStateDir: string | undefined;
 
 beforeEach(() => {
-  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-fast-voice-trash-"));
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-fast-voice-trash-"));
   const stateDir = path.join(tempRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
-  setChatCatalogDbPathForTests(path.join(stateDir, "easy.db"));
+  setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
   setOrchestrationDbPathForTests(path.join(stateDir, "orchestration.db"));
   clearConfigCache();
 });
@@ -58,9 +58,9 @@ afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   clearConfigCache();
   fs.rmSync(tempRoot, { recursive: true, force: true });

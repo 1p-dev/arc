@@ -25,7 +25,7 @@ vi.mock("../../runtime/src/search/search-indexer.js", () => ({
 // both sides of the module's move into the runtime (plugin-migration chunk 22).
 vi.mock("../../runtime/src/platform/build-info.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/platform/build-info.js")>()),
-  getEasyBuildInfo: () => ({ version: "0.0.0", commit: "" }),
+  getPlayerOneBuildInfo: () => ({ version: "0.0.0", commit: "" }),
 }));
 
 const { buildComponentVersionsSection, getComponentVersions, registerComponentVersionsRpc } =
@@ -35,7 +35,7 @@ const { resolveGlobalSingleton } = await import("../../runtime/src/shared/global
 /** The cache slot is one per process; a test that starts the timer hands it back. */
 function stopRefreshTimerForTests(): void {
   const slot = resolveGlobalSingleton<{ refreshTimer: NodeJS.Timeout | null }>(
-    Symbol.for("easy.platform.component-versions"),
+    Symbol.for("player-one.platform.component-versions"),
     () => ({ refreshTimer: null }),
   );
   if (slot.refreshTimer) clearInterval(slot.refreshTimer);
@@ -134,7 +134,7 @@ describe("the ## Component versions block", () => {
     // key, so a connected tunnel contributed no line. Now the slot produces
     // the line and the old key is inert (the control).
     const slot = resolveGlobalSingleton<{ client: unknown }>(
-      Symbol.for("easy.voice.tunnel-client"),
+      Symbol.for("player-one.voice.tunnel-client"),
       () => ({ client: null }),
     );
     const previous = slot.client;
@@ -157,7 +157,7 @@ describe("the ## Component versions block", () => {
 
   it("resolves the platform version once per process and answers later calls from the slot ([BEHAVIOUR] F4)", async () => {
     const slot = resolveGlobalSingleton<{ platformVersion: string | undefined }>(
-      Symbol.for("easy.platform.component-versions"),
+      Symbol.for("player-one.platform.component-versions"),
       () => ({ platformVersion: undefined }),
     );
     slot.platformVersion = undefined;

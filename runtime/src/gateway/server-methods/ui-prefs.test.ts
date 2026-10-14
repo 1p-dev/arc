@@ -2,20 +2,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { onUiPrefsUpdated } from "../../ui-prefs/events.js";
 import { uiPrefsHandlers } from "./ui-prefs.js";
 
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-ui-prefs-rpc-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-ui-prefs-rpc-"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -31,7 +31,7 @@ async function call(method: "ui.prefs.get" | "ui.prefs.set", params: Record<stri
 }
 
 describe("UI preferences gateway handlers", () => {
-  it("persists patches in easy.db", async () => {
+  it("persists patches in 1p.db", async () => {
     expect(await call("ui.prefs.get")).toMatchObject({ ok: true, payload: { prefs: {} } });
     expect(
       await call("ui.prefs.set", {
@@ -44,7 +44,7 @@ describe("UI preferences gateway handlers", () => {
       },
     });
 
-    closeEasyDb();
+    closePlayerOneDb();
 
     expect(await call("ui.prefs.get")).toMatchObject({
       ok: true,

@@ -1,9 +1,9 @@
 ---
 name: admin-ui-pages
 tags: [admin, pages, routes, settings, providers, vault, alerts, backups, engram, restart, resources, usage, security, navigate, sub-tab, admin-menu, directory, mcp, harness]
-description: "Directory of every page in the Easy web UI's Admin menu (/admin and its sub-routes): what the operator does on each, and every sub-tab route. Load when sending an operator to an Admin page or when you need a sub-tab route exactly: where do I change this setting, providers page, vault page, backups tab, runtime restart."
+description: "Directory of every page in the Player One web UI's Admin menu (/admin and its sub-routes): what the operator does on each, and every sub-tab route. Load when sending an operator to an Admin page or when you need a sub-tab route exactly: where do I change this setting, providers page, vault page, backups tab, runtime restart."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F5C2"
 ---
 
@@ -27,14 +27,14 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/resources#cpu` | Resources: CPU | CPU use, its core allowance, and throttling history. |
 | `/admin/resources#disk` | Resources: Storage | One bar per disk, split into what is filling it, with a legend and a cleanup offer. |
 | `/admin/resources#browser-processes` | Resources: Browser | Managed Chrome profiles, tabs, agent use and the ownership-proved process footprint. |
-| `/admin/resources#top-processes` | Resources: Top processes | The heaviest individual processes, plus Easy's own runtime split. |
+| `/admin/resources#top-processes` | Resources: Top processes | The heaviest individual processes, plus Player One's own runtime split. |
 | `/admin/gateway` | Runtime | Connection details, session key and language, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
 | `/admin/branding` | Branding | The installation name and description, display logo and app icon: what everyone sees. |
 | `/admin/user` | User | A link to the operator's contact card (their name, line, picture, timezone and notes for agents), plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
 | `/admin/usage` | Usage: Overview | Token and cost usage across providers, agents and sessions, with time-range filtering. Where the spend is going. |
 | `/admin/usage/calls` | Usage: API calls | One row per call external apps made through the LLM endpoints, newest first: model, prompt size and excerpt, tokens, cost, duration and outcome. Filter by key, model or outcome. Recent calls only; the daily spend totals are permanent. |
-| `/admin/backups` | Backups: Backup | Back up the whole instance: **Back up now** offers two choices, **Download a backup** or **Move to another Easy** by code, each with **Include secrets** and its passphrase; parts can be downloaded as each is written, all into a folder, or as one file once complete; **Past backups** is folded below. The "..." menu opens the per-type sections. |
-| `/admin/backups/restore` | Backups: Restore | **Pull from another Easy** with a move code, or restore from files on the drop zone (the parts, or the backup as one file); `?import=<id>` opens one import at its current state. |
+| `/admin/backups` | Backups: Backup | Back up the whole instance: **Back up now** offers two choices, **Download a backup** or **Move to another Player One** by code, each with **Include secrets** and its passphrase; parts can be downloaded as each is written, all into a folder, or as one file once complete; **Past backups** is folded below. The "..." menu opens the per-type sections. |
+| `/admin/backups/restore` | Backups: Restore | **Pull from another Player One** with a move code, or restore from files on the drop zone (the parts, or the backup as one file); `?import=<id>` opens one import at its current state. |
 | `/admin/backups/restore/chosen` | Backups: Import chosen items | The merge review: bring chosen items from a backup into this instance as it is. Also in the "..." menu. |
 | `/admin/backups/log` | Backups: Log | What has been backed up, restored, moved or deleted here, and when. |
 | `/admin/backups/<section>` | Backups: one "..." section | `projects` (the Project Bundle), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts` and `chats`; the menu's first entry, Back up or restore everything, leads back to the tabs. |
@@ -66,7 +66,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/agent-sharing/shared-with-you` | Agent Sharing: Shared with you | Paste a link somebody sent, see the card behind it, ask, and send them the code; the agent arrives once they enter it. Then view, refresh, remove or end the access of the agents that arrived, and join a chat another installation invited you to. |
 | `/admin/agent-sharing/public-links` | Agent Sharing: Public links | Open a sandboxed, published agent to anyone with the address, with optional limits; suspend, resume, give it a new address, change limits or close it. |
 | `/admin/agent-sharing/people` | Agent Sharing: People & agents | Everybody who talked to an agent here from another installation or a public link, as contacts: filter by agent or person, connection and verified, rename in place, open one on the Contacts page. |
-| `/admin/mcp` | MCP | Connect a coding harness (Claude Code, Codex, Cursor, VS Code, any MCP client) to this installation in three steps: a key (create one, or paste or reissue an existing one), the harness (one prompt that has it set itself up, or the lines to do it by hand, with the key filled in), and the line that has it watch. What a harness can do, the Easy skill and stdio-only clients sit in closed panels. |
+| `/admin/mcp` | MCP | Connect a coding harness (Claude Code, Codex, Cursor, VS Code, any MCP client) to this installation in three steps: a key (create one, or paste or reissue an existing one), the harness (one prompt that has it set itself up, or the lines to do it by hand, with the key filled in), and the line that has it watch. What a harness can do, the Player One skill and stdio-only clients sit in closed panels. |
 | `/admin/channels` | Messaging | Messaging and email connections: connect, disconnect, repair, refresh, test and inspect status. Test sends through the operator alert path, the same check `/admin/alerts` runs, so it appears only on the channels that path can reach (not email). |
 | `/admin/phone-lines` | Phone lines | The telephone lines agents answer and call from: each line's numbers, where callers' words go, the model and webhook URLs to copy into the provider, Test, Edit and Remove; below, the recent calls with how each ended, Open chat and Hang up on a live one. A new line is registered by asking the assistant. |
 | `/admin/webhooks` | Webhooks | Inbound webhook endpoints that trigger flows and agents. |
@@ -84,7 +84,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/vault/<itemId>` | Vault: one item | That item's overview; `/requests` and `/activity` under it are scoped to it. |
 | `/admin/api-keys` | API keys: LLM endpoints | The keys external apps use to reach this installation through its LLM endpoints: create with an optional expiry, revoke, and see when each was last used. The full key is shown once, at creation. Was a section on LLM Endpoints. |
 | `/admin/api-keys/mcp` | API keys: MCP | Harness access (MCP): the keys coding harnesses connect with, each with what it may do; revoke one, or create or reissue one with the MCP page's key picker, which then shows how to connect with it. |
-| `/admin/devices` | Devices | Every browser and Easy Rider computer holding a credential here: approve a pairing request (replacing an old row after a reinstall), rename, **Forget** (it can pair again) or **Revoke** (banned for good), tidy stale rows, sign this browser out. |
+| `/admin/devices` | Devices | Every browser and Sidekick computer holding a credential here: approve a pairing request (replacing an old row after a reinstall), rename, **Forget** (it can pair again) or **Revoke** (banned for good), tidy stale rows, sign this browser out. |
 
 ## Memory
 

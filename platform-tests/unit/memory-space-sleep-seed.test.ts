@@ -8,14 +8,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
  * that still carries the emergency sleep disable of 2026-07-21.
  *
  * That procedure left a trigger on the registry that pins every
- * `memory_systems.sleep_enabled` to 0. Easy seeded a new Space's coordinator
+ * `memory_systems.sleep_enabled` to 0. Player One seeded a new Space's coordinator
  * row from that mirror, so on tenant-1a2b3c4e every new Space started with sleep
  * off although `memory_system_create` wrote `enabled: true` (the v0.3.280 and
- * v0.3.282 shakedowns). Real registry, real easy.db, the trigger exactly as
+ * v0.3.282 shakedowns). Real registry, real 1p.db, the trigger exactly as
  * it is installed on the tenant.
  */
 
-const ENV_KEYS = ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN"] as const;
+const ENV_KEYS = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN"] as const;
 const EMERGENCY_TRIGGER = `CREATE TRIGGER memory_sleep_emergency_disable
 AFTER UPDATE OF sleep_enabled ON memory_systems
 WHEN NEW.sleep_enabled <> 0
@@ -32,17 +32,17 @@ beforeAll(() => {
 
 beforeEach(async () => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "memory-sleep-seed-"));
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "missing-openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "missing-1p.json");
   delete process.env.FOLD_URL;
   delete process.env.FOLD_TOKEN;
-  const store = await import("../../runtime/src/easy-db/orchestration-store.js");
+  const store = await import("../../runtime/src/player-one-db/orchestration-store.js");
   store.closeOrchestrationDb();
   store.setOrchestrationDbPathForTests(path.join(stateDir, "orchestration.db"));
 });
 
 afterEach(async () => {
-  const store = await import("../../runtime/src/easy-db/orchestration-store.js");
+  const store = await import("../../runtime/src/player-one-db/orchestration-store.js");
   store.closeOrchestrationDb();
   store.setOrchestrationDbPathForTests(null);
   fs.rmSync(stateDir, { recursive: true, force: true });
@@ -84,7 +84,7 @@ async function createSpace(slug: string, sleepEnabled: boolean): Promise<void> {
 
 /**
  * Discovery as the coordinator runs it: the provider's Spaces, seeded into
- * easy.db. `sleepEnabled` and the thresholds come from the descriptor's seed,
+ * 1p.db. `sleepEnabled` and the thresholds come from the descriptor's seed,
  * as `toLegacyMemorySpace` (engram/runtime-adapter.ts) maps them.
  */
 async function discover(): Promise<void> {
@@ -107,7 +107,7 @@ async function discover(): Promise<void> {
 
 describe("a new Memory Space's sleep on a tenant with the emergency disable trigger", () => {
   it("starts with sleep on when its create asked for sleep on", async () => {
-    const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     const { getEngramMemorySettings } = await import("../../runtime/src/engram/store.js");
     getOrchestrationDb().exec(EMERGENCY_TRIGGER);
 
@@ -123,7 +123,7 @@ describe("a new Memory Space's sleep on a tenant with the emergency disable trig
   });
 
   it("starts with sleep off when its create asked for sleep off", async () => {
-    const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     const { getEngramMemorySettings } = await import("../../runtime/src/engram/store.js");
     getOrchestrationDb().exec(EMERGENCY_TRIGGER);
 
@@ -132,7 +132,7 @@ describe("a new Memory Space's sleep on a tenant with the emergency disable trig
     expect(getEngramMemorySettings("probe-off")).toMatchObject({ sleepEnabled: false });
   });
 
-  it("leaves a Space Easy already knows exactly as it is", async () => {
+  it("leaves a Space Player One already knows exactly as it is", async () => {
     const { getEngramMemorySettings, updateEngramMemorySettings } = await import("../../runtime/src/engram/store.js");
     await createSpace("probe-known", true);
     await discover();

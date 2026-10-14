@@ -48,7 +48,7 @@ export const DOOR_REFUSAL_CODES = [
 ] as const;
 export type DoorRefusalCode = (typeof DOOR_REFUSAL_CODES)[number];
 
-export type EasyAgentErrorCode =
+export type PlayerOneAgentErrorCode =
   | LimitRefusalCode
   | DoorRefusalCode
   /** A2A `TASK_NOT_FOUND`: the conversation or task this client named is not there for it. */
@@ -66,7 +66,7 @@ export type EasyAgentErrorCode =
   /** An answer this client cannot read. */
   | "invalid_response";
 
-export type EasyAgentErrorOptions = {
+export type PlayerOneAgentErrorOptions = {
   cause?: unknown;
   /** The HTTP status, when there was one. */
   status?: number;
@@ -76,13 +76,13 @@ export type EasyAgentErrorOptions = {
   reason?: string;
 };
 
-export class EasyAgentError extends Error {
-  readonly code: EasyAgentErrorCode;
+export class PlayerOneAgentError extends Error {
+  readonly code: PlayerOneAgentErrorCode;
   readonly status?: number;
   readonly notice?: string;
   readonly reason?: string;
 
-  constructor(code: EasyAgentErrorCode, message: string, options: EasyAgentErrorOptions = {}) {
+  constructor(code: PlayerOneAgentErrorCode, message: string, options: PlayerOneAgentErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = new.target.name;
     this.code = code;
@@ -97,7 +97,7 @@ export class EasyAgentError extends Error {
  * long, or a repeat). Nothing was taken, and the conversation is still there:
  * `notice` is what to show the person.
  */
-export class LimitReachedError extends EasyAgentError {
+export class LimitReachedError extends PlayerOneAgentError {
   declare readonly code: LimitRefusalCode;
   declare readonly notice: string;
 }
@@ -106,16 +106,16 @@ export class LimitReachedError extends EasyAgentError {
  * The link does not work: suspended, rotated, closed or never there. The
  * server gives one answer for all four, so this does too.
  */
-export class LinkUnavailableError extends EasyAgentError {}
+export class LinkUnavailableError extends PlayerOneAgentError {}
 
 /**
  * The conversation this client holds is not there for it any more. `reset()`
  * forgets it, and the next message starts a new one.
  */
-export class ConversationNotFoundError extends EasyAgentError {}
+export class ConversationNotFoundError extends PlayerOneAgentError {}
 
 /** The link could not be reached, or answered with a status nothing explains. */
-export class NetworkError extends EasyAgentError {}
+export class NetworkError extends PlayerOneAgentError {}
 
 export function isLimitRefusalCode(value: unknown): value is LimitRefusalCode {
   return typeof value === "string" && (LIMIT_REFUSAL_CODES as readonly string[]).includes(value);
@@ -126,11 +126,11 @@ export function isDoorRefusalCode(value: unknown): value is DoorRefusalCode {
 }
 
 /** The error for one of the door's words, with the status it came with. */
-export function doorRefusal(code: DoorRefusalCode, status: number): EasyAgentError {
+export function doorRefusal(code: DoorRefusalCode, status: number): PlayerOneAgentError {
   const message = `the link refused the request: ${code}`;
   return code === "unknown_open_publication"
     ? new LinkUnavailableError(code, "this link is not available", { status })
-    : new EasyAgentError(code, message, { status });
+    : new PlayerOneAgentError(code, message, { status });
 }
 
 /** A caller's abort, which is passed through as it is rather than wrapped. */

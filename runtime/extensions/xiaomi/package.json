@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/xiaomi-provider",
+  "name": "@player-one/xiaomi-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy Xiaomi provider plugin",
+  "description": "Player One Xiaomi provider plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

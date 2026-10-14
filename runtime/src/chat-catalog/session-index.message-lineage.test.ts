@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { sessionIndexOnMessage, sessionIndexSetLineage } from "./session-index.js";
 
 /**
@@ -12,12 +12,12 @@ const LEAD = "agent:main:aa:lead";
 const HELPER = "agent:general:subagent:helper-1";
 
 beforeEach(() => {
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
 });
 
 describe("sessionIndexOnMessage hands back the row's lineage", () => {

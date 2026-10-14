@@ -15,19 +15,19 @@ export const SYSTEM_MESSAGE_MODEL_EXPLANATION =
  * run inputs only receive at persistence time. Serializers rebuild payload
  * messages, so the field never reaches a provider or the transcript.
  */
-export const SYSTEM_ENTRY_WIRE_STAMP = "openclawSystemEntry";
+export const SYSTEM_ENTRY_WIRE_STAMP = "playerOneSystemEntry";
 /** Wire-only marker preserving the team-message/guidance boundary during validation. */
-export const TEAM_CHAT_GUIDANCE_WIRE_STAMP = "openclawTeamChatGuidance";
+export const TEAM_CHAT_GUIDANCE_WIRE_STAMP = "playerOneTeamChatGuidance";
 /**
  * Wire-only marker naming a converted `agent-turn-context` entry, the
  * trailing context the runtime appends after the turn's input
  * (`pi-embedded-runner/trailing-model-context.ts`). Conversion deletes
- * `openclawSystem`, and a replayed history is converted when it loads, so
+ * `playerOneSystem`, and a replayed history is converted when it loads, so
  * without this the entry could be told apart only while it was live, and the
  * rules that keep it byte-stable (never merged, compared before a new copy is
  * written) would hold on the call that sent it and not on the replay (#888).
  */
-export const AGENT_TURN_CONTEXT_WIRE_STAMP = "openclawAgentTurnContext";
+export const AGENT_TURN_CONTEXT_WIRE_STAMP = "playerOneAgentTurnContext";
 
 /**
  * Marks the text block a converted typed entry carries, so the per-call
@@ -44,7 +44,7 @@ export const AGENT_TURN_CONTEXT_WIRE_STAMP = "openclawAgentTurnContext";
  * 2026-09-29). The finalised request carries no marker, and pi-ai sends only a
  * text block's type and text.
  */
-const SYSTEM_MESSAGE_TEXT_BLOCK = "openclawSystemMessageText";
+const SYSTEM_MESSAGE_TEXT_BLOCK = "playerOneSystemMessageText";
 type TextBlock = {
   type: "text";
   text: string;
@@ -126,8 +126,8 @@ function markPlainSystemMessageContent(content: unknown): unknown[] {
 function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): AgentMessage {
   const raw = message as unknown as Record<string, unknown>;
   const next = { ...raw };
-  delete next.openclawSystem;
-  delete next.openclawAbort;
+  delete next.playerOneSystem;
+  delete next.playerOneAbort;
 
   if (raw.role === "assistant") {
     delete next.api;
@@ -172,7 +172,7 @@ export function isAgentTurnContextMessage(message: unknown): boolean {
   if (raw[AGENT_TURN_CONTEXT_WIRE_STAMP] === true) {
     return true;
   }
-  const system = raw.openclawSystem;
+  const system = raw.playerOneSystem;
   return (
     !!system &&
     typeof system === "object" &&
@@ -303,7 +303,7 @@ export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMe
   const converted: AgentMessage[] = [];
   for (const message of messages) {
     const raw = message as unknown as Record<string, unknown>;
-    const meta = normalizeSystemEntryMeta(raw.openclawSystem);
+    const meta = normalizeSystemEntryMeta(raw.playerOneSystem);
     if (!meta) {
       converted.push(message);
       continue;

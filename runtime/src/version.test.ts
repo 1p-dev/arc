@@ -21,7 +21,7 @@ import {
 const STAMPED_BUILD = resolveUsableRuntimeVersion(VERSION) !== undefined;
 
 async function withTempDir<T>(run: (dir: string) => Promise<T>): Promise<T> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-version-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-version-"));
   try {
     return await run(dir);
   } finally {
@@ -98,7 +98,7 @@ describe("version resolution", () => {
     });
   });
 
-  it("ignores non-openclaw package and blank build-info versions", async () => {
+  it("ignores non-player-one package and blank build-info versions", async () => {
     await withTempDir(async (root) => {
       await writeJsonFixture(root, "package.json", { name: "other-package", version: "9.9.9" });
       await writeJsonFixture(root, "build-info.json", { version: "  " });
@@ -149,11 +149,11 @@ describe("version resolution", () => {
     });
   });
 
-  it("prefers EASY_VERSION over service and package versions", () => {
+  it("prefers PLAYER_ONE_VERSION over service and package versions", () => {
     expect(
       resolveRuntimeServiceVersion({
-        EASY_VERSION: "9.9.9",
-        EASY_SERVICE_VERSION: "2.2.2",
+        PLAYER_ONE_VERSION: "9.9.9",
+        PLAYER_ONE_SERVICE_VERSION: "2.2.2",
         npm_package_version: "1.1.1",
       }),
     ).toBe("9.9.9");
@@ -172,16 +172,16 @@ describe("version resolution", () => {
   it.skipIf(!STAMPED_BUILD)("prefers runtime VERSION over service/package markers and ignores blank env values", () => {
     expect(
       resolveRuntimeServiceVersion({
-        EASY_VERSION: "   ",
-        EASY_SERVICE_VERSION: "  2.0.0  ",
+        PLAYER_ONE_VERSION: "   ",
+        PLAYER_ONE_SERVICE_VERSION: "  2.0.0  ",
         npm_package_version: "1.0.0",
       }),
     ).toBe(VERSION);
 
     expect(
       resolveRuntimeServiceVersion({
-        EASY_VERSION: " ",
-        EASY_SERVICE_VERSION: "\t",
+        PLAYER_ONE_VERSION: " ",
+        PLAYER_ONE_SERVICE_VERSION: "\t",
         npm_package_version: " 1.0.0-package ",
       }),
     ).toBe(VERSION);
@@ -189,8 +189,8 @@ describe("version resolution", () => {
     expect(
       resolveRuntimeServiceVersion(
         {
-          EASY_VERSION: "",
-          EASY_SERVICE_VERSION: " ",
+          PLAYER_ONE_VERSION: "",
+          PLAYER_ONE_SERVICE_VERSION: " ",
           npm_package_version: "",
         },
         "fallback",

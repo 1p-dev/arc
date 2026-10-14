@@ -6,7 +6,7 @@
  * Core owns this because core is its only consumer (the explicit-session-key
  * dispatch table beside this file) and it is a pure string transform. Importing
  * it from the discord extension put a channel extension in the graph of every
- * sessions seam (`easy/plugin-sdk/easy-sessions`, `easy-session-files`), and
+ * sessions seam (`player-one/plugin-sdk/player-one-sessions`, `player-one-session-files`), and
  * a load-time registry would answer differently while the discord plugin is not
  * loaded, where this answers the same in every state.
  */

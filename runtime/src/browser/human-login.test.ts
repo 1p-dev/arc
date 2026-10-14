@@ -73,7 +73,7 @@ const loadConfig = vi.fn(() => ({
 beforeEach(() => {
   vi.clearAllMocks();
   pageWatcherCallbacks.length = 0;
-  downloadDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-downloads-"));
+  downloadDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-browser-downloads-"));
   __testing.setDepsForTest({
     browserStart: browserStart as never,
     browserStop: browserStop as never,
@@ -109,7 +109,7 @@ describe("human browser login", () => {
   });
 
   it("sets the persistent Chromium download preferences without losing existing settings", () => {
-    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-profile-"));
+    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-browser-profile-"));
     const preferencesDir = path.join(userDataDir, "Default");
     const preferencesPath = path.join(preferencesDir, "Preferences");
     fs.mkdirSync(preferencesDir, { recursive: true });
@@ -121,19 +121,19 @@ describe("human browser login", () => {
       }),
     );
     try {
-      __testing.prepareVisualBrowserDownloadPreferences(userDataDir, "/home/sandbox/.chrome/Easy Downloads/session");
+      __testing.prepareVisualBrowserDownloadPreferences(userDataDir, "/home/sandbox/.chrome/PlayerOne Downloads/session");
 
       const preferences = JSON.parse(fs.readFileSync(preferencesPath, "utf8"));
       expect(preferences).toMatchObject({
         homepage: "https://example.com",
         download: {
-          default_directory: "/home/sandbox/.chrome/Easy Downloads/session",
+          default_directory: "/home/sandbox/.chrome/PlayerOne Downloads/session",
           directory_upgrade: true,
           prompt_for_download: false,
           existing_setting: true,
         },
         savefile: {
-          default_directory: "/home/sandbox/.chrome/Easy Downloads/session",
+          default_directory: "/home/sandbox/.chrome/PlayerOne Downloads/session",
         },
       });
       if (process.platform !== "win32") {
@@ -150,7 +150,7 @@ describe("human browser login", () => {
     await __testing.configureDockerBrowserDownloadFallback(
       "docker",
       "container-id",
-      "/home/sandbox/.chrome/Easy Downloads/session",
+      "/home/sandbox/.chrome/PlayerOne Downloads/session",
       run,
     );
 
@@ -160,8 +160,8 @@ describe("human browser login", () => {
       expect.arrayContaining([
         "exec",
         "container-id",
-        "easy-download-fallback",
-        "/home/sandbox/.chrome/Easy Downloads/session",
+        "player-one-download-fallback",
+        "/home/sandbox/.chrome/PlayerOne Downloads/session",
       ]),
       10_000,
     );
@@ -169,7 +169,7 @@ describe("human browser login", () => {
   });
 
   it("runs Docker handoffs with the same browser executable as normal automation", () => {
-    const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-runtime-"));
+    const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-browser-runtime-"));
     const executablePath = path.join(runtimeRoot, "chrome");
     fs.writeFileSync(executablePath, "browser");
     fs.chmodSync(executablePath, 0o755);
@@ -177,20 +177,20 @@ describe("human browser login", () => {
       const runtime = __testing.resolveDockerBrowserRuntime({ executablePath } as never, "linux");
       const args = __testing.buildDockerBrowserLoginArgs({
         profile: { name: "client-one", cdpPort: 18801 } as never,
-        image: "easy-browser-login:test",
+        image: "player-one-browser-login:test",
         userDataDir: "/data/browser/client-one",
-        containerName: "easy-browser-login-test",
-        profileLabel: "easy.browser-login.profile=client-one",
+        containerName: "player-one-browser-login-test",
+        profileLabel: "player-one.browser-login.profile=client-one",
         noVncPassword: "a1B2c3D4",
         runtime,
       });
 
       expect(runtime).toEqual({
         hostDirectory: fs.realpathSync(runtimeRoot),
-        containerExecutablePath: "/opt/easy-browser-runtime/chrome",
+        containerExecutablePath: "/opt/player-one-browser-runtime/chrome",
       });
-      expect(args).toContain("EASY_BROWSER_EXECUTABLE_PATH=/opt/easy-browser-runtime/chrome");
-      expect(args).toContain(`${fs.realpathSync(runtimeRoot)}:/opt/easy-browser-runtime:ro`);
+      expect(args).toContain("PLAYER_ONE_BROWSER_EXECUTABLE_PATH=/opt/player-one-browser-runtime/chrome");
+      expect(args).toContain(`${fs.realpathSync(runtimeRoot)}:/opt/player-one-browser-runtime:ro`);
       expect(args).toContain("/data/browser/client-one:/home/sandbox/.chrome");
     } finally {
       fs.rmSync(runtimeRoot, { recursive: true, force: true });
@@ -225,11 +225,11 @@ describe("human browser login", () => {
       wmRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wmctrl-stub-"));
       const stub = path.join(wmRoot, "wmctrl");
       fs.writeFileSync(stub, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
-      process.env.EASY_WMCTRL_PATH = stub;
+      process.env.PLAYER_ONE_WMCTRL_PATH = stub;
     };
 
     afterEach(() => {
-      delete process.env.EASY_WMCTRL_PATH;
+      delete process.env.PLAYER_ONE_WMCTRL_PATH;
       if (wmRoot) {
         fs.rmSync(wmRoot, { recursive: true, force: true });
       }
@@ -712,7 +712,7 @@ describe("human browser login", () => {
     await new Promise<void>((resolve) => secondUpstream.listen(0, "127.0.0.1", resolve));
     const firstPort = (firstUpstream.address() as AddressInfo).port;
     const secondPort = (secondUpstream.address() as AddressInfo).port;
-    const replacementDownloadDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-replacement-downloads-"));
+    const replacementDownloadDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-browser-replacement-downloads-"));
     startBackend
       .mockResolvedValueOnce({
         mode: "local",
@@ -965,7 +965,7 @@ describe("human browser login", () => {
   });
 
   it("lists and streams completed remote-browser downloads through the handoff capability", async () => {
-    fs.writeFileSync(path.join(downloadDir, "quarterly report.csv"), "name,value\nEasy,42\n");
+    fs.writeFileSync(path.join(downloadDir, "quarterly report.csv"), "name,value\nPlayerOne,42\n");
     fs.writeFileSync(path.join(downloadDir, "still-downloading.zip.crdownload"), "partial");
     fs.mkdirSync(path.join(downloadDir, "folder"));
     const info = await startBrowserLogin({ profile: "client-one" });
@@ -1008,7 +1008,7 @@ describe("human browser login", () => {
       expect(downloaded.headers.get("content-type")).toBe("application/octet-stream");
       expect(downloaded.headers.get("content-disposition")).toContain('filename="quarterly report.csv"');
       expect(downloaded.headers.get("x-content-type-options")).toBe("nosniff");
-      expect(await downloaded.text()).toBe("name,value\nEasy,42\n");
+      expect(await downloaded.text()).toBe("name,value\nPlayerOne,42\n");
 
       const head = await fetch(`${origin}${body.downloads[0]?.url}`, { method: "HEAD" });
       expect(head.status).toBe(200);
@@ -1071,13 +1071,13 @@ describe("human browser login", () => {
       expect(await asset.text()).toBe("upstream:/app/ui.js");
 
       const viewer = await fetch(`http://127.0.0.1:${gatewayPort}${info.path}vnc.html`);
-      expect(await viewer.text()).toContain('src="app/easy-clipboard.js"');
+      expect(await viewer.text()).toContain('src="app/player-one-clipboard.js"');
       expect(viewer.headers.get("cache-control")).toBe("no-store");
 
-      const bridge = await fetch(`http://127.0.0.1:${gatewayPort}${info.path}app/easy-clipboard.js`);
+      const bridge = await fetch(`http://127.0.0.1:${gatewayPort}${info.path}app/player-one-clipboard.js`);
       expect(bridge.headers.get("content-type")).toContain("text/javascript");
       const bridgeSource = await bridge.text();
-      expect(bridgeSource).toContain('const CHANNEL = "easy.browser.clipboard.v1"');
+      expect(bridgeSource).toContain('const CHANNEL = "player-one.browser.clipboard.v1"');
       expect(bridgeSource).toContain("let allowInput = true");
       expect(bridgeSource).toContain('window.addEventListener(\n  "keydown"');
       expect(bridgeSource).toContain("navigator.clipboard.readText()");
@@ -1100,7 +1100,7 @@ describe("human browser login", () => {
       expect(bridgeSource).toContain('message.action === "refresh-control"');
       expect(bridgeSource).toContain("applyStatusControlState(payload)");
       expect(bridgeSource).toContain('const DOWNLOAD_STATUS_URL = new URL("status"');
-      expect(bridgeSource).toContain('tray.id = "easy_browser_downloads"');
+      expect(bridgeSource).toContain('tray.id = "player_one_browser_downloads"');
       expect(bridgeSource).toContain("void pollDownloads()");
     } finally {
       await new Promise<void>((resolve) => gateway.close(() => resolve()));
@@ -1136,7 +1136,7 @@ describe("human browser login", () => {
         redirect: "manual",
       });
       expect(response.headers.get("location")).toContain("view_only=1");
-      const bridge = await fetch(`http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}app/easy-clipboard.js`);
+      const bridge = await fetch(`http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}app/player-one-clipboard.js`);
       const bridgeSource = await bridge.text();
       expect(bridgeSource).toContain("let allowInput = false");
       expect(bridgeSource).toContain("cursor: not-allowed !important");

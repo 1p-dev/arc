@@ -411,8 +411,8 @@ function textOf(message) {
  * Count the turns of a voice session from `chat.history.page` rows: a spoken
  * user turn, and an assistant turn with words in it that comes after one. A
  * typed runtime entry is a user-role row too (the call-start and call-ended
- * cards, the component versions note), marked by a top-level `openclawSystem`
- * or an `__openclaw.kind`; it, a hidden synthetic input (`[[oc:...]]`) and a
+ * cards, the component versions note), marked by a top-level `playerOneSystem`
+ * or an `__playerOne.kind`; it, a hidden synthetic input (`[[oc:...]]`) and a
  * peer's row are not the caller speaking, and the prime turn's reply comes
  * before any user turn, so none of them can stand in for the call. Only counts
  * leave this function.
@@ -422,10 +422,10 @@ export function countVoiceTurns(messages) {
   let assistantAfterUser = 0;
   let seenUser = false;
   for (const message of Array.isArray(messages) ? messages : []) {
-    const meta = message?.__openclaw ?? {};
+    const meta = message?.__playerOne ?? {};
     const text = textOf(message).trim();
     if (message?.role === "user") {
-      if (meta.kind || message?.openclawSystem || !text || text.startsWith("[[oc:")) continue;
+      if (meta.kind || message?.playerOneSystem || !text || text.startsWith("[[oc:")) continue;
       if (message?.provenance?.kind === "remote_peer") continue;
       userTurns += 1;
       seenUser = true;

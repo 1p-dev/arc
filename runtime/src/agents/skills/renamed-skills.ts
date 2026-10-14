@@ -53,7 +53,7 @@ export const RENAMED_SKILLS: Readonly<Record<string, string>> = {
   "memory-main": "memory-system", // 64761b0be: the memory-* trio became memory-system
   "memory-project": "memory-system", // 64761b0be
   "memory-worker": "memory-system", // 64761b0be
-  "agency-system": "easy-system", // ffa8830ce: renamed
+  "agency-system": "player-one-system", // ffa8830ce: renamed
   "trigger-setup": "provider-setup", // e421d249f: merged into provider-setup
   "provider-builder": "provider-setup", // e421d249f: merged into provider-setup
   "large-attachment": "attachment", // 78d2fb6ed: renamed

@@ -327,9 +327,9 @@ export function createSweepEngine(options: SweepEngineOptions): SweepEngine {
     const token = (name: string, fallback: Rgb): Rgb =>
       parseCssColour(rootStyle.getPropertyValue(name)) ?? fallback;
     palette = [
-      token("--easy-swoosh-amber", SWEEP_GOLD),
-      token("--easy-swoosh-magenta", SWEEP_MAGENTA),
-      token("--easy-swoosh-purple", SWEEP_PURPLE),
+      token("--player-one-swoosh-amber", SWEEP_GOLD),
+      token("--player-one-swoosh-magenta", SWEEP_MAGENTA),
+      token("--player-one-swoosh-purple", SWEEP_PURPLE),
     ];
   }
 

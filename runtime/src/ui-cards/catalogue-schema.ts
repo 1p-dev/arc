@@ -2,10 +2,10 @@
  * The catalogue schema ajv sees at `ui_show`.
  *
  * The official v0.9.1 `basic_catalog.json` knows eighteen components and the
- * Material icon names. Easy's catalogue is thirty components with its own
+ * Material icon names. Player One's catalogue is thirty components with its own
  * props, enums and lucide icons, and the canon's `validateCardStructure`
  * (seam S1) is the one place those rules live. Handing ajv the official
- * catalogue made `ui_show` refuse every Easy component and prop (found on
+ * catalogue made `ui_show` refuse every Player One component and prop (found on
  * 2026-10-08 by the skill lane: `unknown component "ChoiceCards"`, `unknown
  * property "tone"`), so ajv now checks only what the canon does not: the
  * message envelope and the component shell (an object with a string `id` and
@@ -22,8 +22,8 @@ export function catalogueIdFor(serverToClient: JsonObject | undefined): string {
   return new URL("catalog.json", base).toString();
 }
 
-/** A catalogue whose component branches accept any Easy component shell; the canon checks the rest. */
-export function easyCatalogueSchema(serverToClient: JsonObject | undefined): JsonObject {
+/** A catalogue whose component branches accept any Player One component shell; the canon checks the rest. */
+export function playerOneCatalogueSchema(serverToClient: JsonObject | undefined): JsonObject {
   const names = [...COMPONENT_NAMES];
   const shell = (name: string): JsonObject => ({
     type: "object",
@@ -34,7 +34,7 @@ export function easyCatalogueSchema(serverToClient: JsonObject | undefined): Jso
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: catalogueIdFor(serverToClient),
-    title: "Easy chat card catalogue (shell only; the canon owns the props)",
+    title: "Player One chat card catalogue (shell only; the canon owns the props)",
     components: Object.fromEntries(names.map((name) => [name, shell(name)])),
     $defs: {
       theme: {},

@@ -9,7 +9,7 @@ import { createLoopbackGatewaySubagentBackend, shouldFallbackToLoopbackSubagent 
  * side effect (`server.impl.ts`) and healing reads the slot. `healing.ts` used
  * to import the loopback backend directly, and that one import put the
  * WebSocket client and its whole third-party tail -- 302 modules, 268 of them
- * node_modules -- on `easy/plugin-sdk/easy-flowdown`, a seam whose consumers
+ * node_modules -- on `player-one/plugin-sdk/player-one-flowdown`, a seam whose consumers
  * are the plugin's flow UI and trigger runtime and which needs none of it. The
  * edge only ever existed for a fallback that fires on a scope error.
  *

@@ -1,34 +1,34 @@
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { CURRENT_EASY_SESSION_VERSION } from "./types.js";
+import { CURRENT_PLAYER_ONE_SESSION_VERSION } from "./types.js";
 
 export type SessionTranscriptHeader = {
   type: "session";
   version: number;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
   id: string;
   timestamp: string;
   cwd: string;
   parentSession?: string;
 };
 
-export type EasySessionTranscriptHeader = SessionTranscriptHeader & {
-  easySessionVersion: number;
+export type PlayerOneSessionTranscriptHeader = SessionTranscriptHeader & {
+  playerOneSessionVersion: number;
 };
 
-/** Build a transcript header, preserving an Easy version only when the caller
+/** Build a transcript header, preserving a Player One version only when the caller
  * knows which session generation owns the file. */
 export function createSessionTranscriptHeader(params: {
   sessionId: string;
   cwd?: string;
   timestamp?: string;
   parentSession?: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
 }): SessionTranscriptHeader {
-  const easySessionVersion =
-    typeof params.easySessionVersion === "number" &&
-    Number.isSafeInteger(params.easySessionVersion) &&
-    params.easySessionVersion > 0
-      ? params.easySessionVersion
+  const playerOneSessionVersion =
+    typeof params.playerOneSessionVersion === "number" &&
+    Number.isSafeInteger(params.playerOneSessionVersion) &&
+    params.playerOneSessionVersion > 0
+      ? params.playerOneSessionVersion
       : undefined;
   return {
     type: "session",
@@ -36,20 +36,20 @@ export function createSessionTranscriptHeader(params: {
     id: params.sessionId,
     timestamp: params.timestamp ?? new Date().toISOString(),
     cwd: params.cwd ?? process.cwd(),
-    ...(easySessionVersion !== undefined ? { easySessionVersion } : {}),
+    ...(playerOneSessionVersion !== undefined ? { playerOneSessionVersion } : {}),
     ...(params.parentSession ? { parentSession: params.parentSession } : {}),
   };
 }
 
-/** Build the canonical header for a newly created Easy conversation. */
-export function createEasySessionTranscriptHeader(params: {
+/** Build the canonical header for a newly created Player One conversation. */
+export function createPlayerOneSessionTranscriptHeader(params: {
   sessionId: string;
   cwd?: string;
   timestamp?: string;
   parentSession?: string;
-}): EasySessionTranscriptHeader {
+}): PlayerOneSessionTranscriptHeader {
   return createSessionTranscriptHeader({
     ...params,
-    easySessionVersion: CURRENT_EASY_SESSION_VERSION,
-  }) as EasySessionTranscriptHeader;
+    playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
+  }) as PlayerOneSessionTranscriptHeader;
 }

@@ -2,7 +2,7 @@
  * The receiver of a file telling the sender it has it, once.
  *
  * THE RULING THIS IMPLEMENTS (`{a80}`, 2026-09-21). A receipt is a typed notice
- * riding the EXISTING conversation exchange in the Easy envelope, naming the
+ * riding the EXISTING conversation exchange in the Player One envelope, naming the
  * content grant id, the sha256 and whether the whole file verified. It is sent
  * only AFTER verification and publication, never inferred from an HTTP transfer
  * finishing, there is no route of its own, and it is idempotent on (content
@@ -109,7 +109,7 @@ const KNOWN_REFUSALS: ReadonlySet<string> = new Set<string>(Object.values(A2A_TR
  * far side branches a receipt before attribution is ever asked, so this reaches
  * a person only on a build that does not know what a receipt is.
  */
-const A2A_RECEIPT_AUTHOR: A2aWireAuthor = { kind: "agent", displayName: "Easy" };
+const A2A_RECEIPT_AUTHOR: A2aWireAuthor = { kind: "agent", displayName: "Player One" };
 
 export type A2aFileReceiptResult =
   /** It left and the peer took it. The row now records that. */

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { OPERATOR_FIRST, typedEntryChatJsonl } from "../test-helpers/typed-entry-transcript.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import {
@@ -15,10 +15,10 @@ import {
 
 describe("session cost usage", () => {
   const withStateDir = async <T>(stateDir: string, fn: () => Promise<T>): Promise<T> =>
-    await withEnvAsync({ EASY_STATE_DIR: stateDir }, fn);
+    await withEnvAsync({ PLAYER_ONE_STATE_DIR: stateDir }, fn);
 
   it("aggregates daily totals with log cost and pricing fallback", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-cost-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-cost-"));
     const sessionsDir = path.join(root, "agents", "main", "sessions");
     await fs.mkdir(sessionsDir, { recursive: true });
     const sessionFile = path.join(sessionsDir, "sess-1.jsonl");
@@ -97,7 +97,7 @@ describe("session cost usage", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     await withStateDir(root, async () => {
       const summary = await loadCostUsageSummary({ days: 30, config });
@@ -108,7 +108,7 @@ describe("session cost usage", () => {
   });
 
   it("summarizes a single session file", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-cost-session-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-cost-session-"));
     const sessionFile = path.join(root, "session.jsonl");
     const now = new Date();
 
@@ -141,7 +141,7 @@ describe("session cost usage", () => {
   });
 
   it("captures message counts, tool usage, and model usage", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-cost-session-meta-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-cost-session-meta-"));
     const sessionFile = path.join(root, "session.jsonl");
     const start = new Date("2026-02-01T10:00:00.000Z");
     const end = new Date("2026-02-01T10:05:00.000Z");
@@ -204,11 +204,11 @@ describe("session cost usage", () => {
     expect(summary?.dailyModelUsage?.[0]?.model).toBe("gpt-5.4");
   });
 
-  // Typed system entries are stored as user rows. An Easy Rider line landing
+  // Typed system entries are stored as user rows. A Sidekick line landing
   // in a fresh chat became the session's label, and every entry counted as a
   // message the operator sent.
   it("labels a session by the operator's first message and never counts a typed system entry", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-cost-typed-entries-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-cost-typed-entries-"));
     const sessionsDir = path.join(root, "agents", "main", "sessions");
     await fs.mkdir(sessionsDir, { recursive: true });
     const sessionFile = path.join(sessionsDir, "sess-typed.jsonl");
@@ -236,7 +236,7 @@ describe("session cost usage", () => {
   });
 
   it("does not exclude sessions with mtime after endMs during discovery", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-discover-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-discover-"));
     const sessionsDir = path.join(root, "agents", "main", "sessions");
     await fs.mkdir(sessionsDir, { recursive: true });
     const sessionFile = path.join(sessionsDir, "sess-late.jsonl");
@@ -256,7 +256,7 @@ describe("session cost usage", () => {
   });
 
   it("counts reset and deleted transcripts in global usage summary, but excludes bak archives", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-usage-archives-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-usage-archives-"));
     const sessionsDir = path.join(root, "agents", "main", "sessions");
     await fs.mkdir(sessionsDir, { recursive: true });
 
@@ -321,7 +321,7 @@ describe("session cost usage", () => {
   });
 
   it("discovers reset and deleted transcripts as usage sessions", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-discover-archives-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-discover-archives-"));
     const sessionsDir = path.join(root, "agents", "main", "sessions");
     await fs.mkdir(sessionsDir, { recursive: true });
 
@@ -354,7 +354,7 @@ describe("session cost usage", () => {
   });
 
   it("deduplicates discovered sessions by sessionId and keeps the newest archive", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-discover-dedupe-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-discover-dedupe-"));
     const sessionsDir = path.join(root, "agents", "main", "sessions");
     await fs.mkdir(sessionsDir, { recursive: true });
 
@@ -395,7 +395,7 @@ describe("session cost usage", () => {
   });
 
   it("prefers the active transcript over archives during discovery dedupe", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-discover-active-preferred-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-discover-active-preferred-"));
     const sessionsDir = path.join(root, "agents", "main", "sessions");
     await fs.mkdir(sessionsDir, { recursive: true });
 
@@ -436,7 +436,7 @@ describe("session cost usage", () => {
   });
 
   it("falls back to archived reset transcripts for per-session detail queries", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-archive-fallback-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-archive-fallback-"));
     const sessionsDir = path.join(root, "agents", "main", "sessions");
     await fs.mkdir(sessionsDir, { recursive: true });
 
@@ -468,7 +468,7 @@ describe("session cost usage", () => {
   });
 
   it("uses the candidate session directory for archived fallback lookups", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-custom-archive-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-custom-archive-"));
     const customSessionsDir = path.join(root, "custom-store", "sessions");
     await fs.mkdir(customSessionsDir, { recursive: true });
 
@@ -504,7 +504,7 @@ describe("session cost usage", () => {
   });
 
   it("picks the newest archive by timestamp when reset and deleted archives coexist", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-archive-order-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-archive-order-"));
     const sessionsDir = path.join(root, "agents", "main", "sessions");
     await fs.mkdir(sessionsDir, { recursive: true });
 
@@ -546,7 +546,7 @@ describe("session cost usage", () => {
   });
 
   it("resolves non-main absolute sessionFile using explicit agentId for cost summary", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-cost-agent-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-cost-agent-"));
     const workerSessionsDir = path.join(root, "agents", "worker1", "sessions");
     await fs.mkdir(workerSessionsDir, { recursive: true });
     const workerSessionFile = path.join(workerSessionsDir, "sess-worker-1.jsonl");
@@ -588,7 +588,7 @@ describe("session cost usage", () => {
   });
 
   it("resolves non-main absolute sessionFile using explicit agentId for timeseries", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-timeseries-agent-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-timeseries-agent-"));
     const workerSessionsDir = path.join(root, "agents", "worker2", "sessions");
     await fs.mkdir(workerSessionsDir, { recursive: true });
     const workerSessionFile = path.join(workerSessionsDir, "sess-worker-2.jsonl");
@@ -626,7 +626,7 @@ describe("session cost usage", () => {
   });
 
   it("resolves non-main absolute sessionFile using explicit agentId for logs", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-logs-agent-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-logs-agent-"));
     const workerSessionsDir = path.join(root, "agents", "worker3", "sessions");
     await fs.mkdir(workerSessionsDir, { recursive: true });
     const workerSessionFile = path.join(workerSessionsDir, "sess-worker-3.jsonl");
@@ -663,7 +663,7 @@ describe("session cost usage", () => {
   });
 
   it("strips inbound and untrusted metadata blocks from session usage logs", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-logs-sanitize-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-logs-sanitize-"));
     const sessionsDir = path.join(root, "agents", "main", "sessions");
     await fs.mkdir(sessionsDir, { recursive: true });
     const sessionFile = path.join(sessionsDir, "sess-sanitize.jsonl");
@@ -705,7 +705,7 @@ example
   });
 
   it("preserves totals and cumulative values when downsampling timeseries", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-timeseries-downsample-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-timeseries-downsample-"));
     const sessionsDir = path.join(root, "agents", "main", "sessions");
     await fs.mkdir(sessionsDir, { recursive: true });
     const sessionFile = path.join(sessionsDir, "sess-downsample.jsonl");

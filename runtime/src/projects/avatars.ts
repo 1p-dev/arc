@@ -55,7 +55,7 @@ type ProjectAvatarStorage = { stateDir: string | null };
  * Held by Symbol.for so both graphs resolve the same object; proved by
  * `avatars.plugin-graph-singleton.test.ts`.
  */
-const storage = resolveGlobalSingleton<ProjectAvatarStorage>(Symbol.for("easy.projects.avatar-storage"), () => ({
+const storage = resolveGlobalSingleton<ProjectAvatarStorage>(Symbol.for("player-one.projects.avatar-storage"), () => ({
   stateDir: null,
 }));
 

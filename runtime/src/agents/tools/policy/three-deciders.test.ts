@@ -9,7 +9,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
  * "Can this agent call this tool on this turn" is answered three times: the
  * plugin's visibility resolver decides what is ATTACHED (the allow list the
  * tools phase hands the runtime), the runtime's policy pipeline decides what
- * survives its own filters (createEasyCodingTools), and dispatch accepts
+ * survives its own filters (createPlayerOneCodingTools), and dispatch accepts
  * the intersection in allow-list order (attempt.ts baseTools step). This is
  * the test the tool-loading plan wanted and could not write while the halves
  * lived in two packages: for a fixed input, the attached set, the post-policy
@@ -46,12 +46,12 @@ vi.mock("../web-tools.js", () => ({
   createWebFetchTool: () => null,
 }));
 
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import { resolveStorePath } from "../../../config/sessions/paths.js";
 import { mutateSessionStoreEntry } from "../../../config/sessions/store.js";
 import type { PluginRegistry } from "../../../plugins/registry.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../../../plugins/runtime.js";
-import { createEasyCodingTools } from "../../pi-tools.js";
+import { createPlayerOneCodingTools } from "../../pi-tools.js";
 // Both used to be loaded from plugin/src by PATH (the plugin being a separate
 // package): the prompt config since chunk 13 and the per-turn gather since
 // chunk 22 are this package's own modules, and a by-path read of a file that
@@ -66,7 +66,7 @@ let clearAllowlistCache: () => void;
 
 beforeAll(async () => {
   // The session's loaded tools are this directory's own module since chunk 07
-  // stage two; the plugin reads them through the easy-tool-visibility seam.
+  // stage two; the plugin reads them through the player-one-tool-visibility seam.
   ({ getLoadedTools } = await import("./session-loaded-tools.js"));
   // The group resolver is this directory's own module; the plugin's copy of
   // the path was a re-export shim until chunk 05 deleted it.
@@ -111,27 +111,27 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
     }
   });
 
-  function setUpFixture(params: { agentId: string; tools: Record<string, unknown> }): EasyConfig {
+  function setUpFixture(params: { agentId: string; tools: Record<string, unknown> }): PlayerOneConfig {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "three-deciders-"));
     const config = {
       agents: { list: [{ id: params.agentId, tools: params.tools }] },
       plugins: { enabled: true },
     };
-    const configPath = path.join(directory, "openclaw.json");
+    const configPath = path.join(directory, "1p.json");
     fs.writeFileSync(configPath, JSON.stringify(config));
-    vi.stubEnv("EASY_CONFIG_PATH", configPath);
-    vi.stubEnv("EASY_STATE_DIR", path.join(directory, "state"));
+    vi.stubEnv("PLAYER_ONE_CONFIG_PATH", configPath);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(directory, "state"));
     clearAllowlistCache();
-    return config as unknown as EasyConfig;
+    return config as unknown as PlayerOneConfig;
   }
 
   function gatewayToolNames(params: {
-    config: EasyConfig;
+    config: PlayerOneConfig;
     agentId: string;
     sessionKey: string;
     senderIsOwner: boolean;
   }): string[] {
-    return createEasyCodingTools({
+    return createPlayerOneCodingTools({
       config: params.config,
       agentId: params.agentId,
       sessionKey: params.sessionKey,

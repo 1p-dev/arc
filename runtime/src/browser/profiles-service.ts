@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { BrowserProfileConfig, EasyConfig } from "../config/config.js";
+import type { BrowserProfileConfig, PlayerOneConfig } from "../config/config.js";
 import { loadConfig, readConfigFileSnapshotForWrite, writeConfigFile } from "../config/config.js";
 import { deriveDefaultBrowserCdpPortRange } from "../config/port-defaults.js";
 import { resolveUserPath } from "../utils.js";
-import { resolveEasyUserDataDir } from "./chrome.js";
+import { resolvePlayerOneUserDataDir } from "./chrome.js";
 import { parseHttpUrl, resolveProfile } from "./config.js";
 import {
   BrowserConflictError,
@@ -169,7 +169,7 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
       }
     }
 
-    const nextConfig: EasyConfig = {
+    const nextConfig: PlayerOneConfig = {
       ...cfg,
       browser: {
         ...cfg.browser,
@@ -239,7 +239,7 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
         // ignore
       }
 
-      const userDataDir = resolveEasyUserDataDir(name, resolved.userDataDir);
+      const userDataDir = resolvePlayerOneUserDataDir(name, resolved.userDataDir);
       const profileDir = path.dirname(userDataDir);
       if (fs.existsSync(profileDir)) {
         await movePathToTrash(profileDir);
@@ -248,7 +248,7 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
     }
 
     const { [name]: _removed, ...remainingProfiles } = profiles;
-    const nextConfig: EasyConfig = {
+    const nextConfig: PlayerOneConfig = {
       ...cfg,
       browser: {
         ...cfg.browser,

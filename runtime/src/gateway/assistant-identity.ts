@@ -1,6 +1,6 @@
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { resolveAgentIdentity } from "../agents/identity.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { coerceIdentityValue } from "../shared/assistant-identity-values.js";
 import { isAvatarHttpUrl, isAvatarImageDataUrl, looksLikeAvatarPath } from "../shared/avatar-policy.js";
@@ -74,7 +74,7 @@ function normalizeEmojiValue(value: string | undefined): string | undefined {
 }
 
 export function resolveAssistantIdentity(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId?: string | null;
   workspaceDir?: string | null;
 }): AssistantIdentity {

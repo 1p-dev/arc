@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { CURATED, curatedMediaFallbackChain } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
@@ -21,9 +21,9 @@ import { makeZeroUsageSnapshot } from "../usage.js";
 import { __testing, createImageTool, resolveImageModelConfigForTool } from "./image-tool.js";
 
 type PiToolsModule = typeof import("../pi-tools.js");
-type CreateEasyCodingToolsArgs = Parameters<PiToolsModule["createEasyCodingTools"]>[0];
-type MockEasyToolsOptions = {
-  config?: EasyConfig;
+type CreatePlayerOneCodingToolsArgs = Parameters<PiToolsModule["createPlayerOneCodingTools"]>[0];
+type MockPlayerOneToolsOptions = {
+  config?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   sandboxRoot?: string;
@@ -107,10 +107,10 @@ vi.mock("../pi-tools.abort.js", () => ({
   wrapToolWithAbortSignal: vi.fn((tool) => tool),
 }));
 
-vi.mock("../easy-tools.js", async () => {
+vi.mock("../player-one-tools.js", async () => {
   const { createImageTool } = await import("./image-tool.js");
   return {
-    createEasyTools: vi.fn((options?: MockEasyToolsOptions) => {
+    createPlayerOneTools: vi.fn((options?: MockPlayerOneToolsOptions) => {
       const imageTool = createImageTool({
         config: options?.config,
         agentDir: options?.agentDir,
@@ -134,7 +134,7 @@ vi.mock("../easy-tools.js", async () => {
 // (test-isolated) HOME — a per-agentDir auth-profiles.json is ignored. Write
 // the canonical file and clean it up after the test.
 function canonicalAuthStorePath(): string {
-  return path.join(os.homedir(), ".openclaw", "agents", "default", "agent", "auth-profiles.json");
+  return path.join(os.homedir(), ".1p", "agents", "default", "agent", "auth-profiles.json");
 }
 
 async function writeAuthProfiles(agentDir: string, profiles: unknown) {
@@ -150,14 +150,14 @@ async function removeCanonicalAuthProfiles() {
   await fs.rm(canonicalAuthStorePath(), { force: true });
 }
 
-async function createEasyCodingToolsWithFreshModules(options?: CreateEasyCodingToolsArgs) {
+async function createPlayerOneCodingToolsWithFreshModules(options?: CreatePlayerOneCodingToolsArgs) {
   vi.resetModules();
-  const { createEasyCodingTools } = await import("../pi-tools.js");
-  return createEasyCodingTools(options);
+  const { createPlayerOneCodingTools } = await import("../pi-tools.js");
+  return createPlayerOneCodingTools(options);
 }
 
 async function withTempAgentDir<T>(run: (agentDir: string) => Promise<T>): Promise<T> {
-  const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-image-"));
+  const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-image-"));
   try {
     return await run(agentDir);
   } finally {
@@ -175,7 +175,7 @@ async function withTempWorkspacePng(
   options?: { parentDir?: string },
 ) {
   const parentDir = options?.parentDir ?? os.tmpdir();
-  const workspaceParent = await fs.mkdtemp(path.join(parentDir, "easy-workspace-image-"));
+  const workspaceParent = await fs.mkdtemp(path.join(parentDir, "player-one-workspace-image-"));
   try {
     const workspaceDir = path.join(workspaceParent, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -295,7 +295,7 @@ function minimaxImageRef(provider: string): string {
   ).ref;
 }
 
-function createMinimaxImageConfig(): EasyConfig {
+function createMinimaxImageConfig(): PlayerOneConfig {
   return {
     agents: {
       defaults: {
@@ -480,7 +480,7 @@ type ImageToolInstance = ReturnType<typeof createRequiredImageTool>;
 async function withTempSandboxState(
   run: (ctx: { stateDir: string; agentDir: string; sandboxRoot: string }) => Promise<void>,
 ) {
-  const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-image-sandbox-"));
+  const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-image-sandbox-"));
   const agentDir = path.join(stateDir, "agent");
   const sandboxRoot = path.join(stateDir, "sandbox");
   await fs.mkdir(agentDir, { recursive: true });
@@ -556,7 +556,7 @@ describe("image tool implicit imageModel config", () => {
 
   it("stays disabled without auth when no pairing is possible", async () => {
     await withTempAgentDir(async (agentDir) => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: "openai/gpt-5.2" } } },
       };
       expect(resolveImageModelConfigForTool({ cfg, agentDir })).toBeNull();
@@ -570,7 +570,7 @@ describe("image tool implicit imageModel config", () => {
       vi.stubEnv("OPENAI_API_KEY", "openai-test");
       vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
       const text = minimaxTextOnlyRow("minimax");
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: text.ref } } },
         models: {
           providers: {
@@ -605,7 +605,7 @@ describe("image tool implicit imageModel config", () => {
       vi.stubEnv("OPENAI_API_KEY", "openai-test");
       vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
       const text = minimaxTextOnlyRow("minimax-portal");
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: text.ref } } },
         models: {
           providers: {
@@ -632,7 +632,7 @@ describe("image tool implicit imageModel config", () => {
       vi.stubEnv("ZAI_API_KEY", "zai-test");
       vi.stubEnv("OPENAI_API_KEY", "openai-test");
       vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: "zai/glm-4.7" } } },
         models: {
           providers: {
@@ -665,7 +665,7 @@ describe("image tool implicit imageModel config", () => {
           "acme:default": { type: "api_key", provider: "acme", key: "sk-test" },
         },
       });
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: "acme/text-1" } } },
         models: {
           providers: {
@@ -685,7 +685,7 @@ describe("image tool implicit imageModel config", () => {
 
   it("prefers explicit agents.defaults.imageModel", async () => {
     await withTempAgentDir(async (agentDir) => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             model: { primary: "minimax/MiniMax-M2.7" },
@@ -705,7 +705,7 @@ describe("image tool implicit imageModel config", () => {
     // adjusted via modelHasVision to discourage redundant usage.
     vi.stubEnv("OPENAI_API_KEY", "test-key");
     await withTempAgentDir(async (agentDir) => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             model: { primary: "acme/vision-1" },
@@ -735,7 +735,7 @@ describe("image tool implicit imageModel config", () => {
     await withTempAgentDir(async (agentDir) => {
       vi.stubEnv("MOONSHOT_API_KEY", "moonshot-test");
       const fetch = stubOpenAiCompletionsOkFetch("ok moonshot");
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             model: { primary: "moonshot/kimi-k2.5" },
@@ -834,7 +834,7 @@ describe("image tool implicit imageModel config", () => {
     });
   });
 
-  // Issue #423: the description used to hardcode "/tmp/easy/managed/<job>",
+  // Issue #423: the description used to hardcode "/tmp/player-one/managed/<job>",
   // which named a path that need not exist on the instance reading it and
   // contradicted the remedy the same tool returns on a rejected path.
   it("describes the resolved media roots instead of a hardcoded temp path", async () => {
@@ -921,7 +921,7 @@ describe("image tool implicit imageModel config", () => {
         expect(fetch).toHaveBeenCalledTimes(1);
 
         // File outside workspace is rejected even without sandbox.
-        const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-outside-"));
+        const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-outside-"));
         const outsideImage = path.join(outsideDir, "secret.png");
         await fs.writeFile(outsideImage, Buffer.from(ONE_PIXEL_PNG_B64, "base64"));
         try {
@@ -938,13 +938,13 @@ describe("image tool implicit imageModel config", () => {
     });
   });
 
-  it("allows workspace images via createEasyCodingTools when workspace root is explicit", async () => {
+  it("allows workspace images via createPlayerOneCodingTools when workspace root is explicit", async () => {
     await withTempWorkspacePng(async ({ workspaceDir, imagePath }) => {
       const fetch = stubMinimaxOkFetch();
       await withTempAgentDir(async (agentDir) => {
         const cfg = createMinimaxImageConfig();
 
-        const tools = await createEasyCodingToolsWithFreshModules({
+        const tools = await createPlayerOneCodingToolsWithFreshModules({
           config: cfg,
           agentDir,
           workspaceDir,
@@ -964,7 +964,7 @@ describe("image tool implicit imageModel config", () => {
       const sandbox = { root: sandboxRoot, bridge: createHostSandboxFsBridge(sandboxRoot) };
 
       vi.stubEnv("OPENAI_API_KEY", "openai-test");
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: "minimax/MiniMax-M2.7" } } },
       };
       const tool = createRequiredImageTool({ config: cfg, agentDir, sandbox });
@@ -982,12 +982,12 @@ describe("image tool implicit imageModel config", () => {
       await fs.writeFile(path.join(agentDir, "secret.png"), Buffer.from(ONE_PIXEL_PNG_B64, "base64"));
       const sandbox = createUnsafeMountedSandbox({ sandboxRoot, agentRoot: agentDir });
       const fetch = stubMinimaxOkFetch();
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         ...createMinimaxImageConfig(),
         tools: { fs: { workspaceOnly: true } },
       };
 
-      const tools = await createEasyCodingToolsWithFreshModules({
+      const tools = await createPlayerOneCodingToolsWithFreshModules({
         config: cfg,
         agentDir,
         sandbox,
@@ -1022,7 +1022,7 @@ describe("image tool implicit imageModel config", () => {
 
       const fetch = stubMinimaxOkFetch();
 
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             model: { primary: minimaxRecommendedRef() },
@@ -1035,7 +1035,7 @@ describe("image tool implicit imageModel config", () => {
 
       const res = await tool.execute("t1", {
         prompt: "Describe the image.",
-        image: "@/Users/steipete/.openclaw/media/inbound/photo.png",
+        image: "@/Users/steipete/.1p/media/inbound/photo.png",
       });
 
       expect(fetch).toHaveBeenCalledTimes(1);
@@ -1075,7 +1075,7 @@ describe("image tool multi-image requests", () => {
   async function createStubServiceFixture(baseResp: { status_code: number; status_msg: string }) {
     const fetch = stubMinimaxFetch(baseResp, baseResp.status_code === 0 ? "ok" : "");
 
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-image-multi-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-image-multi-"));
     vi.stubEnv("MINIMAX_API_KEY", "minimax-test");
     const cfg = createMinimaxImageConfig();
     const tool = createRequiredImageTool({ config: cfg, agentDir });

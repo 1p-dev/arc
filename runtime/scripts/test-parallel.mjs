@@ -31,7 +31,7 @@ const existingFiles = (entries) => entries.map((entry) => entry.file).filter((fi
 let tempArtifactDir = null;
 const ensureTempArtifactDir = () => {
   if (tempArtifactDir === null) {
-    tempArtifactDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-test-parallel-"));
+    tempArtifactDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-test-parallel-"));
   }
   return tempArtifactDir;
 };
@@ -74,7 +74,7 @@ const hostMemoryGiB = Math.floor(os.totalmem() / 1024 ** 3);
 const highMemLocalHost = !isCI && hostMemoryGiB >= 96;
 const lowMemLocalHost = !isCI && hostMemoryGiB < 64;
 const nodeMajor = Number.parseInt(process.versions.node.split(".")[0] ?? "", 10);
-const rawTestProfile = process.env.OPENCLAW_TEST_PROFILE?.trim().toLowerCase();
+const rawTestProfile = process.env.PLAYER_ONE_TEST_PROFILE?.trim().toLowerCase();
 const testProfile =
   rawTestProfile === "low" ||
   rawTestProfile === "macmini" ||
@@ -98,15 +98,15 @@ const isMacMiniProfile = testProfile === "macmini";
 // this lane passes --isolate=false on the command line, so the config default
 // alone does not govern it.
 const disableIsolation =
-  process.env.OPENCLAW_TEST_NO_ISOLATE === "1" ||
-  process.env.OPENCLAW_TEST_NO_ISOLATE === "true" ||
-  process.env.OPENCLAW_TEST_ISOLATE === "0" ||
-  process.env.OPENCLAW_TEST_ISOLATE === "false";
-const includeGatewaySuite = process.env.OPENCLAW_TEST_INCLUDE_GATEWAY === "1";
-const includeChannelsSuite = process.env.OPENCLAW_TEST_INCLUDE_CHANNELS === "1";
-const includeExtensionsSuite = process.env.OPENCLAW_TEST_INCLUDE_EXTENSIONS === "1";
+  process.env.PLAYER_ONE_TEST_NO_ISOLATE === "1" ||
+  process.env.PLAYER_ONE_TEST_NO_ISOLATE === "true" ||
+  process.env.PLAYER_ONE_TEST_ISOLATE === "0" ||
+  process.env.PLAYER_ONE_TEST_ISOLATE === "false";
+const includeGatewaySuite = process.env.PLAYER_ONE_TEST_INCLUDE_GATEWAY === "1";
+const includeChannelsSuite = process.env.PLAYER_ONE_TEST_INCLUDE_CHANNELS === "1";
+const includeExtensionsSuite = process.env.PLAYER_ONE_TEST_INCLUDE_EXTENSIONS === "1";
 const noIsolateArgs = disableIsolation ? ["--isolate=false"] : [];
-const skipDefaultRuns = process.env.OPENCLAW_TEST_SKIP_DEFAULT === "1";
+const skipDefaultRuns = process.env.PLAYER_ONE_TEST_SKIP_DEFAULT === "1";
 const parsePoolOverride = (value, fallback) => {
   if (value === "threads" || value === "forks") {
     return value;
@@ -117,11 +117,11 @@ const parsePoolOverride = (value, fallback) => {
 // git-commit.test.ts still get the worker/process isolation they require.
 const shouldSplitUnitRuns = testProfile !== "serial";
 let runs = [];
-const shardOverride = Number.parseInt(process.env.OPENCLAW_TEST_SHARDS ?? "", 10);
+const shardOverride = Number.parseInt(process.env.PLAYER_ONE_TEST_SHARDS ?? "", 10);
 const configuredShardCount = Number.isFinite(shardOverride) && shardOverride > 1 ? shardOverride : null;
 const shardCount = configuredShardCount ?? (isWindowsCi ? 2 : 1);
 const shardIndexOverride = (() => {
-  const parsed = Number.parseInt(process.env.OPENCLAW_TEST_SHARD_INDEX ?? "", 10);
+  const parsed = Number.parseInt(process.env.PLAYER_ONE_TEST_SHARD_INDEX ?? "", 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 })();
 const OPTION_TAKES_VALUE = new Set([
@@ -166,21 +166,21 @@ const SINGLE_RUN_ONLY_FLAGS = new Set(["--coverage", "--outputFile", "--mergeRep
 
 if (shardIndexOverride !== null && shardCount <= 1) {
   console.error(
-    `[test-parallel] OPENCLAW_TEST_SHARD_INDEX=${String(shardIndexOverride)} requires OPENCLAW_TEST_SHARDS>1.`,
+    `[test-parallel] PLAYER_ONE_TEST_SHARD_INDEX=${String(shardIndexOverride)} requires PLAYER_ONE_TEST_SHARDS>1.`,
   );
   process.exit(2);
 }
 
 if (shardIndexOverride !== null && shardIndexOverride > shardCount) {
   console.error(
-    `[test-parallel] OPENCLAW_TEST_SHARD_INDEX=${String(
+    `[test-parallel] PLAYER_ONE_TEST_SHARD_INDEX=${String(
       shardIndexOverride,
-    )} exceeds OPENCLAW_TEST_SHARDS=${String(shardCount)}.`,
+    )} exceeds PLAYER_ONE_TEST_SHARDS=${String(shardCount)}.`,
   );
   process.exit(2);
 }
 const windowsCiArgs = isWindowsCi ? ["--dangerouslyIgnoreUnhandledErrors"] : [];
-const silentArgs = process.env.OPENCLAW_TEST_SHOW_PASSED_LOGS === "1" ? [] : ["--silent=passed-only"];
+const silentArgs = process.env.PLAYER_ONE_TEST_SHOW_PASSED_LOGS === "1" ? [] : ["--silent=passed-only"];
 const rawPassthroughArgs = process.argv.slice(2);
 const passthroughArgs = rawPassthroughArgs[0] === "--" ? rawPassthroughArgs.slice(1) : rawPassthroughArgs;
 const parsePassthroughArgs = (args) => {
@@ -269,7 +269,7 @@ const channelIsolatedFiles = dedupeFilesPreserveOrder([
   ...allKnownTestFiles.filter((file) => channelIsolatedPrefixes.some((prefix) => file.startsWith(prefix))),
 ]);
 const channelIsolatedFileSet = new Set(channelIsolatedFiles);
-const defaultUnitPool = parsePoolOverride(process.env.OPENCLAW_TEST_UNIT_DEFAULT_POOL, "threads");
+const defaultUnitPool = parsePoolOverride(process.env.PLAYER_ONE_TEST_UNIT_DEFAULT_POOL, "threads");
 const isTargetedIsolatedUnitFile = (fileFilter) =>
   unitForkIsolatedFiles.includes(fileFilter) || unitMemoryIsolatedFiles.includes(fileFilter);
 const inferTarget = (fileFilter) => {
@@ -316,16 +316,16 @@ const defaultHeavyUnitFileLimit =
   testProfile === "serial" ? 0 : isMacMiniProfile ? 90 : testProfile === "low" ? 36 : highMemLocalHost ? 80 : 60;
 const defaultHeavyUnitLaneCount =
   testProfile === "serial" ? 0 : isMacMiniProfile ? 6 : testProfile === "low" ? 4 : highMemLocalHost ? 5 : 4;
-const heavyUnitFileLimit = parseEnvNumber("OPENCLAW_TEST_HEAVY_UNIT_FILE_LIMIT", defaultHeavyUnitFileLimit);
-const heavyUnitLaneCount = parseEnvNumber("OPENCLAW_TEST_HEAVY_UNIT_LANES", defaultHeavyUnitLaneCount);
-const heavyUnitMinDurationMs = parseEnvNumber("OPENCLAW_TEST_HEAVY_UNIT_MIN_MS", 1200);
+const heavyUnitFileLimit = parseEnvNumber("PLAYER_ONE_TEST_HEAVY_UNIT_FILE_LIMIT", defaultHeavyUnitFileLimit);
+const heavyUnitLaneCount = parseEnvNumber("PLAYER_ONE_TEST_HEAVY_UNIT_LANES", defaultHeavyUnitLaneCount);
+const heavyUnitMinDurationMs = parseEnvNumber("PLAYER_ONE_TEST_HEAVY_UNIT_MIN_MS", 1200);
 const defaultMemoryHeavyUnitFileLimit = testProfile === "serial" ? 0 : isCI ? 64 : testProfile === "low" ? 8 : 16;
 const memoryHeavyUnitFileLimit = parseEnvNumber(
-  "OPENCLAW_TEST_MEMORY_HEAVY_UNIT_FILE_LIMIT",
+  "PLAYER_ONE_TEST_MEMORY_HEAVY_UNIT_FILE_LIMIT",
   defaultMemoryHeavyUnitFileLimit,
 );
 const memoryHeavyUnitMinDeltaKb = parseEnvNumber(
-  "OPENCLAW_TEST_MEMORY_HEAVY_UNIT_MIN_KB",
+  "PLAYER_ONE_TEST_MEMORY_HEAVY_UNIT_MIN_KB",
   unitMemoryHotspotManifest.defaultMinDeltaKb,
 );
 const { memoryHeavyFiles: memoryHeavyUnitFiles, timedHeavyFiles: timedHeavyUnitFiles } = shouldSplitUnitRuns
@@ -394,9 +394,9 @@ const channelIsolatedEntries = channelIsolatedFiles.map((file) => ({
   args: ["vitest", "run", "--config", "vitest.channels.config.ts", "--pool=forks", file],
 }));
 const defaultUnitFastLaneCount = isCI && !isWindows ? 3 : 1;
-const unitFastLaneCount = Math.max(1, parseEnvNumber("OPENCLAW_TEST_UNIT_FAST_LANES", defaultUnitFastLaneCount));
+const unitFastLaneCount = Math.max(1, parseEnvNumber("PLAYER_ONE_TEST_UNIT_FAST_LANES", defaultUnitFastLaneCount));
 const defaultUnitFastBatchTargetMs = isCI && !isWindows ? 45_000 : 0;
-const unitFastBatchTargetMs = parseEnvNumber("OPENCLAW_TEST_UNIT_FAST_BATCH_TARGET_MS", defaultUnitFastBatchTargetMs);
+const unitFastBatchTargetMs = parseEnvNumber("PLAYER_ONE_TEST_UNIT_FAST_BATCH_TARGET_MS", defaultUnitFastBatchTargetMs);
 // Heap snapshots on current main show long-lived unit-fast workers retaining
 // transformed Vitest/Vite module graphs rather than app objects. Multiple
 // bounded unit-fast lanes only help if we also recycle them serially instead
@@ -414,7 +414,7 @@ const unitFastEntries = unitFastBuckets.flatMap((files, index) => {
       name: recycledBatches.length === 1 ? laneName : `${laneName}-batch-${String(batchIndex + 1)}`,
       serialPhase: "unit-fast",
       env: {
-        OPENCLAW_VITEST_INCLUDE_FILE: writeTempJsonArtifact(
+        PLAYER_ONE_VITEST_INCLUDE_FILE: writeTempJsonArtifact(
           `vitest-unit-fast-include-${String(index + 1)}-${String(batchIndex + 1)}`,
           batch,
         ),
@@ -476,7 +476,7 @@ const baseRuns = [
           env:
             extensionSharedCandidateFiles.length > 0
               ? {
-                  OPENCLAW_VITEST_INCLUDE_FILE: writeTempJsonArtifact(
+                  PLAYER_ONE_VITEST_INCLUDE_FILE: writeTempJsonArtifact(
                     "vitest-extensions-include",
                     extensionSharedCandidateFiles,
                   ),
@@ -497,7 +497,7 @@ const baseRuns = [
           env:
             channelSharedCandidateFiles.length > 0
               ? {
-                  OPENCLAW_VITEST_INCLUDE_FILE: writeTempJsonArtifact(
+                  PLAYER_ONE_VITEST_INCLUDE_FILE: writeTempJsonArtifact(
                     "vitest-channels-include",
                     channelSharedCandidateFiles,
                   ),
@@ -765,16 +765,16 @@ const defaultTopLevelParallelLimit = disableIsolation
             : 3;
 const topLevelParallelLimit = Math.max(
   1,
-  parseEnvNumber("OPENCLAW_TEST_TOP_LEVEL_CONCURRENCY", defaultTopLevelParallelLimit),
+  parseEnvNumber("PLAYER_ONE_TEST_TOP_LEVEL_CONCURRENCY", defaultTopLevelParallelLimit),
 );
-const overrideWorkers = Number.parseInt(process.env.OPENCLAW_TEST_WORKERS ?? "", 10);
+const overrideWorkers = Number.parseInt(process.env.PLAYER_ONE_TEST_WORKERS ?? "", 10);
 const resolvedOverride = Number.isFinite(overrideWorkers) && overrideWorkers > 0 ? overrideWorkers : null;
 const parallelGatewayEnabled =
-  !isMacMiniProfile && (process.env.OPENCLAW_TEST_PARALLEL_GATEWAY === "1" || (!isCI && highMemLocalHost));
+  !isMacMiniProfile && (process.env.PLAYER_ONE_TEST_PARALLEL_GATEWAY === "1" || (!isCI && highMemLocalHost));
 // Keep runtime serial by default except when explicitly requested or on high-memory local hosts.
 const keepGatewaySerial =
   isWindowsCi ||
-  process.env.OPENCLAW_TEST_SERIAL_GATEWAY === "1" ||
+  process.env.PLAYER_ONE_TEST_SERIAL_GATEWAY === "1" ||
   testProfile === "serial" ||
   !parallelGatewayEnabled;
 const parallelRuns = keepGatewaySerial ? runs.filter((entry) => entry.name !== "gateway") : runs;
@@ -782,7 +782,7 @@ const serialRuns = keepGatewaySerial ? runs.filter((entry) => entry.name === "ga
 const serialPrefixRuns = parallelRuns.filter((entry) => entry.serialPhase);
 const deferredParallelRuns = parallelRuns.filter((entry) => !entry.serialPhase);
 const baseLocalWorkers = Math.max(4, Math.min(16, hostCpuCount));
-const loadAwareDisabledRaw = process.env.OPENCLAW_TEST_LOAD_AWARE?.trim().toLowerCase();
+const loadAwareDisabledRaw = process.env.PLAYER_ONE_TEST_LOAD_AWARE?.trim().toLowerCase();
 const loadAwareDisabled = loadAwareDisabledRaw === "0" || loadAwareDisabledRaw === "false";
 const loadRatio =
   !isCI && !loadAwareDisabled && process.platform !== "win32" && hostCpuCount > 0 ? os.loadavg()[0] / hostCpuCount : 0;
@@ -810,7 +810,7 @@ const WARNING_SUPPRESSION_FLAGS = [
 const DEFAULT_CI_MAX_OLD_SPACE_SIZE_MB = 4096;
 const maxOldSpaceSizeMb = (() => {
   // CI can hit Node heap limits (especially on large suites). Allow override, default to 4GB.
-  const raw = process.env.OPENCLAW_TEST_MAX_OLD_SPACE_SIZE_MB ?? "";
+  const raw = process.env.PLAYER_ONE_TEST_MAX_OLD_SPACE_SIZE_MB ?? "";
   const parsed = Number.parseInt(raw, 10);
   if (Number.isFinite(parsed) && parsed > 0) {
     return parsed;
@@ -829,22 +829,22 @@ const formatMemoryKb = (rssKb) =>
       ? `${(rssKb / 1024).toFixed(1)}MiB`
       : `${rssKb}KiB`;
 const formatMemoryDeltaKb = (rssKb) => `${rssKb >= 0 ? "+" : "-"}${formatMemoryKb(Math.abs(rssKb))}`;
-const rawMemoryTrace = process.env.OPENCLAW_TEST_MEMORY_TRACE?.trim().toLowerCase();
+const rawMemoryTrace = process.env.PLAYER_ONE_TEST_MEMORY_TRACE?.trim().toLowerCase();
 const memoryTraceEnabled =
   process.platform !== "win32" &&
   (rawMemoryTrace === "1" ||
     rawMemoryTrace === "true" ||
     (rawMemoryTrace !== "0" && rawMemoryTrace !== "false" && isCI));
-const memoryTracePollMs = Math.max(250, parseEnvNumber("OPENCLAW_TEST_MEMORY_TRACE_POLL_MS", 1000));
-const memoryTraceTopCount = Math.max(1, parseEnvNumber("OPENCLAW_TEST_MEMORY_TRACE_TOP_COUNT", 6));
-const heapSnapshotIntervalMs = Math.max(0, parseEnvNumber("OPENCLAW_TEST_HEAPSNAPSHOT_INTERVAL_MS", 0));
+const memoryTracePollMs = Math.max(250, parseEnvNumber("PLAYER_ONE_TEST_MEMORY_TRACE_POLL_MS", 1000));
+const memoryTraceTopCount = Math.max(1, parseEnvNumber("PLAYER_ONE_TEST_MEMORY_TRACE_TOP_COUNT", 6));
+const heapSnapshotIntervalMs = Math.max(0, parseEnvNumber("PLAYER_ONE_TEST_HEAPSNAPSHOT_INTERVAL_MS", 0));
 const heapSnapshotMinIntervalMs = 5000;
 const heapSnapshotEnabled = process.platform !== "win32" && heapSnapshotIntervalMs >= heapSnapshotMinIntervalMs;
-const heapSnapshotSignal = process.env.OPENCLAW_TEST_HEAPSNAPSHOT_SIGNAL?.trim() || "SIGUSR2";
+const heapSnapshotSignal = process.env.PLAYER_ONE_TEST_HEAPSNAPSHOT_SIGNAL?.trim() || "SIGUSR2";
 const heapSnapshotBaseDir = heapSnapshotEnabled
   ? path.resolve(
-      process.env.OPENCLAW_TEST_HEAPSNAPSHOT_DIR?.trim() ||
-        path.join(os.tmpdir(), `openclaw-heapsnapshots-${Date.now()}`),
+      process.env.PLAYER_ONE_TEST_HEAPSNAPSHOT_DIR?.trim() ||
+        path.join(os.tmpdir(), `player-one-heapsnapshots-${Date.now()}`),
     )
   : null;
 const ensureNodeOptionFlag = (nodeOptions, flagPrefix, nextValue) =>
@@ -1230,7 +1230,7 @@ process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("exit", cleanupTempArtifacts);
 
-if (process.env.OPENCLAW_TEST_LIST_LANES === "1") {
+if (process.env.PLAYER_ONE_TEST_LIST_LANES === "1") {
   const entriesToPrint = targetedEntries.length > 0 ? targetedEntries : runs;
   for (const entry of entriesToPrint) {
     console.log(formatEntrySummary(entry));

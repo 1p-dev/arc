@@ -38,7 +38,7 @@ export const FLOW_PROVIDER_ALLOWED_METHODS = Object.freeze([
  * valid -- the artifact fails with an auth error nobody can reproduce by
  * looking at the grant.
  */
-const PROVIDER_GRANTS_KEY = Symbol.for("easy.flowdown.runtime.provider-grants");
+const PROVIDER_GRANTS_KEY = Symbol.for("player-one.flowdown.runtime.provider-grants");
 
 function grantMap(): Map<string, FlowProviderGrant> {
   return resolveGlobalSingleton(PROVIDER_GRANTS_KEY, () => new Map<string, FlowProviderGrant>());

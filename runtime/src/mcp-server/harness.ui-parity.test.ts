@@ -1,9 +1,9 @@
 // The MCP page (ui/src/pages/Mcp.tsx) says what a harness can do and hands
-// over the Easy skill, and the UI build cannot import the runtime, so it keeps
+// over the Player One skill, and the UI build cannot import the runtime, so it keeps
 // copies: the tool list with each tool's scope (ui/src/lib/mcpTools.ts), the
 // setup tool's name its prompt names, where each harness keeps a skill
 // (ui/src/lib/harnessConnect.ts), and the skill itself
-// (ui/src/lib/easy-harness-skill.md). This file fails when a copy drifts from
+// (ui/src/lib/player-one-harness-skill.md). This file fails when a copy drifts from
 // its owner here. The UI modules are loaded by a computed path so the
 // runtime's type-check never follows them out of the package (TS6059).
 
@@ -37,7 +37,7 @@ type UiConnect = {
 
 /**
  * Tools the page already lists whose lanes have not landed on main yet, with
- * the final names and scopes of planning/easy-mcp/README.md ("Scopes"). Each
+ * the final names and scopes of planning/player-one-mcp/README.md ("Scopes"). Each
  * is pinned by the runtime's own list from the moment it arrives, so its
  * entry here is then inert and can go; it does not fail the lane that lands
  * it. A name not in the runtime and not here fails the test.
@@ -85,17 +85,17 @@ describe("the MCP page's tool list and the runtime's agree", () => {
     expect(tools.MCP_SETUP_TOOL).toBe(MCP_SETUP_TOOL_NAME);
     expect(tools.MCP_ANY_SCOPE).toBe(MCP_ANY_SCOPE);
     expect(MCP_TOOLS.find((tool) => tool.name === tools.MCP_SETUP_TOOL)?.scope).toBe(MCP_ANY_SCOPE);
-    expect(connect.harnessSetupPrompt("https://easy.example.test")).toContain(`the ${MCP_SETUP_TOOL_NAME} tool`);
+    expect(connect.harnessSetupPrompt("https://player-one.example.test")).toContain(`the ${MCP_SETUP_TOOL_NAME} tool`);
   });
 });
 
-describe("the MCP page's Easy skill and the shipped one agree", () => {
+describe("the MCP page's Player One skill and the shipped one agree", () => {
   it("is the same file, byte for byte, so it carries the same version", () => {
-    const ui = fs.readFileSync(path.join(uiLib, "easy-harness-skill.md"));
+    const ui = fs.readFileSync(path.join(uiLib, "player-one-harness-skill.md"));
     const runtime = fs.readFileSync(harnessSkillPath());
     expect(
       ui.equals(runtime),
-      "ui/src/lib/easy-harness-skill.md differs from runtime/assets/docs/mcp-harness/SKILL.md: copy the runtime file over it",
+      "ui/src/lib/player-one-harness-skill.md differs from runtime/assets/docs/mcp-harness/SKILL.md: copy the runtime file over it",
     ).toBe(true);
     expect(ui.toString("utf8")).toContain(`version: "${readHarnessSkill().version}"`);
   });

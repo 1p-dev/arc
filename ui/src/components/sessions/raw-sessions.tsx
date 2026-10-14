@@ -96,7 +96,7 @@ interface TranscriptMessage {
   tokensBefore?: number;
   /** Compaction: true if auto-triggered (hook), false/undefined if manual. */
   fromHook?: boolean;
-  /** System entry (role "system-entry"): the typed openclawSystem metadata. */
+  /** System entry (role "system-entry"): the typed playerOneSystem metadata. */
   system?: {
     type?: string;
     severity?: string;

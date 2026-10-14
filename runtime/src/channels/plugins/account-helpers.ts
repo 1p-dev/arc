@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAccountEntry, resolveNormalizedAccountEntry } from "../../routing/account-lookup.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId, normalizeOptionalAccountId } from "../../routing/session-key.js";
 import type { ChannelAccountSnapshot } from "./types.core.js";
@@ -10,7 +10,7 @@ export function createAccountListHelpers(
     allowUnlistedDefaultAccount?: boolean;
   },
 ) {
-  function resolveConfiguredDefaultAccountId(cfg: EasyConfig): string | undefined {
+  function resolveConfiguredDefaultAccountId(cfg: PlayerOneConfig): string | undefined {
     const channel = cfg.channels?.[channelKey] as Record<string, unknown> | undefined;
     const preferred = normalizeOptionalAccountId(
       typeof channel?.defaultAccount === "string" ? channel.defaultAccount : undefined,
@@ -28,7 +28,7 @@ export function createAccountListHelpers(
     return undefined;
   }
 
-  function listConfiguredAccountIds(cfg: EasyConfig): string[] {
+  function listConfiguredAccountIds(cfg: PlayerOneConfig): string[] {
     const channel = cfg.channels?.[channelKey];
     const accounts = (channel as Record<string, unknown> | undefined)?.accounts;
     if (!accounts || typeof accounts !== "object") {
@@ -42,14 +42,14 @@ export function createAccountListHelpers(
     return [...new Set(ids.map((id) => normalizeConfiguredAccountId(id)).filter(Boolean))];
   }
 
-  function listAccountIds(cfg: EasyConfig): string[] {
+  function listAccountIds(cfg: PlayerOneConfig): string[] {
     return listCombinedAccountIds({
       configuredAccountIds: listConfiguredAccountIds(cfg),
       fallbackAccountIdWhenEmpty: DEFAULT_ACCOUNT_ID,
     });
   }
 
-  function resolveDefaultAccountId(cfg: EasyConfig): string {
+  function resolveDefaultAccountId(cfg: PlayerOneConfig): string {
     return resolveListedDefaultAccountId({
       accountIds: listAccountIds(cfg),
       configuredDefaultAccountId: resolveConfiguredDefaultAccountId(cfg),

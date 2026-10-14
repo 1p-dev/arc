@@ -5,9 +5,9 @@ import { loadConfig } from "../config.js";
 function requiredEnvironment(stateDir: string): NodeJS.ProcessEnv {
   return {
     SEARCH_INDEXER_DB_PATH: path.join(stateDir, "search-indexer.db"),
-    SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: path.join(stateDir, "openclaw.json"),
-    SEARCH_INDEXER_OPENCLAW_STATE_DIR: stateDir,
-    SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: path.join(stateDir, "config-home"),
+    SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH: path.join(stateDir, "1p.json"),
+    SEARCH_INDEXER_PLAYER_ONE_STATE_DIR: stateDir,
+    SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: path.join(stateDir, "config-home"),
     SEARCH_INDEXER_PLUGIN_DB_PATH: path.join(stateDir, "orchestration.db"),
     SEARCH_INDEXER_WORKSPACE_BASE_PATH: path.join(stateDir, "workspaces"),
     SEARCH_INDEXER_HOME_DIR: path.join(stateDir, "home"),
@@ -17,9 +17,9 @@ function requiredEnvironment(stateDir: string): NodeJS.ProcessEnv {
 /** Every path the launcher must supply, and the whole of that list. */
 const REQUIRED_PATH_VARIABLES = [
   "SEARCH_INDEXER_DB_PATH",
-  "SEARCH_INDEXER_OPENCLAW_CONFIG_PATH",
-  "SEARCH_INDEXER_OPENCLAW_STATE_DIR",
-  "SEARCH_INDEXER_OPENCLAW_CONFIG_HOME",
+  "SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH",
+  "SEARCH_INDEXER_PLAYER_ONE_STATE_DIR",
+  "SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME",
   "SEARCH_INDEXER_PLUGIN_DB_PATH",
   "SEARCH_INDEXER_WORKSPACE_BASE_PATH",
   "SEARCH_INDEXER_HOME_DIR",
@@ -79,21 +79,21 @@ describe("the paths this service is told", () => {
     // pass a non-empty check and name whatever directory the container started
     // in. That is a guess, and it is the one this service must never make.
     expect(() =>
-      loadConfig({ ...requiredEnvironment(stateDir), SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: "   " }),
-    ).toThrow(/SEARCH_INDEXER_OPENCLAW_CONFIG_HOME/);
+      loadConfig({ ...requiredEnvironment(stateDir), SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: "   " }),
+    ).toThrow(/SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME/);
   });
 
   it("takes the config home the launcher gives it, verbatim", () => {
     const configHome = path.join(stateDir, "somewhere", "else");
     const config = loadConfig({
       ...requiredEnvironment(stateDir),
-      SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: ` ${configHome} `,
+      SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: ` ${configHome} `,
     });
 
-    expect(config.easyConfigHome).toBe(configHome);
+    expect(config.playerOneConfigHome).toBe(configHome);
     // The inversion: it is never derived from the state dir, which is a
     // different directory on every container deploy.
-    expect(config.easyConfigHome).not.toBe(config.easyStateDir);
+    expect(config.playerOneConfigHome).not.toBe(config.playerOneStateDir);
   });
 
   it("takes the runtime's home the same way, rather than this process's own", () => {

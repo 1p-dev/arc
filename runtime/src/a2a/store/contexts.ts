@@ -19,7 +19,7 @@
  */
 
 import crypto from "node:crypto";
-import { runEasyDbWrite } from "../../easy-db/database.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { a2aContextKey, type A2aConversationRole } from "../conversation/correlation.js";
 import { advanceA2aHopChain, type A2aHopAdvance } from "../conversation/hop-guard.js";
@@ -107,7 +107,7 @@ export async function openA2aContext(params: OpenA2aContextParams): Promise<A2aC
   const now = (params.now ?? Date.now)();
   const contextKey = a2aContextKey(params.grantId, params.peerContextId);
   const returnRouteJson = serializeA2aReturnRoute(params.returnRoute);
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `INSERT INTO a2a_contexts
@@ -153,7 +153,7 @@ const LATE_SEND_MARKS_CLEARED =
 
 async function setState(contextKey: string, state: A2aContextState, now: () => number): Promise<A2aContext | null> {
   const at = now();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_contexts SET state = ?, updated_at = ?, ${LATE_SEND_MARKS_CLEARED}
@@ -184,7 +184,7 @@ export async function markA2aContextDeleted(
  */
 export async function markA2aContextsRevoked(grantId: string, now: () => number = Date.now): Promise<number> {
   const at = now();
-  const result = await runEasyDbWrite(() =>
+  const result = await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_contexts SET state = 'revoked', updated_at = ?, ${LATE_SEND_MARKS_CLEARED}
@@ -205,7 +205,7 @@ export async function markA2aContextsRevoked(grantId: string, now: () => number 
  * token and the same number a local exchange stops at, and the row is left
  * exactly as it was so a later human message can still start a fresh chain.
  *
- * Read-modify-write inside one easy.db write slot, and the UPDATE names the hop
+ * Read-modify-write inside one 1p.db write slot, and the UPDATE names the hop
  * it read, so two sends racing each other cannot both take hop N.
  */
 export async function advanceA2aContextChain(
@@ -219,7 +219,7 @@ export async function advanceA2aContextChain(
   if (!advanced.ok) {
     return advanced;
   }
-  const updated = await runEasyDbWrite(() =>
+  const updated = await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_contexts
@@ -281,7 +281,7 @@ export async function recordA2aContextChain(
     return;
   }
   const at = now();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_contexts
@@ -303,7 +303,7 @@ export async function recordA2aContextChain(
  */
 export async function resetA2aContextChain(contextKey: string, now: () => number = Date.now): Promise<void> {
   const at = now();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare("UPDATE a2a_contexts SET chain_id = NULL, chain_hop = NULL, updated_at = ? WHERE context_key = ?")
       .run(at, contextKey),
@@ -338,7 +338,7 @@ export async function recordA2aContextReplyPokeUrl(params: {
   now?: () => number;
 }): Promise<void> {
   const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_contexts
@@ -396,7 +396,7 @@ export async function recordA2aContextCarriedMark(params: {
   now?: () => number;
 }): Promise<void> {
   const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_contexts
@@ -449,7 +449,7 @@ export async function recordA2aContextReceivedReply(params: {
   const at = (params.now ?? Date.now)();
   // Read and written inside one write slot, so two streams on one conversation
   // cannot each append to the list the other has not seen.
-  await runEasyDbWrite(() => {
+  await runPlayerOneDbWrite(() => {
     const ids = readReceivedReplyIds(params.contextKey);
     if (ids.includes(params.entryId)) {
       return;
@@ -474,7 +474,7 @@ export async function recordA2aContextReceivedReply(params: {
  */
 export async function markA2aContextPullOwed(params: { contextKey: string; now?: () => number }): Promise<void> {
   const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_contexts
@@ -492,7 +492,7 @@ export async function markA2aContextPullOwed(params: { contextKey: string; now?:
  * for a reply any more.
  */
 export async function clearA2aContextPullOwed(params: { contextKey: string; startedAtMs?: number }): Promise<void> {
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_contexts
@@ -542,7 +542,7 @@ export function listA2aContextsWithPullOwed(): Array<{ contextKey: string; owedA
  */
 export async function pruneA2aLateSendMarks(params: { now?: () => number } = {}): Promise<number> {
   const cutoff = (params.now ?? Date.now)() - A2A_LATE_SEND_MARK_TTL_MS;
-  const result = await runEasyDbWrite(() =>
+  const result = await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_contexts SET ${LATE_SEND_MARKS_CLEARED}

@@ -6,12 +6,12 @@
  *
  *   1. The agent's own workspace   <workspace>/skills/<name>/NOTES.md
  *      (or next to a workspace-local SKILL.md when the agent carries one)
- *   2. The instance-shared home    ~/.openclaw/custom-skills/<name>/NOTES.md
+ *   2. The instance-shared home    ~/.1p/custom-skills/<name>/NOTES.md
  *   3. The project note OVERLAY    projects/<id>/skills/<name>/NOTES.md --
  *      a notes-only directory (no SKILL.md) holding project-scoped lessons
  *      for a skill whose body lives outside the project. Created on demand
  *      by save_memory scope:"project"; written and read through the runtime
- *      store (easy/plugin-sdk/projects), never by path construction.
+ *      store (player-one/plugin-sdk/projects), never by path construction.
  *
  * Attachment is additive, general -> specific: shared, then agent, then
  * project overlay, so the most specific note reads last and wins conflicts
@@ -23,7 +23,7 @@
  * agent notes to a different project-specific contract; copying a skill into
  * a project merges any existing overlay into the bundle notes.
  *
- * Notes are NEVER written next to deploy-managed skills (`~/.openclaw/skills`,
+ * Notes are NEVER written next to deploy-managed skills (`~/.1p/skills`,
  * `skills-<role>`, `skill-data`): those dirs are overwritten/pruned by
  * skills-sync, and a note there was invisible whenever the same skill resolved
  * from a higher-precedence dir. The one-time sweep that moved legacy NOTES.md
@@ -40,9 +40,9 @@ import * as fs from "fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import * as path from "path";
 import {
-  easyStatePath as statePath,
-  resolveEasyConfigHome as getConfigHome,
-  resolveEasyCustomSkillsDir as getCustomSkillsDir,
+  playerOneStatePath as statePath,
+  resolvePlayerOneConfigHome as getConfigHome,
+  resolvePlayerOneCustomSkillsDir as getCustomSkillsDir,
 } from "../../canon/paths.js";
 import { writeFileAtomic } from "../../infra/atomic-write.js";
 import {
@@ -118,7 +118,7 @@ async function readIfExists(p: string): Promise<string | null> {
   }
 }
 
-/** Shared home for a skill's notes: `~/.openclaw/custom-skills/<name>/`. */
+/** Shared home for a skill's notes: `~/.1p/custom-skills/<name>/`. */
 export function sharedSkillNotesDir(skillName: string): string {
   return path.join(getCustomSkillsDir(), skillName);
 }

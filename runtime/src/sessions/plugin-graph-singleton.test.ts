@@ -6,21 +6,21 @@ import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createContextUsageTool, invalidateContextUsageCache } from "../agents/tools/sessions/context-usage.js";
-import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
+import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 import { getChatCatalogDb } from "../chat-catalog/store.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { getSessionContextUsage, recordSessionCompactionPolicy } from "./context-usage.js";
 import { startPassthroughReaper } from "./passthrough-reaper.js";
 
 /**
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime the sessions modules
  * are evaluated a second time in a registry of their own. That second graph is
  * not hypothetical: the plugin registers the session-index hooks and the
- * context-usage tool through the `easy-session-index` seam, so in that runtime
+ * context-usage tool through the `player-one-session-index` seam, so in that runtime
  * the llm_output hook RUNS in the plugin's graph while the
  * `session_index.context_usage` RPC reads in core's. Three pieces of module
  * state cross that line:
@@ -41,7 +41,7 @@ type PluginSdkSessionIndex = typeof import("../agents/tools/sessions/context-usa
   typeof import("../sessions/context-usage.js") &
   typeof import("../sessions/passthrough-reaper.js") &
   typeof import("../sessions/session-index-hooks.js");
-type EasyDbModule = typeof import("../easy-db/database.js");
+type PlayerOneDbModule = typeof import("../player-one-db/database.js");
 type SessionsDbModule = typeof import("../config/sessions/sessions-db.js");
 type Hook = (event: unknown, ctx: unknown) => unknown;
 
@@ -52,7 +52,7 @@ const SESSION_KEY = "agent:main:aa:two-graphs";
 const SESSION_ID = "sid-two-graphs";
 
 let pluginGraph: PluginSdkSessionIndex;
-let pluginEasyDb: EasyDbModule;
+let pluginPlayerOneDb: PlayerOneDbModule;
 let pluginSessionsDb: SessionsDbModule;
 let root: string;
 const previousEnv: Record<string, string | undefined> = {};
@@ -64,7 +64,7 @@ async function seedSession(): Promise<void> {
     model: "claude-opus-4-8",
     modelProvider: "anthropic",
     contextTokens: 1_000_000,
-    easySessionVersion: 1,
+    playerOneSessionVersion: 1,
   } as never);
   getChatCatalogDb()
     .prepare(
@@ -90,28 +90,28 @@ function installPluginGraphHooks(): Record<string, Hook> {
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-two-graphs-"));
-  // Both spellings saved (legacy composed from the canon pair): the Easy
+  // Both spellings saved (legacy composed from the canon pair): the Player One
   // names carry the fixture, the legacy twins are cleared.
   for (const name of [
-    EASY_STATE_DIR_ENV.easy,
-    EASY_STATE_DIR_ENV.legacy,
-    EASY_CONFIG_PATH_ENV.easy,
-    EASY_CONFIG_PATH_ENV.legacy,
+    PLAYER_ONE_STATE_DIR_ENV.easy,
+    PLAYER_ONE_STATE_DIR_ENV.legacy,
+    PLAYER_ONE_CONFIG_PATH_ENV.easy,
+    PLAYER_ONE_CONFIG_PATH_ENV.legacy,
   ]) {
     previousEnv[name] = process.env[name];
   }
-  process.env.EASY_STATE_DIR = path.join(root, "state");
-  delete process.env[EASY_STATE_DIR_ENV.legacy];
-  process.env.EASY_CONFIG_PATH = path.join(root, "openclaw.json");
-  delete process.env[EASY_CONFIG_PATH_ENV.legacy];
-  fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n");
+  process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
+  delete process.env[PLAYER_ONE_STATE_DIR_ENV.legacy];
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(root, "1p.json");
+  delete process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy];
+  fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, "{}\n");
 
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of these modules in its graph.
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
@@ -132,15 +132,15 @@ beforeAll(async () => {
   // the two graphs would never see each other's rows and every case below
   // would fail for a reason that has nothing to do with the singletons. Point
   // both graphs' stores at one file pair, the way one runtime process has one
-  // easy.db and one sessions.db.
-  pluginEasyDb = (await jiti.import(path.join(HERE, "..", "easy-db", "database.ts"))) as EasyDbModule;
+  // 1p.db and one sessions.db.
+  pluginPlayerOneDb = (await jiti.import(path.join(HERE, "..", "player-one-db", "database.ts"))) as PlayerOneDbModule;
   pluginSessionsDb = (await jiti.import(
     path.join(HERE, "..", "config", "sessions", "sessions-db.ts"),
   )) as SessionsDbModule;
-  const easyDbPath = path.join(root, "easy.db");
+  const playerOneDbPath = path.join(root, "1p.db");
   const sessionsDbPath = path.join(root, "sessions.db");
-  setEasyDbPathForTests(easyDbPath);
-  pluginEasyDb.setEasyDbPathForTests(easyDbPath);
+  setPlayerOneDbPathForTests(playerOneDbPath);
+  pluginPlayerOneDb.setPlayerOneDbPathForTests(playerOneDbPath);
   setSessionsDbPathForTests(sessionsDbPath);
   pluginSessionsDb.setSessionsDbPathForTests(sessionsDbPath);
 });
@@ -151,11 +151,11 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.sessions.passthrough-reaper")];
-  closeEasyDb();
-  setEasyDbPathForTests(null);
-  pluginEasyDb.closeEasyDb();
-  pluginEasyDb.setEasyDbPathForTests(null);
+  delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("player-one.sessions.passthrough-reaper")];
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
+  pluginPlayerOneDb.closePlayerOneDb();
+  pluginPlayerOneDb.setPlayerOneDbPathForTests(null);
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   pluginSessionsDb.closeSessionsDb();
@@ -257,7 +257,7 @@ describe("the sessions domain across plugin loader module graphs", () => {
   it("starts the reaper once whichever graph calls first", () => {
     vi.useFakeTimers();
     try {
-      delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.sessions.passthrough-reaper")];
+      delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("player-one.sessions.passthrough-reaper")];
       const log = { info: vi.fn(), warn: vi.fn() };
       pluginGraph.startPassthroughReaper(log);
       startPassthroughReaper(log);

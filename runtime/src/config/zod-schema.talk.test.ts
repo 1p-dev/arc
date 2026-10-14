@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { EasySchema } from "./zod-schema.js";
+import { PlayerOneSchema } from "./zod-schema.js";
 
-describe("EasySchema talk validation", () => {
+describe("PlayerOneSchema talk validation", () => {
   it("accepts a positive integer talk.silenceTimeoutMs", () => {
     expect(() =>
-      EasySchema.parse({
+      PlayerOneSchema.parse({
         talk: {
           silenceTimeoutMs: 1500,
         },
@@ -18,7 +18,7 @@ describe("EasySchema talk validation", () => {
     ["float", 1500.5],
   ])("rejects %s talk.silenceTimeoutMs", (_label, value) => {
     expect(() =>
-      EasySchema.parse({
+      PlayerOneSchema.parse({
         talk: {
           silenceTimeoutMs: value,
         },
@@ -28,7 +28,7 @@ describe("EasySchema talk validation", () => {
 
   it("rejects talk.provider when it does not match talk.providers", () => {
     expect(() =>
-      EasySchema.parse({
+      PlayerOneSchema.parse({
         talk: {
           provider: "acme",
           providers: {
@@ -43,7 +43,7 @@ describe("EasySchema talk validation", () => {
 
   it("rejects multi-provider talk config without talk.provider", () => {
     expect(() =>
-      EasySchema.parse({
+      PlayerOneSchema.parse({
         talk: {
           providers: {
             acme: {

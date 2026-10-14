@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { SANDBOX_BUILTINS } from "easy/plugin-sdk/tool-policy";
+import { SANDBOX_BUILTINS } from "player-one/plugin-sdk/tool-policy";
 import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
 import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 import {

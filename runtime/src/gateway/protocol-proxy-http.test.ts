@@ -1,4 +1,4 @@
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -40,11 +40,11 @@ vi.mock("./protocol-proxy-anthropic-strict.js", () => ({
 
 type ProxyModule = typeof import("./protocol-proxy-http.js");
 type ApiKeysStoreModule = typeof import("./api-keys-store.js");
-type EasyDbModule = typeof import("../easy-db/database.js");
+type PlayerOneDbModule = typeof import("../player-one-db/database.js");
 
 let proxy: ProxyModule;
 let apiKeys: ApiKeysStoreModule; // secret-scan-ok
-let easyDb: EasyDbModule;
+let playerOneDb: PlayerOneDbModule;
 let directory = "";
 
 const gatewayAuth: ResolvedGatewayAuth = {
@@ -56,8 +56,8 @@ const gatewayAuth: ResolvedGatewayAuth = {
 
 beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), "protocol-proxy-http-"));
-  easyDb = await import("../easy-db/database.js");
-  easyDb.setEasyDbPathForTests(join(directory, "easy.db"));
+  playerOneDb = await import("../player-one-db/database.js");
+  playerOneDb.setPlayerOneDbPathForTests(join(directory, "1p.db"));
   apiKeys = await import("./api-keys-store.js");
   proxy = await import("./protocol-proxy-http.js");
 });
@@ -90,8 +90,8 @@ beforeEach(() => {
 });
 
 afterAll(() => {
-  easyDb.closeEasyDb();
-  easyDb.setEasyDbPathForTests(null);
+  playerOneDb.closePlayerOneDb();
+  playerOneDb.setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -298,12 +298,12 @@ describe("scoped raw inference endpoint", () => {
   it("rejects all internal routing headers before raw dispatch", async () => {
     const { token } = apiKeys.createApiKey({ name: "routing" });
     for (const header of [
-      "x-easy-agent-id",
-      "x-easy-session-key",
-      "x-easy-routing-surface",
-      "x-openclaw-agent-id",
-      "x-openclaw-session-key",
-      "x-openclaw-transport",
+      "x-player-one-agent-id",
+      "x-player-one-session-key",
+      "x-player-one-routing-surface",
+      "x-player-one-agent-id",
+      "x-player-one-session-key",
+      "x-player-one-transport",
     ]) {
       const { res } = await runRequest({
         url: "/proxy/openai/v1/chat/completions",

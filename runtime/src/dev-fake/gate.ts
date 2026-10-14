@@ -2,7 +2,7 @@
  * The dev-fake gate: the one place that decides whether this process is a
  * development machine that asked for the fake fixtures.
  *
- * `EASY_DEV_FAKE_PROVIDER=1` switches on the fake model provider and its
+ * `PLAYER_ONE_DEV_FAKE_PROVIDER=1` switches on the fake model provider and its
  * `dev-fake-*` agents (`dev-fake/index.ts`) and the isolated update preview
  * (`update.dev.preview`). It is set on the development boxes' runtime units and
  * on no tenant.
@@ -10,7 +10,7 @@
  * The fake operator channel (`runtime/extensions/dev-fake-channel`) asks for
  * more, because it lets a gateway caller speak as the operator on a channel:
  * the same variable AND a process that is not a Kubernetes pod. The variable
- * alone is reachable from inside a tenant -- `openclaw.json` `env.vars` and the
+ * alone is reachable from inside a tenant -- `1p.json` `env.vars` and the
  * state directory's `.env` are both copied into `process.env` at config load
  * (`config/config-env-vars.ts`, `infra/dotenv.ts`) -- while
  * `KUBERNETES_SERVICE_HOST`, which Kubernetes puts into every pod, can be
@@ -27,13 +27,13 @@
 export const DEV_FAKE_CHANNEL_ID = "dev-fake-channel";
 
 /** Why the loader keeps the fake channel's plugin out when the gate is shut. */
-export const DEV_FAKE_CHANNEL_GATE_REASON = "dev fixture: needs EASY_DEV_FAKE_PROVIDER=1 outside Kubernetes";
+export const DEV_FAKE_CHANNEL_GATE_REASON = "dev fixture: needs PLAYER_ONE_DEV_FAKE_PROVIDER=1 outside Kubernetes";
 
 type Env = Record<string, string | undefined>;
 
 /** The dev-fake provider, its agents and the update preview. */
 export function isDevFakeProviderEnabled(env: Env = process.env): boolean {
-  return (env.EASY_DEV_FAKE_PROVIDER ?? "").trim() === "1";
+  return (env.PLAYER_ONE_DEV_FAKE_PROVIDER ?? "").trim() === "1";
 }
 
 /** True inside a Kubernetes pod, which is where every customer tenant runs. */

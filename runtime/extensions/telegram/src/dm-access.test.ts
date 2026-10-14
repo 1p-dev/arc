@@ -1,15 +1,15 @@
-import type { createChannelPairingChallengeIssuer } from "easy/plugin-sdk/channel-pairing";
+import type { createChannelPairingChallengeIssuer } from "player-one/plugin-sdk/channel-pairing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const createChannelPairingChallengeIssuerMock = vi.hoisted(() => vi.fn());
 const upsertChannelPairingRequestMock = vi.hoisted(() => vi.fn(async () => undefined));
 const withTelegramApiErrorLoggingMock = vi.hoisted(() => vi.fn(async ({ fn }) => await fn()));
 
-vi.mock("easy/plugin-sdk/channel-pairing", () => ({
+vi.mock("player-one/plugin-sdk/channel-pairing", () => ({
   createChannelPairingChallengeIssuer: createChannelPairingChallengeIssuerMock,
 }));
 
-vi.mock("easy/plugin-sdk/conversation-runtime", () => ({
+vi.mock("player-one/plugin-sdk/conversation-runtime", () => ({
   upsertChannelPairingRequest: upsertChannelPairingRequestMock,
 }));
 

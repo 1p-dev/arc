@@ -1,7 +1,7 @@
 ---
 name: community-core
 description: "The always-applies community-building method — the gates, invariants, and order every community engagement runs on, whatever the branch."
-metadata: {"easy": {"emoji": "💬", "always": false}}
+metadata: {"player-one": {"emoji": "💬", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,6 +1,6 @@
 /**
  * Shots and measurements of the table gallery (gallery-table.tsx) beside the demo's compare table, the nearest kin of a
- * Table in the reference page (planning/ui-cards/demo/easy-cards-v2.html, `.cmp`: its cells, hairlines and head), at
+ * Table in the reference page (planning/ui-cards/demo/player-one-cards-v2.html, `.cmp`: its cells, hairlines and head), at
  * 1280 and 390 wide, light and dark. Run vite from `ui/` on a free port first
  * (`VITE_NO_HTTPS=1 npx vite --port 3437 --strictPort --host 127.0.0.1`), then:
  *
@@ -25,9 +25,9 @@ const BASE = process.argv[2] ?? "http://127.0.0.1:3437";
 const OUT = path.resolve(process.argv[3] ?? ".local/cards-shots/table/gallery");
 const WIDTHS = (process.argv[4] ?? "1280,390").split(",").map(Number);
 const THEMES = (process.argv[5] ?? "light,dark").split(",");
-const DEMO = `file://${path.resolve(here, "../../planning/ui-cards/demo/easy-cards-v2.html")}`;
+const DEMO = `file://${path.resolve(here, "../../planning/ui-cards/demo/player-one-cards-v2.html")}`;
 const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
-const PICTURES = "/home/operator/git/g1/easy/.local/cards-shots/parity/pictures";
+const PICTURES = "/home/operator/git/g1/player-one/.local/cards-shots/parity/pictures";
 const SECTIONS = ["league", "statement", "scores"];
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

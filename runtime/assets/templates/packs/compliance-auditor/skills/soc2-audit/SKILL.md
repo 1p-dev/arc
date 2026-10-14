@@ -2,7 +2,7 @@
 name: soc2-audit
 parent: audit-core
 description: "SOC 2 field notes: TSC selection, observation-period timing, the system description as a tested deliverable, subservice/CUEC traps, and what tips an exception into a qualified opinion."
-metadata: {"easy": {"emoji": "🛡️", "always": false}}
+metadata: {"player-one": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

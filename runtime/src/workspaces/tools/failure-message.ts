@@ -74,7 +74,7 @@ export function workspaceFailureMessage(error: unknown, relativePath?: string): 
  *
  * `workspace_edit_file`'s zero-match branch used to interpolate `ref.uri`, the
  * absolute host path of the resolved base, so an ordinary typo in `old_string`
- * answered with `(resolved base: /home/node/.openclaw/workspaces/projects/<uuid>)`
+ * answered with `(resolved base: /home/node/.1p/workspaces/projects/<uuid>)`
  * -- the 0.3.198 shakedown's 14.2, and the same leak the write path was fixed
  * for in the 0.3.197 lane. Its own `not_unique` sibling names nothing but the
  * relative path, which is the shape to keep.

@@ -99,7 +99,7 @@ async function runDelivery(params: {
 
 /** One forced run through the real applyJobResult, answering with the notices. */
 async function noticesForRun(result: RunResult, jobOverrides: Partial<CronJobCreate> = {}) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-cron-producers-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-cron-producers-"));
   const notices: CronOwnerNotice[] = [];
   const cron = new CronService({
     storePath: path.join(dir, "cron", "jobs.json"),

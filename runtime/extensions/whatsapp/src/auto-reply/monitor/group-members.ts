@@ -1,4 +1,4 @@
-import { normalizeE164 } from "easy/plugin-sdk/text-runtime";
+import { normalizeE164 } from "player-one/plugin-sdk/text-runtime";
 
 function appendNormalizedUnique(entries: Iterable<string>, seen: Set<string>, ordered: string[]) {
   for (const entry of entries) {

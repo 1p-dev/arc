@@ -277,7 +277,7 @@ const ADVERTISED = [
   "operator.listRequests",
   // Notices read or dismissed in the bell (#880).
   "operator.markNoticesRead",
-  // The one-way notification a harness sends through `/mcp` (planning/easy-mcp).
+  // The one-way notification a harness sends through `/mcp` (planning/player-one-mcp).
   "operator.notify",
   "operator.releaseAction",
   "operator.respondToRequest",

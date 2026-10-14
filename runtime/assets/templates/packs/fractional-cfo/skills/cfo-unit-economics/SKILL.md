@@ -2,7 +2,7 @@
 name: cfo-unit-economics
 description: "Whether a customer pays back the cost of winning them — LTV/CAC, CAC payback, contribution margin, pricing, burn multiple and Rule of 40, with the input errors that flatter every one of them."
 parent: cfo-core
-metadata: {"easy": {"emoji": "📐", "always": false}}
+metadata: {"player-one": {"emoji": "📐", "always": false}}
 disable-model-invocation: true
 ---
 

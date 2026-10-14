@@ -3,10 +3,10 @@ import {
   resolveChannelGroupToolsPolicy,
   type GroupToolPolicyConfig,
 } from "../../plugin-sdk/channel-policy.js";
-import type { EasyConfig } from "../../plugin-sdk/core.js";
+import type { PlayerOneConfig } from "../../plugin-sdk/core.js";
 
 type IMessageGroupContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   groupId?: string | null;
   senderId?: string | null;

@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { executeFlowRuntimeCredentialRequest } from "../../runtime/src/gateway/easy-registrations/flow-runtime-credential-executor.js";
+import { executeFlowRuntimeCredentialRequest } from "../../runtime/src/gateway/player-one-registrations/flow-runtime-credential-executor.js";
 
 function input(overrides: Record<string, unknown> = {}) {
   return {
@@ -117,12 +117,12 @@ describe("Flowdown credential executor", () => {
 
     // The helper is spawned by the gateway as itself: no sudo, no setpriv hop.
     const [command, args, options] = spawnProcess.mock.calls[0];
-    expect(command).toBe("/usr/local/bin/easy-vault");
+    expect(command).toBe("/usr/local/bin/player-one-vault");
     expect(args.slice(0, 2)).toEqual(["helper", "request"]);
     expect(args).toEqual(
       expect.arrayContaining([
         "--data-socket",
-        "/run/easy-vault/data.sock",
+        "/run/player-one-vault/data.sock",
         "--capability-fd",
         "3",
         "--body-fd",

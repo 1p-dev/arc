@@ -2,7 +2,7 @@
 name: legal-contract-review
 description: Clause-by-clause risk review — where the liability cap actually leaks, the carve-out/exclusion mechanics that move the deal, and 2025/2026 market defaults to redline against.
 parent: legal-core
-metadata: {"easy": {"emoji": "📝", "always": false}}
+metadata: {"player-one": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

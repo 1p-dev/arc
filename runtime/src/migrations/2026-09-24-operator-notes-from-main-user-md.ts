@@ -18,7 +18,7 @@
  *
  * WHY THIS RUNNER. It is the one mechanism that runs identically on every
  * install: in the runtime process at startup, so on the container images and
- * on bare metal alike, with its marker in `easy_meta`. The file read is
+ * on bare metal alike, with its marker in `player_one_meta`. The file read is
  * asynchronous, so it is `prepare`'s; `run` makes the one write. The file
  * itself stays where it is (the platform-update note moves it to a dated
  * backup once every agent's copy has been merged).
@@ -36,7 +36,7 @@ import {
   updateContact,
 } from "../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
-import type { EasyMigration, EasyMigrationContext } from "./types.js";
+import type { PlayerOneMigration, PlayerOneMigrationContext } from "./types.js";
 
 export const OPERATOR_NOTES_FROM_MAIN_USER_MD_ID = "2026-09-24-operator-notes-from-main-user-md";
 
@@ -60,7 +60,7 @@ export function userMdTemplateDigest(text: string): string {
 /** What `prepare` read: MAIN's USER.md, or null when there is none. */
 export type OperatorNotesFromMainPrepared = { text: string | null };
 
-function readPrepared(context: EasyMigrationContext): OperatorNotesFromMainPrepared | undefined {
+function readPrepared(context: PlayerOneMigrationContext): OperatorNotesFromMainPrepared | undefined {
   const value = context.prepared as OperatorNotesFromMainPrepared | undefined;
   return value && typeof value === "object" && (typeof value.text === "string" || value.text === null)
     ? value
@@ -76,7 +76,7 @@ function copyableText(prepared: OperatorNotesFromMainPrepared): string | null {
   return text;
 }
 
-export function createOperatorNotesFromMainUserMdMigration(deps: { mainWorkspace?: () => string } = {}): EasyMigration {
+export function createOperatorNotesFromMainUserMdMigration(deps: { mainWorkspace?: () => string } = {}): PlayerOneMigration {
   return {
     id: OPERATOR_NOTES_FROM_MAIN_USER_MD_ID,
     introducedIn: "0.3.257",
@@ -138,4 +138,4 @@ export function createOperatorNotesFromMainUserMdMigration(deps: { mainWorkspace
   };
 }
 
-export const migration: EasyMigration = createOperatorNotesFromMainUserMdMigration();
+export const migration: PlayerOneMigration = createOperatorNotesFromMainUserMdMigration();

@@ -1,7 +1,7 @@
 {
   "name": "@so-very-easy/web-sdk",
   "version": "0.1.0",
-  "description": "Talk to an Easy agent through its public link, from a browser, Node, Deno or a worker.",
+  "description": "Talk to a Player One agent through its public link, from a browser, Node, Deno or a worker.",
   "license": "MIT",
   "author": "Player One",
   "repository": {

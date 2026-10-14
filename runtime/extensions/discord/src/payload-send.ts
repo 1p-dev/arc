@@ -1,5 +1,5 @@
-import { attachChannelToResult, type ChannelOutboundAdapter } from "easy/plugin-sdk/channel-send-result";
-import { resolvePayloadMediaUrls, sendPayloadMediaSequenceOrFallback } from "easy/plugin-sdk/reply-payload";
+import { attachChannelToResult, type ChannelOutboundAdapter } from "player-one/plugin-sdk/channel-send-result";
+import { resolvePayloadMediaUrls, sendPayloadMediaSequenceOrFallback } from "player-one/plugin-sdk/reply-payload";
 import type { DiscordComponentMessageSpec } from "./components.js";
 import { buildDiscordInteractiveComponents } from "./shared-interactive.js";
 

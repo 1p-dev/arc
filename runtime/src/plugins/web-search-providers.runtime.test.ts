@@ -20,7 +20,7 @@ let createEmptyPluginRegistry: RegistryModule["createEmptyPluginRegistry"];
 let setActivePluginRegistry: RuntimeModule["setActivePluginRegistry"];
 let resolvePluginWebSearchProviders: WebSearchProvidersRuntimeModule["resolvePluginWebSearchProviders"];
 let resolveRuntimeWebSearchProviders: WebSearchProvidersRuntimeModule["resolveRuntimeWebSearchProviders"];
-let loadEasyPluginsMock: ReturnType<typeof vi.fn>;
+let loadPlayerOnePluginsMock: ReturnType<typeof vi.fn>;
 
 function buildMockedWebSearchProviders(params?: { config?: { plugins?: Record<string, unknown> } }) {
   const plugins = params?.config?.plugins as
@@ -73,7 +73,7 @@ describe("resolvePluginWebSearchProviders", () => {
     vi.resetModules();
     ({ createEmptyPluginRegistry } = await import("./registry.js"));
     const loaderModule = await import("./loader.js");
-    loadEasyPluginsMock = vi.spyOn(loaderModule, "loadEasyPlugins").mockImplementation((params) => {
+    loadPlayerOnePluginsMock = vi.spyOn(loaderModule, "loadPlayerOnePlugins").mockImplementation((params) => {
       const registry = createEmptyPluginRegistry();
       registry.webSearchProviders = buildMockedWebSearchProviders(params);
       return registry;
@@ -104,7 +104,7 @@ describe("resolvePluginWebSearchProviders", () => {
       "perplexity:perplexity",
       "tavily:tavily",
     ]);
-    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(1);
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(1);
   });
 
   it("memoizes snapshot provider resolution for the same config and env", () => {
@@ -113,7 +113,7 @@ describe("resolvePluginWebSearchProviders", () => {
         allow: ["brave"],
       },
     };
-    const env = { EASY_HOME: "/tmp/openclaw-home" } as NodeJS.ProcessEnv;
+    const env = { PLAYER_ONE_HOME: "/tmp/player-one-home" } as NodeJS.ProcessEnv;
 
     const first = resolvePluginWebSearchProviders({
       config,
@@ -129,7 +129,7 @@ describe("resolvePluginWebSearchProviders", () => {
     });
 
     expect(second).toBe(first);
-    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(1);
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(1);
   });
 
   it("invalidates the snapshot cache when config or env contents change in place", () => {
@@ -139,7 +139,7 @@ describe("resolvePluginWebSearchProviders", () => {
       },
     };
     const env = {
-      EASY_HOME: "/tmp/openclaw-home-a",
+      PLAYER_ONE_HOME: "/tmp/player-one-home-a",
     } as NodeJS.ProcessEnv;
 
     resolvePluginWebSearchProviders({
@@ -149,7 +149,7 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
     config.plugins.allow = ["perplexity"];
-    env.EASY_HOME = "/tmp/openclaw-home-b";
+    env.PLAYER_ONE_HOME = "/tmp/player-one-home-b";
     resolvePluginWebSearchProviders({
       config,
       env,
@@ -157,7 +157,7 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
 
-    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(2);
   });
 
   it("skips web-search snapshot memoization when plugin cache opt-outs are set", () => {
@@ -167,8 +167,8 @@ describe("resolvePluginWebSearchProviders", () => {
       },
     };
     const env = {
-      EASY_HOME: "/tmp/openclaw-home",
-      EASY_DISABLE_PLUGIN_DISCOVERY_CACHE: "1",
+      PLAYER_ONE_HOME: "/tmp/player-one-home",
+      PLAYER_ONE_DISABLE_PLUGIN_DISCOVERY_CACHE: "1",
     } as NodeJS.ProcessEnv;
 
     resolvePluginWebSearchProviders({
@@ -184,7 +184,7 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
 
-    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(2);
   });
 
   it("skips web-search snapshot memoization when discovery cache ttl is zero", () => {
@@ -194,8 +194,8 @@ describe("resolvePluginWebSearchProviders", () => {
       },
     };
     const env = {
-      EASY_HOME: "/tmp/openclaw-home",
-      EASY_PLUGIN_DISCOVERY_CACHE_MS: "0",
+      PLAYER_ONE_HOME: "/tmp/player-one-home",
+      PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "0",
     } as NodeJS.ProcessEnv;
 
     resolvePluginWebSearchProviders({
@@ -211,13 +211,13 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
 
-    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(2);
   });
 
   it("invalidates the snapshot cache when global Vitest fallback changes", () => {
     const originalVitest = process.env.VITEST;
     const config = {};
-    const env = { EASY_HOME: "/tmp/openclaw-home" } as NodeJS.ProcessEnv;
+    const env = { PLAYER_ONE_HOME: "/tmp/player-one-home" } as NodeJS.ProcessEnv;
 
     try {
       delete process.env.VITEST;
@@ -243,7 +243,7 @@ describe("resolvePluginWebSearchProviders", () => {
       }
     }
 
-    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(2);
   });
 
   it("expires web-search snapshot memoization after the shortest plugin cache ttl", () => {
@@ -254,9 +254,9 @@ describe("resolvePluginWebSearchProviders", () => {
       },
     };
     const env = {
-      EASY_HOME: "/tmp/openclaw-home",
-      EASY_PLUGIN_DISCOVERY_CACHE_MS: "5",
-      EASY_PLUGIN_MANIFEST_CACHE_MS: "20",
+      PLAYER_ONE_HOME: "/tmp/player-one-home",
+      PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "5",
+      PLAYER_ONE_PLUGIN_MANIFEST_CACHE_MS: "20",
     } as NodeJS.ProcessEnv;
 
     resolvePluginWebSearchProviders({
@@ -280,7 +280,7 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
 
-    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(2);
   });
 
   it("invalidates web-search snapshots when cache-control env values change in place", () => {
@@ -290,8 +290,8 @@ describe("resolvePluginWebSearchProviders", () => {
       },
     };
     const env = {
-      EASY_HOME: "/tmp/openclaw-home",
-      EASY_PLUGIN_DISCOVERY_CACHE_MS: "1000",
+      PLAYER_ONE_HOME: "/tmp/player-one-home",
+      PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "1000",
     } as NodeJS.ProcessEnv;
 
     resolvePluginWebSearchProviders({
@@ -301,7 +301,7 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
 
-    env.EASY_PLUGIN_DISCOVERY_CACHE_MS = "5";
+    env.PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS = "5";
 
     resolvePluginWebSearchProviders({
       config,
@@ -310,7 +310,7 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
 
-    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(2);
   });
 
   it("prefers the active plugin registry for runtime resolution", () => {
@@ -342,6 +342,6 @@ describe("resolvePluginWebSearchProviders", () => {
     const providers = resolveRuntimeWebSearchProviders({});
 
     expect(providers.map((provider) => `${provider.pluginId}:${provider.id}`)).toEqual(["custom-search:custom"]);
-    expect(loadEasyPluginsMock).not.toHaveBeenCalled();
+    expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
   });
 });

@@ -2,14 +2,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createSessionTranscriptHeader, CURRENT_EASY_SESSION_VERSION } from "../config/sessions.js";
+import { createSessionTranscriptHeader, CURRENT_PLAYER_ONE_SESSION_VERSION } from "../config/sessions.js";
 
 const sessionState = vi.hoisted(() => ({
   entries: new Map<
     string,
     {
       sessionId?: string;
-      easySessionVersion?: number;
+      playerOneSessionVersion?: number;
       transcriptPath: string;
       storePath: string;
       useSessionFile?: boolean;
@@ -35,7 +35,7 @@ vi.mock("./session-utils.js", async (importOriginal) => {
         entry: fixture?.sessionId
           ? {
               sessionId: fixture.sessionId,
-              easySessionVersion: fixture.easySessionVersion,
+              playerOneSessionVersion: fixture.playerOneSessionVersion,
               ...(fixture.useSessionFile ? { sessionFile: fixture.transcriptPath } : {}),
             }
           : undefined,
@@ -59,7 +59,7 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
         const snapshot = fixture.sessionId
           ? {
               sessionId: fixture.sessionId,
-              easySessionVersion: fixture.easySessionVersion,
+              playerOneSessionVersion: fixture.playerOneSessionVersion,
               ...(fixture.useSessionFile ? { sessionFile: fixture.transcriptPath } : {}),
               updatedAt: 1,
             }
@@ -80,7 +80,7 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
           return "conflict";
         }
         fixture.sessionId = undefined;
-        fixture.easySessionVersion = undefined;
+        fixture.playerOneSessionVersion = undefined;
         fixture.useSessionFile = false;
         return "deleted";
       },
@@ -92,7 +92,7 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
         existing:
           | {
               sessionId: string;
-              easySessionVersion?: number;
+              playerOneSessionVersion?: number;
               sessionFile?: string;
               updatedAt: number;
             }
@@ -100,7 +100,7 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
       ) =>
         | {
             sessionId: string;
-            easySessionVersion?: number;
+            playerOneSessionVersion?: number;
             sessionFile?: string;
             updatedAt: number;
           }
@@ -113,7 +113,7 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
       const existing = fixture.sessionId
         ? {
             sessionId: fixture.sessionId,
-            easySessionVersion: fixture.easySessionVersion,
+            playerOneSessionVersion: fixture.playerOneSessionVersion,
             ...(fixture.useSessionFile ? { sessionFile: fixture.transcriptPath } : {}),
             updatedAt: 1,
           }
@@ -121,7 +121,7 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
       const next = params.mutate(existing);
       if (next) {
         fixture.sessionId = next.sessionId;
-        fixture.easySessionVersion = next.easySessionVersion;
+        fixture.playerOneSessionVersion = next.playerOneSessionVersion;
         fixture.useSessionFile = Boolean(next.sessionFile);
       }
       return next ?? existing ?? null;
@@ -146,7 +146,7 @@ type TranscriptEntry = {
     content?: unknown;
     clientMessageId?: string;
     idempotencyKey?: string;
-    openclawSystem?: { type?: string; data?: Record<string, unknown> };
+    playerOneSystem?: { type?: string; data?: Record<string, unknown> };
   };
 };
 
@@ -157,9 +157,9 @@ describe("persistChatRequestFailure", () => {
     vi.resetModules();
     ({ closeChatCatalogDbForTests, deleteChats, getChat, recordExternalUserActivity, setChatCatalogDbPathForTests } =
       await import("../chat-catalog/store.js"));
-    const catalogDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-chat-server-failure-db-"));
+    const catalogDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-chat-server-failure-db-"));
     tempDirs.push(catalogDir);
-    setChatCatalogDbPathForTests(path.join(catalogDir, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(catalogDir, "1p.db"));
     ({ persistChatRequestFailure, persistChatRequestFailureInSessionLane } = await import("./chat-request-failure.js"));
   });
 
@@ -175,7 +175,7 @@ describe("persistChatRequestFailure", () => {
   });
 
   function createTranscript(sessionKey: string) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-chat-server-failure-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-chat-server-failure-"));
     tempDirs.push(dir);
     const sessionId = `session-${sessionKey.replace(/[^a-z0-9]+/gi, "-")}`;
     const transcriptPath = path.join(dir, `${sessionId}.jsonl`);
@@ -201,7 +201,7 @@ describe("persistChatRequestFailure", () => {
   }
 
   function createUnmaterializedSession(sessionKey: string) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-chat-server-failure-new-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-chat-server-failure-new-"));
     tempDirs.push(dir);
     const transcriptPath = path.join(dir, "new-session.jsonl");
     sessionState.entries.set(sessionKey, {
@@ -243,7 +243,7 @@ describe("persistChatRequestFailure", () => {
     expect(userRows).toHaveLength(1);
     expect(systemRows).toHaveLength(1);
     expect(systemRows[0]?.parentId).toBe(userRows[0]?.id);
-    expect(systemRows[0]?.message?.openclawSystem).toMatchObject({
+    expect(systemRows[0]?.message?.playerOneSystem).toMatchObject({
       type: "api-error",
       data: { rawError: "send blocked by session policy", runId: params.idempotencyKey },
     });
@@ -326,7 +326,7 @@ describe("persistChatRequestFailure", () => {
       `${JSON.stringify({
         type: "custom_message",
         id: "steer-entry",
-        customType: "openclaw.mid_turn_message",
+        customType: "player-one.mid_turn_message",
         details: { clientMessageId: idempotencyKey, displayText: "Steered message" },
       })}\n`,
     );
@@ -391,13 +391,13 @@ describe("persistChatRequestFailure", () => {
     expect(result).toMatchObject({ ok: true, recorded: true });
     const header = readEntries(transcriptPath)[0] as {
       id?: string;
-      easySessionVersion?: number;
+      playerOneSessionVersion?: number;
     };
 
     expect(sessionId).toBeTruthy();
-    expect(sessionState.entries.get(sessionKey)?.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
+    expect(sessionState.entries.get(sessionKey)?.playerOneSessionVersion).toBe(CURRENT_PLAYER_ONE_SESSION_VERSION);
     expect(header.id).toBe(sessionId);
-    expect(header.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
+    expect(header.playerOneSessionVersion).toBe(CURRENT_PLAYER_ONE_SESSION_VERSION);
     expect(getChat(sessionKey)?.sessionId).toBe(sessionId);
   });
 
@@ -409,7 +409,7 @@ describe("persistChatRequestFailure", () => {
       throw new Error("missing reset-race fixture");
     }
     fixture.sessionId = "failed-generation";
-    fixture.easySessionVersion = CURRENT_EASY_SESSION_VERSION;
+    fixture.playerOneSessionVersion = CURRENT_PLAYER_ONE_SESSION_VERSION;
     fixture.useSessionFile = true;
     await recordExternalUserActivity({ sessionKey, agentId: "main" });
     sessionState.afterSessionGet = ({ call }) => {

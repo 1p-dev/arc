@@ -22,7 +22,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 
 // The warn line is the only way an operator finds the bad row on the box, so it
@@ -41,7 +41,7 @@ let dir: string;
 
 beforeEach(() => {
   logWarn.mockClear();
-  dir = mkdtempSync(join(realpathSync(tmpdir()), "easy-flow-unreadable-row-"));
+  dir = mkdtempSync(join(realpathSync(tmpdir()), "player-one-flow-unreadable-row-"));
   setOrchestrationDbPathForTests(join(dir, "orchestration.db"));
 });
 

@@ -87,9 +87,9 @@ describe("the key a declared id is filed under", () => {
     expect((await ensureSelfA2aPeer()).ok).toBe(true);
     // The same input under both purposes: one key would give one digest.
     const input = `${PUBLICATION}\n${ID}`;
-    const visitor = a2aInstanceHmac("easy.a2a.open.visitor", input);
+    const visitor = a2aInstanceHmac("player-one.a2a.open.visitor", input);
     expect(a2aOpenDeclaredVisitorKey(PUBLICATION, ID)).toBe(`v.${visitor}`);
-    expect(a2aInstanceHmac("easy.a2a.subject", input)).not.toBe(visitor);
+    expect(a2aInstanceHmac("player-one.a2a.subject", input)).not.toBe(visitor);
     // And the subject id is exactly what it was before the key moved into its
     // own module, by the derivation written out longhand: a peer already keys
     // our speakers by it, so a changed digest would split every one of them.
@@ -98,7 +98,7 @@ describe("the key a declared id is filed under", () => {
       throw new Error("no identity");
     }
     const ikm = createPrivateKey(identity.identity.privateKeyPem).export({ format: "der", type: "pkcs8" });
-    const subjectKey = Buffer.from(hkdfSync("sha256", ikm, "easy.a2a.subject", "v1", 32));
+    const subjectKey = Buffer.from(hkdfSync("sha256", ikm, "player-one.a2a.subject", "v1", 32));
     expect(deriveA2aSubjectId({ kind: "agent", agentId: "x" })).toBe(
       createHmac("sha256", subjectKey).update("agent:x").digest("base64url"),
     );

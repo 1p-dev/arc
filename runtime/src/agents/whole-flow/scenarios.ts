@@ -28,17 +28,17 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "The canary night's failure mode was a chain that reported the wrong candidate as the cause, " +
       "so order and attribution are both part of the claim.",
     status: "pins-current",
-    route: ["easy-test-harness/alpha", "easy-test-harness/beta", "easy-test-harness/gamma"],
+    route: ["player-one-test-harness/alpha", "player-one-test-harness/beta", "player-one-test-harness/gamma"],
     wire: {
-      "easy-test-harness/alpha": fails(503, "alpha overloaded"),
-      "easy-test-harness/beta": fails(503, "beta overloaded"),
-      "easy-test-harness/gamma": fails(503, "gamma overloaded"),
+      "player-one-test-harness/alpha": fails(503, "alpha overloaded"),
+      "player-one-test-harness/beta": fails(503, "beta overloaded"),
+      "player-one-test-harness/gamma": fails(503, "gamma overloaded"),
     },
     servedBy: null,
     decisions: [
-      { decision: "candidate_failed", candidate: "easy-test-harness/alpha", next: "easy-test-harness/beta" },
-      { decision: "candidate_failed", candidate: "easy-test-harness/beta", next: "easy-test-harness/gamma" },
-      { decision: "candidate_failed", candidate: "easy-test-harness/gamma", next: "none" },
+      { decision: "candidate_failed", candidate: "player-one-test-harness/alpha", next: "player-one-test-harness/beta" },
+      { decision: "candidate_failed", candidate: "player-one-test-harness/beta", next: "player-one-test-harness/gamma" },
+      { decision: "candidate_failed", candidate: "player-one-test-harness/gamma", next: "none" },
     ],
   },
 
@@ -48,19 +48,19 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "PLAN.md 3.5 seed: the canary's own shape, where one candidate is dead and a sibling serves. " +
       "Pins that the walk stops at the first success rather than continuing.",
     status: "pins-current",
-    route: ["easy-test-harness/alpha", "easy-test-harness/beta"],
+    route: ["player-one-test-harness/alpha", "player-one-test-harness/beta"],
     wire: {
-      "easy-test-harness/alpha": fails(503, "alpha overloaded"),
+      "player-one-test-harness/alpha": fails(503, "alpha overloaded"),
     },
-    servedBy: "easy-test-harness/beta",
+    servedBy: "player-one-test-harness/beta",
     decisions: [
-      { decision: "candidate_failed", candidate: "easy-test-harness/alpha", next: "easy-test-harness/beta" },
+      { decision: "candidate_failed", candidate: "player-one-test-harness/alpha", next: "player-one-test-harness/beta" },
       // #497: on a success record, `reason` is the REQUESTED model's
       // DISPLACEMENT reason -- why the model the caller asked for is not the
       // one that served -- not the winner's own state. Here that is alpha's
       // failure, carried onto beta's success so the transition card can say
       // why the switch happened instead of reporting `unknown`.
-      { decision: "candidate_succeeded", candidate: "easy-test-harness/beta", reason: "overloaded", next: "none" },
+      { decision: "candidate_succeeded", candidate: "player-one-test-harness/beta", reason: "overloaded", next: "none" },
     ],
   },
 
@@ -71,12 +71,12 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "candidate cannot fail over, so a transient provider fault becomes a hard failure with no second " +
       "try. The contract is that this fails STRUCTURED rather than collapsing into an opaque error.",
     status: "pins-current",
-    route: ["easy-test-harness/alpha"],
+    route: ["player-one-test-harness/alpha"],
     wire: {
-      "easy-test-harness/alpha": fails(503, "alpha overloaded"),
+      "player-one-test-harness/alpha": fails(503, "alpha overloaded"),
     },
     servedBy: null,
-    decisions: [{ decision: "candidate_failed", candidate: "easy-test-harness/alpha", next: "none" }],
+    decisions: [{ decision: "candidate_failed", candidate: "player-one-test-harness/alpha", next: "none" }],
     failsStructured: { next: "none" },
   },
 
@@ -107,17 +107,17 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "both route entries here share one. The first flip run showed the whole chain dying, which is " +
       "its own scenario below; 'the walk moves on' needs the MODEL entity.",
     status: "pins-current",
-    route: ["easy-test-harness/alpha", "easy-test-harness/beta"],
+    route: ["player-one-test-harness/alpha", "player-one-test-harness/beta"],
     inject: [{ entity: { kind: "model", modelId: "alpha" }, class: "outcome", reason: "overloaded" }],
-    servedBy: "easy-test-harness/beta",
+    servedBy: "player-one-test-harness/beta",
     decisions: [
       {
         decision: "candidate_failed",
-        candidate: "easy-test-harness/alpha",
+        candidate: "player-one-test-harness/alpha",
         reason: "overloaded",
-        next: "easy-test-harness/beta",
+        next: "player-one-test-harness/beta",
       },
-      { decision: "candidate_succeeded", candidate: "easy-test-harness/beta", next: "none" },
+      { decision: "candidate_succeeded", candidate: "player-one-test-harness/beta", next: "none" },
     ],
   },
 
@@ -129,17 +129,17 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "attribution, and the end is structured. Discovered rather than designed: the first flip run " +
       "of the scenario above produced exactly this walk, because both candidates share the provider.",
     status: "pins-current",
-    route: ["easy-test-harness/alpha", "easy-test-harness/beta"],
-    inject: [{ entity: { kind: "provider", provider: "easy-test-harness" }, class: "outcome", reason: "overloaded" }],
+    route: ["player-one-test-harness/alpha", "player-one-test-harness/beta"],
+    inject: [{ entity: { kind: "provider", provider: "player-one-test-harness" }, class: "outcome", reason: "overloaded" }],
     servedBy: null,
     decisions: [
       {
         decision: "candidate_failed",
-        candidate: "easy-test-harness/alpha",
+        candidate: "player-one-test-harness/alpha",
         reason: "overloaded",
-        next: "easy-test-harness/beta",
+        next: "player-one-test-harness/beta",
       },
-      { decision: "candidate_failed", candidate: "easy-test-harness/beta", reason: "overloaded", next: "none" },
+      { decision: "candidate_failed", candidate: "player-one-test-harness/beta", reason: "overloaded", next: "none" },
     ],
     failsStructured: { next: "none" },
   },
@@ -161,10 +161,10 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "Class P injection reaches the embedded runner's selection path. The real (non-drilled) " +
       "shape is already covered by selection-stage.test.ts case 1 -- this entry now tracks only " +
       "the injected-fault half.",
-    route: ["easy-test-harness/alpha"],
+    route: ["player-one-test-harness/alpha"],
     profiles: [
-      { id: "easy-test-harness:out", provider: "easy-test-harness", type: "oauth" },
-      { id: "easy-test-harness:ok", provider: "easy-test-harness", type: "oauth" },
+      { id: "player-one-test-harness:out", provider: "player-one-test-harness", type: "oauth" },
+      { id: "player-one-test-harness:ok", provider: "player-one-test-harness", type: "oauth" },
     ],
     // Class P: signed_out is a predicate about the account, refused at
     // selection before any dispatch. And the injector says "account", not
@@ -172,12 +172,12 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     // quietly maintaining a second name for the same thing.
     inject: [
       {
-        entity: { kind: "account", profileId: "easy-test-harness:out", provider: "easy-test-harness" },
+        entity: { kind: "account", profileId: "player-one-test-harness:out", provider: "player-one-test-harness" },
         class: "predicate",
         state: "signed_out",
       },
     ],
-    servedBy: "easy-test-harness/alpha",
+    servedBy: "player-one-test-harness/alpha",
   },
   {
     name: "an expired cooldown is swept, and the breaker goes half-open, with no explicit trigger",
@@ -189,11 +189,11 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "trigger, which changes real behaviour if the trigger cadence is wrong. This pins current " +
       "behaviour so the migration has a green bar to keep.",
     status: "pins-current",
-    route: ["easy-test-harness/alpha"],
+    route: ["player-one-test-harness/alpha"],
     profiles: [
       {
-        id: "easy-test-harness:recovering",
-        provider: "easy-test-harness",
+        id: "player-one-test-harness:recovering",
+        provider: "player-one-test-harness",
         type: "oauth",
         usage: {
           // The window has already expired: an hour in the past.
@@ -207,7 +207,7 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       },
     ],
     // (a) the next dispatch serves on that profile. This part pins today.
-    servedBy: "easy-test-harness/alpha",
+    servedBy: "player-one-test-harness/alpha",
     // The disk half of the non-durability ruling, pinned: a successful dispatch
     // persists nothing. The sweep's reset is in-memory recompute; the store on
     // disk does not move. (Also doubles as the clean-flow control for the
@@ -244,19 +244,19 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     // flip attempt: fault set, nothing consulted it, green on default
     // behaviour.
     flipsWhen: "The whole-flow runner gains real profile bindings (or drives the real runner).",
-    route: ["easy-test-harness/alpha", "easy-test-harness/beta"],
+    route: ["player-one-test-harness/alpha", "player-one-test-harness/beta"],
     profiles: [
-      { id: "easy-test-harness:a", provider: "easy-test-harness", type: "oauth" },
-      { id: "easy-test-harness:b", provider: "easy-test-harness", type: "oauth" },
+      { id: "player-one-test-harness:a", provider: "player-one-test-harness", type: "oauth" },
+      { id: "player-one-test-harness:b", provider: "player-one-test-harness", type: "oauth" },
     ],
     inject: [
       {
-        entity: { kind: "account", profileId: "easy-test-harness:a", provider: "easy-test-harness" },
+        entity: { kind: "account", profileId: "player-one-test-harness:a", provider: "player-one-test-harness" },
         class: "outcome",
         reason: "overloaded",
       },
     ],
-    servedBy: "easy-test-harness/alpha",
+    servedBy: "player-one-test-harness/alpha",
     // The disk half of the non-durability ruling, pinned: a successful dispatch
     // persists nothing. The sweep's reset is in-memory recompute; the store on
     // disk does not move. (Also doubles as the clean-flow control for the
@@ -277,9 +277,9 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     flipsWhen:
       "Class P wiring (the fault is a predicate) AND the runner supports a second dispatch after " +
       "injected-clock expiry -- two conditions, both named.",
-    route: ["easy-test-harness/alpha"],
-    inject: [{ entity: { kind: "provider", provider: "easy-test-harness" }, class: "predicate", state: "unavailable" }],
-    servedBy: "easy-test-harness/alpha",
+    route: ["player-one-test-harness/alpha"],
+    inject: [{ entity: { kind: "provider", provider: "player-one-test-harness" }, class: "predicate", state: "unavailable" }],
+    servedBy: "player-one-test-harness/alpha",
   },
 
   {
@@ -293,10 +293,10 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "unenforceable until row capture lands, and a pins-current scenario may not carry one. When " +
       'capture exists, add `systemRows: [{ reason: "auth" }]` back and expand per reason.',
     status: "pins-current",
-    route: ["easy-test-harness/alpha"],
-    inject: [{ entity: { kind: "provider", provider: "easy-test-harness" }, class: "outcome", reason: "auth" }],
+    route: ["player-one-test-harness/alpha"],
+    inject: [{ entity: { kind: "provider", provider: "player-one-test-harness" }, class: "outcome", reason: "auth" }],
     servedBy: null,
-    decisions: [{ decision: "candidate_failed", candidate: "easy-test-harness/alpha", reason: "auth", next: "none" }],
+    decisions: [{ decision: "candidate_failed", candidate: "player-one-test-harness/alpha", reason: "auth", next: "none" }],
     failsStructured: { next: "none" },
   },
 ];

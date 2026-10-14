@@ -17,7 +17,7 @@
  * (relations plus byte-exact lists for the shipped roles) and
  * `platform-tests/unit/prompt-config-store.test.ts` (the file, the boot strips, the
  * cache). Moved out of `plugin/src/prompt-config.ts` by chunk 13; plugin code
- * reaches it through `easy/plugin-sdk/easy-prompt-config`.
+ * reaches it through `player-one/plugin-sdk/player-one-prompt-config`.
  */
 
 import * as fs from "fs/promises";
@@ -48,7 +48,7 @@ export interface ToolsConfig {
 export interface PromptConfig {
   version: 1 | 2;
   basePrompt: {
-    /** "full" = standard Easy system prompt, "minimal" = bare minimum,
+    /** "full" = standard Player One system prompt, "minimal" = bare minimum,
      *  "none" = suppress native prompt (passthrough or reserved Engram replacement), "custom" = user-provided text */
     mode: "full" | "minimal" | "none" | "custom";
     customText?: string;
@@ -97,14 +97,14 @@ export type SkillsRoleHint =
 // ---------------------------------------------------------------------------
 
 /**
- * Bootstrap files that Easy auto-injects from the workspace root.
+ * Bootstrap files that Player One auto-injects from the workspace root.
  *
  * Split into two categories:
- * - ALWAYS_LOADED: Easy loads these unconditionally (if they exist). Not user-toggleable.
+ * - ALWAYS_LOADED: Player One loads these unconditionally (if they exist). Not user-toggleable.
  * - USER_TOGGLEABLE: Files the user can enable/disable via the prompt config UI.
  *
- * MEMORY.md / memory.md are Easy's native memory slots (loaded only if present on disk).
- * ENGRAM.md is NOT a standard Easy file -- if needed, add it as a custom file.
+ * MEMORY.md / memory.md are Player One's native memory slots (loaded only if present on disk).
+ * ENGRAM.md is NOT a standard Player One file -- if needed, add it as a custom file.
  * USER.md is not one either: what an agent knows about the operator comes from
  * the operator's contact card (`agents/prompt/operator-section.ts`), and a
  * USER.md left in a workspace is never loaded (operator ruling, 2026-09-23).
@@ -122,7 +122,7 @@ const USER_TOGGLEABLE_FILES = [
   "memory.md",
 ] as const;
 
-/** Files that are OFF by default (Easy core injects these but we strip them). */
+/** Files that are OFF by default (Player One core injects these but we strip them). */
 const DEFAULT_OFF_FILES: ReadonlySet<string> = new Set(["SENTRY.md", "SOUL.md", "IDENTITY.md", "TOOLS.md"]);
 
 /**
@@ -210,7 +210,7 @@ const HINT_CAP = 13;
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   // Main's force-loaded text already names agent-router (nano-main-router),
-  // system-knowledge and easy-system (nano-main-identity), schedule-router and
+  // system-knowledge and player-one-system (nano-main-identity), schedule-router and
   // playwright (nano-common-router), skill-learning (nano-loop), web-tools
   // (nano-misc) and fold-api (nano-main-router); flow-router,
   // flowdown-tools and cron-scheduling sit behind the work-router and
@@ -220,7 +220,7 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   // schedule-router and editing-documents are named by nano-common-router.
   coordinator: ["job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   // Workers: lean lists containing only the role's genuinely additive skills.
-  // The old platform/meta tail (things-we-can-do, easy-system,
+  // The old platform/meta tail (things-we-can-do, player-one-system,
   // google-workspace, web-tools, hosting, ...) is reached for free
   // via a worker's force-loaded router layer; DEPRECATED_HINTED_SKILLS strips it
   // from existing workers on boot.
@@ -278,7 +278,7 @@ const DEFAULT_HINTS: string[] = [];
 export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
   "things-we-can-do",
   "agent-ops",
-  "easy-system",
+  "player-one-system",
   "skill-learning",
   "fold-api",
   "fold-search",
@@ -326,7 +326,7 @@ const NANO_BASELINE = [
   "nano-boundaries", // read freely / ask first / never exfiltrate
   "nano-anti-ai-voice", // voice rules -- don't sound like AI (applies everywhere)
   "nano-silent-reply", // NO_REPLY convention for group/channel/auto messages (every agent)
-  "nano-platform-reference", // pointer to `easy-system` when an agent needs platform context
+  "nano-platform-reference", // pointer to `player-one-system` when an agent needs platform context
   "nano-common-router", // router-of-routers: common platform request -> the router to start at
   "nano-misc", // tiny pointers for interrupt-driven skills (load-on-trigger, e.g. PENDING_FLOW_ASKS -> flow-ask-mediator)
   "nano-todo", // maintain a conversation TODO list for multi-step or changing work
@@ -364,7 +364,7 @@ const SECURITY = ["nano-agent-security"];
  * Default force-loaded skills for sandboxed agents. Loaded via the same
  * tiered force-load path every other role uses -- `defaultSandboxConfig`
  * sets `skillPreload: true` and the kernel + notebook live under
- * `runtime/assets/skills-agent/sandbox/` (-> `~/.openclaw/skills-sandbox/`).
+ * `runtime/assets/skills-agent/sandbox/` (-> `~/.1p/skills-sandbox/`).
  * The force-loaded render is plain prompt text under a `## <skill>/SKILL.md`
  * header: the kernel is named as a file, not framed as "a skill it was
  * given", so it keeps its authority. Sandboxed agents do NOT
@@ -492,7 +492,7 @@ export function getCacheSharedSkillNames(): CacheSharedSkillNames {
 /**
  * TEMPORARY experiment switch: drop the catalogue tables from the base prompt.
  *
- * Set `EASY_HIDE_PROMPT_CATALOGUES=1` and the hinted-skills tables
+ * Set `PLAYER_ONE_HIDE_PROMPT_CATALOGUES=1` and the hinted-skills tables
  * (`## Available Skills` / `## Additional Skills` / `## Agent Skills`), the
  * hinted-tools table (`## Available Tools`) and the toolsets table all render
  * empty. Nothing else changes: force-loaded skills and tools are untouched,
@@ -508,7 +508,7 @@ export function getCacheSharedSkillNames(): CacheSharedSkillNames {
  * deploy. Delete this switch once the question is settled.
  */
 export function arePromptCataloguesHidden(): boolean {
-  return /^(1|true|yes|on)$/i.test((process.env.EASY_HIDE_PROMPT_CATALOGUES ?? "").trim());
+  return /^(1|true|yes|on)$/i.test((process.env.PLAYER_ONE_HIDE_PROMPT_CATALOGUES ?? "").trim());
 }
 
 // ---------------------------------------------------------------------------
@@ -863,9 +863,9 @@ function migrateConfig(config: any): PromptConfig {
  *
  * Custom mode is the only supported mode for active agents -- it gives the
  * plugin's before_prompt_build hook full control over the system prompt and
- * keeps Easy from emitting its built-in base prompt sections.
+ * keeps Player One from emitting its built-in base prompt sections.
  *
- * Passthrough and Engram keep "none". Easy supplies Engram's complete
+ * Passthrough and Engram keep "none". Player One supplies Engram's complete
  * runtime-owned base prompt; everything else is coerced to "custom".
  */
 export function coerceToCustomMode(config: PromptConfig): { config: PromptConfig; changed: boolean } {
@@ -929,7 +929,7 @@ function defaultPassthroughConfig(): PromptConfig {
 function defaultEngramConfig(): PromptConfig {
   return {
     version: 2,
-    // Easy supplies Engram's complete native prompt. Keep the plugin's
+    // Player One supplies Engram's complete native prompt. Keep the plugin's
     // ordinary prompt builder and bootstrap content disabled for this role.
     basePrompt: { mode: "none" },
     bootstrap: {
@@ -1152,7 +1152,7 @@ export function getDefaultConfig(role: AgentRoleHint): PromptConfig {
     return defaultPassthroughConfig();
   }
   // Sandboxed agents get a minimal base. The sandbox-agent-core skill is the
-  // entire kernel prompt -- no Easy base, no job/skill preload chatter.
+  // entire kernel prompt -- no Player One base, no job/skill preload chatter.
   if (role === "sandbox") {
     return defaultSandboxConfig();
   }
@@ -1179,7 +1179,7 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
  * Sandbox agents use the same tiered force-load path as every other role --
  * `skillPreload: true`. The kernel (`sandbox-agent-core`) and notebook
  * (`sandbox-remember`) live in `runtime/assets/skills-agent/sandbox/` -> sync to
- * `~/.openclaw/skills-sandbox/`. The force-loaded render is still plain prompt
+ * `~/.1p/skills-sandbox/`. The force-loaded render is still plain prompt
  * text with no "## Force-loaded Skills" wrapper -- since 2026-09-15 each file
  * carries a `## <skill>/SKILL.md` header and a `---` rule between files (see
  * prompt/file-blocks.ts), which names the file without framing the kernel as
@@ -1188,7 +1188,7 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
  * customise `skills.forceLoaded` so different sandboxed agents can have
  * different core instructions.
  *
- * - Base: "minimal" -- no Easy built-in base; the force-loaded block
+ * - Base: "minimal" -- no Player One built-in base; the force-loaded block
  *   is the entire system prompt (plus bootstrap files).
  * - Bootstrap: AGENTS.md + ROLE.md enabled. SENTRY / SOUL / IDENTITY /
  *   TOOLS / MEMORY all off. SUGGESTIONS.md is *not* in the allow-
@@ -1554,13 +1554,13 @@ interface CacheEntry {
  * ONE cache per process, not one per module graph.
  *
  * The plugin loader builds a second graph over this module (it reaches it
- * through the `easy/plugin-sdk/easy-prompt-config` seam), so a module-scoped
+ * through the `player-one/plugin-sdk/player-one-prompt-config` seam), so a module-scoped
  * `new Map()` would be two Maps: a write through one would leave the other
  * serving a stale config for up to the TTL, and an explicit invalidation would
  * clear only half. Proved in `config.plugin-graph-singleton.test.ts`.
  */
 const configCache = resolveGlobalSingleton(
-  Symbol.for("easy.prompt-config.read-cache.v1"),
+  Symbol.for("player-one.prompt-config.read-cache.v1"),
   () => new Map<string, CacheEntry>(),
 );
 

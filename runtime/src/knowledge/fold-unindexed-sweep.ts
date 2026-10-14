@@ -11,7 +11,7 @@
  *
  * - ONE timer for the whole gateway, not one per source. Fifteen minutes by
  *   default, jittered, and `fold.healthSweepMinutes` (or
- *   `EASY_FOLD_HEALTH_SWEEP_MINUTES`) lengthens or disables it.
+ *   `PLAYER_ONE_FOLD_HEALTH_SWEEP_MINUTES`) lengthens or disables it.
  * - The fewest calls that answer the question. Whether a server carries the
  *   fold#44 report is a property of the ENDPOINT, so it is probed once per pass
  *   and every other project on that endpoint skips straight to its fallback.
@@ -25,7 +25,7 @@
  */
 
 import { createHash } from "node:crypto";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { runPeriodicTask } from "../infra/periodic-tasks.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { FoldClient, FoldJobInfo } from "./fold-client.js";
@@ -207,7 +207,7 @@ export type FoldUnindexedNoticeDelivery = (params: {
  * them'") is one only a person can take up.
  *
  * So it is an `appendSystemEntryInSessionLane`, the same passive append
- * `rider-mode-changed` uses (dev-skills/system-entry-turns: "Use
+ * `sidekick-mode-changed` uses (dev-skills/system-entry-turns: "Use
  * appendSystemEntry for passive transcript events"). The line is durable, the
  * chat renders it, and the agent reads it in context on the operator's NEXT
  * turn -- which has ordinary tools, so "prepare them" still works. The session
@@ -229,7 +229,7 @@ export const deliverFoldUnindexedNoticePassively: FoldUnindexedNoticeDelivery = 
       import("../agents/agent-scope.js"),
       import("../config/io.js"),
     ]);
-  let cfg: EasyConfig = {};
+  let cfg: PlayerOneConfig = {};
   try {
     cfg = loadConfig();
   } catch {

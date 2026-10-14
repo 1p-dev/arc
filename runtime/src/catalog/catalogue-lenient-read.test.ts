@@ -127,7 +127,7 @@ describe("the lenient read of a provider file", () => {
     const links = fixtureModel("links-default");
     const file = fixtureFile(links.provider);
     const known = structuredClone(file.links) as Json;
-    Object.assign(file.links as Json, { billing: "https://console.easy-fixture-l9.example/billing" });
+    Object.assign(file.links as Json, { billing: "https://console.player-one-fixture-l9.example/billing" });
     Object.assign((file.links as Json).modelsEndpoint as Json, { auth: "workload-identity", pageSize: 100 });
 
     const read = lenient(file, links.provider);
@@ -145,7 +145,7 @@ describe("the lenient read of a provider file", () => {
   it("leaves out a links or account block that held only what it does not know, instead of refusing it as empty", () => {
     const links = fixtureModel("links-default").provider;
     const withLinks = fixtureFile(links);
-    Object.assign(withLinks, { links: { futureLink: "https://easy-fixture-l9.example/future" } });
+    Object.assign(withLinks, { links: { futureLink: "https://player-one-fixture-l9.example/future" } });
     const readLinks = lenient(withLinks, links);
     expect(readLinks.ok && readLinks.ignored).toEqual([`${links}: unknown field links.futureLink`]);
     expect(readLinks.ok && "links" in readLinks.value).toBe(false);
@@ -317,7 +317,7 @@ describe("the lenient read of the kind blocks", () => {
   // The kind blocks follow the chat half's rules. A block this runtime does not
   // know at all is an unknown top-level field, which is how an older runtime
   // reads the four blocks: it drops them whole and never sees their rows.
-  const KINDS = "easy-fixture-l6";
+  const KINDS = "player-one-fixture-l6";
   type Block = { models: Row[]; superseded: Record<string, string> };
   const kindFile = () =>
     fixtureFile(KINDS) as unknown as Json & Record<"speech" | "transcription" | "embedding", Block>;

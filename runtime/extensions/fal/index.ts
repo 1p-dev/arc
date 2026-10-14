@@ -1,5 +1,5 @@
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
-import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
+import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
 import { buildFalImageGenerationProvider } from "./image-generation-provider.js";
 import { applyFalConfig, falDefaultImageModelRef } from "./onboard.js";
 

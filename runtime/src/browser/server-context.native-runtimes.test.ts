@@ -62,7 +62,7 @@ function runningChrome(pid: number): RunningChrome {
   return {
     pid,
     exe: { kind: "chromium", path: "/usr/bin/chromium" },
-    userDataDir: "/tmp/openclaw-test",
+    userDataDir: "/tmp/player-one-test",
     cdpPort: 18800,
     startedAt: Date.now(),
     proc: new EventEmitter() as unknown as ChildProcessWithoutNullStreams,
@@ -75,7 +75,7 @@ async function launchedHarness(pid = 123) {
   vi.mocked(chromeModule.isChromeCdpReady).mockResolvedValue(true);
   vi.mocked(chromeModule.isOwnedChromeByCdp).mockResolvedValue(true);
   const running = runningChrome(pid);
-  vi.mocked(chromeModule.launchEasyChrome).mockResolvedValue(running);
+  vi.mocked(chromeModule.launchPlayerOneChrome).mockResolvedValue(running);
 
   const state = makeBrowserState();
   const ctx = createBrowserRouteContext({ getState: () => state });
@@ -177,7 +177,7 @@ describe("managed browser idle stop guards (#621)", () => {
       }),
     ).resolves.toEqual({ stopped: true });
 
-    expect(chromeModule.stopEasyChrome).toHaveBeenCalledWith(running);
+    expect(chromeModule.stopPlayerOneChrome).toHaveBeenCalledWith(running);
     expect(runtime()?.running).toBeNull();
     expect(ctx.listNativeRuntimes()).toEqual([]);
   });
@@ -190,7 +190,7 @@ describe("managed browser idle stop guards (#621)", () => {
       stopped: false,
       skippedReason: "not-running",
     });
-    expect(chromeModule.stopEasyChrome).not.toHaveBeenCalled();
+    expect(chromeModule.stopPlayerOneChrome).not.toHaveBeenCalled();
   });
 
   it("declines when the browser was used after it was inventoried", async () => {
@@ -204,7 +204,7 @@ describe("managed browser idle stop guards (#621)", () => {
         expectedLastUsedAtMs: entry?.lastUsedAtMs,
       }),
     ).resolves.toEqual({ stopped: false, skippedReason: "activity-changed" });
-    expect(chromeModule.stopEasyChrome).not.toHaveBeenCalled();
+    expect(chromeModule.stopPlayerOneChrome).not.toHaveBeenCalled();
   });
 
   it("declines when the running browser is not the one inventoried", async () => {
@@ -214,7 +214,7 @@ describe("managed browser idle stop guards (#621)", () => {
       stopped: false,
       skippedReason: "activity-changed",
     });
-    expect(chromeModule.stopEasyChrome).not.toHaveBeenCalled();
+    expect(chromeModule.stopPlayerOneChrome).not.toHaveBeenCalled();
   });
 
   it("declines while a visible browser is attached to the profile", async () => {
@@ -223,7 +223,7 @@ describe("managed browser idle stop guards (#621)", () => {
       mode: "local",
       noVncPort: 6080,
       cdpUrl: CDP_URL,
-      downloadDir: "/tmp/easy-visual-downloads",
+      downloadDir: "/tmp/player-one-visual-downloads",
       onAutomationAttached: async () => {},
       stop: async () => {},
     });
@@ -232,7 +232,7 @@ describe("managed browser idle stop guards (#621)", () => {
       stopped: false,
       skippedReason: "visual-browser",
     });
-    expect(chromeModule.stopEasyChrome).not.toHaveBeenCalled();
+    expect(chromeModule.stopPlayerOneChrome).not.toHaveBeenCalled();
   });
 
   it("declines while an agent call is in flight, unless told not to require inactivity", async () => {
@@ -244,7 +244,7 @@ describe("managed browser idle stop guards (#621)", () => {
           stopped: false,
           skippedReason: "active",
         });
-        expect(chromeModule.stopEasyChrome).not.toHaveBeenCalled();
+        expect(chromeModule.stopPlayerOneChrome).not.toHaveBeenCalled();
         await expect(profile.stopRunningBrowserIfIdle({ requireInactive: false })).resolves.toEqual({ stopped: true });
       });
     });

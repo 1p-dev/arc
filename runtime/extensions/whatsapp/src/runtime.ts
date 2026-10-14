@@ -1,5 +1,5 @@
-import type { PluginRuntime } from "easy/plugin-sdk/core";
-import { createPluginRuntimeStore } from "easy/plugin-sdk/runtime-store";
+import type { PluginRuntime } from "player-one/plugin-sdk/core";
+import { createPluginRuntimeStore } from "player-one/plugin-sdk/runtime-store";
 
 const { setRuntime: setWhatsAppRuntime, getRuntime: getWhatsAppRuntime } = createPluginRuntimeStore<PluginRuntime>(
   "WhatsApp runtime not initialized",

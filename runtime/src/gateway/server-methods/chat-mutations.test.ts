@@ -7,7 +7,7 @@ import { getChat, updateChat } from "../../chat-catalog/store.js";
 import { clearConfigCache } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { createProject, getSessionProjectId, setSessionProjectId } from "../../projects/store.js";
 import { onSessionTranscriptMutation, type SessionTranscriptMutation } from "../../sessions/transcript-mutations.js";
@@ -45,7 +45,7 @@ function message(id: string, parentId: string | null, role: string, text: string
 
 function writeSourceTranscript(): void {
   const lines = [
-    { type: "session", version: 3, id: SOURCE_ID, easySessionVersion: 1 },
+    { type: "session", version: 3, id: SOURCE_ID, playerOneSessionVersion: 1 },
     message("entry-1", null, "user", "one"),
     message("entry-2", "entry-1", "assistant", "two"),
   ];
@@ -54,7 +54,7 @@ function writeSourceTranscript(): void {
 
 function writeCompactionSiblingTranscript(): void {
   const lines = [
-    { type: "session", version: 3, id: SOURCE_ID, easySessionVersion: 1 },
+    { type: "session", version: 3, id: SOURCE_ID, playerOneSessionVersion: 1 },
     message("root", null, "user", "opening"),
     message("large", "root", "assistant", "large branch", {
       input: 3,
@@ -80,7 +80,7 @@ function writeCompactionSiblingTranscript(): void {
 
 function writeLargeRewoundTranscript(): void {
   const lines = [
-    { type: "session", version: 3, id: SOURCE_ID, easySessionVersion: 1 },
+    { type: "session", version: 3, id: SOURCE_ID, playerOneSessionVersion: 1 },
     message("root", null, "user", "opening"),
     message("large", "root", "assistant", "large branch", {
       input: 3,
@@ -94,7 +94,7 @@ function writeLargeRewoundTranscript(): void {
 
 function writeMeasuredSiblingTranscript(): void {
   const lines = [
-    { type: "session", version: 3, id: SOURCE_ID, easySessionVersion: 1 },
+    { type: "session", version: 3, id: SOURCE_ID, playerOneSessionVersion: 1 },
     message("root", null, "user", "opening"),
     message("large", "root", "assistant", "large sibling", {
       input: 3,
@@ -147,17 +147,17 @@ beforeEach(async () => {
   transcriptPath = join(sessionsDir, `${SOURCE_ID}.jsonl`);
   mkdirSync(sessionsDir, { recursive: true });
 
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = join(root, "state");
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = join(root, "state");
   clearConfigCache();
   setSessionsDbPathForTests(join(root, "sessions.db"));
-  setEasyDbPathForTests(join(root, "easy.db"));
+  setPlayerOneDbPathForTests(join(root, "1p.db"));
 
   writeSourceTranscript();
   await SessionStore.upsert(storePath, SOURCE_KEY, {
     sessionId: SOURCE_ID,
     sessionFile: transcriptPath,
-    easySessionVersion: 1,
+    playerOneSessionVersion: 1,
     updatedAt: Date.now(),
     label: "Source label",
     inputTokens: 35_000,
@@ -192,14 +192,14 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   clearConfigCache();
   rmSync(root, { recursive: true, force: true });
@@ -290,7 +290,7 @@ describe("native chat transcript mutations", () => {
     expect(header).toMatchObject({
       id: payload.sessionId,
       parentSession: transcriptPath,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(mutations).toContainEqual(
       expect.objectContaining({
@@ -416,7 +416,7 @@ describe("native chat transcript mutations", () => {
 
   it("rejects deletion of the retained-trail boundary referenced by compaction", async () => {
     const lines = [
-      { type: "session", version: 3, id: SOURCE_ID, easySessionVersion: 1 },
+      { type: "session", version: 3, id: SOURCE_ID, playerOneSessionVersion: 1 },
       message("discarded", null, "user", "old prefix"),
       message("kept", "discarded", "user", "retained trail"),
       {

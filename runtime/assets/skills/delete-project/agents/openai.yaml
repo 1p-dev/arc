@@ -1,4 +1,4 @@
 interface:
   display_name: "Delete Project"
-  short_description: "Safely review and delete an Easy project"
+  short_description: "Safely review and delete a Player One project"
   default_prompt: "Review a project for safe deletion and prepare a confirmation-gated plan."

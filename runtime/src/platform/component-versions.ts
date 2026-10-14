@@ -23,7 +23,7 @@
  * clears the moment the runtime restarts (typically how a deploy lands a new
  * version). Next refresh tick repopulates it from the live sources. It sits on
  * a process-wide slot rather than in module scope: the plugin's boot STARTS
- * the refresh through the `easy-component-versions` seam, which the plugin
+ * the refresh through the `player-one-component-versions` seam, which the plugin
  * loader evaluates in a second module graph, while the prompt builder READS
  * the cache from the runtime's graph. Two module-scoped caches would leave
  * the builder's copy empty for ever, and the block would simply be absent
@@ -52,11 +52,11 @@ import * as fs from "fs";
 import { createRequire } from "node:module";
 import * as nodePath from "path";
 import { foldHealth, foldStatus } from "../knowledge/fold-manager.js";
-import type { EasyPluginApi } from "../plugins/types.js";
+import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { getSearchIndexerStatus } from "../search/search-indexer.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { voiceTunnelSlot } from "../voice/tunnel-slot.js";
-import { getEasyBuildInfo as getBuildInfo } from "./build-info.js";
+import { getPlayerOneBuildInfo as getBuildInfo } from "./build-info.js";
 
 // The plugin bundle is CommonJS, so the package probe below always had a live
 // `require`; this module is ESM, and a bare `require` here would be a
@@ -80,7 +80,7 @@ type ComponentVersionsState = {
   platformVersion: string | undefined;
 };
 
-const state = resolveGlobalSingleton<ComponentVersionsState>(Symbol.for("easy.platform.component-versions"), () => ({
+const state = resolveGlobalSingleton<ComponentVersionsState>(Symbol.for("player-one.platform.component-versions"), () => ({
   foldVersion: undefined,
   searchVersion: undefined,
   refreshTimer: null,
@@ -117,15 +117,15 @@ function devDateFromStamp(v: string): string | undefined {
   return `${mo}.${dd}.${ts.slice(8, 10)}${ts.slice(10, 12)}`;
 }
 
-/** Read the running runtime's `easy/package.json` `.version`. */
-function readEasyPackageVersion(): string | undefined {
+/** Read the running runtime's `player-one/package.json` `.version`. */
+function readPlayerOnePackageVersion(): string | undefined {
   try {
     // Prefer the direct require.resolve, but the runtime does not list
     // `./package.json` in its exports map, so we have to fall back to
     // walking up from the package's main entry to find the file.
     let pkgPath: string | undefined;
     try {
-      pkgPath = require.resolve("easy/package.json");
+      pkgPath = require.resolve("player-one/package.json");
     } catch {
       try {
         const mainPath = require.resolve("easy");
@@ -188,7 +188,7 @@ function resolvePlatformVersion(): string {
 }
 
 function computePlatformVersion(): string {
-  const candidates = [readEasyPackageVersion(), getBuildInfo().version];
+  const candidates = [readPlayerOnePackageVersion(), getBuildInfo().version];
   for (const v of candidates) {
     if (isReleaseTag(v)) {
       return v;
@@ -255,7 +255,7 @@ async function refreshAllAsync(): Promise<void> {
 /**
  * Kick off an immediate refresh of the async sources and schedule the
  * periodic refresh. Idempotent — safe to call multiple times. Called once
- * from runtime boot (`src/gateway/easy-boot.ts`, chunk 23).
+ * from runtime boot (`src/gateway/player-one-boot.ts`, chunk 23).
  */
 export function startComponentVersionRefresh(): void {
   if (state.refreshTimer) {
@@ -296,7 +296,7 @@ export function getComponentVersions(): ComponentVersions {
  * Sync sources (Runtime / Voice) are already in-process and read on each
  * call regardless.
  */
-export function registerComponentVersionsRpc(api: EasyPluginApi): void {
+export function registerComponentVersionsRpc(api: PlayerOnePluginApi): void {
   api.registerGatewayMethod("platform.versions", async ({ respond }: any) => {
     await refreshAllAsync();
     respond(true, getComponentVersions());

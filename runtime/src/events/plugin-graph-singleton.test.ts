@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
+import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getReindexSchedulerStats, initializePluginEvents, resetPluginEventsForTests } from "./init.js";
@@ -14,7 +14,7 @@ import { getReindexSchedulerStats, initializePluginEvents, resetPluginEventsForT
  * second graph.
  *
  * The plugin's `boot/init.ts` calls `initializePluginEvents` through
- * `easy/plugin-sdk/easy-search`, which the loader compiles in a registry of its
+ * `player-one/plugin-sdk/player-one-search`, which the loader compiles in a registry of its
  * own, while `rpc/search-events.ts` and the `search_index_status` tool read
  * `getReindexSchedulerStats`. Held in module scope each graph would get its own
  * copy, and nothing would report either failure:
@@ -28,7 +28,7 @@ import { getReindexSchedulerStats, initializePluginEvents, resetPluginEventsForT
  *   instance that is.
  */
 
-// initializePluginEvents left the easy-search seam with chunk 23's boot move
+// initializePluginEvents left the player-one-search seam with chunk 23's boot move
 // (runtime boot calls events/init.ts directly); the proof loads the module by
 // path in the loader's jiti -- the two-graph concern outlives the seam route.
 type PluginSdkSearch = typeof import("./init.js");
@@ -37,10 +37,10 @@ let pluginGraph: PluginSdkSearch;
 let stateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
-  EASY_CONFIG_PATH_ENV.easy,
-  EASY_CONFIG_PATH_ENV.legacy,
-  EASY_STATE_DIR_ENV.easy,
-  EASY_STATE_DIR_ENV.legacy,
+  PLAYER_ONE_CONFIG_PATH_ENV.easy,
+  PLAYER_ONE_CONFIG_PATH_ENV.legacy,
+  PLAYER_ONE_STATE_DIR_ENV.easy,
+  PLAYER_ONE_STATE_DIR_ENV.legacy,
   "HOME",
   "SEARCH_INDEXER_URL",
 ] as const;
@@ -56,16 +56,16 @@ beforeAll(async () => {
   // No skills roots and no config file on disk: this proof is about the record,
   // not about the watchers, and neither watcher can be cleaned up from here.
   process.env.HOME = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "absent", "easy.json");
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "absent", "1p.json");
   // Both graphs must agree whichever spelling a rung reads (legacy composed
   // from the canon pair).
-  process.env[EASY_CONFIG_PATH_ENV.legacy] = process.env.EASY_CONFIG_PATH;
+  process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy] = process.env.PLAYER_ONE_CONFIG_PATH;
   delete process.env.SEARCH_INDEXER_URL;
   await writeFile(path.join(stateDir, ".keep"), "", "utf8");
 
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
@@ -114,7 +114,7 @@ describe("the boot-time event wiring across the plugin loader's second graph", (
     pluginGraph.initializePluginEvents(api);
 
     const sentinel = { initialized: false, watcherInstance: null, sentinel: true };
-    const record = resolveGlobalSingleton(Symbol.for("easy.events.plugin-boot"), () => sentinel);
+    const record = resolveGlobalSingleton(Symbol.for("player-one.events.plugin-boot"), () => sentinel);
 
     expect(record, "a second graph built its own boot record").not.toBe(sentinel);
     expect((record as { initialized: boolean }).initialized).toBe(true);

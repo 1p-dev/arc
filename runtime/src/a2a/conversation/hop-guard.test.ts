@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import {
-  A2A_EASY_METADATA_KEY,
-  A2A_EASY_WIRE_VERSION,
-  readEasyWireEnvelope,
-  writeEasyWireEnvelope,
+  A2A_PLAYER_ONE_METADATA_KEY,
+  A2A_PLAYER_ONE_WIRE_VERSION,
+  readPlayerOneWireEnvelope,
+  writePlayerOneWireEnvelope,
 } from "../wire/envelope.js";
 import { A2A_MAX_CAUSAL_HOPS, a2aHopsRemaining, advanceA2aHopChain, readA2aHopChain } from "./hop-guard.js";
 
@@ -47,11 +47,11 @@ describe("the remote hop guard", () => {
   });
 
   it("carries the chain through the envelope and back", () => {
-    const bag = writeEasyWireEnvelope({
+    const bag = writePlayerOneWireEnvelope({
       author: { kind: "agent", displayName: "Rae" },
       chain: { id: "chain-7", hop: 4 },
     });
-    const read = readEasyWireEnvelope(bag);
+    const read = readPlayerOneWireEnvelope(bag);
     expect(read.ok ? read.envelope.chain : null).toEqual({ id: "chain-7", hop: 4 });
   });
 
@@ -62,13 +62,13 @@ describe("the remote hop guard", () => {
       expect(readA2aHopChain(chain)).toBeUndefined();
     }
     const bag = {
-      [A2A_EASY_METADATA_KEY]: {
-        v: A2A_EASY_WIRE_VERSION,
+      [A2A_PLAYER_ONE_METADATA_KEY]: {
+        v: A2A_PLAYER_ONE_WIRE_VERSION,
         author: { kind: "agent", displayName: "Rae" },
         chain: "nonsense",
       },
     };
-    const read = readEasyWireEnvelope(bag);
+    const read = readPlayerOneWireEnvelope(bag);
     expect(read.ok).toBe(true);
     expect(read.ok ? read.envelope.chain : "unset").toBeUndefined();
   });

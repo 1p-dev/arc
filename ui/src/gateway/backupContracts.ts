@@ -797,7 +797,7 @@ export interface ImportGoLiveResponse {
 // The move between instances
 // ---------------------------------------------------------------------------
 
-export const MOVE_CODE_PREFIX = "easy-move-1." as const;
+export const MOVE_CODE_PREFIX = "player-one-move-1." as const;
 
 export const MOVE_CODE_TTL_MS = 60 * 60 * 1000;
 

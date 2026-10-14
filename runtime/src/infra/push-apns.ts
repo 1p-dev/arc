@@ -554,17 +554,17 @@ export function shouldClearStoredApnsRegistration(params: {
 export async function resolveApnsAuthConfigFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<ApnsAuthConfigResolution> {
-  const teamId = normalizeNonEmptyString(env.EASY_APNS_TEAM_ID);
-  const keyId = normalizeNonEmptyString(env.EASY_APNS_KEY_ID);
+  const teamId = normalizeNonEmptyString(env.PLAYER_ONE_APNS_TEAM_ID);
+  const keyId = normalizeNonEmptyString(env.PLAYER_ONE_APNS_KEY_ID);
   if (!teamId || !keyId) {
     return {
       ok: false,
-      error: "APNs auth missing: set EASY_APNS_TEAM_ID and EASY_APNS_KEY_ID",
+      error: "APNs auth missing: set PLAYER_ONE_APNS_TEAM_ID and PLAYER_ONE_APNS_KEY_ID",
     };
   }
 
   const inlineKeyRaw =
-    normalizeNonEmptyString(env.EASY_APNS_PRIVATE_KEY_P8) ?? normalizeNonEmptyString(env.EASY_APNS_PRIVATE_KEY);
+    normalizeNonEmptyString(env.PLAYER_ONE_APNS_PRIVATE_KEY_P8) ?? normalizeNonEmptyString(env.PLAYER_ONE_APNS_PRIVATE_KEY);
   if (inlineKeyRaw) {
     return {
       ok: true,
@@ -576,11 +576,11 @@ export async function resolveApnsAuthConfigFromEnv(
     };
   }
 
-  const keyPath = normalizeNonEmptyString(env.EASY_APNS_PRIVATE_KEY_PATH);
+  const keyPath = normalizeNonEmptyString(env.PLAYER_ONE_APNS_PRIVATE_KEY_PATH);
   if (!keyPath) {
     return {
       ok: false,
-      error: "APNs private key missing: set EASY_APNS_PRIVATE_KEY_P8 or EASY_APNS_PRIVATE_KEY_PATH",
+      error: "APNs private key missing: set PLAYER_ONE_APNS_PRIVATE_KEY_P8 or PLAYER_ONE_APNS_PRIVATE_KEY_PATH",
     };
   }
   try {
@@ -597,7 +597,7 @@ export async function resolveApnsAuthConfigFromEnv(
     const message = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
-      error: `failed reading EASY_APNS_PRIVATE_KEY_PATH (${keyPath}): ${message}`,
+      error: `failed reading PLAYER_ONE_APNS_PRIVATE_KEY_PATH (${keyPath}): ${message}`,
     };
   }
 }

@@ -1,9 +1,9 @@
 import type { WebhookRequestBody } from "@line/bot-sdk";
-import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { dispatchReplyWithBufferedBlockDispatcher, chunkMarkdownText } from "easy/plugin-sdk/reply-runtime";
-import { danger, logVerbose, waitForAbortSignal, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { normalizePluginHttpPath, registerPluginHttpRoute } from "easy/plugin-sdk/webhook-ingress";
+import { createChannelReplyPipeline } from "player-one/plugin-sdk/channel-reply-pipeline";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { dispatchReplyWithBufferedBlockDispatcher, chunkMarkdownText } from "player-one/plugin-sdk/reply-runtime";
+import { danger, logVerbose, waitForAbortSignal, type RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { normalizePluginHttpPath, registerPluginHttpRoute } from "player-one/plugin-sdk/webhook-ingress";
 import { deliverLineAutoReply } from "./auto-reply-delivery.js";
 import { createLineBot } from "./bot.js";
 import { processLineMessage } from "./markdown-to-line.js";
@@ -28,7 +28,7 @@ export interface MonitorLineProviderOptions {
   channelAccessToken: string;
   channelSecret: string;
   accountId?: string;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   runtime: RuntimeEnv;
   abortSignal?: AbortSignal;
   webhookUrl?: string;

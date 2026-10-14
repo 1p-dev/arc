@@ -4,7 +4,7 @@ import { getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.
 import type { ChannelAccountSnapshot, ChannelPlugin } from "../channels/plugins/types.js";
 import { inspectReadOnlyChannelAccount } from "../channels/read-only-account-inspect.js";
 import { withProgress } from "../cli/progress.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig, readBestEffortConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { buildGatewayConnectionDetails, callGateway } from "../gateway/call.js";
@@ -145,7 +145,7 @@ export function toSlimHealth(full: HealthSummary): SlimHealthSummary {
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 const debugHealth = (...args: unknown[]) => {
-  if (isTruthyEnvValue(process.env.EASY_DEBUG_HEALTH)) {
+  if (isTruthyEnvValue(process.env.PLAYER_ONE_DEBUG_HEALTH)) {
     console.warn("[health:debug]", ...args);
   }
 };
@@ -258,7 +258,7 @@ const buildSessionSummary = (storePath: string) => {
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : null;
 
-async function inspectHealthAccount(plugin: ChannelPlugin, cfg: EasyConfig, accountId: string) {
+async function inspectHealthAccount(plugin: ChannelPlugin, cfg: PlayerOneConfig, accountId: string) {
   return (
     plugin.config.inspectAccount?.(cfg, accountId) ??
     (await inspectReadOnlyChannelAccount({
@@ -279,7 +279,7 @@ function readBooleanField(value: unknown, key: string): boolean | undefined {
 
 async function resolveHealthAccountContext(params: {
   plugin: ChannelPlugin;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
 }): Promise<{
   account: unknown;
@@ -677,7 +677,7 @@ export async function getHealthSnapshot(params?: { timeoutMs?: number; probe?: b
 }
 
 export async function healthCommand(
-  opts: { json?: boolean; timeoutMs?: number; verbose?: boolean; config?: EasyConfig },
+  opts: { json?: boolean; timeoutMs?: number; verbose?: boolean; config?: PlayerOneConfig },
   runtime: RuntimeEnv,
 ) {
   const cfg = opts.config ?? (await readBestEffortConfig());
@@ -702,7 +702,7 @@ export async function healthCommand(
   if (opts.json) {
     writeRuntimeJson(runtime, summary);
   } else {
-    const debugEnabled = isTruthyEnvValue(process.env.EASY_DEBUG_HEALTH);
+    const debugEnabled = isTruthyEnvValue(process.env.PLAYER_ONE_DEBUG_HEALTH);
     const rich = isRich();
     if (opts.verbose) {
       const details = buildGatewayConnectionDetails({ config: cfg });

@@ -2,7 +2,7 @@
 name: product-metrics
 parent: product-core
 description: "Reading whether a change moved behaviour: North Stars that decompose, instrumentation that doesn't rot, and the experiment traps that ship phantom wins."
-metadata: {"easy": {"emoji": "📈", "always": false}}
+metadata: {"player-one": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

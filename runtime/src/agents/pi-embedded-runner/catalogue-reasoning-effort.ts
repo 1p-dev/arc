@@ -1,7 +1,7 @@
 // Reasoning effort on the OpenAI-shaped APIs, driven by the catalogue.
 //
 // pi sends effort in its own vocabulary: `reasoning_effort` on Chat
-// Completions and `reasoning.effort` on Responses, with Easy's "adaptive"
+// Completions and `reasoning.effort` on Responses, with Player One's "adaptive"
 // mapped to "medium" and "max" clamped to "xhigh" (mapThinkingLevel), and
 // "off" sent as no control at all. A provider whose models take a narrow
 // native set (one takes only "max", another no effort value at all) cannot be

@@ -30,7 +30,7 @@ export async function createBrowserRuntimeState(params: {
   try {
     await previousSweeper?.stop();
   } catch (err) {
-    params.onWarn(`Easy browser process lifecycle sweep could not stop: ${String(err)}`);
+    params.onWarn(`Player One browser process lifecycle sweep could not stop: ${String(err)}`);
   }
 
   await ensureExtensionRelayForProfiles({
@@ -44,7 +44,7 @@ export async function createBrowserRuntimeState(params: {
   resumeChromeMcpSessions();
 
   try {
-    // The sweeper owns the managed openclaw-driver browsers too (#621): it reads
+    // The sweeper owns the managed player-one-driver browsers too (#621): it reads
     // them from this state and stops them through the profile context, so the
     // ownership-verified stop and its guards are the ones every other stop uses.
     const routeContext = createBrowserRouteContext({
@@ -70,7 +70,7 @@ export async function createBrowserRuntimeState(params: {
     });
   } catch (err) {
     activeChromeMcpSweeper = null;
-    params.onWarn(`Easy browser process lifecycle sweep could not start: ${String(err)}`);
+    params.onWarn(`Player One browser process lifecycle sweep could not start: ${String(err)}`);
   }
 
   return state;
@@ -88,13 +88,13 @@ export async function stopBrowserRuntime(params: {
   try {
     await sweeper?.stop();
   } catch (err) {
-    params.onWarn(`Easy browser process lifecycle sweep could not stop: ${String(err)}`);
+    params.onWarn(`Player One browser process lifecycle sweep could not stop: ${String(err)}`);
   }
 
   try {
     await stopAllChromeMcpSessions({ preventNew: true });
   } catch (err) {
-    params.onWarn(`Easy browser Chrome MCP stop failed: ${String(err)}`);
+    params.onWarn(`Player One browser Chrome MCP stop failed: ${String(err)}`);
   }
 
   if (!params.current) {

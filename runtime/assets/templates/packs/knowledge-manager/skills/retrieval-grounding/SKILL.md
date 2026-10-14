@@ -2,7 +2,7 @@
 name: retrieval-grounding
 parent: knowledge-core
 description: "Answering a query *well* — relevance over similarity, faithfulness to the passages actually used, passage-anchored citations, and calibrated abstention when context is insufficient. The quality craft beneath the core's retrieve-then-answer gate."
-metadata: {"easy": {"emoji": "🎯", "always": false}}
+metadata: {"player-one": {"emoji": "🎯", "always": false}}
 disable-model-invocation: true
 ---
 

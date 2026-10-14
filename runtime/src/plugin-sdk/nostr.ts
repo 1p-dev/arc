@@ -15,13 +15,13 @@ export {
   type DirectDmPreCryptoGuardPolicyOverrides,
 } from "./direct-dm.js";
 export { createPreCryptoDirectDmAuthorizer, resolveInboundDirectDmAccessWithRuntime } from "./direct-dm.js";
-export type { EasyConfig } from "../config/config.js";
+export type { PlayerOneConfig } from "../config/config.js";
 export { MarkdownConfigSchema } from "../config/zod-schema.core.js";
 export { readJsonBodyWithLimit, requestBodyErrorToText } from "../infra/http-body.js";
 export { isBlockedHostnameOrIp } from "../infra/net/ssrf.js";
 export { emptyPluginConfigSchema } from "../plugins/config-schema.js";
 export type { PluginRuntime } from "../plugins/runtime/types.js";
-export type { EasyPluginApi } from "../plugins/types.js";
+export type { PlayerOnePluginApi } from "../plugins/types.js";
 export { DEFAULT_ACCOUNT_ID } from "../routing/session-key.js";
 export {
   buildComputedAccountStatusSnapshot,
@@ -34,7 +34,7 @@ export { mapAllowFromEntries } from "./channel-config-helpers.js";
 const nostrSetup = createOptionalChannelSetupSurface({
   channel: "nostr",
   label: "Nostr",
-  npmSpec: "@openclaw/nostr",
+  npmSpec: "@player-one/nostr",
   docsPath: "/channels/nostr",
 });
 

@@ -414,7 +414,7 @@ describe("provider discovery cache", () => {
 });
 
 describe("provider discovery skips curated providers", () => {
-  const CURATED_ID = "easy-fixture-curated-connection";
+  const CURATED_ID = "player-one-fixture-curated-connection";
 
   afterEach(() => {
     delete KNOWN_PROVIDERS[CURATED_ID];

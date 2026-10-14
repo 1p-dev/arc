@@ -2,7 +2,7 @@
 name: legal-real-estate
 parent: legal-core
 description: "Real-estate review where the money hides — title Schedule B-II exceptions, deed vesting/legal-description breaks, ALTA-statement reconciliation, and zoning conformance that a CO won't prove."
-metadata: {"easy": {"emoji": "🏠", "always": false}}
+metadata: {"player-one": {"emoji": "🏠", "always": false}}
 disable-model-invocation: true
 ---
 

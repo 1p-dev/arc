@@ -186,7 +186,7 @@ describe("the boot call site (#669)", () => {
     // The wiring pin. The sweep's own pins all pass while the call site still
     // races it against boot, which is the shape that hid #652.
     const install = readFileSync(
-      fileURLToPath(new URL("../../gateway/easy-registrations/install.ts", import.meta.url)),
+      fileURLToPath(new URL("../../gateway/player-one-registrations/install.ts", import.meta.url)),
       "utf8",
     );
     expect(install).toContain("scheduleSandboxUsersReconcileAfterBoot");

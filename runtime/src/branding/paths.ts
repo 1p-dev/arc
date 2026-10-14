@@ -13,8 +13,8 @@ export function brandingDir(stateDir: string): string {
 
 /**
  * Resolve a file inside the branding dir. `basename` strips any directory
- * components, so a URL-derived name like `../../openclaw.json` collapses to
- * `openclaw.json` and can never escape the branding dir.
+ * components, so a URL-derived name like `../../1p.json` collapses to
+ * `1p.json` and can never escape the branding dir.
  */
 export function brandingFile(stateDir: string, file: string): string {
   return path.join(brandingDir(stateDir), path.basename(file));

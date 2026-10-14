@@ -77,7 +77,7 @@ export type PurposeProvider = {
   provider: string;
   /** The id the setting uses for this provider, when it differs from `provider`. */
   settingId?: string;
-  /** A display name, for a provider the catalogue has no file for, or Easy Provider's. */
+  /** A display name, for a provider the catalogue has no file for, or Player One Provider's. */
   label?: string;
   rows: PurposeRow[];
   /** The catalogue's default row for this purpose on this provider. */

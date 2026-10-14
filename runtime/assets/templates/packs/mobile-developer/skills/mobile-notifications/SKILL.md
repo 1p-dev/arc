@@ -2,7 +2,7 @@
 name: mobile-notifications
 parent: mobile-core
 description: "The silent-failure edges of push registration, link verification, and background routing — the traps that ship green and break in production with no error."
-metadata: {"easy": {"emoji": "🔔", "always": false}}
+metadata: {"player-one": {"emoji": "🔔", "always": false}}
 disable-model-invocation: true
 ---
 

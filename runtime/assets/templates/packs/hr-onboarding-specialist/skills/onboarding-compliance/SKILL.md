@@ -2,7 +2,7 @@
 name: onboarding-compliance
 parent: onboarding-core
 description: "The dated legal gates of hire — I-9, E-Verify, W-4, state forms — with the post-2026 penalty reality and the counting/document traps that cost money per form."
-metadata: {"easy": {"emoji": "📋", "always": false}}
+metadata: {"player-one": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

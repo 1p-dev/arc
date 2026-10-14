@@ -1,10 +1,10 @@
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 export function resolveProfileOverride(params: {
   rawProfile?: string;
   provider: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir?: string;
 }): { profileId?: string; error?: string } {
   const raw = params.rawProfile?.trim();

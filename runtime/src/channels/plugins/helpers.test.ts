@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   buildAccountScopedDmSecurityPolicy,
   formatPairingApproveHint,
@@ -8,12 +8,12 @@ import {
 } from "./helpers.js";
 import type { ChannelPlugin } from "./types.js";
 
-function cfgWithChannel(channelKey: string, accounts?: Record<string, unknown>): EasyConfig {
+function cfgWithChannel(channelKey: string, accounts?: Record<string, unknown>): PlayerOneConfig {
   return {
     channels: {
       [channelKey]: accounts ? { accounts } : {},
     },
-  } as unknown as EasyConfig;
+  } as unknown as PlayerOneConfig;
 }
 
 describe("buildAccountScopedDmSecurityPolicy", () => {
@@ -87,14 +87,14 @@ describe("buildAccountScopedDmSecurityPolicy", () => {
         allowFrom: ["user-1"],
         defaultPolicy: "allowlist",
         policyPathSuffix: "dmPolicy",
-        approveHint: "openclaw pairing approve synology-chat <code>",
+        approveHint: "1p pairing approve synology-chat <code>",
       }),
     ).toEqual({
       policy: "allowlist",
       allowFrom: ["user-1"],
       policyPath: "channels.synology-chat.dmPolicy",
       allowFromPath: "channels.synology-chat.",
-      approveHint: "openclaw pairing approve synology-chat <code>",
+      approveHint: "1p pairing approve synology-chat <code>",
       normalizeEntry: undefined,
     });
   });
@@ -102,8 +102,8 @@ describe("buildAccountScopedDmSecurityPolicy", () => {
 
 describe("resolveChannelDefaultAccountId", () => {
   function makePlugin(config: {
-    listAccountIds: (cfg: EasyConfig) => string[];
-    defaultAccountId?: (cfg: EasyConfig) => string;
+    listAccountIds: (cfg: PlayerOneConfig) => string[];
+    defaultAccountId?: (cfg: PlayerOneConfig) => string;
   }): ChannelPlugin<unknown> {
     // The helper only reaches into plugin.config -- the rest of the
     // ChannelPlugin surface is irrelevant for these cases.
@@ -115,12 +115,12 @@ describe("resolveChannelDefaultAccountId", () => {
       listAccountIds: () => ["alpha", "beta"],
       defaultAccountId: () => "beta",
     });
-    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as EasyConfig })).toBe("beta");
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as PlayerOneConfig })).toBe("beta");
   });
 
   it("falls back to first listed account when defaultAccountId is absent", () => {
     const plugin = makePlugin({ listAccountIds: () => ["only"] });
-    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as EasyConfig })).toBe("only");
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as PlayerOneConfig })).toBe("only");
   });
 
   it("treats a throw from defaultAccountId as 'no default' instead of propagating", () => {
@@ -135,7 +135,7 @@ describe("resolveChannelDefaultAccountId", () => {
         throw new Error("no email accounts configured");
       },
     });
-    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as EasyConfig })).toBe("fallback");
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as PlayerOneConfig })).toBe("fallback");
   });
 
   it("falls through to DEFAULT_ACCOUNT_ID when throw AND no listed accounts", () => {
@@ -146,7 +146,7 @@ describe("resolveChannelDefaultAccountId", () => {
       },
     });
     // DEFAULT_ACCOUNT_ID is the routing/session-key sentinel ("default").
-    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as EasyConfig })).toBe("default");
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as PlayerOneConfig })).toBe("default");
   });
 });
 

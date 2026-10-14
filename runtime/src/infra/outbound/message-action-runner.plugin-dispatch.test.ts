@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonResult } from "../../agents/tools/common.js";
 import type { ChannelPlugin } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import { runMessageAction } from "./message-action-runner.js";
@@ -67,7 +67,7 @@ describe("runMessageAction plugin dispatch", () => {
               enabled: true,
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         action: "pin",
         params: {
           channel: "feishu",
@@ -83,7 +83,7 @@ describe("runMessageAction plugin dispatch", () => {
               enabled: true,
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         action: "list-pins",
         params: {
           channel: "feishu",
@@ -120,7 +120,7 @@ describe("runMessageAction plugin dispatch", () => {
               enabled: true,
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         action: "pin",
         params: {
           channel: "feishu",
@@ -194,7 +194,7 @@ describe("runMessageAction plugin dispatch", () => {
             enabled: true,
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       const result = await runMessageAction({
         cfg,
@@ -249,7 +249,7 @@ describe("runMessageAction plugin dispatch", () => {
             enabled: true,
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       const result = await runMessageAction({
         cfg,
@@ -327,7 +327,7 @@ describe("runMessageAction plugin dispatch", () => {
       // A `[*]` line is the web chat's progress line; no channel is the web chat
       // (progress-notes.ts), and this plugin never reaches deliver.ts.
       await runMessageAction({
-        cfg: { channels: { cardchat: { enabled: true } } } as EasyConfig,
+        cfg: { channels: { cardchat: { enabled: true } } } as PlayerOneConfig,
         action: "send",
         params: { channel: "cardchat", target: "channel:test-card", message: "[*] checking\nThe answer." },
         dryRun: false,
@@ -341,7 +341,7 @@ describe("runMessageAction plugin dispatch", () => {
     it("sends nothing for a message that was only progress notes", async () => {
       await expect(
         runMessageAction({
-          cfg: { channels: { cardchat: { enabled: true } } } as EasyConfig,
+          cfg: { channels: { cardchat: { enabled: true } } } as PlayerOneConfig,
           action: "send",
           params: { channel: "cardchat", target: "channel:test-card", message: "[*] checking" },
           dryRun: false,
@@ -357,7 +357,7 @@ describe("runMessageAction plugin dispatch", () => {
             enabled: true,
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       const card = {
         type: "AdaptiveCard",
@@ -450,7 +450,7 @@ describe("runMessageAction plugin dispatch", () => {
               botToken: "tok",
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         action: "poll",
         params: {
           channel: "telegram",
@@ -557,7 +557,7 @@ describe("runMessageAction plugin dispatch", () => {
               token: "tok",
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         action: "poll",
         params: {
           channel: "discord",
@@ -638,7 +638,7 @@ describe("runMessageAction plugin dispatch", () => {
         buttons: [{ label: "A", customId: "a" }],
       };
       const result = await runMessageAction({
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         action: "send",
         params: {
           channel: "discord",
@@ -657,7 +657,7 @@ describe("runMessageAction plugin dispatch", () => {
     it("throws on invalid components JSON strings", async () => {
       await expect(
         runMessageAction({
-          cfg: {} as EasyConfig,
+          cfg: {} as PlayerOneConfig,
           action: "send",
           params: {
             channel: "discord",
@@ -717,7 +717,7 @@ describe("runMessageAction plugin dispatch", () => {
       {
         name: "uses defaultAccountId override",
         args: {
-          cfg: {} as EasyConfig,
+          cfg: {} as PlayerOneConfig,
           defaultAccountId: "ops",
         },
         expectedAccountId: "ops",
@@ -727,7 +727,7 @@ describe("runMessageAction plugin dispatch", () => {
         args: {
           cfg: {
             bindings: [{ agentId: "agent-b", match: { channel: "discord", accountId: "account-b" } }],
-          } as EasyConfig,
+          } as PlayerOneConfig,
           agentId: "agent-b",
         },
         expectedAccountId: "account-b",

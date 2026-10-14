@@ -149,9 +149,9 @@ const CASES: Case[] = [
       text("w6", "Not planned yet."),
     ],
   },
-  fromRecipe("form", FORM as Recipe, "the form recipe as it ships, its steps named", "I need the account details and two keys. The keys go straight into Easy Vault.", "Each key goes to the vault as you leave its field; nothing is kept in the chat."),
+  fromRecipe("form", FORM as Recipe, "the form recipe as it ships, its steps named", "I need the account details and two keys. The keys go straight into Player One Vault.", "Each key goes to the vault as you leave its field; nothing is kept in the chat."),
   {
-    ...fromRecipe("form-demo", FORM as Recipe, "the demo's three steps: the recipe with a review step", "I need the account details and two keys. The keys go straight into Easy Vault.", "Each key goes to the vault as you leave its field; nothing is kept in the chat."),
+    ...fromRecipe("form-demo", FORM as Recipe, "the demo's three steps: the recipe with a review step", "I need the account details and two keys. The keys go straight into Player One Vault.", "Each key goes to the vault as you leave its field; nothing is kept in the chat."),
     components: [
       ...(FORM as Recipe).components.map((component) =>
         (component as { id: string }).id === "root" ? { ...(component as object), children: ["account-step", "keys-step", "review-step"], steps: [{ title: "Account" }, { title: "Keys" }, { title: "Review" }] } : component,

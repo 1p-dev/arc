@@ -14,7 +14,7 @@ import { invalidateSandboxCache } from "./sandboxed-agents.js";
 /**
  * Three caches in this chunk, one copy of each per process.
  *
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles
  * it with a jiti instance of its own, so every module behind a seam is
  * evaluated a second time in a registry the core graph cannot see. A cache does
  * not fail loudly when that happens -- it answers, from whatever it last read.
@@ -33,7 +33,7 @@ import { invalidateSandboxCache } from "./sandboxed-agents.js";
  * The config-file cases pin the mtime deliberately: an mtime move would let a
  * second copy notice the change on its own and the case would prove nothing.
  *
- * The reverse direction needs the two cache invalidators, which `easy-agents`
+ * The reverse direction needs the two cache invalidators, which `player-one-agents`
  * deliberately does not export because no plugin file calls them. The plugin
  * graph's own copies of the two modules are imported through the SAME jiti
  * instance instead, and asserted below to be the very objects the seam
@@ -69,7 +69,7 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of these modules in its graph.
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
@@ -102,21 +102,21 @@ beforeAll(async () => {
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agents-plugin-graph-"));
-  configPath = path.join(directory, "openclaw.json");
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousAgentFiles = process.env.EASY_AGENT_FILES;
-  process.env.EASY_CONFIG_PATH = configPath;
-  process.env.EASY_STATE_DIR = directory;
+  configPath = path.join(directory, "1p.json");
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  previousAgentFiles = process.env.PLAYER_ONE_AGENT_FILES;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
   invalidateSandboxCache();
   invalidateAgentRoleCache();
 });
 
 afterEach(() => {
   for (const [name, value] of [
-    ["EASY_CONFIG_PATH", previousConfigPath],
-    ["EASY_STATE_DIR", previousStateDir],
-    ["EASY_AGENT_FILES", previousAgentFiles],
+    ["PLAYER_ONE_CONFIG_PATH", previousConfigPath],
+    ["PLAYER_ONE_STATE_DIR", previousStateDir],
+    ["PLAYER_ONE_AGENT_FILES", previousAgentFiles],
   ] as const) {
     if (value === undefined) {
       delete process.env[name];

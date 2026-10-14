@@ -2,14 +2,14 @@ import type {
   AnyAgentTool,
   ImageGenerationProviderPlugin,
   MediaUnderstandingProviderPlugin,
-  EasyPluginApi,
+  PlayerOnePluginApi,
   ProviderPlugin,
   SpeechProviderPlugin,
   WebSearchProviderPlugin,
 } from "./types.js";
 
 export type CapturedPluginRegistration = {
-  api: EasyPluginApi;
+  api: PlayerOnePluginApi;
   providers: ProviderPlugin[];
   speechProviders: SpeechProviderPlugin[];
   mediaUnderstandingProviders: MediaUnderstandingProviderPlugin[];
@@ -52,11 +52,11 @@ export function createCapturedPluginRegistration(): CapturedPluginRegistration {
       registerTool(tool: AnyAgentTool) {
         tools.push(tool);
       },
-    } as EasyPluginApi,
+    } as PlayerOnePluginApi,
   };
 }
 
-export function capturePluginRegistration(params: { register(api: EasyPluginApi): void }): CapturedPluginRegistration {
+export function capturePluginRegistration(params: { register(api: PlayerOnePluginApi): void }): CapturedPluginRegistration {
   const captured = createCapturedPluginRegistration();
   params.register(captured.api);
   return captured;

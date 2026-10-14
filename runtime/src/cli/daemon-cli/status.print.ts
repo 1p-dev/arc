@@ -111,7 +111,7 @@ export function printDaemonStatus(status: DaemonStatus, opts: { json: boolean })
       );
       defaultRuntime.error(
         errorText(
-          `Fix: rerun \`${formatCliCommand("openclaw gateway install --force")}\` from the same --profile / EASY_STATE_DIR you expect.`,
+          `Fix: rerun \`${formatCliCommand("1p gateway install --force")}\` from the same --profile / PLAYER_ONE_STATE_DIR you expect.`,
         ),
       );
     }
@@ -183,7 +183,7 @@ export function printDaemonStatus(status: DaemonStatus, opts: { json: boolean })
     );
     defaultRuntime.error(
       errorText(
-        `Fix: run ${formatCliCommand("openclaw gateway restart")} and re-check with ${formatCliCommand("openclaw gateway status --deep")}.`,
+        `Fix: run ${formatCliCommand("1p gateway restart")} and re-check with ${formatCliCommand("1p gateway status --deep")}.`,
       ),
     );
     spacer();
@@ -213,11 +213,11 @@ export function printDaemonStatus(status: DaemonStatus, opts: { json: boolean })
 
   if (service.runtime?.cachedLabel) {
     const env = service.command?.environment ?? process.env;
-    const labelValue = resolveGatewayLaunchAgentLabel(env.EASY_PROFILE);
+    const labelValue = resolveGatewayLaunchAgentLabel(env.PLAYER_ONE_PROFILE);
     defaultRuntime.error(
       errorText(`LaunchAgent label cached but plist missing. Clear with: launchctl bootout gui/$UID/${labelValue}`),
     );
-    defaultRuntime.error(errorText(`Then reinstall: ${formatCliCommand("openclaw gateway install")}`));
+    defaultRuntime.error(errorText(`Then reinstall: ${formatCliCommand("1p gateway install")}`));
     spacer();
   }
 
@@ -245,7 +245,7 @@ export function printDaemonStatus(status: DaemonStatus, opts: { json: boolean })
     }
     if (process.platform === "linux") {
       const env = service.command?.environment ?? process.env;
-      const unit = resolveGatewaySystemdServiceName(env.EASY_PROFILE);
+      const unit = resolveGatewaySystemdServiceName(env.PLAYER_ONE_PROFILE);
       defaultRuntime.error(errorText(`Logs: journalctl --user -u ${unit}.service -n 200 --no-pager`));
     } else if (process.platform === "darwin") {
       const logs = resolveGatewayLogPaths(service.command?.environment ?? process.env);

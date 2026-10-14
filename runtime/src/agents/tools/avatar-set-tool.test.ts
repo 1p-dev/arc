@@ -12,7 +12,7 @@ const paths = vi.hoisted(() => ({ config: "" }));
 
 vi.mock("../../canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyConfigPath: () => paths.config,
+  resolvePlayerOneConfigPath: () => paths.config,
 }));
 
 vi.mock("../../config/mutate.js", () => ({
@@ -62,7 +62,7 @@ async function setAvatar(mime: string, bytes: Buffer): Promise<Record<string, un
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "avatar-set-"));
   workspace = path.join(dir, "workspace-main");
-  paths.config = path.join(dir, "openclaw.json");
+  paths.config = path.join(dir, "1p.json");
   await fs.writeFile(paths.config, JSON.stringify({ agents: { list: [{ id: "main", default: true, workspace }] } }));
 });
 

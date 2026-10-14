@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveEasyCustomSkillsDir } from "../../../canon/paths.js";
+import { resolvePlayerOneCustomSkillsDir } from "../../../canon/paths.js";
 import { resetSkillCatalogForTest } from "../catalog/wiring.js";
 import { clearWorkspaceSkillScanCache, resetSearchIndexForTest, searchSkills } from "../sync.js";
 import { createSkillsLoadTool } from "./load.js";
@@ -56,14 +56,14 @@ async function load(name: string, opts?: { sandbox?: boolean }): Promise<string>
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "skills-load-agree-"));
-  for (const key of ["EASY_HOME", "EASY_STATE_DIR", "EASY_WORKSPACE_DIR"]) {
+  for (const key of ["PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_WORKSPACE_DIR"]) {
     saved[key] = process.env[key];
   }
-  process.env.EASY_HOME = home;
-  process.env.EASY_STATE_DIR = join(home, "state");
-  delete process.env.EASY_WORKSPACE_DIR;
-  mkdirSync(join(home, ".openclaw"), { recursive: true });
-  workspace = join(home, ".openclaw", "workspaces", "main");
+  process.env.PLAYER_ONE_HOME = home;
+  process.env.PLAYER_ONE_STATE_DIR = join(home, "state");
+  delete process.env.PLAYER_ONE_WORKSPACE_DIR;
+  mkdirSync(join(home, ".1p"), { recursive: true });
+  workspace = join(home, ".1p", "workspaces", "main");
   mkdirSync(join(workspace, "skills"), { recursive: true });
   resetSkillCatalogForTest();
   resetSearchIndexForTest();
@@ -116,7 +116,7 @@ describe("skills_search and skills_load agree on workspace skills", () => {
   it("loads only a skill named by one folder name, never a path to a SKILL.md elsewhere", async () => {
     const outside = join(home, "elsewhere", "private-skill");
     place(outside, "private-skill");
-    const fromCustom = relative(resolveEasyCustomSkillsDir(), outside);
+    const fromCustom = relative(resolvePlayerOneCustomSkillsDir(), outside);
     const fromWorkspace = relative(join(workspace, "skills"), outside);
 
     for (const name of [fromCustom, fromWorkspace, "group/skill", "group\\skill", "..", "."]) {
@@ -147,8 +147,8 @@ describe("skills_search and skills_load agree on workspace skills", () => {
     place(join(workspace, "skills", "inside"), "inside");
     expect(await load("inside")).not.toContain("sits outside");
 
-    symlinkSync(join(home, ".openclaw"), join(home, ".easy"), "dir");
-    workspace = join(home, ".easy", "workspaces", "main");
+    symlinkSync(join(home, ".1p"), join(home, ".1p"), "dir");
+    workspace = join(home, ".1p", "workspaces", "main");
     const out = await load("inside");
     expect(out).toContain("# Skill: inside");
     expect(out).not.toContain("sits outside");
@@ -168,7 +168,7 @@ describe("a load miss", () => {
     expect(out).toMatch(/^# No skill matched "nope"/);
     expect(out).toContain("Looked in:");
     expect(out).toContain(join(workspace, "skills", "nope", "SKILL.md"));
-    expect(out).toContain(join(resolveEasyCustomSkillsDir(), "nope", "SKILL.md"));
+    expect(out).toContain(join(resolvePlayerOneCustomSkillsDir(), "nope", "SKILL.md"));
     expect(out).toContain("(global)");
     expect(out).toContain("(child)");
   });

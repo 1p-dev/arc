@@ -1,20 +1,20 @@
 /**
  * The per-attempt resolver over a stub config and the deterministic fake
- * provider (router-testing: never a curated id). `easy-dev-fake/*` is
+ * provider (router-testing: never a curated id). `player-one-dev-fake/*` is
  * uncurated, so its supported levels are the generic base list and its
  * catalogue default is "off" for a non-reasoning model, which makes the clamp
  * and the fall-through both observable.
  */
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAttemptThinking } from "./thinking-resolution.js";
 
-const PROVIDER = "easy-dev-fake";
+const PROVIDER = "player-one-dev-fake";
 const MODEL = "echo-32k";
 const KEY = `${PROVIDER}/${MODEL}`;
 const OTHER = `${PROVIDER}/echo-64k`;
 
-const base = { cfg: {} as EasyConfig, provider: PROVIDER, model: MODEL };
+const base = { cfg: {} as PlayerOneConfig, provider: PROVIDER, model: MODEL };
 
 describe("resolveAttemptThinking", () => {
   it("answers from the catalogue when nothing else names a level", () => {
@@ -26,12 +26,12 @@ describe("resolveAttemptThinking", () => {
   });
 
   it("reads the Effort tab's global and per-model defaults in that order", () => {
-    const global = { agents: { defaults: { thinkingDefault: "high" } } } as EasyConfig;
+    const global = { agents: { defaults: { thinkingDefault: "high" } } } as PlayerOneConfig;
     expect(resolveAttemptThinking({ ...base, cfg: global })).toMatchObject({ level: "high", source: "global-default" });
 
     const perModel = {
       agents: { defaults: { thinkingDefault: "high", models: { [KEY]: { params: { thinking: "medium" } } } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(resolveAttemptThinking({ ...base, cfg: perModel })).toMatchObject({
       level: "medium",
       source: "model-default",
@@ -44,7 +44,7 @@ describe("resolveAttemptThinking", () => {
         defaults: { models: { [KEY]: { params: { thinking: "medium" } } } },
         list: [{ id: "dev-fake-agent", thinkingDefault: "low" }],
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(resolveAttemptThinking({ ...base, cfg, agentId: "dev-fake-agent" })).toMatchObject({
       level: "low",
       source: "agent-default",
@@ -61,7 +61,7 @@ describe("resolveAttemptThinking", () => {
       matchedRuleId: "voice-tiers",
       thinking: { [KEY]: "minimal", [OTHER]: "high" },
     } as const;
-    const cfg = { agents: { list: [{ id: "a", thinkingDefault: "low" }] } } as unknown as EasyConfig;
+    const cfg = { agents: { list: [{ id: "a", thinkingDefault: "low" }] } } as unknown as PlayerOneConfig;
     expect(resolveAttemptThinking({ ...base, cfg, agentId: "a", route })).toMatchObject({
       level: "minimal",
       source: "entry",
@@ -127,7 +127,7 @@ describe("resolveAttemptThinking", () => {
       { inputs: { route: { source: "rule", thinking: { [KEY]: "xhigh" as const } } }, source: "entry" },
       {
         inputs: {
-          cfg: { agents: { list: [{ id: "a", thinkingDefault: "xhigh" }] } } as unknown as EasyConfig,
+          cfg: { agents: { list: [{ id: "a", thinkingDefault: "xhigh" }] } } as unknown as PlayerOneConfig,
           agentId: "a",
         },
         source: "agent-default",
@@ -136,12 +136,12 @@ describe("resolveAttemptThinking", () => {
         inputs: {
           cfg: {
             agents: { defaults: { models: { [KEY]: { params: { thinking: "xhigh" } } } } },
-          } as unknown as EasyConfig,
+          } as unknown as PlayerOneConfig,
         },
         source: "model-default",
       },
       {
-        inputs: { cfg: { agents: { defaults: { thinkingDefault: "xhigh" } } } as unknown as EasyConfig },
+        inputs: { cfg: { agents: { defaults: { thinkingDefault: "xhigh" } } } as unknown as PlayerOneConfig },
         source: "global-default",
       },
     ];
@@ -162,7 +162,7 @@ describe("resolveAttemptThinking", () => {
     // effort vocabulary.
     const cfg = {
       agents: { defaults: { models: { [OTHER]: { params: { thinking: "high" } } } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const route = { source: "rule", thinking: { [KEY]: "medium" } } as const;
     const requestedModel = { provider: PROVIDER, model: MODEL };
 
@@ -197,7 +197,7 @@ describe("resolveAttemptThinking", () => {
     // configured default, exactly as it would had it been the requested model.
     const cfg = {
       agents: { defaults: { models: { [OTHER]: { params: { thinking: "high" } } } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const route = { source: "rule", thinking: { [KEY]: "medium", [OTHER]: "minimal" } } as const;
     expect(
       resolveAttemptThinking({
@@ -250,7 +250,7 @@ describe("resolveAttemptThinking", () => {
   it("ignores a configured level outside the vocabulary", () => {
     const cfg = {
       agents: { defaults: { thinkingDefault: "loud", models: { [KEY]: { params: { thinking: 42 } } } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(resolveAttemptThinking({ ...base, cfg })).toMatchObject({ level: "off", source: "catalogue" });
   });
 });

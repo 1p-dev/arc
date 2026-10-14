@@ -56,7 +56,7 @@ const opts = parseArgs(process.argv.slice(2));
 const reportPath = runVitestJsonReport({
   config: opts.config,
   reportPath: opts.reportPath,
-  prefix: "easy-vitest-timings",
+  prefix: "player-one-vitest-timings",
 });
 const report = readJsonFile(reportPath);
 const files = Object.fromEntries(

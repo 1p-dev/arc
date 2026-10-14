@@ -31,7 +31,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import type { loadSessionEntry as loadSessionEntryType } from "./session-utils.js";
 
@@ -39,7 +39,7 @@ const buildSessionLookup = (
   sessionKey: string,
   entry: Partial<SessionEntry> = {},
 ): ReturnType<typeof loadSessionEntryType> => ({
-  cfg: { session: { mainKey: "agent:main:main" } } as EasyConfig,
+  cfg: { session: { mainKey: "agent:main:main" } } as PlayerOneConfig,
   storePath: "/tmp/sessions.json",
   store: {} as ReturnType<typeof loadSessionEntryType>["store"],
   entry: {
@@ -58,11 +58,11 @@ vi.mock("../agents/session-input/system-delivery.js", async (importOriginal) => 
 vi.mock("../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: vi.fn(() => ({ session: { mainKey: "agent:main:main" } })),
-  STATE_DIR: "/tmp/openclaw-state",
+  STATE_DIR: "/tmp/player-one-state",
 }));
 vi.mock("../config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/sessions.js")>()),
-  CURRENT_EASY_SESSION_VERSION: 1,
+  CURRENT_PLAYER_ONE_SESSION_VERSION: 1,
   updateSessionStore: vi.fn(),
 }));
 vi.mock("./session-utils.js", async (importOriginal) => ({
@@ -207,7 +207,7 @@ describe("node exec events never write the raw command (#682)", () => {
   it("renders a bare secret-shaped token when the node sends an unquoted command", async () => {
     // Not every command has a quoted literal. The shape masking is the second
     // half of the renderer and it has to be reached from here too.
-    const bare = `easy-vault import --key ${LINE_KEY}`;
+    const bare = `player-one-vault import --key ${LINE_KEY}`;
     const { text } = await deliverExecEvent("exec.denied", {
       runId: "run-bare",
       command: bare,
@@ -215,7 +215,7 @@ describe("node exec events never write the raw command (#682)", () => {
     });
 
     expectNoSecret(text, "bare-token entry text");
-    expect(text).toContain("easy-vault import --key");
+    expect(text).toContain("player-one-vault import --key");
     expect(text).toContain("ek_liv");
     expect(text).toContain(`[#${hashCommandText(bare)}]`);
   });

@@ -7,7 +7,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { migrateEasyDb } from "../../easy-db/schema.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { createSessionInputQueueStore } from "./store.js";
@@ -50,7 +50,7 @@ afterEach(() => {
 function harness() {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
   databases.push(db);
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   const runs: Array<{ params: SubagentRunParams; ownerTurnAuthorized?: true }> = [];
   const service = createGatewaySessionInputDeliveryService({
     store: createSessionInputQueueStore(db),

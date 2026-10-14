@@ -124,10 +124,10 @@ const MESSAGE_PAD_BYTES = 2000;
  * path.
  */
 const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "turn-path-bytes-"));
-const previousEnv = { HOME: process.env.HOME, EASY_STATE_DIR: process.env.EASY_STATE_DIR };
+const previousEnv = { HOME: process.env.HOME, PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR };
 process.env.HOME = tempHome;
-process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
-fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
+process.env.PLAYER_ONE_STATE_DIR = path.join(tempHome, ".1p");
+fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 
 const { appendInjectedAssistantMessageToTranscript, appendInjectedUserMessageToTranscript } =
   await import("../gateway/server-methods/chat-transcript-inject.js");
@@ -205,7 +205,7 @@ function seedTranscript(file: string, keyedEntryDepths: Map<number, string> = ne
           role: index % 2 === 0 ? "user" : "assistant",
           content: `entry ${index} `.padEnd(MESSAGE_PAD_BYTES, "x"),
           ...(idempotencyKey ? { idempotencyKey } : {}),
-          ...(index % 2 === 0 ? { openclawTurn: Math.floor(index / 2) + 1 } : {}),
+          ...(index % 2 === 0 ? { playerOneTurn: Math.floor(index / 2) + 1 } : {}),
         },
       }),
     );
@@ -339,10 +339,10 @@ beforeAll(() => {
 
 afterAll(() => {
   process.env.HOME = previousEnv.HOME;
-  if (previousEnv.EASY_STATE_DIR === undefined) {
-    delete process.env.EASY_STATE_DIR;
+  if (previousEnv.PLAYER_ONE_STATE_DIR === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousEnv.EASY_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = previousEnv.PLAYER_ONE_STATE_DIR;
   }
   fs.rmSync(tempHome, { recursive: true, force: true });
 });
@@ -445,7 +445,7 @@ describe("per-turn transcript writers on a 10 MB transcript", () => {
     expect(boundedResult.ok).toBe(true);
     expect(boundedResult.tailFallbackReason).toBeUndefined();
 
-    const boundedStamp = (boundedResult.message as Record<string, unknown>).openclawTurn;
+    const boundedStamp = (boundedResult.message as Record<string, unknown>).playerOneTurn;
     // The floor the tail scan found is the highest stamp near the leaf; the
     // fixture's last user entry carries it.
     const expectedFloor = Math.floor((MESSAGE_COUNT - 2) / 2) + 1;
@@ -465,7 +465,7 @@ describe("per-turn transcript writers on a 10 MB transcript", () => {
       content: "hello",
       timestamp: 1_700_000_000_000,
     });
-    expect(legacyWrite.stamped.openclawTurn).toBe(expectedFloor + 1);
+    expect(legacyWrite.stamped.playerOneTurn).toBe(expectedFloor + 1);
 
     const legacyEntry = lastEntry(legacy);
     // Byte for byte, minus the entry id, the wall-clock stamp and the parent
@@ -512,8 +512,8 @@ describe("per-turn transcript writers on a 10 MB transcript", () => {
         message: { role: "user", content: "retry", idempotencyKey: key } as never,
       }) as unknown as Record<string, unknown>;
       // `undefined` here is the walk saying "already seen, do not allocate".
-      expect(viaBounded.openclawTurn === undefined, `${key} via bounded`).toBe(expectedSeen);
-      expect(viaWholeFile.openclawTurn === undefined, `${key} via whole file`).toBe(expectedSeen);
+      expect(viaBounded.playerOneTurn === undefined, `${key} via bounded`).toBe(expectedSeen);
+      expect(viaWholeFile.playerOneTurn === undefined, `${key} via whole file`).toBe(expectedSeen);
     }
   });
 

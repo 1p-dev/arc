@@ -5,7 +5,7 @@
  * each of them is a place where the paired handler does exactly the right thing
  * for a peer somebody approved and exactly the wrong thing for a stranger.
  *
- *   1  it reads the Easy envelope (`readEasyWireEnvelope` at its delivery), and
+ *   1  it reads the Player One envelope (`readPlayerOneWireEnvelope` at its delivery), and
  *      an anonymous caller controls the whole request body, so an author read
  *      out of it becomes a named person in the operator's chat;
  *   2  `resolveContext` ADMITS A NEW CONVERSATION for any unrecognised context
@@ -111,7 +111,7 @@ import { findA2aConversationForTask } from "../transport/hosted-task.js";
 import { streamA2aConversationReplies, type A2aReplyWatcher } from "../transport/reply-stream.js";
 import type { A2aSdk } from "../transport/sdk-load.js";
 import { A2A_SDK_TASK_STATE_UNSPECIFIED, a2aSdkPartsText, a2aSdkTaskStateName } from "../transport/sdk-mapping.js";
-import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
+import { A2A_PLAYER_ONE_METADATA_KEY } from "../wire/metadata-key.js";
 import { writeA2aReplyAuthorMetadata } from "../wire/reply-author.js";
 import { readA2aOpenCallerDeclaration } from "./caller-declaration.js";
 import { resolveA2aOpenEligibility } from "./eligibility.js";
@@ -148,7 +148,7 @@ const log = createSubsystemLogger("a2a-open");
 export const A2A_OPEN_BLOCKING_SEND_CEILING_MS = 45_000;
 
 /** The key the open route stamps its admitted call under. Ours, not the SDK's. */
-export const A2A_OPEN_CALL_STATE_KEY = "easy.a2a.open.call";
+export const A2A_OPEN_CALL_STATE_KEY = "player-one.a2a.open.call";
 
 /**
  * What the route proved before the SDK saw the body.
@@ -720,7 +720,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
    * the digest this request resolved, so a frame about anything else passes
    * through untouched rather than being stamped with this visitor's id.
    *
-   * AND THE EASY ENVELOPE DOES NOT LEAVE BY THIS DOOR (`{a80}`, ruling of
+   * AND THE PLAYER_ONE ENVELOPE DOES NOT LEAVE BY THIS DOOR (`{a80}`, ruling of
    * 2026-09-21). The shared generator writes one on every reply, for a paired
    * peer that reads it. A stranger's client has no use for most of it and it
    * names internals: the causal chain's id and hop, and the subject digest. It
@@ -774,7 +774,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
         // was refused `hop_limit_exceeded`, and every reply after it. So this
         // door hands the generator its own answer: hop one of a chain of this
         // turn's own, and the row is never written. Nothing is lost by it. The
-        // chain exists to ride the Easy envelope, and the envelope is deleted
+        // chain exists to ride the Player One envelope, and the envelope is deleted
         // from every frame below before it leaves.
         advanceChain: async () => ({ ok: true, chain: { id: randomUUID(), hop: 1 } }),
         ...(deps.watchReplies ? { watchReplies: deps.watchReplies } : {}),
@@ -807,7 +807,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
         // The envelope the generator wrote goes; who answered stays, as the
         // author alone (`wire/reply-author.ts`).
         const kept = message.metadata && typeof message.metadata === "object" ? { ...message.metadata } : {};
-        delete kept[A2A_EASY_METADATA_KEY];
+        delete kept[A2A_PLAYER_ONE_METADATA_KEY];
         message.metadata = { ...kept, ...writeA2aReplyAuthorMetadata(params.call.publishedAgentName) };
       }
       yield sdk.StreamResponse.fromJSON(json);

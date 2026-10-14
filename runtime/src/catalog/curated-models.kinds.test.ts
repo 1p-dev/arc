@@ -26,12 +26,12 @@ import {
 } from "./curated-models.js";
 
 // The readers of the kind blocks (speech, transcription, realtime, embedding),
-// on the fixture catalogue. The fixture's easy-fixture-l6 provider has no chat
+// on the fixture catalogue. The fixture's player-one-fixture-l6 provider has no chat
 // models and one block of each kind, as a voice or embedding provider does.
 
 useFixtureCatalogue();
 
-const KINDS_PROVIDER = "easy-fixture-l6";
+const KINDS_PROVIDER = "player-one-fixture-l6";
 
 function kindIds(): string[] {
   const entry = fixtureCatalogue().providers.find((provider) => provider.id === KINDS_PROVIDER);

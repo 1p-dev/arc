@@ -45,7 +45,7 @@ const LOG_BUFFER_LIMIT = 2000;
 const POLL_INTERVAL = 3000;
 
 // ---------------------------------------------------------------------------
-// Log line parser (mirrors Easy native UI logic)
+// Log line parser (mirrors Player One native UI logic)
 // ---------------------------------------------------------------------------
 
 const VALID_LEVELS = new Set<string>(ALL_LEVELS);

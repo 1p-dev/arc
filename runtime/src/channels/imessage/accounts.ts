@@ -3,7 +3,7 @@ import {
   createAccountListHelpers,
   normalizeAccountId,
   resolveMergedAccountConfig,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "../../plugin-sdk/account-resolution.js";
 
 export type ResolvedIMessageAccount = {
@@ -18,7 +18,7 @@ const { listAccountIds, resolveDefaultAccountId } = createAccountListHelpers("im
 export const listIMessageAccountIds = listAccountIds;
 export const resolveDefaultIMessageAccountId = resolveDefaultAccountId;
 
-function mergeIMessageAccountConfig(cfg: EasyConfig, accountId: string): IMessageAccountConfig {
+function mergeIMessageAccountConfig(cfg: PlayerOneConfig, accountId: string): IMessageAccountConfig {
   return resolveMergedAccountConfig<IMessageAccountConfig>({
     channelConfig: cfg.channels?.imessage as IMessageAccountConfig | undefined,
     accounts: cfg.channels?.imessage?.accounts as Record<string, Partial<IMessageAccountConfig>> | undefined,
@@ -27,7 +27,7 @@ function mergeIMessageAccountConfig(cfg: EasyConfig, accountId: string): IMessag
 }
 
 export function resolveIMessageAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }): ResolvedIMessageAccount {
   const accountId = normalizeAccountId(params.accountId);
@@ -59,7 +59,7 @@ export function resolveIMessageAccount(params: {
   };
 }
 
-export function listEnabledIMessageAccounts(cfg: EasyConfig): ResolvedIMessageAccount[] {
+export function listEnabledIMessageAccounts(cfg: PlayerOneConfig): ResolvedIMessageAccount[] {
   return listIMessageAccountIds(cfg)
     .map((accountId) => resolveIMessageAccount({ cfg, accountId }))
     .filter((account) => account.enabled);

@@ -49,7 +49,7 @@ describe("the whole-store session read names itself", () => {
   let storePath = "";
 
   beforeEach(async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-readall-holder-"));
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-readall-holder-"));
     // Under `agents/<id>/sessions/` so the namespace is the agent id, which is
     // what makes the holder name useful: the cost is per agent, and which agent
     // is what says whether the caller should have been a point query.

@@ -13,7 +13,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { bundledTemplatesDir } from "../../runtime/src/agents/template-registry.js";
-import { resolveEasyBundledTemplatesDir } from "../../runtime/src/canon/bundled-templates.js";
+import { resolvePlayerOneBundledTemplatesDir } from "../../runtime/src/canon/bundled-templates.js";
 
 let saved: string | undefined;
 let tmpDir: string;
@@ -33,7 +33,7 @@ describe("the bundled-templates override", () => {
   it("falls through to the canon when the override names a directory that is gone", () => {
     process.env.AGENCY_BUNDLED_TEMPLATES_DIR = path.join(tmpDir, "gone");
     const dir = bundledTemplatesDir();
-    expect(dir).toBe(resolveEasyBundledTemplatesDir());
+    expect(dir).toBe(resolvePlayerOneBundledTemplatesDir());
     expect(dir.endsWith(path.join("assets", "templates"))).toBe(true);
     // The fallthrough is a REAL gallery, not a differently-spelled miss.
     expect(fs.existsSync(path.join(dir, "packs"))).toBe(true);
@@ -48,6 +48,6 @@ describe("the bundled-templates override", () => {
 
   it("answers the canon with no override set", () => {
     delete process.env.AGENCY_BUNDLED_TEMPLATES_DIR;
-    expect(bundledTemplatesDir()).toBe(resolveEasyBundledTemplatesDir());
+    expect(bundledTemplatesDir()).toBe(resolvePlayerOneBundledTemplatesDir());
   });
 });

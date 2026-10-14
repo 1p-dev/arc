@@ -47,6 +47,6 @@ export function resetLifecycleServiceMocks() {
 
 export function stubEmptyGatewayEnv() {
   vi.unstubAllEnvs();
-  vi.stubEnv("EASY_GATEWAY_TOKEN", "");
-  vi.stubEnv("OPENCLAW_GATEWAY_URL", "");
+  vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", "");
+  vi.stubEnv("PLAYER_ONE_GATEWAY_LISTEN_URL", "");
 }

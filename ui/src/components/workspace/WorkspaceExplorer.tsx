@@ -753,7 +753,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       : [entry];
     dragSourcesRef.current = sources;
     e.dataTransfer.effectAllowed = "copyMove";
-    e.dataTransfer.setData("application/x-easy-workspace-entry", "1");
+    e.dataTransfer.setData("application/x-player-one-workspace-entry", "1");
     e.dataTransfer.setData("text/plain", sources.map((s) => s.name).join(", "));
   };
 

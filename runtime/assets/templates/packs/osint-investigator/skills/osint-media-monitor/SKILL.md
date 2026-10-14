@@ -2,7 +2,7 @@
 name: osint-media-monitor
 parent: osint-core
 description: News and narrative tracking — coverage timelines, source-quality scoring, telling a mention from a narrative and amplification from organic spread.
-metadata: {"easy": {"emoji": "📰", "always": false}}
+metadata: {"player-one": {"emoji": "📰", "always": false}}
 disable-model-invocation: true
 ---
 

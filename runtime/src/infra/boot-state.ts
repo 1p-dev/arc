@@ -5,7 +5,7 @@
  * the plugin's `boot/init.ts` and read by runtime modules (`platform-status`,
  * `management-rpc`, `site-admin`, the prompt `builder-hook`, the embedded
  * runner). The boot sequence is the runtime's own now (plugin-migration chunk
- * 23, `src/gateway/easy-boot.ts`), so the bridges become one typed slot. The
+ * 23, `src/gateway/player-one-boot.ts`), so the bridges become one typed slot. The
  * slot -- not module scope -- because the readers are evaluated in the plugin
  * loader's second graph too (the embedded runner rides into the orchestration
  * seams); `resolveGlobalSingleton` is exactly the graph-immunity the
@@ -28,7 +28,7 @@
 
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
-type EasyBootState = {
+type PlayerOneBootState = {
   onboardingDone: boolean;
   updateGateMainWorkspace: string | undefined;
   updateGateCurrentVersion: string | undefined;
@@ -37,8 +37,8 @@ type EasyBootState = {
   promptSuppressSections: Set<string> | undefined;
 };
 
-function state(): EasyBootState {
-  return resolveGlobalSingleton<EasyBootState>(Symbol.for("easy.boot.state"), () => ({
+function state(): PlayerOneBootState {
+  return resolveGlobalSingleton<PlayerOneBootState>(Symbol.for("player-one.boot.state"), () => ({
     onboardingDone: false,
     updateGateMainWorkspace: undefined,
     updateGateCurrentVersion: undefined,

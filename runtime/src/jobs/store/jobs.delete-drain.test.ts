@@ -10,7 +10,7 @@
  * RE-CREATE the row.
  *
  * Both halves run against real stores on temp paths, because both are SQL: the
- * announcements are rows in `session_input_queue` (easy.db) and the tombstone
+ * announcements are rows in `session_input_queue` (1p.db) and the tombstone
  * is a row in `job_tombstones` (orchestration.db). Every "nothing was written"
  * assertion here is paired with a control that proves the same fixture was
  * writable -- a second, live job in the same run.
@@ -27,12 +27,12 @@ vi.mock("../../logger.js", async (importOriginal) => ({
 }));
 
 import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { JOB_DELETED_REFUSAL_CODE, isJobDeletedError } from "./job-deleted.js";
 import { deleteJob, getJob, jobDeletedAt, jobExists, saveJob } from "./jobs.js";
 import { dropTempStore, makeTempStoreDir, mkJob } from "./store-test-support.js";
@@ -45,19 +45,19 @@ beforeEach(() => {
   vi.clearAllMocks();
   tmpDir = makeTempStoreDir("jobs-delete-drain");
   setOrchestrationDbPathForTests(nodePath.join(tmpDir, "orchestration.db"));
-  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "1p.db"));
 });
 
 afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   dropTempStore(tmpDir);
 });
 
 function queue() {
-  return createSessionInputQueueStore(getEasyDb());
+  return createSessionInputQueueStore(getPlayerOneDb());
 }
 
 /** A job lifecycle announcement, exactly as `completion-turn.ts` builds it. */
@@ -87,14 +87,14 @@ function enqueueAnnouncement(params: {
 
 function queuedIdempotencyKeys(): string[] {
   return (
-    getEasyDb().prepare("SELECT idempotency_key FROM session_input_queue ORDER BY rowid").all() as Array<{
+    getPlayerOneDb().prepare("SELECT idempotency_key FROM session_input_queue ORDER BY rowid").all() as Array<{
       idempotency_key: string;
     }>
   ).map((row) => row.idempotency_key);
 }
 
 function receiptOutcome(idempotencyKey: string): string | undefined {
-  const row = getEasyDb()
+  const row = getPlayerOneDb()
     .prepare("SELECT outcome FROM session_input_receipts WHERE idempotency_key = ?")
     .get(idempotencyKey) as { outcome?: string } | undefined;
   return row?.outcome;

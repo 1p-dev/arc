@@ -95,7 +95,7 @@ describe("seedSessionTranscriptSeqAsync", () => {
         if (index % 11 === 0) {
           line = `${JSON.stringify({ ...base, type: "label", targetId: parentId ?? id, label: "marker" })}\n`;
         } else if (index % 17 === 0) {
-          line = `${JSON.stringify({ ...base, type: "custom", customType: "openclaw.bookkeeping", data: {} })}\n`;
+          line = `${JSON.stringify({ ...base, type: "custom", customType: "player-one.bookkeeping", data: {} })}\n`;
         } else {
           seqEntries += 1;
           line = `${JSON.stringify({

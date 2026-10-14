@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { resolveEasyConfigHome } from "../canon/paths.js";
+import { resolvePlayerOneConfigHome } from "../canon/paths.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
@@ -322,9 +322,9 @@ const defaultStatfs: StatfsFn = async (targetPath) => {
  * both can be large, so both are measured. Null when $HOME cannot be resolved
  * at all, which is a fail-open "unknown", never an error.
  */
-function resolveEasyHome(env: NodeJS.ProcessEnv = process.env, homedir: () => string = os.homedir): string | null {
+function resolvePlayerOneHome(env: NodeJS.ProcessEnv = process.env, homedir: () => string = os.homedir): string | null {
   try {
-    return resolveEasyConfigHome(env, homedir);
+    return resolvePlayerOneConfigHome(env, homedir);
   } catch {
     return null;
   }
@@ -339,11 +339,11 @@ function resolveEasyHome(env: NodeJS.ProcessEnv = process.env, homedir: () => st
  * infra must not depend on the agents layer.
  */
 function resolveWorkspaceRoots(env: NodeJS.ProcessEnv = process.env, homedir: () => string = os.homedir): string[] {
-  const base = resolveEasyHome(env, homedir);
+  const base = resolvePlayerOneHome(env, homedir);
   if (base === null) {
     return [];
   }
-  const profile = env.EASY_PROFILE?.trim();
+  const profile = env.PLAYER_ONE_PROFILE?.trim();
   const workspace =
     profile && profile.toLowerCase() !== "default"
       ? path.join(base, `workspace-${profile}`)
@@ -448,7 +448,7 @@ export function worstDiskFraction(mounts: readonly DiskMountSample[]): number | 
  * presented that way.
  *
  * COVERAGE IS DERIVED, NEVER HAND-LISTED. Every child of the state dir and of
- * the openclaw home is a target, discovered per walk, so a directory added in
+ * the Player One home is a target, discovered per walk, so a directory added in
  * a later release is attributed the day it appears. The previous hand-kept
  * leaf list had drifted: `runtime-principals` (3.9 GB of sandbox homes),
  * `tools` (3.1 GB of dotnet/npm/uv caches) and `browser` were never named at
@@ -532,7 +532,7 @@ interface WalkUnit {
 /**
  * Split a container category into per-child units. `workspaces/`, `tools/` and
  * `agents/` hold separately-interesting things, so their children are named:
- * an operator asking "what is filling my disk" wants "the agency-agent
+ * an operator asking "what is filling my disk" wants "the player-one
  * workspace", not "workspaces". A per-agent workspace path (`workspace-<id>`)
  * is itself one child; the singular default workspace is "default".
  */
@@ -618,12 +618,12 @@ function attributionLabelFor(name: string, isDirectory: boolean): string {
 }
 
 /**
- * The implicit openclaw home is skipped under vitest so a unit test never
+ * The implicit Player One home is skipped under vitest so a unit test never
  * walks the developer's real tree; an explicit home is the deliberate seam.
  * Same hermeticity contract as the self-help pass below.
  */
 function defaultAttributionHome(): string | null {
-  return process.env.VITEST ? null : resolveEasyHome();
+  return process.env.VITEST ? null : resolvePlayerOneHome();
 }
 
 /**
@@ -634,11 +634,11 @@ function defaultAttributionHome(): string | null {
  */
 export async function resolveDefaultAttributionTargets(
   stateDir: string = resolveStateDir(),
-  easyHome: string | null = defaultAttributionHome(),
+  playerOneHome: string | null = defaultAttributionHome(),
 ): Promise<DiskAttributionTarget[]> {
   const byLabel = new Map<string, string[]>();
   const seen = new Set<string>();
-  const roots = easyHome === null ? [stateDir] : [stateDir, easyHome];
+  const roots = playerOneHome === null ? [stateDir] : [stateDir, playerOneHome];
   for (const root of roots) {
     let children: fs.Dirent[];
     try {
@@ -969,7 +969,7 @@ export function applyPrincipalHomesUsage(
 
 export async function measureDiskAttribution(opts?: {
   stateDir?: string;
-  easyHome?: string | null;
+  playerOneHome?: string | null;
   targets?: DiskAttributionTarget[];
   entryBudget?: number;
   timeBudgetMs?: number;
@@ -984,7 +984,7 @@ export async function measureDiskAttribution(opts?: {
     opts?.targets ??
     (await resolveDefaultAttributionTargets(
       stateDir,
-      opts?.easyHome === undefined ? defaultAttributionHome() : opts.easyHome,
+      opts?.playerOneHome === undefined ? defaultAttributionHome() : opts.playerOneHome,
     ));
   const budget: WalkBudget = {
     entries: opts?.entryBudget ?? DEFAULT_ATTRIBUTION_ENTRY_BUDGET,

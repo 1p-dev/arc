@@ -16,7 +16,7 @@
  * verbatim under rule 10's two controls (coverage: every non-blank line lands
  * in exactly one module; identity: each body re-derived from the original's
  * line ranges and compared). What stayed is the 31 that reach
- * `EasyPluginApi` -- `registerFlowRuntimeGateway`, the handler map it
+ * `PlayerOnePluginApi` -- `registerFlowRuntimeGateway`, the handler map it
  * installs, `injectMessageIntoSession`, `callAgent` -- which wait on the boot
  * wiring's retirement.
  *

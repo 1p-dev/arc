@@ -12,7 +12,7 @@ let setError: Error | null;
 
 /**
  * The tool moved to the runtime in chunk 11 and imports the loopback client
- * DIRECTLY, so a mock of `easy/plugin-sdk/easy-gateway` would be INERT here --
+ * DIRECTLY, so a mock of `player-one/plugin-sdk/player-one-gateway` would be INERT here --
  * the suite would pass while every call opened a real connection. The mock
  * follows the import.
  *

@@ -2,7 +2,7 @@
 name: support-insurance
 parent: patient-support-core
 description: "Coverage FAQ craft: read the group-code prefix, separate active-coverage from benefits-payable, and surface denial reasons without adjudicating or predicting appeals."
-metadata: {"easy": {"emoji": "🛡️", "always": false}}
+metadata: {"player-one": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -30,7 +30,7 @@ vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) 
   SPEAK_BACK_TOOL: "audio_say",
 }));
 
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
+vi.mock("player-one/plugin-sdk/config-runtime", async (importOriginal) => {
   const actual = (await importOriginal()) as { SessionStore: Record<string, unknown> };
   return {
     ...actual,
@@ -39,7 +39,7 @@ vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
 });
 
 import { __clearAllowlistCache } from "../../runtime/src/agents/tools/policy/allowlist.js";
-import { listGroups, resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
+import { listGroups, resolveTools, type ToolGroup } from "player-one/plugin-sdk/tool-policy";
 import { getDefaultConfig, type AgentRoleHint } from "../../runtime/src/agents/prompt-config/config.js";
 import { getTool, listTools, recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { resolveToolVisibility } from "../../runtime/src/agents/tools/policy/turn-visibility.js";
@@ -83,16 +83,16 @@ describe("advertised tool list is byte-identical per agent kind for a fixed cata
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "tool-registry-advertised-"));
-    configPath = path.join(directory, "openclaw.json");
-    previousConfigPath = process.env.EASY_CONFIG_PATH;
-    process.env.EASY_CONFIG_PATH = configPath;
+    configPath = path.join(directory, "1p.json");
+    previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
     __clearAllowlistCache();
   });
 
   afterEach(() => {
     __clearAllowlistCache();
-    if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-    else process.env.EASY_CONFIG_PATH = previousConfigPath;
+    if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+    else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
     fs.rmSync(directory, { recursive: true, force: true });
   });
 

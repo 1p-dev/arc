@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../../src/config/config.js";
 import type { DiscordActionConfig } from "../../../../src/config/types.discord.js";
 import { handleDiscordMessageAction } from "./handle-action.js";
 import { discordGuildActionRuntime, handleDiscordGuildAction } from "./runtime.guild.js";
@@ -219,7 +219,7 @@ describe("handleDiscordMessagingAction", () => {
           token: "token",
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     await handleDiscordMessagingAction("readMessages", { channelId: "C1" }, enableAllActions, {}, cfg);
     expect(readMessagesDiscord).toHaveBeenCalledWith("C1", expect.any(Object), { cfg });
   });
@@ -249,7 +249,7 @@ describe("handleDiscordMessagingAction", () => {
           token: "token",
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     await handleDiscordMessagingAction(
       "fetchMessage",
       { guildId: "G1", channelId: "C1", messageId: "M1" },
@@ -360,7 +360,7 @@ describe("handleDiscordMessagingAction", () => {
           ],
         },
       },
-      cfg: { channels: { discord: { token: "Bot token-main" } } } as EasyConfig,
+      cfg: { channels: { discord: { token: "Bot token-main" } } } as PlayerOneConfig,
       accountId: null,
     });
 
@@ -736,7 +736,7 @@ describe("handleDiscordAction per-account gating", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await handleDiscordAction(
       { action: "timeout", guildId: "G1", userId: "U1", durationMinutes: 5, accountId: "ops" },
@@ -756,7 +756,7 @@ describe("handleDiscordAction per-account gating", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await expect(
       handleDiscordAction(
@@ -777,7 +777,7 @@ describe("handleDiscordAction per-account gating", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await handleDiscordAction({ action: "kick", guildId: "G1", userId: "U1", accountId: "ops" }, cfg);
     expect(kickMemberDiscord).toHaveBeenCalled();
@@ -793,7 +793,7 @@ describe("handleDiscordAction per-account gating", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await expect(
       handleDiscordAction({ action: "channelCreate", guildId: "G1", name: "alerts", accountId: "ops" }, cfg),
@@ -813,7 +813,7 @@ describe("handleDiscordAction per-account gating", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await handleDiscordAction({ action: "channelCreate", guildId: "G1", name: "alerts", accountId: "ops" }, cfg);
 

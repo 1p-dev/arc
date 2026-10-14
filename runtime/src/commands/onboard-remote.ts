@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SecretInput } from "../config/types.secrets.js";
 import { isSecureWebSocketUrl } from "../gateway/net.js";
 import { discoverGatewayBeacons, type GatewayBonjourBeacon } from "../infra/bonjour-discovery.js";
@@ -31,22 +31,22 @@ function validateGatewayWebSocketUrl(value: string): string | undefined {
   }
   if (
     !isSecureWebSocketUrl(trimmed, {
-      allowPrivateWs: process.env.EASY_ALLOW_INSECURE_PRIVATE_WS === "1",
+      allowPrivateWs: process.env.PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS === "1",
     })
   ) {
     return (
       "Use wss:// for remote hosts, or ws://127.0.0.1/localhost via SSH tunnel. " +
-      "Break-glass: EASY_ALLOW_INSECURE_PRIVATE_WS=1 for trusted private networks."
+      "Break-glass: PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS=1 for trusted private networks."
     );
   }
   return undefined;
 }
 
 export async function promptRemoteGatewayConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   prompter: WizardPrompter,
   options?: { secretInputMode?: SecretInputMode },
-): Promise<EasyConfig> {
+): Promise<PlayerOneConfig> {
   let selectedBeacon: GatewayBonjourBeacon | null = null;
   let suggestedUrl = cfg.gateway?.remote?.url ?? DEFAULT_GATEWAY_URL;
 
@@ -157,7 +157,7 @@ export async function promptRemoteGatewayConfig(
       copy: {
         modeMessage: "How do you want to provide this gateway token?",
         plaintextLabel: "Enter token now",
-        plaintextHint: "Stores the token directly in Easy config",
+        plaintextHint: "Stores the token directly in Player One config",
       },
     });
     if (selectedMode === "ref") {
@@ -165,10 +165,10 @@ export async function promptRemoteGatewayConfig(
         provider: "gateway-remote-token",
         config: cfg,
         prompter,
-        preferredEnvVar: "EASY_GATEWAY_TOKEN",
+        preferredEnvVar: "PLAYER_ONE_GATEWAY_TOKEN",
         copy: {
           sourceMessage: "Where is this gateway token stored?",
-          envVarPlaceholder: "EASY_GATEWAY_TOKEN",
+          envVarPlaceholder: "PLAYER_ONE_GATEWAY_TOKEN",
         },
       });
       token = resolved.ref;
@@ -189,7 +189,7 @@ export async function promptRemoteGatewayConfig(
       copy: {
         modeMessage: "How do you want to provide this gateway password?",
         plaintextLabel: "Enter password now",
-        plaintextHint: "Stores the password directly in Easy config",
+        plaintextHint: "Stores the password directly in Player One config",
       },
     });
     if (selectedMode === "ref") {
@@ -197,10 +197,10 @@ export async function promptRemoteGatewayConfig(
         provider: "gateway-remote-password",
         config: cfg,
         prompter,
-        preferredEnvVar: "EASY_GATEWAY_PASSWORD",
+        preferredEnvVar: "PLAYER_ONE_GATEWAY_PASSWORD",
         copy: {
           sourceMessage: "Where is this gateway password stored?",
-          envVarPlaceholder: "EASY_GATEWAY_PASSWORD",
+          envVarPlaceholder: "PLAYER_ONE_GATEWAY_PASSWORD",
         },
       });
       password = resolved.ref;

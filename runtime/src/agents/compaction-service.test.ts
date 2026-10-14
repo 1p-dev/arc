@@ -73,13 +73,13 @@ function readStatusRows(file: string): StatusRow[] {
     if (!line.trim()) {
       continue;
     }
-    let parsed: { message?: { openclawSystem?: { type?: string; data?: Record<string, unknown> } } };
+    let parsed: { message?: { playerOneSystem?: { type?: string; data?: Record<string, unknown> } } };
     try {
       parsed = JSON.parse(line);
     } catch {
       continue;
     }
-    const meta = parsed.message?.openclawSystem;
+    const meta = parsed.message?.playerOneSystem;
     if (meta?.type !== "compaction" || meta.data?.event !== "status") {
       continue;
     }

@@ -2,7 +2,7 @@
 name: memory-router
 description: Router for memory recall, saving, project/global Memory connections, creating/filling a Memory Space, the Memories UI, and Fold. Load when a request is about remembering, recalling, or managing Memory Spaces; it names the detail skill for each lane.
 metadata:
-  easy:
+  player-one:
     emoji: "🧠"
     always: false
 disable-model-invocation: true
@@ -15,7 +15,7 @@ Multiple **memory systems** exist on this instance: each agent has its own, plus
 
 ## Recall — find what's already known
 - **`search-router`:** tune or diagnose `context_search` when the normal search path needs filters, source control or result interpretation.
-- **`easy-memory-search`** — the model: the search → work → save loop, how recall works, and which memories you search.
+- **`player-one-memory-search`** — the model: the search → work → save loop, how recall works, and which memories you search.
 
 ## Save — record a learning
 - **Ordinary save:** call the already-loaded `save_memory` tool directly and follow its result. The force-loaded `nano-saving-memory` section carries the destination rule; no memory search or skill load is required first.

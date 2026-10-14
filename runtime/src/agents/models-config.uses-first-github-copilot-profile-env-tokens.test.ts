@@ -1,15 +1,15 @@
 // The auth single-store auto-detects ON from the dev box's real
-// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
 // reads and writes the canonical HOME store: seeded profiles never resolve and
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { resolveEasyCodingAgentDir } from "./agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import {
   installModelsConfigTestHooks,
   mockCopilotTokenExchangeSuccess,
@@ -17,7 +17,7 @@ import {
   withUnsetCopilotTokenEnv,
   withModelsTempHome as withTempHome,
 } from "./models-config.e2e-harness.js";
-import { ensureEasyModelsJson } from "./models-config.js";
+import { ensurePlayerOneModelsJson } from "./models-config.js";
 
 installModelsConfigTestHooks({ restoreFetch: true });
 
@@ -50,7 +50,7 @@ describe("models-config", () => {
           },
         });
 
-        await ensureEasyModelsJson({ models: { providers: {} } }, agentDir);
+        await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);
         expectBearerAuthHeader(fetchMock, "alpha-token");
       });
     });
@@ -59,7 +59,7 @@ describe("models-config", () => {
   it("does not override explicit github-copilot provider config", async () => {
     await withTempHome(async () => {
       await withCopilotGithubToken("gh-token", async () => {
-        await ensureEasyModelsJson({
+        await ensurePlayerOneModelsJson({
           models: {
             providers: {
               "github-copilot": {
@@ -71,7 +71,7 @@ describe("models-config", () => {
           },
         });
 
-        const agentDir = resolveEasyCodingAgentDir();
+        const agentDir = resolvePlayerOneCodingAgentDir();
         const raw = await fs.readFile(path.join(agentDir, "models.json"), "utf8");
         const parsed = JSON.parse(raw) as {
           providers: Record<string, { baseUrl?: string }>;
@@ -97,7 +97,7 @@ describe("models-config", () => {
             },
           });
 
-          await ensureEasyModelsJson({ models: { providers: {} } }, agentDir);
+          await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);
           expectBearerAuthHeader(fetchMock, "token-from-ref-env");
         } finally {
           delete process.env.COPILOT_REF_TOKEN;

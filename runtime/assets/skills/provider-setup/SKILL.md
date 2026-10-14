@@ -2,7 +2,7 @@
 name: provider-setup
 description: Set up a Flowdown trigger provider interactively from the operator chat — configure the connection, capture a sample event, register, and activate after explicit operator approval. Use when a flow needs to start from email, schedules, webhooks, APIs, files, queues, feeds, calendars, or any other external source.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F50C"
     always: false
 disable-model-invocation: true
@@ -39,7 +39,7 @@ Wrong:
 Right:
 > To set up Zendesk, do these two things in your Zendesk admin:
 > 1. Open **Admin Center → Apps & Integrations → Webhooks → Create
->    Webhook** and paste this URL: `https://easy.local/webhook/zendesk-abc123`.
+>    Webhook** and paste this URL: `https://player-one.local/webhook/zendesk-abc123`.
 > 2. Set the trigger to "Ticket Created" and save.
 >
 > Then create one test ticket so I can see what comes through.

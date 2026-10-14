@@ -19,10 +19,10 @@
  *   - `authorizeA2aRequest` (`a2a/service.ts`). There is no peer, no signature
  *     and no grant to a named instance here, and a module graph that could
  *     reach it is one a later edit can wire up by accident.
- *   - `readEasyWireEnvelope` (`a2a/wire/envelope.ts`). THE ENVELOPE IS REFUSED,
+ *   - `readPlayerOneWireEnvelope` (`a2a/wire/envelope.ts`). THE ENVELOPE IS REFUSED,
  *     NOT MERELY UNREQUIRED, which is the design's one structural correction.
  *     An anonymous caller controls the whole request body, so
- *     `metadata["easy.a2a"]` carrying `author: {kind:"human", displayName:
+ *     `metadata["player-one.a2a"]` carrying `author: {kind:"human", displayName:
  *     "Stripe Support"}` would otherwise become a named person rendered on the
  *     left of the operator's chat and marked to the model as a person on a
  *     connected instance. The same door hands the caller the causal chain, and
@@ -65,7 +65,7 @@ import {
 import { a2aOpenTokenHandle } from "../open/token.js";
 import { A2A_OPEN_ROUTE_PREFIX } from "../open/types.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
-import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
+import { A2A_PLAYER_ONE_METADATA_KEY } from "../wire/metadata-key.js";
 import { resolveA2aClientAddress } from "./client-address.js";
 import { readA2aRequestBody } from "./request-body.js";
 import { resolveA2aRequestUrl } from "./request-url.js";
@@ -123,7 +123,7 @@ export function parseA2aOpenPath(rawUrl: string | undefined): string | null {
 /**
  * The cross-origin headers, because the caller is a browser.
  *
- * The specification is silent on CORS end to end, so this is Easy's decision.
+ * The specification is silent on CORS end to end, so this is Player One's decision.
  * CREDENTIALS ARE NEVER ALLOWED, which is what keeps a permissive origin from
  * being a cross-site request forgery surface: with no credentials there is no
  * ambient authority for another origin's page to spend. `Vary: Origin` is set
@@ -240,7 +240,7 @@ function sendJson(
 }
 
 /**
- * Take `easy.a2a` out of a parsed JSON-RPC body, wherever it sits.
+ * Take `player-one.a2a` out of a parsed JSON-RPC body, wherever it sits.
  *
  * THE STRIP IS STRUCTURAL AND NOT A SEARCH. It deletes the one key from the
  * message's metadata bag, which is the only place the wire reader ever looks,
@@ -261,7 +261,7 @@ function sendJson(
  * Exported for its own test: the case that matters sends a COMPLETE, WELL-FORMED
  * envelope with a human author and a chain at hop 1 and asserts it is gone.
  */
-export function stripEasyEnvelopeFromOpenBody(body: unknown): unknown {
+export function stripPlayerOneEnvelopeFromOpenBody(body: unknown): unknown {
   if (!body || typeof body !== "object") {
     return body;
   }
@@ -274,7 +274,7 @@ export function stripEasyEnvelopeFromOpenBody(body: unknown): unknown {
   if (message && typeof message === "object") {
     const metadata = (message as Record<string, unknown>).metadata;
     if (metadata && typeof metadata === "object") {
-      delete (metadata as Record<string, unknown>)[A2A_EASY_METADATA_KEY];
+      delete (metadata as Record<string, unknown>)[A2A_PLAYER_ONE_METADATA_KEY];
     }
   }
   // The request's OWN metadata bag, which `params.metadata` is on several
@@ -282,7 +282,7 @@ export function stripEasyEnvelopeFromOpenBody(body: unknown): unknown {
   // today: "not read today" is how the first one got in.
   const requestMetadata = (params as Record<string, unknown>).metadata;
   if (requestMetadata && typeof requestMetadata === "object") {
-    delete (requestMetadata as Record<string, unknown>)[A2A_EASY_METADATA_KEY];
+    delete (requestMetadata as Record<string, unknown>)[A2A_PLAYER_ONE_METADATA_KEY];
   }
   return body;
 }
@@ -346,7 +346,7 @@ export type A2aOpenRouteDeps = Omit<A2aOpenHandlerDeps, "sdk" | "card"> & {
  * words rather than half-admitting.
  *
  * The gateway sets it once, where it registers the route
- * (`gateway/easy-http/routes.ts`), with the two native halves the exchange
+ * (`gateway/player-one-http/routes.ts`), with the two native halves the exchange
  * needs: opening a visitor's chat and stopping a turn in it. It is not a flag a
  * request can move and not a config value: `open/route.test.ts` pins, by
  * reading the tree, that the gateway's registration is the ONE caller.
@@ -421,7 +421,7 @@ async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: s
   // STRIPPED BEFORE THE CONFIGURED CHECK, so both branches run it. What the SDK
   // is handed below is this OBJECT, which this module produced, and never the
   // bytes the caller sent.
-  const body = stripEasyEnvelopeFromOpenBody(parsed);
+  const body = stripPlayerOneEnvelopeFromOpenBody(parsed);
   if (!exchangeDeps) {
     refuseOpen(res, 501, A2A_OPEN_ROUTE_REFUSALS.notImplemented, "not_built");
     return;

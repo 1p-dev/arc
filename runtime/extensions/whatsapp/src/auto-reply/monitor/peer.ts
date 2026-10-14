@@ -1,4 +1,4 @@
-import { jidToE164, normalizeE164 } from "easy/plugin-sdk/text-runtime";
+import { jidToE164, normalizeE164 } from "player-one/plugin-sdk/text-runtime";
 import type { WebInboundMsg } from "../types.js";
 
 export function resolvePeerId(msg: WebInboundMsg) {

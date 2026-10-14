@@ -1,9 +1,9 @@
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { getChannelPlugin } from "../../channels/plugins/index.js";
 import type { ChannelPlugin } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { applyPluginAutoEnable } from "../../config/plugin-auto-enable.js";
-import { loadEasyPlugins } from "../../plugins/loader.js";
+import { loadPlayerOnePlugins } from "../../plugins/loader.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey } from "../../plugins/runtime.js";
 import {
   isDeliverableMessageChannel,
@@ -21,7 +21,7 @@ export function normalizeDeliverableOutboundChannel(raw?: string | null): Delive
   return normalized;
 }
 
-function maybeBootstrapChannelPlugin(params: { channel: DeliverableMessageChannel; cfg?: EasyConfig }): void {
+function maybeBootstrapChannelPlugin(params: { channel: DeliverableMessageChannel; cfg?: PlayerOneConfig }): void {
   const cfg = params.cfg;
   if (!cfg) {
     return;
@@ -44,7 +44,7 @@ function maybeBootstrapChannelPlugin(params: { channel: DeliverableMessageChanne
   const defaultAgentId = resolveDefaultAgentId(autoEnabled);
   const workspaceDir = resolveAgentWorkspaceDir(autoEnabled, defaultAgentId);
   try {
-    loadEasyPlugins({
+    loadPlayerOnePlugins({
       config: autoEnabled,
       workspaceDir,
       runtimeOptions: {
@@ -71,7 +71,7 @@ function resolveDirectFromActiveRegistry(channel: DeliverableMessageChannel): Ch
   return undefined;
 }
 
-export function resolveOutboundChannelPlugin(params: { channel: string; cfg?: EasyConfig }): ChannelPlugin | undefined {
+export function resolveOutboundChannelPlugin(params: { channel: string; cfg?: PlayerOneConfig }): ChannelPlugin | undefined {
   const normalized = normalizeDeliverableOutboundChannel(params.channel);
   if (!normalized) {
     return undefined;

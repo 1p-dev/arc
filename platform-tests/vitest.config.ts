@@ -39,7 +39,7 @@ export default defineConfig({
     // `easy`, and `openclaw` for one release after the rename (R1 step 4) --
     // and maps them to ONE file, so the two spellings are one module here as
     // they are in the image. Tests that want to stub these out further (e.g.
-    // the v4 targetResolver tests) overlay this with vi.mock("easy/...").
+    // the v4 targetResolver tests) overlay this with vi.mock("player-one/...").
     //
     // ONLY THE EXCEPTIONS ARE LISTED. The last-resort catch-all at the bottom
     // maps every subpath to its runtime SOURCE, so an entry is worth writing

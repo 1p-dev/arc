@@ -62,7 +62,7 @@ const MAX_SESSION_COMPACTION_POLICIES = 512;
 // tools through the plugin-sdk seam, which outside a dist runtime is a second
 // evaluation of this module: one map per process, not per graph.
 const sessionCompactionPolicies = resolveGlobalSingleton(
-  Symbol.for("easy.sessions.compaction-policies"),
+  Symbol.for("player-one.sessions.compaction-policies"),
   () => new Map<string, StoredSessionCompactionPolicy>(),
 );
 
@@ -244,9 +244,9 @@ export interface SessionContextUsage {
     | "none";
   /** Runner-resolved boundary for the one-per-generation warning. */
   warningBoundaryTokens?: number;
-  /** Runner-resolved point at which Easy starts automatic compaction. */
+  /** Runner-resolved point at which Player One starts automatic compaction. */
   compactionTriggerTokens?: number;
-  /** Provider mechanism that owns compaction instead of the Easy trigger. */
+  /** Provider mechanism that owns compaction instead of the Player One trigger. */
   suppression?: CompactionPolicySuppression;
   /** Size of the most recent outgoing prompt (input + cacheRead + cacheWrite). */
   lastTurnPromptTokens: number;

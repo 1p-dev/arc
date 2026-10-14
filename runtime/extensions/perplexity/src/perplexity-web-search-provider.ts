@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
-import { curatedDefaultFor, curatedDispatchModelId } from "easy/plugin-sdk/curated-models";
-import { readNumberParam, readStringArrayParam, readStringParam } from "easy/plugin-sdk/provider-web-search";
+import { curatedDefaultFor, curatedDispatchModelId } from "player-one/plugin-sdk/curated-models";
+import { readNumberParam, readStringArrayParam, readStringParam } from "player-one/plugin-sdk/provider-web-search";
 import {
   buildSearchCacheKey,
   DEFAULT_SEARCH_COUNT,
@@ -28,7 +28,7 @@ import {
   withTrustedWebSearchEndpoint,
   wrapWebContent,
   writeCachedSearchPayload,
-} from "easy/plugin-sdk/provider-web-search";
+} from "player-one/plugin-sdk/provider-web-search";
 
 const DEFAULT_PERPLEXITY_BASE_URL = "https://openrouter.ai/api/v1";
 const PERPLEXITY_DIRECT_BASE_URL = "https://api.perplexity.ai";
@@ -246,7 +246,7 @@ async function runPerplexitySearchApi(params: {
           Accept: "application/json",
           Authorization: `Bearer ${params.apiKey}`,
           "HTTP-Referer": "https://openclaw.ai",
-          "X-Title": "OpenClaw Web Search",
+          "X-Title": "Player One Web Search",
         },
         body: JSON.stringify(body),
       },
@@ -294,7 +294,7 @@ async function runPerplexitySearch(params: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${params.apiKey}`,
           "HTTP-Referer": "https://openclaw.ai",
-          "X-Title": "OpenClaw Web Search",
+          "X-Title": "Player One Web Search",
         },
         body: JSON.stringify(body),
       },

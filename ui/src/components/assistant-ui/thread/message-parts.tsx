@@ -248,7 +248,7 @@ export const UserImagePart = ({
   const [error, setError] = useState(false);
   const canOpenWorkspace = Boolean(onWorkspaceOpen && workspaceId && path);
   // A picture with no workspace reference behind it -- a pasted attachment, a
-  // seeded render -- still has its own URL, so the Easy Rider side panel opens
+  // seeded render -- still has its own URL, so the Sidekick side panel opens
   // it in the panel's overlay rather than leaving it inert. Nothing changes in
   // the ordinary web app, which sets no image opener.
   const openImagePreview =

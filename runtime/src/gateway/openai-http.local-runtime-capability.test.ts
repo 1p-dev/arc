@@ -10,10 +10,10 @@ import { resolveOpenAiRequestExecutionContext } from "./openai-http.js";
 function makeRequest(): IncomingMessage {
   return {
     headers: {
-      "x-easy-agent-id": "main",
-      "x-easy-session-key": "agent:main:attacker-selected",
-      "x-easy-message-channel": "voicewake",
-      "x-easy-routing-surface": "voice",
+      "x-player-one-agent-id": "main",
+      "x-player-one-session-key": "agent:main:attacker-selected",
+      "x-player-one-message-channel": "voicewake",
+      "x-player-one-routing-surface": "voice",
     },
   } as unknown as IncomingMessage;
 }
@@ -29,7 +29,7 @@ describe("OpenAI HTTP local runtime capability identity", () => {
       projectId: "project-1",
       sessionKey: "agent:worker-1:issued-session",
       allowedHttpOperations: [LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS],
-      runtimeIdentity: "easy-agent-22001",
+      runtimeIdentity: "player-one-agent-22001",
       runtimeUid: 22_001,
     });
 

@@ -33,7 +33,7 @@ export function MemorySleepFaults() {
       title="Memory sleep needs attention"
       description={
         <>
-          Easy could not finish organising{" "}
+          Player One could not finish organising{" "}
           {faulted.length === 1 ? "this Memory Space" : "these Memory Spaces"} in the
           background. Review the affected spaces, or ask the assistant to investigate and
           repair them.

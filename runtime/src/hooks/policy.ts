@@ -1,4 +1,4 @@
-import type { EasyConfig, HookConfig } from "../config/config.js";
+import type { PlayerOneConfig, HookConfig } from "../config/config.js";
 import { resolveHookKey } from "./frontmatter.js";
 import type { HookEntry, HookSource } from "./types.js";
 
@@ -24,33 +24,33 @@ export type HookResolutionCollision = {
 };
 
 const HOOK_SOURCE_POLICIES: Record<HookSource, HookSourcePolicy> = {
-  "openclaw-bundled": {
+  "player-one-bundled": {
     precedence: 10,
     trustedLocalCode: true,
     defaultEnableMode: "default-on",
-    canOverride: ["openclaw-bundled"],
-    canBeOverriddenBy: ["openclaw-managed", "openclaw-plugin"],
+    canOverride: ["player-one-bundled"],
+    canBeOverriddenBy: ["player-one-managed", "player-one-plugin"],
   },
-  "openclaw-plugin": {
+  "player-one-plugin": {
     precedence: 20,
     trustedLocalCode: true,
     defaultEnableMode: "default-on",
-    canOverride: ["openclaw-bundled", "openclaw-plugin"],
-    canBeOverriddenBy: ["openclaw-managed"],
+    canOverride: ["player-one-bundled", "player-one-plugin"],
+    canBeOverriddenBy: ["player-one-managed"],
   },
-  "openclaw-managed": {
+  "player-one-managed": {
     precedence: 30,
     trustedLocalCode: true,
     defaultEnableMode: "default-on",
-    canOverride: ["openclaw-bundled", "openclaw-managed", "openclaw-plugin"],
-    canBeOverriddenBy: ["openclaw-managed"],
+    canOverride: ["player-one-bundled", "player-one-managed", "player-one-plugin"],
+    canBeOverriddenBy: ["player-one-managed"],
   },
-  "openclaw-workspace": {
+  "player-one-workspace": {
     precedence: 40,
     trustedLocalCode: true,
     defaultEnableMode: "explicit-opt-in",
-    canOverride: ["openclaw-workspace"],
-    canBeOverriddenBy: ["openclaw-workspace"],
+    canOverride: ["player-one-workspace"],
+    canBeOverriddenBy: ["player-one-workspace"],
   },
 };
 
@@ -58,7 +58,7 @@ export function getHookSourcePolicy(source: HookSource): HookSourcePolicy {
   return HOOK_SOURCE_POLICIES[source];
 }
 
-export function resolveHookConfig(config: EasyConfig | undefined, hookKey: string): HookConfig | undefined {
+export function resolveHookConfig(config: PlayerOneConfig | undefined, hookKey: string): HookConfig | undefined {
   const hooks = config?.hooks?.internal?.entries;
   if (!hooks || typeof hooks !== "object") {
     return undefined;
@@ -72,14 +72,14 @@ export function resolveHookConfig(config: EasyConfig | undefined, hookKey: strin
 
 export function resolveHookEnableState(params: {
   entry: HookEntry;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   hookConfig?: HookConfig;
 }): HookEnableState {
   const { entry, config } = params;
   const hookKey = resolveHookKey(entry.hook.name, entry);
   const hookConfig = params.hookConfig ?? resolveHookConfig(config, hookKey);
 
-  if (entry.hook.source === "openclaw-plugin") {
+  if (entry.hook.source === "player-one-plugin") {
     return { enabled: true };
   }
   if (hookConfig?.enabled === false) {

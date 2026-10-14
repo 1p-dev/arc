@@ -49,7 +49,7 @@ function systemMessage(text: string) {
     content: text,
     timestamp: 1_700_000_000_000,
     provenance: { kind: "internal_system" },
-    openclawSystem: { type: "resource-pressure", severity: "warn", forwardToModel: true },
+    playerOneSystem: { type: "resource-pressure", severity: "warn", forwardToModel: true },
   };
 }
 

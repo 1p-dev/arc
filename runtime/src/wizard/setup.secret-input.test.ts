@@ -1,25 +1,25 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveSetupSecretInputString } from "./setup.secret-input.js";
 
-function makeConfig(): EasyConfig {
+function makeConfig(): PlayerOneConfig {
   return {
     secrets: {
       providers: {
         default: { source: "env" },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 describe("resolveSetupSecretInputString", () => {
   it("resolves env-template SecretInput strings", async () => {
     const resolved = await resolveSetupSecretInputString({
       config: makeConfig(),
-      value: "${EASY_GATEWAY_PASSWORD}",
+      value: "${PLAYER_ONE_GATEWAY_PASSWORD}",
       path: "gateway.auth.password",
       env: {
-        EASY_GATEWAY_PASSWORD: "gateway-secret", // pragma: allowlist secret
+        PLAYER_ONE_GATEWAY_PASSWORD: "gateway-secret", // pragma: allowlist secret
       },
     });
 
@@ -40,10 +40,10 @@ describe("resolveSetupSecretInputString", () => {
     await expect(
       resolveSetupSecretInputString({
         config: makeConfig(),
-        value: "${EASY_GATEWAY_PASSWORD}",
+        value: "${PLAYER_ONE_GATEWAY_PASSWORD}",
         path: "gateway.auth.password",
         env: {},
       }),
-    ).rejects.toThrow('gateway.auth.password: failed to resolve SecretRef "env:default:EASY_GATEWAY_PASSWORD"');
+    ).rejects.toThrow('gateway.auth.password: failed to resolve SecretRef "env:default:PLAYER_ONE_GATEWAY_PASSWORD"');
   });
 });

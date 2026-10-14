@@ -1,4 +1,4 @@
-import type { OutputRuntimeEnv } from "easy/plugin-sdk/runtime";
+import type { OutputRuntimeEnv } from "player-one/plugin-sdk/runtime";
 import { vi } from "vitest";
 
 export function createRuntimeEnv<TRuntime = OutputRuntimeEnv>(options?: { throwOnExit?: boolean }): OutputRuntimeEnv {

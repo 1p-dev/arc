@@ -113,7 +113,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         slug: {
           type: "string",
           description:
-            "Kebab-case identifier, lowercase, 1-63 chars. Example: 'easy-support-kb', 'mai-personal'. Becomes the folder name and the registry primary key.",
+            "Kebab-case identifier, lowercase, 1-63 chars. Example: 'player-one-support-kb', 'mai-personal'. Becomes the folder name and the registry primary key.",
         },
         title: {
           type: "string",
@@ -144,7 +144,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         workspace_path: {
           type: "string",
           description:
-            'Optional. Absolute path to the Easy workspace this memory system should live in. Omit to use the shared, pinned "Memory systems" workspace (the normal case) — only pass this to place the system in a specific workspace.',
+            'Optional. Absolute path to the Player One workspace this memory system should live in. Omit to use the shared, pinned "Memory systems" workspace (the normal case) — only pass this to place the system in a specific workspace.',
         },
         fold_project: {
           type: "string",
@@ -410,7 +410,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         // depends on transient state (does the owner agent exist yet? does
         // <agent-ws>/memory exist?), so a second create for the same slug can
         // resolve to a DIFFERENT home; honouring that would silently split
-        // the system from its Fold index (live incident: easy-support-kb was
+        // the system from its Fold index (live incident: player-one-support-kb was
         // created once before its agent existed and once after — new files
         // landed in the new home while Fold kept indexing the abandoned one).
         // Contract completeness controls only whether missing scaffold files
@@ -834,7 +834,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         // `created` must be honest: a re-call on an existing system writes no
         // files and DROPS the supplied README (seed-once
         // by design) — reporting created:true there let callers believe their
-        // config took effect (live incident: easy-support-kb re-create).
+        // config took effect (live incident: player-one-support-kb re-create).
         const createdNow = !existingRow;
         const repairedExisting = !!existingRow && wrote.length > 0;
         // A create that leaves the fold project at 0 while source files exist

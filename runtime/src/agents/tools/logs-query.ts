@@ -1,5 +1,5 @@
-// logs_query -- query the same bounded Easy JSONL log source that backs
-// the System Logs page. Easy owns file discovery and rollover reads; this
+// logs_query -- query the same bounded Player One JSONL log source that backs
+// the System Logs page. Player One owns file discovery and rollover reads; this
 // tool only parses records, applies diagnostic filters, and bounds its output.
 
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -361,7 +361,7 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
     name: "logs_query",
     label: "Query System Logs",
     description:
-      "Query current or historical ranges from the same bounded Easy runtime and plugin log source shown on the System Logs page. Filter by level or subsystem/component, and narrow tagged plugin records by job, run, task, or event. The scan is bounded: when scan.rangeStartReached is false the read stopped short of since, note says where (scan.reachedBackTo), and setting until there pages further back.",
+      "Query current or historical ranges from the same bounded Player One runtime and plugin log source shown on the System Logs page. Filter by level or subsystem/component, and narrow tagged plugin records by job, run, task, or event. The scan is bounded: when scan.rangeStartReached is false the read stopped short of since, note says where (scan.reachedBackTo), and setting until there pages further back.",
     parameters: LogsQueryInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const nowMs = resolveNow(dependencies.now);
@@ -418,10 +418,10 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
           selectLine,
         });
       } catch {
-        return toolErrorResult("logs_unavailable", "The Easy log source could not be read.");
+        return toolErrorResult("logs_unavailable", "The Player One log source could not be read.");
       }
       if (!source.available) {
-        return toolErrorResult("logs_unavailable", "No Easy log file is currently available.");
+        return toolErrorResult("logs_unavailable", "No Player One log file is currently available.");
       }
 
       let totalMatched = 0;

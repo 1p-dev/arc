@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   loadConfig,
   resetPluginsCliTestState,
@@ -30,7 +30,7 @@ describe("plugins cli update", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const nextConfig = {
       hooks: {
         internal: {
@@ -43,7 +43,7 @@ describe("plugins cli update", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     loadConfig.mockReturnValue(cfg);
     updateNpmInstalledPlugins.mockResolvedValue({
@@ -80,7 +80,7 @@ describe("plugins cli update", () => {
       plugins: {
         installs: {},
       },
-    } as EasyConfig);
+    } as PlayerOneConfig);
 
     await expect(runPluginsCommand(["plugins", "update"])).rejects.toThrow("__exit__:1");
 
@@ -93,7 +93,7 @@ describe("plugins cli update", () => {
       plugins: {
         installs: {},
       },
-    } as EasyConfig);
+    } as PlayerOneConfig);
 
     await runPluginsCommand(["plugins", "update", "--all"]);
 
@@ -106,15 +106,15 @@ describe("plugins cli update", () => {
     const config = {
       plugins: {
         installs: {
-          "openclaw-codex-app-server": {
+          "player-one-codex-app-server": {
             source: "npm",
-            spec: "openclaw-codex-app-server",
-            installPath: "/tmp/openclaw-codex-app-server",
-            resolvedName: "openclaw-codex-app-server",
+            spec: "player-one-codex-app-server",
+            installPath: "/tmp/player-one-codex-app-server",
+            resolvedName: "player-one-codex-app-server",
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     loadConfig.mockReturnValue(config);
     updateNpmInstalledPlugins.mockResolvedValue({
       config,
@@ -122,14 +122,14 @@ describe("plugins cli update", () => {
       outcomes: [],
     });
 
-    await runPluginsCommand(["plugins", "update", "openclaw-codex-app-server@beta"]);
+    await runPluginsCommand(["plugins", "update", "player-one-codex-app-server@beta"]);
 
     expect(updateNpmInstalledPlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         config,
-        pluginIds: ["openclaw-codex-app-server"],
+        pluginIds: ["player-one-codex-app-server"],
         specOverrides: {
-          "openclaw-codex-app-server": "openclaw-codex-app-server@beta",
+          "player-one-codex-app-server": "player-one-codex-app-server@beta",
         },
       }),
     );
@@ -141,13 +141,13 @@ describe("plugins cli update", () => {
         installs: {
           "voice-call": {
             source: "npm",
-            spec: "@openclaw/voice-call",
+            spec: "@player-one/voice-call",
             installPath: "/tmp/voice-call",
-            resolvedName: "@openclaw/voice-call",
+            resolvedName: "@player-one/voice-call",
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     loadConfig.mockReturnValue(config);
     updateNpmInstalledPlugins.mockResolvedValue({
       config,
@@ -155,14 +155,14 @@ describe("plugins cli update", () => {
       outcomes: [],
     });
 
-    await runPluginsCommand(["plugins", "update", "@openclaw/voice-call@beta"]);
+    await runPluginsCommand(["plugins", "update", "@player-one/voice-call@beta"]);
 
     expect(updateNpmInstalledPlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         config,
         pluginIds: ["voice-call"],
         specOverrides: {
-          "voice-call": "@openclaw/voice-call@beta",
+          "voice-call": "@player-one/voice-call@beta",
         },
       }),
     );
@@ -172,15 +172,15 @@ describe("plugins cli update", () => {
     const config = {
       plugins: {
         installs: {
-          "openclaw-codex-app-server": {
+          "player-one-codex-app-server": {
             source: "npm",
-            spec: "openclaw-codex-app-server",
-            installPath: "/tmp/openclaw-codex-app-server",
-            resolvedName: "openclaw-codex-app-server",
+            spec: "player-one-codex-app-server",
+            installPath: "/tmp/player-one-codex-app-server",
+            resolvedName: "player-one-codex-app-server",
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     loadConfig.mockReturnValue(config);
     updateNpmInstalledPlugins.mockResolvedValue({
       config,
@@ -188,14 +188,14 @@ describe("plugins cli update", () => {
       outcomes: [],
     });
 
-    await runPluginsCommand(["plugins", "update", "openclaw-codex-app-server@0.2.0-beta.4"]);
+    await runPluginsCommand(["plugins", "update", "player-one-codex-app-server@0.2.0-beta.4"]);
 
     expect(updateNpmInstalledPlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         config,
-        pluginIds: ["openclaw-codex-app-server"],
+        pluginIds: ["player-one-codex-app-server"],
         specOverrides: {
-          "openclaw-codex-app-server": "openclaw-codex-app-server@0.2.0-beta.4",
+          "player-one-codex-app-server": "player-one-codex-app-server@0.2.0-beta.4",
         },
       }),
     );
@@ -205,15 +205,15 @@ describe("plugins cli update", () => {
     const config = {
       plugins: {
         installs: {
-          "openclaw-codex-app-server": {
+          "player-one-codex-app-server": {
             source: "npm",
-            spec: "openclaw-codex-app-server@beta",
-            installPath: "/tmp/openclaw-codex-app-server",
-            resolvedName: "openclaw-codex-app-server",
+            spec: "player-one-codex-app-server@beta",
+            installPath: "/tmp/player-one-codex-app-server",
+            resolvedName: "player-one-codex-app-server",
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     loadConfig.mockReturnValue(config);
     updateNpmInstalledPlugins.mockResolvedValue({
       config,
@@ -221,12 +221,12 @@ describe("plugins cli update", () => {
       outcomes: [],
     });
 
-    await runPluginsCommand(["plugins", "update", "openclaw-codex-app-server"]);
+    await runPluginsCommand(["plugins", "update", "player-one-codex-app-server"]);
 
     expect(updateNpmInstalledPlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         config,
-        pluginIds: ["openclaw-codex-app-server"],
+        pluginIds: ["player-one-codex-app-server"],
       }),
     );
     expect(updateNpmInstalledPlugins).not.toHaveBeenCalledWith(
@@ -242,21 +242,21 @@ describe("plugins cli update", () => {
         installs: {
           alpha: {
             source: "npm",
-            spec: "@openclaw/alpha@1.0.0",
+            spec: "@player-one/alpha@1.0.0",
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const nextConfig = {
       plugins: {
         installs: {
           alpha: {
             source: "npm",
-            spec: "@openclaw/alpha@1.1.0",
+            spec: "@player-one/alpha@1.1.0",
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     loadConfig.mockReturnValue(cfg);
     updateNpmInstalledPlugins.mockResolvedValue({
       outcomes: [{ status: "ok", message: "Updated alpha -> 1.1.0" }],

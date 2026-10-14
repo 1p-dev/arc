@@ -29,7 +29,7 @@ antiPatterns:
   - calling it done without running it
   - inventing a new pattern when the codebase already has one
 credit:
-  author: Easy — synthesise-peks
+  author: Player One — synthesise-peks
   licence: MIT
   attribution: |
     Re-synthesised from first principles into a PEK pack.

@@ -14,9 +14,9 @@ import {
   type SessionNotification,
 } from "@agentclientprotocol/sdk";
 import { isKnownCoreToolId } from "../agents/tool-catalog.js";
-import { requireEasyEnvAlias } from "../canon/env-names.js";
+import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
-import { ensureEasyCliOnPath } from "../infra/path-env.js";
+import { ensurePlayerOneCliOnPath } from "../infra/path-env.js";
 import { materializeWindowsSpawnProgram, resolveWindowsSpawnProgram } from "../plugin-sdk/windows-spawn.js";
 import { DANGEROUS_ACP_TOOLS } from "../security/dangerous-tools.js";
 
@@ -344,8 +344,8 @@ function buildServerArgs(opts: AcpClientOptions): string[] {
 // until the operator ends the compat window.
 function acpClientShellMarker(): Record<string, string> {
   return {
-    EASY_SHELL: "acp-client",
-    [requireEasyEnvAlias("EASY_SHELL").legacy]: "acp-client",
+    PLAYER_ONE_SHELL: "acp-client",
+    [requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy]: "acp-client",
   };
 }
 
@@ -362,7 +362,7 @@ export function resolveAcpClientSpawnEnv(baseEnv: NodeJS.ProcessEnv = process.en
 }
 
 /**
- * The environment for the default bridge, `easy acp`: this CLI starting itself.
+ * The environment for the default bridge, `1p acp`: this CLI starting itself.
  * It gets the CLI's own environment, so it finds the same config and reaches
  * the gateway with the same URL and credential as every other gateway client
  * this CLI runs (#781). A capability minted here would live only in this
@@ -470,7 +470,7 @@ export async function createAcpClient(opts: AcpClientOptions = {}): Promise<AcpC
   const verbose = Boolean(opts.verbose);
   const log = verbose ? (msg: string) => console.error(`[acp-client] ${msg}`) : () => {};
 
-  ensureEasyCliOnPath();
+  ensurePlayerOneCliOnPath();
   const serverArgs = buildServerArgs(opts);
 
   const entryPath = resolveSelfEntryPath();
@@ -528,7 +528,7 @@ export async function createAcpClient(opts: AcpClientOptions = {}): Promise<AcpC
       fs: { readTextFile: true, writeTextFile: true },
       terminal: true,
     },
-    clientInfo: { name: "openclaw-acp-client", version: "1.0.0" },
+    clientInfo: { name: "player-one-acp-client", version: "1.0.0" },
   });
 
   log("creating session");
@@ -552,7 +552,7 @@ export async function runAcpClientInteractive(opts: AcpClientOptions = {}): Prom
     output: process.stdout,
   });
 
-  console.log("Easy ACP client");
+  console.log("Player One ACP client");
   console.log(`Session: ${sessionId}`);
   console.log('Type a prompt, or "exit" to quit.\n');
 

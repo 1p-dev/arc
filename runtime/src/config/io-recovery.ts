@@ -1,22 +1,22 @@
-// Boot-time recovery for openclaw.json corruption.
+// Boot-time recovery for 1p.json corruption.
 //
 // When loadConfig() throws because the file fails to parse or fails strict
 // schema validation, this module walks the .bak rotation ring most-recent-first
 // and restores the first backup that parses cleanly. The corrupted original is
-// kept aside as openclaw.json.broken.<ISO-timestamp> and a JSON-line record is
-// appended to ~/.openclaw/config-recovery.log so an agent or operator can see
+// kept aside as 1p.json.broken.<ISO-timestamp> and a JSON-line record is
+// appended to ~/.1p/config-recovery.log so an agent or operator can see
 // what happened on next session start.
 //
 // Recovery is a DESTRUCTIVE write (the live config is swapped for a backup
 // that is always at least one write behind), so it only runs where a dead
 // config means a dead product: the runtime process opts in at boot via
 // enableConfigRecoveryForThisProcess(). Every other process — including
-// read-only CLI commands like `openclaw status` — reports the invalid config
+// read-only CLI commands like `1p status` — reports the invalid config
 // honestly and leaves the file alone. This matters beyond honesty: a CLI run
 // under the wrong user (e.g. root kubectl exec in a tenant pod) can fail
 // validation for purely environmental reasons (plugin ownership gate) and
 // must never "repair" a config the runtime is happily running with.
-// EASY_CONFIG_RECOVERY overrides in both directions: 0/false/no/off
+// PLAYER_ONE_CONFIG_RECOVERY overrides in both directions: 0/false/no/off
 // disables recovery even in the runtime; any other non-empty value enables it
 // in any process (explicit operator opt-in).
 
@@ -89,12 +89,12 @@ export function enableConfigRecoveryForThisProcess(): void {
 }
 
 // Recovery runs when the runtime boot opted in (see module header), unless
-// EASY_CONFIG_RECOVERY overrides: 0/false/no/off forces it off anywhere,
+// PLAYER_ONE_CONFIG_RECOVERY overrides: 0/false/no/off forces it off anywhere,
 // any other non-empty value forces it on anywhere. Rationale for the runtime
 // default: a CrashLoopBackOff on a corrupt config is worse than a backup
 // restore the operator can inspect after the fact.
 export function isConfigRecoveryEnabled(env: NodeJS.ProcessEnv): boolean {
-  const raw = env.EASY_CONFIG_RECOVERY;
+  const raw = env.PLAYER_ONE_CONFIG_RECOVERY;
   if (typeof raw === "string" && raw.trim() !== "") {
     const v = raw.trim().toLowerCase();
     return !(v === "0" || v === "false" || v === "no" || v === "off");
@@ -211,7 +211,7 @@ function removeRecoveryArtifact(pathname: string, deps: ConfigRecoveryDeps): voi
 }
 
 /**
- * Attempt to recover a corrupt openclaw.json from the .bak rotation ring.
+ * Attempt to recover a corrupt 1p.json from the .bak rotation ring.
  *
  * Returns the recovery record if a backup parsed cleanly and was restored.
  * Returns null if no backup in the ring was usable (caller should re-throw

@@ -25,18 +25,18 @@ const ConfigSchema = z.object({
     .positive()
     .default(DEFAULT_GATEWAY_REQUEST_TIMEOUT_MS),
   sessionPaceMs: z.coerce.number().int().nonnegative().default(DEFAULT_SESSION_PACE_MS),
-  easyConfigPath: z.string().min(1),
-  easyStateDir: z.string().min(1),
+  playerOneConfigPath: z.string().min(1),
+  playerOneStateDir: z.string().min(1),
   pluginDbPath: z.string().min(1),
   workspaceBasePath: z.string().min(1),
   /**
    * The runtime's CONFIG HOME, which is where the skills trees live. Distinct
-   * from `easyStateDir` and, on every container deploy, a different directory:
-   * the runtime sets `EASY_STATE_DIR=/data/state` while skills-sync writes
+   * from `playerOneStateDir` and, on every container deploy, a different directory:
+   * the runtime sets `PLAYER_ONE_STATE_DIR=/data/state` while skills-sync writes
    * under the config home. Reading skills from the state dir is #751, and this
    * service held that defect for its whole life.
    */
-  easyConfigHome: z.string().min(1),
+  playerOneConfigHome: z.string().min(1),
   /**
    * The RUNTIME user's home, which is a skill root of its own. It is not this
    * process's home: the indexer runs in its own container, so anything it
@@ -90,10 +90,10 @@ function requiredPath(env: NodeJS.ProcessEnv, name: string): string {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerConfig {
-  const easyStateDir = requiredPath(env, "SEARCH_INDEXER_OPENCLAW_STATE_DIR");
+  const playerOneStateDir = requiredPath(env, "SEARCH_INDEXER_PLAYER_ONE_STATE_DIR");
   const gatewayApiKeyFile = env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE
     ? path.resolve(env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE)
-    : path.join(easyStateDir, HISTORY_READ_CREDENTIAL_RELATIVE_PATH);
+    : path.join(playerOneStateDir, HISTORY_READ_CREDENTIAL_RELATIVE_PATH);
   return ConfigSchema.parse({
     port: env.SEARCH_INDEXER_PORT,
     apiKey: env.SEARCH_INDEXER_API_KEY,
@@ -102,11 +102,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerC
     gatewayApiKeyFile,
     gatewayRequestTimeoutMs: env.SEARCH_INDEXER_GATEWAY_REQUEST_TIMEOUT_MS,
     sessionPaceMs: env.SEARCH_INDEXER_SESSION_PACE_MS,
-    easyConfigPath: requiredPath(env, "SEARCH_INDEXER_OPENCLAW_CONFIG_PATH"),
-    easyStateDir,
+    playerOneConfigPath: requiredPath(env, "SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH"),
+    playerOneStateDir,
     pluginDbPath: requiredPath(env, "SEARCH_INDEXER_PLUGIN_DB_PATH"),
     workspaceBasePath: requiredPath(env, "SEARCH_INDEXER_WORKSPACE_BASE_PATH"),
-    easyConfigHome: requiredPath(env, "SEARCH_INDEXER_OPENCLAW_CONFIG_HOME"),
+    playerOneConfigHome: requiredPath(env, "SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME"),
     homeDir: requiredPath(env, "SEARCH_INDEXER_HOME_DIR"),
     logLevel: env.SEARCH_INDEXER_LOG_LEVEL,
     reindexIntervalMs: env.SEARCH_INDEXER_REINDEX_INTERVAL_MS,

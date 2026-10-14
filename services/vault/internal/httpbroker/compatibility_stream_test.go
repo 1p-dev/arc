@@ -94,7 +94,7 @@ func startStreamProxy(t *testing.T, policy contract.HTTPPolicy) (*CompatibilityP
 		t.Fatal(err)
 	}
 	proxy, err := StartCompatibilityProxy(CompatibilityConfig{
-		Binding: contract.UseBinding{Policy: policy}, Marker: "easy-vault:session",
+		Binding: contract.UseBinding{Policy: policy}, Marker: "player-one-vault:session",
 		Capability: []byte("0123456789abcdef"), Executor: NewExecutor(Config{}), CA: ca,
 		Authorize: func(context.Context) (*opaque.Bytes, error) { return opaque.New([]byte(streamSecret)), nil },
 	})
@@ -125,7 +125,7 @@ func randomBody(t *testing.T, size int) []byte {
 func postThrough(client *http.Client, target string, body io.Reader, contentLength int64) (*http.Response, error) {
 	request, _ := http.NewRequest(http.MethodPost, target+"/v1/upload", body)
 	request.ContentLength = contentLength
-	request.Header.Set("Authorization", "Bearer easy-vault:session")
+	request.Header.Set("Authorization", "Bearer player-one-vault:session")
 	request.Header.Set("Content-Type", "application/octet-stream")
 	return client.Do(request)
 }

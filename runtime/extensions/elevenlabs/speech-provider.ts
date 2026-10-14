@@ -1,6 +1,6 @@
-import type { SpeechProviderPlugin } from "easy/plugin-sdk/core";
-import { curatedKindModels } from "easy/plugin-sdk/curated-models";
-import { elevenLabsTTS, type SpeechVoiceOption } from "easy/plugin-sdk/speech";
+import type { SpeechProviderPlugin } from "player-one/plugin-sdk/core";
+import { curatedKindModels } from "player-one/plugin-sdk/curated-models";
+import { elevenLabsTTS, type SpeechVoiceOption } from "player-one/plugin-sdk/speech";
 
 function normalizeElevenLabsBaseUrl(baseUrl: string | undefined): string {
   const trimmed = baseUrl?.trim();

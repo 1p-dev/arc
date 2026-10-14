@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { GatewayAuthConfig, GatewayTailscaleConfig, EasyConfig } from "../config/config.js";
+import type { GatewayAuthConfig, GatewayTailscaleConfig, PlayerOneConfig } from "../config/config.js";
 import type { ConfigWriteOptions } from "../config/config.js";
 import { writeConfigFile } from "../config/config.js";
 import { hasConfiguredSecretInput } from "../config/types.secrets.js";
@@ -53,7 +53,7 @@ export function mergeGatewayTailscaleConfig(
 }
 
 function resolveGatewayAuthFromConfig(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   authOverride?: GatewayAuthConfig;
   tailscaleOverride?: GatewayTailscaleConfig;
@@ -84,7 +84,7 @@ function shouldPersistGeneratedToken(params: {
   return true;
 }
 
-function replaceUnavailableGatewayAuthRef(cfg: EasyConfig, options: { disableTailscaleFunnel: boolean }): EasyConfig {
+function replaceUnavailableGatewayAuthRef(cfg: PlayerOneConfig, options: { disableTailscaleFunnel: boolean }): PlayerOneConfig {
   return {
     ...cfg,
     gateway: {
@@ -106,7 +106,7 @@ function replaceUnavailableGatewayAuthRef(cfg: EasyConfig, options: { disableTai
 }
 
 function hasGatewayTokenCandidate(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   authOverride?: GatewayAuthConfig;
 }): boolean {
@@ -135,7 +135,7 @@ function hasGatewayPasswordOverrideCandidate(params: {
 }
 
 function shouldResolveGatewayTokenSecretRef(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   authOverride?: GatewayAuthConfig;
 }): boolean {
@@ -160,7 +160,7 @@ function shouldResolveGatewayTokenSecretRef(params: {
 }
 
 async function resolveGatewayTokenSecretRef(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   env: NodeJS.ProcessEnv,
   authOverride?: GatewayAuthConfig,
 ): Promise<string | undefined> {
@@ -176,7 +176,7 @@ async function resolveGatewayTokenSecretRef(
 }
 
 function shouldResolveGatewayPasswordSecretRef(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   authOverride?: GatewayAuthConfig;
 }): boolean {
@@ -198,7 +198,7 @@ function shouldResolveGatewayPasswordSecretRef(params: {
 }
 
 async function resolveGatewayPasswordSecretRef(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   env: NodeJS.ProcessEnv,
   authOverride?: GatewayAuthConfig,
 ): Promise<string | undefined> {
@@ -227,7 +227,7 @@ async function resolveGatewayPasswordSecretRef(
  * scheduled, never that the change was dropped.
  */
 async function persistGatewayStartupAuth(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   writeOptions?: ConfigWriteOptions;
   intent: GatewayAuthPersistIntent;
   what: string;
@@ -246,7 +246,7 @@ async function persistGatewayStartupAuth(params: {
 }
 
 export async function ensureGatewayStartupAuth(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   authOverride?: GatewayAuthConfig;
   tailscaleOverride?: GatewayTailscaleConfig;
@@ -260,7 +260,7 @@ export async function ensureGatewayStartupAuth(params: {
    */
   writeOptions?: ConfigWriteOptions;
 }): Promise<{
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   auth: ReturnType<typeof resolveGatewayAuth>;
   generatedToken?: string;
   persistedGeneratedToken: boolean;
@@ -364,7 +364,7 @@ export async function ensureGatewayStartupAuth(params: {
   }
 
   const generatedToken = crypto.randomBytes(24).toString("hex");
-  const nextCfg: EasyConfig = {
+  const nextCfg: PlayerOneConfig = {
     ...cfg,
     gateway: {
       ...cfg.gateway,
@@ -412,7 +412,7 @@ export async function ensureGatewayStartupAuth(params: {
   };
 }
 
-export function assertHooksTokenSeparateFromGatewayAuth(params: { cfg: EasyConfig; auth: ResolvedGatewayAuth }): void {
+export function assertHooksTokenSeparateFromGatewayAuth(params: { cfg: PlayerOneConfig; auth: ResolvedGatewayAuth }): void {
   if (params.cfg.hooks?.enabled !== true) {
     return;
   }

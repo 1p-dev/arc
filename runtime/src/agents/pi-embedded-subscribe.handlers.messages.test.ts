@@ -18,7 +18,7 @@ describe("mid-turn custom message drain", () => {
     const events: string[] = [];
     const message = {
       role: "custom" as const,
-      customType: "openclaw.mid_turn_message",
+      customType: "player-one.mid_turn_message",
       content: "model content",
       display: false,
       details: { displayText: "clean text" },
@@ -47,7 +47,7 @@ describe("mid-turn custom message drain", () => {
       role: "user" as const,
       content: "[system] route through teammate",
       provenance: { kind: "internal_system" as const },
-      openclawSystem: {
+      playerOneSystem: {
         type: "team-chat-guidance" as const,
         severity: "info" as const,
         forwardToModel: true,

@@ -3,7 +3,7 @@ name: config-gateway
 description: "Writing to `gateway.*` -- port, bind, auth, TLS, Control UI, HTTP endpoints, reload mode, nodes, push, tailscale, remote. This is the most dangerous section to edit: a wrong bind or auth change locks you out and the only recovery is shell on the host. Read before touching anything under `gateway`."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F6AA"
 disable-model-invocation: true
 ---
@@ -85,7 +85,7 @@ trusted-proxy   -- upstream proxy injects identity headers
 
 `gateway.controlUi` is the block that decides whether this runtime serves a dashboard over HTTP, and on what terms. On a bare-metal host it is how the Player One dashboard reaches the browser (`root` points at the installed bundle); on a k8s tenant a separate nginx container serves it and `enabled` is false. Either way, **do not enable, disable or repoint it in response to a UI symptom** (rule from `heal-troubleshooting`) -- on a gateway-served host that is how you take the dashboard down.
 
-Keys (all `.strict()`): `enabled`, `basePath` (URL prefix like `/openclaw`), `root` (the dashboard bundle: a directory holding `index.html`, or that `index.html`; no default, and an unset or unreadable root means nothing is served at `/`), `allowedOrigins[]`, `allowInsecureAuth`, `dangerouslyAllowHostHeaderOriginFallback`, `dangerouslyDisableDeviceAuth`.
+Keys (all `.strict()`): `enabled`, `basePath` (URL prefix like `/player-one`), `root` (the dashboard bundle: a directory holding `index.html`, or that `index.html`; no default, and an unset or unreadable root means nothing is served at `/`), `allowedOrigins[]`, `allowInsecureAuth`, `dangerouslyAllowHostHeaderOriginFallback`, `dangerouslyDisableDeviceAuth`.
 
 `allowedOrigins` is the WebSocket origin allowlist. For any non-loopback Control UI deployment, set it explicitly. `["*"]` is "allow any browser origin" -- avoid outside tightly controlled local testing.
 
@@ -163,7 +163,7 @@ gateway.nodes.allowCommands[] -- extra node.invoke commands beyond defaults (sec
 gateway.nodes.denyCommands[]  -- exact command-name block (does not inspect shell text)
 ```
 
-`easy security audit` flags `allowCommands` entries as risky overrides.
+`1p security audit` flags `allowCommands` entries as risky overrides.
 
 ## `gateway.push`
 

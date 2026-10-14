@@ -82,7 +82,7 @@ describe("phase hooks merger", () => {
   });
 
   it("before_prompt_build keeps every plugin's transcript entries, in hook order, and adds none of its own", async () => {
-    const first = { type: "rider-mode-changed" as const, text: "first", idempotencyKey: "a" };
+    const first = { type: "sidekick-mode-changed" as const, text: "first", idempotencyKey: "a" };
     const second = { type: "system-notice" as const, text: "second", idempotencyKey: "b" };
     addTypedHook(registry, "before_prompt_build", "high", () => ({ transcriptSystemEntries: [first] }), 10);
     addTypedHook(registry, "before_prompt_build", "quiet", () => ({ prependContext: "x" }), 5);

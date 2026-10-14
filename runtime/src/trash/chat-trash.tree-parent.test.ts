@@ -32,7 +32,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../easy-db/orchestration-store.js";
+} from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
   setTrashProofCaptureForTests,
@@ -46,8 +46,8 @@ const CHILD_KEY = "agent:general:subagent:bbbbbbbb-1111-2222-3333-444444444444";
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-trash-tree-"));
-  setChatCatalogDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-trash-tree-"));
+  setChatCatalogDbPathForTests(join(directory, "1p.db"));
   setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
   sessionStoreMocks.get.mockReset();
   sessionStoreMocks.get.mockReturnValue(undefined);

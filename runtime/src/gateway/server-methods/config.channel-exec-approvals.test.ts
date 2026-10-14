@@ -18,7 +18,7 @@ vi.mock("../../agents/agent-scope.js", () => ({
 }));
 vi.mock("../../agents/reserved-agent-policy.js", () => ({ changesReservedEngramAgent: () => false }));
 vi.mock("../../channels/plugins/index.js", () => ({ listChannelPlugins: () => [] }));
-vi.mock("../../plugins/loader.js", () => ({ loadEasyPlugins: () => ({ plugins: [] }) }));
+vi.mock("../../plugins/loader.js", () => ({ loadPlayerOnePlugins: () => ({ plugins: [] }) }));
 vi.mock("../../infra/restart.js", () => ({ scheduleGatewaySigusr1Restart: vi.fn(() => ({ scheduled: false })) }));
 
 import {
@@ -50,7 +50,7 @@ const AGENT_CAPABILITY = {
   internal: { localRuntimeCapability: { capabilityId: "cap-1", agentId: "main", allowedMethods: [] } },
 } as unknown as GatewayClient;
 /** The operator's web UI. */
-const OPERATOR_UI = { connect: { client: clientInfo("easy-control-ui", "Easy") } } as unknown as GatewayClient;
+const OPERATOR_UI = { connect: { client: clientInfo("player-one-control-ui", "Player One") } } as unknown as GatewayClient;
 /** The operator's own CLI. */
 const OPERATOR_CLI = { connect: { client: clientInfo("cli") } } as unknown as GatewayClient;
 
@@ -87,11 +87,11 @@ async function withConfig(initial: Record<string, unknown>, run: () => Promise<v
   await fs.writeFile(configPath, `${JSON.stringify(initial)}\n`, "utf-8");
   await withEnvAsync(
     {
-      EASY_AGENT_FILES: "0",
-      EASY_CONFIG_PATH: configPath,
-      EASY_DISABLE_CONFIG_CACHE: "1",
-      EASY_STATE_DIR: root,
-      EASY_TEST_FAST: "1",
+      PLAYER_ONE_AGENT_FILES: "0",
+      PLAYER_ONE_CONFIG_PATH: configPath,
+      PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
+      PLAYER_ONE_STATE_DIR: root,
+      PLAYER_ONE_TEST_FAST: "1",
     },
     async () => {
       clearRuntimeConfigSnapshot();
@@ -120,7 +120,7 @@ async function savedTelegram(): Promise<SavedTelegram | undefined> {
 
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "channel-exec-approvals-config-"));
-  configPath = path.join(root, "openclaw.json");
+  configPath = path.join(root, "1p.json");
 });
 afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });

@@ -35,8 +35,8 @@ import { forgetDeletedAgentRows } from "../../agents/registry/delete.js";
 import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { pruneAgentConfig } from "../../commands/agents.config.js";
 import { mutateConfigFile } from "../../config/mutate.js";
-import type { EasyConfig } from "../../config/types.js";
-import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import type { PlayerOneConfig } from "../../config/types.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { a2aGranteeLabel } from "../open/types.js";
@@ -104,7 +104,7 @@ export async function removeImportedAgent(input: {
   // given, so assigning its result over the fresh read is exactly the prune.
   await mutateConfigFile(
     (fresh) => {
-      Object.assign(fresh, pruneAgentConfig(fresh as EasyConfig, input.localAgentId).config);
+      Object.assign(fresh, pruneAgentConfig(fresh as PlayerOneConfig, input.localAgentId).config);
       return true;
     },
     { label: WRITER_LABEL, agentFileDeleteIds: [input.localAgentId] },

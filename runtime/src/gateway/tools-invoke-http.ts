@@ -5,7 +5,7 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
-import { createEasyTools } from "../agents/easy-tools.js";
+import { createPlayerOneTools } from "../agents/player-one-tools.js";
 import { runBeforeToolCallHook } from "../agents/pi-tools.before-tool-call.js";
 import { resolveToolLoopDetectionConfig } from "../agents/pi-tools.js";
 import {
@@ -53,8 +53,8 @@ const DEFAULT_BODY_BYTES = 2 * 1024 * 1024;
 /**
  * Why a name this route does not have is missing.
  *
- * This route builds `createEasyTools` and nothing else. The coding tools are
- * built one layer up, by `createEasyCodingTools` in the agent run, around that
+ * This route builds `createPlayerOneTools` and nothing else. The coding tools are
+ * built one layer up, by `createPlayerOneCodingTools` in the agent run, around that
  * run's workspace root, sandbox, approval channel and abort signal -- none of
  * which a single HTTP request has. So they are absent here by construction,
  * not by policy, and "Tool not available: exec" said neither.
@@ -443,7 +443,7 @@ export async function handleToolsInvokeHttpRequest(
   // assembly so it holds independent of list filtering: even a prompt-injected
   // jailed agent that NAMES a tool it was never shown is denied. The reachability
   // predicate is the single source of truth shared with the plugin's tool-verify
-  // (easy/plugin-sdk/sandbox); it reads the persisted jail allowlist directly
+  // (player-one/plugin-sdk/sandbox); it reads the persisted jail allowlist directly
   // and denies by default (never the permissive DEFAULT_TOOL_ALLOW). Returns true
   // for non-sandboxed agents, so this only fires for jailed callers. See
   // planning/agent-forge-v2/sandboxed-agent-track.md.
@@ -473,7 +473,7 @@ export async function handleToolsInvokeHttpRequest(
 
   // Build tool list (core + plugin tools). Bind the CALLING agent's workspace:
   // resolveEffectiveToolPolicy already resolved `agentId` from sessionKey, but
-  // without an explicit workspaceDir createEasyTools falls through to
+  // without an explicit workspaceDir createPlayerOneTools falls through to
   // resolveWorkspaceRoot(undefined) === process.cwd() (the runtime's cwd), so
   // every workspace-scoped tool (save_memory agent-scope, workspace-local
   // skill/notes resolution, workspace_write_file, ...) would operate on the
@@ -491,7 +491,7 @@ export async function handleToolsInvokeHttpRequest(
   // false "no provider has a key" result) on this HTTP path.
   const agentDir = resolveAgentDir(cfg, agentId ?? resolveDefaultAgentId(cfg));
 
-  const allTools = createEasyTools({
+  const allTools = createPlayerOneTools({
     workspaceDir,
     agentDir,
     agentSessionKey: sessionKey,

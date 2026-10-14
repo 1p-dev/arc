@@ -1,6 +1,6 @@
 import { getChannelPlugin } from "../../channels/plugins/index.js";
 import type { ChannelDirectoryEntry, ChannelDirectoryEntryKind, ChannelId } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { defaultRuntime, type RuntimeEnv } from "../../runtime.js";
 import { buildDirectoryCacheKey, DirectoryCache } from "./directory-cache.js";
 import { ambiguousTargetError, unknownTargetError } from "./target-errors.js";
@@ -26,7 +26,7 @@ export type ResolveMessagingTargetResult =
   | { ok: false; error: Error; candidates?: ChannelDirectoryEntry[] };
 
 export async function resolveChannelTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChannelId;
   input: string;
   accountId?: string | null;
@@ -37,7 +37,7 @@ export async function resolveChannelTarget(params: {
 }
 
 export async function maybeResolveIdLikeTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChannelId;
   input: string;
   accountId?: string | null;
@@ -52,7 +52,7 @@ export async function maybeResolveIdLikeTarget(params: {
 
 async function maybeResolvePluginTarget(
   params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     channel: ChannelId;
     input: string;
     accountId?: string | null;
@@ -238,7 +238,7 @@ function resolveMatch(params: { channel: ChannelId; entries: ChannelDirectoryEnt
 }
 
 async function listDirectoryEntries(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChannelId;
   accountId?: string | null;
   kind: ChannelDirectoryEntryKind;
@@ -274,7 +274,7 @@ async function listDirectoryEntries(params: {
 }
 
 async function getDirectoryEntries(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChannelId;
   accountId?: string | null;
   kind: ChannelDirectoryEntryKind;
@@ -361,7 +361,7 @@ function pickAmbiguousMatch(
 }
 
 export async function resolveMessagingTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChannelId;
   input: string;
   accountId?: string | null;
@@ -489,7 +489,7 @@ export async function resolveMessagingTarget(params: {
 }
 
 export async function lookupDirectoryDisplay(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChannelId;
   targetId: string;
   accountId?: string | null;

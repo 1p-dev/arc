@@ -13,7 +13,7 @@ import {
   isRequestBodyLimitError,
   logTypingFailure,
   readRequestBodyWithLimit,
-  type EasyConfig,
+  type PlayerOneConfig,
   type ReplyPayload,
   type RuntimeEnv,
 } from "../runtime-api.js";
@@ -39,7 +39,7 @@ import { parseSlashCommandPayload, resolveCommandText, type MattermostSlashComma
 
 type SlashHttpHandlerParams = {
   account: ResolvedMattermostAccount;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime: RuntimeEnv;
   /** Expected token from registered commands (for validation). */
   commandTokens: Set<string>;
@@ -81,7 +81,7 @@ type SlashInvocationAuth = {
 
 async function authorizeSlashInvocation(params: {
   account: ResolvedMattermostAccount;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   client: ReturnType<typeof createMattermostClient>;
   commandText: string;
   channelId: string;
@@ -312,7 +312,7 @@ export function createSlashCommandHttpHandler(params: SlashHttpHandlerParams) {
 
 async function handleSlashCommandAsync(params: {
   account: ResolvedMattermostAccount;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime: RuntimeEnv;
   client: ReturnType<typeof createMattermostClient>;
   commandText: string;

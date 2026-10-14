@@ -4,14 +4,14 @@ description: "Invent a nice UI for what you found when no a2ui recipe is close: 
 tier: deferred
 tags: [cards, card, a2ui, recipe, ui_show, ui_update, ui_invalid, components, widget, form, choice, picker, vault, status, interactive]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F5C2"
 disable-model-invocation: true
 ---
 
 # Cards from components
 
-Start from an a2ui recipe when one is close: `ui_show` with only `recipe` returns a finished card, and needs no skill; `ui_show` with `recipe` and `data` shaped like its sample shows it as it is. When none is close, compose: invent a nice UI for the person to see what you found, designing the card from components to fit the data you have, with sections, pictures (several per item when you have them), the facts that matter, links to go on with and a verdict. Every field you know belongs on it; a plain list of names is the wrong answer when you know more. Cards are A2UI v0.9.1 drawn from Easy's own catalogue: write exactly the shapes below.
+Start from an a2ui recipe when one is close: `ui_show` with only `recipe` returns a finished card, and needs no skill; `ui_show` with `recipe` and `data` shaped like its sample shows it as it is. When none is close, compose: invent a nice UI for the person to see what you found, designing the card from components to fit the data you have, with sections, pictures (several per item when you have them), the facts that matter, links to go on with and a verdict. Every field you know belongs on it; a plain list of names is the wrong answer when you know more. Cards are A2UI v0.9.1 drawn from Player One's own catalogue: write exactly the shapes below.
 
 ## The tools
 
@@ -21,7 +21,7 @@ Start from an a2ui recipe when one is close: `ui_show` with only `recipe` return
 - `status: "shown"`: carry on.
 - `status: "recipe"`: nothing is shown yet. Call `ui_show` with `recipe` and your data shaped like its data to show it as it is, or adapt it and call `ui_show` with your own title, summary, components, data and finalActions.
 - `{ error: "ui_invalid", errors: [{ path, message, hint? }], hint }`: at most 8 errors, each at a JSON pointer into what you sent. Fix them and call again in the same turn.
-- `ui_unsupported_channel`: this channel cannot show the card; ask in words, and for a form or a secret ask the person to answer in Easy.
+- `ui_unsupported_channel`: this channel cannot show the card; ask in words, and for a form or a secret ask the person to answer in Player One.
 
 **Adapt a recipe, never abandon it.** First choice: use it as it is, `ui_show` with `recipe` and `data` shaped like its sample, any number of items, a value you do not have left out; it is the quickest call and it draws as designed. A recipe is the shape for its kind of thing; when the layout must change, keep that shape and change what does not fit. Its actions are yours to change: for a "show me" ask drop the pick action (no finalActions) and keep the rows; for a pick keep it. What it lacks you add inside its rows or cards: a `Link` to the item's site, an `Image`, a `Rating`, a fact in the `FactList`. Never trade a fitting layout (route-rows' route and times, a hotel's picture and facts) for a plainer card because the plainer one already had a field; add the field.
 
@@ -99,7 +99,7 @@ Tones: neutral, brand, success, warning, danger, info.
 
 Icons, lucide names only: arrow-left, arrow-right, arrow-up, arrow-down, chevron-left, chevron-right, chevron-down, external-link, check, x, plus, minus, search, refresh-cw, copy, download, share-2, send, trash-2, pencil, settings, filter, info, circle-alert, triangle-alert, circle-check, clock, bell, star, heart, sparkles, thumbs-up, thumbs-down, flag, calendar, map-pin, mail, phone, user, users, home, globe, file-text, image, tag, shopping-cart, plane, bed, utensils.
 
-## Easy's rules
+## Player One's rules
 
 These are what cards fail on.
 
@@ -108,8 +108,8 @@ These are what cards fail on.
 - **Icon-only buttons** need `accessibility: { "label": "Share this idea" }`, saying what the press does.
 - **Ids**: a letter, then letters, digits, `_` or `-`, at most 64 characters.
 - **Action names**: a lowercase letter, then letters, digits, `_` or `-`, at most 40 characters. `ui_response`, `dismiss`, `reopen` and names starting `__` are reserved.
-- **Reserved icons**: the lock, key, shield, credit-card, wallet and banknote families are Easy's security marks; a card never draws them.
-- **Links**: a `Link`, with an `https:` or `mailto:` or `tel:` href, or a page in Easy as a root-relative path (`/chat/...`, `/jobs/...`) that opens in the same tab; copy such routes from the `web-ui-pages` skill, never guess them. A display card about one thing with a page also sets that page as its `Card`'s `href`, so the whole card opens it.
+- **Reserved icons**: the lock, key, shield, credit-card, wallet and banknote families are Player One's security marks; a card never draws them.
+- **Links**: a `Link`, with an `https:` or `mailto:` or `tel:` href, or a page in Player One as a root-relative path (`/chat/...`, `/jobs/...`) that opens in the same tab; copy such routes from the `web-ui-pages` skill, never guess them. A display card about one thing with a page also sets that page as its `Card`'s `href`, so the whole card opens it.
 - **Pictures and sounds**: `https:` only, never SVG. A picture from the web is the handle your tools returned (web_fetch's `preview`, web_search's `thumbnail` or `logo`), bound as given; do not scrape pages for one. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
 - **Unknown values** stay off the card. A price, rating or date you could not check gets no row, fact or field, never a word in its place ("Not verified", "Check dates", "N/A"); your reply says so once ("live prices could not be checked").
 - **Limits**: 120 components, 12 levels deep, 400 rendered nodes, 100 list items, 8 vault fields, 20 action names, 32768 bytes of data, 4000 characters of text, 80 per label, 400 per field label.

@@ -1,9 +1,9 @@
-import { reduceInteractiveReply } from "easy/plugin-sdk/interactive-runtime";
+import { reduceInteractiveReply } from "player-one/plugin-sdk/interactive-runtime";
 import {
   normalizeInteractiveReply,
   type InteractiveReply,
   type InteractiveReplyButton,
-} from "easy/plugin-sdk/interactive-runtime";
+} from "player-one/plugin-sdk/interactive-runtime";
 
 export type TelegramButtonStyle = "danger" | "success" | "primary";
 

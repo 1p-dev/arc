@@ -14,7 +14,7 @@
  *
  * - the Space's root is a directory holding its contracts;
  * - its registered folder (`workspace_path`) exists and contains the root;
- * - that folder does not contain Easy's own state, config home or the
+ * - that folder does not contain Player One's own state, config home or the
  *   workspace base, so a registration can never open those up;
  * - an agent's Space still has its owner: a deleted agent's folder stays
  *   unregistered, because its delete is the operator's decision to keep or
@@ -29,9 +29,9 @@ import * as path from "node:path";
 import {
   isWithin,
   relativeWithin,
-  resolveEasyConfigHome,
-  resolveEasyStateDir,
-  resolveEasyWorkspaceBase,
+  resolvePlayerOneConfigHome,
+  resolvePlayerOneStateDir,
+  resolvePlayerOneWorkspaceBase,
 } from "../canon/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { notifyOperatorOfMemorySpace } from "../memory-spaces/operator-notice.js";
@@ -82,11 +82,11 @@ export function planMemorySpaceContainerRepair(row: ContainerRow): MemorySpaceCo
       remediation: `Register the folder that contains ${row.system_root} as a workspace, then re-enable Sleep for it.`,
     };
   }
-  const protectedRoots = [resolveEasyStateDir(), resolveEasyConfigHome(), resolveEasyWorkspaceBase()];
+  const protectedRoots = [resolvePlayerOneStateDir(), resolvePlayerOneConfigHome(), resolvePlayerOneWorkspaceBase()];
   if (protectedRoots.some((root) => isWithin(container, root))) {
     return {
       repairable: false,
-      reason: `${notInside}, and its folder ${container} also holds Easy's own state, so Easy will not register it by itself.`,
+      reason: `${notInside}, and its folder ${container} also holds Player One's own state, so Player One will not register it by itself.`,
       remediation: `Move the Memory Space into a registered workspace, or register a narrower folder that contains ${row.system_root}, then re-enable Sleep for it.`,
     };
   }
@@ -102,7 +102,7 @@ export function planMemorySpaceContainerRepair(row: ContainerRow): MemorySpaceCo
     repairable: true,
     localPath: container,
     name,
-    description: `Registered by Easy because Memory Space ${spaceLabel(row)} lives here and the folder had no workspace registration.`,
+    description: `Registered by Player One because Memory Space ${spaceLabel(row)} lives here and the folder had no workspace registration.`,
   };
 }
 
@@ -131,7 +131,7 @@ export async function repairMemorySpaceContainer(
   );
   void notifyOperatorOfMemorySpace({
     message:
-      `Easy registered the folder ${plan.localPath} as the workspace "${workspace.name}". ` +
+      `Player One registered the folder ${plan.localPath} as the workspace "${workspace.name}". ` +
       `Memory Space ${spaceLabel(row)} lives there, and without a registration it could not consolidate. ` +
       "Nothing else changed, and it carries on sleeping.",
     urgency: "fyi",

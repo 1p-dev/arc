@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import type { CliDeps } from "../../cli/deps.js";
 import { createOutboundSendDeps } from "../../cli/outbound-send-deps.js";
-import { loadConfig, type EasyConfig } from "../../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { resolveMainSessionKeyFromConfig } from "../../config/sessions.js";
 import { runCronIsolatedAgentTurn } from "../../cron/isolated-agent.js";
 import { resolveDeliveryTarget } from "../../cron/isolated-agent/delivery-target.js";
@@ -35,7 +35,7 @@ export type HookNotifyResult = { ok: true } | { ok: false; error: string; status
 // inbound HTTP request open indefinitely (gap G8 hardening).
 const NOTIFY_DELIVERY_TIMEOUT_MS = 15_000;
 
-export function resolveHookClientIpConfig(cfg: EasyConfig): HookClientIpConfig {
+export function resolveHookClientIpConfig(cfg: PlayerOneConfig): HookClientIpConfig {
   return {
     trustedProxies: cfg.gateway?.trustedProxies,
     allowRealIpFallback: cfg.gateway?.allowRealIpFallback === true,

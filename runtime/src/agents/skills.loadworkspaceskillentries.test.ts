@@ -9,7 +9,7 @@ import { writePluginWithSkill } from "./test-helpers/skill-plugin-fixtures.js";
 const tempDirs: string[] = [];
 
 async function createTempWorkspaceDir() {
-  const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-"));
+  const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-"));
   tempDirs.push(workspaceDir);
   return workspaceDir;
 }
@@ -22,7 +22,7 @@ async function setupWorkspaceWithProsePlugin() {
   const workspaceDir = await createTempWorkspaceDir();
   const managedDir = path.join(workspaceDir, ".managed");
   const bundledDir = path.join(workspaceDir, ".bundled");
-  const pluginRoot = path.join(workspaceDir, ".openclaw", "extensions", "open-prose");
+  const pluginRoot = path.join(workspaceDir, ".1p", "extensions", "open-prose");
 
   await writePluginWithSkill({
     pluginRoot,
@@ -38,7 +38,7 @@ async function setupWorkspaceWithDiffsPlugin() {
   const workspaceDir = await createTempWorkspaceDir();
   const managedDir = path.join(workspaceDir, ".managed");
   const bundledDir = path.join(workspaceDir, ".bundled");
-  const pluginRoot = path.join(workspaceDir, ".openclaw", "extensions", "diffs");
+  const pluginRoot = path.join(workspaceDir, ".1p", "extensions", "diffs");
 
   await writePluginWithSkill({
     pluginRoot,

@@ -4,9 +4,9 @@ import {
   buildPluginBindingResolvedText,
   parsePluginBindingApprovalCustomId,
   resolvePluginConversationBindingApproval,
-} from "easy/plugin-sdk/conversation-runtime";
-import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
-import { dispatchPluginInteractiveHandler } from "easy/plugin-sdk/plugin-runtime";
+} from "player-one/plugin-sdk/conversation-runtime";
+import { enqueueSystemEvent } from "player-one/plugin-sdk/infra-runtime";
+import { dispatchPluginInteractiveHandler } from "player-one/plugin-sdk/plugin-runtime";
 import { isSlackReplyActionId } from "../../blocks-render.js";
 import { authorizeSlackSystemEventSender } from "../auth.js";
 import type { SlackMonitorContext } from "../context.js";

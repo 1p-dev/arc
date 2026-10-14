@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveGatewayProbeAuth as resolveStatusGatewayProbeAuth } from "../commands/status.gateway-probe.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveGatewayAuth } from "./auth.js";
 import { resolveGatewayCredentialsFromConfig } from "./credentials.js";
 import { resolveGatewayProbeAuth } from "./probe-auth.js";
@@ -14,17 +14,17 @@ type ExpectedCredentialSet = {
 
 type TestCase = {
   name: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   expected: ExpectedCredentialSet;
 };
 
 const gatewayEnv = {
-  EASY_GATEWAY_TOKEN: "env-token", // pragma: allowlist secret
-  EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+  PLAYER_ONE_GATEWAY_TOKEN: "env-token", // pragma: allowlist secret
+  PLAYER_ONE_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
 } as NodeJS.ProcessEnv;
 
-function makeRemoteGatewayConfig(remote: { token?: string; password?: string }): EasyConfig {
+function makeRemoteGatewayConfig(remote: { token?: string; password?: string }): PlayerOneConfig {
   return {
     gateway: {
       mode: "remote",
@@ -34,11 +34,11 @@ function makeRemoteGatewayConfig(remote: { token?: string; password?: string }):
         password: "local-password", // pragma: allowlist secret
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 function withGatewayAuthEnv<T>(env: NodeJS.ProcessEnv, fn: () => T): T {
-  const keys = ["EASY_GATEWAY_TOKEN", "EASY_GATEWAY_PASSWORD", "EASY_SERVICE_KIND"] as const;
+  const keys = ["PLAYER_ONE_GATEWAY_TOKEN", "PLAYER_ONE_GATEWAY_PASSWORD", "PLAYER_ONE_SERVICE_KIND"] as const;
   const previous = new Map<string, string | undefined>();
   for (const key of keys) {
     previous.set(key, process.env[key]);
@@ -75,10 +75,10 @@ describe("gateway credential precedence coverage", () => {
             password: "config-password", // pragma: allowlist secret
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       env: {
-        EASY_GATEWAY_TOKEN: "env-token", // pragma: allowlist secret
-        EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+        PLAYER_ONE_GATEWAY_TOKEN: "env-token", // pragma: allowlist secret
+        PLAYER_ONE_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
       } as NodeJS.ProcessEnv,
       expected: {
         call: { token: "env-token", password: "env-password" }, // pragma: allowlist secret
@@ -124,11 +124,11 @@ describe("gateway credential precedence coverage", () => {
             password: "config-password", // pragma: allowlist secret
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       env: {
-        EASY_GATEWAY_TOKEN: "env-token",
-        EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
-        EASY_SERVICE_KIND: "gateway",
+        PLAYER_ONE_GATEWAY_TOKEN: "env-token",
+        PLAYER_ONE_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+        PLAYER_ONE_SERVICE_KIND: "gateway",
       } as NodeJS.ProcessEnv,
       expected: {
         call: { token: "config-token", password: "env-password" }, // pragma: allowlist secret

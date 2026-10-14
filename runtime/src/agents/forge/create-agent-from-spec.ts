@@ -1,5 +1,5 @@
 import * as fs from "fs/promises";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { createAgentCreateTool } from "../registry/create.js";
@@ -154,9 +154,9 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
   // id. The first free one wins; if taken, append -2 / -3 until unique.
   let existingIds = new Set<string>();
   try {
-    const cfgPath = resolveEasyConfigPath();
+    const cfgPath = resolvePlayerOneConfigPath();
     // Compose the per-agent registration files into agents.list before reading
-    // ids: in the default files-only storage mode the on-disk openclaw.json
+    // ids: in the default files-only storage mode the on-disk 1p.json
     // carries NO agents.list, so a raw read saw an empty registry and every
     // duplicate-named forge targeted the same slug instead of -2/-3 -- the
     // collision then only surfaced as agent_create's "already exists" refusal.
@@ -249,7 +249,7 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
 
   // 1) Create the agent via the standard tool path. Merge the pack's
   //    force-loaded and hinted skills into the agent-entry allow-list so the
-  //    pack's real skill set reaches openclaw.json (without this, agent_create
+  //    pack's real skill set reaches 1p.json (without this, agent_create
   //    falls back to its job-worker defaults). agent_create refuses a name that
   //    resolves nowhere; the pack's own skills are installed only after the
   //    agent exists, so they are named to it as pending.
@@ -264,7 +264,7 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
   const mergedSkills = [...new Set([...draftForceLoaded, ...draftHinted])];
   const createParams: Record<string, unknown> = {
     agentId: id,
-    // `name` is the friendly label; fall back to the title so Easy's
+    // `name` is the friendly label; fall back to the title so Player One's
     // required-name constraint is met when no friendly name was picked.
     name: name || title,
     title,

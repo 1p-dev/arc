@@ -7,7 +7,7 @@ import { CHAT_TOOLS } from "./chat.js";
 /**
  * Lane 2's tools against a fake `McpToolContext`: each is one call onto its
  * RPC, with the arguments the RPC takes and nothing that could name somebody
- * (planning/easy-mcp/README.md, decisions 2 and 3). Who is speaking is the
+ * (planning/player-one-mcp/README.md, decisions 2 and 3). Who is speaking is the
  * RPC's to decide from the caller, and the RPCs are pinned where they live.
  */
 

@@ -130,7 +130,7 @@ export async function uploadToSharePoint(params: {
   // replace it).
   const folder = resolveMSTeamsUploadFolder(params.conversationId);
   const name = encodeURIComponent(sanitizeMSTeamsUploadFilename(params.filename));
-  const uploadPath = `/OpenClawShared/${folder}/${name}`;
+  const uploadPath = `/PlayerOneShared/${folder}/${name}`;
   return await uploadDriveItem({
     ...params,
     url: `${GRAPH_ROOT}/sites/${params.siteId}/drive/root:${uploadPath}:/content?@microsoft.graph.conflictBehavior=rename`,

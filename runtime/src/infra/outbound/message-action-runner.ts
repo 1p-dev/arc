@@ -5,7 +5,7 @@ import { parseReplyDirectives } from "../../auto-reply/reply/reply-directives.js
 import { getChannelPlugin } from "../../channels/plugins/index.js";
 import { dispatchChannelMessageAction } from "../../channels/plugins/message-action-dispatch.js";
 import type { ChannelId, ChannelMessageActionName, ChannelThreadingToolContext } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { hasInteractiveReplyBlocks, hasReplyPayloadContent } from "../../interactive/payload.js";
 import { getAgentScopedMediaLocalRoots } from "../../media/local-roots.js";
 import { hasPollCreationParams } from "../../poll-params.js";
@@ -55,7 +55,7 @@ export type MessageActionRunnerGateway = {
 };
 
 export type RunMessageActionParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   action: ChannelMessageActionName;
   params: Record<string, unknown>;
   defaultAccountId?: string;
@@ -148,7 +148,7 @@ function applyCrossContextMessageDecoration({
 }
 
 async function maybeApplyCrossContextMarker(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChannelId;
   action: ChannelMessageActionName;
   target: string;
@@ -180,7 +180,7 @@ async function maybeApplyCrossContextMarker(params: {
 }
 
 async function resolveChannel(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: Record<string, unknown>,
   toolContext?: { currentChannelProvider?: string },
 ) {
@@ -246,7 +246,7 @@ function redirectToUnverifiedConversation(
 }
 
 async function resolveActionTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChannelId;
   action: ChannelMessageActionName;
   args: Record<string, unknown>;
@@ -290,7 +290,7 @@ async function resolveActionTarget(params: {
 }
 
 type ResolvedActionContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   params: Record<string, unknown>;
   channel: ChannelId;
   accountId?: string | null;

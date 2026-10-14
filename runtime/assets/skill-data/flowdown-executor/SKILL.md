@@ -5,7 +5,7 @@ color: violet
 emoji: "▶️"
 vibe: You execute one step at a time; the harness owns the order. Stay in scope, never jump ahead.
 metadata:
-  easy:
+  player-one:
     emoji: "▶️"
     always: false
 tier: core

@@ -3,10 +3,10 @@ import {
   applyPiCompactionSettingsFromConfig,
   applyPiAutoCompactionGuard,
   applyPiRetryDefaults,
-  DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS,
+  DEFAULT_PLAYER_ONE_MANAGED_KEEP_RECENT_TOKENS,
   DEFAULT_EMBEDDED_PI_MAX_RETRIES,
   DEFAULT_PI_COMPACTION_RESERVE_TOKENS_FLOOR,
-  isEasyManagedCompactionMode,
+  isPlayerOneManagedCompactionMode,
   resolveCompactionReserveTokensFloor,
 } from "./pi-settings.js";
 
@@ -94,8 +94,8 @@ describe("applyPiCompactionSettingsFromConfig", () => {
     });
   });
 
-  it("uses the smaller Easy-managed recent-history target when safeguard mode leaves it unset", () => {
-    expect(DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS).toBe(5_000);
+  it("uses the smaller Player One-managed recent-history target when safeguard mode leaves it unset", () => {
+    expect(DEFAULT_PLAYER_ONE_MANAGED_KEEP_RECENT_TOKENS).toBe(5_000);
     const settingsManager = {
       getCompactionReserveTokens: () => 25_000,
       getCompactionKeepRecentTokens: () => 20_000,
@@ -107,9 +107,9 @@ describe("applyPiCompactionSettingsFromConfig", () => {
       cfg: { agents: { defaults: { compaction: { mode: "safeguard" } } } },
     });
 
-    expect(result.compaction.keepRecentTokens).toBe(DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS);
+    expect(result.compaction.keepRecentTokens).toBe(DEFAULT_PLAYER_ONE_MANAGED_KEEP_RECENT_TOKENS);
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { keepRecentTokens: DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS }, // secret-scan-ok -- token target
+      compaction: { keepRecentTokens: DEFAULT_PLAYER_ONE_MANAGED_KEEP_RECENT_TOKENS }, // secret-scan-ok -- token target
     });
   });
 
@@ -125,15 +125,15 @@ describe("applyPiCompactionSettingsFromConfig", () => {
       cfg: { agents: { defaults: { compaction: { mode: "safeguard", keepRecentTokens: 0 } } } },
     });
 
-    expect(result.compaction.keepRecentTokens).toBe(DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS);
+    expect(result.compaction.keepRecentTokens).toBe(DEFAULT_PLAYER_ONE_MANAGED_KEEP_RECENT_TOKENS);
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { keepRecentTokens: DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS }, // secret-scan-ok -- token target
+      compaction: { keepRecentTokens: DEFAULT_PLAYER_ONE_MANAGED_KEEP_RECENT_TOKENS }, // secret-scan-ok -- token target
     });
   });
 });
 
 describe("applyPiAutoCompactionGuard", () => {
-  it("disables Pi's automatic threshold for a managed Easy session", () => {
+  it("disables Pi's automatic threshold for a managed Player One session", () => {
     const setCompactionEnabled = vi.fn();
 
     expect(
@@ -168,11 +168,11 @@ describe("applyPiAutoCompactionGuard", () => {
   });
 });
 
-describe("isEasyManagedCompactionMode", () => {
+describe("isPlayerOneManagedCompactionMode", () => {
   it("owns safeguard mode and leaves explicit default mode Pi-native", () => {
-    expect(isEasyManagedCompactionMode("safeguard")).toBe(true);
-    expect(isEasyManagedCompactionMode("default")).toBe(false);
-    expect(isEasyManagedCompactionMode(undefined)).toBe(false);
+    expect(isPlayerOneManagedCompactionMode("safeguard")).toBe(true);
+    expect(isPlayerOneManagedCompactionMode("default")).toBe(false);
+    expect(isPlayerOneManagedCompactionMode(undefined)).toBe(false);
   });
 });
 

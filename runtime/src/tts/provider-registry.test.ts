@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
 import type { SpeechProviderPlugin } from "../plugins/types.js";
 
-const loadEasyPluginsMock = vi.fn();
+const loadPlayerOnePluginsMock = vi.fn();
 
 vi.mock("../plugins/loader.js", () => ({
-  loadEasyPlugins: (...args: Parameters<typeof loadEasyPluginsMock>) => loadEasyPluginsMock(...args),
+  loadPlayerOnePlugins: (...args: Parameters<typeof loadPlayerOnePluginsMock>) => loadPlayerOnePluginsMock(...args),
 }));
 
 let getSpeechProvider: typeof import("./provider-registry.js").getSpeechProvider;
@@ -33,8 +33,8 @@ describe("speech provider registry", () => {
   beforeEach(async () => {
     vi.resetModules();
     resetPluginRuntimeStateForTest();
-    loadEasyPluginsMock.mockReset();
-    loadEasyPluginsMock.mockReturnValue(createEmptyPluginRegistry());
+    loadPlayerOnePluginsMock.mockReset();
+    loadPlayerOnePluginsMock.mockReturnValue(createEmptyPluginRegistry());
     ({ getSpeechProvider, listSpeechProviders, normalizeSpeechProviderId } = await import("./provider-registry.js"));
   });
 
@@ -57,11 +57,11 @@ describe("speech provider registry", () => {
     const providers = listSpeechProviders();
 
     expect(providers.map((provider) => provider.id)).toEqual(["openai", "elevenlabs", "microsoft"]);
-    expect(loadEasyPluginsMock).not.toHaveBeenCalled();
+    expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
   });
 
   it("loads speech providers from plugins when config is provided", () => {
-    loadEasyPluginsMock.mockReturnValue({
+    loadPlayerOnePluginsMock.mockReturnValue({
       ...createEmptyPluginRegistry(),
       speechProviders: [
         {
@@ -72,11 +72,11 @@ describe("speech provider registry", () => {
       ],
     });
 
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
 
     expect(listSpeechProviders(cfg).map((provider) => provider.id)).toEqual(["openai", "elevenlabs", "microsoft"]);
     expect(getSpeechProvider("edge", cfg)?.id).toBe("microsoft");
-    expect(loadEasyPluginsMock).toHaveBeenCalledWith({ config: cfg });
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledWith({ config: cfg });
   });
 
   it("returns builtin providers when neither plugins nor active registry provide speech support", () => {

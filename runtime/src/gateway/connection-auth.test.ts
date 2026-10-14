@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   resolveGatewayConnectionAuth,
   resolveGatewayConnectionAuthFromConfig,
@@ -10,14 +10,14 @@ type ResolvedAuth = { token?: string; password?: string };
 
 type ConnectionAuthCase = {
   name: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   options?: Partial<Omit<GatewayConnectionAuthOptions, "config" | "env">>;
   expected: ResolvedAuth;
 };
 
-function cfg(input: Partial<EasyConfig>): EasyConfig {
-  return input as EasyConfig;
+function cfg(input: Partial<PlayerOneConfig>): PlayerOneConfig {
+  return input as PlayerOneConfig;
 }
 
 function createRemoteModeConfig() {
@@ -57,7 +57,7 @@ function createUnresolvedLocalAuthConfig(params: { mode: "token" | "password"; i
   });
 }
 
-async function expectFailClosedOnUnresolvedLocalAuth(config: EasyConfig, path: string) {
+async function expectFailClosedOnUnresolvedLocalAuth(config: PlayerOneConfig, path: string) {
   await expect(
     resolveGatewayConnectionAuth({
       config,
@@ -73,8 +73,8 @@ async function expectFailClosedOnUnresolvedLocalAuth(config: EasyConfig, path: s
 }
 
 const DEFAULT_ENV = {
-  EASY_GATEWAY_TOKEN: "env-token",
-  EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+  PLAYER_ONE_GATEWAY_TOKEN: "env-token",
+  PLAYER_ONE_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
 } as NodeJS.ProcessEnv;
 
 describe("resolveGatewayConnectionAuth", () => {
@@ -234,7 +234,7 @@ describe("resolveGatewayConnectionAuth", () => {
     expect(syncResolved).toEqual(expected);
   });
 
-  it("resolves local SecretRef token when OPENCLAW env is absent", async () => {
+  it("resolves local SecretRef token when PLAYER_ONE env is absent", async () => {
     const config = cfg({
       gateway: {
         mode: "local",
@@ -262,7 +262,7 @@ describe("resolveGatewayConnectionAuth", () => {
     });
   });
 
-  it("resolves config-first token SecretRef even when OPENCLAW env token exists", async () => {
+  it("resolves config-first token SecretRef even when PLAYER_ONE env token exists", async () => {
     const config = cfg({
       gateway: {
         mode: "local",
@@ -277,7 +277,7 @@ describe("resolveGatewayConnectionAuth", () => {
       },
     });
     const env = {
-      EASY_GATEWAY_TOKEN: "env-token",
+      PLAYER_ONE_GATEWAY_TOKEN: "env-token",
       CONFIG_FIRST_TOKEN: "config-first-token",
     } as NodeJS.ProcessEnv;
 
@@ -292,7 +292,7 @@ describe("resolveGatewayConnectionAuth", () => {
     });
   });
 
-  it("resolves config-first password SecretRef even when OPENCLAW env password exists", async () => {
+  it("resolves config-first password SecretRef even when PLAYER_ONE env password exists", async () => {
     const config = cfg({
       gateway: {
         mode: "local",
@@ -308,7 +308,7 @@ describe("resolveGatewayConnectionAuth", () => {
       },
     });
     const env = {
-      EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+      PLAYER_ONE_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
       CONFIG_FIRST_PASSWORD: "config-first-password", // pragma: allowlist secret
     } as NodeJS.ProcessEnv;
 
@@ -338,7 +338,7 @@ describe("resolveGatewayConnectionAuth", () => {
       },
     });
     const env = {
-      EASY_GATEWAY_TOKEN: "env-token",
+      PLAYER_ONE_GATEWAY_TOKEN: "env-token",
     } as NodeJS.ProcessEnv;
 
     await expect(
@@ -373,7 +373,7 @@ describe("resolveGatewayConnectionAuth", () => {
       },
     });
     const env = {
-      EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+      PLAYER_ONE_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
     } as NodeJS.ProcessEnv;
 
     await expect(

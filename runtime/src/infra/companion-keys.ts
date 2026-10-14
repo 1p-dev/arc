@@ -3,7 +3,7 @@ import path from "node:path";
 import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
 
 /**
- * Renewal keys for a signed-in desktop companion (Easy Rider).
+ * Renewal keys for a signed-in desktop companion (Sidekick).
  *
  * A companion signs in once, through the browser, and the exchange that ends
  * that sign-in hands back two single-use bootstrap tokens: one it spends on its

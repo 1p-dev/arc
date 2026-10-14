@@ -33,7 +33,7 @@ describe("native project skill loading", () => {
     writeSkill(projectSkills, "project-command", "PROJECT COMMAND");
 
     const entries = loadWorkspaceSkillEntries(workspace, { projectSkillsDir: projectSkills });
-    expect(entries.find((entry) => entry.skill.name === "same-name")?.skill.sourceInfo.source).toBe("easy-project");
+    expect(entries.find((entry) => entry.skill.name === "same-name")?.skill.sourceInfo.source).toBe("player-one-project");
     expect(entries.find((entry) => entry.skill.name === "same-name")?.skill.filePath).toContain(
       path.join("project", "skills", "same-name"),
     );

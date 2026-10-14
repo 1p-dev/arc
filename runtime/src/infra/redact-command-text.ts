@@ -28,7 +28,7 @@
  * only when it is one of:
  *
  *  - a known token shape -- the dictionary in `logging/redact.ts` owns that
- *    list (Easy's own `ek_`/`uat_`/`fold_`, the vendor prefixes `sk-`, `re_`,
+ *    list (Player One's own `ek_`/`uat_`/`fold_`, the vendor prefixes `sk-`, `re_`,
  *    `ghp_`, `github_pat_`, `xox*`, `AKIA*`, a JWT, and the rest), so there is
  *    no second list here to drift;
  *  - a long unbroken run of token characters: 24 or more of

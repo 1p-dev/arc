@@ -1,10 +1,10 @@
-import type { ChannelAccountSnapshot, ChannelStatusIssue } from "easy/plugin-sdk/channel-contract";
+import type { ChannelAccountSnapshot, ChannelStatusIssue } from "player-one/plugin-sdk/channel-contract";
 import {
   appendMatchMetadata,
   asString,
   isRecord,
   resolveEnabledConfiguredAccountId,
-} from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/status-helpers";
 
 type DiscordIntentSummary = {
   messageContent?: "enabled" | "limited" | "disabled";

@@ -123,14 +123,14 @@ describe("task_spawn_worker — naming the worker's model and effort", () => {
 
     const result = await tool.execute("id", {
       ...SPAWN_ARGS,
-      model: "easy-dev-fake/echo-128k",
+      model: "player-one-dev-fake/echo-128k",
       effort: "high",
     });
 
     expect(body(result)).toMatchObject({ status: "ok", claimDelegated: true });
     expect(spawn).toHaveBeenCalledTimes(1);
     expect(spawn.mock.calls[0][0]).toMatchObject({
-      model: "easy-dev-fake/echo-128k",
+      model: "player-one-dev-fake/echo-128k",
       thinking: "high",
       // The chat is named after the job task, not after the task text's
       // first line (the worker-init envelope), and the description is the

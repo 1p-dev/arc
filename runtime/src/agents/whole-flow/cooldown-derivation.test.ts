@@ -31,8 +31,8 @@ const HOUR = 60 * 60 * 1000;
 function storeWith(stats: Record<string, unknown>): AuthProfileStore {
   return {
     version: AUTH_STORE_VERSION,
-    profiles: { "easy-test-harness:p": { provider: "easy-test-harness", type: "oauth" } },
-    usageStats: { "easy-test-harness:p": stats },
+    profiles: { "player-one-test-harness:p": { provider: "player-one-test-harness", type: "oauth" } },
+    usageStats: { "player-one-test-harness:p": stats },
   } as unknown as AuthProfileStore;
 }
 
@@ -55,7 +55,7 @@ describe("cooldown sweep parts 2 and 3, per the non-durability ruling", () => {
     // ladder, exactly as disk would after the earlier scenario's flow.
     const availability = resolveAccountAvailability({
       stats: { cooldownUntil: now - HOUR },
-      provider: "easy-test-harness",
+      provider: "player-one-test-harness",
       now,
     });
     expect(availability).toEqual({ state: "available" });
@@ -66,7 +66,7 @@ describe("cooldown sweep parts 2 and 3, per the non-durability ruling", () => {
     const now = Date.now();
     const availability = resolveAccountAvailability({
       stats: { cooldownUntil: now + HOUR },
-      provider: "easy-test-harness",
+      provider: "player-one-test-harness",
       now,
     });
     expect(availability.state).toBe("cooled");
@@ -82,10 +82,10 @@ describe("cooldown sweep parts 2 and 3, per the non-durability ruling", () => {
     });
     useArrangedStore(store);
 
-    await markAuthProfileFailure({ store, profileId: "easy-test-harness:p", reason: "overloaded" });
+    await markAuthProfileFailure({ store, profileId: "player-one-test-harness:p", reason: "overloaded" });
 
     const stats = (store.usageStats as Record<string, { errorCount?: number; failureCounts?: Record<string, number> }>)[
-      "easy-test-harness:p"
+      "player-one-test-harness:p"
     ];
     // Rung one, not rung four: the stale on-disk ladder was discarded before
     // counting the new failure. Without this, a profile that recovered an hour
@@ -103,9 +103,9 @@ describe("cooldown sweep parts 2 and 3, per the non-durability ruling", () => {
     });
     useArrangedStore(store);
 
-    await markAuthProfileFailure({ store, profileId: "easy-test-harness:p", reason: "overloaded" });
+    await markAuthProfileFailure({ store, profileId: "player-one-test-harness:p", reason: "overloaded" });
 
-    const stats = (store.usageStats as Record<string, { errorCount?: number }>)["easy-test-harness:p"];
+    const stats = (store.usageStats as Record<string, { errorCount?: number }>)["player-one-test-harness:p"];
     expect(stats?.errorCount).toBe(4);
   });
 });

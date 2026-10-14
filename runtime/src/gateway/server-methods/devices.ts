@@ -1,5 +1,5 @@
 import {
-  EASY_INTERNAL_NETWORK_DEVICE_NAME,
+  PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
   resolveCanonicalGatewayDeviceIdentity,
 } from "../../infra/canonical-gateway-device.js";
 import {
@@ -22,7 +22,7 @@ import {
 import { normalizeDeviceAuthScopes } from "../../shared/device-auth.js";
 import { findClashingDeviceNames, resolveShownDeviceName } from "../../shared/device-name.js";
 import { resolveMissingRequestedScope } from "../../shared/operator-scope-compat.js";
-import { peekProcessEasyAuthService } from "../easy-auth-process.js";
+import { peekProcessPlayerOneAuthService } from "../player-one-auth-process.js";
 import {
   ErrorCodes,
   errorShape,
@@ -83,7 +83,7 @@ function redactPairedDevice(
     } = rest;
     return {
       ...stableRest,
-      displayName: EASY_INTERNAL_NETWORK_DEVICE_NAME,
+      displayName: PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
       tokens: summarizeDeviceTokens(tokens), // secret-scan-ok -- summaries omit token values
       reserved: true,
       ...(live ? { ...live, stale: false } : {}),
@@ -108,7 +108,7 @@ function buildShownNameIndex(paired: readonly PairedDevice[], reservedDeviceId: 
   const names = new Map<string, string>();
   for (const device of paired) {
     const shown = isReservedGatewayDevice(device.deviceId, reservedDeviceId)
-      ? EASY_INTERNAL_NETWORK_DEVICE_NAME
+      ? PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME
       : resolveShownDeviceName(device);
     if (shown) {
       names.set(device.deviceId, shown);
@@ -129,7 +129,7 @@ function buildShownNameIndex(paired: readonly PairedDevice[], reservedDeviceId: 
  * clear either.
  */
 async function revokeCompanionKeysForRemovedDevice(deviceId: string): Promise<number> {
-  return (await peekProcessEasyAuthService()?.revokeCompanionKeysForDevice(deviceId)) ?? 0;
+  return (await peekProcessPlayerOneAuthService()?.revokeCompanionKeysForDevice(deviceId)) ?? 0;
 }
 
 function logDeviceTokenRotationDenied(params: {

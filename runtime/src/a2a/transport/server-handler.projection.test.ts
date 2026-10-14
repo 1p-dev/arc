@@ -28,7 +28,7 @@ import {
   A2A_CALL_STATE_KEY,
   A2A_PROJECTING_HANDLER_METHODS,
   A2A_REFUSING_HANDLER_METHODS,
-  createEasyA2aRequestHandler,
+  createPlayerOneA2aRequestHandler,
   type A2aAuthorizedCall,
 } from "./server-handler.js";
 
@@ -98,7 +98,7 @@ async function* scriptedReplies(params: {
 }
 
 function handlerWith(spy: (item: A2aProjectable) => A2aPublicPart[] | null): A2ARequestHandler {
-  return createEasyA2aRequestHandler({
+  return createPlayerOneA2aRequestHandler({
     sdk,
     card: (id) => buildA2aAgentCard({ endpointUrl: "http://127.0.0.1/x", requestedAgentId: id }),
     projectForPeer: spy,

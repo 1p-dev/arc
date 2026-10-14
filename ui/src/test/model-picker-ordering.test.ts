@@ -15,7 +15,7 @@ import { fixtureModel, fixtureModels } from "@/test/helpers/models";
 
 describe("ModelPickerModal ordering", () => {
   it("sorts a family newest release first", () => {
-    const rows = fixtureModels("easy-fixture-api");
+    const rows = fixtureModels("player-one-fixture-api");
     const sorted = sortModels(rows);
     const dates = sorted.map((m) => m.releasedAt ?? "");
     expect(dates).toEqual([...dates].sort().reverse());
@@ -24,7 +24,7 @@ describe("ModelPickerModal ordering", () => {
   });
 
   it("keeps the gateway's order for rows released the same day", () => {
-    const rows = fixtureModels("easy-fixture-api");
+    const rows = fixtureModels("player-one-fixture-api");
     const flagship = fixtureModel("api-flagship");
     const twins = rows.filter((m) => m.releasedAt === flagship.releasedAt);
     expect(twins.length).toBeGreaterThan(1);
@@ -59,7 +59,7 @@ describe("the Ollama family's order", () => {
 
 describe("getRecommendation", () => {
   it("badges the row the catalogue marks recommended, whatever its id", () => {
-    const recommended = fixtureModels("easy-fixture-api").filter((m) => m.recommended === true);
+    const recommended = fixtureModels("player-one-fixture-api").filter((m) => m.recommended === true);
     expect(recommended).toHaveLength(1);
     expect(getRecommendation(recommended[0])?.label).toBe("Recommended");
     expect(getRecommendation(recommended[0])?.tooltip).toContain("recommended default");

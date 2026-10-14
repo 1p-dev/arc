@@ -2,7 +2,7 @@
 name: migrate-memory-systems
 description: "One-time migration that sweeps every existing Memory Space to its v2 home without changing its internal layout: shared Spaces into the shared Memory systems workspace, an agent's canonical primary Memory into its own workspace. Relocates the existing Fold project through fold_relocate rather than re-indexing. Idempotent and re-runnable, and skips Spaces already in their v2 home. Load when the operator asks to migrate, relocate, upgrade or consolidate existing Memory Spaces."
 metadata:
-  easy:
+  player-one:
     emoji: "📦"
 ---
 
@@ -14,7 +14,7 @@ The registry is path-based (`workspace_path` + `system_root` per row), so old an
 
 ## The v2 target
 
-- **Shared Space** (`space_kind: "shared"`) goes to `<registered Memory systems workspace>/memories/<slug>`. Resolve the pinned workspace's current registered path; never guess or hardcode a state directory such as `~/.openclaw`. Legacy `access.owners` does not make it an agent primary.
+- **Shared Space** (`space_kind: "shared"`) goes to `<registered Memory systems workspace>/memories/<slug>`. Resolve the pinned workspace's current registered path; never guess or hardcode a state directory such as `~/.1p`. Legacy `access.owners` does not make it an agent primary.
 - **Canonical agent primary** (`space_kind: "agent"` with a matching `owner_agent_id`) goes inside that agent's registered workspace at `<agent-ws>/memory`. Resolve the agent workspace from its registration, never a guessed path. If another Space already occupies that home, stop and report the conflict.
 - **Home only, never shape:** copy the complete registered Space root byte-for-byte. Preserve every relative path, contract, setting, zone, legacy layout flag and indexed file. Engram handles later cleanup and taxonomy changes during sleep.
 
@@ -62,7 +62,7 @@ A Space carrying real content on two inbox routes at once is a different problem
 
 - **Never lose a single user file.** This is the overriding rule; everything else yields to it. Always copy → verify (count + per-file size + hash) → only then delete, per *Moving a directory safely*. Never `mv` a tree in one shot, never delete a source before the destination is proven complete, never delete on a "probably fine". On a partial failure, leave both copies in place and make no further registry changes. Report whether `fold_relocate` had already committed and which root the registry currently treats as live; do not point it back and forth. A left-behind duplicate is harmless; a lost original is catastrophic. The migration is re-runnable — a clean resume beats a forced completion.
 - **Preserve the index.** Always relocate Fold via `fold_relocate` (no re-index). If `fold_relocate` is unavailable or fails, **stop on that system** and report it — do not detach/recreate (that loses the embeddings and burns a full re-index).
-- **Don't traverse mounted zones.** For a Space with a mounted zone, copy only Space-owned files, preserve its settings, and recreate the mount point or linkage at the same relative destination. Never inventory, copy, move, hash or reorganise the mount's external contents. Remember that only `~/.openclaw` and `/data/state` are on the persistent volume.
+- **Don't traverse mounted zones.** For a Space with a mounted zone, copy only Space-owned files, preserve its settings, and recreate the mount point or linkage at the same relative destination. Never inventory, copy, move, hash or reorganise the mount's external contents. Remember that only `~/.1p` and `/data/state` are on the persistent volume.
 - **Keep slugs and shape.** Migrate location only. Renaming a slug or changing an indexed relative path breaks existing references and invalidates metadata-only Fold relocation.
 - **Idempotent.** Every step is guarded by a "already in v2?" check; running the sweep twice is a no-op on already-migrated systems.
 

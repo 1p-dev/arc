@@ -20,7 +20,7 @@
  */
 import type { TextContent, ThinkingLevel as SimpleThinkingLevel } from "@earendil-works/pi-ai";
 import type { RankedModelNeed } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import { getApiKeyForModel, requireApiKey } from "./model-auth.js";
 import { BackgroundUseRefusedError } from "./model-picks.js";
@@ -39,7 +39,7 @@ import { prepareModelForSimpleCompletion } from "./simple-completion-transport.j
 export type SimpleCompletionParams = {
   /** The whole user message, prompt and content already joined by the caller. */
   message: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   /** Agent ID for model resolution. */
   agentId?: string;
   /** Routed agent directory for model/auth resolution. */

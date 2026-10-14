@@ -46,7 +46,7 @@ import {
 import { ensureAgentWorkspace } from "../../agents/workspace.js";
 import { normalizeVerboseLevel } from "../../auto-reply/thinking.js";
 import type { CliDeps } from "../../cli/outbound-send-deps.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   resolveSessionTranscriptPath,
   setSessionRuntimeModel,
@@ -157,7 +157,7 @@ function cronDeliveryNamesATarget(plan: { channel?: string; to?: string }): bool
 }
 
 async function resolveCronDeliveryContext(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   job: CronJob;
   agentId: string;
   deliveryContract: IsolatedDeliveryContract;
@@ -214,7 +214,7 @@ function appendCronDeliveryInstruction(params: { commandBody: string; deliveryRe
 }
 
 export async function runCronIsolatedAgentTurn(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   deps: CliDeps;
   job: CronJob;
   message: string;
@@ -231,7 +231,7 @@ export async function runCronIsolatedAgentTurn(params: {
     const reason = abortSignal?.reason;
     return typeof reason === "string" && reason.trim() ? reason.trim() : "cron: job execution timed out";
   };
-  const isFastTestEnv = process.env.EASY_TEST_FAST === "1";
+  const isFastTestEnv = process.env.PLAYER_ONE_TEST_FAST === "1";
   const deliveryContract = params.deliveryContract ?? "cron-owned";
   const defaultAgentId = resolveDefaultAgentId(params.cfg);
   const requestedAgentId =
@@ -247,7 +247,7 @@ export async function runCronIsolatedAgentTurn(params: {
   const agentConfigOverride = normalizedRequested ? resolveAgentConfig(params.cfg, normalizedRequested) : undefined;
   // Use the requested agentId even when there is no explicit agent config entry.
   // This ensures auth-profiles, workspace, and agentDir all resolve to the
-  // correct per-agent paths (e.g. ~/.openclaw/agents/<agentId>/agent/).
+  // correct per-agent paths (e.g. ~/.1p/agents/<agentId>/agent/).
   const agentId = normalizedRequested ?? defaultAgentId;
   if (isEngramAgentId(agentId)) {
     return { status: "error", error: "engram_coordinator_admission_required" };
@@ -267,7 +267,7 @@ export async function runCronIsolatedAgentTurn(params: {
     defaults: params.cfg.agents?.defaults,
     agentConfigOverride,
   });
-  const cfgWithAgentDefaults: EasyConfig = {
+  const cfgWithAgentDefaults: PlayerOneConfig = {
     ...params.cfg,
     agents: Object.assign({}, params.cfg.agents, { defaults: agentCfg }),
   };
@@ -536,7 +536,7 @@ export async function runCronIsolatedAgentTurn(params: {
       sessionKeys: [agentSessionKey, runSessionKey],
       agentId,
       sessionId: runSessionId,
-      easySessionVersion: cronSession.sessionEntry.easySessionVersion,
+      playerOneSessionVersion: cronSession.sessionEntry.playerOneSessionVersion,
       onError: (error) =>
         logWarn(`cron: run session not recorded in the catalogue: jobId=${params.job.id} error=${String(error)}`),
     });
@@ -636,7 +636,7 @@ export async function runCronIsolatedAgentTurn(params: {
           thinkLevel,
           tokenBudget: candidate.contextWindowTokens,
           force: true,
-          trigger: "local_easy",
+          trigger: "local_playerOne",
           lane: resolveNestedAgentLane(params.lane),
           abortSignal,
           allowGatewaySubagentBinding: true,
@@ -721,7 +721,7 @@ export async function runCronIsolatedAgentTurn(params: {
             // explicit subagent late-binding as other runtime-owned runners.
             allowGatewaySubagentBinding: true,
             // Cron jobs are trusted local automation, so isolated runs should
-            // inherit owner-only tooling like local `openclaw agent` runs.
+            // inherit owner-only tooling like local `1p agent` runs.
             senderIsOwner: true,
             // Resolved from the job owner's channel identity, so the run gets
             // what that person gets in their own chat and nothing more.

@@ -2,7 +2,7 @@
 name: podcast-transcript
 parent: podcast-core
 description: "Edit a raw ASR transcript into clean, citable text — kill the right filler, catch the errors that read fluently, structure for passage-level retrieval."
-metadata: {"easy": {"emoji": "📄", "always": false}}
+metadata: {"player-one": {"emoji": "📄", "always": false}}
 disable-model-invocation: true
 ---
 

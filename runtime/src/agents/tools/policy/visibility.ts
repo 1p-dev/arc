@@ -7,7 +7,7 @@
  * plugin still gathers the inputs it holds today (the effective prompt-config
  * tools, the stored-policy allowlist, the session's loaded tools, the tool
  * registry, speak-back mode) and defers the DECISION to this module through
- * `easy/plugin-sdk/tool-policy`.
+ * `player-one/plugin-sdk/tool-policy`.
  *
  * Behavior is pinned by platform-tests/unit/tool-visibility-allow-order.test.ts (the
  * allow-list order is a prompt-prefix-cache contract; commit aa2199f3a1) and
@@ -201,7 +201,7 @@ export interface ToolVisibilityInputs {
  *
  * Tool order matters for prompt-prefix caching across sessions. We emit
  * base tools (role default) first in their stable per-role order, then
- * session-loaded tools sorted alphabetically. The Easy allow-list-
+ * session-loaded tools sorted alphabetically. The Player One allow-list-
  * order patch (commit aa2199f3a1) preserves this order on the wire, so
  * positions 0..N-1 stay identical across every session of the agent.
  *

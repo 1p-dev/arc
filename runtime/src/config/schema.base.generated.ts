@@ -13003,7 +13003,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     required: ["commands"],
     additionalProperties: false,
-    title: "EasyConfig",
+    title: "PlayerOneConfig",
   },
   uiHints: {
     wizard: {
@@ -13017,7 +13017,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Updates",
       group: "Update",
       order: 25,
-      help: "Update-channel and startup-check behavior for keeping Easy runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
+      help: "Update-channel and startup-check behavior for keeping Player One runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
       tags: ["advanced"],
     },
     cli: {
@@ -13122,7 +13122,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Hooks",
       group: "Hooks",
       order: 110,
-      help: "Inbound webhook automation surface for mapping external events into wake or agent actions in Easy. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
+      help: "Inbound webhook automation surface for mapping external events into wake or agent actions in Player One. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
       tags: ["advanced"],
     },
     ui: {
@@ -13187,12 +13187,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     meta: {
       label: "Metadata",
-      help: "Metadata fields automatically maintained by Easy to record write/version history for this config file. Keep these values system-managed and avoid manual edits unless debugging migration history.",
+      help: "Metadata fields automatically maintained by Player One to record write/version history for this config file. Keep these values system-managed and avoid manual edits unless debugging migration history.",
       tags: ["advanced"],
     },
     "meta.lastTouchedVersion": {
       label: "Config Last Touched Version",
-      help: "Auto-set when Easy writes the config.",
+      help: "Auto-set when Player One writes the config.",
       tags: ["media"],
     },
     "meta.lastTouchedAt": {
@@ -13222,7 +13222,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "env.vars": {
       label: "Environment Variable Overrides",
-      help: "Explicit key/value environment variable overrides merged into runtime process environment for Easy. Use this for deterministic env configuration instead of relying only on shell profile side effects.",
+      help: "Explicit key/value environment variable overrides merged into runtime process environment for Player One. Use this for deterministic env configuration instead of relying only on shell profile side effects.",
       tags: ["advanced"],
     },
     "wizard.lastRunAt": {
@@ -13232,7 +13232,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "wizard.lastRunVersion": {
       label: "Wizard Last Run Version",
-      help: "Easy version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
+      help: "Player One version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
       tags: ["advanced"],
     },
     "wizard.lastRunCommit": {
@@ -13407,7 +13407,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "diagnostics.cacheTrace.filePath": {
       label: "Cache Trace File Path",
-      help: "JSONL output path for cache trace logs (default: $EASY_STATE_DIR/logs/cache-trace.jsonl).",
+      help: "JSONL output path for cache trace logs (default: $PLAYER_ONE_STATE_DIR/logs/cache-trace.jsonl).",
       tags: ["observability", "storage"],
     },
     "diagnostics.cacheTrace.includeMessages": {
@@ -13437,12 +13437,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.list[].runtime": {
       label: "Agent Runtime",
-      help: "Optional runtime descriptor for this agent. Use embedded for default Easy execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
+      help: "Optional runtime descriptor for this agent. Use embedded for default Player One execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
       tags: ["advanced"],
     },
     "agents.list[].runtime.type": {
       label: "Agent Runtime Type",
-      help: 'Runtime type for this agent: "embedded" (default Easy runtime), "acp" (ACP harness defaults) or "a2a" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).',
+      help: 'Runtime type for this agent: "embedded" (default Player One runtime), "acp" (ACP harness defaults) or "a2a" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).',
       tags: ["advanced"],
     },
     "agents.list[].runtime.acp": {
@@ -13452,7 +13452,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.list[].runtime.acp.agent": {
       label: "Agent ACP Harness Agent",
-      help: "Optional ACP harness agent id to use for this Easy agent (for example codex, claude).",
+      help: "Optional ACP harness agent id to use for this Player One agent (for example codex, claude).",
       tags: ["advanced"],
     },
     "agents.list[].runtime.acp.backend": {
@@ -14154,7 +14154,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.exec.nodeHost": {
       label: "Exec Node Host Policy",
-      help: 'Whether an explicit host="node" may run on the user\'s Easy Rider computer whatever tools.exec.host is set to (default: allow). Set deny to refuse the node host unless it is also the configured default host.',
+      help: 'Whether an explicit host="node" may run on the user\'s Sidekick computer whatever tools.exec.host is set to (default: allow). Set deny to refuse the node host unless it is also the configured default host.',
       tags: ["tools"],
     },
     "tools.agentToAgent": {
@@ -14430,8 +14430,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "gateway.controlUi.basePath": {
       label: "Control UI Base Path",
-      help: "Optional URL prefix where the Control UI is served (e.g. /openclaw).",
-      placeholder: "/openclaw",
+      help: "Optional URL prefix where the Control UI is served (e.g. /player-one).",
+      placeholder: "/player-one",
       tags: ["network", "storage"],
     },
     "gateway.controlUi.root": {
@@ -14569,7 +14569,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "gateway.nodes.allowCommands": {
       label: "Gateway Node Allowlist (Extra Commands)",
-      help: "Extra node.invoke commands to allow beyond the gateway defaults (array of command strings). Enabling dangerous commands here is a security-sensitive override and is flagged by `openclaw security audit`.",
+      help: "Extra node.invoke commands to allow beyond the gateway defaults (array of command strings). Enabling dangerous commands here is a security-sensitive override and is flagged by `1p security audit`.",
       tags: ["access", "network"],
     },
     "gateway.nodes.denyCommands": {
@@ -14589,7 +14589,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "nodeHost.browserProxy.allowProfiles": {
       label: "Node Browser Proxy Allowed Profiles",
-      help: "Optional allowlist of browser profile names exposed through node proxy routing. Leave empty to preserve the default full profile surface, including profile create/delete routes. When set, Easy enforces least-privilege profile access and blocks persistent profile create/delete through the proxy.",
+      help: "Optional allowlist of browser profile names exposed through node proxy routing. Leave empty to preserve the default full profile surface, including profile create/delete routes. When set, Player One enforces least-privilege profile access and blocks persistent profile create/delete through the proxy.",
       tags: ["access", "network", "storage"],
     },
     media: {
@@ -14880,7 +14880,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.memorySearch.store.path": {
       label: "Memory Search Index Path",
-      help: "Sets where the SQLite memory index is stored on disk for each agent. Keep the default `~/.openclaw/memory/{agentId}.sqlite` unless you need custom storage placement or backup policy alignment.",
+      help: "Sets where the SQLite memory index is stored on disk for each agent. Keep the default `~/.1p/memory/{agentId}.sqlite` unless you need custom storage placement or backup policy alignment.",
       tags: ["storage"],
     },
     "agents.defaults.memorySearch.store.vector.enabled": {
@@ -15005,7 +15005,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "memory.backend": {
       label: "Memory Backend",
-      help: 'Selects the global memory engine: "builtin" uses Easy memory internals, while "qmd" uses the QMD sidecar pipeline. Keep "builtin" unless you intentionally operate QMD.',
+      help: 'Selects the global memory engine: "builtin" uses Player One memory internals, while "qmd" uses the QMD sidecar pipeline. Keep "builtin" unless you intentionally operate QMD.',
       tags: ["storage"],
     },
     "memory.citations": {
@@ -15296,7 +15296,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "models.providers.*.injectNumCtxForOpenAICompat": {
       label: "Model Provider Inject num_ctx (OpenAI Compat)",
-      help: "Controls whether Easy injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
+      help: "Controls whether Player One injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
       tags: ["models"],
     },
     "models.providers.*.headers": {
@@ -15316,7 +15316,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "models.thinkingReplayByProvider": {
       label: "Thinking Replay by Provider",
-      help: 'Per provider id, whether to send the model\'s thinking blocks back on later calls instead of stripping them. Applies only to the models that provider would otherwise strip; absent or false keeps the built-in default, which strips. What happens to a block whose earlier conversation changed is set separately, on every request to a model that binds its thinking: it is dropped ("drop_block"), or refused when EASY_THINKING_BINDING_MISMATCH=error, for tests.',
+      help: 'Per provider id, whether to send the model\'s thinking blocks back on later calls instead of stripping them. Applies only to the models that provider would otherwise strip; absent or false keeps the built-in default, which strips. What happens to a block whose earlier conversation changed is set separately, on every request to a model that binds its thinking: it is dropped ("drop_block"), or refused when PLAYER_ONE_THINKING_BINDING_MISMATCH=error, for tests.',
       tags: ["models"],
     },
     "models.bedrockDiscovery": {
@@ -15521,27 +15521,27 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.compaction.triggerTokens": {
       label: "Compaction Trigger Tokens",
-      help: "Optional projected-input token threshold for Easy-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Easy raises values that would compact too little history and clamps values beyond the physical window.",
+      help: "Optional projected-input token threshold for Player One-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Player One raises values that would compact too little history and clamps values beyond the physical window.",
       tags: ["security", "auth"],
     },
     "agents.defaults.compaction.checkpointOutputAllowanceTokens": {
       label: "Compaction Checkpoint Output Target",
-      help: "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Easy preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
+      help: "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Player One preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
       tags: ["security", "auth", "access"],
     },
     "agents.defaults.compaction.reportOutputAllowanceTokens": {
       label: "Compaction History Output Target",
-      help: "Soft output target for the searchable compaction history summary (default: 15000 tokens). Easy preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
+      help: "Soft output target for the searchable compaction history summary (default: 15000 tokens). Player One preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
       tags: ["security", "auth", "access"],
     },
     "agents.defaults.compaction.reportInstructions": {
       label: "Compaction History Instructions",
-      help: "Optional operator-owned content template for searchable compaction history summaries (maximum 4,000 characters). It controls which substantive facts are listed; Easy still enforces the history tag, one-item-per-line format and exact entry-id citation grammar.",
+      help: "Optional operator-owned content template for searchable compaction history summaries (maximum 4,000 characters). It controls which substantive facts are listed; Player One still enforces the history tag, one-item-per-line format and exact entry-id citation grammar.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.openaiServerCompaction": {
       label: "OpenAI Server Compaction",
-      help: "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Easy-owned warning, scheduling and persistence semantics.",
+      help: "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Player One-owned warning, scheduling and persistence semantics.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.reserveTokensFloor": {
@@ -15611,7 +15611,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.embeddedPi": {
       label: "Embedded Pi",
-      help: "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Easy sessions.",
+      help: "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Player One sessions.",
       tags: ["advanced"],
     },
     "agents.defaults.embeddedPi.projectSettingsPolicy": {
@@ -15636,7 +15636,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.sandbox.browser.network": {
       label: "Sandbox Browser Network",
-      help: "Docker network for sandbox browser containers (default: openclaw-sandbox-browser). Avoid bridge if you need stricter isolation.",
+      help: "Docker network for sandbox browser containers (default: player-one-sandbox-browser). Avoid bridge if you need stricter isolation.",
       tags: ["storage"],
     },
     "agents.defaults.sandbox.browser.cdpSourceRange": {
@@ -15681,7 +15681,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "commands.mcp": {
       label: "Allow /mcp",
-      help: "Allow /mcp chat command to manage Easy MCP server config under mcp.servers (default: false).",
+      help: "Allow /mcp chat command to manage Player One MCP server config under mcp.servers (default: false).",
       tags: ["advanced"],
     },
     "commands.plugins": {
@@ -15727,12 +15727,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     mcp: {
       label: "MCP",
-      help: "Global MCP server definitions managed by Easy. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
+      help: "Global MCP server definitions managed by Player One. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
       tags: ["advanced"],
     },
     "mcp.servers": {
       label: "MCP Servers",
-      help: "Named MCP server definitions. Easy stores them in its own config and runtime adapters decide which transports are supported at execution time.",
+      help: "Named MCP server definitions. Player One stores them in its own config and runtime adapters decide which transports are supported at execution time.",
       tags: ["advanced"],
     },
     "ui.seamColor": {
@@ -15742,7 +15742,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "ui.frameAncestors": {
       label: "Compact Presentation Frame Ancestors",
-      help: "Extra origins allowed to embed the Rider presentation routes (/chat/...?presentation=compact, /rider?presentation=sidebar) in a frame. The Easy Rider browser extensions are allowed on those routes by default and need no entry here; every other route stays unframeable whatever is listed.",
+      help: "Extra origins allowed to embed the Sidekick presentation routes (/chat/...?presentation=compact, /sidekick?presentation=sidebar) in a frame. The Sidekick browser extensions are allowed on those routes by default and need no entry here; every other route stays unframeable whatever is listed.",
       tags: ["advanced"],
     },
     "ui.assistant": {
@@ -15902,7 +15902,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "session.parentForkMaxTokens": {
       label: "Session Parent Fork Max Tokens",
-      help: "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, Easy starts a fresh thread session instead of forking; set 0 to disable this protection.",
+      help: "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, Player One starts a fresh thread session instead of forking; set 0 to disable this protection.",
       tags: ["security", "auth", "performance", "storage"],
     },
     "session.mainKey": {
@@ -16481,7 +16481,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "discovery.wideArea.domain": {
       label: "Wide-area Discovery Domain",
-      help: "Optional unicast DNS-SD domain for wide-area discovery, such as openclaw.internal. Use this when you intentionally publish gateway discovery beyond local mDNS scopes.",
+      help: "Optional unicast DNS-SD domain for wide-area discovery, such as player-one.internal. Use this when you intentionally publish gateway discovery beyond local mDNS scopes.",
       tags: ["network"],
     },
     "discovery.mdns": {
@@ -16793,7 +16793,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "channels.irc": {
       label: "IRC",
-      help: "IRC channel provider configuration and compatibility settings for classic IRC transport workflows. Use this section when bridging legacy chat infrastructure into Easy.",
+      help: "IRC channel provider configuration and compatibility settings for classic IRC transport workflows. Use this section when bridging legacy chat infrastructure into Player One.",
       tags: ["network", "channels"],
     },
     "channels.irc.dmPolicy": {
@@ -17120,7 +17120,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "channels.discord.eventQueue.listenerTimeout": {
       label: "Discord EventQueue Listener Timeout (ms)",
-      help: "Canonical Discord listener timeout control in ms for gateway normalization/enqueue handlers. Default is 120000 in Easy; set per account via channels.discord.accounts.<id>.eventQueue.listenerTimeout.",
+      help: "Canonical Discord listener timeout control in ms for gateway normalization/enqueue handlers. Default is 120000 in Player One; set per account via channels.discord.accounts.<id>.eventQueue.listenerTimeout.",
       tags: ["network", "performance", "channels"],
     },
     "channels.discord.eventQueue.maxQueueSize": {
@@ -17412,7 +17412,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "agents.list[].identity.avatar": {
       label: "Agent Avatar",
       help: "Avatar image path (relative to the agent workspace only) or a remote URL/data URL.",
-      placeholder: "avatars/openclaw.png",
+      placeholder: "avatars/player-one.png",
       tags: ["advanced"],
     },
     "agents.list[].sentry.suppressToolErrorWarnings": {
@@ -17532,7 +17532,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "plugins.installs": {
       label: "Plugin Install Records",
-      help: "CLI-managed install metadata (used by `openclaw plugins update` to locate install sources).",
+      help: "CLI-managed install metadata (used by `1p plugins update` to locate install sources).",
       tags: ["advanced"],
     },
     "plugins.installs.*.source": {
@@ -17552,7 +17552,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "plugins.installs.*.installPath": {
       label: "Plugin Install Path",
-      help: "Resolved install directory (usually ~/.openclaw/extensions/<id>).",
+      help: "Resolved install directory (usually ~/.1p/extensions/<id>).",
       tags: ["storage"],
     },
     "plugins.installs.*.version": {

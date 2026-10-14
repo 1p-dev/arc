@@ -3,7 +3,7 @@ name: gws-gmail-watch
 version: 1.0.0
 description: "Gmail: Watch for new emails and stream them as NDJSON."
 metadata:
-  easy:
+  player-one:
     emoji: "📧"
     category: "productivity"
     requires:

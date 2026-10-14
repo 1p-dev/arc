@@ -23,7 +23,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { deleteJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
 import { createJobDeleteTool } from "../../runtime/src/agents/tools/jobs/job-delete.js";
 import type { Job } from "../../runtime/src/orchestration/types.js";

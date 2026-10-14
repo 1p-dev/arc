@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * The 0.3.201 shakedown's N7: deleting a file that is not there answered
  *
  *     ENOENT: no such file or directory, lstat
- *     '/home/node/.openclaw/workspaces/projects/d8109a7a-.../missing.md'
+ *     '/home/node/.1p/workspaces/projects/d8109a7a-.../missing.md'
  *
  * -- the absolute host path AND the project UUID, from an ordinary typo. The
  * 0.3.197 lane (22832161c) fixed this class on the write path and built

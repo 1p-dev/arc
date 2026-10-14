@@ -15,7 +15,7 @@
  *
  * Subjects: `runtime/src/flowdown/runtime/grants.ts` and
  * `runtime/src/flowdown/runtime/provider-grants.ts`; plugin modules reach the
- * minting half through the `easy/plugin-sdk/easy-flowdown` seam, and both
+ * minting half through the `player-one/plugin-sdk/player-one-flowdown` seam, and both
  * registries live on process-wide slots so the bridge validates what the
  * artifact runner minted.
  */

@@ -1,4 +1,4 @@
-import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
+import { defineSingleProviderPluginEntry } from "player-one/plugin-sdk/provider-entry";
 import { applyDeepSeekConfig, deepSeekDefaultModelRef } from "./onboard.js";
 import { buildDeepSeekProvider } from "./provider-catalog.js";
 

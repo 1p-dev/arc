@@ -10,7 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordLlmInput, recordLlmOutput, recordPromptBuildPhase, turnTimingEnabled } from "./turn-timing-hooks.js";
 
-const FLAG = "EASY_TURN_TIMING";
+const FLAG = "PLAYER_ONE_TURN_TIMING";
 let logged: string[];
 let previousFlag: string | undefined;
 

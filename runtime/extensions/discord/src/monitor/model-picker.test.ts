@@ -2,7 +2,7 @@ import { serializePayload } from "@buape/carbon";
 import { ComponentType } from "discord-api-types/v10";
 import { describe, expect, it, vi } from "vitest";
 import * as modelsCommandModule from "../../../../src/auto-reply/reply/commands-models.js";
-import type { EasyConfig } from "../../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../../src/config/config.js";
 import {
   DISCORD_CUSTOM_ID_MAX_CHARS,
   DISCORD_MODEL_PICKER_MODEL_PAGE_SIZE,
@@ -64,7 +64,7 @@ function requireValue<T>(value: T | null | undefined, message: string): T {
 describe("loadDiscordModelPickerData", () => {
   it("reuses buildModelsProviderData as source of truth with agent scope", async () => {
     const expected = createModelsProviderData({ openai: ["gpt-4o"] });
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     const spy = vi.spyOn(modelsCommandModule, "buildModelsProviderData").mockResolvedValue(expected);
 
     const result = await loadDiscordModelPickerData(cfg, "support");

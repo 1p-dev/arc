@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
-import { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
+import { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
 
 function sanitizePrefix(prefix: string): string {
   const normalized = prefix.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
@@ -28,7 +28,7 @@ function sanitizeFileName(fileName: string): string {
 }
 
 function resolveTempRoot(tmpDir?: string): string {
-  return tmpDir ?? resolveManagedEasyTmpDir();
+  return tmpDir ?? resolveManagedPlayerOneTmpDir();
 }
 
 function isNodeErrorWithCode(err: unknown, code: string): boolean {

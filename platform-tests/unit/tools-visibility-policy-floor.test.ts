@@ -28,10 +28,10 @@ describe("ordinary runtime-tool visibility floor", () => {
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "tools-visibility-floor-"));
-    previousConfigPath = process.env.EASY_CONFIG_PATH;
-    process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
+    previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_CONFIG_PATH = path.join(directory, "1p.json");
     fs.writeFileSync(
-      process.env.EASY_CONFIG_PATH,
+      process.env.PLAYER_ONE_CONFIG_PATH,
       JSON.stringify({
         agents: {
           list: [
@@ -53,7 +53,7 @@ describe("ordinary runtime-tool visibility floor", () => {
     });
     recordPluginTool({
       name: "teammate",
-      description: "Message another trusted Easy agent",
+      description: "Message another trusted Player One agent",
     });
     recordPluginTool({
       name: "operator_notify",
@@ -63,8 +63,8 @@ describe("ordinary runtime-tool visibility floor", () => {
 
   afterEach(() => {
     __clearAllowlistCache();
-    if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-    else process.env.EASY_CONFIG_PATH = previousConfigPath;
+    if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+    else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
@@ -86,7 +86,7 @@ describe("ordinary runtime-tool visibility floor", () => {
     // protects the name from its own filter but cannot attach what this filter
     // dropped, which is why the first fix did not hold.
     fs.writeFileSync(
-      process.env.EASY_CONFIG_PATH!,
+      process.env.PLAYER_ONE_CONFIG_PATH!,
       JSON.stringify({
         agents: { list: [{ id: "scout", tools: { allow: ["context_search"] } }] },
       }),
@@ -127,7 +127,7 @@ describe("ordinary runtime-tool visibility floor", () => {
     // the tool still never reaches the agent (#515). Pinned here because the
     // loader now reads the same owner and must not drift from this gate.
     fs.writeFileSync(
-      process.env.EASY_CONFIG_PATH!,
+      process.env.PLAYER_ONE_CONFIG_PATH!,
       JSON.stringify({
         agents: {
           list: [{ id: "scout", tools: { profile: "minimal", alsoAllow: ["oc_vault_manage"] } }],
@@ -156,7 +156,7 @@ describe("ordinary runtime-tool visibility floor", () => {
   });
 
   it("fails closed when the policy config is missing or invalid", async () => {
-    const configPath = process.env.EASY_CONFIG_PATH!;
+    const configPath = process.env.PLAYER_ONE_CONFIG_PATH!;
     for (const failure of ["missing", "invalid"] as const) {
       if (failure === "missing") fs.rmSync(configPath, { force: true });
       else fs.writeFileSync(configPath, "{invalid-json");
@@ -178,7 +178,7 @@ describe("ordinary runtime-tool visibility floor", () => {
 
   it("keeps a readable missing policy unmanaged", async () => {
     fs.writeFileSync(
-      process.env.EASY_CONFIG_PATH!,
+      process.env.PLAYER_ONE_CONFIG_PATH!,
       JSON.stringify({ agents: { list: [{ id: "scout" }] } }),
     );
     __clearAllowlistCache();
@@ -189,7 +189,7 @@ describe("ordinary runtime-tool visibility floor", () => {
   });
 
   it("fails closed for an absent agent in a readable config", async () => {
-    fs.writeFileSync(process.env.EASY_CONFIG_PATH!, JSON.stringify({ agents: { list: [] } }));
+    fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH!, JSON.stringify({ agents: { list: [] } }));
     __clearAllowlistCache();
 
     expect(await readAgentToolAllowlist("scout")).toEqual(new Set());

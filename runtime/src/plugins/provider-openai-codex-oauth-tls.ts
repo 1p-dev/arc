@@ -1,6 +1,6 @@
 import path from "node:path";
 import { formatCliCommand } from "../cli/command-format.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { note } from "../terminal/note.js";
 
 const TLS_CERT_ERROR_CODES = new Set([
@@ -20,7 +20,7 @@ const TLS_CERT_ERROR_PATTERNS = [
 ];
 
 const OPENAI_AUTH_PROBE_URL =
-  "https://auth.openai.com/oauth/authorize?response_type=code&client_id=openclaw-preflight&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&scope=openid+profile+email";
+  "https://auth.openai.com/oauth/authorize?response_type=code&client_id=player-one-preflight&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&scope=openid+profile+email";
 
 type PreflightFailureKind = "tls-cert" | "network";
 
@@ -78,7 +78,7 @@ function resolveCertBundlePath(): string | null {
   return path.join(prefix, "etc", "openssl@3", "cert.pem");
 }
 
-function hasOpenAICodexOAuthProfile(cfg: EasyConfig): boolean {
+function hasOpenAICodexOAuthProfile(cfg: PlayerOneConfig): boolean {
   const profiles = cfg.auth?.profiles;
   if (!profiles) {
     return false;
@@ -86,7 +86,7 @@ function hasOpenAICodexOAuthProfile(cfg: EasyConfig): boolean {
   return Object.values(profiles).some((profile) => profile.provider === "openai-codex" && profile.mode === "oauth");
 }
 
-function shouldRunOpenAIOAuthTlsPrerequisites(params: { cfg: EasyConfig; deep?: boolean }): boolean {
+function shouldRunOpenAIOAuthTlsPrerequisites(params: { cfg: PlayerOneConfig; deep?: boolean }): boolean {
   if (params.deep === true) {
     return true;
   }
@@ -141,7 +141,7 @@ export function formatOpenAIOAuthTlsPreflightFix(result: Exclude<OpenAIOAuthTlsP
   return lines.join("\n");
 }
 
-export async function noteOpenAIOAuthTlsPrerequisites(params: { cfg: EasyConfig; deep?: boolean }): Promise<void> {
+export async function noteOpenAIOAuthTlsPrerequisites(params: { cfg: PlayerOneConfig; deep?: boolean }): Promise<void> {
   if (!shouldRunOpenAIOAuthTlsPrerequisites(params)) {
     return;
   }

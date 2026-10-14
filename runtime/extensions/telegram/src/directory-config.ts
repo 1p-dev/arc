@@ -1,8 +1,8 @@
-import { mapAllowFromEntries } from "easy/plugin-sdk/channel-config-helpers";
+import { mapAllowFromEntries } from "player-one/plugin-sdk/channel-config-helpers";
 import {
   listInspectedDirectoryEntriesFromSources,
   type DirectoryConfigParams,
-} from "easy/plugin-sdk/directory-runtime";
+} from "player-one/plugin-sdk/directory-runtime";
 import { inspectTelegramAccount, type InspectedTelegramAccount } from "./account-inspect.js";
 
 export async function listTelegramDirectoryPeersFromConfig(params: DirectoryConfigParams) {

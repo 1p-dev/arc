@@ -17,16 +17,16 @@ One process serves several surfaces on one port.
 | WebSocket | The control plane: one connection per client, JSON frames, protocol version 3. Everything interactive happens here. |
 | HTTP health | `/health`, `/healthz`, `/ready`, `/readyz`. |
 | HTTP model API | `POST /v1/chat/completions` and `POST /v1/responses`, so your own code can call your agents. |
-| HTTP platform routes | Files, avatars, branding and job output under `runtime/src/gateway/easy-http/`, plus webhooks and OAuth callbacks. |
+| HTTP platform routes | Files, avatars, branding and job output under `runtime/src/gateway/player-one-http/`, plus webhooks and OAuth callbacks. |
 | Outbound | Channel connections, model provider calls, and the sidecars the runtime supervises. |
 
 ## How it starts
 
 1. `runtime/src/entry.ts` maps the environment variable names before any module can read one, then hands over to the CLI.
-2. Configuration is loaded from `easy.json` in the state directory.
+2. Configuration is loaded from `1p.json` in the state directory.
 3. One-time state migrations run, under a single runner and a single marker table (`runtime/src/migrations/`).
-4. `runEasyBootSequence` (`runtime/src/gateway/easy-boot.ts`) does the one-shot process work: core agents and workspaces provisioned, skills synced, auth profiles prepared, the update gate seeded.
-5. `installEasyRegistrations` records the platform layer's methods, tools, hooks, services and routes.
+4. `runPlayerOneBootSequence` (`runtime/src/gateway/player-one-boot.ts`) does the one-shot process work: core agents and workspaces provisioned, skills synced, auth profiles prepared, the update gate seeded.
+5. `installPlayerOneRegistrations` records the platform layer's methods, tools, hooks, services and routes.
 6. `listGatewayMethods()` snapshots the advertised method list, and only then does `loadGatewayPlugins` load the bundled extensions and any external plugins, which is why a plugin can add a method but never shadow one that already exists.
 7. The HTTP servers bind, the WebSocket server attaches, and the sidecars and registered services start.
 
@@ -48,7 +48,7 @@ One process serves several surfaces on one port.
 | `src/gateway/` | The server: connections, method dispatch, protocol schemas, HTTP endpoints, chat streaming and broadcast. |
 | `src/agents/` | The agent runtime, and the largest directory in the tree: registry and profiles, prompt assembly, the tool registry and the tools, skills, the embedded model runner, sandboxing, auth profiles and providers. |
 | `src/auto-reply/` | The inbound path: command detection, the reply pipeline, the agent runner, streaming and abort. |
-| `src/config/` | `easy.json`: schema, loading, validated mutation, agent and session configuration. |
+| `src/config/` | `1p.json`: schema, loading, validated mutation, agent and session configuration. |
 | `src/canon/` | One module per fact the rest of the tree must agree on: paths, availability, config location, channel ids, environment names, permission modes. |
 | `src/infra/` | Process plumbing: device identity and pairing, atomic writes, presence, archives. |
 | `src/sessions/`, `src/channels/`, `src/routing/` | Session keys and context windows; channel identity and allow lists; which agent a message belongs to. |
@@ -68,7 +68,7 @@ One process serves several surfaces on one port.
 
 ## Boundaries that hold
 
-- An extension imports only `easy/plugin-sdk/<subpath>` and its own files, never core `src/**` and never another extension. A new need means a new SDK subpath.
+- An extension imports only `player-one/plugin-sdk/<subpath>` and its own files, never core `src/**` and never another extension. A new need means a new SDK subpath.
 - One module owns one fact. A copy that physically cannot import the owner carries a parity test that fails the build when it drifts.
 - Every path to state, configuration, workspaces or skills resolves through `runtime/src/canon/paths.ts`. A home directory lookup or a literal path is a bug: layouts differ between a container and a bare-metal install.
 - Code inside `runtime/` is TypeScript ESM, strictly typed, and uses American spelling to match the half million lines already there; the rest of the repository is British English.

@@ -107,7 +107,7 @@ describe("restore-state: restore from files", () => {
       { type: "files/read", parts: [], manifest: null, rejected: [{ name: "holiday.jpg", reason: "notBackup" }] },
     ]);
     expect(state.phase).toBe("wrongFile");
-    expect(announcement(state)).toMatch(/isn't part of an Easy backup/);
+    expect(announcement(state)).toMatch(/isn't part of a Player One backup/);
   });
 
   it("reports a part dropped twice as a duplicate, keeping the first", () => {
@@ -404,7 +404,7 @@ describe("restore-state: after the parts arrive", () => {
     expect(lines.map((line) => line.heading)).toEqual([
       "Your work",
       "Accounts and keys",
-      "Things added to Easy",
+      "Things added to Player One",
       "Settings and history",
     ]);
     const text = lines.map((line) => line.words).join(" | ");
@@ -438,7 +438,7 @@ describe("restore-state: after the parts arrive", () => {
       { type: "server/status", status: status({ status: "staged", phase: "checking" }) },
     ]);
     expect(unlocked.phase).toBe("checking");
-    // Easy restarted: the preview that ran meanwhile stopped on the locked parts, and the runtime says why.
+    // Player One restarted: the preview that ran meanwhile stopped on the locked parts, and the runtime says why.
     const forgotten = restoreReducer(unlocked, {
       type: "server/status",
       status: status({ status: "staged", phase: "checking", error: "this backup is encrypted", errorCode: "passphrase_required" }),
@@ -464,7 +464,7 @@ describe("restore-state: after the parts arrive", () => {
   });
 });
 
-describe("restore-state: pull from another Easy", () => {
+describe("restore-state: pull from another Player One", () => {
   const summary = {
     sourceRuntimeVersion: "0.3.280",
     sourceInstanceLabel: "old",

@@ -1,4 +1,4 @@
-import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 
 export const SYNTHETIC_PROVIDER_ID = "synthetic";
 /** Synthetic's OpenAI-compatible API (https://dev.synthetic.new/docs/openai/chat-completions). */

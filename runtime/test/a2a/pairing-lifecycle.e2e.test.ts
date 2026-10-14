@@ -2,7 +2,7 @@
  * Two instances that each import the other, and what survives a restart.
  *
  * Author: lane `{01}` (section 01, A2A identity and pairing). The harness --
- * `easy-instance.ts`, `startEasyInstancePair`, `waitForProvisionedAgent` -- is
+ * `player-one-instance.ts`, `startPlayerOneInstancePair`, `waitForProvisionedAgent` -- is
  * lane `{07}`'s and is used here unchanged.
  *
  * `pairing-journey.e2e.test.ts` is one pairing from end to end. This is the
@@ -45,11 +45,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { A2A_PAIRING_WIRE_VERSION } from "../../src/a2a/contract.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
 import {
-  startEasyInstancePair,
+  startPlayerOneInstancePair,
   waitForProvisionedAgent,
-  type EasyInstance,
-  type EasyInstancePair,
-} from "./easy-instance.js";
+  type PlayerOneInstance,
+  type PlayerOneInstancePair,
+} from "./player-one-instance.js";
 import { personRpc, stopPersonClient } from "./person-client.js";
 
 const SUITE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -68,13 +68,13 @@ type PeerList = {
   grants: Array<{ grantId: string; direction: string; state: string; granteePeerId: string }>;
 };
 
-let pair: EasyInstancePair;
+let pair: PlayerOneInstancePair;
 
 beforeAll(async () => {
-  pair = await startEasyInstancePair({
+  pair = await startPlayerOneInstancePair({
     boot: "full",
     startTimeoutMs: SUITE_TIMEOUT_MS,
-    env: ({ httpUrl }) => ({ EASY_GATEWAY_PUBLIC_URL: httpUrl }),
+    env: ({ httpUrl }) => ({ PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl }),
   });
   await Promise.all([
     waitForProvisionedAgent(pair.alpha, { agentId: PROVISIONED_AGENT_ID }),
@@ -95,8 +95,8 @@ afterAll(async () => {
  * being the same protocol.
  */
 async function pairThem(params: {
-  owner: EasyInstance;
-  requester: EasyInstance;
+  owner: PlayerOneInstance;
+  requester: PlayerOneInstance;
   label: string;
 }): Promise<{ shareUrl: string; shareToken: string; grantId: string; localAgentId: string }> {
   const published = await params.owner.rpc<PublishResult>("a2a.publish", {
@@ -143,7 +143,7 @@ async function pairThem(params: {
 /** The signed status call a peer makes, as that peer, over real HTTP. */
 async function signedPairingStatus(params: {
   ownerHttpUrl: string;
-  requester: EasyInstance;
+  requester: PlayerOneInstance;
   shareToken: string;
 }): Promise<{ state: string }> {
   const { readFileSync } = await import("node:fs");

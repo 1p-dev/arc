@@ -249,7 +249,7 @@ export default function Webhooks() {
 
   // Enable/disable a unified-registry row. For config-declared hooks this writes
   // a DB override that survives the next config reconcile (so the operator's
-  // "off" sticks without editing openclaw.json).
+  // "off" sticks without editing 1p.json).
   const setEnabled = useCallback(async (entry: WebhookEntry, enabled: boolean) => {
     if (!entry.id) return;
     try {
@@ -287,7 +287,7 @@ export default function Webhooks() {
           const isMissingMethod = /unknown method:/i.test(error);
           const title = isMissingMethod ? "Runtime plugin not loaded" : "Couldn't reach the runtime";
           const detail = isMissingMethod
-            ? "The Easy plugin (where Webhooks lives) isn't loaded on your runtime. Restart the runtime from the Easy repo to enable this page."
+            ? "The Player One plugin (where Webhooks lives) isn't loaded on your runtime. Restart the runtime from the Player One repo to enable this page."
             : error;
           return (
             <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3 flex items-start gap-3">

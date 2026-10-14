@@ -6,7 +6,7 @@ import { buildOpenAIProvider } from "./openai-provider.js";
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY ?? "";
 const DEFAULT_LIVE_MODEL_IDS = ["gpt-5.4-mini", "gpt-5.4-nano"] as const;
-const liveEnabled = OPENAI_API_KEY.trim().length > 0 && process.env.OPENCLAW_LIVE_TEST === "1";
+const liveEnabled = OPENAI_API_KEY.trim().length > 0 && process.env.PLAYER_ONE_LIVE_TEST === "1";
 const describeLive = liveEnabled ? describe : describe.skip;
 
 type LiveModelCase = {
@@ -113,19 +113,19 @@ describe("buildOpenAIProvider", () => {
     expect(supportsXHighThinking("openai", "gpt-5.4-mini")).toBe(false);
     expect(supportsXHighThinking("openai", "gpt-5.5-pro")).toBe(false);
 
-    // augmentModelCatalog was deliberately dropped, not moved: the easy-models
+    // augmentModelCatalog was deliberately dropped, not moved: the player-one-models
     // plugin records that it "no longer AUGMENTS the catalogue"
-    // (plugin/extensions/easy-models/index.ts), and the catalogue is the only
+    // (plugin/extensions/player-one-models/index.ts), and the catalogue is the only
     // model source, so the bundled provider exposes no catalogue hook at all.
     expect(provider.augmentModelCatalog).toBeUndefined();
   });
 
-  // Both hooks moved out of the bundled extension into the easy-models plugin,
+  // Both hooks moved out of the bundled extension into the player-one-models plugin,
   // which owns supportsXHighThinking and isModernModelRef for openai and
-  // openai-codex (plugin/extensions/easy-models/index.ts:136-150) and covers the
+  // openai-codex (plugin/extensions/player-one-models/index.ts:136-150) and covers the
   // forward-compat ids this used to assert here. The bundled provider is meant
   // to expose neither, so pin that; the 5.2+ boundary itself belongs to a test
-  // beside easy-models, not to this file.
+  // beside player-one-models, not to this file.
   it("leaves modern-model classification to the shared filter, not the provider", () => {
     const provider = buildOpenAIProvider();
     const codexProvider = buildOpenAICodexProviderPlugin();
@@ -136,7 +136,7 @@ describe("buildOpenAIProvider", () => {
 });
 
 describeLive("buildOpenAIProvider live", () => {
-  it.each(resolveLiveModelCases(process.env.OPENCLAW_LIVE_OPENAI_MODELS))(
+  it.each(resolveLiveModelCases(process.env.PLAYER_ONE_LIVE_OPENAI_MODELS))(
     "resolves %s and completes through the OpenAI responses API",
     async (liveCase) => {
       const provider = buildOpenAIProvider();

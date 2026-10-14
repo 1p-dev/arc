@@ -18,7 +18,7 @@ import {
  * share a call stack: `workspace.files.upload` / `job.workspace.upload` record
  * that a big file landed, and `before_prompt_build` reads it on the agent's
  * next turn. Both halves still live in the plugin and reach this module through
- * `easy/plugin-sdk/easy-workspaces`, which the loader evaluates in its own
+ * `player-one/plugin-sdk/player-one-workspaces`, which the loader evaluates in its own
  * graph, while the runtime's own callers import it directly.
  *
  * Held in module scope the map would be one PER GRAPH, and the failure is
@@ -44,7 +44,7 @@ function workspaceId(label: string): string {
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {

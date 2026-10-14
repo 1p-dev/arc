@@ -62,7 +62,7 @@ export type ProjectDefaultWorkspaceReconcilerOptions = {
  * that same create.
  *
  * They were already process-wide, on the `globalThis` string keys
- * `__easyProjectWorkspaceSetupLocks` and `__easyProjectServiceCreateDepth`,
+ * `__playerOneProjectWorkspaceSetupLocks` and `__playerOneProjectServiceCreateDepth`,
  * because the reconciler and the provisioning path have always been different
  * callers. The seam widens that into two module graphs, so the keys become one
  * symbol on the shared singleton. Split them and BOTH guards fail open at once:
@@ -75,7 +75,7 @@ export type ProjectDefaultWorkspaceReconcilerOptions = {
 const setupState = resolveGlobalSingleton<{
   locks: Map<string, Promise<ProjectSetupResult>>;
   createDepth: number;
-}>(Symbol.for("easy.projects.setup-guards"), () => ({ locks: new Map(), createDepth: 0 }));
+}>(Symbol.for("player-one.projects.setup-guards"), () => ({ locks: new Map(), createDepth: 0 }));
 const setupLocks = setupState.locks;
 
 function createProjectForProvisioning(input: ProjectSetupCreateInput): Project {

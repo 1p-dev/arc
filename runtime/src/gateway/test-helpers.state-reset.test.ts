@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { getEasyDb } from "../easy-db/database.js";
-import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
+import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { installGatewayTestHooks } from "./test-helpers.js";
 
 /**
@@ -28,8 +28,8 @@ function tableExists(db: DatabaseSync): boolean {
 }
 
 describe("gateway fixture reset", () => {
-  it("writes through the orchestration store and easy.db within one test", () => {
-    for (const db of [getOrchestrationDb(), getEasyDb()]) {
+  it("writes through the orchestration store and 1p.db within one test", () => {
+    for (const db of [getOrchestrationDb(), getPlayerOneDb()]) {
       db.exec(`CREATE TABLE ${SCRATCH_TABLE} (id INTEGER PRIMARY KEY, note TEXT NOT NULL)`);
       db.prepare(`INSERT INTO ${SCRATCH_TABLE} (note) VALUES (?)`).run("written before the reset");
       expect(tableExists(db)).toBe(true);
@@ -39,6 +39,6 @@ describe("gateway fixture reset", () => {
 
   it("hands the next test stores as empty as the state dir it just wiped", () => {
     expect(tableExists(getOrchestrationDb())).toBe(false);
-    expect(tableExists(getEasyDb())).toBe(false);
+    expect(tableExists(getPlayerOneDb())).toBe(false);
   });
 });

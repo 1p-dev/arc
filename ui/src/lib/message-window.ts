@@ -12,7 +12,7 @@ export const WINDOW_STEP = 50;
 /**
  * True for a row that one visible assistant card absorbs rather than starting a
  * card of its own: the reply's own model turns, and the tool results paired onto
- * them (both transcript shapes -- Easy's `toolResult` role and the Anthropic
+ * them (both transcript shapes -- Player One's `toolResult` role and the Anthropic
  * user row whose content is nothing but tool results).
  */
 function continuesAssistantCard(message: RawChatMessage): boolean {

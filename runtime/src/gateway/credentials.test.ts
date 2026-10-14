@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveGatewayCredentialsFromConfig, resolveGatewayCredentialsFromValues } from "./credentials.js";
 
-function cfg(input: Partial<EasyConfig>): EasyConfig {
-  return input as EasyConfig;
+function cfg(input: Partial<PlayerOneConfig>): PlayerOneConfig {
+  return input as PlayerOneConfig;
 }
 
 type ResolveFromConfigInput = Parameters<typeof resolveGatewayCredentialsFromConfig>[0];
-type GatewayConfig = NonNullable<EasyConfig["gateway"]>;
+type GatewayConfig = NonNullable<PlayerOneConfig["gateway"]>;
 
 const DEFAULT_GATEWAY_AUTH = { token: "config-token", password: "config-password" }; // pragma: allowlist secret
 const DEFAULT_REMOTE_AUTH = { token: "remote-token", password: "remote-password" }; // pragma: allowlist secret
 const DEFAULT_GATEWAY_ENV = {
-  EASY_GATEWAY_TOKEN: "env-token",
-  EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+  PLAYER_ONE_GATEWAY_TOKEN: "env-token",
+  PLAYER_ONE_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
 } as NodeJS.ProcessEnv;
 
 function resolveGatewayCredentialsFor(
@@ -60,7 +60,7 @@ function resolveLocalModeWithUnresolvedPassword(mode: "none" | "trusted-proxy") 
           default: { source: "env" },
         },
       },
-    } as unknown as EasyConfig,
+    } as unknown as PlayerOneConfig,
     env: {} as NodeJS.ProcessEnv,
   });
 }
@@ -95,7 +95,7 @@ function expectUnresolvedLocalAuthSecretRefFailure(params: {
             default: { source: "env" },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       env: {} as NodeJS.ProcessEnv,
     }),
   ).toThrow(params.errorPath);
@@ -159,9 +159,9 @@ describe("resolveGatewayCredentialsFromConfig", () => {
         },
       }),
       env: {
-        EASY_GATEWAY_TOKEN: "env-token",
-        EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
-        EASY_SERVICE_KIND: "gateway",
+        PLAYER_ONE_GATEWAY_TOKEN: "env-token",
+        PLAYER_ONE_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+        PLAYER_ONE_SERVICE_KIND: "gateway",
       } as NodeJS.ProcessEnv,
     });
     expect(resolved).toEqual({
@@ -220,12 +220,12 @@ describe("resolveGatewayCredentialsFromConfig", () => {
           mode: "local",
           auth: {
             mode: "token",
-            token: "${EASY_GATEWAY_TOKEN}",
+            token: "${PLAYER_ONE_GATEWAY_TOKEN}",
           },
         },
       }),
       env: {
-        EASY_GATEWAY_TOKEN: "env-token",
+        PLAYER_ONE_GATEWAY_TOKEN: "env-token",
       } as NodeJS.ProcessEnv,
     });
 
@@ -243,7 +243,7 @@ describe("resolveGatewayCredentialsFromConfig", () => {
             mode: "local",
             auth: {
               mode: "token",
-              token: "${EASY_GATEWAY_TOKEN}",
+              token: "${PLAYER_ONE_GATEWAY_TOKEN}",
             },
           },
         }),
@@ -368,7 +368,7 @@ describe("resolveGatewayCredentialsFromConfig", () => {
         },
       }),
       env: {
-        EASY_GATEWAY_TOKEN: "env-token",
+        PLAYER_ONE_GATEWAY_TOKEN: "env-token",
       } as NodeJS.ProcessEnv,
       remoteTokenFallback: "remote-only",
     });
@@ -392,7 +392,7 @@ describe("resolveGatewayCredentialsFromConfig", () => {
               default: { source: "env" },
             },
           },
-        } as unknown as EasyConfig,
+        } as unknown as PlayerOneConfig,
         env: {} as NodeJS.ProcessEnv,
         remoteTokenFallback: "remote-only",
       }),
@@ -416,7 +416,7 @@ describe("resolveGatewayCredentialsFromConfig", () => {
           default: { source: "env" },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
   }
 
   it("ignores unresolved local token ref in remote-only mode when local auth mode is token", () => {
@@ -460,7 +460,7 @@ describe("resolveGatewayCredentialsFromConfig", () => {
             default: { source: "env" },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       env: {} as NodeJS.ProcessEnv,
     });
     expect(resolved).toEqual({
@@ -486,7 +486,7 @@ describe("resolveGatewayCredentialsFromConfig", () => {
               default: { source: "env" },
             },
           },
-        } as unknown as EasyConfig,
+        } as unknown as PlayerOneConfig,
         env: {} as NodeJS.ProcessEnv,
         remotePasswordFallback: "remote-only", // pragma: allowlist secret
       }),
@@ -500,8 +500,8 @@ describe("resolveGatewayCredentialsFromValues", () => {
       configToken: "config-token",
       configPassword: "config-password", // pragma: allowlist secret
       env: {
-        EASY_GATEWAY_TOKEN: "env-token",
-        EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+        PLAYER_ONE_GATEWAY_TOKEN: "env-token",
+        PLAYER_ONE_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
       } as NodeJS.ProcessEnv,
       tokenPrecedence: "config-first",
       passwordPrecedence: "config-first", // pragma: allowlist secret
@@ -517,8 +517,8 @@ describe("resolveGatewayCredentialsFromValues", () => {
       configToken: "config-token",
       configPassword: "config-password", // pragma: allowlist secret
       env: {
-        EASY_GATEWAY_TOKEN: "env-token",
-        EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+        PLAYER_ONE_GATEWAY_TOKEN: "env-token",
+        PLAYER_ONE_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
       } as NodeJS.ProcessEnv,
     });
     expect(resolved).toEqual({
@@ -529,8 +529,8 @@ describe("resolveGatewayCredentialsFromValues", () => {
 
   it("rejects unresolved env var placeholders in config credentials", () => {
     const resolved = resolveGatewayCredentialsFromValues({
-      configToken: "${EASY_GATEWAY_TOKEN}",
-      configPassword: "${EASY_GATEWAY_PASSWORD}",
+      configToken: "${PLAYER_ONE_GATEWAY_TOKEN}",
+      configPassword: "${PLAYER_ONE_GATEWAY_PASSWORD}",
       env: {} as NodeJS.ProcessEnv,
       tokenPrecedence: "config-first",
       passwordPrecedence: "config-first", // pragma: allowlist secret

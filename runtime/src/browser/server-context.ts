@@ -1,7 +1,7 @@
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
 import { getBrowserAgentActivity } from "./agent-activity.js";
 import { isChromeMcpSessionReady } from "./chrome-mcp.js";
-import { isChromeReachable, resolveEasyUserDataDir } from "./chrome.js";
+import { isChromeReachable, resolvePlayerOneUserDataDir } from "./chrome.js";
 import type { ResolvedBrowserProfile } from "./config.js";
 import { resolveProfile } from "./config.js";
 import { BrowserProfileNotFoundError, toBrowserErrorResponse } from "./errors.js";
@@ -100,7 +100,7 @@ function createProfileContext(opts: ContextOptions, profile: ResolvedBrowserProf
     getProfileState,
     stopRunningBrowser,
     isHttpReachable,
-    resolveEasyUserDataDir,
+    resolvePlayerOneUserDataDir,
   });
 
   return {

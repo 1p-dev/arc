@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../../src/config/config.js";
 import type { RuntimeEnv } from "../../../../src/runtime.js";
 import { deliverDiscordReply } from "./reply-delivery.js";
 import { __testing as threadBindingTesting, createThreadBindingManager } from "./thread-bindings.js";
@@ -27,7 +27,7 @@ describe("deliverDiscordReply", () => {
   const runtime = {} as RuntimeEnv;
   const cfg = {
     channels: { discord: { token: "test-token" } },
-  } as EasyConfig;
+  } as PlayerOneConfig;
   const expectBotSendRetrySuccess = async (status: number, message: string) => {
     sendMessageDiscordMock
       .mockRejectedValueOnce(Object.assign(new Error(message), { status }))

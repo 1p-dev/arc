@@ -26,15 +26,15 @@ const PUBLIC_ORIGIN = "https://alpha.example";
 let previousPublicUrl: string | undefined;
 
 beforeEach(() => {
-  previousPublicUrl = process.env.EASY_GATEWAY_PUBLIC_URL;
-  process.env.EASY_GATEWAY_PUBLIC_URL = PUBLIC_ORIGIN;
+  previousPublicUrl = process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = PUBLIC_ORIGIN;
 });
 
 afterEach(() => {
   if (previousPublicUrl === undefined) {
-    delete process.env.EASY_GATEWAY_PUBLIC_URL;
+    delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
   } else {
-    process.env.EASY_GATEWAY_PUBLIC_URL = previousPublicUrl;
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = previousPublicUrl;
   }
 });
 

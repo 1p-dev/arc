@@ -35,8 +35,8 @@ vi.mock("./external-cli-sync.js", () => ({
   syncExternalCliCredentials: mocks.syncExternalCliCredentials, // secret-scan-ok: mock function
 }));
 
-const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const { deleteAuthProfile, OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS, refreshOAuthProfileWithLock, upsertAuthProfile } =
   await import("./profiles.js");
@@ -161,7 +161,7 @@ describe("OAuth refresh exchange failure classification", () => {
     "treats validated Pi %s evidence as non-terminal despite terminal-looking prose",
     (stage, response, message) => {
       const error = new Error(message);
-      Object.defineProperty(error, Symbol.for("openclaw.pi-oauth-refresh-failure.v1"), {
+      Object.defineProperty(error, Symbol.for("player-one.pi-oauth-refresh-failure.v1"), {
         value: { stage, response, status: 401 },
       });
 
@@ -171,7 +171,7 @@ describe("OAuth refresh exchange failure classification", () => {
 
   it("treats a Pi credential-exchange invalid_refresh_token code as terminal (#480)", () => {
     const error = new Error("OpenAI Codex token refresh failed (401)");
-    Object.defineProperty(error, Symbol.for("openclaw.pi-oauth-refresh-failure.v1"), {
+    Object.defineProperty(error, Symbol.for("player-one.pi-oauth-refresh-failure.v1"), {
       value: {
         stage: "credential_exchange",
         response: "rejected",
@@ -184,7 +184,7 @@ describe("OAuth refresh exchange failure classification", () => {
 
   it("treats a Pi credential-exchange token_expired code as terminal (#480 sweep)", () => {
     const error = new Error("OpenAI Codex token refresh failed (401)");
-    Object.defineProperty(error, Symbol.for("openclaw.pi-oauth-refresh-failure.v1"), {
+    Object.defineProperty(error, Symbol.for("player-one.pi-oauth-refresh-failure.v1"), {
       value: {
         stage: "credential_exchange",
         response: "rejected",
@@ -199,7 +199,7 @@ describe("OAuth refresh exchange failure classification", () => {
     // The stage gate is the protection against false terminals from
     // pre/post-exchange failures that merely mention a terminal code.
     const error = new Error("discovery failed: cached invalid_refresh_token response");
-    Object.defineProperty(error, Symbol.for("openclaw.pi-oauth-refresh-failure.v1"), {
+    Object.defineProperty(error, Symbol.for("player-one.pi-oauth-refresh-failure.v1"), {
       value: {
         stage: "pre_exchange",
         response: "none",
@@ -212,7 +212,7 @@ describe("OAuth refresh exchange failure classification", () => {
 
   it("honors validated Pi credential-exchange rejection evidence", () => {
     const error = new Error("provider rejected the exchange");
-    Object.defineProperty(error, Symbol.for("openclaw.pi-oauth-refresh-failure.v1"), {
+    Object.defineProperty(error, Symbol.for("player-one.pi-oauth-refresh-failure.v1"), {
       value: {
         stage: "credential_exchange",
         response: "credential_rejected",
@@ -351,7 +351,7 @@ describe("refreshOAuthProfileWithLock", () => {
   let authPath: string;
 
   beforeEach(() => {
-    agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-oauth-replace-"));
+    agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-oauth-replace-"));
     authPath = path.join(agentDir, "auth-profiles.json");
     mocks.syncExternalCliCredentials.mockReset();
     mocks.syncExternalCliCredentials.mockImplementation((_: AuthProfileStore) => false);
@@ -430,9 +430,9 @@ describe("refreshOAuthProfileWithLock", () => {
       return true;
     });
 
-    const previousAgentDir = process.env.EASY_AGENT_DIR;
+    const previousAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
-    process.env.EASY_AGENT_DIR = agentDir;
+    process.env.PLAYER_ONE_AGENT_DIR = agentDir;
     process.env.PI_CODING_AGENT_DIR = agentDir;
     try {
       const loaded = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
@@ -448,9 +448,9 @@ describe("refreshOAuthProfileWithLock", () => {
       });
     } finally {
       if (previousAgentDir === undefined) {
-        delete process.env.EASY_AGENT_DIR;
+        delete process.env.PLAYER_ONE_AGENT_DIR;
       } else {
-        process.env.EASY_AGENT_DIR = previousAgentDir;
+        process.env.PLAYER_ONE_AGENT_DIR = previousAgentDir;
       }
       if (previousPiAgentDir === undefined) {
         delete process.env.PI_CODING_AGENT_DIR;
@@ -868,9 +868,9 @@ describe("refreshOAuthProfileWithLock", () => {
 
   afterAll(() => {
     if (previousSingleStore === undefined) {
-      delete process.env.EASY_AUTH_SINGLE_STORE;
+      delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     } else {
-      process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = previousSingleStore;
     }
   });
 

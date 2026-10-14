@@ -17,7 +17,7 @@
  * verbatim under rule 10's two controls (coverage: every non-blank line lands
  * in exactly one module; identity: each body re-derived from the original's
  * line ranges and compared). What stayed is the 31 that reach
- * `EasyPluginApi` -- `registerFlowRuntimeGateway`, the handler map it
+ * `PlayerOnePluginApi` -- `registerFlowRuntimeGateway`, the handler map it
  * installs, `injectMessageIntoSession`, `callAgent` -- which wait on the boot
  * wiring's retirement.
  *
@@ -58,7 +58,7 @@ export type FlowRuntimeCredentialExecutor = (input: FlowRuntimeCredentialExecuto
  * so a module variable would leave the installer writing one copy and the
  * readers finding none.
  */
-export const CREDENTIAL_EXECUTOR_KEY = Symbol.for("easy.flowdown.runtime.credential-executor");
+export const CREDENTIAL_EXECUTOR_KEY = Symbol.for("player-one.flowdown.runtime.credential-executor");
 
 export function credentialExecutorSlot(): { current?: FlowRuntimeCredentialExecutor } {
   return resolveGlobalSingleton<{ current?: FlowRuntimeCredentialExecutor }>(CREDENTIAL_EXECUTOR_KEY, () => ({}));

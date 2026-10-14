@@ -2,7 +2,7 @@
  * The naming probe, run INSIDE a container against the settled tree.
  *
  * Answers, from the SHIPPED resolver rather than from this harness's opinion:
- *   - what `resolveStateDir()` returns (the seam `easy/plugin-sdk/state-paths`
+ *   - what `resolveStateDir()` returns (the seam `player-one/plugin-sdk/state-paths`
  *     re-exports the canon resolver, so this is the runtime's own answer);
  *   - the lstat/readlink shape of every Easy and legacy spelling that matters;
  *   - the inode behind each spelling, so "same file through all spellings" is
@@ -20,7 +20,7 @@ const home = process.argv[2] ?? process.env.HOME ?? "/home/node";
 async function loadResolver() {
   // The dist path first (this is how a container resolves it); the bare
   // specifier is the fallback for a layout where /app is not the package root.
-  for (const specifier of ["/app/dist/plugin-sdk/state-paths.js", "easy/plugin-sdk/state-paths"]) {
+  for (const specifier of ["/app/dist/plugin-sdk/state-paths.js", "player-one/plugin-sdk/state-paths"]) {
     try {
       return { specifier, module: await import(specifier) };
     } catch {
@@ -68,15 +68,15 @@ const resolver = await loadResolver();
 const stateDir = resolver?.module?.resolveStateDir ? resolver.module.resolveStateDir() : null;
 
 const spellings = [
-  path.join(home, ".easy"),
-  path.join(home, ".openclaw"),
-  path.join(home, ".easy", "openclaw.json"),
-  path.join(home, ".easy", "easy.json"),
-  path.join(home, ".openclaw", "openclaw.json"),
-  path.join(home, ".openclaw", "easy.json"),
+  path.join(home, ".1p"),
+  path.join(home, ".1p"),
+  path.join(home, ".1p", "1p.json"),
+  path.join(home, ".1p", "1p.json"),
+  path.join(home, ".1p", "1p.json"),
+  path.join(home, ".1p", "1p.json"),
 ];
 if (stateDir) {
-  spellings.push(stateDir, path.join(stateDir, "openclaw.json"), path.join(stateDir, "easy.json"));
+  spellings.push(stateDir, path.join(stateDir, "1p.json"), path.join(stateDir, "1p.json"));
 }
 
 const out = {
@@ -84,13 +84,13 @@ const out = {
   resolverSpecifier: resolver?.specifier ?? null,
   resolvedStateDir: stateDir,
   env: {
-    EASY_STATE_DIR: process.env.EASY_STATE_DIR ?? null,
-    OPENCLAW_STATE_DIR: process.env.OPENCLAW_STATE_DIR ?? null,
-    EASY_CONFIG_DIR: process.env.EASY_CONFIG_DIR ?? null,
-    OPENCLAW_CONFIG_DIR: process.env.OPENCLAW_CONFIG_DIR ?? null,
-    EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH ?? null,
-    OPENCLAW_CONFIG_PATH: process.env.OPENCLAW_CONFIG_PATH ?? null,
-    OPENCLAW_BUNDLED_PLUGIN_ROOT: process.env.OPENCLAW_BUNDLED_PLUGIN_ROOT ?? null,
+    PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR ?? null,
+    PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR ?? null,
+    PLAYER_ONE_CONFIG_DIR: process.env.PLAYER_ONE_CONFIG_DIR ?? null,
+    PLAYER_ONE_CONFIG_DIR: process.env.PLAYER_ONE_CONFIG_DIR ?? null,
+    PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH ?? null,
+    PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH ?? null,
+    PLAYER_ONE_BUNDLED_PLUGIN_ROOT: process.env.PLAYER_ONE_BUNDLED_PLUGIN_ROOT ?? null,
   },
   entries: {},
   configBytes: {},

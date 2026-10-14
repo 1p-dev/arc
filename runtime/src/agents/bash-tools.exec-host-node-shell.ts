@@ -3,7 +3,7 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { NODE_SHELL_CLOSE_COMMAND, NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
 import { registerNodeShellRun, type NodeShellRunListener } from "../infra/node-shell-runs.js";
 import { recordNodeUse } from "../infra/node-usage.js";
-import { readRiderModeFromCaps, riderCapsAdmitShell, riderModeRefusalMessage } from "../infra/rider-mode.js";
+import { readSidekickModeFromCaps, sidekickCapsAdmitShell, sidekickModeRefusalMessage } from "../infra/sidekick-mode.js";
 import { logInfo } from "../logger.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { createStreamScrubber, scrubExactValues } from "../vault/exact-scrub.js";
@@ -36,7 +36,7 @@ import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { callGatewayTool } from "./tools/gateway.js";
 
 /**
- * `exec host=node` against an Easy Rider computer.
+ * `exec host=node` against a Sidekick computer.
  *
  * The headless node host next door (`bash-tools.exec-host-node.ts`) prepares an
  * argv through `system.run.prepare` and runs one detached process. This path is
@@ -119,7 +119,7 @@ type HeldNodeShellRun = {
  * Hold the run id BEFORE the invoke, because the exit can beat the answer.
  *
  * The computer streams from a task it spawns and orders nothing between that
- * task and the acknowledgement it answers the invoke with (the Easy Rider core
+ * task and the acknowledgement it answers the invoke with (the Sidekick core
  * emits `shell.exit` from the spawned run), while the gateway drops a
  * `shell.exit` for a run nobody holds, silently and by design
  * (`gateway/server-node-events.ts`). Registering after the acknowledgement
@@ -271,9 +271,9 @@ export async function executeNodeShellCommand(
   // reference for a command that was never going to run. Two answers admit a
   // shell since the ruling of 2026-09-07: Full access, and Change things with
   // Run commands ticked.
-  const declaredMode = readRiderModeFromCaps(params.node.caps);
-  if (declaredMode && !riderCapsAdmitShell(params.node.caps)) {
-    throw new Error(riderModeRefusalMessage(computer, declaredMode));
+  const declaredMode = readSidekickModeFromCaps(params.node.caps);
+  if (declaredMode && !sidekickCapsAdmitShell(params.node.caps)) {
+    throw new Error(sidekickModeRefusalMessage(computer, declaredMode));
   }
   const limits = resolveNodeOutputLimits(params.nodeOutput);
   // Three different numbers, deliberately: the computer caps the run at the

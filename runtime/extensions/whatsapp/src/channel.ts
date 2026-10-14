@@ -1,9 +1,9 @@
-import { buildDmGroupAccountAllowlistAdapter } from "easy/plugin-sdk/allowlist-config-edit";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
+import { buildDmGroupAccountAllowlistAdapter } from "player-one/plugin-sdk/allowlist-config-edit";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
 import {
   createAsyncComputedAccountStatusAdapter,
   createDefaultChannelRuntimeState,
-} from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/status-helpers";
 // WhatsApp-specific imports from local extension code (moved from src/web/ and src/channels/plugins/)
 import { resolveWhatsAppAccount, type ResolvedWhatsAppAccount } from "./accounts.js";
 import type { WebChannelStatus } from "./auto-reply/types.js";

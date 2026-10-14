@@ -99,7 +99,7 @@ async function publishWithFace(params: {
   }
   // The workspace is NAMED on the entry rather than left to the resolver's
   // default: a single-agent config makes that agent the default one, and the
-  // default's workspace is the developer's real `~/.openclaw/workspace`. A test
+  // default's workspace is the developer's real `~/.1p/workspace`. A test
   // that wrote a face there would be writing outside its own temp directory.
   const workspace = path.join(env.directory, `workspace-${params.hostAgentId}`);
   fs.mkdirSync(workspace, { recursive: true });

@@ -24,7 +24,7 @@ describe("icon allow-list parity", () => {
     for (const name of ["lock", "key", "shield", "credit-card", "wallet", "banknote"]) expect(iconFor(name)).toBeNull();
   });
 
-  it("draws Easy's chrome icons only through ChromeIcon: never for a card, and nothing for a name it does not know", () => {
+  it("draws Player One's chrome icons only through ChromeIcon: never for a card, and nothing for a name it does not know", () => {
     for (const name of CHROME_NAMES) {
       expect(iconFor(name), name).toBeNull();
       expect(ICONS, name).not.toContain(name);

@@ -1,4 +1,4 @@
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
 import { resolveSignalAccount } from "./accounts.js";
 
 export function resolveSignalRpcContext(

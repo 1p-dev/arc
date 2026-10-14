@@ -80,7 +80,7 @@ describe("extractToolResultMediaPaths", () => {
   });
 
   it("falls back to details.path when image content exists but no MEDIA: text", () => {
-    // Pi SDK read tool doesn't include MEDIA: but Easy imageResult
+    // Pi SDK read tool doesn't include MEDIA: but Player One imageResult
     // sets details.path as fallback.
     const result = {
       content: [

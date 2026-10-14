@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 vi.mock("../../config/sessions.js", () => ({
-  CURRENT_EASY_SESSION_VERSION: 1,
+  CURRENT_PLAYER_ONE_SESSION_VERSION: 1,
   loadSessionStore: vi.fn(),
   getSessionEntry: vi.fn(),
   resolveStorePath: vi.fn().mockReturnValue("/tmp/test-store.json"),
@@ -57,7 +57,7 @@ function resolveWithStoredEntry(params?: {
   vi.mocked(evaluateSessionFreshness).mockReturnValue({ fresh: params?.fresh ?? true });
 
   return resolveCronSession({
-    cfg: {} as EasyConfig,
+    cfg: {} as PlayerOneConfig,
     sessionKey,
     agentId: "main",
     nowMs: NOW_MS,
@@ -113,7 +113,7 @@ describe("resolveCronSession", () => {
     expect(result.sessionEntry.providerOverride).toBeUndefined();
     expect(result.sessionEntry.model).toBeUndefined();
     expect(result.isNewSession).toBe(true);
-    expect(result.sessionEntry.easySessionVersion).toBe(1);
+    expect(result.sessionEntry.playerOneSessionVersion).toBe(1);
   });
 
   // New tests for session reuse behavior (#18027)
@@ -130,7 +130,7 @@ describe("resolveCronSession", () => {
 
       expect(result.sessionEntry.sessionId).toBe("existing-session-id-123");
       expect(result.isNewSession).toBe(false);
-      expect(result.sessionEntry.easySessionVersion).toBeUndefined();
+      expect(result.sessionEntry.playerOneSessionVersion).toBeUndefined();
       expect(result.systemSent).toBe(true);
       expect(clearBootstrapSnapshot).not.toHaveBeenCalled();
     });
@@ -161,7 +161,7 @@ describe("resolveCronSession", () => {
 
       expect(result.sessionEntry.sessionId).not.toBe("old-session-id");
       expect(result.isNewSession).toBe(true);
-      expect(result.sessionEntry.easySessionVersion).toBe(1);
+      expect(result.sessionEntry.playerOneSessionVersion).toBe(1);
       expect(result.systemSent).toBe(false);
       expect(result.sessionEntry.modelOverride).toBe("gpt-4.1-mini");
       expect(result.sessionEntry.providerOverride).toBe("openai");

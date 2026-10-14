@@ -12,9 +12,9 @@ import {
 } from "./widearea-dns.js";
 
 const baseZoneOpts: WideAreaGatewayZoneOpts = {
-  domain: "openclaw.internal.",
+  domain: "player-one.internal.",
   gatewayPort: 18789,
-  displayName: "Mac Studio (OpenClaw)",
+  displayName: "Mac Studio (Player One)",
   tailnetIPv4: "100.123.224.76",
   hostLabel: "studio-london",
   instanceLabel: "studio-london",
@@ -31,9 +31,9 @@ afterEach(() => {
 
 describe("wide-area DNS discovery domain helpers", () => {
   it.each([
-    { value: "openclaw.internal", expected: "openclaw.internal." },
-    { value: "openclaw.internal.", expected: "openclaw.internal." },
-    { value: "  openclaw.internal  ", expected: "openclaw.internal." },
+    { value: "player-one.internal", expected: "player-one.internal." },
+    { value: "player-one.internal.", expected: "player-one.internal." },
+    { value: "  player-one.internal  ", expected: "player-one.internal." },
     { value: "", expected: null },
     { value: "   ", expected: null },
     { value: null, expected: null },
@@ -46,7 +46,7 @@ describe("wide-area DNS discovery domain helpers", () => {
     {
       name: "prefers config domain over env",
       params: {
-        env: { EASY_WIDE_AREA_DOMAIN: "env.internal" } as NodeJS.ProcessEnv,
+        env: { PLAYER_ONE_WIDE_AREA_DOMAIN: "env.internal" } as NodeJS.ProcessEnv,
         configDomain: "config.internal",
       },
       expected: "config.internal.",
@@ -54,14 +54,14 @@ describe("wide-area DNS discovery domain helpers", () => {
     {
       name: "falls back to env domain",
       params: {
-        env: { EASY_WIDE_AREA_DOMAIN: "env.internal" } as NodeJS.ProcessEnv,
+        env: { PLAYER_ONE_WIDE_AREA_DOMAIN: "env.internal" } as NodeJS.ProcessEnv,
       },
       expected: "env.internal.",
     },
     {
       name: "returns null when both sources are blank",
       params: {
-        env: { EASY_WIDE_AREA_DOMAIN: "   " } as NodeJS.ProcessEnv,
+        env: { PLAYER_ONE_WIDE_AREA_DOMAIN: "   " } as NodeJS.ProcessEnv,
         configDomain: " ",
       },
       expected: null,
@@ -71,42 +71,42 @@ describe("wide-area DNS discovery domain helpers", () => {
   });
 
   it("builds the default zone path from the normalized domain", () => {
-    expect(getWideAreaZonePath("openclaw.internal.")).toBe(path.join(utils.CONFIG_DIR, "dns", "openclaw.internal.db"));
+    expect(getWideAreaZonePath("player-one.internal.")).toBe(path.join(utils.CONFIG_DIR, "dns", "player-one.internal.db"));
   });
 });
 
 describe("wide-area DNS-SD zone rendering", () => {
   it("renders a zone with gateway PTR/SRV/TXT records", () => {
     const txt = renderWideAreaGatewayZoneText({
-      domain: "openclaw.internal.",
+      domain: "player-one.internal.",
       serial: 2025121701,
       gatewayPort: 18789,
-      displayName: "Mac Studio (OpenClaw)",
+      displayName: "Mac Studio (Player One)",
       tailnetIPv4: "100.123.224.76",
       tailnetIPv6: "fd7a:115c:a1e0::8801:e04c",
       hostLabel: "studio-london",
       instanceLabel: "studio-london",
       sshPort: 22,
-      cliPath: "/opt/homebrew/bin/openclaw",
+      cliPath: "/opt/homebrew/bin/player-one",
     });
 
-    expect(txt).toContain(`$ORIGIN openclaw.internal.`);
+    expect(txt).toContain(`$ORIGIN player-one.internal.`);
     expect(txt).toContain(`studio-london IN A 100.123.224.76`);
     expect(txt).toContain(`studio-london IN AAAA fd7a:115c:a1e0::8801:e04c`);
-    expect(txt).toContain(`_openclaw-gw._tcp IN PTR studio-london._openclaw-gw._tcp`);
-    expect(txt).toContain(`studio-london._openclaw-gw._tcp IN SRV 0 0 18789 studio-london`);
-    expect(txt).toContain(`displayName=Mac Studio (OpenClaw)`);
+    expect(txt).toContain(`_playerOne-gw._tcp IN PTR studio-london._playerOne-gw._tcp`);
+    expect(txt).toContain(`studio-london._playerOne-gw._tcp IN SRV 0 0 18789 studio-london`);
+    expect(txt).toContain(`displayName=Mac Studio (Player One)`);
     expect(txt).toContain(`gatewayPort=18789`);
     expect(txt).toContain(`sshPort=22`);
-    expect(txt).toContain(`cliPath=/opt/homebrew/bin/openclaw`);
+    expect(txt).toContain(`cliPath=/opt/homebrew/bin/player-one`);
   });
 
   it("includes tailnetDns when provided", () => {
     const txt = renderWideAreaGatewayZoneText({
-      domain: "openclaw.internal.",
+      domain: "player-one.internal.",
       serial: 2025121701,
       gatewayPort: 18789,
-      displayName: "Mac Studio (OpenClaw)",
+      displayName: "Mac Studio (Player One)",
       tailnetIPv4: "100.123.224.76",
       tailnetDns: "peters-mac-studio-1.sheep-coho.ts.net",
       hostLabel: "studio-london",
@@ -118,27 +118,27 @@ describe("wide-area DNS-SD zone rendering", () => {
 
   it("includes gateway TLS TXT fields and trims display metadata", () => {
     const txt = renderWideAreaGatewayZoneText({
-      domain: "openclaw.internal",
+      domain: "player-one.internal",
       serial: 2025121701,
       gatewayPort: 18789,
-      displayName: "  Mac Studio (OpenClaw)  ",
+      displayName: "  Mac Studio (Player One)  ",
       tailnetIPv4: "100.123.224.76",
       hostLabel: " Studio London ",
       instanceLabel: " Studio London ",
       gatewayTlsEnabled: true,
       gatewayTlsFingerprintSha256: "abc123",
       tailnetDns: " tailnet.ts.net ",
-      cliPath: " /opt/homebrew/bin/openclaw ",
+      cliPath: " /opt/homebrew/bin/player-one ",
     });
 
-    expect(txt).toContain(`$ORIGIN openclaw.internal.`);
+    expect(txt).toContain(`$ORIGIN player-one.internal.`);
     expect(txt).toContain(`studio-london IN A 100.123.224.76`);
-    expect(txt).toContain(`studio-london._openclaw-gw._tcp IN TXT`);
-    expect(txt).toContain(`displayName=Mac Studio (OpenClaw)`);
+    expect(txt).toContain(`studio-london._playerOne-gw._tcp IN TXT`);
+    expect(txt).toContain(`displayName=Mac Studio (Player One)`);
     expect(txt).toContain(`gatewayTls=1`);
     expect(txt).toContain(`gatewayTlsSha256=abc123`);
     expect(txt).toContain(`tailnetDns=tailnet.ts.net`);
-    expect(txt).toContain(`cliPath=/opt/homebrew/bin/openclaw`);
+    expect(txt).toContain(`cliPath=/opt/homebrew/bin/player-one`);
   });
 });
 
@@ -158,7 +158,7 @@ describe("wide-area DNS zone writes", () => {
     const result = await writeWideAreaGatewayZone(makeZoneOpts());
 
     expect(result).toEqual({
-      zonePath: getWideAreaZonePath("openclaw.internal."),
+      zonePath: getWideAreaZonePath("player-one.internal."),
       changed: false,
     });
     expect(writeSpy).not.toHaveBeenCalled();
@@ -178,11 +178,11 @@ describe("wide-area DNS zone writes", () => {
     );
 
     expect(result).toEqual({
-      zonePath: getWideAreaZonePath("openclaw.internal."),
+      zonePath: getWideAreaZonePath("player-one.internal."),
       changed: true,
     });
     expect(writeSpy).toHaveBeenCalledWith(
-      getWideAreaZonePath("openclaw.internal."),
+      getWideAreaZonePath("player-one.internal."),
       expect.stringContaining("@ IN SOA ns1 hostmaster 2026031305 7200 3600 1209600 60"),
       "utf-8",
     );

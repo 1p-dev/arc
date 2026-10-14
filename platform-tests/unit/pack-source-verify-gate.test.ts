@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const paths = vi.hoisted(() => ({ configHome: "" }));
 
 // The double follows the code: the moved module calls the canon resolver by
-// its own name (`easyConfigHomePath`), so a double on the easy-paths seam --
+// its own name (`playerOneConfigHomePath`), so a double on the player-one-paths seam --
 // or on the seam's alias `configHomePath` -- is inert, and the gate then looks
 // for the scanner in the real config home.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  easyConfigHomePath: (...parts: string[]) => path.join(paths.configHome, ...parts),
+  playerOneConfigHomePath: (...parts: string[]) => path.join(paths.configHome, ...parts),
 }));
 
 import {

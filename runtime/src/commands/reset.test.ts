@@ -30,16 +30,16 @@ describe("resetCommand", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resolveCleanupPlanFromDisk.mockReturnValue({
-      stateDir: "/tmp/.openclaw",
-      configPath: "/tmp/.openclaw/openclaw.json",
-      oauthDir: "/tmp/.openclaw/credentials",
-      credentialDirs: ["/tmp/.openclaw/credentials"],
+      stateDir: "/tmp/.1p",
+      configPath: "/tmp/.1p/1p.json",
+      oauthDir: "/tmp/.1p/credentials",
+      credentialDirs: ["/tmp/.1p/credentials"],
       configInsideState: true,
       oauthInsideState: true,
-      workspaceDirs: ["/tmp/.openclaw/workspace"],
+      workspaceDirs: ["/tmp/.1p/workspace"],
     });
     removePath.mockResolvedValue({ ok: true });
-    listAgentSessionDirs.mockResolvedValue(["/tmp/.openclaw/agents/main/sessions"]);
+    listAgentSessionDirs.mockResolvedValue(["/tmp/.1p/agents/main/sessions"]);
     removeStateAndLinkedPaths.mockResolvedValue(undefined);
     removeWorkspaceDirs.mockResolvedValue(undefined);
     vi.spyOn(runtime, "log").mockImplementation(() => {});
@@ -54,7 +54,7 @@ describe("resetCommand", () => {
       dryRun: true,
     });
 
-    expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("easy backup create"));
+    expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("1p backup create"));
   });
 
   it("does not recommend backup for config-only reset", async () => {
@@ -65,6 +65,6 @@ describe("resetCommand", () => {
       dryRun: true,
     });
 
-    expect(runtime.log).not.toHaveBeenCalledWith(expect.stringContaining("easy backup create"));
+    expect(runtime.log).not.toHaveBeenCalledWith(expect.stringContaining("1p backup create"));
   });
 });

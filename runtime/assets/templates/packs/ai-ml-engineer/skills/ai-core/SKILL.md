@@ -1,7 +1,7 @@
 ---
 name: ai-core
 description: "The always-applies operating method for shipping LLM/ML features — the gates, the complexity ladder, and the order every AI build runs on, whatever the branch."
-metadata: {"easy": {"emoji": "🤖", "always": false}}
+metadata: {"player-one": {"emoji": "🤖", "always": false}}
 disable-model-invocation: true
 ---
 

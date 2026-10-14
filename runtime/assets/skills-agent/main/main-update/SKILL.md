@@ -3,7 +3,7 @@ name: main-update
 description: "Walk the operator through a platform update: automatic when the prompt shows an update pending, a manual check, an explicit version range, or resuming one skipped in the UI. Inspect and dry-run first, apply safe actions to every agent, close the run with a report and clear_update."
 tags: [update, upgrade, version, release-notes, migration, clear_update, platform, walkthrough]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F504"
     always: false
 disable-model-invocation: true
@@ -15,7 +15,7 @@ Load this skill when any of these is true:
 
 - Your system prompt shows a **"Platform update pending"** directive at the top. The platform has been upgraded since you last caught up and there are release notes to walk the user through.
 - The first line of main's `AGENTS.md` says **"Update from X -> Y was skipped and must be resumed as soon as possible."** Treat that line as a durable instruction to resume the exact `(X, Y]` range now.
-- The user asks you to check for or run platform updates (e.g. on a host where `EASY_UPDATE_GATE=off` disables the automatic directive).
+- The user asks you to check for or run platform updates (e.g. on a host where `PLAYER_ONE_UPDATE_GATE=off` disables the automatic directive).
 - The user asks you to **rerun a specific version range** -- "run update from 0.1.10 to 0.1.13", "process 0.1.11 and 0.1.12", "rerun 0.1.8 through 0.1.10", etc. See **Invocation modes** below; the flow is the same but the filter in Step 1 is derived from the user's words instead of `update-db.json`.
 
 This is a coordination task, not silent work. The user should feel informed, not surprised.
@@ -102,10 +102,10 @@ Keep the reminder while any work remains. After a complete verified run, remove 
 
 Both paths differ per deploy (Docker vs bare-metal vs k8s), so **do not hardcode them**. The update directive at the top of your system prompt shows the two exact paths for this install:
 
-- **Shipped updates folder** -- the directive's `Shipped updates folder` line tells you where the shipped release notes live (e.g. `/app/team-orchestration/version-updates/` in Docker, `/home/<user>/.openclaw/extensions/team-orchestration/version-updates/` on bare-metal). Contains year subfolders (`2026/`, `2027/`, ...) with one file per version (`0.1.8.md`, `0.1.9.md`, ...).
+- **Shipped updates folder** -- the directive's `Shipped updates folder` line tells you where the shipped release notes live (e.g. `/app/team-orchestration/version-updates/` in Docker, `/home/<user>/.1p/extensions/team-orchestration/version-updates/` on bare-metal). Contains year subfolders (`2026/`, `2027/`, ...) with one file per version (`0.1.8.md`, `0.1.9.md`, ...).
 - **Update state file** -- the directive's `Update state file` line tells you the absolute path to `update-db.json`. Shape: `{ "lastVersion": "0.1.7", "updatedAt": "..." }`. If the file is missing on a disabled host (manual-run scenario), treat `lastVersion` as `"0.0.0"` -- everything is new.
 
-If you were invoked **without** a directive (manual run on a disabled host, or the user just asked you to check for updates), the shipped folder is at `<plugin dir>/version-updates/`. Typical plugin dirs: `/app/team-orchestration/` (Docker) or `<State dir>/extensions/team-orchestration/` (bare-metal, where the State dir defaults to `~/.openclaw`). Try the latter first when you're on a bare-metal systemd install -- if that path does not exist, try the Docker one.
+If you were invoked **without** a directive (manual run on a disabled host, or the user just asked you to check for updates), the shipped folder is at `<plugin dir>/version-updates/`. Typical plugin dirs: `/app/team-orchestration/` (Docker) or `<State dir>/extensions/team-orchestration/` (bare-metal, where the State dir defaults to `~/.1p`). Try the latter first when you're on a bare-metal systemd install -- if that path does not exist, try the Docker one.
 
 The plugin version is shown in the system prompt's update directive (`from X to Y`). You do not need to fetch it separately.
 
@@ -115,11 +115,11 @@ Before the step-by-step flow, internalise these six rules. Getting any of them w
 
 ### Rule A -- Apply updates to every agent, not just yourself
 
-Release notes are written in second-person ("read your `AGENTS.md`", "clean stale references in your memory system"). You are *main* -- you are reading them on behalf of the whole system. That means when an action targets agent-owned state (any file under `~/.openclaw/workspaces/<agentId>/`: `AGENTS.md`, a registered memory system's contract files at its system root (`README.md` / `READ.md` / `WRITE.md` / `system/access.json` -- only legacy engrams keep theirs under `fold/`, e.g. `fold/engram/memory.md`), `SKILL.md` under the workspace, `prompt-config.json`, and so on), you do the sweep across **every agent**, not just main.
+Release notes are written in second-person ("read your `AGENTS.md`", "clean stale references in your memory system"). You are *main* -- you are reading them on behalf of the whole system. That means when an action targets agent-owned state (any file under `~/.1p/workspaces/<agentId>/`: `AGENTS.md`, a registered memory system's contract files at its system root (`README.md` / `READ.md` / `WRITE.md` / `system/access.json` -- only legacy engrams keep theirs under `fold/`, e.g. `fold/engram/memory.md`), `SKILL.md` under the workspace, `prompt-config.json`, and so on), you do the sweep across **every agent**, not just main.
 
 - Enumerate the agents via `site_admin(action: "list_agents")`. Process main first (including yourself), then every worker / coordinator / sandbox / custom agent. Do not skip sandboxed agents -- their workspaces are part of the system.
 - For each agent, resolve its workspace path from the `site_admin` result (the `workspace` field), then apply the update's instructions to that agent's files.
-- Actions that target platform-level state (plugin config, openclaw.json, shipped skills, `.openclaw/services.json`, etc.) are done **once** -- those are not per-agent.
+- Actions that target platform-level state (plugin config, 1p.json, shipped skills, `.1p/services.json`, etc.) are done **once** -- those are not per-agent.
 - If an instruction is ambiguous about scope, ask the user. Do not guess silently.
 
 When reporting progress to the user, summarise per-action ("cleaned 42 stale references across 18 workspaces") rather than per-agent-per-action spam.
@@ -158,7 +158,7 @@ Dependencies still matter when actions don't cancel. If an older update sets up 
 
 Updates rewrite agent-owned state across the whole system. Getting the scope wrong or acting on a half-understood instruction can corrupt memory, break skills, or silently remove work the operator relies on. Before you execute *any* action from an update file, you need to actually know what you're doing.
 
-- **Search Fold** for every named thing the update mentions (skill names, config keys, file paths, concept names). Use the `pepper` MCP tools with descriptive natural-language queries across the relevant project slugs (`agency-agent`, `openclaw`, and any others listed under "Related Fold projects" in `AGENTS.md`). Check what exists now before you decide what the instruction should produce.
+- **Search Fold** for every named thing the update mentions (skill names, config keys, file paths, concept names). Use the `pepper` MCP tools with descriptive natural-language queries across the relevant project slugs (`player-one`, `openclaw`, and any others listed under "Related Fold projects" in `AGENTS.md`). Check what exists now before you decide what the instruction should produce.
 - **Check the current skills** the update references -- load them via `skills_load` or `context_search` and read them. A release note written months ago may refer to a skill that has since been renamed or replaced. Verify before editing.
 - **Check the docs** (Player One docs at the path in your `## System paths` block, plus any docs the update cites). Do not guess API shapes, config keys, or tool names -- look them up.
 - **Check the workspaces** before sweeping. Read one or two agent workspaces as samples to confirm the update's premise still holds ("does this file still contain the pattern the update wants me to fix?"). If the premise is stale, the action may be wrong.
@@ -250,7 +250,7 @@ If any read-only model check is unavailable, do not guess or claim the model is 
 
 This entire step is read-only. Run it without asking for permission. Identify the invocation mode (see "Invocation modes" above) first, then:
 
-1. **Mode 1 or 2:** Read the **update state file** at the path shown in the directive (or manual-run fallback: `~/.openclaw/workspaces/main/.openclaw/update-db.json`). Note `lastVersion`. If the file does not exist, assume `"0.0.0"`. **Mode 3 or 4:** skip this -- the explicit or first-line reminder range is your filter.
+1. **Mode 1 or 2:** Read the **update state file** at the path shown in the directive (or manual-run fallback: `~/.1p/workspaces/main/.1p/update-db.json`). Note `lastVersion`. If the file does not exist, assume `"0.0.0"`. **Mode 3 or 4:** skip this -- the explicit or first-line reminder range is your filter.
 2. List files under the **shipped updates folder** from the directive (recursively through year folders). Collect filenames that match `<semver>.md`.
 3. Sort them by semver (ascending). `0.1.9.md` comes after `0.1.8.md`. `0.1.10.md` comes after `0.1.9.md` (numeric compare, not lexicographic).
 4. Apply the filter:
@@ -269,7 +269,7 @@ With every pending update in hand, before you touch anything on disk:
    - **Conflict** (a later update touches the same thing differently, not as replacement but as collision) -- note the exact collision (which file / config / skill / paragraph) and plan a merged approach. Flag to the user before executing.
    - **Dependency** (this action sets up state a later update relies on) -- do in order, never skip.
    - **Independent** -- execute normally at the right scope.
-3. For each action that remains, decide scope with **Rule A (all-agents)**. Platform-level (openclaw.json, plugin config, shipped files) = do once. Agent-workspace (`AGENTS.md`, memory-system contract files at the system root (under `fold/` for legacy engrams only), `prompt-config.json`, workspace skills) = sweep all agents.
+3. For each action that remains, decide scope with **Rule A (all-agents)**. Platform-level (1p.json, plugin config, shipped files) = do once. Agent-workspace (`AGENTS.md`, memory-system contract files at the system root (under `fold/` for legacy engrams only), `prompt-config.json`, workspace skills) = sweep all agents.
 4. List the verification each remaining action will need (Rule F): which file to read back, which config section to re-read, which tool to re-check. Keep this in mind so you don't skip the check in the heat of the walkthrough.
 5. Run every supported dry-run or simulation for the planned actions now and use its result to refine the preview. This is read-only and needs no operator permission.
 6. Keep this plan in mind for Step 4. Do not persist it to disk.

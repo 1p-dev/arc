@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveEntriesWithActiveFallback, resolveModelEntries, resolvePrompt } from "./resolve.js";
 import type { MediaUnderstandingCapability } from "./types.js";
 
@@ -10,7 +10,7 @@ const providerRegistry = new Map<string, { capabilities: MediaUnderstandingCapab
 
 describe("resolveModelEntries", () => {
   it("uses provider capabilities for shared entries without explicit caps", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         media: {
           models: [{ provider: "openai", model: "gpt-5.2" }],
@@ -34,7 +34,7 @@ describe("resolveModelEntries", () => {
   });
 
   it("keeps per-capability entries even without explicit caps", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         media: {
           image: {
@@ -54,7 +54,7 @@ describe("resolveModelEntries", () => {
   });
 
   it("skips shared CLI entries without capabilities", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         media: {
           models: [{ type: "cli", command: "gemini", args: ["--file", "{{MediaPath}}"] }],
@@ -90,7 +90,7 @@ describe("resolveEntriesWithActiveFallback", () => {
   }
 
   function expectResolvedProviders(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     capability: ResolveWithFallbackInput["capability"];
     config: ResolveWithFallbackInput["config"];
     providers: string[];
@@ -105,7 +105,7 @@ describe("resolveEntriesWithActiveFallback", () => {
   }
 
   it("uses active model when enabled and no models are configured", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         media: {
           audio: { enabled: true },
@@ -122,7 +122,7 @@ describe("resolveEntriesWithActiveFallback", () => {
   });
 
   it("ignores active model when configured entries exist", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         media: {
           audio: { enabled: true, models: [{ provider: "openai", model: "whisper-1" }] },
@@ -139,7 +139,7 @@ describe("resolveEntriesWithActiveFallback", () => {
   });
 
   it("skips active model when provider lacks capability", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         media: {
           video: { enabled: true },
@@ -164,7 +164,7 @@ describe("resolvePrompt", () => {
   });
 
   it("passes a configured audio prompt through untouched", () => {
-    expect(resolvePrompt("audio", "Easy, Fold, Engram, Example Org")).toBe("Easy, Fold, Engram, Example Org");
+    expect(resolvePrompt("audio", "Player One, Fold, Engram, Example Org")).toBe("Player One, Fold, Engram, Example Org");
   });
 
   it("keeps the instruction defaults for image and video", () => {

@@ -121,9 +121,9 @@ describe("runMcpTool", () => {
         return { text: "ok" };
       },
     });
-    const connection = { origin: "https://easy.example.test", contactHandle: async () => "c-7kq2" };
+    const connection = { origin: "https://player-one.example.test", contactHandle: async () => "c-7kq2" };
     await runMcpTool({ tool: describing, caller: CALLER, args: {}, dispatch: async () => ({}), connection });
-    expect(seen).toEqual(["https://easy.example.test", "c-7kq2"]);
+    expect(seen).toEqual(["https://player-one.example.test", "c-7kq2"]);
   });
 });
 

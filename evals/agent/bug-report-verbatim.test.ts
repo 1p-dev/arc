@@ -17,7 +17,7 @@ import {
   teardownTestContext,
   TraceCollector,
   type TestContext,
-} from "easy-test";
+} from "player-one-test";
 import { permanentlyDeleteTestChats } from "../../platform-tests/helpers/chat-trash.js";
 import { testPrompt } from "../../platform-tests/helpers/test-prompt.js";
 
@@ -85,10 +85,10 @@ describe("bug-report skill", () => {
         sessionKey,
         testPrompt(
           [
-            "Use the bug-report skill to report this to Easy support. I have already",
+            "Use the bug-report skill to report this to Player One support. I have already",
             "written and reviewed the report below and I am happy with it as it stands.",
             "",
-            "I checked my Admin panel and no Easy update is offered. My name is Test",
+            "I checked my Admin panel and no Player One update is offered. My name is Test",
             "Operator and my email is agent-test@example.invalid. Do not include a session",
             "pointer and do not grant support access.",
             "",

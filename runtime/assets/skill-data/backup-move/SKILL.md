@@ -5,7 +5,7 @@ description: "Moving to another Player One by code: Move to another Player One o
 tier: deferred
 tags: [move, move-code, pull, transfer, migrate, new-instance, old-instance, revoke, expired, already-used, own-code, unreachable, no-public-address, part-too-large, too-new, waiting, sending, pulling, claimed, stop-old-instance, go-live]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F69A"
 disable-model-invocation: true
 ---
@@ -18,7 +18,7 @@ The old instance prepares one backup and hands out a one-time code. The new inst
 
 Backup tab (`/admin/backups`), **Back up now**, choose **Move to another Player One**, then **Get a move code**, which can be pressed straight away, while the size is still being measured. It asks for the password again, shows "Preparing your backup…" until the code is there, starts preparing the backup with the secrets and passphrase chosen in that area, and shows the code at once with a copy button, when it expires, and **Revoke**. The new instance can use the code while the backup is still being prepared.
 
-- **The code** is one long string starting `easy-move-1.`, made to be copied and pasted, never typed. It holds the old instance's address and a secret that allows pulling this one backup. It never holds the passphrase, which the operator types on the new instance.
+- **The code** is one long string starting `player-one-move-1.`, made to be copied and pasted, never typed. It holds the old instance's address and a secret that allows pulling this one backup. It never holds the passphrase, which the operator types on the new instance.
 - **One hour, one instance.** It must be used within an hour, and the first instance to pull claims it; nobody else can use it after that. Once claimed, each part stays available to that instance for up to 12 hours, so a slow or interrupted pull still finishes.
 - **It is a key.** Anyone holding it within its hour can pull the backup; an encrypted one stays unreadable without the passphrase. It goes straight from one instance's page to the other's. If it went anywhere else, **Revoke** it and issue a new one.
 - **A move needs this instance to have a public HTTPS address.** Without one, which is usual when self-hosted, the **Move to another Player One** choice is shown off and says to download a backup instead: **Download a backup**, then restore from files.
@@ -78,7 +78,7 @@ The pull's state, which the `backup_status` tool reports as `pullState` on an im
 | `part_too_large` | One part is larger than a move can carry, usually because of one very large workspace file; the detail names the part and its size | Download the backup there and restore from files |
 | `too_new` | The backup comes from a newer Player One than this instance | Update this instance first (a hosted one: the provider), then pull with a new code |
 
-A pasted string that cannot be read as a code is refused before anything is sent: `not_a_move_code` (it does not start `easy-move-1.`), `too_long`, `malformed` (cut short or altered while copying), `insecure_origin` (the address inside is not HTTPS), `bad_export_id`, `bad_peer_id` or `bad_secret`. To the operator they all mean one thing: copy the whole code again with the copy button, or ask for a new one.
+A pasted string that cannot be read as a code is refused before anything is sent: `not_a_move_code` (it does not start `player-one-move-1.`), `too_long`, `malformed` (cut short or altered while copying), `insecure_origin` (the address inside is not HTTPS), `bad_export_id`, `bad_peer_id` or `bad_secret`. To the operator they all mean one thing: copy the whole code again with the copy button, or ask for a new one.
 
 `reauth_unavailable` on **Move to another Player One** or **Pull** means the connection has no signed-in administrator: sign in to the web UI as an administrator to do this.
 

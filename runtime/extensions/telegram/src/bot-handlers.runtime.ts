@@ -1,31 +1,31 @@
 import type { Message, ReactionTypeEmoji } from "@grammyjs/types";
-import { isEmbeddedPiRunSteerEligible } from "easy/plugin-sdk/agent-runtime";
-import { resolveAgentDir, resolveDefaultAgentId } from "easy/plugin-sdk/agent-runtime";
-import { resolveDefaultModelForAgent } from "easy/plugin-sdk/agent-runtime";
-import { resolveChannelConfigWrites } from "easy/plugin-sdk/channel-config-helpers";
-import { shouldDebounceTextInbound } from "easy/plugin-sdk/channel-inbound";
-import { createInboundDebouncer, resolveInboundDebounceMs } from "easy/plugin-sdk/channel-inbound";
+import { isEmbeddedPiRunSteerEligible } from "player-one/plugin-sdk/agent-runtime";
+import { resolveAgentDir, resolveDefaultAgentId } from "player-one/plugin-sdk/agent-runtime";
+import { resolveDefaultModelForAgent } from "player-one/plugin-sdk/agent-runtime";
+import { resolveChannelConfigWrites } from "player-one/plugin-sdk/channel-config-helpers";
+import { shouldDebounceTextInbound } from "player-one/plugin-sdk/channel-inbound";
+import { createInboundDebouncer, resolveInboundDebounceMs } from "player-one/plugin-sdk/channel-inbound";
 import {
   buildCommandsMessagePaginated,
   buildCommandsPaginationKeyboard,
   formatModelsAvailableHeader,
   resolveStoredModelOverride,
-} from "easy/plugin-sdk/command-auth";
-import { writeConfigFile } from "easy/plugin-sdk/config-runtime";
-import { SessionStore, upsertSessionStoreEntry } from "easy/plugin-sdk/config-runtime";
-import type { DmPolicy } from "easy/plugin-sdk/config-runtime";
-import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "easy/plugin-sdk/config-runtime";
-import { applyModelOverrideToSessionEntry } from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/command-auth";
+import { writeConfigFile } from "player-one/plugin-sdk/config-runtime";
+import { SessionStore, upsertSessionStoreEntry } from "player-one/plugin-sdk/config-runtime";
+import type { DmPolicy } from "player-one/plugin-sdk/config-runtime";
+import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "player-one/plugin-sdk/config-runtime";
+import { applyModelOverrideToSessionEntry } from "player-one/plugin-sdk/config-runtime";
 import {
   buildPluginBindingResolvedText,
   parsePluginBindingApprovalCustomId,
   resolvePluginConversationBindingApproval,
-} from "easy/plugin-sdk/conversation-runtime";
-import { dispatchPluginInteractiveHandler, hasPluginInteractiveHandler } from "easy/plugin-sdk/plugin-runtime";
-import { resolveQueueSettings } from "easy/plugin-sdk/reply-runtime";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { resolveThreadSessionKeys } from "easy/plugin-sdk/routing";
-import { danger, logVerbose, warn } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/conversation-runtime";
+import { dispatchPluginInteractiveHandler, hasPluginInteractiveHandler } from "player-one/plugin-sdk/plugin-runtime";
+import { resolveQueueSettings } from "player-one/plugin-sdk/reply-runtime";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { resolveThreadSessionKeys } from "player-one/plugin-sdk/routing";
+import { danger, logVerbose, warn } from "player-one/plugin-sdk/runtime-env";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 import { isSenderAllowed, normalizeDmAllowFromWithStore, type NormalizedAllowFrom } from "./bot-access.js";
 import { defaultTelegramBotDeps } from "./bot-deps.js";

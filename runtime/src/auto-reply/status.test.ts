@@ -9,7 +9,7 @@ import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { createSuccessfulImageMediaDecision } from "./media-understanding.test-fixtures.js";
 import { buildCommandsMessage, buildCommandsMessagePaginated, buildHelpMessage, buildStatusMessage } from "./status.js";
@@ -37,12 +37,12 @@ afterEach(() => {
 describe("buildStatusMessage", () => {
   it("prices the last run at zero when an account on a plan served it", () => {
     // The fixture's priced provider with the plan switch, priced in config.
-    const ref = "easy-fixture-l5-plan/plan-priced";
+    const ref = "player-one-fixture-l5-plan/plan-priced";
     seedRoutingDefaultChain([ref]);
     const config = {
       models: {
         providers: {
-          "easy-fixture-l5-plan": {
+          "player-one-fixture-l5-plan": {
             apiKey: "test-key", // secret-scan-ok: test fixture
             models: [
               {
@@ -53,7 +53,7 @@ describe("buildStatusMessage", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const status = (usageAccountPlan: true | undefined, usageModelProvider: string) =>
       normalizeTestText(
         buildStatusMessage({
@@ -75,10 +75,10 @@ describe("buildStatusMessage", () => {
         }),
       );
 
-    expect(status(true, "easy-fixture-l5-plan")).toContain("Cost: $0.0000");
-    expect(status(undefined, "easy-fixture-l5-plan")).toContain("Cost: $0.45");
+    expect(status(true, "player-one-fixture-l5-plan")).toContain("Cost: $0.0000");
+    expect(status(undefined, "player-one-fixture-l5-plan")).toContain("Cost: $0.45");
     // A plan answer recorded on another provider says nothing about this one.
-    expect(status(true, "easy-fixture-api")).toContain("Cost: $0.45");
+    expect(status(true, "player-one-fixture-api")).toContain("Cost: $0.45");
   });
 
   it("summarizes agent readiness and context usage", () => {
@@ -103,7 +103,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "anthropic/pi:opus",
         contextTokens: 32_000,
@@ -129,7 +129,7 @@ describe("buildStatusMessage", () => {
     });
     const normalized = normalizeTestText(text);
 
-    expect(normalized).toContain("Easy");
+    expect(normalized).toContain("Player One");
     expect(normalized).toContain("Model: anthropic/pi:opus");
     expect(normalized).toContain("api-key");
     expect(normalized).toContain("Tokens: 1.2k in / 800 out");
@@ -195,7 +195,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "openai/gpt-4.1",
       },
@@ -227,7 +227,7 @@ describe("buildStatusMessage", () => {
       const text = buildStatusMessage({
         config: {
           agents: { defaults: { model: row.ref, models: { [row.ref]: { params } } } },
-        } as unknown as EasyConfig,
+        } as unknown as PlayerOneConfig,
         agent: { model: row.ref },
         sessionEntry: { sessionId: "ctx1m", updatedAt: 0, totalTokens: 200_000 },
         sessionKey: "agent:main:main",
@@ -284,7 +284,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "xiaomi/mimo-v2-flash",
       },
@@ -327,7 +327,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "xiaomi/mimo-v2-flash",
       },
@@ -372,7 +372,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "xiaomi/mimo-v2-flash",
       },
@@ -416,7 +416,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "xiaomi/mimo-v2-flash",
         contextTokens: 120_000,
@@ -461,7 +461,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "xiaomi/mimo-v2-flash",
         contextTokens: 128_000,
@@ -505,7 +505,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "xiaomi/mimo-v2-flash",
         contextTokens: 1_048_576,
@@ -546,7 +546,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "xiaomi/mimo-v2-flash",
         contextTokens: 1_048_576,
@@ -587,7 +587,7 @@ describe("buildStatusMessage", () => {
             { id: "discord", sandbox: { mode: "all" } },
           ],
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {},
       sessionKey: "agent:discord:discord:channel:1456350065223270435",
       sessionScope: "per-sender",
@@ -867,7 +867,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: { model: "anthropic/claude-opus-4-5" },
       sessionEntry: { sessionId: "c1", updatedAt: 0, inputTokens: 10 },
       sessionKey: "agent:main:main",
@@ -894,7 +894,7 @@ describe("buildStatusMessage", () => {
   }) {
     const logPath = path.join(
       params.dir,
-      ".openclaw",
+      ".1p",
       "agents",
       params.agentId,
       "sessions",
@@ -969,7 +969,7 @@ describe("buildStatusMessage", () => {
 
         expect(normalizeTestText(text)).toContain("Context: 1.0k/32k");
       },
-      { prefix: "openclaw-status-" },
+      { prefix: "player-one-status-" },
     );
   });
 
@@ -990,7 +990,7 @@ describe("buildStatusMessage", () => {
 
         expect(normalizeTestText(text)).toContain("Context: 1.0k/32k");
       },
-      { prefix: "openclaw-status-" },
+      { prefix: "player-one-status-" },
     );
   });
 
@@ -1032,7 +1032,7 @@ describe("buildStatusMessage", () => {
 
         expect(normalizeTestText(text)).toContain("Context: 1.2k/32k");
       },
-      { prefix: "openclaw-status-" },
+      { prefix: "player-one-status-" },
     );
   });
 
@@ -1065,7 +1065,7 @@ describe("buildStatusMessage", () => {
                 },
               },
             },
-          } as unknown as EasyConfig,
+          } as unknown as PlayerOneConfig,
           agent: {
             model: "openrouter/google/gemini-2.5-pro",
           },
@@ -1085,7 +1085,7 @@ describe("buildStatusMessage", () => {
         expect(normalized).toContain("Context: 1.2k/999k");
         expect(normalized).not.toContain("Context: 1.2k/2.0m");
       },
-      { prefix: "openclaw-status-" },
+      { prefix: "player-one-status-" },
     );
   });
 
@@ -1101,7 +1101,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "openrouter/google/gemini-2.5-pro",
       },
@@ -1137,7 +1137,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "xiaomi/mimo-v2-flash",
       },
@@ -1178,7 +1178,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "openai/gpt-4o",
       },
@@ -1242,7 +1242,7 @@ describe("buildStatusMessage", () => {
         expect(normalized).toContain("Context: 1.2k/1.0m");
         expect(normalized).not.toContain("Context: 1.2k/128k");
       },
-      { prefix: "openclaw-status-" },
+      { prefix: "player-one-status-" },
     );
   });
 
@@ -1256,7 +1256,7 @@ describe("buildStatusMessage", () => {
             },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       agent: {
         model: "xiaomi/mimo-v2-flash",
       },
@@ -1291,7 +1291,7 @@ describe("buildCommandsMessage", () => {
   it("lists commands with aliases and hints", () => {
     const text = buildCommandsMessage({
       commands: { config: false, debug: false },
-    } as unknown as EasyConfig);
+    } as unknown as PlayerOneConfig);
     expect(text).toContain("ℹ️ Slash commands");
     expect(text).toContain("Status");
     expect(text).toContain("/commands - List all slash commands.");
@@ -1306,7 +1306,7 @@ describe("buildCommandsMessage", () => {
     const text = buildCommandsMessage(
       {
         commands: { config: false, debug: false },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       [
         {
           name: "demo_skill",
@@ -1323,7 +1323,7 @@ describe("buildHelpMessage", () => {
   it("hides config/debug when disabled", () => {
     const text = buildHelpMessage({
       commands: { config: false, debug: false },
-    } as unknown as EasyConfig);
+    } as unknown as PlayerOneConfig);
     expect(text).toContain("Skills");
     expect(text).toContain("/skill <name> [input]");
     expect(text).not.toContain("/config");
@@ -1340,7 +1340,7 @@ describe("buildCommandsMessagePaginated", () => {
     const result = buildCommandsMessagePaginated(
       {
         commands: { config: false, debug: false },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       undefined,
       { surface: "telegram", page: 1 },
     );
@@ -1358,7 +1358,7 @@ describe("buildCommandsMessagePaginated", () => {
     const firstPage = buildPaginatedCommands(
       {
         commands: { config: false, debug: false },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       undefined,
       { surface: "telegram", page: 1 },
     );
@@ -1366,7 +1366,7 @@ describe("buildCommandsMessagePaginated", () => {
       buildPaginatedCommands(
         {
           commands: { config: false, debug: false },
-        } as unknown as EasyConfig,
+        } as unknown as PlayerOneConfig,
         undefined,
         { surface: "telegram", page: index + 1 },
       ),

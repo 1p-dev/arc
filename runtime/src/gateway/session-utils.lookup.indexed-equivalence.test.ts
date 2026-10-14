@@ -18,14 +18,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { clearSessionStoreCacheForTest, upsertSessionStoreEntry } from "../config/sessions.js";
 import * as sessionsDb from "../config/sessions/sessions-db.js";
 import { resolveGatewaySessionStoreTarget } from "./session-utils.lookup.js";
 
 describe("gateway store-target resolution is indexed, and unchanged", () => {
   let tmpDir = "";
-  let cfg: EasyConfig;
+  let cfg: PlayerOneConfig;
 
   const storeFor = (agentId: string) => path.join(tmpDir, "agents", agentId, "sessions", "sessions.json");
 
@@ -38,7 +38,7 @@ describe("gateway store-target resolution is indexed, and unchanged", () => {
     cfg = {
       agents: { list: [{ id: "main" }, { id: "ops" }] },
       session: { store: path.join(tmpDir, "agents", "{agentId}", "sessions", "sessions.json") },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
   });
 
   afterEach(() => {

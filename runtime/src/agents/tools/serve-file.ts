@@ -22,9 +22,9 @@ import {
   resolveByteRange,
   satisfiedContentRange,
   unsatisfiedContentRange,
-} from "../../gateway/easy-http/byte-range.js";
+} from "../../gateway/player-one-http/byte-range.js";
 import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
-import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
+import { resolveManagedPlayerOneTmpDir } from "../../infra/managed-temp.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { dispatchInstanceTransfer } from "../../instance-transfer/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -105,7 +105,7 @@ function getStore(): Map<string, ServedFile> {
 }
 
 function getServeDir(): string {
-  return resolveManagedEasyTmpDir();
+  return resolveManagedPlayerOneTmpDir();
 }
 
 // Periodic cleanup (every 60s, guarded by globalThis)

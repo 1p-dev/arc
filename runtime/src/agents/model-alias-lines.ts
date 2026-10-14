@@ -1,6 +1,6 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
-export function buildModelAliasLines(cfg?: EasyConfig) {
+export function buildModelAliasLines(cfg?: PlayerOneConfig) {
   const models = cfg?.agents?.defaults?.models ?? {};
   const entries: Array<{ alias: string; model: string }> = [];
   for (const [keyRaw, entryRaw] of Object.entries(models)) {

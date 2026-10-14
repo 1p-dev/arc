@@ -243,7 +243,7 @@ describe("resolveCompactionPolicy", () => {
   it("names a single content-bearing turn as needing a split, not as empty history", () => {
     // A background run is one turn. Reporting it as no_real_history sent a
     // PAUSED mid-turn tool loop down the "nothing to do" path and the loop
-    // could not resume -- the run died with "Easy compaction could not resume
+    // could not resume -- the run died with "Player One compaction could not resume
     // the paused tool loop: no_real_history". Observed live on 2026-08-11.
     const result = resolveCompactionPolicy({
       contextWindowTokens: 32_000,

@@ -23,7 +23,7 @@ describe("backup commands", () => {
   let tempHome: TempHomeEnv;
 
   beforeEach(async () => {
-    tempHome = await createTempHomeEnv("easy-backup-test-");
+    tempHome = await createTempHomeEnv("player-one-backup-test-");
     backupVerifyCommandMock.mockReset();
     backupVerifyCommandMock.mockResolvedValue({
       ok: true,
@@ -50,17 +50,17 @@ describe("backup commands", () => {
   }
 
   async function withInvalidWorkspaceBackupConfig<T>(fn: (runtime: RuntimeEnv) => Promise<T>) {
-    const stateDir = path.join(tempHome.home, ".openclaw");
+    const stateDir = path.join(tempHome.home, ".1p");
     const configPath = path.join(tempHome.home, "custom-config.json");
-    process.env.EASY_CONFIG_PATH = configPath;
-    await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({}), "utf8");
     await fs.writeFile(configPath, '{"agents": { defaults: { workspace: ', "utf8");
     const runtime = createRuntime();
 
     try {
       return await fn(runtime);
     } finally {
-      delete process.env.EASY_CONFIG_PATH;
+      delete process.env.PLAYER_ONE_CONFIG_PATH;
     }
   }
 
@@ -73,8 +73,8 @@ describe("backup commands", () => {
   }
 
   it("collapses default config, credentials, and workspace into the state backup root", async () => {
-    const stateDir = path.join(tempHome.home, ".openclaw");
-    await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
+    const stateDir = path.join(tempHome.home, ".1p");
+    await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({}), "utf8");
     await fs.mkdir(path.join(stateDir, "credentials"), { recursive: true });
     await fs.writeFile(path.join(stateDir, "credentials", "oauth.json"), "{}", "utf8");
     await fs.mkdir(path.join(stateDir, "workspace"), { recursive: true });
@@ -85,11 +85,11 @@ describe("backup commands", () => {
   });
 
   it("includes historical HOME credentials when managed state uses another mount", async () => {
-    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-split-state-"));
-    process.env.EASY_STATE_DIR = stateDir;
-    const legacyCredentialsDir = path.join(tempHome.home, ".openclaw", "credentials");
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-split-state-"));
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    const legacyCredentialsDir = path.join(tempHome.home, ".1p", "credentials");
     try {
-      await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
+      await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({}), "utf8");
       await fs.mkdir(path.join(stateDir, "credentials"), { recursive: true });
       await fs.mkdir(path.join(legacyCredentialsDir, "user-prompt"), { recursive: true });
       await fs.writeFile(path.join(legacyCredentialsDir, "user-prompt", "legacy-test"), "test-value", "utf8");
@@ -109,7 +109,7 @@ describe("backup commands", () => {
       );
       expect(plan.credentialDirs).toContain(path.resolve(legacyCredentialsDir));
     } finally {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
       await fs.rm(stateDir, { recursive: true, force: true });
     }
   });
@@ -119,16 +119,16 @@ describe("backup commands", () => {
       return;
     }
 
-    const stateDir = path.join(tempHome.home, ".openclaw");
+    const stateDir = path.join(tempHome.home, ".1p");
     const workspaceDir = path.join(stateDir, "workspace");
-    const symlinkDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-workspace-link-"));
+    const symlinkDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-link-"));
     const workspaceLink = path.join(symlinkDir, "ws-link");
     try {
       await fs.mkdir(workspaceDir, { recursive: true });
       await fs.writeFile(path.join(workspaceDir, "SOUL.md"), "# soul\n", "utf8");
       await fs.symlink(workspaceDir, workspaceLink);
       await fs.writeFile(
-        path.join(stateDir, "openclaw.json"),
+        path.join(stateDir, "1p.json"),
         JSON.stringify({
           agents: {
             defaults: {
@@ -147,12 +147,12 @@ describe("backup commands", () => {
   });
 
   it("creates an archive with a manifest and external workspace payload", async () => {
-    const stateDir = path.join(tempHome.home, ".openclaw");
-    const externalWorkspace = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-workspace-"));
+    const stateDir = path.join(tempHome.home, ".1p");
+    const externalWorkspace = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-"));
     const configPath = path.join(tempHome.home, "custom-config.json");
-    const backupDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-backups-"));
+    const backupDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backups-"));
     try {
-      process.env.EASY_CONFIG_PATH = configPath;
+      process.env.PLAYER_ONE_CONFIG_PATH = configPath;
       await fs.writeFile(
         configPath,
         JSON.stringify({
@@ -178,7 +178,7 @@ describe("backup commands", () => {
 
       expect(result.archivePath).toBe(path.join(backupDir, `${buildBackupArchiveRoot(nowMs)}.tar.gz`));
 
-      const extractDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-backup-extract-"));
+      const extractDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backup-extract-"));
       try {
         await tar.x({ file: result.archivePath, cwd: extractDir, gzip: true });
         const archiveRoot = path.join(extractDir, buildBackupArchiveRoot(nowMs));
@@ -217,15 +217,15 @@ describe("backup commands", () => {
         await fs.rm(extractDir, { recursive: true, force: true });
       }
     } finally {
-      delete process.env.EASY_CONFIG_PATH;
+      delete process.env.PLAYER_ONE_CONFIG_PATH;
       await fs.rm(externalWorkspace, { recursive: true, force: true });
       await fs.rm(backupDir, { recursive: true, force: true });
     }
   });
 
   it("backs up vault.db through SQLite and excludes its KEK and live WAL files", async () => {
-    const stateDir = path.join(tempHome.home, ".openclaw");
-    const backupDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-vault-backup-"));
+    const stateDir = path.join(tempHome.home, ".1p");
+    const backupDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-vault-backup-"));
     const keyDir = path.join(stateDir, "vault-keys");
     const keyPath = path.join(keyDir, "keyring.json");
     const dbPath = path.join(stateDir, "vault.db");
@@ -241,7 +241,7 @@ describe("backup commands", () => {
         includeWorkspace: false,
         nowMs,
       });
-      const extractDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-vault-extract-"));
+      const extractDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-vault-extract-"));
       try {
         await tar.x({ file: result.archivePath, cwd: extractDir, gzip: true });
         const stateAsset = result.assets.find((asset) => asset.kind === "state");
@@ -278,10 +278,10 @@ describe("backup commands", () => {
   });
 
   it("optionally verifies the archive after writing it", async () => {
-    const stateDir = path.join(tempHome.home, ".openclaw");
-    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-backup-verify-on-create-"));
+    const stateDir = path.join(tempHome.home, ".1p");
+    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backup-verify-on-create-"));
     try {
-      await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
+      await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({}), "utf8");
       await fs.writeFile(path.join(stateDir, "state.txt"), "state\n", "utf8");
 
       const runtime = createRuntime();
@@ -302,8 +302,8 @@ describe("backup commands", () => {
   });
 
   it("rejects output paths that would be created inside a backed-up directory", async () => {
-    const stateDir = path.join(tempHome.home, ".openclaw");
-    await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
+    const stateDir = path.join(tempHome.home, ".1p");
+    await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({}), "utf8");
 
     const runtime = createRuntime();
 
@@ -319,11 +319,11 @@ describe("backup commands", () => {
       return;
     }
 
-    const stateDir = path.join(tempHome.home, ".openclaw");
-    const symlinkDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-backup-link-"));
+    const stateDir = path.join(tempHome.home, ".1p");
+    const symlinkDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backup-link-"));
     const symlinkPath = path.join(symlinkDir, "linked-state");
     try {
-      await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
+      await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({}), "utf8");
       await fs.symlink(stateDir, symlinkPath);
 
       const runtime = createRuntime();
@@ -339,9 +339,9 @@ describe("backup commands", () => {
   });
 
   it("falls back to the home directory when cwd is inside a backed-up source tree", async () => {
-    const stateDir = path.join(tempHome.home, ".openclaw");
+    const stateDir = path.join(tempHome.home, ".1p");
     const workspaceDir = path.join(stateDir, "workspace");
-    await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
+    await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({}), "utf8");
     await fs.mkdir(workspaceDir, { recursive: true });
     await fs.writeFile(path.join(workspaceDir, "SOUL.md"), "# soul\n", "utf8");
     vi.spyOn(process, "cwd").mockReturnValue(workspaceDir);
@@ -360,12 +360,12 @@ describe("backup commands", () => {
       return;
     }
 
-    const stateDir = path.join(tempHome.home, ".openclaw");
+    const stateDir = path.join(tempHome.home, ".1p");
     const workspaceDir = path.join(stateDir, "workspace");
-    const linkParent = await fs.mkdtemp(path.join(os.tmpdir(), "easy-backup-cwd-link-"));
+    const linkParent = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backup-cwd-link-"));
     const workspaceLink = path.join(linkParent, "workspace-link");
     try {
-      await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
+      await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({}), "utf8");
       await fs.mkdir(workspaceDir, { recursive: true });
       await fs.writeFile(path.join(workspaceDir, "SOUL.md"), "# soul\n", "utf8");
       await fs.symlink(workspaceDir, workspaceLink);
@@ -384,9 +384,9 @@ describe("backup commands", () => {
   });
 
   it("allows dry-run preview even when the target archive already exists", async () => {
-    const stateDir = path.join(tempHome.home, ".openclaw");
+    const stateDir = path.join(tempHome.home, ".1p");
     const existingArchive = path.join(tempHome.home, "existing-backup.tar.gz");
-    await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
+    await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({}), "utf8");
     await fs.writeFile(existingArchive, "already here", "utf8");
 
     const runtime = createRuntime();
@@ -421,8 +421,8 @@ describe("backup commands", () => {
   });
 
   it("backs up only the active config file when --only-config is requested", async () => {
-    const stateDir = path.join(tempHome.home, ".openclaw");
-    const configPath = path.join(stateDir, "openclaw.json");
+    const stateDir = path.join(tempHome.home, ".1p");
+    const configPath = path.join(stateDir, "1p.json");
     await fs.mkdir(path.join(stateDir, "credentials"), { recursive: true });
     await fs.writeFile(configPath, JSON.stringify({ theme: "config-only" }), "utf8");
     await fs.writeFile(path.join(stateDir, "state.txt"), "state\n", "utf8");
@@ -443,7 +443,7 @@ describe("backup commands", () => {
 
   it("allows config-only backups even when the config file is invalid", async () => {
     const configPath = path.join(tempHome.home, "custom-config.json");
-    process.env.EASY_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
     await fs.writeFile(configPath, '{"agents": { defaults: { workspace: ', "utf8");
 
     const runtime = createRuntime();
@@ -457,7 +457,7 @@ describe("backup commands", () => {
       expect(result.assets).toHaveLength(1);
       expect(result.assets[0]?.kind).toBe("config");
     } finally {
-      delete process.env.EASY_CONFIG_PATH;
+      delete process.env.PLAYER_ONE_CONFIG_PATH;
     }
   });
 });

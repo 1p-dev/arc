@@ -7,7 +7,7 @@ import { admissionTokens, describeThreadSize, type ModelRef, resolveThreadSize }
 // tokenizer family, and one on Anthropic's other family. (Anthropic ships two
 // tokenizers, split at Opus 4.7; a measurement on one side is invalid on the other.)
 // Claude-shaped rows on the two Anthropic tokenizer generations, and a row from another vendor, all from the fixture: no
-// shipped row is on the older Anthropic tokenizer any more (test/fixtures/models/easy-fixture-l22.jsonc).
+// shipped row is on the older Anthropic tokenizer any more (test/fixtures/models/player-one-fixture-l22.jsonc).
 useFixtureCatalogue();
 const SHARED = fixtureModel("post-47-wide");
 const SHARED_SIBLING = fixtureModel("post-47-second");

@@ -47,7 +47,7 @@ vi.mock("../../runtime/src/flowdown/store/runs.js", async (importOriginal) => ({
       : null,
 }));
 
-vi.mock("../../runtime/src/gateway/easy-registrations/runtime/resumeRunner.js", () => ({
+vi.mock("../../runtime/src/gateway/player-one-registrations/runtime/resumeRunner.js", () => ({
   resumeArtifactRun: mocks.resumeArtifactRun,
 }));
 
@@ -60,12 +60,12 @@ vi.mock("../../runtime/src/flowdown/builds/registry.js", () => ({
   getLatestSuccessfulFlowBuild: vi.fn(() => null),
 }));
 
-vi.mock("../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js", () => ({
+vi.mock("../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js", () => ({
   callAgent: mocks.callAgent,
   validateJsonSchema: () => ({ valid: true, errors: [] }),
 }));
 
-vi.mock("../../runtime/src/gateway/easy-registrations/runtime/registerRuntimeMethod.js", () => ({
+vi.mock("../../runtime/src/gateway/player-one-registrations/runtime/registerRuntimeMethod.js", () => ({
   registerRuntimeMethod: (_api: unknown, method: string, handler: Handler) => {
     mocks.methods.set(method, handler);
   },
@@ -74,14 +74,14 @@ vi.mock("../../runtime/src/gateway/easy-registrations/runtime/registerRuntimeMet
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { buildAcceptanceAgentFixtureEnvironment } from "../../runtime/src/flowdown/builds/acceptance.js";
 import { getInternalBus } from "../../runtime/src/flowdown/runtime/event-bus.js";
 import { createAsk, getAskByCorrelationId } from "../../runtime/src/flowdown/runtime/pending-asks.js";
 import { createWait } from "../../runtime/src/flowdown/runtime/run-waits.js";
 import type { FlowEvent } from "../../runtime/src/flowdown/runtime/types.js";
-import { askFlow, registerAskVerbs } from "../../runtime/src/gateway/easy-registrations/runtime/asks.js";
-import { startDispatcher, stopDispatcher } from "../../runtime/src/gateway/easy-registrations/runtime/dispatcher.js";
+import { askFlow, registerAskVerbs } from "../../runtime/src/gateway/player-one-registrations/runtime/asks.js";
+import { startDispatcher, stopDispatcher } from "../../runtime/src/gateway/player-one-registrations/runtime/dispatcher.js";
 
 const SWEEP_MS = 10_000;
 const STARTED = "__dispatcherV4Started";

@@ -36,7 +36,7 @@ export function createSearchQueryTool() {
         type: {
           type: "string",
           description:
-            'Filter by document type: "job", "task", "session", "session_message", "workspace_file", "agent", "openclaw_skill", "openclaw_config"',
+            'Filter by document type: "job", "task", "session", "session_message", "workspace_file", "agent", "player_one_skill", "player_one_config"',
         },
         filter: {
           type: "string",

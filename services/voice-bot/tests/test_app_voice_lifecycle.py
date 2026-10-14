@@ -263,7 +263,7 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_prepared_instance_rolls_back_when_socket_connects(self):
         session = make_session()
         acknowledge = AsyncMock(
-            side_effect=app_module.EasyControlError(
+            side_effect=app_module.PlayerOneControlError(
                 "Voice session not found",
                 404,
             )
@@ -325,7 +325,7 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
                 boot_mode="live",
                 auth_secret=None,
             ),
-            chat=replace(app_module.config.chat, target="easy"),
+            chat=replace(app_module.config.chat, target="player_one"),
         )
         with (
             patch.object(app_module, "config", test_config),
@@ -367,7 +367,7 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
                 boot_mode="live",
                 auth_secret=None,
             ),
-            chat=replace(app_module.config.chat, target="easy"),
+            chat=replace(app_module.config.chat, target="player_one"),
         )
         with (
             patch.object(app_module, "config", test_config),
@@ -505,7 +505,7 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
                 app_module,
                 "acknowledge_voice_session",
                 new=AsyncMock(
-                    side_effect=app_module.EasyControlError(
+                    side_effect=app_module.PlayerOneControlError(
                         "Voice session not found",
                         404,
                     )
@@ -555,7 +555,7 @@ class VoiceEndEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.session_id = "voice-bot-session-test"
         self.test_config = replace(
             app_module.config,
-            chat=replace(app_module.config.chat, target="easy"),
+            chat=replace(app_module.config.chat, target="player_one"),
         )
 
     async def asyncTearDown(self):

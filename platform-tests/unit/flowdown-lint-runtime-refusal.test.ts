@@ -19,11 +19,11 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { createFlowdownLintTool } from "../../runtime/src/agents/tools/flowdown/flowdown-lint.js";
 import { inspectFlowdownOperatorPreflight } from "../../runtime/src/flowdown/builds/operator-preflight.js";
 import { inspectCurrentFlowdownSemanticLint } from "../../runtime/src/flowdown/builds/semantic-lint-registry.js";
@@ -108,15 +108,15 @@ beforeEach(() => {
   flowPath = join(workspace, "flows", "lint-runtime-refusal", "FLOW.md");
   mkdirSync(join(workspace, "flows", "lint-runtime-refusal"), { recursive: true });
   writeFileSync(flowPath, SOURCE, "utf8");
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 });
 
 afterEach(() => {
   closeDb();
   setDbPathForTests(null);
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

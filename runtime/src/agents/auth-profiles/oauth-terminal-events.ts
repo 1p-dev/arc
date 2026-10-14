@@ -34,7 +34,7 @@ type Subscriber = (event: OAuthTerminalCredentialEvent) => void;
 
 const log = createSubsystemLogger("agents/auth");
 
-const STATE_KEY = Symbol.for("openclaw.oauthTerminalCredentialState");
+const STATE_KEY = Symbol.for("player-one.oauthTerminalCredentialState");
 
 const sharedState = resolveGlobalSingleton(STATE_KEY, () => ({
   subscribers: new Set<Subscriber>(),

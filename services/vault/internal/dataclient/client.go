@@ -14,9 +14,9 @@ import (
 )
 
 var (
-	ErrInvalidRequest = errors.New("easy-vault data request is invalid")
-	ErrUnavailable    = errors.New("easy-vault data socket is unavailable")
-	ErrProtocol       = errors.New("easy-vault data response is invalid")
+	ErrInvalidRequest = errors.New("player-one-vault data request is invalid")
+	ErrUnavailable    = errors.New("player-one-vault data socket is unavailable")
+	ErrProtocol       = errors.New("player-one-vault data response is invalid")
 )
 
 type RemoteError struct {
@@ -26,7 +26,7 @@ type RemoteError struct {
 
 func (e *RemoteError) Error() string {
 	if e == nil || e.Message == "" {
-		return "easy-vault broker rejected the request"
+		return "player-one-vault broker rejected the request"
 	}
 	return e.Message
 }

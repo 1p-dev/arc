@@ -2,13 +2,13 @@ import { ChannelType } from "discord-api-types/v10";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NativeCommandSpec } from "../../../../src/auto-reply/commands-registry.js";
 import { setDefaultChannelPluginRegistryForTests } from "../../../../src/commands/channel-test-helpers.js";
-import type { EasyConfig } from "../../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../../src/config/config.js";
 import { clearPluginCommands, registerPluginCommand } from "../../../../src/plugins/commands.js";
 import { createMockCommandInteraction, type MockCommandInteraction } from "./native-command.test-helpers.js";
 import { createNoopThreadBindingManager } from "./thread-bindings.js";
 
 type EnsureConfiguredBindingRouteReadyFn =
-  typeof import("easy/plugin-sdk/conversation-runtime").ensureConfiguredBindingRouteReady;
+  typeof import("player-one/plugin-sdk/conversation-runtime").ensureConfiguredBindingRouteReady;
 
 const ensureConfiguredBindingRouteReadyMock = vi.hoisted(() =>
   vi.fn<EnsureConfiguredBindingRouteReadyFn>(async () => ({
@@ -21,8 +21,8 @@ const runtimeModuleMocks = vi.hoisted(() => ({
   dispatchReplyWithDispatcher: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/conversation-runtime")>();
+vi.mock("player-one/plugin-sdk/conversation-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/conversation-runtime")>();
   return {
     ...actual,
     ensureConfiguredBindingRouteReady: (...args: unknown[]) =>
@@ -30,8 +30,8 @@ vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/plugin-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/plugin-runtime")>();
+vi.mock("player-one/plugin-sdk/plugin-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/plugin-runtime")>();
   return {
     ...actual,
     matchPluginCommand: (...args: unknown[]) => runtimeModuleMocks.matchPluginCommand(...args),
@@ -39,8 +39,8 @@ vi.mock("easy/plugin-sdk/plugin-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/reply-runtime")>();
+vi.mock("player-one/plugin-sdk/reply-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/reply-runtime")>();
   return {
     ...actual,
     dispatchReplyWithDispatcher: (...args: unknown[]) => runtimeModuleMocks.dispatchReplyWithDispatcher(...args),
@@ -65,14 +65,14 @@ function createInteraction(params?: {
   });
 }
 
-function createConfig(): EasyConfig {
+function createConfig(): PlayerOneConfig {
   return {
     channels: {
       discord: {
         dm: { enabled: true, policy: "open" },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 async function loadCreateDiscordNativeCommand() {
@@ -80,7 +80,7 @@ async function loadCreateDiscordNativeCommand() {
   return (await import("./native-command.js")).createDiscordNativeCommand;
 }
 
-async function createNativeCommand(cfg: EasyConfig, commandSpec: NativeCommandSpec) {
+async function createNativeCommand(cfg: PlayerOneConfig, commandSpec: NativeCommandSpec) {
   const createDiscordNativeCommand = await loadCreateDiscordNativeCommand();
   return createDiscordNativeCommand({
     command: commandSpec,
@@ -93,7 +93,7 @@ async function createNativeCommand(cfg: EasyConfig, commandSpec: NativeCommandSp
   });
 }
 
-async function createPluginCommand(params: { cfg: EasyConfig; name: string }) {
+async function createPluginCommand(params: { cfg: PlayerOneConfig; name: string }) {
   const createDiscordNativeCommand = await loadCreateDiscordNativeCommand();
   return createDiscordNativeCommand({
     command: {
@@ -131,7 +131,7 @@ function registerPairPlugin(params?: { discordNativeName?: string }) {
 }
 
 async function expectPairCommandReply(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   commandName: string;
   interaction: MockCommandInteraction;
 }) {
@@ -155,7 +155,7 @@ async function expectPairCommandReply(params: {
   expect(params.interaction.reply).toHaveBeenCalledWith(expect.objectContaining({ content: "paired:now" }));
 }
 
-async function createStatusCommand(cfg: EasyConfig) {
+async function createStatusCommand(cfg: PlayerOneConfig) {
   return await createNativeCommand(cfg, {
     name: "status",
     description: "Status",
@@ -187,7 +187,7 @@ function expectBoundSessionDispatch(dispatchSpy: ReturnType<typeof createDispatc
 }
 
 async function expectBoundStatusCommandDispatch(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   interaction: MockCommandInteraction;
   expectedPattern: RegExp;
 }) {
@@ -209,8 +209,8 @@ describe("Discord native plugin command dispatch", () => {
     ensureConfiguredBindingRouteReadyMock.mockResolvedValue({
       ok: true,
     });
-    const actualPluginRuntime = await vi.importActual<typeof import("easy/plugin-sdk/plugin-runtime")>(
-      "easy/plugin-sdk/plugin-runtime",
+    const actualPluginRuntime = await vi.importActual<typeof import("player-one/plugin-sdk/plugin-runtime")>(
+      "player-one/plugin-sdk/plugin-runtime",
     );
     runtimeModuleMocks.matchPluginCommand.mockReset();
     runtimeModuleMocks.matchPluginCommand.mockImplementation(actualPluginRuntime.matchPluginCommand);
@@ -272,7 +272,7 @@ describe("Discord native plugin command dispatch", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const commandSpec: NativeCommandSpec = {
       name: "pair",
       description: "Pair",
@@ -378,7 +378,7 @@ describe("Discord native plugin command dispatch", () => {
           },
         },
       ],
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const interaction = createInteraction({
       channelType: ChannelType.GuildText,
       channelId,
@@ -422,7 +422,7 @@ describe("Discord native plugin command dispatch", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const interaction = createInteraction({
       channelType: ChannelType.GuildText,
       channelId,
@@ -470,7 +470,7 @@ describe("Discord native plugin command dispatch", () => {
           dm: { enabled: true, policy: "open" },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const interaction = createInteraction({
       channelType: ChannelType.DM,
       channelId,
@@ -504,7 +504,7 @@ describe("Discord native plugin command dispatch", () => {
           },
         },
       ],
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const interaction = createInteraction({
       channelType: ChannelType.GuildText,
       channelId,

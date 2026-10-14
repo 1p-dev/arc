@@ -6,7 +6,7 @@
  * and the agent-level "latest" copy to `<workspace>/.prompt-capture.json`. A
  * workspace attached at its ROOT indexes both. Fold's chunker finds no
  * structure to split a capture on, falls back to about a dozen byte cuts and
- * summarises every one of them through its LLM provider, which on Easy is the
+ * summarises every one of them through its LLM provider, which on Player One is the
  * gateway itself: indexing debug data competes for the model capacity users
  * are waiting on. On one production tenant 183 of 292 indexed files in a
  * workspace were captures, and a reindex pushed the main lane to ~180 queued
@@ -46,7 +46,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { getFoldClient, isFoldConfigured } from "./fold-client.js";
 
 /** Default excludes for an attachment rooted at a workspace ROOT. */
@@ -93,7 +93,7 @@ interface CaptureExcludeMarker {
 
 /** Marker file, beside `update-db.json` and `heal-db.json` on the PVC. */
 export function captureExcludeMarkerPath(mainWorkspace: string): string {
-  return path.join(mainWorkspace, ".openclaw", MARKER_FILENAME);
+  return path.join(mainWorkspace, ".1p", MARKER_FILENAME);
 }
 
 function readMarker(mainWorkspace: string): CaptureExcludeMarker | null {

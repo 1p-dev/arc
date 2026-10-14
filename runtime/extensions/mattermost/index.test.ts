@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { createTestPluginApi } from "../../test/helpers/extensions/plugin-api.js";
 import plugin from "./index.js";
-import type { EasyPluginApi } from "./runtime-api.js";
+import type { PlayerOnePluginApi } from "./runtime-api.js";
 
-function createApi(registrationMode: EasyPluginApi["registrationMode"], registerHttpRoute = vi.fn()): EasyPluginApi {
+function createApi(registrationMode: PlayerOnePluginApi["registrationMode"], registerHttpRoute = vi.fn()): PlayerOnePluginApi {
   return createTestPluginApi({
     id: "mattermost",
     name: "Mattermost",
     source: "test",
     config: {},
-    runtime: {} as EasyPluginApi["runtime"],
+    runtime: {} as PlayerOnePluginApi["runtime"],
     registrationMode,
     registerHttpRoute,
   });

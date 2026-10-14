@@ -84,7 +84,7 @@ class MockGatewayClient {
       ? (typeof this.historyPayload.lineage === "string" ? this.historyPayload.lineage : null)
       : `lineage:${sessionId}`;
     const seqOf = (message: Record<string, unknown>, index: number) => {
-      const raw = (message.__openclaw as { seq?: unknown } | undefined)?.seq;
+      const raw = (message.__playerOne as { seq?: unknown } | undefined)?.seq;
       return typeof raw === "number" && Number.isFinite(raw) ? Math.floor(raw) : index + 1;
     };
     const rows = all.map((message, index) => ({ message, seq: seqOf(message, index) }));
@@ -350,7 +350,7 @@ function createWrapper(gateway: MockGatewayClient) {
 
 function seedPausedQueue(sessionKey: string, messages: Array<{ id: string; text: string }>) {
   window.localStorage.setItem(
-    `agency-agent:chat-queue:${sessionKey}`,
+    `player-one:chat-queue:${sessionKey}`,
     JSON.stringify({
       version: 1,
       paused: true,
@@ -371,7 +371,7 @@ function historyRows(prefix: string, count: number) {
   return Array.from({ length: count }, (_, index) => ({
     role: "assistant",
     content: `${prefix} ${index + 1}`,
-    __openclaw: { id: `${prefix}-${index + 1}`, seq: index + 1 },
+    __playerOne: { id: `${prefix}-${index + 1}`, seq: index + 1 },
   }));
 }
 
@@ -386,7 +386,7 @@ describe("useChatSync", () => {
     const sessionKey = "agent:test:aa:hidden-kickoff-outbox";
     const kickoff = withHiddenKickoff("Begin onboarding.");
     window.localStorage.setItem(
-      `agency-agent:chat-queue:${sessionKey}`,
+      `player-one:chat-queue:${sessionKey}`,
       JSON.stringify({
         version: 1,
         paused: false,
@@ -405,7 +405,7 @@ describe("useChatSync", () => {
         {
           role: "user",
           content: kickoff,
-          __openclaw: {
+          __playerOne: {
             id: "durable-kickoff",
             seq: 1,
             clientMessageId: "other-browser-kickoff",
@@ -414,7 +414,7 @@ describe("useChatSync", () => {
         {
           role: "assistant",
           content: "Welcome.",
-          __openclaw: { id: "welcome", seq: 2 },
+          __playerOne: { id: "welcome", seq: 2 },
         },
       ],
       status: null,
@@ -428,7 +428,7 @@ describe("useChatSync", () => {
 
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
     await waitFor(() => {
-      expect(window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`)).toBeNull();
+      expect(window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`)).toBeNull();
     });
     expect(gateway.request.mock.calls.some(([method]) => method === "agent")).toBe(false);
     expect(JSON.stringify(result.current.messages)).toContain("Welcome.");
@@ -443,7 +443,7 @@ describe("useChatSync", () => {
     gateway.requestObserver = (method, params) => {
       if (method !== "agent") return;
       const stored = JSON.parse(
-        window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+        window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
       ) as { pending?: Array<{ id?: string }> };
       persistedBeforeAgentRequest = stored.pending?.some(
         (pending) => pending.id === params.idempotencyKey,
@@ -476,7 +476,7 @@ describe("useChatSync", () => {
     expect(result.current.queuedCount).toBe(0);
     expect(JSON.stringify(result.current.messages)).toContain("visible before acceptance");
     const storedOutbox = JSON.parse(
-      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
     ) as { pending?: Array<{ text?: string; createdAt?: number }> };
     expect(storedOutbox.pending?.[0]).toMatchObject({
       text: "visible before acceptance",
@@ -498,7 +498,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "visible before acceptance",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "durable-idle-message",
             seq: 1,
             clientMessageId: idempotencyKey,
@@ -512,30 +512,30 @@ describe("useChatSync", () => {
   });
 
   /**
-   * #837: a new chat's first turn writes its Easy Rider line just before the
+   * #837: a new chat's first turn writes its Sidekick line just before the
    * operator's own row, stamped with the same client id, and the two can reach
-   * the browser in separate pushes. The Rider line is not the operator's
+   * the browser in separate pushes. The Sidekick line is not the operator's
    * message: it must neither replace the preview nor acknowledge the send.
    * Taking it for the echo left one commit with no user row at all, so the
    * bubble vanished, the "Thinking" row jumped into its place, and the bubble
    * then mounted again (measured on mai and the dev UI at 60 fps, 2026-09-25).
    */
-  function riderLinePush(sessionKey: string, clientMessageId: string, seq: number) {
+  function sidekickLinePush(sessionKey: string, clientMessageId: string, seq: number) {
     return {
       sessionKey,
-      messageId: `rider-${seq}`,
+      messageId: `sidekick-${seq}`,
       messageSeq: seq,
       message: {
         role: "user",
-        content: "[system] [Easy Rider on host: connected]",
+        content: "[system] [Sidekick on host: connected]",
         timestamp: Date.now(),
-        openclawSystem: {
-          type: "rider-mode-changed",
+        playerOneSystem: {
+          type: "sidekick-mode-changed",
           severity: "info",
-          rollupKey: "rider-mode:node-1",
-          data: { line: "Easy Rider on host: connected" },
+          rollupKey: "sidekick-mode:node-1",
+          data: { line: "Sidekick on host: connected" },
         },
-        __openclaw: { id: `rider-${seq}`, seq, clientMessageId },
+        __playerOne: { id: `sidekick-${seq}`, seq, clientMessageId },
       },
     };
   }
@@ -549,21 +549,21 @@ describe("useChatSync", () => {
         role: "user",
         content: text,
         timestamp: Date.now(),
-        __openclaw: { id: `operator-${seq}`, seq, clientMessageId },
+        __playerOne: { id: `operator-${seq}`, seq, clientMessageId },
       },
     };
   }
 
   function storedPendingIds(sessionKey: string): string[] {
     const stored = JSON.parse(
-      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
     ) as { pending?: Array<{ id?: string }> };
     return (stored.pending ?? []).map((pending) => pending.id ?? "");
   }
 
-  it("keeps the first message's preview, and its delivery open, until its own row lands, not the turn's Rider line (#837)", async () => {
+  it("keeps the first message's preview, and its delivery open, until its own row lands, not the turn's Sidekick line (#837)", async () => {
     const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:first-send-rider-line";
+    const sessionKey = "agent:test:aa:first-send-sidekick-line";
     const { result } = renderHook(
       () => useChatSync(sessionKey, { agentId: "test" }),
       { wrapper: createWrapper(gateway) },
@@ -581,10 +581,10 @@ describe("useChatSync", () => {
       result.current.messages.filter((message) => message.role === "user" && !message.system);
 
     act(() => {
-      gateway.emit("session.message", riderLinePush(sessionKey, clientId, 1));
+      gateway.emit("session.message", sidekickLinePush(sessionKey, clientId, 1));
     });
     await waitFor(() =>
-      expect(result.current.messages.some((message) => message.system?.type === "rider-mode-changed")).toBe(true),
+      expect(result.current.messages.some((message) => message.system?.type === "sidekick-mode-changed")).toBe(true),
     );
     // The preview is still the operator's row, and the send is not yet durable.
     expect(operatorRows()).toHaveLength(1);
@@ -602,7 +602,7 @@ describe("useChatSync", () => {
     expect(JSON.stringify(result.current.messages).match(/first words of a new chat/g)).toHaveLength(1);
   });
 
-  it("mounts the first message's bubble once when the Rider line and the operator's row arrive in separate pushes (#837)", async () => {
+  it("mounts the first message's bubble once when the Sidekick line and the operator's row arrive in separate pushes (#837)", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:first-send-bubble-mounts";
     let bubbleMounts = 0;
@@ -652,7 +652,7 @@ describe("useChatSync", () => {
     expect(bubbleMounts).toBe(1);
 
     act(() => {
-      gateway.emit("session.message", riderLinePush(sessionKey, clientId, 1));
+      gateway.emit("session.message", sidekickLinePush(sessionKey, clientId, 1));
     });
     await settle();
     expect(screen.getByTestId("user-bubble")).toBe(bubble);
@@ -699,7 +699,7 @@ describe("useChatSync", () => {
       messages: [{
         role: "user",
         content: "sent then reloaded",
-        __openclaw: { id: "durable-recovery", seq: 1, clientMessageId: "recovery-row" },
+        __playerOne: { id: "durable-recovery", seq: 1, clientMessageId: "recovery-row" },
       }],
     };
     act(() => {
@@ -711,7 +711,7 @@ describe("useChatSync", () => {
           role: "assistant",
           content: "working on it",
           timestamp: Date.now(),
-          __openclaw: { id: "assistant-first-flush", seq: 2 },
+          __playerOne: { id: "assistant-first-flush", seq: 2 },
         },
       });
     });
@@ -746,7 +746,7 @@ describe("useChatSync", () => {
             role: "assistant",
             content: `chunk ${i}`,
             timestamp: Date.now(),
-            __openclaw: { id: `burst-${i}`, seq: i },
+            __playerOne: { id: `burst-${i}`, seq: i },
           },
         });
       }
@@ -896,7 +896,7 @@ describe("useChatSync", () => {
     });
 
     expect(JSON.parse(
-      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
     )).toMatchObject({
       pending: [{
         attachments: [{ localVoiceJobId: "voice-job-disconnected" }],
@@ -935,7 +935,7 @@ describe("useChatSync", () => {
         message: {
           role: "assistant",
           content: "new reply",
-          __openclaw: { id: "new-reply", seq: 3 },
+          __playerOne: { id: "new-reply", seq: 3 },
         },
       });
     });
@@ -947,7 +947,7 @@ describe("useChatSync", () => {
     gateway.historyPayload.messages = [{
       role: "assistant",
       content: "earlier reply",
-      __openclaw: { id: "earlier-reply", seq: 1 },
+      __playerOne: { id: "earlier-reply", seq: 1 },
     }];
     historyReady.resolve();
 
@@ -966,7 +966,7 @@ describe("useChatSync", () => {
         message: {
           role: "user",
           content: "new user turn",
-          __openclaw: {
+          __playerOne: {
             id: "new-user-turn",
             seq: 2,
             clientMessageId: idempotencyKey,
@@ -989,7 +989,7 @@ describe("useChatSync", () => {
     gateway.historyPayload.messages = [{
       role: "assistant",
       content: "earlier reply",
-      __openclaw: { id: "earlier-reply", seq: 1 },
+      __playerOne: { id: "earlier-reply", seq: 1 },
     }];
     const sessionKey = "agent:test:aa:assistant-first-flush";
     const { result } = renderHook(
@@ -1046,7 +1046,7 @@ describe("useChatSync", () => {
           role: "assistant",
           content: "new reply",
           timestamp: Date.now(),
-          __openclaw: { id: "new-reply", seq: 3 },
+          __playerOne: { id: "new-reply", seq: 3 },
         },
       });
     });
@@ -1067,7 +1067,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "new user turn",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "new-user-turn",
             seq: 2,
             clientMessageId: idempotencyKey,
@@ -1093,12 +1093,12 @@ describe("useChatSync", () => {
       {
         role: "user",
         content: "hello",
-        __openclaw: { id: "old-user", seq: 1 },
+        __playerOne: { id: "old-user", seq: 1 },
       },
       {
         role: "assistant",
         content: "old reply",
-        __openclaw: { id: "old-reply", seq: 2 },
+        __playerOne: { id: "old-reply", seq: 2 },
       },
     ];
     const sessionKey = "agent:test:aa:repeated-text-preview";
@@ -1125,7 +1125,7 @@ describe("useChatSync", () => {
         message: {
           role: "user",
           content: "hello",
-          __openclaw: { id: "old-user", seq: 1 },
+          __playerOne: { id: "old-user", seq: 1 },
         },
       });
       gateway.emit("session.message", {
@@ -1135,7 +1135,7 @@ describe("useChatSync", () => {
         message: {
           role: "assistant",
           content: "new reply",
-          __openclaw: { id: "new-reply", seq: 4 },
+          __playerOne: { id: "new-reply", seq: 4 },
         },
       });
     });
@@ -1156,7 +1156,7 @@ describe("useChatSync", () => {
         message: {
           role: "user",
           content: "hello",
-          __openclaw: {
+          __playerOne: {
             id: "new-user",
             seq: 3,
             clientMessageId: idempotencyKey,
@@ -1183,17 +1183,17 @@ describe("useChatSync", () => {
       {
         role: "assistant",
         content: "first",
-        __openclaw: { id: "first", seq: 1 },
+        __playerOne: { id: "first", seq: 1 },
       },
       {
         role: "assistant",
         content: "third",
-        __openclaw: { id: "third", seq: 3 },
+        __playerOne: { id: "third", seq: 3 },
       },
       {
         role: "user",
         content: "second",
-        __openclaw: { id: "second" },
+        __playerOne: { id: "second" },
       },
     ];
     const sessionKey = "agent:test:aa:sequence-promotion";
@@ -1216,7 +1216,7 @@ describe("useChatSync", () => {
         message: {
           role: "user",
           content: "second",
-          __openclaw: { id: "second", seq: 2 },
+          __playerOne: { id: "second", seq: 2 },
         },
       });
     });
@@ -1239,17 +1239,17 @@ describe("useChatSync", () => {
       {
         role: "assistant",
         content: "first",
-        __openclaw: { id: "first", seq: 1 },
+        __playerOne: { id: "first", seq: 1 },
       },
       {
         role: "user",
         content: "authoritative",
-        __openclaw: { id: "stable-user", seq: 2 },
+        __playerOne: { id: "stable-user", seq: 2 },
       },
       {
         role: "assistant",
         content: "third",
-        __openclaw: { id: "third", seq: 3 },
+        __playerOne: { id: "third", seq: 3 },
       },
     ];
     const sessionKey = "agent:test:aa:no-sequence-downgrade";
@@ -1266,7 +1266,7 @@ describe("useChatSync", () => {
         message: {
           role: "user",
           content: "stale replay",
-          __openclaw: { id: "stable-user" },
+          __playerOne: { id: "stable-user" },
         },
       });
     });
@@ -1527,7 +1527,7 @@ describe("useChatSync", () => {
     expect(result.current.queuedCount).toBe(1);
     expect(result.current.queuedMessages[0]?.status).toBe("delivering");
     expect(JSON.stringify(result.current.messages)).not.toContain("send this safely");
-    expect(window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`))
+    expect(window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`))
       .toContain("send this safely");
 
     act(() => {
@@ -1561,7 +1561,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "send this safely",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "durable-send-now-message",
             seq: 1,
             clientMessageId: "send-now-durable-id",
@@ -1618,7 +1618,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "server rejected this",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "durable-rejected-message",
             seq: 1,
             clientMessageId: idempotencyKey,
@@ -1672,7 +1672,7 @@ describe("useChatSync", () => {
     expect(result.current.isQueuePaused).toBe(false);
     expect(JSON.stringify(result.current.messages)).not.toContain("restore this exact draft");
     expect(mocks.toastError).not.toHaveBeenCalled();
-    const stored = window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`);
+    const stored = window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`);
     expect(stored === null || JSON.parse(stored).pending?.length === 0).toBe(true);
   });
 
@@ -1780,8 +1780,8 @@ describe("useChatSync", () => {
     });
 
     expect(onInlineUserTurnRejected).not.toHaveBeenCalled();
-    const storedA = window.localStorage.getItem(`agency-agent:chat-queue:${chatA}`) ?? "";
-    const storedB = window.localStorage.getItem(`agency-agent:chat-queue:${chatB}`) ?? "";
+    const storedA = window.localStorage.getItem(`player-one:chat-queue:${chatA}`) ?? "";
+    const storedB = window.localStorage.getItem(`player-one:chat-queue:${chatB}`) ?? "";
     expect(storedA).toContain("private oversized text from chat A");
     expect(JSON.parse(storedA)).toMatchObject({ paused: true });
     expect(storedB).not.toContain("private oversized text from chat A");
@@ -1878,7 +1878,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "follow up",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "durable-follow-up",
             seq: 1,
             clientMessageId: idempotencyKey,
@@ -1937,7 +1937,7 @@ describe("useChatSync", () => {
       )).toBe(true);
     });
     expect(JSON.parse(
-      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
     )).toMatchObject({ paused: true });
 
     act(() => result.current.removeQueuedMessage(oldBootIds[0]!));
@@ -1984,7 +1984,7 @@ describe("useChatSync", () => {
         role: "user",
         content: "persisted before restart",
         timestamp: Date.now(),
-        __openclaw: {
+        __playerOne: {
           id: "durable-restart-row",
           seq: 1,
           clientMessageId,
@@ -2079,7 +2079,7 @@ describe("useChatSync", () => {
     expect(agentCall).toBeDefined();
     expect((agentCall![1] as { attachments?: unknown }).attachments).toBeUndefined();
     expect(gateway.request).not.toHaveBeenCalledWith("chat.appendMessage", expect.anything());
-    const stored = window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "";
+    const stored = window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "";
     expect(stored).not.toContain("content");
   });
 
@@ -2153,7 +2153,7 @@ describe("useChatSync", () => {
       origin: "voice-recorder" as const,
     };
     window.localStorage.setItem(
-      `agency-agent:chat-queue:${sessionKey}`,
+      `player-one:chat-queue:${sessionKey}`,
       JSON.stringify({
         version: 1,
         paused: true,
@@ -2201,7 +2201,7 @@ describe("useChatSync", () => {
       origin: "voice-recorder" as const,
     };
     window.localStorage.setItem(
-      `agency-agent:chat-queue:${sessionKey}`,
+      `player-one:chat-queue:${sessionKey}`,
       JSON.stringify({
         version: 1,
         paused: true,
@@ -2261,7 +2261,7 @@ describe("useChatSync", () => {
       origin: "voice-recorder" as const,
     };
     window.localStorage.setItem(
-      `agency-agent:chat-queue:${sessionKey}`,
+      `player-one:chat-queue:${sessionKey}`,
       JSON.stringify({
         version: 1,
         paused: true,
@@ -2297,7 +2297,7 @@ describe("useChatSync", () => {
     );
     await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
     expect(JSON.parse(
-      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
     )).toMatchObject({
       pending: [{ id: clientId, serverDeliveryId: `delivery:${clientId}` }],
     });
@@ -2323,7 +2323,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "transcribed voice note",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "voice-durable-row",
             seq: 1,
             clientMessageId: clientId,
@@ -2344,7 +2344,7 @@ describe("useChatSync", () => {
       lastError: "failure notice append also failed",
     });
     window.localStorage.setItem(
-      `agency-agent:chat-queue:${sessionKey}`,
+      `player-one:chat-queue:${sessionKey}`,
       JSON.stringify({
         version: 1,
         paused: false,
@@ -2382,7 +2382,7 @@ describe("useChatSync", () => {
       });
     });
     const stored = JSON.parse(
-      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
     ) as { pending?: Array<{ serverAttemptId?: string; serverDeliveryId?: string }> };
     expect(stored.pending?.[0]?.serverAttemptId).toEqual(expect.any(String));
     expect(stored.pending?.[0]?.serverAttemptId).not.toBe(clientId);
@@ -2406,7 +2406,7 @@ describe("useChatSync", () => {
       deliveryStatus: "dropped",
     });
     window.localStorage.setItem(
-      `agency-agent:chat-queue:${sessionKey}`,
+      `player-one:chat-queue:${sessionKey}`,
       JSON.stringify({
         version: 1,
         paused: true,
@@ -2439,7 +2439,7 @@ describe("useChatSync", () => {
       });
     });
     const stored = JSON.parse(
-      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
     ) as { pending?: Array<{ serverAttemptId?: string }> };
     const retryId = stored.pending?.[0]?.serverAttemptId;
     expect(retryId).toEqual(expect.any(String));
@@ -2460,7 +2460,7 @@ describe("useChatSync", () => {
     const clientId = "missing-voice-browser-row";
     gateway.deliveryStatusPayloads.set(clientId, { status: "missing" });
     window.localStorage.setItem(
-      `agency-agent:chat-queue:${sessionKey}`,
+      `player-one:chat-queue:${sessionKey}`,
       JSON.stringify({
         version: 1,
         paused: false,
@@ -2496,7 +2496,7 @@ describe("useChatSync", () => {
       });
     });
     const stored = JSON.parse(
-      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
     ) as { pending?: Array<{ serverAttemptId?: string; serverDeliveryId?: string }> };
     expect(stored.pending?.[0]?.serverAttemptId).toBeUndefined();
     expect(stored.pending?.[0]?.serverDeliveryId).toBeUndefined();
@@ -2520,7 +2520,7 @@ describe("useChatSync", () => {
         role: "user",
         content: "transcribed voice note",
         timestamp: Date.now(),
-        __openclaw: {
+        __playerOne: {
           id: "durable-voice-row",
           seq: 1,
           clientMessageId: clientId,
@@ -2530,7 +2530,7 @@ describe("useChatSync", () => {
       activeRunId: null,
     };
     window.localStorage.setItem(
-      `agency-agent:chat-queue:${sessionKey}`,
+      `player-one:chat-queue:${sessionKey}`,
       JSON.stringify({
         version: 1,
         paused: false,
@@ -2579,7 +2579,7 @@ describe("useChatSync", () => {
       origin: "voice-recorder" as const,
     };
     window.localStorage.setItem(
-      `agency-agent:chat-queue:${sessionKey}`,
+      `player-one:chat-queue:${sessionKey}`,
       JSON.stringify({
         version: 1,
         paused: true,
@@ -2613,12 +2613,12 @@ describe("useChatSync", () => {
           role: "user",
           content: "[system] Voice delivery failed",
           timestamp: Date.now(),
-          openclawSystem: {
+          playerOneSystem: {
             type: "session-input-failed",
             severity: "warn",
             data: { deliveryId: firstDeliveryId },
           },
-          __openclaw: { id: "voice-delivery-failed", seq: 1 },
+          __playerOne: { id: "voice-delivery-failed", seq: 1 },
         },
       });
     });
@@ -2632,7 +2632,7 @@ describe("useChatSync", () => {
       });
     });
     const stored = JSON.parse(
-      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
     ) as { pending?: Array<{ serverAttemptId?: string; serverDeliveryId?: string }> };
     const retryId = stored.pending?.[0]?.serverAttemptId;
     expect(retryId).toEqual(expect.any(String));
@@ -2852,7 +2852,7 @@ describe("useChatSync", () => {
         message: {
           role: "user",
           content: "follow up at the seam",
-          __openclaw: {
+          __playerOne: {
             id: "follow-up-user",
             seq: 1,
             clientMessageId: idempotencyKey,
@@ -3082,7 +3082,7 @@ describe("useChatSync", () => {
           message: {
             role: "user",
             content: "second interruption",
-            __openclaw: {
+            __playerOne: {
               id: "batch-seam-second-user",
               seq: 1,
               clientMessageId: "batch-seam-second",
@@ -3138,7 +3138,7 @@ describe("useChatSync", () => {
           message: {
             role: "user",
             content: "interrupt adopted run",
-            __openclaw: {
+            __playerOne: {
               id: "adopted-run-user",
               seq: 1,
               clientMessageId: idempotencyKey,
@@ -3210,7 +3210,7 @@ describe("useChatSync", () => {
           message: {
             role: "user",
             content: "interrupt before the run ID arrives",
-            __openclaw: {
+            __playerOne: {
               id: "adopted-stable-user",
               seq: 1,
               clientMessageId: idempotencyKey,
@@ -3279,7 +3279,7 @@ describe("useChatSync", () => {
       role: "user",
       content: "durably acknowledged update",
       timestamp: Date.now(),
-      __openclaw: {
+      __playerOne: {
         id: "durable-steer-message",
         seq: 1,
         clientMessageId: idempotencyKey,
@@ -3293,7 +3293,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "durably acknowledged update",
           timestamp: Date.now(),
-          __openclaw: { clientMessageId: idempotencyKey },
+          __playerOne: { clientMessageId: idempotencyKey },
         },
       });
     });
@@ -3395,7 +3395,7 @@ describe("useChatSync", () => {
             },
           ],
           timestamp: Date.now(),
-          __openclaw: { id: "pre-interruption-assistant", seq: 1 },
+          __playerOne: { id: "pre-interruption-assistant", seq: 1 },
         },
       });
       gateway.emit("session.message", {
@@ -3406,7 +3406,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "change direction now",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "durable-interruption",
             seq: 2,
             clientMessageId: idempotencyKey,
@@ -3514,7 +3514,7 @@ describe("useChatSync", () => {
             },
           ],
           timestamp: Date.now(),
-          __openclaw: { id: "durable-tool-call", seq: 1 },
+          __playerOne: { id: "durable-tool-call", seq: 1 },
         },
       });
     });
@@ -3537,7 +3537,7 @@ describe("useChatSync", () => {
           toolName: "context_search",
           content: "search complete",
           timestamp: Date.now(),
-          __openclaw: { id: "durable-tool-result", seq: 2 },
+          __playerOne: { id: "durable-tool-result", seq: 2 },
         },
       });
     });
@@ -3763,7 +3763,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "repair my durable sequence",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "repaired-steer-message",
             seq: 1,
             clientMessageId: idempotencyKey,
@@ -3780,7 +3780,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "repair my durable sequence",
           timestamp: Date.now(),
-          __openclaw: { clientMessageId: idempotencyKey },
+          __playerOne: { clientMessageId: idempotencyKey },
         },
       });
     });
@@ -3833,7 +3833,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "recover dropped push",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "recovered-steer",
             seq: 1,
             clientMessageId: idempotencyKey,
@@ -3965,7 +3965,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "send later",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "durable-resumed-message",
             seq: 1,
             clientMessageId: idempotencyKey,
@@ -4035,7 +4035,7 @@ describe("useChatSync", () => {
     const storedSessionKey = "agent:test:aa:retention-stored";
     const now = Date.now();
     window.localStorage.setItem(
-      `agency-agent:chat-queue:${storedSessionKey}`,
+      `player-one:chat-queue:${storedSessionKey}`,
       JSON.stringify({
         version: 1,
         paused: true,
@@ -4064,7 +4064,7 @@ describe("useChatSync", () => {
 
     await waitFor(() => {
       const stored = JSON.parse(
-        window.localStorage.getItem(`agency-agent:chat-queue:${storedSessionKey}`) ?? "{}",
+        window.localStorage.getItem(`player-one:chat-queue:${storedSessionKey}`) ?? "{}",
       ) as {
         editingId?: string | null;
         pending?: Array<{ id?: string; createdAt?: number }>;
@@ -4081,7 +4081,7 @@ describe("useChatSync", () => {
   it("restores a persisted session-settings boundary until the next message", async () => {
     const sessionKey = "agent:test:aa:persisted-settings-boundary";
     window.localStorage.setItem(
-      `agency-agent:chat-queue:${sessionKey}`,
+      `player-one:chat-queue:${sessionKey}`,
       JSON.stringify({
         version: 1,
         paused: true,
@@ -4141,7 +4141,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "continue with the restored model",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "durable-settings-message",
             seq: 1,
             clientMessageId: idempotencyKey,
@@ -4246,12 +4246,12 @@ describe("useChatSync", () => {
             role: "assistant",
             content: "Response from the first model.",
             model: "first-model",
-            __openclaw: { id: "before-fallback", seq: 1 },
+            __playerOne: { id: "before-fallback", seq: 1 },
           },
           {
             role: "system",
             content: "Model change",
-            __openclaw: {
+            __playerOne: {
               id: "fallback-boundary",
               seq: 2,
               kind: "model_change",
@@ -4396,7 +4396,7 @@ describe("useChatSync", () => {
             role: "user",
             content: "test fallback durability",
             timestamp: Date.now(),
-            __openclaw: { id: "failed-user-turn", seq: 1 },
+            __playerOne: { id: "failed-user-turn", seq: 1 },
           },
         });
         gateway.emit("agent", {
@@ -4425,13 +4425,13 @@ describe("useChatSync", () => {
             role: "user",
             content: "[system] All models failed (2)",
             timestamp: Date.now(),
-            openclawSystem: {
+            playerOneSystem: {
               type: "api-error",
               severity: "error",
               forwardToModel: true,
               data: { runId: "run-final", rawError: "All models failed (2)" },
             },
-            __openclaw: { id: "durable-run-error", seq: 2 },
+            __playerOne: { id: "durable-run-error", seq: 2 },
           },
         });
       });
@@ -4632,7 +4632,7 @@ describe("useChatSync", () => {
         role: "user",
         content: [{ type: "text", text: "weather in malta" }],
         timestamp: Date.now(),
-        __openclaw: { id: "u1", seq: 1 },
+        __playerOne: { id: "u1", seq: 1 },
       },
       {
         role: "assistant",
@@ -4646,7 +4646,7 @@ describe("useChatSync", () => {
           },
         ],
         timestamp: Date.now(),
-        __openclaw: { id: "a1", seq: 2 },
+        __playerOne: { id: "a1", seq: 2 },
       },
       {
         role: "toolResult",
@@ -4655,7 +4655,7 @@ describe("useChatSync", () => {
         content: [{ type: "text", text: toolsLoadResult }],
         isError: false,
         timestamp: Date.now(),
-        __openclaw: { id: "t1", seq: 3 },
+        __playerOne: { id: "t1", seq: 3 },
       },
     ];
 
@@ -4703,13 +4703,13 @@ describe("useChatSync", () => {
           role: "user",
           content: [{ type: "text", text: "[[oc:tools-loaded]] {\"tools\":[\"web_search\"],\"bumpsRemaining\":4}" }],
           timestamp: Date.now(),
-          __openclaw: { id: "u2", seq: 4 },
+          __playerOne: { id: "u2", seq: 4 },
         },
         {
           role: "assistant",
           content: [{ type: "text", text: "It is warm and sunny in Malta." }],
           timestamp: Date.now(),
-          __openclaw: { id: "a2", seq: 5 },
+          __playerOne: { id: "a2", seq: 5 },
         },
       ],
       status: null,
@@ -4755,13 +4755,13 @@ describe("useChatSync", () => {
           role: "user",
           content: [{ type: "text", text: "search cars" }],
           timestamp: Date.now(),
-          __openclaw: { id: "u1", seq: 1 },
+          __playerOne: { id: "u1", seq: 1 },
         },
         {
           role: "assistant",
           content: [{ type: "text", text: "Search finished." }],
           timestamp: Date.now(),
-          __openclaw: { id: "a1", seq: 2 },
+          __playerOne: { id: "a1", seq: 2 },
         },
       ],
       status: null,
@@ -4809,13 +4809,13 @@ describe("useChatSync", () => {
             role: "user",
             content: [{ type: "text", text: "search cars" }],
             timestamp: Date.now(),
-            __openclaw: { id: "u1", seq: 1 },
+            __playerOne: { id: "u1", seq: 1 },
           },
           {
             role: "assistant",
             content: [{ type: "text", text: "Search finished after append." }],
             timestamp: Date.now(),
-            __openclaw: { id: "a1", seq: 2 },
+            __playerOne: { id: "a1", seq: 2 },
           },
         ],
         status: null,
@@ -4908,7 +4908,7 @@ describe("useChatSync", () => {
         message: {
           role: "user",
           content: "started-chat question",
-          __openclaw: { id: "pushed-1", seq: 1 },
+          __playerOne: { id: "pushed-1", seq: 1 },
         },
       });
       gateway.emit("session.message", {
@@ -4917,7 +4917,7 @@ describe("useChatSync", () => {
         message: {
           role: "assistant",
           content: "started-chat reply",
-          __openclaw: { id: "pushed-2", seq: 2 },
+          __playerOne: { id: "pushed-2", seq: 2 },
         },
       });
     });
@@ -4955,7 +4955,7 @@ describe("useChatSync", () => {
         message: {
           role: "user",
           content: "inplace-start question",
-          __openclaw: { id: "inplace-1", seq: 1 },
+          __playerOne: { id: "inplace-1", seq: 1 },
         },
       });
       gateway.emit("session.message", {
@@ -4964,7 +4964,7 @@ describe("useChatSync", () => {
         message: {
           role: "assistant",
           content: "inplace-start reply",
-          __openclaw: { id: "inplace-2", seq: 2 },
+          __playerOne: { id: "inplace-2", seq: 2 },
         },
       });
     });
@@ -5047,7 +5047,7 @@ describe("useChatSync", () => {
       messages: [{
         role: "assistant",
         content: "History captured at the open boundary.",
-        __openclaw: { id: "atomic-history-1", seq: 1 },
+        __playerOne: { id: "atomic-history-1", seq: 1 },
       }],
       status: null,
       activeRunId: null,
@@ -5062,7 +5062,7 @@ describe("useChatSync", () => {
         message: {
           role: "assistant",
           content: "History captured at the open boundary.",
-          __openclaw: { id: "atomic-history-1", seq: 1 },
+          __playerOne: { id: "atomic-history-1", seq: 1 },
         },
       });
       gateway.emit("session.message", {
@@ -5071,7 +5071,7 @@ describe("useChatSync", () => {
         message: {
           role: "assistant",
           content: "Pushed after the snapshot but before its response.",
-          __openclaw: { id: "atomic-push-2", seq: 2 },
+          __playerOne: { id: "atomic-push-2", seq: 2 },
         },
       });
     };
@@ -5181,7 +5181,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "first send creates the session",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "durable-first-send",
             seq: 1,
             clientMessageId: "jammed-row",
@@ -5222,7 +5222,7 @@ describe("useChatSync", () => {
       messages: [{
         role: "user",
         content: "echo push was lost",
-        __openclaw: {
+        __playerOne: {
           id: "durable-missed-push",
           seq: 1,
           clientMessageId: "missed-push-row",
@@ -5299,7 +5299,7 @@ describe("useChatSync", () => {
         messages: [{
           role: "assistant",
           content: "Keep this bounded history window.",
-          __openclaw: { id: "bounded-history-window", seq: 1 },
+          __playerOne: { id: "bounded-history-window", seq: 1 },
         }],
         status: null,
         activeRunId: null,
@@ -5344,7 +5344,7 @@ describe("useChatSync", () => {
       messages: [{
         role: "assistant",
         content: "Recovered through the old-gateway history fallback.",
-        __openclaw: { id: "legacy-history-fallback", seq: 1 },
+        __playerOne: { id: "legacy-history-fallback", seq: 1 },
       }],
       status: null,
       activeRunId: null,
@@ -5480,7 +5480,7 @@ describe("useChatSync", () => {
           message: {
             role: "assistant",
             content: "Persisted once, pushed once.",
-            __openclaw: { id: "push-only-1", seq: 1 },
+            __playerOne: { id: "push-only-1", seq: 1 },
           },
         });
       });
@@ -5514,7 +5514,7 @@ describe("useChatSync", () => {
         messages: [{
           role: "assistant",
           content: "Recovered through the cursor fallback.",
-          __openclaw: { id: "legacy-delta-1", seq: 1 },
+          __playerOne: { id: "legacy-delta-1", seq: 1 },
         }],
         status: null,
         activeRunId: null,
@@ -5544,7 +5544,7 @@ describe("useChatSync", () => {
       messages: [{
         role: "assistant",
         content: "Original first row.",
-        __openclaw: { id: "legacy-row-1", seq: 1 },
+        __playerOne: { id: "legacy-row-1", seq: 1 },
       }],
       status: null,
       activeRunId: null,
@@ -5562,12 +5562,12 @@ describe("useChatSync", () => {
         {
           role: "assistant",
           content: "Rewritten first row.",
-          __openclaw: { id: "legacy-row-1", seq: 1 },
+          __playerOne: { id: "legacy-row-1", seq: 1 },
         },
         {
           role: "assistant",
           content: "New second row.",
-          __openclaw: { id: "legacy-row-2", seq: 2 },
+          __playerOne: { id: "legacy-row-2", seq: 2 },
         },
       ],
       status: null,
@@ -5629,7 +5629,7 @@ describe("useChatSync", () => {
       messages: [{
         role: "assistant",
         content: "History that existed before this browser joined.",
-        __openclaw: { id: "prior-history", seq: 1 },
+        __playerOne: { id: "prior-history", seq: 1 },
       }],
       status: "running",
       activeRunId: "run-started-elsewhere",
@@ -5691,7 +5691,7 @@ describe("useChatSync", () => {
       messages: [{
         role: "assistant",
         content: "Authoritative rewritten row.",
-        __openclaw: { id: "rewritten-1", seq: 1 },
+        __playerOne: { id: "rewritten-1", seq: 1 },
       }],
       status: null,
       activeRunId: null,
@@ -5749,7 +5749,7 @@ describe("useChatSync", () => {
             messages: [{
               role: "user",
               content: "Old exact target.",
-              __openclaw: {
+              __playerOne: {
                 id: "target-entry",
                 seq: 20,
                 ts: 1_759_320_123_456,
@@ -5844,7 +5844,7 @@ describe("useChatSync", () => {
             messages: [{
               role: "user",
               content: "Alias-resolved target.",
-              __openclaw: {
+              __playerOne: {
                 id: "current-entry",
                 seq: 12,
                 ts: entryTs,
@@ -5929,7 +5929,7 @@ describe("useChatSync", () => {
             messages: [{
               role: "user",
               content: `Target ${entryId}.`,
-              __openclaw: { id: entryId, seq, ts: seq * 1_000 },
+              __playerOne: { id: entryId, seq, ts: seq * 1_000 },
             }],
             hasMore: true,
             oldestSeq: seq,
@@ -6096,7 +6096,7 @@ describe("useChatSync", () => {
       messages: [{
         role: "assistant",
         content: "Only chat B may apply this row.",
-        __openclaw: { id: "chat-b-row", seq: 1 },
+        __playerOne: { id: "chat-b-row", seq: 1 },
       }],
       status: null,
       activeRunId: null,
@@ -6207,8 +6207,8 @@ describe("useChatSync", () => {
   // Seqs 1-4 are the session-open markers (model and thinking switches), which
   // the runtime suppresses, so a chat's first prompt is seq 5.
   const promptAfterOpenMarkers = () => [
-    { role: "user", content: "The first prompt.", __openclaw: { id: "first-prompt", seq: 5 } },
-    { role: "assistant", content: "Its reply.", __openclaw: { id: "first-reply", seq: 6 } },
+    { role: "user", content: "The first prompt.", __playerOne: { id: "first-prompt", seq: 5 } },
+    { role: "assistant", content: "Its reply.", __playerOne: { id: "first-reply", seq: 6 } },
   ];
   const olderPageCalls = (gateway: MockGatewayClient) =>
     gateway.request.mock.calls.filter(([method, params]) =>
@@ -6256,7 +6256,7 @@ describe("useChatSync", () => {
       messages: Array.from({ length: 250 }, (_, index) => ({
         role: index % 2 === 0 ? "user" : "assistant",
         content: `row ${index + 5}`,
-        __openclaw: { id: `row-${index + 5}`, seq: index + 5 },
+        __playerOne: { id: `row-${index + 5}`, seq: index + 5 },
       })),
       status: null,
       activeRunId: null,
@@ -6495,7 +6495,7 @@ describe("useChatSync", () => {
           content: "Can you check this?",
           timestamp: Date.now(),
           teamChat,
-          __openclaw: { id: "durable-outgoing", seq: 8 },
+          __playerOne: { id: "durable-outgoing", seq: 8 },
         },
       });
     });
@@ -6521,7 +6521,7 @@ describe("useChatSync", () => {
       content: "I checked it.",
       timestamp: Date.now(),
       teamChat: incomingTeamChat,
-      __openclaw: { id: "durable-incoming", seq: 9 },
+      __playerOne: { id: "durable-incoming", seq: 9 },
     };
     act(() => {
       gateway.emit("session.message", {
@@ -6546,7 +6546,7 @@ describe("useChatSync", () => {
           content: "Can you check this?",
           timestamp: Date.now(),
           teamChat,
-          __openclaw: { id: "durable-outgoing", seq: 8 },
+          __playerOne: { id: "durable-outgoing", seq: 8 },
         },
         durableIncoming,
       ],
@@ -6636,7 +6636,7 @@ describe("useChatSync", () => {
           content: "Can you check this? (drifted by a client-side transform)",
           timestamp: Date.now(),
           teamChat,
-          __openclaw: { id: "durable-drift", seq: 8 },
+          __playerOne: { id: "durable-drift", seq: 8 },
         },
       });
     });
@@ -6696,7 +6696,7 @@ describe("useChatSync", () => {
           content: "Can you check this? (drifted by a client-side transform)",
           timestamp: Date.now(),
           teamChat,
-          __openclaw: { id: "durable-drift-fetch", seq: 4 },
+          __playerOne: { id: "durable-drift-fetch", seq: 4 },
         },
       ],
       status: null,
@@ -6748,21 +6748,21 @@ describe("useChatSync", () => {
         direction: "incoming",
         runId: "reply-run",
       },
-      __openclaw: { id: "durable-incoming", seq: 12 },
+      __playerOne: { id: "durable-incoming", seq: 12 },
     };
     act(() => {
       gateway.emit("session.message", { sessionKey, message: durableMessage });
       gateway.emit("session.message", { sessionKey, message: durableMessage });
       gateway.emit("session.message", {
         sessionKey: "agent:other:main",
-        message: { ...durableMessage, __openclaw: { id: "wrong-session", seq: 1 } },
+        message: { ...durableMessage, __playerOne: { id: "wrong-session", seq: 1 } },
       });
       gateway.emit("session.message", {
         sessionKey,
         message: {
           role: "assistant",
           content: "ordinary transcript append",
-          __openclaw: { id: "ordinary", seq: 13 },
+          __playerOne: { id: "ordinary", seq: 13 },
         },
       });
     });
@@ -6923,7 +6923,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "first",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "durable-first",
             seq: 1,
             clientMessageId: firstId,
@@ -6977,7 +6977,7 @@ describe("useChatSync", () => {
           role: "user",
           content: "second",
           timestamp: Date.now(),
-          __openclaw: {
+          __playerOne: {
             id: "durable-second",
             seq: 2,
             clientMessageId: steerId,
@@ -7498,7 +7498,7 @@ describe("useChatSync", () => {
   // queue, and the persist effect never writes one session's queue under
   // another session's storage key.
   describe("queued sends stay bound to their origin chat (#119)", () => {
-    const storageKeyFor = (sessionKey: string) => `agency-agent:chat-queue:${sessionKey}`;
+    const storageKeyFor = (sessionKey: string) => `player-one:chat-queue:${sessionKey}`;
 
     it("does not deliver a queued message to a different chat after switching, and flushes it on return to the origin", async () => {
       const gateway = new MockGatewayClient();
@@ -7871,27 +7871,27 @@ describe("useChatSync keeps the chat's model settings live", () => {
   it("reads back the pin when another tab or the agent switches the model (sessions.changed patch)", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:model-switched-elsewhere";
-    gateway.historyPayload = { ...gateway.historyPayload, providerOverride: "easy-fixture-api", modelOverride: "api-flagship" };
+    gateway.historyPayload = { ...gateway.historyPayload, providerOverride: "player-one-fixture-api", modelOverride: "api-flagship" };
     const { result } = await openChat(sessionKey, gateway);
-    expect(result.current.modelOverride).toBe("easy-fixture-api/api-flagship");
+    expect(result.current.modelOverride).toBe("player-one-fixture-api/api-flagship");
 
     // The agent's `models switch` lands on the server; the broadcast carries
     // the last run model, not the pin, so the hook reads the pin back.
     gateway.historyPayload = {
       ...gateway.historyPayload,
-      providerOverride: "easy-fixture-plan",
+      providerOverride: "player-one-fixture-plan",
       modelOverride: "plan-default",
       thinkingLevel: "high",
       thinkingLevelIsOverride: false,
       thinkingLevelSource: "entry",
-      routeThinking: { "easy-fixture-plan/plan-default": "high" },
+      routeThinking: { "player-one-fixture-plan/plan-default": "high" },
     };
     act(() => {
       gateway.emit("sessions.changed", { sessionKey, reason: "patch", effectiveThinkingLevel: "high", thinkingLevelIsOverride: false });
     });
-    await waitFor(() => expect(result.current.modelOverride).toBe("easy-fixture-plan/plan-default"));
+    await waitFor(() => expect(result.current.modelOverride).toBe("player-one-fixture-plan/plan-default"));
     expect(result.current.sessionThinkingLevelSource).toBe("entry");
-    expect(result.current.sessionRouteThinking).toEqual({ "easy-fixture-plan/plan-default": "high" });
+    expect(result.current.sessionRouteThinking).toEqual({ "player-one-fixture-plan/plan-default": "high" });
 
     // An un-pin made elsewhere comes back as a clear.
     gateway.historyPayload = { ...gateway.historyPayload, providerOverride: null, modelOverride: null };
@@ -7932,9 +7932,9 @@ describe("useChatSync keeps the chat's model settings live", () => {
         stream: "lifecycle",
         data: {
           phase: "fallback",
-          selectedProvider: "easy-fixture-api",
+          selectedProvider: "player-one-fixture-api",
           selectedModel: "api-flagship",
-          activeProvider: "easy-fixture-plan",
+          activeProvider: "player-one-fixture-plan",
           activeModel: "plan-default",
           promoted: false,
           reasonSummary: "rate limited",
@@ -7942,8 +7942,8 @@ describe("useChatSync keeps the chat's model settings live", () => {
       });
     });
     expect(result.current.sessionModelFallback).toEqual({
-      selected: "easy-fixture-api/api-flagship",
-      active: "easy-fixture-plan/plan-default",
+      selected: "player-one-fixture-api/api-flagship",
+      active: "player-one-fixture-plan/plan-default",
       reason: "rate limited",
     });
 
@@ -7975,9 +7975,9 @@ describe("useChatSync keeps the chat's model settings live", () => {
         stream: "lifecycle",
         data: {
           phase: "fallback",
-          selectedProvider: "easy-fixture-api",
+          selectedProvider: "player-one-fixture-api",
           selectedModel: "api-flagship",
-          activeProvider: "easy-fixture-plan",
+          activeProvider: "player-one-fixture-plan",
           activeModel: "plan-default",
           promoted: false,
         },
@@ -8013,9 +8013,9 @@ describe("useChatSync keeps the chat's model settings live", () => {
         stream: "lifecycle",
         data: {
           phase: "fallback",
-          selectedProvider: "easy-fixture-api",
+          selectedProvider: "player-one-fixture-api",
           selectedModel: "api-flagship",
-          activeProvider: "easy-fixture-plan",
+          activeProvider: "player-one-fixture-plan",
           activeModel: "plan-default",
           promoted: false,
           reasonSummary: "rate limited",
@@ -8023,8 +8023,8 @@ describe("useChatSync keeps the chat's model settings live", () => {
       });
     });
     const notice = {
-      selected: "easy-fixture-api/api-flagship",
-      active: "easy-fixture-plan/plan-default",
+      selected: "player-one-fixture-api/api-flagship",
+      active: "player-one-fixture-plan/plan-default",
       reason: "rate limited",
     };
     expect(result.current.sessionModelFallback).toEqual(notice);
@@ -8037,7 +8037,7 @@ describe("useChatSync keeps the chat's model settings live", () => {
     expect(result.current.sessionModelFallback).toEqual(notice);
 
     // A snapshot that names another notice replaces it.
-    const other = { selected: "easy-fixture-api/api-flagship", active: "easy-fixture-api/api-mini", reason: "cooling" };
+    const other = { selected: "player-one-fixture-api/api-flagship", active: "player-one-fixture-api/api-mini", reason: "cooling" };
     gateway.historyPayload = { ...gateway.historyPayload, thinkingLevel: "high", modelFallback: other };
     act(() => markModelCatalogChanged());
     await waitFor(() => expect(result.current.sessionModelFallback).toEqual(other));
@@ -8046,7 +8046,7 @@ describe("useChatSync keeps the chat's model settings live", () => {
   it("keeps a fallback the session still holds when a later run ends (the channel runner reports only transitions)", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:fallback-persisted";
-    const notice = { selected: "easy-fixture-api/api-flagship", active: "easy-fixture-plan/plan-default", reason: "cooling" };
+    const notice = { selected: "player-one-fixture-api/api-flagship", active: "player-one-fixture-plan/plan-default", reason: "cooling" };
     gateway.historyPayload = { ...gateway.historyPayload, modelFallback: notice };
     const { result } = await openChat(sessionKey, gateway);
     expect(result.current.sessionModelFallback).toEqual(notice);

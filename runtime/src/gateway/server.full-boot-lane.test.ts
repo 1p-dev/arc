@@ -1,7 +1,7 @@
 /**
  * The `test:gateway:full-boot` lane's mechanism, end to end.
  *
- * That lane (CI: `runtime-gateway-full-boot`) sets `EASY_TEST_MINIMAL_GATEWAY=0`
+ * That lane (CI: `runtime-gateway-full-boot`) sets `PLAYER_ONE_TEST_MINIMAL_GATEWAY=0`
  * on the process and expects all 300-odd gateway suites to boot the real
  * gateway. The only thing standing between it and a silently minimal run is
  * that `installGatewayTestHooks` opts in through `requestMinimalTestGateway`,
@@ -42,7 +42,7 @@ beforeEach(() => {
 
 installGatewayTestHooks();
 
-describe("EASY_TEST_MINIMAL_GATEWAY=0 over the whole lane", () => {
+describe("PLAYER_ONE_TEST_MINIMAL_GATEWAY=0 over the whole lane", () => {
   it("survives the harness opting every suite in", () => {
     // The harness's beforeEach has already run by now and called
     // requestMinimalTestGateway(). An assignment there would read "1" here.

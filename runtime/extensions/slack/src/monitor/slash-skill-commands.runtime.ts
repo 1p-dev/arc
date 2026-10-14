@@ -1,6 +1,6 @@
-import { listSkillCommandsForAgents as listSkillCommandsForAgentsImpl } from "easy/plugin-sdk/command-auth";
+import { listSkillCommandsForAgents as listSkillCommandsForAgentsImpl } from "player-one/plugin-sdk/command-auth";
 
-type ListSkillCommandsForAgents = typeof import("easy/plugin-sdk/command-auth").listSkillCommandsForAgents;
+type ListSkillCommandsForAgents = typeof import("player-one/plugin-sdk/command-auth").listSkillCommandsForAgents;
 
 export function listSkillCommandsForAgents(
   ...args: Parameters<ListSkillCommandsForAgents>

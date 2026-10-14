@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 
 // Schema for usage.db: one append-only event per billable call, plus permanent
 // daily rollups maintained by the same write.
@@ -87,7 +87,7 @@ function writeMeta(db: DatabaseSync, key: string, value: string): void {
 }
 
 /**
- * Move the #427 aggregate ledger (easy.db api_key_usage) into rollups, once.
+ * Move the #427 aggregate ledger (1p.db api_key_usage) into rollups, once.
  *
  * That table aggregated on write, so it carries no per-call detail to recover;
  * its day-granular history is imported as-is and pre-cutover proxy spend stays
@@ -101,7 +101,7 @@ function importLegacyApiKeyUsage(db: DatabaseSync): void {
   }
   let imported = 0;
   try {
-    const easy = getEasyDb();
+    const easy = getPlayerOneDb();
     if (tableExists(easy, "api_key_usage")) {
       const rows = easy
         .prepare(

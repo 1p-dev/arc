@@ -1,5 +1,5 @@
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 export type SessionHookContext = {
   sessionId: string;
@@ -10,7 +10,7 @@ export type SessionHookContext = {
 function buildSessionHookContext(params: {
   sessionId: string;
   sessionKey: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
 }): SessionHookContext {
   return {
     sessionId: params.sessionId,
@@ -22,15 +22,15 @@ function buildSessionHookContext(params: {
 export function buildSessionStartHookPayload(params: {
   sessionId: string;
   sessionKey: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   resumedFrom?: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
 }): {
   event: {
     sessionId: string;
     sessionKey: string;
     resumedFrom?: string;
-    easySessionVersion?: number;
+    playerOneSessionVersion?: number;
   };
   context: SessionHookContext;
 } {
@@ -39,7 +39,7 @@ export function buildSessionStartHookPayload(params: {
       sessionId: params.sessionId,
       sessionKey: params.sessionKey,
       resumedFrom: params.resumedFrom,
-      easySessionVersion: params.easySessionVersion,
+      playerOneSessionVersion: params.playerOneSessionVersion,
     },
     context: buildSessionHookContext({
       sessionId: params.sessionId,
@@ -52,7 +52,7 @@ export function buildSessionStartHookPayload(params: {
 export function buildSessionEndHookPayload(params: {
   sessionId: string;
   sessionKey: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   messageCount?: number;
 }): {
   event: { sessionId: string; sessionKey: string; messageCount: number };

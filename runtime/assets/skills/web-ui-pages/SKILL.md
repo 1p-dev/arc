@@ -3,7 +3,7 @@ name: web-ui-pages
 tags: [ui, pages, routes, links, deep-link, navigate, webchat, memories, jobs, workspaces, directory]
 description: "Directory of the Player One web UI: each page's relative route, what the user does there, and the deep-link patterns for job IDs, workspace IDs and search scopes. Covers the whole UI plus the Admin pages agents link to most. Load when you want to send the user to a specific page: open the Memories page, see this job, jump to provider settings."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9ED"
 ---
 
@@ -25,7 +25,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 ### Webchat vs other channels
 
 - **Webchat** (this channel): use the **relative** path verbatim — `/jobs/<id>`. The chat is on the same origin as the UI, the router resolves it.
-- **Telegram / email / voice / external channels**: the message lands outside the UI, so the user needs an absolute URL. Prepend the **Public UI base URL** from the `## System paths` block in your system prompt (sourced from `EASY_PUBLIC_URL`) — e.g. `https://easy.example.com/jobs/<id>`. If `Public UI base URL` is not present in System paths, the deployment hasn't configured it; describe the page in words rather than guess a hostname.
+- **Telegram / email / voice / external channels**: the message lands outside the UI, so the user needs an absolute URL. Prepend the **Public UI base URL** from the `## System paths` block in your system prompt (sourced from `PLAYER_ONE_PUBLIC_URL`) — e.g. `https://player-one.example.com/jobs/<id>`. If `Public UI base URL` is not present in System paths, the deployment hasn't configured it; describe the page in words rather than guess a hostname.
 
 ## Top-level pages
 
@@ -33,8 +33,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 |-------|------|------------------------|
 | `/` | New chat | Start a fresh chat with the main agent. Hidden in **All projects**; navigating here restores the last valid concrete project or Default Project first. |
 | `/chat/<agentId>` | New chat with an agent | Start a fresh (blank) chat pre-selected to a specific agent, e.g. `/chat/Example Org`. A single path segment is treated as an agent id; it does not resume any history. The default agent `main` uses the bare `/chat` (i.e. `/chat/main` canonicalises to `/chat`). In **All projects**, this blank route restores a concrete project before rendering. |
-| `/rider`, `/rider/<agentId>`, `/rider/<agentId>/<sessionId>` | Sidekick panel | The side panel the Sidekick app shows on a paired computer: the last-used agent, one agent's chats, or one chat. Made for the app's own web view and reached nowhere else in the site; never link to it, since a link from the panel opens in the person's browser and `/chat/...` is the same chat there. |
-| `/rider/view` | Sidekick preview | The window the panel opens for an image, a PDF or a file: the site's viewer with Download and Open in browser. Opened by the panel, never linked. |
+| `/sidekick`, `/sidekick/<agentId>`, `/sidekick/<agentId>/<sessionId>` | Sidekick panel | The side panel the Sidekick app shows on a paired computer: the last-used agent, one agent's chats, or one chat. Made for the app's own web view and reached nowhere else in the site; never link to it, since a link from the panel opens in the person's browser and `/chat/...` is the same chat there. |
+| `/sidekick/view` | Sidekick preview | The window the panel opens for an image, a PDF or a file: the site's viewer with Download and Open in browser. Opened by the panel, never linked. |
 | `/dashboard` | Dashboard | Landing dashboard: status cards, health warnings, and one list of work: running now on top, the last 24 hours below. Its Status and Kind dropdowns are in the URL: `/dashboard?status=active`, `?status=completed`, `?status=failed`, `?kind=agent`, `job`, `flow` or `cron`. The Agents figure in Live work opens the Active agents page. Its sidebar row is also a section: Flows, Jobs, Scheduled, Active agents. |
 | `/trash` | Trash | Deleted chats follow the global project dropdown: one project when concrete, or grouped across projects in **All projects**. Preview, select, restore or permanently delete one chat, a selection or a complete project group. |
 | `/chat/<sessionPath>` | Open chat | Re-open a specific chat session. `sessionPath` is the sessionKey with `:` replaced by `/` (e.g. sessionKey `agent:main:abcd1234` → `/chat/agent/main/abcd1234`). Session paths always start with `agent/` and have ≥3 segments, so they never collide with the single-segment `/chat/<agentId>` form above. Existing sessions remain reachable and preserve **All projects**. |

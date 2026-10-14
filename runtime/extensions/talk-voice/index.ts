@@ -1,6 +1,6 @@
-import { resolveActiveTalkProviderConfig } from "easy/plugin-sdk/config-runtime";
-import type { SpeechVoiceOption } from "easy/plugin-sdk/speech";
-import { definePluginEntry, type EasyPluginApi } from "./api.js";
+import { resolveActiveTalkProviderConfig } from "player-one/plugin-sdk/config-runtime";
+import type { SpeechVoiceOption } from "player-one/plugin-sdk/speech";
+import { definePluginEntry, type PlayerOnePluginApi } from "./api.js";
 
 function mask(s: string, keep: number = 6): string {
   const trimmed = s.trim();
@@ -103,7 +103,7 @@ export default definePluginEntry({
   id: "talk-voice",
   name: "Talk Voice",
   description: "Command helpers for managing Talk voice configuration",
-  register(api: EasyPluginApi) {
+  register(api: PlayerOnePluginApi) {
     api.registerCommand({
       name: "voice",
       nativeNames: {

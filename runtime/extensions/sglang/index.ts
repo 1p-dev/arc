@@ -3,24 +3,24 @@ import {
   SGLANG_DEFAULT_BASE_URL,
   SGLANG_MODEL_PLACEHOLDER,
   SGLANG_PROVIDER_LABEL,
-} from "easy/plugin-sdk/agent-runtime";
+} from "player-one/plugin-sdk/agent-runtime";
 import {
   definePluginEntry,
-  type EasyPluginApi,
+  type PlayerOnePluginApi,
   type ProviderAuthMethodNonInteractiveContext,
-} from "easy/plugin-sdk/plugin-entry";
+} from "player-one/plugin-sdk/plugin-entry";
 
 const PROVIDER_ID = "sglang";
 
 async function loadProviderSetup() {
-  return await import("easy/plugin-sdk/self-hosted-provider-setup");
+  return await import("player-one/plugin-sdk/self-hosted-provider-setup");
 }
 
 export default definePluginEntry({
   id: "sglang",
   name: "SGLang Provider",
   description: "Bundled SGLang provider plugin",
-  register(api: EasyPluginApi) {
+  register(api: PlayerOnePluginApi) {
     api.registerProvider({
       id: PROVIDER_ID,
       label: "SGLang",

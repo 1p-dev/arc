@@ -1,7 +1,7 @@
 ---
 name: legal-core
 description: "The always-applies legal document-review method — the UPL line, citation/privilege gates, and order of work every legal task runs on, plus the router to the branch PEKs."
-metadata: {"easy": {"emoji": "⚖️", "always": false}}
+metadata: {"player-one": {"emoji": "⚖️", "always": false}}
 disable-model-invocation: true
 ---
 

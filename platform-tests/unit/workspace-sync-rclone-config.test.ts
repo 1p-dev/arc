@@ -77,7 +77,7 @@ async function connect(name: string, token: string): Promise<void> {
 }
 
 beforeEach(async () => {
-  root = await mkdtemp(path.join(tmpdir(), "easy-rclone-config-"));
+  root = await mkdtemp(path.join(tmpdir(), "player-one-rclone-config-"));
   configPath = path.join(root, "rclone", "rclone.conf");
   workdir = path.join(root, "rclone", ".cache", "rclone", "bisync");
 });

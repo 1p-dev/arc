@@ -12,8 +12,8 @@ describe("provider environment migration discovery", () => {
         UNKNOWN_SERVICE_TOKEN: "unknown-secret", // secret-scan-ok
         GROQ_API_KEY: "managed-infrastructure-secret", // secret-scan-ok
         GOOGLE_API_KEY: "platform-embedding-secret", // secret-scan-ok
-        EASY_GATEWAY_TOKEN: "must-never-be-imported", // secret-scan-ok
-        EASY_VAULT_KEY: "must-never-be-imported", // secret-scan-ok
+        PLAYER_ONE_GATEWAY_TOKEN: "must-never-be-imported", // secret-scan-ok
+        PLAYER_ONE_VAULT_KEY: "must-never-be-imported", // secret-scan-ok
       },
       config: {
         env: { vars: { OPENAI_API_KEY: secondSecret } }, // secret-scan-ok
@@ -51,8 +51,8 @@ describe("provider environment migration discovery", () => {
     expect(serialized).not.toContain("platform-embedding-secret");
     expect(serialized).not.toContain("GOOGLE_API_KEY");
     expect(serialized).not.toContain("must-never-be-imported");
-    expect(serialized).not.toContain("EASY_VAULT_KEY");
-    expect(serialized).not.toContain("EASY_GATEWAY_TOKEN");
+    expect(serialized).not.toContain("PLAYER_ONE_VAULT_KEY");
+    expect(serialized).not.toContain("PLAYER_ONE_GATEWAY_TOKEN");
   });
 
   it("marks identical values as duplicates without merging candidates", () => {

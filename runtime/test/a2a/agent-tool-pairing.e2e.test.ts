@@ -18,7 +18,7 @@
  * is opened and one exchange crosses it, exactly as on a person's pairing.
  *
  * THE ASKING AGENT IS `main`, SEEDED AS A REAL INSTALL SEEDS IT. Every install
- * gets `main` with `default: true` from its seed (`ops/deploy/easy.json`), and
+ * gets `main` with `default: true` from its seed (`ops/deploy/1p.json`), and
  * `main`'s tool group carries the management tools, `a2a_connections` among
  * them. A fresh test home has no seed, so its default fell to `coordinator`,
  * whose group has no management tools by design, and the tool answered "Tool
@@ -39,7 +39,7 @@
  * agent tool's pairing calls reach it only in the two-instance test mode
  * (`agentPairingTransport` in `agents/tools/a2a-connections.ts`, lane
  * `{dfr-links}`, approved by the operator): the harness provider AND
- * `EASY_A2A_TEST_REPLY_WATCH_DEADLINE_MS`, which must be set on the REQUESTING
+ * `PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS`, which must be set on the REQUESTING
  * instance, the one whose agent makes the calls. The fixture sets both on both
  * instances, and setup fails by name at `request` if the tool is refused.
  *
@@ -55,7 +55,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { normalizeA2aPairingSecret } from "../../src/a2a/pairing-code.js";
-import type { EasyInstance } from "./easy-instance.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 import { TEST_MODE_ENV, defaultAgentId, until } from "./file-transfer-steps.js";
 import { HARNESS_RESPONSES_MODEL, type HarnessProvider, putHarnessScenario } from "./harness-provider.js";
 import {
@@ -74,7 +74,7 @@ import {
 
 const SUITE_TIMEOUT_MS = 30 * 60 * 1000;
 
-/** The operator's own agent, as every install's seed names it (`ops/deploy/easy.json`). */
+/** The operator's own agent, as every install's seed names it (`ops/deploy/1p.json`). */
 const OPERATOR_AGENT_ID = "main";
 
 type HistoryRow = { role?: string; toolName?: string; content?: string | Array<{ type?: string; text?: string }> };
@@ -96,7 +96,7 @@ function textOf(row: HistoryRow): string {
  * Every answer `a2a_connections` gave in one chat, oldest first: its own rows,
  * and the load that ran it on the turn it was first called (see the header).
  */
-async function toolAnswers(instance: EasyInstance, sessionKey: string): Promise<string[]> {
+async function toolAnswers(instance: PlayerOneInstance, sessionKey: string): Promise<string[]> {
   const reply = await instance.rpc<{ messages?: HistoryRow[] }>("chat.history", { sessionKey, limit: 200 });
   return (reply.messages ?? [])
     .filter((row) => row.role === "toolResult" && (row.toolName === "a2a_connections" || row.toolName === "tools_load"))
@@ -109,7 +109,7 @@ async function toolAnswers(instance: EasyInstance, sessionKey: string): Promise<
  * request after its result are two steps.
  */
 async function agentCalls(params: {
-  requester: EasyInstance;
+  requester: PlayerOneInstance;
   harness: HarnessProvider;
   sessionKey: string;
   args: Record<string, unknown>;
@@ -145,8 +145,8 @@ async function agentCalls(params: {
  * named; the file's cases assert on what it kept.
  */
 async function pairByTheAgentTool(ready: {
-  owner: EasyInstance;
-  requester: EasyInstance;
+  owner: PlayerOneInstance;
+  requester: PlayerOneInstance;
   requesterHarness: HarnessProvider;
 }): Promise<PairedAgents> {
   const { owner, requester, requesterHarness } = ready;
@@ -250,7 +250,7 @@ describe("a pairing the asking side's agent makes with its own tool", () => {
             {
               id: OPERATOR_AGENT_ID,
               default: true,
-              name: "Easy",
+              name: "Player One",
               workspace: path.join(workspacesDir, OPERATOR_AGENT_ID),
             },
           ],

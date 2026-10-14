@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import kimiCodePlugin from "../../../extensions/kimi-coding/index.js";
 import moonshotPlugin from "../../../extensions/moonshot/index.js";
 import { createCapturedPluginRegistration } from "../../test-utils/plugin-registration.js";
-import type { EasyPluginApi, ProviderPlugin } from "../types.js";
+import type { PlayerOnePluginApi, ProviderPlugin } from "../types.js";
 
-function registerProvider(plugin: { register(api: EasyPluginApi): void }, providerId: string): ProviderPlugin {
+function registerProvider(plugin: { register(api: PlayerOnePluginApi): void }, providerId: string): ProviderPlugin {
   const captured = createCapturedPluginRegistration();
   plugin.register(captured.api);
   const provider = captured.providers.find((entry) => entry.id === providerId);

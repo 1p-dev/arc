@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   removeRemoteNodeInfo: vi.fn(),
   clearInstanceOverviewNodeWatcher: vi.fn(),
-  announceRiderConnectionChange: vi.fn(),
+  announceSidekickConnectionChange: vi.fn(),
   failCdpRelayEndpointForNode: vi.fn(async () => {}),
 }));
 
@@ -14,8 +14,8 @@ vi.mock("../infra/skills-remote.js", () => ({ removeRemoteNodeInfo: mocks.remove
 vi.mock("./server/instance-overview-events.js", () => ({
   clearInstanceOverviewNodeWatcher: mocks.clearInstanceOverviewNodeWatcher,
 }));
-vi.mock("./rider-mode-entry.js", () => ({
-  announceRiderConnectionChange: mocks.announceRiderConnectionChange,
+vi.mock("./sidekick-mode-entry.js", () => ({
+  announceSidekickConnectionChange: mocks.announceSidekickConnectionChange,
 }));
 
 import { teardownNodeConnection } from "./node-connection-teardown.js";
@@ -80,14 +80,14 @@ describe("the disconnect a conversation is told about", () => {
 
   it("announces the real disconnect once, with the mode the computer was in", () => {
     const nodeRegistry = {
-      sessionForConnection: vi.fn().mockReturnValue(session(["rider.mode:full-access"])),
+      sessionForConnection: vi.fn().mockReturnValue(session(["sidekick.mode:full-access"])),
       unregister: vi.fn().mockReturnValue("node-1"),
     };
 
     teardownNodeConnection({ connId: "conn-1", nodeRegistry: nodeRegistry as never, nodeUnsubscribeAll: vi.fn() });
 
-    expect(mocks.announceRiderConnectionChange).toHaveBeenCalledTimes(1);
-    expect(mocks.announceRiderConnectionChange).toHaveBeenCalledWith({
+    expect(mocks.announceSidekickConnectionChange).toHaveBeenCalledTimes(1);
+    expect(mocks.announceSidekickConnectionChange).toHaveBeenCalledWith({
       nodeId: "node-1",
       connected: false,
       computer: "host.example.com",
@@ -102,7 +102,7 @@ describe("the disconnect a conversation is told about", () => {
     // The registry answers null for a connection that no longer owns its node
     // id, and undefined for its session. Telling a chat the computer had gone
     // while it was sitting there connected is the same defect as the standing
-    // line disappearing (engram/inbox/2026-09-07-node-reconnect-race-and-rider-tool-names.md).
+    // line disappearing (engram/inbox/2026-09-07-node-reconnect-race-and-sidekick-tool-names.md).
     const nodeRegistry = {
       sessionForConnection: vi.fn().mockReturnValue(undefined),
       unregister: vi.fn().mockReturnValue(null),
@@ -111,7 +111,7 @@ describe("the disconnect a conversation is told about", () => {
     expect(
       teardownNodeConnection({ connId: "conn-old", nodeRegistry: nodeRegistry as never, nodeUnsubscribeAll: vi.fn() }),
     ).toBeNull();
-    expect(mocks.announceRiderConnectionChange).not.toHaveBeenCalled();
+    expect(mocks.announceSidekickConnectionChange).not.toHaveBeenCalled();
     expect(lastNodeDisconnectMs("node-1")).toBeUndefined();
   });
 
@@ -123,7 +123,7 @@ describe("the disconnect a conversation is told about", () => {
 
     teardownNodeConnection({ connId: "conn-1", nodeRegistry: nodeRegistry as never, nodeUnsubscribeAll: vi.fn() });
 
-    expect(mocks.announceRiderConnectionChange).toHaveBeenCalledWith({
+    expect(mocks.announceSidekickConnectionChange).toHaveBeenCalledWith({
       nodeId: "node-1",
       connected: false,
       computer: "host.example.com",

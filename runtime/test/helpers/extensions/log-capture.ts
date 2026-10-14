@@ -24,7 +24,7 @@ export type VerboseLogCapture = {
  */
 export function captureVerboseLogs(): VerboseLogCapture {
   const records: unknown[] = [];
-  const file = path.join(os.tmpdir(), `easy-log-capture-${process.pid}-${Math.random().toString(36).slice(2)}.log`);
+  const file = path.join(os.tmpdir(), `player-one-log-capture-${process.pid}-${Math.random().toString(36).slice(2)}.log`);
   setVerbose(true);
   setLoggerOverride({ level: "trace", file });
   const unregister = registerLogTransport((record) => {

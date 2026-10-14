@@ -52,7 +52,7 @@ function resolveFirstFromReference(dockerfile: string): string | undefined {
   if (!argName) {
     return imageRef;
   }
-  // Follow ARG-to-ARG defaults (the 1.2 flip's dual-ARG compat: the Easy ARG
+  // Follow ARG-to-ARG defaults (the 1.2 flip's dual-ARG compat: the Player One ARG
   // defaults to its legacy twin, which carries the pinned digest). Bounded so
   // a cycle cannot hang the guard.
   let value = argDefaults.get(argName);

@@ -2,7 +2,7 @@
 name: gas-optimization
 parent: solidity-core
 description: "Gas field notes — warm/cold slots, packing that backfires, EIP-3529 dead refunds, transient-storage traps, and the L2 calldata inversion."
-metadata: {"easy": {"emoji": "⛽", "always": false}}
+metadata: {"player-one": {"emoji": "⛽", "always": false}}
 disable-model-invocation: true
 ---
 

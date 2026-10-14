@@ -59,8 +59,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.setProjectIdsAsync.mockImplementation(async () => []);
   root = mkdtempSync(join(tmpdir(), "session-restore-stamp-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = join(root, "state");
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = join(root, "state");
   sourcePath = join(root, "source.jsonl");
   writeFileSync(
     sourcePath,
@@ -72,9 +72,9 @@ beforeEach(() => {
 
 afterEach(() => {
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   rmSync(root, { recursive: true, force: true });
 });

@@ -2,7 +2,7 @@
 name: recruiting-intake
 parent: recruiting-core
 description: "Run the intake so a vague req becomes a signed performance profile, scorecard, and selling JD — and the search aims right at profile ten, not interview four."
-metadata: {"easy": {"emoji": "📝", "always": false}}
+metadata: {"player-one": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

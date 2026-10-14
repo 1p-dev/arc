@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 
-import { SessionStore, resolveStorePath } from "easy/plugin-sdk/config-runtime";
+import { SessionStore, resolveStorePath } from "player-one/plugin-sdk/config-runtime";
 import { listToolsets } from "../../runtime/src/agents/tools/registry/toolsets.js";
 import {
   getDefaultConfig,
@@ -31,8 +31,8 @@ beforeEach(async () => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "tools-list-contract-"));
   workspace = path.join(directory, "workspace");
   fs.mkdirSync(workspace, { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = directory;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
   await SessionStore.mutate(resolveStorePath(undefined, { agentId: AGENT }), SESSION, () => ({
     sessionId: "tlc",
     updatedAt: Date.now(),
@@ -41,8 +41,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   fs.rmSync(directory, { recursive: true, force: true });
 });
 

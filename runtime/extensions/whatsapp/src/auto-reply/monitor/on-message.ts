@@ -1,10 +1,10 @@
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import type { getReplyFromConfig } from "easy/plugin-sdk/reply-runtime";
-import type { MsgContext } from "easy/plugin-sdk/reply-runtime";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { buildGroupHistoryKey } from "easy/plugin-sdk/routing";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { normalizeE164 } from "easy/plugin-sdk/text-runtime";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import type { getReplyFromConfig } from "player-one/plugin-sdk/reply-runtime";
+import type { MsgContext } from "player-one/plugin-sdk/reply-runtime";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { buildGroupHistoryKey } from "player-one/plugin-sdk/routing";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { normalizeE164 } from "player-one/plugin-sdk/text-runtime";
 import type { MentionConfig } from "../mentions.js";
 import type { WebInboundMsg } from "../types.js";
 import { maybeBroadcastMessage } from "./broadcast.js";
@@ -26,7 +26,7 @@ export function createWebOnMessageHandler(params: {
   echoTracker: EchoTracker;
   backgroundTasks: Set<Promise<unknown>>;
   replyResolver: typeof getReplyFromConfig;
-  replyLogger: ReturnType<(typeof import("easy/plugin-sdk/runtime-env"))["getChildLogger"]>;
+  replyLogger: ReturnType<(typeof import("player-one/plugin-sdk/runtime-env"))["getChildLogger"]>;
   baseMentionConfig: MentionConfig;
   account: { authDir?: string; accountId?: string };
 }) {

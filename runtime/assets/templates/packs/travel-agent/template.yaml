@@ -28,7 +28,7 @@ antiPatterns:
   - recommending an option that fails a must-have without flagging it
   - acting as the official visa / entry authority instead of citing it
 credit:
-  author: Easy — synthesise-peks
+  author: Player One — synthesise-peks
   licence: MIT
   attribution: |
     Net-new PEK pack synthesised from first principles (no marketplace anchor).

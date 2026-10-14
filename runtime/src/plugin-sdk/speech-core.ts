@@ -13,11 +13,11 @@ export {
   parseTtsDirectives,
 } from "../tts/tts-core.js";
 
-export { resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
+export { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
 export { isVoiceCompatibleAudio } from "../media/audio.js";
 
-// One-release aliases of the SDK-exported OpenClaw* names renamed by the
+// One-release aliases of the SDK-exported Player One* names renamed by the
 // identifier pass (operator ruling 2, 2026-09-02, PLAN §4). The measurement
 // found no out-of-repo consumer; belt-and-braces only. They die at the cut
-// with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
+// with the player-one/plugin-sdk specifier (R9). Marker lines are skipped by
 // the rename tool's identifier mode.

@@ -5,7 +5,7 @@ import { listAgentIds, resolveAgentDir, resolveDefaultAgentId } from "../agents/
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { AUTH_STORE_VERSION } from "../agents/auth-profiles/constants.js";
 import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SecretProviderConfig, SecretRef, SecretRefSource } from "../config/types.secrets.js";
 import { isSafeExecutableValue } from "../infra/exec-safety.js";
 import { normalizeAgentId } from "../routing/session-key.js";
@@ -67,14 +67,14 @@ function parseOptionalPositiveInt(value: string, max: number): number | undefine
   return parsed;
 }
 
-function getSecretProviders(config: EasyConfig): Record<string, SecretProviderConfig> {
+function getSecretProviders(config: PlayerOneConfig): Record<string, SecretProviderConfig> {
   if (!isRecord(config.secrets?.providers)) {
     return {};
   }
   return config.secrets.providers;
 }
 
-function setSecretProvider(config: EasyConfig, providerAlias: string, providerConfig: SecretProviderConfig): void {
+function setSecretProvider(config: PlayerOneConfig, providerAlias: string, providerConfig: SecretProviderConfig): void {
   config.secrets ??= {};
   if (!isRecord(config.secrets.providers)) {
     config.secrets.providers = {};
@@ -82,7 +82,7 @@ function setSecretProvider(config: EasyConfig, providerAlias: string, providerCo
   config.secrets.providers[providerAlias] = providerConfig;
 }
 
-function removeSecretProvider(config: EasyConfig, providerAlias: string): boolean {
+function removeSecretProvider(config: PlayerOneConfig, providerAlias: string): boolean {
   if (!isRecord(config.secrets?.providers)) {
     return false;
   }
@@ -123,7 +123,7 @@ function providerHint(provider: SecretProviderConfig): string {
   return `exec (${provider.jsonOnly === false ? "json+text" : "json"})`;
 }
 
-function toSourceChoices(config: EasyConfig): Array<{ value: SecretRefSource; label: string }> {
+function toSourceChoices(config: PlayerOneConfig): Array<{ value: SecretRefSource; label: string }> {
   const hasSource = (source: SecretRefSource) =>
     Object.values(config.secrets?.providers ?? {}).some((provider) => provider?.source === source);
   const choices: Array<{ value: SecretRefSource; label: string }> = [
@@ -200,7 +200,7 @@ async function promptOptionalPositiveInt(params: {
 }
 
 function configureCandidateKey(candidate: {
-  configFile: "openclaw.json" | "auth-profiles.json";
+  configFile: "1p.json" | "auth-profiles.json";
   path: string;
   agentId?: string;
 }): string {
@@ -239,7 +239,7 @@ function resolveSuggestedEnvSecretId(candidate: ConfigureCandidate): string | un
   return envCandidates[0];
 }
 
-function resolveConfigureAgentId(config: EasyConfig, explicitAgentId?: string): string {
+function resolveConfigureAgentId(config: PlayerOneConfig, explicitAgentId?: string): string {
   const knownAgentIds = new Set(listAgentIds(config));
   if (!explicitAgentId) {
     return resolveDefaultAgentId(config);
@@ -274,7 +274,7 @@ function normalizeAuthStoreForConfigure(raw: Record<string, unknown> | null, sto
   };
 }
 
-function loadAuthProfileStoreForConfigure(params: { config: EasyConfig; agentId: string }): AuthProfileStore {
+function loadAuthProfileStoreForConfigure(params: { config: PlayerOneConfig; agentId: string }): AuthProfileStore {
   const agentDir = resolveAgentDir(params.config, params.agentId);
   const storePath = resolveAuthStorePath(agentDir);
   const parsed = readJsonObjectIfExists(storePath);
@@ -607,7 +607,7 @@ async function promptProviderConfig(
   return await promptExecProvider(current?.source === "exec" ? current : undefined);
 }
 
-async function configureProvidersInteractive(config: EasyConfig): Promise<void> {
+async function configureProvidersInteractive(config: PlayerOneConfig): Promise<void> {
   while (true) {
     const providers = getSecretProviders(config);
     const providerEntries = Object.entries(providers).toSorted(([left], [right]) => left.localeCompare(right));
@@ -756,7 +756,7 @@ export async function runSecretsConfigureInteractive(
     });
     const candidates = buildConfigureCandidatesForScope({
       config: stagedConfig,
-      authoredEasyConfig: snapshot.resolved,
+      authoredPlayerOneConfig: snapshot.resolved,
       authProfiles: {
         agentId: configureAgentId,
         store: authStore,
@@ -778,7 +778,7 @@ export async function runSecretsConfigureInteractive(
         value: configureCandidateKey(candidate),
         label: candidate.label,
         hint: [
-          candidate.configFile === "auth-profiles.json" ? "auth-profiles.json" : "openclaw.json",
+          candidate.configFile === "auth-profiles.json" ? "auth-profiles.json" : "1p.json",
           candidate.isDerived === true ? "derived" : undefined,
         ]
           .filter(Boolean)

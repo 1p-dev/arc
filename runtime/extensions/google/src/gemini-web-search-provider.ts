@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import { curatedDefaultFor, curatedDispatchModelId } from "easy/plugin-sdk/curated-models";
+import { curatedDefaultFor, curatedDispatchModelId } from "player-one/plugin-sdk/curated-models";
 import {
   buildSearchCacheKey,
   buildUnsupportedSearchFilterResponse,
@@ -25,7 +25,7 @@ import {
   withTrustedWebSearchEndpoint,
   wrapWebContent,
   writeCachedSearchPayload,
-} from "easy/plugin-sdk/provider-web-search";
+} from "player-one/plugin-sdk/provider-web-search";
 
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 

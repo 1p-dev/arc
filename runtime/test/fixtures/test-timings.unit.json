@@ -899,7 +899,7 @@
       "durationMs": 41.73974609375,
       "testCount": 19
     },
-    "src/infra/easy-root.test.ts": {
+    "src/infra/player-one-root.test.ts": {
       "durationMs": 41.5361328125,
       "testCount": 10
     },

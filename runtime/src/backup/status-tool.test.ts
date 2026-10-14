@@ -10,7 +10,7 @@ import {
   WORKER_TOOLS,
 } from "../agents/tools/policy/agent-groups-access.js";
 import { TOOLS_ANY_ACTIVE, TOOLS_MANAGEMENT } from "../agents/tools/policy/agent-tool-groups.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { writeAudit } from "./audit.js";
 import { MOVE_CODE_PREFIX, type BackupStatusToolOutput } from "./full-contracts.js";
 import { preparedSetDir } from "./prepared-set.js";

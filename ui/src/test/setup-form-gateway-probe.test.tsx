@@ -33,16 +33,16 @@ vi.mock("@/gateway/settings", () => ({
   defaultConfig: { url: "", token: "", sessionKey: "", language: "" },
   normaliseUrl: (u: string) => u,
   resolveGatewayUrl: (u: string) => u,
-  getEasyAuthUrl: () => "https://auth.example.test",
+  getPlayerOneAuthUrl: () => "https://auth.example.test",
   isDirectMode: () => false,
   sessionFrom: (response: { token: string }) => ({ sidecarToken: response.token }), // secret-scan-ok: test mock
 }));
 
-vi.mock("@/gateway/easyAuthApi", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/gateway/easyAuthApi")>();
+vi.mock("@/gateway/playerOneAuthApi", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/gateway/playerOneAuthApi")>();
   return {
     ...actual,
-    createEasyAuthApi: () => ({ login: state.login, gatewayStatus: state.gatewayStatus }),
+    createPlayerOneAuthApi: () => ({ login: state.login, gatewayStatus: state.gatewayStatus }),
   };
 });
 
@@ -50,7 +50,7 @@ vi.mock("@/gateway/device-identity", () => ({
   loadOrCreateDeviceIdentity: async () => ({ deviceId: "device-1" }),
 }));
 
-import { EasyAuthNetworkError } from "@/gateway/easyAuthApi";
+import { PlayerOneAuthNetworkError } from "@/gateway/playerOneAuthApi";
 import { SetupForm } from "@/components/setup/SetupForm";
 
 const RECONNECTING = /may be updating, or restarting/;
@@ -58,7 +58,7 @@ const RECONNECTING = /may be updating, or restarting/;
 const ALARM = /briefly away/;
 
 function unavailable() {
-  return new EasyAuthNetworkError("https://auth.example.test", "Failed to fetch");
+  return new PlayerOneAuthNetworkError("https://auth.example.test", "Failed to fetch");
 }
 
 /** Fill the form and press Sign in. */
@@ -157,8 +157,8 @@ describe("signing in while the installation is unavailable", () => {
   });
 
   it("still reports a wrong password at once, and does not retry it", async () => {
-    const { EasyAuthHttpError } = await import("@/gateway/easyAuthApi");
-    state.login.mockRejectedValue(new EasyAuthHttpError(401, "Unauthorized", null, "Unauthorized"));
+    const { PlayerOneAuthHttpError } = await import("@/gateway/playerOneAuthApi");
+    state.login.mockRejectedValue(new PlayerOneAuthHttpError(401, "Unauthorized", null, "Unauthorized"));
 
     render(<SetupForm />);
     await signIn();

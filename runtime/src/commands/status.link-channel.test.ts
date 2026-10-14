@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 const pluginRegistry = vi.hoisted(() => ({ list: [] as unknown[] }));
 
@@ -30,7 +30,7 @@ describe("resolveLinkChannelContext", () => {
       },
     ];
 
-    const result = await resolveLinkChannelContext({} as EasyConfig);
+    const result = await resolveLinkChannelContext({} as PlayerOneConfig);
     expect(result?.linked).toBe(true);
     expect(result?.authAgeMs).toBe(1234);
     expect(result?.account).toBe(account);
@@ -50,7 +50,7 @@ describe("resolveLinkChannelContext", () => {
       },
     ];
 
-    const result = await resolveLinkChannelContext({} as EasyConfig);
+    const result = await resolveLinkChannelContext({} as PlayerOneConfig);
     expect(result).toBeNull();
   });
 });

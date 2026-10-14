@@ -14,7 +14,7 @@
  * produces the identical string, so no entry point can drift from the others.
  */
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeStoreSessionKey } from "../config/sessions/store.js";
 import { canonicalizeSessionKeyForAgent, resolveSessionStoreKey } from "../gateway/session-utils.lookup.js";
 import { normalizeSessionKey } from "./session-key-utils.js";
@@ -22,7 +22,7 @@ import { normalizeSessionKey } from "./session-key-utils.js";
 const MIXED = "agent:general:subagent:a2a-SHAKE196-RECEIVER-01";
 const CANONICAL = "agent:general:subagent:a2a-shake196-receiver-01";
 
-const cfg = { agents: { general: {} } } as unknown as EasyConfig;
+const cfg = { agents: { general: {} } } as unknown as PlayerOneConfig;
 
 describe("normalizeSessionKey", () => {
   it("folds case and trims, so a mixed-case key names one session", () => {

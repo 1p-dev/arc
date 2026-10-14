@@ -14,7 +14,7 @@ Use the compose route for anything you intend to keep. Running the runtime from 
 
 ```bash
 git clone https://github.com/agency-agent/agency-agent.git
-cd agency-agent/ops/deploy
+cd player-one/ops/deploy
 ```
 
 The coding CLI is a git submodule; the container build takes a prebuilt binary and does not need it initialised.
@@ -29,11 +29,11 @@ Fill in these values. Generate every secret with `openssl rand -hex 32` unless t
 
 | Variable | Set it to |
 |---|---|
-| `EASY_INTERNAL_SECRET` | A generated secret. The runtime's internal API is authenticated with it |
-| `EASY_SEED_USERNAME`, `EASY_SEED_PASSWORD` | The first operator account, created on first start. Both must be set or no user is created |
-| `EASY_GATEWAY_URL` | The address the browser will use to reach the runtime: `http://localhost:8080` for a local trial, or `https://<your hostname>` behind your own proxy |
+| `PLAYER_ONE_INTERNAL_SECRET` | A generated secret. The runtime's internal API is authenticated with it |
+| `PLAYER_ONE_SEED_USERNAME`, `PLAYER_ONE_SEED_PASSWORD` | The first operator account, created on first start. Both must be set or no user is created |
+| `PLAYER_ONE_GATEWAY_URL` | The address the browser will use to reach the runtime: `http://localhost:8080` for a local trial, or `https://<your hostname>` behind your own proxy |
 | `HTTP_PORT` | The port Traefik listens on, `8080` by default |
-| `EASY_GATEWAY_TOKEN` | A generated secret. The runtime's own token, which the services present to it |
+| `PLAYER_ONE_GATEWAY_TOKEN` | A generated secret. The runtime's own token, which the services present to it |
 | `SEARCH_INDEXER_API_KEY` | A generated secret, uncommented. Guards the indexer's write routes |
 | `FOLD_TOKEN` | Fold's admin key, uncommented, in the shape the file's comment gives (a `fold_` prefix, eight hex characters, a secret). The runtime provisions Fold with it on first start and uses it afterwards |
 | `VOICE_BOT_URL`, `VOICE_BOT_PUBLIC_URL`, `VOICE_AUTH_SECRET` | Leave for step 6 |

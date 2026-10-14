@@ -1,9 +1,9 @@
 /**
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime `sessions/todos.ts` is
  * evaluated a SECOND time in a registry of its own. That second graph is not
  * hypothetical: the `todo` agent tool reaches this module through the
- * `easy-session-tools` seam (chunk 22 series 3; it rode `easy-todos` until the
+ * `player-one-session-tools` seam (chunk 22 series 3; it rode `player-one-todos` until the
  * tool became runtime code), while the `todo.get` runtime method imports it
  * directly.
  * So in a live process the tool's edit runs in the plugin's graph and the web
@@ -23,7 +23,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
+import { PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
@@ -49,19 +49,19 @@ async function seedSession(sessionKey: string, sessionId: string): Promise<void>
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "todos-two-graphs-"));
-  // Both spellings saved (legacy composed from the canon pair): the Easy
+  // Both spellings saved (legacy composed from the canon pair): the Player One
   // name carries the fixture, the legacy twin is cleared.
-  for (const name of [EASY_STATE_DIR_ENV.easy, EASY_STATE_DIR_ENV.legacy]) {
+  for (const name of [PLAYER_ONE_STATE_DIR_ENV.easy, PLAYER_ONE_STATE_DIR_ENV.legacy]) {
     previousEnv[name] = process.env[name];
   }
-  process.env.EASY_STATE_DIR = path.join(root, "state");
-  delete process.env[EASY_STATE_DIR_ENV.legacy];
-  fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
+  process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
+  delete process.env[PLAYER_ONE_STATE_DIR_ENV.legacy];
+  fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 
   const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of this module in its graph.
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {

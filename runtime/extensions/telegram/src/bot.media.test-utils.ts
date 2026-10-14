@@ -1,4 +1,4 @@
-import * as ssrf from "easy/plugin-sdk/infra-runtime";
+import * as ssrf from "player-one/plugin-sdk/infra-runtime";
 import { afterEach, beforeEach, expect, vi, type Mock } from "vitest";
 import * as harness from "./bot.media.e2e-harness.js";
 
@@ -127,7 +127,7 @@ async function loadTelegramBotHarness() {
       ...opts,
       telegramDeps: harness.telegramBotDepsForTest,
     });
-  const replyModule = await import("easy/plugin-sdk/reply-runtime");
+  const replyModule = await import("player-one/plugin-sdk/reply-runtime");
   replySpyRef = (replyModule as unknown as { __replySpy: ReturnType<typeof vi.fn> }).__replySpy;
 }
 

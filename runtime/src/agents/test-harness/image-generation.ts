@@ -10,13 +10,13 @@ import type {
 import { TEST_HARNESS_IMAGE_MODEL_ID, TEST_HARNESS_PROVIDER_ID } from "./catalog.js";
 
 /**
- * The test harness's image generation model, `easy-test-harness/avatar-image`.
+ * The test harness's image generation model, `player-one-test-harness/avatar-image`.
  *
  * It answers through the same path a real image provider does (the
  * image-generation registry, `generateImage`, the `image_generate` tool), with
  * no network and no cost: each image is an avatar picked at random from the
  * runtime's avatar pool (`assets/avatars/pool/`), and the result says it is a
- * test image. The registry adds it only while EASY_TEST_HARNESS_PROVIDER=1.
+ * test image. The registry adds it only while PLAYER_ONE_TEST_HARNESS_PROVIDER=1.
  *
  * It has no `defaultModel`, on purpose. Automatic selection (the tool's
  * inferred model and the runtime's connected-provider extension) only ever
@@ -103,7 +103,7 @@ export function buildTestHarnessImageGenerationProvider(
 ): ImageGenerationProvider {
   return {
     id: TEST_HARNESS_PROVIDER_ID,
-    label: "Easy Test Harness: avatar test images (size, aspect ratio and resolution accepted, not applied)",
+    label: "Player One Test Harness: avatar test images (size, aspect ratio and resolution accepted, not applied)",
     models: [TEST_HARNESS_IMAGE_MODEL_ID],
     capabilities: {
       // Size, aspect ratio and resolution are accepted so a test can send what a

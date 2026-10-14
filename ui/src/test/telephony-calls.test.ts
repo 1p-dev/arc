@@ -75,13 +75,13 @@ function startedEntry(seq: number, data: Record<string, unknown>, ts = T0) {
       `${noun} started: replies on this session are now spoken aloud.\n\n` +
       "[e:INSTRUCTIONS]\nLive voice mode is active.\n[/e:INSTRUCTIONS]",
     timestamp: ts,
-    openclawSystem: {
+    playerOneSystem: {
       type: "mode-change",
       severity: "info",
       rollupKey: "voice:call-state",
       data,
     },
-    __openclaw: { id: `m-${seq}`, seq },
+    __playerOne: { id: `m-${seq}`, seq },
   };
 }
 
@@ -90,13 +90,13 @@ function endedEntry(seq: number, data: Record<string, unknown>, ts: number) {
     role: "user",
     content: "Telephone call ended: replies are written text again. The channel-voice speech rules no longer apply.",
     timestamp: ts,
-    openclawSystem: {
+    playerOneSystem: {
       type: "mode-change",
       severity: "info",
       rollupKey: "voice:call-state",
       data,
     },
-    __openclaw: { id: `m-${seq}`, seq },
+    __playerOne: { id: `m-${seq}`, seq },
   };
 }
 
@@ -108,7 +108,7 @@ function callerTurn(seq: number, text: string, ts: number, number: string | null
     content: text,
     timestamp: ts,
     senderLabel: number ? `Caller (${number})` : "Caller",
-    __openclaw: { id: `m-${seq}`, seq },
+    __playerOne: { id: `m-${seq}`, seq },
   };
 }
 
@@ -225,7 +225,7 @@ describe("telephony entry readers", () => {
 describe("indexTelephonyCalls", () => {
   it("returns the shared empty index for a transcript with no telephone call", () => {
     const messages = mapRawChatMessages([
-      { role: "user", content: "Hello", __openclaw: { id: "u1", seq: 1 } },
+      { role: "user", content: "Hello", __playerOne: { id: "u1", seq: 1 } },
       startedEntry(2, BROWSER_START_DATA),
     ]);
     expect(indexTelephonyCalls(messages)).toBe(EMPTY_TELEPHONY_CALL_INDEX);
@@ -343,13 +343,13 @@ describe("a telephone call through the message converter", () => {
   it("keeps the started marker, the caller turns and the ended marker in transcript order", () => {
     const out = convertToThreadMessages(
       mapRawChatMessages([
-        { role: "user", content: "Set up the line please", __openclaw: { id: "u1", seq: 1 } },
-        { role: "assistant", content: "Done.", __openclaw: { id: "a1", seq: 2 } },
+        { role: "user", content: "Set up the line please", __playerOne: { id: "u1", seq: 1 } },
+        { role: "assistant", content: "Done.", __playerOne: { id: "a1", seq: 2 } },
         startedEntry(3, PHONE_START_DATA, T0),
         callerTurn(4, "Hello, is that the clinic?", T0 + 1_000),
-        { role: "assistant", content: "[[e:say]]Yes, how can I help?[[/e:say]]", __openclaw: { id: "a2", seq: 5 } },
+        { role: "assistant", content: "[[e:say]]Yes, how can I help?[[/e:say]]", __playerOne: { id: "a2", seq: 5 } },
         callerTurn(6, "I need to move my appointment.", T0 + 9_000, null),
-        { role: "assistant", content: "[[e:say]]Of course.[[/e:say]]", __openclaw: { id: "a3", seq: 7 } },
+        { role: "assistant", content: "[[e:say]]Of course.[[/e:say]]", __playerOne: { id: "a3", seq: 7 } },
         endedEntry(8, { ...PHONE_END_DATA, outcome: "caller-hung-up" }, T0 + 30_000),
       ]),
     );

@@ -2,7 +2,7 @@
 name: pm-meetings
 parent: pm-core
 description: "Earn the meeting or kill it; drive to one owned decision per call, timebox hard, and ship the written record before the room cools."
-metadata: {"easy": {"emoji": "📋", "always": false}}
+metadata: {"player-one": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

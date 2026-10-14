@@ -4,11 +4,11 @@ import {
   formatSelectedModelDisplacementReason,
   type TraceStep,
 } from "../canon/displacement.js";
-import { isVoiceOnlyProvider } from "../canon/easy-voice.js";
+import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import { orderSubscriptionsFirst } from "../canon/provider-preference.js";
 import { doesReasonStopWalk, isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
@@ -133,14 +133,14 @@ export const DEV_FORCED_RATE_LIMIT_ERROR_CODE = "dev_forced_rate_limit";
 
 /**
  * Developer-only toggle for testing model fallback without a live rate limit.
- * When EASY_DEV_RATELIMIT_MODELS is set to a comma-separated list of model
+ * When PLAYER_ONE_DEV_RATELIMIT_MODELS is set to a comma-separated list of model
  * refs ("provider/model" or bare "model"), any attempt on a listed model throws
  * a rate-limit FailoverError immediately, before the real provider call, so the
  * fallback chain engages deterministically. Invisible to UI users; unset to
  * disable. Call this at the start of each fallback candidate run.
  */
 export function maybeForceDevRateLimit(provider: string, model: string): void {
-  const raw = process.env.EASY_DEV_RATELIMIT_MODELS?.trim();
+  const raw = process.env.PLAYER_ONE_DEV_RATELIMIT_MODELS?.trim();
   if (!raw) {
     return;
   }
@@ -151,7 +151,7 @@ export function maybeForceDevRateLimit(provider: string, model: string): void {
       .filter(Boolean),
   );
   if (forced.has(`${provider}/${model}`) || forced.has(model)) {
-    throw new FailoverError(`dev forced rate limit (EASY_DEV_RATELIMIT_MODELS) for ${provider}/${model}`, {
+    throw new FailoverError(`dev forced rate limit (PLAYER_ONE_DEV_RATELIMIT_MODELS) for ${provider}/${model}`, {
       reason: "rate_limit",
       provider,
       model,
@@ -293,13 +293,13 @@ export function formatFallbackAttemptReason(attempt?: {
  * cut off.
  *
  * OPT-IN: defaults to 0 (disabled) so the run contract is unchanged until an
- * operator enables it (EASY_FALLBACK_CANDIDATE_TIMEOUT_MS, e.g. 120000) on
+ * operator enables it (PLAYER_ONE_FALLBACK_CANDIDATE_TIMEOUT_MS, e.g. 120000) on
  * an affected tenant to validate. Flip the default to a generous value (~120s)
  * in a follow-up once it's confirmed live that aborting the signal actually
  * cancels the in-flight provider request.
  */
 function resolveFallbackCandidateTimeoutMs(): number {
-  const raw = process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS?.trim();
+  const raw = process.env.PLAYER_ONE_FALLBACK_CANDIDATE_TIMEOUT_MS?.trim();
   if (raw !== undefined && raw !== "") {
     const parsed = Number(raw);
     if (Number.isFinite(parsed) && parsed >= 0) {
@@ -689,7 +689,7 @@ function resolveAvailableProvidersOutsideChain(params: {
 }
 
 function resolveImageFallbackCandidates(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   /** The provider a bare id is read against; without one it resolves through the catalogue. */
   defaultProvider?: string;
   modelOverride?: string;
@@ -742,7 +742,7 @@ function resolveImageFallbackCandidates(params: {
 }
 
 function resolveFallbackCandidates(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
   /** Optional explicit fallbacks list; when provided (even empty), replaces agents.defaults.model.fallbacks. */
@@ -806,7 +806,7 @@ function resolveFallbackCandidates(params: {
       cfg: params.cfg,
       aliasIndex,
     });
-    // Easy Provider only transcribes voice: never a chat fallback (canon/easy-voice.ts).
+    // Player One Provider only transcribes voice: never a chat fallback (canon/player-one-voice.ts).
     if (!resolved || isVoiceOnlyProvider(resolved.ref.provider)) {
       continue;
     }
@@ -1110,7 +1110,7 @@ function resolveCooldownDecision(params: {
 }
 
 export async function runWithModelFallback<T>(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
   runId?: string;
@@ -1273,7 +1273,7 @@ export async function runWithModelFallback<T>(params: {
 
     // Scan the configured route first and defer every known-small candidate,
     // including a newly selected primary. The unchanged active primary keeps
-    // only a physical-fit check because the active runner owns its Easy
+    // only a physical-fit check because the active runner owns its Player One
     // compaction boundary. Unknown and fitting windows keep their route order.
     // Only after that fit-first pass is exhausted may a deferred model compact.
     if (
@@ -1955,7 +1955,7 @@ function describeUnavailableMediaProvider(params: {
  * `agentDir` names the account store; without it the walk behaves as before.
  */
 export async function runWithImageModelFallback<T>(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   modelOverride?: string;
   agentDir?: string;
   run: (provider: string, model: string) => Promise<T>;

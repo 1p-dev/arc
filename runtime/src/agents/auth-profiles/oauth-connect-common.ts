@@ -22,7 +22,7 @@
  *   was trying to fix.
  */
 
-import { resolveEasyCanonicalAuthDir as getCanonicalAuthDir } from "../../canon/paths.js";
+import { resolvePlayerOneCanonicalAuthDir as getCanonicalAuthDir } from "../../canon/paths.js";
 import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { Logger } from "./account-identity.js";
@@ -185,7 +185,7 @@ export function exchangeUnreachableFailure(provider: string, error: unknown): OA
       : "a network error";
   return oauthConnectFailure(
     "exchange_unreachable",
-    `Easy could not reach ${providerConsumerLabel(provider)} to finish the sign-in (${why}). Start the sign-in again.`,
+    `Player One could not reach ${providerConsumerLabel(provider)} to finish the sign-in (${why}). Start the sign-in again.`,
   );
 }
 
@@ -223,7 +223,7 @@ export function exchangeRejectedFailure(
 export function incompleteTokensFailure(provider: string): OAuthConnectFailure {
   return oauthConnectFailure(
     "incomplete_tokens",
-    `${providerConsumerLabel(provider)} answered without the sign-in tokens Easy needs. Start the sign-in again.`,
+    `${providerConsumerLabel(provider)} answered without the sign-in tokens Player One needs. Start the sign-in again.`,
   );
 }
 
@@ -231,7 +231,7 @@ export function incompleteTokensFailure(provider: string): OAuthConnectFailure {
 export function writeFailedFailure(provider: string, error: unknown): OAuthConnectFailure {
   return oauthConnectFailure(
     "write_failed",
-    `Easy could not save the ${providerConsumerLabel(provider)} sign-in: ${textFromUnknown(error)}. Start the sign-in again.`,
+    `Player One could not save the ${providerConsumerLabel(provider)} sign-in: ${textFromUnknown(error)}. Start the sign-in again.`,
   );
 }
 

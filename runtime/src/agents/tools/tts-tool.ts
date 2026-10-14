@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { SILENT_REPLY_TOKEN } from "../../auto-reply/tokens.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import { textToSpeech } from "../../tts/tts.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
@@ -12,7 +12,7 @@ const TtsToolSchema = Type.Object({
   channel: Type.Optional(Type.String({ description: "Optional channel id to pick output format (e.g. telegram)." })),
 });
 
-export function createTtsTool(opts?: { config?: EasyConfig; agentChannel?: GatewayMessageChannel }): AnyAgentTool {
+export function createTtsTool(opts?: { config?: PlayerOneConfig; agentChannel?: GatewayMessageChannel }): AnyAgentTool {
   return {
     label: "TTS",
     name: "tts",

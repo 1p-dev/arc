@@ -12,13 +12,13 @@ import { resolveGatewayService } from "./service.js";
 function withNodeServiceEnv(env: Record<string, string | undefined>): Record<string, string | undefined> {
   return {
     ...env,
-    EASY_LAUNCHD_LABEL: resolveNodeLaunchAgentLabel(),
-    EASY_SYSTEMD_UNIT: resolveNodeSystemdServiceName(),
-    EASY_WINDOWS_TASK_NAME: resolveNodeWindowsTaskName(),
-    EASY_TASK_SCRIPT_NAME: NODE_WINDOWS_TASK_SCRIPT_NAME,
-    EASY_LOG_PREFIX: "node",
-    EASY_SERVICE_MARKER: NODE_SERVICE_MARKER,
-    EASY_SERVICE_KIND: NODE_SERVICE_KIND,
+    PLAYER_ONE_LAUNCHD_LABEL: resolveNodeLaunchAgentLabel(),
+    PLAYER_ONE_SYSTEMD_UNIT: resolveNodeSystemdServiceName(),
+    PLAYER_ONE_WINDOWS_TASK_NAME: resolveNodeWindowsTaskName(),
+    PLAYER_ONE_TASK_SCRIPT_NAME: NODE_WINDOWS_TASK_SCRIPT_NAME,
+    PLAYER_ONE_LOG_PREFIX: "node",
+    PLAYER_ONE_SERVICE_MARKER: NODE_SERVICE_MARKER,
+    PLAYER_ONE_SERVICE_KIND: NODE_SERVICE_KIND,
   };
 }
 
@@ -28,13 +28,13 @@ function withNodeInstallEnv(args: GatewayServiceInstallArgs): GatewayServiceInst
     env: withNodeServiceEnv(args.env),
     environment: {
       ...args.environment,
-      EASY_LAUNCHD_LABEL: resolveNodeLaunchAgentLabel(),
-      EASY_SYSTEMD_UNIT: resolveNodeSystemdServiceName(),
-      EASY_WINDOWS_TASK_NAME: resolveNodeWindowsTaskName(),
-      EASY_TASK_SCRIPT_NAME: NODE_WINDOWS_TASK_SCRIPT_NAME,
-      EASY_LOG_PREFIX: "node",
-      EASY_SERVICE_MARKER: NODE_SERVICE_MARKER,
-      EASY_SERVICE_KIND: NODE_SERVICE_KIND,
+      PLAYER_ONE_LAUNCHD_LABEL: resolveNodeLaunchAgentLabel(),
+      PLAYER_ONE_SYSTEMD_UNIT: resolveNodeSystemdServiceName(),
+      PLAYER_ONE_WINDOWS_TASK_NAME: resolveNodeWindowsTaskName(),
+      PLAYER_ONE_TASK_SCRIPT_NAME: NODE_WINDOWS_TASK_SCRIPT_NAME,
+      PLAYER_ONE_LOG_PREFIX: "node",
+      PLAYER_ONE_SERVICE_MARKER: NODE_SERVICE_MARKER,
+      PLAYER_ONE_SERVICE_KIND: NODE_SERVICE_KIND,
     },
   };
 }

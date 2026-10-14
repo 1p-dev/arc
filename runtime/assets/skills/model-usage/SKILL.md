@@ -4,7 +4,7 @@ description: "Find where this instance's tokens and model spend are going and re
 tier: deferred
 tags: [usage, cost, tokens, spend, sessions, model, providers, report, billing]
 metadata:
-  easy:
+  player-one:
     emoji: "📊"
 ---
 

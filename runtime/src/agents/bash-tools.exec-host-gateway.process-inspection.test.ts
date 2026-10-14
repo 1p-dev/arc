@@ -63,7 +63,7 @@ describe("enforceProcessInspectionGrant", () => {
     // page, and nothing resumes this chat when they decide, so the agent is
     // told to say so rather than to wait for a callback that never comes.
     expect(PROCESS_INSPECTION_REFUSAL).toBe(
-      "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request for it is waiting for the operator in Easy, and this chat is not resumed when they decide, so tell the person and run the command again once it is granted",
+      "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request for it is waiting for the operator in Player One, and this chat is not resumed when they decide, so tell the person and run the command again once it is granted",
     );
     expect(PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED).toBe(
       "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; no request for it could be raised, so ask the operator to grant this agent Process inspection in the Vault",

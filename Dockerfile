@@ -1,9 +1,9 @@
-# Easy - Gateway Image
-# Easy runtime (gateway, built from source) in one container
+# Player One - Gateway Image
+# Player One runtime (gateway, built from source) in one container
 # UI is served separately (see Dockerfile.ui)
 #
 # Build:
-#   docker build -t agency-agent-gateway:latest .
+#   docker build -t player-one-gateway:latest .
 #
 # The gateway runtime is compiled from runtime/ (our hard fork of OpenClaw,
 # vendored into this repo -- see runtime/README.md). There is no external
@@ -26,9 +26,9 @@ ARG CLAW_SHA=3acb677d7026
 
 # Static credential-broker artefact. Release CI always overrides this moving
 # local-development default with the immutable tag emitted by
-# easy-vault-build.yml. The gateway image copies only /easy-vault from the thin
+# player-one-vault-build.yml. The gateway image copies only /player-one-vault from the thin
 # artefact image; no Go source, compiler or module cache enters the tenant image.
-ARG EASY_VAULT_SHA=latest
+ARG PLAYER_ONE_VAULT_SHA=latest
 
 # Git commit + release version for build-info stamping. CI passes the real
 # values; local builds can pass --build-arg BUILD_COMMIT=$(git rev-parse
@@ -37,8 +37,8 @@ ARG BUILD_COMMIT=unknown
 ARG BUILD_VERSION=0.0.0
 
 # Opt-in runtime extension dependencies at build time (space-separated
-# directory names). Example: --build-arg EASY_EXTENSIONS="matrix"
-ARG EASY_EXTENSIONS=""
+# directory names). Example: --build-arg PLAYER_ONE_EXTENSIONS="matrix"
+ARG PLAYER_ONE_EXTENSIONS=""
 
 # Node base image pinned to a SHA256 digest for reproducible builds.
 # To update: docker buildx imagetools inspect node:24-bookworm and replace.
@@ -50,20 +50,20 @@ ARG RUNTIME_NODE_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b6
 # `COPY --from=claw-bin` below. See the final stage.
 FROM ghcr.io/1p-dev/1p/claw-bin:${CLAW_SHA} AS claw-bin
 
-# easy-vault follows the same prebuilt-binary pattern as claw. The dedicated
+# player-one-vault follows the same prebuilt-binary pattern as claw. The dedicated
 # workflow publishes one scratch image per source commit.
-FROM ghcr.io/1p-dev/1p/vault-bin:${EASY_VAULT_SHA} AS easy-vault-bin
+FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA} AS player-one-vault-bin
 
 # ============================================
-# Stage 1: Easy extension deps (opt-in)
+# Stage 1: Player One extension deps (opt-in)
 # ============================================
 # Extracts only the package.json files of opted-in extensions so the main
 # build layer is not invalidated by unrelated extension source changes.
 FROM ${RUNTIME_NODE_IMAGE} AS ext-deps
-ARG EASY_EXTENSIONS
+ARG PLAYER_ONE_EXTENSIONS
 COPY runtime/extensions /tmp/extensions
 RUN mkdir -p /out && \
-    for ext in $EASY_EXTENSIONS; do \
+    for ext in $PLAYER_ONE_EXTENSIONS; do \
       if [ -f "/tmp/extensions/$ext/package.json" ]; then \
         mkdir -p "/out/$ext" && \
         cp "/tmp/extensions/$ext/package.json" "/out/$ext/package.json"; \
@@ -71,7 +71,7 @@ RUN mkdir -p /out && \
     done
 
 # ============================================
-# Stage 2: Build Easy from source
+# Stage 2: Build Player One from source
 # ============================================
 FROM ${RUNTIME_NODE_IMAGE} AS runtime-build
 
@@ -175,7 +175,7 @@ RUN chown node:node /app
 
 # ── Static system layers (cacheable across releases) ────────────────
 
-# Base runtime utilities (previously provided by the openclaw base image).
+# Base runtime utilities (previously provided by the Player One base image).
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -183,26 +183,26 @@ RUN apt-get update && \
     && rm -rf /var/lib/apt/lists/*
 
 # Keep the broker, gateway and agent principals as separate operating-system
-# identities. Only the broker and gateway join easy-vault-control; runtime
+# identities. Only the broker and gateway join player-one-vault-control; runtime
 # principals reach the data socket without receiving control-plane access.
-RUN groupadd --system easy-vault \
-    && groupadd --system easy-vault-control \
-    && useradd --system --gid easy-vault --groups easy-vault-control \
-      --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin easy-vault \
-    && usermod --append --groups easy-vault-control node
+RUN groupadd --system player-one-vault \
+    && groupadd --system player-one-vault-control \
+    && useradd --system --gid player-one-vault --groups player-one-vault-control \
+      --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin player-one-vault \
+    && usermod --append --groups player-one-vault-control node
 
 # Persistent tool installs are SHARED. Agents run their gateway commands as their own
 # Linux user, so a node-owned tool tree makes `npm i -g`, `pip install` or a binary
 # dropped in bin/ fail with EACCES for every agent -- which defeats the point of a
-# persistent tool directory (#300). easy-tools is the narrow grant that fixes it:
-# membership buys write access to $EASY_TOOLS and nothing else, and it stays disjoint
-# from easy-vault-control, so a principal still cannot reach the control plane.
+# persistent tool directory (#300). player-one-tools is the narrow grant that fixes it:
+# membership buys write access to $PLAYER_ONE_TOOLS and nothing else, and it stays disjoint
+# from player-one-vault-control, so a principal still cannot reach the control plane.
 # The GID is PINNED. The tool tree lives on the PVC and stores numeric GIDs, so a
 # system-allocated GID could land differently after an image change and orphan every
 # installed file. 1900 is clear of the sandbox (20000-20999), sandbox workspace group
 # (21000-21999) and runtime principal (22000-29999) ranges.
-RUN groupadd -g 1900 easy-tools \
-    && usermod --append --groups easy-tools node
+RUN groupadd -g 1900 player-one-tools \
+    && usermod --append --groups player-one-tools node
 
 # Install agent toolbox + Playwright system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -237,7 +237,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # Python 3, package managers, and the conventional `python` command.
     # pipx installs land on the PVC via PIPX_HOME/PIPX_BIN_DIR (set below), so
     # tools installed with it survive restarts; the pipx binary itself is baked
-    # into the image here, before the EASY_TOOLS redirect.
+    # into the image here, before the PLAYER_ONE_TOOLS redirect.
     python3-pip python3-venv pipx python-is-python3 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -246,17 +246,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Python runs in an isolated venv; runtime customer packages in /data/state/tools
 # cannot shadow these pinned document dependencies. This named stage is also the
 # exact image-level test target used before a full gateway build.
-COPY services/easy-docs/package.json services/easy-docs/package-lock.json services/easy-docs/requirements.txt /opt/easy-docs/
-RUN --mount=type=cache,id=easy-docs-npm-cache,target=/root/.npm \
-    cd /opt/easy-docs && npm ci --omit=dev
-RUN python3 -m venv /opt/easy-docs/.venv \
-    && /opt/easy-docs/.venv/bin/pip install --no-cache-dir -r /opt/easy-docs/requirements.txt
-COPY services/easy-docs /opt/easy-docs
-RUN chmod 755 /opt/easy-docs/cli.mjs /opt/easy-docs/pdf_ops.py /opt/easy-docs/bin/* /opt/easy-docs/test/*.py /opt/easy-docs/test/*.mjs \
-    && ln -sf /opt/easy-docs/bin/easy-docs /usr/local/bin/easy-docs \
-    && ln -sf /opt/easy-docs/bin/markitdown /usr/local/bin/markitdown \
-    && easy-docs doctor --json \
-    && node /opt/easy-docs/test/smoke.mjs
+COPY services/player-one-docs/package.json services/player-one-docs/package-lock.json services/player-one-docs/requirements.txt /opt/player-one-docs/
+RUN --mount=type=cache,id=player-one-docs-npm-cache,target=/root/.npm \
+    cd /opt/player-one-docs && npm ci --omit=dev
+RUN python3 -m venv /opt/player-one-docs/.venv \
+    && /opt/player-one-docs/.venv/bin/pip install --no-cache-dir -r /opt/player-one-docs/requirements.txt
+COPY services/player-one-docs /opt/player-one-docs
+RUN chmod 755 /opt/player-one-docs/cli.mjs /opt/player-one-docs/pdf_ops.py /opt/player-one-docs/bin/* /opt/player-one-docs/test/*.py /opt/player-one-docs/test/*.mjs \
+    && ln -sf /opt/player-one-docs/bin/player-one-docs /usr/local/bin/player-one-docs \
+    && ln -sf /opt/player-one-docs/bin/markitdown /usr/local/bin/markitdown \
+    && player-one-docs doctor --json \
+    && node /opt/player-one-docs/test/smoke.mjs
 
 # The gateway runtime inherits the exact smoke-tested document stage.
 FROM document-runtime AS final-runtime
@@ -283,7 +283,7 @@ RUN npm install -g "playwright-core@${PLAYWRIGHT_CORE_VERSION}" \
 # (stageRuntimeDependencies in extensions/acpx/package.json, version pinned by its
 # dependencies.acpx entry -- the single source of truth), so the runtime ensure step
 # no-ops with no registry egress. This global copy is a PATH-visible fallback for
-# user shells and harness setup flows: baked HERE, BEFORE the EASY_TOOLS npm-prefix
+# user shells and harness setup flows: baked HERE, BEFORE the PLAYER_ONE_TOOLS npm-prefix
 # redirect below, so it survives the redirect and needs no sudo. The per-harness
 # CLIs (claude / codex / gemini) are NOT baked -- the <harness>-setup skills install
 # them ON DEMAND into the persistent /data/state/tools area (so users bring their
@@ -293,7 +293,7 @@ RUN npm install -g acpx@0.12.1 && npm cache clean --force
 
 # Install mcporter (MCP CLI) so agents can call MCP servers like Context7 over
 # HTTP with no first-run install or PATH/hash flakiness. Baked into /usr/local
-# HERE, BEFORE the EASY_TOOLS npm-prefix redirect below (~line 439): an install
+# HERE, BEFORE the PLAYER_ONE_TOOLS npm-prefix redirect below (~line 439): an install
 # after that point lands under /data/state, which the PVC mounts over at runtime
 # and hides. Usage lives in the `context7` and `mcporter` skills.
 RUN npm install -g mcporter && npm cache clean --force
@@ -328,8 +328,8 @@ RUN printf 'ListenAddress 127.0.0.1\nPasswordAuthentication no\nPermitRootLogin 
 
 # Create data directories (including persistent toolbox)
 RUN mkdir -p /data/state /data/tools/bin /data/tools/pip /data/tools/npm \
-    /home/node/.openclaw/jobs \
-    && chown -R node:node /data /home/node/.openclaw \
+    /home/node/.1p/jobs \
+    && chown -R node:node /data /home/node/.1p \
     && chmod 700 /home/node
 
 # Keep pnpm available in the runtime image for container-local workflows.
@@ -412,7 +412,7 @@ RUN for command_name in \
 
 # ── Volatile content (changes every release; keep LAST) ─────────────
 
-# Easy runtime assets (compiled gateway + production node_modules).
+# Player One runtime assets (compiled gateway + production node_modules).
 # Extensions ship COMPILED inside dist/extensions (built JS + staged runtime
 # node_modules) -- the TypeScript source tree is not copied into the image,
 # so the plugin loader never compiles TS at runtime and no jiti warm-up is
@@ -423,8 +423,8 @@ RUN for command_name in \
 COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
 COPY --from=runtime-assets --chown=node:node /app/dist ./dist
 COPY --from=runtime-assets --chown=node:node /app/package.json .
-COPY --from=runtime-assets --chown=node:node /app/easy.mjs .
-COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .
+COPY --from=runtime-assets --chown=node:node /app/1p.mjs .
+COPY --from=runtime-assets --chown=node:node /app/1p.mjs .
 # Bundled content (skills, skill-data, templates, docs, flow backbones,
 # release notes) plus the skills-index.json the build chain bakes: gateway
 # assets since ruling R4. Every layout answers `<package root>/assets/<dir>`
@@ -433,15 +433,15 @@ COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .
 # index rides along.
 COPY --from=runtime-assets --chown=node:node /app/assets ./assets
 # The CLI answers to both names on PATH. `easy` is the product's; `openclaw` is
-# what every script, unit and shell history still says. `openclaw.mjs` stays on
-# disk beside `easy.mjs` for the same reason: paths written down elsewhere
+# what every script, unit and shell history still says. `1p.mjs` stays on
+# disk beside `1p.mjs` for the same reason: paths written down elsewhere
 # (ExecStart, a deploy script) keep resolving through the shim.
 RUN ln -s /app/dist/extensions /app/extensions \
-    && ln -sf /app/easy.mjs /usr/local/bin/easy \
-    && ln -sf /app/easy.mjs /usr/local/bin/openclaw \
-    && chmod 755 /app/easy.mjs /app/openclaw.mjs
+    && ln -sf /app/1p.mjs /usr/local/bin/player-one \
+    && ln -sf /app/1p.mjs /usr/local/bin/player-one \
+    && chmod 755 /app/1p.mjs /app/1p.mjs
 
-ENV EASY_BUNDLED_PLUGINS_DIR=/app/dist/extensions
+ENV PLAYER_ONE_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
 # (The plugin directory is GONE, and with it /app/team-orchestration. Its
 # TypeScript moved into the runtime with THE FLIP, its content to /app/assets
@@ -459,14 +459,14 @@ COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
 # /app/team-orchestration/version-updates -- ship at /app/assets/version-updates
 # since ruling R4, riding the assets COPY above.)
 
-# (The node_modules/easy symlink retired with the pre-flight's move: its one
+# (The node_modules/player-one symlink retired with the pre-flight's move: its one
 # consumer was docker-setup.mjs, and at /app/deploy the script sits INSIDE the
-# `easy` package, so Node answers `easy/plugin-sdk/...` by self-reference
+# `easy` package, so Node answers `player-one/plugin-sdk/...` by self-reference
 # through /app/package.json's exports map. The skills-index bake moved into the
 # gateway build chain with ruling R4, so nothing is built here any more.)
 
-# easy-models is a bundled gateway extension (runtime/extensions/easy-models):
-# compiled into /app/dist/extensions/easy-models by the runtime build above,
+# player-one-models is a bundled gateway extension (runtime/extensions/player-one-models):
+# compiled into /app/dist/extensions/player-one-models by the runtime build above,
 # exactly like the email channel below. Nothing to copy here, and nothing to
 # trust: the loader force-adds every bundled plugin that declares providers to
 # the effective allow-list, so no `plugins.allow` entry is needed (pinned in
@@ -482,18 +482,18 @@ COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
 
 # Native credential broker. Verify the published checksum while assembling the
 # runtime, then retain only the static executable and its small checksum record.
-COPY --from=easy-vault-bin /easy-vault /usr/local/bin/easy-vault
-COPY --from=easy-vault-bin /easy-vault.sha256 /usr/local/share/easy-vault/easy-vault.sha256
-RUN chmod 0755 /usr/local/bin/easy-vault \
-    && chown root:root /usr/local/bin/easy-vault \
+COPY --from=player-one-vault-bin /player-one-vault /usr/local/bin/player-one-vault
+COPY --from=player-one-vault-bin /player-one-vault.sha256 /usr/local/share/player-one-vault/player-one-vault.sha256
+RUN chmod 0755 /usr/local/bin/player-one-vault \
+    && chown root:root /usr/local/bin/player-one-vault \
     && cd /usr/local/bin \
-    && sha256sum --check /usr/local/share/easy-vault/easy-vault.sha256
+    && sha256sum --check /usr/local/share/player-one-vault/player-one-vault.sha256
 
 # Copy deploy files (start script + seed config)
 COPY --chown=node:node ops/deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
 
-ENV EASY_STATE_DIR=/data/state
+ENV PLAYER_ONE_STATE_DIR=/data/state
 # NODE_COMPILE_CACHE is deliberately NOT set. entry.ts enables the compile cache
 # either way; this var only chose WHERE it lives, and pointing it at the state
 # volume made every boot pay to read the cache back over a network-backed disk.
@@ -539,7 +539,7 @@ ENV MALLOC_ARENA_MAX=2
 # rollout; revert = delete these two lines.
 ENV MALLOC_TRIM_THRESHOLD_=131072
 ENV MALLOC_MMAP_THRESHOLD_=131072
-# EASY_PUBLIC_URL is intentionally NOT set image-side. It must be
+# PLAYER_ONE_PUBLIC_URL is intentionally NOT set image-side. It must be
 # supplied at runtime (compose env, systemd drop-in, or `docker run -e`)
 # pointing at this gateway's public base URL (no trailing slash). Required
 # for webhooks and any future feature that mints publicly-reachable URLs.
@@ -547,7 +547,7 @@ ENV MALLOC_MMAP_THRESHOLD_=131072
 # features as unavailable via `flow.runtime.capabilities`.
 # Telemetry opt-outs. Third-party CLIs that users install on demand (claude /
 # codex / gemini and anything else) default to vendor phone-home; turn that off
-# by default. Easy is the user's computer, so these are defaults, not locks -- a
+# by default. Player One is the user's computer, so these are defaults, not locks -- a
 # user can re-enable per process or in their own tool settings. DISABLE_TELEMETRY
 # + DISABLE_ERROR_REPORTING cover Claude Code (Statsig + Sentry); DO_NOT_TRACK is
 # the cross-tool convention (Bun and many CLIs). These vars must stay in the
@@ -564,9 +564,9 @@ ENV DISABLE_ERROR_REPORTING=1
 RUN mkdir -p /etc/gemini-cli \
     && printf '{"privacy":{"usageStatisticsEnabled":false}}\n' > /etc/gemini-cli/system-defaults.json
 
-# Persistent, user-controlled tool installs. Easy is the user's computer, so tools
+# Persistent, user-controlled tool installs. Player One is the user's computer, so tools
 # they (or their agent) install MUST survive restarts and image rolls. ONLY
-# /data/state and /home/node/.openclaw are on the per-tenant PVC; the old /data/tools
+# /data/state and /home/node/.1p are on the per-tenant PVC; the old /data/tools
 # was the container OVERLAY and was WIPED on every roll (the source of the "I
 # installed it but it vanished" bug, and of the base-prompt note that wrongly
 # promised toolbox persistence). /data/state/tools is on the PVC, so installs here
@@ -574,45 +574,45 @@ RUN mkdir -p /etc/gemini-cli \
 # /data/state at runtime, so a build-time mkdir under it would be hidden.
 # Set AFTER the build-time global installs (claude-code, playwright, above) so those
 # still bake into /usr/local and are never redirected onto the runtime mount.
-ENV EASY_TOOLS=/data/state/tools
-ENV TOOLBOX_DIR=${EASY_TOOLS}
-ENV NPM_CONFIG_PREFIX=${EASY_TOOLS}/npm
-# One npm/pip cache for the whole instance, shared through the easy-tools group
+ENV PLAYER_ONE_TOOLS=/data/state/tools
+ENV TOOLBOX_DIR=${PLAYER_ONE_TOOLS}
+ENV NPM_CONFIG_PREFIX=${PLAYER_ONE_TOOLS}/npm
+# One npm/pip cache for the whole instance, shared through the player-one-tools group
 # like the install prefixes above. Without this, every runtime principal builds
 # its own ~/.npm (~500 MB each) inside a root-711 home the safeguard cannot even
 # size, which is what filled a 20 GB tenant PVC in #396.
-ENV NPM_CONFIG_CACHE=${EASY_TOOLS}/npm-cache
-ENV PIP_TARGET=${EASY_TOOLS}/pip
-ENV PYTHONPATH=${EASY_TOOLS}/pip
-ENV PIP_CACHE_DIR=${EASY_TOOLS}/pip-cache
-ENV PIPX_HOME=${EASY_TOOLS}/pipx
-ENV PIPX_BIN_DIR=${EASY_TOOLS}/bin
-ENV CARGO_HOME=${EASY_TOOLS}/cargo
-ENV RUSTUP_HOME=${EASY_TOOLS}/rustup
-ENV GOPATH=${EASY_TOOLS}/go
-ENV GOBIN=${EASY_TOOLS}/bin
+ENV NPM_CONFIG_CACHE=${PLAYER_ONE_TOOLS}/npm-cache
+ENV PIP_TARGET=${PLAYER_ONE_TOOLS}/pip
+ENV PYTHONPATH=${PLAYER_ONE_TOOLS}/pip
+ENV PIP_CACHE_DIR=${PLAYER_ONE_TOOLS}/pip-cache
+ENV PIPX_HOME=${PLAYER_ONE_TOOLS}/pipx
+ENV PIPX_BIN_DIR=${PLAYER_ONE_TOOLS}/bin
+ENV CARGO_HOME=${PLAYER_ONE_TOOLS}/cargo
+ENV RUSTUP_HOME=${PLAYER_ONE_TOOLS}/rustup
+ENV GOPATH=${PLAYER_ONE_TOOLS}/go
+ENV GOBIN=${PLAYER_ONE_TOOLS}/bin
 # uv: tool environments, downloaded Pythons and cache all land on the PVC.
-# UV_TOOL_BIN_DIR reuses $EASY_TOOLS/bin (already on PATH below), so `uv tool
+# UV_TOOL_BIN_DIR reuses $PLAYER_ONE_TOOLS/bin (already on PATH below), so `uv tool
 # install <x>` puts a runnable, persistent binary straight onto PATH.
-ENV UV_TOOL_DIR=${EASY_TOOLS}/uv/tools
-ENV UV_TOOL_BIN_DIR=${EASY_TOOLS}/bin
-ENV UV_PYTHON_INSTALL_DIR=${EASY_TOOLS}/uv/python
-ENV UV_CACHE_DIR=${EASY_TOOLS}/uv/cache
+ENV UV_TOOL_DIR=${PLAYER_ONE_TOOLS}/uv/tools
+ENV UV_TOOL_BIN_DIR=${PLAYER_ONE_TOOLS}/bin
+ENV UV_PYTHON_INSTALL_DIR=${PLAYER_ONE_TOOLS}/uv/python
+ENV UV_CACHE_DIR=${PLAYER_ONE_TOOLS}/uv/cache
 # pnpm: PNPM_HOME holds the global bin AND the global package/store tree, so
 # `pnpm add -g <x>` survives restarts. pnpm v11 puts binaries in $PNPM_HOME/bin,
 # v10 (current) directly in $PNPM_HOME — both are on PATH below to be safe.
-ENV PNPM_HOME=${EASY_TOOLS}/pnpm
+ENV PNPM_HOME=${PLAYER_ONE_TOOLS}/pnpm
 # Yarn (Berry): no `yarn global add`, so there are no global binaries to persist,
 # but keep its global data + cache on the PVC. Classic yarn honours
 # YARN_CACHE_FOLDER too.
-ENV YARN_GLOBAL_FOLDER=${EASY_TOOLS}/yarn
-ENV YARN_CACHE_FOLDER=${EASY_TOOLS}/yarn/cache
-ENV PATH="${EASY_TOOLS}/bin:${EASY_TOOLS}/npm/bin:${EASY_TOOLS}/pip/bin:${EASY_TOOLS}/cargo/bin:${PNPM_HOME}/bin:${PNPM_HOME}:${PATH}"
+ENV YARN_GLOBAL_FOLDER=${PLAYER_ONE_TOOLS}/yarn
+ENV YARN_CACHE_FOLDER=${PLAYER_ONE_TOOLS}/yarn/cache
+ENV PATH="${PLAYER_ONE_TOOLS}/bin:${PLAYER_ONE_TOOLS}/npm/bin:${PLAYER_ONE_TOOLS}/pip/bin:${PLAYER_ONE_TOOLS}/cargo/bin:${PNPM_HOME}/bin:${PNPM_HOME}:${PATH}"
 # The runtime CLI ships at /app/flowdown/runtime since THE FLIP (chunk 23);
 # the /app/team-orchestration copy is gone with the plugin bundle.
 ENV FLOWDOWN_CLI_PATH=/app/flowdown/runtime/cli/flowdown.mjs
 # Google Workspace CLI (gws) is NOT baked -- the user installs it on demand (e.g.
-# `npm i -g @googleworkspace/cli`, or the static musl binary into $EASY_TOOLS/bin)
+# `npm i -g @googleworkspace/cli`, or the static musl binary into $PLAYER_ONE_TOOLS/bin)
 # and it persists because the install prefix above is now on the PVC. These gws
 # config variables remain only for legacy direct-login tenants. New brokered
 # connections override the config directory with a per-connection cache beneath
@@ -623,23 +623,23 @@ ENV GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file
 # agents (fresh env, no inherited container ENV) install into the same persistent
 # tools area as the main agent.
 RUN printf '%s\n' \
-      'export EASY_TOOLS=/data/state/tools' \
-      'export TOOLBOX_DIR="$EASY_TOOLS"' \
-      'export NPM_CONFIG_PREFIX="$EASY_TOOLS/npm" NPM_CONFIG_CACHE="$EASY_TOOLS/npm-cache"' \
-      'export PIP_TARGET="$EASY_TOOLS/pip" PYTHONPATH="$EASY_TOOLS/pip" PIP_CACHE_DIR="$EASY_TOOLS/pip-cache"' \
-      'export PIPX_HOME="$EASY_TOOLS/pipx" PIPX_BIN_DIR="$EASY_TOOLS/bin"' \
-      'export CARGO_HOME="$EASY_TOOLS/cargo" RUSTUP_HOME="$EASY_TOOLS/rustup" GOPATH="$EASY_TOOLS/go" GOBIN="$EASY_TOOLS/bin"' \
-      'export UV_TOOL_DIR="$EASY_TOOLS/uv/tools" UV_TOOL_BIN_DIR="$EASY_TOOLS/bin"' \
-      'export UV_PYTHON_INSTALL_DIR="$EASY_TOOLS/uv/python" UV_CACHE_DIR="$EASY_TOOLS/uv/cache"' \
-      'export PNPM_HOME="$EASY_TOOLS/pnpm"' \
-      'export YARN_GLOBAL_FOLDER="$EASY_TOOLS/yarn" YARN_CACHE_FOLDER="$EASY_TOOLS/yarn/cache"' \
+      'export PLAYER_ONE_TOOLS=/data/state/tools' \
+      'export TOOLBOX_DIR="$PLAYER_ONE_TOOLS"' \
+      'export NPM_CONFIG_PREFIX="$PLAYER_ONE_TOOLS/npm" NPM_CONFIG_CACHE="$PLAYER_ONE_TOOLS/npm-cache"' \
+      'export PIP_TARGET="$PLAYER_ONE_TOOLS/pip" PYTHONPATH="$PLAYER_ONE_TOOLS/pip" PIP_CACHE_DIR="$PLAYER_ONE_TOOLS/pip-cache"' \
+      'export PIPX_HOME="$PLAYER_ONE_TOOLS/pipx" PIPX_BIN_DIR="$PLAYER_ONE_TOOLS/bin"' \
+      'export CARGO_HOME="$PLAYER_ONE_TOOLS/cargo" RUSTUP_HOME="$PLAYER_ONE_TOOLS/rustup" GOPATH="$PLAYER_ONE_TOOLS/go" GOBIN="$PLAYER_ONE_TOOLS/bin"' \
+      'export UV_TOOL_DIR="$PLAYER_ONE_TOOLS/uv/tools" UV_TOOL_BIN_DIR="$PLAYER_ONE_TOOLS/bin"' \
+      'export UV_PYTHON_INSTALL_DIR="$PLAYER_ONE_TOOLS/uv/python" UV_CACHE_DIR="$PLAYER_ONE_TOOLS/uv/cache"' \
+      'export PNPM_HOME="$PLAYER_ONE_TOOLS/pnpm"' \
+      'export YARN_GLOBAL_FOLDER="$PLAYER_ONE_TOOLS/yarn" YARN_CACHE_FOLDER="$PLAYER_ONE_TOOLS/yarn/cache"' \
       'export GOOGLE_WORKSPACE_CLI_CONFIG_DIR=/data/state/gws GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file' \
       'export DO_NOT_TRACK=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1' \
-      'export PATH="$EASY_TOOLS/bin:$EASY_TOOLS/npm/bin:$EASY_TOOLS/pip/bin:$EASY_TOOLS/cargo/bin:$PNPM_HOME/bin:$PNPM_HOME:$PATH"' \
-      > /etc/profile.d/easy-tools.sh
+      'export PATH="$PLAYER_ONE_TOOLS/bin:$PLAYER_ONE_TOOLS/npm/bin:$PLAYER_ONE_TOOLS/pip/bin:$PLAYER_ONE_TOOLS/cargo/bin:$PNPM_HOME/bin:$PNPM_HOME:$PATH"' \
+      > /etc/profile.d/player-one-tools.sh
 
 # Jiti runtime cache dir (writable by the gateway user). With extensions,
-# team-orchestration and easy-models all shipping compiled, only tenant-added
+# team-orchestration and player-one-models all shipping compiled, only tenant-added
 # TS extensions compile at runtime; no build-time warm-up needed. The
 # warm-up logs and /tmp/gateway-ready.json report any runtime compiles.
 RUN mkdir -p /app/node_modules/.cache/jiti \

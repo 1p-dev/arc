@@ -1,4 +1,4 @@
-import { curatedRowsForProvider, recommendedModelForProvider } from "easy/plugin-sdk/curated-models";
+import { curatedRowsForProvider, recommendedModelForProvider } from "player-one/plugin-sdk/curated-models";
 import {
   describeImageWithModel,
   describeImagesWithModel,
@@ -8,7 +8,7 @@ import {
   assertOkOrThrowHttpError,
   normalizeBaseUrl,
   postJsonRequest,
-} from "easy/plugin-sdk/media-understanding";
+} from "player-one/plugin-sdk/media-understanding";
 
 export const DEFAULT_MOONSHOT_VIDEO_BASE_URL = "https://api.moonshot.ai/v1";
 

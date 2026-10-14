@@ -1,7 +1,7 @@
-import { attachChannelToResult, createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
-import { resolveInteractiveTextFallback } from "easy/plugin-sdk/interactive-runtime";
-import { resolveOutboundSendDep } from "easy/plugin-sdk/outbound-runtime";
-import { resolvePayloadMediaUrls, sendTextMediaPayload } from "easy/plugin-sdk/reply-payload";
+import { attachChannelToResult, createAttachedChannelResultAdapter } from "player-one/plugin-sdk/channel-send-result";
+import { resolveInteractiveTextFallback } from "player-one/plugin-sdk/interactive-runtime";
+import { resolveOutboundSendDep } from "player-one/plugin-sdk/outbound-runtime";
+import { resolvePayloadMediaUrls, sendTextMediaPayload } from "player-one/plugin-sdk/reply-payload";
 import type { ChannelOutboundAdapter } from "../runtime-api.js";
 import { buildMSTeamsButtonsCard } from "./buttons.js";
 import { createMSTeamsPollStoreFs } from "./polls.js";

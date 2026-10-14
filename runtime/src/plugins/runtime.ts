@@ -4,7 +4,7 @@ import { getCoreRegistrarIdentity } from "./plugin-instance.js";
 import { createEmptyPluginRegistry } from "./registry-empty.js";
 import type { PluginRegistry } from "./registry.js";
 
-const REGISTRY_STATE = Symbol.for("openclaw.pluginRegistryState");
+const REGISTRY_STATE = Symbol.for("player-one.pluginRegistryState");
 
 type RegistryState = {
   registry: PluginRegistry | null;

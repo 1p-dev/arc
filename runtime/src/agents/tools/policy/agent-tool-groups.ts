@@ -189,7 +189,7 @@ export const TOOLS_MANAGEMENT = [
  *
  * Add this group to any agent role that may need to administer memory
  * systems (main, coordinator). The reserved Engram agent's tool surface is
- * owned and clamped by Easy, outside this plugin catalogue.
+ * owned and clamped by Player One, outside this plugin catalogue.
  */
 export const TOOLS_MEMORY_SYSTEMS = [
   "memory_system_list",
@@ -238,10 +238,10 @@ export const TOOLS_PROVISIONING = [
   // beside site_admin: it writes a credential, the same operator-config trust
   // level. The underlying providers.connect RPC is admin-scoped too.
   "providers",
-  // Tenant-owned OAuth setup. The native Easy tool accepts only native
+  // Tenant-owned OAuth setup. The native Player One tool accepts only native
   // Vault references and keeps OAuth state and token handling runtime-side.
   "connections",
-  // Approve inbound DM pairing without shelling back into the Easy CLI. Main
+  // Approve inbound DM pairing without shelling back into the Player One CLI. Main
   // only, beside the other operator-owned connection setup surfaces.
   "channel_pairing",
   // Read and change what happens to an inbound message on a channel account
@@ -265,14 +265,14 @@ export const TOOLS_PROVISIONING = [
 export const TOOLS_SESSIONS: string[] = [];
 
 /**
- * ACP coding-harness launcher. This is deliberately separate from Easy-agent
+ * ACP coding-harness launcher. This is deliberately separate from Player One-agent
  * messaging: `runtime="acp"` is current, while `runtime="subagent"` remains a
  * warning-emitting compatibility path inside the runtime tool.
  */
 export const TOOLS_ACP_HARNESS = ["oc_sessions_spawn"];
 
 /**
- * Easy built-in session inspection -- read-only views into other
+ * Player One built-in session inspection -- read-only views into other
  * sessions plus the live agent / session status surface. Useful for
  * any active agent that needs to inspect siblings, debug, or route.
  */
@@ -312,23 +312,23 @@ export const TOOLS_SESSION_RECOVERY = [
   "oc_session_index_repair",
 ];
 
-/** Easy media (image generation, image/PDF analysis, headless browser).
+/** Player One media (image generation, image/PDF analysis, headless browser).
  *  Most active agents may need at least one of these. */
 export const TOOLS_OC_MEDIA = ["oc_image", "oc_pdf", "oc_browser", "image_generate"];
 
-/** Easy cron management. Operator-only -- main schedules cron jobs. */
+/** Player One cron management. Operator-only -- main schedules cron jobs. */
 export const TOOLS_OC_CRON = ["oc_cron"];
 
-/** Easy inbound-webhook management (Plan 04). Operator-only -- main creates +
- *  manages agent-created webhooks. Name is unprefixed via the easy-tools
+/** Player One inbound-webhook management (Plan 04). Operator-only -- main creates +
+ *  manages agent-created webhooks. Name is unprefixed via the player-one-tools
  *  KEEP_NAMES list, so it is "webhook" (not "oc_webhook"). */
 export const TOOLS_OC_WEBHOOK = ["webhook"];
 
-/** Easy TTS (live voice synthesis), separate from audio_say (inline
+/** Player One TTS (live voice synthesis), separate from audio_say (inline
  *  audio clip in chat). Voice operators use this. */
 export const TOOLS_OC_TTS = ["oc_tts"];
 
-/** Easy runtime/nodes admin. Main only -- operator config surface. */
+/** Player One runtime/nodes admin. Main only -- operator config surface. */
 export const TOOLS_OC_GATEWAY_OPS = ["gateway", "oc_gateway", "oc_nodes"];
 
 /**
@@ -356,7 +356,7 @@ export const TOOLS_MODELS_ROUTING = ["providers_info", "routing", "oc_flush_mode
 
 /**
  * Built-in host file + shell tools (the runtime "coding" built-ins from
- * createEasyCodingTools / the sandbox DEFAULT_TOOL_ALLOW). Made AVAILABLE
+ * createPlayerOneCodingTools / the sandbox DEFAULT_TOOL_ALLOW). Made AVAILABLE
  * (loadable via tools_load) -- NOT force-loaded -- to every active role, so the
  * operator agent (main) and any agent can attach them on demand. They stay out
  * of the always-on kernel; runtime safety is the exec-approval gate
@@ -364,7 +364,7 @@ export const TOOLS_MODELS_ROUTING = ["providers_info", "routing", "oc_flush_mode
  *
  * Why list them here even though main is `profile: "full"`: the plugin's
  * tools_load allowlist check (readAgentToolAllowlist) reads only an agent's
- * `allow`/`alsoAllow`, NOT the Easy profile expansion -- so a profile-only
+ * `allow`/`alsoAllow`, NOT the Player One profile expansion -- so a profile-only
  * tool is reported `unavailable_for_agent` when the agent tries to load it.
  * Listing them in `alsoAllow` (via TOOLS_ANY_ACTIVE) makes them genuinely
  * loadable for main (`full`) and coordinator (`messaging`); workers already get

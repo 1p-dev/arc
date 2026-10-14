@@ -19,7 +19,7 @@
  * and is refused there. Either way the link grants nothing: the host admits a
  * join only on a live grant of the same publication the invite was made for.
  *
- * Nothing serves the path. It is an address to paste into Easy, in the shape
+ * Nothing serves the path. It is an address to paste into Player One, in the shape
  * of the share link so a person recognises it, and a browser that opens it
  * gets the route's ordinary unknown-path answer.
  */

@@ -124,7 +124,7 @@ export async function signDevicePayload(
  * Build the pipe-delimited payload string that the runtime expects
  * to be signed by the device's private key.
  *
- * Must match `buildDeviceAuthPayload` in openclaw/src/gateway/device-auth.ts.
+ * Must match `buildDeviceAuthPayload` in player-one/src/gateway/device-auth.ts.
  */
 export function buildDeviceAuthPayload(params: {
   deviceId: string;
@@ -159,7 +159,7 @@ export function buildDeviceAuthPayload(params: {
 // per-device auth shipped are ignored (a stale token would otherwise be tried
 // first and fail). Existing browsers fall straight through to the bootstrap
 // token and re-pair on next load, no cache clear needed.
-const TOKEN_STORAGE_KEY = "easy-device-auth";
+const TOKEN_STORAGE_KEY = "player-one-device-auth";
 
 interface DeviceTokenStore {
   version: 1;

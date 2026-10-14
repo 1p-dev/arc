@@ -4,7 +4,7 @@ import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import { getPrimedContextWindow } from "../../agents/routing/router.js";
 import { curatedContextWindow } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { appendModelFitRefusalSystemEntry } from "../../gateway/system-entry.js";
@@ -20,7 +20,7 @@ import type { ElevatedLevel, ReasoningLevel } from "./directives.js";
 export async function persistInlineDirectives(params: {
   directives: InlineDirectives;
   effectiveModelDirective?: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir?: string;
   sessionEntry?: SessionEntry;
   sessionStore?: Record<string, SessionEntry>;
@@ -37,7 +37,7 @@ export async function persistInlineDirectives(params: {
   model: string;
   initialModelLabel: string;
   formatModelSwitchEvent: (label: string, alias?: string) => string;
-  agentCfg: NonNullable<EasyConfig["agents"]>["defaults"] | undefined;
+  agentCfg: NonNullable<PlayerOneConfig["agents"]>["defaults"] | undefined;
   surface?: string;
   gatewayClientScopes?: string[];
   modelDirectiveAlreadyHandled?: boolean;

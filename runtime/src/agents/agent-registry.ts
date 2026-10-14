@@ -35,11 +35,11 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { resolveEasyAgentDir, resolveEasyAgentsDir } from "../canon/paths.js";
+import { resolvePlayerOneAgentDir, resolvePlayerOneAgentsDir } from "../canon/paths.js";
 // Type-only import: erased at compile time, so it cannot reintroduce the
 // runtime cycle that agent-files' invalidation call would otherwise create.
 import type { AgentEntry } from "../config/agent-files.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { runTasksWithConcurrency } from "../utils/run-with-concurrency.js";
 import { isRegisteredAgentId, listAgentEntries, listAgentIds } from "./agent-scope.js";
@@ -106,7 +106,7 @@ const profileCache = new Map<string, ProfileCacheEntry>();
  *  so that agent-files can invalidate this cache on delete without an import
  *  cycle. */
 export function agentProfilePath(agentId: string, env: NodeJS.ProcessEnv = process.env): string {
-  return path.join(resolveEasyAgentDir(normalizeAgentId(agentId), env), AGENT_PROFILE_BASENAME);
+  return path.join(resolvePlayerOneAgentDir(normalizeAgentId(agentId), env), AGENT_PROFILE_BASENAME);
 }
 
 /**
@@ -129,7 +129,7 @@ export async function writeAgentProfile(
  * The boot hydration's view of what is already on disk.
  */
 export async function listPersistedAgentProfiles(env: NodeJS.ProcessEnv = process.env): Promise<AgentProfileRecord[]> {
-  const agentsDir = resolveEasyAgentsDir(env);
+  const agentsDir = resolvePlayerOneAgentsDir(env);
   let dirs: string[];
   try {
     dirs = await fsp.readdir(agentsDir);
@@ -318,7 +318,7 @@ export function briefFromProfile(profile: AgentProfileRecord | null, maxChars = 
 /** Resolve the registration entry backing an id, matching listAgentIds'
  *  first-wins rule. Returns a minimal entry for the platform's bootstrap
  *  `main`, which listAgentIds admits with no array row behind it. */
-function entryForRegisteredId(cfg: EasyConfig, agentId: string): AgentEntry {
+function entryForRegisteredId(cfg: PlayerOneConfig, agentId: string): AgentEntry {
   for (const entry of listAgentEntries(cfg)) {
     if (entry?.id && normalizeAgentId(entry.id) === agentId) {
       return entry;
@@ -336,7 +336,7 @@ const RESERVED_AGENT_ROLES: Record<string, string> = {
   engram: "engram",
 };
 
-function buildRecord(cfg: EasyConfig, agentId: string, env: NodeJS.ProcessEnv): AgentRegistryRecord {
+function buildRecord(cfg: PlayerOneConfig, agentId: string, env: NodeJS.ProcessEnv): AgentRegistryRecord {
   const entry = entryForRegisteredId(cfg, agentId);
   const profile = readAgentProfile(agentId, env);
   return {
@@ -368,7 +368,7 @@ function buildRecord(cfg: EasyConfig, agentId: string, env: NodeJS.ProcessEnv): 
  * listAgentIds so callers keep configuration order.
  */
 export function loadAgentRegistry(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   opts: { env?: NodeJS.ProcessEnv } = {},
 ): Map<string, AgentRegistryRecord> {
   const env = opts.env ?? process.env;
@@ -384,7 +384,7 @@ export function loadAgentRegistry(
  *  null for an unregistered id, so profile metadata can never admit an
  *  agent. */
 export function getAgentRegistryRecord(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   agentId: string,
   opts: { env?: NodeJS.ProcessEnv } = {},
 ): AgentRegistryRecord | null {

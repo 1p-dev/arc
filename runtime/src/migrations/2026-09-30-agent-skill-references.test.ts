@@ -15,29 +15,29 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveEasyCustomSkillsDir } from "../canon/paths.js";
+import { resolvePlayerOneCustomSkillsDir } from "../canon/paths.js";
 import { clearConfigCache, clearConfigSnapshotCache, clearRuntimeConfigSnapshot } from "../config/io.js";
-import { closeEasyDb, getEasyDb } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
-import { captureEnv, easyEnvNamesToClear } from "../test-utils/env.js";
+import { captureEnv, playerOneEnvNamesToClear } from "../test-utils/env.js";
 import {
   AGENT_SKILL_REFERENCES_MIGRATION_ID,
   migration,
   planAgentSkillReferences,
 } from "./2026-09-30-agent-skill-references.js";
-import { EASY_MIGRATIONS, easyMigrationMarkerKey, runEasyMigrations } from "./index.js";
-import type { EasyMigrationLogger } from "./types.js";
+import { PLAYER_ONE_MIGRATIONS, playerOneMigrationMarkerKey, runPlayerOneMigrations } from "./index.js";
+import type { PlayerOneMigrationLogger } from "./types.js";
 
-const ownershipKey = Symbol.for("openclaw.gatewayProcessOwnership");
+const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
 const envKeys = [
   "HOME",
-  "EASY_STATE_DIR",
-  "EASY_CONFIG_PATH",
-  "EASY_DISABLE_CONFIG_CACHE",
-  ...easyEnvNamesToClear("EASY_HOME"),
-  ...easyEnvNamesToClear("EASY_CONFIG_DIR"),
-  ...easyEnvNamesToClear("EASY_TEST_FAST"),
-  ...easyEnvNamesToClear("EASY_AGENT_FILES"),
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_CONFIG_PATH",
+  "PLAYER_ONE_DISABLE_CONFIG_CACHE",
+  ...playerOneEnvNamesToClear("PLAYER_ONE_HOME"),
+  ...playerOneEnvNamesToClear("PLAYER_ONE_CONFIG_DIR"),
+  ...playerOneEnvNamesToClear("PLAYER_ONE_TEST_FAST"),
+  ...playerOneEnvNamesToClear("PLAYER_ONE_AGENT_FILES"),
 ];
 
 let envSnapshot: ReturnType<typeof captureEnv>;
@@ -45,19 +45,19 @@ let root: string;
 let stateDir: string;
 let workspacesDir: string;
 let lines: string[];
-const log: EasyMigrationLogger = {
+const log: PlayerOneMigrationLogger = {
   info: (line) => lines.push(line),
   warn: (line) => lines.push(`warn: ${line}`),
 };
 
-const boot = () => runEasyMigrations({ migrations: [migration], log });
+const boot = () => runPlayerOneMigrations({ migrations: [migration], log });
 /** This migration's own lines; the runner logs its outcome beside them. */
 const changeLines = () => lines.filter((line) => line.startsWith("agent-skill-references:"));
 const marked = () =>
   Boolean(
-    getEasyDb()
-      .prepare("SELECT 1 FROM easy_meta WHERE key = ?")
-      .get(easyMigrationMarkerKey(AGENT_SKILL_REFERENCES_MIGRATION_ID)),
+    getPlayerOneDb()
+      .prepare("SELECT 1 FROM player_one_meta WHERE key = ?")
+      .get(playerOneMigrationMarkerKey(AGENT_SKILL_REFERENCES_MIGRATION_ID)),
   );
 
 function writeSkill(dir: string, name: string, frontmatterName = name): void {
@@ -106,23 +106,23 @@ beforeEach(() => {
   fs.mkdirSync(stateDir, { recursive: true });
   fs.mkdirSync(path.join(root, "home"), { recursive: true });
   process.env.HOME = path.join(root, "home");
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
-  process.env.EASY_DISABLE_CONFIG_CACHE = "1";
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
+  process.env.PLAYER_ONE_DISABLE_CONFIG_CACHE = "1";
   // As shipped: agents live in their own files (vitest's default is off).
-  process.env.EASY_AGENT_FILES = "only";
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, `${JSON.stringify({ agents: { defaults: {} } }, null, 2)}\n`);
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, `${JSON.stringify({ agents: { defaults: {} } }, null, 2)}\n`);
   clearRuntimeConfigSnapshot();
   clearConfigCache();
   clearConfigSnapshotCache();
-  closeEasyDb();
+  closePlayerOneDb();
   claimGatewayProcessOwnership();
   lines = [];
 });
 
 afterEach(() => {
   delete (globalThis as Record<PropertyKey, unknown>)[ownershipKey];
-  closeEasyDb();
+  closePlayerOneDb();
   clearRuntimeConfigSnapshot();
   clearConfigCache();
   clearConfigSnapshotCache();
@@ -132,7 +132,7 @@ afterEach(() => {
 
 describe("2026-09-30-agent-skill-references", () => {
   it("is registered with the common runner", () => {
-    expect(EASY_MIGRATIONS.map((entry) => entry.id)).toContain(AGENT_SKILL_REFERENCES_MIGRATION_ID);
+    expect(PLAYER_ONE_MIGRATIONS.map((entry) => entry.id)).toContain(AGENT_SKILL_REFERENCES_MIGRATION_ID);
   });
 
   it("rewrites the stale names in every store, one line per changed agent, and verifies", () => {
@@ -215,14 +215,14 @@ describe("2026-09-30-agent-skill-references", () => {
     // Shipped in the bundle.
     writeAgent("coder", ["job-worker", "job-worker-code"], ["job-worker-code"]);
     // The operator's own custom skill under a derived name.
-    writeSkill(resolveEasyCustomSkillsDir(), "job-worker-marketing");
+    writeSkill(resolvePlayerOneCustomSkillsDir(), "job-worker-marketing");
     writeAgent("marketer", ["job-worker", "job-worker-marketing"]);
     writePromptConfig("marketer", { forceLoaded: ["job-worker-marketing"], hinted: ["job-worker-marketing"] });
     // A skill in the agent's own workspace, found by its frontmatter name.
     writeAgent("counsel", ["job-worker", "job-worker-legal"]);
     writeSkill(path.join(workspaceOf("counsel"), "skills"), "legal", "job-worker-legal");
     // An operator skill that happens to carry a retired name.
-    writeSkill(resolveEasyCustomSkillsDir(), "troubleshooting");
+    writeSkill(resolvePlayerOneCustomSkillsDir(), "troubleshooting");
     writeAgent("fixer", ["troubleshooting"]);
     // Unknown, but not one of the two families this migration may rewrite.
     writeAgent("mystery", ["some-skill-nobody-has"]);

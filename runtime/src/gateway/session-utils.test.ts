@@ -10,7 +10,7 @@ import {
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { saveSessionStore, type SessionEntry } from "../config/sessions.js";
 import { setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
@@ -45,7 +45,7 @@ function createSymlinkOrSkip(targetPath: string, linkPath: string): boolean {
   }
 }
 
-function createSingleAgentAvatarConfig(workspace: string): EasyConfig {
+function createSingleAgentAvatarConfig(workspace: string): PlayerOneConfig {
   return {
     session: { mainKey: "main" },
     agents: {
@@ -58,13 +58,13 @@ function createSingleAgentAvatarConfig(workspace: string): EasyConfig {
         },
       ],
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 function createModelDefaultsConfig(params: {
   primary: string;
   models?: Record<string, Record<string, never>>;
-}): EasyConfig {
+}): PlayerOneConfig {
   return {
     agents: {
       defaults: {
@@ -72,10 +72,10 @@ function createModelDefaultsConfig(params: {
         models: params.models,
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
-function createLegacyRuntimeListConfig(models?: Record<string, Record<string, never>>): EasyConfig {
+function createLegacyRuntimeListConfig(models?: Record<string, Record<string, never>>): PlayerOneConfig {
   return createModelDefaultsConfig({
     primary: "google-gemini-cli/gemini-3-pro-preview",
     ...(models ? { models } : {}),
@@ -182,7 +182,7 @@ describe("gateway session utils", () => {
 
         const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
         try {
-          const group = withEnv({ EASY_SESSION_READALL_DEBUG: "1" }, () => loadSessionGroup(childKey));
+          const group = withEnv({ PLAYER_ONE_SESSION_READALL_DEBUG: "1" }, () => loadSessionGroup(childKey));
 
           expect(group).toMatchObject({
             rootKey,
@@ -270,8 +270,8 @@ describe("gateway session utils", () => {
     // one stat and no database -- which is what lets this run on every
     // `agents.list` without dragging the A2A store into this module's graph.
     const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-shared-avatar-"));
-    const previousStateDir = process.env.EASY_STATE_DIR;
-    process.env.EASY_STATE_DIR = stateDir;
+    const previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
     try {
       const directory = path.join(stateDir, "a2a", "shared-avatars");
       fs.mkdirSync(directory, { recursive: true });
@@ -299,9 +299,9 @@ describe("gateway session utils", () => {
       expect(agents.find((agent) => agent.id === "local-one")?.identity?.avatarUrl).toBeUndefined();
     } finally {
       if (previousStateDir === undefined) {
-        delete process.env.EASY_STATE_DIR;
+        delete process.env.PLAYER_ONE_STATE_DIR;
       } else {
-        process.env.EASY_STATE_DIR = previousStateDir;
+        process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
       }
       fs.rmSync(stateDir, { recursive: true, force: true });
     }
@@ -326,7 +326,7 @@ describe("gateway session utils", () => {
     // avatar path lexically (path.resolve + startsWith) and never realpaths it,
     // so a symlink inside the workspace that points outside still yields a
     // servable URL. The serve-time check in the plugin route
-    // (easy/plugin/src/register/http-routes.ts:227-234) is lexical too, so the
+    // (player-one/plugin/src/register/http-routes.ts:227-234) is lexical too, so the
     // escape is not caught there either.
     expect(result.agents[0]?.identity?.avatarUrl).toBeUndefined();
   });
@@ -351,14 +351,14 @@ describe("gateway session utils", () => {
   });
 
   test("listAgentsForGateway keeps explicit agents.list scope over disk-only agents (scope boundary)", async () => {
-    await withStateDirEnv("easy-agent-list-scope-", async ({ stateDir }) => {
+    await withStateDirEnv("player-one-agent-list-scope-", async ({ stateDir }) => {
       fs.mkdirSync(path.join(stateDir, "agents", "main"), { recursive: true });
       fs.mkdirSync(path.join(stateDir, "agents", "codex"), { recursive: true });
 
       const cfg = {
         session: { mainKey: "main" },
         agents: { list: [{ id: "main", default: true }] },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       const { agents } = listAgentsForGateway(cfg);
       expect(agents.map((agent) => agent.id)).toEqual(["main"]);
@@ -366,12 +366,12 @@ describe("gateway session utils", () => {
   });
 
   test("listAgentsForGateway does not treat an agent directory as registration", async () => {
-    await withStateDirEnv("easy-agent-list-authority-", async ({ stateDir }) => {
+    await withStateDirEnv("player-one-agent-list-authority-", async ({ stateDir }) => {
       fs.mkdirSync(path.join(stateDir, "agents", "ghost"), {
         recursive: true,
       });
 
-      const { agents } = listAgentsForGateway({} as EasyConfig);
+      const { agents } = listAgentsForGateway({} as PlayerOneConfig);
 
       expect(agents.map((agent) => agent.id)).toEqual(["main"]);
     });
@@ -508,7 +508,7 @@ describe("resolveSessionThinkingState", () => {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 
   test("resolves the selected model's configured effort when no session override exists", () => {
     expect(
@@ -551,8 +551,8 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
   // runs: the state resolves the session's route the way the runner does and
   // looks the current model up in it. The chat's own level still wins.
   const catalog: ModelCatalogEntry[] = [
-    { id: "echo-32k", name: "Echo 32k", provider: "easy-dev-fake" },
-    { id: "echo-64k", name: "Echo 64k", provider: "easy-dev-fake" },
+    { id: "echo-32k", name: "Echo 32k", provider: "player-one-dev-fake" },
+    { id: "echo-64k", name: "Echo 64k", provider: "player-one-dev-fake" },
   ];
 
   afterEach(() => {
@@ -560,13 +560,13 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
   });
 
   test("names the entry as the source and carries the route's map", () => {
-    seedRoutingDefaultChain(["easy-dev-fake/echo-32k[low]", "easy-dev-fake/echo-64k[medium]"]);
+    seedRoutingDefaultChain(["player-one-dev-fake/echo-32k[low]", "player-one-dev-fake/echo-64k[medium]"]);
     const state = resolveSessionThinkingState({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       entry: {
         sessionId: "entry-session",
         updatedAt: Date.now(),
-        providerOverride: "easy-dev-fake",
+        providerOverride: "player-one-dev-fake",
         modelOverride: "echo-64k",
       },
       catalog,
@@ -578,8 +578,8 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
       source: "entry",
     });
     expect(state.routeThinking).toEqual({
-      "easy-dev-fake/echo-32k": "low",
-      "easy-dev-fake/echo-64k": "medium",
+      "player-one-dev-fake/echo-32k": "low",
+      "player-one-dev-fake/echo-64k": "medium",
     });
   });
 
@@ -587,17 +587,17 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
     // The route sends this session to echo-64k, which has a per-model default.
     // Nothing is recorded on the session and nothing is pinned, so the model
     // the ladder is asked about must be the route's, as the runner's would be.
-    seedRoutingDefaultChain(["easy-dev-fake/echo-64k"]);
+    seedRoutingDefaultChain(["player-one-dev-fake/echo-64k"]);
     const cfg = {
       agents: {
         defaults: {
           thinkingDefault: "low",
           models: {
-            "easy-dev-fake/echo-64k": { params: { thinking: "high" } },
+            "player-one-dev-fake/echo-64k": { params: { thinking: "high" } },
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(
       resolveSessionThinkingState({
         cfg,
@@ -618,7 +618,7 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
         entry: {
           sessionId: "pinned-session",
           updatedAt: Date.now(),
-          providerOverride: "easy-dev-fake",
+          providerOverride: "player-one-dev-fake",
           modelOverride: "echo-32k",
         },
         catalog,
@@ -632,13 +632,13 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
   });
 
   test("keeps the chat's own level above the entry", () => {
-    seedRoutingDefaultChain(["easy-dev-fake/echo-32k[low]"]);
+    seedRoutingDefaultChain(["player-one-dev-fake/echo-32k[low]"]);
     const state = resolveSessionThinkingState({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       entry: {
         sessionId: "own-level-session",
         updatedAt: Date.now(),
-        providerOverride: "easy-dev-fake",
+        providerOverride: "player-one-dev-fake",
         modelOverride: "echo-32k",
         thinkingLevel: "high",
       },
@@ -654,7 +654,7 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
 });
 
 describe("resolveSessionModelIdentityRef", () => {
-  const resolveLegacyIdentityRef = (cfg: EasyConfig, modelProvider?: string) =>
+  const resolveLegacyIdentityRef = (cfg: PlayerOneConfig, modelProvider?: string) =>
     resolveSessionModelIdentityRef(cfg, {
       sessionId: "legacy-session",
       updatedAt: Date.now(),
@@ -840,7 +840,7 @@ describe("listSessionsFromStore search", () => {
   const baseCfg = {
     session: { mainKey: "main" },
     agents: { list: [{ id: "main", default: true }] },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 
   const makeStore = (): Record<string, SessionEntry> => ({
     "agent:main:work-project": {
@@ -1010,7 +1010,7 @@ describe("listSessionsFromStore search", () => {
       agents: { list: [{ id: "main", default: true }] },
       models: {
         providers: {
-          "easy-fixture-l5-plan": {
+          "player-one-fixture-l5-plan": {
             models: [
               {
                 id: "plan-priced",
@@ -1022,7 +1022,7 @@ describe("listSessionsFromStore search", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const row = (usageAccountPlan: true | undefined) =>
       listSessionsFromStore({
         cfg,
@@ -1031,11 +1031,11 @@ describe("listSessionsFromStore search", () => {
           "agent:main:main": {
             sessionId: "sess-main",
             updatedAt: Date.now(),
-            modelProvider: "easy-fixture-l5-plan",
+            modelProvider: "player-one-fixture-l5-plan",
             model: "plan-priced",
             inputTokens: 100_000,
             outputTokens: 10_000,
-            usageModelProvider: "easy-fixture-l5-plan",
+            usageModelProvider: "player-one-fixture-l5-plan",
             usageModel: "plan-priced",
             usageAccountPlan,
           } as SessionEntry,
@@ -1070,7 +1070,7 @@ describe("listSessionsFromStore search", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const result = listSessionsFromStore({
       cfg,
       storePath: "/tmp/sessions.json",
@@ -1093,7 +1093,7 @@ describe("listSessionsFromStore search", () => {
   });
 
   test("prefers persisted estimated session cost from the store", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-store-cost-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-session-utils-store-cost-"));
     const storePath = path.join(tmpDir, "sessions.json");
     fs.writeFileSync(
       path.join(tmpDir, "sess-main.jsonl"),
@@ -1159,7 +1159,7 @@ describe("listSessionsFromStore search", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const result = listSessionsFromStore({
       cfg,
       storePath: "/tmp/sessions.json",
@@ -1182,7 +1182,7 @@ describe("listSessionsFromStore search", () => {
   });
 
   test("falls back to transcript usage for totalTokens and zero estimatedCostUsd", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-zero-cost-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-session-utils-zero-cost-"));
     const storePath = path.join(tmpDir, "sessions.json");
     fs.writeFileSync(
       path.join(tmpDir, "sess-main.jsonl"),
@@ -1240,7 +1240,7 @@ describe("listSessionsFromStore search", () => {
       "an anthropic row with a 1M window",
       (candidate) => candidate.provider === "anthropic" && (candidate.contextWindow ?? 0) >= 1_000_000,
     );
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-session-utils-"));
     const storePath = path.join(tmpDir, "sessions.json");
     const cfg = {
       session: { mainKey: "main" },
@@ -1252,7 +1252,7 @@ describe("listSessionsFromStore search", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     fs.writeFileSync(
       path.join(tmpDir, "sess-main.jsonl"),
       [
@@ -1310,7 +1310,7 @@ describe("listSessionsFromStore search", () => {
       "an anthropic row with a 1M window",
       (candidate) => candidate.provider === "anthropic" && (candidate.contextWindow ?? 0) >= 1_000_000,
     );
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-subagent-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-session-utils-subagent-"));
     const storePath = path.join(tmpDir, "sessions.json");
     const now = Date.now();
     const cfg = {
@@ -1323,7 +1323,7 @@ describe("listSessionsFromStore search", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     fs.writeFileSync(
       path.join(tmpDir, "sess-child.jsonl"),
       [
@@ -1401,7 +1401,7 @@ describe("listSessionsFromStore subagent metadata", () => {
   const cfg = {
     session: { mainKey: "main" },
     agents: { list: [{ id: "main", default: true }] },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 
   test("includes subagent status timing and direct child session keys", () => {
     const now = Date.now();
@@ -1634,7 +1634,7 @@ describe("listSessionsFromStore subagent metadata", () => {
   });
 
   test("uses persisted active subagent runs when the local worker only has terminal snapshots", async () => {
-    await withStateDirEnv("easy-session-utils-subagent-", async ({ stateDir }) => {
+    await withStateDirEnv("player-one-session-utils-subagent-", async ({ stateDir }) => {
       const now = Date.now();
       const childSessionKey = "agent:main:subagent:disk-live";
       const registryPath = path.join(stateDir, "subagents", "runs.json");
@@ -1797,7 +1797,7 @@ describe("listSessionsFromStore subagent metadata", () => {
 
 describe("loadCombinedSessionStoreForGateway includes disk-only agents (#32804)", () => {
   test("ACP agent sessions are visible even when agents.list is configured", async () => {
-    await withStateDirEnv("openclaw-acp-vis-", async ({ stateDir }) => {
+    await withStateDirEnv("player-one-acp-vis-", async ({ stateDir }) => {
       const customRoot = path.join(stateDir, "custom-state");
       const agentsDir = path.join(customRoot, "agents");
       const mainDir = path.join(agentsDir, "main", "sessions");
@@ -1829,7 +1829,7 @@ describe("loadCombinedSessionStoreForGateway includes disk-only agents (#32804)"
         agents: {
           list: [{ id: "main", default: true }],
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       const { store } = loadCombinedSessionStoreForGateway(cfg, "test");
       expect(store["agent:main:main"]).toBeDefined();
@@ -1854,7 +1854,7 @@ describe("loadCombinedSessionStoreForGateway includes disk-only agents (#32804)"
  */
 describe("listAgentsForGateway execution kinds", () => {
   test("an installation with no registrations of its own still calls its bootstrap main local", () => {
-    const { agents } = listAgentsForGateway({} as EasyConfig);
+    const { agents } = listAgentsForGateway({} as PlayerOneConfig);
     expect(agents.map((agent) => [agent.id, agent.executionKind])).toEqual([["main", "embedded"]]);
   });
 
@@ -1870,7 +1870,7 @@ describe("listAgentsForGateway execution kinds", () => {
           },
         ],
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(listAgentsForGateway(cfg).agents.map((agent) => [agent.id, agent.executionKind])).toEqual([
       // No runtime block means embedded, because that is what every entry
@@ -1882,7 +1882,7 @@ describe("listAgentsForGateway execution kinds", () => {
   });
 
   test("reports NO kind for an entry naming a kind this build does not know", () => {
-    const cfg = { agents: { list: [{ id: "future", runtime: { type: "quantum" } }] } } as unknown as EasyConfig;
+    const cfg = { agents: { list: [{ id: "future", runtime: { type: "quantum" } }] } } as unknown as PlayerOneConfig;
     const row = listAgentsForGateway(cfg).agents[0];
     expect(row?.id).toBe("future");
     // Not "embedded". A newer config naming a kind we cannot reason about must
@@ -1897,8 +1897,8 @@ describe("listAgentsForGateway execution kinds", () => {
     // block, an imported agent would come back looking local on the next
     // composed read -- which is a restart away, and exactly the symptom this
     // lane was sent after.
-    await withStateDirEnv("easy-agent-files-kinds-", async ({ stateDir }) => {
-      withEnv({ EASY_AGENT_FILES: "only" }, () => {
+    await withStateDirEnv("player-one-agent-files-kinds-", async ({ stateDir }) => {
+      withEnv({ PLAYER_ONE_AGENT_FILES: "only" }, () => {
         for (const entry of [
           { id: "main", default: true },
           { id: "acme-researcher", runtime: { type: "a2a" } },
@@ -1914,7 +1914,7 @@ describe("listAgentsForGateway execution kinds", () => {
 
         // Exactly what the disk holds in this mode, composed the way every
         // real reader composes it.
-        const composed = composeAgentsIntoConfig({ session: { mainKey: "main" } } as EasyConfig);
+        const composed = composeAgentsIntoConfig({ session: { mainKey: "main" } } as PlayerOneConfig);
         const { agents } = listAgentsForGateway(composed);
 
         // Sorted, because composition appends file-only agents in id order and

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyAuthService } from "../easy-auth-service.js";
+import type { PlayerOneAuthService } from "../player-one-auth-service.js";
 
 const mocks = vi.hoisted(() => ({
   approveDevicePairing: vi.fn(),
@@ -13,12 +13,12 @@ const mocks = vi.hoisted(() => ({
   revokeDeviceToken: vi.fn(),
   rotateDeviceToken: vi.fn(),
   summarizeDeviceTokens: vi.fn(() => ({})),
-  peekProcessEasyAuthService: vi.fn<() => EasyAuthService | undefined>(),
+  peekProcessPlayerOneAuthService: vi.fn<() => PlayerOneAuthService | undefined>(),
   revokeCompanionKeysForDevice: vi.fn<(deviceId: string) => Promise<number>>(),
 }));
 
 vi.mock("../../infra/canonical-gateway-device.js", () => ({
-  EASY_INTERNAL_NETWORK_DEVICE_NAME: "Easy Internal Network",
+  PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME: "Player One Internal Network",
   resolveCanonicalGatewayDeviceIdentity: mocks.loadOrCreateDeviceIdentity,
 }));
 
@@ -43,16 +43,16 @@ vi.mock("../../infra/device-pairing.js", async () => {
   };
 });
 
-vi.mock("../easy-auth-process.js", () => ({
-  peekProcessEasyAuthService: mocks.peekProcessEasyAuthService,
-  getProcessEasyAuthService: vi.fn(),
-  setProcessEasyAuthServiceForTest: vi.fn(),
+vi.mock("../player-one-auth-process.js", () => ({
+  peekProcessPlayerOneAuthService: mocks.peekProcessPlayerOneAuthService,
+  getProcessPlayerOneAuthService: vi.fn(),
+  setProcessPlayerOneAuthServiceForTest: vi.fn(),
 }));
 
 import { deviceHandlers } from "./devices.js";
 
 const RESERVED_DEVICE_ID = "reserved-gateway-device";
-const DEVICE_ID = "rider-device-1";
+const DEVICE_ID = "sidekick-device-1";
 
 function createContext(connectedDeviceIds: string[] = []) {
   return {
@@ -93,9 +93,9 @@ describe("device removal and companion renewal keys", () => {
     vi.clearAllMocks();
     mocks.loadOrCreateDeviceIdentity.mockReturnValue({ deviceId: RESERVED_DEVICE_ID });
     mocks.revokeCompanionKeysForDevice.mockResolvedValue(1);
-    mocks.peekProcessEasyAuthService.mockReturnValue({
+    mocks.peekProcessPlayerOneAuthService.mockReturnValue({
       revokeCompanionKeysForDevice: mocks.revokeCompanionKeysForDevice,
-    } as unknown as EasyAuthService);
+    } as unknown as PlayerOneAuthService);
     mocks.removePairedDevice.mockResolvedValue({ deviceId: DEVICE_ID });
     mocks.revokeDeviceToken.mockResolvedValue({ role: "node", revokedAtMs: 1_700_000_000_000 });
   });
@@ -137,7 +137,7 @@ describe("device removal and companion renewal keys", () => {
   it("still removes the pairing when this process has no auth service", async () => {
     // The peek never constructs one, so a gateway that never started an auth
     // service has no companion key store to clear either.
-    mocks.peekProcessEasyAuthService.mockReturnValue(undefined);
+    mocks.peekProcessPlayerOneAuthService.mockReturnValue(undefined);
 
     const { context, respond } = await callDeviceHandler("device.pair.remove", { deviceId: DEVICE_ID });
 

@@ -2,7 +2,7 @@
 name: claude-code-setup
 description: "Install and set up Claude Code on this instance as a coding harness, in chat through acpx and as claude --print: install the CLI, enable the ACP runtime, connect the user's Claude account with their permission, and verify. Triggers: set up or install Claude Code, use Claude Code here, connect Claude Code, enable the Claude coding agent, Claude Code says not authenticated. Sibling of the codex and gemini setup skills."
 metadata:
-  easy:
+  player-one:
     emoji: "🧰"
 tier: deferred
 tags: [coding, claude-code, setup, install, acp, acpx, onboarding, harness]
@@ -51,7 +51,7 @@ oc_acpx_setup({ agent: "claude" })
 ```
 
 This safely + idempotently turns on the acpx runtime + `acp` config (via the
-sanctioned config writer — never hand-edit `openclaw.json`). **Read its `nextStep`**
+sanctioned config writer — never hand-edit `1p.json`). **Read its `nextStep`**
 — it tells you exactly what's left (install the CLI, connect the account, or ready).
 
 Enabling acpx for the first time is a **restart-required** config change. The runtime
@@ -130,7 +130,7 @@ streams the CLI live into the UI console, like `claw-code` does for `claw`). Rec
 flags are live-confirmed; resolve `<id>` from the catalogue first — don't paste a literal):
 
 ```
-cli_mirror({ command: "cd $HOME/.openclaw/workspaces/main/<app> && claude --print --model <recommended-anthropic-coding-model> --permission-mode acceptEdits --output-format stream-json --include-partial-messages --verbose 'Build a ... app'" })
+cli_mirror({ command: "cd $HOME/.1p/workspaces/main/<app> && claude --print --model <recommended-anthropic-coding-model> --permission-mode acceptEdits --output-format stream-json --include-partial-messages --verbose 'Build a ... app'" })
 ```
 
 - **Make this your default** for any build / multi-file / long task — a silent run reads
@@ -151,7 +151,7 @@ The same task can also run through the ACP runtime (`coding-router` → `acp-rou
 
 ## Do not
 
-- **Don't hand-edit `openclaw.json`** — use `oc_acpx_setup` (a bad write crash-loops
+- **Don't hand-edit `1p.json`** — use `oc_acpx_setup` (a bad write crash-loops
   the instance).
 - **Don't connect their account without an explicit yes** this turn.
 - **Don't install acpx** — it's baked. Only the `claude` CLI installs on demand.

@@ -1,5 +1,5 @@
 import { isPlainObject, resolveUserPath } from "../utils.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 
 const PATH_VALUE_RE = /^~(?=$|[\\/])/;
 
@@ -60,7 +60,7 @@ function normalizeAny(key: string | undefined, value: unknown): unknown {
  * Goal: accept `~/...` consistently across config file + env overrides, while
  * keeping the surface area small and predictable.
  */
-export function normalizeConfigPaths(cfg: EasyConfig): EasyConfig {
+export function normalizeConfigPaths(cfg: PlayerOneConfig): PlayerOneConfig {
   if (!cfg || typeof cfg !== "object") {
     return cfg;
   }

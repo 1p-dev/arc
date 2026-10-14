@@ -4,7 +4,7 @@ import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import type { HealthSummary, SlimHealthSummary } from "../commands/health.js";
 import { resolveStateDir } from "../config/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
-import { MANAGED_EASY_TMP_SWEEP_INTERVAL_MS, reapStaleManagedTempEntries } from "../infra/managed-temp.js";
+import { MANAGED_PLAYER_ONE_TMP_SWEEP_INTERVAL_MS, reapStaleManagedTempEntries } from "../infra/managed-temp.js";
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import { cleanOldMedia } from "../media/store.js";
 import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js";
@@ -264,7 +264,7 @@ export function startGatewayMaintenanceTimers(params: {
 
   const tempCleanup = startPeriodicTask({
     name: "managed-temp-sweep",
-    intervalMs: MANAGED_EASY_TMP_SWEEP_INTERVAL_MS,
+    intervalMs: MANAGED_PLAYER_ONE_TMP_SWEEP_INTERVAL_MS,
     run: runTempCleanup,
   });
   void runTempCleanup();

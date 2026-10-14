@@ -1,9 +1,9 @@
 /**
  * Exact-match scrubbing of secret values out of returned text.
  *
- * The gateway's own commands never need this: `easy-vault` hands material to a
+ * The gateway's own commands never need this: `player-one-vault` hands material to a
  * child process and the Go launcher scrubs the child's streams on the way back
- * (`services/vault/internal/redact/writer.go`). An Easy Rider computer has no
+ * (`services/vault/internal/redact/writer.go`). A Sidekick computer has no
  * launcher -- the gateway sends the resolved values over the node socket and the
  * companion substitutes them before spawn -- so the return path is scrubbed
  * here instead, with the same rules the Go writer implements:
@@ -17,7 +17,7 @@
  * What it does NOT do is documented as loudly as what it does: base64, URL
  * encoding, a value the command reformatted, or a secret the command only
  * partially echoed all pass through. That limit is the same one the gateway
- * path has always had, and the Rider skill states it.
+ * path has always had, and the Sidekick skill states it.
  */
 
 export const SCRUB_REPLACEMENT = "[REDACTED]";

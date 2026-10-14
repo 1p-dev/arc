@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import { sendMessageMSTeams } from "./send.js";
 
 const mockState = vi.hoisted(() => ({
@@ -94,7 +94,7 @@ describe("sendMessageMSTeams", () => {
     });
 
     await sendMessageMSTeams({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       to: "conversation:19:conversation@thread.tacv2",
       text: "hello",
       mediaUrl: "file:///tmp/agent-workspace/inline.png",
@@ -163,7 +163,7 @@ describe("sendMessageMSTeams", () => {
     });
 
     await sendMessageMSTeams({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       to: "conversation:19:bot-framework-id@thread.tacv2",
       text: "here is a file",
       mediaUrl: "https://example.com/doc.pdf",
@@ -220,7 +220,7 @@ describe("sendMessageMSTeams", () => {
     });
 
     await sendMessageMSTeams({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       to: "conversation:19:fallback-id@thread.tacv2",
       text: "report",
       mediaUrl: "https://example.com/report.pdf",
@@ -258,7 +258,7 @@ describe("sendMessageMSTeams", () => {
     });
 
     const sending = sendMessageMSTeams({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       to: "conversation:19:group@thread.v2",
       text: "minutes attached",
       mediaUrl: "https://example.com/minutes.pdf",
@@ -283,7 +283,7 @@ describe("sendMessageMSTeams", () => {
     });
 
     await sendMessageMSTeams({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       to: "conversation:19:room@thread.tacv2",
       text: "in the thread",
       threadId: "1700000000001",
@@ -294,7 +294,7 @@ describe("sendMessageMSTeams", () => {
 
     await expect(
       sendMessageMSTeams({
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         to: "conversation:19:room@thread.tacv2",
         text: "x",
         threadId: "1;messageid=2",

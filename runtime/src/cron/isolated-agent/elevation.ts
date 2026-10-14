@@ -38,7 +38,7 @@ import {
   resolveSessionOwnerIdentity,
 } from "../../agents/exec-elevation-owner.js";
 import type { ElevatedLevel } from "../../auto-reply/thinking.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import type { CronJob } from "../types.js";
 
@@ -56,7 +56,7 @@ export type CronRunElevation = {
 };
 
 export function resolveCronRunElevation(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   job: Pick<CronJob, "createdBy" | "sessionKey" | "payload">;
   /** A bound job's conversation may carry a level the operator set in chat. */

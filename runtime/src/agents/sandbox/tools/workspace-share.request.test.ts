@@ -27,14 +27,14 @@ const { createSandboxWorkspaceShareTool, createSandboxWorkspaceUnshareTool } = a
 const registry = await import("../../../permission-requests/registry.js");
 
 let directory = "";
-const saved = { EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH, EASY_STATE_DIR: process.env.EASY_STATE_DIR };
+const saved = { PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH, PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR };
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "sandbox-share-request-"));
-  process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
-  process.env.EASY_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(directory, "1p.json");
+  process.env.PLAYER_ONE_STATE_DIR = directory;
   fs.writeFileSync(
-    process.env.EASY_CONFIG_PATH,
+    process.env.PLAYER_ONE_CONFIG_PATH,
     `${JSON.stringify({
       agents: {
         list: [

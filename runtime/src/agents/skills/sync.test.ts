@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
  * directories, so every prune case here carries a control: something that must
  * SURVIVE. A prune stuck open and a prune stuck shut both fail.
  *
- * Paths come from `EASY_HOME` through the canon; the bundle root is a temp
+ * Paths come from `PLAYER_ONE_HOME` through the canon; the bundle root is a temp
  * directory passed in the way the plugin wrapper passes its own.
  */
 import {
@@ -29,7 +29,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { easyConfigHomePath, resolveEasyConfigPath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
+import { playerOneConfigHomePath, resolvePlayerOneConfigPath, resolvePlayerOneCustomSkillsDir } from "../../canon/paths.js";
 
 // Counts the SKILL.md checks in flight at once for the paths a case names,
 // passing every call through: the prune's checks used to run one after
@@ -253,19 +253,19 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "skills-sync-"));
   bundle = join(home, "bundle");
   mkdirSync(bundle, { recursive: true });
-  previousHome = process.env.EASY_HOME;
-  previousState = process.env.EASY_STATE_DIR;
-  process.env.EASY_HOME = home;
-  process.env.EASY_STATE_DIR = join(home, "state");
-  mkdirSync(join(home, ".openclaw"), { recursive: true });
+  previousHome = process.env.PLAYER_ONE_HOME;
+  previousState = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_HOME = home;
+  process.env.PLAYER_ONE_STATE_DIR = join(home, "state");
+  mkdirSync(join(home, ".1p"), { recursive: true });
   resetSearchIndexForTest();
 });
 
 afterEach(() => {
-  if (previousHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousHome;
-  if (previousState === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousState;
+  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
+  else process.env.PLAYER_ONE_HOME = previousHome;
+  if (previousState === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousState;
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -277,23 +277,23 @@ describe("role directories (C3)", () => {
     for (const role of ["main", "worker", "coordinator", "sandbox"]) {
       const name = `role-skill-${role}`;
       expect(
-        existsSync(easyConfigHomePath(`skills-${role}`, name, "SKILL.md")),
+        existsSync(playerOneConfigHomePath(`skills-${role}`, name, "SKILL.md")),
         `${name} should be in skills-${role}`,
       ).toBe(true);
       // Control: a role skill must NOT land in the universal directory, where
       // every agent would see it.
-      expect(existsSync(easyConfigHomePath("skills", name, "SKILL.md"))).toBe(false);
+      expect(existsSync(playerOneConfigHomePath("skills", name, "SKILL.md"))).toBe(false);
     }
     // Control the other way: a universal skill did land universally.
-    expect(existsSync(easyConfigHomePath("skills", "skill-router", "SKILL.md"))).toBe(true);
+    expect(existsSync(playerOneConfigHomePath("skills", "skill-router", "SKILL.md"))).toBe(true);
   });
 
   it("keeps children out of the universal directory and the search index", async () => {
     await buildBundle();
     await ensureOrchestrationSkills(log, [bundle]);
 
-    expect(existsSync(easyConfigHomePath("skill-data", "child-0", "SKILL.md"))).toBe(true);
-    expect(existsSync(easyConfigHomePath("skills", "child-0", "SKILL.md"))).toBe(false);
+    expect(existsSync(playerOneConfigHomePath("skill-data", "child-0", "SKILL.md"))).toBe(true);
+    expect(existsSync(playerOneConfigHomePath("skills", "child-0", "SKILL.md"))).toBe(false);
     const names = getSearchIndex().map((s) => s.name);
     expect(names).toContain("universal-0");
     expect(names).not.toContain("child-0");
@@ -303,8 +303,8 @@ describe("role directories (C3)", () => {
 describe("the hybrid prune (C4)", () => {
   it("is full-set for children: an unlisted child goes, a listed one stays", async () => {
     await buildBundle();
-    const stale = installed(easyConfigHomePath("skill-data"), "child-gone-from-the-build");
-    const kept = installed(easyConfigHomePath("skill-data"), "child-3");
+    const stale = installed(playerOneConfigHomePath("skill-data"), "child-gone-from-the-build");
+    const kept = installed(playerOneConfigHomePath("skill-data"), "child-3");
 
     await ensureOrchestrationSkills(log, [bundle]);
 
@@ -314,10 +314,10 @@ describe("the hybrid prune (C4)", () => {
 
   it("is retired-list-only for the universal dir, so operator content survives", async () => {
     await buildBundle({ retired: ["retired-universal"] });
-    const retired = installed(easyConfigHomePath("skills"), "retired-universal");
+    const retired = installed(playerOneConfigHomePath("skills"), "retired-universal");
     // A forge pack or an operator-authored skill: NOT in the bundle, and it must
     // survive. This is the difference between the two prune strategies.
-    const operator = installed(easyConfigHomePath("skills"), "operator-authored-skill");
+    const operator = installed(playerOneConfigHomePath("skills"), "operator-authored-skill");
 
     await ensureOrchestrationSkills(log, [bundle]);
 
@@ -327,18 +327,18 @@ describe("the hybrid prune (C4)", () => {
 
   it("removes a universal shadow of a current child so the child resolves", async () => {
     await buildBundle();
-    const shadow = installed(easyConfigHomePath("skills"), "child-7");
+    const shadow = installed(playerOneConfigHomePath("skills"), "child-7");
 
     await ensureOrchestrationSkills(log, [bundle]);
 
     expect(existsSync(shadow)).toBe(false);
-    expect(existsSync(easyConfigHomePath("skill-data", "child-7", "SKILL.md"))).toBe(true);
+    expect(existsSync(playerOneConfigHomePath("skill-data", "child-7", "SKILL.md"))).toBe(true);
   });
 
   it("is retired-list-only for role dirs too", async () => {
     await buildBundle({ retiredRole: ["retired-role-skill"] });
-    const retired = installed(easyConfigHomePath("skills-main"), "retired-role-skill");
-    const kept = installed(easyConfigHomePath("skills-main"), "operator-role-skill");
+    const retired = installed(playerOneConfigHomePath("skills-main"), "retired-role-skill");
+    const kept = installed(playerOneConfigHomePath("skills-main"), "operator-role-skill");
 
     await ensureOrchestrationSkills(log, [bundle]);
 
@@ -352,8 +352,8 @@ describe("the hybrid prune (C4)", () => {
     // that removed nothing. Four role dirs times two retired names is eight
     // candidates before the child-data ones.
     await buildBundle({ retiredRole: ["old-a", "old-b"] });
-    const staleChild = installed(easyConfigHomePath("skill-data"), "agency-old");
-    const keptRole = installed(easyConfigHomePath("skills-main"), "old-a");
+    const staleChild = installed(playerOneConfigHomePath("skill-data"), "agency-old");
+    const keptRole = installed(playerOneConfigHomePath("skills-main"), "old-a");
     inFlight.track = (file) => !file.startsWith(bundle);
 
     await ensureOrchestrationSkills(log, [bundle]);
@@ -373,7 +373,7 @@ describe("the hybrid prune (C4)", () => {
       JSON.stringify({ version: 1, retired: ["retired-universal"], skills }),
       "utf8",
     );
-    const retired = installed(easyConfigHomePath("skills"), "retired-universal");
+    const retired = installed(playerOneConfigHomePath("skills"), "retired-universal");
 
     await ensureOrchestrationSkills(log, [bundle]);
 
@@ -385,7 +385,7 @@ describe("the hybrid prune (C4)", () => {
 describe("the orphan and custom merges (C6)", () => {
   it("re-indexes a non-bundled skill sitting in the universal dir", async () => {
     await buildBundle();
-    installed(easyConfigHomePath("skills"), "forge-pack-skill");
+    installed(playerOneConfigHomePath("skills"), "forge-pack-skill");
 
     await ensureOrchestrationSkills(log, [bundle]);
 
@@ -394,10 +394,10 @@ describe("the orphan and custom merges (C6)", () => {
 
   it("lets a custom skill override a same-named orphan", async () => {
     await buildBundle();
-    installed(easyConfigHomePath("skills"), "same-name");
-    mkdirSync(join(resolveEasyCustomSkillsDir(), "same-name"), { recursive: true });
+    installed(playerOneConfigHomePath("skills"), "same-name");
+    mkdirSync(join(resolvePlayerOneCustomSkillsDir(), "same-name"), { recursive: true });
     writeFileSync(
-      join(resolveEasyCustomSkillsDir(), "same-name", "SKILL.md"),
+      join(resolvePlayerOneCustomSkillsDir(), "same-name", "SKILL.md"),
       body("same-name", "the custom copy wins"),
       "utf8",
     );
@@ -411,9 +411,9 @@ describe("the orphan and custom merges (C6)", () => {
 
   it("indexes a custom skill that has no bundled counterpart", async () => {
     await buildBundle();
-    mkdirSync(join(resolveEasyCustomSkillsDir(), "operator-custom"), { recursive: true });
+    mkdirSync(join(resolvePlayerOneCustomSkillsDir(), "operator-custom"), { recursive: true });
     writeFileSync(
-      join(resolveEasyCustomSkillsDir(), "operator-custom", "SKILL.md"),
+      join(resolvePlayerOneCustomSkillsDir(), "operator-custom", "SKILL.md"),
       body("operator-custom", "only in custom-skills"),
       "utf8",
     );
@@ -428,7 +428,7 @@ describe("the orphan and custom merges (C6)", () => {
     // waiting its turn on a boot the other steps were holding, was most of the
     // 11 s tail that made an upgrade with no skill changes a 16 s skills-sync.
     await buildBundle();
-    const customDir = resolveEasyCustomSkillsDir();
+    const customDir = resolvePlayerOneCustomSkillsDir();
     const names = Array.from({ length: 12 }, (_, i) => `operator-custom-${String(i).padStart(2, "0")}`);
     for (const name of names) {
       mkdirSync(join(customDir, name), { recursive: true });
@@ -453,7 +453,7 @@ describe("the orphan and custom merges (C6)", () => {
 
   it("reads every non-bundled folder at once, and the first folder to claim a name still wins it", async () => {
     await buildBundle();
-    const universal = easyConfigHomePath("skills");
+    const universal = playerOneConfigHomePath("skills");
     for (let i = 0; i < 10; i += 1) {
       installed(universal, `forge-orphan-${i}`);
     }
@@ -498,7 +498,7 @@ describe("the file sync copies only the skills that changed", () => {
   // was never copied. Each skill now carries the build's digest of its whole
   // folder, and the instance records the digest of what it installed.
 
-  const manifestFile = () => easyConfigHomePath("skills-installed.json");
+  const manifestFile = () => playerOneConfigHomePath("skills-installed.json");
   const readManifest = () =>
     JSON.parse(readFileSync(manifestFile(), "utf8")) as {
       version: number;
@@ -514,7 +514,7 @@ describe("the file sync copies only the skills that changed", () => {
   /** Run a boot with the file reads and writes under the config home recorded. */
   async function recordedBoot(): Promise<{ reads: string[]; writes: string[]; lines: string[] }> {
     const lines: string[] = [];
-    const home = dirname(easyConfigHomePath("skills"));
+    const home = dirname(playerOneConfigHomePath("skills"));
     fileCalls.calls.length = 0;
     fileCalls.recording = true;
     try {
@@ -585,7 +585,7 @@ describe("the file sync copies only the skills that changed", () => {
     await ensureOrchestrationSkills(log, [bundle]);
     const installDirs = new Set(
       ["skills", "skill-data", "skills-main", "skills-worker", "skills-coordinator", "skills-sandbox"].map((dir) =>
-        easyConfigHomePath(dir),
+        playerOneConfigHomePath(dir),
       ),
     );
     fixedWork.now = 0;
@@ -608,7 +608,7 @@ describe("the file sync copies only the skills that changed", () => {
     writeFileSync(join(bundle, "skills", "universal-3", "scripts", "run.sh"), "echo one\n", "utf8");
     await reindex();
     await ensureOrchestrationSkills(log, [bundle]);
-    const installedScript = join(easyConfigHomePath("skills"), "universal-3", "scripts", "run.sh");
+    const installedScript = join(playerOneConfigHomePath("skills"), "universal-3", "scripts", "run.sh");
     expect(readFileSync(installedScript, "utf8")).toBe("echo one\n");
 
     writeFileSync(join(bundle, "skills", "universal-3", "scripts", "run.sh"), "echo two\n", "utf8");
@@ -626,11 +626,11 @@ describe("the file sync copies only the skills that changed", () => {
   it("removes a skill the bundle dropped, and leaves custom, operator and replaced skills alone", async () => {
     await buildBundle();
     await ensureOrchestrationSkills(log, [bundle]);
-    const custom = installed(resolveEasyCustomSkillsDir(), "universal-5");
-    const operator = installed(easyConfigHomePath("skills"), "operator-authored-skill");
+    const custom = installed(resolvePlayerOneCustomSkillsDir(), "universal-5");
+    const operator = installed(playerOneConfigHomePath("skills"), "operator-authored-skill");
     // Ours once, then replaced in place by someone else before the bundle dropped it.
     writeFileSync(
-      join(easyConfigHomePath("skills"), "universal-6", "SKILL.md"),
+      join(playerOneConfigHomePath("skills"), "universal-6", "SKILL.md"),
       body("universal-6", "mine now"),
       "utf8",
     );
@@ -640,13 +640,13 @@ describe("the file sync copies only the skills that changed", () => {
     await buildBundle({ omit: ["universal-5", "universal-6", "child-7"] });
     await ensureOrchestrationSkills(log, [bundle]);
 
-    expect(existsSync(join(easyConfigHomePath("skills"), "universal-5"))).toBe(false);
-    expect(existsSync(join(easyConfigHomePath("skill-data"), "child-7"))).toBe(false);
+    expect(existsSync(join(playerOneConfigHomePath("skills"), "universal-5"))).toBe(false);
+    expect(existsSync(join(playerOneConfigHomePath("skill-data"), "child-7"))).toBe(false);
     // The controls.
     expect(existsSync(join(custom, "SKILL.md"))).toBe(true);
     expect(existsSync(join(operator, "SKILL.md"))).toBe(true);
-    expect(readFileSync(join(easyConfigHomePath("skills"), "universal-6", "SKILL.md"), "utf8")).toContain("mine now");
-    expect(existsSync(join(easyConfigHomePath("skills"), "universal-4", "SKILL.md"))).toBe(true);
+    expect(readFileSync(join(playerOneConfigHomePath("skills"), "universal-6", "SKILL.md"), "utf8")).toContain("mine now");
+    expect(existsSync(join(playerOneConfigHomePath("skills"), "universal-4", "SKILL.md"))).toBe(true);
     const manifest = readManifest();
     expect(manifest.skills["skills/universal-5"]).toBeUndefined();
     expect(manifest.skills["skills/universal-6"]).toBeUndefined();
@@ -665,12 +665,12 @@ describe("the file sync copies only the skills that changed", () => {
     await reindex();
     // The boot that died part way: universal-1 copied, child-2's reference not
     // yet, and the manifest still the previous boot's, since it is written last.
-    writeFileSync(join(easyConfigHomePath("skills"), "universal-1", "SKILL.md"), body("universal-1", "better"), "utf8");
+    writeFileSync(join(playerOneConfigHomePath("skills"), "universal-1", "SKILL.md"), body("universal-1", "better"), "utf8");
     expect(readManifest()).toEqual(recordedBefore);
 
     await ensureOrchestrationSkills(log, [bundle]);
 
-    expect(readFileSync(join(easyConfigHomePath("skill-data"), "child-2", "references", "notes.md"), "utf8")).toBe(
+    expect(readFileSync(join(playerOneConfigHomePath("skill-data"), "child-2", "references", "notes.md"), "utf8")).toBe(
       "v2\n",
     );
     const after = readManifest();
@@ -705,11 +705,11 @@ describe("the file sync copies only the skills that changed", () => {
   it("copies again a skill whose folder went missing, whatever the manifest says", async () => {
     await buildBundle();
     await ensureOrchestrationSkills(log, [bundle]);
-    rmSync(join(easyConfigHomePath("skills"), "skill-router"), { recursive: true, force: true });
+    rmSync(join(playerOneConfigHomePath("skills"), "skill-router"), { recursive: true, force: true });
 
     await ensureOrchestrationSkills(log, [bundle]);
 
-    expect(existsSync(join(easyConfigHomePath("skills"), "skill-router", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(playerOneConfigHomePath("skills"), "skill-router", "SKILL.md"))).toBe(true);
   });
 });
 
@@ -727,12 +727,12 @@ describe("the file sync copies only the skills that changed", () => {
  */
 describe("the skill entries it writes into the config", () => {
   function writeConfig(doc: Record<string, unknown>): void {
-    mkdirSync(dirname(resolveEasyConfigPath()), { recursive: true });
-    writeFileSync(resolveEasyConfigPath(), `${JSON.stringify(doc, null, 2)}\n`, "utf8");
+    mkdirSync(dirname(resolvePlayerOneConfigPath()), { recursive: true });
+    writeFileSync(resolvePlayerOneConfigPath(), `${JSON.stringify(doc, null, 2)}\n`, "utf8");
   }
 
   function readEntries(): Record<string, unknown> {
-    const doc = JSON.parse(readFileSync(resolveEasyConfigPath(), "utf8")) as {
+    const doc = JSON.parse(readFileSync(resolvePlayerOneConfigPath(), "utf8")) as {
       skills?: { entries?: Record<string, unknown> };
     };
     return doc.skills?.entries ?? {};
@@ -762,11 +762,11 @@ describe("the skill entries it writes into the config", () => {
     expect(readEntries()["skill-catalogue"]).toBeUndefined();
 
     // The second boot finds nothing to do: the file is the same file.
-    const before = statSync(resolveEasyConfigPath(), { bigint: true });
-    const bytesBefore = readFileSync(resolveEasyConfigPath(), "utf8");
+    const before = statSync(resolvePlayerOneConfigPath(), { bigint: true });
+    const bytesBefore = readFileSync(resolvePlayerOneConfigPath(), "utf8");
     await boot();
-    expect(readFileSync(resolveEasyConfigPath(), "utf8")).toBe(bytesBefore);
-    expect(statSync(resolveEasyConfigPath(), { bigint: true }).mtimeNs).toBe(before.mtimeNs);
+    expect(readFileSync(resolvePlayerOneConfigPath(), "utf8")).toBe(bytesBefore);
+    expect(statSync(resolvePlayerOneConfigPath(), { bigint: true }).mtimeNs).toBe(before.mtimeNs);
   });
 
   it("switches off a deferred skill it has not seen, and leaves an entry the config has alone", async () => {

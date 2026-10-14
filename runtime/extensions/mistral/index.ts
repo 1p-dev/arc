@@ -1,4 +1,4 @@
-import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
+import { defineSingleProviderPluginEntry } from "player-one/plugin-sdk/provider-entry";
 import { mistralMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { mistralDefaultModelRef } from "./model-definitions.js";
 import { applyMistralConfig } from "./onboard.js";

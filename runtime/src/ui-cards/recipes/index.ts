@@ -35,7 +35,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
+import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
 
 /** Where the runtime ships its recipes, under `assets/`. */
@@ -95,7 +95,7 @@ export class RecipeLoadError extends Error {
 
 /** The bundled recipes directory for this installation. */
 export function resolveBundledRecipesDir(env: NodeJS.ProcessEnv = process.env): string {
-  return resolveEasyBundledContentDir(BUNDLED_RECIPES_DIRNAME, env);
+  return resolvePlayerOneBundledContentDir(BUNDLED_RECIPES_DIRNAME, env);
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>

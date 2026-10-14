@@ -1,9 +1,9 @@
 /**
- * Everything Easy-specific that crosses the wire, in one versioned envelope.
+ * Everything Player One-specific that crosses the wire, in one versioned envelope.
  *
- * WHY A VERSION AT ALL. Two Easy instances upgrade independently: the peer on
+ * WHY A VERSION AT ALL. Two Player One instances upgrade independently: the peer on
  * the other side of a grant is somebody else's machine and nobody rolls them
- * together. Every Easy-specific field therefore rides under one namespaced key
+ * together. Every Player One-specific field therefore rides under one namespaced key
  * carrying its own version, and a reader that does not know that version says so
  * instead of guessing. A field read out of an envelope a build does not
  * understand is a guess about somebody else's meaning, and the two places it
@@ -11,8 +11,8 @@
  *
  * ONE KEY, NOT A SCATTER. A2A's `Message.metadata` is a free bag and the
  * temptation is one top-level key per fact. That cannot be versioned as a whole,
- * so a half-understood envelope becomes possible. Everything Easy sends sits
- * under `easy.a2a`, and a reader either understands the whole of it or none.
+ * so a half-understood envelope becomes possible. Everything Player One sends sits
+ * under `player-one.a2a`, and a reader either understands the whole of it or none.
  *
  * WHAT IS NOT ON THE WIRE. The peer's identity. `docs/conversations.md` is
  * explicit that a sender is vouched for by the AUTHENTICATED peer and namespaced
@@ -24,40 +24,40 @@
  * TWO WAYS TO NOT UNDERSTAND. Attribution degrades: an unreadable envelope
  * becomes an honestly attributed remote message from the published agent, never
  * an invented human. Anything whose meaning changes behaviour refuses instead,
- * through `requireReadableEasyWireEnvelope`, because degrading a routing or
+ * through `requireReadablePlayerOneWireEnvelope`, because degrading a routing or
  * authority fact is the same as guessing it.
  */
 
 import { readA2aHopChain } from "../conversation/hop-guard.js";
 import { readA2aDisplayName } from "../peer-text.js";
 import { readA2aPictureVersion } from "../profile/picture-version.js";
-import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION } from "./metadata-key.js";
+import { A2A_PLAYER_ONE_METADATA_KEY, A2A_PLAYER_ONE_WIRE_VERSION } from "./metadata-key.js";
 import { readA2aWireReceipt, writeA2aWireReceipt, type A2aWireReceipt, type A2aWireReceiptRead } from "./receipt.js";
 
 /**
- * The single key Easy writes into an A2A metadata bag.
+ * The single key Player One writes into an A2A metadata bag.
  *
  * Its owner is `metadata-key.ts`, which exists so the open route can delete the
  * key from a stranger's body without importing this module -- the one it must
  * provably not reach. Re-exported here because every existing caller names it
  * through this module and a moved constant should not be a rename.
  */
-export { A2A_EASY_METADATA_KEY } from "./metadata-key.js";
+export { A2A_PLAYER_ONE_METADATA_KEY } from "./metadata-key.js";
 
 /** What this build emits. Owned by `metadata-key.ts`, beside the key. */
-export { A2A_EASY_WIRE_VERSION } from "./metadata-key.js";
+export { A2A_PLAYER_ONE_WIRE_VERSION } from "./metadata-key.js";
 
 /** The oldest envelope this build can read. Raised only with a migration. */
-export const A2A_EASY_WIRE_MIN_READABLE_VERSION = 1;
+export const A2A_PLAYER_ONE_WIRE_MIN_READABLE_VERSION = 1;
 
 /**
- * The agent-card extension that says "this endpoint speaks Easy's dialect".
+ * The agent-card extension that says "this endpoint speaks Player One's dialect".
  *
  * The version is in the URI, which is how A2A identifies an extension, so a peer
  * on a later dialect advertises a URI this build simply does not recognise and
  * the exchange falls back to plain A2A rather than to a half-shared vocabulary.
  */
-export const A2A_EASY_CARD_EXTENSION_URI = "https://1p.dev/a2a/ext/conversation/v1";
+export const A2A_PLAYER_ONE_CARD_EXTENSION_URI = "https://1p.dev/a2a/ext/conversation/v1";
 
 /**
  * The causal chain, so a remote loop is bounded like a local one.
@@ -189,7 +189,7 @@ export type A2aWireEnvelope = {
    * What the sender of this message is telling the other side about a file it
    * RECEIVED. Absent on every ordinary message, and present only when it read
    * cleanly -- a caller whose behaviour depends on it asks
-   * `readEasyWireReceipt` instead, which says why it did not.
+   * `readPlayerOneWireReceipt` instead, which says why it did not.
    */
   receipt?: A2aWireReceipt;
   /**
@@ -206,7 +206,7 @@ export type A2aWireEnvelopeRead =
   | {
       ok: false;
       /**
-       * `absent`     nothing Easy-specific was sent; an ordinary A2A client
+       * `absent`     nothing Player One-specific was sent; an ordinary A2A client
        * `malformed`  the key is there and cannot be read as an envelope
        * `unsupported_version` a version outside this build's readable range
        */
@@ -279,16 +279,16 @@ function readAuthor(value: unknown): A2aWireAuthor | null {
 }
 
 /**
- * Read Easy's envelope out of an A2A metadata bag.
+ * Read Player One's envelope out of an A2A metadata bag.
  *
  * Never throws and never partially succeeds: a caller gets a whole envelope or a
  * reason it did not.
  */
-export function readEasyWireEnvelope(metadata: unknown): A2aWireEnvelopeRead {
+export function readPlayerOneWireEnvelope(metadata: unknown): A2aWireEnvelopeRead {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return { ok: false, reason: "absent" };
   }
-  const raw = (metadata as Record<string, unknown>)[A2A_EASY_METADATA_KEY];
+  const raw = (metadata as Record<string, unknown>)[A2A_PLAYER_ONE_METADATA_KEY];
   if (raw === undefined || raw === null) {
     return { ok: false, reason: "absent" };
   }
@@ -300,7 +300,7 @@ export function readEasyWireEnvelope(metadata: unknown): A2aWireEnvelopeRead {
   if (version === null) {
     return { ok: false, reason: "malformed" };
   }
-  if (version < A2A_EASY_WIRE_MIN_READABLE_VERSION || version > A2A_EASY_WIRE_VERSION) {
+  if (version < A2A_PLAYER_ONE_WIRE_MIN_READABLE_VERSION || version > A2A_PLAYER_ONE_WIRE_VERSION) {
     return { ok: false, reason: "unsupported_version", observedVersion: version };
   }
   const author = readAuthor(row.author);
@@ -315,7 +315,7 @@ export function readEasyWireEnvelope(metadata: unknown): A2aWireEnvelopeRead {
   // envelope without one rather than an unreadable envelope, because who said a
   // thing and what they said about a file are different facts and a message
   // must not lose its author over the second. A caller whose behaviour depends
-  // on the receipt asks `readEasyWireReceipt`, which says why it did not read.
+  // on the receipt asks `readPlayerOneWireReceipt`, which says why it did not read.
   const receipt = readA2aWireReceipt(row.receipt);
   // The same for a join token: one that cannot be read is no join, and the
   // host then answers the message as the ordinary one it otherwise is.
@@ -334,10 +334,10 @@ export function readEasyWireEnvelope(metadata: unknown): A2aWireEnvelopeRead {
 }
 
 /** The bag this build writes. */
-export function writeEasyWireEnvelope(envelope: Omit<A2aWireEnvelope, "version">): Record<string, unknown> {
+export function writePlayerOneWireEnvelope(envelope: Omit<A2aWireEnvelope, "version">): Record<string, unknown> {
   return {
-    [A2A_EASY_METADATA_KEY]: {
-      v: A2A_EASY_WIRE_VERSION,
+    [A2A_PLAYER_ONE_METADATA_KEY]: {
+      v: A2A_PLAYER_ONE_WIRE_VERSION,
       author: envelope.author,
       ...(envelope.contextId ? { contextId: envelope.contextId } : {}),
       ...(envelope.chain ? { chain: envelope.chain } : {}),
@@ -361,8 +361,8 @@ export function writeEasyWireEnvelope(envelope: Omit<A2aWireEnvelope, "version">
  * receipt inside a version we do not understand is a fact stated under rules we
  * cannot see.
  */
-export function readEasyWireReceipt(metadata: unknown): A2aWireReceiptRead {
-  const read = readEasyWireEnvelope(metadata);
+export function readPlayerOneWireReceipt(metadata: unknown): A2aWireReceiptRead {
+  const read = readPlayerOneWireEnvelope(metadata);
   if (!read.ok) {
     return read.reason === "absent"
       ? { ok: false, reason: "absent" }
@@ -375,7 +375,7 @@ export function readEasyWireReceipt(metadata: unknown): A2aWireReceiptRead {
   if (!metadata || typeof metadata !== "object") {
     return { ok: false, reason: "absent" };
   }
-  const raw = (metadata as Record<string, unknown>)[A2A_EASY_METADATA_KEY] as Record<string, unknown>;
+  const raw = (metadata as Record<string, unknown>)[A2A_PLAYER_ONE_METADATA_KEY] as Record<string, unknown>;
   return readA2aWireReceipt(raw.receipt);
 }
 
@@ -415,7 +415,7 @@ export type A2aWireRefusalReason = (typeof A2A_WIRE_REFUSAL_REASONS)[number];
  * instance too old to read a newer peer says exactly that rather than acting on
  * half of it.
  */
-export function requireReadableEasyWireEnvelope(
+export function requireReadablePlayerOneWireEnvelope(
   read: A2aWireEnvelopeRead,
 ): { ok: true; envelope: A2aWireEnvelope } | { ok: false; reason: A2aWireRefusalReason; detail: string } {
   if (read.ok) {
@@ -425,10 +425,10 @@ export function requireReadableEasyWireEnvelope(
     return {
       ok: false,
       reason: "wire_version_unsupported",
-      detail: `this instance reads Easy A2A envelope versions ${A2A_EASY_WIRE_MIN_READABLE_VERSION} to ${A2A_EASY_WIRE_VERSION}; the peer sent ${read.observedVersion}`,
+      detail: `this instance reads Player One A2A envelope versions ${A2A_PLAYER_ONE_WIRE_MIN_READABLE_VERSION} to ${A2A_PLAYER_ONE_WIRE_VERSION}; the peer sent ${read.observedVersion}`,
     };
   }
   return read.reason === "absent"
-    ? { ok: false, reason: "wire_envelope_absent", detail: "the peer sent no Easy A2A envelope" }
-    : { ok: false, reason: "wire_envelope_malformed", detail: "the peer's Easy A2A envelope could not be read" };
+    ? { ok: false, reason: "wire_envelope_absent", detail: "the peer sent no Player One A2A envelope" }
+    : { ok: false, reason: "wire_envelope_malformed", detail: "the peer's Player One A2A envelope could not be read" };
 }

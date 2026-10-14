@@ -11,7 +11,7 @@ import {
 } from "./companion-keys.js";
 
 const tempDirs = createTrackedTempDirs();
-const createTempDir = () => tempDirs.make("easy-companion-keys-test-");
+const createTempDir = () => tempDirs.make("player-one-companion-keys-test-");
 
 function resolveStorePath(baseDir: string): string {
   return path.join(baseDir, "devices", "companion-keys.json");
@@ -31,7 +31,7 @@ describe("companion renewal keys", () => {
     const baseDir = await createTempDir();
     const key = await issueCompanionKey({
       userId: "seed-user",
-      deviceId: "rider-device-1",
+      deviceId: "sidekick-device-1",
       baseDir,
       now: () => 1_700_000_000_000,
     });
@@ -49,7 +49,7 @@ describe("companion renewal keys", () => {
     expect(Object.keys(store)).toHaveLength(1);
     expect(Object.values(store)[0]).toEqual({
       userId: "seed-user",
-      deviceId: "rider-device-1",
+      deviceId: "sidekick-device-1",
       createdAtMs: 1_700_000_000_000,
       lastUsedAtMs: 1_700_000_000_000,
     });
@@ -59,13 +59,13 @@ describe("companion renewal keys", () => {
     const baseDir = await createTempDir();
     const key = await issueCompanionKey({
       userId: "seed-user",
-      deviceId: "rider-device-1",
+      deviceId: "sidekick-device-1",
       baseDir,
       now: () => 1_700_000_000_000,
     });
 
     const found = await lookupCompanionKey(key, baseDir, () => 1_700_000_060_000);
-    expect(found).toEqual({ userId: "seed-user", deviceId: "rider-device-1" });
+    expect(found).toEqual({ userId: "seed-user", deviceId: "sidekick-device-1" });
     expect(Object.values(await readStore(baseDir))[0]).toMatchObject({
       createdAtMs: 1_700_000_000_000,
       lastUsedAtMs: 1_700_000_060_000,
@@ -78,14 +78,14 @@ describe("companion renewal keys", () => {
 
   it("keeps one live key per device, so a re-issue retires the previous one", async () => {
     const baseDir = await createTempDir();
-    const first = await issueCompanionKey({ userId: "seed-user", deviceId: "rider-device-1", baseDir });
-    const second = await issueCompanionKey({ userId: "seed-user", deviceId: "rider-device-1", baseDir });
+    const first = await issueCompanionKey({ userId: "seed-user", deviceId: "sidekick-device-1", baseDir });
+    const second = await issueCompanionKey({ userId: "seed-user", deviceId: "sidekick-device-1", baseDir });
 
     expect(second).not.toBe(first);
     expect(await lookupCompanionKey(first, baseDir)).toBeNull();
     expect(await lookupCompanionKey(second, baseDir)).toEqual({
       userId: "seed-user",
-      deviceId: "rider-device-1",
+      deviceId: "sidekick-device-1",
     });
     expect(Object.keys(await readStore(baseDir))).toHaveLength(1);
   });
@@ -104,8 +104,8 @@ describe("companion renewal keys", () => {
 
   it("revokes one key without touching the others", async () => {
     const baseDir = await createTempDir();
-    const mine = await issueCompanionKey({ userId: "seed-user", deviceId: "rider-device-1", baseDir });
-    const theirs = await issueCompanionKey({ userId: "seed-user", deviceId: "rider-device-2", baseDir });
+    const mine = await issueCompanionKey({ userId: "seed-user", deviceId: "sidekick-device-1", baseDir });
+    const theirs = await issueCompanionKey({ userId: "seed-user", deviceId: "sidekick-device-2", baseDir });
 
     expect(await revokeCompanionKey(mine, baseDir)).toBe(true);
     // A key nobody holds any more is not an error, it is simply gone.
@@ -117,22 +117,22 @@ describe("companion renewal keys", () => {
 
   it("revokes by device and says how many keys went", async () => {
     const baseDir = await createTempDir();
-    const removed = await issueCompanionKey({ userId: "seed-user", deviceId: "rider-device-1", baseDir });
-    const kept = await issueCompanionKey({ userId: "seed-user", deviceId: "rider-device-2", baseDir });
+    const removed = await issueCompanionKey({ userId: "seed-user", deviceId: "sidekick-device-1", baseDir });
+    const kept = await issueCompanionKey({ userId: "seed-user", deviceId: "sidekick-device-2", baseDir });
 
-    expect(await revokeCompanionKeysForDevice("rider-device-1", baseDir)).toBe(1);
-    expect(await revokeCompanionKeysForDevice("rider-device-1", baseDir)).toBe(0);
+    expect(await revokeCompanionKeysForDevice("sidekick-device-1", baseDir)).toBe(1);
+    expect(await revokeCompanionKeysForDevice("sidekick-device-1", baseDir)).toBe(0);
     expect(await revokeCompanionKeysForDevice("  ", baseDir)).toBe(0);
     expect(await lookupCompanionKey(removed, baseDir)).toBeNull();
     expect(await lookupCompanionKey(kept, baseDir)).toEqual({
       userId: "seed-user",
-      deviceId: "rider-device-2",
+      deviceId: "sidekick-device-2",
     });
   });
 
   it("survives a store it did not write", async () => {
     const baseDir = await createTempDir();
-    const key = await issueCompanionKey({ userId: "seed-user", deviceId: "rider-device-1", baseDir });
+    const key = await issueCompanionKey({ userId: "seed-user", deviceId: "sidekick-device-1", baseDir });
     const store = await readStore(baseDir);
     const digest = Object.keys(store)[0];
 
@@ -148,7 +148,7 @@ describe("companion renewal keys", () => {
 
     expect(await lookupCompanionKey(key, baseDir)).toEqual({
       userId: "seed-user",
-      deviceId: "rider-device-1",
+      deviceId: "sidekick-device-1",
     });
     // The malformed neighbors are dropped rather than carried forward.
     expect(Object.keys(await readStore(baseDir))).toEqual([digest]);

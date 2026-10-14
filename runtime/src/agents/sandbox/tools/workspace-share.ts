@@ -1,5 +1,5 @@
 import * as fs from "fs/promises";
-import { resolveEasyConfigPath } from "../../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../../canon/paths.js";
 /**
  * Plugin tools: sandbox_workspace_share + sandbox_workspace_unshare.
  *
@@ -31,7 +31,7 @@ type AgentEntry = {
 
 async function readAgentEntry(agentId: string): Promise<AgentEntry | null> {
   try {
-    const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
+    const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
     const config = composeAgentsIntoConfig(JSON.parse(raw));
     const list = config?.agents?.list;
     if (!Array.isArray(list)) {
@@ -107,7 +107,7 @@ export function createSandboxWorkspaceShareTool(
 
       const entry = await readAgentEntry(agentId);
       if (!entry) {
-        return err("agent_not_found", `agent '${agentId}' not found in openclaw.json`);
+        return err("agent_not_found", `agent '${agentId}' not found in 1p.json`);
       }
       // The block's value, not its presence. An agent that opted out with
       // `{mode: "off"}` is not sandboxed, so it is refused here exactly as an

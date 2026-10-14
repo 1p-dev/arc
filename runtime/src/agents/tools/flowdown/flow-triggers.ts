@@ -371,7 +371,7 @@ export function createFlowTriggersTestFireTool(_workspaceDir: string, context: W
 /**
  * `fireCompiledTrigger` is injected because its implementation is still in the
  * plugin (`flowTriggerRuntime.ts`, lane 17's) and this file is not: a runtime
- * module cannot import `easy/plugin-sdk/*` without pointing the arrow
+ * module cannot import `player-one/plugin-sdk/*` without pointing the arrow
  * backwards. It is a REQUIRED parameter of the binder rather than an optional
  * one, so a caller that forgets it fails at boot instead of shipping a fire
  * tool that silently refuses every fire.

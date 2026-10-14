@@ -167,11 +167,11 @@ describe("the CDP relay's gateway side", () => {
 
   it("carries the extension's refusal up with its own code", async () => {
     const node = fakeNodeInvoke({
-      attachError: { code: "RIDER_MODE_REFUSED", message: "choose Change things on this browser" },
+      attachError: { code: "SIDEKICK_MODE_REFUSED", message: "choose Change things on this browser" },
     });
     await expect(
       ensureCdpRelayEndpointForNode({ nodeId: "node-1", label: "Brave", invoke: node.invoke }),
-    ).rejects.toMatchObject({ code: "RIDER_MODE_REFUSED", message: "choose Change things on this browser" });
+    ).rejects.toMatchObject({ code: "SIDEKICK_MODE_REFUSED", message: "choose Change things on this browser" });
     expect(getCdpRelayEndpointForNode("node-1"), "a refused attach leaves nothing listening").toBeUndefined();
   });
 

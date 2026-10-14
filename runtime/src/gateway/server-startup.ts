@@ -5,7 +5,7 @@ import {
 } from "../acp/control-plane/identity-reconcile-policy.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { ACP_SESSION_IDENTITY_RENDERER_VERSION } from "../acp/runtime/session-identifiers.js";
-import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
   bareModelRefError,
@@ -13,7 +13,7 @@ import {
   resolveConfiguredModelRef,
   resolveHooksGmailModel,
 } from "../agents/model-selection.js";
-import { ensureEasyModelsJson } from "../agents/models-config.js";
+import { ensurePlayerOneModelsJson } from "../agents/models-config.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { startProviderDiscovery } from "../agents/providers/discovery-cache.js";
 import { initModelRouter, resolveRoute } from "../agents/routing/router.js";
@@ -26,7 +26,7 @@ import { startGmailWatcherWithLogs } from "../hooks/gmail-watcher-lifecycle.js";
 import { clearInternalHooks, createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
 import { loadInternalHooks } from "../hooks/loader.js";
 import { isTruthyEnvValue } from "../infra/env.js";
-import type { loadEasyPlugins } from "../plugins/loader.js";
+import type { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { type PluginServicesHandle, startPluginServices } from "../plugins/services.js";
 import { resolveLineageBackfillStorePaths, runLineageBackfill } from "../sessions/session-lineage-backfill.js";
 import { installGatewayVoiceRuntime } from "../voice/gateway-install.js";
@@ -51,9 +51,9 @@ async function prewarmConfiguredPrimaryModel(params: {
     return;
   }
   const { provider, model } = route.primary;
-  const agentDir = resolveEasyCodingAgentDir();
+  const agentDir = resolvePlayerOneCodingAgentDir();
   try {
-    await ensureEasyModelsJson(params.cfg, agentDir);
+    await ensurePlayerOneModelsJson(params.cfg, agentDir);
     const resolved = await resolveModelAsync(provider, model, agentDir, params.cfg, {
       retryTransientProviderRuntimeMiss: true,
     });
@@ -90,7 +90,7 @@ function reportAcpIdentityReconcile(params: {
 
 export async function startGatewaySidecars(params: {
   cfg: ReturnType<typeof loadConfig>;
-  pluginRegistry: ReturnType<typeof loadEasyPlugins>;
+  pluginRegistry: ReturnType<typeof loadPlayerOnePlugins>;
   defaultWorkspaceDir: string;
   deps: CliDeps;
   startChannels: () => Promise<void>;
@@ -147,7 +147,7 @@ export async function startGatewaySidecars(params: {
     params.log.warn(`voice runtime install failed (voice calls degraded): ${String(err)}`);
   }
 
-  // Start Easy browser control server (unless disabled via config).
+  // Start Player One browser control server (unless disabled via config).
   let browserControl: Awaited<ReturnType<typeof startBrowserControlServerIfEnabled>> = null;
   try {
     browserControl = await startBrowserControlServerIfEnabled();
@@ -204,9 +204,9 @@ export async function startGatewaySidecars(params: {
   }
 
   // Launch configured channels so runtime replies via the surface the message came from.
-  // Tests can opt out via EASY_SKIP_CHANNELS (or legacy EASY_SKIP_PROVIDERS).
+  // Tests can opt out via PLAYER_ONE_SKIP_CHANNELS (or legacy PLAYER_ONE_SKIP_PROVIDERS).
   const skipChannels =
-    isTruthyEnvValue(process.env.EASY_SKIP_CHANNELS) || isTruthyEnvValue(process.env.EASY_SKIP_PROVIDERS);
+    isTruthyEnvValue(process.env.PLAYER_ONE_SKIP_CHANNELS) || isTruthyEnvValue(process.env.PLAYER_ONE_SKIP_PROVIDERS);
   if (!skipChannels) {
     try {
       await prewarmConfiguredPrimaryModel({
@@ -218,7 +218,7 @@ export async function startGatewaySidecars(params: {
       params.logChannels.error(`channel startup failed: ${String(err)}`);
     }
   } else {
-    params.logChannels.info("skipping channel start (EASY_SKIP_CHANNELS=1 or EASY_SKIP_PROVIDERS=1)");
+    params.logChannels.info("skipping channel start (PLAYER_ONE_SKIP_CHANNELS=1 or PLAYER_ONE_SKIP_PROVIDERS=1)");
   }
 
   if (params.cfg.hooks?.internal?.enabled) {

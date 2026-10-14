@@ -2,7 +2,7 @@
 name: account-renewal
 parent: account-core
 description: "Renewal craft: forecast by category with last-7-day evidence, start 120+ days out, defend the uplift against the buyer's shelfware-and-escalator playbook, and read GRR/NRR against current benchmarks."
-metadata: {"easy": {"emoji": "🔁", "always": false}}
+metadata: {"player-one": {"emoji": "🔁", "always": false}}
 disable-model-invocation: true
 ---
 

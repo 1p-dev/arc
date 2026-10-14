@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clearVaultItemReferenceSourcesForTests,
-  findNativeEasyVaultReferencePaths,
+  findNativePlayerOneVaultReferencePaths,
   listRegisteredVaultItemReferences,
   registerVaultItemReferenceSource,
   VaultReferenceCheckError,
@@ -33,7 +33,7 @@ describe("vault item reference discovery", () => {
       unrelated: { id: "item-1" },
     };
 
-    expect(findNativeEasyVaultReferencePaths(input, "item-1")).toEqual([
+    expect(findNativePlayerOneVaultReferencePaths(input, "item-1")).toEqual([
       'profiles["groq:default"].keyRef',
       "talk.apiKey",
     ]);
@@ -44,7 +44,7 @@ describe("vault item reference discovery", () => {
     for (let depth = 0; depth < 40; depth += 1) {
       input = { nested: input };
     }
-    expect(() => findNativeEasyVaultReferencePaths(input, "item-1")).toThrow("Vault reference depth limit exceeded");
+    expect(() => findNativePlayerOneVaultReferencePaths(input, "item-1")).toThrow("Vault reference depth limit exceeded");
   });
 
   it("registers replaceable sources and reports source failures without leaking internals", async () => {

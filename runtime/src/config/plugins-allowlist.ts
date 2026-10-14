@@ -1,6 +1,6 @@
-import type { EasyConfig } from "./config.js";
+import type { PlayerOneConfig } from "./config.js";
 
-export function ensurePluginAllowlisted(cfg: EasyConfig, pluginId: string): EasyConfig {
+export function ensurePluginAllowlisted(cfg: PlayerOneConfig, pluginId: string): PlayerOneConfig {
   const allow = cfg.plugins?.allow;
   if (!Array.isArray(allow) || allow.includes(pluginId)) {
     return cfg;

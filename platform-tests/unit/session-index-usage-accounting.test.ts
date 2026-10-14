@@ -6,7 +6,7 @@ import {
   closeChatCatalogDbForTests,
   getChatCatalogDb,
   setChatCatalogDbPathForTests,
-} from "easy/plugin-sdk/chat-catalog";
+} from "player-one/plugin-sdk/chat-catalog";
 
 import {
   SESSION_USAGE_SCHEMA_VERSION,
@@ -20,7 +20,7 @@ let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "session-usage-"));
-  setChatCatalogDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+  setChatCatalogDbPathForTests(nodePath.join(tmpDir, "1p.db"));
 });
 
 afterEach(() => {
@@ -76,7 +76,7 @@ describe("version-gated session usage accounting", () => {
       sessionKey,
       sessionId: "future-version-session",
       agentId: "main",
-      easySessionVersion: 2,
+      playerOneSessionVersion: 2,
     });
     expect(sessionIndexGetUsage(sessionKey)?.usageSchemaVersion).toBe(0);
 
@@ -84,7 +84,7 @@ describe("version-gated session usage accounting", () => {
       sessionKey,
       sessionId: "versioned-new-session",
       agentId: "main",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(sessionIndexGetUsage(sessionKey)).toMatchObject({
       sessionId: "versioned-new-session",
@@ -100,7 +100,7 @@ describe("version-gated session usage accounting", () => {
       sessionKey: provisionalKey,
       sessionId: "same-session",
       agentId: "main",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(sessionIndexGetUsage(provisionalKey)?.usageSchemaVersion).toBe(
       SESSION_USAGE_SCHEMA_VERSION,
@@ -113,7 +113,7 @@ describe("version-gated session usage accounting", () => {
       sessionKey,
       sessionId: "session-1",
       agentId: "main",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
 
     expect(
@@ -190,7 +190,7 @@ describe("version-gated session usage accounting", () => {
       sessionKey,
       sessionId: "session-2",
       agentId: "main",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(sessionIndexGetUsage(sessionKey)).toMatchObject({
       sessionId: "session-2",
@@ -209,7 +209,7 @@ describe("version-gated session usage accounting", () => {
       sessionKey,
       sessionId: "session-1",
       agentId: "main",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     sessionIndexAddTokens({
       sessionKey,

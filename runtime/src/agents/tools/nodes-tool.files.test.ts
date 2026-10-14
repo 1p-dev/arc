@@ -38,7 +38,7 @@ const { FS_READ_INLINE_CHARS } = await import("./nodes-files.js");
 
 const FILES_COMMANDS = ["fs.list", "fs.stat", "fs.read", "fs.write"];
 
-function riderPc(caps: string[] = ["rider.mode:control", "rider.tool:files", "rider.files:rw:Documents"]) {
+function sidekickPc(caps: string[] = ["sidekick.mode:control", "sidekick.tool:files", "sidekick.files:rw:Documents"]) {
   return {
     nodeId: "pc-1",
     displayName: "host.example.com",
@@ -66,13 +66,13 @@ function invokedWith(command: string): Record<string, unknown> | undefined {
   return call?.[2] as Record<string, unknown> | undefined;
 }
 
-describe("createNodesTool Easy Rider file actions", () => {
+describe("createNodesTool Sidekick file actions", () => {
   beforeEach(() => {
     gatewayMocks.callGatewayTool.mockReset();
     gatewayMocks.readGatewayCallOptions.mockReset();
     gatewayMocks.readGatewayCallOptions.mockReturnValue({});
     nodeUtilsMocks.listNodes.mockReset();
-    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc()]);
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc()]);
     nodeUtilsMocks.resolveNode.mockReset();
     nodeUtilsMocks.resolveNode.mockResolvedValue({ nodeId: "pc-1", commands: FILES_COMMANDS });
   });
@@ -228,9 +228,9 @@ describe("createNodesTool Easy Rider file actions", () => {
 
   it("names the granted folders when a path falls outside them", async () => {
     nodeUtilsMocks.listNodes.mockResolvedValue([
-      riderPc(["rider.mode:control", "rider.tool:files", "rider.files:rw:Documents", "rider.files:r:Projects"]),
+      sidekickPc(["sidekick.mode:control", "sidekick.tool:files", "sidekick.files:rw:Documents", "sidekick.files:r:Projects"]),
     ]);
-    answerWith({ "fs.list": { ok: false, error: { code: "RIDER_FS_OUTSIDE_ROOTS" } } });
+    answerWith({ "fs.list": { ok: false, error: { code: "SIDEKICK_FS_OUTSIDE_ROOTS" } } });
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "fs_list", path: "/etc" })).rejects.toThrow(
@@ -239,12 +239,12 @@ describe("createNodesTool Easy Rider file actions", () => {
   });
 
   it("says everything rw, not none advertised, for a computer in Full access", async () => {
-    // Full access advertises `rider.files.all:rw` and no folder token at all,
+    // Full access advertises `sidekick.files.all:rw` and no folder token at all,
     // so reading only the grants left this refusal telling somebody to add a
     // folder on a connection page that shows no list to add it to
-    // (planning/easy-rider/FULL-ACCESS.md, settled 2026-09-17).
-    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc(["rider.mode:full-access", "rider.files.all:rw"])]);
-    answerWith({ "fs.list": { ok: false, error: { code: "RIDER_FS_OUTSIDE_ROOTS" } } });
+    // (planning/sidekick/FULL-ACCESS.md, settled 2026-09-17).
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc(["sidekick.mode:full-access", "sidekick.files.all:rw"])]);
+    answerWith({ "fs.list": { ok: false, error: { code: "SIDEKICK_FS_OUTSIDE_ROOTS" } } });
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "fs_list", path: "/etc" })).rejects.toThrow(
@@ -253,7 +253,7 @@ describe("createNodesTool Easy Rider file actions", () => {
   });
 
   it("asks for the grant to change rather than for a shell, on a read-only root", async () => {
-    answerWith({ "fs.write": { ok: false, error: { code: "RIDER_FS_READ_ONLY", details: { root: "Projects" } } } });
+    answerWith({ "fs.write": { ok: false, error: { code: "SIDEKICK_FS_READ_ONLY", details: { root: "Projects" } } } });
     const tool = createNodesTool();
 
     await expect(
@@ -262,23 +262,23 @@ describe("createNodesTool Easy Rider file actions", () => {
   });
 
   it("asks for Files to be ticked when the box, not the mode, is what refused", async () => {
-    answerWith({ "fs.read": { ok: false, error: { code: "RIDER_TOOL_NOT_GRANTED", details: { tool: "files" } } } });
+    answerWith({ "fs.read": { ok: false, error: { code: "SIDEKICK_TOOL_NOT_GRANTED", details: { tool: "files" } } } });
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/a.txt" })).rejects.toThrow(
-      "Easy Rider on this computer does not have Files ticked; ask the user to tick Files on the connection page, do not retry",
+      "Sidekick on this computer does not have Files ticked; ask the user to tick Files on the connection page, do not retry",
     );
   });
 
   it("asks only for Observe only when a read is refused by the mode", async () => {
     // Reading a granted folder is one of the options Observe only shows, so a
     // refused read never sends its owner to Change things.
-    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc(["rider.mode:off"])]);
-    answerWith({ "fs.read": { ok: false, error: { code: "RIDER_MODE_REFUSED" } } });
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc(["sidekick.mode:off"])]);
+    answerWith({ "fs.read": { ok: false, error: { code: "SIDEKICK_MODE_REFUSED" } } });
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/a.txt" })).rejects.toThrow(
-      "the user's Easy Rider is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
+      "the user's Sidekick is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
     );
   });
 
@@ -286,19 +286,19 @@ describe("createNodesTool Easy Rider file actions", () => {
     // Every grant is read-only while Observe only is chosen, whatever the
     // person set on the folder, so a write is the one Files verb that needs the
     // higher mode.
-    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc(["rider.mode:observe", "rider.tool:files"])]);
-    answerWith({ "fs.write": { ok: false, error: { code: "RIDER_MODE_REFUSED" } } });
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc(["sidekick.mode:observe", "sidekick.tool:files"])]);
+    answerWith({ "fs.write": { ok: false, error: { code: "SIDEKICK_MODE_REFUSED" } } });
     const tool = createNodesTool();
 
     await expect(
       tool.execute("call-1", { action: "fs_write", path: "<home>/Documents/a.txt", content: "hi" }),
     ).rejects.toThrow(
-      "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
+      "the user's Sidekick is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
   });
 
   it("reads a files refusal out of a thrown gateway error too", async () => {
-    gatewayMocks.callGatewayTool.mockRejectedValue(new Error("node.invoke failed: RIDER_FS_TOO_LARGE"));
+    gatewayMocks.callGatewayTool.mockRejectedValue(new Error("node.invoke failed: SIDEKICK_FS_TOO_LARGE"));
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/big.csv" })).rejects.toThrow(
@@ -315,7 +315,7 @@ describe("createNodesTool Easy Rider file actions", () => {
     expect(result?.content).toEqual([
       {
         type: "text",
-        text: "this computer does not offer reading and writing files; it may be an older Easy Rider or a headless node",
+        text: "this computer does not offer reading and writing files; it may be an older Sidekick or a headless node",
       },
     ]);
     expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
@@ -332,8 +332,8 @@ describe("createNodesTool Easy Rider file actions", () => {
 
   it("refuses to guess which computer to write to", async () => {
     nodeUtilsMocks.listNodes.mockResolvedValue([
-      riderPc(),
-      { ...riderPc(), nodeId: "mac-1", displayName: "Ada's Mac" },
+      sidekickPc(),
+      { ...sidekickPc(), nodeId: "mac-1", displayName: "Ada's Mac" },
     ]);
     const tool = createNodesTool();
 

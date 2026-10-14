@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { resolveAgentTools } from "../../runtime/src/agents/registry/provision.js";
 
-// Easy's construction pipeline INTERSECTS the top-level tools.allow
+// Player One's construction pipeline INTERSECTS the top-level tools.allow
 // (agentPolicy step) with the jail policy (sandbox step). If the jail floor
 // is not a subset of the top-level allow, jail-only builtins (sandbox_search,
 // sandbox_skills_load) are stripped at construction even though the invoke

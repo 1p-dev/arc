@@ -1,4 +1,4 @@
-import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
+import { defineSingleProviderPluginEntry } from "player-one/plugin-sdk/provider-entry";
 import { applyVeniceConfig, veniceDefaultModelRef } from "./onboard.js";
 import { buildVeniceProvider, VENICE_PROVIDER_ID } from "./provider-catalog.js";
 

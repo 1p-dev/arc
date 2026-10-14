@@ -6,9 +6,9 @@ import {
   resolveProfilesUnavailableReason,
   type AuthProfileFailureReason,
   type AuthProfileStore,
-} from "easy/plugin-sdk/agent-runtime";
-import type { DiscordAccountConfig, DiscordAutoPresenceConfig } from "easy/plugin-sdk/config-runtime";
-import { warn } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/agent-runtime";
+import type { DiscordAccountConfig, DiscordAutoPresenceConfig } from "player-one/plugin-sdk/config-runtime";
+import { warn } from "player-one/plugin-sdk/runtime-env";
 import { resolveDiscordPresenceUpdate } from "./presence.js";
 
 const DEFAULT_CUSTOM_ACTIVITY_TYPE = 4;

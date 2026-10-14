@@ -33,7 +33,7 @@ describe("resolveRequestedLoginProviderOrThrow", () => {
     const loadedProviders = [makeProvider({ id: "google-gemini-cli" }), makeProvider({ id: "minimax-portal" })];
 
     expect(() => resolveRequestedLoginProviderOrThrow(loadedProviders, "google-antigravity")).toThrowError(
-      'Unknown provider "google-antigravity". Loaded providers: google-gemini-cli, minimax-portal. Verify plugins via `easy plugins list --json`.',
+      'Unknown provider "google-antigravity". Loaded providers: google-gemini-cli, minimax-portal. Verify plugins via `1p plugins list --json`.',
     );
   });
 });

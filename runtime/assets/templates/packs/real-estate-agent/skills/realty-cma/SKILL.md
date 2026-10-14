@@ -2,7 +2,7 @@
 name: realty-cma
 parent: realty-core
 description: "Comp selection that brackets the subject, market-derived adjustments, and a range reconciled from the least-adjusted comps — the agent sets the price."
-metadata: {"easy": {"emoji": "📊", "always": false}}
+metadata: {"player-one": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

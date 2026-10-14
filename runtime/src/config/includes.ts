@@ -197,7 +197,7 @@ class IncludeProcessor {
     //
     // Spelling-aware, because `rootDir` is derived from the resolver's answer
     // for the config path while an absolute `$include` is PERSISTED and may
-    // still say `~/.openclaw`. A raw test refuses the include, the whole
+    // still say `~/.1p`. A raw test refuses the include, the whole
     // config fails to load, and the operator gets "Include path escapes config
     // directory" for a file sitting in that very directory (deploy 93's
     // class). The realpath re-check below is unaffected and still runs; it was

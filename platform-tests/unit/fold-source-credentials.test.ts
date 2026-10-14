@@ -46,11 +46,11 @@ describe("Fold source credentials", () => {
     // happened to have made that assertion depend on the developer's machine.
     // Restored in afterEach -- an env var set and left behind is the same
     // cross-test leak this pin exists to remove.
-    previousVaultProfile = process.env.EASY_VAULT_INSTALLATION_PROFILE;
-    process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
-    stateDir = await mkdtemp(path.join(os.tmpdir(), "easy-fold-source-credentials-"));
-    previousStateDir = process.env.EASY_STATE_DIR;
-    process.env.EASY_STATE_DIR = stateDir;
+    previousVaultProfile = process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE;
+    process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
+    stateDir = await mkdtemp(path.join(os.tmpdir(), "player-one-fold-source-credentials-"));
+    previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
     resetFoldSourceCredentialStoreForTests();
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(stateDir, "vault.db"),
@@ -63,12 +63,12 @@ describe("Fold source credentials", () => {
   });
 
   afterEach(async () => {
-    if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-    else process.env.EASY_STATE_DIR = previousStateDir;
+    if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+    else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
     if (previousVaultProfile === undefined) {
-      delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
+      delete process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE;
     } else {
-      process.env.EASY_VAULT_INSTALLATION_PROFILE = previousVaultProfile;
+      process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = previousVaultProfile;
     }
     resetFoldSourceCredentialStoreForTests();
     closeVaultRuntimeForTests();
@@ -210,7 +210,7 @@ describe("Fold source credentials", () => {
     // means an imported plaintext credential stays on disk there by design.
     // Asserted explicitly rather than inferred from whatever the host resolves
     // to, which is why this case started failing without any behaviour change.
-    if (process.env.EASY_VAULT_INSTALLATION_PROFILE === "legacy-compatible") {
+    if (process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE === "legacy-compatible") {
       // The legacy reader still has to be able to open it, so the plaintext
       // file stays. Worth knowing: the fleet runs legacy-compatible, so this is
       // the branch nearly every instance is on.

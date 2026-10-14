@@ -6,7 +6,7 @@ import { readServiceStatusSummary } from "./status.service-summary.js";
 type DaemonStatusSummary = {
   label: string;
   installed: boolean | null;
-  managedByOpenClaw: boolean;
+  managedByPlayerOne: boolean;
   externallyManaged: boolean;
   loadedText: string;
   runtimeShort: string | null;
@@ -19,7 +19,7 @@ async function buildDaemonStatusSummary(serviceLabel: "gateway" | "node"): Promi
   return {
     label: summary.label,
     installed: summary.installed,
-    managedByOpenClaw: summary.managedByOpenClaw,
+    managedByPlayerOne: summary.managedByPlayerOne,
     externallyManaged: summary.externallyManaged,
     loadedText: summary.loadedText,
     runtimeShort: formatDaemonRuntimeShort(summary.runtime),

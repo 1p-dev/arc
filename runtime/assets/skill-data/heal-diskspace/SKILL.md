@@ -4,7 +4,7 @@ parent: heal
 description: "Operator-led recovery when disk space is critically low or the hard low-disk safeguard has stopped agent work. Stops ordinary work, asks whether recovery belongs in this chat or a dedicated chat, waits for explicit authorisation, then uses fresh resource readings and narrowly safe cleanup actions until the shared safeguard clears. Never deletes user data without item-specific approval."
 tier: core
 tags: [heal, disk, storage, safeguard, recovery, operator-gated]
-metadata: { "easy": { "emoji": "💾" } }
+metadata: { "player-one": { "emoji": "💾" } }
 ---
 
 # Heal Disk Space

@@ -14,7 +14,7 @@
 // accumulate.
 
 import * as fs from "node:fs";
-import { easyStatePath as statePath } from "../../canon/paths.js";
+import { playerOneStatePath as statePath } from "../../canon/paths.js";
 
 const SubagentRunsInput = {
   type: "object",

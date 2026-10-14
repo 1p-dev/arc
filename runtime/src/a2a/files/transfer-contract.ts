@@ -64,7 +64,7 @@ export const A2A_TRANSFER_REFUSALS = {
    * either, so this is a TRANSPORT failure and retryable -- the peer is coming
    * back up, and ending the reference over a redeploy would need a new share for
    * a file that never changed. Distinct from `unsupported_content_version`,
-   * which is an Easy route on a contract this build does not know and IS
+   * which is a Player One route on a contract this build does not know and IS
    * terminal.
    */
   notTheContentRoute: "not_the_content_route",

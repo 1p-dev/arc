@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 
-export function resolveConfiguredAcpBackendId(cfg: EasyConfig): string {
+export function resolveConfiguredAcpBackendId(cfg: PlayerOneConfig): string {
   return cfg.acp?.backend?.trim() || "acpx";
 }
 
-export function resolveAcpInstallCommandHint(cfg: EasyConfig): string {
+export function resolveAcpInstallCommandHint(cfg: PlayerOneConfig): string {
   const configured = cfg.acp?.runtime?.installCommand?.trim();
   if (configured) {
     return configured;
@@ -15,9 +15,9 @@ export function resolveAcpInstallCommandHint(cfg: EasyConfig): string {
   if (backendId === "acpx") {
     const localPath = path.resolve(process.cwd(), "extensions/acpx");
     if (existsSync(localPath)) {
-      return `openclaw plugins install ${localPath}`;
+      return `1p plugins install ${localPath}`;
     }
-    return "openclaw plugins install acpx";
+    return "1p plugins install acpx";
   }
   return `Install and enable the plugin that provides ACP backend "${backendId}".`;
 }

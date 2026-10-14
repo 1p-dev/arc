@@ -17,14 +17,14 @@ import {
   shouldEnforceGatewayAuthForPluginPath,
 } from "./plugins-http.js";
 
-const loadEasyPlugins = vi.hoisted(() => vi.fn());
+const loadPlayerOnePlugins = vi.hoisted(() => vi.fn());
 type HandleGatewayRequestOptions = GatewayRequestOptions & {
   extraHandlers?: Record<string, unknown>;
 };
 const handleGatewayRequest = vi.hoisted(() => vi.fn(async (_opts: HandleGatewayRequestOptions) => {}));
 
 vi.mock("../../plugins/loader.js", () => ({
-  loadEasyPlugins,
+  loadPlayerOnePlugins,
 }));
 
 vi.mock("../server-methods.js", () => ({
@@ -69,7 +69,7 @@ function createSubagentRuntimeRegistry() {
 async function createSubagentRuntime(): Promise<PluginRuntime["subagent"]> {
   const serverPlugins = await import("../server-plugins.js");
   const runtimeModule = await import("../../plugins/runtime/index.js");
-  loadEasyPlugins.mockReturnValue(createSubagentRuntimeRegistry());
+  loadPlayerOnePlugins.mockReturnValue(createSubagentRuntimeRegistry());
   serverPlugins.loadGatewayPlugins({
     cfg: {},
     workspaceDir: "/tmp",
@@ -83,7 +83,7 @@ async function createSubagentRuntime(): Promise<PluginRuntime["subagent"]> {
     baseMethods: [],
   });
   serverPlugins.setFallbackGatewayContext({} as GatewayRequestContext);
-  const call = loadEasyPlugins.mock.calls.at(-1)?.[0] as
+  const call = loadPlayerOnePlugins.mock.calls.at(-1)?.[0] as
     | { runtimeOptions?: { allowGatewaySubagentBinding?: boolean } }
     | undefined;
   if (call?.runtimeOptions?.allowGatewaySubagentBinding !== true) {
@@ -138,7 +138,7 @@ describe("createGatewayPluginRequestHandler", () => {
   });
 
   it("caps unauthenticated plugin routes to non-admin subagent scopes", async () => {
-    loadEasyPlugins.mockReset();
+    loadPlayerOnePlugins.mockReset();
     handleGatewayRequest.mockReset();
     handleGatewayRequest.mockImplementation(async (opts: HandleGatewayRequestOptions) => {
       const scopes = opts.client?.connect.scopes ?? [];

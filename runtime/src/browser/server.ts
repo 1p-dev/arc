@@ -1,6 +1,6 @@
 import type { Server } from "node:http";
 import express from "express";
-import { type EasyConfig, loadConfig } from "../config/config.js";
+import { type PlayerOneConfig, loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveBrowserConfig } from "./config.js";
 import { ensureBrowserControlAuth, resolveBrowserControlAuth } from "./control-auth.js";
@@ -64,7 +64,7 @@ export async function startBrowserControlServerFromConfig(): Promise<BrowserServ
     const s = app.listen(port, "127.0.0.1", () => resolve(s));
     s.once("error", reject);
   }).catch((err) => {
-    logServer.error(`Easy browser server failed to bind 127.0.0.1:${port}: ${String(err)}`);
+    logServer.error(`Player One browser server failed to bind 127.0.0.1:${port}: ${String(err)}`);
     return null;
   });
 
@@ -93,7 +93,7 @@ export async function startBrowserControlServerFromConfig(): Promise<BrowserServ
  * its next call. Returns false when only a restart will do: browser control is
  * not running here, has been disabled, or its port moved.
  */
-export async function reloadBrowserControlServerFromConfig(cfg?: EasyConfig): Promise<boolean> {
+export async function reloadBrowserControlServerFromConfig(cfg?: PlayerOneConfig): Promise<boolean> {
   const current = state;
   if (!current) {
     return false;

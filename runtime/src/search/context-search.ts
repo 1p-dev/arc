@@ -9,7 +9,7 @@
  * may be narrowed by explicit selection.
  */
 
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionProjectId } from "../projects/store.js";
 import { runContextSearchFanOut, type ContextSearchCallerPolicy } from "./context-search-fanout.js";
 import { formatError, formatResults } from "./context-search-format.js";
@@ -118,7 +118,7 @@ export type { ContextSearchParams } from "./context-search-shared.js";
 
 /** What the ranker needs from the calling turn, beyond the agent itself. */
 export type ContextSearchToolOptions = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentDir?: string;
   /** The provider and model serving the calling agent's turn: the ranker's
    *  last resort is the model the turn runs on. */
@@ -173,7 +173,7 @@ export function createContextSearchTool(
           type: "array",
           items: { type: "string" },
           description:
-            'Fold source IDs to search, e.g. ["fold:agency-agent"]. Narrows within your access, never widens it. Max 8.',
+            'Fold source IDs to search, e.g. ["fold:player-one"]. Narrows within your access, never widens it. Max 8.',
         },
         providers: {
           type: "object",

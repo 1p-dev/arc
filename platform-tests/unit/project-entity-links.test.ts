@@ -13,13 +13,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   DEFAULT_PROJECT_ID,
   clearProjectEntityPresenceChecks,
-} from "easy/plugin-sdk/projects";
-import { bulkMembership, createProject, linkEntity } from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
+import { bulkMembership, createProject, linkEntity } from "player-one/plugin-sdk/projects";
 import { ensureProjectEntityLinked, reconcileProjectEntityLinks, registerOrchestrationEntityPresenceChecks } from "../../runtime/src/projects/entity-links.js";
 import { reconcileAgentProjectLinks } from "../../runtime/src/projects/entity-links.js";
 
@@ -46,16 +46,16 @@ function insertWorkspace(id: string, agentId: string | null = null): void {
 }
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-entity-links-"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-entity-links-"));
   setDbPathForTests(join(directory, "orchestration.db"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   clearProjectEntityPresenceChecks();
   try {
     rmSync(directory, { recursive: true, force: true });

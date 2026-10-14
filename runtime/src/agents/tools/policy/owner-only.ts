@@ -21,7 +21,7 @@
  * persisting a name that returns "Tool not found" forever -- the 2026-06-30
  * oc_cron loop), the not-found classifier (`owner_only`, terminal) and the
  * alias-target check (never an alias target), all through
- * `easy/plugin-sdk/tool-policy` where they are plugin code.
+ * `player-one/plugin-sdk/tool-policy` where they are plugin code.
  *
  * The learned set lives on `resolveGlobalSingleton`: the plugin loader
  * evaluates every module behind a seam a second time, and a module-scoped Set
@@ -52,7 +52,7 @@ export const OWNER_ONLY_TOOL_NAME_FALLBACKS: ReadonlySet<string> = new Set<strin
 ]);
 
 const learnedOwnerOnlyToolNames = resolveGlobalSingleton(
-  Symbol.for("easy.tool-policy.owner-only-names"),
+  Symbol.for("player-one.tool-policy.owner-only-names"),
   () => new Set<string>(),
 );
 

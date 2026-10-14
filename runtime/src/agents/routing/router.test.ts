@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { curatedBareModelCandidates, curatedModelsForRole } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { ModelRoutingSchema } from "../../config/zod-schema.model-routing.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { resolveSessionModelChoice } from "../session-model-authority.js";
@@ -486,7 +486,7 @@ describe("routing store", () => {
           openai: { models: [{ id: "gpt-test-5" }, { id: "gpt-test-4" }] },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     writeRoutingTable({ providerOrder: ["openai", "anthropic"] });
     const route = resolveRoute({ cfg, context: {} });
@@ -513,7 +513,7 @@ describe("routing store", () => {
           openai: { models: [{ id: "gpt-test-5" }] },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     writeRoutingTable({ providerOrder: ["anthropic", "openai"] });
     setModelIgnored("anthropic/claude-test-opus-b", true);
 
@@ -537,7 +537,7 @@ describe("routing store", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     writeRoutingTable({ providerOrder: ["anthropic"] });
     const route = resolveRoute({ cfg, context: {} });
@@ -567,7 +567,7 @@ describe("routing store", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     writeRoutingTable({ providerOrder: ["xai", "anthropic"] });
     const route = resolveRoute({ cfg, context: {} });
@@ -587,7 +587,7 @@ describe("routing store", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     writeRoutingTable({ providerOrder: ["cloud-ollama"] });
     const route = resolveRoute({ cfg, context: {} });
     expect(`${route.primary?.provider}/${route.primary?.model}`).toBe("cloud-ollama/glm-5.1");
@@ -601,7 +601,7 @@ describe("routing store", () => {
           anthropic: { models: [{ id: "claude-test-opus-b" }] },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     connectProvider("openai");
     // Anthropic has a keyless catalogue-injection row but no connection.
     // OpenAI's connection lives only in providers.db after the config scrub.
@@ -660,7 +660,7 @@ describe("routing store", () => {
           "openai-codex:operator": { provider: "openai-codex", mode: "oauth" },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     _routerInternals.primedCatalogForTests = {
       known: new Set(["anthropic/claude-test-opus-b", "openai-codex/gpt-5.6-luna"]),
       capabilities: new Map(),
@@ -835,7 +835,7 @@ describe("routing store", () => {
     connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     writeRoutingTable({ default: { models: [GPT, HAIKU] } });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
     flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
@@ -962,7 +962,7 @@ describe("quarantine last-resort demotion", () => {
     connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     writeRoutingTable({ default: { models: [SONNET, GPT] } });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
 
@@ -984,7 +984,7 @@ describe("quarantine last-resort demotion", () => {
     connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     writeRoutingTable({ default: { models: [SONNET, HAIKU] } });
     flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
 
@@ -1002,7 +1002,7 @@ describe("quarantine last-resort demotion", () => {
     connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     writeRoutingTable({ default: { models: [SONNET, HAIKU, GPT] } });
     flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
@@ -1219,13 +1219,13 @@ describe("legacy migration", () => {
         { id: "fallback-only", model: { fallbacks: [HAIKU] } },
       ],
     },
-  } as unknown as EasyConfig;
+  } as unknown as PlayerOneConfig;
 
   it("detects an explicit empty per-agent fallback override on its own", () => {
     expect(
       hasLegacyModelConfig({
         agents: { list: [{ id: "strict", model: { fallbacks: [] } }] },
-      } as unknown as EasyConfig),
+      } as unknown as PlayerOneConfig),
     ).toBe(true);
   });
 
@@ -1286,7 +1286,7 @@ describe("legacy migration", () => {
         defaults: { model: { primary: unique.id } },
         list: [{ id: "bare-agent", model: unique.id }],
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     freshStore();
     expect(migrateLegacyRoutingIntoStore(bareCfg)).toBe(true);
     for (const agentId of ["main", "bare-agent"]) {
@@ -1310,7 +1310,7 @@ describe("legacy migration", () => {
           { id: "fallback-only", model: { fallbacks: [SONNET] } },
         ],
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     freshStore();
     expect(migrateLegacyRoutingIntoStore(fallbackOnlyCfg)).toBe(true);
@@ -1344,7 +1344,7 @@ describe("legacy migration", () => {
     const emptyFallbackCfg = {
       ...fallbackOnlyCfg,
       agents: { defaults: { model: { fallbacks: [] } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(migrateLegacyRoutingIntoStore(emptyFallbackCfg)).toBe(true);
     const strictDefault = resolveRoute({ cfg: emptyFallbackCfg, context: {} });
     expect(`${strictDefault.primary?.provider}/${strictDefault.primary?.model}`).toBe(CODEX_GPT);
@@ -1373,7 +1373,7 @@ describe("legacy migration", () => {
   });
 
   it("builds a table only from what the legacy config carries", () => {
-    const table = buildMigratedRoutingTable({} as EasyConfig);
+    const table = buildMigratedRoutingTable({} as PlayerOneConfig);
     expect(table.default).toBeUndefined();
     expect(table.rules).toBeUndefined();
     expect(table.migratedFrom).toBe("agents.defaults.model");
@@ -1630,7 +1630,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
     // So is a configured subagents.model.
     expect(
       resolveSessionModelChoice({
-        cfg: { agents: { defaults: { subagents: { model: SONNET } } } } as EasyConfig,
+        cfg: { agents: { defaults: { subagents: { model: SONNET } } } } as PlayerOneConfig,
         agentId: "main",
       }),
     ).toMatchObject({ model: SONNET, source: "role-default" });
@@ -1668,7 +1668,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     const connectedId = codingProviders[1];
     const cfg = {
       auth: { profiles: { [`${connectedId}:default`]: { provider: connectedId } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: { scope: "coding" } });
     expect(route.source).toBe("capability");
@@ -1711,7 +1711,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     writeRoutingTable({
       rules: [{ id: "r1", when: [{ provider: "agent", value: "linus" }], use: { models: [GPT] } }],
     });
@@ -1763,7 +1763,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     // front of real credentials in the first place.
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     writeRoutingTable({
       rules: [
         {
@@ -1786,7 +1786,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
       models: {
         providers: { anthropic: { apiKey: "sk-test", models: [{ id: "claude-test-sonnet" }] } },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     writeRoutingTable({
       rules: [
         {
@@ -1806,7 +1806,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     freshStore();
     // Connected, but the coding role does not cover it at all, so every
     // capability candidate is unreachable and the tier must yield.
-    const outsider = "easy-dev-fake";
+    const outsider = "player-one-dev-fake";
     expect(CODERS.some((ref) => ref.startsWith(`${outsider}/`))).toBe(false);
     connectProvider(outsider);
     writeRoutingTable({ default: { models: [`${outsider}/tool-model`] } });
@@ -1841,7 +1841,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     // question about routing config. Narrowing it to connected providers was
     // part of the package the operator rejected on 2026-07-22: resolution
     // filters, the picker annotation does not.
-    expect(collectRoutedModelKeys({} as EasyConfig).has(GPT)).toBe(true);
+    expect(collectRoutedModelKeys({} as PlayerOneConfig).has(GPT)).toBe(true);
   });
 
   it("an explicit session pin is NOT filtered -- it fails loudly instead", async () => {
@@ -1876,7 +1876,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     // Both configured entries name providers with no credentials, so the
     // default tier collapses entirely; the connection-aware implicit default
     // below it must answer, and the collapse must stay visible.

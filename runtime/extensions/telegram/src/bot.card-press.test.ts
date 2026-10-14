@@ -42,7 +42,7 @@ const UI_ID = "ui_cccccccccccccccccccc";
 /** A confirm as `ui_show` stores it: the canon has compiled each Button's label into a Text child. */
 const confirmCard = (): CardRecord => ({
   version: "v0.9.1",
-  catalogue: "easy-chat@1",
+  catalogue: "player-one-chat@1",
   uiId: UI_ID,
   sessionKey: SESSION,
   projectId: null,
@@ -111,7 +111,7 @@ beforeEach(async () => {
       maxLabelChars: 80,
       maxFieldLabelChars: 80,
     },
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
   });
   edits = [];
   const real = createCardChannelGatewayHost({
@@ -182,7 +182,7 @@ async function press(data: string, fromId = OPERATOR, callbackId = `cbq-card-${(
       from: { id: fromId, first_name: "Ada", username: "ada" },
       message: { chat: { id: CHAT, type: "private" }, date: 1736380800, message_id: 12, text: "Send the report?" },
     },
-    me: { username: "openclaw_bot" },
+    me: { username: "player_one_bot" },
     getFile: async () => ({ download: async () => new Uint8Array() }),
   });
 }

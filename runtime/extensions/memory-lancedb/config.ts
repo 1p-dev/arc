@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { curatedDefaultFor, curatedKindDispatchId, curatedKindModel } from "easy/plugin-sdk/curated-models";
+import { curatedDefaultFor, curatedKindDispatchId, curatedKindModel } from "player-one/plugin-sdk/curated-models";
 
 export type MemoryConfig = {
   embedding: {
@@ -25,7 +25,7 @@ const LEGACY_STATE_DIRS: string[] = [];
 
 function resolveDefaultDbPath(): string {
   const home = homedir();
-  const preferred = join(home, ".openclaw", "memory", "lancedb");
+  const preferred = join(home, ".1p", "memory", "lancedb");
   try {
     if (fs.existsSync(preferred)) {
       return preferred;
@@ -155,7 +155,7 @@ export const memoryConfigSchema = {
     },
     dbPath: {
       label: "Database Path",
-      placeholder: "~/.openclaw/memory/lancedb",
+      placeholder: "~/.1p/memory/lancedb",
       advanced: true,
     },
     autoCapture: {

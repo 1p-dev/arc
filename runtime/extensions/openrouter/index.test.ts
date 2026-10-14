@@ -6,7 +6,7 @@ import plugin from "./index.js";
 import { buildOpenrouterProvider } from "./provider-catalog.js";
 
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY ?? "";
-const liveEnabled = OPENROUTER_API_KEY.trim().length > 0 && process.env.OPENCLAW_LIVE_TEST === "1";
+const liveEnabled = OPENROUTER_API_KEY.trim().length > 0 && process.env.PLAYER_ONE_LIVE_TEST === "1";
 const describeLive = liveEnabled ? describe : describe.skip;
 
 function registerOpenRouterPlugin() {

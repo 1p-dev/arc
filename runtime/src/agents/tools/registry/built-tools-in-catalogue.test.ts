@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import "../../test-helpers/fast-core-tools.js";
-import { createEasyTools } from "../../easy-tools.js";
+import { createPlayerOneTools } from "../../player-one-tools.js";
 import { SESSIONS_HISTORY_TOOL_NAME } from "../sessions-history-tool.js";
 import { getTool, listTools } from "./catalog.js";
 import { resolveOcToolAlias } from "./tool-name-alias.js";
@@ -11,7 +11,7 @@ import { resolveOcToolAlias } from "./tool-name-alias.js";
 /**
  * One agent-facing name per tool (#869).
  *
- * A tool reaches an agent under the name `createEasyTools` registers (most
+ * A tool reaches an agent under the name `createPlayerOneTools` registers (most
  * built-ins get the `oc_` prefix there), while `tools_search` and `tools_load`
  * answer from the catalogue, and skills tell the agent what to call. On mai
  * the guidance named `sessions_history`, the catalogue `oc_sessions_history`,
@@ -22,7 +22,7 @@ import { resolveOcToolAlias } from "./tool-name-alias.js";
 const ASSETS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../assets");
 
 function builtNames(): string[] {
-  return createEasyTools({
+  return createPlayerOneTools({
     agentSessionKey: "agent:main:main",
     config: { agents: { list: [{ id: "main", default: true }] } },
   }).map((tool) => tool.name);
@@ -101,7 +101,7 @@ describe("tool names agree across the build, the catalogue and the guidance (#86
     const singlePattern = new RegExp("`(" + single.join("|") + ")` tool", "g");
     const offending: string[] = [];
     for (const file of markdownFiles(ASSETS)) {
-      // Easy's MCP server documents its own tools, `agents_list` among them:
+      // Player One's MCP server documents its own tools, `agents_list` among them:
       // a different surface with its own names.
       if (file.includes(`${path.sep}mcp-harness${path.sep}`)) {
         continue;

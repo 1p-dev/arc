@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { buildChannelSummary } from "../../infra/channel-summary.js";
 import { drainSystemEventEntries, type SystemEventRunAuthority } from "../../infra/system-events.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
@@ -28,7 +28,7 @@ function isShownByItsOwnMarker(contextKey: string | null | undefined): boolean {
  * nothing to tell.
  */
 export async function drainSystemEventsEntry(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   isMainSession: boolean;
   isNewSession: boolean;
@@ -104,7 +104,7 @@ export async function drainSystemEventsEntry(params: {
 
 /** Drain queued system events, format as `System:` lines, return the block (or undefined). */
 export async function drainFormattedSystemEvents(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   isMainSession: boolean;
   isNewSession: boolean;

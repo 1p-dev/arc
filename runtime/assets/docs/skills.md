@@ -20,7 +20,7 @@ description: "Create production-grade frontend interfaces"
 tier: deferred
 tags: [design, ui, css, react, frontend]
 metadata:
-  {"easy": {"emoji": "🎨"}}
+  {"player-one": {"emoji": "🎨"}}
 ---
 ```
 
@@ -33,9 +33,9 @@ Player One loads skills from six directories, highest precedence first:
 1. **Workspace** -- `<agent-workspace>/skills/` (per-agent, operator-managed)
 2. **Project agents** -- project-level agent skill directories
 3. **Personal agents** -- `~/.agents/skills/`
-4. **Managed** -- `~/.openclaw/skills/managed/` (installed via package managers)
+4. **Managed** -- `~/.1p/skills/managed/` (installed via package managers)
 5. **Bundled** -- shipped with Player One itself
-6. **Extra/plugin** -- `~/.openclaw/skills/` (synced by this plugin)
+6. **Extra/plugin** -- `~/.1p/skills/` (synced by this plugin)
 
 A skill in a higher-precedence directory overrides one with the same name below it. Our plugin syncs skills to source 6 (extra/plugin).
 
@@ -104,12 +104,12 @@ Child skills are excluded from the search index. Only parent skills appear in se
 
 ```
 plugin/
-  skills/              # Skill directories synced to ~/.openclaw/skills/
+  skills/              # Skill directories synced to ~/.1p/skills/
     skill-catalogue/   # Core skill pointing agents to skills_search
     frontend-design/   # Example deferred skill
     skill-marketplace/  # External skill registry management
     ...
-  skill-data/          # Child skills (not scanned by Easy)
+  skill-data/          # Child skills (not scanned by Player One)
     ...
   src/
     skills-sync.ts     # Discovery, sync, search index

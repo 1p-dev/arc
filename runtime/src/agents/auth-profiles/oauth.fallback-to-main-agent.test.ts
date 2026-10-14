@@ -8,7 +8,7 @@ import { ensureAuthProfileStore } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
 describe("resolveApiKeyForProfile fallback to main agent", () => {
-  const envSnapshot = captureEnv(["EASY_STATE_DIR", "EASY_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
+  const envSnapshot = captureEnv(["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
   let tmpDir: string;
   let mainAgentDir: string;
   let secondaryAgentDir: string;
@@ -20,9 +20,9 @@ describe("resolveApiKeyForProfile fallback to main agent", () => {
     await fs.mkdir(mainAgentDir, { recursive: true });
     await fs.mkdir(secondaryAgentDir, { recursive: true });
 
-    // Set environment variables so resolveEasyCodingAgentDir() returns mainAgentDir
-    process.env.EASY_STATE_DIR = tmpDir;
-    process.env.EASY_AGENT_DIR = mainAgentDir;
+    // Set environment variables so resolvePlayerOneCodingAgentDir() returns mainAgentDir
+    process.env.PLAYER_ONE_STATE_DIR = tmpDir;
+    process.env.PLAYER_ONE_AGENT_DIR = mainAgentDir;
     process.env.PI_CODING_AGENT_DIR = mainAgentDir;
   });
 

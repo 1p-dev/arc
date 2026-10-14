@@ -1,15 +1,15 @@
 /**
- * The easy.db handle and the row coercions every A2A store module shares.
+ * The 1p.db handle and the row coercions every A2A store module shares.
  *
  * Small on purpose: this is the seam where a raw SQLite row becomes a typed
  * record, and where the fail-closed rule for unreadable authority state lives.
  * The tables themselves are created by the one migration owner,
- * `../../easy-db/schema.ts`; nothing here creates or alters a table.
+ * `../../player-one-db/schema.ts`; nothing here creates or alters a table.
  */
 
 import type { DatabaseSync } from "node:sqlite";
 import { A2A_OUTGOING_GRANT_DIRECTION, isA2aGrantDirection, isA2aGrantState } from "../../canon/a2a-grant-state.js";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { normalizeTeamChatCausalChain } from "../../sessions/team-chat.js";
 import { isA2aConversationRole } from "../conversation/correlation.js";
 import { parseA2aReturnRoute } from "../conversation/return-route.js";
@@ -25,7 +25,7 @@ import type {
 } from "./types.js";
 
 export function db(): DatabaseSync {
-  return getEasyDb();
+  return getPlayerOneDb();
 }
 
 export type Row = Record<string, unknown>;

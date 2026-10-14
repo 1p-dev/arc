@@ -1,5 +1,5 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveReactionLevel, type ReactionLevel, type ResolvedReactionLevel } from "easy/plugin-sdk/text-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveReactionLevel, type ReactionLevel, type ResolvedReactionLevel } from "player-one/plugin-sdk/text-runtime";
 import { resolveSignalAccount } from "./accounts.js";
 
 export type SignalReactionLevel = ReactionLevel;
@@ -15,7 +15,7 @@ export type ResolvedSignalReactionLevel = ResolvedReactionLevel;
  * - "extensive": Agent can react liberally
  */
 export function resolveSignalReactionLevel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string;
 }): ResolvedSignalReactionLevel {
   const account = resolveSignalAccount({

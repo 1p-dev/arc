@@ -2,7 +2,7 @@
 name: nano-main-identity
 description: Who you are -- Player One, a multi-agent platform. Points at the three reference skills for platform, architecture, and troubleshooting questions.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001FA79"
     always: false
 disable-model-invocation: true

@@ -66,7 +66,7 @@ describe("registerMaintenanceCommands doctor action", () => {
   it("reports that doctor is disabled instead of running it", async () => {
     await runMaintenanceCli(["doctor"]);
 
-    expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("openclaw doctor is disabled"));
+    expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("1p doctor is disabled"));
     expect(runtime.error).not.toHaveBeenCalled();
     expect(runtime.exit).not.toHaveBeenCalled();
   });

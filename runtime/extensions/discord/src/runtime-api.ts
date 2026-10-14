@@ -4,7 +4,7 @@ export {
   PAIRING_APPROVED_MESSAGE,
   projectCredentialSnapshotFields,
   resolveConfiguredFromCredentialStatuses,
-} from "easy/plugin-sdk/channel-status";
+} from "player-one/plugin-sdk/channel-status";
 export {
   buildChannelConfigSchema,
   getChatChannelMeta,
@@ -18,29 +18,29 @@ export {
   type DiscordAccountConfig,
   type DiscordActionConfig,
   type DiscordConfig,
-  type EasyConfig,
-} from "easy/plugin-sdk/discord-core";
-export { DiscordConfigSchema } from "easy/plugin-sdk/discord-core";
-export { readBooleanParam } from "easy/plugin-sdk/boolean-param";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/discord-core";
+export { DiscordConfigSchema } from "player-one/plugin-sdk/discord-core";
+export { readBooleanParam } from "player-one/plugin-sdk/boolean-param";
 export {
   assertMediaNotDataUrl,
   parseAvailableTags,
   readReactionParams,
   withNormalizedTimestamp,
-} from "easy/plugin-sdk/discord-core";
+} from "player-one/plugin-sdk/discord-core";
 export {
   createHybridChannelConfigAdapter,
   createScopedChannelConfigAdapter,
   createScopedAccountConfigAccessors,
   createScopedChannelConfigBase,
   createTopLevelChannelConfigAdapter,
-} from "easy/plugin-sdk/channel-config-helpers";
-export { createAccountActionGate, createAccountListHelpers } from "easy/plugin-sdk/account-helpers";
-export { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
-export { resolveAccountEntry } from "easy/plugin-sdk/routing";
-export type { ChannelMessageActionAdapter, ChannelMessageActionName } from "easy/plugin-sdk/channel-contract";
+} from "player-one/plugin-sdk/channel-config-helpers";
+export { createAccountActionGate, createAccountListHelpers } from "player-one/plugin-sdk/account-helpers";
+export { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "player-one/plugin-sdk/account-id";
+export { resolveAccountEntry } from "player-one/plugin-sdk/routing";
+export type { ChannelMessageActionAdapter, ChannelMessageActionName } from "player-one/plugin-sdk/channel-contract";
 export {
   hasConfiguredSecretInput,
   normalizeResolvedSecretInputString,
   normalizeSecretInputString,
-} from "easy/plugin-sdk/secret-input";
+} from "player-one/plugin-sdk/secret-input";

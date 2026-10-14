@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { findChannelContactRef, getContact, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
 import {
   API_KEY_TOKEN_PREFIX,
@@ -25,10 +25,10 @@ vi.mock("../protocol-proxy-inference.js", () => ({
 }));
 
 // The auth single-store resolver auto-detects ON from the dev machine's real
-// ~/.openclaw state and would redirect key storage to the canonical store.
+// ~/.1p state and would redirect key storage to the canonical store.
 // Force per-agent resolution before the first path resolution (the decision is
 // cached per-process). Mirrors src/secrets/apply.test.ts.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 type RespondCall = [boolean, unknown?, { code: string; message: string }?];
 
@@ -64,16 +64,16 @@ let root = "";
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "api-keys-rpc-"));
   // Contacts live in orchestration.db. Its test override also repoints
-  // easy.db, so it goes first and easy.db is set after it.
+  // 1p.db, so it goes first and 1p.db is set after it.
   setOrchestrationDbPathForTests(join(root, "orchestration.db"));
-  setEasyDbPathForTests(join(root, "easy.db"));
+  setPlayerOneDbPathForTests(join(root, "1p.db"));
 });
 
 afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -346,7 +346,7 @@ describe("apikeys.reissue", () => {
     expect(resolveApiKeyByToken(token)).toBeNull();
   });
 
-  it("will not reissue a key an Easy service holds", async () => {
+  it("will not reissue a key a Player One service holds", async () => {
     const service = createApiKey({ name: "search-indexer history reader", scopes: ["history.read"] });
     const { respond, broadcast, run } = call("apikeys.reissue", { id: service.record.id });
     await run();

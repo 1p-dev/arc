@@ -45,7 +45,7 @@ export const SESSION_ABORT_RECORD_WINDOW_MS = 120_000;
 // so a module-local map would let the writer mark one instance while the
 // reader held the other -- the same trap the auto-bump tracker documents.
 const RECORDS: Map<string, SessionAbortRecord> = resolveGlobalSingleton(
-  Symbol.for("easy.agents.session-abort-record"),
+  Symbol.for("player-one.agents.session-abort-record"),
   () => new Map<string, SessionAbortRecord>(),
 );
 

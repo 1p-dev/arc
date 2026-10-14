@@ -163,8 +163,8 @@ describe("registerQrCli", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     runtimeCapture.resetRuntimeCapture();
-    vi.stubEnv("EASY_GATEWAY_TOKEN", "");
-    vi.stubEnv("EASY_GATEWAY_PASSWORD", "");
+    vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", "");
+    vi.stubEnv("PLAYER_ONE_GATEWAY_PASSWORD", "");
     runtime.exit.mockImplementation(() => {
       throw new Error("exit");
     });
@@ -210,7 +210,7 @@ describe("registerQrCli", () => {
     expect(output).toContain("Pairing QR");
     expect(output).toContain("ASCII-QR");
     expect(output).toContain("Gateway:");
-    expect(output).toContain("openclaw devices approve <requestId>");
+    expect(output).toContain("1p devices approve <requestId>");
   });
 
   it("accepts --token override when config has no auth", async () => {
@@ -248,8 +248,8 @@ describe("registerQrCli", () => {
     expect(resolveCommandSecretRefsViaGateway).not.toHaveBeenCalled();
   });
 
-  it("uses EASY_GATEWAY_PASSWORD without resolving local password SecretRef", async () => {
-    vi.stubEnv("EASY_GATEWAY_PASSWORD", "password-from-env");
+  it("uses PLAYER_ONE_GATEWAY_PASSWORD without resolving local password SecretRef", async () => {
+    vi.stubEnv("PLAYER_ONE_GATEWAY_PASSWORD", "password-from-env");
     loadConfig.mockReturnValue(
       createLocalGatewayConfigWithAuth(createLocalGatewayPasswordRefAuth("MISSING_LOCAL_GATEWAY_PASSWORD")),
     );

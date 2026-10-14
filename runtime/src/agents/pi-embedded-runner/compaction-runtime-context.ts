@@ -1,5 +1,5 @@
 import type { ReasoningLevel, ThinkLevel } from "../../auto-reply/thinking.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ExecElevatedDefaults } from "../bash-tools.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import type { SkillSnapshot } from "../skills.js";
@@ -15,7 +15,7 @@ export type EmbeddedCompactionRuntimeContext = {
   authProfileId?: string;
   workspaceDir: string;
   agentDir: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   skillsSnapshot?: SkillSnapshot;
   senderIsOwner?: boolean;
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
@@ -40,7 +40,7 @@ export function buildEmbeddedCompactionRuntimeContext(params: {
   authProfileId?: string | null;
   workspaceDir: string;
   agentDir: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   skillsSnapshot?: SkillSnapshot;
   senderIsOwner?: boolean;
   ownerAuthoritySource?: SessionOwnerAuthoritySource;

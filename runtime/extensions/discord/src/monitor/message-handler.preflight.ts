@@ -1,28 +1,28 @@
 import { ChannelType, MessageType, type Message, type User } from "@buape/carbon";
 import { Routes, type APIMessage } from "discord-api-types/v10";
-import { formatAllowlistMatchMeta } from "easy/plugin-sdk/allow-from";
+import { formatAllowlistMatchMeta } from "player-one/plugin-sdk/allow-from";
 import {
   buildMentionRegexes,
   logInboundDrop,
   matchesMentionWithExplicit,
   resolveMentionGatingWithBypass,
-} from "easy/plugin-sdk/channel-inbound";
-import { resolveControlCommandGate } from "easy/plugin-sdk/command-auth";
-import { hasControlCommand } from "easy/plugin-sdk/command-auth";
-import { shouldHandleTextCommands } from "easy/plugin-sdk/command-auth";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
-import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "easy/plugin-sdk/conversation-runtime";
-import { getSessionBindingService, type SessionBindingRecord } from "easy/plugin-sdk/conversation-runtime";
-import { buildPairingReply } from "easy/plugin-sdk/conversation-runtime";
-import { isPluginOwnedSessionBindingRecord } from "easy/plugin-sdk/conversation-runtime";
-import { recordChannelActivity } from "easy/plugin-sdk/infra-runtime";
-import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
-import { recordPendingHistoryEntryIfEnabled, type HistoryEntry } from "easy/plugin-sdk/reply-history";
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/routing";
-import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
-import { getChildLogger } from "easy/plugin-sdk/runtime-env";
-import { logDebug } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/channel-inbound";
+import { resolveControlCommandGate } from "player-one/plugin-sdk/command-auth";
+import { hasControlCommand } from "player-one/plugin-sdk/command-auth";
+import { shouldHandleTextCommands } from "player-one/plugin-sdk/command-auth";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
+import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "player-one/plugin-sdk/conversation-runtime";
+import { getSessionBindingService, type SessionBindingRecord } from "player-one/plugin-sdk/conversation-runtime";
+import { buildPairingReply } from "player-one/plugin-sdk/conversation-runtime";
+import { isPluginOwnedSessionBindingRecord } from "player-one/plugin-sdk/conversation-runtime";
+import { recordChannelActivity } from "player-one/plugin-sdk/infra-runtime";
+import { enqueueSystemEvent } from "player-one/plugin-sdk/infra-runtime";
+import { recordPendingHistoryEntryIfEnabled, type HistoryEntry } from "player-one/plugin-sdk/reply-history";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/routing";
+import { logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
+import { getChildLogger } from "player-one/plugin-sdk/runtime-env";
+import { logDebug } from "player-one/plugin-sdk/text-runtime";
 import { fetchPluralKitMessageInfo } from "../pluralkit.js";
 import { sendMessageDiscord } from "../send.js";
 import {

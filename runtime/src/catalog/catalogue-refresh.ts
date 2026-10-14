@@ -47,10 +47,10 @@ import { bundledCatalogue, type CatalogueSnapshot, currentCatalogue, replaceCata
 export const MODEL_CATALOGUE_INDEX_URL = "https://models.1p.dev/models/index.json";
 
 /** Overrides the index URL (tests point it at a local server). */
-export const MODEL_CATALOGUE_URL_ENV = "EASY_MODEL_CATALOGUE_URL";
+export const MODEL_CATALOGUE_URL_ENV = "PLAYER_ONE_MODEL_CATALOGUE_URL";
 
 /** `off`, `0`, `false` or `no` turns the refresh off; `on`/`1` turns it on inside a test run. */
-export const MODEL_CATALOGUE_REFRESH_ENV = "EASY_MODEL_CATALOGUE_REFRESH";
+export const MODEL_CATALOGUE_REFRESH_ENV = "PLAYER_ONE_MODEL_CATALOGUE_REFRESH";
 
 export const MODEL_CATALOGUE_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 
@@ -66,7 +66,7 @@ export interface ModelCatalogueChange {
 type ChangeListener = (change: ModelCatalogueChange) => void;
 
 const listeners = resolveGlobalSingleton<Set<ChangeListener>>(
-  Symbol.for("easy.model-catalogue.change-listeners"),
+  Symbol.for("player-one.model-catalogue.change-listeners"),
   () => new Set(),
 );
 
@@ -405,7 +405,7 @@ export function isModelCatalogueRefreshEnabled(env: NodeJS.ProcessEnv = process.
 }
 
 const started = resolveGlobalSingleton<{ refresher: CatalogueRefresher | null }>(
-  Symbol.for("easy.model-catalogue.refresher"),
+  Symbol.for("player-one.model-catalogue.refresher"),
   () => ({ refresher: null }),
 );
 

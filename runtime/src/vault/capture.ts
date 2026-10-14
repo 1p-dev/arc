@@ -351,7 +351,7 @@ export class VaultAgentImportStore {
 
 /**
  * One instance per PROCESS, not per module graph. The plugin loader compiles
- * `easy/plugin-sdk/*` into a registry of its own, so these modules are evaluated
+ * `player-one/plugin-sdk/*` into a registry of its own, so these modules are evaluated
  * twice: `http-handler.ts` issues the capture nonce and the agent-import
  * capability in one graph and the HTTP endpoint that consumes them runs in the
  * other. Two module-scoped `new` calls would put the pending record in a map
@@ -361,7 +361,7 @@ export class VaultAgentImportStore {
 const stores = resolveGlobalSingleton<{
   captures: VaultCaptureStore;
   imports: VaultAgentImportStore;
-}>(Symbol.for("easy.vault.capture-stores"), () => ({
+}>(Symbol.for("player-one.vault.capture-stores"), () => ({
   captures: new VaultCaptureStore(),
   imports: new VaultAgentImportStore(),
 }));

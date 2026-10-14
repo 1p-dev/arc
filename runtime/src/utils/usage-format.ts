@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { modelKey, normalizeModelRef, normalizeProviderId } from "../agents/model-selection.js";
 import type { NormalizedUsage } from "../agents/usage.js";
 import { CURATED } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.models.js";
 import { getCachedGatewayModelPricing } from "../gateway/model-pricing-cache.js";
 
@@ -33,7 +33,7 @@ let modelsJsonCostCache: ModelsJsonCostCache | null = null;
 
 // Cost index from the runtime-owned curated catalogue, keyed by modelKey. This
 // is the fallback that keeps usage cost display correct for curated models once
-// the model-system v2 scrub removes their rows from openclaw.json / models.json
+// the model-system v2 scrub removes their rows from 1p.json / models.json
 // (those rows carry the catalogue cost today, written by the boot injector).
 // Built once; the catalogue is static within a process.
 let curatedCostIndex: Map<string, ModelCostConfig> | null = null;
@@ -116,7 +116,7 @@ function buildProviderCostIndex(
 }
 
 function loadModelsJsonCostIndex(): Map<string, ModelCostConfig> {
-  const modelsPath = path.join(resolveEasyCodingAgentDir(), "models.json");
+  const modelsPath = path.join(resolvePlayerOneCodingAgentDir(), "models.json");
   try {
     const stat = fs.statSync(modelsPath);
     if (
@@ -151,7 +151,7 @@ function loadModelsJsonCostIndex(): Map<string, ModelCostConfig> {
 function findConfiguredProviderCost(params: {
   provider?: string;
   model?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
 }): ModelCostConfig | undefined {
   const key = toResolvedModelKey(params);
   if (!key) {
@@ -163,7 +163,7 @@ function findConfiguredProviderCost(params: {
 export function resolveModelCostConfig(params: {
   provider?: string;
   model?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   /**
    * The run was served by an account on a plan (the run result's
    * `accountPlan`, or the session's `usageAccountPlan`): its messages were

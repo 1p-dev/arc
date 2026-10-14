@@ -1,4 +1,4 @@
-import { buildUntrustedChannelMetadata } from "easy/plugin-sdk/security-runtime";
+import { buildUntrustedChannelMetadata } from "player-one/plugin-sdk/security-runtime";
 
 export function resolveSlackRoomContextHints(params: {
   isRoomish: boolean;

@@ -2,7 +2,7 @@
 name: ea-calendar
 parent: ea-core
 description: "Calendar architecture for a principal — the ideal week and themed days, time-blocking with buffers and transitions, conflict resolution, time zones done correctly, and recurring-meeting hygiene. Load when shaping the structure of the week, not just slotting one meeting."
-metadata: {"easy": {"emoji": "🗓️", "always": false}}
+metadata: {"player-one": {"emoji": "🗓️", "always": false}}
 disable-model-invocation: true
 ---
 

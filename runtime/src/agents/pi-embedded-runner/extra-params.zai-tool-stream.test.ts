@@ -1,6 +1,6 @@
 import type { Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { runExtraParamsCase } from "./extra-params.test-support.js";
 
 // Mock streamSimple for testing
@@ -17,7 +17,7 @@ type ToolStreamCase = {
   applyProvider: string;
   applyModelId: string;
   model: Model<"openai-completions">;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   options?: SimpleStreamOptions;
 };
 

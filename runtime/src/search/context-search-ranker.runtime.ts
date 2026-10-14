@@ -25,7 +25,7 @@ import { completeSimpleText } from "../agents/simple-completion.js";
 import { resolveToolVisibility } from "../agents/tools/policy/turn-visibility.js";
 import { isChainEntryThinkingLevel } from "../canon/chain-entry.js";
 import { curatedEffortSpec, curatedJudgementModelIdsForProvider, pickEffort } from "../catalog/curated-models.js";
-import { loadConfig, type EasyConfig } from "../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import type { RoutingPredicate } from "../config/types.model-routing.js";
 import { judge, resolveJudgementTarget } from "../judge/service.js";
 import { listMemorySystems } from "../knowledge/memory-systems.js";
@@ -57,7 +57,7 @@ export type RankedSearchRuntimeContext = {
   agentId: string;
   workspaceDir?: string;
   sessionKey?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentDir?: string;
   /** The provider and model serving the calling agent's current turn. */
   modelProvider?: string;

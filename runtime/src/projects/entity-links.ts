@@ -14,13 +14,13 @@
  *    and `workspace` outright (`context_connections_required_for_project_resource`),
  *    so the guard is unreachable from that side.
  *
- * 2. The presence answers. Membership rows live in easy.db, but jobs, contact
+ * 2. The presence answers. Membership rows live in 1p.db, but jobs, contact
  *    lists and the Workspaces that own flows live in the orchestration store,
  *    so `store.ts` cannot reject a reference to a job that never existed, or
  *    clear one whose job has since been deleted, without being told. These
  *    checks supply that, and the reconciler below sweeps both directions.
  */
-import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { registerProjectEntityPresenceCheck } from "./entity-presence.js";
 import {

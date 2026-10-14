@@ -70,7 +70,7 @@ vi.mock("../api.js", () => ({
     }
     return undefined;
   },
-  resolvePreferredEasyTmpDir: () => "/tmp",
+  resolvePreferredPlayerOneTmpDir: () => "/tmp",
   supportsXHighThinking: () => false,
 }));
 

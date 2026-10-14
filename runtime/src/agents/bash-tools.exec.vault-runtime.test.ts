@@ -35,7 +35,7 @@ vi.mock("../infra/exec-runtime.js", async (importOriginal) => ({
 vi.mock("../vault/agent-exec-use.js", async (importOriginal) => ({
   findVaultReferenceOccurrences: (await importOriginal<typeof import("../vault/agent-exec-use.js")>())
     .findVaultReferenceOccurrences,
-  // The Easy Rider exec path reads the literal reference tokens, and refuses
+  // The Sidekick exec path reads the literal reference tokens, and refuses
   // before it would ever resolve one, so both come from the real module.
   findVaultReferenceTokens: (await importOriginal<typeof import("../vault/agent-exec-use.js")>())
     .findVaultReferenceTokens,
@@ -99,8 +99,8 @@ describe("exec agent Vault runtime", () => {
       bindingId: "binding-1",
       sessionId: "session-1",
       environment: {
-        EASY_VAULT_CAPABILITY: "vault-session:opaque",
-        EXAMPLE_API_KEY: "easy-vault:session-1",
+        PLAYER_ONE_VAULT_CAPABILITY: "vault-session:opaque",
+        EXAMPLE_API_KEY: "player-one-vault:session-1",
       },
     });
     runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
@@ -111,8 +111,8 @@ describe("exec agent Vault runtime", () => {
         runtimeUid: 1000,
       });
       expect(env).toMatchObject({
-        EASY_VAULT_CAPABILITY: "vault-session:opaque",
-        EXAMPLE_API_KEY: "easy-vault:session-1",
+        PLAYER_ONE_VAULT_CAPABILITY: "vault-session:opaque",
+        EXAMPLE_API_KEY: "player-one-vault:session-1",
       });
       throw new Error("prepared vault sentinel");
     });
@@ -133,7 +133,7 @@ describe("exec agent Vault runtime", () => {
       expect.objectContaining({
         command,
         shell: {
-          command: "/usr/local/bin/easy-vault",
+          command: "/usr/local/bin/player-one-vault",
           args: expect.arrayContaining(["use", "--"]),
         },
       }),
@@ -160,8 +160,8 @@ describe("exec agent Vault runtime", () => {
     const command = "hue-cli create-key --output-only";
     runtimeMocks.prepareAgentExecVaultImport.mockResolvedValue({
       environment: {
-        EASY_VAULT_IMPORT_URL: "http://127.0.0.1:18789/__jobs__/vault/import",
-        EASY_VAULT_IMPORT_CAPABILITY: "agent-import:opaque-capability",
+        PLAYER_ONE_VAULT_IMPORT_URL: "http://127.0.0.1:18789/__jobs__/vault/import",
+        PLAYER_ONE_VAULT_IMPORT_CAPABILITY: "agent-import:opaque-capability",
       },
     });
     runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
@@ -172,8 +172,8 @@ describe("exec agent Vault runtime", () => {
         runtimeUid: 1000,
       });
       expect(env).toMatchObject({
-        EASY_VAULT_IMPORT_URL: "http://127.0.0.1:18789/__jobs__/vault/import",
-        EASY_VAULT_IMPORT_CAPABILITY: "agent-import:opaque-capability",
+        PLAYER_ONE_VAULT_IMPORT_URL: "http://127.0.0.1:18789/__jobs__/vault/import",
+        PLAYER_ONE_VAULT_IMPORT_CAPABILITY: "agent-import:opaque-capability",
       });
       throw new Error("prepared import sentinel");
     });
@@ -203,7 +203,7 @@ describe("exec agent Vault runtime", () => {
         command,
         usePty: false,
         shell: {
-          command: "/usr/local/bin/easy-vault",
+          command: "/usr/local/bin/player-one-vault",
           args: expect.arrayContaining(["import", "--"]),
         },
       }),
@@ -239,7 +239,7 @@ describe("exec agent Vault runtime", () => {
     runtimeMocks.findVaultCommandRefs.mockReturnValue(["item-1"]);
     await expect(
       tool.execute("runtime-vault-import-mixed", {
-        command: "easy-vault tool vault:{item-1}",
+        command: "player-one-vault tool vault:{item-1}",
         vaultImport: { name: "generated-key" },
       }),
     ).rejects.toThrow(/Use only one/u);
@@ -261,8 +261,8 @@ describe("exec agent Vault runtime", () => {
         runtimeUid: 1000,
       });
       // Connection-scoped CLI state lives under the HOME the child inherits.
-      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/node\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
-      expect(env).not.toHaveProperty("EASY_AGENT_CACHE_DIR");
+      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/node\/\.cache\/player-one\/gws\/[a-f0-9]{64}$/u);
+      expect(env).not.toHaveProperty("PLAYER_ONE_AGENT_CACHE_DIR");
       throw new Error("prepared connection sentinel");
     });
     const tool = createExecTool({
@@ -283,7 +283,7 @@ describe("exec agent Vault runtime", () => {
     ).rejects.toThrow("prepared connection sentinel");
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
-        shell: expect.not.objectContaining({ command: "/usr/local/bin/easy-vault" }),
+        shell: expect.not.objectContaining({ command: "/usr/local/bin/player-one-vault" }),
       }),
     );
     expect(runtimeMocks.prepareAgentExecVaultConnection).toHaveBeenCalledWith(
@@ -300,7 +300,7 @@ describe("exec agent Vault runtime", () => {
       itemId: "item-1",
       consumer: "google-workspace",
       environment: {
-        GOOGLE_WORKSPACE_CLI_TOKEN: "easy-vault:session-1", // secret-scan-ok: synthetic marker
+        GOOGLE_WORKSPACE_CLI_TOKEN: "player-one-vault:session-1", // secret-scan-ok: synthetic marker
       },
     });
     runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
@@ -310,9 +310,9 @@ describe("exec agent Vault runtime", () => {
         runtimeUid: 1000,
       });
       expect(env).toMatchObject({
-        GOOGLE_WORKSPACE_CLI_TOKEN: "easy-vault:session-1", // secret-scan-ok: synthetic marker
+        GOOGLE_WORKSPACE_CLI_TOKEN: "player-one-vault:session-1", // secret-scan-ok: synthetic marker
       });
-      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/node\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
+      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/node\/\.cache\/player-one\/gws\/[a-f0-9]{64}$/u);
       throw new Error("prepared GWS binding sentinel");
     });
     const tool = createExecTool({
@@ -353,7 +353,7 @@ describe("exec agent Vault runtime", () => {
       itemId: "item-1",
       consumer: "google-workspace",
       environment: {
-        GOOGLE_WORKSPACE_CLI_TOKEN: "easy-vault:session-1", // secret-scan-ok: synthetic marker
+        GOOGLE_WORKSPACE_CLI_TOKEN: "player-one-vault:session-1", // secret-scan-ok: synthetic marker
       },
     });
     runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
@@ -363,9 +363,9 @@ describe("exec agent Vault runtime", () => {
         runtimeUid: 1000,
       });
       expect(env).toMatchObject({
-        GOOGLE_WORKSPACE_CLI_TOKEN: "easy-vault:session-1", // secret-scan-ok: synthetic marker
+        GOOGLE_WORKSPACE_CLI_TOKEN: "player-one-vault:session-1", // secret-scan-ok: synthetic marker
       });
-      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/node\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
+      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/node\/\.cache\/player-one\/gws\/[a-f0-9]{64}$/u);
       throw new Error("prepared automatic GWS sentinel");
     });
     const tool = createExecTool(
@@ -518,7 +518,7 @@ describe("exec agent Vault runtime", () => {
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
         shell: {
-          command: "/usr/local/bin/easy-vault",
+          command: "/usr/local/bin/player-one-vault",
           args: expect.arrayContaining(["use", "--"]),
         },
       }),
@@ -526,14 +526,14 @@ describe("exec agent Vault runtime", () => {
   });
 
   it("prepares immutable command refs without a model-supplied binding ID", async () => {
-    const command = "easy-vault tool --password vault:{item-1}";
+    const command = "player-one-vault tool --password vault:{item-1}";
     runtimeMocks.findVaultCommandRefs.mockReturnValue(["item-1"]);
     runtimeMocks.prepareAgentExecVaultReferenceUse.mockResolvedValue({
       bindingId: "binding-1",
       sessionId: "session-1",
       bindingIds: ["binding-1"],
       sessionIds: ["session-1"],
-      environment: { EASY_VAULT_REF_CAPABILITIES: "opaque-map" },
+      environment: { PLAYER_ONE_VAULT_REF_CAPABILITIES: "opaque-map" },
     });
     runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
       const env = await input.augmentEnvironment({
@@ -541,7 +541,7 @@ describe("exec agent Vault runtime", () => {
         runtimeIdentity: "uid:1000",
         runtimeUid: 1000,
       });
-      expect(env.EASY_VAULT_REF_CAPABILITIES).toBe("opaque-map");
+      expect(env.PLAYER_ONE_VAULT_REF_CAPABILITIES).toBe("opaque-map");
       throw new Error("prepared command refs sentinel");
     });
     const tool = createExecTool({
@@ -558,7 +558,7 @@ describe("exec agent Vault runtime", () => {
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
         command,
-        shell: expect.not.objectContaining({ command: "/usr/local/bin/easy-vault" }),
+        shell: expect.not.objectContaining({ command: "/usr/local/bin/player-one-vault" }),
       }),
     );
     expect(runtimeMocks.prepareAgentExecVaultReferenceUse).toHaveBeenCalledWith(
@@ -634,7 +634,7 @@ describe("exec agent Vault runtime", () => {
         fs.writeFileSync(path.join(tools, "gws"), `#!/bin/sh\ncat '${path.join(root, "answer.json")}'\n`, {
           mode: 0o755,
         });
-        const launcher = path.join(tools, "easy-vault");
+        const launcher = path.join(tools, "player-one-vault");
         fs.writeFileSync(
           launcher,
           `#!/bin/sh\n# Stand-in launcher: drop "use --", run the rest, scrub the marker.\nshift 2\n"$@" | sed 's/${secret}/[redacted]/g'\n`,
@@ -660,7 +660,7 @@ describe("exec agent Vault runtime", () => {
           itemId: "item-1",
           consumer: "google-workspace",
           environment: {
-            GOOGLE_WORKSPACE_CLI_TOKEN: "easy-vault:session-1", // secret-scan-ok: synthetic marker
+            GOOGLE_WORKSPACE_CLI_TOKEN: "player-one-vault:session-1", // secret-scan-ok: synthetic marker
           },
         });
         runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
@@ -669,7 +669,7 @@ describe("exec agent Vault runtime", () => {
             runtimeIdentity: "uid:1000",
             runtimeUid: 1000,
           });
-          expect(input.shell.command).toBe("/usr/local/bin/easy-vault");
+          expect(input.shell.command).toBe("/usr/local/bin/player-one-vault");
           return {
             command: input.command,
             argv: [launcher, ...input.shell.args, input.command],

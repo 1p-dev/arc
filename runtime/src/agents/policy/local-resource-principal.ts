@@ -43,7 +43,7 @@ let principalCache: AgentEntryCache<PrincipalProjection> | null = null;
 
 function principals(): AgentEntryCache<PrincipalProjection> {
   principalCache ??= createAgentEntryCache<PrincipalProjection>({
-    stateKey: Symbol.for("easy.agents.local-resource-principal-cache"),
+    stateKey: Symbol.for("player-one.agents.local-resource-principal-cache"),
     empty: () => new Map(),
     project: (entries, defaults) => {
       const rows: PrincipalProjection = new Map();

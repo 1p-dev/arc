@@ -11,7 +11,7 @@ import { getCachedUiPrefs, loadUiPrefs, patchCachedUiPrefs } from "@/gateway/uiP
  * read from the catalogue in hand, so a revision that changes only the news
  * arrives on the next refresh). "Once" is once per OPERATOR, not per browser:
  * the operator uses several devices, so the newest revision whose news they
- * have seen is kept on the gateway, in the ui.prefs bucket (easy.db
+ * have seen is kept on the gateway, in the ui.prefs bucket (1p.db
  * `ui_preferences`, one row per key for the whole instance), not in this
  * browser's storage. A write there is echoed to every connected client as
  * `ui.prefs.updated`, which closes the news on any other open tab or device.

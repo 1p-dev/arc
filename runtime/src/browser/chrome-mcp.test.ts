@@ -612,7 +612,7 @@ describe("chrome MCP missing tabs", () => {
 
     await expect(navigation).rejects.toThrow(/^tab not found: "9" is not an open tab in this profile\./);
     await expect(navigation).rejects.toThrow(
-      /Open tabs: 1 https:\/\/developer\.chrome\.com\/blog\/chrome-devtools-mcp-debug-your-browser-session; 2 https:\/\/github\.com\/openclaw\/openclaw\/pull\/45318\./,
+      /Open tabs: 1 https:\/\/developer\.chrome\.com\/blog\/chrome-devtools-mcp-debug-your-browser-session; 2 https:\/\/github\.com\/player-one\/player-one\/pull\/45318\./,
     );
   });
 

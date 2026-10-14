@@ -2,7 +2,7 @@
 name: agent-memory
 description: Detailed reference for unusual save-side filing questions, guide failures and skill-note maintenance. Ordinary saves use the force-loaded nano-saving-memory instruction and call save_memory directly.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9E0"
     always: false
 disable-model-invocation: true
@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 `nano-loop` decides **when** to save, and `nano-saving-memory` sends ordinary saves straight to `save_memory`. This reference covers unusual filing questions and troubleshooting; it is not a prerequisite for a normal save.
 
-Use `context_search` to recall memory. Load `easy-memory-search` only when you need the wider search and memory architecture. For a guided, multi-turn session that fills a Memory Space from interviews, pasted material or file drops, load `memory-building`.
+Use `context_search` to recall memory. Load `player-one-memory-search` only when you need the wider search and memory architecture. For a guided, multi-turn session that fills a Memory Space from interviews, pasted material or file drops, load `memory-building`.
 
 ## Choose the destination
 

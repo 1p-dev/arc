@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { EasySchema } from "./zod-schema.js";
+import { PlayerOneSchema } from "./zod-schema.js";
 
 describe("telegram custom commands schema", () => {
   it("normalizes custom commands", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       channels: {
         telegram: {
           customCommands: [{ command: "/Backup", description: "  Git backup  " }],
@@ -20,7 +20,7 @@ describe("telegram custom commands schema", () => {
   });
 
   it("normalizes hyphens in custom command names", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       channels: {
         telegram: {
           customCommands: [{ command: "Bad-Name", description: "Override status" }],

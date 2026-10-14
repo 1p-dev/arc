@@ -131,7 +131,7 @@ async function createFixture(tempRoot) {
   await writeFile(path.join(skillsDir, "skill-one", "SKILL.md"), `# Skill One\n\nHandles ${INITIAL.skill}.`);
 
   const sessionStorePath = path.join(sessionsDir, "sessions.json");
-  const configPath = path.join(tempRoot, "openclaw.json");
+  const configPath = path.join(tempRoot, "1p.json");
   await writeFile(configPath, JSON.stringify({
     session: { store: sessionStorePath },
     agents: {
@@ -362,9 +362,9 @@ function startIndexer(fixture) {
         SEARCH_INDEXER_PORT: String(INDEXER_PORT),
         SEARCH_INDEXER_API_KEY: API_KEY,
         SEARCH_INDEXER_DB_PATH: path.join(fixture.tempRoot, "search-indexer.db"),
-        SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: fixture.configPath,
-        SEARCH_INDEXER_OPENCLAW_STATE_DIR: fixture.stateDir,
-        SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: fixture.configHome,
+        SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH: fixture.configPath,
+        SEARCH_INDEXER_PLAYER_ONE_STATE_DIR: fixture.stateDir,
+        SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: fixture.configHome,
         SEARCH_INDEXER_PLUGIN_DB_PATH: fixture.pluginDbPath,
         SEARCH_INDEXER_WORKSPACE_BASE_PATH: fixture.workspaceBase,
         SEARCH_INDEXER_HOME_DIR: fixture.homeDir,

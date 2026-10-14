@@ -3,7 +3,7 @@ name: config-tools
 description: "Writing global `tools.*` configuration -- allowlists, exec policy, web search/fetch, media understanding, links, subagents, sandbox, agent-to-agent, elevated, loop detection, filesystem, sessions visibility and message cross-context. Also the permission modes (Conservative, Most things, Everything) that decide what an agent may run, and `permission_request`, the only way an agent gets more access. Read before changing what any agent can or cannot do, or when a command keeps asking."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F527"
 disable-model-invocation: true
 ---
@@ -77,7 +77,7 @@ tools.web.search.provider              -- auto-detected from API keys if omitted
 tools.web.search.maxResults (1-10)
 tools.web.search.timeoutSeconds
 tools.web.search.cacheTtlMinutes
-tools.web.search.apiKey               -- native Easy vault SecretRef preferred
+tools.web.search.apiKey               -- native Player One vault SecretRef preferred
 tools.web.search.<provider>.apiKey    -- provider-specific native vault SecretRef
 
 tools.web.fetch.enabled
@@ -89,7 +89,7 @@ tools.web.fetch.maxRedirects (default 3)
 tools.web.fetch.userAgent
 tools.web.fetch.readability            -- Readability HTML extraction
 tools.web.fetch.firecrawl.enabled
-tools.web.fetch.firecrawl.apiKey       -- native Easy vault SecretRef preferred
+tools.web.fetch.firecrawl.apiKey       -- native Player One vault SecretRef preferred
 tools.web.fetch.firecrawl.baseUrl
 tools.web.fetch.firecrawl.onlyMainContent (default: true)
 tools.web.fetch.firecrawl.maxAgeMs

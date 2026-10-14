@@ -19,7 +19,7 @@ import {
   resolveTools,
   sameResolvedConfig,
   type ToolGroup,
-} from "easy/plugin-sdk/tool-policy";
+} from "player-one/plugin-sdk/tool-policy";
 import { allowlistFromConfig } from "../../runtime/src/agents/tools/policy/allowlist.js";
 import { classifyNotFoundFromAllowlist } from "../../runtime/src/agents/tools/policy/not-found.js";
 import {

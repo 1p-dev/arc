@@ -56,7 +56,7 @@ function buildEntry(name: string): SkillEntry {
     skill: {
       name,
       description: `${name} test skill`,
-      sourceInfo: createSyntheticSourceInfo(filePath, { source: "openclaw-workspace" }),
+      sourceInfo: createSyntheticSourceInfo(filePath, { source: "player-one-workspace" }),
       filePath,
       baseDir: skillDir,
       disableModelInvocation: false,
@@ -138,7 +138,7 @@ let workspaceDir = "";
 let stateDir = "";
 
 beforeAll(async () => {
-  workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-skills-install-"));
+  workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-skills-install-"));
   stateDir = setTempStateDir(workspaceDir);
 });
 

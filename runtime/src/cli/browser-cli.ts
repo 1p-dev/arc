@@ -18,7 +18,7 @@ import { formatHelpExamples } from "./help-format.js";
 export function registerBrowserCli(program: Command) {
   const browser = program
     .command("browser")
-    .description("Manage Easy's dedicated browser (Chrome/Chromium)")
+    .description("Manage Player One's dedicated browser (Chrome/Chromium)")
     .option("--browser-profile <name>", "Browser profile name (default from config)")
     .option("--json", "Output machine-readable JSON", false)
     .addHelpText(
@@ -31,7 +31,7 @@ export function registerBrowserCli(program: Command) {
     )
     .action(() => {
       browser.outputHelp();
-      defaultRuntime.error(danger(`Missing subcommand. Try: "${formatCliCommand("openclaw browser status")}"`));
+      defaultRuntime.error(danger(`Missing subcommand. Try: "${formatCliCommand("1p browser status")}"`));
       defaultRuntime.exit(1);
     });
 

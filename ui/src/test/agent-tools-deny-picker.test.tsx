@@ -5,7 +5,7 @@
  *
  * The deny picker offered the GROUP TEMPLATE and nothing else. A group
  * template carries plugin tools; the CORE tools an agent can call arrive from
- * the Easy profile the template names, and a dozen of them (memory_search,
+ * the Player One profile the template names, and a dozen of them (memory_search,
  * the sessions_* family, cron, webhook, image) are in the profile and NOT in
  * the template. Those were rendered at half opacity with the checkbox
  * disabled and no message at all, so an operator trying to block one ticked

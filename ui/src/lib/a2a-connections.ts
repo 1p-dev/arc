@@ -686,7 +686,7 @@ const IMPORT_UNAVAILABLE_SENTENCES: Record<A2aImportUnavailableReason, string> =
   grant_pending: "Waiting for the other side to approve. Nothing can be sent yet.",
   no_transport: "This installation cannot reach shared agents right now. If it keeps saying this, it needs updating.",
   not_imported: "This agent did not come from another installation.",
-  unmapped: "Easy has lost the link between this agent and the installation it came from. Remove it and pair again.",
+  unmapped: "Player One has lost the link between this agent and the installation it came from. Remove it and pair again.",
   unknown_grant: "The approval behind this agent is gone. Remove it and pair again.",
   unknown_publication: "The agent it points at is no longer shared. Remove it and pair again.",
   unknown_peer: "The installation this agent came from is no longer known here. Remove it and pair again.",
@@ -744,7 +744,7 @@ export const A2A_DELIVERY_ENTRY_TYPE = "a2a-delivery-failed";
 
 const A2A_DELIVERY_NOTICE_SENTENCES = {
   failed: "That message did not go through to the other installation.",
-  unknown: "Easy could not confirm that message reached the other installation.",
+  unknown: "Player One could not confirm that message reached the other installation.",
 } as const;
 
 export type A2aDeliveryNoticeState = keyof typeof A2A_DELIVERY_NOTICE_SENTENCES;

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isProfileInUsageCooldown, markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import { emitCooldownEvent } from "./events.js";
@@ -40,7 +40,7 @@ export interface ProviderCooldownInput {
   /** Genuine rate-limit events for this ACCOUNT (non-meter / fallback path). */
   rateLimitEvents?: readonly RateLimitEvent[];
   agentDir?: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }
 
 async function coolGeneric(input: ProviderCooldownInput): Promise<boolean> {

@@ -56,7 +56,7 @@
  * already carries the eviction risk the request is a proxy for.
  */
 
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ContainerMemory, CgroupReader } from "./resource-cgroup.js";
 import {
   DEFAULT_EXEC_MIN_RESERVE_MIB,
@@ -199,7 +199,7 @@ export function describeMemoryCeiling(ceiling: MemoryCeiling): string {
 export function resolveMemoryCeilingFor(params: {
   reader: Pick<CgroupReader, "readMemoryEnvelope">;
   memory: Pick<ContainerMemory, "limitBytes" | "workingSetBytes">;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }): MemoryCeiling {
   const envelope = params.reader.readMemoryEnvelope();
   const exec = resolveExecMemoryConfig(params.cfg);

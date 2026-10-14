@@ -17,7 +17,7 @@ import type {
   MemorySpaceSnapshot,
 } from "../memory-spaces/provider.js";
 import type { WorkspaceRef } from "../orchestration/types.js";
-import type { EasyPluginApi } from "../plugins/types.js";
+import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { getGlobalMemoryConnection, listProjectMemoryConnections } from "../projects/memory-connections.js";
 import { listProjects, listProjectsForEntity } from "../projects/store.js";
 import { handleSearchWithHits } from "../search/context-search.js";
@@ -105,14 +105,14 @@ function projectAssociations(row: MemorySystemRow): Array<{ id: string; name: st
 }
 
 /**
- * What Easy seeds a Space's sleep settings from when it first sees the Space:
+ * What Player One seeds a Space's sleep settings from when it first sees the Space:
  * the Space's own `system/settings.json`, which is what its create (or its
  * restore) asked for. The registry's `memory_systems.sleep_enabled` is a mirror
  * of that file and is not consulted: tenants that went through the emergency
  * sleep disable of 2026-07-21 still carry a `memory_sleep_emergency_disable`
  * trigger that pins every registry row to 0, so reading the mirror seeded each
  * new Space with sleep off although it was created with sleep on (v0.3.280
- * and v0.3.282 shakedowns on tenant-1a2b3c4e). A Space Easy already knows keeps
+ * and v0.3.282 shakedowns on tenant-1a2b3c4e). A Space Player One already knows keeps
  * its coordinator row; this seed never changes it.
  */
 function legacySleep(row: MemorySystemRow): NonNullable<MemorySpaceDescriptor["legacySleep"]> {
@@ -314,7 +314,7 @@ function pendingInputs(row: MemorySystemRow, pending: PendingWork): MemorySpaceP
 async function containingWorkspace(target: string): Promise<{ id: string; relative: string } | null> {
   // The match and the remainder come from ONE call. Computing the relative
   // separately against the row's own spelling gives a correct match and a
-  // `../../.openclaw/...` basePath.
+  // `../../.1p/...` basePath.
   const workspaces = await workspaceList();
   const match = workspaces
     .map((candidate) => ({ candidate, relative: relativeWithin(candidate.localPath, target) }))
@@ -732,7 +732,7 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
   };
 }
 
-export function createMemorySpaceProviderService(api: EasyPluginApi) {
+export function createMemorySpaceProviderService(api: PlayerOnePluginApi) {
   let unregister: (() => void) | undefined;
   return {
     id: "memory-space-provider",

@@ -102,7 +102,7 @@ export async function readTranscript(
  * so the two surfaces cannot drift. Raw-debug philosophy: surface everything
  * the entry actually carries -- real per-message token usage (not just the
  * char-count estimate), model/stopReason/provider/api, provenance, and the
- * typed `openclawSystem` metadata on system entries (which are stored as
+ * typed `playerOneSystem` metadata on system entries (which are stored as
  * user-role messages and would otherwise masquerade as plain user rows).
  */
 export function mapTranscriptEntryForDebug(entry: TranscriptEntry, index: number): Record<string, unknown> {
@@ -133,9 +133,9 @@ export function mapTranscriptEntryForDebug(entry: TranscriptEntry, index: number
   const out: Record<string, unknown> = { index, role: msg.role, raw: entry };
 
   // System entries (errors / limits / restarts / notices) are persisted as
-  // user-role messages with `openclawSystem` metadata. Re-badge them so the
+  // user-role messages with `playerOneSystem` metadata. Re-badge them so the
   // debug view shows what they are; keep the stored role for fidelity.
-  const system = (msg as Record<string, unknown>).openclawSystem;
+  const system = (msg as Record<string, unknown>).playerOneSystem;
   if (system && typeof system === "object") {
     out.role = "system-entry";
     out.storedRole = msg.role;

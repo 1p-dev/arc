@@ -18,11 +18,11 @@ const savedEnv: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-profile-update-"));
-  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_AGENT_FILES"]) savedEnv[k] = process.env[k];
-  process.env.EASY_STATE_DIR = stateDir;
-  delete process.env.EASY_CONFIG_PATH;
-  process.env.EASY_AGENT_FILES = "only";
-  fs.writeFileSync(path.join(stateDir, "openclaw.json"), "{}\n");
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES"]) savedEnv[k] = process.env[k];
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
+  fs.writeFileSync(path.join(stateDir, "1p.json"), "{}\n");
 });
 
 afterAll(async () => {

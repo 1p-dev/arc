@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/kimi-provider",
+  "name": "@player-one/kimi-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy Kimi provider plugin",
+  "description": "Player One Kimi provider plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

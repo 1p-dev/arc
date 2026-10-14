@@ -1,10 +1,10 @@
 import { useState, useEffect } from "react";
 import { Loader2, Eye, EyeOff, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
-import { EASY_SURFACE } from "@/components/EasyLogo";
-import { EasyLoginMark, LoginLogo, useTenantLogo } from "./LoginLogo";
+import { PLAYER_ONE_SURFACE } from "@/components/PlayerOneLogo";
+import { PlayerOneLoginMark, LoginLogo, useTenantLogo } from "./LoginLogo";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getEasyAuthUrl, isDirectMode, sessionFrom } from "@/gateway/settings";
-import { createEasyAuthApi } from "@/gateway/easyAuthApi";
+import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getPlayerOneAuthUrl, isDirectMode, sessionFrom } from "@/gateway/settings";
+import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
 import { loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
 import type { GatewayConfig } from "@/gateway/types";
 import { ConnectionStatus } from "./ConnectionStatus";
@@ -57,16 +57,16 @@ export function SetupForm({ initialError }: SetupFormProps) {
     // no saved config exists, so a LAN device hitting :3248 gets
     // ws://<lan-ip>:19001 prefilled. Token still has to be entered.
     const saved = loadConfig();
-    return { ...defaultConfig, ...saved, sidecarUrl: getEasyAuthUrl() };
+    return { ...defaultConfig, ...saved, sidecarUrl: getPlayerOneAuthUrl() };
   });
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const apiUrl = getEasyAuthUrl();
+  const apiUrl = getPlayerOneAuthUrl();
   const [showPassword, setShowPassword] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [loginError, setLoginError] = useState<unknown>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
-  // Easy auth now runs in the runtime process. Keep the reachability probe for
+  // Player One auth now runs in the runtime process. Keep the reachability probe for
   // status messaging, but default to true and never block the login form.
   const [gatewayReachable, setGatewayReachable] = useState(() => lastGatewayReachable);
   const [showSlowNotice, setShowSlowNotice] = useState(false);
@@ -100,13 +100,13 @@ export function SetupForm({ initialError }: SetupFormProps) {
   // mount-time check, so the note sat there unchanged however long the
   // instance took, and never cleared itself once the instance came up.
   useEffect(() => {
-    if (direct) return; // direct mode connects with a runtime token; no Easy auth probe
+    if (direct) return; // direct mode connects with a runtime token; no Player One auth probe
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const probe = async () => {
       try {
-        const s = await createEasyAuthApi(apiUrl, () => "").gatewayStatus();
+        const s = await createPlayerOneAuthApi(apiUrl, () => "").gatewayStatus();
         if (cancelled) return;
         lastGatewayReachable = s.gatewayReachable;
         setGatewayReachable(s.gatewayReachable);
@@ -185,11 +185,11 @@ export function SetupForm({ initialError }: SetupFormProps) {
         gateway.connect(config);
         setLoginError(null);
       } else {
-        const easyAuthApi = createEasyAuthApi(apiUrl, () => "");
-        // Send the device identity so Easy auth binds this session to the
+        const playerOneAuthApi = createPlayerOneAuthApi(apiUrl, () => "");
+        // Send the device identity so Player One auth binds this session to the
         // device (enables server-side device-revoke).
         const { deviceId } = await loadOrCreateDeviceIdentity();
-        const loginResponse = await easyAuthApi.login(username, password, deviceId);
+        const loginResponse = await playerOneAuthApi.login(username, password, deviceId);
 
         const config: GatewayConfig = {
           ...form,
@@ -234,7 +234,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
     }
   }
 
-  // Runtime reachability no longer blocks login. If Easy auth can mint a
+  // Runtime reachability no longer blocks login. If Player One auth can mint a
   // session but the runtime is still waking, we let the user sign in and hand
   // off to the ConnectionManager, which sits on the connecting/retry card until
   // the runtime comes up -- same auto-retry as any other reconnect.
@@ -247,7 +247,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
   return (
     <div className="auth-mobile-dark min-h-screen flex bg-background">
       {/* Left decorative panel — sits on the dark slate brand surface */}
-      <div className="hidden lg:flex lg:w-[45%] relative overflow-hidden text-white" style={{ backgroundColor: EASY_SURFACE }}>
+      <div className="hidden lg:flex lg:w-[45%] relative overflow-hidden text-white" style={{ backgroundColor: PLAYER_ONE_SURFACE }}>
         <div className="dot-grid-drift absolute opacity-[0.07]" style={{
           // Oversized so the breathing zoom's scale-down never exposes an edge
           // inside the overflow-hidden panel.
@@ -265,8 +265,8 @@ export function SetupForm({ initialError }: SetupFormProps) {
             <p className="text-base opacity-60 leading-relaxed">
               Sign in to your installation to deploy agent teams, coordinate jobs, and keep every run on track, all from one place.
             </p>
-            {/* A tenant logo takes the top slot; Easy steps down to here. */}
-            {tenantLogo && <EasyLoginMark className="h-4" />}
+            {/* A tenant logo takes the top slot; Player One steps down to here. */}
+            {tenantLogo && <PlayerOneLoginMark className="h-4" />}
           </div>
 
           <p className="text-xs opacity-30">
@@ -278,7 +278,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
       {/* Right form panel — light split-panel on lg+, full dark slate on mobile */}
       <div className="flex-1 flex flex-col">
         {/* Mobile logo — the same marks on the same slate surface. There is no
-            panel description here, so Easy steps down to sit under the tenant
+            panel description here, so Player One steps down to sit under the tenant
             logo instead. */}
         <div className="lg:hidden flex flex-col items-center gap-3 pt-12 pb-2">
           {/* Row wrappers: the marks self-start, which a column would left-align. */}
@@ -287,7 +287,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
           </div>
           {tenantLogo && (
             <div className="flex">
-              <EasyLoginMark className="h-4" />
+              <PlayerOneLoginMark className="h-4" />
             </div>
           )}
         </div>
@@ -333,7 +333,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
                 {/* autoComplete="off": this is a machine credential for one
                     gateway, not an account password. Left unmarked, it is the
                     only password-typed field on the form, so a manager offers
-                    to save it as the Easy account's password and then fills it
+                    to save it as the Player One account's password and then fills it
                     back into the real password box next visit. */}
                 <input
                   id="gateway-token"
@@ -359,7 +359,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
               </div>
             </div>
             </>) : (<>
-            {/* Easy auth mode: username and password */}
+            {/* Player One auth mode: username and password */}
             <div className="space-y-2">
               <label htmlFor="login-username" className="text-sm font-medium text-foreground">Username</label>
               {/* A username is a literal string, so the phone's helpful

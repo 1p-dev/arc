@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
-import { easyStatePath } from "../../../canon/paths.js";
+import { playerOneStatePath } from "../../../canon/paths.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 /**
@@ -8,10 +8,10 @@ import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
  *
  * Stores each agent's group assignment and per-agent allow/deny overrides
  * in `plugin-state.json` under `toolConfig[agentId]`. We never write this
- * to openclaw.json -- the runtime's strict schema rejects unknown keys.
+ * to 1p.json -- the runtime's strict schema rejects unknown keys.
  *
  * The resolved tool config (profile/alsoAllow/deny) is written to
- * openclaw.json by the provisioning sweep; this file only holds the
+ * 1p.json by the provisioning sweep; this file only holds the
  * inputs (group + operator overrides). Those inputs are the operator's,
  * and nothing here throws them away -- see TOOL_CONFIG_VERSION for what a
  * version bump does and does not do.
@@ -56,12 +56,12 @@ type ToolConfigMap = Record<string, AgentToolConfig>;
 // one copy leave the other serving the config it loaded at boot
 // (plugin-graph-singleton.test.ts proves the two graphs share this).
 const cacheState = resolveGlobalSingleton<{ cache: ToolConfigMap | null }>(
-  Symbol.for("easy.tool-registry.agent-tool-config"),
+  Symbol.for("player-one.tool-registry.agent-tool-config"),
   () => ({ cache: null }),
 );
 
 function pluginStatePath(): string {
-  return easyStatePath(PLUGIN_STATE_BASENAME);
+  return playerOneStatePath(PLUGIN_STATE_BASENAME);
 }
 
 function readPluginStateSync(): Record<string, unknown> {
@@ -139,7 +139,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  *
  * Deliberately NOT classified against the live catalogue. `listTools()` at
  * the moment `loadToolConfigCache` runs is incomplete: the boot primes this
- * cache (easy-registrations/install.ts) BEFORE `registerDynamicToolsOnBoot`,
+ * cache (player-one-registrations/install.ts) BEFORE `registerDynamicToolsOnBoot`,
  * and a tenant's dynamic tools are named in stored overrides
  * (`restoredFrom: "dynamic-tool"` in the #658 preview). Reading "absent from
  * the catalogue" as "stale" at that instant would delete exactly the grants
@@ -192,7 +192,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  *   receive the first-class Fold runtime controls.
  * v12 → v13 (2026-08-09): `channel_pairing` added to the main provisioning
  *   group so channel setup can approve inbound DM pairing without invoking a
- *   nested Easy CLI process.
+ *   nested Player One CLI process.
  * v13 → v14 (2026-09-14): `channel_inbound` added to the main provisioning
  *   group. Without the bump the name reaches a stored policy that predates it,
  *   where it resolves to nothing and is reported as an unknown tool; the

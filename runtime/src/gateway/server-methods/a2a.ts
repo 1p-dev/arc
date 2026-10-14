@@ -1018,7 +1018,7 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
  * WHAT IT IS WORTH, EXACTLY, AND IT IS UNCHANGED. `client.mode` is
  * self-declared in the connect frame, so an allow-list raises the bar and is
  * still not a boundary: anything that can already run as the operator can
- * declare `ui`. `easy gateway call` is unvalidated and runs with the CLI's
+ * declare `ui`. `1p gateway call` is unvalidated and runs with the CLI's
  * default operator scopes, which include pairing. That is the same statement
  * this house already makes about `device.pair.approve`, and section 01's
  * acceptance line says it: no model-driven surface reaches these, and an agent

@@ -4,7 +4,7 @@ description: "The Scheduled Jobs page (/cron) and a job's own page (/cron/<jobId
 tags: [scheduled, scheduled-jobs, schedule, cron, recurring, timer, timers, callback, run-now, pause, resume, needs-attention, failing, run-history, recent-runs, past-runs, flow-triggers, failure-notice, not-delivered, create, edit, clone, delete]
 parent: ui-manage
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F551"
 disable-model-invocation: true
 ---

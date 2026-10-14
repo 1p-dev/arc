@@ -95,7 +95,7 @@ export const SUB_CLI_DESCRIPTORS = [
   },
   {
     name: "plugins",
-    description: "Manage Easy plugins and extensions",
+    description: "Manage Player One plugins and extensions",
     hasSubcommands: true,
   },
   {
@@ -125,7 +125,7 @@ export const SUB_CLI_DESCRIPTORS = [
   },
   {
     name: "update",
-    description: "Update Easy and inspect update channel status",
+    description: "Update Player One and inspect update channel status",
     hasSubcommands: true,
   },
   {

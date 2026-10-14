@@ -12,7 +12,7 @@ import type { VaultAuthorizationContext } from "./types.js";
 /**
  * ── The pin ───────────────────────────────────────────────────────────────────
  *
- * The partial shakedown of 0.3.192 ran the same `easy-vault env` command twice,
+ * The partial shakedown of 0.3.192 ran the same `player-one-vault env` command twice,
  * ninety seconds apart, against an item the same agent had just imported. The
  * first run was refused by the broker with `registration_denied`; the second
  * succeeded with no grant, no edit and no change of any kind in between.

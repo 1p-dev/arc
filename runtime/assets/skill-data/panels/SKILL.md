@@ -5,7 +5,7 @@ description: "Show files, folders, sites, the managed browser, flows, agent temp
 tier: deferred
 tags: [tabs, tab, panel, preview, show, beside-the-chat, open-tabs, panel-event, file, folder, site, url, browser, flow, forge, provider-approval]
 metadata:
-  {"easy": {"emoji": "🗂️"}}
+  {"player-one": {"emoji": "🗂️"}}
 disable-model-invocation: true
 ---
 
@@ -53,7 +53,7 @@ While any tab is open, the context ends with the current state:
 - t3 "Site picker" (url): "/__files__/<id>/", is now at "/__files__/<id>/compare.html"
 ```
 
-A tab says where the person is inside it when that differs from what it opened with: the file open in a Files tab (or the folder it lists), and the page a site on Easy's own address moved on to. Another site's location and a PDF's page are not visible to Easy, and a scroll position is kept for the person but never told.
+A tab says where the person is inside it when that differs from what it opened with: the file open in a Files tab (or the folder it lists), and the page a site on Player One's own address moved on to. Another site's location and a PDF's page are not visible to Player One, and a scroll position is kept for the person but never told.
 
 When the person opens, closes or switches tabs, or moves inside one, a silent entry records it, without starting a turn:
 
@@ -73,4 +73,4 @@ Some sites forbid being shown inside another page. The open still succeeds, the 
 
 ## Other surfaces
 
-Tabs show only in the web chat. On any other channel the tool refuses with `panels_unsupported_channel`: send the file or link in your reply instead. In the Easy Rider panel the visible tab opens in a viewer window of its own (`ui-rider-panel`).
+Tabs show only in the web chat. On any other channel the tool refuses with `panels_unsupported_channel`: send the file or link in your reply instead. In the Sidekick panel the visible tab opens in a viewer window of its own (`ui-sidekick-panel`).

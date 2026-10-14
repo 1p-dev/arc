@@ -1,4 +1,4 @@
-import { curatedDefaultFor } from "easy/plugin-sdk/curated-models";
+import { curatedDefaultFor } from "player-one/plugin-sdk/curated-models";
 import {
   assertOkOrThrowHttpError,
   describeImageWithModel,
@@ -10,7 +10,7 @@ import {
   type MediaUnderstandingProvider,
   type VideoDescriptionRequest,
   type VideoDescriptionResult,
-} from "easy/plugin-sdk/media-understanding";
+} from "player-one/plugin-sdk/media-understanding";
 import { normalizeGoogleModelId, parseGeminiAuth } from "./runtime-api.js";
 
 export const DEFAULT_GOOGLE_AUDIO_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";

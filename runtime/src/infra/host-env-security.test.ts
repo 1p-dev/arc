@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { requireEasyEnvAlias } from "../canon/env-names.js";
-import { EASY_CLI_ENV_VALUE } from "./easy-exec-env.js";
+import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
+import { PLAYER_ONE_CLI_ENV_VALUE } from "./player-one-exec-env.js";
 import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
@@ -78,7 +78,7 @@ describe("isDangerousHostEnvVarName", () => {
   });
 });
 
-const LEGACY_CLI_ENV_VAR = requireEasyEnvAlias("EASY_CLI").legacy;
+const LEGACY_CLI_ENV_VAR = requirePlayerOneEnvAlias("PLAYER_ONE_CLI").legacy;
 
 describe("sanitizeHostExecEnv", () => {
   it("removes dangerous inherited keys while preserving PATH", () => {
@@ -93,12 +93,12 @@ describe("sanitizeHostExecEnv", () => {
     });
 
     expect(env).toEqual({
-      EASY_CLI: EASY_CLI_ENV_VALUE,
+      PLAYER_ONE_CLI: PLAYER_ONE_CLI_ENV_VALUE,
       // The exec marker is set under both spellings for the compat window: a
       // tenant shell startup file reads whichever one it was written against
       // (R2, 2026-09-03). Composed from the canon, so the two names cannot
       // collapse into one under a mechanical flip.
-      [LEGACY_CLI_ENV_VAR]: EASY_CLI_ENV_VALUE,
+      [LEGACY_CLI_ENV_VAR]: PLAYER_ONE_CLI_ENV_VALUE,
       PATH: "/usr/bin:/bin",
       OK: "1",
     });
@@ -132,7 +132,7 @@ describe("sanitizeHostExecEnv", () => {
     });
 
     expect(env.PATH).toBe("/usr/bin:/bin");
-    expect(env.EASY_CLI).toBe(EASY_CLI_ENV_VALUE);
+    expect(env.PLAYER_ONE_CLI).toBe(PLAYER_ONE_CLI_ENV_VALUE);
     expect(env.BASH_ENV).toBeUndefined();
     expect(env.GIT_SSH_COMMAND).toBeUndefined();
     expect(env.GIT_EXEC_PATH).toBeUndefined();
@@ -161,7 +161,7 @@ describe("sanitizeHostExecEnv", () => {
     });
 
     expect(env.PATH).toBe("/usr/bin:/bin");
-    expect(env.EASY_CLI).toBe(EASY_CLI_ENV_VALUE);
+    expect(env.PLAYER_ONE_CLI).toBe(PLAYER_ONE_CLI_ENV_VALUE);
     expect(env.OK).toBe("1");
     expect(env.SHELLOPTS).toBeUndefined();
     expect(env.PS4).toBeUndefined();
@@ -180,7 +180,7 @@ describe("sanitizeHostExecEnv", () => {
     });
 
     expect(env.GOOD_KEY).toBe("ok");
-    expect(env.EASY_CLI).toBe(EASY_CLI_ENV_VALUE);
+    expect(env.PLAYER_ONE_CLI).toBe(PLAYER_ONE_CLI_ENV_VALUE);
     expect(env[" BAD KEY"]).toBeUndefined();
     expect(env["NOT-PORTABLE"]).toBeUndefined();
   });
@@ -197,7 +197,7 @@ describe("sanitizeHostExecEnv", () => {
     });
 
     expect(env.PATH).toBe("/custom/bin");
-    expect(env.EASY_CLI).toBe(EASY_CLI_ENV_VALUE);
+    expect(env.PLAYER_ONE_CLI).toBe(PLAYER_ONE_CLI_ENV_VALUE);
   });
 
   it("drops non-string inherited values while preserving non-portable inherited keys", () => {
@@ -213,8 +213,8 @@ describe("sanitizeHostExecEnv", () => {
     });
 
     expect(env).toEqual({
-      EASY_CLI: EASY_CLI_ENV_VALUE,
-      [LEGACY_CLI_ENV_VAR]: EASY_CLI_ENV_VALUE,
+      PLAYER_ONE_CLI: PLAYER_ONE_CLI_ENV_VALUE,
+      [LEGACY_CLI_ENV_VAR]: PLAYER_ONE_CLI_ENV_VALUE,
       PATH: "/usr/bin:/bin",
       GOOD: "1",
       "NOT-PORTABLE": "x",
@@ -299,12 +299,12 @@ describe("sanitizeSystemRunEnvOverrides", () => {
     const overrides = sanitizeSystemRunEnvOverrides({
       shellWrapper: false,
       overrides: {
-        OPENCLAW_TEST: "1",
+        PLAYER_ONE_TEST: "1",
         TOKEN: "abc",
       },
     });
     expect(overrides).toEqual({
-      OPENCLAW_TEST: "1",
+      PLAYER_ONE_TEST: "1",
       TOKEN: "abc",
     });
   });
@@ -313,7 +313,7 @@ describe("sanitizeSystemRunEnvOverrides", () => {
     const overrides = sanitizeSystemRunEnvOverrides({
       shellWrapper: true,
       overrides: {
-        OPENCLAW_TEST: "1",
+        PLAYER_ONE_TEST: "1",
         TOKEN: "abc",
         LANG: "C",
         LC_ALL: "C",
@@ -359,7 +359,7 @@ describe("shell wrapper exploit regression", () => {
     if (process.platform === "win32" || !fs.existsSync(bashPath)) {
       return;
     }
-    const marker = path.join(os.tmpdir(), `easy-ps4-marker-${process.pid}-${Date.now()}`);
+    const marker = path.join(os.tmpdir(), `player-one-ps4-marker-${process.pid}-${Date.now()}`);
     try {
       fs.unlinkSync(marker);
     } catch {
@@ -397,9 +397,9 @@ describe("git env exploit regression", () => {
       return;
     }
 
-    const helperDir = fs.mkdtempSync(path.join(os.tmpdir(), `easy-git-exec-path-${process.pid}-${Date.now()}-`));
+    const helperDir = fs.mkdtempSync(path.join(os.tmpdir(), `player-one-git-exec-path-${process.pid}-${Date.now()}-`));
     const helperPath = path.join(helperDir, "git-remote-https");
-    const marker = path.join(os.tmpdir(), `easy-git-exec-path-marker-${process.pid}-${Date.now()}`);
+    const marker = path.join(os.tmpdir(), `player-one-git-exec-path-marker-${process.pid}-${Date.now()}`);
     try {
       clearMarker(marker);
       fs.writeFileSync(helperPath, `#!/bin/sh\ntouch ${JSON.stringify(marker)}\nexit 1\n`, "utf8");
@@ -436,7 +436,7 @@ describe("git env exploit regression", () => {
       return;
     }
 
-    const marker = path.join(os.tmpdir(), `easy-git-ssh-command-${process.pid}-${Date.now()}`);
+    const marker = path.join(os.tmpdir(), `player-one-git-ssh-command-${process.pid}-${Date.now()}`);
     clearMarker(marker);
 
     const target = "ssh://127.0.0.1:1/does-not-matter";

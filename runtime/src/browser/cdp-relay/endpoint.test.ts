@@ -437,7 +437,7 @@ describe("the CDP relay endpoint's pump", () => {
   it("carries a navigation's worth of events without dropping or reordering one", async () => {
     // Measured against a real Chromium through this endpoint: one navigation of
     // a page with 61 subresources produced 471 event frames and 285 kB of
-    // `rider.cdp.event` payloads in 318 ms. Each one is its own node event, so
+    // `sidekick.cdp.event` payloads in 318 ms. Each one is its own node event, so
     // the relay has to take them as a burst and put them on the wire in the
     // order they came.
     const node = createScriptedNode();
@@ -495,16 +495,16 @@ describe("the CDP relay endpoint's lifetime", () => {
 
     client.send({ id: 2, method: "Input.dispatchMouseEvent", sessionId: "TAB-SESSION-1" });
     await settle();
-    node.refuse(2, "RIDER_PAUSED_BY_USER", "the person took control");
+    node.refuse(2, "SIDEKICK_PAUSED_BY_USER", "the person took control");
 
     const reply = await client.waitFor((frame) => frame.id === 2, "the refusal");
-    expect(reply.error?.message).toContain("RIDER_PAUSED_BY_USER");
+    expect(reply.error?.message).toContain("SIDEKICK_PAUSED_BY_USER");
     expect(reply.error?.message).toContain("the person took control");
 
     const closeInfo = await client.closeInfo();
     expect(closeInfo.code).toBe(1001);
-    expect(closeInfo.reason).toContain("RIDER_PAUSED_BY_USER");
-    expect(endpoint.closedReason).toContain("RIDER_PAUSED_BY_USER");
+    expect(closeInfo.reason).toContain("SIDEKICK_PAUSED_BY_USER");
+    expect(endpoint.closedReason).toContain("SIDEKICK_PAUSED_BY_USER");
     // The gates moved underneath us; there is nothing left to detach from.
     expect(node.detachCount).toBe(0);
   });
@@ -590,11 +590,11 @@ describe("the CDP relay endpoint's lifetime", () => {
   it("carries a refusal to attach up with its own code, and starts nothing", async () => {
     const node = createScriptedNode({
       onAttach: () => {
-        throw new CdpRelayNodeError("RIDER_TOOL_NOT_GRANTED", "Act on the page is not ticked");
+        throw new CdpRelayNodeError("SIDEKICK_TOOL_NOT_GRANTED", "Act on the page is not ticked");
       },
     });
     await expect(startCdpRelayEndpoint({ transport: node.transport })).rejects.toMatchObject({
-      code: "RIDER_TOOL_NOT_GRANTED",
+      code: "SIDEKICK_TOOL_NOT_GRANTED",
       message: "Act on the page is not ticked",
     });
   });

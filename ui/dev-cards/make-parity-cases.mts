@@ -4,7 +4,7 @@
  * before recipes as the store keeps them (each fixture's `expected`, frozen by
  * DECISIONS 60, under the name the migration kept as its recipe), into card
  * records that `gallery-lists.html` draws between two lines of a mock reply. The fixtures
- * hold the v3 demo's own data (planning/ui-cards/demo/easy-cards-v2.html),
+ * hold the v3 demo's own data (planning/ui-cards/demo/player-one-cards-v2.html),
  * so each card can be set beside its demo section again
  * (planning/ui-cards/lanes/parity.md). Nothing here ships.
  *
@@ -35,7 +35,7 @@ const records = files.map((file) => {
     recipe: input.name,
     record: {
       version: "0.9.1",
-      catalogue: "easy-chat",
+      catalogue: "player-one-chat",
       uiId: `ui_${id.replace(/[^a-z0-9]/g, "")}`,
       sessionKey: "gallery",
       projectId: null,

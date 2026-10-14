@@ -249,7 +249,7 @@ export type ProjectsBackupState = {
   /**
    * Direct project-to-source edges needed to compensate a project graph change.
    * Fold source configuration remains owned by the context-sources subsystem.
-   * Optional for snapshots created before these edges moved into easy.db.
+   * Optional for snapshots created before these edges moved into 1p.db.
    */
   projectFoldSources?: Array<{
     projectId: string;

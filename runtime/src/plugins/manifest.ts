@@ -7,13 +7,13 @@ import type { PluginConfigUiHint, PluginKind, ProviderAuthKind } from "./types.j
 
 /**
  * The manifest filename pair is a canon fact
- * (`canon/plugin-manifest-filename.ts`): `easy.plugin.json` for Easy-authored
+ * (`canon/plugin-manifest-filename.ts`): `1p.plugin.json` for Player One-authored
  * extensions, `openclaw.plugin.json` for the ones inherited from the upstream
- * fork, both accepted and the Easy one preferred. Re-exported here so the
+ * fork, both accepted and the Player One one preferred. Re-exported here so the
  * plugins domain keeps one import site for it.
  */
 export {
-  EASY_PLUGIN_MANIFEST_FILENAME,
+  PLAYER_ONE_PLUGIN_MANIFEST_FILENAME,
   hasPluginManifestIn,
   INHERITED_PLUGIN_MANIFEST_FILENAME,
   PLUGIN_MANIFEST_FILENAMES,
@@ -309,7 +309,7 @@ export type PluginPackageInstall = {
   minHostVersion?: string;
 };
 
-export type EasyPackageStartup = {
+export type PlayerOnePackageStartup = {
   /**
    * Opt-in for channel plugins whose `setupEntry` fully covers the runtime
    * startup surface needed before the server starts listening.
@@ -324,12 +324,12 @@ export type EasyPackageStartup = {
   registerChannelBeforeConfigured?: boolean;
 };
 
-export type EasyPackageManifest = {
+export type PlayerOnePackageManifest = {
   extensions?: string[];
   setupEntry?: string;
   channel?: PluginPackageChannel;
   install?: PluginPackageInstall;
-  startup?: EasyPackageStartup;
+  startup?: PlayerOnePackageStartup;
 };
 
 export const DEFAULT_PLUGIN_ENTRY_CANDIDATES = ["index.ts", "index.js", "index.mjs", "index.cjs"] as const;
@@ -345,9 +345,9 @@ export type PackageManifest = {
   name?: string;
   version?: string;
   description?: string;
-} & Partial<Record<ManifestKey, EasyPackageManifest>>;
+} & Partial<Record<ManifestKey, PlayerOnePackageManifest>>;
 
-export function getPackageManifestMetadata(manifest: PackageManifest | undefined): EasyPackageManifest | undefined {
+export function getPackageManifestMetadata(manifest: PackageManifest | undefined): PlayerOnePackageManifest | undefined {
   if (!manifest) {
     return undefined;
   }

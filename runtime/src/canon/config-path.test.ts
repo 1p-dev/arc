@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import * as oldHome from "../config/paths.js";
 import {
   CONFIG_FILENAME,
-  EASY_CONFIG_FILENAME,
-  EASY_STATE_DIRNAME,
+  PLAYER_ONE_CONFIG_FILENAME,
+  PLAYER_ONE_STATE_DIRNAME,
   LEGACY_CONFIG_FILENAMES,
   LEGACY_STATE_DIRNAMES,
   NEW_STATE_DIRNAME,
@@ -21,7 +21,7 @@ import {
   resolveStateDir,
   setSplitSpellingNoticeEmitterForTests,
 } from "./config-path.js";
-import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "./env-names.js";
+import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV } from "./env-names.js";
 
 function readRepoFile(relativeFromRepoRoot: string): string {
   return fs.readFileSync(fileURLToPath(new URL(`../../../${relativeFromRepoRoot}`, import.meta.url)), "utf8");
@@ -44,7 +44,7 @@ afterEach(() => {
   }
 });
 
-/** Env with a controlled home and none of the openclaw overrides set. */
+/** Env with a controlled home and none of the Player One overrides set. */
 function envWithHome(home: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   return { HOME: home, ...extra } as NodeJS.ProcessEnv;
 }
@@ -65,19 +65,19 @@ describe("canon config-path: the old home re-exports the canon fact", () => {
 describe("canon config-path: pre-canon behaviour pinned", () => {
   it("state dir: env override is trimmed and ~-expanded", () => {
     const home = makeTempHome();
-    const env = envWithHome(home, { EASY_STATE_DIR: "  ~/state  " });
+    const env = envWithHome(home, { PLAYER_ONE_STATE_DIR: "  ~/state  " });
     expect(resolveStateDir(env)).toBe(path.resolve(home, "state"));
   });
 
-  it("state dir: prefers existing ~/.openclaw, falls back to an existing legacy dir, else the Easy default", () => {
+  it("state dir: prefers existing ~/.1p, falls back to an existing legacy dir, else the Player One default", () => {
     const home = makeTempHome();
     const env = envWithHome(home);
     const newDir = path.join(home, NEW_STATE_DIRNAME);
     const legacyDir = path.join(home, LEGACY_STATE_DIRNAMES[0]);
 
-    // Nothing exists: the fresh-install default is ~/.easy (amended 1.1
+    // Nothing exists: the fresh-install default is ~/.1p (amended 1.1
     // ruling; a fresh install never learns the old name).
-    expect(resolveStateDir(env)).toBe(path.join(home, ".easy"));
+    expect(resolveStateDir(env)).toBe(path.join(home, ".1p"));
 
     fs.mkdirSync(legacyDir, { recursive: true });
     expect(resolveStateDir(env)).toBe(legacyDir);
@@ -86,19 +86,19 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
     expect(resolveStateDir(env)).toBe(newDir);
   });
 
-  it("canonical config path: EASY_CONFIG_PATH is trimmed and ~-expanded (the gateway semantic)", () => {
+  it("canonical config path: PLAYER_ONE_CONFIG_PATH is trimmed and ~-expanded (the gateway semantic)", () => {
     const home = makeTempHome();
-    const env = envWithHome(home, { EASY_CONFIG_PATH: "  ~/cfg/openclaw.json5  " });
-    expect(resolveCanonicalConfigPath(env)).toBe(path.resolve(home, "cfg", "openclaw.json5"));
+    const env = envWithHome(home, { PLAYER_ONE_CONFIG_PATH: "  ~/cfg/player-one.json5  " });
+    expect(resolveCanonicalConfigPath(env)).toBe(path.resolve(home, "cfg", "player-one.json5"));
   });
 
-  it("canonical config path: openclaw.json where it exists, easy.json for a first write", () => {
+  it("canonical config path: 1p.json where it exists, 1p.json for a first write", () => {
     const home = makeTempHome();
     const stateDir = path.join(home, "state");
-    const env = envWithHome(home, { EASY_STATE_DIR: stateDir });
-    // Empty state dir: a first write creates the Easy name (amended 1.1).
+    const env = envWithHome(home, { PLAYER_ONE_STATE_DIR: stateDir });
+    // Empty state dir: a first write creates the Player One name (amended 1.1).
     fs.mkdirSync(stateDir, { recursive: true });
-    expect(resolveCanonicalConfigPath(env)).toBe(path.join(path.resolve(stateDir), "easy.json"));
+    expect(resolveCanonicalConfigPath(env)).toBe(path.join(path.resolve(stateDir), "1p.json"));
     // An existing old-named config still wins, untouched.
     fs.writeFileSync(path.join(stateDir, CONFIG_FILENAME), "{}\n", "utf-8");
     expect(resolveCanonicalConfigPath(env)).toBe(path.join(path.resolve(stateDir), CONFIG_FILENAME));
@@ -108,7 +108,7 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
     const home = makeTempHome();
     const stateDir = path.join(home, "state");
     fs.mkdirSync(stateDir, { recursive: true });
-    const env = envWithHome(home, { EASY_STATE_DIR: stateDir });
+    const env = envWithHome(home, { PLAYER_ONE_STATE_DIR: stateDir });
 
     const legacyFile = path.join(stateDir, LEGACY_CONFIG_FILENAMES[0]);
     fs.writeFileSync(legacyFile, "{}\n", "utf-8");
@@ -123,22 +123,22 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
   it("candidate order: explicit env path short-circuits; state-dir candidates precede default dirs", () => {
     const home = makeTempHome();
     const stateDir = path.join(home, "state");
-    const explicitEnv = envWithHome(home, { EASY_CONFIG_PATH: "/explicit/openclaw.json" });
-    expect(resolveDefaultConfigCandidates(explicitEnv)).toEqual([path.resolve("/explicit/openclaw.json")]);
+    const explicitEnv = envWithHome(home, { PLAYER_ONE_CONFIG_PATH: "/explicit/1p.json" });
+    expect(resolveDefaultConfigCandidates(explicitEnv)).toEqual([path.resolve("/explicit/1p.json")]);
 
-    const env = envWithHome(home, { EASY_STATE_DIR: stateDir });
+    const env = envWithHome(home, { PLAYER_ONE_STATE_DIR: stateDir });
     const resolvedState = path.resolve(stateDir);
     // The PREFERRED spelling leads on both axes (the 2026-09-02 ruling), and
     // MEMBERSHIP is unchanged: every directory and every filename is still
     // listed, which is what keeps `infra/agent-protected-path.ts` guarding
     // both spellings of the config file. Nothing exists in this fixture, so
-    // the preference is the fresh-install one -- Easy first -- and only an
+    // the preference is the fresh-install one -- Player One first -- and only an
     // EXISTING candidate is ever returned, so order decides nothing here.
-    const easyFirst = [EASY_CONFIG_FILENAME, CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES];
-    const inDir = (dir: string) => easyFirst.map((name) => path.join(dir, name));
+    const playerOneFirst = [PLAYER_ONE_CONFIG_FILENAME, CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES];
+    const inDir = (dir: string) => playerOneFirst.map((name) => path.join(dir, name));
     const expected = [
       ...inDir(resolvedState),
-      ...inDir(path.join(home, EASY_STATE_DIRNAME)),
+      ...inDir(path.join(home, PLAYER_ONE_STATE_DIRNAME)),
       ...inDir(path.join(home, NEW_STATE_DIRNAME)),
       ...LEGACY_STATE_DIRNAMES.flatMap((dir) => inDir(path.join(home, dir))),
     ];
@@ -147,10 +147,10 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
     expect([...resolveDefaultConfigCandidates(env)].toSorted()).toEqual(
       [
         resolvedState,
-        ...[EASY_STATE_DIRNAME, NEW_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES].map((dir) => path.join(home, dir)),
+        ...[PLAYER_ONE_STATE_DIRNAME, NEW_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES].map((dir) => path.join(home, dir)),
       ]
         .flatMap((dir) =>
-          [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, EASY_CONFIG_FILENAME].map((name) => path.join(dir, name)),
+          [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, PLAYER_ONE_CONFIG_FILENAME].map((name) => path.join(dir, name)),
         )
         .toSorted(),
     );
@@ -165,9 +165,9 @@ describe("canon config-path: the split-spelling valve says so out loud", () => {
   it("names both paths once when the two spellings are distinct real trees", () => {
     const home = makeTempHome();
     const oldDir = path.join(home, NEW_STATE_DIRNAME);
-    const easyDir = path.join(home, EASY_STATE_DIRNAME);
+    const playerOneDir = path.join(home, PLAYER_ONE_STATE_DIRNAME);
     fs.mkdirSync(oldDir, { recursive: true });
-    fs.mkdirSync(easyDir, { recursive: true });
+    fs.mkdirSync(playerOneDir, { recursive: true });
     const lines: string[] = [];
     setSplitSpellingNoticeEmitterForTests((line) => lines.push(line));
 
@@ -181,8 +181,8 @@ describe("canon config-path: the split-spelling valve says so out loud", () => {
     expect(resolveStateDir(env)).toBe(oldDir);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(oldDir);
-    expect(lines[0]).toContain(easyDir);
-    expect(lines[0]).toContain("[easy-name-split]");
+    expect(lines[0]).toContain(playerOneDir);
+    expect(lines[0]).toContain("[player-one-name-split]");
   });
 
   it("is SILENT on an alias pair, which is the shape it must not fire on", () => {
@@ -191,12 +191,12 @@ describe("canon config-path: the split-spelling valve says so out loud", () => {
     const home = makeTempHome();
     const oldDir = path.join(home, NEW_STATE_DIRNAME);
     fs.mkdirSync(oldDir, { recursive: true });
-    fs.symlinkSync(NEW_STATE_DIRNAME, path.join(home, EASY_STATE_DIRNAME));
+    fs.symlinkSync(NEW_STATE_DIRNAME, path.join(home, PLAYER_ONE_STATE_DIRNAME));
     const lines: string[] = [];
     setSplitSpellingNoticeEmitterForTests((line) => lines.push(line));
 
     const env = envWithHome(home);
-    expect(resolveStateDir(env)).toBe(path.join(home, EASY_STATE_DIRNAME));
+    expect(resolveStateDir(env)).toBe(path.join(home, PLAYER_ONE_STATE_DIRNAME));
     expect(lines).toEqual([]);
   });
 
@@ -206,7 +206,7 @@ describe("canon config-path: the split-spelling valve says so out loud", () => {
     fs.mkdirSync(stateDir, { recursive: true });
     const live = path.join(stateDir, CONFIG_FILENAME);
     fs.writeFileSync(live, '{"probe":"live"}\n', "utf-8");
-    fs.writeFileSync(path.join(stateDir, EASY_CONFIG_FILENAME), "", "utf-8");
+    fs.writeFileSync(path.join(stateDir, PLAYER_ONE_CONFIG_FILENAME), "", "utf-8");
     const lines: string[] = [];
     setSplitSpellingNoticeEmitterForTests((line) => lines.push(line));
 
@@ -214,7 +214,7 @@ describe("canon config-path: the split-spelling valve says so out loud", () => {
     expect(resolveConfigPath(env)).toBe(live);
     expect(resolveCanonicalConfigPath(env)).toBe(live);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(EASY_CONFIG_FILENAME);
+    expect(lines[0]).toContain(PLAYER_ONE_CONFIG_FILENAME);
   });
 });
 
@@ -229,7 +229,7 @@ describe("canon config-path: container preflight source pin", () => {
   const source = readRepoFile("ops/deploy/docker-setup.mjs");
 
   it("asks the canon for the config filename rather than hardcoding one", () => {
-    expect(source).toContain('from "easy/plugin-sdk/state-paths"');
+    expect(source).toContain('from "player-one/plugin-sdk/state-paths"');
     expect(source).toContain("resolveConfigFilenameIn");
     // The hardcode this replaced. A fresh k8s tenant was born on the legacy
     // name because this line ran before the resolver ever did.
@@ -237,7 +237,7 @@ describe("canon config-path: container preflight source pin", () => {
   });
 
   it('PINNED DIVERGENCE: defaults the state dir to "/data/state" (the gateway default is home-derived)', () => {
-    expect(source).toContain('process.env.EASY_STATE_DIR || "/data/state"');
+    expect(source).toContain('process.env.PLAYER_ONE_STATE_DIR || "/data/state"');
   });
 
   it("PINNED DIVERGENCE: knows no legacy state dirs or config filenames", () => {
@@ -246,18 +246,18 @@ describe("canon config-path: container preflight source pin", () => {
     }
   });
 
-  it("PINNED DIVERGENCE: knows only the Easy spellings, and runs after start.sh maps them", () => {
-    // 1.2 flip (2026-09-02): the preflight asks for the Easy names and has no
+  it("PINNED DIVERGENCE: knows only the Player One spellings, and runs after start.sh maps them", () => {
+    // 1.2 flip (2026-09-02): the preflight asks for the Player One names and has no
     // legacy spellings of its own. It does not need them -- ops/deploy/start.sh
     // maps the OpenClaw spellings onto the Easy names before invoking it, and
     // the start.sh env-mapping harness proves that. If the preflight is ever
     // invoked from somewhere that has not mapped, this pin is the reminder.
     // (Names composed from the canon pairs so no legacy literal lands here for
     // a future sweep to flip.)
-    for (const legacyName of [EASY_STATE_DIR_ENV.legacy, EASY_CONFIG_PATH_ENV.legacy]) {
+    for (const legacyName of [PLAYER_ONE_STATE_DIR_ENV.legacy, PLAYER_ONE_CONFIG_PATH_ENV.legacy]) {
       expect(source).not.toContain(legacyName);
     }
-    // And no hardcoded Easy config filename either: the preflight imports the
+    // And no hardcoded Player One config filename either: the preflight imports the
     // constant from the canon, so the fresh-install name has exactly one home.
     //
     // ONE carve-out, and it is not a naming decision: `SEED_CONFIG` is the path
@@ -268,7 +268,7 @@ describe("canon config-path: container preflight source pin", () => {
     // cannot make this pin vacuous: if the pattern stops matching, nothing is
     // removed and the assertion fails on the very line it meant to excuse.
     const withoutSeed = source.replace(/^const SEED_CONFIG = "[^"]*";$/mu, "");
-    expect(withoutSeed).not.toContain(EASY_CONFIG_FILENAME);
+    expect(withoutSeed).not.toContain(PLAYER_ONE_CONFIG_FILENAME);
     expect(readRepoFile("ops/deploy/start.sh")).toContain("docker-setup.mjs");
   });
 });

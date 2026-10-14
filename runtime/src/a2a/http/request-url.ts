@@ -10,7 +10,7 @@
  * webhooks so this route and section 02's ingress use one guard.
  *
  * The configured origin comes from the environment names the runtime already
- * uses for "where can this instance be reached" (`EASY_GATEWAY_PUBLIC_URL` and
+ * uses for "where can this instance be reached" (`PLAYER_ONE_GATEWAY_PUBLIC_URL` and
  * its siblings, the same list the auth service reads). Without one there is
  * nothing to check a reconstruction against, and the honest answer is to refuse
  * rather than accept whatever Host header arrived -- an A2A endpoint that
@@ -19,8 +19,8 @@
  */
 
 import type { IncomingMessage } from "node:http";
-import { EASY_GATEWAY_LISTEN_URL_ENV } from "../../canon/env-names.js";
-import { PUBLIC_GATEWAY_URL_ENV_NAMES } from "../../gateway/easy-auth-service.js";
+import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV } from "../../canon/env-names.js";
+import { PUBLIC_GATEWAY_URL_ENV_NAMES } from "../../gateway/player-one-auth-service.js";
 import { reconstructForwardedRequestUrl } from "../../infra/net/forwarded-request-url.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 // FROM ITS OWNER, NOT THROUGH `service.ts`'s RE-EXPORT. `service.ts:187`
@@ -53,7 +53,7 @@ export type A2aOriginResolution = { ok: true; url: string; origin: string } | { 
  * is a legitimate pairing, and the end-to-end tests are exactly that.
  */
 const A2A_PUBLIC_ORIGIN_ENV_NAMES = PUBLIC_GATEWAY_URL_ENV_NAMES.filter(
-  (name) => name !== EASY_GATEWAY_LISTEN_URL_ENV.easy && name !== EASY_GATEWAY_LISTEN_URL_ENV.legacy,
+  (name) => name !== PLAYER_ONE_GATEWAY_LISTEN_URL_ENV.easy && name !== PLAYER_ONE_GATEWAY_LISTEN_URL_ENV.legacy,
 );
 
 /** Addresses a process binds to and no peer can dial. */
@@ -98,7 +98,7 @@ export function resolveA2aRequestUrl(req: IncomingMessage): A2aOriginResolution 
     return {
       ok: false,
       detail:
-        "no public URL is configured for this instance (EASY_GATEWAY_PUBLIC_URL), so a peer's signed authority cannot be checked against anything",
+        "no public URL is configured for this instance (PLAYER_ONE_GATEWAY_PUBLIC_URL), so a peer's signed authority cannot be checked against anything",
     };
   }
   const expectedUrl = new URL(expected);

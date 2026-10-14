@@ -2,7 +2,7 @@ import { readConfigFileSnapshot } from "../../config/config.js";
 import { redactConfigObject } from "../../config/redact-snapshot.js";
 import { buildTalkConfigResponse, resolveActiveTalkProviderConfig } from "../../config/talk.js";
 import type { TalkProviderConfig } from "../../config/types.gateway.js";
-import type { EasyConfig, TtsConfig } from "../../config/types.js";
+import type { PlayerOneConfig, TtsConfig } from "../../config/types.js";
 import { normalizeSpeechProviderId } from "../../tts/provider-registry.js";
 import { synthesizeSpeech, type TtsDirectiveOverrides } from "../../tts/tts.js";
 import {
@@ -94,8 +94,8 @@ function readTalkVoiceSettings(providerConfig: TalkProviderConfig): ElevenLabsVo
 }
 
 function buildTalkTtsConfig(
-  config: EasyConfig,
-): { cfg: EasyConfig; provider: string; providerConfig: TalkProviderConfig } | { error: string } {
+  config: PlayerOneConfig,
+): { cfg: PlayerOneConfig; provider: string; providerConfig: TalkProviderConfig } | { error: string } {
   const resolved = resolveActiveTalkProviderConfig(config.talk);
   const provider = normalizeSpeechProviderId(resolved?.provider);
   if (!resolved || !provider) {

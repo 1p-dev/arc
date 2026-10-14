@@ -2,7 +2,7 @@
 
 Stop typing `docker-compose` commands. Just type `clawdock-start`.
 
-Inspired by Simon Willison's [Running OpenClaw in Docker](https://til.simonwillison.net/llms/openclaw-docker).
+Inspired by Simon Willison's [Running Player One in Docker](https://til.simonwillison.net/llms/player-one-docker).
 
 - [Quickstart](#quickstart)
 - [Available Commands](#available-commands)
@@ -38,9 +38,9 @@ echo 'source ~/.clawdock/clawdock-helpers.sh' >> ~/.zshrc && source ~/.zshrc
 clawdock-help
 ```
 
-On first command, ClawDock auto-detects your Easy directory:
+On first command, ClawDock auto-detects your Player One directory:
 
-- Checks common paths (`~/openclaw`, `~/workspace/openclaw`, etc.)
+- Checks common paths (`~/player-one`, `~/workspace/player-one`, etc.)
 - If found, asks you to confirm
 - Saves to `~/.clawdock/config`
 
@@ -87,7 +87,7 @@ clawdock-approve <request-id>
 | Command                   | Description                                    |
 | ------------------------- | ---------------------------------------------- |
 | `clawdock-shell`          | Interactive shell inside the runtime container |
-| `clawdock-cli <command>`  | Run Easy CLI commands                          |
+| `clawdock-cli <command>`  | Run Player One CLI commands                          |
 | `clawdock-exec <command>` | Execute arbitrary commands in the container    |
 
 ### Web UI & Devices
@@ -117,8 +117,8 @@ clawdock-approve <request-id>
 | -------------------- | ----------------------------------------- |
 | `clawdock-health`    | Run runtime health check                  |
 | `clawdock-token`     | Display the runtime authentication token  |
-| `clawdock-cd`        | Jump to the Easy project directory        |
-| `clawdock-config`    | Open the Easy config directory            |
+| `clawdock-cd`        | Jump to the Player One project directory        |
+| `clawdock-config`    | Open the Player One config directory            |
 | `clawdock-workspace` | Open the workspace directory              |
 | `clawdock-help`      | Show all available commands with examples |
 
@@ -155,7 +155,7 @@ clawdock-shell
 **Inside the container, login to WhatsApp:**
 
 ```bash
-openclaw channels login --channel whatsapp --verbose
+1p channels login --channel whatsapp --verbose
 ```
 
 Scan the QR code with WhatsApp on your phone.
@@ -163,7 +163,7 @@ Scan the QR code with WhatsApp on your phone.
 **Verify connection:**
 
 ```bash
-openclaw status
+1p status
 ```
 
 ### Troubleshooting Device Pairing
@@ -193,7 +193,7 @@ clawdock-fix-token
 This will:
 
 1. Read the token from your `.env` file
-2. Configure it in the Easy config
+2. Configure it in the Player One config
 3. Restart the runtime
 4. Verify the configuration
 
@@ -209,7 +209,7 @@ docker ps
 
 - Docker and Docker Compose installed
 - Bash or Zsh shell
-- Easy project (run `scripts/docker/setup.sh`)
+- Player One project (run `scripts/docker/setup.sh`)
 
 ## Development
 

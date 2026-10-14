@@ -46,7 +46,7 @@ const openai = [{ provider: "openai" }];
 const elevenlabs = [{ provider: "elevenlabs" }];
 
 beforeEach(() => {
-  workspace = mkdtempSync(path.join(tmpdir(), "easy-fast-voice-"));
+  workspace = mkdtempSync(path.join(tmpdir(), "player-one-fast-voice-"));
   agentScope.resolveAgentConfig.mockReturnValue({ name: "Ada" });
   agentScope.resolveAgentWorkspaceDir.mockReturnValue(workspace);
   instructions.readPresentInstructionScopes.mockResolvedValue([]);
@@ -195,13 +195,13 @@ describe("what the Realtime session is told", () => {
 });
 
 describe("the fixed Fast voice frame", () => {
-  it("says the call is audio only, is not the Easy agent, and is a simpler model", () => {
+  it("says the call is audio only, is not the Player One agent, and is a simpler model", () => {
     expect(FAST_VOICE_FRAME).toContain("audio-only conversation");
     expect(FAST_VOICE_FRAME).toContain("no tools, no camera or screen, no files, and nothing you can look up or do");
-    expect(FAST_VOICE_FRAME).toContain("Fast voice is not part of the Easy agent system");
+    expect(FAST_VOICE_FRAME).toContain("Fast voice is not part of the Player One agent system");
     expect(FAST_VOICE_FRAME).toContain("only for conversation and for gathering notes");
     expect(FAST_VOICE_FRAME).toContain("the normal chat or the normal voice mode");
-    expect(FAST_VOICE_FRAME).toContain("This conversation is saved in Easy");
+    expect(FAST_VOICE_FRAME).toContain("This conversation is saved in Player One");
     expect(FAST_VOICE_FRAME).toContain("tell me now, and your agent can take it from there after the call");
     expect(FAST_VOICE_FRAME).toContain("can make basic mistakes");
     expect(FAST_VOICE_FRAME).toContain("does not apply on this call");

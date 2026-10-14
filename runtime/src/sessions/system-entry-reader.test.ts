@@ -10,31 +10,31 @@ import { buildSystemEntryMessage, type SystemEntryType } from "./system-entry.js
 
 describe("isTypedSystemEntry", () => {
   const stored = buildSystemEntryMessage({
-    type: "rider-mode-changed",
-    text: "Easy Rider on Studio PC switched to Full access.",
+    type: "sidekick-mode-changed",
+    text: "Sidekick on Studio PC switched to Full access.",
   });
 
   it("recognises an entry as stored, as the gateway reader surfaces it, and as converted for the model", () => {
-    // As stored: a user row carrying openclawSystem.
+    // As stored: a user row carrying playerOneSystem.
     expect(isTypedSystemEntry(stored)).toBe(true);
-    // As chat.history surfaces it: the meta under __openclaw.system, whatever else was dropped.
+    // As chat.history surfaces it: the meta under __playerOne.system, whatever else was dropped.
     expect(
       isTypedSystemEntry({
         role: "user",
         content: "[system] x",
-        __openclaw: { seq: 3, kind: "system", system: { type: "mode-change" } },
+        __playerOne: { seq: 3, kind: "system", system: { type: "mode-change" } },
       }),
     ).toBe(true);
-    // As converted for the model, live or after a reload: openclawSystem is gone,
+    // As converted for the model, live or after a reload: playerOneSystem is gone,
     // the provenance says internal_system.
     const [converted] = prepareSystemMessagesForModel([stored]) as unknown as Array<Record<string, unknown>>;
-    expect(converted.openclawSystem).toBeUndefined();
+    expect(converted.playerOneSystem).toBeUndefined();
     expect(isTypedSystemEntry(converted)).toBe(true);
   });
 
   it("recognises a type the catalogue no longer knows, and a platform row with no type", () => {
     expect(
-      isTypedSystemEntry({ role: "user", content: "[system] old", openclawSystem: { type: "retired-kind" } }),
+      isTypedSystemEntry({ role: "user", content: "[system] old", playerOneSystem: { type: "retired-kind" } }),
     ).toBe(true);
     expect(
       isTypedSystemEntry({
@@ -72,7 +72,7 @@ describe("systemEntryLabel", () => {
     expect(systemEntryLabel(buildSystemEntryMessage({ type: "mode-change", text: "Speak back is on." }))).toBe(
       "System:mode-change",
     );
-    expect(systemEntryLabel({ role: "user", __openclaw: { system: { type: "abort" } } })).toBe("System:abort");
+    expect(systemEntryLabel({ role: "user", __playerOne: { system: { type: "abort" } } })).toBe("System:abort");
     expect(systemEntryLabel({ role: "user", provenance: { kind: "internal_system" } })).toBe("System");
   });
 });
@@ -80,14 +80,14 @@ describe("systemEntryLabel", () => {
 describe("isSystemEntryKeptInMemory", () => {
   it("keeps durable facts and leaves out the trailing context, a run's errors, and rows without a known type", () => {
     const keep = (type: SystemEntryType) => isSystemEntryKeptInMemory(buildSystemEntryMessage({ type, text: "x" }));
-    expect(keep("rider-mode-changed")).toBe(true);
+    expect(keep("sidekick-mode-changed")).toBe(true);
     expect(keep("mode-change")).toBe(true);
     expect(keep("job-completion")).toBe(true);
     expect(keep("agent-turn-context")).toBe(false);
     expect(keep("team-chat-guidance")).toBe(false);
     expect(keep("system-notice")).toBe(false);
     expect(keep("rate-limit")).toBe(false);
-    expect(isSystemEntryKeptInMemory({ role: "user", openclawSystem: { type: "retired-kind" } })).toBe(false);
+    expect(isSystemEntryKeptInMemory({ role: "user", playerOneSystem: { type: "retired-kind" } })).toBe(false);
     expect(isSystemEntryKeptInMemory({ role: "user", provenance: { kind: "internal_system" } })).toBe(false);
     expect(isSystemEntryKeptInMemory({ role: "user", content: "Hello" })).toBe(false);
   });

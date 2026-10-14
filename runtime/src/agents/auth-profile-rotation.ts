@@ -32,7 +32,7 @@ import {
   type ProviderResultAssessment,
   verdictFromAssessment,
 } from "../canon/provider-result.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { prepareProviderRuntimeAuth } from "../plugins/provider-runtime.runtime.js";
 import {
   type AuthProfileStore,
@@ -125,7 +125,7 @@ export type AuthProfileRotationEvent =
 
 export type AuthProfileRotationParams<T> = {
   model: Model<Api>;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   runId?: string;
@@ -201,7 +201,7 @@ function loadStore(agentDir?: string): AuthProfileStore | null {
 
 async function resolveBinding(params: {
   model: Model<Api>;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   store: AuthProfileStore;

@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { resolveStateDir } from "../config/paths.js";
 
 export const VAULT_INSTALLATION_PROFILE_FILENAME = "vault-installation.json";
-export const VAULT_INSTALLATION_PROFILE_ENV = "EASY_VAULT_INSTALLATION_PROFILE";
+export const VAULT_INSTALLATION_PROFILE_ENV = "PLAYER_ONE_VAULT_INSTALLATION_PROFILE";
 
 export type VaultInstallationProfile = "legacy-compatible" | "vault-native";
 export type VaultInstallationProfileSource =
@@ -115,7 +115,7 @@ function isDemonstrablyEmpty(options: VaultInstallationProfileOptions): boolean 
   }
 
   const homeDir = options.homeDir ?? env.HOME?.trim() ?? os.homedir();
-  const homeStateDir = path.join(homeDir, ".openclaw");
+  const homeStateDir = path.join(homeDir, ".1p");
   return path.resolve(homeStateDir) === path.resolve(stateDir) || directoryIsEmpty(homeStateDir);
 }
 

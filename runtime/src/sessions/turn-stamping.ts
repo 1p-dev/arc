@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   isExternalUserConversationalCustomMessage,
@@ -79,7 +79,7 @@ function ensureLatchFloor(sessionKey: string, nextTurnNo: number): void {
   }
   try {
     const now = new Date().toISOString();
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO session_turn_state (sessionKey, nextTurnNo, updatedAt)
          VALUES (?, ?, ?)
@@ -115,7 +115,7 @@ function allocateTurnNo(params: {
   let db: DatabaseSync | undefined;
   let inTransaction = false;
   try {
-    db = getEasyDb();
+    db = getPlayerOneDb();
     db.exec("BEGIN IMMEDIATE");
     inTransaction = true;
     const row = db.prepare("SELECT nextTurnNo FROM session_turn_state WHERE sessionKey = ?").get(params.sessionKey) as
@@ -205,6 +205,6 @@ export function stampExternalUserCustomMessageTurn(params: {
   }
   return {
     ...asRecord(params.details),
-    openclawTurn: turnNo,
+    playerOneTurn: turnNo,
   };
 }

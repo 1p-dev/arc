@@ -1,4 +1,4 @@
-import type { ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
+import type { ProviderRuntimeModel } from "player-one/plugin-sdk/plugin-entry";
 import { describe, expect, it } from "vitest";
 import { curatedProviderAccount, curatedRowsForProvider } from "../../src/catalog/curated-models.js";
 import { installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";

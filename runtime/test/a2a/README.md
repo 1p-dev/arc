@@ -8,7 +8,7 @@ There is no A2A production code here and no pairing or message assertion. Those 
 
 | File | What it is |
 | --- | --- |
-| [easy-instance.ts](easy-instance.ts) | `startEasyInstance`, `startEasyInstancePair`. Composes the three below into one handle. |
+| [player-one-instance.ts](player-one-instance.ts) | `startPlayerOneInstance`, `startPlayerOneInstancePair`. Composes the three below into one handle. |
 | [instance-roots.ts](instance-roots.ts) | Where an instance keeps things: the temp roots, the child's environment, and the canon's answer for the rest. |
 | [instance-process.ts](instance-process.ts) | `spawnGateway`, `stopGateway`, `getFreePort`. Boot, readiness and teardown of one child. |
 | [instance-clients.ts](instance-clients.ts) | `connectOperatorClient`, `connectSignedInOperator`, `tryConnectWithToken`, `waitForProvisionedAgent`. Everything that speaks to a running instance; the signed-in client is what a password re-check needs. |
@@ -51,7 +51,7 @@ cd planning/a2a-agent-sharing/sdk-proof && npm ci --ignore-scripts --no-audit --
 
 It restarts itself about a minute in. Provisioning and skills-sync write the config, and the watcher answers a `plugins` change with a restart. The fixture handles the three consequences so a test does not have to:
 
-- `EASY_NO_RESPAWN=1` keeps that restart in process, so the pid the fixture holds stays the pid that runs. Without it the successor takes a fresh pid, the teardown kills a corpse, and the survivor keeps the port -- one orphan gateway per run at about 800 MB.
+- `PLAYER_ONE_NO_RESPAWN=1` keeps that restart in process, so the pid the fixture holds stays the pid that runs. Without it the successor takes a fresh pid, the teardown kills a corpse, and the survivor keeps the port -- one orphan gateway per run at about 800 MB.
 - The child is spawned `detached` and torn down by process GROUP, and teardown fails loudly if anything still holds the port.
 - `gateway.reload.mode` is written as `"hot"`. Never `"off"`: that also stops the boot's own writes reaching the running config, so provisioned agents stay invisible to the process that created them.
 
@@ -61,13 +61,13 @@ It restarts itself about a minute in. Provisioning and skills-sync write the con
 
 ## Two boot modes
 
-`boot: "minimal"` is the default and is what almost everything should use: about 13 s warm, forty side systems skipped. One of the skipped systems is `installEasyRegistrations` (`gateway/server.impl.ts`, inside the `!minimalTestGateway` block), which registers the Player One runtime methods, every `backup.*` among them: a minimal child answers those with "unknown method", so a journey that calls them boots `full`.
+`boot: "minimal"` is the default and is what almost everything should use: about 13 s warm, forty side systems skipped. One of the skipped systems is `installPlayerOneRegistrations` (`gateway/server.impl.ts`, inside the `!minimalTestGateway` block), which registers the Player One runtime methods, every `backup.*` among them: a minimal child answers those with "unknown method", so a journey that calls them boots `full`.
 
 `boot: "full"` is the real boot, for the one thing minimal cannot show. A minimal child carries `VITEST=1`, because `canon/test-gateway-mode.ts` grants the minimal boot only to a process that looks like a test run, and `config/sessions/sessions-db.ts:114-122` reads that same marker and puts the session store in `":memory:"`. So a minimal instance has no `sessions.db` at all and its sessions die with the process, while its transcripts, being files, survive. Full boot removes the markers instead of setting a flag, which turns the minimal boot off and gives the child a real `<stateDir>/sessions.db` in one move.
 
 Measured on the dev box: **79 s to boot cold, 27 s to come back, 139 s end to end**, against 13 s for a minimal instance. The repo's own `test:gateway:full-boot` lane budgets 300 s for one full boot, so the fixture's timeouts are scaled from that rather than from what this box happened to do. Take it only when the assertion needs durable state.
 
-The markers to scrub are plural, and that is the trap. The child's environment is built from the runner's `process.env`, and `test/setup.ts` reaches `test/test-env.ts:121`, which sets `EASY_TEST_FAST=1` for every vitest run here. `sessionsDbPath()` honours it exactly as it honours `VITEST`, so a child that inherits it keeps the in-memory store however carefully `VITEST` is removed -- while a standalone probe under plain `node`, where nothing sets it, works perfectly and proves nothing.
+The markers to scrub are plural, and that is the trap. The child's environment is built from the runner's `process.env`, and `test/setup.ts` reaches `test/test-env.ts:121`, which sets `PLAYER_ONE_TEST_FAST=1` for every vitest run here. `sessionsDbPath()` honours it exactly as it honours `VITEST`, so a child that inherits it keeps the in-memory store however carefully `VITEST` is removed -- while a standalone probe under plain `node`, where nothing sets it, works perfectly and proves nothing.
 
 ## A proxy cannot sit in front of a pairing
 
@@ -79,4 +79,4 @@ In front of the REQUESTER is a different placement, and the restart journey uses
 
 ## Paths come from the canon
 
-The fixture sets `EASY_HOME` and `EASY_STATE_DIR` and then asks [`src/canon/paths.ts`](../../src/canon/paths.ts) where that instance's config file, config home and workspaces root are. No path is spelled here, and the state dir deliberately sits outside the config home so the pair reproduces the k8s layout where the two diverge.
+The fixture sets `PLAYER_ONE_HOME` and `PLAYER_ONE_STATE_DIR` and then asks [`src/canon/paths.ts`](../../src/canon/paths.ts) where that instance's config file, config home and workspaces root are. No path is spelled here, and the state dir deliberately sits outside the config home so the pair reproduces the k8s layout where the two diverge.

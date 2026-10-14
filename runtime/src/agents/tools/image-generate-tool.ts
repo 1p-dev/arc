@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import { Type } from "@sinclair/typebox";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import {
   describeImageGenerationGeometrySupport,
@@ -84,7 +84,7 @@ const ImageGenerateToolSchema = Type.Object({
   filename: Type.Optional(
     Type.String({
       description:
-        "Optional output filename hint. Easy preserves the basename and saves under its managed media directory.",
+        "Optional output filename hint. Player One preserves the basename and saves under its managed media directory.",
     }),
   ),
   size: Type.Optional(
@@ -124,7 +124,7 @@ function getImageGenerationProviderAuthEnvVars(providerId: string): string[] {
   return getProviderEnvVars(providerId);
 }
 
-function resolveImageGenerationModelCandidates(cfg: EasyConfig | undefined): Array<string | undefined> {
+function resolveImageGenerationModelCandidates(cfg: PlayerOneConfig | undefined): Array<string | undefined> {
   const providerDefaults = new Map<string, string>();
   for (const provider of listRuntimeImageGenerationProviders({ config: cfg })) {
     const providerId = provider.id.trim();
@@ -156,7 +156,7 @@ function resolveImageGenerationModelCandidates(cfg: EasyConfig | undefined): Arr
 }
 
 export function resolveImageGenerationModelConfigForTool(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir?: string;
 }): ToolModelConfig | null {
   const explicit = coerceToolModelConfig(params.cfg?.agents?.defaults?.imageGenerationModel);
@@ -278,7 +278,7 @@ function throwOnImageGenerationCapabilityIssue(
  */
 function buildUnsupportedParamsMessage(params: {
   selection: ImageGenerationSelectionPlan;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   request: ImageGenerationRequestShape;
 }): string {
   const { selection } = params;
@@ -362,7 +362,7 @@ async function loadReferenceImages(params: {
     const isFileUrl = /^file:/i.test(imageRaw);
     const isHttpUrl = /^https?:\/\//i.test(imageRaw);
     const isDataUrl = /^data:/i.test(imageRaw);
-    // `workspace://` is a real scheme elsewhere in Easy (Workspace tools return
+    // `workspace://` is a real scheme elsewhere in Player One (Workspace tools return
     // those links, and the image/pdf analysis tools advertise them), so an agent
     // reasonably passes one here. Reference images are read straight off local
     // disk and the workspaceId -> directory map lives in the plugin's workspace
@@ -465,7 +465,7 @@ async function inferResolutionFromInputImages(
  * `providers` tool to connect one, so it can enable image generation rather than
  * looping on a missing tool (#91).
  */
-function buildImageGenerationUnconfiguredResult(cfg: EasyConfig) {
+function buildImageGenerationUnconfiguredResult(cfg: PlayerOneConfig) {
   const providers = listRuntimeImageGenerationProviders({ config: cfg });
   const ids = providers.map((provider) => provider.id).join(", ");
   const text =
@@ -489,7 +489,7 @@ function buildImageGenerationUnconfiguredResult(cfg: EasyConfig) {
 }
 
 export function createImageGenerateTool(options?: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   sandbox?: ImageGenerateSandboxConfig;

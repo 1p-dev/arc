@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // This drives the real capture route and asserts no expiry ever reaches the vault.
 
 const state = vi.hoisted(() => ({
-  managedRoot: `${process.env.TEMP ?? process.env.TMP ?? process.cwd()}/easy-vault-capture-${process.pid}`,
+  managedRoot: `${process.env.TEMP ?? process.env.TMP ?? process.cwd()}/player-one-vault-capture-${process.pid}`,
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../runtime/src/infra/managed-temp.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveManagedEasyTmpDir: () => state.managedRoot,
+  resolveManagedPlayerOneTmpDir: () => state.managedRoot,
 }));
 
 vi.mock("../../runtime/src/workspaces/manager.js", () => ({
@@ -40,9 +40,9 @@ vi.mock("../../runtime/src/workspaces/files.js", () => ({
 // handler's alias now genuinely resolves the managed root).
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyStateDir: () => state.managedRoot,
-  resolveEasyConfigPath: () => nodePath.join(state.managedRoot, "openclaw.json"),
-  easyStatePath: (...parts: string[]) => nodePath.join(state.managedRoot, ...parts),
+  resolvePlayerOneStateDir: () => state.managedRoot,
+  resolvePlayerOneConfigPath: () => nodePath.join(state.managedRoot, "1p.json"),
+  playerOneStatePath: (...parts: string[]) => nodePath.join(state.managedRoot, ...parts),
 }));
 
 // The seam double split into the four runtime modules the moved handler
@@ -97,7 +97,7 @@ vi.mock("../../runtime/src/vault/access.js", () => ({
   resolveDefaultAgentId: vi.fn(),
 }));
 
-vi.mock("../../runtime/src/gateway/easy-registrations/site-settings.js", () => ({
+vi.mock("../../runtime/src/gateway/player-one-registrations/site-settings.js", () => ({
   readSiteSettings: vi.fn(),
 }));
 
@@ -133,7 +133,7 @@ vi.mock("../../runtime/src/vault/import-http.js", () => ({
   isDirectLoopbackVaultImport: vi.fn(),
 }));
 
-import { jobsHttpHandler } from "../../runtime/src/gateway/easy-http/handler.js";
+import { jobsHttpHandler } from "../../runtime/src/gateway/player-one-http/handler.js";
 
 const TOKEN = "vault-capture-test-token"; // secret-scan-ok: test fixture
 
@@ -209,7 +209,7 @@ function captureIntent(persist: Record<string, unknown> | undefined) {
 describe("vault capture persistence", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("EASY_GATEWAY_TOKEN", TOKEN);
+    vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", TOKEN);
     mocks.vaultCorsHeaders.mockReturnValue({});
     mocks.vaultRequestOrigin.mockReturnValue("https://tenant.test");
     mocks.getVaultService.mockResolvedValue({});

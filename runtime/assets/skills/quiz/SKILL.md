@@ -4,7 +4,7 @@ description: "Teach, test, practise or revise with cards, run by you turn by tur
 tier: deferred
 tags: [quiz, test, flashcards, revise, revision, study, learn, lesson, teach, practise, exam, memorise, vocabulary, ui_show]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F393"
 disable-model-invocation: true
 ---

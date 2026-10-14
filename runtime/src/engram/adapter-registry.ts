@@ -65,7 +65,7 @@ type EngramAdapterRegistry = {
 };
 
 const ENGRAM_ADAPTER_REGISTRY_KEY: unique symbol = Symbol.for(
-  "openclaw.engram.adapterRegistry",
+  "player-one.engram.adapterRegistry",
 ) as unknown as typeof ENGRAM_ADAPTER_REGISTRY_KEY;
 
 const registry = resolveGlobalSingleton<EngramAdapterRegistry>(ENGRAM_ADAPTER_REGISTRY_KEY, () => ({}));

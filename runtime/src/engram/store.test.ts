@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import {
   MEMORY_SPACE_BASELINE_VERSION,
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
@@ -66,7 +66,7 @@ const LOCAL_PERMANENT_FAILURE = {
 
 function createDb(): DatabaseSync {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   openDatabases.push(db);
   return db;
 }
@@ -561,10 +561,10 @@ describe("one Space's fault parks that Space; the same fault in four pauses them
 
   it("keeps the count across a gateway restart", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "engram-775-"));
-    const file = path.join(dir, "easy.db");
+    const file = path.join(dir, "1p.db");
     try {
       const before = new (requireNodeSqlite().DatabaseSync)(file);
-      migrateEasyDb(before);
+      migratePlayerOneDb(before);
       seedSpaces(before, ["a", "b", "c", "d"]);
       park(before, "a", "a-run");
       park(before, "b", "b-run");
@@ -574,7 +574,7 @@ describe("one Space's fault parks that Space; the same fault in four pauses them
       // A restart is a fresh connection and the boot migration running again.
       const after = new (requireNodeSqlite().DatabaseSync)(file);
       openDatabases.push(after);
-      migrateEasyDb(after);
+      migratePlayerOneDb(after);
       const fourth = park(after, "d", "d-run");
       expect(fourth.parked.sameFailureSlugs).toEqual(["a", "b", "c", "d"]);
       expect(fourth.parked.systemic).not.toBeNull();

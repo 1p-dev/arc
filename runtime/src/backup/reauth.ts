@@ -23,8 +23,8 @@
 // still hashing; a right password clears the count.
 
 import { createAuthRateLimiter, type AuthRateLimiter } from "../gateway/auth-rate-limit.js";
-import { peekProcessEasyAuthService } from "../gateway/easy-auth-process.js";
-import type { EasyAuthService, EasyAuthUser } from "../gateway/easy-auth-service.js";
+import { peekProcessPlayerOneAuthService } from "../gateway/player-one-auth-process.js";
+import type { PlayerOneAuthService, PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { ReauthProof, ReauthRefusalCode } from "./full-contracts.js";
 
@@ -40,7 +40,7 @@ export const REAUTH_REFUSAL_MESSAGES: Record<ReauthRefusalCode, string> = {
   reauth_failed: "That password is not right.",
   reauth_locked: "Too many wrong passwords. Wait 15 minutes and try again.",
   reauth_unavailable:
-    "This needs a signed-in administrator; sign in to Easy in the browser as an administrator and try again.",
+    "This needs a signed-in administrator; sign in to Player One in the browser as an administrator and try again.",
 };
 
 /** The part of a gateway connection the check reads: the browser device it signed in with. */
@@ -48,7 +48,7 @@ export interface ReauthClient {
   connect?: { device?: { id?: string } | null } | null;
 }
 
-const LIMITER = Symbol.for("easy.backup.reauthLimiter");
+const LIMITER = Symbol.for("player-one.backup.reauthLimiter");
 
 function limiter(): AuthRateLimiter {
   return resolveGlobalSingleton(LIMITER, () =>
@@ -79,14 +79,14 @@ export async function verifyReauthProof(params: {
   proof: unknown;
   client: ReauthClient | null | undefined;
   /** The auth service; the process's own by default. */
-  service?: EasyAuthService;
+  service?: PlayerOneAuthService;
 }): Promise<{ ok: true; userId: string } | { ok: false; refusal: ReauthRefusalCode }> {
   const password = readProof(params.proof); // secret-scan-ok: reads the request field, holds no credential
   if (!password) {
     return { ok: false, refusal: "reauth_required" };
   }
   const deviceId = params.client?.connect?.device?.id?.trim();
-  const service = params.service ?? peekProcessEasyAuthService();
+  const service = params.service ?? peekProcessPlayerOneAuthService();
   const user = deviceId && service ? service.getUserByDeviceId(deviceId) : null;
   if (!service || !user || !isAdministrator(user)) {
     return { ok: false, refusal: "reauth_unavailable" };
@@ -106,7 +106,7 @@ export async function verifyReauthProof(params: {
 }
 
 /** An administrator: the `admin` role, or the seed user the instance was created with. */
-function isAdministrator(user: Pick<EasyAuthUser, "role" | "isSeedUser">): boolean {
+function isAdministrator(user: Pick<PlayerOneAuthUser, "role" | "isSeedUser">): boolean {
   return user.role === "admin" || user.isSeedUser;
 }
 
@@ -115,9 +115,9 @@ function isAdministrator(user: Pick<EasyAuthUser, "role" | "isSeedUser">): boole
  * or null (a token-only or CLI client, or no auth service in this process).
  * For audit actors; it proves nothing about the password.
  */
-export function signedInUserId(client: ReauthClient | null | undefined, service?: EasyAuthService): string | null {
+export function signedInUserId(client: ReauthClient | null | undefined, service?: PlayerOneAuthService): string | null {
   const deviceId = client?.connect?.device?.id?.trim();
-  const auth = service ?? peekProcessEasyAuthService();
+  const auth = service ?? peekProcessPlayerOneAuthService();
   return (deviceId && auth?.getUserByDeviceId(deviceId)?.id) || null;
 }
 

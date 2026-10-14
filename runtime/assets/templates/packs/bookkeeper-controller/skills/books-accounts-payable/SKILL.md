@@ -2,7 +2,7 @@
 name: books-accounts-payable
 parent: books-core
 description: "Cash-out craft: bill capture, three-way match tolerances, the unrecorded-liability search, payment-run fraud controls, and tying the AP subledger."
-metadata: {"easy": {"emoji": "🏷️", "always": false}}
+metadata: {"player-one": {"emoji": "🏷️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,7 +1,7 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { ChannelMessageActionContext } from "easy/plugin-sdk/channel-contract";
-import { normalizeInteractiveReply } from "easy/plugin-sdk/interactive-runtime";
-import { readNumberParam, readStringParam } from "easy/plugin-sdk/param-readers";
+import type { ChannelMessageActionContext } from "player-one/plugin-sdk/channel-contract";
+import { normalizeInteractiveReply } from "player-one/plugin-sdk/interactive-runtime";
+import { readNumberParam, readStringParam } from "player-one/plugin-sdk/param-readers";
 import { parseSlackBlocksInput } from "./blocks-input.js";
 import { resolveSlackPayloadBlocks } from "./payload-send.js";
 

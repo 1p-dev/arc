@@ -48,7 +48,7 @@ describe("loopback gateway fallback", () => {
       url: "ws://127.0.0.1:18789",
       token: "test-token",
       clientName: "gateway-client",
-      clientDisplayName: "Easy Internal Network",
+      clientDisplayName: "Player One Internal Network",
       mode: "backend",
       role: "operator",
     });

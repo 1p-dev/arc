@@ -4,7 +4,7 @@
     "image-description": {
       "providers": [
         {
-          "provider": "easy-fixture-api",
+          "provider": "player-one-fixture-api",
           "rows": [
             {
               "id": "api-flagship",
@@ -27,7 +27,7 @@
           "accountKind": "api"
         },
         {
-          "provider": "easy-fixture-l2",
+          "provider": "player-one-fixture-l2",
           "rows": [
             {
               "id": "l2-flagship",
@@ -58,7 +58,7 @@
     "web-search": {
       "providers": [
         {
-          "provider": "easy-fixture-l3",
+          "provider": "player-one-fixture-l3",
           "rows": [
             {
               "id": "named-small",
@@ -96,7 +96,7 @@
     "transcription": {
       "providers": [
         {
-          "provider": "easy-fixture-l6",
+          "provider": "player-one-fixture-l6",
           "rows": [
             {
               "id": "transcribe-live",
@@ -118,7 +118,7 @@
     "realtime-transcription": {
       "providers": [
         {
-          "provider": "easy-fixture-l6",
+          "provider": "player-one-fixture-l6",
           "rows": [
             {
               "id": "transcribe-live",
@@ -135,7 +135,7 @@
     "speech": {
       "providers": [
         {
-          "provider": "easy-fixture-l6",
+          "provider": "player-one-fixture-l6",
           "rows": [
             {
               "id": "speech-fast",
@@ -173,7 +173,7 @@
     "narration": {
       "providers": [
         {
-          "provider": "easy-fixture-l6",
+          "provider": "player-one-fixture-l6",
           "rows": [
             {
               "id": "speech-fast",
@@ -211,7 +211,7 @@
     "realtime-voice": {
       "providers": [
         {
-          "provider": "easy-fixture-l6",
+          "provider": "player-one-fixture-l6",
           "rows": [
             {
               "id": "realtime-talk",
@@ -231,7 +231,7 @@
     "embedding": {
       "providers": [
         {
-          "provider": "easy-fixture-l6",
+          "provider": "player-one-fixture-l6",
           "rows": [
             {
               "id": "embed-text",
@@ -271,7 +271,7 @@
     "judgement": {
       "providers": [
         {
-          "provider": "easy-fixture-media",
+          "provider": "player-one-fixture-media",
           "rows": [
             {
               "id": "media-judge",

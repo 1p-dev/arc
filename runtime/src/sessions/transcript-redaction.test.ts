@@ -12,7 +12,7 @@ import { applyCredentialRedaction, planCredentialRedaction, redactLine } from ".
 const SECRET = "sk-platform-0123456789abcdef"; // secret-scan-ok -- fixture
 const QUOTED = 'pw"with\\quote'; // a value JSON escapes: appears in the file as pw\"with\\\\quote -- secret-scan-ok
 const CREDENTIALS = [
-  { name: "LLM_PROVIDER_OPENCLAW_API_KEY", value: SECRET },
+  { name: "LLM_PROVIDER_PLAYER_ONE_API_KEY", value: SECRET },
   { name: "DB_PASSWORD", value: QUOTED },
 ];
 
@@ -35,7 +35,7 @@ beforeEach(() => {
         "e2",
         "e1",
         "toolResult",
-        `PATH=/usr/bin\nLLM_PROVIDER_OPENCLAW_API_KEY=${SECRET}\nDB_PASSWORD=${QUOTED}\n`,
+        `PATH=/usr/bin\nLLM_PROVIDER_PLAYER_ONE_API_KEY=${SECRET}\nDB_PASSWORD=${QUOTED}\n`,
       ),
       entry("e3", "e2", "assistant", `Your key is ${SECRET}, twice: ${SECRET}.`),
       "",
@@ -77,13 +77,13 @@ describe("planCredentialRedaction", () => {
     const plan = await planCredentialRedaction(file, CREDENTIALS);
     expect(readFileSync(file, "utf8")).toBe(before);
     expect(plan.totalLines).toBe(7);
-    expect(plan.searched).toEqual(["LLM_PROVIDER_OPENCLAW_API_KEY", "DB_PASSWORD"]);
+    expect(plan.searched).toEqual(["LLM_PROVIDER_PLAYER_ONE_API_KEY", "DB_PASSWORD"]);
     expect(plan.entries).toEqual([
-      { id: "e2", line: 2, names: ["LLM_PROVIDER_OPENCLAW_API_KEY", "DB_PASSWORD"] },
-      { id: "e3", line: 3, names: ["LLM_PROVIDER_OPENCLAW_API_KEY"] },
-      { id: null, line: 5, names: ["LLM_PROVIDER_OPENCLAW_API_KEY"] },
+      { id: "e2", line: 2, names: ["LLM_PROVIDER_PLAYER_ONE_API_KEY", "DB_PASSWORD"] },
+      { id: "e3", line: 3, names: ["LLM_PROVIDER_PLAYER_ONE_API_KEY"] },
+      { id: null, line: 5, names: ["LLM_PROVIDER_PLAYER_ONE_API_KEY"] },
     ]);
-    expect(plan.countsByName).toEqual({ LLM_PROVIDER_OPENCLAW_API_KEY: 4, DB_PASSWORD: 1 });
+    expect(plan.countsByName).toEqual({ LLM_PROVIDER_PLAYER_ONE_API_KEY: 4, DB_PASSWORD: 1 });
     expect(JSON.stringify(plan)).not.toContain(SECRET);
     expect(JSON.stringify(plan)).not.toContain("with");
   });
@@ -117,16 +117,16 @@ describe("applyCredentialRedaction", () => {
       message: {
         content: [
           {
-            text: "PATH=/usr/bin\nLLM_PROVIDER_OPENCLAW_API_KEY=[REDACTED:LLM_PROVIDER_OPENCLAW_API_KEY]\nDB_PASSWORD=[REDACTED:DB_PASSWORD]\n",
+            text: "PATH=/usr/bin\nLLM_PROVIDER_PLAYER_ONE_API_KEY=[REDACTED:LLM_PROVIDER_PLAYER_ONE_API_KEY]\nDB_PASSWORD=[REDACTED:DB_PASSWORD]\n",
           },
         ],
       },
     });
     expect(JSON.parse(lines[3]).message.content[0].text).toBe(
-      "Your key is [REDACTED:LLM_PROVIDER_OPENCLAW_API_KEY], twice: [REDACTED:LLM_PROVIDER_OPENCLAW_API_KEY].",
+      "Your key is [REDACTED:LLM_PROVIDER_PLAYER_ONE_API_KEY], twice: [REDACTED:LLM_PROVIDER_PLAYER_ONE_API_KEY].",
     );
     expect(lines[4]).toBe("");
-    expect(lines[5]).toBe("not json but holds [REDACTED:LLM_PROVIDER_OPENCLAW_API_KEY]");
+    expect(lines[5]).toBe("not json but holds [REDACTED:LLM_PROVIDER_PLAYER_ONE_API_KEY]");
     expect(lines[6]).toBe(entry("e4", "e3", "user", "thanks"));
     expect(mutations).toEqual([expect.objectContaining({ kind: "invalidate", reason: "rewrite" })]);
   });

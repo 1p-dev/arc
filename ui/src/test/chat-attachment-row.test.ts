@@ -61,7 +61,7 @@ describe("media-store files named by an older channel message", () => {
 
     const next = await hydrateMediaPathBlocks(content, async (mediaPath) => {
       signed.push(mediaPath);
-      return "https://easy.test/signed";
+      return "https://player-one.test/signed";
     });
 
     expect(signed).toEqual([photo]);
@@ -69,8 +69,8 @@ describe("media-store files named by an older channel message", () => {
     expect(next?.[1]).toMatchObject({
       type: "image",
       mediaPath: photo,
-      url: "https://easy.test/signed",
-      source: { type: "url", url: "https://easy.test/signed" },
+      url: "https://player-one.test/signed",
+      source: { type: "url", url: "https://player-one.test/signed" },
     });
   });
 

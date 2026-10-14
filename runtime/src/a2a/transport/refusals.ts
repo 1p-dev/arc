@@ -13,7 +13,7 @@
  *             parsed and its conversation resolved: an unknown context, a
  *             deleted chat, a grant revoked between the authorization and the
  *             delivery. Those ride an SDK `A2AError` whose
- *             `data[0].metadata.easyReason` is the same token vocabulary.
+ *             `data[0].metadata.playerOneReason` is the same token vocabulary.
  *
  * WHY `UnsupportedOperationError` CARRIES ALL OF THE SECOND KIND. A2A's error
  * set has no member for "that conversation is not one I know" or "a person

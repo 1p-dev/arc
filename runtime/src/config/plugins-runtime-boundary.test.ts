@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FIELD_HELP } from "./schema.help.js";
 import { FIELD_LABELS } from "./schema.labels.js";
-import { EasySchema } from "./zod-schema.js";
+import { PlayerOneSchema } from "./zod-schema.js";
 
 function hasLegacyPluginsRuntimeKeys(keys: string[]): boolean {
   return keys.some((key) => key === "plugins.runtime" || key.startsWith("plugins.runtime."));
@@ -14,7 +14,7 @@ describe("plugins runtime boundary config", () => {
   });
 
   it("omits plugins.runtime from the generated config schema", () => {
-    const schema = EasySchema.toJSONSchema({
+    const schema = PlayerOneSchema.toJSONSchema({
       target: "draft-7",
       io: "input",
       reused: "ref",
@@ -26,7 +26,7 @@ describe("plugins runtime boundary config", () => {
   });
 
   it("rejects legacy plugins.runtime config entries", () => {
-    const result = EasySchema.safeParse({
+    const result = PlayerOneSchema.safeParse({
       plugins: {
         runtime: {
           allowLegacyExec: true,

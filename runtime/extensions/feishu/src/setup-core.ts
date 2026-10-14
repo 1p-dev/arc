@@ -1,7 +1,7 @@
-import { DEFAULT_ACCOUNT_ID, type ChannelSetupAdapter, type EasyConfig } from "easy/plugin-sdk/setup";
+import { DEFAULT_ACCOUNT_ID, type ChannelSetupAdapter, type PlayerOneConfig } from "player-one/plugin-sdk/setup";
 import type { FeishuConfig } from "./types.js";
 
-export function setFeishuNamedAccountEnabled(cfg: EasyConfig, accountId: string, enabled: boolean): EasyConfig {
+export function setFeishuNamedAccountEnabled(cfg: PlayerOneConfig, accountId: string, enabled: boolean): PlayerOneConfig {
   const feishuCfg = cfg.channels?.feishu as FeishuConfig | undefined;
   return {
     ...cfg,

@@ -1,18 +1,18 @@
 /**
  * Canon fact: what an extension's plugin manifest is called.
  *
- * One owner for the filename PAIR. `easy.plugin.json` is the Easy spelling and
- * the preferred one; `openclaw.plugin.json` is the spelling the extensions
+ * One owner for the filename PAIR. `1p.plugin.json` is the Player One spelling and
+ * the preferred one; `1p.plugin.json` is the spelling the extensions
  * inherited from the upstream fork. Both are accepted everywhere a manifest is
- * read, and the Easy name wins when a directory somehow carries both.
+ * read, and the Player One name wins when a directory somehow carries both.
  *
  * WHICH EXTENSIONS CARRY WHICH NAME (operator ruling, 2026-09-03).
  *
- * Easy-authored extensions carry `easy.plugin.json`; extensions inherited from
+ * Player One-authored extensions carry `1p.plugin.json`; extensions inherited from
  * the fork keep `openclaw.plugin.json`. "Ours" is decided by the git history of
  * the manifest -- created in this repository rather than arriving with the
  * vendor commit -- not by what the directory is called. Today that is
- * `easy-models` (created 2026-05-29 in `plugin/extensions/`) and `email`
+ * `player-one-models` (created 2026-05-29 in `plugin/extensions/`) and `email`
  * (created 2026-04-13 as the `plugin-email-channel` scaffold); the other 78
  * manifests arrived with the fork import of 2026-06-11 and are not ours to
  * rename. The inventory is pinned in
@@ -24,25 +24,25 @@
  * permanent, unlike the config-file pair next door, where the old spelling
  * survives on disk through a symlink.
  *
- * Same shape as `config-path.ts`, which owns the `easy.json` /
- * `openclaw.json` pair: the resolver creates nothing, follows nothing, and
+ * Same shape as `config-path.ts`, which owns the `1p.json` /
+ * `1p.json` pair: the resolver creates nothing, follows nothing, and
  * answers with a path rather than a promise that the file is loadable.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 
-/** The Easy spelling. Preferred, and the name a fresh manifest is written under. */
-export const EASY_PLUGIN_MANIFEST_FILENAME = "easy.plugin.json";
+/** The Player One spelling. Preferred, and the name a fresh manifest is written under. */
+export const PLAYER_ONE_PLUGIN_MANIFEST_FILENAME = "1p.plugin.json";
 
 /** The spelling inherited from the upstream fork. Accepted, never rewritten. */
-export const INHERITED_PLUGIN_MANIFEST_FILENAME = "openclaw.plugin.json";
+export const INHERITED_PLUGIN_MANIFEST_FILENAME = "1p.plugin.json";
 
 /**
  * Both spellings in preference order. Every reader that enumerates candidate
  * manifest names reads this array, so membership and order have one owner.
  */
-export const PLUGIN_MANIFEST_FILENAMES = [EASY_PLUGIN_MANIFEST_FILENAME, INHERITED_PLUGIN_MANIFEST_FILENAME] as const;
+export const PLUGIN_MANIFEST_FILENAMES = [PLAYER_ONE_PLUGIN_MANIFEST_FILENAME, INHERITED_PLUGIN_MANIFEST_FILENAME] as const;
 
 export type PluginManifestFilename = (typeof PLUGIN_MANIFEST_FILENAMES)[number];
 
@@ -60,14 +60,14 @@ function existsQuietly(candidate: string): boolean {
 }
 
 /**
- * The manifest filename to use inside `dir`: the Easy name whenever it is
+ * The manifest filename to use inside `dir`: the Player One name whenever it is
  * present there, else the inherited name whenever THAT is present, else the
- * Easy name as the fresh default. Creates nothing.
+ * Player One name as the fresh default. Creates nothing.
  *
  * A directory carrying both is an authoring mistake rather than the hostile
  * split shape `config-path.ts` guards against -- an extension directory holds
  * no tenant data, and reading the wrong one costs a diagnostic, not a lost
- * tree -- so the Easy name simply wins and no notice is emitted.
+ * tree -- so the Player One name simply wins and no notice is emitted.
  */
 export function resolvePluginManifestFilenameIn(dir: string): PluginManifestFilename {
   for (const filename of PLUGIN_MANIFEST_FILENAMES) {
@@ -75,12 +75,12 @@ export function resolvePluginManifestFilenameIn(dir: string): PluginManifestFile
       return filename;
     }
   }
-  return EASY_PLUGIN_MANIFEST_FILENAME;
+  return PLAYER_ONE_PLUGIN_MANIFEST_FILENAME;
 }
 
 /**
  * Absolute path of `dir`'s manifest under the preferred spelling present there,
- * falling back to the Easy name when the directory carries neither. Callers
+ * falling back to the Player One name when the directory carries neither. Callers
  * report that fallback path in their "manifest not found" diagnostic, which is
  * why the fallback is the name a new plugin should be written under.
  */

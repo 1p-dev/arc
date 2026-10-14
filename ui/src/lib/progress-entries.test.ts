@@ -209,11 +209,11 @@ describe("buildProgressEntries", () => {
 
   it("expands a skills_load into one step per skill, detail on the last", () => {
     const entries = buildProgressEntries(
-      [{ type: "tool-call", toolCallId: "s1", toolName: "skills_load", args: { names: ["easy-workspaces", "nano-loop", "writing-style"] } }],
+      [{ type: "tool-call", toolCallId: "s1", toolName: "skills_load", args: { names: ["player-one-workspaces", "nano-loop", "writing-style"] } }],
       { isRunning: true },
     );
     expect(entries.map((entry) => entry.label)).toEqual([
-      "Using skill · Easy workspaces",
+      "Using skill · Player One workspaces",
       "Using skill · Nano loop",
       "Using skill · Writing style",
     ]);
@@ -258,7 +258,7 @@ describe("labels", () => {
   });
 
   it("cleans an identifier into words, for skills people made themselves", () => {
-    expect(humaniseName("easy-workspaces")).toBe("Easy workspaces");
+    expect(humaniseName("player-one-workspaces")).toBe("Player One workspaces");
     expect(humaniseName("my_custom_skill")).toBe("My custom skill");
     expect(humaniseName("Deal-Desk_v2")).toBe("Deal Desk v2");
     expect(humaniseName("notes.md")).toBe("Notes");

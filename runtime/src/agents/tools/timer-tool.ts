@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import { loadConfig, type EasyConfig } from "../../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { optionalStringEnum } from "../schema/typebox.js";
@@ -67,7 +67,7 @@ const TimerToolSchema = Type.Object(
 
 export type TimerToolOptions = {
   agentSessionKey?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   /** The channel the current turn arrived on (a person on Telegram, say); the callback replies there too. */
   agentChannel?: string;
   agentAccountId?: string;

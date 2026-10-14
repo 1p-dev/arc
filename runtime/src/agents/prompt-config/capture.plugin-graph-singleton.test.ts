@@ -13,18 +13,18 @@ import { captureCacheKey, getLlmInputCache, isPromptCaptureEnabled, setLlmInputC
  * loader's second graph.
  *
  * The cache itself has been on `globalThis.__llmInputCache` since 2026-05-18
- * and stays there: Easy evaluates the plugin separately for hooks (the
+ * and stays there: Player One evaluates the plugin separately for hooks (the
  * agent runner) and for runtime methods (the server context), so the
  * `llm_input` hook writes in one closure and the `prompt-config.system-prompt`
  * RPC reads in another. That key is named in
- * engram/concepts/problems/openclaw-plugin-double-evaluation.md and is left
+ * engram/concepts/problems/player-one-plugin-double-evaluation.md and is left
  * exactly as it was -- a documented contract, changed for no benefit.
  *
  * The interning pool was NOT global, and the plugin loader's second graph is
  * what makes that matter: two graphs would keep two pools, so each would hold
  * its own copy of the same ~200KB system prompt and half the retention fix
  * would be undone. It is on `resolveGlobalSingleton` now. The
- * `easy-prompt-capture` seam died with chunk 23's cutover (no plugin consumer
+ * `player-one-prompt-capture` seam died with chunk 23's cutover (no plugin consumer
  * left), so this proof compiles the module BY PATH in the loader's jiti --
  * the same second evaluation any transitive plugin-graph import gets.
  *
@@ -42,8 +42,8 @@ import { captureCacheKey, getLlmInputCache, isPromptCaptureEnabled, setLlmInputC
  */
 type PluginSdkCapture = typeof import("./capture.js");
 
-const POOL_SYMBOL = Symbol.for("easy.prompt-capture.interned-system-prompts.v1");
-const SWITCH_SYMBOL = Symbol.for("easy.prompt-capture.switch.v1");
+const POOL_SYMBOL = Symbol.for("player-one.prompt-capture.interned-system-prompts.v1");
+const SWITCH_SYMBOL = Symbol.for("player-one.prompt-capture.switch.v1");
 let pluginGraph: PluginSdkCapture;
 let stateDir: string;
 const savedEnv = new Map<string, string | undefined>();
@@ -67,7 +67,7 @@ function resetSwitchCell(): void {
 function writeConfig(promptCapture: boolean | undefined): void {
   const diagnostics = promptCapture === undefined ? {} : { diagnostics: { promptCapture } };
   fs.writeFileSync(
-    process.env.EASY_CONFIG_PATH as string,
+    process.env.PLAYER_ONE_CONFIG_PATH as string,
     `${JSON.stringify({ agents: { list: [] }, ...diagnostics }, null, 2)}\n`,
     "utf-8",
   );
@@ -91,17 +91,17 @@ function capture(systemPrompt: string) {
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "capture-two-graph-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE", "EASY_DISABLE_CONFIG_CACHE"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE", "PLAYER_ONE_DISABLE_CONFIG_CACHE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
   process.env.HOME = stateDir;
   process.env.USERPROFILE = stateDir;
   // The config layer caches a parsed config for a second by default. Production
   // wants that; a test that rewrites the file three times in one millisecond
   // would otherwise be asserting the cache rather than the switch.
-  process.env.EASY_DISABLE_CONFIG_CACHE = "1";
+  process.env.PLAYER_ONE_DISABLE_CONFIG_CACHE = "1";
   writeConfig(true);
   resetSwitchCell();
   // Every write below goes through the gated setter, and a gateway-side read is

@@ -1,5 +1,5 @@
-import { reduceInteractiveReply } from "easy/plugin-sdk/interactive-runtime";
-import type { InteractiveButtonStyle, InteractiveReply } from "easy/plugin-sdk/interactive-runtime";
+import { reduceInteractiveReply } from "player-one/plugin-sdk/interactive-runtime";
+import type { InteractiveButtonStyle, InteractiveReply } from "player-one/plugin-sdk/interactive-runtime";
 import type { DiscordComponentButtonStyle, DiscordComponentMessageSpec } from "./components.js";
 
 function resolveDiscordInteractiveButtonStyle(style?: InteractiveButtonStyle): DiscordComponentButtonStyle | undefined {

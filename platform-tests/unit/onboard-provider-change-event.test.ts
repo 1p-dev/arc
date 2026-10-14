@@ -145,7 +145,7 @@ describe("the onboard gateway methods that change credentials", () => {
     auth.callback.mockResolvedValue({
       ok: false,
       code: "session_restarted",
-      error: "This sign-in expired because Easy restarted after it began. Start the sign-in again.",
+      error: "This sign-in expired because Player One restarted after it began. Start the sign-in again.",
     });
     const broadcast = vi.fn();
     const respond = vi.fn();
@@ -159,7 +159,7 @@ describe("the onboard gateway methods that change credentials", () => {
     expect(broadcast).not.toHaveBeenCalled();
     expect(respond).toHaveBeenCalledWith(false, undefined, {
       code: "onboard_oauth_failed",
-      message: "This sign-in expired because Easy restarted after it began. Start the sign-in again.",
+      message: "This sign-in expired because Player One restarted after it began. Start the sign-in again.",
       details: { reason: "session_restarted" },
     });
   });
@@ -196,7 +196,7 @@ describe("the onboard gateway methods that change credentials", () => {
 
     expect(respond).toHaveBeenCalledExactlyOnceWith(false, undefined, {
       code: "onboard_oauth_error",
-      message: "The sign-in could not finish because of an error in Easy (vault locked). Start the sign-in again.",
+      message: "The sign-in could not finish because of an error in Player One (vault locked). Start the sign-in again.",
       details: { reason: "internal_error" },
     });
   });

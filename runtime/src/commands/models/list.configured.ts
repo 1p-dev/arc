@@ -4,12 +4,12 @@ import {
   resolveConfiguredModelRef,
   resolveModelRefFromString,
 } from "../../agents/model-selection.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import type { ConfiguredEntry } from "./list.types.js";
 import { modelKey } from "./shared.js";
 
-export function resolveConfiguredEntries(cfg: EasyConfig) {
+export function resolveConfiguredEntries(cfg: PlayerOneConfig) {
   // Undefined with no provider connected: the list then has no "default" row.
   const resolvedDefault = resolveConfiguredModelRef({ cfg });
   const aliasIndex = buildModelAliasIndex({ cfg });

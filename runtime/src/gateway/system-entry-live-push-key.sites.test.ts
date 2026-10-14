@@ -29,8 +29,8 @@ import type { SessionTranscriptUpdate } from "../sessions/transcript-events.js";
 const FIXTURE_ROOT = fs.mkdtempSync(
   path.join(fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir(), "live-push-key-sites-"),
 );
-const PREVIOUS_STATE_DIR = process.env.EASY_STATE_DIR;
-process.env.EASY_STATE_DIR = FIXTURE_ROOT;
+const PREVIOUS_STATE_DIR = process.env.PLAYER_ONE_STATE_DIR;
+process.env.PLAYER_ONE_STATE_DIR = FIXTURE_ROOT;
 
 const { closeSessionsDb, setSessionsDbPathForTests } = await import("../config/sessions/sessions-db.js");
 setSessionsDbPathForTests(path.join(FIXTURE_ROOT, "sessions.db"));
@@ -158,9 +158,9 @@ describe("every transcript emitter with a key in scope names its session", () =>
     closeSessionsDb();
     setSessionsDbPathForTests(null);
     if (PREVIOUS_STATE_DIR === undefined) {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
-      process.env.EASY_STATE_DIR = PREVIOUS_STATE_DIR;
+      process.env.PLAYER_ONE_STATE_DIR = PREVIOUS_STATE_DIR;
     }
     try {
       fs.rmSync(FIXTURE_ROOT, { recursive: true, force: true });

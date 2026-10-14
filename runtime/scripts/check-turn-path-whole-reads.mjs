@@ -182,7 +182,7 @@ export const TURN_PATH_ENTRIES = [
  */
 export const GRAPH_STOPS = [
   {
-    file: "src/agents/easy-tools.ts",
+    file: "src/agents/player-one-tools.ts",
     why: "the tool catalogue: a tool body runs when the model calls it, not once per turn. Without this stop the graph is 2203 modules -- half the tree -- and every on-demand listing tool reads as turn work.",
   },
 ];
@@ -578,8 +578,8 @@ const WHOLE_STORE_SOURCES = [
   "config/sessions/store.js",
   "config/sessions/store.runtime.js",
   "config/sessions/session-store.js",
-  "easy/plugin-sdk/config-runtime",
-  "openclaw/plugin-sdk/config-runtime",
+  "player-one/plugin-sdk/config-runtime",
+  "player-one/plugin-sdk/config-runtime",
 ];
 
 export const WHOLE_STORE_IMPORT_ALLOWLIST = [

@@ -83,7 +83,7 @@ describe("handleCommands /plugins toggle", () => {
 
   it("enables a discovered plugin", async () => {
     const config = buildCfg();
-    const snapshot = { valid: true, path: "/tmp/openclaw.json", resolved: config };
+    const snapshot = { valid: true, path: "/tmp/1p.json", resolved: config };
     readConfigFileSnapshotMock.mockResolvedValue(snapshot);
     readConfigFileSnapshotForWriteMock.mockResolvedValue({ snapshot, writeOptions: TEST_WRITE_OPTIONS });
     buildPluginStatusReportMock.mockReturnValue({
@@ -93,7 +93,7 @@ describe("handleCommands /plugins toggle", () => {
           id: "superpowers",
           name: "superpowers",
           format: "bundle",
-          source: "/tmp/workspace/.openclaw/extensions/superpowers",
+          source: "/tmp/workspace/.1p/extensions/superpowers",
           origin: "workspace",
           enabled: false,
           status: "disabled",
@@ -138,7 +138,7 @@ describe("handleCommands /plugins toggle", () => {
 
   it("disables a discovered plugin", async () => {
     const config = buildCfg();
-    const snapshot = { valid: true, path: "/tmp/openclaw.json", resolved: config };
+    const snapshot = { valid: true, path: "/tmp/1p.json", resolved: config };
     readConfigFileSnapshotMock.mockResolvedValue(snapshot);
     readConfigFileSnapshotForWriteMock.mockResolvedValue({ snapshot, writeOptions: TEST_WRITE_OPTIONS });
     buildPluginStatusReportMock.mockReturnValue({
@@ -148,7 +148,7 @@ describe("handleCommands /plugins toggle", () => {
           id: "superpowers",
           name: "superpowers",
           format: "bundle",
-          source: "/tmp/workspace/.openclaw/extensions/superpowers",
+          source: "/tmp/workspace/.1p/extensions/superpowers",
           origin: "workspace",
           enabled: true,
           status: "loaded",

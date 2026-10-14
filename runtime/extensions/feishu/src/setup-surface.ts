@@ -13,9 +13,9 @@ import {
   splitSetupEntries,
   type ChannelSetupDmPolicy,
   type ChannelSetupWizard,
-  type EasyConfig,
+  type PlayerOneConfig,
   type SecretInput,
-} from "easy/plugin-sdk/setup";
+} from "player-one/plugin-sdk/setup";
 import { listFeishuAccountIds, resolveFeishuCredentials } from "./accounts.js";
 import { probeFeishu } from "./probe.js";
 import { feishuSetupAdapter } from "./setup-core.js";
@@ -38,7 +38,7 @@ function normalizeString(value: unknown): string | undefined {
   return trimmed || undefined;
 }
 
-function setFeishuGroupAllowFrom(cfg: EasyConfig, groupAllowFrom: string[]): EasyConfig {
+function setFeishuGroupAllowFrom(cfg: PlayerOneConfig, groupAllowFrom: string[]): PlayerOneConfig {
   return {
     ...cfg,
     channels: {
@@ -51,7 +51,7 @@ function setFeishuGroupAllowFrom(cfg: EasyConfig, groupAllowFrom: string[]): Eas
   };
 }
 
-function isFeishuConfigured(cfg: EasyConfig): boolean {
+function isFeishuConfigured(cfg: PlayerOneConfig): boolean {
   const feishuCfg = cfg.channels?.feishu as FeishuConfig | undefined;
 
   const isAppIdConfigured = (value: unknown): boolean => {
@@ -228,7 +228,7 @@ export const feishuSetupWizard: ChannelSetupWizard = {
         channel,
         enabled: true,
         patch: {},
-      }) as EasyConfig;
+      }) as PlayerOneConfig;
     } else if (appSecretResult.action === "set") {
       appSecret = appSecretResult.value;
       appSecretProbeValue = appSecretResult.resolvedValue;
@@ -247,7 +247,7 @@ export const feishuSetupWizard: ChannelSetupWizard = {
           appId,
           appSecret,
         },
-      }) as EasyConfig;
+      }) as PlayerOneConfig;
 
       try {
         const probe = await probeFeishu({
@@ -278,7 +278,7 @@ export const feishuSetupWizard: ChannelSetupWizard = {
       cfg: next,
       channel,
       patch: { connectionMode },
-    }) as EasyConfig;
+    }) as PlayerOneConfig;
 
     if (connectionMode === "webhook") {
       const currentVerificationToken = (next.channels?.feishu as FeishuConfig | undefined)?.verificationToken;
@@ -303,7 +303,7 @@ export const feishuSetupWizard: ChannelSetupWizard = {
           cfg: next,
           channel,
           patch: { verificationToken: verificationTokenResult.value },
-        }) as EasyConfig;
+        }) as PlayerOneConfig;
       }
 
       const currentEncryptKey = (next.channels?.feishu as FeishuConfig | undefined)?.encryptKey;
@@ -328,7 +328,7 @@ export const feishuSetupWizard: ChannelSetupWizard = {
           cfg: next,
           channel,
           patch: { encryptKey: encryptKeyResult.value },
-        }) as EasyConfig;
+        }) as PlayerOneConfig;
       }
 
       const currentWebhookPath = (next.channels?.feishu as FeishuConfig | undefined)?.webhookPath;
@@ -343,7 +343,7 @@ export const feishuSetupWizard: ChannelSetupWizard = {
         cfg: next,
         channel,
         patch: { webhookPath },
-      }) as EasyConfig;
+      }) as PlayerOneConfig;
     }
 
     const currentDomain = (next.channels?.feishu as FeishuConfig | undefined)?.domain ?? "feishu";
@@ -359,7 +359,7 @@ export const feishuSetupWizard: ChannelSetupWizard = {
       cfg: next,
       channel,
       patch: { domain: domain as "feishu" | "lark" },
-    }) as EasyConfig;
+    }) as PlayerOneConfig;
 
     const groupPolicy = (await prompter.select({
       message: "Group chat policy",

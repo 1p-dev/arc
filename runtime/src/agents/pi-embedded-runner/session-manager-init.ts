@@ -6,7 +6,7 @@ type SessionHeaderEntry = {
   type: "session";
   id?: string;
   cwd?: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
 };
 type SessionMessageEntry = { type: "message"; message?: { role?: string } };
 type SessionManagerInternals = {
@@ -102,7 +102,7 @@ export async function prepareSessionManagerForRun(params: {
   cwd: string;
   /** Authoritative SessionEntry version for this generation. Leave absent for
    * legacy rows whose transcript happens to be missing. */
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
 }): Promise<void> {
   const sm = params.sessionManager as SessionManagerInternals & {
     sessionId: string;
@@ -121,11 +121,11 @@ export async function prepareSessionManagerForRun(params: {
     header.id = params.sessionId;
     header.cwd = params.cwd;
     if (
-      typeof params.easySessionVersion === "number" &&
-      Number.isSafeInteger(params.easySessionVersion) &&
-      params.easySessionVersion > 0
+      typeof params.playerOneSessionVersion === "number" &&
+      Number.isSafeInteger(params.playerOneSessionVersion) &&
+      params.playerOneSessionVersion > 0
     ) {
-      header.easySessionVersion = params.easySessionVersion;
+      header.playerOneSessionVersion = params.playerOneSessionVersion;
     }
     sm.sessionId = params.sessionId;
     if (!params.hadSessionFile) {

@@ -49,7 +49,7 @@ type LoopHolderState = {
 };
 
 const state = resolveGlobalSingleton<LoopHolderState>(
-  Symbol.for("easy.infra.loop-holders"),
+  Symbol.for("player-one.infra.loop-holders"),
   (): LoopHolderState => ({ holders: new Map() }),
 );
 

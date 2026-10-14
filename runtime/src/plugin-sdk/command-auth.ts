@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveDmGroupAccessWithLists } from "../security/dm-policy-shared.js";
 export {
   createPreCryptoDirectDmAuthorizer,
@@ -79,7 +79,7 @@ export type { StoredModelOverride } from "../auto-reply/reply/model-selection.js
 export { buildCommandsMessage, buildCommandsMessagePaginated, buildHelpMessage } from "../auto-reply/status.js";
 
 export type ResolveSenderCommandAuthorizationParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   rawBody: string;
   isGroup: boolean;
   dmPolicy: string;
@@ -88,7 +88,7 @@ export type ResolveSenderCommandAuthorizationParams = {
   senderId: string;
   isSenderAllowed: (senderId: string, allowFrom: string[]) => boolean;
   readAllowFromStore: () => Promise<string[]>;
-  shouldComputeCommandAuthorized: (rawBody: string, cfg: EasyConfig) => boolean;
+  shouldComputeCommandAuthorized: (rawBody: string, cfg: PlayerOneConfig) => boolean;
   resolveCommandAuthorizedFromAuthorizers: (params: {
     useAccessGroups: boolean;
     authorizers: Array<{ configured: boolean; allowed: boolean }>;
@@ -96,7 +96,7 @@ export type ResolveSenderCommandAuthorizationParams = {
 };
 
 export type CommandAuthorizationRuntime = {
-  shouldComputeCommandAuthorized: (rawBody: string, cfg: EasyConfig) => boolean;
+  shouldComputeCommandAuthorized: (rawBody: string, cfg: PlayerOneConfig) => boolean;
   resolveCommandAuthorizedFromAuthorizers: (params: {
     useAccessGroups: boolean;
     authorizers: Array<{ configured: boolean; allowed: boolean }>;

@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const hoisted = vi.hoisted(() => {
   const listSessionKeysMatching = vi.fn();
   const updateSessionStoreKeys = vi.fn();
-  const resolveStorePath = vi.fn(() => "/tmp/openclaw-sessions.json");
+  const resolveStorePath = vi.fn(() => "/tmp/player-one-sessions.json");
   return { listSessionKeysMatching, updateSessionStoreKeys, resolveStorePath };
 });
 
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>();
+vi.mock("player-one/plugin-sdk/config-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/config-runtime")>();
   return {
     ...actual,
     listSessionKeysMatching: hoisted.listSessionKeysMatching,
@@ -78,7 +78,7 @@ describe("closeDiscordThreadSessions", () => {
     hoisted.listSessionKeysMatching.mockClear();
     hoisted.updateSessionStoreKeys.mockClear();
     hoisted.resolveStorePath.mockClear();
-    hoisted.resolveStorePath.mockReturnValue("/tmp/openclaw-sessions.json");
+    hoisted.resolveStorePath.mockReturnValue("/tmp/player-one-sessions.json");
   });
 
   it("resets updatedAt to 0 for sessions whose key contains the threadId", async () => {

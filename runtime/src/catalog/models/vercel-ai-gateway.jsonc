@@ -21,12 +21,12 @@
 //
 // WIRE: Vercel serves one catalogue over several APIs (https://vercel.com/docs/ai-gateway/sdks-and-apis).
 // - Claude rows speak the Anthropic Messages API at https://ai-gateway.vercel.sh, as they did before curation. They
-//   set `compat.anthropicAdaptiveThinking`, so Easy's effort wrapper writes `thinking: {type: "adaptive"}` with
+//   set `compat.anthropicAdaptiveThinking`, so Player One's effort wrapper writes `thinking: {type: "adaptive"}` with
 //   `output_config.effort`, which Vercel passes to Claude natively ("Native max remains max when the serving model
 //   supports it"). Budget thinking, which pi would otherwise send, returns a 400 on Claude 4.7 and later.
 // - Every other row speaks Chat Completions at https://ai-gateway.vercel.sh/v1 (KNOWN_PROVIDERS baseUrlByApi), where
 //   `reasoning_effort` is the documented effort field for every maker. On the Messages API Vercel would turn pi's
-//   thinking budget into a named effort by its own rule, which Easy cannot state honestly.
+//   thinking budget into a named effort by its own rule, which Player One cannot state honestly.
 //
 // EFFORT on Chat Completions: pi sends `reasoning_effort` with the level it can send on this API: low, medium or high
 // (xhigh and max clamp down), and "off" sends no control, which leaves the model at its default. So a row offers the

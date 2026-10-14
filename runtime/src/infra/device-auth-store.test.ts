@@ -6,8 +6,8 @@ import { clearDeviceAuthToken, loadDeviceAuthToken, storeDeviceAuthToken } from 
 
 function createEnv(stateDir: string): NodeJS.ProcessEnv {
   return {
-    EASY_STATE_DIR: stateDir,
-    EASY_TEST_FAST: "1",
+    PLAYER_ONE_STATE_DIR: stateDir,
+    PLAYER_ONE_TEST_FAST: "1",
   };
 }
 
@@ -17,7 +17,7 @@ function deviceAuthFile(stateDir: string): string {
 
 describe("infra/device-auth-store", () => {
   it("stores and loads device auth tokens under the configured state dir", async () => {
-    await withTempDir("easy-device-auth-", async (stateDir) => {
+    await withTempDir("player-one-device-auth-", async (stateDir) => {
       vi.spyOn(Date, "now").mockReturnValue(1234);
 
       const entry = storeDeviceAuthToken({
@@ -55,7 +55,7 @@ describe("infra/device-auth-store", () => {
   });
 
   it("returns null for missing, invalid, or mismatched stores", async () => {
-    await withTempDir("easy-device-auth-", async (stateDir) => {
+    await withTempDir("player-one-device-auth-", async (stateDir) => {
       const env = createEnv(stateDir);
 
       expect(loadDeviceAuthToken({ deviceId: "device-1", role: "operator", env })).toBeNull();
@@ -74,7 +74,7 @@ describe("infra/device-auth-store", () => {
   });
 
   it("clears only the requested role and leaves unrelated tokens intact", async () => {
-    await withTempDir("easy-device-auth-", async (stateDir) => {
+    await withTempDir("player-one-device-auth-", async (stateDir) => {
       const env = createEnv(stateDir);
 
       storeDeviceAuthToken({

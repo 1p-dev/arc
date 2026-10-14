@@ -2,7 +2,7 @@
 name: backend-security
 parent: backend-core
 description: "Backend security where it actually breaks — object-level authz, token confusion, secret lifetime, parse-don't-sanitize, and the 2025 OWASP reshuffle."
-metadata: {"easy": {"emoji": "🔒", "always": false}}
+metadata: {"player-one": {"emoji": "🔒", "always": false}}
 disable-model-invocation: true
 ---
 

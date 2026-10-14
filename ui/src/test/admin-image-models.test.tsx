@@ -181,7 +181,7 @@ describe("Image Models: the skills name the tabs' routes", () => {
     "../runtime/assets/skills/web-ui-pages/SKILL.md",
     "../runtime/assets/skills/ui-assistant-sitemap/SKILL.md",
     "../runtime/assets/skill-data/ui-admin/SKILL.md",
-    "../runtime/assets/skill-data/easy-ui/SKILL.md",
+    "../runtime/assets/skill-data/player-one-ui/SKILL.md",
     "../runtime/assets/skill-data/ui-models/SKILL.md",
   ];
 

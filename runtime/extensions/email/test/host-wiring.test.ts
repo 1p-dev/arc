@@ -8,7 +8,7 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PluginRuntime } from "easy/plugin-sdk/core";
+import type { PluginRuntime } from "player-one/plugin-sdk/core";
 import { describe, expect, it, vi } from "vitest";
 import { EmailChannelRuntime, type AcceptedEmailDispatcher } from "../src/host-wiring.js";
 import type { ImapClient, ImapClientFactory } from "../src/inbound/imap-monitor.js";

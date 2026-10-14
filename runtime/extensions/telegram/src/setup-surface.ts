@@ -3,14 +3,14 @@ import {
   createStandardChannelSetupStatus,
   DEFAULT_ACCOUNT_ID,
   hasConfiguredSecretInput,
-  type EasyConfig,
+  type PlayerOneConfig,
   patchChannelConfigForAccount,
   setChannelDmPolicyWithAllowFrom,
   setSetupChannelEnabled,
   splitSetupEntries,
-} from "easy/plugin-sdk/setup";
-import type { ChannelSetupDmPolicy, ChannelSetupWizard } from "easy/plugin-sdk/setup";
-import { formatCliCommand, formatDocsLink } from "easy/plugin-sdk/setup-tools";
+} from "player-one/plugin-sdk/setup";
+import type { ChannelSetupDmPolicy, ChannelSetupWizard } from "player-one/plugin-sdk/setup";
+import { formatCliCommand, formatDocsLink } from "player-one/plugin-sdk/setup-tools";
 import { inspectTelegramAccount } from "./account-inspect.js";
 import { listTelegramAccountIds, mergeTelegramAccountConfig, resolveTelegramAccount } from "./accounts.js";
 import {
@@ -24,7 +24,7 @@ import {
 
 const channel = "telegram" as const;
 
-function ensureTelegramDefaultGroupMentionGate(cfg: EasyConfig, accountId: string): EasyConfig {
+function ensureTelegramDefaultGroupMentionGate(cfg: PlayerOneConfig, accountId: string): PlayerOneConfig {
   const resolved = resolveTelegramAccount({ cfg, accountId });
   const wildcardGroup = resolved.config.groups?.["*"];
   if (wildcardGroup?.requireMention !== undefined) {
@@ -46,7 +46,7 @@ function ensureTelegramDefaultGroupMentionGate(cfg: EasyConfig, accountId: strin
   });
 }
 
-function shouldShowTelegramDmAccessWarning(cfg: EasyConfig, accountId: string): boolean {
+function shouldShowTelegramDmAccessWarning(cfg: PlayerOneConfig, accountId: string): boolean {
   const merged = mergeTelegramAccountConfig(cfg, accountId);
   const policy = merged.dmPolicy ?? "pairing";
   const hasAllowFrom = Array.isArray(merged.allowFrom) && merged.allowFrom.some((e) => String(e).trim());
@@ -59,8 +59,8 @@ function buildTelegramDmAccessWarningLines(accountId: string): string[] {
     "Your bot is using DM policy: pairing.",
     "Any Telegram user who discovers the bot can send pairing requests.",
     "For private use, configure an allowlist with your Telegram user id:",
-    "  " + formatCliCommand(`openclaw config set ${configBase}.dmPolicy "allowlist"`),
-    "  " + formatCliCommand(`openclaw config set ${configBase}.allowFrom '["YOUR_USER_ID"]'`),
+    "  " + formatCliCommand(`1p config set ${configBase}.dmPolicy "allowlist"`),
+    "  " + formatCliCommand(`1p config set ${configBase}.allowFrom '["YOUR_USER_ID"]'`),
     `Docs: ${formatDocsLink("/channels/pairing", "channels/pairing")}`,
   ];
 }

@@ -18,8 +18,8 @@ import { CHAT_TRASH_TYPE, type TrashItemInput } from "./types.js";
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-trash-store-"));
-  setChatCatalogDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-trash-store-"));
+  setChatCatalogDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
@@ -56,7 +56,7 @@ function item(entityKey: string, sessionId: string, overrides: Partial<TrashItem
   };
 }
 
-describe("generic easy.db Trash store", () => {
+describe("generic 1p.db Trash store", () => {
   it("round-trips canonical chat snapshots and pages by Project and parent", () => {
     const root = item("agent:general:root", "root-generation", {
       projectId: "project-one",

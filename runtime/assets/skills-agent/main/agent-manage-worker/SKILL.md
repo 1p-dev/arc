@@ -2,7 +2,7 @@
 name: agent-manage-worker
 description: "Everything you do to a TRUSTED internal agent (worker or coordinator) after it exists -- re-inspect what it is, change its skills, tools, channels, memory, team membership or identity, repurpose it, and retire it. Load alongside agent-create-worker when building one, and on its own for any later change. Sandboxed agents follow agent-manage-sandboxed instead."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F527"
     always: false
 ---

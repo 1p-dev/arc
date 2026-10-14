@@ -10,7 +10,7 @@ import { createOutboundTestPlugin, createTestRegistry } from "../test-utils/chan
 
 export function setupIsolatedAgentTurnMocks(params?: { fast?: boolean }): void {
   if (params?.fast) {
-    vi.stubEnv("EASY_TEST_FAST", "1");
+    vi.stubEnv("PLAYER_ONE_TEST_FAST", "1");
   }
   vi.mocked(runEmbeddedPiAgent).mockReset();
   vi.mocked(loadModelCatalog).mockResolvedValue([]);

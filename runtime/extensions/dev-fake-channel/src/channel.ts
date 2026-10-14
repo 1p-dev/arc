@@ -1,7 +1,7 @@
-import { createMessageToolButtonsSchema } from "easy/plugin-sdk/channel-actions";
-import type { ChannelMessageActionAdapter, ChannelMessageActionName } from "easy/plugin-sdk/channel-contract";
-import type { ChannelPlugin } from "easy/plugin-sdk/core";
-import { normalizeInteractiveReply, resolveInteractiveTextFallback } from "easy/plugin-sdk/interactive-runtime";
+import { createMessageToolButtonsSchema } from "player-one/plugin-sdk/channel-actions";
+import type { ChannelMessageActionAdapter, ChannelMessageActionName } from "player-one/plugin-sdk/channel-contract";
+import type { ChannelPlugin } from "player-one/plugin-sdk/core";
+import { normalizeInteractiveReply, resolveInteractiveTextFallback } from "player-one/plugin-sdk/interactive-runtime";
 import { DEV_FAKE_CHANNEL_ID } from "./gate.js";
 import {
   DEV_FAKE_DEFAULT_ACCOUNT_ID,

@@ -15,5 +15,5 @@ Most day-to-day operation happens by asking the main assistant: it repairs a sta
 
 - [Architecture overview](../architecture/README.md), for what the components are.
 - [Anatomy of a tenant installation](../architecture/tenant-instance.md), for what lives on disk.
-- [Configuration](../runtime/configuration.md), for `easy.json` and the environment.
+- [Configuration](../runtime/configuration.md), for `1p.json` and the environment.
 - [Environment variables](../reference/environment.md) and [Health endpoints](../reference/health.md), the reference pages.

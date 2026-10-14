@@ -6,12 +6,12 @@ import { isWithin } from "../canon/paths.js";
  * Reap Chromium left behind by the `chrome-devtools-mcp` path.
  *
  * `reapUntrackedBrowserProfiles` already does this for the `openclaw` driver,
- * but it delegates to `stopUntrackedEasyChrome`, which returns immediately
+ * but it delegates to `stopUntrackedPlayerOneChrome`, which returns immediately
  * unless `profile.driver === "openclaw"`. Chrome-MCP profiles are exactly the
  * ones with `driver === "existing-session"`, so that reaper has never touched
  * them: their Chromium is never cleaned up, at boot or otherwise (#273, #335).
  *
- * Ownership starts with an exact user-data directory inside Easy's managed
+ * Ownership starts with an exact user-data directory inside Player One's managed
  * browser root. Browser subprocesses that omit the flag inherit ownership only
  * through their live /proc parent chain in the same snapshot. A browser the user
  * launched themselves can therefore never seed an owned tree.
@@ -357,7 +357,7 @@ export function selectOwnedBrowserProcesses(params: {
     } else if (result === "foreign") {
       declined.push({
         pid: entry.pid,
-        reason: "user-data directory is outside Easy's browser root",
+        reason: "user-data directory is outside Player One's browser root",
       });
     } else if (result === "unknown") {
       declined.push({ pid: entry.pid, reason: "no user-data directory to prove ownership" });
@@ -572,12 +572,12 @@ export async function reapOrphanedBrowserProcesses(params: {
 
   if (result.terminated.length > 0) {
     params.onWarn?.(
-      `Easy browser recovery reaped ${result.terminated.length} orphaned browser process(es) left by a previous session.`,
+      `Player One browser recovery reaped ${result.terminated.length} orphaned browser process(es) left by a previous session.`,
     );
   }
   if (result.remaining.length > 0) {
     params.onWarn?.(
-      `Easy browser recovery could not stop ${result.remaining.length} ownership-proved browser process(es).`,
+      `Player One browser recovery could not stop ${result.remaining.length} ownership-proved browser process(es).`,
     );
   }
   return {

@@ -21,11 +21,11 @@ import * as path from "path";
 import {
   isAuthSingleStoreConfigured as gatewayAuthSingleStoreConfigured,
   isAuthSingleStoreEnabled,
-} from "easy/plugin-sdk/provider-auth";
+} from "player-one/plugin-sdk/provider-auth";
 import {
-  easyConfigHomePath as configHomePath,
-  easyStatePath as statePath,
-  resolveEasyCanonicalAuthDir,
+  playerOneConfigHomePath as configHomePath,
+  playerOneStatePath as statePath,
+  resolvePlayerOneCanonicalAuthDir,
 } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
 import {
@@ -37,7 +37,7 @@ import { textFromUnknown } from "../../shared/unknown-text.js";
 import { resolveAgentDir } from "../agent-scope.js";
 
 /** The plugin reached this through the seam's zero-arg alias; keep the shape. */
-const getCanonicalAuthDir = (): string => resolveEasyCanonicalAuthDir();
+const getCanonicalAuthDir = (): string => resolvePlayerOneCanonicalAuthDir();
 
 const AUTH_PROFILE_FILENAME = "auth-profiles.json";
 
@@ -70,7 +70,7 @@ export function isAuthSingleStoreConfigured(): boolean {
 }
 
 /** Canonical auth-profiles.json -- the single source of truth. HOME-relative
- * by openclaw's design (see getCanonicalAuthDir docs). */
+ * by Player One's design (see getCanonicalAuthDir docs). */
 function canonicalPath(): string {
   return path.join(getCanonicalAuthDir(), AUTH_PROFILE_FILENAME);
 }

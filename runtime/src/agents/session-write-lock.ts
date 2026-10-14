@@ -37,10 +37,10 @@ export type SessionLockInspection = {
 
 const CLEANUP_SIGNALS = ["SIGINT", "SIGTERM", "SIGQUIT", "SIGABRT"] as const;
 type CleanupSignal = (typeof CLEANUP_SIGNALS)[number];
-const CLEANUP_STATE_KEY = Symbol.for("openclaw.sessionWriteLockCleanupState");
-const HELD_LOCKS_KEY = Symbol.for("openclaw.sessionWriteLockHeldLocks");
-const CREATING_LOCKS_KEY = Symbol.for("easy.sessionWriteLockCreatingLocks");
-const WATCHDOG_STATE_KEY = Symbol.for("openclaw.sessionWriteLockWatchdogState");
+const CLEANUP_STATE_KEY = Symbol.for("player-one.sessionWriteLockCleanupState");
+const HELD_LOCKS_KEY = Symbol.for("player-one.sessionWriteLockHeldLocks");
+const CREATING_LOCKS_KEY = Symbol.for("player-one.sessionWriteLockCreatingLocks");
+const WATCHDOG_STATE_KEY = Symbol.for("player-one.sessionWriteLockWatchdogState");
 
 const DEFAULT_STALE_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_HOLD_MS = 5 * 60 * 1000;
@@ -296,7 +296,7 @@ function stopWatchdogTimer(): void {
  * costs the suite: `vi.runAllTimersAsync()` drains a repeating timer until it
  * stops, and one that never stops ends the test with "Aborting after running
  * 10000 timers, assuming an infinite loop!". That is what took three cases of
- * `easy-tools.subagents.sessions-spawn.lifecycle.test.ts` down in the v0.3.202
+ * `player-one-tools.subagents.sessions-spawn.lifecycle.test.ts` down in the v0.3.202
  * battery: the announce path acquires a session write lock inside the fake
  * window, so the interval was armed on the fake clock, and the two cases after
  * it then failed on state the aborted one left behind.

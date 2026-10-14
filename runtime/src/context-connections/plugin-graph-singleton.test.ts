@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
+import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { clearContextConnectionsServiceForTests, getContextConnectionsService } from "./default-service.js";
@@ -15,7 +15,7 @@ import { clearContextConnectionsServiceForTests, getContextConnectionsService } 
  *
  * One consumer reaches it through the loader's graph since chunk 23's cutover
  * took the `context_connections.*` RPC handlers into the runtime: the
- * `context_connections` tool factory on `easy-context-connections`, whose body
+ * `context_connections` tool factory on `player-one-context-connections`, whose body
  * resolves the wiring inside whatever graph loaded it. The accessor itself is
  * off that seam now, so this proof loads the wiring MODULE through the plugin
  * loader's jiti -- the same second evaluation the tool's own import gets. The
@@ -34,10 +34,10 @@ let pluginGraph: DefaultServiceModule;
 let stateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
-  EASY_CONFIG_PATH_ENV.easy,
-  EASY_CONFIG_PATH_ENV.legacy,
-  EASY_STATE_DIR_ENV.easy,
-  EASY_STATE_DIR_ENV.legacy,
+  PLAYER_ONE_CONFIG_PATH_ENV.easy,
+  PLAYER_ONE_CONFIG_PATH_ENV.legacy,
+  PLAYER_ONE_STATE_DIR_ENV.easy,
+  PLAYER_ONE_STATE_DIR_ENV.legacy,
 ] as const;
 
 beforeAll(async () => {
@@ -45,9 +45,9 @@ beforeAll(async () => {
     savedEnv[key] = process.env[key];
   }
   stateDir = await mkdtemp(path.join(os.tmpdir(), "connections-two-graph-"));
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
-  await writeFile(process.env.EASY_CONFIG_PATH, "{}\n", "utf8");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
+  await writeFile(process.env.PLAYER_ONE_CONFIG_PATH, "{}\n", "utf8");
 
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
@@ -91,7 +91,7 @@ describe("the context-connections wiring across the plugin loader's second graph
     // The plugin graph has evaluated the module, so the record exists. Asking
     // for it again must hand back that record rather than build the sentinel.
     const sentinel = { service: undefined, sentinel: true };
-    const record = resolveGlobalSingleton(Symbol.for("easy.context-connections.default-service"), () => sentinel);
+    const record = resolveGlobalSingleton(Symbol.for("player-one.context-connections.default-service"), () => sentinel);
 
     expect(record, "a second graph built its own wiring slot").not.toBe(sentinel);
     expect((record as { service?: unknown }).service).toBeDefined();

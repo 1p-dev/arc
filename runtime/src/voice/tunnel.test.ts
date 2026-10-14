@@ -471,7 +471,7 @@ describe("control requests", () => {
 });
 
 describe("LLM proxying", () => {
-  it("routes through the voice surface and forwards only Easy wire headers", async () => {
+  it("routes through the voice surface and forwards only Player One wire headers", async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     try {
@@ -482,7 +482,7 @@ describe("LLM proxying", () => {
           type: "request",
           id: "llm-1",
           method: "llm.chat",
-          headers: { "x-openclaw-session": "s1", cookie: "must-not-travel" },
+          headers: { "x-player-one-session": "s1", cookie: "must-not-travel" },
           body: { stream: false },
         }),
       );
@@ -492,11 +492,11 @@ describe("LLM proxying", () => {
       const headers = init!.headers as Record<string, string>;
       // The routing surface is what puts a live call on the latency-sensitive
       // chain and reverts the route afterwards.
-      expect(headers["x-easy-routing-surface"]).toBe("voice");
+      expect(headers["x-player-one-routing-surface"]).toBe("voice");
       // The runtime token authorises only this runtime's own endpoint; nothing
       // sent back down the tunnel carries it.
       expect(headers.Authorization).toBe("Bearer tok-abc");
-      expect(headers["x-openclaw-session"]).toBe("s1");
+      expect(headers["x-player-one-session"]).toBe("s1");
       expect(headers.cookie).toBeUndefined();
       await vi.waitFor(() => expect(socket.sent.length).toBeGreaterThan(1));
       expect(socket.sent.join("\n")).not.toContain("tok-abc");
@@ -505,9 +505,9 @@ describe("LLM proxying", () => {
     }
   });
 
-  it("carries the Easy twin of a wire header through as well", async () => {
+  it("carries the Player One twin of a wire header through as well", async () => {
     // One voice-bot serves a whole cluster, so it sends BOTH spellings of every
-    // header. A filter keyed on the legacy prefix alone dropped the Easy half
+    // header. A filter keyed on the legacy prefix alone dropped the Player One half
     // on the floor, and the reader on the far side never saw it.
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -520,10 +520,10 @@ describe("LLM proxying", () => {
           id: "llm-2",
           method: "llm.chat",
           headers: {
-            "x-easy-session-key": "agent:main:voice:1",
-            "x-openclaw-session-key": "agent:main:voice:1",
-            "x-easy-transport": "voice",
-            "x-openclaw-transport": "voice",
+            "x-player-one-session-key": "agent:main:voice:1",
+            "x-player-one-session-key": "agent:main:voice:1",
+            "x-player-one-transport": "voice",
+            "x-player-one-transport": "voice",
             "x-unrelated-header": "must-not-travel",
           },
           body: { stream: false },
@@ -531,10 +531,10 @@ describe("LLM proxying", () => {
       );
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
       const headers = fetchMock.mock.calls[0][1]!.headers as Record<string, string>;
-      expect(headers["x-easy-session-key"]).toBe("agent:main:voice:1");
-      expect(headers["x-openclaw-session-key"]).toBe("agent:main:voice:1");
-      expect(headers["x-easy-transport"]).toBe("voice");
-      expect(headers["x-openclaw-transport"]).toBe("voice");
+      expect(headers["x-player-one-session-key"]).toBe("agent:main:voice:1");
+      expect(headers["x-player-one-session-key"]).toBe("agent:main:voice:1");
+      expect(headers["x-player-one-transport"]).toBe("voice");
+      expect(headers["x-player-one-transport"]).toBe("voice");
       expect(headers["x-unrelated-header"]).toBeUndefined();
     } finally {
       vi.unstubAllGlobals();
@@ -542,8 +542,8 @@ describe("LLM proxying", () => {
   });
 
   it("keeps its own auth and routing surface when a peer sends the same names", async () => {
-    // Widening the copy filter to the Easy family let a tunnel peer name
-    // `x-easy-routing-surface`; ours is applied last so it still wins.
+    // Widening the copy filter to the Player One family let a tunnel peer name
+    // `x-player-one-routing-surface`; ours is applied last so it still wins.
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     try {
@@ -554,13 +554,13 @@ describe("LLM proxying", () => {
           type: "request",
           id: "llm-3",
           method: "llm.chat",
-          headers: { "x-easy-routing-surface": "api", authorization: "Bearer forged" },
+          headers: { "x-player-one-routing-surface": "api", authorization: "Bearer forged" },
           body: { stream: false },
         }),
       );
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
       const headers = fetchMock.mock.calls[0][1]!.headers as Record<string, string>;
-      expect(headers["x-easy-routing-surface"]).toBe("voice");
+      expect(headers["x-player-one-routing-surface"]).toBe("voice");
       expect(headers.Authorization).toBe("Bearer tok-abc");
     } finally {
       vi.unstubAllGlobals();
@@ -568,8 +568,8 @@ describe("LLM proxying", () => {
   });
 
   it("targets the gateway port the environment names", async () => {
-    const previous = process.env.EASY_GATEWAY_PORT;
-    process.env.EASY_GATEWAY_PORT = "19999";
+    const previous = process.env.PLAYER_ONE_GATEWAY_PORT;
+    process.env.PLAYER_ONE_GATEWAY_PORT = "19999";
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     try {
@@ -584,9 +584,9 @@ describe("LLM proxying", () => {
     } finally {
       vi.unstubAllGlobals();
       if (previous === undefined) {
-        delete process.env.EASY_GATEWAY_PORT;
+        delete process.env.PLAYER_ONE_GATEWAY_PORT;
       } else {
-        process.env.EASY_GATEWAY_PORT = previous;
+        process.env.PLAYER_ONE_GATEWAY_PORT = previous;
       }
     }
   });

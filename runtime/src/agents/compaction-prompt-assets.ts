@@ -19,7 +19,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
+import { resolvePlayerOnePackageRootSync } from "../infra/player-one-root.js";
 
 const MODULE_PATH = path.normalize(fileURLToPath(import.meta.url));
 const RUNNING_FROM_SOURCE = MODULE_PATH.includes(`${path.sep}src${path.sep}agents${path.sep}`);
@@ -81,7 +81,7 @@ export function readCompactionPromptAssetFromRoot(
 }
 
 export function readCompactionPromptAsset(filename: CompactionPromptAssetFilename): string {
-  const packageRoot = resolveEasyPackageRootSync({
+  const packageRoot = resolvePlayerOnePackageRootSync({
     moduleUrl: import.meta.url,
     argv1: process.argv[1],
     cwd: process.cwd(),

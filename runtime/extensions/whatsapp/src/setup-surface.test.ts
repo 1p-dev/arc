@@ -13,7 +13,7 @@ const listWhatsAppAccountIdsMock = vi.hoisted(() => vi.fn(() => [] as string[]))
 const resolveDefaultWhatsAppAccountIdMock = vi.hoisted(() => vi.fn(() => DEFAULT_ACCOUNT_ID));
 const resolveWhatsAppAuthDirMock = vi.hoisted(() =>
   vi.fn(() => ({
-    authDir: "/tmp/openclaw-whatsapp-test",
+    authDir: "/tmp/player-one-whatsapp-test",
   })),
 );
 
@@ -21,8 +21,8 @@ vi.mock("./login.js", () => ({
   loginWeb: loginWebMock,
 }));
 
-vi.mock("easy/plugin-sdk/setup", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/setup")>("easy/plugin-sdk/setup");
+vi.mock("player-one/plugin-sdk/setup", async () => {
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/setup")>("player-one/plugin-sdk/setup");
   return {
     ...actual,
     pathExists: pathExistsMock,
@@ -97,7 +97,7 @@ describe("whatsapp setup wizard", () => {
     pathExistsMock.mockResolvedValue(false);
     listWhatsAppAccountIdsMock.mockReturnValue([]);
     resolveDefaultWhatsAppAccountIdMock.mockReturnValue(DEFAULT_ACCOUNT_ID);
-    resolveWhatsAppAuthDirMock.mockReturnValue({ authDir: "/tmp/openclaw-whatsapp-test" });
+    resolveWhatsAppAuthDirMock.mockReturnValue({ authDir: "/tmp/player-one-whatsapp-test" });
   });
 
   it("applies owner allowlist when forceAllowFrom is enabled", async () => {
@@ -213,11 +213,11 @@ describe("whatsapp setup wizard", () => {
     });
 
     expect(loginWebMock).not.toHaveBeenCalled();
-    expect(harness.note).not.toHaveBeenCalledWith(expect.stringContaining("easy channels login"), "WhatsApp");
+    expect(harness.note).not.toHaveBeenCalledWith(expect.stringContaining("1p channels login"), "WhatsApp");
   });
 
   /**
-   * `easy channels login`: the note goes through `formatCliCommand`, whose
+   * `1p channels login`: the note goes through `formatCliCommand`, whose
    * default command name became `easy` with the rename. The negative pin above
    * moves with it -- left on the retired spelling it would have passed for the
    * wrong reason, matching nothing whatever the wizard said.
@@ -232,6 +232,6 @@ describe("whatsapp setup wizard", () => {
       harness,
     });
 
-    expect(harness.note).toHaveBeenCalledWith(expect.stringContaining("easy channels login"), "WhatsApp");
+    expect(harness.note).toHaveBeenCalledWith(expect.stringContaining("1p channels login"), "WhatsApp");
   });
 });

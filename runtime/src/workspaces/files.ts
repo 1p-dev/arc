@@ -2,12 +2,12 @@ import { createHash } from "crypto";
 import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { resolveEasyWorkspaceBase } from "../canon/paths.js";
+import { resolvePlayerOneWorkspaceBase } from "../canon/paths.js";
 import type { Workspace, WorkspaceRef } from "../orchestration/types.js";
 
 /** The workspace base (`WORKSPACE_BASE_PATH`, else the conventional root): the canon's. */
 export function resolveWorkspaceBase(): string {
-  return resolveEasyWorkspaceBase();
+  return resolvePlayerOneWorkspaceBase();
 }
 
 const WORKSPACE_BASE = resolveWorkspaceBase();

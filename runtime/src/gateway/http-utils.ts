@@ -48,7 +48,7 @@ export function wireHeaderReader(req: IncomingMessage): (name: string) => string
 export function resolveAgentIdFromHeader(req: IncomingMessage): string | undefined {
   // Both spellings of both names, from `canon/wire-headers`. The precedence is
   // the one this endpoint has always had and is deliberately by SPELLING, not
-  // by name: the whole Easy family before the whole legacy family, so a caller
+  // by name: the whole Player One family before the whole legacy family, so a caller
   // that has migrated is never overruled by a stale legacy header it forgot to
   // stop sending.
   const read = wireHeaderReader(req);
@@ -75,7 +75,7 @@ export function resolveAgentIdFromModel(model: string | undefined): string | und
   // in third-party client configuration that nobody is going to migrate, and
   // `agent:<id>` is the internal form. The slash variants come with the colon
   // ones deliberately -- see `resolveQualifiedModelOverride` below, which must
-  // never see `easy/beta` and read it as provider "easy".
+  // never see `player-one/beta` and read it as provider "easy".
   const m =
     raw.match(/^(?:easy|openclaw)[:/](?<agentId>[a-z0-9][a-z0-9_-]{0,63})$/i) ??
     raw.match(/^agent:(?<agentId>[a-z0-9][a-z0-9_-]{0,63})$/i);

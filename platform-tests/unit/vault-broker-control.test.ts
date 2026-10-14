@@ -50,7 +50,7 @@ function frameReader(onFrame: (frame: Frame) => void): (chunk: Buffer) => void {
   };
 }
 
-describe("easy-vault gateway control client", () => {
+describe("player-one-vault gateway control client", () => {
   const closers: Array<() => void> = [];
 
   afterEach(() => {

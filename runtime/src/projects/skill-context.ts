@@ -1,5 +1,5 @@
 import { resolveSandboxRuntimeStatus } from "../agents/sandbox/runtime-status.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveProjectSkillLibraryRoot } from "./skills-store.js";
 import { getSessionProjectId } from "./store.js";
 import { PASSTHROUGH_AGENT_ID } from "./types.js";
@@ -14,7 +14,7 @@ export type SessionProjectSkillsContext = {
  * Sandboxed and passthrough execution deliberately receives no project root.
  */
 export function resolveSessionProjectSkillsContext(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   sessionKey?: string;
   agentId?: string;
 }): SessionProjectSkillsContext | null {

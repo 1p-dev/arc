@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/github-copilot-provider",
+  "name": "@player-one/github-copilot-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy GitHub Copilot provider plugin",
+  "description": "Player One GitHub Copilot provider plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

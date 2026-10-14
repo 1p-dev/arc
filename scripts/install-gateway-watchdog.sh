@@ -5,9 +5,9 @@
 # What it installs, all under the invoking user's systemd --user tree:
 #   ~/.config/systemd/user/<unit>.service.d/35-liveness-watchdog.conf
 #       WatchdogSec=<window>  NotifyAccess=all  WatchdogSignal=SIGKILL
-#       Environment=EASY_WATCHDOG_RESTART_MARKER=%t/<unit>-watchdog-restart
-#       ExecStopPost=%h/.config/easy/gateway-watchdog-stop-post.sh
-#   ~/.config/easy/gateway-watchdog-stop-post.sh
+#       Environment=PLAYER_ONE_WATCHDOG_RESTART_MARKER=%t/<unit>-watchdog-restart
+#       ExecStopPost=%h/.config/player-one/gateway-watchdog-stop-post.sh
+#   ~/.config/player-one/gateway-watchdog-stop-post.sh
 #       writes the marker when $SERVICE_RESULT is "watchdog", so the next boot
 #       can log an ERROR line and post the operator card.
 #
@@ -30,13 +30,13 @@
 #   bash scripts/install-gateway-watchdog.sh --status       # show what is installed and armed
 #   bash scripts/install-gateway-watchdog.sh --uninstall    # remove the drop-in and hook
 # Options:
-#   --unit <name>     systemd --user unit (default: openclaw-gateway)
+#   --unit <name>     systemd --user unit (default: player-one-gateway)
 #   --window <sec>    WatchdogSec (default: 120)
 #   --force           install even if the deployed dist has no heartbeat module (DANGEROUS)
 
 set -Eeuo pipefail
 
-UNIT="openclaw-gateway"
+UNIT="player-one-gateway"
 WINDOW=120
 MODE="install"
 RESTART=0
@@ -65,7 +65,7 @@ esac
 
 DROPIN_DIR="$HOME/.config/systemd/user/${UNIT}.service.d"
 DROPIN="$DROPIN_DIR/35-liveness-watchdog.conf"
-HOOK_DIR="$HOME/.config/easy"
+HOOK_DIR="$HOME/.config/player-one"
 HOOK="$HOOK_DIR/gateway-watchdog-stop-post.sh"
 HEARTBEAT_MARKER='watchdog armed:'   # the arm log line; present only in builds that heartbeat
 
@@ -83,7 +83,7 @@ show_status() {
 
 resolve_dist_dir() {
   # ExecStart is "/usr/bin/node <entry> runtime ..." on mai and
-  # "node ~/openclaw-g1/openclaw.mjs gateway ..." on host.example.com; take the first
+  # "node ~/player-one-g1/1p.mjs gateway ..." on host.example.com; take the first
   # argument that looks like a JS entry and search its dist tree.
   local exec entry
   exec="$(systemctl --user show "$UNIT" -p ExecStart --value 2>/dev/null || true)"
@@ -119,11 +119,11 @@ write_hook() {
 # watchdog kill is recorded in a marker the runtime consumes at its next boot
 # (runtime/src/infra/systemd-watchdog.ts consumeWatchdogRestartMarker).
 [ "${SERVICE_RESULT:-}" = "watchdog" ] || exit 0
-[ -n "${EASY_WATCHDOG_RESTART_MARKER:-}" ] || exit 0
+[ -n "${PLAYER_ONE_WATCHDOG_RESTART_MARKER:-}" ] || exit 0
 at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-printf 'result=%s\nat=%s\nexit=%s/%s\n' "$SERVICE_RESULT" "$at" "${EXIT_CODE:-}" "${EXIT_STATUS:-}" > "$EASY_WATCHDOG_RESTART_MARKER.tmp" \
-  && mv -f "$EASY_WATCHDOG_RESTART_MARKER.tmp" "$EASY_WATCHDOG_RESTART_MARKER"
-logger -t "${EASY_WATCHDOG_UNIT:-openclaw-gateway}" -p user.err "gateway killed by the systemd watchdog at $at (event loop blocked past WatchdogSec); marker written for the next boot" 2>/dev/null || true
+printf 'result=%s\nat=%s\nexit=%s/%s\n' "$SERVICE_RESULT" "$at" "${EXIT_CODE:-}" "${EXIT_STATUS:-}" > "$PLAYER_ONE_WATCHDOG_RESTART_MARKER.tmp" \
+  && mv -f "$PLAYER_ONE_WATCHDOG_RESTART_MARKER.tmp" "$PLAYER_ONE_WATCHDOG_RESTART_MARKER"
+logger -t "${PLAYER_ONE_WATCHDOG_UNIT:-player-one-gateway}" -p user.err "gateway killed by the systemd watchdog at $at (event loop blocked past WatchdogSec); marker written for the next boot" 2>/dev/null || true
 exit 0
 HOOK
   chmod 755 "$HOOK.tmp"
@@ -147,9 +147,9 @@ write_dropin() {
 WatchdogSec=${WINDOW}
 NotifyAccess=all
 WatchdogSignal=SIGKILL
-Environment=EASY_WATCHDOG_RESTART_MARKER=%t/${UNIT}-watchdog-restart
-Environment=EASY_WATCHDOG_UNIT=${UNIT}
-ExecStopPost=%h/.config/easy/gateway-watchdog-stop-post.sh
+Environment=PLAYER_ONE_WATCHDOG_RESTART_MARKER=%t/${UNIT}-watchdog-restart
+Environment=PLAYER_ONE_WATCHDOG_UNIT=${UNIT}
+ExecStopPost=%h/.config/player-one/gateway-watchdog-stop-post.sh
 EOF
   mv -f "$DROPIN.tmp" "$DROPIN"
 }

@@ -7,8 +7,8 @@ describe("cache-ordered system paths", () => {
   it("keeps host paths identical while isolating each agent workspace path", () => {
     const common = {
       stateDir: "/data/state",
-      configFile: "/data/state/openclaw.json",
-      publicUrl: "https://easy.example",
+      configFile: "/data/state/1p.json",
+      publicUrl: "https://player-one.example",
       toolsDir: "/data/state/tools",
       showPersistenceNote: true,
     };
@@ -23,8 +23,8 @@ describe("cache-ordered system paths", () => {
 
     expect(main.shared).toBe(general.shared);
     expect(main.shared).toContain("## System paths");
-    expect(main.shared).toContain("/data/state/openclaw.json");
-    expect(main.shared).toContain("https://easy.example");
+    expect(main.shared).toContain("/data/state/1p.json");
+    expect(main.shared).toContain("https://player-one.example");
     expect(main.shared).toContain("platform-managed skill and credential locations");
     expect(main.shared).toContain("If a required file is missing");
     expect(main.shared).toContain("never keep using a legacy path");
@@ -39,11 +39,11 @@ describe("cache-ordered system paths", () => {
   it("labels a config path outside the state directory as an override", () => {
     const result = buildSystemPathPromptSections({
       stateDir: "/state",
-      configFile: "/config/openclaw.json",
+      configFile: "/config/1p.json",
       workspaceDir: "/workspaces/assistant",
     });
 
-    expect(result.shared).toContain("explicit override via EASY_CONFIG_PATH");
+    expect(result.shared).toContain("explicit override via PLAYER_ONE_CONFIG_PATH");
   });
 });
 
@@ -53,9 +53,9 @@ describe("the exact bytes", () => {
   it("with the persistence note (default tools dir) and a public URL", () => {
     const result = buildSystemPathPromptSections({
       stateDir: "/data/state",
-      configFile: "/data/state/openclaw.json",
+      configFile: "/data/state/1p.json",
       workspaceDir: "/workspaces/assistant",
-      publicUrl: "https://easy.example",
+      publicUrl: "https://player-one.example",
       showPersistenceNote: true,
     });
 
@@ -63,10 +63,10 @@ describe("the exact bytes", () => {
       [
         "## System paths",
         "",
-        "State dir (gateway runtime; read freely; do NOT write `openclaw.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
-        "  openclaw.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
+        "State dir (gateway runtime; read freely; do NOT write `1p.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
+        "  1p.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
         "",
-        "Config file (single source of truth, lives inside the state dir above): `/data/state/openclaw.json`",
+        "Config file (single source of truth, lives inside the state dir above): `/data/state/1p.json`",
         "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
         "",
         "## What survives a restart",
@@ -78,7 +78,7 @@ describe("the exact bytes", () => {
         "Everything else is temporary scratch space and is wiped on every restart: the home directory (including `~/.config`), app code, `/tmp`, the legacy `/data/tools`, and anything installed or saved outside the persistent locations above.",
         "Install durable tools into `/data/state/tools`, and keep files you need under the State or Workspace directory.",
         "Do not use `sudo` or `apt-get` to install software. You do not have sudo, and those changes land on the ephemeral image layer. Use the supplied package managers, which are already wired to the tools directory.",
-        "Public UI base URL: `https://easy.example` (prepend it to relative UI routes such as `/jobs/<id>` when linking from non-webchat channels)",
+        "Public UI base URL: `https://player-one.example` (prepend it to relative UI routes such as `/jobs/<id>` when linking from non-webchat channels)",
       ].join("\n"),
     );
     expect(result.agentSpecific).toBe(
@@ -86,7 +86,7 @@ describe("the exact bytes", () => {
         "## Agent workspace",
         "",
         "Workspace dir (your own files; free to read and write with `write`/`edit`): `/workspaces/assistant`",
-        "  ROLE.md (your identity), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace metadata)",
+        "  ROLE.md (your identity), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .1p/workspace-state.json (workspace metadata)",
       ].join("\n"),
     );
   });
@@ -105,7 +105,7 @@ describe("the exact bytes", () => {
   it("without the note or a URL, with the config file outside the state dir", () => {
     const result = buildSystemPathPromptSections({
       stateDir: "/data/state",
-      configFile: "/etc/easy/openclaw.json",
+      configFile: "/etc/player-one/1p.json",
       workspaceDir: "/workspaces/assistant",
     });
 
@@ -113,18 +113,18 @@ describe("the exact bytes", () => {
       [
         "## System paths",
         "",
-        "State dir (gateway runtime; read freely; do NOT write `openclaw.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
-        "  openclaw.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
+        "State dir (gateway runtime; read freely; do NOT write `1p.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
+        "  1p.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
         "",
-        "Config file (single source of truth, explicit override via EASY_CONFIG_PATH): `/etc/easy/openclaw.json`",
+        "Config file (single source of truth, explicit override via PLAYER_ONE_CONFIG_PATH): `/etc/player-one/1p.json`",
         "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
       ].join("\n"),
     );
   });
 
   // The two lines that name the config file by name used to spell
-  // `openclaw.json` outright while the line under them printed the resolved
-  // path. On an install whose config is `easy.json` -- which the canon resolver
+  // `1p.json` outright while the line under them printed the resolved
+  // path. On an install whose config is `1p.json` -- which the canon resolver
   // now prefers -- the agent was told to avoid a file that is not there, and
   // handed a state-dir listing naming an entry that does not exist. It reads
   // like the platform calling itself by another name, which is what the
@@ -132,27 +132,27 @@ describe("the exact bytes", () => {
   it("names the config file the install actually has, on both spellings", () => {
     const easy = buildSystemPathPromptSections({
       stateDir: "/data/state",
-      configFile: "/data/state/easy.json",
+      configFile: "/data/state/1p.json",
       workspaceDir: "/workspaces/assistant",
     });
 
-    expect(easy.shared).toContain(
-      "State dir (gateway runtime; read freely; do NOT write `easy.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
+    expect(player-one.shared).toContain(
+      "State dir (gateway runtime; read freely; do NOT write `1p.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
     );
-    expect(easy.shared).toContain("  easy.json (gateway config), agents/ (per-agent runtime state)");
-    expect(easy.shared).not.toContain("openclaw");
+    expect(player-one.shared).toContain("  1p.json (gateway config), agents/ (per-agent runtime state)");
+    expect(player-one.shared).not.toContain("openclaw");
 
-    // The control: an install that really is `openclaw.json` reads exactly as
+    // The control: an install that really is `1p.json` reads exactly as
     // it always did, byte for byte. This is a rename of nothing on those hosts.
     const legacy = buildSystemPathPromptSections({
       stateDir: "/data/state",
-      configFile: "/data/state/openclaw.json",
+      configFile: "/data/state/1p.json",
       workspaceDir: "/workspaces/assistant",
     });
     expect(legacy.shared).toContain(
-      "State dir (gateway runtime; read freely; do NOT write `openclaw.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
+      "State dir (gateway runtime; read freely; do NOT write `1p.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
     );
-    expect(legacy.shared).toContain("  openclaw.json (gateway config), agents/ (per-agent runtime state)");
+    expect(legacy.shared).toContain("  1p.json (gateway config), agents/ (per-agent runtime state)");
   });
 
   // The workspace-state marker is a real directory inside every workspace and
@@ -161,12 +161,12 @@ describe("the exact bytes", () => {
   it("takes the workspace-state marker from the canon, not from a literal", () => {
     const result = buildSystemPathPromptSections({
       stateDir: "/data/state",
-      configFile: "/data/state/easy.json",
+      configFile: "/data/state/1p.json",
       workspaceDir: "/workspaces/assistant",
     });
 
     expect(result.agentSpecific).toContain(`${WORKSPACE_STATE_DIRNAME}/${WORKSPACE_STATE_FILENAME} (workspace metadata)`);
-    expect(result.agentSpecific).toContain(".openclaw/workspace-state.json (workspace metadata)");
+    expect(result.agentSpecific).toContain(".1p/workspace-state.json (workspace metadata)");
   });
 
   // A trailing separator on the state dir is the normalisation this section
@@ -176,20 +176,20 @@ describe("the exact bytes", () => {
   it("still reads the config file as living in the state dir through a trailing separator", () => {
     const result = buildSystemPathPromptSections({
       stateDir: "/data/state/",
-      configFile: "/data/state/openclaw.json",
+      configFile: "/data/state/1p.json",
       workspaceDir: "/workspaces/assistant",
     });
 
     expect(result.shared).toContain(
-      "Config file (single source of truth, lives inside the state dir above): `/data/state/openclaw.json`",
+      "Config file (single source of truth, lives inside the state dir above): `/data/state/1p.json`",
     );
-    expect(result.shared).not.toContain("explicit override via EASY_CONFIG_PATH");
+    expect(result.shared).not.toContain("explicit override via PLAYER_ONE_CONFIG_PATH");
   });
 
   it("honours an explicit tools directory in every line that names it", () => {
     const result = buildSystemPathPromptSections({
       stateDir: "/data/state",
-      configFile: "/data/state/openclaw.json",
+      configFile: "/data/state/1p.json",
       workspaceDir: "/workspaces/x",
       toolsDir: "/mnt/tools",
       showPersistenceNote: true,

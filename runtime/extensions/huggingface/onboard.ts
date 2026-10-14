@@ -1,5 +1,5 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
-import { applyProviderConfigWithModelCatalogPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
+import { applyProviderConfigWithModelCatalogPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import { HUGGINGFACE_BASE_URL, HUGGINGFACE_PROVIDER_ID } from "./provider-catalog.js";
 
 /** `huggingface/<id>` of Hugging Face's recommended catalogue row, read when onboarding runs; undefined seeds no model. */
@@ -12,7 +12,7 @@ export function huggingfaceDefaultModelRef(): string | undefined {
 // no model rows into the config: a config row would win resolution over the
 // catalogue and keep its price and window after the catalogue moves on. Rows an
 // older onboarding wrote are kept as they are.
-function applyHuggingfacePreset(cfg: EasyConfig, primaryModelRef?: string): EasyConfig {
+function applyHuggingfacePreset(cfg: PlayerOneConfig, primaryModelRef?: string): PlayerOneConfig {
   const defaultModelRef = huggingfaceDefaultModelRef();
   return applyProviderConfigWithModelCatalogPreset(cfg, {
     providerId: HUGGINGFACE_PROVIDER_ID,
@@ -25,10 +25,10 @@ function applyHuggingfacePreset(cfg: EasyConfig, primaryModelRef?: string): Easy
   });
 }
 
-export function applyHuggingfaceProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyHuggingfaceProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyHuggingfacePreset(cfg);
 }
 
-export function applyHuggingfaceConfig(cfg: EasyConfig): EasyConfig {
+export function applyHuggingfaceConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyHuggingfacePreset(cfg, huggingfaceDefaultModelRef());
 }

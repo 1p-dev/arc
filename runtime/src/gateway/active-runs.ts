@@ -115,7 +115,7 @@ const gatewayRestartOperatorTurnSessions = new Set<string>();
  * Start a new runtime instance: called at the top of every gateway start.
  *
  * A full process restart gets a new id anyway, because this module loads
- * afresh. An in-process restart (SIGUSR1 under EASY_NO_RESPAWN, which is how
+ * afresh. An in-process restart (SIGUSR1 under PLAYER_ONE_NO_RESPAWN, which is how
  * Kubernetes tenants run) did not: the old id made the marker of a turn the
  * restart cut short look current, so no boot sweep resumed it, and the
  * process-local state below outlived the restart it was meant to die with, so

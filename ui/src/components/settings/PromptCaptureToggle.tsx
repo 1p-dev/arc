@@ -84,7 +84,7 @@ export function PromptCaptureToggle() {
           <h3 className="text-sm font-semibold">Prompt capture</h3>
           <p className="text-xs text-muted-foreground mt-0.5">
             Writes every model call's full input -- the whole system prompt, every tool schema and
-            the message that triggered it, around 150 to 200 KB a turn -- into Easy's state
+            the message that triggered it, around 150 to 200 KB a turn -- into Player One's state
             directory for debugging. Off by default. Leave it off unless you are looking at
             something: it costs disk on every turn, and the newest 20 captures per agent are kept.
           </p>

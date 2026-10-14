@@ -13,8 +13,8 @@
  *
  * Owners this reads, so that nothing here is a copy:
  *   - buildControlUiCspHeader / computeInlineScriptHashes  -> the CSP itself
- *   - RIDER_EXTENSION_ORIGINS                              -> who may frame
- *   - RIDER_PRESENTATION_ROUTES                            -> where
+ *   - SIDEKICK_EXTENSION_ORIGINS                              -> who may frame
+ *   - SIDEKICK_PRESENTATION_ROUTES                            -> where
  *
  * Two files come out, because nginx takes `map` only in the http context and
  * `add_header` only in server/location:
@@ -25,19 +25,19 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildControlUiCspHeader, computeInlineScriptHashes } from "../src/gateway/control-ui-csp.js";
-import { RIDER_PRESENTATION_ROUTES } from "../src/gateway/control-ui-routing.js";
-import { RIDER_EXTENSION_ORIGINS } from "../src/gateway/rider-extension-origins.js";
+import { SIDEKICK_PRESENTATION_ROUTES } from "../src/gateway/control-ui-routing.js";
+import { SIDEKICK_EXTENSION_ORIGINS } from "../src/gateway/sidekick-extension-origins.js";
 
 /**
- * The nginx variable a tenant's chart may widen, spliced into the Rider
+ * The nginx variable a tenant's chart may widen, spliced into the Sidekick
  * branch's `frame-ancestors` through the same builder the gateway uses.
  * `sanitizeFrameAncestors` keeps it (no whitespace, no separator), so the
  * builder places it in the directive and this file never does string surgery
  * on a CSP. Empty by default, which leaves one harmless space in the
  * directive; a CSP source list ignores empty tokens.
  */
-const TENANT_ANCESTORS_VAR = "$easy_tenant_frame_ancestors";
-const EXTRA_DIR = "/etc/nginx/easy/extra.d";
+const TENANT_ANCESTORS_VAR = "$player_one_tenant_frame_ancestors";
+const EXTRA_DIR = "/etc/nginx/player-one/extra.d";
 
 /** A literal path as an anchored regex fragment. */
 function escapeRegex(literal: string): string {
@@ -57,7 +57,7 @@ function escapeRegex(literal: string): string {
  * nginx caught the `$arg_presentation` version answering 'none' everywhere.
  *
  * The subpath excludes `.` and `%` so a dot segment or an encoded slash cannot
- * dress another page up as a Rider route: the gateway resolves `/chat/../admin`
+ * dress another page up as a Sidekick route: the gateway resolves `/chat/../admin`
  * and `/chat/%2e%2e/admin` to /admin through `new URL`, while $request_uri
  * keeps the raw line, and ruling both out lands the two in the same place.
  *
@@ -79,9 +79,9 @@ function generate(indexHtmlPath: string): { maps: string; headers: string } {
   }
 
   const lockedCsp = buildControlUiCspHeader({ inlineScriptHashes });
-  const riderCsp = buildControlUiCspHeader({
+  const sidekickCsp = buildControlUiCspHeader({
     inlineScriptHashes,
-    frameAncestors: [...RIDER_EXTENSION_ORIGINS, TENANT_ANCESTORS_VAR],
+    frameAncestors: [...SIDEKICK_EXTENSION_ORIGINS, TENANT_ANCESTORS_VAR],
   });
 
   const banner = [
@@ -96,22 +96,22 @@ function generate(indexHtmlPath: string): { maps: string; headers: string } {
     "",
   ].join("\n");
 
-  const routes = RIDER_PRESENTATION_ROUTES.map((r) => `    "${routeRegex(r.base, r.presentation)}"  1;`).join("\n");
+  const routes = SIDEKICK_PRESENTATION_ROUTES.map((r) => `    "${routeRegex(r.base, r.presentation)}"  1;`).join("\n");
 
-  const maps = `${banner}# Which Rider presentation route this is, if any: ?presentation=<flag> on its
-# own base (runtime/src/gateway/control-ui-routing.ts, RIDER_PRESENTATION_ROUTES).
+  const maps = `${banner}# Which Sidekick presentation route this is, if any: ?presentation=<flag> on its
+# own base (runtime/src/gateway/control-ui-routing.ts, SIDEKICK_PRESENTATION_ROUTES).
 # nginx cannot match a query string in \`location\`, so it is a map.
 #
 # $request_uri, never $uri or $arg_*: the SPA fallback rewrites $uri and clears
 # the arguments before add_header runs. See routeRegex() in the generator.
-map $request_uri $easy_rider_presentation {
+map $request_uri $sidekick_presentation {
     default  0;
 ${routes}
 }
 
 # Extra frame ancestors this tenant allows, the chart's equivalent of the
 # gateway's \`ui.frameAncestors\`. Keyed by host, empty unless the chart writes a
-# file here, and it only ever widens the Rider routes -- the rest of the UI
+# file here, and it only ever widens the Sidekick routes -- the rest of the UI
 # stays 'none' whatever a chart says, exactly as resolveControlUiFrameAncestors
 # does. A file holds one \`<host>  "<space-separated origins>";\` line per host.
 #
@@ -124,17 +124,17 @@ map $host ${TENANT_ANCESTORS_VAR} {
     include  ${EXTRA_DIR}/*.conf;
 }
 
-map $easy_rider_presentation $easy_content_security_policy {
+map $sidekick_presentation $player_one_content_security_policy {
     default  "${lockedCsp}";
-    1        "${riderCsp}";
+    1        "${sidekickCsp}";
 }
 
 # X-Frame-Options has no origin-list form -- DENY or nothing -- so it is sent
-# only where frame-ancestors is 'none' and omitted where the Rider extensions
+# only where frame-ancestors is 'none' and omitted where the Sidekick extensions
 # are allowed, rather than sent contradicting the CSP. nginx does not add a
 # header whose value evaluates to the empty string, which is how "omit" is
 # spelled here.
-map $easy_rider_presentation $easy_x_frame_options {
+map $sidekick_presentation $player_one_x_frame_options {
     default  "DENY";
     1        "";
 }
@@ -148,8 +148,8 @@ map $easy_rider_presentation $easy_x_frame_options {
 #
 # \`always\` so the policy also rides on responses outside add_header's default
 # 2xx/3xx set, such as the 404 an unmatched /assets/ path returns.
-add_header Content-Security-Policy $easy_content_security_policy always;
-add_header X-Frame-Options $easy_x_frame_options always;
+add_header Content-Security-Policy $player_one_content_security_policy always;
+add_header X-Frame-Options $player_one_x_frame_options always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "no-referrer" always;
 # The control UI is an application behind a login, never a page to be found in

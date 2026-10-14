@@ -18,7 +18,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
 import { emitMemorySystemsUpdated } from "../../infra/domain-events/publishers.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../../knowledge/memory-system-primary.js";
@@ -89,7 +89,7 @@ const CORE_SPECS: CoreMemorySpec[] = [
 
 function memWorkspacePath(slug: string): string {
   // slug already carries the `<agent>-mem` shape (e.g. `coordinator-mem`).
-  return path.join(resolveEasyWorkspacesDir(), slug);
+  return path.join(resolvePlayerOneWorkspacesDir(), slug);
 }
 
 async function pathExists(p: string): Promise<boolean> {
@@ -159,7 +159,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   // coordinator's and general's Memory Spaces landed under /data/state while
   // agent provisioning registered their real workspaces under the config home
   // (image proof #2, D2; verify-61 item 4 was the same fault for main via
-  // EASY_HOME). Refuse BY NAME instead: the caller warns per spec, and the
+  // PLAYER_ONE_HOME). Refuse BY NAME instead: the caller warns per spec, and the
   // retry after provisioning has registered the workspace -- the next
   // provisioning pass or the next boot -- places it correctly. Existing
   // installs never reach here (idempotency skips above), so their memories

@@ -18,18 +18,18 @@ import { parseBooleanValue } from "../utils/boolean.js";
  * memory-bounded mode that closes that surface.
  *
  * Controlled by env (runtime restart to apply):
- *   EASY_GATEWAY_WS_COMPRESSION
+ *   PLAYER_ONE_GATEWAY_WS_COMPRESSION
  *     unset / "deflate" / "on" / "1" / "true" / "yes" -> bounded deflate (default)
  *     "max" / "deflate-max"                           -> max-ratio deflate
  *     "off" / "0" / "false" / "no" / "none"           -> disabled (upstream default)
- *   EASY_GATEWAY_WS_COMPRESSION_THRESHOLD
+ *   PLAYER_ONE_GATEWAY_WS_COMPRESSION_THRESHOLD
  *     integer bytes; frames below this are sent uncompressed. Overrides the
  *     per-mode default (bounded: 1024, max: 256).
  */
 export type GatewayWsCompressionMode = "off" | "deflate" | "deflate-max";
 
-const COMPRESSION_ENV = "EASY_GATEWAY_WS_COMPRESSION";
-const THRESHOLD_ENV = "EASY_GATEWAY_WS_COMPRESSION_THRESHOLD";
+const COMPRESSION_ENV = "PLAYER_ONE_GATEWAY_WS_COMPRESSION";
+const THRESHOLD_ENV = "PLAYER_ONE_GATEWAY_WS_COMPRESSION_THRESHOLD";
 
 /** Bound concurrent zlib operations regardless of connection count. */
 const CONCURRENCY_LIMIT = 10;

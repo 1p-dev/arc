@@ -5,7 +5,7 @@ import type { GatewayConfig } from "@/gateway/types";
 /**
  * Two tabs, one session (#892).
  *
- * Every tab of a browser shares one Easy auth session token in localStorage,
+ * Every tab of a browser shares one Player One auth session token in localStorage,
  * and each page load refreshes it, which spends the token it presents. Two tabs
  * loading at once presented the same token, the loser was answered 401, and
  * its 401 cleared the shared config and signed every tab out.
@@ -48,7 +48,7 @@ vi.mock("@/lib/ui-build-check", () => ({
 vi.mock("@/gateway/providerChanges", () => ({ refreshProvidersAfterConfigChange: () => {} }));
 
 const CONFIG_KEY = "oc:gateway";
-const GATEWAY_URL = "wss://easy.example.test/ws";
+const GATEWAY_URL = "wss://player-one.example.test/ws";
 const LOCK = "easy:auth-session-refresh";
 
 const MINUTE = 60_000;

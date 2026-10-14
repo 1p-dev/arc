@@ -3,7 +3,7 @@ name: gws-events
 version: 1.0.0
 description: "Subscribe to Google Workspace events."
 metadata:
-  easy:
+  player-one:
     emoji: "📡"
     category: "productivity"
     requires:

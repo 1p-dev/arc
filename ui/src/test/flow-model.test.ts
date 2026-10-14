@@ -37,7 +37,7 @@ function flow(overrides: Partial<FlowSummary> = {}): FlowSummary {
     name: "Daily report",
     description: "Sends the morning report",
     shape: "state-machine",
-    path: "/home/u/.easy/workspaces/ws-a/flows/daily-report/FLOW.md",
+    path: "/home/u/.1p/workspaces/ws-a/flows/daily-report/FLOW.md",
     workspaceId: "ws-a",
     workspaceName: "Main",
     stepCount: 2,
@@ -53,7 +53,7 @@ function run(overrides: Partial<FlowRun> = {}): FlowRun {
   return {
     id: "run-1",
     flowName: "Daily report",
-    flowPath: "/home/u/.easy/workspaces/ws-a/flows/daily-report/FLOW.md",
+    flowPath: "/home/u/.1p/workspaces/ws-a/flows/daily-report/FLOW.md",
     status: "completed",
     parentRunId: null,
     callerStep: null,

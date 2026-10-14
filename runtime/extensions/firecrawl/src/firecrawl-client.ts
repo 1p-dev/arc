@@ -1,5 +1,5 @@
-import { markdownToText, truncateText } from "easy/plugin-sdk/agent-runtime";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import { markdownToText, truncateText } from "player-one/plugin-sdk/agent-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   DEFAULT_CACHE_TTL_MINUTES,
   normalizeCacheKey,
@@ -7,8 +7,8 @@ import {
   readCache,
   resolveCacheTtlMs,
   writeCache,
-} from "easy/plugin-sdk/provider-web-search";
-import { wrapExternalContent, wrapWebContent } from "easy/plugin-sdk/security-runtime";
+} from "player-one/plugin-sdk/provider-web-search";
+import { wrapExternalContent, wrapWebContent } from "player-one/plugin-sdk/security-runtime";
 import {
   resolveFirecrawlApiKey,
   resolveFirecrawlBaseUrl,
@@ -33,7 +33,7 @@ type FirecrawlSearchItem = {
 };
 
 export type FirecrawlSearchParams = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   query: string;
   count?: number;
   timeoutSeconds?: number;
@@ -43,7 +43,7 @@ export type FirecrawlSearchParams = {
 };
 
 export type FirecrawlScrapeParams = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   url: string;
   extractMode: "markdown" | "text";
   maxChars?: number;

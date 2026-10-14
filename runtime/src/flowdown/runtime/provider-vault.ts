@@ -40,8 +40,8 @@ type FlowProviderVaultDependencies = {
  * opened through one graph is invisible to the release path in the other, and
  * leaks until the process exits.
  */
-const INVOCATIONS_KEY = Symbol.for("easy.flowdown.runtime.provider-vault-invocations");
-const OVERRIDES_KEY = Symbol.for("easy.flowdown.runtime.provider-vault-overrides");
+const INVOCATIONS_KEY = Symbol.for("player-one.flowdown.runtime.provider-vault-invocations");
+const OVERRIDES_KEY = Symbol.for("player-one.flowdown.runtime.provider-vault-overrides");
 
 function invocationMap(): Map<string, FlowProviderVaultInvocation> {
   return resolveGlobalMap<string, FlowProviderVaultInvocation>(INVOCATIONS_KEY);

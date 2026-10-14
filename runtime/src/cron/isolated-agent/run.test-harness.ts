@@ -429,17 +429,17 @@ export function resetRunCronIsolatedAgentTurnHarness(): void {
 }
 
 export function clearFastTestEnv(): string | undefined {
-  const previousFastTestEnv = process.env.EASY_TEST_FAST;
-  delete process.env.EASY_TEST_FAST;
+  const previousFastTestEnv = process.env.PLAYER_ONE_TEST_FAST;
+  delete process.env.PLAYER_ONE_TEST_FAST;
   return previousFastTestEnv;
 }
 
 export function restoreFastTestEnv(previousFastTestEnv: string | undefined): void {
   if (previousFastTestEnv == null) {
-    delete process.env.EASY_TEST_FAST;
+    delete process.env.PLAYER_ONE_TEST_FAST;
     return;
   }
-  process.env.EASY_TEST_FAST = previousFastTestEnv;
+  process.env.PLAYER_ONE_TEST_FAST = previousFastTestEnv;
 }
 
 export async function loadRunCronIsolatedAgentTurn() {

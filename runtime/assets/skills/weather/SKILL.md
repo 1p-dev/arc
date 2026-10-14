@@ -4,7 +4,7 @@ description: "Get current weather and forecasts via wttr.in or Open-Meteo. Activ
 tier: deferred
 tags: [weather, forecast, temperature, climate, rain]
 homepage: https://wttr.in/:help
-metadata: { "easy": { "emoji": "☔", "requires": { "bins": ["curl"] } } }
+metadata: { "player-one": { "emoji": "☔", "requires": { "bins": ["curl"] } } }
 ---
 
 # Weather Skill

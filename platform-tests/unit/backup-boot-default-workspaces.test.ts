@@ -14,14 +14,14 @@ import {
 import type { Selection } from "../../runtime/src/backup/manifest.js";
 // The record type is the registry's; export.js imports it without re-exporting.
 import type { ExportRecord } from "../../runtime/src/backup/registry.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   orchestrationDataDir as dataDir,
   setOrchestrationDbPathForTests as setDbPathForTests,
   sqlParams,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 // Every instance boots with the same built-in Workspaces (each built-in
 // agent's own, Engram's among them) under ids of its own. A backup carries the
@@ -38,13 +38,13 @@ let previousWorkspaceBase: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "backup-boot-default-workspaces-"));
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
   previousWorkspaceBase = process.env.WORKSPACE_BASE_PATH;
   process.env.WORKSPACE_BASE_PATH = join(directory, "workspace-base");
-  process.env.EASY_CONFIG_PATH = join(directory, "openclaw.json");
+  process.env.PLAYER_ONE_CONFIG_PATH = join(directory, "1p.json");
   // Both built-in agents on both instances: the agents themselves are kept by id.
   writeFileSync(
-    process.env.EASY_CONFIG_PATH,
+    process.env.PLAYER_ONE_CONFIG_PATH,
     JSON.stringify({
       agents: {
         list: [
@@ -55,16 +55,16 @@ beforeEach(() => {
     }),
   );
   setDbPathForTests(join(directory, "data", "orchestration.db"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
-  if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-  else process.env.EASY_CONFIG_PATH = previousConfigPath;
+  setPlayerOneDbPathForTests(null);
+  if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+  else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
   if (previousWorkspaceBase === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = previousWorkspaceBase;
   rmSync(directory, { recursive: true, force: true });

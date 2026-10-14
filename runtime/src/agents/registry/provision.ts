@@ -1,13 +1,13 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 /**
  * Agent provisioning -- ensures core agents exist on plugin startup.
  *
  * Call `ensureCoreAgents(logger)` from plugin register().
- * This creates agent entries in openclaw.json and bootstraps their workspaces
+ * This creates agent entries in 1p.json and bootstraps their workspaces
  * with their role-appropriate workspace and prompt configuration. Reserved
  * passthrough and Engram agents receive no ordinary bootstrap files.
  *
@@ -18,7 +18,7 @@ import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../con
  * boot sweep stays here; the tool-policy resolution moved verbatim to
  * `provision-tool-policy.ts` and the agent-entry canon to
  * `agent-entry-canon.ts`. This module remains the ENTRY POINT and re-exports
- * both, so every consumer and the `easy-agent-provision` seam are untouched --
+ * both, so every consumer and the `player-one-agent-provision` seam are untouched --
  * see `agent-provision-export-surface.test.ts`, which pins that surface.
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -250,10 +250,10 @@ export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionD
   let config: Record<string, any>;
   try {
     config = composeAgentsIntoConfig(
-      JSON.parse(await fs.readFile(resolveEasyConfigPath(), "utf-8")) as Record<string, any>,
+      JSON.parse(await fs.readFile(resolvePlayerOneConfigPath(), "utf-8")) as Record<string, any>,
     );
   } catch {
-    throw new Error("Could not read openclaw.json");
+    throw new Error("Could not read 1p.json");
   }
 
   if (findAgent(config, "debugger")) {
@@ -335,10 +335,10 @@ export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionD
       },
     );
     if (outcome !== SKIP_WRITE) {
-      log.info("agent-provision: wrote debugger agent to openclaw.json");
+      log.info("agent-provision: wrote debugger agent to 1p.json");
     }
   } catch (err) {
-    throw new Error(`Failed to write openclaw.json: ${textFromUnknown(err)}`, { cause: err });
+    throw new Error(`Failed to write 1p.json: ${textFromUnknown(err)}`, { cause: err });
   }
 }
 
@@ -347,9 +347,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
   // Read config
   let raw: string;
   try {
-    raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
+    raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
   } catch {
-    log.warn("agent-provision: could not read openclaw.json, skipping");
+    log.warn("agent-provision: could not read 1p.json, skipping");
     return;
   }
 
@@ -357,7 +357,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
   try {
     config = composeAgentsIntoConfig(JSON.parse(raw));
   } catch {
-    log.warn("agent-provision: could not parse openclaw.json, skipping");
+    log.warn("agent-provision: could not parse 1p.json, skipping");
     return;
   }
 
@@ -619,7 +619,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
   // validates and the writer persists. Stripping only the snapshot -- which is
   // what this did until 2026-08-29 -- prevented nothing: the fresh config still
   // carried the key, `.strict()` refused the write, and every boot logged
-  // "stripped unknown key" followed by "failed to write openclaw.json" while
+  // "stripped unknown key" followed by "failed to write 1p.json" while
   // the whole sweep (resolved tool policies, identity fixes, new core agent
   // registrations) was dropped on the floor.
   stripUnknownAgentKeys(config.agents.list, (message) => {
@@ -854,19 +854,19 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         },
       );
       if (outcome !== SKIP_WRITE) {
-        log.info("agent-provision: updated openclaw.json with core agents");
+        log.info("agent-provision: updated 1p.json with core agents");
       }
     } catch (err) {
-      log.warn(`agent-provision: failed to write openclaw.json: ${textFromUnknown(err)}`);
+      log.warn(`agent-provision: failed to write 1p.json: ${textFromUnknown(err)}`);
     }
   }
 
   // Seed the main/default agent workspace with our templates.
   // Uses writeIfMissing so it only writes files that don't exist yet --
-  // on a fresh install this seeds our templates before Easy's first
+  // on a fresh install this seeds our templates before Player One's first
   // session triggers its own bootstrap; on an existing install it's a no-op.
   //
-  // Match Easy's default-agent selection, then honour that registration's
+  // Match Player One's default-agent selection, then honour that registration's
   // custom or shared workspace path.
   const mainId = resolveDefaultAgentId(config);
   const defaultWorkspace = resolveAgentWorkspaceDirSync(mainId, { config });

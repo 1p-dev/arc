@@ -7,7 +7,7 @@
  * is uncurated, so its levels are the base list and its default is "off".
  */
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   buildEmbeddedRunBaseParams,
   resolveProviderScopedAuthProfile,
@@ -15,7 +15,7 @@ import {
 } from "./agent-runner-utils.js";
 import type { FollowupRun } from "./queue.js";
 
-const PROVIDER = "easy-dev-fake";
+const PROVIDER = "player-one-dev-fake";
 const A = `${PROVIDER}/echo-32k`;
 const B = `${PROVIDER}/echo-64k`;
 
@@ -23,7 +23,7 @@ function makeRun(overrides: Partial<FollowupRun["run"]> = {}): FollowupRun["run"
   return {
     sessionId: "session-1",
     agentId: "agent-1",
-    config: {} as EasyConfig,
+    config: {} as PlayerOneConfig,
     provider: PROVIDER,
     model: "echo-32k",
     agentDir: "/tmp/agent",
@@ -66,7 +66,7 @@ describe("resolveRunAttemptThinkLevel", () => {
     // of the high its own configured default names.
     const cfg = {
       agents: { defaults: { models: { [B]: { params: { thinking: "high" } } } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const run = makeRun({
       config: cfg,
       attemptThinking: {

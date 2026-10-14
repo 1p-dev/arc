@@ -1,4 +1,4 @@
-import type { PluginRuntime } from "easy/plugin-sdk/core";
+import type { PluginRuntime } from "player-one/plugin-sdk/core";
 import { describe, expect, it, vi } from "vitest";
 import { dispatchAcceptedEmail } from "../src/dispatch.js";
 import type { AcceptedInbound } from "../src/inbound/pipeline.js";

@@ -43,7 +43,7 @@
  *
  * The host watches a conversation for ten minutes before it stops, which no
  * test can wait out per case, and two instances on one machine have no address
- * but loopback, which the poke's guard refuses. `EASY_A2A_TEST_REPLY_WATCH_DEADLINE_MS`
+ * but loopback, which the poke's guard refuses. `PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS`
  * on the HOST lowers the first and opens the second, and only while the test
  * harness provider is also active (`a2a/two-instance-test-mode.ts` is the one
  * owner; pinned off for either half alone). The deadline sits ABOVE the thirty
@@ -80,7 +80,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
-import { resolveOrchestrationDbPath } from "../../src/easy-db/orchestration-store-path.js";
+import { resolveOrchestrationDbPath } from "../../src/player-one-db/orchestration-store-path.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { HARNESS_RESPONSES_MODEL, putHarnessScenario, readHarnessRequests } from "./harness-provider.js";
 import {
@@ -154,7 +154,7 @@ function readRows<T>(file: string, sql: string, ...params: unknown[]): T[] {
   }
 }
 
-const easyDb = (which: "owner" | "requester"): string => path.join(paired[which].stateDir, "easy.db");
+const playerOneDb = (which: "owner" | "requester"): string => path.join(paired[which].stateDir, "1p.db");
 
 /** How often the teammate conversation's address has been called, by anybody. */
 function pokesReceived(): number {
@@ -170,7 +170,7 @@ function pokesReceived(): number {
 function addressHeldByHost(): string | null {
   const peerContextId = contextKey.slice(contextKey.indexOf(":") + 1);
   const rows = readRows<{ reply_poke_url: string | null }>(
-    easyDb("owner"),
+    playerOneDb("owner"),
     "SELECT reply_poke_url FROM a2a_contexts WHERE role = 'server' AND peer_context_id = ?",
     peerContextId,
   );
@@ -180,7 +180,7 @@ function addressHeldByHost(): string | null {
 /** The importer's own view of its newest exchange in the teammate conversation. */
 function newestTaskState(): string | undefined {
   return readRows<{ state: string }>(
-    easyDb("requester"),
+    playerOneDb("requester"),
     "SELECT state FROM a2a_tasks WHERE context_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
     contextKey,
   )[0]?.state;
@@ -282,7 +282,7 @@ function openOnHost(): number {
   const peerContextId = contextKey.slice(contextKey.indexOf(":") + 1);
   return (
     readRows<{ open: number }>(
-      easyDb("owner"),
+      playerOneDb("owner"),
       `SELECT COUNT(*) AS open FROM a2a_tasks
       WHERE context_key IN (SELECT context_key FROM a2a_contexts WHERE role = 'server' AND peer_context_id = ?)
         AND state NOT IN ('completed', 'canceled', 'failed', 'rejected')`,
@@ -321,7 +321,7 @@ beforeAll(async () => {
   paired = await startPairedConversation({
     timeoutMs: SUITE_TIMEOUT_MS,
     names: ["host", "coordinator"],
-    ownerEnv: { EASY_A2A_TEST_REPLY_WATCH_DEADLINE_MS: String(HOST_WATCH_DEADLINE_MS) },
+    ownerEnv: { PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS: String(HOST_WATCH_DEADLINE_MS) },
   });
   const created = await paired.requester.rpc<{ key: string }>("sessions.create", { agentId: PROVISIONED_AGENT_ID });
   coordinatorKey = created.key;
@@ -376,7 +376,7 @@ describe("a reply that outlives the host's watch", () => {
         deadlineMs: 60_000,
         read: () =>
           readRows<{ context_key: string }>(
-            easyDb("requester"),
+            playerOneDb("requester"),
             "SELECT context_key FROM a2a_contexts WHERE local_session_key = ? AND role = 'client'",
             coordinatorKey,
           )[0]?.context_key,
@@ -759,7 +759,7 @@ describe("a reply that outlives the host's watch", () => {
       // approved origin, which is exactly what a hostile one would be.
       expect(addressHeldByHost(), "the control: the host held an address before this").toBeTruthy();
       const { DatabaseSync } = requireNodeSqlite();
-      const db = new DatabaseSync(easyDb("owner"));
+      const db = new DatabaseSync(playerOneDb("owner"));
       try {
         const changed = db
           .prepare("UPDATE a2a_grants SET return_origin = 'https://elsewhere.example' WHERE return_origin = ?")

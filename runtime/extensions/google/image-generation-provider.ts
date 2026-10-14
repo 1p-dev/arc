@@ -2,11 +2,11 @@ import {
   curatedDispatchModelId,
   curatedImageGeometry,
   curatedImageModelIdsForProvider,
-} from "easy/plugin-sdk/curated-models";
-import type { ImageGenerationProvider, ImageGenerationResolution } from "easy/plugin-sdk/image-generation";
-import { assertOkOrThrowHttpError, normalizeBaseUrl, postJsonRequest } from "easy/plugin-sdk/media-understanding";
-import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
-import { parseGeminiAuth } from "easy/plugin-sdk/provider-google";
+} from "player-one/plugin-sdk/curated-models";
+import type { ImageGenerationProvider, ImageGenerationResolution } from "player-one/plugin-sdk/image-generation";
+import { assertOkOrThrowHttpError, normalizeBaseUrl, postJsonRequest } from "player-one/plugin-sdk/media-understanding";
+import { resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
+import { parseGeminiAuth } from "player-one/plugin-sdk/provider-google";
 
 const IMAGE_GENERATION_RESOLUTIONS: ReadonlySet<string> = new Set<ImageGenerationResolution>(["1K", "2K", "4K"]);
 

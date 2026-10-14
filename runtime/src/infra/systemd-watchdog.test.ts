@@ -164,19 +164,19 @@ describe("watchdog drill flag (#468)", () => {
 
   it("is ignored when the watchdog is not armed, so it can never wedge an unsupervised gateway", () => {
     vi.useFakeTimers();
-    expect(scheduleWatchdogDrillIfRequested({ EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS: "10" }, false, quiet)).toBe(false);
+    expect(scheduleWatchdogDrillIfRequested({ PLAYER_ONE_WATCHDOG_DRILL_BLOCK_AFTER_MS: "10" }, false, quiet)).toBe(false);
     expect(quiet.warn).toHaveBeenCalledWith(expect.stringContaining("not armed"));
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("is ignored when unset or malformed", () => {
     expect(scheduleWatchdogDrillIfRequested({}, true, quiet)).toBe(false);
-    expect(scheduleWatchdogDrillIfRequested({ EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS: "soon" }, true, quiet)).toBe(false);
+    expect(scheduleWatchdogDrillIfRequested({ PLAYER_ONE_WATCHDOG_DRILL_BLOCK_AFTER_MS: "soon" }, true, quiet)).toBe(false);
   });
 
   it("schedules the block when armed (the block itself is exercised on a host, not in vitest)", () => {
     vi.useFakeTimers();
-    expect(scheduleWatchdogDrillIfRequested({ EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS: "5000" }, true, quiet)).toBe(true);
+    expect(scheduleWatchdogDrillIfRequested({ PLAYER_ONE_WATCHDOG_DRILL_BLOCK_AFTER_MS: "5000" }, true, quiet)).toBe(true);
     expect(quiet.warn).toHaveBeenCalledWith(expect.stringContaining("will block in 5000ms"));
     expect(vi.getTimerCount()).toBe(1);
     vi.clearAllTimers(); // never let the spin run under the test runner

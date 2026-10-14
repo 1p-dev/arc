@@ -1,7 +1,7 @@
 import { type RunOptions, run } from "@grammyjs/runner";
-import { computeBackoff, sleepWithAbort } from "easy/plugin-sdk/infra-runtime";
-import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
-import { formatDurationPrecise } from "easy/plugin-sdk/infra-runtime";
+import { computeBackoff, sleepWithAbort } from "player-one/plugin-sdk/infra-runtime";
+import { formatErrorMessage } from "player-one/plugin-sdk/infra-runtime";
+import { formatDurationPrecise } from "player-one/plugin-sdk/infra-runtime";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 import { createTelegramBot } from "./bot.js";
 import { type TelegramTransport } from "./fetch.js";

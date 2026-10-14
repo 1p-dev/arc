@@ -37,13 +37,13 @@ import {
   readLiveChromiumProcessSingletonOwner,
   removeOwnedChromiumProcessSingleton,
 } from "./chrome.process-singleton.js";
-import { decorateEasyProfile, ensureProfileCleanExit, isProfileDecorated } from "./chrome.profile-decoration.js";
+import { decoratePlayerOneProfile, ensureProfileCleanExit, isProfileDecorated } from "./chrome.profile-decoration.js";
 import type { ResolvedBrowserConfig, ResolvedBrowserProfile } from "./config.js";
 import {
   DEFAULT_BROWSER_WINDOW_HEIGHT,
   DEFAULT_BROWSER_WINDOW_WIDTH,
-  DEFAULT_EASY_BROWSER_COLOR,
-  DEFAULT_EASY_BROWSER_PROFILE_NAME,
+  DEFAULT_PLAYER_ONE_BROWSER_COLOR,
+  DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME,
 } from "./constants.js";
 
 const log = createSubsystemLogger("browser").child("chrome");
@@ -55,7 +55,7 @@ export {
   findChromeExecutableWindows,
   resolveBrowserExecutableForPlatform,
 } from "./chrome.executables.js";
-export { decorateEasyProfile, ensureProfileCleanExit, isProfileDecorated } from "./chrome.profile-decoration.js";
+export { decoratePlayerOneProfile, ensureProfileCleanExit, isProfileDecorated } from "./chrome.profile-decoration.js";
 
 function exists(filePath: string) {
   try {
@@ -156,7 +156,7 @@ export function attachManagedBrowserProcessDiagnostics(params: {
 
   proc.once("exit", (code, signal) => {
     // Whether we asked for this exit is decided now, at the moment of death.
-    // The owner's exit handler cleans up the dead browser with stopEasyChrome(),
+    // The owner's exit handler cleans up the dead browser with stopPlayerOneChrome(),
     // which marks it stop-requested before the deferred line below is written,
     // so a death nobody asked for was logged as an expected stop without its
     // stderr (#847).
@@ -188,8 +188,8 @@ function resolveBrowserExecutable(resolved: ResolvedBrowserConfig): BrowserExecu
   return resolveBrowserExecutableForPlatform(resolved, process.platform);
 }
 
-export function resolveEasyUserDataDir(
-  profileName = DEFAULT_EASY_BROWSER_PROFILE_NAME,
+export function resolvePlayerOneUserDataDir(
+  profileName = DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME,
   configuredUserDataDir?: string,
 ) {
   return configuredUserDataDir || path.join(CONFIG_DIR, "browser", profileName, "user-data");
@@ -199,7 +199,7 @@ function cdpUrlForPort(cdpPort: number) {
   return `http://127.0.0.1:${cdpPort}`;
 }
 
-export function buildEasyChromeLaunchArgs(params: {
+export function buildPlayerOneChromeLaunchArgs(params: {
   resolved: ResolvedBrowserConfig;
   profile: ResolvedBrowserProfile;
   userDataDir: string;
@@ -443,7 +443,7 @@ function describeChromeStartupFailure(params: {
   return `${outcome} Another live process (pid ${lockOwner.pid}) holds this profile's ProcessSingleton lock, so the new browser could not take the profile.`;
 }
 
-export async function launchEasyChrome(
+export async function launchPlayerOneChrome(
   resolved: ResolvedBrowserConfig,
   profile: ResolvedBrowserProfile,
   opts?: { env?: NodeJS.ProcessEnv; initialUrl?: string },
@@ -458,7 +458,7 @@ export async function launchEasyChrome(
     throw new Error("No supported browser found (Chrome/Brave/Edge/Chromium on macOS, Linux, or Windows).");
   }
 
-  const userDataDir = resolveEasyUserDataDir(profile.name, profile.userDataDir);
+  const userDataDir = resolvePlayerOneUserDataDir(profile.name, profile.userDataDir);
   fs.mkdirSync(userDataDir, { recursive: true });
   const staleSingleton = purgeStaleChromiumProcessSingleton(userDataDir);
   if (staleSingleton.purged) {
@@ -471,12 +471,12 @@ export async function launchEasyChrome(
   const needsDecorate = !isProfileDecorated(
     userDataDir,
     profile.name,
-    (profile.color ?? DEFAULT_EASY_BROWSER_COLOR).toUpperCase(),
+    (profile.color ?? DEFAULT_PLAYER_ONE_BROWSER_COLOR).toUpperCase(),
   );
 
   // First launch to create preference files if missing, then decorate and relaunch.
   const spawnOnce = (initialUrl?: string) => {
-    const args = buildEasyChromeLaunchArgs({
+    const args = buildPlayerOneChromeLaunchArgs({
       resolved,
       profile,
       userDataDir,
@@ -524,7 +524,7 @@ export async function launchEasyChrome(
       }
       await new Promise((r) => setTimeout(r, 100));
     }
-    await stopEasyChrome(
+    await stopPlayerOneChrome(
       {
         pid: bootstrap.pid ?? -1,
         exe,
@@ -539,20 +539,20 @@ export async function launchEasyChrome(
 
   if (needsDecorate) {
     try {
-      decorateEasyProfile(userDataDir, {
+      decoratePlayerOneProfile(userDataDir, {
         name: profile.name,
         color: profile.color,
       });
-      log.info(`Easy browser profile decorated (${profile.color})`);
+      log.info(`Player One browser profile decorated (${profile.color})`);
     } catch (err) {
-      log.warn(`Easy browser profile decoration failed: ${String(err)}`);
+      log.warn(`Player One browser profile decoration failed: ${String(err)}`);
     }
   }
 
   try {
     ensureProfileCleanExit(userDataDir);
   } catch (err) {
-    log.warn(`Easy browser clean-exit prefs failed: ${String(err)}`);
+    log.warn(`Player One browser clean-exit prefs failed: ${String(err)}`);
   }
 
   const { proc, diagnostics } = spawnOnce(opts?.initialUrl);
@@ -577,7 +577,7 @@ export async function launchEasyChrome(
       process.platform === "linux" && !resolved.noSandbox
         ? "\nHint: If running in a container or as root, try setting browser.noSandbox: true in config."
         : "";
-    await stopEasyChrome(
+    await stopPlayerOneChrome(
       {
         pid: proc.pid ?? -1,
         exe,
@@ -595,7 +595,7 @@ export async function launchEasyChrome(
 
   const pid = proc.pid ?? -1;
   log.info(
-    `Easy browser started (${exe.kind}) profile "${profile.name}" on 127.0.0.1:${profile.cdpPort} ` +
+    `Player One browser started (${exe.kind}) profile "${profile.name}" on 127.0.0.1:${profile.cdpPort} ` +
       `(pid ${pid}) readyMs=${Date.now() - readyStartedAt}`,
   );
 
@@ -609,7 +609,7 @@ export async function launchEasyChrome(
   };
 }
 
-export async function stopEasyChrome(running: RunningChrome, timeoutMs = CHROME_STOP_TIMEOUT_MS) {
+export async function stopPlayerOneChrome(running: RunningChrome, timeoutMs = CHROME_STOP_TIMEOUT_MS) {
   markManagedBrowserStopRequested(running.proc);
   if (hasRunningChromeExited(running)) {
     return;
@@ -873,7 +873,7 @@ export async function closeOwnedChromeByCdp(params: OwnedChromeByCdpParams): Pro
   return processesGone && cdpGone;
 }
 
-export async function stopUntrackedEasyChrome(
+export async function stopUntrackedPlayerOneChrome(
   resolved: ResolvedBrowserConfig,
   profile: ResolvedBrowserProfile,
   timeoutMs = CHROME_STOP_TIMEOUT_MS,
@@ -884,7 +884,7 @@ export async function stopUntrackedEasyChrome(
   return await closeOwnedChromeByCdp({
     cdpUrl: profile.cdpUrl,
     cdpPort: profile.cdpPort,
-    userDataDir: resolveEasyUserDataDir(profile.name, profile.userDataDir),
+    userDataDir: resolvePlayerOneUserDataDir(profile.name, profile.userDataDir),
     timeoutMs,
     ssrfPolicy: resolved.ssrfPolicy,
   });
@@ -898,7 +898,7 @@ export async function stopUntrackedEasyChrome(
  * foreign process (#737). These two facts survive both a runtime restart and a
  * dead websocket, which is exactly when the in-memory handle is gone.
  */
-export type DurableEasyChromeOwner = {
+export type DurablePlayerOneChromeOwner = {
   pid: number;
   hostname: string;
   /** The owner's command line was readable and named this profile and port. */
@@ -925,13 +925,13 @@ function readProcessCommandLine(pid: number): string | null {
  * something else (a reused pid) is not ours, and neither is a lock from another
  * host.
  */
-export function readDurableEasyChromeOwner(params: {
+export function readDurablePlayerOneChromeOwner(params: {
   cdpPort: number;
   userDataDir: string;
   hostname?: string;
   isProcessAlive?: (pid: number) => boolean;
   readCommandLine?: (pid: number) => string | null;
-}): DurableEasyChromeOwner | null {
+}): DurablePlayerOneChromeOwner | null {
   const owner = readLiveChromiumProcessSingletonOwner(params.userDataDir, {
     hostname: params.hostname,
     isProcessAlive: params.isProcessAlive,
@@ -942,7 +942,7 @@ export function readDurableEasyChromeOwner(params: {
   const commandLine = (params.readCommandLine ?? readProcessCommandLine)(owner.pid);
   if (commandLine == null) {
     // No readable process table (not Linux, or no permission on this pid). The
-    // live lock inside Easy's own managed directory is the whole proof there is.
+    // live lock inside Player One's own managed directory is the whole proof there is.
     return { pid: owner.pid, hostname: owner.hostname, commandLineVerified: false };
   }
   if (!commandLineMatchesManagedProfile({ commandLine, cdpPort: params.cdpPort, userDataDir: params.userDataDir })) {
@@ -966,14 +966,14 @@ function signalOwnedProcessTree(pid: number, signal: NodeJS.Signals): void {
 }
 
 /**
- * Stops a Chromium proved ours by `readDurableEasyChromeOwner()`. `Browser.close`
+ * Stops a Chromium proved ours by `readDurablePlayerOneChromeOwner()`. `Browser.close`
  * is not available here, because the websocket that would carry it is the thing
  * that failed, so the owned process tree is signalled directly and the profile's
  * singleton files are cleared for the relaunch. Reports success only once the
  * process is gone and the port has stopped serving.
  */
-export async function stopDurableEasyChromeOwner(params: {
-  owner: DurableEasyChromeOwner;
+export async function stopDurablePlayerOneChromeOwner(params: {
+  owner: DurablePlayerOneChromeOwner;
   cdpUrl: string;
   userDataDir: string;
   timeoutMs?: number;

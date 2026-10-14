@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/ollama-provider",
+  "name": "@player-one/ollama-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy Ollama provider plugin",
+  "description": "Player One Ollama provider plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

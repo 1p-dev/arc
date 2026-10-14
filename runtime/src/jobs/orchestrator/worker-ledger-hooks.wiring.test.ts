@@ -21,7 +21,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { listTasks } from "../store/tasks.js";
 import { markWorkerEndedFromHook, recordWorkerSpawn } from "../store/worker-ledger.js";
 import { installWorkerLedgerHooks } from "./worker-ledger-hooks.js";
@@ -33,7 +33,7 @@ const COORDINATOR = "agent:coordinator:job-652:run-652";
 const WORKER = "agent:worker:job-652:task-652";
 const TERMINAL = "ModelFallbackFailureError: All models failed (3): anthropic/claude-opus-4-8: context overflow";
 
-const PRUNED = Symbol.for("easy.workerLedger.pruned");
+const PRUNED = Symbol.for("player-one.workerLedger.pruned");
 
 type Handler = (event: unknown, ctx: { sessionKey?: string }) => void;
 

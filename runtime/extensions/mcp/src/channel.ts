@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { ChannelPlugin } from "easy/plugin-sdk/core";
+import type { ChannelPlugin } from "player-one/plugin-sdk/core";
 
 /**
- * The coding-harness channel (planning/easy-mcp/README.md, "Easy to the
- * harness"): how an Easy agent leaves work for a harness the operator connected
+ * The coding-harness channel (planning/player-one-mcp/README.md, "Easy to the
+ * harness"): how a Player One agent leaves work for a harness the operator connected
  * over MCP.
  *
  * NOTHING IS SENT ANYWHERE. A harness is passive: it pulls its inbox through
- * `/mcp`, and Easy never pushes to it or starts it. So `sendText` delivers
+ * `/mcp`, and Player One never pushes to it or starts it. So `sendText` delivers
  * nothing and only answers with a message id, and the delivery mirror
  * (`src/infra/outbound/deliver.ts`), which every channel send already runs,
  * writes the message as the agent's row in its chat with the harness,

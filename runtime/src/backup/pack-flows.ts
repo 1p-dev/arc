@@ -6,7 +6,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, relative, sep } from "node:path";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { assertFlowBuildArtifactIntegrity } from "../flowdown/builds/artifacts.js";
 import { getLatestSuccessfulFlowBuild } from "../flowdown/builds/registry.js";
 import { listFlows, type FlowSummary } from "../flowdown/list.js";
@@ -168,7 +168,7 @@ export const flowPacker: EntityPacker = {
     if (providerNames.size > 0) {
       for (const prov of listFlowProviders({ workspaceId })) {
         // Channel-adapter / workspace-agnostic ("*") providers are reconciled
-        // from openclaw.json on the target — not portable, and their
+        // from 1p.json on the target — not portable, and their
         // "workspace:*" dep is unpackable (would fail the whole export). Skip.
         if (prov.managedBy === "channel-adapter" || prov.workspaceId === "*") {
           continue;

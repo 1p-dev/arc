@@ -6,7 +6,7 @@
  * precisely so a caller can say "the provider is down, retry" instead of
  * "search failed". Until this change every Fold search caller in the runtime
  * turned it back into a generic failure -- an agent reading
- * `[fold:easy-docs] error: Fold API POST /projects/.../search failed (503)`
+ * `[fold:player-one-docs] error: Fold API POST /projects/.../search failed (503)`
  * cannot tell a broken index from a quota outage that will clear itself, and
  * the #676 lesson is that the three honest answers must stay distinguishable.
  *
@@ -109,8 +109,8 @@ describe("FoldClient maps the embedding outage once, for every caller", () => {
 
 describe("the surfaces that print it", () => {
   it("context_search names the outage instead of an HTTP failure", () => {
-    expect(describeStrandFailure("fold:easy-docs", new FoldEmbeddingUnavailableError("429"), 5_000)).toBe(
-      "[fold:easy-docs] Fold's embedding provider is unavailable; retry later",
+    expect(describeStrandFailure("fold:player-one-docs", new FoldEmbeddingUnavailableError("429"), 5_000)).toBe(
+      "[fold:player-one-docs] Fold's embedding provider is unavailable; retry later",
     );
   });
 
@@ -123,12 +123,12 @@ describe("the surfaces that print it", () => {
       name: "SourceNotSearchedError",
     });
 
-    expect(describeStrandFailure("fold:easy-docs", gateSkipped, 5_000)).toBe(
-      "[fold:easy-docs] skipped (search backend at capacity)",
+    expect(describeStrandFailure("fold:player-one-docs", gateSkipped, 5_000)).toBe(
+      "[fold:player-one-docs] skipped (search backend at capacity)",
     );
     expect(describeStrandFailure("fts5", timedOut, 5_000)).toBe("[fts5] timed out (5000ms)");
-    expect(describeStrandFailure("fold:easy-docs", notSearched, 5_000)).toBe(
-      "[fold:easy-docs] not searched: the source carries no Fold project id or slug to search",
+    expect(describeStrandFailure("fold:player-one-docs", notSearched, 5_000)).toBe(
+      "[fold:player-one-docs] not searched: the source carries no Fold project id or slug to search",
     );
     expect(describeStrandFailure("skills", new Error("kaput"), 5_000)).toBe("[skills] error: kaput");
   });

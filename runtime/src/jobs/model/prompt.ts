@@ -20,7 +20,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildAgentSelectionBlock } from "../../agents/registry/profiles.js";
-import { resolveEasyPackageRootSync } from "../../infra/easy-root.js";
+import { resolvePlayerOnePackageRootSync } from "../../infra/player-one-root.js";
 import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { buildExecWrapper } from "../../orchestration/sandbox-constraints.js";
 import type { Job, Run, Task, WorkspaceRef } from "../../orchestration/types.js";
@@ -77,7 +77,7 @@ async function loadPrompt(name: JobPromptName): Promise<string> {
     return cached;
   }
 
-  const packageRoot = resolveEasyPackageRootSync({
+  const packageRoot = resolvePlayerOnePackageRootSync({
     moduleUrl: import.meta.url,
     argv1: process.argv[1],
     cwd: process.cwd(),

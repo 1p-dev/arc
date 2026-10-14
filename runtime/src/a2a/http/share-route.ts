@@ -50,7 +50,7 @@
  * IT IS STILL NOT CONSTANT TIME, AND THE GUARANTEE IS CONDITIONAL. The floor is
  * a MINIMUM: it delays an answer that finished early and does nothing for one
  * that finished late, so it holds only while the live path stays under it. On a
- * loaded instance, a cold PVC or a large `openclaw.json` it may not, and what
+ * loaded instance, a cold PVC or a large `1p.json` it may not, and what
  * cannot be equalised at all is the config read and the file stat that a live
  * publication needs and a missing one has nothing to do with. Anyone raising
  * the work on the live path should re-measure rather than assume the floor

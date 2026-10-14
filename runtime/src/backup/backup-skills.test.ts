@@ -274,7 +274,7 @@ describe("the backup skill family", () => {
       "skills/admin-ui-pages/SKILL.md",
       "skills/web-ui-pages/SKILL.md",
       "skill-data/ui-admin/SKILL.md",
-      "skill-data/easy-ui/SKILL.md",
+      "skill-data/player-one-ui/SKILL.md",
       "skills/ui-assistant-sitemap/SKILL.md",
     ];
     for (const file of files) {

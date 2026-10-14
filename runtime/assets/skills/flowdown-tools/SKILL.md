@@ -5,7 +5,7 @@ color: slate
 emoji: "🛠️"
 vibe: The control surface for Flowdown builds, runs, providers, and runtime diagnostics.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F6E0"
     always: false
 tags: [flowdown, sdk, cli, runtime, providers, gateway-methods]
@@ -65,10 +65,10 @@ Full spec: [SURFACE.md](../../planning/runtime/SURFACE.md).
 
 A compiled artifact is **not a long-lived process**. The runtime spawns it once on trigger, then once per matched event. Each invocation is a single OS process doing one of three jobs:
 
-| `EASY_INVOCATION_REASON` | What runs | How it ends |
+| `PLAYER_ONE_INVOCATION_REASON` | What runs | How it ends |
 |---|---|---|
-| `trigger` | Read `EASY_FLOW_INPUT_JSON.payload`, fire `rt.ask_*`, register `rt.await({match})`, exit 0. | exit 0 with open waits → **suspended** |
-| `resume` | Read `EASY_RESUME_EVENT_JSON.event` (from `ask.completed`, `webhook.fired`, `timer.fired`, raw `channel.message`, any-of race), advance state machine on `__rt.step`, fire more asks OR call `rt.result(...)`. | exit 0 + open waits → suspended; OR `rt.result(...)` + exit 0 → **completed** |
+| `trigger` | Read `PLAYER_ONE_FLOW_INPUT_JSON.payload`, fire `rt.ask_*`, register `rt.await({match})`, exit 0. | exit 0 with open waits → **suspended** |
+| `resume` | Read `PLAYER_ONE_RESUME_EVENT_JSON.event` (from `ask.completed`, `webhook.fired`, `timer.fired`, raw `channel.message`, any-of race), advance state machine on `__rt.step`, fire more asks OR call `rt.result(...)`. | exit 0 + open waits → suspended; OR `rt.result(...)` + exit 0 → **completed** |
 | (final) | `rt.result({data})` + exit 0. | exit 0 + no waits + result → **completed** |
 
 The artifact holds nothing in memory between invocations. Per-run state lives in `rt.state.*` (gone after `rt.result`); cross-run state under `FLOWDOWN_APP_DATA_DIR`. At-least-once delivery means resume events may be observed more than once — must be idempotent.
@@ -127,7 +127,7 @@ State keys starting with `__rt.*` are reserved for compiler-emitted state-machin
 |---|---|---|
 | `rt.await({match, timeoutMs?})` | `flowdown await --match-json '{...}' [--timeout-ms N]` | `flow.runtime.awaitRegister` |
 
-After `rt.await` the artifact MUST exit 0. Runtime treats exit-0-with-open-waits as **suspended**, exit-0-with-no-waits-and-no-result as **completed**, non-zero as **failed**. The dispatcher re-spawns with `EASY_INVOCATION_REASON=resume` and `EASY_RESUME_EVENT_JSON` set on match.
+After `rt.await` the artifact MUST exit 0. Runtime treats exit-0-with-open-waits as **suspended**, exit-0-with-no-waits-and-no-result as **completed**, non-zero as **failed**. The dispatcher re-spawns with `PLAYER_ONE_INVOCATION_REASON=resume` and `PLAYER_ONE_RESUME_EVENT_JSON` set on match.
 
 `EventMatcher` kinds: `correlation`, `channel_message`, `webhook`, `timer`, `flow.event`, `any_of: [...]`. See [SURFACE.md § 5](../../planning/runtime/SURFACE.md).
 
@@ -186,7 +186,7 @@ Runtime auto-touches `idleDeadline` on any inbound on the bound channel, so manu
 
 Runtime resolves the target to channel + address (operator/contact → directory; channel/session → direct), sends the goal text as a real message, records a pending ask keyed by the destination conversation.
 
-When the addressed human replies on that channel, dispatcher matches the inbound and publishes `ask.completed` with the full inbound envelope (`text`, `subject`, `senderId`, `channel`, `accountId`, `receivedAt`, plus `raw`). Artifact resumes via `EASY_RESUME_EVENT_JSON`.
+When the addressed human replies on that channel, dispatcher matches the inbound and publishes `ask.completed` with the full inbound envelope (`text`, `subject`, `senderId`, `channel`, `accountId`, `receivedAt`, plus `raw`). Artifact resumes via `PLAYER_ONE_RESUME_EVENT_JSON`.
 
 No LLM acts as the human. The only way an `ask_human` completes is a real inbound on the resolved conversation, a `cancel`, or one of the two timeouts (`idle` / `hard_deadline`). For LLM judgement (classify / extract / decide), call `rt.callAgentJson` / `rt.callAgent` / `rt.askAgent` — separate verbs with their own contract.
 

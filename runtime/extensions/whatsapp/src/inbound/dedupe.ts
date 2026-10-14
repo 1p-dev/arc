@@ -1,4 +1,4 @@
-import { createDedupeCache } from "easy/plugin-sdk/infra-runtime";
+import { createDedupeCache } from "player-one/plugin-sdk/infra-runtime";
 
 const RECENT_WEB_MESSAGE_TTL_MS = 20 * 60_000;
 const RECENT_WEB_MESSAGE_MAX = 5000;

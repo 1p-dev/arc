@@ -3,7 +3,7 @@ name: gws-calendar-insert
 version: 1.0.0
 description: "Google Calendar: Create a new event."
 metadata:
-  easy:
+  player-one:
     emoji: "📅"
     category: "productivity"
     requires:

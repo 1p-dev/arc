@@ -21,7 +21,7 @@ import { createJobResumeTool } from "../agents/tools/jobs/job-resume.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../easy-db/orchestration-store.js";
+} from "../player-one-db/orchestration-store.js";
 import { registerJobRpcs } from "./rpc-job.js";
 import { getJob, saveJob } from "./store/jobs.js";
 import { listRuns, saveRuns } from "./store/runs.js";
@@ -186,14 +186,14 @@ describe("job.cancel", () => {
     await call(
       "job.cancel",
       { jobId: "who-stopped", reason: "operator pressed Stop" },
-      connectedClient("openclaw-control-ui"),
+      connectedClient("player-one-control-ui"),
     );
 
     const stop = workerStopText("agent:worker:subagent:job-who-stopped-1");
     // The client id, not the client's `displayName`: the id is a closed set the
     // connect schema validates, and this string is read by an agent mid-turn.
     // A free-text display name is caller-chosen prose going into a prompt.
-    expect(stop).toContain("has been cancelled by the operator (openclaw-control-ui).");
+    expect(stop).toContain("has been cancelled by the operator (player-one-control-ui).");
     expect(stop).not.toContain("unknown session");
   });
 

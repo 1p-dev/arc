@@ -1,28 +1,28 @@
 import {
   buildDmGroupAccountAllowlistAdapter,
   createNestedAllowlistOverrideResolver,
-} from "easy/plugin-sdk/allowlist-config-edit";
-import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
-import { createAllowlistProviderRouteAllowlistWarningCollector } from "easy/plugin-sdk/channel-policy";
-import { attachChannelToResult } from "easy/plugin-sdk/channel-send-result";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import { createChannelDirectoryAdapter } from "easy/plugin-sdk/directory-runtime";
-import { resolveExecApprovalCommandDisplay } from "easy/plugin-sdk/infra-runtime";
+} from "player-one/plugin-sdk/allowlist-config-edit";
+import { createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
+import { createAllowlistProviderRouteAllowlistWarningCollector } from "player-one/plugin-sdk/channel-policy";
+import { attachChannelToResult } from "player-one/plugin-sdk/channel-send-result";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { createChannelDirectoryAdapter } from "player-one/plugin-sdk/directory-runtime";
+import { resolveExecApprovalCommandDisplay } from "player-one/plugin-sdk/infra-runtime";
 import {
   buildExecApprovalPendingReplyPayload,
   describeExecApprovalRequestQuestion,
   execApprovalAllowedDecisions,
   resolveExecApprovalAgentName,
-} from "easy/plugin-sdk/infra-runtime";
-import { resolveOutboundSendDep, type OutboundSendDeps } from "easy/plugin-sdk/outbound-runtime";
+} from "player-one/plugin-sdk/infra-runtime";
+import { resolveOutboundSendDep, type OutboundSendDeps } from "player-one/plugin-sdk/outbound-runtime";
 import {
   buildOutboundBaseSessionKey,
   normalizeMessageChannel,
   normalizeOutboundThreadId,
   resolveThreadSessionKeys,
   type RoutePeer,
-} from "easy/plugin-sdk/routing";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/routing";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
 import { parseTelegramTopicConversation } from "../runtime-api.js";
 import {
   buildTokenChannelStatusSummary,
@@ -32,7 +32,7 @@ import {
   projectCredentialSnapshotFields,
   resolveConfiguredFromCredentialStatuses,
   type ChannelMessageActionAdapter,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "../runtime-api.js";
 import { listTelegramAccountIds, resolveTelegramAccount, type ResolvedTelegramAccount } from "./accounts.js";
 import { buildTelegramExecApprovalButtons } from "./approval-buttons.js";
@@ -66,7 +66,7 @@ type TelegramSendFn = ReturnType<typeof getTelegramRuntime>["channel"]["telegram
 type TelegramSendOptions = NonNullable<Parameters<TelegramSendFn>[2]>;
 
 function buildTelegramSendOptions(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   mediaUrl?: string | null;
   mediaLocalRoots?: readonly string[] | null;
   accountId?: string | null;
@@ -89,7 +89,7 @@ function buildTelegramSendOptions(params: {
 }
 
 async function sendTelegramOutbound(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   to: string;
   text: string;
   mediaUrl?: string | null;
@@ -181,7 +181,7 @@ function parseTelegramExplicitTarget(raw: string) {
 }
 
 function buildTelegramBaseSessionKey(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   accountId?: string | null;
   peer: RoutePeer;
@@ -190,7 +190,7 @@ function buildTelegramBaseSessionKey(params: {
 }
 
 function resolveTelegramOutboundSessionRoute(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   accountId?: string | null;
   target: string;
@@ -237,7 +237,7 @@ function resolveTelegramOutboundSessionRoute(params: {
   };
 }
 
-function hasTelegramExecApprovalDmRoute(cfg: EasyConfig): boolean {
+function hasTelegramExecApprovalDmRoute(cfg: PlayerOneConfig): boolean {
   return listTelegramAccountIds(cfg).some((accountId) => {
     if (!isTelegramExecApprovalClientEnabled({ cfg, accountId })) {
       return false;
@@ -589,7 +589,7 @@ export const telegramPlugin = createChatChannelPlugin({
       },
       logoutAccount: async ({ accountId, cfg }) => {
         const envToken = process.env.TELEGRAM_BOT_TOKEN?.trim() ?? "";
-        const nextCfg = { ...cfg } as EasyConfig;
+        const nextCfg = { ...cfg } as PlayerOneConfig;
         const nextTelegram = cfg.channels?.telegram ? { ...cfg.channels.telegram } : undefined;
         let cleared = false;
         let changed = false;

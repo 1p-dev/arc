@@ -26,7 +26,7 @@
   "transcription": {
     "models": [
       // "nova-3 Our highest-performing general-purpose ASR (no turn detection)"; `nova-3-general` names the same model
-      // (models overview). It also streams. Easy sends it pre-recorded audio (media understanding), so the row
+      // (models overview). It also streams. Player One sends it pre-recorded audio (media understanding), so the row
       // carries that rate: "Pre-Recorded ... Nova-3 Monolingual ... $0.0043/min" on pay as you go. Multilingual
       // (`language=multi`) is $0.0052; streaming is $0.0077 regular, with a "Limited-time promotional" $0.0048.
       // Released 12 Feb 2025 (Deepgram's announcement).

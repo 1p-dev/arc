@@ -17,7 +17,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import type { Job } from "../orchestration/types.js";
 
 export type FlowdownCompileDispatchStage = "planner" | "compiler";

@@ -31,9 +31,9 @@ const { readPresentInstructionScopes } = await import("./instruction-files.js");
 let workspace: string;
 
 beforeEach(() => {
-  dirs.site = mkdtempSync(path.join(tmpdir(), "easy-site-"));
-  dirs.project = mkdtempSync(path.join(tmpdir(), "easy-project-"));
-  workspace = mkdtempSync(path.join(tmpdir(), "easy-workspace-"));
+  dirs.site = mkdtempSync(path.join(tmpdir(), "player-one-site-"));
+  dirs.project = mkdtempSync(path.join(tmpdir(), "player-one-project-"));
+  workspace = mkdtempSync(path.join(tmpdir(), "player-one-workspace-"));
 });
 
 afterEach(() => {

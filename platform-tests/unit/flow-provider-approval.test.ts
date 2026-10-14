@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   discoverFlowProviders,
   upsertChannelAdapterProvider,
@@ -30,15 +30,15 @@ beforeEach(() => {
   workspaceDir = nodePath.join(tmpDir, "workspace");
   nodeFs.mkdirSync(workspaceDir, { recursive: true });
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
-  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "1p.db"));
   insertWorkspace("ws_test", workspaceDir);
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   nodeFs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -154,7 +154,7 @@ describe("buildProviderApprovalSummary", () => {
 
   /**
    * Channel-adapter providers short-circuit the whole dance: they are approved
-   * by their presence in openclaw.json, so there is nothing to sample.
+   * by their presence in 1p.json, so there is nothing to sample.
    */
   it("passes a channel-adapter provider without checking for an artifact", async () => {
     upsertChannelAdapterProvider({
@@ -167,7 +167,7 @@ describe("buildProviderApprovalSummary", () => {
       path: nodePath.join(workspaceDir, "telegram", "PROVIDER.md"),
       manifest: { eventTypes: ["channel.message"] },
       manifestHash: "adapter-fixture",
-      description: "The Easy channel adapter for Telegram.",
+      description: "The Player One channel adapter for Telegram.",
     } as unknown as FlowProvider);
 
     const summary = await buildProviderApprovalSummary("ws_test:telegram");

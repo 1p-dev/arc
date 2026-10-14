@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 
 // The compact presentation hosts the real chat page with none of the app
-// shell around it: a native Easy Rider window or the extension side panel
-// brings its own chrome (planning/easy-rider/INTEGRATION.md).
+// shell around it: a native Sidekick window or the extension side panel
+// brings its own chrome (planning/sidekick/INTEGRATION.md).
 
 import { act, cleanup, render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -77,13 +77,13 @@ describe("CompactLayout", () => {
 
   it("hands the page the surface and environment from the URL", () => {
     const { getByTestId } = renderCompact(
-      "/chat/agent/main/aa/1f2e?presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com",
+      "/chat/agent/main/aa/1f2e?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com",
     );
     expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual({
       compact: true,
       sidebar: false,
       viewer: false,
-      surface: "rider-desktop",
+      surface: "sidekick-desktop",
       env: { os: "Windows", osVersion: "11", device: "host.example.com" },
     });
   });

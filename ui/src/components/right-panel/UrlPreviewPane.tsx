@@ -26,7 +26,7 @@ const FILE_EVENT_DEBOUNCE_MS = 300;
 const BROWSER_LOGIN_STATUS_POLL_MS = 2_000;
 const BROWSER_LOGIN_STATUS_TIMEOUT_MS = 5_000;
 const BROWSER_LOGIN_PATH_PATTERN = /^(.*\/v1\/browser-login\/[A-Za-z0-9_-]+)\/(?:.*)?$/;
-const BROWSER_CLIPBOARD_CHANNEL = "easy.browser.clipboard.v1";
+const BROWSER_CLIPBOARD_CHANNEL = "player-one.browser.clipboard.v1";
 // A viewer without control cannot reach the remote clipboard. Every refusal on
 // that path says so: a silent no-op reads as "copy-paste is broken", and the
 // person retypes a secret by hand instead (#640).
@@ -184,7 +184,7 @@ async function writeSystemClipboard(text: string): Promise<void> {
 interface UrlPreviewPaneProps {
   url: string;
   /**
-   * Close the pane. Absent where there is no pane to close: the Easy Rider
+   * Close the pane. Absent where there is no pane to close: the Sidekick
    * viewer window shows this same view on its own, and closing it is the
    * operating system's, so the pill carries no close button there.
    */
@@ -210,7 +210,7 @@ interface UrlPreviewPaneProps {
    * Whether this URL may be treated as a managed browser session (the
    * browser-login view: take control, hand back, the clipboard bridge). The
    * path alone decides it otherwise, whatever the origin, so a tab sets it
-   * only for a `browser` tab on Easy's own site (planning/panels, the
+   * only for a `browser` tab on Player One's own site (planning/panels, the
    * 2026-10-13 review): a page tab on another origin with a look-alike path
    * gets no clipboard access and no controls.
    */

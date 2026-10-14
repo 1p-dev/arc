@@ -51,7 +51,7 @@ describe("readFirstUserMessageFromTranscript", () => {
   let tmpDir: string;
   let storePath: string;
 
-  registerTempSessionStore("easy-session-fs-test-", (nextTmpDir, nextStorePath) => {
+  registerTempSessionStore("player-one-session-fs-test-", (nextTmpDir, nextStorePath) => {
     tmpDir = nextTmpDir;
     storePath = nextStorePath;
   });
@@ -180,7 +180,7 @@ describe("readLastMessagePreviewFromTranscript", () => {
   let tmpDir: string;
   let storePath: string;
 
-  registerTempSessionStore("easy-session-fs-test-", (nextTmpDir, nextStorePath) => {
+  registerTempSessionStore("player-one-session-fs-test-", (nextTmpDir, nextStorePath) => {
     tmpDir = nextTmpDir;
     storePath = nextStorePath;
   });
@@ -245,7 +245,7 @@ describe("readLastMessagePreviewFromTranscript", () => {
         message: {
           role: "assistant",
           content: "Ready.",
-          openclawDisplay: {
+          playerOneDisplay: {
             hidden: true,
             reason: "internal-system-entry-turn",
           },
@@ -370,7 +370,7 @@ describe("shared transcript read behaviors", () => {
   let tmpDir: string;
   let storePath: string;
 
-  registerTempSessionStore("easy-session-fs-test-", (nextTmpDir, nextStorePath) => {
+  registerTempSessionStore("player-one-session-fs-test-", (nextTmpDir, nextStorePath) => {
     tmpDir = nextTmpDir;
     storePath = nextStorePath;
   });
@@ -427,7 +427,7 @@ describe("readSessionTitleFieldsFromTranscript cache", () => {
   let tmpDir: string;
   let storePath: string;
 
-  registerTempSessionStore("easy-session-fs-test-", (nextTmpDir, nextStorePath) => {
+  registerTempSessionStore("player-one-session-fs-test-", (nextTmpDir, nextStorePath) => {
     tmpDir = nextTmpDir;
     storePath = nextStorePath;
   });
@@ -475,7 +475,7 @@ describe("readSessionMessages", () => {
   let tmpDir: string;
   let storePath: string;
 
-  registerTempSessionStore("easy-session-fs-test-", (nextTmpDir, nextStorePath) => {
+  registerTempSessionStore("player-one-session-fs-test-", (nextTmpDir, nextStorePath) => {
     tmpDir = nextTmpDir;
     storePath = nextStorePath;
   });
@@ -503,13 +503,13 @@ describe("readSessionMessages", () => {
     const marker = out[1] as {
       role: string;
       content?: Array<{ text?: string }>;
-      __openclaw?: { kind?: string; id?: string };
+      __playerOne?: { kind?: string; id?: string };
       timestamp?: number;
     };
     expect(marker.role).toBe("system");
     expect(marker.content?.[0]?.text).toBe("Compaction");
-    expect(marker.__openclaw?.kind).toBe("compaction");
-    expect(marker.__openclaw?.id).toBe("comp-1");
+    expect(marker.__playerOne?.kind).toBe("compaction");
+    expect(marker.__playerOne?.id).toBe("comp-1");
     expect(typeof marker.timestamp).toBe("number");
   });
 
@@ -524,7 +524,7 @@ describe("readSessionMessages", () => {
           type: "custom_message",
           id: "steer-1",
           parentId: null,
-          customType: "openclaw.mid_turn_message",
+          customType: "player-one.mid_turn_message",
           display: false,
           content: "[Mid-turn message]\n\nprivate model context\n\nclean text",
           details: {
@@ -569,7 +569,7 @@ describe("readSessionMessages", () => {
           direction: "incoming",
           runId: "run-1",
         }),
-        __openclaw: {
+        __playerOne: {
           id: "steer-1",
           seq: 1,
           clientMessageId: "send-steer-1",
@@ -599,7 +599,7 @@ describe("readSessionMessages", () => {
       expect.objectContaining({
         role: "user",
         content: "clean user text",
-        __openclaw: {
+        __playerOne: {
           id: "user-1",
           seq: 1,
           clientMessageId: "send-user-1",
@@ -641,7 +641,7 @@ describe("readSessionMessages", () => {
       const out = readSessionMessages(testCase.sessionId, testCase.wrongStorePath, testCase.sessionFile);
       expect(out).toHaveLength(1);
       expect(out[0]).toMatchObject(testCase.message);
-      expect((out[0] as { __openclaw?: { seq?: number } }).__openclaw?.seq).toBe(1);
+      expect((out[0] as { __playerOne?: { seq?: number } }).__playerOne?.seq).toBe(1);
     }
   });
 });
@@ -660,7 +660,7 @@ describe("readSessionMessages switch-marker dividers", () => {
   let tmpDir: string;
   let storePath: string;
 
-  registerTempSessionStore("easy-session-markers-test-", (nextTmpDir, nextStorePath) => {
+  registerTempSessionStore("player-one-session-markers-test-", (nextTmpDir, nextStorePath) => {
     tmpDir = nextTmpDir;
     storePath = nextStorePath;
   });
@@ -691,8 +691,8 @@ describe("readSessionMessages switch-marker dividers", () => {
     data: { timestamp: 1748772000000, thinkingLevel },
   });
   const kinds = (messages: unknown[]) =>
-    messages.map((m) => (m as { __openclaw?: { kind?: string } }).__openclaw?.kind);
-  const seqs = (messages: unknown[]) => messages.map((m) => (m as { __openclaw?: { seq?: number } }).__openclaw?.seq);
+    messages.map((m) => (m as { __playerOne?: { kind?: string } }).__playerOne?.kind);
+  const seqs = (messages: unknown[]) => messages.map((m) => (m as { __playerOne?: { seq?: number } }).__playerOne?.seq);
 
   function readLines(sessionId: string, lines: unknown[]): unknown[] {
     fs.writeFileSync(
@@ -734,15 +734,15 @@ describe("readSessionMessages switch-marker dividers", () => {
     expect(seqs(out)).toEqual([3, 4, 5, 7]);
     const divider = out[2] as {
       content?: Array<{ text?: string }>;
-      __openclaw?: {
+      __playerOne?: {
         modelId?: string;
         credentialType?: string;
         thinkingLevel?: string;
       };
     };
-    expect(divider.__openclaw?.modelId).toBe("grok-4.3");
-    expect(divider.__openclaw?.credentialType).toBe("oauth");
-    expect(divider.__openclaw?.thinkingLevel).toBe("high");
+    expect(divider.__playerOne?.modelId).toBe("grok-4.3");
+    expect(divider.__playerOne?.credentialType).toBe("oauth");
+    expect(divider.__playerOne?.thinkingLevel).toBe("high");
     expect(divider.content?.[0]?.text).toBe("Switched to grok-4.3 · effort high");
   });
 
@@ -759,9 +759,9 @@ describe("readSessionMessages switch-marker dividers", () => {
     expect(seqs(out)).toEqual([3, 4, 5, 6]);
     const divider = out[2] as {
       content?: Array<{ text?: string }>;
-      __openclaw?: { thinkingLevel?: string };
+      __playerOne?: { thinkingLevel?: string };
     };
-    expect(divider.__openclaw?.thinkingLevel).toBe("medium");
+    expect(divider.__playerOne?.thinkingLevel).toBe("medium");
     expect(divider.content?.[0]?.text).toBe("Switched to gpt-5.5 · effort medium");
   });
 
@@ -780,9 +780,9 @@ describe("readSessionMessages switch-marker dividers", () => {
     expect(kinds(out)).toEqual([undefined, undefined, "model_change", undefined]);
     const divider = out[2] as {
       content?: Array<{ text?: string }>;
-      __openclaw?: { initiatedBy?: string };
+      __playerOne?: { initiatedBy?: string };
     };
-    expect(divider.__openclaw?.initiatedBy).toBe("agent");
+    expect(divider.__playerOne?.initiatedBy).toBe("agent");
     expect(divider.content?.[0]?.text).toBe("Switched to deepseek-v4-flash · effort medium · by the agent");
   });
 
@@ -797,9 +797,9 @@ describe("readSessionMessages switch-marker dividers", () => {
     ]);
     const divider = out[2] as {
       content?: Array<{ text?: string }>;
-      __openclaw?: { initiatedBy?: string };
+      __playerOne?: { initiatedBy?: string };
     };
-    expect(divider.__openclaw?.initiatedBy).toBeUndefined();
+    expect(divider.__playerOne?.initiatedBy).toBeUndefined();
     expect(divider.content?.[0]?.text).toBe("Switched to gpt-5.5 · effort medium");
   });
 
@@ -812,11 +812,11 @@ describe("readSessionMessages switch-marker dividers", () => {
       piModel("openai", "gpt-5.5"),
       userMsg("three"),
     ]);
-    const divider = out.find((m) => (m as { __openclaw?: { kind?: string } }).__openclaw?.kind === "model_change") as {
+    const divider = out.find((m) => (m as { __playerOne?: { kind?: string } }).__playerOne?.kind === "model_change") as {
       content?: Array<{ text?: string }>;
-      __openclaw?: { initiatedBy?: string };
+      __playerOne?: { initiatedBy?: string };
     };
-    expect(divider.__openclaw?.initiatedBy).toBeUndefined();
+    expect(divider.__playerOne?.initiatedBy).toBeUndefined();
     expect(divider.content?.[0]?.text).toBe("Switched to gpt-5.5");
   });
 
@@ -830,7 +830,7 @@ describe("readSessionMessages switch-marker dividers", () => {
     ]);
     expect(kinds(out)).toEqual([undefined, undefined, "thinking_level_change", undefined]);
     expect(seqs(out)).toEqual([2, 3, 4, 5]);
-    expect((out[2] as { __openclaw?: { thinkingLevel?: string } }).__openclaw?.thinkingLevel).toBe("medium");
+    expect((out[2] as { __playerOne?: { thinkingLevel?: string } }).__playerOne?.thinkingLevel).toBe("medium");
   });
 
   test("pi-native thinking-then-model order (no messages between) also folds into one divider", () => {
@@ -848,9 +848,9 @@ describe("readSessionMessages switch-marker dividers", () => {
     // record's seq 6 — matching the paged reader, which renders the model row
     // and suppresses its absorbed thinking partner.
     expect(seqs(out)).toEqual([3, 4, 6, 7]);
-    const divider = out[2] as { __openclaw?: { modelId?: string; thinkingLevel?: string } };
-    expect(divider.__openclaw?.modelId).toBe("grok-4.3");
-    expect(divider.__openclaw?.thinkingLevel).toBe("high");
+    const divider = out[2] as { __playerOne?: { modelId?: string; thinkingLevel?: string } };
+    expect(divider.__playerOne?.modelId).toBe("grok-4.3");
+    expect(divider.__playerOne?.thinkingLevel).toBe("high");
   });
 });
 
@@ -858,7 +858,7 @@ describe("readSessionPreviewItemsFromTranscript", () => {
   let tmpDir: string;
   let storePath: string;
 
-  registerTempSessionStore("easy-session-preview-test-", (nextTmpDir, nextStorePath) => {
+  registerTempSessionStore("player-one-session-preview-test-", (nextTmpDir, nextStorePath) => {
     tmpDir = nextTmpDir;
     storePath = nextStorePath;
   });
@@ -883,7 +883,7 @@ describe("readSessionPreviewItemsFromTranscript", () => {
           role: "user",
           content: `[system] ${text}`,
           provenance: { kind: "internal_system" },
-          openclawSystem: { type, severity: "info", forwardToModel: true },
+          playerOneSystem: { type, severity: "info", forwardToModel: true },
         },
       });
     writeTranscriptLines(sessionId, [
@@ -1083,7 +1083,7 @@ describe("readLatestSessionUsageFromTranscript", () => {
   let tmpDir: string;
   let storePath: string;
 
-  registerTempSessionStore("easy-session-usage-test-", (nextTmpDir, nextStorePath) => {
+  registerTempSessionStore("player-one-session-usage-test-", (nextTmpDir, nextStorePath) => {
     tmpDir = nextTmpDir;
     storePath = nextStorePath;
   });
@@ -1234,13 +1234,13 @@ describe("resolveSessionTranscriptCandidates", () => {
     vi.unstubAllEnvs();
   });
 
-  test("fallback candidate uses EASY_HOME instead of os.homedir()", () => {
-    vi.stubEnv("EASY_HOME", "/srv/openclaw-home");
+  test("fallback candidate uses PLAYER_ONE_HOME instead of os.homedir()", () => {
+    vi.stubEnv("PLAYER_ONE_HOME", "/srv/player-one-home");
     vi.stubEnv("HOME", "/home/other");
 
     const candidates = resolveSessionTranscriptCandidates("sess-1", undefined);
     const fallback = candidates[candidates.length - 1];
-    expect(fallback).toBe(path.join(path.resolve("/srv/openclaw-home"), ".openclaw", "sessions", "sess-1.jsonl"));
+    expect(fallback).toBe(path.join(path.resolve("/srv/player-one-home"), ".1p", "sessions", "sess-1.jsonl"));
   });
 });
 
@@ -1248,8 +1248,8 @@ describe("resolveSessionTranscriptCandidates safety", () => {
   test("keeps cross-agent absolute sessionFile for standard and custom store roots", () => {
     const cases = [
       {
-        storePath: "/tmp/openclaw/agents/main/sessions/sessions.json",
-        sessionFile: "/tmp/openclaw/agents/ops/sessions/sess-safe.jsonl",
+        storePath: "/tmp/player-one/agents/main/sessions/sessions.json",
+        sessionFile: "/tmp/player-one/agents/ops/sessions/sess-safe.jsonl",
       },
       {
         storePath: "/srv/custom/agents/main/sessions/sessions.json",
@@ -1266,14 +1266,14 @@ describe("resolveSessionTranscriptCandidates safety", () => {
   test("drops unsafe session IDs instead of producing traversal paths", () => {
     const candidates = resolveSessionTranscriptCandidates(
       "../etc/passwd",
-      "/tmp/openclaw/agents/main/sessions/sessions.json",
+      "/tmp/player-one/agents/main/sessions/sessions.json",
     );
 
     expect(candidates).toEqual([]);
   });
 
   test("drops unsafe sessionFile candidates and keeps safe fallbacks", () => {
-    const storePath = "/tmp/openclaw/agents/main/sessions/sessions.json";
+    const storePath = "/tmp/player-one/agents/main/sessions/sessions.json";
     const candidates = resolveSessionTranscriptCandidates("sess-safe", storePath, "../../etc/passwd");
     const normalizedCandidates = candidates.map((value) => path.resolve(value));
     const expectedFallback = path.resolve(path.dirname(storePath), "sess-safe.jsonl");
@@ -1283,24 +1283,24 @@ describe("resolveSessionTranscriptCandidates safety", () => {
   });
 
   test("prefers the current sessionId transcript before a stale sessionFile candidate", () => {
-    const storePath = "/tmp/openclaw/agents/main/sessions/sessions.json";
+    const storePath = "/tmp/player-one/agents/main/sessions/sessions.json";
     const candidates = resolveSessionTranscriptCandidates(
       "11111111-1111-4111-8111-111111111111",
       storePath,
-      "/tmp/openclaw/agents/main/sessions/22222222-2222-4222-8222-222222222222.jsonl",
+      "/tmp/player-one/agents/main/sessions/22222222-2222-4222-8222-222222222222.jsonl",
     );
 
     expect(candidates[0]).toBe(
-      path.resolve("/tmp/openclaw/agents/main/sessions/11111111-1111-4111-8111-111111111111.jsonl"),
+      path.resolve("/tmp/player-one/agents/main/sessions/11111111-1111-4111-8111-111111111111.jsonl"),
     );
     expect(candidates).toContain(
-      path.resolve("/tmp/openclaw/agents/main/sessions/22222222-2222-4222-8222-222222222222.jsonl"),
+      path.resolve("/tmp/player-one/agents/main/sessions/22222222-2222-4222-8222-222222222222.jsonl"),
     );
   });
 
   test("keeps explicit custom sessionFile ahead of synthesized fallback", () => {
-    const storePath = "/tmp/openclaw/agents/main/sessions/sessions.json";
-    const sessionFile = "/tmp/openclaw/agents/main/sessions/custom-transcript.jsonl";
+    const storePath = "/tmp/player-one/agents/main/sessions/sessions.json";
+    const sessionFile = "/tmp/player-one/agents/main/sessions/custom-transcript.jsonl";
     const candidates = resolveSessionTranscriptCandidates(
       "11111111-1111-4111-8111-111111111111",
       storePath,
@@ -1311,8 +1311,8 @@ describe("resolveSessionTranscriptCandidates safety", () => {
   });
 
   test("keeps custom topic-like transcript paths ahead of synthesized fallback", () => {
-    const storePath = "/tmp/openclaw/agents/main/sessions/sessions.json";
-    const sessionFile = "/tmp/openclaw/agents/main/sessions/custom-topic-notes.jsonl";
+    const storePath = "/tmp/player-one/agents/main/sessions/sessions.json";
+    const sessionFile = "/tmp/player-one/agents/main/sessions/custom-topic-notes.jsonl";
     const candidates = resolveSessionTranscriptCandidates(
       "11111111-1111-4111-8111-111111111111",
       storePath,
@@ -1323,33 +1323,33 @@ describe("resolveSessionTranscriptCandidates safety", () => {
   });
 
   test("keeps forked transcript paths ahead of synthesized fallback", () => {
-    const storePath = "/tmp/openclaw/agents/main/sessions/sessions.json";
+    const storePath = "/tmp/player-one/agents/main/sessions/sessions.json";
     const sessionId = "11111111-1111-4111-8111-111111111111";
     const sessionFile =
-      "/tmp/openclaw/agents/main/sessions/2026-03-23T16-30-00-000Z_11111111-1111-4111-8111-111111111111.jsonl";
+      "/tmp/player-one/agents/main/sessions/2026-03-23T16-30-00-000Z_11111111-1111-4111-8111-111111111111.jsonl";
     const candidates = resolveSessionTranscriptCandidates(sessionId, storePath, sessionFile);
 
     expect(candidates[0]).toBe(path.resolve(sessionFile));
   });
 
   test("keeps timestamped custom transcript paths ahead of synthesized fallback", () => {
-    const storePath = "/tmp/openclaw/agents/main/sessions/sessions.json";
+    const storePath = "/tmp/player-one/agents/main/sessions/sessions.json";
     const sessionId = "11111111-1111-4111-8111-111111111111";
-    const sessionFile = "/tmp/openclaw/agents/main/sessions/2026-03-23T16-30-00-000Z_notes.jsonl";
+    const sessionFile = "/tmp/player-one/agents/main/sessions/2026-03-23T16-30-00-000Z_notes.jsonl";
     const candidates = resolveSessionTranscriptCandidates(sessionId, storePath, sessionFile);
 
     expect(candidates[0]).toBe(path.resolve(sessionFile));
   });
 
   test("still treats generated topic transcripts from another session as stale", () => {
-    const storePath = "/tmp/openclaw/agents/main/sessions/sessions.json";
+    const storePath = "/tmp/player-one/agents/main/sessions/sessions.json";
     const sessionId = "11111111-1111-4111-8111-111111111111";
     const staleSessionFile =
-      "/tmp/openclaw/agents/main/sessions/22222222-2222-4222-8222-222222222222-topic-thread.jsonl";
+      "/tmp/player-one/agents/main/sessions/22222222-2222-4222-8222-222222222222-topic-thread.jsonl";
     const candidates = resolveSessionTranscriptCandidates(sessionId, storePath, staleSessionFile);
 
     expect(candidates[0]).toBe(
-      path.resolve("/tmp/openclaw/agents/main/sessions/11111111-1111-4111-8111-111111111111.jsonl"),
+      path.resolve("/tmp/player-one/agents/main/sessions/11111111-1111-4111-8111-111111111111.jsonl"),
     );
     expect(candidates).toContain(path.resolve(staleSessionFile));
   });
@@ -1359,13 +1359,13 @@ describe("archiveSessionTranscripts", () => {
   let tmpDir: string;
   let storePath: string;
 
-  registerTempSessionStore("easy-archive-test-", (nextTmpDir, nextStorePath) => {
+  registerTempSessionStore("player-one-archive-test-", (nextTmpDir, nextStorePath) => {
     tmpDir = nextTmpDir;
     storePath = nextStorePath;
   });
 
   beforeAll(() => {
-    vi.stubEnv("EASY_HOME", tmpDir);
+    vi.stubEnv("PLAYER_ONE_HOME", tmpDir);
   });
 
   afterAll(() => {

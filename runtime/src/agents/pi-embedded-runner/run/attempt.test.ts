@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import { readEngramBasePrompt } from "../../../engram/base-prompt.js";
 import { appendBootstrapPromptWarning } from "../../bootstrap-budget.js";
 import { resolveOllamaBaseUrlForRun } from "../../ollama-stream.js";
@@ -35,7 +35,7 @@ type FakeWrappedStream = {
   [Symbol.asyncIterator]: () => AsyncIterator<unknown>;
 };
 
-function createOllamaProviderConfig(injectNumCtxForOpenAICompat: boolean): EasyConfig {
+function createOllamaProviderConfig(injectNumCtxForOpenAICompat: boolean): PlayerOneConfig {
   return {
     models: {
       providers: {
@@ -75,11 +75,11 @@ async function invokeWrappedTestStream(
 
 describe("resolvePromptBuildHookResult", () => {
   it("hands the context phase the transcript's own view and returns the entries it asks to write (#810)", async () => {
-    const transcriptMessages = [{ role: "user", content: "x", openclawSystem: { type: "rider-mode-changed" } }];
+    const transcriptMessages = [{ role: "user", content: "x", playerOneSystem: { type: "sidekick-mode-changed" } }];
     const entry = {
-      type: "rider-mode-changed" as const,
-      text: "[Easy Rider on Frank's PC: Full access]",
-      idempotencyKey: "rider-line:n-pc:up:abc",
+      type: "sidekick-mode-changed" as const,
+      text: "[Sidekick on Frank's PC: Full access]",
+      idempotencyKey: "sidekick-line:n-pc:up:abc",
     };
     const runBeforePromptBuild = vi.fn(async () => ({ transcriptSystemEntries: [entry] }));
     const result = await resolvePromptBuildHookResult({
@@ -216,7 +216,7 @@ describe("sessions_yield helpers", () => {
     expect(steer).toHaveBeenCalledWith(
       expect.objectContaining({
         role: "custom",
-        customType: "openclaw.sessions_yield_interrupt",
+        customType: "player-one.sessions_yield_interrupt",
         display: false,
         details: { source: "sessions_yield" },
       }),
@@ -233,7 +233,7 @@ describe("sessions_yield helpers", () => {
     );
     expect(sendCustomMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        customType: "openclaw.sessions_yield",
+        customType: "player-one.sessions_yield",
         display: false,
         details: { source: "sessions_yield", message: "Waiting for subagent" },
         content: expect.stringContaining("Waiting for subagent"),
@@ -247,7 +247,7 @@ describe("sessions_yield helpers", () => {
     const activeSession = {
       messages: [
         { role: "user", content: [{ type: "text", text: "hi" }] },
-        { role: "custom", customType: "openclaw.sessions_yield_interrupt" },
+        { role: "custom", customType: "player-one.sessions_yield_interrupt" },
         { role: "assistant", stopReason: "aborted" },
       ],
       // pi 0.82 removed agent.replaceMessages; the impl now assigns
@@ -260,7 +260,7 @@ describe("sessions_yield helpers", () => {
             type: "custom_message",
             id: "interrupt",
             parentId: "session-root",
-            customType: "openclaw.sessions_yield_interrupt",
+            customType: "player-one.sessions_yield_interrupt",
           },
           {
             type: "message",
@@ -315,7 +315,7 @@ describe("composeSystemPromptWithHookContext", () => {
 
   it("keeps hook-composed system prompt stable when bootstrap warnings only change the user prompt", () => {
     const baseSystemPrompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       contextFiles: [{ path: "AGENTS.md", content: "Follow AGENTS guidance." }],
       toolNames: ["read"],
     });
@@ -379,7 +379,7 @@ describe("resolvePromptModeForSession", () => {
 
 describe("resolveAttemptFsWorkspaceOnly", () => {
   it("uses global tools.fs.workspaceOnly when agent has no override", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         fs: { workspaceOnly: true },
       },
@@ -394,7 +394,7 @@ describe("resolveAttemptFsWorkspaceOnly", () => {
   });
 
   it("prefers agent-specific tools.fs.workspaceOnly override", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         fs: { workspaceOnly: true },
       },
@@ -1024,15 +1024,15 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
     // re-seeded raw after an interrupted turn, reaches the per-call pass with
     // its typed metadata still on it; a turn that may not reach the operator's
     // computers must not read it there either.
-    const riderEntry = {
+    const sidekickEntry = {
       role: "user",
-      content: "[system] [Easy Rider on Frank's PC: Full access]",
-      openclawSystem: {
-        type: "rider-mode-changed",
+      content: "[system] [Sidekick on Frank's PC: Full access]",
+      playerOneSystem: {
+        type: "sidekick-mode-changed",
         severity: "info",
         forwardToModel: true,
-        rollupKey: "rider-mode:n-pc",
-        data: { nodeId: "n-pc", line: "[Easy Rider on Frank's PC: Full access]" },
+        rollupKey: "sidekick-mode:n-pc",
+        data: { nodeId: "n-pc", line: "[Sidekick on Frank's PC: Full access]" },
       },
     };
     const question = { role: "user", content: [{ type: "text", text: "what can you do?" }] };
@@ -1043,17 +1043,17 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
     const denied = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["read"]), undefined, {
       dropOperatorDeviceEntries: true,
     });
-    await Promise.resolve(denied({} as never, { messages: [riderEntry, question] } as never, {} as never));
+    await Promise.resolve(denied({} as never, { messages: [sidekickEntry, question] } as never, {} as never));
     const [, deniedContext] = baseFn.mock.calls[0] ?? [];
     const deniedMessages = (deniedContext as { messages: Array<{ content: unknown }> }).messages;
-    expect(JSON.stringify(deniedMessages)).not.toContain("Easy Rider");
+    expect(JSON.stringify(deniedMessages)).not.toContain("Sidekick");
     expect(deniedMessages.at(-1)?.content).toEqual(question.content);
 
     const allowed = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["read"]));
-    await Promise.resolve(allowed({} as never, { messages: [riderEntry, question] } as never, {} as never));
+    await Promise.resolve(allowed({} as never, { messages: [sidekickEntry, question] } as never, {} as never));
     const [, allowedContext] = baseFn.mock.calls[1] ?? [];
     const allowedMessages = (allowedContext as { messages: unknown[] }).messages;
-    expect(JSON.stringify(allowedMessages)).toContain("Easy Rider on Frank's PC");
+    expect(JSON.stringify(allowedMessages)).toContain("Sidekick on Frank's PC");
   });
 
   it("drops malformed assistant tool calls from outbound context before provider replay", async () => {
@@ -2279,7 +2279,7 @@ describe("buildAfterTurnRuntimeContext", () => {
         messageProvider: "slack",
         agentAccountId: "acct-1",
         authProfileId: "openai:p1",
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         skillsSnapshot: undefined,
         senderIsOwner: true,
         provider: "openai-codex",
@@ -2315,7 +2315,7 @@ describe("buildAfterTurnRuntimeContext", () => {
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         skillsSnapshot: undefined,
         senderIsOwner: true,
         provider: "openai-codex",
@@ -2342,7 +2342,7 @@ describe("buildAfterTurnRuntimeContext", () => {
         messageProvider: "slack",
         agentAccountId: "acct-1",
         authProfileId: "openai:p1",
-        config: { plugins: { slots: { contextEngine: "lossless-claw" } } } as EasyConfig,
+        config: { plugins: { slots: { contextEngine: "lossless-claw" } } } as PlayerOneConfig,
         skillsSnapshot: undefined,
         senderIsOwner: true,
         provider: "openai-codex",
@@ -2376,7 +2376,7 @@ describe("buildAfterTurnRuntimeContext", () => {
         currentThreadTs: "thread-9",
         currentMessageId: "msg-42",
         authProfileId: "openai:p1",
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         skillsSnapshot: undefined,
         senderIsOwner: true,
         senderId: "user-123",

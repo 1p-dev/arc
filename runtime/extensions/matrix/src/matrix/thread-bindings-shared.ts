@@ -1,5 +1,5 @@
-import type { BindingTargetKind, SessionBindingRecord } from "easy/plugin-sdk/thread-bindings-runtime";
-import { resolveThreadBindingLifecycle } from "easy/plugin-sdk/thread-bindings-runtime";
+import type { BindingTargetKind, SessionBindingRecord } from "player-one/plugin-sdk/thread-bindings-runtime";
+import { resolveThreadBindingLifecycle } from "player-one/plugin-sdk/thread-bindings-runtime";
 
 export type MatrixThreadBindingTargetKind = "subagent" | "acp";
 

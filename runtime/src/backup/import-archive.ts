@@ -98,7 +98,7 @@ interface EncryptedPartOpenerSlot {
 }
 
 function openerSlot(): EncryptedPartOpenerSlot {
-  return resolveGlobalSingleton<EncryptedPartOpenerSlot>(Symbol.for("easy.backup.encrypted-part-opener"), () => ({
+  return resolveGlobalSingleton<EncryptedPartOpenerSlot>(Symbol.for("player-one.backup.encrypted-part-opener"), () => ({
     opener: null,
   }));
 }

@@ -11,7 +11,7 @@
  * This runner drives the flow through the `run` callback, raising errors shaped
  * the way providers raise them (status and code on the error), so the platform's
  * own classification decides the reason. What it does NOT do yet is carry those
- * failures over real HTTP through the `easy-test-harness` server. That means a
+ * failures over real HTTP through the `player-one-test-harness` server. That means a
  * green scenario proves route resolution, candidate walk, profile selection,
  * classification, fallback decision and served result, but does not prove the
  * transport layer beneath them.
@@ -25,7 +25,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { consultDispatchFault } from "../../canon/provider-result.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { clearAllFaults, installDispatchFaultHook, setFault } from "../../faults/injection-store.js";
 import { loadAuthProfileStoreForRuntime, saveAuthProfileStore, type AuthProfileStore } from "../auth-profiles.js";
 import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
@@ -256,7 +256,7 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
   // arranged, byte for byte, before the flow touches anything.
   const storeBytesBefore = readStoreBytes(agentDir);
 
-  const cfg: EasyConfig = makeModelFallbackCfg();
+  const cfg: PlayerOneConfig = makeModelFallbackCfg();
   const primary = splitCandidate(scenario.route[0]);
   const fallbacks = scenario.route.slice(1);
 

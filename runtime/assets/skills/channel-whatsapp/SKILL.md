@@ -2,7 +2,7 @@
 name: channel-whatsapp
 description: Formatting rules for WhatsApp messaging. Auto-force-loaded when the inbound sessionKey is bound to the `whatsapp` runtime channel. Covers WhatsApp's own formatting dialect (not markdown), no link syntax, no inline media HTML, and phone-first message length.
 metadata:
-  easy:
+  player-one:
     emoji: "💬"
     always: false
 disable-model-invocation: true

@@ -13,7 +13,7 @@ import {
  * It belongs to the snapshot: it travels where `usageModel` travels.
  */
 
-const PROVIDER = "easy-fixture-l5-plan";
+const PROVIDER = "player-one-fixture-l5-plan";
 
 function entry(overrides: Partial<SessionEntry> = {}): SessionEntry {
   return {
@@ -39,7 +39,7 @@ describe("a session's usage snapshot from an account on a plan", () => {
   });
 
   it("says nothing about another provider's account, or a run not on a plan", () => {
-    expect(sessionUsageOnAccountPlan(entry(), "easy-fixture-api")).toBe(false);
+    expect(sessionUsageOnAccountPlan(entry(), "player-one-fixture-api")).toBe(false);
     expect(sessionUsageOnAccountPlan(entry({ usageAccountPlan: undefined }), PROVIDER)).toBe(false);
     expect(sessionUsageOnAccountPlan(undefined, PROVIDER)).toBe(false);
   });

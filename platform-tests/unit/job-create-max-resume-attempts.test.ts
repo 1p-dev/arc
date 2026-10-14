@@ -4,9 +4,9 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { setSessionProjectId } from "easy/plugin-sdk/projects";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { setSessionProjectId } from "player-one/plugin-sdk/projects";
 import { createProvisionedProject } from "../../runtime/src/projects/setup.js";
 import { listJobs } from "../../runtime/src/jobs/store/jobs.js";
 import { resumeBudgetExhausted } from "../../runtime/src/jobs/model/safety.js";
@@ -28,14 +28,14 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "job-create-resume-cap-"));
   previousWorkspaceBase = process.env.WORKSPACE_BASE_PATH;
   process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
+  closePlayerOneDb();
   closeDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setDbPathForTests(null);
   if (previousWorkspaceBase === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = previousWorkspaceBase;

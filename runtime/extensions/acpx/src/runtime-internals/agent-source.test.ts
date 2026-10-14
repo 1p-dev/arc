@@ -31,11 +31,11 @@ const ACPX_ETARGET =
 
 describe("classifyAgentCommand", () => {
   it.each([
-    ["npx -y @easy-fixture/l17-adapter@^1.0.0", { kind: "bundled", package: "@easy-fixture/l17-adapter" }],
+    ["npx -y @player-one-fixture/l17-adapter@^1.0.0", { kind: "bundled", package: "@player-one-fixture/l17-adapter" }],
     ["npx l17-adapter", { kind: "bundled", package: "l17-adapter" }],
     [
-      "npm exec --yes --package=@easy-fixture/l17-adapter@1.2.3 -- l17-adapter",
-      { kind: "bundled", package: "@easy-fixture/l17-adapter" },
+      "npm exec --yes --package=@player-one-fixture/l17-adapter@1.2.3 -- l17-adapter",
+      { kind: "bundled", package: "@player-one-fixture/l17-adapter" },
     ],
     ["npm exec l17-adapter@2", { kind: "bundled", package: "l17-adapter" }],
     ["pnpm dlx l17-adapter", { kind: "bundled", package: "l17-adapter" }],
@@ -83,9 +83,9 @@ describe("parseNpmFetchFailure", () => {
   it("reads a 404's detail, and npm's older ERR! spelling", () => {
     expect(
       parseNpmFetchFailure(
-        "npm ERR! code E404 npm ERR! 404 Not Found - GET https://registry.npmjs.org/@easy-fixture%2fl17 - Not found npm ERR! 404",
+        "npm ERR! code E404 npm ERR! 404 Not Found - GET https://registry.npmjs.org/@player-one-fixture%2fl17 - Not found npm ERR! 404",
       ),
-    ).toEqual({ code: "E404", reason: "Not Found - GET https://registry.npmjs.org/@easy-fixture%2fl17 - Not found" });
+    ).toEqual({ code: "E404", reason: "Not Found - GET https://registry.npmjs.org/@player-one-fixture%2fl17 - Not found" });
   });
 
   it("falls back to the code, and is undefined without one", () => {
@@ -97,9 +97,9 @@ describe("parseNpmFetchFailure", () => {
 describe("describeAdapterFetchFailure", () => {
   const pinned = `npx -y @agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}`;
 
-  it("names the adapter and the version Easy tried to fetch, and the reason", () => {
+  it("names the adapter and the version Player One tried to fetch, and the reason", () => {
     expect(describeAdapterFetchFailure({ harness: "codex", command: pinned, text: ACPX_ECONNREFUSED })).toBe(
-      `Easy couldn't fetch its codex adapter (@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}): connect ECONNREFUSED 127.0.0.1:9`,
+      `Player One couldn't fetch its codex adapter (@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}): connect ECONNREFUSED 127.0.0.1:9`,
     );
   });
 
@@ -157,7 +157,7 @@ describe("the shipped acpx's resolved agent commands", () => {
     expect(classifyAgentCommand(command ?? "")).toEqual(expected);
   });
 
-  it("runs Easy's pinned codex adapter as given, at its exact version", () => {
+  it("runs Player One's pinned codex adapter as given, at its exact version", () => {
     const pinned = `npx -y @agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}`;
     const command = statusAgentLine(["--agent", pinned, "status"]);
     expect(command).toBe(pinned);

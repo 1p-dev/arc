@@ -12,8 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
-import { getEasyDb } from "../../easy-db/database.js";
+import { resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { workspaceCreate } from "../../workspaces/manager.js";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a.test-helpers.js";
@@ -43,7 +43,7 @@ const OTHER_AGENT = "files-offer-other";
 /** An agent whose turns run on a peer, so it holds nothing on this instance. */
 const PEER_RUN_AGENT = "files-offer-peer-run";
 const PEER = createA2aTestKeys();
-const ENV_NAMES = ["EASY_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "EASY_TEST_HARNESS_PROVIDER"] as const;
+const ENV_NAMES = ["PLAYER_ONE_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "PLAYER_ONE_TEST_HARNESS_PROVIDER"] as const;
 
 let env: A2aTestEnvironment;
 let chatNumber = 0;
@@ -88,8 +88,8 @@ beforeEach(async () => {
     { id: OTHER_AGENT },
     { id: PEER_RUN_AGENT, runtime: { type: "a2a" } },
   ]);
-  getEasyDb();
-  const workspaces = path.resolve(resolveEasyWorkspacesDir());
+  getPlayerOneDb();
+  const workspaces = path.resolve(resolvePlayerOneWorkspacesDir());
   const tempRoots = [path.resolve(os.tmpdir()), fs.realpathSync.native(os.tmpdir())];
   if (!tempRoots.some((temp) => workspaces.startsWith(`${temp}${path.sep}`))) {
     throw new Error("the workspaces root is not under the temp directory; refusing to provision anything here");
@@ -107,9 +107,9 @@ beforeEach(async () => {
     previousEnv.set(name, process.env[name]);
   }
   // Nothing is fetched, so nothing listens here: an offer only needs an address to name.
-  process.env.EASY_GATEWAY_PUBLIC_URL = "http://127.0.0.1:9";
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "http://127.0.0.1:9";
   process.env[A2A_TWO_INSTANCE_TEST_ENV] = "1000";
-  process.env.EASY_TEST_HARNESS_PROVIDER = "1";
+  process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
 });
 
 afterEach(async () => {

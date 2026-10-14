@@ -5,7 +5,7 @@ import {
   SELF_HOSTED_DEFAULT_COST,
   SELF_HOSTED_DEFAULT_MAX_TOKENS,
 } from "../agents/self-hosted-provider-defaults.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { applyAuthProfileConfig } from "./provider-auth-helpers.js";
@@ -22,7 +22,7 @@ export {
   SELF_HOSTED_DEFAULT_MAX_TOKENS,
 } from "../agents/self-hosted-provider-defaults.js";
 
-export function applyProviderDefaultModel(cfg: EasyConfig, modelRef: string): EasyConfig {
+export function applyProviderDefaultModel(cfg: PlayerOneConfig, modelRef: string): PlayerOneConfig {
   const existingModel = cfg.agents?.defaults?.model;
   const fallbacks =
     existingModel && typeof existingModel === "object" && "fallbacks" in existingModel
@@ -45,7 +45,7 @@ export function applyProviderDefaultModel(cfg: EasyConfig, modelRef: string): Ea
 }
 
 function buildOpenAICompatibleSelfHostedProviderConfig(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   providerId: string;
   baseUrl: string;
   providerApiKey: string;
@@ -54,7 +54,7 @@ function buildOpenAICompatibleSelfHostedProviderConfig(params: {
   reasoning?: boolean;
   contextWindow?: number;
   maxTokens?: number;
-}): { config: EasyConfig; modelId: string; modelRef: string; profileId: string } {
+}): { config: PlayerOneConfig; modelId: string; modelRef: string; profileId: string } {
   const modelRef = `${params.providerId}/${params.modelId}`;
   const profileId = `${params.providerId}:default`;
   return {
@@ -91,7 +91,7 @@ function buildOpenAICompatibleSelfHostedProviderConfig(params: {
 }
 
 type OpenAICompatibleSelfHostedProviderSetupParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: WizardPrompter;
   providerId: string;
   providerLabel: string;
@@ -105,7 +105,7 @@ type OpenAICompatibleSelfHostedProviderSetupParams = {
 };
 
 type OpenAICompatibleSelfHostedProviderPromptResult = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   credential: AuthProfileCredential;
   modelId: string;
   modelRef: string;
@@ -234,7 +234,7 @@ export async function configureOpenAICompatibleSelfHostedProviderNonInteractive(
   reasoning?: boolean;
   contextWindow?: number;
   maxTokens?: number;
-}): Promise<EasyConfig | null> {
+}): Promise<PlayerOneConfig | null> {
   const baseUrl = (normalizeOptionalSecretInput(params.ctx.opts.customBaseUrl) ?? params.defaultBaseUrl).replace(
     /\/+$/,
     "",

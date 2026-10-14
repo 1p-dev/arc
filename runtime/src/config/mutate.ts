@@ -17,7 +17,7 @@
  */
 
 import fs from "node:fs/promises";
-import { resolveEasyConfigPath } from "../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { composeAgentsListFromFiles } from "./agent-files.js";
 import {
@@ -26,7 +26,7 @@ import {
   readConfigFileSnapshotForWrite,
   writeConfigFile,
 } from "./io.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 import {
   type ConfigWriteLease,
   ConfigWriteConflictError,
@@ -79,7 +79,7 @@ export async function acquireConfigLock(
     rejectReady = reject;
   });
   let held!: Promise<void>;
-  held = withConfigWriteLease({ configPath: resolveEasyConfigPath(), timeoutMs, label }, async (lease) => {
+  held = withConfigWriteLease({ configPath: resolvePlayerOneConfigPath(), timeoutMs, label }, async (lease) => {
     let didRelease = false;
     const release = Object.assign(
       async () => {
@@ -116,7 +116,7 @@ export function composeAgentsIntoConfig<T extends Record<string, any> | null>(co
   if (config == null) {
     return config;
   }
-  return composeAgentsListFromFiles(config as EasyConfig) as T;
+  return composeAgentsListFromFiles(config as PlayerOneConfig) as T;
 }
 
 /**
@@ -288,7 +288,7 @@ async function mutateConfigFileOnce<T>(
     let raw: string;
     let missing = false;
     try {
-      raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
+      raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
         throw error;
@@ -375,7 +375,7 @@ async function mutateConfigFileOnce<T>(
 /** The unlocked half of `nothingToWrite`: any failure means "ask under the lock". */
 async function nothingToWriteUnlocked(check: (config: Record<string, any>) => boolean): Promise<boolean> {
   try {
-    const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
+    const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
     return check(composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>)) === true;
   } catch {
     return false;

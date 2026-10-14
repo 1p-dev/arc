@@ -6,7 +6,7 @@
  * this one: the "[reload] config change requires gateway restart" route does
  * not start a new process. `requestGatewayRestart` emits SIGUSR1, the run loop
  * closes the server and calls `params.start()` again in the SAME process, and
- * `startGatewayServer` runs `runEasyBootSequence` on that second pass exactly
+ * `startGatewayServer` runs `runPlayerOneBootSequence` on that second pass exactly
  * as it did on the first. Everything boot starts without a guard is therefore
  * started twice.
  *
@@ -17,7 +17,7 @@
  * lock, the respawn) are stubbed: what is under test is the shape of the
  * route, not their work.
  *
- * `easy-boot.test.ts` pins the other half, that `runEasyBootSequence` is what
+ * `player-one-boot.test.ts` pins the other half, that `runPlayerOneBootSequence` is what
  * starts the monitor and that a second call adds none.
  */
 
@@ -35,7 +35,7 @@ vi.mock("../infra/gateway-lock.js", async (importOriginal) => ({
 vi.mock("../infra/process-respawn.js", () => ({
   // No respawn available: the loop takes the in-process branch, which is the
   // branch this file is about.
-  restartGatewayProcessWithFreshPid: () => ({ mode: "disabled", detail: "EASY_NO_RESPAWN" }),
+  restartGatewayProcessWithFreshPid: () => ({ mode: "disabled", detail: "PLAYER_ONE_NO_RESPAWN" }),
 }));
 vi.mock("../infra/resource-safe-mode.js", () => ({
   writeCleanShutdownSentinelSync: vi.fn(),
@@ -161,7 +161,7 @@ describe("the config-change restart route re-enters the same start (#685)", () =
     const intervals = vi.spyOn(globalThis, "setInterval");
     const close = vi.fn(async () => {});
     const start = vi.fn(async () => {
-      // The one boot step under test, called the way `runEasyBootSequence`
+      // The one boot step under test, called the way `runPlayerOneBootSequence`
       // calls it.
       startEventLoopMonitor(gatewayLog);
       return { close } as never;

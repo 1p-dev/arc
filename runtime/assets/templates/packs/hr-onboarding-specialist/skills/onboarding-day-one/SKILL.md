@@ -2,7 +2,7 @@
 name: onboarding-day-one
 parent: onboarding-core
 description: "Designing the first day and week so the hire ships something real fast — the diagnostic first task, time-to-contribution thresholds, and the remote-isolation traps core doesn't cover."
-metadata: {"easy": {"emoji": "🌅", "always": false}}
+metadata: {"player-one": {"emoji": "🌅", "always": false}}
 disable-model-invocation: true
 ---
 

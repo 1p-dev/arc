@@ -1,4 +1,4 @@
-import type { EasyConfig } from "./config.js";
+import type { PlayerOneConfig } from "./config.js";
 import type { WhatsAppConfig } from "./types.js";
 
 export type MergeSectionOptions<T> = {
@@ -24,10 +24,10 @@ export function mergeConfigSection<T extends Record<string, unknown>>(
 }
 
 export function mergeWhatsAppConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   patch: Partial<WhatsAppConfig>,
   options?: MergeSectionOptions<WhatsAppConfig>,
-): EasyConfig {
+): PlayerOneConfig {
   return {
     ...cfg,
     channels: {

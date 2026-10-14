@@ -1,6 +1,6 @@
-import { wrapFetchWithAbortSignal } from "easy/plugin-sdk/infra-runtime";
-import { danger } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import { wrapFetchWithAbortSignal } from "player-one/plugin-sdk/infra-runtime";
+import { danger } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { ProxyAgent, fetch as undiciFetch } from "undici";
 
 export function resolveDiscordRestFetch(proxyUrl: string | undefined, runtime: RuntimeEnv): typeof fetch {

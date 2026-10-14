@@ -3,14 +3,14 @@ name: config-routing
 description: "The Model Router: which models serve which work, at what effort, and in what fallback order. Covers routing rules, model chains, per-agent, per-surface, per-task and per-chat routes, model roles, capability warnings, the power, cost and speed grades and picking a model by need (cheap, fast), and global and per-model effort defaults. Read before designing or changing a route plan, auditing old model references, choosing between connected providers, or tuning model effort or Fold passthrough."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F500"
 disable-model-invocation: true
 ---
 
 # Model Router -- rules, chains, and roles
 
-Model choice is owned by the Model Router. Its data is NOT in `openclaw.json`:
+Model choice is owned by the Model Router. Its data is NOT in `1p.json`:
 rules, lists, the default chain, per-chat routes, and availability flags are
 rows in the runtime's routing store (`<state>/routing.db`). Changes apply from
 the next message -- no config write, no runtime restart, no crash-loop risk.
@@ -154,8 +154,8 @@ them.
 Fold's indexer/memory calls hit the OpenAI-compatible
 `/v1/chat/completions` endpoint. Their routing context:
 
-- **agent**: use the `x-easy-agent-id` header. The legacy
-  `x-openclaw-agent-id` and `model: "agent:<id>"` forms still work for
+- **agent**: use the `x-player-one-agent-id` header. The legacy
+  `x-player-one-agent-id` and `model: "agent:<id>"` forms still work for
   backward compatibility but should not be used in new integrations. Fold
   targets `passthrough` — keep that agent minimal and tool-less.
 - **surface**: `fold` (from the `X-Fold-Client` header / Fold user-agent);
@@ -170,7 +170,7 @@ Fold's indexer/memory calls hit the OpenAI-compatible
   2026-06-12 incident had Fold's summaries of our own docs setting bogus
   session overrides like `anthropic/switch` before this was disabled).
 - Sessions are throwaway per request unless the caller pins
-  `x-easy-session-key` or sends an OpenAI `user` field.
+  `x-player-one-session-key` or sends an OpenAI `user` field.
 
 ## Model capabilities and the `agentic` flag
 
@@ -554,8 +554,8 @@ non-agentic `warning` the tool returns.
   else flushes. Reading the DB (read-only) for inspection is fine. If the
   routing tool lacks an action you need (e.g. provider order), use the
   Settings UI or tell the operator about the gap.
-- The `easy-dev-fake` provider + `dev-fake-*` agents are an env-gated test
-  fixture: while `EASY_DEV_FAKE_PROVIDER=1` is in the runtime env, a boot
+- The `player-one-dev-fake` provider + `dev-fake-*` agents are an env-gated test
+  fixture: while `PLAYER_ONE_DEV_FAKE_PROVIDER=1` is in the runtime env, a boot
   reconcile re-creates them -- deleting the provider from config will not
   stick. The switch is the env var (operator-owned).
 - Operator chats where a `/model` override is set ignore route primaries (the

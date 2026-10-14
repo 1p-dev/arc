@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiKeyScope } from "../canon/api-key-scopes.js";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 import { createApiKey, listApiKeys, mintApiKeyId, revokeApiKey } from "../gateway/api-keys-store.js";
 import { MCP_BUDGET } from "./budget.js";
@@ -19,7 +19,7 @@ import { MCP_TOOLS } from "./tools/index.js";
 
 /**
  * `/mcp` over real HTTP, driven by the real MCP client where a harness would
- * be (planning/easy-mcp/README.md, "Endpoint" and "Errors"). Only the gateway
+ * be (planning/player-one-mcp/README.md, "Endpoint" and "Errors"). Only the gateway
  * dispatch is doubled: what each RPC answers is its own tests' business, and
  * this file is about who gets in, what they see and what they may call.
  */
@@ -74,15 +74,15 @@ afterAll(async () => {
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "mcp-route-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   resetMcpRateLimitsForTests();
   dispatch.mockReset();
   handler = mcpHttpHandler;
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -127,7 +127,7 @@ describe("who gets in", () => {
     });
     const model = createApiKey({ name: "model key" });
     const contactless = harnessKey(["mcp.read"], "edited by hand");
-    getEasyDb().prepare("UPDATE api_keys SET contact_id = NULL WHERE id = ?").run(contactless.record.id);
+    getPlayerOneDb().prepare("UPDATE api_keys SET contact_id = NULL WHERE id = ?").run(contactless.record.id);
     await new Promise((resolve) => setTimeout(resolve, 60));
 
     const answers = [];
@@ -158,11 +158,11 @@ describe("who gets in", () => {
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
   });
 
-  it("lets a harness key in, meters it, and tells the harness what Easy is", async () => {
+  it("lets a harness key in, meters it, and tells the harness what Player One is", async () => {
     const { record, token } = harnessKey(["mcp.read"]);
     const client = await connect(token);
     expect(client.getInstructions()).toBe(mcpServerInstructions(readHarnessSkill().version));
-    expect(client.getInstructions()).toContain(`The Easy skill is at version ${readHarnessSkill().version}.`);
+    expect(client.getInstructions()).toContain(`The Player One skill is at version ${readHarnessSkill().version}.`);
     await client.close();
     const metered = listApiKeys().find((key) => key.id === record.id);
     expect(metered?.useCount).toBeGreaterThan(0);
@@ -196,14 +196,14 @@ describe("what a key sees and may call", () => {
     const { record, token } = harnessKey(["mcp.read"]);
     dispatch.mockImplementation(async (method) =>
       method === "agents.list"
-        ? { defaultId: "main", agents: [{ id: "main", name: "Easy" }] }
+        ? { defaultId: "main", agents: [{ id: "main", name: "Player One" }] }
         : { profiles: [{ agentId: "main", role: "Chief of staff" }] },
     );
     const client = await connect(token);
     const result = await client.callTool({ name: "agents_list", arguments: {} });
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toEqual({
-      agents: [{ id: "main", name: "Easy", role: "Chief of staff", default: true }],
+      agents: [{ id: "main", name: "Player One", role: "Chief of staff", default: true }],
     });
     await client.close();
 
@@ -345,13 +345,13 @@ describe("the origin a harness reached", () => {
   it("comes from the Host header, plain HTTP for a private or loopback host and HTTPS for a name", () => {
     expect(mcpRequestOrigin(request({ host: "127.0.0.1:18789" }), [])).toBe("http://127.0.0.1:18789");
     expect(mcpRequestOrigin(request({ host: "192.168.1.20:18789" }), [])).toBe("http://192.168.1.20:18789");
-    expect(mcpRequestOrigin(request({ host: "easy.example.test" }), [])).toBe("https://easy.example.test");
+    expect(mcpRequestOrigin(request({ host: "player-one.example.test" }), [])).toBe("https://player-one.example.test");
     expect(mcpRequestOrigin(request({ host: "localhost:5173" }, "127.0.0.1", true), [])).toBe("https://localhost:5173");
   });
 
   it("believes forwarded headers only from a trusted proxy", () => {
-    const forwarded = { host: "10.0.0.7:18789", "x-forwarded-host": "easy.example.test", "x-forwarded-proto": "https" };
-    expect(mcpRequestOrigin(request(forwarded, "10.0.0.2"), ["10.0.0.0/24"])).toBe("https://easy.example.test");
+    const forwarded = { host: "10.0.0.7:18789", "x-forwarded-host": "player-one.example.test", "x-forwarded-proto": "https" };
+    expect(mcpRequestOrigin(request(forwarded, "10.0.0.2"), ["10.0.0.0/24"])).toBe("https://player-one.example.test");
     expect(mcpRequestOrigin(request(forwarded, "198.51.100.4"), ["10.0.0.0/24"])).toBe("http://10.0.0.7:18789");
     expect(mcpRequestOrigin(request(forwarded, "10.0.0.2"), [])).toBe("http://10.0.0.7:18789");
   });

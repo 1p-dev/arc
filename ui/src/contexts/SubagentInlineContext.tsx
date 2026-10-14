@@ -7,7 +7,7 @@ interface SubagentInlineState {
   toggle: () => void;
 }
 
-const STORAGE_KEY = "openclaw.ui.subagent-inline";
+const STORAGE_KEY = "player-one.ui.subagent-inline";
 
 const SubagentInlineContext = createContext<SubagentInlineState>({
   showInline: false,

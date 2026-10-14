@@ -6,7 +6,7 @@ import net from "node:net";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { generateNoVncPassword, NOVNC_PASSWORD_ENV_KEY } from "../agents/sandbox/novnc-auth.js";
-import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
+import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../canon/env-names.js";
 import { loadConfig } from "../config/config.js";
 import { createManagedTempDirSync } from "../infra/managed-temp.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -18,9 +18,9 @@ import { resolveBrowserExecutableForPlatform } from "./chrome.executables.js";
 import {
   getChromeWebSocketUrl,
   isChromeReachable,
-  launchEasyChrome,
-  resolveEasyUserDataDir,
-  stopEasyChrome,
+  launchPlayerOneChrome,
+  resolvePlayerOneUserDataDir,
+  stopPlayerOneChrome,
 } from "./chrome.js";
 import { purgeStaleChromiumProcessSingleton } from "./chrome.process-singleton.js";
 import { browserNavigate } from "./client-actions-core.js";
@@ -53,10 +53,10 @@ const LOGIN_PATH_PREFIX = "/v1/browser-login";
 const DEFAULT_LOGIN_TTL_MS = 30 * 60_000;
 const LOGIN_SCREEN_WIDTH = 1440;
 const LOGIN_SCREEN_HEIGHT = 900;
-const DOCKER_BROWSER_RUNTIME_DIR = "/opt/easy-browser-runtime";
+const DOCKER_BROWSER_RUNTIME_DIR = "/opt/player-one-browser-runtime";
 const DOCKER_BROWSER_USER_DATA_DIR = "/home/sandbox/.chrome";
 const DOCKER_BROWSER_CLOSE_TIMEOUT_MS = 5_000;
-const BROWSER_DOWNLOADS_DIRECTORY = "Easy Downloads";
+const BROWSER_DOWNLOADS_DIRECTORY = "Player One Downloads";
 const VISUAL_BROWSER_NO_STARTUP_WINDOW_ARG = "--no-startup-window";
 const VISUAL_BROWSER_LEGACY_KEEP_ALIVE_ARG = "--keep-alive-for-test";
 const RESERVED_DISPLAY_NUMBERS = new Set<number>();
@@ -284,11 +284,11 @@ function serveBrowserLoginDownload(
 
 function resolvePublicLoginUrl(path: string): string {
   const candidates = [
-    process.env.EASY_PUBLIC_URL,
-    process.env.EASY_GATEWAY_PUBLIC_URL,
-    readEasyEnv(process.env, EASY_GATEWAY_LISTEN_URL_ENV),
+    process.env.PLAYER_ONE_PUBLIC_URL,
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL,
+    readPlayerOneEnv(process.env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV),
     // Last, and a different fact: the former sidecar's INTERNAL URL.
-    process.env.EASY_GATEWAY_URL,
+    process.env.PLAYER_ONE_GATEWAY_URL,
   ];
   for (const candidate of candidates) {
     const raw = candidate?.trim();
@@ -385,7 +385,7 @@ function resolveManagedProfile(profileName: string): {
     throw new Error(`browser profile "${profileName}" was not found`);
   }
   if (profile.driver !== "openclaw" || !profile.cdpIsLoopback) {
-    throw new Error("human login requires a local Easy-managed browser profile");
+    throw new Error("human login requires a local Player One-managed browser profile");
   }
   return { resolved, profile };
 }
@@ -1261,7 +1261,7 @@ function reserveDisplayNumber(): number {
 }
 
 async function writeTigerVncPasswordFile(password: string, outputPath: string): Promise<void> {
-  const executable = process.env.EASY_VNCPASSWD_PATH?.trim() || "vncpasswd";
+  const executable = process.env.PLAYER_ONE_VNCPASSWD_PATH?.trim() || "vncpasswd";
   const child = spawn(executable, ["-f"], { stdio: ["pipe", "pipe", "pipe"] });
   const stdout: Buffer[] = [];
   let stderr = "";
@@ -1284,7 +1284,7 @@ async function writeTigerVncPasswordFile(password: string, outputPath: string): 
 async function waitForXDisplay(display: string, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const ready = await runCommand(process.env.EASY_XSET_PATH?.trim() || "xset", ["-display", display, "q"], 500).then(
+    const ready = await runCommand(process.env.PLAYER_ONE_XSET_PATH?.trim() || "xset", ["-display", display, "q"], 500).then(
       () => true,
       () => false,
     );
@@ -1308,7 +1308,7 @@ async function waitForXDisplay(display: string, timeoutMs = 10_000): Promise<voi
 async function waitForWindowManager(display: string, timeoutMs = 5_000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const info = await runCommand(process.env.EASY_WMCTRL_PATH?.trim() || "wmctrl", ["-m"], 2_000, {
+    const info = await runCommand(process.env.PLAYER_ONE_WMCTRL_PATH?.trim() || "wmctrl", ["-m"], 2_000, {
       DISPLAY: display,
     }).catch(() => "");
     if (/^Name:/m.test(info)) {
@@ -1344,7 +1344,7 @@ async function startTigerVnc(): Promise<{
   let child: ChildProcess | null = null;
   try {
     await writeTigerVncPasswordFile(password, passwordFile);
-    child = spawnService(process.env.EASY_XTIGERVNC_PATH?.trim() || "Xtigervnc", [
+    child = spawnService(process.env.PLAYER_ONE_XTIGERVNC_PATH?.trim() || "Xtigervnc", [
       display,
       "-geometry",
       `${LOGIN_SCREEN_WIDTH}x${LOGIN_SCREEN_HEIGHT}`,
@@ -1424,7 +1424,7 @@ function prepareVisualBrowserDownloadPreferences(userDataDir: string, downloadPa
 
   const temporaryPath = path.join(
     defaultProfileDir,
-    `.Preferences.easy-download-${process.pid}-${randomBytes(4).toString("hex")}.tmp`,
+    `.Preferences.player-one-download-${process.pid}-${randomBytes(4).toString("hex")}.tmp`,
   );
   try {
     fs.writeFileSync(temporaryPath, `${JSON.stringify(preferences)}\n`, {
@@ -1450,12 +1450,12 @@ async function startLocalBrowserLoginBackend(params: {
   profile: ResolvedBrowserProfile;
   startUrl?: string;
 }): Promise<BrowserLoginBackend> {
-  const userDataDir = resolveEasyUserDataDir(params.profile.name, params.profile.userDataDir);
+  const userDataDir = resolvePlayerOneUserDataDir(params.profile.name, params.profile.userDataDir);
   const downloads = createVisualBrowserDownloadDirectory(userDataDir);
   prepareVisualBrowserDownloadPreferences(userDataDir, downloads.hostPath);
   const tigerVnc = await startTigerVnc();
   const openboxConfigDir = createManagedTempDirSync("browser-login-openbox");
-  let chrome: Awaited<ReturnType<typeof launchEasyChrome>> | null = null;
+  let chrome: Awaited<ReturnType<typeof launchPlayerOneChrome>> | null = null;
   let openbox: ChildProcess | null = null;
   let websockify: ChildProcess | null = null;
   try {
@@ -1464,14 +1464,14 @@ async function startLocalBrowserLoginBackend(params: {
     // CDP and openbox is the only thing that sees them (#672).
     const openboxConfigPath = writeVisualBrowserOpenboxConfig(openboxConfigDir);
     openbox = spawnService(
-      process.env.EASY_OPENBOX_PATH?.trim() || "openbox",
+      process.env.PLAYER_ONE_OPENBOX_PATH?.trim() || "openbox",
       visualBrowserOpenboxArgs(openboxConfigPath),
       { env: { DISPLAY: tigerVnc.display } },
     );
     if (!(await waitForWindowManager(tigerVnc.display))) {
       log.warn(`openbox did not claim display ${tigerVnc.display}; visual browser windows may not open maximised`);
     }
-    chrome = await launchEasyChrome(
+    chrome = await launchPlayerOneChrome(
       {
         ...params.resolved,
         headless: false,
@@ -1483,8 +1483,8 @@ async function startLocalBrowserLoginBackend(params: {
       },
     );
     const noVncPort = await allocateLoopbackPort();
-    websockify = spawnService(process.env.EASY_WEBSOCKIFY_PATH?.trim() || "websockify", [
-      `--web=${process.env.EASY_NOVNC_WEB_ROOT?.trim() || "/usr/share/novnc"}`,
+    websockify = spawnService(process.env.PLAYER_ONE_WEBSOCKIFY_PATH?.trim() || "websockify", [
+      `--web=${process.env.PLAYER_ONE_NOVNC_WEB_ROOT?.trim() || "/usr/share/novnc"}`,
       `127.0.0.1:${noVncPort}`,
       `127.0.0.1:${tigerVnc.vncPort}`,
     ]);
@@ -1501,7 +1501,7 @@ async function startLocalBrowserLoginBackend(params: {
       stop: async () => {
         stopChild(websockify);
         if (chrome) {
-          await stopEasyChrome(chrome);
+          await stopPlayerOneChrome(chrome);
         }
         stopChild(openbox);
         stopChild(tigerVnc.child);
@@ -1513,7 +1513,7 @@ async function startLocalBrowserLoginBackend(params: {
   } catch (error) {
     stopChild(websockify);
     if (chrome) {
-      await stopEasyChrome(chrome).catch(() => stopChild(chrome?.proc));
+      await stopPlayerOneChrome(chrome).catch(() => stopChild(chrome?.proc));
     }
     stopChild(openbox);
     stopChild(tigerVnc.child);
@@ -1636,7 +1636,7 @@ async function configureDockerBrowserDownloadFallback(
     "fi",
     'ln -s "$target" "$fallback"',
   ].join("\n");
-  await run(docker, ["exec", containerId, "sh", "-c", script, "easy-download-fallback", containerDownloadDir], 10_000);
+  await run(docker, ["exec", containerId, "sh", "-c", script, "player-one-download-fallback", containerDownloadDir], 10_000);
 }
 
 async function requestVisualBrowserCloseByCdp(params: {
@@ -1721,25 +1721,25 @@ function buildDockerBrowserLoginArgs(params: {
     "--label",
     params.profileLabel,
     "-e",
-    "EASY_BROWSER_HEADLESS=0",
+    "PLAYER_ONE_BROWSER_HEADLESS=0",
     "-e",
-    "EASY_BROWSER_ENABLE_NOVNC=1",
+    "PLAYER_ONE_BROWSER_ENABLE_NOVNC=1",
     "-e",
-    "EASY_BROWSER_NO_SANDBOX=1",
+    "PLAYER_ONE_BROWSER_NO_SANDBOX=1",
     "-e",
-    "EASY_BROWSER_HOME=/home/sandbox",
+    "PLAYER_ONE_BROWSER_HOME=/home/sandbox",
     "-e",
-    "EASY_BROWSER_CDP_PORT=9222",
+    "PLAYER_ONE_BROWSER_CDP_PORT=9222",
     "-e",
-    `EASY_BROWSER_EXECUTABLE_PATH=${params.runtime.containerExecutablePath}`,
+    `PLAYER_ONE_BROWSER_EXECUTABLE_PATH=${params.runtime.containerExecutablePath}`,
     "-e",
     `${NOVNC_PASSWORD_ENV_KEY}=${params.noVncPassword}`,
     "-e",
-    `EASY_BROWSER_START_URL=${params.startUrl || "about:blank"}`,
+    `PLAYER_ONE_BROWSER_START_URL=${params.startUrl || "about:blank"}`,
     "-e",
-    `EASY_BROWSER_SCREEN_WIDTH=${LOGIN_SCREEN_WIDTH}`,
+    `PLAYER_ONE_BROWSER_SCREEN_WIDTH=${LOGIN_SCREEN_WIDTH}`,
     "-e",
-    `EASY_BROWSER_SCREEN_HEIGHT=${LOGIN_SCREEN_HEIGHT}`,
+    `PLAYER_ONE_BROWSER_SCREEN_HEIGHT=${LOGIN_SCREEN_HEIGHT}`,
     "-p",
     "127.0.0.1::6080",
     "-p",
@@ -1758,8 +1758,8 @@ async function startDockerBrowserLoginBackend(params: {
   startUrl?: string;
   image: string;
 }): Promise<BrowserLoginBackend> {
-  const docker = process.env.EASY_BROWSER_LOGIN_DOCKER_PATH?.trim() || "docker";
-  const userDataDir = resolveEasyUserDataDir(params.profile.name, params.profile.userDataDir);
+  const docker = process.env.PLAYER_ONE_BROWSER_LOGIN_DOCKER_PATH?.trim() || "docker";
+  const userDataDir = resolvePlayerOneUserDataDir(params.profile.name, params.profile.userDataDir);
   fs.mkdirSync(userDataDir, { recursive: true });
   const downloadDirectoryName = randomBytes(8).toString("hex");
   const downloadDir = path.join(userDataDir, BROWSER_DOWNLOADS_DIRECTORY, downloadDirectoryName);
@@ -1768,7 +1768,7 @@ async function startDockerBrowserLoginBackend(params: {
     BROWSER_DOWNLOADS_DIRECTORY,
     downloadDirectoryName,
   );
-  const profileLabel = `easy.browser-login.profile=${params.profile.name}`;
+  const profileLabel = `player-one.browser-login.profile=${params.profile.name}`;
   const orphanedContainers = await runCommand(docker, ["ps", "-aq", "--filter", `label=${profileLabel}`]).catch(
     () => "",
   );
@@ -1777,7 +1777,7 @@ async function startDockerBrowserLoginBackend(params: {
   }
   purgeStaleChromiumProcessSingleton(userDataDir);
   prepareVisualBrowserDownloadPreferences(userDataDir, containerDownloadDir);
-  const containerName = `easy-browser-login-${randomBytes(8).toString("hex")}`;
+  const containerName = `player-one-browser-login-${randomBytes(8).toString("hex")}`;
   const noVncPassword = generateNoVncPassword(); // secret-scan-ok -- generated for this handoff only
   const runtime = resolveDockerBrowserRuntime(params.resolved);
   const args = buildDockerBrowserLoginArgs({
@@ -1840,7 +1840,7 @@ async function startBrowserLoginBackend(params: {
   profile: ResolvedBrowserProfile;
   startUrl?: string;
 }): Promise<BrowserLoginBackend> {
-  const dockerImage = process.env.EASY_BROWSER_LOGIN_DOCKER_IMAGE?.trim();
+  const dockerImage = process.env.PLAYER_ONE_BROWSER_LOGIN_DOCKER_IMAGE?.trim();
   if (dockerImage) {
     return await startDockerBrowserLoginBackend({
       resolved: params.resolved,

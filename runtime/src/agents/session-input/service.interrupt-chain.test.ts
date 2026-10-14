@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { migrateEasyDb } from "../../easy-db/schema.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { enqueueCommandInLane, getQueueSize } from "../../process/command-queue.js";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";
@@ -94,7 +94,7 @@ type Harness = ReturnType<typeof createHarness>;
 function createHarness(options: { prepareMs?: number } = {}) {
   const prepareMs = options.prepareMs ?? 0;
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   const store = createSessionInputQueueStore(db);
   /** Visible batches in the order they reached pi's steering queue. */
   const pushed: string[] = [];

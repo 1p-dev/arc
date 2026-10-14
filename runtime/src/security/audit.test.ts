@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { saveExecApprovals } from "../infra/exec-approvals.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { collectInstalledSkillsCodeSafetyFindings, collectPluginsCodeSafetyFindings } from "./audit-extra.js";
@@ -28,11 +28,11 @@ const execDockerRawUnavailable: NonNullable<SecurityAuditOptions["execDockerRawF
 function stubChannelPlugin(params: {
   id: "discord" | "slack" | "synology-chat" | "telegram" | "zalouser";
   label: string;
-  resolveAccount: (cfg: EasyConfig, accountId: string | null | undefined) => unknown;
-  inspectAccount?: (cfg: EasyConfig, accountId: string | null | undefined) => unknown;
-  listAccountIds?: (cfg: EasyConfig) => string[];
-  isConfigured?: (account: unknown, cfg: EasyConfig) => boolean;
-  isEnabled?: (account: unknown, cfg: EasyConfig) => boolean;
+  resolveAccount: (cfg: PlayerOneConfig, accountId: string | null | undefined) => unknown;
+  inspectAccount?: (cfg: PlayerOneConfig, accountId: string | null | undefined) => unknown;
+  listAccountIds?: (cfg: PlayerOneConfig) => string[];
+  isConfigured?: (account: unknown, cfg: PlayerOneConfig) => boolean;
+  isEnabled?: (account: unknown, cfg: PlayerOneConfig) => boolean;
 }): ChannelPlugin {
   return {
     id: params.id,
@@ -184,7 +184,7 @@ function successfulProbeResult(url: string) {
 }
 
 async function audit(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   extra?: Omit<SecurityAuditOptions, "config"> & { preserveExecApprovals?: boolean },
 ): Promise<SecurityAuditReport> {
   if (!extra?.preserveExecApprovals) {
@@ -215,7 +215,7 @@ async function expectSeverityByExposureCases(params: {
   checkId: string;
   cases: Array<{
     name: string;
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     expectedSeverity: "warn" | "critical";
   }>;
 }) {
@@ -227,7 +227,7 @@ async function expectSeverityByExposureCases(params: {
   );
 }
 
-async function runChannelSecurityAudit(cfg: EasyConfig, plugins: ChannelPlugin[]): Promise<SecurityAuditReport> {
+async function runChannelSecurityAudit(cfg: PlayerOneConfig, plugins: ChannelPlugin[]): Promise<SecurityAuditReport> {
   return runSecurityAudit({
     config: cfg,
     includeFilesystem: false,
@@ -236,13 +236,13 @@ async function runChannelSecurityAudit(cfg: EasyConfig, plugins: ChannelPlugin[]
   });
 }
 
-async function runInstallMetadataAudit(cfg: EasyConfig, stateDir: string): Promise<SecurityAuditReport> {
+async function runInstallMetadataAudit(cfg: PlayerOneConfig, stateDir: string): Promise<SecurityAuditReport> {
   return runSecurityAudit({
     config: cfg,
     includeFilesystem: true,
     includeChannelSecurity: false,
     stateDir,
-    configPath: path.join(stateDir, "openclaw.json"),
+    configPath: path.join(stateDir, "1p.json"),
     execDockerRawFn: execDockerRawUnavailable,
   });
 }
@@ -256,7 +256,7 @@ describe("security audit", () => {
   let sharedCodeSafetyWorkspaceDir = "";
   let sharedExtensionsStateDir = "";
   let sharedInstallMetadataStateDir = "";
-  let previousEasyHome: string | undefined;
+  let previousPlayerOneHome: string | undefined;
 
   const makeTmpDir = async (label: string) => {
     const dir = path.join(fixtureRoot, `case-${caseId++}-${label}`);
@@ -268,7 +268,7 @@ describe("security audit", () => {
     const tmp = await makeTmpDir(label);
     const stateDir = path.join(tmp, "state");
     await fs.mkdir(stateDir, { recursive: true, mode: 0o700 });
-    const configPath = path.join(stateDir, "openclaw.json");
+    const configPath = path.join(stateDir, "1p.json");
     await fs.writeFile(configPath, "{}\n", "utf-8");
     if (!isWindows) {
       await fs.chmod(configPath, 0o600);
@@ -280,16 +280,16 @@ describe("security audit", () => {
     const credentialsDir = path.join(sharedChannelSecurityStateDir, "credentials");
     await fs.rm(credentialsDir, { recursive: true, force: true }).catch(() => undefined);
     await fs.mkdir(credentialsDir, { recursive: true, mode: 0o700 });
-    await withEnvAsync({ EASY_STATE_DIR: sharedChannelSecurityStateDir }, () => fn(sharedChannelSecurityStateDir));
+    await withEnvAsync({ PLAYER_ONE_STATE_DIR: sharedChannelSecurityStateDir }, () => fn(sharedChannelSecurityStateDir));
   };
 
-  const runSharedExtensionsAudit = async (config: EasyConfig) => {
+  const runSharedExtensionsAudit = async (config: PlayerOneConfig) => {
     return runSecurityAudit({
       config,
       includeFilesystem: true,
       includeChannelSecurity: false,
       stateDir: sharedExtensionsStateDir,
-      configPath: path.join(sharedExtensionsStateDir, "openclaw.json"),
+      configPath: path.join(sharedExtensionsStateDir, "1p.json"),
       execDockerRawFn: execDockerRawUnavailable,
     });
   };
@@ -335,10 +335,10 @@ description: test skill
   };
 
   beforeAll(async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-security-audit-"));
-    previousEasyHome = process.env.EASY_HOME;
-    process.env.EASY_HOME = path.join(fixtureRoot, "home");
-    await fs.mkdir(process.env.EASY_HOME, { recursive: true, mode: 0o700 });
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-security-audit-"));
+    previousPlayerOneHome = process.env.PLAYER_ONE_HOME;
+    process.env.PLAYER_ONE_HOME = path.join(fixtureRoot, "home");
+    await fs.mkdir(process.env.PLAYER_ONE_HOME, { recursive: true, mode: 0o700 });
     channelSecurityRoot = path.join(fixtureRoot, "channel-security");
     await fs.mkdir(channelSecurityRoot, { recursive: true, mode: 0o700 });
     sharedChannelSecurityStateDir = path.join(channelSecurityRoot, "state-shared");
@@ -359,10 +359,10 @@ description: test skill
   });
 
   afterAll(async () => {
-    if (previousEasyHome === undefined) {
-      delete process.env.EASY_HOME;
+    if (previousPlayerOneHome === undefined) {
+      delete process.env.PLAYER_ONE_HOME;
     } else {
-      process.env.EASY_HOME = previousEasyHome;
+      process.env.PLAYER_ONE_HOME = previousPlayerOneHome;
     }
     if (!fixtureRoot) {
       return;
@@ -371,7 +371,7 @@ description: test skill
   });
 
   it("includes an attack surface summary (info)", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: { whatsapp: { groupPolicy: "open" }, telegram: { groupPolicy: "allowlist" } },
       tools: { elevated: { enabled: true, allowFrom: { whatsapp: ["+1"] } } },
       hooks: { enabled: true },
@@ -394,8 +394,8 @@ description: test skill
         run: async () =>
           withEnvAsync(
             {
-              EASY_GATEWAY_TOKEN: undefined,
-              EASY_GATEWAY_PASSWORD: undefined,
+              PLAYER_ONE_GATEWAY_TOKEN: undefined,
+              PLAYER_ONE_GATEWAY_PASSWORD: undefined,
             },
             async () =>
               audit({
@@ -420,7 +420,7 @@ description: test skill
                   password: {
                     source: "env",
                     provider: "default",
-                    id: "EASY_GATEWAY_PASSWORD",
+                    id: "PLAYER_ONE_GATEWAY_PASSWORD",
                   },
                 },
               },
@@ -434,14 +434,14 @@ description: test skill
       {
         name: "does not flag missing gateway auth when read-only scrubbed config omits unavailable auth SecretRefs",
         run: async () => {
-          const sourceConfig: EasyConfig = {
+          const sourceConfig: PlayerOneConfig = {
             gateway: {
               bind: "lan",
               auth: {
                 token: {
                   source: "env",
                   provider: "default",
-                  id: "EASY_GATEWAY_TOKEN",
+                  id: "PLAYER_ONE_GATEWAY_TOKEN",
                 },
               },
             },
@@ -451,7 +451,7 @@ description: test skill
               },
             },
           };
-          const resolvedConfig: EasyConfig = {
+          const resolvedConfig: PlayerOneConfig = {
             gateway: {
               bind: "lan",
               auth: {},
@@ -517,7 +517,7 @@ description: test skill
   it("scores dangerous gateway.tools.allow over HTTP by exposure", async () => {
     const cases: Array<{
       name: string;
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       expectedSeverity: "warn" | "critical";
     }> = [
       {
@@ -557,7 +557,7 @@ description: test skill
   it("warns when sandbox exec host is selected while sandbox mode is off", async () => {
     const cases: Array<{
       name: string;
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       checkId: "tools.exec.host_sandbox_no_sandbox_defaults" | "tools.exec.host_sandbox_no_sandbox_agents";
     }> = [
       {
@@ -618,7 +618,7 @@ description: test skill
   it("warns for interpreter safeBins only when explicit profiles are missing", async () => {
     const cases: Array<{
       name: string;
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       expected: boolean;
     }> = [
       {
@@ -691,7 +691,7 @@ description: test skill
   it("warns when risky broad-behavior bins are explicitly added to safeBins", async () => {
     const cases: Array<{
       name: string;
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       expected: boolean;
     }> = [
       {
@@ -729,7 +729,7 @@ description: test skill
     const riskyGlobalTrustedDirs =
       process.platform === "win32"
         ? [String.raw`C:\Users\ci-user\bin`, String.raw`C:\Users\ci-user\.local\bin`]
-        : ["/usr/local/bin", "/tmp/openclaw-safe-bins"];
+        : ["/usr/local/bin", "/tmp/player-one-safe-bins"];
     const cases = [
       {
         name: "warns for risky global and relative trusted dirs",
@@ -751,7 +751,7 @@ description: test skill
               },
             ],
           },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           const finding = res.findings.find((f) => f.checkId === "tools.exec.safe_bin_trusted_dirs_risky");
           expect(finding?.severity).toBe("warn");
@@ -768,7 +768,7 @@ description: test skill
               safeBinTrustedDirs: ["/usr/libexec"],
             },
           },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           expectNoFinding(res, "tools.exec.safe_bin_trusted_dirs_risky");
         },
@@ -885,7 +885,7 @@ description: test skill
   it("evaluates loopback control UI and logging exposure findings", async () => {
     const cases: Array<{
       name: string;
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       checkId: "gateway.trusted_proxies_missing" | "gateway.loopback_no_auth" | "logging.redact_off";
       severity: "warn" | "critical";
       opts?: Omit<SecurityAuditOptions, "config">;
@@ -986,7 +986,7 @@ description: test skill
         const tmp = await makeTmpDir(testCase.label);
         const stateDir = path.join(tmp, "state");
         await fs.mkdir(stateDir, { recursive: true });
-        const configPath = path.join(stateDir, "openclaw.json");
+        const configPath = path.join(stateDir, "1p.json");
         await fs.writeFile(configPath, "{}\n", "utf-8");
 
         const res = await runSecurityAudit({
@@ -1021,19 +1021,19 @@ description: test skill
             execDockerRawFn: (async (args: string[]) => {
               if (args[0] === "ps") {
                 return {
-                  stdout: Buffer.from("openclaw-sbx-browser-old\nopenclaw-sbx-browser-missing-hash\n"),
+                  stdout: Buffer.from("player-one-sbx-browser-old\nplayer-one-sbx-browser-missing-hash\n"),
                   stderr: Buffer.alloc(0),
                   code: 0,
                 };
               }
-              if (args[0] === "inspect" && args.at(-1) === "openclaw-sbx-browser-old") {
+              if (args[0] === "inspect" && args.at(-1) === "player-one-sbx-browser-old") {
                 return {
                   stdout: Buffer.from("abc123\tepoch-v0\n"),
                   stderr: Buffer.alloc(0),
                   code: 0,
                 };
               }
-              if (args[0] === "inspect" && args.at(-1) === "openclaw-sbx-browser-missing-hash") {
+              if (args[0] === "inspect" && args.at(-1) === "player-one-sbx-browser-missing-hash") {
                 return {
                   stdout: Buffer.from("<no value>\t<no value>\n"),
                   stderr: Buffer.alloc(0),
@@ -1052,7 +1052,7 @@ description: test skill
           expect(hasFinding(res, "sandbox.browser_container.hash_label_missing", "warn")).toBe(true);
           expect(hasFinding(res, "sandbox.browser_container.hash_epoch_stale", "warn")).toBe(true);
           const staleEpoch = res.findings.find((f) => f.checkId === "sandbox.browser_container.hash_epoch_stale");
-          expect(staleEpoch?.detail).toContain("openclaw-sbx-browser-old");
+          expect(staleEpoch?.detail).toContain("player-one-sbx-browser-old");
         },
       },
       {
@@ -1088,19 +1088,19 @@ description: test skill
             execDockerRawFn: (async (args: string[]) => {
               if (args[0] === "ps") {
                 return {
-                  stdout: Buffer.from("openclaw-sbx-browser-exposed\n"),
+                  stdout: Buffer.from("player-one-sbx-browser-exposed\n"),
                   stderr: Buffer.alloc(0),
                   code: 0,
                 };
               }
-              if (args[0] === "inspect" && args.at(-1) === "openclaw-sbx-browser-exposed") {
+              if (args[0] === "inspect" && args.at(-1) === "player-one-sbx-browser-exposed") {
                 return {
                   stdout: Buffer.from("hash123\t2026-02-21-novnc-auth-default\n"),
                   stderr: Buffer.alloc(0),
                   code: 0,
                 };
               }
-              if (args[0] === "port" && args.at(-1) === "openclaw-sbx-browser-exposed") {
+              if (args[0] === "port" && args.at(-1) === "player-one-sbx-browser-exposed") {
                 return {
                   stdout: Buffer.from("6080/tcp -> 0.0.0.0:49101\n9222/tcp -> 127.0.0.1:49100\n"),
                   stderr: Buffer.alloc(0),
@@ -1174,11 +1174,11 @@ description: test skill
     const stateDir = path.join(tmp, "state");
     await fs.mkdir(stateDir, { recursive: true, mode: 0o700 });
 
-    const targetConfigPath = path.join(tmp, "managed-openclaw.json");
+    const targetConfigPath = path.join(tmp, "managed-1p.json");
     await fs.writeFile(targetConfigPath, "{}\n", "utf-8");
     await fs.chmod(targetConfigPath, 0o444);
 
-    const configPath = path.join(stateDir, "openclaw.json");
+    const configPath = path.join(stateDir, "1p.json");
     await fs.symlink(targetConfigPath, configPath);
 
     const res = await runSecurityAudit({
@@ -1249,7 +1249,7 @@ description: test skill
         .filter((testCase) => testCase.supported)
         .map(async (testCase) => {
           const fixture = await testCase.setup();
-          const configPath = path.join(fixture.stateDir, "openclaw.json");
+          const configPath = path.join(fixture.stateDir, "1p.json");
           await fs.writeFile(configPath, "{}\n", "utf-8");
           if (!isWindows) {
             await fs.chmod(configPath, 0o600);
@@ -1272,7 +1272,7 @@ description: test skill
   it("scores small-model risk by tool/sandbox exposure", async () => {
     const cases: Array<{
       name: string;
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       expectedSeverity: "info" | "critical";
       detailIncludes: string[];
     }> = [
@@ -1324,7 +1324,7 @@ description: test skill
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedFindings: [{ checkId: "sandbox.docker_config_mode_off" }],
       },
       {
@@ -1339,7 +1339,7 @@ description: test skill
             },
             list: [{ id: "ops", sandbox: { mode: "all" } }],
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedFindings: [],
         expectedAbsent: ["sandbox.docker_config_mode_off"],
       },
@@ -1359,7 +1359,7 @@ description: test skill
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedFindings: [
           { checkId: "sandbox.dangerous_bind_mount", severity: "critical" },
           { checkId: "sandbox.dangerous_network_mode", severity: "critical" },
@@ -1380,7 +1380,7 @@ description: test skill
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedFindings: [
           {
             checkId: "sandbox.dangerous_network_mode",
@@ -1417,7 +1417,7 @@ description: test skill
               denyCommands: ["system.*", "system.runx"],
             },
           },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         detailIncludes: ["system.*", "system.runx", "did you mean", "system.run"],
       },
       {
@@ -1428,7 +1428,7 @@ description: test skill
               denyCommands: ["system.run.prep"],
             },
           },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         detailIncludes: ["system.run.prep", "did you mean", "system.run.prepare"],
       },
       {
@@ -1439,7 +1439,7 @@ description: test skill
               denyCommands: ["zzzzzzzzzzzzzz"],
             },
           },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         detailIncludes: ["zzzzzzzzzzzzzz"],
         detailExcludes: ["did you mean"],
       },
@@ -1470,7 +1470,7 @@ description: test skill
             bind: "loopback",
             nodes: { allowCommands: ["camera.snap", "screen.record"] },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedSeverity: "warn" as const,
       },
       {
@@ -1480,7 +1480,7 @@ description: test skill
             bind: "lan",
             nodes: { allowCommands: ["camera.snap", "screen.record"] },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedSeverity: "critical" as const,
       },
       {
@@ -1492,7 +1492,7 @@ description: test skill
               denyCommands: ["camera.snap", "screen.record"],
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedAbsent: true,
       },
     ] as const;
@@ -1518,7 +1518,7 @@ description: test skill
   });
 
   it("flags agent profile overrides when global tools.profile is minimal", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         profile: "minimal",
       },
@@ -1538,7 +1538,7 @@ description: test skill
   });
 
   it("flags tools.elevated allowFrom wildcard as critical", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: {
         elevated: {
           allowFrom: { whatsapp: ["*"] },
@@ -1562,7 +1562,7 @@ description: test skill
         browser: {
           enabled: true,
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedFinding: { checkId: "browser.control_no_auth", severity: "critical" },
     },
     {
@@ -1575,7 +1575,7 @@ description: test skill
         browser: {
           enabled: true,
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedNoFinding: "browser.control_no_auth",
     },
     {
@@ -1587,14 +1587,14 @@ description: test skill
             password: {
               source: "env",
               provider: "default",
-              id: "EASY_GATEWAY_PASSWORD",
+              id: "PLAYER_ONE_GATEWAY_PASSWORD",
             },
           },
         },
         browser: {
           enabled: true,
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedNoFinding: "browser.control_no_auth",
     },
     {
@@ -1605,7 +1605,7 @@ description: test skill
             remote: { cdpUrl: "http://example.com:9222", color: "#0066CC" },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedFinding: { checkId: "browser.remote_cdp_http", severity: "warn" },
     },
     {
@@ -1619,7 +1619,7 @@ description: test skill
             },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedFinding: {
         checkId: "browser.remote_cdp_private_host",
         severity: "warn",
@@ -1645,7 +1645,7 @@ description: test skill
           gateway: {
             controlUi: { dangerouslyDisableDeviceAuth: true },
           },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         expectedFinding: {
           checkId: "gateway.control_ui.device_auth_disabled",
           severity: "critical",
@@ -1666,7 +1666,7 @@ description: test skill
               },
             },
           },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         expectedDangerousDetails: [
           "hooks.gmail.allowUnsafeExternalContent=true",
           "hooks.mappings[0].allowUnsafeExternalContent=true",
@@ -1702,7 +1702,7 @@ description: test skill
           auth: { mode: "token", token: "very-long-browser-token-0123456789" },
           controlUi: { dangerouslyAllowHostHeaderOriginFallback: false },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedFinding: {
         checkId: "gateway.control_ui.allowed_origins_required",
         severity: "critical",
@@ -1715,7 +1715,7 @@ description: test skill
           bind: "loopback",
           controlUi: { allowedOrigins: ["*"] },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedFinding: {
         checkId: "gateway.control_ui.allowed_origins_wildcard",
         severity: "warn",
@@ -1729,7 +1729,7 @@ description: test skill
           auth: { mode: "token", token: "very-long-browser-token-0123456789" },
           controlUi: { allowedOrigins: ["*"] },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedFinding: {
         checkId: "gateway.control_ui.allowed_origins_wildcard",
         severity: "critical",
@@ -1745,7 +1745,7 @@ description: test skill
   });
 
   it("reports host-header origin fallback as the platform default and suppresses the missing allowed-origins finding", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       gateway: {
         bind: "lan",
         auth: { mode: "token", token: "very-long-browser-token-0123456789" },
@@ -1842,7 +1842,7 @@ description: test skill
             appSecret: "secret_test", // pragma: allowlist secret
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedFinding: "channels.feishu.doc_owner_open_id",
     },
     {
@@ -1858,7 +1858,7 @@ description: test skill
             },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedFinding: "channels.feishu.doc_owner_open_id",
     },
     {
@@ -1871,7 +1871,7 @@ description: test skill
             tools: { doc: false },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedNoFinding: "channels.feishu.doc_owner_open_id",
     },
   ])("$name", async (testCase) => {
@@ -1885,7 +1885,7 @@ description: test skill
   });
 
   it("scores X-Real-IP fallback risk by gateway exposure", async () => {
-    const trustedProxyCfg = (trustedProxies: string[]): EasyConfig => ({
+    const trustedProxyCfg = (trustedProxies: string[]): PlayerOneConfig => ({
       gateway: {
         bind: "loopback",
         allowRealIpFallback: true,
@@ -1901,7 +1901,7 @@ description: test skill
 
     const cases: Array<{
       name: string;
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       expectedSeverity: "warn" | "critical";
     }> = [
       {
@@ -1965,7 +1965,7 @@ description: test skill
   it("scores mDNS full mode risk by gateway bind mode", async () => {
     const cases: Array<{
       name: string;
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       expectedSeverity: "warn" | "critical";
     }> = [
       {
@@ -2011,7 +2011,7 @@ description: test skill
   it("evaluates trusted-proxy auth guardrails", async () => {
     const cases: Array<{
       name: string;
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       expectedCheckId: string;
       expectedSeverity: "warn" | "critical";
       suppressesGenericSharedSecretFindings?: boolean;
@@ -2100,7 +2100,7 @@ description: test skill
    * `config set session.dmScope` remediation does nothing.
    */
   it("never raises the retired shared-main-session finding", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       session: { dmScope: "main" },
       channels: { whatsapp: { enabled: true } },
     };
@@ -2165,7 +2165,7 @@ description: test skill
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectFinding: true,
       },
       {
@@ -2186,7 +2186,7 @@ description: test skill
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectFinding: false,
       },
     ] as const;
@@ -2227,7 +2227,7 @@ description: test skill
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         resolvedConfig: {
           channels: {
             discord: {
@@ -2242,7 +2242,7 @@ description: test skill
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         plugin: () =>
           stubChannelPlugin({
             id: "discord",
@@ -2282,7 +2282,7 @@ description: test skill
               slashCommand: { enabled: true },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         resolvedConfig: {
           channels: {
             slack: {
@@ -2292,8 +2292,8 @@ description: test skill
               slashCommand: { enabled: true },
             },
           },
-        } as EasyConfig,
-        plugin: (sourceConfig: EasyConfig) =>
+        } as PlayerOneConfig,
+        plugin: (sourceConfig: PlayerOneConfig) =>
           stubChannelPlugin({
             id: "slack",
             label: "Slack",
@@ -2340,7 +2340,7 @@ description: test skill
               slashCommand: { enabled: true },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         resolvedConfig: {
           channels: {
             slack: {
@@ -2350,8 +2350,8 @@ description: test skill
               slashCommand: { enabled: true },
             },
           },
-        } as EasyConfig,
-        plugin: (sourceConfig: EasyConfig) =>
+        } as PlayerOneConfig,
+        plugin: (sourceConfig: PlayerOneConfig) =>
           stubChannelPlugin({
             id: "slack",
             label: "Slack",
@@ -2421,7 +2421,7 @@ description: test skill
       },
     });
 
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         zalouser: {
           enabled: true,
@@ -2470,7 +2470,7 @@ description: test skill
             },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       plugins: [discordPlugin],
       expectNameBasedSeverity: "warn",
       detailIncludes: [
@@ -2492,7 +2492,7 @@ description: test skill
             allowFrom: ["Alice#1234"],
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       plugins: [discordPlugin],
       expectNameBasedSeverity: "info",
       detailIncludes: ["out-of-scope"],
@@ -2517,7 +2517,7 @@ description: test skill
             },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       plugins: [discordPlugin],
       expectNoNameBasedFinding: true,
       expectFindingMatch: {
@@ -2545,7 +2545,7 @@ description: test skill
             },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       plugins: [discordPlugin],
       expectNameBasedSeverity: "warn",
       detailIncludes: ["channels.discord.accounts.beta.allowFrom:Alice#1234"],
@@ -2576,7 +2576,7 @@ description: test skill
             },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       plugins: [discordPlugin],
       expectNoNameBasedFinding: true,
     },
@@ -2624,7 +2624,7 @@ description: test skill
             dangerouslyAllowNameMatching: true,
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedMatch: {
         checkId: "channels.synology-chat.reply.dangerous_name_matching_enabled",
         severity: "info",
@@ -2651,7 +2651,7 @@ description: test skill
             },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedMatch: {
         checkId: "channels.synology-chat.reply.dangerous_name_matching_enabled",
         severity: "info",
@@ -2667,7 +2667,7 @@ description: test skill
 
   it("does not treat prototype properties as explicit Discord account config paths", async () => {
     await withChannelSecurityStateDir(async () => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         channels: {
           discord: {
             enabled: true,
@@ -2723,7 +2723,7 @@ description: test skill
             },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedSeverity: "warn",
       detailIncludes: ["channels.zalouser.groups:Ops Room"],
       detailExcludes: ["group:g-123"],
@@ -2740,7 +2740,7 @@ description: test skill
             },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedSeverity: "info",
       detailIncludes: ["out-of-scope"],
       expectFindingMatch: {
@@ -2786,7 +2786,7 @@ description: test skill
             },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       plugins: [discordPlugin],
       expectedFinding: {
         checkId: "channels.discord.commands.native.unrestricted",
@@ -2805,7 +2805,7 @@ description: test skill
             slashCommand: { enabled: true },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       plugins: [slackPlugin],
       expectedFinding: {
         checkId: "channels.slack.commands.slash.no_allowlists",
@@ -2825,7 +2825,7 @@ description: test skill
             slashCommand: { enabled: true },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       plugins: [slackPlugin],
       expectedFinding: {
         checkId: "channels.slack.commands.slash.useAccessGroups_off",
@@ -2843,7 +2843,7 @@ description: test skill
             groups: { "-100123": {} },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       plugins: [telegramPlugin],
       expectedFinding: {
         checkId: "channels.telegram.groups.allowFrom.missing",
@@ -2862,7 +2862,7 @@ description: test skill
             groups: { "-100123": {} },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       plugins: [telegramPlugin],
       expectedFinding: {
         checkId: "channels.telegram.allowFrom.invalid_entries",
@@ -2878,7 +2878,7 @@ description: test skill
   });
 
   it("adds probe_failed warnings for deep probe failure modes", async () => {
-    const cfg: EasyConfig = { gateway: { mode: "local" } };
+    const cfg: PlayerOneConfig = { gateway: { mode: "local" } };
     const cases: Array<{
       name: string;
       probeGatewayFn: NonNullable<SecurityAuditOptions["probeGatewayFn"]>;
@@ -2969,17 +2969,17 @@ description: test skill
       enabled: true,
       token: "shared-gateway-token-1234567890",
       defaultSessionKey: "hook:ingress",
-    } satisfies NonNullable<EasyConfig["hooks"]>;
+    } satisfies NonNullable<PlayerOneConfig["hooks"]>;
     const requestSessionKeyHooks = {
       ...unrestrictedBaseHooks,
       allowRequestSessionKey: true,
-    } satisfies NonNullable<EasyConfig["hooks"]>;
+    } satisfies NonNullable<PlayerOneConfig["hooks"]>;
     const cases = [
       {
         name: "warns when hooks token looks short",
         cfg: {
           hooks: { enabled: true, token: "short" },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         expectedFinding: "hooks.token_too_short",
         expectedSeverity: "warn" as const,
       },
@@ -2987,9 +2987,9 @@ description: test skill
         name: "flags hooks token reuse of the gateway env token as critical",
         cfg: {
           hooks: { enabled: true, token: "shared-gateway-token-1234567890" },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         env: {
-          EASY_GATEWAY_TOKEN: "shared-gateway-token-1234567890",
+          PLAYER_ONE_GATEWAY_TOKEN: "shared-gateway-token-1234567890",
         },
         expectedFinding: "hooks.token_reuse_gateway_token",
         expectedSeverity: "critical" as const,
@@ -2998,7 +2998,7 @@ description: test skill
         name: "warns when hooks.defaultSessionKey is unset",
         cfg: {
           hooks: { enabled: true, token: "shared-gateway-token-1234567890" },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         expectedFinding: "hooks.default_session_key_unset",
         expectedSeverity: "warn" as const,
       },
@@ -3011,25 +3011,25 @@ description: test skill
             defaultSessionKey: "hook:ingress",
             allowedAgentIds: ["*"],
           },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         expectedFinding: "hooks.allowed_agent_ids_unrestricted",
         expectedSeverity: "warn" as const,
       },
       {
         name: "scores unrestricted hooks.allowedAgentIds by local exposure",
-        cfg: { hooks: unrestrictedBaseHooks } satisfies EasyConfig,
+        cfg: { hooks: unrestrictedBaseHooks } satisfies PlayerOneConfig,
         expectedFinding: "hooks.allowed_agent_ids_unrestricted",
         expectedSeverity: "warn" as const,
       },
       {
         name: "scores unrestricted hooks.allowedAgentIds by remote exposure",
-        cfg: { gateway: { bind: "lan" }, hooks: unrestrictedBaseHooks } satisfies EasyConfig,
+        cfg: { gateway: { bind: "lan" }, hooks: unrestrictedBaseHooks } satisfies PlayerOneConfig,
         expectedFinding: "hooks.allowed_agent_ids_unrestricted",
         expectedSeverity: "critical" as const,
       },
       {
         name: "scores hooks request sessionKey override by local exposure",
-        cfg: { hooks: requestSessionKeyHooks } satisfies EasyConfig,
+        cfg: { hooks: requestSessionKeyHooks } satisfies PlayerOneConfig,
         expectedFinding: "hooks.request_session_key_enabled",
         expectedSeverity: "warn" as const,
         expectedExtraFinding: {
@@ -3042,7 +3042,7 @@ description: test skill
         cfg: {
           gateway: { bind: "lan" },
           hooks: requestSessionKeyHooks,
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         expectedFinding: "hooks.request_session_key_enabled",
         expectedSeverity: "critical" as const,
       },
@@ -3069,7 +3069,7 @@ description: test skill
           auth: { mode: "none" },
           http: { endpoints: { chatCompletions: { enabled: true } } },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedFinding: { checkId: "gateway.http.no_auth", severity: "warn" },
       detailIncludes: ["/tools/invoke", "/v1/chat/completions"],
       auditOptions: { env: {} },
@@ -3082,7 +3082,7 @@ description: test skill
           auth: { mode: "none" },
           http: { endpoints: { responses: { enabled: true } } },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedFinding: { checkId: "gateway.http.no_auth", severity: "critical" },
       auditOptions: { env: {} },
     },
@@ -3099,7 +3099,7 @@ description: test skill
             },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedNoFinding: "gateway.http.no_auth",
       auditOptions: { env: {} },
     },
@@ -3114,7 +3114,7 @@ description: test skill
             },
           },
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       expectedFinding: { checkId: "gateway.http.session_key_override_enabled", severity: "info" },
     },
   ])("$name", async (testCase) => {
@@ -3135,11 +3135,11 @@ description: test skill
   });
 
   it("warns when state/config look like a synced folder", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
 
     const res = await audit(cfg, {
-      stateDir: "/Users/test/Dropbox/.openclaw",
-      configPath: "/Users/test/Dropbox/.openclaw/openclaw.json",
+      stateDir: "/Users/test/Dropbox/.1p",
+      configPath: "/Users/test/Dropbox/.1p/1p.json",
     });
 
     expectFinding(res, "fs.synced_dir", "warn");
@@ -3160,11 +3160,11 @@ description: test skill
       await fs.chmod(includePath, 0o644);
     }
 
-    const configPath = path.join(stateDir, "openclaw.json");
+    const configPath = path.join(stateDir, "1p.json");
     await fs.writeFile(configPath, `{ "$include": "./extra.json5" }\n`, "utf-8");
     await fs.chmod(configPath, 0o600);
 
-    const cfg: EasyConfig = { logging: { redactSensitive: "off" } };
+    const cfg: PlayerOneConfig = { logging: { redactSensitive: "off" } };
     const user = "DESKTOP-TEST\\Tester";
     const execIcacls = isWindows
       ? async (_cmd: string, args: string[]) => {
@@ -3211,7 +3211,7 @@ description: test skill
                 installs: {
                   "voice-call": {
                     source: "npm",
-                    spec: "@openclaw/voice-call",
+                    spec: "@player-one/voice-call",
                   },
                 },
               },
@@ -3220,12 +3220,12 @@ description: test skill
                   installs: {
                     "test-hooks": {
                       source: "npm",
-                      spec: "@openclaw/test-hooks",
+                      spec: "@player-one/test-hooks",
                     },
                   },
                 },
               },
-            } satisfies EasyConfig,
+            } satisfies PlayerOneConfig,
             sharedInstallMetadataStateDir,
           ),
         expectedPresent: [
@@ -3244,7 +3244,7 @@ description: test skill
                 installs: {
                   "voice-call": {
                     source: "npm",
-                    spec: "@openclaw/voice-call@1.2.3",
+                    spec: "@player-one/voice-call@1.2.3",
                     integrity: "sha512-plugin",
                   },
                 },
@@ -3254,13 +3254,13 @@ description: test skill
                   installs: {
                     "test-hooks": {
                       source: "npm",
-                      spec: "@openclaw/test-hooks@1.2.3",
+                      spec: "@player-one/test-hooks@1.2.3",
                       integrity: "sha512-hook",
                     },
                   },
                 },
               },
-            } satisfies EasyConfig,
+            } satisfies PlayerOneConfig,
             sharedInstallMetadataStateDir,
           ),
         expectedAbsent: [
@@ -3281,12 +3281,12 @@ description: test skill
           await fs.mkdir(hookDir, { recursive: true });
           await fs.writeFile(
             path.join(pluginDir, "package.json"),
-            JSON.stringify({ name: "@openclaw/voice-call", version: "9.9.9" }),
+            JSON.stringify({ name: "@player-one/voice-call", version: "9.9.9" }),
             "utf-8",
           );
           await fs.writeFile(
             path.join(hookDir, "package.json"),
-            JSON.stringify({ name: "@openclaw/test-hooks", version: "8.8.8" }),
+            JSON.stringify({ name: "@player-one/test-hooks", version: "8.8.8" }),
             "utf-8",
           );
 
@@ -3296,7 +3296,7 @@ description: test skill
                 installs: {
                   "voice-call": {
                     source: "npm",
-                    spec: "@openclaw/voice-call@1.2.3",
+                    spec: "@player-one/voice-call@1.2.3",
                     integrity: "sha512-plugin",
                     resolvedVersion: "1.2.3",
                   },
@@ -3307,7 +3307,7 @@ description: test skill
                   installs: {
                     "test-hooks": {
                       source: "npm",
-                      spec: "@openclaw/test-hooks@1.2.3",
+                      spec: "@player-one/test-hooks@1.2.3",
                       integrity: "sha512-hook",
                       resolvedVersion: "1.2.3",
                     },
@@ -3341,7 +3341,7 @@ description: test skill
     const cases = [
       {
         name: "flags extensions without plugins.allow",
-        cfg: {} satisfies EasyConfig,
+        cfg: {} satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           expect(res.findings).toEqual(
             expect.arrayContaining([
@@ -3357,7 +3357,7 @@ description: test skill
         name: "flags enabled extensions when tool policy can expose plugin tools",
         cfg: {
           plugins: { allow: ["some-plugin"] },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           expect(res.findings).toEqual(
             expect.arrayContaining([
@@ -3374,7 +3374,7 @@ description: test skill
         cfg: {
           plugins: { allow: ["some-plugin"] },
           tools: { profile: "coding" },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           expect(res.findings.some((f) => f.checkId === "plugins.tools_reachable_permissive_policy")).toBe(false);
         },
@@ -3385,7 +3385,7 @@ description: test skill
           channels: {
             discord: { enabled: true, token: "t" },
           },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           expect(res.findings).toEqual(
             expect.arrayContaining([
@@ -3410,7 +3410,7 @@ description: test skill
               } as unknown as string,
             },
           },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           expect(res.findings).toEqual(
             expect.arrayContaining([
@@ -3462,7 +3462,7 @@ description: test skill
       {
         name: "reports detailed code-safety issues for both plugins and skills",
         run: async () => {
-          const cfg: EasyConfig = {
+          const cfg: PlayerOneConfig = {
             agents: { defaults: { workspace: sharedCodeSafetyWorkspaceDir } },
           };
           const [pluginFindings, skillFindings] = await Promise.all([
@@ -3562,7 +3562,7 @@ description: test skill
         cfg: {
           tools: { elevated: { enabled: true, allowFrom: { whatsapp: ["+1"] } } },
           channels: { whatsapp: { groupPolicy: "open" } },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           expect(res.findings).toEqual(
             expect.arrayContaining([
@@ -3579,7 +3579,7 @@ description: test skill
         cfg: {
           channels: { whatsapp: { groupPolicy: "open" } },
           tools: { elevated: { enabled: false } },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           expect(res.findings).toEqual(
             expect.arrayContaining([
@@ -3604,7 +3604,7 @@ description: test skill
               sandbox: { mode: "all" },
             },
           },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           expect(res.findings.some((f) => f.checkId === "security.exposure.open_groups_with_runtime_or_fs")).toBe(
             false,
@@ -3621,7 +3621,7 @@ description: test skill
             deny: ["group:runtime"],
             fs: { workspaceOnly: true },
           },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           expect(res.findings.some((f) => f.checkId === "security.exposure.open_groups_with_runtime_or_fs")).toBe(
             false,
@@ -3644,7 +3644,7 @@ description: test skill
             },
           },
           tools: { elevated: { enabled: false } },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           const finding = res.findings.find((f) => f.checkId === "security.trust_model.multi_user_heuristic");
           expect(finding?.severity).toBe("warn");
@@ -3662,7 +3662,7 @@ description: test skill
             },
           },
           tools: { elevated: { enabled: false } },
-        } satisfies EasyConfig,
+        } satisfies PlayerOneConfig,
         assert: (res: SecurityAuditReport) => {
           expectNoFinding(res, "security.trust_model.multi_user_heuristic");
         },
@@ -3692,10 +3692,10 @@ description: test skill
     const makeProbeEnv = (env?: { token?: string; password?: string }) => {
       const probeEnv: NodeJS.ProcessEnv = {};
       if (env?.token !== undefined) {
-        probeEnv.EASY_GATEWAY_TOKEN = env.token;
+        probeEnv.PLAYER_ONE_GATEWAY_TOKEN = env.token;
       }
       if (env?.password !== undefined) {
-        probeEnv.EASY_GATEWAY_PASSWORD = env.password;
+        probeEnv.PLAYER_ONE_GATEWAY_PASSWORD = env.password;
       }
       return probeEnv;
     };
@@ -3703,7 +3703,7 @@ description: test skill
     it("applies gateway auth precedence across local/remote modes", async () => {
       const cases: Array<{
         name: string;
-        cfg: EasyConfig;
+        cfg: PlayerOneConfig;
         env?: { token?: string; password?: string };
         expectedAuth: { token?: string; password?: string };
       }> = [
@@ -3795,7 +3795,7 @@ description: test skill
     });
 
     it("adds warning finding when probe auth SecretRef is unavailable", async () => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         gateway: {
           mode: "local",
           auth: {

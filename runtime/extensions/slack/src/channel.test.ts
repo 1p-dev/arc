@@ -2,7 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { describe, expect, it, vi } from "vitest";
 import { createRuntimeEnv } from "../../../test/helpers/extensions/runtime-env.js";
 import { slackOutbound } from "./outbound-adapter.js";
-import type { EasyConfig } from "./runtime-api.js";
+import type { PlayerOneConfig } from "./runtime-api.js";
 import {
   noteSlackAgentNamesAvailable,
   noteSlackAgentNamesUnavailable,
@@ -23,7 +23,7 @@ vi.mock("./runtime.js", () => ({
 
 import { slackPlugin } from "./channel.js";
 
-async function getSlackConfiguredState(cfg: EasyConfig) {
+async function getSlackConfiguredState(cfg: PlayerOneConfig) {
   const account = slackPlugin.config.resolveAccount(cfg, "default");
   return {
     configured: slackPlugin.config.isConfigured?.(account, cfg),
@@ -114,7 +114,7 @@ describe("slackPlugin actions", () => {
             appToken: "xapp-test",
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
     });
     const schema = discovery?.schema;
     if (!schema || Array.isArray(schema)) {
@@ -189,7 +189,7 @@ describe("slackPlugin security", () => {
           dm: { policy: "disabled", allowFrom: ["U_LEGACY"] },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveDmPolicy({
       cfg,
@@ -218,7 +218,7 @@ describe("slackPlugin security", () => {
             dm: { policy: "allowlist", allowFrom: ["  slack:U123  "] },
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       account: slackPlugin.config.resolveAccount(
         {
           channels: {
@@ -228,7 +228,7 @@ describe("slackPlugin security", () => {
               dm: { policy: "allowlist", allowFrom: ["  slack:U123  "] },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         "default",
       ),
     });
@@ -640,7 +640,7 @@ describe("slackPlugin outbound new targets", () => {
 
 describe("slackPlugin config", () => {
   it("treats HTTP mode accounts with bot token + signing secret as configured", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         slack: {
           mode: "http",
@@ -657,7 +657,7 @@ describe("slackPlugin config", () => {
   });
 
   it("keeps socket mode requiring app token", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         slack: {
           mode: "socket",
@@ -686,7 +686,7 @@ describe("slackPlugin config", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const account = slackPlugin.config.resolveAccount(cfg, "broken");
 
@@ -708,7 +708,7 @@ describe("slackPlugin config", () => {
         appTokenSource: "none",
         config: {},
       } as never,
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       runtime: undefined,
     });
 
@@ -735,7 +735,7 @@ describe("slackPlugin config", () => {
           signingSecret: { source: "env", provider: "default", id: "SLACK_SIGNING_SECRET" },
         },
       } as never,
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       runtime: undefined,
     });
 

@@ -120,16 +120,16 @@ vi.mock("./session-utils.js", async (importOriginal) => {
 const tempHome = fs.mkdtempSync(path.join(fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir(), "turn-path-scan-"));
 const previousEnv = {
   HOME: process.env.HOME,
-  EASY_STATE_DIR: process.env.EASY_STATE_DIR,
-  EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH,
-  EASY_TEST_HARNESS_PROVIDER: process.env.EASY_TEST_HARNESS_PROVIDER,
-  EASY_TEST_HARNESS_PROVIDER_PORT: process.env.EASY_TEST_HARNESS_PROVIDER_PORT,
+  PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+  PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH,
+  PLAYER_ONE_TEST_HARNESS_PROVIDER: process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER,
+  PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT: process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT,
 };
 process.env.HOME = tempHome;
-process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
-delete process.env.EASY_CONFIG_PATH;
-process.env.EASY_TEST_HARNESS_PROVIDER = "1";
-fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
+process.env.PLAYER_ONE_STATE_DIR = path.join(tempHome, ".1p");
+delete process.env.PLAYER_ONE_CONFIG_PATH;
+process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
+fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 
 const { TEST_HARNESS_PROVIDER_ID } = await import("../agents/test-harness/catalog.js");
 const { ensureTestHarnessServerStarted, stopTestHarnessServer } = await import("../agents/test-harness/registry.js");
@@ -145,7 +145,7 @@ const SESSION_ID = "0e33f1c6-0000-4000-8000-00000000c0de";
 const SESSION_KEY = `agent:${AGENT_ID}:main`;
 
 const workspaceDir = path.join(tempHome, "workspace");
-const agentDir = path.join(process.env.EASY_STATE_DIR, "agents", AGENT_ID);
+const agentDir = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID);
 const sessionsDir = path.join(agentDir, "sessions");
 const storePath = path.join(sessionsDir, "sessions.json");
 const sessionFile = path.join(sessionsDir, `${SESSION_ID}.jsonl`);

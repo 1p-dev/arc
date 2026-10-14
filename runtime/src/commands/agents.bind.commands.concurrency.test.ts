@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { createTestRuntime } from "./test-runtime-config-helpers.js";
 
@@ -127,18 +127,18 @@ function createRuntimeThatThrowsOnExit() {
   return runtime;
 }
 
-async function withTempConfig(initialConfig: EasyConfig, run: (configPath: string) => Promise<void>): Promise<void> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-bind-concurrency-"));
-  const configPath = path.join(root, "openclaw.json");
+async function withTempConfig(initialConfig: PlayerOneConfig, run: (configPath: string) => Promise<void>): Promise<void> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-bind-concurrency-"));
+  const configPath = path.join(root, "1p.json");
   await fs.writeFile(configPath, `${JSON.stringify(initialConfig, null, 2)}\n`, "utf-8");
   try {
     await withEnvAsync(
       {
-        EASY_AGENT_FILES: "0",
-        EASY_CONFIG_PATH: configPath,
-        EASY_DISABLE_CONFIG_CACHE: "1",
-        EASY_STATE_DIR: root,
-        EASY_TEST_FAST: "1",
+        PLAYER_ONE_AGENT_FILES: "0",
+        PLAYER_ONE_CONFIG_PATH: configPath,
+        PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
+        PLAYER_ONE_STATE_DIR: root,
+        PLAYER_ONE_TEST_FAST: "1",
       },
       async () => {
         clearRuntimeConfigSnapshot();
@@ -159,7 +159,7 @@ async function withTempConfig(initialConfig: EasyConfig, run: (configPath: strin
 }
 
 async function readBindingChannels(configPath: string): Promise<string[]> {
-  const config = JSON.parse(await fs.readFile(configPath, "utf-8")) as EasyConfig;
+  const config = JSON.parse(await fs.readFile(configPath, "utf-8")) as PlayerOneConfig;
   return (config.bindings ?? [])
     .map((binding) => ("match" in binding ? binding.match.channel : undefined))
     .filter((channel): channel is string => typeof channel === "string")

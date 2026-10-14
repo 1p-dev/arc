@@ -1,9 +1,9 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
 import {
   applyAgentDefaultModelPrimary,
   withAgentModelAliases,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-onboard";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 
 export const OPENCODE_GO_PROVIDER_ID = "opencode-go";
 
@@ -17,7 +17,7 @@ export function opencodeGoDefaultModelRef(): string | undefined {
  * from the curated catalogue through the per-run registry (the generic curated
  * gate), so onboarding writes no provider block and no model rows.
  */
-export function applyOpencodeGoProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyOpencodeGoProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const modelRef = opencodeGoDefaultModelRef();
   if (!modelRef) {
     return cfg;
@@ -35,7 +35,7 @@ export function applyOpencodeGoProviderConfig(cfg: EasyConfig): EasyConfig {
 }
 
 /** The allowlist entry, with Go's recommended row as the default model. */
-export function applyOpencodeGoConfig(cfg: EasyConfig): EasyConfig {
+export function applyOpencodeGoConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const modelRef = opencodeGoDefaultModelRef();
   const next = applyOpencodeGoProviderConfig(cfg);
   return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;

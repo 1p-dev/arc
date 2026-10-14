@@ -5,7 +5,7 @@ parent: pdf
 tier: deferred
 tags: [pdf, create, report, print, html, css, markdown, weasyprint, pandoc]
 metadata:
-  easy:
+  player-one:
     emoji: "🧾"
 disable-model-invocation: true
 ---

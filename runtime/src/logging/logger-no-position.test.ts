@@ -20,7 +20,7 @@ describe("file log records", () => {
   let logPath = "";
 
   beforeEach(() => {
-    logPath = path.join(os.tmpdir(), `easy-log-position-${crypto.randomUUID()}.log`);
+    logPath = path.join(os.tmpdir(), `player-one-log-position-${crypto.randomUUID()}.log`);
     resetLogger();
     setLoggerOverride({ level: "info", file: logPath });
   });

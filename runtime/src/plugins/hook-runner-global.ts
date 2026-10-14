@@ -22,7 +22,7 @@ type HookRunnerGlobalState = {
   gatewayHookRegistry: PluginRegistry | null;
 };
 
-const hookRunnerGlobalStateKey = Symbol.for("openclaw.plugins.hook-runner-global-state");
+const hookRunnerGlobalStateKey = Symbol.for("player-one.plugins.hook-runner-global-state");
 const state = resolveGlobalSingleton<HookRunnerGlobalState>(hookRunnerGlobalStateKey, () => ({
   hookRunner: null,
   registry: null,

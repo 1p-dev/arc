@@ -3,15 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type DiscoveredModel = { provider?: string; id: string; contextWindow: number };
 
 function mockContextDeps(params: { loadConfig: () => unknown; discoveredModels?: DiscoveredModel[] }) {
-  const ensureEasyModelsJson = vi.fn(async () => {});
+  const ensurePlayerOneModelsJson = vi.fn(async () => {});
   vi.doMock("../config/config.js", () => ({
     loadConfig: params.loadConfig,
   }));
   vi.doMock("./models-config.js", () => ({
-    ensureEasyModelsJson,
+    ensurePlayerOneModelsJson,
   }));
   vi.doMock("./agent-paths.js", () => ({
-    resolveEasyCodingAgentDir: () => "/tmp/openclaw-agent",
+    resolvePlayerOneCodingAgentDir: () => "/tmp/player-one-agent",
   }));
   vi.doMock("./pi-model-discovery-runtime.js", () => ({
     discoverAuthStorage: vi.fn(() => ({})),
@@ -19,7 +19,7 @@ function mockContextDeps(params: { loadConfig: () => unknown; discoveredModels?:
       getAll: () => params.discoveredModels ?? [],
     })),
   }));
-  return { ensureEasyModelsJson };
+  return { ensurePlayerOneModelsJson };
 }
 
 function mockContextModuleDeps(loadConfigImpl: () => unknown) {
@@ -99,19 +99,19 @@ describe("lookupContextTokens", () => {
     try {
       for (const scenario of [
         {
-          argv: ["node", "openclaw", "chat"],
+          argv: ["node", "1p", "chat"],
           expectedCalls: 1,
         },
         {
-          argv: ["node", "openclaw", "--profile", "--", "config", "validate"],
+          argv: ["node", "1p", "--profile", "--", "config", "validate"],
           expectedCalls: 0,
         },
         {
-          argv: ["node", "openclaw", "logs", "--limit", "5"],
+          argv: ["node", "1p", "logs", "--limit", "5"],
           expectedCalls: 0,
         },
         {
-          argv: ["node", "openclaw", "status", "--json"],
+          argv: ["node", "1p", "status", "--json"],
           expectedCalls: 0,
         },
         {
@@ -121,12 +121,12 @@ describe("lookupContextTokens", () => {
       ]) {
         vi.resetModules();
         const loadConfigMock = vi.fn(() => ({ models: {} }));
-        const { ensureEasyModelsJson } = mockContextModuleDeps(loadConfigMock);
+        const { ensurePlayerOneModelsJson } = mockContextModuleDeps(loadConfigMock);
         process.argv = scenario.argv;
         await import("./context.js");
         await flushAsyncWarmup();
         expect(loadConfigMock).toHaveBeenCalledTimes(scenario.expectedCalls);
-        expect(ensureEasyModelsJson).toHaveBeenCalledTimes(scenario.expectedCalls);
+        expect(ensurePlayerOneModelsJson).toHaveBeenCalledTimes(scenario.expectedCalls);
       }
     } finally {
       process.argv = argvSnapshot;

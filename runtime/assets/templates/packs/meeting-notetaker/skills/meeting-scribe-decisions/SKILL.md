@@ -2,7 +2,7 @@
 name: meeting-scribe-decisions
 description: "The decision log — separate decided from merely discussed, name the one decider and the rationale/alternatives, and track status across proposed → accepted → superseded so the record stays auditable."
 parent: meeting-scribe-core
-metadata: {"easy": {"emoji": "⚖️", "always": false}}
+metadata: {"player-one": {"emoji": "⚖️", "always": false}}
 disable-model-invocation: true
 ---
 

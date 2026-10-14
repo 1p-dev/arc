@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { resolveDiscordGroupRequireMention } from "../../extensions/discord/src/group-policy.js";
 import { resolveSlackGroupRequireMention } from "../../extensions/slack/src/group-policy.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { GroupKeyResolution } from "../config/sessions.js";
 import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
@@ -716,9 +716,9 @@ describe("createInboundDebouncer", () => {
 
 describe("initSessionState BodyStripped", () => {
   it("prefers BodyForAgent over Body for group chats", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-sender-meta-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-sender-meta-"));
     const storePath = path.join(root, "sessions.json");
-    const cfg = { session: { store: storePath } } as EasyConfig;
+    const cfg = { session: { store: storePath } } as PlayerOneConfig;
 
     const result = await initSessionState({
       ctx: {
@@ -738,9 +738,9 @@ describe("initSessionState BodyStripped", () => {
   });
 
   it("prefers BodyForAgent over Body for direct chats", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-sender-meta-direct-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-sender-meta-direct-"));
     const storePath = path.join(root, "sessions.json");
-    const cfg = { session: { store: storePath } } as EasyConfig;
+    const cfg = { session: { store: storePath } } as PlayerOneConfig;
 
     const result = await initSessionState({
       ctx: {
@@ -778,7 +778,7 @@ describe("mention helpers", () => {
     const regexes = buildMentionRegexes({
       messages: { groupChat: { mentionPatterns: ["\\bopenclaw\\b"] } },
     });
-    expect(matchesMentionPatterns("OPENCLAW: hi", regexes)).toBe(true);
+    expect(matchesMentionPatterns("PLAYER_ONE: hi", regexes)).toBe(true);
   });
 
   it("uses per-agent mention patterns when configured", () => {
@@ -842,7 +842,7 @@ describe("resolveGroupRequireMention", () => {
 
   it("respects Discord guild/channel requireMention settings", () => {
     installGroupPolicyPlugin("discord", resolveDiscordGroupRequireMention);
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         discord: {
           guilds: {
@@ -873,7 +873,7 @@ describe("resolveGroupRequireMention", () => {
 
   it("respects Slack channel requireMention settings", () => {
     installGroupPolicyPlugin("slack", resolveSlackGroupRequireMention);
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         slack: {
           channels: {
@@ -898,7 +898,7 @@ describe("resolveGroupRequireMention", () => {
   });
 
   it("respects LINE prefixed group keys in reply-stage requireMention resolution", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         line: {
           groups: {
@@ -922,7 +922,7 @@ describe("resolveGroupRequireMention", () => {
   });
 
   it("preserves plugin-backed channel requireMention resolution", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         bluebubbles: {
           groups: {

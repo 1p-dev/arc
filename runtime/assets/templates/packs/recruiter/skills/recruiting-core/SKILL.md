@@ -1,7 +1,7 @@
 ---
 name: recruiting-core
 description: "The always-applies recruiting method — the gates, invariants, and order every hire runs on, plus the router to the branch PEKs."
-metadata: {"easy": {"emoji": "🎯", "always": false}}
+metadata: {"player-one": {"emoji": "🎯", "always": false}}
 disable-model-invocation: true
 ---
 

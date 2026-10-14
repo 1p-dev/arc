@@ -4,7 +4,7 @@
  * A milestone-1 scenario needs a HOST agent to take a real turn: a peer sends a
  * message, the agent that runs here answers, and the answer goes back. Without a
  * model that is either a credential this repository must not hold or a
- * non-deterministic one. `easy-test-harness` is the repo's own answer
+ * non-deterministic one. `player-one-test-harness` is the repo's own answer
  * (`dev-skills/test-harness-provider/SKILL.md`): an in-process provider, gated
  * by an environment variable, speaking three real wire protocols on loopback,
  * answering from an ordered scenario the test posts out of band.
@@ -25,7 +25,7 @@
  * -- the steps are consumed in arrival order, so the test reads as flaky rather
  * than as wrong.
  *
- * `EASY_TEST_HARNESS_PROVIDER_PORT` is what separates them, and it must be
+ * `PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT` is what separates them, and it must be
  * resolved per instance. `harnessProviderEnv` therefore takes a port the caller
  * reserved with the fixture's own `getFreePort`, and the fixture's `env`
  * callback form is how each instance is told its own.
@@ -40,7 +40,7 @@
 import { TEST_HARNESS_PROVIDER_ID, testHarnessOrigin } from "../../src/agents/test-harness/catalog.js";
 import type { TestHarnessCapture, TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
 import type { GatewayClient } from "../../src/gateway/client.js";
-import type { EasyInstance } from "./easy-instance.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 import { getFreePort } from "./instance-process.js";
 
 /**
@@ -74,8 +74,8 @@ export async function reserveHarnessProvider(): Promise<HarnessProvider> {
     port,
     origin: testHarnessOrigin(port),
     env: {
-      EASY_TEST_HARNESS_PROVIDER: "1",
-      EASY_TEST_HARNESS_PROVIDER_PORT: String(port),
+      PLAYER_ONE_TEST_HARNESS_PROVIDER: "1",
+      PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT: String(port),
     },
   };
 }
@@ -155,7 +155,7 @@ export async function harnessIsServing(origin: string): Promise<boolean> {
  *
  * READY IS NOT IDLE, and on a full boot the gap is minutes. `/healthz` answers
  * and agents provision long before the boot's CPU-bound steps are done, and
- * `skills-sync` is fire-and-forget (`gateway/easy-boot.ts:219`): measured on
+ * `skills-sync` is fire-and-forget (`gateway/player-one-boot.ts:219`): measured on
  * this box at **223 s of event loop blocked, 96% CPU**, with the gateway's own
  * profiler reporting `boot steps open: skills-sync, skills:sync-files`.
  *
@@ -179,7 +179,7 @@ export async function harnessIsServing(origin: string): Promise<boolean> {
  * `waitForAssistantText`, which survives the socket rather than hoping it holds.
  */
 export async function waitForResponsiveInstance(
-  instance: EasyInstance,
+  instance: PlayerOneInstance,
   options?: { deadlineMs?: number; probeTimeoutMs?: number; consecutive?: number; gapMs?: number },
 ): Promise<void> {
   const deadlineMs = options?.deadlineMs ?? 600_000;
@@ -241,7 +241,7 @@ export async function waitForResponsiveInstance(
  * stronger claim than a `waitExpired: false`, which only says a wait returned.
  */
 export async function waitForAssistantText(params: {
-  instance: EasyInstance;
+  instance: PlayerOneInstance;
   sessionKey: string;
   message: string;
   idempotencyKey: string;

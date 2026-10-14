@@ -178,7 +178,7 @@ let sessionStoreCaseSeq = 0;
 
 beforeAll(async () => {
   harness = await startGatewayServerHarness();
-  sharedSessionStoreDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-sessions-"));
+  sharedSessionStoreDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-sessions-"));
 });
 
 afterAll(async () => {
@@ -188,9 +188,9 @@ afterAll(async () => {
 
 const openClient = async (opts?: Parameters<typeof connectOk>[1]) => await harness.openClient(opts);
 const openInternalClient = async () => {
-  const stateDir = process.env.EASY_STATE_DIR;
+  const stateDir = process.env.PLAYER_ONE_STATE_DIR;
   if (!stateDir) {
-    throw new Error("EASY_STATE_DIR is required by the gateway test harness");
+    throw new Error("PLAYER_ONE_STATE_DIR is required by the gateway test harness");
   }
   return await openClient({
     client: {
@@ -305,7 +305,7 @@ describe("gateway server sessions", () => {
         providerOverride?: string;
         modelOverride?: string;
         parentSessionKey?: string;
-        easySessionVersion?: number;
+        playerOneSessionVersion?: number;
       };
     }>(ws, "sessions.create", {
       agentId: "ops",
@@ -320,7 +320,7 @@ describe("gateway server sessions", () => {
     expect(created.payload?.entry?.providerOverride).toBe("openai");
     expect(created.payload?.entry?.modelOverride).toBe("gpt-test-a");
     expect(created.payload?.entry?.parentSessionKey).toBe("agent:main:main");
-    expect(created.payload?.entry?.easySessionVersion).toBe(1);
+    expect(created.payload?.entry?.playerOneSessionVersion).toBe(1);
     expect(created.payload?.sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
     const rawStore = loadSessionStore(storePath, "test") as Record<
@@ -349,12 +349,12 @@ describe("gateway server sessions", () => {
       JSON.parse(headerLine) as {
         type?: string;
         id?: string;
-        easySessionVersion?: number;
+        playerOneSessionVersion?: number;
       },
     ).toMatchObject({
       type: "session",
       id: created.payload?.sessionId,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
 
     ws.close();
@@ -499,17 +499,17 @@ describe("gateway server sessions", () => {
 
     const created = await rpcReq<{
       sessionId?: string;
-      entry?: { easySessionVersion?: number };
+      entry?: { playerOneSessionVersion?: number };
     }>(ws, "sessions.create", { key, label: "Legacy" });
 
     expect(created.ok).toBe(true);
     expect(created.payload?.sessionId).toBe("legacy-explicit-session");
-    expect(created.payload?.entry?.easySessionVersion).toBeUndefined();
+    expect(created.payload?.entry?.playerOneSessionVersion).toBeUndefined();
     const transcript = await fs.readFile(path.join(dir, "legacy-explicit-session.jsonl"), "utf-8");
     const header = JSON.parse(transcript.trim().split(/\r?\n/, 1)[0]) as {
-      easySessionVersion?: number;
+      playerOneSessionVersion?: number;
     };
-    expect(header.easySessionVersion).toBeUndefined();
+    expect(header.playerOneSessionVersion).toBeUndefined();
 
     ws.close();
   });
@@ -521,7 +521,7 @@ describe("gateway server sessions", () => {
       entries: {
         [key]: {
           sessionId: "supported-before-repoint",
-          easySessionVersion: 1,
+          playerOneSessionVersion: 1,
           updatedAt: Date.now(),
           inputTokens: 30_000,
           outputTokens: 2_000,
@@ -558,14 +558,14 @@ describe("gateway server sessions", () => {
     );
     const { ws } = await openClient();
 
-    const legacy = await rpcReq<{ entry?: { easySessionVersion?: number } }>(ws, "sessions.repoint", {
+    const legacy = await rpcReq<{ entry?: { playerOneSessionVersion?: number } }>(ws, "sessions.repoint", {
       key,
       sessionId: "legacy-target",
     });
     expect(legacy.ok).toBe(true);
-    expect(legacy.payload?.entry?.easySessionVersion).toBeUndefined();
+    expect(legacy.payload?.entry?.playerOneSessionVersion).toBeUndefined();
     const repointed = loadSessionStore(storePath, "test")[key];
-    expect(repointed?.easySessionVersion).toBeUndefined();
+    expect(repointed?.playerOneSessionVersion).toBeUndefined();
     expect(repointed?.inputTokens).toBeGreaterThan(28_500);
     expect(repointed?.outputTokens).toBeUndefined();
     expect(repointed?.lastCallOutputTokens).toBeUndefined();
@@ -606,19 +606,19 @@ describe("gateway server sessions", () => {
         type: "session",
         version: 3,
         id: "supported-target",
-        easySessionVersion: 1,
+        playerOneSessionVersion: 1,
       })}\n`,
       "utf-8",
     );
     const { ws } = await openClient();
 
-    const supported = await rpcReq<{ entry?: { easySessionVersion?: number } }>(ws, "sessions.repoint", {
+    const supported = await rpcReq<{ entry?: { playerOneSessionVersion?: number } }>(ws, "sessions.repoint", {
       key,
       sessionId: "supported-target",
     });
     expect(supported.ok).toBe(true);
-    expect(supported.payload?.entry?.easySessionVersion).toBe(1);
-    expect(loadSessionStore(storePath, "test")[key]?.easySessionVersion).toBe(1);
+    expect(supported.payload?.entry?.playerOneSessionVersion).toBe(1);
+    expect(loadSessionStore(storePath, "test")[key]?.playerOneSessionVersion).toBe(1);
 
     ws.close();
   });
@@ -1007,7 +1007,7 @@ describe("gateway server sessions", () => {
       message: {
         role: "user",
         content: expect.stringContaining("Can't switch to `openai/gpt-small`"),
-        openclawSystem: {
+        playerOneSystem: {
           type: "model-refused",
           severity: "warn",
           rollupKey: "model-refused:openai/gpt-small",
@@ -3445,7 +3445,7 @@ describe("gateway server sessions", () => {
   });
 
   test("sessions.delete rejects an untyped control-ui admin request", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-sessions-control-ui-delete-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-sessions-control-ui-delete-"));
     const storePath = path.join(dir, "sessions.json");
     testState.sessionStorePath = storePath;
 

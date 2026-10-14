@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ENV_KEYS = ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN"] as const;
+const ENV_KEYS = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN"] as const;
 
 let stateDir: string;
 let dbPath: string;
@@ -18,18 +18,18 @@ beforeAll(() => {
 beforeEach(async () => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "memory-registry-identity-"));
   dbPath = path.join(stateDir, "orchestration.db");
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "missing-openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "missing-1p.json");
   delete process.env.FOLD_URL;
   delete process.env.FOLD_TOKEN;
 
-  const { closeOrchestrationDb: closeDb, setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../runtime/src/easy-db/orchestration-store.js");
+  const { closeOrchestrationDb: closeDb, setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../runtime/src/player-one-db/orchestration-store.js");
   closeDb();
   setDbPathForTests(dbPath);
 });
 
 afterEach(async () => {
-  const { closeOrchestrationDb: closeDb, setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../runtime/src/easy-db/orchestration-store.js");
+  const { closeOrchestrationDb: closeDb, setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../runtime/src/player-one-db/orchestration-store.js");
   closeDb();
   setDbPathForTests(null);
   fs.rmSync(stateDir, { recursive: true, force: true });
@@ -177,7 +177,7 @@ describe("memory-system registry identity", () => {
   it("rejects physical-root aliases and fails target binding closed for existing ambiguity", async ({
     skip,
   }) => {
-    const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     const { getMemorySystem, registerMemorySystem } = await import(
       "../../runtime/src/knowledge/memory-systems.js"
     );
@@ -340,7 +340,7 @@ describe("memory-system registry identity", () => {
     insert.run("legacy-b", "workspace-b", "root-b", timestamp, timestamp);
     legacyDb.close();
 
-    const { closeOrchestrationDb: closeDb, getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { closeOrchestrationDb: closeDb, getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     const db = getDb();
     const firstRead = db.prepare(
       "SELECT slug, memory_id, binding_version FROM memory_systems ORDER BY slug",

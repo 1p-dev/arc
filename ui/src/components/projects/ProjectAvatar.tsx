@@ -9,9 +9,9 @@ import {
   getProjectInitialsColor,
 } from "@/lib/project-avatar";
 import { DEFAULT_PROJECT_ID, type Project } from "@/monitors/projects";
-import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
+import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 
-const EASY_MARK_URL = EASY_MARK_DATA_URI;
+const PLAYER_ONE_MARK_URL = PLAYER_ONE_MARK_DATA_URI;
 
 const SIZE_CLASSES = {
   sm: "h-4 w-4 rounded-[3px] text-[7px]",
@@ -142,7 +142,7 @@ export function ProjectAvatar({
   ) {
     return (
       <img
-        src={EASY_MARK_URL}
+        src={PLAYER_ONE_MARK_URL}
         alt=""
         aria-hidden="true"
         decoding="async"

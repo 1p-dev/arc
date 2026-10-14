@@ -99,14 +99,14 @@ export function resolveHookInstallDir(hookId: string, hooksDir?: string): string
   return targetDirResult.path;
 }
 
-async function ensureEasyHooks(manifest: HookPackageManifest) {
+async function ensurePlayerOneHooks(manifest: HookPackageManifest) {
   const hooks = manifest[MANIFEST_KEY]?.hooks;
   if (!Array.isArray(hooks)) {
-    throw new Error("package.json missing openclaw.hooks");
+    throw new Error("package.json missing player-one.hooks");
   }
   const list = hooks.map((e) => (typeof e === "string" ? e.trim() : "")).filter(Boolean);
   if (list.length === 0) {
-    throw new Error("package.json openclaw.hooks is empty");
+    throw new Error("package.json player-one.hooks is empty");
   }
   return list;
 }
@@ -221,7 +221,7 @@ async function installHookPackageFromDir(params: HookPackageInstallParams): Prom
 
   let hookEntries: string[];
   try {
-    hookEntries = await ensureEasyHooks(manifest);
+    hookEntries = await ensurePlayerOneHooks(manifest);
   } catch (err) {
     return { ok: false, error: String(err) };
   }
@@ -256,7 +256,7 @@ async function installHookPackageFromDir(params: HookPackageInstallParams): Prom
     if (!runtime.isPathInside(params.packageDir, hookDir)) {
       return {
         ok: false,
-        error: `openclaw.hooks entry escapes package directory: ${entry}`,
+        error: `player-one.hooks entry escapes package directory: ${entry}`,
       };
     }
     await validateHookDir(hookDir);
@@ -267,7 +267,7 @@ async function installHookPackageFromDir(params: HookPackageInstallParams): Prom
     ) {
       return {
         ok: false,
-        error: `openclaw.hooks entry resolves outside package directory: ${entry}`,
+        error: `player-one.hooks entry resolves outside package directory: ${entry}`,
       };
     }
     const hookName = await resolveHookNameFromDir(hookDir);
@@ -376,7 +376,7 @@ export async function installHooksFromArchive(params: HookArchiveInstallParams):
 
   return await runtime.withExtractedArchiveRoot({
     archivePath,
-    tempDirPrefix: "easy-hook-",
+    tempDirPrefix: "player-one-hook-",
     timeoutMs,
     logger,
     onExtracted: async (rootDir) =>
@@ -412,7 +412,7 @@ export async function installHooksFromNpmSpec(params: {
 
   logger.info?.(`Downloading ${spec.trim()}…`);
   return await runtime.installFromValidatedNpmSpecArchive({
-    tempDirPrefix: "easy-hook-pack-",
+    tempDirPrefix: "player-one-hook-pack-",
     spec,
     timeoutMs,
     expectedIntegrity: params.expectedIntegrity,

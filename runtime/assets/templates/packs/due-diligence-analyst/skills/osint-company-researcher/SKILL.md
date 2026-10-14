@@ -2,7 +2,7 @@
 name: osint-company-researcher
 parent: dd-core
 description: "Build a corporate dossier from primary registry records and filings — keying on the deltas and the absences, not scraping an aggregator's snapshot."
-metadata: {"easy": {"emoji": "🏢", "always": false}}
+metadata: {"player-one": {"emoji": "🏢", "always": false}}
 disable-model-invocation: true
 ---
 

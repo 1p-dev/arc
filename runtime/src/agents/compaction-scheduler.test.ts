@@ -6,16 +6,16 @@ import type { Model } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it, vi } from "vitest";
 import {
-  EasyCompactionSafeSeamPause,
-  createEasyCompactionContinuationGate,
-  createEasyCompactionScheduler,
-  pauseForPendingEasyCompaction,
-  type EasyCompactionRequest,
+  PlayerOneCompactionSafeSeamPause,
+  createPlayerOneCompactionContinuationGate,
+  createPlayerOneCompactionScheduler,
+  pauseForPendingPlayerOneCompaction,
+  type PlayerOneCompactionRequest,
 } from "./compaction-scheduler.js";
 import {
-  captureEasyCompactionSafeSeamSnapshot,
-  removeEasyCompactionSafeSeamSyntheticTail,
-  type EasyCompactionSafeSeamSnapshot,
+  capturePlayerOneCompactionSafeSeamSnapshot,
+  removePlayerOneCompactionSafeSeamSyntheticTail,
+  type PlayerOneCompactionSafeSeamSnapshot,
 } from "./pi-embedded-runner/run/attempt.thread-helpers.js";
 
 const boundaries = {
@@ -25,10 +25,10 @@ const boundaries = {
   reasons: [],
 };
 
-describe("createEasyCompactionScheduler", () => {
-  it("starts exactly one local operation at the Easy trigger", () => {
+describe("createPlayerOneCompactionScheduler", () => {
+  it("starts exactly one local operation at the Player One trigger", () => {
     const onTrigger = vi.fn();
-    const scheduler = createEasyCompactionScheduler({
+    const scheduler = createPlayerOneCompactionScheduler({
       boundaries,
       thresholdEnabled: true,
       onTrigger,
@@ -37,14 +37,14 @@ describe("createEasyCompactionScheduler", () => {
     expect(scheduler.observeProjectedInputTokens(107_999)).toBeUndefined();
     const request = scheduler.observeProjectedInputTokens(108_000);
     expect(request).toMatchObject({
-      mechanism: "local_easy",
+      mechanism: "local_playerOne",
       cause: "estimated_threshold",
       projectedInputTokens: 108_000,
     });
     const refreshedRequest = scheduler.observeProjectedInputTokens(120_000);
     expect(refreshedRequest).not.toBe(request);
     expect(refreshedRequest).toMatchObject({
-      mechanism: "local_easy",
+      mechanism: "local_playerOne",
       projectedInputTokens: 120_000,
     });
     expect(scheduler.getPendingRequest()).toBe(refreshedRequest);
@@ -53,7 +53,7 @@ describe("createEasyCompactionScheduler", () => {
 
   it("refreshes pending diagnostics and clears a request made stale by tool growth", () => {
     const onTrigger = vi.fn();
-    const scheduler = createEasyCompactionScheduler({
+    const scheduler = createPlayerOneCompactionScheduler({
       boundaries,
       thresholdEnabled: true,
       onTrigger,
@@ -108,7 +108,7 @@ describe("createEasyCompactionScheduler", () => {
   });
 
   it("does not trigger while OpenAI server compaction owns the boundary", () => {
-    const scheduler = createEasyCompactionScheduler({
+    const scheduler = createPlayerOneCompactionScheduler({
       boundaries: { ...boundaries, suppression: "openai_server" },
       thresholdEnabled: true,
     });
@@ -118,18 +118,18 @@ describe("createEasyCompactionScheduler", () => {
   });
 
   it("does not trigger during an explicit one-attempt continuation bypass", () => {
-    const scheduler = createEasyCompactionScheduler({
+    const scheduler = createPlayerOneCompactionScheduler({
       boundaries,
       enabled: false,
       thresholdEnabled: true,
     });
 
     expect(scheduler.observeProjectedInputTokens(128_000)).toBeUndefined();
-    expect(() => pauseForPendingEasyCompaction(scheduler)).not.toThrow();
+    expect(() => pauseForPendingPlayerOneCompaction(scheduler)).not.toThrow();
   });
 
   it("does not observe estimated thresholds unless the policy is explicitly enabled", () => {
-    const scheduler = createEasyCompactionScheduler({ boundaries });
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries });
 
     expect(scheduler.observeProjectedInputTokens(128_000)).toBeUndefined();
     expect(scheduler.getPendingRequest()).toBeUndefined();
@@ -137,38 +137,38 @@ describe("createEasyCompactionScheduler", () => {
 
   it("requests immediate compaction when provider output allowance is exhausted", () => {
     const onTrigger = vi.fn();
-    const scheduler = createEasyCompactionScheduler({ boundaries, onTrigger });
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries, onTrigger });
 
     expect(scheduler.requestImmediateCompaction("output_allowance_exhausted")).toMatchObject({
-      mechanism: "local_easy",
+      mechanism: "local_playerOne",
       cause: "output_allowance_exhausted",
       boundaries,
     });
     expect(scheduler.observeProjectedInputTokens(0)).toMatchObject({
       cause: "output_allowance_exhausted",
     });
-    expect(() => pauseForPendingEasyCompaction(scheduler)).toThrowError(EasyCompactionSafeSeamPause);
+    expect(() => pauseForPendingPlayerOneCompaction(scheduler)).toThrowError(PlayerOneCompactionSafeSeamPause);
     expect(onTrigger).toHaveBeenCalledOnce();
   });
 
   it("pauses before the next provider subcall after a post-call crossing", () => {
-    const scheduler = createEasyCompactionScheduler({ boundaries, thresholdEnabled: true });
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries, thresholdEnabled: true });
 
     // message_end is authoritative, but tools from that assistant message must
     // finish before compaction. The following pre-call transform is the safe seam.
     scheduler.observeProjectedInputTokens(108_000);
 
-    expect(() => pauseForPendingEasyCompaction(scheduler)).toThrowError(EasyCompactionSafeSeamPause);
+    expect(() => pauseForPendingPlayerOneCompaction(scheduler)).toThrowError(PlayerOneCompactionSafeSeamPause);
     expect(scheduler.getPendingRequest()).toMatchObject({
-      mechanism: "local_easy",
+      mechanism: "local_playerOne",
       cause: "estimated_threshold",
       projectedInputTokens: 108_000,
     });
   });
 
   it("keeps the pause request when Pi swallows the transform error and reports zero usage", async () => {
-    const sessionDir = mkdtempSync(path.join(tmpdir(), "easy-compaction-safe-seam-"));
-    const scheduler = createEasyCompactionScheduler({ boundaries, thresholdEnabled: true });
+    const sessionDir = mkdtempSync(path.join(tmpdir(), "player-one-compaction-safe-seam-"));
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries, thresholdEnabled: true });
     scheduler.observeProjectedInputTokens(108_000);
 
     const model = {
@@ -180,17 +180,17 @@ describe("createEasyCompactionScheduler", () => {
       throw new Error("the provider must not be called while compaction is pending");
     });
     let paused = false;
-    let pausedRequest: EasyCompactionRequest | undefined;
-    let safeSeamSnapshot: EasyCompactionSafeSeamSnapshot | undefined;
+    let pausedRequest: PlayerOneCompactionRequest | undefined;
+    let safeSeamSnapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
     let syntheticAssistant: AgentMessage | undefined;
     const sessionManager = SessionManager.create(process.cwd(), sessionDir);
     const agent = new Agent({
       initialState: { model, tools: [], messages: [] },
       transformContext: async (messages) => {
-        pauseForPendingEasyCompaction(scheduler, (pause) => {
+        pauseForPendingPlayerOneCompaction(scheduler, (pause) => {
           paused = true;
           pausedRequest = pause.request;
-          safeSeamSnapshot = captureEasyCompactionSafeSeamSnapshot({
+          safeSeamSnapshot = capturePlayerOneCompactionSafeSeamSnapshot({
             session: { agent },
             sessionManager,
           });
@@ -218,19 +218,19 @@ describe("createEasyCompactionScheduler", () => {
         role: "assistant",
         content: [{ type: "text", text: "" }],
         stopReason: "error",
-        errorMessage: "Easy compaction is pending at the next pre-call safe seam",
+        errorMessage: "Player One compaction is pending at the next pre-call safe seam",
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
       });
       expect(scheduler.getPendingRequest()).toBeUndefined();
       expect(pausedRequest).toMatchObject({
-        mechanism: "local_easy",
+        mechanism: "local_playerOne",
         cause: "estimated_threshold",
         projectedInputTokens: 108_000,
         boundaries,
       });
 
       expect(
-        removeEasyCompactionSafeSeamSyntheticTail({
+        removePlayerOneCompactionSafeSeamSyntheticTail({
           request: pausedRequest,
           snapshot: safeSeamSnapshot,
           session: { agent },
@@ -261,19 +261,19 @@ describe("createEasyCompactionScheduler", () => {
   });
 
   it("does not remove a same-text assistant error with the wrong Pi shape", () => {
-    const scheduler = createEasyCompactionScheduler({ boundaries, thresholdEnabled: true });
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries, thresholdEnabled: true });
     const request = scheduler.observeProjectedInputTokens(108_000);
     const sessionManager = SessionManager.inMemory("unrelated-error");
     sessionManager.appendMessage({ role: "user", content: "continue", timestamp: 1 });
     const session = {
       agent: { state: { messages: sessionManager.buildSessionContext().messages } },
     };
-    const snapshot = captureEasyCompactionSafeSeamSnapshot({ session, sessionManager });
+    const snapshot = capturePlayerOneCompactionSafeSeamSnapshot({ session, sessionManager });
     sessionManager.appendMessage({
       role: "assistant",
       content: [{ type: "text", text: "" }],
       stopReason: "error",
-      errorMessage: "Easy compaction is pending at the next pre-call safe seam",
+      errorMessage: "Player One compaction is pending at the next pre-call safe seam",
       api: "openai-completions",
       provider: "test",
       model: "test-model",
@@ -291,7 +291,7 @@ describe("createEasyCompactionScheduler", () => {
     const leafId = sessionManager.getLeafId();
 
     expect(
-      removeEasyCompactionSafeSeamSyntheticTail({
+      removePlayerOneCompactionSafeSeamSyntheticTail({
         request,
         snapshot,
         session,
@@ -304,25 +304,25 @@ describe("createEasyCompactionScheduler", () => {
     expect(sessionManager.getLeafId()).toBe(leafId);
     expect(sessionManager.buildSessionContext().messages.at(-1)).toMatchObject({
       role: "assistant",
-      errorMessage: "Easy compaction is pending at the next pre-call safe seam",
+      errorMessage: "Player One compaction is pending at the next pre-call safe seam",
       usage: { input: 1 },
     });
   });
 
   it("removes the live Anthropic Pi empty-content safe-seam sentinel", () => {
-    const scheduler = createEasyCompactionScheduler({ boundaries, thresholdEnabled: true });
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries, thresholdEnabled: true });
     const request = scheduler.observeProjectedInputTokens(108_000);
     const sessionManager = SessionManager.inMemory("anthropic-safe-seam");
     sessionManager.appendMessage({ role: "user", content: "continue", timestamp: 1 });
     const session = {
       agent: { state: { messages: sessionManager.buildSessionContext().messages } },
     };
-    const snapshot = captureEasyCompactionSafeSeamSnapshot({ session, sessionManager });
+    const snapshot = capturePlayerOneCompactionSafeSeamSnapshot({ session, sessionManager });
     sessionManager.appendMessage({
       role: "assistant",
       content: [],
       stopReason: "error",
-      errorMessage: "Easy compaction is pending at the next pre-call safe seam",
+      errorMessage: "Player One compaction is pending at the next pre-call safe seam",
       api: "anthropic-messages",
       provider: "anthropic",
       model: "claude-haiku-4-5-20251001",
@@ -339,7 +339,7 @@ describe("createEasyCompactionScheduler", () => {
     session.agent.state.messages = sessionManager.buildSessionContext().messages;
 
     expect(
-      removeEasyCompactionSafeSeamSyntheticTail({
+      removePlayerOneCompactionSafeSeamSyntheticTail({
         request,
         snapshot,
         session,
@@ -356,13 +356,13 @@ describe("createEasyCompactionScheduler", () => {
   });
 
   it("continues through a pre-call seam while no compaction is pending", () => {
-    const scheduler = createEasyCompactionScheduler({ boundaries });
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries });
 
-    expect(() => pauseForPendingEasyCompaction(scheduler)).not.toThrow();
+    expect(() => pauseForPendingPlayerOneCompaction(scheduler)).not.toThrow();
   });
 
   it("does not apply a threshold-only retry bypass to output exhaustion", () => {
-    const gate = createEasyCompactionContinuationGate();
+    const gate = createPlayerOneCompactionContinuationGate();
 
     expect(
       gate.resolvePausedCompaction({
@@ -376,9 +376,9 @@ describe("createEasyCompactionScheduler", () => {
   });
 });
 
-describe("createEasyCompactionContinuationGate", () => {
+describe("createPlayerOneCompactionContinuationGate", () => {
   it("consumes a no-history threshold bypass exactly once", () => {
-    const gate = createEasyCompactionContinuationGate();
+    const gate = createPlayerOneCompactionContinuationGate();
 
     expect(
       gate.resolvePausedCompaction({
@@ -394,7 +394,7 @@ describe("createEasyCompactionContinuationGate", () => {
   it.each(["base_prompt_exceeds_model_window", "newest_turn_exceeds_model_window"] as const)(
     "preserves the typed impossible-fit outcome %s",
     (reason) => {
-      const gate = createEasyCompactionContinuationGate();
+      const gate = createPlayerOneCompactionContinuationGate();
 
       expect(gate.resolvePausedCompaction({ ok: true, compacted: false, reason })).toEqual({
         action: "impossible_fit",

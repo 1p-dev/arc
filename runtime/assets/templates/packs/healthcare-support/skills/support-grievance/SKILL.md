@@ -2,7 +2,7 @@
 name: support-grievance
 parent: patient-support-core
 description: "Complaint-vs-grievance classification, de-escalation that lands, and a written response that survives discovery and the CMS clock."
-metadata: {"easy": {"emoji": "🤝", "always": false}}
+metadata: {"player-one": {"emoji": "🤝", "always": false}}
 disable-model-invocation: true
 ---
 

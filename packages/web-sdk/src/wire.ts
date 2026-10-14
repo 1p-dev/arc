@@ -7,11 +7,11 @@
  * enum values this file needs are therefore numbers, and
  * `test/wire.test.ts` pins them against the SDK's own enums.
  *
- * WHAT EASY READS AND WRITES, beyond plain A2A, and where the runtime owns it:
+ * WHAT PLAYER_ONE READS AND WRITES, beyond plain A2A, and where the runtime owns it:
  *
- *   message.metadata["easy.caller"]  = { kind }   `runtime/src/a2a/open/caller-declaration.ts`
- *   message.metadata["easy.visitor"] = { id }     `runtime/src/a2a/open/visitor-declaration.ts`
- *   reply.metadata["easy.a2a"].author             `runtime/src/a2a/wire/reply-author.ts`
+ *   message.metadata["player-one.caller"]  = { kind }   `runtime/src/a2a/open/caller-declaration.ts`
+ *   message.metadata["player-one.visitor"] = { id }     `runtime/src/a2a/open/visitor-declaration.ts`
+ *   reply.metadata["player-one.a2a"].author             `runtime/src/a2a/wire/reply-author.ts`
  *   refusal.metadata.reason                       `runtime/src/a2a/open/limits.ts`
  */
 
@@ -23,9 +23,9 @@ import { VISITOR_METADATA_KEY } from "./visitor.js";
 export const ROLE_USER = 1 as Message["role"];
 
 /** The key a public caller declares itself under. */
-export const CALLER_METADATA_KEY = "easy.caller";
-/** The one key Easy writes into a reply's metadata. */
-export const EASY_METADATA_KEY = "easy.a2a";
+export const CALLER_METADATA_KEY = "player-one.caller";
+/** The one key Player One writes into a reply's metadata. */
+export const PLAYER_ONE_METADATA_KEY = "player-one.a2a";
 /** The key a refusing message names its limit under. */
 export const REFUSAL_METADATA_KEY = "reason";
 
@@ -136,7 +136,7 @@ export function partsText(parts: readonly Part[] | undefined): string {
 
 /** Who wrote this message, when it says. */
 export function messageAuthor(message: Message | undefined): Author | undefined {
-  const easy = message?.metadata?.[EASY_METADATA_KEY] as { author?: { kind?: unknown; displayName?: unknown } } | undefined;
+  const easy = message?.metadata?.[PLAYER_ONE_METADATA_KEY] as { author?: { kind?: unknown; displayName?: unknown } } | undefined;
   const author = easy?.author;
   if (!author || (author.kind !== "agent" && author.kind !== "person") || typeof author.displayName !== "string") {
     return undefined;

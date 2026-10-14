@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { resolveAgentConfig, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { appendCronStyleCurrentTimeLine } from "../agents/current-time.js";
 import { resolveEffectiveMessagesConfig } from "../agents/identity.js";
@@ -18,7 +18,7 @@ import { SENTRY_TOKEN } from "../auto-reply/tokens.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { getChannelPlugin } from "../channels/plugins/index.js";
 import type { ChannelHeartbeatDeps } from "../channels/plugins/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import {
   resolveAgentIdFromSessionKey,
@@ -96,15 +96,15 @@ type SentryAgentState = {
 
 export type SentryRunner = {
   stop: () => void;
-  updateConfig: (cfg: EasyConfig) => void;
+  updateConfig: (cfg: PlayerOneConfig) => void;
 };
 
-function hasExplicitSentryAgents(cfg: EasyConfig) {
+function hasExplicitSentryAgents(cfg: PlayerOneConfig) {
   const list = cfg.agents?.list ?? [];
   return list.some((entry) => Boolean(entry?.sentry));
 }
 
-function resolveSentryConfig(cfg: EasyConfig, agentId?: string): SentryConfig | undefined {
+function resolveSentryConfig(cfg: PlayerOneConfig, agentId?: string): SentryConfig | undefined {
   const defaults = cfg.agents?.defaults?.sentry;
   if (!agentId) {
     return defaults;
@@ -116,7 +116,7 @@ function resolveSentryConfig(cfg: EasyConfig, agentId?: string): SentryConfig | 
   return { ...defaults, ...overrides };
 }
 
-function resolveSentryAgents(cfg: EasyConfig): SentryAgent[] {
+function resolveSentryAgents(cfg: PlayerOneConfig): SentryAgent[] {
   const list = cfg.agents?.list ?? [];
   if (hasExplicitSentryAgents(cfg)) {
     return list
@@ -131,15 +131,15 @@ function resolveSentryAgents(cfg: EasyConfig): SentryAgent[] {
   return [{ agentId: fallbackId, sentry: resolveSentryConfig(cfg, fallbackId) }];
 }
 
-export function resolveSentryPrompt(cfg: EasyConfig, sentry?: SentryConfig) {
+export function resolveSentryPrompt(cfg: PlayerOneConfig, sentry?: SentryConfig) {
   return resolveSentryPromptText(sentry?.prompt ?? cfg.agents?.defaults?.sentry?.prompt);
 }
 
-function resolveSentryAckMaxChars(cfg: EasyConfig, sentry?: SentryConfig) {
+function resolveSentryAckMaxChars(cfg: PlayerOneConfig, sentry?: SentryConfig) {
   return Math.max(0, sentry?.ackMaxChars ?? cfg.agents?.defaults?.sentry?.ackMaxChars ?? DEFAULT_SENTRY_ACK_MAX_CHARS);
 }
 
-function resolveSentrySession(cfg: EasyConfig, agentId?: string) {
+function resolveSentrySession(cfg: PlayerOneConfig, agentId?: string) {
   const sessionCfg = cfg.session;
   const scope = sessionCfg?.scope ?? "per-sender";
   const resolvedAgentId = normalizeAgentId(agentId ?? resolveDefaultAgentId(cfg));
@@ -297,7 +297,7 @@ function resolveSentryReasonFlags(reason?: string): SentryReasonFlags {
 }
 
 async function resolveSentryPreflight(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   sentry?: SentryConfig;
   reason?: string;
@@ -378,7 +378,7 @@ function appendSentryWorkspacePathHint(prompt: string, workspaceDir: string): st
 }
 
 function resolveSentryRunPrompt(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sentry?: SentryConfig;
   preflight: SentryPreflight;
   canRelayToUser: boolean;
@@ -414,7 +414,7 @@ function resolveSentryRunPrompt(params: {
 }
 
 export async function runSentryOnce(opts: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentId?: string;
   sessionKey?: string;
   sentry?: SentryConfig;
@@ -834,7 +834,7 @@ export async function runSentryOnce(opts: {
 }
 
 export function startSentryRunner(opts: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   runtime?: RuntimeEnv;
   abortSignal?: AbortSignal;
   runOnce?: typeof runSentryOnce;
@@ -894,7 +894,7 @@ export function startSentryRunner(opts: {
     state.timer.unref?.();
   };
 
-  const updateConfig = (cfg: EasyConfig) => {
+  const updateConfig = (cfg: PlayerOneConfig) => {
     if (state.stopped) {
       return;
     }

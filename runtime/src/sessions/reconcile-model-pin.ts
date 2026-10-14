@@ -11,7 +11,7 @@
 // chat.history), so the chip shows what the next turn will actually run. The
 // order is the superseded move first, then the provider move on its result.
 
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { preferSubscriptionForSessionModelPin } from "./subscription-preferred-pin.js";
 import { supersedeSessionModelPin } from "./superseded-model-pin.js";
@@ -19,7 +19,7 @@ import { supersedeSessionModelPin } from "./superseded-model-pin.js";
 /** Returns true when either move changed the entry. No scan and no store read: only `entry` is touched. */
 export function reconcileSessionModelPin(params: {
   entry: SessionEntry | undefined;
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   storePath?: string;
   sessionKey?: string;
 }): boolean {

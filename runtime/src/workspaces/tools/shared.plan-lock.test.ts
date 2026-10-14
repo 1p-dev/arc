@@ -14,8 +14,8 @@ import { flowdownCompilePlanLockMessage } from "./shared.js";
  * with a hand-rolled `resolved === planPath || planPath.startsWith(...)`. That
  * comparison is the deploy-93 class: the job's workspace uri and the caller's
  * ref are two independently resolved routes to one directory, and two routes to
- * one directory routinely differ in spelling -- `~/.openclaw` is a symlink onto
- * `~/.easy` on every migrated host. A byte comparison calls them different
+ * one directory routinely differ in spelling -- `~/.1p` is a symlink onto
+ * `~/.1p` on every migrated host. A byte comparison calls them different
  * files and the lock silently does not fire. `isSamePath`/`isWithin` fold them.
  *
  * The last case here is that fix, and it is red against the byte comparison.
@@ -58,7 +58,7 @@ function ref(uri: string): WorkspaceRef {
 }
 
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-plan-lock-"));
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-plan-lock-"));
   fs.mkdirSync(path.join(root, "real", "docs"), { recursive: true });
   fs.writeFileSync(path.join(root, "real", "docs", "plan.md"), "# plan\n");
   getJobIdForSession.mockReturnValue(JOB_ID);

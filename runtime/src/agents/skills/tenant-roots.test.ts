@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveEasyManagedSkillsDir } from "../../canon/paths.js";
-import type { EasyConfig } from "../../config/config.js";
+import { resolvePlayerOneManagedSkillsDir } from "../../canon/paths.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { installSkill } from "../skills-install.js";
 import { buildWorkspaceSkillStatus } from "../skills-status.js";
 import { applySkillEnvOverrides } from "./env-overrides.js";
@@ -13,7 +13,7 @@ import { clearWorkspaceSkillCachesForTest, loadWorkspaceSkillEntries } from "./w
 /**
  * The container-tenant layout, laid out for real on disk (#751).
  *
- * A tenant sets `EASY_STATE_DIR=/data/state` and skills-sync writes under the
+ * A tenant sets `PLAYER_ONE_STATE_DIR=/data/state` and skills-sync writes under the
  * CONFIG HOME, so the two roots are different directories and only one of them
  * holds skills. Every reader here used to derive the managed root from the
  * runtime's `CONFIG_DIR`, which IS the state dir once that variable is set, and
@@ -63,14 +63,14 @@ type Tenant = {
 };
 
 /**
- * `EASY_STATE_DIR` at a directory that EXISTS and holds no `skills/`, beside a
+ * `PLAYER_ONE_STATE_DIR` at a directory that EXISTS and holds no `skills/`, beside a
  * config home that holds `skills/` and `custom-skills/`. A state dir that were
  * merely absent would let a reader pass for the wrong reason.
  */
 function makeTenant(): Tenant {
   const root = makeTempRoot("tenant-skill-roots-");
   const home = path.join(root, "home");
-  const configHome = path.join(home, ".openclaw");
+  const configHome = path.join(home, ".1p");
   const managedDir = path.join(configHome, "skills");
   const customDir = path.join(configHome, "custom-skills");
   const stateDir = path.join(root, "data", "state");
@@ -84,14 +84,14 @@ function makeTenant(): Tenant {
 /** The tenant's environment, plus the two roots that must not leak in from this box. */
 function enterTenant(tenant: Tenant, opts?: { stateDir?: boolean }): void {
   vi.stubEnv("HOME", tenant.home);
-  vi.stubEnv("EASY_HOME", "");
-  vi.stubEnv("OPENCLAW_HOME", "");
-  vi.stubEnv("EASY_STATE_DIR", opts?.stateDir === false ? "" : tenant.stateDir);
-  vi.stubEnv("OPENCLAW_STATE_DIR", "");
+  vi.stubEnv("PLAYER_ONE_HOME", "");
+  vi.stubEnv("PLAYER_ONE_HOME", "");
+  vi.stubEnv("PLAYER_ONE_STATE_DIR", opts?.stateDir === false ? "" : tenant.stateDir);
+  vi.stubEnv("PLAYER_ONE_STATE_DIR", "");
   // The shipped tree and the bundled plugins are their own roots; an empty one
   // each keeps this file's assertions about the MANAGED root.
-  vi.stubEnv("EASY_BUNDLED_SKILLS_DIR", makeTempRoot("tenant-skill-bundled-"));
-  vi.stubEnv("EASY_BUNDLED_PLUGINS_DIR", path.join(tenant.stateDir, "no-such-bundled-plugins"));
+  vi.stubEnv("PLAYER_ONE_BUNDLED_SKILLS_DIR", makeTempRoot("tenant-skill-bundled-"));
+  vi.stubEnv("PLAYER_ONE_BUNDLED_PLUGINS_DIR", path.join(tenant.stateDir, "no-such-bundled-plugins"));
 }
 
 function skillNames(entries: Array<{ skill: { name: string } }>): string[] {
@@ -115,7 +115,7 @@ describe("the managed skills root on a container tenant", () => {
     const tenant = makeTenant();
     enterTenant(tenant);
 
-    expect(resolveEasyManagedSkillsDir()).toBe(tenant.managedDir);
+    expect(resolvePlayerOneManagedSkillsDir()).toBe(tenant.managedDir);
     expect(fs.existsSync(path.join(tenant.stateDir, "skills"))).toBe(false);
   });
 
@@ -130,7 +130,7 @@ describe("the managed skills root on a container tenant", () => {
     expect(skillNames(entries)).toContain("tenant-managed");
     const managed = entries.find((entry) => entry.skill.name === "tenant-managed");
     expect(managed?.skill.filePath).toBe(path.join(tenant.managedDir, "tenant-managed", "SKILL.md"));
-    expect(managed?.skill.sourceInfo.source).toBe("openclaw-managed");
+    expect(managed?.skill.sourceInfo.source).toBe("player-one-managed");
   });
 
   it("lists them through the real status builder, with the root it names on the wire", () => {
@@ -148,7 +148,7 @@ describe("the managed skills root on a container tenant", () => {
     const tenant = makeTenant();
     enterTenant(tenant);
     writeSkill(tenant.customDir, "tenant-custom");
-    const config = { skills: { load: { extraDirs: [tenant.customDir] } } } as unknown as EasyConfig;
+    const config = { skills: { load: { extraDirs: [tenant.customDir] } } } as unknown as PlayerOneConfig;
 
     const entries = loadWorkspaceSkillEntries(tenant.workspaceDir, { config });
 
@@ -161,7 +161,7 @@ describe("the managed skills root on a container tenant", () => {
     writeSkill(tenant.managedDir, "tenant-managed");
     const config = {
       skills: { entries: { "tenant-managed": { env: { TENANT_SKILL_MODE: "from-config" } } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const entries = loadWorkspaceSkillEntries(tenant.workspaceDir, { config });
     expect(skillNames(entries)).toContain("tenant-managed");
@@ -255,7 +255,7 @@ describe("a bare-metal box, where the two roots are one directory", () => {
 
     // The config home IS the state dir here, which is the layout every dev box
     // and every mai deploy has, and the answer must be the one it always gave.
-    expect(resolveEasyManagedSkillsDir()).toBe(tenant.managedDir);
+    expect(resolvePlayerOneManagedSkillsDir()).toBe(tenant.managedDir);
 
     const report = buildWorkspaceSkillStatus(tenant.workspaceDir);
     expect(report.managedSkillsDir).toBe(tenant.managedDir);

@@ -3,7 +3,7 @@
  *
  * One responsibility: which hosted chat an invite token opens, for which
  * publication, and whether it still may. The table is created by the one
- * migration owner (`../../easy-db/schema.ts`); nothing here creates or alters
+ * migration owner (`../../player-one-db/schema.ts`); nothing here creates or alters
  * it.
  *
  * THE TOKEN IS NEVER HERE. The row holds its SHA-256 digest and the lookup is
@@ -13,7 +13,7 @@
  * sends, and nowhere on this instance after that.
  */
 
-import { runEasyDbWrite } from "../../easy-db/database.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { db, optionalNumber, type Row } from "../store/rows.js";
 
 export type A2aChatInvite = {
@@ -72,7 +72,7 @@ function rowToInvite(row: Row): A2aChatInvite {
 }
 
 export async function insertA2aChatInvite(invite: A2aChatInvite): Promise<void> {
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `INSERT INTO a2a_chat_invites
@@ -120,7 +120,7 @@ export function listA2aChatInvites(filter: { localSessionKey?: string } = {}): A
 
 /** End an invite. Terminal and idempotent: a second revoke keeps the first time. */
 export async function revokeA2aChatInvite(inviteId: string, now: number): Promise<A2aChatInvite | null> {
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare("UPDATE a2a_chat_invites SET revoked_at = ?, updated_at = ? WHERE invite_id = ? AND revoked_at IS NULL")
       .run(now, now, inviteId),
@@ -136,7 +136,7 @@ export async function revokeA2aChatInvite(inviteId: string, now: number): Promis
  * expiry that lands between a caller's read and this write is honoured.
  */
 export async function takeA2aChatInviteUse(inviteId: string, now: number): Promise<boolean> {
-  const result = await runEasyDbWrite(() =>
+  const result = await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_chat_invites SET uses = uses + 1, updated_at = ?

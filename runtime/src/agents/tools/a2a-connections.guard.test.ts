@@ -77,7 +77,7 @@ describe("a loopback link from a model, and the one switch that opens it", () =>
   // so there, and only there (`a2a/two-instance-test-mode.ts`), the tool's
   // pairing calls may reach it. Proved by whether a socket reached a real
   // listener, which is the thing the guard exists to prevent.
-  const TEST_MODE_KEYS = ["EASY_TEST_HARNESS_PROVIDER", A2A_TWO_INSTANCE_TEST_ENV] as const;
+  const TEST_MODE_KEYS = ["PLAYER_ONE_TEST_HARNESS_PROVIDER", A2A_TWO_INSTANCE_TEST_ENV] as const;
   let saved: Record<string, string | undefined> = {};
   let server: http.Server;
   let requests = 0;
@@ -120,13 +120,13 @@ describe("a loopback link from a model, and the one switch that opens it", () =>
   it("never opens one on the harness provider alone, without the two-instance switch", async () => {
     // A development host may run with the harness provider on; that must not
     // open a private address to a model.
-    process.env.EASY_TEST_HARNESS_PROVIDER = "1";
+    process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
     await run({ action: "request", url: `${origin}/__a2a__/share/${TOKEN}` });
     expect(requests).toBe(0);
   }, 30_000);
 
   it("reaches it in the two-instance test mode, which no deployment sets", async () => {
-    process.env.EASY_TEST_HARNESS_PROVIDER = "1";
+    process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
     process.env[A2A_TWO_INSTANCE_TEST_ENV] = "40000";
     await run({ action: "request", url: `${origin}/__a2a__/share/${TOKEN}` });
     expect(requests).toBeGreaterThan(0);

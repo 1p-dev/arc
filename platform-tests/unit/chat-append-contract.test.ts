@@ -33,7 +33,7 @@ const mocks = vi.hoisted(() => ({
     sessionId: "sid-1",
     filePath: "/tmp/sid-1.jsonl",
     created: false,
-    easySessionVersion: 4,
+    playerOneSessionVersion: 4,
   })),
   deliver: vi.fn(async (_params: { input: Record<string, any>; [key: string]: unknown }) => ({
     deliveryId: "d-1",
@@ -130,7 +130,7 @@ beforeEach(() => {
     sessionId: "sid-1",
     filePath: "/tmp/sid-1.jsonl",
     created: false,
-    easySessionVersion: 4,
+    playerOneSessionVersion: 4,
   });
   mocks.deliver.mockResolvedValue({ deliveryId: "d-1", status: "queued" });
   mocks.appendSystemEntryInSessionLane.mockResolvedValue({ ok: true });
@@ -282,13 +282,13 @@ describe("chat.appendMessage: the plain append", () => {
       timestamp: expect.any(Number),
       idempotencyKey: "k-1",
       // A plain append starts no run, so the closer must walk past it (#736).
-      openclawAppendedWithoutRun: true,
+      playerOneAppendedWithoutRun: true,
     });
     expect(mocks.sessionIndexOnStart).toHaveBeenCalledWith({
       sessionKey: SESSION,
       sessionId: "sid-1",
       agentId: "ada",
-      easySessionVersion: 4,
+      playerOneSessionVersion: 4,
     });
     expect(mocks.sessionIndexOnMessage).toHaveBeenCalledWith({
       sessionKey: SESSION,
@@ -311,7 +311,7 @@ describe("chat.appendMessage: the plain append", () => {
       sessionId: "sid-new",
       filePath: "/tmp/sid-new.jsonl",
       created: true,
-      easySessionVersion: 4,
+      playerOneSessionVersion: 4,
     });
     expect(
       (await call("chat.appendMessage", { sessionKey: SESSION, message: "hi", role: "user" }))
@@ -375,7 +375,7 @@ describe("chat.appendMessage: the inline user-turn cap", () => {
       error: "inline_user_turn_rejected",
       message:
         `Attempted inline text: ${LIMIT_BYTES + 1} UTF-8 bytes. Limit: ${LIMIT_BYTES} bytes. ` +
-        "Cut the long text, then paste it into the composer again so Easy adds it as a pasted-text attachment.",
+        "Cut the long text, then paste it into the composer again so Player One adds it as a pasted-text attachment.",
       details: {
         inlineUserTurnRejected: true,
         code: "inline_user_turn_rejected",

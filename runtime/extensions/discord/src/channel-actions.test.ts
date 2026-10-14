@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
-import type { ChannelMessageActionContext } from "easy/plugin-sdk/channel-contract";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import type { ChannelMessageActionContext } from "player-one/plugin-sdk/channel-contract";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { describe, expect, it, vi } from "vitest";
 
 const handleDiscordMessageActionMock = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
@@ -20,7 +20,7 @@ describe("discordMessageActions", () => {
             enabled: true,
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
     });
 
     expect(discovery).toEqual({
@@ -45,7 +45,7 @@ describe("discordMessageActions", () => {
             },
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
     });
 
     expect(discovery?.capabilities).toEqual(["interactive", "components"]);
@@ -65,7 +65,7 @@ describe("discordMessageActions", () => {
             token: "Bot token-main",
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
     });
     const schema = discovery?.schema;
     if (!schema || Array.isArray(schema)) {
@@ -102,7 +102,7 @@ describe("discordMessageActions", () => {
           token: "Bot token-main",
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const toolContext: ChannelMessageActionContext["toolContext"] = {
       currentChannelProvider: "discord",
     };

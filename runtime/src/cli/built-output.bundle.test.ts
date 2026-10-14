@@ -82,8 +82,8 @@ function runNode(args: string[]) {
     ...process.env,
     HOME: testHome,
     NO_COLOR: "1",
-    EASY_CONFIG_PATH: path.join(testState, "openclaw.json"),
-    EASY_STATE_DIR: testState,
+    PLAYER_ONE_CONFIG_PATH: path.join(testState, "1p.json"),
+    PLAYER_ONE_STATE_DIR: testState,
   };
   delete env.NODE_OPTIONS;
   delete env.NODE_PATH;
@@ -125,7 +125,7 @@ function commandFailure(result: ReturnType<typeof runNode>): string {
 
 describe.sequential("built CLI and Feishu runtime output", () => {
   beforeAll(async () => {
-    tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-built-cli-feishu-"));
+    tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-built-cli-feishu-"));
     packageRoot = path.join(tempRoot, "package");
     outDir = path.join(packageRoot, "dist");
     testHome = path.join(tempRoot, "home");

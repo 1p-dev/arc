@@ -99,19 +99,19 @@ describe("part and archive names", () => {
     expect(instanceArchivePath("databases", "state", "usage.db", true)).toBe(
       "instance/secrets/databases/state/usage.db",
     );
-    expect(rowDumpArchivePath("easy.db", "ui_preferences", false)).toBe("instance/rows/easy.db/ui_preferences.jsonl");
+    expect(rowDumpArchivePath("1p.db", "ui_preferences", false)).toBe("instance/rows/1p.db/ui_preferences.jsonl");
     for (const bad of ["", "/etc/passwd", "a/../b", "a//b", "a\\b", "./a"]) {
       expect(isSafeRelativePath(bad)).toBe(false);
       expect(() => instanceArchivePath("files", "home", bad, false)).toThrow("unsafe_instance_path");
     }
-    expect(() => rowDumpArchivePath("easy.db", "x; drop", false)).toThrow("unsafe_table_name");
+    expect(() => rowDumpArchivePath("1p.db", "x; drop", false)).toThrow("unsafe_table_name");
     expect(() => restoreStagingDir("../x")).toThrow("invalid_import_id");
     expect(restoreStagingDir("imp1")).toBe(".restore/imp1");
   });
 
   it("gives every census store a distinct key", () => {
     expect(censusKey({ kind: "path", root: "state", path: "usage.db" })).toBe("path:state:usage.db");
-    expect(censusKey({ kind: "table", database: "easy.db", table: "api_keys" })).toBe("table:easy.db:api_keys");
+    expect(censusKey({ kind: "table", database: "1p.db", table: "api_keys" })).toBe("table:1p.db:api_keys");
     expect(censusKey({ kind: "configKey", key: "models" })).toBe("config:models");
   });
 });

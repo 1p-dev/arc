@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
  * corner and the search pill) mounts only once the runtime is connected, so a spec
  * that looks at the shell's chrome has to sign in first. The dev server shows
  * the username and password form when ui/.env points it at an instance
- * (VITE_SIDECAR_URL); this fills it from EASY_USER and EASY_PASS and waits
+ * (VITE_SIDECAR_URL); this fills it from PLAYER_ONE_USER and PLAYER_ONE_PASS and waits
  * for the shell. Without the two variables such a spec is skipped. The
  * "Connect to runtime" form shown without an instance takes a socket URL and
  * token instead and is not handled here.
@@ -17,15 +17,15 @@ import type { Page } from "@playwright/test";
  * another port the sign-in comes back "Couldn't sign in", which this reports
  * as such instead of waiting for a shell that never mounts.
  */
-export const SHELL_SIGN_IN_AVAILABLE = Boolean(process.env.EASY_USER && process.env.EASY_PASS);
+export const SHELL_SIGN_IN_AVAILABLE = Boolean(process.env.PLAYER_ONE_USER && process.env.PLAYER_ONE_PASS);
 
 export const SHELL_SIGN_IN_SKIP_REASON =
-  "needs a signed-in instance: set EASY_USER and EASY_PASS (the shell mounts only once the runtime is connected)";
+  "needs a signed-in instance: set PLAYER_ONE_USER and PLAYER_ONE_PASS (the shell mounts only once the runtime is connected)";
 
 export async function signInToShell(page: Page): Promise<void> {
-  const user = process.env.EASY_USER;
-  const pass = process.env.EASY_PASS;
-  if (!user || !pass) throw new Error("signInToShell needs EASY_USER and EASY_PASS");
+  const user = process.env.PLAYER_ONE_USER;
+  const pass = process.env.PLAYER_ONE_PASS;
+  if (!user || !pass) throw new Error("signInToShell needs PLAYER_ONE_USER and PLAYER_ONE_PASS");
 
   await page.goto("/");
   const password = page.getByPlaceholder(/Enter your password/i);

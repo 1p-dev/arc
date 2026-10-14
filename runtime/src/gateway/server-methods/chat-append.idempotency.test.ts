@@ -88,7 +88,7 @@ beforeEach(() => {
     sessionId: "sid-1",
     filePath: transcriptPath,
     created: false,
-    easySessionVersion: 4,
+    playerOneSessionVersion: 4,
   });
 });
 

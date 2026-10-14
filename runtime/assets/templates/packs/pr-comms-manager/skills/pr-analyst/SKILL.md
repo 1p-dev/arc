@@ -2,7 +2,7 @@
 name: pr-analyst
 parent: pr-core
 description: "Tie earned coverage to business outcomes — quality scoring, leading indicators, and attribution that survives no-click reality."
-metadata: {"easy": {"emoji": "📊", "always": false}}
+metadata: {"player-one": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

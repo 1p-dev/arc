@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramPlugin } from "../extensions/telegram/src/channel.js";
 import type { ChannelId, ChannelPlugin } from "../src/channels/plugins/types.js";
-import type { EasyConfig } from "../src/config/config.js";
+import type { PlayerOneConfig } from "../src/config/config.js";
 import { createChannelManager } from "../src/gateway/server-channels.js";
 import { createSubsystemLogger, type SubsystemLogger, runtimeForLogger } from "../src/logging/subsystem.js";
 import { createEmptyPluginRegistry, type PluginRegistry } from "../src/plugins/registry.js";
@@ -14,7 +14,7 @@ const envRef = (id: string) => ({ source: "env", provider: "default", id }) as c
 // (TelegramAccountSchemaBase takes a SecretInput) but TelegramAccountConfig types
 // as a plain string. A SecretRef that is never resolved is the whole point of
 // this test, so the fixture keeps its real shape and is widened through unknown.
-function createConfig(source: "account" | "inherited"): EasyConfig {
+function createConfig(source: "account" | "inherited"): PlayerOneConfig {
   const config = {
     channels: {
       telegram: {
@@ -29,7 +29,7 @@ function createConfig(source: "account" | "inherited"): EasyConfig {
       },
     },
   };
-  return config as unknown as EasyConfig;
+  return config as unknown as PlayerOneConfig;
 }
 
 describe("Telegram disabled SecretRefs in runtime snapshots", () => {

@@ -7,7 +7,7 @@ type PluginManifestShape = {
   id?: unknown;
 };
 
-type EasyPackageShape = {
+type PlayerOnePackageShape = {
   name?: unknown;
   openclaw?: {
     install?: {
@@ -51,7 +51,7 @@ function readBundledPluginRecords(): BundledPluginRecord[] {
   for (const dirName of fs.readdirSync(EXTENSIONS_ROOT).toSorted()) {
     const rootDir = path.join(EXTENSIONS_ROOT, dirName);
     const packagePath = path.join(rootDir, "package.json");
-    // Either spelling of the manifest pair: Easy-authored extensions carry
+    // Either spelling of the manifest pair: Player One-authored extensions carry
     // easy.plugin.json, the inherited ones keep openclaw.plugin.json.
     const manifestPath = resolvePluginManifestPathIn(rootDir);
     if (!fs.existsSync(packagePath) || !fs.existsSync(manifestPath)) {
@@ -59,7 +59,7 @@ function readBundledPluginRecords(): BundledPluginRecord[] {
     }
 
     const manifest = readJsonFile<PluginManifestShape>(manifestPath);
-    const pkg = readJsonFile<EasyPackageShape>(packagePath);
+    const pkg = readJsonFile<PlayerOnePackageShape>(packagePath);
     const manifestId = normalizeText(manifest.id);
     const packageName = normalizeText(pkg.name);
     if (!manifestId || !packageName) {
@@ -78,7 +78,7 @@ function readBundledPluginRecords(): BundledPluginRecord[] {
 }
 
 function resolveAllowedPackageNamesForId(pluginId: string): string[] {
-  return ALLOWED_PACKAGE_SUFFIXES.map((suffix) => `@openclaw/${pluginId}${suffix}`);
+  return ALLOWED_PACKAGE_SUFFIXES.map((suffix) => `@player-one/${pluginId}${suffix}`);
 }
 
 describe("bundled plugin naming guardrails", () => {
@@ -89,7 +89,7 @@ describe("bundled plugin naming guardrails", () => {
 
     expect(
       mismatches,
-      `Bundled extension package names must stay anchored to the manifest id via @openclaw/<id> or an approved suffix (${ALLOWED_PACKAGE_SUFFIXES.join(", ")}). Update the plugin naming docs and this invariant before adding a new naming form.\nFound: ${mismatches.join(", ") || "<none>"}`,
+      `Bundled extension package names must stay anchored to the manifest id via @player-one/<id> or an approved suffix (${ALLOWED_PACKAGE_SUFFIXES.join(", ")}). Update the plugin naming docs and this invariant before adding a new naming form.\nFound: ${mismatches.join(", ") || "<none>"}`,
     ).toEqual([]);
   });
 
@@ -104,7 +104,7 @@ describe("bundled plugin naming guardrails", () => {
     ).toEqual([]);
   });
 
-  it("keeps bundled openclaw.install.npmSpec aligned with the package name", () => {
+  it("keeps bundled player-one.install.npmSpec aligned with the package name", () => {
     const mismatches = readBundledPluginRecords()
       .filter(({ installNpmSpec, packageName }) => typeof installNpmSpec === "string" && installNpmSpec !== packageName)
       .map(
@@ -113,7 +113,7 @@ describe("bundled plugin naming guardrails", () => {
 
     expect(
       mismatches,
-      `Bundled openclaw.install.npmSpec values must match the package name so install/update paths stay deterministic.\nFound: ${mismatches.join(", ") || "<none>"}`,
+      `Bundled player-one.install.npmSpec values must match the package name so install/update paths stay deterministic.\nFound: ${mismatches.join(", ") || "<none>"}`,
     ).toEqual([]);
   });
 
@@ -124,7 +124,7 @@ describe("bundled plugin naming guardrails", () => {
 
     expect(
       mismatches,
-      `Bundled openclaw.channel.id values must match the plugin manifest id for the owning plugin.\nFound: ${mismatches.join(", ") || "<none>"}`,
+      `Bundled player-one.channel.id values must match the plugin manifest id for the owning plugin.\nFound: ${mismatches.join(", ") || "<none>"}`,
     ).toEqual([]);
   });
 });

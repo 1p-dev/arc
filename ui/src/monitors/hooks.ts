@@ -361,7 +361,7 @@ export interface ToolInfo {
 }
 
 /**
- * One Easy profile and the CORE tools it grants (#729).
+ * One Player One profile and the CORE tools it grants (#729).
  *
  * A group template carries plugin tools; `exec`, `read`, `memory_search` and
  * the rest of the core surface arrive from the profile the template names, and
@@ -796,7 +796,7 @@ export interface ProviderMeta {
   accountPlanDeclined?: boolean;
   /** How the provider bills, per token or by plan, attached by the gateway for every provider the catalogue has a file for. */
   catalogueBilling?: unknown;
-  /** The provider is the platform's own, provided with Easy. */
+  /** The provider is the platform's own, provided with Player One. */
   catalogueIncluded?: boolean;
 }
 

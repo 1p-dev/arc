@@ -22,7 +22,7 @@
  *   with its allow entries kept; ask always is Conservative; security deny
  *   (nothing runs) is Conservative, the strictest mode there is.
  * - a sandboxed agent, or one whose commands go to the paired computer: no
- *   mode of its own. Its jail, or Easy Rider's access level, governs it.
+ *   mode of its own. Its jail, or Sidekick's access level, governs it.
  * - a new instance, never used and never configured for exec: Most things.
  *
  * WHERE IT WRITES. `exec-approvals.json` only (section 7): `defaults.mode` and
@@ -46,8 +46,8 @@ import {
   PERMISSION_MODE_LABELS,
   type PermissionMode,
 } from "../canon/exec-permission-modes.js";
-import { resolveEasyAgentsDir } from "../canon/paths.js";
-import { loadConfig as loadRuntimeConfig, type EasyConfig } from "../config/config.js";
+import { resolvePlayerOneAgentsDir } from "../canon/paths.js";
+import { loadConfig as loadRuntimeConfig, type PlayerOneConfig } from "../config/config.js";
 import {
   type ExecApprovalsFile,
   type ExecAsk,
@@ -62,12 +62,12 @@ import {
   saveExecApprovals,
 } from "../infra/exec-approvals.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
-import type { EasyMigration } from "./types.js";
+import type { PlayerOneMigration } from "./types.js";
 
 export const EXEC_PERMISSION_MODES_MIGRATION_ID = "2026-09-24-exec-permission-modes";
 
 export type ExecPermissionStampInput = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   /** The approvals file as the store reads it (normalised). */
   approvals: ExecApprovalsFile;
   /** Whether any agent has a session transcript: the instance has been used. */
@@ -97,7 +97,7 @@ function hasOwnGateSettings(exec: ExecSettings): boolean {
  * instance that was provisioned with one keeps what it says, since stamping
  * Most things over an explicit "never ask" would switch it into asking.
  */
-function execWasConfigured(config: EasyConfig, approvals: ExecApprovalsFile): boolean {
+function execWasConfigured(config: PlayerOneConfig, approvals: ExecApprovalsFile): boolean {
   if (hasOwnGateSettings(config.tools?.exec)) {
     return true;
   }
@@ -155,7 +155,7 @@ function gateMode(exec: ExecSettings, approvals: ExecApprovalsFile, agentId: str
 }
 
 /** What one agent (or, with none, the site) effectively does today. */
-function effectiveMode(config: EasyConfig, approvals: ExecApprovalsFile, agentId: string | undefined): Effective {
+function effectiveMode(config: PlayerOneConfig, approvals: ExecApprovalsFile, agentId: string | undefined): Effective {
   const siteExec = config.tools?.exec;
   const exec: ExecSettings = agentId
     ? { ...siteExec, ...pickDefined(resolveAgentConfig(config, agentId)?.tools?.exec) }
@@ -235,7 +235,7 @@ export function applyExecPermissionStamp(file: ExecApprovalsFile, stamp: ExecPer
  * any reason other than being absent counts as used, so a doubt keeps an
  * instance's behaviour rather than switching it into asking.
  */
-export function instanceHasSessionTranscripts(agentsDir: string = resolveEasyAgentsDir()): boolean {
+export function instanceHasSessionTranscripts(agentsDir: string = resolvePlayerOneAgentsDir()): boolean {
   let agentDirs: fs.Dirent[];
   try {
     agentDirs = fs.readdirSync(agentsDir, { withFileTypes: true });
@@ -280,10 +280,10 @@ function siteDefaultStamped(): boolean {
 
 export function createExecPermissionModesMigration(
   deps: {
-    loadConfig?: () => EasyConfig;
+    loadConfig?: () => PlayerOneConfig;
     used?: () => boolean;
   } = {},
-): EasyMigration {
+): PlayerOneMigration {
   const loadConfig = deps.loadConfig ?? loadRuntimeConfig;
   const used = deps.used ?? (() => instanceHasSessionTranscripts());
   return {
@@ -318,4 +318,4 @@ export function createExecPermissionModesMigration(
   };
 }
 
-export const migration: EasyMigration = createExecPermissionModesMigration();
+export const migration: PlayerOneMigration = createExecPermissionModesMigration();

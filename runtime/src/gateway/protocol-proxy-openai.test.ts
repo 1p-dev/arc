@@ -12,8 +12,8 @@ import type {
   Model,
 } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { closeUsageDb, setUsageDbPathForTests } from "./usage-db/database.js";
 
 const inference = vi.hoisted(() => ({
@@ -188,7 +188,7 @@ beforeEach(() => {
 });
 
 describe("raw OpenAI protocol translation", () => {
-  it("serves Fold's non-streaming Chat shape without any Easy context", async () => {
+  it("serves Fold's non-streaming Chat shape without any Player One context", async () => {
     const { res } = await runChat({
       model: resolved.id,
       messages: [{ role: "user", content: "fold-marker" }],
@@ -210,7 +210,7 @@ describe("raw OpenAI protocol translation", () => {
       messages: [{ role: "user", content: "fold-marker", timestamp: expect.any(Number) }],
     });
     expect(call.options).toMatchObject({ maxTokens: 120, temperature: 0.3, maxRetries: 0 });
-    expect(JSON.stringify(call.context)).not.toMatch(/workspace|AGENTS\.md|Easy|owner|session|plugin/i);
+    expect(JSON.stringify(call.context)).not.toMatch(/workspace|AGENTS\.md|Player One|owner|session|plugin/i);
   });
 
   it("passes caller tool schemas only and returns every tool call unexecuted", async () => {
@@ -733,10 +733,10 @@ describe("raw proxy spend attribution", () => {
   }
 
   beforeEach(async () => {
-    directory = mkdtempSync(join(tmpdir(), "easy-db-proxy-usage-"));
-    setEasyDbPathForTests(join(directory, "easy.db"));
+    directory = mkdtempSync(join(tmpdir(), "player-one-db-proxy-usage-"));
+    setPlayerOneDbPathForTests(join(directory, "1p.db"));
     setUsageDbPathForTests(join(directory, "usage.db"));
-    migrateEasyDb(getEasyDb());
+    migratePlayerOneDb(getPlayerOneDb());
     const { resetClientUsageForTest } = await import("./client-usage-store.js");
     resetClientUsageForTest();
   });
@@ -744,9 +744,9 @@ describe("raw proxy spend attribution", () => {
   afterEach(async () => {
     const { resetClientUsageForTest } = await import("./client-usage-store.js");
     resetClientUsageForTest();
-    closeEasyDb();
+    closePlayerOneDb();
     closeUsageDb();
-    setEasyDbPathForTests(null);
+    setPlayerOneDbPathForTests(null);
     setUsageDbPathForTests(null);
     rmSync(directory, { recursive: true, force: true });
   });
@@ -903,7 +903,7 @@ describe("raw proxy spend attribution", () => {
     // A metering fault must degrade the numbers, never the request. Parent the
     // store on a regular file so opening it genuinely cannot succeed.
     closeUsageDb();
-    setUsageDbPathForTests(join(directory, "easy.db", "usage.db"));
+    setUsageDbPathForTests(join(directory, "1p.db", "usage.db"));
 
     const { res } = await runChat(
       { model: resolved.id, messages: [{ role: "user", content: "still works" }] },

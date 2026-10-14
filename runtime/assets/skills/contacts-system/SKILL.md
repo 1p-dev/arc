@@ -3,7 +3,7 @@ name: contacts-system
 tags: [contacts, contact, list, lists, directory, address-book, tags, admins, vips, reach, crud]
 description: "How the contacts directory is organised: named LISTS as the top-level partition, contacts within each list, channel rows ordered by priority, and free-form tags for ad-hoc grouping such as admins or VIPs. Read first to understand who the system can reach, why one address cannot belong to two contacts in the same list, or how to target all admins. Adding and editing contacts is contacts-manage."
 metadata:
-  easy:
+  player-one:
     emoji: "📇"
 disable-model-invocation: true
 ---

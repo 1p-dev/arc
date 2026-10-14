@@ -2,8 +2,8 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { EASY_STATE_DIR_ENV, requireEasyEnvAlias } from "../canon/env-names.js";
-import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
+import { PLAYER_ONE_STATE_DIR_ENV, requirePlayerOneEnvAlias } from "../canon/env-names.js";
+import { resolvePlayerOnePackageRootSync } from "../infra/player-one-root.js";
 import { FIELD_HELP } from "./schema.help.js";
 import type { ConfigSchemaResponse } from "./schema.js";
 import { schemaHasChildren } from "./schema.shared.js";
@@ -80,13 +80,13 @@ const uiHintIndexCache = new WeakMap<
 const schemaHasChildrenCache = new WeakMap<JsonSchemaObject, boolean>();
 
 function logConfigDocBaselineDebug(message: string): void {
-  if (process.env.EASY_CONFIG_DOC_BASELINE_DEBUG === "1") {
+  if (process.env.PLAYER_ONE_CONFIG_DOC_BASELINE_DEBUG === "1") {
     console.error(`[config-doc-baseline] ${message}`);
   }
 }
 
 function resolveRepoRoot(): string {
-  const fromPackage = resolveEasyPackageRootSync({
+  const fromPackage = resolvePlayerOnePackageRootSync({
     cwd: path.dirname(fileURLToPath(import.meta.url)),
     moduleUrl: import.meta.url,
   });
@@ -349,7 +349,7 @@ export type ConfigDocBaselineSources = {
  * and nothing else, so the committed files are the same whichever machine writes them (#806).
  *
  * - The environment is built from nothing rather than spread from `process.env`. A host variable
- *   such as `EASY_PLUGIN_CATALOG_PATHS` or `EASY_VERSION` would otherwise reach discovery; the
+ *   such as `PLAYER_ONE_PLUGIN_CATALOG_PATHS` or `PLAYER_ONE_VERSION` would otherwise reach discovery; the
  *   catalog one was measured rewriting `channels.mcp`'s label and help.
  * - HOME and the state dir are a fresh scratch dir, not a fixed path under /tmp that anything
  *   could have left a plugin or a catalog in. The state dir's `extensions/` is the global plugin
@@ -358,20 +358,20 @@ export type ConfigDocBaselineSources = {
  *   exist: `dist/channel-catalog.json` is build output (a stale build would leak), and the others
  *   live in the user's config dir.
  *
- * The state dir and bundled dir are pinned under both spellings, the Easy name so the canon's read
+ * The state dir and bundled dir are pinned under both spellings, the Player One name so the canon's read
  * cannot lose to a host-set value, the legacy name for any direct reader in the discovery graph.
  */
 export function openConfigDocBaselineSources(repoRoot: string): ConfigDocBaselineSources {
-  const scratchDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "easy-config-doc-baseline-"));
+  const scratchDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "player-one-config-doc-baseline-"));
   const stateDir = path.join(scratchDir, "state");
   const bundledPluginsDir = path.join(repoRoot, "extensions");
-  const bundledPluginsDirEnv = requireEasyEnvAlias("EASY_BUNDLED_PLUGINS_DIR");
+  const bundledPluginsDirEnv = requirePlayerOneEnvAlias("PLAYER_ONE_BUNDLED_PLUGINS_DIR");
   const noCatalog = [path.join(scratchDir, "no-catalog.json")];
   return {
     env: {
       HOME: scratchDir,
-      [EASY_STATE_DIR_ENV.easy]: stateDir,
-      [EASY_STATE_DIR_ENV.legacy]: stateDir,
+      [PLAYER_ONE_STATE_DIR_ENV.easy]: stateDir,
+      [PLAYER_ONE_STATE_DIR_ENV.legacy]: stateDir,
       [bundledPluginsDirEnv.easy]: bundledPluginsDir,
       [bundledPluginsDirEnv.legacy]: bundledPluginsDir,
     },
@@ -419,7 +419,7 @@ async function loadBundledConfigSchemaResponseFrom(
     (plugin) => plugin.origin === "bundled" && plugin.channels.length > 0,
   );
   const channelPlugins =
-    process.env.EASY_CONFIG_DOC_BASELINE_DEBUG === "1"
+    process.env.PLAYER_ONE_CONFIG_DOC_BASELINE_DEBUG === "1"
       ? await bundledChannelPlugins.reduce<Promise<ChannelSurfaceMetadata[]>>(async (promise, plugin) => {
           const loaded = await promise;
           const catalogMeta = channelCatalogById.get(plugin.id);

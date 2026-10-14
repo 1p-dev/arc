@@ -79,7 +79,7 @@ function foldSource(id: string, slug: string) {
 }
 
 const SOURCES = [
-  foldSource("fold:agency-agent", "agency-agent"),
+  foldSource("fold:player-one", "player-one"),
   foldSource("fold:secret-team", "secret-team"),
   foldSource("fold:mai", "mai"),
   foldSource("fold:engram", "engram"),
@@ -97,10 +97,10 @@ function numbered(n: number): string {
 }
 
 beforeEach(() => {
-  stubs.allowed = new Set(["fold:agency-agent"]);
+  stubs.allowed = new Set(["fold:player-one"]);
   stubs.files = new Map([
-    ["project-agency-agent/planning/models/remote.md", numbered(40)],
-    ["project-agency-agent/big.md", numbered(1000)],
+    ["project-player-one/planning/models/remote.md", numbered(40)],
+    ["project-player-one/big.md", numbered(1000)],
   ]);
   stubs.reads = [];
   stubs.provenance = new Map();
@@ -119,7 +119,7 @@ describe("the path stays inside the Fold project", () => {
   });
 
   it("refuses such a path before asking Fold anything", async () => {
-    const out = await read({ source: "fold:agency-agent", path: "../../etc/passwd" });
+    const out = await read({ source: "fold:player-one", path: "../../etc/passwd" });
     expect(out).toBe(
       "context_search: error | read takes a path inside the Fold project, relative and without `..`: ../../etc/passwd",
     );
@@ -131,7 +131,7 @@ describe("access follows the search's source policy", () => {
   it("refuses a source the agent could not search, saying what to do instead (#868)", async () => {
     const out = await read({ source: "fold:secret-team", path: "notes.md" });
     expect(out).toBe(
-      "context_search: error | fold:secret-team isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as `fold:<slug> <path>`. Searchable here: fold:agency-agent.",
+      "context_search: error | fold:secret-team isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as `fold:<slug> <path>`. Searchable here: fold:player-one.",
     );
     expect(stubs.reads).toEqual([]);
   });
@@ -143,8 +143,8 @@ describe("access follows the search's source policy", () => {
   });
 
   it("reads through the source's own Fold project", async () => {
-    await read({ source: "fold:agency-agent", path: "planning/models/remote.md", lines: "2-3" });
-    expect(stubs.reads).toEqual([{ project: "project-agency-agent", path: "planning/models/remote.md" }]);
+    await read({ source: "fold:player-one", path: "planning/models/remote.md", lines: "2-3" });
+    expect(stubs.reads).toEqual([{ project: "project-player-one", path: "planning/models/remote.md" }]);
   });
 });
 
@@ -246,24 +246,24 @@ describe("lines", () => {
   });
 
   it("returns the inclusive range, numbered", async () => {
-    expect(await read({ source: "fold:agency-agent", path: "planning/models/remote.md", lines: "2-4" })).toBe(
-      ["fold:agency-agent planning/models/remote.md:2-4 (40 lines)", " 2  line 2", " 3  line 3", " 4  line 4"].join(
+    expect(await read({ source: "fold:player-one", path: "planning/models/remote.md", lines: "2-4" })).toBe(
+      ["fold:player-one planning/models/remote.md:2-4 (40 lines)", " 2  line 2", " 3  line 3", " 4  line 4"].join(
         "\n",
       ),
     );
   });
 
   it("starts from the top without lines", async () => {
-    const out = await read({ source: "fold:agency-agent", path: "planning/models/remote.md" });
-    expect(out.split("\n")[0]).toBe("fold:agency-agent planning/models/remote.md:1-40 (40 lines)");
+    const out = await read({ source: "fold:player-one", path: "planning/models/remote.md" });
+    expect(out.split("\n")[0]).toBe("fold:player-one planning/models/remote.md:1-40 (40 lines)");
     expect(out.split("\n")[1]).toBe(" 1  line 1");
     expect(out.split("\n")).toHaveLength(41);
   });
 
   it("stops at the ceiling and says how to read on", async () => {
-    const out = await read({ source: "fold:agency-agent", path: "big.md" });
+    const out = await read({ source: "fold:player-one", path: "big.md" });
     const lines = out.split("\n");
-    expect(lines[0]).toBe(`fold:agency-agent big.md:1-${READ_LINE_CEILING} (1000 lines)`);
+    expect(lines[0]).toBe(`fold:player-one big.md:1-${READ_LINE_CEILING} (1000 lines)`);
     expect(out).toContain(`\n ${READ_LINE_CEILING}  line ${READ_LINE_CEILING}\n`);
     expect(out).not.toContain(`  line ${READ_LINE_CEILING + 1}`);
     expect(out).toContain(`Call again with lines: "${READ_LINE_CEILING + 1}-${READ_LINE_CEILING * 2}".`);
@@ -281,16 +281,16 @@ describe("lines", () => {
   });
 
   it("says so when the range starts past the end", async () => {
-    expect(await read({ source: "fold:agency-agent", path: "planning/models/remote.md", lines: "50-60" })).toBe(
-      "context_search: error | fold:agency-agent planning/models/remote.md has 40 lines; lines 50-60 are past the end.",
+    expect(await read({ source: "fold:player-one", path: "planning/models/remote.md", lines: "50-60" })).toBe(
+      "context_search: error | fold:player-one planning/models/remote.md has 40 lines; lines 50-60 are past the end.",
     );
   });
 });
 
 describe("a missing file", () => {
   it("names the source, the path, and what its paths are relative to", async () => {
-    expect(await read({ source: "fold:agency-agent", path: "planning/gone.md" })).toBe(
-      "context_search: error | fold:agency-agent has no file planning/gone.md. fold:agency-agent paths are relative to the root of its Fold project.",
+    expect(await read({ source: "fold:player-one", path: "planning/gone.md" })).toBe(
+      "context_search: error | fold:player-one has no file planning/gone.md. fold:player-one paths are relative to the root of its Fold project.",
     );
   });
 });
@@ -300,7 +300,7 @@ describe("a Memory Space's file, in the forms a search shows it (v0.3.282 shaked
   // relative to <space>/memory. The search row shows the absolute path, and
   // an agent that knows the layout writes memory/inbox/<file>; live, that
   // answered "has no file" and the agent gave up on the read action.
-  const space = "/home/node/.openclaw/workspaces/memory-systems/memories/zz-mem";
+  const space = "/home/node/.1p/workspaces/memory-systems/memories/zz-mem";
   const root = `${space}/memory`;
   beforeEach(() => {
     stubs.allowed = new Set(["fold:zz-mem"]);
@@ -340,7 +340,7 @@ describe("a Memory Space's file, in the forms a search shows it (v0.3.282 shaked
       `${root}/../system/settings.json`,
       `${space}/system/access.json`,
       `${root}-evil/inbox/x.md`,
-      "/home/node/.openclaw/workspaces/memory-systems/memories/other-space/memory/inbox/x.md",
+      "/home/node/.1p/workspaces/memory-systems/memories/other-space/memory/inbox/x.md",
       root,
     ]) {
       const out = await read({ source: "fold:zz-mem", path: outside });
@@ -359,9 +359,9 @@ describe("a Memory Space's file, in the forms a search shows it (v0.3.282 shaked
   });
 
   it("takes no absolute path for a source with no folder on this host", async () => {
-    stubs.allowed = new Set(["fold:agency-agent"]);
-    expect(await read({ source: "fold:agency-agent", path: "/srv/agency-agent/planning/models/remote.md" })).toBe(
-      "context_search: error | /srv/agency-agent/planning/models/remote.md is not inside fold:agency-agent. fold:agency-agent paths are relative to the root of its Fold project.",
+    stubs.allowed = new Set(["fold:player-one"]);
+    expect(await read({ source: "fold:player-one", path: "/srv/player-one/planning/models/remote.md" })).toBe(
+      "context_search: error | /srv/player-one/planning/models/remote.md is not inside fold:player-one. fold:player-one paths are relative to the root of its Fold project.",
     );
     expect(stubs.reads).toEqual([]);
   });
@@ -372,7 +372,7 @@ describe("a Fold-only row maps straight onto the call", () => {
     const { candidates } = buildCandidates(
       [
         {
-          provider: "fold:agency-agent",
+          provider: "fold:player-one",
           path: "planning/models/remote.md:2-3",
           filePath: "planning/models/remote.md",
           snippet: "",
@@ -382,9 +382,9 @@ describe("a Fold-only row maps straight onto the call", () => {
       { foldRoots: new Map(), workspaceRoots: new Map() },
     );
     const call = parseFoldRowId(candidates[0].id);
-    expect(call).toEqual({ source: "fold:agency-agent", path: "planning/models/remote.md", lines: "2-3" });
+    expect(call).toEqual({ source: "fold:player-one", path: "planning/models/remote.md", lines: "2-3" });
     expect(await read(call!)).toBe(
-      ["fold:agency-agent planning/models/remote.md:2-3 (40 lines)", " 2  line 2", " 3  line 3"].join("\n"),
+      ["fold:player-one planning/models/remote.md:2-3 (40 lines)", " 2  line 2", " 3  line 3"].join("\n"),
     );
   });
 

@@ -1,4 +1,4 @@
-import type { ChannelPlugin } from "easy/plugin-sdk/core";
+import type { ChannelPlugin } from "player-one/plugin-sdk/core";
 import {
   resolveWhatsAppGroupIntroHint,
   resolveWhatsAppGroupRequireMention,

@@ -2,7 +2,7 @@ import { execFile as execFileCb } from "child_process";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { promisify } from "util";
-import { easyStatePath, easyWorkspaceDir, resolveEasyConfigPath } from "../../canon/paths.js";
+import { playerOneStatePath, playerOneWorkspaceDir, resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 // `persistAgentProfile` was the seam's name for this; the runtime calls it
 // by its own.
@@ -25,7 +25,7 @@ const SANDBOX_AGENT_CLI = "/usr/local/bin/sandbox-agent";
 
 /**
  * Provision OS-level sandbox for an agent via the sandbox-agent CLI.
- * Does NOT write openclaw.json (we do that ourselves with a sandbox block).
+ * Does NOT write 1p.json (we do that ourselves with a sandbox block).
  * Returns the uid/user/identityFile/etc. needed to build the sandbox config.
  */
 async function provisionSandbox(params: {
@@ -61,7 +61,7 @@ async function provisionSandbox(params: {
     params.emoji,
     "--tool-profile",
     params.toolProfile,
-    "--no-register", // plugin writes openclaw.json itself, atomically with workspace setup
+    "--no-register", // plugin writes 1p.json itself, atomically with workspace setup
   ];
   if (params.admin) {
     args.push("--admin");
@@ -90,7 +90,7 @@ async function provisionSandbox(params: {
  * Deprovision an agent's OS-level sandbox: removes the Unix user, its home,
  * the SSH authorized-keys + sshd drop-in, and the sandbox-keys pair (see the
  * `agent delete` path in runtime/scripts/sandbox-agent.sh). `--no-unregister`
- * leaves openclaw.json / per-agent config alone -- the caller owns that.
+ * leaves 1p.json / per-agent config alone -- the caller owns that.
  * Idempotent + best-effort (safe if the sandbox is already gone). Used both by
  * create-rollback and by agent.delete (so deleting a sandboxed agent doesn't
  * leak an orphaned oc-<id> user + keys).
@@ -106,7 +106,7 @@ export async function deprovisionSandboxUser(agentId: string): Promise<void> {
 }
 
 import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
-import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { resolveCreationProjectIds } from "../../projects/store.js";
@@ -153,16 +153,16 @@ async function copyAvatarToWorkspace(workspace: string, domain: string): Promise
 }
 
 function agentWorkspaceDir(agentId: string): string {
-  return easyWorkspaceDir(agentId);
+  return playerOneWorkspaceDir(agentId);
 }
 
 function agentDir(agentId: string): string {
-  return easyStatePath("agents", agentId);
+  return playerOneStatePath("agents", agentId);
 }
 
 async function readConfigOrNull(): Promise<Record<string, any> | null> {
   try {
-    const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
+    const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
     return composeAgentsIntoConfig(JSON.parse(raw));
   } catch {
     return null;
@@ -338,7 +338,7 @@ export function createAgentCreateTool(
           content: [
             {
               type: "text",
-              text: JSON.stringify({ error: "config_not_found", message: "Could not read openclaw.json" }),
+              text: JSON.stringify({ error: "config_not_found", message: "Could not read 1p.json" }),
             },
           ],
         };
@@ -410,11 +410,11 @@ export function createAgentCreateTool(
       }
       const domainSkill = await jobWorkerSkillForDomain(domain, resolves);
 
-      // Skill allow-list written to agents.list[].skills in openclaw.json.
+      // Skill allow-list written to agents.list[].skills in 1p.json.
       // For sandboxed agents this is intentionally empty (unless the caller
       // passes extras) -- the kernel (`sandbox-agent-core`) + notebook
       // (`sandbox-remember`) are loaded via our tiered force-load hook
-      // against `skills-sandbox/` on disk, not via Easy's native
+      // against `skills-sandbox/` on disk, not via Player One's native
       // `skills: []` injection. Keeps the native path free for operator-
       // added per-agent skills that aren't force-loaded.
       const skillList = sandbox
@@ -493,7 +493,7 @@ export function createAgentCreateTool(
         // --- b) Write the capability profile ---
         // profile.json IS the registry: the runtime reads it per call and
         // revalidates by stat, so there is nothing to register in memory.
-        // Persist profile + preloadSkills to plugin-state.json (NOT openclaw.json -- validator rejects unknown keys)
+        // Persist profile + preloadSkills to plugin-state.json (NOT 1p.json -- validator rejects unknown keys)
         await writeAgentProfile({
           agentId: normalised,
           name,
@@ -537,7 +537,7 @@ export function createAgentCreateTool(
         }
 
         // --- e) Register the agent's working directory as a named workspace.
-        // We used to also register the agent's config dir (~/.openclaw/agents/<id>)
+        // We used to also register the agent's config dir (~/.1p/agents/<id>)
         // as a second "files" workspace, but that cluttered the operator's
         // workspace picker with internal config paths they never want to
         // browse -- and doubled the row count on provisioning races. The
@@ -692,7 +692,7 @@ export function createAgentCreateTool(
         // back -- so N parallel agent_create calls (a model happily issues 14
         // in one message) each wrote a list containing only their own agent,
         // and the last writer silently dropped the rest while every call
-        // reported created:true. mutateConfigFile persists via openclaw's
+        // reported created:true. mutateConfigFile persists via Player One's
         // writeConfigFile, so the running runtime's in-process snapshot
         // refreshes immediately -- no restart, no reliance on the config-file
         // watcher (which never fires on k8s volumes). SecretRefs are preserved
@@ -810,7 +810,7 @@ export function createAgentCreateTool(
           // as registered -- we cannot prove the resources are unowned).
           let idRegistered = true;
           try {
-            const rawCfg = JSON.parse(await fs.readFile(resolveEasyConfigPath(), "utf-8"));
+            const rawCfg = JSON.parse(await fs.readFile(resolvePlayerOneConfigPath(), "utf-8"));
             idRegistered = !!findAgent(composeAgentsIntoConfig(rawCfg), normalised);
           } catch {
             idRegistered = true;

@@ -5,7 +5,7 @@
  * is its container's child element, a List's `li`. An item that carries exactly one
  * link, a Link's, opens it on a click anywhere on it, handed to that link, so it opens as the link does and as a Card's
  * page does (DECISIONS 74): through the host's opener when there is one, else https in a new tab that cannot reach
- * back and a path in Easy in this tab (`linkOpens`), and only an address the link policy allowed, since a refused one
+ * back and a path in Player One in this tab (`linkOpens`), and only an address the link policy allowed, since a refused one
  * draws no link. Nothing is added to the item: the keyboard reaches it through that same link (Enter is the link's,
  * Space does nothing), and a screen reader hears one link, named as it is. Under the pointer or the keyboard's focus
  * the item is marked `data-opens`, which the stylesheet gives the Card's cursor, lift and ring.
@@ -36,7 +36,7 @@ function itemOf(box: Element, node: EventTarget): Element | null {
 }
 
 /**
- * The item's one link: its only link, when that is a Link's, with words, to a page (https) or a path in Easy, and in
+ * The item's one link: its only link, when that is a Link's, with words, to a page (https) or a path in Player One, and in
  * sight (not under a disclosure, whose links are its own, or in a hidden tab panel). Null for none, for two or more, for
  * a Card's own page, and for an email or a phone number, which a tap on a row's words should never start.
  */

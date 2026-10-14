@@ -2,7 +2,7 @@
 name: marketing-zhihu-strategist
 parent: china-core
 description: "Zhihu + Bilibili consideration layer: win evergreen Q&A by upvote-rate and salt-weight, earn B站 trust through danmaku, not feed spikes."
-metadata: {"easy": {"emoji": "🧠", "always": false}}
+metadata: {"player-one": {"emoji": "🧠", "always": false}}
 disable-model-invocation: true
 ---
 

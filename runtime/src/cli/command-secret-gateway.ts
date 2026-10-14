@@ -1,4 +1,4 @@
-import { inheritConfigSourceLineage, type EasyConfig } from "../config/config.js";
+import { inheritConfigSourceLineage, type PlayerOneConfig } from "../config/config.js";
 import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { callGateway } from "../gateway/call.js";
 import { validateSecretsResolveResult } from "../gateway/protocol/index.js";
@@ -17,7 +17,7 @@ import { discoverConfigSecretTargetsByIds, type DiscoveredConfigSecretTarget } f
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
 
 type ResolveCommandSecretsResult = {
-  resolvedConfig: EasyConfig;
+  resolvedConfig: PlayerOneConfig;
   diagnostics: string[];
   targetStatesByPath: Record<string, CommandSecretTargetState>;
   hadUnresolvedTargets: boolean;
@@ -78,7 +78,7 @@ function targetsRuntimeWebPath(path: string): boolean {
 }
 
 function classifyRuntimeWebTargetPathState(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   path: string;
 }): "active" | "inactive" | "unknown" {
   if (params.path === "tools.web.fetch.firecrawl.apiKey") {
@@ -108,7 +108,7 @@ function classifyRuntimeWebTargetPathState(params: {
   return configuredProvider === match[1] ? "active" : "inactive";
 }
 
-function describeInactiveRuntimeWebTargetPath(params: { config: EasyConfig; path: string }): string | undefined {
+function describeInactiveRuntimeWebTargetPath(params: { config: PlayerOneConfig; path: string }): string | undefined {
   if (params.path === "tools.web.fetch.firecrawl.apiKey") {
     const fetch = params.config.tools?.web?.fetch;
     if (fetch?.enabled === false) {
@@ -163,7 +163,7 @@ function targetsRuntimeWebResolution(params: {
 }
 
 function collectConfiguredTargetRefPaths(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   targetIds: Set<string>;
   allowedPaths?: ReadonlySet<string>;
 }): Set<string> {
@@ -185,7 +185,7 @@ function collectConfiguredTargetRefPaths(params: {
   return configuredTargetRefPaths;
 }
 
-function classifyConfiguredTargetRefs(params: { config: EasyConfig; configuredTargetRefPaths: Set<string> }): {
+function classifyConfiguredTargetRefs(params: { config: PlayerOneConfig; configuredTargetRefPaths: Set<string> }): {
   hasActiveConfiguredRef: boolean;
   hasUnknownConfiguredRef: boolean;
   diagnostics: string[];
@@ -289,7 +289,7 @@ function isDirectRuntimeWebTargetPath(path: string): boolean {
 }
 
 async function resolveCommandSecretRefsLocally(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   commandName: string;
   targetIds: Set<string>;
   preflightDiagnostics: string[];
@@ -450,7 +450,7 @@ function buildUnresolvedDiagnostics(
   );
 }
 
-function scrubUnresolvedAssignments(config: EasyConfig, unresolved: UnresolvedCommandSecretAssignment[]): void {
+function scrubUnresolvedAssignments(config: PlayerOneConfig, unresolved: UnresolvedCommandSecretAssignment[]): void {
   for (const entry of unresolved) {
     setPathExistingStrict(config, entry.pathSegments, undefined);
   }
@@ -473,8 +473,8 @@ function filterInactiveSurfaceDiagnostics(params: {
 
 async function resolveTargetSecretLocally(params: {
   target: DiscoveredConfigSecretTarget;
-  sourceConfig: EasyConfig;
-  resolvedConfig: EasyConfig;
+  sourceConfig: PlayerOneConfig;
+  resolvedConfig: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   cache: ReturnType<typeof createResolverContext>["cache"];
   activePaths: ReadonlySet<string>;
@@ -523,7 +523,7 @@ async function resolveTargetSecretLocally(params: {
 }
 
 export async function resolveCommandSecretRefsViaGateway(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   commandName: string;
   targetIds: Set<string>;
   mode?: CommandSecretResolutionModeInput;

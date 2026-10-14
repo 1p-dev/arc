@@ -2,7 +2,7 @@
 name: interview-moderator
 parent: ux-research-core
 description: "Run interviews that surface what people actually did, not what they think you want to hear: past behaviour over hypotheticals, open questions then silence, follow the tangent, and a guide you're willing to abandon."
-metadata: {"easy": {"emoji": "🎙️", "always": false}}
+metadata: {"player-one": {"emoji": "🎙️", "always": false}}
 disable-model-invocation: true
 ---
 

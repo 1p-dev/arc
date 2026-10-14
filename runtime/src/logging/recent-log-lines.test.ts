@@ -24,7 +24,7 @@ describe("readRecentLogLines", () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-recent-logs-"));
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-recent-logs-"));
   });
 
   afterEach(() => {
@@ -33,8 +33,8 @@ describe("readRecentLogLines", () => {
   });
 
   it("reads matching rolling files across midnight and filters by record time", async () => {
-    const previousFile = path.join(tempDir, "openclaw-2026-08-11.log");
-    const currentFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const previousFile = path.join(tempDir, "player-one-2026-08-11.log");
+    const currentFile = path.join(tempDir, "player-one-2026-08-12.log");
     const beforeCutoff = serializeLogLine("2026-08-11T23:59:58.000Z", "before cutoff");
     const beforeMidnight = serializeLogLine("2026-08-11T23:59:59.000Z", "before midnight");
     const afterMidnight = serializeLogLine("2026-08-12T00:00:01.000Z", "after midnight", "gateway");
@@ -62,8 +62,8 @@ describe("readRecentLogLines", () => {
   });
 
   it("uses record timestamps when the configured rolling filename has a stale date", async () => {
-    const staleActiveFile = path.join(tempDir, "openclaw-2020-01-01.log");
-    const otherRollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const staleActiveFile = path.join(tempDir, "player-one-2020-01-01.log");
+    const otherRollingFile = path.join(tempDir, "player-one-2026-08-12.log");
     const otherLine = serializeLogLine("2026-08-12T10:00:00.000Z", "other file");
     const activeLine = serializeLogLine("2026-08-12T10:01:00.000Z", "stale name, active file");
     writeLog(otherRollingFile, [otherLine]);
@@ -85,7 +85,7 @@ describe("readRecentLogLines", () => {
 
   it("reads only the exact configured custom log path", async () => {
     const customFile = path.join(tempDir, "gateway.log");
-    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const rollingFile = path.join(tempDir, "player-one-2026-08-12.log");
     const customLine = serializeLogLine("2026-08-12T10:00:00.000Z", "custom");
     const rollingLine = serializeLogLine("2026-08-12T10:01:00.000Z", "rolling");
     writeLog(customFile, [customLine]);
@@ -100,7 +100,7 @@ describe("readRecentLogLines", () => {
   });
 
   it("returns only records inside an explicit historical range", async () => {
-    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const rollingFile = path.join(tempDir, "player-one-2026-08-12.log");
     const before = serializeLogLine("2026-08-12T01:59:59.000Z", "before");
     const inside = serializeLogLine("2026-08-12T02:30:00.000Z", "inside");
     const after = serializeLogLine("2026-08-12T03:00:00.000Z", "at exclusive end");
@@ -117,7 +117,7 @@ describe("readRecentLogLines", () => {
   });
 
   it("seeks past newer data before applying the historical scan budget", async () => {
-    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const rollingFile = path.join(tempDir, "player-one-2026-08-12.log");
     const before = serializeLogLine("2026-08-12T01:59:59.000Z", "before");
     const inside = serializeLogLine("2026-08-12T02:30:00.000Z", "inside");
     const newer = Array.from({ length: 6_000 }, (_, index) =>
@@ -141,7 +141,7 @@ describe("readRecentLogLines", () => {
   });
 
   it("applies the trusted selector before the matching-line limit", async () => {
-    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const rollingFile = path.join(tempDir, "player-one-2026-08-12.log");
     const before = serializeLogLine("2026-08-12T01:59:59.000Z", "before");
     const target = serializeLogLine("2026-08-12T02:00:01.000Z", "target warning");
     const noise = Array.from({ length: 100 }, (_, index) =>
@@ -161,7 +161,7 @@ describe("readRecentLogLines", () => {
   });
 
   it("keeps the newest complete records within byte and line bounds", async () => {
-    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const rollingFile = path.join(tempDir, "player-one-2026-08-12.log");
     const oldLine = serializeLogLine("2026-08-12T10:00:00.000Z", "x".repeat(200));
     const middleLine = serializeLogLine("2026-08-12T10:01:00.000Z", "middle");
     const newestLine = serializeLogLine("2026-08-12T10:02:00.000Z", "newest");
@@ -192,7 +192,7 @@ describe("readRecentLogLines", () => {
   });
 
   it("collects a record once when the log file begins with a newline", async () => {
-    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const rollingFile = path.join(tempDir, "player-one-2026-08-12.log");
     const only = serializeLogLine("2026-08-12T10:00:00.000Z", "only record");
     // A leading blank line puts a newline at byte 0. The backward scan walks
     // segmentEnd down to 0 and then asks for the newline before it, and a
@@ -210,7 +210,7 @@ describe("readRecentLogLines", () => {
   });
 
   it("terminates the backward scan when a leading newline collects nothing", async () => {
-    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const rollingFile = path.join(tempDir, "player-one-2026-08-12.log");
     const only = serializeLogLine("2026-08-12T10:00:00.000Z", "rejected record");
     writeLog(rollingFile, ["", only]);
     setLoggerOverride({ level: "info", file: rollingFile });

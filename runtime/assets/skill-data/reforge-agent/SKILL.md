@@ -2,7 +2,7 @@
 name: reforge-agent
 description: "Rebuild ONE existing agent from a current PEK pack — refresh only the pack-origin template parts (its skills, ROLE.md, welcome + example prompts, avatar) while preserving ALL of the agent's own state: every memory, every skill note, USER.md, AGENTS.md, IDENTITY.md. Load when the operator has agreed to rebuild older-template agents with the newer packs (the 0.3.53 update's reforge step drives it, one agent at a time). Backup-first, copy-verify, never delete an original."
 metadata:
-  easy:
+  player-one:
     emoji: "🔁"
 ---
 

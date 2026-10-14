@@ -4,9 +4,9 @@ export type {
   ChannelMessageActionAdapter,
 } from "../../channels/plugins/types.js";
 export type { ChannelPlugin } from "../../channels/plugins/types.plugin.js";
-export type { EasyConfig } from "../../config/config.js";
+export type { PlayerOneConfig } from "../../config/config.js";
 export type { PluginRuntime } from "./types.js";
-export type { EasyPluginApi } from "../types.js";
+export type { PlayerOnePluginApi } from "../types.js";
 export type { TelegramAccountConfig, TelegramActionConfig, TelegramNetworkConfig } from "../../config/types.js";
 export type {
   ChannelConfiguredBindingProvider,

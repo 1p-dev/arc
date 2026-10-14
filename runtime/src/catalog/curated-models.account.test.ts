@@ -11,12 +11,12 @@ vi.mock("../agents/provider-id.js", async (importOriginal) => {
   return {
     ...actual,
     normalizeProviderId: (provider: string) =>
-      provider.trim().toLowerCase() === "easy-fixture-l5-legacy"
-        ? "easy-fixture-l5"
+      provider.trim().toLowerCase() === "player-one-fixture-l5-legacy"
+        ? "player-one-fixture-l5"
         : actual.normalizeProviderId(provider),
     normalizeProviderIdForAuth: (provider: string) =>
-      provider.trim().toLowerCase() === "easy-fixture-plan-coding"
-        ? "easy-fixture-plan"
+      provider.trim().toLowerCase() === "player-one-fixture-plan-coding"
+        ? "player-one-fixture-plan"
         : actual.normalizeProviderIdForAuth(provider),
   };
 });
@@ -42,16 +42,16 @@ describe("a provider's account block", () => {
   });
 
   it("is found through the id normaliser, for an account stored under an older spelling", () => {
-    expect(curatedProviderAccount("easy-fixture-l5-legacy")).toEqual(curatedProviderAccount(notes));
+    expect(curatedProviderAccount("player-one-fixture-l5-legacy")).toEqual(curatedProviderAccount(notes));
   });
 
   it("is never found through the auth fold, so a plan's terms never land on another surface", () => {
-    expect(curatedProviderAccount("easy-fixture-plan-coding")).toBeUndefined();
+    expect(curatedProviderAccount("player-one-fixture-plan-coding")).toBeUndefined();
   });
 
   it("is undefined for a provider whose file declares none, and for one with no file", () => {
     expect(curatedProviderAccount(fixtureModel("api-flagship").provider)).toBeUndefined();
-    expect(curatedProviderAccount("easy-fixture-nowhere")).toBeUndefined();
+    expect(curatedProviderAccount("player-one-fixture-nowhere")).toBeUndefined();
   });
 
   it("is a copy, so a caller cannot change the catalogue in hand", () => {

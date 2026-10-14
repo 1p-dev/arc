@@ -1,5 +1,5 @@
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
-import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
+import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
 import { applyHuggingfaceConfig, huggingfaceDefaultModelRef } from "./onboard.js";
 import { buildHuggingfaceProvider, HUGGINGFACE_PROVIDER_ID } from "./provider-catalog.js";
 import { wrapHuggingfaceStream } from "./stream.js";

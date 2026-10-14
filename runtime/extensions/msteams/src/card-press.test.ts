@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MSTEAMS_BUTTON_VALUE_KEY, resolveMSTeamsCardPressText } from "./card-press.js";
 
 describe("resolveMSTeamsCardPressText", () => {
-  it("reads the value of a button Easy rendered", () => {
+  it("reads the value of a button Player One rendered", () => {
     expect(resolveMSTeamsCardPressText({ [MSTEAMS_BUTTON_VALUE_KEY]: "opr:req-1:0", msteams: { type: "x" } })).toBe(
       "opr:req-1:0",
     );

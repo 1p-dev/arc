@@ -38,7 +38,7 @@ type SecretTransportState = {
 };
 
 const SECRET_TRANSPORT_STATE_KEY: unique symbol = Symbol.for(
-  "easy.vault.secret-transport",
+  "player-one.vault.secret-transport",
 ) as unknown as typeof SECRET_TRANSPORT_STATE_KEY;
 
 const state = resolveGlobalSingleton<SecretTransportState>(SECRET_TRANSPORT_STATE_KEY, () => ({

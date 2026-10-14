@@ -6,7 +6,7 @@ export const NARROW_VIEWPORT_BREAKPOINT = 768;
 
 /**
  * Whether the viewport is narrower than the tablet breakpoint. A fact about
- * width and nothing else: the Easy Rider side panel is narrower than this and
+ * width and nothing else: the Sidekick side panel is narrower than this and
  * is not a phone, which is why almost nothing should call this directly. Ask
  * `useIsMobile` (a phone) or `useSurface` (which of the three surfaces this
  * document is) instead.

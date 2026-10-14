@@ -1,13 +1,13 @@
 import type { MessageEvent, PostbackEvent } from "@line/bot-sdk";
-import type { HistoryEntry } from "easy/plugin-sdk/reply-history";
+import type { HistoryEntry } from "player-one/plugin-sdk/reply-history";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LineAccountConfig } from "./types.js";
 
 // Avoid pulling in globals/pairing/media dependencies; this suite only asserts
 // allowlist/groupPolicy gating and message-context wiring.
 const { logVerboseMock } = vi.hoisted(() => ({ logVerboseMock: vi.fn() }));
-vi.mock("easy/plugin-sdk/runtime-env", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/runtime-env")>();
+vi.mock("player-one/plugin-sdk/runtime-env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/runtime-env")>();
   return {
     ...actual,
     danger: (text: string) => text,
@@ -21,7 +21,7 @@ const { readAllowFromStoreMock, upsertPairingRequestMock } = vi.hoisted(() => ({
   upsertPairingRequestMock: vi.fn(async () => ({ code: "CODE", created: true })),
 }));
 
-vi.mock("easy/plugin-sdk/conversation-runtime", () => ({
+vi.mock("player-one/plugin-sdk/conversation-runtime", () => ({
   resolvePairingIdLabel: () => "lineUserId",
   readChannelAllowFromStore: readAllowFromStoreMock,
   upsertChannelPairingRequest: upsertPairingRequestMock,

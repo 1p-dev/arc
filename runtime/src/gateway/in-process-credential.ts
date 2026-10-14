@@ -22,7 +22,7 @@
 
 import { isGatewayProcess } from "../infra/gateway-process-context.js";
 
-const IN_PROCESS_CREDENTIAL_KEY = Symbol.for("easy.gatewayInProcessCredential");
+const IN_PROCESS_CREDENTIAL_KEY = Symbol.for("player-one.gatewayInProcessCredential");
 
 export type InProcessGatewayCredential = Readonly<{ token?: string; password?: string }>;
 

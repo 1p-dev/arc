@@ -13,32 +13,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
 
-// Mocked at the CANON, not at the `easy-paths` seam. The seam's
-// `getCustomSkillsDir()` is a call-through to `resolveEasyCustomSkillsDir`, so
+// Mocked at the CANON, not at the `player-one-paths` seam. The seam's
+// `getCustomSkillsDir()` is a call-through to `resolvePlayerOneCustomSkillsDir`, so
 // overriding the canon covers the plugin modules that still go through the seam
 // AND the runtime resolver, which now imports the canon directly. Overriding
 // only the seam would leave the resolver reading the real custom-skills dir.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyCustomSkillsDir: () => testPaths.customSkillsDir,
+  resolvePlayerOneCustomSkillsDir: () => testPaths.customSkillsDir,
 }));
 import {
-  closeEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
+  closePlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
 import {
   createProjectSkill,
   getProjectSkill,
   readProjectSkillFile,
   resolveProjectSkillDirectory,
 } from "../../runtime/src/plugin-sdk/projects.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-// Spied on directly, not through the `easy/plugin-sdk/projects` re-export: the
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+// Spied on directly, not through the `player-one/plugin-sdk/projects` re-export: the
 // runtime skill resolver imports the skills store itself, so a spy installed on
 // the seam object no longer intercepts the read it is meant to fail. Spying on
 // the source module covers the seam's consumers as well as the resolver.
 import * as projectSkillsStore from "../../runtime/src/projects/skills-store.js";
-import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
+import { createProject, setSessionProjectId } from "player-one/plugin-sdk/projects";
 import {
   readSkillNoteSources,
   sharedSkillNotesDir,
@@ -51,20 +51,20 @@ let previousStateDir: string | undefined;
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "project-skill-notes-"));
   testPaths.customSkillsDir = join(directory, "custom-skills");
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = join(directory, "state");
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = join(directory, "state");
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  setPlayerOneDbPathForTests(null);
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   rmSync(directory, { recursive: true, force: true });
 });
 

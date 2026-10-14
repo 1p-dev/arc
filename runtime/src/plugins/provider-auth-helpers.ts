@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
-import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import {
   upsertAuthProfileWithLock,
   upsertAuthProfileVaultBacked,
@@ -9,7 +9,7 @@ import {
 } from "../agents/auth-profiles/profiles.js";
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import {
   coerceSecretRef,
@@ -23,7 +23,7 @@ import type { SecretInputMode } from "./provider-auth-types.js";
 
 const ENV_REF_PATTERN = /^\$\{([A-Z][A-Z0-9_]*)\}$/;
 
-const resolveAuthAgentDir = (agentDir?: string) => agentDir ?? resolveEasyCodingAgentDir();
+const resolveAuthAgentDir = (agentDir?: string) => agentDir ?? resolvePlayerOneCodingAgentDir();
 
 export type ApiKeyStorageOptions = {
   secretInputMode?: SecretInputMode;
@@ -122,7 +122,7 @@ export function buildApiKeyCredential(
 }
 
 export function applyAuthProfileConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: {
     profileId: string;
     provider: string;
@@ -130,7 +130,7 @@ export function applyAuthProfileConfig(
     email?: string;
     preferProfileFirst?: boolean;
   },
-): EasyConfig {
+): PlayerOneConfig {
   const normalizedProvider = normalizeProviderIdForAuth(params.provider);
   const profiles = {
     ...cfg.auth?.profiles,

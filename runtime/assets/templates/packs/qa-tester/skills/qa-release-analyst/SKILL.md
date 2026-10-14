@@ -2,7 +2,7 @@
 name: qa-release-analyst
 parent: qa-core
 description: "Turn a test run into a defensible ship/no-ship call — triage failures to cause, read the trend that predicts the next break, and state residual risk against a real appetite."
-metadata: {"easy": {"emoji": "📋", "always": false}}
+metadata: {"player-one": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: high-stakes-domains
 parent: localization-core
 description: "Legal, medical, safety, regulated and sworn/certified translation — the certified workflows (ISPOR/PRO-Consortium linguistic validation, ISO 17100/18587, sworn vs certified vs notarized), where credentialed-human sign-off is mandatory, and why the agent drafts but never certifies."
-metadata: {"easy": {"emoji": "⚠️", "always": false}}
+metadata: {"player-one": {"emoji": "⚠️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -44,7 +44,7 @@ vi.mock("./worker-terminal-release.js", () => ({
 
 const { installWorkerLedgerHooks } = await import("./worker-ledger-hooks.js");
 
-const PRUNED = Symbol.for("easy.workerLedger.pruned");
+const PRUNED = Symbol.for("player-one.workerLedger.pruned");
 
 type Handler = (event: unknown, ctx: { sessionKey?: string }) => void;
 

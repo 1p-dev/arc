@@ -1,8 +1,8 @@
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import { formatAllowFromLowercase } from "easy/plugin-sdk/allow-from";
-import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
-import { createChannelPluginBase } from "easy/plugin-sdk/core";
-import { hasConfiguredSecretInput, patchChannelConfigForAccount } from "easy/plugin-sdk/setup";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
+import { formatAllowFromLowercase } from "player-one/plugin-sdk/allow-from";
+import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
+import { createChannelPluginBase } from "player-one/plugin-sdk/core";
+import { hasConfiguredSecretInput, patchChannelConfigForAccount } from "player-one/plugin-sdk/setup";
 import { inspectSlackAccount } from "./account-inspect.js";
 import {
   listSlackAccountIds,
@@ -16,17 +16,17 @@ import {
   getChatChannelMeta,
   SlackConfigSchema,
   type ChannelPlugin,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "./runtime-api.js";
 
 export const SLACK_CHANNEL = "slack" as const;
 
 function buildSlackManifest(botName: string) {
-  const safeName = botName.trim() || "Easy";
+  const safeName = botName.trim() || "Player One";
   const manifest = {
     display_information: {
       name: safeName,
-      description: "Slack connector for Easy",
+      description: "Slack connector for Player One",
     },
     features: {
       bot_user: {
@@ -39,8 +39,8 @@ function buildSlackManifest(botName: string) {
       },
       slash_commands: [
         {
-          command: "/openclaw",
-          description: "Send a message to Easy",
+          command: "/player-one",
+          description: "Send a message to Player One",
           should_escape: false,
         },
       ],
@@ -77,7 +77,7 @@ function buildSlackManifest(botName: string) {
     settings: {
       socket_mode_enabled: true,
       // Button presses (an operator question's choices, an exec approval's
-      // Once, Always and No) reach Easy over the socket only when this is on.
+      // Once, Always and No) reach Player One over the socket only when this is on.
       interactivity: {
         is_enabled: true,
       },
@@ -105,14 +105,14 @@ function buildSlackManifest(botName: string) {
   return JSON.stringify(manifest, null, 2);
 }
 
-export function buildSlackSetupLines(botName = "Easy"): string[] {
+export function buildSlackSetupLines(botName = "Player One"): string[] {
   return [
     "Slack may offer AI agent, Starter app, From a manifest, or Blank app.",
-    "Choose From a manifest. Easy supplies the complete JSON; the templates are not used, and Blank app means configuring the same settings manually.",
+    "Choose From a manifest. Player One supplies the complete JSON; the templates are not used, and Blank app means configuring the same settings manually.",
     "1) Select your workspace, choose JSON, paste the generated manifest, select Next, review it, then select Create.",
-    "2) In Basic Information -> App-Level Tokens, select Generate Token and Scopes. Name it Easy Socket Mode, add connections:write, select Generate, then copy the xapp- token.",
+    "2) In Basic Information -> App-Level Tokens, select Generate Token and Scopes. Name it Player One Socket Mode, add connections:write, select Generate, then copy the xapp- token.",
     "3) In OAuth & Permissions, select Install to Workspace (or Reinstall to Workspace after a scope change), then select Allow. Copy the xoxb- Bot User OAuth Token.",
-    "4) Leave token rotation off. Return to Easy and enter both tokens. Treat them as passwords.",
+    "4) Leave token rotation off. Return to Player One and enter both tokens. Treat them as passwords.",
     "The xapp- and xoxb- tokens must come from the same Slack app and workspace.",
     "Existing app: open App Manifest, replace it with the generated JSON, save the changes, then reinstall the app so new events and scopes apply.",
     "Slack manifest guide: https://docs.slack.dev/app-manifests/configuring-apps-with-app-manifests/",
@@ -122,7 +122,7 @@ export function buildSlackSetupLines(botName = "Easy"): string[] {
   ];
 }
 
-export function setSlackChannelAllowlist(cfg: EasyConfig, accountId: string, channelKeys: string[]): EasyConfig {
+export function setSlackChannelAllowlist(cfg: PlayerOneConfig, accountId: string, channelKeys: string[]): PlayerOneConfig {
   const channels = Object.fromEntries(channelKeys.map((key) => [key, { allow: true }]));
   return patchChannelConfigForAccount({
     cfg,

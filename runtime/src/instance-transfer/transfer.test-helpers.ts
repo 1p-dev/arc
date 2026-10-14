@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { reserveStorage } from "../infra/storage-admission.js";
 import {
   createInstanceTransfer,
@@ -33,9 +33,9 @@ export async function testPeer(
   for (const dir of [tempRoot, destination, sources]) {
     await fsp.mkdir(dir, { mode: 0o700, recursive: true });
   }
-  let db = new DatabaseSync(path.join(root, "easy.db"));
+  let db = new DatabaseSync(path.join(root, "1p.db"));
   db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   let clock = Date.now();
   const events: TransferEvent[] = [];
   const requests: Array<{ method: string; path: string; range?: string }> = [];
@@ -172,7 +172,7 @@ export async function testPeer(
     },
     restart() {
       db.close();
-      db = new DatabaseSync(path.join(root, "easy.db"));
+      db = new DatabaseSync(path.join(root, "1p.db"));
       db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
       component = createInstanceTransfer(ports, { ...options, db, tempRoot });
     },

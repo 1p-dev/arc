@@ -19,7 +19,7 @@ import {
 } from "../a2a/files/instance-transfer-adapter.js";
 import { getSelfA2aPeer } from "../a2a/store/peers.js";
 import { MOVE_AUTH_HEADER } from "../canon/wire-headers.js";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { dispatchInstanceTransfer } from "../instance-transfer/index.js";
 import {
   registerInstanceTransferConsumer,
@@ -37,7 +37,7 @@ let previousPublicUrl: string | undefined;
 
 beforeEach(async () => {
   env = createA2aTestEnvironment("transfer-host-");
-  getEasyDb();
+  getPlayerOneDb();
   route = createServer((req, res) => {
     void dispatchInstanceTransfer(req, res).then((handled) => {
       if (!handled) {
@@ -47,8 +47,8 @@ beforeEach(async () => {
   });
   await new Promise<void>((resolve) => route.listen(0, "127.0.0.1", resolve));
   routeOrigin = `http://127.0.0.1:${(route.address() as AddressInfo).port}`;
-  previousPublicUrl = process.env.EASY_GATEWAY_PUBLIC_URL;
-  process.env.EASY_GATEWAY_PUBLIC_URL = routeOrigin;
+  previousPublicUrl = process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = routeOrigin;
 });
 
 afterEach(async () => {
@@ -56,9 +56,9 @@ afterEach(async () => {
   resetInstanceTransferConsumersForTests();
   await new Promise<void>((resolve) => route.close(() => resolve()));
   if (previousPublicUrl === undefined) {
-    delete process.env.EASY_GATEWAY_PUBLIC_URL;
+    delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
   } else {
-    process.env.EASY_GATEWAY_PUBLIC_URL = previousPublicUrl;
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = previousPublicUrl;
   }
   env.dispose();
 });

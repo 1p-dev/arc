@@ -5,7 +5,7 @@ import {
   validateCardStructure,
   validateDataModel,
 } from "../canon/a2ui-chat-catalogue.mjs";
-import { easyCatalogueSchema } from "./catalogue-schema.js";
+import { playerOneCatalogueSchema } from "./catalogue-schema.js";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
 import { getSessionProjectId } from "../projects/store.js";
@@ -19,7 +19,7 @@ import { getCardVaultTickets } from "./vault-tickets.js";
  * The boot call (planning/ui-cards, seams S1 to S6 wired together): the
  * catalogue's validator, data model rules and limits, the vendored A2UI
  * v0.9.1 schemas, and the project a chat is filed under. Called once from
- * `installEasyRegistrations`, after the migrations (among them the one that
+ * `installPlayerOneRegistrations`, after the migrations (among them the one that
  * froze the cards shown before recipes, DECISIONS 60) and before the first
  * run. Everything the install needs is named here and nowhere else, so the
  * one-owner sweep has one call to read. Agents start from a2ui recipes
@@ -32,7 +32,7 @@ export function installUiCardsAtBoot(): UiCardsRuntime {
     validateDataModel,
     limits: LIMITS,
     catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-    schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+    schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
     resolveProjectId: (sessionKey) => getSessionProjectId(sessionKey),
     // The vault field (lane vault-field): the process's ticket store, a ticket
     // living as long as an in-memory secret for the card's agent, and the

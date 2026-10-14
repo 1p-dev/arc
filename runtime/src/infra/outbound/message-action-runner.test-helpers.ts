@@ -1,6 +1,6 @@
 import { slackPlugin, setSlackRuntime } from "../../../extensions/slack/index.js";
 import { telegramPlugin, setTelegramRuntime } from "../../../extensions/telegram/index.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { createTestRegistry } from "../../test-utils/channel-plugins.js";
@@ -12,7 +12,7 @@ export const slackConfig = {
       appToken: "xapp-test",
     },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 export const telegramConfig = {
   channels: {
@@ -20,7 +20,7 @@ export const telegramConfig = {
       botToken: "telegram-test",
     },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 export function installMessageActionRunnerTestRegistry() {
   const runtime = createPluginRuntime();

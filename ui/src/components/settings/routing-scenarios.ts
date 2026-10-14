@@ -203,7 +203,7 @@ export const RULE_SCENARIOS: RuleScenario[] = [
   {
     id: "extension",
     label: "Browser extension",
-    description: "Easy Rider side-panel chats",
+    description: "Sidekick side-panel chats",
     when: [{ provider: "surface", value: "extension" }],
     role: "chat",
   },

@@ -33,7 +33,7 @@ describe("legacy user_prompt credential migration", () => {
   let service: VaultService;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "easy-vault-migration-"));
+    root = await mkdtemp(path.join(tmpdir(), "player-one-vault-migration-"));
     legacyRoot = path.join(root, "legacy");
     await mkdir(legacyRoot, { recursive: true });
     store = new VaultStore({

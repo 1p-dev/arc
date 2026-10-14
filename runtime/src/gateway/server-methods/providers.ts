@@ -1,4 +1,4 @@
-import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import {
   deleteAuthProfilesForProvider,
   setAuthProfileOrder,
@@ -47,8 +47,8 @@ import {
 } from "../../agents/providers/store.js";
 import { validateTypeSafeProviderCredential } from "../../agents/providers/typesafe-credential-validation.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
-import { EASY_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/easy-voice.js";
-import { resolveEasyStateDir } from "../../canon/paths.js";
+import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import type { ProviderAccount } from "../../catalog/catalogue-format.js";
 import {
   curatedProviderAccount,
@@ -140,12 +140,12 @@ function parseProviderPayload(raw: unknown):
   if (!parsed.success) {
     return { ok: false, message: `invalid provider: ${parsed.error.message}` };
   }
-  // Easy Provider is the platform's, linked at boot from the key it supplies:
-  // nobody connects, edits or re-keys it (canon/easy-voice.ts).
+  // Player One Provider is the platform's, linked at boot from the key it supplies:
+  // nobody connects, edits or re-keys it (canon/player-one-voice.ts).
   if (isVoiceOnlyProvider(parsed.data.id)) {
     return {
       ok: false,
-      message: `${parsed.data.id} is ${EASY_VOICE_DISPLAY_NAME}, which the platform supplies for voice; it cannot be connected or changed here.`,
+      message: `${parsed.data.id} is ${PLAYER_ONE_VOICE_DISPLAY_NAME}, which the platform supplies for voice; it cannot be connected or changed here.`,
     };
   }
   return { ok: true, value: parsed.data };
@@ -427,7 +427,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         void refreshProviderDiscovery().catch(() => {});
       }
       // Tell connected UIs to refetch their model/provider lists (the store is
-      // separate from openclaw.json, so this write emits no config.changed of its
+      // separate from 1p.json, so this write emits no config.changed of its
       // own). For a discovery provider the refresh above lands the live list a
       // beat later and emits again, so the new models appear without a reload.
       emitCatalogChanged("providers.set");
@@ -456,7 +456,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       // captured source items are retained with this integration grant revoked.
       const authRemoval = await deleteAuthProfilesForProvider({
         provider: id,
-        agentDir: resolveEasyCodingAgentDir(),
+        agentDir: resolvePlayerOneCodingAgentDir(),
       });
       if (authRemoval.status === "store_unavailable") {
         throw new Error(
@@ -568,7 +568,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     const { provider, order } = params as { provider: string; order: string[] };
     try {
-      await setAuthProfileOrder({ provider, order, agentDir: resolveEasyCodingAgentDir() });
+      await setAuthProfileOrder({ provider, order, agentDir: resolvePlayerOneCodingAgentDir() });
       emitCatalogChanged("providers.setAccountOrder");
       respond(true, { ok: true }, undefined);
     } catch (err) {
@@ -609,7 +609,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     try {
       let found = false;
       const updated = await updateAuthProfileStoreWithLock({
-        agentDir: resolveEasyCodingAgentDir(),
+        agentDir: resolvePlayerOneCodingAgentDir(),
         updater: (store) => {
           const credential = store.profiles[profileId]; // secret-scan-ok -- profile lookup, not a literal secret
           if (!credential) {
@@ -663,7 +663,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         profileId,
         durationMs,
         note,
-        agentDir: resolveEasyCodingAgentDir(),
+        agentDir: resolvePlayerOneCodingAgentDir(),
       });
       if (!found) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
@@ -699,7 +699,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     try {
       const cleared = await clearOperatorDisable({
         profileId,
-        agentDir: resolveEasyCodingAgentDir(),
+        agentDir: resolvePlayerOneCodingAgentDir(),
       });
       invalidateProviderUsageSummaryCache({ profileId });
       emitCatalogChanged("providers.clearAccountDisabled");
@@ -880,7 +880,7 @@ export const providersHandlers: GatewayRequestHandlers = {
           // keeps the earlier answer (canon/account-plan.ts).
           ...(credentialInput.accountPlan !== undefined ? accountPlanMetadata(credentialInput.accountPlan) : {}),
         }),
-        agentDir: resolveEasyCodingAgentDir(),
+        agentDir: resolvePlayerOneCodingAgentDir(),
       });
       if (!authStore) {
         throw new Error(`Unable to update auth profile ${providerId}:${label}`);
@@ -961,7 +961,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         if (!id || seen.has(id)) {
           continue;
         }
-        // Skip the easy-models curation hooks (easy-curated-*): they register a
+        // Skip the player-one-models curation hooks (player-one-curated-*): they register a
         // suppressBuiltInModel hook for an EXISTING provider, they are not
         // connectable provider types, so they don't belong in this catalogue.
         if (isCatalogueHookProviderId(id)) {
@@ -984,7 +984,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       // `providers` tool answers "unknown_provider" for a brand the Providers
       // page connects happily.
       available.push(...knownProvidersWithoutPlugin(seen));
-      // Easy Provider is never an operator's to connect (canon/easy-voice.ts).
+      // Player One Provider is never an operator's to connect (canon/player-one-voice.ts).
       for (let index = available.length - 1; index >= 0; index -= 1) {
         if (isVoiceOnlyProvider(String(available[index]?.id))) {
           available.splice(index, 1);
@@ -1021,7 +1021,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     try {
       const result = await handleMigrateProviderFromEnv({
         provider: (params as { provider?: string } | undefined)?.provider ?? "",
-        stateDir: resolveEasyStateDir(),
+        stateDir: resolvePlayerOneStateDir(),
         log: context.logGateway,
       });
       if (result.ok) {

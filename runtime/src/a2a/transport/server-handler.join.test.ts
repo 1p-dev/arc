@@ -12,11 +12,11 @@
 import type { ServerCallContext } from "@a2a-js/sdk/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
-import { writeEasyWireEnvelope } from "../wire/envelope.js";
+import { writePlayerOneWireEnvelope } from "../wire/envelope.js";
 import { buildA2aAgentCard } from "./card.js";
 import { resetA2aGrantBudgetForTests } from "./grant-budget.js";
 import { loadA2aSdk, type A2aSdk } from "./sdk-load.js";
-import { A2A_CALL_STATE_KEY, createEasyA2aRequestHandler, type A2aAuthorizedCall } from "./server-handler.js";
+import { A2A_CALL_STATE_KEY, createPlayerOneA2aRequestHandler, type A2aAuthorizedCall } from "./server-handler.js";
 
 const TOKEN = "j".repeat(43);
 const CALL: A2aAuthorizedCall = {
@@ -44,7 +44,7 @@ function joinRequest(options: { text?: string; join?: string } = {}) {
       contextId: "ctx-new",
       role: "ROLE_USER",
       parts: options.text ? [{ text: options.text }] : [],
-      metadata: writeEasyWireEnvelope({
+      metadata: writePlayerOneWireEnvelope({
         author: { kind: "agent", displayName: "Rae" },
         contextId: "ctx-new",
         join: options.join ?? TOKEN,
@@ -53,14 +53,14 @@ function joinRequest(options: { text?: string; join?: string } = {}) {
   });
 }
 
-function build(joinChat?: Parameters<typeof createEasyA2aRequestHandler>[0]["joinChat"]) {
+function build(joinChat?: Parameters<typeof createPlayerOneA2aRequestHandler>[0]["joinChat"]) {
   const receiveMessage = vi.fn(async () => {
     throw new Error("a join must never reach the ingress");
   });
   const admitContext = vi.fn(async () => {
     throw new Error("a join must never open a hosted chat of its own");
   });
-  const handler = createEasyA2aRequestHandler({
+  const handler = createPlayerOneA2aRequestHandler({
     sdk,
     card: (id) => buildA2aAgentCard({ endpointUrl: "http://127.0.0.1/x", requestedAgentId: id }),
     markLeaf: () => "entry-0",
@@ -75,7 +75,7 @@ async function refusalOf(promise: Promise<unknown>): Promise<string | undefined>
   try {
     await promise;
   } catch (error) {
-    return (error as { metadata?: Record<string, string> }).metadata?.easyReason;
+    return (error as { metadata?: Record<string, string> }).metadata?.playerOneReason;
   }
   return undefined;
 }

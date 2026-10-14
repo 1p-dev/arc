@@ -1,4 +1,4 @@
-const PROVIDER_ALERT_MUTES_STORAGE_KEY = "easy.header.provider-alert-mutes.v1";
+const PROVIDER_ALERT_MUTES_STORAGE_KEY = "player-one.header.provider-alert-mutes.v1";
 export const PROVIDER_ALERT_MUTE_FOREVER = "forever";
 
 export type ProviderAlertMutes = Record<string, string>;

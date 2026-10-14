@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 const appendSystemEntry = vi.hoisted(() => vi.fn((_params: Record<string, unknown>) => ({ ok: true })));
 vi.mock("../system-entry.js", () => ({ appendSystemEntry }));
 
-import type { EasyConfig } from "../../config/config.js";
-import { refreshSurface, RIDER_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { refreshSurface, SIDEKICK_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
 import type { NodeSession } from "../node-registry.js";
 import { __testing } from "./browser.js";
 
@@ -16,7 +16,7 @@ import { __testing } from "./browser.js";
  * choice or to be named in `gateway.nodes.browser.node`. The agent tool's copy
  * of this resolver is held against the same table in
  * `agents/tools/browser-tool.test.ts`; they share one predicate
- * (`infra/rider-contract.ts`) precisely so the two tables cannot drift.
+ * (`infra/sidekick-contract.ts`) precisely so the two tables cannot drift.
  */
 
 const { resolveBrowserNodeTarget } = __testing;
@@ -49,15 +49,15 @@ const OTHER_HEADLESS_NODE = node({
 });
 
 const EXTENSION_NODE = node({
-  nodeId: "rider-browser-1",
+  nodeId: "sidekick-browser-1",
   displayName: "Brave on Windows",
   platform: "win32",
-  caps: ["rider.surface:browser", "rider.mode:control", "rider.tool:page", "rider.tool:act"],
+  caps: ["sidekick.surface:browser", "sidekick.mode:control", "sidekick.tool:page", "sidekick.tool:act"],
   commands: ["browser.proxy"],
 });
 
-function cfg(browser?: Record<string, unknown>): EasyConfig {
-  return (browser ? { gateway: { nodes: { browser } } } : {}) as EasyConfig;
+function cfg(browser?: Record<string, unknown>): PlayerOneConfig {
+  return (browser ? { gateway: { nodes: { browser } } } : {}) as PlayerOneConfig;
 }
 
 describe("browser.request node selection skips a person's own browser", () => {
@@ -70,7 +70,7 @@ describe("browser.request node selection skips a person's own browser", () => {
       resolveBrowserNodeTarget({ cfg: cfg({ mode: "auto", node: "Brave on Windows" }), nodes: [EXTENSION_NODE] }),
     ).toBe(EXTENSION_NODE);
     expect(
-      resolveBrowserNodeTarget({ cfg: cfg({ mode: "auto", node: "rider-browser-1" }), nodes: [EXTENSION_NODE] }),
+      resolveBrowserNodeTarget({ cfg: cfg({ mode: "auto", node: "sidekick-browser-1" }), nodes: [EXTENSION_NODE] }),
     ).toBe(EXTENSION_NODE);
   });
 
@@ -94,15 +94,15 @@ describe("browser.request node selection skips a person's own browser", () => {
     expect(resolveBrowserNodeTarget({ cfg: cfg({ mode: "manual" }), nodes: [HEADLESS_NODE] })).toBeNull();
     // Manual still honours a configured node, and so still reaches a browser.
     expect(
-      resolveBrowserNodeTarget({ cfg: cfg({ mode: "manual", node: "rider-browser-1" }), nodes: [EXTENSION_NODE] }),
+      resolveBrowserNodeTarget({ cfg: cfg({ mode: "manual", node: "sidekick-browser-1" }), nodes: [EXTENSION_NODE] }),
     ).toBe(EXTENSION_NODE);
   });
 
   it("refuses a configured node that is not connected, whatever else is", () => {
-    expect(() => resolveBrowserNodeTarget({ cfg: cfg({ node: "rider-browser-1" }), nodes: [HEADLESS_NODE] })).toThrow(
-      "Configured browser node not connected: rider-browser-1",
+    expect(() => resolveBrowserNodeTarget({ cfg: cfg({ node: "sidekick-browser-1" }), nodes: [HEADLESS_NODE] })).toThrow(
+      "Configured browser node not connected: sidekick-browser-1",
     );
-    expect(() => resolveBrowserNodeTarget({ cfg: cfg({ node: "rider-browser-1" }), nodes: [] })).toThrow(
+    expect(() => resolveBrowserNodeTarget({ cfg: cfg({ node: "sidekick-browser-1" }), nodes: [] })).toThrow(
       "No connected browser-capable nodes.",
     );
   });
@@ -117,7 +117,7 @@ describe("browser.request node selection skips a person's own browser", () => {
   // method has no session key, so it cannot know whose browser anything is, and
   // a `browser` command typed on the box must not walk into somebody's tab.
   it("is unmoved by a chat that is live in somebody's own browser", () => {
-    refreshSurface("agent:main:aa:panel-open", { surface: RIDER_BROWSER_SURFACE, instanceId: "panel-1" });
+    refreshSurface("agent:main:aa:panel-open", { surface: SIDEKICK_BROWSER_SURFACE, instanceId: "panel-1" });
 
     expect(resolveBrowserNodeTarget({ cfg: cfg(), nodes: [EXTENSION_NODE] })).toBeNull();
     expect(resolveBrowserNodeTarget({ cfg: cfg(), nodes: [HEADLESS_NODE, EXTENSION_NODE] })).toBe(HEADLESS_NODE);

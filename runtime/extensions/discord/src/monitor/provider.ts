@@ -11,33 +11,33 @@ import {
 import { GatewayCloseCodes, type GatewayPlugin } from "@buape/carbon/gateway";
 import { VoicePlugin } from "@buape/carbon/voice";
 import { Routes } from "discord-api-types/v10";
-import { listNativeCommandSpecsForConfig, type NativeCommandSpec } from "easy/plugin-sdk/command-auth";
+import { listNativeCommandSpecsForConfig, type NativeCommandSpec } from "player-one/plugin-sdk/command-auth";
 import {
   isNativeCommandsExplicitlyDisabled,
   resolveNativeCommandsEnabled,
   resolveNativeSkillsEnabled,
-} from "easy/plugin-sdk/config-runtime";
-import type { EasyConfig, ReplyToMode } from "easy/plugin-sdk/config-runtime";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/config-runtime";
+import type { PlayerOneConfig, ReplyToMode } from "player-one/plugin-sdk/config-runtime";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
 import {
   GROUP_POLICY_BLOCKED_LABEL,
   resolveOpenProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
   warnMissingProviderGroupPolicyFallbackOnce,
-} from "easy/plugin-sdk/config-runtime";
-import { createConnectedChannelStatusPatch } from "easy/plugin-sdk/gateway-runtime";
-import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
-import { getPluginCommandSpecs } from "easy/plugin-sdk/plugin-runtime";
-import { resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
-import { danger, isVerbose, logVerbose, shouldLogVerbose, warn } from "easy/plugin-sdk/runtime-env";
-import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/config-runtime";
+import { createConnectedChannelStatusPatch } from "player-one/plugin-sdk/gateway-runtime";
+import { formatErrorMessage } from "player-one/plugin-sdk/infra-runtime";
+import { getPluginCommandSpecs } from "player-one/plugin-sdk/plugin-runtime";
+import { resolveTextChunkLimit } from "player-one/plugin-sdk/reply-runtime";
+import { danger, isVerbose, logVerbose, shouldLogVerbose, warn } from "player-one/plugin-sdk/runtime-env";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
 import {
   createNonExitingRuntime,
   registerUnhandledRejectionHandler,
   type RuntimeEnv,
-} from "easy/plugin-sdk/runtime-env";
-import { summarizeStringEntries } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/runtime-env";
+import { summarizeStringEntries } from "player-one/plugin-sdk/text-runtime";
 import { resolveDiscordAccount } from "../accounts.js";
 import { getDiscordGatewayEmitter } from "../monitor.gateway.js";
 import { fetchDiscordApplicationId } from "../probe.js";
@@ -91,7 +91,7 @@ import { formatThreadBindingDurationLabel } from "./thread-bindings.messages.js"
 export type MonitorDiscordOpts = {
   token?: string;
   accountId?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   runtime?: RuntimeEnv;
   abortSignal?: AbortSignal;
   mediaMaxMb?: number;
@@ -221,7 +221,7 @@ function classifyAcpStatusProbeError(params: {
 }
 
 async function probeDiscordAcpBindingHealth(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   storedState?: "idle" | "running" | "error";
   lastActivityAt?: number;
@@ -864,7 +864,7 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
     }
 
     const logger = createSubsystemLogger("discord/monitor");
-    const guildHistories = new Map<string, import("easy/plugin-sdk/reply-history").HistoryEntry[]>();
+    const guildHistories = new Map<string, import("player-one/plugin-sdk/reply-history").HistoryEntry[]>();
     let botUserId: string | undefined;
     let botUserName: string | undefined;
     let voiceManager: DiscordVoiceManager | null = null;

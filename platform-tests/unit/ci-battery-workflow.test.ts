@@ -289,10 +289,10 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
         .find((line) => line.startsWith(`${lane} `));
     // test-parallel shards each sub-lane itself, from its env.
     expect(listed("runtime-unit", "2/4")).toContain(
-      "OPENCLAW_TEST_SHARDS=4 OPENCLAW_TEST_SHARD_INDEX=2 pnpm test -- --reporter=verbose",
+      "PLAYER_ONE_TEST_SHARDS=4 PLAYER_ONE_TEST_SHARD_INDEX=2 pnpm test -- --reporter=verbose",
     );
     expect(listed("runtime-channels", "1/2")).toContain(
-      "OPENCLAW_TEST_SHARDS=2 OPENCLAW_TEST_SHARD_INDEX=1 pnpm test:channels",
+      "PLAYER_ONE_TEST_SHARDS=2 PLAYER_ONE_TEST_SHARD_INDEX=1 pnpm test:channels",
     );
     // A plain vitest run takes the flag; behind `npm run` it needs a `--`.
     expect(listed("runtime-agents", "3/3")).toMatch(/src\/agents --shard=3\/3$/);
@@ -340,12 +340,12 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
 
   it("hands that scale to the lane as the env the vitest config reads", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).toContain("EASY_TEST_TIMEOUT_SCALE: ${{ matrix.entry.scale }}");
+    expect(yaml).toContain("PLAYER_ONE_TEST_TIMEOUT_SCALE: ${{ matrix.entry.scale }}");
     // The name is one fact with one owner: the config and the timing probe
     // both take it from runtime/test/helpers/timeout-scale.ts, so a rename
     // that missed the workflow would leave the dial silently unread.
     const helper = readFileSync(join(ROOT, "runtime/test/helpers/timeout-scale.ts"), "utf8");
-    expect(helper).toContain('TEST_TIMEOUT_SCALE_ENV = "EASY_TEST_TIMEOUT_SCALE"');
+    expect(helper).toContain('TEST_TIMEOUT_SCALE_ENV = "PLAYER_ONE_TEST_TIMEOUT_SCALE"');
   });
 
   it("the lane filter is test-all.sh's own selection, not a second implementation", () => {
@@ -919,7 +919,7 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     }
     const yaml = readFileSync(WORKFLOW, "utf8");
     expect(yaml).toContain("GOMEMLIMIT: ${{ steps.plan.outputs.go_mem_limit }}");
-    expect(yaml).toContain("EASY_TSGO_CHECKERS: ${{ steps.plan.outputs.tsgo_checkers }}");
+    expect(yaml).toContain("PLAYER_ONE_TSGO_CHECKERS: ${{ steps.plan.outputs.tsgo_checkers }}");
     expect(yaml).toContain("BATTERY_MEM_PROBE: ${{ steps.plan.outputs.mem_probe }}");
   });
 
@@ -931,7 +931,7 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
       .find((line) => line.startsWith("tc-runtime "));
     const command = row!.replace(/^tc-runtime\s+runtime\s+/, "").replace(/ \(baseline [0-9]+\)$/, "");
     const words = (env: Record<string, string>) => {
-      const { EASY_TSGO_CHECKERS: _unset, ...rest } = process.env;
+      const { PLAYER_ONE_TSGO_CHECKERS: _unset, ...rest } = process.env;
       return execFileSync("bash", ["-c", 'eval "set -- $1"; printf "%s\\n" "$@"', "_", command], {
         encoding: "utf8",
         env: { ...rest, ...env },
@@ -940,7 +940,7 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
         .filter(Boolean);
     };
     expect(words({})).toEqual(["pnpm", "tsgo"]);
-    expect(words({ EASY_TSGO_CHECKERS: "2" })).toEqual(["pnpm", "tsgo", "--checkers", "2"]);
+    expect(words({ PLAYER_ONE_TSGO_CHECKERS: "2" })).toEqual(["pnpm", "tsgo", "--checkers", "2"]);
   });
 
   it("gates the identity step on that flag, and the installer proves itself", () => {
@@ -1003,8 +1003,8 @@ describe("the artefact verifier refuses a tree that would report false numbers",
     expect(refused.status).toBe(1);
     expect(refused.out).toContain("MISSING runtime/assets/skills-index.json");
     expect(refused.out).toContain("build-skills-index.mjs");
-    expect(refused.out).toContain("MISSING platform-tests/easy-test/dist");
-    expect(refused.out).toContain("easy-test run build");
+    expect(refused.out).toContain("MISSING platform-tests/player-one-test/dist");
+    expect(refused.out).toContain("player-one-test run build");
     // The two consequences, in the message, because a silent refusal teaches
     // nothing: this is the TODO.md item the verifier exists to close.
     expect(refused.out).toContain("a false regression against its baseline");
@@ -1014,9 +1014,9 @@ describe("the artefact verifier refuses a tree that would report false numbers",
     const dir = tempTree();
     const script = verifierIn(dir);
     mkdirSync(join(dir, "runtime/assets"), { recursive: true });
-    mkdirSync(join(dir, "platform-tests/easy-test/dist"), { recursive: true });
+    mkdirSync(join(dir, "platform-tests/player-one-test/dist"), { recursive: true });
     writeFileSync(join(dir, "runtime/assets/skills-index.json"), "{}");
-    writeFileSync(join(dir, "platform-tests/easy-test/dist/index.js"), "");
+    writeFileSync(join(dir, "platform-tests/player-one-test/dist/index.js"), "");
     expect(sh(script, ["verify"], dir)).toContain("both present");
   });
 
@@ -1028,7 +1028,7 @@ describe("the artefact verifier refuses a tree that would report false numbers",
     const refused = shFails(script, ["verify"], dir);
     expect(refused.status).toBe(1);
     expect(refused.out).not.toContain("MISSING runtime/assets/skills-index.json");
-    expect(refused.out).toContain("MISSING platform-tests/easy-test/dist");
+    expect(refused.out).toContain("MISSING platform-tests/player-one-test/dist");
   });
 });
 

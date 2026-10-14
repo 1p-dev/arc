@@ -49,7 +49,7 @@
     },
     "history": {
       "request": "GET /sessions/:sessionKey/history?after=<seq>&limit=<n> (Authorization: Bearer <history.read key>)",
-      "notes": "items and messages carry the same array; the indexer reads items. Transcript item bodies are producer-owned and evolve freely, so only the fields the indexer consumes are pinned (mode \"required\"). The __openclaw locator is the durable contract: id, seq and epoch-ms ts always, turnNo once the session is turn-stamped.",
+      "notes": "items and messages carry the same array; the indexer reads items. Transcript item bodies are producer-owned and evolve freely, so only the fields the indexer consumes are pinned (mode \"required\"). The __player_one locator is the durable contract: id, seq and epoch-ms ts always, turnNo once the session is turn-stamped.",
       "shape": {
         "$": {
           "mode": "exact",
@@ -73,10 +73,10 @@
           "required": {
             "role": "string",
             "content": "string|array",
-            "__openclaw": "object"
+            "__player_one": "object"
           }
         },
-        "$.items[].__openclaw": {
+        "$.items[].__player_one": {
           "mode": "required",
           "required": {
             "id": "string",
@@ -104,7 +104,7 @@
             "model": "delivery-mirror",
             "stopReason": "stop",
             "timestamp": 1787144807702,
-            "__openclaw": {
+            "__player_one": {
               "id": "015393fd",
               "seq": 1,
               "ts": 1787144807704
@@ -125,7 +125,7 @@
             "model": "delivery-mirror",
             "stopReason": "stop",
             "timestamp": 1787144807702,
-            "__openclaw": {
+            "__player_one": {
               "id": "015393fd",
               "seq": 1,
               "ts": 1787144807704

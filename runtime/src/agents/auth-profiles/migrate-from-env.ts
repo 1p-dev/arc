@@ -4,7 +4,7 @@
  * Behind the `providers.migrateFromEnv` RPC and the Settings "MIGRATE" button.
  * The credential is stored through `providers.connect` -- the same locked,
  * credential-gated path the Settings "add provider" card uses -- and only then
- * is the `openclaw.json` env.vars entry cleaned up, best-effort. That order is
+ * is the `1p.json` env.vars entry cleaned up, best-effort. That order is
  * the safety property: a failed cleanup cannot lose a key, and a provider that
  * already has a stored profile is never overwritten.
  *
@@ -41,7 +41,7 @@ export type MigrateProviderResult =
       migrated: boolean;
       provider: string;
       profileId?: string;
-      /** True when an openclaw.json env.vars entry was removed. */
+      /** True when an 1p.json env.vars entry was removed. */
       configEnvRemoved: boolean;
       /** True when a live env value remains that could NOT be removed from
        *  config (baked into the container/systemd env). Inert -- auth-profiles
@@ -57,7 +57,7 @@ export type MigrateProviderResult =
  *      + providers.db -- the same locked, credential-gated path the Settings
  *      "add provider" card uses; base URL / api / discovery come from
  *      KNOWN_PROVIDERS), then
- *   3. best-effort remove the openclaw.json env.vars entry via the locked,
+ *   3. best-effort remove the 1p.json env.vars entry via the locked,
  *      no-restart mutateConfigFile writer (single-key delete).
  *
  * Hot, clobber-safe, no restart: the credential lands in auth-profiles, which
@@ -127,7 +127,7 @@ export async function handleMigrateProviderFromEnv(opts: {
     }
   }
 
-  // 3. Best-effort remove the env.vars key(s) from openclaw.json (locked,
+  // 3. Best-effort remove the env.vars key(s) from 1p.json (locked,
   //    no-restart). The live process.env value lingers until the next reboot but
   //    is harmless -- auth-profiles wins at dispatch.
   let configEnvRemoved = false;

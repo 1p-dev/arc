@@ -144,7 +144,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
         consumer: {
           type: "string",
           maxLength: 200,
-          description: "Broker consumer, for example easy-use, flow:<id> or mcp:<server>.",
+          description: "Broker consumer, for example player-one-use, flow:<id> or mcp:<server>.",
         },
         purpose: {
           type: "string",
@@ -154,7 +154,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
         policy: {
           type: "object",
           description:
-            "Broker policy. Use command for easy-vault argv replacement; HTTP requests name host, methods, pathPrefixes and injection; SSH signing names hosts and users.",
+            "Broker policy. Use command for player-one-vault argv replacement; HTTP requests name host, methods, pathPrefixes and injection; SSH signing names hosts and users.",
           properties: {
             protocol: { type: "string", enum: [...VAULT_USE_PROTOCOLS] },
             transport: { type: "string", enum: ["structured", "proxy"] },
@@ -203,7 +203,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
           type: "string",
           enum: ["use", "read", "owner", "block"],
           description:
-            "use permits easy-vault commands, read exposes secure-note text, owner permits local sharing, and block explicitly denies all item access.",
+            "use permits player-one-vault commands, read exposes secure-note text, owner permits local sharing, and block explicitly denies all item access.",
         },
         principalType: {
           type: "string",
@@ -418,7 +418,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
                       vaultBinding: requested.binding.id,
                       status: "vault_grant_validated",
                       instruction:
-                        "Compatibility path: pass vaultBinding to exec once. Exec checks runtime isolation, opens the broker session and closes it when the process ends; do not release it manually. Prefer a stable connectionRef for catalogue-backed tools and easy-vault refs for ordinary commands.",
+                        "Compatibility path: pass vaultBinding to exec once. Exec checks runtime isolation, opens the broker session and closes it when the process ends; do not release it manually. Prefer a stable connectionRef for catalogue-backed tools and player-one-vault refs for ordinary commands.",
                     },
                   }
                 : {}),
@@ -651,7 +651,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             });
           }
           const authorization = createVaultAgentContext(context, {
-            consumer: "easy-vault",
+            consumer: "player-one-vault",
             purpose: "release broker session",
             runtimeIdentity: identity.runtimeIdentity,
           });

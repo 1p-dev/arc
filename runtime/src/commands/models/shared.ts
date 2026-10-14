@@ -8,7 +8,7 @@ import {
   resolveModelRefFromString,
 } from "../../agents/model-selection.js";
 import { formatCliCommand } from "../../cli/command-format.js";
-import { type EasyConfig, readConfigFileSnapshot, writeConfigFile } from "../../config/config.js";
+import { type PlayerOneConfig, readConfigFileSnapshot, writeConfigFile } from "../../config/config.js";
 import { formatConfigIssueLines } from "../../config/issue-format.js";
 import { toAgentModelListLike } from "../../config/model-input.js";
 import type { AgentModelEntryConfig } from "../../config/types.agent-defaults.js";
@@ -56,7 +56,7 @@ export const isLocalBaseUrl = (baseUrl: string) => {
   }
 };
 
-export async function loadValidConfigOrThrow(): Promise<EasyConfig> {
+export async function loadValidConfigOrThrow(): Promise<PlayerOneConfig> {
   const snapshot = await readConfigFileSnapshot();
   if (!snapshot.valid) {
     const issues = formatConfigIssueLines(snapshot.issues, "-").join("\n");
@@ -65,14 +65,14 @@ export async function loadValidConfigOrThrow(): Promise<EasyConfig> {
   return snapshot.config;
 }
 
-export async function updateConfig(mutator: (cfg: EasyConfig) => EasyConfig): Promise<EasyConfig> {
+export async function updateConfig(mutator: (cfg: PlayerOneConfig) => PlayerOneConfig): Promise<PlayerOneConfig> {
   const config = await loadValidConfigOrThrow();
   const next = mutator(config);
   await writeConfigFile(next);
   return next;
 }
 
-export function resolveModelTarget(params: { raw: string; cfg: EasyConfig }): {
+export function resolveModelTarget(params: { raw: string; cfg: PlayerOneConfig }): {
   provider: string;
   model: string;
 } {
@@ -89,7 +89,7 @@ export function resolveModelTarget(params: { raw: string; cfg: EasyConfig }): {
   return resolved.ref;
 }
 
-export function resolveModelKeysFromEntries(params: { cfg: EasyConfig; entries: readonly string[] }): string[] {
+export function resolveModelKeysFromEntries(params: { cfg: PlayerOneConfig; entries: readonly string[] }): string[] {
   const aliasIndex = buildModelAliasIndex({ cfg: params.cfg });
   return params.entries
     .map((entry) =>
@@ -103,7 +103,7 @@ export function resolveModelKeysFromEntries(params: { cfg: EasyConfig; entries: 
     .map((entry) => modelKey(entry.ref.provider, entry.ref.model));
 }
 
-export function buildAllowlistSet(cfg: EasyConfig): Set<string> {
+export function buildAllowlistSet(cfg: PlayerOneConfig): Set<string> {
   const allowed = new Set<string>();
   const models = cfg.agents?.defaults?.models ?? {};
   for (const raw of Object.keys(models)) {
@@ -127,7 +127,7 @@ export function normalizeAlias(alias: string): string {
   return trimmed;
 }
 
-export function resolveKnownAgentId(params: { cfg: EasyConfig; rawAgentId?: string | null }): string | undefined {
+export function resolveKnownAgentId(params: { cfg: PlayerOneConfig; rawAgentId?: string | null }): string | undefined {
   const raw = params.rawAgentId?.trim();
   if (!raw) {
     return undefined;
@@ -136,7 +136,7 @@ export function resolveKnownAgentId(params: { cfg: EasyConfig; rawAgentId?: stri
   const knownAgents = listAgentIds(params.cfg);
   if (!knownAgents.includes(agentId)) {
     throw new Error(
-      `Unknown agent id "${raw}". Use "${formatCliCommand("openclaw agents list")}" to see configured agents.`,
+      `Unknown agent id "${raw}". Use "${formatCliCommand("1p agents list")}" to see configured agents.`,
     );
   }
   return agentId;
@@ -179,10 +179,10 @@ export function mergePrimaryFallbackConfig(
 }
 
 export function applyDefaultModelPrimaryUpdate(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   modelRaw: string;
   field: "model" | "imageModel";
-}): EasyConfig {
+}): PlayerOneConfig {
   const resolved = resolveModelTarget({ raw: params.modelRaw, cfg: params.cfg });
   const nextModels = {
     ...params.cfg.agents?.defaults?.models,

@@ -1,6 +1,6 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { normalizeSecretInput } from "easy/plugin-sdk/provider-auth";
-import { normalizeResolvedSecretInputString } from "easy/plugin-sdk/secret-input";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { normalizeSecretInput } from "player-one/plugin-sdk/provider-auth";
+import { normalizeResolvedSecretInputString } from "player-one/plugin-sdk/secret-input";
 
 export const DEFAULT_TAVILY_BASE_URL = "https://api.tavily.com";
 export const DEFAULT_TAVILY_SEARCH_TIMEOUT_SECONDS = 30;
@@ -20,7 +20,7 @@ type PluginEntryConfig = {
   };
 };
 
-export function resolveTavilySearchConfig(cfg?: EasyConfig): TavilySearchConfig {
+export function resolveTavilySearchConfig(cfg?: PlayerOneConfig): TavilySearchConfig {
   const pluginConfig = cfg?.plugins?.entries?.tavily?.config as PluginEntryConfig;
   const pluginWebSearch = pluginConfig?.webSearch;
   if (pluginWebSearch && typeof pluginWebSearch === "object" && !Array.isArray(pluginWebSearch)) {
@@ -38,7 +38,7 @@ function normalizeConfiguredSecret(value: unknown, path: string): string | undef
   );
 }
 
-export function resolveTavilyApiKey(cfg?: EasyConfig): string | undefined {
+export function resolveTavilyApiKey(cfg?: PlayerOneConfig): string | undefined {
   const search = resolveTavilySearchConfig(cfg);
   return (
     normalizeConfiguredSecret(search?.apiKey, "plugins.entries.tavily.config.webSearch.apiKey") ||
@@ -47,7 +47,7 @@ export function resolveTavilyApiKey(cfg?: EasyConfig): string | undefined {
   );
 }
 
-export function resolveTavilyBaseUrl(cfg?: EasyConfig): string {
+export function resolveTavilyBaseUrl(cfg?: PlayerOneConfig): string {
   const search = resolveTavilySearchConfig(cfg);
   const configured =
     (typeof search?.baseUrl === "string" ? search.baseUrl.trim() : "") ||

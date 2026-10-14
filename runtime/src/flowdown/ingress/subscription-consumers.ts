@@ -21,7 +21,7 @@
 // either fireCompiledTrigger (flow) or fireConsumer (non-flow). Same
 // pattern when channel-message dispatch is extended later.
 
-import type { EasyPluginApi } from "../../plugins/types.js";
+import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { publishEvent } from "../runtime/event-bus.js";
 
@@ -43,7 +43,7 @@ export type ConsumerCallback = (args: ConsumerCallbackArgs) => Promise<void> | v
  * module scope.
  *
  * This module is evaluated TWICE -- once in the runtime's graph, once in the
- * plugin loader's, which reaches it through `easy/plugin-sdk/easy-flowdown`.
+ * plugin loader's, which reaches it through `player-one/plugin-sdk/player-one-flowdown`.
  * The registrar and the firer would sit on opposite sides of that line the
  * moment either one moves: a subsystem calls registerSubscriptionCallback
  * wherever it happens to live, and the webhook ingress fires it.
@@ -55,7 +55,7 @@ export type ConsumerCallback = (args: ConsumerCallbackArgs) => Promise<void> | v
  * for id`, the ingress logs one per-row outcome nobody watches, and the
  * subscription simply stops arriving.
  */
-const CALLBACKS_KEY = Symbol.for("easy.flowdown.ingress.subscription-callbacks");
+const CALLBACKS_KEY = Symbol.for("player-one.flowdown.ingress.subscription-callbacks");
 
 function callbackRegistry(): Map<string, ConsumerCallback> {
   return resolveGlobalSingleton(CALLBACKS_KEY, () => new Map<string, ConsumerCallback>());
@@ -93,7 +93,7 @@ export function listRegisteredCallbacks(): string[] {
  * structured result so the ingress can log per-row outcomes.
  */
 export async function fireConsumer(
-  api: EasyPluginApi | null,
+  api: PlayerOnePluginApi | null,
   consumer: Consumer,
   args: ConsumerCallbackArgs,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {

@@ -2,7 +2,7 @@
 name: plan-update
 description: "Update the job's living plan document (plan.md) in the workspace -- tick tasks, record decisions, log operator input, update phase status. Used by all agents after completing work."
 metadata:
-  {"easy": {"emoji": "📝", "always": true}}
+  {"player-one": {"emoji": "📝", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

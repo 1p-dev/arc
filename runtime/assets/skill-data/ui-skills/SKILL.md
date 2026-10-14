@@ -4,7 +4,7 @@ description: "The Skills page (/admin/skills, under Memory): the catalogue of sk
 tags: [skills, skill, catalogue, catalog, browse, search, preview, install, marketplace, memory, configuring, loading, importing, writing, dependency, missing-deps]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4DA"
 disable-model-invocation: true
 ---

@@ -127,7 +127,7 @@ describe("the run input's own team-chat record", () => {
     await agent.prompt([
       {
         role: "custom",
-        customType: "openclaw.inbound_context",
+        customType: "player-one.inbound_context",
         content: "[system] time: 10:10:13pm 5/Sep/2026 UTC [/system]",
         display: false,
         details: { source: "request_context" },

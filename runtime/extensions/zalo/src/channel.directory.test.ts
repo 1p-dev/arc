@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDirectoryTestRuntime, expectDirectorySurface } from "../../../test/helpers/extensions/directory.js";
-import type { EasyConfig, RuntimeEnv } from "../runtime-api.js";
+import type { PlayerOneConfig, RuntimeEnv } from "../runtime-api.js";
 import { zaloPlugin } from "./channel.js";
 
 describe("zalo directory", () => {
@@ -13,7 +13,7 @@ describe("zalo directory", () => {
           allowFrom: ["zalo:123", "zl:234", "345"],
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const directory = expectDirectorySurface(zaloPlugin.directory);
 
@@ -51,7 +51,7 @@ describe("zalo directory", () => {
           allowFrom: ["  zalo:123  ", "  zl:234  ", " 345 "],
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const directory = expectDirectorySurface(zaloPlugin.directory);
 

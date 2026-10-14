@@ -12,7 +12,7 @@ Setup is agent first. The assistant connects, removes and reorders API-key and c
 |---|---|
 | Base URL, dispatch adapter, store `type`, and whether models are curated or discovered | `runtime/src/agents/providers/known-providers.ts`, one entry per built-in provider id |
 | The credential | An auth profile keyed `provider:label` holding a vault reference, never the value |
-| The connection row (endpoint, api, enabled, discovery, position) | `providers.db` in the state directory (`~/.easy` on a fresh install), which the runtime process is the only writer of |
+| The connection row (endpoint, api, enabled, discovery, position) | `providers.db` in the state directory (`~/.1p` on a fresh install), which the runtime process is the only writer of |
 | The model rows, their grades and how the provider bills | The catalogue under `runtime/src/catalog/models/` when the entry says `curated: true`, otherwise a live `/models` scan of the base URL |
 
 `curated: true` connects with discovery off, because a live scan registers after the curated registration and would override the curated set. `curated: false`, which today is the aggregator `openrouter`, connects with discovery on so its live list fills the picker.
@@ -23,7 +23,7 @@ None of those facts is typed by hand at connect time. The operator or the assist
 
 1. Open Admin > Providers (`/admin/providers`) and press **Add provider**. Subscription sign-ins are listed first, then the key-based providers, with **More providers (API key)** opening the longer list and the custom option.
 2. Answer what the card asks, then paste the key and save. A curated provider with no hand-written card gets a generic one, listed under **More providers (API key)**, with the catalogue's terms and billing notes. A provider with separate regional services offers **Region** (Kimi Code: Overseas, the default, or China), and a key used on the wrong one is refused with the region it belongs to. Where the catalogue says accounts may be on a plan, the card asks **This account is on a plan** (on by default for Ollama Cloud); an account on a plan reads Subscription and records $0 per turn. The browser posts it to the [vault](../subsystems/vault.md) over a separate HTTP backchannel and the setup screen keeps only a `{source:"vault",provider:"easy",id}` reference. The panel says as much: "Sent directly to the encrypted vault. Provider setup receives only a reference."
-3. The runtime handles `providers.connect` with that reference, writes the auth profile with a `keyRef`, grants it `provider:<id>` use-only access, and writes the connection row. No key is written to the config file (`easy.json` on a fresh install) and none is written to `providers.db`.
+3. The runtime handles `providers.connect` with that reference, writes the auth profile with a `keyRef`, grants it `provider:<id>` use-only access, and writes the connection row. No key is written to the config file (`1p.json` on a fresh install) and none is written to `providers.db`.
 4. To add a second account on the same provider, connect again with a different profile label. Profiles are keyed `provider:label`, so `openai:default` and `openai:work` hold separate credentials and both take traffic.
 
 Confirm the card names the account and that Test returns a green result. A connect emits the catalogue-changed broadcast, so the model picker and this page update without a reload.
@@ -56,7 +56,7 @@ A model provider handles the customer's data under its own terms, not Player One
 | Behaviour | Detail |
 |---|---|
 | Gate | Save provider, Save and connect, Sign in with ..., Complete setup and the Migrate dialog's button stay disabled until the box is ticked. A provider that signs in from the command line shows the statement as a note instead. |
-| Memory | `localStorage`, key `easy.providerDataTerms.v1`, one entry per provider AND per kind (`anthropic-api:api_key`, `codex:subscription`, `<host>:custom_endpoint`), holding the time of the tick. |
+| Memory | `localStorage`, key `player-one.providerDataTerms.v1`, one entry per provider AND per kind (`anthropic-api:api_key`, `codex:subscription`, `<host>:custom_endpoint`), holding the time of the tick. |
 | Next time | The box arrives ticked for that provider and kind and can be unticked, which forgets it. Another provider, or the other kind with the same company, arrives unticked. |
 | Scope | One browser. A new browser or cleared site data asks again, and nothing is recorded on the server. |
 | Rewording | Bump the key's version suffix when the wording changes materially and everyone is asked again. |
@@ -83,7 +83,7 @@ Environment variables are the older route and remain supported for hosts that mu
 | `github-copilot` | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN` |
 | `fal` | `FAL_KEY` |
 
-A platform credential is never a candidate, never listed as an account and never migrated: `GOOGLE_API_KEY` is the name the platform gives Fold's embedding key, and `GROQ_API_KEY` is Player One Provider's voice key (`runtime/src/vault/platform-credential-env.ts`). Player One Provider (`easy-voice`) is the one provider nobody connects: the platform links that key at boot, the provider reads Included, it transcribes voice notes and nothing else, and the Providers page never offers it ([Models, providers and routing](../subsystems/models.md) has the rule).
+A platform credential is never a candidate, never listed as an account and never migrated: `GOOGLE_API_KEY` is the name the platform gives Fold's embedding key, and `GROQ_API_KEY` is Player One Provider's voice key (`runtime/src/vault/platform-credential-env.ts`). Player One Provider (`player-one-voice`) is the one provider nobody connects: the platform links that key at boot, the provider reads Included, it transcribes voice notes and nothing else, and the Providers page never offers it ([Models, providers and routing](../subsystems/models.md) has the rule).
 
 A profile beats the environment at dispatch, so migrating is safe while the installation is serving.
 
@@ -158,7 +158,7 @@ No other search provider reads a connected account. With no `tools.web.search.pr
 
 ### Thinking replay
 
-Claude's thinking blocks are stripped from every request on the built-in Claude routes, `anthropic`, `anthropic-vertex`, `amazon-bedrock` and `github-copilot`, and that is the default on every installation. `models.thinkingReplayByProvider` in the config file (`easy.json` on a fresh install) sends them back for the providers it names, for example `{ "anthropic": true }`; unset, or `false`, keeps the strip (v0.3.274). Claude reached through any other provider id on the Anthropic Messages API, a custom or proxy provider included, has its blocks sent back already. Either way, every adaptive-thinking request to a model that binds its thinking to the conversation asks Anthropic to drop a thinking block whose earlier conversation changed rather than fail (`EASY_THINKING_BINDING_MISMATCH=error` makes it fail, for tests). A `models.*` change is a hot reload and the setting is read on every turn, so it applies from the next turn, with no restart or deploy. Watch the cache hit rate and cost before leaving it on (#888).
+Claude's thinking blocks are stripped from every request on the built-in Claude routes, `anthropic`, `anthropic-vertex`, `amazon-bedrock` and `github-copilot`, and that is the default on every installation. `models.thinkingReplayByProvider` in the config file (`1p.json` on a fresh install) sends them back for the providers it names, for example `{ "anthropic": true }`; unset, or `false`, keeps the strip (v0.3.274). Claude reached through any other provider id on the Anthropic Messages API, a custom or proxy provider included, has its blocks sent back already. Either way, every adaptive-thinking request to a model that binds its thinking to the conversation asks Anthropic to drop a thinking block whose earlier conversation changed rather than fail (`PLAYER_ONE_THINKING_BINDING_MISMATCH=error` makes it fail, for tests). A `models.*` change is a hot reload and the setting is read on every turn, so it applies from the next turn, with no restart or deploy. Watch the cache hit rate and cost before leaving it on (#888).
 
 ## Watch what it costs
 
@@ -174,8 +174,8 @@ This is development work rather than configuration. The procedure lives in the `
 2. Add the provider's file under `runtime/src/catalog/models/` and list it in `index.jsonc`. It carries the provider's `links` and `account` block; `billing`, which agrees with the account block; `speedSource`, where its speeds come from; and rows with a complete `cost` in USD per million tokens, `contextWindow` as served on that surface, capability grades, `grades` with the row's `family`, an honest `effort` spec and exactly one `recommended: true` row. Raise the revision and relock, as the runbook says.
 3. Register dispatch in `runtime/src/catalog/register-curated-providers.ts`, with a credential gate in `runtime/src/agents/pi-model-discovery.ts` so an id from an unconnected provider cannot resolve and then fail auth.
 4. Add the connection facts to `known-providers.ts`.
-5. Add an extension under `runtime/extensions/<id>/` whose `model-definitions.ts` derives from `easy/plugin-sdk/curated-models` instead of declaring rows, and whose `easy.plugin.json` declares `providers`, `providerAuthEnvVars` and `providerAuthChoices`. Regenerate the generated manifests with the scripts in `runtime/scripts/`.
-6. Add the setup card and the provider family entries in `ui/src/components/`, and the picker suppression hook in `runtime/extensions/easy-models/index.ts`.
+5. Add an extension under `runtime/extensions/<id>/` whose `model-definitions.ts` derives from `player-one/plugin-sdk/curated-models` instead of declaring rows, and whose `1p.plugin.json` declares `providers`, `providerAuthEnvVars` and `providerAuthChoices`. Regenerate the generated manifests with the scripts in `runtime/scripts/`.
+6. Add the setup card and the provider family entries in `ui/src/components/`, and the picker suppression hook in `runtime/extensions/player-one-models/index.ts`.
 7. Keep a subscription surface and a per-token surface as separate providers, mirroring `openai` and `openai-codex`. A plan-billed surface carries a `cost` of zero on every row, unless its plan draws at published per-token rates, as Copilot's does.
 
 Assert invariants in the catalogue suites rather than pinning ids elsewhere: `curated-models.effort`, `curated-models.tokenizer`, `curated-models.tool-use`, `curated-models.cache`, `curated-models.harness`, `register-curated-providers`, `removed-models` and `model-routing-check`, all under `runtime/src/catalog/`, plus `runtime/src/plugins/contracts/catalog.contract.test.ts`. Behavioural tests run on the fake provider, never on a real curated id, so a later prune cannot break them.

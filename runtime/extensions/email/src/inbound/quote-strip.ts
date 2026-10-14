@@ -2,7 +2,7 @@
 //
 // Reply bodies in email typically include the full previous thread below an
 // "On <date>, <sender> wrote:" marker, with every line prefixed "> ". When
-// we feed this to an agent, the quoted history is noise — openclaw's own
+// we feed this to an agent, the quoted history is noise — Player One's own
 // inbound history wrapper already presents prior messages. We strip the
 // quoted section so the agent sees only the new content from this message.
 //

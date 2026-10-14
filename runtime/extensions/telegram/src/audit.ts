@@ -1,5 +1,5 @@
-import type { TelegramGroupConfig } from "easy/plugin-sdk/config-runtime";
-import type { TelegramNetworkConfig } from "easy/plugin-sdk/config-runtime";
+import type { TelegramGroupConfig } from "player-one/plugin-sdk/config-runtime";
+import type { TelegramNetworkConfig } from "player-one/plugin-sdk/config-runtime";
 
 export type TelegramGroupMembershipAuditEntry = {
   chatId: string;

@@ -12,7 +12,7 @@ import {
   resolveDefaultConfigCandidates,
   resolveStateDir,
 } from "../config/paths.js";
-import { resolveOrchestrationDbPath } from "../easy-db/orchestration-store-path.js";
+import { resolveOrchestrationDbPath } from "../player-one-db/orchestration-store-path.js";
 import { resolveBoundaryPath, type ResolvedBoundaryPathKind } from "./boundary-path.js";
 import { execApprovalsPathCandidates } from "./exec-approvals.js";
 import { sameFileIdentity } from "./file-identity.js";
@@ -22,7 +22,7 @@ import {
   resolveOpenedFileRealPathForHandle,
   type SafeOpenResult,
 } from "./fs-safe.js";
-import { resolveManagedEasyTmpDir } from "./managed-temp.js";
+import { resolveManagedPlayerOneTmpDir } from "./managed-temp.js";
 import { isNotFoundPathError, isPathInside } from "./path-guards.js";
 
 export type AgentFileOperation =
@@ -106,7 +106,7 @@ type ResolvedCapability = {
 };
 
 const SQLITE_COMPANION_SUFFIXES = ["", "-wal", "-shm", "-journal"] as const;
-const DEFAULT_BROKER_RUNTIME_DIR = "/run/easy-vault";
+const DEFAULT_BROKER_RUNTIME_DIR = "/run/player-one-vault";
 const registeredProtectedPaths = new Map<symbol, AgentProtectedPathSpec>();
 
 export class AgentProtectedPathError extends Error {
@@ -230,10 +230,10 @@ async function canonicalizeAbsolutePath(absolutePath: string): Promise<{
   };
 }
 
-/** The upload sessions' folder (`gateway/easy-http/handler.ts`), or null when there is no managed temp root. */
+/** The upload sessions' folder (`gateway/player-one-http/handler.ts`), or null when there is no managed temp root. */
 function resolveUploadSessionsDir(): string | null {
   try {
-    return path.join(resolveManagedEasyTmpDir(), "workspace-uploads");
+    return path.join(resolveManagedPlayerOneTmpDir(), "workspace-uploads");
   } catch {
     return null;
   }
@@ -260,7 +260,7 @@ function buildDefaultProtectedPathSpecs(params: {
   // state dir, and the config home is spelt `~/.easy` or `~/.openclaw`: every
   // spelling is covered, whichever one this installation uses.
   const canonicalAuthDirs = new Set([
-    path.join(params.homedir(), ".openclaw", "agents", "default", "agent"),
+    path.join(params.homedir(), ".1p", "agents", "default", "agent"),
     ...configHomeFileCandidates(path.join("agents", "default", "agent"), params.env, params.homedir),
   ]);
   // The environment files the runtime loads at boot (`infra/dotenv.ts`,
@@ -278,7 +278,7 @@ function buildDefaultProtectedPathSpecs(params: {
     ...configHomeFileCandidates(".restore", params.env, params.homedir),
   ]);
   const uploadSessionsDir = resolveUploadSessionsDir();
-  const explicitVaultKey = params.env.EASY_VAULT_KEY_FILE?.trim();
+  const explicitVaultKey = params.env.PLAYER_ONE_VAULT_KEY_FILE?.trim();
   const vaultKeyPath = explicitVaultKey
     ? resolveInputPath(explicitVaultKey, process.cwd(), params.homedir)
     : path.join(stateDir, "vault-keys", "keyring.json");
@@ -318,7 +318,7 @@ function buildDefaultProtectedPathSpecs(params: {
     ...sqlitePathSpecs(path.join(stateDir, "vault.db"), "vault database"),
     ...sqlitePathSpecs(path.join(stateDir, "providers.db"), "provider store"),
     ...sqlitePathSpecs(path.join(stateDir, "sessions.db"), "session store"),
-    ...sqlitePathSpecs(path.join(stateDir, "easy.db"), "gateway data store"),
+    ...sqlitePathSpecs(path.join(stateDir, "1p.db"), "gateway data store"),
     ...sqlitePathSpecs(path.join(stateDir, "routing.db"), "model routing store"),
     ...sqlitePathSpecs(path.join(stateDir, "team-chat.db"), "team chat store"),
     ...sqlitePathSpecs(resolveOrchestrationDbPath({ stateDir }), "orchestration store"),
@@ -785,7 +785,7 @@ export function createAgentProtectedPathPolicy(
 /** How long the kept default policy answers before it is built again. */
 const KEPT_POLICY_MAX_AGE_MS = 60_000;
 /** On globalThis, so the plugin loader's second copy of this module keeps the same one. */
-const KEPT_POLICY_SLOT = Symbol.for("easy.agent-protected-path.kept-policy");
+const KEPT_POLICY_SLOT = Symbol.for("player-one.agent-protected-path.kept-policy");
 
 type KeptPolicy = { policy: AgentProtectedPathPolicy; builtAtMs: number };
 

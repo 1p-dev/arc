@@ -1,4 +1,4 @@
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/setup";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/setup";
 import {
   applyTlonSetupConfig,
   createTlonSetupWizardBase,

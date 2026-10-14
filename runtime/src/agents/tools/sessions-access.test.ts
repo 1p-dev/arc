@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   a2aDeniedMessage,
   createAgentToAgentPolicy,
@@ -17,11 +17,11 @@ afterEach(() => {
 
 describe("resolveSessionToolsVisibility", () => {
   it("defaults to all when unset or invalid", () => {
-    expect(resolveSessionToolsVisibility({} as unknown as EasyConfig)).toBe("all");
+    expect(resolveSessionToolsVisibility({} as unknown as PlayerOneConfig)).toBe("all");
     expect(
       resolveSessionToolsVisibility({
         tools: { sessions: { visibility: "invalid" } },
-      } as unknown as EasyConfig),
+      } as unknown as PlayerOneConfig),
     ).toBe("all");
   });
 
@@ -29,7 +29,7 @@ describe("resolveSessionToolsVisibility", () => {
     expect(
       resolveSessionToolsVisibility({
         tools: { sessions: { visibility: "ALL" } },
-      } as unknown as EasyConfig),
+      } as unknown as PlayerOneConfig),
     ).toBe("all");
   });
 });
@@ -39,7 +39,7 @@ describe("resolveEffectiveSessionToolsVisibility", () => {
     const cfg = {
       tools: { sessions: { visibility: "all" } },
       agents: { defaults: { sandbox: { sessionToolsVisibility: "spawned" } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(resolveEffectiveSessionToolsVisibility({ cfg, sandboxed: true })).toBe("tree");
   });
 
@@ -47,21 +47,21 @@ describe("resolveEffectiveSessionToolsVisibility", () => {
     const cfg = {
       tools: { sessions: { visibility: "all" } },
       agents: { defaults: { sandbox: { sessionToolsVisibility: "all" } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(resolveEffectiveSessionToolsVisibility({ cfg, sandboxed: true })).toBe("all");
   });
 });
 
 describe("sandbox session-tools context", () => {
   it("defaults sandbox visibility clamp to spawned", () => {
-    expect(resolveSandboxSessionToolsVisibility({} as unknown as EasyConfig)).toBe("spawned");
+    expect(resolveSandboxSessionToolsVisibility({} as unknown as PlayerOneConfig)).toBe("spawned");
   });
 
   it("restricts non-subagent sandboxed sessions to spawned visibility", () => {
     const cfg = {
       tools: { sessions: { visibility: "all" } },
       agents: { defaults: { sandbox: { sessionToolsVisibility: "spawned" } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const context = resolveSandboxedSessionToolContext({
       cfg,
       agentSessionKey: "agent:main:main",
@@ -77,7 +77,7 @@ describe("sandbox session-tools context", () => {
     const cfg = {
       tools: { sessions: { visibility: "all" } },
       agents: { defaults: { sandbox: { sessionToolsVisibility: "spawned" } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const context = resolveSandboxedSessionToolContext({
       cfg,
       agentSessionKey: "agent:main:subagent:abc",
@@ -90,7 +90,7 @@ describe("sandbox session-tools context", () => {
 
   it("exposes the requester agent's canonical main session key", () => {
     const context = resolveSandboxedSessionToolContext({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       agentSessionKey: "agent:ops:subagent:abc",
     });
     expect(context.mainSessionKey).toBe("agent:ops:main");
@@ -99,7 +99,7 @@ describe("sandbox session-tools context", () => {
   it("falls back to the default agent's canonical main when no requester key is known", () => {
     const cfg = {
       agents: { list: [{ id: "primary", default: true }] },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const context = resolveSandboxedSessionToolContext({ cfg });
     expect(context.mainSessionKey).toBe("agent:primary:main");
     expect(context.effectiveRequesterKey).toBe("agent:primary:main");
@@ -107,7 +107,7 @@ describe("sandbox session-tools context", () => {
 
   it("maps a bare main requester key to the canonical main so guard comparisons line up", () => {
     const context = resolveSandboxedSessionToolContext({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       agentSessionKey: "main",
     });
     expect(context.requesterInternalKey).toBe("agent:main:main");
@@ -117,7 +117,7 @@ describe("sandbox session-tools context", () => {
 
 describe("createAgentToAgentPolicy", () => {
   it("is enabled by default (cross-agent on unless explicitly disabled)", () => {
-    const policy = createAgentToAgentPolicy({} as unknown as EasyConfig);
+    const policy = createAgentToAgentPolicy({} as unknown as PlayerOneConfig);
     expect(policy.enabled).toBe(true);
     expect(policy.isAllowed("main", "main")).toBe(true);
     expect(policy.isAllowed("main", "ops")).toBe(true);
@@ -126,7 +126,7 @@ describe("createAgentToAgentPolicy", () => {
   it("denies cross-agent access when explicitly disabled", () => {
     const policy = createAgentToAgentPolicy({
       tools: { agentToAgent: { enabled: false } },
-    } as unknown as EasyConfig);
+    } as unknown as PlayerOneConfig);
     expect(policy.enabled).toBe(false);
     expect(policy.isAllowed("main", "main")).toBe(true);
     expect(policy.isAllowed("main", "ops")).toBe(false);
@@ -139,7 +139,7 @@ describe("createAgentToAgentPolicy", () => {
           allow: ["ops-*", "main"],
         },
       },
-    } as unknown as EasyConfig);
+    } as unknown as PlayerOneConfig);
 
     expect(policy.isAllowed("ops-a", "ops-b")).toBe(true);
     expect(policy.isAllowed("main", "ops-a")).toBe(true);
@@ -147,7 +147,7 @@ describe("createAgentToAgentPolicy", () => {
   });
 
   it("excludes a sandboxed requester from cross-agent messaging", () => {
-    const policy = createAgentToAgentPolicy({} as unknown as EasyConfig, {
+    const policy = createAgentToAgentPolicy({} as unknown as PlayerOneConfig, {
       requesterSandboxed: true,
     });
     expect(policy.enabled).toBe(true);
@@ -156,7 +156,7 @@ describe("createAgentToAgentPolicy", () => {
   });
 
   it("excludes the passthrough agent on either side", () => {
-    const policy = createAgentToAgentPolicy({} as unknown as EasyConfig);
+    const policy = createAgentToAgentPolicy({} as unknown as PlayerOneConfig);
     expect(policy.isAllowed("passthrough", "ops")).toBe(false);
     expect(policy.isAllowed("main", "passthrough")).toBe(false);
   });
@@ -165,7 +165,7 @@ describe("createAgentToAgentPolicy", () => {
 describe("a2aDeniedMessage", () => {
   const policy = createAgentToAgentPolicy({
     tools: { agentToAgent: { allow: ["ops-*"] } },
-  } as unknown as EasyConfig);
+  } as unknown as PlayerOneConfig);
 
   it("names the requester when only the requester is missing from the allow list", () => {
     const msg = a2aDeniedMessage({
@@ -210,7 +210,7 @@ describe("createSessionVisibilityGuard", () => {
       action: "send",
       requesterSessionKey: "agent:main:main",
       visibility: "all",
-      a2aPolicy: createAgentToAgentPolicy({} as unknown as EasyConfig),
+      a2aPolicy: createAgentToAgentPolicy({} as unknown as PlayerOneConfig),
     });
 
     expect(guard.check("agent:ops:main")).toEqual({ allowed: true });
@@ -223,7 +223,7 @@ describe("createSessionVisibilityGuard", () => {
       visibility: "all",
       a2aPolicy: createAgentToAgentPolicy({
         tools: { agentToAgent: { enabled: false } },
-      } as unknown as EasyConfig),
+      } as unknown as PlayerOneConfig),
     });
 
     expect(guard.check("agent:ops:main")).toEqual({
@@ -238,7 +238,7 @@ describe("createSessionVisibilityGuard", () => {
       action: "history",
       requesterSessionKey: "agent:main:main",
       visibility: "self",
-      a2aPolicy: createAgentToAgentPolicy({} as unknown as EasyConfig),
+      a2aPolicy: createAgentToAgentPolicy({} as unknown as PlayerOneConfig),
     });
 
     expect(guard.check("agent:main:main")).toEqual({ allowed: true });
@@ -259,7 +259,7 @@ describe("createSessionVisibilityGuard", () => {
       action: "history",
       requesterSessionKey: "agent:main:main",
       visibility: "tree",
-      a2aPolicy: createAgentToAgentPolicy({} as unknown as EasyConfig),
+      a2aPolicy: createAgentToAgentPolicy({} as unknown as PlayerOneConfig),
     });
 
     expect(guard.check("agent:main:subagent:child")).toEqual({ allowed: true });
@@ -280,7 +280,7 @@ describe("createSessionVisibilityGuard", () => {
       action: "history",
       requesterSessionKey: "agent:main:main",
       visibility: "tree",
-      a2aPolicy: createAgentToAgentPolicy({} as unknown as EasyConfig),
+      a2aPolicy: createAgentToAgentPolicy({} as unknown as PlayerOneConfig),
     });
 
     expect(guard.check("agent:main:main")).toEqual({ allowed: true });

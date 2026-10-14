@@ -5,7 +5,7 @@ parent: pdf
 tier: deferred
 tags: [pdf, qa, validate, render, preview, visual-review]
 metadata:
-  easy:
+  player-one:
     emoji: "✅"
 disable-model-invocation: true
 ---
@@ -15,14 +15,14 @@ disable-model-invocation: true
 Run the mechanical checks and render the real output:
 
 ```bash
-easy-docs pdf validate output.pdf --json
-easy-docs pdf render output.pdf rendered-pages/
-easy-docs pdf montage output.pdf overview.png
+player-one-docs pdf validate output.pdf --json
+player-one-docs pdf render output.pdf rendered-pages/
+player-one-docs pdf montage output.pdf overview.png
 ```
 
-Where `easy-docs` is not on PATH, run the same gate with the poppler tools (`pdfinfo` for structure, `pdftotext -layout` for text, `pdftoppm -png` for page images) and name in your reply the checks you could not run. A file you could not fully check is unverified, not passed.
+Where `player-one-docs` is not on PATH, run the same gate with the poppler tools (`pdfinfo` for structure, `pdftotext -layout` for text, `pdftoppm -png` for page images) and name in your reply the checks you could not run. A file you could not fully check is unverified, not passed.
 
-Use `/tmp/easy/managed/<job>/` for temporary QA renders. Entries there are reaped after one week. Pass existing Workspace media to `oc_image` or `oc_pdf` with the `workspace://` link returned by the Workspace tool; the media tools authorise that link against the chat's Workspace access.
+Use `/tmp/player-one/managed/<job>/` for temporary QA renders. Entries there are reaped after one week. Pass existing Workspace media to `oc_image` or `oc_pdf` with the `workspace://` link returned by the Workspace tool; the media tools authorise that link against the chat's Workspace access.
 
 Inspect the montage and any dense or unusual pages at full size. Confirm:
 

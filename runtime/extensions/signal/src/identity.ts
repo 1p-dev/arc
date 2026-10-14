@@ -1,5 +1,5 @@
-import { evaluateSenderGroupAccessForPolicy } from "easy/plugin-sdk/group-access";
-import { normalizeE164 } from "easy/plugin-sdk/text-runtime";
+import { evaluateSenderGroupAccessForPolicy } from "player-one/plugin-sdk/group-access";
+import { normalizeE164 } from "player-one/plugin-sdk/text-runtime";
 
 export type SignalSender = { kind: "phone"; raw: string; e164: string } | { kind: "uuid"; raw: string };
 

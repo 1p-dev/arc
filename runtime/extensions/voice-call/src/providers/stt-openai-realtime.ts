@@ -18,7 +18,7 @@
  * https://developers.openai.com/api/docs/guides/realtime#beta-to-ga-migration
  */
 
-import { curatedDefaultFor, curatedKindDispatchId } from "easy/plugin-sdk/curated-models";
+import { curatedDefaultFor, curatedKindDispatchId } from "player-one/plugin-sdk/curated-models";
 import WebSocket from "ws";
 
 /** Where a GA transcription-only session connects. */

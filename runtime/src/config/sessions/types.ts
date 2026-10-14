@@ -6,11 +6,11 @@ import type { DeliveryContext } from "../../utils/delivery-context.js";
 import type { TtsAutoMode } from "../types.tts.js";
 
 /**
- * Easy-owned session metadata version. This is separate from Pi's transcript
+ * Player One-owned session metadata version. This is separate from Pi's transcript
  * format version. It is stamped only when a new conversation identity is
  * created; an absent value permanently identifies a legacy session.
  */
-export const CURRENT_EASY_SESSION_VERSION = 1;
+export const CURRENT_PLAYER_ONE_SESSION_VERSION = 1;
 
 export type SessionScope = "per-sender" | "global";
 
@@ -164,8 +164,8 @@ export type SessionEntry = {
   /** Timestamp (ms) when lastHeartbeatText was delivered. */
   lastHeartbeatSentAt?: number;
   sessionId: string;
-  /** Easy-owned session metadata version. Absent means legacy/unsupported. */
-  easySessionVersion?: number;
+  /** Player One-owned session metadata version. Absent means legacy/unsupported. */
+  playerOneSessionVersion?: number;
   updatedAt: number;
   sessionFile?: string;
   /**
@@ -397,7 +397,7 @@ export type SessionEntry = {
    * plugin's before_prompt_build hook to attach the corresponding tool
    * schemas to the per-turn API tools array. Mutated by the `tools_load`
    * and `tools_manage` tool implementations. Replaces the older sidecar
-   * `~/.openclaw/promotions/<hash>.json` store.
+   * `~/.1p/promotions/<hash>.json` store.
    */
   loadedTools?: string[];
   /**
@@ -513,7 +513,7 @@ export function mergeSessionEntryWithPolicy(
     return normalizeSessionRuntimeModelFields({
       ...patch,
       sessionId,
-      easySessionVersion: patch.easySessionVersion ?? CURRENT_EASY_SESSION_VERSION,
+      playerOneSessionVersion: patch.playerOneSessionVersion ?? CURRENT_PLAYER_ONE_SESSION_VERSION,
       updatedAt,
     });
   }
@@ -765,7 +765,7 @@ export type SessionSkillSnapshot = {
   resolvedSkills?: Skill[];
   version?: number;
   /**
-   * Easy project whose skill library was folded into this snapshot; undefined
+   * Player One project whose skill library was folded into this snapshot; undefined
    * means none was. Part of the cache key (#657) -- see `SkillSnapshot`, which
    * this mirrors.
    */

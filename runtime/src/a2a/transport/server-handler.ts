@@ -1,18 +1,18 @@
 /**
- * `A2ARequestHandler` over Easy's ingress, its conversation rows and its
+ * `A2ARequestHandler` over Player One's ingress, its conversation rows and its
  * projection. The half of the protocol that arrives.
  *
  * WHY NOT `DefaultRequestHandler`. The SDK's own handler is built around an
  * `AgentExecutor` that runs inside the request and publishes events on a bus,
  * backed by a `TaskStore` that keeps whole `Task` objects with their history.
- * Easy's inbound model is neither: an accepted message goes onto the durable
+ * Player One's inbound model is neither: an accepted message goes onto the durable
  * session-input queue and the agent's answer arrives later through a different
  * path, and `docs/conversations.md` forbids relying on an in-memory SDK task
  * store or replaying a transcript on every request. `a2a_tasks` holds a state
  * and a sequence mark and deliberately holds no transcript, which is a
  * `TaskStore` this instance could not honestly implement. `JsonRpcTransportHandler`
  * takes any `A2ARequestHandler`, so the SDK keeps the framing, the parameter
- * parsing, the serialisation and the error mapping, and Easy keeps the handler.
+ * parsing, the serialisation and the error mapping, and Player One keeps the handler.
  *
  * EVERY OUTBOUND SURFACE GOES THROUGH `projectForPeer`. Four of them --
  * `sendMessage`, `sendMessageStream`, `getTask`, `cancelTask` -- and one
@@ -77,7 +77,7 @@ import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPubl
 import { findA2aContext } from "../store/contexts.js";
 import { getA2aTask, markA2aTaskCancelRequested, recordA2aTaskReplyMark, touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
-import { readEasyWireEnvelope, type A2aWireEnvelopeRead } from "../wire/envelope.js";
+import { readPlayerOneWireEnvelope, type A2aWireEnvelopeRead } from "../wire/envelope.js";
 import { admitA2aGrantConversation, admitA2aGrantTurn, openA2aGrantStream } from "./grant-budget.js";
 import {
   countOpenA2aConversations,
@@ -101,7 +101,7 @@ import {
 const log = createSubsystemLogger("a2a-protocol");
 
 /** The key the route stamps the authenticated caller under. Ours, not the SDK's. */
-export const A2A_CALL_STATE_KEY = "easy.a2a.call";
+export const A2A_CALL_STATE_KEY = "player-one.a2a.call";
 
 /** What the route proved before the SDK saw the body. */
 export type A2aAuthorizedCall = {
@@ -118,14 +118,14 @@ export type A2aAuthorizedCall = {
  * nobody else.
  *
  * WHY THE ROUTE NEEDS TO BE TOLD OUT OF BAND. A refused receipt is answered
- * exactly as a good one is -- an empty message, no `easyReason` -- because a
+ * exactly as a good one is -- an empty message, no `playerOneReason` -- because a
  * different answer per cause would make the surface an oracle for which shares
  * exist. That is right for the PEER and blinds the route's limiter, which can
  * otherwise tell a refusal from a success only by that token: a forged receipt
  * reads as an accepted request, costs nothing and clears the peer's refusal
  * counter, so a peer nearing lockout could keep itself out of it with one
  * forged receipt in ten (E2 in `{02er}`'s review of B1, and the reason keying
- * the fix on `easyReason` alone would leave this branch as the one free reset).
+ * the fix on `playerOneReason` alone would leave this branch as the one free reset).
  *
  * So the effect rides the call's own state bag, which the route built and
  * holds, and never the reply. The route's rule, which is the route's to apply:
@@ -134,7 +134,7 @@ export type A2aAuthorizedCall = {
  * least once and a duplicate of a good receipt is not an offence. ABSENT means
  * the message was not a delivery fact and the ordinary rule applies.
  */
-export const A2A_RECEIPT_EFFECT_STATE_KEY = "easy.a2a.receiptEffect";
+export const A2A_RECEIPT_EFFECT_STATE_KEY = "player-one.a2a.receiptEffect";
 
 /** What the handler did with a receipt. The values are `files/receipt-inbound.ts`'s. */
 export type A2aReceiptEffect = "recorded" | "already_known" | "ignored";
@@ -165,7 +165,7 @@ export function a2aHandlerRefusal(sdk: A2aSdk, params: { reason: string; stage: 
   });
   return new sdk.UnsupportedOperationError({
     message: params.reason,
-    metadata: { easyReason: params.reason },
+    metadata: { playerOneReason: params.reason },
   });
 }
 
@@ -271,7 +271,7 @@ export const A2A_REFUSING_HANDLER_METHODS = [
 /** Why the four configuration methods refuse while the card advertises push. */
 const PUSH_CONFIG_RIDES_THE_SEND = "the push notification address rides each send; there is no separate configuration";
 
-export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequestHandler {
+export function createPlayerOneA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequestHandler {
   const sdk = deps.sdk;
   const now = deps.now ?? Date.now;
   const project = deps.projectForPeer ?? realProjectForPeer;
@@ -469,7 +469,7 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
    */
   async function answerJoin(params: SendMessageRequest, context: ServerCallContext): Promise<Message | null> {
     const message = params.message;
-    const envelope = message ? readEasyWireEnvelope(message.metadata) : null;
+    const envelope = message ? readPlayerOneWireEnvelope(message.metadata) : null;
     const joinToken = envelope?.ok ? envelope.envelope.join : undefined;
     if (!message || !envelope || !joinToken) {
       return null;
@@ -557,7 +557,7 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
               peerContextId: conversation.peerContextId,
               peerTaskId,
               text,
-              envelope: readEasyWireEnvelope(message.metadata),
+              envelope: readPlayerOneWireEnvelope(message.metadata),
             },
             publishedAgentName: call.publishedAgentName,
             // Authorised above by its signature, so a subject id in it is the

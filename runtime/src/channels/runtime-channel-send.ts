@@ -11,13 +11,13 @@
  * `api.runtime.channel.outbound` -- changing that is a separate decision.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { resolveEasyConfigPath } from "../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import type { InteractiveReply } from "../interactive/payload.js";
-import type { EasyPluginApi } from "../plugins/types.js";
+import type { PlayerOnePluginApi } from "../plugins/types.js";
 
-// `getConfigPath` is the name the `easy-paths` seam gave the canon resolver;
-// it is `() => resolveEasyConfigPath()`, so the alias keeps the body unchanged.
-const getConfigPath = (): string => resolveEasyConfigPath();
+// `getConfigPath` is the name the `player-one-paths` seam gave the canon resolver;
+// it is `() => resolvePlayerOneConfigPath()`, so the alias keeps the body unchanged.
+const getConfigPath = (): string => resolvePlayerOneConfigPath();
 
 type RuntimeChannelSendParams = {
   channel: string;
@@ -127,7 +127,7 @@ export function deriveEmailSubject(body: string): string {
   return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength - 1).trimEnd()}…` : cleaned;
 }
 
-function getGatewayOutboundSender(api: EasyPluginApi): GatewayOutboundSender | null {
+function getGatewayOutboundSender(api: PlayerOnePluginApi): GatewayOutboundSender | null {
   const runtime = (
     api as unknown as {
       runtime?: { channel?: { outbound?: { sendMessage?: unknown } } };
@@ -140,7 +140,7 @@ function getGatewayOutboundSender(api: EasyPluginApi): GatewayOutboundSender | n
 function getEmailChannelRuntimeFromGlobal(): {
   send: (accountId: string, msg: EmailSendInput) => Promise<unknown>;
 } | null {
-  const globalKey = "__easyEmailChannelGlobals__";
+  const globalKey = "__playerOneEmailChannelGlobals__";
   const globalRecord = globalThis as unknown as Record<string, { runtimeSingleton?: unknown } | undefined>;
   const runtime = globalRecord[globalKey]?.runtimeSingleton;
   if (!runtime || typeof runtime !== "object") {
@@ -214,7 +214,7 @@ async function sendViaLegacyEmailRuntime(params: {
  * registered as ordinary chat-channel transports.
  */
 export async function sendRuntimeChannelMessage(
-  api: EasyPluginApi,
+  api: PlayerOnePluginApi,
   params: RuntimeChannelSendParams,
 ): Promise<RuntimeChannelSendResult> {
   const channel = params.channel.trim().toLowerCase();

@@ -32,7 +32,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isAgentJailed } from "../../agents/policy/local-resource-principal.js";
-import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { workspaceHandlers } from "../../gateway/server-methods/workspace.js";
 import { createProvisionedProject } from "../../projects/setup.js";
 import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
@@ -94,7 +94,7 @@ describe("where a received set lands", () => {
     // setup installs: this must never write into a person's real workspaces.
     // Compared as spelled AND as the temp root really is, without asking for the
     // workspaces directory itself, which a fresh throwaway home does not have.
-    const workspaces = path.resolve(resolveEasyWorkspacesDir());
+    const workspaces = path.resolve(resolvePlayerOneWorkspacesDir());
     const tempRoots = [path.resolve(os.tmpdir()), fs.realpathSync.native(os.tmpdir())];
     if (!tempRoots.some((temp) => workspaces.startsWith(`${temp}${path.sep}`))) {
       throw new Error("the workspaces root is not under the temp directory; refusing to provision anything here");

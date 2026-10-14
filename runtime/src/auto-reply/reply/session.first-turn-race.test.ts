@@ -6,7 +6,7 @@
  * a brand-new chat. All four were answered `{"runId":..., "status":"started"}`,
  * only the first ever ran, and the other three landed in the transcript at seqs
  * 2, 4 and 6 as `[system] session generation changed before transcript binding
- * (missing -> cb8891c0-...)`, `openclawSystem.type: "api-error"`, severity
+ * (missing -> cb8891c0-...)`, `playerOneSystem.type: "api-error"`, severity
  * `error` -- stored, error-stamped, never answered, with no visible failure to
  * the sender (abnormality 2: silent input loss on a chat's first turn).
  *
@@ -27,7 +27,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { initSessionState } from "./session.js";
 
 // Perf: session-store locks are exercised elsewhere; these cases race the
@@ -40,7 +40,7 @@ let suiteRoot = "";
 let suiteCase = 0;
 
 beforeAll(async () => {
-  suiteRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-first-turn-race-"));
+  suiteRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-first-turn-race-"));
 });
 
 afterAll(async () => {
@@ -60,7 +60,7 @@ function freshSessionKey() {
   return `agent:agent-test-1:probe-int5-b-${suiteCase}`;
 }
 
-async function sendAllInOneTick(params: { cfg: EasyConfig; sessionKey: string; messages: readonly string[] }) {
+async function sendAllInOneTick(params: { cfg: PlayerOneConfig; sessionKey: string; messages: readonly string[] }) {
   return await Promise.allSettled(
     params.messages.map((Body) =>
       initSessionState({
@@ -75,7 +75,7 @@ async function sendAllInOneTick(params: { cfg: EasyConfig; sessionKey: string; m
 describe("three sends into a brand-new chat in the same tick", () => {
   it("answers all three on one session generation, in order", async () => {
     const storePath = await makeStorePath();
-    const cfg = { session: { store: storePath } } as EasyConfig;
+    const cfg = { session: { store: storePath } } as PlayerOneConfig;
     const sessionKey = freshSessionKey();
 
     const settled = await sendAllInOneTick({ cfg, sessionKey, messages: ["first", "second", "third"] });
@@ -100,7 +100,7 @@ describe("three sends into a brand-new chat in the same tick", () => {
 
   it("binds one transcript file for the chat, not three", async () => {
     const storePath = await makeStorePath();
-    const cfg = { session: { store: storePath } } as EasyConfig;
+    const cfg = { session: { store: storePath } } as PlayerOneConfig;
     const sessionKey = freshSessionKey();
 
     const settled = await sendAllInOneTick({ cfg, sessionKey, messages: ["one", "two", "three"] });
@@ -124,7 +124,7 @@ describe("three sends into a brand-new chat in the same tick", () => {
     // The control: nothing about the ordinary one-message-at-a-time path
     // changes, and a second message still joins the session the first opened.
     const storePath = await makeStorePath();
-    const cfg = { session: { store: storePath } } as EasyConfig;
+    const cfg = { session: { store: storePath } } as PlayerOneConfig;
     const sessionKey = freshSessionKey();
 
     const first = await initSessionState({
@@ -147,7 +147,7 @@ describe("three sends into a brand-new chat in the same tick", () => {
     // The queue is per chat. Two different keys opening at once must not wait
     // on each other, or one slow chat would hold up every other one.
     const storePath = await makeStorePath();
-    const cfg = { session: { store: storePath } } as EasyConfig;
+    const cfg = { session: { store: storePath } } as PlayerOneConfig;
     const keyA = "agent:agent-test-1:probe-int5-a";
     const keyB = "agent:agent-test-1:probe-int5-b";
 

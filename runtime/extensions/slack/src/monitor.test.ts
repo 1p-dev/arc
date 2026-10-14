@@ -128,13 +128,13 @@ describe("buildSlackSlashCommandMatcher", () => {
     const matcher = buildSlackSlashCommandMatcher("openclaw");
 
     expect(matcher.test("openclaw")).toBe(true);
-    expect(matcher.test("/openclaw")).toBe(true);
+    expect(matcher.test("/player-one")).toBe(true);
   });
 
   it("does not match similar names", () => {
     const matcher = buildSlackSlashCommandMatcher("openclaw");
 
-    expect(matcher.test("/openclaw-bot")).toBe(false);
-    expect(matcher.test("openclaw-bot")).toBe(false);
+    expect(matcher.test("/player-one-bot")).toBe(false);
+    expect(matcher.test("player-one-bot")).toBe(false);
   });
 });

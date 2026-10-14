@@ -41,13 +41,13 @@ export function buildPluginSdkEntrySources() {
 }
 
 export function buildPluginSdkSpecifiers() {
-  return pluginSdkEntrypoints.map((entry) => (entry === "index" ? "easy/plugin-sdk" : `easy/plugin-sdk/${entry}`));
+  return pluginSdkEntrypoints.map((entry) => (entry === "index" ? "player-one/plugin-sdk" : `player-one/plugin-sdk/${entry}`));
 }
 
 export function buildPluginSdkPackageExports(entries = pluginSdkEntrypoints) {
   // Sorted, because the entry names arrive sorted from the directory. That is
-  // the whole point: a lane adding `easy-alpha` writes near the top of the block
-  // and a lane adding `easy-zulu` near the bottom, so two seams registered on
+  // the whole point: a lane adding `player-one-alpha` writes near the top of the block
+  // and a lane adding `player-one-zulu` near the bottom, so two seams registered on
   // the same afternoon are two distant hunks rather than one shared line.
   return Object.fromEntries(
     entries

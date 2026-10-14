@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { HOOK_TOKEN_HEADER } from "../canon/wire-headers.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
-import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { drainSystemEvents, peekSystemEvents } from "../infra/system-events.js";
 import { createEndpoint, setEndpointEnabled } from "../infra/webhook-endpoints.js";
 import { DEDUPE_TTL_MS } from "./server-constants.js";
@@ -164,7 +164,7 @@ describe("gateway server hooks", () => {
 
       const resQuery = await postHook(port, "/hooks/wake?token=hook-secret", { text: "Query auth" }, { token: null });
       expect(resQuery.status).toBe(400);
-      // The refusal is where a caller learns the header name: the Easy spelling
+      // The refusal is where a caller learns the header name: the Player One spelling
       // leads and the legacy one is named as still accepted (#703).
       const queryRefusal = await resQuery.text();
       expect(queryRefusal).toContain(HOOK_TOKEN_HEADER.easy);
@@ -182,7 +182,7 @@ describe("gateway server hooks", () => {
         port,
         "/hooks/wake",
         { text: "Header auth" },
-        { token: null, headers: { "x-openclaw-token": HOOK_TOKEN } },
+        { token: null, headers: { "x-player-one-token": HOOK_TOKEN } },
       );
       expect(resHeader.status).toBe(200);
       const headerEvents = await waitForSystemEvent();
@@ -370,7 +370,7 @@ describe("gateway server hooks", () => {
 
   test("dedupes hook retries even when trusted-proxy client IP changes", async () => {
     testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
-    const configPath = process.env.EASY_CONFIG_PATH;
+    const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
     expect(configPath).toBeTruthy();
     await fs.writeFile(configPath!, JSON.stringify({ gateway: { trustedProxies: ["127.0.0.1"] } }, null, 2), "utf-8");
 

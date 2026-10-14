@@ -2,7 +2,7 @@
 name: email-list-manager
 parent: email-core
 description: "The non-obvious mechanics of list hygiene, engagement segmentation, sunset cadence, and opt-in/consent law — what actually moves deliverability and what's legally load-bearing."
-metadata: {"easy": {"emoji": "🧹", "always": false}}
+metadata: {"player-one": {"emoji": "🧹", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -9,34 +9,34 @@ import type { DatabaseSync } from "node:sqlite";
  *   read of each affected row.
  * - `schema`: DDL or a data reshape that the store cannot serve without.
  */
-export type EasyMigrationKind = "boot-once" | "lazy" | "schema";
+export type PlayerOneMigrationKind = "boot-once" | "lazy" | "schema";
 
 /** The subset of a subsystem logger a migration is allowed to use. */
-export type EasyMigrationLogger = {
+export type PlayerOneMigrationLogger = {
   info: (message: string) => void;
   warn: (message: string) => void;
 };
 
-export type EasyMigrationContext = {
+export type PlayerOneMigrationContext = {
   /**
-   * The `easy.db` connection. While `run` executes, the runner holds an open
+   * The `1p.db` connection. While `run` executes, the runner holds an open
    * `BEGIN IMMEDIATE` on it: the migration must not commit, roll back, or open a
    * nested transaction, because the marker write is the last statement inside
    * that same transaction.
    */
   db: DatabaseSync;
-  log: EasyMigrationLogger;
+  log: PlayerOneMigrationLogger;
   /**
    * What this migration's `prepare` returned on this boot, or undefined when it
    * has none, it threw, or the caller ran without preparing (a test driving
-   * `runEasyMigrations` alone). A migration with a `prepare` must treat
+   * `runPlayerOneMigrations` alone). A migration with a `prepare` must treat
    * undefined as "not ready": throw from `run` (rolled back, retried next boot)
    * and answer false from `verify`.
    */
   prepared?: unknown;
 };
 
-export type EasyMigration = {
+export type PlayerOneMigration = {
   /**
    * `YYYY-MM-DD-<slug>`, identical to the file name without its extension. The
    * runner orders migrations by this string, so the date prefix is the ordering.
@@ -44,13 +44,13 @@ export type EasyMigration = {
   id: string;
   /** The release that first shipped this migration, e.g. `0.3.174`. */
   introducedIn: string;
-  kind: EasyMigrationKind;
+  kind: PlayerOneMigrationKind;
   /**
    * Convert this tenant. Synchronous, and idempotent on its own: a step that
    * throws leaves the transaction to roll back, and the next boot runs the whole
    * migration again from the state it started in.
    */
-  run: (context: EasyMigrationContext) => void;
+  run: (context: PlayerOneMigrationContext) => void;
   /**
    * Has this tenant fully run the migration, answered from the DATA and never
    * from the marker. The runner calls it before running (a fresh install that is
@@ -58,17 +58,17 @@ export type EasyMigration = {
    * (a false answer is reported, and the marker still stands, because a
    * remainder that cannot be converted must not retry on every boot).
    */
-  verify: (context: EasyMigrationContext) => boolean;
+  verify: (context: PlayerOneMigrationContext) => boolean;
   /**
    * Optional ASYNCHRONOUS work that `run` cannot do inside its synchronous
    * transaction: an image re-encode, a file read through a promise API.
-   * `prepareEasyMigrations()` awaits it at boot, immediately before
-   * `runEasyMigrations()`, and only for a migration with no marker; its result
+   * `preparePlayerOneMigrations()` awaits it at boot, immediately before
+   * `runPlayerOneMigrations()`, and only for a migration with no marker; its result
    * reaches `run` and `verify` as `context.prepared`. It runs OUTSIDE the
    * transaction and before the marker exists, so it must be idempotent on its
    * own, exactly like `run`: an interrupted boot prepares again.
    */
-  prepare?: (context: { log: EasyMigrationLogger }) => Promise<unknown>;
+  prepare?: (context: { log: PlayerOneMigrationLogger }) => Promise<unknown>;
   /**
    * Optional: why this migration must wait for a later boot, or undefined when
    * it may run now. Asked after `verify`, so a tenant already in the target
@@ -78,10 +78,10 @@ export type EasyMigration = {
    * something else by time, such as a cleanup that keeps old data readable
    * while a rollback is still likely. Synchronous; reads through `context.db`.
    */
-  deferral?: (context: EasyMigrationContext) => string | undefined;
+  deferral?: (context: PlayerOneMigrationContext) => string | undefined;
 };
 
-export type EasyMigrationOutcome =
+export type PlayerOneMigrationOutcome =
   /** Ran to completion and its marker was written in the same transaction. */
   | "ran"
   /** The marker was already present; nothing was read or written. */
@@ -93,13 +93,13 @@ export type EasyMigrationOutcome =
   /** Its `deferral` said not yet: nothing ran, no marker, asked again next boot. */
   | "deferred";
 
-export type EasyMigrationResult = {
+export type PlayerOneMigrationResult = {
   id: string;
   introducedIn: string;
   /** `introducedIn` plus two releases, or null when `introducedIn` is malformed. */
   retireAfter: string | null;
-  kind: EasyMigrationKind;
-  outcome: EasyMigrationOutcome;
+  kind: PlayerOneMigrationKind;
+  outcome: PlayerOneMigrationOutcome;
   /** `verify`'s answer after the run, or null when it was not reached or threw. */
   verified: boolean | null;
   error?: string;
@@ -107,8 +107,8 @@ export type EasyMigrationResult = {
   deferredBecause?: string;
 };
 
-export type EasyMigrationRunSummary = {
+export type PlayerOneMigrationRunSummary = {
   /** Why the runner did nothing at all, or null when it walked the registry. */
   skippedReason: "not-gateway-process" | "no-migrations" | null;
-  results: EasyMigrationResult[];
+  results: PlayerOneMigrationResult[];
 };

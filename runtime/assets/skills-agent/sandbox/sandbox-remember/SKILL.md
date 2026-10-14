@@ -2,7 +2,7 @@
 name: sandbox-remember
 description: Saving-learning baseline for sandboxed agents. Use `suggestion_record` immediately to pass durable knowledge gaps, corrections, learnable failures, recurring user needs, and capability gaps to the owner for review.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4DD"
     always: false
 disable-model-invocation: true

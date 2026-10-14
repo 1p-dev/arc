@@ -78,7 +78,7 @@ const PLANS = [
   { value: "business", title: "Business", price: "£40 a month", description: "Unlimited websites, SSO, 99.9% uptime.", meta: "For teams" },
 ];
 const HOTELS = [
-  { value: "h1", title: "The Lindenhof", description: "Altstadt · 0.3 mi from Marienplatz", price: "£612 total", meta: "4.6 · Free cancellation", image: "/og-image-easy-one.png", alt: "Room at the Lindenhof", badge: "Free cancellation", tone: "success" as const },
+  { value: "h1", title: "The Lindenhof", description: "Altstadt · 0.3 mi from Marienplatz", price: "£612 total", meta: "4.6 · Free cancellation", image: "/og-image-player-one.png", alt: "Room at the Lindenhof", badge: "Free cancellation", tone: "success" as const },
   { value: "h2", title: "Hotel Isarblick", description: "Au-Haidhausen · riverside", price: "£489 total", meta: "4.4 · Breakfast included", image: "/og-image.png", alt: "Room at Hotel Isarblick", badge: "Breakfast", tone: "info" as const },
 ];
 const MANY = Array.from({ length: 12 }, (_, i) => ({ value: `t${i}`, title: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"][i] + ` ${8 + i}:00`, icon: i % 3 === 0 ? "clock" : undefined }));
@@ -138,7 +138,7 @@ function FormScene() {
     return { ok: true };
   };
   return (
-    <Turn id="form" label="Secure form" slug="FormFlow · ConfirmField · KeyValueField · VaultField" agent="I need the account details and two keys. The keys go straight into Easy Vault.">
+    <Turn id="form" label="Secure form" slug="FormFlow · ConfirmField · KeyValueField · VaultField" agent="I need the account details and two keys. The keys go straight into Player One Vault.">
       <Card title="Connect Stripe" sub="Three steps; only the body animates, the buttons never move" right={<Tag answered={answered} />}>
         <FormFlow
           {...host("stripe", {
@@ -202,11 +202,11 @@ function FormScene() {
 }
 
 const RESULTS = [
-  { id: "r1", title: "New and used cars marketplace", site: "autoscout24.com", detail: "Europe-wide listings with filters for price, mileage and country of registration.", image: "/og-image-easy-one.png" },
+  { id: "r1", title: "New and used cars marketplace", site: "autoscout24.com", detail: "Europe-wide listings with filters for price, mileage and country of registration.", image: "/og-image-player-one.png" },
   { id: "r2", title: "mobile.de", site: "mobile.de", detail: "Germany's largest car marketplace, with dealer and private listings.", image: "/og-image.png" },
-  { id: "r3", title: "Autohaus24: new cars at dealer prices", site: "autohaus24.de", detail: "A dealer group selling new cars with delivery across Germany.", image: "/og-image-easy-one.png" },
+  { id: "r3", title: "Autohaus24: new cars at dealer prices", site: "autohaus24.de", detail: "A dealer group selling new cars with delivery across Germany.", image: "/og-image-player-one.png" },
   { id: "r4", title: "Cars from Germany for export across Europe", site: "autode.net", detail: "German cars prepared for export, with paperwork handled.", image: "/og-image.png" },
-  { id: "r5", title: "TheParking.eu: one search, many sites", site: "theparking.eu", detail: "A meta-search across classified sites in several countries.", image: "/og-image-easy-one.png" },
+  { id: "r5", title: "TheParking.eu: one search, many sites", site: "theparking.eu", detail: "A meta-search across classified sites in several countries.", image: "/og-image-player-one.png" },
 ];
 
 function StackScene() {
@@ -300,8 +300,8 @@ function MediaScene() {
     <Turn id="media" label="Media" slug="Image · AudioPlayer" agent="Pictures and a clip.">
       <Card title="Image variants" sub="largeFeature, mediumFeature, smallFeature, avatar, icon; then http: and an SVG refused">
         <div className="media-row">
-          <Image {...host("i1")} url="/og-image-easy-one.png" description="Easy, the large feature" variant="largeFeature" />
-          <Image {...host("i2")} url="/og-image.png" description="Easy, the medium feature" variant="mediumFeature" />
+          <Image {...host("i1")} url="/og-image-player-one.png" description="Player One, the large feature" variant="largeFeature" />
+          <Image {...host("i2")} url="/og-image.png" description="Player One, the medium feature" variant="mediumFeature" />
         </div>
         <div className="media-row" style={{ marginTop: 14, alignItems: "center" }}>
           <Image {...host("i3")} url="/og-image.png" description="Small feature" variant="smallFeature" />

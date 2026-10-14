@@ -34,10 +34,10 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
 }));
 
 import {
-  closeEasyDb,
-  getEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
+  closePlayerOneDb,
+  getPlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
 import { createManualFoldSource } from "../../runtime/src/plugin-sdk/context-sources.js";
 import {
   getProjectSourceIds,
@@ -45,8 +45,8 @@ import {
   setProjectSources,
   upsertSource,
 } from "../../runtime/src/context-sources/service.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { createProject, setSessionProjectId } from "player-one/plugin-sdk/projects";
 import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
 import {
   buildContextSearchResourceScope,
@@ -61,7 +61,7 @@ let directory: string;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "context-search-policy-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   contextSourceMocks.getClientForSource.mockReset().mockResolvedValue(null);
   contextSourceMocks.searchTools.mockReset().mockReturnValue([]);
@@ -71,9 +71,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -461,15 +461,15 @@ describe("context_search project source policy", () => {
 
   it("names the connected Projects when an ordinary source from another project is pinned, and ignores it", async () => {
     // Regression guard for the 2026-08-23 mai finding: the operator selected
-    // manual-fold source "Easy (G1 code)", which IS connected -- to three
-    // Projects the agent belongs to (Home, Easy, Mai development testing) --
+    // manual-fold source "Player One (G1 code)", which IS connected -- to three
+    // Projects the agent belongs to (Home, Player One, Mai development testing) --
     // from a chat that had fallen open to Default Project with no
     // session_projects row. The flat "not connected to the current project"
     // named neither the owning Projects nor a route, and the agent recorded a
     // false "platform bug" memory. Sibling of the Memory Space case above.
     const { projectA, projectB } = seedMemorySource();
     // fold:ordinary is a registered manual source; connect it to Project B only.
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
          VALUES (?, ?, ?, ?)`,
@@ -563,7 +563,7 @@ describe("context_search project source policy", () => {
   it("does not reveal a resource-backed source from another project in management output", async () => {
     const { projectA } = seedMemorySource();
     // Simulate a stale migrated direct edge. Resource classification must win.
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
          VALUES (?, ?, ?, ?)`,

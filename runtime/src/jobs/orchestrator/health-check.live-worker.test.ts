@@ -17,7 +17,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job, Run, Task } from "../../orchestration/types.js";
 import { getJob, saveJob } from "../store/jobs.js";

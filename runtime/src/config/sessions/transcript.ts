@@ -72,7 +72,7 @@ export function resolveMirroredTranscriptText(params: { text?: string; mediaUrls
 export async function ensureSessionTranscriptHeader(params: {
   sessionFile: string;
   sessionId: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
   /** Session working directory for the header. Defaults to the process cwd,
    * which is wrong for ACP children -- pass the runtime cwd when known. */
   cwd?: string;
@@ -87,7 +87,7 @@ export async function ensureSessionTranscriptHeader(params: {
   await fs.promises.mkdir(path.dirname(params.sessionFile), { recursive: true });
   const header = createSessionTranscriptHeader({
     sessionId: params.sessionId,
-    easySessionVersion: params.easySessionVersion,
+    playerOneSessionVersion: params.playerOneSessionVersion,
     ...(params.cwd ? { cwd: params.cwd } : {}),
   });
   await fs.promises.writeFile(params.sessionFile, `${JSON.stringify(header)}\n`, {
@@ -191,7 +191,7 @@ export async function appendAssistantMessageToSessionTranscript(params: {
   await ensureSessionTranscriptHeader({
     sessionFile,
     sessionId: entry.sessionId,
-    easySessionVersion: entry.easySessionVersion,
+    playerOneSessionVersion: entry.playerOneSessionVersion,
   });
 
   const existingMessageId = params.idempotencyKey

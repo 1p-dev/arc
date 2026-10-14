@@ -1,4 +1,4 @@
-import { DEFAULT_ACCOUNT_ID, type ChannelSetupAdapter } from "easy/plugin-sdk/setup";
+import { DEFAULT_ACCOUNT_ID, type ChannelSetupAdapter } from "player-one/plugin-sdk/setup";
 
 export const msteamsSetupAdapter: ChannelSetupAdapter = {
   resolveAccountId: () => DEFAULT_ACCOUNT_ID,

@@ -10,7 +10,7 @@
  * which lists nothing below one message, never showed a single one.
  *
  * REAL STORES, THE REAL INGRESS, A STUB TRANSPORT. The grant, the conversation
- * row, the session store, the transcript, `easy.db` and the sidebar query are
+ * row, the session store, the transcript, `1p.db` and the sidebar query are
  * the production ones; the network is replaced by a transport whose stream
  * answers with one reply frame, which the real ingress projects into the chat.
  * The auto-titler is the one double: it would otherwise make a model call, and

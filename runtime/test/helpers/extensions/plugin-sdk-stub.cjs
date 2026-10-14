@@ -4,7 +4,7 @@
 // not care about: callable, constructable, and answering itself for every
 // property, so a barrel can re-export from it without the real module existing.
 //
-// IT MUST SURVIVE `Object.keys` (agency-agent, the matrix Jiti row of the
+// IT MUST SURVIVE `Object.keys` (player-one, the matrix Jiti row of the
 // 2026-09-03 batteries). Jiti compiles `export * from "..."` to
 // `Object.keys(_module).forEach(...)`, and `Object.keys` on a Proxy runs the
 // `ownKeys` trap under the invariant that the result contains every

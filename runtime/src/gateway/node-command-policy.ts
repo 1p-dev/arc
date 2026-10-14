@@ -1,17 +1,17 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { NODE_SYSTEM_NOTIFY_COMMAND, NODE_SYSTEM_RUN_COMMANDS } from "../infra/node-commands.js";
 import {
-  RIDER_BROWSER_VERBS,
-  RIDER_DESKTOP_PLATFORMS,
-  RIDER_VERBS,
-  type RiderDesktopPlatform,
-} from "../infra/rider-contract.js";
+  SIDEKICK_BROWSER_VERBS,
+  SIDEKICK_DESKTOP_PLATFORMS,
+  SIDEKICK_VERBS,
+  type SidekickDesktopPlatform,
+} from "../infra/sidekick-contract.js";
 import { normalizeDeviceMetadataForPolicy } from "./device-metadata-normalization.js";
 import type { NodeSession } from "./node-registry.js";
 
 // The canvas HOST verbs. `canvas.a2ui.push`, `canvas.a2ui.pushJSONL` and
 // `canvas.a2ui.reset` were here until 2026-08-30: they pushed declarative UI
-// into a page the runtime served at /__openclaw__/a2ui, and that bundle and
+// into a page the runtime served at /__player_one__/a2ui, and that bundle and
 // route are gone (operator ruling, "we dont use canvas"). A node that still
 // implements them is refused by name -- "command not allowlisted" -- rather
 // than being sent to a renderer that no longer exists. An operator who still
@@ -56,14 +56,14 @@ const IOS_SYSTEM_COMMANDS = [NODE_SYSTEM_NOTIFY_COMMAND];
 // declared the command in its connect frame: a headless node host that only
 // speaks `system.run` cannot be sent `shell.run` by this list alone.
 //
-// `RIDER_VERBS` is every verb an Easy Rider companion serves, taken from
-// `infra/rider-contract.ts` rather than listed again here. This gate is one of
+// `SIDEKICK_VERBS` is every verb a Sidekick companion serves, taken from
+// `infra/sidekick-contract.ts` rather than listed again here. This gate is one of
 // the five that contract covers, and it is the one that refuses by name.
 const SYSTEM_COMMANDS = [
   ...NODE_SYSTEM_RUN_COMMANDS,
-  ...RIDER_VERBS,
+  ...SIDEKICK_VERBS,
   NODE_SYSTEM_NOTIFY_COMMAND,
-  ...RIDER_BROWSER_VERBS,
+  ...SIDEKICK_BROWSER_VERBS,
 ];
 const UNKNOWN_PLATFORM_COMMANDS = [
   ...CANVAS_COMMANDS,
@@ -83,25 +83,25 @@ export const DEFAULT_DANGEROUS_NODE_COMMANDS = [
   ...SMS_DANGEROUS_COMMANDS,
 ];
 
-type PlatformId = RiderDesktopPlatform | "ios" | "android" | "unknown";
+type PlatformId = SidekickDesktopPlatform | "ios" | "android" | "unknown";
 
 // Every desktop platform gets the host exec set, derived from the contract's
 // own list rather than written out per platform: the gate that failed on
 // 2026-09-06 was a verb present for one desktop and missing for another, and
-// there is no such thing as a Rider verb that only Windows may be sent. A
+// there is no such thing as a Sidekick verb that only Windows may be sent. A
 // platform that needs more (macOS, below) adds to this, never replaces it.
 //
 // Operator ruling, 2026-09-06: on a desktop computer every node tool is enabled
 // at the gateway, the dangerous screen and camera verbs included. The person's
-// own Easy Rider companion is the gate, through the mode and the ticks they
+// own Sidekick companion is the gate, through the mode and the ticks they
 // chose on its connection page (Off admits nothing, Observe only the options
 // that read, Change things all of them), and a headless node host only ever
 // receives what it declared. Phones keep the opt-in below, because their apps
 // have no such gate.
 const DESKTOP_DANGEROUS_COMMANDS = [...SCREEN_DANGEROUS_COMMANDS, ...CAMERA_DANGEROUS_COMMANDS];
 const DESKTOP_DEFAULTS = Object.fromEntries(
-  RIDER_DESKTOP_PLATFORMS.map((id) => [id, [...SYSTEM_COMMANDS, ...DESKTOP_DANGEROUS_COMMANDS]]),
-) as Record<RiderDesktopPlatform, string[]>;
+  SIDEKICK_DESKTOP_PLATFORMS.map((id) => [id, [...SYSTEM_COMMANDS, ...DESKTOP_DANGEROUS_COMMANDS]]),
+) as Record<SidekickDesktopPlatform, string[]>;
 
 const PLATFORM_DEFAULTS: Record<PlatformId, string[]> = {
   ...DESKTOP_DEFAULTS,
@@ -142,7 +142,7 @@ const PLATFORM_DEFAULTS: Record<PlatformId, string[]> = {
     ...REMINDERS_COMMANDS,
     ...PHOTOS_COMMANDS,
     ...MOTION_COMMANDS,
-    // The desktop set, never a private copy of it: a Rider verb that reaches
+    // The desktop set, never a private copy of it: a Sidekick verb that reaches
     // Windows and Linux reaches a Mac too.
     ...DESKTOP_DEFAULTS.macos,
   ],
@@ -202,7 +202,7 @@ function normalizePlatformId(platform?: string, deviceFamily?: string): Platform
 }
 
 export function resolveNodeCommandAllowlist(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   node?: Pick<NodeSession, "platform" | "deviceFamily">,
 ): Set<string> {
   const platformId = normalizePlatformId(node?.platform, node?.deviceFamily);

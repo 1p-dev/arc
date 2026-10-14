@@ -77,12 +77,12 @@ function makeWatchedWorkspace(): { workspaceDir: string; skillsDir: string } {
   const workspaceDir = path.join(root, "ws");
   const skillsDir = path.join(workspaceDir, "skills");
   fs.mkdirSync(skillsDir, { recursive: true });
-  fs.mkdirSync(path.join(home, ".openclaw", "skills"), { recursive: true });
+  fs.mkdirSync(path.join(home, ".1p", "skills"), { recursive: true });
   vi.stubEnv("HOME", home);
-  vi.stubEnv("EASY_HOME", "");
-  vi.stubEnv("OPENCLAW_HOME", "");
-  vi.stubEnv("EASY_STATE_DIR", "");
-  vi.stubEnv("OPENCLAW_STATE_DIR", "");
+  vi.stubEnv("PLAYER_ONE_HOME", "");
+  vi.stubEnv("PLAYER_ONE_HOME", "");
+  vi.stubEnv("PLAYER_ONE_STATE_DIR", "");
+  vi.stubEnv("PLAYER_ONE_STATE_DIR", "");
   return { workspaceDir, skillsDir };
 }
 
@@ -129,7 +129,7 @@ describe("the skills watcher, against the real chokidar", () => {
 
   it("bumps the shared epoch for the MANAGED root, which is not workspace-local", async () => {
     const { workspaceDir } = makeWatchedWorkspace();
-    const managedDir = path.join(process.env.HOME ?? "", ".openclaw", "skills");
+    const managedDir = path.join(process.env.HOME ?? "", ".1p", "skills");
     expect(fs.existsSync(managedDir)).toBe(true);
 
     ensureSkillsWatcher({ workspaceDir });

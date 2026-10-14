@@ -1,4 +1,4 @@
-import type { loadConfig } from "easy/plugin-sdk/config-runtime";
+import type { loadConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   evaluateSessionFreshness,
   resolveChannelResetConfig,
@@ -8,8 +8,8 @@ import {
   resolveSessionKey,
   resolveStorePath,
   SessionStore,
-} from "easy/plugin-sdk/config-runtime";
-import { normalizeMainKey } from "easy/plugin-sdk/routing";
+} from "player-one/plugin-sdk/config-runtime";
+import { normalizeMainKey } from "player-one/plugin-sdk/routing";
 
 export function getSessionSnapshot(
   cfg: ReturnType<typeof loadConfig>,

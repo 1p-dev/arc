@@ -3,7 +3,7 @@ import { isDiscordExecApprovalClientEnabled } from "../../extensions/discord/src
 import { buildTelegramExecApprovalButtons } from "../../extensions/telegram/src/approval-buttons.js";
 import { isTelegramExecApprovalClientEnabled } from "../../extensions/telegram/src/exec-approvals.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { buildExecApprovalPendingReplyPayload } from "../infra/exec-approval-reply.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createChannelTestPluginBase, createTestRegistry } from "../test-utils/channel-plugins.js";
@@ -95,10 +95,10 @@ const TARGETS_CFG = {
       targets: [{ channel: "slack", to: "U123" }],
     },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 function createForwarder(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   deliver?: ReturnType<typeof vi.fn>;
   resolveSessionTarget?: () => { channel: string; to: string } | null;
 }) {
@@ -117,7 +117,7 @@ function createForwarder(params: {
   return { deliver, forwarder };
 }
 
-function makeSessionCfg(options: { discordExecApprovalsEnabled?: boolean } = {}): EasyConfig {
+function makeSessionCfg(options: { discordExecApprovalsEnabled?: boolean } = {}): PlayerOneConfig {
   return {
     ...(options.discordExecApprovalsEnabled
       ? {
@@ -132,11 +132,11 @@ function makeSessionCfg(options: { discordExecApprovalsEnabled?: boolean } = {})
         }
       : {}),
     approvals: { exec: { enabled: true, mode: "session" } },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 async function expectDiscordSessionTargetRequest(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   expectedAccepted: boolean;
   expectedDeliveryCount: number;
 }) {
@@ -168,7 +168,7 @@ async function expectSessionFilterRequestResult(params: {
         sessionFilter: params.sessionFilter,
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 
   const { deliver, forwarder } = createForwarder({
     cfg,
@@ -200,7 +200,7 @@ describe("exec approval forwarder", () => {
     vi.useFakeTimers();
     const cfg = {
       approvals: { exec: { enabled: true, mode: "session" } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const { deliver, forwarder } = createForwarder({
       cfg,
@@ -252,7 +252,7 @@ describe("exec approval forwarder", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const { deliver, forwarder } = createForwarder({
       cfg,
@@ -285,7 +285,7 @@ describe("exec approval forwarder", () => {
           targets: [{ channel: "telegram", to: "123" }],
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const { deliver, forwarder } = createForwarder({ cfg });
 
@@ -345,7 +345,7 @@ describe("exec approval forwarder", () => {
 
   it("asks the card's question, by the agent's name, with Once and No only for a forced delete", async () => {
     vi.useFakeTimers();
-    const cfg = { ...TARGETS_CFG, agents: { list: [{ id: "main", identity: { name: "Nova" } }] } } as EasyConfig;
+    const cfg = { ...TARGETS_CFG, agents: { list: [{ id: "main", identity: { name: "Nova" } }] } } as PlayerOneConfig;
     const { deliver, forwarder } = createForwarder({ cfg });
 
     await forwarder.handleRequested({
@@ -417,7 +417,7 @@ describe("exec approval forwarder", () => {
 
   it("returns false when forwarding is disabled", async () => {
     const { deliver, forwarder } = createForwarder({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
     });
     await expect(forwarder.handleRequested(baseRequest)).resolves.toBe(false);
     expect(deliver).not.toHaveBeenCalled();
@@ -475,7 +475,7 @@ describe("exec approval forwarder", () => {
           targets: [{ channel: "telegram", to: "123" }],
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const { deliver, forwarder } = createForwarder({ cfg });
 
     await forwarder.handleResolved({

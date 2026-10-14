@@ -2,7 +2,7 @@
 name: recruiting-onboarding
 parent: recruiting-core
 description: "Turn a signed offer into a retained, productive hire — the post-accept gap, a situation-fit first 90 days, and the recruiter's stake in fall-off."
-metadata: {"easy": {"emoji": "🚀", "always": false}}
+metadata: {"player-one": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

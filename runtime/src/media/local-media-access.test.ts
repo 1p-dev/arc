@@ -35,9 +35,9 @@ type StateFixture = {
 };
 
 function createStateFixture(options: { rootResolvingToStateDir?: boolean } = {}): StateFixture {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-local-media-access-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-local-media-access-"));
   temporaryDirectories.push(root);
-  const realStateDir = path.join(root, ".easy");
+  const realStateDir = path.join(root, ".1p");
   for (const name of ["workspace", "workspace-agentb", "sandboxes"]) {
     fs.mkdirSync(path.join(realStateDir, name), { recursive: true });
   }
@@ -55,10 +55,10 @@ function createStateFixture(options: { rootResolvingToStateDir?: boolean } = {})
     fs.mkdirSync(path.join(realStateDir, "media"), { recursive: true });
   }
   // Relative, exactly as the compatibility link on a re-homed install is written.
-  fs.symlinkSync(".easy", path.join(root, ".openclaw"));
+  fs.symlinkSync(".1p", path.join(root, ".1p"));
   return {
     realStateDir,
-    linkedStateDir: path.join(root, ".openclaw"),
+    linkedStateDir: path.join(root, ".1p"),
     crossAgentFile: (stateDir) => path.join(stateDir, "workspace-agentb", "secret.png"),
     ownFile: (stateDir) => path.join(stateDir, "workspace", "own.png"),
   };
@@ -81,7 +81,7 @@ const runOnPosix = it.runIf(process.platform !== "win32");
 describe("cross-agent workspace refusal through a symlinked state directory", () => {
   runOnPosix("refuses another agent's workspace when the state dir is symlinked", async () => {
     const fixture = createStateFixture({ rootResolvingToStateDir: true });
-    vi.stubEnv("EASY_STATE_DIR", fixture.linkedStateDir);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", fixture.linkedStateDir);
 
     const error = await refusal(assertLocalMediaAllowed(fixture.crossAgentFile(fixture.linkedStateDir), undefined));
 
@@ -92,7 +92,7 @@ describe("cross-agent workspace refusal through a symlinked state directory", ()
     // Green on both sides of the fix: nothing is symlinked in the comparison, so
     // the rule was already comparing like with like.
     const fixture = createStateFixture({ rootResolvingToStateDir: true });
-    vi.stubEnv("EASY_STATE_DIR", fixture.realStateDir);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", fixture.realStateDir);
 
     const error = await refusal(assertLocalMediaAllowed(fixture.crossAgentFile(fixture.realStateDir), undefined));
 
@@ -103,7 +103,7 @@ describe("cross-agent workspace refusal through a symlinked state directory", ()
     // The control that the refusals above are the rule biting rather than the
     // fixture being unreadable: the same spelling, an allowed tree, allowed.
     const fixture = createStateFixture({ rootResolvingToStateDir: true });
-    vi.stubEnv("EASY_STATE_DIR", fixture.linkedStateDir);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", fixture.linkedStateDir);
 
     await expect(assertLocalMediaAllowed(fixture.ownFile(fixture.linkedStateDir), undefined)).resolves.toBeUndefined();
   });
@@ -113,7 +113,7 @@ describe("cross-agent workspace refusal through a symlinked state directory", ()
     // fallback refuses too, which is why the quiet rule is a latent exposure
     // rather than a live one: it is one added root away from an open door.
     const fixture = createStateFixture();
-    vi.stubEnv("EASY_STATE_DIR", fixture.linkedStateDir);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", fixture.linkedStateDir);
 
     const error = await refusal(assertLocalMediaAllowed(fixture.crossAgentFile(fixture.linkedStateDir), undefined));
 
@@ -124,7 +124,7 @@ describe("cross-agent workspace refusal through a symlinked state directory", ()
     // A missing file has no realpath, so the candidate stays lexical; the rule
     // must still refuse it.
     const fixture = createStateFixture({ rootResolvingToStateDir: true });
-    vi.stubEnv("EASY_STATE_DIR", fixture.linkedStateDir);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", fixture.linkedStateDir);
 
     const error = await refusal(
       assertLocalMediaAllowed(path.join(fixture.linkedStateDir, "workspace-agentb", "not-there.png"), undefined),

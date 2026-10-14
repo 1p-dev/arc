@@ -1,7 +1,7 @@
 import { resolveChannelDefaultAccountId } from "../channels/plugins/helpers.js";
 import { getChannelPlugin, listChannelPlugins, normalizeChannelId } from "../channels/plugins/index.js";
 import { resolveInstallableChannelPlugin } from "../commands/channel-setup/channel-plugin-resolution.js";
-import { loadConfig, writeConfigFile, type EasyConfig } from "../config/config.js";
+import { loadConfig, writeConfigFile, type PlayerOneConfig } from "../config/config.js";
 import { setVerbose } from "../globals.js";
 import { isBlockedObjectKey } from "../infra/prototype-keys.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
@@ -20,7 +20,7 @@ function supportsChannelAuthMode(plugin: ChannelPlugin, mode: ChannelAuthMode): 
   return mode === "login" ? Boolean(plugin.auth?.login) : Boolean(plugin.gateway?.logoutAccount);
 }
 
-function isConfiguredAuthPlugin(plugin: ChannelPlugin, cfg: EasyConfig): boolean {
+function isConfiguredAuthPlugin(plugin: ChannelPlugin, cfg: PlayerOneConfig): boolean {
   const channels = cfg.channels as Record<string, unknown> | undefined;
   const key = plugin.id;
   if (!channels || isBlockedObjectKey(key) || !Object.prototype.hasOwnProperty.call(channels, key)) {
@@ -50,7 +50,7 @@ function isConfiguredAuthPlugin(plugin: ChannelPlugin, cfg: EasyConfig): boolean
   return false;
 }
 
-function resolveConfiguredAuthChannelInput(cfg: EasyConfig, mode: ChannelAuthMode): string {
+function resolveConfiguredAuthChannelInput(cfg: PlayerOneConfig, mode: ChannelAuthMode): string {
   const configured = listChannelPlugins()
     .filter((plugin): plugin is ChannelPlugin => supportsChannelAuthMode(plugin, mode))
     .filter((plugin) => isConfiguredAuthPlugin(plugin, cfg))
@@ -69,10 +69,10 @@ function resolveConfiguredAuthChannelInput(cfg: EasyConfig, mode: ChannelAuthMod
 async function resolveChannelPluginForMode(
   opts: ChannelAuthOptions,
   mode: ChannelAuthMode,
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   runtime: RuntimeEnv,
 ): Promise<{
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   configChanged: boolean;
   channelInput: string;
   channelId: string;
@@ -107,7 +107,7 @@ async function resolveChannelPluginForMode(
   };
 }
 
-function resolveAccountContext(plugin: ChannelPlugin, opts: ChannelAuthOptions, cfg: EasyConfig) {
+function resolveAccountContext(plugin: ChannelPlugin, opts: ChannelAuthOptions, cfg: PlayerOneConfig) {
   const accountId = opts.account?.trim() || resolveChannelDefaultAccountId({ plugin, cfg });
   return { accountId };
 }

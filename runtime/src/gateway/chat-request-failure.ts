@@ -6,7 +6,7 @@ import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { isSamePath } from "../canon/paths.js";
 import { getChat } from "../chat-catalog/store.js";
 import {
-  CURRENT_EASY_SESSION_VERSION,
+  CURRENT_PLAYER_ONE_SESSION_VERSION,
   mergeSessionEntry,
   mutateSessionStoreEntry,
   SessionStore,
@@ -180,8 +180,8 @@ function admitChatFailureGeneration(sessionKey: string):
         agentId,
         storePath: loaded.storePath,
         sessionFile: loaded.entry?.sessionFile,
-        easySessionVersion:
-          loaded.entry?.easySessionVersion ?? (createGeneration ? CURRENT_EASY_SESSION_VERSION : undefined),
+        playerOneSessionVersion:
+          loaded.entry?.playerOneSessionVersion ?? (createGeneration ? CURRENT_PLAYER_ONE_SESSION_VERSION : undefined),
       }),
     };
   } catch (error) {
@@ -209,7 +209,7 @@ async function materializeAdmittedChatFailureGeneration(params: {
         }
         const next = mergeSessionEntry(existing, {
           sessionId: params.identity.sessionId,
-          easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+          playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
           updatedAt: Date.now(),
         });
         const nextIdentity = resolveSessionGenerationIdentity({
@@ -218,7 +218,7 @@ async function materializeAdmittedChatFailureGeneration(params: {
           agentId: params.identity.agentId,
           storePath: params.identity.storePath,
           sessionFile: next.sessionFile,
-          easySessionVersion: next.easySessionVersion,
+          playerOneSessionVersion: next.playerOneSessionVersion,
         });
         // Both sides are the transcript this failure belongs to: one resolved
         // when the request was admitted, one derived from the entry as it

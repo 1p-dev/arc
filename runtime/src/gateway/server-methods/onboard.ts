@@ -9,7 +9,7 @@ import {
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
 import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
 import { impliedBilling } from "../../canon/account-kind.js";
-import { resolveEasyStateDir } from "../../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   curatedProviderAccount,
   curatedProviderBillingFacts,
@@ -94,7 +94,7 @@ export function withLastSignInAttempts(
  */
 function signInThrewMessage(stage: "start" | "finish", error: unknown): string {
   const reason = error instanceof Error ? error.message : String(error);
-  return `The sign-in could not ${stage} because of an error in Easy (${reason}). Start the sign-in again.`;
+  return `The sign-in could not ${stage} because of an error in Player One (${reason}). Start the sign-in again.`;
 }
 
 /**
@@ -125,7 +125,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
     try {
       const result = await handleOnboardAuthRemove({
         profileId: (params as { profileId?: unknown } | undefined)?.profileId,
-        stateDir: resolveEasyStateDir(),
+        stateDir: resolvePlayerOneStateDir(),
         log: context.logGateway,
       });
       if (result.ok) {
@@ -156,7 +156,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
         provider: input?.provider,
         profileId: input?.profileId,
         profileName: input?.profileName,
-        stateDir: resolveEasyStateDir(),
+        stateDir: resolvePlayerOneStateDir(),
         log: context.logGateway,
       });
       if (result.ok) {
@@ -194,7 +194,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
         sessionId: input?.sessionId,
         callbackUrl: input?.callbackUrl,
         profileId: input?.profileId,
-        stateDir: resolveEasyStateDir(),
+        stateDir: resolvePlayerOneStateDir(),
         log: context.logGateway,
       });
       // A sign-in that landed on another connected account still wrote that
@@ -281,7 +281,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
   "onboard.status": async ({ respond, context }) => {
     const startedAt = Date.now();
     try {
-      const stateDir = resolveEasyStateDir();
+      const stateDir = resolvePlayerOneStateDir();
       const result = checkOnboardStatus(stateDir);
       await backfillAccountProfiles(stateDir, result, context.logGateway);
       const elapsed = Date.now() - startedAt;

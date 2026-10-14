@@ -8,7 +8,7 @@ import {
   TEAMMATE_TOOL_NAME,
   TOOLS_LOAD_NAME,
 } from "../../runtime/src/agents/required-runtime-tools.js";
-import { resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
+import { resolveTools, type ToolGroup } from "player-one/plugin-sdk/tool-policy";
 import { listTools } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { listToolsets } from "../../runtime/src/agents/tools/registry/toolsets.js";
 
@@ -20,7 +20,7 @@ const repoRoot = path.resolve(testDirectory, "../..");
 // recorder that carries the former plugin/index.ts registrations.
 const STATIC_REGISTRATION_FILES = [
   "runtime/src/agents/tools/core-tools-install.ts",
-  "runtime/src/gateway/easy-registrations/install.ts",
+  "runtime/src/gateway/player-one-registrations/install.ts",
 ] as const;
 
 const DYNAMIC_REGISTRATION_FILES = ["runtime/src/agents/tools/dynamic/registrar.ts"] as const;
@@ -76,7 +76,7 @@ const NATIVE_DISCOVERY_EXCEPTIONS: Readonly<Record<string, string>> = {
 };
 
 const EXTERNAL_FACTORY_NAMES: Readonly<Record<string, readonly string[]>> = {
-  "easy/plugin-sdk/engram#createEngramStatusTool": ["engram_status"],
+  "player-one/plugin-sdk/engram#createEngramStatusTool": ["engram_status"],
 };
 
 type ImportBinding = {
@@ -121,7 +121,7 @@ function collectImportBindings(sourceFile: ts.SourceFile): Map<string, ImportBin
 function resolveSourceModule(fromFile: string, moduleSpecifier: string): string | undefined {
   // A migration seam is a real source file, not an external package: the
   // plugin reaches a tool the runtime now owns through
-  // `easy/plugin-sdk/<subpath>`, which is `runtime/src/plugin-sdk/<subpath>.ts`.
+  // `player-one/plugin-sdk/<subpath>`, which is `runtime/src/plugin-sdk/<subpath>.ts`.
   // Resolving it keeps this inventory deriving tool names from the factory's
   // own source. The alternative -- an EXTERNAL_FACTORY_NAMES entry per tool --
   // would restate the names the guard exists to read, so a rename inside the
@@ -404,10 +404,10 @@ function staticRegisteredPluginToolNames(): Set<string> {
  */
 // Registration moved home at the flip: the 163 core factories under
 // agents/tools (which also contains the dynamic registrar) and the flip
-// recorder under easy-registrations. The retired plugin root has no sources.
+// recorder under player-one-registrations. The retired plugin root has no sources.
 const REGISTRATION_SCAN_ROOTS = [
   "runtime/src/agents/tools",
-  "runtime/src/gateway/easy-registrations",
+  "runtime/src/gateway/player-one-registrations",
 ] as const;
 
 function registrationSourceFiles(): string[] {

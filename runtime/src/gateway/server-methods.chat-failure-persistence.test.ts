@@ -47,7 +47,7 @@ function requestOptions(
       connect: {
         role: "operator" as const,
         scopes: ["operator.write"],
-        client: { id: "openclaw-control-ui", mode: "backend" },
+        client: { id: "player-one-control-ui", mode: "backend" },
       },
     } as unknown as GatewayRequestOptions["client"],
     isWebchatConnect: () => true,

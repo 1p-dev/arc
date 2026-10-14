@@ -3,7 +3,7 @@ name: shakedown-scenarios
 parent: shakedown
 description: The natural-language half of the shakedown. Ordinary-sounding requests sent to agents who are not told they are being tested, judged afterwards by the driver from what actually happened. Tests whether the platform works the way a real person meets it -- skill routing, tool choice, judgement, follow-through -- which a scripted probe cannot reach. Load alongside the lane table for any full run.
 metadata:
-  easy:
+  player-one:
     emoji: "🎭"
     always: false
 disable-model-invocation: true

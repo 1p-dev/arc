@@ -4,7 +4,7 @@
 // No I/O and no clock reads -- callers pass everything in, so every rule here is
 // exercised directly by a unit test rather than through a sync. Keep the runtime
 // dependencies to the truncation helper alone: this module is on the
-// `easy-workspaces` seam, so anything imported here is loaded by the plugin
+// `player-one-workspaces` seam, so anything imported here is loaded by the plugin
 // graph too (the type-only import below is erased and adds nothing).
 
 import { truncateForModel } from "../infra/truncate-for-model.js";

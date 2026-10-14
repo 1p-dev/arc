@@ -1,7 +1,7 @@
 /**
  * Tool: agent_delete — the SAFE way to remove an agent's registration.
  *
- * Directly editing openclaw.json is forbidden (a bad write can break the
+ * Directly editing 1p.json is forbidden (a bad write can break the
  * runtime), and the admin TOOL surface had create/update/inspect but no
  * delete — so test/reset workflows had no legitimate teardown path (gap
  * flagged 2026-07-03 while resetting a test agent). This tool is that path,
@@ -30,7 +30,7 @@
 
 import * as fsSync from "node:fs";
 import { isSamePath, isWithin } from "../../canon/paths.js";
-import { easyStatePath, resolveEasyConfigPath } from "../../canon/paths.js";
+import { playerOneStatePath, resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { readAgentEntryFile } from "../../config/agent-files.js";
 import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
@@ -52,7 +52,7 @@ function err(code: string, message: string) {
  *  path; the core re-reads fresh under the lock at execute time). */
 function readComposedConfig(): Record<string, any> | undefined {
   try {
-    const raw = fsSync.readFileSync(resolveEasyConfigPath(), "utf-8");
+    const raw = fsSync.readFileSync(resolvePlayerOneConfigPath(), "utf-8");
     return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>);
   } catch {
     return undefined;
@@ -105,7 +105,7 @@ function bindingsForAgent(
  *  repoints or deletes them. */
 function cronJobsForAgent(agentId: string): string[] {
   try {
-    const raw = fsSync.readFileSync(easyStatePath("cron", "jobs.json"), "utf-8");
+    const raw = fsSync.readFileSync(playerOneStatePath("cron", "jobs.json"), "utf-8");
     const store = JSON.parse(raw);
     const jobs = Array.isArray(store?.jobs) ? store.jobs : [];
     return jobs.filter((j: any) => j?.agentId === agentId).map((j: any) => String(j?.name || j?.id || "job"));
@@ -127,7 +127,7 @@ function describeLeftovers(agentId: string, workspace: string | undefined) {
   let sessionCount = 0;
   try {
     sessionCount = fsSync
-      .readdirSync(easyStatePath("agents", agentId, "sessions"))
+      .readdirSync(playerOneStatePath("agents", agentId, "sessions"))
       .filter((f) => f.endsWith(".jsonl")).length;
   } catch {
     /* no sessions dir */
@@ -168,7 +168,7 @@ export function createAgentDeleteTool() {
     name: "agent_delete",
     label: "Delete Agent",
     description:
-      "Safely remove an agent from the platform (the ONLY sanctioned delete path — never edit openclaw.json by hand). CONFIRM-LOCKED: called without `confirm`, it changes NOTHING and returns a preview of exactly what would be removed, what stays, and what breaks (channel bindings go dead; cron jobs fail closed until repointed or deleted); to execute, call again with `confirm` set to the exact agentId. Runs the full teardown: registration + deletion tombstone, security group + credentials unlink, fold detach, plugin DB rows, agent registry + profile, preloadSkills, and sandbox uid deprovision for jailed agents. Deliberately does NOT delete data: the workspace, session transcripts, and memory systems stay on disk and are listed in the response. Refuses main, the default agent, and core-provisioned agents (boot re-creates those).",
+      "Safely remove an agent from the platform (the ONLY sanctioned delete path — never edit 1p.json by hand). CONFIRM-LOCKED: called without `confirm`, it changes NOTHING and returns a preview of exactly what would be removed, what stays, and what breaks (channel bindings go dead; cron jobs fail closed until repointed or deleted); to execute, call again with `confirm` set to the exact agentId. Runs the full teardown: registration + deletion tombstone, security group + credentials unlink, fold detach, plugin DB rows, agent registry + profile, preloadSkills, and sandbox uid deprovision for jailed agents. Deliberately does NOT delete data: the workspace, session transcripts, and memory systems stay on disk and are listed in the response. Refuses main, the default agent, and core-provisioned agents (boot re-creates those).",
     parameters: {
       type: "object",
       required: ["agentId"],
@@ -241,7 +241,7 @@ export function createAgentDeleteTool() {
           agentId,
           would_remove: {
             config_entry: true,
-            registration_file: easyStatePath("agents", agentId, "agent.json"),
+            registration_file: playerOneStatePath("agents", agentId, "agent.json"),
             security_group_and_credentials_link: true,
             registry_profile: true,
             sandbox_user: sandboxed && params.deprovision_sandbox !== false,

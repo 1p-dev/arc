@@ -4,7 +4,7 @@
  * while the module lived in the plugin -- they were only ever exercised through
  * the visibility resolver above them.
  *
- * Directories come from `EASY_HOME` through the canon, never a literal, so the
+ * Directories come from `PLAYER_ONE_HOME` through the canon, never a literal, so the
  * two config-home spellings and the k8s / bare-metal layouts stay decided in one
  * place. The catalog and the projects store are mocked at their own modules,
  * which is what this file imports.
@@ -37,7 +37,7 @@ vi.mock("./agent-skill-role.js", async (importOriginal) => ({
   resolveAgentSkillRole: () => stubs.role,
 }));
 
-import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
+import { playerOneConfigHomePath, resolvePlayerOneCustomSkillsDir } from "../../canon/paths.js";
 import { PASSTHROUGH_AGENT_ID } from "../../projects/store.js";
 import { resolveActiveProjectId, resolveSkillWithContext, resolveWorkspaceSkill } from "./resolution.js";
 
@@ -54,9 +54,9 @@ function place(dir: string, name: string, marker: string): string {
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "skill-resolution-"));
-  previousHome = process.env.EASY_HOME;
-  process.env.EASY_HOME = home;
-  mkdirSync(join(home, ".openclaw"), { recursive: true });
+  previousHome = process.env.PLAYER_ONE_HOME;
+  process.env.PLAYER_ONE_HOME = home;
+  mkdirSync(join(home, ".1p"), { recursive: true });
   workspace = join(home, "workspace");
   mkdirSync(join(workspace, "skills"), { recursive: true });
   stubs.workspaceHits = new Map();
@@ -65,18 +65,18 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (previousHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
+  else process.env.PLAYER_ONE_HOME = previousHome;
   rmSync(home, { recursive: true, force: true });
 });
 
 describe("the precedence chain", () => {
   it("walks role, then custom, then global, then child", async () => {
     stubs.role = "main";
-    place(easyConfigHomePath("skills-main"), "role-only", "ROLE");
-    place(resolveEasyCustomSkillsDir(), "custom-only", "CUSTOM");
-    place(easyConfigHomePath("skills"), "global-only", "GLOBAL");
-    place(easyConfigHomePath("skill-data"), "child-only", "CHILD");
+    place(playerOneConfigHomePath("skills-main"), "role-only", "ROLE");
+    place(resolvePlayerOneCustomSkillsDir(), "custom-only", "CUSTOM");
+    place(playerOneConfigHomePath("skills"), "global-only", "GLOBAL");
+    place(playerOneConfigHomePath("skill-data"), "child-only", "CHILD");
 
     for (const [name, content, source] of [
       ["role-only", "ROLE", "global/main"],
@@ -94,9 +94,9 @@ describe("the precedence chain", () => {
 
   it("prefers the stronger rung when a name exists on several", async () => {
     stubs.role = "main";
-    place(easyConfigHomePath("skills-main"), "everywhere", "ROLE");
-    place(resolveEasyCustomSkillsDir(), "everywhere", "CUSTOM");
-    place(easyConfigHomePath("skills"), "everywhere", "GLOBAL");
+    place(playerOneConfigHomePath("skills-main"), "everywhere", "ROLE");
+    place(resolvePlayerOneCustomSkillsDir(), "everywhere", "CUSTOM");
+    place(playerOneConfigHomePath("skills"), "everywhere", "GLOBAL");
 
     await expect(resolveSkillWithContext("everywhere", { agentId: "a" })).resolves.toMatchObject({
       content: "ROLE",
@@ -106,7 +106,7 @@ describe("the precedence chain", () => {
   it("puts the agent's own workspace ahead of every shared rung", async () => {
     const file = place(join(workspace, "skills"), "shadowed", "WORKSPACE");
     stubs.workspaceHits.set(`${workspace}::shadowed`, file);
-    place(easyConfigHomePath("skills"), "shadowed", "GLOBAL");
+    place(playerOneConfigHomePath("skills"), "shadowed", "GLOBAL");
 
     await expect(resolveSkillWithContext("shadowed", { agentId: "a", workspaceDir: workspace })).resolves.toMatchObject(
       { content: "WORKSPACE", source: "workspace" },
@@ -117,9 +117,9 @@ describe("the precedence chain", () => {
 describe("the jail", () => {
   it("stops a sandboxed context at the workspace leg", async () => {
     stubs.role = "main";
-    place(easyConfigHomePath("skills-main"), "role-skill", "ROLE");
-    place(easyConfigHomePath("skills"), "global-skill", "GLOBAL");
-    place(easyConfigHomePath("skill-data"), "child-skill", "CHILD");
+    place(playerOneConfigHomePath("skills-main"), "role-skill", "ROLE");
+    place(playerOneConfigHomePath("skills"), "global-skill", "GLOBAL");
+    place(playerOneConfigHomePath("skill-data"), "child-skill", "CHILD");
 
     for (const name of ["role-skill", "global-skill", "child-skill"]) {
       await expect(
@@ -137,7 +137,7 @@ describe("the jail", () => {
   });
 
   it("stops the passthrough agent at the workspace leg too", async () => {
-    place(easyConfigHomePath("skills"), "global-skill", "GLOBAL");
+    place(playerOneConfigHomePath("skills"), "global-skill", "GLOBAL");
     await expect(resolveSkillWithContext("global-skill", { agentId: PASSTHROUGH_AGENT_ID })).resolves.toBeNull();
     // Control: any other agent id reaches it.
     await expect(resolveSkillWithContext("global-skill", { agentId: "ordinary" })).resolves.toMatchObject({
@@ -146,7 +146,7 @@ describe("the jail", () => {
   });
 
   it("resolves nothing at all for a jailed agent with no workspace", async () => {
-    place(easyConfigHomePath("skills"), "global-skill", "GLOBAL");
+    place(playerOneConfigHomePath("skills"), "global-skill", "GLOBAL");
     await expect(resolveSkillWithContext("global-skill", { agentId: "a", sandbox: true })).resolves.toBeNull();
   });
 
@@ -158,7 +158,7 @@ describe("the jail", () => {
   });
 
   it("resolveWorkspaceSkill answers only from the workspace", async () => {
-    place(easyConfigHomePath("skills"), "global-skill", "GLOBAL");
+    place(playerOneConfigHomePath("skills"), "global-skill", "GLOBAL");
     await expect(resolveWorkspaceSkill("global-skill", workspace)).resolves.toBeNull();
     await expect(resolveWorkspaceSkill("anything", undefined)).resolves.toBeNull();
 

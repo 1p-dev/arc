@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { EasySchema } from "./zod-schema.js";
+import { PlayerOneSchema } from "./zod-schema.js";
 
 describe("skills entries config schema", () => {
   it("accepts custom fields under config", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       skills: {
         entries: {
           "custom-skill": {
@@ -21,7 +21,7 @@ describe("skills entries config schema", () => {
   });
 
   it("accepts native vault references in named skill environment entries", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       skills: {
         entries: {
           notion: {
@@ -38,7 +38,7 @@ describe("skills entries config schema", () => {
   });
 
   it("rejects unknown top-level fields", () => {
-    const res = EasySchema.safeParse({
+    const res = PlayerOneSchema.safeParse({
       skills: {
         entries: {
           "custom-skill": {

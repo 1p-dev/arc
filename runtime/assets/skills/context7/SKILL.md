@@ -4,7 +4,7 @@ description: "Current, version-accurate docs for any external library, framework
 tier: deferred
 tags: [context7, documentation, api-docs, sdk, library, framework, external-api, current-docs, mcp, reference]
 homepage: https://context7.com
-metadata: { "easy": { "emoji": "📚" } }
+metadata: { "player-one": { "emoji": "📚" } }
 ---
 
 # context7
@@ -53,7 +53,7 @@ HDR=$(mktemp)
 curl -sS -D "$HDR" -o /dev/null -X POST "$URL" \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
-  --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"easy-context7","version":"0.1.0"}}}'
+  --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"player-one-context7","version":"0.1.0"}}}'
 SID=$(awk 'BEGIN{IGNORECASE=1}/^mcp-session-id:/{gsub(/\r/,"",$2);print $2}' "$HDR")
 curl -sS -o /dev/null -X POST "$URL" -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' -H "MCP-Session-Id: $SID" \

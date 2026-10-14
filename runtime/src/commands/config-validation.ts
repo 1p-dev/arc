@@ -1,4 +1,4 @@
-import { type EasyConfig, readConfigFileSnapshot } from "../config/config.js";
+import { type PlayerOneConfig, readConfigFileSnapshot } from "../config/config.js";
 import { formatConfigIssueLines } from "../config/issue-format.js";
 import { buildPluginCompatibilityNotices, formatPluginCompatibilityNotice } from "../plugins/status.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -6,7 +6,7 @@ import type { RuntimeEnv } from "../runtime.js";
 export async function requireValidConfigSnapshot(
   runtime: RuntimeEnv,
   opts?: { includeCompatibilityAdvisory?: boolean },
-): Promise<EasyConfig | null> {
+): Promise<PlayerOneConfig | null> {
   const snapshot = await readConfigFileSnapshot();
   if (snapshot.exists && !snapshot.valid) {
     const issues =

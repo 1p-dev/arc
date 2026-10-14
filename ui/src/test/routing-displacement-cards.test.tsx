@@ -118,7 +118,7 @@ describe("a displacement names the model it landed on", () => {
  */
 const TOO_SMALL = fixtureModel("api-thinker"); // the model that actually failed
 const LANDED = fixtureModel("api-flagship"); // the model that served
-const UNLISTED = "easy-fixture-api/api-unlisted"; // a ref the catalogue does not carry
+const UNLISTED = "player-one-fixture-api/api-unlisted"; // a ref the catalogue does not carry
 const LIVE_CASE = {
   fromProvider: TOO_SMALL.provider,
   fromModel: TOO_SMALL.id,

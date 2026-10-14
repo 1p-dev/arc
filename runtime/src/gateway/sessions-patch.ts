@@ -28,8 +28,8 @@ import {
   reconcileThinkLevel,
   type ThinkLevel,
 } from "../auto-reply/thinking.js";
-import type { EasyConfig } from "../config/config.js";
-import { CURRENT_EASY_SESSION_VERSION, isSessionLabelTaken, type SessionEntry } from "../config/sessions.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { CURRENT_PLAYER_ONE_SESSION_VERSION, isSessionLabelTaken, type SessionEntry } from "../config/sessions.js";
 import {
   isAcpSessionKey,
   isSubagentSessionKey,
@@ -109,7 +109,7 @@ function normalizeSubagentControlScope(raw: string): "children" | "none" | undef
 }
 
 export async function applySessionsPatchToStore(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   store: Record<string, SessionEntry>;
   storeKey: string;
   patch: SessionsPatchParams;
@@ -169,7 +169,7 @@ export async function applySessionsPatchToStore(params: {
       }
     : {
         sessionId: randomUUID(),
-        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+        playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
         updatedAt: now,
       };
   // Set when a requested model switch was refused by the context-fit guard;

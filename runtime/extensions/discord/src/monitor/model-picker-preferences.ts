@@ -1,11 +1,11 @@
 import os from "node:os";
 import path from "node:path";
-import { normalizeAccountId as normalizeSharedAccountId } from "easy/plugin-sdk/account-id";
-import { normalizeProviderId } from "easy/plugin-sdk/agent-runtime";
-import { withFileLock } from "easy/plugin-sdk/infra-runtime";
-import { resolveRequiredHomeDir } from "easy/plugin-sdk/infra-runtime";
-import { readJsonFileWithFallback, writeJsonFileAtomically } from "easy/plugin-sdk/json-store";
-import { resolveStateDir } from "easy/plugin-sdk/state-paths";
+import { normalizeAccountId as normalizeSharedAccountId } from "player-one/plugin-sdk/account-id";
+import { normalizeProviderId } from "player-one/plugin-sdk/agent-runtime";
+import { withFileLock } from "player-one/plugin-sdk/infra-runtime";
+import { resolveRequiredHomeDir } from "player-one/plugin-sdk/infra-runtime";
+import { readJsonFileWithFallback, writeJsonFileAtomically } from "player-one/plugin-sdk/json-store";
+import { resolveStateDir } from "player-one/plugin-sdk/state-paths";
 
 const MODEL_PICKER_PREFERENCES_LOCK_OPTIONS = {
   retries: {

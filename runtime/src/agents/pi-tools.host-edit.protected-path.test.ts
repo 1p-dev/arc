@@ -11,19 +11,19 @@ describe("host edit recovery protected paths", () => {
   let previousStateDir: string | undefined;
 
   beforeEach(async () => {
-    previousStateDir = process.env.EASY_STATE_DIR;
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-edit-protected-"));
+    previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-edit-protected-"));
     stateDir = path.join(root, "state");
     workspaceDir = path.join(stateDir, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });
-    process.env.EASY_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
   });
 
   afterEach(async () => {
     if (previousStateDir === undefined) {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
-      process.env.EASY_STATE_DIR = previousStateDir;
+      process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
     }
     if (root) {
       await fs.rm(root, { recursive: true, force: true });

@@ -16,9 +16,9 @@ import { readStampedTurnNo } from "../../sessions/external-user-input.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
 import { runWithAuthProfileRotation } from "../auth-profile-rotation.js";
 import {
-  EASY_COMPACTION_CHECKPOINT_HEADINGS,
-  EASY_COMPACTION_CHECKPOINT_TARGET_CHARS,
-  EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
+  PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS,
+  PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS,
+  PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS,
   prefixCompactionMarkerToMessage,
   renderProvisionalCompactionEntryMarker,
   shortCompactionMarkerNonce,
@@ -75,7 +75,7 @@ const missedModelWarningSessions = new WeakSet<object>();
 
 const MAX_TOOL_FAILURES = 8;
 const MAX_TOOL_FAILURE_CHARS = 240;
-const COMPACTION_SUMMARY_TARGET_CHARS = EASY_COMPACTION_CHECKPOINT_TARGET_CHARS;
+const COMPACTION_SUMMARY_TARGET_CHARS = PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS;
 const MAX_FILE_OPS_SECTION_CHARS = 2_000;
 const MAX_FILE_OPS_LIST_CHARS = 900;
 const SUMMARY_TRUNCATED_MARKER = "\n\n[Compaction summary truncated to fit budget]";
@@ -109,7 +109,7 @@ const MAX_RETAINED_TRAIL_HINT_CHARS = 20_000;
 const RETAINED_TRAIL_OMISSION_MARKER = "[Earlier retained trail omitted from this bounded view.]\n";
 const MAX_ASK_OVERLAP_TOKENS = 12;
 const MIN_ASK_OVERLAP_TOKENS_FOR_DOUBLE_MATCH = 3;
-const REQUIRED_SUMMARY_SECTIONS = EASY_COMPACTION_CHECKPOINT_HEADINGS;
+const REQUIRED_SUMMARY_SECTIONS = PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS;
 const STRICT_EXACT_IDENTIFIERS_INSTRUCTION =
   "For ## Exact identifiers, preserve literal values exactly as seen (IDs, URLs, file paths, ports, hashes, dates, times).";
 const POLICY_OFF_EXACT_IDENTIFIERS_INSTRUCTION =
@@ -252,7 +252,7 @@ function buildMarkedCompactionSource(params: {
       }
       // Citation seams sit at the USER<->AGENT boundary, not on every message.
       //
-      // Per-message markers made Easy's envelope scale with MESSAGE COUNT while
+      // Per-message markers made Player One's envelope scale with MESSAGE COUNT while
       // the base prompt it sheds stays constant, which inverted the design's
       // core invariant -- "shed more than we add" -- on any long session
       // (measured: ~1,358 markers ~= 35-45k tokens on the thread that first
@@ -373,7 +373,7 @@ function sanitizeDeterministicSuffixPayload(value: string): string {
     .split("\n")
     .map((line) => line.replace(/^(\s*)##(\s+)/u, "$1###$2"))
     .join("\n")
-    .replaceAll("<easy-entry", "&lt;easy-entry");
+    .replaceAll("<player-one-entry", "&lt;player-one-entry");
 }
 
 function truncateFailureText(text: string, maxChars: number): string {
@@ -1323,7 +1323,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       warnIfCompactionArtifactExceedsSoftTarget({
         artifact: "checkpoint",
         text: summary,
-        targetTokens: runtime?.checkpointOutputAllowanceTokens ?? EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
+        targetTokens: runtime?.checkpointOutputAllowanceTokens ?? PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS,
       });
       if (qualityGuardEnabled) {
         const guardedQuality = auditSummaryQuality({

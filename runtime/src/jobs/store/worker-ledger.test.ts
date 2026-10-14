@@ -2,7 +2,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import {
   getWorkerRunBySession,
   listWorkerRuns,
@@ -41,7 +41,7 @@ describe("worker ledger", () => {
       coordinatorSessionKey: "agent:coordinator:subagent:coord-1",
       spawnIdempotencyKey: "spawn-1",
     });
-    recordWorkerSpawnResult("agent:coder:subagent:worker-1", "run-easy-1");
+    recordWorkerSpawnResult("agent:coder:subagent:worker-1", "run-player-one-1");
 
     closeOrchestrationDb();
     setOrchestrationDbPathForTests(tmpDb);
@@ -54,7 +54,7 @@ describe("worker ledger", () => {
       taskId: "task-1",
       agentId: "coder",
       workerSessionKey: "agent:coder:subagent:worker-1",
-      subagentRunId: "run-easy-1",
+      subagentRunId: "run-player-one-1",
       status: "running",
     });
   });
@@ -70,7 +70,7 @@ describe("worker ledger", () => {
 
     markWorkerEndedFromHook({
       targetSessionKey: "agent:coder:subagent:worker-2",
-      runId: "run-easy-2",
+      runId: "run-player-one-2",
       outcome: "error",
       error: "provider rate limit",
       endedAt: Date.now(),
@@ -78,7 +78,7 @@ describe("worker ledger", () => {
 
     expect(getWorkerRunBySession("agent:coder:subagent:worker-2")).toMatchObject({
       status: "failed",
-      subagentRunId: "run-easy-2",
+      subagentRunId: "run-player-one-2",
       error: "provider rate limit",
     });
   });

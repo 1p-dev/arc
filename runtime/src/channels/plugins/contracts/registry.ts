@@ -18,7 +18,7 @@ import {
 } from "../../../../extensions/matrix/api.js";
 import { setMatrixRuntime } from "../../../../extensions/matrix/index.js";
 import { createTelegramThreadBindingManager } from "../../../../extensions/telegram/runtime-api.js";
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import {
   getSessionBindingService,
   type SessionBindingCapabilities,
@@ -44,7 +44,7 @@ type ActionsContractEntry = {
   unsupportedAction?: string;
   cases: Array<{
     name: string;
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     expectedActions: string[];
     expectedCapabilities?: string[];
     beforeTest?: () => void;
@@ -56,14 +56,14 @@ type SetupContractEntry = {
   plugin: Pick<ChannelPlugin, "id" | "config" | "setup">;
   cases: Array<{
     name: string;
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string;
     input: Record<string, unknown>;
     expectedAccountId?: string;
     expectedValidation?: string | null;
     beforeTest?: () => void;
-    assertPatchedConfig?: (cfg: EasyConfig) => void;
-    assertResolvedAccount?: (account: unknown, cfg: EasyConfig) => void;
+    assertPatchedConfig?: (cfg: PlayerOneConfig) => void;
+    assertResolvedAccount?: (account: unknown, cfg: PlayerOneConfig) => void;
   }>;
 };
 
@@ -72,7 +72,7 @@ type StatusContractEntry = {
   plugin: Pick<ChannelPlugin, "id" | "config" | "status">;
   cases: Array<{
     name: string;
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string;
     runtime?: Record<string, unknown>;
     probe?: unknown;
@@ -100,7 +100,7 @@ type DirectoryContractEntry = {
   id: string;
   plugin: Pick<ChannelPlugin, "id" | "directory">;
   coverage: "lookups" | "presence";
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   accountId?: string;
 };
 
@@ -186,7 +186,7 @@ bundledChannelRuntimeSetters.setLineRuntime({
     line: {
       listLineAccountIds,
       resolveDefaultLineAccountId,
-      resolveLineAccount: ({ cfg, accountId }: { cfg: EasyConfig; accountId?: string }) =>
+      resolveLineAccount: ({ cfg, accountId }: { cfg: PlayerOneConfig; accountId?: string }) =>
         resolveLineAccount({ cfg, accountId }),
     },
   },
@@ -203,7 +203,7 @@ vi.mock("../../../../extensions/matrix/runtime-api.js", async () => {
 });
 
 const matrixSessionBindingStateDir = fs.mkdtempSync(
-  path.join(os.tmpdir(), "openclaw-matrix-session-binding-contract-"),
+  path.join(os.tmpdir(), "player-one-matrix-session-binding-contract-"),
 );
 const matrixSessionBindingAuth = {
   accountId: "ops",
@@ -254,7 +254,7 @@ export const actionContractRegistry: ActionsContractEntry[] = [
               appToken: "xapp-test",
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedActions: [
           "send",
           "react",
@@ -283,7 +283,7 @@ export const actionContractRegistry: ActionsContractEntry[] = [
               },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedActions: [
           "send",
           "react",
@@ -308,7 +308,7 @@ export const actionContractRegistry: ActionsContractEntry[] = [
               enabled: true,
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedActions: [],
         expectedCapabilities: [],
       },
@@ -329,7 +329,7 @@ export const actionContractRegistry: ActionsContractEntry[] = [
               baseUrl: "https://chat.example.com",
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedActions: ["send", "react"],
         expectedCapabilities: ["buttons"],
       },
@@ -344,7 +344,7 @@ export const actionContractRegistry: ActionsContractEntry[] = [
               actions: { reactions: false },
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedActions: ["send"],
         expectedCapabilities: ["buttons"],
       },
@@ -356,7 +356,7 @@ export const actionContractRegistry: ActionsContractEntry[] = [
               enabled: true,
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         expectedActions: [],
         expectedCapabilities: [],
       },
@@ -368,7 +368,7 @@ export const actionContractRegistry: ActionsContractEntry[] = [
     cases: [
       {
         name: "forwards runtime-backed Telegram actions and capabilities",
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         expectedActions: ["send", "poll", "react"],
         expectedCapabilities: ["interactive", "buttons"],
         beforeTest: () => {
@@ -387,7 +387,7 @@ export const actionContractRegistry: ActionsContractEntry[] = [
     cases: [
       {
         name: "forwards runtime-backed Discord actions and capabilities",
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         expectedActions: ["send", "react", "poll"],
         expectedCapabilities: ["interactive", "components"],
         beforeTest: () => {
@@ -409,7 +409,7 @@ export const setupContractRegistry: SetupContractEntry[] = [
     cases: [
       {
         name: "default account stores tokens and enables the channel",
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         input: {
           botToken: "xoxb-test",
           appToken: "xapp-test",
@@ -423,7 +423,7 @@ export const setupContractRegistry: SetupContractEntry[] = [
       },
       {
         name: "non-default env setup is rejected",
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         accountId: "ops",
         input: {
           useEnv: true,
@@ -439,7 +439,7 @@ export const setupContractRegistry: SetupContractEntry[] = [
     cases: [
       {
         name: "default account stores token and normalized base URL",
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         input: {
           botToken: "test-token",
           httpUrl: "https://chat.example.com/",
@@ -453,7 +453,7 @@ export const setupContractRegistry: SetupContractEntry[] = [
       },
       {
         name: "missing credentials are rejected",
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         input: {
           httpUrl: "",
         },
@@ -468,7 +468,7 @@ export const setupContractRegistry: SetupContractEntry[] = [
     cases: [
       {
         name: "default account stores token and secret",
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         input: {
           channelAccessToken: "line-token",
           channelSecret: "line-secret",
@@ -482,7 +482,7 @@ export const setupContractRegistry: SetupContractEntry[] = [
       },
       {
         name: "non-default env setup is rejected",
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         accountId: "ops",
         input: {
           useEnv: true,
@@ -508,7 +508,7 @@ export const statusContractRegistry: StatusContractEntry[] = [
               appToken: "xapp-test",
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         runtime: {
           accountId: "default",
           connected: true,
@@ -537,7 +537,7 @@ export const statusContractRegistry: StatusContractEntry[] = [
               baseUrl: "https://chat.example.com",
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         runtime: {
           accountId: "default",
           connected: true,
@@ -568,7 +568,7 @@ export const statusContractRegistry: StatusContractEntry[] = [
               channelSecret: "line-secret",
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         runtime: {
           accountId: "default",
           running: true,
@@ -610,7 +610,7 @@ export const directoryContractRegistry: DirectoryContractEntry[] = surfaceContra
 
 const baseSessionBindingCfg = {
   session: { mainKey: "main", scope: "per-sender" },
-} satisfies EasyConfig;
+} satisfies PlayerOneConfig;
 
 const sessionBindingContractEntries: Record<
   SessionBindingContractChannelId,

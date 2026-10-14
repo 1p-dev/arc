@@ -1,9 +1,9 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { WizardPrompter } from "../../wizard/prompts.js";
 import { promptChannelAccessConfig, type ChannelAccessPolicy } from "./setup-group-access.js";
 
 export async function configureChannelAccessWithAllowlist<TResolved>(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: WizardPrompter;
   label: string;
   currentPolicy: ChannelAccessPolicy;
@@ -11,10 +11,10 @@ export async function configureChannelAccessWithAllowlist<TResolved>(params: {
   placeholder: string;
   updatePrompt: boolean;
   skipAllowlistEntries?: boolean;
-  setPolicy: (cfg: EasyConfig, policy: ChannelAccessPolicy) => EasyConfig;
-  resolveAllowlist?: (params: { cfg: EasyConfig; entries: string[] }) => Promise<TResolved>;
-  applyAllowlist?: (params: { cfg: EasyConfig; resolved: TResolved }) => EasyConfig;
-}): Promise<EasyConfig> {
+  setPolicy: (cfg: PlayerOneConfig, policy: ChannelAccessPolicy) => PlayerOneConfig;
+  resolveAllowlist?: (params: { cfg: PlayerOneConfig; entries: string[] }) => Promise<TResolved>;
+  applyAllowlist?: (params: { cfg: PlayerOneConfig; resolved: TResolved }) => PlayerOneConfig;
+}): Promise<PlayerOneConfig> {
   let next = params.cfg;
   const accessConfig = await promptChannelAccessConfig({
     prompter: params.prompter,

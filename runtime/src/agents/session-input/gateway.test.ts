@@ -129,7 +129,7 @@ describe("session input active-run routing", () => {
     expect(steerMessage).toHaveBeenCalledOnce();
     const message = steerCustom.mock.calls[0]?.[0];
     expect(message).toMatchObject({
-      customType: "openclaw.mid_turn_message",
+      customType: "player-one.mid_turn_message",
       display: false,
       details: {
         source: "inter_session",
@@ -155,7 +155,7 @@ describe("session input active-run routing", () => {
       role: "user",
       idempotencyKey: "reply-1:team-chat-guidance",
       provenance: { kind: "internal_system" },
-      openclawSystem: { type: "team-chat-guidance" },
+      playerOneSystem: { type: "team-chat-guidance" },
     });
     expect(guidance.content).toContain(
       'teammate(action="send", sessionKey="agent:researcher:worker", message="<reply>")',
@@ -175,7 +175,7 @@ describe("session input transcript identity", () => {
       { message: { role: "user", content: "user", clientMessageId: "user-1" } },
       {
         type: "custom_message",
-        customType: "openclaw.mid_turn_message",
+        customType: "player-one.mid_turn_message",
         details: { displayText: "steered", clientMessageId: "steer-1" },
       },
     ]);
@@ -201,7 +201,7 @@ describe("session input transcript identity", () => {
     const transcript = writeTranscript([
       {
         type: "custom_message",
-        customType: "openclaw.mid_turn_message",
+        customType: "player-one.mid_turn_message",
         details: { displayText: "Finished answer", clientMessageId: "reply-1" },
       },
     ]);
@@ -213,7 +213,7 @@ describe("session input transcript identity", () => {
             role: "user",
             content: params.text,
             idempotencyKey: params.idempotencyKey,
-            openclawSystem: { type: params.type },
+            playerOneSystem: { type: params.type },
           },
         })}\n`,
       );

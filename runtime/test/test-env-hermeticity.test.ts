@@ -15,7 +15,7 @@ import { genericCuratedGateEnvKeys } from "./test-env.js";
  * - provider credential env vars gate curated model registration, so a shell
  *   exporting GEMINI_API_KEY silently changed which providers registered;
  * - a leaked $HOME let auth suites read and write the developer's real
- *   ~/.openclaw store.
+ *   ~/.1p store.
  */
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -69,15 +69,15 @@ describe("test environment isolation", () => {
   it("points HOME at a temp directory, never the developer's real home", () => {
     const home = process.env.HOME ?? "";
     expect(home).not.toBe("");
-    expect(process.env.OPENCLAW_TEST_HOME).toBe(home);
+    expect(process.env.PLAYER_ONE_TEST_HOME).toBe(home);
     // The harness mkdtemps under the OS temp dir; a real home would not be there.
     expect(path.resolve(home).startsWith(path.resolve(os.tmpdir()))).toBe(true);
   });
 
   it("leaves the config and state paths unset so they derive from the temp HOME", () => {
-    expect(process.env.EASY_CONFIG_PATH).toBeUndefined();
+    expect(process.env.PLAYER_ONE_CONFIG_PATH).toBeUndefined();
     if (process.platform !== "win32") {
-      expect(process.env.EASY_STATE_DIR).toBeUndefined();
+      expect(process.env.PLAYER_ONE_STATE_DIR).toBeUndefined();
     }
   });
 });

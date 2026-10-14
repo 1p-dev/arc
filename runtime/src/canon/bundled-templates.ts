@@ -23,7 +23,7 @@
  * one rung by ruling R4. This is the templates-shaped face of it.
  */
 
-import { easyBundledContentDirCandidates, resolveEasyBundledContentDir } from "./bundled-content-dir.js";
+import { playerOneBundledContentDirCandidates, resolvePlayerOneBundledContentDir } from "./bundled-content-dir.js";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -36,8 +36,8 @@ export const BUNDLED_TEMPLATES_DIRNAME = "templates";
  *
  * Exported so the layout can be pinned without a real install.
  */
-export function easyBundledTemplatesDirCandidates(packageRoot: string | null, env: Env = process.env): string[] {
-  return easyBundledContentDirCandidates(packageRoot, BUNDLED_TEMPLATES_DIRNAME, env);
+export function playerOneBundledTemplatesDirCandidates(packageRoot: string | null, env: Env = process.env): string[] {
+  return playerOneBundledContentDirCandidates(packageRoot, BUNDLED_TEMPLATES_DIRNAME, env);
 }
 
 /**
@@ -48,6 +48,6 @@ export function easyBundledTemplatesDirCandidates(packageRoot: string | null, en
  * so the caller's "no such directory" stays the same shape it has always been
  * rather than becoming an exception at a new layer.
  */
-export function resolveEasyBundledTemplatesDir(env: Env = process.env): string {
-  return resolveEasyBundledContentDir(BUNDLED_TEMPLATES_DIRNAME, env);
+export function resolvePlayerOneBundledTemplatesDir(env: Env = process.env): string {
+  return resolvePlayerOneBundledContentDir(BUNDLED_TEMPLATES_DIRNAME, env);
 }

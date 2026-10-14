@@ -31,12 +31,12 @@ const NOT_A_REPLY_CHANNEL = new Set([
 ]);
 
 describe("progress notes on every channel", () => {
-  it("nano-narration writes narration as notes on every channel and says Easy keeps them off channels", () => {
+  it("nano-narration writes narration as notes on every channel and says Player One keeps them off channels", () => {
     const narration = read("runtime/assets/skill-data/nano-narration/SKILL.md");
     expect(narration).toContain("Put each narration sentence on its own line starting with `[*]`, on every channel.");
-    expect(narration).toContain("Easy removes them from everything it sends to a channel");
+    expect(narration).toContain("Player One removes them from everything it sends to a channel");
     expect(narration).not.toContain("never start a line with `[*]`");
-    expect(narration).not.toContain("belongs to the Easy web chat alone");
+    expect(narration).not.toContain("belongs to the Player One web chat alone");
   });
 
   it("the skill for every channel the agent replies through says to narrate in notes there too", () => {

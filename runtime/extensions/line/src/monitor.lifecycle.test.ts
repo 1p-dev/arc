@@ -1,5 +1,5 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { createLineBotMock, registerPluginHttpRouteMock, unregisterHttpMock } = vi.hoisted(() => ({
@@ -17,13 +17,13 @@ vi.mock("./bot.js", () => ({
   createLineBot: createLineBotMock,
 }));
 
-vi.mock("easy/plugin-sdk/reply-runtime", () => ({
+vi.mock("player-one/plugin-sdk/reply-runtime", () => ({
   chunkMarkdownText: vi.fn(),
   dispatchReplyWithBufferedBlockDispatcher: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/runtime-env", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/runtime-env")>();
+vi.mock("player-one/plugin-sdk/runtime-env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/runtime-env")>();
   return {
     ...actual,
     danger: (value: unknown) => String(value),
@@ -32,11 +32,11 @@ vi.mock("easy/plugin-sdk/runtime-env", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/channel-reply-pipeline", () => ({
+vi.mock("player-one/plugin-sdk/channel-reply-pipeline", () => ({
   createChannelReplyPipeline: vi.fn(() => ({})),
 }));
 
-vi.mock("easy/plugin-sdk/webhook-ingress", () => ({
+vi.mock("player-one/plugin-sdk/webhook-ingress", () => ({
   normalizePluginHttpPath: (path: string | undefined, fallback: string) => path ?? fallback,
   registerPluginHttpRoute: registerPluginHttpRouteMock,
 }));
@@ -94,7 +94,7 @@ describe("monitorLineProvider lifecycle", () => {
     const task = monitorLineProvider({
       channelAccessToken: "token",
       channelSecret: "secret", // pragma: allowlist secret
-      config: {} as EasyConfig,
+      config: {} as PlayerOneConfig,
       runtime: {} as RuntimeEnv,
       abortSignal: abort.signal,
     }).then((monitor) => {
@@ -118,7 +118,7 @@ describe("monitorLineProvider lifecycle", () => {
     await monitorLineProvider({
       channelAccessToken: "token",
       channelSecret: "secret", // pragma: allowlist secret
-      config: {} as EasyConfig,
+      config: {} as PlayerOneConfig,
       runtime: {} as RuntimeEnv,
       abortSignal: abort.signal,
     });
@@ -130,7 +130,7 @@ describe("monitorLineProvider lifecycle", () => {
     const monitor = await monitorLineProvider({
       channelAccessToken: "token",
       channelSecret: "secret", // pragma: allowlist secret
-      config: {} as EasyConfig,
+      config: {} as PlayerOneConfig,
       runtime: {} as RuntimeEnv,
     });
 
@@ -145,14 +145,14 @@ describe("monitorLineProvider lifecycle", () => {
       channelAccessToken: "token-default",
       channelSecret: "secret-default", // pragma: allowlist secret
       accountId: "default",
-      config: {} as EasyConfig,
+      config: {} as PlayerOneConfig,
       runtime: {} as RuntimeEnv,
     });
     const workMonitor = await monitorLineProvider({
       channelAccessToken: "token-work",
       channelSecret: "secret-work", // pragma: allowlist secret
       accountId: "work",
-      config: {} as EasyConfig,
+      config: {} as PlayerOneConfig,
       runtime: {} as RuntimeEnv,
     });
 

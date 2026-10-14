@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { A2A_CONTENT_VERSION } from "../files/content-contract.js";
 import { A2A_TRANSFER_REFUSALS } from "../files/transfer-contract.js";
-import { readEasyWireEnvelope, readEasyWireReceipt, writeEasyWireEnvelope } from "./envelope.js";
+import { readPlayerOneWireEnvelope, readPlayerOneWireReceipt, writePlayerOneWireEnvelope } from "./envelope.js";
 import { a2aReceiptKey, readA2aWireReceipt, writeA2aWireReceipt } from "./receipt.js";
 
 const SHARE = "a2a_AAAABBBBCCCCDDDD-_";
@@ -17,7 +17,7 @@ const SHA = "a".repeat(64);
 const AUTHOR = { kind: "human", displayName: "Ada" } as const;
 
 function bagWith(receipt: unknown): Record<string, unknown> {
-  return { "easy.a2a": { v: 1, author: AUTHOR, receipt } };
+  return { "player-one.a2a": { v: 1, author: AUTHOR, receipt } };
 }
 
 describe("a receipt on the wire", () => {
@@ -109,40 +109,40 @@ describe("a receipt on the wire", () => {
 });
 
 describe("the receipt inside the conversation envelope", () => {
-  it("rides the one key Easy owns, and round-trips through it", () => {
-    const bag = writeEasyWireEnvelope({
+  it("rides the one key Player One owns, and round-trips through it", () => {
+    const bag = writePlayerOneWireEnvelope({
       author: AUTHOR,
       receipt: { contentGrantId: SHARE, sha256: SHA, verified: true, contentVersion: A2A_CONTENT_VERSION },
     });
-    expect(Object.keys(bag)).toEqual(["easy.a2a"]);
-    expect(readEasyWireReceipt(bag)).toMatchObject({ ok: true, receipt: { verified: true } });
-    expect(readEasyWireEnvelope(bag)).toMatchObject({ ok: true, envelope: { receipt: { verified: true } } });
+    expect(Object.keys(bag)).toEqual(["player-one.a2a"]);
+    expect(readPlayerOneWireReceipt(bag)).toMatchObject({ ok: true, receipt: { verified: true } });
+    expect(readPlayerOneWireEnvelope(bag)).toMatchObject({ ok: true, envelope: { receipt: { verified: true } } });
   });
 
   it("leaves an ordinary message's envelope untouched", () => {
-    const bag = writeEasyWireEnvelope({ author: AUTHOR });
-    expect(readEasyWireEnvelope(bag)).toMatchObject({ ok: true, envelope: { author: AUTHOR } });
-    expect(readEasyWireReceipt(bag)).toEqual({ ok: false, reason: "absent" });
+    const bag = writePlayerOneWireEnvelope({ author: AUTHOR });
+    expect(readPlayerOneWireEnvelope(bag)).toMatchObject({ ok: true, envelope: { author: AUTHOR } });
+    expect(readPlayerOneWireReceipt(bag)).toEqual({ ok: false, reason: "absent" });
   });
 
   it("does not let an unreadable receipt cost a message its author", () => {
     const bag = bagWith({ cv: A2A_CONTENT_VERSION, contentGrantId: SHARE, sha256: "not a digest", verified: true });
-    const read = readEasyWireEnvelope(bag);
+    const read = readPlayerOneWireEnvelope(bag);
     expect(read).toMatchObject({ ok: true, envelope: { author: AUTHOR } });
     expect(read.ok && read.envelope.receipt).toBeUndefined();
     // And the caller whose behaviour depends on it is told WHY, rather than
     // being handed an absence it cannot tell from an ordinary message.
-    expect(readEasyWireReceipt(bag)).toMatchObject({ ok: false, reason: "malformed" });
+    expect(readPlayerOneWireReceipt(bag)).toMatchObject({ ok: false, reason: "malformed" });
   });
 
   it("carries no receipt out of an envelope version this build cannot read", () => {
     const bag = {
-      "easy.a2a": {
+      "player-one.a2a": {
         v: 99,
         author: AUTHOR,
         receipt: writeA2aWireReceipt({ contentGrantId: SHARE, sha256: SHA, verified: true }),
       },
     };
-    expect(readEasyWireReceipt(bag)).toMatchObject({ ok: false, reason: "malformed" });
+    expect(readPlayerOneWireReceipt(bag)).toMatchObject({ ok: false, reason: "malformed" });
   });
 });

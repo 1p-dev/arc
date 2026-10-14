@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HandleCommandsParams } from "./commands-types.js";
 
-const { createEasyCodingToolsMock } = vi.hoisted(() => ({
-  createEasyCodingToolsMock: vi.fn(() => []),
+const { createPlayerOneCodingToolsMock } = vi.hoisted(() => ({
+  createPlayerOneCodingToolsMock: vi.fn(() => []),
 }));
 
 vi.mock("../../agents/bootstrap-files.js", () => ({
@@ -13,7 +13,7 @@ vi.mock("../../agents/bootstrap-files.js", () => ({
 }));
 
 vi.mock("../../agents/pi-tools.js", () => ({
-  createEasyCodingTools: createEasyCodingToolsMock,
+  createPlayerOneCodingTools: createPlayerOneCodingToolsMock,
 }));
 
 vi.mock("../../agents/sandbox.js", () => ({
@@ -113,14 +113,14 @@ function makeParams(): HandleCommandsParams {
 
 describe("resolveCommandsSystemPromptBundle", () => {
   beforeEach(() => {
-    createEasyCodingToolsMock.mockClear();
-    createEasyCodingToolsMock.mockReturnValue([]);
+    createPlayerOneCodingToolsMock.mockClear();
+    createPlayerOneCodingToolsMock.mockReturnValue([]);
   });
 
   it("opts command tool builds into gateway subagent binding", async () => {
     await resolveCommandsSystemPromptBundle(makeParams());
 
-    expect(createEasyCodingToolsMock).toHaveBeenCalledWith(
+    expect(createPlayerOneCodingToolsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         allowGatewaySubagentBinding: true,
         sessionKey: "agent:main:default",

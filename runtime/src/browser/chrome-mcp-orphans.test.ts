@@ -12,7 +12,7 @@ import {
   type BrowserProcessEntry,
 } from "./chrome-mcp-orphans.js";
 
-const MANAGED = "/home/node/.openclaw/browser";
+const MANAGED = "/home/node/.1p/browser";
 
 function proc(pid: number, ...cmdline: string[]): BrowserProcessEntry {
   return { pid, cmdline };
@@ -118,7 +118,7 @@ describe("browser orphan ownership", () => {
     });
 
     expect(reap).toEqual([925]);
-    expect(declined).toEqual([{ pid: 926, reason: "user-data directory is outside Easy's browser root" }]);
+    expect(declined).toEqual([{ pid: 926, reason: "user-data directory is outside Player One's browser root" }]);
   });
 
   it("inherits managed ownership through Chrome's live process tree", () => {
@@ -164,8 +164,8 @@ describe("browser orphan ownership", () => {
 
     expect(reap).toEqual([930, 931, 932, 933]);
     expect(declined).toEqual([
-      { pid: 940, reason: "user-data directory is outside Easy's browser root" },
-      { pid: 941, reason: "user-data directory is outside Easy's browser root" },
+      { pid: 940, reason: "user-data directory is outside Player One's browser root" },
+      { pid: 941, reason: "user-data directory is outside Player One's browser root" },
     ]);
   });
 
@@ -189,7 +189,7 @@ describe("browser orphan ownership", () => {
     });
 
     expect(reap).toEqual([]);
-    expect(declined).toEqual([{ pid: 916, reason: "user-data directory is outside Easy's browser root" }]);
+    expect(declined).toEqual([{ pid: 916, reason: "user-data directory is outside Player One's browser root" }]);
   });
 
   it("spares a packed browser backing a live data directory", () => {
@@ -358,7 +358,7 @@ describe("managed directory containment", () => {
 
 describe("browser process inventory", () => {
   it.skipIf(process.platform !== "linux")("reads RssAnon as private bytes", () => {
-    const procRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-proc-"));
+    const procRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-browser-proc-"));
     const pidDir = path.join(procRoot, "321");
     try {
       fs.mkdirSync(pidDir);
@@ -387,7 +387,7 @@ describe("browser process inventory", () => {
   });
 
   it("distinguishes an unavailable process inventory from an empty one", () => {
-    const missingProcRoot = path.join(os.tmpdir(), `easy-missing-proc-${process.pid}-${Date.now()}`);
+    const missingProcRoot = path.join(os.tmpdir(), `player-one-missing-proc-${process.pid}-${Date.now()}`);
 
     expect(readBrowserProcessSnapshot(missingProcRoot)).toEqual({
       available: false,

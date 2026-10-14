@@ -81,7 +81,7 @@ describe("session_index.setProject when the write is refused", () => {
   });
 });
 
-// The initial stamp is the same easy.db connection and the same lock, and it is
+// The initial stamp is the same 1p.db connection and the same lock, and it is
 // now asynchronous too. A handler that stopped awaiting it would answer `ok`
 // with a promise for an assignment, which is why the refusal case is pinned
 // here rather than trusted to the type-check.

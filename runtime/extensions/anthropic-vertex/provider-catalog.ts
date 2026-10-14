@@ -1,5 +1,5 @@
-import type { ModelProviderConfig } from "easy/plugin-sdk/provider-models";
-import { curatedModelDefinitionsForProvider, resolveAnthropicVertexRegion } from "easy/plugin-sdk/provider-models";
+import type { ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
+import { curatedModelDefinitionsForProvider, resolveAnthropicVertexRegion } from "player-one/plugin-sdk/provider-models";
 
 const PROVIDER_ID = "anthropic-vertex";
 const GCP_VERTEX_CREDENTIALS_MARKER = "gcp-vertex-credentials";

@@ -1,5 +1,5 @@
 import { readConfigFileSnapshot, resolveGatewayPort } from "../config/config.js";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { readGatewayTokenEnv } from "../gateway/credentials.js";
 import { resolveConfiguredSecretInputWithFallback } from "../gateway/resolve-configured-secret-input-string.js";
 import { copyToClipboard } from "../infra/clipboard.js";
@@ -12,7 +12,7 @@ type DashboardOptions = {
 };
 
 async function resolveDashboardToken(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{
   token?: string;
@@ -74,7 +74,7 @@ export async function dashboardCommand(runtime: RuntimeEnv = defaultRuntime, opt
   if (resolvedToken.unresolvedRefReason) {
     runtime.log(`Token auto-auth unavailable: ${resolvedToken.unresolvedRefReason}`);
     runtime.log(
-      "Set EASY_GATEWAY_TOKEN in this shell or resolve your secret provider, then rerun `openclaw dashboard`.",
+      "Set PLAYER_ONE_GATEWAY_TOKEN in this shell or resolve your secret provider, then rerun `1p dashboard`.",
     );
   }
 
@@ -100,7 +100,7 @@ export async function dashboardCommand(runtime: RuntimeEnv = defaultRuntime, opt
   }
 
   if (opened) {
-    runtime.log("Opened in your browser. Keep that tab to control Easy.");
+    runtime.log("Opened in your browser. Keep that tab to control Player One.");
   } else if (hint) {
     runtime.log(hint);
   }

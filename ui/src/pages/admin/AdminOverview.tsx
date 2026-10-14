@@ -26,7 +26,7 @@ const OVERVIEW_ASSIST = defineAssist({
     "groups them.",
   panel: {
     autoOpen: true,
-    intro: "Easy can help you with admin, just ask here.",
+    intro: "Player One can help you with admin, just ask here.",
     placeholder: "Ask about admin...",
     title: "Admin",
   },
@@ -79,7 +79,7 @@ export default function AdminOverview() {
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="space-y-1">
               <dt className="text-xs font-medium text-muted-foreground">Installation</dt>
-              <dd className="text-sm text-foreground">{settings.siteName || "Easy"}</dd>
+              <dd className="text-sm text-foreground">{settings.siteName || "Player One"}</dd>
             </div>
             <div className="space-y-1">
               <dt className="text-xs font-medium text-muted-foreground">Runtime</dt>

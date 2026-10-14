@@ -24,14 +24,14 @@ import {
   getChatCatalogDb,
   setChatCatalogDbPathForTests,
   type ChatTrashProofSnapshotV1,
-} from "easy/plugin-sdk/chat-catalog";
+} from "player-one/plugin-sdk/chat-catalog";
 
 import {
   reapPassthroughSessionsOnce,
   type PassthroughReaperDependencies,
 } from "../../runtime/src/sessions/passthrough-reaper.js";
 import { captureChatTrashProof } from "../../runtime/src/gateway/chat-trash-proof.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   upsertCompactionReport,
   type CompactionReportRecord,
@@ -63,7 +63,7 @@ afterEach(() => {
 });
 
 function createDirectoryTree(): string {
-  const root = mkdtempSync(path.join(tmpdir(), "easy-passthrough-reaper-"));
+  const root = mkdtempSync(path.join(tmpdir(), "player-one-passthrough-reaper-"));
   temporaryDirectories.push(root);
   const directory = path.join(root, "agents", "passthrough", "sessions");
   const marker = path.join(directory, ".keep");
@@ -318,7 +318,7 @@ describe("passthrough permanent retention reaper", () => {
   it("accepts a proven blank catalogue identity for exact retention deletion", async () => {
     const directory = createDirectoryTree();
     const root = path.dirname(path.dirname(path.dirname(directory)));
-    const databasePath = path.join(root, "easy.db");
+    const databasePath = path.join(root, "1p.db");
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
     setChatCatalogDbPathForTests(databasePath);
@@ -360,7 +360,7 @@ describe("passthrough permanent retention reaper", () => {
 
   it("retires stale blank references while preserving an unproven transcript", async () => {
     const directory = createDirectoryTree();
-    const databasePath = path.join(path.dirname(path.dirname(path.dirname(directory))), "easy.db");
+    const databasePath = path.join(path.dirname(path.dirname(path.dirname(directory))), "1p.db");
     setChatCatalogDbPathForTests(databasePath);
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:blank-unproven";
@@ -403,7 +403,7 @@ describe("passthrough permanent retention reaper", () => {
 
   it("preserves a competing catalogue generation bound while proof is captured", async () => {
     const directory = createDirectoryTree();
-    const databasePath = path.join(path.dirname(path.dirname(path.dirname(directory))), "easy.db");
+    const databasePath = path.join(path.dirname(path.dirname(path.dirname(directory))), "1p.db");
     setChatCatalogDbPathForTests(databasePath);
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:blank-raced";
@@ -456,7 +456,7 @@ describe("passthrough permanent retention reaper", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:openai:latch";
     const other = "agent:passthrough:openai:other-latch";
@@ -505,7 +505,7 @@ describe("passthrough permanent retention reaper", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:blank-current-absent";
     const sessionId = "blank-current-absent-generation";
@@ -541,7 +541,7 @@ describe("passthrough permanent retention reaper", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:nonblank-mismatch";
     const runtimeSessionId = "runtime-generation";
@@ -583,7 +583,7 @@ describe("passthrough permanent retention reaper", () => {
   it("preserves an old runtime row when its passthrough catalogue was refreshed", async () => {
     const directory = createDirectoryTree();
     const root = path.dirname(path.dirname(path.dirname(directory)));
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:fresh-catalogue";
     const sessionId = "fresh-catalogue-generation";
@@ -712,7 +712,7 @@ describe("passthrough permanent retention reaper", () => {
   it("preserves a catalogue-only file when ownership changes before capture", async () => {
     const directory = createDirectoryTree();
     const root = path.dirname(path.dirname(path.dirname(directory)));
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:catalogue-owner-race";
     const sessionId = "catalogue-owner-race-generation";
@@ -848,7 +848,7 @@ describe("passthrough permanent retention reaper", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:metadata-race";
     const sessionId = "metadata-race-generation";
@@ -903,7 +903,7 @@ describe("passthrough permanent retention reaper", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:catalogue-refresh-race";
     const sessionId = "catalogue-refresh-generation";
@@ -989,7 +989,7 @@ describe("passthrough permanent retention reaper", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:catalogue-only-blank";
     const updatedAt = new Date(EXPIRED_AT).toISOString();
@@ -1029,7 +1029,7 @@ describe("passthrough permanent retention reaper", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:malformed-catalogue-deleted-at";
     const sessionId = "malformed-catalogue-deleted-at-generation";
@@ -1061,7 +1061,7 @@ describe("passthrough permanent retention reaper", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:non-iso-catalogue-deleted-at";
     const sessionId = "non-iso-catalogue-deleted-at-generation";
@@ -1093,7 +1093,7 @@ describe("passthrough permanent retention reaper", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:non-iso-catalogue-updated-at";
     const sessionId = "non-iso-catalogue-updated-at-generation";
@@ -1124,7 +1124,7 @@ describe("passthrough permanent retention reaper", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:malformed-catalogue-updated-at";
     const db = getChatCatalogDb();
@@ -1909,7 +1909,7 @@ describe("passthrough permanent retention reaper", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:foreign-catalogue-owner";
     const sessionId = "passthrough-runtime-generation";
@@ -1945,7 +1945,7 @@ describe("passthrough permanent retention reaper", () => {
 
   it("blocks a malformed Trash parent outside the passthrough namespace", async () => {
     const directory = createDirectoryTree();
-    const databasePath = path.join(path.dirname(path.dirname(path.dirname(directory))), "easy.db");
+    const databasePath = path.join(path.dirname(path.dirname(path.dirname(directory))), "1p.db");
     setChatCatalogDbPathForTests(databasePath);
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:cross-agent-parent";
@@ -2007,7 +2007,7 @@ describe("passthrough permanent retention reaper", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:trash-parent";
     const childKey = "agent:passthrough:trash-child";
@@ -2142,7 +2142,7 @@ describe("passthrough permanent retention reaper", () => {
   it("terminally removes stale Trash with parseable non-ISO deletedAt", async () => {
     const directory = createDirectoryTree();
     const root = path.dirname(path.dirname(path.dirname(directory)));
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const key = "agent:passthrough:non-iso-trash-deleted-at";
     const sessionId = "non-iso-trash-deleted-at-generation";
@@ -2240,18 +2240,18 @@ describe("passthrough reaping through a symlinked state directory", () => {
   function createSymlinkedStoreDirectory(): { real: string; spelled: string } {
     // Realpathed: on a host whose temp directory is itself a symlink the fixture
     // would otherwise prove the platform rather than the code.
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "easy-passthrough-symlinked-")));
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "player-one-passthrough-symlinked-")));
     temporaryDirectories.push(root);
     const home = path.join(root, "home");
-    const realState = path.join(home, ".easy");
+    const realState = path.join(home, ".1p");
     const real = path.join(realState, "agents", "passthrough", "sessions");
     mkdirSync(real, { recursive: true });
     writeFileSync(path.join(real, ".keep"), "");
     // Relative, exactly as the compatibility link on a re-homed install is written.
-    symlinkSync(".easy", path.join(home, ".openclaw"));
-    for (const name of ["EASY_HOME", "HOME", "USERPROFILE"]) vi.stubEnv(name, home);
-    vi.stubEnv("EASY_STATE_DIR", path.join(home, ".openclaw"));
-    return { real, spelled: path.join(home, ".openclaw", "agents", "passthrough", "sessions") };
+    symlinkSync(".1p", path.join(home, ".1p"));
+    for (const name of ["PLAYER_ONE_HOME", "HOME", "USERPROFILE"]) vi.stubEnv(name, home);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(home, ".1p"));
+    return { real, spelled: path.join(home, ".1p", "agents", "passthrough", "sessions") };
   }
 
   const SYMLINKED_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -2356,7 +2356,7 @@ describe("operator passthrough chats are exempt from retention", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const operatorId = "operator-generation";
     const internalId = "internal-generation";
@@ -2427,7 +2427,7 @@ describe("operator passthrough chats are exempt from retention", () => {
     const root = path.dirname(path.dirname(path.dirname(directory)));
     setDbPathForTests(path.join(root, "orchestration.db"));
     orchestrationDbOverrideActive = true;
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
     chatCatalogOverrideActive = true;
     const updatedAt = new Date(EXPIRED_AT).toISOString();
     const db = getChatCatalogDb();

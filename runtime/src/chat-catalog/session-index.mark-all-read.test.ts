@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { sessionIndexMarkAllRead } from "./session-index.js";
 import { importChats } from "./store.js";
 
@@ -29,14 +29,14 @@ function chat(sessionKey: string, unread: number) {
 
 function unreadKeys(): string[] {
   return (
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("SELECT sessionKey FROM session_index WHERE unread = 1 OR unreadAgentCount > 0 ORDER BY sessionKey")
       .all() as Array<{ sessionKey: string }>
   ).map((row) => row.sessionKey);
 }
 
 beforeEach(() => {
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
   chat("agent:main:aa:lead-one", 2);
   chat("agent:main:aa:lead-two", 1);
   chat("agent:main:cron:nightly:run:2026-09-15", 3);
@@ -44,8 +44,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
 });
 
 describe("session_index.mark_all_read follows the sidebar's kinds axis", () => {

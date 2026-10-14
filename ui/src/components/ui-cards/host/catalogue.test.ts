@@ -92,7 +92,7 @@ function expectEveryProp(schema: z.ZodTypeAny, after: "source" | "round trip") {
 }
 
 describe("gate 5: the catalogue survives its own schema", () => {
-  const engine = new Engine({ catalogueId: "easy-chat", views: [Sample], onAction: () => {} });
+  const engine = new Engine({ catalogueId: "player-one-chat", views: [Sample], onAction: () => {} });
   const schema = engine.catalogue.catalogSchema;
   const components = schema.components as Record<string, unknown>;
 
@@ -111,7 +111,7 @@ describe("gate 5: the catalogue survives its own schema", () => {
 
   it("rebuilds the same catalogue from that schema, with every prop intact", () => {
     const loaded = loadCatalogue(schema);
-    expect(loaded.id).toBe("easy-chat");
+    expect(loaded.id).toBe("player-one-chat");
     expect(String(loaded.protocolVersion)).toBe(A2UI_VERSION);
     expect([...loaded.components.keys()]).toEqual(["Sample"]);
     const api = loaded.components.get("Sample");

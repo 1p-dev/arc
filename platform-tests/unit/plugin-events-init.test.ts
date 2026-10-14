@@ -9,13 +9,13 @@
  * two of every sink, and every event indexed twice.
  *
  * The event-bus, publisher and watcher modules are doubled at the REAL runtime
- * modules rather than at their `easy/plugin-sdk/*` seams, so the same doubles
+ * modules rather than at their `player-one/plugin-sdk/*` seams, so the same doubles
  * bite after this module moves and imports them directly. `createSearchIndexerSink`
  * is deliberately NOT doubled: its specifier changed with the move, and it answers honestly for both cases here -- null with no
  * indexer configured, a sink with one.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EASY_CONFIG_PATH_ENV } from "../../runtime/src/canon/env-names.js";
+import { PLAYER_ONE_CONFIG_PATH_ENV } from "../../runtime/src/canon/env-names.js";
 
 const bus = vi.hoisted(() => ({
   initializeDomainEventBus: vi.fn(),
@@ -61,7 +61,7 @@ const api = { logger } as never;
 
 let directory: string;
 const saved: Record<string, string | undefined> = {};
-const ENV_KEYS = ["SEARCH_INDEXER_URL", EASY_CONFIG_PATH_ENV.easy, EASY_CONFIG_PATH_ENV.legacy, "HOME", "USERPROFILE"] as const;
+const ENV_KEYS = ["SEARCH_INDEXER_URL", PLAYER_ONE_CONFIG_PATH_ENV.easy, PLAYER_ONE_CONFIG_PATH_ENV.legacy, "HOME", "USERPROFILE"] as const;
 
 /** A fresh module AND a fresh boot record. The initialised flag lives on a
  *  `resolveGlobalSingleton` slot, so `vi.resetModules()` alone hands back a new
@@ -82,8 +82,8 @@ beforeEach(() => {
   // both have their own case below.
   process.env.HOME = directory;
   delete process.env.USERPROFILE;
-  process.env.EASY_CONFIG_PATH = join(directory, "config", "easy.json");
-  process.env[EASY_CONFIG_PATH_ENV.legacy] = process.env.EASY_CONFIG_PATH;
+  process.env.PLAYER_ONE_CONFIG_PATH = join(directory, "config", "1p.json");
+  process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy] = process.env.PLAYER_ONE_CONFIG_PATH;
   delete process.env.SEARCH_INDEXER_URL;
   bus.initializeDomainEventBus.mockClear();
   bus.registerDomainEventSink.mockClear();

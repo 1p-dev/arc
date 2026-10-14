@@ -1,9 +1,9 @@
 export type { IMessageAccountConfig } from "../config/types.js";
-export type { EasyConfig } from "../config/config.js";
+export type { PlayerOneConfig } from "../config/config.js";
 export type {
   ChannelMessageActionContext,
   ChannelPlugin,
-  EasyPluginApi,
+  PlayerOnePluginApi,
   PluginRuntime,
 } from "./channel-plugin-common.js";
 export {

@@ -27,8 +27,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useGateway } from "@/gateway/hooks";
 import { loadOrCreateDeviceIdentity, clearAllDeviceTokens } from "@/gateway/device-identity";
-import { createEasyAuthApi } from "@/gateway/easyAuthApi";
-import { saveConfig, defaultConfig, loadConfig, getEasyAuthUrl, isDirectMode } from "@/gateway/settings";
+import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
+import { saveConfig, defaultConfig, loadConfig, getPlayerOneAuthUrl, isDirectMode } from "@/gateway/settings";
 import {
   STALE_DEVICE_DAYS,
   isRevocableOtherDevice,
@@ -98,7 +98,7 @@ const REVOKE_EXPLANATION =
 function deviceName(d: PairedDevice): string {
   const label = d.label?.trim();
   if (label) return label;
-  if (d.reserved) return d.displayName || "Easy Internal Network";
+  if (d.reserved) return d.displayName || "Player One Internal Network";
   return d.displayName || d.platform || `Device ${d.deviceId.slice(0, 8)}`;
 }
 
@@ -261,12 +261,12 @@ export default function Devices() {
       if (!removeResult.ok) {
         throw new Error(removeResult.error?.message ?? "Could not remove device");
       }
-      // Phase 2 cascade: also kill the device's Easy auth session so it cannot mint
+      // Phase 2 cascade: also kill the device's Player One auth session so it cannot mint
       // fresh bootstrap tokens and silently re-pair. Best-effort.
       try {
         const cfg = loadConfig();
         if (!isDirectMode() && cfg.sidecarToken) {
-          await createEasyAuthApi(getEasyAuthUrl(), () => cfg.sidecarToken).revokeDevice(device.deviceId);
+          await createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => cfg.sidecarToken).revokeDevice(device.deviceId);
         }
       } catch {
         /* best-effort: runtime revoke already removed the pairing */
@@ -290,7 +290,7 @@ export default function Devices() {
       try {
         if (!isDirectMode()) {
           const cfg = loadConfig();
-          await createEasyAuthApi(getEasyAuthUrl(), () => cfg.sidecarToken).logout();
+          await createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => cfg.sidecarToken).logout();
         }
       } catch {
         /* best-effort */
@@ -491,7 +491,7 @@ export default function Devices() {
           title="Devices"
           titleAction={(
             <AssistExplainButton
-              prompt="Explain devices in Easy: what pairing a device does, what a paired device can reach, and the difference between forgetting one and revoking it."
+              prompt="Explain devices in Player One: what pairing a device does, what a paired device can reach, and the difference between forgetting one and revoking it."
               title="Help with devices"
             />
           )}

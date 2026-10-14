@@ -1,7 +1,7 @@
 import { BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES } from "../plugins/bundled-provider-auth-env-vars.js";
 
 const CORE_PROVIDER_AUTH_ENV_VAR_CANDIDATES = {
-  clawhub: ["EASY_CLAWHUB_TOKEN", "CLAWHUB_TOKEN", "CLAWHUB_AUTH_TOKEN"],
+  clawhub: ["PLAYER_ONE_CLAWHUB_TOKEN", "CLAWHUB_TOKEN", "CLAWHUB_AUTH_TOKEN"],
   chutes: ["CHUTES_OAUTH_TOKEN", "CHUTES_API_KEY"],
   voyage: ["VOYAGE_API_KEY"],
   groq: ["GROQ_API_KEY"],
@@ -45,27 +45,27 @@ export const PROVIDER_ENV_VARS: Record<string, readonly string[]> = {
 
 export function getProviderRotationEnvSpec(providerId: string): {
   liveSingle: string;
-  /** The legacy OpenClaw spelling; recognised for the compat window (1.2 flip). */
+  /** The legacy Player One spelling; recognised for the compat window (1.2 flip). */
   liveSingleLegacy: string;
   listVar: string;
   prefix: string;
 } {
   const provider = providerId.trim().toLowerCase();
   const base = provider === "google" ? "GEMINI" : provider.toUpperCase().replace(/-/gu, "_");
-  // Dual-spelling (1.2 flip): the Easy name is canonical; existing hosts and
-  // daemon .env files still carry the composed OPENCLAW_LIVE_* spelling, and a
+  // Dual-spelling (1.2 flip): the Player One name is canonical; existing hosts and
+  // daemon .env files still carry the composed PLAYER_ONE_LIVE_* spelling, and a
   // recogniser that forgets it mis-classifies every legacy-named key.
-  const liveSingleLegacy = `OPENCLAW_LIVE_${base}_KEY`;
+  const liveSingleLegacy = `PLAYER_ONE_LIVE_${base}_KEY`;
   if (provider === "anthropic") {
     return {
-      liveSingle: "EASY_LIVE_ANTHROPIC_KEY",
+      liveSingle: "PLAYER_ONE_LIVE_ANTHROPIC_KEY",
       liveSingleLegacy,
-      listVar: "EASY_LIVE_ANTHROPIC_KEYS",
+      listVar: "PLAYER_ONE_LIVE_ANTHROPIC_KEYS",
       prefix: "ANTHROPIC_API_KEY_",
     };
   }
   return {
-    liveSingle: `EASY_LIVE_${base}_KEY`,
+    liveSingle: `PLAYER_ONE_LIVE_${base}_KEY`,
     liveSingleLegacy,
     listVar: `${base}_API_KEYS`,
     prefix: `${base}_API_KEY_`,
@@ -93,7 +93,7 @@ export function isKnownProviderAuthEnvVarName(name: string): boolean {
 
 const KNOWN_SECRET_ENV_VARS = [...new Set(Object.values(PROVIDER_ENV_VARS).flatMap((keys) => keys))];
 
-// EASY_API_KEY authenticates the local Easy bridge itself and must
+// PLAYER_ONE_API_KEY authenticates the local Player One bridge itself and must
 // remain available to child bridge/runtime processes.
 const KNOWN_PROVIDER_AUTH_ENV_VARS = [
   ...new Set([

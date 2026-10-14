@@ -38,7 +38,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
   xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
   "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
-  "easy-dev-fake": { name: "Easy Development", color: "bg-violet-500/10 text-violet-600" },
+  "player-one-dev-fake": { name: "Player One Development", color: "bg-violet-500/10 text-violet-600" },
 };
 
 function providerColor(provider: string): string {
@@ -180,14 +180,14 @@ export function sortModels(models: ModelChoice[]): ModelChoice[] {
 // Model freshness filter -- hide outdated models per provider
 // ---------------------------------------------------------------------------
 
-// Curation now lives at the RUNTIME, not here. The easy-models plugin curates
+// Curation now lives at the RUNTIME, not here. The player-one-models plugin curates
 // anthropic / openai / openai-codex / xai / google via suppressBuiltInModel, so
 // models.list is already the curated set. All UI-side freshness/allowlist
 // "stopgaps" were removed deliberately: the picker must show EXACTLY what the
 // runtime returns, so a curation gap is visible instead of masked. isModelFresh
 // stays as a no-op (empty rules) so existing call sites don't need touching.
 //
-// OpenRouter is not yet gateway-curated; when it is, curate it in easy-models
+// OpenRouter is not yet gateway-curated; when it is, curate it in player-one-models
 // too rather than reintroducing a UI allowlist here.
 const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [];
 

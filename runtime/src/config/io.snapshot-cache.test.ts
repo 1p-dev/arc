@@ -7,7 +7,7 @@ import { clearConfigSnapshotCache, createConfigIO } from "./io.js";
 // clearConfigCache() must force a fresh read. Asserted by counting readFileSync
 // calls through a fake fs -- deterministic, no timing/mtime-precision flakiness.
 describe("config snapshot cache (stat-validated)", () => {
-  const CONFIG_PATH = "/fake/.openclaw/openclaw.json";
+  const CONFIG_PATH = "/fake/.1p/1p.json";
 
   beforeEach(() => {
     clearConfigSnapshotCache();
@@ -33,7 +33,7 @@ describe("config snapshot cache (stat-validated)", () => {
   function makeIo(state: FakeState, env?: Record<string, string>) {
     return createConfigIO({
       fs: makeFakeFs(state),
-      env: { EASY_CONFIG_PATH: CONFIG_PATH, ...env } as NodeJS.ProcessEnv,
+      env: { PLAYER_ONE_CONFIG_PATH: CONFIG_PATH, ...env } as NodeJS.ProcessEnv,
     });
   }
 
@@ -87,7 +87,7 @@ describe("config snapshot cache (stat-validated)", () => {
     const state: FakeState = { raw, mtimeMs: 1000, size: raw.length, reads: 0 };
     const io = createConfigIO({
       fs: makeFakeFs(state, { statSync: false }),
-      env: { EASY_CONFIG_PATH: CONFIG_PATH } as NodeJS.ProcessEnv,
+      env: { PLAYER_ONE_CONFIG_PATH: CONFIG_PATH } as NodeJS.ProcessEnv,
     });
 
     await io.readConfigFileSnapshot();
@@ -95,10 +95,10 @@ describe("config snapshot cache (stat-validated)", () => {
     expect(state.reads).toBe(2); // no statSync -> no cache -> two reads
   });
 
-  it("respects EASY_DISABLE_CONFIG_CACHE", async () => {
+  it("respects PLAYER_ONE_DISABLE_CONFIG_CACHE", async () => {
     const raw = JSON.stringify({});
     const state: FakeState = { raw, mtimeMs: 1000, size: raw.length, reads: 0 };
-    const io = makeIo(state, { EASY_DISABLE_CONFIG_CACHE: "1" });
+    const io = makeIo(state, { PLAYER_ONE_DISABLE_CONFIG_CACHE: "1" });
 
     await io.readConfigFileSnapshot();
     await io.readConfigFileSnapshot();

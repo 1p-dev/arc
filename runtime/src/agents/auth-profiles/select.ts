@@ -1,6 +1,6 @@
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAuthProfileOrder } from "./order.js";
 import type { AuthProfileStore } from "./types.js";
 import { isProfileInCooldown } from "./usage.js";
@@ -43,7 +43,7 @@ export interface AccountSelection {
 }
 
 export interface SelectAuthProfileParams {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
   /**

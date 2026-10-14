@@ -116,7 +116,7 @@ export type OperatorChatBridge = {
  * graph's copy of the registry reads. Same reason as the registry's own state.
  */
 const bridgeSlot = resolveGlobalSingleton<{ current?: OperatorChatBridge }>(
-  Symbol.for("easy.operator-channel.chat-bridge"),
+  Symbol.for("player-one.operator-channel.chat-bridge"),
   () => ({}),
 );
 
@@ -227,7 +227,7 @@ function answerer(request: OperatorRequest): { model: string; ui: string } {
 
 function viaLabel(via: string | undefined): string {
   if (!via || via === "in-app") {
-    return "in the Easy app";
+    return "in the Player One app";
   }
   if (via === MCP_CHANNEL_ID) {
     return "over MCP";

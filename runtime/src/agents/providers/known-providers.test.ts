@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { KNOWN_PROVIDERS, type KnownProvider, knownProviderCardProblems } from "./known-providers.js";
 
 const entry = (endpoints: Array<{ label: string; baseUrl: string; keysUrl?: string }>): KnownProvider => ({
-  id: "easy-fixture-regions",
+  id: "player-one-fixture-regions",
   displayName: "Fixture Regions",
   type: "openai_compat",
   api: "openai-completions",
@@ -37,7 +37,7 @@ describe("a connect card's regional endpoints", () => {
     expect(
       knownProviderCardProblems(entry([{ label: "Region two", baseUrl: "https://two.fixture.invalid/v1" }])),
     ).toEqual([
-      "easy-fixture-regions: card.endpoints does not include the entry's own baseUrl https://one.fixture.invalid/v1",
+      "player-one-fixture-regions: card.endpoints does not include the entry's own baseUrl https://one.fixture.invalid/v1",
     ]);
   });
 
@@ -49,7 +49,7 @@ describe("a connect card's regional endpoints", () => {
           { label: "Region two", baseUrl: "http://two.fixture.invalid/v1" },
         ]),
       ),
-    ).toEqual(['easy-fixture-regions: endpoint "Region two" is not https (http://two.fixture.invalid/v1)']);
+    ).toEqual(['player-one-fixture-regions: endpoint "Region two" is not https (http://two.fixture.invalid/v1)']);
   });
 
   it("fail on two endpoints with one label, in any case", () => {
@@ -60,7 +60,7 @@ describe("a connect card's regional endpoints", () => {
           { label: "region ONE", baseUrl: "https://two.fixture.invalid/v1" },
         ]),
       ),
-    ).toEqual(['easy-fixture-regions: two endpoints are labelled "region one"']);
+    ).toEqual(['player-one-fixture-regions: two endpoints are labelled "region one"']);
   });
 
   it("fail on a region's key page that is not https", () => {
@@ -79,7 +79,7 @@ describe("a connect card's regional endpoints", () => {
           },
         ]),
       ),
-    ).toEqual(['easy-fixture-regions: endpoint "Region two" key page is not https (http://two.fixture.invalid/keys)']);
+    ).toEqual(['player-one-fixture-regions: endpoint "Region two" key page is not https (http://two.fixture.invalid/keys)']);
   });
 });
 

@@ -2,7 +2,7 @@
 name: tutor-retention-coach
 description: "Spaced-repetition scheduling, flashcard design, and review timing (FSRS/DSR) for durable long-term retention — the 'space it' step of the core loop, done with a real algorithm instead of fixed intervals."
 parent: tutor-core
-metadata: {"easy": {"emoji": "🔁", "always": false}}
+metadata: {"player-one": {"emoji": "🔁", "always": false}}
 disable-model-invocation: true
 ---
 

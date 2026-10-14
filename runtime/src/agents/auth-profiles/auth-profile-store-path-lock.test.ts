@@ -116,7 +116,7 @@ describe("withAuthProfileStorePathLocks", () => {
   });
 
   // mai, 2026-09-03: `[auth-profiles] locked boot migration failed: auth store
-  // transaction lock timeout for /home/operator/.openclaw/agents/agent-test-1
+  // transaction lock timeout for /home/operator/.1p/agents/agent-test-1
   // /agent/auth-profiles.json`. The instance carries both config-home spellings
   // (`~/.openclaw` is a symlink onto `~/.easy`), the per-agent store is absent
   // because single-store keeps no copy, and discovery reports both spellings.

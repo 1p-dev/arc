@@ -23,20 +23,20 @@
  */
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
-import { easyStatePath } from "../../canon/paths.js";
+import { playerOneStatePath } from "../../canon/paths.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { PLUGIN_STATE_BASENAME } from "../registry/preload-skills.js";
 
 type OwnerMap = Record<string, string>;
 
-const AGENT_OWNERSHIP_STATE_KEY = Symbol.for("easy.agents.sandbox.ownership-cache");
+const AGENT_OWNERSHIP_STATE_KEY = Symbol.for("player-one.agents.sandbox.ownership-cache");
 
 const state = resolveGlobalSingleton<{ cache: OwnerMap | null }>(AGENT_OWNERSHIP_STATE_KEY, () => ({
   cache: null,
 }));
 
 function pluginStatePath(): string {
-  return easyStatePath(PLUGIN_STATE_BASENAME);
+  return playerOneStatePath(PLUGIN_STATE_BASENAME);
 }
 
 function readPluginStateSync(): Record<string, unknown> {

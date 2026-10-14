@@ -4,7 +4,7 @@ import {
   createExitThrowingRuntime,
   createWizardPrompter,
   readAuthProfilesForAgent,
-  requireEasyCodingAgentDir,
+  requirePlayerOneCodingAgentDir,
   setupAuthTestEnv,
 } from "../../../test/helpers/auth-wizard.js";
 import { resolveOAuthProfileCredential } from "../../agents/auth-profiles/profiles.js";
@@ -30,12 +30,12 @@ import minimaxPlugin from "../../../extensions/minimax/index.js";
 import { MINIMAX_BASE_URL } from "../../../extensions/minimax/provider-catalog.js";
 import { realCatalogue } from "../../../test/helpers/models.js";
 
-// Keep auth-store writes inside the temp EASY_AGENT_DIR: single-store is the
-// system default and would auto-detect ON from the dev machine's real ~/.openclaw
+// Keep auth-store writes inside the temp PLAYER_ONE_AGENT_DIR: single-store is the
+// system default and would auto-detect ON from the dev machine's real ~/.1p
 // state, redirecting reads/writes to the canonical HOME store. Set before the first
 // path resolution (the decision is memoised per-process). Mirrors the sibling
 // auth-store tests (e.g. provider-usage.auth.normalizes-keys.test.ts).
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 vi.mock("../../../extensions/minimax/oauth.js", () => ({
   loginMiniMaxPortalOAuth: loginMiniMaxPortalOAuthMock,
@@ -60,14 +60,14 @@ type StoredAuthProfile = {
 };
 
 describe("provider auth-choice contract", () => {
-  const lifecycle = createAuthTestLifecycle(["EASY_STATE_DIR", "EASY_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
+  const lifecycle = createAuthTestLifecycle(["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
   let activeStateDir: string | null = null;
 
   async function setupTempState() {
     if (activeStateDir) {
       await lifecycle.cleanup();
     }
-    const env = await setupAuthTestEnv("easy-provider-auth-choice-");
+    const env = await setupAuthTestEnv("player-one-provider-auth-choice-");
     activeStateDir = env.stateDir;
     lifecycle.setStateDir(env.stateDir);
   }
@@ -167,7 +167,7 @@ describe("provider auth-choice contract", () => {
     expect(note).toHaveBeenCalledWith(expect.stringContaining("Reconnect MiniMax OAuth"), "Provider notes");
 
     const stored = await readAuthProfilesForAgent<{ profiles?: Record<string, StoredAuthProfile> }>(
-      requireEasyCodingAgentDir(),
+      requirePlayerOneCodingAgentDir(),
     );
     expect(stored.profiles?.["minimax-portal:default"]).toMatchObject({
       type: "oauth",
@@ -212,7 +212,7 @@ describe("provider auth-choice contract", () => {
     });
     const stored = await readAuthProfilesForAgent<{
       profiles?: Record<string, StoredAuthProfile>;
-    }>(requireEasyCodingAgentDir());
+    }>(requirePlayerOneCodingAgentDir());
     expect(stored.profiles?.["minimax-portal:default"]).toMatchObject({
       provider: "minimax-portal",
       oauthRef: { source: "vault", provider: "easy" },
@@ -279,7 +279,7 @@ describe("provider auth-choice contract", () => {
 
     const stored = await readAuthProfilesForAgent<{
       profiles?: Record<string, StoredAuthProfile>;
-    }>(requireEasyCodingAgentDir());
+    }>(requirePlayerOneCodingAgentDir());
     expect(stored.profiles?.["minimax-portal:default"]).toMatchObject({
       type: "oauth",
       provider: "minimax-portal",

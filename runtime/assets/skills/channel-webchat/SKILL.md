@@ -2,7 +2,7 @@
 name: channel-webchat
 description: Formatting and behaviour rules when the user is chatting through the Player One web UI. Auto-force-loaded from the live webchat context, with `:aa:` session-key inference as fallback. Covers rendered markdown, the tabs beside the chat, inline audio replies, workspace links, drag-and-drop file uploads, per-message actions, and tool-call cards.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F310"
     always: false
 disable-model-invocation: true
@@ -68,7 +68,7 @@ Chat on the left, tabs on the right: the `panels` tool shows a workspace file, a
 
 **Never surface `index.html`.** The operator wants to *see* the page, not read its markup. Open it in a `file` tab yourself: an HTML file's own CSS, JS and pictures beside it load with it. Use a `url` tab only for a site you host or one already running. The tab is the pointer, so add no `/__files__/` link unless they asked for a link to share (then give it, saying that anyone who has it can open the page), and never tell them to download the files and open them locally. The string `index.html` should not appear in your reply.
 
-Deeper rules (cloud sync, Fold attachment, protected paths) live in the `easy-workspaces` skill.
+Deeper rules (cloud sync, Fold attachment, protected paths) live in the `player-one-workspaces` skill.
 
 ## Everything you mention is a clickable link
 
@@ -98,7 +98,7 @@ This is so important, you must not forget. Everything should be a link, not a co
 
 **Never paste a raw sessionKey.** When you dispatch a worker (`task_spawn_worker`) or refer to another session, link the job's Team tab — `[flowdown-compiler](/jobs/<jobId>/team/<taskId>)` — which opens with that worker's session selected. You already hold `jobId` and `taskId`. Only have a raw key? Describe the worker in words ("the compile worker").
 
-**Relative paths in webchat** (`/jobs/<id>`) — same origin, the router resolves them. For a link delivered through another surface (telegram, email, voice) or when the user asks for a shareable URL, prepend the **Public UI base URL** from the `## System paths` block (sourced from `EASY_PUBLIC_URL`); if it's absent, describe the page in words rather than guess a host.
+**Relative paths in webchat** (`/jobs/<id>`) — same origin, the router resolves them. For a link delivered through another surface (telegram, email, voice) or when the user asks for a shareable URL, prepend the **Public UI base URL** from the `## System paths` block (sourced from `PLAYER_ONE_PUBLIC_URL`); if it's absent, describe the page in words rather than guess a host.
 
 **Inside tables, links still need full `[label](url)` syntax.** A reference in a `| cell |` is dead text unless you wrap it — `[job <id>](/jobs/<id>)`, `[report.md](workspace://<uuid>/report.md)` — exactly as in prose. A bare path or id in a cell is **not** autolinked (only full `http(s)://` URLs auto-link), so it renders as plain, unclickable text. Tables are the easiest place to forget the wrapper: scan every cell before sending.
 

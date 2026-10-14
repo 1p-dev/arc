@@ -1,6 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { resolveAuthorizedWhatsAppOutboundTarget } from "./action-runtime-target-auth.js";
-import { createActionGate, jsonResult, readReactionParams, readStringParam, type EasyConfig } from "./runtime-api.js";
+import { createActionGate, jsonResult, readReactionParams, readStringParam, type PlayerOneConfig } from "./runtime-api.js";
 import { sendReactionWhatsApp } from "./send.js";
 
 export const whatsAppActionRuntime = {
@@ -10,7 +10,7 @@ export const whatsAppActionRuntime = {
 
 export async function handleWhatsAppAction(
   params: Record<string, unknown>,
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
 ): Promise<AgentToolResult<unknown>> {
   const action = readStringParam(params, "action", { required: true });
   const isActionEnabled = createActionGate(cfg.channels?.whatsapp?.actions);

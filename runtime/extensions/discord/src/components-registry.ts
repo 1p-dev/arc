@@ -1,9 +1,9 @@
-import { resolveGlobalMap } from "easy/plugin-sdk/text-runtime";
+import { resolveGlobalMap } from "player-one/plugin-sdk/text-runtime";
 import type { DiscordComponentEntry, DiscordModalEntry } from "./components.js";
 
 const DEFAULT_COMPONENT_TTL_MS = 30 * 60 * 1000;
-const DISCORD_COMPONENT_ENTRIES_KEY = Symbol.for("openclaw.discord.componentEntries");
-const DISCORD_MODAL_ENTRIES_KEY = Symbol.for("openclaw.discord.modalEntries");
+const DISCORD_COMPONENT_ENTRIES_KEY = Symbol.for("player-one.discord.componentEntries");
+const DISCORD_MODAL_ENTRIES_KEY = Symbol.for("player-one.discord.modalEntries");
 
 const componentEntries = resolveGlobalMap<string, DiscordComponentEntry>(DISCORD_COMPONENT_ENTRIES_KEY);
 const modalEntries = resolveGlobalMap<string, DiscordModalEntry>(DISCORD_MODAL_ENTRIES_KEY);

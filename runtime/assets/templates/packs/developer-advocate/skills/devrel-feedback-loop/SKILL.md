@@ -2,7 +2,7 @@
 name: devrel-feedback-loop
 parent: devrel-core
 description: "Route triaged developer pain to engineering as a weighted, timed, paper-trailed artifact — then close it out loud where they reported it."
-metadata: {"easy": {"emoji": "🔁", "always": false}}
+metadata: {"player-one": {"emoji": "🔁", "always": false}}
 disable-model-invocation: true
 ---
 

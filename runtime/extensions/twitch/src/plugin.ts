@@ -1,16 +1,16 @@
 /**
- * Twitch channel plugin for OpenClaw.
+ * Twitch channel plugin for Player One.
  *
  * Main plugin export combining all adapters (outbound, actions, status, gateway).
  * This is the primary entry point for the Twitch channel integration.
  */
 
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import { createLoggedPairingApprovalNotifier, createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import { buildPassiveProbedChannelStatusSummary, runStoppablePassiveMonitor } from "easy/plugin-sdk/extension-shared";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
-import type { EasyConfig } from "../api.js";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
+import { createLoggedPairingApprovalNotifier, createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { buildPassiveProbedChannelStatusSummary, runStoppablePassiveMonitor } from "player-one/plugin-sdk/extension-shared";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
+import type { PlayerOneConfig } from "../api.js";
 import { buildChannelConfigSchema } from "../api.js";
 import { twitchMessageActions } from "./actions.js";
 import { removeClientManager } from "./client-manager-registry.js";
@@ -37,7 +37,7 @@ import type {
 
 type ResolvedTwitchAccount = TwitchAccountConfig & { accountId?: string | null };
 
-function isResolvedTwitchAccountConfigured(account: ResolvedTwitchAccount, cfg: EasyConfig): boolean {
+function isResolvedTwitchAccountConfigured(account: ResolvedTwitchAccount, cfg: PlayerOneConfig): boolean {
   const accountId = account.accountId ?? resolveTwitchSnapshotAccountId(cfg, account);
   return resolveTwitchAccountContext(cfg, accountId).configured;
 }
@@ -46,7 +46,7 @@ function isResolvedTwitchAccountConfigured(account: ResolvedTwitchAccount, cfg: 
  * Twitch channel plugin.
  *
  * Implements the ChannelPlugin interface to provide Twitch chat integration
- * for OpenClaw. Supports message sending, receiving, access control, and
+ * for Player One. Supports message sending, receiving, access control, and
  * status monitoring.
  */
 export const twitchPlugin: ChannelPlugin<ResolvedTwitchAccount> = createChatChannelPlugin<ResolvedTwitchAccount>({
@@ -76,8 +76,8 @@ export const twitchPlugin: ChannelPlugin<ResolvedTwitchAccount> = createChatChan
     },
     configSchema: buildChannelConfigSchema(TwitchConfigSchema),
     config: {
-      listAccountIds: (cfg: EasyConfig): string[] => listAccountIds(cfg),
-      resolveAccount: (cfg: EasyConfig, accountId?: string | null): ResolvedTwitchAccount => {
+      listAccountIds: (cfg: PlayerOneConfig): string[] => listAccountIds(cfg),
+      resolveAccount: (cfg: PlayerOneConfig, accountId?: string | null): ResolvedTwitchAccount => {
         const resolvedAccountId = accountId ?? DEFAULT_ACCOUNT_ID;
         const account = getAccountConfig(cfg, resolvedAccountId);
         if (!account) {
@@ -96,10 +96,10 @@ export const twitchPlugin: ChannelPlugin<ResolvedTwitchAccount> = createChatChan
         };
       },
       defaultAccountId: (): string => DEFAULT_ACCOUNT_ID,
-      isConfigured: (account: ResolvedTwitchAccount, cfg: EasyConfig): boolean =>
+      isConfigured: (account: ResolvedTwitchAccount, cfg: PlayerOneConfig): boolean =>
         isResolvedTwitchAccountConfigured(account, cfg),
       isEnabled: (account: ResolvedTwitchAccount | undefined): boolean => account?.enabled !== false,
-      describeAccount: (account: ResolvedTwitchAccount | undefined, cfg: EasyConfig) =>
+      describeAccount: (account: ResolvedTwitchAccount | undefined, cfg: PlayerOneConfig) =>
         account
           ? describeAccountSnapshot({
               account,
@@ -120,11 +120,11 @@ export const twitchPlugin: ChannelPlugin<ResolvedTwitchAccount> = createChatChan
         kind,
         runtime,
       }: {
-        cfg: EasyConfig;
+        cfg: PlayerOneConfig;
         accountId?: string | null;
         inputs: string[];
         kind: ChannelResolveKind;
-        runtime: import("easy/plugin-sdk/runtime-env").RuntimeEnv;
+        runtime: import("player-one/plugin-sdk/runtime-env").RuntimeEnv;
       }): Promise<ChannelResolveResult[]> => {
         const account = getAccountConfig(cfg, accountId ?? DEFAULT_ACCOUNT_ID);
         if (!account) {

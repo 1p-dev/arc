@@ -15,14 +15,14 @@
  *
  *   npx tsx runtime/test/a2a/pairing-ui-journey.harness.ts /tmp/a2a-instances.json
  *
- * WHY FULL BOOT. A minimal instance answers `:memory:` for `easy.db`, so every
+ * WHY FULL BOOT. A minimal instance answers `:memory:` for `1p.db`, so every
  * pairing row would die inside the process that made it, and the A2A HTTP route
  * is installed by core registrations a minimal boot skips. About 80 seconds and
  * roughly 800 MB per instance: hold the test-runner lock while this runs.
  */
 
 import { writeFile } from "node:fs/promises";
-import { startEasyInstancePair, waitForProvisionedAgent, type EasyInstancePair } from "./easy-instance.js";
+import { startPlayerOneInstancePair, waitForProvisionedAgent, type PlayerOneInstancePair } from "./player-one-instance.js";
 
 /** Two full boots and their provisioning. Generous, and still bounded. */
 const START_TIMEOUT_MS = 10 * 60 * 1000;
@@ -42,7 +42,7 @@ export type InstanceDescriptor = {
 
 export type HarnessDescriptor = { alpha: InstanceDescriptor; beta: InstanceDescriptor };
 
-function describe(instance: EasyInstancePair["alpha"]): InstanceDescriptor {
+function describe(instance: PlayerOneInstancePair["alpha"]): InstanceDescriptor {
   return {
     name: instance.name,
     httpUrl: instance.httpUrl,
@@ -69,12 +69,12 @@ function describe(instance: EasyInstancePair["alpha"]): InstanceDescriptor {
  * disk. Nothing in this journey runs a turn, and nothing dials the endpoint.
  *
  * Through `config.patch` and NOT by writing the file. An external write races
- * the runtime's own: patching `easy.json` from outside worked on one instance
+ * the runtime's own: patching `1p.json` from outside worked on one instance
  * and was silently clobbered on the other when the runtime next wrote its
  * config from an in-memory copy that predated the patch. Config is the
  * runtime's lifeline -- ask the process that owns it.
  */
-async function giveLocalProvider(instance: EasyInstancePair["alpha"]): Promise<void> {
+async function giveLocalProvider(instance: PlayerOneInstancePair["alpha"]): Promise<void> {
   const snapshot = await instance.rpc<{ hash?: string }>("config.get", {});
   await instance.rpc("config.patch", {
     raw: JSON.stringify({
@@ -108,7 +108,7 @@ async function main(): Promise<void> {
   // boot was four minutes in. So a signal during the boot is remembered, the
   // boot is allowed to finish, and the pair is stopped then -- slower than
   // dying on the spot, and it leaves nothing behind.
-  let pair: EasyInstancePair | undefined;
+  let pair: PlayerOneInstancePair | undefined;
   let stopping = false;
   const stop = async (signal: string) => {
     if (stopping) {
@@ -133,15 +133,15 @@ async function main(): Promise<void> {
   // will reach it at: the request signature covers `@authority` and the
   // receiving side refuses an authority it does not answer for. The callback
   // form gets the port before the child is spawned, so this costs no restart.
-  pair = await startEasyInstancePair({
+  pair = await startPlayerOneInstancePair({
     boot: "full",
     startTimeoutMs: START_TIMEOUT_MS,
     env: ({ httpUrl }) => ({
       // Without this the runtime restarts by respawning itself with a fresh
       // pid, and the fixture is then holding a pid that has already gone while
       // its successor keeps the port.
-      EASY_NO_RESPAWN: "1",
-      EASY_GATEWAY_PUBLIC_URL: httpUrl,
+      PLAYER_ONE_NO_RESPAWN: "1",
+      PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl,
     }),
   });
 

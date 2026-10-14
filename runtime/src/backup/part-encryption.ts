@@ -184,7 +184,7 @@ export class BackupPassphrase {
 // On the global object, because the plugin loader evaluates the backup domain a
 // second time (`backup-state.plugin-graph.test.ts`) and a module-scoped queue
 // would let each graph run its own scrypt beside the other's.
-const KDF_QUEUE = Symbol.for("easy.backup.kdfQueue");
+const KDF_QUEUE = Symbol.for("player-one.backup.kdfQueue");
 
 function runSerialised<T>(work: () => Promise<T>): Promise<T> {
   const queue = resolveGlobalSingleton(KDF_QUEUE, () => ({ tail: Promise.resolve() as Promise<unknown> }));

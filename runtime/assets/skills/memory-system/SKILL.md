@@ -3,7 +3,7 @@ name: memory-system
 tags: [memory, memory-space, knowledge-base, engram, create, store, remember, admin, space, sleep]
 description: "Router for creating or administering a Memory Space through a short plain-English conversation. Load when the operator says create a memory system, make a place to remember X, build a knowledge base for Y, I want to store Z, or asks to inspect, configure or remove an existing Memory Space. Creation records purpose, visibility and scope without inventing a taxonomy."
 metadata:
-  easy:
+  player-one:
     emoji: "🧠"
     always: false
 disable-model-invocation: true
@@ -137,4 +137,4 @@ Never hard-delete a Memory Space, edit the registry with SQL, or perform bulk de
 - Do not claim a new space is recallable until Fold verification succeeds.
 - Do not load this creation flow when the request is only to add material to an existing space.
 
-For the full search, access and save model, load `easy-memory-search`. Ordinary durable captures call `save_memory` directly under the force-loaded `nano-saving-memory` rule. For guided initial capture, load `memory-building`.
+For the full search, access and save model, load `player-one-memory-search`. Ordinary durable captures call `save_memory` directly under the force-loaded `nano-saving-memory` rule. For guided initial capture, load `memory-building`.

@@ -69,13 +69,13 @@ async function browse(params: Record<string, unknown> = {}) {
 
 beforeAll(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "avatar-pool-"));
-  for (const key of ["HOME", "EASY_STATE_DIR", "EASY_CONFIG_PATH"]) {
+  for (const key of ["HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) {
     savedEnv[key] = process.env[key];
   }
   process.env.HOME = home;
-  process.env.EASY_STATE_DIR = path.join(home, ".openclaw");
-  delete process.env.EASY_CONFIG_PATH;
-  fs.mkdirSync(path.join(home, ".openclaw"), { recursive: true });
+  process.env.PLAYER_ONE_STATE_DIR = path.join(home, ".1p");
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
+  fs.mkdirSync(path.join(home, ".1p"), { recursive: true });
 });
 
 afterAll(() => {
@@ -89,7 +89,7 @@ afterAll(() => {
 beforeEach(() => {
   paths.poolDir = fs.mkdtempSync(path.join(home, "pool-"));
   fs.writeFileSync(
-    path.join(home, ".openclaw", "openclaw.json"),
+    path.join(home, ".1p", "1p.json"),
     JSON.stringify({ agents: { list: [] } }),
   );
 });

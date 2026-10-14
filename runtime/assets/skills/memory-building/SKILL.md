@@ -3,7 +3,7 @@ name: memory-building
 tags: [memory, knowledge, knowledge-base, populate, fill, capture, quiz, ingest, onboarding, space]
 description: "Sit with the operator and fill a Memory Space or knowledge base: read the target's purpose and contracts, ask useful questions in plain English, take pasted material or file drops, and capture what comes out to its inbox. Load when they say let's build out X, help me fill the Y knowledge base, add some content to Z, quiz me about W, I have a bunch of files for V, or they have just created a fresh Memory Space."
 metadata:
-  easy:
+  player-one:
     emoji: "📚"
     always: false
 disable-model-invocation: true
@@ -39,7 +39,7 @@ Before you ask anything, know the system you're filling. Call:
 memory_system_get({ slug: "<target>" })
 ```
 
-If the operator didn't name a target, call `memory_system_list` and ask which one in plain English ("Which one are we filling — easy-support-kb or your engram?"). Don't show slugs unless the operator already used them.
+If the operator didn't name a target, call `memory_system_list` and ask which one in plain English ("Which one are we filling — player-one-support-kb or your engram?"). Don't show slugs unless the operator already used them.
 
 Use the returned `READ.md` to confirm what belongs in the Space and `WRITE.md` for its intake paths and note requirements. A fresh Space may have only the provisional `new engram space, not slept yet` contract; that is expected and means ordinary captures go to `memory/inbox/`. Never invent a structure to fill the gap.
 
@@ -126,4 +126,4 @@ This skill is referenced from:
 - `memory-router` — routes "the operator wants to do a bulk capture session" here
 - `memory-system` — at the end of a successful create flow ("now let's fill it")
 - `agent-ops` — in the Memory and knowledge bases section
-- `easy-memory-search` — operator-facing reference
+- `player-one-memory-search` — operator-facing reference

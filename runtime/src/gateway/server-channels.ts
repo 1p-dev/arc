@@ -2,7 +2,7 @@ import { isRestoreHoldActive } from "../backup/restore-roots.js";
 import { resolveChannelDefaultAccountId } from "../channels/plugins/helpers.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelAccountSnapshot } from "../channels/plugins/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { type BackoffPolicy, computeBackoff, sleepWithAbort } from "../infra/backoff.js";
 import { type ChannelErrorOrigin, withChannelErrorBoundary } from "../infra/channel-error-boundary.js";
 import { formatErrorMessage } from "../infra/errors.js";
@@ -67,7 +67,7 @@ function isAccountEnabled(account: unknown): boolean {
   return enabled !== false;
 }
 
-function isRawAccountEnabled(cfg: EasyConfig, channelId: ChannelId, accountId: string): boolean {
+function isRawAccountEnabled(cfg: PlayerOneConfig, channelId: ChannelId, accountId: string): boolean {
   const channelConfig = cfg.channels?.[channelId] as
     | { enabled?: boolean; accounts?: Record<string, { enabled?: boolean }> }
     | undefined;
@@ -91,7 +91,7 @@ function cloneDefaultRuntime(channelId: ChannelId, accountId: string): ChannelAc
 }
 
 type ChannelManagerOptions = {
-  loadConfig: () => EasyConfig;
+  loadConfig: () => PlayerOneConfig;
   channelLogs: Record<ChannelId, SubsystemLogger>;
   channelRuntimeEnvs: Record<ChannelId, RuntimeEnv>;
   /**

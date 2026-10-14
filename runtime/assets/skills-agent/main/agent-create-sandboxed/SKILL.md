@@ -2,7 +2,7 @@
 name: agent-create-sandboxed
 description: "Build path for a SANDBOXED (customer-facing / jailed) agent, after agent-router picked that fork. Covers the pack-vs-roleBody source decision, the sandbox-specific critical rules lifted from the agent-sandboxed skill, tool authoring hand-off, and the test-vs-production question. Load from agent-router; the full lifecycle and security model stay in agent-sandboxed."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F512"
     always: false
 ---
@@ -63,7 +63,7 @@ Critical rules lifted from the skill so you don't miss them here:
   `sandbox-agent check` runs unprivileged, cannot read agent homes, and
   reports healthy agents as "home dir missing". If the runtime identity file is
   missing, do `sandbox-agent agent delete && agent create` via the CLI
-  to rebuild -- then **re-read the openclaw.json entry**, because the
+  to rebuild -- then **re-read the 1p.json entry**, because the
   CLI recreate strips name / emoji / skills / custom tool config.
   Re-apply any metadata via `site_admin update_agent`.
 - **Read the check by `type`, never by `count`.** `check` is tenant-wide even

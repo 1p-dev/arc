@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig, RuntimeEnv } from "../../runtime-api.js";
+import type { PlayerOneConfig, RuntimeEnv } from "../../runtime-api.js";
 import type { ResolvedMattermostAccount } from "./accounts.js";
 import { createSlashCommandHttpHandler } from "./slash-http.js";
 
@@ -64,7 +64,7 @@ const accountFixture: ResolvedMattermostAccount = {
 async function runSlashRequest(params: { commandTokens: Set<string>; body: string; method?: string }) {
   const handler = createSlashCommandHttpHandler({
     account: accountFixture,
-    cfg: {} as EasyConfig,
+    cfg: {} as PlayerOneConfig,
     runtime: {} as RuntimeEnv,
     commandTokens: params.commandTokens,
   });
@@ -78,7 +78,7 @@ describe("slash-http", () => {
   it("rejects non-POST methods", async () => {
     const handler = createSlashCommandHttpHandler({
       account: accountFixture,
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       runtime: {} as RuntimeEnv,
       commandTokens: new Set(["valid-token"]),
     });
@@ -95,7 +95,7 @@ describe("slash-http", () => {
   it("rejects malformed payloads", async () => {
     const handler = createSlashCommandHttpHandler({
       account: accountFixture,
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       runtime: {} as RuntimeEnv,
       commandTokens: new Set(["valid-token"]),
     });
@@ -133,7 +133,7 @@ describe("slash-http", () => {
     try {
       const handler = createSlashCommandHttpHandler({
         account: accountFixture,
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         runtime: {} as RuntimeEnv,
         commandTokens: new Set(["valid-token"]),
       });

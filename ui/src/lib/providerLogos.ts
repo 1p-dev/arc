@@ -66,8 +66,8 @@ export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {
   "kimi-coding": KIMI,
   moonshot: KIMI,
   typesafe: file("typesafe.png"),
-  // Easy Provider, the platform's included voice provider: Easy's own mark.
-  "easy-voice": { src: "/icon-192.png" },
+  // Player One Provider, the platform's included voice provider: Player One's own mark.
+  "player-one-voice": { src: "/icon-192.png" },
   venice: file("venice.svg"),
   xiaomi: XIAOMI,
   "xiaomi-token-plan": XIAOMI,

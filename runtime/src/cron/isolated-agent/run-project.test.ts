@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const { closeEasyDb, setEasyDbPathForTests } = await import("../../easy-db/database.js");
+const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js");
 const { registerProjectEntityPresenceCheck } = await import("../../projects/entity-presence.js");
 const {
   DEFAULT_PROJECT_ID,
@@ -41,8 +41,8 @@ const RUN_KEY = `${BASE_KEY}:run:80f3f3ee-d31e-43f4-87df-51b70e353501`;
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-cron-run-project-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-cron-run-project-"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setSystemAgentIds([]);
   // Every scheduled task in these cases exists; presence is the cron service's
   // answer in production and is not what is under test here.
@@ -51,8 +51,8 @@ beforeEach(() => {
 
 afterEach(() => {
   setSystemAgentIds([]);
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

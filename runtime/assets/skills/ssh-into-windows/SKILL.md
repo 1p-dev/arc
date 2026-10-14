@@ -2,7 +2,7 @@
 name: ssh-into-windows
 description: "Connect Player One to any Windows machine through Windows OpenSSH Server and public-key authentication, then run PowerShell and Windows diagnostics safely: installing or testing sshd, authorized_keys files and their ACLs, verifying a connection, copying and running PowerShell scripts, troubleshooting Windows remotely, and launching an application in the logged-in desktop session."
 metadata:
-  {"easy": {"emoji": "🪟"}}
+  {"player-one": {"emoji": "🪟"}}
 ---
 
 # Remote access to Windows

@@ -195,24 +195,24 @@ test("classifySocket counts nothing else as the call's socket", () => {
 
 test("countVoiceTurns needs a spoken user turn and an assistant turn after it", () => {
   const rows = [
-    { role: "user", content: "x", __openclaw: { kind: "system" } }, // a typed entry by kind
-    { role: "user", content: "x", openclawSystem: true, __openclaw: { kind: null } }, // the call-start card as the runtime writes it
-    { role: "assistant", content: "x", __openclaw: { kind: null } }, // the prime turn's reply
-    { role: "user", content: "[[oc:]]", __openclaw: { kind: null } }, // a hidden synthetic input
-    { role: "user", content: "x", provenance: { kind: "remote_peer" }, __openclaw: { kind: null } },
-    { role: "user", content: "", __openclaw: { kind: null } },
+    { role: "user", content: "x", __playerOne: { kind: "system" } }, // a typed entry by kind
+    { role: "user", content: "x", playerOneSystem: true, __playerOne: { kind: null } }, // the call-start card as the runtime writes it
+    { role: "assistant", content: "x", __playerOne: { kind: null } }, // the prime turn's reply
+    { role: "user", content: "[[oc:]]", __playerOne: { kind: null } }, // a hidden synthetic input
+    { role: "user", content: "x", provenance: { kind: "remote_peer" }, __playerOne: { kind: null } },
+    { role: "user", content: "", __playerOne: { kind: null } },
   ];
   assert.deepEqual(countVoiceTurns(rows), { userTurns: 0, assistantAfterUser: 0 });
-  rows.push({ role: "user", content: "x", __openclaw: { kind: null } });
+  rows.push({ role: "user", content: "x", __playerOne: { kind: null } });
   assert.deepEqual(countVoiceTurns(rows), { userTurns: 1, assistantAfterUser: 0 });
-  rows.push({ role: "assistant", content: [{ type: "text", text: "x" }], __openclaw: { kind: null } });
+  rows.push({ role: "assistant", content: [{ type: "text", text: "x" }], __playerOne: { kind: null } });
   assert.deepEqual(countVoiceTurns(rows), { userTurns: 1, assistantAfterUser: 1 });
 });
 
 test("countVoiceTurns does not count an assistant row with no words", () => {
   const rows = [
-    { role: "user", content: "x", __openclaw: { kind: null } },
-    { role: "assistant", content: [{ type: "toolCall" }], __openclaw: { kind: null } },
+    { role: "user", content: "x", __playerOne: { kind: null } },
+    { role: "assistant", content: [{ type: "toolCall" }], __playerOne: { kind: null } },
   ];
   assert.deepEqual(countVoiceTurns(rows), { userTurns: 1, assistantAfterUser: 0 });
   assert.deepEqual(countVoiceTurns(undefined), { userTurns: 0, assistantAfterUser: 0 });

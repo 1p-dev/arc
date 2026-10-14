@@ -7,7 +7,7 @@
  * deferred channel plugins, the resource monitor and governor, disk safeguards,
  * notices, heartbeats, usage and transcript listeners, Sentry, the update check,
  * the config reloader, the engram coordinator, lifecycle hooks. A suite opts in
- * by setting `EASY_TEST_MINIMAL_GATEWAY`; `gateway/server.impl.ts` decides.
+ * by setting `PLAYER_ONE_TEST_MINIMAL_GATEWAY`; `gateway/server.impl.ts` decides.
  *
  * It decided wrongly for months. Both sites spelled the test-runner marker
  * `process.env.VITEST === "1"`, and vitest sets `VITEST="true"` (so does
@@ -29,16 +29,16 @@
  * write, `"true"` and `"1"`, mean the same thing here.
  *
  * Nothing outside a test run can turn the minimal boot on: the opt-in alone is
- * not enough, so a stray `EASY_TEST_MINIMAL_GATEWAY` in a tenant's environment
+ * not enough, so a stray `PLAYER_ONE_TEST_MINIMAL_GATEWAY` in a tenant's environment
  * cannot quietly deliver a gateway with its safety systems missing.
  */
 
-import { readEasyEnv, requireEasyEnvAlias } from "./env-names.js";
+import { readPlayerOneEnv, requirePlayerOneEnvAlias } from "./env-names.js";
 
-/** The opt-in's canonical name. Paired with `OPENCLAW_TEST_MINIMAL_GATEWAY` in `env-names.ts`. */
-export const MINIMAL_TEST_GATEWAY_ENV = "EASY_TEST_MINIMAL_GATEWAY";
+/** The opt-in's canonical name. Paired with `PLAYER_ONE_TEST_MINIMAL_GATEWAY` in `env-names.ts`. */
+export const MINIMAL_TEST_GATEWAY_ENV = "PLAYER_ONE_TEST_MINIMAL_GATEWAY";
 
-const MINIMAL_TEST_GATEWAY_ALIAS = requireEasyEnvAlias(MINIMAL_TEST_GATEWAY_ENV);
+const MINIMAL_TEST_GATEWAY_ALIAS = requirePlayerOneEnvAlias(MINIMAL_TEST_GATEWAY_ENV);
 
 /** The spellings that mean "off" for a flag whose presence would otherwise mean "on". */
 const DISABLED_VALUES = new Set(["0", "false", "off", "no"]);
@@ -63,13 +63,13 @@ export function isVitestRun(env: NodeJS.ProcessEnv = process.env): boolean {
  * to be distinguishable from "unset", because the suites opt themselves in.
  */
 export function isMinimalTestGatewayDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = readEasyEnv(env, MINIMAL_TEST_GATEWAY_ALIAS);
+  const raw = readPlayerOneEnv(env, MINIMAL_TEST_GATEWAY_ALIAS);
   return raw !== undefined && DISABLED_VALUES.has(raw.toLowerCase());
 }
 
 /** Has a caller asked for the minimal boot? The opt-in on its own, without the marker. */
 export function isMinimalTestGatewayRequested(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = readEasyEnv(env, MINIMAL_TEST_GATEWAY_ALIAS);
+  const raw = readPlayerOneEnv(env, MINIMAL_TEST_GATEWAY_ALIAS);
   return raw !== undefined && !DISABLED_VALUES.has(raw.toLowerCase());
 }
 

@@ -26,7 +26,7 @@ const LOCAL_KEY = "agent:wanda:aa:0d3c1a52-6b1f-4c2d-9e8a-7b3c6b1f0c2d";
 let seq = 0;
 const stamp = (row: Record<string, unknown>): Record<string, unknown> => {
   seq += 1;
-  return { timestamp: 1_790_000_000_000 + seq, __openclaw: { id: `row-${seq}`, seq }, ...row };
+  return { timestamp: 1_790_000_000_000 + seq, __playerOne: { id: `row-${seq}`, seq }, ...row };
 };
 
 const peer = (text: string, author: Record<string, unknown> = { kind: "human", displayName: "Robin", peerId: "peer-1" }) =>

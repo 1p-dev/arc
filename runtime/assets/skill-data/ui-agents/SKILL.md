@@ -4,7 +4,7 @@ description: "The Agents gallery (/agents) and All agents page (/agents/all): th
 tags: [agents, gallery, team, tags, tag, forged, new-agent, build, all-agents, all-projects, project-scoped, instructions, detail-page, editing, tools-tab, permissions, permission-mode, site-default, blocked-programs, roster, chatting, default-agents, organise, allowed-programs, conservative, most-things, everything, custom, own-setting, allowed-for-good, add-a-program, info-tab, role-file, agents-file, notes-about-you, too-long, instruction-limit]
 parent: ui-assistant
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F465"
 disable-model-invocation: true
 ---

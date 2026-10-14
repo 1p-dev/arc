@@ -13,7 +13,7 @@
  * exact message array the provider request is built from, after every
  * sanitizer, merge and adapter above it. It logs one line per message: the
  * role and the first 120 characters of its text, never the whole message and
- * never a tool payload. Off unless `EASY_TELEPHONY_MODEL_CAPTURE` is set:
+ * never a tool payload. Off unless `PLAYER_ONE_TELEPHONY_MODEL_CAPTURE` is set:
  * give it the call's chat key to read only that chat (`agent:main:main` for
  * an operator number, `agent:main:voice:<callId>` for a stranger's per-call
  * chat), or `1` to read every run on the instance while it is on. Turn it on
@@ -25,7 +25,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 const log = createSubsystemLogger("phone-lines");
 
 /** A chat key to read that chat's runs, or "1" for every run. Unset is off. */
-export const TELEPHONY_MODEL_CAPTURE_ENV = "EASY_TELEPHONY_MODEL_CAPTURE";
+export const TELEPHONY_MODEL_CAPTURE_ENV = "PLAYER_ONE_TELEPHONY_MODEL_CAPTURE";
 
 /** How much of each message is shown. A prefix, never the message. */
 export const TELEPHONY_MODEL_CAPTURE_CHARS = 120;
@@ -76,9 +76,9 @@ export function telephonyMessageText(message: unknown): string {
  */
 export function summarizeTelephonyModelMessages(messages: readonly unknown[]): string[] {
   return messages.map((message, index) => {
-    const raw = (message ?? {}) as { role?: unknown; openclawSystem?: { type?: unknown } };
+    const raw = (message ?? {}) as { role?: unknown; playerOneSystem?: { type?: unknown } };
     const role = typeof raw.role === "string" ? raw.role : "?";
-    const entryType = typeof raw.openclawSystem?.type === "string" ? ` entry=${raw.openclawSystem.type}` : "";
+    const entryType = typeof raw.playerOneSystem?.type === "string" ? ` entry=${raw.playerOneSystem.type}` : "";
     const text = telephonyMessageText(message).replace(/\s+/g, " ").trim();
     const shown =
       text.length > TELEPHONY_MODEL_CAPTURE_CHARS ? `${text.slice(0, TELEPHONY_MODEL_CAPTURE_CHARS)}…` : text;

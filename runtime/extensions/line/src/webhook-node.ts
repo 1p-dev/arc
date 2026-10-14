@@ -4,8 +4,8 @@ import {
   isRequestBodyLimitError,
   readRequestBodyWithLimit,
   requestBodyErrorToText,
-} from "easy/plugin-sdk/infra-runtime";
-import { danger, logVerbose, type RuntimeEnv } from "easy/plugin-sdk/runtime";
+} from "player-one/plugin-sdk/infra-runtime";
+import { danger, logVerbose, type RuntimeEnv } from "player-one/plugin-sdk/runtime";
 import { parseLineWebhookBody, validateLineSignature } from "./webhook-utils.js";
 
 const LINE_WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;

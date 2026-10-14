@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { resolveExecApprovalSessionTarget } from "./exec-approval-session-target.js";
 import type { ExecApprovalRequest } from "./exec-approvals.js";
@@ -26,17 +26,17 @@ const baseRequest: ExecApprovalRequest = {
 };
 
 function createTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-exec-approval-session-target-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-exec-approval-session-target-"));
   tempDirs.push(dir);
   return dir;
 }
 
-function writeStoreFile(storePath: string, entries: Record<string, Partial<SessionEntry>>): EasyConfig {
+function writeStoreFile(storePath: string, entries: Record<string, Partial<SessionEntry>>): PlayerOneConfig {
   fs.mkdirSync(path.dirname(storePath), { recursive: true });
   fs.writeFileSync(storePath, JSON.stringify(entries), "utf-8");
   return {
     session: { store: storePath },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 describe("exec approval session target", () => {

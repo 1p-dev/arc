@@ -9,7 +9,7 @@
  * and the operator gets two answers to one question instead of an error.
  *
  * Written against the plugin implementation before the move. The binding
- * runtime (`easy/plugin-sdk/conversation-runtime`) is doubled because it
+ * runtime (`player-one/plugin-sdk/conversation-runtime`) is doubled because it
  * reaches the runtime's live binding registry; the database is real.
  */
 
@@ -34,13 +34,13 @@ vi.mock("../../runtime/src/bindings/records.js", () => ({
 
 // The loader's own answer for where plugins live. Doubled so the cases below
 // can put the resolved root somewhere that is NOT under HOME, which is the
-// shape the old hand-built `$HOME/.openclaw/...` value got wrong.
+// shape the old hand-built `$HOME/.1p/...` value got wrong.
 vi.mock("../../runtime/src/plugins/roots.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolvePluginSourceRoots: mocks.resolvePluginSourceRoots,
 }));
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   acquireConversationLock,
   claimConversationForRun,
@@ -64,12 +64,12 @@ beforeEach(() => {
   unbindConversationBindingRecord.mockReset();
   unbindConversationBindingRecord.mockResolvedValue(undefined);
   mocks.resolvePluginSourceRoots.mockReset();
-  mocks.resolvePluginSourceRoots.mockReturnValue({ global: "/var/lib/easy/state/extensions" });
-  delete process.env.EASY_PLUGIN_ROOT;
+  mocks.resolvePluginSourceRoots.mockReturnValue({ global: "/var/lib/player-one/state/extensions" });
+  delete process.env.PLAYER_ONE_PLUGIN_ROOT;
 });
 
 afterEach(() => {
-  delete process.env.EASY_PLUGIN_ROOT;
+  delete process.env.PLAYER_ONE_PLUGIN_ROOT;
   closeDb();
   setDbPathForTests(null);
   try {
@@ -470,7 +470,7 @@ describe("flow conversation locks: claimConversationForRun (G8)", () => {
         "/mnt/tenant-7/state/extensions/team-orchestration",
       );
       expect(args.metadata.pluginRoot.startsWith("/home/somebody-else")).toBe(false);
-      expect(args.metadata.pluginRoot).not.toContain(".openclaw");
+      expect(args.metadata.pluginRoot).not.toContain(".1p");
       expect(args.metadata.pluginId).toBe("team-orchestration");
     } finally {
       if (previousHome === undefined) delete process.env.HOME;
@@ -478,8 +478,8 @@ describe("flow conversation locks: claimConversationForRun (G8)", () => {
     }
   });
 
-  it("lets EASY_PLUGIN_ROOT override the resolver, and asks it first", async () => {
-    process.env.EASY_PLUGIN_ROOT = "/opt/plugins/team-orchestration";
+  it("lets PLAYER_ONE_PLUGIN_ROOT override the resolver, and asks it first", async () => {
+    process.env.PLAYER_ONE_PLUGIN_ROOT = "/opt/plugins/team-orchestration";
     createConversationBindingRecord.mockResolvedValue({ bindingId: "b", status: "active" });
 
     await claimConversationForRun({
@@ -497,7 +497,7 @@ describe("flow conversation locks: claimConversationForRun (G8)", () => {
 
     // Control: without the override the SAME fixture does consult it, so the
     // zero above measures the override and not a resolver that never runs.
-    delete process.env.EASY_PLUGIN_ROOT;
+    delete process.env.PLAYER_ONE_PLUGIN_ROOT;
     createConversationBindingRecord.mockClear();
     await claimConversationForRun({
       channel: "telegram",

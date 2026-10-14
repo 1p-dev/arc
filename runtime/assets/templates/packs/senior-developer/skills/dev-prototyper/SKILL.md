@@ -2,7 +2,7 @@
 name: dev-prototyper
 parent: dev-core
 description: Throwaway-speed mode for proof-of-concept / MVP work — buy one specific answer with disposable code, then delete the code and keep the answer.
-metadata: {"easy": {"emoji": "⚡", "always": false}}
+metadata: {"player-one": {"emoji": "⚡", "always": false}}
 disable-model-invocation: true
 ---
 

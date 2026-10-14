@@ -348,7 +348,7 @@ export function steerIntoActiveRun(
     customType: MID_TURN_CUSTOM_TYPE,
     content: formatMidTurnSteerText(text, source, senderAgentId, remoteAuthor, hostedOwner, opts?.remoteSpeaker, flow),
     // Keep the raw custom record hidden from pi's own TUI/export surfaces;
-    // Easy's transcript readers project details.displayText instead.
+    // Player One's transcript readers project details.displayText instead.
     display: false,
     details: {
       source,

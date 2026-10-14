@@ -139,8 +139,8 @@ LANES=()
 #
 # A fifth field says how the lane SHARDS, for --shard=<i>/<n>, and a lane without
 # one cannot be sharded (see SHARDS below): "test-parallel" for a lane run by
-# runtime's scripts/test-parallel.mjs, which reads OPENCLAW_TEST_SHARDS and
-# OPENCLAW_TEST_SHARD_INDEX; "vitest" for a lane whose command ends in a vitest
+# runtime's scripts/test-parallel.mjs, which reads PLAYER_ONE_TEST_SHARDS and
+# PLAYER_ONE_TEST_SHARD_INDEX; "vitest" for a lane whose command ends in a vitest
 # run that takes `--shard=<i>/<n>` straight after it; "npm-vitest" for the same
 # behind `npm run`, which needs a `--` before it.
 add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"$'\t'"${5:-}"); }
@@ -150,8 +150,8 @@ add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"$'\t'"${5:-}"); }
 # indistinguishable from an oversight -- which is how evals/agent went
 # uncollected long enough for nobody to have a baseline for it.
 #
-#   evals/agent            27 files. Needs a live runtime (EASY_URL,
-#                          EASY_TOKEN) plus SSH to the box (GATEWAY_SSH_*),
+#   evals/agent            27 files. Needs a live runtime (PLAYER_ONE_URL,
+#                          PLAYER_ONE_TOKEN) plus SSH to the box (GATEWAY_SSH_*),
 #                          and sends REAL prompts to the LLM -- 1-5 min a test.
 #   platform-tests/smoke    1 file.  Needs a live runtime and the test harness;
 #                          calls tools directly, so it proves plumbing, not
@@ -172,7 +172,7 @@ add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"$'\t'"${5:-}"); }
 # --slowTestThreshold was the obvious fix and it is a NO-OP here: measured at
 # --slowTestThreshold=1 (every test qualifies) it printed nothing, because
 # test-parallel adds --silent=passed-only, and setting
-# OPENCLAW_TEST_SHOW_PASSED_LOGS=1 to lift that did not restore it either.
+# PLAYER_ONE_TEST_SHOW_PASSED_LOGS=1 to lift that did not restore it either.
 # --reporter=verbose does work, verified: one line per test with its duration,
 # which sorts into the answer. Costs ~12k lines in the unit log; the log is a
 # file, and not being able to name a 10-minute regression cost a whole run.
@@ -193,7 +193,7 @@ add_lane runtime-gateway-full-boot runtime "pnpm test:gateway:full-boot"
 # taking a readiness probe with it -- were found only by a shakedown lane firing
 # concurrent turns at a tenant while polling /readyz. No lane had that shape, so
 # no lane could have caught either. This one has it: a real gateway on the
-# env-gated easy-test-harness model server, six concurrent chat.send turns to
+# env-gated player-one-test-harness model server, six concurrent chat.send turns to
 # six sessions, a session_index.setProject and a resource-pressure notice inside
 # the window, a /readyz probe every 250 ms on a worker thread, and the gateway's
 # own `[event-loop] blocked for` lines read back from its log. The criteria are
@@ -366,7 +366,7 @@ lane_note() {
 shard_command() {
   local cmd="$1" how="$2" i="${SHARD%/*}" n="${SHARD#*/}"
   case "$how" in
-    test-parallel) printf 'OPENCLAW_TEST_SHARDS=%s OPENCLAW_TEST_SHARD_INDEX=%s %s' "$n" "$i" "$cmd" ;;
+    test-parallel) printf 'PLAYER_ONE_TEST_SHARDS=%s PLAYER_ONE_TEST_SHARD_INDEX=%s %s' "$n" "$i" "$cmd" ;;
     vitest) printf '%s --shard=%s/%s' "$cmd" "$i" "$n" ;;
     npm-vitest) printf '%s -- --shard=%s/%s' "$cmd" "$i" "$n" ;;
     *) return 1 ;;
@@ -418,10 +418,10 @@ add_tc() { TYPECHECKS+=("$1"$'\t'"$2"$'\t'"$3"); }
 # native compiler, a Go binary, and on a hosted runner it was killed part way
 # through (exit 143 after 4-9 minutes, no log) while the dev box finishes it in
 # under a minute. Each checker keeps its own type caches, so memory scales with
-# the pool; scripts/ci/battery-plan.sh sets EASY_TSGO_CHECKERS for this lane on a
+# the pool; scripts/ci/battery-plan.sh sets PLAYER_ONE_TSGO_CHECKERS for this lane on a
 # runner. UNSET, which is every local run, adds nothing: the command is exactly
 # `pnpm tsgo`. The count of errors does not depend on how many checkers found them.
-add_tc tc-runtime     runtime             'pnpm tsgo ${EASY_TSGO_CHECKERS:+--checkers "$EASY_TSGO_CHECKERS"}'
+add_tc tc-runtime     runtime             'pnpm tsgo ${PLAYER_ONE_TSGO_CHECKERS:+--checkers "$PLAYER_ONE_TSGO_CHECKERS"}'
 add_tc tc-ui           ui                   "npm run typecheck"
 add_tc tc-tests        platform-tests       "npm run typecheck"
 add_tc tc-searchidx    services/search-indexer "npm run typecheck"

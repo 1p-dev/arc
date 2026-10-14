@@ -618,7 +618,7 @@ interface HistoryPagePayload {
   throughSeq?: unknown;
   resetRequired?: unknown;
   resetReason?: unknown;
-  easySessionVersion?: unknown;
+  playerOneSessionVersion?: unknown;
   resolvedEntryId?: unknown;
   resolution?: unknown;
 }
@@ -1236,8 +1236,8 @@ function recordsMatchOpenWatermark(
   const historyThrough = finiteNumber(history.throughSeq);
   const watermarkThrough = finiteNumber(watermark.throughSeq);
   if (historyThrough === undefined || historyThrough !== watermarkThrough) return false;
-  const historyVersion = finiteNumber(history.easySessionVersion);
-  const watermarkVersion = finiteNumber(watermark.easySessionVersion);
+  const historyVersion = finiteNumber(history.playerOneSessionVersion);
+  const watermarkVersion = finiteNumber(watermark.playerOneSessionVersion);
   return historyVersion === watermarkVersion;
 }
 
@@ -1599,7 +1599,7 @@ function maxTranscriptSeqAcross(messages: RawChatMessage[]): number {
 /** The client id of a browser send this row is the durable copy of, if any.
  *
  * The operator's row carries the send's client id, and so does every typed
- * system entry the runtime writes for the same turn: a new chat's Easy Rider
+ * system entry the runtime writes for the same turn: a new chat's Sidekick
  * line lands just before the operator's row, sometimes in a push of its own.
  * Taking that entry for the echo dropped the preview (and acknowledged the
  * send) before the operator's row existed, so the first bubble vanished for a
@@ -1848,9 +1848,9 @@ function usageAccountingAfterMessages(messages: RawChatMessage[]): AssistantUsag
 export function attachLiveUsageAccounting(
   current: RawChatMessage[],
   incoming: RawChatMessage[],
-  easySessionVersion: unknown,
+  playerOneSessionVersion: unknown,
 ): RawChatMessage[] {
-  if (easySessionVersion !== 1) {
+  if (playerOneSessionVersion !== 1) {
     return incoming.map((message) => {
       if (!message.usageAccounting) return message;
       const legacyMessage = { ...message };
@@ -1948,7 +1948,7 @@ function mapToolTeamChatMessages(
       timestamp: Date.now(),
       teamChat: record.teamChat,
       provenance: record.provenance,
-      __openclaw: {
+      __playerOne: {
         id: `${LIVE_TEAM_CHAT_MESSAGE_PREFIX}${toolCallId}:${index}`,
       },
     };
@@ -5243,7 +5243,7 @@ export function useChatSync(
         message?: unknown;
         messageId?: unknown;
         messageSeq?: unknown;
-        easySessionVersion?: unknown;
+        playerOneSessionVersion?: unknown;
       };
       if (event.sessionKey !== sessionKey) return;
       if (!event.message || typeof event.message !== "object" || Array.isArray(event.message)) {
@@ -5254,7 +5254,7 @@ export function useChatSync(
       const rawSeq = typeof event.messageSeq === "number" && Number.isFinite(event.messageSeq)
         ? Math.max(0, Math.floor(event.messageSeq))
         : 0;
-      // The runtime normally embeds the same identity in `__openclaw`, but
+      // The runtime normally embeds the same identity in `__playerOne`, but
       // retain compatibility with emitters that only put it on the event.
       if (mapped.length === 1 && (eventMessageId || rawSeq > 0)) {
         const message = mapped[0];
@@ -5269,7 +5269,7 @@ export function useChatSync(
       mapped = attachLiveUsageAccounting(
         serverMessagesRef.current,
         mapped,
-        event.easySessionVersion,
+        event.playerOneSessionVersion,
       );
       const rawMessage = event.message as { timestamp?: unknown };
       chatDebug.log(

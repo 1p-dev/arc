@@ -1,5 +1,5 @@
-import type { ChannelPlugin } from "easy/plugin-sdk/core";
-import { defineChannelPluginEntry } from "easy/plugin-sdk/core";
+import type { ChannelPlugin } from "player-one/plugin-sdk/core";
+import { defineChannelPluginEntry } from "player-one/plugin-sdk/core";
 import { googlechatPlugin } from "./src/channel.js";
 import { setGoogleChatRuntime } from "./src/runtime.js";
 
@@ -9,7 +9,7 @@ export { setGoogleChatRuntime } from "./src/runtime.js";
 export default defineChannelPluginEntry({
   id: "googlechat",
   name: "Google Chat",
-  description: "OpenClaw Google Chat channel plugin",
+  description: "Player One Google Chat channel plugin",
   plugin: googlechatPlugin as ChannelPlugin,
   setRuntime: setGoogleChatRuntime,
 });

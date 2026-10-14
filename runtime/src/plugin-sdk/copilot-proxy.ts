@@ -2,4 +2,4 @@
 // Keep this list additive and scoped to symbols used under extensions/copilot-proxy.
 
 export { definePluginEntry } from "./plugin-entry.js";
-export type { EasyPluginApi, ProviderAuthContext, ProviderAuthResult } from "../plugins/types.js";
+export type { PlayerOnePluginApi, ProviderAuthContext, ProviderAuthResult } from "../plugins/types.js";

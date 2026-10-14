@@ -1,4 +1,4 @@
-import type { GatewayTestClient } from "easy-test";
+import type { GatewayTestClient } from "player-one-test";
 
 const CHAT_TRASH_TYPE = "chat" as const;
 const MAX_TREE_SYNC_ROUNDS = 8;

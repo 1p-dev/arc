@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CURRENT_EASY_SESSION_VERSION, type SessionEntry } from "../config/sessions/types.js";
+import { CURRENT_PLAYER_ONE_SESSION_VERSION, type SessionEntry } from "../config/sessions/types.js";
 
-// A legacy chat (no Easy session version on its entry) is stamped with the
+// A legacy chat (no Player One session version on its entry) is stamped with the
 // current version where it is read: the entry in hand at once, and the store
 // once, off the caller's path, through the locked point update. The stored
 // entry is stamped only while it is the same generation and still unversioned.
@@ -30,7 +30,7 @@ vi.mock("../config/sessions/store.runtime.js", () => ({
   },
 }));
 
-const { hasEasySessionVersion, upgradeLegacySessionVersion } = await import("./legacy-session-version.js");
+const { hasPlayerOneSessionVersion, upgradeLegacySessionVersion } = await import("./legacy-session-version.js");
 
 const STORE = "/tmp/legacy-session-version/sessions.json";
 
@@ -49,29 +49,29 @@ beforeEach(() => {
   state.gate = Promise.resolve();
 });
 
-describe("upgrading a legacy chat to the current Easy session version", () => {
+describe("upgrading a legacy chat to the current Player One session version", () => {
   it("stamps the entry in hand at once and the stored entry once", async () => {
     const key = "agent:main:aa:legacy";
     state.stored[key] = legacy();
     const entry = structuredClone(state.stored[key]);
 
     expect(upgradeLegacySessionVersion({ entry, storePath: STORE, sessionKey: key })).toBe(true);
-    expect(entry.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
+    expect(entry.playerOneSessionVersion).toBe(CURRENT_PLAYER_ONE_SESSION_VERSION);
 
-    await vi.waitFor(() => expect(state.stored[key].easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION));
+    await vi.waitFor(() => expect(state.stored[key].playerOneSessionVersion).toBe(CURRENT_PLAYER_ONE_SESSION_VERSION));
     expect(state.writes).toBe(1);
     expect(state.stored[key].sessionId).toBe("session-legacy");
   });
 
   it("leaves a versioned chat as it is, with no store call", async () => {
     const key = "agent:main:aa:current";
-    const entry = { ...legacy(), easySessionVersion: 1 } as SessionEntry;
+    const entry = { ...legacy(), playerOneSessionVersion: 1 } as SessionEntry;
     state.stored[key] = structuredClone(entry);
 
     expect(upgradeLegacySessionVersion({ entry, storePath: STORE, sessionKey: key })).toBe(false);
     await settle();
     expect(state.calls).toBe(0);
-    expect(entry.easySessionVersion).toBe(1);
+    expect(entry.playerOneSessionVersion).toBe(1);
   });
 
   it("persists once when a chat is opened several times at once", async () => {
@@ -85,11 +85,11 @@ describe("upgrading a legacy chat to the current Easy session version", () => {
     const opened = [0, 1, 2, 3].map(() => structuredClone(state.stored[key]));
     for (const entry of opened) {
       expect(upgradeLegacySessionVersion({ entry, storePath: STORE, sessionKey: key })).toBe(true);
-      expect(entry.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
+      expect(entry.playerOneSessionVersion).toBe(CURRENT_PLAYER_ONE_SESSION_VERSION);
     }
     release();
 
-    await vi.waitFor(() => expect(state.stored[key].easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION));
+    await vi.waitFor(() => expect(state.stored[key].playerOneSessionVersion).toBe(CURRENT_PLAYER_ONE_SESSION_VERSION));
     await settle();
     expect(state.calls).toBe(1);
     expect(state.writes).toBe(1);
@@ -111,7 +111,7 @@ describe("upgrading a legacy chat to the current Easy session version", () => {
     const entry = structuredClone(state.stored[key]);
     upgradeLegacySessionVersion({ entry, storePath: STORE, sessionKey: key });
     // A turn's own write (auto-reply/reply/session.ts) stamps it before the point update runs.
-    state.stored[key] = { ...state.stored[key], easySessionVersion: 1, updatedAt: 2 } as SessionEntry;
+    state.stored[key] = { ...state.stored[key], playerOneSessionVersion: 1, updatedAt: 2 } as SessionEntry;
     release();
 
     await settle();
@@ -132,7 +132,7 @@ describe("upgrading a legacy chat to the current Easy session version", () => {
 
     await settle();
     expect(state.writes).toBe(0);
-    expect(state.stored[key].easySessionVersion).toBeUndefined();
+    expect(state.stored[key].playerOneSessionVersion).toBeUndefined();
   });
 
   it("does not create an entry the store no longer holds", async () => {
@@ -146,21 +146,21 @@ describe("upgrading a legacy chat to the current Easy session version", () => {
   it("stamps only in memory without a store to write to, and ignores an entry with no session", async () => {
     const entry = legacy();
     expect(upgradeLegacySessionVersion({ entry })).toBe(true);
-    expect(entry.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
+    expect(entry.playerOneSessionVersion).toBe(CURRENT_PLAYER_ONE_SESSION_VERSION);
     expect(upgradeLegacySessionVersion({ entry: undefined, storePath: STORE, sessionKey: "k" })).toBe(false);
     const idle = { updatedAt: 1 } as SessionEntry;
     expect(upgradeLegacySessionVersion({ entry: idle, storePath: STORE, sessionKey: "k" })).toBe(false);
-    expect(idle.easySessionVersion).toBeUndefined();
+    expect(idle.playerOneSessionVersion).toBeUndefined();
     await settle();
     expect(state.calls).toBe(0);
   });
 
   it("treats a malformed version as absent", () => {
-    expect(hasEasySessionVersion({ easySessionVersion: 1 })).toBe(true);
-    expect(hasEasySessionVersion({})).toBe(false);
-    expect(hasEasySessionVersion(undefined)).toBe(false);
+    expect(hasPlayerOneSessionVersion({ playerOneSessionVersion: 1 })).toBe(true);
+    expect(hasPlayerOneSessionVersion({})).toBe(false);
+    expect(hasPlayerOneSessionVersion(undefined)).toBe(false);
     for (const bad of [0, -1, 1.5, Number.NaN]) {
-      expect(hasEasySessionVersion({ easySessionVersion: bad })).toBe(false);
+      expect(hasPlayerOneSessionVersion({ playerOneSessionVersion: bad })).toBe(false);
     }
   });
 });

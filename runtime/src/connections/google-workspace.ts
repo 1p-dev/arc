@@ -65,7 +65,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
         stage: "options",
         form: {
           title: "Connect Google Workspace",
-          description: "Choose the APIs and access Easy needs.",
+          description: "Choose the APIs and access Player One needs.",
           fields: [
             {
               type: "choice",
@@ -82,8 +82,8 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
             {
               type: "choice",
               id: "instanceScope",
-              label: "Easy instances",
-              description: "Is this Google setup for this Easy instance only or several instances?",
+              label: "Player One instances",
+              description: "Is this Google setup for this Player One instance only or several instances?",
               required: true,
               default: "current",
               options: [
@@ -95,7 +95,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               type: "multi-choice",
               id: "services",
               label: "Google Workspace services",
-              description: "Select only the services this Easy instance needs. You can expand the connection later.",
+              description: "Select only the services this Player One instance needs. You can expand the connection later.",
               required: true,
               min: 1,
               max: 7,
@@ -109,7 +109,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               id: "access",
               label: "Access level",
               description:
-                "Read/write lets Easy carry out requested changes. Read-only limits the connection to viewing and searching.",
+                "Read/write lets Player One carry out requested changes. Read-only limits the connection to viewing and searching.",
               required: true,
               default: "readwrite",
               options: [
@@ -152,7 +152,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
                 label: "Save securely for this connection",
                 default: true,
                 title: "Google Workspace OAuth client",
-                description: "Tenant-owned Google Web OAuth client used by Easy.",
+                description: "Tenant-owned Google Web OAuth client used by Player One.",
                 kind: "credential-bundle",
                 tags: ["google-workspace", "oauth-client"],
                 aliases: ["gws client", "google oauth client"],

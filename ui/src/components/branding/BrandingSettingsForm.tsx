@@ -138,7 +138,7 @@ export function BrandingSettingsForm({
   scope = "all",
 }: BrandingSettingsFormProps) {
   const { settings, update, siteLogoUrl, siteIconUrl } = useSiteSettings();
-  const [companyName, setCompanyName] = useState(settings.siteName || "Easy");
+  const [companyName, setCompanyName] = useState(settings.siteName || "Player One");
   const [description, setDescription] = useState(settings.siteDescription || "AI agent orchestration platform");
   // The server no longer sends the existing logo dataURL (it's served as a
   // hosted asset). `logoDataUrl` holds a freshly-adjusted proportional logo;
@@ -161,7 +161,7 @@ export function BrandingSettingsForm({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setCompanyName(settings.siteName || "Easy");
+    setCompanyName(settings.siteName || "Player One");
     setDescription(settings.siteDescription || "AI agent orchestration platform");
     setLogoDataUrl(undefined);
     setLogoTouched(false);
@@ -193,7 +193,7 @@ export function BrandingSettingsForm({
   const showSite = scope === "all" || scope === "site";
 
   const handleSave = useCallback(async () => {
-    const nextName = companyName.trim() || "Easy";
+    const nextName = companyName.trim() || "Player One";
     const nextDescription = description.trim() || "AI agent orchestration platform";
     setSaving(true);
     setError(null);
@@ -313,7 +313,7 @@ export function BrandingSettingsForm({
                 className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
                 value={companyName}
                 onChange={(event) => setCompanyName(event.target.value)}
-                placeholder="Easy"
+                placeholder="Player One"
               />
               <p className="text-[11px] text-muted-foreground">
                 The browser tab title, the dashboard card, and the fallback the app icon is generated from.

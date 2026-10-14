@@ -105,7 +105,7 @@ export function foldStatusPresentation(status: string | null | undefined): FoldS
   }
   return FOLD_STATUS_PRESENTATIONS[status] ?? {
     label: "Unknown",
-    description: "Easy does not yet recognise this index state.",
+    description: "Player One does not yet recognise this index state.",
     tone: "unknown",
   };
 }

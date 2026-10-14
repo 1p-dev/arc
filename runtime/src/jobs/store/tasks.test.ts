@@ -13,7 +13,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
 import type { DomainEvent } from "../../infra/domain-events/types.js";
 import type { Task } from "../../orchestration/types.js";

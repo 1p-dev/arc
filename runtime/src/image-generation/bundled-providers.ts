@@ -44,8 +44,8 @@ export const BUNDLED_IMAGE_GENERATION_PROVIDER_BUILDERS = [
 
 /**
  * Adapters that exist only while their gate is on, read at call time: the test
- * harness's avatar model, `easy-test-harness/avatar-image`, while
- * EASY_TEST_HARNESS_PROVIDER=1 (the gate its chat models share).
+ * harness's avatar model, `player-one-test-harness/avatar-image`, while
+ * PLAYER_ONE_TEST_HARNESS_PROVIDER=1 (the gate its chat models share).
  */
 export function gatedImageGenerationProviders(): ImageGenerationProviderPlugin[] {
   return isTestHarnessProviderEnabled() ? [buildTestHarnessImageGenerationProvider()] : [];

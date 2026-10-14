@@ -2,7 +2,7 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { logDebug, logWarn } from "../logger.js";
 import { loadEmbeddedPiMcpConfig } from "./embedded-pi-mcp.js";
 import {
@@ -123,7 +123,7 @@ async function disposeSession(session: BundleMcpSession) {
 export async function createBundleMcpToolRuntime(params: {
   workspaceDir: string;
   agentId?: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   reservedToolNames?: Iterable<string>;
 }): Promise<BundleMcpToolRuntime> {
   const loaded = loadEmbeddedPiMcpConfig({
@@ -177,7 +177,7 @@ export async function createBundleMcpToolRuntime(params: {
       });
       const client = new mcp.Client(
         {
-          name: "openclaw-bundle-mcp",
+          name: "player-one-bundle-mcp",
           version: "0.0.0",
         },
         {},

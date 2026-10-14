@@ -100,7 +100,7 @@ function readContext(message: AgentMessage | undefined): string | undefined {
 describe("agent reply time context", () => {
   it("always queues the opening reply stamp after the user input", () => {
     const harness = createHarness({
-      messages: [customMessage("openclaw.inbound_context", statementContext), userMessage("hello")],
+      messages: [customMessage("player-one.inbound_context", statementContext), userMessage("hello")],
       now: minuteStart + 20_000,
     });
 
@@ -123,7 +123,7 @@ describe("agent reply time context", () => {
     const harness = createHarness({
       messages: [
         { role: "assistant" } as AgentMessage,
-        customMessage("openclaw.inbound_context", statementContext),
+        customMessage("player-one.inbound_context", statementContext),
         userMessage("next"),
       ],
       now: minuteStart + 40_000,
@@ -138,7 +138,7 @@ describe("agent reply time context", () => {
     const harness = createHarness({
       messages: [
         { role: "assistant" } as AgentMessage,
-        customMessage("openclaw.inbound_context", statementContext),
+        customMessage("player-one.inbound_context", statementContext),
         userMessage("use a tool"),
       ],
       now: minuteStart + 60_000,
@@ -173,7 +173,7 @@ describe("agent reply time context", () => {
   it("uses a pending mid-turn user stamp before deciding on the reply stamp", () => {
     const nextMinuteContext = "[system] time: 1:31:00pm 6/Jul/2026 UTC [/system]";
     const pendingUser = customMessage(
-      "openclaw.mid_turn_message",
+      "player-one.mid_turn_message",
       `A later user turn\n\n${nextMinuteContext}\n\ncontinue`,
       minuteStart + 60_000,
     );
@@ -192,7 +192,7 @@ describe("agent reply time context", () => {
 
   it("places a crossing-minute stamp after pending follow-up input", () => {
     const pendingUser = customMessage(
-      "openclaw.mid_turn_message",
+      "player-one.mid_turn_message",
       `A later user turn\n\n${statementContext}\n\ncontinue`,
     );
     const harness = createHarness({
@@ -280,7 +280,7 @@ describe("agent reply time context with the real Pi loop", () => {
     session.agent.streamFunction = streamFn;
     await session.sendCustomMessage(
       {
-        customType: "openclaw.inbound_context",
+        customType: "player-one.inbound_context",
         content: statementContext,
         display: false,
         details: { source: "request_context" },
@@ -312,7 +312,7 @@ describe("agent reply time context with the real Pi loop", () => {
           })
           .slice(-4),
       ).toEqual([
-        "custom_message:openclaw.inbound_context",
+        "custom_message:player-one.inbound_context",
         "user",
         `custom_message:${REPLY_TIME_CONTEXT_CUSTOM_TYPE}`,
         "assistant",

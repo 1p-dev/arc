@@ -25,8 +25,8 @@ function isBun(): boolean {
 
 function prefersSips(): boolean {
   return (
-    process.env.EASY_IMAGE_BACKEND === "sips" ||
-    (process.env.EASY_IMAGE_BACKEND !== "sharp" && isBun() && process.platform === "darwin")
+    process.env.PLAYER_ONE_IMAGE_BACKEND === "sips" ||
+    (process.env.PLAYER_ONE_IMAGE_BACKEND !== "sharp" && isBun() && process.platform === "darwin")
   );
 }
 

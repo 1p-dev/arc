@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, it, expect } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { CURATED, curatedBareModelCandidates, curatedEffortSpec, curatedSuccessor } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelRoutingConfig } from "../config/types.model-routing.js";
 import {
   buildAllowedModelSet,
@@ -49,7 +49,7 @@ const EXPLICIT_ALLOWLIST_CONFIG = {
       },
     },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 const BUNDLED_ALLOWLIST_CATALOG = [
   { provider: "anthropic", id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
@@ -65,7 +65,7 @@ const ANTHROPIC_OPUS_CATALOG = [
   },
 ];
 
-function resolveAnthropicOpusThinking(cfg: EasyConfig) {
+function resolveAnthropicOpusThinking(cfg: PlayerOneConfig) {
   return resolveThinkingDefault({
     cfg,
     provider: "anthropic",
@@ -101,7 +101,7 @@ function createAgentFallbackConfig(params: { primary?: string; fallbacks?: strin
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 function createProviderWithModelsConfig(provider: string, models: Array<Record<string, unknown>>) {
@@ -114,11 +114,11 @@ function createProviderWithModelsConfig(provider: string, models: Array<Record<s
         },
       },
     },
-  } as Partial<EasyConfig>;
+  } as Partial<PlayerOneConfig>;
 }
 
-function resolveConfiguredRefForTest(cfg: Partial<EasyConfig>) {
-  return resolveConfiguredModelRef({ cfg: cfg as EasyConfig });
+function resolveConfiguredRefForTest(cfg: Partial<PlayerOneConfig>) {
+  return resolveConfiguredModelRef({ cfg: cfg as PlayerOneConfig });
 }
 
 describe("model-selection", () => {
@@ -172,7 +172,7 @@ describe("model-selection", () => {
             providers.map((provider) => [`${provider}:default`, { provider, mode: "api_key" }]),
           ),
         },
-      }) as EasyConfig;
+      }) as PlayerOneConfig;
 
     it("resolves a bare id one catalogue model answers to, with or without a config", () => {
       expect(resolveBareModelRef(uniqueRow.id)).toEqual({
@@ -180,7 +180,7 @@ describe("model-selection", () => {
         ref: { provider: uniqueRow.provider, model: uniqueRow.id },
       });
       expect(parseModelRef(uniqueRow.id)).toEqual({ provider: uniqueRow.provider, model: uniqueRow.id });
-      expect(parseModelRef(uniqueRow.id, undefined, {} as EasyConfig)).toEqual({
+      expect(parseModelRef(uniqueRow.id, undefined, {} as PlayerOneConfig)).toEqual({
         provider: uniqueRow.provider,
         model: uniqueRow.id,
       });
@@ -196,7 +196,7 @@ describe("model-selection", () => {
 
     it("never picks by catalogue order: none connected, or no config, is ambiguous and names each full ref", () => {
       const expected = { kind: "ambiguous", refs: sharedCandidates.map((c) => modelKey(c.provider, c.id)) };
-      expect(resolveBareModelRef(sharedRow.id, {} as EasyConfig)).toEqual(expected);
+      expect(resolveBareModelRef(sharedRow.id, {} as PlayerOneConfig)).toEqual(expected);
       expect(resolveBareModelRef(sharedRow.id)).toEqual(expected);
       expect(parseModelRef(sharedRow.id)).toBeNull();
     });
@@ -227,7 +227,7 @@ describe("model-selection", () => {
     });
 
     it("then reads the operator's own configured model of that id, from one provider", () => {
-      const cfg = { agents: { defaults: { models: { "operator-own/fixture-local-model": {} } } } } as EasyConfig;
+      const cfg = { agents: { defaults: { models: { "operator-own/fixture-local-model": {} } } } } as PlayerOneConfig;
       expect(resolveBareModelRef("fixture-local-model", cfg)).toEqual({
         kind: "resolved",
         ref: { provider: "operator-own", model: "fixture-local-model" },
@@ -245,7 +245,7 @@ describe("model-selection", () => {
     it("resolves a bare id stored in config at boot when it is a unique catalogue id", () => {
       // What the router reads a stored `agents.defaults.model` or an agent's
       // model with: no default provider, the instance's config.
-      const cfg = { agents: { defaults: { model: { primary: uniqueRow.id } } } } as EasyConfig;
+      const cfg = { agents: { defaults: { model: { primary: uniqueRow.id } } } } as PlayerOneConfig;
       expect(resolveModelRefFromString({ raw: uniqueRow.id, cfg })?.ref).toEqual({
         provider: uniqueRow.provider,
         model: uniqueRow.id,
@@ -452,7 +452,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       expect(
         inferUniqueProviderFromConfiguredModels({
@@ -472,7 +472,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       expect(
         inferUniqueProviderFromConfiguredModels({
@@ -491,7 +491,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       expect(
         inferUniqueProviderFromConfiguredModels({
@@ -510,7 +510,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       expect(
         inferUniqueProviderFromConfiguredModels({
@@ -523,7 +523,7 @@ describe("model-selection", () => {
 
   describe("buildModelAliasIndex", () => {
     it("should build alias index from config", () => {
-      const cfg: Partial<EasyConfig> = {
+      const cfg: Partial<PlayerOneConfig> = {
         agents: {
           defaults: {
             models: {
@@ -535,7 +535,7 @@ describe("model-selection", () => {
       };
 
       const index = buildModelAliasIndex({
-        cfg: cfg as EasyConfig,
+        cfg: cfg as PlayerOneConfig,
         defaultProvider: "anthropic",
       });
 
@@ -578,7 +578,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       const result = buildAllowedModelSet({ cfg, catalog: BUNDLED_ALLOWLIST_CATALOG, defaultProvider: "anthropic" });
       expect(result.allowedCatalog.map((entry) => `${entry.provider}/${entry.id}`)).toEqual([
         "anthropic/claude-sonnet-4-5",
@@ -592,7 +592,7 @@ describe("model-selection", () => {
     });
 
     it("admits a superseded key's successor in its place", () => {
-      const cfg = { agents: { defaults: { models: { "anthropic/claude-opus-5": {} } } } } as EasyConfig;
+      const cfg = { agents: { defaults: { models: { "anthropic/claude-opus-5": {} } } } } as PlayerOneConfig;
       const result = buildAllowedModelSet({ cfg, catalog: [], defaultProvider: "anthropic" });
       const successor = curatedSuccessor("anthropic", "claude-opus-5");
       expect(result.allowedKeys.has(`anthropic/${successor}`)).toBe(true);
@@ -604,7 +604,7 @@ describe("model-selection", () => {
     it("still admits a dated snapshot of a current curated row", () => {
       // A provider-style dated snapshot of the provider's current default row.
       const snapshot = `${realCatalogue.recommended("anthropic").ref}-20260630`;
-      const cfg = { agents: { defaults: { models: { [snapshot]: {} } } } } as EasyConfig;
+      const cfg = { agents: { defaults: { models: { [snapshot]: {} } } } } as PlayerOneConfig;
       const result = buildAllowedModelSet({ cfg, catalog: BUNDLED_ALLOWLIST_CATALOG, defaultProvider: "anthropic" });
       expect(result.allowedKeys.has(snapshot)).toBe(true);
     });
@@ -623,7 +623,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       const result = buildAllowedModelSet({
         cfg,
@@ -737,7 +737,7 @@ describe("model-selection", () => {
     });
 
     it("strips trailing auth profile suffix before allowlist matching", () => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             models: {
@@ -745,7 +745,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       const result = resolveAllowedModelRef({
         cfg,
@@ -866,7 +866,7 @@ describe("model-selection", () => {
         (row) => !row.id.includes("/") && curatedBareModelCandidates(row.id).length === 1,
       );
       seedRoutingStore({ default: { models: [unique.id] } });
-      expect(resolveConfiguredModelRef({ cfg: {} as EasyConfig })).toEqual({
+      expect(resolveConfiguredModelRef({ cfg: {} as PlayerOneConfig })).toEqual({
         provider: unique.provider,
         model: unique.id,
       });
@@ -878,20 +878,20 @@ describe("model-selection", () => {
       // through the catalogue alone, so a bare id several providers serve is
       // dropped too, whichever of them are connected.
       seedRoutingStore({ default: { models: ["bare-model-id"] } });
-      expect(resolveConfiguredModelRef({ cfg: {} as EasyConfig })).toBeUndefined();
+      expect(resolveConfiguredModelRef({ cfg: {} as PlayerOneConfig })).toBeUndefined();
       const shared = realCatalogue.where(
         "a row whose bare id several catalogue providers answer to",
         (row) => !row.id.includes("/") && new Set(curatedBareModelCandidates(row.id).map((c) => c.provider)).size > 1,
       );
       seedRoutingStore({ default: { models: [shared.id] } });
-      expect(resolveConfiguredModelRef({ cfg: {} as EasyConfig })).toBeUndefined();
+      expect(resolveConfiguredModelRef({ cfg: {} as PlayerOneConfig })).toBeUndefined();
     });
 
     it("answers no model when nothing is configured and no provider is connected", () => {
       // There is no default model written in code: with nothing routed and no
       // provider connected the router names none, and a turn refuses.
-      const cfg: Partial<EasyConfig> = {};
-      expect(resolveConfiguredModelRef({ cfg: cfg as EasyConfig })).toBeUndefined();
+      const cfg: Partial<PlayerOneConfig> = {};
+      expect(resolveConfiguredModelRef({ cfg: cfg as PlayerOneConfig })).toBeUndefined();
     });
 
     it("should prefer a safelisted configured provider when default provider is not in models.providers", () => {
@@ -920,7 +920,7 @@ describe("model-selection", () => {
       // non-safelisted provider (OpenRouter) must NEVER be picked over a
       // safelisted one. When it is the ONLY provider configured, its flagship
       // IS the implicit default -- the old hardcoded-anthropic answer pointed
-      // at a provider with no usable credential. (On Easy installs the
+      // at a provider with no usable credential. (On Player One installs the
       // curated injection always provides safelisted provider rows, so the
       // original leak scenario still routes safe.)
       const openrouterModel = {
@@ -958,7 +958,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as Partial<EasyConfig>;
+      } as Partial<PlayerOneConfig>;
       expect(resolveConfiguredRefForTest(both)).toEqual({
         provider: "anthropic",
         model: "claude-opus-4-6",
@@ -1000,7 +1000,7 @@ describe("model-selection", () => {
       // compile time (announced once via route.compile log), and with nothing
       // else configured and no provider connected there is no model at all.
       seedRoutingStore({ default: { models: ["openai/"] } });
-      expect(resolveConfiguredModelRef({ cfg: {} as EasyConfig })).toBeUndefined();
+      expect(resolveConfiguredModelRef({ cfg: {} as PlayerOneConfig })).toBeUndefined();
     });
   });
 
@@ -1008,7 +1008,7 @@ describe("model-selection", () => {
     // Fixture-shaped fake ids: this is about filling halves, not about a row.
     it("takes the model a run was handed as it is", () => {
       seedRoutingStore({ default: { models: ["routed-provider/routed-model"] } });
-      expect(resolveRunModelRef({ cfg: {} as EasyConfig, provider: "given", model: "given-model" })).toEqual({
+      expect(resolveRunModelRef({ cfg: {} as PlayerOneConfig, provider: "given", model: "given-model" })).toEqual({
         provider: "given",
         model: "given-model",
       });
@@ -1016,11 +1016,11 @@ describe("model-selection", () => {
 
     it("fills a half the run left empty from the router's default", () => {
       seedRoutingStore({ default: { models: ["routed-provider/routed-model"] } });
-      expect(resolveRunModelRef({ cfg: {} as EasyConfig, provider: "  " })).toEqual({
+      expect(resolveRunModelRef({ cfg: {} as PlayerOneConfig, provider: "  " })).toEqual({
         provider: "routed-provider",
         model: "routed-model",
       });
-      expect(resolveRunModelRef({ cfg: {} as EasyConfig, provider: "given" })).toEqual({
+      expect(resolveRunModelRef({ cfg: {} as PlayerOneConfig, provider: "given" })).toEqual({
         provider: "given",
         model: "routed-model",
       });
@@ -1028,7 +1028,7 @@ describe("model-selection", () => {
 
     it("names no model when neither the run nor the router does", () => {
       seedRoutingStore({});
-      expect(resolveRunModelRef({ cfg: {} as EasyConfig })).toBeUndefined();
+      expect(resolveRunModelRef({ cfg: {} as PlayerOneConfig })).toBeUndefined();
       expect(resolveRunModelRef({ cfg: undefined, provider: "given" })).toBeUndefined();
     });
   });
@@ -1046,7 +1046,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       expect(resolveAnthropicOpusThinking(cfg)).toBe("high");
     });
@@ -1062,7 +1062,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       expect(
         resolveThinkingDefault({
@@ -1084,7 +1084,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       expect(resolveAnthropicOpusThinking(cfg)).toBe("adaptive");
     });
@@ -1092,7 +1092,7 @@ describe("model-selection", () => {
     it("defaults a superseded Anthropic model, and its Bedrock spelling, to its successor's level", () => {
       // Found by role: the id runs as its successor once the pin moves, so it
       // starts at the successor's catalogue default.
-      const cfg = {} as EasyConfig;
+      const cfg = {} as PlayerOneConfig;
       const superseded = realCatalogue.superseded("anthropic");
       const expected = curatedEffortSpec(superseded.provider, superseded.successor.id)?.default;
       expect(expected).toBeDefined();
@@ -1151,7 +1151,7 @@ describe("buildConfiguredModelCatalog curated snapshot", () => {
     // gone -- the snapshot must still populate the configured catalogue.
     const cfg = {
       models: { providers: { anthropic: { models: [] }, openai: { models: [] } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const catalog = buildConfiguredModelCatalog({ cfg });
     const keys = new Set(catalog.map((entry) => modelKey(entry.provider, entry.id)));
     for (const model of INJECTED_CURATED) {
@@ -1166,7 +1166,7 @@ describe("buildConfiguredModelCatalog curated snapshot", () => {
   it("returns empty when no providers block is configured (preserves catalogue fallthrough)", () => {
     // A totally-absent providers block must stay empty so callers fall through
     // to the full pi-ai catalogue rather than being pinned to the snapshot.
-    expect(buildConfiguredModelCatalog({ cfg: {} as EasyConfig })).toEqual([]);
+    expect(buildConfiguredModelCatalog({ cfg: {} as PlayerOneConfig })).toEqual([]);
   });
 
   it("lets a configured row win over the snapshot (neutral while inject runs, no duplicate)", () => {
@@ -1177,7 +1177,7 @@ describe("buildConfiguredModelCatalog curated snapshot", () => {
           anthropic: { models: [{ id: curatedId, name: "Operator Override" }] },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const catalog = buildConfiguredModelCatalog({ cfg });
     const matches = catalog.filter((entry) => modelKey(entry.provider, entry.id) === modelKey("anthropic", curatedId));
@@ -1188,7 +1188,7 @@ describe("buildConfiguredModelCatalog curated snapshot", () => {
   it("preserves custom-provider rows alongside the merged snapshot", () => {
     const cfg = {
       models: { providers: { "my-proxy": { models: [{ id: "house-model", name: "House" }] } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const catalog = buildConfiguredModelCatalog({ cfg });
     expect(catalog.some((entry) => entry.provider === "my-proxy" && entry.id === "house-model")).toBe(true);

@@ -1,6 +1,6 @@
 import { listAgentEntries, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { listDeliveryBindings } from "../config/bindings.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import { SessionStore } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
@@ -38,7 +38,7 @@ export type LegacyLinkSweepSummary = {
  * fresh session in the default Project, exactly as an unmigrated tenant would.
  */
 export async function runLegacyDeliveryLinkSweep(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   log?: (message: string) => void;
 }): Promise<LegacyLinkSweepSummary> {
   const summary: LegacyLinkSweepSummary = { written: 0, skipped: [] };
@@ -138,7 +138,7 @@ export async function runLegacyDeliveryLinkSweep(params: {
     let written: AgentDeliveryBinding[] = [];
     await mutateConfigFile(
       (fresh) => {
-        const config = fresh as EasyConfig;
+        const config = fresh as PlayerOneConfig;
         const pinned = pinnedDeliveries(config);
         written = additions.filter(
           (addition) =>
@@ -180,7 +180,7 @@ function deliveryPeerKey(binding: AgentDeliveryBinding): string {
 }
 
 /** The main sessions and peers a config's delivery bindings already pin. */
-function pinnedDeliveries(cfg: EasyConfig): { pinnedSessionKeys: Set<string>; pinnedPeers: Set<string> } {
+function pinnedDeliveries(cfg: PlayerOneConfig): { pinnedSessionKeys: Set<string>; pinnedPeers: Set<string> } {
   const existing = listDeliveryBindings(cfg);
   return {
     pinnedSessionKeys: new Set(existing.map((b) => b.sessionKey.trim().toLowerCase())),

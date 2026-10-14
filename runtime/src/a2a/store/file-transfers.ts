@@ -36,7 +36,7 @@
  * leave a transfer that failed and then succeeded unable to say so.
  */
 
-import { runEasyDbWrite } from "../../easy-db/database.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { db, optionalNumber, optionalText, type Row } from "./rows.js";
 
 /** Whose half of a transfer a row is. */
@@ -241,7 +241,7 @@ export type RecordA2aFileTransferParams = {
 export async function recordA2aFileTransferOffer(params: RecordA2aFileTransferParams): Promise<A2aFileTransfer> {
   const at = (params.now ?? Date.now)();
   const transferKey = a2aFileTransferKey(params);
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `INSERT INTO a2a_file_transfers (
@@ -308,7 +308,7 @@ export async function startA2aFileTransferAttempt(params: {
   now?: () => number;
 }): Promise<A2aFileTransfer | null> {
   const at = (params.now ?? Date.now)();
-  const result = await runEasyDbWrite(() =>
+  const result = await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_file_transfers
@@ -344,7 +344,7 @@ export async function markA2aFileTransferReceived(params: {
   now?: () => number;
 }): Promise<A2aFileTransfer | null> {
   const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_file_transfers
@@ -380,7 +380,7 @@ export async function deferA2aFileTransferAttempt(params: {
   now?: () => number;
 }): Promise<A2aFileTransfer | null> {
   const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_file_transfers
@@ -407,7 +407,7 @@ export async function markA2aFileTransferFailed(params: {
   now?: () => number;
 }): Promise<A2aFileTransfer | null> {
   const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_file_transfers
@@ -436,7 +436,7 @@ export async function markA2aFileTransferNotified(params: {
   now?: () => number;
 }): Promise<A2aFileTransfer | null> {
   const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare("UPDATE a2a_file_transfers SET notified_state = ?, updated_at = ? WHERE transfer_key = ?")
       .run(params.notifiedState, at, params.transferKey),
@@ -462,7 +462,7 @@ export async function claimA2aFileTransferReceipt(params: {
   now?: () => number;
 }): Promise<A2aFileTransfer | null> {
   const at = (params.now ?? Date.now)();
-  const result = await runEasyDbWrite(() =>
+  const result = await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_file_transfers

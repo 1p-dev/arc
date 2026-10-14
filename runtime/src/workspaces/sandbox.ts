@@ -18,7 +18,7 @@
  * simply START WORKING as grants under the proxy tools -- no migration; the
  * legacy `mountPath` column is ignored (kept in the schema so old rows load).
  */
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { Workspace } from "../orchestration/types.js";
 import { workspaceGet } from "./manager.js";
 

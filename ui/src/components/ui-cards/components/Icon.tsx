@@ -1,6 +1,6 @@
 /**
  * Icon: one of the catalogue's 49 lucide names. A name outside the allow-list
- * (including the reserved lock, key, shield and payment icons kept for Easy's
+ * (including the reserved lock, key, shield and payment icons kept for Player One's
  * own chrome) draws nothing and warns once. Decorative unless the card gives
  * it an accessibility label.
  */

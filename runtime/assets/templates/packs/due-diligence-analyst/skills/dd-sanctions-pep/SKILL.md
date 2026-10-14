@@ -2,7 +2,7 @@
 name: dd-sanctions-pep
 parent: dd-core
 description: "Screening across regimes, transliteration-aware matching, and working every alert to true/false/unresolved — the non-obvious craft, not the checklist."
-metadata: {"easy": {"emoji": "⚖️", "always": false}}
+metadata: {"player-one": {"emoji": "⚖️", "always": false}}
 disable-model-invocation: true
 ---
 

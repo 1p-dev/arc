@@ -38,12 +38,12 @@ vi.mock("@/gateway/settings", () => ({
   loadConfig: () => ({ sidecarToken: "" }),
   saveConfig: vi.fn(),
   defaultConfig: {},
-  getEasyAuthUrl: () => "https://auth.example",
+  getPlayerOneAuthUrl: () => "https://auth.example",
   isDirectMode: () => true,
 }));
 
-vi.mock("@/gateway/easyAuthApi", () => ({
-  createEasyAuthApi: () => ({ revokeDevice: vi.fn(), logout: vi.fn() }),
+vi.mock("@/gateway/playerOneAuthApi", () => ({
+  createPlayerOneAuthApi: () => ({ revokeDevice: vi.fn(), logout: vi.fn() }),
 }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));

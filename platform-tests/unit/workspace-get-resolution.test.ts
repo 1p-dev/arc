@@ -3,14 +3,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { workspaceGet } from "../../runtime/src/workspaces/manager.js";
 
 describe("workspaceGet reference resolution", () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "easy-workspace-get-"));
+    root = await mkdtemp(path.join(tmpdir(), "player-one-workspace-get-"));
     setDbPathForTests(path.join(root, "orchestration.db"));
   });
 

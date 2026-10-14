@@ -45,21 +45,21 @@ async function createAdapterHarness(params?: { pid?: number; argv?: string[]; en
 }
 
 describe("createChildAdapter", () => {
-  const originalServiceMarker = process.env.EASY_SERVICE_MARKER;
+  const originalServiceMarker = process.env.PLAYER_ONE_SERVICE_MARKER;
 
   beforeEach(async () => {
     vi.resetModules();
     ({ createChildAdapter } = await import("./child.js"));
     spawnWithFallbackMock.mockClear();
     killProcessTreeMock.mockClear();
-    delete process.env.EASY_SERVICE_MARKER;
+    delete process.env.PLAYER_ONE_SERVICE_MARKER;
   });
 
   afterAll(() => {
     if (originalServiceMarker === undefined) {
-      delete process.env.EASY_SERVICE_MARKER;
+      delete process.env.PLAYER_ONE_SERVICE_MARKER;
     } else {
-      process.env.EASY_SERVICE_MARKER = originalServiceMarker;
+      process.env.PLAYER_ONE_SERVICE_MARKER = originalServiceMarker;
     }
   });
 
@@ -98,7 +98,7 @@ describe("createChildAdapter", () => {
   it("keeps a private process group in service-managed runtime", async () => {
     const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
     Object.defineProperty(process, "platform", { value: "linux", configurable: true });
-    process.env.EASY_SERVICE_MARKER = "openclaw";
+    process.env.PLAYER_ONE_SERVICE_MARKER = "openclaw";
     try {
       const { adapter } = await createAdapterHarness({ pid: 7777 });
 

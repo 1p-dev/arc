@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { parseInboundUnclaimedPolicy, resolveInboundUnclaimedPolicy } from "./inbound-unclaimed.js";
 
-function cfg(channels: unknown): EasyConfig {
-  return { channels } as unknown as EasyConfig;
+function cfg(channels: unknown): PlayerOneConfig {
+  return { channels } as unknown as PlayerOneConfig;
 }
 
 describe("inbound.unclaimed", () => {

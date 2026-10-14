@@ -14,8 +14,8 @@ That split is the design. Control flow is settled before the flow ever runs and 
 2. **Lint.** The linter runs two passes. Pass 1 is deterministic and structural (`runtime/src/flowdown/lib/pass1.ts`); pass 2 is a semantic review run as a prepared hidden agent task and returns bounded, located findings (`runtime/src/flowdown/builds/semantic-lint-registry.ts`). The agent tool is `flowdown_lint`, the runtime method is `flowdown.lint`, and `flowdown/lint.ts` at the repository root is the same linter as a CLI.
 3. **Compile.** Compiling runs as a background job, not in the chat. A build chat first settles the questions a compiler cannot answer for itself: provider setup, a captured sample event, exact ingress and outbound routes. That state is sealed into a single-use dispatch permit, and the compile job consumes it. A deterministic complexity gate then sends a simple flow to one coding worker and a complex one to a reasoning planner followed by the same worker. The worker writes `artifact.mjs` and `manifest.json`, updates `compilation-notes.md`, and calls `flow_build` itself.
 4. **Build and acceptance.** `flow_build` runs a static check that the artefact can be run safely at all, then runs the declared acceptance cases against it with `FLOWDOWN_TEST_MODE=1`, `FLOWDOWN_ACCEPTANCE_SMOKE=1` and `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1` so nothing leaves the machine. An accepted build is recorded in `flow_builds` with its source hash, its artefact files are promoted to an immutable directory under the build root, its trigger subscriptions are registered, and one `executionProjectId` is pinned from the authenticated build context. Retention keeps the latest accepted builds per flow and never deletes one a run still references.
-5. **Run.** There are two ways in. A trigger fires and the runtime starts the latest accepted build; or an agent or the operator calls the flow directly with typed input against its `## Entry Point` section, through `flow.runs.start` or the `flow_runs_start` tool. The runtime mints a run row and spawns the artefact with `EASY_RUN_ID`, `EASY_FLOW_NAME`, `EASY_INVOCATION_REASON` and `FLOWDOWN_RUNTIME_ENDPOINT` in its environment.
-6. **Suspend and resume.** When a flow waits, for a human answer, a channel reply, a timer or a child run, the artefact registers the wait and exits. The run becomes `suspended` and no process is held open. When a matching event arrives the runtime spawns the artefact again with `EASY_INVOCATION_REASON=resume` and the matched event in `EASY_RESUME_EVENT_JSON`, and the artefact picks up from its own recorded state.
+5. **Run.** There are two ways in. A trigger fires and the runtime starts the latest accepted build; or an agent or the operator calls the flow directly with typed input against its `## Entry Point` section, through `flow.runs.start` or the `flow_runs_start` tool. The runtime mints a run row and spawns the artefact with `PLAYER_ONE_RUN_ID`, `PLAYER_ONE_FLOW_NAME`, `PLAYER_ONE_INVOCATION_REASON` and `FLOWDOWN_RUNTIME_ENDPOINT` in its environment.
+6. **Suspend and resume.** When a flow waits, for a human answer, a channel reply, a timer or a child run, the artefact registers the wait and exits. The run becomes `suspended` and no process is held open. When a matching event arrives the runtime spawns the artefact again with `PLAYER_ONE_INVOCATION_REASON=resume` and the matched event in `PLAYER_ONE_RESUME_EVENT_JSON`, and the artefact picks up from its own recorded state.
 7. **Events.** Every transition appends to `flow_events` and updates the `flow_runs` snapshot in the same transaction, so the run list is a projection of the log, not a second source of truth.
 
 ## The three shapes
@@ -41,7 +41,7 @@ On top of that it matches inbound events to waiting runs and resumes them, media
 | What | Where |
 |---|---|
 | Flow source and sidecars | `flows/<name>/` inside a workspace |
-| Accepted build artefacts | `flowdown-builds` under the state directory, resolved by `easyStatePath` in `runtime/src/canon/paths.ts` |
+| Accepted build artefacts | `flowdown-builds` under the state directory, resolved by `playerOneStatePath` in `runtime/src/canon/paths.ts` |
 | Runs, events, builds, waits, providers | `flow_runs`, `flow_events`, `flow_builds`, `flow_run_waits`, `pending_asks`, `flow_providers` in the orchestration database |
 | Linter, capability check and artefact runtime library | `flowdown/` at the repository root |
 | Runtime, builds and ingress | `runtime/src/flowdown/` |
@@ -56,7 +56,7 @@ A run detail page (`/manage/flows/<runId>`) draws the flow as a graph with the a
 
 ## Maturity
 
-Flows are early access. They work and are in active development, and the shipped `easy-flows` skill tells agents to say so whenever they offer to set one up.
+Flows are early access. They work and are in active development, and the shipped `player-one-flows` skill tells agents to say so whenever they offer to set one up.
 
 An artefact process does not survive a runtime restart, and an in-flight run is not resumed where it stopped. At boot the reconciler in `runtime/src/flowdown/runtime/artifact-runner.ts` walks every run still marked `running` and settles it, marking it `suspended` when it has open waits, so the dispatcher can still resume it when a matching event arrives, and `failed` with `terminalReason: "orphaned_on_boot"` when it has none. Runs already suspended or awaiting a child are unaffected, because their deadlines are re-derived from the database on every sweep.
 

@@ -19,7 +19,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { EASY_STATE_DIR_ENV } from "../../runtime/src/canon/env-names.js";
+import { PLAYER_ONE_STATE_DIR_ENV } from "../../runtime/src/canon/env-names.js";
 
 import { resolveStorePath, SessionStore } from "../../runtime/src/config/sessions.js";
 import { todoHandlers } from "../../runtime/src/gateway/server-methods/todo.js";
@@ -49,14 +49,14 @@ function literalStorePath(stateDir: string, agentId: string): string {
 
 beforeAll(() => {
   root = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "platform-todo-rpc-"));
-  for (const name of [EASY_STATE_DIR_ENV.easy, EASY_STATE_DIR_ENV.legacy]) {
+  for (const name of [PLAYER_ONE_STATE_DIR_ENV.easy, PLAYER_ONE_STATE_DIR_ENV.legacy]) {
     previousEnv[name] = process.env[name];
   }
-  // The Easy name carries the fixture; the legacy twin is cleared (composed
+  // The Player One name carries the fixture; the legacy twin is cleared (composed
   // from the canon pair).
-  process.env.EASY_STATE_DIR = nodePath.join(root, "state");
-  delete process.env[EASY_STATE_DIR_ENV.legacy];
-  nodeFs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
+  process.env.PLAYER_ONE_STATE_DIR = nodePath.join(root, "state");
+  delete process.env[PLAYER_ONE_STATE_DIR_ENV.legacy];
+  nodeFs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 });
 
 afterAll(() => {
@@ -69,7 +69,7 @@ afterAll(() => {
 
 describe("the conversation TODO store path", () => {
   it("resolves what the plugin's literal resolved, for all three routes into it", () => {
-    const stateDir = process.env.EASY_STATE_DIR!;
+    const stateDir = process.env.PLAYER_ONE_STATE_DIR!;
     // An explicit agentId.
     expect(resolveStorePath(undefined, { agentId: "support" })).toBe(
       literalStorePath(stateDir, "support"),
@@ -90,7 +90,7 @@ describe("the conversation TODO store path", () => {
     // lay their filesystems out differently, so a path that works on one host
     // proves nothing about another.
     expect(resolveStorePath(undefined, { agentId: "main" })).toContain(
-      process.env.EASY_STATE_DIR!,
+      process.env.PLAYER_ONE_STATE_DIR!,
     );
   });
 });

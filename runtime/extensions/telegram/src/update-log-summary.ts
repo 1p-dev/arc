@@ -1,4 +1,4 @@
-import { formatMessageLogSummary, type MessageLogValue } from "easy/plugin-sdk/channel-inbound";
+import { formatMessageLogSummary, type MessageLogValue } from "player-one/plugin-sdk/channel-inbound";
 
 // Kinds of attachment or structured content a Telegram message can carry. Only the kind is logged.
 const TELEGRAM_CONTENT_KINDS = [

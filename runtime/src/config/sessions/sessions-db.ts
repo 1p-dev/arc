@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { runSqliteWrite } from "../../easy-db/write-slot.js";
+import { runSqliteWrite } from "../../player-one-db/write-slot.js";
 import { recordLoopHolder } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
@@ -51,7 +51,7 @@ const READ_ALL_WARN_MS = 100;
  * runs the event loop, so a contended statement stops the whole process for as
  * long as it lasts. That is the floor for every synchronous writer that cannot
  * reach `runSessionsDbWrite`, and the reason an `async` caller should not pay
- * it. See `easy-db/write-slot.ts` for the measurement.
+ * it. See `player-one-db/write-slot.ts` for the measurement.
  */
 export const SESSIONS_DB_BUSY_TIMEOUT_MS = 5_000;
 
@@ -117,7 +117,7 @@ function sessionsDbPath(): string {
     return dbPathOverride;
   }
   // Hermetic tests never touch a developer's real sessions.db.
-  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
+  if (process.env.VITEST || process.env.PLAYER_ONE_TEST_FAST === "1") {
     return ":memory:";
   }
   return path.join(resolveStateDir(), "sessions.db");
@@ -410,7 +410,7 @@ function migrate(db: DatabaseSync): void {
   // the only selective predicate -- the team query -- and `spawnDepth` follows
   // so reading a team level by level is index-only rather than a sort.
   // `spawnDepth` gets no index of its own: on its own it selects most of the
-  // store, and the sidebar's helper/lead filter runs against the easy.db
+  // store, and the sidebar's helper/lead filter runs against the 1p.db
   // session_index projection, not this table.
   //
   // Absence-gated for the same reason the #735 block above is, and the two
@@ -1082,10 +1082,10 @@ export function dbReadAllEntries(storePath: string, caller: string): Record<stri
   // is what says whether a caller should have been a point query
   // (`dbReadEntry`) or a page (`dbListEntries`).
   const startedAt = Date.now();
-  // [EASY_SESSION_READALL_DEBUG] the call site on top of the timing, for a
+  // [PLAYER_ONE_SESSION_READALL_DEBUG] the call site on top of the timing, for a
   // session that is hunting one specific caller. Off unless the env var is set;
   // never throws.
-  const wantStack = Boolean(process.env.EASY_SESSION_READALL_DEBUG);
+  const wantStack = Boolean(process.env.PLAYER_ONE_SESSION_READALL_DEBUG);
   let count = 0;
   for (const row of stmt(
     s,
@@ -1609,7 +1609,7 @@ const UPSERT_SQL = `
  *
  * Every ordinary webchat turn makes several writes through this store, and on
  * this platform another PROCESS can hold the WAL single-writer lock -- a CLI
- * invocation, a sandboxed runtime principal, an `easy-vault` wrapper. With the
+ * invocation, a sandboxed runtime principal, an `player-one-vault` wrapper. With the
  * pragma alone each contended write stops the loop for up to five seconds; the
  * 0.3.194 shakedown's window carried blocks of 2027, 1828, 1706 and 1201 ms
  * around four concurrent turns. This waits in JavaScript instead, handing the
@@ -1871,7 +1871,7 @@ export type SessionCombinedListFilter = {
   /**
    * Keys another authority already matched `search` against, OR-ed into the
    * search: the chat catalogue's stored first message (#734), which lives in
-   * easy.db and so cannot join this query. Compared with the canonical key,
+   * 1p.db and so cannot join this query. Compared with the canonical key,
    * lower-cased and trimmed as that is. Ignored without `search`.
    */
   searchKeys?: readonly string[];

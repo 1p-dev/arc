@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EASY_CONFIG_PATH_ENV } from "../../runtime/src/canon/env-names.js";
+import { PLAYER_ONE_CONFIG_PATH_ENV } from "../../runtime/src/canon/env-names.js";
 
 import { resetFoldClientStateForTests } from "../../runtime/src/knowledge/fold-client.js";
 
@@ -39,7 +39,7 @@ type FoldClientModule = typeof import("../../runtime/src/knowledge/fold-client.j
 
 let stateDir: string;
 let configPath: string;
-const ENV_KEYS = ["FOLD_URL", EASY_CONFIG_PATH_ENV.easy, EASY_CONFIG_PATH_ENV.legacy] as const;
+const ENV_KEYS = ["FOLD_URL", PLAYER_ONE_CONFIG_PATH_ENV.easy, PLAYER_ONE_CONFIG_PATH_ENV.legacy] as const;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(async () => {
@@ -48,8 +48,8 @@ beforeEach(async () => {
     delete process.env[key];
   }
   stateDir = await mkdtemp(path.join(os.tmpdir(), "fold-client-endpoint-"));
-  configPath = path.join(stateDir, "easy.json");
-  process.env.EASY_CONFIG_PATH = configPath;
+  configPath = path.join(stateDir, "1p.json");
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   resetFoldClientStateForTests();
   vi.resetModules();
 });

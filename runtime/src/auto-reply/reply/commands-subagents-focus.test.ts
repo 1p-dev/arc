@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../../agents/subagent-registry.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
 import { installSubagentsCommandCoreMocks } from "./commands-subagents.test-mocks.js";
 
@@ -71,7 +71,7 @@ const { buildCommandTestParams } = await import("./commands-spawn.test-harness.j
 
 const baseCfg = {
   session: { mainKey: "main", scope: "per-sender" },
-} satisfies EasyConfig;
+} satisfies PlayerOneConfig;
 
 function createDiscordCommandParams(commandBody: string) {
   const params = buildCommandTestParams(commandBody, baseCfg, {
@@ -99,7 +99,7 @@ function createTelegramTopicCommandParams(commandBody: string) {
   return params;
 }
 
-function createMatrixThreadCommandParams(commandBody: string, cfg: EasyConfig = baseCfg) {
+function createMatrixThreadCommandParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   const params = buildCommandTestParams(commandBody, cfg, {
     Provider: "matrix",
     Surface: "matrix",
@@ -112,7 +112,7 @@ function createMatrixThreadCommandParams(commandBody: string, cfg: EasyConfig = 
   return params;
 }
 
-function createMatrixRoomCommandParams(commandBody: string, cfg: EasyConfig = baseCfg) {
+function createMatrixRoomCommandParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   const params = buildCommandTestParams(commandBody, cfg, {
     Provider: "matrix",
     Surface: "matrix",
@@ -257,7 +257,7 @@ describe("/focus, /unfocus, /agents", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const result = await focusCodexAcp(createMatrixRoomCommandParams("/focus codex-acp", cfg));
 
@@ -283,7 +283,7 @@ describe("/focus, /unfocus, /agents", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const result = await focusCodexAcp(createMatrixRoomCommandParams("/focus codex-acp", cfg));
 

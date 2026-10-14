@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
-import { jsonResult, readNumberParam, readStringParam } from "easy/plugin-sdk/agent-runtime";
-import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
+import { jsonResult, readNumberParam, readStringParam } from "player-one/plugin-sdk/agent-runtime";
+import type { PlayerOnePluginApi } from "player-one/plugin-sdk/plugin-runtime";
 import { runTavilyExtract } from "./tavily-client.js";
 
 function optionalStringEnum<const T extends readonly string[]>(values: T, options: { description?: string } = {}) {
@@ -44,7 +44,7 @@ const TavilyExtractToolSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export function createTavilyExtractTool(api: EasyPluginApi) {
+export function createTavilyExtractTool(api: PlayerOnePluginApi) {
   return {
     name: "tavily_extract",
     label: "Tavily Extract",

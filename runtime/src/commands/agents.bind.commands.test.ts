@@ -241,8 +241,8 @@ describe("agents commands find agents the way the runtime does", () => {
 
   beforeEach(() => {
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agents-bind-files-"));
-    vi.stubEnv("EASY_AGENT_FILES", "only");
-    vi.stubEnv("EASY_STATE_DIR", stateDir);
+    vi.stubEnv("PLAYER_ONE_AGENT_FILES", "only");
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
     // The runtime registers main in a file too.
     for (const agent of [
       { id: "main", default: true },

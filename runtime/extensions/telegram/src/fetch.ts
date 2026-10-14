@@ -1,12 +1,12 @@
 import * as dns from "node:dns";
-import type { TelegramNetworkConfig } from "easy/plugin-sdk/config-runtime";
+import type { TelegramNetworkConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   createPinnedLookup,
   hasEnvHttpProxyConfigured,
   resolveFetch,
   type PinnedDispatcherPolicy,
-} from "easy/plugin-sdk/infra-runtime";
-import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/infra-runtime";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
 import { Agent, EnvHttpProxyAgent, ProxyAgent, fetch as undiciFetch } from "undici";
 import { resolveTelegramAutoSelectFamilyDecision, resolveTelegramDnsResultOrderDecision } from "./network-config.js";
 import { getProxyUrlFromFetch } from "./proxy.js";

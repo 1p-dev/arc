@@ -124,7 +124,7 @@ import { uiCardsTools } from "../../ui-cards/index.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
 import { createBackupStatusTool } from "../../backup/status-tool.js";
-import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
+import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { createContextConnectionsTool } from "../../context-connections/tool.js";
 import { createEngramStatusTool } from "../../engram/status-tool.js";
 import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
@@ -200,17 +200,17 @@ import { createToolsManageTool } from "./tools-manage.js";
 import { createToolsSearchTool } from "./tools-search.js";
 // The canon's bundled-content root (the chunk 23 roots step): the same answer
 // the plugin's skills-sync shim gives.
-const bundledRoots = () => [resolveEasyBundledContentDir("")];
+const bundledRoots = () => [resolvePlayerOneBundledContentDir("")];
 const refreshSkillIndex = (log: { info: (msg: string) => void; warn: (msg: string) => void }) =>
   refreshSkillIndexWithRoots(log, bundledRoots());
 // The operator's right-panel tools were written inside workspaces/tools.ts and
-// reached the plugin through easy-workspaces until 2026-08-29. They touch no
+// reached the plugin through player-one-workspaces until 2026-08-29. They touch no
 // workspace, so they moved to chunk 14 and carry their own seam.
 
 /**
  * Register every "agent-facing" tool factory with the plugin API. Each
  * `api.registerTool(factory)` call here adds a tool that becomes callable
- * from any LLM turn (subject to per-agent toolset config in openclaw.json).
+ * from any LLM turn (subject to per-agent toolset config in 1p.json).
  *
  * Must be called AFTER the `api.registerTool` wrap is installed in
  * `index.ts` — that wrap captures each factory's schema into the
@@ -644,8 +644,8 @@ export function installCoreAgentTools(): void {
   // continuation live-attach replaced.
   api.registerTool((ctx: any) => createToolsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => {
-    // ctx.senderIsOwner: Easy passes the run's owner flag into the plugin
-    // tool context (easy-tools.ts). tools_load uses it to refuse owner-only
+    // ctx.senderIsOwner: Player One passes the run's owner flag into the plugin
+    // tool context (player-one-tools.ts). tools_load uses it to refuse owner-only
     // loads for a non-owner sender (e.g. a spawned subagent) up-front rather than
     // "loading" a name that can never dispatch.
     return createToolsLoadTool(ctx.sessionKey, ctx.agentId, ctx.senderIsOwner, {

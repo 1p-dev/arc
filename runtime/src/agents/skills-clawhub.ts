@@ -277,7 +277,7 @@ async function performClawHubSkillInstall(params: ClawHubInstallParams): Promise
     try {
       const install = await withExtractedArchiveRoot({
         archivePath: archive.archivePath,
-        tempDirPrefix: "easy-skill-clawhub-",
+        tempDirPrefix: "player-one-skill-clawhub-",
         timeoutMs: 120_000,
         rootMarkers: ["SKILL.md"],
         onExtracted: async (rootDir) =>

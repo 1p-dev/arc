@@ -35,7 +35,7 @@ document.body.classList.add("bg-background", "text-foreground");
 function record(uiId: string, title: string, summary: string | undefined, components: Wire[], data: Record<string, unknown> = {}): CardRecord {
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId,
     sessionKey: "agent:main:aa:gallery-polish",
     projectId: null,

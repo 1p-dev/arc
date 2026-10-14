@@ -8,7 +8,7 @@
  */
 
 import * as nodePath from "path";
-import { resolveEasyManagedSkillsDir } from "../../canon/paths.js";
+import { resolvePlayerOneManagedSkillsDir } from "../../canon/paths.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
@@ -30,7 +30,7 @@ export interface FlowEditorSessionState {
  * half-working shape rather than a clean failure.
  */
 export const flowEditorSessions = resolveGlobalSingleton(
-  Symbol.for("easy.agents.flow-editor-sessions"),
+  Symbol.for("player-one.agents.flow-editor-sessions"),
   () => new Map<string, FlowEditorSessionState>(),
 );
 
@@ -50,7 +50,7 @@ export function getFlowEditorState(sessionKey: string): FlowEditorSessionState |
 
 export function buildFlowEditorDirective(sessionKey: string): string {
   const state = flowEditorSessions.get(sessionKey);
-  const managedSkillsDir = resolveEasyManagedSkillsDir();
+  const managedSkillsDir = resolvePlayerOneManagedSkillsDir();
   const flowRouterSkillPath = nodePath.join(managedSkillsDir, "flow-router", "SKILL.md");
   const flowdownSkillPath = nodePath.join(managedSkillsDir, "flowdown", "SKILL.md");
 

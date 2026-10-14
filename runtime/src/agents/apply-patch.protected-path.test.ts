@@ -11,19 +11,19 @@ describe("applyPatch protected paths", () => {
   let previousStateDir: string | undefined;
 
   beforeEach(async () => {
-    previousStateDir = process.env.EASY_STATE_DIR;
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-protected-patch-"));
+    previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-protected-patch-"));
     stateDir = path.join(root, "state");
     workspaceDir = path.join(stateDir, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });
-    process.env.EASY_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
   });
 
   afterEach(async () => {
     if (previousStateDir === undefined) {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
-      process.env.EASY_STATE_DIR = previousStateDir;
+      process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
     }
     if (root) {
       await fs.rm(root, { recursive: true, force: true });
@@ -32,7 +32,7 @@ describe("applyPatch protected paths", () => {
 
   it("blocks add, update and delete operations against protected state", async () => {
     const vaultPath = path.join(stateDir, "vault.db");
-    const configPath = path.join(stateDir, "openclaw.json");
+    const configPath = path.join(stateDir, "1p.json");
     await fs.writeFile(vaultPath, "before\n");
 
     const addPatch = `*** Begin Patch

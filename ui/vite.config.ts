@@ -107,7 +107,7 @@ export default defineConfig(({ mode }) => ({
       },
       // Phase 49 (same-origin runtime proxy): the UI connects to
       // ws://<page-host>:3248/gateway and vite forwards the WS upgrade
-      // to the openclaw gateway on loopback. Lets the dashboard work
+      // to the 1p gateway on loopback. Lets the dashboard work
       // from anywhere that can reach this dev server (Cloudflare Tunnel,
       // Tailscale, ngrok, LAN host).
       "/gateway": {
@@ -139,7 +139,7 @@ export default defineConfig(({ mode }) => ({
         changeOrigin: true,
         secure: true,
       },
-      // A coding harness's MCP endpoint (planning/easy-mcp/README.md), so the
+      // A coding harness's MCP endpoint (planning/player-one-mcp/README.md), so the
       // setup lines the API keys page shows work against the dev server too.
       "/mcp": {
         target: gatewayHttpTarget,
@@ -152,12 +152,12 @@ export default defineConfig(({ mode }) => ({
         secure: false,
       },
       "/oauth/callback": {
-        target: "https://openclaw.gateway",
+        target: "https://player-one.gateway",
         changeOrigin: true,
         secure: true,
       },
       "/plugin/team-orchestration/oauth/callback": {
-        target: "https://openclaw.gateway",
+        target: "https://player-one.gateway",
         changeOrigin: true,
         secure: true,
       },

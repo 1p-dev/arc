@@ -59,8 +59,8 @@ function dumpedRows(bundle: InstanceBundle, database: string, table: string): nu
   return bundle.rows.find((dump) => dump.database === database && dump.table === table)?.rowCount ?? 0;
 }
 
-/** Where the archive keeps a Workspace's own plugins: `workspaces/<id>/files/.openclaw/extensions/<name>/...`. */
-const WORKSPACE_PLUGIN_ENTRY = /^workspaces\/[^/]+\/files\/\.openclaw\/extensions\/([^/]+)/;
+/** Where the archive keeps a Workspace's own plugins: `workspaces/<id>/files/.1p/extensions/<name>/...`. */
+const WORKSPACE_PLUGIN_ENTRY = /^workspaces\/[^/]+\/files\/\.1p\/extensions\/([^/]+)/;
 
 /** The plugins in restored Workspaces' own plugin folders, by name, from the archive's entry names. */
 export function workspacePluginNames(entryNames: readonly string[]): string[] {
@@ -106,7 +106,7 @@ export function describeRestoreBrings(input: {
   const mcp = isRecord(config.mcp) && isRecord(config.mcp.servers) ? Object.keys(config.mcp.servers) : [];
   const defaults = isRecord(input.execApprovals) ? input.execApprovals.defaults : undefined;
   const mode = isRecord(defaults) && typeof defaults.mode === "string" ? defaults.mode : null;
-  const peers = dumpedRows(bundle, "easy.db", "a2a_peers");
+  const peers = dumpedRows(bundle, "1p.db", "a2a_peers");
   // Only a config the bundle carries `secrets` in: without secrets it never does.
   const providerBlock = bundle.configKeys.includes("secrets") && isRecord(config.secrets) ? config.secrets : {};
   const secretProviders = isRecord(providerBlock.providers)
@@ -120,7 +120,7 @@ export function describeRestoreBrings(input: {
     ...store("hostedApps", apps, "paused"),
     ...store("mcpServers", mcp, "live"),
     ...(mode ? store("execPermissionMode", [mode], "live") : []),
-    ...store("apiKeys", [], "notRestored", dumpedRows(bundle, "easy.db", "api_keys")),
+    ...store("apiKeys", [], "notRestored", dumpedRows(bundle, "1p.db", "api_keys")),
     ...store("a2aPairings", [], input.a2aSameOrigin ? "paused" : "notRestored", peers),
     ...store("secretProviders", secretProviders, "paused"),
   ];

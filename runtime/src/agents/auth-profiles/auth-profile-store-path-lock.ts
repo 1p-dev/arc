@@ -14,8 +14,8 @@ function compareLockIdentity(left: string, right: string): number {
  * per-agent `auth-profiles.json` is routinely absent (single-store agents keep
  * no copy of their own). Falling back to the raw string then makes two
  * spellings of the SAME file two identities: on an instance carrying both
- * config-home names, `<home>/.openclaw/agents/<id>/agent/auth-profiles.json`
- * and `<home>/.easy/agents/<id>/agent/auth-profiles.json` are one file behind
+ * config-home names, `<home>/.1p/agents/<id>/agent/auth-profiles.json`
+ * and `<home>/.1p/agents/<id>/agent/auth-profiles.json` are one file behind
  * a directory symlink, and the boot migration locks them one inside the other.
  * The inner acquisition then waits on the SQLite lock the outer one already
  * holds and the migration times out against itself (mai, 2026-09-03).

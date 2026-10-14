@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { coerceSecretRef, type SecretRef } from "../config/types.secrets.js";
 import type { SecretRefResolveCache } from "./resolve.js";
 import { isRecord } from "./shared.js";
@@ -35,12 +35,12 @@ export type SecretAssignment = {
   vaultConsumer?: string;
 };
 
-export function isNativeEasyVaultRef(ref: SecretRef): boolean {
+export function isNativePlayerOneVaultRef(ref: SecretRef): boolean {
   return ref.source === "vault" && ref.provider === "easy";
 }
 
 export type ResolverContext = {
-  sourceConfig: EasyConfig;
+  sourceConfig: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   cache: SecretRefResolveCache;
   warnings: SecretResolverWarning[];
@@ -48,9 +48,9 @@ export type ResolverContext = {
   assignments: SecretAssignment[];
 };
 
-export type SecretDefaults = NonNullable<EasyConfig["secrets"]>["defaults"];
+export type SecretDefaults = NonNullable<PlayerOneConfig["secrets"]>["defaults"];
 
-export function createResolverContext(params: { sourceConfig: EasyConfig; env: NodeJS.ProcessEnv }): ResolverContext {
+export function createResolverContext(params: { sourceConfig: PlayerOneConfig; env: NodeJS.ProcessEnv }): ResolverContext {
   return {
     sourceConfig: params.sourceConfig,
     env: params.env,

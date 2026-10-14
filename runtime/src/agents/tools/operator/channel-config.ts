@@ -4,7 +4,7 @@
  * Lets an agent configure how the operator wants to be reached: which channels
  * (Telegram, Slack, etc.) and per-urgency routing. Reads and writes
  * `operator.json` in the resolved state directory, through the store beside
- * the registry -- NOT a section of `openclaw.json`, whose root schema is
+ * the registry -- NOT a section of `1p.json`, whose root schema is
  * strict and crash-loops the runtime on an unknown key.
  *
  * Operations:
@@ -19,7 +19,7 @@
  *
  * Moved from the plugin in plugin-migration chunk 16; the body is the
  * plugin's. `plugin/src/register-agent-tools.ts` still registers it, through
- * the `easy/plugin-sdk/easy-operator-channel` seam, until chunk 23 moves that
+ * the `player-one/plugin-sdk/player-one-operator-channel` seam, until chunk 23 moves that
  * registrar.
  */
 

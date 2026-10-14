@@ -54,7 +54,7 @@ type StoredConfig = {
 };
 
 function readStoredConfig(): StoredConfig {
-  return JSON.parse(fs.readFileSync(path.join(env.directory, "easy.json"), "utf8")) as StoredConfig;
+  return JSON.parse(fs.readFileSync(path.join(env.directory, "1p.json"), "utf8")) as StoredConfig;
 }
 
 /** What `skills-sync` did on the failing boots: one more `skills.entries` key, under the config lock. */

@@ -2,7 +2,7 @@
 name: balance-tuning-designer
 parent: game-design-core
 description: "Balance for top-of-skill viability, not a flat win-rate table — read presence over win rate, respect statistical noise, change the cause not the symptom."
-metadata: {"easy": {"emoji": "⚖️", "always": false}}
+metadata: {"player-one": {"emoji": "⚖️", "always": false}}
 disable-model-invocation: true
 ---
 

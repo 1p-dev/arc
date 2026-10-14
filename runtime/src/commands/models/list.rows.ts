@@ -5,7 +5,7 @@ import type { ModelAvailabilityLookup } from "../../agents/availability-annotati
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import { shouldSuppressBuiltInModel } from "../../agents/model-suppression.js";
 import { resolveModelWithRegistry } from "../../agents/pi-embedded-runner/model.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { loadModelRegistry, toModelRow } from "./list.registry.js";
 import type { ConfiguredEntry, ModelRow } from "./list.types.js";
 import { isLocalBaseUrl, modelKey } from "./shared.js";
@@ -18,7 +18,7 @@ type RowFilter = {
 };
 
 type RowBuilderContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   authStore: AuthProfileStore;
   availableKeys?: Set<string>;
   configuredByKey: ConfiguredByKey;
@@ -74,7 +74,7 @@ function buildRow(params: {
   });
 }
 
-export async function loadListModelRegistry(cfg: EasyConfig, opts?: { sourceConfig?: EasyConfig }) {
+export async function loadListModelRegistry(cfg: PlayerOneConfig, opts?: { sourceConfig?: PlayerOneConfig }) {
   const loaded = await loadModelRegistry(cfg, opts);
   return {
     ...loaded,

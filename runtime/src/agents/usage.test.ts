@@ -205,15 +205,15 @@ describe("deriveSessionTokenUsageSnapshot", () => {
     const onPlan = deriveSessionTokenUsageSnapshot({
       usage,
       lastCallUsage,
-      measuredOn: { provider: "easy-fixture-l5-plan", model: "plan-priced", accountPlan: true },
+      measuredOn: { provider: "player-one-fixture-l5-plan", model: "plan-priced", accountPlan: true },
     });
-    expect(onPlan).toMatchObject({ usageModelProvider: "easy-fixture-l5-plan", usageAccountPlan: true });
+    expect(onPlan).toMatchObject({ usageModelProvider: "player-one-fixture-l5-plan", usageAccountPlan: true });
 
     for (const accountPlan of [false, undefined]) {
       const perToken = deriveSessionTokenUsageSnapshot({
         usage,
         lastCallUsage,
-        measuredOn: { provider: "easy-fixture-l5-plan", model: "plan-priced", accountPlan },
+        measuredOn: { provider: "player-one-fixture-l5-plan", model: "plan-priced", accountPlan },
       });
       expect(perToken?.usageAccountPlan).toBeUndefined();
     }

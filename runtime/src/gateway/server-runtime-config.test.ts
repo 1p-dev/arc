@@ -108,15 +108,15 @@ describe("resolveGatewayRuntimeConfig", () => {
     let originalToken: string | undefined;
 
     beforeEach(() => {
-      originalToken = process.env.EASY_GATEWAY_TOKEN;
-      delete process.env.EASY_GATEWAY_TOKEN;
+      originalToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
+      delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
     });
 
     afterEach(() => {
       if (originalToken !== undefined) {
-        process.env.EASY_GATEWAY_TOKEN = originalToken;
+        process.env.PLAYER_ONE_GATEWAY_TOKEN = originalToken;
       } else {
-        delete process.env.EASY_GATEWAY_TOKEN;
+        delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
       }
     });
 
@@ -150,7 +150,7 @@ describe("resolveGatewayRuntimeConfig", () => {
         name: "token mode without token",
         cfg: { gateway: { bind: "lan" as const, auth: { mode: "token" as const } } },
         expectedMessage:
-          "gateway auth mode is token, but no token was configured (set gateway.auth.token or EASY_GATEWAY_TOKEN)",
+          "gateway auth mode is token, but no token was configured (set gateway.auth.token or PLAYER_ONE_GATEWAY_TOKEN)",
       },
       {
         name: "lan binding with explicit none auth",

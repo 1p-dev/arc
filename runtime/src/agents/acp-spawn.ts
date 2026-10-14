@@ -17,7 +17,7 @@ import {
 } from "../channels/thread-bindings-policy.js";
 import { parseDurationMs } from "../cli/parse-duration.js";
 import { loadConfig } from "../config/config.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionEntry, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
 import { ensureSessionTranscriptHeader, resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
 import { callGateway } from "../gateway/call.js";
@@ -114,12 +114,12 @@ export const ACP_SPAWN_SESSION_ACCEPTED_NOTE =
 
 /**
  * The line the spawner reads first when the harness's CLI does not offer the
- * model Easy would send it (agency-agent#852): what was asked for and what the
+ * model Player One would send it (agency-agent#852): what was asked for and what the
  * session runs on instead. Read from the agent's advertised list once the
  * session exists; the first turn makes the same choice when it sends the
  * model. Best effort: a failed read is no notice, never a failed spawn.
  */
-async function spawnModelNotice(cfg: EasyConfig, initialized: AcpSpawnInitializedSession): Promise<string | undefined> {
+async function spawnModelNotice(cfg: PlayerOneConfig, initialized: AcpSpawnInitializedSession): Promise<string | undefined> {
   try {
     return (await chooseSessionHarnessModel({ cfg, ...initialized }))?.notice;
   } catch (error) {
@@ -133,7 +133,7 @@ function withModelNotice(note: string, modelNotice: string | undefined): string 
 }
 
 export function resolveAcpSpawnRuntimePolicyError(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   requesterSessionKey?: string;
   requesterSandboxed?: boolean;
   sandbox?: SpawnAcpSandboxMode;
@@ -205,7 +205,7 @@ function resolveAcpSessionMode(mode: SpawnAcpMode): AcpRuntimeSessionMode {
   return mode === "session" ? "persistent" : "oneshot";
 }
 
-function isHeartbeatEnabledForSessionAgent(params: { cfg: EasyConfig; sessionKey?: string }): boolean {
+function isHeartbeatEnabledForSessionAgent(params: { cfg: PlayerOneConfig; sessionKey?: string }): boolean {
   if (!areSentryEnabled()) {
     return false;
   }
@@ -239,9 +239,9 @@ function isHeartbeatEnabledForSessionAgent(params: { cfg: EasyConfig; sessionKey
 }
 
 function resolveHeartbeatConfigForAgent(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
-}): NonNullable<NonNullable<EasyConfig["agents"]>["defaults"]>["sentry"] {
+}): NonNullable<NonNullable<PlayerOneConfig["agents"]>["defaults"]>["sentry"] {
   const defaults = params.cfg.agents?.defaults?.sentry;
   const overrides = resolveAgentConfig(params.cfg, params.agentId)?.sentry;
   if (!defaults && !overrides) {
@@ -254,7 +254,7 @@ function resolveHeartbeatConfigForAgent(params: {
 }
 
 function hasSessionLocalHeartbeatRelayRoute(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   parentSessionKey: string;
   requesterAgentId: string;
 }): boolean {
@@ -290,7 +290,7 @@ function hasSessionLocalHeartbeatRelayRoute(params: {
 
 function resolveTargetAcpAgentId(params: {
   requestedAgentId?: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
 }): { ok: true; agentId: string } | { ok: false; error: string } {
   const requested = normalizeOptionalAgentId(params.requestedAgentId);
   if (requested) {
@@ -327,7 +327,7 @@ function summarizeError(err: unknown): string {
   return "error";
 }
 
-function resolveRequesterInternalSessionKey(params: { cfg: EasyConfig; requesterSessionKey?: string }): string {
+function resolveRequesterInternalSessionKey(params: { cfg: PlayerOneConfig; requesterSessionKey?: string }): string {
   const { mainKey, alias } = resolveMainSessionAlias(params.cfg);
   const requesterSessionKey = params.requesterSessionKey?.trim();
   return requesterSessionKey
@@ -379,7 +379,7 @@ function resolveConversationIdForThreadBinding(params: {
 }
 
 function prepareAcpThreadBinding(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel?: string;
   accountId?: string;
   to?: string;
@@ -459,7 +459,7 @@ function prepareAcpThreadBinding(params: {
 }
 
 function resolveAcpSpawnRequesterState(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   parentSessionKey?: string;
   ctx: SpawnAcpContext;
 }): AcpSpawnRequesterState {
@@ -534,7 +534,7 @@ function resolveAcpSpawnStreamPlan(params: {
 }
 
 async function initializeAcpSpawnRuntime(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   targetAgentId: string;
   runtimeMode: AcpRuntimeSessionMode;
@@ -585,7 +585,7 @@ async function initializeAcpSpawnRuntime(params: {
       await ensureSessionTranscriptHeader({
         sessionFile: sessionEntry.sessionFile,
         sessionId,
-        easySessionVersion: sessionEntry.easySessionVersion,
+        playerOneSessionVersion: sessionEntry.playerOneSessionVersion,
         cwd: headerCwd,
       });
     } catch (error) {
@@ -607,7 +607,7 @@ async function initializeAcpSpawnRuntime(params: {
 }
 
 async function bindPreparedAcpThread(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   targetAgentId: string;
   label?: string;
@@ -837,7 +837,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   }
 
   // Resolve and auto-create the requested working directory BEFORE any session
-  // state exists. Easy is the user's own computer: a missing directory is a
+  // state exists. Player One is the user's own computer: a missing directory is a
   // directory to create, not an error. Anything that still fails here returns
   // a plain error instead of leaking into runtime-principal provisioning,
   // whose "workspace does not exist" failure surfaced as a misleading

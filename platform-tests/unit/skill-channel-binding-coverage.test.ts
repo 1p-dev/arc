@@ -6,7 +6,7 @@ const repoRoot = path.resolve(import.meta.dirname, "../..");
 const skillsDir = path.join(repoRoot, "runtime", "assets", "skills");
 
 /**
- * Connecting a channel is two halves. The account teaches Easy how to talk to
+ * Connecting a channel is two halves. The account teaches Player One how to talk to
  * the provider; the BINDING decides which agent answers on it and which Project
  * the resulting conversations are filed under.
  *

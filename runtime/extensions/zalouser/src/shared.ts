@@ -1,5 +1,5 @@
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
+import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
 import type { ChannelPlugin } from "../runtime-api.js";
 import { buildChannelConfigSchema, formatAllowFromLowercase } from "../runtime-api.js";
 import {

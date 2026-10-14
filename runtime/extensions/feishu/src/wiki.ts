@@ -1,5 +1,5 @@
 import type * as Lark from "@larksuiteoapi/node-sdk";
-import type { EasyPluginApi } from "../runtime-api.js";
+import type { PlayerOnePluginApi } from "../runtime-api.js";
 import { listEnabledFeishuAccounts } from "./accounts.js";
 import { createFeishuToolClient, resolveAnyEnabledFeishuToolsConfig } from "./tool-account.js";
 import { jsonToolResult, toolExecutionErrorResult, unknownToolActionResult } from "./tool-result.js";
@@ -147,7 +147,7 @@ async function renameNode(client: Lark.Client, spaceId: string, nodeToken: strin
 
 // ============ Tool Registration ============
 
-export function registerFeishuWikiTools(api: EasyPluginApi) {
+export function registerFeishuWikiTools(api: PlayerOnePluginApi) {
   if (!api.config) {
     api.logger.debug?.("feishu_wiki: No config available, skipping wiki tools");
     return;

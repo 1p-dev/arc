@@ -3,7 +3,7 @@ name: heal-troubleshooting
 parent: heal
 description: "General first response when something in Player One looks broken: classify UI, login, connection, external-service access, chat, provider, orchestration and runtime symptoms; try safe user-side checks; use known repair tools; and gate dangerous config changes."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F527"
     always: false
 disable-model-invocation: true
@@ -53,7 +53,7 @@ Only **then** investigate the platform. Do not skip ahead to config.
 
 1. **Is the runtime reachable?** A WebSocket disconnect shows as "reconnecting..." or a greyed-out chat.
 2. **Has the runtime been restarted recently?** A restart drops open sessions; the UI should reconnect automatically but sometimes needs a page reload. A restart that interrupted a reply mid-response also leaves an in-line "runtime restarted" notice in that chat on its next turn -- to confirm or inspect abandoned runs, load the `active-runs` skill and use `oc_active_runs`.
-3. **Check the service registry** (`services.json` at the root of the State directory, or the legacy `~/.openclaw/services.json` on an instance that has not migrated it yet) and ask the operator whether anything else on the box was changed.
+3. **Check the service registry** (`services.json` at the root of the State directory, or the legacy `~/.1p/services.json` on an instance that has not migrated it yet) and ask the operator whether anything else on the box was changed.
 4. **Network / VPN / firewall** on the operator's side -- a surprising amount of "it broke" is local network.
 
 ### An email inbox that went quiet
@@ -73,8 +73,8 @@ Load `slack-connect` for the setup itself; it has the app-specific links. Link S
 
 - **Buttons arrive as plain text** (an operator question's choices, Once / Always / No). `channels.slack.capabilities.interactiveReplies` (per account under `accounts.<accountId>.capabilities`) is not `true`. Confirm: the config read. Builds up to v0.3.280 sent every button as plain text whatever the setting.
 - **Buttons show, but pressing one does nothing** (Slack may show a small warning). Interactivity is off in the Slack app: turn on **Interactivity & Shortcuts**, or replace the manifest with `slack-connect`'s current one. In Socket Mode no Request URL is needed. Confirm: a press leaves no `slack:interaction` line in the logs.
-- **Messages show as the app ("Easy"), not the agent.** The app lacks `chat:write.customize`: add it under **Bot Token Scopes**, then **Reinstall to Workspace**. Only new messages change; messages already posted keep the name they were posted with. Operator questions and approvals are posted as the app by design. On builds up to v0.3.281 a reply streamed into Slack (`channels.slack.streaming` on) is also posted as the app even with the permission. Player One does not need reconnecting after a scope change; if Slack issued a new bot token on reinstall, save it with `slack-connect`'s secure form. Confirm: the Slack account on Messaging carries the notice "Slack shows every message as the app, not the agent that wrote it…" after a refused post, and it clears after the next message posted under an agent's name.
-- **The agent's name shows but not its face.** Slack fetches the picture from the instance's public address, so it needs `EASY_PUBLIC_URL` set to an https address; without one, Slack shows the app's icon. Builds up to v0.3.281 never sent a picture stored on the instance.
+- **Messages show as the app ("Player One"), not the agent.** The app lacks `chat:write.customize`: add it under **Bot Token Scopes**, then **Reinstall to Workspace**. Only new messages change; messages already posted keep the name they were posted with. Operator questions and approvals are posted as the app by design. On builds up to v0.3.281 a reply streamed into Slack (`channels.slack.streaming` on) is also posted as the app even with the permission. Player One does not need reconnecting after a scope change; if Slack issued a new bot token on reinstall, save it with `slack-connect`'s secure form. Confirm: the Slack account on Messaging carries the notice "Slack shows every message as the app, not the agent that wrote it…" after a refused post, and it clears after the next message posted under an agent's name.
+- **The agent's name shows but not its face.** Slack fetches the picture from the instance's public address, so it needs `PLAYER_ONE_PUBLIC_URL` set to an https address; without one, Slack shows the app's icon. Builds up to v0.3.281 never sent a picture stored on the instance.
 - **A Slack message did not update after the question was answered** (its buttons stay, no ✅ mark). On builds up to v0.3.281 the update failed for a message sent to the operator's user id. Confirm: `edit of slack message <ts> failed: Slack channel id is required` in the logs.
 - **One DM split into two chats** (Player One's messages in one, the operator's replies in another). Fixed in v0.3.281: Player One's messages to a bare user id were filed under a channel chat. Confirm by the two chats' keys, `agent:<agent>:slack:channel:u…` against `agent:<agent>:slack:<account>:direct:u…`. Chats from before the fix keep their history where it is.
 - **`missing_scope`**: replace the manifest with `slack-connect`'s current one and reinstall the app; do not retry the call in a loop. **`not_in_channel`**: invite the app to that channel.
@@ -112,7 +112,7 @@ Before reaching for admin-level action, check whether the symptom matches a know
 - "I sent a message in <chat> and the URL still works but the conversation disappeared."
 - "A whole class of recent chats won't open -- the sidebar shows the title but the message area is blank."
 
-**What is wrong at the technical layer:** transcript JSONLs hold content, `sessions.db` is the runtime routing authority, and `easy.db` holds the chat catalogue the sidebar reads. The legacy `session_index` copy in `jobs/orchestration.db` is rollback evidence, not a repair target. This tool addresses the narrow case where an existing easy.db catalogue row has lost its `sessionId`, while `sessions.db` still names a generation whose JSONL is proven present.
+**What is wrong at the technical layer:** transcript JSONLs hold content, `sessions.db` is the runtime routing authority, and `1p.db` holds the chat catalogue the sidebar reads. The legacy `session_index` copy in `jobs/orchestration.db` is rollback evidence, not a repair target. This tool addresses the narrow case where an existing 1p.db catalogue row has lost its `sessionId`, while `sessions.db` still names a generation whose JSONL is proven present.
 
 **What to do:**
 
@@ -122,7 +122,7 @@ Before reaching for admin-level action, check whether the symptom matches a know
    oc_session_index_repair({ apply: false, agentId: "main" })
    ```
    Read `totals.proposedCount`, `totals.skipReasonCounts` and `totals.probeErrorCount`. A proposal means `sessions.db` supplied the identity and the JSONL was proven to be a regular file.
-3. **If the dry-run errors with `sessions_store_empty` or `agent_sessions_store_empty`**: STOP. The state directory is misconfigured (e.g. resolving to `~/.openclaw` instead of `/data/state` on k8s). Do not proceed; tell the operator plainly that the data directory looks wrong and stop. Escalate to an administrator.
+3. **If the dry-run errors with `sessions_store_empty` or `agent_sessions_store_empty`**: STOP. The state directory is misconfigured (e.g. resolving to `~/.1p` instead of `/data/state` on k8s). Do not proceed; tell the operator plainly that the data directory looks wrong and stop. Escalate to an administrator.
 4. **If `proposedCount` is non-zero and the entries in `proposed[]` look like real conversations the operator would have**: apply.
    ```
    oc_session_index_repair({ apply: true, agentId: "main" })
@@ -130,7 +130,7 @@ Before reaching for admin-level action, check whether the symptom matches a know
    Report back in plain language: "I reconnected `<N>` chats that had lost their sidebar link. They should open again now." (Plain English. No "session_index", no "sessionId", no "JSONL".)
 
 **Tool boundary:**
-- It reads runtime identity through SessionStore and writes only an existing easy.db catalogue row.
+- It reads runtime identity through SessionStore and writes only an existing 1p.db catalogue row.
 - It does not write `sessions.db`, transcript JSONLs, Trash proofs, history paging offsets or the legacy orchestration DB copy.
 - It is dry-run by default. `apply: true` is the only write path.
 - The default cap is 200 proposals. If `totals.capHit` is true, review and run another bounded batch.
@@ -178,7 +178,7 @@ Insist, and explain that the system will record their choice if they continue.
 
 Before touching config, show the warning and get confirmation:
 
-> "Heads up before I make this change: if the new value is wrong, the gateway may fail to start and the platform will go down. At that point it cannot be recovered from inside Easy -- someone needs shell access to the server to fix the config file by hand and restart the service. Are you prepared for that possibility, and do you want to continue?"
+> "Heads up before I make this change: if the new value is wrong, the gateway may fail to start and the platform will go down. At that point it cannot be recovered from inside Player One -- someone needs shell access to the server to fix the config file by hand and restart the service. Are you prepared for that possibility, and do you want to continue?"
 
 Then, and only then:
 1. Name exactly what you will change and why (e.g. `some.dotted.path: oldValue → newValue`).

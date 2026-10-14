@@ -324,11 +324,11 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     placeholder: "TypeSafe API key",
     connect: { type: "openai_compat" },
     apiKeyWarning:
-      "TypeSafe is in private preview and is not open to the public yet. You need an invitation from TypeSafe to get a key, and its API may still change. Easy treats it as a beta feature.",
+      "TypeSafe is in private preview and is not open to the public yet. You need an invitation from TypeSafe to get a key, and its API may still change. Player One treats it as a beta feature.",
     apiKeyHelp: {
       url: "https://console.typesafe.ai/settings/keys",
       linkText: "Open your TypeSafe API keys",
-      hint: "create a key in the TypeSafe console, then paste it here. Easy checks it with TypeSafe before saving. Once connected, your agents gain a judge tool and your flows can ask for a judgement by name.",
+      hint: "create a key in the TypeSafe console, then paste it here. Player One checks it with TypeSafe before saving. Once connected, your agents gain a judge tool and your flows can ask for a judgement by name.",
     },
   },
 ];
@@ -992,12 +992,12 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       return;
     }
     if (!res.ok) {
-      failSignIn(res.error?.message ?? "Easy could not start the sign-in and gave no reason. Try again.");
+      failSignIn(res.error?.message ?? "Player One could not start the sign-in and gave no reason. Try again.");
       return;
     }
     const payload = res.payload as { authUrl?: string; sessionId?: string; flowType?: string } | undefined;
     if (!payload?.authUrl || !payload.sessionId) {
-      failSignIn("Easy started the sign-in but did not send the address to sign in at. Try again.");
+      failSignIn("Player One started the sign-in but did not send the address to sign in at. Try again.");
       return;
     }
     setOauthAuthUrl(payload.authUrl);
@@ -1044,12 +1044,12 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setFinishing(false);
     }
     if (!res.ok) {
-      failSignIn(res.error?.message ?? "The sign-in failed and Easy gave no reason. Start the sign-in again.");
+      failSignIn(res.error?.message ?? "The sign-in failed and Player One gave no reason. Start the sign-in again.");
       return;
     }
     if (!isConfirmedSignIn(res.payload)) {
       failSignIn(
-        "Easy answered without confirming the sign-in. Check this account's card: if it still needs signing in, start the sign-in again.",
+        "Player One answered without confirming the sign-in. Check this account's card: if it still needs signing in, start the sign-in again.",
       );
       return;
     }
@@ -1486,7 +1486,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 automatically.
               </p>
               <p className="text-xs text-muted-foreground leading-relaxed" data-provider-data-terms-note>
-                {selected.name} handles your data under its own terms, not Easy's. Check how it uses your data,
+                {selected.name} handles your data under its own terms, not Player One's. Check how it uses your data,
                 including whether it trains on it, before you sign in.{" "}
                 {providerDataTermsCopy(selected.name, "subscription").detail}
               </p>

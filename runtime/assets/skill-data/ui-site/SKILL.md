@@ -4,7 +4,7 @@ description: "Two Admin pages: Branding (/admin/branding), the instance name, de
 tags: [branding, brand, logo, display-logo, icon, app-icon, colours, colors, accent, instance-name, description, user, profile, avatar, role, theme, browser-local, dark-mode, contact-card, sign-in-logo, working-animation, animation, cube-swarm]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F3A8"
 disable-model-invocation: true
 ---

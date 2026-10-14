@@ -8,9 +8,9 @@ Setting a flow up is a conversation. The assistant drives the same tools and run
 
 | Surface | Who calls it | Defined in |
 |---|---|---|
-| Agent tools (`flow_*`, `flowdown_*`, `list_flows`) | an agent in a session, subject to tool policy | `runtime/src/agents/tools/flowdown/` and `runtime/src/gateway/easy-registrations/runtime/` |
-| Management methods (`flow.build`, `flow.runs.*`, `flow.providers.*`, `flow.events.*`, `flow.providerState.*`, `flowdown.*`) | the build chat, the compile job, the web UI and tests | `runtime/src/gateway/easy-registrations/` and `runtime/src/flowdown/rpc.ts` |
-| Runtime verbs (`flow.runtime.*`, `webhook.*`) | a running artefact, through the SDK, the CLI or the method directly | `runtime/src/gateway/easy-registrations/runtime/` and `runtime/src/gateway/easy-registrations/webhooks/` |
+| Agent tools (`flow_*`, `flowdown_*`, `list_flows`) | an agent in a session, subject to tool policy | `runtime/src/agents/tools/flowdown/` and `runtime/src/gateway/player-one-registrations/runtime/` |
+| Management methods (`flow.build`, `flow.runs.*`, `flow.providers.*`, `flow.events.*`, `flow.providerState.*`, `flowdown.*`) | the build chat, the compile job, the web UI and tests | `runtime/src/gateway/player-one-registrations/` and `runtime/src/flowdown/rpc.ts` |
+| Runtime verbs (`flow.runtime.*`, `webhook.*`) | a running artefact, through the SDK, the CLI or the method directly | `runtime/src/gateway/player-one-registrations/runtime/` and `runtime/src/gateway/player-one-registrations/webhooks/` |
 | The `flowdown` CLI | an artefact in any language, plus four local-only commands safe from any shell | `flowdown/runtime/cli/flowdown.mjs` |
 
 The `flowdown-tools` skill draws the line, and the code holds it. Management methods are not for artefacts: an artefact never calls `flow.build` or `flow.providers.setState`, and never writes the contacts directory. It reads contacts through `flow.runtime.contacts.*` and asks a person for anything else, because contacts writes go through one agent tool, `contacts_manage`. Runtime verbs are not for agents either: an agent does not call a verb on someone else's run, it reports into one with `flow_response`.
@@ -19,7 +19,7 @@ Every `flow.*` and `flowdown.*` method is classified `operator.write` in `runtim
 
 ## Agent tools
 
-Tools are registered in two places: `runtime/src/agents/tools/core-tools-install.ts` for the authoring, trigger and inventory tools, and `runtime/src/gateway/easy-registrations/install.ts` for the run, build and variant tools. Registration is not reachability. The "Granted to" column below is the tool policy in `runtime/src/agents/tools/policy/agent-groups-access.ts`, and five registered tools are deliberately granted to nobody.
+Tools are registered in two places: `runtime/src/agents/tools/core-tools-install.ts` for the authoring, trigger and inventory tools, and `runtime/src/gateway/player-one-registrations/install.ts` for the run, build and variant tools. Registration is not reachability. The "Granted to" column below is the tool policy in `runtime/src/agents/tools/policy/agent-groups-access.ts`, and five registered tools are deliberately granted to nobody.
 
 ### Running and inspecting a flow
 
@@ -156,7 +156,7 @@ Inside a run, a human approval is an ask. The artefact calls `rt.ask_human` and 
 | Method | What it does | Key parameters |
 |---|---|---|
 | `flow.runtime.doctor` | Runtime health for a caller: the CLI commands and runtime methods it knows about, the tool descriptors it exposes, and whether a named run exists. | `runId` |
-| `flow.runtime.capabilities` | The feature-availability snapshot. One entry today, `webhooks`, which reports unavailable with a reason when `EASY_PUBLIC_URL` is unset or when `hooks.enabled` is false (`runtime/src/flowdown/runtime/capabilities.ts`). | none |
+| `flow.runtime.capabilities` | The feature-availability snapshot. One entry today, `webhooks`, which reports unavailable with a reason when `PLAYER_ONE_PUBLIC_URL` is unset or when `hooks.enabled` is false (`runtime/src/flowdown/runtime/capabilities.ts`). | none |
 | `flow.conversation-locks.list` | Every held conversation lock. | none |
 | `flow.conversation-locks.clear` | Force-release locks by run, by conversation, or all of them, and unbind the paired session so the agent can take the chat back. | `runId`, or `channel` with `conversationId` and `accountId`, `reason` |
 | `flowdown.lint` | Structural lint over a path. This method runs Pass 1 only and returns its JSON; the semantic pass belongs to the `flowdown_lint` tool. | `path`, `workspaceId`, `projectId`, `flowsDir` |
@@ -176,10 +176,10 @@ The bridge answers 404 for an unknown method, 403 for a method or agent the gran
 
 | Variable | What it carries |
 |---|---|
-| `EASY_RUN_ID`, `EASY_WORKSPACE_ID`, `EASY_FLOW_NAME`, `EASY_AGENT_ID` | run identity |
-| `EASY_INVOCATION_REASON` | `trigger` on the first spawn, `resume` on every later one |
-| `EASY_FLOW_INPUT_JSON` | the start envelope. Past a size threshold the runtime writes it to a file under the app data directory and sets `EASY_FLOW_INPUT_PATH` instead, which the SDK reads transparently |
-| `EASY_RESUME_EVENT_JSON` | the matched event, on a resume, with `EASY_RESUME_EVENT_PATH` as the same file fallback |
+| `PLAYER_ONE_RUN_ID`, `PLAYER_ONE_WORKSPACE_ID`, `PLAYER_ONE_FLOW_NAME`, `PLAYER_ONE_AGENT_ID` | run identity |
+| `PLAYER_ONE_INVOCATION_REASON` | `trigger` on the first spawn, `resume` on every later one |
+| `PLAYER_ONE_FLOW_INPUT_JSON` | the start envelope. Past a size threshold the runtime writes it to a file under the app data directory and sets `PLAYER_ONE_FLOW_INPUT_PATH` instead, which the SDK reads transparently |
+| `PLAYER_ONE_RESUME_EVENT_JSON` | the matched event, on a resume, with `PLAYER_ONE_RESUME_EVENT_PATH` as the same file fallback |
 | `FLOWDOWN_RUNTIME_ENDPOINT` | the bridge URL |
 | `FLOWDOWN_CAPABILITY_GRANT` | the run grant |
 | `FLOWDOWN_RUNTIME_TRANSPORT`, `FLOWDOWN_CLI_PATH` | how to reach the bridge, and where the CLI is |

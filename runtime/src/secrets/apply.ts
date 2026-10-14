@@ -8,7 +8,7 @@ import { AUTH_STORE_VERSION } from "../agents/auth-profiles/constants.js";
 import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
 import { resolveAuthProfileStoreIdentity, withAuthProfileStoreLock } from "../agents/auth-profiles/store.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
-import { resolveStateDir, type EasyConfig } from "../config/config.js";
+import { resolveStateDir, type PlayerOneConfig } from "../config/config.js";
 import type { ConfigWriteOptions } from "../config/io.js";
 import type { SecretProviderConfig } from "../config/types.secrets.js";
 import { normalizeAgentId } from "../routing/session-key.js";
@@ -49,7 +49,7 @@ type ApplyWrite = {
 };
 
 type ProjectedState = {
-  nextConfig: EasyConfig;
+  nextConfig: PlayerOneConfig;
   configPath: string;
   configWriteOptions: ConfigWriteOptions;
   authStoreByPath: Map<string, Record<string, unknown>>;
@@ -186,7 +186,7 @@ export function scrubEnvRaw(
 }
 
 function applyOwnedEnvironmentMigration(params: {
-  nextConfig: EasyConfig;
+  nextConfig: PlayerOneConfig;
   entries: SecretsApplyEnvironmentMigrationEntry[];
   scrubbedValues: Set<string>;
   changedFiles: Set<string>;
@@ -222,7 +222,7 @@ function applyOwnedEnvironmentMigration(params: {
 }
 
 function applyProviderPlanMutations(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   upserts: Record<string, SecretProviderConfig> | undefined;
   deletes: string[] | undefined;
 }): boolean {
@@ -268,7 +268,7 @@ async function projectPlanState(params: {
   env: NodeJS.ProcessEnv;
   write: boolean;
   allowExecInDryRun: boolean;
-  expectedSourceConfig?: EasyConfig;
+  expectedSourceConfig?: PlayerOneConfig;
   environmentMigration?: SecretsApplyEnvironmentMigrationEntry[];
   validate?: boolean;
 }): Promise<ProjectedState> {
@@ -281,7 +281,7 @@ async function projectPlanState(params: {
   if (params.expectedSourceConfig) {
     for (const target of params.plan.targets) {
       const resolved = resolveTarget(target);
-      if (resolved.entry.configFile !== "openclaw.json") {
+      if (resolved.entry.configFile !== "1p.json") {
         continue;
       }
       const currentValue = getPath(snapshot.config, resolved.pathSegments);
@@ -399,7 +399,7 @@ async function projectPlanState(params: {
 
 function applyConfigTargetMutations(params: {
   planTargets: SecretsPlanTarget[];
-  nextConfig: EasyConfig;
+  nextConfig: PlayerOneConfig;
   stateDir: string;
   authStoreByPath: Map<string, Record<string, unknown>>;
   authStoreLockPaths: Set<string>;
@@ -481,7 +481,7 @@ function applyConfigTargetMutations(params: {
 }
 
 function scrubAuthStoresForProviderTargets(params: {
-  nextConfig: EasyConfig;
+  nextConfig: PlayerOneConfig;
   stateDir: string;
   providerTargets: Set<string>;
   scrubbedValues: Set<string>;
@@ -558,7 +558,7 @@ function ensureMutableAuthStore(store: Record<string, unknown> | undefined): Mut
 
 function resolveAuthStoreForTarget(params: {
   target: SecretsPlanTarget;
-  nextConfig: EasyConfig;
+  nextConfig: PlayerOneConfig;
   stateDir: string;
   authStoreByPath: Map<string, Record<string, unknown>>;
 }): { path: string; store: MutableAuthProfileStore } {
@@ -578,18 +578,18 @@ function resolveAuthStoreForTarget(params: {
   return { path: authStorePath, store };
 }
 
-function asConfigPathRoot(store: MutableAuthProfileStore): EasyConfig {
-  return store as unknown as EasyConfig;
+function asConfigPathRoot(store: MutableAuthProfileStore): PlayerOneConfig {
+  return store as unknown as PlayerOneConfig;
 }
 
-function resolveAuthStorePathForAgent(params: { nextConfig: EasyConfig; stateDir: string; agentId: string }): string {
+function resolveAuthStorePathForAgent(params: { nextConfig: PlayerOneConfig; stateDir: string; agentId: string }): string {
   const normalizedAgentId = normalizeAgentId(params.agentId);
   const configuredAgentDir = resolveAgentConfig(params.nextConfig, normalizedAgentId)?.agentDir?.trim();
   if (configuredAgentDir) {
     return resolveUserPath(resolveAuthStorePath(configuredAgentDir));
   }
   // Route through the resolveAuthStorePath seam (not a hand-built path) so the
-  // single-store flag (EASY_AUTH_SINGLE_STORE) covers secret materialisation
+  // single-store flag (PLAYER_ONE_AUTH_SINGLE_STORE) covers secret materialisation
   // too. With the flag off this is byte-for-byte the same per-agent path as
   // before; with it on it resolves the one canonical store like every other
   // reader/writer.
@@ -644,7 +644,7 @@ function ensureAuthProfileContainer(params: {
 function applyAuthProfileTargetMutation(params: {
   target: SecretsPlanTarget;
   resolved: ResolvedPlanTargetEntry["resolved"];
-  nextConfig: EasyConfig;
+  nextConfig: PlayerOneConfig;
   stateDir: string;
   authStoreByPath: Map<string, Record<string, unknown>>;
   scrubbedValues: Set<string>;
@@ -752,7 +752,7 @@ function scrubEnvFiles(params: {
 
 async function validateProjectedSecretsState(params: {
   env: NodeJS.ProcessEnv;
-  nextConfig: EasyConfig;
+  nextConfig: PlayerOneConfig;
   resolvedTargets: ResolvedPlanTargetEntry[];
   authStoreByPath: Map<string, Record<string, unknown>>;
   write: boolean;
@@ -975,7 +975,7 @@ export async function runSecretsApply(params: {
   env?: NodeJS.ProcessEnv;
   write?: boolean;
   allowExec?: boolean;
-  expectedSourceConfig?: EasyConfig;
+  expectedSourceConfig?: PlayerOneConfig;
   environmentMigration?: SecretsApplyEnvironmentMigrationEntry[];
 }): Promise<SecretsApplyResult> {
   const env = params.env ?? process.env;

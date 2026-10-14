@@ -133,7 +133,7 @@ export const ADMIN_NAV: NavNode[] = [
       { key: "admin-site", to: "/admin/branding", label: "Branding", icon: Globe, description: "How this installation looks to everyone: its name, logo and app icon" },
       { key: "admin-user", to: "/admin/user", label: "User", icon: UserRound, description: "A link to your contact card (your name and picture), and the light or dark theme for this browser" },
       { key: "admin-usage", to: "/admin/usage", label: "Usage", description: "Token and cost usage across providers, agents and sessions: where the spend is going", icon: BarChart3 },
-      { key: "admin-backups", to: "/admin/backups", label: "Backups", description: "Back up everything, restore a backup, move to another Easy, or export chosen items", icon: Archive },
+      { key: "admin-backups", to: "/admin/backups", label: "Backups", description: "Back up everything, restore a backup, move to another Player One, or export chosen items", icon: Archive },
     ],
   },
   {

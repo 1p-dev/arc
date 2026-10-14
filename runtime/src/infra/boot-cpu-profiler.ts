@@ -123,7 +123,7 @@
 import fs from "node:fs";
 import * as inspector from "node:inspector";
 import path from "node:path";
-import { easyStatePath } from "../canon/paths.js";
+import { playerOneStatePath } from "../canon/paths.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { openBootStepNames } from "./boot-profiler.js";
@@ -253,7 +253,7 @@ type BootCpuState = {
  * build where it matters.
  */
 const state = resolveGlobalSingleton<BootCpuState>(
-  Symbol.for("easy.infra.boot-cpu-profiler"),
+  Symbol.for("player-one.infra.boot-cpu-profiler"),
   (): BootCpuState => ({
     session: null,
     armed: false,
@@ -275,13 +275,13 @@ const state = resolveGlobalSingleton<BootCpuState>(
 // ---------------------------------------------------------------------------
 
 /**
- * Under the state dir, never a literal path: the state dir is `~/.easy` on a
+ * Under the state dir, never a literal path: the state dir is `~/.1p` on a
  * bare-metal host and `/data/state` on a tenant, and only the canon resolver
  * knows which. The state dir is also the only root that survives a pod roll,
  * which is what a record read by the NEXT boot needs.
  */
 export function bootCpuRecordPath(): string {
-  return state.recordPathOverride ?? easyStatePath(BOOT_CPU_RECORD_BASENAME);
+  return state.recordPathOverride ?? playerOneStatePath(BOOT_CPU_RECORD_BASENAME);
 }
 
 /** Tests only: put the record somewhere a suite may write. `null` restores. */

@@ -2,7 +2,7 @@
 name: ap-invoice-capture
 parent: ap-core
 description: "Intake, OCR/IDP-extract, and GL/tax-code an invoice into clean, audit-ready data — capture and code only, never pay."
-metadata: {"easy": {"emoji": "📥", "always": false}}
+metadata: {"player-one": {"emoji": "📥", "always": false}}
 disable-model-invocation: true
 ---
 

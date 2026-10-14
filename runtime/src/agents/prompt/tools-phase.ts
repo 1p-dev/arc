@@ -8,7 +8,7 @@
 import * as nodeFs from "node:fs";
 import { a2aHostedChatOffersRemoteSend } from "../../a2a/conversation/hosted-turn.js";
 import { resolveA2aOpenTurn } from "../../a2a/open/turn.js";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { readAgentEntryFile } from "../../config/agent-files.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { getPromptConfigCached } from "../prompt-config/config.js";
@@ -17,7 +17,7 @@ import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import { OPEN_TURN_NOT_SANDBOXED_ALLOW } from "../tools/policy/turn-allow-list.js";
 import { gatherToolVisibilityTurnInputs } from "../tools/policy/turn-visibility.js";
 
-const getConfigPath = resolveEasyConfigPath;
+const getConfigPath = resolvePlayerOneConfigPath;
 
 export async function buildToolsPhaseResult(params: {
   agentId: string;
@@ -48,13 +48,13 @@ export async function buildToolsPhaseResult(params: {
     // Sandboxed (jailed) agents: advertise the actual jail allowlist, not a
     // role kernel. The tools phase used to call resolveToolVisibility WITHOUT
     // isSandbox, so getEffectiveToolsConfig took the non-sandbox branch and
-    // returned the WORKER_TOOL_KERNEL; Easy then intersects that with the
+    // returned the WORKER_TOOL_KERNEL; Player One then intersects that with the
     // jail-filtered constructed tools (attempt.ts baseTools step), leaving a
     // jailed agent with only [read, save_memory] -- its own sandbox_ tools
     // and most builtins never reached the model. Source `allow` from the
     // persisted jail floor (agents.list[].tools.sandbox.tools.allow, else the
     // global default, minus deny) unioned with this agent's targeted
-    // sandbox_ dynamics. Fail-closed: Easy only keeps names also in the
+    // sandbox_ dynamics. Fail-closed: Player One only keeps names also in the
     // jail-filtered constructed array, and dispatch is independently gated by
     // isToolReachableBySandboxAgent -- this can never widen the jail.
     // Detect sandbox via the cached helper (reads the COMPOSED config):
@@ -104,7 +104,7 @@ export async function buildToolsPhaseResult(params: {
       // The jail-floor clamp (kernel filtered to the persisted allowlist
       // with `sandbox_` dynamics kept, unioned with the persisted list,
       // minus deny) is the DECIDER's job: resolveTurnAllowList applies it
-      // in the runtime from this floor. Easy's baseTools intersection
+      // in the runtime from this floor. Player One's baseTools intersection
       // remains the backstop -- it keeps only names in the jail-filtered
       // constructed array, so the handover can never widen the jail.
       visibilityInputs.sandboxFloor = {

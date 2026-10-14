@@ -1,7 +1,7 @@
 {
-  "name": "@openclaw/mattermost",
+  "name": "@player-one/mattermost",
   "version": "2026.3.22",
-  "description": "Easy Mattermost channel plugin",
+  "description": "Player One Mattermost channel plugin",
   "type": "module",
   "dependencies": {
     "@sinclair/typebox": "0.34.48",
@@ -9,17 +9,17 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "easy": "workspace:*"
+    "player-one": "workspace:*"
   },
   "peerDependencies": {
-    "easy": ">=2026.3.22"
+    "player-one": ">=2026.3.22"
   },
   "peerDependenciesMeta": {
-    "easy": {
+    "player-one": {
       "optional": true
     }
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],
@@ -37,7 +37,7 @@
       "order": 65
     },
     "install": {
-      "npmSpec": "@openclaw/mattermost",
+      "npmSpec": "@player-one/mattermost",
       "localPath": "extensions/mattermost",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

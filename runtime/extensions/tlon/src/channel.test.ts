@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../api.js";
+import type { PlayerOneConfig } from "../api.js";
 import { tlonPlugin } from "./channel.js";
 
 describe("tlonPlugin config", () => {
   it("formats dm allowlist entries through the shared hybrid adapter", () => {
     expect(
       tlonPlugin.config.formatAllowFrom?.({
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         allowFrom: ["zod", " ~nec "],
       }),
     ).toEqual(["~zod", "~nec"]);
@@ -24,7 +24,7 @@ describe("tlonPlugin config", () => {
               dmAllowlist: ["~zod"],
             },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         accountId: "default",
       }),
     ).toEqual(["~zod"]);

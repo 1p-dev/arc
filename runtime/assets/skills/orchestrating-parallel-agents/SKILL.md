@@ -4,7 +4,7 @@ description: "Run several helper agents at once on shared work and integrate wha
 tier: core
 tags: [orchestration, delegation, parallel, helpers, teammate, coordination, collision, roster, shared-work, integration, context, effort, resume, reporting]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9ED"
     always: false
 disable-model-invocation: true

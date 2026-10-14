@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 // dist/extensions/<id>/node_modules, because the bundle deliberately leaves
 // them external (tsdown.config.ts `deps.neverBundle`) and the loader resolves
 // them from that directory at runtime. Six extensions opt in
-// (`openclaw.bundle.stageRuntimeDependencies`), and this step was ~20 minutes
+// (`player-one.bundle.stageRuntimeDependencies`), and this step was ~20 minutes
 // of a ~25 minute bare-metal deploy on 2026-09-04.
 //
 // Almost all of it was `npm audit`. Measured on one extension (slack, 101
@@ -82,8 +82,8 @@ function shouldStageRuntimeDeps(packageJson) {
 // extension links the runtime as a workspace dependency, and npm knows neither
 // the `workspace:` protocol nor the peer range, so the link is stripped before
 // the runtime install. The rename of 2026-08-29 turned this from "strip
-// openclaw" into "strip both": a name-keyed strip that missed made npm fail on
-// `easy: workspace:*` in the image build.
+// Player One" into "strip both": a name-keyed strip that missed made npm fail on
+// `1p: workspace:*` in the image build.
 const GATEWAY_PACKAGE_NAMES = ["easy", "openclaw"];
 
 function withoutGatewayPackage(section) {
@@ -127,22 +127,22 @@ export function bundledRuntimeInstallArgs() {
 }
 
 // Width, in precedence order: an explicit width wins, then the host-wide
-// EASY_SEQUENTIAL, then four.
+// PLAYER_ONE_SEQUENTIAL, then four.
 //
-// EASY_SEQUENTIAL is the deploy's existing "this host cannot take parallel
+// PLAYER_ONE_SEQUENTIAL is the deploy's existing "this host cannot take parallel
 // build work" switch (host.example.com sets it; it has an OOM history), and build-on-host.sh
-// tests it as NON-EMPTY (`[ -n "${EASY_SEQUENTIAL:-}" ]`). Match that exactly:
-// deploy-remote.sh forwards it to the remote as `EASY_SEQUENTIAL='${EASY_SEQUENTIAL:-}'`,
+// tests it as NON-EMPTY (`[ -n "${PLAYER_ONE_SEQUENTIAL:-}" ]`). Match that exactly:
+// deploy-remote.sh forwards it to the remote as `PLAYER_ONE_SEQUENTIAL='${PLAYER_ONE_SEQUENTIAL:-}'`,
 // so on every deployed host the variable is PRESENT and usually empty. A plain
 // `in process.env` check would read that as "on" and quietly make every deploy
 // serial again.
 function resolveConcurrency(params) {
-  const explicit = params.concurrency ?? process.env.EASY_STAGE_DEPS_CONCURRENCY;
+  const explicit = params.concurrency ?? process.env.PLAYER_ONE_STAGE_DEPS_CONCURRENCY;
   const parsed = Number.parseInt(String(explicit ?? ""), 10);
   if (Number.isFinite(parsed) && parsed >= 1) {
     return Math.min(parsed, MAX_CONCURRENCY);
   }
-  if ((process.env.EASY_SEQUENTIAL ?? "") !== "") {
+  if ((process.env.PLAYER_ONE_SEQUENTIAL ?? "") !== "") {
     return 1;
   }
   return DEFAULT_CONCURRENCY;

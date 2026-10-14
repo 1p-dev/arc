@@ -4,7 +4,7 @@ description: "Render narration or a voiceover where delivery matters through aud
 tier: deferred
 tags: [voiceover, voice-over, narration, narrate, tts, speech, audio_say, elevenlabs, eleven_v4, audio-tags, stability, accent, emphasis, emotion, take]
 metadata:
-  easy:
+  player-one:
     emoji: "🎙️"
 ---
 

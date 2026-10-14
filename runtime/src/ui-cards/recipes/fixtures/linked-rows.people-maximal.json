@@ -26,7 +26,7 @@
             "avatar": "lex"
           },
           "jobTitle": "Legal agent",
-          "worksFor": "Easy"
+          "worksFor": "Player One"
         }
       ],
       "choose": true
@@ -196,7 +196,7 @@
             "avatar": "lex"
           },
           "alt": "Lex",
-          "meta": "Legal agent · Easy"
+          "meta": "Legal agent · Player One"
         }
       ],
       "rows": [
@@ -225,7 +225,7 @@
         {
           "value": "legal-agent",
           "title": "Lex",
-          "meta": "Legal agent · Easy",
+          "meta": "Legal agent · Player One",
           "image": {
             "avatar": "lex"
           },

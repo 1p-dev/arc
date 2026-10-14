@@ -23,7 +23,7 @@ const binding = {
     methods: ["POST"],
     pathPrefixes: ["/v1/"],
     injection: { type: "bearer" as const },
-    envAliases: ["EXAMPLE_API_KEY", "PATH", "LD_PRELOAD", "EASY_VAULT_CAPABILITY", "bad-name"],
+    envAliases: ["EXAMPLE_API_KEY", "PATH", "LD_PRELOAD", "PLAYER_ONE_VAULT_CAPABILITY", "bad-name"],
     allowPrivateNetwork: false,
     allowSameOriginRedirects: false,
     maxRequestBytes: 1024,
@@ -86,8 +86,8 @@ describe("trusted vault exec bridge", () => {
       ),
     ).resolves.toEqual({
       environment: {
-        EASY_VAULT_IMPORT_URL: "http://127.0.0.1:19001/__jobs__/vault/import",
-        EASY_VAULT_IMPORT_CAPABILITY: "agent-import:test-capability-0123456789",
+        PLAYER_ONE_VAULT_IMPORT_URL: "http://127.0.0.1:19001/__jobs__/vault/import",
+        PLAYER_ONE_VAULT_IMPORT_CAPABILITY: "agent-import:test-capability-0123456789",
       },
     });
     expect(begin).toHaveBeenCalledWith(
@@ -131,11 +131,11 @@ describe("trusted vault exec bridge", () => {
       itemId: binding.itemId,
       consumer: binding.consumer,
       environment: {
-        EASY_VAULT_CAPABILITY: "vault-session:test-capability",
-        EASY_VAULT_SESSION_ID: "session-1",
-        EASY_VAULT_BINDING_ID: binding.id,
-        EASY_VAULT_DATA_SOCKET: "/run/easy-vault/data.sock",
-        EXAMPLE_API_KEY: "easy-vault:session-1",
+        PLAYER_ONE_VAULT_CAPABILITY: "vault-session:test-capability",
+        PLAYER_ONE_VAULT_SESSION_ID: "session-1",
+        PLAYER_ONE_VAULT_BINDING_ID: binding.id,
+        PLAYER_ONE_VAULT_DATA_SOCKET: "/run/player-one-vault/data.sock",
+        EXAMPLE_API_KEY: "player-one-vault:session-1",
       },
     });
     expect(prepared.environment).not.toHaveProperty("PATH");
@@ -281,7 +281,7 @@ describe("trusted vault exec bridge", () => {
     const prepared = await prepareVaultExecReferenceUse(
       {
         itemIds: ["item-1"],
-        command: "easy-vault tool --password vault:{item-1}",
+        command: "player-one-vault tool --password vault:{item-1}",
         agentId: "worker-a",
         mainAgentId: "main",
         sessionKey: "agent:worker-a:test:vault-command",
@@ -300,7 +300,7 @@ describe("trusted vault exec bridge", () => {
       { itemId: "item-1", policy: { protocol: "command" } },
     );
     expect(broker.register).toHaveBeenCalledOnce();
-    expect(JSON.parse(prepared.environment.EASY_VAULT_REF_CAPABILITIES)).toEqual({
+    expect(JSON.parse(prepared.environment.PLAYER_ONE_VAULT_REF_CAPABILITIES)).toEqual({
       "item-1": "opaque-command-capability",
     });
     expect(prepared).toMatchObject({
@@ -324,7 +324,7 @@ describe("trusted vault exec bridge", () => {
       prepareVaultExecReferenceUse(
         {
           itemIds: ["item-1"],
-          command: "easy-vault tool --password vault:{item-1}",
+          command: "player-one-vault tool --password vault:{item-1}",
           agentId: "worker-a",
           mainAgentId: "owner",
           sessionKey: "agent:worker-a:test:vault-command-pending",
@@ -355,7 +355,7 @@ describe("trusted vault exec bridge", () => {
       prepareVaultExecReferenceUse(
         {
           itemIds: ["item-1"],
-          command: "easy-vault tool --password vault:{item-1}",
+          command: "player-one-vault tool --password vault:{item-1}",
           agentId: "worker-a",
           mainAgentId: "main",
           sessionKey: "agent:worker-a:test:vault-command-hidden",
@@ -371,7 +371,7 @@ describe("trusted vault exec bridge", () => {
 });
 
 /**
- * The grant gate the launcher path and the Easy Rider path share.
+ * The grant gate the launcher path and the Sidekick path share.
  *
  * `prepareVaultExecReferenceUse` above and `prepareVaultExecReferenceSecrets`
  * below ask the same question of the service -- is every referenced item
@@ -411,7 +411,7 @@ describe("command reference gate, shared by both exec paths", () => {
 
   const referenceInput = {
     itemIds: ["item-1"],
-    command: "easy-vault tool --password vault:{item-1}",
+    command: "player-one-vault tool --password vault:{item-1}",
     agentId: "worker-a",
     mainAgentId: "main",
     sessionKey: "agent:worker-a:test:vault-command",
@@ -425,7 +425,7 @@ describe("command reference gate, shared by both exec paths", () => {
     agentId: "worker-a",
     sessionKey: "agent:worker-a:test:vault-command",
     workspaceRoot: "/workspace/worker-a",
-    runtimeIdentity: "rider-node:rider-1",
+    runtimeIdentity: "sidekick-node:sidekick-1",
   };
 
   it("keeps the launcher path's guard on an empty or oversized reference list", async () => {
@@ -433,14 +433,14 @@ describe("command reference gate, shared by both exec paths", () => {
     const deps = { getService: async () => service as any, broker: { register: vi.fn(), revoke: vi.fn() } as any };
 
     await expect(prepareVaultExecReferenceUse({ ...referenceInput, itemIds: [] }, deps)).rejects.toThrow(
-      "easy-vault command references are invalid",
+      "player-one-vault command references are invalid",
     );
     await expect(
       prepareVaultExecReferenceUse(
         { ...referenceInput, itemIds: Array.from({ length: 33 }, (_, index) => `item-${index}`) },
         deps,
       ),
-    ).rejects.toThrow("easy-vault command references are invalid");
+    ).rejects.toThrow("player-one-vault command references are invalid");
     expect(service.checkItemAccess).not.toHaveBeenCalled();
   });
 
@@ -458,11 +458,11 @@ describe("command reference gate, shared by both exec paths", () => {
       { itemId: "item-1", policy: { protocol: "command" } },
     );
     expect(service.openUseSession).toHaveBeenCalledWith(
-      expect.objectContaining({ runtimeIdentity: "rider-node:rider-1" }),
+      expect.objectContaining({ runtimeIdentity: "sidekick-node:sidekick-1" }),
       { bindingId: "command-binding-1" },
     );
     expect(service.authorizeUseSession).toHaveBeenCalledOnce();
-    // The launcher path registers the session with the broker so `easy-vault`
+    // The launcher path registers the session with the broker so `player-one-vault`
     // can fetch material inside the child. There is no launcher here.
     expect(broker.register).not.toHaveBeenCalled();
     expect(prepared.sessionIds).toEqual(["command-session-1"]);

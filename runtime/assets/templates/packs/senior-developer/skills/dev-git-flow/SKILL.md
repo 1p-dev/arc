@@ -2,7 +2,7 @@
 name: dev-git-flow
 parent: dev-core
 description: Non-obvious git mechanics for clean history — autosquash, git-absorb, --update-refs stacks, rerere, and when conventional commits stop paying.
-metadata: {"easy":{"emoji":"🌿","always":false}}
+metadata: {"player-one":{"emoji":"🌿","always":false}}
 disable-model-invocation: true
 ---
 

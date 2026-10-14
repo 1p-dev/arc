@@ -1,25 +1,25 @@
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
 import {
   adaptScopedAccountAccessor,
   createScopedChannelConfigAdapter,
   createScopedDmSecurityResolver,
-} from "easy/plugin-sdk/channel-config-helpers";
-import { createPairingPrefixStripper, createTextPairingAdapter } from "easy/plugin-sdk/channel-pairing";
+} from "player-one/plugin-sdk/channel-config-helpers";
+import { createPairingPrefixStripper, createTextPairingAdapter } from "player-one/plugin-sdk/channel-pairing";
 import {
   createAllowlistProviderOpenWarningCollector,
   projectAccountConfigWarningCollector,
-} from "easy/plugin-sdk/channel-policy";
-import { createScopedAccountReplyToModeResolver } from "easy/plugin-sdk/conversation-runtime";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
+} from "player-one/plugin-sdk/channel-policy";
+import { createScopedAccountReplyToModeResolver } from "player-one/plugin-sdk/conversation-runtime";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
 import {
   createChannelDirectoryAdapter,
   createRuntimeDirectoryLiveAdapter,
   listResolvedDirectoryEntriesFromSources,
-} from "easy/plugin-sdk/directory-runtime";
-import { buildTrafficStatusSummary } from "easy/plugin-sdk/extension-shared";
-import { createLazyRuntimeNamedExport } from "easy/plugin-sdk/lazy-runtime";
-import { createRuntimeOutboundDelegates } from "easy/plugin-sdk/outbound-runtime";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/directory-runtime";
+import { buildTrafficStatusSummary } from "player-one/plugin-sdk/extension-shared";
+import { createLazyRuntimeNamedExport } from "player-one/plugin-sdk/lazy-runtime";
+import { createRuntimeOutboundDelegates } from "player-one/plugin-sdk/outbound-runtime";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
 import { matrixMessageActions } from "./actions.js";
 import { MatrixConfigSchema } from "./config-schema.js";
 import { resolveMatrixGroupRequireMention, resolveMatrixGroupToolPolicy } from "./group-mentions.js";

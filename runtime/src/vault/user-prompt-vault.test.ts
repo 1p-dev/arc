@@ -53,11 +53,11 @@ let previousStateDir: string | undefined;
 
 beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), "user-prompt-vault-hardening-"));
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_CONFIG_PATH = path.join(root, "openclaw.json");
-  process.env.EASY_STATE_DIR = root;
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify(config));
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(root, "1p.json");
+  process.env.PLAYER_ONE_STATE_DIR = root;
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, JSON.stringify(config));
   invalidateSandboxCache();
   store = new VaultStore({
     dbPath: path.join(root, "vault.db"),
@@ -74,14 +74,14 @@ beforeEach(async () => {
 afterEach(async () => {
   store.close();
   invalidateSandboxCache();
-  if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-  else process.env.EASY_CONFIG_PATH = previousConfigPath;
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+  else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
 });
 
-/** The browser capture route's call shape (gateway/easy-http/handler.ts, operation "user-prompt"). */
+/** The browser capture route's call shape (gateway/player-one-http/handler.ts, operation "user-prompt"). */
 function capture(input: {
   name: string;
   value: string;

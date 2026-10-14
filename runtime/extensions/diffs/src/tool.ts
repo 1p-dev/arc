@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import { Static, Type } from "@sinclair/typebox";
-import type { AnyAgentTool, EasyPluginApi, EasyPluginToolContext } from "../api.js";
+import type { AnyAgentTool, PlayerOnePluginApi, PlayerOnePluginToolContext } from "../api.js";
 import { PlaywrightDiffScreenshotter, type DiffScreenshotter } from "./browser.js";
 import { resolveDiffImageRenderOptions } from "./config.js";
 import { renderDiffDocument } from "./render.js";
@@ -127,11 +127,11 @@ type DiffsToolRawParams = DiffsToolParams & {
 };
 
 export function createDiffsTool(params: {
-  api: EasyPluginApi;
+  api: PlayerOnePluginApi;
   store: DiffArtifactStore;
   defaults: DiffToolDefaults;
   screenshotter?: DiffScreenshotter;
-  context?: EasyPluginToolContext;
+  context?: PlayerOnePluginToolContext;
 }): AnyAgentTool {
   return {
     name: "diffs",
@@ -375,7 +375,7 @@ async function renderDiffArtifactFile(params: {
   };
 }
 
-function buildArtifactContext(context: EasyPluginToolContext | undefined): DiffArtifactContext | undefined {
+function buildArtifactContext(context: PlayerOnePluginToolContext | undefined): DiffArtifactContext | undefined {
   if (!context) {
     return undefined;
   }

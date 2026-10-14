@@ -7,7 +7,7 @@ import { WebSocket } from "ws";
 import { MINIMAL_TEST_GATEWAY_ENV, requestMinimalTestGateway } from "../canon/test-gateway-mode.js";
 import { clearConfigCache, clearRuntimeConfigSnapshot, parseConfigJson5 } from "../config/config.js";
 import { resolveMainSessionKeyFromConfig, saveSessionStore, type SessionEntry } from "../config/sessions.js";
-import { closeOrchestrationDb } from "../easy-db/orchestration-store.js";
+import { closeOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { resetAgentRunContextForTest } from "../infra/agent-events.js";
 import {
   loadOrCreateDeviceIdentity,
@@ -58,15 +58,15 @@ async function getServerModule() {
 const GATEWAY_TEST_ENV_KEYS = [
   "HOME",
   "USERPROFILE",
-  "EASY_STATE_DIR",
-  "EASY_CONFIG_PATH",
-  "EASY_SKIP_BROWSER_CONTROL_SERVER",
-  "EASY_SKIP_GMAIL_WATCHER",
-  "EASY_SKIP_CANVAS_HOST",
-  "EASY_BUNDLED_PLUGINS_DIR",
-  "EASY_SKIP_CHANNELS",
-  "EASY_SKIP_PROVIDERS",
-  "EASY_SKIP_CRON",
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_CONFIG_PATH",
+  "PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER",
+  "PLAYER_ONE_SKIP_GMAIL_WATCHER",
+  "PLAYER_ONE_SKIP_CANVAS_HOST",
+  "PLAYER_ONE_BUNDLED_PLUGINS_DIR",
+  "PLAYER_ONE_SKIP_CHANNELS",
+  "PLAYER_ONE_SKIP_PROVIDERS",
+  "PLAYER_ONE_SKIP_CRON",
   MINIMAL_TEST_GATEWAY_ENV,
 ] as const;
 
@@ -111,11 +111,11 @@ function hasUnsyncedGatewayTestSessionConfig(): boolean {
 
 async function persistTestSessionConfig(): Promise<void> {
   const configPaths = new Set<string>();
-  if (process.env.EASY_CONFIG_PATH) {
-    configPaths.add(process.env.EASY_CONFIG_PATH);
+  if (process.env.PLAYER_ONE_CONFIG_PATH) {
+    configPaths.add(process.env.PLAYER_ONE_CONFIG_PATH);
   }
-  if (process.env.EASY_STATE_DIR) {
-    configPaths.add(path.join(process.env.EASY_STATE_DIR, "openclaw.json"));
+  if (process.env.PLAYER_ONE_STATE_DIR) {
+    configPaths.add(path.join(process.env.PLAYER_ONE_STATE_DIR, "1p.json"));
   }
   const parsedConfigs = new Map<string, Record<string, unknown>>();
   let preservedTemplateStore: string | undefined;
@@ -220,20 +220,20 @@ export async function writeSessionStore(params: {
 
 async function setupGatewayTestHome() {
   gatewayEnvSnapshot = captureEnv([...GATEWAY_TEST_ENV_KEYS]);
-  tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-gateway-home-"));
+  tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-gateway-home-"));
   process.env.HOME = tempHome;
   process.env.USERPROFILE = tempHome;
-  process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
-  delete process.env.EASY_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = path.join(tempHome, ".1p");
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
 }
 
 function applyGatewaySkipEnv(minimalGateway: boolean) {
-  process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
-  process.env.EASY_SKIP_GMAIL_WATCHER = "1";
-  process.env.EASY_SKIP_CANVAS_HOST = "1";
-  process.env.EASY_SKIP_CHANNELS = "1";
-  process.env.EASY_SKIP_PROVIDERS = "1";
-  process.env.EASY_SKIP_CRON = "1";
+  process.env.PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER = "1";
+  process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER = "1";
+  process.env.PLAYER_ONE_SKIP_CANVAS_HOST = "1";
+  process.env.PLAYER_ONE_SKIP_CHANNELS = "1";
+  process.env.PLAYER_ONE_SKIP_PROVIDERS = "1";
+  process.env.PLAYER_ONE_SKIP_CRON = "1";
   if (minimalGateway) {
     // Opt in through the canon writer, never a plain assignment: this runs
     // before EVERY gateway test, so an assignment would overwrite the explicit
@@ -246,9 +246,9 @@ function applyGatewaySkipEnv(minimalGateway: boolean) {
     // in both lanes and against `requestMinimalTestGateway`'s default.
     process.env[MINIMAL_TEST_GATEWAY_ENV] = "0";
   }
-  process.env.EASY_BUNDLED_PLUGINS_DIR = tempHome
-    ? path.join(tempHome, "easy-test-no-bundled-extensions")
-    : "easy-test-no-bundled-extensions";
+  process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = tempHome
+    ? path.join(tempHome, "player-one-test-no-bundled-extensions")
+    : "player-one-test-no-bundled-extensions";
 }
 
 /**
@@ -271,7 +271,7 @@ async function repairQueueCleanupDeps(): Promise<void> {
 async function resetGatewayTestState(options: {
   uniqueConfigRoot: boolean;
   minimalGateway: boolean;
-  /** Close the orchestration store and easy.db before the wipe (see below). */
+  /** Close the orchestration store and 1p.db before the wipe (see below). */
   closeStores: boolean;
 }) {
   // Some tests intentionally use fake timers; ensure they don't leak into runtime suites.
@@ -281,9 +281,9 @@ async function resetGatewayTestState(options: {
     throw new Error("resetGatewayTestState called before temp home was initialized");
   }
   applyGatewaySkipEnv(options.minimalGateway);
-  const stateDir = process.env.EASY_STATE_DIR;
+  const stateDir = process.env.PLAYER_ONE_STATE_DIR;
   if (stateDir) {
-    // The orchestration store (`<stateDir>/jobs/orchestration.db`) and easy.db
+    // The orchestration store (`<stateDir>/jobs/orchestration.db`) and 1p.db
     // are process-wide singletons: an open connection outlives the file it was
     // opened on. Wiping the directory under a live handle leaves the previous
     // boot's rows readable through it, so the next boot found `coordinator-mem`
@@ -315,7 +315,7 @@ async function resetGatewayTestState(options: {
     await fs.mkdir(stateDir, { recursive: true });
   }
   if (options.uniqueConfigRoot) {
-    const suiteRoot = path.join(tempHome, ".openclaw-test-suite");
+    const suiteRoot = path.join(tempHome, ".player-one-test-suite");
     await fs.mkdir(suiteRoot, { recursive: true });
     tempConfigRoot = path.join(suiteRoot, `case-${suiteConfigRootSeq++}`);
     await fs.rm(tempConfigRoot, {
@@ -326,7 +326,7 @@ async function resetGatewayTestState(options: {
     });
     await fs.mkdir(tempConfigRoot, { recursive: true });
   } else {
-    tempConfigRoot = path.join(tempHome, ".openclaw-test");
+    tempConfigRoot = path.join(tempHome, ".player-one-test");
     await fs.rm(tempConfigRoot, {
       recursive: true,
       force: true,
@@ -424,7 +424,7 @@ export function installGatewayTestHooks(options?: {
   scope?: "test" | "suite";
   minimalGateway?: boolean;
   /**
-   * Suite scope only: close the orchestration store and easy.db before each
+   * Suite scope only: close the orchestration store and 1p.db before each
    * test's state-dir wipe, so a gateway booted by the test starts from an
    * empty registry. Off by default because suite-scoped suites keep rows they
    * registered in beforeAll across their tests.
@@ -490,8 +490,8 @@ type GatewayTestMessage = {
   [key: string]: unknown;
 };
 
-const CONNECT_CHALLENGE_NONCE_KEY = "__easyTestConnectChallengeNonce";
-const CONNECT_CHALLENGE_TRACKED_KEY = "__easyTestConnectChallengeTracked";
+const CONNECT_CHALLENGE_NONCE_KEY = "__playerOneTestConnectChallengeNonce";
+const CONNECT_CHALLENGE_TRACKED_KEY = "__playerOneTestConnectChallengeTracked";
 type TrackedWs = WebSocket & Record<string, unknown>;
 
 export function getTrackedConnectChallengeNonce(ws: WebSocket): string | undefined {
@@ -661,8 +661,8 @@ export async function startServerWithClient(
 ) {
   const { wsHeaders, ...gatewayOpts } = opts ?? {};
   let port = await getFreePort();
-  const envSnapshot = captureEnv(["EASY_GATEWAY_TOKEN"]);
-  const prev = process.env.EASY_GATEWAY_TOKEN;
+  const envSnapshot = captureEnv(["PLAYER_ONE_GATEWAY_TOKEN"]);
+  const prev = process.env.PLAYER_ONE_GATEWAY_TOKEN;
   if (typeof token === "string") {
     testState.gatewayAuth = { mode: "token", token };
   }
@@ -672,9 +672,9 @@ export async function startServerWithClient(
       ? (testState.gatewayAuth as { token?: string }).token
       : undefined);
   if (fallbackToken === undefined) {
-    delete process.env.EASY_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
   } else {
-    process.env.EASY_GATEWAY_TOKEN = fallbackToken;
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = fallbackToken;
   }
 
   const started = await startGatewayServerWithRetries({ port, opts: gatewayOpts });
@@ -713,7 +713,7 @@ function resolveDefaultTestDeviceIdentityPath(params: {
     `${params.clientId}-${params.clientMode}-${params.platform}-${params.deviceFamily ?? "none"}-${params.role}`
       .replace(/[^a-zA-Z0-9._-]+/g, "_")
       .toLowerCase();
-  const suiteRoot = process.env.EASY_STATE_DIR ?? process.env.HOME ?? os.tmpdir();
+  const suiteRoot = process.env.PLAYER_ONE_STATE_DIR ?? process.env.HOME ?? os.tmpdir();
   return path.join(suiteRoot, "test-device-identities", `${safe}.json`);
 }
 
@@ -791,13 +791,13 @@ export async function connectReq(
       ? undefined
       : typeof (testState.gatewayAuth as { token?: unknown } | undefined)?.token === "string"
         ? ((testState.gatewayAuth as { token?: string }).token ?? undefined)
-        : process.env.EASY_GATEWAY_TOKEN;
+        : process.env.PLAYER_ONE_GATEWAY_TOKEN;
   const defaultPassword =
     opts?.skipDefaultAuth === true
       ? undefined
       : typeof (testState.gatewayAuth as { password?: unknown } | undefined)?.password === "string"
         ? ((testState.gatewayAuth as { password?: string }).password ?? undefined)
-        : process.env.EASY_GATEWAY_PASSWORD;
+        : process.env.PLAYER_ONE_GATEWAY_PASSWORD;
   const token = opts?.token ?? defaultToken;
   const deviceToken = opts?.deviceToken?.trim() || undefined;
   const bootstrapToken = opts?.bootstrapToken?.trim() || undefined;

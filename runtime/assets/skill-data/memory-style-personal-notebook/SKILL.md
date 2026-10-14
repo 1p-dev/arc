@@ -2,7 +2,7 @@
 name: memory-style-personal-notebook
 description: Compatibility writer protocol for an existing personal-notebook Memory Space. Load it by exact name only when the Space's legacy contract or explicit operator configuration names memory-style-personal-notebook; current memory routing never selects it automatically. Do not use it to design or create a new Memory Space.
 metadata:
-  easy:
+  player-one:
     emoji: "📝"
     always: false
 disable-model-invocation: true

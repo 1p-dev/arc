@@ -2,7 +2,7 @@
 name: support-scheduling
 parent: patient-support-core
 description: "Booking craft that survives the schedule: visit-type-fidelity backfill, no-show risk stratification, lead-time floors, recall, and waitlist mechanics."
-metadata: {"easy": {"emoji": "📅", "always": false}}
+metadata: {"player-one": {"emoji": "📅", "always": false}}
 disable-model-invocation: true
 ---
 

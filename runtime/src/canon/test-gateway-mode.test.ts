@@ -8,7 +8,7 @@ import {
   requestMinimalTestGateway,
 } from "./test-gateway-mode.js";
 
-const LEGACY_ENV = "OPENCLAW_TEST_MINIMAL_GATEWAY";
+const LEGACY_ENV = "PLAYER_ONE_TEST_MINIMAL_GATEWAY";
 
 describe("isVitestRun", () => {
   it("reads the marker vitest actually writes", () => {
@@ -49,8 +49,8 @@ describe("isMinimalTestGateway", () => {
     expect(isMinimalTestGateway({ [LEGACY_ENV]: "1" })).toBe(false);
   });
 
-  it("accepts the OpenClaw spelling of the opt-in", () => {
-    // applyEasyEnvAliases is deliberately suppressed under vitest, so the pair
+  it("accepts the Player One spelling of the opt-in", () => {
+    // applyPlayerOneEnvAliases is deliberately suppressed under vitest, so the pair
     // has to be resolved at the read rather than at boot.
     expect(isMinimalTestGateway({ VITEST: "true", [LEGACY_ENV]: "1" })).toBe(true);
   });

@@ -195,7 +195,7 @@ export const A2A_OUTBOUND_CAPS: {
   /**
    * And its picture. Half a megabyte is generous for a face the publishing
    * side has already bounded to 250 pixels, and it is the cap that holds when
-   * the other side is NOT Easy. Ten seconds because an image is bigger than a
+   * the other side is NOT Player One. Ten seconds because an image is bigger than a
    * card and nobody is staring at the network while it lands.
    */
   picture: { totalMs: 10_000, maxBytes: 512 * 1024 },
@@ -354,7 +354,7 @@ function asOutboundFailure(error: unknown): unknown {
 /**
  * How the guard composes with a configured proxy, said rather than implied.
  *
- * An Easy instance may sit behind HTTPS_PROXY, and a peer call that ignored it
+ * A Player One instance may sit behind HTTPS_PROXY, and a peer call that ignored it
  * would be the one outbound request on the box that cannot leave -- which is
  * why `signed-fetch.ts` reached for `resolveProxyFetchFromEnv()` in the first
  * place. That function is not used here and must not come back: it hands undici

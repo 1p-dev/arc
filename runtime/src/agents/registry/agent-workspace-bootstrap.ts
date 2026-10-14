@@ -19,7 +19,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { easyWorkspaceStatePath as workspaceStatePath } from "../../canon/paths.js";
+import { playerOneWorkspaceStatePath as workspaceStatePath } from "../../canon/paths.js";
 import { readWorkspaceTemplateAsset } from "../../canon/workspace-template-assets.js";
 import { type AgentRoleHint, buildSmartDefault, writePromptConfigIfMissing } from "../prompt-config/config.js";
 
@@ -44,11 +44,11 @@ async function writeIfMissing(filePath: string, content: string): Promise<boolea
 }
 
 /**
- * Mark the workspace "born configured": seed `.openclaw/workspace-state.json`
+ * Mark the workspace "born configured": seed `.1p/workspace-state.json`
  * with `setupCompletedAt` at creation. Created agents don't self-onboard --
  * the forge/main conducts onboarding up-front and confirms the agent works
  * (see the create-agent / sandboxed-agent skills). Without this marker,
- * Easy's per-turn workspace state machine (ensureAgentWorkspace) sees an
+ * Player One's per-turn workspace state machine (ensureAgentWorkspace) sees an
  * un-onboarded workspace and seeds a BOOTSTRAP.md self-gate into it -- the
  * exact gate this replaces. Main is untouched: its first-run BOOTSTRAP.md
  * flow goes through seedMainAgentWorkspace, not here. Seed-once: an existing
@@ -227,7 +227,7 @@ export async function bootstrapAgentWorkspace(params: {
       filesWritten.push("prompt-config.json");
     }
     if (wroteState) {
-      filesWritten.push(".openclaw/workspace-state.json");
+      filesWritten.push(".1p/workspace-state.json");
     }
     return { workspace, filesWritten };
   }
@@ -252,7 +252,7 @@ export async function bootstrapAgentWorkspace(params: {
     filesWritten.push("prompt-config.json");
   }
   if (wroteState) {
-    filesWritten.push(".openclaw/workspace-state.json");
+    filesWritten.push(".1p/workspace-state.json");
   }
 
   return { workspace, filesWritten };
@@ -312,7 +312,7 @@ const BOOTSTRAP_FILES = [
  *  content". Used ONLY to refuse a passthrough-workspace wipe that would destroy
  *  a misclassified agent's data, so it must clear the freshly-seeded templates
  *  while still catching genuine onboarding. The templates have grown since this
- *  guard was written: measured Jun 2026, Easy's seeded USER.md is 405-573
+ *  guard was written: measured Jun 2026, Player One's seeded USER.md is 405-573
  *  bytes across roles (passthrough's is 477), so the old 400-byte bar sat BELOW
  *  the empty template -- every fresh passthrough workspace tripped the guard and
  *  never got swept. 1024 clears the seeds with margin and stays well under real

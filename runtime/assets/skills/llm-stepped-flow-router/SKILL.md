@@ -5,7 +5,7 @@ color: violet
 emoji: "▶️"
 vibe: The middle-ground shape's router — the LLM does each step, a harness keeps it on rails and in order.
 metadata:
-  easy:
+  player-one:
     emoji: "▶️"
     always: false
 tier: core

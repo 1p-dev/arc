@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PluginInteractiveTelegramHandlerContext } from "easy/plugin-sdk/core";
+import type { PluginInteractiveTelegramHandlerContext } from "player-one/plugin-sdk/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushRouterCaches } from "../../../src/agents/routing/router.js";
 import { closeRoutingStore, writeRoutingTable } from "../../../src/agents/routing/store.js";
@@ -53,7 +53,7 @@ function resolveSkillCommands(config: Parameters<typeof listNativeCommandSpecsFo
  *
  * The router owns the default model now, so `agents.defaults.model` no longer
  * decides it. Two details make this fiddly:
- *  - the store is pointed at a temp FILE via `EASY_TEST_ROUTING_DB` rather
+ *  - the store is pointed at a temp FILE via `PLAYER_ONE_TEST_ROUTING_DB` rather
  *    than `setRoutingDbPathForTests`, because the default is a per-module-
  *    instance `:memory:` database and the mock graph loads the store more than
  *    once;
@@ -63,7 +63,7 @@ function resolveSkillCommands(config: Parameters<typeof listNativeCommandSpecsFo
  *    that the harness never reads.
  */
 const routingDbDir = mkdtempSync(join(tmpdir(), "telegram-bot-routing-"));
-process.env.EASY_TEST_ROUTING_DB = join(routingDbDir, "routing.db");
+process.env.PLAYER_ONE_TEST_ROUTING_DB = join(routingDbDir, "routing.db");
 
 function seedRoutingDefault(models: string[]): () => void {
   closeRoutingStore();
@@ -85,7 +85,7 @@ describe("createTelegramBot", () => {
   afterAll(() => {
     process.env.TZ = ORIGINAL_TZ;
     closeRoutingStore();
-    delete process.env.EASY_TEST_ROUTING_DB;
+    delete process.env.PLAYER_ONE_TEST_ROUTING_DB;
     rmSync(routingDbDir, { force: true, recursive: true });
   });
 
@@ -284,7 +284,7 @@ describe("createTelegramBot", () => {
           message_id: 11,
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -325,7 +325,7 @@ describe("createTelegramBot", () => {
           message_id: 20,
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -378,7 +378,7 @@ describe("createTelegramBot", () => {
           ].join("\n"),
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -428,7 +428,7 @@ describe("createTelegramBot", () => {
           text: "Approval required.",
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -472,7 +472,7 @@ describe("createTelegramBot", () => {
           text: "Run: /approve 138e9b8c allow-once",
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -502,7 +502,7 @@ describe("createTelegramBot", () => {
           message_id: 12,
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -543,7 +543,7 @@ describe("createTelegramBot", () => {
           message_id: 14,
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -586,7 +586,7 @@ describe("createTelegramBot", () => {
           message_id: 13,
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -600,7 +600,7 @@ describe("createTelegramBot", () => {
     editMessageTextSpy.mockClear();
 
     const modelId = "us.anthropic.claude-3-5-sonnet-20240620-v1:0";
-    const storePath = `/tmp/openclaw-telegram-model-compact-${process.pid}-${Date.now()}.json`;
+    const storePath = `/tmp/player-one-telegram-model-compact-${process.pid}-${Date.now()}.json`;
     const config = {
       agents: {
         defaults: {
@@ -648,7 +648,7 @@ describe("createTelegramBot", () => {
             message_id: 14,
           },
         },
-        me: { username: "openclaw_bot" },
+        me: { username: "player_one_bot" },
         getFile: async () => ({ download: async () => new Uint8Array() }),
       });
 
@@ -671,7 +671,7 @@ describe("createTelegramBot", () => {
     replySpy.mockClear();
     editMessageTextSpy.mockClear();
 
-    const storePath = `/tmp/openclaw-telegram-model-default-${process.pid}-${Date.now()}.json`;
+    const storePath = `/tmp/player-one-telegram-model-default-${process.pid}-${Date.now()}.json`;
     // Router-owned default (see the compact-callback test above): a curated
     // row read by role, never a literal.
     const defaultRef = realCatalogue.recommended("anthropic").ref;
@@ -716,7 +716,7 @@ describe("createTelegramBot", () => {
             message_id: 16,
           },
         },
-        me: { username: "openclaw_bot" },
+        me: { username: "player_one_bot" },
         getFile: async () => ({ download: async () => new Uint8Array() }),
       });
 
@@ -775,7 +775,7 @@ describe("createTelegramBot", () => {
           message_id: 15,
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -819,7 +819,7 @@ describe("createTelegramBot", () => {
           username: "ada",
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -856,7 +856,7 @@ describe("createTelegramBot", () => {
           text: "summarize this",
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -896,7 +896,7 @@ describe("createTelegramBot", () => {
             from: { first_name: "Ada" },
           },
         },
-        me: { username: "openclaw_bot" },
+        me: { username: "player_one_bot" },
         getFile: async () => ({}),
       });
 
@@ -943,7 +943,7 @@ describe("createTelegramBot", () => {
           from: { first_name: "Ada" },
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({}),
     });
 
@@ -1001,7 +1001,7 @@ describe("createTelegramBot", () => {
             from: { first_name: "Ada" },
           },
         },
-        me: { username: "openclaw_bot" },
+        me: { username: "player_one_bot" },
         getFile: async () => ({}),
       });
       await handler({
@@ -1017,7 +1017,7 @@ describe("createTelegramBot", () => {
             from: { first_name: "Ada" },
           },
         },
-        me: { username: "openclaw_bot" },
+        me: { username: "player_one_bot" },
         getFile: async () => ({}),
       });
 
@@ -1083,7 +1083,7 @@ describe("createTelegramBot", () => {
           message_thread_id: 100,
           from: { id: 42, first_name: "Ada" },
         },
-        me: { username: "openclaw_bot" },
+        me: { username: "player_one_bot" },
         getFile: async () => ({}),
       });
       await handler({
@@ -1095,7 +1095,7 @@ describe("createTelegramBot", () => {
           message_thread_id: 200,
           from: { id: 42, first_name: "Ada" },
         },
-        me: { username: "openclaw_bot" },
+        me: { username: "player_one_bot" },
         getFile: async () => ({}),
       });
 
@@ -1144,7 +1144,7 @@ describe("createTelegramBot", () => {
           text: "summarize this",
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -1179,7 +1179,7 @@ describe("createTelegramBot", () => {
           },
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -1225,7 +1225,7 @@ describe("createTelegramBot", () => {
           },
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -1260,10 +1260,10 @@ describe("createTelegramBot", () => {
         reply_to_message: {
           message_id: 42,
           text: "original reply",
-          from: { id: 999, first_name: "OpenClaw" },
+          from: { id: 999, first_name: "Player One" },
         },
       },
-      me: { id: 999, username: "openclaw_bot" },
+      me: { id: 999, username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -1308,7 +1308,7 @@ describe("createTelegramBot", () => {
         date: 1736380800,
         message_thread_id: 99,
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -1350,7 +1350,7 @@ describe("createTelegramBot", () => {
         date: 1736380800,
         message_thread_id: 99,
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -1385,7 +1385,7 @@ describe("createTelegramBot", () => {
         text: "hello",
         date: 1736380800,
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -1420,7 +1420,7 @@ describe("createTelegramBot", () => {
         text: "/status",
         date: 1736380800,
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -1468,7 +1468,7 @@ describe("createTelegramBot", () => {
           text: "Select a thread",
         },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -1507,7 +1507,7 @@ describe("createTelegramBot", () => {
         from: { id: 9, first_name: "Ada", username: "ada_bot" },
         message: { chat: { id: 1234, type: "private" }, date: 1736380800, message_id: 12, text: "Mark it read?" },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
@@ -1538,7 +1538,7 @@ describe("createTelegramBot", () => {
         from: { id: 9, first_name: "Ada", username: "ada_bot" },
         message: { chat: { id: 1234, type: "private" }, date: 1736380800, message_id: 13, text: "Mark it read?" },
       },
-      me: { username: "openclaw_bot" },
+      me: { username: "player_one_bot" },
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 

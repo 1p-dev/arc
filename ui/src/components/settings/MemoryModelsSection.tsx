@@ -23,7 +23,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 // choice are the runtime's (`models.purposes`, `embedding`).
 //
 // What reads the setting (traced 2026-09-25): only the runtime's built-in
-// index, which nothing in an agent's ordinary work uses. Easy switches the
+// index, which nothing in an agent's ordinary work uses. Player One switches the
 // memory_search tools off, and agents search through Fold, which embeds on its
 // own server. So the page claims no search, and a pick saves at once: there is
 // no rebuild to warn about.

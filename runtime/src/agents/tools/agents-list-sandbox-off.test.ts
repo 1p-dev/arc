@@ -2,12 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { clearAgentProfileCache, loadAgentRegistry } from "../agent-registry.js";
 import { createAgentsListTool } from "./agents-list-tool.js";
 
 /**
- * `sandbox: {mode: "off"}` is Easy's explicit "this agent opts OUT of
+ * `sandbox: {mode: "off"}` is Player One's explicit "this agent opts OUT of
  * sandboxing" marker, so it must classify EXACTLY like an absent sandbox key:
  * not sandboxed, and dispatchable.
  *
@@ -60,7 +60,7 @@ const cfg = {
       { id: "nonmain", name: "Non-main", sandbox: { mode: "non-main" } },
     ],
   },
-} as unknown as EasyConfig;
+} as unknown as PlayerOneConfig;
 
 const AGENT_IDS = [
   "main",
@@ -88,7 +88,7 @@ async function roster(): Promise<Map<string, SandboxVerdict>> {
     {
       loadConfig: () => cfg,
       // The real registry. Only the state dir is redirected.
-      loadAgentRegistry: (config: EasyConfig) => loadAgentRegistry(config, { env }),
+      loadAgentRegistry: (config: PlayerOneConfig) => loadAgentRegistry(config, { env }),
       getSessionProjectId: () => "project-a",
       projectMembershipSet: () => new Set<string>(AGENT_IDS),
     },
@@ -115,7 +115,7 @@ async function roster(): Promise<Map<string, SandboxVerdict>> {
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agents-list-sandbox-off-"));
-  env = { EASY_STATE_DIR: stateDir, EASY_TEST_FAST: "1" };
+  env = { PLAYER_ONE_STATE_DIR: stateDir, PLAYER_ONE_TEST_FAST: "1" };
   clearAgentProfileCache();
 });
 
@@ -167,7 +167,7 @@ describe("agents_list sandbox classification, through the real registry", () => 
       { agentSessionKey: "agent:main:aa:1" },
       {
         loadConfig: () => cfg,
-        loadAgentRegistry: (config: EasyConfig) => loadAgentRegistry(config, { env }),
+        loadAgentRegistry: (config: PlayerOneConfig) => loadAgentRegistry(config, { env }),
         getSessionProjectId: () => "project-a",
         projectMembershipSet: () => new Set<string>(AGENT_IDS),
       },

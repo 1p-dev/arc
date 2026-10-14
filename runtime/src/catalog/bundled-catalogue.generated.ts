@@ -12,13 +12,13 @@
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
   "revision": 180,
-  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Haiku 5.5**, on Anthropic and Anthropic on Vertex.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Easy Provider** transcribes your voice notes, included with Easy and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic and Anthropic on Vertex.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, and GPT-5.5 Pro to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
+  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Haiku 5.5**, on Anthropic and Anthropic on Vertex.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic and Anthropic on Vertex.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, and GPT-5.5 Pro to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
     {
-      "id": "easy-voice",
+      "id": "player-one-voice",
       "sha256": "eaa809f857a284be3b5ef4d0c44b7792ed97b5c49d80274ae853036417fb98d3",
-      "url": "easy-voice.eaa809f857a284be.json"
+      "url": "player-one-voice.eaa809f857a284be.json"
     },
     {
       "id": "anthropic",
@@ -870,8 +870,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
 `;
 
 export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> = {
-  "easy-voice": `{
-  "provider": "easy-voice",
+  "player-one-voice": `{
+  "provider": "player-one-voice",
   "included": true,
   "links": {
     "docs": "https://console.groq.com/docs/speech-to-text",
@@ -895,7 +895,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "price": {
           "perHour": 0
         },
-        "tagline": "Transcription included with Easy",
+        "tagline": "Transcription included with Player One",
         "docs": "https://console.groq.com/docs/model/whisper-large-v3-turbo"
       }
     ],
@@ -5253,7 +5253,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     }
   },
   "account": {
-    "termsNote": "Xiaomi's Token Plan may be used only in programming tools such as OpenClaw or OpenCode, not for automated scripts or app backends. Breaking this can get the subscription suspended and the API key blocked.",
+    "termsNote": "Xiaomi's Token Plan may be used only in programming tools such as Player One or OpenCode, not for automated scripts or app backends. Breaking this can get the subscription suspended and the API key blocked.",
     "billingNote": "Usage draws on your Token Plan's monthly Credits. When they run out, Xiaomi suspends the service; it never charges your bonus or account balance.",
     "plan": "always",
     "unattended": false
@@ -6068,7 +6068,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-04-28",
       "tagline": "Mistral's frontier model for agents and coding",
-      "description": "Mistral Medium 3.5 (28 Apr 2026): Mistral AI's 128B dense frontier model, open weights under a modified MIT licence, with a 256k context, vision and function calling, built for long-horizon agentic and coding work. It can reason (reasoning_effort), which Easy does not request yet.",
+      "description": "Mistral Medium 3.5 (28 Apr 2026): Mistral AI's 128B dense frontier model, open weights under a modified MIT licence, with a 256k context, vision and function calling, built for long-horizon agentic and coding work. It can reason (reasoning_effort), which Player One does not request yet.",
       "docs": "https://docs.mistral.ai/models/mistral-medium-3-5-26-04"
     },
     {
@@ -6155,7 +6155,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-03-16",
       "tagline": "Mistral's efficient multimodal all-rounder",
-      "description": "Mistral Small 4 (16 Mar 2026): Mistral AI's 119B open model (Apache 2.0) that unifies instruct, reasoning and coding, with a 256k context, vision and function calling at a low per-token price. It can reason (reasoning_effort), which Easy does not request yet.",
+      "description": "Mistral Small 4 (16 Mar 2026): Mistral AI's 119B open model (Apache 2.0) that unifies instruct, reasoning and coding, with a 256k context, vision and function calling at a low per-token price. It can reason (reasoning_effort), which Player One does not request yet.",
       "docs": "https://docs.mistral.ai/models/mistral-small-4-0-26-03"
     },
     {
@@ -6531,7 +6531,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     }
   },
   "account": {
-    "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or OpenClaw. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked. On the China region, the plan's terms also let Alibaba use your inputs and outputs to improve its models.",
+    "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or Player One. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked. On the China region, the plan's terms also let Alibaba use your inputs and outputs to improve its models.",
     "plan": "always",
     "unattended": false
   },
@@ -7930,7 +7930,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2025-03-07",
       "tagline": "Perplexity's web-grounded answers with citations, via OpenRouter",
-      "description": "Perplexity Sonar Pro through OpenRouter, on Perplexity's own endpoint: answers grounded in a live web search, with citations, and a 200K-token context. A search specialist: it takes no tools and does not chat. $3/$15 per 1M tokens, plus $0.005 per search request. Easy's Perplexity web search runs on it when it searches through OpenRouter.",
+      "description": "Perplexity Sonar Pro through OpenRouter, on Perplexity's own endpoint: answers grounded in a live web search, with citations, and a 200K-token context. A search specialist: it takes no tools and does not chat. $3/$15 per 1M tokens, plus $0.005 per search request. Player One's Perplexity web search runs on it when it searches through OpenRouter.",
       "docs": "https://openrouter.ai/perplexity/sonar-pro"
     },
     {
@@ -12322,7 +12322,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         ],
         "native": "medium",
         "default": "xhigh",
-        "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Easy starts at xhigh."
+        "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Player One starts at xhigh."
       },
       "tagline": "Small Qwen for coding and vision, on Synthetic",
       "description": "Qwen 3.8 27B on Synthetic: a small, fast Qwen model with vision, capable at coding, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.45/$2.20 per 1M tokens, $0.09 cache reads."
@@ -12362,7 +12362,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         ],
         "native": "medium",
         "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high."
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at high."
       },
       "tagline": "Small, fast GLM, on Synthetic",
       "description": "GLM-4.7 Flash on Synthetic: the smaller, faster sibling of GLM-4.7, text only, balancing speed and quality, served with a 192K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.10/$0.50 per 1M tokens, $0.02 cache reads."
@@ -12402,7 +12402,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         ],
         "native": "medium",
         "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high."
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at high."
       },
       "tagline": "OpenAI's open-weight reasoning model, on Synthetic",
       "description": "GPT-OSS 120B on Synthetic: OpenAI's largest open-weight model, a text-only reasoning model with good support for agentic tasks, served with a 128K-token context and 64K output. $0.10/$0.10 per 1M tokens, $0.02 cache reads."
@@ -12442,7 +12442,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         ],
         "native": "medium",
         "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high."
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at high."
       },
       "releasedAt": "2026-03-11",
       "tagline": "NVIDIA's fast 120B model for coding agents, on Synthetic",

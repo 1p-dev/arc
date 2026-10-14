@@ -17,7 +17,7 @@ const { clearRuntimeAuthProfileStoreSnapshots } = await import("./auth-profiles.
 const { updateAuthProfileStoreWithLock } = await import("./auth-profiles/store.js");
 const { upsertAuthProfileWithLock } = await import("./auth-profiles/upsert-with-lock.js");
 
-// Plugin-owned top-level key: the agency-agent plugin stores parsed sign-in
+// Plugin-owned top-level key: the player-one plugin stores parsed sign-in
 // identities under `accounts` in the same file. The runtime never reads it,
 // but every runtime save must carry it through untouched.
 const PLUGIN_ACCOUNTS = {
@@ -59,18 +59,18 @@ function readStoreFile(agentDir: string): Record<string, unknown> {
 
 function withTempAgentDir(run: (agentDir: string) => Promise<void>): () => Promise<void> {
   return async () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-foreign-keys-"));
-    const previousAgentDir = process.env.EASY_AGENT_DIR;
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-auth-foreign-keys-"));
+    const previousAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
     try {
-      process.env.EASY_AGENT_DIR = agentDir;
+      process.env.PLAYER_ONE_AGENT_DIR = agentDir;
       process.env.PI_CODING_AGENT_DIR = agentDir;
       await run(agentDir);
     } finally {
       if (previousAgentDir === undefined) {
-        delete process.env.EASY_AGENT_DIR;
+        delete process.env.PLAYER_ONE_AGENT_DIR;
       } else {
-        process.env.EASY_AGENT_DIR = previousAgentDir;
+        process.env.PLAYER_ONE_AGENT_DIR = previousAgentDir;
       }
       if (previousPiAgentDir === undefined) {
         delete process.env.PI_CODING_AGENT_DIR;

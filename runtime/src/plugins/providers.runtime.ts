@@ -1,7 +1,7 @@
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { withBundledPluginAllowlistCompat, withBundledPluginEnablementCompat } from "./bundled-compat.js";
 import { normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
-import { loadEasyPlugins, type PluginLoadOptions } from "./loader.js";
+import { loadPlayerOnePlugins, type PluginLoadOptions } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
 import { resolveBundledProviderCompatPluginIds, withBundledProviderVitestCompat } from "./providers.js";
@@ -72,7 +72,7 @@ export function resolvePluginProviders(
   const env = params.env ?? process.env;
   const config = resolveProviderCompatConfig(params);
   const activate = params.activate ?? false;
-  const registry = loadEasyPlugins({
+  const registry = loadPlayerOnePlugins({
     config,
     workspaceDir: params.workspaceDir,
     env,

@@ -1,11 +1,11 @@
 import process from "node:process";
-import type { TelegramNetworkConfig } from "easy/plugin-sdk/config-runtime";
-import { isTruthyEnvValue } from "easy/plugin-sdk/infra-runtime";
-import { isWSL2Sync } from "easy/plugin-sdk/infra-runtime";
+import type { TelegramNetworkConfig } from "player-one/plugin-sdk/config-runtime";
+import { isTruthyEnvValue } from "player-one/plugin-sdk/infra-runtime";
+import { isWSL2Sync } from "player-one/plugin-sdk/infra-runtime";
 
-export const TELEGRAM_DISABLE_AUTO_SELECT_FAMILY_ENV = "OPENCLAW_TELEGRAM_DISABLE_AUTO_SELECT_FAMILY";
-export const TELEGRAM_ENABLE_AUTO_SELECT_FAMILY_ENV = "OPENCLAW_TELEGRAM_ENABLE_AUTO_SELECT_FAMILY";
-export const TELEGRAM_DNS_RESULT_ORDER_ENV = "OPENCLAW_TELEGRAM_DNS_RESULT_ORDER";
+export const TELEGRAM_DISABLE_AUTO_SELECT_FAMILY_ENV = "PLAYER_ONE_TELEGRAM_DISABLE_AUTO_SELECT_FAMILY";
+export const TELEGRAM_ENABLE_AUTO_SELECT_FAMILY_ENV = "PLAYER_ONE_TELEGRAM_ENABLE_AUTO_SELECT_FAMILY";
+export const TELEGRAM_DNS_RESULT_ORDER_ENV = "PLAYER_ONE_TELEGRAM_DNS_RESULT_ORDER";
 
 export type TelegramAutoSelectFamilyDecision = {
   value: boolean | null;
@@ -61,7 +61,7 @@ export function resolveTelegramAutoSelectFamilyDecision(params?: {
  * Setting "ipv4first" prioritizes IPv4 addresses in DNS resolution.
  *
  * Priority:
- * 1. Environment variable OPENCLAW_TELEGRAM_DNS_RESULT_ORDER
+ * 1. Environment variable PLAYER_ONE_TELEGRAM_DNS_RESULT_ORDER
  * 2. Config: channels.telegram.network.dnsResultOrder
  * 3. Default: "ipv4first" on Node 22+ (to work around common IPv6 issues)
  */

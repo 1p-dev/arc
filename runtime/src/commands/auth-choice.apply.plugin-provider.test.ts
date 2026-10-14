@@ -33,9 +33,9 @@ vi.mock("../agents/workspace.js", () => ({
   resolveDefaultAgentWorkspaceDir,
 }));
 
-const resolveEasyCodingAgentDir = vi.hoisted(() => vi.fn(() => "/tmp/agent"));
+const resolvePlayerOneCodingAgentDir = vi.hoisted(() => vi.fn(() => "/tmp/agent"));
 vi.mock("../agents/agent-paths.js", () => ({
-  resolveEasyCodingAgentDir,
+  resolvePlayerOneCodingAgentDir,
 }));
 
 const applyAuthProfileConfig = vi.hoisted(() => vi.fn((config) => config));

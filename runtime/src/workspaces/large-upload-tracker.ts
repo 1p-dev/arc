@@ -12,7 +12,7 @@
  *
  * The two halves do not share a module scope. The recording sites and the
  * prompt hook still live in the plugin and reach this module through
- * `easy/plugin-sdk/easy-workspaces`, which the plugin loader evaluates in its
+ * `player-one/plugin-sdk/player-one-workspaces`, which the plugin loader evaluates in its
  * own graph, while the runtime's own callers import it directly; the plugin
  * additionally evaluates its hooks context separately. Held in module scope the
  * map would be one per graph, so an upload recorded on the RPC side would be
@@ -50,7 +50,7 @@ interface Store {
   map: Map<string, LargeUploadItem[]>;
 }
 
-const store = resolveGlobalSingleton<Store>(Symbol.for("easy.workspaces.large-upload-tracker.state"), () => ({
+const store = resolveGlobalSingleton<Store>(Symbol.for("player-one.workspaces.large-upload-tracker.state"), () => ({
   map: new Map<string, LargeUploadItem[]>(),
 }));
 

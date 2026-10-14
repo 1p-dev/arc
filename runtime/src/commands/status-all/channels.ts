@@ -13,7 +13,7 @@ import { resolveChannelDefaultAccountId } from "../../channels/plugins/helpers.j
 import { listChannelPlugins } from "../../channels/plugins/index.js";
 import type { ChannelAccountSnapshot, ChannelId, ChannelPlugin } from "../../channels/plugins/types.js";
 import { inspectReadOnlyChannelAccount } from "../../channels/read-only-account-inspect.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { sha256HexPrefix } from "../../logging/redact-identifier.js";
 import { formatTimeAgo } from "./format.js";
 
@@ -35,8 +35,8 @@ type ChannelAccountRow = {
 
 type ResolvedChannelAccountRowParams = {
   plugin: ChannelPlugin;
-  cfg: EasyConfig;
-  sourceConfig: EasyConfig;
+  cfg: PlayerOneConfig;
+  sourceConfig: PlayerOneConfig;
   accountId: string;
 };
 
@@ -87,7 +87,7 @@ function formatTokenHint(token: string, opts: { showSecrets: boolean }): string 
   return `${head}…${tail} · len ${t.length}`;
 }
 
-async function inspectChannelAccount(plugin: ChannelPlugin, cfg: EasyConfig, accountId: string) {
+async function inspectChannelAccount(plugin: ChannelPlugin, cfg: PlayerOneConfig, accountId: string) {
   return (
     plugin.config.inspectAccount?.(cfg, accountId) ??
     (await inspectReadOnlyChannelAccount({
@@ -147,7 +147,7 @@ const formatAccountLabel = (params: { accountId: string; name?: string }) => {
   return base;
 };
 
-const buildAccountNotes = (params: { plugin: ChannelPlugin; cfg: EasyConfig; entry: ChannelAccountRow }) => {
+const buildAccountNotes = (params: { plugin: ChannelPlugin; cfg: PlayerOneConfig; entry: ChannelAccountRow }) => {
   const { plugin, cfg, entry } = params;
   const notes: string[] = [];
   const snapshot = entry.snapshot;
@@ -232,7 +232,7 @@ function collectMissingPaths(accounts: ChannelAccountRow[]): string[] {
 
 function summarizeTokenConfig(params: {
   plugin: ChannelPlugin;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accounts: ChannelAccountRow[];
   showSecrets: boolean;
 }): { state: "ok" | "setup" | "warn" | null; detail: string | null } {
@@ -420,8 +420,8 @@ function summarizeTokenConfig(params: {
 // `status --all` channels table.
 // Keep this generic: channel-specific rules belong in the channel plugin.
 export async function buildChannelsTable(
-  cfg: EasyConfig,
-  opts?: { showSecrets?: boolean; sourceConfig?: EasyConfig },
+  cfg: PlayerOneConfig,
+  opts?: { showSecrets?: boolean; sourceConfig?: PlayerOneConfig },
 ): Promise<{
   rows: ChannelRow[];
   details: Array<{

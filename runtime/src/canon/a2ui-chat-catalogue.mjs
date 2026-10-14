@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// The Easy chat card catalogue: what an agent may put in a card, and the one
+// The Player One chat card catalogue: what an agent may put in a card, and the one
 // structural check every card passes before it is stored or drawn.
 //
 // A card is A2UI v0.9.1 (planning/ui-cards/DESIGN.md section 2): a flat list of
@@ -39,7 +39,7 @@
 // enforced here and by the renderer reading this file, never by the schema.
 //
 // WHAT IS DROPPED OR FIXED SILENTLY, AND WHY (STANDARDS-RESEARCH.md):
-//   - `theme`, anywhere: Easy draws cards in its own style.
+//   - `theme`, anywhere: Player One draws cards in its own style.
 //   - `validationRegexp` and any check that calls `regex`: ReDoS in every
 //     published renderer (A2UI #2292). The `regex` function is not registered.
 //   - `openUrl` and every `functionCall` action: CVE-2026-10032 (stored XSS
@@ -65,7 +65,7 @@
 // ---------------------------------------------------------------------------
 
 export const A2UI_VERSION = "v0.9.1";
-export const CATALOGUE_ID = "easy-chat";
+export const CATALOGUE_ID = "player-one-chat";
 export const CATALOGUE_VERSION = 1;
 
 /** The caps every card is held to. Owned here; nothing else states a number. */
@@ -94,7 +94,7 @@ export const TONES = Object.freeze(["neutral", "brand", "success", "warning", "d
  * The 49 icons an agent may name, as lucide icon names (the renderer draws
  * them through `lucide-react`; `a2ui-chat-catalogue.test.ts` pins each one to
  * an icon the installed package ships). Navigation, actions, status and the
- * domains the a2ui recipes cover. Nothing here is Easy chrome.
+ * domains the a2ui recipes cover. Nothing here is Player One chrome.
  */
 export const ICONS = Object.freeze([
   // Navigation
@@ -153,7 +153,7 @@ export const ICONS = Object.freeze([
 ]);
 
 /**
- * Icons reserved for Easy's own chrome: the vault badge on a VaultField, the
+ * Icons reserved for Player One's own chrome: the vault badge on a VaultField, the
  * lock on an answered card, payment and security marks. A card that could
  * draw them could imitate the chrome that tells a user a field is safe, so a
  * card never may. Lucide names, like ICONS, and pinned to the package the
@@ -366,7 +366,7 @@ const CHART_UNIT_MAX_CHARS = 12;
 const CHART_SERIES_MAX_CHARS = 20;
 
 /**
- * The 35 components: the 13 standard ones Easy keeps (with its changes), the
+ * The 35 components: the 13 standard ones Player One keeps (with its changes), the
  * 10 of its own, the 7 added after the demo reviews, the 2 added because a
  * recipe could not be composed without them (DECISIONS 61), the Mark the
  * demo's flights needed (DECISIONS 67), the Table round 32 of the steering
@@ -377,12 +377,12 @@ const CHART_SERIES_MAX_CHARS = 20;
  * for a list). A standard prop keeps its standard name and enum.
  */
 export const COMPONENTS = Object.freeze({
-  // ── Standard, with Easy's changes ─────────────────────────────────────
+  // ── Standard, with Player One's changes ─────────────────────────────────────
   Text: Object.freeze({
     props: Object.freeze({
       ...COMMON_PROPS,
       text: p("string", { required: true, bindable: true, max: LIMITS.maxTextChars }),
-      // `overline` is Easy's: the small label above a title. Heading sizes are
+      // `overline` is Player One's: the small label above a title. Heading sizes are
       // capped by the renderer so a card never shouts in a chat.
       variant: p("enum", { enum: ["h1", "h2", "h3", "h4", "h5", "caption", "body", "overline"] }),
       tone,
@@ -519,7 +519,7 @@ export const COMPONENTS = Object.freeze({
     }),
     children: "none",
   }),
-  // ── Easy's own ─────────────────────────────────────────────────────────
+  // ── Player One's own ─────────────────────────────────────────────────────────
   Badge: Object.freeze({
     props: Object.freeze({
       ...COMMON_PROPS,
@@ -1230,7 +1230,7 @@ function nearest(name, candidates) {
 
 /**
  * The basic catalogue's icon names, for a model that copied them: each maps to
- * the lucide name Easy draws. Used for hints only, never accepted silently.
+ * the lucide name Player One draws. Used for hints only, never accepted silently.
  */
 const ICON_HINTS = Object.freeze({
   arrowBack: "arrow-left",
@@ -1311,11 +1311,11 @@ export function isAllowedLinkHref(value) {
 }
 
 /**
- * A page inside Easy (`/chat/…`, `/jobs/…`, `/projects/…`): one leading slash,
+ * A page inside Player One (`/chat/…`, `/jobs/…`, `/projects/…`): one leading slash,
  * no scheme, no control characters, opened in the same tab. A card about
- * Easy's own things links to them (the research chats, 2026-10-10). No
+ * Player One's own things links to them (the research chats, 2026-10-10). No
  * backslash anywhere: a browser reads `/\evil.example` as `//evil.example`,
- * another site opened in Easy's own tab; and no `//` in the path, which
+ * another site opened in Player One's own tab; and no `//` in the path, which
  * `/..//evil.example` resolves to (lane cards-clickable, 2026-10-10).
  */
 export function isAppPath(value) {
@@ -2599,7 +2599,7 @@ const PROP_HINTS = Object.freeze({
   "Rating.count": "the number of reviews, such as 1204; the card formats it",
   "Rating.scale": `leave it out for ${RATING_DEFAULT_SCALE} stars; ${RATING_MAX_SCALE} for a score out of ${RATING_MAX_SCALE}`,
   "Stepper.progress": "a share from 0 to 1, such as 0.75 for 3 of 4 steps done",
-  "Card.href": 'the page the card is about: "https://..." or a path in Easy such as /chat/..., or { "path": "href" } per item',
+  "Card.href": 'the page the card is about: "https://..." or a path in Player One such as /chat/..., or { "path": "href" } per item',
   "Chart.kind": '"bar" for categories with a value each, "line" for a series over ordered points such as weeks',
   "Chart.unit": 'a currency sign drawn before the figures ("£"), or what follows them ("%", "kg", "votes")',
   "Chart.series": CHART_SERIES_HINT,
@@ -2841,7 +2841,7 @@ function checkProps(component, spec, ctx, actions, generated) {
             ctx.fail(at, "obscured text fields are not available", "a secret belongs in a VaultField, whose value binds under /__vault/");
           } else if (key === "icon" || key === "iconEnd" || key === "name") {
             const reserved = typeof value === "string" && RESERVED_ICONS.includes(value);
-            const hint = reserved ? "that icon is reserved for Easy's own chrome; pick another" : iconHint(value);
+            const hint = reserved ? "that icon is reserved for Player One's own chrome; pick another" : iconHint(value);
             ctx.fail(at, reserved ? `icon "${value}" is reserved` : `unknown icon "${String(value)}"`, reserved ? hint : hint ? `did you mean ${hint}?` : "one of the catalogue icons");
           } else {
             const hint = typeof value === "string" ? nearest(value, propSpec.enum) : null;
@@ -2922,7 +2922,7 @@ function checkProps(component, spec, ctx, actions, generated) {
 
   // Literal link and media URLs: a Link's, and the page a Card opens (DECISIONS 74), on the one allow-list.
   if (!failed && (name === "Link" || name === "Card") && typeof out.href === "string" && !isAllowedLinkHref(out.href)) {
-    ctx.fail(propAt("href"), `${name === "Card" ? "a card" : "a link"} opens ${LINK_PROTOCOLS.join(", ")} or a page in Easy (a path starting with /)`, `allowed: ${LINK_PROTOCOLS.join(", ")}, or a path in Easy such as /chat/...`);
+    ctx.fail(propAt("href"), `${name === "Card" ? "a card" : "a link"} opens ${LINK_PROTOCOLS.join(", ")} or a page in Player One (a path starting with /)`, `allowed: ${LINK_PROTOCOLS.join(", ")}, or a path in Player One such as /chat/...`);
     failed = true;
   }
   if (!failed && name === "Mark" && !checkMarkLiterals(out, propAt, ctx)) {

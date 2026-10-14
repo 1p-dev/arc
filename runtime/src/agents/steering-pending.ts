@@ -38,7 +38,7 @@ export type PendingMidTurnSteer = {
   onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
 };
 
-const PENDING_STEER_STATE_KEY = Symbol.for("openclaw.pendingMidTurnSteers");
+const PENDING_STEER_STATE_KEY = Symbol.for("player-one.pendingMidTurnSteers");
 
 const state = resolveGlobalSingleton(PENDING_STEER_STATE_KEY, () => ({
   byId: new Map<string, PendingMidTurnSteer>(),

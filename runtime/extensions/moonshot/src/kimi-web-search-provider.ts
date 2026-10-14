@@ -42,8 +42,8 @@ import {
   ensureAuthProfileStore,
   listProfilesForProvider,
   resolveApiKeyForProvider,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-auth";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-auth";
 import {
   buildSearchCacheKey,
   buildUnsupportedSearchFilterResponse,
@@ -70,7 +70,7 @@ import {
   withTrustedWebSearchEndpoint,
   wrapWebContent,
   writeCachedSearchPayload,
-} from "easy/plugin-sdk/provider-web-search";
+} from "player-one/plugin-sdk/provider-web-search";
 import { MOONSHOT_PROVIDER_ID, resolveConfiguredMoonshotProvider } from "../configured-provider.js";
 import { MOONSHOT_BASE_URL } from "../provider-catalog.js";
 
@@ -147,7 +147,7 @@ function isKimiApiAccountConnected(store = ensureAuthProfileStore()): boolean {
  * one switched off); `accountProblem` when one is connected and its key cannot
  * be read, or its platform cannot be told.
  */
-async function resolveConnectedMoonshotAccount(config?: EasyConfig): Promise<KimiCredentialResolution> {
+async function resolveConnectedMoonshotAccount(config?: PlayerOneConfig): Promise<KimiCredentialResolution> {
   try {
     const store = ensureAuthProfileStore();
     if (!isKimiApiAccountConnected(store)) {
@@ -177,7 +177,7 @@ async function resolveConnectedMoonshotAccount(config?: EasyConfig): Promise<Kim
 }
 
 /** The key and base URL a search uses, in the order the header gives. */
-async function resolveKimiCredential(kimi: KimiConfig, config?: EasyConfig): Promise<KimiCredentialResolution> {
+async function resolveKimiCredential(kimi: KimiConfig, config?: PlayerOneConfig): Promise<KimiCredentialResolution> {
   const account = await resolveConnectedMoonshotAccount(config);
   if (account.credential) {
     return account;
@@ -322,7 +322,7 @@ function createKimiSchema() {
 
 function createKimiToolDefinition(
   searchConfig?: SearchConfigRecord,
-  config?: EasyConfig,
+  config?: PlayerOneConfig,
 ): WebSearchProviderToolDefinition {
   return {
     description:

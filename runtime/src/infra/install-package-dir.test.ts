@@ -90,7 +90,7 @@ describe("installPackageDir", () => {
   });
 
   it("keeps the existing install in place when staged validation fails", async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-install-package-dir-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-install-package-dir-"));
     const installBaseDir = path.join(fixtureRoot, "plugins");
     const sourceDir = path.join(fixtureRoot, "source");
     const targetDir = path.join(installBaseDir, "demo");
@@ -119,12 +119,12 @@ describe("installPackageDir", () => {
       error: "post-copy validation failed: Error: validation boom",
     });
     await expect(fs.readFile(path.join(targetDir, "marker.txt"), "utf8")).resolves.toBe("old");
-    await expect(listMatchingDirs(installBaseDir, ".openclaw-install-stage-")).resolves.toHaveLength(0);
-    await expect(listMatchingDirs(installBaseDir, ".openclaw-install-backups")).resolves.toHaveLength(0);
+    await expect(listMatchingDirs(installBaseDir, ".player-one-install-stage-")).resolves.toHaveLength(0);
+    await expect(listMatchingDirs(installBaseDir, ".player-one-install-backups")).resolves.toHaveLength(0);
   });
 
   it("restores the original install if publish rename fails", async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-install-package-dir-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-install-package-dir-"));
     const installBaseDir = path.join(fixtureRoot, "plugins");
     const sourceDir = path.join(fixtureRoot, "source");
     const targetDir = path.join(installBaseDir, "demo");
@@ -158,13 +158,13 @@ describe("installPackageDir", () => {
       error: "failed to copy plugin: Error: publish boom",
     });
     await expect(fs.readFile(path.join(targetDir, "marker.txt"), "utf8")).resolves.toBe("old");
-    await expect(listMatchingDirs(installBaseDir, ".openclaw-install-stage-")).resolves.toHaveLength(0);
-    const backupRoot = path.join(installBaseDir, ".openclaw-install-backups");
+    await expect(listMatchingDirs(installBaseDir, ".player-one-install-stage-")).resolves.toHaveLength(0);
+    const backupRoot = path.join(installBaseDir, ".player-one-install-backups");
     await expect(fs.readdir(backupRoot)).resolves.toHaveLength(0);
   });
 
   it("aborts without outside writes when the install base is rebound before publish", async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-install-package-dir-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-install-package-dir-"));
     const sourceDir = path.join(fixtureRoot, "source");
     const installBaseDir = path.join(fixtureRoot, "plugins");
     const preservedInstallRoot = path.join(fixtureRoot, "plugins-preserved");
@@ -207,7 +207,7 @@ describe("installPackageDir", () => {
   });
 
   it("warns and leaves the backup in place when the install base changes before backup cleanup", async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-install-package-dir-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-install-package-dir-"));
     const sourceDir = path.join(fixtureRoot, "source");
     const installBaseDir = path.join(fixtureRoot, "plugins");
     const preservedInstallRoot = path.join(fixtureRoot, "plugins-preserved");
@@ -244,12 +244,12 @@ describe("installPackageDir", () => {
     await expect(fs.stat(path.join(outsideInstallRoot, "demo", "marker.txt"))).rejects.toMatchObject({
       code: "ENOENT",
     });
-    const backupRoot = path.join(preservedInstallRoot, ".openclaw-install-backups");
+    const backupRoot = path.join(preservedInstallRoot, ".player-one-install-backups");
     await expect(fs.readdir(backupRoot)).resolves.toHaveLength(1);
   });
 
   it("installs peer dependencies for isolated plugin package installs", async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-install-package-dir-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-install-package-dir-"));
     const sourceDir = path.join(fixtureRoot, "source");
     const targetDir = path.join(fixtureRoot, "plugins", "demo");
     await fs.mkdir(sourceDir, { recursive: true });
@@ -288,7 +288,7 @@ describe("installPackageDir", () => {
     expect(vi.mocked(runCommandWithTimeout)).toHaveBeenCalledWith(
       ["npm", "install", "--omit=dev", "--silent", "--ignore-scripts"],
       expect.objectContaining({
-        cwd: expect.stringContaining(".openclaw-install-stage-"),
+        cwd: expect.stringContaining(".player-one-install-stage-"),
       }),
     );
   });

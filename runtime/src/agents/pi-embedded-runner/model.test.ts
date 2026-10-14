@@ -7,7 +7,7 @@ vi.mock("../pi-model-discovery.js", () => ({
   discoverModels: vi.fn(() => ({ find: vi.fn(() => null) })),
 }));
 
-// Built-in-model suppression POLICY lives out of tree (the agency-agent
+// Built-in-model suppression POLICY lives out of tree (the player-one
 // plugin's removed-models.ts owns which ids are withdrawn; nothing in this
 // repo registers a suppressBuiltInModel hook any more). This suite tests the
 // in-tree MECHANISM, so the hook is mocked with per-test synthetic rules --
@@ -32,7 +32,7 @@ vi.mock("./openrouter-model-capabilities.js", () => ({
   loadOpenRouterModelCapabilities: (modelId: string) => mockLoadOpenRouterModelCapabilities(modelId),
 }));
 
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { buildInlineProviderModels, resolveModel, resolveModelAsync } from "./model.js";
 import {
   buildOpenAICodexForwardCompatExpectation,
@@ -61,7 +61,7 @@ function createRuntimeHooks() {
   });
 }
 
-function resolveModelForTest(provider: string, modelId: string, agentDir?: string, cfg?: EasyConfig) {
+function resolveModelForTest(provider: string, modelId: string, agentDir?: string, cfg?: PlayerOneConfig) {
   const resolvedAgentDir = agentDir ?? "/tmp/agent";
   return resolveModel(provider, modelId, agentDir, cfg, {
     authStorage: { mocked: true } as never,
@@ -75,7 +75,7 @@ function resolveModelAsyncForTest(
   provider: string,
   modelId: string,
   agentDir?: string,
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
   options?: { retryTransientProviderRuntimeMiss?: boolean },
 ) {
   const resolvedAgentDir = agentDir ?? "/tmp/agent";
@@ -284,7 +284,7 @@ describe("resolveModel", () => {
           },
         },
       },
-    } as unknown as EasyConfig);
+    } as unknown as PlayerOneConfig);
 
     expect(result.error).toBeUndefined();
     expect(Array.isArray(result.model?.input)).toBe(true);
@@ -301,7 +301,7 @@ describe("resolveModel", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveModelForTest("custom", "missing-model", "/tmp/agent", cfg);
 
@@ -321,7 +321,7 @@ describe("resolveModel", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     // Requesting a non-listed model forces the providerCfg fallback branch.
     const result = resolveModelForTest("custom", "missing-model", "/tmp/agent", cfg);
@@ -347,7 +347,7 @@ describe("resolveModel", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveModelForTest("custom", "missing-model", "/tmp/agent", cfg);
 
@@ -401,7 +401,7 @@ describe("resolveModel", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveModelForTest("custom", "model-b", "/tmp/agent", cfg);
 
@@ -428,7 +428,7 @@ describe("resolveModel", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveModelForTest("custom", "model-b", "/tmp/agent", cfg);
 
@@ -454,7 +454,7 @@ describe("resolveModel", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const models = buildInlineProviderModels(cfg.models?.providers ?? {});
     expect(models).toEqual(
@@ -610,7 +610,7 @@ describe("resolveModel", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveModelForTest("onehub", "glm-5", "/tmp/agent", cfg);
 
@@ -669,7 +669,7 @@ describe("resolveModel", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveModelForTest("bedrock", "demo-model", "/tmp/agent", cfg);
 
@@ -784,7 +784,7 @@ describe("resolveModel", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const result = resolveModelForTest("openai", "gpt-5.5", "/tmp/agent", cfg);
 
@@ -820,7 +820,7 @@ describe("resolveModel", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveModelForTest("github-copilot", "gpt-5.4-mini", "/tmp/agent", cfg);
 

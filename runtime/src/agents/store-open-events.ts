@@ -2,7 +2,7 @@
 //
 // `providers` and `routing` both fail open on purpose: the runtime must not
 // crash-loop over a store it cannot read, so it boots on fallbacks instead --
-// provider connection from `openclaw.json`, routing from the platform default
+// provider connection from `1p.json`, routing from the platform default
 // chain. That part is right. What was wrong is that it happened in silence: one
 // `log.warn` in the noisiest part of a boot that otherwise looks perfect, while
 // the instance serves a configuration nobody picked (#558).

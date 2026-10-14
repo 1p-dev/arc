@@ -5,7 +5,7 @@ color: indigo
 emoji: "🔑"
 disable-model-invocation: true
 metadata:
-  easy:
+  player-one:
     emoji: "🔑"
 ---
 
@@ -52,7 +52,7 @@ New artifacts use `rt.credentials`. `rt.vault` remains the compatibility alias f
 
 If the automatic broker binding is missing, stale, file-based or needs an unsupported protocol, stop the compile and return it to the build chat via `heal-vault-migration`. Plaintext fallback is disabled. Dormant integrations are not migrated merely because a template mentions them.
 
-Compilation-time setup commands are ordinary agent exec operations: use `easy-vault` with literal `vault:{item-id}` references. Generated artefacts do not inherit that exec bridge and must keep using `rt.credentials`.
+Compilation-time setup commands are ordinary agent exec operations: use `player-one-vault` with literal `vault:{item-id}` references. Generated artefacts do not inherit that exec bridge and must keep using `rt.credentials`.
 
 The explicit `request/use/release` calls above belong inside the generated Flowdown runtime only. Interactive agents pass stable refs to exec; Player One owns their internal binding and session lifecycle.
 

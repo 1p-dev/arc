@@ -21,8 +21,8 @@ export async function withWindowsEnv(
   const env = {
     USERPROFILE: tmpDir,
     APPDATA: path.join(tmpDir, "AppData", "Roaming"),
-    EASY_PROFILE: "default",
-    EASY_GATEWAY_PORT: "18789",
+    PLAYER_ONE_PROFILE: "default",
+    PLAYER_ONE_GATEWAY_PORT: "18789",
   };
   try {
     await run({ tmpDir, env });
@@ -38,14 +38,14 @@ export function resetSchtasksBaseMocks() {
   killProcessTree.mockReset();
 }
 
-export async function writeGatewayScript(env: Record<string, string>, port = Number(env.EASY_GATEWAY_PORT || "18789")) {
+export async function writeGatewayScript(env: Record<string, string>, port = Number(env.PLAYER_ONE_GATEWAY_PORT || "18789")) {
   const scriptPath = resolveTaskScriptPath(env);
   await fs.mkdir(path.dirname(scriptPath), { recursive: true });
   await fs.writeFile(
     scriptPath,
     [
       "@echo off",
-      `set "EASY_GATEWAY_PORT=${port}"`,
+      `set "PLAYER_ONE_GATEWAY_PORT=${port}"`,
       `"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\steipete\\AppData\\Roaming\\npm\\node_modules\\openclaw\\dist\\index.js" gateway --port ${port}`,
       "",
     ].join("\r\n"),

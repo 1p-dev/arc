@@ -31,7 +31,7 @@ describe("runGatewayUpdate", () => {
   let tempDir: string;
 
   beforeAll(async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-update-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-update-"));
   });
 
   afterAll(async () => {
@@ -43,7 +43,7 @@ describe("runGatewayUpdate", () => {
   beforeEach(async () => {
     tempDir = path.join(fixtureRoot, `case-${caseId++}`);
     await fs.mkdir(tempDir, { recursive: true });
-    await fs.writeFile(path.join(tempDir, "openclaw.mjs"), "export {};\n", "utf-8");
+    await fs.writeFile(path.join(tempDir, "1p.mjs"), "export {};\n", "utf-8");
   });
 
   afterEach(async () => {
@@ -130,8 +130,8 @@ describe("runGatewayUpdate", () => {
     onBaseInstall?: () => Promise<CommandResult>;
     onOmitOptionalInstall?: () => Promise<CommandResult>;
   }) {
-    const baseInstallKey = "npm i -g openclaw@latest --no-fund --no-audit --loglevel=error";
-    const omitOptionalInstallKey = "npm i -g openclaw@latest --omit=optional --no-fund --no-audit --loglevel=error";
+    const baseInstallKey = "npm i -g player-one@latest --no-fund --no-audit --loglevel=error";
+    const omitOptionalInstallKey = "npm i -g player-one@latest --omit=optional --no-fund --no-audit --loglevel=error";
 
     return async (argv: string[]): Promise<CommandResult> => {
       const key = argv.join(" ");
@@ -228,7 +228,7 @@ describe("runGatewayUpdate", () => {
       ...buildStableTagResponses(stableTag, { additionalTags: [betaTag] }),
       "pnpm install": { stdout: "" },
       "pnpm build": { stdout: "" },
-      [`${doctorNodePath} ${path.join(tempDir, "openclaw.mjs")} doctor --non-interactive --fix`]: {
+      [`${doctorNodePath} ${path.join(tempDir, "1p.mjs")} doctor --non-interactive --fix`]: {
         stdout: "",
       },
     });
@@ -282,7 +282,7 @@ describe("runGatewayUpdate", () => {
       if (key === "npm run build") {
         return { stdout: "", stderr: "", code: 0 };
       }
-      if (key === `${process.execPath} ${path.join(tempDir, "openclaw.mjs")} doctor --non-interactive`) {
+      if (key === `${process.execPath} ${path.join(tempDir, "1p.mjs")} doctor --non-interactive`) {
         return { stdout: "", stderr: "", code: 0 };
       }
       return { stdout: "", stderr: "", code: 0 };
@@ -353,7 +353,7 @@ describe("runGatewayUpdate", () => {
       if (key === "pnpm build") {
         return { stdout: "", stderr: "", code: 0 };
       }
-      if (key === `${process.execPath} ${path.join(tempDir, "openclaw.mjs")} doctor --non-interactive`) {
+      if (key === `${process.execPath} ${path.join(tempDir, "1p.mjs")} doctor --non-interactive`) {
         return { stdout: "", stderr: "", code: 0 };
       }
       return { stdout: "", stderr: "", code: 0 };
@@ -462,16 +462,16 @@ describe("runGatewayUpdate", () => {
   it.each([
     {
       title: "updates global npm installs when detected",
-      expectedInstallCommand: "npm i -g openclaw@latest --no-fund --no-audit --loglevel=error",
+      expectedInstallCommand: "npm i -g player-one@latest --no-fund --no-audit --loglevel=error",
     },
     {
       title: "uses update channel for global npm installs when tag is omitted",
-      expectedInstallCommand: "npm i -g openclaw@beta --no-fund --no-audit --loglevel=error",
+      expectedInstallCommand: "npm i -g player-one@beta --no-fund --no-audit --loglevel=error",
       channel: "beta" as const,
     },
     {
       title: "updates global npm installs with tag override",
-      expectedInstallCommand: "npm i -g openclaw@beta --no-fund --no-audit --loglevel=error",
+      expectedInstallCommand: "npm i -g player-one@beta --no-fund --no-audit --loglevel=error",
       tag: "beta",
     },
   ])("$title", async ({ expectedInstallCommand, channel, tag }) => {
@@ -490,13 +490,13 @@ describe("runGatewayUpdate", () => {
 
   it("updates global npm installs from the GitHub main package spec", async () => {
     const { calls, result } = await runNpmGlobalUpdateCase({
-      expectedInstallCommand: "npm i -g github:openclaw/openclaw#main --no-fund --no-audit --loglevel=error",
+      expectedInstallCommand: "npm i -g github:player-one/player-one#main --no-fund --no-audit --loglevel=error",
       tag: "main",
     });
 
     expect(result.status).toBe("ok");
     expect(result.mode).toBe("npm");
-    expect(calls).toContain("npm i -g github:openclaw/openclaw#main --no-fund --no-audit --loglevel=error");
+    expect(calls).toContain("npm i -g github:player-one/player-one#main --no-fund --no-audit --loglevel=error");
   });
 
   it("falls back to global npm update when git is missing from PATH", async () => {
@@ -504,7 +504,7 @@ describe("runGatewayUpdate", () => {
     const { calls, runCommand } = createGlobalInstallHarness({
       pkgRoot,
       npmRootOutput: nodeModules,
-      installCommand: "npm i -g openclaw@latest --no-fund --no-audit --loglevel=error",
+      installCommand: "npm i -g player-one@latest --no-fund --no-audit --loglevel=error",
       gitRootMode: "missing",
       onInstall: async () => writeGlobalPackageVersion(pkgRoot),
     });
@@ -513,13 +513,13 @@ describe("runGatewayUpdate", () => {
 
     expect(result.status).toBe("ok");
     expect(result.mode).toBe("npm");
-    expect(calls).toContain("npm i -g openclaw@latest --no-fund --no-audit --loglevel=error");
+    expect(calls).toContain("npm i -g player-one@latest --no-fund --no-audit --loglevel=error");
   });
 
   it("cleans stale npm rename dirs before global update", async () => {
     const nodeModules = path.join(tempDir, "node_modules");
     const pkgRoot = path.join(nodeModules, "openclaw");
-    const staleDir = path.join(nodeModules, ".openclaw-stale");
+    const staleDir = path.join(nodeModules, ".player-one-stale");
     await fs.mkdir(staleDir, { recursive: true });
     await seedGlobalPackageRoot(pkgRoot);
 
@@ -574,8 +574,8 @@ describe("runGatewayUpdate", () => {
   it("prepends portable Git PATH for global Windows npm updates", async () => {
     const platformSpy = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
     const localAppData = path.join(tempDir, "local-app-data");
-    const portableGitMingw = path.join(localAppData, "OpenClaw", "deps", "portable-git", "mingw64", "bin");
-    const portableGitUsr = path.join(localAppData, "OpenClaw", "deps", "portable-git", "usr", "bin");
+    const portableGitMingw = path.join(localAppData, "Player One", "deps", "portable-git", "mingw64", "bin");
+    const portableGitUsr = path.join(localAppData, "Player One", "deps", "portable-git", "usr", "bin");
     await fs.mkdir(portableGitMingw, { recursive: true });
     await fs.mkdir(portableGitUsr, { recursive: true });
 
@@ -584,7 +584,7 @@ describe("runGatewayUpdate", () => {
     const { runCommand } = createGlobalInstallHarness({
       pkgRoot,
       npmRootOutput: nodeModules,
-      installCommand: "npm i -g openclaw@latest --no-fund --no-audit --loglevel=error",
+      installCommand: "npm i -g player-one@latest --no-fund --no-audit --loglevel=error",
       onInstall: async (options) => {
         installEnv = options?.env;
         await writeGlobalPackageVersion(pkgRoot);
@@ -604,10 +604,10 @@ describe("runGatewayUpdate", () => {
     expect(installEnv?.NODE_LLAMA_CPP_SKIP_DOWNLOAD).toBe("1");
   });
 
-  it("uses EASY_UPDATE_PACKAGE_SPEC for global package updates", async () => {
+  it("uses PLAYER_ONE_UPDATE_PACKAGE_SPEC for global package updates", async () => {
     const { nodeModules, pkgRoot } = await createGlobalPackageFixture(tempDir);
     const expectedInstallCommand =
-      "npm i -g http://10.211.55.2:8138/openclaw-next.tgz --no-fund --no-audit --loglevel=error";
+      "npm i -g http://10.211.55.2:8138/player-one-next.tgz --no-fund --no-audit --loglevel=error";
     const { calls, runCommand } = createGlobalInstallHarness({
       pkgRoot,
       npmRootOutput: nodeModules,
@@ -615,7 +615,7 @@ describe("runGatewayUpdate", () => {
       onInstall: async () => writeGlobalPackageVersion(pkgRoot),
     });
 
-    await withEnvAsync({ EASY_UPDATE_PACKAGE_SPEC: "http://10.211.55.2:8138/openclaw-next.tgz" }, async () => {
+    await withEnvAsync({ PLAYER_ONE_UPDATE_PACKAGE_SPEC: "http://10.211.55.2:8138/player-one-next.tgz" }, async () => {
       const result = await runWithCommand(runCommand, { cwd: pkgRoot });
       expect(result.status).toBe("ok");
     });
@@ -630,7 +630,7 @@ describe("runGatewayUpdate", () => {
 
       const { calls, runCommand } = createGlobalInstallHarness({
         pkgRoot,
-        installCommand: "bun add -g openclaw@latest",
+        installCommand: "bun add -g player-one@latest",
         onInstall: async () => {
           await writeGlobalPackageVersion(pkgRoot);
         },
@@ -642,7 +642,7 @@ describe("runGatewayUpdate", () => {
       expect(result.mode).toBe("bun");
       expect(result.before?.version).toBe("1.0.0");
       expect(result.after?.version).toBe("2.0.0");
-      expect(calls.some((call) => call === "bun add -g openclaw@latest")).toBe(true);
+      expect(calls.some((call) => call === "bun add -g player-one@latest")).toBe(true);
     });
   });
 
@@ -658,17 +658,17 @@ describe("runGatewayUpdate", () => {
     cwdSpy.mockRestore();
 
     expect(result.status).toBe("error");
-    expect(result.reason).toBe("not-openclaw-root");
+    expect(result.reason).toBe("not-player-one-root");
     expect(calls.some((call) => call.includes("status --porcelain"))).toBe(false);
   });
 
-  it("no longer requires the openclaw.mjs entry now that the doctor step is gone", async () => {
-    // The update flow used to invoke `openclaw doctor --non-interactive --fix` through
-    // openclaw.mjs, so a missing entry aborted the update. Doctor was removed from every
+  it("no longer requires the 1p.mjs entry now that the doctor step is gone", async () => {
+    // The update flow used to invoke `1p doctor --non-interactive --fix` through
+    // 1p.mjs, so a missing entry aborted the update. Doctor was removed from every
     // execution site because its repairs assume a self-hosted single-tenant layout, and
     // the update no longer depends on the CLI entry at all.
     await setupGitCheckout({ packageManager: "pnpm@8.0.0" });
-    await fs.rm(path.join(tempDir, "openclaw.mjs"), { force: true });
+    await fs.rm(path.join(tempDir, "1p.mjs"), { force: true });
 
     const stableTag = "v1.0.1-1";
     const { runner, calls } = createRunner({

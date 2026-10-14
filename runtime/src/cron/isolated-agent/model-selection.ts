@@ -20,7 +20,7 @@ import {
 } from "../../agents/session-model-authority.js";
 import { normalizeThinkLevel, type ThinkLevel } from "../../auto-reply/thinking.shared.js";
 import { curatedSuccessor } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { CronJob } from "../types.js";
 
 type CronSessionModelOverrides = {
@@ -31,8 +31,8 @@ type CronSessionModelOverrides = {
 };
 
 export type ResolveCronModelSelectionParams = {
-  cfg: EasyConfig;
-  cfgWithAgentDefaults: EasyConfig;
+  cfg: PlayerOneConfig;
+  cfgWithAgentDefaults: PlayerOneConfig;
   agentConfigOverride?: {
     subagents?: {
       model?: unknown;
@@ -86,7 +86,7 @@ function supersededRef(ref: ModelRef): ModelRef {
  * than on whatever provider the default happens to be. Anything else is
  * returned as written, for the alias index and admission below.
  */
-function bareOrQualified(cfg: EasyConfig, raw: string): string {
+function bareOrQualified(cfg: PlayerOneConfig, raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.includes("/")) {
     return raw;
@@ -102,7 +102,7 @@ function bareOrQualified(cfg: EasyConfig, raw: string): string {
  * is what an allowlist naming the superseded model admits. Anything that does
  * not parse, or names a current model, is returned as written.
  */
-function supersedeRawModel(params: { cfg: EasyConfig; raw: string; defaultProvider?: string }): string {
+function supersedeRawModel(params: { cfg: PlayerOneConfig; raw: string; defaultProvider?: string }): string {
   const resolved = resolveModelRefFromString({
     raw: params.raw,
     defaultProvider: params.defaultProvider,

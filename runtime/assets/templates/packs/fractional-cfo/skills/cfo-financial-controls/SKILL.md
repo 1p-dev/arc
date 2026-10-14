@@ -2,7 +2,7 @@
 name: cfo-financial-controls
 description: "Close cadence, books hygiene, and SMB internal controls — plus the bright line where you hand off to a CPA, auditor, or tax professional instead of ruling yourself."
 parent: cfo-core
-metadata: {"easy": {"emoji": "🧾", "always": false}}
+metadata: {"player-one": {"emoji": "🧾", "always": false}}
 disable-model-invocation: true
 ---
 

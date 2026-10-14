@@ -10,9 +10,9 @@ const providerAuth = vi.hoisted(() => ({
 }));
 const providerRefresh = vi.hoisted(() => ({ refreshProviderOAuthProfile: vi.fn() }));
 
-vi.mock("easy/plugin-sdk/provider-auth", async () => {
+vi.mock("player-one/plugin-sdk/provider-auth", async () => {
   const actual = await vi.importActual<Record<string, unknown>>(
-    "easy/plugin-sdk/provider-auth",
+    "player-one/plugin-sdk/provider-auth",
   );
   const credentialState =
     await import("../../runtime/src/agents/auth-profiles/credential-state.js");
@@ -23,7 +23,7 @@ vi.mock("easy/plugin-sdk/provider-auth", async () => {
     loadAuthProfileStore: providerAuth.loadAuthProfileStore,
   };
 });
-vi.mock("easy/plugin-sdk/provider-oauth-refresh", () => providerRefresh);
+vi.mock("player-one/plugin-sdk/provider-oauth-refresh", () => providerRefresh);
 // auth-health moved into the runtime in chunk 11b and imports these directly
 // rather than through the seams above. Doubled only on the seams these spies
 // are never called and the real store read and refresh run.
@@ -50,18 +50,18 @@ describe("auth health OAuth delegation", () => {
   // constraint, which no concrete spy satisfies; name the spied function.
   let killSpy: MockInstance<typeof process.kill>;
   const previousEnv = {
-    EASY_STATE_DIR: process.env.EASY_STATE_DIR,
-    EASY_AUTH_SINGLE_STORE: process.env.EASY_AUTH_SINGLE_STORE,
-    EASY_HOME: process.env.EASY_HOME,
+    PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+    PLAYER_ONE_AUTH_SINGLE_STORE: process.env.PLAYER_ONE_AUTH_SINGLE_STORE,
+    PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME,
     HOME: process.env.HOME,
-    EASY_AGENT_DIR: process.env.EASY_AGENT_DIR,
+    PLAYER_ONE_AGENT_DIR: process.env.PLAYER_ONE_AGENT_DIR,
     PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
   };
 
   /**
    * The canonical auth store hangs off the CONFIG HOME, and since 03652c89d
-   * ("feat(canon): [BEHAVIOUR] fresh installs are born on the Easy names") the
-   * config home is `.openclaw` only when that directory is really there --
+   * ("feat(canon): [BEHAVIOUR] fresh installs are born on the Player One names") the
+   * config home is `.1p` only when that directory is really there --
    * otherwise `.easy`. `beforeEach` therefore seeds `.openclaw` under the
    * fixture home: this suite is about auth-health's delegation on an existing
    * install, not about the ladder, which canon owns.
@@ -69,10 +69,10 @@ describe("auth health OAuth delegation", () => {
    * It used to be seeded by accident. Three cases `mkdirSync` this directory to
    * write a canonical file, and that side effect was the only reason they
    * resolved the name the helper spells; the cases that write nothing resolved
-   * `.easy` and failed. The fresh end is pinned deliberately at the bottom.
+   * `.1p` and failed. The fresh end is pinned deliberately at the bottom.
    */
   function canonicalPath(): string {
-    return path.join(stateDir, ".openclaw", "agents", "default", "agent", "auth-profiles.json");
+    return path.join(stateDir, ".1p", "agents", "default", "agent", "auth-profiles.json");
   }
 
   function oauthCredential(provider = "anthropic") {
@@ -93,13 +93,13 @@ describe("auth health OAuth delegation", () => {
     vi.clearAllMocks();
     __testing.clearRefreshAttempts();
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth-health-refresh-"));
-    fs.mkdirSync(path.join(stateDir, ".openclaw"), { recursive: true });
-    process.env.EASY_STATE_DIR = stateDir;
-    process.env.EASY_HOME = stateDir;
+    fs.mkdirSync(path.join(stateDir, ".1p"), { recursive: true });
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_HOME = stateDir;
     process.env.HOME = stateDir;
-    process.env.EASY_AUTH_SINGLE_STORE = "1";
-    process.env.EASY_AGENT_DIR = path.join(stateDir, "agents", "main", "agent");
-    process.env.PI_CODING_AGENT_DIR = process.env.EASY_AGENT_DIR;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "1";
+    process.env.PLAYER_ONE_AGENT_DIR = path.join(stateDir, "agents", "main", "agent");
+    process.env.PI_CODING_AGENT_DIR = process.env.PLAYER_ONE_AGENT_DIR;
     providerAuth.isAuthSingleStoreEnabled.mockReturnValue(true);
     providerAuth.loadAuthProfileStore.mockReturnValue({ version: 1, profiles: {} });
     providerRefresh.refreshProviderOAuthProfile.mockResolvedValue({
@@ -196,17 +196,17 @@ describe("auth health OAuth delegation", () => {
   /**
    * The other end of that ladder, and the control that `canonicalPath` is not
    * simply a name this suite froze: with the historical tree taken away the
-   * same delegation names the Easy canonical dir. A resolver that stopped
+   * same delegation names the Player One canonical dir. A resolver that stopped
    * consulting the filesystem fails one of the pair whichever name it kept.
    */
-  it("names the Easy canonical dir when the home carries no historical tree", async () => {
-    fs.rmSync(path.join(stateDir, ".openclaw"), { recursive: true, force: true });
+  it("names the Player One canonical dir when the home carries no historical tree", async () => {
+    fs.rmSync(path.join(stateDir, ".1p"), { recursive: true, force: true });
 
     await __testing.proactiveRefresh("anthropic:fresh", oauthCredential(), stateDir, logger());
 
     expect(providerRefresh.refreshProviderOAuthProfile).toHaveBeenCalledWith(
       expect.objectContaining({
-        agentDir: path.join(stateDir, ".easy", "agents", "default", "agent"),
+        agentDir: path.join(stateDir, ".1p", "agents", "default", "agent"),
       }),
     );
   });

@@ -26,7 +26,7 @@ export function registerMaintenanceCommands(program: Command) {
       void runCommandWithRuntime(defaultRuntime, async () => {
         defaultRuntime.log(
           theme.warn(
-            "openclaw doctor is disabled.\n" +
+            "1p doctor is disabled.\n" +
               "Its checks and repairs assume a self-hosted single-tenant install and are " +
               "out of date with how this system manages config, state and services. " +
               "Running them can damage an instance.\n" +

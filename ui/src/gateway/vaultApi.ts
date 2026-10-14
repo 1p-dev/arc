@@ -301,7 +301,7 @@ export interface VaultMigrationStatus {
     valid: boolean;
   };
   providerEnvironment?: unknown;
-  easyConfig?: unknown;
+  playerOneConfig?: unknown;
   userPrompt?: unknown;
   [key: string]: unknown;
 }

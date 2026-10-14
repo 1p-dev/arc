@@ -79,7 +79,7 @@ describe("runInputSystemEntryTurn", () => {
         timestamp: 123,
         idempotencyKey: "voice:start:1",
         provenance: { kind: "internal_system" },
-        openclawSystem: { type: "mode-change" },
+        playerOneSystem: { type: "mode-change" },
       },
     });
   });
@@ -149,7 +149,7 @@ describe("runInputSystemEntryTurn", () => {
         .getEntries()
         .map((entry) =>
           entry.type === "message"
-            ? (entry.message as unknown as { openclawSystem?: { type?: string } }).openclawSystem?.type
+            ? (entry.message as unknown as { playerOneSystem?: { type?: string } }).playerOneSystem?.type
             : entry.type,
         ),
     ).toEqual(["prepared-agent-attachment", "prepared-agent-attachment", "prepared-agent-task"]);

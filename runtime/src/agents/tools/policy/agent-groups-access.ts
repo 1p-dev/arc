@@ -1,13 +1,13 @@
 /**
  * Per-role tool access lists.
  *
- * Each export here is the `alsoAllow` array for one Easy agent group
+ * Each export here is the `alsoAllow` array for one Player One agent group
  * (main / coordinator / worker / support), composed from the granular
  * category constants in `agent-tool-groups.ts`. The group templates in
  * `agent-groups.ts` reference these lists.
  *
  * Kept separate from `agent-groups.ts` so the "what tools each role gets"
- * data is one file and the "how a group template resolves into an Easy
+ * data is one file and the "how a group template resolves into a Player One
  * tool config" logic is the other. Editing what role X can call should
  * never need to touch the resolver.
  */
@@ -226,9 +226,9 @@ export const WORKER_TOOLS = [
  * Support composition -- public-facing / customer-visible agents.
  *
  * Exclusive allowlist: only the tools listed here are reachable. Because
- * the list contains at least one core tool (`read`), Easy treats it
+ * the list contains at least one core tool (`read`), Player One treats it
  * as exclusive and implicitly denies everything else (see
- * openclaw/src/agents/tool-policy.ts -- the "strippedAllowlist" guard).
+ * player-one/src/agents/tool-policy.ts -- the "strippedAllowlist" guard).
  * No explicit deny list is needed.
  *
  * Deliberately narrow: no shell execution, file mutation, agent/job control,
@@ -237,7 +237,7 @@ export const WORKER_TOOLS = [
  * surface and its skill loader; sandbox policy removes all three below.
  */
 export const SUPPORT_TOOLS = [
-  "read", // Easy built-in file reader
+  "read", // Player One built-in file reader
   "summarise_file", // bounded, workspace-jailed summarisation for large readable files
   "timer", // schedules a bounded callback into the caller's current chat only
   "todo", // caller-scoped session metadata only
@@ -341,7 +341,7 @@ export const SANDBOX_BUILTINS = [
   // provider's response bytes. A jailed agent that answers the phone has to be
   // able to answer in speech; text alone is silence on a call.
   "call_say",
-  // Sends one message to the other side of the chat another Easy instance
+  // Sends one message to the other side of the chat another Player One instance
   // opened with the caller, and nowhere else: the route is the run's OWN
   // session key, never an argument, and anywhere but such a chat it refuses.
   // The same arm and row as an ordinary agent's `teammate` send to that key

@@ -2,12 +2,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { setFlowArtifactRuntimeDependenciesForTests } from "../../runtime/src/flowdown/runtime/artifact-runner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import { createFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
 import { getRun, listRuns } from "../../runtime/src/flowdown/store/runs.js";
-import { registerFlowProviderGateway } from "../../runtime/src/gateway/easy-registrations/flowProviderRuntime.js";
+import { registerFlowProviderGateway } from "../../runtime/src/gateway/player-one-registrations/flowProviderRuntime.js";
 import {
   setFlowProviderSupervisorRuntimeForTests,
   type FlowProviderSupervisorRuntimeDependencies,
@@ -16,16 +16,16 @@ import { FLOW_PROVIDER_ALLOWED_METHODS } from "../../runtime/src/flowdown/runtim
 import {
   registerFlowRuntimeGateway,
   setFlowRuntimeCredentialExecutor,
-} from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
+} from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 import {
   clearFlowProviderVaultInvocationsForTests,
   setFlowProviderVaultDependenciesForTests,
 } from "../../runtime/src/flowdown/runtime/provider-vault.js";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import {
   getAllFlowTriggerSubscriptions,
   registerFlowTriggerGateway,
-} from "../../runtime/src/gateway/easy-registrations/flowTriggerRuntime.js";
+} from "../../runtime/src/gateway/player-one-registrations/flowTriggerRuntime.js";
 import { setFlowTriggerState } from "../../runtime/src/flowdown/store/trigger-registry.js";
 
 let tmpDir: string;
@@ -60,7 +60,7 @@ beforeEach(() => {
   vaultReleaseCalls = [];
   vaultBrokerRegistrations = [];
   vaultBrokerRevocations = [];
-  vi.stubEnv("EASY_GATEWAY_TOKEN", "broad-gateway-secret");
+  vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", "broad-gateway-secret");
   vi.stubEnv("OPENAI_API_KEY", "provider-secret");
   const vaultService = {
     async openUseSession(context: Record<string, unknown>, input: { bindingId: string }) {
@@ -220,7 +220,7 @@ function makeApi() {
       handlers.set(name, handler);
     },
     on() {
-      // Provider runtime tests do not exercise Easy channel hooks.
+      // Provider runtime tests do not exercise Player One channel hooks.
     },
     runtime: {
       subagent: {
@@ -621,8 +621,8 @@ describe("flow provider runtime", () => {
       "  dryRun: process.argv.includes('--dry-run'),",
       "  providerId: process.env.FLOWDOWN_PROVIDER_ID,",
       "  providerGrant: Boolean(process.env.FLOWDOWN_PROVIDER_GRANT),",
-      "  runtimeCapability: Boolean(process.env.EASY_RUNTIME_GATEWAY_CAPABILITY),",
-      "  broadGatewayToken: Boolean(process.env.EASY_GATEWAY_TOKEN),",
+      "  runtimeCapability: Boolean(process.env.PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY),",
+      "  broadGatewayToken: Boolean(process.env.PLAYER_ONE_GATEWAY_TOKEN),",
       "  providerApiKey: Boolean(process.env.OPENAI_API_KEY)",
       "}));",
     ].join("\n"));
@@ -653,7 +653,7 @@ describe("flow provider runtime", () => {
     expect(prepared).toMatchObject({
       argv: [process.execPath, expect.stringMatching(/provider\.mjs$/u), "--dry-run"],
     });
-    expect(prepared?.env.EASY_GATEWAY_TOKEN).toBeUndefined();
+    expect(prepared?.env.PLAYER_ONE_GATEWAY_TOKEN).toBeUndefined();
     expect(prepared?.env.OPENAI_API_KEY).toBe("provider-secret");
     expect(issuedProviderCapabilities.at(-1)).toMatchObject({
       agentId: `flow-provider:ws_test:${provider.id}`,

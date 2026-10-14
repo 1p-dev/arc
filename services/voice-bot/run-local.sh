@@ -2,7 +2,7 @@
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-venv_dir="${VOICE_BOT_VENV:-$HOME/.local/share/easy-dev/voice-bot-venv}"
+venv_dir="${VOICE_BOT_VENV:-$HOME/.local/share/player-one-dev/voice-bot-venv}"
 python_bin="$venv_dir/bin/python"
 log_path="$script_dir/../.local/voice-test/voice-bot.log"
 

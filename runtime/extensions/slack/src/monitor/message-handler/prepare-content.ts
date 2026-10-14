@@ -1,4 +1,4 @@
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import type { SlackFile, SlackMessageEvent } from "../../types.js";
 import {
   MAX_SLACK_MEDIA_FILES,

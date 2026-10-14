@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  */
 
 const tmp = mkdtempSync(join(tmpdir(), "agent-avatar-upload-"));
-const configPath = join(tmp, "openclaw.json");
+const configPath = join(tmp, "1p.json");
 
 const AGENTS = ["alpha", "beta", "gamma"];
 
@@ -18,8 +18,8 @@ const AGENTS = ["alpha", "beta", "gamma"];
 // uses is inert: the stub is never the thing the handler calls.
 vi.mock("../../canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyConfigPath: () => configPath,
-  resolveEasyWorkspacesDir: () => tmp,
+  resolvePlayerOneConfigPath: () => configPath,
+  resolvePlayerOneWorkspacesDir: () => tmp,
 }));
 
 vi.mock("../../config/mutate.js", async (importOriginal) => ({

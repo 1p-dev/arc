@@ -18,7 +18,7 @@ import { getTool, listTools, recordPluginTool } from "./catalog.js";
 /**
  * Two stateful modules in this chunk, one copy of each per process.
  *
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles
  * it with a jiti instance of its own, so every module behind the seam is
  * evaluated a second time in a registry the core graph cannot see. For the
  * catalog that would mean the tools the plugin's boot wrapper records land
@@ -43,7 +43,7 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of these modules in its graph.
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
@@ -72,8 +72,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "tool-registry-plugin-graph-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = directory;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
   fs.writeFileSync(
     path.join(directory, "plugin-state.json"),
     // The fixture must claim the CURRENT version: anything below it is a stale
@@ -87,9 +87,9 @@ beforeEach(() => {
 
 afterEach(() => {
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   fs.rmSync(directory, { recursive: true, force: true });
 });

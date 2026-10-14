@@ -5,7 +5,7 @@
 // on the FIRST slash, so `fal/fal-ai/flux/dev` resolves to provider "fal", model "fal-ai/flux/dev".
 {
   "provider": "fal",
-  // The provider's own pages, read 2026-09-24 (research/l9-links.md). `models` is fal's image gallery (Easy uses fal
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md). `models` is fal's image gallery (Player One uses fal
   // for images only). No `deprecations`: the model search API marks an endpoint active or deprecated, with no dates.
   // Training is ruled out in the API Services Terms: "Company will not use Client Content to create, train, develop ...
   // Company's products or services".

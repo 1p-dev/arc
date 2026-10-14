@@ -9,12 +9,12 @@ import {
 } from "../../acp/persistent-bindings.types.js";
 import { resolveAgentConfig, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { hasAgentExecutionKind } from "../../canon/agent-execution-kind.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ConfiguredBindingRuleConfig, ConfiguredBindingTargetFactory } from "./binding-types.js";
 import type { ConfiguredBindingConsumer } from "./configured-binding-consumers.js";
 import type { ChannelConfiguredBindingConversationRef } from "./types.adapters.js";
 
-function resolveAgentRuntimeAcpDefaults(params: { cfg: EasyConfig; ownerAgentId: string }): {
+function resolveAgentRuntimeAcpDefaults(params: { cfg: PlayerOneConfig; ownerAgentId: string }): {
   acpAgentId?: string;
   mode?: string;
   cwd?: string;
@@ -36,7 +36,7 @@ function resolveAgentRuntimeAcpDefaults(params: { cfg: EasyConfig; ownerAgentId:
   };
 }
 
-function resolveConfiguredBindingWorkspaceCwd(params: { cfg: EasyConfig; agentId: string }): string | undefined {
+function resolveConfiguredBindingWorkspaceCwd(params: { cfg: PlayerOneConfig; agentId: string }): string | undefined {
   const explicitAgentWorkspace = normalizeText(resolveAgentConfig(params.cfg, params.agentId)?.workspace);
   if (explicitAgentWorkspace) {
     return resolveAgentWorkspaceDir(params.cfg, params.agentId);
@@ -76,7 +76,7 @@ function buildConfiguredAcpSpec(params: {
 }
 
 function buildAcpTargetFactory(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   binding: ConfiguredBindingRuleConfig;
   channel: string;
   agentId: string;

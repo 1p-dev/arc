@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../runtime-api.js";
+import type { PlayerOneConfig } from "../../runtime-api.js";
 import {
   resolveDefaultMattermostAccountId,
   resolveMattermostAccount,
@@ -8,7 +8,7 @@ import {
 
 describe("resolveDefaultMattermostAccountId", () => {
   it("prefers channels.mattermost.defaultAccount when it matches a configured account", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         mattermost: {
           defaultAccount: "alerts",
@@ -24,7 +24,7 @@ describe("resolveDefaultMattermostAccountId", () => {
   });
 
   it("normalizes channels.mattermost.defaultAccount before lookup", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         mattermost: {
           defaultAccount: "Ops Team",
@@ -39,7 +39,7 @@ describe("resolveDefaultMattermostAccountId", () => {
   });
 
   it("falls back when channels.mattermost.defaultAccount is missing", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         mattermost: {
           defaultAccount: "missing",
@@ -57,7 +57,7 @@ describe("resolveDefaultMattermostAccountId", () => {
 
 describe("resolveMattermostReplyToMode", () => {
   it("uses the configured mode for channel and group messages", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         mattermost: {
           replyToMode: "all",
@@ -71,7 +71,7 @@ describe("resolveMattermostReplyToMode", () => {
   });
 
   it("keeps direct messages off even when replyToMode is enabled", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         mattermost: {
           replyToMode: "all",

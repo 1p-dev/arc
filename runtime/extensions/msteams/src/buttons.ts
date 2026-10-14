@@ -1,4 +1,4 @@
-import type { InteractiveReply } from "easy/plugin-sdk/interactive-runtime";
+import type { InteractiveReply } from "player-one/plugin-sdk/interactive-runtime";
 import { MSTEAMS_BUTTON_VALUE_KEY } from "./card-press.js";
 
 /** Teams shows at most this many actions on one card; the rest would be dropped. */

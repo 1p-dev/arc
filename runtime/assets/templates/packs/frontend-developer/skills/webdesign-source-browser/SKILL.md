@@ -2,7 +2,7 @@
 name: webdesign-source-browser
 parent: frontend-core
 description: "Where to pull design references that actually inform a build — and which famous galleries quietly mislead."
-metadata: {"easy": {"emoji": "🎨", "always": false}}
+metadata: {"player-one": {"emoji": "🎨", "always": false}}
 disable-model-invocation: true
 ---
 

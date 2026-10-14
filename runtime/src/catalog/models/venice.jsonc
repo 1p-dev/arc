@@ -17,7 +17,7 @@
 //
 // EFFORT: reasoning rides the OpenAI-style reasoning_effort field, and each model takes only the values its entry in
 // the model list names (https://docs.venice.ai/overview/guides/reasoning-models: "Unsupported values return a 400
-// error"). Easy sends low, medium or high on this API: pi tops out at high here (xhigh and max clamp down), and "off"
+// error"). Player One sends low, medium or high on this API: pi tops out at high here (xhigh and max clamp down), and "off"
 // sends no control at all, which leaves the model thinking at Venice's default. So a row offers the model's own values
 // among low, medium and high, never off, xhigh or max.
 //
@@ -33,7 +33,7 @@
 // - Grok. Venice's Grok needs the xAI wire compat (tool schema profile, HTML-entity tool arguments), which the
 //   catalogue cannot yet declare per row.
 // - Gemini 3.8 Flash, GLM 5.3 and Qwen 3.8 Max. They reason, but Venice's list gives them no reasoning_effort values,
-//   and Easy sends one on every turn; whether Venice ignores it or refuses it needs a probe with a Venice key.
+//   and Player One sends one on every turn; whether Venice ignores it or refuses it needs a probe with a Venice key.
 // - Betas (qwen-3-8-27b) and the E2EE variants, which cap output at 8K to 32K.
 {
   "provider": "venice",
@@ -63,8 +63,8 @@
   },
   "models": [
     // Venice's "default_reasoning" model and the successor of the old onboarding default (kimi-k2-5): private, 1M
-    // context, vision, native agentic. Its own default effort is max, which Easy cannot send on this API, so native is
-    // recorded as the highest level Easy can send.
+    // context, vision, native agentic. Its own default effort is max, which Player One cannot send on this API, so native is
+    // recorded as the highest level Player One can send.
     {
       "id": "kimi-k3",
       "name": "Kimi K3",
@@ -403,7 +403,7 @@
     },
   ],
   "superseded": {
-    // Ids from Easy's old hand-written Venice list that Venice still serves, each moved to a current row that costs
+    // Ids from Player One's old hand-written Venice list that Venice still serves, each moved to a current row that costs
     // the same or less and is better. Prices per 1M tokens from https://api.venice.ai/api/v1/models on 2026-09-24.
     //
     // Claude Opus 4.5 and 4.6: $6/$30, $0.60 cache read, $7.50 write, 198K and 1M context. Opus 5.5 is $4.80/$24,
@@ -437,7 +437,7 @@
     "kimi-k2-thinking": "kimi-k3",
   },
   "removed": [
-    // Ids from Easy's old hand-written Venice list that are gone from https://api.venice.ai/api/v1/models on
+    // Ids from Player One's old hand-written Venice list that are gone from https://api.venice.ai/api/v1/models on
     // 2026-09-24, with no replacement named. Venice routes a retired id to a similar model for a while and then
     // answers 410 Gone (https://docs.venice.ai/overview/deprecations), so pins on these are dropped, not moved.
     {

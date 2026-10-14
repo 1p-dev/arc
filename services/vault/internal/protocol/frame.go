@@ -18,13 +18,13 @@ const (
 var magic = [4]byte{'E', 'V', 'L', 'T'}
 
 var (
-	ErrInvalidMagic   = errors.New("easy-vault frame has invalid magic")
-	ErrInvalidVersion = errors.New("easy-vault frame has unsupported version")
-	ErrInvalidKind    = errors.New("easy-vault frame has invalid kind")
-	ErrInvalidFlags   = errors.New("easy-vault frame has unsupported flags")
-	ErrInvalidStream  = errors.New("easy-vault frame has invalid stream ID")
-	ErrFrameTooLarge  = errors.New("easy-vault frame exceeds its size limit")
-	ErrInvalidJSON    = errors.New("easy-vault metadata frame is invalid")
+	ErrInvalidMagic   = errors.New("player-one-vault frame has invalid magic")
+	ErrInvalidVersion = errors.New("player-one-vault frame has unsupported version")
+	ErrInvalidKind    = errors.New("player-one-vault frame has invalid kind")
+	ErrInvalidFlags   = errors.New("player-one-vault frame has unsupported flags")
+	ErrInvalidStream  = errors.New("player-one-vault frame has invalid stream ID")
+	ErrFrameTooLarge  = errors.New("player-one-vault frame exceeds its size limit")
+	ErrInvalidJSON    = errors.New("player-one-vault metadata frame is invalid")
 )
 
 // Kind identifies one bounded protocol payload. Secret and capability payloads
@@ -129,7 +129,7 @@ type Frame struct {
 }
 
 func (f Frame) String() string {
-	return fmt.Sprintf("easy-vault frame kind=%d flags=%d stream=%d bytes=%d", f.Kind, f.Flags, f.StreamID, len(f.Payload))
+	return fmt.Sprintf("player-one-vault frame kind=%d flags=%d stream=%d bytes=%d", f.Kind, f.Flags, f.StreamID, len(f.Payload))
 }
 
 func (f Frame) GoString() string { return f.String() }

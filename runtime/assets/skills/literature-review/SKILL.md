@@ -3,7 +3,7 @@ name: literature-review
 version: 1.2.0
 description: Assistance with writing literature reviews by searching for academic sources via Semantic Scholar, OpenAlex, Crossref and PubMed APIs. Use when the user needs to find papers on a topic, get details for specific DOIs, or draft sections of a literature review with proper citations.
 metadata:
-  easy:
+  player-one:
     emoji: "📚"
 tier: deferred
 disable-model-invocation: true
@@ -31,7 +31,7 @@ Help write academic literature reviews using a multi-engine search integration (
 | `USER_EMAIL` | Email for polite API access | `anonymous@example.org` |
 | `CLAWDBOT_EMAIL` | Fallback if USER_EMAIL not set | — |
 
-The public endpoints work without credentials. For higher-rate Semantic Scholar or OpenAlex access, load `vault-use` and run the script as `easy-vault env <KEY_VARIABLE>='vault:{item-id}' python3 scripts/lit_search.py ...`. Never persist the credential in the shell profile or `.env`.
+The public endpoints work without credentials. For higher-rate Semantic Scholar or OpenAlex access, load `vault-use` and run the script as `player-one-vault env <KEY_VARIABLE>='vault:{item-id}' python3 scripts/lit_search.py ...`. Never persist the credential in the shell profile or `.env`.
 
 ## Workflows
 

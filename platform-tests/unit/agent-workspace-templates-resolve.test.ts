@@ -24,13 +24,13 @@ import {
  * templates gateway assets under `runtime/assets/workspace-templates/`, copied
  * into `dist/` by both build lines, behind one canon fact
  * (`runtime/src/canon/workspace-template-assets.ts`) that the plugin reaches
- * through the `easy-workspace-templates` seam. So these cases now pin the
+ * through the `player-one-workspace-templates` seam. So these cases now pin the
  * OUTCOME of that move: whatever the resolver answers, the bytes an agent is
  * provisioned with are still the bytes in the repository.
  *
  * `agent-workspace-born-configured.test.ts` covers the marker and the seed-once
  * rule. It does NOT read a single template file: its assertions are about
- * `.openclaw/workspace-state.json` and prompt config, both of which are written
+ * `.1p/workspace-state.json` and prompt config, both of which are written
  * before any template is loaded. This file is the missing half -- what the
  * templates ARE and that they are found -- and it is deliberately written as a
  * pin against the plugin implementation so it travels with the move.
@@ -68,10 +68,10 @@ beforeEach(() => {
   agentDir = path.join(tmpDir, "agent");
   fs.mkdirSync(workspace, { recursive: true });
   fs.mkdirSync(agentDir, { recursive: true });
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_STATE_DIR = path.join(tmpDir, "state");
+  process.env.PLAYER_ONE_STATE_DIR = path.join(tmpDir, "state");
   process.env.HOME = tmpDir;
   process.env.USERPROFILE = tmpDir;
 });

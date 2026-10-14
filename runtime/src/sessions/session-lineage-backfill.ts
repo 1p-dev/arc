@@ -1,10 +1,10 @@
 import { getChatCatalogDb } from "../chat-catalog/store.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import { sessionStoreNamespace } from "../config/sessions/sessions-db.js";
 import { listSessionEntriesPage, listSessionStoreNamespaces } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { sqlParams } from "../easy-db/orchestration-store.js";
+import { sqlParams } from "../player-one-db/orchestration-store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { chatKindSqlCase } from "./session-kind.js";
@@ -48,7 +48,7 @@ function teamLeadKeyOf(sessionKey: string, entry: Parameters<typeof leadKeyOf>[0
 
 const log = createSubsystemLogger("session-lineage-backfill");
 
-/** `easy_meta` keys. Deliberately not the `easy_migration:` prefix: this is a
+/** `player_one_meta` keys. Deliberately not the `player_one_migration:` prefix: this is a
  *  sweep cursor, which that runner's own comment carves out, and this work is
  *  chunked and yielding rather than one transaction. */
 // v2: the sweep walks every namespace of the shared store, one cursor per
@@ -128,7 +128,7 @@ export type LineageBackfillSummary = {
 
 function readMeta(key: string): string | undefined {
   try {
-    const row = getChatCatalogDb().prepare("SELECT value FROM easy_meta WHERE key = ?").get(key) as
+    const row = getChatCatalogDb().prepare("SELECT value FROM player_one_meta WHERE key = ?").get(key) as
       | { value?: unknown }
       | undefined;
     return typeof row?.value === "string" ? row.value : undefined;
@@ -141,7 +141,7 @@ function writeMeta(key: string, value: string): void {
   try {
     getChatCatalogDb()
       .prepare(
-        `INSERT INTO easy_meta (key, value) VALUES (?, ?)
+        `INSERT INTO player_one_meta (key, value) VALUES (?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
       .run(key, value);
@@ -169,7 +169,7 @@ export function isLineageBackfillDone(): boolean {
  */
 export function resetLineageBackfill(): void {
   try {
-    getChatCatalogDb().prepare("DELETE FROM easy_meta WHERE key LIKE ?").run(`${META_PREFIX}:%`);
+    getChatCatalogDb().prepare("DELETE FROM player_one_meta WHERE key LIKE ?").run(`${META_PREFIX}:%`);
   } catch (err) {
     log.warn(`lineage backfill not re-armed: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -451,7 +451,7 @@ function yieldToLoop(): Promise<void> {
  * shared store holds rows for, the default agent's first. A namespace that is
  * not an agent id (a directory fallback, tests only) is left out.
  */
-export function resolveLineageBackfillStorePaths(cfg: EasyConfig | undefined): string[] {
+export function resolveLineageBackfillStorePaths(cfg: PlayerOneConfig | undefined): string[] {
   const store = cfg?.session?.store;
   const ids = new Set<string>([DEFAULT_AGENT_ID]);
   for (const ns of listSessionStoreNamespaces()) {

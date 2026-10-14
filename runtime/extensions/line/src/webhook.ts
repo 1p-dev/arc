@@ -1,5 +1,5 @@
 import type { WebhookRequestBody } from "@line/bot-sdk";
-import { danger, logVerbose, type RuntimeEnv } from "easy/plugin-sdk/runtime";
+import { danger, logVerbose, type RuntimeEnv } from "player-one/plugin-sdk/runtime";
 import type { NextFunction, Request, Response } from "express";
 import { parseLineWebhookBody, validateLineSignature } from "./webhook-utils.js";
 

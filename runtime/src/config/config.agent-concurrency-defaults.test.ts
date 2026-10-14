@@ -6,8 +6,8 @@ import {
   resolveSubagentMaxConcurrent,
 } from "./agent-limits.js";
 import { loadConfig } from "./config.js";
-import { withTempHome, writeEasyConfig } from "./test-helpers.js";
-import { EasySchema } from "./zod-schema.js";
+import { withTempHome, writePlayerOneConfig } from "./test-helpers.js";
+import { PlayerOneSchema } from "./zod-schema.js";
 
 describe("agent concurrency defaults", () => {
   it("resolves defaults when unset", () => {
@@ -29,7 +29,7 @@ describe("agent concurrency defaults", () => {
   });
 
   it("accepts subagent spawn depth and per-agent child limits", () => {
-    const parsed = EasySchema.parse({
+    const parsed = PlayerOneSchema.parse({
       agents: {
         defaults: {
           subagents: {
@@ -46,7 +46,7 @@ describe("agent concurrency defaults", () => {
 
   it("injects defaults on load", async () => {
     await withTempHome(async (home) => {
-      await writeEasyConfig(home, {});
+      await writePlayerOneConfig(home, {});
 
       const cfg = loadConfig();
 

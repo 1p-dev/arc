@@ -4,7 +4,7 @@
  * The single "finish onboarding" tool for the calling agent. In one atomic
  * step (with rollback on any failure) it:
  *   1. records completion -- writes `setupCompletedAt` into the workspace's
- *      `.openclaw/workspace-state.json` (the marker the runtime + UI read to
+ *      `.1p/workspace-state.json` (the marker the runtime + UI read to
  *      decide onboarding is done and to stop re-seeding the bootstrap doc),
  *   2. removes the bootstrap doc the agent was following -- `BOOTSTRAP.md`
  *      (main first-run) and/or `ONBOARDING.md` (sandboxed/support agents),
@@ -50,8 +50,8 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
 import {
-  resolveEasyWorkspacesDir as getWorkspacesDir,
-  easyWorkspaceStatePath as workspaceStatePath,
+  resolvePlayerOneWorkspacesDir as getWorkspacesDir,
+  playerOneWorkspaceStatePath as workspaceStatePath,
 } from "../../canon/paths.js";
 import {
   OPERATOR_AGENT_NOTES_MAX_BYTES,
@@ -455,7 +455,7 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
         }
 
         // 4. Apply display identity LAST -- it's the only cross-store write
-        //    to openclaw.json and the hardest to undo, so a failure here rolls
+        //    to 1p.json and the hardest to undo, so a failure here rolls
         //    back the changes above and reports, leaving nothing applied.
         let identityChanged: string[] = [];
         if (Object.keys(identityUpdates).length > 0) {

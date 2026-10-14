@@ -19,7 +19,7 @@ import {
 import commonTypes from "../../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../../canon/a2ui/server_to_client.json" with { type: "json" };
 import { createCardBuilder } from "../build.js";
-import { easyCatalogueSchema } from "../catalogue-schema.js";
+import { playerOneCatalogueSchema } from "../catalogue-schema.js";
 import {
   checkFillData,
   DETAILS_LABEL,
@@ -41,7 +41,7 @@ const builder = createCardBuilder({
   validateDataModel,
   limits: LIMITS,
   catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-  schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+  schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
 });
 const CTX = { sessionKey: "agent:main:main", agentId: "main" };
 const ID = { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" };

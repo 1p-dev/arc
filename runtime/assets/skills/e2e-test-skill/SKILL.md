@@ -5,7 +5,7 @@ tier: deferred
 disable-model-invocation: true
 tags: [test, e2e, verification]
 metadata:
-  {"easy": {"emoji": "🧪"}}
+  {"player-one": {"emoji": "🧪"}}
 ---
 
 # E2E Test Skill

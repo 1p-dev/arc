@@ -9,7 +9,7 @@
  *   viewer and "See it at ..." its own address.
  * - `stay`: one of the accommodation recipe's stays as a surface card with a header picture.
  * - `rows`: articles as a list's row cards, each opening the article.
- * - `easy-path`: a card about one of Easy's own pages, opened in the same tab.
+ * - `player-one-path`: a card about one of Player One's own pages, opened in the same tab.
  * - `choice`: the places recipe's rows to pick from: options of a choice, where a press picks the row and each row's
  *   own link stays a link; no row opens a page.
  * - `refused`: what the canon says to a page on a choice's option and on a card that holds an input.
@@ -126,8 +126,8 @@ const CASES: Case[] = [
     },
   },
   {
-    id: "easy-path",
-    note: "one of Easy's own pages, opened in the same tab",
+    id: "player-one-path",
+    note: "one of Player One's own pages, opened in the same tab",
     title: "The research chat",
     before: "The research is in its own chat.",
     after: "It has the sources and the notes.",

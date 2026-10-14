@@ -2,13 +2,13 @@
 name: toolbox
 description: "Install and manage persistent CLI tools -- pip packages, npm globals, custom binaries. Tools survive container restarts. Use when you need a tool that is not already installed."
 metadata:
-  {"easy": {"emoji": "🧰", "always": true}}
+  {"player-one": {"emoji": "🧰", "always": true}}
 disable-model-invocation: true
 ---
 
 # Toolbox -- Persistent Tool Installation
 
-The machine has a persistent tools directory (exported as `$EASY_TOOLS` in container shells; your system prompt's "What survives a restart" section names the resolved path) where you can install additional CLI tools that survive container restarts, image rolls, and rebuilds.
+The machine has a persistent tools directory (exported as `$PLAYER_ONE_TOOLS` in container shells; your system prompt's "What survives a restart" section names the resolved path) where you can install additional CLI tools that survive container restarts, image rolls, and rebuilds.
 
 Only the locations named in "What survives a restart" persist (the State directory, your Workspace, the tools directory). Everything else -- the home directory, the legacy `/data/tools`, `/usr`, and anything `apt` would touch -- is an ephemeral overlay wiped on every restart. Install into the persistent locations, nowhere else.
 
@@ -66,11 +66,11 @@ npm install -g <package>
 
 ### Custom binaries
 
-Download or compile binaries into `$EASY_TOOLS/bin` (already on PATH):
+Download or compile binaries into `$PLAYER_ONE_TOOLS/bin` (already on PATH):
 
 ```bash
-curl -L https://example.com/tool -o "$EASY_TOOLS/bin/tool"
-chmod +x "$EASY_TOOLS/bin/tool"
+curl -L https://example.com/tool -o "$PLAYER_ONE_TOOLS/bin/tool"
+chmod +x "$PLAYER_ONE_TOOLS/bin/tool"
 ```
 
 Prefer **static (musl) builds** for downloaded binaries: a persisted glibc-linked binary can break when the base image's glibc or Node ABI moves under it on an image roll.

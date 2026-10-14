@@ -17,7 +17,7 @@ import * as crypto from "crypto";
  *    customer-visible file tree: Fold indexed them from workspace-root
  *    attachments (16,141 files, ~1.9 GB on 2026-09-14, one
  *    workspace holding 8,111), cloud sync uploaded them to the customer's
- *    drive, and memory search returned Easy's own prompt text. They now live
+ *    drive, and memory search returned Player One's own prompt text. They now live
  *    beside the other per-agent diagnostics, under the agent's STATE directory
  *    -- the same neighbourhood as `model-copy/` (`sessions/model-copy-capture.ts`),
  *    which is on the PVC, is attached to no Fold project, is synced to no drive
@@ -25,12 +25,12 @@ import * as crypto from "crypto";
  *    what the old location left behind on existing tenants.
  *
  * Moved out of `plugin/src/prompt-capture.ts` by chunk 13; the seam that
- * carried it (`easy-prompt-capture`) died with chunk 23's cutover, its last
+ * carried it (`player-one-prompt-capture`) died with chunk 23's cutover, its last
  * plugin consumer.
  */
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { resolveEasyAgentDir } from "../../canon/paths.js";
+import { resolvePlayerOneAgentDir } from "../../canon/paths.js";
 import { createConfigIO, getRuntimeConfigSnapshot } from "../../config/io.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -58,7 +58,7 @@ export const PROMPT_CAPTURE_DISABLED_REASON = "prompt capture is off (diagnostic
 /**
  * The switch, shared across BOTH module graphs.
  *
- * Easy evaluates this module twice: once in the gateway and once in the plugin
+ * Player One evaluates this module twice: once in the gateway and once in the plugin
  * loader's graph, where the `llm_input` hook that writes captures actually
  * runs. The config module is evaluated twice with it, and the plugin graph's
  * copy holds no runtime snapshot at all -- so a switch read straight off
@@ -70,7 +70,7 @@ export const PROMPT_CAPTURE_DISABLED_REASON = "prompt capture is off (diagnostic
  * So the switch lives in one symbol-keyed cell that both graphs resolve, and
  * `at` is when it was last read from a config.
  */
-const promptCaptureSwitch = resolveGlobalSingleton(Symbol.for("easy.prompt-capture.switch.v1"), () => ({
+const promptCaptureSwitch = resolveGlobalSingleton(Symbol.for("player-one.prompt-capture.switch.v1"), () => ({
   enabled: false,
   at: 0,
 }));
@@ -121,7 +121,7 @@ export function isPromptCaptureEnabled(): boolean {
 
 /** The directory captures for this agent live in. */
 export function promptCaptureDir(agentId: string): string {
-  return nodePath.join(resolveEasyAgentDir(agentId), PROMPT_CAPTURE_DIRNAME);
+  return nodePath.join(resolvePlayerOneAgentDir(agentId), PROMPT_CAPTURE_DIRNAME);
 }
 
 /**
@@ -222,7 +222,7 @@ export function summariseTools(raw: unknown): CapturedTool[] {
 }
 
 /**
- * The cache is on globalThis because Easy evaluates the plugin function
+ * The cache is on globalThis because Player One evaluates the plugin function
  * separately for hooks (agent runner) and runtime methods (server context),
  * creating separate closures. Without a shared reference the llm_input hook
  * would write to one Map while the RPC handler reads from another.
@@ -261,7 +261,7 @@ const LLM_INPUT_CACHE_MAX_ENTRIES = 64;
  * and the old string lives only as long as entries that still reference it.
  */
 const internedSystemPromptByAgent = resolveGlobalSingleton(
-  Symbol.for("easy.prompt-capture.interned-system-prompts.v1"),
+  Symbol.for("player-one.prompt-capture.interned-system-prompts.v1"),
   () => new Map<string, string>(),
 );
 

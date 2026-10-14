@@ -6,7 +6,7 @@
  * sends, #756.) Its test used to be the viewport width
  * (`max-width: 768px`). Width answers "is the layout narrow", not "is there a
  * keyboard to dismiss", and a desktop can be narrow: a browser window pulled
- * thin, or the Easy Rider side panel. There, blurring after a send just stole
+ * thin, or the Sidekick side panel. There, blurring after a send just stole
  * focus, so every message meant clicking back into the input -- and since the
  * bottom tab bar hides while the input is focused, it popped back up each time.
  * Worse, the send-on-blur path would send a half-typed draft the moment you

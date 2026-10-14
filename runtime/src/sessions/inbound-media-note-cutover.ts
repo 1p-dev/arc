@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { easyStatePath } from "../canon/paths.js";
+import { playerOneStatePath } from "../canon/paths.js";
 
 /**
  * When this instance stopped writing the inbound media note into the sender's
@@ -44,7 +44,7 @@ const CUTOVER_FILES: Record<ReadBackCutover, string> = {
 const cache = new Map<string, number | null>();
 
 function cutoverPath(kind: ReadBackCutover = "note"): string {
-  return easyStatePath(CUTOVER_FILES[kind]);
+  return playerOneStatePath(CUTOVER_FILES[kind]);
 }
 
 /**

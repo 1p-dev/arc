@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { ensureGlobalUndiciEnvProxyDispatcher } from "easy/plugin-sdk/infra-runtime";
-import { generatePkceVerifierChallenge, toFormUrlEncoded } from "easy/plugin-sdk/provider-auth";
+import { ensureGlobalUndiciEnvProxyDispatcher } from "player-one/plugin-sdk/infra-runtime";
+import { generatePkceVerifierChallenge, toFormUrlEncoded } from "player-one/plugin-sdk/provider-auth";
 
 export type MiniMaxRegion = "cn" | "global";
 

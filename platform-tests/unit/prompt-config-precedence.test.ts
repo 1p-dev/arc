@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { SANDBOX_BUILTINS } from "easy/plugin-sdk/tool-policy";
+import { SANDBOX_BUILTINS } from "player-one/plugin-sdk/tool-policy";
 import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
 import {
   DEFAULT_CONFIGS,
@@ -90,8 +90,8 @@ const DISCOVERY_KERNEL = [
 const savedEnv = new Map<string, string | undefined>();
 
 beforeEach(() => {
-  savedEnv.set("EASY_HIDE_PROMPT_CATALOGUES", process.env.EASY_HIDE_PROMPT_CATALOGUES);
-  delete process.env.EASY_HIDE_PROMPT_CATALOGUES;
+  savedEnv.set("PLAYER_ONE_HIDE_PROMPT_CATALOGUES", process.env.PLAYER_ONE_HIDE_PROMPT_CATALOGUES);
+  delete process.env.PLAYER_ONE_HIDE_PROMPT_CATALOGUES;
   // The dynamic-tool catalogue is process-global; empty it so a case that seeds
   // one cannot leak into the next.
   setCatalogue([]);
@@ -430,7 +430,7 @@ describe("the shipped default configs", () => {
     for (const role of ["main", "coordinator", "worker"] as const) {
       expect(getDefaultConfig(role).basePrompt.mode).toBe("custom");
     }
-    // The sandbox kernel IS the prompt: no Easy base under it.
+    // The sandbox kernel IS the prompt: no Player One base under it.
     expect(getDefaultConfig("sandbox").basePrompt.mode).toBe("minimal");
     // The seeded list IS the role's default list. It used to be a hand-copy of
     // its first two entries, and `agent_create` seeds this config on disk for
@@ -474,11 +474,11 @@ describe("arePromptCataloguesHidden", () => {
   it("is off unless the env flag is one of the accepted truthy spellings", () => {
     expect(arePromptCataloguesHidden()).toBe(false);
     for (const value of ["1", "true", "TRUE", "yes", "on", " on "]) {
-      process.env.EASY_HIDE_PROMPT_CATALOGUES = value;
+      process.env.PLAYER_ONE_HIDE_PROMPT_CATALOGUES = value;
       expect(arePromptCataloguesHidden()).toBe(true);
     }
     for (const value of ["0", "false", "no", "", "maybe"]) {
-      process.env.EASY_HIDE_PROMPT_CATALOGUES = value;
+      process.env.PLAYER_ONE_HIDE_PROMPT_CATALOGUES = value;
       expect(arePromptCataloguesHidden()).toBe(false);
     }
   });

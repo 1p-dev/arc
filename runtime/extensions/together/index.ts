@@ -1,4 +1,4 @@
-import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
+import { defineSingleProviderPluginEntry } from "player-one/plugin-sdk/provider-entry";
 import { applyTogetherConfig, togetherDefaultModelRef } from "./onboard.js";
 import { buildTogetherProvider } from "./provider-catalog.js";
 

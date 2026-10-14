@@ -5,7 +5,7 @@ import {
   runSetupWizardConfigure,
   type WizardPrompter,
 } from "../../../test/helpers/extensions/setup-wizard.js";
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import { zaloPlugin } from "./channel.js";
 
 const zaloConfigure = createPluginSetupWizardConfigure(zaloPlugin);
@@ -30,7 +30,7 @@ describe("zalo setup wizard", () => {
 
     const result = await runSetupWizardConfigure({
       configure: zaloConfigure,
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       prompter,
       options: { secretInputMode: "plaintext" as const },
     });

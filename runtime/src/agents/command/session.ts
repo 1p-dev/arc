@@ -6,9 +6,9 @@ import {
   type ThinkLevel,
   type VerboseLevel,
 } from "../../auto-reply/thinking.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
-  CURRENT_EASY_SESSION_VERSION,
+  CURRENT_PLAYER_ONE_SESSION_VERSION,
   evaluateSessionFreshness,
   getSessionEntry,
   findSessionEntriesBySessionId,
@@ -45,7 +45,7 @@ type SessionKeyResolution = {
 };
 
 export function resolveSessionKeyForRequest(opts: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   to?: string;
   sessionId?: string;
   sessionKey?: string;
@@ -135,7 +135,7 @@ export function resolveSessionKeyForRequest(opts: {
 }
 
 export function resolveSession(opts: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   to?: string;
   sessionId?: string;
   sessionKey?: string;
@@ -178,7 +178,7 @@ export function resolveSession(opts: {
         ...sessionEntry,
         sessionId,
         sessionFile: undefined,
-        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+        playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
         updatedAt: now,
         systemSent: false,
       })

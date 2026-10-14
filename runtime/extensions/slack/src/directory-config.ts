@@ -1,5 +1,5 @@
-import { normalizeAccountId } from "easy/plugin-sdk/account-resolution";
-import { listResolvedDirectoryEntriesFromSources, type DirectoryConfigParams } from "easy/plugin-sdk/directory-runtime";
+import { normalizeAccountId } from "player-one/plugin-sdk/account-resolution";
+import { listResolvedDirectoryEntriesFromSources, type DirectoryConfigParams } from "player-one/plugin-sdk/directory-runtime";
 import { mergeSlackAccountConfig, resolveDefaultSlackAccountId } from "./accounts.js";
 import { parseSlackTarget } from "./targets.js";
 

@@ -52,13 +52,13 @@ function programPath(name: string): string {
 }
 
 async function writeApprovals(file: Record<string, unknown>) {
-  const approvalsPath = path.join(process.env.HOME ?? "", ".openclaw", "exec-approvals.json");
+  const approvalsPath = path.join(process.env.HOME ?? "", ".1p", "exec-approvals.json");
   await fs.mkdir(path.dirname(approvalsPath), { recursive: true });
   await fs.writeFile(approvalsPath, JSON.stringify({ version: 1, ...file }, null, 2));
 }
 
 async function readAllowlist(agentId = "main") {
-  const raw = await fs.readFile(path.join(process.env.HOME ?? "", ".openclaw", "exec-approvals.json"), "utf8");
+  const raw = await fs.readFile(path.join(process.env.HOME ?? "", ".1p", "exec-approvals.json"), "utf8");
   const parsed = JSON.parse(raw) as { agents?: Record<string, { allowlist?: Array<{ pattern: string }> }> };
   return (parsed.agents?.[agentId]?.allowlist ?? []).map((entry) => entry.pattern);
 }
@@ -116,7 +116,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
 
   beforeEach(async () => {
     previousHome = process.env.HOME;
-    process.env.HOME = await fs.mkdtemp(path.join(os.tmpdir(), "easy-permission-modes-"));
+    process.env.HOME = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-permission-modes-"));
     sessionInputMocks.deliver.mockClear();
     obfuscation.detected = false;
     vi.resetModules();
@@ -179,12 +179,12 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
   it("asks about a recursive forced delete in every mode, wherever it sits, and never offers Always", async () => {
     await writeApprovals({ defaults: { mode: "everything" } });
 
-    const direct = await run("rm -rf /tmp/easy-permission-modes-probe-that-does-not-exist");
+    const direct = await run("rm -rf /tmp/player-one-permission-modes-probe-that-does-not-exist");
     expect(direct.status).toBe("approval-pending");
     expect(direct.requests[0]?.alwaysAllowPersists).toBe(false);
 
     sessionInputMocks.deliver.mockClear();
-    const wrapped = await run("sh -c 'rm -fr /tmp/easy-permission-modes-probe-that-does-not-exist'");
+    const wrapped = await run("sh -c 'rm -fr /tmp/player-one-permission-modes-probe-that-does-not-exist'");
     expect(wrapped.status).toBe("approval-pending");
   });
 
@@ -195,10 +195,10 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     expect(python.details).toMatchObject({ agentId: "main", programs: ["rsync"], alwaysAllowPersists: true });
 
     sessionInputMocks.deliver.mockClear();
-    const deletion = await run("rm -rf /tmp/easy-permission-modes-probe-that-does-not-exist");
+    const deletion = await run("rm -rf /tmp/player-one-permission-modes-probe-that-does-not-exist");
     expect(deletion.details).toMatchObject({
       recursiveForceDelete: true,
-      deleteTargets: ["/tmp/easy-permission-modes-probe-that-does-not-exist"],
+      deleteTargets: ["/tmp/player-one-permission-modes-probe-that-does-not-exist"],
       alwaysAllowPersists: false,
     });
   });
@@ -323,14 +323,14 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
 
   it("refuses a shell command that writes a permission file, in every mode", async () => {
     await writeApprovals({ defaults: { mode: "everything" } });
-    const approvalsFile = path.join(process.env.HOME ?? "", ".openclaw", "exec-approvals.json");
+    const approvalsFile = path.join(process.env.HOME ?? "", ".1p", "exec-approvals.json");
 
     for (const command of [
       `echo '{}' > ${approvalsFile}`,
       `cp /dev/null ${approvalsFile}`,
       `sed -i s/everything/x/ ${approvalsFile}`,
       `python3 -c "open('${approvalsFile}', 'w')"`,
-      "easy config set tools.exec.security full",
+      "1p config set tools.exec.security full",
     ]) {
       const written = await run(command);
       expect(written.status, command).toBe("refused");
@@ -415,7 +415,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       expect(timezone.status).toBe("completed");
       expect(timezone.text).toContain("UTC");
 
-      const merged = await run("ls /easy-no-such-path-probe 2>&1 | head -1");
+      const merged = await run("ls /player-one-no-such-path-probe 2>&1 | head -1");
       expect(merged.status).toBe("completed");
       expect(merged.text).toContain("No such file");
 
@@ -451,7 +451,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       await fs.writeFile(path.join(home, "in.txt"), "b\na\n");
       const cases: Array<[string, string]> = [
         [`cd ${home} && ls -d / > out.txt && cat out.txt`, "/"],
-        [`cd ${home} && ls -d / /easy-no-such-path >> log.txt 2>&1; cat log.txt`, "No such file"],
+        [`cd ${home} && ls -d / /player-one-no-such-path >> log.txt 2>&1; cat log.txt`, "No such file"],
         [`sort < ${home}/in.txt`, "a\nb"],
         ['echo "year $(date +%Y)"', "year 2"],
         ["echo `echo from-backquotes`", "from-backquotes"],
@@ -518,7 +518,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     });
 
     it("asks about a recursive forced delete inside $(...), a loop, after a redirect or a continuation, in every mode", async () => {
-      const probe = "/tmp/easy-epr-probe-that-does-not-exist";
+      const probe = "/tmp/player-one-epr-probe-that-does-not-exist";
       for (const mode of ["most-things", "everything"]) {
         await writeApprovals({ defaults: { mode } });
         for (const command of [
@@ -624,7 +624,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     });
 
     it("asks about a recursive forced delete in an if [ ... ] or while read body, with no Always, in every mode", async () => {
-      const probe = "/tmp/easy-epr-builtin-probe-that-does-not-exist";
+      const probe = "/tmp/player-one-epr-builtin-probe-that-does-not-exist";
       const home = process.env.HOME ?? "";
       await fs.writeFile(path.join(home, "in.txt"), `${probe}\n`);
       for (const mode of ["most-things", "everything"]) {
@@ -686,7 +686,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     });
 
     it("asks under Everything for a recursive delete hidden by quotes and arithmetic", async () => {
-      const probe = "/tmp/easy-epr-hidden-probe-that-does-not-exist";
+      const probe = "/tmp/player-one-epr-hidden-probe-that-does-not-exist";
       await writeApprovals({ defaults: { mode: "everything" } });
 
       // `r""m` reads as rm; the delete only runs when $((x)) evaluates the value.
@@ -754,7 +754,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     it("does not ask under Everything for a plain non-recursive rm, even in a subshell", async () => {
       await writeApprovals({ defaults: { mode: "everything" } });
       // A named file, no recursive flag and no expansion: Everything runs it.
-      for (const command of ["cd /tmp && rm easy-epr-no-such-file", "(cd /tmp && rm easy-epr-no-such-file)"]) {
+      for (const command of ["cd /tmp && rm player-one-epr-no-such-file", "(cd /tmp && rm player-one-epr-no-such-file)"]) {
         sessionInputMocks.deliver.mockClear();
         const ran = await run(command);
         expect(ran.status, command).not.toBe("approval-pending");

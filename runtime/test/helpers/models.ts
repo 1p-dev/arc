@@ -89,7 +89,7 @@ export const FIXTURE_CATALOGUE_DIR = path.resolve(
 /**
  * Loads a fixture directory: the providers `index.jsonc` names first (the base
  * fixture), then every other `<provider>.jsonc` in the directory, sorted by
- * name. A test lane adds its own `easy-fixture-<lane>.jsonc` and edits nothing
+ * name. A test lane adds its own `player-one-fixture-<lane>.jsonc` and edits nothing
  * shared. Every file passes the same strict schema as the real catalogue.
  */
 export function loadFixtureCatalogue(dir: string = FIXTURE_CATALOGUE_DIR): CatalogueSnapshot {
@@ -296,7 +296,7 @@ export const realCatalogue = {
 
   /**
    * The providers that serve chat rows, in catalogue order. The index's first
-   * may carry only a kind block (Easy Provider, which only transcribes), so a
+   * may carry only a kind block (Player One Provider, which only transcribes), so a
    * test about chat rows takes the first of these, never `providers()[0]`.
    */
   chatProviders(): string[] {

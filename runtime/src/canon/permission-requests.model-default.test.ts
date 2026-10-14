@@ -23,7 +23,7 @@ const nova = { requester: "Nova", target: "Nova", self: true };
 const speech = {
   kind: "model-default",
   setting: "speech",
-  provider: "easy-fixture-voice",
+  provider: "player-one-fixture-voice",
   model: "fixture-speech-fast",
   label: "Fixture Voice Speech Fast",
 } as const;
@@ -51,7 +51,7 @@ describe("a model-default request", () => {
     const cheap = {
       kind: "model-default",
       setting: "cheap",
-      provider: "easy-fixture-host",
+      provider: "player-one-fixture-host",
       model: "hf:fixture-org/fixture-model",
       label: "Fixture Host Model",
       effort: "low",
@@ -90,7 +90,7 @@ describe("a model-default request", () => {
     const fast: PermissionRequestChange = {
       kind: "model-default",
       setting: "fast",
-      provider: "easy-fixture-host",
+      provider: "player-one-fixture-host",
       model: "fixture-mini",
       label: "Fixture Mini",
       effort: "low",

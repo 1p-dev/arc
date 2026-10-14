@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { AVATAR_MAX_BYTES } from "../shared/avatar-policy.js";
 import { resolveAgentAvatar } from "./identity-avatar.js";
 
@@ -11,7 +11,7 @@ async function writeFile(filePath: string, contents = "avatar") {
   await fs.writeFile(filePath, contents, "utf-8");
 }
 
-async function expectLocalAvatarPath(cfg: EasyConfig, workspace: string, expectedRelativePath: string) {
+async function expectLocalAvatarPath(cfg: PlayerOneConfig, workspace: string, expectedRelativePath: string) {
   const workspaceReal = await fs.realpath(workspace);
   const resolved = resolveAgentAvatar(cfg, "main");
   expect(resolved.kind).toBe("local");
@@ -24,7 +24,7 @@ async function expectLocalAvatarPath(cfg: EasyConfig, workspace: string, expecte
 const tempRoots: string[] = [];
 
 async function createTempAvatarRoot() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-avatar-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-avatar-"));
   tempRoots.push(root);
   return root;
 }
@@ -40,7 +40,7 @@ describe("resolveAgentAvatar", () => {
     const avatarPath = path.join(workspace, "avatars", "main.png");
     await writeFile(avatarPath);
 
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [
           {
@@ -62,7 +62,7 @@ describe("resolveAgentAvatar", () => {
     const outsidePath = path.join(root, "outside.png");
     await writeFile(outsidePath);
 
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [
           {
@@ -86,7 +86,7 @@ describe("resolveAgentAvatar", () => {
     const workspace = path.join(root, "work");
     await fs.mkdir(workspace, { recursive: true });
 
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [{ id: "main", workspace, identity: { avatar: "avatars/missing.png" } }],
       },
@@ -106,7 +106,7 @@ describe("resolveAgentAvatar", () => {
     await fs.mkdir(path.dirname(avatarPath), { recursive: true });
     await fs.writeFile(avatarPath, Buffer.alloc(AVATAR_MAX_BYTES + 1));
 
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [{ id: "main", workspace, identity: { avatar: "avatars/too-big.png" } }],
       },
@@ -120,7 +120,7 @@ describe("resolveAgentAvatar", () => {
   });
 
   it("accepts remote and data avatars", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [
           { id: "main", identity: { avatar: "https://example.com/avatar.png" } },

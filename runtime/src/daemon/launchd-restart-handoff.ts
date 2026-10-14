@@ -26,11 +26,11 @@ function resolveGuiDomain(): string {
 }
 
 function resolveLaunchAgentLabel(env?: Record<string, string | undefined>): string {
-  const envLabel = env?.EASY_LAUNCHD_LABEL?.trim();
+  const envLabel = env?.PLAYER_ONE_LAUNCHD_LABEL?.trim();
   if (envLabel) {
     return envLabel;
   }
-  return resolveGatewayLaunchAgentLabel(env?.EASY_PROFILE);
+  return resolveGatewayLaunchAgentLabel(env?.PLAYER_ONE_PROFILE);
 }
 
 export function resolveLaunchdRestartTarget(
@@ -53,7 +53,7 @@ export function isCurrentProcessLaunchdServiceLabel(label: string, env: NodeJS.P
   if (launchdLabel) {
     return launchdLabel === label;
   }
-  const configuredLabel = env.EASY_LAUNCHD_LABEL?.trim();
+  const configuredLabel = env.PLAYER_ONE_LAUNCHD_LABEL?.trim();
   return Boolean(configuredLabel && configuredLabel === label);
 }
 
@@ -109,7 +109,7 @@ export function scheduleDetachedLaunchdRestartHandoff(params: {
       [
         "-c",
         buildLaunchdRestartScript(params.mode),
-        "openclaw-launchd-restart-handoff",
+        "player-one-launchd-restart-handoff",
         target.serviceTarget,
         target.domain,
         target.plistPath,

@@ -3,7 +3,7 @@
 //
 // Every provider and model id here is fake and must stay fake: a behavioural test that runs on these rows cannot
 // break when a real model is added, superseded or retired. The ids follow the dev fake provider's convention
-// (src/dev-fake/catalog.ts): an `easy-` provider prefix, and plain descriptive model ids. None names a real model
+// (src/dev-fake/catalog.ts): an `player-one-` provider prefix, and plain descriptive model ids. None names a real model
 // family, so the model-id guard never mistakes one for a real id.
 //
 // Between them the rows cover what behavioural tests need: a recommended per-token chat default, a cheap low tier, an
@@ -14,8 +14,8 @@
   "schemaVersion": 1,
   "revision": 1,
   "news": null,
-  "providers": ["easy-fixture-api", "easy-fixture-plan", "easy-fixture-media"],
-  // The models' own grades across every provider, for easy-fixture-families' rows, and a source to credit.
+  "providers": ["player-one-fixture-api", "player-one-fixture-plan", "player-one-fixture-media"],
+  // The models' own grades across every provider, for player-one-fixture-families' rows, and a source to credit.
   "rankingSources": [
     {
       "name": "Fixture Bench",
@@ -31,13 +31,13 @@
       "name": "Fixture Coder",
       "grades": { "overall": 6, "reasoning": 5, "coding": 9, "agent": 5 },
       "evidence": "independent",
-      "reference": "easy-fixture-families/families-coder",
+      "reference": "player-one-fixture-families/families-coder",
     },
     "fixture-agent": {
       "name": "Fixture Agent",
       "grades": { "overall": 7, "coding": 5, "agent": 9 },
       "evidence": { "overall": "independent", "coding": "maker-reported", "agent": "maker-reported" },
-      "reference": "easy-fixture-families/families-agent",
+      "reference": "player-one-fixture-families/families-agent",
     },
   },
 }

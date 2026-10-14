@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearWorkspaceSkillCachesForTest } from "../../agents/skills/workspace.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../../config/config.js";
 import type { ErrorShape } from "../protocol/index.js";
 import { skillsHandlers } from "./skills.js";
@@ -89,20 +89,20 @@ describe("skills.status on a container tenant", () => {
   function enterTenant(): { managedDir: string; stateDir: string; workspaceDir: string } {
     const root = makeTempRoot("skills-status-tenant-");
     const home = path.join(root, "home");
-    const managedDir = path.join(home, ".openclaw", "skills");
+    const managedDir = path.join(home, ".1p", "skills");
     const stateDir = path.join(root, "data", "state");
-    const workspaceDir = path.join(home, ".openclaw", "workspaces", "main");
+    const workspaceDir = path.join(home, ".1p", "workspaces", "main");
     for (const dir of [managedDir, workspaceDir, path.join(stateDir, "agents")]) {
       fs.mkdirSync(dir, { recursive: true });
     }
     vi.stubEnv("HOME", home);
-    vi.stubEnv("EASY_HOME", "");
-    vi.stubEnv("OPENCLAW_HOME", "");
-    vi.stubEnv("EASY_STATE_DIR", stateDir);
-    vi.stubEnv("OPENCLAW_STATE_DIR", "");
-    vi.stubEnv("EASY_BUNDLED_SKILLS_DIR", makeTempRoot("skills-status-bundled-"));
-    vi.stubEnv("EASY_BUNDLED_PLUGINS_DIR", path.join(stateDir, "no-such-bundled-plugins"));
-    setRuntimeConfigSnapshot({ agents: { defaults: { workspace: workspaceDir } } } as unknown as EasyConfig);
+    vi.stubEnv("PLAYER_ONE_HOME", "");
+    vi.stubEnv("PLAYER_ONE_HOME", "");
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", "");
+    vi.stubEnv("PLAYER_ONE_BUNDLED_SKILLS_DIR", makeTempRoot("skills-status-bundled-"));
+    vi.stubEnv("PLAYER_ONE_BUNDLED_PLUGINS_DIR", path.join(stateDir, "no-such-bundled-plugins"));
+    setRuntimeConfigSnapshot({ agents: { defaults: { workspace: workspaceDir } } } as unknown as PlayerOneConfig);
     return { managedDir, stateDir, workspaceDir };
   }
 
@@ -128,6 +128,6 @@ describe("skills.status on a container tenant", () => {
     const res = await callSkillsStatus({});
 
     const entry = res.payload?.skills?.find((skill) => skill.name === "tenant-managed");
-    expect(entry?.source).toBe("openclaw-managed");
+    expect(entry?.source).toBe("player-one-managed");
   });
 });

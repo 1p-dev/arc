@@ -1,5 +1,5 @@
-import { resolveEasyManagedSkillsDir } from "../canon/paths.js";
-import type { EasyConfig } from "../config/config.js";
+import { resolvePlayerOneManagedSkillsDir } from "../canon/paths.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { evaluateEntryRequirementsForCurrentPlatform } from "../shared/entry-status.js";
 import type { RequirementConfigCheck, Requirements } from "../shared/requirements.js";
 import {
@@ -163,7 +163,7 @@ function normalizeInstallOptions(entry: SkillEntry, prefs: SkillsInstallPreferen
 
 function buildSkillStatus(
   entry: SkillEntry,
-  config?: EasyConfig,
+  config?: PlayerOneConfig,
   prefs?: SkillsInstallPreferences,
   eligibility?: SkillEligibilityContext,
   bundledNames?: Set<string>,
@@ -184,7 +184,7 @@ function buildSkillStatus(
   const bundled =
     bundledNames && bundledNames.size > 0
       ? bundledNames.has(entry.skill.name)
-      : entry.skill.sourceInfo.source === "openclaw-bundled";
+      : entry.skill.sourceInfo.source === "player-one-bundled";
 
   const { emoji, homepage, required, missing, requirementsSatisfied, configChecks } =
     evaluateEntryRequirementsForCurrentPlatform({
@@ -222,14 +222,14 @@ function buildSkillStatus(
 export function buildWorkspaceSkillStatus(
   workspaceDir: string,
   opts?: {
-    config?: EasyConfig;
+    config?: PlayerOneConfig;
     managedSkillsDir?: string;
     projectSkillsDir?: string;
     entries?: SkillEntry[];
     eligibility?: SkillEligibilityContext;
   },
 ): SkillStatusReport {
-  const managedSkillsDir = opts?.managedSkillsDir ?? resolveEasyManagedSkillsDir();
+  const managedSkillsDir = opts?.managedSkillsDir ?? resolvePlayerOneManagedSkillsDir();
   const bundledContext = resolveBundledSkillsContext();
   const skillEntries =
     opts?.entries ??

@@ -3,7 +3,7 @@ import {
   type ProviderAuthContext,
   type ProviderAuthMethod,
   type ProviderAuthMethodNonInteractiveContext,
-} from "easy/plugin-sdk/plugin-entry";
+} from "player-one/plugin-sdk/plugin-entry";
 import {
   applyAuthProfileConfig,
   buildApiKeyCredential,
@@ -13,9 +13,9 @@ import {
   type SecretInput,
   upsertAuthProfileVaultBacked,
   validateApiKeyInput,
-} from "easy/plugin-sdk/provider-auth-api-key";
-import { createZaiToolStreamWrapper } from "easy/plugin-sdk/provider-stream";
-import { fetchZaiUsage, resolveLegacyPiAgentAccessToken } from "easy/plugin-sdk/provider-usage";
+} from "player-one/plugin-sdk/provider-auth-api-key";
+import { createZaiToolStreamWrapper } from "player-one/plugin-sdk/provider-stream";
+import { fetchZaiUsage, resolveLegacyPiAgentAccessToken } from "player-one/plugin-sdk/provider-usage";
 import { detectZaiEndpoint, type ZaiEndpointId } from "./detect.js";
 import { zaiMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { zaiDefaultModelRef } from "./model-definitions.js";

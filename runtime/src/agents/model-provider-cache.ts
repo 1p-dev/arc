@@ -15,7 +15,7 @@
 //
 // These are the GATEWAY-PROCESS caches only. The plugin's own on-disk curated
 // catalogue cache and the UI's snapshot caches are flushed by their own layers
-// alongside this (see plugin easy-models cache + UI invalidateProvider*).
+// alongside this (see plugin player-one-models cache + UI invalidateProvider*).
 
 import { clearGatewayModelPricingCache } from "../gateway/model-pricing-cache.js";
 import { clearImageModelDiscoveryCache } from "../image-generation/openai-compatible-provider.js";
@@ -61,7 +61,7 @@ export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
   run("image-model-discovery", clearImageModelDiscoveryCache);
   // Not a cache: the providers store's fail-open latch (#561). One failed open
   // -- a lock held for a second, a disk that recovered -- otherwise served
-  // provider data from openclaw.json for the life of the process, because
+  // provider data from 1p.json for the life of the process, because
   // `open()` returns early on the latch and nothing cleared it. Clearing it
   // here is the providers half of what `flushRouterCaches` already does for
   // routing, and it belongs in this list by this file's own definition: a

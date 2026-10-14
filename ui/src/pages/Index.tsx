@@ -44,7 +44,7 @@ import { parseChatRoute } from "@/lib/chat-routes";
 // moving to the session path on the first message, deep-linking the chosen
 // agent). Every one of those stays inside the same window, so each carries the
 // compact presentation's parameters forward -- otherwise a reload or a copied
-// link comes back as the full app shell in a Rider chat window.
+// link comes back as the full app shell in a Sidekick chat window.
 import { withPresentationSearch } from "@/lib/presentation";
 import { usePresentation } from "@/contexts/PresentationContext";
 import {
@@ -53,7 +53,7 @@ import {
 } from "@/lib/sidebar-agent-scope";
 import type { AgentEntry } from "@/monitors/agents";
 import { NewChatAgentNote } from "@/components/chat/NewChatAgentNote";
-import { EasySwoosh } from "@/components/EasySwoosh";
+import { PlayerOneSwoosh } from "@/components/PlayerOneSwoosh";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
@@ -657,7 +657,7 @@ export default function Dashboard() {
   // The side panel draws its own header, chat list and pickers around this
   // page, so the parts of it that would duplicate or escape that chrome are
   // rendering decisions keyed on the presentation, never a fork of the chat
-  // (planning/easy-rider/SIDEBAR.md).
+  // (planning/sidekick/SIDEBAR.md).
   const presentation = usePresentation();
   // Cross-device agent usage (recency + frequency), recorded when a chat is
   // actually started. Ranks the quick-switch row + the agent selector.
@@ -820,7 +820,7 @@ export default function Dashboard() {
     if (idx >= 0) setSelectedIndex(idx);
     setSelectedAgentId(newChatAgentId);
     // main is the default agent -> canonicalise /chat/main back to bare /chat,
-    // keeping the presentation: this is how a Rider window opened on the
+    // keeping the presentation: this is how a Sidekick window opened on the
     // default agent used to lose its compact URL on the first render.
     if (newChatAgentId === "main") {
       navigate(withPresentationSearch("/chat", location.search), { replace: true });
@@ -945,7 +945,7 @@ export default function Dashboard() {
   const handleResetChat = useCallback(() => {
     clearFreeze();
     resetChat();
-    // Through the helper like every other move this page makes: a Rider window
+    // Through the helper like every other move this page makes: a Sidekick window
     // keeps its flag, and the side panel rebases the blank chat onto its own
     // route rather than navigating the web view off the panel.
     navigate(withPresentationSearch("/", location.search), { replace: true });
@@ -1245,7 +1245,7 @@ export default function Dashboard() {
           hideRightPanel={presentation.sidebar}
           previewsInWindow={presentation.sidebar}
           // The panel's chat bar carries the info and menu controls itself
-          // (RiderChatBar), so nothing floats over the transcript there
+          // (SidekickChatBar), so nothing floats over the transcript there
           // (operator, 2026-09-13: "we can move the floating chat info to
           // the header").
           hideChatHeaderControls={presentation.sidebar}
@@ -1296,7 +1296,7 @@ export default function Dashboard() {
                 {/* Hero: the three brand swooshes, then the big serif greeting
                     with the current agent's name as a clickable, underlined
                     picker. The swooshes are the ones trailing the "y" of the
-                    wordmark, not the bracket-and-bars easy-mark.svg, which
+                    wordmark, not the bracket-and-bars player-one-mark.svg, which
                     stays where it is on agent avatars and the sidebar.
 
                     Sized by height in `em` with the width left to follow, so it
@@ -1316,7 +1316,7 @@ export default function Dashboard() {
                     "font-display font-normal tracking-[-0.025em] text-[color-mix(in_srgb,hsl(var(--foreground))_92%,hsl(var(--background)))] text-[1.85rem] leading-[1.06] sm:text-[2.55rem] sm:leading-[1.02]",
                     !heroFontReady ? "opacity-0" : playHeroIntro ? "hero-sweep" : "opacity-100",
                   )}>
-                    <EasySwoosh
+                    <PlayerOneSwoosh
                       className="relative top-[1px] h-[0.62em] w-auto shrink-0 select-none"
                       animate={heroFontReady && playHeroIntro}
                     />

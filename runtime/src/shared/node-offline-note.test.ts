@@ -42,7 +42,7 @@ describe("describeOfflineNodes", () => {
     const text = describeOfflineNodes([offline({ disconnectedAtMs: AT })]);
     expect(text).toBe(
       "host.example.com is paired but disconnected since 2026-09-07T00:31Z. " +
-        "Ask the user to open Easy Rider on it rather than retrying.",
+        "Ask the user to open Sidekick on it rather than retrying.",
     );
   });
 

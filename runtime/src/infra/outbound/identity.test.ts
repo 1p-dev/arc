@@ -122,7 +122,7 @@ describe("an agent's own avatar as a public URL", () => {
   });
 
   it("offers it on the public address, fingerprinted so a new face is a new URL", () => {
-    vi.stubEnv("EASY_PUBLIC_URL", "https://mai.example/");
+    vi.stubEnv("PLAYER_ONE_PUBLIC_URL", "https://mai.example/");
     const version = Math.floor(fs.statSync(avatarFile).mtimeMs).toString(36);
 
     expect(resolveAgentOutboundIdentity({} as never, "main")).toEqual({
@@ -132,13 +132,13 @@ describe("an agent's own avatar as a public URL", () => {
   });
 
   it("offers none without an https public address, or without an avatar file", () => {
-    vi.stubEnv("EASY_PUBLIC_URL", "");
+    vi.stubEnv("PLAYER_ONE_PUBLIC_URL", "");
     expect(resolveAgentOutboundIdentity({} as never, "main")).toEqual({ name: "Mai" });
 
-    vi.stubEnv("EASY_PUBLIC_URL", "http://mai.example");
+    vi.stubEnv("PLAYER_ONE_PUBLIC_URL", "http://mai.example");
     expect(resolveAgentOutboundIdentity({} as never, "main")).toEqual({ name: "Mai" });
 
-    vi.stubEnv("EASY_PUBLIC_URL", "https://mai.example");
+    vi.stubEnv("PLAYER_ONE_PUBLIC_URL", "https://mai.example");
     resolveAgentAvatarFileMock.mockReturnValue(null);
     expect(resolveAgentOutboundIdentity({} as never, "main")).toEqual({ name: "Mai" });
   });

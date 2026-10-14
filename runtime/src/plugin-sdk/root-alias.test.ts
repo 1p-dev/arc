@@ -174,14 +174,14 @@ describe("plugin-sdk root alias", () => {
 
     expect((lazyModule.moduleExports.slowHelper as () => string)()).toBe("loaded");
     const alias = lazyModule.createJitiOptions.at(-1)?.alias as Record<string, string>;
-    expect(alias["easy/plugin-sdk"]).toBe(rootAliasPath);
-    expect(alias["openclaw/plugin-sdk"]).toBe(rootAliasPath);
-    expect(alias["easy/plugin-sdk/group-access"]).toBeDefined();
-    expect(alias["openclaw/plugin-sdk/group-access"]).toBe(alias["easy/plugin-sdk/group-access"]);
+    expect(alias["player-one/plugin-sdk"]).toBe(rootAliasPath);
+    expect(alias["player-one/plugin-sdk"]).toBe(rootAliasPath);
+    expect(alias["player-one/plugin-sdk/group-access"]).toBeDefined();
+    expect(alias["player-one/plugin-sdk/group-access"]).toBe(alias["player-one/plugin-sdk/group-access"]);
     const keys = Object.keys(alias);
-    expect(keys.indexOf("easy/plugin-sdk")).toBeLessThan(keys.indexOf("openclaw/plugin-sdk"));
-    expect(keys.filter((key) => key.startsWith("easy/")).length).toBe(
-      keys.filter((key) => key.startsWith("openclaw/")).length,
+    expect(keys.indexOf("player-one/plugin-sdk")).toBeLessThan(keys.indexOf("player-one/plugin-sdk"));
+    expect(keys.filter((key) => key.startsWith("player-one/")).length).toBe(
+      keys.filter((key) => key.startsWith("player-one/")).length,
     );
   });
 

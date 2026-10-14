@@ -53,13 +53,13 @@ describe("scripts/test-report-utils collectVitestFileDurations", () => {
 
 describe("scripts/test-report-utils tryReadJsonFile", () => {
   it("returns the fallback when the file is missing", () => {
-    const missingPath = path.join(os.tmpdir(), `easy-missing-${Date.now()}.json`);
+    const missingPath = path.join(os.tmpdir(), `player-one-missing-${Date.now()}.json`);
 
     expect(tryReadJsonFile(missingPath, { ok: true })).toEqual({ ok: true });
   });
 
   it("reads valid JSON files", () => {
-    const tempPath = path.join(os.tmpdir(), `easy-json-${Date.now()}.json`);
+    const tempPath = path.join(os.tmpdir(), `player-one-json-${Date.now()}.json`);
     fs.writeFileSync(tempPath, JSON.stringify({ ok: true }));
 
     try {

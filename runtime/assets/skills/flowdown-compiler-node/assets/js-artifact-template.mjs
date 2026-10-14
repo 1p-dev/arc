@@ -12,15 +12,15 @@ const APP_DIR = dirname(fileURLToPath(import.meta.url));
 const APP_DATA_DIR = process.env.FLOWDOWN_APP_DATA_DIR || join(APP_DIR, ".flowdown-app-data");
 
 function readInput() {
-  const raw = process.env.EASY_FLOW_INPUT_JSON || "{}";
+  const raw = process.env.PLAYER_ONE_FLOW_INPUT_JSON || "{}";
   try {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("EASY_FLOW_INPUT_JSON must be a JSON object");
+      throw new Error("PLAYER_ONE_FLOW_INPUT_JSON must be a JSON object");
     }
     return parsed;
   } catch (err) {
-    throw new Error(`Invalid EASY_FLOW_INPUT_JSON: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Invalid PLAYER_ONE_FLOW_INPUT_JSON: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -195,10 +195,10 @@ async function saveResult(result) {
 async function runBusinessProcess(input, config) {
   const trigger = getTriggerMetadata(input);
   const payload = getProviderPayload(input);
-  await log("info", "Flow artifact started", { flowName: process.env.EASY_FLOW_NAME || null });
+  await log("info", "Flow artifact started", { flowName: process.env.PLAYER_ONE_FLOW_NAME || null });
   await debugLog("Debug mode enabled", {
-    runId: process.env.EASY_RUN_ID || null,
-    flowName: process.env.EASY_FLOW_NAME || null,
+    runId: process.env.PLAYER_ONE_RUN_ID || null,
+    flowName: process.env.PLAYER_ONE_FLOW_NAME || null,
     hasLocalDebugLog: Boolean(DEBUG_LOG_PATH),
     triggerKind: typeof trigger.kind === "string" ? trigger.kind : null,
     hasProviderPayload: Object.keys(payload).length > 0,

@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "@earendil-works/pi-ai";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { registerUnhandledRejectionHandler } from "../../infra/unhandled-rejections.js";
 import { inheritPluginToolMeta } from "../../plugins/tool-provenance.js";
 import { stripMessageDisplayMetadata } from "../../sessions/message-display.js";
@@ -528,7 +528,7 @@ export async function sanitizeSessionHistory(params: {
   modelInitiatedBy?: "agent";
   /** Session-level ThinkLevel this run executes with (user vocabulary, e.g. "adaptive"). */
   thinkingLevel?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sessionManager: SessionManager;
   sessionId: string;
   policy?: TranscriptPolicy;
@@ -552,7 +552,7 @@ export async function sanitizeSessionHistory(params: {
   // The model reads the send in its own tool call; the copy stays out of every
   // request, so a replay is the request that was sent (#888).
   const withoutAborted = params.messages.filter(
-    (m) => !(m as unknown as Record<string, unknown>).openclawAbort && !isTeamChatOutgoingMirror(m),
+    (m) => !(m as unknown as Record<string, unknown>).playerOneAbort && !isTeamChatOutgoingMirror(m),
   );
   // A `ui_response` marker that did not come through a card press (typed, a
   // peer, a channel, a harness) is quoted text to the model, never an answer

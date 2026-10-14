@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig, RuntimeEnv } from "../runtime-api.js";
+import type { PlayerOneConfig, RuntimeEnv } from "../runtime-api.js";
 import type { MSTeamsConversationStore } from "./conversation-store.js";
 import type { MSTeamsPollStore } from "./polls.js";
 
@@ -131,7 +131,7 @@ vi.mock("./runtime.js", () => ({
 
 import { monitorMSTeamsProvider } from "./monitor.js";
 
-function createConfig(port: number): EasyConfig {
+function createConfig(port: number): PlayerOneConfig {
   return {
     channels: {
       msteams: {
@@ -145,7 +145,7 @@ function createConfig(port: number): EasyConfig {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 function createRuntime(): RuntimeEnv {

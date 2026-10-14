@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SANDBOX_BUILTINS } from "easy/plugin-sdk/tool-policy";
+import { SANDBOX_BUILTINS } from "player-one/plugin-sdk/tool-policy";
 import { JAIL_FLOOR, isWithinJailFloor } from "../../runtime/src/agents/sandbox/jail-floor.js";
 import { isToolReachableBySandboxAgent } from "../../runtime/src/agents/sandbox/reachability.js";
 

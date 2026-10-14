@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveGatewayPort } from "../config/config.js";
 import { isValidEnvSecretRefId, type SecretInput } from "../config/types.secrets.js";
 import {
@@ -25,10 +25,10 @@ type GatewayAuthChoice = "token" | "password" | "trusted-proxy";
 type GatewayTokenInputMode = "plaintext" | "ref";
 
 export async function promptGatewayConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   runtime: RuntimeEnv,
 ): Promise<{
-  config: EasyConfig;
+  config: PlayerOneConfig;
   port: number;
   token?: string;
 }> {
@@ -187,12 +187,12 @@ export async function promptGatewayConfig(
       const envVar = guardCancel(
         await text({
           message: "Gateway token env var",
-          initialValue: "EASY_GATEWAY_TOKEN",
-          placeholder: "EASY_GATEWAY_TOKEN",
+          initialValue: "PLAYER_ONE_GATEWAY_TOKEN",
+          placeholder: "PLAYER_ONE_GATEWAY_TOKEN",
           validate: (value) => {
             const candidate = (value ?? "").trim();
             if (!isValidEnvSecretRefId(candidate)) {
-              return "Use an env var name like EASY_GATEWAY_TOKEN.";
+              return "Use an env var name like PLAYER_ONE_GATEWAY_TOKEN.";
             }
             const resolved = process.env[candidate]?.trim();
             if (!resolved) {
@@ -211,7 +211,7 @@ export async function promptGatewayConfig(
         }),
         id: envVarName,
       };
-      note(`Validated ${envVarName}. Easy will store a token SecretRef.`, "Gateway token");
+      note(`Validated ${envVarName}. Player One will store a token SecretRef.`, "Gateway token");
     } else {
       const tokenInput = guardCancel(
         await text({
@@ -239,7 +239,7 @@ export async function promptGatewayConfig(
   if (authMode === "trusted-proxy") {
     note(
       [
-        "Trusted proxy mode: Easy trusts user identity from a reverse proxy.",
+        "Trusted proxy mode: Player One trusts user identity from a reverse proxy.",
         "The proxy must authenticate users and pass identity via headers.",
         "Only requests from specified proxy IPs will be trusted.",
         "",

@@ -1,5 +1,5 @@
 /**
- * `acceptUiResponse` over the real store on a real `:memory:` easy.db: every
+ * `acceptUiResponse` over the real store on a real `:memory:` 1p.db: every
  * refusal reason the UI can receive, the happy path, the double press, the
  * dismiss, the repeatable non-final action and its rate limit, and the lock
  * given back when the turn is dropped or the press went stale.
@@ -7,7 +7,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
 import {
   createUiResponseAcceptor,
@@ -31,7 +31,7 @@ const LIMITS = { maxDataBytes: 32768, maxTextChars: 4000, maxListItems: 100 };
 function card(overrides: Partial<CardRecord> = {}): CardRecord {
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId: UI_ID,
     sessionKey: SESSION,
     projectId: null,
@@ -86,7 +86,7 @@ function input(uiResponse: unknown, overrides: Partial<Parameters<UiResponseAcce
 
 beforeEach(() => {
   const db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   migration.run({ db, log: { info() {}, warn() {} } });
   clock = T0;
   store = createUiInstancesStore({ db, now: () => clock });

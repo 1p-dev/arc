@@ -17,12 +17,12 @@ import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AuthProfileFailureReason } from "./auth-profiles.js";
 import { runWithModelFallback } from "./model-fallback.js";
 import type { EmbeddedRunAttemptResult } from "./pi-embedded-runner/run/types.js";
 
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const runEmbeddedAttemptMock = vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
 const { computeBackoffMock, sleepWithAbortMock } = vi.hoisted(() => ({
@@ -54,7 +54,7 @@ vi.mock("./models-config.js", async (importOriginal) => {
   const mod = await importOriginal<typeof import("./models-config.js")>();
   return {
     ...mod,
-    ensureEasyModelsJson: vi.fn(async () => ({ wrote: false })),
+    ensurePlayerOneModelsJson: vi.fn(async () => ({ wrote: false })),
   };
 });
 
@@ -162,7 +162,7 @@ const makeAttempt = (overrides: Partial<EmbeddedRunAttemptResult>): EmbeddedRunA
   ...overrides,
 });
 
-function makeConfig(): EasyConfig {
+function makeConfig(): PlayerOneConfig {
   const apiKeyField = ["api", "Key"].join("");
   return {
     agents: {
@@ -209,11 +209,11 @@ function makeConfig(): EasyConfig {
         },
       },
     },
-  } satisfies EasyConfig;
+  } satisfies PlayerOneConfig;
 }
 
 async function withAgentWorkspace<T>(fn: (ctx: { agentDir: string; workspaceDir: string }) => Promise<T>): Promise<T> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-model-fallback-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-model-fallback-"));
   const agentDir = path.join(root, "agent");
   const workspaceDir = path.join(root, "workspace");
   await fs.mkdir(agentDir, { recursive: true });

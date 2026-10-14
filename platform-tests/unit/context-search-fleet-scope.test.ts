@@ -114,12 +114,12 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
 }));
 
 import { upsertSource } from "../../runtime/src/context-sources/service.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { FoldClient } from "../../runtime/src/knowledge/fold-client.js";
 import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
 import { getProject } from "../../runtime/src/projects/store.js";
@@ -225,11 +225,11 @@ const FLEET_SPACES: FleetSpace[] = [
   { slug: "legal-memory", kind: "agent", owners: ["legal"], audience: "internal" },
 
   // -- genuinely shared: nobody's own memory
-  { slug: "easy-docs", kind: "shared", owners: [], audience: "internal" },
-  { slug: "easy-internal", kind: "shared", owners: [], audience: "internal" },
+  { slug: "player-one-docs", kind: "shared", owners: [], audience: "internal" },
+  { slug: "player-one-internal", kind: "shared", owners: [], audience: "internal" },
 
   // -- the public support KB, owned by main and offered to everyone
-  { slug: "easy-support-kb", kind: "shared", owners: ["main"], audience: "public", wildcard: WILDCARD_PUBLIC },
+  { slug: "player-one-support-kb", kind: "shared", owners: ["main"], audience: "public", wildcard: WILDCARD_PUBLIC },
 
   // -- owned, but never exported as a legacy engram: no wildcard row at all
   { slug: "helena-brand-memory", kind: "shared", owners: ["helena"], audience: "internal" },
@@ -255,8 +255,8 @@ type FleetAgent = {
  * `sources` argument, reaches these Spaces and no others.
  *
  * Every row's own Spaces come first, and every row that is not the jail also
- * carries the three genuinely shared Spaces -- `easy-docs` and `easy-internal`
- * (no owners) and `easy-support-kb` (public audience). Nothing else crosses
+ * carries the three genuinely shared Spaces -- `player-one-docs` and `player-one-internal`
+ * (no owners) and `player-one-support-kb` (public audience). Nothing else crosses
  * between agents. Before the fix every one of these rows was the same list of
  * eight, chosen from all twenty by slug order.
  */
@@ -264,35 +264,35 @@ const FLEET_AGENTS: FleetAgent[] = [
   {
     agent: "main",
     note: "three own Spaces of three different shapes: a legacy engram, an owned non-legacy Space, and the public KB it owns",
-    automatic: ["easy-support-kb", "engram", "main-mem", "easy-docs", "easy-internal"],
+    automatic: ["player-one-support-kb", "engram", "main-mem", "player-one-docs", "player-one-internal"],
     pin: "sam-general",
     pinOutcome: "searched",
   },
   {
     agent: "coordinator",
     note: "the canonical-primary owner: priority 0, and the only row where the doc's first clause is load-bearing",
-    automatic: ["coordinator-mem", "easy-docs", "easy-internal", "easy-support-kb"],
+    automatic: ["coordinator-mem", "player-one-docs", "player-one-internal", "player-one-support-kb"],
     pin: "engram",
     pinOutcome: "searched",
   },
   {
     agent: "helena",
     note: "two own Spaces, one legacy and one not, so the own-first block has an order of its own",
-    automatic: ["helena-brand-memory", "helena-engram", "easy-docs", "easy-internal", "easy-support-kb"],
+    automatic: ["helena-brand-memory", "helena-engram", "player-one-docs", "player-one-internal", "player-one-support-kb"],
     pin: "sam-general",
     pinOutcome: "searched",
   },
   {
     agent: "nora",
     note: "the same two-shape ownership as helena, and neither agent sees the other",
-    automatic: ["nora-engram", "nora-frontend-memory", "easy-docs", "easy-internal", "easy-support-kb"],
+    automatic: ["nora-engram", "nora-frontend-memory", "player-one-docs", "player-one-internal", "player-one-support-kb"],
     pin: "engram",
     pinOutcome: "searched",
   },
   {
     agent: "sam",
     note: "one legacy engram and nothing else of its own -- the plain case, and the one the cap ate",
-    automatic: ["sam-general", "easy-docs", "easy-internal", "easy-support-kb"],
+    automatic: ["sam-general", "player-one-docs", "player-one-internal", "player-one-support-kb"],
     pin: "helena-brand-memory",
     pinOutcome: "searched",
   },
@@ -300,7 +300,7 @@ const FLEET_AGENTS: FleetAgent[] = [
     agent: "kiosk",
     sandboxed: true,
     note: "the jail: its own Space by the owners overlay, the public KB by the clamp's `*` fallback, and nothing project-scoped",
-    automatic: ["kiosk-engram", "easy-support-kb"],
+    automatic: ["kiosk-engram", "player-one-support-kb"],
     pin: "sam-general",
     pinOutcome: "refused",
   },
@@ -405,7 +405,7 @@ function dispatchOrder(): string[] {
 
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "context-search-fleet-scope-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   searchedProjects = [];
 
@@ -443,9 +443,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -459,17 +459,17 @@ describe("the fleet fixture", () => {
     expect(FLEET_SPACES.filter((space) => space.legacy)).toHaveLength(11);
     expect(FLEET_SPACES.filter((space) => space.kind === "agent")).toHaveLength(3);
     expect(FLEET_SPACES.filter((space) => space.owners.length === 0).map((space) => space.slug)).toEqual([
-      "easy-docs",
-      "easy-internal",
+      "player-one-docs",
+      "player-one-internal",
     ]);
     expect(FLEET_SPACES.filter((space) => space.audience === "public").map((space) => space.slug)).toEqual([
-      "easy-support-kb",
+      "player-one-support-kb",
     ]);
     expect(
       FLEET_SPACES.filter((space) => space.kind === "shared" && space.owners.length > 0 && !space.legacy).map(
         (space) => space.slug,
       ),
-    ).toEqual(["easy-support-kb", "helena-brand-memory", "main-mem", "nora-frontend-memory"]);
+    ).toEqual(["player-one-support-kb", "helena-brand-memory", "main-mem", "nora-frontend-memory"]);
     expect(FLEET_AGENTS).toHaveLength(6);
     expect(FLEET_AGENTS.filter((row) => row.sandboxed)).toHaveLength(1);
   });
@@ -505,7 +505,7 @@ describe("the fleet fixture", () => {
 
   it("expects every unsandboxed row to carry the three genuinely shared Spaces", () => {
     for (const row of FLEET_AGENTS.filter((candidate) => !candidate.sandboxed)) {
-      expect(row.automatic).toEqual(expect.arrayContaining(["easy-docs", "easy-internal", "easy-support-kb"]));
+      expect(row.automatic).toEqual(expect.arrayContaining(["player-one-docs", "player-one-internal", "player-one-support-kb"]));
     }
   });
 });

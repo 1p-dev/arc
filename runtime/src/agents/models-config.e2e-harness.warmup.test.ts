@@ -27,7 +27,7 @@ const WARM_RESOLUTION_BUDGET_MS = scaleTestTimeout(30_000);
 
 describe("models-config harness plugin graph warm-up", () => {
   it("leaves the first implicit-provider resolution of a file already warm", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "easy-models-warmup-pin-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-models-warmup-pin-"));
     try {
       const startedAt = performance.now();
       const providers = await resolveImplicitProvidersForTest({ agentDir });

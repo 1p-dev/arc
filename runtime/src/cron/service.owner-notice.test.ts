@@ -12,7 +12,7 @@ type CronServiceParams = ConstructorParameters<typeof CronService>[0];
 const noopLogger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
 async function makeStorePath() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-cron-owner-notice-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-cron-owner-notice-"));
   return {
     storePath: path.join(dir, "cron", "jobs.json"),
     cleanup: async () => {

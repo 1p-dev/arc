@@ -2,7 +2,7 @@
 name: onboarding-manager-enablement
 parent: onboarding-core
 description: "Equip the people who own the experience — brief the manager with the five conversations, stand up the buddy on the dose-response curve, and make day-one readiness a manager obligation."
-metadata: {"easy": {"emoji": "🧭", "always": false}}
+metadata: {"player-one": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

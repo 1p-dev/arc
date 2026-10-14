@@ -1,5 +1,5 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
-import { applyProviderConfigWithModelCatalogPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
+import { applyProviderConfigWithModelCatalogPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import { VENICE_BASE_URL, VENICE_PROVIDER_ID } from "./provider-catalog.js";
 
 /** `venice/<id>` of Venice's recommended catalogue row, read when onboarding runs; undefined seeds no model. */
@@ -12,7 +12,7 @@ export function veniceDefaultModelRef(): string | undefined {
 // writes no model rows into the config: a config row would win resolution over
 // the catalogue and keep its price and window after the catalogue moves on.
 // Rows an older onboarding wrote are kept as they are.
-function applyVenicePreset(cfg: EasyConfig, primaryModelRef?: string): EasyConfig {
+function applyVenicePreset(cfg: PlayerOneConfig, primaryModelRef?: string): PlayerOneConfig {
   const defaultModelRef = veniceDefaultModelRef();
   return applyProviderConfigWithModelCatalogPreset(cfg, {
     providerId: VENICE_PROVIDER_ID,
@@ -25,10 +25,10 @@ function applyVenicePreset(cfg: EasyConfig, primaryModelRef?: string): EasyConfi
   });
 }
 
-export function applyVeniceProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyVeniceProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyVenicePreset(cfg);
 }
 
-export function applyVeniceConfig(cfg: EasyConfig): EasyConfig {
+export function applyVeniceConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyVenicePreset(cfg, veniceDefaultModelRef());
 }

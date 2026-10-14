@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 async function temporaryRoot(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-engram-prompt-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-engram-prompt-"));
   temporaryRoots.push(root);
   return root;
 }

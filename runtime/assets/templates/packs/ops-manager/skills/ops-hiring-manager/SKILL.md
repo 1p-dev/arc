@@ -2,7 +2,7 @@
 name: ops-hiring-manager
 description: "Define roles by outcomes, build interview loops that actually predict, and onboard so the first 90 days don't undo the hire."
 parent: ops-core
-metadata: {"easy": {"emoji": "👥", "always": false}}
+metadata: {"player-one": {"emoji": "👥", "always": false}}
 disable-model-invocation: true
 ---
 

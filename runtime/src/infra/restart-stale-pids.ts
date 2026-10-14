@@ -9,7 +9,7 @@ const STALE_SIGKILL_WAIT_MS = 400;
 /**
  * After SIGKILL, the kernel may not release the TCP port immediately.
  * Poll until the port is confirmed free (or until the budget expires) before
- * returning control to the caller (typically `triggerEasyRestart` →
+ * returning control to the caller (typically `triggerPlayerOneRestart` →
  * `systemctl restart`). Without this wait the new process races the dying
  * process for the port and systemd enters an EADDRINUSE restart loop.
  *
@@ -51,7 +51,7 @@ function sleepSync(ms: number): void {
 }
 
 /**
- * Parse openclaw gateway PIDs from lsof -Fpc stdout.
+ * Parse 1p gateway PIDs from lsof -Fpc stdout.
  * Pure function — no I/O. Excludes the current process.
  */
 function parsePidsFromLsofOutput(stdout: string): number[] {
@@ -80,7 +80,7 @@ function parsePidsFromLsofOutput(stdout: string): number[] {
 
 /**
  * Find PIDs of runtime processes listening on the given port using synchronous lsof.
- * Returns only PIDs that belong to openclaw gateway processes (not the current process).
+ * Returns only PIDs that belong to 1p gateway processes (not the current process).
  */
 export function findGatewayPidsOnPortSync(port: number, spawnTimeoutMs = SPAWN_TIMEOUT_MS): number[] {
   if (process.platform === "win32") {

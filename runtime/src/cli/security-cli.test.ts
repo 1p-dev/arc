@@ -63,7 +63,7 @@ describe("security CLI", () => {
       gateway: {
         auth: {
           mode: "token",
-          token: { source: "env", provider: "default", id: "EASY_GATEWAY_TOKEN" },
+          token: { source: "env", provider: "default", id: "PLAYER_ONE_GATEWAY_TOKEN" },
         },
       },
       secrets: {

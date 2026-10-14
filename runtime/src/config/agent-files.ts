@@ -8,14 +8,14 @@
 // propagate a lost-update into the file layer; files are the anti-clobber
 // backstop). Explicit deletes go through deleteAgentEntryFile.
 //
-// Why: the agents.list array in openclaw.json is one document mutated by many
+// Why: the agents.list array in 1p.json is one document mutated by many
 // writers -- concurrent read-modify-write cycles silently drop each other's
 // entries (arrays merge wholesale), and one malformed entry fails the whole
 // strict-schema config, crash-looping the runtime. Per-agent files make
 // concurrent creates safe by construction and shrink the blast radius of a
 // bad entry to that one agent. See planning/agent-storage/agent-storage-redesign.md.
 //
-// Gated by EASY_AGENT_FILES (opt-in: "1"/"true"/"yes"/"on"). When the
+// Gated by PLAYER_ONE_AGENT_FILES (opt-in: "1"/"true"/"yes"/"on"). When the
 // gate is off, or no files exist, every function here is a no-op and
 // composeAgentsListFromFiles returns its input untouched (same reference) --
 // the legacy behavior is bit-identical.
@@ -24,14 +24,14 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { agentProfilePath, clearAgentProfileCache } from "../agents/agent-registry.js";
-import { findEasyEnvAlias, readEasyEnv } from "../canon/env-names.js";
-import { resolveEasyAgentsDir } from "../canon/paths.js";
+import { findPlayerOneEnvAlias, readPlayerOneEnv } from "../canon/env-names.js";
+import { resolvePlayerOneAgentsDir } from "../canon/paths.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
-import type { EasyConfig } from "./config.js";
+import type { PlayerOneConfig } from "./config.js";
 import { assertConfigWriteLeaseForPath, ConfigWriteConflictError, type ConfigWriteLease } from "./write-transaction.js";
 import { AgentEntrySchema } from "./zod-schema.agent-runtime.js";
 
-export type AgentEntry = NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number];
+export type AgentEntry = NonNullable<NonNullable<PlayerOneConfig["agents"]>["list"]>[number];
 
 export const AGENT_FILE_BASENAME = "agent.json";
 export const AGENT_FILE_SCHEMA_VERSION = 1;
@@ -42,27 +42,27 @@ export type AgentFilesMode = "off" | "dual" | "only";
 
 /**
  * Per-agent files are THE storage model: the default (env var unset) is
- * "only" -- agents live in `<state>/agents/<id>/agent.json`, openclaw.json
+ * "only" -- agents live in `<state>/agents/<id>/agent.json`, 1p.json
  * carries no agents.list, and the boot migrator moves any legacy array into
- * files automatically (keeping openclaw-agents-backup.json + the .bak ring).
+ * files automatically (keeping player-one-agents-backup.json + the .bak ring).
  *
- * EASY_AGENT_FILES exists only as an explicit emergency override:
+ * PLAYER_ONE_AGENT_FILES exists only as an explicit emergency override:
  * - "1"/"true"      -> "dual": files authoritative at read, array kept in
  *                      lockstep on disk (use to stage a downgrade -- booting
  *                      dual rematerializes the array from the files).
  * - "0"/"false"/... -> "off": legacy array-only behavior. Only safe after a
  *                      dual boot has rematerialized the array (or after
- *                      restoring agents.list from openclaw-agents-backup.json);
+ *                      restoring agents.list from player-one-agents-backup.json);
  *                      jumping straight here from "only" hides every agent.
  *
  * Unit-test processes (VITEST set) default to "off" so config fixtures stay
  * hermetic -- composition reads the real state dir, which tests must opt
- * into by setting EASY_AGENT_FILES explicitly.
+ * into by setting PLAYER_ONE_AGENT_FILES explicitly.
  */
 const AGENT_FILES_ENV = (() => {
-  const found = findEasyEnvAlias("EASY_AGENT_FILES");
+  const found = findPlayerOneEnvAlias("PLAYER_ONE_AGENT_FILES");
   if (!found) {
-    throw new Error("canon: EASY_AGENT_FILES is not a registered env pair");
+    throw new Error("canon: PLAYER_ONE_AGENT_FILES is not a registered env pair");
   }
   return found;
 })();
@@ -71,7 +71,7 @@ export function agentFilesMode(env: NodeJS.ProcessEnv = process.env): AgentFiles
   // Read through the canon pair so the legacy spelling answers even before the
   // boot mapping has run (a caller-supplied env, a test fixture, a tool that
   // runs ahead of the gateway); the pair is one owner in canon/env-names.ts.
-  const raw = (readEasyEnv(env, AGENT_FILES_ENV) ?? "").trim().toLowerCase();
+  const raw = (readPlayerOneEnv(env, AGENT_FILES_ENV) ?? "").trim().toLowerCase();
   if (raw === "only" || raw === "files-only") {
     return "only";
   }
@@ -89,11 +89,11 @@ export function agentFilesEnabled(env: NodeJS.ProcessEnv = process.env): boolean
 }
 
 /**
- * In "only" mode the on-disk openclaw.json carries no agents.list -- entries
+ * In "only" mode the on-disk 1p.json carries no agents.list -- entries
  * live in the per-agent files. Returns the input untouched in other modes or
  * when there is no list to strip.
  */
-export function stripAgentsListForDisk(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): EasyConfig {
+export function stripAgentsListForDisk(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): PlayerOneConfig {
   if (agentFilesMode(env) !== "only") {
     return cfg;
   }
@@ -106,7 +106,7 @@ export function stripAgentsListForDisk(cfg: EasyConfig, env: NodeJS.ProcessEnv =
 }
 
 export function resolveAgentsDir(env: NodeJS.ProcessEnv = process.env): string {
-  return resolveEasyAgentsDir(env);
+  return resolvePlayerOneAgentsDir(env);
 }
 
 /**
@@ -114,8 +114,8 @@ export function resolveAgentsDir(env: NodeJS.ProcessEnv = process.env): string {
  * COMPOSED config (see configSnapshotCache in io.ts).
  *
  * The composed `agents.list` depends on `<state>/agents/<id>/agent.json`, but a
- * config-file cache keyed on openclaw.json alone cannot see those: creating or
- * deleting an agent leaves openclaw.json byte-stable, so a cached snapshot
+ * config-file cache keyed on 1p.json alone cannot see those: creating or
+ * deleting an agent leaves 1p.json byte-stable, so a cached snapshot
  * keeps serving the old roster until something else happens to touch the config
  * -- which is how a newly created agent stays invisible to a running runtime.
  *
@@ -463,9 +463,9 @@ export function readAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = pro
  * files exist, so legacy behavior stays bit-identical.
  */
 export function composeAgentsListFromFiles(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   opts: { env?: NodeJS.ProcessEnv; logger?: AgentFileLogger; fsModule?: typeof fs } = {},
-): EasyConfig {
+): PlayerOneConfig {
   const env = opts.env ?? process.env;
   if (!agentFilesEnabled(env)) {
     return cfg;
@@ -570,7 +570,7 @@ export type AgentFileTransactionStage = {
   rollback: () => void;
 };
 
-function canonicalAgentEntries(config: EasyConfig): Map<string, AgentEntry> | null {
+function canonicalAgentEntries(config: PlayerOneConfig): Map<string, AgentEntry> | null {
   if (!Array.isArray(config.agents?.list)) {
     return null;
   }
@@ -592,7 +592,7 @@ function canonicalAgentEntries(config: EasyConfig): Map<string, AgentEntry> | nu
  * same way the stage will, rather than re-deriving the normalisation and
  * drifting from it.
  */
-export function canonicalAgentEntryIds(config: EasyConfig): string[] {
+export function canonicalAgentEntryIds(config: PlayerOneConfig): string[] {
   return [...(canonicalAgentEntries(config)?.keys() ?? [])];
 }
 
@@ -606,7 +606,7 @@ export function canonicalAgentEntryIds(config: EasyConfig): string[] {
  * and can never be mistaken for a partial roster.
  */
 function fileBackedAgentIds(env: NodeJS.ProcessEnv, fsModule: typeof fs): Set<string> {
-  const composed = composeAgentsListFromFiles({} as EasyConfig, { env, fsModule });
+  const composed = composeAgentsListFromFiles({} as PlayerOneConfig, { env, fsModule });
   const ids = new Set<string>();
   for (const entry of composed.agents?.list ?? []) {
     const id = entry?.id ? normalizeAgentId(entry.id) : "";
@@ -827,7 +827,7 @@ function applyExpectedAgentDirectoryCreation(
 export function stageAgentEntryFileChanges(params: {
   configPath: string;
   lease: ConfigWriteLease;
-  candidateConfig: EasyConfig;
+  candidateConfig: PlayerOneConfig;
   deleteAgentIds?: readonly string[];
   reviveAgentIds?: readonly string[];
   /** Ids whose candidate entry is the whole entry, roster coverage aside. */
@@ -1214,7 +1214,7 @@ export function deleteAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = p
  * failure must never fail the config write that triggered it.
  */
 export function syncAgentEntryFilesBestEffort(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   opts: { env?: NodeJS.ProcessEnv; logger?: AgentFileLogger } = {},
 ): number {
   const env = opts.env ?? process.env;

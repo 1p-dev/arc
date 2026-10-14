@@ -2,7 +2,7 @@
 name: sales-coach
 parent: sales-core
 description: Coach reps, run pipeline reviews, and enforce evidence-based forecast discipline using the signals and thresholds that actually move win rates.
-metadata: {"easy":{"emoji":"🏋️","always":false}}
+metadata: {"player-one":{"emoji":"🏋️","always":false}}
 disable-model-invocation: true
 ---
 

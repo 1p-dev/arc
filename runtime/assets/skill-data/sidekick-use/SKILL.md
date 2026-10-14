@@ -1,0 +1,326 @@
+---
+name: sidekick-use
+parent: sidekick-router
+description: "Operating manual for a computer or browser paired through Sidekick: screenshots, a window's elements, clicking, typing, dragging, the granted folders and exec with a persistent shell; in their browser, snapshots, tabs, the consent prompt and every refusal. Load when you need to see or act on one."
+tier: deferred
+tags: [sidekick, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control, tabs, switch-tab, open-tab, close-tab]
+metadata:
+  player-one:
+    emoji: "⌨️"
+disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Sidekick, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
+---
+
+# Working on a computer through Sidekick
+
+Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Sidekick": when you point a person at something on their screen, use the name they will see there.
+
+The manual behind `sidekick-router`, which carries the standing line and the basics. What follows is every parameter, limit and rule, and worked examples. With more than one computer paired, the `node` parameter of `exec` and the nodes tool picks which one; the person's words ("the office PC", "the NAS") say which line they mean. One computer paired needs no `node` at all.
+
+A standing line that reads `Sidekick **in**` is the browser the extension paired, not a computer. It is a different surface with a different tool and different rules, and "In the person's own browser" below is all of it; nothing between here and there applies to one.
+
+The standing line, for reference: `screen` is looking (screenshots, the window list, `ui_snapshot` and `ui_verify`); `act` is clicking, typing, keys and dragging; `shell` is commands through `exec`; `files` is the `fs_` actions on the folders in the brackets, read-only under Observe only whatever it says. Full access has everything on and its line carries no list.
+
+## The call
+
+`exec` with `host: "node"` and a command string. There is no wrapper command, no argv plan and no second tool.
+
+```
+exec { host: "node", command: "Get-ChildItem <home>\\Invoices" }
+```
+
+- The command is text, run by a real shell on their machine: PowerShell on Windows (PowerShell 7 when installed, else Windows PowerShell 5.1), the login shell on macOS. Write it the way its owner would type it, in that shell's own dialect.
+- `shell` picks another one for a single call: `pwsh`, `powershell`, `cmd`, `bash`, `zsh` or `sh`. Leaving it out uses the computer's default, which is the shell that keeps state across calls.
+- `node` names the computer by id or display name. Needed only when more than one is attached. With several and no name, the call refuses and lists them rather than picking one, because a command that ran on the wrong person's computer cannot be taken back.
+- `workdir` is a path on that computer. Leave it out and the shell stays where the last command left it.
+- `timeout` is seconds, as everywhere else.
+
+## The shell persists
+
+One shell per chat, living on their machine. A `cd`, an exported variable, an activated virtual environment: still there on the next call. So do multi-step work as a sequence of short commands rather than one long chained one.
+
+It closes after an idle period, 30 minutes by default, and every result names the session state: `new`, `reused`, `restarted after the idle timeout` or `restarted after the shell exited`. A restart resets the working directory and everything else the shell held, and the result says so. Read that line before assuming a `cd` from earlier still applies.
+
+## What a result tells you
+
+Nothing is done or dropped silently. Each result carries the computer and platform, the shell and version, the shell session state with its idle timeout and working directory, stdout and stderr both labelled (an empty one says `(empty)` rather than being left out), the exit code, whether it timed out, any Vault references substituted with the number of values scrubbed, and the session id for the `process` tool.
+
+A non-zero exit code is an ordinary result, not a refusal: the command ran and failed, and its stderr is right there.
+
+## Secrets
+
+Write the reference straight into the command, or into an `env` value: `vault:{item-id}`. The gateway resolves each reference you hold a use grant for, the value is substituted on the computer immediately before the command starts, and every exact occurrence of it comes back as `[REDACTED]`.
+
+Two consequences worth knowing before you write the command:
+
+- **Exact match only.** Base64, URL-encode or otherwise transform a secret inside the command and the transformed form will not be scrubbed out of the output.
+- **No `player-one-vault` wrapper.** That launcher does not exist on a paired computer, and a command that invokes it is refused with a message saying to drop it. Unlike every other exec host, references in the `env` parameter are resolved here, because the companion substitutes environment values too.
+
+## Long output
+
+The result shows 20,000 characters of stdout and stderr combined, with stderr guaranteed up to half of that so a chatty stdout cannot bury the line that explains a failure. The rest of the run stays pageable for 30 minutes.
+
+When something was cut, the marker says which limit cut it and what to do about it:
+
+```
+[output truncated: showing first 20,000 of 812,340 chars; process log sessionId=brisk-harbor offset=1247 reads the rest (offset and limit count lines, not chars), retained for 30 min]
+```
+
+- Page it with the offset the marker names: `process { action: "log", sessionId: "brisk-harbor", offset: 1247, limit: 500 }`. **`offset` and `limit` count LINES, not characters**, which is why the marker names the offset rather than leaving you to work it out from the character counts beside it; passing a character count lands past the end of the log and reads back as if nothing were retained. Keep going with the offset plus the lines you just read. Every result ends with the session id to use.
+- `maxOutput` raises what one call shows, up to the tool's cap. It also caps what the computer sends, so a small value discards the rest at the source and there is then nothing to page.
+- For a long job, use the exec tool's ordinary `background: true` or `yieldMs`, which stream output into the same session id; then `process poll` and `process log`. `background: true` hands the run over the moment it starts; `yieldMs` waits that long for it first and returns the finished result instead if it lands in time, exactly as it does on the gateway. `process kill` on a node run closes the whole shell session, so the next command starts in a fresh shell with the working directory reset.
+- A clause saying the computer capped the output means those bytes never crossed the wire and no amount of paging will find them. Re-run with a filter.
+- After the retention window the session is swept and `process log` says the output is no longer retained. That is an expired id, not an invented one: do not re-run a command that already did its work on someone's machine.
+
+## Seeing the screen
+
+A screenshot needs **Observe only** or higher with **See the screen** ticked. Read the middle of the standing line before reaching for one.
+
+Three `oc_nodes` actions, in the order you use them:
+
+- `oc_nodes { action: "displays" }` -- the monitors: id, name, scale, which is primary.
+- `oc_nodes { action: "windows" }` -- what is open: window id, title, process, which has focus. `verbose: true` adds bounds and pids.
+- `oc_nodes { action: "screen_capture" }` -- the picture. `display` takes an id from the displays list. `window` takes a window id or part of its title, so `"invoices"` finds `Invoices - Excel`; a title matching two windows comes back with both rather than a guess. `maxWidth` shrinks it. Neither given captures the primary display.
+
+`node` names the computer, and matters only when more than one is attached; with several and no name the call lists them instead of choosing.
+
+```
+oc_nodes { action: "screen_capture", window: "invoices", maxWidth: 1400 }
+```
+
+```
+Captured window 331942 "Invoices - Excel" at 1400x875, scale 2, downscaled from 2560x1600.
+```
+
+The picture itself comes back too when you can see pictures, and it is written to a file rather than held in the conversation, so looking twice costs you nothing.
+
+What you are looking at is somebody's own desktop, their private mail and open documents included. Say what you are looking for before you take one, and describe what answers the question rather than everything on the screen.
+
+## Acting on the screen
+
+Clicking and typing need **Change things** with **Act on the screen** ticked. Reading the window does not: `ui_snapshot` and `ui_verify` belong to See the screen, so they answer in Observe only too. Elements come first: `ui_snapshot` lists what a window holds, and every input verb acts on a `token` from it.
+
+### One call per step
+
+Give the action the check that proves it and `snapshotAfter: true`. All three run and one result comes back.
+
+```
+oc_nodes { action: "input_click", window: 331942, find: { role: "Button", label: "Save" }, exists: { role: "Button", label: "Saved" }, snapshotAfter: true }
+```
+
+```
+found Button "Save" (s00000002:4); input.click delivered via accessibility (unverifiable) on window 331942 "Report - Word" (element s00000002:4), background; check satisfied: Button "Saved" is there.
+
+window 331942 "Report - Word" (WINWORD.EXE), snapshot s00000003: 34 elements.
+
+index  role    label      value  token
+...
+```
+
+The check is the one `ui_verify` takes (`exists`, `valueEquals`, `enabled` or `selected`, one per call, with `verifyTimeoutMs` for how long it may take to come true), and `snapshotAfter` takes `query` and `maxElements`. Pick the check whose answer decides your next move.
+
+- `find` replaces `element` on `input_click` and `input_type` when you hold no token. The label matches as a case-insensitive substring, an exact label wins over one, and exactly one match is acted on: none or several sends nothing and lists what it found.
+- `role` is the computer's own name for the control and differs between Windows and a Mac, so take it from a table rather than guessing it. A role on its own is a whole `find` when the window holds one element of that role, which is how you reach a Mac text area, whose label is its own text.
+- The table comes back whatever the check said, with fresh tokens: act on those next, with no snapshot call between steps.
+- An `input_type` that answers `confirmed` has already read the value back, so give it no `valueEquals`. Check what the typing should cause instead.
+- `unknown (untrusted_source)` means the computer will not vouch for that control's value; the new Notepad's editor is one. Waiting does not change it: read the value in the table.
+- When the check or the table could not be run, the result says so and the action still stands: look again, never send it a second time.
+
+### The verbs
+
+- `oc_nodes { action: "ui_snapshot", window: "notepad", query: "save" }` -- the window's elements as a table of index, role, label, value and token. `query` keeps the ones whose label contains it, which is how you avoid reading a whole window to find one button. Sixty rows reach you and the header line says when there were more.
+- `oc_nodes { action: "input_click", window: 331942, element: "e2" }` -- or `x` and `y`, in the window's own pixels from its top-left, the same pixels a `screen_capture` of that window is in. `button` is left, right or middle.
+- `oc_nodes { action: "input_type", window: 331942, element: "e1", text: "March invoice" }`
+- `oc_nodes { action: "input_key", window: 331942, keys: "ctrl+s" }` -- modifiers first, one key last.
+- `oc_nodes { action: "input_scroll", window: 331942, dy: 3 }` -- lines, positive down and right, one axis per call.
+- `oc_nodes { action: "input_drag", window: 331942, from: { x: 120, y: 300 }, to: { x: 480, y: 300 } }` -- a stroke, a slider, or one thing dropped on another. `fromElement` and `toElement` take snapshot tokens in place of either point, `dragPath` is a list of points to travel through on the way, `durationMs` is how long the pointer takes, and `button` is the one held down.
+
+A token belongs to the snapshot it came from. Take a newer snapshot of that window and the old tokens are stale.
+
+Drawing, dragging and anything on a canvas has no accessibility route: use `input_drag`, which takes the foreground because there is no other way to move a pointer, and a drawing of several steps is several short drags rather than one long path.
+
+### Delivered is not done
+
+The one thing a Windows computer can prove is a value written into an element and read straight back. A click, a key, a scroll and a drag are delivered and unproven, and an action that carried no check says exactly that:
+
+```
+input.click delivered via accessibility (unverifiable) on window 331942 "Untitled - Notepad" (element e2), background, the pointer did not move; verify with ui_verify or ui_snapshot before relying on it.
+```
+
+That is an ordinary result, not a failure. A `satisfied` check or a snapshot showing the change is what proves it landed. `unsatisfied` and `unknown` both mean look again, never press again: pressing again is how one click becomes two orders, two emails or two deletions.
+
+The two verbs stand alone as well, for a look that belongs to no action:
+
+- `oc_nodes { action: "ui_verify", window: 331942, exists: { role: "Button", label: "Save" } }` -- one question, one word back: `satisfied`, `unsatisfied` or `unknown`. With none of the four predicates it asks whether the window is still open.
+- `oc_nodes { action: "ui_snapshot", window: 331942 }`, to see what changed rather than check one thing.
+
+### The foreground
+
+Every input verb but `input_drag` runs in the background by default and leaves the person's mouse and keyboard alone. `foreground: true` asks for the real pointer and keyboard, which is a takeover: Sidekick puts a prompt in front of the person and waits for their Allow once, unless they have switched auto takeover on. Reach for it when a background action will not land, and say why you are asking. `input_drag` is always a takeover and asks for no parameter to make it one, so say what you are about to draw or drag before you call it.
+
+### What bites on Windows
+
+- A hotkey is refused outright on a modern app (Notepad, Settings, Calculator) unless it exposes the accelerator. Click the element instead.
+- Text aimed at a window rather than an element does not arrive on those apps. Always pass `element` to `input_type`.
+- What "background click" means differs per toolkit, so the answer is in each result rather than in a rule you can carry between apps.
+
+## In the person's own browser
+
+The Sidekick extension pairs the browser a person is using, and its standing line reads **in** rather than **on**:
+
+```
+[Sidekick in Brave on Windows: Change things: page, act]
+```
+
+Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ticks: **See the page** (`page`) is the snapshot, a screenshot and which tab it is; **Act on the page** (`act`) is clicking, typing, keys and navigating, and ticking it ticks See the page; **Open and close tabs** (`tabs`) is opening one, closing one and bringing one to the front, and it is neither implied by Act nor implies it. The third is off unless they tick it, the way Run commands is on a computer, because a tab you close is gone and whatever they had typed into it goes too. There is no Full access, no shell and no folders, so `exec` and every `oc_nodes` action are for computers and a browser answers none of them.
+
+**Page work goes here first** while that line is in this chat, whether it lands there by itself or you name it: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Player One's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
+
+**The tool is `oc_browser`.** Not `browser`: that name is not registered on this platform, so a call by it fails (`tools_load` resolves the bare name to `oc_browser`, but the call must use the registered name). Load it with `tools_load { tools: ["oc_browser"] }`.
+
+**Every answer says which browser it came from. Read that line.** A result from their browser ends `This ran in <name>, the person's own browser.` A result that does not end that way did NOT come from their browser: it came from one of this instance's own managed browsers, whose pages are not theirs and may be days old. If you see a site they never mentioned, that is what happened; say so and do not act on it. A conversation that has been working in their browser goes on there even when they look at another tab or another chat, and the line then adds that they may not be watching.
+
+**It happens by itself.** While they are chatting with you from that browser, an ordinary `oc_browser` call lands in the tab this chat was last working in, or the tab in front of them when it has not worked in one yet. There is nothing to pass and nothing to name:
+
+```
+oc_browser { action: "snapshot" }
+oc_browser { action: "act", kind: "click", ref: "e13" }
+```
+
+Two cases still take a name, and both are `node` with the browser's own:
+
+- **That line is in this chat but they are writing from somewhere else** -- the web app on another machine, a message from their phone, a job that runs while they sleep. Their browser is paired but nobody is sitting in front of it, so it is not the automatic choice and a headless host or a managed browser answers instead.
+- **Two browsers are paired.** Nothing on this side says which one they are at, so neither is chosen.
+
+```
+oc_browser { action: "snapshot", node: "Brave on Windows" }
+```
+
+### What is different here
+
+- **You are told which tab they are on, without asking.** While their panel is open, the standing surfaces line carries `looking at <title> (<host>)` for their browser, and it follows them as they switch tabs. That is a read of the tab list, not of the page: nothing is attached, no prompt was raised and no banner is up. Use it to answer "what am I looking at?" and to know which page they mean, and take a snapshot when you need what is actually on it. It is absent when there is nothing to say, which their pause, an Off connection and a site on their never-capture list all are, so an absence is never evidence that they are not in front of the browser.
+- **One tab at a time, and you may say which.** `tabs` lists every ordinary tab in every window they have open, and listing attaches nothing and raises no prompt. Each row says which window it is in, whether it is that window's selected tab (`active`, always known) and whether it is the tab the person is looking at (`inFront`, set only where the browser said which window has focus). When no window has focus, nothing is marked `inFront` and the answer says so: read `active` and say which tab you mean rather than assuming. Pass a row's `targetId` to work in that tab; pass none and it is the tab THIS chat was last working in, or the tab in front of them when this chat has not worked in one yet. Another chat's tab is never inherited, so a new chat starts where the person is looking. Naming another tab moves the one attachment, which refuses every ref from the snapshot before it. Tabs on a site they never let Player One see are not in the list and are not counted, because counting them would name the site. A refusal naming a tab id is not proof the tab has closed: list the tabs again, and say it has gone only when it is no longer there.
+- **Opening, closing and switching a tab needs its own tick.** With **Open and close tabs** on: `open` puts a page in a new background tab, `focus` brings a tab to the front, `close` closes one. Without it they are refused and the refusal names the tick; a line that does not list `tabs` is not that refusal, so try the call before saying it is off. A tab opens in the background deliberately: being allowed to open a page is not being given their screen. Ask before closing a tab you did not open.
+- **On a heavy application page, look before you aim.** A site like X or a console builds its own markup, and the label an outline shows is rarely the attribute a selector wants: guessing `aria-label` and `nth-of-type` in turn costs a minute a go. One `evaluate` that reports the tags, roles and test ids under the region you care about tells you what is really there, and the selector after it lands first time. Measured on x.com, 2026-09-20: four failed guesses, then two evaluates, then a click that worked.
+- **A selector scopes a snapshot too.** On a page too big to read whole, pass a selector and the outline comes back for that part alone, with the page's own refs, so `e7` from it is the same `e7` and clicks. Do this rather than reading a heavy page with script.
+- **Act by ref first, by selector when the outline does not reach it.** Snapshot, then act on the refs it gives: that is the path their extension serves itself, in one round trip. What the outline leaves out is not out of reach. A date picker drawn as plain cells, a canvas, a custom control a site never labelled: act on it by CSS selector and the call is reissued over the whole DevTools protocol, where it is found the way the browser's own developer tools find it. You ask for none of that and the answer does not say which path served it. What it costs is Change things with **Act on the page** ticked, and the refusal says so if it is not. Do not work around a page you can see but cannot reach by ref, and do not fall back to guessing at the site's own URLs before you have tried a selector.
+- **Not every link in an outline can be clicked, and the first ones usually cannot.** The outline is the page as a screen reader hears it, so it lists links nobody can see: "Skip to main content", "View keyboard shortcuts", "Skip to footer". Large sites put them first, which makes them exactly what "click any link" reaches for. Clicking one waits out its timeout and fails, saying the element is on the page but cannot be acted on (an older extension says "not found or not visible. Run a new snapshot"). **That is the page, not a fault, and not a stale ref:** a new snapshot hands back the same ref and it fails the same way, so do not retry it, do not change path and do not report a bug. Choose a link with visible words in the body of the page, such as a navigation item or a headline. Measured on x.com and ryanair.com on 2026-09-21, where the first link failed every time and a navigation link clicked at once.
+- **They may be asked first.** A request no standing allowance covers puts a prompt in front of them naming the tab, and they answer **Allow once**, **Allow always** or **Deny**. An Allow once covers the run, standing for two minutes past the last request it let through, so expect one prompt and not one per call. A Deny is an answer, not a failure: say what you wanted the page for and leave it with them.
+- **Some sites are never seen.** A site on their never-capture list is refused before anything attaches. The refusal names that site and no other, and the rest of the list is theirs: do not ask what is on it.
+- **Secrets come back masked.** Passwords, one-time codes and card numbers read `[masked]` in the snapshot. A screenshot still shows a code or a card number as typed, and a code a site prints as ordinary text is not in a field to mask. It is a reduction, not a guarantee.
+- **The path is chosen per call, and the deeper one carries no mask.** A read their extension serves itself goes over it in one round trip and is masked as above, which is what Observe only can serve. A call it does not serve is reissued over the whole DevTools protocol, which needs Change things with Act on the page: the page then reads as the browser's own developer tools read it, passwords and one-time codes included. You choose neither; the same prompt and the same banner stand in front of both.
+- **The page is let go two minutes after the last request**, the same two minutes an Allow once stands for, so the attachment lives exactly as long as the permission that admitted it. The browser's "is debugging this browser" banner is up while it is held and comes down with it. Refs belong to the attachment they came from, so a ref older than that is refused rather than misapplied; the answer is always a fresh snapshot and never the same call again.
+- **They can take control at any moment**, by cancelling that banner or pressing Stop in the panel. Everything is refused until they hand back, and the first act after a hand back is refused until you have taken a new snapshot, as on a computer.
+
+### Snapshot the whole page first
+
+On a site you do not know, ask for the snapshot with no filters at all. A small `depth` on a deeply nested site keeps nothing: measured on x.com on 2026-09-20, where `depth=3` against seventeen levels of nesting answered with no elements, and the blank was read as a page that could not be seen. A filter that empties a readable page now says so and names how deep the page really is, so read that line rather than concluding the tab cannot be driven. Filters are for trimming a page you have already looked at.
+
+### When a browser refuses
+
+| Code | What to do |
+|---|---|
+| `SIDEKICK_MODE_REFUSED` | The access is too low, or everything is paused. The message names the entry to choose. Ask them to choose it on the connection in the Sidekick panel, or to turn the pause off. |
+| `SIDEKICK_TOOL_NOT_GRANTED` | The access is already right and that box is not ticked; `details.tool` names it, `page`, `act` or `tabs`. Ask them to tick it. Raising the access is not the control that fixes this. |
+| `SIDEKICK_TAKEOVER_REQUIRED` | They denied the prompt, or nobody answered it. Say what the page is for and ask them to press **Allow once**, or **Allow always** if they would rather not be asked again. |
+| `SIDEKICK_SITE_NEVER_CAPTURED` | The site is on their never-capture list and nothing was read. **The refusal names the site and tells you nothing else: not the title, not what is on the page, not which part of the site they are on.** Say that you cannot see it and name the site; do not say what the page is, and never state a title you have not read. A refusal answered with a confident description reads to a person as proof their list failed, and on 2026-09-20 one did exactly that. Only they can take the site off the list, in the Sidekick panel. Ask, or do the work another way. |
+| `SIDEKICK_PAGE_NOT_ATTACHABLE` | The tab is one no extension may attach to: the browser's own pages (`chrome://`, `brave://`), the Web Store, another extension's page. Ask them for an ordinary web page. |
+| `SIDEKICK_PAUSED_BY_USER` | They have taken control. Stop, and say what you were part-way through. |
+| `SIDEKICK_REOBSERVE_REQUIRED` | They handed back and the page may have moved. Take a fresh snapshot before acting. |
+| `SIDEKICK_STALE_ELEMENT` | Those refs came from a snapshot taken before the current attachment. Take a fresh snapshot and use its refs. |
+| `SIDEKICK_ACTION_FAILED` saying the element is on the page but cannot be acted on, or `not found or not visible` on a ref you have just been given | The element is hidden, off screen or covered: usually a link only a screen reader can see. The ref is good. Do not take another snapshot for it; act on a different, visible element. |
+| `SIDEKICK_UNKNOWN_COMMAND` | A route or an act kind their extension does not serve itself. Most of these never reach you, because the call is reissued over the whole DevTools protocol instead; what is left is what a browser genuinely has no answer for. The message says why. Do it another way, or ask them to. |
+
+Every one of them names the browser it came from, so with two paired you can say which refused.
+
+## Files on the computer
+
+The folders in the standing line are the whole of what the `fs_` actions can reach: `Documents rw` is read and write, `Projects r` is read only. No `files (...)` in the line means the owner has granted no folder, and nothing you do with a path will find one; ask them to add it on the connection page.
+
+Paths are absolute, or start with `~`. There is no working directory here the way there is in a shell session, so a relative path is refused before the call leaves.
+
+- `oc_nodes { action: "fs_list", path: "~/Documents" }` -- name, kind and size, folders first. `depth` goes further down, 1 by default; `includeHidden` adds dotfiles. A listing that says the computer stopped early has more in it than you can see: list a subfolder rather than assuming the rest is not there.
+- `oc_nodes { action: "fs_stat", path: "~/Documents/march.pdf" }` -- kind, size, modified time, and whether it can be written.
+- `oc_nodes { action: "fs_read", path: "~/Documents/notes.txt" }` -- text short enough to read comes straight back. Anything longer, and anything binary, is written to a file on this side and you get its path; open that rather than asking for the file again. `offset` and `maxBytes` read one range, in bytes.
+- `oc_nodes { action: "fs_write", path: "~/Documents/notes.txt", content: "..." }` -- replaces the file. `append: true` adds to the end, `createDirs: true` makes missing parent folders. The result says how many bytes landed.
+
+`node` names the computer, and matters only when more than one is attached.
+
+**A read-only grant is a decision, not an obstacle.** When a write is refused, ask the owner to change that grant. Do not reach for `exec` to do the same write through a shell, do not copy the file into a writable folder to edit it there, and do not ask them to switch to Full access so the folder limits stop applying. The person chose read-only for that folder; routing round it is doing the thing they said no to.
+
+## When it refuses
+
+Every refusal names its cause and `sidekick-troubleshoot` has each one with its fix; a browser's own are in the table above. The two to tell apart on sight, on either surface: `SIDEKICK_MODE_REFUSED` names a mode the person has to choose, `SIDEKICK_TOOL_NOT_GRANTED` names a box they have to tick.
+
+## What Full access is
+
+Full access is the person handing you their own account on their own machine. There is no sandbox and no isolation: you can do anything they can do to their files, their applications and their signed-in sessions, and nothing here undoes it. What they chose on that computer's connection page is the boundary, and it is the only one.
+
+So treat destructive work as you would on someone else's laptop: say what you are about to do, prefer a reversible step, and check before deleting, overwriting or installing. When they ask what Full access means, tell them this plainly rather than implying a safety net that does not exist.
+
+## The paired computers
+
+`oc_nodes devices` lists every computer paired to this instance: its name, its platform, the machine it is (`MacBook Air (Mac15,12), Apple M3, 16 GB`) where the companion said so, and whether it is connected right now with the access it is on, or when it was last seen. A paired browser is a row here too, under the name it calls itself ("Brave on Windows") and with no machine, since an extension cannot read one.
+
+`oc_nodes forget <device>` removes one pairing, immediately for a computer that is offline, and for a connected one only after the owner confirms a prompt.
+
+Offer to clean up entries that have not been seen for a long time, since a re-install or a new sign-in can leave a second row for the same machine. Never forget a connected computer unless the user asks for that computer by name.
+
+## Where the `oc_nodes` tool ends
+
+`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the five `input_` actions, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on a Sidekick computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
+
+## Worked examples
+
+**List a folder.**
+
+```
+exec { host: "node", command: "Get-ChildItem <home>\\Invoices | Select-Object Name, Length" }
+```
+
+```
+computer: Frank's PC (windows 10.0.26100)
+shell: pwsh 7.4.6
+shell session: new (idle timeout 30 min, cwd <home>)
+
+stdout:
+Name          Length
+----          ------
+march.pdf      48213
+april.pdf      51902
+
+stderr:
+(empty)
+
+exit code: 0
+timed out: no
+session id for the process tool: brisk-harbor
+```
+
+**Two steps, one shell.** The `cd` is a call of its own; the next call is already there.
+
+```
+exec { host: "node", command: "cd <home>\\Invoices" }
+exec { host: "node", command: "Get-ChildItem | Measure-Object -Property Length -Sum" }
+```
+
+The second result opens with `shell session: reused (cwd <home>\Invoices)`, which is how you know the working directory carried over rather than being reset.
+
+**A call with a secret.**
+
+```
+exec { host: "node", command: "curl -H 'Authorization: Bearer vault:{k1}' https://api.example.com/me" }
+```
+
+```
+stdout:
+{"id":"u_88","name":"Frank","token":"[REDACTED]"}
+
+stderr:
+(empty)
+
+exit code: 0
+timed out: no
+vault: substituted vault:{k1}; 1 value occurrence scrubbed from the output
+session id for the process tool: tidal-lantern
+```

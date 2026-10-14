@@ -2,8 +2,8 @@
  * Backup's four registries and its reaper timer are ONE each per process,
  * across the plugin loader's second graph.
  *
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
- * with its own jiti instance, so `easy/plugin-sdk/easy-backup` evaluates the
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
+ * with its own jiti instance, so `player-one/plugin-sdk/player-one-backup` evaluates the
  * whole backup domain a SECOND time. That is not theoretical here: the plugin
  * is where the backup layer is configured and started. `plugin/index.ts` calls
  * the four `configure*` roots and `startBackupTtlCleaner` through the seam, and
@@ -70,10 +70,10 @@ interface TtlCleanerSlot {
   timer: NodeJS.Timeout | null;
 }
 
-const SKILL_ROOTS_SLOT = Symbol.for("easy.backup.skill-roots");
-const APPLY_ROOTS_SLOT = Symbol.for("easy.backup.apply-roots");
-const ADAPTER_SLOT = Symbol.for("easy.backup.scheduled-task-adapter");
-const CLEANER_SLOT = Symbol.for("easy.backup.ttl-cleaner");
+const SKILL_ROOTS_SLOT = Symbol.for("player-one.backup.skill-roots");
+const APPLY_ROOTS_SLOT = Symbol.for("player-one.backup.apply-roots");
+const ADAPTER_SLOT = Symbol.for("player-one.backup.scheduled-task-adapter");
+const CLEANER_SLOT = Symbol.for("player-one.backup.ttl-cleaner");
 
 /** Reaching for a slot that must already exist. The factory throwing IS the assertion. */
 function slot<T>(key: symbol, what: string): T {
@@ -90,7 +90,7 @@ beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const here = path.dirname(modulePath);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {

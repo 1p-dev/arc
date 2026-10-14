@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 // The plan answer comes from the auth store the runtime holds in memory: the
 // account's own credential when it names a profile, else the provider's. Stub
@@ -16,7 +16,7 @@ vi.mock("./account-plan-predicate.js", () => ({
 }));
 const ensureAuthProfileStore = vi.fn(() => ({
   version: 1,
-  profiles: { "api:work": { type: "api_key", provider: "easy-fixture-l7" } } as Record<string, unknown>,
+  profiles: { "api:work": { type: "api_key", provider: "player-one-fixture-l7" } } as Record<string, unknown>,
 }));
 vi.mock("./auth-profiles/store.js", () => ({
   ensureAuthProfileStore: () => ensureAuthProfileStore(),
@@ -39,7 +39,7 @@ const PLAN = fixtureModel("plan-strong").provider;
 const TRIAL = fixtureModel("trial-free").provider;
 
 const cfgWith = (modelPicks: Record<string, string>) =>
-  ({ agents: { defaults: { modelPicks } } }) as unknown as EasyConfig;
+  ({ agents: { defaults: { modelPicks } } }) as unknown as PlayerOneConfig;
 
 const refs = (pick: ReturnType<typeof pickFor>) => (pick.ref ? pickChainEntries(pick) : []);
 
@@ -134,7 +134,7 @@ describe("when the account has nothing for the need", () => {
   });
 
   it("runs any other job on the session's model, and refuses only when there is none", () => {
-    const unknown = { provider: "easy-fixture-ungraded-provider" };
+    const unknown = { provider: "player-one-fixture-ungraded-provider" };
     const own = { ref: { provider: unknown.provider, model: "m" } };
     const fallback = pickFor("cheap", { cfg: {}, account: unknown, sessionModel: own, attended: false });
     expect(fallback.source).toBe("session-model");

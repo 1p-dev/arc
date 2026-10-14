@@ -40,10 +40,10 @@ vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
   },
 }));
 
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { systemForwardingPolicy } from "../../runtime/src/sessions/system-entry.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { createProject, getSessionProjectId } from "easy/plugin-sdk/projects";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { createProject, getSessionProjectId } from "player-one/plugin-sdk/projects";
 import {
   assignInitialSessionProject,
   changeSessionProject,
@@ -54,7 +54,7 @@ let directory: string;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "session-project-change-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   mocks.entries.clear();
   mocks.appendSystemEntry.mockClear();
@@ -62,9 +62,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  closeEasyDb();
+  closePlayerOneDb();
   closeDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
@@ -83,10 +83,10 @@ describe("session project changes", () => {
     expect(getSessionProjectId(sessionKey)).toBe(project.id);
     expect(mocks.appendSystemEntry).not.toHaveBeenCalled();
 
-    // session_index lives in easy.db. The plugin database carries a table of
+    // session_index lives in 1p.db. The plugin database carries a table of
     // the same name that nothing reads, so the started-guard never sees a row
     // stamped through getDb().
-    getEasyDb().prepare(
+    getPlayerOneDb().prepare(
       "UPDATE session_index SET messageCount = 1, firstText = 'started' WHERE sessionKey = ?",
     ).run(sessionKey);
     expect((await assignInitialSessionProject(sessionKey, project.id)).changed).toBe(false);

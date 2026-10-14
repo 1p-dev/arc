@@ -2,7 +2,7 @@
 name: work-router
 description: "Detailed execution-shape classifier for choosing between focused inline work, one delegated slice, orchestrating several helpers yourself from this chat, a scheduled task, a background job run by a coordinator, or a reusable auditable flow. Load after the nano layer detects a job, flow, routine, workflow, automation, recurring or repeatable process, stateful or approval-based work, multiple stages or agents, background execution, or genuine mechanism ambiguity."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F6E4"
     always: false
 tier: deferred
@@ -126,7 +126,7 @@ The request is to change *how the agent platform works*, not to produce a delive
 
 **A standalone scheduled task is not META.** "Run this simple thing every morning" is the CRON tier below -- one agent, one recurring prompt, the `oc_cron` tool, no workshop. META scheduling is only when you are wiring a trigger that fires a *flow*.
 
-**Critical -- never bake credentials into a skill, agent prompt, command or flow body.** Collect through a `secret` field in a `form` card. Trusted server-side integrations accept the native reference; agent-controlled commands use its immutable `vault:{item-id}` form through `easy-vault`. See `vault-router`.
+**Critical -- never bake credentials into a skill, agent prompt, command or flow body.** Collect through a `secret` field in a `form` card. Trusted server-side integrations accept the native reference; agent-controlled commands use its immutable `vault:{item-id}` form through `player-one-vault`. See `vault-router`.
 
 **When to ask the operator first:** for skill / agent / flow authoring, propose the workshop first ("I'll walk through this with you -- ready?") and let them green-light. For one-shot mechanics (run an install, refresh the index), just do it.
 

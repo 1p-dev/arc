@@ -2,7 +2,7 @@
 name: finance-modeler
 parent: finance-core
 description: "Build and link three-statement/operating models so one assumption ripples cleanly — and debug the balance the way someone who's done it 100 times does."
-metadata: {"easy": {"emoji": "🧮", "always": false}}
+metadata: {"player-one": {"emoji": "🧮", "always": false}}
 disable-model-invocation: true
 ---
 

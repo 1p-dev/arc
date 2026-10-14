@@ -46,7 +46,7 @@ import {
 } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
-import type { EasyConfig } from "../../config/types.js";
+import type { PlayerOneConfig } from "../../config/types.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
@@ -82,7 +82,7 @@ export function buildImportedLocalAgentId(params: { peer: A2aPeer; publication: 
  * They are separate connections and must be separate rows, so the second takes
  * a suffix rather than merging into the first.
  */
-function firstFreeAgentId(cfg: EasyConfig, candidate: string): string {
+function firstFreeAgentId(cfg: PlayerOneConfig, candidate: string): string {
   const entries = listAgentEntries(cfg);
   if (findAgentEntryIndex(entries, candidate) < 0) {
     return candidate;
@@ -166,7 +166,7 @@ export async function registerImportedAgent(params: {
   let localAgentId = preferredId;
   await mutateConfigFile(
     (fresh) => {
-      const config = fresh as EasyConfig;
+      const config = fresh as PlayerOneConfig;
       localAgentId = firstFreeAgentId(config, preferredId);
       reviveIds.splice(0, reviveIds.length, localAgentId);
       // `applyAgentConfig` changes `agents` and nothing else, and returns every
@@ -226,7 +226,7 @@ async function removeUnmappedEntry(localAgentId: string): Promise<void> {
   try {
     await mutateConfigFile(
       (fresh) => {
-        Object.assign(fresh, pruneAgentConfig(fresh as EasyConfig, localAgentId).config);
+        Object.assign(fresh, pruneAgentConfig(fresh as PlayerOneConfig, localAgentId).config);
         return true;
       },
       { label: WRITER_LABEL, agentFileDeleteIds: [localAgentId] },
@@ -267,7 +267,7 @@ export async function renameImportedAgentEntry(params: {
   // No entry means no import to rename, and an unchanged name means a config
   // write for nothing. Asked of the live view first, so the common case takes
   // no lock, and decided again on the fresh read the write is made on.
-  const needsRename = (config: EasyConfig): boolean => {
+  const needsRename = (config: PlayerOneConfig): boolean => {
     const entry = listAgentEntries(config).find((row) => normalizeAgentId(row.id) === agentId);
     return Boolean(entry) && entry?.name !== next;
   };
@@ -276,7 +276,7 @@ export async function renameImportedAgentEntry(params: {
   }
   const outcome = await mutateConfigFile(
     (fresh) => {
-      const config = fresh as EasyConfig;
+      const config = fresh as PlayerOneConfig;
       if (!needsRename(config)) {
         return SKIP_WRITE;
       }

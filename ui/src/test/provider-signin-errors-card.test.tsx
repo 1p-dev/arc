@@ -138,7 +138,7 @@ describe("the refresh button's fallback to a sign-in", () => {
 
     expect(
       await screen.findByText(
-        "The connection to Easy dropped before it answered, so the refresh did not finish. Wait until Easy is connected, then try again.",
+        "The connection to Player One dropped before it answered, so the refresh did not finish. Wait until Player One is connected, then try again.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("sign-in")).not.toBeInTheDocument();
@@ -170,13 +170,13 @@ describe("a sign-in that failed after its dialog had gone", () => {
         at,
         status: "failed",
         code: "session_restarted",
-        summary: "Easy restarted between starting the sign-in and pasting the code",
+        summary: "Player One restarted between starting the sign-in and pasting the code",
       },
     };
     const { unmount } = render(<ProvidersSection />);
 
     const note = await screen.findByText(/^Last sign-in attempt failed \(/);
-    expect(note).toHaveTextContent("Easy restarted between starting the sign-in and pasting the code.");
+    expect(note).toHaveTextContent("Player One restarted between starting the sign-in and pasting the code.");
 
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByText(/^Last sign-in attempt failed/)).not.toBeInTheDocument();

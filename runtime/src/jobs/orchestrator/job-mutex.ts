@@ -21,7 +21,7 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 // silently, and only under concurrency. `job-mutex.plugin-graph.test.ts`
 // proves the two graphs share this table in both directions.
 const locks = resolveGlobalSingleton(
-  Symbol.for("easy.jobs.orchestrator.job-locks"),
+  Symbol.for("player-one.jobs.orchestrator.job-locks"),
   () => new Map<string, Promise<void>>(),
 );
 

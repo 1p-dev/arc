@@ -15,7 +15,7 @@ import {
   teardownTestContext,
   type TestContext,
   type Trace,
-} from "easy-test";
+} from "player-one-test";
 import { testPrompt } from "../../platform-tests/helpers/test-prompt.js";
 import { permanentlyDeleteTestChats } from "../../platform-tests/helpers/chat-trash.js";
 
@@ -79,8 +79,8 @@ async function waitForSameFileReplacement(timeoutMs = 90_000): Promise<Trace> {
 }
 
 beforeAll(async () => {
-  projectId = process.env.EASY_TEST_PROJECT_ID?.trim() ?? "";
-  if (!projectId) throw new Error("EASY_TEST_PROJECT_ID is required for live agent tests");
+  projectId = process.env.PLAYER_ONE_TEST_PROJECT_ID?.trim() ?? "";
+  if (!projectId) throw new Error("PLAYER_ONE_TEST_PROJECT_ID is required for live agent tests");
 
   ctx = await createTestContext();
   await ctx.client.invokeTool(

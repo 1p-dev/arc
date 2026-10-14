@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 async function withOpenRouterStateDir(run: (stateDir: string) => Promise<void>) {
-  const stateDir = mkdtempSync(join(tmpdir(), "easy-openrouter-capabilities-"));
-  process.env.EASY_STATE_DIR = stateDir;
+  const stateDir = mkdtempSync(join(tmpdir(), "player-one-openrouter-capabilities-"));
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   try {
     await run(stateDir);
   } finally {
@@ -17,7 +17,7 @@ describe("openrouter-model-capabilities", () => {
   afterEach(() => {
     vi.resetModules();
     vi.unstubAllGlobals();
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   });
 
   it("uses top-level OpenRouter max token fields when top_provider is absent", async () => {

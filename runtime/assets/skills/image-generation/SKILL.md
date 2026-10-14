@@ -2,7 +2,7 @@
 name: image-generation
 description: "Generate, draw, make, edit or compose an image from a prompt with the image_generate tool or native model output: picking a provider, connecting its key through the providers tool rather than env or config, the per-provider parameter quirks (OpenAI takes size, Google, xai, fal and OpenRouter take aspectRatio and resolution), how an unpinned model auto-picks a connected provider, and the list action for recovery."
 metadata:
-  {"easy": {"emoji": "🖼️", "always": true}}
+  {"player-one": {"emoji": "🖼️", "always": true}}
 tier: deferred
 ---
 

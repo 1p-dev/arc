@@ -2,13 +2,13 @@
  * The wire contract for `browser.cdp`, the node verb that carries raw Chrome
  * DevTools Protocol frames between this runtime and a person's own browser.
  *
- * The Easy Rider extension attaches to one tab with `chrome.debugger` and
+ * The Sidekick extension attaches to one tab with `chrome.debugger` and
  * relays the protocol; the runtime turns that into a CDP endpoint Playwright
  * can dial, so every browser tool works on the person's tab unchanged
- * (operator ruling 2026-09-20, `planning/easy-rider/EXTENSION.md`).
+ * (operator ruling 2026-09-20, `planning/sidekick/EXTENSION.md`).
  *
  * Both halves are built from this file's shapes. It is the agreement, not the
- * runtime's private view: the verb itself lives in `infra/rider-contract.ts`
+ * runtime's private view: the verb itself lives in `infra/sidekick-contract.ts`
  * beside the rest of the browser surface, and the extension mirrors these
  * types. Neither side changes them alone.
  */
@@ -81,15 +81,15 @@ export type CdpRelayDetachResult = {
 };
 
 /**
- * The payload of `RIDER_CDP_EVENT`, which carries one CDP event frame up from
+ * The payload of `SIDEKICK_CDP_EVENT`, which carries one CDP event frame up from
  * the browser.
  *
  * One event per frame, never a batch: a batch would have to define its own
  * ordering rules on top of the protocol's, and the protocol already has them.
- * The event's NAME lives with the verb in `infra/rider-contract.ts`, because
+ * The event's NAME lives with the verb in `infra/sidekick-contract.ts`, because
  * the two halves of a relay are one agreement and the extension pins that file.
  */
-export type RiderCdpEventPayload = {
+export type SidekickCdpEventPayload = {
   payload: CdpServerFrame;
 };
 
@@ -152,8 +152,8 @@ export function parseCdpRelaySendResult(value: unknown): CdpServerFrame {
   return message as CdpServerFrame;
 }
 
-/** Read one `rider.cdp.event` payload: the raw event frame the browser sent. */
-export function parseRiderCdpEventPayload(value: unknown): CdpServerFrame | null {
+/** Read one `sidekick.cdp.event` payload: the raw event frame the browser sent. */
+export function parseSidekickCdpEventPayload(value: unknown): CdpServerFrame | null {
   if (!isRecord(value)) {
     return null;
   }

@@ -355,7 +355,7 @@ describe("abortReasonError", () => {
 });
 
 describe("gateWidthFromEnv", () => {
-  const ENV = "EASY_TEST_GATE_WIDTH";
+  const ENV = "PLAYER_ONE_TEST_GATE_WIDTH";
   const withEnv = <T>(value: string | undefined, fn: () => T): T => {
     const previous = process.env[ENV];
     if (value === undefined) {

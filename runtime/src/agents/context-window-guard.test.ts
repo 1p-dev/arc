@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   CONTEXT_WINDOW_HARD_MIN_TOKENS,
   CONTEXT_WINDOW_WARN_BELOW_TOKENS,
@@ -71,7 +71,7 @@ describe("context-window-guard", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const info = resolveContextWindowInfo({
       cfg,
@@ -88,7 +88,7 @@ describe("context-window-guard", () => {
   it("caps with agents.defaults.contextTokens", () => {
     const cfg = {
       agents: { defaults: { contextTokens: 20_000 } },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
     const info = resolveContextWindowInfo({
       cfg,
       provider: "anthropic",
@@ -105,7 +105,7 @@ describe("context-window-guard", () => {
   it("does not override when cap exceeds base window", () => {
     const cfg = {
       agents: { defaults: { contextTokens: 128_000 } },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
     const info = resolveContextWindowInfo({
       cfg,
       provider: "anthropic",

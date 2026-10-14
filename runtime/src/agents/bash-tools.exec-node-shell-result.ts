@@ -5,7 +5,7 @@ import type { NodeShellRunResult, NodeShellSession } from "./bash-tools.exec-nod
 /**
  * Turn a `shell.run` result into the text the model reads.
  *
- * Ruling 4 of `planning/easy-rider/FULL-ACCESS.md`: nothing is done or dropped
+ * Ruling 4 of `planning/sidekick/FULL-ACCESS.md`: nothing is done or dropped
  * silently. So both streams appear, labelled, and an empty one says it is empty
  * rather than being omitted (an omitted stream reads as "there was no error").
  * The computer, the shell, the exit code, the timeout, the shell session's
@@ -273,7 +273,7 @@ export function buildNodeShellResultText(params: {
 /**
  * The first line of a backgrounded run names the shell as well as the computer.
  *
- * Ruling 4 of `planning/easy-rider/FULL-ACCESS.md` -- every result names the
+ * Ruling 4 of `planning/sidekick/FULL-ACCESS.md` -- every result names the
  * computer AND the shell it ran on -- and the finished header has said
  * `shell: pwsh 7.4` all along. The streaming line said only the computer, so a
  * model that backgrounded a run had to guess the syntax of the shell it was

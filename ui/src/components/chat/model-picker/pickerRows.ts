@@ -196,7 +196,7 @@ export function capabilityChips(
     chips.push({
       key: "account",
       label: ACCOUNT_KIND_LABELS[accountKind],
-      title: accountKind === "api" ? "Billed per token by the provider" : accountKind === "subscription" ? "On a plan or sign-in" : "Provided with Easy",
+      title: accountKind === "api" ? "Billed per token by the provider" : accountKind === "subscription" ? "On a plan or sign-in" : "Provided with Player One",
       tone: "neutral",
     });
   }
@@ -305,7 +305,7 @@ function money(n: number): string {
  *  price; a list price only on a per-token account that has one. */
 export function modelCostLine(m: ModelChoice, accountKind: AccountKind | undefined): string | null {
   if (accountKind === "subscription") return "Included in your subscription";
-  if (accountKind === "included") return "Included with Easy";
+  if (accountKind === "included") return "Included with Player One";
   const input = m.cost?.input;
   const output = m.cost?.output;
   if (typeof input !== "number" || typeof output !== "number" || (input <= 0 && output <= 0)) return null;

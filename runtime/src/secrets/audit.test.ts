@@ -37,9 +37,9 @@ function hasFinding(
 }
 
 async function createAuditFixture(): Promise<AuditFixture> {
-  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-secrets-audit-"));
-  const stateDir = path.join(rootDir, ".openclaw");
-  const configPath = path.join(stateDir, "openclaw.json");
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-secrets-audit-"));
+  const stateDir = path.join(rootDir, ".1p");
+  const configPath = path.join(stateDir, "1p.json");
   const authStorePath = path.join(stateDir, "agents", "main", "agent", "auth-profiles.json");
   const authJsonPath = path.join(stateDir, "agents", "main", "agent", "auth.json");
   const modelsPath = path.join(stateDir, "agents", "main", "agent", "models.json");
@@ -57,8 +57,8 @@ async function createAuditFixture(): Promise<AuditFixture> {
     modelsPath,
     envPath,
     env: {
-      EASY_STATE_DIR: stateDir,
-      EASY_CONFIG_PATH: configPath,
+      PLAYER_ONE_STATE_DIR: stateDir,
+      PLAYER_ONE_CONFIG_PATH: configPath,
       OPENAI_API_KEY: "env-openai-key", // pragma: allowlist secret
       PATH: resolveRuntimePathEnv(),
     },
@@ -507,7 +507,7 @@ describe("secrets audit", () => {
     const report = await runSecretsAudit({
       env: {
         ...fixture.env,
-        EASY_AGENT_DIR: externalAgentDir,
+        PLAYER_ONE_AGENT_DIR: externalAgentDir,
       },
     });
     expect(
@@ -522,7 +522,7 @@ describe("secrets audit", () => {
     expect(report.filesScanned).toContain(externalModelsPath);
   });
 
-  it("does not flag non-sensitive routing headers in openclaw config", async () => {
+  it("does not flag non-sensitive routing headers in 1p config", async () => {
     await writeJsonFile(fixture.configPath, {
       models: {
         providers: {

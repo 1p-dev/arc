@@ -28,7 +28,7 @@ export function describeClientName(nav: BrowserNavigator = navigator): string {
     }
 
     if (/headless.?chrome/i.test(browser)) {
-      return `Easy Headless Chrome (on ${platform})`;
+      return `Player One Headless Chrome (on ${platform})`;
     }
     return `${browser} on ${platform}`;
   } catch {

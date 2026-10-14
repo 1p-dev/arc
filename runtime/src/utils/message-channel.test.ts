@@ -31,7 +31,7 @@ describe("message-channel", () => {
   });
 
   it("recognizes the control UI for chat correlation without widening webchat permissions", () => {
-    const controlUi = { id: "openclaw-control-ui", mode: "backend" };
+    const controlUi = { id: "player-one-control-ui", mode: "backend" };
     expect(isChatUiClient(controlUi)).toBe(true);
     expect(isWebchatClient(controlUi)).toBe(false);
     expect(isChatUiClient({ id: "gateway-client", mode: "backend" })).toBe(false);

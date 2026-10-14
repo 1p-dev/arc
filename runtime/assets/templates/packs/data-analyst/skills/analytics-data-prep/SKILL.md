@@ -2,7 +2,7 @@
 name: analytics-data-prep
 parent: analytics-core
 description: Turn raw extracts into a trustworthy analysis-ready table — catch the silent fan-out, grain, missingness, and definition bugs that survive every dashboard.
-metadata: {"easy": {"emoji": "🧹", "always": false}}
+metadata: {"player-one": {"emoji": "🧹", "always": false}}
 disable-model-invocation: true
 ---
 

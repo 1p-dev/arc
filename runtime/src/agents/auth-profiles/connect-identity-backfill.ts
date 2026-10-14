@@ -10,7 +10,7 @@
  * should not leave the row identity-less for a whole poll interval.
  */
 
-import { resolveEasyCanonicalAuthDir as getCanonicalAuthDir } from "../../canon/paths.js";
+import { resolvePlayerOneCanonicalAuthDir as getCanonicalAuthDir } from "../../canon/paths.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   ACCOUNT_PROVIDERS,

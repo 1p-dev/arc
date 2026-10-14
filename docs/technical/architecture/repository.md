@@ -12,7 +12,7 @@ Paths are quoted exactly as they appear in the tree. The runtime lives in `runti
 | `ui/` | The web front end: React 18 and TypeScript on Vite, Tailwind CSS and shadcn/ui. Builds from `Dockerfile.ui` into an nginx image. | `ui/AGENTS.md` |
 | `flowdown/` | The Flowdown library shared by both images: the linter, the capability check, the visual graph dump, and the JavaScript runtime and entry-point schema under `flowdown/runtime/js/`. | `flowdown/lint.ts` |
 | `services/` | Five small deployables and one submodule, each with its own build and none of them part of the runtime's compile. | the table below |
-| `platform-tests/` | The platform's own test package: the `unit/` battery, the `smoke/` harness that drives a running runtime, the shared fixtures and helpers, and the RPC test framework in `platform-tests/easy-test/`. | `platform-tests/README.md` |
+| `platform-tests/` | The platform's own test package: the `unit/` battery, the `smoke/` harness that drives a running runtime, the shared fixtures and helpers, and the RPC test framework in `platform-tests/player-one-test/`. | `platform-tests/README.md` |
 | `evals/` | Model-facing evaluation suites and the hand-run scenario drivers behind them. Every one talks to a live runtime with a real model, so none of them belongs in a battery. | `evals/README.md` |
 | `ops/` | `ops/deploy/` holds the compose files, `start.sh`, the systemd units, the seeded configuration and the bootstrap templates. `ops/docs/` holds operator notes and the licence audit. | `ops/deploy/start.sh` |
 | `scripts/` | Repository tooling: the shared-resource lock `scripts/lock.sh`, install scripts, git hooks, the per-lane worktree helper, the secret scanner, the rename tool and the diagnostic probes under `scripts/probes/`. | `scripts/README.md` |
@@ -20,7 +20,7 @@ Paths are quoted exactly as they appear in the tree. The runtime lives in `runti
 | `.github/workflows/` | Seven workflows: one shared checks workflow and one image build each for the runtime, the UI, the voice bot, the search indexer, the vault and the `claw` CLI. | `.github/workflows/checks.yml` |
 | `Dockerfile`, `Dockerfile.ui` | The two images, both built with the repository root as their context. | `Dockerfile` |
 | `AGENTS.md` | The router every agent reads first. A companion file beside it only points here. | `AGENTS.md` |
-| `.mcp.json`, `.nvmrc`, `.gitmodules`, `easy.code-workspace` | Toolchain, editor and agent-tool configuration, alongside one dot-directory per coding agent. | `.gitmodules` |
+| `.mcp.json`, `.nvmrc`, `.gitmodules`, `player-one.code-workspace` | Toolchain, editor and agent-tool configuration, alongside one dot-directory per coding agent. | `.gitmodules` |
 
 `services/claw-code/` is the repository's one git submodule, so a fresh clone needs `git submodule update --init --recursive`.
 
@@ -35,7 +35,7 @@ The runtime image copies in:
 - `plugin/` as `/app/team-orchestration`
 - `flowdown/runtime/` as `/app/flowdown/runtime`
 - `ops/deploy/` as `/app/deploy`
-- `services/easy-docs/` as `/opt/easy-docs`
+- `services/player-one-docs/` as `/opt/player-one-docs`
 - three shell wrappers into `/usr/local/bin/`: `scripts/claw-stream.sh`, `runtime/scripts/sandbox-agent.sh` and `runtime/scripts/runtime-principal.sh`
 
 The UI image builds `ui/` and serves the result from nginx. Its build stage also reads `runtime/src/flowdown/lib` and `flowdown/runtime/js/entry-point-schema.mjs`, so the front end compiles against the same Flowdown schema as the runtime.
@@ -44,7 +44,7 @@ Everything else is developer-only. `platform-tests/`, `evals/`, `dev-skills/`, `
 
 ## The runtime source, `runtime/src/`
 
-Seventy-nine domain directories plus a handful of root modules. `runtime/src/entry.ts` is the process entry that the CLI launcher `runtime/easy.mjs` loads once built; `runtime/src/index.ts` is the package `main`.
+Seventy-nine domain directories plus a handful of root modules. `runtime/src/entry.ts` is the process entry that the CLI launcher `runtime/1p.mjs` loads once built; `runtime/src/index.ts` is the package `main`.
 
 In this table and the two after it, the third column is a path inside the directory named in the first.
 
@@ -76,7 +76,7 @@ In this table and the two after it, the third column is a path inside the direct
 | `cron/` | Scheduled tasks: parsing, scheduling, delivery, run logs and the isolated agent that executes them. | `schedule.ts` |
 | `daemon/` | Running the runtime as a background service, including launchd and systemd wiring. | `inspect.ts` |
 | `dev-fake/` | A fake provider server and routing table for local development. | `index.ts` |
-| `easy-db/` | The SQLite layer: schema, the orchestration schema and the orchestration store path. | `database.ts` |
+| `player-one-db/` | The SQLite layer: schema, the orchestration schema and the orchestration store path. | `database.ts` |
 | `engram/` | The Engram memory subsystem: adapters, admission, capacity, the context-search tool and the coordinator bridge. | `adapter-registry.ts` |
 | `events/` | The domain event wiring for workspace sync and Fold change notification. | `init.ts` |
 | `faults/` | The fault-injection store used to exercise failure paths. | `injection-store.ts` |
@@ -130,7 +130,7 @@ In this table and the two after it, the third column is a path inside the direct
 
 Two more trees sit beside `src/` inside `runtime/`.
 
-`runtime/extensions/` holds 82 directories: model providers, chat channels, search and memory backends, voice and a few utilities. Seventy-five are pnpm workspace packages with their own `package.json`, declared by `extensions/*` in `runtime/pnpm-workspace.yaml`; the rest are plain source folders carrying a plugin manifest, plus `extensions/shared/` for helpers they all use. The runtime build compiles them, the loader gives them origin `bundled`, and the `plugins` section of the configuration decides which are enabled. Extension production code may import only `easy/plugin-sdk/<subpath>` and its own local barrels, never core `src/**` or another extension's source, which is why a new capability for an extension means adding a plugin SDK subpath rather than reaching across.
+`runtime/extensions/` holds 82 directories: model providers, chat channels, search and memory backends, voice and a few utilities. Seventy-five are pnpm workspace packages with their own `package.json`, declared by `extensions/*` in `runtime/pnpm-workspace.yaml`; the rest are plain source folders carrying a plugin manifest, plus `extensions/shared/` for helpers they all use. The runtime build compiles them, the loader gives them origin `bundled`, and the `plugins` section of the configuration decides which are enabled. Extension production code may import only `player-one/plugin-sdk/<subpath>` and its own local barrels, never core `src/**` or another extension's source, which is why a new capability for an extension means adding a plugin SDK subpath rather than reaching across.
 
 `runtime/assets/` holds everything the product ships as content rather than code, and the whole tree is copied into the image as `/app/assets`:
 
@@ -164,7 +164,7 @@ Two more trees sit beside `src/` inside `runtime/`.
 
 | Path | What lives there | Start at |
 |---|---|---|
-| `easy-docs/` | The PDF and PowerPoint CLI behind the document skills. Node with a Python component, installed in the runtime image at `/opt/easy-docs`. | `cli.mjs` |
+| `player-one-docs/` | The PDF and PowerPoint CLI behind the document skills. Node with a Python component, installed in the runtime image at `/opt/player-one-docs`. | `cli.mjs` |
 | `search-indexer/` | The search indexer. TypeScript with its own Dockerfile, workflow and contracts. | `src/` |
 | `voice-bot/` | The voice bot. Python with its own Dockerfile and workflow. | `src/` |
 | `vault/` | The vault binary. Go, with its own workflow. | `cmd/` |

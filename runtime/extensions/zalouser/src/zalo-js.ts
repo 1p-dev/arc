@@ -3,7 +3,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { resolveCredentialLayout, resolveStateDir as resolvePluginStateDir } from "easy/plugin-sdk/state-paths";
+import { resolveCredentialLayout, resolveStateDir as resolvePluginStateDir } from "player-one/plugin-sdk/state-paths";
 import { loadOutboundMediaFromUrl } from "../runtime-api.js";
 import { normalizeZaloReactionIcon } from "./reaction.js";
 import type {

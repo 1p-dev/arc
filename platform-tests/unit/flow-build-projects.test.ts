@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   getWorkerRunBySession: vi.fn(),
 }));
 
-vi.mock("../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js", () => ({
+vi.mock("../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js", () => ({
   runFlowBuild: mocks.runFlowBuild,
   assertFlowdownModernBuildAcceptance: mocks.assertFlowdownModernBuildAcceptance,
   createFlowdownCompilerBuildAdmission: mocks.createFlowdownCompilerBuildAdmission,
@@ -63,7 +63,7 @@ vi.mock("../../runtime/src/jobs/store/worker-ledger.js", () => ({
   getWorkerRunBySession: mocks.getWorkerRunBySession,
 }));
 
-import { createFlowBuildTool } from "../../runtime/src/gateway/easy-registrations/runtime/flowBuildTool.js";
+import { createFlowBuildTool } from "../../runtime/src/gateway/player-one-registrations/runtime/flowBuildTool.js";
 
 const SESSION_KEY = "agent:flowdown-compiler:subagent:project-link";
 const JOB_ID = "job-project-link";

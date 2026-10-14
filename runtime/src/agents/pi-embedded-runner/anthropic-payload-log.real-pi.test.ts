@@ -1,5 +1,5 @@
 /**
- * What `EASY_ANTHROPIC_PAYLOAD_LOG` actually logs, read through the real pi
+ * What `PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG` actually logs, read through the real pi
  * Anthropic transport.
  *
  * The run-path consumer audit of 2026-09-06 read the payload logger's install
@@ -48,7 +48,7 @@ const RUN_ID = "run-9f21b0ac";
 const BODY = "Heads up: the nightly index rebuild finished with 3 failures.";
 const MARKER = '[Team chat: message from agent "sysadmin", not the operator]';
 
-const ENV = { EASY_ANTHROPIC_PAYLOAD_LOG: "1" } as NodeJS.ProcessEnv;
+const ENV = { PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG: "1" } as NodeJS.ProcessEnv;
 
 const incoming: TeamChatRecord = {
   threadId: "thread-6b0c1d2e",
@@ -170,7 +170,7 @@ function makeLogger() {
     writer: { filePath: "/dev/null", write: (line: string) => lines.push(line) } as never,
   });
   if (!logger) {
-    throw new Error("payload logger disabled despite EASY_ANTHROPIC_PAYLOAD_LOG=1");
+    throw new Error("payload logger disabled despite PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG=1");
   }
   return {
     logger,

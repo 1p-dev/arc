@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clearEasyMigrationMarkersIntroducedAfter, type EasyMigration } from "../migrations/index.js";
+import { clearPlayerOneMigrationMarkersIntroducedAfter, type PlayerOneMigration } from "../migrations/index.js";
 import {
   RESTORE_OUTCOME_PATH,
   RESTORE_PROGRESS_TABLE,
@@ -37,7 +37,7 @@ let roots: RestoreRootDirs;
 let databases: Record<RowDumpDatabase, DatabaseSync>;
 let liveConfig: Record<string, unknown>;
 
-function migration(id: string, introducedIn: string): EasyMigration {
+function migration(id: string, introducedIn: string): PlayerOneMigration {
   return { id, introducedIn, kind: "boot-once", run: () => {}, verify: () => true };
 }
 const MIGRATIONS = [
@@ -73,9 +73,9 @@ function journal(overrides: Partial<PendingRestoreJournal> = {}): PendingRestore
       { kind: "mergeConfig", from: `${base}/config.json`, keys: ["ui", "agents", "models"] },
       {
         kind: "insertRows",
-        database: "easy.db",
+        database: "1p.db",
         table: "ui_preferences",
-        from: `${base}/rows/easy.db/ui_preferences.jsonl`,
+        from: `${base}/rows/1p.db/ui_preferences.jsonl`,
       },
       {
         kind: "insertRows",
@@ -108,7 +108,7 @@ function stage(j: PendingRestoreJournal = journal()): void {
     }),
   );
   write(
-    staged("state", "rows/easy.db/ui_preferences.jsonl"),
+    staged("state", "rows/1p.db/ui_preferences.jsonl"),
     [
       JSON.stringify({ key: "sidebar", value_json: '{"open":false}', updated_at: "2026-09-01", dropped_column: 1 }),
       JSON.stringify({ key: "density", value_json: '"compact"', updated_at: "2026-09-02" }),
@@ -128,13 +128,13 @@ function seedLive(): void {
   write(join(roots.state, "branding/logo.txt"), "fresh logo");
   // A stale WAL of the file being replaced must not be replayed onto the snapshot.
   write(join(roots.state, "usage.db-wal"), "stale wal of the database being replaced");
-  databases["easy.db"].exec(`
-    CREATE TABLE easy_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  databases["1p.db"].exec(`
+    CREATE TABLE player_one_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE ui_preferences (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL);
     INSERT INTO ui_preferences VALUES ('sidebar', '{"open":true}', '2026-09-30');
-    INSERT INTO easy_meta VALUES ('easy_migration:2026-08-01-old', 'x');
-    INSERT INTO easy_meta VALUES ('easy_migration:2026-09-01-same', 'x');
-    INSERT INTO easy_meta VALUES ('easy_migration:2026-09-20-newer', 'x');
+    INSERT INTO player_one_meta VALUES ('player_one_migration:2026-08-01-old', 'x');
+    INSERT INTO player_one_meta VALUES ('player_one_migration:2026-09-01-same', 'x');
+    INSERT INTO player_one_meta VALUES ('player_one_migration:2026-09-20-newer', 'x');
   `);
   databases["orchestration.db"].exec(`
     CREATE TABLE backup_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL,
@@ -155,7 +155,7 @@ function options(extra: Partial<ApplyPendingRestoreOptions> = {}): ApplyPendingR
     oldestMigrationRelease: async () => "0.3.100",
     mergeConfig: async (stagedConfig, keys) => mergeStagedConfigKeys(liveConfig, stagedConfig, keys),
     openDatabase: async (name) => databases[name],
-    clearMarkers: async (db, release) => clearEasyMigrationMarkersIntroducedAfter(db, release, MIGRATIONS),
+    clearMarkers: async (db, release) => clearPlayerOneMigrationMarkersIntroducedAfter(db, release, MIGRATIONS),
     now: () => new Date("2026-09-30T12:00:00.000Z"),
     log: quiet,
     ...extra,
@@ -163,7 +163,7 @@ function options(extra: Partial<ApplyPendingRestoreOptions> = {}): ApplyPendingR
 }
 
 function markers(): string[] {
-  return (databases["easy.db"].prepare("SELECT key FROM easy_meta ORDER BY key").all() as Array<{ key: string }>).map(
+  return (databases["1p.db"].prepare("SELECT key FROM player_one_meta ORDER BY key").all() as Array<{ key: string }>).map(
     (row) => row.key,
   );
 }
@@ -187,7 +187,7 @@ function assertFinished(): void {
   // A redacted secret keeps the live value rather than landing as the sentinel.
   expect(liveConfig.models).toEqual({ providers: { acme: { apiKey: "target-key", baseUrl: "https://acme.example" } } });
 
-  const prefs = databases["easy.db"].prepare("SELECT key, value_json FROM ui_preferences ORDER BY key").all();
+  const prefs = databases["1p.db"].prepare("SELECT key, value_json FROM ui_preferences ORDER BY key").all();
   expect(prefs).toEqual([
     { key: "density", value_json: '"compact"' },
     { key: "sidebar", value_json: '{"open":false}' },
@@ -201,7 +201,7 @@ function assertFinished(): void {
     { actor: "source", action: "export.ready" },
     { actor: "target", action: "import.apply" },
   ]);
-  expect(markers()).toEqual(["easy_migration:2026-08-01-old", "easy_migration:2026-09-01-same"]);
+  expect(markers()).toEqual(["player_one_migration:2026-08-01-old", "player_one_migration:2026-09-01-same"]);
 
   for (const db of Object.values(databases)) {
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name = ?").get(RESTORE_PROGRESS_TABLE)).toBeUndefined();
@@ -221,7 +221,7 @@ beforeEach(() => {
   mkdirSync(roots.state, { recursive: true });
   mkdirSync(roots.home, { recursive: true });
   databases = {
-    "easy.db": new DatabaseSync(join(tmp, "easy.db")),
+    "1p.db": new DatabaseSync(join(tmp, "1p.db")),
     "orchestration.db": new DatabaseSync(join(tmp, "orchestration.db")),
   };
   seedLive();
@@ -289,7 +289,7 @@ describe("applyPendingRestore", () => {
       finishedAt: "2026-09-30T11:00:00.000Z",
     };
     write(join(roots.state, `.restore/${IMPORT_ID}.done`), JSON.stringify(done));
-    databases["easy.db"].exec(`CREATE TABLE ${RESTORE_PROGRESS_TABLE} (importId TEXT, step INTEGER, doneAt INTEGER)`);
+    databases["1p.db"].exec(`CREATE TABLE ${RESTORE_PROGRESS_TABLE} (importId TEXT, step INTEGER, doneAt INTEGER)`);
     const outcome = await applyPendingRestore(options());
     expect(outcome).toEqual(done);
     // Nothing re-ran: the staged file was never moved.
@@ -297,19 +297,19 @@ describe("applyPendingRestore", () => {
     expect(existsSync(join(roots.state, PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
     expect(existsSync(join(roots.state, `.restore/${IMPORT_ID}.done`))).toBe(false);
     expect(
-      databases["easy.db"].prepare("SELECT name FROM sqlite_master WHERE name = ?").get(RESTORE_PROGRESS_TABLE),
+      databases["1p.db"].prepare("SELECT name FROM sqlite_master WHERE name = ?").get(RESTORE_PROGRESS_TABLE),
     ).toBeUndefined();
   });
 
   it("reports a step that fails for good, applies the rest and does not retry forever", async () => {
     stage();
-    write(staged("state", "rows/easy.db/ui_preferences.jsonl"), "{not json\n");
+    write(staged("state", "rows/1p.db/ui_preferences.jsonl"), "{not json\n");
     const outcome = await applyPendingRestore(options());
     expect(outcome?.ok).toBe(false);
     expect(outcome?.failedSteps.map((step) => step.kind)).toEqual(["insertRows"]);
     expect(readFileSync(join(roots.state, "branding/logo.txt"), "utf-8")).toBe("restored logo");
     // The failed dump rolled back whole: the target's own row is untouched.
-    expect(databases["easy.db"].prepare("SELECT value_json FROM ui_preferences WHERE key = 'sidebar'").get()).toEqual({
+    expect(databases["1p.db"].prepare("SELECT value_json FROM ui_preferences WHERE key = 'sidebar'").get()).toEqual({
       value_json: '{"open":true}',
     });
     expect(existsSync(join(roots.state, PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
@@ -365,8 +365,8 @@ describe("applyPendingRestore", () => {
     const base = restoreStagingDir(IMPORT_ID);
     write(staged("state", "files/state/devices/paired.json"), '{"devices":["source"]}');
     write(staged("state", "files/state/vault.db"), "a vault file");
-    write(staged("state", "databases/state/easy.db"), "a whole database");
-    write(staged("state", "rows/easy.db/easy_meta.jsonl"), `${JSON.stringify({ key: "k", value: "v" })}\n`);
+    write(staged("state", "databases/state/1p.db"), "a whole database");
+    write(staged("state", "rows/1p.db/player_one_meta.jsonl"), `${JSON.stringify({ key: "k", value: "v" })}\n`);
     write(staged("state", "config.json"), JSON.stringify({ gateway: { auth: { token: "source" } } })); // secret-scan-ok: test fixture
     write(join(roots.state, "devices/paired.json"), '{"devices":["target"]}');
     stage(
@@ -379,8 +379,8 @@ describe("applyPendingRestore", () => {
             to: "devices/paired.json",
           },
           { kind: "moveFile", root: "state", from: `${base}/files/state/vault.db`, to: "vault.db" },
-          { kind: "replaceDatabase", root: "state", from: `${base}/databases/state/easy.db`, to: "easy.db" },
-          { kind: "insertRows", database: "easy.db", table: "easy_meta", from: `${base}/rows/easy.db/easy_meta.jsonl` },
+          { kind: "replaceDatabase", root: "state", from: `${base}/databases/state/1p.db`, to: "1p.db" },
+          { kind: "insertRows", database: "1p.db", table: "player_one_meta", from: `${base}/rows/1p.db/player_one_meta.jsonl` },
           { kind: "mergeConfig", from: `${base}/config.json`, keys: ["gateway"] },
           { kind: "mergeConfig", from: `${base}/config.json`, keys: ["__proto__"] },
         ],
@@ -392,7 +392,7 @@ describe("applyPendingRestore", () => {
     );
     expect(readFileSync(join(roots.state, "devices/paired.json"), "utf-8")).toBe('{"devices":["target"]}');
     expect(existsSync(join(roots.state, "vault.db"))).toBe(false);
-    expect(existsSync(join(roots.state, "easy.db"))).toBe(false);
+    expect(existsSync(join(roots.state, "1p.db"))).toBe(false);
     expect(markers()).toHaveLength(3);
     expect(liveConfig.gateway).toEqual({ auth: { token: "target-token" }, port: 18789 }); // secret-scan-ok: test fixture
   });
@@ -412,7 +412,7 @@ describe("applyPendingRestore", () => {
 
 describe("insertRowDump", () => {
   it("writes a dumped blob as bytes, not as its JSON wrapper", async () => {
-    const db = databases["easy.db"];
+    const db = databases["1p.db"];
     db.exec("CREATE TABLE blobs (id TEXT PRIMARY KEY, data BLOB)");
     const dump = join(tmp, "blobs.jsonl");
     writeFileSync(

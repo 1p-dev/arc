@@ -7,7 +7,7 @@ import {
   isPromptCaptureEnabled,
   promptCaptureDir,
 } from "../../agents/prompt-config/capture.js";
-import { resolveEasyAgentsDir } from "../../canon/paths.js";
+import { resolvePlayerOneAgentsDir } from "../../canon/paths.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -96,7 +96,7 @@ function capturedAgentId(data: CapturedLlmInput, fallbackAgentId: string): strin
  */
 async function listCaptureAgents(): Promise<string[]> {
   try {
-    const entries = await fs.readdir(resolveEasyAgentsDir(), {
+    const entries = await fs.readdir(resolvePlayerOneAgentsDir(), {
       withFileTypes: true,
     });
     return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);

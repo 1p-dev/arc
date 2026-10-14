@@ -14,7 +14,7 @@ vi.mock("./bot-message-dispatch.js", () => ({
   dispatchTelegramMessage,
 }));
 
-vi.mock("easy/plugin-sdk/plugin-runtime", () => ({
+vi.mock("player-one/plugin-sdk/plugin-runtime", () => ({
   getGlobalHookRunner,
 }));
 

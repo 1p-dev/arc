@@ -2,7 +2,7 @@ import {
   curatedDefaultModelRef,
   curatedModelDefinitionsForProvider,
   type ModelDefinitionConfig,
-} from "easy/plugin-sdk/provider-models";
+} from "player-one/plugin-sdk/provider-models";
 
 export const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
 

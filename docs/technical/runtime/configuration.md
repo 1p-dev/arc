@@ -12,16 +12,16 @@ Player One keeps two roots on purpose, and they coincide only on a single-machin
 
 | Root | What it is | What it holds |
 |---|---|---|
-| State directory | `EASY_STATE_DIR` when set, else an existing older-named state directory, else `~/.easy` | The live config file, `agents/<id>/` (registration, sessions, transcripts), `credentials/`, `logs/`, the databases (`providers.db`, `routing.db`, the session stores) and `.env` |
-| Config home | An existing older-named home directory, else `~/.easy`, under the effective home (`EASY_HOME`, else `HOME`) | `workspaces/`, the synced `skills/` and `custom-skills/`, skill data, agent templates, extensions, and the canonical auth store at `agents/default/agent` |
+| State directory | `PLAYER_ONE_STATE_DIR` when set, else an existing older-named state directory, else `~/.1p` | The live config file, `agents/<id>/` (registration, sessions, transcripts), `credentials/`, `logs/`, the databases (`providers.db`, `routing.db`, the session stores) and `.env` |
+| Config home | An existing older-named home directory, else `~/.1p`, under the effective home (`PLAYER_ONE_HOME`, else `HOME`) | `workspaces/`, the synced `skills/` and `custom-skills/`, skill data, agent templates, extensions, and the canonical auth store at `agents/default/agent` |
 
-Neither root is derived from the other. On a container deployment the state directory is a mounted volume and the config home is under the process home, so a path that resolves correctly on one layout proves nothing about the other. Two production incidents came from exactly that: a component that resolved the home directory where the runtime read `EASY_STATE_DIR` put its database in a different tree, and a same-named config file written under a config home was never read by anything.
+Neither root is derived from the other. On a container deployment the state directory is a mounted volume and the config home is under the process home, so a path that resolves correctly on one layout proves nothing about the other. Two production incidents came from exactly that: a component that resolved the home directory where the runtime read `PLAYER_ONE_STATE_DIR` put its database in a different tree, and a same-named config file written under a config home was never read by anything.
 
-`runtime/src/canon/config-path.ts` owns the config-location vocabulary and the resolution algorithm. `runtime/src/canon/paths.ts` owns everything hanging off the two roots and exports the resolvers every caller uses: `resolveEasyStateDir`, `easyStatePath`, `resolveEasyConfigPath`, `resolveEasyConfigHome`, `easyConfigHomePath`, `resolveEasyAgentsDir`, `resolveEasyWorkspacesDir`, `easyWorkspaceDir`, `resolveEasyCustomSkillsDir` and `toFoldPath`. `runtime/src/config/paths.ts` re-exports the same functions and adds the process-lifecycle conveniences. Plugin and extension code takes them from the `easy/plugin-sdk/state-paths` seam. Nothing calls `os.homedir()` for a platform path and nothing writes a literal home path or `<stateDir>/...`; the reasoning is on [The canon: one owner per fact](canon.md).
+`runtime/src/canon/config-path.ts` owns the config-location vocabulary and the resolution algorithm. `runtime/src/canon/paths.ts` owns everything hanging off the two roots and exports the resolvers every caller uses: `resolvePlayerOneStateDir`, `playerOneStatePath`, `resolvePlayerOneConfigPath`, `resolvePlayerOneConfigHome`, `playerOneConfigHomePath`, `resolvePlayerOneAgentsDir`, `resolvePlayerOneWorkspacesDir`, `playerOneWorkspaceDir`, `resolvePlayerOneCustomSkillsDir` and `toFoldPath`. `runtime/src/config/paths.ts` re-exports the same functions and adds the process-lifecycle conveniences. Plugin and extension code takes them from the `player-one/plugin-sdk/state-paths` seam. Nothing calls `os.homedir()` for a platform path and nothing writes a literal home path or `<stateDir>/...`; the reasoning is on [The canon: one owner per fact](canon.md).
 
 ## The config file
 
-On a fresh install the live file is `<stateDir>/easy.json`. `easy config file` prints the active path, and it is also in the System paths block of an agent's system prompt.
+On a fresh install the live file is `<stateDir>/1p.json`. `1p config file` prints the active path, and it is also in the System paths block of an agent's system prompt.
 
 The format is JSON5, so comments and trailing commas are accepted, and `$schema` is allowed at the root for editor completion. Loading runs in this order.
 
@@ -38,7 +38,7 @@ Boot is the one place where a schema failure is survivable. `runtime/src/config/
 
 ## Top-level sections
 
-The document type is `EasyConfig` in `runtime/src/config/types.easy.ts`, assembled from the `types.*.ts` modules beside it. Each section has a shipped `config-*` skill that an agent loads before writing it.
+The document type is `PlayerOneConfig` in `runtime/src/config/types.player-one.ts`, assembled from the `types.*.ts` modules beside it. Each section has a shipped `config-*` skill that an agent loads before writing it.
 
 | Section | Governs | Changed by |
 |---|---|---|
@@ -61,7 +61,7 @@ The document type is `EasyConfig` in `runtime/src/config/types.easy.ts`, assembl
 | `logging`, `diagnostics` | Log level and style, redaction patterns, trace export, diagnostic flags | `config-logging-diag` |
 | `env`, `ui`, `web`, `canvasHost`, `discovery`, `cron`, `update`, `cli` | Environment injection, UI accent and assistant display, web and hosted-page surfaces, discovery, scheduled jobs, update channel, CLI behaviour | `config-misc` |
 
-Three things people expect to find in this file and will not. Provider connections live in the runtime-owned store at `<stateDir>/providers.db`, with key material in the vault, and are overlaid into `models.providers` for older readers. Model routing lives in `<stateDir>/routing.db` and is changed with the `routing` tool. Agents live in per-agent files by default: `agents.list` is absent from the on-disk document unless `OPENCLAW_AGENT_FILES` is set to an older mode, which exists only as an emergency override.
+Three things people expect to find in this file and will not. Provider connections live in the runtime-owned store at `<stateDir>/providers.db`, with key material in the vault, and are overlaid into `models.providers` for older readers. Model routing lives in `<stateDir>/routing.db` and is changed with the `routing` tool. Agents live in per-agent files by default: `agents.list` is absent from the on-disk document unless `PLAYER_ONE_AGENT_FILES` is set to an older mode, which exists only as an emergency override.
 
 ## Changing configuration
 
@@ -69,7 +69,7 @@ Three things people expect to find in this file and will not. Provider connectio
 |---|---|---|
 | Asking the assistant | The normal path | The `site_admin` tool (`update_config`, `update_agent`, `batch`) validates the candidate, takes the config lock, snapshots a backup, rewrites atomically and returns the diff. For a deletion it uses the runtime's `config.patch` instead |
 | Admin pages | The operator | `config.get`, then `config.patch` carrying `acknowledged_skills_loaded: true` and the `baseHash` from that read |
-| `easy config get`, `set`, `unset`, `file`, `validate` | Someone with a shell on the host | Path-addressed reads and writes through the same transaction. `easy config set --dry-run` validates without writing, and `unset` prunes parents the removal emptied |
+| `1p config get`, `set`, `unset`, `file`, `validate` | Someone with a shell on the host | Path-addressed reads and writes through the same transaction. `1p config set --dry-run` validates without writing, and `unset` prunes parents the removal emptied |
 | `config.set`, `config.apply`, `config.patch` over the protocol | Integrators | `set` and `apply` take a whole document, `patch` takes a root merge patch |
 | Editing the file while the runtime is running | Never | Blocked for agents, unsafe for anyone; see below |
 
@@ -90,7 +90,7 @@ The document is one file that several writers share, and the running process hol
 - A shorter write over a longer file with a tool that does not truncate leaves the previous content's tail after the closing brace. Neither failure is caught by schema validation, because the schema only sees what survived the write.
 - A raw disk write is invisible to the running process until it restarts, and is overwritten by the next write that goes through the transaction.
 
-The transaction in `runtime/src/config/io.ts` and `runtime/src/config/write-transaction.ts` owns the in-process FIFO, the cross-process lease, the compare-and-set baseline, validation, per-agent file staging, atomic replacement, the backup ring and the in-process refresh. Callers that hold a mutator rather than a write snapshot use `mutateConfigFile` from `runtime/src/config/mutate.ts`, which is also what plugin code takes from the `easy/plugin-sdk/config-runtime` seam.
+The transaction in `runtime/src/config/io.ts` and `runtime/src/config/write-transaction.ts` owns the in-process FIFO, the cross-process lease, the compare-and-set baseline, validation, per-agent file staging, atomic replacement, the backup ring and the in-process refresh. Callers that hold a mutator rather than a write snapshot use `mutateConfigFile` from `runtime/src/config/mutate.ts`, which is also what plugin code takes from the `player-one/plugin-sdk/config-runtime` seam.
 
 A writer takes its place in the in-process queue in the call itself, so the queue is first in, first out in call order (`withConfigWriteLease` in `write-transaction.ts`). Across processes the lease is a heartbeat-refreshed owner file beside the config, `<config>.write-lock` (`runtime/src/plugin-sdk/file-lock.ts`), reclaimed only when its owner is provably dead: a gone process on this host, or eight missed heartbeats from an owner on another host. A writer that names no wait of its own gives up after fifteen seconds (`DEFAULT_LOCK_TIMEOUT_MS`), and one refused in the queue is told who held the lock and for how long. Only the commit happens under the lock: the in-process refresh, which activates secrets and applies channel changes, runs after the release, still in commit order, and a refresh failure reaches the caller as written but not live (#879). At boot, `config-lock:sweep-candidates` removes the candidate files an acquirer killed mid-acquire left behind, again only when their owner is provably dead, and boot writers that usually have nothing to do check on an unlocked read first (`nothingToWrite` in `mutate.ts`), so on the common path they never queue for the lock.
 
@@ -109,11 +109,11 @@ Three variables are read by the path resolver itself, so they work on any layout
 
 | Variable | Effect |
 |---|---|
-| `EASY_STATE_DIR` | Overrides the state directory outright |
-| `EASY_CONFIG_PATH` | Overrides the live config file path outright |
-| `EASY_HOME` | Overrides the effective home the config home hangs off |
+| `PLAYER_ONE_STATE_DIR` | Overrides the state directory outright |
+| `PLAYER_ONE_CONFIG_PATH` | Overrides the live config file path outright |
+| `PLAYER_ONE_HOME` | Overrides the effective home the config home hangs off |
 
-Everything else that a deployment sets is named in `runtime/src/canon/env-names.ts`, which is the single owner of which names come in pairs. `applyEasyEnvAliases` runs at boot and fills both spellings from whichever one carries a value, and `ops/deploy/start.sh` does the same for containers. The complete list is on [Environment variables](../reference/environment.md).
+Everything else that a deployment sets is named in `runtime/src/canon/env-names.ts`, which is the single owner of which names come in pairs. `applyPlayerOneEnvAliases` runs at boot and fills both spellings from whichever one carries a value, and `ops/deploy/start.sh` does the same for containers. The complete list is on [Environment variables](../reference/environment.md).
 
 Values can also come from files and from the config itself, in this precedence.
 
@@ -134,20 +134,20 @@ Credential roots are not one interchangeable directory. `resolveCredentialLayout
 
 This is the only page that states the legacy names, and they are only relevant to an installation created before the rename.
 
-- A fresh install is born on `~/.easy` with `easy.json` inside it, and `EASY_*` environment variables.
+- A fresh install is born on `~/.1p` with `1p.json` inside it, and `PLAYER_ONE_*` environment variables.
 - An existing install never moves. External systems hold absolute paths into its tree, so first boot only adds the new names beside the real old ones as symlinks: `~/.easy` points at `.openclaw`, and `easy.json` points at `openclaw.json` in the same directory. The resolver prefers an existing old name wherever it finds one, so both spellings reach the same tree and the old one stays authoritative.
 - `OPENCLAW_*` variables remain working aliases. A read satisfied by the old spelling logs one `[deprecated-env]` line per name per boot, which is how a fleet operator finds the stragglers. The compatibility window ends by an explicit decision, not as a side effect of an upgrade.
 - The alias migration refuses to act where the state directory is a kernel mount point or its location is pinned by the environment. On those deployments the rename arrives through chart and environment updates instead.
 
 ## Checking a configuration
 
-- `easy config validate` validates the current document against the schema without starting the runtime. `easy config file` prints the active path.
-- `easy doctor` is disabled. Its checks and repairs assumed a self-hosted single-machine install and rewrote config, service units, scheduled-job storage and the state layout on that assumption, which on any other layout can build a second state tree beside the live one. The command stays registered so it reports why rather than looking like a broken install.
-- The one thing `easy doctor` still runs is read-only: the stray state file listing from `runtime/src/config/stray-state-files.ts`. It compares the two roots against the layout and reports four kinds of finding: a zero-byte `.db` at a root that is more than an hour old, a config file or a member of its backup ring under a config home that is not the state directory, a non-empty `.db` in the same position, and `team-orchestration.db` or `plugin.db` at the state root. Each line carries the reason. It lists and never deletes, because tenant and host state is not a code path's to remove.
+- `1p config validate` validates the current document against the schema without starting the runtime. `1p config file` prints the active path.
+- `1p doctor` is disabled. Its checks and repairs assumed a self-hosted single-machine install and rewrote config, service units, scheduled-job storage and the state layout on that assumption, which on any other layout can build a second state tree beside the live one. The command stays registered so it reports why rather than looking like a broken install.
+- The one thing `1p doctor` still runs is read-only: the stray state file listing from `runtime/src/config/stray-state-files.ts`. It compares the two roots against the layout and reports four kinds of finding: a zero-byte `.db` at a root that is more than an hour old, a config file or a member of its backup ring under a config home that is not the state directory, a non-empty `.db` in the same position, and `team-orchestration.db` or `plugin.db` at the state root. Each line carries the reason. It lists and never deletes, because tenant and host state is not a code path's to remove.
 - `pnpm config:strip-unknown` removes keys the schema does not recognise. It was deliberately kept as a script when the doctor command was disabled.
 - A check configured not to warn is not a check that passed. Before reading a clean report as an all-clear, confirm the check covers the thing being asked about; several capability rows switch their own warnings off.
 
-The procedure for changing configuration on a running installation, including what `easy security audit --fix` will change beyond the finding you came for, lives in the `config-safety` dev-skill.
+The procedure for changing configuration on a running installation, including what `1p security audit --fix` will change beyond the finding you came for, lives in the `config-safety` dev-skill.
 
 ## Related
 

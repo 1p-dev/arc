@@ -3,11 +3,11 @@
  * an agent's own pin and the catalogue's default, a superseded id on its
  * successor, one the provider no longer offers on the catalogue's default, and
  * a live transcription pick that does not stream refused at write time. On the
- * fixture catalogue's voice provider (easy-fixture-am).
+ * fixture catalogue's voice provider (player-one-fixture-am).
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installFixtureCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { VoiceModelsConfig } from "../config/types.agent-defaults.js";
 import {
   defaultVoiceModelFor,
@@ -17,9 +17,9 @@ import {
 } from "./voice-models.js";
 import { installFixtureVoiceProviderAs } from "./voice-models.test-support.js";
 
-const VOICE = "easy-fixture-am";
+const VOICE = "player-one-fixture-am";
 
-function cfg(voiceModels: VoiceModelsConfig): EasyConfig {
+function cfg(voiceModels: VoiceModelsConfig): PlayerOneConfig {
   return { agents: { defaults: { voiceModels } } };
 }
 
@@ -107,11 +107,11 @@ describe("liveTranscriptionRefusals", () => {
 
 describe("liveCallSpeechModel", () => {
   // ElevenLabs' live calls stream over its Text to Speech socket, so the
-  // fixture's socket rows are served as ElevenLabs' (easy-fixture-l21).
+  // fixture's socket rows are served as ElevenLabs' (player-one-fixture-l21).
   const LIVE = "elevenlabs";
   let restoreVoice: (() => void) | undefined;
   beforeEach(() => {
-    restoreVoice = installFixtureVoiceProviderAs(LIVE, "easy-fixture-l21");
+    restoreVoice = installFixtureVoiceProviderAs(LIVE, "player-one-fixture-l21");
   });
   afterEach(() => {
     restoreVoice?.();
@@ -148,7 +148,7 @@ describe("liveCallSpeechModel", () => {
 
   it("leaves a provider whose calls no socket bounds as it was", () => {
     restoreVoice?.();
-    restoreVoice = installFixtureVoiceProviderAs("openai", "easy-fixture-l21");
+    restoreVoice = installFixtureVoiceProviderAs("openai", "player-one-fixture-l21");
     expect(liveCallSpeechModel({}, "openai", "l21-speech-dialogue")).toEqual({ model: "l21-speech-dialogue" });
   });
 });

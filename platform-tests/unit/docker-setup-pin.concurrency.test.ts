@@ -9,7 +9,7 @@ let root: string | undefined;
 function writePlugin(dir: string, id: string): void {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
-    path.join(dir, "openclaw.plugin.json"),
+    path.join(dir, "1p.plugin.json"),
     `${JSON.stringify({ id, version: "0.0.0" })}\n`,
     "utf8",
   );
@@ -24,7 +24,7 @@ afterEach(() => {
 describe("pinBundledPlugins config boundary", () => {
   it("quarantines stale discovery copies without reading or writing live config", async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "pin-bundled-config-race-"));
-    const configFile = path.join(root, "openclaw.json");
+    const configFile = path.join(root, "1p.json");
     const bundledRoot = path.join(root, "app", "team-orchestration");
     const discoveryRoot = path.join(root, "extensions");
     const staleRoot = path.join(discoveryRoot, "team-orchestration");

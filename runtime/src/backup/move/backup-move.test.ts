@@ -3,7 +3,7 @@
  * loopback: the old instance's code, listing and prepared parts; the new
  * instance's pull into its import staging.
  *
- * Two instances in one process, each with its own component, `easy.db` and
+ * Two instances in one process, each with its own component, `1p.db` and
  * staging, and its own HTTP listener; what they share is this process's
  * `orchestration.db`, where the old one keeps `backup_moves` rows and the new
  * one `backup_pulls` rows, which never collide. Lane 3's prepared set and
@@ -25,8 +25,8 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
-import { migrateEasyDb } from "../../easy-db/schema.js";
+} from "../../player-one-db/orchestration-store.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
 import { composeInstanceTransferPorts } from "../../instance-transfer-host/dispatch.js";
 import { createInstanceTransfer, LIMITS, type InstanceTransferPorts } from "../../instance-transfer/index.js";
@@ -284,9 +284,9 @@ async function startSide(
   options: { publicAddress?: boolean } = {},
 ): Promise<Side> {
   const root = await tempDir(`move-${name}-`);
-  const db = new DatabaseSync(path.join(root, "easy.db"));
+  const db = new DatabaseSync(path.join(root, "1p.db"));
   db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   const tempRoot = path.join(root, "temp");
   await fsp.mkdir(tempRoot, { mode: 0o700 });
   const audit: Side["audit"] = [];
@@ -905,7 +905,7 @@ describe("pulling", () => {
   it("refuses what is not a move code before anything is claimed", async () => {
     const next = await startSide("new", {}, { now: Date.now() });
     const refused = await next.move.puller
-      .start({ code: "easy-move-1.garbage", reauth }, null)
+      .start({ code: "player-one-move-1.garbage", reauth }, null)
       .catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(MovePullError);
     expect(refused).toMatchObject({ code: "invalid_code" });

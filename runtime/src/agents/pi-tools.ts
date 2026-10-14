@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelCompatConfig } from "../config/types.models.js";
 import type { ToolLoopDetectionConfig } from "../config/types.tools.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
@@ -15,7 +15,7 @@ import { resolveAgentConfig } from "./agent-scope.js";
 import { createApplyPatchTool } from "./apply-patch.js";
 import { createExecTool, createProcessTool, type ExecToolDefaults, type ProcessToolDefaults } from "./bash-tools.js";
 import { listChannelAgentTools } from "./channel-tools.js";
-import { createEasyTools } from "./easy-tools.js";
+import { createPlayerOneTools } from "./player-one-tools.js";
 import { resolveImageSanitizationLimits } from "./image-sanitization.js";
 import type { ModelAuthMode } from "./model-auth.js";
 import { hasNativeWebSearchTool } from "./model-compat.js";
@@ -98,7 +98,7 @@ function applyModelProviderToolPolicy(
   if (!hasNativeWebSearchTool(params?.modelCompat)) {
     return tools;
   }
-  // Models with a native web_search tool cannot receive Easy's
+  // Models with a native web_search tool cannot receive Player One's
   // web_search at the same time or the request will collide.
   return tools.filter((tool) => !TOOL_DENY_FOR_XAI_PROVIDERS.has(tool.name));
 }
@@ -125,7 +125,7 @@ function isApplyPatchAllowedForModel(params: { modelProvider?: string; modelId?:
   });
 }
 
-function resolveExecConfig(params: { cfg?: EasyConfig; agentId?: string }) {
+function resolveExecConfig(params: { cfg?: PlayerOneConfig; agentId?: string }) {
   const cfg = params.cfg;
   const globalExec = cfg?.tools?.exec;
   const agentExec = cfg && params.agentId ? resolveAgentConfig(cfg, params.agentId)?.tools?.exec : undefined;
@@ -155,7 +155,7 @@ function resolveExecConfig(params: { cfg?: EasyConfig; agentId?: string }) {
 }
 
 export function resolveToolLoopDetectionConfig(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentId?: string;
 }): ToolLoopDetectionConfig | undefined {
   const global = params.cfg?.tools?.loopDetection;
@@ -188,7 +188,7 @@ export const __testing = {
   applyModelProviderToolPolicy,
 } as const;
 
-export function createEasyCodingTools(options?: {
+export function createPlayerOneCodingTools(options?: {
   agentId?: string;
   exec?: ExecToolDefaults & ProcessToolDefaults;
   messageProvider?: string;
@@ -214,7 +214,7 @@ export function createEasyCodingTools(options?: {
    * Defaults to workspaceDir when not set.
    */
   spawnWorkspaceDir?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   abortSignal?: AbortSignal;
   /**
    * Provider of the currently selected model (used for provider-specific tool quirks).
@@ -539,7 +539,7 @@ export function createEasyCodingTools(options?: {
     processTool as unknown as AnyAgentTool,
     // Channel docking: include channel-defined agent tools (login, etc.).
     ...listChannelAgentTools({ cfg: options?.config }),
-    ...createEasyTools({
+    ...createPlayerOneTools({
       sandboxBrowserBridgeUrl: sandbox?.browser?.bridgeUrl,
       allowHostBrowserControl: sandbox ? sandbox.browserAllowHostControl : true,
       agentSessionKey: options?.sessionKey,

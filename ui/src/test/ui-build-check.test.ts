@@ -10,7 +10,7 @@ const BOOT_HEAD = `
 `;
 
 const SAME_BUILD_HTML = `<!doctype html><html><head>
-  <title>Easy AI</title>
+  <title>Player One AI</title>
   <link rel="stylesheet" href="/assets/index-AbC123.css">
   <link rel="manifest" href="/__branding__/manifest.webmanifest">
   <script type="module" src="/assets/index-AbC123.js"></script>
@@ -19,7 +19,7 @@ const SAME_BUILD_HTML = `<!doctype html><html><head>
 // Same build but served through sendIndexHtml: branding tags rewritten with
 // cache-busted URLs. Must NOT read as a new build.
 const REBRANDED_SAME_BUILD_HTML = SAME_BUILD_HTML
-  .replace("<title>Easy AI</title>", "<title>Acme</title>")
+  .replace("<title>Player One AI</title>", "<title>Acme</title>")
   .replace("/__branding__/manifest.webmanifest", "/__branding__/manifest.webmanifest?v=42");
 
 const NEW_BUILD_HTML = SAME_BUILD_HTML.replaceAll("AbC123", "XyZ789");

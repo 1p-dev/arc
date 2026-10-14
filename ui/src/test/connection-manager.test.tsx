@@ -104,14 +104,14 @@ describe("ConnectionManager", () => {
       "border-destructive",
     );
     expect(mocks.toast.warning).toHaveBeenCalledWith(
-      "Easy is currently offline",
+      "Player One is currently offline",
       expect.objectContaining({
         id: "gateway-downtime",
         duration: Number.POSITIVE_INFINITY,
         dismissible: false,
         closeButton: false,
         description:
-          "You can read this page, but links and actions will not work until Easy is back online.",
+          "You can read this page, but links and actions will not work until Player One is back online.",
       }),
     );
 

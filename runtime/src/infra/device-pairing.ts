@@ -1006,7 +1006,7 @@ export async function rejectDevicePairing(
  * sidecar session would otherwise mint a fresh bootstrap token and silently
  * re-pair seconds later.
  *
- * A device removing ITSELF -- Easy Rider signing out on the user's own computer,
+ * A device removing ITSELF -- Sidekick signing out on the user's own computer,
  * or an agent forgetting a stale pairing -- means "forget this pairing". The
  * denylist is permanent by design, so using it there would burn that computer's
  * device identity: the same machine signs in again the next day, is refused,

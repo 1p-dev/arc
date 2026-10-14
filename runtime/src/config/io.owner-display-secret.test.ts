@@ -18,7 +18,7 @@ function createIo(home: string, fsModule?: typeof nodeFs) {
 }
 
 async function seedHashModeConfig(home: string): Promise<string> {
-  const configPath = path.join(home, ".openclaw", "openclaw.json");
+  const configPath = path.join(home, ".1p", "1p.json");
   await fs.mkdir(path.dirname(configPath), { recursive: true });
   await fs.writeFile(configPath, HASH_MODE_CONFIG, "utf-8");
   return configPath;
@@ -74,7 +74,7 @@ describe("config io owner display secret autofill", () => {
   });
 
   it("auto-generates and persists commands.ownerDisplaySecret in hash mode", async () => {
-    await withTempHome("easy-owner-display-secret-", async (home) => {
+    await withTempHome("player-one-owner-display-secret-", async (home) => {
       const configPath = await seedHashModeConfig(home);
       const io = createIo(home);
 
@@ -94,8 +94,8 @@ describe("config io owner display secret autofill", () => {
   });
 
   it("keeps writing to the state directory after the secret is readable, and the handle waits", async () => {
-    await withTempHome("easy-owner-display-secret-teardown-", async (home) => {
-      const stateDir = path.join(home, ".openclaw");
+    await withTempHome("player-one-owner-display-secret-teardown-", async (home) => {
+      const stateDir = path.join(home, ".1p");
       const configPath = await seedHashModeConfig(home);
       const auditLog = path.join(stateDir, "logs", "config-audit.jsonl");
       // Widen the window the config file's own publication opens: the config
@@ -117,7 +117,7 @@ describe("config io owner display secret autofill", () => {
       // Both late writes have landed. This is also the control for the
       // quiescence check below: the directory really is written by this flow.
       const settled = await listStateDir(stateDir);
-      expect(settled).toContain("openclaw.json.bak");
+      expect(settled).toContain("1p.json.bak");
       expect(settled).toContain("logs/config-audit.jsonl");
 
       // And nothing arrives after them, so the directory is safe to remove.

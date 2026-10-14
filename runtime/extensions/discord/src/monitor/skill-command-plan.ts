@@ -1,14 +1,14 @@
 import path from "node:path";
-import { listSkillCommandsForAgentsInSlices } from "easy/plugin-sdk/command-auth";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import { listSkillCommandsForAgentsInSlices } from "player-one/plugin-sdk/command-auth";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   formatErrorMessage,
   readJsonFile,
   waitForPublishedBootWindowToClear,
   writeJsonAtomic,
-} from "easy/plugin-sdk/infra-runtime";
-import { danger, logVerbose, type RuntimeEnv, warn } from "easy/plugin-sdk/runtime-env";
-import { resolveStateDir } from "easy/plugin-sdk/state-paths";
+} from "player-one/plugin-sdk/infra-runtime";
+import { danger, logVerbose, type RuntimeEnv, warn } from "player-one/plugin-sdk/runtime-env";
+import { resolveStateDir } from "player-one/plugin-sdk/state-paths";
 
 /**
  * Which per-skill slash commands a Discord account registers, and when that
@@ -113,7 +113,7 @@ export async function writeSkillCommandPlan(
  */
 export async function refreshDiscordSkillCommands(params: {
   accountId: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime: RuntimeEnv;
   baseCount: number;
   startupPlan: DiscordSkillCommandPlan | null;

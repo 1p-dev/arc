@@ -1,4 +1,4 @@
-import type { SlackSlashCommandConfig } from "easy/plugin-sdk/config-runtime";
+import type { SlackSlashCommandConfig } from "player-one/plugin-sdk/config-runtime";
 
 /**
  * Strip Slack mentions (<@U123>, <@U123|name>) so command detection works on

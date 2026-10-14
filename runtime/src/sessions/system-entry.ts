@@ -14,7 +14,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
  * needs no new record type), carrying:
  *   - `provenance.kind = "internal_system"` so readers never treat it as an
  *     end-user instruction (mirrors the inter_session provenance mechanism);
- *   - `openclawSystem: SystemEntryMeta` -- the typed metadata below.
+ *   - `playerOneSystem: SystemEntryMeta` -- the typed metadata below.
  *
  * The stored text lives in the message content (prefixed with
  * SYSTEM_EVENT_TEXT_PREFIX). The model adapter rewrites entries as labelled
@@ -27,7 +27,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
  * every transcript reader uses to tell an entry from somebody's words is in
  * `./system-entry-reader.ts`, kept apart so this catalogue stays a leaf.
  * The writer lives in `gateway/system-entry.ts`; the reader surfaces the meta
- * under `__openclaw.kind === "system"` in `gateway/session-utils.fs.ts`; the
+ * under `__playerOne.kind === "system"` in `gateway/session-utils.fs.ts`; the
  * wire adapter lives in `agents/system-message-context.ts`.
  */
 
@@ -156,11 +156,11 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "operator-request",
   "exec-event", // a background command changed state and its originating chat should resume
   "notification-event", // a device notification changed and its originating chat should resume
-  // An Easy Rider computer changed access mode. Passive: it is written into the
+  // A Sidekick computer changed access mode. Passive: it is written into the
   // sessions that used that computer recently so the next turn plans against
   // the mode the computer is in now, and it starts no turn of its own -- a
   // person flipping the tray menu is not asking the agent for anything.
-  "rider-mode-changed",
+  "sidekick-mode-changed",
   "cli-watchdog", // a CLI-backed run stalled and its originating chat should recover
   "acp-progress", // an ACP child emitted progress or completed and its parent chat should resume
   "tool-call-recovery", // retry a provider-rejected malformed tool call through a fresh turn
@@ -172,7 +172,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // Fold could not index some of a source's files and the count went UP since
   // the last notice. One line, once per source per rise, and PASSIVE: it is
   // appended to the operator's main chat and starts no turn, the same shape as
-  // `rider-mode-changed`. It used to be delivered as a turn, and on mai
+  // `sidekick-mode-changed`. It used to be delivered as a turn, and on mai
   // (2026-09-12) that turn was tool-free nine times running -- the agent could
   // only reply that it could do nothing, and every notice was followed by
   // `steer batch failed ... reason=no_active_run`. The reader is the OPERATOR,
@@ -267,8 +267,8 @@ export type InputSystemEntry = {
 export type InboundSystemEntry = Pick<InputSystemEntry, "type" | "text" | "data" | "idempotencyKey">;
 
 /**
- * The typed metadata stored on a system entry under `message.openclawSystem`
- * and surfaced on read under `message.__openclaw.system`.
+ * The typed metadata stored on a system entry under `message.playerOneSystem`
+ * and surfaced on read under `message.__playerOne.system`.
  */
 export type SystemEntryMeta = {
   type: SystemEntryType;
@@ -330,7 +330,7 @@ export type SystemEntryAgentMessage = AgentMessage & {
   content: string;
   timestamp: number;
   provenance: typeof SYSTEM_ENTRY_PROVENANCE;
-  openclawSystem: SystemEntryMeta;
+  playerOneSystem: SystemEntryMeta;
   idempotencyKey?: string;
 };
 
@@ -362,7 +362,7 @@ export function buildSystemEntryMessage(params: {
     content: formatSystemEntryText(params.text),
     timestamp: params.now ?? Date.now(),
     provenance: SYSTEM_ENTRY_PROVENANCE,
-    openclawSystem: meta,
+    playerOneSystem: meta,
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
   } as SystemEntryAgentMessage;
 }
@@ -388,7 +388,7 @@ function normalizeModelContextLimit(value: unknown): number | undefined {
 }
 
 /**
- * Validate and normalize a raw `openclawSystem` value read off a transcript
+ * Validate and normalize a raw `playerOneSystem` value read off a transcript
  * message. Returns undefined if it is not a well-formed system entry, so an
  * unrecognized or malformed value is simply ignored (treated as a normal
  * message) rather than crashing a reader. Mirrors normalizeInputProvenance.
@@ -439,7 +439,7 @@ export type SystemEntryMemoryPolicy = "keep" | "omit";
 export const SYSTEM_ENTRY_MEMORY_POLICY = {
   // Durable facts.
   "mode-change": "keep", // which conversation mode is on
-  "rider-mode-changed": "keep", // the access an Easy Rider computer grants
+  "sidekick-mode-changed": "keep", // the access a Sidekick computer grants
   "connection-status": "keep", // an account connected, or stopped working
   "job-completion": "keep", // a delegated job's outcome and summary
   "job-cancelled": "keep", // a delegated job was cancelled

@@ -1,8 +1,8 @@
 /**
  * A fresh install's dev-fake turn, and the failure a turn must not hide.
  *
- * THE FIXTURE'S CONTRACT. `easy-dev-fake` is credentialled by ONE thing: the
- * literal `models.providers.easy-dev-fake.apiKey` the catalogue writes
+ * THE FIXTURE'S CONTRACT. `player-one-dev-fake` is credentialled by ONE thing: the
+ * literal `models.providers.player-one-dev-fake.apiKey` the catalogue writes
  * (`DEV_FAKE_API_KEY`, `runtime/src/dev-fake/catalog.ts`). The loopback server
  * ignores Authorization entirely; the key exists only because the model
  * resolver wants a Bearer token to attach. There is no auth profile, no
@@ -13,7 +13,7 @@
  *
  * WHY IN PROCESS. The battery-concurrency lane reported (2026-09-06) that a
  * freshly booted gateway could not serve a single dev-fake turn -- every turn
- * dying at `No API key found for provider "easy-dev-fake"` while `agent.wait`
+ * dying at `No API key found for provider "player-one-dev-fake"` while `agent.wait`
  * settled `ok` regardless -- and concluded from an off-gateway reproduction
  * that the turn path reaches the credential resolver without a config, leaving
  * the inline key dead surface. The first half is not what the turn path does:
@@ -123,36 +123,36 @@ describe("a turn on the dev-fake provider, credentialled only by the inline key"
   beforeAll(async () => {
     envSnapshot = captureEnv([
       "HOME",
-      "EASY_STATE_DIR",
-      "EASY_CONFIG_PATH",
-      "EASY_GATEWAY_TOKEN",
-      "EASY_SKIP_CHANNELS",
-      "EASY_SKIP_GMAIL_WATCHER",
-      "EASY_SKIP_CRON",
-      "EASY_SKIP_CANVAS_HOST",
-      "EASY_SKIP_BROWSER_CONTROL_SERVER",
-      "EASY_DEV_FAKE_PROVIDER",
-      "EASY_DEV_FAKE_PROVIDER_PORT",
+      "PLAYER_ONE_STATE_DIR",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_GATEWAY_TOKEN",
+      "PLAYER_ONE_SKIP_CHANNELS",
+      "PLAYER_ONE_SKIP_GMAIL_WATCHER",
+      "PLAYER_ONE_SKIP_CRON",
+      "PLAYER_ONE_SKIP_CANVAS_HOST",
+      "PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER",
+      "PLAYER_ONE_DEV_FAKE_PROVIDER",
+      "PLAYER_ONE_DEV_FAKE_PROVIDER_PORT",
       MINIMAL_TEST_GATEWAY_ENV,
     ]);
 
-    tempHome = await fsp.mkdtemp(path.join(os.tmpdir(), "easy-dev-fake-turn-"));
+    tempHome = await fsp.mkdtemp(path.join(os.tmpdir(), "player-one-dev-fake-turn-"));
     process.env.HOME = tempHome;
-    process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
-    delete process.env.EASY_CONFIG_PATH;
-    process.env.EASY_SKIP_CHANNELS = "1";
-    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
-    process.env.EASY_SKIP_CRON = "1";
-    process.env.EASY_SKIP_CANVAS_HOST = "1";
-    process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
+    process.env.PLAYER_ONE_STATE_DIR = path.join(tempHome, ".1p");
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_SKIP_CHANNELS = "1";
+    process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER = "1";
+    process.env.PLAYER_ONE_SKIP_CRON = "1";
+    process.env.PLAYER_ONE_SKIP_CANVAS_HOST = "1";
+    process.env.PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER = "1";
     process.env[MINIMAL_TEST_GATEWAY_ENV] = "0";
 
     // The fixture's own server, started here rather than by the boot reconcile,
-    // so this file counts what it serves. `EASY_DEV_FAKE_PROVIDER` stays UNSET:
+    // so this file counts what it serves. `PLAYER_ONE_DEV_FAKE_PROVIDER` stays UNSET:
     // the config below is the entire fixture, which is exactly the surface
     // under test. The port is fixed before `buildProviderEntry()` reads it.
     const fakePort = await pickFreePort();
-    process.env.EASY_DEV_FAKE_PROVIDER_PORT = String(fakePort);
+    process.env.PLAYER_ONE_DEV_FAKE_PROVIDER_PORT = String(fakePort);
     fakeServer = createDevFakeServer();
     fakeServer.on("request", (req) => {
       // A second `data` listener beside the server's own: both receive the same
@@ -181,13 +181,13 @@ describe("a turn on the dev-fake provider, credentialled only by the inline key"
     await listenOn(fakeServer, fakePort);
 
     const token = `dev-fake-turn-${process.pid}`;
-    process.env.EASY_GATEWAY_TOKEN = token;
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = token;
 
     const workspaceDir = path.join(tempHome, "openclaw");
     await fsp.mkdir(workspaceDir, { recursive: true });
-    const configDir = path.join(tempHome, ".openclaw");
+    const configDir = path.join(tempHome, ".1p");
     await fsp.mkdir(configDir, { recursive: true });
-    const configPath = path.join(configDir, "openclaw.json");
+    const configPath = path.join(configDir, "1p.json");
 
     const cfg = {
       agents: {
@@ -232,7 +232,7 @@ describe("a turn on the dev-fake provider, credentialled only by the inline key"
     };
 
     await fsp.writeFile(configPath, `${JSON.stringify(cfg, null, 2)}\n`);
-    process.env.EASY_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
     resetLogger();
 
     const started = await startGatewayWithClient({

@@ -24,7 +24,7 @@ afterEach(() => {
 
 /**
  * The first provider in `dir`'s index that serves chat rows. The tests that change a chat row take it, rather than
- * the index's first provider, which may carry only a kind block (Easy Provider, transcription only, leads the index).
+ * the index's first provider, which may carry only a kind block (Player One Provider, transcription only, leads the index).
  */
 function firstChatProvider(dir: string): string {
   const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
@@ -401,7 +401,7 @@ describe("the gate on the naming fields", () => {
     const dir = copySources();
     const [provider] = chatProviders(dir);
     editRecommended(dir, [provider], (row) => {
-      row.otherIds = ["easy-gate-spelling"];
+      row.otherIds = ["player-one-gate-spelling"];
     });
     raiseRevision(dir);
     const previous = legacyPublished(dir, 0);
@@ -412,7 +412,7 @@ describe("the gate on the naming fields", () => {
     raiseRevision(dir);
     const result = runCheck(dir, previous);
     expect(result.status).toBe(1);
-    expect(result.output).toContain(`${provider}/easy-gate-spelling (an other id of`);
+    expect(result.output).toContain(`${provider}/player-one-gate-spelling (an other id of`);
 
     // A superseded key of its own says where it went.
     const file = path.join(dir, `${provider}.jsonc`);
@@ -420,7 +420,7 @@ describe("the gate on the naming fields", () => {
     const recommended = doc.models.find((row) => row.recommended === true)?.id ?? "";
     fs.writeFileSync(
       file,
-      JSON.stringify({ ...doc, superseded: { ...doc.superseded, "easy-gate-spelling": recommended } }),
+      JSON.stringify({ ...doc, superseded: { ...doc.superseded, "player-one-gate-spelling": recommended } }),
     );
     raiseRevision(dir);
     expect(runCheck(dir, previous).status).toBe(0);
@@ -464,12 +464,12 @@ describe("the gate on the naming fields", () => {
     const dir = copySources();
     const providers = chatProviders(dir).slice(0, 2);
     editRecommended(dir, providers, (row) => {
-      row.alias = "easy-gate-alias";
+      row.alias = "player-one-gate-alias";
     });
     raiseRevision(dir);
     const result = runCheck(dir);
     expect(result.status).toBe(1);
-    expect(result.output).toContain('the alias "easy-gate-alias" is on both');
+    expect(result.output).toContain('the alias "player-one-gate-alias" is on both');
   });
 });
 

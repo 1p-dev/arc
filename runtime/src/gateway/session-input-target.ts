@@ -4,7 +4,7 @@ import { isImportedAgentId } from "../agents/policy/imported-agents.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import type { EnsureSessionInputTargetParams, EnsureSessionInputTargetResult } from "../agents/session-input/types.js";
 import { loadConfig } from "../config/config.js";
-import { CURRENT_EASY_SESSION_VERSION, mergeSessionEntry, SessionStore } from "../config/sessions.js";
+import { CURRENT_PLAYER_ONE_SESSION_VERSION, mergeSessionEntry, SessionStore } from "../config/sessions.js";
 import { ENGRAM_ADMISSION_REQUIRED_ERROR } from "../engram/admission.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
@@ -107,7 +107,7 @@ async function createSessionRecordInLane(
         createdSessionId = randomUUID();
         return mergeSessionEntry(existing, {
           sessionId: createdSessionId,
-          easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+          playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
           updatedAt: Date.now(),
         });
       });
@@ -122,7 +122,7 @@ async function createSessionRecordInLane(
         agentId: target.agentId,
         storePath: target.storePath,
         sessionFile: entry.sessionFile,
-        easySessionVersion: entry.easySessionVersion,
+        playerOneSessionVersion: entry.playerOneSessionVersion,
       });
       const bound = ensureAndBindSessionGeneration(identity, {
         requireCatalogueRow: true,

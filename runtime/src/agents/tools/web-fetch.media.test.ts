@@ -95,8 +95,8 @@ const priorFetch = global.fetch;
 beforeEach(() => {
   // No public address unless a test gives the picture store one: the page's
   // picture is then handed on as the page names it, as before the store.
-  vi.stubEnv("EASY_PUBLIC_URL", "");
-  vi.stubEnv("EASY_GATEWAY_PUBLIC_URL", "");
+  vi.stubEnv("PLAYER_ONE_PUBLIC_URL", "");
+  vi.stubEnv("PLAYER_ONE_GATEWAY_PUBLIC_URL", "");
   // The guard binds resolvePinnedHostnameWithPolicy; no test here touches DNS.
   vi.spyOn(ssrf, "resolvePinnedHostnameWithPolicy").mockImplementation(async (hostname) => {
     const normalized = hostname.trim().toLowerCase().replace(/\.$/, "");

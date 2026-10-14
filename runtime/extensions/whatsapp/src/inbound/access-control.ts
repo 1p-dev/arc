@@ -1,16 +1,16 @@
-import { createChannelPairingChallengeIssuer } from "easy/plugin-sdk/channel-pairing";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { createChannelPairingChallengeIssuer } from "player-one/plugin-sdk/channel-pairing";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   findGroupLikeAllowFromEntries,
   resolveOpenProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
   warnGroupLikeAllowFromEntriesOnce,
   warnMissingProviderGroupPolicyFallbackOnce,
-} from "easy/plugin-sdk/config-runtime";
-import { upsertChannelPairingRequest } from "easy/plugin-sdk/conversation-runtime";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { readStoreAllowFromForDmPolicy, resolveDmGroupAccessWithLists } from "easy/plugin-sdk/security-runtime";
-import { isSelfChatMode, normalizeE164 } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/config-runtime";
+import { upsertChannelPairingRequest } from "player-one/plugin-sdk/conversation-runtime";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { readStoreAllowFromForDmPolicy, resolveDmGroupAccessWithLists } from "player-one/plugin-sdk/security-runtime";
+import { isSelfChatMode, normalizeE164 } from "player-one/plugin-sdk/text-runtime";
 import { resolveWhatsAppAccount } from "../accounts.js";
 import { whatsappInboundLog } from "../auto-reply/loggers.js";
 

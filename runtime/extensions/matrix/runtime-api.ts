@@ -11,19 +11,19 @@ export {
   ssrfPolicyFromAllowPrivateNetwork,
   type LookupFn,
   type SsrFPolicy,
-} from "easy/plugin-sdk/ssrf-runtime";
+} from "player-one/plugin-sdk/ssrf-runtime";
 export {
   setMatrixThreadBindingIdleTimeoutBySessionKey,
   setMatrixThreadBindingMaxAgeBySessionKey,
 } from "./thread-bindings-runtime.js";
-export { writeJsonFileAtomically } from "easy/plugin-sdk/json-store";
+export { writeJsonFileAtomically } from "player-one/plugin-sdk/json-store";
 export type {
   ChannelDirectoryEntry,
   ChannelMessageActionContext,
-  EasyConfig,
+  PlayerOneConfig,
   PluginRuntime,
   RuntimeLogger,
   RuntimeEnv,
   WizardPrompter,
-} from "easy/plugin-sdk/matrix";
-export { formatZonedTimestamp } from "easy/plugin-sdk/matrix";
+} from "player-one/plugin-sdk/matrix";
+export { formatZonedTimestamp } from "player-one/plugin-sdk/matrix";

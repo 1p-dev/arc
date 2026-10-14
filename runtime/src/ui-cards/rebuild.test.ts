@@ -10,7 +10,7 @@ import { CATALOGUE_ID, CATALOGUE_VERSION, choiceRevealed, LIMITS, validateCardSt
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
 import { type CardBuildDeps, createCardBuilder } from "./build.js";
-import { easyCatalogueSchema } from "./catalogue-schema.js";
+import { playerOneCatalogueSchema } from "./catalogue-schema.js";
 import RETIRED_FAN from "./fixtures/retired-fanned-cards.json" with { type: "json" };
 import { buildUiResponseMarker } from "./compose.js";
 import { FILL_DETAILS_KEY, fillRecipe } from "./recipes/fill.js";
@@ -57,7 +57,7 @@ const deps: CardBuildDeps = {
     maxLabelChars: 80,
   maxFieldLabelChars: 80,
   },
-  catalogue: "easy-chat@1",
+  catalogue: "player-one-chat@1",
 };
 
 let seq = 0;
@@ -93,7 +93,7 @@ const marker = buildUiResponseMarker(UI_ID, { action: "confirm", round: 1, revis
 function expectedShown(at: string): CardRecord {
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId: UI_ID,
     sessionKey: SESSION,
     projectId: null,
@@ -192,7 +192,7 @@ describe("rebuildSessionCards", () => {
         id: "s1",
         parentId: "r1",
         type: "custom_message",
-        customType: "openclaw.mid_turn_message",
+        customType: "player-one.mid_turn_message",
         content: "[Mid-turn message]\n\nSend the report?: confirm",
         details: { displayText: `Send the report?: confirm\n\n${marker}`, clientMessageId: "press-1" },
       }),
@@ -567,7 +567,7 @@ describe("a card filled from the retired fanned-cards recipe (DECISIONS 84)", ()
     validateDataModel,
     limits: LIMITS,
     catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-    schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+    schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
   };
   const stored = RETIRED_FAN.record as unknown as CardRecord;
 

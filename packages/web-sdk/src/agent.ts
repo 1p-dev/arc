@@ -1,10 +1,10 @@
 /**
- * An Easy agent's public link, as an object a page can talk to.
+ * A Player One agent's public link, as an object a page can talk to.
  *
  * INCLUDE, DO NOT REWRITE (operator, 2026-09-23). The wire is `@a2a-js/sdk`'s
  * own JSON-RPC client transport, the version the runtime pins, and nothing
  * else of it: no REST, no gRPC, no server. What this module adds is only what
- * an Easy link offers beyond plain A2A:
+ * a Player One link offers beyond plain A2A:
  *
  *   - CONTINUITY. The server issues the conversation id, and holding it is what
  *     continues the conversation, so it is remembered through the storage
@@ -12,11 +12,11 @@
  *     continues; `reset()` forgets it.
  *   - THE CALLER, declared on every message as a person (the default) or an
  *     agent (`runtime/src/a2a/open/caller-declaration.ts`).
- *   - THE VISITOR ID, a random 128-bit id kept per Easy instance and sent as
- *     `message.metadata["easy.visitor"] = { id }`, which the server keys the
+ *   - THE VISITOR ID, a random 128-bit id kept per Player One instance and sent as
+ *     `message.metadata["player-one.visitor"] = { id }`, which the server keys the
  *     visitor's contact on, so a returning visitor is one contact. A key,
  *     never authority (`runtime/src/a2a/open/visitor-declaration.ts`).
- *   - WHO ANSWERED, read from `metadata["easy.a2a"].author` on a reply.
+ *   - WHO ANSWERED, read from `metadata["player-one.a2a"].author` on a reply.
  *   - THE REFUSALS, as typed errors (`errors.ts`).
  *
  * WHY THE CARD IS FETCHED HERE AND NOT BY THE SDK'S RESOLVER. The resolver
@@ -32,7 +32,7 @@ import { JsonRpcTransportFactory, type Transport } from "@a2a-js/sdk/client";
 import {
   ConversationNotFoundError,
   doorRefusal,
-  EasyAgentError,
+  PlayerOneAgentError,
   isAbortError,
   isDoorRefusalCode,
   NetworkError,
@@ -109,7 +109,7 @@ export type AgentInfo = {
   streaming: boolean;
 };
 
-export interface EasyAgent {
+export interface PlayerOneAgent {
   readonly info: AgentInfo;
   /** The conversation this client is in, or undefined before the first answer. */
   conversationId(): Promise<string | undefined>;
@@ -176,12 +176,12 @@ function doorFetch(base: typeof fetch): typeof fetch {
 
 /** What the SDK threw, as this client's error. */
 function fromTransportError(error: unknown): unknown {
-  if (error instanceof EasyAgentError || isAbortError(error)) return error;
+  if (error instanceof PlayerOneAgentError || isAbortError(error)) return error;
   // A JSON-RPC error is thrown as itself; one inside a stream arrives as the
   // `cause` of a plain Error.
   const candidates = [error, (error as { cause?: unknown } | undefined)?.cause];
   for (const candidate of candidates) {
-    if (candidate instanceof EasyAgentError) return candidate;
+    if (candidate instanceof PlayerOneAgentError) return candidate;
     const rpc = candidate as { name?: unknown; message?: unknown; envelopeCode?: unknown; reason?: unknown } | undefined;
     if (!rpc || typeof rpc !== "object" || typeof rpc.envelopeCode !== "number") continue;
     const message = typeof rpc.message === "string" ? rpc.message : "";
@@ -189,9 +189,9 @@ function fromTransportError(error: unknown): unknown {
       return new ConversationNotFoundError("task_not_found", message || "no such task", { cause: error });
     }
     if (message === "stream_failed") {
-      return new EasyAgentError("stream_failed", "the answer's stream failed", { cause: error });
+      return new PlayerOneAgentError("stream_failed", "the answer's stream failed", { cause: error });
     }
-    return new EasyAgentError("protocol_error", message || "the agent refused the request", {
+    return new PlayerOneAgentError("protocol_error", message || "the agent refused the request", {
       cause: error,
       ...(typeof rpc.reason === "string" ? { reason: rpc.reason } : {}),
     });
@@ -201,7 +201,7 @@ function fromTransportError(error: unknown): unknown {
     // TypeError in browsers, Node and Deno alike. `resume()` picks the answer up.
     return new NetworkError("network", "the connection to the link dropped", { cause: error });
   }
-  return new EasyAgentError(
+  return new PlayerOneAgentError(
     "invalid_response",
     error instanceof Error ? error.message : "the link sent an answer this client cannot read",
     { cause: error },
@@ -217,7 +217,7 @@ function readCard(raw: unknown, link: URL): AgentInfo {
     capabilities?: { streaming?: unknown };
   } | null;
   if (!card || typeof card !== "object" || typeof card.name !== "string" || !card.name) {
-    throw new EasyAgentError("invalid_card", "the link's card has no agent name");
+    throw new PlayerOneAgentError("invalid_card", "the link's card has no agent name");
   }
   const jsonRpc = (Array.isArray(card.supportedInterfaces) ? card.supportedInterfaces : []).find(
     (entry) =>
@@ -227,16 +227,16 @@ function readCard(raw: unknown, link: URL): AgentInfo {
       entry.protocolBinding.toUpperCase() === "JSONRPC",
   );
   if (!jsonRpc) {
-    throw new EasyAgentError("invalid_card", "the link's card offers no JSON-RPC interface");
+    throw new PlayerOneAgentError("invalid_card", "the link's card offers no JSON-RPC interface");
   }
   let endpoint: URL;
   try {
     endpoint = new URL(jsonRpc.url as string, link);
   } catch {
-    throw new EasyAgentError("invalid_card", "the link's card names an endpoint that is not a URL");
+    throw new PlayerOneAgentError("invalid_card", "the link's card names an endpoint that is not a URL");
   }
   if (endpoint.protocol !== "https:" && endpoint.protocol !== "http:") {
-    throw new EasyAgentError("invalid_card", "the link's card names an endpoint that is not http or https");
+    throw new PlayerOneAgentError("invalid_card", "the link's card names an endpoint that is not http or https");
   }
   return {
     name: card.name,
@@ -252,7 +252,7 @@ function readCard(raw: unknown, link: URL): AgentInfo {
  * The link IS the agent card's URL: this reads and checks the card, and
  * nothing is sent to the agent until the first message.
  */
-export async function connectAgent(linkUrl: string, options: ConnectOptions = {}): Promise<EasyAgent> {
+export async function connectAgent(linkUrl: string, options: ConnectOptions = {}): Promise<PlayerOneAgent> {
   const link = parseLink(linkUrl);
   const baseFetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const fetchImpl = doorFetch(baseFetch);
@@ -266,8 +266,8 @@ export async function connectAgent(linkUrl: string, options: ConnectOptions = {}
     const response = await fetchImpl(link.href);
     rawCard = await response.json();
   } catch (error) {
-    if (error instanceof EasyAgentError || isAbortError(error)) throw error;
-    throw new EasyAgentError("invalid_card", "the link's card could not be read", { cause: error });
+    if (error instanceof PlayerOneAgentError || isAbortError(error)) throw error;
+    throw new PlayerOneAgentError("invalid_card", "the link's card could not be read", { cause: error });
   }
   const info = readCard(rawCard, link);
   // The factory's own transport: the card is handed over only for the
@@ -389,7 +389,7 @@ export async function connectAgent(linkUrl: string, options: ConnectOptions = {}
     for await (const event of events) {
       if (event.type === "final") return event.reply;
     }
-    throw new EasyAgentError("invalid_response", "the answer ended without a final event");
+    throw new PlayerOneAgentError("invalid_response", "the answer ended without a final event");
   }
 
   function resubscribe(stored: StoredConversation & { taskId: string }, options: CallOptions) {
@@ -399,7 +399,7 @@ export async function connectAgent(linkUrl: string, options: ConnectOptions = {}
     );
   }
 
-  const agent: EasyAgent = {
+  const agent: PlayerOneAgent = {
     info,
 
     async conversationId() {

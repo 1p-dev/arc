@@ -16,7 +16,7 @@ export type SkillInstallSpec = {
   targetDir?: string;
 };
 
-export type EasySkillMetadata = {
+export type PlayerOneSkillMetadata = {
   always?: boolean;
   skillKey?: string;
   primaryEnv?: string;
@@ -70,7 +70,7 @@ export type ParsedSkillFrontmatter = Record<string, string>;
 export type SkillEntry = {
   skill: Skill;
   frontmatter: ParsedSkillFrontmatter;
-  metadata?: EasySkillMetadata;
+  metadata?: PlayerOneSkillMetadata;
   invocation?: SkillInvocationPolicy;
 };
 
@@ -91,7 +91,7 @@ export type SkillSnapshot = {
   resolvedSkills?: Skill[];
   version?: number;
   /**
-   * Easy project whose skill library was folded into this snapshot; undefined
+   * Player One project whose skill library was folded into this snapshot; undefined
    * means none was. Part of the cache key (#657): a snapshot built under one
    * project must never be served to a session that now belongs to another, and
    * the workspace `version` cannot see a project change because project skills

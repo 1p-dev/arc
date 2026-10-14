@@ -2,7 +2,7 @@ import { listManualFoldSources } from "../context-sources/store.js";
 import { getAllFlowTriggerSubscriptions } from "../flowdown/list.js";
 import { listVoiceCredentialVaultBindings, type VoiceCredentialVaultBinding } from "../voice/credentials.js";
 import {
-  findNativeEasyVaultReferencePaths,
+  findNativePlayerOneVaultReferencePaths,
   registerVaultItemReferenceSource,
   type VaultItemReference,
   type VaultItemReferenceSource,
@@ -48,11 +48,11 @@ function nativeReference(
   };
 }
 
-export function createEasyVaultReferenceSource(
+export function createPlayerOneVaultReferenceSource(
   dependencies: VaultReferenceSourceDependencies,
 ): VaultItemReferenceSource {
   return {
-    id: "easy-plugin-integrations",
+    id: "player-one-plugin-integrations",
     async listReferences(item: VaultStoredItem): Promise<VaultItemReference[]> {
       const references: VaultItemReference[] = [];
 
@@ -72,7 +72,7 @@ export function createEasyVaultReferenceSource(
       }
 
       for (const source of dependencies.listFoldSources()) {
-        for (const path of findNativeEasyVaultReferencePaths(source.config, item.id)) {
+        for (const path of findNativePlayerOneVaultReferencePaths(source.config, item.id)) {
           references.push(
             nativeReference(
               `fold:${source.id}:${path}`,
@@ -86,7 +86,7 @@ export function createEasyVaultReferenceSource(
       }
 
       for (const trigger of await dependencies.listFlowTriggers()) {
-        for (const path of findNativeEasyVaultReferencePaths(trigger.declaration, item.id)) {
+        for (const path of findNativePlayerOneVaultReferencePaths(trigger.declaration, item.id)) {
           references.push(
             nativeReference(
               `flow:${trigger.id}:${path}`,
@@ -124,9 +124,9 @@ export function createEasyVaultReferenceSource(
   };
 }
 
-export function registerEasyVaultReferenceSources(stateDir?: string): void {
+export function registerPlayerOneVaultReferenceSources(stateDir?: string): void {
   registerVaultItemReferenceSource(
-    createEasyVaultReferenceSource({
+    createPlayerOneVaultReferenceSource({
       listVoiceBindings: () => listVoiceCredentialVaultBindings(stateDir),
       listFoldSources: () => listManualFoldSources(),
       listFlowTriggers: () => getAllFlowTriggerSubscriptions(),

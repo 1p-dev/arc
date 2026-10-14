@@ -27,7 +27,7 @@ vi.mock("../../runtime/src/agents/registry/provision.js", () => ({
   avatarAssetsDir: () => "/does-not-exist",
   WORKER_PLUGIN_TOOLS: [],
 }));
-// `easy-agents` was one seam over three runtime modules; the doubles follow
+// `player-one-agents` was one seam over three runtime modules; the doubles follow
 // the code to each of them.
 vi.mock("../../runtime/src/agents/agent-registry.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -45,7 +45,7 @@ vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
   ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-test", isDefault: true })),
 }));
-vi.mock("../../runtime/src/easy-db/orchestration-store.js", () => ({
+vi.mock("../../runtime/src/player-one-db/orchestration-store.js", () => ({
   getOrchestrationDb: () => ({ prepare: () => ({ run: vi.fn() }) }),
 }));
 vi.mock("../../runtime/src/projects/store.js", async (importOriginal) => ({
@@ -70,7 +70,7 @@ let stateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 function configPath() {
-  return path.join(stateDir, "openclaw.json");
+  return path.join(stateDir, "1p.json");
 }
 
 function tombstonePath(agentId: string) {
@@ -94,15 +94,15 @@ function parse(result: { content: Array<{ text: string }> }) {
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-create-config-transaction-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_AGENT_FILES", "HOME"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES", "HOME"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  // Workspaces resolve under resolveEasyConfigHome(), which derives from HOME
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  // Workspaces resolve under resolvePlayerOneConfigHome(), which derives from HOME
   // -- EASY_STATE_DIR alone leaves them in the real ~/.openclaw.
   process.env.HOME = stateDir;
-  process.env.EASY_AGENT_FILES = "only";
-  delete process.env.EASY_CONFIG_PATH;
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
 });
 
 beforeEach(() => {
@@ -246,8 +246,8 @@ describe("the agent_create rollback gate", () => {
     const existing = "gate-existing-workspace";
     // Through the resolver, not a hand-built path: workspaces live under the
     // config home, and this test is worthless if it seeds the wrong directory.
-    const { easyWorkspaceDir } = await import("../../runtime/src/canon/paths.js");
-    fs.mkdirSync(easyWorkspaceDir(existing), { recursive: true });
+    const { playerOneWorkspaceDir } = await import("../../runtime/src/canon/paths.js");
+    fs.mkdirSync(playerOneWorkspaceDir(existing), { recursive: true });
     failTheWrite();
     await createAndFail(existing);
     expect(teardown.fn).toHaveBeenCalledWith(expect.objectContaining({ trashData: false }));

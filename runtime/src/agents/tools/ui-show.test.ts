@@ -1,6 +1,6 @@
 /**
  * `ui_show` and `ui_update` through `createUiTools` with an injected
- * validator, over the real store on a real `:memory:` easy.db.
+ * validator, over the real store on a real `:memory:` 1p.db.
  */
 
 import { DatabaseSync } from "node:sqlite";
@@ -14,8 +14,8 @@ import {
 } from "../../canon/a2ui-chat-catalogue.mjs";
 import commonTypes from "../../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../../canon/a2ui/server_to_client.json" with { type: "json" };
-import { migrateEasyDb } from "../../easy-db/schema.js";
-import { easyCatalogueSchema } from "../../ui-cards/catalogue-schema.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
+import { playerOneCatalogueSchema } from "../../ui-cards/catalogue-schema.js";
 import { projectCard } from "../../ui-cards/channels/projection.js";
 import { FILL_DETAILS_KEY } from "../../ui-cards/recipes/fill.js";
 import { migration } from "../../migrations/2026-10-07-ui-instances.js";
@@ -86,7 +86,7 @@ let ids: string[];
 
 beforeEach(() => {
   const db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   migration.run({ db, log: { info() {}, warn() {} } });
   store = createUiInstancesStore({ db, now: () => T0 });
   ids = ["ui_aaaaaaaaaaaaaaaaaaaa", "ui_bbbbbbbbbbbbbbbbbbbb"];
@@ -98,7 +98,7 @@ function tools(overrides: Partial<Parameters<typeof createUiTools>[0]> = {}) {
     store,
     now: () => T0 + 1500,
     limits: LIMITS,
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     locateTranscript: () => "/tmp/main.jsonl",
     resolveProjectId: () => "proj-1",
     newId: () => ids.shift() ?? "ui_zzzzzzzzzzzzzzzzzzzz",
@@ -125,7 +125,7 @@ describe("ui_show", () => {
     expect(validate).toHaveBeenCalledWith(confirmSpec);
     expect(store.get("ui_aaaaaaaaaaaaaaaaaaaa")).toEqual({
       version: "v0.9.1",
-      catalogue: "easy-chat@1",
+      catalogue: "player-one-chat@1",
       uiId: "ui_aaaaaaaaaaaaaaaaaaaa",
       sessionKey: SESSION,
       projectId: "proj-1",
@@ -398,7 +398,7 @@ describe("ui_show { recipe, data }: a recipe used as it is (DECISIONS 68)", () =
       validateDataModel,
       limits: CANON_LIMITS,
       catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-      schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+      schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
       ...overrides,
     });
   const ctx = { sessionKey: SESSION, agentId: "main", messageChannel: "webchat" };
@@ -528,7 +528,7 @@ describe("ui_show with the Table's and the Chart's recipes (lane cards-table-rec
       validateDataModel,
       limits: CANON_LIMITS,
       catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-      schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+      schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
     });
   const ctx = { sessionKey: SESSION, agentId: "main", messageChannel: "webchat" };
   const NAMES = ["table-rows", "bar-chart", "line-chart"] as const;
@@ -555,7 +555,7 @@ describe("ui_show with the Table's and the Chart's recipes (lane cards-table-rec
       validateDataModel,
       limits: CANON_LIMITS,
       catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-      schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+      schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
       newId: () => `ui_figures${String((made += 1)).padStart(11, "0")}`,
     }).uiShow(ctx);
     for (const name of NAMES) {
@@ -626,7 +626,7 @@ describe("ui_show with a recipe's old name (DECISIONS 75)", () => {
       validateDataModel,
       limits: CANON_LIMITS,
       catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-      schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+      schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
     });
   const ctx = { sessionKey: SESSION, agentId: "main", messageChannel: "webchat" };
 
@@ -698,7 +698,7 @@ describe("ui_show with a retired recipe (DECISIONS 84)", () => {
       validateDataModel,
       limits: CANON_LIMITS,
       catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-      schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+      schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
     });
   const ctx = { sessionKey: SESSION, agentId: "main", messageChannel: "webchat" };
   /** The refusal of a call for the fan, by either of its names: pictures for a set of pictures, the skill for a deck. */

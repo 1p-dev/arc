@@ -4,7 +4,7 @@ parent: tool-author
 tier: deferred
 description: The alias kind of dynamic tool -- wrap an EXISTING platform tool with pinned args and a narrow input map, no HTTP, no shim, no secret. Load from tool-author when the capability already exists as a registered tool. Holds the alias definition shape, its checklist, and a worked example.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F517"
     always: false
 ---

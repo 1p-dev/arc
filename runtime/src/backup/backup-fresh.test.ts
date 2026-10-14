@@ -355,7 +355,7 @@ describe("the databases a restore replaces whole", () => {
     const isFile = (name: string) =>
       /\.(json|db|done)$|\.json\.(bak|good)/.test(name) ||
       name === ".setup-done" ||
-      name.startsWith(".easy-volume-ownership");
+      name.startsWith(".player-one-volume-ownership");
     for (const name of tree.state.map((entry) => entry.replaceAll("*", "1"))) {
       if (name.endsWith("-shm") || name.endsWith("-wal")) {
         continue;
@@ -382,8 +382,8 @@ describe("the databases a restore replaces whole", () => {
       ]),
     );
     expect(tree.home).toEqual(expect.arrayContaining(["exec-approvals.json", "skills-installed.json"]));
-    const saved = process.env.EASY_STATE_DIR;
-    process.env.EASY_STATE_DIR = state;
+    const saved = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = state;
     try {
       // Every store the check reads from files, read from this tree; the rest are the new tenant's.
       const {
@@ -405,9 +405,9 @@ describe("the databases a restore replaces whole", () => {
       ]);
     } finally {
       if (saved === undefined) {
-        delete process.env.EASY_STATE_DIR;
+        delete process.env.PLAYER_ONE_STATE_DIR;
       } else {
-        process.env.EASY_STATE_DIR = saved;
+        process.env.PLAYER_ONE_STATE_DIR = saved;
       }
       rmSync(state, { recursive: true, force: true });
     }
@@ -415,8 +415,8 @@ describe("the databases a restore replaces whole", () => {
 
   it("reads each database from the state dir: none when absent, the operator's when present, not fresh when unreadable", async () => {
     const state = mkdtempSync(join(tmpdir(), "fresh-state-"));
-    const saved = process.env.EASY_STATE_DIR;
-    process.env.EASY_STATE_DIR = state;
+    const saved = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = state;
     try {
       const world = newTenant();
       // Only the four databases are read from disk here.
@@ -442,9 +442,9 @@ describe("the databases a restore replaces whole", () => {
       ]);
     } finally {
       if (saved === undefined) {
-        delete process.env.EASY_STATE_DIR;
+        delete process.env.PLAYER_ONE_STATE_DIR;
       } else {
-        process.env.EASY_STATE_DIR = saved;
+        process.env.PLAYER_ONE_STATE_DIR = saved;
       }
       rmSync(state, { recursive: true, force: true });
     }
@@ -608,7 +608,7 @@ describe("the stores a full restore replaces that run code or grant access", () 
   it("does not count the platform's own infrastructure key as a connected provider account", () => {
     expect(
       operatorProviderAccountIds({
-        "groq:easy-voice": {
+        "groq:player-one-voice": {
           type: "api_key",
           provider: "groq",
           keyRef: { source: "vault", provider: "easy", id: "item-1" },

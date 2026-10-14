@@ -32,7 +32,7 @@ export interface ApplyPackToAgentParams {
    * INJECTED, because the only implementation that can answer correctly lives
    * in the plugin: the runtime's `refreshSkillIndex` needs the roots of the
    * bundled content, and the canon answers them for every layout
-   * (`resolveEasyBundledContentDir("")` -- the chunk 23 roots step; the
+   * (`resolvePlayerOneBundledContentDir("")` -- the chunk 23 roots step; the
    * plugin's skills-sync wrapper retired with `boot/init.ts`). Called at
    * most once per apply.
    */
@@ -356,7 +356,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
 
   // 6) Overwrite the agent's avatar with the pack's picture. agent_create
   //    has already copied a domain-fallback webp to <workspace>/avatar.webp
-  //    and set identity.avatar = "avatar.webp" in openclaw.json, so the
+  //    and set identity.avatar = "avatar.webp" in 1p.json, so the
   //    pack's picture is saved there, re-encoded, and identity stays put.
   if (draft.avatarDataUrl) {
     try {

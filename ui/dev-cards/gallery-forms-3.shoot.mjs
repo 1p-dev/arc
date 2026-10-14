@@ -44,7 +44,7 @@ const SIZES = [
   ["desktop", 1280, 900],
   ["phone", 390, 844],
 ];
-const PICTURES = "/home/operator/git/g1/easy/.local/cards-shots/parity/pictures";
+const PICTURES = "/home/operator/git/g1/player-one/.local/cards-shots/parity/pictures";
 const servePictures = (context) =>
   context.route("https://images.example.com/**", (route) => {
     const file = path.join(PICTURES, path.basename(new URL(route.request().url()).pathname));

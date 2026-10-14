@@ -2,7 +2,7 @@
 name: osint-data-correlator
 parent: osint-core
 description: Resolve entities, link nodes, and build timelines across sources without manufacturing connections that aren't there.
-metadata: {"easy": {"emoji": "🧩", "always": false}}
+metadata: {"player-one": {"emoji": "🧩", "always": false}}
 disable-model-invocation: true
 ---
 

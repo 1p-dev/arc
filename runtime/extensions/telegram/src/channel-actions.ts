@@ -3,16 +3,16 @@ import {
   createUnionActionGate,
   listTokenSourcedAccounts,
   resolveReactionMessageId,
-} from "easy/plugin-sdk/channel-actions";
-import { createMessageToolButtonsSchema } from "easy/plugin-sdk/channel-actions";
+} from "player-one/plugin-sdk/channel-actions";
+import { createMessageToolButtonsSchema } from "player-one/plugin-sdk/channel-actions";
 import type {
   ChannelMessageActionAdapter,
   ChannelMessageActionName,
   ChannelMessageToolDiscovery,
   ChannelMessageToolSchemaContribution,
-} from "easy/plugin-sdk/channel-contract";
-import type { TelegramActionConfig } from "easy/plugin-sdk/config-runtime";
-import { extractToolSend } from "easy/plugin-sdk/tool-send";
+} from "player-one/plugin-sdk/channel-contract";
+import type { TelegramActionConfig } from "player-one/plugin-sdk/config-runtime";
+import { extractToolSend } from "player-one/plugin-sdk/tool-send";
 import {
   createTelegramActionGate,
   listEnabledTelegramAccounts,

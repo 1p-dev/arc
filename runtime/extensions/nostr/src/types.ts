@@ -1,6 +1,6 @@
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId, normalizeOptionalAccountId } from "easy/plugin-sdk/account-id";
-import { listCombinedAccountIds, resolveListedDefaultAccountId } from "easy/plugin-sdk/account-resolution";
-import type { EasyConfig } from "../api.js";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId, normalizeOptionalAccountId } from "player-one/plugin-sdk/account-id";
+import { listCombinedAccountIds, resolveListedDefaultAccountId } from "player-one/plugin-sdk/account-resolution";
+import type { PlayerOneConfig } from "../api.js";
 import type { NostrProfile } from "./config-schema.js";
 import { DEFAULT_RELAYS } from "./default-relays.js";
 import { getPublicKeyFromPrivate } from "./nostr-bus.js";
@@ -174,7 +174,7 @@ function readEnabled(raw: Record<string, unknown>, refusals: NostrConfigRefusal[
 }
 
 /** The raw `channels.nostr` object, read as unknown because that is what it is. */
-function rawNostrConfig(cfg: EasyConfig): Record<string, unknown> {
+function rawNostrConfig(cfg: PlayerOneConfig): Record<string, unknown> {
   const section = (cfg.channels as Record<string, unknown> | undefined)?.nostr;
   return section && typeof section === "object" && !Array.isArray(section) ? (section as Record<string, unknown>) : {};
 }
@@ -188,7 +188,7 @@ function rawNostrConfig(cfg: EasyConfig): Record<string, unknown> {
  * below came to hand a non-string to `normalizeOptionalAccountId`, whose first
  * act is `(value ?? "").trim()`.
  */
-function readNostrConfig(cfg: EasyConfig): { config: NostrAccountConfig; refusals: NostrConfigRefusal[] } {
+function readNostrConfig(cfg: PlayerOneConfig): { config: NostrAccountConfig; refusals: NostrConfigRefusal[] } {
   const raw = rawNostrConfig(cfg);
   const refusals: NostrConfigRefusal[] = [];
   const config: NostrAccountConfig = {
@@ -204,14 +204,14 @@ function readNostrConfig(cfg: EasyConfig): { config: NostrAccountConfig; refusal
   return { config, refusals };
 }
 
-function resolveConfiguredDefaultNostrAccountId(cfg: EasyConfig): string | undefined {
+function resolveConfiguredDefaultNostrAccountId(cfg: PlayerOneConfig): string | undefined {
   return normalizeOptionalAccountId(readNostrConfig(cfg).config.defaultAccount);
 }
 
 /**
  * List all configured Nostr account IDs
  */
-export function listNostrAccountIds(cfg: EasyConfig): string[] {
+export function listNostrAccountIds(cfg: PlayerOneConfig): string[] {
   const { config } = readNostrConfig(cfg);
   return listCombinedAccountIds({
     configuredAccountIds: [],
@@ -224,7 +224,7 @@ export function listNostrAccountIds(cfg: EasyConfig): string[] {
 /**
  * Get the default account ID
  */
-export function resolveDefaultNostrAccountId(cfg: EasyConfig): string {
+export function resolveDefaultNostrAccountId(cfg: PlayerOneConfig): string {
   return resolveListedDefaultAccountId({
     accountIds: listNostrAccountIds(cfg),
     configuredDefaultAccountId: resolveConfiguredDefaultNostrAccountId(cfg),
@@ -240,7 +240,7 @@ export function resolveDefaultNostrAccountId(cfg: EasyConfig): string {
  * the setup surface -- then sees an ordinary unconfigured account with a reason
  * attached rather than a TypeError from three frames deeper.
  */
-export function resolveNostrAccount(opts: { cfg: EasyConfig; accountId?: string | null }): ResolvedNostrAccount {
+export function resolveNostrAccount(opts: { cfg: PlayerOneConfig; accountId?: string | null }): ResolvedNostrAccount {
   const { config, refusals } = readNostrConfig(opts.cfg);
   const accountId = normalizeAccountId(opts.accountId ?? resolveDefaultNostrAccountId(opts.cfg));
 

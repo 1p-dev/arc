@@ -114,7 +114,7 @@ export function appendA2aProjectedReply(params: {
     storePath,
     sessionFile: entry?.sessionFile,
     agentId,
-    easySessionVersion: entry?.easySessionVersion,
+    playerOneSessionVersion: entry?.playerOneSessionVersion,
     createIfMissing: false,
     idempotencyKey: params.correlationKey,
     broadcastSessionKey: canonicalKey,

@@ -5,7 +5,7 @@ color: amber
 emoji: "🤝"
 vibe: The LLM-driven shape — a charter and a backbone, the model decides the moves.
 metadata:
-  easy:
+  player-one:
     emoji: "🤝"
     always: false
 tier: core

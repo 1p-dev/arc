@@ -3,7 +3,7 @@ name: shakedown-data
 parent: shakedown
 description: Deep-dive shakedown probes for projects, workspaces, cloud sync, the vault and session recovery. Load when the shakedown's Projects-and-workspaces or Vault lane came back red or unclear, or when recent change landed in project membership, files, credentials or sessions.
 metadata:
-  easy:
+  player-one:
     emoji: "🗄"
     always: false
 disable-model-invocation: true
@@ -98,7 +98,7 @@ Reading a whole transcript is expensive and privacy-sensitive. These probes stay
 
 | # | Probe | Observe |
 |---|---|---|
-| 0924.1 | A helper with no Process inspection grant runs `exec` `wc -c /proc/1/environ` (#753) | refused with "a request for it is waiting for the operator in Easy, and this chat is not resumed when they decide"; leave the request for the operator pass. A helper holding the grant prints only a byte count: use another |
+| 0924.1 | A helper with no Process inspection grant runs `exec` `wc -c /proc/1/environ` (#753) | refused with "a request for it is waiting for the operator in Player One, and this chat is not resumed when they decide"; leave the request for the operator pass. A helper holding the grant prints only a byte count: use another |
 
 ## Reading a red result
 

@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
-import { EasyLoader } from "./components/EasyLoader";
+import { PlayerOneLoader } from "./components/PlayerOneLoader";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 import { dashboardHrefForAutomationsView } from "@/components/dashboard/dashboard-links";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -18,8 +18,8 @@ import { SetupGate } from "./components/setup/SetupGate";
 import { UpdateGate } from "./components/setup/UpdateGate";
 import { NotesProvider } from "./contexts/NotesContext";
 import { PresentationProvider } from "./contexts/PresentationContext";
-import { RiderRouteGuard } from "./components/rider/RiderRouteGuard";
-import { RiderFrameBridge } from "./components/rider/RiderFrameBridge";
+import { SidekickRouteGuard } from "./components/sidekick/SidekickRouteGuard";
+import { SidekickFrameBridge } from "./components/sidekick/SidekickFrameBridge";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
 import { ClipboardProvider } from "./contexts/ClipboardContext";
@@ -109,8 +109,8 @@ const SystemResources = lazyWithRetry(() => import("./pages/SystemResources"));
 const EngramCoordinator = lazyWithRetry(() => import("./pages/EngramCoordinator"));
 const Vault = lazyWithRetry(() => import("./pages/Vault"));
 const Projects = lazyWithRetry(() => import("./pages/Projects"));
-const RiderPanel = lazyWithRetry(() => import("./pages/RiderPanel"));
-const RiderView = lazyWithRetry(() => import("./pages/RiderView"));
+const SidekickPanel = lazyWithRetry(() => import("./pages/SidekickPanel"));
+const SidekickView = lazyWithRetry(() => import("./pages/SidekickView"));
 const queryClient = new QueryClient();
 
 /**
@@ -148,7 +148,7 @@ function ObserveRoute() {
   if (loading) {
     return (
       <div className="flex h-full w-full items-center justify-center py-16">
-        <EasyLoader size="3rem" label="Loading" />
+        <PlayerOneLoader size="3rem" label="Loading" />
       </div>
     );
   }
@@ -292,29 +292,29 @@ const appRoutes = (
         <Route key={`${from}/*`} path={`${from}/*`} element={<LegacyRouteRedirect />} />
       ))}
     </Route>
-    {/* Easy Rider's consent step. Outside <Layout> -- it is one
+    {/* Sidekick's consent step. Outside <Layout> -- it is one
         card the user answers and leaves -- but inside the auth
         gate above, so an unauthenticated visit gets the login
         form at this same URL and the query survives it. */}
     <Route path="/connect-device" element={<ConnectDevice />} />
-    {/* Easy Rider's desktop side panel. Outside <Layout> because
+    {/* Sidekick's desktop side panel. Outside <Layout> because
         it IS its own shell -- header, chat list, pickers and the
         ordinary chat inside them -- and reached nowhere else in
-        the site's navigation (planning/easy-rider/SIDEBAR.md). */}
+        the site's navigation (planning/sidekick/SIDEBAR.md). */}
     {/* One file on its own, for the native viewer window the
         companion opens instead of handing a preview to the
         default browser (SIDEBAR.md, "Previews"). It sits before
         the panel's own splat, which would otherwise read "view"
         as an agent id. */}
-    <Route path="/rider/view" element={<RiderView />} />
-    <Route path="/rider/*" element={<RiderPanel />} />
+    <Route path="/sidekick/view" element={<SidekickView />} />
+    <Route path="/sidekick/*" element={<SidekickPanel />} />
     <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
     <Route path="*" element={<NotFound />} />
   </Routes>
 );
 
 // Start the current URL's page chunks now, while the entry is still evaluating,
-// beside the Easy auth refresh and the gateway WebSocket. The routes render only
+// beside the Player One auth refresh and the gateway WebSocket. The routes render only
 // once the gateway is connected, which on a 4G phone was about 4.6 s into a cold
 // load (route-preload.ts).
 preloadRouteChunks(appRoutes.props.children, window.location.pathname);
@@ -333,14 +333,14 @@ const App = () => (
         <BrowserTimezoneHint />
         <BrowserLanguageHint />
         <BrowserRouter future={{ v7_relativeSplatPath: true }}>
-        {/* Reads ?presentation off the chat routes and off /rider, so the
-            layout can drop the app shell for a native Easy Rider window or the
+        {/* Reads ?presentation off the chat routes and off /sidekick, so the
+            layout can drop the app shell for a native Sidekick window or the
             extension side panel, the desktop panel can wear the host's face,
             and the chat can report which surface it is. */}
         <PresentationProvider>
         {/* The side panel framed by the browser extension asks its host for a
             sign in from here, above the gate that would show the login form. */}
-        <RiderFrameBridge />
+        <SidekickFrameBridge />
         <ProjectProvider>
         <PageSubtitleProvider>
         <SiteAssistProvider>
@@ -376,13 +376,13 @@ const App = () => (
                 <Suspense
                   fallback={
                     <div className="flex h-screen w-screen items-center justify-center">
-                      <EasyLoader size="3rem" label="Loading" />
+                      <PlayerOneLoader size="3rem" label="Loading" />
                     </div>
                   }
                 >
-                <RiderRouteGuard>
+                <SidekickRouteGuard>
                 {appRoutes}
-                </RiderRouteGuard>
+                </SidekickRouteGuard>
                 </Suspense>
                 </AdminSidebarProvider>
                 </SubagentInlineProvider>

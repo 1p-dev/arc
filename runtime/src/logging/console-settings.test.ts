@@ -18,7 +18,7 @@ vi.mock("./logger.js", () => ({
 
 let loadConfigCalls = 0;
 let originalIsTty: boolean | undefined;
-let originalOpenClawTestConsole: string | undefined;
+let originalPlayerOneTestConsole: string | undefined;
 let snapshot: ConsoleSnapshot;
 let logging: typeof import("../logging.js");
 let state: typeof import("./state.js");
@@ -32,8 +32,8 @@ beforeEach(() => {
   loadConfigCalls = 0;
   snapshot = captureConsoleSnapshot();
   originalIsTty = process.stdout.isTTY;
-  originalOpenClawTestConsole = process.env.EASY_TEST_CONSOLE;
-  process.env.EASY_TEST_CONSOLE = "1";
+  originalPlayerOneTestConsole = process.env.PLAYER_ONE_TEST_CONSOLE;
+  process.env.PLAYER_ONE_TEST_CONSOLE = "1";
   Object.defineProperty(process.stdout, "isTTY", { value: false, configurable: true });
 });
 
@@ -44,10 +44,10 @@ afterEach(() => {
   console.error = snapshot.error;
   console.debug = snapshot.debug;
   console.trace = snapshot.trace;
-  if (originalOpenClawTestConsole === undefined) {
-    delete process.env.EASY_TEST_CONSOLE;
+  if (originalPlayerOneTestConsole === undefined) {
+    delete process.env.PLAYER_ONE_TEST_CONSOLE;
   } else {
-    process.env.EASY_TEST_CONSOLE = originalOpenClawTestConsole;
+    process.env.PLAYER_ONE_TEST_CONSOLE = originalPlayerOneTestConsole;
   }
   Object.defineProperty(process.stdout, "isTTY", { value: originalIsTty, configurable: true });
   logging.setConsoleConfigLoaderForTests();

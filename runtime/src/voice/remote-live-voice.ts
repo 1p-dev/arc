@@ -20,8 +20,8 @@
  *    way typed system entries are (`system-message-context.ts`), so they are
  *    never replayed as the agent's own turns.
  *
- * "Remote live voice" keeps "live voice" free for a live mode on Easy's own
- * models; "remote" says the voice model is not Easy's (operator, 2026-09-24).
+ * "Remote live voice" keeps "live voice" free for a live mode on Player One's own
+ * models; "remote" says the voice model is not Player One's (operator, 2026-09-24).
  * The name of the model comes from the stored provider, never a constant, so a
  * second provider needs nothing here.
  */

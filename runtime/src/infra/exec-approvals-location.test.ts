@@ -21,7 +21,7 @@ type ExecApprovalsModule = typeof import("./exec-approvals.js");
 
 let approvals: ExecApprovalsModule;
 const tempDirs: string[] = [];
-const saved = { EASY_HOME: process.env.EASY_HOME, EASY_TEST_FAST: process.env.EASY_TEST_FAST };
+const saved = { PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME, PLAYER_ONE_TEST_FAST: process.env.PLAYER_ONE_TEST_FAST };
 
 function makeHome(): string {
   const dir = fs.realpathSync(makeTempDir());
@@ -31,7 +31,7 @@ function makeHome(): string {
 
 /** The environment of a real instance: no test fast path, this home. */
 function instanceEnv(home: string): NodeJS.ProcessEnv {
-  return { HOME: home, EASY_HOME: home };
+  return { HOME: home, PLAYER_ONE_HOME: home };
 }
 
 beforeEach(async () => {
@@ -54,68 +54,68 @@ afterEach(() => {
 });
 
 describe("where the approvals file lives", () => {
-  it("is under ~/.easy on a fresh install, socket included", () => {
+  it("is under ~/.1p on a fresh install, socket included", () => {
     const home = makeHome();
     const env = instanceEnv(home);
 
-    expect(approvals.resolveExecApprovalsPath({ env })).toBe(path.join(home, ".easy", "exec-approvals.json"));
-    expect(approvals.resolveExecApprovalsSocketPath({ env })).toBe(path.join(home, ".easy", "exec-approvals.sock"));
+    expect(approvals.resolveExecApprovalsPath({ env })).toBe(path.join(home, ".1p", "exec-approvals.json"));
+    expect(approvals.resolveExecApprovalsSocketPath({ env })).toBe(path.join(home, ".1p", "exec-approvals.sock"));
   });
 
-  it("stays under ~/.openclaw on an install that has only the old tree", () => {
+  it("stays under ~/.1p on an install that has only the old tree", () => {
     const home = makeHome();
-    fs.mkdirSync(path.join(home, ".openclaw"));
+    fs.mkdirSync(path.join(home, ".1p"));
 
     expect(approvals.resolveExecApprovalsPath({ env: instanceEnv(home) })).toBe(
-      path.join(home, ".openclaw", "exec-approvals.json"),
+      path.join(home, ".1p", "exec-approvals.json"),
     );
   });
 
-  it("follows ~/.easy when it is the migration's link onto ~/.openclaw, which is the same file", () => {
+  it("follows ~/.1p when it is the migration's link onto ~/.1p, which is the same file", () => {
     const home = makeHome();
-    fs.mkdirSync(path.join(home, ".openclaw"));
-    fs.writeFileSync(path.join(home, ".openclaw", "exec-approvals.json"), "{}\n");
-    fs.symlinkSync(path.join(home, ".openclaw"), path.join(home, ".easy"));
+    fs.mkdirSync(path.join(home, ".1p"));
+    fs.writeFileSync(path.join(home, ".1p", "exec-approvals.json"), "{}\n");
+    fs.symlinkSync(path.join(home, ".1p"), path.join(home, ".1p"));
 
     const resolved = approvals.resolveExecApprovalsPath({ env: instanceEnv(home) });
 
-    expect(fs.realpathSync(resolved)).toBe(path.join(home, ".openclaw", "exec-approvals.json"));
+    expect(fs.realpathSync(resolved)).toBe(path.join(home, ".1p", "exec-approvals.json"));
   });
 
   it("keeps reading a file that already exists at the other spelling", () => {
     // Two trees apart, and the file an older image or the node host left in
-    // ~/.openclaw: that file holds the modes, so it stays in use rather than
+    // ~/.1p: that file holds the modes, so it stays in use rather than
     // being orphaned by a fresh one under the other spelling.
     const home = makeHome();
-    fs.mkdirSync(path.join(home, ".easy"));
-    fs.mkdirSync(path.join(home, ".openclaw"));
-    fs.writeFileSync(path.join(home, ".openclaw", "exec-approvals.json"), "{}\n");
+    fs.mkdirSync(path.join(home, ".1p"));
+    fs.mkdirSync(path.join(home, ".1p"));
+    fs.writeFileSync(path.join(home, ".1p", "exec-approvals.json"), "{}\n");
 
     expect(approvals.resolveExecApprovalsPath({ env: instanceEnv(home) })).toBe(
-      path.join(home, ".openclaw", "exec-approvals.json"),
+      path.join(home, ".1p", "exec-approvals.json"),
     );
 
-    // And the other way round: a file written under ~/.easy before an old
+    // And the other way round: a file written under ~/.1p before an old
     // tree appeared is still the one read.
     const other = makeHome();
-    fs.mkdirSync(path.join(other, ".easy"));
-    fs.writeFileSync(path.join(other, ".easy", "exec-approvals.json"), "{}\n");
-    fs.mkdirSync(path.join(other, ".openclaw"));
+    fs.mkdirSync(path.join(other, ".1p"));
+    fs.writeFileSync(path.join(other, ".1p", "exec-approvals.json"), "{}\n");
+    fs.mkdirSync(path.join(other, ".1p"));
 
     expect(approvals.resolveExecApprovalsPath({ env: instanceEnv(other) })).toBe(
-      path.join(other, ".easy", "exec-approvals.json"),
+      path.join(other, ".1p", "exec-approvals.json"),
     );
   });
 
   it("is where a save on a fresh install puts it, and creates no old-named tree", () => {
     const home = makeHome();
-    process.env.EASY_HOME = home;
-    delete process.env.EASY_TEST_FAST;
+    process.env.PLAYER_ONE_HOME = home;
+    delete process.env.PLAYER_ONE_TEST_FAST;
 
     approvals.saveExecApprovals({ version: 1, defaults: { mode: "most-things" }, agents: {} });
 
-    expect(fs.existsSync(path.join(home, ".easy", "exec-approvals.json"))).toBe(true);
-    expect(fs.existsSync(path.join(home, ".openclaw"))).toBe(false);
+    expect(fs.existsSync(path.join(home, ".1p", "exec-approvals.json"))).toBe(true);
+    expect(fs.existsSync(path.join(home, ".1p"))).toBe(false);
     expect(approvals.loadExecApprovals().defaults?.mode).toBe("most-things");
   });
 });
@@ -123,7 +123,7 @@ describe("where the approvals file lives", () => {
 describe("writing the approvals file", () => {
   it("writes a temp file beside it and renames it over, readable by its owner only", () => {
     const home = makeHome();
-    process.env.EASY_HOME = home;
+    process.env.PLAYER_ONE_HOME = home;
     const rename = vi.spyOn(fs, "renameSync");
 
     approvals.saveExecApprovals({ version: 1, defaults: { mode: "everything" }, agents: {} });
@@ -139,7 +139,7 @@ describe("writing the approvals file", () => {
 
   it("leaves the old file whole, and no temp file behind, when the write fails", () => {
     const home = makeHome();
-    process.env.EASY_HOME = home;
+    process.env.PLAYER_ONE_HOME = home;
     approvals.saveExecApprovals({ version: 1, defaults: { mode: "conservative" }, agents: {} });
     const target = approvals.resolveExecApprovalsPath();
     const before = fs.readFileSync(target, "utf8");
@@ -161,7 +161,7 @@ describe("writing the approvals file", () => {
 
   it("writes through a symlinked file to its target rather than replacing the link", () => {
     const home = makeHome();
-    process.env.EASY_HOME = home;
+    process.env.PLAYER_ONE_HOME = home;
     const target = approvals.resolveExecApprovalsPath();
     const real = path.join(home, "kept-elsewhere.json");
     fs.mkdirSync(path.dirname(target), { recursive: true });

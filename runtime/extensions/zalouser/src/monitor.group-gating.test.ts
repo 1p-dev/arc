@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig, PluginRuntime, RuntimeEnv } from "../runtime-api.js";
+import type { PlayerOneConfig, PluginRuntime, RuntimeEnv } from "../runtime-api.js";
 import "./monitor.send-mocks.js";
 import "./zalo-js.test-mocks.js";
 import { resolveZalouserAccountSync } from "./accounts.js";
@@ -29,7 +29,7 @@ function createAccount(): ResolvedZalouserAccount {
   };
 }
 
-function createConfig(): EasyConfig {
+function createConfig(): PlayerOneConfig {
   return {
     channels: {
       zalouser: {
@@ -128,7 +128,7 @@ function installRuntime(params: {
       },
       groups: {
         resolveRequireMention: vi.fn((input) => {
-          const cfg = input.cfg as EasyConfig;
+          const cfg = input.cfg as PlayerOneConfig;
           const groupCfg = cfg.channels?.zalouser?.groups ?? {};
           const groupEntry = input.groupId ? groupCfg[input.groupId] : undefined;
           const defaultEntry = groupCfg["*"];
@@ -365,7 +365,7 @@ describe("zalouser monitor group mention gating", () => {
     const { dispatchReplyWithBufferedBlockDispatcher } = installRuntime({
       commandAuthorized: false,
     });
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         zalouser: {
           enabled: true,

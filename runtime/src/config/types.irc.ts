@@ -12,7 +12,7 @@ export type IrcAccountConfig = CommonChannelMessagingConfig & {
   nick?: string;
   /** IRC USER field username (defaults to nick). */
   username?: string;
-  /** IRC USER field realname (default: Easy). */
+  /** IRC USER field realname (default: Player One). */
   realname?: string;
   /** Optional IRC server password (sensitive). */
   password?: string;

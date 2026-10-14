@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Writable } from "node:stream";
 import type { Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { closeUsageDb, setUsageDbPathForTests } from "./usage-db/database.js";
 
 // Wire pins for the STRICT Anthropic endpoint (/proxy/anthropic).
@@ -190,7 +190,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   directory = mkdtempSync(join(tmpdir(), "anthropic-strict-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setUsageDbPathForTests(join(directory, "usage.db"));
   inference.list.mockResolvedValue([claude, openai]);
   accounts.list = [{ apiKey: "upstream-secret" }]; // secret-scan-ok: test fixture
@@ -199,9 +199,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   closeUsageDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setUsageDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -220,7 +220,7 @@ describe("strict Anthropic endpoint: forwarding", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe("https://api.anthropic.example/v1/messages");
     expect(calls[0]?.init.body).toBe(raw);
-    expect(res.getHeader("x-easy-proxy-unsupported")).toBeUndefined();
+    expect(res.getHeader("x-player-one-proxy-unsupported")).toBeUndefined();
   });
 
   it("forwards anthropic-version and anthropic-beta verbatim and never the caller's own key", async () => {
@@ -405,7 +405,7 @@ describe("strict Anthropic endpoint: which models it serves", () => {
     const sent = JSON.parse(sentBody(calls[0])) as Record<string, unknown>;
     expect(sent.model).toBe("claude-sonnet-4-6");
     expect(sent.max_tokens).toBe(64);
-    expect(res.getHeader("x-easy-proxy-unsupported")).toBe("model-id-rewritten");
+    expect(res.getHeader("x-player-one-proxy-unsupported")).toBe("model-id-rewritten");
   });
 
   it("asks the caller to disambiguate when two providers serve one id", async () => {

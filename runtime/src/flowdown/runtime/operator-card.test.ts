@@ -6,14 +6,14 @@
  */
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { easyStatePath } from "../../canon/paths.js";
+import { playerOneStatePath } from "../../canon/paths.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
-import { createContactsManageTool } from "../../gateway/easy-registrations/runtime/contactsAgentTools.js";
-import { registerContactsGateway } from "../../gateway/easy-registrations/runtime/contactsGateway.js";
+} from "../../player-one-db/orchestration-store.js";
+import { createContactsManageTool } from "../../gateway/player-one-registrations/runtime/contactsAgentTools.js";
+import { registerContactsGateway } from "../../gateway/player-one-registrations/runtime/contactsGateway.js";
 import { readOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import {
   OPERATOR_TIME_ZONE_HINT_FILENAME,
@@ -81,7 +81,7 @@ afterEach(() => {
   setDbPathForTests(null);
   resetOperatorTimeZoneForTests();
   resetOperatorCardFactsForTests();
-  fs.rmSync(easyStatePath(OPERATOR_TIME_ZONE_HINT_FILENAME), { force: true });
+  fs.rmSync(playerOneStatePath(OPERATOR_TIME_ZONE_HINT_FILENAME), { force: true });
 });
 
 describe("the operator's card always exists, once", () => {

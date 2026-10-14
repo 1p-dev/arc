@@ -1,5 +1,5 @@
-import { resolveHumanDelayConfig } from "easy/plugin-sdk/agent-runtime";
-import { logTypingFailure } from "easy/plugin-sdk/channel-feedback";
+import { resolveHumanDelayConfig } from "player-one/plugin-sdk/agent-runtime";
+import { logTypingFailure } from "player-one/plugin-sdk/channel-feedback";
 import {
   buildMentionRegexes,
   createChannelInboundDebouncer,
@@ -8,32 +8,32 @@ import {
   matchesMentionPatterns,
   resolveEnvelopeFormatOptions,
   shouldDebounceTextInbound,
-} from "easy/plugin-sdk/channel-inbound";
+} from "player-one/plugin-sdk/channel-inbound";
 import {
   formatMessageLogSummary,
   logInboundDrop,
   resolveMentionGatingWithBypass,
-} from "easy/plugin-sdk/channel-inbound";
-import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
-import { resolveControlCommandGate } from "easy/plugin-sdk/command-auth";
-import { hasControlCommand } from "easy/plugin-sdk/command-auth";
-import { resolveChannelGroupRequireMention } from "easy/plugin-sdk/config-runtime";
-import { readSessionUpdatedAt, resolveStorePath } from "easy/plugin-sdk/config-runtime";
-import { recordInboundSession } from "easy/plugin-sdk/conversation-runtime";
-import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
-import { kindFromMime } from "easy/plugin-sdk/media-runtime";
+} from "player-one/plugin-sdk/channel-inbound";
+import { createChannelReplyPipeline } from "player-one/plugin-sdk/channel-reply-pipeline";
+import { resolveControlCommandGate } from "player-one/plugin-sdk/command-auth";
+import { hasControlCommand } from "player-one/plugin-sdk/command-auth";
+import { resolveChannelGroupRequireMention } from "player-one/plugin-sdk/config-runtime";
+import { readSessionUpdatedAt, resolveStorePath } from "player-one/plugin-sdk/config-runtime";
+import { recordInboundSession } from "player-one/plugin-sdk/conversation-runtime";
+import { enqueueSystemEvent } from "player-one/plugin-sdk/infra-runtime";
+import { kindFromMime } from "player-one/plugin-sdk/media-runtime";
 import {
   buildPendingHistoryContextFromMap,
   clearHistoryEntriesIfEnabled,
   recordPendingHistoryEntryIfEnabled,
-} from "easy/plugin-sdk/reply-history";
-import { dispatchInboundMessage } from "easy/plugin-sdk/reply-runtime";
-import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
-import { createReplyDispatcherWithTyping } from "easy/plugin-sdk/reply-runtime";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { danger, logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
-import { DM_GROUP_ACCESS_REASON, resolvePinnedMainDmOwnerFromAllowlist } from "easy/plugin-sdk/security-runtime";
-import { normalizeE164 } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/reply-history";
+import { dispatchInboundMessage } from "player-one/plugin-sdk/reply-runtime";
+import { finalizeInboundContext } from "player-one/plugin-sdk/reply-runtime";
+import { createReplyDispatcherWithTyping } from "player-one/plugin-sdk/reply-runtime";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { danger, logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
+import { DM_GROUP_ACCESS_REASON, resolvePinnedMainDmOwnerFromAllowlist } from "player-one/plugin-sdk/security-runtime";
+import { normalizeE164 } from "player-one/plugin-sdk/text-runtime";
 import {
   formatSignalPairingIdLine,
   formatSignalSenderDisplay,

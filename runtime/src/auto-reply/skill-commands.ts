@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { listAgentIds, resolveAgentSkillsFilter, resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { buildWorkspaceSkillCommandSpecs, type SkillCommandSpec } from "../agents/skills.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
@@ -10,7 +10,7 @@ export { listReservedChatSlashCommandNames, resolveSkillCommandInvocation } from
 
 export function listSkillCommandsForWorkspace(params: {
   workspaceDir: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   skillFilter?: string[];
   sessionKey?: string;
   agentId?: string;
@@ -48,7 +48,7 @@ function dedupeBySkillName(commands: SkillCommandSpec[]): SkillCommandSpec[] {
 type SkillCommandWorkspace = { workspaceDir: string; skillFilter?: string[] };
 
 /** One workspace per canonical directory, with the merged filter of every agent that uses it. */
-function resolveSkillCommandWorkspaces(params: { cfg: EasyConfig; agentIds?: string[] }): SkillCommandWorkspace[] {
+function resolveSkillCommandWorkspaces(params: { cfg: PlayerOneConfig; agentIds?: string[] }): SkillCommandWorkspace[] {
   const mergeSkillFilters = (existing?: string[], incoming?: string[]): string[] | undefined => {
     // undefined = no allowlist (unrestricted); [] = explicit empty allowlist (no skills).
     // If any agent is unrestricted for this workspace, keep command discovery unrestricted.
@@ -98,7 +98,7 @@ function resolveSkillCommandWorkspaces(params: { cfg: EasyConfig; agentIds?: str
 
 /** One workspace's commands, claiming their names in `used` so a later workspace cannot reuse them. */
 function collectWorkspaceSkillCommands(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   workspace: SkillCommandWorkspace,
   used: Set<string>,
   entries: SkillCommandSpec[],
@@ -115,7 +115,7 @@ function collectWorkspaceSkillCommands(
   }
 }
 
-export function listSkillCommandsForAgents(params: { cfg: EasyConfig; agentIds?: string[] }): SkillCommandSpec[] {
+export function listSkillCommandsForAgents(params: { cfg: PlayerOneConfig; agentIds?: string[] }): SkillCommandSpec[] {
   const used = listReservedChatSlashCommandNames();
   const entries: SkillCommandSpec[] = [];
   for (const workspace of resolveSkillCommandWorkspaces(params)) {
@@ -137,7 +137,7 @@ function yieldToEventLoop(): Promise<void> {
  * order.
  */
 export async function listSkillCommandsForAgentsInSlices(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentIds?: string[];
   yieldBetween?: () => Promise<void>;
 }): Promise<SkillCommandSpec[]> {

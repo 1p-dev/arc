@@ -43,7 +43,7 @@ const outputPath = path.join(contentRoot, "skills-index.json");
 const ROLES = ["main", "worker", "coordinator", "sandbox"];
 
 // Retired universal skills -- names the plugin USED to bundle in
-// ~/.openclaw/skills/ and has since renamed or moved (mostly to children).
+// ~/.1p/skills/ and has since renamed or moved (mostly to children).
 // The boot prune removes ONLY these exact names from the mixed universal dir
 // (which also holds forge packs + operator-authored skills), so it is the one
 // place to maintain when you rename/move one of OUR bundled universal skills.
@@ -63,7 +63,7 @@ const RETIRED_UNIVERSAL = [
   "manage-sandbox-tools", // -> agent-tools-sandboxed, moved universal -> main role (2026-08-19)
   // A pre-role-split UNIVERSAL copy of create-agent (April) survived on
   // instances: RETIRED_ROLE only prunes the role dir, so the shadow in
-  // ~/.openclaw/skills stayed loadable and agents could read a months-stale
+  // ~/.1p/skills stayed loadable and agents could read a months-stale
   // router instead of agent-router. Retired on both lists.
   "create-agent", // -> agent-router (2026-08-18)
   "fold-search", // -> fold-api router + fold-api-* / fold-tools children
@@ -84,7 +84,7 @@ const RETIRED_UNIVERSAL = [
 ];
 
 // Retired ROLE skills -- names the bundle USED to carry under
-// skills-agent/<role>/ (synced to ~/.openclaw/skills-<role>/) and has
+// skills-agent/<role>/ (synced to ~/.1p/skills-<role>/) and has
 // since renamed or removed. The boot prune removes ONLY these exact names from
 // the role dirs (a NARROW, list-based prune -- never a full-set sweep). Add the
 // OLD name here when you rename/remove one of OUR role skills, e.g. the pending

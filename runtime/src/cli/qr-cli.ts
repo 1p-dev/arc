@@ -214,7 +214,7 @@ export function registerQrCli(program: Command) {
 
         const lines: string[] = [
           theme.heading("Pairing QR"),
-          "Scan this with the Easy iOS app (Onboarding -> Scan QR).",
+          "Scan this with the Player One iOS app (Onboarding -> Scan QR).",
           "",
         ];
 
@@ -230,8 +230,8 @@ export function registerQrCli(program: Command) {
           `${theme.muted("Source:")} ${resolved.urlSource}`,
           "",
           "Approve after scan with:",
-          `  ${theme.command("openclaw devices list")}`,
-          `  ${theme.command("openclaw devices approve <requestId>")}`,
+          `  ${theme.command("1p devices list")}`,
+          `  ${theme.command("1p devices approve <requestId>")}`,
         );
 
         defaultRuntime.log(lines.join("\n"));

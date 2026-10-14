@@ -4,7 +4,7 @@ description: "The Admin Embedding Models page (/admin/embedding-models): choose 
 tags: [embedding, embeddings, embedding-models, memory-models, vectors, dimensions, default-model, automatic, not-connected, re-embed, models, per-provider, page]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F522"
 disable-model-invocation: true
 ---

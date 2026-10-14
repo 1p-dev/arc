@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import { stringEnum } from "easy/plugin-sdk/core";
+import { stringEnum } from "player-one/plugin-sdk/core";
 
 const discordComponentEmojiSchema = Type.Object({
   name: Type.String(),

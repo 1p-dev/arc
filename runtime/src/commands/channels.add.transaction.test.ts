@@ -17,17 +17,17 @@ vi.mock("../../extensions/telegram/src/update-offset-store.js", async (importOri
 }));
 
 async function withLegacyConfig(run: (params: { root: string; configPath: string }) => Promise<void>): Promise<void> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-channel-add-transaction-"));
-  const configPath = path.join(root, "openclaw.json");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-channel-add-transaction-"));
+  const configPath = path.join(root, "1p.json");
   await fs.writeFile(configPath, "{}\n", "utf8");
   try {
     await withEnvAsync(
       {
-        EASY_AGENT_FILES: "0",
-        EASY_CONFIG_PATH: configPath,
-        EASY_DISABLE_CONFIG_CACHE: "1",
-        EASY_STATE_DIR: root,
-        EASY_TEST_FAST: "1",
+        PLAYER_ONE_AGENT_FILES: "0",
+        PLAYER_ONE_CONFIG_PATH: configPath,
+        PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
+        PLAYER_ONE_STATE_DIR: root,
+        PLAYER_ONE_TEST_FAST: "1",
       },
       async () => {
         clearRuntimeConfigSnapshot();

@@ -19,7 +19,7 @@ export function recordCronRunGeneration(params: {
   sessionKeys: readonly string[];
   agentId: string;
   sessionId: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
   onError: (error: unknown) => void;
 }): void {
   for (const sessionKey of new Set(params.sessionKeys)) {
@@ -35,7 +35,7 @@ export function recordCronRunGeneration(params: {
         sessionKey,
         sessionId: params.sessionId,
         agentId: params.agentId,
-        easySessionVersion: params.easySessionVersion,
+        playerOneSessionVersion: params.playerOneSessionVersion,
         lineage: lineageFromEntry(sessionKey, current),
       });
     } catch (error) {

@@ -2,7 +2,7 @@
 //
 // A chat is not one record. Its messages are a JSONL transcript under the
 // canon agents dir, its runtime state is a `sessions.db` row, its catalogue
-// row and Project membership are in `easy.db`, and its uploads are files in a
+// row and Project membership are in `1p.db`, and its uploads are files in a
 // workspace. This packer writes all four into one entity, and refuses to put
 // anything machine-specific into the archive: absolute paths, provider account
 // ids, channel delivery authority and foreign coding-harness session identity
@@ -35,7 +35,7 @@ import type { ChatRecord } from "../chat-catalog/types.js";
 import { resolveSessionTranscriptPath } from "../config/sessions/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
+import { orchestrationDataDir as dataDir } from "../player-one-db/orchestration-store.js";
 import { redactSensitiveText } from "../logging/redact.js";
 import { chatAttachmentArchivePath, resolveChatAttachmentPath } from "../sessions/chat-attachment-files.js";
 import type { ChatAttachmentManifestRef } from "../sessions/chat-attachment-manifest.js";
@@ -80,7 +80,7 @@ export type ChatBundle = {
   /** Header fields preserved from the source transcript. */
   header: {
     version?: number;
-    easySessionVersion?: number;
+    playerOneSessionVersion?: number;
     timestamp?: string;
   };
   /** Catalogue row, minus identity and membership. */
@@ -122,7 +122,7 @@ export type ChatBundle = {
  * per-process state that means nothing after a move.
  */
 const PORTABLE_RUNTIME_KEYS = [
-  "easySessionVersion",
+  "playerOneSessionVersion",
   "chatType",
   "thinkingLevel",
   "fastMode",
@@ -713,7 +713,7 @@ function readTranscriptHeaderFields(transcriptPath: string): ChatBundle["header"
     const parsed = JSON.parse(firstLine) as Record<string, unknown>;
     return {
       ...(typeof parsed.version === "number" ? { version: parsed.version } : {}),
-      ...(typeof parsed.easySessionVersion === "number" ? { easySessionVersion: parsed.easySessionVersion } : {}),
+      ...(typeof parsed.playerOneSessionVersion === "number" ? { playerOneSessionVersion: parsed.playerOneSessionVersion } : {}),
       ...(typeof parsed.timestamp === "string" ? { timestamp: parsed.timestamp } : {}),
     };
   } catch {

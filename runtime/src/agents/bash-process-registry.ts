@@ -32,7 +32,7 @@ export type SessionStdin = {
  *
  * A command on a paired computer has no pid here and no supervisor record, so
  * `process kill` would have nothing to do. The owner of such a run supplies
- * this, and says in the message what stopping it actually did -- Easy Rider
+ * this, and says in the message what stopping it actually did -- Sidekick
  * ends the whole shell session, which is more than killing one process.
  */
 export type RemoteSessionKill = () => Promise<{ ok: boolean; message?: string }>;
@@ -84,7 +84,7 @@ export interface ProcessSession {
    * Keep the first characters rather than the last when the cap is reached.
    *
    * A local command streams forever and the interesting part is where it got
-   * to, so the tail wins. A run on an Easy Rider computer is the other way
+   * to, so the tail wins. A run on a Sidekick computer is the other way
    * round: the result already showed the model the head, and `process log`
    * pages forward from there, so dropping the head would page a different
    * output than the one the result described (FULL-ACCESS.md gateway item 4,

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveTranscriptPolicy } from "./transcript-policy.js";
 
 describe("resolveTranscriptPolicy", () => {
   // #888 step 2: the operator's per-provider switch reaches the policy the run
   // strips thinking by, for that provider only.
   it("stops stripping Claude thinking only for a provider the config switches on", () => {
-    const config = { models: { thinkingReplayByProvider: { anthropic: true } } } as EasyConfig;
+    const config = { models: { thinkingReplayByProvider: { anthropic: true } } } as PlayerOneConfig;
     const policy = (provider: string, withConfig: boolean) =>
       resolveTranscriptPolicy({
         provider,

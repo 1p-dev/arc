@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SubagentRunRecord } from "../../agents/subagent-registry.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { loadSessionStore } from "../../config/sessions.js";
 import {
   __testing as abortTesting,
@@ -79,12 +79,12 @@ describe("abort detection", () => {
     sessionIdsByKey?: Record<string, string>;
     nowMs?: number;
   }) {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-abort-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-abort-"));
     const storePath = path.join(root, "sessions.json");
     const cfg = {
       session: { store: storePath },
       ...(typeof params?.commandsTextEnabled === "boolean" ? { commands: { text: params.commandsTextEnabled } } : {}),
-    } as EasyConfig;
+    } as PlayerOneConfig;
     if (params?.sessionIdsByKey) {
       await writeSessionStore(storePath, params.sessionIdsByKey, params.nowMs);
     }
@@ -92,7 +92,7 @@ describe("abort detection", () => {
   }
 
   async function runStopCommand(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     from: string;
     to: string;
@@ -118,7 +118,7 @@ describe("abort detection", () => {
     });
   }
 
-  function enqueueQueuedFollowupRun(params: { root: string; cfg: EasyConfig; sessionId: string; sessionKey: string }) {
+  function enqueueQueuedFollowupRun(params: { root: string; cfg: PlayerOneConfig; sessionId: string; sessionKey: string }) {
     const followupRun: FollowupRun = {
       prompt: "queued",
       enqueuedAt: Date.now(),
@@ -178,9 +178,9 @@ describe("abort detection", () => {
   });
 
   it("triggerBodyNormalized extracts /stop from RawBody for abort detection", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-abort-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-abort-"));
     const storePath = path.join(root, "sessions.json");
-    const cfg = { session: { store: storePath } } as EasyConfig;
+    const cfg = { session: { store: storePath } } as PlayerOneConfig;
 
     const groupMessageCtx = {
       Body: `[Context]\nJake: /stop\n[from: Jake]`,
@@ -208,7 +208,7 @@ describe("abort detection", () => {
       "exit",
       "interrupt",
       "stop openclaw",
-      "openclaw stop",
+      "1p stop",
       "stop action",
       "stop current action",
       "stop run",
@@ -222,7 +222,7 @@ describe("abort detection", () => {
       "do not do that",
       "please stop",
       "stop please",
-      "STOP OPENCLAW",
+      "STOP PLAYER_ONE",
       "stop openclaw!!!",
       "stop don’t do anything",
       "detente",
@@ -271,8 +271,8 @@ describe("abort detection", () => {
     expect(isAbortRequestText("stopp")).toBe(true);
     expect(isAbortRequestText("pare")).toBe(true);
     expect(isAbortRequestText(" توقف ")).toBe(true);
-    expect(isAbortRequestText("/stop@openclaw_bot", { botUsername: "openclaw_bot" })).toBe(true);
-    expect(isAbortRequestText("/Stop@openclaw_bot", { botUsername: "openclaw_bot" })).toBe(true);
+    expect(isAbortRequestText("/stop@player_one_bot", { botUsername: "player_one_bot" })).toBe(true);
+    expect(isAbortRequestText("/Stop@player_one_bot", { botUsername: "player_one_bot" })).toBe(true);
 
     expect(isAbortRequestText("/status")).toBe(false);
     expect(isAbortRequestText("do not do that")).toBe(true);

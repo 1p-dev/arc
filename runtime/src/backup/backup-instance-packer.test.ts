@@ -3,12 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../easy-db/orchestration-store.js";
+} from "../player-one-db/orchestration-store.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { captureEnv } from "../test-utils/env.js";
 import {
@@ -115,12 +115,12 @@ const GATEWAY_CANARY = canary("gatewaytoken");
 
 const ENV_KEYS = [
   "HOME",
-  "EASY_HOME",
-  "OPENCLAW_HOME",
-  "EASY_STATE_DIR",
-  "OPENCLAW_STATE_DIR",
-  "EASY_CONFIG_PATH",
-  "OPENCLAW_CONFIG_PATH",
+  "PLAYER_ONE_HOME",
+  "PLAYER_ONE_HOME",
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_CONFIG_PATH",
+  "PLAYER_ONE_CONFIG_PATH",
 ];
 
 let root = "";
@@ -187,7 +187,7 @@ function seedInstance(): void {
       "groq:vault": { type: "api_key", provider: "groq", keyRef: { source: "vault", provider: "easy", id: "item-1" } },
     },
   });
-  writeJson(path.join(state, "easy.json"), {
+  writeJson(path.join(state, "1p.json"), {
     gateway: { mode: "local", auth: { token: GATEWAY_CANARY } }, // secret-scan-ok: a test canary, not a credential
     meta: { lastTouchedVersion: "0.3.280" },
     agents: { defaults: { maxConcurrent: 4 }, list: [{ id: "main" }] },
@@ -237,18 +237,18 @@ function seedInstance(): void {
     "INSERT INTO team_chat_posts (id, body) VALUES (?, ?)",
     ["post-1", `here is the key ${CANARIES.teamChatPost} for the build`],
   );
-  getEasyDb()
+  getPlayerOneDb()
     .prepare("INSERT INTO api_keys (id, name, key_prefix, key_hash, scopes_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
     .run("key-1", "ci", "ek_live", CANARIES.apiKeyRow, "[]", 1);
-  getEasyDb()
+  getPlayerOneDb()
     .prepare("INSERT INTO api_keys (id, name, key_prefix, key_hash, scopes_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
     .run("key-service", HISTORY_READ_SERVICE_KEY_NAME, "ek_svc", "service-hash", '["history.read"]', 1);
-  const insertPeer = getEasyDb().prepare(
+  const insertPeer = getPlayerOneDb().prepare(
     "INSERT INTO a2a_peers (peer_id, key_id, public_key, label, is_self, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1)",
   );
   insertPeer.run("peer-self", "key-self", "pk-self", "This instance", 1);
   insertPeer.run("peer-other", "key-other", "pk-other", "A partner", 0);
-  getEasyDb()
+  getPlayerOneDb()
     .prepare("INSERT INTO ui_preferences (key, value_json, updated_at) VALUES (?, ?, ?)")
     .run("theme", '"dark"', "2026-09-30");
   getOrchestrationDb()
@@ -338,30 +338,30 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "instance-packer-"));
   state = path.join(root, "state");
   const nodeHome = path.join(root, "node");
-  home = path.join(nodeHome, ".openclaw");
+  home = path.join(nodeHome, ".1p");
   fs.mkdirSync(state, { recursive: true });
   fs.mkdirSync(home, { recursive: true });
   for (const key of ENV_KEYS) {
     delete process.env[key];
   }
   process.env.HOME = nodeHome;
-  process.env.EASY_STATE_DIR = state;
-  // The test runner's fast mode names the config `openclaw.json`; a fresh
-  // install names it `easy.json`, which is what this instance has.
-  process.env.EASY_CONFIG_PATH = path.join(state, "easy.json");
+  process.env.PLAYER_ONE_STATE_DIR = state;
+  // The test runner's fast mode names the config `1p.json`; a fresh
+  // install names it `1p.json`, which is what this instance has.
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(state, "1p.json");
   setOrchestrationDbPathForTests(path.join(state, "jobs", "orchestration.db"));
-  setEasyDbPathForTests(path.join(state, "easy.db"));
+  setPlayerOneDbPathForTests(path.join(state, "1p.db"));
   fs.mkdirSync(path.join(state, "jobs"), { recursive: true });
   getOrchestrationDb();
-  getEasyDb();
+  getPlayerOneDb();
   seedInstance();
 });
 
 afterEach(() => {
   closeOrchestrationDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setOrchestrationDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   env.restore();
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -394,7 +394,7 @@ describe("the instance packer without secrets", () => {
         censusKey({ kind: "path", root: "cfg", path: "browser/*/user-data" }),
         censusKey({ kind: "path", root: "home", path: "credentials" }),
         censusKey({ kind: "path", root: "state", path: "vault.db" }),
-        censusKey({ kind: "table", database: "easy.db", table: "api_keys" }),
+        censusKey({ kind: "table", database: "1p.db", table: "api_keys" }),
         censusKey({ kind: "table", database: "orchestration.db", table: "oauth_sessions" }),
         censusKey({ kind: "table", database: "orchestration.db", table: "webhook_endpoints" }),
         censusKey({ kind: "table", database: "orchestration.db", table: "webhook_registrations" }),
@@ -451,7 +451,7 @@ describe("the instance packer without secrets", () => {
     expect(bundle.configKeys).toEqual(["agents", "channels", "logging", "models"]);
 
     const rows = bundle.rows.map((row) => `${row.database}:${row.table}`);
-    expect(rows).toEqual(expect.arrayContaining(["easy.db:ui_preferences", "orchestration.db:agent_tags"]));
+    expect(rows).toEqual(expect.arrayContaining(["1p.db:ui_preferences", "orchestration.db:agent_tags"]));
     // Webhook names can be credentials: both tables stay behind without the tick.
     expect(rows).not.toContain("orchestration.db:webhook_endpoints");
     expect(rows).not.toContain("orchestration.db:webhook_registrations");
@@ -714,7 +714,7 @@ describe("the instance packer without secrets", () => {
     // the Fold key's shape and failed every backup without secrets. The
     // top-level `env` now stays behind without secrets, but a skill's own
     // environment travels with its names, and a reference names the variable.
-    const configPath = path.join(state, "easy.json");
+    const configPath = path.join(state, "1p.json");
     const config = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, Record<string, unknown>>;
     (config.env.vars as Record<string, string>).FOLD_TOKEN_G1 = canary("foldvar");
     config.skills = { entries: { fold: { enabled: true, env: { FOLD_TOKEN_G1: canary("skillvar") } } } };
@@ -750,7 +750,7 @@ describe("the instance packer without secrets", () => {
       env: {
         shellEnv: { enabled: true, timeoutMs: 1500 },
         vars: { EXTRA: "the target's own value", TARGET_ONLY: "kept" },
-        OPENCLAW_RESTART_AT: "1",
+        PLAYER_ONE_RESTART_AT: "1",
       },
       logging: { level: "debug" },
     };
@@ -767,7 +767,7 @@ describe("the instance packer without secrets", () => {
   it("redacts a credential-shaped config value under a key that does not say so", async () => {
     const inUrl = canary("mcpurl");
     const inQuery = ["AIza", "Sy", "A1b2C3d4E5f6G7h8J9k0L1m2N3p4Q5r6"].join("");
-    const configPath = path.join(state, "easy.json");
+    const configPath = path.join(state, "1p.json");
     const config = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, unknown>;
     config.mcp = { servers: { zap: { url: `https://actions.example.test/mcp/${inUrl}/sse`, enabled: true } } };
     config.skills = {
@@ -835,12 +835,12 @@ describe("the instance packer with secrets", () => {
     expect(entriesHolding(entries, CANARIES.whatsapp)).toEqual([
       "instance/secrets/files/state/credentials/whatsapp/default/creds.json",
     ]);
-    expect(entriesHolding(entries, CANARIES.apiKeyRow)).toEqual(["instance/secrets/rows/easy.db/api_keys.jsonl"]);
+    expect(entriesHolding(entries, CANARIES.apiKeyRow)).toEqual(["instance/secrets/rows/1p.db/api_keys.jsonl"]);
     // The runtime's own service key and this instance's own A2A identity never travel.
-    const apiKeyRows = entries.get("instance/secrets/rows/easy.db/api_keys.jsonl")!.toString("utf8");
+    const apiKeyRows = entries.get("instance/secrets/rows/1p.db/api_keys.jsonl")!.toString("utf8");
     expect(apiKeyRows).toContain('"key-1"');
     expect(apiKeyRows).not.toContain(HISTORY_READ_SERVICE_KEY_NAME);
-    const peers = entries.get("instance/rows/easy.db/a2a_peers.jsonl")!.toString("utf8");
+    const peers = entries.get("instance/rows/1p.db/a2a_peers.jsonl")!.toString("utf8");
     expect(peers).toContain('"peer-other"');
     expect(peers).not.toContain('"peer-self"');
     const dotEnv = bundle.files.find((file) => file.path === ".env");
@@ -928,14 +928,14 @@ describe("the token scan", () => {
     for (let index = 0; index < 150; index += 1) {
       await writer.append(`workspaces/ws-1/files/key-${index}.txt`, canary(`n${index}`));
     }
-    writer.noteMaskedStore("instance/rows/easy.db/engram_runs.jsonl");
+    writer.noteMaskedStore("instance/rows/1p.db/engram_runs.jsonl");
     writer.noteMaskedStore("instance/databases/state/usage.db");
     expect(writer.warnings).toHaveLength(EXPORT_WARNINGS_LISTED);
     expect(writer.warningCount).toBe(152);
     expect(writer.allWarnings).toHaveLength(152);
     expect(writer.allWarnings.filter((warning) => warning.kind === "masked")).toEqual([
       { kind: "masked", archivePath: "instance/databases/state/usage.db", group: "path:state:usage.db" },
-      { kind: "masked", archivePath: "instance/rows/easy.db/engram_runs.jsonl", group: "table:easy.db:engram_runs" },
+      { kind: "masked", archivePath: "instance/rows/1p.db/engram_runs.jsonl", group: "table:1p.db:engram_runs" },
     ]);
     await writer.close();
   });

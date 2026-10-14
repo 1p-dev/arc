@@ -16,8 +16,8 @@ export const INTERNAL_CONTEXT_MARKER = "Runtime context (internal):";
 
 /** Spellings earlier builds emitted, read until the legacy conversion rewrites stored transcripts. */
 export const LEGACY_INTERNAL_CONTEXT_MARKERS = [
-  "Easy runtime context (internal):",
-  "OpenClaw runtime context (internal):",
+  "Player One runtime context (internal):",
+  "Player One runtime context (internal):",
 ] as const;
 
 /** Every spelling a reader must accept, the emitted one first. */

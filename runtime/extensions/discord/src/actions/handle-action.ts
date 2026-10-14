@@ -1,9 +1,9 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { readNumberParam, readStringArrayParam, readStringParam } from "easy/plugin-sdk/agent-runtime";
-import { readBooleanParam } from "easy/plugin-sdk/boolean-param";
-import { resolveReactionMessageId } from "easy/plugin-sdk/channel-actions";
-import type { ChannelMessageActionContext } from "easy/plugin-sdk/channel-contract";
-import { normalizeInteractiveReply } from "easy/plugin-sdk/interactive-runtime";
+import { readNumberParam, readStringArrayParam, readStringParam } from "player-one/plugin-sdk/agent-runtime";
+import { readBooleanParam } from "player-one/plugin-sdk/boolean-param";
+import { resolveReactionMessageId } from "player-one/plugin-sdk/channel-actions";
+import type { ChannelMessageActionContext } from "player-one/plugin-sdk/channel-contract";
+import { normalizeInteractiveReply } from "player-one/plugin-sdk/interactive-runtime";
 import { buildDiscordInteractiveComponents } from "../shared-interactive.js";
 import { resolveDiscordChannelId } from "../targets.js";
 import { tryHandleDiscordMessageActionGuildAdmin } from "./handle-action.guild-admin.js";

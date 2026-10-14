@@ -35,8 +35,8 @@ function response(respond: ReturnType<typeof vi.fn>): RespondCall {
   return respond.mock.calls[0] as RespondCall;
 }
 
-const A = "easy-dev-fake/echo-32k";
-const B = "easy-dev-fake/echo-64k";
+const A = "player-one-dev-fake/echo-32k";
+const B = "player-one-dev-fake/echo-64k";
 
 describe("routing writes and the chain-entry level", () => {
   let root: string;

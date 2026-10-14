@@ -81,7 +81,7 @@
  * the one caller that has one.
  */
 import { normalizeThinkLevel, type ThinkLevel } from "../auto-reply/thinking.shared.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
@@ -157,7 +157,7 @@ export type SessionModelCandidate = {
 };
 
 export type SessionModelChoiceParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   /** The agent the session runs as, for the role default. */
   agentId?: string;
   /** Named for THIS run only; above the pin, and never written to the session. */
@@ -327,7 +327,7 @@ export function formatProviderNotConnectedRefusal(provider: string, candidate: s
  * Fails OPEN when the account order cannot be read.
  */
 export function resolveAgentProviderConnectedRefusal(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
   model: string;

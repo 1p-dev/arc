@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { patchChannelOnboardingAdapter, setDefaultChannelPluginRegistryForTests } from "./channel-test-helpers.js";
 import {
@@ -48,20 +48,20 @@ describe("setupChannels post-write hooks", () => {
   it("collects onboarding post-write hooks and runs them against the final config", async () => {
     const select = createQuickstartTelegramSelect();
     const afterConfigWritten = vi.fn(async () => {});
-    const configureInteractive = vi.fn(async ({ cfg }: { cfg: EasyConfig }) => ({
+    const configureInteractive = vi.fn(async ({ cfg }: { cfg: PlayerOneConfig }) => ({
       cfg: {
         ...cfg,
         channels: {
           ...cfg.channels,
           telegram: { ...cfg.channels?.telegram, botToken: "new-token" },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       accountId: "acct-1",
     }));
     const restore = patchChannelOnboardingAdapter("telegram", {
       configureInteractive,
       afterConfigWritten,
-      getStatus: vi.fn(async ({ cfg }: { cfg: EasyConfig }) => ({
+      getStatus: vi.fn(async ({ cfg }: { cfg: PlayerOneConfig }) => ({
         channel: "telegram",
         configured: Boolean(cfg.channels?.telegram?.botToken),
         statusLines: [],
@@ -72,7 +72,7 @@ describe("setupChannels post-write hooks", () => {
     const runtime = createExitThrowingRuntime();
 
     try {
-      const cfg = await setupChannels({} as EasyConfig, runtime, prompter, {
+      const cfg = await setupChannels({} as PlayerOneConfig, runtime, prompter, {
         quickstartDefaults: true,
         skipConfirm: true,
         onPostWriteHook: (hook) => {
@@ -89,7 +89,7 @@ describe("setupChannels post-write hooks", () => {
       });
 
       expect(afterConfigWritten).toHaveBeenCalledWith({
-        previousCfg: {} as EasyConfig,
+        previousCfg: {} as PlayerOneConfig,
         cfg,
         accountId: "acct-1",
         runtime,
@@ -112,7 +112,7 @@ describe("setupChannels post-write hooks", () => {
           },
         },
       ],
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       runtime,
     });
 

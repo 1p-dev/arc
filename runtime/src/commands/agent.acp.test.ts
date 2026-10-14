@@ -6,7 +6,7 @@ import * as acpManagerModule from "../acp/control-plane/manager.js";
 import { AcpRuntimeError } from "../acp/runtime/errors.js";
 import * as embeddedModule from "../agents/pi-embedded.js";
 import * as guardModule from "../agents/session-tool-result-guard-wrapper.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
@@ -29,10 +29,10 @@ const runtime: RuntimeEnv = {
 };
 
 async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
-  return withTempHomeBase(fn, { prefix: "easy-agent-acp-" });
+  return withTempHomeBase(fn, { prefix: "player-one-agent-acp-" });
 }
 
-function createAcpEnabledConfig(home: string, storePath: string): EasyConfig {
+function createAcpEnabledConfig(home: string, storePath: string): PlayerOneConfig {
   return {
     acp: {
       enabled: true,
@@ -58,7 +58,7 @@ function mockConfig(home: string, storePath: string) {
 function mockConfigWithAcpOverrides(
   home: string,
   storePath: string,
-  acpOverrides: Partial<NonNullable<EasyConfig["acp"]>>,
+  acpOverrides: Partial<NonNullable<PlayerOneConfig["acp"]>>,
 ) {
   const cfg = createAcpEnabledConfig(home, storePath);
   cfg.acp = {
@@ -115,7 +115,7 @@ function resolveReadySession(
 function mockAcpManager(params: {
   runTurn: (params: unknown) => Promise<void>;
   resolveSession?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
   }) => ReturnType<ReturnType<typeof acpManagerModule.getAcpSessionManager>["resolveSession"]>;
 }) {
@@ -224,7 +224,7 @@ function expectPersistedAcpTranscript(params: { storePath: string; userContent: 
 }
 
 async function runAcpSessionWithPolicyOverrides(params: {
-  acpOverrides: Partial<NonNullable<EasyConfig["acp"]>>;
+  acpOverrides: Partial<NonNullable<PlayerOneConfig["acp"]>>;
   resolveSession?: Parameters<typeof mockAcpManager>[0]["resolveSession"];
 }) {
   await withTempHome(async (home) => {
@@ -561,13 +561,13 @@ describe("agentCommand ACP runtime routing", () => {
   it.each([
     {
       name: "blocks ACP turns when ACP is disabled by policy",
-      acpOverrides: { enabled: false } satisfies Partial<NonNullable<EasyConfig["acp"]>>,
+      acpOverrides: { enabled: false } satisfies Partial<NonNullable<PlayerOneConfig["acp"]>>,
     },
     {
       name: "blocks ACP turns when ACP dispatch is disabled by policy",
       acpOverrides: {
         dispatch: { enabled: false },
-      } satisfies Partial<NonNullable<EasyConfig["acp"]>>,
+      } satisfies Partial<NonNullable<PlayerOneConfig["acp"]>>,
     },
   ])("$name", async ({ acpOverrides }) => {
     await runAcpSessionWithPolicyOverrides({ acpOverrides });

@@ -1,4 +1,4 @@
-import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
+import { defineSingleProviderPluginEntry } from "player-one/plugin-sdk/provider-entry";
 import { wrapVercelGatewayRouting } from "./gateway-routing.js";
 import { applyVercelAiGatewayConfig, vercelAiGatewayDefaultModelRef } from "./onboard.js";
 import { buildVercelAiGatewayProvider, VERCEL_AI_GATEWAY_PROVIDER_ID } from "./provider-catalog.js";

@@ -1,9 +1,9 @@
-import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
+import { createChannelReplyPipeline } from "player-one/plugin-sdk/channel-reply-pipeline";
 import {
   resolveCommandAuthorization,
   resolveCommandAuthorizedFromAuthorizers,
   resolveNativeCommandSessionTargets,
-} from "easy/plugin-sdk/command-auth";
+} from "player-one/plugin-sdk/command-auth";
 import {
   buildCommandTextFromArgs,
   findCommandByNativeName,
@@ -12,32 +12,32 @@ import {
   parseCommandArgs,
   resolveCommandArgMenu,
   type CommandArgs,
-} from "easy/plugin-sdk/command-auth";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { ChannelGroupPolicy } from "easy/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/command-auth";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { ChannelGroupPolicy } from "player-one/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
 import {
   normalizeTelegramCommandName,
   resolveTelegramCustomCommands,
   TELEGRAM_COMMAND_NAME_PATTERN,
-} from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/config-runtime";
 import type {
   ReplyToMode,
   TelegramAccountConfig,
   TelegramDirectConfig,
   TelegramGroupConfig,
   TelegramTopicConfig,
-} from "easy/plugin-sdk/config-runtime";
-import { ensureConfiguredBindingRouteReady, recordInboundSessionMetaSafe } from "easy/plugin-sdk/conversation-runtime";
-import { getAgentScopedMediaLocalRoots } from "easy/plugin-sdk/media-runtime";
-import { executePluginCommand, getPluginCommandSpecs, matchPluginCommand } from "easy/plugin-sdk/plugin-runtime";
-import { resolveChunkMode } from "easy/plugin-sdk/reply-runtime";
-import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { resolveThreadSessionKeys } from "easy/plugin-sdk/routing";
-import { danger, logVerbose } from "easy/plugin-sdk/runtime-env";
-import { getChildLogger } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/config-runtime";
+import { ensureConfiguredBindingRouteReady, recordInboundSessionMetaSafe } from "player-one/plugin-sdk/conversation-runtime";
+import { getAgentScopedMediaLocalRoots } from "player-one/plugin-sdk/media-runtime";
+import { executePluginCommand, getPluginCommandSpecs, matchPluginCommand } from "player-one/plugin-sdk/plugin-runtime";
+import { resolveChunkMode } from "player-one/plugin-sdk/reply-runtime";
+import { finalizeInboundContext } from "player-one/plugin-sdk/reply-runtime";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { resolveThreadSessionKeys } from "player-one/plugin-sdk/routing";
+import { danger, logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { getChildLogger } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import type { Bot, Context } from "grammy";
 import { resolveTelegramAccount } from "./accounts.js";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
@@ -85,7 +85,7 @@ type TelegramCommandAuthResult = {
 };
 
 export type RegisterTelegramHandlerParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   bot: Bot;
   mediaMaxBytes: number;
@@ -114,7 +114,7 @@ export type RegisterTelegramHandlerParams = {
 
 export type RegisterTelegramNativeCommandsParams = {
   bot: Bot;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime: RuntimeEnv;
   accountId: string;
   telegramCfg: TelegramAccountConfig;
@@ -139,7 +139,7 @@ export type RegisterTelegramNativeCommandsParams = {
 async function resolveTelegramCommandAuth(params: {
   msg: NonNullable<TelegramNativeCommandContext["message"]>;
   bot: Bot;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   telegramCfg: TelegramAccountConfig;
   readChannelAllowFromStore: TelegramBotDeps["readChannelAllowFromStore"];
@@ -407,8 +407,8 @@ export const registerTelegramNativeCommands = ({
   for (const issue of pluginCatalog.issues) {
     runtime.error?.(danger(issue));
   }
-  const loadFreshRuntimeConfig = (): EasyConfig => telegramDeps.loadConfig();
-  const resolveFreshTelegramConfig = (runtimeCfg: EasyConfig): TelegramAccountConfig => {
+  const loadFreshRuntimeConfig = (): PlayerOneConfig => telegramDeps.loadConfig();
+  const resolveFreshTelegramConfig = (runtimeCfg: PlayerOneConfig): TelegramAccountConfig => {
     try {
       return resolveTelegramAccount({
         cfg: runtimeCfg,
@@ -462,7 +462,7 @@ export const registerTelegramNativeCommands = ({
 
   const resolveCommandRuntimeContext = async (params: {
     msg: NonNullable<TelegramNativeCommandContext["message"]>;
-    runtimeCfg: EasyConfig;
+    runtimeCfg: PlayerOneConfig;
     isGroup: boolean;
     isForum: boolean;
     resolvedThreadId?: number;

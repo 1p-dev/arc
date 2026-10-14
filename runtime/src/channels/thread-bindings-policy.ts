@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeAccountId } from "../routing/session-key.js";
 
 export const DISCORD_THREAD_BINDING_CHANNEL = "discord";
@@ -128,7 +128,7 @@ export function resolveThreadBindingsEnabled(params: {
   return normalizeBoolean(params.channelEnabledRaw) ?? normalizeBoolean(params.sessionEnabledRaw) ?? true;
 }
 
-function resolveChannelThreadBindings(params: { cfg: EasyConfig; channel: string; accountId: string }): {
+function resolveChannelThreadBindings(params: { cfg: PlayerOneConfig; channel: string; accountId: string }): {
   root?: SessionThreadBindingsConfigShape;
   account?: SessionThreadBindingsConfigShape;
 } {
@@ -146,7 +146,7 @@ function resolveSpawnFlagKey(kind: ThreadBindingSpawnKind): "spawnSubagentSessio
 }
 
 export function resolveThreadBindingSpawnPolicy(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   accountId?: string;
   kind: ThreadBindingSpawnKind;
@@ -176,7 +176,7 @@ export function resolveThreadBindingSpawnPolicy(params: {
 }
 
 export function resolveThreadBindingIdleTimeoutMsForChannel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   accountId?: string;
 }): number {
@@ -188,7 +188,7 @@ export function resolveThreadBindingIdleTimeoutMsForChannel(params: {
 }
 
 export function resolveThreadBindingMaxAgeMsForChannel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   accountId?: string;
 }): number {
@@ -199,7 +199,7 @@ export function resolveThreadBindingMaxAgeMsForChannel(params: {
   });
 }
 
-function resolveThreadBindingChannelScope(params: { cfg: EasyConfig; channel: string; accountId?: string }) {
+function resolveThreadBindingChannelScope(params: { cfg: PlayerOneConfig; channel: string; accountId?: string }) {
   const channel = normalizeChannelId(params.channel);
   const accountId = normalizeAccountId(params.accountId);
   return resolveChannelThreadBindings({

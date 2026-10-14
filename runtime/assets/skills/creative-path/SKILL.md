@@ -2,7 +2,7 @@
 name: creative-path
 description: "Read before creating or setting up any platform primitive: a job, flow, agent, skill, trigger, channel binding, webhook, cron schedule, sandboxed bot, or any multi-step plan touching more than one of them. Scans the primitives for a smarter composition, such as an existing flow to extend, a trigger that removes an agent turn, or a specialist that beats improvising. Fires on make, build, create, author, set up, design or configure aimed at a primitive, not on file edits or direct answers."
 metadata:
-  easy:
+  player-one:
     emoji: "🪢"
     always: false
 tier: core
@@ -21,7 +21,7 @@ Read it whenever you're about to:
 
 Skip it for: trivial file edits, one-shot answers, or a fix inside an existing mechanism that's clearly the right place.
 
-Full system map lives in `easy-system`. This skill is only the lateral-thinking layer.
+Full system map lives in `player-one-system`. This skill is only the lateral-thinking layer.
 
 ## The pieces you compose
 
@@ -67,4 +67,4 @@ For depth on any primitive, read its router:
 - **`google-workspace`** -- anything Gmail / Calendar / Drive / Docs / Sheets.
 - **`things-we-can-do`** -- capability catalogue in operator terms.
 
-Full system map: `easy-system`.
+Full system map: `player-one-system`.

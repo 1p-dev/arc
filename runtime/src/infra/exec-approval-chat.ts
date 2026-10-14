@@ -17,7 +17,7 @@
  * (`channels/operator/request-entries.ts`), so they read the same in every
  * language. A chat that gets no buttons (a sender who is not the operator, a
  * channel without buttons, buttons turned off) gets one line with no words,
- * pointing to Easy, where the question waits.
+ * pointing to Player One, where the question waits.
  *
  * Who may press is checked again when a button is pressed, on its own terms:
  * the question's place comes from the turn that raised it, and a press is
@@ -28,7 +28,7 @@
  * the turn that reports the approved run is done (exec-approval-chat-typing.ts).
  */
 
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import type { InteractiveReply } from "../interactive/payload.js";
 import {
   INTERNAL_MESSAGE_CHANNEL,
@@ -48,14 +48,14 @@ import {
   buildFence,
   describeExecApprovalRequestQuestion,
   EXEC_APPROVAL_ANSWER_LABELS,
-  EXEC_APPROVAL_WAITING_IN_EASY_LINE,
+  EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE,
   execApprovalAllowedDecisions,
   resolveExecApprovalAgentName,
   type ExecApprovalReplyDecision,
 } from "./exec-approval-reply.js";
 import type { ExecApprovalRequest } from "./exec-approvals.js";
 
-export { EXEC_APPROVAL_WAITING_IN_EASY_LINE };
+export { EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE };
 
 /** A pressed button's value starts with this, as an operator choice's starts with `opr`. */
 export const EXEC_APPROVAL_CHOICE_PREFIX = "exa";
@@ -97,7 +97,7 @@ function readRecord(value: unknown): Record<string, unknown> | undefined {
  * account's own block first, then the channel's. Undefined when neither says.
  */
 export function resolveChannelExecApprovalsEnabled(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   channel: string,
   accountId?: string | null,
 ): boolean | undefined {
@@ -117,7 +117,7 @@ export function resolveChannelExecApprovalsEnabled(
  * `execApprovals.enabled` decides otherwise.
  */
 export function execApprovalChatButtonsApply(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel?: string | null;
   accountId?: string | null;
   senderIsOwner?: boolean | null;
@@ -140,7 +140,7 @@ export function execApprovalChatButtonsApply(params: {
  * The question as the chat reads it: the card's question and the command,
  * without the command's `[#hash]` reference (the buttons carry the id).
  */
-export function describeExecApprovalForChat(cfg: EasyConfig, request: ExecApprovalRequest): string {
+export function describeExecApprovalForChat(cfg: PlayerOneConfig, request: ExecApprovalRequest): string {
   const question = describeExecApprovalRequestQuestion(
     request.request,
     resolveExecApprovalAgentName(cfg, request.request.agentId),
@@ -172,7 +172,7 @@ export function execApprovalChatButtons(request: ExecApprovalRequest): Interacti
 type ChatDelivery = { channel: string; accountId?: string; conversationId: string; messageId: string };
 
 export type ExecApprovalChatHost = {
-  getConfig: () => EasyConfig;
+  getConfig: () => PlayerOneConfig;
   channelHasButtons: (channel: string, accountId?: string | null) => boolean;
   /** Sends the question; the messages it became, for editing later. */
   deliver: (params: {
@@ -190,7 +190,7 @@ export type ExecApprovalChatHost = {
   resolve: (params: { approvalId: string; decision: ExecApprovalReplyDecision; resolvedBy: string }) => Promise<void>;
   /** Whether this sender is the operator on this channel. */
   isOperatorSender: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     channel: string;
     accountId?: string;
     senderId: string;

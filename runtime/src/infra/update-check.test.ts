@@ -163,7 +163,7 @@ describe("formatGitInstallLabel", () => {
 
 describe("checkDepsStatus", () => {
   it("reports unknown, missing, stale, and ok states from lockfile markers", async () => {
-    const base = await fs.mkdtemp(path.join(os.tmpdir(), "easy-update-check-"));
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-update-check-"));
 
     await expect(checkDepsStatus({ root: base, manager: "unknown" })).resolves.toEqual({
       manager: "unknown",
@@ -214,7 +214,7 @@ describe("checkUpdateStatus", () => {
   });
 
   it("detects package installs for non-git roots", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-update-check-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-update-check-"));
     await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ packageManager: "npm@10.0.0" }), "utf8");
     await fs.writeFile(path.join(root, "package-lock.json"), "lock", "utf8");
     await fs.mkdir(path.join(root, "node_modules"), { recursive: true });

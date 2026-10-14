@@ -1,7 +1,7 @@
-import type { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveChannelGroupPolicy, resolveChannelGroupRequireMention } from "easy/plugin-sdk/config-runtime";
-import { resolveGroupSessionKey, resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
-import { normalizeGroupActivation } from "easy/plugin-sdk/reply-runtime";
+import type { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveChannelGroupPolicy, resolveChannelGroupRequireMention } from "player-one/plugin-sdk/config-runtime";
+import { resolveGroupSessionKey, resolveStorePath, SessionStore } from "player-one/plugin-sdk/config-runtime";
+import { normalizeGroupActivation } from "player-one/plugin-sdk/reply-runtime";
 
 export function resolveGroupPolicyFor(cfg: ReturnType<typeof loadConfig>, conversationId: string) {
   const groupId = resolveGroupSessionKey({

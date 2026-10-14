@@ -81,7 +81,7 @@ async function open(page, url) {
 
 /**
  * What a press opened: every new tab (its address and whether it can reach back), this tab's new address (a page in
- * Easy), the viewer. `how` is a click, Enter or Space on the focused element.
+ * Player One), the viewer. `how` is a click, Enter or Space on the focused element.
  */
 async function press(context, page, locator, how = "click") {
   const before = page.url();
@@ -173,7 +173,7 @@ for (const theme of themes) {
       p.engineEnter = await press(context, page, row(0).getByRole("link"), "Enter");
       p.engineSpace = await press(context, page, row(1).getByRole("link"), "Space");
       const mixed = section("mixed").locator('[data-view="List"] > li');
-      p.easyPage = await press(context, page, mixed.nth(0).getByText("Our opening prep chat"));
+      p.playerOnePage = await press(context, page, mixed.nth(0).getByText("Our opening prep chat"));
       p.twoLinks = await press(context, page, mixed.nth(1).getByText("Two places to look"));
       p.noLink = await press(context, page, mixed.nth(2).getByText(/no link/));
       p.refused = await press(context, page, mixed.nth(3).getByText(/Plain http/));

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { resolveGlobalSingleton } from "easy/plugin-sdk/text-runtime";
+import { resolveGlobalSingleton } from "player-one/plugin-sdk/text-runtime";
 
 /**
  * What the platform has sent on the fake channel, held in memory.
@@ -162,7 +162,7 @@ export function createDevFakeOutbox(nonce: string = randomBytes(3).toString("hex
   };
 }
 
-const OUTBOX_KEY = Symbol.for("easy.dev-fake-channel.outbox");
+const OUTBOX_KEY = Symbol.for("player-one.dev-fake-channel.outbox");
 
 /**
  * The process's one outbox. The loader may evaluate this module more than once

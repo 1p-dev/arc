@@ -2,7 +2,7 @@
 name: job-worker-code
 description: "Domain expertise for software engineering tasks: architecture, code structure, testing strategy, dependency analysis, implementation."
 metadata:
-  {"easy": {"emoji": "💻", "always": true}}
+  {"player-one": {"emoji": "💻", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

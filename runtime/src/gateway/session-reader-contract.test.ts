@@ -27,7 +27,7 @@ import { afterEach, describe, expect, test } from "vitest";
 // so the two services cannot drift in how they read the contract.
 import { checkShape } from "../../../services/search-indexer/contracts/gateway-session-reader/check-shape.mjs";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
-import { closeEasyDb, getEasyDb } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import { createApiKey } from "./api-keys-store.js";
 import { testState } from "./test-helpers.mocks.js";
 import { createGatewaySuiteHarness, installGatewayTestHooks, writeSessionStore } from "./test-helpers.server.js";
@@ -99,7 +99,7 @@ async function seedReaderFixture(): Promise<void> {
 }
 
 function seedReports(): void {
-  const insert = getEasyDb().prepare(
+  const insert = getPlayerOneDb().prepare(
     `INSERT INTO compaction_reports
        (sessionKey, operationId, reportEntryId, compactionEntryId, firstEntryId,
         lastEntryId, firstTurnNo, lastTurnNo, fromTs, toTs, report, createdAt)
@@ -139,9 +139,9 @@ describe("gateway session-reader wire contract", () => {
   test("catalog, history and reports match the shape the search indexer parses", async () => {
     await seedReaderFixture();
     // The harness reset unlinks the state dir between tests, so a cached
-    // getEasyDb() handle would point at a deleted inode and the seeded reports
+    // getPlayerOneDb() handle would point at a deleted inode and the seeded reports
     // would be invisible to the server. Drop it, start the runtime, then seed.
-    closeEasyDb();
+    closePlayerOneDb();
     const harness = await createGatewaySuiteHarness();
     seedReports();
 
@@ -203,7 +203,7 @@ describe("gateway session-reader wire contract", () => {
       entries: { ghost: { sessionId: "sess-ghost", updatedAt: Date.now() } },
       storePath,
     });
-    closeEasyDb();
+    closePlayerOneDb();
     const harness = await createGatewaySuiteHarness();
 
     try {

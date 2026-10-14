@@ -30,8 +30,8 @@ import {
   setOrchestrationDbPathForTests as setDbPathForTests,
   closeOrchestrationDb as closeDb,
   getOrchestrationDb,
-} from "../../runtime/src/easy-db/orchestration-store.js";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import {
   appendRuntimeEvent,
   applyTransition,
@@ -62,12 +62,12 @@ import {
   resumeArtifactRun,
   setFlowArtifactRuntimeDependenciesForTests,
 } from "../../runtime/src/flowdown/runtime/artifact-runner.js";
-import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
-import { setState } from "../../runtime/src/gateway/easy-registrations/runtime/runState.js";
+import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
+import { setState } from "../../runtime/src/gateway/player-one-registrations/runtime/runState.js";
 import {
   startDispatcher,
   stopDispatcher,
-} from "../../runtime/src/gateway/easy-registrations/runtime/dispatcher.js";
+} from "../../runtime/src/gateway/player-one-registrations/runtime/dispatcher.js";
 import { getInternalBus, publishEvent } from "../../runtime/src/flowdown/runtime/event-bus.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import type { FlowRun } from "../../runtime/src/flowdown/lib/types.js";

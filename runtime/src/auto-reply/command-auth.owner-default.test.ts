@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveCommandAuthorization } from "./command-auth.js";
 import type { MsgContext } from "./templating.js";
 import { installDiscordRegistryHooks } from "./test-helpers/command-auth-registry-fixture.js";
@@ -10,7 +10,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
   it("does not treat direct-message senders as owners when no ownerAllowFrom is configured", () => {
     const cfg = {
       channels: { discord: {} },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const ctx = {
       Provider: "discord",
@@ -33,7 +33,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
   it("does not treat group-chat senders as owners when no ownerAllowFrom is configured", () => {
     const cfg = {
       channels: { discord: {} },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const ctx = {
       Provider: "discord",
@@ -57,7 +57,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
     const cfg = {
       channels: { discord: {} },
       commands: { ownerAllowFrom: ["456"] },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const ctx = {
       Provider: "discord",
@@ -79,7 +79,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
     const cfg = {
       channels: { discord: {} },
       commands: { ownerAllowFrom: ["456"] },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const ctx = {
       Provider: "discord",
@@ -101,7 +101,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
     const cfg = {
       channels: { discord: {} },
       commands: { ownerAllowFrom: ["*"] },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const ctx = {
       Provider: "discord",
@@ -120,7 +120,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
   });
 
   it("senderIsOwner is true for internal operator.admin sessions", () => {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
 
     const ctx = {
       Provider: "webchat",
@@ -138,7 +138,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
   });
 
   it("senderIsOwner is true for a trusted owner cron run", () => {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     const ctx = {
       Provider: "cron-event",
       TrustedRunAuthority: "owner",
@@ -154,7 +154,7 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
   });
 
   it("does not apply trusted cron authority to another run class", () => {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     const ctx = {
       Provider: "heartbeat",
       TrustedRunAuthority: "owner",
@@ -188,7 +188,7 @@ describe("owner authority is a property of the session", () => {
   it("keeps a stamped session an owner session on a write-scoped connection", () => {
     const auth = resolveCommandAuthorization({
       ctx: internalCtx({ GatewayClientScopes: ["operator.write"], SessionOwnerAuthority: true }),
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       commandAuthorized: true,
     });
 
@@ -199,7 +199,7 @@ describe("owner authority is a property of the session", () => {
   it("refuses a session that never ran as owner on the same connection", () => {
     const auth = resolveCommandAuthorization({
       ctx: internalCtx({ GatewayClientScopes: ["operator.write"] }),
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       commandAuthorized: true,
     });
 
@@ -210,7 +210,7 @@ describe("owner authority is a property of the session", () => {
   it("names the connection as the source when the caller carries the admin scope", () => {
     const auth = resolveCommandAuthorization({
       ctx: internalCtx({ GatewayClientScopes: ["operator.admin"], SessionOwnerAuthority: true }),
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       commandAuthorized: true,
     });
 
@@ -224,7 +224,7 @@ describe("owner authority is a property of the session", () => {
         SessionOwnerAuthority: true,
         SenderIsExternalUser: true,
       }),
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       commandAuthorized: true,
     });
 
@@ -245,7 +245,7 @@ describe("owner authority is a property of the session", () => {
         SenderId: "789",
         GatewayClientScopes: ["operator.admin"],
       } as MsgContext,
-      cfg: { channels: { telegram: {} }, commands: { ownerAllowFrom: ["456"] } } as EasyConfig,
+      cfg: { channels: { telegram: {} }, commands: { ownerAllowFrom: ["456"] } } as PlayerOneConfig,
       commandAuthorized: true,
     });
 
@@ -258,7 +258,7 @@ describe("a sender the ingress could not verify", () => {
   const cfg = {
     channels: { discord: {} },
     commands: { ownerAllowFrom: ["456"] },
-  } as EasyConfig;
+  } as PlayerOneConfig;
   const ownerCtx = (extra: Partial<MsgContext> = {}) =>
     ({
       Provider: "discord",
@@ -295,7 +295,7 @@ describe("a sender the ingress could not verify", () => {
 
 describe("commands.allowFrom and a sender the ingress could not verify", () => {
   it("does not authorise commands by a matching identity it could not verify", () => {
-    const cfg = { channels: { discord: {} }, commands: { allowFrom: { discord: ["456"] } } } as unknown as EasyConfig;
+    const cfg = { channels: { discord: {} }, commands: { allowFrom: { discord: ["456"] } } } as unknown as PlayerOneConfig;
     const ctx = (extra: Partial<MsgContext> = {}) =>
       ({ Provider: "discord", Surface: "discord", From: "discord:456", SenderId: "456", ...extra }) as MsgContext;
     expect(resolveCommandAuthorization({ ctx: ctx(), cfg, commandAuthorized: true }).isAuthorizedSender).toBe(true);

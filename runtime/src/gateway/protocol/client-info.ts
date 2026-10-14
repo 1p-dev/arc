@@ -18,17 +18,17 @@
  */
 export const GATEWAY_CLIENT_IDS = {
   WEBCHAT_UI: "webchat-ui",
-  CONTROL_UI: "easy-control-ui",
+  CONTROL_UI: "player-one-control-ui",
   WEBCHAT: "webchat",
   CLI: "cli",
   GATEWAY_CLIENT: "gateway-client",
-  MACOS_APP: "openclaw-macos",
-  IOS_APP: "openclaw-ios",
-  ANDROID_APP: "openclaw-android",
+  MACOS_APP: "player-one-macos",
+  IOS_APP: "player-one-ios",
+  ANDROID_APP: "player-one-android",
   NODE_HOST: "node-host",
   TEST: "test",
   FINGERPRINT: "fingerprint",
-  PROBE: "openclaw-probe",
+  PROBE: "player-one-probe",
 } as const;
 
 export type GatewayClientId = (typeof GATEWAY_CLIENT_IDS)[keyof typeof GATEWAY_CLIENT_IDS];
@@ -41,7 +41,7 @@ export type GatewayClientId = (typeof GATEWAY_CLIENT_IDS)[keyof typeof GATEWAY_C
  * id it was built with, and a device paired years ago carries it on its row.
  */
 export const LEGACY_GATEWAY_CLIENT_IDS = {
-  CONTROL_UI: "openclaw-control-ui",
+  CONTROL_UI: "player-one-control-ui",
 } as const satisfies Partial<Record<keyof typeof GATEWAY_CLIENT_IDS, string>>;
 
 export type LegacyGatewayClientId = (typeof LEGACY_GATEWAY_CLIENT_IDS)[keyof typeof LEGACY_GATEWAY_CLIENT_IDS];

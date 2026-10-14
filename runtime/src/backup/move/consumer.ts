@@ -178,7 +178,7 @@ export function createBackupMove(
 }
 
 type Installed = { move?: BackupMove; unregister?: () => void };
-const installed = () => resolveGlobalSingleton<Installed>(Symbol.for("easy.backup-move"), () => ({}));
+const installed = () => resolveGlobalSingleton<Installed>(Symbol.for("player-one.backup-move"), () => ({}));
 
 /**
  * Join the shared transfer component, once per process. Returns at once; the

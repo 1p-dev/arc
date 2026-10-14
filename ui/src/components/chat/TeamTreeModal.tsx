@@ -412,7 +412,7 @@ export function TeamTreeModal({
     const grab = grabRef.current;
     if (!viewport || !grab || grab.pointerId !== event.pointerId) return;
     // A move with no button down is a release this window never saw: past
-    // the browser edge, or out of the Rider panel into the extension's own
+    // the browser edge, or out of the Sidekick panel into the extension's own
     // chrome, the pointer-up went to another window and no up, cancel or
     // blur reached us (operator, 2026-09-16: the drag stuck to the pointer).
     if (event.buttons === 0) {

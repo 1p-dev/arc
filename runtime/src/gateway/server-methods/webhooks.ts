@@ -4,7 +4,7 @@
 // resolveDeliveryTarget, which are gateway-internal. The lifecycle verbs
 // (webhook.list / setEnabled / endpoint.revoke / consumer.revoke) are
 // registered by the flip over the same registry; see
-// gateway/easy-registrations/webhooks/webhookVerbs.ts.
+// gateway/player-one-registrations/webhooks/webhookVerbs.ts.
 
 import { loadConfig } from "../../config/config.js";
 import type { WebhookAuth } from "../../infra/webhook-endpoints.js";

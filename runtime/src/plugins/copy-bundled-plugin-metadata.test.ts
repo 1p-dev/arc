@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { copyBundledPluginMetadata, rewritePackageExtensions } from "../../scripts/copy-bundled-plugin-metadata.mjs";
 
 const tempDirs: string[] = [];
-const excludeOptionalEnv = { OPENCLAW_INCLUDE_OPTIONAL_BUNDLED: "0" } as const;
+const excludeOptionalEnv = { PLAYER_ONE_INCLUDE_OPTIONAL_BUNDLED: "0" } as const;
 const copyBundledPluginMetadataWithEnv = copyBundledPluginMetadata as (params?: {
   repoRoot?: string;
   env?: NodeJS.ProcessEnv;
@@ -36,28 +36,28 @@ describe("rewritePackageExtensions", () => {
 
 describe("copyBundledPluginMetadata", () => {
   it("copies plugin manifests, package metadata, and local skill directories", () => {
-    const repoRoot = makeRepoRoot("easy-bundled-plugin-meta-");
+    const repoRoot = makeRepoRoot("player-one-bundled-plugin-meta-");
     const pluginDir = path.join(repoRoot, "extensions", "acpx");
     fs.mkdirSync(path.join(pluginDir, "skills", "acp-router"), { recursive: true });
     fs.writeFileSync(path.join(pluginDir, "skills", "acp-router", "SKILL.md"), "# ACP Router\n", "utf8");
-    writeJson(path.join(pluginDir, "openclaw.plugin.json"), {
+    writeJson(path.join(pluginDir, "1p.plugin.json"), {
       id: "acpx",
       configSchema: { type: "object" },
       skills: ["./skills"],
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@openclaw/acpx",
+      name: "@player-one/acpx",
       openclaw: { extensions: ["./index.ts"] },
     });
 
     copyBundledPluginMetadata({ repoRoot });
 
-    expect(fs.existsSync(path.join(repoRoot, "dist", "extensions", "acpx", "openclaw.plugin.json"))).toBe(true);
+    expect(fs.existsSync(path.join(repoRoot, "dist", "extensions", "acpx", "1p.plugin.json"))).toBe(true);
     expect(
       fs.readFileSync(path.join(repoRoot, "dist", "extensions", "acpx", "skills", "acp-router", "SKILL.md"), "utf8"),
     ).toContain("ACP Router");
     const bundledManifest = JSON.parse(
-      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "acpx", "openclaw.plugin.json"), "utf8"),
+      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "acpx", "1p.plugin.json"), "utf8"),
     ) as { skills?: string[] };
     expect(bundledManifest.skills).toEqual(["./skills"]);
     const packageJson = JSON.parse(
@@ -67,7 +67,7 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("relocates node_modules-backed skill paths into bundled-skills and rewrites the manifest", () => {
-    const repoRoot = makeRepoRoot("easy-bundled-plugin-node-modules-");
+    const repoRoot = makeRepoRoot("player-one-bundled-plugin-node-modules-");
     const pluginDir = path.join(repoRoot, "extensions", "tlon");
     const storeSkillDir = path.join(
       repoRoot,
@@ -88,13 +88,13 @@ describe("copyBundledPluginMetadata", () => {
       path.join(pluginDir, "node_modules", "@tloncorp", "tlon-skill"),
       process.platform === "win32" ? "junction" : "dir",
     );
-    writeJson(path.join(pluginDir, "openclaw.plugin.json"), {
+    writeJson(path.join(pluginDir, "1p.plugin.json"), {
       id: "tlon",
       configSchema: { type: "object" },
       skills: ["node_modules/@tloncorp/tlon-skill"],
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@openclaw/tlon",
+      name: "@player-one/tlon",
       openclaw: { extensions: ["./index.ts"] },
     });
     const staleNodeModulesSkillDir = path.join(
@@ -125,25 +125,25 @@ describe("copyBundledPluginMetadata", () => {
     expect(fs.existsSync(path.join(copiedSkillDir, "node_modules"))).toBe(false);
     expect(fs.existsSync(path.join(repoRoot, "dist", "extensions", "tlon", "node_modules"))).toBe(false);
     const bundledManifest = JSON.parse(
-      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "tlon", "openclaw.plugin.json"), "utf8"),
+      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "tlon", "1p.plugin.json"), "utf8"),
     ) as { skills?: string[] };
     expect(bundledManifest.skills).toEqual(["./bundled-skills/@tloncorp/tlon-skill"]);
   });
 
   it("falls back to repo-root hoisted node_modules skill paths", () => {
-    const repoRoot = makeRepoRoot("easy-bundled-plugin-hoisted-skill-");
+    const repoRoot = makeRepoRoot("player-one-bundled-plugin-hoisted-skill-");
     const pluginDir = path.join(repoRoot, "extensions", "tlon");
     const hoistedSkillDir = path.join(repoRoot, "node_modules", "@tloncorp", "tlon-skill");
     fs.mkdirSync(hoistedSkillDir, { recursive: true });
     fs.writeFileSync(path.join(hoistedSkillDir, "SKILL.md"), "# Hoisted Tlon Skill\n", "utf8");
     fs.mkdirSync(pluginDir, { recursive: true });
-    writeJson(path.join(pluginDir, "openclaw.plugin.json"), {
+    writeJson(path.join(pluginDir, "1p.plugin.json"), {
       id: "tlon",
       configSchema: { type: "object" },
       skills: ["node_modules/@tloncorp/tlon-skill"],
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@openclaw/tlon",
+      name: "@player-one/tlon",
       openclaw: { extensions: ["./index.ts"] },
     });
 
@@ -156,22 +156,22 @@ describe("copyBundledPluginMetadata", () => {
       ),
     ).toContain("Hoisted Tlon Skill");
     const bundledManifest = JSON.parse(
-      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "tlon", "openclaw.plugin.json"), "utf8"),
+      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "tlon", "1p.plugin.json"), "utf8"),
     ) as { skills?: string[] };
     expect(bundledManifest.skills).toEqual(["./bundled-skills/@tloncorp/tlon-skill"]);
   });
 
   it("omits missing declared skill paths and removes stale generated outputs", () => {
-    const repoRoot = makeRepoRoot("easy-bundled-plugin-missing-skill-");
+    const repoRoot = makeRepoRoot("player-one-bundled-plugin-missing-skill-");
     const pluginDir = path.join(repoRoot, "extensions", "tlon");
     fs.mkdirSync(pluginDir, { recursive: true });
-    writeJson(path.join(pluginDir, "openclaw.plugin.json"), {
+    writeJson(path.join(pluginDir, "1p.plugin.json"), {
       id: "tlon",
       configSchema: { type: "object" },
       skills: ["node_modules/@tloncorp/tlon-skill"],
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@openclaw/tlon",
+      name: "@player-one/tlon",
       openclaw: { extensions: ["./index.ts"] },
     });
     const staleBundledSkillDir = path.join(
@@ -191,7 +191,7 @@ describe("copyBundledPluginMetadata", () => {
     copyBundledPluginMetadata({ repoRoot });
 
     const bundledManifest = JSON.parse(
-      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "tlon", "openclaw.plugin.json"), "utf8"),
+      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "tlon", "1p.plugin.json"), "utf8"),
     ) as { skills?: string[] };
     expect(bundledManifest.skills).toEqual([]);
     expect(fs.existsSync(path.join(repoRoot, "dist", "extensions", "tlon", "bundled-skills"))).toBe(false);
@@ -199,17 +199,17 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("retries transient skill copy races from concurrent runtime postbuilds", () => {
-    const repoRoot = makeRepoRoot("easy-bundled-plugin-retry-");
+    const repoRoot = makeRepoRoot("player-one-bundled-plugin-retry-");
     const pluginDir = path.join(repoRoot, "extensions", "diffs");
     fs.mkdirSync(path.join(pluginDir, "skills", "diffs"), { recursive: true });
     fs.writeFileSync(path.join(pluginDir, "skills", "diffs", "SKILL.md"), "# Diffs\n", "utf8");
-    writeJson(path.join(pluginDir, "openclaw.plugin.json"), {
+    writeJson(path.join(pluginDir, "1p.plugin.json"), {
       id: "diffs",
       configSchema: { type: "object" },
       skills: ["./skills"],
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@openclaw/diffs",
+      name: "@player-one/diffs",
       openclaw: { extensions: ["./index.ts"] },
     });
 
@@ -237,7 +237,7 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("removes generated outputs for plugins no longer present in source", () => {
-    const repoRoot = makeRepoRoot("easy-bundled-plugin-removed-");
+    const repoRoot = makeRepoRoot("player-one-bundled-plugin-removed-");
     const staleBundledSkillDir = path.join(
       repoRoot,
       "dist",
@@ -256,13 +256,13 @@ describe("copyBundledPluginMetadata", () => {
       "export default {}\n",
       "utf8",
     );
-    writeJson(path.join(repoRoot, "dist", "extensions", "removed-plugin", "openclaw.plugin.json"), {
+    writeJson(path.join(repoRoot, "dist", "extensions", "removed-plugin", "1p.plugin.json"), {
       id: "removed-plugin",
       configSchema: { type: "object" },
       skills: ["./bundled-skills/@scope/skill"],
     });
     writeJson(path.join(repoRoot, "dist", "extensions", "removed-plugin", "package.json"), {
-      name: "@openclaw/removed-plugin",
+      name: "@player-one/removed-plugin",
     });
     fs.mkdirSync(path.join(repoRoot, "extensions"), { recursive: true });
 
@@ -272,18 +272,18 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("removes stale dist outputs when a source extension directory no longer has a manifest", () => {
-    const repoRoot = makeRepoRoot("easy-bundled-plugin-manifestless-source-");
+    const repoRoot = makeRepoRoot("player-one-bundled-plugin-manifestless-source-");
     const sourcePluginDir = path.join(repoRoot, "extensions", "google-gemini-cli-auth");
     fs.mkdirSync(path.join(sourcePluginDir, "node_modules"), { recursive: true });
     const staleDistDir = path.join(repoRoot, "dist", "extensions", "google-gemini-cli-auth");
     fs.mkdirSync(staleDistDir, { recursive: true });
     fs.writeFileSync(path.join(staleDistDir, "index.js"), "export default {}\n", "utf8");
-    writeJson(path.join(staleDistDir, "openclaw.plugin.json"), {
+    writeJson(path.join(staleDistDir, "1p.plugin.json"), {
       id: "google-gemini-cli-auth",
       configSchema: { type: "object" },
     });
     writeJson(path.join(staleDistDir, "package.json"), {
-      name: "@openclaw/google-gemini-cli-auth",
+      name: "@player-one/google-gemini-cli-auth",
     });
 
     copyBundledPluginMetadata({ repoRoot });
@@ -292,15 +292,15 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("skips metadata for optional bundled clusters only when explicitly disabled", () => {
-    const repoRoot = makeRepoRoot("easy-bundled-plugin-optional-skip-");
+    const repoRoot = makeRepoRoot("player-one-bundled-plugin-optional-skip-");
     const pluginDir = path.join(repoRoot, "extensions", "acpx");
     fs.mkdirSync(pluginDir, { recursive: true });
-    writeJson(path.join(pluginDir, "openclaw.plugin.json"), {
+    writeJson(path.join(pluginDir, "1p.plugin.json"), {
       id: "acpx",
       configSchema: { type: "object" },
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@openclaw/acpx-plugin",
+      name: "@player-one/acpx-plugin",
       openclaw: { extensions: ["./index.ts"] },
     });
 
@@ -310,18 +310,18 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("still bundles previously released optional plugins without the opt-in env", () => {
-    const repoRoot = makeRepoRoot("easy-bundled-plugin-released-optional-");
+    const repoRoot = makeRepoRoot("player-one-bundled-plugin-released-optional-");
     const pluginDir = path.join(repoRoot, "extensions", "whatsapp");
     fs.mkdirSync(pluginDir, { recursive: true });
-    writeJson(path.join(pluginDir, "openclaw.plugin.json"), {
+    writeJson(path.join(pluginDir, "1p.plugin.json"), {
       id: "whatsapp",
       configSchema: { type: "object" },
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@openclaw/whatsapp",
+      name: "@player-one/whatsapp",
       openclaw: {
         extensions: ["./index.ts"],
-        install: { npmSpec: "@openclaw/whatsapp" },
+        install: { npmSpec: "@player-one/whatsapp" },
       },
     });
 

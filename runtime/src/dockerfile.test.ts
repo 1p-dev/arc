@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { requireEasyEnvAlias } from "./canon/env-names.js";
+import { requirePlayerOneEnvAlias } from "./canon/env-names.js";
 
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const dockerfilePath = join(repoRoot, "Dockerfile");
@@ -12,22 +12,22 @@ describe("Dockerfile", () => {
   it("uses shared multi-arch base image refs for all root Node stages", async () => {
     const dockerfile = await readFile(dockerfilePath, "utf8");
     // The dual-ARG compat shape (1.2 flip): the legacy ARG carries the pinned
-    // digest default, the Easy ARG defaults to it. Legacy names composed from
+    // digest default, the Player One ARG defaults to it. Legacy names composed from
     // the canon pair so no legacy literal lands here for a future sweep.
-    const image = requireEasyEnvAlias("EASY_NODE_BOOKWORM_IMAGE").legacy;
-    const slim = requireEasyEnvAlias("EASY_NODE_BOOKWORM_SLIM_IMAGE").legacy;
+    const image = requirePlayerOneEnvAlias("PLAYER_ONE_NODE_BOOKWORM_IMAGE").legacy;
+    const slim = requirePlayerOneEnvAlias("PLAYER_ONE_NODE_BOOKWORM_SLIM_IMAGE").legacy;
     expect(dockerfile).toContain(
       `ARG ${image}="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"`,
     );
-    expect(dockerfile).toContain(`ARG EASY_NODE_BOOKWORM_IMAGE=\${${image}}`);
+    expect(dockerfile).toContain(`ARG PLAYER_ONE_NODE_BOOKWORM_IMAGE=\${${image}}`);
     expect(dockerfile).toContain(
       `ARG ${slim}="node:24-bookworm-slim@sha256:e8e2e91b1378f83c5b2dd15f0247f34110e2fe895f6ca7719dbb780f929368eb"`,
     );
-    expect(dockerfile).toContain(`ARG EASY_NODE_BOOKWORM_SLIM_IMAGE=\${${slim}}`);
-    expect(dockerfile).toContain("FROM ${EASY_NODE_BOOKWORM_IMAGE} AS ext-deps");
-    expect(dockerfile).toContain("FROM ${EASY_NODE_BOOKWORM_IMAGE} AS build");
-    expect(dockerfile).toContain("FROM ${EASY_NODE_BOOKWORM_IMAGE} AS base-default");
-    expect(dockerfile).toContain("FROM ${EASY_NODE_BOOKWORM_SLIM_IMAGE} AS base-slim");
+    expect(dockerfile).toContain(`ARG PLAYER_ONE_NODE_BOOKWORM_SLIM_IMAGE=\${${slim}}`);
+    expect(dockerfile).toContain("FROM ${PLAYER_ONE_NODE_BOOKWORM_IMAGE} AS ext-deps");
+    expect(dockerfile).toContain("FROM ${PLAYER_ONE_NODE_BOOKWORM_IMAGE} AS build");
+    expect(dockerfile).toContain("FROM ${PLAYER_ONE_NODE_BOOKWORM_IMAGE} AS base-default");
+    expect(dockerfile).toContain("FROM ${PLAYER_ONE_NODE_BOOKWORM_SLIM_IMAGE} AS base-slim");
     expect(dockerfile).toContain("current multi-arch manifest list entry");
     expect(dockerfile).not.toContain("current amd64 entry");
   });
@@ -35,7 +35,7 @@ describe("Dockerfile", () => {
   it("installs optional browser dependencies after pnpm install", async () => {
     const dockerfile = await readFile(dockerfilePath, "utf8");
     const installIndex = dockerfile.indexOf("pnpm install --frozen-lockfile");
-    const browserArgIndex = dockerfile.indexOf("ARG EASY_INSTALL_BROWSER");
+    const browserArgIndex = dockerfile.indexOf("ARG PLAYER_ONE_INSTALL_BROWSER");
 
     expect(installIndex).toBeGreaterThan(-1);
     expect(browserArgIndex).toBeGreaterThan(-1);
@@ -57,7 +57,7 @@ describe("Dockerfile", () => {
     expect(dockerfile).not.toContain("last-known-good-versions-with-downloads.json");
   });
 
-  it("type-checks Easy before the release image build", async () => {
+  it("type-checks Player One before the release image build", async () => {
     const dockerfile = await readFile(releaseDockerfilePath, "utf8");
     const typecheckIndex = dockerfile.indexOf("RUN pnpm typecheck");
     const buildIndex = dockerfile.indexOf('GIT_COMMIT="${BUILD_COMMIT}" pnpm build:docker');
@@ -77,9 +77,9 @@ describe("Dockerfile", () => {
   it("pins bundled plugin discovery to copied source extensions in runtime images", async () => {
     const dockerfile = await readFile(dockerfilePath, "utf8");
     // Deliberately the legacy spelling (1.2 flip): an image-baked EASY_*
-    // default would outrank a chart-set legacy override under the Easy-wins
+    // default would outrank a chart-set legacy override under the Player One-wins
     // mapping in start.sh. Composed from the canon pair.
-    expect(dockerfile).toContain(`ENV ${requireEasyEnvAlias("EASY_BUNDLED_PLUGINS_DIR").legacy}=/app/extensions`);
+    expect(dockerfile).toContain(`ENV ${requirePlayerOneEnvAlias("PLAYER_ONE_BUNDLED_PLUGINS_DIR").legacy}=/app/extensions`);
   });
 
   it("normalizes plugin and agent paths permissions in image layers", async () => {
@@ -89,7 +89,7 @@ describe("Dockerfile", () => {
     expect(dockerfile).toContain('find "$dir" -type f -exec chmod 644 {} +');
   });
 
-  it("Docker GPG fingerprint awk uses correct quoting for EASY_SANDBOX=1 build", async () => {
+  it("Docker GPG fingerprint awk uses correct quoting for PLAYER_ONE_SANDBOX=1 build", async () => {
     const dockerfile = await readFile(dockerfilePath, "utf8");
     expect(dockerfile).toContain('== "fpr" {');
     expect(dockerfile).not.toContain('\\"fpr\\"');
@@ -109,7 +109,7 @@ describe("Dockerfile", () => {
  * hand-written list of COPY lines, and a module those three import has to be
  * on that list or esbuild cannot resolve it. That list went stale the day the
  * extension ids gained an owner (9501ce6a2): the stage failed with
- * `Could not resolve "../infra/rider-extension-ids.js"`, and nothing caught it,
+ * `Could not resolve "../infra/sidekick-extension-ids.js"`, and nothing caught it,
  * because a bare-metal deploy does not build this image. A tagged release
  * would have.
  *

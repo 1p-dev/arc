@@ -1,7 +1,7 @@
 ---
 name: success-core
 description: "The always-applies customer-success method — the gates, the desired-outcome spine, and the order of work behind every onboarding, health call, QBR, save, and renewal, whatever the branch."
-metadata: {"easy": {"emoji": "🤝", "always": false}}
+metadata: {"player-one": {"emoji": "🤝", "always": false}}
 disable-model-invocation: true
 ---
 

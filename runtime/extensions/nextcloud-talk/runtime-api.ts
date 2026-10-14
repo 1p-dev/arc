@@ -1,4 +1,4 @@
 // Private runtime barrel for the bundled Nextcloud Talk extension.
 // Keep this barrel thin and aligned with the local extension surface.
 
-export * from "easy/plugin-sdk/nextcloud-talk";
+export * from "player-one/plugin-sdk/nextcloud-talk";

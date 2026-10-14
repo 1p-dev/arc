@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const ensureConfiguredBindingRouteReadyMock = vi.hoisted(() => vi.fn());
 const resolveConfiguredBindingRouteMock = vi.hoisted(() => vi.fn());
 
-vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/conversation-runtime")>();
+vi.mock("player-one/plugin-sdk/conversation-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/conversation-runtime")>();
   return {
     ...actual,
     ensureConfiguredBindingRouteReady: (...args: unknown[]) => ensureConfiguredBindingRouteReadyMock(...args),
@@ -145,7 +145,7 @@ function createBasePreflightParams(overrides?: Record<string, unknown>) {
       cfg: DEFAULT_PREFLIGHT_CFG,
       discordConfig: {
         allowBots: true,
-      } as NonNullable<import("../../../../src/config/config.js").EasyConfig["channels"]>["discord"],
+      } as NonNullable<import("../../../../src/config/config.js").PlayerOneConfig["channels"]>["discord"],
       data: createGuildEvent({
         channelId: CHANNEL_ID,
         guildId: GUILD_ID,
@@ -157,7 +157,7 @@ function createBasePreflightParams(overrides?: Record<string, unknown>) {
     }),
     discordConfig: {
       allowBots: true,
-    } as NonNullable<import("../../../../src/config/config.js").EasyConfig["channels"]>["discord"],
+    } as NonNullable<import("../../../../src/config/config.js").PlayerOneConfig["channels"]>["discord"],
     ...overrides,
   } satisfies Parameters<typeof preflightDiscordMessage>[0];
 }
@@ -178,7 +178,7 @@ function createDirectPreflightParams(params: { authorId: string; messageId: stri
     discordConfig: {
       allowBots: true,
       dmPolicy: "open",
-    } as NonNullable<import("../../../../src/config/config.js").EasyConfig["channels"]>["discord"],
+    } as NonNullable<import("../../../../src/config/config.js").PlayerOneConfig["channels"]>["discord"],
     data: {
       channel_id: DM_CHANNEL_ID,
       author: message.author,

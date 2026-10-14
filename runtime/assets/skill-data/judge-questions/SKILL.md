@@ -4,7 +4,7 @@ description: "Designing judge questions and reading the answers: the three primi
 parent: judge-router
 tier: deferred
 metadata:
-  easy:
+  player-one:
     emoji: "⚖️"
 disable-model-invocation: true
 ---

@@ -9,7 +9,7 @@ describe("persistBrowserProxyFiles", () => {
   let tempHome: TempHomeEnv;
 
   beforeEach(async () => {
-    tempHome = await createTempHomeEnv("easy-browser-proxy-files-");
+    tempHome = await createTempHomeEnv("player-one-browser-proxy-files-");
   });
 
   afterEach(async () => {
@@ -29,7 +29,7 @@ describe("persistBrowserProxyFiles", () => {
     const savedPath = mapping.get(sourcePath);
     expect(typeof savedPath).toBe("string");
     expect(path.normalize(savedPath ?? "")).toContain(
-      `${path.sep}.openclaw${path.sep}media${path.sep}browser${path.sep}`,
+      `${path.sep}.player-one${path.sep}media${path.sep}browser${path.sep}`,
     );
     await expect(fs.readFile(savedPath ?? "", "utf8")).resolves.toBe("hello from browser proxy");
   });
@@ -47,6 +47,6 @@ describe("persistBrowserProxyFiles", () => {
       ]),
     ).rejects.toThrow("Media exceeds 5MB limit");
 
-    await expect(fs.stat(path.join(tempHome.home, ".openclaw", "media", "browser"))).rejects.toThrow();
+    await expect(fs.stat(path.join(tempHome.home, ".1p", "media", "browser"))).rejects.toThrow();
   });
 });

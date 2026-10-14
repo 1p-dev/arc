@@ -47,16 +47,16 @@ Start Qdrant first, then Fold, which declares `depends_on: qdrant`.
 | `QDRANT_URL` | `http://qdrant:6334` | the vector store |
 | `ADMIN_BOOTSTRAP_TOKEN` | `FOLD_TOKEN` | provisions the admin key on a first start |
 | `ADMIN_API_KEY` | `FOLD_TOKEN` | the key the runtime then presents |
-| `LLM_PROVIDER_OPENCLAW_BASE_URL` | `http://gateway:18789/v1` | the runtime's OpenAI-compatible endpoint |
-| `LLM_PROVIDER_OPENCLAW_MODEL` | `agent:passthrough` | routes to the passthrough agent |
-| `LLM_PROVIDER_OPENCLAW_API_KEY` | the runtime token | how Fold authenticates to it |
+| `LLM_PROVIDER_PLAYER_ONE_BASE_URL` | `http://gateway:18789/v1` | the runtime's OpenAI-compatible endpoint |
+| `LLM_PROVIDER_PLAYER_ONE_MODEL` | `agent:passthrough` | routes to the passthrough agent |
+| `LLM_PROVIDER_PLAYER_ONE_API_KEY` | the runtime token | how Fold authenticates to it |
 | `FILE_WATCHER_ENABLED` | `false` | Fold's own watcher, off by design |
 
 Three of those repay a second look.
 
 The two admin variables carry the same value on purpose: the first bootstraps the key, the second is what is checked afterwards. Point them at one token and the runtime uses that token for everything.
 
-The `LLM_PROVIDER_OPENCLAW_*` block sends Fold back to the runtime for the summarising and embedding it needs, so indexing runs on the installation's own provider accounts rather than a second set of keys. The endpoint is governed by `gateway.http.endpoints.chatCompletions.enabled`, which the container bootstrap in `runtime/src/config/container-bootstrap.ts` enables when it is absent. `OPENROUTER_API_KEY` is passed through for an installation that would rather Fold used an account of its own; the shipped stack sets `OPENROUTER_LLM_ENABLED` to `false` and routes through the runtime instead.
+The `LLM_PROVIDER_PLAYER_ONE_*` block sends Fold back to the runtime for the summarising and embedding it needs, so indexing runs on the installation's own provider accounts rather than a second set of keys. The endpoint is governed by `gateway.http.endpoints.chatCompletions.enabled`, which the container bootstrap in `runtime/src/config/container-bootstrap.ts` enables when it is absent. `OPENROUTER_API_KEY` is passed through for an installation that would rather Fold used an account of its own; the shipped stack sets `OPENROUTER_LLM_ENABLED` to `false` and routes through the runtime instead.
 
 `FILE_WATCHER_ENABLED` is read by Fold without any prefix. A `FOLD_`-prefixed spelling is inert, so a stack that believes it has turned the watcher off with `FOLD_FILE_WATCHER_ENABLED` has not. It is off here because indexing is driven from the runtime side, which keeps the pipeline the same on a developer's machine as in a hosted deployment.
 
@@ -72,7 +72,7 @@ Expected result: the container's health check passes. `GET /health` on port 3030
 | `FOLD_TOKEN` | `runtime/src/knowledge/fold-endpoint-credentials.ts` | resolved through the vault |
 | `FOLD_WORKSPACE_PREFIX` | `runtime/src/canon/paths.ts` | Fold's mount point for the workspace root |
 
-The URL is environment first and configuration second: `FOLD_URL`, else `fold.url` in `easy.json` under `~/.easy` on a fresh install. The runtime reads that file once and caches it, so an edit needs a restart.
+The URL is environment first and configuration second: `FOLD_URL`, else `fold.url` in `1p.json` under `~/.1p` on a fresh install. The runtime reads that file once and caches it, so an edit needs a restart.
 
 Give the token once, in `FOLD_TOKEN` or in `fold.token`. On first resolution the runtime moves it into the vault and removes the plain value from the config file and from the dotenv, unless the installation is on the legacy-compatible vault profile. `FOLD_ENDPOINTS` declares further endpoints, each naming its own token variable.
 
@@ -91,8 +91,8 @@ Expected result: after a restart, the Fold tools stop answering `fold_not_config
 | `SEARCH_INDEXER_GATEWAY_API_KEY_FILE` | the mounted credential file | see below |
 | `SEARCH_INDEXER_GATEWAY_HEALTH_URL` | `http://gateway:18789/health` | optional, and it changes the start sequence |
 | `SEARCH_INDEXER_OPENCLAW_CONFIG_PATH` | `/openclaw/openclaw.json` | required; agents and skills are read from it. Read at exactly this path, with no fallback. In a container deploy it is the link the runtime's setup keeps in the config home onto the real file in the state dir (`easy.json` on a fresh install), so it resolves only where the state dir is mounted at the runtime's own path |
-| `SEARCH_INDEXER_OPENCLAW_STATE_DIR` | `/data/state` | required; sessions and agent state. The runtime's own path, which the config link above points into |
-| `SEARCH_INDEXER_OPENCLAW_CONFIG_HOME` | the runtime's config home | required; skills live under `<config home>/skills`, NOT under the state dir |
+| `SEARCH_INDEXER_PLAYER_ONE_STATE_DIR` | `/data/state` | required; sessions and agent state. The runtime's own path, which the config link above points into |
+| `SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME` | the runtime's config home | required; skills live under `<config home>/skills`, NOT under the state dir |
 | `SEARCH_INDEXER_PLUGIN_DB_PATH` | `orchestration.db` | required; jobs, tasks and workspace scopes |
 | `SEARCH_INDEXER_WORKSPACE_BASE_PATH` | the workspace root | required; crawled for file documents |
 | `SEARCH_INDEXER_HOME_DIR` | the runtime user's home | required; a further skill root, `<home>/.agents/skills` |
@@ -104,13 +104,13 @@ Two names are still spelled the older way and there is no `EASY` alias for eithe
 
 Mount the state directory, the credential directory, the orchestration database and the workspace root read only. Only the database volume is writable.
 
-The credential is provisioned for you. The indexer never opens transcripts or session databases: it pages the runtime's reader endpoints, and it does so with a dedicated key. At boot the runtime writes `<state dir>/service-credentials/search-indexer-history-read.token`, mode 0600 inside a 0700 directory, backed by an API key row named `search-indexer history reader` whose only scope is `history.read` (`runtime/src/gateway/session-locator-history-credential.ts`). Mount that directory read only and point `SEARCH_INDEXER_GATEWAY_API_KEY_FILE` at the file; if the variable is unset the path is derived from `SEARCH_INDEXER_OPENCLAW_STATE_DIR`. The indexer re-reads the file before every request, so rotation needs no restart of the indexer.
+The credential is provisioned for you. The indexer never opens transcripts or session databases: it pages the runtime's reader endpoints, and it does so with a dedicated key. At boot the runtime writes `<state dir>/service-credentials/search-indexer-history-read.token`, mode 0600 inside a 0700 directory, backed by an API key row named `search-indexer history reader` whose only scope is `history.read` (`runtime/src/gateway/session-locator-history-credential.ts`). Mount that directory read only and point `SEARCH_INDEXER_GATEWAY_API_KEY_FILE` at the file; if the variable is unset the path is derived from `SEARCH_INDEXER_PLAYER_ONE_STATE_DIR`. The indexer re-reads the file before every request, so rotation needs no restart of the indexer.
 
 Expected result: the container logs `search-indexer listening on :4318`, followed by `[startup] waiting for gateway health at ...`. `GET /admin/status` returns `ok: true` with `documents.total` at 0.
 
 ## 5. Point the runtime at the indexer
 
-`SEARCH_INDEXER_URL` and `SEARCH_INDEXER_API_KEY` are read verbatim by `runtime/src/search/search-indexer.ts`, with no `EASY` prefix. The key must match the one the indexer holds.
+`SEARCH_INDEXER_URL` and `SEARCH_INDEXER_API_KEY` are read verbatim by `runtime/src/search/search-indexer.ts`, with no `PLAYER_ONE` prefix. The key must match the one the indexer holds.
 
 Without the URL the runtime logs `search indexer sink disabled (SEARCH_INDEXER_URL not set)` and every search surface reports itself unconfigured.
 
@@ -163,7 +163,7 @@ Both Admin pages poll only while they are open, quickly during a run and slowly 
 
 The indexer answers `GET /admin/status` and `/search` without any key. The `Authorization` check covers `/admin/reindex/full`, `/ingest/replace`, `/ingest/patch` and `/ingest/reindex-scope` only, and it is skipped entirely when `SEARCH_INDEXER_API_KEY` is empty. Anyone who can reach port 4318 can therefore read every indexed chat message. Keep the service on a private network and never publish it through the ingress. The same applies to Fold, whose `ADMIN_API_KEY` the deployment file describes as a shared admin key rather than a per-project one.
 
-The runtime holds both secrets. `FOLD_TOKEN` is migrated into the vault on first resolution and the plain value is removed from the config file and the dotenv, so it does not sit in `easy.json`; see [Vault](../subsystems/vault.md).
+The runtime holds both secrets. `FOLD_TOKEN` is migrated into the vault on first resolution and the plain value is removed from the config file and the dotenv, so it does not sit in `1p.json`; see [Vault](../subsystems/vault.md).
 
 The credential pointing the other way is deliberately narrow. One API key row, one scope, `history.read`, a file at 0600 in a 0700 directory, mounted read only. To rotate it, delete the file and restart the runtime: it provisions a fresh row and revokes the previous one. Everything else the indexer mounts is read only, including the runtime's configuration, its state directory, the orchestration database and the workspace root.
 

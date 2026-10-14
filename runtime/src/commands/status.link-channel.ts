@@ -1,6 +1,6 @@
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelAccountSnapshot, ChannelPlugin } from "../channels/plugins/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveDefaultChannelAccountContext } from "./channel-account-context.js";
 
 export type LinkChannelContext = {
@@ -11,7 +11,7 @@ export type LinkChannelContext = {
   plugin: ChannelPlugin;
 };
 
-export async function resolveLinkChannelContext(cfg: EasyConfig): Promise<LinkChannelContext | null> {
+export async function resolveLinkChannelContext(cfg: PlayerOneConfig): Promise<LinkChannelContext | null> {
   for (const plugin of listChannelPlugins()) {
     const { defaultAccountId, account, enabled, configured } = await resolveDefaultChannelAccountContext(plugin, cfg, {
       mode: "read_only",

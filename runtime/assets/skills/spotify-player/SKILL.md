@@ -6,7 +6,7 @@ tags: [spotify, music, playback, search, audio, player]
 homepage: https://www.spotify.com
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "🎵",
         "requires": { "anyBins": ["spogo", "spotify_player"] },

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EASY_HOME_ENV } from "../../runtime/src/canon/env-names.js";
+import { PLAYER_ONE_HOME_ENV } from "../../runtime/src/canon/env-names.js";
 
 import {
   getTemplate,
@@ -33,7 +33,7 @@ import {
 let bundled: string;
 let home: string;
 const saved: Record<string, string | undefined> = {};
-const ENV = ["AGENCY_BUNDLED_TEMPLATES_DIR", EASY_HOME_ENV.easy, EASY_HOME_ENV.legacy] as const;
+const ENV = ["AGENCY_BUNDLED_TEMPLATES_DIR", PLAYER_ONE_HOME_ENV.easy, PLAYER_ONE_HOME_ENV.legacy] as const;
 
 function writeTemplate(dir: string, id: string, title: string): void {
   mkdirSync(dir, { recursive: true });
@@ -70,8 +70,8 @@ beforeEach(() => {
   mkdirSync(home, { recursive: true });
   for (const key of ENV) saved[key] = process.env[key];
   process.env.AGENCY_BUNDLED_TEMPLATES_DIR = bundled;
-  process.env.EASY_HOME = home;
-  process.env[EASY_HOME_ENV.legacy] = home;
+  process.env.PLAYER_ONE_HOME = home;
+  process.env[PLAYER_ONE_HOME_ENV.legacy] = home;
 
   // Two packs on disk; the gallery index admits only one. This is the shape a
   // tenant is in after a deploy that culled a pack: the directory survives.
@@ -124,7 +124,7 @@ describe("get answers exactly what list offers", () => {
     // The gallery scans user templates live, so gating on it must not make
     // an operator's own template ungettable.
     writeIndex(["indexed-pack"]);
-    writeTemplate(path.join(home, ".easy", "agent-templates"), "mine", "Mine");
+    writeTemplate(path.join(home, ".1p", "agent-templates"), "mine", "Mine");
     resetTemplateRegistryCacheForTests();
 
     expect((await listSummaries()).map((s) => s.id).toSorted()).toEqual([

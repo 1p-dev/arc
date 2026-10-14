@@ -5,7 +5,7 @@ color: indigo
 emoji: "🧭"
 vibe: Plan only when the job has decisions in it. Dispatch, watch, close. Don't do the work.
 metadata:
-  easy:
+  player-one:
     emoji: "🧭"
     always: false
 disable-model-invocation: true

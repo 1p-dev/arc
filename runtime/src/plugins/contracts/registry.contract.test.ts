@@ -123,11 +123,11 @@ describe("plugin contract registry", () => {
   // already skips those registrations by id in the providers catalogue RPC.
   it("separates declaring providers from owning a connectable provider type", () => {
     const plugins = loadPluginManifestRegistry({}).plugins;
-    const easyModels = plugins.find((plugin) => plugin.id === "easy-models");
-    expect(easyModels?.origin).toBe("bundled");
-    expect(easyModels?.providers.length).toBeGreaterThan(0);
-    expect(ownsConnectableProviderType(easyModels?.providers ?? [])).toBe(false);
-    expect(providerContractPluginIds).not.toContain("easy-models");
+    const playerOneModels = plugins.find((plugin) => plugin.id === "player-one-models");
+    expect(playerOneModels?.origin).toBe("bundled");
+    expect(playerOneModels?.providers.length).toBeGreaterThan(0);
+    expect(ownsConnectableProviderType(playerOneModels?.providers ?? [])).toBe(false);
+    expect(providerContractPluginIds).not.toContain("player-one-models");
 
     // Control on the same fixture: a real provider extension owns connectable
     // types and IS covered, so the filter cannot pass by excluding everything.

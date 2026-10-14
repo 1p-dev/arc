@@ -13,20 +13,20 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   orchestrationDataDir as dataDir,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
   sqlParams,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { startExport } from "../../runtime/src/backup/export.js";
 import type { ExportRecord } from "../../runtime/src/backup/registry.js";
 import type { MasterManifest } from "../../runtime/src/backup/manifest.js";
 import { jobPacker, jobWorkspaceIds } from "../../runtime/src/backup/pack-entities.js";
 import { restoredJobWorkspaces } from "../../runtime/src/backup/apply-entities.js";
-import { DEFAULT_PROJECT_ID, linkEntity } from "easy/plugin-sdk/projects";
+import { DEFAULT_PROJECT_ID, linkEntity } from "player-one/plugin-sdk/projects";
 
 let directory = "";
 let workspaceRoot = "";
@@ -65,7 +65,7 @@ function localRef(workspaceId: string | undefined, uri: string): Record<string, 
 beforeEach(() => {
   directory = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-job-workspaces-"));
   setDbPathForTests(nodePath.join(directory, "data", "orchestration.db"));
-  setEasyDbPathForTests(nodePath.join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(directory, "1p.db"));
   workspaceRoot = nodePath.join(directory, "ws-job");
   nodeFs.mkdirSync(nodePath.join(workspaceRoot, "jobs", "2026", "Oct", "report"), { recursive: true });
   nodeFs.writeFileSync(nodePath.join(workspaceRoot, "jobs", "2026", "Oct", "report", "plan.md"), "the plan\n");
@@ -74,9 +74,9 @@ beforeEach(() => {
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   nodeFs.rmSync(directory, { recursive: true, force: true });
 });
 

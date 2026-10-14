@@ -2,8 +2,8 @@ import {
   createAccountListHelpers,
   normalizeAccountId,
   resolveMergedAccountConfig,
-  type EasyConfig,
-} from "easy/plugin-sdk/account-resolution";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/account-resolution";
 import type { SignalAccountConfig } from "./runtime-api.js";
 
 export type ResolvedSignalAccount = {
@@ -19,7 +19,7 @@ const { listAccountIds, resolveDefaultAccountId } = createAccountListHelpers("si
 export const listSignalAccountIds = listAccountIds;
 export const resolveDefaultSignalAccountId = resolveDefaultAccountId;
 
-function mergeSignalAccountConfig(cfg: EasyConfig, accountId: string): SignalAccountConfig {
+function mergeSignalAccountConfig(cfg: PlayerOneConfig, accountId: string): SignalAccountConfig {
   return resolveMergedAccountConfig<SignalAccountConfig>({
     channelConfig: cfg.channels?.signal as SignalAccountConfig | undefined,
     accounts: cfg.channels?.signal?.accounts as Record<string, Partial<SignalAccountConfig>> | undefined,
@@ -27,7 +27,7 @@ function mergeSignalAccountConfig(cfg: EasyConfig, accountId: string): SignalAcc
   });
 }
 
-export function resolveSignalAccount(params: { cfg: EasyConfig; accountId?: string | null }): ResolvedSignalAccount {
+export function resolveSignalAccount(params: { cfg: PlayerOneConfig; accountId?: string | null }): ResolvedSignalAccount {
   const accountId = normalizeAccountId(params.accountId);
   const baseEnabled = params.cfg.channels?.signal?.enabled !== false;
   const merged = mergeSignalAccountConfig(params.cfg, accountId);
@@ -54,7 +54,7 @@ export function resolveSignalAccount(params: { cfg: EasyConfig; accountId?: stri
   };
 }
 
-export function listEnabledSignalAccounts(cfg: EasyConfig): ResolvedSignalAccount[] {
+export function listEnabledSignalAccounts(cfg: PlayerOneConfig): ResolvedSignalAccount[] {
   return listSignalAccountIds(cfg)
     .map((accountId) => resolveSignalAccount({ cfg, accountId }))
     .filter((account) => account.enabled);

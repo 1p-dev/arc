@@ -409,7 +409,7 @@ export const UserMessage = memo(function UserMessage() {
     );
   }
 
-  // Reply from a hosted interactive page: an `Easy.reply(text, data)` call
+  // Reply from a hosted interactive page: an `PlayerOne.reply(text, data)` call
   // from a `host_site` mount lands as `[[e:web-page-reply mount=<id>]]
   // <text>\n\n```json\n<data>\n``` ` — swap the raw marker for a clean
   // card with the source labelled and the body rendered as markdown.

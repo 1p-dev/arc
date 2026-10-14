@@ -77,7 +77,7 @@ function defaultTailNote(totalLines: number, usingDefaultTail: boolean) {
  * What an empty slice means, when the log itself is not empty.
  *
  * `offset` and `limit` are LINE numbers, and anything that reports a size in
- * characters -- an Easy Rider run's truncation marker, a skill's worked example
+ * characters -- a Sidekick run's truncation marker, a skill's worked example
  * -- invites an offset in characters, which lands past the end of the log. The
  * old answer was the same `(no output recorded)` a run with no output gets, so
  * an intact retained log read as a lost one and was reported as a platform

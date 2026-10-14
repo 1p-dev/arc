@@ -9,7 +9,7 @@ export type PluginRuntimeGatewayRequestScope = {
   pluginId?: string;
 };
 
-const PLUGIN_RUNTIME_GATEWAY_REQUEST_SCOPE_KEY: unique symbol = Symbol.for("openclaw.pluginRuntimeGatewayRequestScope");
+const PLUGIN_RUNTIME_GATEWAY_REQUEST_SCOPE_KEY: unique symbol = Symbol.for("player-one.pluginRuntimeGatewayRequestScope");
 
 const pluginRuntimeGatewayRequestScope = resolveGlobalSingleton<AsyncLocalStorage<PluginRuntimeGatewayRequestScope>>(
   PLUGIN_RUNTIME_GATEWAY_REQUEST_SCOPE_KEY,

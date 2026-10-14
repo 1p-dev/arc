@@ -2,7 +2,7 @@
 name: flow-webhooks
 description: "Inbound webhooks for flow runs — register a one-shot URL from inside an artifact, hand it to an external service (Stripe, GitHub, Twilio, an internal microservice), wait for the callback, resume the flow. Use when: a flow needs to call an outside service that promises to call back, when authoring a `webhook-then-approve`-shaped flow, when checking whether webhooks are available on this runtime, or when debugging why a registered webhook never fired."
 metadata:
-  easy:
+  player-one:
     emoji: "🪝"
 disable-model-invocation: true
 ---
@@ -42,11 +42,11 @@ Flow artifact                                       External service (Stripe, et
            happens IN the artifact — every provider signs differently.
 ```
 
-The URL is `${EASY_PUBLIC_URL}/webhooks/{name}`. `name` is a 22-char URL-safe random token; the URL itself is unguessable, so the path acts as the secret. Anyone who has the URL can deliver one callback. Default expiry is whatever the artifact passes; hard-capped to 24h.
+The URL is `${PLAYER_ONE_PUBLIC_URL}/webhooks/{name}`. `name` is a 22-char URL-safe random token; the URL itself is unguessable, so the path acts as the secret. Anyone who has the URL can deliver one callback. Default expiry is whatever the artifact passes; hard-capped to 24h.
 
 ## Is the feature available?
 
-Webhooks need the runtime to know its own externally-reachable URL. If the operator has not set `EASY_PUBLIC_URL`, registration returns a structured failure rather than throwing, and the gateway logs one warning at boot (look for `[runtime] feature "webhooks" is unavailable`).
+Webhooks need the runtime to know its own externally-reachable URL. If the operator has not set `PLAYER_ONE_PUBLIC_URL`, registration returns a structured failure rather than throwing, and the gateway logs one warning at boot (look for `[runtime] feature "webhooks" is unavailable`).
 
 To check from any context:
 
@@ -150,7 +150,7 @@ Other plugins register an in-process function by id, then create a subscription 
 import {
   registerSubscription,
   registerSubscriptionCallback,
-} from "easy/plugin-sdk/easy-flowdown";
+} from "player-one/plugin-sdk/player-one-flowdown";
 
 const off = registerSubscriptionCallback("oauth-callback-handler", async ({ payload }) => {
   const { webhook } = payload;
@@ -164,7 +164,7 @@ registerSubscription({
   ownerTag: "oauth-plugin",   // optional; used for bulk cleanup
 });
 
-// Hand https://${EASY_PUBLIC_URL}/webhooks/oauth-callback-prod
+// Hand https://${PLAYER_ONE_PUBLIC_URL}/webhooks/oauth-callback-prod
 // to the OAuth provider as the redirect URI.
 ```
 
@@ -175,7 +175,7 @@ On plugin teardown / hot reload: `unregisterSubscriptionsByOwnerTag("oauth-plugi
 Publishes a typed event onto the v4 internal bus. Many subscribers can listen via `getInternalBus().on("runtime_v4.event", ...)` and filter by event type. Useful for fan-out scenarios (one webhook → multiple independent handlers).
 
 ```ts
-import { getInternalBus, registerSubscription } from "easy/plugin-sdk/easy-flowdown";
+import { getInternalBus, registerSubscription } from "player-one/plugin-sdk/player-one-flowdown";
 
 registerSubscription({
   eventType: "webhook.fired",
@@ -205,7 +205,7 @@ Files involved:
 - [runtime/src/flowdown/ingress/webhook-registry.ts](../../../src/flowdown/ingress/webhook-registry.ts) — one-shot registry
 - [runtime/src/flowdown/ingress/subscriptions.ts](../../../src/flowdown/ingress/subscriptions.ts) — generic consumer CRUD
 - [runtime/src/flowdown/ingress/subscription-consumers.ts](../../../src/flowdown/ingress/subscription-consumers.ts) — Consumer types + callback registry + fireConsumer dispatcher
-- [runtime/src/gateway/easy-registrations/webhooks/webhookIngress.ts](../../../src/gateway/easy-registrations/webhooks/webhookIngress.ts) — single HTTP route, three lookup branches
+- [runtime/src/gateway/player-one-registrations/webhooks/webhookIngress.ts](../../../src/gateway/player-one-registrations/webhooks/webhookIngress.ts) — single HTTP route, three lookup branches
 
 ## Persistent webhook triggers (each POST = a new flow run)
 
@@ -231,7 +231,7 @@ Compiler emits triggerSubscriptions:
 
 flow.build registers the subscription into flow_trigger_state.
 
-Operator copies https://${EASY_PUBLIC_URL}/webhooks/github-push
+Operator copies https://${PLAYER_ONE_PUBLIC_URL}/webhooks/github-push
 into GitHub's webhook config. The signing item grants `use` to
 `flow-webhook:<workspaceId>:<flowName>:github-push`.
 
@@ -285,7 +285,7 @@ Both share `/webhooks/{name}`, the HTTP route, the capability gate, and the smok
 
 ## Known limits
 
-- **Body size up to the configured `maxBytes`.** Small payloads (under 32KB serialised) are passed to the artifact inline via `EASY_FLOW_INPUT_JSON`; anything larger is written to a temp file under `<State dir>/flowdown-app-data/<workspace>/<flow>/spawn-inputs/<runId>.input.<ts>.json` with `0o600` perms, and the artifact reads it via `EASY_FLOW_INPUT_PATH` (the SDK handles both forms transparently). 400KB payloads verified end-to-end; the practical ceiling is the configured `maxBytes` (default 1MB) and the reverse proxy in front of the runtime.
+- **Body size up to the configured `maxBytes`.** Small payloads (under 32KB serialised) are passed to the artifact inline via `PLAYER_ONE_FLOW_INPUT_JSON`; anything larger is written to a temp file under `<State dir>/flowdown-app-data/<workspace>/<flow>/spawn-inputs/<runId>.input.<ts>.json` with `0o600` perms, and the artifact reads it via `PLAYER_ONE_FLOW_INPUT_PATH` (the SDK handles both forms transparently). 400KB payloads verified end-to-end; the practical ceiling is the configured `maxBytes` (default 1MB) and the reverse proxy in front of the runtime.
 
 - **Traefik may reject before us.** Bodies >2MB sometimes get rejected by the reverse proxy with `502 Bad Gateway` before reaching the gateway. The configured `maxBytes` is the gateway's view; infrastructure between the caller and us may impose its own.
 
@@ -306,8 +306,8 @@ Three places to look when a webhook didn't fire:
 |---|---|
 | Artifact never resumed | `sqlite3 "${EASY_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" "SELECT name, runId, expiresAt, revokedAt, revokedReason, fireCount, lastFiredAt FROM webhook_registrations WHERE runId='<runId>';"` — was the row created? Is it revoked already? |
 | External service POSTed but row didn't see it | `logs_query` filtered to the delivery window, looking for `[runtime webhook]` and the `name`. The handler logs every call. `journalctl` is not available on container tenants. Also check Traefik / reverse-proxy logs to confirm the request actually reached the runtime. |
-| `register()` returned `{ok:false}` | Read `result.error` and `result.reason`. `feature_unavailable` means `EASY_PUBLIC_URL` isn't set; `invalid_input` means `expiryMs` was missing/invalid; `name_in_use` is essentially impossible (collision on 16 bytes of entropy) but indicates retry. |
+| `register()` returned `{ok:false}` | Read `result.error` and `result.reason`. `feature_unavailable` means `PLAYER_ONE_PUBLIC_URL` isn't set; `invalid_input` means `expiryMs` was missing/invalid; `name_in_use` is essentially impossible (collision on 16 bytes of entropy) but indicates retry. |
 
 ## Operator-facing reference
 
-For the operator: webhooks let flows say "call this URL when you're done" and have the flow resume on its own. They cost nothing to use. The only deployment requirement is that the runtime knows its own public URL — the operator sets `EASY_PUBLIC_URL` once per deployment (see `dev-skills/operations/SKILL.md` → Public URL configuration). After that, any flow that needs a callback works.
+For the operator: webhooks let flows say "call this URL when you're done" and have the flow resume on its own. They cost nothing to use. The only deployment requirement is that the runtime knows its own public URL — the operator sets `PLAYER_ONE_PUBLIC_URL` once per deployment (see `dev-skills/operations/SKILL.md` → Public URL configuration). After that, any flow that needs a callback works.

@@ -3,7 +3,7 @@ name: fold-tools
 parent: fold-api
 description: "Player One's Fold layer: the fold_status and fold_indexing tools, fold.* runtime RPC methods, the context_search tool, and workspace-attachment state. Use for runtime controls, workspace binding, container path mapping, relocation, or the difference between Player One and the raw Fold API."
 metadata:
-  easy:
+  player-one:
     emoji: "🔧"
 tier: deferred
 tags: [fold, easy, runtime, workspace, attach, detach, tools]
@@ -19,7 +19,7 @@ The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Pla
 | Caller | Path | Use it for |
 |---|---|---|
 | **UI / device client** | `fold.*` runtime RPC methods (WebSocket) | What the Control UI calls. The runtime does auth, path translation, and DB write-back for you. |
-| **Agent, semantic query** | the `context_search` tool | The normal first stop for "where is X?" or "how does Y work?". See the `easy-context-search` skill and the `context-sources` skill. |
+| **Agent, semantic query** | the `context_search` tool | The normal first stop for "where is X?" or "how does Y work?". See the `player-one-context-search` skill and the `context-sources` skill. |
 | **Agent, runtime read/control** | the `fold_status` tool and the `fold_indexing` tool | Health, indexed counts, token usage, pause, resume, incremental indexing and confirmed full re-index. See the `fold-api-runtime` skill. |
 | **Agent, direct API work** | Fold HTTP API | Raw search, project administration or memory writes. See the `fold-api-*` child skills. |
 
@@ -70,8 +70,8 @@ The runtime and Fold run in separate containers with different mounts to the sam
 
 | Container | Mount | Example path |
 |---|---|---|
-| agency-agent | `.docker-volumes/openclaw` -> `/home/node/.openclaw` | `/home/node/.openclaw/workspaces/my-project` |
-| fold | `.docker-volumes/openclaw/workspaces` -> `/data/workspaces` | `/data/workspaces/my-project` |
+| player-one | `.docker-volumes/player-one` -> `/home/node/.1p` | `/home/node/.1p/workspaces/my-project` |
+| fold | `.docker-volumes/player-one/workspaces` -> `/data/workspaces` | `/data/workspaces/my-project` |
 
 When `FOLD_WORKSPACE_PREFIX` is set (e.g. `/data/workspaces`), `fold.attach` translates the workspace's local path to the Fold-visible path automatically. Without it, the raw container path is sent and will fail if the containers mount differently. When you create a project by hand over the HTTP API, you must supply the **Fold-visible** `root_path` yourself.
 
@@ -111,4 +111,4 @@ Notes that bite:
 
 ## Token cost
 
-Indexing uses language and semantic tokens. A full re-index processes the whole item, so the spend scales with its size. Use the `fold_status` tool to show the indexed scale and the `fold_indexing` tool to apply the required confirmation. For pause behaviour and persisted usage, see the `fold-api-runtime` skill. For the live header gauge, see the `easy-gateway-usage` skill.
+Indexing uses language and semantic tokens. A full re-index processes the whole item, so the spend scales with its size. Use the `fold_status` tool to show the indexed scale and the `fold_indexing` tool to apply the required confirmation. For pause behaviour and persisted usage, see the `fold-api-runtime` skill. For the live header gauge, see the `player-one-gateway-usage` skill.

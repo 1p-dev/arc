@@ -161,7 +161,7 @@ describe("browser resource diagnostics", () => {
     expect(wire).not.toContain("cmdline");
   });
 
-  it("matches the renamed Easy profile to its legacy OpenClaw user-data directory", () => {
+  it("matches the renamed Player One profile to its legacy Player One user-data directory", () => {
     const legacyDir = path.join(CONFIG_DIR, "browser", "openclaw", "user-data");
     __testing.setDepsForTest({
       listChromeMcpSessions: (() => []) as never,

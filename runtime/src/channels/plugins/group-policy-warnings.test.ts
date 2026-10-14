@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/types.easy.js";
+import type { PlayerOneConfig } from "../../config/types.player-one.js";
 import {
   collectAllowlistProviderGroupPolicyWarnings,
   collectAllowlistProviderRestrictSendersWarnings,
@@ -49,13 +49,13 @@ describe("group policy warning builders", () => {
   });
 
   it("projects cfg-only warning collector inputs", () => {
-    const collect = projectConfigWarningCollector<{ cfg: EasyConfig; accountId: string }>(({ cfg }) => [
+    const collect = projectConfigWarningCollector<{ cfg: PlayerOneConfig; accountId: string }>(({ cfg }) => [
       cfg.channels ? "configured" : "none",
     ]);
 
     expect(
       collect({
-        cfg: { channels: { slack: {} } } as EasyConfig,
+        cfg: { channels: { slack: {} } } as PlayerOneConfig,
         accountId: "acct-1",
       }),
     ).toEqual(["configured"]);
@@ -63,14 +63,14 @@ describe("group policy warning builders", () => {
 
   it("projects cfg+accountId warning collector inputs", () => {
     const collect = projectConfigAccountIdWarningCollector<{
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       accountId?: string | null;
       account: { accountId: string };
     }>(({ accountId }) => [accountId ?? "default"]);
 
     expect(
       collect({
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         accountId: "acct-1",
         account: { accountId: "ignored" },
       }),
@@ -89,16 +89,16 @@ describe("group policy warning builders", () => {
     const collect = projectAccountConfigWarningCollector<
       { accountId: string },
       Record<string, unknown>,
-      { account: { accountId: string }; cfg: EasyConfig }
+      { account: { accountId: string }; cfg: PlayerOneConfig }
     >(
-      (cfg: EasyConfig) => cfg.channels ?? {},
+      (cfg: PlayerOneConfig) => cfg.channels ?? {},
       ({ account, cfg }) => [account.accountId, Object.keys(cfg).join(",") || "none"],
     );
 
     expect(
       collect({
         account: { accountId: "acct-1" },
-        cfg: { channels: { slack: {} } } as EasyConfig,
+        cfg: { channels: { slack: {} } } as PlayerOneConfig,
       }),
     ).toEqual(["acct-1", "slack"]);
   });

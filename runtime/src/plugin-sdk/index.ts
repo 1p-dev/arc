@@ -37,8 +37,8 @@ export type { ChannelSetupWizard, ChannelSetupWizardAllowFromEntry } from "../ch
 export type {
   AnyAgentTool,
   MediaUnderstandingProviderPlugin,
-  EasyPluginApi,
-  EasyPluginConfigSchema,
+  PlayerOnePluginApi,
+  PlayerOnePluginConfigSchema,
   PluginLogger,
   ProviderAuthContext,
   ProviderAuthResult,
@@ -46,9 +46,9 @@ export type {
   SpeechProviderPlugin,
 } from "../plugins/types.js";
 export type { PluginRuntime, RuntimeLogger, SubagentRunParams, SubagentRunResult } from "../plugins/runtime/types.js";
-export type { EasyConfig } from "../config/config.js";
-/** @deprecated Use EasyConfig instead */
-export type { EasyConfig as ClawdbotConfig } from "../config/config.js";
+export type { PlayerOneConfig } from "../config/config.js";
+/** @deprecated Use PlayerOneConfig instead */
+export type { PlayerOneConfig as ClawdbotConfig } from "../config/config.js";
 export * from "./image-generation.js";
 export type { SecretInput, SecretRef } from "../config/types.secrets.js";
 export type { RuntimeEnv } from "../runtime.js";
@@ -72,8 +72,8 @@ export { registerContextEngine } from "../context-engine/registry.js";
 export { delegateCompactionToRuntime } from "../context-engine/delegate.js";
 export { onDiagnosticEvent } from "../infra/diagnostic-events.js";
 
-// One-release aliases of the SDK-exported OpenClaw* names renamed by the
+// One-release aliases of the SDK-exported Player One* names renamed by the
 // identifier pass (operator ruling 2, 2026-09-02, PLAN §4). The measurement
 // found no out-of-repo consumer; belt-and-braces only. They die at the cut
-// with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
+// with the player-one/plugin-sdk specifier (R9). Marker lines are skipped by
 // the rename tool's identifier mode.

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { applyExclusiveSlotSelection } from "./slots.js";
 
 describe("applyExclusiveSlotSelection", () => {
-  const createMemoryConfig = (plugins?: EasyConfig["plugins"]): EasyConfig => ({
+  const createMemoryConfig = (plugins?: PlayerOneConfig["plugins"]): PlayerOneConfig => ({
     plugins: {
       ...plugins,
       entries: {
@@ -16,7 +16,7 @@ describe("applyExclusiveSlotSelection", () => {
     },
   });
 
-  const runMemorySelection = (config: EasyConfig, selectedId = "memory") =>
+  const runMemorySelection = (config: PlayerOneConfig, selectedId = "memory") =>
     applyExclusiveSlotSelection({
       config,
       selectedId,
@@ -87,7 +87,7 @@ describe("applyExclusiveSlotSelection", () => {
   });
 
   it("skips changes when no exclusive slot applies", () => {
-    const config: EasyConfig = {};
+    const config: PlayerOneConfig = {};
     const result = applyExclusiveSlotSelection({
       config,
       selectedId: "custom",

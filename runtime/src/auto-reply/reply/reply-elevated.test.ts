@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { MsgContext } from "../templating.js";
 import { resolveElevatedPermissions } from "./reply-elevated.js";
 
-function buildConfig(allowFrom: string[]): EasyConfig {
+function buildConfig(allowFrom: string[]): PlayerOneConfig {
   return {
     tools: {
       elevated: {
@@ -12,7 +12,7 @@ function buildConfig(allowFrom: string[]): EasyConfig {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 function buildContext(overrides?: Partial<MsgContext>): MsgContext {

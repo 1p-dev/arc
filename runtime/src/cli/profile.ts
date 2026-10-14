@@ -1,16 +1,16 @@
 import os from "node:os";
 import path from "node:path";
 import {
-  EASY_CONFIG_PATH_ENV,
-  EASY_STATE_DIR_ENV,
-  type EasyEnvAlias,
-  requireEasyEnvAlias,
+  PLAYER_ONE_CONFIG_PATH_ENV,
+  PLAYER_ONE_STATE_DIR_ENV,
+  type PlayerOneEnvAlias,
+  requirePlayerOneEnvAlias,
 } from "../canon/env-names.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { isValidProfileName } from "./profile-utils.js";
 
 /** The `--dev` gateway port pair; the canon owns both spellings. */
-const EASY_GATEWAY_PORT_ENV = requireEasyEnvAlias("EASY_GATEWAY_PORT");
+const PLAYER_ONE_GATEWAY_PORT_ENV = requirePlayerOneEnvAlias("PLAYER_ONE_GATEWAY_PORT");
 
 export type CliProfileParseResult = { ok: true; profile: string | null; argv: string[] } | { ok: false; error: string };
 
@@ -101,26 +101,26 @@ function resolveProfileStateDir(
   homedir: () => string,
 ): string {
   const suffix = profile.toLowerCase() === "default" ? "" : `-${profile}`;
-  return path.join(resolveRequiredHomeDir(env as NodeJS.ProcessEnv, homedir), `.openclaw${suffix}`);
+  return path.join(resolveRequiredHomeDir(env as NodeJS.ProcessEnv, homedir), `.player-one${suffix}`);
 }
 
 /**
  * The profile's one rule for a DERIVED default, applied to every value it
  * fills so a third copy cannot drift off it (the `--dev` gateway port did:
- * it read and wrote the Easy name alone, so a host-set
- * `OPENCLAW_GATEWAY_PORT` was overridden rather than respected, and the
+ * it read and wrote the Player One name alone, so a host-set
+ * `PLAYER_ONE_GATEWAY_PORT` was overridden rather than respected, and the
  * bundled `device-pair` and `mattermost` extensions -- which still read the
  * legacy spelling directly -- were left on the default port).
  *
  * An explicit value in EITHER spelling wins and is left exactly as found:
- * copying a host-set legacy value onto the Easy name would mask the
+ * copying a host-set legacy value onto the Player One name would mask the
  * `[deprecated-env]` notice the straggler grep exists to find. A value the
- * profile derives is written under BOTH spellings -- the Easy name keeps the
+ * profile derives is written under BOTH spellings -- the Player One name keeps the
  * canon's own read silent (a legacy-only write fired a false notice, R1/D1
  * 2026-09-02), the legacy name keeps the not-yet-converted direct readers
  * working. Returns the value in force either way.
  */
-function fillDerivedDefault(env: Record<string, string | undefined>, name: EasyEnvAlias, derive: () => string): string {
+function fillDerivedDefault(env: Record<string, string | undefined>, name: PlayerOneEnvAlias, derive: () => string): string {
   const explicit = env[name.easy]?.trim() || env[name.legacy]?.trim();
   if (explicit) {
     return explicit;
@@ -144,13 +144,13 @@ export function applyCliProfileEnv(params: {
   }
 
   // Convenience only: fill defaults, never override explicit env values.
-  env.EASY_PROFILE = profile;
+  env.PLAYER_ONE_PROFILE = profile;
 
-  const stateDir = fillDerivedDefault(env, EASY_STATE_DIR_ENV, () => resolveProfileStateDir(profile, env, homedir));
+  const stateDir = fillDerivedDefault(env, PLAYER_ONE_STATE_DIR_ENV, () => resolveProfileStateDir(profile, env, homedir));
 
-  fillDerivedDefault(env, EASY_CONFIG_PATH_ENV, () => path.join(stateDir, "openclaw.json"));
+  fillDerivedDefault(env, PLAYER_ONE_CONFIG_PATH_ENV, () => path.join(stateDir, "1p.json"));
 
   if (profile === "dev") {
-    fillDerivedDefault(env, EASY_GATEWAY_PORT_ENV, () => "19001");
+    fillDerivedDefault(env, PLAYER_ONE_GATEWAY_PORT_ENV, () => "19001");
   }
 }

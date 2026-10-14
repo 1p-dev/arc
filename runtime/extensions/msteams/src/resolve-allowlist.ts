@@ -1,4 +1,4 @@
-import { mapAllowlistResolutionInputs } from "easy/plugin-sdk/allow-from";
+import { mapAllowlistResolutionInputs } from "player-one/plugin-sdk/allow-from";
 import { searchGraphUsers } from "./graph-users.js";
 import { listChannelsForTeam, listTeamsByName, normalizeQuery, resolveGraphToken } from "./graph.js";
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 import { FailoverError } from "./failover-error.js";
 import type { FallbackAttempt } from "./model-fallback.types.js";
@@ -106,7 +106,7 @@ async function walk(params: {
   answers: Record<string, "overloaded" | "not_found" | "ok">;
   /** Reuse a seeded config, so a second walk reads the FIRST walk's routing
    * store instead of a freshly seeded one (makeCfg reseeds a throwaway db). */
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }): Promise<{ attempts: FallbackAttempt[]; served?: string; error?: unknown; tried: string[] }> {
   const cfg = params.cfg ?? makeCfg({});
   const tried: string[] = [];
@@ -185,7 +185,7 @@ describe("a chain entry the account does not have is unavailable, and the walk s
     const chain = [`${PRIMARY.provider}/${PRIMARY.model}`, CODEX_KEY];
     const cfg = makeCfg({
       agents: { defaults: { model: { primary: chain[0], fallbacks: [chain[1]] } } },
-    } as Partial<EasyConfig>);
+    } as Partial<PlayerOneConfig>);
 
     await walk({
       chain,

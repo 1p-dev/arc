@@ -21,7 +21,7 @@ Pull from several of these, then distil *our* way of doing it.
 
 - **This project:** the active project's skill library. Use this for initiative-specific process, terminology, business rules or knowledge that every agent in the project should share. A project skill overrides a same-named workspace, role, shared or bundled skill for that project.
 - **This agent's workspace:** `<workspace>/skills/<name>/`. This is the normal home for the agent's generally reusable craft, preferences and working methods across projects.
-- **Shared across this instance's agents:** the instance `custom-skills/` directory — every agent gets it, and it survives redeploys, unlike the bundled `~/.openclaw/skills/`.
+- **Shared across this instance's agents:** the instance `custom-skills/` directory — every agent gets it, and it survives redeploys, unlike the bundled `~/.1p/skills/`.
 
 Choose scope by asking who should carry the behaviour. If it is about *how this
 agent generally works*, keep it with the agent. If it is about *how this project

@@ -536,7 +536,7 @@ describe("consecutive-turn merges keep string content", () => {
       second as unknown as Extract<AgentMessage, { role: "user" }>,
     );
 
-    expect((merged as { openclawSystem?: { type?: string } }).openclawSystem?.type).toBe("compaction");
+    expect((merged as { playerOneSystem?: { type?: string } }).playerOneSystem?.type).toBe("compaction");
     expect(merged.timestamp).toBe(2000);
     const texts = ((merged as { content: { text?: string }[] }).content ?? []).map((block) => block.text);
     expect(texts).toEqual([

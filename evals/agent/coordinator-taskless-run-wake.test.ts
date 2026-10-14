@@ -37,8 +37,8 @@ import {
   TraceCollector,
   cleanupJob,
   createTestJob,
-} from "easy-test";
-import type { Trace } from "easy-test";
+} from "player-one-test";
+import type { Trace } from "player-one-test";
 
 let ctx: TestContext;
 const jobIds: string[] = [];

@@ -41,12 +41,12 @@ vi.mock("../../workspaces/sync.js", async (importOriginal) => ({
   pollRunningSyncOperations: mocks.pollRunningSyncOperations,
 }));
 
-import { closeEasyDb } from "../../easy-db/database.js";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { deleteJob, getJob } from "../store/jobs.js";
 import { createOrchestrationService } from "./orchestrator.js";
 
@@ -115,9 +115,9 @@ afterEach(async () => {
   vi.useRealTimers();
   closeDb();
   setDbPathForTests(null);
-  // `deleteJob` reaches the session-input queue in easy.db; under vitest that
+  // `deleteJob` reaches the session-input queue in 1p.db; under vitest that
   // is an in-memory connection, and it is this file's to close.
-  closeEasyDb();
+  closePlayerOneDb();
 });
 
 describe("startup recovery, before the first tick", () => {

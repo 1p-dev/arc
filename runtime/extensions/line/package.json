@@ -1,21 +1,21 @@
 {
-  "name": "@openclaw/line",
+  "name": "@player-one/line",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy LINE channel plugin",
+  "description": "Player One LINE channel plugin",
   "type": "module",
   "devDependencies": {
-    "easy": "workspace:*"
+    "player-one": "workspace:*"
   },
   "peerDependencies": {
-    "easy": ">=2026.3.22"
+    "player-one": ">=2026.3.22"
   },
   "peerDependenciesMeta": {
-    "easy": {
+    "player-one": {
       "optional": true
     }
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],
@@ -31,7 +31,7 @@
       "quickstartAllowFrom": true
     },
     "install": {
-      "npmSpec": "@openclaw/line",
+      "npmSpec": "@player-one/line",
       "localPath": "extensions/line",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

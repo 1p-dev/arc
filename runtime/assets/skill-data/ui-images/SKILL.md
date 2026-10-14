@@ -4,7 +4,7 @@ description: "The Admin Image Models page: Generation (/admin/images), the model
 tags: [images, image-models, generation, create-images, image-understanding, image-description, vision, describe, default-model, picture, generate, imported, automatic, catalogue, models, per-provider, image-capable, tab]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4F7"
 disable-model-invocation: true
 ---

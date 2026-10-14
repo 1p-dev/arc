@@ -4,14 +4,14 @@ import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { RIDER_EXTENSION_ORIGINS } from "../infra/rider-extension-ids.js";
+import { SIDEKICK_EXTENSION_ORIGINS } from "../infra/sidekick-extension-ids.js";
 import { CONTROL_UI_BOOTSTRAP_CONFIG_PATH } from "./control-ui-contract.js";
 import { handleControlUiAvatarRequest, handleControlUiHttpRequest } from "./control-ui.js";
 import { makeMockHttpResponse } from "./test-http-response.js";
 
 describe("handleControlUiHttpRequest", () => {
   async function withControlUiRoot<T>(params: { indexHtml?: string; fn: (tmp: string) => Promise<T> }) {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-ui-"));
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-ui-"));
     try {
       await fs.writeFile(path.join(tmp, "index.html"), params.indexHtml ?? "<html></html>\n");
       return await params.fn(tmp);
@@ -55,9 +55,9 @@ describe("handleControlUiHttpRequest", () => {
 
   // The unpacked build's, which is the one this case configures a second time
   // on purpose. The whole list is imported rather than spelled out, so adding
-  // an id to `infra/rider-extension-ids.ts` cannot leave this stale -- which is
+  // an id to `infra/sidekick-extension-ids.ts` cannot leave this stale -- which is
   // exactly what happened when the store's id landed (2026-09-20).
-  const RIDER_EXTENSION_ORIGIN = "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb";
+  const SIDEKICK_EXTENSION_ORIGIN = "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb";
 
   /** The headers one request produced, with the CSP the browser would obey
    *  (the index.html branch sets it a second time, with the script hashes). */
@@ -108,7 +108,7 @@ describe("handleControlUiHttpRequest", () => {
     siblingDir: string;
     fn: (paths: { root: string; sibling: string }) => Promise<T>;
   }) {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-ui-root-"));
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-ui-root-"));
     try {
       const root = path.join(tmp, "ui");
       const sibling = path.join(tmp, params.siblingDir);
@@ -139,27 +139,27 @@ describe("handleControlUiHttpRequest", () => {
     });
   });
 
-  describe("the Rider presentations' frame ancestors", () => {
-    // The Rider extensions may frame the Rider presentation routes on every
+  describe("the Sidekick presentations' frame ancestors", () => {
+    // The Sidekick extensions may frame the Sidekick presentation routes on every
     // instance, with no configuration; ui.frameAncestors adds to that; and
     // everything else keeps frame-ancestors 'none' whatever is configured
-    // (planning/easy-rider/EXTENSION.md).
+    // (planning/sidekick/EXTENSION.md).
     const inlineHtml = "<html><head><script>var x=1;</script></head><body></body></html>\n";
-    const ADDED_ORIGIN = "https://rider.example.com";
+    const ADDED_ORIGIN = "https://sidekick.example.com";
 
-    it("lists the Rider extension on the Rider routes with nothing configured", async () => {
+    it("lists the Sidekick extension on the Sidekick routes with nothing configured", async () => {
       await withControlUiRoot({
         indexHtml: inlineHtml,
         fn: async (tmp) => {
           for (const url of [
-            "/chat/agent/main/aa/1f2e?presentation=compact&surface=rider-browser",
-            "/rider?presentation=sidebar&surface=rider-browser",
-            "/rider/main/abc?presentation=sidebar",
-            "/rider/view?presentation=viewer",
+            "/chat/agent/main/aa/1f2e?presentation=compact&surface=sidekick-browser",
+            "/sidekick?presentation=sidebar&surface=sidekick-browser",
+            "/sidekick/main/abc?presentation=sidebar",
+            "/sidekick/view?presentation=viewer",
           ]) {
             const { handled, csp, frameOptions } = requestHeaders({ url, rootPath: tmp });
             expect(handled, url).toBe(true);
-            expect(csp, url).toContain(`frame-ancestors ${RIDER_EXTENSION_ORIGIN}`);
+            expect(csp, url).toContain(`frame-ancestors ${SIDEKICK_EXTENSION_ORIGIN}`);
             expect(csp, url).not.toContain("frame-ancestors 'none'");
             // The hashed branch keeps its script pinning while framing is open.
             expect(csp, url).toMatch(/script-src 'self' 'sha256-/u);
@@ -175,24 +175,24 @@ describe("handleControlUiHttpRequest", () => {
         indexHtml: inlineHtml,
         fn: async (tmp) => {
           const { csp } = requestHeaders({
-            url: "/rider?presentation=sidebar",
+            url: "/sidekick?presentation=sidebar",
             rootPath: tmp,
-            frameAncestors: [ADDED_ORIGIN, RIDER_EXTENSION_ORIGIN],
+            frameAncestors: [ADDED_ORIGIN, SIDEKICK_EXTENSION_ORIGIN],
           });
           // Our own extension origins come first, in the order the one array
           // names them, and the configured one follows. There is more than one
           // of ours since the Chrome Web Store issued its own id beside the
           // unpacked build's, so this asserts the SHAPE rather than counting
-          // them: every id in `rider-extension-ids.ts`, then the addition.
-          expect(csp).toContain(`frame-ancestors ${RIDER_EXTENSION_ORIGINS.join(" ")} ${ADDED_ORIGIN}`);
+          // them: every id in `sidekick-extension-ids.ts`, then the addition.
+          expect(csp).toContain(`frame-ancestors ${SIDEKICK_EXTENSION_ORIGINS.join(" ")} ${ADDED_ORIGIN}`);
           // The point of the case: an origin that is already ours is not
           // repeated because somebody also configured it.
-          expect(csp.split(RIDER_EXTENSION_ORIGIN).length - 1, "listed once, not twice").toBe(1);
+          expect(csp.split(SIDEKICK_EXTENSION_ORIGIN).length - 1, "listed once, not twice").toBe(1);
         },
       });
     });
 
-    it("keeps 'none' everywhere but the Rider routes, whatever is configured", async () => {
+    it("keeps 'none' everywhere but the Sidekick routes, whatever is configured", async () => {
       await withControlUiRoot({
         indexHtml: inlineHtml,
         fn: async (tmp) => {
@@ -208,7 +208,7 @@ describe("handleControlUiHttpRequest", () => {
               frameAncestors: [ADDED_ORIGIN],
             });
             expect(csp, url).toContain("frame-ancestors 'none'");
-            expect(csp, url).not.toContain(RIDER_EXTENSION_ORIGIN);
+            expect(csp, url).not.toContain(SIDEKICK_EXTENSION_ORIGIN);
             expect(csp, url).not.toContain(ADDED_ORIGIN);
             expect(frameOptions, url).toEqual([["X-Frame-Options", "DENY"]]);
           }
@@ -285,10 +285,10 @@ describe("handleControlUiHttpRequest", () => {
       fn: async (tmp) => {
         const { res, end } = makeMockHttpResponse();
         const handled = handleControlUiHttpRequest(
-          { url: `/openclaw${CONTROL_UI_BOOTSTRAP_CONFIG_PATH}`, method: "GET" } as IncomingMessage,
+          { url: `/player-one${CONTROL_UI_BOOTSTRAP_CONFIG_PATH}`, method: "GET" } as IncomingMessage,
           res,
           {
-            basePath: "/openclaw",
+            basePath: "/player-one",
             root: { kind: "resolved", path: tmp },
             config: {
               agents: { defaults: { workspace: tmp } },
@@ -298,16 +298,16 @@ describe("handleControlUiHttpRequest", () => {
         );
         expect(handled).toBe(true);
         const parsed = parseBootstrapPayload(end);
-        expect(parsed.basePath).toBe("/openclaw");
+        expect(parsed.basePath).toBe("/player-one");
         expect(parsed.assistantName).toBe("Ops");
-        expect(parsed.assistantAvatar).toBe("/openclaw/avatar/main");
+        expect(parsed.assistantAvatar).toBe("/player-one/avatar/main");
         expect(parsed.assistantAgentId).toBe("main");
       },
     });
   });
 
   it("serves local avatar bytes through hardened avatar handler", async () => {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-avatar-http-"));
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-avatar-http-"));
     try {
       const avatarPath = path.join(tmp, "main.png");
       await fs.writeFile(avatarPath, "avatar-bytes\n");
@@ -327,8 +327,8 @@ describe("handleControlUiHttpRequest", () => {
   });
 
   it("rejects avatar symlink paths from resolver", async () => {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-avatar-http-link-"));
-    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "easy-avatar-http-outside-"));
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-avatar-http-link-"));
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-avatar-http-outside-"));
     try {
       const outsideFile = path.join(outside, "secret.txt");
       await fs.writeFile(outsideFile, "outside-secret\n");
@@ -352,7 +352,7 @@ describe("handleControlUiHttpRequest", () => {
     await withControlUiRoot({
       fn: async (tmp) => {
         const assetsDir = path.join(tmp, "assets");
-        const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-ui-outside-"));
+        const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-ui-outside-"));
         try {
           const outsideFile = path.join(outsideDir, "secret.txt");
           await fs.mkdir(assetsDir, { recursive: true });
@@ -415,7 +415,7 @@ describe("handleControlUiHttpRequest", () => {
   it("rejects symlinked SPA fallback index.html outside control-ui root", async () => {
     await withControlUiRoot({
       fn: async (tmp) => {
-        const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-ui-index-outside-"));
+        const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-ui-index-outside-"));
         try {
           const outsideIndex = path.join(outsideDir, "index.html");
           await fs.writeFile(outsideIndex, "<html>outside</html>\n");
@@ -438,7 +438,7 @@ describe("handleControlUiHttpRequest", () => {
   it("rejects hardlinked index.html for non-package control-ui roots", async () => {
     await withControlUiRoot({
       fn: async (tmp) => {
-        const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-ui-index-hardlink-"));
+        const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-ui-index-hardlink-"));
         try {
           const outsideIndex = path.join(outsideDir, "index.html");
           await fs.writeFile(outsideIndex, "<html>outside-hardlink</html>\n");
@@ -497,7 +497,7 @@ describe("handleControlUiHttpRequest", () => {
         const handled = handleControlUiHttpRequest(
           { url: "/bluebubbles-webhook", method: "POST" } as IncomingMessage,
           res,
-          { basePath: "/openclaw", root: { kind: "resolved", path: tmp } },
+          { basePath: "/player-one", root: { kind: "resolved", path: tmp } },
         );
         expect(handled).toBe(false);
       },
@@ -551,12 +551,12 @@ describe("handleControlUiHttpRequest", () => {
   it("falls through POST requests under configured basePath (plugin webhook passthrough)", async () => {
     await withControlUiRoot({
       fn: async (tmp) => {
-        for (const route of ["/openclaw", "/openclaw/", "/openclaw/some-page"]) {
+        for (const route of ["/player-one", "/player-one/", "/player-one/some-page"]) {
           const { handled, end } = runControlUiRequest({
             url: route,
             method: "POST",
             rootPath: tmp,
-            basePath: "/openclaw",
+            basePath: "/player-one",
           });
           expect(handled, `POST to ${route} should pass through to plugin handlers`).toBe(false);
           expect(end, `POST to ${route} should not write a response`).not.toHaveBeenCalled();
@@ -575,10 +575,10 @@ describe("handleControlUiHttpRequest", () => {
         const secretPathUrl = secretPath.split(path.sep).join("/");
         const absolutePathUrl = secretPathUrl.startsWith("/") ? secretPathUrl : `/${secretPathUrl}`;
         const { res, end, handled } = runControlUiRequest({
-          url: `/openclaw/${absolutePathUrl}`,
+          url: `/player-one/${absolutePathUrl}`,
           method: "GET",
           rootPath: root,
-          basePath: "/openclaw",
+          basePath: "/player-one",
         });
         expectNotFoundResponse({ handled, res, end });
       },
@@ -604,10 +604,10 @@ describe("handleControlUiHttpRequest", () => {
         }
 
         const { res, end, handled } = runControlUiRequest({
-          url: "/openclaw/assets/leak.txt",
+          url: "/player-one/assets/leak.txt",
           method: "GET",
           rootPath: root,
-          basePath: "/openclaw",
+          basePath: "/player-one",
         });
         expectNotFoundResponse({ handled, res, end });
       },

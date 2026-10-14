@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checker for the Easy docs tree: links, line endings, frontmatter, H1, punctuation, banned
+// Checker for the Player One docs tree: links, line endings, frontmatter, H1, punctuation, banned
 // patterns and provider names. Errors fail the run; warnings are listed.
 // Usage: node _check.mjs [file-or-dir ...]   (defaults to the whole tree)
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';

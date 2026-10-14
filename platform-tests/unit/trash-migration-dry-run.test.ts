@@ -51,7 +51,7 @@ type DryRunReport = {
     candidates: number;
     runtimeRows: number;
     legacyCatalogueRows: number;
-    easyCatalogueRows: number;
+    playerOneCatalogueRows: number;
     legacyTombstones: number;
     interruptedArchives: number;
     existingTrash: number;
@@ -73,7 +73,7 @@ type DryRunReport = {
 };
 
 function temporaryState(): string {
-  const directory = mkdtempSync(path.join(os.tmpdir(), "easy-trash-dry-run-"));
+  const directory = mkdtempSync(path.join(os.tmpdir(), "player-one-trash-dry-run-"));
   temporaryDirectories.push(directory);
   return directory;
 }
@@ -201,12 +201,12 @@ function createLegacyDatabase(
 }
 
 function writeConfig(stateDir: string, content: string): string {
-  const configPath = path.join(stateDir, "openclaw.json");
+  const configPath = path.join(stateDir, "1p.json");
   writeFileSync(configPath, content, "utf8");
   return configPath;
 }
 
-function createEasyDatabase(
+function createPlayerOneDatabase(
   stateDir: string,
   chats: Array<{
     key: string;
@@ -220,7 +220,7 @@ function createEasyDatabase(
     title: string;
   }>,
 ): void {
-  const database = new DatabaseSync(path.join(stateDir, "easy.db"));
+  const database = new DatabaseSync(path.join(stateDir, "1p.db"));
   database.exec(`
     CREATE TABLE chats (
       sessionKey TEXT PRIMARY KEY,
@@ -320,7 +320,7 @@ function runCli(stateDir: string, extraArgs: string[] = []): TextSpawnResult {
     {
       cwd: repoRoot,
       encoding: "utf8",
-      env: { ...process.env, EASY_STATE_DIR: stateDir, EASY_HOME: stateDir },
+      env: { ...process.env, PLAYER_ONE_STATE_DIR: stateDir, PLAYER_ONE_HOME: stateDir },
     },
   ) as TextSpawnResult;
 }
@@ -367,7 +367,7 @@ describe("Trash migration dry-run", () => {
       { ...rows.root, title: secrets.title },
       { ...rows.child, title: secrets.title },
     ]);
-    createEasyDatabase(
+    createPlayerOneDatabase(
       stateDir,
       [rows.active, rows.orphan, rows.mismatch, rows.child].map((row) => ({
         ...row,
@@ -411,7 +411,7 @@ describe("Trash migration dry-run", () => {
     expect(report.complete).toBe(true);
     expect(report.migrationReady).toBe(false);
     expect(report.sources.sessionsDb.recognizedTables).toEqual(["sessions", "sessions_meta"]);
-    expect(report.sources.easyDb.recognizedTables).toEqual(["chats", "trash_items"]);
+    expect(report.sources.playerOneDb.recognizedTables).toEqual(["chats", "trash_items"]);
     expect(report.sources.orchestrationDb.recognizedTables).toEqual([
       "session_index",
       "trash_index",
@@ -420,7 +420,7 @@ describe("Trash migration dry-run", () => {
       candidates: 8,
       runtimeRows: 6,
       legacyCatalogueRows: 8,
-      easyCatalogueRows: 4,
+      playerOneCatalogueRows: 4,
       legacyTombstones: 1,
       interruptedArchives: 1,
       existingTrash: 2,

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { slackPlugin } from "../../../extensions/slack/index.js";
 import type { SubagentRunRecord } from "../../agents/subagent-registry.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { formatDurationCompact } from "../../infra/format-time/format-duration.js";
 import { createEmptyPluginRegistry } from "../../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe("buildThreadingToolContext", () => {
-  const cfg = {} as EasyConfig;
+  const cfg = {} as PlayerOneConfig;
 
   it("prefers OriginatingTo over To for channels without a threading adapter", () => {
     // The origin target is the whole contract for adapter-less channels, and
@@ -206,7 +206,7 @@ describe("buildThreadingToolContext", () => {
 
     const result = buildThreadingToolContext({
       sessionCtx,
-      config: { channels: { slack: { replyToMode: "all" } } } as EasyConfig,
+      config: { channels: { slack: { replyToMode: "all" } } } as PlayerOneConfig,
       hasRepliedRef: undefined,
     });
 

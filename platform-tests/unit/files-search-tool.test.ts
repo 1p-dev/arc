@@ -9,7 +9,7 @@
  * workspace at all, where it must search nothing rather than search everything.
  *
  * The indexer client and the flow search are doubled at the REAL runtime
- * modules, not at their `easy/plugin-sdk/*` seams, so the same doubles bite
+ * modules, not at their `player-one/plugin-sdk/*` seams, so the same doubles bite
  * after this tool moves and imports them directly.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";

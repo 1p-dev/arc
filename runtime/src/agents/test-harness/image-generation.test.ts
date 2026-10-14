@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { findImageGenerationCapabilityIssue } from "../../image-generation/capabilities.js";
 import { getImageGenerationProvider, listImageGenerationProviders } from "../../image-generation/provider-registry.js";
 import { generateImage, resolveImageGenerationSelectionPlan } from "../../image-generation/runtime.js";
@@ -56,7 +56,7 @@ beforeEach(() => {
   for (const key of IMAGE_PROVIDER_KEYS) {
     vi.stubEnv(key, "");
   }
-  vi.stubEnv("EASY_TEST_HARNESS_PROVIDER", "1");
+  vi.stubEnv("PLAYER_ONE_TEST_HARNESS_PROVIDER", "1");
   // A keyed empty registry: the image registry uses it as it is, rather than
   // loading the plugins from disk.
   setActivePluginRegistry(createEmptyPluginRegistry(), "test-harness-image-generation");
@@ -155,7 +155,7 @@ describe("the avatar image model", () => {
     expect(result.images[0]?.buffer.equals(poolBytes((result.metadata as { avatars: string[] }).avatars[0]))).toBe(
       true,
     );
-    expect(result.notice).toMatch(/^This is a test image from easy-test-harness: an avatar /);
+    expect(result.notice).toMatch(/^This is a test image from player-one-test-harness: an avatar /);
     expect(result.notice).toContain(
       "The requested size 1024x1536, aspect ratio 16:9, resolution 2K were accepted but not applied.",
     );
@@ -193,7 +193,7 @@ describe("registration", () => {
     expect(provider?.defaultModel).toBeUndefined();
     expect(listImageGenerationProviders().map((entry) => entry.id)).toContain(TEST_HARNESS_PROVIDER_ID);
 
-    vi.stubEnv("EASY_TEST_HARNESS_PROVIDER", "");
+    vi.stubEnv("PLAYER_ONE_TEST_HARNESS_PROVIDER", "");
     expect(getImageGenerationProvider(TEST_HARNESS_PROVIDER_ID)).toBeUndefined();
     expect(listImageGenerationProviders().map((entry) => entry.id)).not.toContain(TEST_HARNESS_PROVIDER_ID);
   });
@@ -201,7 +201,7 @@ describe("registration", () => {
 
 describe("Automatic never picks the avatar model", () => {
   it("picks nothing when the harness is the only connected image provider", async () => {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     const plan = resolveImageGenerationSelectionPlan({ cfg });
     expect(plan.connectedProviders).toContain(TEST_HARNESS_PROVIDER_ID);
     expect(plan.candidates).toEqual([]);
@@ -234,7 +234,7 @@ describe("Automatic never picks the avatar model", () => {
     setActivePluginRegistry(registry, "test-harness-image-generation-failing");
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "failing-image/img-v1" } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const plan = resolveImageGenerationSelectionPlan({ cfg });
     expect(plan.candidates.map((entry) => `${entry.provider}/${entry.model}`)).toEqual(["failing-image/img-v1"]);
@@ -256,7 +256,7 @@ describe("image_generate through the harness", () => {
       };
     });
     const tool = createImageGenerateTool({
-      config: { agents: { defaults: { imageGenerationModel: { primary: REF } } } } as EasyConfig,
+      config: { agents: { defaults: { imageGenerationModel: { primary: REF } } } } as PlayerOneConfig,
     });
 
     const result = await tool.execute("call-harness", { prompt: "SEED 7 two lighthouses", count: 2 });
@@ -264,7 +264,7 @@ describe("image_generate through the harness", () => {
     const expected = pickTestHarnessAvatars(await listTestHarnessAvatarPool(), 2, seededRandom(7));
 
     expect(lines[0]).toBe(`Generated 2 images with ${REF}.`);
-    expect(lines[1]).toMatch(/^These are test images from easy-test-harness: /);
+    expect(lines[1]).toMatch(/^These are test images from player-one-test-harness: /);
     expect(result.details).toMatchObject({
       provider: TEST_HARNESS_PROVIDER_ID,
       model: TEST_HARNESS_IMAGE_MODEL_ID,

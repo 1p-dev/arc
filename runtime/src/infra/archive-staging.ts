@@ -135,7 +135,7 @@ export async function withStagedArchiveDestination<T>(params: {
   destinationRealDir: string;
   run: (stagingDir: string) => Promise<T>;
 }): Promise<T> {
-  const stagingDir = await fs.mkdtemp(path.join(params.destinationRealDir, ".openclaw-archive-"));
+  const stagingDir = await fs.mkdtemp(path.join(params.destinationRealDir, ".player-one-archive-"));
   try {
     return await params.run(stagingDir);
   } finally {

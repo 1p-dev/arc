@@ -2,14 +2,14 @@
  * What the RECEIVER of a shared file says about it, once it has the file.
  *
  * THE RULING THIS IMPLEMENTS (`{a80}`, 2026-09-21). Receipt is a typed, signed
- * notice riding the EXISTING conversation exchange in the Easy envelope, naming
+ * notice riding the EXISTING conversation exchange in the Player One envelope, naming
  * the content grant id, the sha256 and `verified: true`. The receiver sends it
  * only AFTER whole-file verification and publication; it is never inferred from
  * the HTTP transfer finishing, there is no new route, and it is idempotent on
  * (content grant id, sha256).
  *
- * WHY IT IS A MEMBER OF THE ENVELOPE AND NOT A SECOND KEY. `easy.a2a` is the one
- * namespace Easy writes into an A2A metadata bag, and a message's bag already
+ * WHY IT IS A MEMBER OF THE ENVELOPE AND NOT A SECOND KEY. `player-one.a2a` is the one
+ * namespace Player One writes into an A2A metadata bag, and a message's bag already
  * carries the envelope. A second top-level key on the same bag would be a second
  * writer for one namespace and could not be versioned with it. So the receipt is
  * a MEMBER, read and written here and composed by `envelope.ts`.

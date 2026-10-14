@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
 import type { HarnessRoute } from "../../agents/harness-model.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { AcpRuntime, AcpRuntimeStatus } from "../runtime/types.js";
 import type { SessionAcpMeta } from "./manager.types.js";
 
@@ -58,7 +58,7 @@ function meta(agent: string, overrides: Partial<SessionAcpMeta> = {}): SessionAc
   };
 }
 
-const cfg = {} as EasyConfig;
+const cfg = {} as PlayerOneConfig;
 const handle = { sessionKey: "agent:codex:acp:s1", backend: "acpx", runtimeSessionName: "runtime-1" };
 
 async function apply(agent: string, status: StatusReply, overrides: Partial<SessionAcpMeta> = {}) {
@@ -225,14 +225,14 @@ describe("the notice is worded by how the backend launches the agent (agency-age
     return result;
   }
 
-  it("names Easy's bundled adapter when the backend runs one", async () => {
+  it("names Player One's bundled adapter when the backend runs one", async () => {
     const top = fixtureModel("l17-top");
     route.next = { model: top.ref, source: "catalogue" };
-    const describeAgent = vi.fn(async () => ({ kind: "bundled" as const, package: "@easy-fixture/l17-adapter" }));
+    const describeAgent = vi.fn(async () => ({ kind: "bundled" as const, package: "@player-one-fixture/l17-adapter" }));
     const result = await applyWith(describeAgent, ["some-cli-only-model"]);
     expect(describeAgent).toHaveBeenCalledWith({ agent: "codex", cwd: "/workspace/l17" });
     expect(result.modelNotice).toBe(
-      `Easy's bundled codex adapter (@easy-fixture/l17-adapter) doesn't offer ${top.id}; used its own default.`,
+      `Player One's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top.id}; used its own default.`,
     );
   });
 

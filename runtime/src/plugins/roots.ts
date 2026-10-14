@@ -22,7 +22,7 @@ export function resolvePluginSourceRoots(params: {
   const workspaceRoot = params.workspaceDir ? resolveUserPath(params.workspaceDir, env) : undefined;
   const stock = resolveBundledPluginsDir(env);
   const global = path.join(resolveConfigDir(env), "extensions");
-  const workspace = workspaceRoot ? path.join(workspaceRoot, ".openclaw", "extensions") : undefined;
+  const workspace = workspaceRoot ? path.join(workspaceRoot, ".1p", "extensions") : undefined;
   return { stock, global, workspace };
 }
 
@@ -38,7 +38,7 @@ export function resolvePluginCacheInputs(params: {
     env,
   });
   // A workspace only contributes to plugin discovery when its extensions dir
-  // (<workspace>/.openclaw/extensions) actually exists -- almost no agent
+  // (<workspace>/.1p/extensions) actually exists -- almost no agent
   // workspace has one. Collapse the workspace component of every derived
   // cache key to "absent" in that case, so the N agent workspaces of one
   // runtime share ONE cached discovery/manifest/loader/hook entry instead of

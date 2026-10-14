@@ -4,7 +4,7 @@ description: "Routes give an agent a tool, wrap a capability, connect an API or 
 tier: core
 tags: [tools, routing, map, custom, dynamic, alias, http, api, wrap, sandbox, mcp, cli]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9F0"
     always: false
 disable-model-invocation: true

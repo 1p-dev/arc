@@ -63,7 +63,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { a2aTransferOfferPartJson } from "../../src/a2a/wire/transfer-offer.js";
 import type { TransferOffer } from "../../src/instance-transfer/index.js";
 import { appendAttachmentManifestToText } from "../../src/sessions/chat-attachment-manifest-codec.js";
-import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "./easy-instance.js";
+import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
 import {
   TEST_MODE_ENV,
   type Workspace,
@@ -363,7 +363,7 @@ describe("files between two paired instances", () => {
       });
       const hosted = (await history(paired.owner, paired.hostedChatKey)).slice(hostedBefore.length);
       // A typed entry is stored as a system-authored row; what is counted here is what somebody SAID to the agent.
-      const userRows = hosted.filter((row) => row.role === "user" && !row.openclawSystem);
+      const userRows = hosted.filter((row) => row.role === "user" && !row.playerOneSystem);
       // EVERY user row since the send is this instance's own notice. Nobody's words were invented.
       expect(userRows.length).toBeGreaterThan(0);
       for (const row of userRows) {
@@ -510,27 +510,27 @@ describe("files and a public link", () => {
    * A jailed agent that no machine has to exist for: `open-link-journey` explains the lazy `ssh` backend.
    *
    * WITH A `workspace`, as a real agent's config entry has: boot registers an agent's own workspace row only
-   * for an entry that names one (`gateway/easy-boot.ts`), and the file this agent names has to be its OWN.
+   * for an entry that names one (`gateway/player-one-boot.ts`), and the file this agent names has to be its OWN.
    */
   const jailedAgent = (workspacesDir: string) => ({
     id: AGENT_ID,
     name: "Shop assistant",
     model: HARNESS_RESPONSES_MODEL,
     workspace: path.join(workspacesDir, AGENT_ID),
-    sandbox: { mode: "all", backend: "ssh", ssh: { target: "easy-jail@127.0.0.1:9" } },
+    sandbox: { mode: "all", backend: "ssh", ssh: { target: "player-one-jail@127.0.0.1:9" } },
   });
-  let instance: EasyInstance;
+  let instance: PlayerOneInstance;
   let harness: HarnessProvider;
   let address: string;
 
   beforeAll(async () => {
     harness = await reserveHarnessProvider();
-    instance = await startEasyInstance({
+    instance = await startPlayerOneInstance({
       name: "public",
       boot: "full",
       startTimeoutMs: SUITE_TIMEOUT_MS,
       // In two-instance test mode ON PURPOSE: a refusal here must be the link's, never loopback's.
-      env: ({ httpUrl }) => ({ ...TEST_MODE_ENV, EASY_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
+      env: ({ httpUrl }) => ({ ...TEST_MODE_ENV, PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
       config: ({ workspacesDir }) => ({ agents: { list: [jailedAgent(workspacesDir)] } }),
     });
     await waitForProvisionedAgent(instance, { agentId: AGENT_ID });
@@ -645,7 +645,7 @@ describe("files and a public link", () => {
       // AND NO ENTRY in the hosted chat.
       const hosted = await history(instance, hostedChat);
       expect(textOf(hosted)).toContain(`what do you charge ${nonce}`);
-      expect(hosted.filter((row) => row.openclawSystem?.type === "a2a-transfer")).toEqual([]);
+      expect(hosted.filter((row) => row.playerOneSystem?.type === "a2a-transfer")).toEqual([]);
     },
     CASE_TIMEOUT_MS,
   );

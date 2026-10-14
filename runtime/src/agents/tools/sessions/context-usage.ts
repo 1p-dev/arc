@@ -25,7 +25,7 @@ const CACHE_TTL_MS = 60_000;
 // plugin registers through the seam, which outside a dist runtime is a second
 // evaluation of this module: one cache per process, not per graph.
 const cache = resolveGlobalSingleton(
-  Symbol.for("easy.sessions.context-usage-tool-cache"),
+  Symbol.for("player-one.sessions.context-usage-tool-cache"),
   () => new Map<string, CachedEntry>(),
 );
 

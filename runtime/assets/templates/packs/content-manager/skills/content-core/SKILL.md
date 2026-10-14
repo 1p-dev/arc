@@ -1,7 +1,7 @@
 ---
 name: content-core
 description: "The always-applies content operating method — the gates, invariants, and order every content engagement runs on, whatever the branch."
-metadata: {"easy": {"emoji": "✍️", "always": false}}
+metadata: {"player-one": {"emoji": "✍️", "always": false}}
 disable-model-invocation: true
 ---
 

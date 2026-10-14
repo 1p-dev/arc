@@ -31,7 +31,7 @@ describe("isModernModelRef", () => {
   it("falls back to the curated catalogue when no plugin answers", () => {
     runtimeMocks.resolveProviderModernModelRef.mockReturnValue(undefined);
     // openai has no bundled hook: its capability marking lives in the
-    // agency-agent plugin, which is absent here and in any plugin-less run.
+    // player-one plugin, which is absent here and in any plugin-less run.
     expect(isModernModelRef({ provider: "openai", id: "gpt-6-sol" })).toBe(true);
   });
 

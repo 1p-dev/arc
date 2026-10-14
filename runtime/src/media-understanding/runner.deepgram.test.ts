@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { buildProviderRegistry, runCapability } from "./runner.js";
 import { withAudioFixture } from "./runner.test-utils.js";
 
 describe("runCapability deepgram provider options", () => {
   it("merges provider options, headers, and baseUrl overrides", async () => {
-    await withAudioFixture("easy-deepgram", async ({ ctx, media, cache }) => {
+    await withAudioFixture("player-one-deepgram", async ({ ctx, media, cache }) => {
       let seenQuery: Record<string, string | number | boolean> | undefined;
       let seenBaseUrl: string | undefined;
       let seenHeaders: Record<string, string> | undefined;
@@ -74,7 +74,7 @@ describe("runCapability deepgram provider options", () => {
             },
           },
         },
-      } as unknown as EasyConfig;
+      } as unknown as PlayerOneConfig;
 
       const result = await runCapability({
         capability: "audio",

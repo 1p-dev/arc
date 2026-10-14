@@ -58,7 +58,7 @@ async function pictures(page) {
   await sleep(300);
 }
 
-/** What a press opened: a new page (https in a new tab), the page's own address (a path in Easy), the viewer, or nothing. */
+/** What a press opened: a new page (https in a new tab), the page's own address (a path in Player One), the viewer, or nothing. */
 async function press(context, page, locator, how = "click") {
   const before = page.url();
   const popup = context.waitForEvent("page", { timeout: 1500 }).catch(() => null);
@@ -132,7 +132,7 @@ for (const theme of themes) {
           picture: await press(context, page, card.locator(".uc-img-open").first()),
           innerLink: await press(context, page, card.locator(".uc-link").first()),
           enter: await press(context, page, card.locator(".uc-card-link"), "enter"),
-          pathCard: await press(context, page, page.locator('[data-section="easy-path"] [data-view="Card"]:has(> a.uc-card-link) .uc-text').first()),
+          pathCard: await press(context, page, page.locator('[data-section="player-one-path"] [data-view="Card"]:has(> a.uc-card-link) .uc-text').first()),
           choiceOption: await press(context, page, page.locator('[data-section="choice"] .uc-choice').first().locator(".uc-text").first()),
         };
         result[key].presses.choiceOption.picked = await page.locator('[data-section="choice"] .uc-choice').first().getAttribute("aria-checked");

@@ -2,7 +2,7 @@
 name: podcast-episode-design
 parent: podcast-core
 description: "Cold open that survives the swipe, an arc built from action-then-reflection, and questions engineered to produce tape that quotes itself."
-metadata: {"easy": {"emoji": "🎙️", "always": false}}
+metadata: {"player-one": {"emoji": "🎙️", "always": false}}
 disable-model-invocation: true
 ---
 

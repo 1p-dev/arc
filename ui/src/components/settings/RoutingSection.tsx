@@ -56,7 +56,7 @@ import {
   type RoutingUnavailableModel,
 } from "@/gateway/routing";
 import { useAgentList, useConnectedModels } from "@/monitors/hooks";
-import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
+import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 import {
   FLOWDOWN_PREVIEW_SCENARIOS,
   matchAgentScenario,
@@ -1237,12 +1237,12 @@ export function RoutingSection() {
     subTab === "effort"
       ? {
           promptId: "review-effort-defaults",
-          text: "Ask Easy to review your effort defaults and recommend a balanced setup.",
+          text: "Ask Player One to review your effort defaults and recommend a balanced setup.",
           button: "Review Effort",
         }
       : {
           promptId: "make-routing-rule",
-          text: "Ask Easy to automatically configure routing for you.",
+          text: "Ask Player One to automatically configure routing for you.",
           button: "Configure Now",
         };
 
@@ -1600,7 +1600,7 @@ export function RoutingSection() {
             class also owns its host's position -- fine here, in-flow). */}
         <div className="relative z-[1] flex flex-col items-center text-center gap-4 px-6 py-8">
           <img
-            src={EASY_MARK_DATA_URI}
+            src={PLAYER_ONE_MARK_DATA_URI}
             alt=""
             aria-hidden
             draggable={false}

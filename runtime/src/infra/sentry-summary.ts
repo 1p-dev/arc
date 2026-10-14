@@ -5,7 +5,7 @@ import {
   resolveSentryPrompt as resolveSentryPromptText,
 } from "../auto-reply/sentry.js";
 import { parseDurationMs } from "../cli/parse-duration.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AgentDefaultsConfig } from "../config/types.agent-defaults.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 
@@ -23,12 +23,12 @@ export type SentrySummary = {
 
 const DEFAULT_SENTRY_TARGET = "none";
 
-function hasExplicitSentryAgents(cfg: EasyConfig) {
+function hasExplicitSentryAgents(cfg: PlayerOneConfig) {
   const list = cfg.agents?.list ?? [];
   return list.some((entry) => Boolean(entry?.sentry));
 }
 
-export function isSentryEnabledForAgent(cfg: EasyConfig, agentId?: string): boolean {
+export function isSentryEnabledForAgent(cfg: PlayerOneConfig, agentId?: string): boolean {
   const resolvedAgentId = normalizeAgentId(agentId ?? resolveDefaultAgentId(cfg));
   const list = cfg.agents?.list ?? [];
   const hasExplicit = hasExplicitSentryAgents(cfg);
@@ -38,7 +38,7 @@ export function isSentryEnabledForAgent(cfg: EasyConfig, agentId?: string): bool
   return resolvedAgentId === resolveDefaultAgentId(cfg);
 }
 
-export function resolveSentryIntervalMs(cfg: EasyConfig, overrideEvery?: string, sentry?: SentryConfig) {
+export function resolveSentryIntervalMs(cfg: PlayerOneConfig, overrideEvery?: string, sentry?: SentryConfig) {
   const raw = overrideEvery ?? sentry?.every ?? cfg.agents?.defaults?.sentry?.every ?? DEFAULT_SENTRY_EVERY;
   if (!raw) {
     return null;
@@ -59,7 +59,7 @@ export function resolveSentryIntervalMs(cfg: EasyConfig, overrideEvery?: string,
   return ms;
 }
 
-export function resolveSentrySummaryForAgent(cfg: EasyConfig, agentId?: string): SentrySummary {
+export function resolveSentrySummaryForAgent(cfg: PlayerOneConfig, agentId?: string): SentrySummary {
   const defaults = cfg.agents?.defaults?.sentry;
   const overrides = agentId ? resolveAgentConfig(cfg, agentId)?.sentry : undefined;
   const enabled = isSentryEnabledForAgent(cfg, agentId);

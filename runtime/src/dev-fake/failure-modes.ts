@@ -3,7 +3,7 @@
 // Lets a tester provoke each provider failure class on demand so the runtime's
 // system-entry classification (rate-limit / overloaded / auth / billing /
 // timeout / transport / api-error) can be exercised end to end without a live
-// provider. The response bodies are crafted to match openclaw's error matchers
+// provider. The response bodies are crafted to match Player One's error matchers
 // (src/agents/pi-embedded-helpers/failover-matches.ts), so a given mode lands as
 // the matching system-entry `type`.
 //
@@ -15,7 +15,7 @@
 // else in this repo can construct that case.
 //
 // Two triggers, both opt-in (default: never fail):
-//   - env EASY_DEV_FAKE_PROVIDER_FAIL_EVERY=N + FAIL_MODE=<mode>: fail every Nth
+//   - env PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_EVERY=N + FAIL_MODE=<mode>: fail every Nth
 //     /v1/chat/completions request with <mode> (default mode: rate-limit).
 //   - per-request override `?fail=<mode>` (query) or `x-dev-fake-fail: <mode>`
 //     (header): always fail THIS request with <mode>, regardless of the counter.
@@ -62,7 +62,7 @@ export function isMidStreamFailMode(value: unknown): value is MidStreamFailMode 
  * so there is always real partial output in front of the failure.
  */
 export function resolveStreamFailAfterChunks(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = (env.EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER ?? "").trim();
+  const raw = (env.PLAYER_ONE_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER ?? "").trim();
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 2;
 }
@@ -76,7 +76,7 @@ export interface FakeFailureResponse {
   body: unknown;
 }
 
-// Each body embeds the keywords the corresponding openclaw matcher keys on, so
+// Each body embeds the keywords the corresponding Player One matcher keys on, so
 // the resulting `String(err)` classifies to the intended system-entry type.
 const FAIL_RESPONSES: Record<FakeFailMode, FakeFailureResponse> = {
   "rate-limit": {
@@ -224,10 +224,10 @@ export interface FailEveryConfig {
 
 /** Read the env-driven fail-every config (failEvery <= 0 means disabled). */
 export function readFailEveryConfig(env: NodeJS.ProcessEnv = process.env): FailEveryConfig {
-  const raw = (env.EASY_DEV_FAKE_PROVIDER_FAIL_EVERY ?? "").trim();
+  const raw = (env.PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_EVERY ?? "").trim();
   const parsed = Number.parseInt(raw, 10);
   const failEvery = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  return { failEvery, mode: resolveFailMode((env.EASY_DEV_FAKE_PROVIDER_FAIL_MODE ?? "").trim()) };
+  return { failEvery, mode: resolveFailMode((env.PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_MODE ?? "").trim()) };
 }
 
 /** True when request number `count` (1-based) should fail under a fail-every cadence. */

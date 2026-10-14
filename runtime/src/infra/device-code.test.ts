@@ -12,7 +12,7 @@ import {
   type DeviceCodeRecord,
 } from "./device-code.js";
 
-const VERIFIER = "rider-verifier-that-is-long-enough-for-pkce-1";
+const VERIFIER = "sidekick-verifier-that-is-long-enough-for-pkce-1";
 
 let baseDir: string;
 let clock = 0;
@@ -38,7 +38,7 @@ function storedRecords(): DeviceCodeRecord[] {
 }
 
 beforeEach(() => {
-  baseDir = mkdtempSync(path.join(tmpdir(), "easy-device-code-"));
+  baseDir = mkdtempSync(path.join(tmpdir(), "player-one-device-code-"));
   clock = 1_700_000_000_000;
 });
 
@@ -132,12 +132,12 @@ describe("device sign-in codes", () => {
 
     const issued = await issue({
       platform: "browser",
-      deviceName: "Easy Rider in Brave on Windows",
+      deviceName: "Sidekick in Brave on Windows",
       redirectUri: "https://nkjfmhcjdnbakpgkhlmldcgkhbanjfpo.chromiumapp.org/",
     });
     expect(storedRecords()[0]).toMatchObject({
       platform: "browser",
-      deviceName: "Easy Rider in Brave on Windows",
+      deviceName: "Sidekick in Brave on Windows",
       redirectUri: "https://nkjfmhcjdnbakpgkhlmldcgkhbanjfpo.chromiumapp.org/",
     });
 

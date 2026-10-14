@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolvePluginInstallDir } from "./install.js";
 import { removePluginFromConfig, resolveUninstallDirectoryTarget, uninstallPlugin } from "./uninstall.js";
 
@@ -10,7 +10,7 @@ async function createInstalledNpmPluginFixture(params: { baseDir: string; plugin
   pluginId: string;
   extensionsDir: string;
   pluginDir: string;
-  config: EasyConfig;
+  config: PlayerOneConfig;
 }> {
   const pluginId = params.pluginId ?? "my-plugin";
   const extensionsDir = path.join(params.baseDir, "extensions");
@@ -63,7 +63,7 @@ function createSinglePluginEntries(pluginId = "my-plugin") {
   };
 }
 
-function createSinglePluginWithEmptySlotsConfig(): EasyConfig {
+function createSinglePluginWithEmptySlotsConfig(): PlayerOneConfig {
   return {
     plugins: {
       entries: createSinglePluginEntries(),
@@ -72,7 +72,7 @@ function createSinglePluginWithEmptySlotsConfig(): EasyConfig {
   };
 }
 
-function createSingleNpmInstallConfig(installPath: string): EasyConfig {
+function createSingleNpmInstallConfig(installPath: string): PlayerOneConfig {
   return {
     plugins: {
       entries: createSinglePluginEntries(),
@@ -96,7 +96,7 @@ async function createPluginDirFixture(baseDir: string, pluginId = "my-plugin") {
 
 describe("removePluginFromConfig", () => {
   it("removes plugin from entries", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         entries: {
           "my-plugin": { enabled: true },
@@ -112,7 +112,7 @@ describe("removePluginFromConfig", () => {
   });
 
   it("removes plugin from installs", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         installs: {
           "my-plugin": { source: "npm", spec: "my-plugin@1.0.0" },
@@ -130,7 +130,7 @@ describe("removePluginFromConfig", () => {
   });
 
   it("removes plugin from allowlist", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         allow: ["my-plugin", "other-plugin"],
       },
@@ -143,7 +143,7 @@ describe("removePluginFromConfig", () => {
   });
 
   it("removes linked path from load.paths", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         installs: {
           "my-plugin": {
@@ -165,7 +165,7 @@ describe("removePluginFromConfig", () => {
   });
 
   it("cleans up load when removing the only linked path", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         installs: {
           "my-plugin": {
@@ -187,7 +187,7 @@ describe("removePluginFromConfig", () => {
   });
 
   it("clears memory slot when uninstalling active memory plugin", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         entries: {
           "memory-plugin": { enabled: true },
@@ -205,7 +205,7 @@ describe("removePluginFromConfig", () => {
   });
 
   it("does not modify memory slot when uninstalling non-memory plugin", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         entries: {
           "my-plugin": { enabled: true },
@@ -239,7 +239,7 @@ describe("removePluginFromConfig", () => {
   });
 
   it("handles plugin that only exists in entries", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         entries: {
           "my-plugin": { enabled: true },
@@ -255,7 +255,7 @@ describe("removePluginFromConfig", () => {
   });
 
   it("handles plugin that only exists in installs", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         installs: {
           "my-plugin": { source: "npm", spec: "my-plugin@1.0.0" },
@@ -271,7 +271,7 @@ describe("removePluginFromConfig", () => {
   });
 
   it("cleans up empty plugins object", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         entries: {
           "my-plugin": { enabled: true },
@@ -286,7 +286,7 @@ describe("removePluginFromConfig", () => {
   });
 
   it("preserves other config values", () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         enabled: true,
         deny: ["denied-plugin"],
@@ -315,7 +315,7 @@ describe("uninstallPlugin", () => {
   });
 
   it("returns error when plugin not found", async () => {
-    const config: EasyConfig = {};
+    const config: PlayerOneConfig = {};
 
     const result = await uninstallPlugin({
       config,
@@ -329,7 +329,7 @@ describe("uninstallPlugin", () => {
   });
 
   it("removes config entries", async () => {
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         entries: {
           "my-plugin": { enabled: true },
@@ -372,7 +372,7 @@ describe("uninstallPlugin", () => {
   it("preserves directory for linked plugins", async () => {
     const pluginDir = await createPluginDirFixture(tempDir);
 
-    const config: EasyConfig = {
+    const config: PlayerOneConfig = {
       plugins: {
         entries: createSinglePluginEntries(),
         installs: {
@@ -494,14 +494,14 @@ describe("resolveUninstallDirectoryTarget", () => {
   });
 
   it("falls back to default path when configured installPath is untrusted", () => {
-    const extensionsDir = path.join(os.tmpdir(), "easy-uninstall-safe");
+    const extensionsDir = path.join(os.tmpdir(), "player-one-uninstall-safe");
     const target = resolveUninstallDirectoryTarget({
       pluginId: "my-plugin",
       hasInstall: true,
       installRecord: {
         source: "npm",
         spec: "my-plugin@1.0.0",
-        installPath: "/tmp/not-openclaw-extensions/my-plugin",
+        installPath: "/tmp/not-player-one-extensions/my-plugin",
       },
       extensionsDir,
     });

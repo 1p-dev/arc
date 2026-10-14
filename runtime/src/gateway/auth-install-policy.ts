@@ -1,8 +1,8 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { collectDurableServiceEnvVars } from "../config/state-dir-dotenv.js";
 import { hasConfiguredSecretInput } from "../config/types.secrets.js";
 
-type GatewayInstallAuthMode = NonNullable<NonNullable<EasyConfig["gateway"]>["auth"]>["mode"];
+type GatewayInstallAuthMode = NonNullable<NonNullable<PlayerOneConfig["gateway"]>["auth"]>["mode"];
 
 function hasExplicitGatewayInstallAuthMode(mode: GatewayInstallAuthMode | undefined): boolean | undefined {
   if (mode === "token") {
@@ -14,18 +14,18 @@ function hasExplicitGatewayInstallAuthMode(mode: GatewayInstallAuthMode | undefi
   return undefined;
 }
 
-function hasConfiguredGatewayPasswordForInstall(cfg: EasyConfig): boolean {
+function hasConfiguredGatewayPasswordForInstall(cfg: PlayerOneConfig): boolean {
   return hasConfiguredSecretInput(cfg.gateway?.auth?.password, cfg.secrets?.defaults);
 }
 
-function hasDurableGatewayPasswordEnvForInstall(cfg: EasyConfig, env: NodeJS.ProcessEnv): boolean {
+function hasDurableGatewayPasswordEnvForInstall(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): boolean {
   const durableServiceEnv = collectDurableServiceEnvVars({ env, config: cfg });
   return Boolean(
-    durableServiceEnv.EASY_GATEWAY_PASSWORD?.trim() || durableServiceEnv.CLAWDBOT_GATEWAY_PASSWORD?.trim(),
+    durableServiceEnv.PLAYER_ONE_GATEWAY_PASSWORD?.trim() || durableServiceEnv.CLAWDBOT_GATEWAY_PASSWORD?.trim(),
   );
 }
 
-export function shouldRequireGatewayTokenForInstall(cfg: EasyConfig, env: NodeJS.ProcessEnv): boolean {
+export function shouldRequireGatewayTokenForInstall(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): boolean {
   const explicitModeDecision = hasExplicitGatewayInstallAuthMode(cfg.gateway?.auth?.mode);
   if (explicitModeDecision !== undefined) {
     return explicitModeDecision;

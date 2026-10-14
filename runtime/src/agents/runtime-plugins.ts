@@ -1,10 +1,10 @@
-import type { EasyConfig } from "../config/config.js";
-import { loadEasyPlugins } from "../plugins/loader.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { getActivePluginRegistryKey } from "../plugins/runtime.js";
 import { resolveUserPath } from "../utils.js";
 
 export function ensureRuntimePluginsLoaded(params: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string | null;
   allowGatewaySubagentBinding?: boolean;
 }): void {
@@ -17,7 +17,7 @@ export function ensureRuntimePluginsLoaded(params: {
       ? resolveUserPath(params.workspaceDir)
       : undefined;
 
-  loadEasyPlugins({
+  loadPlayerOnePlugins({
     config: params.config,
     workspaceDir,
     runtimeOptions: params.allowGatewaySubagentBinding

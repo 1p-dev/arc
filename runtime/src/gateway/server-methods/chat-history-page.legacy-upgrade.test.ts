@@ -3,9 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 
-// A legacy chat is upgraded to the current Easy session version when it is
+// A legacy chat is upgraded to the current Player One session version when it is
 // opened, and its history index is rebuilt at that version, so its assistant
 // messages carry the usage ledger derived from the usage each assistant row
 // already holds. The transcript and its header are not touched: the entry is
@@ -70,7 +70,7 @@ function msg(id: string, parentId: string | null, role: string, text: string, us
   };
 }
 
-/** A pre-v1 transcript: its header carries no Easy session version. */
+/** A pre-v1 transcript: its header carries no Player One session version. */
 function writeLegacyTranscript(entries: Entry[]): void {
   const header = { type: "session", version: 3, id: SESSION, timestamp: "2026-05-01T10:00:00.000Z" };
   const lines = [header, ...entries].map((entry) => JSON.stringify(entry));
@@ -106,7 +106,7 @@ const EXPECTED_LEDGERS = [
 function assistantLedgers(messages: unknown[]): unknown[] {
   return messages
     .filter((message) => (message as { role?: string }).role === "assistant")
-    .map((message) => (message as { __openclaw?: { usageLedger?: unknown } }).__openclaw?.usageLedger);
+    .map((message) => (message as { __playerOne?: { usageLedger?: unknown } }).__playerOne?.usageLedger);
 }
 
 function openPage() {
@@ -123,7 +123,7 @@ function settle() {
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "legacy-upgrade-"));
-  setEasyDbPathForTests(path.join(tmpDir, "easy.db"));
+  setPlayerOneDbPathForTests(path.join(tmpDir, "1p.db"));
   state.transcriptPath = path.join(tmpDir, `${SESSION}.jsonl`);
   state.stored = {};
   state.writes = 0;
@@ -131,12 +131,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-describe("opening a legacy chat upgrades it to the current Easy session version", () => {
+describe("opening a legacy chat upgrades it to the current Player One session version", () => {
   it("stamps the chat once and rebuilds its index with the usage ledger, epochs included", async () => {
     writeLegacyChatWithCompaction();
     const transcriptBefore = fs.readFileSync(state.transcriptPath, "utf8");
@@ -144,21 +144,21 @@ describe("opening a legacy chat upgrades it to the current Easy session version"
 
     // Before the upgrade the chat was indexed as legacy: no version, no ledger.
     const legacyRead = readHistoryPage(SESSION, state.transcriptPath, { limit: 100, sessionKey: KEY });
-    expect(legacyRead).not.toHaveProperty("easySessionVersion");
+    expect(legacyRead).not.toHaveProperty("playerOneSessionVersion");
     expect(assistantLedgers(legacyRead.messages)).toEqual([undefined, undefined, undefined, undefined, undefined]);
 
     // Opened: this very page is read at v1, from a rebuilt index.
     const opened = openPage();
-    expect(opened.easySessionVersion).toBe(1);
+    expect(opened.playerOneSessionVersion).toBe(1);
     expect(opened.lineage).not.toBe(legacyRead.lineage);
     expect(assistantLedgers(opened.messages)).toEqual(EXPECTED_LEDGERS);
 
-    await vi.waitFor(() => expect(state.stored[KEY].easySessionVersion).toBe(1));
+    await vi.waitFor(() => expect(state.stored[KEY].playerOneSessionVersion).toBe(1));
     expect(state.writes).toBe(1);
 
     // Opened again: the stored entry is v1, the index stays as rebuilt, nothing more is written.
     const reopened = openPage();
-    expect(reopened.easySessionVersion).toBe(1);
+    expect(reopened.playerOneSessionVersion).toBe(1);
     expect(reopened.lineage).toBe(opened.lineage);
     expect(assistantLedgers(reopened.messages)).toEqual(EXPECTED_LEDGERS);
     await settle();
@@ -178,15 +178,15 @@ describe("opening a legacy chat upgrades it to the current Easy session version"
 
     const pages = [openPage(), openPage(), openPage()];
     for (const page of pages) {
-      expect(page.easySessionVersion).toBe(1);
+      expect(page.playerOneSessionVersion).toBe(1);
       expect(assistantLedgers(page.messages)).toEqual(EXPECTED_LEDGERS);
     }
     // The in-memory stamps agree, so the three reads share one index build.
     expect(new Set(pages.map((page) => page.lineage)).size).toBe(1);
-    expect(state.stored[KEY].easySessionVersion).toBeUndefined();
+    expect(state.stored[KEY].playerOneSessionVersion).toBeUndefined();
 
     release();
-    await vi.waitFor(() => expect(state.stored[KEY].easySessionVersion).toBe(1));
+    await vi.waitFor(() => expect(state.stored[KEY].playerOneSessionVersion).toBe(1));
     await settle();
     expect(state.writes).toBe(1);
   });
@@ -197,12 +197,12 @@ describe("opening a legacy chat upgrades it to the current Easy session version"
       sessionId: SESSION,
       sessionFile: state.transcriptPath,
       updatedAt: 1,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     } as SessionEntry;
     state.stored[KEY] = structuredClone(current);
 
     const opened = openPage();
-    expect(opened.easySessionVersion).toBe(1);
+    expect(opened.playerOneSessionVersion).toBe(1);
     expect(assistantLedgers(opened.messages)).toEqual(EXPECTED_LEDGERS);
 
     await settle();

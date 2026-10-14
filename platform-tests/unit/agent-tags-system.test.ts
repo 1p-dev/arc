@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { getAgentTags, setAgentTags, syncSystemAgentProjectPolicy } from "../../runtime/src/agents/tags/store.js";
 import {
   DEFAULT_PROJECT_ID,
@@ -12,23 +12,23 @@ import {
   createProject,
   getProject,
   setSystemAgentIds,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-system-tags-"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-system-tags-"));
   setDbPathForTests(join(directory, "orchestration.db"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setSystemAgentIds([]);
 });
 
 afterEach(() => {
   setSystemAgentIds([]);
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

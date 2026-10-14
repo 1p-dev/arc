@@ -1,8 +1,8 @@
 import { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speech-provider.js";
 import { buildMicrosoftSpeechProvider } from "../../extensions/microsoft/speech-provider.js";
 import { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provider.js";
-import type { EasyConfig } from "../config/config.js";
-import { loadEasyPlugins } from "../plugins/loader.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { getActivePluginRegistry } from "../plugins/runtime.js";
 import type { SpeechProviderPlugin } from "../plugins/types.js";
 import type { SpeechProviderId } from "./provider-types.js";
@@ -26,13 +26,13 @@ export function normalizeSpeechProviderId(providerId: string | undefined): Speec
   return normalized === "edge" ? "microsoft" : normalized;
 }
 
-function resolveSpeechProviderPluginEntries(cfg?: EasyConfig): SpeechProviderPlugin[] {
+function resolveSpeechProviderPluginEntries(cfg?: PlayerOneConfig): SpeechProviderPlugin[] {
   const active = getActivePluginRegistry();
-  const registry = (active?.speechProviders?.length ?? 0) > 0 || !cfg ? active : loadEasyPlugins({ config: cfg });
+  const registry = (active?.speechProviders?.length ?? 0) > 0 || !cfg ? active : loadPlayerOnePlugins({ config: cfg });
   return registry?.speechProviders?.map((entry) => entry.provider) ?? [];
 }
 
-function buildProviderMaps(cfg?: EasyConfig): {
+function buildProviderMaps(cfg?: PlayerOneConfig): {
   canonical: Map<string, SpeechProviderPlugin>;
   aliases: Map<string, SpeechProviderPlugin>;
 } {
@@ -63,11 +63,11 @@ function buildProviderMaps(cfg?: EasyConfig): {
   return { canonical, aliases };
 }
 
-export function listSpeechProviders(cfg?: EasyConfig): SpeechProviderPlugin[] {
+export function listSpeechProviders(cfg?: PlayerOneConfig): SpeechProviderPlugin[] {
   return [...buildProviderMaps(cfg).canonical.values()];
 }
 
-export function getSpeechProvider(providerId: string | undefined, cfg?: EasyConfig): SpeechProviderPlugin | undefined {
+export function getSpeechProvider(providerId: string | undefined, cfg?: PlayerOneConfig): SpeechProviderPlugin | undefined {
   const normalized = normalizeSpeechProviderId(providerId);
   if (!normalized) {
     return undefined;

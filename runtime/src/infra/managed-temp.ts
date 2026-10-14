@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { resolvePreferredEasyTmpDir } from "./tmp-easy-dir.js";
+import { resolvePreferredPlayerOneTmpDir } from "./tmp-player-one-dir.js";
 
-export const MANAGED_EASY_TMP_SUBDIRECTORY = "managed";
-export const MANAGED_EASY_TMP_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
-export const MANAGED_EASY_TMP_SWEEP_INTERVAL_MS = 24 * 60 * 60_000;
+export const MANAGED_PLAYER_ONE_TMP_SUBDIRECTORY = "managed";
+export const MANAGED_PLAYER_ONE_TMP_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+export const MANAGED_PLAYER_ONE_TMP_SWEEP_INTERVAL_MS = 24 * 60 * 60_000;
 
 const PRIVATE_DIRECTORY_MODE = 0o700;
 
@@ -70,18 +70,18 @@ function sanitizePrefix(prefix: string): string {
   return `${normalized || "tmp"}-`;
 }
 
-export function resolveManagedEasyTmpDir(): string {
-  const preferredRoot = resolvePreferredEasyTmpDir();
+export function resolveManagedPlayerOneTmpDir(): string {
+  const preferredRoot = resolvePreferredPlayerOneTmpDir();
   const preferredStats = fs.lstatSync(preferredRoot);
-  assertPrivateOwnedDirectory(preferredStats, "Easy temp root");
+  assertPrivateOwnedDirectory(preferredStats, "Player One temp root");
   const canonicalPreferredRoot = fs.realpathSync(preferredRoot);
   const canonicalPreferredStats = fs.lstatSync(canonicalPreferredRoot);
-  assertPrivateOwnedDirectory(canonicalPreferredStats, "Canonical Easy temp root");
+  assertPrivateOwnedDirectory(canonicalPreferredStats, "Canonical Player One temp root");
   if (!sameIdentity(preferredStats, canonicalPreferredStats)) {
-    throw new Error("Easy temp root identity changed during validation");
+    throw new Error("Player One temp root identity changed during validation");
   }
 
-  const managedRoot = path.join(canonicalPreferredRoot, MANAGED_EASY_TMP_SUBDIRECTORY);
+  const managedRoot = path.join(canonicalPreferredRoot, MANAGED_PLAYER_ONE_TMP_SUBDIRECTORY);
   try {
     fs.mkdirSync(managedRoot, { mode: PRIVATE_DIRECTORY_MODE });
     fs.chmodSync(managedRoot, PRIVATE_DIRECTORY_MODE);
@@ -101,28 +101,28 @@ export function resolveManagedEasyTmpDir(): string {
     fs.chmodSync(managedRoot, PRIVATE_DIRECTORY_MODE);
     managedStats = fs.lstatSync(managedRoot);
   }
-  assertPrivateOwnedDirectory(managedStats, "Managed Easy temp root");
+  assertPrivateOwnedDirectory(managedStats, "Managed Player One temp root");
 
   const canonicalManagedRoot = fs.realpathSync(managedRoot);
   if (path.dirname(canonicalManagedRoot) !== canonicalPreferredRoot) {
-    throw new Error("Managed Easy temp root escaped its parent");
+    throw new Error("Managed Player One temp root escaped its parent");
   }
   const canonicalManagedStats = fs.lstatSync(canonicalManagedRoot);
-  assertPrivateOwnedDirectory(canonicalManagedStats, "Canonical managed Easy temp root");
+  assertPrivateOwnedDirectory(canonicalManagedStats, "Canonical managed Player One temp root");
   if (!sameIdentity(managedStats, canonicalManagedStats)) {
-    throw new Error("Managed Easy temp root identity changed during validation");
+    throw new Error("Managed Player One temp root identity changed during validation");
   }
   return canonicalManagedRoot;
 }
 
 export async function createManagedTempDir(prefix: string): Promise<string> {
-  const directory = await fsp.mkdtemp(path.join(resolveManagedEasyTmpDir(), sanitizePrefix(prefix)));
+  const directory = await fsp.mkdtemp(path.join(resolveManagedPlayerOneTmpDir(), sanitizePrefix(prefix)));
   await fsp.chmod(directory, PRIVATE_DIRECTORY_MODE);
   return directory;
 }
 
 export function createManagedTempDirSync(prefix: string): string {
-  const directory = fs.mkdtempSync(path.join(resolveManagedEasyTmpDir(), sanitizePrefix(prefix)));
+  const directory = fs.mkdtempSync(path.join(resolveManagedPlayerOneTmpDir(), sanitizePrefix(prefix)));
   fs.chmodSync(directory, PRIVATE_DIRECTORY_MODE);
   return directory;
 }
@@ -133,12 +133,12 @@ async function validateManagedRoot(rootDir: string): Promise<{
 }> {
   const resolvedRoot = path.resolve(rootDir);
   const rootStats = await fsp.lstat(resolvedRoot);
-  assertPrivateOwnedDirectory(rootStats, "Managed Easy temp reaper root");
+  assertPrivateOwnedDirectory(rootStats, "Managed Player One temp reaper root");
   const canonicalRoot = await fsp.realpath(resolvedRoot);
   const canonicalStats = await fsp.lstat(canonicalRoot);
-  assertPrivateOwnedDirectory(canonicalStats, "Canonical managed Easy temp reaper root");
+  assertPrivateOwnedDirectory(canonicalStats, "Canonical managed Player One temp reaper root");
   if (!sameIdentity(rootStats, canonicalStats)) {
-    throw new Error("Managed Easy temp reaper root identity changed during validation");
+    throw new Error("Managed Player One temp reaper root identity changed during validation");
   }
   return { canonicalRoot, identity: rootStats };
 }
@@ -153,9 +153,9 @@ function isDirectChild(root: string, candidate: string, name: string): boolean {
 
 async function assertRootIdentity(root: string, expected: DirectoryIdentity): Promise<void> {
   const current = await fsp.lstat(root);
-  assertPrivateOwnedDirectory(current, "Managed Easy temp reaper root");
+  assertPrivateOwnedDirectory(current, "Managed Player One temp reaper root");
   if (!sameIdentity(current, expected)) {
-    throw new Error("Managed Easy temp reaper root changed during cleanup");
+    throw new Error("Managed Player One temp reaper root changed during cleanup");
   }
 }
 
@@ -174,26 +174,26 @@ async function openManagedRootAnchor(canonicalRoot: string, expected: DirectoryI
   );
   try {
     const handleStats = await handle.stat();
-    assertPrivateOwnedDirectory(handleStats, "Managed Easy temp reaper root handle");
+    assertPrivateOwnedDirectory(handleStats, "Managed Player One temp reaper root handle");
     if (!sameIdentity(handleStats, expected)) {
-      throw new Error("Managed Easy temp reaper root changed before opening its handle");
+      throw new Error("Managed Player One temp reaper root changed before opening its handle");
     }
 
     const accessRoot = `/proc/self/fd/${handle.fd}`;
     const anchoredRoot = await fsp.realpath(accessRoot);
     const anchoredStats = await fsp.lstat(anchoredRoot);
-    assertPrivateOwnedDirectory(anchoredStats, "Anchored managed Easy temp reaper root");
+    assertPrivateOwnedDirectory(anchoredStats, "Anchored managed Player One temp reaper root");
     if (!sameIdentity(anchoredStats, expected)) {
-      throw new Error("Managed Easy temp reaper root handle resolved to another directory");
+      throw new Error("Managed Player One temp reaper root handle resolved to another directory");
     }
 
     return {
       accessRoot,
       assertIdentity: async () => {
         const current = await handle.stat();
-        assertPrivateOwnedDirectory(current, "Managed Easy temp reaper root handle");
+        assertPrivateOwnedDirectory(current, "Managed Player One temp reaper root handle");
         if (!sameIdentity(current, expected)) {
-          throw new Error("Managed Easy temp reaper root handle changed during cleanup");
+          throw new Error("Managed Player One temp reaper root handle changed during cleanup");
         }
       },
       close: async () => await handle.close(),
@@ -209,9 +209,9 @@ async function reapStaleManagedTempEntriesInRoot(
   options: ManagedTempReapOptions = {},
 ): Promise<ManagedTempReapResult> {
   const nowMs = options.nowMs ?? Date.now();
-  const maxAgeMs = options.maxAgeMs ?? MANAGED_EASY_TMP_MAX_AGE_MS;
+  const maxAgeMs = options.maxAgeMs ?? MANAGED_PLAYER_ONE_TMP_MAX_AGE_MS;
   if (!Number.isFinite(nowMs) || !Number.isFinite(maxAgeMs) || maxAgeMs <= 0) {
-    throw new Error("Invalid managed Easy temp reaper time boundary");
+    throw new Error("Invalid managed Player One temp reaper time boundary");
   }
 
   const { canonicalRoot, identity: rootIdentity } = await validateManagedRoot(rootDir);
@@ -292,7 +292,7 @@ export async function reapStaleManagedTempEntries(
     maxAgeMs?: number;
   } = {},
 ): Promise<ManagedTempReapResult> {
-  return await reapStaleManagedTempEntriesInRoot(resolveManagedEasyTmpDir(), options);
+  return await reapStaleManagedTempEntriesInRoot(resolveManagedPlayerOneTmpDir(), options);
 }
 
 export const managedTempTesting = {

@@ -5,7 +5,7 @@ color: amber
 emoji: "✍️"
 vibe: Writing an agent flow means writing a charter, not code — goal, playbook, the kit it draws on.
 metadata:
-  easy:
+  player-one:
     emoji: "✍️"
     always: false
 tier: core

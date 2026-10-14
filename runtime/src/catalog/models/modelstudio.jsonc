@@ -11,9 +11,9 @@
 // "Up to 90,000 requests per month". Lite closed to new subscriptions on 2026-03-20 (the same page).
 //
 // Terms (the same page): "This plan is for interactive use in programming tools such as Claude Code, Qoder, Qoder CN,
-// and OpenClaw. Do not use the plan's API key for automated scripts, application backends, or other non-interactive
+// and Player One. Do not use the plan's API key for automated scripts, application backends, or other non-interactive
 // scenarios. Using the API key outside the permitted scope is a violation that may result in subscription suspension
-// or API key revocation." The China page says the same: "仅限在编程工具（如 Claude Code、Qoder、Qoder CN、OpenClaw
+// or API key revocation." The China page says the same: "仅限在编程工具（如 Claude Code、Qoder、Qoder CN、Player One
 // 等）中使用，禁止以 API 调用的形式用于自动化脚本、自定义应用程序后端或任何非交互式批量调用场景。"
 // (help.aliyun.com/zh/model-studio/coding-plan). The operator ruled to offer the plan anyway, with this note shown on
 // connect and in the provider panel (PLAN.md, billing caveats 1).
@@ -23,8 +23,8 @@
 // model is on the plan.
 //
 // Windows: the Coding Plan FAQ's context table (https://www.alibabacloud.com/help/en/model-studio/coding-plan-faq,
-// updated 2026-09-11). The plan pages state no output cap, so each row's maxTokens is the value Alibaba's own OpenClaw
-// guide configures for the plan (https://www.alibabacloud.com/help/en/model-studio/openclaw, updated 2026-09-22).
+// updated 2026-09-11). The plan pages state no output cap, so each row's maxTokens is the value Alibaba's own Player One
+// guide configures for the plan (https://www.alibabacloud.com/help/en/model-studio/player-one, updated 2026-09-22).
 //
 // Effort: "Most Coding Plan models that support deep thinking have thinking mode enabled by default" (the FAQ, which
 // names qwen3.7-plus, qwen3.6-plus, kimi-k2.5, glm-5, glm-4.7 and qwen3-max-2026-01-23). The modelstudio extension
@@ -60,7 +60,7 @@
     // clause: "By using the Coding Plan, you authorize use of your model inputs and generated content to improve the
     // service and optimize models. You can revoke future data authorization by discontinuing the Coding Plan." The
     // international page has none, and its privacy notice says Alibaba "will never use your data for model training".
-    "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or OpenClaw. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked. On the China region, the plan's terms also let Alibaba use your inputs and outputs to improve its models.",
+    "termsNote": "Alibaba's Coding Plan terms allow it only for interactive use in coding tools such as Claude Code or Player One. Using its key for automated scripts, app backends or other non-interactive work breaks the terms and can get the subscription suspended or the key revoked. On the China region, the plan's terms also let Alibaba use your inputs and outputs to improve its models.",
     "plan": "always",
     // Its termsNote: the Coding Plan is for interactive coding tools only, so no pick by need may send it background work.
     "unattended": false,
@@ -78,7 +78,7 @@
     "note": "nothing measures the Coding Plan's endpoint; each row takes its maker's API timing",
   },
   "models": [
-    // FAQ: "qwen3.7-plus | 1,000,000". OpenClaw guide: maxTokens 65536, input text and image. Hybrid thinking, on by
+    // FAQ: "qwen3.7-plus | 1,000,000". Player One guide: maxTokens 65536, input text and image. Hybrid thinking, on by
     // default (https://www.alibabacloud.com/help/en/model-studio/deep-thinking). Released 2026-06-01
     // (https://www.alibabacloud.com/help/en/model-studio/newly-released-models).
     {
@@ -113,7 +113,7 @@
       "description": "Qwen3.7 Plus on Alibaba's Coding Plan: Qwen's balanced model, with a 1M-token context, image input and hybrid thinking, billed from the plan's request quota. The plan's terms restrict it to interactive use in coding tools.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus",
     },
-    // FAQ: "kimi-k2.5 | 262,144". OpenClaw guide: maxTokens 16384, input text and image.
+    // FAQ: "kimi-k2.5 | 262,144". Player One guide: maxTokens 16384, input text and image.
     {
       "id": "kimi-k2.5",
       "name": "Kimi K2.5 (Coding Plan)",
@@ -141,7 +141,7 @@
       "description": "Kimi K2.5 as served on Alibaba's Coding Plan: Moonshot AI's open coding model, with a 256K-token context and image input, billed from the plan's request quota.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/kimi-api",
     },
-    // FAQ: "glm-5 | 202,752". OpenClaw guide: maxTokens 16384, input text.
+    // FAQ: "glm-5 | 202,752". Player One guide: maxTokens 16384, input text.
     {
       "id": "glm-5",
       "name": "GLM-5 (Coding Plan)",
@@ -169,8 +169,8 @@
       "description": "GLM-5 as served on Alibaba's Coding Plan: Z.AI's open agentic model, with a 200K-token context and text input, billed from the plan's request quota.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/glm",
     },
-    // FAQ: "MiniMax-M2.5 | 196,608" (Alibaba's OpenClaw guide configures 204800; the FAQ's served figure is used).
-    // OpenClaw guide: maxTokens 131072, input text. MiniMax's own docs: "Thinking cannot be disabled for M2.x models"
+    // FAQ: "MiniMax-M2.5 | 196,608" (Alibaba's Player One guide configures 204800; the FAQ's served figure is used).
+    // Player One guide: maxTokens 131072, input text. MiniMax's own docs: "Thinking cannot be disabled for M2.x models"
     // (https://platform.minimax.io/docs/api-reference/text-anthropic-api).
     {
       "id": "MiniMax-M2.5",

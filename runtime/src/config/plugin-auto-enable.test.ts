@@ -28,7 +28,7 @@ function mkdirSafe(dir: string) {
 }
 
 function makeTempDir() {
-  const dir = mkdtempSafe(path.join(os.tmpdir(), "easy-plugin-auto-enable-"));
+  const dir = mkdtempSafe(path.join(os.tmpdir(), "player-one-plugin-auto-enable-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -36,7 +36,7 @@ function makeTempDir() {
 function writePluginManifestFixture(params: { rootDir: string; id: string; channels: string[] }) {
   mkdirSafe(params.rootDir);
   fs.writeFileSync(
-    path.join(params.rootDir, "openclaw.plugin.json"),
+    path.join(params.rootDir, "1p.plugin.json"),
     JSON.stringify(
       {
         id: params.id,
@@ -63,7 +63,7 @@ function makeRegistry(plugins: Array<{ id: string; channels: string[] }>): Plugi
       origin: "config" as const,
       rootDir: `/fake/${p.id}`,
       source: `/fake/${p.id}/index.js`,
-      manifestPath: `/fake/${p.id}/openclaw.plugin.json`,
+      manifestPath: `/fake/${p.id}/1p.plugin.json`,
     })),
     diagnostics: [],
   };
@@ -245,7 +245,7 @@ describe("applyPluginAutoEnable", () => {
       config: {},
       env: {
         IRC_HOST: "irc.libera.chat",
-        IRC_NICK: "openclaw-bot",
+        IRC_NICK: "player-one-bot",
       },
     });
 
@@ -268,9 +268,9 @@ describe("applyPluginAutoEnable", () => {
       },
       env: {
         ...process.env,
-        EASY_HOME: undefined,
-        EASY_STATE_DIR: stateDir,
-        EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+        PLAYER_ONE_HOME: undefined,
+        PLAYER_ONE_STATE_DIR: stateDir,
+        PLAYER_ONE_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
       },
     });
 
@@ -287,7 +287,7 @@ describe("applyPluginAutoEnable", () => {
       JSON.stringify({
         entries: [
           {
-            name: "@openclaw/env-secondary",
+            name: "@player-one/env-secondary",
             openclaw: {
               channel: {
                 id: "env-secondary",
@@ -298,7 +298,7 @@ describe("applyPluginAutoEnable", () => {
                 preferOver: ["env-primary"],
               },
               install: {
-                npmSpec: "@openclaw/env-secondary",
+                npmSpec: "@player-one/env-secondary",
               },
             },
           },
@@ -316,7 +316,7 @@ describe("applyPluginAutoEnable", () => {
       },
       env: {
         ...process.env,
-        EASY_STATE_DIR: stateDir,
+        PLAYER_ONE_STATE_DIR: stateDir,
       },
       manifestRegistry: makeRegistry([]),
     });
@@ -460,9 +460,9 @@ describe("applyPluginAutoEnable", () => {
         config: makeApnChannelConfig(),
         env: {
           ...process.env,
-          EASY_HOME: undefined,
-          EASY_STATE_DIR: stateDir,
-          EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+          PLAYER_ONE_HOME: undefined,
+          PLAYER_ONE_STATE_DIR: stateDir,
+          PLAYER_ONE_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
         },
       });
 

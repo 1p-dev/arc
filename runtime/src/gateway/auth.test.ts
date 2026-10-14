@@ -87,13 +87,13 @@ describe("gateway auth", () => {
     expect(res.user).toBe(params.expected.user);
   }
 
-  it("resolves token/password from OPENCLAW gateway env vars", () => {
+  it("resolves token/password from PLAYER_ONE gateway env vars", () => {
     expect(
       resolveGatewayAuth({
         authConfig: {},
         env: {
-          EASY_GATEWAY_TOKEN: "env-token",
-          EASY_GATEWAY_PASSWORD: "env-password",
+          PLAYER_ONE_GATEWAY_TOKEN: "env-token",
+          PLAYER_ONE_GATEWAY_PASSWORD: "env-password",
         } as NodeJS.ProcessEnv,
       }),
     ).toMatchObject({
@@ -112,8 +112,8 @@ describe("gateway auth", () => {
           password: "config-password", // pragma: allowlist secret
         },
         env: {
-          EASY_GATEWAY_TOKEN: "env-token",
-          EASY_GATEWAY_PASSWORD: "env-password",
+          PLAYER_ONE_GATEWAY_TOKEN: "env-token",
+          PLAYER_ONE_GATEWAY_PASSWORD: "env-password",
         } as NodeJS.ProcessEnv,
       }),
     ).toMatchObject({
@@ -126,12 +126,12 @@ describe("gateway auth", () => {
     expect(
       resolveGatewayAuth({
         authConfig: {
-          token: "${EASY_GATEWAY_TOKEN}",
-          password: "${EASY_GATEWAY_PASSWORD}",
+          token: "${PLAYER_ONE_GATEWAY_TOKEN}",
+          password: "${PLAYER_ONE_GATEWAY_PASSWORD}",
         },
         env: {
-          EASY_GATEWAY_TOKEN: "env-token",
-          EASY_GATEWAY_PASSWORD: "env-password",
+          PLAYER_ONE_GATEWAY_TOKEN: "env-token",
+          PLAYER_ONE_GATEWAY_PASSWORD: "env-password",
         } as NodeJS.ProcessEnv,
       }),
     ).toMatchObject({
@@ -430,7 +430,7 @@ describe("gateway auth", () => {
     ).toThrow(/provider reference object/);
   });
 
-  it("accepts password mode when env provides EASY_GATEWAY_PASSWORD", () => {
+  it("accepts password mode when env provides PLAYER_ONE_GATEWAY_PASSWORD", () => {
     const rawPasswordRef = { source: "exec", provider: "op", id: "pw" } as never;
     const auth = resolveGatewayAuth({
       authConfig: {
@@ -438,7 +438,7 @@ describe("gateway auth", () => {
         password: rawPasswordRef,
       },
       env: {
-        EASY_GATEWAY_PASSWORD: "env-password",
+        PLAYER_ONE_GATEWAY_PASSWORD: "env-password",
       } as NodeJS.ProcessEnv,
     });
 

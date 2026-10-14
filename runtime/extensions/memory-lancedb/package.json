@@ -1,19 +1,19 @@
 {
-  "name": "@openclaw/memory-lancedb",
+  "name": "@player-one/memory-lancedb",
   "version": "2026.3.22",
-  "description": "Easy LanceDB-backed long-term memory plugin with auto-recall/capture",
+  "description": "Player One LanceDB-backed long-term memory plugin with auto-recall/capture",
   "type": "module",
   "dependencies": {
     "@lancedb/lancedb": "^0.27.2",
     "@sinclair/typebox": "0.34.48",
     "openai": "^6.42.0"
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],
     "install": {
-      "npmSpec": "@openclaw/memory-lancedb",
+      "npmSpec": "@player-one/memory-lancedb",
       "localPath": "extensions/memory-lancedb",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

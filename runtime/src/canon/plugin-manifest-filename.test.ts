@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  EASY_PLUGIN_MANIFEST_FILENAME,
+  PLAYER_ONE_PLUGIN_MANIFEST_FILENAME,
   hasPluginManifestIn,
   INHERITED_PLUGIN_MANIFEST_FILENAME,
   isPluginManifestFilename,
@@ -41,14 +41,14 @@ afterEach(() => {
 });
 
 describe("canon plugin-manifest-filename: the pair", () => {
-  it("is exactly two names, Easy first", () => {
-    expect(EASY_PLUGIN_MANIFEST_FILENAME).toBe("easy.plugin.json");
-    expect(INHERITED_PLUGIN_MANIFEST_FILENAME).toBe("openclaw.plugin.json");
-    expect(PLUGIN_MANIFEST_FILENAMES).toEqual([EASY_PLUGIN_MANIFEST_FILENAME, INHERITED_PLUGIN_MANIFEST_FILENAME]);
+  it("is exactly two names, Player One first", () => {
+    expect(PLAYER_ONE_PLUGIN_MANIFEST_FILENAME).toBe("1p.plugin.json");
+    expect(INHERITED_PLUGIN_MANIFEST_FILENAME).toBe("1p.plugin.json");
+    expect(PLUGIN_MANIFEST_FILENAMES).toEqual([PLAYER_ONE_PLUGIN_MANIFEST_FILENAME, INHERITED_PLUGIN_MANIFEST_FILENAME]);
   });
 
   it("recognises both spellings and nothing else", () => {
-    expect(isPluginManifestFilename(EASY_PLUGIN_MANIFEST_FILENAME)).toBe(true);
+    expect(isPluginManifestFilename(PLAYER_ONE_PLUGIN_MANIFEST_FILENAME)).toBe(true);
     expect(isPluginManifestFilename(INHERITED_PLUGIN_MANIFEST_FILENAME)).toBe(true);
     expect(isPluginManifestFilename("plugin.json")).toBe(false);
     expect(isPluginManifestFilename("package.json")).toBe(false);
@@ -56,10 +56,10 @@ describe("canon plugin-manifest-filename: the pair", () => {
 });
 
 describe("canon plugin-manifest-filename: resolution", () => {
-  it("answers the Easy name when only the Easy name is present", () => {
+  it("answers the Player One name when only the Player One name is present", () => {
     const dir = makeTempDir();
-    const written = writeManifest(dir, EASY_PLUGIN_MANIFEST_FILENAME);
-    expect(resolvePluginManifestFilenameIn(dir)).toBe(EASY_PLUGIN_MANIFEST_FILENAME);
+    const written = writeManifest(dir, PLAYER_ONE_PLUGIN_MANIFEST_FILENAME);
+    expect(resolvePluginManifestFilenameIn(dir)).toBe(PLAYER_ONE_PLUGIN_MANIFEST_FILENAME);
     expect(resolvePluginManifestPathIn(dir)).toBe(written);
     expect(hasPluginManifestIn(dir)).toBe(true);
   });
@@ -72,23 +72,23 @@ describe("canon plugin-manifest-filename: resolution", () => {
     expect(hasPluginManifestIn(dir)).toBe(true);
   });
 
-  it("prefers the Easy name when both are present", () => {
+  it("prefers the Player One name when both are present", () => {
     const dir = makeTempDir();
-    const easy = writeManifest(dir, EASY_PLUGIN_MANIFEST_FILENAME);
+    const easy = writeManifest(dir, PLAYER_ONE_PLUGIN_MANIFEST_FILENAME);
     writeManifest(dir, INHERITED_PLUGIN_MANIFEST_FILENAME);
     expect(resolvePluginManifestPathIn(dir)).toBe(easy);
   });
 
-  it("falls back to the Easy name when the directory carries neither", () => {
+  it("falls back to the Player One name when the directory carries neither", () => {
     const dir = makeTempDir();
-    expect(resolvePluginManifestFilenameIn(dir)).toBe(EASY_PLUGIN_MANIFEST_FILENAME);
-    expect(resolvePluginManifestPathIn(dir)).toBe(path.join(dir, EASY_PLUGIN_MANIFEST_FILENAME));
+    expect(resolvePluginManifestFilenameIn(dir)).toBe(PLAYER_ONE_PLUGIN_MANIFEST_FILENAME);
+    expect(resolvePluginManifestPathIn(dir)).toBe(path.join(dir, PLAYER_ONE_PLUGIN_MANIFEST_FILENAME));
     expect(hasPluginManifestIn(dir)).toBe(false);
   });
 
   it("creates nothing and answers quietly for a directory that does not exist", () => {
     const dir = path.join(makeTempDir(), "absent");
-    expect(resolvePluginManifestFilenameIn(dir)).toBe(EASY_PLUGIN_MANIFEST_FILENAME);
+    expect(resolvePluginManifestFilenameIn(dir)).toBe(PLAYER_ONE_PLUGIN_MANIFEST_FILENAME);
     expect(hasPluginManifestIn(dir)).toBe(false);
     expect(fs.existsSync(dir)).toBe(false);
   });
@@ -100,13 +100,13 @@ describe("canon plugin-manifest-filename: resolution", () => {
 // a change to the pair on either side fails here rather than shipping a build
 // that stages the wrong file or a boot that cannot read a bundled manifest.
 describe("canon plugin-manifest-filename: source pins on the copies", () => {
-  it("the build-script copy carries both spellings, Easy first", () => {
+  it("the build-script copy carries both spellings, Player One first", () => {
     const source = readRepoFile("runtime/scripts/lib/plugin-manifest-filenames.mjs");
-    expect(source).toContain(`export const EASY_PLUGIN_MANIFEST_FILENAME = "${EASY_PLUGIN_MANIFEST_FILENAME}";`);
+    expect(source).toContain(`export const PLAYER_ONE_PLUGIN_MANIFEST_FILENAME = "${PLAYER_ONE_PLUGIN_MANIFEST_FILENAME}";`);
     expect(source).toContain(
       `export const INHERITED_PLUGIN_MANIFEST_FILENAME = "${INHERITED_PLUGIN_MANIFEST_FILENAME}";`,
     );
-    expect(source.indexOf(EASY_PLUGIN_MANIFEST_FILENAME)).toBeLessThan(
+    expect(source.indexOf(PLAYER_ONE_PLUGIN_MANIFEST_FILENAME)).toBeLessThan(
       source.indexOf(INHERITED_PLUGIN_MANIFEST_FILENAME),
     );
   });

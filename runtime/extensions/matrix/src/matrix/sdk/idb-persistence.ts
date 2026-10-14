@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolveStateDir } from "easy/plugin-sdk/state-paths";
+import { resolveStateDir } from "player-one/plugin-sdk/state-paths";
 import { indexedDB as fakeIndexedDB } from "fake-indexeddb";
 import { LogService } from "./logger.js";
 

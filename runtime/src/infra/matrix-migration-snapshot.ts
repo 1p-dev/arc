@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { writeJsonFileAtomically } from "../plugin-sdk/json-store.js";
 import { createBackupArchive } from "./backup-create.js";
@@ -10,7 +10,7 @@ import { detectLegacyMatrixCrypto } from "./matrix-legacy-crypto.js";
 import { detectLegacyMatrixState } from "./matrix-legacy-state.js";
 import { isMatrixLegacyCryptoInspectorAvailable } from "./matrix-plugin-helper.js";
 
-const MATRIX_MIGRATION_SNAPSHOT_DIRNAME = "openclaw-migrations";
+const MATRIX_MIGRATION_SNAPSHOT_DIRNAME = "player-one-migrations";
 
 type MatrixMigrationSnapshotMarker = {
   version: 1;
@@ -62,7 +62,7 @@ export function resolveMatrixMigrationSnapshotOutputDir(env: NodeJS.ProcessEnv =
   return path.join(homeDir, "Backups", MATRIX_MIGRATION_SNAPSHOT_DIRNAME);
 }
 
-export function hasPendingMatrixMigration(params: { cfg: EasyConfig; env?: NodeJS.ProcessEnv }): boolean {
+export function hasPendingMatrixMigration(params: { cfg: PlayerOneConfig; env?: NodeJS.ProcessEnv }): boolean {
   const env = params.env ?? process.env;
   const legacyState = detectLegacyMatrixState({ cfg: params.cfg, env });
   if (legacyState) {
@@ -72,7 +72,7 @@ export function hasPendingMatrixMigration(params: { cfg: EasyConfig; env?: NodeJ
   return legacyCrypto.plans.length > 0 || legacyCrypto.warnings.length > 0;
 }
 
-export function hasActionableMatrixMigration(params: { cfg: EasyConfig; env?: NodeJS.ProcessEnv }): boolean {
+export function hasActionableMatrixMigration(params: { cfg: PlayerOneConfig; env?: NodeJS.ProcessEnv }): boolean {
   const env = params.env ?? process.env;
   const legacyState = detectLegacyMatrixState({ cfg: params.cfg, env });
   if (legacyState && !("warning" in legacyState)) {

@@ -2,7 +2,7 @@
 name: translation-fidelity
 description: "Accuracy & faithfulness craft — translate what the source means and does with nothing added, nothing dropped, nothing distorted; resolve source ambiguity before drafting, not by guessing inside the target."
 parent: localization-core
-metadata: {"easy": {"emoji": "🎯", "always": false}}
+metadata: {"player-one": {"emoji": "🎯", "always": false}}
 disable-model-invocation: true
 ---
 

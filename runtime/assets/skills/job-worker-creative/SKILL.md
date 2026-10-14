@@ -2,7 +2,7 @@
 name: job-worker-creative
 description: "Domain expertise for design and creative tasks: UI/UX design, frontend interfaces, visual design, content creation, and creative production. Function first, aesthetics always."
 metadata:
-  {"easy": {"emoji": "🎨", "always": true}}
+  {"player-one": {"emoji": "🎨", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

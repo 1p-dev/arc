@@ -267,7 +267,7 @@ export function VoiceModelsSection() {
             },
           },
         },
-        pick ? `Voice notes and recordings are transcribed with ${pick.row.name}` : "Easy chooses who transcribes",
+        pick ? `Voice notes and recordings are transcribed with ${pick.row.name}` : "Player One chooses who transcribes",
       );
     },
     [files, save],
@@ -359,7 +359,7 @@ export function VoiceModelsSection() {
           selected={selectedChoice(files)}
           automatic={{
             title: "Automatic",
-            description: "Easy chooses: the platform's own transcription where it has one, else a connected provider.",
+            description: "Player One chooses: the platform's own transcription where it has one, else a connected provider.",
             selected: selectedChoice(files) === null && !files?.custom,
           }}
           onPick={pickFiles}

@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import { resolveConfigPath } from "../config/paths.js";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { parseJsonWithJson5Fallback } from "../utils/parse-json-compat.js";
 
-type LoggingConfig = EasyConfig["logging"];
+type LoggingConfig = PlayerOneConfig["logging"];
 
 // G1 patch (turn-timing follow-up): this function runs on EVERY log emission
 // (getConsoleSettings -> resolveConsoleSettings -> readLoggingConfig), and a

@@ -7,7 +7,7 @@ import {
   pluginCommands,
   type RegisteredPluginCommand,
 } from "./command-registry-state.js";
-import type { EasyPluginCommandDefinition } from "./types.js";
+import type { PlayerOnePluginCommandDefinition } from "./types.js";
 
 /**
  * Reserved command names that plugins cannot override (built-in commands).
@@ -84,7 +84,7 @@ export function validateCommandName(name: string): string | null {
  * Returns an error message if invalid, or null if valid.
  * Shared by both the global registration path and snapshot (non-activating) loads.
  */
-export function validatePluginCommandDefinition(command: EasyPluginCommandDefinition): string | null {
+export function validatePluginCommandDefinition(command: PlayerOnePluginCommandDefinition): string | null {
   if (typeof command.handler !== "function") {
     return "Command handler must be a function";
   }
@@ -113,7 +113,7 @@ export function validatePluginCommandDefinition(command: EasyPluginCommandDefini
   return null;
 }
 
-export function listPluginInvocationKeys(command: EasyPluginCommandDefinition): string[] {
+export function listPluginInvocationKeys(command: PlayerOnePluginCommandDefinition): string[] {
   const keys = new Set<string>();
   const push = (value: string | undefined) => {
     const normalized = value?.trim().toLowerCase();
@@ -133,7 +133,7 @@ export function listPluginInvocationKeys(command: EasyPluginCommandDefinition): 
 
 export function registerPluginCommand(
   pluginId: string,
-  command: EasyPluginCommandDefinition,
+  command: PlayerOnePluginCommandDefinition,
   opts?: { pluginName?: string; pluginRoot?: string },
 ): CommandRegistrationResult {
   // Prevent registration while commands are being processed

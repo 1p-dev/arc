@@ -10,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildUiUpdateTool } from "../agents/tools/ui-update.js";
 import { LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
 import { UI_UPDATE_MEDIA_MESSAGE } from "./build.js";
 import { MEDIA_LIMITS } from "./media.js";
@@ -62,7 +62,7 @@ describe("ui.cards.get and ui.cards.list", () => {
   function card(uiId: string): CardRecord {
     return {
       version: "v0.9.1",
-      catalogue: "easy-chat@1",
+      catalogue: "player-one-chat@1",
       uiId,
       sessionKey: SESSION,
       projectId: null,
@@ -85,13 +85,13 @@ describe("ui.cards.get and ui.cards.list", () => {
   }
 
   beforeEach(() => {
-    for (const name of ["EASY_PUBLIC_URL", "EASY_GATEWAY_PUBLIC_URL"]) {
+    for (const name of ["PLAYER_ONE_PUBLIC_URL", "PLAYER_ONE_GATEWAY_PUBLIC_URL"]) {
       previous[name] = process.env[name];
     }
-    process.env.EASY_PUBLIC_URL = "https://ai.example.org";
-    delete process.env.EASY_GATEWAY_PUBLIC_URL;
+    process.env.PLAYER_ONE_PUBLIC_URL = "https://ai.example.org";
+    delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
     const db = new DatabaseSync(":memory:");
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     migration.run({ db, log: { info() {}, warn() {} } });
     store = createUiInstancesStore({ db, now: () => 0 });
   });
@@ -161,7 +161,7 @@ describe("ui_update", () => {
   function show(spec: CardRecord["spec"]["components"], data: Record<string, unknown>): void {
     store.create({
       version: "v0.9.1",
-      catalogue: "easy-chat@1",
+      catalogue: "player-one-chat@1",
       uiId: UI_ID,
       sessionKey: SESSION,
       projectId: null,
@@ -191,7 +191,7 @@ describe("ui_update", () => {
 
   beforeEach(() => {
     const db = new DatabaseSync(":memory:");
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     migration.run({ db, log: { info() {}, warn() {} } });
     store = createUiInstancesStore({ db, now: () => 0 });
   });

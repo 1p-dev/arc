@@ -239,12 +239,12 @@ function toVoiceModelRow(row: FixtureKindRow): VoiceModelRow {
 
 /**
  * A fixture provider's voice models (by default the kind-block fixture,
- * `easy-fixture-l6`) as `voice.models` sends them for one voice provider: its
+ * `player-one-fixture-l6`) as `voice.models` sends them for one voice provider: its
  * speech, transcription and realtime rows and its default for each voice
  * purpose. The voice providers are real names (`elevenlabs`, `openai`), so a
  * test puts this under one: `{ revision: 1, providers: { openai: fixtureVoiceModels() } }`.
  */
-export function fixtureVoiceModels(provider = "easy-fixture-l6"): VoiceProviderModels {
+export function fixtureVoiceModels(provider = "player-one-fixture-l6"): VoiceProviderModels {
   const file = readFixtureFile(provider) as unknown as FixtureKindFile;
   const rows = (kind: keyof FixtureKindFile) => file[kind]?.models ?? [];
   const all = [...rows("speech"), ...rows("transcription"), ...rows("realtime")];

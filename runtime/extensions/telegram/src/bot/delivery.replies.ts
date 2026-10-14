@@ -1,22 +1,22 @@
-import type { ReplyToMode } from "easy/plugin-sdk/config-runtime";
-import type { MarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import { fireAndForgetHook } from "easy/plugin-sdk/hook-runtime";
-import { createInternalHookEvent, triggerInternalHook } from "easy/plugin-sdk/hook-runtime";
+import type { ReplyToMode } from "player-one/plugin-sdk/config-runtime";
+import type { MarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
+import { fireAndForgetHook } from "player-one/plugin-sdk/hook-runtime";
+import { createInternalHookEvent, triggerInternalHook } from "player-one/plugin-sdk/hook-runtime";
 import {
   buildCanonicalSentMessageHookContext,
   toInternalMessageSentContext,
   toPluginMessageContext,
   toPluginMessageSentEvent,
-} from "easy/plugin-sdk/hook-runtime";
-import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
-import { buildOutboundMediaLoadOptions } from "easy/plugin-sdk/media-runtime";
-import { isGifMedia, kindFromMime } from "easy/plugin-sdk/media-runtime";
-import { getGlobalHookRunner } from "easy/plugin-sdk/plugin-runtime";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
-import { chunkMarkdownTextWithMode, type ChunkMode } from "easy/plugin-sdk/reply-runtime";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { danger, logVerbose } from "easy/plugin-sdk/runtime-env";
-import { loadWebMedia } from "easy/plugin-sdk/web-media";
+} from "player-one/plugin-sdk/hook-runtime";
+import { formatErrorMessage } from "player-one/plugin-sdk/infra-runtime";
+import { buildOutboundMediaLoadOptions } from "player-one/plugin-sdk/media-runtime";
+import { isGifMedia, kindFromMime } from "player-one/plugin-sdk/media-runtime";
+import { getGlobalHookRunner } from "player-one/plugin-sdk/plugin-runtime";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
+import { chunkMarkdownTextWithMode, type ChunkMode } from "player-one/plugin-sdk/reply-runtime";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { danger, logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { loadWebMedia } from "player-one/plugin-sdk/web-media";
 import { type Bot, GrammyError, InputFile } from "grammy";
 import type { TelegramInlineButtons } from "../button-types.js";
 import { splitTelegramCaption } from "../caption.js";

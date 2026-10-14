@@ -14,7 +14,7 @@
  * no legacy candidates, and its own `/data/state` default -- are pinned AS
  * divergences: closing them is a separate ruled fix (defect candidate 3 in
  * planning/single-source-of-truth/config-write-map.md). The plugin's former
- * copy is gone: plugin code resolves through `./paths.ts` via the `easy-paths`
+ * copy is gone: plugin code resolves through `./paths.ts` via the `player-one-paths`
  * seam, and the env-override drift it carried (#647) was closed first.
  *
  * Background: planning/single-source-of-truth/config-write-map.md (fact
@@ -27,61 +27,61 @@ import os from "node:os";
 import path from "node:path";
 import { resolveHomeRelativePath, resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV, readEasyEnv } from "./env-names.js";
+import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV, readPlayerOneEnv } from "./env-names.js";
 
 // Support historical (and occasionally misspelled) legacy state dirs.
 export const LEGACY_STATE_DIRNAMES = [".clawdbot", ".moldbot"] as const;
-export const NEW_STATE_DIRNAME = ".openclaw";
-export const CONFIG_FILENAME = "openclaw.json";
+export const NEW_STATE_DIRNAME = ".1p";
+export const CONFIG_FILENAME = "1p.json";
 export const LEGACY_CONFIG_FILENAMES = ["clawdbot.json", "moldbot.json"] as const;
 
 /**
- * The Easy spellings (R1 stage 1; fresh-default flip per the amended 1.1
+ * The Player One spellings (R1 stage 1; fresh-default flip per the amended 1.1
  * ruling, 2026-09-01; the preference flip per the operator ruling of
  * 2026-09-02, below).
  */
-export const EASY_STATE_DIRNAME = ".easy";
-export const EASY_CONFIG_FILENAME = "easy.json";
+export const PLAYER_ONE_STATE_DIRNAME = ".1p";
+export const PLAYER_ONE_CONFIG_FILENAME = "1p.json";
 
 /**
  * WHICH SPELLING WINS (operator ruling, 2026-09-02).
  *
- * **Prefer the Easy name whenever it EXISTS** -- real, or a symlink onto the
+ * **Prefer the Player One name whenever it EXISTS** -- real, or a symlink onto the
  * old name. Fall back to the old name only when the Easy name is absent.
  *
  * The rule this replaces was "any older name present always wins", chosen in
- * R1 stage 1 when the Easy names could only have arrived by accident. That
+ * R1 stage 1 when the Player One names could only have arrived by accident. That
  * stopped being true when a first-boot migration (since retired) created them
  * deliberately on every bare-metal install, and the operator's complaint was
- * the consequence -- every displayed path still said `.openclaw` on a platform
- * called Easy. This pair collapses to Player One's names in Phase C5 of the
+ * the consequence -- every displayed path still said `.1p` on a platform
+ * called Player One. This pair collapses to Player One's names in Phase C5 of the
  * rename (planning/rename-player-one/PLAN.md).
  *
  * Nothing on disk moves and nothing is renamed. Old spellings keep working
  * through the SYMLINK, not through this resolver: a tenant-authored skill, a
  * compiled flow, a Fold container bind or an rclone sync that holds
- * `~/.openclaw/...` opens the same bytes as before. What changes is only the
+ * `~/.1p/...` opens the same bytes as before. What changes is only the
  * string this resolver hands back -- which is why every prefix comparison
  * over PERSISTED absolute paths goes through `./path-spellings.ts` instead of
  * a raw `startsWith`.
  *
  * THE ONE SAFETY VALVE. When both spellings exist and neither is a link onto
- * the other, they are two DISTINCT real things and choosing the Easy one
+ * the other, they are two DISTINCT real things and choosing the Player One one
  * could hand the runtime an empty tree or a config it never wrote. That is
  * the marker-less split shape F3 of the 1.1 census, and it is also the
  * hostile shape the old rule existed for: on a tenant the config home is a
- * PVC mount under an otherwise ephemeral HOME, so a stray `mkdir ~/.easy` by
+ * PVC mount under an otherwise ephemeral HOME, so a stray `mkdir ~/.1p` by
  * a shell user or the customer's own agent must not move the workspaces, the
  * skill trees and the canonical auth store onto the layer that dies at
  * restart. In that shape the old name keeps winning and one loud line names
  * both paths, so the split is found and fixed rather than guessed at.
  *
- * Tenants are untouched either way: `~/.openclaw` is the chart's mountpoint
+ * Tenants are untouched either way: `~/.1p` is the chart's mountpoint
  * and the only spelling that exists, and the state dir is env-pinned before
  * any of this is consulted.
  */
 
-const SPLIT_SPELLING_NOTICE_SLOT = Symbol.for("easy.canon.split-spelling-notices");
+const SPLIT_SPELLING_NOTICE_SLOT = Symbol.for("player-one.canon.split-spelling-notices");
 
 function splitSpellingNoticeState(): {
   seen: Set<string>;
@@ -100,14 +100,14 @@ export function setSplitSpellingNoticeEmitterForTests(emitter: ((line: string) =
   state.seen.clear();
 }
 
-function noteSplitSpelling(oldPath: string, easyPath: string): void {
+function noteSplitSpelling(oldPath: string, playerOnePath: string): void {
   const state = splitSpellingNoticeState();
-  const key = `${oldPath} :: ${easyPath}`;
+  const key = `${oldPath} :: ${playerOnePath}`;
   if (state.seen.has(key)) {
     return;
   }
   state.seen.add(key);
-  const line = `[easy-name-split] ${oldPath} and ${easyPath} are two different real entries, not an alias pair; keeping ${oldPath} as the live one. Remove or merge the unexpected ${easyPath} to converge on the Easy name.`;
+  const line = `[player-one-name-split] ${oldPath} and ${playerOnePath} are two different real entries, not an alias pair; keeping ${oldPath} as the live one. Remove or merge the unexpected ${playerOnePath} to converge on the Player One name.`;
   if (state.emitter) {
     state.emitter(line);
     return;
@@ -133,23 +133,23 @@ function sameRealEntry(left: string, right: string): boolean {
 }
 
 /**
- * The ruled choice between one old-named path and its Easy twin.
+ * The ruled choice between one old-named path and its Player One twin.
  *
- * Returns the Easy path when it should win, the old path when the split valve
- * trips, and `undefined` when the Easy name is absent so the caller can carry
+ * Returns the Player One path when it should win, the old path when the split valve
+ * trips, and `undefined` when the Player One name is absent so the caller can carry
  * on down its own ladder. Creates nothing and follows nothing but `realpath`.
  */
-function preferEasySpelling(oldPath: string, easyPath: string): string | undefined {
-  if (!existsQuietly(easyPath)) {
+function preferPlayerOneSpelling(oldPath: string, playerOnePath: string): string | undefined {
+  if (!existsQuietly(playerOnePath)) {
     return undefined;
   }
   if (!existsQuietly(oldPath)) {
-    return easyPath;
+    return playerOnePath;
   }
-  if (sameRealEntry(oldPath, easyPath)) {
-    return easyPath;
+  if (sameRealEntry(oldPath, playerOnePath)) {
+    return playerOnePath;
   }
-  noteSplitSpelling(oldPath, easyPath);
+  noteSplitSpelling(oldPath, playerOnePath);
   return oldPath;
 }
 
@@ -157,7 +157,7 @@ function resolveDefaultHomeDir(): string {
   return resolveRequiredHomeDir(process.env, os.homedir);
 }
 
-/** Build a homedir thunk that respects EASY_HOME for the given env. */
+/** Build a homedir thunk that respects PLAYER_ONE_HOME for the given env. */
 function envHomedir(env: NodeJS.ProcessEnv): () => string {
   return () => resolveRequiredHomeDir(env, os.homedir);
 }
@@ -170,8 +170,8 @@ function newStateDir(homedir: () => string = resolveDefaultHomeDir): string {
   return path.join(homedir(), NEW_STATE_DIRNAME);
 }
 
-function easyStateDir(homedir: () => string = resolveDefaultHomeDir): string {
-  return path.join(homedir(), EASY_STATE_DIRNAME);
+function playerOneStateDir(homedir: () => string = resolveDefaultHomeDir): string {
+  return path.join(homedir(), PLAYER_ONE_STATE_DIRNAME);
 }
 
 function existsQuietly(candidate: string): boolean {
@@ -183,18 +183,18 @@ function existsQuietly(candidate: string): boolean {
 }
 
 /**
- * The home-relative config home: `~/.easy` whenever it exists (real, or the
- * migration's link onto `~/.openclaw`), else an existing `~/.openclaw`, else
- * `~/.easy`. Creates nothing.
+ * The home-relative config home: `~/.1p` whenever it exists (real, or the
+ * migration's link onto `~/.1p`), else an existing `~/.1p`, else
+ * `~/.1p`. Creates nothing.
  *
  * The old name wins only where the Easy name is absent, or where the two are
  * distinct real trees and the split valve refuses to guess (see the ruling
  * above). On a k8s tenant the fresh branch is unreachable -- the PVC
- * mountpoint at `~/.openclaw` exists by definition of being mounted and
- * nothing creates `~/.easy` beside it -- so a tenant keeps resolving the
+ * mountpoint at `~/.1p` exists by definition of being mounted and
+ * nothing creates `~/.1p` beside it -- so a tenant keeps resolving the
  * chart-owned old name until the chart says otherwise.
  *
- * `resolveNewStateDir` stays the CANONICAL `~/.openclaw` on purpose: it is the
+ * `resolveNewStateDir` stays the CANONICAL `~/.1p` on purpose: it is the
  * destination `infra/state-migrations.ts` moves a legacy tree to, and such a
  * tree is an existing install, which keeps its own name.
  */
@@ -203,37 +203,37 @@ export function resolvePreferredConfigHome(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   const newDir = newStateDir(homedir);
-  if (env.EASY_TEST_FAST === "1") {
+  if (env.PLAYER_ONE_TEST_FAST === "1") {
     return newDir;
   }
-  const easyDir = easyStateDir(homedir);
-  return preferEasySpelling(newDir, easyDir) ?? (existsQuietly(newDir) ? newDir : easyDir);
+  const playerOneDir = playerOneStateDir(homedir);
+  return preferPlayerOneSpelling(newDir, playerOneDir) ?? (existsQuietly(newDir) ? newDir : playerOneDir);
 }
 
 /**
- * The config filename inside `dir`: `easy.json` whenever it is present there
- * (real, or the migration's link onto `openclaw.json`), else `openclaw.json`
- * whenever an older name is present, else `easy.json` as the fresh-install
+ * The config filename inside `dir`: `1p.json` whenever it is present there
+ * (real, or the migration's link onto `1p.json`), else `1p.json`
+ * whenever an older name is present, else `1p.json` as the fresh-install
  * default. Creates nothing.
  *
- * The old FAMILY answers as `openclaw.json` even when the file that actually
+ * The old FAMILY answers as `1p.json` even when the file that actually
  * exists carries a pre-openclaw legacy name: this is the canonical answer, and
  * `resolveConfigPath` below is the one that prefers an existing candidate.
  * The valve is compared against whichever older name is really there, so a
- * live `clawdbot.json` beside a stray `easy.json` still keeps the old family.
+ * live `clawdbot.json` beside a stray `1p.json` still keeps the old family.
  */
 export function resolveConfigFilenameIn(dir: string, env: NodeJS.ProcessEnv = process.env): string {
-  if (env.EASY_TEST_FAST === "1") {
+  if (env.PLAYER_ONE_TEST_FAST === "1") {
     return CONFIG_FILENAME;
   }
   const olderPath = [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES]
     .map((name) => path.join(dir, name))
     .find(existsQuietly);
-  const easyPath = path.join(dir, EASY_CONFIG_FILENAME);
+  const playerOnePath = path.join(dir, PLAYER_ONE_CONFIG_FILENAME);
   if (!olderPath) {
-    return EASY_CONFIG_FILENAME;
+    return PLAYER_ONE_CONFIG_FILENAME;
   }
-  return preferEasySpelling(olderPath, easyPath) === easyPath ? EASY_CONFIG_FILENAME : CONFIG_FILENAME;
+  return preferPlayerOneSpelling(olderPath, playerOnePath) === playerOnePath ? PLAYER_ONE_CONFIG_FILENAME : CONFIG_FILENAME;
 }
 
 /**
@@ -242,9 +242,9 @@ export function resolveConfigFilenameIn(dir: string, env: NodeJS.ProcessEnv = pr
  * candidates (the protected-path specs among them) still covers both.
  */
 function configFilenamesIn(dir: string, env: NodeJS.ProcessEnv = process.env): string[] {
-  return resolveConfigFilenameIn(dir, env) === EASY_CONFIG_FILENAME
-    ? [EASY_CONFIG_FILENAME, CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES]
-    : [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, EASY_CONFIG_FILENAME];
+  return resolveConfigFilenameIn(dir, env) === PLAYER_ONE_CONFIG_FILENAME
+    ? [PLAYER_ONE_CONFIG_FILENAME, CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES]
+    : [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, PLAYER_ONE_CONFIG_FILENAME];
 }
 
 export function resolveLegacyStateDir(homedir: () => string = resolveDefaultHomeDir): string {
@@ -261,31 +261,31 @@ export function resolveNewStateDir(homedir: () => string = resolveDefaultHomeDir
 
 /**
  * State directory for mutable data (sessions, logs, caches).
- * Can be overridden via EASY_STATE_DIR (either spelling of the canon pair).
+ * Can be overridden via PLAYER_ONE_STATE_DIR (either spelling of the canon pair).
  * Default: an existing ~/.easy, else an existing ~/.openclaw, else an existing
- * legacy dir, else ~/.easy (the fresh-install default).
+ * legacy dir, else ~/.1p (the fresh-install default).
  *
  * The valve is applied against whichever OLD name is really there, so a legacy
- * `~/.clawdbot` beside a distinct real `~/.easy` still keeps the old tree --
+ * `~/.clawdbot` beside a distinct real `~/.1p` still keeps the old tree --
  * a legacy install is somebody's install, and it is not displaced by a stray
  * directory.
  */
 export function resolveStateDir(env: NodeJS.ProcessEnv = process.env, homedir: () => string = envHomedir(env)): string {
   const effectiveHomedir = () => resolveRequiredHomeDir(env, homedir);
-  const override = readEasyEnv(env, EASY_STATE_DIR_ENV);
+  const override = readPlayerOneEnv(env, PLAYER_ONE_STATE_DIR_ENV);
   if (override) {
     return resolveUserPath(override, env, effectiveHomedir);
   }
   const newDir = newStateDir(effectiveHomedir);
-  if (env.EASY_TEST_FAST === "1") {
+  if (env.PLAYER_ONE_TEST_FAST === "1") {
     return newDir;
   }
-  const easyDir = easyStateDir(effectiveHomedir);
+  const playerOneDir = playerOneStateDir(effectiveHomedir);
   const olderDir = [newDir, ...legacyStateDirs(effectiveHomedir)].find(existsQuietly);
   if (!olderDir) {
-    return easyDir;
+    return playerOneDir;
   }
-  return preferEasySpelling(olderDir, easyDir) ?? olderDir;
+  return preferPlayerOneSpelling(olderDir, playerOneDir) ?? olderDir;
 }
 
 function resolveUserPath(
@@ -298,15 +298,15 @@ function resolveUserPath(
 
 /**
  * Config file path (JSON or JSON5).
- * Can be overridden via EASY_CONFIG_PATH (either spelling of the canon pair).
- * Default: `<stateDir>/openclaw.json` when an older name is present in the
- * state dir, else `<stateDir>/easy.json` (the fresh-install default).
+ * Can be overridden via PLAYER_ONE_CONFIG_PATH (either spelling of the canon pair).
+ * Default: `<stateDir>/1p.json` when an older name is present in the
+ * state dir, else `<stateDir>/1p.json` (the fresh-install default).
  */
 export function resolveCanonicalConfigPath(
   env: NodeJS.ProcessEnv = process.env,
   stateDir: string = resolveStateDir(env, envHomedir(env)),
 ): string {
-  const override = readEasyEnv(env, EASY_CONFIG_PATH_ENV);
+  const override = readPlayerOneEnv(env, PLAYER_ONE_CONFIG_PATH_ENV);
   if (override) {
     return resolveUserPath(override, env, envHomedir(env));
   }
@@ -321,7 +321,7 @@ export function resolveConfigPathCandidate(
   env: NodeJS.ProcessEnv = process.env,
   homedir: () => string = envHomedir(env),
 ): string {
-  if (env.EASY_TEST_FAST === "1") {
+  if (env.PLAYER_ONE_TEST_FAST === "1") {
     return resolveCanonicalConfigPath(env, resolveStateDir(env, homedir));
   }
   const candidates = resolveDefaultConfigCandidates(env, homedir);
@@ -340,22 +340,22 @@ export function resolveConfigPath(
   stateDir: string = resolveStateDir(env, envHomedir(env)),
   homedir: () => string = envHomedir(env),
 ): string {
-  const override = readEasyEnv(env, EASY_CONFIG_PATH_ENV);
+  const override = readPlayerOneEnv(env, PLAYER_ONE_CONFIG_PATH_ENV);
   if (override) {
     return resolveUserPath(override, env, homedir);
   }
-  if (env.EASY_TEST_FAST === "1") {
+  if (env.PLAYER_ONE_TEST_FAST === "1") {
     return path.join(stateDir, CONFIG_FILENAME);
   }
-  const stateOverride = readEasyEnv(env, EASY_STATE_DIR_ENV);
+  const stateOverride = readPlayerOneEnv(env, PLAYER_ONE_STATE_DIR_ENV);
   const candidates = configFilenamesIn(stateDir, env).map((name) => path.join(stateDir, name));
   const existing = candidates.find(existsQuietly);
   if (existing) {
     return existing;
   }
-  // No candidate exists, so a first write creates the Easy name (the
+  // No candidate exists, so a first write creates the Player One name (the
   // fresh-install default since the amended 1.1 ruling).
-  const fallback = path.join(stateDir, EASY_CONFIG_FILENAME);
+  const fallback = path.join(stateDir, PLAYER_ONE_CONFIG_FILENAME);
   if (stateOverride) {
     return fallback;
   }
@@ -376,7 +376,7 @@ export function resolveDefaultConfigCandidates(
   options: { includeFallbacksWhenExplicit?: boolean } = {},
 ): string[] {
   const effectiveHomedir = () => resolveRequiredHomeDir(env, homedir);
-  const explicit = readEasyEnv(env, EASY_CONFIG_PATH_ENV);
+  const explicit = readPlayerOneEnv(env, PLAYER_ONE_CONFIG_PATH_ENV);
   const candidates: string[] = [];
   if (explicit) {
     candidates.push(resolveUserPath(explicit, env, effectiveHomedir));
@@ -385,7 +385,7 @@ export function resolveDefaultConfigCandidates(
     }
   }
 
-  const stateDirOverride = readEasyEnv(env, EASY_STATE_DIR_ENV);
+  const stateDirOverride = readPlayerOneEnv(env, PLAYER_ONE_STATE_DIR_ENV);
   if (stateDirOverride) {
     const resolved = resolveUserPath(stateDirOverride, env, effectiveHomedir);
     candidates.push(...configFilenamesIn(resolved, env).map((name) => path.join(resolved, name)));
@@ -399,7 +399,7 @@ export function resolveDefaultConfigCandidates(
     resolvePreferredConfigHome(effectiveHomedir, env),
     newStateDir(effectiveHomedir),
     ...legacyStateDirs(effectiveHomedir),
-    easyStateDir(effectiveHomedir),
+    playerOneStateDir(effectiveHomedir),
   ]);
   for (const dir of defaultDirs) {
     candidates.push(...configFilenamesIn(dir, env).map((name) => path.join(dir, name)));

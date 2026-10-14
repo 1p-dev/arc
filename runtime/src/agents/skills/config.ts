@@ -1,4 +1,4 @@
-import type { EasyConfig, SkillConfig } from "../../config/config.js";
+import type { PlayerOneConfig, SkillConfig } from "../../config/config.js";
 import {
   evaluateRuntimeEligibility,
   hasBinary,
@@ -17,11 +17,11 @@ const DEFAULT_CONFIG_VALUES: Record<string, boolean> = {
 
 export { hasBinary, resolveConfigPath, resolveRuntimePlatform };
 
-export function isConfigPathTruthy(config: EasyConfig | undefined, pathStr: string): boolean {
+export function isConfigPathTruthy(config: PlayerOneConfig | undefined, pathStr: string): boolean {
   return isConfigPathTruthyWithDefaults(config, pathStr, DEFAULT_CONFIG_VALUES);
 }
 
-export function resolveSkillConfig(config: EasyConfig | undefined, skillKey: string): SkillConfig | undefined {
+export function resolveSkillConfig(config: PlayerOneConfig | undefined, skillKey: string): SkillConfig | undefined {
   const skills = config?.skills?.entries;
   if (!skills || typeof skills !== "object") {
     return undefined;
@@ -44,13 +44,13 @@ function normalizeAllowlist(input: unknown): string[] | undefined {
   return normalized.length > 0 ? normalized : undefined;
 }
 
-const BUNDLED_SOURCES = new Set(["openclaw-bundled"]);
+const BUNDLED_SOURCES = new Set(["player-one-bundled"]);
 
 function isBundledSkill(entry: SkillEntry): boolean {
   return BUNDLED_SOURCES.has(entry.skill.sourceInfo.source);
 }
 
-export function resolveBundledAllowlist(config?: EasyConfig): string[] | undefined {
+export function resolveBundledAllowlist(config?: PlayerOneConfig): string[] | undefined {
   return normalizeAllowlist(config?.skills?.allowBundled);
 }
 
@@ -67,7 +67,7 @@ export function isBundledSkillAllowed(entry: SkillEntry, allowlist?: string[]): 
 
 export function shouldIncludeSkill(params: {
   entry: SkillEntry;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   eligibility?: SkillEligibilityContext;
 }): boolean {
   const { entry, config, eligibility } = params;

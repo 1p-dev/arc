@@ -3,17 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const runFfprobeMock = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<string>>());
 const runFfmpegMock = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<void>>());
 
-vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/infra-runtime")>();
+vi.mock("player-one/plugin-sdk/infra-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/infra-runtime")>();
   return {
     ...actual,
-    resolveManagedEasyTmpDir: () => "/tmp",
-    resolvePreferredEasyTmpDir: () => "/tmp",
+    resolveManagedPlayerOneTmpDir: () => "/tmp",
+    resolvePreferredPlayerOneTmpDir: () => "/tmp",
   };
 });
 
-vi.mock("easy/plugin-sdk/media-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/media-runtime")>();
+vi.mock("player-one/plugin-sdk/media-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/media-runtime")>();
   return {
     ...actual,
     runFfprobe: runFfprobeMock,

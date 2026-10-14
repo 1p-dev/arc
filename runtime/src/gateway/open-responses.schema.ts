@@ -268,7 +268,7 @@ export const ResponseResourceSchema = z.object({
    * and vendor-prefixed: an extension to a contract we do not own, and absent
    * entirely on any response that produced text. See gateway/empty-turn.ts.
    */
-  easy_empty_reason: z.enum(["interrupted", "tool_only", "no_output"]).optional(),
+  player_one_empty_reason: z.enum(["interrupted", "tool_only", "no_output"]).optional(),
 });
 
 export type ResponseResource = z.infer<typeof ResponseResourceSchema>;

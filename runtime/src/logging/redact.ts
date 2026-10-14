@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { compileConfigRegex } from "../security/config-regex.js";
 import { resolveNodeRequireFromMeta } from "./node-require.js";
 import { replacePatternBounded } from "./redact-bounded.js";
@@ -50,11 +50,11 @@ export const TOKEN_SHAPE_PATTERNS: readonly string[] = [
   // AWS access key ids: a four-letter resource prefix and a fixed body. The
   // 0.3.198 shakedown's AKIA control crossed both surfaces intact.
   String.raw`\b((?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|APKA|AROA|ASCA)[A-Z0-9]{12,})\b`,
-  // Easy's own prefixes. `ek_` is the telephony line key whose leak opened #682.
+  // Player One's own prefixes. `ek_` is the telephony line key whose leak opened #682.
   String.raw`\b(ek_[A-Za-z0-9_-]{8,})\b`,
   String.raw`\b(uat_[A-Za-z0-9_-]{8,})\b`,
   // `crk_` is the companion renewal key: a standing authority to mint gateway
-  // bootstrap tokens, and the one credential a signed-in Easy Rider keeps.
+  // bootstrap tokens, and the one credential a signed-in Sidekick keeps.
   String.raw`\b(crk_[A-Za-z0-9_-]{8,})\b`,
   String.raw`\b(fold_[A-Za-z0-9_-]{8,})\b`,
   // Resend, whose keys the exec approval cards asked for by name.
@@ -164,11 +164,11 @@ function redactText(text: string, patterns: RegExp[]): string {
 }
 
 function resolveConfigRedaction(): RedactOptions {
-  let cfg: EasyConfig["logging"] | undefined;
+  let cfg: PlayerOneConfig["logging"] | undefined;
   try {
     const loaded = requireConfig?.("../config/config.js") as
       | {
-          loadConfig?: () => EasyConfig;
+          loadConfig?: () => PlayerOneConfig;
         }
       | undefined;
     cfg = loaded?.loadConfig?.().logging;

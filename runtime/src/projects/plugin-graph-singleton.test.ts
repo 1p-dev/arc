@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { clearProjectEntityPresenceChecks, projectEntityPresence } from "./entity-presence.js";
 import { bulkMembership, createProject, linkEntity, setSystemAgentIds } from "./store.js";
@@ -12,7 +12,7 @@ import { bulkMembership, createProject, linkEntity, setSystemAgentIds } from "./
 /**
  * The presence registry is written by the orchestration plugin, through the SDK,
  * and read by core: `store.ts` refuses a membership write only because the
- * plugin told it a job is gone. The plugin loader aliases `easy/plugin-sdk/*`
+ * plugin told it a job is gone. The plugin loader aliases `player-one/plugin-sdk/*`
  * onto `src/**` and compiles it with its own jiti instance, so outside a dist
  * runtime every core module the SDK re-exports is evaluated a SECOND time in a
  * registry of its own.
@@ -35,17 +35,17 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of these modules in its graph.
-  expect(aliasMap["easy/plugin-sdk/projects"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/projects\.ts$/);
+  expect(aliasMap["player-one/plugin-sdk/projects"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/projects\.ts$/);
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/projects")) as PluginSdkProjects;
+  pluginGraph = (await jiti.import("player-one/plugin-sdk/projects")) as PluginSdkProjects;
 });
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-db-projects-graph-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-db-projects-graph-"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setSystemAgentIds([]);
 });
 
@@ -53,8 +53,8 @@ afterEach(() => {
   setSystemAgentIds([]);
   clearProjectEntityPresenceChecks();
   pluginGraph.clearProjectEntityPresenceChecks();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

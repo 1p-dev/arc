@@ -100,7 +100,7 @@ beforeEach(() => {
     sessionId: "sid-1",
     filePath: "unused.jsonl",
     created: false,
-    easySessionVersion: 4,
+    playerOneSessionVersion: 4,
   });
   mocks.ownerDoor.mockResolvedValue({ deliveryId: "owner-delivery", status: "queued" });
   mocks.pluginDoor.mockResolvedValue({ deliveryId: "ordinary-delivery", status: "queued" });

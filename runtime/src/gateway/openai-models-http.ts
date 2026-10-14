@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { listServableModels } from "../agents/servable-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { authorizeGatewayBearerRequestOrReply } from "./http-auth-helpers.js";
@@ -25,7 +25,7 @@ import { listAgentsForGateway } from "./session-utils.js";
  *
  * WHAT IT LISTS is what the surface will accept, computed by the admission
  * predicate itself -- see `agents/servable-models.ts`. That is deliberately NOT
- * `openclaw models list`'s configured set, which is a smaller and different
+ * `1p models list`'s configured set, which is a smaller and different
  * thing.
  *
  * Agent selectors are listed alongside the models because they are valid values
@@ -43,7 +43,7 @@ import { listAgentsForGateway } from "./session-utils.js";
 
 export type OpenAiModelsHttpOptions = {
   auth: ResolvedGatewayAuth;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   trustedProxies?: string[];
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;

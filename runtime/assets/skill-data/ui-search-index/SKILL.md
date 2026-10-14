@@ -4,7 +4,7 @@ description: "The Admin Chat Index page (/admin/search) and its Chats, Search an
 tags: [chat-index, index, full-text, cache, chat-cache, sidebar, rebuild, reindex, recent-runs, runs, advanced, missing-chat, sessions]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F50E"
 disable-model-invocation: true
 ---

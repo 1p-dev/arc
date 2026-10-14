@@ -300,7 +300,7 @@ export function ProjectAvatarPicker({
               onClick={() => void saveAvatar({ kind: "default" })}
             >
               {project.id === DEFAULT_PROJECT_ID
-                ? "Use Easy logo"
+                ? "Use Player One logo"
                 : "Use regular project icon"}
             </Button>
           </div>

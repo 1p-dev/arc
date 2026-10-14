@@ -2,7 +2,7 @@
 
 Every top-level section of an installation's configuration file and the keys under it. For where the file lives, how it loads and who may write it, read [Configuration](../runtime/configuration.md).
 
-On a fresh install the file is `easy.json` in the state directory, which is `~/.easy` unless `EASY_STATE_DIR` says otherwise. It is JSON5, and it is validated against a strict schema on every load: an unknown key or an out-of-range value stops the runtime starting, so a key not listed here is a load failure rather than a setting that is ignored. Keys under `plugins.entries.<id>.config` belong to the extension that declares them and are validated against that extension's own schema, so they are not listed here; the same is true of the per-channel keys under `channels.<id>`.
+On a fresh install the file is `1p.json` in the state directory, which is `~/.1p` unless `PLAYER_ONE_STATE_DIR` says otherwise. It is JSON5, and it is validated against a strict schema on every load: an unknown key or an out-of-range value stops the runtime starting, so a key not listed here is a load failure rather than a setting that is ignored. Keys under `plugins.entries.<id>.config` belong to the extension that declares them and are validated against that extension's own schema, so they are not listed here; the same is true of the per-channel keys under `channels.<id>`.
 
 Setting a value is agent first: ask the assistant, which calls the same runtime methods the Admin pages call. Admin > Runtime (`/admin/gateway`) is where the result is checked.
 
@@ -213,7 +213,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.repoRoot` | string |  | Optional repository root shown in the system prompt runtime line (overrides auto-detect). | next read |
 | `agents.defaults.sandbox` | object |  |  | next read |
 | `agents.defaults.sandbox.browser.cdpSourceRange` | string |  | Optional CIDR allowlist for container-edge CDP ingress (for example 172.21.0.1/32). | next read |
-| `agents.defaults.sandbox.browser.network` | string | `openclaw-sandbox-browser` | Docker network for sandbox browser containers. | next read |
+| `agents.defaults.sandbox.browser.network` | string | `player-one-sandbox-browser` | Docker network for sandbox browser containers. | next read |
 | `agents.defaults.sandbox.docker.dangerouslyAllowContainerNamespaceJoin` | boolean |  | DANGEROUS break-glass override that allows sandbox Docker network mode container:<id>. | next read |
 | `agents.defaults.sandbox.ssh.certificateData` | string \| SecretRef |  |  | next read |
 | `agents.defaults.sandbox.ssh.identityData` | string \| SecretRef |  |  | next read |
@@ -254,7 +254,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.list[].runtime.acp.backend` | string |  | Optional ACP backend override for this agent's ACP sessions (falls back to global acp.backend). | next read |
 | `agents.list[].runtime.acp.cwd` | string |  | Optional default working directory for this agent's ACP sessions. | next read |
 | `agents.list[].runtime.acp.mode` | `persistent` \| `oneshot` |  | Optional ACP session mode default for this agent (persistent or oneshot). | next read |
-| `agents.list[].runtime.type` | `embedded` | `Easy runtime` | Runtime type for this agent: "embedded"   or "acp" (ACP harness defaults). | next read |
+| `agents.list[].runtime.type` | `embedded` | `Player One runtime` | Runtime type for this agent: "embedded"   or "acp" (ACP harness defaults). | next read |
 | `agents.list[].sandbox` | object |  |  | next read |
 | `agents.list[].sandbox.browser.cdpSourceRange` | string |  | Per-agent override for CDP source CIDR allowlist. | next read |
 | `agents.list[].sandbox.browser.network` | string |  | Per-agent override for sandbox browser Docker network. | next read |
@@ -488,7 +488,7 @@ Targeted tracing, OpenTelemetry export, cache tracing and debug flags.
 |---|---|---|---|---|
 | `diagnostics.cacheTrace` | object |  | Cache-trace logging settings for observing cache decisions and payload context in embedded runs. | restart |
 | `diagnostics.cacheTrace.enabled` | boolean | `false` | Log cache trace snapshots for embedded agent runs. | restart |
-| `diagnostics.cacheTrace.filePath` | string | `$EASY_STATE_DIR/logs/cache-trace.jsonl` | JSONL output path for cache trace logs. | restart |
+| `diagnostics.cacheTrace.filePath` | string | `$PLAYER_ONE_STATE_DIR/logs/cache-trace.jsonl` | JSONL output path for cache trace logs. | restart |
 | `diagnostics.cacheTrace.includeMessages` | boolean | `true` | Include full message payloads in trace output. | restart |
 | `diagnostics.cacheTrace.includePrompt` | boolean | `true` | Include prompt text in trace output. | restart |
 | `diagnostics.cacheTrace.includeSystem` | boolean | `true` | Include system prompt in trace output. | restart |
@@ -516,7 +516,7 @@ How this installation advertises and finds other nodes on the network.
 | `discovery.mdns` | object |  | mDNS discovery configuration group for local network advertisement and discovery behavior tuning. | restart |
 | `discovery.mdns.mode` | `off` \| `minimal` \| `full` |  | mDNS broadcast mode ("minimal" default, "full" includes cliPath/sshPort, "off" disables mDNS). | restart |
 | `discovery.wideArea` | object |  | Wide-area discovery configuration group for exposing discovery signals beyond local-link scopes. | restart |
-| `discovery.wideArea.domain` | string |  | Optional unicast DNS-SD domain for wide-area discovery, such as openclaw.internal. | restart |
+| `discovery.wideArea.domain` | string |  | Optional unicast DNS-SD domain for wide-area discovery, such as player-one.internal. | restart |
 | `discovery.wideArea.enabled` | boolean |  | Enables wide-area discovery signaling when your environment needs non-local runtime discovery. | restart |
 
 ## env
@@ -553,7 +553,7 @@ The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HT
 | `gateway.controlUi` | object |  | Control UI hosting settings including enablement, pathing, and browser-origin/auth hardening behavior. | restart |
 | `gateway.controlUi.allowInsecureAuth` | boolean |  | Loosens strict browser auth checks for Control UI so a plain-HTTP or LAN operator session can authenticate with the runtime token. | restart |
 | `gateway.controlUi.allowedOrigins` | string[] |  | Allowed browser origins for Control UI/WebChat websocket connections (full origins only, e.g. https://control.example.com). | restart |
-| `gateway.controlUi.basePath` | string |  | Optional URL prefix where the Control UI is served (e.g. /openclaw). | restart |
+| `gateway.controlUi.basePath` | string |  | Optional URL prefix where the Control UI is served (e.g. /player-one). | restart |
 | `gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback` | boolean |  | Enables Host-header based origin fallback for Control UI/WebChat websocket checks. | restart |
 | `gateway.controlUi.dangerouslyDisableDeviceAuth` | boolean |  | Disables Control UI device identity checks and relies on token/password only. | restart |
 | `gateway.controlUi.enabled` | boolean |  | Enables serving the runtime Control UI from the runtime HTTP process when true. | restart |
@@ -864,9 +864,9 @@ Extension enablement, allow and deny lists, load paths, plugin-managed slots and
 | `plugins.entries.*.subagent` | object |  | Per-plugin subagent runtime controls for model override trust and allowlists. | restart |
 | `plugins.entries.*.subagent.allowModelOverride` | boolean |  | Explicitly allows this plugin to request provider/model overrides in background subagent runs. | restart |
 | `plugins.entries.*.subagent.allowedModels` | string[] |  | Allowed override targets for trusted plugin subagent runs as canonical "provider/model" refs. | restart |
-| `plugins.installs` | record of object |  | CLI-managed install metadata (used by `easy plugins update` to locate install sources). | restart |
+| `plugins.installs` | record of object |  | CLI-managed install metadata (used by `1p plugins update` to locate install sources). | restart |
 | `plugins.installs.*` | object |  |  | restart |
-| `plugins.installs.*.installPath` | string |  | Resolved install directory (usually ~/.easy/extensions/<id>). | restart |
+| `plugins.installs.*.installPath` | string |  | Resolved install directory (usually ~/.1p/extensions/<id>). | restart |
 | `plugins.installs.*.installedAt` | string |  | ISO timestamp of last install/update. | restart |
 | `plugins.installs.*.integrity` | string |  | Resolved npm dist integrity hash for the fetched artifact (if reported by npm). | restart |
 | `plugins.installs.*.marketplaceName` | string |  | Marketplace display name recorded for marketplace-backed plugin installs (if available). | restart |

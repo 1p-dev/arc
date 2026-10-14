@@ -8,12 +8,12 @@ This directory contains hooks that ship with Player One. These hooks are automat
 
 Automatically saves session context to memory when a chat is reset.
 
-**Events**: `command:new`, `command:reset` **What it does**: Creates a dated memory file with LLM-generated slug based on conversation content. **Output**: `<workspace>/memory/YYYY-MM-DD-slug.md` (defaults to `~/.openclaw/workspace`)
+**Events**: `command:new`, `command:reset` **What it does**: Creates a dated memory file with LLM-generated slug based on conversation content. **Output**: `<workspace>/memory/YYYY-MM-DD-slug.md` (defaults to `~/.1p/workspace`)
 
 **Enable**:
 
 ```bash
-openclaw hooks enable session-memory
+1p hooks enable session-memory
 ```
 
 ### 📎 bootstrap-extra-files
@@ -25,19 +25,19 @@ Injects extra bootstrap files (for example monorepo `AGENTS.md`/`TOOLS.md`) duri
 **Enable**:
 
 ```bash
-openclaw hooks enable bootstrap-extra-files
+1p hooks enable bootstrap-extra-files
 ```
 
 ### 📝 command-logger
 
 Logs all command events to a centralized audit file.
 
-**Events**: `command` (all commands) **What it does**: Appends JSONL entries to command log file. **Output**: `~/.openclaw/logs/commands.log`
+**Events**: `command` (all commands) **What it does**: Appends JSONL entries to command log file. **Output**: `~/.1p/logs/commands.log`
 
 **Enable**:
 
 ```bash
-openclaw hooks enable command-logger
+1p hooks enable command-logger
 ```
 
 ### 🚀 boot-md
@@ -49,7 +49,7 @@ Runs `BOOT.md` whenever the runtime starts (after channels start).
 **Enable**:
 
 ```bash
-openclaw hooks enable boot-md
+1p hooks enable boot-md
 ```
 
 ## Hook Structure
@@ -74,7 +74,7 @@ session-memory/
 name: my-hook
 description: "Short description"
 homepage: https://docs.openclaw.ai/automation/hooks#my-hook
-metadata: { "openclaw": { "emoji": "🔗", "events": ["command:new"], "requires": { "bins": ["node"] } } }
+metadata: { "player-one": { "emoji": "🔗", "events": ["command:new"], "requires": { "bins": ["node"] } } }
 ---
 # Hook Title
 
@@ -98,7 +98,7 @@ Documentation goes here...
 To create your own hooks, place them in:
 
 - **Workspace hooks**: `<workspace>/hooks/` (highest precedence)
-- **Managed hooks**: `~/.openclaw/hooks/` (shared across workspaces)
+- **Managed hooks**: `~/.1p/hooks/` (shared across workspaces)
 
 Custom hooks follow the same structure as bundled hooks.
 
@@ -107,31 +107,31 @@ Custom hooks follow the same structure as bundled hooks.
 List all hooks:
 
 ```bash
-openclaw hooks list
+1p hooks list
 ```
 
 Show hook details:
 
 ```bash
-openclaw hooks info session-memory
+1p hooks info session-memory
 ```
 
 Check hook status:
 
 ```bash
-openclaw hooks check
+1p hooks check
 ```
 
 Enable/disable:
 
 ```bash
-openclaw hooks enable session-memory
-openclaw hooks disable command-logger
+1p hooks enable session-memory
+1p hooks disable command-logger
 ```
 
 ## Configuration
 
-Hooks can be configured in `~/.openclaw/openclaw.json`:
+Hooks can be configured in `~/.1p/1p.json`:
 
 ```json
 {
@@ -204,8 +204,8 @@ export default myHandler;
 Test your hooks by:
 
 1. Place hook in workspace hooks directory
-2. Restart runtime: `pkill -9 -f 'openclaw.*gateway' && pnpm openclaw gateway`
-3. Enable the hook: `openclaw hooks enable my-hook`
+2. Restart runtime: `pkill -9 -f 'openclaw.*gateway' && pnpm 1p gateway`
+3. Enable the hook: `1p hooks enable my-hook`
 4. Trigger the event (e.g., reset a chat, or send `/stop`)
 5. Check runtime logs for hook execution
 

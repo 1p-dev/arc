@@ -113,7 +113,7 @@ function runCatalog(params: {
 describe("provider discovery contract", () => {
   beforeEach(async () => {
     vi.resetModules();
-    vi.doMock("easy/plugin-sdk/agent-runtime", async () => {
+    vi.doMock("player-one/plugin-sdk/agent-runtime", async () => {
       // Import the direct source module, not the mocked subpath, so bundled
       // provider helpers still see the full agent-runtime surface.
       const actual = await import("../../plugin-sdk/agent-runtime.ts");
@@ -123,8 +123,8 @@ describe("provider discovery contract", () => {
         listProfilesForProvider: listProfilesForProviderMock,
       };
     });
-    vi.doMock("easy/plugin-sdk/provider-auth", async () => {
-      const actual = await vi.importActual<object>("easy/plugin-sdk/provider-auth");
+    vi.doMock("player-one/plugin-sdk/provider-auth", async () => {
+      const actual = await vi.importActual<object>("player-one/plugin-sdk/provider-auth");
       return {
         ...actual,
         ensureAuthProfileStore: ensureAuthProfileStoreMock,
@@ -138,8 +138,8 @@ describe("provider discovery contract", () => {
         resolveCopilotApiToken: resolveCopilotApiTokenMock,
       };
     });
-    vi.doMock("easy/plugin-sdk/provider-setup", async () => {
-      const actual = await vi.importActual<object>("easy/plugin-sdk/provider-setup");
+    vi.doMock("player-one/plugin-sdk/provider-setup", async () => {
+      const actual = await vi.importActual<object>("player-one/plugin-sdk/provider-setup");
       return {
         ...actual,
         buildOllamaProvider: (...args: unknown[]) => buildOllamaProviderMock(...args),
@@ -147,16 +147,16 @@ describe("provider discovery contract", () => {
         buildSglangProvider: (...args: unknown[]) => buildSglangProviderMock(...args),
       };
     });
-    vi.doMock("easy/plugin-sdk/self-hosted-provider-setup", async () => {
-      const actual = await vi.importActual<object>("easy/plugin-sdk/self-hosted-provider-setup");
+    vi.doMock("player-one/plugin-sdk/self-hosted-provider-setup", async () => {
+      const actual = await vi.importActual<object>("player-one/plugin-sdk/self-hosted-provider-setup");
       return {
         ...actual,
         buildVllmProvider: (...args: unknown[]) => buildVllmProviderMock(...args),
         buildSglangProvider: (...args: unknown[]) => buildSglangProviderMock(...args),
       };
     });
-    vi.doMock("easy/plugin-sdk/ollama-setup", async () => {
-      const actual = await vi.importActual<object>("easy/plugin-sdk/ollama-setup");
+    vi.doMock("player-one/plugin-sdk/ollama-setup", async () => {
+      const actual = await vi.importActual<object>("player-one/plugin-sdk/ollama-setup");
       return {
         ...actual,
         buildOllamaProvider: (...args: unknown[]) => buildOllamaProviderMock(...args),

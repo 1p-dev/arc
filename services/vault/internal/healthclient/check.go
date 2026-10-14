@@ -10,7 +10,7 @@ import (
 	"github.com/1p-dev/1p/services/vault/internal/wire"
 )
 
-var ErrUnhealthy = errors.New("easy-vault broker health response is invalid")
+var ErrUnhealthy = errors.New("player-one-vault broker health response is invalid")
 
 func Check(ctx context.Context, socket string, limits protocol.Limits) (wire.HealthResponse, error) {
 	if socket == "" {

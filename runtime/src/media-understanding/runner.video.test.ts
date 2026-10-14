@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { runCapability } from "./runner.js";
 import { withVideoFixture } from "./runner.test-utils.js";
@@ -13,7 +13,7 @@ describe("runCapability video provider wiring", () => {
     let seenBaseUrl: string | undefined;
     let seenHeaders: Record<string, string> | undefined;
 
-    await withVideoFixture("easy-video-merge", async ({ ctx, media, cache }) => {
+    await withVideoFixture("player-one-video-merge", async ({ ctx, media, cache }) => {
       const cfg = {
         models: {
           providers: {
@@ -42,7 +42,7 @@ describe("runCapability video provider wiring", () => {
             },
           },
         },
-      } as unknown as EasyConfig;
+      } as unknown as PlayerOneConfig;
 
       const result = await runCapability({
         capability: "video",
@@ -85,11 +85,11 @@ describe("runCapability video provider wiring", () => {
     const successor = realCatalogue.successorOf(superseded.ref);
     let seenModel: string | undefined;
 
-    await withVideoFixture("easy-video-successor", async ({ ctx, media, cache }) => {
+    await withVideoFixture("player-one-video-successor", async ({ ctx, media, cache }) => {
       const cfg = {
         models: { providers: { google: { apiKey: "provider-key", models: [] } } }, // pragma: allowlist secret
         tools: { media: { video: { enabled: true, models: [{ provider: "google", model: superseded.id }] } } },
-      } as unknown as EasyConfig;
+      } as unknown as PlayerOneConfig;
       const result = await runCapability({
         capability: "video",
         cfg,
@@ -116,18 +116,18 @@ describe("runCapability video provider wiring", () => {
   });
 
   it("auto-selects moonshot for video when google is unavailable", async () => {
-    const isolatedAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-video-agent-"));
+    const isolatedAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-video-agent-"));
     try {
       await withEnvAsync(
         {
           GEMINI_API_KEY: undefined,
           GOOGLE_API_KEY: undefined,
           MOONSHOT_API_KEY: undefined,
-          EASY_AGENT_DIR: isolatedAgentDir,
+          PLAYER_ONE_AGENT_DIR: isolatedAgentDir,
           PI_CODING_AGENT_DIR: isolatedAgentDir,
         },
         async () => {
-          await withVideoFixture("easy-video-auto-moonshot", async ({ ctx, media, cache }) => {
+          await withVideoFixture("player-one-video-auto-moonshot", async ({ ctx, media, cache }) => {
             const cfg = {
               models: {
                 providers: {
@@ -144,7 +144,7 @@ describe("runCapability video provider wiring", () => {
                   },
                 },
               },
-            } as unknown as EasyConfig;
+            } as unknown as PlayerOneConfig;
 
             const result = await runCapability({
               capability: "video",

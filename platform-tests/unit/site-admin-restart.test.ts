@@ -15,7 +15,7 @@ const sched = vi.hoisted(() => ({ schedule: vi.fn() }));
 
 // The double names the module the code IMPORTS. site_admin is a runtime module
 // now and dynamically imports `infra/restart.js` directly; a double of the old
-// `easy/plugin-sdk/gateway-restart` seam is inert against it. `importOriginal`
+// `player-one/plugin-sdk/gateway-restart` seam is inert against it. `importOriginal`
 // keeps the rest of that module real -- a bare factory would blank the other
 // restart exports the graph needs.
 vi.mock("../../runtime/src/infra/restart.js", async (importOriginal) => ({
@@ -48,11 +48,11 @@ const baseScheduled = {
 
 beforeAll(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "site-admin-restart-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.EASY_STATE_DIR = tempDir;
-  process.env.EASY_CONFIG_PATH = path.join(tempDir, "openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = tempDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(tempDir, "1p.json");
 });
 
 afterAll(() => {
@@ -68,7 +68,7 @@ beforeEach(() => {
   // execute() reads the live config before dispatching any action.
   fs.mkdirSync(tempDir, { recursive: true });
   fs.writeFileSync(
-    path.join(tempDir, "openclaw.json"),
+    path.join(tempDir, "1p.json"),
     `${JSON.stringify({ agents: { defaultAgentId: "main" }, gateway: { port: 18789 } }, null, 2)}\n`,
   );
 });

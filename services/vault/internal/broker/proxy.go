@@ -37,7 +37,7 @@ func (s *Server) startProxy(capability *opaque.Bytes, runtimeUID uint32) (wire.P
 		return wire.ProxyEndpoint{}, errors.New("vault proxy capability is invalid")
 	}
 	defer clear(capabilityBytes)
-	marker := "easy-vault:" + registration.Session.ID
+	marker := "player-one-vault:" + registration.Session.ID
 	authorizationCapability := append([]byte(nil), capabilityBytes...)
 	proxy, err := httpbroker.StartCompatibilityProxy(httpbroker.CompatibilityConfig{
 		Binding: registration.Binding, Marker: marker, Capability: capabilityBytes, Executor: s.config.Executor, CA: ca,

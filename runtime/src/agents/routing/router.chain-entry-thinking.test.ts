@@ -16,9 +16,9 @@ import { setProvidersDbPathForTests } from "../providers/store.js";
 import { flushRouterCaches, resolveRoute } from "./router.js";
 import { activateRoute, setRoutingDbPathForTests, setSessionRoute, writeRoutingTable } from "./store.js";
 
-const A = "easy-dev-fake/echo-32k";
-const B = "easy-dev-fake/echo-64k";
-const C = "easy-dev-fake/echo-128k";
+const A = "player-one-dev-fake/echo-32k";
+const B = "player-one-dev-fake/echo-64k";
+const C = "player-one-dev-fake/echo-128k";
 
 function freshStore(): void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-chain-entry-"));

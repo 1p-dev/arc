@@ -1,4 +1,4 @@
-import { hasOutboundReplyContent } from "easy/plugin-sdk/reply-payload";
+import { hasOutboundReplyContent } from "player-one/plugin-sdk/reply-payload";
 import type { ReplyPayload } from "./types.js";
 
 export function resolveSentryReplyPayload(

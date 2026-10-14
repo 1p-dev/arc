@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/duckduckgo-plugin",
+  "name": "@player-one/duckduckgo-plugin",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy DuckDuckGo plugin",
+  "description": "Player One DuckDuckGo plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

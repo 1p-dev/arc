@@ -53,7 +53,7 @@ describe("site settings defaults", () => {
   it("answers the built-in defaults before anything is written", async () => {
     const settings = await readSiteSettings(stateDir);
     expect(settings).toEqual({
-      siteName: "Easy",
+      siteName: "Player One",
       siteDescription: "AI agent orchestration platform",
     });
   });
@@ -143,7 +143,7 @@ describe("a site settings patch", () => {
   it("falls back to the default rather than storing a blank required field", async () => {
     await writeSiteSettings(stateDir, { siteName: "Acme" });
     const blanked = await writeSiteSettings(stateDir, { siteName: "   " });
-    expect(blanked.siteName).toBe("Easy");
+    expect(blanked.siteName).toBe("Player One");
   });
 });
 
@@ -185,8 +185,8 @@ describe("Branding's retired colours", () => {
   });
 
   it("answers ok through site.settings.set itself, with no colour in the reply", async () => {
-    const previous = process.env.EASY_STATE_DIR;
-    process.env.EASY_STATE_DIR = stateDir;
+    const previous = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
     try {
       let reply: { ok: boolean; payload: unknown; error: unknown } | undefined;
       await siteSettingsHandlers["site.settings.set"]({
@@ -206,9 +206,9 @@ describe("Branding's retired colours", () => {
       }
     } finally {
       if (previous === undefined) {
-        delete process.env.EASY_STATE_DIR;
+        delete process.env.PLAYER_ONE_STATE_DIR;
       } else {
-        process.env.EASY_STATE_DIR = previous;
+        process.env.PLAYER_ONE_STATE_DIR = previous;
       }
     }
   });
@@ -270,8 +270,8 @@ describe("Branding's retired topbar wordmark", () => {
   });
 
   it("answers ok through site.settings.set itself, with neither the image nor a flag for it in the reply", async () => {
-    const previous = process.env.EASY_STATE_DIR;
-    process.env.EASY_STATE_DIR = stateDir;
+    const previous = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
     try {
       let reply: { ok: boolean; payload: unknown; error: unknown } | undefined;
       await siteSettingsHandlers["site.settings.set"]({
@@ -290,9 +290,9 @@ describe("Branding's retired topbar wordmark", () => {
       expect(storedFile()).not.toHaveProperty("topbarLogoDataUrl");
     } finally {
       if (previous === undefined) {
-        delete process.env.EASY_STATE_DIR;
+        delete process.env.PLAYER_ONE_STATE_DIR;
       } else {
-        process.env.EASY_STATE_DIR = previous;
+        process.env.PLAYER_ONE_STATE_DIR = previous;
       }
     }
   });

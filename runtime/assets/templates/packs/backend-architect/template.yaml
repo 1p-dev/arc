@@ -29,7 +29,7 @@ antiPatterns:
   - Deploying code with no logs, no SLO, and no runbook
   - Abstracting for a future that may never arrive
 credit:
-  author: Easy — synthesise-peks
+  author: Player One — synthesise-peks
   licence: MIT
   attribution: |
     Re-synthesised from first principles into a PEK pack.

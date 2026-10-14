@@ -2,11 +2,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConfigWriteConflictError, type EasyConfig } from "../config/config.js";
+import { ConfigWriteConflictError, type PlayerOneConfig } from "../config/config.js";
 import { expectGeneratedTokenPersistedToGatewayAuth } from "../test-utils/auth-token-assertions.js";
 
 const mocks = vi.hoisted(() => ({
-  writeConfigFile: vi.fn(async (_cfg: EasyConfig) => {}),
+  writeConfigFile: vi.fn(async (_cfg: PlayerOneConfig) => {}),
   scheduleGatewayAuthPersistRetry: vi.fn(),
 }));
 
@@ -34,7 +34,7 @@ let assertHooksTokenSeparateFromGatewayAuth: typeof import("./startup-auth.js").
 let ensureGatewayStartupAuth: typeof import("./startup-auth.js").ensureGatewayStartupAuth;
 
 describe("ensureGatewayStartupAuth", () => {
-  async function expectEphemeralGeneratedTokenWhenOverridden(cfg: EasyConfig) {
+  async function expectEphemeralGeneratedTokenWhenOverridden(cfg: PlayerOneConfig) {
     const result = await ensureGatewayStartupAuth({
       cfg,
       env: {} as NodeJS.ProcessEnv,
@@ -58,13 +58,13 @@ describe("ensureGatewayStartupAuth", () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
     mocks.writeConfigFile.mockReset();
-    mocks.writeConfigFile.mockImplementation(async (_cfg: EasyConfig) => {});
+    mocks.writeConfigFile.mockImplementation(async (_cfg: PlayerOneConfig) => {});
     mocks.scheduleGatewayAuthPersistRetry.mockClear();
     vi.resetModules();
     ({ assertHooksTokenSeparateFromGatewayAuth, ensureGatewayStartupAuth } = await import("./startup-auth.js"));
   });
 
-  async function expectNoTokenGeneration(cfg: EasyConfig, mode: string) {
+  async function expectNoTokenGeneration(cfg: PlayerOneConfig, mode: string) {
     const result = await ensureGatewayStartupAuth({
       cfg,
       env: {} as NodeJS.ProcessEnv,
@@ -78,7 +78,7 @@ describe("ensureGatewayStartupAuth", () => {
   }
 
   async function expectResolvedToken(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     env: NodeJS.ProcessEnv;
     expectedToken: string;
     expectedConfiguredToken?: unknown;
@@ -99,7 +99,7 @@ describe("ensureGatewayStartupAuth", () => {
     expect(mocks.writeConfigFile).not.toHaveBeenCalled();
   }
 
-  function createMissingGatewayTokenSecretRefConfig(): EasyConfig {
+  function createMissingGatewayTokenSecretRefConfig(): PlayerOneConfig {
     return {
       gateway: {
         auth: {
@@ -229,23 +229,23 @@ describe("ensureGatewayStartupAuth", () => {
         gateway: {
           auth: {
             mode: "token",
-            token: "${EASY_GATEWAY_TOKEN}",
+            token: "${PLAYER_ONE_GATEWAY_TOKEN}",
           },
         },
       },
       env: {
-        EASY_GATEWAY_TOKEN: "resolved-token",
+        PLAYER_ONE_GATEWAY_TOKEN: "resolved-token",
       } as NodeJS.ProcessEnv,
       expectedToken: "resolved-token",
-      expectedConfiguredToken: "${EASY_GATEWAY_TOKEN}",
+      expectedConfiguredToken: "${PLAYER_ONE_GATEWAY_TOKEN}",
     });
   });
 
-  it("uses EASY_GATEWAY_TOKEN without resolving configured token SecretRef", async () => {
+  it("uses PLAYER_ONE_GATEWAY_TOKEN without resolving configured token SecretRef", async () => {
     await expectResolvedToken({
       cfg: createMissingGatewayTokenSecretRefConfig(),
       env: {
-        EASY_GATEWAY_TOKEN: "token-from-env",
+        PLAYER_ONE_GATEWAY_TOKEN: "token-from-env",
       } as NodeJS.ProcessEnv,
       expectedToken: "token-from-env",
     });
@@ -320,7 +320,7 @@ describe("ensureGatewayStartupAuth", () => {
             execmain: { source: "exec", command, passEnv: ["PATH"] },
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       env: { PATH: process.env.PATH ?? "" } as NodeJS.ProcessEnv,
     });
 
@@ -421,7 +421,7 @@ describe("ensureGatewayStartupAuth", () => {
         },
       },
       env: {
-        EASY_GATEWAY_TOKEN: "existing-protected-token", // secret-scan-ok: synthetic fixture
+        PLAYER_ONE_GATEWAY_TOKEN: "existing-protected-token", // secret-scan-ok: synthetic fixture
       } as NodeJS.ProcessEnv,
       persist: true,
     });
@@ -485,7 +485,7 @@ describe("ensureGatewayStartupAuth", () => {
 
   it("keeps booting when the persist fails for any other reason", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    mocks.writeConfigFile.mockRejectedValueOnce(new Error("EACCES: permission denied, open openclaw.json"));
+    mocks.writeConfigFile.mockRejectedValueOnce(new Error("EACCES: permission denied, open 1p.json"));
 
     const result = await ensureGatewayStartupAuth({
       cfg: {},
@@ -521,7 +521,7 @@ describe("ensureGatewayStartupAuth", () => {
         },
       },
       env: {
-        EASY_GATEWAY_TOKEN: "existing-protected-token", // secret-scan-ok: synthetic fixture
+        PLAYER_ONE_GATEWAY_TOKEN: "existing-protected-token", // secret-scan-ok: synthetic fixture
       } as NodeJS.ProcessEnv,
       persist: true,
     });
@@ -561,7 +561,7 @@ describe("ensureGatewayStartupAuth", () => {
     expect(mocks.writeConfigFile).not.toHaveBeenCalled();
   });
 
-  it("uses EASY_GATEWAY_PASSWORD without resolving configured password SecretRef", async () => {
+  it("uses PLAYER_ONE_GATEWAY_PASSWORD without resolving configured password SecretRef", async () => {
     const result = await ensureGatewayStartupAuth({
       cfg: {
         gateway: {
@@ -577,7 +577,7 @@ describe("ensureGatewayStartupAuth", () => {
         },
       },
       env: {
-        EASY_GATEWAY_PASSWORD: "password-from-env", // pragma: allowlist secret
+        PLAYER_ONE_GATEWAY_PASSWORD: "password-from-env", // pragma: allowlist secret
       } as NodeJS.ProcessEnv,
       persist: true,
     });
@@ -588,7 +588,7 @@ describe("ensureGatewayStartupAuth", () => {
   });
 
   it("does not resolve gateway.auth.password SecretRef when token mode is explicit", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       gateway: {
         auth: {
           mode: "token",
@@ -642,7 +642,7 @@ describe("ensureGatewayStartupAuth", () => {
   });
 
   it("treats undefined token override as no override", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       gateway: {
         auth: {
           mode: "token",
@@ -704,7 +704,7 @@ describe("ensureGatewayStartupAuth", () => {
           },
         },
         env: {
-          EASY_GATEWAY_TOKEN: "shared-gateway-token-1234567890",
+          PLAYER_ONE_GATEWAY_TOKEN: "shared-gateway-token-1234567890",
         } as NodeJS.ProcessEnv,
       }),
     ).rejects.toThrow(/hooks\.token must not match gateway auth token/i);

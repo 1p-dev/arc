@@ -48,7 +48,7 @@
     },
     {
       "id": "mixed",
-      "note": "a page in Easy (same tab), then rows that stay as they were: two links, none, and an address the link policy refuses",
+      "note": "a page in Player One (same tab), then rows that stay as they were: two links, none, and an address the link policy refuses",
       "title": "Where to read more",
       "before": "Some of these have more than one place to look.",
       "after": "The chat is the one we had last week.",
@@ -63,7 +63,7 @@
       ],
       "data": {
         "sources": [
-          { "name": "Our opening prep chat", "line": "A chat in Easy", "links": [{ "label": "Open the chat", "href": "/chat/agent/main/aa/0ec54be2" }] },
+          { "name": "Our opening prep chat", "line": "A chat in Player One", "links": [{ "label": "Open the chat", "href": "/chat/agent/main/aa/0ec54be2" }] },
           { "name": "Stockfish", "line": "Two places to look", "links": [{ "label": "Official site", "href": "https://stockfishchess.org/" }, { "label": "Source code", "href": "https://github.com/official-stockfish/Stockfish" }] },
           { "name": "A club night", "line": "Thursdays at seven, no link", "links": [] },
           { "name": "An old mirror", "line": "Plain http, which a card never opens", "links": [{ "label": "Mirror", "href": "http://mirror.example/" }] }

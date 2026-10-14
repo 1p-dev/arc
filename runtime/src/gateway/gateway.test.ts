@@ -65,7 +65,7 @@ describe("gateway e2e", () => {
   // called envSnapshot.restore() mid-flight repointed the NEXT test's
   // process.env, so its resolveConfigPath() read the worker-level test home
   // and died with ENOENT (measured 2026-09-01: the wizard case failed on
-  // /tmp/openclaw-test-home-*/.openclaw/openclaw.json after the e2e case
+  // /tmp/player-one-test-home-*/.1p/1p.json after the e2e case
   // timed out in a contended batch). afterEach hooks are awaited before the
   // next test starts, and this cleanup awaits the pending boot itself, so
   // everything the test started is fully torn down first.
@@ -103,27 +103,27 @@ describe("gateway e2e", () => {
   beforeAll(async () => {
     const envSnapshot = captureEnv([
       "HOME",
-      "EASY_STATE_DIR",
-      "EASY_CONFIG_PATH",
-      "EASY_GATEWAY_TOKEN",
-      "EASY_SKIP_CHANNELS",
-      "EASY_SKIP_GMAIL_WATCHER",
-      "EASY_SKIP_CRON",
-      "EASY_SKIP_CANVAS_HOST",
-      "EASY_SKIP_BROWSER_CONTROL_SERVER",
+      "PLAYER_ONE_STATE_DIR",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_GATEWAY_TOKEN",
+      "PLAYER_ONE_SKIP_CHANNELS",
+      "PLAYER_ONE_SKIP_GMAIL_WATCHER",
+      "PLAYER_ONE_SKIP_CRON",
+      "PLAYER_ONE_SKIP_CANVAS_HOST",
+      "PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER",
     ]);
-    const warmHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-gw-warmup-home-"));
+    const warmHome = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-gw-warmup-home-"));
     process.env.HOME = warmHome;
-    process.env.EASY_STATE_DIR = path.join(warmHome, ".openclaw");
-    delete process.env.EASY_CONFIG_PATH;
-    process.env.EASY_SKIP_CHANNELS = "1";
-    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
-    process.env.EASY_SKIP_CRON = "1";
-    process.env.EASY_SKIP_CANVAS_HOST = "1";
-    process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
+    process.env.PLAYER_ONE_STATE_DIR = path.join(warmHome, ".1p");
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_SKIP_CHANNELS = "1";
+    process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER = "1";
+    process.env.PLAYER_ONE_SKIP_CRON = "1";
+    process.env.PLAYER_ONE_SKIP_CANVAS_HOST = "1";
+    process.env.PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER = "1";
     const token = nextGatewayId("warmup-token");
-    process.env.EASY_GATEWAY_TOKEN = token;
-    const configDir = path.join(warmHome, ".openclaw");
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = token;
+    const configDir = path.join(warmHome, ".1p");
     await fs.mkdir(configDir, { recursive: true });
     const workspaceDir = path.join(warmHome, "openclaw");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -148,7 +148,7 @@ describe("gateway e2e", () => {
           models: { mode: "replace", providers: { [mockProvider.providerId]: mockProvider.config } },
           gateway: { auth: { token } },
         },
-        configPath: path.join(configDir, "openclaw.json"),
+        configPath: path.join(configDir, "1p.json"),
         token,
         clientDisplayName: "vitest-gateway-warmup",
       });
@@ -166,37 +166,37 @@ describe("gateway e2e", () => {
   it("accepts a gateway agent request over ws and returns a run id", { timeout: GATEWAY_E2E_TIMEOUT_MS }, async () => {
     const envSnapshot = captureEnv([
       "HOME",
-      "EASY_STATE_DIR",
-      "EASY_CONFIG_PATH",
-      "EASY_GATEWAY_TOKEN",
-      "EASY_SKIP_CHANNELS",
-      "EASY_SKIP_GMAIL_WATCHER",
-      "EASY_SKIP_CRON",
-      "EASY_SKIP_CANVAS_HOST",
-      "EASY_SKIP_BROWSER_CONTROL_SERVER",
+      "PLAYER_ONE_STATE_DIR",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_GATEWAY_TOKEN",
+      "PLAYER_ONE_SKIP_CHANNELS",
+      "PLAYER_ONE_SKIP_GMAIL_WATCHER",
+      "PLAYER_ONE_SKIP_CRON",
+      "PLAYER_ONE_SKIP_CANVAS_HOST",
+      "PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER",
     ]);
 
     const { baseUrl: openaiBaseUrl, restore } = installOpenAiResponsesMock();
 
-    const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-gw-mock-home-"));
+    const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-gw-mock-home-"));
     process.env.HOME = tempHome;
-    process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
-    delete process.env.EASY_CONFIG_PATH;
-    process.env.EASY_SKIP_CHANNELS = "1";
-    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
-    process.env.EASY_SKIP_CRON = "1";
-    process.env.EASY_SKIP_CANVAS_HOST = "1";
-    process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
+    process.env.PLAYER_ONE_STATE_DIR = path.join(tempHome, ".1p");
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_SKIP_CHANNELS = "1";
+    process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER = "1";
+    process.env.PLAYER_ONE_SKIP_CRON = "1";
+    process.env.PLAYER_ONE_SKIP_CANVAS_HOST = "1";
+    process.env.PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER = "1";
 
     const token = nextGatewayId("test-token");
-    process.env.EASY_GATEWAY_TOKEN = token;
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = token;
 
     const workspaceDir = path.join(tempHome, "openclaw");
     await fs.mkdir(workspaceDir, { recursive: true });
 
-    const configDir = path.join(tempHome, ".openclaw");
+    const configDir = path.join(tempHome, ".1p");
     await fs.mkdir(configDir, { recursive: true });
-    const configPath = path.join(configDir, "openclaw.json");
+    const configPath = path.join(configDir, "1p.json");
     const mockProvider = buildMockOpenAiResponsesProvider(openaiBaseUrl);
 
     const cfg = {
@@ -244,7 +244,7 @@ describe("gateway e2e", () => {
           await started.server.close({ reason: "mock openai test complete" });
         }
       } finally {
-        // Retried: the boot-time skills sync (easy-boot.ts, fire-and-forget
+        // Retried: the boot-time skills sync (player-one-boot.ts, fire-and-forget
         // by design) may still be copying the bundled skill trees into this
         // mock HOME when teardown runs -- the copy is bounded, so retrying
         // the sweep wins once it finishes. Surfaced when the install
@@ -280,27 +280,27 @@ describe("gateway e2e", () => {
   it("runs wizard over ws and writes auth token config", { timeout: GATEWAY_E2E_TIMEOUT_MS }, async () => {
     const envSnapshot = captureEnv([
       "HOME",
-      "EASY_STATE_DIR",
-      "EASY_CONFIG_PATH",
-      "EASY_GATEWAY_TOKEN",
-      "EASY_SKIP_CHANNELS",
-      "EASY_SKIP_GMAIL_WATCHER",
-      "EASY_SKIP_CRON",
-      "EASY_SKIP_CANVAS_HOST",
-      "EASY_SKIP_BROWSER_CONTROL_SERVER",
+      "PLAYER_ONE_STATE_DIR",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_GATEWAY_TOKEN",
+      "PLAYER_ONE_SKIP_CHANNELS",
+      "PLAYER_ONE_SKIP_GMAIL_WATCHER",
+      "PLAYER_ONE_SKIP_CRON",
+      "PLAYER_ONE_SKIP_CANVAS_HOST",
+      "PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER",
     ]);
 
-    process.env.EASY_SKIP_CHANNELS = "1";
-    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
-    process.env.EASY_SKIP_CRON = "1";
-    process.env.EASY_SKIP_CANVAS_HOST = "1";
-    process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
-    delete process.env.EASY_GATEWAY_TOKEN;
+    process.env.PLAYER_ONE_SKIP_CHANNELS = "1";
+    process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER = "1";
+    process.env.PLAYER_ONE_SKIP_CRON = "1";
+    process.env.PLAYER_ONE_SKIP_CANVAS_HOST = "1";
+    process.env.PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER = "1";
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
 
-    const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-wizard-home-"));
+    const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-wizard-home-"));
     process.env.HOME = tempHome;
-    delete process.env.EASY_STATE_DIR;
-    delete process.env.EASY_CONFIG_PATH;
+    delete process.env.PLAYER_ONE_STATE_DIR;
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
 
     // Reverse-order teardown, run by the suite's afterEach so it completes
     // before the next test starts even when this test times out mid-flight.
@@ -312,7 +312,7 @@ describe("gateway e2e", () => {
     };
     cleanups.push(() => envSnapshot.restore());
     cleanups.push(async () => {
-      // Retried: the boot-time skills sync (easy-boot.ts, fire-and-forget
+      // Retried: the boot-time skills sync (player-one-boot.ts, fire-and-forget
       // by design) may still be copying the bundled skill trees into this
       // mock HOME when teardown runs -- the copy is bounded, so retrying
       // the sweep wins once it finishes. Surfaced when the install

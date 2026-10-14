@@ -46,12 +46,12 @@ export class VaultReferenceCheckError extends Error {
 
 /**
  * The orchestration plugin registers its sources through
- * `easy/plugin-sdk/vault`, which the plugin loader may compile into its own
+ * `player-one/plugin-sdk/vault`, which the plugin loader may compile into its own
  * module registry, while the vault service reads them from core. Keep the one
  * registry on `globalThis` so a source registered from either graph is visible
  * to the deletion and reference checks that run in the other.
  */
-const VAULT_REFERENCE_SOURCES_KEY = Symbol.for("openclaw.vault.referenceSources");
+const VAULT_REFERENCE_SOURCES_KEY = Symbol.for("player-one.vault.referenceSources");
 
 const referenceSources = resolveGlobalMap<string, VaultItemReferenceSource>(VAULT_REFERENCE_SOURCES_KEY);
 
@@ -92,7 +92,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function isNativeEasyVaultRef(value: unknown, itemId: string): boolean {
+function isNativePlayerOneVaultRef(value: unknown, itemId: string): boolean {
   if (!isRecord(value)) {
     return false;
   }
@@ -109,8 +109,8 @@ function appendPath(path: string, key: string, arrayIndex: boolean): string {
   return `${path}[${JSON.stringify(key)}]`;
 }
 
-/** Returns metadata-only object paths containing an exact native Easy Vault reference. */
-export function findNativeEasyVaultReferencePaths(root: unknown, itemId: string): string[] {
+/** Returns metadata-only object paths containing an exact native Player One Vault reference. */
+export function findNativePlayerOneVaultReferencePaths(root: unknown, itemId: string): string[] {
   const paths: string[] = [];
   const visited = new WeakSet<object>();
 
@@ -121,7 +121,7 @@ export function findNativeEasyVaultReferencePaths(root: unknown, itemId: string)
     if (depth > MAX_REFERENCE_DEPTH) {
       throw new Error("Vault reference depth limit exceeded");
     }
-    if (isNativeEasyVaultRef(value, itemId)) {
+    if (isNativePlayerOneVaultRef(value, itemId)) {
       paths.push(path || "$root");
       return;
     }

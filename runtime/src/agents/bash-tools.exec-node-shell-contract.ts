@@ -1,6 +1,6 @@
 /**
  * The `shell.run` wire contract, as agreed in
- * `planning/easy-rider/FULL-ACCESS.md` ("Wire contract"), and the tolerant
+ * `planning/sidekick/FULL-ACCESS.md` ("Wire contract"), and the tolerant
  * parsing of what comes back.
  *
  * The companion is built to the same document in a separate repository, so this
@@ -10,7 +10,7 @@
  * would make the tool claim something the computer did not say.
  */
 
-export const NODE_SHELL_MODE_REFUSED_CODE = "RIDER_MODE_REFUSED";
+export const NODE_SHELL_MODE_REFUSED_CODE = "SIDEKICK_MODE_REFUSED";
 
 export const NODE_SHELL_NAMES = ["pwsh", "powershell", "cmd", "bash", "zsh", "sh"] as const;
 export type NodeShellName = (typeof NODE_SHELL_NAMES)[number];
@@ -173,13 +173,13 @@ export function parseNodeShellStartAck(payload: unknown): NodeShellStartAck | nu
  *
  * The companion answers `ok: true` whenever a run produced a result document,
  * so a command that exited 1 is still a successful invoke and belongs in the
- * ordinary result text. `ok: false` with a `RIDER_*` code is the other thing
+ * ordinary result text. `ok: false` with a `SIDEKICK_*` code is the other thing
  * entirely: the run never happened, and the reason -- the wrong access mode,
  * a shell it does not have, a working directory it could not enter -- is the
  * whole answer. Those come back as the error, unchanged.
  */
 export function nodeShellRefusal(error: NodeShellError | undefined, ok?: boolean): string | null {
-  if (!error?.code?.startsWith("RIDER_") || ok === true) {
+  if (!error?.code?.startsWith("SIDEKICK_") || ok === true) {
     return null;
   }
   // Verbatim: the computer wrote this sentence for the model, and rewording a

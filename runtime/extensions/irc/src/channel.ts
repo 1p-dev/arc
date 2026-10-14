@@ -1,22 +1,22 @@
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import { formatNormalizedAllowFromEntries } from "easy/plugin-sdk/allow-from";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
+import { formatNormalizedAllowFromEntries } from "player-one/plugin-sdk/allow-from";
 import {
   adaptScopedAccountAccessor,
   createScopedChannelConfigAdapter,
   createScopedDmSecurityResolver,
-} from "easy/plugin-sdk/channel-config-helpers";
+} from "player-one/plugin-sdk/channel-config-helpers";
 import {
   composeAccountWarningCollectors,
   composeWarningCollectors,
   createAllowlistProviderOpenWarningCollector,
-} from "easy/plugin-sdk/channel-policy";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
+} from "player-one/plugin-sdk/channel-policy";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
 import {
   createChannelDirectoryAdapter,
   listResolvedDirectoryEntriesFromSources,
-} from "easy/plugin-sdk/directory-runtime";
-import { runStoppablePassiveMonitor } from "easy/plugin-sdk/extension-shared";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/directory-runtime";
+import { runStoppablePassiveMonitor } from "player-one/plugin-sdk/extension-shared";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
 import {
   listIrcAccountIds,
   resolveDefaultIrcAccountId,

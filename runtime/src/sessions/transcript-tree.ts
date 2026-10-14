@@ -172,7 +172,7 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
     const parentId = typeof parsed?.parentId === "string" ? parsed.parentId : null;
     const isDisplayedMidTurn =
       parsed?.type === "custom_message" &&
-      parsed?.customType === "openclaw.mid_turn_message" &&
+      parsed?.customType === "player-one.mid_turn_message" &&
       typeof parsed?.details?.displayText === "string";
     const role = isDisplayedMidTurn
       ? "user"

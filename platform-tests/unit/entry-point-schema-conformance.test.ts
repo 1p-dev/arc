@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { validateInputAgainstSchema } from "../../runtime/src/gateway/easy-registrations/runtime/flowRunsTool.js";
+import { validateInputAgainstSchema } from "../../runtime/src/gateway/player-one-registrations/runtime/flowRunsTool.js";
 import { validateEntryPointInput } from "../../flowdown/runtime/js/helpers.mjs";
 import * as flowRuntimeRule from "../../flowdown/runtime/js/entry-point-schema.mjs";
 import * as gatewayRule from "../../runtime/src/flowdown/entry-point-schema.mjs";

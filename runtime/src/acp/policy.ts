@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { AcpRuntimeError } from "./runtime/errors.js";
 
@@ -7,11 +7,11 @@ const ACP_DISPATCH_DISABLED_MESSAGE = "ACP dispatch is disabled by policy (`acp.
 
 export type AcpDispatchPolicyState = "enabled" | "acp_disabled" | "dispatch_disabled";
 
-export function isAcpEnabledByPolicy(cfg: EasyConfig): boolean {
+export function isAcpEnabledByPolicy(cfg: PlayerOneConfig): boolean {
   return cfg.acp?.enabled !== false;
 }
 
-export function resolveAcpDispatchPolicyState(cfg: EasyConfig): AcpDispatchPolicyState {
+export function resolveAcpDispatchPolicyState(cfg: PlayerOneConfig): AcpDispatchPolicyState {
   if (!isAcpEnabledByPolicy(cfg)) {
     return "acp_disabled";
   }
@@ -22,11 +22,11 @@ export function resolveAcpDispatchPolicyState(cfg: EasyConfig): AcpDispatchPolic
   return "enabled";
 }
 
-export function isAcpDispatchEnabledByPolicy(cfg: EasyConfig): boolean {
+export function isAcpDispatchEnabledByPolicy(cfg: PlayerOneConfig): boolean {
   return resolveAcpDispatchPolicyState(cfg) === "enabled";
 }
 
-export function resolveAcpDispatchPolicyMessage(cfg: EasyConfig): string | null {
+export function resolveAcpDispatchPolicyMessage(cfg: PlayerOneConfig): string | null {
   const state = resolveAcpDispatchPolicyState(cfg);
   if (state === "acp_disabled") {
     return ACP_DISABLED_MESSAGE;
@@ -37,7 +37,7 @@ export function resolveAcpDispatchPolicyMessage(cfg: EasyConfig): string | null 
   return null;
 }
 
-export function resolveAcpDispatchPolicyError(cfg: EasyConfig): AcpRuntimeError | null {
+export function resolveAcpDispatchPolicyError(cfg: PlayerOneConfig): AcpRuntimeError | null {
   const message = resolveAcpDispatchPolicyMessage(cfg);
   if (!message) {
     return null;
@@ -45,7 +45,7 @@ export function resolveAcpDispatchPolicyError(cfg: EasyConfig): AcpRuntimeError 
   return new AcpRuntimeError("ACP_DISPATCH_DISABLED", message);
 }
 
-export function isAcpAgentAllowedByPolicy(cfg: EasyConfig, agentId: string): boolean {
+export function isAcpAgentAllowedByPolicy(cfg: PlayerOneConfig, agentId: string): boolean {
   const allowed = (cfg.acp?.allowedAgents ?? []).map((entry) => normalizeAgentId(entry)).filter(Boolean);
   if (allowed.length === 0) {
     return true;
@@ -53,7 +53,7 @@ export function isAcpAgentAllowedByPolicy(cfg: EasyConfig, agentId: string): boo
   return allowed.includes(normalizeAgentId(agentId));
 }
 
-export function resolveAcpAgentPolicyError(cfg: EasyConfig, agentId: string): AcpRuntimeError | null {
+export function resolveAcpAgentPolicyError(cfg: PlayerOneConfig, agentId: string): AcpRuntimeError | null {
   if (isAcpAgentAllowedByPolicy(cfg, agentId)) {
     return null;
   }

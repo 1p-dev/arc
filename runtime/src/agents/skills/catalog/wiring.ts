@@ -9,9 +9,9 @@
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import {
-  resolveEasyConfigHome,
-  resolveEasyCustomSkillsDir,
-  resolveEasyManagedSkillsDir,
+  resolvePlayerOneConfigHome,
+  resolvePlayerOneCustomSkillsDir,
+  resolvePlayerOneManagedSkillsDir,
 } from "../../../canon/paths.js";
 import { resolveStateDir } from "../../../config/paths.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
@@ -24,8 +24,8 @@ const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
 /**
  * The skills trees are populated by skills-sync under the USER CONFIG HOME
- * (~/.openclaw). Do NOT use runtime's CONFIG_DIR here: resolveConfigDir
- * returns EASY_STATE_DIR when set, which on k8s is /data/state -- a root
+ * (~/.1p). Do NOT use runtime's CONFIG_DIR here: resolveConfigDir
+ * returns PLAYER_ONE_STATE_DIR when set, which on k8s is /data/state -- a root
  * that holds no skills. The roots must resolve the way their writer does.
  * (Found live on a container tenant: catalog ready with entries=0, sources=14
  * -- six empty fixed roots plus the eight dirs of /data/state/workspaces.)
@@ -34,12 +34,12 @@ const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
  * readers that did derive it from CONFIG_DIR were all reading an empty tree.
  */
 function skillsHome(): string {
-  return resolveEasyConfigHome();
+  return resolvePlayerOneConfigHome();
 }
 
-/** Agent workspaces root: the runtime honors EASY_WORKSPACE_DIR on k8s. */
+/** Agent workspaces root: the runtime honors PLAYER_ONE_WORKSPACE_DIR on k8s. */
 function workspacesRoot(): string {
-  const env = process.env.EASY_WORKSPACE_DIR?.trim();
+  const env = process.env.PLAYER_ONE_WORKSPACE_DIR?.trim();
   return env ? env : path.join(skillsHome(), "workspaces");
 }
 
@@ -49,7 +49,7 @@ const ROLE_NAMES = ["main", "sandbox", "worker"] as const;
 /**
  * ONE catalog per process, not one per module graph.
  *
- * The plugin reaches this module through `easy/plugin-sdk/easy-skills` ->
+ * The plugin reaches this module through `player-one/plugin-sdk/player-one-skills` ->
  * `agents/skills/resolution.ts`, and the loader evaluates that graph
  * separately from the runtime's. In module scope these three would be
  * duplicated: the boot scan would run twice, two sweep timers would run for
@@ -58,7 +58,7 @@ const ROLE_NAMES = ["main", "sandbox", "worker"] as const;
  * Measured, not assumed -- `wiring.plugin-graph-singleton.test.ts` counts the
  * `[skill-catalog] ready` line and saw two before this slot existed.
  */
-const CATALOG_STATE_KEY = Symbol.for("easy.agents.skills.catalog.wiring-state");
+const CATALOG_STATE_KEY = Symbol.for("player-one.agents.skills.catalog.wiring-state");
 
 const state = resolveGlobalSingleton<{
   instance: SkillCatalog | null;
@@ -68,13 +68,13 @@ const state = resolveGlobalSingleton<{
 
 function registerFixedSources(catalog: SkillCatalog): void {
   const roots: Array<{ ref: Parameters<typeof sourceKey>[0]; rootDir: string }> = [
-    { ref: { kind: "bundled" }, rootDir: resolveEasyManagedSkillsDir() },
+    { ref: { kind: "bundled" }, rootDir: resolvePlayerOneManagedSkillsDir() },
     { ref: { kind: "child" }, rootDir: path.join(skillsHome(), "skill-data") },
     ...ROLE_NAMES.map((role) => ({
       ref: { kind: "role", role },
       rootDir: path.join(skillsHome(), `skills-${role}`),
     })),
-    { ref: { kind: "custom" }, rootDir: resolveEasyCustomSkillsDir() },
+    { ref: { kind: "custom" }, rootDir: resolvePlayerOneCustomSkillsDir() },
   ];
   for (const { ref, rootDir } of roots) {
     catalog.registerSource({ key: sourceKey(ref), ref: ref as CatalogEntry["source"], rootDir });
@@ -147,7 +147,7 @@ async function registerProjectSources(catalog: SkillCatalog): Promise<void> {
  */
 function invalidateForCatalogChange(changed: readonly SourceId[]): void {
   // A project's libraries are scoped the same way (#854): they load uncached
-  // (`easy-project` is not `shareable`) and only for a session in that
+  // (`player-one-project` is not `shareable`) and only for a session in that
   // project, which reads the project's snapshot version with its workspace's.
   // A project change used to reach every agent: all of them re-walked the
   // bundled root on their next turn for a library none of them but the

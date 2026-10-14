@@ -51,10 +51,10 @@ export const MEDIA_LIMITS = Object.freeze({
   maxAltChars: LIMITS.maxLabelChars,
 });
 
-/** The avatar route (`gateway/easy-http/routes.ts`): `/__avatars__/<agent id>`, read without sign-in. */
+/** The avatar route (`gateway/player-one-http/routes.ts`): `/__avatars__/<agent id>`, read without sign-in. */
 export const AVATAR_ROUTE = "/__avatars__";
 
-/** The workspace file route (`gateway/easy-http/handler.ts`), read with a signed query. */
+/** The workspace file route (`gateway/player-one-http/handler.ts`), read with a signed query. */
 export const WORKSPACE_FILE_ROUTE = "/__jobs__/workspace-file";
 
 /**
@@ -723,7 +723,7 @@ export type CardMediaDeps = {
 
 /** The collaborators the read RPCs use. */
 export const defaultCardMediaDeps: CardMediaDeps = {
-  origin: () => process.env.EASY_GATEWAY_PUBLIC_URL?.trim() || process.env.EASY_PUBLIC_URL?.trim() || null,
+  origin: () => process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() || process.env.PLAYER_ONE_PUBLIC_URL?.trim() || null,
   // Loaded on first use, so a card without a handle never reaches the
   // database or the pairing store, and this module stays light to import.
   workspaceFor: async (sessionKey) => {

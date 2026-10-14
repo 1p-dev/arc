@@ -35,19 +35,19 @@ let previousStateDir: string | undefined;
 let previousConfigPath: string | undefined;
 
 function writeAgents(agents: Array<Record<string, unknown>>): void {
-  fs.writeFileSync(path.join(root, "easy.json"), `${JSON.stringify({ agents: { list: agents } })}\n`);
+  fs.writeFileSync(path.join(root, "1p.json"), `${JSON.stringify({ agents: { list: agents } })}\n`);
   clearConfigCache();
   invalidateImportedAgentCache();
 }
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "imported-agent-record-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  process.env.EASY_STATE_DIR = path.join(root, "state");
-  process.env.EASY_CONFIG_PATH = path.join(root, "easy.json");
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(root, "1p.json");
   setSessionsDbPathForTests(path.join(root, "sessions.db"));
-  setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+  setChatCatalogDbPathForTests(path.join(root, "1p.db"));
   writeAgents([
     { id: "main", default: true },
     { id: "acme-researcher", runtime: { type: "a2a" } },
@@ -60,14 +60,14 @@ afterEach(() => {
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   if (previousConfigPath === undefined) {
-    delete process.env.EASY_CONFIG_PATH;
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
   } else {
-    process.env.EASY_CONFIG_PATH = previousConfigPath;
+    process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
   }
   clearConfigCache();
   invalidateImportedAgentCache();

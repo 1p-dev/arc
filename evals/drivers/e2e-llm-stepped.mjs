@@ -3,7 +3,7 @@
 // resolution works, and the run completes. The flow_step tool reads the FLOW.md
 // directly (no compile), so the fixture just needs to exist in the workspace
 // flows dir: platform-tests/fixtures/v6-stepped-smoke.FLOW.md, shipped to
-// ~/.openclaw/workspaces/main/flows/v6-stepped-smoke/FLOW.md.
+// ~/.1p/workspaces/main/flows/v6-stepped-smoke/FLOW.md.
 //
 // We act as the LLM step-executor: call flow_step start/complete/branch and
 // check the briefing the harness hands back each turn.
@@ -20,7 +20,7 @@ const FIXTURE = nodePath.join(nodePath.dirname(fileURLToPath(import.meta.url)), 
 // (it reads the FLOW.md directly — no compile). Idempotent.
 async function shipFixture(ctx) {
   const content = nodeFs.readFileSync(FIXTURE, "utf-8");
-  const dir = "~/.openclaw/workspaces/main/flows/" + FLOW;
+  const dir = "~/.1p/workspaces/main/flows/" + FLOW;
   const b64 = Buffer.from(content, "utf-8").toString("base64");
   await ctx.ssh.exec(`mkdir -p ${dir} && printf %s '${b64}' | base64 -d > ${dir}/FLOW.md`);
   log("shipped fixture", `${dir}/FLOW.md`);

@@ -1,7 +1,7 @@
 ---
 name: support-core
 description: "The always-applies customer-support operating method — the gates, the order a contact runs in, and the router for this craft's branch PEKs."
-metadata: {"easy": {"emoji": "🎧", "always": false}}
+metadata: {"player-one": {"emoji": "🎧", "always": false}}
 disable-model-invocation: true
 ---
 

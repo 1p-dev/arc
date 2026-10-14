@@ -52,7 +52,7 @@ vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
   },
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { sessionIndexGet } from "../../runtime/src/chat-catalog/session-index.js";
 import { createSessionsAdoptTool } from "../../runtime/src/agents/tools/sessions/session-recovery.js";
 

@@ -1,7 +1,7 @@
-import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
-import { danger } from "easy/plugin-sdk/runtime-env";
-import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import { formatErrorMessage } from "player-one/plugin-sdk/infra-runtime";
+import { danger } from "player-one/plugin-sdk/runtime-env";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 
 export type TelegramApiLogger = (message: string) => void;
 

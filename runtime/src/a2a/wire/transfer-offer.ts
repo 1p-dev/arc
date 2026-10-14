@@ -5,7 +5,7 @@
  * address and `mediaType` is what that address answers with, so a general A2A
  * client reads a valid `FileWithUri` it simply cannot fetch (every request to
  * it is signed by a paired peer). The instance transfer component's offer rides
- * beside it, whole, as the `transfer` member under the one key Easy writes into
+ * beside it, whole, as the `transfer` member under the one key Player One writes into
  * a metadata bag.
  *
  * CARRIED AS `unknown`, IN BOTH DIRECTIONS. Nothing here or in the transport
@@ -18,16 +18,16 @@
  * names live in its manifest, which only the paired peer can fetch, and never
  * in a message.
  *
- * REUSE. `A2A_EASY_METADATA_KEY`. New mechanism count: zero.
+ * REUSE. `A2A_PLAYER_ONE_METADATA_KEY`. New mechanism count: zero.
  */
 
-import { A2A_EASY_METADATA_KEY } from "./metadata-key.js";
+import { A2A_PLAYER_ONE_METADATA_KEY } from "./metadata-key.js";
 
 /** What the manifest address answers with. */
 export const A2A_TRANSFER_OFFER_MEDIA_TYPE = "application/json";
 
 /** The part's display name. Constant: see the header. */
-export const A2A_TRANSFER_OFFER_FILENAME = "easy-transfer-manifest.json";
+export const A2A_TRANSFER_OFFER_FILENAME = "player-one-transfer-manifest.json";
 
 /** One offer as a file part, in the SDK's JSON. `offer` is the component's own value, untouched. */
 export function a2aTransferOfferPartJson(offer: { manifestUrl: string }): Record<string, unknown> {
@@ -35,7 +35,7 @@ export function a2aTransferOfferPartJson(offer: { manifestUrl: string }): Record
     filename: A2A_TRANSFER_OFFER_FILENAME,
     mediaType: A2A_TRANSFER_OFFER_MEDIA_TYPE,
     url: offer.manifestUrl,
-    metadata: { [A2A_EASY_METADATA_KEY]: { transfer: offer } },
+    metadata: { [A2A_PLAYER_ONE_METADATA_KEY]: { transfer: offer } },
   };
 }
 
@@ -44,7 +44,7 @@ export function readA2aWireTransferOffer(metadata: unknown): unknown {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return undefined;
   }
-  const namespaced = (metadata as Record<string, unknown>)[A2A_EASY_METADATA_KEY];
+  const namespaced = (metadata as Record<string, unknown>)[A2A_PLAYER_ONE_METADATA_KEY];
   if (!namespaced || typeof namespaced !== "object" || Array.isArray(namespaced)) {
     return undefined;
   }

@@ -45,7 +45,7 @@ export function passphraseProblem(draft: PassphraseDraft): string | null {
 
 /**
  * Passphrase, confirmation, strength and the warning that matters: a lost
- * passphrase is a lost backup. Easy never keeps it.
+ * passphrase is a lost backup. Player One never keeps it.
  */
 export function PassphraseFields({
   value,
@@ -107,7 +107,7 @@ export function PassphraseFields({
         </span>
       </div>
       <p id={`${base}-warning`} className="text-xs font-medium text-foreground">
-        If you lose this passphrase, the backup cannot be opened. Easy does not keep a copy.
+        If you lose this passphrase, the backup cannot be opened. Player One does not keep a copy.
       </p>
     </div>
   );

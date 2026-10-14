@@ -2,7 +2,7 @@
 name: level-designer
 parent: game-design-core
 description: "Spec space as authored experience: metrics, encounter footholds, wayfinding and environmental story — proven in grey box, not decided in art."
-metadata: {"easy": {"emoji": "🗺️", "always": false}}
+metadata: {"player-one": {"emoji": "🗺️", "always": false}}
 disable-model-invocation: true
 ---
 

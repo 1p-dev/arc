@@ -53,8 +53,8 @@ DEFAULT_AUTH_MODE = AUTH_MODE_WARN
 # What a runtime announces on its tunnel when it signs its own starts.
 START_PROOF_CAPABILITY = "start-proof-v1"
 
-TUNNEL_CREDENTIAL_LABEL = "easy-voice-bot-credential-v1"
-START_PROOF_LABEL = "easy-voice-start-v1"
+TUNNEL_CREDENTIAL_LABEL = "player-one-voice-bot-credential-v1"
+START_PROOF_LABEL = "player-one-voice-start-v1"
 
 TOKEN_GATEWAY_ID_LENGTH = 16
 CREDENTIAL_GATEWAY_ID_LENGTH = 32

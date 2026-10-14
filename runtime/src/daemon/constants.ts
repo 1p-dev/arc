@@ -1,12 +1,12 @@
 // Default service labels (canonical + legacy compatibility)
 export const GATEWAY_LAUNCH_AGENT_LABEL = "ai.openclaw.gateway";
-export const GATEWAY_SYSTEMD_SERVICE_NAME = "openclaw-gateway";
-export const GATEWAY_WINDOWS_TASK_NAME = "OpenClaw Gateway";
+export const GATEWAY_SYSTEMD_SERVICE_NAME = "player-one-gateway";
+export const GATEWAY_WINDOWS_TASK_NAME = "Player One Gateway";
 export const GATEWAY_SERVICE_MARKER = "openclaw";
 export const GATEWAY_SERVICE_KIND = "gateway";
 export const NODE_LAUNCH_AGENT_LABEL = "ai.openclaw.node";
-export const NODE_SYSTEMD_SERVICE_NAME = "openclaw-node";
-export const NODE_WINDOWS_TASK_NAME = "OpenClaw Node";
+export const NODE_SYSTEMD_SERVICE_NAME = "player-one-node";
+export const NODE_WINDOWS_TASK_NAME = "Player One Node";
 export const NODE_SERVICE_MARKER = "openclaw";
 export const NODE_SERVICE_KIND = "node";
 export const NODE_WINDOWS_TASK_SCRIPT_NAME = "node.cmd";
@@ -32,7 +32,7 @@ export function resolveGatewayLaunchAgentLabel(profile?: string): string {
   if (!normalized) {
     return GATEWAY_LAUNCH_AGENT_LABEL;
   }
-  return `ai.openclaw.${normalized}`;
+  return `ai.player-one.${normalized}`;
 }
 
 export function resolveLegacyGatewayLaunchAgentLabels(profile?: string): string[] {
@@ -45,7 +45,7 @@ export function resolveGatewaySystemdServiceName(profile?: string): string {
   if (!suffix) {
     return GATEWAY_SYSTEMD_SERVICE_NAME;
   }
-  return `openclaw-gateway${suffix}`;
+  return `player-one-gateway${suffix}`;
 }
 
 export function resolveGatewayWindowsTaskName(profile?: string): string {
@@ -53,7 +53,7 @@ export function resolveGatewayWindowsTaskName(profile?: string): string {
   if (!normalized) {
     return GATEWAY_WINDOWS_TASK_NAME;
   }
-  return `OpenClaw Gateway (${normalized})`;
+  return `Player One Gateway (${normalized})`;
 }
 
 export function formatGatewayServiceDescription(params?: { profile?: string; version?: string }): string {
@@ -67,9 +67,9 @@ export function formatGatewayServiceDescription(params?: { profile?: string; ver
     parts.push(`v${version}`);
   }
   if (parts.length === 0) {
-    return "Easy Gateway";
+    return "Player One Gateway";
   }
-  return `Easy Gateway (${parts.join(", ")})`;
+  return `Player One Gateway (${parts.join(", ")})`;
 }
 
 export function resolveGatewayServiceDescription(params: {
@@ -80,8 +80,8 @@ export function resolveGatewayServiceDescription(params: {
   return (
     params.description ??
     formatGatewayServiceDescription({
-      profile: params.env.EASY_PROFILE,
-      version: params.environment?.EASY_SERVICE_VERSION ?? params.env.EASY_SERVICE_VERSION,
+      profile: params.env.PLAYER_ONE_PROFILE,
+      version: params.environment?.PLAYER_ONE_SERVICE_VERSION ?? params.env.PLAYER_ONE_SERVICE_VERSION,
     })
   );
 }
@@ -101,7 +101,7 @@ export function resolveNodeWindowsTaskName(): string {
 export function formatNodeServiceDescription(params?: { version?: string }): string {
   const version = params?.version?.trim();
   if (!version) {
-    return "Easy Node Host";
+    return "Player One Node Host";
   }
-  return `Easy Node Host (v${version})`;
+  return `Player One Node Host (v${version})`;
 }

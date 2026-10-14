@@ -2,7 +2,7 @@
 name: analytics-journey-analyst
 parent: analytics-core
 description: "Funnels, cohorts, retention, segmentation, path analysis — find the biggest drop-off and the segment that explains it, without the metric artifacts that fake one."
-metadata: {"easy": {"emoji": "🗺️", "always": false}}
+metadata: {"player-one": {"emoji": "🗺️", "always": false}}
 disable-model-invocation: true
 ---
 

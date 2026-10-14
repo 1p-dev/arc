@@ -15,9 +15,9 @@ import * as nodeOs from "node:os";
 import type { ExportRecord } from "../../runtime/src/backup/registry.js";
 
 const { setOrchestrationDbPathForTests, closeOrchestrationDb } = await import(
-  "../../runtime/src/easy-db/orchestration-store.js"
+  "../../runtime/src/player-one-db/orchestration-store.js"
 );
-const { setEasyDbPathForTests, closeEasyDb } = await import("../../runtime/src/easy-db/database.js");
+const { setPlayerOneDbPathForTests, closePlayerOneDb } = await import("../../runtime/src/player-one-db/database.js");
 const { backupsDir, startExport } = await import("../../runtime/src/backup/export.js");
 const { getExport } = await import("../../runtime/src/backup/registry.js");
 const { listAudit } = await import("../../runtime/src/backup/audit.js");
@@ -28,7 +28,7 @@ let tmpDir: string;
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-export-failure-"));
   setOrchestrationDbPathForTests(nodePath.join(tmpDir, "nested", "test.db"));
-  setEasyDbPathForTests(nodePath.join(tmpDir, "nested", "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "nested", "1p.db"));
   // A shared skill on disk, so the export has an entry to write and opens a zip part.
   const skillsDir = nodePath.join(tmpDir, "custom-skills");
   nodeFs.mkdirSync(nodePath.join(skillsDir, "demo-skill"), { recursive: true });
@@ -39,9 +39,9 @@ beforeEach(() => {
 
 afterEach(() => {
   closeOrchestrationDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setOrchestrationDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   nodeFs.rmSync(tmpDir, { recursive: true, force: true });
 });
 

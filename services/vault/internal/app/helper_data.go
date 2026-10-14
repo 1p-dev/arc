@@ -25,23 +25,23 @@ import (
 )
 
 var (
-	errHelperUsage     = errors.New("usage: easy-vault helper <request|release|exec> [options]")
-	errHelperOptions   = errors.New("easy-vault helper options are invalid")
-	errCapabilityInput = errors.New("easy-vault session capability input is invalid")
-	errBodyInput       = errors.New("easy-vault request body input is invalid")
-	errBindingInput    = errors.New("easy-vault use binding does not match the prepared session")
-	errFileUsage       = errors.New("usage: easy-vault file NAME=vault:{item-id} [NAME=vault:{item-id} ...] -- command [arguments...]")
-	errFileBinding     = errors.New("easy-vault file bindings must be unique environment names assigned to exact vault references")
+	errHelperUsage     = errors.New("usage: player-one-vault helper <request|release|exec> [options]")
+	errHelperOptions   = errors.New("player-one-vault helper options are invalid")
+	errCapabilityInput = errors.New("player-one-vault session capability input is invalid")
+	errBodyInput       = errors.New("player-one-vault request body input is invalid")
+	errBindingInput    = errors.New("player-one-vault use binding does not match the prepared session")
+	errFileUsage       = errors.New("usage: player-one-vault file NAME=vault:{item-id} [NAME=vault:{item-id} ...] -- command [arguments...]")
+	errFileBinding     = errors.New("player-one-vault file bindings must be unique environment names assigned to exact vault references")
 )
 
 const (
-	defaultDataSocket   = "/run/easy-vault/data.sock"
+	defaultDataSocket   = "/run/player-one-vault/data.sock"
 	defaultCapabilityFD = 3
 	defaultMetadataFD   = 2
 	noBodyFD            = -1
-	capabilityEnv       = "EASY_VAULT_CAPABILITY"
-	refCapabilitiesEnv  = "EASY_VAULT_REF_CAPABILITIES"
-	bindingEnv          = "EASY_VAULT_BINDING_ID"
+	capabilityEnv       = "PLAYER_ONE_VAULT_CAPABILITY"
+	refCapabilitiesEnv  = "PLAYER_ONE_VAULT_REF_CAPABILITIES"
+	bindingEnv          = "PLAYER_ONE_VAULT_BINDING_ID"
 	maxCommandVaultRefs = 32
 )
 
@@ -72,7 +72,7 @@ func runHelper(ctx context.Context, arguments []string, stdin io.Reader, stdout,
 		return runHelperRelease(ctx, arguments[1:], stdout, stderr)
 	case "exec":
 		if err := runtimehelper.Run(arguments[1:]); err != nil {
-			return errors.New("easy-vault helper could not start the command")
+			return errors.New("player-one-vault helper could not start the command")
 		}
 		return nil
 	case "use":
@@ -99,7 +99,7 @@ func runAssistedCommand(ctx context.Context, arguments []string, stdout, stderr 
 		return runtimehelper.Run(arguments)
 	}
 	if len(references) > maxCommandVaultRefs {
-		return errors.New("easy-vault command has too many references")
+		return errors.New("player-one-vault command has too many references")
 	}
 	materials, err := resolveCommandMaterials(ctx, references)
 	if err != nil {
@@ -109,7 +109,7 @@ func runAssistedCommand(ctx context.Context, arguments []string, stdout, stderr 
 	for _, itemID := range references {
 		material := materials[itemID]
 		if len(material) == 0 || bytes.IndexByte(material, 0) >= 0 {
-			return errors.New("easy-vault command value cannot be represented in argv; use easy-vault file")
+			return errors.New("player-one-vault command value cannot be represented in argv; use player-one-vault file")
 		}
 	}
 	resolved := append([]string(nil), arguments...)
@@ -143,7 +143,7 @@ func runAssistedFileCommand(ctx context.Context, arguments []string, stdout, std
 		return err
 	}
 	if len(commandVaultRefs(command[1:])) != 0 {
-		return errors.New("easy-vault file does not replace references in command arguments; use the supplied file environment names")
+		return errors.New("player-one-vault file does not replace references in command arguments; use the supplied file environment names")
 	}
 	references := fileBindingReferences(bindings)
 	materials, err := resolveCommandMaterials(ctx, references)
@@ -206,7 +206,7 @@ func fileBindingReferences(bindings []vaultFileBinding) []string {
 
 func resolveCommandMaterials(ctx context.Context, references []string) (map[string][]byte, error) {
 	if len(references) == 0 || len(references) > maxCommandVaultRefs {
-		return nil, errors.New("easy-vault command references are invalid")
+		return nil, errors.New("player-one-vault command references are invalid")
 	}
 	capabilities, err := readRefCapabilities()
 	if err != nil {
@@ -218,7 +218,7 @@ func resolveCommandMaterials(ctx context.Context, references []string) (map[stri
 		capabilityText, found := capabilities[itemID]
 		if !found {
 			destroyCommandMaterials(materials)
-			return nil, errors.New("easy-vault command reference is not approved")
+			return nil, errors.New("player-one-vault command reference is not approved")
 		}
 		capability := opaque.Take([]byte(capabilityText))
 		secret, resolveErr := client.ResolveSecret(ctx, capability, itemID)
@@ -257,12 +257,12 @@ func destroyCommandMaterials(materials map[string][]byte) {
 }
 
 func prepareVaultMaterialFiles(bindings []vaultFileBinding, materials map[string][]byte, environment []string) ([]string, func(), error) {
-	directory, err := os.MkdirTemp("", ".easy-vault-materials-")
+	directory, err := os.MkdirTemp("", ".player-one-vault-materials-")
 	if err != nil || os.Chmod(directory, 0o700) != nil {
 		if directory != "" {
 			_ = os.RemoveAll(directory)
 		}
-		return nil, nil, errors.New("easy-vault could not prepare private material files")
+		return nil, nil, errors.New("player-one-vault could not prepare private material files")
 	}
 	cleanup := func() { _ = os.RemoveAll(directory) }
 	paths := make(map[string]string, len(materials))
@@ -273,14 +273,14 @@ func prepareVaultMaterialFiles(bindings []vaultFileBinding, materials map[string
 			file, openErr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if openErr != nil {
 				cleanup()
-				return nil, nil, errors.New("easy-vault could not prepare private material files")
+				return nil, nil, errors.New("player-one-vault could not prepare private material files")
 			}
 			material := materials[binding.itemID]
 			_, writeErr := file.Write(material)
 			closeErr := file.Close()
 			if writeErr != nil || closeErr != nil {
 				cleanup()
-				return nil, nil, errors.New("easy-vault could not prepare private material files")
+				return nil, nil, errors.New("player-one-vault could not prepare private material files")
 			}
 			paths[binding.itemID] = path
 		}
@@ -323,15 +323,15 @@ func readRefCapabilities() (map[string]string, error) {
 	encoded, found := os.LookupEnv(refCapabilitiesEnv)
 	_ = os.Unsetenv(refCapabilitiesEnv)
 	if !found || encoded == "" || len(encoded) > maxCommandVaultRefs*2048 {
-		return nil, errors.New("easy-vault command references are not prepared")
+		return nil, errors.New("player-one-vault command references are not prepared")
 	}
 	capabilities := make(map[string]string)
 	if json.Unmarshal([]byte(encoded), &capabilities) != nil || len(capabilities) == 0 || len(capabilities) > maxCommandVaultRefs {
-		return nil, errors.New("easy-vault command reference capabilities are invalid")
+		return nil, errors.New("player-one-vault command reference capabilities are invalid")
 	}
 	for itemID, capability := range capabilities {
 		if !validCommandItemID(itemID) || len(capability) < 16 || len(capability) > int(protocol.DefaultLimits().Capability) {
-			return nil, errors.New("easy-vault command reference capabilities are invalid")
+			return nil, errors.New("player-one-vault command reference capabilities are invalid")
 		}
 	}
 	return capabilities, nil
@@ -461,15 +461,15 @@ func runCompatibilityUse(ctx context.Context, arguments []string, stdout, stderr
 		return err
 	}
 	defer clear(endpoint.CACertPEM)
-	certificate, err := os.CreateTemp("", "easy-vault-ca-*.pem")
+	certificate, err := os.CreateTemp("", "player-one-vault-ca-*.pem")
 	if err != nil {
-		return errors.New("easy-vault could not create child trust configuration")
+		return errors.New("player-one-vault could not create child trust configuration")
 	}
 	certificatePath := certificate.Name()
 	defer os.Remove(certificatePath)
 	if _, err := certificate.Write(endpoint.CACertPEM); err != nil || certificate.Close() != nil || os.Chmod(certificatePath, 0o644) != nil {
 		certificate.Close()
-		return errors.New("easy-vault could not prepare child trust configuration")
+		return errors.New("player-one-vault could not prepare child trust configuration")
 	}
 	proxyURL, err := urlWithCapability(endpoint.URL, capability)
 	if err != nil {
@@ -489,7 +489,7 @@ func runCompatibilityUse(ctx context.Context, arguments []string, stdout, stderr
 		if exit, ok := runErr.(*exec.ExitError); ok {
 			return exit
 		}
-		return errors.New("easy-vault helper could not start the command")
+		return errors.New("player-one-vault helper could not start the command")
 	}
 	return nil
 }
@@ -510,14 +510,14 @@ func reportProxyDenials(stderr io.Writer, capability *opaque.Bytes) {
 	for _, denial := range report.Denied {
 		total += denial.Count
 	}
-	fmt.Fprintf(stderr, "easy-vault: the connection policy blocked %d request(s) through the secure proxy:\n", total)
+	fmt.Fprintf(stderr, "player-one-vault: the connection policy blocked %d request(s) through the secure proxy:\n", total)
 	const maxReportedDenials = 8
 	for index, denial := range report.Denied {
 		if index == maxReportedDenials {
-			fmt.Fprintf(stderr, "easy-vault:   ... and %d more distinct destinations\n", len(report.Denied)-index)
+			fmt.Fprintf(stderr, "player-one-vault:   ... and %d more distinct destinations\n", len(report.Denied)-index)
 			break
 		}
-		fmt.Fprintf(stderr, "easy-vault:   %s %s%s (%s, x%d)\n",
+		fmt.Fprintf(stderr, "player-one-vault:   %s %s%s (%s, x%d)\n",
 			denial.Method, denial.Authority, denial.Path, denialReasonText(denial.Reason), denial.Count)
 	}
 }
@@ -546,14 +546,14 @@ func denialReasonText(reason string) string {
 func urlWithCapability(endpoint string, capability *opaque.Bytes) (string, error) {
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.Scheme != "http" || parsed.Host == "" {
-		return "", errors.New("easy-vault proxy endpoint is invalid")
+		return "", errors.New("player-one-vault proxy endpoint is invalid")
 	}
 	var value string
 	err = capability.Use(func(bytes []byte) error { value = string(bytes); return nil })
 	if err != nil {
 		return "", err
 	}
-	parsed.User = url.UserPassword("easy-vault", value)
+	parsed.User = url.UserPassword("player-one-vault", value)
 	return parsed.String(), nil
 }
 
@@ -640,10 +640,10 @@ func runHelperRequest(
 	}
 	defer clear(responseBody)
 	if err := writeResponseMetadata(*metadataFD, stderr, response); err != nil {
-		return errors.New("easy-vault response metadata output failed")
+		return errors.New("player-one-vault response metadata output failed")
 	}
 	if _, err := io.Copy(stdout, bytes.NewReader(responseBody)); err != nil {
-		return errors.New("easy-vault response body output failed")
+		return errors.New("player-one-vault response body output failed")
 	}
 	return nil
 }
@@ -705,7 +705,7 @@ func readCapability(fd int) (*opaque.Bytes, error) {
 }
 
 func readCapabilityFD(fd int) (*opaque.Bytes, error) {
-	file := os.NewFile(uintptr(fd), "easy-vault-session-capability")
+	file := os.NewFile(uintptr(fd), "player-one-vault-session-capability")
 	if file == nil {
 		return nil, errCapabilityInput
 	}
@@ -729,7 +729,7 @@ func readBodyFD(fd int, stdin io.Reader) ([]byte, error) {
 	reader := stdin
 	var file *os.File
 	if fd != 0 {
-		file = os.NewFile(uintptr(fd), "easy-vault-request-body")
+		file = os.NewFile(uintptr(fd), "player-one-vault-request-body")
 		if file == nil {
 			return nil, errBodyInput
 		}
@@ -751,7 +751,7 @@ func writeResponseMetadata(fd int, stderr io.Writer, response wire.HTTPResponse)
 	writer := stderr
 	var file *os.File
 	if fd != 2 {
-		file = os.NewFile(uintptr(fd), "easy-vault-response-metadata")
+		file = os.NewFile(uintptr(fd), "player-one-vault-response-metadata")
 		if file == nil {
 			return errHelperOptions
 		}

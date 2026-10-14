@@ -1,7 +1,7 @@
 /**
  * Reading the chat's rows for a card. The durable answer row the runtime
  * writes carries the marker `<!-- ui_response:<uiId> {...} -->` in its text and
- * `__openclaw.uiResponse` in its metadata (BUILD.md S5). The thread's messages
+ * `__playerOne.uiResponse` in its metadata (BUILD.md S5). The thread's messages
  * keep the text; the marker is a protocol string, so a row that names the card
  * is found without reading anyone's words.
  */

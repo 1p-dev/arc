@@ -1,6 +1,6 @@
 import type { SlackEventMiddlewareArgs } from "@slack/bolt";
-import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
-import { danger } from "easy/plugin-sdk/runtime-env";
+import { enqueueSystemEvent } from "player-one/plugin-sdk/infra-runtime";
+import { danger } from "player-one/plugin-sdk/runtime-env";
 import type { SlackMonitorContext } from "../context.js";
 import type { SlackReactionEvent } from "../types.js";
 import { authorizeAndResolveSlackSystemEventContext } from "./system-event-context.js";

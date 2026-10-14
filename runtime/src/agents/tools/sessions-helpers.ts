@@ -30,7 +30,7 @@ export {
   shouldResolveSessionIdInput,
   shouldVerifyRequesterSpawnedSessionVisibility,
 } from "./sessions-resolution.js";
-import { type EasyConfig, loadConfig } from "../../config/config.js";
+import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import { sanitizeUserFacingText } from "../pi-embedded-helpers.js";
 import {
@@ -90,7 +90,7 @@ function normalizeKey(value?: string) {
 export function resolveSessionToolContext(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
 }) {
   const cfg = opts?.config ?? loadConfig();
   return {

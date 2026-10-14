@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/byteplus-provider",
+  "name": "@player-one/byteplus-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy BytePlus provider plugin",
+  "description": "Player One BytePlus provider plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

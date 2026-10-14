@@ -12,7 +12,7 @@
  * in the commit after these pins were written; they read the same either side.
  *
  * Both readers are doubled at the REAL runtime modules, not at the
- * `easy-flowdown-tools` seam, so the same doubles bite after the move.
+ * `player-one-flowdown-tools` seam, so the same doubles bite after the move.
  * `getAllFlowTriggerSubscriptions` was reached through a one-line re-export in
  * `plugin/src/flowTriggerRuntime.ts` when these were written, itself a
  * re-export of the runtime module doubled here, so the doubles bit through the

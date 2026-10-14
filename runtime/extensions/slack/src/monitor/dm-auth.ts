@@ -1,6 +1,6 @@
-import { formatAllowlistMatchMeta } from "easy/plugin-sdk/allow-from";
-import { createChannelPairingChallengeIssuer } from "easy/plugin-sdk/channel-pairing";
-import { upsertChannelPairingRequest } from "easy/plugin-sdk/conversation-runtime";
+import { formatAllowlistMatchMeta } from "player-one/plugin-sdk/allow-from";
+import { createChannelPairingChallengeIssuer } from "player-one/plugin-sdk/channel-pairing";
+import { upsertChannelPairingRequest } from "player-one/plugin-sdk/conversation-runtime";
 import { resolveSlackAllowListMatch } from "./allow-list.js";
 import type { SlackMonitorContext } from "./context.js";
 

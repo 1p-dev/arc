@@ -1,7 +1,7 @@
 {
-  "name": "@openclaw/matrix",
+  "name": "@player-one/matrix",
   "version": "2026.3.22",
-  "description": "Easy Matrix channel plugin",
+  "description": "Player One Matrix channel plugin",
   "type": "module",
   "dependencies": {
     "@matrix-org/matrix-sdk-crypto-nodejs": "^0.4.0",
@@ -12,17 +12,17 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "easy": "workspace:*"
+    "player-one": "workspace:*"
   },
   "peerDependencies": {
-    "easy": ">=2026.3.22"
+    "player-one": ">=2026.3.22"
   },
   "peerDependenciesMeta": {
-    "easy": {
+    "player-one": {
       "optional": true
     }
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],
@@ -41,7 +41,7 @@
       "quickstartAllowFrom": true
     },
     "install": {
-      "npmSpec": "@openclaw/matrix",
+      "npmSpec": "@player-one/matrix",
       "localPath": "extensions/matrix",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

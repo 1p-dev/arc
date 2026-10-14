@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { requireEasyEnvAlias } from "../../runtime/src/canon/env-names.js";
+import { requirePlayerOneEnvAlias } from "../../runtime/src/canon/env-names.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { applyTransition, createRun, getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
 import { subscribeDomainEvents } from "../../runtime/src/infra/domain-events/bus.js";
-import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
+import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 import {
   FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,
   cleanupFlowdownAcceptanceAppData,
@@ -442,14 +442,14 @@ describe("flow artifact runner", () => {
   it("does not inherit gateway environment or gateway tokens", async () => {
     const sentinelName = "FLOWDOWN_GATEWAY_ENV_SENTINEL";
     const previousSentinel = process.env[sentinelName];
-    const previousToken = process.env.EASY_GATEWAY_TOKEN;
+    const previousToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
     process.env[sentinelName] = "must-not-leak";
-    process.env.EASY_GATEWAY_TOKEN = "must-not-leak";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "must-not-leak";
     const scriptPath = nodePath.join(tmpDir, "print-env.js");
     nodeFs.writeFileSync(
       scriptPath,
       [
-        `console.log(JSON.stringify({ sentinel: process.env.${sentinelName}, gatewayToken: process.env.EASY_GATEWAY_TOKEN, runToken: process.env.EASY_RUN_TOKEN }));`,
+        `console.log(JSON.stringify({ sentinel: process.env.${sentinelName}, gatewayToken: process.env.PLAYER_ONE_GATEWAY_TOKEN, runToken: process.env.PLAYER_ONE_RUN_TOKEN }));`,
         "process.exit(0);",
       ].join("\n"),
     );
@@ -474,17 +474,17 @@ describe("flow artifact runner", () => {
     } finally {
       if (previousSentinel == null) delete process.env[sentinelName];
       else process.env[sentinelName] = previousSentinel;
-      if (previousToken == null) delete process.env.EASY_GATEWAY_TOKEN;
-      else process.env.EASY_GATEWAY_TOKEN = previousToken;
+      if (previousToken == null) delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
+      else process.env.PLAYER_ONE_GATEWAY_TOKEN = previousToken;
     }
   });
 
   it("preserves a legacy flow environment until that flow is converted", async () => {
     const sentinelName = "LEGACY_FLOW_API_KEY";
     const previous = process.env[sentinelName];
-    const previousGatewayToken = process.env.EASY_GATEWAY_TOKEN;
+    const previousGatewayToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
     process.env[sentinelName] = "legacy-flow-value";
-    process.env.EASY_GATEWAY_TOKEN = "platform-control-value"; // secret-scan-ok
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "platform-control-value"; // secret-scan-ok
     setFlowArtifactRuntimeDependenciesForTests({
       ...localLinuxFlowRuntimeOverrides(),
       installationProfile: "legacy-compatible",
@@ -492,7 +492,7 @@ describe("flow artifact runner", () => {
     const scriptPath = nodePath.join(tmpDir, "print-legacy-env.js");
     nodeFs.writeFileSync(
       scriptPath,
-      `console.log(JSON.stringify({ legacy: process.env.${sentinelName}, gateway: Boolean(process.env.EASY_GATEWAY_TOKEN), declaredControl: Boolean(process.env.${requireEasyEnvAlias("EASY_GATEWAY_TOKEN").legacy}) }));`,
+      `console.log(JSON.stringify({ legacy: process.env.${sentinelName}, gateway: Boolean(process.env.PLAYER_ONE_GATEWAY_TOKEN), declaredControl: Boolean(process.env.${requirePlayerOneEnvAlias("PLAYER_ONE_GATEWAY_TOKEN").legacy}) }));`,
     );
 
     try {
@@ -504,7 +504,7 @@ describe("flow artifact runner", () => {
           command: process.execPath,
           args: [scriptPath],
           cwd: tmpDir,
-          env: { EASY_GATEWAY_TOKEN: "declared-platform-control-value" }, // secret-scan-ok
+          env: { PLAYER_ONE_GATEWAY_TOKEN: "declared-platform-control-value" }, // secret-scan-ok
         },
       });
       if (!started.ok) throw new Error(JSON.stringify(started.payload));
@@ -520,8 +520,8 @@ describe("flow artifact runner", () => {
     } finally {
       if (previous == null) delete process.env[sentinelName];
       else process.env[sentinelName] = previous;
-      if (previousGatewayToken == null) delete process.env.EASY_GATEWAY_TOKEN;
-      else process.env.EASY_GATEWAY_TOKEN = previousGatewayToken; // secret-scan-ok
+      if (previousGatewayToken == null) delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
+      else process.env.PLAYER_ONE_GATEWAY_TOKEN = previousGatewayToken; // secret-scan-ok
     }
   });
 
@@ -712,7 +712,7 @@ describe("flow artifact runner", () => {
     nodeFs.writeFileSync(
       script,
       [
-        "if (process.env.EASY_INVOCATION_REASON === 'resume') {",
+        "if (process.env.PLAYER_ONE_INVOCATION_REASON === 'resume') {",
         "  console.log('resumed with the held wake');",
         "  process.exit(0);",
         "}",
@@ -1235,12 +1235,12 @@ describe("named agents a build declares (#919)", () => {
     "    const res = await fetch(process.env.FLOWDOWN_RUNTIME_ENDPOINT, {",
     "      method: 'POST',",
     "      headers: { 'content-type': 'application/json', 'x-flowdown-grant': process.env.FLOWDOWN_CAPABILITY_GRANT },",
-    "      body: JSON.stringify({ method: 'flow.runtime.callAgent', params: { runId: process.env.EASY_RUN_ID, agentId } }),",
+    "      body: JSON.stringify({ method: 'flow.runtime.callAgent', params: { runId: process.env.PLAYER_ONE_RUN_ID, agentId } }),",
     "    });",
     "    const body = await res.json().catch(() => null);",
     "    out.push({ agentId, status: res.status, message: body && body.error ? body.error.message : null });",
     "  }",
-    "  console.log('PROBE' + JSON.stringify({ reason: process.env.EASY_INVOCATION_REASON, out }) + 'END');",
+    "  console.log('PROBE' + JSON.stringify({ reason: process.env.PLAYER_ONE_INVOCATION_REASON, out }) + 'END');",
     "  setTimeout(() => process.exit(0), 300);",
     "})().catch((err) => { console.error(String(err)); process.exit(3); });",
   ].join("\n");

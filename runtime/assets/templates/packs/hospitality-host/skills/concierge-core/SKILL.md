@@ -1,7 +1,7 @@
 ---
 name: concierge-core
 description: "The always-applies guest-concierge method — the gates, the lookup-or-escalate rule, and the order every guest conversation runs on, whatever the branch."
-metadata: {"easy": {"emoji": "🛎️", "always": false}}
+metadata: {"player-one": {"emoji": "🛎️", "always": false}}
 disable-model-invocation: true
 ---
 

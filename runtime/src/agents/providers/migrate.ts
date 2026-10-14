@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { getRuntimeConfigSnapshot } from "../../config/io.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { seedProvidersStore } from "./seed.js";
@@ -7,7 +7,7 @@ import { markProvidersStoreMigrated, providersStoreMigratedFrom } from "./store.
 const log = createSubsystemLogger("providers-store");
 
 /**
- * One-shot, fail-open seeding of provider CONNECTION from openclaw.json into the
+ * One-shot, fail-open seeding of provider CONNECTION from 1p.json into the
  * runtime-owned providers store. Mirrors the Model Router's
  * migrateLegacyRoutingIntoStore exactly: the RUNTIME seeds its store and stamps
  * a `migratedFrom` marker; it does NOT write the config, and nothing does: the
@@ -25,7 +25,7 @@ const log = createSubsystemLogger("providers-store");
  * the runtime may seed, so CLI tooling / unit tests resolving synthetic configs
  * never write a developer's real providers.db).
  */
-export function migrateProvidersStore(cfg: EasyConfig): {
+export function migrateProvidersStore(cfg: PlayerOneConfig): {
   migrated: boolean;
   seeded: string[];
   reason?: string;
@@ -72,7 +72,7 @@ export function migrateProvidersStore(cfg: EasyConfig): {
  * Config comes from the runtime snapshot because the flush seam carries none.
  * A null snapshot (very early boot) means skip: boot's own seed still runs.
  */
-export function seedProvidersStoreAfterRecovery(cfg?: EasyConfig): void {
+export function seedProvidersStoreAfterRecovery(cfg?: PlayerOneConfig): void {
   const config = cfg ?? getRuntimeConfigSnapshot();
   if (!config) {
     return;

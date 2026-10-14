@@ -26,20 +26,20 @@ describe("config recovery gating", () => {
   it("env override forces recovery off even in the gateway", async () => {
     const mod = await importFreshRecoveryModule();
     mod.enableConfigRecoveryForThisProcess();
-    expect(mod.isConfigRecoveryEnabled({ EASY_CONFIG_RECOVERY: "0" })).toBe(false);
-    expect(mod.isConfigRecoveryEnabled({ EASY_CONFIG_RECOVERY: "off" })).toBe(false);
+    expect(mod.isConfigRecoveryEnabled({ PLAYER_ONE_CONFIG_RECOVERY: "0" })).toBe(false);
+    expect(mod.isConfigRecoveryEnabled({ PLAYER_ONE_CONFIG_RECOVERY: "off" })).toBe(false);
   });
 
   it("env override forces recovery on outside the gateway", async () => {
     const mod = await importFreshRecoveryModule();
-    expect(mod.isConfigRecoveryEnabled({ EASY_CONFIG_RECOVERY: "1" })).toBe(true);
+    expect(mod.isConfigRecoveryEnabled({ PLAYER_ONE_CONFIG_RECOVERY: "1" })).toBe(true);
   });
 
   it("an empty env value falls back to the process opt-in", async () => {
     const mod = await importFreshRecoveryModule();
-    expect(mod.isConfigRecoveryEnabled({ EASY_CONFIG_RECOVERY: "  " })).toBe(false);
+    expect(mod.isConfigRecoveryEnabled({ PLAYER_ONE_CONFIG_RECOVERY: "  " })).toBe(false);
     mod.enableConfigRecoveryForThisProcess();
-    expect(mod.isConfigRecoveryEnabled({ EASY_CONFIG_RECOVERY: "  " })).toBe(true);
+    expect(mod.isConfigRecoveryEnabled({ PLAYER_ONE_CONFIG_RECOVERY: "  " })).toBe(true);
   });
 });
 
@@ -113,7 +113,7 @@ function buildFakeFs(initial: Record<string, FakeFile>) {
 }
 
 describe("recoverConfigFromBackupRing", () => {
-  const CONFIG = "/state/openclaw.json";
+  const CONFIG = "/state/1p.json";
 
   beforeEach(() => {
     clearConfigRecoveryAttempted();
@@ -182,7 +182,7 @@ describe("boot-only config recovery wiring", () => {
   const INVALID = { agents: { list: [{ id: "main" }] }, nope: true };
 
   it("does NOT recover through plain loadConfig even when recovery is enabled", async () => {
-    await withEnvOverride({ EASY_CONFIG_RECOVERY: "1" }, async () => {
+    await withEnvOverride({ PLAYER_ONE_CONFIG_RECOVERY: "1" }, async () => {
       await withTempHomeConfig(INVALID, async ({ configPath }) => {
         await fs.writeFile(`${configPath}.bak`, JSON.stringify(VALID), "utf-8");
         const before = await fs.readFile(configPath, "utf-8");
@@ -196,7 +196,7 @@ describe("boot-only config recovery wiring", () => {
   });
 
   it("recovers a schema-invalid config from a VALID backup when recovery is enabled", async () => {
-    await withEnvOverride({ EASY_CONFIG_RECOVERY: "1" }, async () => {
+    await withEnvOverride({ PLAYER_ONE_CONFIG_RECOVERY: "1" }, async () => {
       await withTempHomeConfig(INVALID, async ({ configPath }) => {
         await fs.writeFile(`${configPath}.bak`, JSON.stringify(VALID), "utf-8");
         vi.spyOn(console, "error").mockImplementation(() => {});
@@ -213,7 +213,7 @@ describe("boot-only config recovery wiring", () => {
   });
 
   it("refuses to swap when the backup fails validation the same way (environmental failure)", async () => {
-    await withEnvOverride({ EASY_CONFIG_RECOVERY: "1" }, async () => {
+    await withEnvOverride({ PLAYER_ONE_CONFIG_RECOVERY: "1" }, async () => {
       await withTempHomeConfig(INVALID, async ({ configPath }) => {
         await fs.writeFile(`${configPath}.bak`, JSON.stringify(INVALID), "utf-8");
         const before = await fs.readFile(configPath, "utf-8");
@@ -230,7 +230,7 @@ describe("boot-only config recovery wiring", () => {
   });
 
   it("still recovers a PARSE-broken config from a backup that parses (no schema gate)", async () => {
-    await withEnvOverride({ EASY_CONFIG_RECOVERY: "1" }, async () => {
+    await withEnvOverride({ PLAYER_ONE_CONFIG_RECOVERY: "1" }, async () => {
       await withTempHomeConfig(VALID, async ({ configPath }) => {
         await fs.writeFile(configPath, "{ this is not json", "utf-8");
         await fs.writeFile(`${configPath}.bak`, JSON.stringify(VALID), "utf-8");

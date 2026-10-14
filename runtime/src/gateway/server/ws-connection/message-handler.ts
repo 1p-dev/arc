@@ -4,7 +4,7 @@ import type { WebSocket } from "ws";
 import { loadConfig } from "../../../config/config.js";
 import { resolveControlUiHostHeaderOriginFallback } from "../../../config/gateway-control-ui-defaults.js";
 import {
-  EASY_INTERNAL_NETWORK_DEVICE_NAME,
+  PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
   isCanonicalGatewayDeviceId,
 } from "../../../infra/canonical-gateway-device.js";
 import { verifyDeviceBootstrapToken } from "../../../infra/device-bootstrap.js";
@@ -20,14 +20,14 @@ import {
   verifyDeviceToken,
 } from "../../../infra/device-pairing.js";
 import { updatePairedNodeMetadata } from "../../../infra/node-pairing.js";
-import { readRiderModeFromCaps } from "../../../infra/rider-mode.js";
-import { riderComputerName } from "../../../infra/rider-node-prompt.js";
+import { readSidekickModeFromCaps } from "../../../infra/sidekick-mode.js";
+import { sidekickComputerName } from "../../../infra/sidekick-node-prompt.js";
 import { recordRemoteNodeInfo, refreshRemoteNodeBins } from "../../../infra/skills-remote.js";
 import { upsertPresence } from "../../../infra/system-presence.js";
 import { loadVoiceWakeConfig } from "../../../infra/voicewake.js";
 import { rawDataToString } from "../../../infra/ws.js";
 import type { createSubsystemLogger } from "../../../logging/subsystem.js";
-import { getEasyBuildInfo } from "../../../platform/build-info.js";
+import { getPlayerOneBuildInfo } from "../../../platform/build-info.js";
 import { roleScopesAllow } from "../../../shared/operator-scope-compat.js";
 import { isGatewayCliClient, isWebchatClient } from "../../../utils/message-channel.js";
 import { resolveRuntimeServiceVersion } from "../../../version.js";
@@ -65,7 +65,7 @@ import {
   validateConnectParams,
   validateRequestFrame,
 } from "../../protocol/index.js";
-import { announceRiderConnectionChange } from "../../rider-mode-entry.js";
+import { announceSidekickConnectionChange } from "../../sidekick-mode-entry.js";
 import { parseGatewayRole } from "../../role-policy.js";
 import {
   MAX_BUFFERED_BYTES,
@@ -371,7 +371,7 @@ export function attachGatewayWsMessageHandler(params: {
         const connectParams = frame.params as ConnectParams;
         // The machine phrase reaches the agent's prompt, so it is cleaned once,
         // here, and every later reader (the pairing record, the node registry,
-        // the standing Rider line) takes what this left. A phrase that survives
+        // the standing Sidekick line) takes what this left. A phrase that survives
         // nothing is simply absent; the connect itself never fails on it.
         connectParams.client.hardware = normalizeDeviceHardware(connectParams.client.hardware);
         // The machine id is cleaned in the same breath and for the same reason:
@@ -807,7 +807,7 @@ export function attachGatewayWsMessageHandler(params: {
           const claimedHardware = isInternalNetworkDevice ? undefined : connectParams.client.hardware;
           const claimedMachineId = isInternalNetworkDevice ? undefined : connectParams.client.machineId;
           const clientPairingMetadata = {
-            displayName: isInternalNetworkDevice ? EASY_INTERNAL_NETWORK_DEVICE_NAME : connectParams.client.displayName,
+            displayName: isInternalNetworkDevice ? PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME : connectParams.client.displayName,
             platform: isInternalNetworkDevice ? undefined : connectParams.client.platform,
             deviceFamily: isInternalNetworkDevice ? undefined : connectParams.client.deviceFamily,
             hardware: claimedHardware,
@@ -819,7 +819,7 @@ export function attachGatewayWsMessageHandler(params: {
             remoteIp: reportedClientIp,
           };
           const clientAccessMetadata = {
-            displayName: isInternalNetworkDevice ? EASY_INTERNAL_NETWORK_DEVICE_NAME : connectParams.client.displayName,
+            displayName: isInternalNetworkDevice ? PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME : connectParams.client.displayName,
             ...(isInternalNetworkDevice
               ? { platform: undefined, deviceFamily: undefined, hardware: undefined, machineId: undefined }
               : {}),
@@ -1109,13 +1109,13 @@ export function attachGatewayWsMessageHandler(params: {
             : canvasHostUrl;
         // Resolved once per process behind the cache, so this is a field read
         // on the handshake path, not a disk read per connection.
-        const helloBuildInfo = getEasyBuildInfo();
+        const helloBuildInfo = getPlayerOneBuildInfo();
         const helloOk = {
           type: "hello-ok",
           protocol: PROTOCOL_VERSION,
           server: {
             // `version` keeps its established meaning (the runtime service
-            // version, which deployments override with EASY_VERSION); the
+            // version, which deployments override with PLAYER_ONE_VERSION); the
             // commit and build time come from the runtime's own build stamp.
             version: resolveRuntimeServiceVersion(process.env),
             connId,
@@ -1186,14 +1186,14 @@ export function attachGatewayWsMessageHandler(params: {
           // A chat that was driving this computer a minute ago is told it is
           // back, and in what mode, rather than waiting for its next prompt
           // build to notice. Writes nothing when no session used it recently,
-          // and nothing at all for a node that declares no Easy Rider mode.
-          const riderMode = readRiderModeFromCaps(nodeSession.caps);
-          if (riderMode) {
-            announceRiderConnectionChange({
+          // and nothing at all for a node that declares no Sidekick mode.
+          const sidekickMode = readSidekickModeFromCaps(nodeSession.caps);
+          if (sidekickMode) {
+            announceSidekickConnectionChange({
               nodeId: nodeSession.nodeId,
               connected: true,
-              mode: riderMode,
-              computer: riderComputerName(nodeSession),
+              mode: sidekickMode,
+              computer: sidekickComputerName(nodeSession),
             });
           }
           const instanceIdRaw = connectParams.client.instanceId;

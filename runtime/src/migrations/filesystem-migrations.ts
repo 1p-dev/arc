@@ -5,15 +5,15 @@
  *
  * Moved here from `plugin/shared/filesystem-migrations.mjs` in plugin-migration
  * chunk 11 (2026-08-29), beside the migration runner, on the coordinator's
- * ruling. It is NOT a registered `EasyMigration`: `registry.ts` lists those
+ * ruling. It is NOT a registered `PlayerOneMigration`: `registry.ts` lists those
  * explicitly and this module is a library the callers below drive directly.
  *
  * Callers: `config/` and the boot path through the
- * `easy/plugin-sdk/easy-filesystem-migrations` seam -- `plugin/src/auth-
+ * `player-one/plugin-sdk/player-one-filesystem-migrations` seam -- `plugin/src/auth-
  * profiles-link.ts` (chunk 11), `plugin/src/operator-channel-store.ts`
  * (chunk 16) and `ops/deploy/docker-setup.mjs`, the container pre-flight
  * script, which runs as a plain node script before the runtime starts and
- * resolves the seam through the image's `node_modules/easy -> /app` symlink.
+ * resolves the seam through the image's `node_modules/player-one -> /app` symlink.
  *
  * THE CONVERSION IS ANNOTATION-ONLY. Every function body is the `.mjs`'s,
  * unchanged: reversing the annotations reproduces that file byte for byte

@@ -3,7 +3,7 @@ import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { resolveModelAuthLabel } from "../../agents/model-auth-label.js";
 import { listSubagentRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "../../agents/tools/sessions-helpers.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { toAgentModelListLike } from "../../config/model-input.js";
 import type { SessionEntry, SessionScope } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
@@ -38,7 +38,7 @@ function shouldLoadUsageSummary(params: { provider?: string; selectedModelAuth?:
 }
 
 export async function buildStatusReply(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   command: CommandContext;
   sessionEntry?: SessionEntry;
   sessionKey: string;

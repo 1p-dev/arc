@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   ensureContextEnginesInitialized,
   LegacyContextEngine,
@@ -9,7 +9,7 @@ import { isEngramAgentId } from "../../engram/runtime-policy.js";
 
 export async function resolveEmbeddedContextEngineForAgent(params: {
   agentId: string | undefined;
-  config: EasyConfig | undefined;
+  config: PlayerOneConfig | undefined;
 }): Promise<ContextEngine> {
   if (isEngramAgentId(params.agentId)) {
     return new LegacyContextEngine();

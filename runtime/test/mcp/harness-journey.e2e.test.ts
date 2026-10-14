@@ -1,6 +1,6 @@
 /**
- * Easy MCP end to end: a coding harness, on the real MCP client, against one
- * real Easy instance (planning/easy-mcp/README.md, lane 5).
+ * Player One MCP end to end: a coding harness, on the real MCP client, against one
+ * real Player One instance (planning/player-one-mcp/README.md, lane 5).
  *
  * The harness here is `@modelcontextprotocol/sdk`'s own `Client` over
  * `StreamableHTTPClientTransport`, posting to the instance's `/mcp` with
@@ -10,7 +10,7 @@
  *
  *   1. the operator makes a harness key (`apikeys.create`, mcp scopes);
  *   2. the key lists exactly its own tools, and `setup` names the key and hands
- *      over the Easy skill, byte-identical to the shipped file, with its version;
+ *      over the Player One skill, byte-identical to the shipped file, with its version;
  *   3. `agents_list` names the main agent;
  *   4. `chat_start` is answered by the agent, and `chat_read` after the cursor
  *      shows the reply, with the harness's own message labelled as the harness;
@@ -24,7 +24,7 @@
  * ## Fixtures
  *
  * One FULL-boot instance from `test/a2a`'s fixture (a minimal boot registers no
- * model provider), with the scripted `easy-test-harness` provider on a port of
+ * model provider), with the scripted `player-one-test-harness` provider on a port of
  * its own, so no model is called over the network. The main agent is written
  * into the config with the harness model, because `chat_start` creates its
  * chat and sends in one call: there is no moment to patch a model onto that
@@ -57,7 +57,7 @@ import type { McpScope } from "../../src/canon/api-key-scopes.js";
 import { toolsForScopes } from "../../src/mcp-server/caller.js";
 import { readHarnessSkillVersion } from "../../src/mcp-server/harness-skill.js";
 import { MCP_TOOLS } from "../../src/mcp-server/tools/index.js";
-import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "../a2a/easy-instance.js";
+import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "../a2a/player-one-instance.js";
 import {
   clearHarnessState,
   HARNESS_RESPONSES_MODEL,
@@ -80,7 +80,7 @@ const MCP_REQUEST_TIMEOUT_MS = scaleTestTimeout(240_000);
 /** The inbox shows a row once it is two seconds old, and each poll is one request of the key's budget. */
 const POLL_MS = 2_000;
 
-/** The shipped Easy skill, spelled from here rather than resolved the way the server resolves it. */
+/** The shipped Player One skill, spelled from here rather than resolved the way the server resolves it. */
 const SKILL_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -98,7 +98,7 @@ const KEY_SCOPES: McpScope[] = ["mcp.read", "mcp.chat", "mcp.decide"];
 /**
  * How a harness row is named in `chat_read` and the inbox (the model's tag,
  * without brackets and without the contact handle). The contract lane 4
- * published in planning/easy-mcp/LOG.md.
+ * published in planning/player-one-mcp/LOG.md.
  */
 const HARNESS_SPEAKER = `agent "${KEY_NAME}" via MCP, not the operator`;
 /**
@@ -118,7 +118,7 @@ type InboxResult = { messages: InboxRow[]; cursor: string; more: boolean };
 type SetupResult = {
   you: { name: string; contact: string | null; scopes: string[]; owner: boolean };
   tools: string[];
-  instance: { url: string | null; mcpUrl: string | null; easyVersion: string };
+  instance: { url: string | null; mcpUrl: string | null; playerOneVersion: string };
   skill: { name: string; version: string; sha256: string; text: string };
 };
 
@@ -150,8 +150,8 @@ function carriesHarnessTag(text: string): boolean {
   return text.includes(`[agent "${KEY_NAME}" via MCP`) && text.includes(", not the operator]");
 }
 
-describe("a coding harness on Easy's MCP server", () => {
-  let instance: EasyInstance;
+describe("a coding harness on Player One's MCP server", () => {
+  let instance: PlayerOneInstance;
   let harness: HarnessProvider;
   let client: Client | undefined;
   let key: HarnessKey | undefined;
@@ -159,12 +159,12 @@ describe("a coding harness on Easy's MCP server", () => {
 
   beforeAll(async () => {
     harness = await reserveHarnessProvider();
-    instance = await startEasyInstance({
+    instance = await startPlayerOneInstance({
       name: "mcp",
       // The harness provider registers into the model catalogue during boot.
       boot: "full",
       startTimeoutMs: BOOT_TIMEOUT_MS,
-      env: ({ httpUrl }) => ({ EASY_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
+      env: ({ httpUrl }) => ({ PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
       config: { agents: { list: [{ id: MAIN_AGENT_ID, default: true, model: HARNESS_RESPONSES_MODEL }] } },
     });
     // Provisioning writes the config and the watcher reloads it; `general` in
@@ -194,7 +194,7 @@ describe("a coding harness on Easy's MCP server", () => {
   }
 
   async function connectHarness(token: string): Promise<Client> {
-    const connected = new Client({ name: "easy-mcp-e2e", version: "1.0.0" });
+    const connected = new Client({ name: "player-one-mcp-e2e", version: "1.0.0" });
     await connected.connect(
       new StreamableHTTPClientTransport(new URL(`${instance.httpUrl}/mcp`), {
         requestInit: { headers: { Authorization: `Bearer ${token}` } },
@@ -310,7 +310,7 @@ describe("a coding harness on Easy's MCP server", () => {
   );
 
   it(
-    "2. the key lists only its own tools, and setup names the key and hands over the Easy skill",
+    "2. the key lists only its own tools, and setup names the key and hands over the Player One skill",
     async () => {
       client = await connectHarness(requireKey().token);
 

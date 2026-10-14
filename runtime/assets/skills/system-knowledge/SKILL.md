@@ -2,7 +2,7 @@
 name: system-knowledge
 description: What Player One is, the agentic harness it runs on, where the docs live, and the config-change rules. Read this when the operator asks about the platform itself, or when you need to know whether a capability is base-harness behaviour or a Player One subsystem.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F30E"
     always: false
 disable-model-invocation: true
@@ -26,7 +26,7 @@ There is no external harness documentation. The fork is internal (vendored into 
 
 For base-harness behaviour (config schema, built-in tools, channel plumbing), read the `config-*` skills (config-agents, config-models, config-auth, config-secrets, config-safety) — they document this fork's actual config surface.
 
-For Player One features (orchestration, workspaces, skills, models, voice, memory, deployment), read the `easy-system` skill instead. Upstream harness docs do not cover Player One's subsystems.
+For Player One features (orchestration, workspaces, skills, models, voice, memory, deployment), read the `player-one-system` skill instead. Upstream harness docs do not cover Player One's subsystems.
 
 ## Configuration and restart
 
@@ -40,4 +40,4 @@ Only make config changes when the operator explicitly asks.
 
 ## System reference
 
-When you need to understand how any part of the platform works (jobs, flows, skills, workspaces, models, voice, memory, deployment), read the `easy-system` skill.
+When you need to understand how any part of the platform works (jobs, flows, skills, workspaces, models, voice, memory, deployment), read the `player-one-system` skill.

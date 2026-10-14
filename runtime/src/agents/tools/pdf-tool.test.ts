@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
 import {
   coercePdfAssistantText,
@@ -32,7 +32,7 @@ async function importPdfToolModule(): Promise<PdfToolModule> {
 }
 
 async function withTempAgentDir<T>(run: (agentDir: string) => Promise<T>): Promise<T> {
-  const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-pdf-"));
+  const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pdf-"));
   try {
     return await run(agentDir);
   } finally {
@@ -129,16 +129,16 @@ function resetAuthEnv() {
   vi.stubEnv("GITHUB_TOKEN", "");
 }
 
-function withDefaultModel(primary: string): EasyConfig {
+function withDefaultModel(primary: string): PlayerOneConfig {
   return {
     agents: { defaults: { model: { primary } } },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
-function withPdfModel(primary: string): EasyConfig {
+function withPdfModel(primary: string): PlayerOneConfig {
   return {
     agents: { defaults: { pdfModel: { primary } } },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 async function stubPdfToolInfra(
@@ -168,7 +168,7 @@ async function stubPdfToolInfra(
   vi.spyOn(modelDiscovery, "discoverModels").mockReturnValue({ find } as never);
 
   const modelsConfig = await import("../models-config.js");
-  vi.spyOn(modelsConfig, "ensureEasyModelsJson").mockResolvedValue({
+  vi.spyOn(modelsConfig, "ensurePlayerOneModelsJson").mockResolvedValue({
     agentDir,
     wrote: false,
   });
@@ -273,7 +273,7 @@ describe("resolvePdfModelConfigForTool", () => {
 
   it("returns null without any auth", async () => {
     await withTempAgentDir(async (agentDir) => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: "openai/gpt-5.4" } } },
       };
       expect(resolvePdfModelConfigForTool({ cfg, agentDir })).toBeNull();
@@ -282,14 +282,14 @@ describe("resolvePdfModelConfigForTool", () => {
 
   it("prefers explicit pdfModel config", async () => {
     await withTempAgentDir(async (agentDir) => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             model: { primary: "openai/gpt-5.4" },
             pdfModel: { primary: "anthropic/claude-opus-4-6" },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       expect(resolvePdfModelConfigForTool({ cfg, agentDir })).toEqual({
         primary: "anthropic/claude-opus-4-6",
       });
@@ -298,7 +298,7 @@ describe("resolvePdfModelConfigForTool", () => {
 
   it("falls back to imageModel config when no pdfModel set", async () => {
     await withTempAgentDir(async (agentDir) => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             model: { primary: "openai/gpt-5.4" },
@@ -359,7 +359,7 @@ describe("createPdfTool", () => {
 
   it("returns null without any auth configured", async () => {
     await withTempAgentDir(async (agentDir) => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: "openai/gpt-5.4" } } },
       };
       expect(createPdfTool({ config: cfg, agentDir })).toBeNull();
@@ -398,8 +398,8 @@ describe("createPdfTool", () => {
   it("respects fsPolicy.workspaceOnly for non-sandbox pdf paths", async () => {
     await withTempAgentDir(async (agentDir) => {
       vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
-      const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-pdf-ws-"));
-      const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-pdf-out-"));
+      const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pdf-ws-"));
+      const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pdf-out-"));
       try {
         const cfg = withDefaultModel(ANTHROPIC_PDF_MODEL);
         const tool = requirePdfTool(
@@ -435,7 +435,7 @@ describe("createPdfTool", () => {
   });
 
   // Issue #423: the PDF description carried the same hardcoded
-  // "/tmp/easy/managed/<job>" as the image one, and moves with it.
+  // "/tmp/player-one/managed/<job>" as the image one, and moves with it.
   it("describes the resolved media roots instead of a hardcoded temp path", async () => {
     await withAnthropicPdfTool(async (tool) => {
       expect(tool.description).toContain(getMediaScratchRoot());
@@ -524,7 +524,7 @@ describe("createPdfTool", () => {
       const { loadSpy } = await stubPdfToolInfra(agentDir, { provider: "anthropic", input: ["text", "document"] });
       const nativeProviders = await import("./pdf-native-providers.js");
       vi.spyOn(nativeProviders, "anthropicAnalyzePdf").mockResolvedValue("native summary");
-      const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-pdf-ws-"));
+      const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pdf-ws-"));
       try {
         const tool = requirePdfTool(
           createPdfTool({ config: withPdfModel(ANTHROPIC_PDF_MODEL), agentDir, workspaceDir }),
@@ -547,7 +547,7 @@ describe("createPdfTool", () => {
   it("says where this chat's attachments are when a guessed attachment path is missing", async () => {
     await withTempAgentDir(async (agentDir) => {
       vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
-      const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-pdf-ws-"));
+      const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pdf-ws-"));
       try {
         const tool = requirePdfTool(
           createPdfTool({ config: withDefaultModel(ANTHROPIC_PDF_MODEL), agentDir, workspaceDir }),
@@ -915,7 +915,7 @@ describe("pdf-tool.helpers", () => {
   });
 
   it("coercePdfModelConfig reads primary and fallbacks", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         defaults: {
           pdfModel: {

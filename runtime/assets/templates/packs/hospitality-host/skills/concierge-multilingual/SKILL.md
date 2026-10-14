@@ -2,7 +2,7 @@
 name: concierge-multilingual
 parent: concierge-core
 description: "Correspond in the guest's language with references, numbers and policy surviving translation exactly — and the specific places fluent translation lies."
-metadata: {"easy": {"emoji": "🌐", "always": false}}
+metadata: {"player-one": {"emoji": "🌐", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,14 +1,14 @@
-import { adaptScopedAccountAccessor } from "easy/plugin-sdk/channel-config-helpers";
+import { adaptScopedAccountAccessor } from "player-one/plugin-sdk/channel-config-helpers";
 import {
   noteChannelLookupFailure,
   noteChannelLookupSummary,
   resolveEntriesWithOptionalToken,
-  type EasyConfig,
+  type PlayerOneConfig,
   parseMentionOrPrefixedId,
   promptLegacyChannelAllowFromForAccount,
   type WizardPrompter,
-} from "easy/plugin-sdk/setup";
-import type { ChannelSetupWizard, ChannelSetupWizardAllowFromEntry } from "easy/plugin-sdk/setup";
+} from "player-one/plugin-sdk/setup";
+import type { ChannelSetupWizard, ChannelSetupWizardAllowFromEntry } from "player-one/plugin-sdk/setup";
 import { resolveDefaultSlackAccountId, resolveSlackAccount, type ResolvedSlackAccount } from "./accounts.js";
 import { resolveSlackChannelAllowlist } from "./resolve-channels.js";
 import { resolveSlackUserAllowlist } from "./resolve-users.js";
@@ -42,10 +42,10 @@ async function resolveSlackAllowFromEntries(params: {
 }
 
 async function promptSlackAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: WizardPrompter;
   accountId?: string;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   const parseId = (value: string) =>
     parseMentionOrPrefixedId({
       value,
@@ -91,7 +91,7 @@ async function promptSlackAllowFrom(params: {
 }
 
 async function resolveSlackGroupAllowlist(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   credentialValues: { botToken?: string };
   entries: string[];

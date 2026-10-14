@@ -37,7 +37,7 @@ describe("provider env vars", () => {
       ]),
     );
     expect(listKnownProviderAuthEnvVarNames()).toEqual(expect.arrayContaining(["MINIMAX_CODE_PLAN_KEY"]));
-    expect(listKnownSecretEnvVarNames()).not.toContain("EASY_API_KEY");
+    expect(listKnownSecretEnvVarNames()).not.toContain("PLAYER_ONE_API_KEY");
   });
 
   it("omits env keys case-insensitively", () => {
@@ -45,14 +45,14 @@ describe("provider env vars", () => {
       {
         OpenAI_Api_Key: "openai-secret",
         Github_Token: "gh-secret",
-        EASY_API_KEY: "keep-me",
+        PLAYER_ONE_API_KEY: "keep-me",
       },
       ["OPENAI_API_KEY", "GITHUB_TOKEN"],
     );
 
     expect(env.OpenAI_Api_Key).toBeUndefined();
     expect(env.Github_Token).toBeUndefined();
-    expect(env.EASY_API_KEY).toBe("keep-me");
+    expect(env.PLAYER_ONE_API_KEY).toBe("keep-me");
   });
 
   it("ignores prototype-chain keys when resolving provider env vars", () => {

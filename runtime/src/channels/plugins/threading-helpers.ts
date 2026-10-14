@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ReplyToMode } from "../../config/types.base.js";
 import type { ChannelThreadingAdapter } from "./types.core.js";
 
@@ -16,7 +16,7 @@ export function createTopLevelChannelReplyToModeResolver(channelId: string): Rep
 }
 
 export function createScopedAccountReplyToModeResolver<TAccount>(params: {
-  resolveAccount: (cfg: EasyConfig, accountId?: string | null) => TAccount;
+  resolveAccount: (cfg: PlayerOneConfig, accountId?: string | null) => TAccount;
   resolveReplyToMode: (account: TAccount, chatType?: string | null) => ReplyToMode | null | undefined;
   fallback?: ReplyToMode;
 }): ReplyToModeResolver {

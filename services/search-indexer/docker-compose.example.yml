@@ -8,26 +8,26 @@ services:
       SEARCH_INDEXER_PORT: "4318"
       SEARCH_INDEXER_DB_PATH: "/data/search-indexer.db"
       SEARCH_INDEXER_GATEWAY_URL: "http://gateway:18789"
-      SEARCH_INDEXER_GATEWAY_API_KEY_FILE: "/run/easy-service-credentials/search-indexer-history-read.token"
-      SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: "/config/openclaw.json"
-      SEARCH_INDEXER_OPENCLAW_STATE_DIR: "/state"
+      SEARCH_INDEXER_GATEWAY_API_KEY_FILE: "/run/player-one-service-credentials/search-indexer-history-read.token"
+      SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH: "/config/1p.json"
+      SEARCH_INDEXER_PLAYER_ONE_STATE_DIR: "/state"
       # The runtime's config home, which is where the skills trees live. Every
       # path this service reads is named here rather than worked out, because
       # the mounts below are the only thing that knows where each tree landed
       # inside this container. Reading skills from the state dir is #751.
-      SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: "/home/openclaw/.openclaw"
+      SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: "/home/player-one/.1p"
       SEARCH_INDEXER_PLUGIN_DB_PATH: "/jobs/orchestration.db"
       SEARCH_INDEXER_WORKSPACE_BASE_PATH: "/workspaces"
-      SEARCH_INDEXER_HOME_DIR: "/home/openclaw"
+      SEARCH_INDEXER_HOME_DIR: "/home/player-one"
       SEARCH_INDEXER_LOG_LEVEL: "info"
     volumes:
-      - /srv/openclaw/config:/config:ro
-      - /srv/openclaw/state/service-credentials:/run/easy-service-credentials:ro # secret-scan-ok: mount path, not a secret
-      - /srv/openclaw/jobs:/jobs:ro
-      - /srv/openclaw/workspaces:/workspaces:ro
-      # Carries the config home at /home/openclaw/.openclaw as well as the
-      # personal agents tree at /home/openclaw/.agents/skills.
-      - /srv/openclaw/home:/home/openclaw:ro
+      - /srv/player-one/config:/config:ro
+      - /srv/player-one/state/service-credentials:/run/player-one-service-credentials:ro # secret-scan-ok: mount path, not a secret
+      - /srv/player-one/jobs:/jobs:ro
+      - /srv/player-one/workspaces:/workspaces:ro
+      # Carries the config home at /home/player-one/.1p as well as the
+      # personal agents tree at /home/player-one/.agents/skills.
+      - /srv/player-one/home:/home/player-one:ro
       - search-data:/data
 
 volumes:

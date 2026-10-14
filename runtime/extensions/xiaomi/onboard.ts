@@ -1,5 +1,5 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
-import { applyProviderConfigWithDefaultModelsPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
+import { applyProviderConfigWithDefaultModelsPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import {
   XIAOMI_BASE_URL,
   XIAOMI_PROVIDER_ID,
@@ -23,9 +23,9 @@ export function xiaomiTokenPlanDefaultModelRef(): string | undefined {
 }
 
 function applyConnection(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: { providerId: string; baseUrl: string; primaryModelRef?: string },
-): EasyConfig {
+): PlayerOneConfig {
   return applyProviderConfigWithDefaultModelsPreset(cfg, {
     providerId: params.providerId,
     api: "openai-completions",
@@ -36,15 +36,15 @@ function applyConnection(
 }
 
 /** A Token Plan key belongs to one regional host, so a base URL already in the config is the operator's region. */
-function tokenPlanBaseUrl(cfg: EasyConfig): string {
+function tokenPlanBaseUrl(cfg: PlayerOneConfig): string {
   return cfg.models?.providers?.[XIAOMI_TOKEN_PLAN_PROVIDER_ID]?.baseUrl?.trim() || XIAOMI_TOKEN_PLAN_DEFAULT_BASE_URL;
 }
 
-export function applyXiaomiProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyXiaomiProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, { providerId: XIAOMI_PROVIDER_ID, baseUrl: XIAOMI_BASE_URL });
 }
 
-export function applyXiaomiConfig(cfg: EasyConfig): EasyConfig {
+export function applyXiaomiConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, {
     providerId: XIAOMI_PROVIDER_ID,
     baseUrl: XIAOMI_BASE_URL,
@@ -52,11 +52,11 @@ export function applyXiaomiConfig(cfg: EasyConfig): EasyConfig {
   });
 }
 
-export function applyXiaomiTokenPlanProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyXiaomiTokenPlanProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, { providerId: XIAOMI_TOKEN_PLAN_PROVIDER_ID, baseUrl: tokenPlanBaseUrl(cfg) });
 }
 
-export function applyXiaomiTokenPlanConfig(cfg: EasyConfig): EasyConfig {
+export function applyXiaomiTokenPlanConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, {
     providerId: XIAOMI_TOKEN_PLAN_PROVIDER_ID,
     baseUrl: tokenPlanBaseUrl(cfg),

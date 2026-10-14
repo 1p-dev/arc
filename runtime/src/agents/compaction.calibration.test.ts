@@ -42,7 +42,7 @@ describe("resolveCompactionCharsPerToken", () => {
 });
 
 // No shipped row is on the older Anthropic tokenizer any more (Claude Haiku 4.5 was the last), so the older generation is
-// read from the fixture's row on it (test/fixtures/models/easy-fixture-l22.jsonc).
+// read from the fixture's row on it (test/fixtures/models/player-one-fixture-l22.jsonc).
 describe("resolveCompactionCharsPerToken on the older Anthropic tokenizer", () => {
   useFixtureCatalogue();
 

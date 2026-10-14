@@ -19,12 +19,12 @@ function envWith(overrides: Record<string, string | undefined>): NodeJS.ProcessE
 
 /**
  * A home with NOTHING in it, which `withTempHome` is not: that helper creates
- * `<home>/.openclaw/agents/main/sessions`, so the ladder keeps answering the
+ * `<home>/.1p/agents/main/sessions`, so the ladder keeps answering the
  * old name under it. That is the right fixture for an existing install and the
  * wrong one for the two fresh-install defaults below.
  */
 async function withFreshHome<T>(run: (home: string) => Promise<T>): Promise<T> {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "easy-fresh-home-"));
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-fresh-home-"));
   try {
     return await run(home);
   } finally {
@@ -34,7 +34,7 @@ async function withFreshHome<T>(run: (home: string) => Promise<T>): Promise<T> {
 
 function loadConfigForHome(home: string) {
   return createConfigIO({
-    env: envWith({ EASY_HOME: home }),
+    env: envWith({ PLAYER_ONE_HOME: home }),
     homedir: () => home,
   }).loadConfig();
 }
@@ -51,31 +51,31 @@ async function withLoadedConfigForHome(
 
 describe("Nix integration (U3, U5, U9)", () => {
   describe("U3: isNixMode env var detection", () => {
-    it("isNixMode is false when EASY_NIX_MODE is not set", () => {
-      expect(resolveIsNixMode(envWith({ EASY_NIX_MODE: undefined }))).toBe(false);
+    it("isNixMode is false when PLAYER_ONE_NIX_MODE is not set", () => {
+      expect(resolveIsNixMode(envWith({ PLAYER_ONE_NIX_MODE: undefined }))).toBe(false);
     });
 
-    it("isNixMode is false when EASY_NIX_MODE is empty", () => {
-      expect(resolveIsNixMode(envWith({ EASY_NIX_MODE: "" }))).toBe(false);
+    it("isNixMode is false when PLAYER_ONE_NIX_MODE is empty", () => {
+      expect(resolveIsNixMode(envWith({ PLAYER_ONE_NIX_MODE: "" }))).toBe(false);
     });
 
-    it("isNixMode is false when EASY_NIX_MODE is not '1'", () => {
-      expect(resolveIsNixMode(envWith({ EASY_NIX_MODE: "true" }))).toBe(false);
+    it("isNixMode is false when PLAYER_ONE_NIX_MODE is not '1'", () => {
+      expect(resolveIsNixMode(envWith({ PLAYER_ONE_NIX_MODE: "true" }))).toBe(false);
     });
 
-    it("isNixMode is true when EASY_NIX_MODE=1", () => {
-      expect(resolveIsNixMode(envWith({ EASY_NIX_MODE: "1" }))).toBe(true);
+    it("isNixMode is true when PLAYER_ONE_NIX_MODE=1", () => {
+      expect(resolveIsNixMode(envWith({ PLAYER_ONE_NIX_MODE: "1" }))).toBe(true);
     });
   });
 
   // U5 is the Nix packaging story, and Nix drives paths by setting
-  // EASY_CONFIG_PATH / EASY_STATE_DIR explicitly -- those two override cases
+  // PLAYER_ONE_CONFIG_PATH / PLAYER_ONE_STATE_DIR explicitly -- those two override cases
   // are untouched by the naming flip and stay exactly as they were. The
-  // *default* cases below are not Nix-specific at all: EASY_NIX_MODE never
+  // *default* cases below are not Nix-specific at all: PLAYER_ONE_NIX_MODE never
   // reaches path resolution (it only steers uninstall/reset, the startup log
   // and the updater), so they exercise the ordinary ladder, which 03652c89d
-  // ("feat(canon): [BEHAVIOUR] fresh installs are born on the Easy names")
-  // flipped at its neither-exists end: a fresh home is born on `.easy` /
+  // ("feat(canon): [BEHAVIOUR] fresh installs are born on the Player One names")
+  // flipped at its neither-exists end: a fresh home is born on `.1p` /
   // `easy.json`. An existing `.openclaw` still wins -- pinned at the end of
   // this block.
   describe("U5: CONFIG_PATH and STATE_DIR env var overrides", () => {
@@ -83,97 +83,97 @@ describe("Nix integration (U3, U5, U9)", () => {
     // letting the resolver fall through to `os.homedir()`. Since 03652c89d the
     // ladder consults the FILESYSTEM, and `os.homedir()` under the batched unit
     // lane is the DEVELOPER'S OWN HOME, not the isolated one: that lane runs on
-    // the threads pool (scripts/test-parallel.mjs, OPENCLAW_TEST_UNIT_DEFAULT_POOL
+    // the threads pool (scripts/test-parallel.mjs, PLAYER_ONE_TEST_UNIT_DEFAULT_POOL
     // defaults to "threads"), a worker thread's `process.env` is a JS-side copy
     // the native `uv_os_homedir` never sees, and `test/test-env.ts` isolates
-    // HOME by assigning to `process.env`. So these two read `~/.openclaw` on
-    // this box and `.easy` in a forked run -- green alone, red in the gate,
+    // HOME by assigning to `process.env`. So these two read `~/.1p` on
+    // this box and `.1p` in a forked run -- green alone, red in the gate,
     // measuring the machine rather than the code. Handing in the home removes
     // the ambient dependency in both pools.
-    it("STATE_DIR defaults to ~/.easy on a fresh home when env not set", async () => {
+    it("STATE_DIR defaults to ~/.1p on a fresh home when env not set", async () => {
       await withFreshHome(async (home) => {
-        expect(resolveStateDir(envWith({ EASY_STATE_DIR: undefined }), () => home)).toBe(path.join(home, ".easy"));
+        expect(resolveStateDir(envWith({ PLAYER_ONE_STATE_DIR: undefined }), () => home)).toBe(path.join(home, ".1p"));
       });
     });
 
-    it("STATE_DIR respects EASY_STATE_DIR override", () => {
-      expect(resolveStateDir(envWith({ EASY_STATE_DIR: "/custom/state/dir" }))).toBe(path.resolve("/custom/state/dir"));
+    it("STATE_DIR respects PLAYER_ONE_STATE_DIR override", () => {
+      expect(resolveStateDir(envWith({ PLAYER_ONE_STATE_DIR: "/custom/state/dir" }))).toBe(path.resolve("/custom/state/dir"));
     });
 
-    it("STATE_DIR respects EASY_HOME when state override is unset", () => {
+    it("STATE_DIR respects PLAYER_ONE_HOME when state override is unset", () => {
       const customHome = path.join(path.sep, "custom", "home");
-      expect(resolveStateDir(envWith({ EASY_HOME: customHome, EASY_STATE_DIR: undefined }))).toBe(
-        path.join(path.resolve(customHome), ".easy"),
+      expect(resolveStateDir(envWith({ PLAYER_ONE_HOME: customHome, PLAYER_ONE_STATE_DIR: undefined }))).toBe(
+        path.join(path.resolve(customHome), ".1p"),
       );
     });
 
-    it("CONFIG_PATH defaults to EASY_HOME/.easy/easy.json", () => {
+    it("CONFIG_PATH defaults to PLAYER_ONE_HOME/.1p/1p.json", () => {
       const customHome = path.join(path.sep, "custom", "home");
       expect(
         resolveConfigPathCandidate(
           envWith({
-            EASY_HOME: customHome,
-            EASY_CONFIG_PATH: undefined,
-            EASY_STATE_DIR: undefined,
+            PLAYER_ONE_HOME: customHome,
+            PLAYER_ONE_CONFIG_PATH: undefined,
+            PLAYER_ONE_STATE_DIR: undefined,
           }),
         ),
-      ).toBe(path.join(path.resolve(customHome), ".easy", "easy.json"));
+      ).toBe(path.join(path.resolve(customHome), ".1p", "1p.json"));
     });
 
-    it("CONFIG_PATH defaults to ~/.easy/easy.json on a fresh home when env not set", async () => {
+    it("CONFIG_PATH defaults to ~/.1p/1p.json on a fresh home when env not set", async () => {
       await withFreshHome(async (home) => {
         expect(
-          resolveConfigPathCandidate(envWith({ EASY_CONFIG_PATH: undefined, EASY_STATE_DIR: undefined }), () => home),
-        ).toBe(path.join(home, ".easy", "easy.json"));
+          resolveConfigPathCandidate(envWith({ PLAYER_ONE_CONFIG_PATH: undefined, PLAYER_ONE_STATE_DIR: undefined }), () => home),
+        ).toBe(path.join(home, ".1p", "1p.json"));
       });
     });
 
     // The other end of the ladder, seeded rather than assumed: an install that
-    // already has `~/.openclaw/openclaw.json` keeps both names for ever, which
+    // already has `~/.1p/1p.json` keeps both names for ever, which
     // is what makes the fresh default above safe to ship. The flip left this
     // branch with no direct pin on either resolver.
-    it("STATE_DIR and CONFIG_PATH keep an existing ~/.openclaw install on the old names", async () => {
+    it("STATE_DIR and CONFIG_PATH keep an existing ~/.1p install on the old names", async () => {
       await withTempHomeConfig({ gateway: { mode: "local" } }, async ({ home, configPath }) => {
         const env = envWith({
-          EASY_HOME: home,
-          EASY_CONFIG_PATH: undefined,
-          EASY_STATE_DIR: undefined,
+          PLAYER_ONE_HOME: home,
+          PLAYER_ONE_CONFIG_PATH: undefined,
+          PLAYER_ONE_STATE_DIR: undefined,
         });
-        expect(resolveStateDir(env)).toBe(path.join(path.resolve(home), ".openclaw"));
+        expect(resolveStateDir(env)).toBe(path.join(path.resolve(home), ".1p"));
         expect(resolveConfigPathCandidate(env)).toBe(configPath);
       });
     });
 
-    it("CONFIG_PATH respects EASY_CONFIG_PATH override", () => {
-      expect(resolveConfigPathCandidate(envWith({ EASY_CONFIG_PATH: "/nix/store/abc/openclaw.json" }))).toBe(
-        path.resolve("/nix/store/abc/openclaw.json"),
+    it("CONFIG_PATH respects PLAYER_ONE_CONFIG_PATH override", () => {
+      expect(resolveConfigPathCandidate(envWith({ PLAYER_ONE_CONFIG_PATH: "/nix/store/abc/1p.json" }))).toBe(
+        path.resolve("/nix/store/abc/1p.json"),
       );
     });
 
-    it("CONFIG_PATH expands ~ in EASY_CONFIG_PATH override", async () => {
+    it("CONFIG_PATH expands ~ in PLAYER_ONE_CONFIG_PATH override", async () => {
       await withTempHome(async (home) => {
         expect(
           resolveConfigPathCandidate(
-            envWith({ EASY_HOME: home, EASY_CONFIG_PATH: "~/.openclaw/custom.json" }),
+            envWith({ PLAYER_ONE_HOME: home, PLAYER_ONE_CONFIG_PATH: "~/.1p/custom.json" }),
             () => home,
           ),
-        ).toBe(path.join(home, ".openclaw", "custom.json"));
+        ).toBe(path.join(home, ".1p", "custom.json"));
       });
     });
 
     it("CONFIG_PATH uses STATE_DIR when only state dir is overridden", () => {
       expect(
-        resolveConfigPathCandidate(envWith({ EASY_STATE_DIR: "/custom/state", EASY_TEST_FAST: "1" }), () =>
-          path.join(path.sep, "tmp", "easy-config-home"),
+        resolveConfigPathCandidate(envWith({ PLAYER_ONE_STATE_DIR: "/custom/state", PLAYER_ONE_TEST_FAST: "1" }), () =>
+          path.join(path.sep, "tmp", "player-one-config-home"),
         ),
-      ).toBe(path.join(path.resolve("/custom/state"), "openclaw.json"));
+      ).toBe(path.join(path.resolve("/custom/state"), "1p.json"));
     });
   });
 
   describe("U5b: tilde expansion for config paths", () => {
     it("expands ~ in common path-ish config fields", async () => {
       await withTempHome(async (home) => {
-        const configDir = path.join(home, ".openclaw");
+        const configDir = path.join(home, ".1p");
         await fs.mkdir(configDir, { recursive: true });
         const pluginDir = path.join(home, "plugins", "demo-plugin");
         await fs.mkdir(pluginDir, { recursive: true });
@@ -183,7 +183,7 @@ describe("Nix integration (U3, U5, U9)", () => {
           "utf-8",
         );
         await fs.writeFile(
-          path.join(pluginDir, "openclaw.plugin.json"),
+          path.join(pluginDir, "1p.plugin.json"),
           JSON.stringify(
             {
               id: "demo-plugin",
@@ -195,7 +195,7 @@ describe("Nix integration (U3, U5, U9)", () => {
           "utf-8",
         );
         await fs.writeFile(
-          path.join(configDir, "openclaw.json"),
+          path.join(configDir, "1p.json"),
           JSON.stringify(
             {
               plugins: {
@@ -209,7 +209,7 @@ describe("Nix integration (U3, U5, U9)", () => {
                   {
                     id: "main",
                     workspace: "~/ws-agent",
-                    agentDir: "~/.openclaw/agents/main",
+                    agentDir: "~/.1p/agents/main",
                     sandbox: { workspaceRoot: "~/sandbox-root" },
                   },
                 ],
@@ -218,7 +218,7 @@ describe("Nix integration (U3, U5, U9)", () => {
                 whatsapp: {
                   accounts: {
                     personal: {
-                      authDir: "~/.openclaw/credentials/wa-personal",
+                      authDir: "~/.1p/credentials/wa-personal",
                     },
                   },
                 },
@@ -235,10 +235,10 @@ describe("Nix integration (U3, U5, U9)", () => {
         expect(cfg.plugins?.load?.paths?.[0]).toBe(path.join(home, "plugins", "demo-plugin"));
         expect(cfg.agents?.defaults?.workspace).toBe(path.join(home, "ws-default"));
         expect(cfg.agents?.list?.[0]?.workspace).toBe(path.join(home, "ws-agent"));
-        expect(cfg.agents?.list?.[0]?.agentDir).toBe(path.join(home, ".openclaw", "agents", "main"));
+        expect(cfg.agents?.list?.[0]?.agentDir).toBe(path.join(home, ".1p", "agents", "main"));
         expect(cfg.agents?.list?.[0]?.sandbox?.workspaceRoot).toBe(path.join(home, "sandbox-root"));
         expect(cfg.channels?.whatsapp?.accounts?.personal?.authDir).toBe(
-          path.join(home, ".openclaw", "credentials", "wa-personal"),
+          path.join(home, ".1p", "credentials", "wa-personal"),
         );
       });
     });
@@ -246,15 +246,15 @@ describe("Nix integration (U3, U5, U9)", () => {
 
   describe("U6: gateway port resolution", () => {
     it("uses default when env and config are unset", () => {
-      expect(resolveGatewayPort({}, envWith({ EASY_GATEWAY_PORT: undefined }))).toBe(DEFAULT_GATEWAY_PORT);
+      expect(resolveGatewayPort({}, envWith({ PLAYER_ONE_GATEWAY_PORT: undefined }))).toBe(DEFAULT_GATEWAY_PORT);
     });
 
-    it("prefers EASY_GATEWAY_PORT over config", () => {
-      expect(resolveGatewayPort({ gateway: { port: 19002 } }, envWith({ EASY_GATEWAY_PORT: "19001" }))).toBe(19001);
+    it("prefers PLAYER_ONE_GATEWAY_PORT over config", () => {
+      expect(resolveGatewayPort({ gateway: { port: 19002 } }, envWith({ PLAYER_ONE_GATEWAY_PORT: "19001" }))).toBe(19001);
     });
 
     it("falls back to config when env is invalid", () => {
-      expect(resolveGatewayPort({ gateway: { port: 19003 } }, envWith({ EASY_GATEWAY_PORT: "nope" }))).toBe(19003);
+      expect(resolveGatewayPort({ gateway: { port: 19003 } }, envWith({ PLAYER_ONE_GATEWAY_PORT: "nope" }))).toBe(19003);
     });
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import {
   modelRefusalFromResolverError,
@@ -15,8 +15,8 @@ const CATALOG = [
   { provider: "openai", id: "gpt-5.6", name: "GPT-5.6" },
 ] as unknown as ModelCatalogEntry[];
 
-function cfg(extra?: Partial<EasyConfig>): EasyConfig {
-  return { ...extra } as EasyConfig;
+function cfg(extra?: Partial<PlayerOneConfig>): PlayerOneConfig {
+  return { ...extra } as PlayerOneConfig;
 }
 
 describe("resolveSessionModelChoice — the order", () => {
@@ -26,7 +26,7 @@ describe("resolveSessionModelChoice — the order", () => {
     // below the pin, whoever last repinned that chat would silently downgrade
     // a job the operator configured, on every fire after the first.
     const choice = resolveSessionModelChoice({
-      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<EasyConfig>),
+      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<PlayerOneConfig>),
       agentId: "main",
       run: { model: "anthropic/claude-sonnet-5" },
       sessionPin: { model: "claude-opus-4-8", provider: "anthropic" },
@@ -38,7 +38,7 @@ describe("resolveSessionModelChoice — the order", () => {
     // The other side of the same gate: the run tier wins only when somebody
     // filled it, so a job naming nothing resolves exactly as it always did.
     const choice = resolveSessionModelChoice({
-      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<EasyConfig>),
+      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<PlayerOneConfig>),
       agentId: "main",
       run: {},
       sessionPin: { model: "claude-opus-4-8", provider: "anthropic" },
@@ -48,7 +48,7 @@ describe("resolveSessionModelChoice — the order", () => {
 
   it("puts an explicit session pin above everything, whoever set it", () => {
     const choice = resolveSessionModelChoice({
-      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<EasyConfig>),
+      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<PlayerOneConfig>),
       agentId: "main",
       sessionPin: { model: "claude-opus-4-8", provider: "anthropic" },
       spawn: { model: "anthropic/claude-sonnet-5" },
@@ -62,7 +62,7 @@ describe("resolveSessionModelChoice — the order", () => {
 
   it("takes the spawn call's model when the session carries no pin", () => {
     const choice = resolveSessionModelChoice({
-      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<EasyConfig>),
+      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<PlayerOneConfig>),
       agentId: "main",
       spawn: { model: "anthropic/claude-sonnet-5" },
     });
@@ -71,7 +71,7 @@ describe("resolveSessionModelChoice — the order", () => {
 
   it("falls to the role default when neither a pin nor a spawn model named one", () => {
     const choice = resolveSessionModelChoice({
-      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<EasyConfig>),
+      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<PlayerOneConfig>),
       agentId: "main",
     });
     expect(choice).toMatchObject({ model: "openai/gpt-5.6", source: "role-default" });
@@ -84,7 +84,7 @@ describe("resolveSessionModelChoice — the order", () => {
           defaults: { subagents: { model: "openai/gpt-5.6" } },
           list: [{ id: "research", subagents: { model: "anthropic/claude-opus-4-8" } }],
         },
-      } as Partial<EasyConfig>),
+      } as Partial<PlayerOneConfig>),
       agentId: "research",
     });
     expect(choice).toMatchObject({ model: "anthropic/claude-opus-4-8", source: "role-default" });
@@ -101,7 +101,7 @@ describe("resolveSessionModelChoice — the order", () => {
 
   it("suppresses the role default when the caller passes null", () => {
     const choice = resolveSessionModelChoice({
-      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<EasyConfig>),
+      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<PlayerOneConfig>),
       agentId: "main",
       roleDefault: null,
     });
@@ -113,7 +113,7 @@ describe("resolveSessionModelChoice — the order", () => {
     const choice = resolveSessionModelChoice({
       cfg: cfg({
         agents: { defaults: { subagents: { model: { primary: "anthropic/claude-sonnet-5" } } } },
-      } as Partial<EasyConfig>),
+      } as Partial<PlayerOneConfig>),
       agentId: "main",
     });
     expect(choice).toMatchObject({ model: "anthropic/claude-sonnet-5", source: "role-default" });
@@ -124,7 +124,7 @@ describe("resolveSessionModelLadder — every tier that named one, highest first
   it("orders the run, the pin, the spawn and the role default", () => {
     expect(
       resolveSessionModelLadder({
-        cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<EasyConfig>),
+        cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<PlayerOneConfig>),
         agentId: "main",
         run: { model: "anthropic/claude-sonnet-5" },
         sessionPin: { model: "claude-opus-4-8", provider: "anthropic" },
@@ -216,7 +216,7 @@ describe("a spawn that pinned the session — what its FIRST turn resolves", () 
         agents: {
           defaults: { subagents: { model: "openai/gpt-5.6", thinking: "low" } },
         },
-      } as Partial<EasyConfig>),
+      } as Partial<PlayerOneConfig>),
       agentId: "research",
       // What `sessions.patch` wrote when the starter named them.
       sessionPin: { model: "claude-opus-4-8", provider: "anthropic", effort: "high" },

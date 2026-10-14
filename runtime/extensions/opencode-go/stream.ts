@@ -1,5 +1,5 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { createCatalogueReasoningEffortWrapper } from "easy/plugin-sdk/provider-stream";
+import { createCatalogueReasoningEffortWrapper } from "player-one/plugin-sdk/provider-stream";
 
 /** The header OpenCode reads a conversation's session from (https://opencode.ai/docs/go.md, "Where can I use it?"). */
 export const OPENCODE_SESSION_HEADER = "x-opencode-session";

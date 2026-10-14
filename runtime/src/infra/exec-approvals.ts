@@ -202,7 +202,7 @@ const DEFAULT_SECURITY: ExecSecurity = "deny";
 const DEFAULT_ASK: ExecAsk = "on-miss";
 const DEFAULT_ASK_FALLBACK: ExecSecurity = "deny";
 const DEFAULT_AUTO_ALLOW_SKILLS = false;
-/** Under the config home (`canon/paths.ts`), where they were once a literal `~/.openclaw`. */
+/** Under the config home (`canon/paths.ts`), where they were once a literal `~/.1p`. */
 const APPROVALS_SOCKET_NAME = "exec-approvals.sock";
 const APPROVALS_FILE_NAME = "exec-approvals.json";
 

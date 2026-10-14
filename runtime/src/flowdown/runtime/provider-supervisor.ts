@@ -87,8 +87,8 @@ export interface FlowProviderSupervisorRuntimeDependencies {
  * cannot be stopped through the other -- the child would keep running, holding
  * its runtime capability, with the run row already marked stopped.
  */
-const ACTIVE_RUNS_KEY = Symbol.for("easy.flowdown.runtime.provider-supervisor-active-runs");
-const OVERRIDES_KEY = Symbol.for("easy.flowdown.runtime.provider-supervisor-overrides");
+const ACTIVE_RUNS_KEY = Symbol.for("player-one.flowdown.runtime.provider-supervisor-active-runs");
+const OVERRIDES_KEY = Symbol.for("player-one.flowdown.runtime.provider-supervisor-overrides");
 
 function activeRuns(): Map<string, ActiveProviderRun> {
   return resolveGlobalMap<string, ActiveProviderRun>(ACTIVE_RUNS_KEY);
@@ -184,7 +184,7 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
       installationProfile: hasNativeBindings ? "vault-native" : undefined,
       requestedEnv: { ...artifact.env, ...params.env },
       trustedEnv: {
-        EASY_WORKSPACE_ID: provider.workspaceId,
+        PLAYER_ONE_WORKSPACE_ID: provider.workspaceId,
         FLOWDOWN_PROVIDER_ID: provider.id,
         FLOWDOWN_PROVIDER_NAME: provider.name,
         FLOWDOWN_PROVIDER_RUN_ID: run.id,
@@ -225,8 +225,8 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
                 [FLOWDOWN_VAULT_BINDINGS_ENV]: JSON.stringify(vaultInvocation.descriptors),
               }
             : {}),
-          EASY_RUNTIME_GATEWAY_URL: resolveLocalGatewayUrl(),
-          EASY_RUNTIME_GATEWAY_CAPABILITY: issued.token,
+          PLAYER_ONE_RUNTIME_GATEWAY_URL: resolveLocalGatewayUrl(),
+          PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY: issued.token,
         };
       },
     });
@@ -364,7 +364,7 @@ function releaseProviderAuthority(active: ActiveProviderRun): Promise<void> {
 }
 
 function resolveLocalGatewayUrl(): string {
-  const rawPort = process.env.EASY_GATEWAY_PORT?.trim();
+  const rawPort = process.env.PLAYER_ONE_GATEWAY_PORT?.trim();
   const parsedPort = rawPort && /^\d{1,5}$/u.test(rawPort) ? Number(rawPort) : 18789;
   const port = Number.isSafeInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65_535 ? parsedPort : 18789;
   return `ws://127.0.0.1:${port}`;

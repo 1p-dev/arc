@@ -50,7 +50,7 @@ describe("agent avatar HTTP images", () => {
   let tempDir = "";
 
   beforeEach(async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-agent-avatar-"));
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-avatar-"));
     clearAgentAvatarImageCacheForTests();
     transcodeControl.calls.length = 0;
     transcodeControl.fail = false;

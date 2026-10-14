@@ -17,7 +17,7 @@
  *
  * Runtime-owned since chunk 07 stage two; the plugin's tools-visibility,
  * tools_search and tools_list reach these through
- * `easy/plugin-sdk/easy-tool-visibility`.
+ * `player-one/plugin-sdk/player-one-tool-visibility`.
  */
 
 import { SessionStore } from "../../../config/sessions.js";
@@ -31,7 +31,7 @@ import { resolveDefaultSessionStorePath } from "../../../config/sessions/paths.j
  * This used `skipCache: true` over a stale-read worry (a `tools_load` write
  * followed by a read within the same mtime tick), which cost a full parse of
  * a multi-MB sessions.json on every turn. The worry no longer applies:
- * Easy's store cache validates size as well as mtime, and its write path
+ * Player One's store cache validates size as well as mtime, and its write path
  * updates the cache in-process, so a same-process write-then-read is always
  * fresh. `readonlyView` (G1 patch 79973ef) also skips the defensive clone;
  * the store must not be mutated here, so the array is copied before return.

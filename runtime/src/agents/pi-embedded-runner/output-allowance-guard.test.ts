@@ -2,7 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type Context, type Model } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import type { CompactionBoundaries } from "../compaction-boundaries.js";
-import { EasyCompactionSafeSeamPause, createEasyCompactionScheduler } from "../compaction-scheduler.js";
+import { PlayerOneCompactionSafeSeamPause, createPlayerOneCompactionScheduler } from "../compaction-scheduler.js";
 import { wrapStreamFnOutputAllowanceGuard } from "./output-allowance-guard.js";
 
 const model: Model<"openai-completions"> = {
@@ -36,7 +36,7 @@ const contextInsidePhysicalWindow: Context = {
 };
 
 function createHarness() {
-  const scheduler = createEasyCompactionScheduler({ boundaries });
+  const scheduler = createPlayerOneCompactionScheduler({ boundaries });
   const providerCall = vi.fn<StreamFn>(() => createAssistantMessageEventStream());
   const onPause = vi.fn();
   const wrapped = wrapStreamFnOutputAllowanceGuard(providerCall, {
@@ -52,12 +52,12 @@ describe("output allowance guard", () => {
     const harness = createHarness();
 
     expect(() => harness.wrapped(model, exhaustedContext, { maxTokens: 2_048 })).toThrowError(
-      EasyCompactionSafeSeamPause,
+      PlayerOneCompactionSafeSeamPause,
     );
     expect(harness.providerCall).not.toHaveBeenCalled();
     expect(harness.onPause).toHaveBeenCalledOnce();
     expect(harness.scheduler.getPendingRequest()).toMatchObject({
-      mechanism: "local_easy",
+      mechanism: "local_playerOne",
       cause: "output_allowance_exhausted",
       boundaries,
     });
@@ -87,7 +87,7 @@ describe("output allowance guard", () => {
     const harness = createHarness();
     const nearlyFull: Context = { systemPrompt: "x".repeat(26_000), messages: [] };
 
-    expect(() => harness.wrapped(model, nearlyFull, { maxTokens: 2_048 })).toThrowError(EasyCompactionSafeSeamPause);
+    expect(() => harness.wrapped(model, nearlyFull, { maxTokens: 2_048 })).toThrowError(PlayerOneCompactionSafeSeamPause);
     expect(harness.providerCall).not.toHaveBeenCalled();
     expect(harness.scheduler.getPendingRequest()).toMatchObject({
       cause: "output_allowance_exhausted",

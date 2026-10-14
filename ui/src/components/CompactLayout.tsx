@@ -5,7 +5,7 @@ import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 /**
  * The app shell for `?presentation=compact`: one chat, nothing around it.
  *
- * No topbar, no sidebar, no bottom bar, no admin rail -- a native Rider window
+ * No topbar, no sidebar, no bottom bar, no admin rail -- a native Sidekick window
  * or an extension side panel has its own chrome and its own navigation. The
  * page below is the ordinary chat with every widget it normally has; this
  * layout only removes the parts that would duplicate the host window.

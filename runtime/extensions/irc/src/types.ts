@@ -6,7 +6,7 @@ import type {
   GroupToolPolicyBySenderConfig,
   GroupToolPolicyConfig,
   MarkdownConfig,
-  EasyConfig,
+  PlayerOneConfig,
   BaseProbeResult,
 } from "./runtime-api.js";
 
@@ -71,8 +71,8 @@ export type IrcConfig = IrcAccountConfig & {
   defaultAccount?: string;
 };
 
-export type CoreConfig = EasyConfig & {
-  channels?: EasyConfig["channels"] & {
+export type CoreConfig = PlayerOneConfig & {
+  channels?: PlayerOneConfig["channels"] & {
     irc?: IrcConfig;
   };
 };

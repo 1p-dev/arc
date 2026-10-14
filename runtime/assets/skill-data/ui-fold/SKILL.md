@@ -4,7 +4,7 @@ description: "The global Fold page (/admin/fold): health, indexed content, memor
 tags: [indexing, index, reindex, re-index, full-reindex, index-changes, incremental, health, skipped-files, token-usage, memory-count, pause, resume, search]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "🪺"
 disable-model-invocation: true
 ---

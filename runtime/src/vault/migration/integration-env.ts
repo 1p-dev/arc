@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeOptionalAccountId } from "../../routing/account-id.js";
 import type { VaultMigrationCandidate, VaultMigrationUnknownCandidate } from "./types.js";
 
@@ -117,7 +117,7 @@ const INTEGRATION_ENVIRONMENT_BINDINGS: readonly IntegrationEnvironmentBinding[]
     activeWith: ["LINE_CHANNEL_ACCESS_TOKEN"],
   },
   {
-    envName: "EASY_TWITCH_ACCESS_TOKEN",
+    envName: "PLAYER_ONE_TWITCH_ACCESS_TOKEN",
     channelId: "twitch",
     targetPath: "channels.twitch.accessToken",
   },
@@ -214,13 +214,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function hasConfiguredChannel(config: EasyConfig | undefined, channelId: string): boolean {
+function hasConfiguredChannel(config: PlayerOneConfig | undefined, channelId: string): boolean {
   const channels = config?.channels as Record<string, unknown> | undefined;
   const channel = channels?.[channelId];
   return isRecord(channel) && channel.enabled !== false;
 }
 
-function configuredPlugin(config: EasyConfig | undefined, pluginId: string): Record<string, unknown> | undefined {
+function configuredPlugin(config: PlayerOneConfig | undefined, pluginId: string): Record<string, unknown> | undefined {
   const plugins = config?.plugins as Record<string, unknown> | undefined;
   const entries = isRecord(plugins?.entries) ? plugins.entries : undefined;
   const entry = isRecord(entries?.[pluginId]) ? entries[pluginId] : undefined;
@@ -288,7 +288,7 @@ function matrixScopedBindingForEnvironmentName(name: string): IntegrationEnviron
 
 function bindingIsActive(params: {
   binding: IntegrationEnvironmentBinding;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   env: EnvironmentMap;
 }): boolean {
   return (
@@ -300,7 +300,7 @@ function bindingIsActive(params: {
 
 function sourceValues(input: {
   env?: EnvironmentMap;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
 }): Array<{ sourceType: "process-env" | "config-env"; values: EnvironmentMap }> {
   const configValues = input.config?.env?.vars;
   return [
@@ -432,7 +432,7 @@ export function isKnownIntegrationEnvironmentName(name: string): boolean {
 export function discoverIntegrationEnvironmentCandidates(
   input: {
     env?: EnvironmentMap;
-    config?: EasyConfig;
+    config?: PlayerOneConfig;
   } = {},
 ): {
   candidates: VaultMigrationCandidate[];

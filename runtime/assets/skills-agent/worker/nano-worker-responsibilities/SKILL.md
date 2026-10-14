@@ -2,7 +2,7 @@
 name: nano-worker-responsibilities
 description: Worker boundary -- execute in your domain, handle ordinary task, skill and credential work, and redirect genuine platform administration such as agent lifecycle, config, flows, triggers and channels. Full list lives in `responsibilities`.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F3AF"
     always: false
 disable-model-invocation: true

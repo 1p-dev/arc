@@ -10,7 +10,7 @@
  * 1. The closure is 19 declarations, and every one of the five helpers it uses
  * was SHARED with the code that stays behind -- `loadAuthStore` alone had four
  * other call sites -- so they come across whole and `onboard-auth.ts` reaches
- * them back through the `easy/plugin-sdk/easy-onboard-status` seam until the
+ * them back through the `player-one/plugin-sdk/player-one-onboard-status` seam until the
  * rest of that file follows.
  *
  * The `onboard.status` RPC did NOT move with it. Its handler also calls
@@ -25,11 +25,11 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
-import { CONFIG_FILENAME, EASY_CONFIG_FILENAME, LEGACY_CONFIG_FILENAMES } from "../../canon/config-path.js";
+import { CONFIG_FILENAME, PLAYER_ONE_CONFIG_FILENAME, LEGACY_CONFIG_FILENAMES } from "../../canon/config-path.js";
 import {
-  resolveEasyCanonicalAuthDir,
-  resolveEasyConfigPath as getConfigPath,
-  resolveEasyStateDir as getStateDir,
+  resolvePlayerOneCanonicalAuthDir,
+  resolvePlayerOneConfigPath as getConfigPath,
+  resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
@@ -42,7 +42,7 @@ import { isAuthSingleStore } from "./symlinks.js";
 import type { AuthProfileCredential as CoreAuthProfileCredential } from "./types.js";
 
 /** The plugin reached this through the seam's zero-arg alias; keep the shape. */
-const getCanonicalAuthDir = (): string => resolveEasyCanonicalAuthDir();
+const getCanonicalAuthDir = (): string => resolvePlayerOneCanonicalAuthDir();
 
 // node:sqlite is loaded via createRequire (not a static import) so esbuild
 // leaves it as a runtime require rather than trying to bundle a built-in --
@@ -139,7 +139,7 @@ function resolveDefaultAgentDir(stateDir: string): string {
 /**
  * Find all runtime config files across known directories.
  *
- * The config may live in stateDir (legacy/bare-metal) or ~/.openclaw/
+ * The config may live in stateDir (legacy/bare-metal) or ~/.1p/
  * (Docker/K8s). Returns deduplicated paths to existing files only.
  */
 export function findConfigFiles(stateDir: string): string[] {
@@ -150,10 +150,10 @@ export function findConfigFiles(stateDir: string): string[] {
   const found: string[] = [];
   for (const dir of searchDirs) {
     // The canon's filename vocabulary: the old name, the pre-openclaw legacy
-    // one, and the Easy name a fresh install is born with (amended 1.1
+    // one, and the Player One name a fresh install is born with (amended 1.1
     // ruling). Probing only the old spellings reported "no config" on a
-    // fresh-easy install (census finding, rename chunk 1.1).
-    for (const name of [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, EASY_CONFIG_FILENAME]) {
+    // fresh-player-one install (census finding, rename chunk 1.1).
+    for (const name of [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, PLAYER_ONE_CONFIG_FILENAME]) {
       const p = path.join(dir, name);
       if (fs.existsSync(p)) {
         found.push(p);
@@ -281,7 +281,7 @@ export type ProviderInfo = {
    *  GEMINI_API_KEY -> "google"). Set on env-source rows so a migrated
    *  auth-profile lines up with what dispatch actually consults. */
   canonicalProvider?: string;
-  /** env rows only: where the key lives. "config" = openclaw.json env.vars
+  /** env rows only: where the key lives. "config" = 1p.json env.vars
    *  (config-removable, migrates hot); "process" = baked container/systemd env
    *  (migratable to the store, but the env var itself is not config-removable). */
   envSource?: "config" | "process";
@@ -309,7 +309,7 @@ export type ProviderInfo = {
    *  With `catalogueAccount` and this row's own credential it decides the
    *  account's kind, "API", "Subscription" or "Included". */
   catalogueBilling?: { perToken: boolean; plan: boolean };
-  /** The catalogue provider is the platform's own, provided with Easy (its
+  /** The catalogue provider is the platform's own, provided with Player One (its
    *  file's `included`). Present only then. */
   catalogueIncluded?: true;
   /** The page links of the catalogue provider this row belongs to (status,
@@ -605,7 +605,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
 
   // 2. Check well-known env vars -- the LEGACY credential path. Each present
   //    value is classified so the UI can offer a one-click MIGRATE to the store:
-  //    envSource = "config" (key is in openclaw.json env.vars -> removable, hot)
+  //    envSource = "config" (key is in 1p.json env.vars -> removable, hot)
   //    vs "process" (baked into the container/systemd env -> migratable to the
   //    store, but the var itself cannot be removed from config). migratable is
   //    false once an auth-profile for the canonical provider already exists.
@@ -633,7 +633,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     });
   }
 
-  // 3. Check config-level model providers (models.providers in openclaw.json).
+  // 3. Check config-level model providers (models.providers in 1p.json).
   // Operators configure providers (API key or secret/env ref) via the settings
   // UI / config.patch -- these live in the CONFIG, not auth-profiles.json, and
   // are what the runtime actually uses for inference. Without this, a fully
@@ -646,7 +646,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
 
   // Fold the providers store in (model-system v2 connection home): a connection
   // that lives only in providers.db -- seeded and then scrubbed out of
-  // openclaw.json before the scrub was retired, or written straight to the store
+  // 1p.json before the scrub was retired, or written straight to the store
   // by providers.connect -- does not show in `configProviders`, yet the runtime still
   // serves it via the runtime overlay. Config wins -- only add ids the config
   // lacks -- mirroring applyProvidersOverlay. The store carries connection only

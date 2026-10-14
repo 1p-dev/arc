@@ -4,7 +4,7 @@
  */
 
 import crypto from "node:crypto";
-import { stripProgressNoteLines } from "easy/plugin-sdk/text-runtime";
+import { stripProgressNoteLines } from "player-one/plugin-sdk/text-runtime";
 import type { SessionEntry } from "../api.js";
 import type { VoiceCallConfig } from "./config.js";
 import type { CoreAgentDeps, CoreConfig } from "./core-bridge.js";
@@ -12,7 +12,7 @@ import type { CoreAgentDeps, CoreConfig } from "./core-bridge.js";
 export type VoiceResponseParams = {
   /** Voice call config */
   voiceConfig: VoiceCallConfig;
-  /** Core OpenClaw config */
+  /** Core Player One config */
   coreConfig: CoreConfig;
   /** Injected host agent runtime */
   agentRuntime: CoreAgentDeps;

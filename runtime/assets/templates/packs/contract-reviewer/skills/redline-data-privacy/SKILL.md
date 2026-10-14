@@ -2,7 +2,7 @@
 name: redline-data-privacy
 description: "DPA / Article 28 review depth — the mandatory processor terms and the loud ones vendors omit, subprocessor flow-down and full-chain liability, cross-border transfer + TIA, breach-notice SLA, and the 2026 AI/training-data clauses a generic DPA never covers."
 parent: redline-core
-metadata: {"easy": {"emoji": "🛡️", "always": false}}
+metadata: {"player-one": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

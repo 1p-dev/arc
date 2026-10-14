@@ -54,11 +54,11 @@ import {
   reconcileFoldSourceAvailability,
   syncSources,
 } from "../../runtime/src/context-sources/service.js";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { resolveEffectiveContextSources } from "../../runtime/src/knowledge/context-source-resolver.js";
 import {
   FOLD_SOURCE_UNREACHABLE_TRUST_MS,
@@ -109,7 +109,7 @@ function json(body: unknown, status = 200): Response {
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "fold-source-availability-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   vi.stubEnv("FOLD_URL", ENDPOINT);
   vi.stubEnv("FOLD_TOKEN", "test-token");
@@ -148,9 +148,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -232,7 +232,7 @@ describe("#700 a discovered source whose project vanished from the endpoint", ()
     // Fold scopes /projects per credential. A row searched with a captured
     // token can name a project this instance's own token cannot see, so the
     // endpoint's list says nothing about it.
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("UPDATE fold_sources SET config_json = ?, fold_project_id = ? WHERE id = ?")
       .run(
         JSON.stringify({ slug: "private", url: ENDPOINT, tokenVar: "FOLD_TOKEN", credentialRef: "vault:secret" }),
@@ -243,7 +243,7 @@ describe("#700 a discovered source whose project vanished from the endpoint", ()
     expect(getFoldSource("fold:roll-check-probe")?.availability).toBe("ok");
 
     // Control: the same row without the captured credential is marked.
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("UPDATE fold_sources SET config_json = ? WHERE id = ?")
       .run(
         JSON.stringify({ slug: "private", url: ENDPOINT, tokenVar: "FOLD_TOKEN" }),
@@ -259,7 +259,7 @@ describe("#700 a discovered source whose project vanished from the endpoint", ()
     // slug is. The search really runs, so the row is not missing. Driven
     // through the reconcile rather than the catalogue sync, because the sync
     // would repair the identity from the endpoint's own list first.
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("UPDATE fold_sources SET fold_project_id = ? WHERE id = ?")
       .run("00000000-0000-4000-8000-000000000000", "fold:live-catalogue");
     await reconcileFoldSourceAvailability();
@@ -337,7 +337,7 @@ describe("#700 stale rows are removed, on a window", () => {
     // One of them is re-observed six days later, which restamps nothing --
     // the timestamp says when the row entered the state, not when we last
     // looked -- so both are nine days old here.
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("UPDATE fold_sources SET availability_checked_at = ? WHERE id = ?")
       .run("2026-09-05T00:00:00.000Z", "fold:live-catalogue");
 
@@ -380,7 +380,7 @@ describe("#700 rows written before the column exists", () => {
     // a non-empty destination, and this case seeds the table by hand.
     expect(listSources()).toEqual([]);
     // The upgrade case: a row created by an older build, read by this one.
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO fold_sources (id, name, description, config_json, created_at, updated_at,
                                    endpoint_url, fold_project_id, is_manual)
@@ -458,7 +458,7 @@ describe("#700 what the sweep says about itself", () => {
       [{ id: "fold:roll-check-probe", availability: "missing", reason: "gone" }],
       new Date("2026-01-01T00:00:00.000Z"),
     );
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("UPDATE fold_sources SET config_json = ? WHERE id = ?")
       .run(
         JSON.stringify({ slug: "live-catalogue", url: ENDPOINT, tokenVar: "FOLD_TOKEN", credentialRef: "vault:secret" }),
@@ -488,7 +488,7 @@ describe("#700 an endpoint whose credential resolver throws", () => {
   /** A row on the second endpoint, seeded after the store is open so the
    *  one-shot legacy import (which refuses a non-empty destination) has run. */
   function seedSecondEndpointSource(): void {
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO fold_sources (id, name, description, config_json, created_at, updated_at,
                                    endpoint_url, fold_project_id, is_manual)
@@ -556,13 +556,13 @@ describe("a repository project's origin reaches the source config, and no secret
     liveProjects = [
       {
         id: "project-repo",
-        slug: "agency-agent",
-        name: "Easy repository",
+        slug: "player-one",
+        name: "Player One repository",
         extra: {
           provider: "github",
-          root_path: "/data/repos/agency-agent/agency-agent-agency-agent",
-          remote_owner: "agency-agent",
-          remote_repo: "agency-agent",
+          root_path: "/data/repos/player-one/player-one-player-one",
+          remote_owner: "player-one",
+          remote_repo: "player-one",
           remote_branch: "main",
           // A hostile or future answer: none of this may be stored.
           access_token: "ghp_fixture-secret",
@@ -572,14 +572,14 @@ describe("a repository project's origin reaches the source config, and no secret
       },
     ];
     await syncSources();
-    const config = getFoldSource("fold:agency-agent")?.config as Record<string, unknown>;
+    const config = getFoldSource("fold:player-one")?.config as Record<string, unknown>;
     expect(config).toMatchObject({
-      slug: "agency-agent",
+      slug: "player-one",
       projectId: "project-repo",
       provider: "github",
-      rootPath: "/data/repos/agency-agent/agency-agent-agency-agent",
-      remoteOwner: "agency-agent",
-      remoteRepo: "agency-agent",
+      rootPath: "/data/repos/player-one/player-one-player-one",
+      remoteOwner: "player-one",
+      remoteRepo: "player-one",
       remoteBranch: "main",
     });
     expect(Object.keys(config).toSorted()).toEqual(

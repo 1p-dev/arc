@@ -2,7 +2,7 @@
 name: osint-website-analyst
 parent: footprint-core
 description: "Live website intel — pulling archives, headers, tech-stack, and content-over-time the way an analyst does it, not the way the tool blog says."
-metadata: {"easy": {"emoji": "🌐", "always": false}}
+metadata: {"player-one": {"emoji": "🌐", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { hasWebSearchProviderCredential, resolveWebSearchProviderId } from "../web-search/runtime.js";
 import { listBundledWebSearchProviderIdsForPlugin } from "./bundled-web-search-provider-ids.js";
 import { listBundledWebSearchProviders } from "./bundled-web-search.js";
@@ -171,7 +171,7 @@ describe("a bundled web-search plugin enabled by its key", () => {
   });
 
   it("lists a provider whose key is in the environment it is given", () => {
-    const config: EasyConfig = { plugins: { entries: { tavily: { config: {} } } } };
+    const config: PlayerOneConfig = { plugins: { entries: { tavily: { config: {} } } } };
     const listed = (env: NodeJS.ProcessEnv) =>
       resolveBundledPluginWebSearchProviders({ config, env }).map((provider) => provider.pluginId);
     expect(listed({ ...process.env, TAVILY_API_KEY: "tvly-key" })).toContain("tavily");
@@ -179,10 +179,10 @@ describe("a bundled web-search plugin enabled by its key", () => {
   });
 
   it("keeps the auto-detect order when several providers have keys and none is named", () => {
-    const config = (entries: NonNullable<NonNullable<EasyConfig["plugins"]>["entries"]>): EasyConfig => ({
+    const config = (entries: NonNullable<NonNullable<PlayerOneConfig["plugins"]>["entries"]>): PlayerOneConfig => ({
       plugins: { entries },
     });
-    const pick = (cfg: EasyConfig) =>
+    const pick = (cfg: PlayerOneConfig) =>
       resolveWebSearchProviderId({
         config: cfg,
         search: cfg.tools?.web?.search,
@@ -218,7 +218,7 @@ describe("a bundled web-search plugin enabled by its key", () => {
     it.each(keyed.map((provider) => [provider.id, provider] as const))(
       "%s: its plugin config, its search config and its environment variables",
       (_id, provider) => {
-        const viaPluginConfig: EasyConfig = { plugins: { entries: { [provider.pluginId]: keyedEntry(vaultRef) } } };
+        const viaPluginConfig: PlayerOneConfig = { plugins: { entries: { [provider.pluginId]: keyedEntry(vaultRef) } } };
         expect(hasWebSearchProviderCredential(provider, viaPluginConfig)).toBe(true);
         expect(
           hasBundledWebSearchPluginKey({ pluginId: provider.pluginId, rootConfig: viaPluginConfig, env: {} }),
@@ -232,7 +232,7 @@ describe("a bundled web-search plugin enabled by its key", () => {
           if (!provider.getCredentialValue(search)) {
             continue;
           }
-          const viaSearch = { tools: { web: { search } } } as EasyConfig;
+          const viaSearch = { tools: { web: { search } } } as PlayerOneConfig;
           expect(hasWebSearchProviderCredential(provider, viaSearch)).toBe(true);
           expect(hasBundledWebSearchPluginKey({ pluginId: provider.pluginId, rootConfig: viaSearch, env: {} })).toBe(
             true,

@@ -1,7 +1,7 @@
 {
-  "name": "@openclaw/zalouser",
+  "name": "@player-one/zalouser",
   "version": "2026.3.22",
-  "description": "Easy Zalo Personal Account plugin via native zca-js integration",
+  "description": "Player One Zalo Personal Account plugin via native zca-js integration",
   "type": "module",
   "dependencies": {
     "@sinclair/typebox": "0.34.48",
@@ -9,17 +9,17 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "easy": "workspace:*"
+    "player-one": "workspace:*"
   },
   "peerDependencies": {
-    "easy": ">=2026.3.22"
+    "player-one": ">=2026.3.22"
   },
   "peerDependenciesMeta": {
-    "easy": {
+    "player-one": {
       "optional": true
     }
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],
@@ -41,7 +41,7 @@
       "quickstartAllowFrom": false
     },
     "install": {
-      "npmSpec": "@openclaw/zalouser",
+      "npmSpec": "@player-one/zalouser",
       "localPath": "extensions/zalouser",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

@@ -66,15 +66,15 @@ beforeEach(() => {
   // reason.
   resetA2aPairingDecoysForTests();
   env = createA2aTestEnvironment("a2a-route-");
-  previousPublicUrl = process.env.EASY_GATEWAY_PUBLIC_URL;
-  process.env.EASY_GATEWAY_PUBLIC_URL = origin;
+  previousPublicUrl = process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = origin;
 });
 
 afterEach(() => {
   if (previousPublicUrl === undefined) {
-    delete process.env.EASY_GATEWAY_PUBLIC_URL;
+    delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
   } else {
-    process.env.EASY_GATEWAY_PUBLIC_URL = previousPublicUrl;
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = previousPublicUrl;
   }
   env.dispose();
 });
@@ -200,7 +200,7 @@ function unknownShareToken(): string {
 describe("the pairing route's rate limit behind a proxy", () => {
   function trustLoopbackProxy(): void {
     fs.writeFileSync(
-      path.join(env.directory, "easy.json"),
+      path.join(env.directory, "1p.json"),
       `${JSON.stringify({ agents: { list: [] }, gateway: { trustedProxies: ["127.0.0.1"] } })}\n`,
     );
     clearConfigCache();
@@ -1129,7 +1129,7 @@ describe("a signed pairing request is single-use", () => {
     expect(spentNonces().map((row) => row.key_id)).toEqual([keys.keyId]);
   });
 
-  it("refuses a nonce longer than any Easy signer sends, and writes nothing for it", async () => {
+  it("refuses a nonce longer than any Player One signer sends, and writes nothing for it", async () => {
     const link = (await publish("researcher", "Rae")).shareToken ?? "";
     const keys = createA2aTestKeys();
     const signed = await sign(

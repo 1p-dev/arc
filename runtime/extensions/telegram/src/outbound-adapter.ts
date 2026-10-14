@@ -1,9 +1,9 @@
-import type { ChannelOutboundAdapter } from "easy/plugin-sdk/channel-send-result";
-import { attachChannelToResult, createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
-import { resolveInteractiveTextFallback } from "easy/plugin-sdk/interactive-runtime";
-import { resolveOutboundSendDep, type OutboundSendDeps } from "easy/plugin-sdk/outbound-runtime";
-import { resolvePayloadMediaUrls, sendPayloadMediaSequenceOrFallback } from "easy/plugin-sdk/reply-payload";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
+import type { ChannelOutboundAdapter } from "player-one/plugin-sdk/channel-send-result";
+import { attachChannelToResult, createAttachedChannelResultAdapter } from "player-one/plugin-sdk/channel-send-result";
+import { resolveInteractiveTextFallback } from "player-one/plugin-sdk/interactive-runtime";
+import { resolveOutboundSendDep, type OutboundSendDeps } from "player-one/plugin-sdk/outbound-runtime";
+import { resolvePayloadMediaUrls, sendPayloadMediaSequenceOrFallback } from "player-one/plugin-sdk/reply-payload";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
 import type { TelegramInlineButtons } from "./button-types.js";
 import { resolveTelegramInlineButtons } from "./button-types.js";
 import { markdownToTelegramHtmlChunks } from "./format.js";

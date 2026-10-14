@@ -2,7 +2,7 @@
 name: email-reengagement-specialist
 parent: email-core
 description: Re-engagement and sunset mechanics — the dormancy thresholds, trap-recycling timing, and why pruning lifts the survivors.
-metadata: {"easy": {"emoji": "🔥", "always": false}}
+metadata: {"player-one": {"emoji": "🔥", "always": false}}
 disable-model-invocation: true
 ---
 

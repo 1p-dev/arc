@@ -94,7 +94,7 @@ describe("formatMemoryPressureLine", () => {
     expect(text).toBe(
       "4300 MiB of 6144 MiB (70%), plus 310 MiB reclaimable file cache; the machine can honour only" +
         " 5245 MiB of that today, which is what command admission is working to; 2764 MiB above the" +
-        " 1536 MiB guaranteed to this instance, which is what a host sheds first; Easy's own heap is" +
+        " 1536 MiB guaranteed to this instance, which is what a host sheds first; Player One's own heap is" +
         " 2100 MiB of its 2400 MiB cap, which is the ceiling the process itself dies at",
     );
   });
@@ -103,7 +103,7 @@ describe("formatMemoryPressureLine", () => {
     // The real kill line on every tenant is the uniform 2400 MiB heap cap,
     // whatever the container size. A container figure that reads healthy while
     // the heap is nearly full is how an operator gets misled.
-    expect(line({}, heap(2100, 2400))).toContain("Easy's own heap is 2100 MiB of its 2400 MiB cap");
+    expect(line({}, heap(2100, 2400))).toContain("Player One's own heap is 2100 MiB of its 2400 MiB cap");
     expect(line({}, heap(600, 2400))).not.toContain("heap");
   });
 

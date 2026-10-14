@@ -45,7 +45,7 @@ type ReleasedAttempt = { result: string; at: number };
 // second time behind the seam, and a module-local map would let one evaluation
 // mark what the other never reads.
 const RELEASED: Map<string, ReleasedAttempt> = resolveGlobalSingleton(
-  Symbol.for("easy.jobs.task-attempt.released"),
+  Symbol.for("player-one.jobs.task-attempt.released"),
   () => new Map<string, ReleasedAttempt>(),
 );
 

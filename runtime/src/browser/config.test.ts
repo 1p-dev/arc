@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EasySchema } from "../config/zod-schema.js";
+import { PlayerOneSchema } from "../config/zod-schema.js";
 import { withEnv } from "../test-utils/env.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveBrowserConfig, resolveProfile, shouldStartLocalBrowserServer } from "./config.js";
@@ -70,11 +70,11 @@ describe("browser config", () => {
   });
 
   it("validates positive fractional idle hours and rejects zero", () => {
-    expect(EasySchema.safeParse({ browser: { idleFailsafe: { idleHours: 0.25 } } }).success).toBe(true);
-    expect(EasySchema.safeParse({ browser: { idleFailsafe: { idleHours: 0 } } }).success).toBe(false);
+    expect(PlayerOneSchema.safeParse({ browser: { idleFailsafe: { idleHours: 0.25 } } }).success).toBe(true);
+    expect(PlayerOneSchema.safeParse({ browser: { idleFailsafe: { idleHours: 0 } } }).success).toBe(false);
   });
 
-  it("presents the legacy OpenClaw profile as Easy without moving its user data", () => {
+  it("presents the legacy Player One profile as Player One without moving its user data", () => {
     const resolved = resolveBrowserConfig({
       defaultProfile: "openclaw",
       profiles: {
@@ -92,8 +92,8 @@ describe("browser config", () => {
     expect(resolveProfile(resolved, "easy")?.userDataDir).toMatch(/[\\/]browser[\\/]openclaw[\\/]user-data$/);
   });
 
-  it("derives default ports from EASY_GATEWAY_PORT when unset", () => {
-    withEnv({ EASY_GATEWAY_PORT: "19001" }, () => {
+  it("derives default ports from PLAYER_ONE_GATEWAY_PORT when unset", () => {
+    withEnv({ PLAYER_ONE_GATEWAY_PORT: "19001" }, () => {
       const resolved = resolveBrowserConfig(undefined);
       expect(resolved.controlPort).toBe(19003);
       expect(resolveProfile(resolved, "chrome-relay")).toBe(null);
@@ -105,7 +105,7 @@ describe("browser config", () => {
   });
 
   it("derives default ports from gateway.port when env is unset", () => {
-    withEnv({ EASY_GATEWAY_PORT: undefined }, () => {
+    withEnv({ PLAYER_ONE_GATEWAY_PORT: undefined }, () => {
       const resolved = resolveBrowserConfig(undefined, { gateway: { port: 19011 } });
       expect(resolved.controlPort).toBe(19013);
       expect(resolveProfile(resolved, "chrome-relay")).toBe(null);

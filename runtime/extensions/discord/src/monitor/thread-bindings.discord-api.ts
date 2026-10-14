@@ -1,6 +1,6 @@
 import { ChannelType, Routes } from "discord-api-types/v10";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { createDiscordRestClient } from "../client.js";
 import { sendMessageDiscord, sendWebhookMessageDiscord } from "../send.js";
 import { createThreadDiscord } from "../send.messages.js";
@@ -113,7 +113,7 @@ export function isDiscordThreadGoneError(err: unknown): boolean {
 }
 
 export async function maybeSendBindingMessage(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   record: ThreadBindingRecord;
   text: string;
   preferWebhook?: boolean;
@@ -149,7 +149,7 @@ export async function maybeSendBindingMessage(params: {
 }
 
 export async function createWebhookForChannel(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   accountId: string;
   token?: string;
   channelId: string;
@@ -164,7 +164,7 @@ export async function createWebhookForChannel(params: {
     ).rest;
     const created = (await rest.post(Routes.channelWebhooks(params.channelId), {
       body: {
-        name: "OpenClaw Agents",
+        name: "Player One Agents",
       },
     })) as { id?: string; token?: string };
     const webhookId = typeof created?.id === "string" ? created.id.trim() : "";
@@ -214,7 +214,7 @@ export function findReusableWebhook(params: { accountId: string; channelId: stri
 }
 
 export async function resolveChannelIdForBinding(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   accountId: string;
   token?: string;
   threadId: string;
@@ -259,7 +259,7 @@ export async function resolveChannelIdForBinding(params: {
 }
 
 export async function createThreadForBinding(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   accountId: string;
   token?: string;
   channelId: string;

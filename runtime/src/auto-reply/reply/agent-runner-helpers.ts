@@ -1,4 +1,4 @@
-import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { SessionStore } from "../../config/sessions.js";
 import { isAudioFileName } from "../../media/mime.js";
 import { normalizeVerboseLevel, type VerboseLevel } from "../thinking.js";

@@ -7,7 +7,7 @@ import {
   type CaptureChatTrashProofParams,
   type ChatTrashLineageStatus,
   type ChatTrashProofSnapshotV1,
-} from "easy/plugin-sdk/chat-catalog";
+} from "player-one/plugin-sdk/chat-catalog";
 import {
   getCompactionReport,
   repairSessionReports,
@@ -18,7 +18,7 @@ import {
   type CompactionReportRecord,
 } from "../../runtime/src/gateway/compaction-reports-store.js";
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({
+vi.mock("player-one/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
 }));
 
@@ -98,8 +98,8 @@ vi.mock("../../runtime/src/gateway/session-utils.js", () => ({
   },
 }));
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import {
   trashChatCount,
   trashChatList,
@@ -116,7 +116,7 @@ import {
   deleteSessionProjectIds,
   getSessionProjectId,
   setSessionProjectIds,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import { sessionIndexHandlers } from "../../runtime/src/gateway/server-methods/session-index.js";
 import { trashHandlers } from "../../runtime/src/gateway/server-methods/trash.js";
 
@@ -158,7 +158,7 @@ import {
 
 let tmpDir: string;
 let authoritativeGroupMembers: AuthoritativeChatTrashGroupMember[] | null = null;
-const locatorSurfacePriorityBridge = Symbol.for("easy.session-locator.surface-priority");
+const locatorSurfacePriorityBridge = Symbol.for("player-one.session-locator.surface-priority");
 
 function loadTestTrashGroup(rootKey: string) {
   const members = authoritativeGroupMembers;

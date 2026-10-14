@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAccountEntry } from "../../routing/account-lookup.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../../routing/session-key.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
@@ -33,7 +33,7 @@ export type ConfigWriteAuthorizationResult =
     };
 
 export function resolveChannelConfigWrites(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channelId?: ChannelId | null;
   accountId?: string | null;
 }): boolean {
@@ -47,7 +47,7 @@ export function resolveChannelConfigWrites(params: {
 }
 
 export function authorizeConfigWrite(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   origin?: ConfigWriteScope;
   target?: ConfigWriteTarget;
   allowBypass?: boolean;
@@ -173,7 +173,7 @@ function listConfigWriteTargetScopes(target?: ConfigWriteTarget): ConfigWriteSco
   return [target.scope];
 }
 
-function resolveChannelConfig(cfg: EasyConfig, channelId?: ChannelId | null): ChannelConfigWithAccounts | undefined {
+function resolveChannelConfig(cfg: PlayerOneConfig, channelId?: ChannelId | null): ChannelConfigWithAccounts | undefined {
   if (!channelId) {
     return undefined;
   }

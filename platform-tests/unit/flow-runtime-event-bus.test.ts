@@ -12,9 +12,9 @@
  * purpose.
  *
  * The subject is `runtime/src/flowdown/runtime/event-bus.ts`; plugin modules
- * reach it through the `easy/plugin-sdk/easy-flowdown` seam. The two-graph
+ * reach it through the `player-one/plugin-sdk/player-one-flowdown` seam. The two-graph
  * proof for the shared emitter is
- * `runtime/src/plugin-sdk/easy-flowdown.plugin-graph-singleton.test.ts`.
+ * `runtime/src/plugin-sdk/player-one-flowdown.plugin-graph-singleton.test.ts`.
  */
 
 import type { EventEmitter } from "node:events";

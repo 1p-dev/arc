@@ -1,35 +1,35 @@
-import { resolveIdentityNamePrefix } from "easy/plugin-sdk/agent-runtime";
-import { resolveInboundSessionEnvelopeContext, toLocationContext } from "easy/plugin-sdk/channel-inbound";
-import { formatInboundEnvelope } from "easy/plugin-sdk/channel-inbound";
-import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
-import { shouldComputeCommandAuthorized } from "easy/plugin-sdk/command-auth";
-import type { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import { recordSessionMetaFromInbound } from "easy/plugin-sdk/config-runtime";
+import { resolveIdentityNamePrefix } from "player-one/plugin-sdk/agent-runtime";
+import { resolveInboundSessionEnvelopeContext, toLocationContext } from "player-one/plugin-sdk/channel-inbound";
+import { formatInboundEnvelope } from "player-one/plugin-sdk/channel-inbound";
+import { createChannelReplyPipeline } from "player-one/plugin-sdk/channel-reply-pipeline";
+import { shouldComputeCommandAuthorized } from "player-one/plugin-sdk/command-auth";
+import type { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
+import { recordSessionMetaFromInbound } from "player-one/plugin-sdk/config-runtime";
 import {
   deriveInboundMessageHookContext,
   fireAndForgetHook,
   toPluginMessageContext,
   toPluginMessageReceivedEvent,
-} from "easy/plugin-sdk/hook-runtime";
-import { getAgentScopedMediaLocalRoots } from "easy/plugin-sdk/media-runtime";
-import { getGlobalHookRunner } from "easy/plugin-sdk/plugin-runtime";
-import { buildHistoryContextFromEntries, type HistoryEntry } from "easy/plugin-sdk/reply-history";
-import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
-import { resolveChunkMode, resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
-import type { getReplyFromConfig } from "easy/plugin-sdk/reply-runtime";
-import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
-import { dispatchReplyWithBufferedBlockDispatcher } from "easy/plugin-sdk/reply-runtime";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
-import { resolveInboundLastRouteSessionKey, type resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import type { getChildLogger } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/hook-runtime";
+import { getAgentScopedMediaLocalRoots } from "player-one/plugin-sdk/media-runtime";
+import { getGlobalHookRunner } from "player-one/plugin-sdk/plugin-runtime";
+import { buildHistoryContextFromEntries, type HistoryEntry } from "player-one/plugin-sdk/reply-history";
+import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
+import { resolveChunkMode, resolveTextChunkLimit } from "player-one/plugin-sdk/reply-runtime";
+import type { getReplyFromConfig } from "player-one/plugin-sdk/reply-runtime";
+import { finalizeInboundContext } from "player-one/plugin-sdk/reply-runtime";
+import { dispatchReplyWithBufferedBlockDispatcher } from "player-one/plugin-sdk/reply-runtime";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
+import { resolveInboundLastRouteSessionKey, type resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import type { getChildLogger } from "player-one/plugin-sdk/runtime-env";
 import {
   readStoreAllowFromForDmPolicy,
   resolvePinnedMainDmOwnerFromAllowlist,
   resolveDmGroupAccessWithCommandGate,
-} from "easy/plugin-sdk/security-runtime";
-import { jidToE164, normalizeE164 } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/security-runtime";
+import { jidToE164, normalizeE164 } from "player-one/plugin-sdk/text-runtime";
 import { resolveWhatsAppAccount } from "../../accounts.js";
 import { newConnectionId } from "../../reconnect.js";
 import { formatError } from "../../session.js";

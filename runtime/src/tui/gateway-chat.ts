@@ -61,7 +61,7 @@ function throwGatewayAuthResolutionError(reason: string): never {
   throw new Error(
     [
       reason,
-      "Fix: set EASY_GATEWAY_TOKEN/EASY_GATEWAY_PASSWORD, pass --token/--password,",
+      "Fix: set PLAYER_ONE_GATEWAY_TOKEN/PLAYER_ONE_GATEWAY_PASSWORD, pass --token/--password,",
       "or resolve the configured secret provider for this credential.",
     ].join("\n"),
   );
@@ -154,7 +154,7 @@ export class GatewayChatClient {
       token: connection.token,
       password: connection.password,
       clientName: GATEWAY_CLIENT_NAMES.GATEWAY_CLIENT,
-      clientDisplayName: "openclaw-tui",
+      clientDisplayName: "player-one-tui",
       clientVersion: VERSION,
       platform: process.platform,
       mode: GATEWAY_CLIENT_MODES.UI,
@@ -267,8 +267,8 @@ export async function resolveGatewayConnection(opts: GatewayConnectionOptions): 
   const gatewayAuthMode = config.gateway?.auth?.mode;
   const isRemoteMode = config.gateway?.mode === "remote";
   const remote = config.gateway?.remote;
-  const envToken = trimToUndefined(env.EASY_GATEWAY_TOKEN);
-  const envPassword = trimToUndefined(env.EASY_GATEWAY_PASSWORD);
+  const envToken = trimToUndefined(env.PLAYER_ONE_GATEWAY_TOKEN);
+  const envPassword = trimToUndefined(env.PLAYER_ONE_GATEWAY_PASSWORD);
 
   const urlOverride = typeof opts.url === "string" && opts.url.trim().length > 0 ? opts.url.trim() : undefined;
   const explicitAuth = resolveExplicitGatewayAuth({ token: opts.token, password: opts.password });
@@ -374,7 +374,7 @@ export async function resolveGatewayConnection(opts: GatewayConnectionOptions): 
       explicitAuth.token ??
       localToken.value ??
       envToken ??
-      trimToUndefined(withCliGatewayCredential(env).EASY_GATEWAY_TOKEN);
+      trimToUndefined(withCliGatewayCredential(env).PLAYER_ONE_GATEWAY_TOKEN);
     if (!token) {
       throwGatewayAuthResolutionError(localToken.unresolvedRefReason ?? "Missing gateway auth token.");
     }

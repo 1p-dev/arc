@@ -3,7 +3,7 @@ name: shakedown-comms
 parent: shakedown
 description: Deep-dive shakedown probes for channels, webhooks, cron schedules and the operator surfaces; flows have their own deep dive in `shakedown-flows`. Load when the shakedown's Channels or Automation lane came back red or unclear, or when recent change landed in messaging, triggers or scheduling.
 metadata:
-  easy:
+  player-one:
     emoji: "📡"
     always: false
 disable-model-invocation: true

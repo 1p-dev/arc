@@ -76,7 +76,7 @@
  * evaluated several times per process (hook ctx vs runtime ctx vs each agent
  * ctx), so the profiler must be a process singleton -- the same pattern the
  * plugin's boot-era `__*` guards used (the boot sequence is runtime-owned
- * now, `src/gateway/easy-boot.ts`).
+ * now, `src/gateway/player-one-boot.ts`).
  * Each unique span name is recorded only the FIRST time it completes, so the
  * report stays a clean cold-boot picture despite register() firing ~6 times.
  *
@@ -105,7 +105,7 @@ const READY_GRACE_MS = 30_000;
 const HARD_STOP_MS = 420_000;
 const MAX_SAMPLES = 8192;
 const MAX_TABLE_PRINTS = 5;
-let reportPath = nodePath.join(os.tmpdir(), "easy-boot-timing.json");
+let reportPath = nodePath.join(os.tmpdir(), "player-one-boot-timing.json");
 
 /** Where the JSON report is written. Resolved through `os.tmpdir()` rather
  *  than written as a literal: instances lay out their filesystems differently. */
@@ -167,7 +167,7 @@ export type BootSpan = {
 type RssSample = { tOffsetMs: number; rssMb: number };
 
 type ProfilerState = {
-  /** process.uptime()*1000 at first profiler load = time spent in Easy
+  /** process.uptime()*1000 at first profiler load = time spent in Player One
    *  core before our plugin first registered. */
   anchorOffsetMs: number;
   /**
@@ -261,7 +261,7 @@ function rssMb(): number {
 // full GC right after each boot wave settles collapses the tail early, shrinking
 // the high-RSS window. GC only frees memory, so there is no OOM risk (unlike a
 // heap cap). Enabled at runtime via v8.setFlagsFromString so no --expose-gc
-// launch flag is needed. Escape hatch: EASY_BOOT_GC=off.
+// launch flag is needed. Escape hatch: PLAYER_ONE_BOOT_GC=off.
 
 let gcFn: (() => void) | null = null;
 let gcResolved = false;
@@ -288,14 +288,14 @@ function getGC(): (() => void) | null {
   return gcFn;
 }
 
-// Opt-in (EASY_BOOT_GC=on) -- OFF by default. Measured ineffective for the #89
+// Opt-in (PLAYER_ONE_BOOT_GC=on) -- OFF by default. Measured ineffective for the #89
 // boot spike: a forced gc() frees the transient boot GARBAGE (heapUsed dropped
 // 2212->398MB in one call) but V8 keeps the freed pages reserved, so RSS barely
 // moves (~80MB). Kept as a diagnostic (it logs heapUsed vs rss so you can see the
 // garbage-vs-reservation split), not a fix. Throttled + capped + sampler-only, so
 // runtime is never touched even when enabled.
 function samplerGC(st: ProfilerState, rssNow: number): void {
-  if (process.env.EASY_BOOT_GC !== "on") {
+  if (process.env.PLAYER_ONE_BOOT_GC !== "on") {
     return;
   }
   if (rssNow < 1500) {
@@ -331,7 +331,7 @@ function samplerGC(st: ProfilerState, rssNow: number): void {
 
 function getState(): ProfilerState {
   const g = globalThis as Record<string, unknown>;
-  let st = g.__easyBootProfiler as ProfilerState | undefined;
+  let st = g.__playerOneBootProfiler as ProfilerState | undefined;
   if (!st) {
     st = {
       anchorOffsetMs: nowMs(),
@@ -344,7 +344,7 @@ function getState(): ProfilerState {
       tablePrints: 0,
       stopped: false,
     };
-    g.__easyBootProfiler = st;
+    g.__playerOneBootProfiler = st;
   }
   return st;
 }
@@ -357,7 +357,7 @@ export function setBootLogger(logger: BootLogger): void {
   }
 }
 
-/** ms spent in Easy core before our plugin first loaded. */
+/** ms spent in Player One core before our plugin first loaded. */
 export function bootStartOffsetMs(): number {
   return getState().anchorOffsetMs;
 }
@@ -517,10 +517,10 @@ function ensureSampler(st: ProfilerState): void {
       st.samples.push({ tOffsetMs: nowMs(), rssMb: r });
     }
     samplerGC(st, r);
-    // #89 spike attribution: when EASY_BOOT_HEAPSNAPSHOT=1, write ONE heap
+    // #89 spike attribution: when PLAYER_ONE_BOOT_HEAPSNAPSHOT=1, write ONE heap
     // snapshot the moment RSS crosses 1.5GB -- i.e. at the transient boot peak
     // (steady state is well under this, so it only fires during a real spike).
-    if (!st.heapSnapDone && r > 1500 && process.env.EASY_BOOT_HEAPSNAPSHOT === "1") {
+    if (!st.heapSnapDone && r > 1500 && process.env.PLAYER_ONE_BOOT_HEAPSNAPSHOT === "1") {
       st.heapSnapDone = true;
       void (async () => {
         try {
@@ -752,14 +752,14 @@ export function bootRecord(span: Partial<BootSpan> & { name: string; wallMs: num
 // ---------------------------------------------------------------------------
 // Bounded-concurrency boot scheduler
 // ---------------------------------------------------------------------------
-// Runtime boot (easy-boot.ts) + register() fire ~12 heavy async tasks at once. Unbounded,
+// Runtime boot (player-one-boot.ts) + register() fire ~12 heavy async tasks at once. Unbounded,
 // they saturate the event loop and inflate every wall time 3-5x (the #89 live
 // trace shows nearly every task starting at ~+98s and running 38-95s under
 // mutual contention). Routing the heavy ones through the shared request-gate
 // semaphore caps how many run concurrently, keeping the loop responsive and
 // the peak RSS lower.
 //
-// Concurrency: EASY_BOOT_CONCURRENCY overrides; 0 disables the bound (restores
+// Concurrency: PLAYER_ONE_BOOT_CONCURRENCY overrides; 0 disables the bound (restores
 // the old fire-everything-at-once behaviour). Default 2: a mai sweep showed
 // boot peak RSS plateaus at concurrency 2 (cutting ~560MB of boot-task
 // stacking vs cpus-1, with no further gain at 1). The boot tasks are mostly
@@ -776,7 +776,7 @@ export async function bootRun<T>(name: string, fn: () => Promise<T>): Promise<T>
   if (st.stopped) {
     return fn();
   }
-  const gate = getGate("boot-tasks", gateWidthFromEnv("EASY_BOOT_CONCURRENCY", 2));
+  const gate = getGate("boot-tasks", gateWidthFromEnv("PLAYER_ONE_BOOT_CONCURRENCY", 2));
   return gate.run({}, () => bootTime(name, fn));
 }
 

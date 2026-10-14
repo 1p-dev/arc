@@ -1,5 +1,5 @@
-import type { PluginRuntime } from "easy/plugin-sdk/core";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
+import type { PluginRuntime } from "player-one/plugin-sdk/core";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
 import { buttonsFromInteractive, DEV_FAKE_DEFAULT_CONVERSATION_ID, normalizeDevFakeTarget } from "./channel.js";
 import { DEV_FAKE_CHANNEL_ID } from "./gate.js";
 import { DEV_FAKE_DEFAULT_ACCOUNT_ID, getDevFakeOutbox, type DevFakeOutbox } from "./outbox.js";

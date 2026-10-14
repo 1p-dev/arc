@@ -191,7 +191,7 @@ describe("session_digest content", () => {
   });
 
   // Typed system entries are stored as user rows; the digest Engram reads put
-  // an Easy Rider line and a mode change under "### Operator".
+  // a Sidekick line and a mode change under "### Operator".
   it("never puts a typed system entry under Operator, and keeps only the durable ones", async () => {
     const tool = createSessionDigestTool();
     const messages = typedEntryChatMessages();
@@ -205,7 +205,7 @@ describe("session_digest content", () => {
         "",
         "---",
         [
-          `### System:rider-mode-changed\n\n[system] ${TYPED_ENTRY_TEXT.rider}\n`,
+          `### System:sidekick-mode-changed\n\n[system] ${TYPED_ENTRY_TEXT.rider}\n`,
           `### System:mode-change\n\n[system] ${TYPED_ENTRY_TEXT.mode}\n`,
           `### Operator\n\n${OPERATOR_FIRST}\n`,
           `### Assistant\n\n${AGENT_FIRST}\n`,

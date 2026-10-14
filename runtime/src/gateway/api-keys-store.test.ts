@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ApiKeyScope } from "../canon/api-key-scopes.js";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
-import { EASY_DB_SCHEMA_VERSION, migrateEasyDb } from "../easy-db/schema.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { PLAYER_ONE_DB_SCHEMA_VERSION, migratePlayerOneDb } from "../player-one-db/schema.js";
 import {
   API_KEY_TOKEN_PREFIX,
   HISTORY_READ_SERVICE_KEY_NAME,
@@ -25,13 +25,13 @@ import {
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-db-api-keys-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-db-api-keys-"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -41,12 +41,12 @@ function storedRecord(id: string) {
 
 describe("api_keys migration", () => {
   it("creates the api_keys table idempotently and keeps the current schema version", () => {
-    const db = getEasyDb();
+    const db = getPlayerOneDb();
     const readSchemaVersion = () =>
-      (db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get() as { value?: string } | undefined)
+      (db.prepare("SELECT value FROM player_one_meta WHERE key = 'schema_version'").get() as { value?: string } | undefined)
         ?.value;
     const afterFirstMigration = readSchemaVersion();
-    migrateEasyDb(db); // Second run must be a no-op.
+    migratePlayerOneDb(db); // Second run must be a no-op.
     expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'api_keys'").get()).toEqual({
       name: "api_keys",
     });
@@ -61,14 +61,14 @@ describe("api_keys migration", () => {
     // the assertion above it makes, and that the stamp the runtime wrote is the
     // one the code says it should be, which is this. The deliberate tripwire
     // that a new migration must be acknowledged by a person lives in
-    // `easy-db/schema.test.ts`, where it is the subject rather than a detail.
-    expect(readSchemaVersion()).toBe(String(EASY_DB_SCHEMA_VERSION));
+    // `player-one-db/schema.test.ts`, where it is the subject rather than a detail.
+    expect(readSchemaVersion()).toBe(String(PLAYER_ONE_DB_SCHEMA_VERSION));
   });
 });
 
 describe("api_keys.contact_id", () => {
   it("is added to a table made before it, once, without a schema-version bump, and old rows read as no contact", () => {
-    closeEasyDb();
+    closePlayerOneDb();
     const path = join(directory, "legacy.db");
     // The table as it stood before harness keys: no contact_id column.
     const legacy = new DatabaseSync(path);
@@ -84,16 +84,16 @@ describe("api_keys.contact_id", () => {
       .run("ak_old", "old key", "ek_old", "hash-old", JSON.stringify(["completions"]), 1);
     legacy.close();
 
-    setEasyDbPathForTests(path);
-    const db = getEasyDb();
+    setPlayerOneDbPathForTests(path);
+    const db = getPlayerOneDb();
     const columns = () =>
       (db.prepare("PRAGMA table_info(api_keys)").all() as Array<{ name: string }>).map((column) => column.name);
     expect(columns()).toContain("contact_id");
-    migrateEasyDb(db); // Idempotent: a second run adds nothing and does not throw.
+    migratePlayerOneDb(db); // Idempotent: a second run adds nothing and does not throw.
     expect(columns().filter((name) => name === "contact_id")).toHaveLength(1);
     expect(
-      (db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get() as { value: string }).value,
-    ).toBe(String(EASY_DB_SCHEMA_VERSION));
+      (db.prepare("SELECT value FROM player_one_meta WHERE key = 'schema_version'").get() as { value: string }).value,
+    ).toBe(String(PLAYER_ONE_DB_SCHEMA_VERSION));
     expect(storedRecord("ak_old")).toMatchObject({ name: "old key", scopes: ["completions"], contactId: null });
   });
 });
@@ -145,7 +145,7 @@ describe("harness keys (MCP scopes)", () => {
 
   it("keeps MCP scopes when it reads a row back, and drops a scope nobody knows", () => {
     const { record } = createApiKey({ name: "harness", scopes: ["mcp.memory", "mcp.decide"], contactId: "contact_1" });
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("UPDATE api_keys SET scopes_json = ? WHERE id = ?")
       .run(JSON.stringify(["mcp.memory", "mcp.admin", "mcp.decide"]), record.id);
     expect(storedRecord(record.id)?.scopes).toEqual(["mcp.memory", "mcp.decide"]);
@@ -183,7 +183,7 @@ describe("createApiKey", () => {
     expect(record.lastUsedAt).toBeNull();
     expect(record.useCount).toBe(0);
 
-    const row = getEasyDb().prepare("SELECT * FROM api_keys WHERE id = ?").get(record.id) as
+    const row = getPlayerOneDb().prepare("SELECT * FROM api_keys WHERE id = ?").get(record.id) as
       | Record<string, unknown>
       | undefined;
     expect(row).toBeDefined();
@@ -385,7 +385,7 @@ describe("reissueApiKey", () => {
     expect(reissued!.record).toEqual({ ...before, keyPrefix: reissued!.token.slice(0, 12) });
     expect(storedRecord(created.record.id)).toEqual(reissued!.record);
     expect(listApiKeys()).toHaveLength(1);
-    const row = getEasyDb().prepare("SELECT key_hash FROM api_keys WHERE id = ?").get(created.record.id) as {
+    const row = getPlayerOneDb().prepare("SELECT key_hash FROM api_keys WHERE id = ?").get(created.record.id) as {
       key_hash: string;
     };
     expect(row.key_hash).toBe(hashApiKey(reissued!.token));

@@ -6,7 +6,7 @@ tags: [foodora, food, delivery, orders, deliveroo, tracking]
 homepage: https://ordercli.sh
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "🛵",
         "requires": { "bins": ["ordercli"] },
@@ -76,5 +76,5 @@ Deliveroo (WIP, not working yet)
 
 Notes
 
-- Use `--config /tmp/easy/managed/ordercli.json` for testing.
+- Use `--config /tmp/player-one/managed/ordercli.json` for testing.
 - Confirm before any reorder or cart-changing action.

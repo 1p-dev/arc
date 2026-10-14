@@ -377,15 +377,15 @@ importers:
         specifier: ^0.1.1
         version: 0.1.1
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
   extensions/duckduckgo: {}
 
-  extensions/easy-models:
+  extensions/player-one-models:
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -415,7 +415,7 @@ importers:
       '@types/nodemailer':
         specifier: ^6.4.17
         version: 6.4.24
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -438,7 +438,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -454,7 +454,7 @@ importers:
         specifier: ^10.7.0
         version: 10.7.0
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -474,7 +474,7 @@ importers:
 
   extensions/line:
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -514,7 +514,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -530,7 +530,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -538,7 +538,7 @@ importers:
 
   extensions/memory-core:
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -580,7 +580,7 @@ importers:
         specifier: ^13.0.2
         version: 13.0.2
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -590,7 +590,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -603,7 +603,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -680,7 +680,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -722,7 +722,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -737,7 +737,7 @@ importers:
         specifier: ^1.6.1
         version: 1.6.1
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -756,7 +756,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 
@@ -772,7 +772,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      easy:
+      player-one:
         specifier: workspace:*
         version: link:../..
 

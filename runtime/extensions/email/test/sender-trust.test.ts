@@ -7,7 +7,7 @@
  * and to flows; it only carries `SenderIdentityUnverified`, which the gateway
  * reads as "this From lends no owner authority".
  */
-import type { PluginRuntime } from "easy/plugin-sdk/core";
+import type { PluginRuntime } from "player-one/plugin-sdk/core";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { composeAgentBody, dispatchAcceptedEmail } from "../src/dispatch.js";
 import { DedupeCache } from "../src/inbound/dedupe.js";
@@ -20,8 +20,8 @@ import type { ResolvedEmailAccount } from "../src/types.js";
 const systemEntries = vi.hoisted(() => ({ append: vi.fn(async () => ({ ok: true })) }));
 // The seam a notice in the operator's chat is written through. The daily
 // sender-trust notice used it; nothing in a downgrade may.
-vi.mock("easy/plugin-sdk/system-entry", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/system-entry")>()),
+vi.mock("player-one/plugin-sdk/system-entry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("player-one/plugin-sdk/system-entry")>()),
   appendSystemEntryInSessionLane: systemEntries.append,
 }));
 

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resetAgentRunContextForTest } from "../infra/agent-events.js";
 
 const hoisted = vi.hoisted(() => ({
-  loadConfigMock: vi.fn<() => EasyConfig>(),
+  loadConfigMock: vi.fn<() => PlayerOneConfig>(),
   findSessionEntriesBySessionIdMock: vi.fn(),
 }));
 
@@ -57,7 +57,7 @@ describe("resolveSessionKeyForRun", () => {
   });
 
   it("resolves run ids with an indexed lookup and caches the result", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       session: {
         store: "/custom/root/agents/{agentId}/sessions/sessions.json",
       },

@@ -3,8 +3,8 @@ import { shouldSkipRespawnForArgv } from "./cli/respawn-policy.js";
 import { isTruthyEnvValue } from "./infra/env.js";
 
 export const EXPERIMENTAL_WARNING_FLAG = "--disable-warning=ExperimentalWarning";
-export const EASY_NODE_OPTIONS_READY = "EASY_NODE_OPTIONS_READY";
-export const EASY_NODE_EXTRA_CA_CERTS_READY = "EASY_NODE_EXTRA_CA_CERTS_READY";
+export const PLAYER_ONE_NODE_OPTIONS_READY = "PLAYER_ONE_NODE_OPTIONS_READY";
+export const PLAYER_ONE_NODE_EXTRA_CA_CERTS_READY = "PLAYER_ONE_NODE_EXTRA_CA_CERTS_READY";
 
 export function hasExperimentalWarningSuppressed(
   params: {
@@ -35,7 +35,7 @@ export function buildCliRespawnPlan(
   const execArgv = params.execArgv ?? process.execArgv;
   const execPath = params.execPath ?? process.execPath;
 
-  if (shouldSkipRespawnForArgv(argv) || isTruthyEnvValue(env.EASY_NO_RESPAWN)) {
+  if (shouldSkipRespawnForArgv(argv) || isTruthyEnvValue(env.PLAYER_ONE_NO_RESPAWN)) {
     return null;
   }
 
@@ -50,14 +50,14 @@ export function buildCliRespawnPlan(
       execPath,
       includeDarwinDefaults: false,
     }).NODE_EXTRA_CA_CERTS;
-  if (autoNodeExtraCaCerts && !isTruthyEnvValue(env[EASY_NODE_EXTRA_CA_CERTS_READY]) && !env.NODE_EXTRA_CA_CERTS) {
+  if (autoNodeExtraCaCerts && !isTruthyEnvValue(env[PLAYER_ONE_NODE_EXTRA_CA_CERTS_READY]) && !env.NODE_EXTRA_CA_CERTS) {
     childEnv.NODE_EXTRA_CA_CERTS = autoNodeExtraCaCerts;
-    childEnv[EASY_NODE_EXTRA_CA_CERTS_READY] = "1";
+    childEnv[PLAYER_ONE_NODE_EXTRA_CA_CERTS_READY] = "1";
     needsRespawn = true;
   }
 
-  if (!isTruthyEnvValue(env[EASY_NODE_OPTIONS_READY]) && !hasExperimentalWarningSuppressed({ env, execArgv })) {
-    childEnv[EASY_NODE_OPTIONS_READY] = "1";
+  if (!isTruthyEnvValue(env[PLAYER_ONE_NODE_OPTIONS_READY]) && !hasExperimentalWarningSuppressed({ env, execArgv })) {
+    childEnv[PLAYER_ONE_NODE_OPTIONS_READY] = "1";
     childExecArgv.unshift(EXPERIMENTAL_WARNING_FLAG);
     needsRespawn = true;
   }

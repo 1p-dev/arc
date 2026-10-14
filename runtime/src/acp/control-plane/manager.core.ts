@@ -3,7 +3,7 @@ import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
 import { checkDiskSafeguardAdmission } from "../../agents/disk-safeguard.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
@@ -91,7 +91,7 @@ export class AcpSessionManager {
   private readonly runtimeCache = new RuntimeCache();
   private readonly activeTurnBySession = new Map<string, ActiveTurnState>();
 
-  cancelActiveNonMainTurns(params: { cfg: EasyConfig; defaultAgentId?: string }): number {
+  cancelActiveNonMainTurns(params: { cfg: PlayerOneConfig; defaultAgentId?: string }): number {
     const defaultAgentId = params.defaultAgentId ?? resolveSessionAgentIds({ config: params.cfg }).defaultAgentId;
     let cancelled = 0;
     for (const [sessionKey, activeTurn] of this.activeTurnBySession) {
@@ -121,7 +121,7 @@ export class AcpSessionManager {
 
   constructor(private readonly deps: AcpSessionManagerDeps = DEFAULT_DEPS) {}
 
-  resolveSession(params: { cfg: EasyConfig; sessionKey: string }): AcpSessionResolution {
+  resolveSession(params: { cfg: PlayerOneConfig; sessionKey: string }): AcpSessionResolution {
     const sessionKey = canonicalizeAcpSessionKey(params);
     if (!sessionKey) {
       return {
@@ -153,7 +153,7 @@ export class AcpSessionManager {
     };
   }
 
-  getObservabilitySnapshot(cfg: EasyConfig): AcpManagerObservabilitySnapshot {
+  getObservabilitySnapshot(cfg: PlayerOneConfig): AcpManagerObservabilitySnapshot {
     const completedTurns = this.turnLatencyStats.completed + this.turnLatencyStats.failed;
     const averageLatencyMs = completedTurns > 0 ? Math.round(this.turnLatencyStats.totalMs / completedTurns) : 0;
     return {
@@ -185,7 +185,7 @@ export class AcpSessionManager {
    * rather than re-attempted forever. Giving up is startup-only bookkeeping --
    * the identity stays `pending`, so a real turn still resolves the session.
    */
-  async reconcilePendingSessionIdentities(params: { cfg: EasyConfig }): Promise<AcpStartupIdentityReconcileResult> {
+  async reconcilePendingSessionIdentities(params: { cfg: PlayerOneConfig }): Promise<AcpStartupIdentityReconcileResult> {
     const now = Date.now();
     const result: AcpStartupIdentityReconcileResult = {
       checked: 0,
@@ -334,7 +334,7 @@ export class AcpSessionManager {
    * give-up rule reads -- is not bumped by a failed attempt.
    */
   private async persistIdentityReconcileRecord(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     record: SessionAcpIdentityReconcile;
     now: number;
@@ -471,7 +471,7 @@ export class AcpSessionManager {
   }
 
   async getSessionStatus(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     signal?: AbortSignal;
   }): Promise<AcpSessionStatus> {
@@ -547,7 +547,7 @@ export class AcpSessionManager {
   }
 
   async setSessionRuntimeMode(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     runtimeMode: string;
   }): Promise<AcpSessionRuntimeOptions> {
@@ -601,7 +601,7 @@ export class AcpSessionManager {
   }
 
   async setSessionConfigOption(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     key: string;
     value: string;
@@ -673,7 +673,7 @@ export class AcpSessionManager {
   }
 
   async updateSessionRuntimeOptions(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     patch: Partial<AcpSessionRuntimeOptions>;
   }): Promise<AcpSessionRuntimeOptions> {
@@ -703,7 +703,7 @@ export class AcpSessionManager {
     });
   }
 
-  async resetSessionRuntimeOptions(params: { cfg: EasyConfig; sessionKey: string }): Promise<AcpSessionRuntimeOptions> {
+  async resetSessionRuntimeOptions(params: { cfg: PlayerOneConfig; sessionKey: string }): Promise<AcpSessionRuntimeOptions> {
     const sessionKey = canonicalizeAcpSessionKey(params);
     if (!sessionKey) {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "ACP session key is required.");
@@ -967,7 +967,7 @@ export class AcpSessionManager {
     );
   }
 
-  private resolveTurnTimeoutMs(params: { cfg: EasyConfig; meta: SessionAcpMeta }): number {
+  private resolveTurnTimeoutMs(params: { cfg: PlayerOneConfig; meta: SessionAcpMeta }): number {
     const runtimeTimeoutSeconds = resolveRuntimeOptionsFromMeta(params.meta).timeoutSeconds;
     if (
       typeof runtimeTimeoutSeconds === "number" &&
@@ -1152,7 +1152,7 @@ export class AcpSessionManager {
     }
   }
 
-  async cancelSession(params: { cfg: EasyConfig; sessionKey: string; reason?: string }): Promise<void> {
+  async cancelSession(params: { cfg: PlayerOneConfig; sessionKey: string; reason?: string }): Promise<void> {
     const sessionKey = canonicalizeAcpSessionKey(params);
     if (!sessionKey) {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "ACP session key is required.");
@@ -1311,7 +1311,7 @@ export class AcpSessionManager {
   }
 
   private async ensureRuntimeHandle(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     meta: SessionAcpMeta;
   }): Promise<{ runtime: AcpRuntime; handle: AcpRuntimeHandle; meta: SessionAcpMeta }> {
@@ -1512,7 +1512,7 @@ export class AcpSessionManager {
   }
 
   private async persistRuntimeOptions(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     options: AcpSessionRuntimeOptions;
   }): Promise<void> {
@@ -1559,7 +1559,7 @@ export class AcpSessionManager {
     cached.appliedControlSignature = undefined;
   }
 
-  private enforceConcurrentSessionLimit(params: { cfg: EasyConfig; sessionKey: string }): void {
+  private enforceConcurrentSessionLimit(params: { cfg: PlayerOneConfig; sessionKey: string }): void {
     const configuredLimit = params.cfg.acp?.maxConcurrentSessions;
     if (typeof configuredLimit !== "number" || !Number.isFinite(configuredLimit)) {
       return;
@@ -1618,7 +1618,7 @@ export class AcpSessionManager {
     return isRecoverableAcpxExitMessage(message);
   }
 
-  private async evictIdleRuntimeHandles(params: { cfg: EasyConfig }): Promise<void> {
+  private async evictIdleRuntimeHandles(params: { cfg: PlayerOneConfig }): Promise<void> {
     const idleTtlMs = resolveRuntimeIdleTtlMs(params.cfg);
     if (idleTtlMs <= 0 || this.runtimeCache.size() === 0) {
       return;
@@ -1670,7 +1670,7 @@ export class AcpSessionManager {
   }
 
   private async applyRuntimeControls(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     runtime: AcpRuntime;
     handle: AcpRuntimeHandle;
@@ -1688,7 +1688,7 @@ export class AcpSessionManager {
    * checked afterwards. Best effort, like the other metadata writes.
    */
   private async recordCurrentModel(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     currentModel: string;
   }): Promise<void> {
@@ -1706,7 +1706,7 @@ export class AcpSessionManager {
   }
 
   private async setSessionState(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     state: SessionAcpMeta["state"];
     lastError?: string;
@@ -1747,7 +1747,7 @@ export class AcpSessionManager {
   }
 
   private async reconcileRuntimeSessionIdentifiers(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     runtime: AcpRuntime;
     handle: AcpRuntimeHandle;
@@ -1772,7 +1772,7 @@ export class AcpSessionManager {
   }
 
   private async writeSessionMeta(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
     failOnError?: boolean;

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 const hoisted = vi.hoisted(() => {
   const resolveAllAgentSessionStoreTargetsMock = vi.fn();
@@ -14,7 +14,7 @@ vi.mock("../../config/sessions.js", async () => {
   const actual = await vi.importActual<typeof import("../../config/sessions.js")>("../../config/sessions.js");
   return {
     ...actual,
-    resolveAllAgentSessionStoreTargets: (cfg: EasyConfig, opts: unknown) =>
+    resolveAllAgentSessionStoreTargets: (cfg: PlayerOneConfig, opts: unknown) =>
       hoisted.resolveAllAgentSessionStoreTargetsMock(cfg, opts),
     // The boot scan reads through the partial index, never a page walk of the
     // namespace: the test pins the indexed listing as the only store read.
@@ -36,7 +36,7 @@ describe("listAcpSessionEntries", () => {
       session: {
         store: "/custom/sessions/{agentId}.json",
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     hoisted.resolveAllAgentSessionStoreTargetsMock.mockResolvedValue([
       {
         agentId: "ops",
@@ -78,7 +78,7 @@ describe("listAcpSessionEntries", () => {
   });
 
   it("asks each resolved store once and only through the indexed listing", async () => {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     hoisted.resolveAllAgentSessionStoreTargetsMock.mockResolvedValue([
       { agentId: "main", storePath: "/s/main.json" },
       { agentId: "retired", storePath: "/s/retired.json" },

@@ -1,9 +1,9 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { collectChannelConfigAssignments } from "./runtime-config-collectors-channels.js";
 import { collectCoreConfigAssignments } from "./runtime-config-collectors-core.js";
 import type { ResolverContext } from "./runtime-shared.js";
 
-export function collectConfigAssignments(params: { config: EasyConfig; context: ResolverContext }): void {
+export function collectConfigAssignments(params: { config: PlayerOneConfig; context: ResolverContext }): void {
   const defaults = params.context.sourceConfig.secrets?.defaults;
 
   collectCoreConfigAssignments({

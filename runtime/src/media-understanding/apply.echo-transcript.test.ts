@@ -2,8 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../auto-reply/templating.js";
-import type { EasyConfig } from "../config/config.js";
-import { resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
 import { createSafeAudioFixtureBuffer } from "./runner.test-utils.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
@@ -53,7 +53,7 @@ const { MediaFetchErrorMock } = vi.hoisted(() => {
 let applyMediaUnderstanding: typeof import("./apply.js").applyMediaUnderstanding;
 let clearMediaUnderstandingBinaryCacheForTests: () => void;
 
-const TEMP_MEDIA_PREFIX = "easy-echo-transcript-test-";
+const TEMP_MEDIA_PREFIX = "player-one-echo-transcript-test-";
 let suiteTempMediaRootDir = "";
 
 async function createTempAudioFile(): Promise<string> {
@@ -80,10 +80,10 @@ function createAudioConfigWithEcho(opts?: {
   echoFormat?: string;
   transcribedText?: string;
 }): {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   providers: Record<string, { id: string; transcribeAudio: () => Promise<{ text: string }> }>;
 } {
-  const cfg: EasyConfig = {
+  const cfg: PlayerOneConfig = {
     tools: {
       media: {
         audio: {
@@ -192,7 +192,7 @@ describe("applyMediaUnderstanding – echo transcript", () => {
       };
     });
 
-    const baseDir = resolvePreferredEasyTmpDir();
+    const baseDir = resolvePreferredPlayerOneTmpDir();
     await fs.mkdir(baseDir, { recursive: true });
     suiteTempMediaRootDir = await fs.mkdtemp(path.join(baseDir, TEMP_MEDIA_PREFIX));
     const mod = await import("./apply.js");

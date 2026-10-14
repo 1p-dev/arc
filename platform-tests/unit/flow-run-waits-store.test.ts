@@ -13,7 +13,7 @@
  * `listOpenWaits` limit clamp, or the `awakeAt` derivation directly.
  *
  * The subject is `runtime/src/flowdown/runtime/run-waits.ts`; plugin modules
- * reach it through the `easy/plugin-sdk/easy-flowdown` seam.
+ * reach it through the `player-one/plugin-sdk/player-one-flowdown` seam.
  */
 
 import * as nodeFs from "node:fs";
@@ -22,7 +22,7 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   createWait,
   findDueWakes,

@@ -17,7 +17,7 @@ let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
  * one resolver produced the verdict.
  *
  * The gap was here. Every other hop carries `ownerAuthoritySource` -- the agent
- * RPC, `commands/agent.ts`, `run/attempt.ts`, `pi-tools.ts`, `easy-tools.ts`,
+ * RPC, `commands/agent.ts`, `run/attempt.ts`, `pi-tools.ts`, `player-one-tools.ts`,
  * `core-tools-install.ts` -- but this runner builds its downstream arguments as
  * explicit field lists, and those lists named `senderIsOwner` alone. The
  * authority reached tool registration; the source naming it did not.

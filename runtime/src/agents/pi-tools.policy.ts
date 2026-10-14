@@ -1,6 +1,6 @@
 import { getChannelPlugin } from "../channels/plugins/index.js";
 import { DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveChannelGroupToolsPolicy } from "../config/group-policy.js";
 import type { AgentToolsConfig } from "../config/types.tools.js";
 import { normalizeAgentId } from "../routing/session-key.js";
@@ -73,7 +73,7 @@ function resolveSubagentDenyListForRole(role: SubagentSessionRole): string[] {
   return [...SUBAGENT_TOOL_DENY_ALWAYS];
 }
 
-export function resolveSubagentToolPolicy(cfg?: EasyConfig, depth?: number): SandboxToolPolicy {
+export function resolveSubagentToolPolicy(cfg?: PlayerOneConfig, depth?: number): SandboxToolPolicy {
   const configured = cfg?.tools?.subagents?.tools;
   const maxSpawnDepth = cfg?.agents?.defaults?.subagents?.maxSpawnDepth ?? DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH;
   const effectiveDepth = typeof depth === "number" && depth >= 0 ? depth : 1;
@@ -92,7 +92,7 @@ export function resolveSubagentToolPolicy(cfg?: EasyConfig, depth?: number): San
 }
 
 export function resolveSubagentToolPolicyForSession(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   sessionKey: string,
 ): SandboxToolPolicy {
   const configured = cfg?.tools?.subagents?.tools;
@@ -197,7 +197,7 @@ function resolveProviderToolPolicy(params: {
   return undefined;
 }
 
-function resolveExplicitProfileAlsoAllow(tools?: EasyConfig["tools"]): string[] | undefined {
+function resolveExplicitProfileAlsoAllow(tools?: PlayerOneConfig["tools"]): string[] | undefined {
   return Array.isArray(tools?.alsoAllow) ? tools.alsoAllow : undefined;
 }
 
@@ -206,7 +206,7 @@ function hasExplicitToolSection(section: unknown): boolean {
 }
 
 function resolveImplicitProfileAlsoAllow(params: {
-  globalTools?: EasyConfig["tools"];
+  globalTools?: PlayerOneConfig["tools"];
   agentTools?: AgentToolsConfig;
 }): string[] | undefined {
   const implicit = new Set<string>();
@@ -223,7 +223,7 @@ function resolveImplicitProfileAlsoAllow(params: {
 }
 
 export function resolveEffectiveToolPolicy(params: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sessionKey?: string;
   agentId?: string;
   modelProvider?: string;
@@ -273,7 +273,7 @@ export function resolveEffectiveToolPolicy(params: {
 }
 
 export function resolveGroupToolPolicy(params: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sessionKey?: string;
   spawnedBy?: string | null;
   messageProvider?: string;

@@ -8,7 +8,7 @@
  * the row still went available (the catalogue said so), but it carried the
  * client that answers 404.
  *
- * Measured on mai (2026-09-12, 87 sources): `agency-agent`, `fold-example` and
+ * Measured on mai (2026-09-12, 87 sources): `player-one`, `fold-example` and
  * `fold-ui-example` are carried on a second Fold credential, every report
  * probe for them 404d, they fell through to counts with no file list, and the
  * sweep line read `84 with fold#44 report` of 87.
@@ -23,7 +23,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FoldClient, type FoldProject } from "../../runtime/src/knowledge/fold-client.js";
 
 const ENDPOINT = "https://fold.example.test";
-const PROJECT = { id: "p-uuid", slug: "agency-agent", name: "Agency Agent" } as unknown as FoldProject;
+const PROJECT = { id: "p-uuid", slug: "player-one", name: "Player One" } as unknown as FoldProject;
 
 /** A client that resolves only the identifiers this credential can see. */
 function clientSeeing(token: string, visible: Record<string, FoldProject>): FoldClient {
@@ -47,10 +47,10 @@ const seeingClient = clientSeeing("catalogue-token", { [PROJECT.id]: PROJECT });
 const savedSource = {
   id: "src-1",
   type: "fold",
-  name: "Agency Agent",
+  name: "Player One",
   description: null,
   endpointUrl: ENDPOINT,
-  config: { url: ENDPOINT, slug: "agency-agent", projectId: PROJECT.id },
+  config: { url: ENDPOINT, slug: "player-one", projectId: PROJECT.id },
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
@@ -67,7 +67,7 @@ vi.mock("../../runtime/src/context-sources/service.js", () => ({
   getProjectSourceIds: () => [],
 }));
 
-vi.mock("../../runtime/src/easy-db/orchestration-store.js", () => ({
+vi.mock("../../runtime/src/player-one-db/orchestration-store.js", () => ({
   getOrchestrationDb: () => {
     throw new Error("no orchestration db in this test");
   },
@@ -118,7 +118,7 @@ describe("the runtime inventory", () => {
     expect(inventory.items).toHaveLength(1);
     expect(inventory.items[0].runtime_id).toBe(foldRuntimeId(ENDPOINT, PROJECT.id));
     expect(inventory.items[0].available).toBe(true);
-    expect(inventory.items[0].project.name).toBe("Agency Agent");
+    expect(inventory.items[0].project.name).toBe("Player One");
   });
 
   it("never lets a credential reach an RPC payload", async () => {

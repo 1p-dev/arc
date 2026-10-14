@@ -4,7 +4,7 @@ import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/
 import { isPersistentBrowserProfileMutation, resolveRequestedBrowserProfile } from "../../browser/request-policy.js";
 import { createBrowserRouteDispatcher } from "../../browser/routes/dispatcher.js";
 import { loadConfig } from "../../config/config.js";
-import { isRiderBrowserSurfaceNode } from "../../infra/rider-contract.js";
+import { isSidekickBrowserSurfaceNode } from "../../infra/sidekick-contract.js";
 import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "../node-command-policy.js";
 import type { NodeSession } from "../node-registry.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -108,18 +108,18 @@ function resolveBrowserNodeTarget(params: {
     return null;
   }
   // Nobody named a node, so this is the automatic choice, and a person's own
-  // browser is never it (`infra/rider-contract.ts`). `browser.request` has no
+  // browser is never it (`infra/sidekick-contract.ts`). `browser.request` has no
   // per-call target, so there is nothing here that can ask for a node the way
   // the agent tool's `target="node"` does: an extension is reachable from this
   // method only by being configured above.
   //
   // The agent tool's resolver now DOES choose a person's browser, when the chat
-  // asking is the one open in its side panel (`browser/rider-browser-choice.ts`).
+  // asking is the one open in its side panel (`browser/sidekick-browser-choice.ts`).
   // That rule stops at the tool on purpose. This method is what the CLI's
   // browser commands call, and it carries no chat: there is no session key here
   // to hold a surface record, so there is nothing that could say whose browser
   // this is, and a command typed on the box must not walk into somebody's tab.
-  const candidates = browserNodes.filter((node) => !isRiderBrowserSurfaceNode(node));
+  const candidates = browserNodes.filter((node) => !isSidekickBrowserSurfaceNode(node));
   if (candidates.length === 1) {
     return candidates[0] ?? null;
   }

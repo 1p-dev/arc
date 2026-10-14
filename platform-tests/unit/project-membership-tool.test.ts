@@ -4,21 +4,21 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({
+vi.mock("player-one/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
 }));
 
-vi.mock("easy/plugin-sdk/config-runtime", () => ({
+vi.mock("player-one/plugin-sdk/config-runtime", () => ({
   SessionStore: {
     mutate: vi.fn(async () => undefined),
   },
 }));
 import {
-  closeEasyDb,
-  getEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+  closePlayerOneDb,
+  getPlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { getAgentTags } from "../../runtime/src/agents/tags/store.js";
 import {
   DEFAULT_PROJECT_ID,
@@ -27,7 +27,7 @@ import {
   setProjectLink,
   setSessionProjectId,
   setSystemAgentIds,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import { createProjectMembershipTool } from "../../runtime/src/agents/tools/project-membership.js";
 import { createProjectSessionsTool } from "../../runtime/src/agents/tools/project-sessions.js";
 import { createProjectGetTool } from "../../runtime/src/agents/tools/project-get.js";
@@ -46,16 +46,16 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "project-membership-tool-"));
   previousWorkspaceBase = process.env.WORKSPACE_BASE_PATH;
   process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   setSystemAgentIds([]);
 });
 
 afterEach(() => {
   setSystemAgentIds([]);
-  closeEasyDb();
+  closePlayerOneDb();
   closeDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setDbPathForTests(null);
   if (previousWorkspaceBase === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = previousWorkspaceBase;
@@ -244,7 +244,7 @@ describe("project inspection, navigation, and administration tools", () => {
       "INSERT OR IGNORE INTO agent_tags (agentId, tag) VALUES ('main', 'System')",
     ).run();
     setSystemAgentIds([]);
-    getEasyDb().prepare(
+    getPlayerOneDb().prepare(
       "DELETE FROM project_links WHERE project_id = ? AND entity_type = 'agent' AND entity_id = 'main'",
     ).run(created.project.id);
     expect(bulkMembership("agent").main).not.toContain(created.project.id);

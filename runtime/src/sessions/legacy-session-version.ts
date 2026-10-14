@@ -1,4 +1,4 @@
-// A legacy chat (a session entry with no Easy session version) is upgraded to
+// A legacy chat (a session entry with no Player One session version) is upgraded to
 // the current version where it is read: when the page opens it (the activity
 // snapshot, chat.history and the history page) and when a turn starts. The
 // operator's legacy chats then get what a current chat has: the per-message
@@ -18,7 +18,7 @@
 // share one in-flight write per chat, and a second process finds nothing left
 // to do.
 
-import { CURRENT_EASY_SESSION_VERSION, type SessionEntry } from "../config/sessions/types.js";
+import { CURRENT_PLAYER_ONE_SESSION_VERSION, type SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
 const log = createSubsystemLogger("sessions");
@@ -31,14 +31,14 @@ function loadStoreRuntime() {
 
 const inFlight = new Set<string>();
 
-/** A stored Easy session version: a positive integer, or absent. */
-export function hasEasySessionVersion(entry: Pick<SessionEntry, "easySessionVersion"> | undefined): boolean {
-  const version = entry?.easySessionVersion;
+/** A stored Player One session version: a positive integer, or absent. */
+export function hasPlayerOneSessionVersion(entry: Pick<SessionEntry, "playerOneSessionVersion"> | undefined): boolean {
+  const version = entry?.playerOneSessionVersion;
   return typeof version === "number" && Number.isSafeInteger(version) && version > 0;
 }
 
 /**
- * Stamp a legacy `entry` with the current Easy session version, in memory now
+ * Stamp a legacy `entry` with the current Player One session version, in memory now
  * and in the store shortly. Returns true when the entry was legacy and is now
  * stamped. Safe on every read: a versioned entry costs one field check.
  */
@@ -49,10 +49,10 @@ export function upgradeLegacySessionVersion(params: {
 }): boolean {
   const { entry } = params;
   const sessionId = entry?.sessionId?.trim();
-  if (!entry || !sessionId || hasEasySessionVersion(entry)) {
+  if (!entry || !sessionId || hasPlayerOneSessionVersion(entry)) {
     return false;
   }
-  entry.easySessionVersion = CURRENT_EASY_SESSION_VERSION;
+  entry.playerOneSessionVersion = CURRENT_PLAYER_ONE_SESSION_VERSION;
 
   const { storePath, sessionKey } = params;
   const flightKey = storePath && sessionKey ? `${storePath}\u0000${sessionKey}` : undefined;
@@ -68,17 +68,17 @@ export function upgradeLegacySessionVersion(params: {
         sessionKey: sessionKey!,
         // The same generation, still unversioned; anything else is left as it is.
         mutate: (current) => {
-          if (!current || current.sessionId?.trim() !== sessionId || hasEasySessionVersion(current)) {
+          if (!current || current.sessionId?.trim() !== sessionId || hasPlayerOneSessionVersion(current)) {
             return undefined;
           }
           stamped = true;
-          return { ...current, easySessionVersion: CURRENT_EASY_SESSION_VERSION };
+          return { ...current, playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION };
         },
       }),
     )
     .then(() => {
       if (stamped) {
-        log.info(`upgraded legacy chat ${sessionKey} to Easy session v${CURRENT_EASY_SESSION_VERSION}`);
+        log.info(`upgraded legacy chat ${sessionKey} to Player One session v${CURRENT_PLAYER_ONE_SESSION_VERSION}`);
       }
     })
     .catch((err) => {

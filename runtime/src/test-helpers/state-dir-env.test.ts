@@ -9,12 +9,12 @@ type EnvSnapshot = {
 
 function snapshotCurrentStateDirVars(): EnvSnapshot {
   return {
-    openclaw: process.env.EASY_STATE_DIR,
+    openclaw: process.env.PLAYER_ONE_STATE_DIR,
   };
 }
 
 function expectStateDirVars(snapshot: EnvSnapshot) {
-  expect(process.env.EASY_STATE_DIR).toBe(snapshot.openclaw);
+  expect(process.env.PLAYER_ONE_STATE_DIR).toBe(snapshot.openclaw);
 }
 
 async function expectPathMissing(filePath: string) {
@@ -32,12 +32,12 @@ async function expectStateDirEnvRestored(params: {
 }
 
 describe("state-dir-env helpers", () => {
-  it("set/snapshot/restore round-trips EASY_STATE_DIR", () => {
+  it("set/snapshot/restore round-trips PLAYER_ONE_STATE_DIR", () => {
     const prev = snapshotCurrentStateDirVars();
     const snapshot = snapshotStateDirEnv();
 
-    setStateDirEnv("/tmp/openclaw-state-dir-test");
-    expect(process.env.EASY_STATE_DIR).toBe("/tmp/openclaw-state-dir-test");
+    setStateDirEnv("/tmp/player-one-state-dir-test");
+    expect(process.env.PLAYER_ONE_STATE_DIR).toBe("/tmp/player-one-state-dir-test");
 
     restoreStateDirEnv(snapshot);
     expectStateDirVars(prev);
@@ -48,10 +48,10 @@ describe("state-dir-env helpers", () => {
 
     let capturedTempRoot = "";
     let capturedStateDir = "";
-    await withStateDirEnv("easy-state-dir-env-", async ({ tempRoot, stateDir }) => {
+    await withStateDirEnv("player-one-state-dir-env-", async ({ tempRoot, stateDir }) => {
       capturedTempRoot = tempRoot;
       capturedStateDir = stateDir;
-      expect(process.env.EASY_STATE_DIR).toBe(stateDir);
+      expect(process.env.PLAYER_ONE_STATE_DIR).toBe(stateDir);
       await fs.writeFile(path.join(stateDir, "probe.txt"), "ok", "utf8");
     });
 
@@ -64,7 +64,7 @@ describe("state-dir-env helpers", () => {
     let capturedTempRoot = "";
     let capturedStateDir = "";
     await expect(
-      withStateDirEnv("easy-state-dir-env-", async ({ tempRoot, stateDir }) => {
+      withStateDirEnv("player-one-state-dir-env-", async ({ tempRoot, stateDir }) => {
         capturedTempRoot = tempRoot;
         capturedStateDir = stateDir;
         throw new Error("boom");

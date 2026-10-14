@@ -93,7 +93,7 @@ export type MemorySpaceDescriptor = {
   projectAssociations: MemorySpaceProjectAssociation[];
   globallyAvailable: boolean;
   createdAt: string | null;
-  /** Compatibility-only seed data. Easy imports it once on discovery. */
+  /** Compatibility-only seed data. Player One imports it once on discovery. */
   legacySleep?: {
     enabled: boolean;
     thresholdFiles: number;
@@ -321,7 +321,7 @@ export type MemorySpaceFiles = {
 };
 
 /**
- * Neutral bridge from Easy to the plugin-owned Memory Space registry and
+ * Neutral bridge from Player One to the plugin-owned Memory Space registry and
  * storage primitives. Engram scheduling, prompts and run policy do not belong
  * on this boundary.
  */
@@ -354,7 +354,7 @@ type MemorySpaceProviderRegistry = {
 };
 
 const MEMORY_SPACE_PROVIDER_REGISTRY_KEY: unique symbol = Symbol.for(
-  "openclaw.memorySpaces.providerRegistry",
+  "player-one.memorySpaces.providerRegistry",
 ) as unknown as typeof MEMORY_SPACE_PROVIDER_REGISTRY_KEY;
 
 const registry = resolveGlobalSingleton<MemorySpaceProviderRegistry>(MEMORY_SPACE_PROVIDER_REGISTRY_KEY, () => ({}));

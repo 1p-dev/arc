@@ -5,7 +5,7 @@ import {
   type AuthProfileStore,
 } from "../agents/auth-profiles.js";
 import { updateAuthProfileStoreWithLock } from "../agents/auth-profiles/store.js";
-import { EASY_VOICE_PROFILE_ID, EASY_VOICE_PROVIDER_ID } from "../canon/easy-voice.js";
+import { PLAYER_ONE_VOICE_PROFILE_ID, PLAYER_ONE_VOICE_PROVIDER_ID } from "../canon/player-one-voice.js";
 import { MANAGED_GROQ_ENV_NAME, MANAGED_INFRASTRUCTURE_SOURCE_TYPE } from "./managed-items.js";
 import { getVaultService } from "./runtime.js";
 import type { VaultService } from "./service.js";
@@ -14,19 +14,19 @@ import type { VaultAuthorizationContext, VaultGrant, VaultItemMetadata, VaultSto
 export { MANAGED_GROQ_ENV_NAME };
 export const MANAGED_GROQ_SOURCE_ID = `managed-infrastructure-env:${MANAGED_GROQ_ENV_NAME}`;
 /**
- * The profile the platform key is linked as: Easy Provider's, never a `groq`
- * account (canon/easy-voice.ts). It used to be `groq:easy-infrastructure`
+ * The profile the platform key is linked as: Player One Provider's, never a `groq`
+ * account (canon/player-one-voice.ts). It used to be `groq:player-one-infrastructure`
  * (`LEGACY_MANAGED_GROQ_PROFILE_ID`), where Groq chat could reach it.
  */
-export const MANAGED_GROQ_PROFILE_ID = EASY_VOICE_PROFILE_ID;
-export const LEGACY_MANAGED_GROQ_PROFILE_ID = "groq:easy-infrastructure";
+export const MANAGED_GROQ_PROFILE_ID = PLAYER_ONE_VOICE_PROFILE_ID;
+export const LEGACY_MANAGED_GROQ_PROFILE_ID = "groq:player-one-infrastructure";
 export const MANAGED_GROQ_PROFILE_MARKER = "managed-infrastructure-groq-v1";
 
 const LEGACY_GROQ_PROCESS_SOURCE_ID = `process-env:${MANAGED_GROQ_ENV_NAME}`;
 const LEGACY_GROQ_CONFIG_SOURCE_ID = `config-env:${MANAGED_GROQ_ENV_NAME}`;
 const LEGACY_GROQ_SOURCE_IDS = [LEGACY_GROQ_PROCESS_SOURCE_ID, LEGACY_GROQ_CONFIG_SOURCE_ID] as const;
 /** The vault integration the key is granted to: the profile's provider (`secrets/vault-resolution.ts`). */
-const EASY_VOICE_INTEGRATION = `provider:${EASY_VOICE_PROVIDER_ID}`;
+const PLAYER_ONE_VOICE_INTEGRATION = `provider:${PLAYER_ONE_VOICE_PROVIDER_ID}`;
 
 const managementContext: VaultAuthorizationContext = {
   principalType: "operator",
@@ -113,9 +113,9 @@ function managedGroqMetadata(previous: VaultItemMetadata | undefined, now: numbe
   return {
     kind: "api-key",
     exposure: "secure-only",
-    title: "Easy Provider voice key",
+    title: "Player One Provider voice key",
     description:
-      "The platform's Groq credential for Easy Provider, which only transcribes voice. The gateway reconciles it from GROQ_API_KEY at boot.",
+      "The platform's Groq credential for Player One Provider, which only transcribes voice. The gateway reconciles it from GROQ_API_KEY at boot.",
     tags: ["managed", "infrastructure", "provider", "groq", "voice", "speech-to-text"],
     aliases: unique([
       MANAGED_GROQ_ENV_NAME,
@@ -129,7 +129,7 @@ function managedGroqMetadata(previous: VaultItemMetadata | undefined, now: numbe
       sourceId: MANAGED_GROQ_SOURCE_ID,
       sourceName: MANAGED_GROQ_ENV_NAME,
       provider: "groq",
-      consumers: [EASY_VOICE_INTEGRATION],
+      consumers: [PLAYER_ONE_VOICE_INTEGRATION],
       importedAt: previous?.provenance?.importedAt ?? now,
     },
   };
@@ -150,15 +150,15 @@ function protectedLegacyGroqMetadata(item: VaultStoredItem): VaultItemMetadata {
       sourceId: item.metadata.provenance?.sourceId ?? LEGACY_GROQ_PROCESS_SOURCE_ID,
       sourceName: MANAGED_GROQ_ENV_NAME,
       provider: "groq",
-      consumers: [EASY_VOICE_INTEGRATION],
+      consumers: [PLAYER_ONE_VOICE_INTEGRATION],
     },
   };
 }
 
-function isExactEasyVoiceIntegrationGrant(grant: VaultGrant): boolean {
+function isExactPlayerOneVoiceIntegrationGrant(grant: VaultGrant): boolean {
   return (
     grant.principalType === "integration" &&
-    grant.principalId === EASY_VOICE_INTEGRATION &&
+    grant.principalId === PLAYER_ONE_VOICE_INTEGRATION &&
     grant.effect === "allow" &&
     grant.expiresAt === undefined &&
     grant.actions.length === 1 &&
@@ -166,14 +166,14 @@ function isExactEasyVoiceIntegrationGrant(grant: VaultGrant): boolean {
   );
 }
 
-async function restrictToEasyVoiceIntegration(service: VaultService, itemId: string): Promise<void> {
+async function restrictToPlayerOneVoiceIntegration(service: VaultService, itemId: string): Promise<void> {
   let grants = await service.listItemGrants(managementContext, itemId);
-  let retained = grants.find(isExactEasyVoiceIntegrationGrant);
+  let retained = grants.find(isExactPlayerOneVoiceIntegrationGrant);
   if (!retained) {
     retained = await service.grantItem(managementContext, {
       itemId,
       principalType: "integration",
-      principalId: EASY_VOICE_INTEGRATION,
+      principalId: PLAYER_ONE_VOICE_INTEGRATION,
       actions: ["use"],
     });
     grants = [...grants, retained];
@@ -197,8 +197,8 @@ function profileReferencesItem(credential: AuthProfileCredential, itemIds: Set<s
 
 /**
  * The `groq` accounts an earlier boot linked the platform key as (the old
- * `groq:easy-infrastructure`, or a legacy import's `groq:<env>` profile). They
- * are removed: the key is Easy Provider's now, and a `groq` account holding it
+ * `groq:player-one-infrastructure`, or a legacy import's `groq:<env>` profile). They
+ * are removed: the key is Player One Provider's now, and a `groq` account holding it
  * is what let Groq chat run on it.
  */
 function legacyGroqProfileIds(store: AuthProfileStore, itemIds: Set<string>): string[] {
@@ -221,12 +221,12 @@ function legacyGroqProfileIds(store: AuthProfileStore, itemIds: Set<string>): st
 function managedProfileCredential(existing: AuthProfileCredential | undefined, itemId: string): AuthProfileCredential {
   return {
     type: "api_key",
-    provider: EASY_VOICE_PROVIDER_ID,
+    provider: PLAYER_ONE_VOICE_PROVIDER_ID,
     keyRef: { source: "vault", provider: "easy", id: itemId },
     ...(existing && "email" in existing && existing.email ? { email: existing.email } : {}),
     metadata: {
       ...existing?.metadata,
-      vaultCutover: "easy-vault-v1",
+      vaultCutover: "player-one-vault-v1",
       vaultCutoverMode: "secure",
       vaultMigrationSource: MANAGED_GROQ_SOURCE_ID,
       vaultManaged: MANAGED_GROQ_PROFILE_MARKER,
@@ -292,7 +292,7 @@ export async function syncManagedGroqCredential(
   if (item.accessMode !== "operator-managed") {
     item = await service.setItemAccessMode(managementContext, item.id, "operator-managed");
   }
-  await restrictToEasyVoiceIntegration(service, item.id);
+  await restrictToPlayerOneVoiceIntegration(service, item.id);
 
   const authStore = dependencies.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
   const relatedItemIds = new Set([item.id, ...reusableLegacyItems.map((legacyItem) => legacyItem.id)]);
@@ -307,7 +307,7 @@ export async function syncManagedGroqCredential(
       credential,
     });
     if (!updated) {
-      throw new Error(`Unable to link the Easy Provider voice profile ${profileId}`);
+      throw new Error(`Unable to link the Player One Provider voice profile ${profileId}`);
     }
   }
   if (legacyProfileIds.length > 0 && !(await dependencies.removeAuthProfilesWithLock(legacyProfileIds))) {
@@ -326,7 +326,7 @@ export async function syncManagedGroqCredential(
     if (reusableLegacy.accessMode !== "operator-managed") {
       await service.setItemAccessMode(managementContext, reusableLegacy.id, "operator-managed");
     }
-    await restrictToEasyVoiceIntegration(service, reusableLegacy.id);
+    await restrictToPlayerOneVoiceIntegration(service, reusableLegacy.id);
   }
 
   return {

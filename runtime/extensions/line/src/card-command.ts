@@ -1,4 +1,4 @@
-import type { LineChannelData, EasyPluginApi, ReplyPayload } from "../api.js";
+import type { LineChannelData, PlayerOnePluginApi, ReplyPayload } from "../api.js";
 import {
   createActionCard,
   createImageCard,
@@ -154,7 +154,7 @@ function parseCardArgs(argsStr: string): {
   return result;
 }
 
-export function registerLineCardCommand(api: EasyPluginApi): void {
+export function registerLineCardCommand(api: PlayerOnePluginApi): void {
   api.registerCommand({
     name: "card",
     description: "Send a rich card message (LINE).",

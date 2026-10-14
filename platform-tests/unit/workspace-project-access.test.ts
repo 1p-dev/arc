@@ -11,11 +11,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  closeEasyDb,
-  getEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+  closePlayerOneDb,
+  getPlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
@@ -27,7 +27,7 @@ import {
   setProjectLink,
   setSessionProjectId,
   setSystemAgentIds,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
@@ -67,20 +67,20 @@ let previousWorkspaceBase: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "workspace-project-access-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   // workspace_create derives its own localPath from the base, so without this
   // the tool-level tests below would write into the developer's real
-  // ~/.openclaw/workspaces. Helpers that pass an explicit localPath ignore it.
+  // ~/.1p/workspaces. Helpers that pass an explicit localPath ignore it.
   previousWorkspaceBase = process.env.WORKSPACE_BASE_PATH;
   process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   if (previousWorkspaceBase === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = previousWorkspaceBase;
   rmSync(directory, { recursive: true, force: true });
@@ -394,7 +394,7 @@ describe("Workspace project access", () => {
 
     setSystemAgentIds(["ordinary"]);
     try {
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(
           `INSERT INTO project_links (project_id, entity_type, entity_id, created_at, access)
            VALUES (?, 'agent', 'ordinary', ?, 'use')`,

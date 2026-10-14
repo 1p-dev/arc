@@ -62,7 +62,7 @@ export interface DiskUsageEntry {
   bytes: number;
   /** True when the bounded walk hit its entry budget under this label. */
   truncated: boolean;
-  /** True when Easy is not permitted to read this path, so it can never be
+  /** True when Player One is not permitted to read this path, so it can never be
    *  sized. Unlike `truncated`, retrying will not help. Older runtimes omit
    *  it. */
   unreadable?: boolean;
@@ -324,11 +324,11 @@ export function isStale(
 }
 
 /** Kernel comm names are capped at 15 chars and still carry the legacy binary
- *  names; map them to product names for display (the UI shows Easy, never
- *  openclaw). The wire value is untouched -- this is presentation only. */
+ *  names; map them to product names for display (the UI shows Player One, never
+ *  Player One). The wire value is untouched -- this is presentation only. */
 export function displayProcessName(name: string): string {
-  if (/^openclaw-gatewa/i.test(name)) return "easy-gateway";
-  if (/^openclaw/i.test(name)) return "easy";
+  if (/^player-one-gatewa/i.test(name)) return "player-one-gateway";
+  if (/^player-one/i.test(name)) return "easy";
   return name;
 }
 

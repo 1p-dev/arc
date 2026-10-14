@@ -13,17 +13,17 @@ const catalog = [
   {
     id: "echo-32k",
     name: "Echo 32k",
-    provider: "easy-dev-fake",
+    provider: "player-one-dev-fake",
     effort: { levels: ["off", "low", "high"], native: "off", default: "low", note: "fake" },
     configuredEffort: "high",
   },
-  { id: "echo-64k", name: "Echo 64k", provider: "easy-dev-fake" },
+  { id: "echo-64k", name: "Echo 64k", provider: "player-one-dev-fake" },
 ];
 
 describe("describeModelLevels", () => {
   it("reads a live row's levels, defaults and note", () => {
-    expect(describeModelLevels(catalog, "easy-dev-fake/echo-32k")).toEqual({
-      model: "easy-dev-fake/echo-32k",
+    expect(describeModelLevels(catalog, "player-one-dev-fake/echo-32k")).toEqual({
+      model: "player-one-dev-fake/echo-32k",
       name: "Echo 32k",
       levels: ["off", "low", "high"],
       catalogueDefault: "low",
@@ -35,7 +35,7 @@ describe("describeModelLevels", () => {
 
   it("accepts a unique bare id and answers an empty surface honestly", () => {
     expect(describeModelLevels(catalog, "echo-64k")).toMatchObject({
-      model: "easy-dev-fake/echo-64k",
+      model: "player-one-dev-fake/echo-64k",
       levels: [],
       catalogueDefault: null,
       configuredDefault: null,
@@ -43,8 +43,8 @@ describe("describeModelLevels", () => {
   });
 
   it("falls back to the curated surface for a qualified ref the live catalogue lacks", () => {
-    const answer = describeModelLevels(catalog, "easy-dev-fake/echo-128k");
-    expect(answer).toMatchObject({ model: "easy-dev-fake/echo-128k", catalogueStatus: "not_live" });
+    const answer = describeModelLevels(catalog, "player-one-dev-fake/echo-128k");
+    expect(answer).toMatchObject({ model: "player-one-dev-fake/echo-128k", catalogueStatus: "not_live" });
     expect(Array.isArray((answer as { levels?: string[] }).levels)).toBe(true);
   });
 

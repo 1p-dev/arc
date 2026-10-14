@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { captureEnv } from "../test-utils/env.js";
 import { runCliAgent } from "./cli-runner.js";
 
@@ -143,25 +143,25 @@ describe("runCliAgent bundle MCP e2e", () => {
     "routes enabled bundle MCP config into the claude-cli backend and executes the tool",
     { timeout: E2E_TIMEOUT_MS },
     async () => {
-      const envSnapshot = captureEnv(["HOME", "EASY_STATE_DIR"]);
-      const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-cli-bundle-mcp-"));
+      const envSnapshot = captureEnv(["HOME", "PLAYER_ONE_STATE_DIR"]);
+      const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-cli-bundle-mcp-"));
       process.env.HOME = tempHome;
       // Discovery scans the state dir; pin it inside the throwaway home so the
       // bundle fixture below is found and removed with everything else.
-      process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
+      process.env.PLAYER_ONE_STATE_DIR = path.join(tempHome, ".1p");
 
       const workspaceDir = path.join(tempHome, "workspace");
       const sessionFile = path.join(tempHome, "session.jsonl");
       const binDir = path.join(tempHome, "bin");
       const serverScriptPath = path.join(tempHome, "mcp", "bundle-probe.mjs");
       const fakeClaudePath = path.join(binDir, "fake-claude.mjs");
-      const pluginRoot = path.join(process.env.EASY_STATE_DIR, "extensions", "bundle-probe");
+      const pluginRoot = path.join(process.env.PLAYER_ONE_STATE_DIR, "extensions", "bundle-probe");
       await fs.mkdir(workspaceDir, { recursive: true });
       await writeBundleProbeMcpServer(serverScriptPath);
       await writeFakeClaudeCli(fakeClaudePath);
       await writeClaudeBundle({ pluginRoot, serverScriptPath });
 
-      const config: EasyConfig = {
+      const config: PlayerOneConfig = {
         agents: {
           defaults: {
             workspace: workspaceDir,

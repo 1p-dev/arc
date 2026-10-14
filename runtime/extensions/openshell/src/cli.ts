@@ -7,10 +7,10 @@ import {
   runPluginCommandWithTimeout,
   shellEscape,
   type SshSandboxSession,
-} from "easy/plugin-sdk/sandbox";
+} from "player-one/plugin-sdk/sandbox";
 import type { ResolvedOpenShellPluginConfig } from "./config.js";
 
-export { buildExecRemoteCommand, shellEscape } from "easy/plugin-sdk/sandbox";
+export { buildExecRemoteCommand, shellEscape } from "player-one/plugin-sdk/sandbox";
 
 const require = createRequire(import.meta.url);
 

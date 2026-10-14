@@ -17,14 +17,14 @@ import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ControlUiRootState } from "./control-ui.js";
-import { createEasyAuthHttpHandler } from "./easy-auth-http.js";
+import { createPlayerOneAuthHttpHandler } from "./player-one-auth-http.js";
 import {
   LOGIN_THROTTLE_MODE_ENV,
   createLoginThrottle,
   parseLoginThrottleMode,
   resolveLoginClient,
-} from "./easy-auth-login-throttle.js";
-import { getProcessEasyAuthService } from "./easy-auth-process.js";
+} from "./player-one-auth-login-throttle.js";
+import { getProcessPlayerOneAuthService } from "./player-one-auth-process.js";
 import type { HooksConfigResolved } from "./hooks.js";
 import { isLoopbackHost, resolveGatewayListenHosts } from "./net.js";
 import {
@@ -36,7 +36,7 @@ import { type ChatRunEntry, createChatRunState, createToolEventRecipientRegistry
 import { MAX_PREAUTH_PAYLOAD_BYTES } from "./server-constants.js";
 import {
   attachGatewayUpgradeHandler,
-  createEasyCompatibilityHttpServer,
+  createPlayerOneCompatibilityHttpServer,
   createGatewayHttpServer,
   type ConnectionRequestHandler,
   type HookClientIpConfig,
@@ -71,13 +71,13 @@ function parseCompatibilityPort(...names: string[]): number | undefined {
   }
   const port = Number(raw);
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    throw new Error(`Invalid Easy compatibility port: ${raw}`);
+    throw new Error(`Invalid Player One compatibility port: ${raw}`);
   }
   return port;
 }
 
 export async function createGatewayRuntimeState(params: {
-  cfg: import("../config/config.js").EasyConfig;
+  cfg: import("../config/config.js").PlayerOneConfig;
   bindHost: string;
   port: number;
   controlUiEnabled: boolean;
@@ -168,9 +168,9 @@ export async function createGatewayRuntimeState(params: {
       registry: params.pluginRegistry,
       log: params.logPlugins,
     });
-    const easyAuthService = await getProcessEasyAuthService();
-    const handleEasyPublicRequest = createEasyAuthHttpHandler({
-      service: easyAuthService,
+    const playerOneAuthService = await getProcessPlayerOneAuthService();
+    const handlePlayerOnePublicRequest = createPlayerOneAuthHttpHandler({
+      service: playerOneAuthService,
       // The sign-in throttle counts per visitor, so it reads the address the
       // same way the hooks do: through the gateway's trusted proxies.
       resolveLoginClient: (req) => resolveLoginClient(req, params.getHookClientIpConfig()),
@@ -178,13 +178,13 @@ export async function createGatewayRuntimeState(params: {
         mode: parseLoginThrottleMode(firstEnvironmentValue(LOGIN_THROTTLE_MODE_ENV)),
       }),
     });
-    const handleEasyInternalRequest = createEasyAuthHttpHandler({
-      service: easyAuthService,
+    const handlePlayerOneInternalRequest = createPlayerOneAuthHttpHandler({
+      service: playerOneAuthService,
       allowInternal: true,
       internalSecret:
-        firstEnvironmentValue("EASY_INTERNAL_SECRET", "SIDECAR_INTERNAL_SECRET", "Sidecar__InternalSecret") ?? "",
+        firstEnvironmentValue("PLAYER_ONE_INTERNAL_SECRET", "SIDECAR_INTERNAL_SECRET", "Sidecar__InternalSecret") ?? "",
       internalSecretHeaderName: firstEnvironmentValue(
-        "EASY_INTERNAL_SECRET_HEADER",
+        "PLAYER_ONE_INTERNAL_SECRET_HEADER",
         "Sidecar__InternalSecretHeaderName",
       ),
     });
@@ -218,7 +218,7 @@ export async function createGatewayRuntimeState(params: {
         protocolProxyEnabled: params.protocolProxyEnabled,
         protocolProxyConfig: params.protocolProxyConfig,
         strictTransportSecurityHeader: params.strictTransportSecurityHeader,
-        handleEasyRequest: handleEasyPublicRequest,
+        handlePlayerOneRequest: handlePlayerOnePublicRequest,
         handleConnectionRequest: params.handleConnectionRequest,
         handleHooksRequest,
         handlePluginRequest,
@@ -264,22 +264,22 @@ export async function createGatewayRuntimeState(params: {
       });
     }
 
-    const compatibilityPublicPort = parseCompatibilityPort("EASY_COMPAT_PUBLIC_PORT", "Sidecar__PublicPort");
-    const compatibilityInternalPort = parseCompatibilityPort("EASY_COMPAT_INTERNAL_PORT", "Sidecar__InternalPort");
+    const compatibilityPublicPort = parseCompatibilityPort("PLAYER_ONE_COMPAT_PUBLIC_PORT", "Sidecar__PublicPort");
+    const compatibilityInternalPort = parseCompatibilityPort("PLAYER_ONE_COMPAT_INTERNAL_PORT", "Sidecar__InternalPort");
     if (compatibilityPublicPort && compatibilityInternalPort && compatibilityPublicPort === compatibilityInternalPort) {
-      throw new Error("Easy public and internal compatibility ports must be different");
+      throw new Error("Player One public and internal compatibility ports must be different");
     }
 
     const startCompatibilityServer = async (options: { port: number; host: string; internal: boolean }) => {
       if (options.port === params.port) {
         if (options.internal) {
-          throw new Error("Easy internal compatibility port must differ from the gateway port");
+          throw new Error("Player One internal compatibility port must differ from the gateway port");
         }
-        params.log.warn(`gateway: skipped duplicate Easy public compatibility port ${options.port}`);
+        params.log.warn(`gateway: skipped duplicate Player One public compatibility port ${options.port}`);
         return;
       }
-      const server = createEasyCompatibilityHttpServer({
-        handleEasyRequest: options.internal ? handleEasyInternalRequest : handleEasyPublicRequest,
+      const server = createPlayerOneCompatibilityHttpServer({
+        handlePlayerOneRequest: options.internal ? handlePlayerOneInternalRequest : handlePlayerOnePublicRequest,
         handlePluginRequest: options.internal ? handlePluginRequest : undefined,
       });
       await listenGatewayHttpServer({
@@ -289,21 +289,21 @@ export async function createGatewayRuntimeState(params: {
       });
       httpServers.push(server);
       params.log.info(
-        `gateway: Easy ${options.internal ? "internal" : "public"} compatibility listener on ${options.host}:${options.port}`,
+        `gateway: Player One ${options.internal ? "internal" : "public"} compatibility listener on ${options.host}:${options.port}`,
       );
     };
 
     if (compatibilityPublicPort) {
       await startCompatibilityServer({
         port: compatibilityPublicPort,
-        host: firstEnvironmentValue("EASY_COMPAT_PUBLIC_HOST") ?? "0.0.0.0",
+        host: firstEnvironmentValue("PLAYER_ONE_COMPAT_PUBLIC_HOST") ?? "0.0.0.0",
         internal: false,
       });
     }
     if (compatibilityInternalPort) {
       await startCompatibilityServer({
         port: compatibilityInternalPort,
-        host: firstEnvironmentValue("EASY_COMPAT_INTERNAL_HOST") ?? "127.0.0.1",
+        host: firstEnvironmentValue("PLAYER_ONE_COMPAT_INTERNAL_HOST") ?? "127.0.0.1",
         internal: true,
       });
     }

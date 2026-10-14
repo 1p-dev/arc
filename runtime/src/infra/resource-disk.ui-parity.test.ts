@@ -89,11 +89,11 @@ const CASES: Array<{ name: string; mounts: DiskMountSample[]; attribution: DiskU
   },
   {
     name: "the folded other row and a stray path land on the first mount",
-    mounts: [mount("/data/state", "state", 100, 40), mount("/home/node/.openclaw/workspace", "workspace", 50, 10)],
+    mounts: [mount("/data/state", "state", 100, 40), mount("/home/node/.1p/workspace", "workspace", 50, 10)],
     attribution: [
       entry("other", "", 3),
       entry("stray", "/somewhere/else", 4),
-      entry("workspace", "/home/node/.openclaw/workspace", 20),
+      entry("workspace", "/home/node/.1p/workspace", 20),
     ],
   },
   {

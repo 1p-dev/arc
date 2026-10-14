@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { ensureSessionTranscriptHeader, loadSessionStore, type SessionEntry } from "../../config/sessions.js";
 import { recordMemoryReminderReply, runMemoryReminderIfNeeded } from "./agent-runner-memory.js";
 import {
@@ -23,7 +23,7 @@ async function createFixture(
   entry: Omit<SessionEntry, "sessionId" | "sessionFile" | "updatedAt">,
   sessionKey = "agent:main:test",
 ) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-memory-reminder-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-memory-reminder-"));
   tempDirs.push(dir);
   const sessionId = "memory-reminder-session";
   const sessionFile = "memory-reminder-session.jsonl";
@@ -57,7 +57,7 @@ async function runReminder(
   params?: { cfg?: Record<string, unknown>; nowMs?: number },
 ) {
   return await runMemoryReminderIfNeeded({
-    cfg: (params?.cfg ?? {}) as EasyConfig,
+    cfg: (params?.cfg ?? {}) as PlayerOneConfig,
     provider: "anthropic",
     sessionId: fixture.sessionId,
     sessionFile: fixture.sessionFile,
@@ -77,7 +77,7 @@ async function readReminderMessages(transcriptPath: string) {
     .map((line) => JSON.parse(line) as { message?: Record<string, unknown> })
     .filter(
       (entry) =>
-        (entry.message?.openclawSystem as { data?: { source?: string } } | undefined)?.data?.source ===
+        (entry.message?.playerOneSystem as { data?: { source?: string } } | undefined)?.data?.source ===
         "memory-reminder",
     );
 }
@@ -99,7 +99,7 @@ describe("runMemoryReminderIfNeeded", () => {
       content: `[system] ${MEMORY_REMINDER_TEXT}`,
       provenance: { kind: "internal_system" },
       idempotencyKey: `memory-reminder:${nowMs}`,
-      openclawSystem: {
+      playerOneSystem: {
         type: "system-notice",
         severity: "info",
         rollupKey: "memory:conversation-reminder",

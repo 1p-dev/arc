@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
-import { jsonResult, readNumberParam, readStringArrayParam, readStringParam } from "easy/plugin-sdk/agent-runtime";
-import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
+import { jsonResult, readNumberParam, readStringArrayParam, readStringParam } from "player-one/plugin-sdk/agent-runtime";
+import type { PlayerOnePluginApi } from "player-one/plugin-sdk/plugin-runtime";
 import { runFirecrawlSearch } from "./firecrawl-client.js";
 
 const FirecrawlSearchToolSchema = Type.Object(
@@ -38,7 +38,7 @@ const FirecrawlSearchToolSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export function createFirecrawlSearchTool(api: EasyPluginApi) {
+export function createFirecrawlSearchTool(api: PlayerOnePluginApi) {
   return {
     name: "firecrawl_search",
     label: "Firecrawl Search",

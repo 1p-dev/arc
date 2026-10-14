@@ -43,7 +43,7 @@ function mkdirSafe(dir: string) {
   chmodSafeDir(dir);
 }
 
-const fixtureRoot = mkdtempSafe(path.join(os.tmpdir(), "easy-sdk-alias-"));
+const fixtureRoot = mkdtempSafe(path.join(os.tmpdir(), "player-one-sdk-alias-"));
 let tempDirIndex = 0;
 
 function makeTempDir() {
@@ -84,7 +84,7 @@ function createPluginSdkAliasFixture(params?: {
   };
   if (trustedRootIndicatorMode === "bin+marker") {
     packageJson.bin = {
-      openclaw: "openclaw.mjs",
+      openclaw: "1p.mjs",
     };
   }
   if (params?.packageExports || trustedRootIndicatorMode === "cli-entry-only") {
@@ -98,7 +98,7 @@ function createPluginSdkAliasFixture(params?: {
   }
   fs.writeFileSync(path.join(root, "package.json"), JSON.stringify(packageJson, null, 2), "utf-8");
   if (trustedRootIndicatorMode === "bin+marker") {
-    fs.writeFileSync(path.join(root, "openclaw.mjs"), "export {};\n", "utf-8");
+    fs.writeFileSync(path.join(root, "1p.mjs"), "export {};\n", "utf-8");
   }
   fs.writeFileSync(srcFile, params?.srcBody ?? "export {};\n", "utf-8");
   fs.writeFileSync(distFile, params?.distBody ?? "export {};\n", "utf-8");
@@ -116,7 +116,7 @@ function createExtensionApiAliasFixture(params?: { srcBody?: string; distBody?: 
     JSON.stringify({ name: "openclaw", type: "module" }, null, 2),
     "utf-8",
   );
-  fs.writeFileSync(path.join(root, "openclaw.mjs"), "export {};\n", "utf-8");
+  fs.writeFileSync(path.join(root, "1p.mjs"), "export {};\n", "utf-8");
   fs.writeFileSync(srcFile, params?.srcBody ?? "export {};\n", "utf-8");
   fs.writeFileSync(distFile, params?.distBody ?? "export {};\n", "utf-8");
   return { root, srcFile, distFile };
@@ -232,8 +232,8 @@ describe("plugin sdk alias helpers", () => {
     {
       name: "resolves plugin-sdk alias from package root when loader runs from transpiler cache path",
       buildFixture: () => createPluginSdkAliasFixture(),
-      modulePath: () => "/tmp/tsx-cache/openclaw-loader.js",
-      argv1: (root: string) => path.join(root, "openclaw.mjs"),
+      modulePath: () => "/tmp/tsx-cache/player-one-loader.js",
+      argv1: (root: string) => path.join(root, "1p.mjs"),
       srcFile: "index.ts",
       distFile: "index.js",
       env: { NODE_ENV: undefined },
@@ -265,8 +265,8 @@ describe("plugin sdk alias helpers", () => {
     },
     {
       name: "resolves extension-api alias from package root when loader runs from transpiler cache path",
-      modulePath: () => "/tmp/tsx-cache/openclaw-loader.js",
-      argv1: (root: string) => path.join(root, "openclaw.mjs"),
+      modulePath: () => "/tmp/tsx-cache/player-one-loader.js",
+      argv1: (root: string) => path.join(root, "1p.mjs"),
       env: { NODE_ENV: undefined },
       expected: "src" as const,
     },
@@ -345,7 +345,7 @@ describe("plugin sdk alias helpers", () => {
     });
     const subpaths = withCwd(fixture.root, () =>
       listPluginSdkExportedSubpaths({
-        modulePath: "/tmp/tsx-cache/openclaw-loader.js",
+        modulePath: "/tmp/tsx-cache/player-one-loader.js",
       }),
     );
     expect(subpaths).toEqual(["channel-runtime", "core"]);
@@ -364,7 +364,7 @@ describe("plugin sdk alias helpers", () => {
       resolvePluginSdkAlias({
         srcFile: "channel-runtime.ts",
         distFile: "channel-runtime.js",
-        modulePath: "/tmp/tsx-cache/openclaw-loader.js",
+        modulePath: "/tmp/tsx-cache/player-one-loader.js",
         env: { NODE_ENV: undefined },
       }),
     );
@@ -372,7 +372,7 @@ describe("plugin sdk alias helpers", () => {
     expect(fs.realpathSync(resolved ?? "")).toBe(fs.realpathSync(fixture.srcFile));
   });
 
-  it("does not derive plugin-sdk subpaths from cwd fallback when package root is not an Easy root", () => {
+  it("does not derive plugin-sdk subpaths from cwd fallback when package root is not a Player One root", () => {
     const fixture = createPluginSdkAliasFixture({
       packageName: "moltbot",
       trustedRootIndicators: false,
@@ -383,7 +383,7 @@ describe("plugin sdk alias helpers", () => {
     });
     const subpaths = withCwd(fixture.root, () =>
       listPluginSdkExportedSubpaths({
-        modulePath: "/tmp/tsx-cache/openclaw-loader.js",
+        modulePath: "/tmp/tsx-cache/player-one-loader.js",
       }),
     );
     expect(subpaths).toEqual([]);
@@ -400,7 +400,7 @@ describe("plugin sdk alias helpers", () => {
     });
     const subpaths = withCwd(fixture.root, () =>
       listPluginSdkExportedSubpaths({
-        modulePath: "/tmp/tsx-cache/openclaw-loader.js",
+        modulePath: "/tmp/tsx-cache/player-one-loader.js",
       }),
     );
     expect(subpaths).toEqual(["channel-runtime", "core"]);
@@ -423,8 +423,8 @@ describe("plugin sdk alias helpers", () => {
     fs.writeFileSync(sourcePluginEntry, 'export const plugin = "demo";\n', "utf-8");
 
     const sourceAliases = withEnv({ NODE_ENV: undefined }, () => buildPluginLoaderAliasMap(sourcePluginEntry));
-    expect(fs.realpathSync(sourceAliases["openclaw/plugin-sdk"] ?? "")).toBe(fs.realpathSync(sourceRootAlias));
-    expect(fs.realpathSync(sourceAliases["openclaw/plugin-sdk/channel-runtime"] ?? "")).toBe(
+    expect(fs.realpathSync(sourceAliases["player-one/plugin-sdk"] ?? "")).toBe(fs.realpathSync(sourceRootAlias));
+    expect(fs.realpathSync(sourceAliases["player-one/plugin-sdk/channel-runtime"] ?? "")).toBe(
       fs.realpathSync(path.join(fixture.root, "src", "plugin-sdk", "channel-runtime.ts")),
     );
 
@@ -433,8 +433,8 @@ describe("plugin sdk alias helpers", () => {
     fs.writeFileSync(distPluginEntry, 'export const plugin = "demo";\n', "utf-8");
 
     const distAliases = withEnv({ NODE_ENV: undefined }, () => buildPluginLoaderAliasMap(distPluginEntry));
-    expect(fs.realpathSync(distAliases["openclaw/plugin-sdk"] ?? "")).toBe(fs.realpathSync(distRootAlias));
-    expect(fs.realpathSync(distAliases["openclaw/plugin-sdk/channel-runtime"] ?? "")).toBe(
+    expect(fs.realpathSync(distAliases["player-one/plugin-sdk"] ?? "")).toBe(fs.realpathSync(distRootAlias));
+    expect(fs.realpathSync(distAliases["player-one/plugin-sdk/channel-runtime"] ?? "")).toBe(
       fs.realpathSync(path.join(fixture.root, "dist", "plugin-sdk", "channel-runtime.js")),
     );
   });
@@ -462,12 +462,12 @@ describe("plugin sdk alias helpers", () => {
     expect(GATEWAY_PACKAGE_NAMES).toEqual(["easy", "openclaw"]);
     expect(keys).toEqual(
       expect.arrayContaining([
-        "easy/extension-api",
-        "openclaw/extension-api",
-        "easy/plugin-sdk",
-        "openclaw/plugin-sdk",
-        "easy/plugin-sdk/channel-runtime",
-        "openclaw/plugin-sdk/channel-runtime",
+        "player-one/extension-api",
+        "player-one/extension-api",
+        "player-one/plugin-sdk",
+        "player-one/plugin-sdk",
+        "player-one/plugin-sdk/channel-runtime",
+        "player-one/plugin-sdk/channel-runtime",
       ]),
     );
     for (const key of keys) {
@@ -477,15 +477,15 @@ describe("plugin sdk alias helpers", () => {
         expect(aliases[twin], `${key} vs ${twin}`).toBe(aliases[key]);
       }
     }
-    expect(keys.indexOf("easy/plugin-sdk")).toBeLessThan(keys.indexOf("openclaw/plugin-sdk"));
-    expect(keys.indexOf("easy/plugin-sdk/channel-runtime")).toBeLessThan(
-      keys.indexOf("openclaw/plugin-sdk/channel-runtime"),
+    expect(keys.indexOf("player-one/plugin-sdk")).toBeLessThan(keys.indexOf("player-one/plugin-sdk"));
+    expect(keys.indexOf("player-one/plugin-sdk/channel-runtime")).toBeLessThan(
+      keys.indexOf("player-one/plugin-sdk/channel-runtime"),
     );
   });
 
   it("trusts a package root whose bin carries only the easy name", () => {
-    // Stage 3 drops the openclaw bin; the trust check must already accept the
-    // package's own name on its own, without the openclaw.mjs marker. (The
+    // Stage 3 drops the Player One bin; the trust check must already accept the
+    // package's own name on its own, without the 1p.mjs marker. (The
     // no-indicator case is pinned above; asserting it here first would cache
     // the untrusted answer for this root, which the helper keys by path.)
     const fixture = createPluginSdkAliasFixture({
@@ -496,11 +496,11 @@ describe("plugin sdk alias helpers", () => {
     });
     const packageJsonPath = path.join(fixture.root, "package.json");
     const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8")) as Record<string, unknown>;
-    fs.writeFileSync(packageJsonPath, JSON.stringify({ ...packageJson, bin: { easy: "easy.mjs" } }, null, 2), "utf-8");
+    fs.writeFileSync(packageJsonPath, JSON.stringify({ ...packageJson, bin: { easy: "1p.mjs" } }, null, 2), "utf-8");
     expect(listPluginSdkExportedSubpaths({ modulePath: fixture.srcFile })).toEqual(["channel-runtime"]);
   });
 
-  it("does not resolve plugin-sdk alias files from cwd fallback when package root is not an Easy root", () => {
+  it("does not resolve plugin-sdk alias files from cwd fallback when package root is not a Player One root", () => {
     const fixture = createPluginSdkAliasFixture({
       srcFile: "channel-runtime.ts",
       distFile: "channel-runtime.js",
@@ -514,7 +514,7 @@ describe("plugin sdk alias helpers", () => {
       resolvePluginSdkAlias({
         srcFile: "channel-runtime.ts",
         distFile: "channel-runtime.js",
-        modulePath: "/tmp/tsx-cache/openclaw-loader.js",
+        modulePath: "/tmp/tsx-cache/player-one-loader.js",
         env: { NODE_ENV: undefined },
       }),
     );
@@ -546,7 +546,7 @@ describe("plugin sdk alias helpers", () => {
     fs.writeFileSync(jitiBaseFile, "export {};\n", "utf-8");
     fs.writeFileSync(
       path.join(copiedSourceDir, "channel.runtime.ts"),
-      `import { resolveOutboundSendDep } from "openclaw/plugin-sdk/infra-runtime";
+      `import { resolveOutboundSendDep } from "player-one/plugin-sdk/infra-runtime";
 
 export const syntheticRuntimeMarker = {
   resolveOutboundSendDep,
@@ -575,7 +575,7 @@ export const syntheticRuntimeMarker = {
 
     const withAlias = createJiti(jitiBaseUrl, {
       ...buildPluginLoaderJitiOptions({
-        "openclaw/plugin-sdk/infra-runtime": copiedChannelRuntimeShim,
+        "player-one/plugin-sdk/infra-runtime": copiedChannelRuntimeShim,
       }),
       tryNative: false,
     });
@@ -594,8 +594,8 @@ export const syntheticRuntimeMarker = {
     },
     {
       name: "resolves plugin runtime module from package root when loader runs from transpiler cache path",
-      modulePath: () => "/tmp/tsx-cache/openclaw-loader.js",
-      argv1: (root: string) => path.join(root, "openclaw.mjs"),
+      modulePath: () => "/tmp/tsx-cache/player-one-loader.js",
+      argv1: (root: string) => path.join(root, "1p.mjs"),
       env: { NODE_ENV: undefined },
       expected: "src" as const,
     },

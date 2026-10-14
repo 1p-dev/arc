@@ -20,7 +20,7 @@ npm --prefix evals test -- agent/x      # one of them
 node evals/drivers/e2e-support-triage.mjs
 ```
 
-The package borrows `platform-tests/node_modules` rather than installing its own, and its vitest config imports the platform-tests config so both directories resolve `easy/plugin-sdk/*` the same way. Install once, in `platform-tests`.
+The package borrows `platform-tests/node_modules` rather than installing its own, and its vitest config imports the platform-tests config so both directories resolve `player-one/plugin-sdk/*` the same way. Install once, in `platform-tests`.
 
 ## Reading a failure
 

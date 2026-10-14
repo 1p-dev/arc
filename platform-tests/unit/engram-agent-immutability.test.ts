@@ -3,10 +3,10 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { resolveTools } from "easy/plugin-sdk/tool-policy";
+import { resolveTools } from "player-one/plugin-sdk/tool-policy";
 import { canonicaliseEngramAgentEntry } from "../../runtime/src/agents/registry/provision.js";
 import { getAgentProfile } from "../../runtime/src/agents/registry/profiles.js";
-import { resolveEasyStateDir as getStateDir } from "../../runtime/src/canon/paths.js";
+import { resolvePlayerOneStateDir as getStateDir } from "../../runtime/src/canon/paths.js";
 import { setAgentToolConfig } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 import { teardownAgentRegistration } from "../../runtime/src/agents/registry/delete.js";
 import { promptConfigHandlers } from "../../runtime/src/agents/prompt-config/rpc.js";

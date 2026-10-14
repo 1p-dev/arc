@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { type BrowserControlServer, reloadBrowserControl } from "./server-browser.js";
 
-const nextConfig = { browser: { enabled: true, headless: false } } as EasyConfig;
+const nextConfig = { browser: { enabled: true, headless: false } } as PlayerOneConfig;
 
 function server(reload?: BrowserControlServer["reload"]): BrowserControlServer & { stop: ReturnType<typeof vi.fn> } {
   return { stop: vi.fn(async () => {}), ...(reload ? { reload } : {}) };

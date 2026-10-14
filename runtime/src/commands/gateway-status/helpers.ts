@@ -1,6 +1,6 @@
 import { parseTimeoutMsWithFallback } from "../../cli/parse-timeout.js";
 import { resolveGatewayPort } from "../../config/config.js";
-import type { EasyConfig, ConfigFileSnapshot } from "../../config/types.js";
+import type { PlayerOneConfig, ConfigFileSnapshot } from "../../config/types.js";
 import { hasConfiguredSecretInput } from "../../config/types.secrets.js";
 import { withCliGatewayCredential } from "../../gateway/cli-credential-file.js";
 import { readGatewayPasswordEnv, readGatewayTokenEnv } from "../../gateway/credentials.js";
@@ -82,7 +82,7 @@ function normalizeWsUrl(value: string): string | null {
   return trimmed;
 }
 
-export function resolveTargets(cfg: EasyConfig, explicitUrl?: string): GatewayStatusTarget[] {
+export function resolveTargets(cfg: PlayerOneConfig, explicitUrl?: string): GatewayStatusTarget[] {
   const targets: GatewayStatusTarget[] = [];
   const add = (t: GatewayStatusTarget) => {
     if (!targets.some((x) => x.url === t.url)) {
@@ -142,7 +142,7 @@ export function sanitizeSshTarget(value: unknown): string | null {
 }
 
 export async function resolveAuthForTarget(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   target: GatewayStatusTarget,
   overrides: { token?: string; password?: string },
 ): Promise<{ token?: string; password?: string; diagnostics?: string[] }> {
@@ -200,7 +200,7 @@ export async function resolveAuthForTarget(
   }
 
   // For the local gateway only, the token file the gateway writes for a
-  // bare-metal host shell (#786) stands in for an unset EASY_GATEWAY_TOKEN.
+  // bare-metal host shell (#786) stands in for an unset PLAYER_ONE_GATEWAY_TOKEN.
   const tokenEnv = target.kind === "localLoopback" ? withCliGatewayCredential(process.env) : process.env;
   const envToken = readGatewayTokenEnv(tokenEnv); // secret-scan-ok: reads the environment, not a literal
   const envPassword = readGatewayPasswordEnv();
@@ -304,7 +304,7 @@ export function extractConfigSummary(snapshotUnknown: unknown): GatewayConfigSum
   };
 }
 
-export function buildNetworkHints(cfg: EasyConfig) {
+export function buildNetworkHints(cfg: PlayerOneConfig) {
   const { tailnetIPv4 } = inspectBestEffortPrimaryTailnetIPv4();
   const port = resolveGatewayPort(cfg);
   return {

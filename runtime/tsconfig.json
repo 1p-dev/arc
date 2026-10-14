@@ -18,14 +18,14 @@
     "target": "es2023",
     "useDefineForClassFields": false,
     "paths": {
-      "easy/extension-api": ["./src/extensionAPI.ts"],
-      "easy/plugin-sdk": ["./src/plugin-sdk/index.ts"],
-      "easy/plugin-sdk/*": ["./src/plugin-sdk/*.ts"],
-      "easy/plugin-sdk/account-id": ["./src/plugin-sdk/account-id.ts"],
-      "openclaw/extension-api": ["./src/extensionAPI.ts"],
-      "openclaw/plugin-sdk": ["./src/plugin-sdk/index.ts"],
-      "openclaw/plugin-sdk/*": ["./src/plugin-sdk/*.ts"],
-      "openclaw/plugin-sdk/account-id": ["./src/plugin-sdk/account-id.ts"]
+      "player-one/extension-api": ["./src/extensionAPI.ts"],
+      "player-one/plugin-sdk": ["./src/plugin-sdk/index.ts"],
+      "player-one/plugin-sdk/*": ["./src/plugin-sdk/*.ts"],
+      "player-one/plugin-sdk/account-id": ["./src/plugin-sdk/account-id.ts"],
+      "player-one/extension-api": ["./src/extensionAPI.ts"],
+      "player-one/plugin-sdk": ["./src/plugin-sdk/index.ts"],
+      "player-one/plugin-sdk/*": ["./src/plugin-sdk/*.ts"],
+      "player-one/plugin-sdk/account-id": ["./src/plugin-sdk/account-id.ts"]
     }
   },
   "include": ["src/**/*", "ui/**/*", "extensions/**/*", "test/**/*"],

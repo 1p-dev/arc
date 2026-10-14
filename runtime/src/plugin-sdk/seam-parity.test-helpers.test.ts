@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { ambientDeclaredNames } from "./seam-parity.test-helpers.js";
 
-const BLOCK = `declare module "easy/plugin-sdk/example" {
+const BLOCK = `declare module "player-one/plugin-sdk/example" {
   // MIGRATION SEAM. writeSiteSettings is deliberately not exported here.
   /** What materialiseBranding wrote, as the client echo reports it. */
   export type BrandingIndexLike = { hasLogo: boolean };

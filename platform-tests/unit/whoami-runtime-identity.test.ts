@@ -26,7 +26,7 @@ vi.mock("../../runtime/src/agents/providers/provider-display.js", async (importO
   resolveProviderDisplay: () => ({ name: "ChatGPT", vendor: "OpenAI" }),
 }));
 
-// `easy-model-tool-support` was one seam over three runtime modules; the
+// `player-one-model-tool-support` was one seam over three runtime modules; the
 // routing readers land here.
 vi.mock("../../runtime/src/agents/tools/model-routing-status.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -47,7 +47,7 @@ vi.mock("../../runtime/src/agents/auth-profiles/account-identity.js", async (imp
 
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyStateDir: () => "<state-dir>",
+  resolvePlayerOneStateDir: () => "<state-dir>",
 }));
 
 vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({

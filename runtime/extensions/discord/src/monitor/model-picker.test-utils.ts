@@ -1,4 +1,4 @@
-import type { ModelsProviderData } from "easy/plugin-sdk/command-auth";
+import type { ModelsProviderData } from "player-one/plugin-sdk/command-auth";
 
 export function createModelsProviderData(
   entries: Record<string, string[]>,

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 /**
  * Some channels are "configured" by credentials on disk rather than by anything in
@@ -16,7 +16,7 @@ export type ChannelAuthPresenceProbe = {
   /** Channel id the probe answers for, e.g. "whatsapp". */
   id: string;
   /** True when this channel has usable credentials on disk. Must not throw. */
-  hasAuth: (cfg: EasyConfig) => boolean;
+  hasAuth: (cfg: PlayerOneConfig) => boolean;
 };
 
 const registeredChannelAuthPresenceProbes = new Map<string, ChannelAuthPresenceProbe>();
@@ -49,7 +49,7 @@ export function getChannelAuthPresenceProbe(id: string): ChannelAuthPresenceProb
  * True when a probe is registered for the channel and reports credentials present.
  * A missing probe means "no on-disk credential concept", not "not configured".
  */
-export function hasChannelAuthPresence(cfg: EasyConfig, channelId: string): boolean {
+export function hasChannelAuthPresence(cfg: PlayerOneConfig, channelId: string): boolean {
   const probe = getChannelAuthPresenceProbe(channelId);
   if (!probe) {
     return false;

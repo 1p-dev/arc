@@ -25,14 +25,14 @@ import { applyMergePatch } from "../../config/merge-patch.js";
 import { redactConfigObject, redactConfigSnapshot, restoreRedactedValues } from "../../config/redact-snapshot.js";
 import { buildConfigSchema, lookupConfigSchema, type ConfigSchemaResponse } from "../../config/schema.js";
 import { extractDeliveryInfo } from "../../config/sessions.js";
-import type { ConfigValidationIssue, EasyConfig } from "../../config/types.easy.js";
+import type { ConfigValidationIssue, PlayerOneConfig } from "../../config/types.player-one.js";
 import {
   formatDoctorNonInteractiveHint,
   type RestartSentinelPayload,
   writeRestartSentinel,
 } from "../../infra/restart-sentinel.js";
 import { scheduleGatewaySigusr1Restart } from "../../infra/restart.js";
-import { loadEasyPlugins } from "../../plugins/loader.js";
+import { loadPlayerOnePlugins } from "../../plugins/loader.js";
 import { liveTranscriptionRefusals } from "../../voice/voice-models.js";
 import { buildGatewayReloadPlan } from "../config-reload-plan.js";
 import { diffConfigPaths } from "../config-reload.js";
@@ -63,7 +63,7 @@ const MAX_CONFIG_ISSUES_IN_ERROR_MESSAGE = 3;
 const CONFIG_WRITE_CONFLICT_MESSAGE = "config changed since last load; re-run config.get and retry";
 
 async function writeConfigOrRespond(
-  config: EasyConfig,
+  config: PlayerOneConfig,
   options: NonNullable<Parameters<typeof writeConfigFile>[1]>,
   respond: RespondFn,
 ): Promise<boolean> {
@@ -143,7 +143,7 @@ function requireConfigBaseHash(
   return true;
 }
 
-function requireReservedEngramUnchanged(currentSource: EasyConfig, next: EasyConfig, respond: RespondFn): boolean {
+function requireReservedEngramUnchanged(currentSource: PlayerOneConfig, next: PlayerOneConfig, respond: RespondFn): boolean {
   if (
     !changesReservedEngramAgent({
       currentSource,
@@ -193,8 +193,8 @@ function isAgentConfigWriter(client: GatewayClient | null | undefined): boolean 
 function requireAgentLeavesChannelExecApprovals(params: {
   client: GatewayClient | null | undefined;
   methodName: string;
-  currentSource: EasyConfig;
-  next: EasyConfig;
+  currentSource: PlayerOneConfig;
+  next: PlayerOneConfig;
   respond: RespondFn;
 }): boolean {
   if (!isAgentConfigWriter(params.client)) {
@@ -221,7 +221,7 @@ function requireAgentLeavesChannelExecApprovals(params: {
  * The check runs at write time, never in the schema: a catalogue change must
  * never fail a config load.
  */
-function requireStreamingLiveTranscription(currentSource: EasyConfig, next: EasyConfig, respond: RespondFn): boolean {
+function requireStreamingLiveTranscription(currentSource: PlayerOneConfig, next: PlayerOneConfig, respond: RespondFn): boolean {
   const refusals = liveTranscriptionRefusals(currentSource, next);
   if (refusals.length === 0) {
     return true;
@@ -256,7 +256,7 @@ function parseValidateConfigFromRawOrRespond(
   requestName: string,
   snapshot: Awaited<ReturnType<typeof readConfigFileSnapshot>>,
   respond: RespondFn,
-): { config: EasyConfig; schema: ConfigSchemaResponse } | null {
+): { config: PlayerOneConfig; schema: ConfigSchemaResponse } | null {
   const rawValue = parseRawConfigOrRespond(params, requestName, respond);
   if (!rawValue) {
     return null;
@@ -362,7 +362,7 @@ async function tryWriteRestartSentinelPayload(payload: RestartSentinelPayload): 
 function loadSchemaWithPlugins(): ConfigSchemaResponse {
   const cfg = loadConfig();
   const workspaceDir = resolveAgentWorkspaceDir(cfg, resolveDefaultAgentId(cfg));
-  const pluginRegistry = loadEasyPlugins({
+  const pluginRegistry = loadPlayerOnePlugins({
     config: cfg,
     cache: true,
     workspaceDir,
@@ -377,7 +377,7 @@ function loadSchemaWithPlugins(): ConfigSchemaResponse {
     },
   });
   // Note: We can't easily cache this, as there are no callback that can invalidate
-  // our cache. However, both loadConfig() and loadEasyPlugins() already cache
+  // our cache. However, both loadConfig() and loadPlayerOnePlugins() already cache
   // their results, and buildConfigSchema() is just a cheap transformation.
   return buildConfigSchema({
     plugins: pluginRegistry.plugins.map((plugin) => ({

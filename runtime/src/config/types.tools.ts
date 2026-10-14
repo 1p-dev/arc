@@ -247,17 +247,17 @@ export type ExecToolConfig = {
   /**
    * Whether an explicit `host: "node"` is allowed whatever `host` is set to (default: allow).
    *
-   * The node host has its own policy because a paired Easy Rider computer is the
+   * The node host has its own policy because a paired Sidekick computer is the
    * user's own opt-in and its local access mode is the boundary; without this,
    * running one command on the user's computer meant making node the default
    * host for every command. `deny` restores the plain host-mismatch refusal.
    */
   nodeHost?: "allow" | "deny";
   /**
-   * Output limits for exec runs on an Easy Rider computer (host=node).
+   * Output limits for exec runs on a Sidekick computer (host=node).
    *
    * Not nested under `node` because that key is the default node binding and
-   * has been a string since before Rider existed; changing its type would
+   * has been a string since before Sidekick existed; changing its type would
    * break every config that sets it.
    */
   nodeOutput?: ExecNodeOutputConfig;

@@ -17,7 +17,7 @@ function baseParams() {
       USER: "node",
       LOGNAME: "node",
       LANG: "C.UTF-8",
-      EASY_SHELL: "exec",
+      PLAYER_ONE_SHELL: "exec",
     },
     usePty: false,
     shell: { command: "/bin/bash", args: ["-c"] },
@@ -44,11 +44,11 @@ describe("agent exec runtime", () => {
     const result = await prepareAgentExecRuntime({
       ...baseParams(),
       command: 'curl -H "Authorization: Bearer $TOKEN" https://example.test',
-      shell: { command: "/usr/local/bin/easy-vault", args: ["use", "--", "/bin/bash", "-c"] },
+      shell: { command: "/usr/local/bin/player-one-vault", args: ["use", "--", "/bin/bash", "-c"] },
     });
 
     expect(result.argv).toEqual([
-      "/usr/local/bin/easy-vault",
+      "/usr/local/bin/player-one-vault",
       "use",
       "--",
       "/bin/bash",
@@ -56,7 +56,7 @@ describe("agent exec runtime", () => {
       'curl -H "Authorization: Bearer $TOKEN" https://example.test',
     ]);
     expect(renderExecArgv(result.argv)).toBe(
-      `exec '/usr/local/bin/easy-vault' 'use' '--' '/bin/bash' '-c' 'curl -H "Authorization: Bearer $TOKEN" https://example.test'`,
+      `exec '/usr/local/bin/player-one-vault' 'use' '--' '/bin/bash' '-c' 'curl -H "Authorization: Bearer $TOKEN" https://example.test'`,
     );
   });
 
@@ -70,7 +70,7 @@ describe("agent exec runtime", () => {
   it("hands augmentEnvironment the gateway's identity and returns what it adds", async () => {
     const augmentEnvironment = vi.fn(async ({ env, runtimeIdentity, runtimeUid }) => ({
       ...env,
-      EASY_RUNTIME_GATEWAY_CAPABILITY: `opaque-capability-for-${runtimeIdentity}-${runtimeUid}`,
+      PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY: `opaque-capability-for-${runtimeIdentity}-${runtimeUid}`,
     }));
 
     const result = await prepareAgentExecRuntime({ ...baseParams(), augmentEnvironment });
@@ -80,7 +80,7 @@ describe("agent exec runtime", () => {
       runtimeIdentity: "uid:1000",
       runtimeUid: 1000,
     });
-    expect(result.env.EASY_RUNTIME_GATEWAY_CAPABILITY).toBe("opaque-capability-for-uid:1000-1000");
+    expect(result.env.PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY).toBe("opaque-capability-for-uid:1000-1000");
     // The capability rides in the environment only, never in argv.
     expect(result.argv.join(" ")).not.toContain("opaque-capability");
   });

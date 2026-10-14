@@ -12,7 +12,7 @@ Choose one destination before installing:
 - **Current agent only:** install at `<workspace>/skills/{skill-name}/SKILL.md`. `<workspace>` is the root of the workspace the agent is operating in; do not hardcode a home-directory path.
 - **Every agent on the instance:** install into the persistent `custom-skills/` library.
 
-**Never** install to `~/.openclaw/skills/`, the global managed/synced directory, reserved for system and plugin-bundled skills.
+**Never** install to `~/.1p/skills/`, the global managed/synced directory, reserved for system and plugin-bundled skills.
 
 If the scope is unclear, ask the operator. Project imports use the tool even when the underlying state directory is known.
 
@@ -39,16 +39,16 @@ If the scope is unclear, ask the operator. Project imports use the tool even whe
 ### SkillsMP API
 
 Base: `https://skillsmp.com/api/v1`
-Auth: bearer token supplied through `easy-vault`.
+Auth: bearer token supplied through `player-one-vault`.
 Always include: `-H "User-Agent: Universal-Skills-Manager"`
 
 ```bash
 # Keyword search
-easy-vault curl -X GET "https://skillsmp.com/api/v1/skills/search?q={query}&limit=20&sortBy=recent" \
+player-one-vault curl -X GET "https://skillsmp.com/api/v1/skills/search?q={query}&limit=20&sortBy=recent" \
   -H 'Authorization: Bearer vault:{item-id}' -H "User-Agent: Universal-Skills-Manager"
 
 # AI semantic search
-easy-vault curl -X GET "https://skillsmp.com/api/v1/skills/ai-search?q={query}" \
+player-one-vault curl -X GET "https://skillsmp.com/api/v1/skills/ai-search?q={query}" \
   -H 'Authorization: Bearer vault:{item-id}' -H "User-Agent: Universal-Skills-Manager"
 ```
 

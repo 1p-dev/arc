@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createImageGenerateTool } from "../agents/tools/image-generate-tool.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import * as mediaStore from "../media/store.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
@@ -37,7 +37,7 @@ function registerProvider(result: Omit<ImageGenerationResult, "images">): void {
 
 const cfg = {
   agents: { defaults: { imageGenerationModel: { primary: `${PROVIDER}/${MODEL}` } } },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 describe("an image provider's notice", () => {
   beforeEach(() => {

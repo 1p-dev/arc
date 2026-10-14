@@ -47,7 +47,7 @@ vi.mock("@line/bot-sdk", () => ({
   messagingApi: { MessagingApiClient: MessagingApiClientMock },
 }));
 
-vi.mock("easy/plugin-sdk/config-runtime", () => ({
+vi.mock("player-one/plugin-sdk/config-runtime", () => ({
   loadConfig: loadConfigMock,
 }));
 
@@ -59,12 +59,12 @@ vi.mock("./channel-access-token.js", () => ({
   resolveLineChannelAccessToken: resolveLineChannelAccessTokenMock,
 }));
 
-vi.mock("easy/plugin-sdk/infra-runtime", () => ({
+vi.mock("player-one/plugin-sdk/infra-runtime", () => ({
   recordChannelActivity: recordChannelActivityMock,
 }));
 
-vi.mock("easy/plugin-sdk/runtime-env", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/runtime-env")>();
+vi.mock("player-one/plugin-sdk/runtime-env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/runtime-env")>();
   return {
     ...actual,
     logVerbose: logVerboseMock,

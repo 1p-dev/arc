@@ -2,7 +2,7 @@
 name: nano-delegate
 description: "Detect specialist agents or forge templates before starting domain work. When a slice fits a specialist, delegate it -- spawn them as a background helper (you stay in the conversation) and the operator gets a clickable card with the helper's transcript inline."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F91D"
     always: false
 disable-model-invocation: true

@@ -363,7 +363,7 @@ function ResolvedJobSelector() {
       description="Background work that runs itself: you hand over a piece of work, a team of agents plans it, does it and reports back, and you can leave it to get on with it."
       titleAction={(
         <AssistExplainButton
-          prompt="Explain what jobs are in Easy: what runs a job, how the team of agents behind one works, and when I should start one instead of just asking in chat."
+          prompt="Explain what jobs are in Player One: what runs a job, how the team of agents behind one works, and when I should start one instead of just asking in chat."
           title="Help with jobs"
         />
       )}

@@ -2,7 +2,7 @@
 name: intel-market-mapper
 parent: intel-core
 description: "Map the competitive set by buyer shortlist, reconcile top-down vs bottom-up sizing on its gap, and tell a structural inflection from a hype spike."
-metadata: {"easy": {"emoji": "🗺️", "always": false}}
+metadata: {"player-one": {"emoji": "🗺️", "always": false}}
 disable-model-invocation: true
 ---
 

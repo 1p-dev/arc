@@ -1,14 +1,14 @@
 import { clampWithDefault, readEnvInt } from "./bash-tools.shared.js";
 
 /**
- * How much of an Easy Rider computer's output crosses the wire, how much of it
+ * How much of a Sidekick computer's output crosses the wire, how much of it
  * the model reads, and how long the rest stays pageable.
  *
  * Three different numbers, and conflating them was the bug this file exists to
  * prevent. Before this, one `maxOutput` was sent to the companion as its own
  * cap, so asking for a smaller result made the computer throw the rest away and
  * `process log` had nothing left to page: the output was gone at the source,
- * not merely unshown. Ruling 5 of `planning/easy-rider/FULL-ACCESS.md` wants the
+ * not merely unshown. Ruling 5 of `planning/sidekick/FULL-ACCESS.md` wants the
  * opposite -- complete output, bounded, with a marker naming what was cut and
  * how to read the rest -- so the three are separated here:
  *
@@ -72,19 +72,19 @@ export type NodeOutputLimits = {
 export function resolveNodeOutputLimits(config?: NodeOutputConfig): NodeOutputLimits {
   return {
     shownChars: clampWithDefault(
-      config?.defaultOutputChars ?? readEnvInt("EASY_NODE_OUTPUT_CHARS"),
+      config?.defaultOutputChars ?? readEnvInt("PLAYER_ONE_NODE_OUTPUT_CHARS"),
       DEFAULT_NODE_SHOWN_CHARS,
       500,
       NODE_OUTPUT_HARD_CLAMP_BYTES,
     ),
     retainChars: clampWithDefault(
-      config?.retainOutputBytesPerSession ?? readEnvInt("EASY_NODE_RETAIN_CHARS"),
+      config?.retainOutputBytesPerSession ?? readEnvInt("PLAYER_ONE_NODE_RETAIN_CHARS"),
       DEFAULT_NODE_RETAIN_CHARS,
       1_000,
       NODE_OUTPUT_HARD_CLAMP_BYTES,
     ),
     retainMs: clampWithDefault(
-      config?.retainOutputMs ?? readEnvInt("EASY_NODE_RETAIN_MS"),
+      config?.retainOutputMs ?? readEnvInt("PLAYER_ONE_NODE_RETAIN_MS"),
       DEFAULT_NODE_RETAIN_MS,
       60_000,
       3 * 60 * 60 * 1000,

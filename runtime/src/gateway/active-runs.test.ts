@@ -73,18 +73,18 @@ function recoverWith(deliver: RecoveryDelivery) {
 }
 
 beforeEach(() => {
-  previousStateDir = process.env.EASY_STATE_DIR;
-  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-active-runs-"));
-  process.env.EASY_STATE_DIR = stateDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-active-runs-"));
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   systemEntryMocks.appendSystemEntry.mockClear();
   systemEntryMocks.appendSystemEntryInSessionLane.mockClear();
 });
 
 afterEach(() => {
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
@@ -753,7 +753,7 @@ describe("gateway restart notices", () => {
     expect(readStoredRuns()).toEqual([]);
   });
 
-  // #813: on Kubernetes a SIGUSR1 restart is in-process (EASY_NO_RESPAWN), and
+  // #813: on Kubernetes a SIGUSR1 restart is in-process (PLAYER_ONE_NO_RESPAWN), and
   // the process used to keep its instance id, so no boot sweep ever read the
   // marker of a turn the restart cut short. The process-local supersession set
   // survived too, so an operator message sent before the restart would have

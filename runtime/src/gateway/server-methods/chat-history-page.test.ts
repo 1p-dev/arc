@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   resolveSessionTranscriptCandidates: vi.fn(),
 }));
 
-// A legacy entry read here is upgraded to the current Easy session version
+// A legacy entry read here is upgraded to the current Player One session version
 // (sessions/legacy-session-version.ts): the fixture entries carry no version,
 // so their pages are read at v1 and the store gets one point update.
 vi.mock("../../config/sessions/store.runtime.js", () => ({
@@ -77,7 +77,7 @@ beforeEach(() => {
   mocks.resolveSessionTranscriptCandidates.mockReset().mockReturnValue([transcriptPath]);
   mocks.mutateSessionStoreEntry.mockReset().mockResolvedValue(null);
   mocks.readHistoryPage.mockReset().mockReturnValue({
-    messages: [{ role: "user", content: "hello", __openclaw: { seq: 1 } }],
+    messages: [{ role: "user", content: "hello", __playerOne: { seq: 1 } }],
     hasMore: false,
     oldestSeq: 1,
     totalCount: 1,
@@ -104,12 +104,12 @@ describe("chat.history.page", () => {
     expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
       limit: 25,
       sessionKey: "agent:main:main",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(respond).toHaveBeenCalledWith(true, {
       sessionKey: "agent:main:main",
       sessionId: "session-one",
-      messages: [{ role: "user", content: "hello", __openclaw: { seq: 1 } }],
+      messages: [{ role: "user", content: "hello", __playerOne: { seq: 1 } }],
       hasMore: false,
       oldestSeq: 1,
       totalCount: 1,
@@ -118,7 +118,7 @@ describe("chat.history.page", () => {
       throughSeq: 1,
       rev: "rev-one",
       resetRequired: false,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(mocks.loadSessionEntry).toHaveBeenCalledTimes(2);
   });
@@ -145,7 +145,7 @@ describe("chat.history.page", () => {
       beforeLineage: "lineage-one",
       limit: 30,
       maxBytes: 16 * 1024,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ lineage: "lineage-one" }));
   });
@@ -157,12 +157,12 @@ describe("chat.history.page", () => {
       entry: {
         sessionId: "session-one",
         sessionFile: transcriptPath,
-        easySessionVersion: 1,
+        playerOneSessionVersion: 1,
       },
     });
     mocks.readHistoryPage.mockReturnValue({
       ...historyPage(),
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
 
     await chatHistoryPageHandlers["chat.history.page"](handlerOptions({ sessionKey: "agent:main:main" }, respond));
@@ -170,9 +170,9 @@ describe("chat.history.page", () => {
     expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
       limit: 50,
       sessionKey: "agent:main:main",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
-    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ easySessionVersion: 1 }));
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ playerOneSessionVersion: 1 }));
   });
 
   it("reads a legacy chat's page at the current version and upgrades its entry once", async () => {
@@ -183,9 +183,9 @@ describe("chat.history.page", () => {
     expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
       limit: 50,
       sessionKey: "agent:main:main",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
-    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ easySessionVersion: 1 }));
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ playerOneSessionVersion: 1 }));
     await vi.waitFor(() => expect(mocks.mutateSessionStoreEntry).toHaveBeenCalledTimes(1));
     expect(mocks.mutateSessionStoreEntry).toHaveBeenCalledWith(
       expect.objectContaining({ storePath: path.join(directory, "sessions.json"), sessionKey: "agent:main:main" }),
@@ -223,7 +223,7 @@ describe("chat.history.page", () => {
       limit: 50,
       sessionKey: "agent:main:main",
       after: Number.MAX_SAFE_INTEGER,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(respond).toHaveBeenCalledWith(
       true,
@@ -332,7 +332,7 @@ describe("chat.history.page", () => {
       .mockReset()
       .mockReturnValueOnce(
         historyPage({
-          messages: [{ role: "user", content: "stale body", __openclaw: { seq: 1 } }],
+          messages: [{ role: "user", content: "stale body", __playerOne: { seq: 1 } }],
           oldestSeq: 1,
           totalCount: 1,
           latestSeq: 1,
@@ -394,7 +394,7 @@ describe("chat.history.page", () => {
       .mockReset()
       .mockReturnValueOnce(
         historyPage({
-          messages: [{ role: "user", content: "stale body", __openclaw: { seq: 1 } }],
+          messages: [{ role: "user", content: "stale body", __playerOne: { seq: 1 } }],
           oldestSeq: 1,
           totalCount: 1,
           latestSeq: 1,
@@ -404,8 +404,8 @@ describe("chat.history.page", () => {
       .mockReturnValue(
         historyPage({
           messages: [
-            { role: "user", content: "replacement one", __openclaw: { seq: 1 } },
-            { role: "assistant", content: "replacement two", __openclaw: { seq: 2 } },
+            { role: "user", content: "replacement one", __playerOne: { seq: 1 } },
+            { role: "assistant", content: "replacement two", __playerOne: { seq: 2 } },
           ],
           oldestSeq: 1,
           totalCount: 2,
@@ -433,8 +433,8 @@ describe("chat.history.page", () => {
       expect.objectContaining({
         sessionId: "session-one",
         messages: [
-          { role: "user", content: "replacement one", __openclaw: { seq: 1 } },
-          { role: "assistant", content: "replacement two", __openclaw: { seq: 2 } },
+          { role: "user", content: "replacement one", __playerOne: { seq: 1 } },
+          { role: "assistant", content: "replacement two", __playerOne: { seq: 2 } },
         ],
         totalCount: 2,
         latestSeq: 2,
@@ -457,7 +457,7 @@ describe("chat.history.page", () => {
       .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [sessionFile]);
     mocks.readHistoryPage.mockReset().mockReturnValue(
       historyPage({
-        messages: [{ role: "user", content: "replacement", __openclaw: { seq: 1 } }],
+        messages: [{ role: "user", content: "replacement", __playerOne: { seq: 1 } }],
         oldestSeq: 1,
         totalCount: 1,
         latestSeq: 1,
@@ -481,7 +481,7 @@ describe("chat.history.page", () => {
       true,
       expect.objectContaining({
         sessionId: "session-one",
-        messages: [{ role: "user", content: "replacement", __openclaw: { seq: 1 } }],
+        messages: [{ role: "user", content: "replacement", __playerOne: { seq: 1 } }],
         resetRequired: false,
       }),
     );
@@ -507,7 +507,7 @@ describe("chat.history.page", () => {
       })
       .mockReturnValue(
         historyPage({
-          messages: [{ role: "user", content: "replacement", __openclaw: { seq: 1 } }],
+          messages: [{ role: "user", content: "replacement", __playerOne: { seq: 1 } }],
           oldestSeq: 1,
           totalCount: 1,
           latestSeq: 1,
@@ -530,7 +530,7 @@ describe("chat.history.page", () => {
     expect(respond).toHaveBeenCalledWith(
       true,
       expect.objectContaining({
-        messages: [{ role: "user", content: "replacement", __openclaw: { seq: 1 } }],
+        messages: [{ role: "user", content: "replacement", __playerOne: { seq: 1 } }],
         resetRequired: false,
       }),
     );
@@ -609,7 +609,7 @@ describe("chat.history.page", () => {
       sessionKey: "agent:main:main",
       aroundEntryId: "entry-7",
       aroundTs: 1_786_000_000_000,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(respond).toHaveBeenCalledWith(
       true,
@@ -656,7 +656,7 @@ describe("chat.history.page", () => {
       limit: 50,
       sessionKey: "agent:main:main",
       turnRange: { from: 4, to: 6 },
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
   });
 

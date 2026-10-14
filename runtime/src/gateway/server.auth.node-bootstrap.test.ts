@@ -7,7 +7,7 @@ import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
 import { getPairedDevice, type PairedDevice } from "../infra/device-pairing.js";
 import { resolvePairingPaths } from "../infra/pairing-files.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
-import { createEasyAuthService, type EasyAuthService } from "./easy-auth-service.js";
+import { createPlayerOneAuthService, type PlayerOneAuthService } from "./player-one-auth-service.js";
 import {
   connectReq,
   installGatewayTestHooks,
@@ -18,20 +18,20 @@ import {
 
 installGatewayTestHooks({ scope: "suite" });
 
-// Easy Rider signs in with the user's ordinary Easy credentials and asks for a
+// Sidekick signs in with the user's ordinary Player One credentials and asks for a
 // node-role bootstrap, so the desktop companion pairs as a node without a
 // second credential issuer and without ever holding an operator token.
-// planning/easy-rider/PLAN.md sections 4 and 5.
+// planning/sidekick/PLAN.md sections 4 and 5.
 
 const SEED_USERNAME = "admin";
-const SEED_PASSWORD = "rider-bootstrap-password";
+const SEED_PASSWORD = "sidekick-bootstrap-password";
 
 const OPERATOR_SCOPES = ["operator.admin", "operator.read", "operator.write", "operator.approvals", "operator.pairing"];
 
-async function createAuthService(): Promise<EasyAuthService> {
+async function createAuthService(): Promise<PlayerOneAuthService> {
   // No `bootstrapIssuer` override: this must go through the real device
   // bootstrap store, which is what the gateway reads back when redeeming.
-  return await createEasyAuthService({
+  return await createPlayerOneAuthService({
     seedUsername: SEED_USERNAME,
     seedPassword: SEED_PASSWORD,
     gatewayUrl: "wss://gateway.example.test",
@@ -39,7 +39,7 @@ async function createAuthService(): Promise<EasyAuthService> {
 }
 
 function identityPathFor(name: string): string {
-  const root = process.env.EASY_STATE_DIR ?? process.env.HOME ?? os.tmpdir();
+  const root = process.env.PLAYER_ONE_STATE_DIR ?? process.env.HOME ?? os.tmpdir();
   return path.join(root, "test-device-identities", `${name}.json`);
 }
 
@@ -81,11 +81,11 @@ const NODE_CLIENT = {
   mode: GATEWAY_CLIENT_MODES.NODE,
 };
 
-describe("node-role bootstrap from an Easy login", () => {
+describe("node-role bootstrap from a Player One login", () => {
   test("pairs a node host as node-only and refuses the operator surface", async () => {
     const service = await createAuthService();
     const started = await startServerWithClient("secret");
-    const identityPath = identityPathFor("rider-node");
+    const identityPath = identityPathFor("sidekick-node");
     const identity = loadOrCreateDeviceIdentity(identityPath);
     let ws: WebSocket | undefined;
     let reconnected: WebSocket | undefined;
@@ -183,7 +183,7 @@ describe("node-role bootstrap from an Easy login", () => {
           platform: "linux",
           mode: GATEWAY_CLIENT_MODES.TEST,
         },
-        deviceIdentityPath: identityPathFor("rider-node-as-operator"),
+        deviceIdentityPath: identityPathFor("sidekick-node-as-operator"),
       });
       expect(refused.ok).toBe(false);
       expect((refused.error?.details as { authReason?: string } | undefined)?.authReason).toBe(
@@ -193,7 +193,7 @@ describe("node-role bootstrap from an Easy login", () => {
       // The operator profile is unchanged: the same login still mints a
       // bootstrap an operator connect redeems.
       const operatorToken = await service.issueBootstrapToken("operator");
-      const operatorIdentityPath = identityPathFor("rider-operator");
+      const operatorIdentityPath = identityPathFor("sidekick-operator");
       const operatorIdentity = loadOrCreateDeviceIdentity(operatorIdentityPath);
       operatorWs = await openWs(started.port);
       const operatorConnected = await connectReq(operatorWs, {
@@ -231,7 +231,7 @@ describe("node-role bootstrap from an Easy login", () => {
     // and stays fail-closed: the device token it holds is refused.
     const service = await createAuthService();
     const started = await startServerWithClient("secret");
-    const identityPath = identityPathFor("rider-operator-no-baseline");
+    const identityPath = identityPathFor("sidekick-operator-no-baseline");
     const identity = loadOrCreateDeviceIdentity(identityPath);
     let ws: WebSocket | undefined;
     let reconnected: WebSocket | undefined;

@@ -1,7 +1,7 @@
 ---
 name: copy-core
 description: "The always-applies direct-response copy method — the gates, the awareness/sophistication law, the proof contract, and the router to each copy branch."
-metadata: {"easy": {"emoji": "💰", "always": false}}
+metadata: {"player-one": {"emoji": "💰", "always": false}}
 disable-model-invocation: true
 ---
 

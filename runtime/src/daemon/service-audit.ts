@@ -206,8 +206,8 @@ function auditGatewayToken(
   }
   issues.push({
     code: SERVICE_AUDIT_CODES.gatewayTokenEmbedded,
-    message: "Gateway service embeds EASY_GATEWAY_TOKEN and should be reinstalled.",
-    detail: "Run `openclaw gateway install --force` to remove embedded service token.",
+    message: "Gateway service embeds PLAYER_ONE_GATEWAY_TOKEN and should be reinstalled.",
+    detail: "Run `1p gateway install --force` to remove embedded service token.",
     level: "recommended",
   });
   const expectedToken = expectedGatewayToken?.trim();
@@ -216,7 +216,7 @@ function auditGatewayToken(
   }
   issues.push({
     code: SERVICE_AUDIT_CODES.gatewayTokenMismatch,
-    message: "Gateway service EASY_GATEWAY_TOKEN does not match gateway.auth.token in openclaw.json",
+    message: "Gateway service PLAYER_ONE_GATEWAY_TOKEN does not match gateway.auth.token in 1p.json",
     detail: "service token is stale",
     level: "recommended",
   });
@@ -226,10 +226,10 @@ export function readEmbeddedGatewayToken(command: GatewayServiceCommand): string
   if (!command) {
     return undefined;
   }
-  if (command.environmentValueSources?.EASY_GATEWAY_TOKEN === "file") {
+  if (command.environmentValueSources?.PLAYER_ONE_GATEWAY_TOKEN === "file") {
     return undefined;
   }
-  return command.environment?.EASY_GATEWAY_TOKEN?.trim() || undefined;
+  return command.environment?.PLAYER_ONE_GATEWAY_TOKEN?.trim() || undefined;
 }
 
 function getPathModule(platform: NodeJS.Platform) {
@@ -378,7 +378,7 @@ export function checkTokenDrift(params: {
     return {
       code: SERVICE_AUDIT_CODES.gatewayTokenDrift,
       message: "Config token differs from service token. The daemon will use the old token after restart.",
-      detail: "Run `openclaw gateway install --force` to sync the token.",
+      detail: "Run `1p gateway install --force` to sync the token.",
       level: "recommended",
     };
   }

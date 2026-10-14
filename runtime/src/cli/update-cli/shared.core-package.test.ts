@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 async function checkoutNamed(name: string | null): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-core-package-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-core-package-"));
   tempDirs.push(dir);
   if (name !== null) {
     await fs.writeFile(path.join(dir, "package.json"), JSON.stringify({ name, version: "0.0.0" }));
@@ -33,7 +33,7 @@ describe("isCorePackage", () => {
 
   it("rejects any other name, and a directory with no manifest", async () => {
     await expect(isCorePackage(await checkoutNamed("easyclaw"))).resolves.toBe(false);
-    await expect(isCorePackage(await checkoutNamed("@openclaw/voice-call"))).resolves.toBe(false);
+    await expect(isCorePackage(await checkoutNamed("@player-one/voice-call"))).resolves.toBe(false);
     await expect(isCorePackage(await checkoutNamed(null))).resolves.toBe(false);
   });
 });

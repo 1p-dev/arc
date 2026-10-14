@@ -114,7 +114,7 @@ describe("every #639 site still routes through the helper", () => {
     { file: "runtime/src/knowledge/memory-systems.ts", caps: [280, 120] },
     { file: "runtime/src/agents/template-registry.ts", caps: [400] },
     { file: "runtime/src/knowledge/sandbox-memory-search.ts", caps: [60] },
-    { file: "runtime/src/gateway/easy-registrations/runtime/asks.ts", caps: [500] },
+    { file: "runtime/src/gateway/player-one-registrations/runtime/asks.ts", caps: [500] },
     { file: "runtime/src/agents/memory/turn-failures.ts", caps: [240] },
     { file: "runtime/src/agents/tools/policy/tools-load.ts", caps: [137] },
     { file: "runtime/src/workspaces/mounts.ts", caps: [140] },
@@ -126,7 +126,7 @@ describe("every #639 site still routes through the helper", () => {
 
   it("the gallery-index build resolves the helper for real, not as a stub", () => {
     // runtime/scripts/build-gallery-index.mjs bundles template-registry.ts outside any
-    // runtime and stubs `easy-paths` there, because no `easy` package resolves
+    // runtime and stubs `player-one-paths` there, because no `easy` package resolves
     // at build time. The truncation helper must NOT be stubbed the same way:
     // buildTemplateSearchText runs it over knowledge-file content, so the bytes
     // of the shipped index depend on the real implementation. Only the plugin
@@ -136,17 +136,17 @@ describe("every #639 site still routes through the helper", () => {
       "utf8",
     );
     expect(script).toContain("runtime");
-    expect(script).toMatch(/plugin-sdk\\\/easy-infra\$\//);
-    expect(script).toContain("realEasyInfraPlugin");
+    expect(script).toMatch(/plugin-sdk\\\/player-one-infra\$\//);
+    expect(script).toContain("realPlayerOneInfraPlugin");
   });
 
   for (const site of sites) {
     it(`${site.file} imports the helper and keeps its caps out of raw slices`, () => {
       const source = fs.readFileSync(path.join(repoRoot, site.file), "utf8");
       // The helper is the runtime's since chunk 07 stage two, so a plugin site
-      // reaches it through the easy-infra seam and a runtime site imports the
+      // reaches it through the player-one-infra seam and a runtime site imports the
       // module directly. Either import counts; a raw slice does not.
-      expect(source).toMatch(/from "(?:easy\/plugin-sdk\/easy-infra|[^"]*truncate-for-model\.js)"/);
+      expect(source).toMatch(/from "(?:easy\/plugin-sdk\/player-one-infra|[^"]*truncate-for-model\.js)"/);
       expect(source).toContain("truncateForModel(");
       for (const cap of site.caps) {
         expect(source).toContain(String(cap));

@@ -1,8 +1,8 @@
-{"type":"session","version":3,"easySessionVersion":1,"id":"11111111-2222-3333-4444-555555555555","timestamp":"2026-09-01T10:00:00.000Z","cwd":"/source/machine/workspaces/research"}
+{"type":"session","version":3,"playerOneSessionVersion":1,"id":"11111111-2222-3333-4444-555555555555","timestamp":"2026-09-01T10:00:00.000Z","cwd":"/source/machine/workspaces/research"}
 {"type":"message","id":"entry-1","parentId":null,"timestamp":"2026-09-01T10:00:01.000Z","message":{"role":"user","content":"Here is the recording, please summarise it.\n\n<chat-attachments>[{\"workspaceId\":\"workspace-chat\",\"path\":\"uploads/briefing.txt\",\"fileName\":\"briefing.txt\",\"mimeType\":\"text/plain\",\"size\":24}]</chat-attachments>","timestamp":1756720801000}}
 {"type":"message","id":"entry-2","parentId":"entry-1","timestamp":"2026-09-01T10:00:02.000Z","message":{"role":"assistant","content":"Reading it now.","model":"claude-opus-5","usage":{"input_tokens":120,"output_tokens":18}}}
 {"type":"message","id":"entry-3","parentId":"entry-2","timestamp":"2026-09-01T10:00:03.000Z","message":{"role":"tool","toolCallId":"call-1","name":"exec","content":"$ deploy --api-key sk-abcdefghijklmnopqrst\nok"}}
 {"type":"model_change","id":"entry-4","parentId":"entry-3","timestamp":"2026-09-01T10:00:04.000Z","from":"claude-opus-5","to":"claude-fable-5-1"}
 {"type":"thinking_change","id":"entry-5","parentId":"entry-4","timestamp":"2026-09-01T10:00:05.000Z","level":"high"}
-{"type":"compaction","id":"entry-6","parentId":"entry-5","timestamp":"2026-09-01T10:00:06.000Z","operationId":"compaction-1","summary":"<easy-checkpoint>The user shared a briefing and asked for a summary.</easy-checkpoint>"}
+{"type":"compaction","id":"entry-6","parentId":"entry-5","timestamp":"2026-09-01T10:00:06.000Z","operationId":"compaction-1","summary":"<player-one-checkpoint>The user shared a briefing and asked for a summary.</player-one-checkpoint>"}
 {"type":"message","id":"entry-7","parentId":"entry-6","timestamp":"2026-09-01T10:00:07.000Z","message":{"role":"user","content":"Thanks, that is what I needed.","timestamp":1756720807000}}

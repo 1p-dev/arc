@@ -2,7 +2,7 @@
 name: devrel-code-examples
 parent: devrel-core
 description: "Sample apps & SDK snippets as production code: generated from the spec, embedded into docs so they can't drift, CI-tested against the live SDK."
-metadata: {"easy": {"emoji": "💻", "always": false}}
+metadata: {"player-one": {"emoji": "💻", "always": false}}
 disable-model-invocation: true
 ---
 

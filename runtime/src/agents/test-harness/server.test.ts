@@ -2,9 +2,9 @@ import type { Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  EASY_COMPACTION_PURPOSE_MARKER,
-  EASY_COMPACTION_REQUEST_OPEN_TAG,
-  decodeEasyCompactionResponse,
+  PLAYER_ONE_COMPACTION_PURPOSE_MARKER,
+  PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG,
+  decodePlayerOneCompactionResponse,
   renderProvisionalCompactionEntryMarker,
   validateCheckpointStructure,
 } from "../compaction-prompt.js";
@@ -135,8 +135,8 @@ describe("test harness catalogue and request context", () => {
     void wrapped({ provider: TEST_HARNESS_PROVIDER_ID } as any, {} as any, { headers: { existing: "kept" } } as any);
     expect(underlying.mock.calls[0][2].headers).toEqual({
       existing: "kept",
-      "x-easy-harness-session": "agent:test:session",
-      "x-easy-harness-run": "run-123",
+      "x-player-one-harness-session": "agent:test:session",
+      "x-player-one-harness-run": "run-123",
     });
 
     void wrapped({ provider: "anthropic" } as any, {} as any, undefined);
@@ -151,9 +151,9 @@ describe("test harness catalogue and request context", () => {
         { provider: TEST_HARNESS_PROVIDER_ID },
         { sessionKey: "agent:test:session", runId: "run-123" },
       ),
-    ).toEqual({ "x-easy-harness-session": "agent:test:session", "x-easy-harness-run": "run-123" });
+    ).toEqual({ "x-player-one-harness-session": "agent:test:session", "x-player-one-harness-run": "run-123" });
     expect(testHarnessContextHeaders({ provider: TEST_HARNESS_PROVIDER_ID }, { runId: "run-123" })).toEqual({
-      "x-easy-harness-run": "run-123",
+      "x-player-one-harness-run": "run-123",
     });
     expect(testHarnessContextHeaders({ provider: "anthropic" }, { runId: "run-123" })).toEqual({});
   });
@@ -200,8 +200,8 @@ describe("test harness HTTP provider", () => {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-easy-harness-session": sessionId,
-        "x-easy-harness-run": "run-test",
+        "x-player-one-harness-session": sessionId,
+        "x-player-one-harness-run": "run-test",
       },
       body: JSON.stringify(body),
     });
@@ -407,7 +407,7 @@ describe("test harness HTTP provider", () => {
       contextWindow: 128_000,
       responseStatus: 200,
     });
-    expect(captured.requests[0].rawHeaders).toEqual(expect.arrayContaining(["x-easy-harness-session", "session:test"]));
+    expect(captured.requests[0].rawHeaders).toEqual(expect.arrayContaining(["x-player-one-harness-session", "session:test"]));
     expect(captured.requests[0].body.tools[0]).toEqual({
       type: "function",
       name: "read",
@@ -469,7 +469,7 @@ describe("test harness HTTP provider", () => {
     });
     expect(cooldown.status).toBe(429);
     expect(cooldown.headers.get("retry-after")).toBe("60");
-    expect(cooldown.headers.get("x-easy-harness-cooldown-until")).toBeTruthy();
+    expect(cooldown.headers.get("x-player-one-harness-cooldown-until")).toBeTruthy();
 
     const stillCoolingDown = await post(url, {
       model: "chat-128k",
@@ -592,7 +592,7 @@ describe("test harness HTTP provider", () => {
       { messages: [{ role: "user", content: "normal prompt", timestamp: Date.now() }] },
       {
         apiKey: "test",
-        headers: { "x-easy-harness-session": "pi-session" },
+        headers: { "x-player-one-harness-session": "pi-session" },
       },
     ).result();
     expect(result.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: "text", text: reply })]));
@@ -650,7 +650,7 @@ describe("test harness HTTP provider", () => {
       const result = await streamSimple(
         model,
         { messages: [{ role: "user", content: "normal prompt", timestamp: Date.now() }] },
-        { apiKey: "test", headers: { "x-easy-harness-session": "pi-session" } },
+        { apiKey: "test", headers: { "x-player-one-harness-session": "pi-session" } },
       ).result();
 
       expect(result.content).toEqual(
@@ -707,7 +707,7 @@ describe("test harness HTTP provider", () => {
       const stream = wrappedStreamFn(
         model,
         { messages: [{ role: "user", content: "normal prompt", timestamp: Date.now() }] },
-        { apiKey: "test", headers: { "x-easy-harness-session": "pi-session" } },
+        { apiKey: "test", headers: { "x-player-one-harness-session": "pi-session" } },
       );
       for await (const _event of stream) {
         // Drain like the embedded runner does; the wrapper acts on these events.
@@ -761,7 +761,7 @@ describe("test harness HTTP provider", () => {
     const rawStream = streamSimple(
       model,
       { messages: [{ role: "user", content: "normal prompt", timestamp: Date.now() }] },
-      { apiKey: "test", headers: { "x-easy-harness-session": "pi-raw-418" } },
+      { apiKey: "test", headers: { "x-player-one-harness-session": "pi-raw-418" } },
     );
     for await (const _event of rawStream) {
       // Drain like the embedded runner does.
@@ -777,7 +777,7 @@ describe("test harness HTTP provider", () => {
     const stream = wrappedStreamFn(
       model,
       { messages: [{ role: "user", content: "normal prompt", timestamp: Date.now() }] },
-      { apiKey: "test", headers: { "x-easy-harness-session": "pi-wrapped-418" } },
+      { apiKey: "test", headers: { "x-player-one-harness-session": "pi-wrapped-418" } },
     );
     for await (const _event of stream) {
       // Drain like the embedded runner does; the wrapper acts on these events.
@@ -901,7 +901,7 @@ describe("test harness HTTP provider", () => {
       const result = await streamSimple(
         model,
         { messages: [{ role: "user", content: "normal prompt", timestamp: Date.now() }] },
-        { apiKey: "test", maxTokens: cap, headers: { "x-easy-harness-session": "pi-cap" } }, // secret-scan-ok: output cap
+        { apiKey: "test", maxTokens: cap, headers: { "x-player-one-harness-session": "pi-cap" } }, // secret-scan-ok: output cap
       ).result();
       expect(result.stopReason).toBe("length");
       expect(result.content).toEqual([expect.objectContaining({ type: "text", text: longReply.slice(0, cap * 4) })]);
@@ -909,7 +909,7 @@ describe("test harness HTTP provider", () => {
     });
   });
 
-  // Compaction. The harness answers an Easy compaction request with a
+  // Compaction. The harness answers a Player One compaction request with a
   // checkpoint the runtime's own decoder and validator accept, by default and
   // without a posted scenario, so any harness model is a compaction fixture.
   describe("compaction requests", () => {
@@ -922,7 +922,7 @@ describe("test harness HTTP provider", () => {
         nonce,
       });
     const envelope = [
-      EASY_COMPACTION_REQUEST_OPEN_TAG,
+      PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG,
       "<previous-summary></previous-summary>",
       "<conversation>",
       `${marker("entry-first", 1)} USER: first ask`,
@@ -930,12 +930,12 @@ describe("test harness HTTP provider", () => {
       `${marker("entry-last", 2)} USER: second ask`,
       "</conversation>",
       "<continuity-hints></continuity-hints>",
-      "</easy-compaction-request>",
+      "</player-one-compaction-request>",
     ].join("\n");
     const compactionChat = (extra: Record<string, unknown> = {}) => ({
       model: "chat-128k",
       messages: [
-        { role: "system", content: `${EASY_COMPACTION_PURPOSE_MARKER}\n\nSummarise.` },
+        { role: "system", content: `${PLAYER_ONE_COMPACTION_PURPOSE_MARKER}\n\nSummarise.` },
         { role: "user", content: envelope },
       ],
       ...extra,
@@ -947,7 +947,7 @@ describe("test harness HTTP provider", () => {
       expect(response.status).toBe(200);
       const text = (await response.json()).choices[0].message.content as string;
 
-      const decoded = decodeEasyCompactionResponse(text).checkpoint;
+      const decoded = decodePlayerOneCompactionResponse(text).checkpoint;
       expect(decoded.ok).toBe(true);
       if (!decoded.ok) {
         return;
@@ -957,7 +957,7 @@ describe("test harness HTTP provider", () => {
       // Every bullet cites the source's first and last markers, in the exact
       // shape the validator parses; no marker is ever copied into the text.
       expect(text).toContain('{"fromEntryId":"entry-first","toEntryId":"entry-last"}');
-      expect(text).not.toContain("<easy-entry");
+      expect(text).not.toContain("<player-one-entry");
 
       const captures = (await (await fetch(`${origin}/control/requests/session%3Acp`)).json()).requests as any[];
       expect(captures[0].compactionRequest).toBe(true);
@@ -968,18 +968,18 @@ describe("test harness HTTP provider", () => {
       const responses = await post(`${origin}/v1/responses`, {
         model: "responses-128k",
         stream: false,
-        instructions: `${EASY_COMPACTION_PURPOSE_MARKER}\n\nSummarise.`,
+        instructions: `${PLAYER_ONE_COMPACTION_PURPOSE_MARKER}\n\nSummarise.`,
         input: [{ role: "user", content: [{ type: "input_text", text: envelope }] }],
       });
-      expect((await responses.json()).output[0].content[0].text).toContain("<easy-checkpoint>");
+      expect((await responses.json()).output[0].content[0].text).toContain("<player-one-checkpoint>");
 
       const anthropic = await post(`${origin}/v1/messages`, {
         model: "anthropic-128k",
         stream: false,
-        system: [{ type: "text", text: `${EASY_COMPACTION_PURPOSE_MARKER}\n\nSummarise.` }],
+        system: [{ type: "text", text: `${PLAYER_ONE_COMPACTION_PURPOSE_MARKER}\n\nSummarise.` }],
         messages: [{ role: "user", content: envelope }],
       });
-      expect((await anthropic.json()).content[0].text).toContain("<easy-checkpoint>");
+      expect((await anthropic.json()).content[0].text).toContain("<player-one-checkpoint>");
 
       // The envelope quoted in an ORDINARY turn, with no purpose marker in the
       // system instruction, is echoed like any other user text.
@@ -987,7 +987,7 @@ describe("test harness HTTP provider", () => {
         model: "chat-128k",
         messages: [{ role: "user", content: envelope }],
       });
-      expect((await quoted.json()).choices[0].message.content).not.toContain("<easy-checkpoint>");
+      expect((await quoted.json()).choices[0].message.content).not.toContain("<player-one-checkpoint>");
     });
 
     it("reproduces a finished checkpoint cut by the cap, and the shapes the decoder rejects", async () => {
@@ -1006,25 +1006,25 @@ describe("test harness HTTP provider", () => {
       // tag was in the part that never arrived.
       const cut = await read({ max_tokens: 1_000 });
       expect(cut.finish_reason).toBe("length");
-      expect(cut.message.content).toContain("<easy-checkpoint>");
-      expect(cut.message.content).not.toContain("</easy-checkpoint>");
-      expect(decodeEasyCompactionResponse(cut.message.content).checkpoint).toEqual({
+      expect(cut.message.content).toContain("<player-one-checkpoint>");
+      expect(cut.message.content).not.toContain("</player-one-checkpoint>");
+      expect(decodePlayerOneCompactionResponse(cut.message.content).checkpoint).toEqual({
         ok: false,
         reason: "missing",
       });
 
       const unclosed = await read();
       expect(unclosed.finish_reason).toBe("stop");
-      expect(decodeEasyCompactionResponse(unclosed.message.content).checkpoint.ok).toBe(false);
+      expect(decodePlayerOneCompactionResponse(unclosed.message.content).checkpoint.ok).toBe(false);
 
       const untagged = await read();
-      expect(untagged.message.content).not.toContain("<easy-checkpoint>");
+      expect(untagged.message.content).not.toContain("<player-one-checkpoint>");
       expect(untagged.message.content).toContain("## Goal");
 
       // The same padded checkpoint under a generous cap arrives whole.
       const whole = await read({ max_tokens: 100_000 });
       expect(whole.finish_reason).toBe("stop");
-      expect(decodeEasyCompactionResponse(whole.message.content).checkpoint.ok).toBe(true);
+      expect(decodePlayerOneCompactionResponse(whole.message.content).checkpoint.ok).toBe(true);
       expect(Math.ceil(whole.message.content.length / 4)).toBeGreaterThan(4_000);
     });
 
@@ -1045,13 +1045,13 @@ describe("test harness HTTP provider", () => {
 
       const compaction = await post(`${origin}/v1/chat/completions`, compactionChat(), "session:split");
       const text = (await compaction.json()).choices[0].message.content as string;
-      expect(text).not.toContain("<easy-checkpoint>");
+      expect(text).not.toContain("<player-one-checkpoint>");
       expect(text).toContain("## Goal");
 
       // The compaction-only scenario is now spent, so the next compaction
       // request falls through to the built-in default.
       const next = await post(`${origin}/v1/chat/completions`, compactionChat(), "session:split");
-      expect((await next.json()).choices[0].message.content).toContain("<easy-checkpoint>");
+      expect((await next.json()).choices[0].message.content).toContain("<player-one-checkpoint>");
     });
 
     it("rejects a checkpoint step with an unknown shape", () => {

@@ -13,7 +13,7 @@ import {
   type ActiveEmbeddedRunInfo,
 } from "../agents/pi-embedded-runner/runs.js";
 import { steerIntoActiveRun } from "../agents/steering.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { DiskSafeguardStatus } from "../infra/resource-disk.js";
 import { getDiskSafeguardStatus, type DiskSafeguardChangeEvent } from "../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -76,7 +76,7 @@ function isInteractiveDefaultRun(
 }
 
 export function createDiskSafeguardCoordinator(params: {
-  getConfig: () => EasyConfig;
+  getConfig: () => PlayerOneConfig;
   getDefaultAgentId: () => string;
   listTrackedRuns: () => ActiveSessionRun[];
   abortTrackedRun: (runId: string, sessionKey: string) => void;
@@ -85,7 +85,7 @@ export function createDiskSafeguardCoordinator(params: {
   listEmbeddedRuns?: () => ActiveEmbeddedRunInfo[];
   steerMainRun?: (sessionId: string, text: string) => void;
   abortEmbeddedRunsExceptAgent?: (agentId: string) => void;
-  cancelAcpNonMainTurns?: (params: { cfg: EasyConfig; defaultAgentId: string }) => void;
+  cancelAcpNonMainTurns?: (params: { cfg: PlayerOneConfig; defaultAgentId: string }) => void;
   cancelManagedProcesses?: () => void;
   subscribeEmbeddedRunStarts?: (cb: (info: ActiveEmbeddedRunInfo) => void) => () => void;
   abortEmbeddedRun?: (sessionId: string) => void;

@@ -1,6 +1,6 @@
 import { RefreshingAuthProvider, StaticAuthProvider } from "@twurple/auth";
 import { ChatClient, LogLevel } from "@twurple/chat";
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import { resolveTwitchToken } from "./token.js";
 import type { ChannelLogSink, TwitchAccountConfig, TwitchChatMessage } from "./types.js";
 import { normalizeToken } from "./utils/twitch.js";
@@ -72,7 +72,7 @@ export class TwitchClientManager {
   /**
    * Get or create a chat client for an account
    */
-  async getClient(account: TwitchAccountConfig, cfg?: EasyConfig, accountId?: string): Promise<ChatClient> {
+  async getClient(account: TwitchAccountConfig, cfg?: PlayerOneConfig, accountId?: string): Promise<ChatClient> {
     const key = this.getAccountKey(account);
 
     const existing = this.clients.get(key);
@@ -86,7 +86,7 @@ export class TwitchClientManager {
 
     if (!tokenResolution.token) {
       this.logger.error(
-        `Missing Twitch token for account ${account.username} (set channels.twitch.accounts.${account.username}.token or OPENCLAW_TWITCH_ACCESS_TOKEN for default)`,
+        `Missing Twitch token for account ${account.username} (set channels.twitch.accounts.${account.username}.token or PLAYER_ONE_TWITCH_ACCESS_TOKEN for default)`,
       );
       throw new Error("Missing Twitch token");
     }
@@ -224,7 +224,7 @@ export class TwitchClientManager {
     account: TwitchAccountConfig,
     channel: string,
     message: string,
-    cfg?: EasyConfig,
+    cfg?: PlayerOneConfig,
     accountId?: string,
   ): Promise<{ ok: boolean; error?: string; messageId?: string }> {
     try {

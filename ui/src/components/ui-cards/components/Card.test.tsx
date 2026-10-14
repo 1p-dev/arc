@@ -62,7 +62,7 @@ describe("Card with a page (DECISIONS 74)", () => {
     expect(screen.getByRole("link", { name: /See it at Apple/ })).not.toBe(link);
   });
 
-  it("opens a page in Easy in the same tab", () => {
+  it("opens a page in Player One in the same tab", () => {
     const { container } = render(<Card {...host()} href="/chat/agent/main/aa/0ec54be2" child={<Body />} />);
     const link = cardLink(container) as HTMLAnchorElement;
     expect(link).toHaveAttribute("href", "/chat/agent/main/aa/0ec54be2");

@@ -4,7 +4,7 @@ description: "The Phone lines page (/admin/phone-lines): every telephone line th
 tags: [phone, telephone, telephony, line, number, numbers, call, calls, callers, hang-up, live, webhook, provider, model, test, edit, remove, communications, recipe, phone-line-tool, ended, words, chat-link, open-chat, register]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "☎️"
 disable-model-invocation: true
 ---

@@ -2,7 +2,7 @@
 name: cos-principal
 parent: cos-core
 description: "Run the principal's attention as a budget — triage to a recommendation, defend deep-work blocks at real sizes, brief them so no room surprises them, and stay an honest broker instead of a palace guard."
-metadata: {"easy": {"emoji": "⏳", "always": false}}
+metadata: {"player-one": {"emoji": "⏳", "always": false}}
 disable-model-invocation: true
 ---
 

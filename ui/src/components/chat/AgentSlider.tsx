@@ -3,7 +3,7 @@ import { useAgentList, type SessionGroupMemberRow } from "@/monitors/hooks";
 import { useSessionTeam, type SessionTeam } from "@/hooks/useSessionTeam";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePresentation } from "@/contexts/PresentationContext";
-import { isRiderPresentation } from "@/lib/presentation";
+import { isSidekickPresentation } from "@/lib/presentation";
 import type { AgentEntry } from "@/monitors/agents";
 import { acpCardSubtitle, acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -317,8 +317,8 @@ export function MemberDetail({ member, now }: { member: StripMember; now: number
 }
 
 /**
- * The house avatar-stack chrome (`lib/avatarStack.ts`, shared with the Easy
- * Rider panel's header) plus this surface's own stacking. Each anchor carries
+ * The house avatar-stack chrome (`lib/avatarStack.ts`, shared with the Player One
+ * Sidekick panel's header) plus this surface's own stacking. Each anchor carries
  * its own layer because the strip container deliberately forms no stacking
  * context: at rest z-40 sits above the composer root (z-30) and the phone's
  * ribbon band (z-0); hovered, focused or open it goes to z-50 so its grown
@@ -538,12 +538,12 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   // list (see STRIP_HELPER_LIMIT).
   const { team } = useSessionTeam(sessionKey, { allHelpers: true, helperLimit: STRIP_HELPER_LIMIT });
   const agents = useAgentList();
-  // On a phone, and in any Rider window (compact chat, side panel), the row
+  // On a phone, and in any Sidekick window (compact chat, side panel), the row
   // sits 5 px lower on the composer edge (operator rulings 2026-09-15); the
   // desktop overhang is unchanged.
   const isMobile = useIsMobile();
-  const inRider = isRiderPresentation(usePresentation());
-  const rowBottom = -OVERHANG_PX - 4 - (isMobile || inRider ? 5 : 0);
+  const inSidekick = isSidekickPresentation(usePresentation());
+  const rowBottom = -OVERHANG_PX - 4 - (isMobile || inSidekick ? 5 : 0);
   const hoverDelayMs = useFreshHoverDelay(300);
   // The tree modal the map icon opens; the icon sits on the strip itself.
   const [treeOpen, setTreeOpen] = useState(false);

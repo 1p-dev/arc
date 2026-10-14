@@ -51,7 +51,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { setTrashProofCaptureForTests, trashChatCount } from "../../trash/chat-trash.js";
 import { trashHandlers } from "./trash.js";
@@ -149,8 +149,8 @@ async function move(params: Record<string, unknown>): Promise<Response> {
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-trash-move-items-"));
-  setChatCatalogDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-trash-move-items-"));
+  setChatCatalogDbPathForTests(join(directory, "1p.db"));
   setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
   sessionStoreMocks.get.mockReset();
   sessionStoreMocks.get.mockReturnValue(undefined);

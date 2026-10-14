@@ -11,7 +11,7 @@ vi.mock("../../runtime/src/agents/registry/agent-workspace.js", () => ({
   resolveAgentWorkspaceDir: editMocks.resolveWorkspace,
 }));
 
-// `easy-agents` was one seam over two runtime modules; the doubles follow
+// `player-one-agents` was one seam over two runtime modules; the doubles follow
 // the code to each. A double left on the seam would be inert.
 vi.mock("../../runtime/src/agents/sandbox/ownership.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

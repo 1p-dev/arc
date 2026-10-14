@@ -1,12 +1,12 @@
 {
-  "name": "@openclaw/synology-chat",
+  "name": "@player-one/synology-chat",
   "version": "2026.3.22",
-  "description": "Synology Chat channel plugin for Easy",
+  "description": "Synology Chat channel plugin for Player One",
   "type": "module",
   "dependencies": {
     "zod": "^4.4.3"
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],
@@ -20,11 +20,11 @@
       "selectionLabel": "Synology Chat (Webhook)",
       "docsPath": "/channels/synology-chat",
       "docsLabel": "synology-chat",
-      "blurb": "Connect your Synology NAS Chat to Easy with full agent capabilities.",
+      "blurb": "Connect your Synology NAS Chat to Player One with full agent capabilities.",
       "order": 90
     },
     "install": {
-      "npmSpec": "@openclaw/synology-chat",
+      "npmSpec": "@player-one/synology-chat",
       "localPath": "extensions/synology-chat",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

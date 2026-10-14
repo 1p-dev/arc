@@ -5,7 +5,7 @@ description: "Audit an existing SKILL.md and propose a refactor when it has grow
 tier: deferred
 tags: [skills, refactor, router, audit, split, progressive-disclosure, maintenance]
 metadata:
-  easy:
+  player-one:
     emoji: "✂️"
 disable-model-invocation: true
 ---

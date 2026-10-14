@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -136,7 +136,7 @@ interface BootHistoryFile {
   lock: { atMs: number; count: number; reason: string } | null;
 }
 
-export function resolveSafeModeConfig(cfg?: EasyConfig): ResolvedSafeModeConfig {
+export function resolveSafeModeConfig(cfg?: PlayerOneConfig): ResolvedSafeModeConfig {
   const resources = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
   const raw = (resources.safeMode ?? {}) as Record<string, unknown>;
   const holdMinutes =
@@ -153,7 +153,7 @@ export function resolveSafeModeConfig(cfg?: EasyConfig): ResolvedSafeModeConfig 
 
 type SafeModeSubscriber = (status: SafeModeStatus) => void;
 
-const RESOURCE_SAFE_MODE_STATE_KEY = Symbol.for("openclaw.resourceSafeModeState");
+const RESOURCE_SAFE_MODE_STATE_KEY = Symbol.for("player-one.resourceSafeModeState");
 
 const INACTIVE: SafeModeStatus = {
   active: false,
@@ -236,7 +236,7 @@ function emitChange(): void {
  * auto-resume producer) and BEFORE startResourceMonitor (whose first tick
  * overwrites the marker evidence). Never throws.
  */
-export function evaluateBootSafeMode(opts?: { cfg?: EasyConfig; nowMs?: number; stateDir?: string }): SafeModeStatus {
+export function evaluateBootSafeMode(opts?: { cfg?: PlayerOneConfig; nowMs?: number; stateDir?: string }): SafeModeStatus {
   try {
     const nowMs = opts?.nowMs ?? Date.now();
     const dir = markerDir(opts?.stateDir);
@@ -603,7 +603,7 @@ export function clearSafeMode(opts: { by: string }): { cleared: boolean } {
 }
 
 /** Hot-reload seam: the kill switch must release even mid-hold. */
-export function updateSafeModeConfig(cfg: EasyConfig): void {
+export function updateSafeModeConfig(cfg: PlayerOneConfig): void {
   const resolved = resolveSafeModeConfig(cfg);
   if (!resolved.enabled && sharedState.status.active) {
     clearSafeMode({ by: "config" });

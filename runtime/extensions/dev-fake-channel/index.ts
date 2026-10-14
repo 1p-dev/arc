@@ -1,4 +1,4 @@
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import { devFakeChannelPlugin } from "./src/channel.js";
 import { DEV_FAKE_CHANNEL_ID, isDevFakeChannelEnabled } from "./src/gate.js";
 import { registerDevFakeChannelMethods } from "./src/rpc.js";

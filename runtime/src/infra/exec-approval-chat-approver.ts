@@ -17,7 +17,7 @@
 import { resolveCommandAuthorization } from "../auto-reply/command-auth.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import { readOperatorChannelConfig } from "../channels/operator/store.js";
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 
 const OPERATOR_ADDRESS_FIELDS = ["chat_id", "user_id", "to", "jid", "phone", "address"] as const;
 
@@ -57,7 +57,7 @@ export function isOperatorChannelConfigSender(params: {
 
 /** The sender is the channel's owner by identity, as its commands judge it. */
 export function isChannelOwnerByIdentity(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   accountId?: string;
   senderId: string;
@@ -78,7 +78,7 @@ export function isChannelOwnerByIdentity(params: {
 }
 
 export function isExecApprovalChatOperatorSender(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   accountId?: string;
   senderId: string;

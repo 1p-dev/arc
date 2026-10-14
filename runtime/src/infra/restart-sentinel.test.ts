@@ -19,9 +19,9 @@ describe("restart sentinel", () => {
   let tempDir: string;
 
   beforeEach(async () => {
-    envSnapshot = captureEnv(["EASY_STATE_DIR"]);
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-sentinel-"));
-    process.env.EASY_STATE_DIR = tempDir;
+    envSnapshot = captureEnv(["PLAYER_ONE_STATE_DIR"]);
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-sentinel-"));
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
   });
 
   afterEach(async () => {
@@ -110,7 +110,7 @@ describe("restart sentinel", () => {
       status: "error" as const,
       ts: Date.now(),
       message: "Patch failed",
-      doctorHint: "Run openclaw doctor",
+      doctorHint: "Run 1p doctor",
       stats: { mode: "patch", reason: "validation failed" },
     };
 
@@ -119,7 +119,7 @@ describe("restart sentinel", () => {
         "Gateway restart config-patch error (patch)",
         "Patch failed",
         "Reason: validation failed",
-        "Run openclaw doctor",
+        "Run 1p doctor",
       ].join("\n"),
     );
   });
@@ -191,7 +191,7 @@ describe("restart sentinel message dedup", () => {
 
   it("points the operator at a command that exists rather than the disabled doctor", () => {
     const hint = formatDoctorNonInteractiveHint({ PATH: "/usr/bin:/bin" });
-    expect(hint).toContain("easy gateway status");
+    expect(hint).toContain("1p gateway status");
     expect(hint).not.toContain("doctor");
   });
 });

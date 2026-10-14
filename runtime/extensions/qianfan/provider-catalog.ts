@@ -1,5 +1,5 @@
-import type { ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
-import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import type { ProviderRuntimeModel } from "player-one/plugin-sdk/plugin-entry";
+import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 
 // Baidu Qianfan, two surfaces with separate keys. `qianfan-token-plan` is the
 // Token Plan Personal (its dedicated key, billed from the plan), whose rows are

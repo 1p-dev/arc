@@ -14,11 +14,11 @@ const mocks = vi.hoisted(() => ({
   resolveSessionFile: vi.fn(),
   mutate: vi.fn(),
   parseAgentIdFromKey: vi.fn(),
-  createEasySessionTranscriptHeader: vi.fn(({ sessionId }: { sessionId: string }) => ({
+  createPlayerOneSessionTranscriptHeader: vi.fn(({ sessionId }: { sessionId: string }) => ({
     type: "session",
     version: 3,
     id: sessionId,
-    easySessionVersion: 1,
+    playerOneSessionVersion: 1,
   })),
 }));
 
@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
 // from two modules -- left as one, both doubles would have gone inert.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyStateDir: () => state.stateDir,
+  resolvePlayerOneStateDir: () => state.stateDir,
 }));
 vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -44,11 +44,11 @@ vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
 
 vi.mock("../../runtime/src/config/sessions/types.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  CURRENT_EASY_SESSION_VERSION: 1,
+  CURRENT_PLAYER_ONE_SESSION_VERSION: 1,
 }));
 
 vi.mock("../../runtime/src/config/sessions/transcript-header.js", () => ({
-  createEasySessionTranscriptHeader: mocks.createEasySessionTranscriptHeader,
+  createPlayerOneSessionTranscriptHeader: mocks.createPlayerOneSessionTranscriptHeader,
 }));
 
 // The three doubles that used to stand in for the Workspace layer and the media
@@ -115,7 +115,7 @@ describe("ensureAppendableSession versioned transcript recovery", () => {
   it("recreates a missing transcript with a v1 header for an existing v1 session", async () => {
     state.meta = state.current = {
       sessionId: "supported-session",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
       updatedAt: 1,
       __agentDir: "main",
     };
@@ -126,11 +126,11 @@ describe("ensureAppendableSession versioned transcript recovery", () => {
     expect(result).toMatchObject({
       sessionId: "supported-session",
       created: false,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(JSON.parse(contents)).toMatchObject({
       id: "supported-session",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
   });
 
@@ -148,15 +148,15 @@ describe("ensureAppendableSession versioned transcript recovery", () => {
       sessionId: "legacy-session",
       created: false,
     });
-    expect(result.easySessionVersion).toBeUndefined();
+    expect(result.playerOneSessionVersion).toBeUndefined();
     expect(contents).toBe("");
-    expect(mocks.createEasySessionTranscriptHeader).not.toHaveBeenCalled();
+    expect(mocks.createPlayerOneSessionTranscriptHeader).not.toHaveBeenCalled();
   });
 
   it("uses a concurrent creator's locked session identity and version", async () => {
     state.current = {
       sessionId: "concurrent-winner",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
       updatedAt: 1,
     };
 
@@ -165,7 +165,7 @@ describe("ensureAppendableSession versioned transcript recovery", () => {
     expect(result).toMatchObject({
       sessionId: "concurrent-winner",
       created: false,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(state.current?.sessionId).toBe("concurrent-winner");
   });

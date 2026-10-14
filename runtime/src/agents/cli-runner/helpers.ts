@@ -4,9 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
-import { KeyedAsyncQueue } from "easy/plugin-sdk/keyed-async-queue";
+import { KeyedAsyncQueue } from "player-one/plugin-sdk/keyed-async-queue";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { CliBackendConfig } from "../../config/types.js";
 import { createManagedTempDir } from "../../infra/managed-temp.js";
 import { buildTtsSystemPromptHint } from "../../tts/tts.js";
@@ -84,7 +84,7 @@ export type CliOutput = {
 
 export function buildSystemPrompt(params: {
   workspaceDir: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   defaultThinkLevel?: ThinkLevel;
   extraSystemPrompt?: string;
   ownerNumbers?: string[];

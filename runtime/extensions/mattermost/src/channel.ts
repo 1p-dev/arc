@@ -1,19 +1,19 @@
 import { Type } from "@sinclair/typebox";
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import { formatNormalizedAllowFromEntries } from "easy/plugin-sdk/allow-from";
-import { createMessageToolButtonsSchema } from "easy/plugin-sdk/channel-actions";
-import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
+import { formatNormalizedAllowFromEntries } from "player-one/plugin-sdk/allow-from";
+import { createMessageToolButtonsSchema } from "player-one/plugin-sdk/channel-actions";
+import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
 import type {
   ChannelMessageActionAdapter,
   ChannelMessageActionName,
   ChannelMessageToolDiscovery,
-} from "easy/plugin-sdk/channel-contract";
-import { createLoggedPairingApprovalNotifier } from "easy/plugin-sdk/channel-pairing";
-import { createRestrictSendersChannelSecurity } from "easy/plugin-sdk/channel-policy";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import { createChannelDirectoryAdapter } from "easy/plugin-sdk/directory-runtime";
-import { buildPassiveProbedChannelStatusSummary } from "easy/plugin-sdk/extension-shared";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/channel-contract";
+import { createLoggedPairingApprovalNotifier } from "player-one/plugin-sdk/channel-pairing";
+import { createRestrictSendersChannelSecurity } from "player-one/plugin-sdk/channel-policy";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { createChannelDirectoryAdapter } from "player-one/plugin-sdk/directory-runtime";
+import { buildPassiveProbedChannelStatusSummary } from "player-one/plugin-sdk/extension-shared";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
 import { MattermostConfigSchema } from "./config-schema.js";
 import { resolveMattermostGroupRequireMention } from "./group-mentions.js";
 import {
@@ -393,7 +393,7 @@ export const mattermostPlugin: ChannelPlugin<ResolvedMattermostAccount> = create
   pairing: {
     text: {
       idLabel: "mattermostUserId",
-      message: "OpenClaw: your access has been approved.",
+      message: "Player One: your access has been approved.",
       normalizeAllowEntry: (entry) => normalizeAllowEntry(entry),
       notify: createLoggedPairingApprovalNotifier(({ id }) => `[mattermost] User ${id} approved for pairing`),
     },

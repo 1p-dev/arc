@@ -2,7 +2,7 @@
 name: survey-designer
 parent: ux-research-core
 description: "Survey instruments done right — neutral one-idea-per-question wording, defensible sampling, validated scales (SUS/SEQ/UMUX-Lite/NPS), significance over noise, and common-method bias controlled."
-metadata: {"easy": {"emoji": "📋", "always": false}}
+metadata: {"player-one": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

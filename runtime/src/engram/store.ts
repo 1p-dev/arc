@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import {
   engramFailureSignature,
   engramRecoveredLeaseFailure,
@@ -705,7 +705,7 @@ function rollback(db: DatabaseSync, error: unknown): never {
   throw error;
 }
 
-export function getEngramCoordinatorSettings(db: DatabaseSync = getEasyDb()): EngramCoordinatorSettings {
+export function getEngramCoordinatorSettings(db: DatabaseSync = getPlayerOneDb()): EngramCoordinatorSettings {
   const row = db.prepare("SELECT * FROM engram_coordinator_settings WHERE id = 1").get() as
     | CoordinatorSettingsRow
     | undefined;
@@ -717,7 +717,7 @@ export function getEngramCoordinatorSettings(db: DatabaseSync = getEasyDb()): En
 
 export function updateEngramCoordinatorSettings(
   patch: EngramCoordinatorSettingsPatch,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramCoordinatorSettings {
   const current = getEngramCoordinatorSettings(db);
   if (patch.enabled === true && current.circuitDisabledAt !== null) {
@@ -866,7 +866,7 @@ function recordEngramSuspiciousFailureInTransaction(
 
 export function recordEngramSuspiciousFailure(
   params: { reason: string; now?: number; cooldownMs?: number },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): { settings: EngramCoordinatorSettings; circuitTripped: boolean } {
   let transition: { settings: EngramCoordinatorSettings; circuitTripped: boolean };
   db.exec("BEGIN IMMEDIATE");
@@ -896,7 +896,7 @@ export function recordEngramSuspiciousFailure(
  */
 export function clearEngramCircuitCooldown(
   now = Date.now(),
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramCoordinatorSettings {
   const clearedAt = requireTimestamp(now, "now");
   const updatedAt = new Date(clearedAt).toISOString();
@@ -933,7 +933,7 @@ export function clearEngramCircuitCooldown(
   return getEngramCoordinatorSettings(db);
 }
 
-export function reenableEngramCircuit(now = Date.now(), db: DatabaseSync = getEasyDb()): EngramCoordinatorSettings {
+export function reenableEngramCircuit(now = Date.now(), db: DatabaseSync = getPlayerOneDb()): EngramCoordinatorSettings {
   const reenabledAt = requireTimestamp(now, "now");
   const updatedAt = new Date(reenabledAt).toISOString();
   db.exec("BEGIN IMMEDIATE");
@@ -963,7 +963,7 @@ export function reenableEngramCircuit(now = Date.now(), db: DatabaseSync = getEa
 
 export function recordEngramProbationarySuccess(
   params: { runStartedAt: number; now?: number },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): { settings: EngramCoordinatorSettings; accepted: boolean } {
   const now = requireTimestamp(params.now ?? Date.now(), "now");
   const runStartedAt = requireTimestamp(params.runStartedAt, "run_started_at");
@@ -1067,13 +1067,13 @@ function syncEngramMemoryInventoryInTransaction(
 
 export function importLegacyEngramSettings(
   spaces: readonly EngramLegacyMemorySpace[],
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): { imported: number; discovered: number } {
   const importedAt = nowIso();
   let imported = 0;
   db.exec("BEGIN IMMEDIATE");
   try {
-    const previous = db.prepare("SELECT value FROM easy_meta WHERE key = 'engram_settings_import_v1'").get() as
+    const previous = db.prepare("SELECT value FROM player_one_meta WHERE key = 'engram_settings_import_v1'").get() as
       | { value: string }
       | undefined;
     if (previous) {
@@ -1082,7 +1082,7 @@ export function importLegacyEngramSettings(
     }
     imported = syncEngramMemoryInventoryInTransaction(spaces, importedAt, db).inserted;
     db.prepare(
-      `INSERT INTO easy_meta (key, value) VALUES ('engram_settings_import_v1', ?)
+      `INSERT INTO player_one_meta (key, value) VALUES ('engram_settings_import_v1', ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     ).run(importedAt);
     db.exec("COMMIT");
@@ -1094,7 +1094,7 @@ export function importLegacyEngramSettings(
 
 export function syncEngramMemoryInventory(
   spaces: readonly EngramLegacyMemorySpace[],
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): { inserted: number; updated: number; discovered: number } {
   const recordedAt = nowIso();
   let result = { inserted: 0, updated: 0 };
@@ -1108,7 +1108,7 @@ export function syncEngramMemoryInventory(
   return { ...result, discovered: spaces.length };
 }
 
-export function listEngramMemorySettings(db: DatabaseSync = getEasyDb()): EngramMemorySettings[] {
+export function listEngramMemorySettings(db: DatabaseSync = getPlayerOneDb()): EngramMemorySettings[] {
   return (
     db.prepare("SELECT * FROM engram_memory_settings ORDER BY title COLLATE NOCASE, slug").all() as MemorySettingsRow[]
   ).map(memorySettingsFromRow);
@@ -1116,7 +1116,7 @@ export function listEngramMemorySettings(db: DatabaseSync = getEasyDb()): Engram
 
 export function listEngramMemorySettingsForSlugs(
   slugs: readonly string[],
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramMemorySettings[] {
   const normalized = [...new Set(slugs.map((slug) => slug.trim()).filter(Boolean))];
   if (normalized.length === 0) {
@@ -1139,7 +1139,7 @@ export function listEngramMemorySettingsForSlugs(
  */
 export function discoverEngramMemorySettings(
   space: EngramLegacyMemorySpace,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramMemorySettings {
   const slug = requireNonEmpty(space.slug, "slug");
   const recordedAt = nowIso();
@@ -1180,7 +1180,7 @@ export function discoverEngramMemorySettings(
   return getEngramMemorySettings(slug, db)!;
 }
 
-export function getEngramMemorySettings(slug: string, db: DatabaseSync = getEasyDb()): EngramMemorySettings | null {
+export function getEngramMemorySettings(slug: string, db: DatabaseSync = getPlayerOneDb()): EngramMemorySettings | null {
   const row = db.prepare("SELECT * FROM engram_memory_settings WHERE slug = ?").get(slug.trim()) as
     | MemorySettingsRow
     | undefined;
@@ -1228,7 +1228,7 @@ export function recordEngramBaselineMaintenance(
     now?: number;
     recheckAfterMs?: number;
   },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramMemorySettings {
   const current = getEngramMemorySettings(requireNonEmpty(params.slug, "slug"), db);
   if (!current) {
@@ -1291,7 +1291,7 @@ export function recordEngramBaselineMaintenance(
 export function updateEngramMemorySettings(
   slug: string,
   patch: Partial<Pick<EngramMemorySettings, "sleepEnabled" | "thresholdFiles" | "thresholdMinutes">>,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramMemorySettings {
   const current = getEngramMemorySettings(slug, db);
   if (!current) {
@@ -1328,7 +1328,7 @@ export function disableEngramMemoryAfterScanFailure(
     expectedQueueId?: string;
     now?: number;
   },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramMemorySettings | null {
   const slug = requireNonEmpty(params.slug, "slug");
   if (!isPermanentMemorySpaceFailure(params.failure)) {
@@ -1384,7 +1384,7 @@ export function enqueueEngram(
     priority: number;
     notBeforeAt?: number;
   },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramQueueItem {
   const slug = params.slug.trim();
   const memory = getEngramMemorySettings(slug, db);
@@ -1425,7 +1425,7 @@ export function enqueueEngram(
 
 export function listEngramQueue(
   params: { limit?: number; offset?: number } = {},
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramPage<EngramQueueItem> {
   const { limit, offset } = pageBounds(params);
   const totalRow = db.prepare("SELECT COUNT(*) AS count FROM engram_queue").get() as {
@@ -1445,7 +1445,7 @@ export function listEngramQueue(
   return { items, total, hasMore: offset + items.length < total, limit, offset };
 }
 
-export function listEngramQueueForSlugs(slugs: readonly string[], db: DatabaseSync = getEasyDb()): EngramQueueItem[] {
+export function listEngramQueueForSlugs(slugs: readonly string[], db: DatabaseSync = getPlayerOneDb()): EngramQueueItem[] {
   const normalized = [...new Set(slugs.map((slug) => slug.trim()).filter(Boolean))];
   if (normalized.length === 0) {
     return [];
@@ -1459,7 +1459,7 @@ export function listEngramQueueForSlugs(slugs: readonly string[], db: DatabaseSy
   ).map(queueFromRow);
 }
 
-export function listActiveEngramQueueItems(db: DatabaseSync = getEasyDb()): EngramQueueItem[] {
+export function listActiveEngramQueueItems(db: DatabaseSync = getPlayerOneDb()): EngramQueueItem[] {
   return (
     db
       .prepare(
@@ -1471,7 +1471,7 @@ export function listActiveEngramQueueItems(db: DatabaseSync = getEasyDb()): Engr
   ).map(queueFromRow);
 }
 
-export function countActiveEngrams(db: DatabaseSync = getEasyDb()): number {
+export function countActiveEngrams(db: DatabaseSync = getPlayerOneDb()): number {
   const row = db
     .prepare("SELECT COUNT(*) AS count FROM engram_queue WHERE status IN ('launching', 'running')")
     .get() as { count: number };
@@ -1483,7 +1483,7 @@ export function claimNextEngram(
   leaseOwner: string,
   leaseMs: number,
   now = Date.now(),
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramQueueItem | null {
   const requestedCapacity = positiveInteger(maxConcurrent, "max_concurrent", 1, 8);
   const owner = requireNonEmpty(leaseOwner, "lease_owner");
@@ -1572,7 +1572,7 @@ export function releaseEngramClaim(
   queueId: string,
   leaseOwner: string,
   error: string,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): boolean {
   const owner = requireNonEmpty(leaseOwner, "lease_owner");
   const now = Date.now();
@@ -1599,7 +1599,7 @@ export function prepareEngramLaunch(
     leaseOwner: string;
     leaseExpiresAt: number;
   },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramQueueItem {
   const now = Date.now();
   const owner = requireNonEmpty(params.leaseOwner, "lease_owner");
@@ -1694,7 +1694,7 @@ export function markEngramRunning(
     agentRunId: string;
     leaseOwner: string;
   },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramRun {
   const startedAt = Date.now();
   const startedIso = new Date(startedAt).toISOString();
@@ -1792,7 +1792,7 @@ export function adoptEngramContinuationRun(
     leaseOwner: string;
     now?: number;
   },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramQueueItem {
   const now = requireTimestamp(params.now ?? Date.now(), "now");
   const queueId = requireNonEmpty(params.queueId, "queue_id");
@@ -1837,7 +1837,7 @@ export function adoptEngramContinuationRun(
 
 export function recordEngramCheckpoint(
   params: { queueId: string; leaseOwner: string; now?: number },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramQueueItem {
   const now = requireTimestamp(params.now ?? Date.now(), "now");
   const owner = requireNonEmpty(params.leaseOwner, "lease_owner");
@@ -1874,7 +1874,7 @@ export function recordEngramCheckpoint(
 
 export function markEngramHealthCheckSent(
   params: { queueId: string; leaseOwner: string; now?: number },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramQueueItem {
   const now = requireTimestamp(params.now ?? Date.now(), "now");
   const owner = requireNonEmpty(params.leaseOwner, "lease_owner");
@@ -1921,7 +1921,7 @@ export function markEngramHealthCheckSent(
  */
 export function extendEngramHealthCheckDeadline(
   params: { queueId: string; leaseOwner: string; now?: number },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramQueueItem {
   const now = requireTimestamp(params.now ?? Date.now(), "now");
   const owner = requireNonEmpty(params.leaseOwner, "lease_owner");
@@ -1957,7 +1957,7 @@ export function extendEngramHealthCheckDeadline(
 export function listEngramHealthChecksDue(
   now = Date.now(),
   limit = 100,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramQueueItem[] {
   const boundedLimit = positiveInteger(limit, "limit", 1, 200);
   return (
@@ -1976,7 +1976,7 @@ export function listEngramHealthChecksDue(
 export function listEngramMissedHealthChecks(
   now = Date.now(),
   limit = 100,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramQueueItem[] {
   const boundedLimit = positiveInteger(limit, "limit", 1, 200);
   return (
@@ -1992,12 +1992,12 @@ export function listEngramMissedHealthChecks(
   ).map(queueFromRow);
 }
 
-export function getEngramRun(runId: string, db: DatabaseSync = getEasyDb()): EngramRun | null {
+export function getEngramRun(runId: string, db: DatabaseSync = getPlayerOneDb()): EngramRun | null {
   const row = db.prepare("SELECT * FROM engram_runs WHERE id = ?").get(runId) as RunRow | undefined;
   return row ? runFromRow(row) : null;
 }
 
-export function getActiveEngramBySession(sessionKey: string, db: DatabaseSync = getEasyDb()): EngramQueueItem | null {
+export function getActiveEngramBySession(sessionKey: string, db: DatabaseSync = getPlayerOneDb()): EngramQueueItem | null {
   const row = db
     .prepare("SELECT * FROM engram_queue WHERE status IN ('launching', 'running') AND session_key = ? LIMIT 1")
     .get(sessionKey) as QueueRow | undefined;
@@ -2006,7 +2006,7 @@ export function getActiveEngramBySession(sessionKey: string, db: DatabaseSync = 
 
 export function listEngramRuns(
   params: { limit?: number; offset?: number; slug?: string } = {},
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramRunHistoryPage {
   const { limit, offset } = pageBounds(params);
   const slug = params.slug?.trim() || null;
@@ -2098,7 +2098,7 @@ function cancelQueueRowInTransaction(queue: QueueRow, reason: string, finishedAt
   return runId;
 }
 
-export function cancelActiveEngram(queueId: string, reason: string, db: DatabaseSync = getEasyDb()): EngramRun | null {
+export function cancelActiveEngram(queueId: string, reason: string, db: DatabaseSync = getPlayerOneDb()): EngramRun | null {
   const id = requireNonEmpty(queueId, "queue_id");
   const error = requireNonEmpty(reason, "cancellation_reason");
   const finishedAt = Date.now();
@@ -2147,7 +2147,7 @@ export function deleteEngramMemory(
   slug: string,
   reason: string,
   now = Date.now(),
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramMemoryDeletion {
   const normalized = requireNonEmpty(slug, "slug");
   const cancellationReason = requireNonEmpty(reason, "cancellation_reason");
@@ -2184,7 +2184,7 @@ export function finishEngramRun(
     disableSpace?: boolean;
     now?: number;
   },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramRun {
   if (params.pendingAfter !== null && (!Number.isInteger(params.pendingAfter) || params.pendingAfter < 0)) {
     throw new Error("engram_pending_after_out_of_range");
@@ -2525,7 +2525,7 @@ export function faultEngramQueueItem(
   queueId: string,
   reason: string,
   status: "failed" | "timed_out" = "failed",
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
   disableSpace = false,
   failure?: EngramFailureClassification,
 ): EngramRun | null {
@@ -2624,7 +2624,7 @@ export type EngramMemorySpaceParkResult = {
  * `ENGRAM_SYSTEMIC_FAILURE_SPACE_LIMIT`, the same transaction takes the
  * ordinary global path: siblings cancelled, the 24-hour cooldown opened and the
  * failure streak advanced, so repeated systemic pauses still reach the
- * seven-failure lock. Everything lives in easy.db, so a gateway restart cannot
+ * seven-failure lock. Everything lives in 1p.db, so a gateway restart cannot
  * reset a systemic problem to zero.
  */
 export function recordEngramMemorySpaceCooldown(
@@ -2636,7 +2636,7 @@ export function recordEngramMemorySpaceCooldown(
     pendingSnapshotAfter?: readonly string[] | null;
     now?: number;
   },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramMemorySpaceParkResult {
   const triggerQueueId = requireNonEmpty(params.triggerQueueId, "trigger_queue_id");
   const reason = requireNonEmpty(params.reason, "failure_reason");
@@ -2758,7 +2758,7 @@ export function recordEngramMemorySpaceCooldown(
 export function clearEngramMemorySpaceCooldown(
   slug: string,
   now = Date.now(),
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramMemorySettings {
   const normalized = requireNonEmpty(slug, "slug");
   const updatedAt = new Date(requireTimestamp(now, "now")).toISOString();
@@ -2802,7 +2802,7 @@ export function recordEngramFailureEpisode(
     now?: number;
     cooldownMs?: number;
   },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): {
   applied: boolean;
   faultedRunIds: string[];
@@ -2972,7 +2972,7 @@ function recordRecoveredFailureEpisodeInTransaction(
 export function recoverEngramLeases(
   currentOwner: string,
   now = Date.now(),
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): EngramLeaseRecovery {
   const owner = requireNonEmpty(currentOwner, "lease_owner");
   let result: EngramLeaseRecovery;
@@ -3002,7 +3002,7 @@ export function recoverEngramLeases(
 
 export function recoverExpiredEngramLeases(
   now = Date.now(),
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
   currentOwner: string | null = null,
 ): EngramLeaseRecovery {
   let result: EngramLeaseRecovery;
@@ -3032,7 +3032,7 @@ export function recoverExpiredEngramLeases(
   return result;
 }
 
-export function recoverExpiredEngramLaunches(now = Date.now(), db: DatabaseSync = getEasyDb()): EngramLeaseRecovery {
+export function recoverExpiredEngramLaunches(now = Date.now(), db: DatabaseSync = getPlayerOneDb()): EngramLeaseRecovery {
   let result: EngramLeaseRecovery;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -3057,7 +3057,7 @@ export function recoverExpiredEngramLaunches(now = Date.now(), db: DatabaseSync 
   return result;
 }
 
-export function listTimedOutEngramQueueItems(now = Date.now(), db: DatabaseSync = getEasyDb()): EngramQueueItem[] {
+export function listTimedOutEngramQueueItems(now = Date.now(), db: DatabaseSync = getPlayerOneDb()): EngramQueueItem[] {
   return (
     db
       .prepare(
@@ -3070,7 +3070,7 @@ export function listTimedOutEngramQueueItems(now = Date.now(), db: DatabaseSync 
   ).map(queueFromRow);
 }
 
-export function cancelQueuedEngramById(queueId: string, db: DatabaseSync = getEasyDb()): boolean {
+export function cancelQueuedEngramById(queueId: string, db: DatabaseSync = getPlayerOneDb()): boolean {
   const id = requireNonEmpty(queueId, "queue_id");
   return db.prepare("DELETE FROM engram_queue WHERE id = ? AND status = 'queued'").run(id).changes > 0;
 }

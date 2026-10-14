@@ -56,7 +56,7 @@ export function flowdownRuntimeJsCandidates(context: ShippedPathContext): string
         ]
       : []),
     nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "js"),
-    nodePath.resolve(home, ".openclaw", "extensions", "team-orchestration", "flowdown", "runtime", "js"),
+    nodePath.resolve(home, ".1p", "extensions", "team-orchestration", "flowdown", "runtime", "js"),
     nodePath.resolve(cwd, "flowdown", "runtime", "js"),
     nodePath.resolve(cwd, "..", "flowdown", "runtime", "js"),
     nodePath.resolve(cwd, "..", "..", "flowdown", "runtime", "js"),
@@ -79,7 +79,7 @@ export function flowdownCliCandidates(context: ShippedPathContext): string[] {
     nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
     nodePath.resolve(
       home,
-      ".openclaw",
+      ".1p",
       "extensions",
       "team-orchestration",
       "flowdown",
@@ -87,7 +87,7 @@ export function flowdownCliCandidates(context: ShippedPathContext): string[] {
       "cli",
       "flowdown.mjs",
     ),
-    nodePath.resolve(home, ".openclaw", "extensions", "team-orchestration", "dist", "flowdown", "flowdown.mjs"),
+    nodePath.resolve(home, ".1p", "extensions", "team-orchestration", "dist", "flowdown", "flowdown.mjs"),
     nodePath.resolve(cwd, "dist", "flowdown", "flowdown.mjs"),
     nodePath.resolve(cwd, "flowdown", "flowdown.mjs"),
     nodePath.resolve(cwd, "flowdown", "runtime", "cli", "flowdown.mjs"),
@@ -141,8 +141,8 @@ export function flowBackboneRootCandidates(context: ShippedPathContext & { fromE
  *
  * This ladder was module-relative only until 2026-08-30, and it went dead on
  * mai when the compiler library moved into the runtime package: `__dirname`
- * became `.../openclaw/dist/plugin-sdk`, no rung reached
- * `~/.openclaw/extensions/team-orchestration/skill-data/`, and every lint
+ * became `.../player-one/dist/plugin-sdk`, no rung reached
+ * `~/.1p/extensions/team-orchestration/skill-data/`, and every lint
  * answered "cannot complete semantic lint because 'flowdown-lint' is missing".
  * It was invisible because it is the one ladder the guard exempted, on the
  * grounds that it took its anchor as a parameter -- which made it TESTABLE and

@@ -9,7 +9,7 @@
  * retired device must not survive.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyAuthService } from "../easy-auth-service.js";
+import type { PlayerOneAuthService } from "../player-one-auth-service.js";
 
 const mocks = vi.hoisted(() => ({
   approveDevicePairing: vi.fn(),
@@ -23,12 +23,12 @@ const mocks = vi.hoisted(() => ({
   revokeDeviceToken: vi.fn(),
   rotateDeviceToken: vi.fn(),
   summarizeDeviceTokens: vi.fn(() => undefined),
-  peekProcessEasyAuthService: vi.fn<() => EasyAuthService | undefined>(),
+  peekProcessPlayerOneAuthService: vi.fn<() => PlayerOneAuthService | undefined>(),
   revokeCompanionKeysForDevice: vi.fn<(deviceId: string) => Promise<number>>(),
 }));
 
 vi.mock("../../infra/canonical-gateway-device.js", () => ({
-  EASY_INTERNAL_NETWORK_DEVICE_NAME: "Easy Internal Network",
+  PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME: "Player One Internal Network",
   resolveCanonicalGatewayDeviceIdentity: mocks.loadOrCreateDeviceIdentity,
 }));
 
@@ -53,10 +53,10 @@ vi.mock("../../infra/device-pairing.js", async () => {
   };
 });
 
-vi.mock("../easy-auth-process.js", () => ({
-  peekProcessEasyAuthService: mocks.peekProcessEasyAuthService,
-  getProcessEasyAuthService: vi.fn(),
-  setProcessEasyAuthServiceForTest: vi.fn(),
+vi.mock("../player-one-auth-process.js", () => ({
+  peekProcessPlayerOneAuthService: mocks.peekProcessPlayerOneAuthService,
+  getProcessPlayerOneAuthService: vi.fn(),
+  setProcessPlayerOneAuthServiceForTest: vi.fn(),
 }));
 
 import { STALE_AFTER_DAYS } from "../../infra/device-pairing.js";
@@ -115,9 +115,9 @@ function pairedRow(overrides: Record<string, unknown>) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.loadOrCreateDeviceIdentity.mockReturnValue({ deviceId: RESERVED_DEVICE_ID });
-  mocks.peekProcessEasyAuthService.mockReturnValue({
+  mocks.peekProcessPlayerOneAuthService.mockReturnValue({
     revokeCompanionKeysForDevice: mocks.revokeCompanionKeysForDevice,
-  } as unknown as EasyAuthService);
+  } as unknown as PlayerOneAuthService);
   mocks.revokeCompanionKeysForDevice.mockResolvedValue(0);
 });
 
@@ -151,7 +151,7 @@ describe("device.pair.list rows", () => {
       pending: [],
       paired: [
         pairedRow({
-          deviceId: "rider-device",
+          deviceId: "sidekick-device",
           displayName: "host.example.com",
           label: "Studio PC",
           machineId: "a".repeat(64),
@@ -163,7 +163,7 @@ describe("device.pair.list rows", () => {
 
     const { respond } = await callDeviceHandler("device.pair.list", {});
     expect((respondedPayload(respond).paired as Array<Record<string, unknown>>)[0]).toMatchObject({
-      deviceId: "rider-device",
+      deviceId: "sidekick-device",
       displayName: "host.example.com",
       label: "Studio PC",
       machineId: "a".repeat(64),
@@ -274,34 +274,34 @@ describe("device.pair.approve replace", () => {
 
 describe("device.pair.rename", () => {
   it("sets the operator's name and tells a connected computer at once", async () => {
-    mocks.setPairedDeviceLabel.mockResolvedValue({ deviceId: "rider-device", label: "Studio PC" });
+    mocks.setPairedDeviceLabel.mockResolvedValue({ deviceId: "sidekick-device", label: "Studio PC" });
 
     const { context, respond } = await callDeviceHandler("device.pair.rename", {
-      deviceId: "rider-device",
+      deviceId: "sidekick-device",
       label: "  Studio   PC ",
     });
 
-    expect(mocks.setPairedDeviceLabel).toHaveBeenCalledWith("rider-device", "Studio PC");
-    expect(context.nodeRegistry.setNodeLabel).toHaveBeenCalledWith("rider-device", "Studio PC");
-    expect(respond).toHaveBeenCalledWith(true, { deviceId: "rider-device", label: "Studio PC" }, undefined);
+    expect(mocks.setPairedDeviceLabel).toHaveBeenCalledWith("sidekick-device", "Studio PC");
+    expect(context.nodeRegistry.setNodeLabel).toHaveBeenCalledWith("sidekick-device", "Studio PC");
+    expect(respond).toHaveBeenCalledWith(true, { deviceId: "sidekick-device", label: "Studio PC" }, undefined);
   });
 
   it("clears the name when the label is blank", async () => {
-    mocks.setPairedDeviceLabel.mockResolvedValue({ deviceId: "rider-device", label: undefined });
+    mocks.setPairedDeviceLabel.mockResolvedValue({ deviceId: "sidekick-device", label: undefined });
 
     const { context, respond } = await callDeviceHandler("device.pair.rename", {
-      deviceId: "rider-device",
+      deviceId: "sidekick-device",
       label: "  ",
     });
 
-    expect(mocks.setPairedDeviceLabel).toHaveBeenCalledWith("rider-device", undefined);
-    expect(context.nodeRegistry.setNodeLabel).toHaveBeenCalledWith("rider-device", undefined);
-    expect(respond).toHaveBeenCalledWith(true, { deviceId: "rider-device", label: undefined }, undefined);
+    expect(mocks.setPairedDeviceLabel).toHaveBeenCalledWith("sidekick-device", undefined);
+    expect(context.nodeRegistry.setNodeLabel).toHaveBeenCalledWith("sidekick-device", undefined);
+    expect(respond).toHaveBeenCalledWith(true, { deviceId: "sidekick-device", label: undefined }, undefined);
   });
 
   it("refuses a label longer than the limit, without touching the store", async () => {
     const { respond } = await callDeviceHandler("device.pair.rename", {
-      deviceId: "rider-device",
+      deviceId: "sidekick-device",
       label: "x".repeat(65),
     });
 
@@ -329,21 +329,21 @@ describe("device.pair.rename", () => {
 
 describe("device.pair.forget", () => {
   it("forgets without revoking, and closes the socket as a clean-up", async () => {
-    mocks.removePairedDevice.mockResolvedValue({ deviceId: "rider-device" });
+    mocks.removePairedDevice.mockResolvedValue({ deviceId: "sidekick-device" });
     mocks.revokeCompanionKeysForDevice.mockResolvedValue(1);
 
-    const { context, respond } = await callDeviceHandler("device.pair.forget", { deviceId: "rider-device" });
+    const { context, respond } = await callDeviceHandler("device.pair.forget", { deviceId: "sidekick-device" });
 
-    expect(mocks.removePairedDevice).toHaveBeenCalledWith("rider-device", undefined, { revoke: false });
-    expect(context.closeDeviceConnections).toHaveBeenCalledWith("rider-device", 1000, "device unpaired");
-    expect(infoLines(context)[0]).toBe("device pairing forgotten device=rider-device revoked=no companionKeys=1");
-    expect(respond).toHaveBeenCalledWith(true, { deviceId: "rider-device", revoked: false }, undefined);
+    expect(mocks.removePairedDevice).toHaveBeenCalledWith("sidekick-device", undefined, { revoke: false });
+    expect(context.closeDeviceConnections).toHaveBeenCalledWith("sidekick-device", 1000, "device unpaired");
+    expect(infoLines(context)[0]).toBe("device pairing forgotten device=sidekick-device revoked=no companionKeys=1");
+    expect(respond).toHaveBeenCalledWith(true, { deviceId: "sidekick-device", revoked: false }, undefined);
   });
 
   it("has no way to mean revoke", async () => {
     // The whole point of the verb: a caller cannot pass a flag that turns it
     // into the permanent denylist.
-    const { respond } = await callDeviceHandler("device.pair.forget", { deviceId: "rider-device", revoke: true });
+    const { respond } = await callDeviceHandler("device.pair.forget", { deviceId: "sidekick-device", revoke: true });
     expect(respond.mock.calls[0]?.[0]).toBe(false);
     expect(mocks.removePairedDevice).not.toHaveBeenCalled();
   });
@@ -383,7 +383,7 @@ describe("device.pair.forgetStale", () => {
   });
 
   it("takes no parameters", async () => {
-    const { respond } = await callDeviceHandler("device.pair.forgetStale", { deviceId: "rider-device" });
+    const { respond } = await callDeviceHandler("device.pair.forgetStale", { deviceId: "sidekick-device" });
     expect(respond.mock.calls[0]?.[0]).toBe(false);
     expect(mocks.forgetStaleDevices).not.toHaveBeenCalled();
   });

@@ -1,5 +1,5 @@
-// The Easy Rider Files verbs as the `nodes` tool reads them (the wire contract
-// in planning/easy-rider/PLAN.md section 6). The rules this file holds: a
+// The Sidekick Files verbs as the `nodes` tool reads them (the wire contract
+// in planning/sidekick/PLAN.md section 6). The rules this file holds: a
 // payload is read tolerantly in one direction only, a cut listing or read says
 // so, and every refusal names a next move that is not a retry.
 
@@ -30,14 +30,14 @@ import {
   parseFsStatPayload,
   parseFsWritePayload,
   readRefusalRoots,
-  RIDER_FILES_MODE_NEEDED,
-  riderFilesFailureText,
-  riderFilesMessageFailure,
-  riderFilesPayloadFailure,
+  SIDEKICK_FILES_MODE_NEEDED,
+  sidekickFilesFailureText,
+  sidekickFilesMessageFailure,
+  sidekickFilesPayloadFailure,
   writeFsReadPayloadToFile,
 } from "./nodes-files.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "rider-files-"));
+const TMP = mkdtempSync(path.join(tmpdir(), "sidekick-files-"));
 
 afterAll(() => {
   rmSync(TMP, { recursive: true, force: true });
@@ -64,9 +64,9 @@ describe("the verbs", () => {
     // Observe only offers Read files, with every grant applied read-only, so a
     // write is the one verb here that needs Change things.
     for (const command of [FS_LIST_COMMAND, FS_STAT_COMMAND, FS_READ_COMMAND]) {
-      expect(RIDER_FILES_MODE_NEEDED[command]).toBe("Observe only");
+      expect(SIDEKICK_FILES_MODE_NEEDED[command]).toBe("Observe only");
     }
-    expect(RIDER_FILES_MODE_NEEDED[FS_WRITE_COMMAND]).toBe("Change things");
+    expect(SIDEKICK_FILES_MODE_NEEDED[FS_WRITE_COMMAND]).toBe("Change things");
   });
 });
 
@@ -203,11 +203,11 @@ describe("buildFsReadTruncationMarker", () => {
         receivedBytes: 812_340,
         size: 4_000_000,
         companionCapped: true,
-        filePath: "/tmp/easy-fs-read-1.txt",
+        filePath: "/tmp/player-one-fs-read-1.txt",
       }),
     ).toBe(
       "[file truncated: showing first 20,000 of 812,340 chars; " +
-        "the whole of what the computer sent is at /tmp/easy-fs-read-1.txt; " +
+        "the whole of what the computer sent is at /tmp/player-one-fs-read-1.txt; " +
         "the computer capped the read at 812,340 of 4,000,000 bytes, so read on with offset=812340]",
     );
   });
@@ -219,10 +219,10 @@ describe("buildFsReadTruncationMarker", () => {
         received: 40_000,
         receivedBytes: 40_000,
         companionCapped: false,
-        filePath: "/tmp/easy-fs-read-2.txt",
+        filePath: "/tmp/player-one-fs-read-2.txt",
       }),
     ).toBe(
-      "[file truncated: showing first 20,000 of 40,000 chars; the whole of what the computer sent is at /tmp/easy-fs-read-2.txt]",
+      "[file truncated: showing first 20,000 of 40,000 chars; the whole of what the computer sent is at /tmp/player-one-fs-read-2.txt]",
     );
   });
 });
@@ -314,63 +314,63 @@ describe("the params that go out", () => {
   });
 });
 
-describe("riderFilesFailureText", () => {
+describe("sidekickFilesFailureText", () => {
   it("names the folders the user actually granted when a path falls outside them", () => {
-    expect(riderFilesFailureText({ code: "RIDER_FS_OUTSIDE_ROOTS", roots: "Documents rw, Projects r" })).toBe(
+    expect(sidekickFilesFailureText({ code: "SIDEKICK_FS_OUTSIDE_ROOTS", roots: "Documents rw, Projects r" })).toBe(
       "that path is outside the folders the user granted (Documents rw, Projects r); ask the user to add it on the connection page",
     );
     // No caps to read: the computer's own words are better than nothing.
-    expect(riderFilesFailureText({ code: "RIDER_FS_OUTSIDE_ROOTS", message: "Documents, Projects" })).toContain(
+    expect(sidekickFilesFailureText({ code: "SIDEKICK_FS_OUTSIDE_ROOTS", message: "Documents, Projects" })).toContain(
       "(Documents, Projects)",
     );
-    expect(riderFilesFailureText({ code: "RIDER_FS_OUTSIDE_ROOTS" })).toContain("(none advertised)");
+    expect(sidekickFilesFailureText({ code: "SIDEKICK_FS_OUTSIDE_ROOTS" })).toContain("(none advertised)");
   });
 
   it("names the read-only root, and asks for the grant rather than the mode", () => {
-    expect(riderFilesFailureText({ code: "RIDER_FS_READ_ONLY", root: "Projects" })).toBe(
+    expect(sidekickFilesFailureText({ code: "SIDEKICK_FS_READ_ONLY", root: "Projects" })).toBe(
       "Projects is read-only; ask the user to change the grant",
     );
-    expect(riderFilesFailureText({ code: "RIDER_FS_READ_ONLY", message: "Projects" })).toBe(
+    expect(sidekickFilesFailureText({ code: "SIDEKICK_FS_READ_ONLY", message: "Projects" })).toBe(
       "that folder is read-only (Projects); ask the user to change the grant",
     );
   });
 
   it("sends a missing path to a listing and an oversized read to a smaller range", () => {
-    expect(riderFilesFailureText({ code: "RIDER_FS_NOT_FOUND", message: "no such file" })).toBe(
+    expect(sidekickFilesFailureText({ code: "SIDEKICK_FS_NOT_FOUND", message: "no such file" })).toBe(
       "there is nothing at that path (no such file); list the folder it should be in and read the name from what comes back",
     );
-    expect(riderFilesFailureText({ code: "RIDER_FS_TOO_LARGE" })).toBe(
+    expect(sidekickFilesFailureText({ code: "SIDEKICK_FS_TOO_LARGE" })).toBe(
       "that read is more than the computer will send in one call; read a smaller range with offset/maxBytes",
     );
   });
 
   it("keeps the two refusals apart: a mode too low, and a box not ticked", () => {
-    expect(riderFilesFailureText({ code: "RIDER_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
-      "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
+    expect(sidekickFilesFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
+      "the user's Sidekick is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
     // The mode is already right and the box is not ticked, so the answer is
     // the box: sending somebody to the mode picker here is a loop.
-    expect(riderFilesFailureText({ code: "RIDER_TOOL_NOT_GRANTED", tool: "files", mode: "Change things" })).toBe(
-      "Easy Rider on this computer does not have Files ticked; ask the user to tick Files on the connection page, do not retry",
+    expect(sidekickFilesFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", tool: "files", mode: "Change things" })).toBe(
+      "Sidekick on this computer does not have Files ticked; ask the user to tick Files on the connection page, do not retry",
     );
   });
 
-  it("says nothing about an error that is not a Rider refusal", () => {
-    expect(riderFilesFailureText({ code: "ENOENT" })).toBeNull();
-    expect(riderFilesFailureText({})).toBeNull();
+  it("says nothing about an error that is not a Sidekick refusal", () => {
+    expect(sidekickFilesFailureText({ code: "ENOENT" })).toBeNull();
+    expect(sidekickFilesFailureText({})).toBeNull();
   });
 });
 
-describe("riderFilesPayloadFailure and riderFilesMessageFailure", () => {
+describe("sidekickFilesPayloadFailure and sidekickFilesMessageFailure", () => {
   it("reads the same refusal out of a payload and out of a thrown error", () => {
-    const fromPayload = riderFilesPayloadFailure(
-      { ok: false, error: { code: "RIDER_FS_OUTSIDE_ROOTS" } },
+    const fromPayload = sidekickFilesPayloadFailure(
+      { ok: false, error: { code: "SIDEKICK_FS_OUTSIDE_ROOTS" } },
       "Change things",
       "Observe only",
       "Documents rw",
     );
     expect(fromPayload).toContain("(Documents rw)");
-    expect(riderFilesMessageFailure("node.invoke failed: RIDER_FS_TOO_LARGE")).toContain(
+    expect(sidekickFilesMessageFailure("node.invoke failed: SIDEKICK_FS_TOO_LARGE")).toContain(
       "read a smaller range with offset/maxBytes",
     );
   });
@@ -380,22 +380,22 @@ describe("riderFilesPayloadFailure and riderFilesMessageFailure", () => {
   // sentence falling back to "that folder" the day the shapes converge.
   it("names the read-only folder whether details.root is a label or a grant", () => {
     expect(
-      riderFilesPayloadFailure({
+      sidekickFilesPayloadFailure({
         ok: false,
-        error: { code: "RIDER_FS_READ_ONLY", details: { root: { label: "Projects", access: "r" } } },
+        error: { code: "SIDEKICK_FS_READ_ONLY", details: { root: { label: "Projects", access: "r" } } },
       }),
     ).toBe("Projects is read-only; ask the user to change the grant");
   });
 
   it("takes the root and the roots out of details, not out of the prose", () => {
     expect(
-      riderFilesPayloadFailure({ ok: false, error: { code: "RIDER_FS_READ_ONLY", details: { root: "Projects" } } }),
+      sidekickFilesPayloadFailure({ ok: false, error: { code: "SIDEKICK_FS_READ_ONLY", details: { root: "Projects" } } }),
     ).toBe("Projects is read-only; ask the user to change the grant");
     // details.roots is the computer's own answer, and it beats the caps the
     // gateway holds, which can be a reconnect behind it.
     expect(
-      riderFilesPayloadFailure(
-        { ok: false, error: { code: "RIDER_FS_OUTSIDE_ROOTS", details: { roots: ["Documents", "Projects"] } } },
+      sidekickFilesPayloadFailure(
+        { ok: false, error: { code: "SIDEKICK_FS_OUTSIDE_ROOTS", details: { roots: ["Documents", "Projects"] } } },
         undefined,
         undefined,
         "Documents rw",
@@ -408,13 +408,13 @@ describe("riderFilesPayloadFailure and riderFilesMessageFailure", () => {
 
   it("names the tool an unticked box refused, from the same details", () => {
     expect(
-      riderFilesPayloadFailure({ ok: false, error: { code: "RIDER_TOOL_NOT_GRANTED", details: { tool: "files" } } }),
+      sidekickFilesPayloadFailure({ ok: false, error: { code: "SIDEKICK_TOOL_NOT_GRANTED", details: { tool: "files" } } }),
     ).toContain("ask the user to tick Files on the connection page");
   });
 
   it("stays quiet on a result that worked", () => {
-    expect(riderFilesPayloadFailure({ ok: true, error: { code: "RIDER_FS_NOT_FOUND" } })).toBeNull();
-    expect(riderFilesPayloadFailure({ path: "/tmp/a" })).toBeNull();
-    expect(riderFilesMessageFailure("connection closed")).toBeNull();
+    expect(sidekickFilesPayloadFailure({ ok: true, error: { code: "SIDEKICK_FS_NOT_FOUND" } })).toBeNull();
+    expect(sidekickFilesPayloadFailure({ path: "/tmp/a" })).toBeNull();
+    expect(sidekickFilesMessageFailure("connection closed")).toBeNull();
   });
 });

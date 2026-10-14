@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 
 export type ToolFsPolicy = {
@@ -11,7 +11,7 @@ export function createToolFsPolicy(params: { workspaceOnly?: boolean }): ToolFsP
   };
 }
 
-export function resolveToolFsConfig(params: { cfg?: EasyConfig; agentId?: string }): {
+export function resolveToolFsConfig(params: { cfg?: PlayerOneConfig; agentId?: string }): {
   workspaceOnly?: boolean;
 } {
   const cfg = params.cfg;
@@ -22,6 +22,6 @@ export function resolveToolFsConfig(params: { cfg?: EasyConfig; agentId?: string
   };
 }
 
-export function resolveEffectiveToolFsWorkspaceOnly(params: { cfg?: EasyConfig; agentId?: string }): boolean {
+export function resolveEffectiveToolFsWorkspaceOnly(params: { cfg?: PlayerOneConfig; agentId?: string }): boolean {
   return resolveToolFsConfig(params).workspaceOnly === true;
 }

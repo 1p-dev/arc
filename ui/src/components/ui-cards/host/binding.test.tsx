@@ -54,7 +54,7 @@ const SURFACE = "s";
 
 function messages(components: WireComponent[], data: Record<string, unknown>): A2uiMessage[] {
   return [
-    { version: A2UI_VERSION, createSurface: { surfaceId: SURFACE, catalogId: "easy-chat" } },
+    { version: A2UI_VERSION, createSurface: { surfaceId: SURFACE, catalogId: "player-one-chat" } },
     { version: A2UI_VERSION, updateComponents: { surfaceId: SURFACE, components } },
     { version: A2UI_VERSION, updateDataModel: { surfaceId: SURFACE, path: "/", value: data } },
   ];
@@ -64,7 +64,7 @@ function mount(components: WireComponent[], data: Record<string, unknown>, host?
   const onAction = vi.fn<(action: UiAction) => void>();
   const onError = vi.fn<(error: UiError) => void>();
   const hostAction = vi.fn<(event: UiEvent) => void>();
-  const engine = new Engine({ catalogueId: "easy-chat", views, onAction, onError });
+  const engine = new Engine({ catalogueId: "player-one-chat", views, onAction, onError });
   const result = engine.process(messages(components, data));
   const surface = engine.surface(SURFACE);
   const bindings: HostBindings = { onAction: hostAction, readOnly: false, density: "comfortable", live: true, ...host };
@@ -170,7 +170,7 @@ describe("the binding over the node layer", () => {
     const footerViews = buildViews({ ...catalogue, Footer: { props: { action: { kind: "action", required: true } }, children: "none" } }, { Text, Column, Button, Field, Probe, Footer });
     const hostAction = vi.fn<(event: UiEvent) => void>();
     const engineAction = vi.fn<(action: UiAction) => void>();
-    const engine = new Engine({ catalogueId: "easy-chat", views: footerViews, onAction: engineAction });
+    const engine = new Engine({ catalogueId: "player-one-chat", views: footerViews, onAction: engineAction });
     engine.process(messages([{ id: "root", component: "Footer", action: { event: { name: "choose", context: { label: { path: "/label" } } } } }], { label: "Pick" }));
     render(
       <HostProvider value={{ onAction: hostAction, readOnly: false, density: "comfortable", live: true }}>
@@ -297,15 +297,15 @@ describe("the binding over the node layer", () => {
   });
 
   it("shows nothing, and throws nothing, for a surface whose root has not arrived", () => {
-    const engine = new Engine({ catalogueId: "easy-chat", views, onAction: () => {} });
-    engine.process([{ version: A2UI_VERSION, createSurface: { surfaceId: SURFACE, catalogId: "easy-chat" } }]);
+    const engine = new Engine({ catalogueId: "player-one-chat", views, onAction: () => {} });
+    engine.process([{ version: A2UI_VERSION, createSurface: { surfaceId: SURFACE, catalogId: "player-one-chat" } }]);
     render(<SurfaceView surface={engine.surface(SURFACE)!} />);
     expect(screen.getByText("Nothing to show yet.")).toBeInTheDocument();
   });
 
   it("in a chat, draws nothing at all for a surface whose root has not arrived, rather than a line that comes and goes", () => {
-    const engine = new Engine({ catalogueId: "easy-chat", views, onAction: () => {} });
-    engine.process([{ version: A2UI_VERSION, createSurface: { surfaceId: SURFACE, catalogId: "easy-chat" } }]);
+    const engine = new Engine({ catalogueId: "player-one-chat", views, onAction: () => {} });
+    engine.process([{ version: A2UI_VERSION, createSurface: { surfaceId: SURFACE, catalogId: "player-one-chat" } }]);
     const { container } = render(
       <HostProvider value={{ onAction: () => {}, readOnly: true, density: "comfortable", live: true }}>
         <SurfaceView surface={engine.surface(SURFACE)!} />
@@ -343,7 +343,7 @@ describe("the surface's first commit (planning/ui-cards/lanes/settle.md)", () =>
   it("draws the card's root in the first commit, never the empty line first", () => {
     // The resolver was made in the store's subscribe, a passive effect: the first commit drew "Nothing to show yet.", and a
     // busy browser painted it (the operator's card fell from 648 to 77 px for 30 to 130 ms).
-    const engine = new Engine({ catalogueId: "easy-chat", views, onAction: () => {} });
+    const engine = new Engine({ catalogueId: "player-one-chat", views, onAction: () => {} });
     engine.process(messages(SPEC, { name: "Ada" }));
     const first = firstCommitOf(<SurfaceView surface={engine.surface(SURFACE)!} />);
     expect(first).toContain("Ada");
@@ -352,7 +352,7 @@ describe("the surface's first commit (planning/ui-cards/lanes/settle.md)", () =>
   });
 
   it("draws the root in the first commit in a chat too, and nothing else", () => {
-    const engine = new Engine({ catalogueId: "easy-chat", views, onAction: () => {} });
+    const engine = new Engine({ catalogueId: "player-one-chat", views, onAction: () => {} });
     engine.process(messages(SPEC, { name: "Ada" }));
     const first = firstCommitOf(
       <HostProvider value={{ onAction: () => {}, readOnly: true, density: "comfortable", live: true }}>
@@ -365,7 +365,7 @@ describe("the surface's first commit (planning/ui-cards/lanes/settle.md)", () =>
 
   it("keeps a working resolver through React's rehearsal of a remount, and disposes it on unmount", () => {
     // StrictMode subscribes, unsubscribes (disposing the first resolver) and subscribes again: the second read makes another.
-    const engine = new Engine({ catalogueId: "easy-chat", views, onAction: () => {} });
+    const engine = new Engine({ catalogueId: "player-one-chat", views, onAction: () => {} });
     engine.process(messages(SPEC, { name: "Ada" }));
     const view = render(
       <StrictMode>

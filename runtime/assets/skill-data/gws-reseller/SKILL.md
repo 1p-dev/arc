@@ -3,7 +3,7 @@ name: gws-reseller
 version: 1.0.0
 description: "Google Workspace Reseller: Manage Workspace subscriptions."
 metadata:
-  easy:
+  player-one:
     emoji: "🏪"
     category: "productivity"
     requires:

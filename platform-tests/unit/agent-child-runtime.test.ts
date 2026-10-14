@@ -16,9 +16,9 @@ describe("agent child runtime boundary", () => {
         PATH: "/usr/bin",
         HOME: "/gateway",
         OPENAI_API_KEY: "provider-secret", // pragma: allowlist secret
-        EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+        PLAYER_ONE_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
         SIDECAR__ADMIN_TOKEN: "admin-secret", // pragma: allowlist secret
-        OPENCLAW_AUTH_PROFILE: "profile-secret", // pragma: allowlist secret
+        PLAYER_ONE_AUTH_PROFILE: "profile-secret", // pragma: allowlist secret
         VAULT_CAPABILITY: "vault-secret", // pragma: allowlist secret
       },
       requestedEnv: { APP_MODE: "production" },
@@ -33,8 +33,8 @@ describe("agent child runtime boundary", () => {
 
   // `child-runtime.ts` sorts the blocked keys into the refusal, so the order
   // below is derived from the spellings: renaming the runtime token's legacy
-  // spelling to EASY_GATEWAY_TOKEN (2cfc08147, "feat(env): flip the read sites
-  // -- EASY_* is canonical, tool-applied") moved that name ahead of
+  // spelling to PLAYER_ONE_GATEWAY_TOKEN (2cfc08147, "feat(env): flip the read sites
+  // -- PLAYER_ONE_* is canonical, tool-applied") moved that name ahead of
   // FLOW_PROVIDER_GRANT. The
   // rename tool rewrote the identifier inside this regex and could not know the
   // literal encoded a sort.
@@ -43,11 +43,11 @@ describe("agent child runtime boundary", () => {
       buildCleanAgentChildEnvironment({
         installationProfile: "vault-native",
         requestedEnv: {
-          EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+          PLAYER_ONE_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
           FLOW_PROVIDER_GRANT: "grant-secret", // pragma: allowlist secret
         },
       }),
-    ).toThrow(/EASY_GATEWAY_TOKEN, FLOW_PROVIDER_GRANT/u);
+    ).toThrow(/PLAYER_ONE_GATEWAY_TOKEN, FLOW_PROVIDER_GRANT/u);
   });
 
   it("keeps legacy source and requested credentials on compatibility installations", () => {
@@ -57,7 +57,7 @@ describe("agent child runtime boundary", () => {
       sourceEnv: {
         PATH: "/usr/bin",
         GOG_KEYRING_PASSWORD: "legacy-keyring-password", // secret-scan-ok
-        EASY_VAULT_CAPABILITY: "blocked-vault-control", // secret-scan-ok
+        PLAYER_ONE_VAULT_CAPABILITY: "blocked-vault-control", // secret-scan-ok
       },
       requestedEnv: { SERVICE_API_KEY: "legacy-service-key" }, // secret-scan-ok
     });
@@ -112,7 +112,7 @@ describe("agent child runtime boundary", () => {
   it("binds a privileged launch's authority to the gateway's identity", async () => {
     const augmentEnvironment = vi.fn(async ({ env, runtimeIdentity }: AgentChildEnvironmentAugmentContext) => ({
       ...env,
-      EASY_RUNTIME_GATEWAY_CAPABILITY: `elrc_for_${runtimeIdentity}`,
+      PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY: `elrc_for_${runtimeIdentity}`,
     }));
 
     const launch = await prepareAgentChildLaunch(
@@ -133,13 +133,13 @@ describe("agent child runtime boundary", () => {
       runtimeIdentity: "uid:1000",
       runtimeUid: 1000,
     });
-    expect(launch.env.EASY_RUNTIME_GATEWAY_CAPABILITY).toBe("elrc_for_uid:1000");
+    expect(launch.env.PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY).toBe("elrc_for_uid:1000");
   });
 
   it("fails a privileged launch closed where the gateway has no identity", async () => {
     const augmentEnvironment = vi.fn(async ({ env }: AgentChildEnvironmentAugmentContext) => ({
       ...env,
-      EASY_RUNTIME_GATEWAY_CAPABILITY: "elrc_test",
+      PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY: "elrc_test",
     }));
 
     await expect(

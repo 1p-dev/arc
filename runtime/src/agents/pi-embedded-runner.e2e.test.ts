@@ -143,7 +143,7 @@ const installRunEmbeddedMocks = () => {
     const mod = await importOriginal<typeof import("./models-config.js")>();
     return {
       ...mod,
-      ensureEasyModelsJson: vi.fn(async () => ({ wrote: false })),
+      ensurePlayerOneModelsJson: vi.fn(async () => ({ wrote: false })),
     };
   });
 };
@@ -162,7 +162,7 @@ beforeAll(async () => {
   installRunEmbeddedMocks();
   ({ runEmbeddedPiAgent } = await import("./pi-embedded-runner/run.js"));
   ({ SessionManager } = await import("@earendil-works/pi-coding-agent/core/session-manager"));
-  e2eWorkspace = await createEmbeddedPiRunnerTestWorkspace("easy-embedded-agent-");
+  e2eWorkspace = await createEmbeddedPiRunnerTestWorkspace("player-one-embedded-agent-");
   ({ agentDir, workspaceDir } = e2eWorkspace);
 }, 180_000);
 

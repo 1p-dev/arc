@@ -1,7 +1,7 @@
 ---
 name: todos
 description: Use the conversation-scoped todo tool, read-only webchat visualiser, and Markdown checklist rendering. Load when maintaining, showing, or recovering a TODO list for multi-step work.
-metadata: {"easy": {"emoji": "☑️"}}
+metadata: {"player-one": {"emoji": "☑️"}}
 tier: deferred
 tags: [todos, tasks, planning, conversation]
 ---

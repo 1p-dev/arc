@@ -3,7 +3,7 @@ name: gws-cloudidentity
 version: 1.0.0
 description: "Google Cloud Identity: Manage identity groups and memberships."
 metadata:
-  easy:
+  player-one:
     emoji: "🔐"
     category: "productivity"
     requires:

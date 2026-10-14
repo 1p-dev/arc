@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { peekAcceptPending, setAcceptPendingAnnouncer } from "../gateway/accept-pending.js";
 import { getMediaDir } from "../media/store.js";
 import {
@@ -54,9 +54,9 @@ async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
     },
     {
       env: {
-        EASY_BUNDLED_SKILLS_DIR: (home) => path.join(home, "bundled-skills"),
+        PLAYER_ONE_BUNDLED_SKILLS_DIR: (home) => path.join(home, "bundled-skills"),
       },
-      prefix: "easy-media-note-",
+      prefix: "player-one-media-note-",
     },
   );
 }
@@ -72,7 +72,7 @@ function makeCfg(home: string) {
     },
     channels: { whatsapp: { allowFrom: ["*"] } },
     session: { store: path.join(home, "sessions.json") },
-  } as unknown as EasyConfig;
+  } as unknown as PlayerOneConfig;
 }
 
 type SeenRun = { prompt?: string; inboundSystemEntries?: InboundSystemEntry[]; inboundSystemContext?: string };

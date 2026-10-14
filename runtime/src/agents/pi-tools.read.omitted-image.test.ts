@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import "./test-helpers/fast-coding-tools.js";
-import { createEasyCodingTools } from "./pi-tools.js";
+import { createPlayerOneCodingTools } from "./pi-tools.js";
 
 /**
  * pi reports every inline-image failure as a RESIZE failure, because decode and
@@ -23,11 +23,11 @@ const CORRUPT_1X1_PNG = Buffer.from(
 );
 
 async function readImage(buffer: Buffer, name: string) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-omitted-image-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-omitted-image-"));
   try {
     const file = path.join(dir, name);
     await fs.writeFile(file, buffer);
-    const readTool = createEasyCodingTools().find((tool) => tool.name === "read");
+    const readTool = createPlayerOneCodingTools().find((tool) => tool.name === "read");
     expect(readTool).toBeDefined();
     const result = await readTool?.execute("call-1", { path: file });
     return (result?.content ?? []).map((block) => (block as { text?: string }).text ?? "").join("\n");

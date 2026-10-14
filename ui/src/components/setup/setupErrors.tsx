@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { Info, TriangleAlert } from "lucide-react";
-import { EasyAuthHttpError, EasyAuthNetworkError } from "@/gateway/easyAuthApi";
+import { PlayerOneAuthHttpError, PlayerOneAuthNetworkError } from "@/gateway/playerOneAuthApi";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 export interface ErrorInfo {
@@ -40,10 +40,10 @@ const GENERIC_SIGN_IN_FAILED: ErrorInfo = {
 };
 
 export function getErrorInfo(error: unknown): ErrorInfo {
-  if (error instanceof EasyAuthHttpError) {
+  if (error instanceof PlayerOneAuthHttpError) {
     return getHttpErrorInfo(error);
   }
-  if (error instanceof EasyAuthNetworkError) {
+  if (error instanceof PlayerOneAuthNetworkError) {
     return INSTANCE_UNAVAILABLE;
   }
 
@@ -67,7 +67,7 @@ function describeWait(body: unknown): string {
   return minutes <= 1 ? "Wait a minute and try again." : `Wait ${minutes} minutes and try again.`;
 }
 
-function getHttpErrorInfo(err: EasyAuthHttpError): ErrorInfo {
+function getHttpErrorInfo(err: PlayerOneAuthHttpError): ErrorInfo {
   switch (err.status) {
     case 401:
       return {

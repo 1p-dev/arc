@@ -2,7 +2,7 @@
 name: report-distribution-agent
 parent: pipeline-core
 description: Deliver pipeline reports territory-scoped without leaking, blanking, or getting ignored — running-user, hierarchy-drift, and actionability traps.
-metadata: {"easy":{"emoji":"📤","always":false}}
+metadata: {"player-one":{"emoji":"📤","always":false}}
 disable-model-invocation: true
 ---
 

@@ -1,13 +1,13 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { logWarn } from "../../logger.js";
 
 export type CreateTelegramTypingLeaseParams = {
   to: string;
   accountId?: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   intervalMs?: number;
   messageThreadId?: number;
-  pulse: (params: { to: string; accountId?: string; cfg?: EasyConfig; messageThreadId?: number }) => Promise<unknown>;
+  pulse: (params: { to: string; accountId?: string; cfg?: PlayerOneConfig; messageThreadId?: number }) => Promise<unknown>;
 };
 
 export async function createTelegramTypingLease(params: CreateTelegramTypingLeaseParams): Promise<{

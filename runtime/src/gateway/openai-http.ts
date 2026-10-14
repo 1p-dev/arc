@@ -226,7 +226,7 @@ type OpenAiChatCompletionRequest = {
   user?: unknown;
   // Proxy mode (model === "proxy"): client-supplied tool definitions are
   // forwarded to the model and returned unexecuted as tool_calls, instead of
-  // running Easy's server-side agent tool loop. See handleOpenAiHttpRequest.
+  // running Player One's server-side agent tool loop. See handleOpenAiHttpRequest.
   tools?: unknown;
   tool_choice?: unknown;
 };
@@ -471,7 +471,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
   const capability = params.localRuntimeCapability;
   const legacyProxyModel = params.requestedModel ? isProxyModel(params.requestedModel) : false;
   // #562: one derivation, shared with /v1/responses. The bare slash split this
-  // replaces also mis-read `openclaw/beta`, which names an AGENT, as provider
+  // replaces also mis-read `player-one/beta`, which names an AGENT, as provider
   // "openclaw" model "beta".
   const qualified = legacyProxyModel ? undefined : resolveQualifiedModelOverride(params.requestedModel);
   const qualifiedProvider = qualified?.provider;

@@ -16,7 +16,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
 import type { DomainEvent } from "../../infra/domain-events/types.js";
 import { readJobDeviceMarkForSession } from "./job-device-mark.js";
@@ -106,7 +106,7 @@ describe("row shape: what comes back out of the jobs table", () => {
   it("normalises a half-written team so every consumer can read members and config", async () => {
     // The 2026-05-30 shape observed on mai: a team with only a coordinator.
     // Any `job.team.members.some(...)` on it threw out of before_prompt_build,
-    // and Easy then silently fell back to its native base prompt.
+    // and Player One then silently fell back to its native base prompt.
     await saveJob(mkJob("j1"));
     getOrchestrationDb()
       .prepare("UPDATE jobs SET team = ? WHERE id = ?")

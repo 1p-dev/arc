@@ -1,15 +1,15 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import { emitSessionTranscriptUpdate } from "../../../sessions/transcript-events.js";
 import { invalidateSessionTranscriptMutation } from "../../../sessions/transcript-mutations.js";
 import { markSessionTranscriptSeqFullRewrite } from "../../../sessions/transcript-seq.js";
 import { joinPresentTextSegments } from "../../../shared/text/join-segments.js";
-import { EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE, type EasyCompactionRequest } from "../../compaction-scheduler.js";
+import { PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE, type PlayerOneCompactionRequest } from "../../compaction-scheduler.js";
 
-export const ATTEMPT_CACHE_TTL_CUSTOM_TYPE = "openclaw.cache-ttl";
+export const ATTEMPT_CACHE_TTL_CUSTOM_TYPE = "player-one.cache-ttl";
 
-type EasyCompactionSafeSeamSession = {
+type PlayerOneCompactionSafeSeamSession = {
   agent: {
     state: {
       messages: AgentMessage[];
@@ -18,23 +18,23 @@ type EasyCompactionSafeSeamSession = {
   };
 };
 
-type EasyCompactionSafeSeamFileEntry = {
+type PlayerOneCompactionSafeSeamFileEntry = {
   type: string;
   id?: string;
   parentId?: string | null;
   message?: AgentMessage;
 };
 
-type EasyCompactionSafeSeamSessionManager = Pick<SessionManager, "getLeafEntry" | "getLeafId" | "getSessionFile">;
+type PlayerOneCompactionSafeSeamSessionManager = Pick<SessionManager, "getLeafEntry" | "getLeafId" | "getSessionFile">;
 
-type EasyCompactionSafeSeamSessionManagerInternals = EasyCompactionSafeSeamSessionManager & {
-  fileEntries?: EasyCompactionSafeSeamFileEntry[];
-  byId?: Map<string, EasyCompactionSafeSeamFileEntry>;
+type PlayerOneCompactionSafeSeamSessionManagerInternals = PlayerOneCompactionSafeSeamSessionManager & {
+  fileEntries?: PlayerOneCompactionSafeSeamFileEntry[];
+  byId?: Map<string, PlayerOneCompactionSafeSeamFileEntry>;
   leafId?: string | null;
   _rewriteFile?: () => void;
 };
 
-export type EasyCompactionSafeSeamSnapshot = {
+export type PlayerOneCompactionSafeSeamSnapshot = {
   messagesBefore: AgentMessage[];
   leafBeforeId: string;
   fileEntryCountBefore: number;
@@ -48,7 +48,7 @@ function isAbsentOrZero(value: unknown): boolean {
   return value === undefined || isZero(value);
 }
 
-function isPiEasyCompactionSafeSeamAssistant(params: {
+function isPiPlayerOneCompactionSafeSeamAssistant(params: {
   message: unknown;
   api: string;
   provider: string;
@@ -75,7 +75,7 @@ function isPiEasyCompactionSafeSeamAssistant(params: {
   return (
     message.role === "assistant" &&
     message.stopReason === "error" &&
-    message.errorMessage === EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE &&
+    message.errorMessage === PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE &&
     message.api === params.api &&
     message.provider === params.provider &&
     message.model === params.model &&
@@ -94,11 +94,11 @@ function isPiEasyCompactionSafeSeamAssistant(params: {
   );
 }
 
-export function captureEasyCompactionSafeSeamSnapshot(params: {
-  session: EasyCompactionSafeSeamSession;
-  sessionManager: EasyCompactionSafeSeamSessionManager;
-}): EasyCompactionSafeSeamSnapshot | undefined {
-  const internals = params.sessionManager as EasyCompactionSafeSeamSessionManagerInternals;
+export function capturePlayerOneCompactionSafeSeamSnapshot(params: {
+  session: PlayerOneCompactionSafeSeamSession;
+  sessionManager: PlayerOneCompactionSafeSeamSessionManager;
+}): PlayerOneCompactionSafeSeamSnapshot | undefined {
+  const internals = params.sessionManager as PlayerOneCompactionSafeSeamSessionManagerInternals;
   const fileEntries = internals.fileEntries;
   const leaf = params.sessionManager.getLeafEntry();
   const leafId = params.sessionManager.getLeafId();
@@ -112,11 +112,11 @@ export function captureEasyCompactionSafeSeamSnapshot(params: {
   };
 }
 
-export function removeEasyCompactionSafeSeamSyntheticTail(params: {
-  request: EasyCompactionRequest | undefined;
-  snapshot: EasyCompactionSafeSeamSnapshot | undefined;
-  session: EasyCompactionSafeSeamSession;
-  sessionManager: EasyCompactionSafeSeamSessionManager;
+export function removePlayerOneCompactionSafeSeamSyntheticTail(params: {
+  request: PlayerOneCompactionRequest | undefined;
+  snapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
+  session: PlayerOneCompactionSafeSeamSession;
+  sessionManager: PlayerOneCompactionSafeSeamSessionManager;
   api: string;
   provider: string;
   model: string;
@@ -125,7 +125,7 @@ export function removeEasyCompactionSafeSeamSyntheticTail(params: {
   if (!params.request || !params.snapshot) {
     return false;
   }
-  const internals = params.sessionManager as EasyCompactionSafeSeamSessionManagerInternals;
+  const internals = params.sessionManager as PlayerOneCompactionSafeSeamSessionManagerInternals;
   const fileEntries = internals.fileEntries;
   const byId = internals.byId;
   const rewriteFile = internals._rewriteFile;
@@ -151,13 +151,13 @@ export function removeEasyCompactionSafeSeamSyntheticTail(params: {
     stateMessages.length !== params.snapshot.messagesBefore.length + 1 ||
     !unchangedStatePrefix ||
     !stateTail ||
-    !isPiEasyCompactionSafeSeamAssistant({
+    !isPiPlayerOneCompactionSafeSeamAssistant({
       message: leaf.message,
       api: params.api,
       provider: params.provider,
       model: params.model,
     }) ||
-    !isPiEasyCompactionSafeSeamAssistant({
+    !isPiPlayerOneCompactionSafeSeamAssistant({
       message: stateTail,
       api: params.api,
       provider: params.provider,
@@ -187,7 +187,7 @@ export function removeEasyCompactionSafeSeamSyntheticTail(params: {
   }
   markSessionTranscriptSeqFullRewrite(params.sessionManager as SessionManager);
   params.session.agent.state.messages = params.snapshot.messagesBefore;
-  if (params.session.agent.state.errorMessage === EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE) {
+  if (params.session.agent.state.errorMessage === PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE) {
     params.session.agent.state.errorMessage = undefined;
   }
   const sessionFile = params.sessionManager.getSessionFile();
@@ -238,7 +238,7 @@ export function resolveAttemptSpawnWorkspaceDir(params: {
 export function shouldAppendAttemptCacheTtl(params: {
   timedOutDuringCompaction: boolean;
   compactionOccurredThisAttempt: boolean;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   provider: string;
   modelId: string;
   isCacheTtlEligibleProvider: (provider: string, modelId: string) => boolean;
@@ -258,7 +258,7 @@ export function appendAttemptCacheTtlIfNeeded(params: {
   };
   timedOutDuringCompaction: boolean;
   compactionOccurredThisAttempt: boolean;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   provider: string;
   modelId: string;
   isCacheTtlEligibleProvider: (provider: string, modelId: string) => boolean;

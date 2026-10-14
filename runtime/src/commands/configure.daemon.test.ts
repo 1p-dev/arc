@@ -83,7 +83,7 @@ describe("maybeInstallDaemon", () => {
       warnings: [],
     });
     buildGatewayInstallPlan.mockResolvedValue({
-      programArguments: ["openclaw", "gateway", "run"],
+      programArguments: ["1p", "gateway", "run"],
       workingDirectory: "/tmp",
       environment: {},
     });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import { seedRoutingDefaultChain } from "../test-helpers/model-fallback-config-fixture.js";
@@ -35,7 +35,7 @@ function primeHarnessCatalog() {
 /** A connected provider elsewhere, so the filter is ON rather than failing open. */
 const CFG = {
   models: { providers: { anthropic: { apiKey: "sk-test" } } },
-} as unknown as EasyConfig;
+} as unknown as PlayerOneConfig;
 
 describe("connected-provider filter and the test harness", () => {
   beforeEach(() => {
@@ -45,14 +45,14 @@ describe("connected-provider filter and the test harness", () => {
   });
 
   afterEach(() => {
-    delete process.env.EASY_TEST_HARNESS_PROVIDER;
+    delete process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER;
     _routerInternals.primedCatalogForTests = null;
     setLoggerOverride(null);
     resetLogger();
   });
 
   it("keeps a harness chain intact when the harness is enabled", () => {
-    process.env.EASY_TEST_HARNESS_PROVIDER = "1";
+    process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
 
     const route = resolveRoute({ cfg: CFG, context: { agentId: "harness-probe" } });
 
@@ -63,7 +63,7 @@ describe("connected-provider filter and the test harness", () => {
   it("still drops the harness when the gate is off", () => {
     // The exemption is the gate, not the provider id: an instance that never
     // enabled the harness must not be routed at a server that is not running.
-    delete process.env.EASY_TEST_HARNESS_PROVIDER;
+    delete process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER;
 
     const route = resolveRoute({ cfg: CFG, context: { agentId: "harness-probe" } });
 

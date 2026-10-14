@@ -17,7 +17,7 @@ export interface SiteSettings {
   siteLogoDataUrl?: string;
   /** Whether a brand logo exists server-side. The runtime sets this so the UI
    *  can render the hosted `/__branding__/logo.png` asset even when the heavy
-   *  dataURL is omitted from the wire (EASY_BRANDING_HOSTED_ONLY). */
+   *  dataURL is omitted from the wire (PLAYER_ONE_BRANDING_HOSTED_ONLY). */
   hasSiteLogo?: boolean;
   /** Square app icon used for browser tabs and installed-app metadata. Kept
    *  independent from the proportional display logo. */
@@ -44,7 +44,7 @@ export interface SiteSettings {
 }
 
 const defaults: SiteSettings = {
-  siteName: "Easy",
+  siteName: "Player One",
   siteDescription: "AI agent orchestration platform",
 };
 

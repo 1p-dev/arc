@@ -2,7 +2,7 @@
 name: meeting-scribe-live
 description: "Live capture during the meeting — agenda timeboxing, a visible parking lot for off-topic items, and marking decisions/actions in real time without breaking the room's flow or pre-empting the close."
 parent: meeting-scribe-core
-metadata: {"easy": {"emoji": "🎙️", "always": false}}
+metadata: {"player-one": {"emoji": "🎙️", "always": false}}
 disable-model-invocation: true
 ---
 

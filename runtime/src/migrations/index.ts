@@ -1,39 +1,39 @@
 import type { DatabaseSync } from "node:sqlite";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { isGatewayProcess } from "../infra/gateway-process-context.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { compareSemver } from "../update-gate/semver.js";
-import { easyMigrationMarkerKey } from "./marker-key.js";
-import { EASY_MIGRATIONS } from "./registry.js";
+import { playerOneMigrationMarkerKey } from "./marker-key.js";
+import { PLAYER_ONE_MIGRATIONS } from "./registry.js";
 import type {
-  EasyMigration,
-  EasyMigrationContext,
-  EasyMigrationLogger,
-  EasyMigrationResult,
-  EasyMigrationRunSummary,
+  PlayerOneMigration,
+  PlayerOneMigrationContext,
+  PlayerOneMigrationLogger,
+  PlayerOneMigrationResult,
+  PlayerOneMigrationRunSummary,
 } from "./types.js";
 
 export type {
-  EasyMigration,
-  EasyMigrationContext,
-  EasyMigrationKind,
-  EasyMigrationLogger,
-  EasyMigrationOutcome,
-  EasyMigrationResult,
-  EasyMigrationRunSummary,
+  PlayerOneMigration,
+  PlayerOneMigrationContext,
+  PlayerOneMigrationKind,
+  PlayerOneMigrationLogger,
+  PlayerOneMigrationOutcome,
+  PlayerOneMigrationResult,
+  PlayerOneMigrationRunSummary,
 } from "./types.js";
-export { EASY_MIGRATIONS } from "./registry.js";
+export { PLAYER_ONE_MIGRATIONS } from "./registry.js";
 
-const log = createSubsystemLogger("easy-migrations");
+const log = createSubsystemLogger("player-one-migrations");
 
 // The marker's name lives beside the runner, so a migration can read another's
 // marker without importing the runner (`marker-key.ts`).
-export { EASY_MIGRATION_MARKER_PREFIX, easyMigrationMarkerKey } from "./marker-key.js";
+export { PLAYER_ONE_MIGRATION_MARKER_PREFIX, playerOneMigrationMarkerKey } from "./marker-key.js";
 
 const MIGRATION_ID_PATTERN = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** True when `id` is `YYYY-MM-DD-<slug>`, the file name the convention requires. */
-export function isValidEasyMigrationId(id: string): boolean {
+export function isValidPlayerOneMigrationId(id: string): boolean {
   return MIGRATION_ID_PATTERN.test(id);
 }
 
@@ -42,7 +42,7 @@ export function isValidEasyMigrationId(id: string): boolean {
  * it. Returns null for a version this cannot read, so a malformed
  * `introducedIn` shows up as an unknown retirement rather than a wrong one.
  */
-export function easyMigrationRetireAfter(introducedIn: string): string | null {
+export function playerOneMigrationRetireAfter(introducedIn: string): string | null {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(introducedIn.trim());
   if (!match) {
     return null;
@@ -51,13 +51,13 @@ export function easyMigrationRetireAfter(introducedIn: string): string | null {
 }
 
 function readMarker(db: DatabaseSync, key: string): string | undefined {
-  const row = db.prepare("SELECT value FROM easy_meta WHERE key = ?").get(key) as { value?: unknown } | undefined;
+  const row = db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(key) as { value?: unknown } | undefined;
   return typeof row?.value === "string" ? row.value : undefined;
 }
 
 function writeMarker(db: DatabaseSync, key: string, value: string): void {
   db.prepare(
-    `INSERT INTO easy_meta (key, value) VALUES (?, ?)
+    `INSERT INTO player_one_meta (key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
   ).run(key, value);
 }
@@ -70,7 +70,7 @@ function rollbackQuietly(db: DatabaseSync): void {
   }
 }
 
-function safeVerify(migration: EasyMigration, context: EasyMigrationContext, when: "before" | "after"): boolean | null {
+function safeVerify(migration: PlayerOneMigration, context: PlayerOneMigrationContext, when: "before" | "after"): boolean | null {
   try {
     return migration.verify(context) === true;
   } catch (error) {
@@ -80,19 +80,19 @@ function safeVerify(migration: EasyMigration, context: EasyMigrationContext, whe
 }
 
 function runOne(
-  migration: EasyMigration,
+  migration: PlayerOneMigration,
   db: DatabaseSync,
-  logger: EasyMigrationLogger,
+  logger: PlayerOneMigrationLogger,
   prepared: ReadonlyMap<string, unknown> | undefined,
-): EasyMigrationResult {
+): PlayerOneMigrationResult {
   const base = {
     id: migration.id,
     introducedIn: migration.introducedIn,
-    retireAfter: easyMigrationRetireAfter(migration.introducedIn),
+    retireAfter: playerOneMigrationRetireAfter(migration.introducedIn),
     kind: migration.kind,
   } as const;
-  const key = easyMigrationMarkerKey(migration.id);
-  const context: EasyMigrationContext = {
+  const key = playerOneMigrationMarkerKey(migration.id);
+  const context: PlayerOneMigrationContext = {
     db,
     log: logger,
     ...(prepared?.has(migration.id) ? { prepared: prepared.get(migration.id) } : {}),
@@ -196,19 +196,19 @@ function runOne(
  * startup and before hooks, RPCs and tools exist.
  *
  * Runtime process only, fail-closed: a utility CLI process owns no runtime
- * lifecycle, so it returns before opening `easy.db` at all
+ * lifecycle, so it returns before opening `1p.db` at all
  * (see engram/concepts/decisions/gateway-process-ownership.md). Idempotent: the
- * markers live in `easy_meta`, one row per migration, and a migration whose
+ * markers live in `player_one_meta`, one row per migration, and a migration whose
  * marker is present is not read again.
  */
-export function runEasyMigrations(
+export function runPlayerOneMigrations(
   options: {
-    migrations?: readonly EasyMigration[];
-    log?: EasyMigrationLogger;
-    /** What `prepareEasyMigrations()` answered, by migration id. */
+    migrations?: readonly PlayerOneMigration[];
+    log?: PlayerOneMigrationLogger;
+    /** What `preparePlayerOneMigrations()` answered, by migration id. */
     prepared?: ReadonlyMap<string, unknown>;
   } = {},
-): EasyMigrationRunSummary {
+): PlayerOneMigrationRunSummary {
   const logger = options.log ?? log;
 
   if (!isGatewayProcess()) {
@@ -216,7 +216,7 @@ export function runEasyMigrations(
     return { skippedReason: "not-gateway-process", results: [] };
   }
 
-  const migrations = (options.migrations ?? EASY_MIGRATIONS).toSorted((left, right) =>
+  const migrations = (options.migrations ?? PLAYER_ONE_MIGRATIONS).toSorted((left, right) =>
     left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
   );
   if (migrations.length === 0) {
@@ -227,15 +227,15 @@ export function runEasyMigrations(
 
   let db: DatabaseSync;
   try {
-    db = getEasyDb();
+    db = getPlayerOneDb();
   } catch (error) {
-    logger.warn(`skipped: easy.db could not be opened, so no migration ran and none is marked: ${String(error)}`);
+    logger.warn(`skipped: 1p.db could not be opened, so no migration ran and none is marked: ${String(error)}`);
     return {
       skippedReason: null,
       results: migrations.map((migration) => ({
         id: migration.id,
         introducedIn: migration.introducedIn,
-        retireAfter: easyMigrationRetireAfter(migration.introducedIn),
+        retireAfter: playerOneMigrationRetireAfter(migration.introducedIn),
         kind: migration.kind,
         outcome: "failed" as const,
         verified: null,
@@ -255,7 +255,7 @@ export function runEasyMigrations(
 /**
  * The asynchronous half of a boot's migrations: await every unmarked
  * migration's `prepare`, in id order, and hand the answers to
- * `runEasyMigrations({ prepared })`, which boot calls straight after.
+ * `runPlayerOneMigrations({ prepared })`, which boot calls straight after.
  *
  * The same fences as the runner: runtime process only, nothing when no
  * registered migration has a `prepare`, and a migration whose marker is
@@ -263,15 +263,15 @@ export function runEasyMigrations(
  * left out, so its `run` sees no preparation and defers to the next boot;
  * it never fails the boot.
  */
-export async function prepareEasyMigrations(
+export async function preparePlayerOneMigrations(
   options: {
-    migrations?: readonly EasyMigration[];
-    log?: EasyMigrationLogger;
+    migrations?: readonly PlayerOneMigration[];
+    log?: PlayerOneMigrationLogger;
   } = {},
 ): Promise<Map<string, unknown>> {
   const logger = options.log ?? log;
   const prepared = new Map<string, unknown>();
-  const candidates = (options.migrations ?? EASY_MIGRATIONS)
+  const candidates = (options.migrations ?? PLAYER_ONE_MIGRATIONS)
     .filter((migration) => typeof migration.prepare === "function")
     .toSorted((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
   if (candidates.length === 0 || !isGatewayProcess()) {
@@ -279,13 +279,13 @@ export async function prepareEasyMigrations(
   }
   let db: DatabaseSync;
   try {
-    db = getEasyDb();
+    db = getPlayerOneDb();
   } catch (error) {
-    logger.warn(`prepare skipped: easy.db could not be opened: ${String(error)}`);
+    logger.warn(`prepare skipped: 1p.db could not be opened: ${String(error)}`);
     return prepared;
   }
   for (const migration of candidates) {
-    if (readMarker(db, easyMigrationMarkerKey(migration.id)) !== undefined) {
+    if (readMarker(db, playerOneMigrationMarkerKey(migration.id)) !== undefined) {
       continue;
     }
     try {
@@ -303,7 +303,7 @@ export async function prepareEasyMigrations(
  * this: a migration its stores need may already have been deleted.
  */
 export function oldestRegisteredMigrationRelease(
-  migrations: readonly EasyMigration[] = EASY_MIGRATIONS,
+  migrations: readonly PlayerOneMigration[] = PLAYER_ONE_MIGRATIONS,
 ): string | null {
   let oldest: string | null = null;
   for (const migration of migrations) {
@@ -321,20 +321,20 @@ export function oldestRegisteredMigrationRelease(
  * `verify` reads the data and every step is idempotent: a store already in the
  * target shape is marked again without running. Only the runner's own module
  * writes markers (`marker-writers.test.ts`), and clearing is a write, so it
- * lives here. `db` is the caller's `easy.db` connection; returns the ids cleared.
+ * lives here. `db` is the caller's `1p.db` connection; returns the ids cleared.
  */
-export function clearEasyMigrationMarkersIntroducedAfter(
+export function clearPlayerOneMigrationMarkersIntroducedAfter(
   db: DatabaseSync,
   release: string,
-  migrations: readonly EasyMigration[] = EASY_MIGRATIONS,
+  migrations: readonly PlayerOneMigration[] = PLAYER_ONE_MIGRATIONS,
 ): string[] {
   const cleared: string[] = [];
-  const remove = db.prepare("DELETE FROM easy_meta WHERE key = ?");
+  const remove = db.prepare("DELETE FROM player_one_meta WHERE key = ?");
   for (const migration of migrations) {
     if (compareSemver(migration.introducedIn, release) <= 0) {
       continue;
     }
-    if (Number(remove.run(easyMigrationMarkerKey(migration.id)).changes ?? 0) > 0) {
+    if (Number(remove.run(playerOneMigrationMarkerKey(migration.id)).changes ?? 0) > 0) {
       cleared.push(migration.id);
     }
   }

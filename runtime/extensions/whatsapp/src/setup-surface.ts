@@ -8,10 +8,10 @@ import {
   splitSetupEntries,
   setSetupChannelEnabled,
   type DmPolicy,
-  type EasyConfig,
-} from "easy/plugin-sdk/setup";
-import type { ChannelSetupWizard } from "easy/plugin-sdk/setup";
-import { formatCliCommand, formatDocsLink } from "easy/plugin-sdk/setup-tools";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/setup";
+import type { ChannelSetupWizard } from "player-one/plugin-sdk/setup";
+import { formatCliCommand, formatDocsLink } from "player-one/plugin-sdk/setup-tools";
 import { listWhatsAppAccountIds, resolveWhatsAppAuthDir } from "./accounts.js";
 import { loginWeb } from "./login.js";
 import { whatsappSetupAdapter } from "./setup-core.js";
@@ -19,10 +19,10 @@ import { whatsappSetupAdapter } from "./setup-core.js";
 const channel = "whatsapp" as const;
 
 function mergeWhatsAppConfig(
-  cfg: EasyConfig,
-  patch: Partial<NonNullable<NonNullable<EasyConfig["channels"]>["whatsapp"]>>,
+  cfg: PlayerOneConfig,
+  patch: Partial<NonNullable<NonNullable<PlayerOneConfig["channels"]>["whatsapp"]>>,
   options?: { unsetOnUndefined?: string[] },
-): EasyConfig {
+): PlayerOneConfig {
   const base = { ...(cfg.channels?.whatsapp ?? {}) } as Record<string, unknown>;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) {
@@ -42,19 +42,19 @@ function mergeWhatsAppConfig(
   };
 }
 
-function setWhatsAppDmPolicy(cfg: EasyConfig, dmPolicy: DmPolicy): EasyConfig {
+function setWhatsAppDmPolicy(cfg: PlayerOneConfig, dmPolicy: DmPolicy): PlayerOneConfig {
   return mergeWhatsAppConfig(cfg, { dmPolicy });
 }
 
-function setWhatsAppAllowFrom(cfg: EasyConfig, allowFrom?: string[]): EasyConfig {
+function setWhatsAppAllowFrom(cfg: PlayerOneConfig, allowFrom?: string[]): PlayerOneConfig {
   return mergeWhatsAppConfig(cfg, { allowFrom }, { unsetOnUndefined: ["allowFrom"] });
 }
 
-function setWhatsAppSelfChatMode(cfg: EasyConfig, selfChatMode: boolean): EasyConfig {
+function setWhatsAppSelfChatMode(cfg: PlayerOneConfig, selfChatMode: boolean): PlayerOneConfig {
   return mergeWhatsAppConfig(cfg, { selfChatMode });
 }
 
-async function detectWhatsAppLinked(cfg: EasyConfig, accountId: string): Promise<boolean> {
+async function detectWhatsAppLinked(cfg: PlayerOneConfig, accountId: string): Promise<boolean> {
   const { authDir } = resolveWhatsAppAuthDir({ cfg, accountId });
   const credsPath = path.join(authDir, "creds.json");
   return await pathExists(credsPath);
@@ -66,7 +66,7 @@ async function promptWhatsAppOwnerAllowFrom(params: {
 }): Promise<{ normalized: string; allowFrom: string[] }> {
   const { prompter, existingAllowFrom } = params;
 
-  await prompter.note("We need the sender/owner number so OpenClaw can allowlist you.", "WhatsApp number");
+  await prompter.note("We need the sender/owner number so Player One can allowlist you.", "WhatsApp number");
   const entry = await prompter.text({
     message: "Your personal WhatsApp number (the phone you will message from)",
     placeholder: "+15555550123",
@@ -96,12 +96,12 @@ async function promptWhatsAppOwnerAllowFrom(params: {
 }
 
 async function applyWhatsAppOwnerAllowlist(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   existingAllowFrom: string[];
   messageLines: string[];
   prompter: Parameters<NonNullable<ChannelSetupWizard["finalize"]>>[0]["prompter"];
   title: string;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   const { normalized, allowFrom } = await promptWhatsAppOwnerAllowFrom({
     prompter: params.prompter,
     existingAllowFrom: params.existingAllowFrom,
@@ -134,10 +134,10 @@ function parseWhatsAppAllowFromEntries(raw: string): { entries: string[]; invali
 }
 
 async function promptWhatsAppDmAccess(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   forceAllowFrom: boolean;
   prompter: Parameters<NonNullable<ChannelSetupWizard["finalize"]>>[0]["prompter"];
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   const existingPolicy = params.cfg.channels?.whatsapp?.dmPolicy ?? "pairing";
   const existingAllowFrom = params.cfg.channels?.whatsapp?.allowFrom ?? [];
   const existingLabel = existingAllowFrom.length > 0 ? existingAllowFrom.join(", ") : "unset";
@@ -170,7 +170,7 @@ async function promptWhatsAppDmAccess(params: {
     message: "WhatsApp phone setup",
     options: [
       { value: "personal", label: "This is my personal phone number" },
-      { value: "separate", label: "Separate phone just for OpenClaw" },
+      { value: "separate", label: "Separate phone just for Player One" },
     ],
   });
 
@@ -332,7 +332,7 @@ export const whatsappSetupWizard: ChannelSetupWizard = {
         await prompter.note(`Docs: ${formatDocsLink("/whatsapp", "whatsapp")}`, "WhatsApp help");
       }
     } else if (!linked) {
-      await prompter.note(`Run \`${formatCliCommand("openclaw channels login")}\` later to link WhatsApp.`, "WhatsApp");
+      await prompter.note(`Run \`${formatCliCommand("1p channels login")}\` later to link WhatsApp.`, "WhatsApp");
     }
 
     next = await promptWhatsAppDmAccess({

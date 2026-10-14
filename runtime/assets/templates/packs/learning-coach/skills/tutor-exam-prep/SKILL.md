@@ -2,7 +2,7 @@
 name: tutor-exam-prep
 parent: tutor-core
 description: "Drive timed exam/cert prep against a fixed deadline — backward-plan from the date, target weak points by blueprint weight, simulate real conditions, and rehearse test strategy without coaching to the answer key."
-metadata: {"easy": {"emoji": "⏱️", "always": false}}
+metadata: {"player-one": {"emoji": "⏱️", "always": false}}
 disable-model-invocation: true
 ---
 

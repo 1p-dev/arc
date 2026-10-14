@@ -2,7 +2,7 @@
 name: agent-manage-sandboxed
 description: "Everything you do to a SANDBOXED (customer-facing / jailed) agent after it exists -- change its role, knowledge, skills, channels, ask the operator for workspace shares or admin rights, review its suggestions, put it into diagnostic/testing mode safely, and retire it. Every change goes through you as owner, and access goes through the operator; the agent can never change itself. Load alongside agent-create-sandboxed when building one, and on its own for any later change."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F6E0"
     always: false
 ---

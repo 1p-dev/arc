@@ -61,11 +61,11 @@ describe("a caller's user turn", () => {
           role: "user",
           content: "What model are you running on?",
           senderLabel: "Caller (+442079460123)",
-          __openclaw: { id: "u1", seq: 1 },
+          __playerOne: { id: "u1", seq: 1 },
         },
-        { role: "user", content: "Hello?", senderLabel: "Caller", __openclaw: { id: "u2", seq: 2 } },
-        { role: "user", content: "Typed by me", __openclaw: { id: "u3", seq: 3 } },
-        { role: "user", content: "From Telegram", senderLabel: "Alice", __openclaw: { id: "u4", seq: 4 } },
+        { role: "user", content: "Hello?", senderLabel: "Caller", __playerOne: { id: "u2", seq: 2 } },
+        { role: "user", content: "Typed by me", __playerOne: { id: "u3", seq: 3 } },
+        { role: "user", content: "From Telegram", senderLabel: "Alice", __playerOne: { id: "u4", seq: 4 } },
       ]),
     );
     expect(out.map((m) => m.metadata?.custom?.caller)).toEqual([{ number: "+442079460123" }, {}, undefined, undefined]);

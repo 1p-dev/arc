@@ -1,5 +1,5 @@
-import type { ProviderRuntimeModel, ProviderWrapStreamFnContext } from "easy/plugin-sdk/plugin-entry";
-import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import type { ProviderRuntimeModel, ProviderWrapStreamFnContext } from "player-one/plugin-sdk/plugin-entry";
+import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 
 type StreamFn = NonNullable<ProviderWrapStreamFnContext["streamFn"]>;
 

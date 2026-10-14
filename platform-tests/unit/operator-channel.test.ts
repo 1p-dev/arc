@@ -3,14 +3,14 @@
  *
  * Uses an in-memory SQLite via setDbPathForTests. Injects stub outbound
  * sender, config reader, and source callbacks so the tests don't depend on
- * Easy's runtime.
+ * Player One's runtime.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   askOperator,
   claimOperatorRequestAction,
@@ -792,7 +792,7 @@ describe("operator-channel: deduplicated Site Assist notifications", () => {
     const params = {
       message: "Passthrough has no valid model.",
       prompt: "Fix passthrough model routing now.",
-      buttonLabel: "Fix with Easy",
+      buttonLabel: "Fix with Player One",
       dedupeKey: "system:passthrough-missing-model",
     };
 

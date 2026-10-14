@@ -75,14 +75,14 @@ function buildMisconfigPrompt(triedPaths: string[]): string {
     `## Self-repair: try to find and place the missing file`,
     ``,
     `The canonical file DOES exist somewhere — it ships with the`,
-    `agency-agent codebase at \`runtime/assets/skill-data/flowdown-lint/SKILL.md\`.`,
+    `player-one codebase at \`runtime/assets/skill-data/flowdown-lint/SKILL.md\`.`,
     `If you have shell / file-read / file-write tools available, try this`,
     `order BEFORE giving up:`,
     ``,
     `1. **Search for it on disk.** Look for any file named \`SKILL.md\``,
     `   inside a directory called \`flowdown-lint\`. Common roots to try:`,
-    `   the current working directory and parents, \`~/.openclaw\`,`,
-    `   \`/app\`, \`/opt\`, and \`/home/*/.openclaw/extensions\`. Glob:`,
+    `   the current working directory and parents, \`~/.1p\`,`,
+    `   \`/app\`, \`/opt\`, and \`/home/*/.1p/extensions\`. Glob:`,
     `   \`**/flowdown-lint/SKILL.md\`. If multiple matches, pick the one`,
     `   whose body contains rules D2, E5, L2, L5, L6, L7, L9, L13, C4,`,
     `   C5, C8, K2, Q1, and Y2.`,
@@ -108,7 +108,7 @@ function buildMisconfigPrompt(triedPaths: string[]): string {
     ``,
     `If you took NO action, respond with EXACTLY one line:`,
     ``,
-    `  FAIL Z1: flowdown-lint skill SKILL.md not found at any candidate path. The pass-2 linter cannot run until it is deployed. Canonical source: runtime/assets/skill-data/flowdown-lint/SKILL.md in the agency-agent repo.`,
+    `  FAIL Z1: flowdown-lint skill SKILL.md not found at any candidate path. The pass-2 linter cannot run until it is deployed. Canonical source: runtime/assets/skill-data/flowdown-lint/SKILL.md in the player-one repo.`,
     ``,
     `If you successfully located and copied/linked the file:`,
     ``,
@@ -116,7 +116,7 @@ function buildMisconfigPrompt(triedPaths: string[]): string {
     ``,
     `If you recreated the file from training knowledge (step 4):`,
     ``,
-    `  WARN Z1: linter misconfigured — recreated SKILL.md at <path> from training-knowledge of pass-2 rules. Operator MUST review and replace with the canonical version from runtime/assets/skill-data/flowdown-lint/SKILL.md in the agency-agent repo before trusting future lint results.`,
+    `  WARN Z1: linter misconfigured — recreated SKILL.md at <path> from training-knowledge of pass-2 rules. Operator MUST review and replace with the canonical version from runtime/assets/skill-data/flowdown-lint/SKILL.md in the player-one repo before trusting future lint results.`,
     ``,
     `Pick exactly one of the three lines. No preamble, no extra commentary.`,
   ].join("\n");
@@ -154,9 +154,9 @@ export async function runPass2(
   options: LintOptions = {},
 ): Promise<LintResult[]> {
   const pass2Rules = RULES.filter((r) => r.pass === 2);
-  const gatewayUrl = (options.gatewayUrl || process.env.EASY_URL || "http://localhost:3000").replace(/\/+$/, "");
-  const model = options.model || process.env.EASY_MODEL || "default";
-  const token = process.env.EASY_TOKEN || "";
+  const gatewayUrl = (options.gatewayUrl || process.env.PLAYER_ONE_URL || "http://localhost:3000").replace(/\/+$/, "");
+  const model = options.model || process.env.PLAYER_ONE_MODEL || "default";
+  const token = process.env.PLAYER_ONE_TOKEN || "";
 
   const { systemPrompt, userMessage } = buildPass2Request(flowContent, pass1Results);
 

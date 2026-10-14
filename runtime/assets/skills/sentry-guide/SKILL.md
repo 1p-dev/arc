@@ -3,7 +3,7 @@ name: sentry-guide
 tags: [sentry, heartbeat, reminder, remind, later, ambient, monitor, watch, recurring, background-check, fuzzy-time]
 description: "The approximate, ambient timing lane, formerly heartbeat: remind me later, sometime this afternoon, around then, keep an eye on X, and recurring context-aware monitoring that should surface only when something needs attention. Sentry polls on a coarse interval, so it cannot hit an exact or short time; that is cron scheduling's job. Read before arming an ambient watch or a fuzzy later reminder."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F6E1"
     always: false
 disable-model-invocation: true
@@ -39,7 +39,7 @@ When the ask is ambiguous ("remind me later"), confirm whether they need a speci
 
 - Each beat runs in an **isolated session by default** (`agents.defaults.sentry.isolatedSession: true`): a fresh session that sees only its bootstrap context, not the whole transcript, so it stays cheap. Set `lightContext: true` to trim that further to just `SENTRY.md`. Set `isolatedSession: false` only if a beat genuinely needs the live conversation.
 - Keep the interval coarse (the 1h default). Finer intervals mean more beats; if you need precision you are in the wrong lane (use cron).
-- Editing `agents.defaults.sentry.*` in `openclaw.json` hot-reloads -- it does not restart the runtime.
+- Editing `agents.defaults.sentry.*` in `1p.json` hot-reloads -- it does not restart the runtime.
 - Kill switch: the `set-sentry` RPC disables all Sentry; `every: "0m"` disables it for one agent.
 
 ## When to surface vs stay quiet

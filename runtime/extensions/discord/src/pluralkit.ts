@@ -1,4 +1,4 @@
-import { resolveFetch } from "easy/plugin-sdk/infra-runtime";
+import { resolveFetch } from "player-one/plugin-sdk/infra-runtime";
 
 const PLURALKIT_API_BASE = "https://api.pluralkit.me/v2";
 

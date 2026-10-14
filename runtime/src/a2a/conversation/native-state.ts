@@ -1,7 +1,7 @@
 /**
  * What sections 03, 05 and 06 are told about an A2A conversation, and how.
  *
- * ONE NATIVE VOCABULARY, NO SDK TYPES. Everything here is Easy's own: a file
+ * ONE NATIVE VOCABULARY, NO SDK TYPES. Everything here is Player One's own: a file
  * transfer, a job bridge or a flow reads a state and a reason, never a protocol
  * object. That is the boundary `docs/architecture.md` draws, and it is also what
  * lets chunk A be complete before a transport exists.

@@ -1,5 +1,5 @@
 /**
- * Admitting a stranger, on a real `easy.db`, against real registrations.
+ * Admitting a stranger, on a real `1p.db`, against real registrations.
  *
  * The store is the production store, the eligibility answer is the canon's, the
  * grant is a real row under the real live-grant index, and the token is minted

@@ -4,7 +4,7 @@ tags: [research, academic, literature-review, citations, apa, evidence, methodol
 description: "Rigorous research with a transparent methodology rather than a black-box API: two research cycles per theme, APA 7th citations, an evidence hierarchy and three user checkpoints, self-contained on the native web search, web fetch and teammate tools. Use for a literature review, competitive intelligence, or any research that has to be reproducible and academically rigorous."
 homepage: https://github.com/kesslerio/academic-deep-research-clawhub-skill
 metadata:
-  easy:
+  player-one:
     emoji: 🔬
 tier: deferred
 disable-model-invocation: true

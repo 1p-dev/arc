@@ -164,7 +164,7 @@ describe("fallback continuation", () => {
       message: {
         role: "user",
         provenance: { kind: "internal_system" },
-        openclawSystem: { type: "model-fallback" },
+        playerOneSystem: { type: "model-fallback" },
       },
     });
     const ordinaryUserMessages = entries.filter(
@@ -195,7 +195,7 @@ describe("fallback continuation", () => {
       timestamp: 3,
       idempotencyKey: "run-1:model-fallback",
       provenance: { kind: "internal_system" },
-      openclawSystem: {
+      playerOneSystem: {
         type: "model-fallback",
         severity: "warn",
         forwardToModel: true,
@@ -233,7 +233,7 @@ describe("fallback continuation", () => {
       now: 3,
     });
 
-    expect(entry.openclawSystem).toMatchObject({
+    expect(entry.playerOneSystem).toMatchObject({
       type: "model-fallback",
       data: { runId: "run-pre-dispatch" },
     });
@@ -346,7 +346,7 @@ describe("fallback continuation", () => {
       resumeFailedTurn: true,
     });
     const sanitized = prepareSystemMessagesForModel(harness.session.agent.state.messages);
-    expect(sanitized.at(-1)).not.toHaveProperty("openclawSystem");
+    expect(sanitized.at(-1)).not.toHaveProperty("playerOneSystem");
     harness.session.agent.state.messages = sanitized;
 
     await continueFailedTurn(harness.session, "run-sanitized:model-fallback");
@@ -361,7 +361,7 @@ describe("fallback continuation", () => {
       timestamp: 2,
       idempotencyKey: "run-merged:compaction-cancelled",
       provenance: { kind: "internal_system" },
-      openclawSystem: { type: "compaction", severity: "warn", forwardToModel: true },
+      playerOneSystem: { type: "compaction", severity: "warn", forwardToModel: true },
     } as unknown as AgentMessage;
     const harness = createHarness([userMessage, compactionCancelled, failedAssistant]);
     stripTrailingFailedAssistantMessages(harness.session);

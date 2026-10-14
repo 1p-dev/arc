@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { SqliteAudioTranscriptCheckpointStore } from "./audio-transcript-checkpoints.js";
 
 const databases: DatabaseSync[] = [];
@@ -18,10 +18,10 @@ function createStore(): SqliteAudioTranscriptCheckpointStore {
 }
 
 describe("SqliteAudioTranscriptCheckpointStore", () => {
-  it("uses the central easy.db schema conflict key", () => {
+  it("uses the central 1p.db schema conflict key", () => {
     const db = new DatabaseSync(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     const store = new SqliteAudioTranscriptCheckpointStore(db);
     const key = {
       deliveryId: "delivery-schema",

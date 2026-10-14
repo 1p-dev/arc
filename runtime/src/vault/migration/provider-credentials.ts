@@ -4,7 +4,7 @@ import {
   type AuthProfileCredential,
   type AuthProfileStore,
 } from "../../agents/auth-profiles.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { oauthVaultSourceId, serializeOAuthCredentialBundle } from "../oauth-credentials.js";
 import { discoverIntegrationEnvironmentCandidates } from "./integration-env.js";
 import {
@@ -130,7 +130,7 @@ function oauthProfileCandidate(params: {
 
 function discoverAuthProfileCandidates(input: {
   store: AuthProfileStore;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   chutesClientSecret?: string;
 }): {
   candidates: VaultMigrationCandidate[];

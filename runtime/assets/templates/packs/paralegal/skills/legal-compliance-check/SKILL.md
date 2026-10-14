@@ -2,7 +2,7 @@
 name: legal-compliance-check
 description: Where privacy enforcement actually lands in 2025-26 — the balancing-test/risk-analysis paper trail, GPC and opt-out parity, and the gotchas that turn a config gap into a fine.
 parent: legal-core
-metadata: {"easy":{"emoji":"✅","always":false}}
+metadata: {"player-one":{"emoji":"✅","always":false}}
 disable-model-invocation: true
 ---
 

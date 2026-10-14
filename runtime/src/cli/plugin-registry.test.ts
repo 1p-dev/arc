@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
   resolveAgentWorkspaceDir: vi.fn(() => "/tmp/workspace"),
   resolveDefaultAgentId: vi.fn(() => "main"),
   loadConfig: vi.fn(),
-  loadEasyPlugins: vi.fn(),
+  loadPlayerOnePlugins: vi.fn(),
   loadPluginManifestRegistry: vi.fn(),
   getActivePluginRegistry: vi.fn(),
 }));
@@ -19,7 +19,7 @@ vi.mock("../config/config.js", () => ({
 }));
 
 vi.mock("../plugins/loader.js", () => ({
-  loadEasyPlugins: mocks.loadEasyPlugins,
+  loadPlayerOnePlugins: mocks.loadPlayerOnePlugins,
 }));
 
 vi.mock("../plugins/manifest-registry.js", () => ({
@@ -57,7 +57,7 @@ describe("ensurePluginRegistryLoaded", () => {
 
     ensurePluginRegistryLoaded({ scope: "configured-channels" });
 
-    expect(mocks.loadEasyPlugins).toHaveBeenCalledWith(
+    expect(mocks.loadPlayerOnePlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         onlyPluginIds: [],
         throwOnLoadError: true,
@@ -83,12 +83,12 @@ describe("ensurePluginRegistryLoaded", () => {
     ensurePluginRegistryLoaded({ scope: "configured-channels" });
     ensurePluginRegistryLoaded({ scope: "channels" });
 
-    expect(mocks.loadEasyPlugins).toHaveBeenCalledTimes(2);
-    expect(mocks.loadEasyPlugins).toHaveBeenNthCalledWith(
+    expect(mocks.loadPlayerOnePlugins).toHaveBeenCalledTimes(2);
+    expect(mocks.loadPlayerOnePlugins).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ onlyPluginIds: [], throwOnLoadError: true }),
     );
-    expect(mocks.loadEasyPlugins).toHaveBeenNthCalledWith(
+    expect(mocks.loadPlayerOnePlugins).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
         onlyPluginIds: ["telegram", "slack"],
@@ -102,7 +102,7 @@ describe("ensurePluginRegistryLoaded", () => {
 
     ensurePluginRegistryLoaded({ scope: "channels", throwOnLoadError: false });
 
-    expect(mocks.loadEasyPlugins).toHaveBeenCalledWith(
+    expect(mocks.loadPlayerOnePlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         onlyPluginIds: ["telegram", "slack"],
         throwOnLoadError: false,

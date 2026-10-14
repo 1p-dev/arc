@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeProviderId } from "./model-selection.js";
 import { isGoogleModelApi } from "./pi-embedded-helpers/google.js";
 import {
@@ -58,7 +58,7 @@ export function resolveTranscriptPolicy(params: {
   provider?: string | null;
   modelId?: string | null;
   /** The live config, for the operator's per-provider thinking replay switch (#888). */
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
 }): TranscriptPolicy {
   const provider = normalizeProviderId(params.provider ?? "");
   const modelId = params.modelId ?? "";

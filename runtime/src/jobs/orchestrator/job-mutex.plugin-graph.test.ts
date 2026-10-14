@@ -4,7 +4,7 @@
  *
  * Chunk 19 moves the orchestrator into the runtime while the job, task and run
  * tools are still plugin code reaching `withJobLock` through
- * `easy/plugin-sdk/easy-jobs-orchestration`. The loader evaluates that seam a
+ * `player-one/plugin-sdk/player-one-jobs-orchestration`. The loader evaluates that seam a
  * second time, so a module-scoped Map would give the orchestrator one table
  * and the tools another: two callers on the same job would each acquire "the"
  * lock, neither would wait, and the interleaved read-modify-write over
@@ -28,7 +28,7 @@ const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {

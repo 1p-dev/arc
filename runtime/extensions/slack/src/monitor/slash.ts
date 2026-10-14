@@ -1,14 +1,14 @@
 import type { SlackActionMiddlewareArgs, SlackCommandMiddlewareArgs } from "@slack/bolt";
-import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
+import { createChannelReplyPipeline } from "player-one/plugin-sdk/channel-reply-pipeline";
 import {
   resolveCommandAuthorizedFromAuthorizers,
   resolveNativeCommandSessionTargets,
-} from "easy/plugin-sdk/command-auth";
-import { type ChatCommandDefinition, type CommandArgs } from "easy/plugin-sdk/command-auth";
-import { resolveNativeCommandsEnabled, resolveNativeSkillsEnabled } from "easy/plugin-sdk/config-runtime";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
-import { danger, logVerbose } from "easy/plugin-sdk/runtime-env";
-import { chunkItems } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/command-auth";
+import { type ChatCommandDefinition, type CommandArgs } from "player-one/plugin-sdk/command-auth";
+import { resolveNativeCommandsEnabled, resolveNativeSkillsEnabled } from "player-one/plugin-sdk/config-runtime";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
+import { danger, logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { chunkItems } from "player-one/plugin-sdk/text-runtime";
 import type { ResolvedSlackAccount } from "../accounts.js";
 import { truncateSlackText } from "../truncate.js";
 import { resolveSlackAllowListMatch, resolveSlackUserAllowed } from "./allow-list.js";
@@ -33,8 +33,8 @@ type SlackBlock = { type: string; [key: string]: unknown };
 // message that carries it, so a menu posted before a deploy is picked from
 // after one: the handler and the options provider are registered under BOTH
 // spellings and only the rendered id moves.
-const SLACK_COMMAND_ARG_ACTION_ID = "easy_cmdarg";
-const LEGACY_SLACK_COMMAND_ARG_ACTION_ID = "openclaw_cmdarg";
+const SLACK_COMMAND_ARG_ACTION_ID = "player_one_cmdarg";
+const LEGACY_SLACK_COMMAND_ARG_ACTION_ID = "player_one_cmdarg";
 const SLACK_COMMAND_ARG_ACTION_IDS = [SLACK_COMMAND_ARG_ACTION_ID, LEGACY_SLACK_COMMAND_ARG_ACTION_ID] as const;
 const SLACK_COMMAND_ARG_VALUE_PREFIX = "cmdarg";
 const SLACK_COMMAND_ARG_BUTTON_ROW_SIZE = 5;

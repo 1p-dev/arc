@@ -3,7 +3,7 @@
  * process-wide slot instead of threaded through every caller.
  *
  * Healing spawns a subagent and can tell the operator a run stopped for good;
- * both are plugin capabilities reached through `EasyPluginApi`. Threading
+ * both are plugin capabilities reached through `PlayerOnePluginApi`. Threading
  * that api meant `requestFlowRunHealing` took it, so `fireCompiledTrigger`
  * took it to pass it on, so `emitProviderEvent` took it to pass it on again --
  * three functions api-bound for one dependency none of them used themselves,
@@ -82,7 +82,7 @@ export interface FlowRuntimeHealingFallbackBackend {
   create: () => Promise<FlowRuntimeHealingSubagentBackend>;
 }
 
-const HOST_KEY = Symbol.for("easy.flowdown.runtime.healing-host");
+const HOST_KEY = Symbol.for("player-one.flowdown.runtime.healing-host");
 
 interface HostSlot {
   host?: FlowRuntimeHealingHost;

@@ -25,7 +25,7 @@ import {
 } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
 import {
-  attachEasyTranscriptMeta,
+  attachPlayerOneTranscriptMeta,
   resolveGatewaySessionStoreTarget,
   resolveSessionTranscriptCandidates,
 } from "./session-utils.js";
@@ -168,7 +168,7 @@ function paginateSessionMessages(
   cursor: string | undefined,
   after: number | undefined,
   /** The entry's version, the index's authority over the transcript header. */
-  easySessionVersion?: number,
+  playerOneSessionVersion?: number,
 ): PaginatedSessionHistory {
   if (!transcriptPath) {
     return {
@@ -188,7 +188,7 @@ function paginateSessionMessages(
     limit,
     ...(before === undefined ? {} : { before }),
     ...(after === undefined ? {} : { after }),
-    ...(easySessionVersion === undefined ? {} : { easySessionVersion }),
+    ...(playerOneSessionVersion === undefined ? {} : { playerOneSessionVersion }),
   });
   return {
     items: page.messages,
@@ -528,7 +528,7 @@ export async function handleSessionHistoryHttpRequest(
       (candidate) => fs.existsSync(candidate),
     );
   const readCurrentHistory = () =>
-    paginateSessionMessages(entry.sessionId, resolveTranscriptPath(), limit, cursor, after, entry.easySessionVersion);
+    paginateSessionMessages(entry.sessionId, resolveTranscriptPath(), limit, cursor, after, entry.playerOneSessionVersion);
   const history = readCurrentHistory();
 
   const transcriptCandidates = new Set(
@@ -572,7 +572,7 @@ export async function handleSessionHistoryHttpRequest(
         typeof update.messageSeq === "number" && Number.isSafeInteger(update.messageSeq) && update.messageSeq > 0
           ? update.messageSeq
           : undefined;
-      const nextMessage = attachEasyTranscriptMeta(stripEnvelopeFromMessage(update.message), {
+      const nextMessage = attachPlayerOneTranscriptMeta(stripEnvelopeFromMessage(update.message), {
         ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
         ...(messageSeq === undefined ? {} : { seq: messageSeq }),
       });

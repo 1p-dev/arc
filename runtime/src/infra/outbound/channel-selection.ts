@@ -1,6 +1,6 @@
 import { listChannelPlugins } from "../../channels/plugins/index.js";
 import type { ChannelPlugin } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { defaultRuntime } from "../../runtime.js";
 import {
   listDeliverableMessageChannels,
@@ -34,7 +34,7 @@ function resolveKnownChannel(value?: string | null): MessageChannelId | undefine
 }
 
 function resolveAvailableKnownChannel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   value?: string | null;
 }): MessageChannelId | undefined {
   const normalized = resolveKnownChannel(params.value);
@@ -76,7 +76,7 @@ function logChannelSelectionError(params: {
   );
 }
 
-async function isPluginConfigured(plugin: ChannelPlugin, cfg: EasyConfig): Promise<boolean> {
+async function isPluginConfigured(plugin: ChannelPlugin, cfg: PlayerOneConfig): Promise<boolean> {
   const accountIds = plugin.config.listAccountIds(cfg);
   if (accountIds.length === 0) {
     return false;
@@ -122,7 +122,7 @@ async function isPluginConfigured(plugin: ChannelPlugin, cfg: EasyConfig): Promi
   return false;
 }
 
-export async function listConfiguredMessageChannels(cfg: EasyConfig): Promise<MessageChannelId[]> {
+export async function listConfiguredMessageChannels(cfg: PlayerOneConfig): Promise<MessageChannelId[]> {
   const channels: MessageChannelId[] = [];
   for (const plugin of listChannelPlugins()) {
     if (!isKnownChannel(plugin.id)) {
@@ -136,7 +136,7 @@ export async function listConfiguredMessageChannels(cfg: EasyConfig): Promise<Me
 }
 
 export async function resolveMessageChannelSelection(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel?: string | null;
   fallbackChannel?: string | null;
 }): Promise<{

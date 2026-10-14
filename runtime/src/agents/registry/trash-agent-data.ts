@@ -1,6 +1,6 @@
 /**
  * Moving a deleted agent's data out of the way -- the ONE implementation, used
- * by the `agents.delete` RPC, the `easy agents delete` CLI command and the
+ * by the `agents.delete` RPC, the `1p agents delete` CLI command and the
  * shared teardown core.
  *
  * Every destination is `<state>/.trash`, resolved through the canon resolver,
@@ -17,7 +17,7 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { easyStatePath, isSamePath, isWithin } from "../../canon/paths.js";
+import { playerOneStatePath, isSamePath, isWithin } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 
 const log = createSubsystemLogger("agent-trash");
@@ -110,12 +110,12 @@ export async function trashAgentData(params: {
   extraDirs?: readonly (string | undefined)[];
 }): Promise<TrashedAgentData> {
   const { agentId } = params;
-  const trashBase = easyStatePath(".trash");
+  const trashBase = playerOneStatePath(".trash");
   await fs.mkdir(trashBase, { recursive: true });
   const ts = Date.now();
   const moved: string[] = [];
   const failed: Array<{ path: string; error: string }> = [];
-  const agentStateDir = easyStatePath("agents", agentId);
+  const agentStateDir = playerOneStatePath("agents", agentId);
   const recordFailure = (from: string, error: unknown): void => {
     const why = describe(error);
     failed.push({ path: from, error: why });

@@ -32,7 +32,7 @@ import { formatMemoryPressureLine } from "../../infra/resource-memory-line.js";
 import { onResourceDiskAlert, onResourcePressureAlert } from "../../infra/resource-monitor.js";
 import type { ResourceDiskAlertEvent, ResourcePressureAlertEvent } from "../../infra/resource-monitor.js";
 import { getSafeModeStatus } from "../../infra/resource-safe-mode.js";
-import type { EasyPluginApi } from "../../plugins/types.js";
+import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { startDiskSafeguardOrchestrationHandler } from "./disk-safeguard-orchestration.js";
 
 const SOURCE: OperatorRequestSource = { kind: "agent", agentId: "system" };
@@ -220,7 +220,7 @@ export function diskRecoveryPrompt(event: ResourceDiskAlertEvent): string {
   ].join("\n\n");
 }
 
-function resolveMainAgentId(api: EasyPluginApi): string {
+function resolveMainAgentId(api: PlayerOnePluginApi): string {
   try {
     const list = ((api as { config?: { agents?: { list?: Array<{ id?: string; default?: boolean }> } } }).config?.agents
       ?.list ?? []) as Array<{ id?: string; default?: boolean }>;
@@ -231,7 +231,7 @@ function resolveMainAgentId(api: EasyPluginApi): string {
   }
 }
 
-function resolveConfiguredDefaultAgentId(api: EasyPluginApi): string {
+function resolveConfiguredDefaultAgentId(api: PlayerOnePluginApi): string {
   try {
     const configured = (api as { config?: { agents?: { default?: string } } }).config?.agents?.default?.trim();
     return configured || resolveMainAgentId(api);
@@ -246,7 +246,7 @@ async function notifyOnly(question: string, urgency: Urgency): Promise<void> {
 }
 
 async function startUnattendedChat(
-  api: EasyPluginApi,
+  api: PlayerOnePluginApi,
   runRequest: { sessionKey: string; message: string; deliver: boolean; idempotencyKey: string },
 ): Promise<void> {
   // Background subscribers have no runtime request scope, so the in-process
@@ -268,7 +268,7 @@ async function startUnattendedChat(
   }
 }
 
-async function startGuardChat(api: EasyPluginApi, event: ResourcePressureAlertEvent): Promise<void> {
+async function startGuardChat(api: PlayerOnePluginApi, event: ResourcePressureAlertEvent): Promise<void> {
   const agentId = resolveMainAgentId(api);
   await startUnattendedChat(api, {
     sessionKey: pressureSessionKey(agentId, event.snapshot.atMs),
@@ -278,7 +278,7 @@ async function startGuardChat(api: EasyPluginApi, event: ResourcePressureAlertEv
   });
 }
 
-async function postReduceLoadButton(api: EasyPluginApi, event: ResourcePressureAlertEvent): Promise<void> {
+async function postReduceLoadButton(api: PlayerOnePluginApi, event: ResourcePressureAlertEvent): Promise<void> {
   await notifyOpenChat({
     message: `${openChatLead(event)} Open a chat to reduce load.`,
     prompt: guardPrompt(event),
@@ -289,7 +289,7 @@ async function postReduceLoadButton(api: EasyPluginApi, event: ResourcePressureA
   });
 }
 
-async function postFreeDiskSpaceButton(api: EasyPluginApi, event: ResourceDiskAlertEvent): Promise<void> {
+async function postFreeDiskSpaceButton(api: PlayerOnePluginApi, event: ResourceDiskAlertEvent): Promise<void> {
   await notifyOpenChat({
     message: `${diskOpenChatLead(event)} Open a chat to free space.`,
     prompt: diskRecoveryPrompt(event),
@@ -300,7 +300,7 @@ async function postFreeDiskSpaceButton(api: EasyPluginApi, event: ResourceDiskAl
   });
 }
 
-export async function handleAlert(api: EasyPluginApi, event: ResourcePressureAlertEvent): Promise<void> {
+export async function handleAlert(api: PlayerOnePluginApi, event: ResourcePressureAlertEvent): Promise<void> {
   const { action } = event;
 
   if (action.kind === "notify" || action.kind === "recovered") {
@@ -341,7 +341,7 @@ export async function handleAlert(api: EasyPluginApi, event: ResourcePressureAle
 }
 
 /** Disk alert delivery with an operator-opened recovery action. */
-export async function handleDiskAlert(api: EasyPluginApi, event: ResourceDiskAlertEvent): Promise<void> {
+export async function handleDiskAlert(api: PlayerOnePluginApi, event: ResourceDiskAlertEvent): Promise<void> {
   const { action } = event;
 
   if (action.kind === "notify" || action.kind === "recovered") {
@@ -368,7 +368,7 @@ export async function handleDiskAlert(api: EasyPluginApi, event: ResourceDiskAle
  * Multi-load safe: the module evaluates from several loader callsites, so the
  * subscription is globalThis-guarded.
  */
-export function startResourcePressureWatcher(api: EasyPluginApi): void {
+export function startResourcePressureWatcher(api: PlayerOnePluginApi): void {
   // The hard low-disk latch is a separate mechanical event from pressure
   // alert delivery. Start its job/worker stop even if the alert watcher was
   // already initialised by another plugin loader callsite.
@@ -380,7 +380,7 @@ export function startResourcePressureWatcher(api: EasyPluginApi): void {
   }
   g.__resourcePressureWatcherStarted = true;
   // Subscribing used to run inside a cached, feature-detected dynamic import of
-  // `easy/plugin-sdk/resource-monitor`, so a plugin deployed against an older
+  // `player-one/plugin-sdk/resource-monitor`, so a plugin deployed against an older
   // runtime degraded to "no watcher" instead of failing its boot. Both halves
   // ship from one commit and one restart now, so that layer could only turn a
   // real fault into a silent absence of alerting. Each subscription keeps its

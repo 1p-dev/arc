@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { getTool, listTools, recordPluginTool, searchTools } from "../../runtime/src/agents/tools/registry/catalog.js";
-import { isOwnerOnlyToolName } from "easy/plugin-sdk/tool-policy";
+import { isOwnerOnlyToolName } from "player-one/plugin-sdk/tool-policy";
 
 /**
  * Chunk 05 characterisation: the tool catalogue's contract, pinned before the

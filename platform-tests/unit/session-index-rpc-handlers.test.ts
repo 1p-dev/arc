@@ -18,7 +18,7 @@ import {
   type CaptureChatTrashProofParams,
   type ChatTrashLineageStatus,
   type ChatTrashProofSnapshotV1,
-} from "easy/plugin-sdk/chat-catalog";
+} from "player-one/plugin-sdk/chat-catalog";
 // The rule moved beside `errorShape` on 2026-08-30 so BOTH readers of a
 // refusal could share it without a new module costing seven seams a module
 // each; it was exported from `gateway/client.js` when this pin was written.
@@ -38,7 +38,7 @@ vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOrig
   ...events,
 }));
 
-vi.mock("easy/plugin-sdk/system-entry", async (importOriginal) => ({
+vi.mock("player-one/plugin-sdk/system-entry", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
 }));
@@ -105,8 +105,8 @@ vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) =>
   ...sessionFiles,
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { createProject, DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { createProject, DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import { sessionIndexHandlers } from "../../runtime/src/gateway/server-methods/session-index.js";
 import { trashHandlers } from "../../runtime/src/gateway/server-methods/trash.js";
 
@@ -1030,7 +1030,7 @@ describe("queries", () => {
 
 /**
  * verify-12b's hand-in, answered. `session_index.assignInitial` on an already
- * started chat refuses correctly, but through `openclaw gateway call` the CLI
+ * started chat refuses correctly, but through `1p gateway call` the CLI
  * printed `GatewayClientRequestError: unknown error`: the client mapped only the
  * frame's `error`, and this handler puts its refusal in the PAYLOAD.
  *

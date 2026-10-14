@@ -2,7 +2,7 @@
 name: onboarding-30-60-90
 parent: onboarding-core
 description: "The ramp plan — phased role clarity and early wins built backward from the real break-even date, with 'good' defined per gate and tempo matched to the situation (STARS)."
-metadata: {"easy": {"emoji": "📈", "always": false}}
+metadata: {"player-one": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

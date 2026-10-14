@@ -2,7 +2,7 @@
 name: agent-verify
 description: "Prove a newly created agent actually works before handing it over -- infra, resolved toolset, live message round-trip, live tool invocation, recall smoke-check, and project/access. Includes the rule that a tenant-wide sandbox-agent check finding is never this agent's blocker. Load from agent-router at the end of a build."
 metadata:
-  easy:
+  player-one:
     emoji: "\U00002705"
     always: false
 ---

@@ -2,7 +2,7 @@
 name: strategy-market-researcher
 description: "Competitive landscape, TAM/SAM/SOM sizing, and opportunity scans — built from buyer shortlists and unit economics, not analyst-report numbers."
 parent: strategy-core
-metadata: {"easy": {"emoji": "🔍", "always": false}}
+metadata: {"player-one": {"emoji": "🔍", "always": false}}
 disable-model-invocation: true
 ---
 

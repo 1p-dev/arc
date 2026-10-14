@@ -11,22 +11,22 @@ import { charsPerTokenForFamily, describeCalibration } from "../sessions/tokeniz
 import { isAuthProfileRotationWorthy } from "./auth-profile-rotation.js";
 import { resolveCompactorInputBudget } from "./compaction-policy.js";
 import {
-  EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
-  EASY_COMPACTION_HISTORY_TARGET_TOKENS,
-  decodeEasyCompactionResponse,
+  PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS,
+  PLAYER_ONE_COMPACTION_HISTORY_TARGET_TOKENS,
+  decodePlayerOneCompactionResponse,
   parseProvisionalCompactionEntryMarkers,
   renderCanonicalCompactionSystemInstruction,
-  renderEasyCompactionRequestEnvelope,
+  renderPlayerOneCompactionRequestEnvelope,
   sanitizeCheckpointLocatorMetadata,
   type CompactionCoveredRange,
-  type EasyCompactionPromptVariant,
+  type PlayerOneCompactionPromptVariant,
 } from "./compaction-prompt.js";
 import { summariseSource } from "./compaction-summariser.js";
 import {
   CompactorEmptyResponseError,
   SummaryRequestOverflowError,
-  buildEasyCompactorRequest,
-  runEasyCompactorCall,
+  buildPlayerOneCompactorRequest,
+  runPlayerOneCompactorCall,
 } from "./compactor-call.js";
 import { DEFAULT_CONTEXT_TOKENS } from "./defaults.js";
 import {
@@ -49,7 +49,7 @@ function classifyCompactionAuthOutcome(error: unknown): string {
   return verdict.rotate ? `auth_${verdict.reason}` : "unknown";
 }
 const compactionDeps = {
-  runEasyCompactorCall,
+  runPlayerOneCompactorCall,
 };
 
 export function warnIfCompactionArtifactExceedsSoftTarget(params: {
@@ -58,7 +58,7 @@ export function warnIfCompactionArtifactExceedsSoftTarget(params: {
   targetTokens: number;
 }): boolean {
   const defaultTargetTokens =
-    params.artifact === "checkpoint" ? EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS : EASY_COMPACTION_HISTORY_TARGET_TOKENS;
+    params.artifact === "checkpoint" ? PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS : PLAYER_ONE_COMPACTION_HISTORY_TARGET_TOKENS;
   const targetTokens =
     Number.isFinite(params.targetTokens) && params.targetTokens > 0
       ? Math.floor(params.targetTokens)
@@ -77,7 +77,7 @@ export function warnIfCompactionArtifactExceedsSoftTarget(params: {
 
 /**
  * The event-loop monitor's name for the synchronous stretch of a compaction
- * between Easy's turn cut and the compactor's provider call. That stretch never
+ * between Player One's turn cut and the compactor's provider call. That stretch never
  * yields, so when it is slow the `[event-loop] blocked` line has to name it;
  * #776 was a 56 s block there that the monitor charged to nobody.
  */
@@ -206,7 +206,7 @@ export type CompactionReportFragment = {
   partial?: boolean;
 };
 
-export type EasyCompactionArtifacts = {
+export type PlayerOneCompactionArtifacts = {
   checkpoint: string;
   reportFragments: CompactionReportFragment[];
   reportStatus: "valid" | "reportless";
@@ -375,17 +375,17 @@ async function runV2CompactorPass(params: {
   reportOutputAllowanceTokens?: number;
   enforceSourcePreflight?: boolean;
 }) {
-  const userEnvelope = renderEasyCompactionRequestEnvelope({
+  const userEnvelope = renderPlayerOneCompactionRequestEnvelope({
     previousSummary: params.previousSummary,
     serializedConversation: params.serializedConversation,
     continuityHints: params.continuityHints,
   });
-  const fixedEnvelope = renderEasyCompactionRequestEnvelope({
+  const fixedEnvelope = renderPlayerOneCompactionRequestEnvelope({
     previousSummary: params.previousSummary,
     serializedConversation: "",
     continuityHints: params.continuityHints,
   });
-  const request = buildEasyCompactorRequest({
+  const request = buildPlayerOneCompactorRequest({
     systemInstruction: params.systemInstruction,
     userEnvelope,
     estimatedFixedInputTokens: /* secret-scan-ok: token estimate */ estimateTextTokens(
@@ -397,7 +397,7 @@ async function runV2CompactorPass(params: {
       params.charsPerToken,
     ),
   });
-  const result = await compactionDeps.runEasyCompactorCall({
+  const result = await compactionDeps.runPlayerOneCompactorCall({
     request,
     model: params.model,
     apiKey: params.apiKey, // secret-scan-ok: runtime credential reference
@@ -414,7 +414,7 @@ async function runV2CompactorPass(params: {
         `output=${result.outputTokens}.`,
     );
   }
-  return decodeEasyCompactionResponse(result.text).checkpoint;
+  return decodePlayerOneCompactionResponse(result.text).checkpoint;
 }
 
 /**
@@ -435,7 +435,7 @@ async function runV2CompactorPass(params: {
  * nonces and locator markers are internal metadata, and stripping them is how
  * we keep them out of durable content without needing to test for them.
  */
-function finaliseV2Checkpoint(params: { rawCheckpoint: string; expectedNonce: string }): EasyCompactionArtifacts {
+function finaliseV2Checkpoint(params: { rawCheckpoint: string; expectedNonce: string }): PlayerOneCompactionArtifacts {
   const checkpoint = sanitizeCheckpointLocatorMetadata(params.rawCheckpoint, params.expectedNonce).trim();
   if (checkpoint !== params.rawCheckpoint.trim()) {
     log.warn("[compaction] removed model-echoed internal locator metadata from checkpoint.");
@@ -460,7 +460,7 @@ export async function summarizeInStagesV2(params: {
   continuityHints?: string;
   instructionBlocks?: readonly string[];
   reportInstructions?: string;
-  variant?: EasyCompactionPromptVariant;
+  variant?: PlayerOneCompactionPromptVariant;
   expectedNonce: string;
   /**
    * A hardcoded catalogue fact changed since the thread was measured, so the
@@ -472,7 +472,7 @@ export async function summarizeInStagesV2(params: {
   reportOutputAllowanceTokens?: number;
   parts?: number;
   minMessagesForSplit?: number;
-}): Promise<EasyCompactionArtifacts> {
+}): Promise<PlayerOneCompactionArtifacts> {
   const variant = params.variant ?? (params.previousSummary ? "update" : "initial");
   const instructionBlocks =
     variant === "split_turn"
@@ -524,7 +524,7 @@ export async function summarizeInStagesV2(params: {
   // retained trail lives here and can be tens of thousands of tokens, so the
   // summariser has to know about it or it will size chunks against a budget
   // the carrier does not have.
-  const fixedEnvelope = renderEasyCompactionRequestEnvelope({
+  const fixedEnvelope = renderPlayerOneCompactionRequestEnvelope({
     previousSummary: params.previousSummary,
     serializedConversation: "",
     continuityHints: params.continuityHints,
@@ -547,7 +547,7 @@ export async function summarizeInStagesV2(params: {
   });
   const targetTokens = carrierBudget.ok // secret-scan-ok -- token budget
     ? carrierBudget.checkpointOutputAllowanceTokens
-    : (params.checkpointOutputAllowanceTokens ?? EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS);
+    : (params.checkpointOutputAllowanceTokens ?? PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS);
 
   // Everything needed to explain an overflow after the fact. A compaction that
   // dies on a size refusal is the failure that strands a session, and the
@@ -746,7 +746,7 @@ export function resolveContextWindowTokens(model?: ExtensionContext["model"]): n
 export const __testing = {
   capThinkingBlocks,
   capToolCallArguments,
-  setRunEasyCompactorCallForTest(next?: typeof runEasyCompactorCall): void {
-    compactionDeps.runEasyCompactorCall = next ?? runEasyCompactorCall;
+  setRunPlayerOneCompactorCallForTest(next?: typeof runPlayerOneCompactorCall): void {
+    compactionDeps.runPlayerOneCompactorCall = next ?? runPlayerOneCompactorCall;
   },
 };

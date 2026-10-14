@@ -114,7 +114,7 @@ describe("Migrate asks the data terms question before a key goes into use", () =
     const dialog = await pressMigrate();
 
     const box = within(dialog).getByRole("checkbox") as HTMLInputElement;
-    expect(box).toHaveAccessibleName(/OpenAI handles my data under its own terms, not Easy's/);
+    expect(box).toHaveAccessibleName(/OpenAI handles my data under its own terms, not Player One's/);
     expect(box.checked).toBe(false);
     const migrate = within(dialog).getByRole("button", { name: "Migrate" });
     expect(migrate).toBeDisabled();

@@ -29,10 +29,10 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
-import { resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig } from "../config/config.js";
-import { getEasyDb } from "../easy-db/database.js";
-import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
+import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { HISTORY_READ_SERVICE_KEY_NAME, listApiKeys } from "../gateway/api-keys-store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
@@ -66,13 +66,13 @@ export const FRESH_CHECK_ENTITY_TYPES: readonly EntityType[] = [
 export const FRESH_CHECK_STORE_KEYS = {
   channels: censusKey({ kind: "configKey", key: "channels" }),
   providerAccounts: censusKey({ kind: "path", root: "home", path: "agents/default/agent/auth-profiles.json" }),
-  apiKeys: censusKey({ kind: "table", database: "easy.db", table: "api_keys" }),
+  apiKeys: censusKey({ kind: "table", database: "1p.db", table: "api_keys" }),
   vaultItems: censusKey({ kind: "path", root: "state", path: "vault.db" }),
   hostedSites: censusKey({ kind: "path", root: "state", path: "site-mounts.json" }),
   dynamicTools: censusKey({ kind: "path", root: "state", path: "dynamic-tools" }),
   installedHooks: censusKey({ kind: "path", root: "cfg", path: "hooks" }),
   installedPlugins: censusKey({ kind: "path", root: "cfg", path: "extensions" }),
-  a2aPairings: censusKey({ kind: "table", database: "easy.db", table: "a2a_peers" }),
+  a2aPairings: censusKey({ kind: "table", database: "1p.db", table: "a2a_peers" }),
   webhookEndpoints: censusKey({ kind: "table", database: "orchestration.db", table: "webhook_endpoints" }),
   phoneLines: censusKey({ kind: "path", root: "state", path: "phone-lines.db" }),
   teamChat: censusKey({ kind: "path", root: "state", path: "team-chat.db" }),
@@ -286,7 +286,7 @@ function defaultSources(): FreshCheckSources {
     hostedSites: () => {
       let registry: unknown;
       try {
-        registry = JSON.parse(readFileSync(join(resolveEasyStateDir(), "site-mounts.json"), "utf-8"));
+        registry = JSON.parse(readFileSync(join(resolvePlayerOneStateDir(), "site-mounts.json"), "utf-8"));
       } catch {
         return [];
       }
@@ -306,7 +306,7 @@ function defaultSources(): FreshCheckSources {
     installedPlugins: () => listFolder(join(resolveConfigDir(), "extensions")),
     a2aPairings: () =>
       (
-        getEasyDb().prepare("SELECT peer_id, label FROM a2a_peers WHERE is_self = 0").all() as Array<{
+        getPlayerOneDb().prepare("SELECT peer_id, label FROM a2a_peers WHERE is_self = 0").all() as Array<{
           peer_id: string;
           label: string | null;
         }>
@@ -347,7 +347,7 @@ function defaultSources(): FreshCheckSources {
  * read, which the check counts as holding something.
  */
 function readStateDatabase(fileName: string, read: (db: DatabaseSync) => string[]): string[] {
-  const path = join(resolveEasyStateDir(), fileName);
+  const path = join(resolvePlayerOneStateDir(), fileName);
   if (!existsSync(path)) {
     return [];
   }

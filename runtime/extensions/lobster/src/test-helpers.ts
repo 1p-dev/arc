@@ -1,6 +1,6 @@
 type PathEnvKey = "PATH" | "Path" | "PATHEXT" | "Pathext";
 
-export { createWindowsCmdShimFixture } from "easy/plugin-sdk/testing";
+export { createWindowsCmdShimFixture } from "player-one/plugin-sdk/testing";
 
 const PATH_ENV_KEYS = ["PATH", "Path", "PATHEXT", "Pathext"] as const;
 

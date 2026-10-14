@@ -1,5 +1,5 @@
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ProviderAuthResult } from "../plugins/types.js";
 
 /** Build the standard auth result payload for OAuth-style provider login flows. */
@@ -13,7 +13,7 @@ export function buildOauthProviderAuthResult(params: {
   email?: string | null;
   profilePrefix?: string;
   credentialExtra?: Record<string, unknown>;
-  configPatch?: Partial<EasyConfig>;
+  configPatch?: Partial<PlayerOneConfig>;
   notes?: string[];
 }): ProviderAuthResult {
   const email = params.email ?? undefined;
@@ -43,7 +43,7 @@ export function buildOauthProviderAuthResult(params: {
                 },
               },
             },
-          } as Partial<EasyConfig>)
+          } as Partial<PlayerOneConfig>)
         : undefined),
     ...(params.defaultModel ? { defaultModel: params.defaultModel } : {}),
     notes: params.notes,

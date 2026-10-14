@@ -26,7 +26,7 @@ function buildSessionHeaderAndMessage() {
 const tempDirs: string[] = [];
 
 async function createTempSessionPath() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-repair-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-repair-"));
   tempDirs.push(dir);
   return { dir, file: path.join(dir, "session.jsonl") };
 }
@@ -197,7 +197,7 @@ describe("repairSessionFileIfNeeded on a large transcript", () => {
   it("scans without holding the loop, and the shape it replaced does", async () => {
     // tmpfs when the box has it: 48 MB off a disk dominates the measurement.
     const base = fsSync.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir();
-    const dir = await fs.mkdtemp(path.join(base, "easy-session-repair-block-"));
+    const dir = await fs.mkdtemp(path.join(base, "player-one-session-repair-block-"));
     tempDirs.push(dir);
     const file = path.join(dir, "session.jsonl");
     const bytes = writeLargeTranscript(file, TRANSCRIPT_BYTES);

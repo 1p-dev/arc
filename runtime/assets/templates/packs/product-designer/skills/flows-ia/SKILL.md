@@ -2,7 +2,7 @@
 name: flows-ia
 parent: design-core
 description: "Information architecture, navigation, flows, and wireframes — with the real findability thresholds, edge-path discipline, and the AI-era shifts that change the job."
-metadata: {"easy": {"emoji": "🗺️", "always": false}}
+metadata: {"player-one": {"emoji": "🗺️", "always": false}}
 disable-model-invocation: true
 ---
 

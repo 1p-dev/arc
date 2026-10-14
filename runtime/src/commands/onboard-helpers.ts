@@ -4,8 +4,8 @@ import path from "node:path";
 import { inspect } from "node:util";
 import { cancel, isCancel } from "@clack/prompts";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../agents/workspace.js";
-import { easyStatePath } from "../canon/paths.js";
-import type { EasyConfig } from "../config/config.js";
+import { playerOneStatePath } from "../canon/paths.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { CONFIG_PATH } from "../config/config.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
@@ -37,7 +37,7 @@ export function guardCancel<T>(value: T | symbol, runtime: RuntimeEnv): T {
   return value;
 }
 
-export function summarizeExistingConfig(config: EasyConfig): string {
+export function summarizeExistingConfig(config: PlayerOneConfig): string {
   const rows: string[] = [];
   const defaults = config.agents?.defaults;
   if (defaults?.workspace) {
@@ -105,13 +105,13 @@ export function printWizardHeader(runtime: RuntimeEnv) {
     "██░███░██░▀▀░██░▄▄▄██░█░█░██░█████░████░▀▀░██░█░█░██",
     "██░▀▀▀░██░█████░▀▀▀██░██▄░██░▀▀▄██░▀▀░█░██░██▄▀▄▀▄██",
     "▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
-    "                  🦞 OPENCLAW 🦞                    ",
+    "                  🦞 PLAYER_ONE 🦞                    ",
     " ",
   ].join("\n");
   runtime.log(header);
 }
 
-export function applyWizardMetadata(cfg: EasyConfig, params: { command: string; mode: OnboardMode }): EasyConfig {
+export function applyWizardMetadata(cfg: PlayerOneConfig, params: { command: string; mode: OnboardMode }): PlayerOneConfig {
   const commit = process.env.GIT_COMMIT?.trim() || process.env.GIT_SHA?.trim() || undefined;
   return {
     ...cfg,
@@ -312,7 +312,7 @@ export function resolveNodeManagerOptions(): Array<{
  * operator can fetch it back.
  */
 async function moveIntoStateTrash(pathname: string): Promise<string> {
-  const trashBase = easyStatePath(".trash");
+  const trashBase = playerOneStatePath(".trash");
   await fs.mkdir(trashBase, { recursive: true });
   const base = path.basename(pathname);
   let destination = path.join(trashBase, `${base}-${Date.now()}`);

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { listSidebarChats, type SidebarChatCursor, type SidebarChatPage } from "../sidebar/store.js";
 import { updateUiPref } from "../ui-prefs/store.js";
@@ -159,7 +159,7 @@ export function coerceChatFoldersState(raw: unknown): ChatFoldersState {
   };
 }
 
-export function readChatFolders(projectId: string, db: DatabaseSync = getEasyDb()): ChatFoldersState {
+export function readChatFolders(projectId: string, db: DatabaseSync = getPlayerOneDb()): ChatFoldersState {
   const row = db.prepare("SELECT value_json FROM ui_preferences WHERE key = ?").get(preferenceKey(projectId)) as
     | { value_json: string }
     | undefined;
@@ -172,7 +172,7 @@ export function readChatFolders(projectId: string, db: DatabaseSync = getEasyDb(
 function updateChatFolders(
   projectId: string,
   update: (state: ChatFoldersState, db: DatabaseSync) => ChatFoldersState,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): ChatFoldersState {
   return updateUiPref(preferenceKey(projectId), (current) => update(coerceChatFoldersState(current), db), db);
 }
@@ -250,7 +250,7 @@ export function createChatFolder(
     parent?: string | null;
     sessionKeys?: readonly string[];
   },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): { state: ChatFoldersState; folder: ChatFolder } {
   let created: ChatFolder | null = null;
   const state = updateChatFolders(
@@ -285,7 +285,7 @@ export function renameChatFolder(
   projectId: string,
   folder: string,
   nameValue: string,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): ChatFoldersState {
   return updateChatFolders(
     projectId,
@@ -308,7 +308,7 @@ export function moveChatFolder(
   projectId: string,
   folder: string,
   parent: string | null,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): ChatFoldersState {
   return updateChatFolders(
     projectId,
@@ -340,7 +340,7 @@ export function reorderChatFolder(
   folder: string,
   target: string,
   position: ChatFolderPosition,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): ChatFoldersState {
   return updateChatFolders(
     projectId,
@@ -370,7 +370,7 @@ export function reorderChatFolder(
 export function deleteChatFolder(
   projectId: string,
   folder: string,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): { state: ChatFoldersState; deletedFolderIds: string[]; unfiledSessionKeys: string[] } {
   let deletedFolderIds: string[] = [];
   let unfiledSessionKeys: string[] = [];
@@ -403,7 +403,7 @@ export function assignChatsToFolder(
   projectId: string,
   sessionKeyValues: readonly string[],
   folder: string | null,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): ChatFoldersState {
   const sessionKeys = cleanSessionKeys(sessionKeyValues);
   return updateChatFolders(
@@ -432,7 +432,7 @@ export function listChatFolderChats(
     limit?: number;
     cursor?: SidebarChatCursor;
   },
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): SidebarChatPage & { folderId: string | null } {
   const state = readChatFolders(projectId, db);
   const folderId = input.folder ? resolveFolderId(state, input.folder) : null;
@@ -452,7 +452,7 @@ export function listChatFolderChats(
 
 export function listChatFolders(
   projectId: string,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
 ): {
   projectId: string;
   folders: Array<ChatFolder & { directChatCount: number; directUnreadCount: number }>;

@@ -6,7 +6,7 @@ import { applyAgentConfig, pruneAgentConfig } from "../commands/agents.config.js
 import { applyWizardMetadata } from "../commands/onboard-helpers.js";
 import { enablePluginInConfig } from "../plugins/enable.js";
 import { setPluginEnabledInConfig } from "../plugins/toggle-config.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 import {
   canonicalizeConfigPathSync,
   registerConfigSourceLineage,
@@ -47,14 +47,14 @@ import {
  * defeats the compare-and-swap (#439).
  */
 
-const CONFIG_PATH = "/tmp/openclaw-provenance-probe/openclaw.json";
+const CONFIG_PATH = "/tmp/player-one-provenance-probe/1p.json";
 
-function trackedConfig(): EasyConfig {
+function trackedConfig(): PlayerOneConfig {
   const cfg = {
     agents: { list: [{ id: "main" }] },
     channels: { telegram: { accounts: { main: { enabled: true } } } },
     plugins: { entries: { brave: { enabled: true } } },
-  } as unknown as EasyConfig;
+  } as unknown as PlayerOneConfig;
   const identity: ConfigSourceIdentity = {
     canonicalPath: canonicalizeConfigPathSync(CONFIG_PATH),
     exists: true,
@@ -78,7 +78,7 @@ function keepsProvenance(next: unknown): boolean {
 }
 
 /** Each entry maps a helper to a call that exercises its normal path. */
-const HELPERS: Array<{ name: string; apply: (cfg: EasyConfig) => unknown }> = [
+const HELPERS: Array<{ name: string; apply: (cfg: PlayerOneConfig) => unknown }> = [
   {
     name: "applyAgentBindings",
     apply: (cfg) => applyAgentBindings(cfg, [{ agentId: "main", match: { channel: "telegram" } }] as never).config,

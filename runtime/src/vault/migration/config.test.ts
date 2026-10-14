@@ -2,13 +2,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { StaticVaultKeyProvider } from "../key-provider.js";
 import { closeVaultRuntimeForTests, getVaultService, setVaultRuntimeOptionsForTests } from "../runtime.js";
 import type { VaultAuthorizationContext } from "../types.js";
-import { cutoverEasyConfigMigration, importEasyConfigMigration, scanEasyConfigMigration } from "./config.js";
+import { cutoverPlayerOneConfigMigration, importPlayerOneConfigMigration, scanPlayerOneConfigMigration } from "./config.js";
 
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const operator: VaultAuthorizationContext = {
   principalType: "operator",
@@ -18,7 +18,7 @@ const operator: VaultAuthorizationContext = {
   operator: true,
 };
 
-describe("Easy config vault migration", () => {
+describe("Player One config vault migration", () => {
   let root: string;
   let configPath: string;
   let previousStateDir: string | undefined;
@@ -26,11 +26,11 @@ describe("Easy config vault migration", () => {
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-config-migration-"));
-    configPath = path.join(root, "openclaw.json");
-    previousStateDir = process.env.EASY_STATE_DIR;
-    previousConfigPath = process.env.EASY_CONFIG_PATH;
-    process.env.EASY_STATE_DIR = root;
-    process.env.EASY_CONFIG_PATH = configPath;
+    configPath = path.join(root, "1p.json");
+    previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_STATE_DIR = root;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(root, "vault.db"),
       keyProvider: new StaticVaultKeyProvider({
@@ -44,29 +44,29 @@ describe("Easy config vault migration", () => {
   afterEach(() => {
     closeVaultRuntimeForTests();
     if (previousStateDir === undefined) {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
-      process.env.EASY_STATE_DIR = previousStateDir;
+      process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
     }
     if (previousConfigPath === undefined) {
-      delete process.env.EASY_CONFIG_PATH;
+      delete process.env.PLAYER_ONE_CONFIG_PATH;
     } else {
-      process.env.EASY_CONFIG_PATH = previousConfigPath;
+      process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
     }
     fs.rmSync(root, { recursive: true, force: true });
   });
 
   it("imports, grants, and atomically replaces plaintext config values with native refs", async () => {
     const secret = "config-only-example-secret";
-    const config = { talk: { apiKey: secret } } as EasyConfig;
+    const config = { talk: { apiKey: secret } } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
-    const scan = await scanEasyConfigMigration({ service, context: operator, config });
+    const scan = await scanPlayerOneConfigMigration({ service, context: operator, config });
     expect(scan.candidates).toEqual([expect.objectContaining({ sourceName: "talk.apiKey", status: "ready" })]);
     expect(JSON.stringify(scan)).not.toContain(secret);
 
-    const imported = await importEasyConfigMigration({ service, context: operator, config });
+    const imported = await importPlayerOneConfigMigration({ service, context: operator, config });
     expect(imported.records[0]).toEqual(expect.objectContaining({ status: "imported" }));
     const itemId = imported.records[0].ref?.id;
     expect(itemId).toBeTruthy();
@@ -74,24 +74,24 @@ describe("Easy config vault migration", () => {
       expect.arrayContaining([expect.objectContaining({ principalType: "integration", principalId: "voice:default" })]),
     );
 
-    const cutover = await cutoverEasyConfigMigration({
+    const cutover = await cutoverPlayerOneConfigMigration({
       service,
       context: operator,
       config,
       env: process.env,
     });
     expect(cutover.applied).toEqual(expect.objectContaining({ mode: "write", changed: true }));
-    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as EasyConfig;
+    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as PlayerOneConfig;
     expect(written.talk?.apiKey).toEqual({ source: "vault", provider: "easy", id: itemId });
     expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
   });
 
   it("ignores empty optional credential fields without review noise", async () => {
-    const config = { talk: { apiKey: "" } } as EasyConfig;
+    const config = { talk: { apiKey: "" } } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
-    const scan = await scanEasyConfigMigration({ service, context: operator, config });
+    const scan = await scanPlayerOneConfigMigration({ service, context: operator, config });
 
     expect(scan.candidates).toEqual([]);
     expect(scan.unknown).toEqual([]);
@@ -99,11 +99,11 @@ describe("Easy config vault migration", () => {
   });
 
   it("keeps oversized credential fields marked for review", async () => {
-    const config = { talk: { apiKey: "x".repeat(1024 * 1024 + 1) } } as EasyConfig;
+    const config = { talk: { apiKey: "x".repeat(1024 * 1024 + 1) } } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
-    const scan = await scanEasyConfigMigration({ service, context: operator, config });
+    const scan = await scanPlayerOneConfigMigration({ service, context: operator, config });
 
     expect(scan.candidates).toEqual([]);
     expect(scan.unknown).toEqual([
@@ -128,11 +128,11 @@ describe("Easy config vault migration", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
-    const scan = await scanEasyConfigMigration({ service, context: operator, config });
+    const scan = await scanPlayerOneConfigMigration({ service, context: operator, config });
     expect(scan.candidates).toEqual([
       expect.objectContaining({
         sourceName: "skills.entries.notion.env.NOTION_API_KEY",
@@ -141,7 +141,7 @@ describe("Easy config vault migration", () => {
     ]);
     expect(JSON.stringify(scan)).not.toContain(secret);
 
-    const cutover = await cutoverEasyConfigMigration({
+    const cutover = await cutoverPlayerOneConfigMigration({
       service,
       context: operator,
       config,
@@ -152,7 +152,7 @@ describe("Easy config vault migration", () => {
     expect(await service.listItemGrants(operator, itemId!)).toEqual(
       expect.arrayContaining([expect.objectContaining({ principalType: "integration", principalId: "skill:notion" })]),
     );
-    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as EasyConfig;
+    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as PlayerOneConfig;
     expect(written.skills?.entries?.notion?.env?.NOTION_API_KEY).toEqual({
       source: "vault",
       provider: "easy",
@@ -164,11 +164,11 @@ describe("Easy config vault migration", () => {
 
   it("migrates the shared HTTP hook token and grants the hook integration use access", async () => {
     const secret = "shared-hook-migration-secret"; // secret-scan-ok
-    const config = { hooks: { enabled: true, token: secret } } as EasyConfig;
+    const config = { hooks: { enabled: true, token: secret } } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
-    const cutover = await cutoverEasyConfigMigration({
+    const cutover = await cutoverPlayerOneConfigMigration({
       service,
       context: operator,
       config,
@@ -185,7 +185,7 @@ describe("Easy config vault migration", () => {
         }),
       ]),
     );
-    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as EasyConfig;
+    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as PlayerOneConfig;
     expect(written.hooks?.token).toEqual({ source: "vault", provider: "easy", id: itemId });
     expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
   });
@@ -201,11 +201,11 @@ describe("Easy config vault migration", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
-    const cutover = await cutoverEasyConfigMigration({
+    const cutover = await cutoverPlayerOneConfigMigration({
       service,
       context: operator,
       config,
@@ -224,7 +224,7 @@ describe("Easy config vault migration", () => {
         itemId!,
       ),
     ).resolves.toEqual(Buffer.from(secret));
-    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as EasyConfig;
+    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as PlayerOneConfig;
     expect(written.agents?.defaults?.memorySearch?.remote?.apiKey).toEqual({
       source: "vault",
       provider: "easy",
@@ -235,15 +235,15 @@ describe("Easy config vault migration", () => {
   it("fails closed when the resolved config file is not the scanned config", async () => {
     const scannedSecret = "scanned-config-secret"; // secret-scan-ok
     const liveSecret = "unrelated-live-secret"; // secret-scan-ok
-    const config = { talk: { apiKey: scannedSecret } } as EasyConfig; // secret-scan-ok
+    const config = { talk: { apiKey: scannedSecret } } as PlayerOneConfig; // secret-scan-ok
     const liveConfig = {
       messages: { tts: { openai: { apiKey: liveSecret } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(liveConfig, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
     await expect(
-      cutoverEasyConfigMigration({
+      cutoverPlayerOneConfigMigration({
         service,
         context: operator,
         config,
@@ -257,13 +257,13 @@ describe("Easy config vault migration", () => {
   it("fails closed when a target changes between discovery and cutover", async () => {
     const scannedSecret = "stale-config-secret"; // secret-scan-ok
     const replacementSecret = "replacement-config-secret"; // secret-scan-ok
-    const config = { talk: { apiKey: scannedSecret } } as EasyConfig; // secret-scan-ok
-    const changedConfig = { talk: { apiKey: replacementSecret } } as EasyConfig; // secret-scan-ok
+    const config = { talk: { apiKey: scannedSecret } } as PlayerOneConfig; // secret-scan-ok
+    const changedConfig = { talk: { apiKey: replacementSecret } } as PlayerOneConfig; // secret-scan-ok
     fs.writeFileSync(configPath, `${JSON.stringify(changedConfig, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
     await expect(
-      cutoverEasyConfigMigration({
+      cutoverPlayerOneConfigMigration({
         service,
         context: operator,
         config,

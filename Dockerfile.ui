@@ -1,8 +1,8 @@
-# Agency Agent - UI Container
+# Player One - UI Container
 # Static SPA served by nginx
 #
 # Build:
-#   docker build -f Dockerfile.ui -t agency-agent-ui:latest .
+#   docker build -f Dockerfile.ui -t player-one-ui:latest .
 
 # Global ARGs (declared BEFORE the first FROM so they're usable in FROM lines
 # of later stages). An ARG declared inside a stage is local to that stage and
@@ -134,13 +134,13 @@ RUN npm install --no-save --no-audit --no-fund esbuild@${ESBUILD_VERSION}
 COPY runtime/src/gateway/control-ui-csp.ts ./src/gateway/
 COPY runtime/src/gateway/control-ui-routing.ts ./src/gateway/
 COPY runtime/src/gateway/control-ui-http-utils.ts ./src/gateway/
-COPY runtime/src/gateway/rider-extension-origins.ts ./src/gateway/
+COPY runtime/src/gateway/sidekick-extension-origins.ts ./src/gateway/
 # The extension ids themselves, which that module re-exports. Their owner
 # imports nothing, so it needs nothing beside it; forgetting it is what broke
 # this stage once (9501ce6a2), and runtime/src/dockerfile.test.ts now walks the
 # generator's imports against this list so the next one fails in a test rather
 # than in a tagged release.
-COPY runtime/src/infra/rider-extension-ids.ts ./src/infra/
+COPY runtime/src/infra/sidekick-extension-ids.ts ./src/infra/
 COPY runtime/scripts/generate-ui-nginx-policy.ts ./scripts/
 
 # .mjs, not .js: the bundle is ESM, and a .js file is ESM to node only through
@@ -179,16 +179,16 @@ RUN sed -i '1i load_module modules/ngx_http_brotli_filter_module.so;\nload_modul
 COPY ui/nginx/default.conf /etc/nginx/conf.d/default.conf
 
 # The generated policy: the CSP with this build's inline-script hashes, the
-# Rider frame-ancestors map, and the add_header lines. Never hand-written --
+# Sidekick frame-ancestors map, and the add_header lines. Never hand-written --
 # the hashes change every build (stage 3).
-COPY --from=policy-generator /out/policy-maps.conf /etc/nginx/easy/policy-maps.conf
-COPY --from=policy-generator /out/policy-headers.conf /etc/nginx/easy/policy-headers.conf
+COPY --from=policy-generator /out/policy-maps.conf /etc/nginx/player-one/policy-maps.conf
+COPY --from=policy-generator /out/policy-headers.conf /etc/nginx/player-one/policy-headers.conf
 
 # Where a tenant's chart drops its own frame ancestors, the chart-side
 # equivalent of the gateway's `ui.frameAncestors`. The generated map includes
 # `extra.d/*.conf`, and a glob that matches nothing is not an error, so the
 # directory ships empty and an untouched tenant gets the built-in policy.
-RUN mkdir -p /etc/nginx/easy/extra.d
+RUN mkdir -p /etc/nginx/player-one/extra.d
 
 COPY --from=builder /build/ui/dist /usr/share/nginx/html
 

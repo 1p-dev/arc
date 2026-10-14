@@ -5,14 +5,14 @@ import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu"
 
 /**
  * A row action with a submenu opens it as a bottom sheet on a phone and in
- * the Easy Rider side panel, and as a side-opening submenu on the desktop
+ * the Sidekick side panel, and as a side-opening submenu on the desktop
  * (RowActionSheet in RowActionsMenu.tsx). A Radix submenu assumes room beside
  * its parent; a 460 px column has none, and drawing it over the parent
  * fought Radix's pointer logic (operator, 2026-09-13).
  */
-const surface = { mobile: false, riderPanel: false };
+const surface = { mobile: false, sidekickPanel: false };
 vi.mock("@/hooks/use-surface", () => ({
-  useSurface: () => ({ ...surface, desktop: !surface.mobile && !surface.riderPanel, surface: "desktop" }),
+  useSurface: () => ({ ...surface, desktop: !surface.mobile && !surface.sidekickPanel, surface: "desktop" }),
 }));
 
 const items: RowAction[] = [
@@ -31,7 +31,7 @@ const items: RowAction[] = [
 afterEach(() => {
   cleanup();
   surface.mobile = false;
-  surface.riderPanel = false;
+  surface.sidekickPanel = false;
 });
 
 describe("a row action with a submenu", () => {
@@ -43,7 +43,7 @@ describe("a row action with a submenu", () => {
   });
 
   it("opens as a bottom sheet in the side panel, titled by the action, and closes with the pick", () => {
-    surface.riderPanel = true;
+    surface.sidekickPanel = true;
     render(<RowActionsDropdown items={items} open onOpenChange={() => {}} />);
     const row = screen.getByRole("menuitem", { name: /Move to folder/ });
     expect(row.getAttribute("aria-haspopup")).toBeNull();

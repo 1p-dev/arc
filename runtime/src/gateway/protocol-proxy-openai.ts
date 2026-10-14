@@ -14,7 +14,7 @@ import type {
   ToolResultMessage,
   Usage,
 } from "@earendil-works/pi-ai";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
@@ -59,7 +59,7 @@ import type { PromptSummary } from "./usage-db/prompt-summary.js";
 const log = createSubsystemLogger("gateway/protocol-proxy-openai");
 
 type RawOpenAiOptions = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   maxBodyBytes?: number;
   /** The scoped key that authorised the call, for usage attribution (#427). */
   apiKey?: ProxyUsageKey;

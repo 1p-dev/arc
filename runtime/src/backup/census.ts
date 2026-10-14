@@ -1,4 +1,4 @@
-// The census: one owner for every store an Easy instance keeps.
+// The census: one owner for every store a Player One instance keeps.
 //
 // A full backup is an allow-list engine, and an allow-list forgets new stores
 // by default. This file is what keeps it complete: every top-level entry of the
@@ -32,9 +32,9 @@
 // plugin's or a hook's own code and state stay system stores. The packer
 // downgrades only a file it has opened and checked (`pack-instance.ts`).
 //
-// Roots come from the canon resolvers: `state` is `resolveEasyStateDir()`,
-// `home` is `resolveEasyConfigHome()`, `cfg` is `resolveConfigDir()` (the state
-// dir when `EASY_STATE_DIR` is set, the config home otherwise). On bare metal
+// Roots come from the canon resolvers: `state` is `resolvePlayerOneStateDir()`,
+// `home` is `resolvePlayerOneConfigHome()`, `cfg` is `resolveConfigDir()` (the state
+// dir when `PLAYER_ONE_STATE_DIR` is set, the config home otherwise). On bare metal
 // all three are one directory; the most specific entry wins wherever two roots
 // meet (`resolveCensusPathOwner`).
 //
@@ -42,7 +42,7 @@
 // inventory".
 
 import { BUILTIN_PROFILES } from "../agents/registry/builtin-profiles.js";
-import { ORCHESTRATION_DB_DIRNAME, ORCHESTRATION_DB_FILENAME } from "../easy-db/orchestration-store-path.js";
+import { ORCHESTRATION_DB_DIRNAME, ORCHESTRATION_DB_FILENAME } from "../player-one-db/orchestration-store-path.js";
 import { MAIN_CONTACT_LIST_ID } from "../flowdown/runtime/types.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../knowledge/memory-system-primary.js";
@@ -175,7 +175,7 @@ const CHROMIUM_PROFILE_CACHES = [
 
 /** Where the two row-dump databases live, relative to the state root. */
 export const ROW_DUMP_DATABASE_PATHS: Readonly<Record<RowDumpDatabase, string>> = {
-  "easy.db": "easy.db",
+  "1p.db": "1p.db",
   "orchestration.db": ORCHESTRATION_DB,
 };
 
@@ -195,32 +195,32 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner(
     "leave",
     "state",
-    "easy.json",
+    "1p.json",
     "The live config travels key by key (the `config:` entries) in instance/config.json, never as a file, so its instance-bound keys stay on the target.",
   ),
   pathOwner(
     "leave",
     "state",
-    "openclaw.json",
-    "The live config under its older name; travels key by key like easy.json.",
+    "1p.json",
+    "The live config under its older name; travels key by key like 1p.json.",
   ),
-  pathOwner("leave", "state", "easy.json.*", "The config backup ring and last-good copies; the target keeps its own."),
-  pathOwner("leave", "state", "openclaw.json.*", "The config backup ring under the older name."),
+  pathOwner("leave", "state", "1p.json.*", "The config backup ring and last-good copies; the target keeps its own."),
+  pathOwner("leave", "state", "1p.json.*", "The config backup ring under the older name."),
   pathOwner("leave", "state", "config-backups", "Gateway config backups; the target keeps its own."),
   pathOwner(
     "leave",
     "state",
-    "openclaw-agents-backup.json",
+    "player-one-agents-backup.json",
     "The agent-files migration's safety copy of the old agents list.",
   ),
-  pathOwner("leave", "state", "openclaw-agents-backup.json.*", "The agent-files migration's pending copy."),
+  pathOwner("leave", "state", "player-one-agents-backup.json.*", "The agent-files migration's pending copy."),
 
   // -------------------------------------------------------------------------
   // state/: markers and caches
   // -------------------------------------------------------------------------
   pathOwner("keepTarget", "state", ".*.done", MARKER),
   pathOwner("keepTarget", "state", ".setup-done", MARKER),
-  pathOwner("keepTarget", "state", ".easy-volume-ownership-*", MARKER),
+  pathOwner("keepTarget", "state", ".player-one-volume-ownership-*", MARKER),
   pathOwner("keepTarget", "state", MIGRATION_MARKERS_DIR, MARKER),
   pathOwner("leave", "state", ".node-compile-cache", "Node's compile cache."),
   pathOwner("leave", "state", ".restore", "A restore's own staging and journal; never backed up."),
@@ -269,8 +269,8 @@ export const CENSUS: readonly CensusEntry[] = [
   // -------------------------------------------------------------------------
   // state/: databases
   // -------------------------------------------------------------------------
-  pathOwner("leave", "state", "easy.db", PER_TABLE),
-  pathOwner("leave", "state", "easy.db-*", LIVE_DB_FILE),
+  pathOwner("leave", "state", "1p.db", PER_TABLE),
+  pathOwner("leave", "state", "1p.db-*", LIVE_DB_FILE),
   pathOwner(
     "leave",
     "state",
@@ -478,16 +478,16 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("leave", "cfg", "tools", "Installed tools (decision 2)."),
 
   // -------------------------------------------------------------------------
-  // home/: resolveEasyConfigHome()
+  // home/: resolvePlayerOneConfigHome()
   // -------------------------------------------------------------------------
-  pathOwner("keepTarget", "home", ".easy-volume-ownership-*", MARKER),
+  pathOwner("keepTarget", "home", ".player-one-volume-ownership-*", MARKER),
   pathOwner(
     "keepTarget",
     "home",
-    "openclaw.json",
+    "1p.json",
     "A compatibility link to the live config, or on older tenants the search indexer's own tree; the target keeps its own.",
   ),
-  pathOwner("keepTarget", "home", "easy.json", "A compatibility link to the live config; the target keeps its own."),
+  pathOwner("keepTarget", "home", "1p.json", "A compatibility link to the live config; the target keeps its own."),
   packedBy(
     "home",
     "workspaces",
@@ -526,96 +526,96 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("leave", "home", "logs", "Operational logs."),
 
   // -------------------------------------------------------------------------
-  // easy.db tables
+  // 1p.db tables
   // -------------------------------------------------------------------------
-  table("easy.db", "projects", { owner: "projectGraph" }, "Projects travel in the manifest's project graph."),
-  table("easy.db", "project_links", { owner: "projectGraph" }, "Project memberships travel in the project graph."),
-  table("easy.db", "global_links", { owner: "projectGraph" }, "Global links travel in the project graph."),
+  table("1p.db", "projects", { owner: "projectGraph" }, "Projects travel in the manifest's project graph."),
+  table("1p.db", "project_links", { owner: "projectGraph" }, "Project memberships travel in the project graph."),
+  table("1p.db", "global_links", { owner: "projectGraph" }, "Global links travel in the project graph."),
   table(
-    "easy.db",
+    "1p.db",
     "fold_sources",
     { owner: "projectGraph" },
     "Fold bindings travel as portable intent and are rebuilt on the target's Fold.",
   ),
   table(
-    "easy.db",
+    "1p.db",
     // search-scope-allow: the census names the table's owner for a backup; it reads no row and decides no search.
     "project_fold_sources",
     { owner: "projectGraph" },
     "Project Fold sources travel in the project graph.",
   ),
   table(
-    "easy.db",
+    "1p.db",
     "session_index",
     { owner: "packer", packer: "chat" },
     "Each chat's catalogue row travels with the chat.",
   ),
   table(
-    "easy.db",
+    "1p.db",
     "session_projects",
     { owner: "packer", packer: "chat" },
     "Each chat's projects travel with the chat.",
   ),
-  table("easy.db", "ui_preferences", { owner: "instance" }, "The operator's UI preferences."),
+  table("1p.db", "ui_preferences", { owner: "instance" }, "The operator's UI preferences."),
   table(
-    "easy.db",
+    "1p.db",
     "api_keys",
     { owner: "instance", secret: true, filter: API_KEYS_CARRIED },
     "API keys (their digests authorise callers); never the runtime's own service key. They arrive revoked, to be reissued.",
   ),
-  table("easy.db", "api_key_usage", { owner: "instance", secret: true }, "API key usage, kept with its keys."),
-  table("easy.db", "engram_coordinator_settings", { owner: "instance" }, "Memory coordinator settings."),
-  table("easy.db", "engram_memory_settings", { owner: "instance" }, "Per-space memory settings."),
-  table("easy.db", "engram_runs", { owner: "instance" }, "Memory run history."),
-  table("easy.db", "engram_run_history_daily", { owner: "instance" }, "Memory run history, by day."),
-  table("easy.db", "engram_queue", { owner: "leave" }, "Queued memory runs, in flight on the source."),
-  table("easy.db", "entry_aliases", { owner: "instance" }, "Entry aliases."),
-  table("easy.db", "project_browser_profiles", { owner: "instance" }, "Which browser profile each project uses."),
+  table("1p.db", "api_key_usage", { owner: "instance", secret: true }, "API key usage, kept with its keys."),
+  table("1p.db", "engram_coordinator_settings", { owner: "instance" }, "Memory coordinator settings."),
+  table("1p.db", "engram_memory_settings", { owner: "instance" }, "Per-space memory settings."),
+  table("1p.db", "engram_runs", { owner: "instance" }, "Memory run history."),
+  table("1p.db", "engram_run_history_daily", { owner: "instance" }, "Memory run history, by day."),
+  table("1p.db", "engram_queue", { owner: "leave" }, "Queued memory runs, in flight on the source."),
+  table("1p.db", "entry_aliases", { owner: "instance" }, "Entry aliases."),
+  table("1p.db", "project_browser_profiles", { owner: "instance" }, "Which browser profile each project uses."),
   table(
-    "easy.db",
+    "1p.db",
     "a2a_peers",
     { owner: "instance", filter: A2A_PEERS_CARRIED },
     "A2A pairings; domain-bound, restored only for the same domain; never this instance's own identity row.",
   ),
-  table("easy.db", "a2a_grants", { owner: "instance" }, "A2A grants; domain-bound."),
-  table("easy.db", "a2a_content_grants", { owner: "instance" }, "A2A content grants; domain-bound."),
-  table("easy.db", "a2a_contexts", { owner: "instance" }, "A2A conversation contexts; domain-bound."),
-  table("easy.db", "a2a_chat_invites", { owner: "instance" }, "A2A chat invites; domain-bound."),
-  table("easy.db", "a2a_imported_agents", { owner: "instance" }, "Agents imported from peers; domain-bound."),
-  table("easy.db", "a2a_published_agents", { owner: "instance" }, "Agents published to peers; domain-bound."),
-  table("easy.db", "a2a_open_conversations", { owner: "instance" }, "Open A2A conversations; domain-bound."),
-  table("easy.db", "a2a_open_publications", { owner: "instance" }, "Open A2A publications; domain-bound."),
-  table("easy.db", "a2a_pairing_requests", { owner: "instance" }, "A2A pairing requests; domain-bound."),
-  table("easy.db", "a2a_tasks", { owner: "instance" }, "A2A task history; domain-bound."),
-  table("easy.db", "a2a_file_transfers", { owner: "leave" }, "A2A file transfers, in flight on the source."),
-  table("easy.db", "a2a_seen_nonces", { owner: "leave" }, "A2A replay nonces, in flight."),
-  table("easy.db", "instance_transfer_sets", { owner: "leave" }, "Instance transfers, in flight."),
-  table("easy.db", "instance_transfer_files", { owner: "leave" }, "Instance transfer files, in flight."),
-  table("easy.db", "connection_oauth_intents", { owner: "leave" }, "OAuth connection attempts, in flight."),
-  table("easy.db", "session_input_queue", { owner: "leave" }, "The session input queue, in flight."),
-  table("easy.db", "session_input_receipts", { owner: "leave" }, "Session input receipts, in flight."),
-  table("easy.db", "chat_history_index", { owner: "rebuild" }, "The chat search index."),
-  table("easy.db", "chat_history_offsets", { owner: "rebuild" }, "Chat history offsets."),
-  table("easy.db", "compaction_reports", { owner: "rebuild" }, "Compaction reports."),
-  table("easy.db", "session_locator_state", { owner: "rebuild" }, "Session locator state."),
-  table("easy.db", "session_turn_state", { owner: "rebuild" }, "Turn state."),
-  table("easy.db", "media_audio_transcript_checkpoints", { owner: "rebuild" }, "Audio transcription checkpoints."),
+  table("1p.db", "a2a_grants", { owner: "instance" }, "A2A grants; domain-bound."),
+  table("1p.db", "a2a_content_grants", { owner: "instance" }, "A2A content grants; domain-bound."),
+  table("1p.db", "a2a_contexts", { owner: "instance" }, "A2A conversation contexts; domain-bound."),
+  table("1p.db", "a2a_chat_invites", { owner: "instance" }, "A2A chat invites; domain-bound."),
+  table("1p.db", "a2a_imported_agents", { owner: "instance" }, "Agents imported from peers; domain-bound."),
+  table("1p.db", "a2a_published_agents", { owner: "instance" }, "Agents published to peers; domain-bound."),
+  table("1p.db", "a2a_open_conversations", { owner: "instance" }, "Open A2A conversations; domain-bound."),
+  table("1p.db", "a2a_open_publications", { owner: "instance" }, "Open A2A publications; domain-bound."),
+  table("1p.db", "a2a_pairing_requests", { owner: "instance" }, "A2A pairing requests; domain-bound."),
+  table("1p.db", "a2a_tasks", { owner: "instance" }, "A2A task history; domain-bound."),
+  table("1p.db", "a2a_file_transfers", { owner: "leave" }, "A2A file transfers, in flight on the source."),
+  table("1p.db", "a2a_seen_nonces", { owner: "leave" }, "A2A replay nonces, in flight."),
+  table("1p.db", "instance_transfer_sets", { owner: "leave" }, "Instance transfers, in flight."),
+  table("1p.db", "instance_transfer_files", { owner: "leave" }, "Instance transfer files, in flight."),
+  table("1p.db", "connection_oauth_intents", { owner: "leave" }, "OAuth connection attempts, in flight."),
+  table("1p.db", "session_input_queue", { owner: "leave" }, "The session input queue, in flight."),
+  table("1p.db", "session_input_receipts", { owner: "leave" }, "Session input receipts, in flight."),
+  table("1p.db", "chat_history_index", { owner: "rebuild" }, "The chat search index."),
+  table("1p.db", "chat_history_offsets", { owner: "rebuild" }, "Chat history offsets."),
+  table("1p.db", "compaction_reports", { owner: "rebuild" }, "Compaction reports."),
+  table("1p.db", "session_locator_state", { owner: "rebuild" }, "Session locator state."),
+  table("1p.db", "session_turn_state", { owner: "rebuild" }, "Turn state."),
+  table("1p.db", "media_audio_transcript_checkpoints", { owner: "rebuild" }, "Audio transcription checkpoints."),
   // Cards in chats (planning/ui-cards). Created by boot migrations, not by
-  // easy-db's own schema; the census test runs those migrations to see them.
+  // player-one-db's own schema; the census test runs those migrations to see them.
   table(
-    "easy.db",
+    "1p.db",
     "ui_instances",
     { owner: "rebuild" },
     "Cards shown in chats: a cache and an answer lock, rebuilt from each chat's transcript when a card is read.",
   ),
   table(
-    "easy.db",
+    "1p.db",
     "ui_card_deliveries",
     { owner: "leave" },
     "Where cards were projected to channel chats, for settling those messages; a restored card answers in its web card.",
   ),
-  table("easy.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
-  table("easy.db", "easy_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),
+  table("1p.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
+  table("1p.db", "player_one_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),
 
   // -------------------------------------------------------------------------
   // orchestration.db tables

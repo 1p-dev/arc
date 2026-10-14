@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { writeJsonAtomic } from "easy/plugin-sdk/infra-runtime";
-import { resolveStateDir } from "easy/plugin-sdk/state-paths";
+import { writeJsonAtomic } from "player-one/plugin-sdk/infra-runtime";
+import { resolveStateDir } from "player-one/plugin-sdk/state-paths";
 
 const STORE_VERSION = 2;
 

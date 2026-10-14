@@ -58,7 +58,7 @@ export type RowAction = {
 };
 
 /**
- * A submenu's content as a bottom sheet, for a phone and for the Easy Rider
+ * A submenu's content as a bottom sheet, for a phone and for the Sidekick
  * side panel. A Radix submenu opens BESIDE its parent and assumes the room
  * for it; a 288 px picker off a 200 px row menu has no such room in a 460 px
  * column or on a phone, and every way of drawing it over the parent instead
@@ -93,8 +93,8 @@ export function RowActionSheet({ action, onClose }: { action: RowAction | null; 
 
 /** Whether submenus open as bottom sheets here (RowActionSheet). */
 export function useSubmenusAsSheets(): boolean {
-  const { mobile, riderPanel } = useSurface();
-  return mobile || riderPanel;
+  const { mobile, sidekickPanel } = useSurface();
+  return mobile || sidekickPanel;
 }
 
 /**

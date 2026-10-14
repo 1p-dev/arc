@@ -2,7 +2,7 @@
 name: analytics-tracking-setup-pro
 description: "Hard-won tracking implementation: dedup, consent-mode modeling thresholds, dataLayer race conditions, and what server-side actually buys you."
 parent: growth-core
-metadata: {"easy": {"emoji": "🔗", "always": false}}
+metadata: {"player-one": {"emoji": "🔗", "always": false}}
 disable-model-invocation: true
 ---
 

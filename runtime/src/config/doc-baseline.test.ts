@@ -21,7 +21,7 @@ describe("config doc baseline", () => {
   // #806: the generator spread process.env into discovery, so a catalog named by a host variable
   // relabelled channels.mcp in the committed baseline. The sources are the checkout's alone now.
   it("reads channel metadata from the checkout alone, whatever the host environment says", () => {
-    const hostDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-config-doc-host-"));
+    const hostDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-config-doc-host-"));
     const catalogPath = path.join(hostDir, "catalog.json");
     fs.writeFileSync(
       catalogPath,
@@ -34,8 +34,8 @@ describe("config doc baseline", () => {
         ],
       }),
     );
-    vi.stubEnv("EASY_PLUGIN_CATALOG_PATHS", catalogPath);
-    vi.stubEnv("EASY_STATE_DIR", hostDir);
+    vi.stubEnv("PLAYER_ONE_PLUGIN_CATALOG_PATHS", catalogPath);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", hostDir);
 
     const sources = openConfigDocBaselineSources(RUNTIME_ROOT);
     try {

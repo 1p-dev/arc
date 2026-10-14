@@ -45,7 +45,7 @@ type CapacityCache = {
 // other until its own window turned over.
 // `provider-capacity.plugin-graph.test.ts` proves the two graphs share it.
 const cache: CapacityCache = resolveGlobalSingleton(
-  Symbol.for("easy.jobs.orchestrator.provider-capacity-cache"),
+  Symbol.for("player-one.jobs.orchestrator.provider-capacity-cache"),
   () => ({ value: null }),
 );
 

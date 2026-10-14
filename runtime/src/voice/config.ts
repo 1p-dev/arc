@@ -9,10 +9,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
-import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
-import { resolveEasyConfigPath } from "../canon/paths.js";
+import { PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
+import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 const CONFIG_FILENAME = "voice-config.json";
@@ -20,7 +20,7 @@ const CONFIG_FILENAME = "voice-config.json";
 /**
  * Resolve the shared voice-bot tunnel URL. Env var wins (production stays
  * deterministic); local-dev falls back to `voice.botUrl` in
- * openclaw.json so `pnpm gateway:dev` — which doesn't export
+ * 1p.json so `pnpm gateway:dev` — which doesn't export
  * VOICE_BOT_URL — can still bring voice up after a supervisor restart.
  * Cached after the first lookup; restart the runtime to pick up edits.
  */
@@ -30,19 +30,19 @@ type VoiceBotUrlCache = {
 };
 
 // One memo per process, not one per module evaluation. The plugin loader builds
-// a second graph over `easy/plugin-sdk/*`, and these two answers gate different
+// a second graph over `player-one/plugin-sdk/*`, and these two answers gate different
 // things: `getVoiceBotUrl` decides whether the tunnel client is created at all,
 // while `hasVoiceBotUrl` decides what `voice.config.get` reports to the UI as
 // `voiceEnabled`. Two memos filled from the file at different moments can
 // disagree, and the disagreement reads as "voice is enabled but no tunnel".
-const urlCache = resolveGlobalSingleton<VoiceBotUrlCache>(Symbol.for("easy.voice.bot-url-cache"), () => ({}));
+const urlCache = resolveGlobalSingleton<VoiceBotUrlCache>(Symbol.for("player-one.voice.bot-url-cache"), () => ({}));
 
 function readVoiceBotUrlFromConfig(): string | undefined {
   if (urlCache.botUrl !== undefined) {
     return urlCache.botUrl ?? undefined;
   }
   try {
-    const parsed = JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as {
+    const parsed = JSON.parse(fs.readFileSync(resolvePlayerOneConfigPath(), "utf-8")) as {
       voice?: { botUrl?: unknown };
     };
     const url = parsed?.voice?.botUrl;
@@ -57,7 +57,7 @@ function readVoiceBotUrlFromConfig(): string | undefined {
  * Same fallback pattern as readVoiceBotUrlFromConfig but for the
  * browser-facing public URL the runtime returns to the UI. Env var wins
  * (production); local-dev falls back to `voice.publicBotUrl` in
- * openclaw.json so the Voice page can start a call without
+ * 1p.json so the Voice page can start a call without
  * an explicit VOICE_BOT_PUBLIC_URL export.
  */
 function readVoiceBotPublicUrlFromConfig(): string | undefined {
@@ -65,7 +65,7 @@ function readVoiceBotPublicUrlFromConfig(): string | undefined {
     return urlCache.publicBotUrl ?? undefined;
   }
   try {
-    const parsed = JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as {
+    const parsed = JSON.parse(fs.readFileSync(resolvePlayerOneConfigPath(), "utf-8")) as {
       voice?: { publicBotUrl?: unknown };
     };
     const url = parsed?.voice?.publicBotUrl;
@@ -124,16 +124,16 @@ export type AgentVoiceConfig = {
  * (either spelling) wins in both branches, because the live config is at that
  * path whatever state directory a caller names; without it the canon answers
  * the config file inside `stateDir`, which is what a caller passing `stateDir`
- * means. The explicit stateDir is pinned under the EASY spelling: internal
+ * means. The explicit stateDir is pinned under the PLAYER_ONE spelling: internal
  * construction under the legacy name fired a false [deprecated-env] notice on
- * a clean host, and lost to a host-set EASY_STATE_DIR so the caller's stateDir
+ * a clean host, and lost to a host-set PLAYER_ONE_STATE_DIR so the caller's stateDir
  * was silently ignored (R1/D1, 2026-09-02).
  */
 function resolveConfigPathFor(stateDir?: string): string {
   const explicit = stateDir?.trim();
   return explicit
-    ? resolveEasyConfigPath({ ...process.env, [EASY_STATE_DIR_ENV.easy]: explicit })
-    : resolveEasyConfigPath();
+    ? resolvePlayerOneConfigPath({ ...process.env, [PLAYER_ONE_STATE_DIR_ENV.easy]: explicit })
+    : resolvePlayerOneConfigPath();
 }
 
 /**
@@ -151,10 +151,10 @@ function resolveConfigPathFor(stateDir?: string): string {
  * the answer is the authority's default rather than a local invention.
  */
 function resolveWorkspace(agentId: string, stateDir?: string): string {
-  let config: EasyConfig = {} as EasyConfig;
+  let config: PlayerOneConfig = {} as PlayerOneConfig;
   try {
     config = composeAgentsIntoConfig(
-      JSON.parse(fs.readFileSync(resolveConfigPathFor(stateDir), "utf-8")) as EasyConfig,
+      JSON.parse(fs.readFileSync(resolveConfigPathFor(stateDir), "utf-8")) as PlayerOneConfig,
     );
   } catch {
     // No readable config: the authority's own defaults decide.

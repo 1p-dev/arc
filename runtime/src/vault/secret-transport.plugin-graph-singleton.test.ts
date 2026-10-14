@@ -6,7 +6,7 @@ import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plug
 import { vaultClear, vaultInvalidate, vaultResolve, vaultSize, vaultStore } from "./secret-transport.js";
 
 /**
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so this module is evaluated a SECOND time in a
  * registry of its own. The secret transport is a rendezvous across that split:
  * `plugin/src/http-handler.ts` mints a token through the seam when the UI
@@ -17,7 +17,7 @@ import { vaultClear, vaultInvalidate, vaultResolve, vaultSize, vaultStore } from
  *
  * These tests hold both graphs at once and assert they meet. The store and its
  * sweep timer are held on
- * `resolveGlobalSingleton(Symbol.for("easy.vault.secret-transport"))` for
+ * `resolveGlobalSingleton(Symbol.for("player-one.vault.secret-transport"))` for
  * exactly that reason.
  */
 
@@ -31,7 +31,7 @@ describe("vault secret transport across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of this module in its graph.
-    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
@@ -41,7 +41,7 @@ describe("vault secret transport across plugin loader module graphs", () => {
     pluginGraph = (await jiti.import(
       join(dirname(fileURLToPath(import.meta.url)), "secret-transport.ts"),
     )) as TransportModule;
-    // The transport trio left the easy-vault-tools seam with chunk 23's http
+    // The transport trio left the player-one-vault-tools seam with chunk 23's http
     // move; the proof compiles the module by path -- the same second evaluation
     // any transitive plugin-graph import gets.
   });

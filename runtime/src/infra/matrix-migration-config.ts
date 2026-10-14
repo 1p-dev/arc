@@ -11,7 +11,7 @@ import {
   resolveMatrixCredentialsPath,
   resolveMatrixDefaultOrOnlyAccountId,
 } from "../../extensions/matrix/runtime-api.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../routing/session-key.js";
 
@@ -69,11 +69,11 @@ function resolveGlobalMatrixEnvConfig(env: NodeJS.ProcessEnv): {
   };
 }
 
-function resolveMatrixAccountConfigEntry(cfg: EasyConfig, accountId: string): Record<string, unknown> | null {
+function resolveMatrixAccountConfigEntry(cfg: PlayerOneConfig, accountId: string): Record<string, unknown> | null {
   return findMatrixAccountEntry(cfg, accountId);
 }
 
-function resolveMatrixFlatStoreSelectionNote(cfg: EasyConfig, accountId: string): string | undefined {
+function resolveMatrixFlatStoreSelectionNote(cfg: PlayerOneConfig, accountId: string): string | undefined {
   if (resolveConfiguredMatrixAccountIds(cfg).length <= 1) {
     return undefined;
   }
@@ -81,7 +81,7 @@ function resolveMatrixFlatStoreSelectionNote(cfg: EasyConfig, accountId: string)
 }
 
 export function resolveMatrixMigrationConfigFields(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   accountId: string;
 }): {
@@ -167,7 +167,7 @@ export function credentialsMatchResolvedIdentity(
 }
 
 export function resolveMatrixMigrationAccountTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   accountId: string;
 }): MatrixMigrationAccountTarget | null {
@@ -207,7 +207,7 @@ export function resolveMatrixMigrationAccountTarget(params: {
 }
 
 export function resolveLegacyMatrixFlatStoreTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   detectedPath: string;
   detectedKind: MatrixLegacyFlatStoreKind;

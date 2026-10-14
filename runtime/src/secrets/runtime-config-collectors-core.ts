@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { collectTtsApiKeyAssignments } from "./runtime-config-collectors-tts.js";
 import { evaluateGatewayAuthSurfaceStates } from "./runtime-gateway-auth-surfaces.js";
 import { collectSecretInputAssignment, type ResolverContext, type SecretDefaults } from "./runtime-shared.js";
@@ -97,7 +97,7 @@ function collectSkillAssignments(params: {
 }
 
 function collectAgentMemorySearchAssignments(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -180,7 +180,7 @@ function collectAgentMemorySearchAssignments(params: {
 }
 
 function collectTalkAssignments(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -220,7 +220,7 @@ function collectTalkAssignments(params: {
 }
 
 function collectGatewayAssignments(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -290,7 +290,7 @@ function collectGatewayAssignments(params: {
 }
 
 function collectMessagesTtsAssignments(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -307,7 +307,7 @@ function collectMessagesTtsAssignments(params: {
 }
 
 function collectCronAssignments(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -328,7 +328,7 @@ function collectCronAssignments(params: {
 }
 
 function collectHooksAssignments(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -355,7 +355,7 @@ function collectHooksAssignments(params: {
 }
 
 function collectSandboxSshAssignments(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -433,7 +433,7 @@ function collectSandboxSshAssignments(params: {
 }
 
 function collectVoiceCallPluginAssignments(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -497,7 +497,7 @@ function collectVoiceCallPluginAssignments(params: {
 }
 
 export function collectCoreConfigAssignments(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {

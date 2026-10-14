@@ -38,7 +38,7 @@ export const MCP_SCOPE_CHOICES: ReadonlyArray<{ scope: Exclude<McpScope, "mcp.ow
   { scope: "mcp.chat", label: "Chat", hint: "Start chats with agents and add messages to them." },
   { scope: "mcp.decide", label: "Decide", hint: "Answer the decisions waiting for you." },
   { scope: "mcp.notify", label: "Notify", hint: "Send you a notification." },
-  { scope: "mcp.memory", label: "Memory", hint: "Search and read what Easy knows." },
+  { scope: "mcp.memory", label: "Memory", hint: "Search and read what Player One knows." },
 ];
 
 /** The owner switch's name wherever a key's scopes are listed. */

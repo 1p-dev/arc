@@ -9,7 +9,7 @@ import {
   TUI,
 } from "@earendil-works/pi-tui";
 import { resolveAgentIdByWorkspacePath, resolveDefaultAgentId } from "../agents/agent-scope.js";
-import { loadConfig, type EasyConfig } from "../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import {
   buildAgentMainSessionKey,
   normalizeAgentId,
@@ -69,7 +69,7 @@ export function resolveTuiSessionKey(params: {
 }
 
 export function resolveInitialTuiAgentId(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   fallbackAgentId: string;
   initialSessionInput?: string;
   cwd?: string;
@@ -96,8 +96,8 @@ export function resolveGatewayDisconnectState(reason?: string): {
   if (/pairing required/i.test(reasonLabel)) {
     return {
       connectionStatus: `gateway disconnected: ${reasonLabel}`,
-      activityStatus: "pairing required: run openclaw devices list",
-      pairingHint: "Pairing required. Run `openclaw devices list`, approve your request ID, then reconnect.",
+      activityStatus: "pairing required: run 1p devices list",
+      pairingHint: "Pairing required. Run `1p devices list`, approve your request ID, then reconnect.",
     };
   }
   return {
@@ -449,7 +449,7 @@ export async function runTui(opts: TuiOptions) {
     const sessionLabel = formatSessionKey(currentSessionKey);
     const agentLabel = formatAgentLabel(currentAgentId);
     header.setText(
-      theme.header(`openclaw tui - ${client.connection.url} - agent ${agentLabel} - session ${sessionLabel}`),
+      theme.header(`1p tui - ${client.connection.url} - agent ${agentLabel} - session ${sessionLabel}`),
     );
   };
 

@@ -2,7 +2,7 @@
 name: watchers
 description: "Set up a watcher or trigger without a flow: watch a file and say when it changes, poll an API and notify when a value changes, or take an inbound webhook and message someone. Read before arming any watch, poll or notify-on-event. Covers the one-shot file watcher, the durable poll watcher, change detection, self-disable and the pre-flight notify self-test. Triggers: watch this file, tell me when it changes, poll an API, alert me when, ping me if."
 metadata:
-  easy:
+  player-one:
     emoji: "👁️"
     always: false
 disable-model-invocation: true
@@ -21,12 +21,12 @@ A watcher is built from two halves: **detect** (notice the event/condition) and 
 Before you background anything, send the notification **once in the foreground** and assert it succeeded. A backgrounded watcher's errors go to a log nobody reads; a bad recipient or flag then fails silently forever. The self-test is also the "armed" confirmation the user sees.
 
 ```bash
-easy message send --channel telegram -t <chat_id> -m "👁️ watcher armed: <what it watches>" \
+1p message send --channel telegram -t <chat_id> -m "👁️ watcher armed: <what it watches>" \
   || { echo "notify self-test FAILED -- not arming"; exit 1; }
 # only reach here if the notification actually went out -- now arm the watcher
 ```
 
-**The recipient flag is `-t` / `--target`.** This is the canonical flag on `easy message send`; `--to` is accepted as an alias (it is the flag `cron edit` uses), but write `-t`. Mixing them up (`--to` on `message send`) used to fail outright -- that was the original #108 footgun.
+**The recipient flag is `-t` / `--target`.** This is the canonical flag on `1p message send`; `--to` is accepted as an alias (it is the flag `cron edit` uses), but write `-t`. Mixing them up (`--to` on `message send`) used to fail outright -- that was the original #108 footgun.
 
 ## Shape 1 -- instant file watcher (ephemeral)
 
@@ -34,17 +34,17 @@ For "tell me the moment this file changes", use a one-shot `inotifywait` (on the
 
 ```bash
 # self-test first (see above), then:
-STATE_DIR="${EASY_STATE_DIR:-$HOME/.openclaw}"   # the State dir from your system prompt
+STATE_DIR="${PLAYER_ONE_STATE_DIR:-$HOME/.1p}"   # the State dir from your system prompt
 nohup sh -c '
   inotifywait -e close_write,delete,modify,moved_to "<path>" &&
-  easy message send --channel telegram -t <chat_id> -m "<path> changed"
+  1p message send --channel telegram -t <chat_id> -m "<path> changed"
 ' >> "$STATE_DIR/watch-<name>.log" 2>&1 &
 echo "$!" > "$STATE_DIR/watch-<name>.pid"   # recoverable PID, not a discarded $!
 ```
 
 - **Events that matter:** `close_write` (file written and closed -- the usual "it changed"), `delete`, `modify`, `moved_to` (atomic-rename saves, which many editors do, land as `moved_to`, not `modify`). Watch a directory for new files with `moved_to,create`.
-- **It does not survive a restart.** A `nohup` process lives in ephemeral space -- only the State directory and `~/.openclaw` persist across an image roll; the rest of home, `/tmp`, and running processes do not. So this shape is for "watch until the next event or the next restart, whichever comes first". If it must survive restarts, use Shape 2.
-- **Log and PID to the State directory,** not `/tmp` -- so you can find and kill the watcher later (`kill "$(cat "$STATE_DIR/watch-<name>.pid")"`) instead of orphaning it and spawning a second, double-firing copy on the next run. Resolve the State dir from your system prompt rather than hardcoding `~/.openclaw`: it is a separate mount on k8s tenants, and a sandboxed agent's home is not the runtime's home.
+- **It does not survive a restart.** A `nohup` process lives in ephemeral space -- only the State directory and `~/.1p` persist across an image roll; the rest of home, `/tmp`, and running processes do not. So this shape is for "watch until the next event or the next restart, whichever comes first". If it must survive restarts, use Shape 2.
+- **Log and PID to the State directory,** not `/tmp` -- so you can find and kill the watcher later (`kill "$(cat "$STATE_DIR/watch-<name>.pid")"`) instead of orphaning it and spawning a second, double-firing copy on the next run. Resolve the State dir from your system prompt rather than hardcoding `~/.1p`: it is a separate mount on k8s tenants, and a sandboxed agent's home is not the runtime's home.
 
 ## Shape 2 -- durable poll watcher (survives restarts)
 
@@ -57,7 +57,7 @@ The job's prompt does three things each fire: re-check, deliver only on change, 
 
 So the poll prompt pattern is: **fetch the value -> `watch-state(value)` -> notify the user only if `changed` is true AND `firstObservation` is false -> if the condition is now permanently satisfied, `disable-self`; otherwise exit quietly.** (On the very first run, `firstObservation` is true: record the baseline silently, do not alert.) Deliver via the task's own `announce` delivery (see `cron-scheduling`), or `message send -t -m` inside the run.
 
-A shell command inside a scheduled run can also read **`$EASY_CRON_JOB_ID`** (injected into the run's exec environment) -- so a shell-driven poll can self-disable with `easy cron edit "$EASY_CRON_JOB_ID" --disable`. Prefer the `disable-self` action when the agent is doing the checking; the env var is for watchers written as raw shell.
+A shell command inside a scheduled run can also read **`$PLAYER_ONE_CRON_JOB_ID`** (injected into the run's exec environment) -- so a shell-driven poll can self-disable with `1p cron edit "$PLAYER_ONE_CRON_JOB_ID" --disable`. Prefer the `disable-self` action when the agent is doing the checking; the env var is for watchers written as raw shell.
 
 ## Triggers -- inbound webhooks (no flow needed)
 
@@ -79,4 +79,4 @@ The platform runs internal filesystem watchers (workspace, skills refresh, confi
 - Which lane a deferred/recurring request belongs on -> `schedule-router`.
 - Watching blogs / RSS / Atom feeds specifically -> `blogwatcher` (a purpose-built CLI; better than a hand-rolled poll for feeds).
 - A Flowdown trigger that will not fire / fires too often -> `trigger-debugging`.
-- Sending the notification (channels, recipient formats) -> the `easy message` CLI (`message send --channel <c> -t <recipient>`).
+- Sending the notification (channels, recipient formats) -> the `1p message` CLI (`message send --channel <c> -t <recipient>`).

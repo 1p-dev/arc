@@ -297,7 +297,7 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                           {provider.managedBy === "channel-adapter" && (
                             <span
                               className="inline-flex shrink-0 text-muted-foreground"
-                              title="Core system: managed by the Easy runtime config. Toggling will edit the channel config directly."
+                              title="Core system: managed by the Player One runtime config. Toggling will edit the channel config directly."
                               aria-label="Core system provider"
                             >
                               <Lock className="h-3.5 w-3.5" />

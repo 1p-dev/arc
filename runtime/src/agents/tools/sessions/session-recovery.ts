@@ -6,8 +6,8 @@
  * These three tools (oc_sessions_repoint, oc_sessions_reload,
  * oc_sessions_cache_status) exist for one reason: the v0.2.15 update flow
  * needs the LLM to call the new runtime RPCs sessions.repoint, sessions.reload,
- * and sessions.cache_status, and the bundled Easy `runtime` tool's
- * GATEWAY_ACTIONS enum (in openclaw/src/agents/tools/gateway-tool.ts) is a
+ * and sessions.cache_status, and the bundled Player One `runtime` tool's
+ * GATEWAY_ACTIONS enum (in player-one/src/agents/tools/gateway-tool.ts) is a
  * fixed allowlist that doesn't include them. Driving the same RPCs from
  * a node script via the loopback WebSocket proved unreliable (connection
  * races, auth-challenge edge cases on a freshly-restarted runtime), so we
@@ -26,7 +26,7 @@
  *   removal sites: this file, the register lines in plugin/index.ts, and
  *   the `export` markers in runtime/src/gateway/loopback/client.ts.
  *
- * Authentication: the plugin process is given EASY_GATEWAY_TOKEN at
+ * Authentication: the plugin process is given PLAYER_ONE_GATEWAY_TOKEN at
  * boot. Using the same loopback pattern as the shared client keeps
  * the auth path identical and avoids reinventing the device-key dance.
  */
@@ -200,7 +200,7 @@ async function adoptSession(
     return { payload, indexed };
   } catch (error) {
     throw new Error(
-      `session was adopted but easy.db chat-catalogue import failed: ${error instanceof Error ? error.message : String(error)}`,
+      `session was adopted but 1p.db chat-catalogue import failed: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
@@ -1298,7 +1298,7 @@ export function createSessionsRestoreFromArchiveTool() {
       } catch (e) {
         return err(
           "chat_catalogue_error",
-          `Session was restored and adopted, but the easy.db chat catalogue could not be updated: ${e instanceof Error ? e.message : String(e)}`,
+          `Session was restored and adopted, but the 1p.db chat catalogue could not be updated: ${e instanceof Error ? e.message : String(e)}`,
         );
       }
     },
@@ -1314,7 +1314,7 @@ export function createSessionsDeleteTool() {
     name: "oc_sessions_delete",
     label: "Trash or Permanently Delete Chat",
     description:
-      'Move a chat and every linked child chat to the global Trash, or permanently delete the complete subtree\'s runtime entries, captured transcript generations, typed Trash records, parent links and chat-catalogue rows. `mode` defaults to `trash`, which is reversible and preserves live transcripts. Use `mode: "permanent"` only when the operator explicitly wants irreversible deletion. Use `mode: "force_permanent"` only when the operator explicitly asks to remove a broken typed Trash record that normal permanent deletion refused. It purges only the immutable trashed generations and preserves a different current generation at the same key. If the entire requested tree is authoritatively absent, the tool verifies `sessions.delete` for every exact runtime identity and returns `alreadyAbsent: true` without creating a Trash marker. Permission, database and filesystem uncertainty remain errors. Never edit `sessions.db`, `easy.db` or transcript files by hand.',
+      'Move a chat and every linked child chat to the global Trash, or permanently delete the complete subtree\'s runtime entries, captured transcript generations, typed Trash records, parent links and chat-catalogue rows. `mode` defaults to `trash`, which is reversible and preserves live transcripts. Use `mode: "permanent"` only when the operator explicitly wants irreversible deletion. Use `mode: "force_permanent"` only when the operator explicitly asks to remove a broken typed Trash record that normal permanent deletion refused. It purges only the immutable trashed generations and preserves a different current generation at the same key. If the entire requested tree is authoritatively absent, the tool verifies `sessions.delete` for every exact runtime identity and returns `alreadyAbsent: true` without creating a Trash marker. Permission, database and filesystem uncertainty remain errors. Never edit `sessions.db`, `1p.db` or transcript files by hand.',
     parameters: {
       type: "object",
       properties: {
@@ -1457,7 +1457,7 @@ export function createSessionsCacheStatusTool() {
 // same sessionKey -- root entry is a gateway-injected ack ("Model set to ..."
 // / "Model reset to default ..."), `parentId:null`, header `cwd:"/app"` (the
 // runtime process dir, not the agent workspace). The four-surface scan reports
-// GREEN because sessions.db + the easy.db catalogue + the binding cache all agree on
+// GREEN because sessions.db + the 1p.db catalogue + the binding cache all agree on
 // the stub -- they just agree on the wrong file. The chat opens blank and the
 // real conversation sits untouched in the archive next to it.
 //
@@ -1497,7 +1497,7 @@ export function createSessionsFindResetStubsTool() {
     name: "oc_sessions_find_reset_stubs",
     label: "Find Reset-Swapped Chats",
     description:
-      "Find chats that open blank because a reset, usually a `/model` switch, archived the real transcript to `.reset.<ts>` and replaced it with an empty stub. The runtime store in `sessions.db`, the easy.db catalogue and the binding cache can all agree on that stub, so ordinary divergence checks remain green. This read-only tool pairs each stub with the archive made at the same instant and returns `oc_sessions_restore_from_archive` proposals. It also finds runtime rows whose current JSONL is authoritatively absent but has a matching archive. A directory or file probe error is reported, never treated as absence.",
+      "Find chats that open blank because a reset, usually a `/model` switch, archived the real transcript to `.reset.<ts>` and replaced it with an empty stub. The runtime store in `sessions.db`, the 1p.db catalogue and the binding cache can all agree on that stub, so ordinary divergence checks remain green. This read-only tool pairs each stub with the archive made at the same instant and returns `oc_sessions_restore_from_archive` proposals. It also finds runtime rows whose current JSONL is authoritatively absent but has a matching archive. A directory or file probe error is reported, never treated as absence.",
     parameters: {
       type: "object",
       properties: {
@@ -1669,7 +1669,7 @@ export function createSessionsFindResetStubsTool() {
             if (!msg || typeof msg !== "object") {
               continue;
             }
-            // A typed system entry (a mode change, an Easy Rider line, the
+            // A typed system entry (a mode change, a Sidekick line, the
             // trailing context) is written into a fresh chat without anybody
             // speaking, so it is never a turn and never makes a stub real.
             if (isTypedSystemEntry(msg)) {

@@ -13,9 +13,9 @@ import {
   setRuntimeConfigSnapshot,
   writeConfigFile,
 } from "./io.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 
-function createSourceConfig(): EasyConfig {
+function createSourceConfig(): PlayerOneConfig {
   return {
     models: {
       providers: {
@@ -29,7 +29,7 @@ function createSourceConfig(): EasyConfig {
   };
 }
 
-function createRuntimeConfig(): EasyConfig {
+function createRuntimeConfig(): PlayerOneConfig {
   return {
     models: {
       providers: {
@@ -51,7 +51,7 @@ function resetRuntimeConfigState(): void {
 
 describe("runtime config snapshot writes", () => {
   it("returns the source snapshot when runtime snapshot is active", async () => {
-    await withTempHome("easy-config-runtime-source-", async () => {
+    await withTempHome("player-one-config-runtime-source-", async () => {
       const sourceConfig = createSourceConfig();
       const runtimeConfig = createRuntimeConfig();
       try {
@@ -64,8 +64,8 @@ describe("runtime config snapshot writes", () => {
   });
 
   it("skips source projection for non-runtime-derived configs", async () => {
-    await withTempHome("easy-config-runtime-projection-shape-", async () => {
-      const sourceConfig: EasyConfig = {
+    await withTempHome("player-one-config-runtime-projection-shape-", async () => {
+      const sourceConfig: PlayerOneConfig = {
         ...createSourceConfig(),
         gateway: {
           auth: {
@@ -73,7 +73,7 @@ describe("runtime config snapshot writes", () => {
           },
         },
       };
-      const runtimeConfig: EasyConfig = {
+      const runtimeConfig: PlayerOneConfig = {
         ...createRuntimeConfig(),
         gateway: {
           auth: {
@@ -81,7 +81,7 @@ describe("runtime config snapshot writes", () => {
           },
         },
       };
-      const independentConfig: EasyConfig = {
+      const independentConfig: PlayerOneConfig = {
         models: {
           providers: {
             openai: {
@@ -113,8 +113,8 @@ describe("runtime config snapshot writes", () => {
   });
 
   it("preserves source secret refs when writeConfigFile receives runtime-resolved config", async () => {
-    await withTempHome("easy-config-runtime-write-", async (home) => {
-      const configPath = path.join(home, ".openclaw", "openclaw.json");
+    await withTempHome("player-one-config-runtime-write-", async (home) => {
+      const configPath = path.join(home, ".1p", "1p.json");
       const sourceConfig = createSourceConfig();
       const runtimeConfig = createRuntimeConfig();
 
@@ -143,9 +143,9 @@ describe("runtime config snapshot writes", () => {
   });
 
   it("refreshes the runtime snapshot after writes so follow-up reads see persisted changes", async () => {
-    await withTempHome("easy-config-runtime-write-refresh-", async (home) => {
-      const configPath = path.join(home, ".openclaw", "openclaw.json");
-      const sourceConfig: EasyConfig = {
+    await withTempHome("player-one-config-runtime-write-refresh-", async (home) => {
+      const configPath = path.join(home, ".1p", "1p.json");
+      const sourceConfig: PlayerOneConfig = {
         models: {
           providers: {
             openai: {
@@ -156,7 +156,7 @@ describe("runtime config snapshot writes", () => {
           },
         },
       };
-      const runtimeConfig: EasyConfig = {
+      const runtimeConfig: PlayerOneConfig = {
         models: {
           providers: {
             openai: {
@@ -167,7 +167,7 @@ describe("runtime config snapshot writes", () => {
           },
         },
       };
-      const nextRuntimeConfig: EasyConfig = {
+      const nextRuntimeConfig: PlayerOneConfig = {
         ...runtimeConfig,
         gateway: { auth: { mode: "token" as const } },
       };
@@ -217,11 +217,11 @@ describe("runtime config snapshot writes", () => {
   });
 
   it("keeps the last-known-good runtime snapshot active while a specialized refresh is pending", async () => {
-    await withTempHome("easy-config-runtime-refresh-pending-", async (home) => {
-      const configPath = path.join(home, ".openclaw", "openclaw.json");
+    await withTempHome("player-one-config-runtime-refresh-pending-", async (home) => {
+      const configPath = path.join(home, ".1p", "1p.json");
       const sourceConfig = createSourceConfig();
       const runtimeConfig = createRuntimeConfig();
-      const nextRuntimeConfig: EasyConfig = {
+      const nextRuntimeConfig: PlayerOneConfig = {
         ...runtimeConfig,
         gateway: { auth: { mode: "token" as const } },
       };

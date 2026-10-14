@@ -12,14 +12,14 @@ Player One loads skills from six directories, checked in precedence order (highe
 
 | Priority | Source | Path | What goes here |
 |----------|--------|------|----------------|
-| 1 | Workspace | `~/.openclaw/workspaces/<id>/skills/` | Per-workspace skills |
+| 1 | Workspace | `~/.1p/workspaces/<id>/skills/` | Per-workspace skills |
 | 2 | Project agents | Project's `agents/<name>/skills/` | Agent-specific skills in a project |
-| 3 | Personal agents | `~/.openclaw/agents/<name>/skills/` | Agent-specific skills (personal) |
-| 4 | Managed | `~/.openclaw/skills/` | Plugin-synced skills (this is where our plugin writes) |
+| 3 | Personal agents | `~/.1p/agents/<name>/skills/` | Agent-specific skills (personal) |
+| 4 | Managed | `~/.1p/skills/` | Plugin-synced skills (this is where our plugin writes) |
 | 5 | Bundled | Player One's built-in `skills/` | Ships with Player One |
 | 6 | Extra/Plugin | Extension directories | Discovered by recursive scan of extension dirs |
 
-A skill in a higher-priority source shadows one with the same name from a lower source. The plugin writes to priority 4 (`~/.openclaw/skills/`).
+A skill in a higher-priority source shadows one with the same name from a lower source. The plugin writes to priority 4 (`~/.1p/skills/`).
 
 ## Tiered loading
 
@@ -88,7 +88,7 @@ User: "Write a literature review on X"
 Some skills are children of a router skill (e.g. `gws-gmail-send` is a child of `google-workspace`). Children are:
 
 - Stored in `plugin/skill-data/` (not `plugin/skills/`) to avoid Player One's recursive scanner adding them to the prompt
-- Synced to `~/.openclaw/skill-data/` at runtime
+- Synced to `~/.1p/skill-data/` at runtime
 - Excluded from the search index (the parent router handles discovery)
 - Referenced by their parent skill, which tells the agent which child to read
 
@@ -129,7 +129,7 @@ description: "Conduct structured literature reviews with systematic source disco
 tier: deferred
 tags: [research, academic, writing]
 metadata:
-  {"easy": {"emoji": "📖", "category": "research"}}
+  {"player-one": {"emoji": "📖", "category": "research"}}
 ---
 ```
 
@@ -169,14 +169,14 @@ Custom agents can override this via `preloadSkills` in their profile.
 
 1. `discoverSkills()` scans `plugin/skills/` for directories containing SKILL.md
 2. Child skills are discovered from `plugin/skill-data/`
-3. `syncSkillFiles()` writes each skill to `~/.openclaw/skills/` (or `~/.openclaw/skill-data/` for children), skipping unchanged files (MD5 hash comparison)
+3. `syncSkillFiles()` writes each skill to `~/.1p/skills/` (or `~/.1p/skill-data/` for children), skipping unchanged files (MD5 hash comparison)
 4. `generateCatalogue()` creates the `skill-catalogue` SKILL.md pointing agents to the `skills_search` tool
-5. `ensureSkillsEnabled()` updates `openclaw.json` to enable core skills and disable deferred ones
+5. `ensureSkillsEnabled()` updates `1p.json` to enable core skills and disable deferred ones
 6. `buildSearchIndex()` populates the in-memory index
 
 ### Skill notes (NOTES.md)
 
-A skill's accumulated lessons live in `NOTES.md` files keyed by skill name in exactly two homes, decoupled from where the SKILL.md resolves (`src/skill-notes.ts`): the agent's workspace folder (`<workspace>/skills/<name>/`, `save_memory` `scope: "agent"`) and the instance-shared home (`~/.openclaw/custom-skills/<name>/`, `scope: "shared"`, default). The notes folder is created on demand and never contains a copied skill body. `skills_load` attaches both under "Skill notes from user's folder" / "Skill notes from shared folder" (jailed agents: workspace side only). A one-time boot sweep (`migrateLegacySkillNotesToShared`, called from `ensureOrchestrationSkills`, gated by `<stateDir>/migrations/skill-notes-shared-migration.done`) moves any NOTES.md out of the deploy-managed dirs (`skills/`, `skills-<role>/`, `skill-data/`) into the shared home, merging dated entries with dedup; once the marker exists the sweep never runs again on that install.
+A skill's accumulated lessons live in `NOTES.md` files keyed by skill name in exactly two homes, decoupled from where the SKILL.md resolves (`src/skill-notes.ts`): the agent's workspace folder (`<workspace>/skills/<name>/`, `save_memory` `scope: "agent"`) and the instance-shared home (`~/.1p/custom-skills/<name>/`, `scope: "shared"`, default). The notes folder is created on demand and never contains a copied skill body. `skills_load` attaches both under "Skill notes from user's folder" / "Skill notes from shared folder" (jailed agents: workspace side only). A one-time boot sweep (`migrateLegacySkillNotesToShared`, called from `ensureOrchestrationSkills`, gated by `<stateDir>/migrations/skill-notes-shared-migration.done`) moves any NOTES.md out of the deploy-managed dirs (`skills/`, `skills-<role>/`, `skill-data/`) into the shared home, merging dated entries with dedup; once the marker exists the sweep never runs again on that install.
 
 ### Snapshot caching
 
@@ -206,7 +206,7 @@ plugin/
     skill-catalogue/SKILL.md # Core: generated at runtime, points to search
     literature-review/SKILL.md # Deferred: found via search
     ...
-  skill-data/                # Child skills (NOT discovered by Easy scanner)
+  skill-data/                # Child skills (NOT discovered by Player One scanner)
     work-router/SKILL.md     # Child: exact-loaded execution-shape detail
     gws-gmail-send/SKILL.md  # Child of google-workspace
     gws-gmail-read/SKILL.md  # Child of google-workspace

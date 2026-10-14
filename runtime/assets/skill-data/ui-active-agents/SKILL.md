@@ -4,7 +4,7 @@ description: "The Active agents page (/manage/active-agents/by-project): live ag
 tags: [active-agents, running, live, queue, queued, turn-queue, concurrency, budget, pause, paused, resume, stop, streaming, preview, sort, timing, monitor, grouped, chat-links, message-previews, selectors, pause-reasons]
 parent: ui-manage
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F7E2"
 disable-model-invocation: true
 ---

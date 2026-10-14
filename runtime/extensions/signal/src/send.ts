@@ -1,14 +1,14 @@
-import { loadConfig, type EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import { kindFromMime } from "easy/plugin-sdk/media-runtime";
-import { resolveOutboundAttachmentFromUrl } from "easy/plugin-sdk/media-runtime";
+import { loadConfig, type PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
+import { kindFromMime } from "player-one/plugin-sdk/media-runtime";
+import { resolveOutboundAttachmentFromUrl } from "player-one/plugin-sdk/media-runtime";
 import { resolveSignalAccount } from "./accounts.js";
 import { signalRpcRequest } from "./client.js";
 import { markdownToSignalText, type SignalTextStyleRange } from "./format.js";
 import { resolveSignalRpcContext } from "./rpc-context.js";
 
 export type SignalSendOpts = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   baseUrl?: string;
   account?: string;
   accountId?: string;

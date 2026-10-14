@@ -10,7 +10,7 @@ export function formatCliCommand(
 ): string {
   const cliName = resolveCliName();
   const normalizedCommand = replaceCliName(command, cliName);
-  const profile = normalizeProfileName(env.EASY_PROFILE);
+  const profile = normalizeProfileName(env.PLAYER_ONE_PROFILE);
   if (!profile) {
     return normalizedCommand;
   }

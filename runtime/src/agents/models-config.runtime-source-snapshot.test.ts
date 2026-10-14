@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   clearConfigCache,
   clearRuntimeConfigSnapshot,
@@ -8,7 +8,7 @@ import {
 } from "../config/config.js";
 import { NON_ENV_SECRETREF_MARKER } from "./model-auth-markers.js";
 import { installModelsConfigTestHooks, withModelsTempHome as withTempHome } from "./models-config.e2e-harness.js";
-import { ensureEasyModelsJson, resetModelsJsonReadyCacheForTest } from "./models-config.js";
+import { ensurePlayerOneModelsJson, resetModelsJsonReadyCacheForTest } from "./models-config.js";
 import { readGeneratedModelsJson } from "./models-config.test-utils.js";
 
 installModelsConfigTestHooks();
@@ -17,7 +17,7 @@ afterEach(() => {
   resetModelsJsonReadyCacheForTest();
 });
 
-function createOpenAiApiKeySourceConfig(): EasyConfig {
+function createOpenAiApiKeySourceConfig(): PlayerOneConfig {
   return {
     models: {
       providers: {
@@ -32,7 +32,7 @@ function createOpenAiApiKeySourceConfig(): EasyConfig {
   };
 }
 
-function createOpenAiApiKeyRuntimeConfig(): EasyConfig {
+function createOpenAiApiKeyRuntimeConfig(): PlayerOneConfig {
   return {
     models: {
       providers: {
@@ -47,7 +47,7 @@ function createOpenAiApiKeyRuntimeConfig(): EasyConfig {
   };
 }
 
-function createOpenAiHeaderSourceConfig(): EasyConfig {
+function createOpenAiHeaderSourceConfig(): PlayerOneConfig {
   return {
     models: {
       providers: {
@@ -73,7 +73,7 @@ function createOpenAiHeaderSourceConfig(): EasyConfig {
   };
 }
 
-function createOpenAiHeaderRuntimeConfig(): EasyConfig {
+function createOpenAiHeaderRuntimeConfig(): PlayerOneConfig {
   return {
     models: {
       providers: {
@@ -91,7 +91,7 @@ function createOpenAiHeaderRuntimeConfig(): EasyConfig {
   };
 }
 
-function withGatewayTokenMode(config: EasyConfig): EasyConfig {
+function withGatewayTokenMode(config: PlayerOneConfig): PlayerOneConfig {
   return {
     ...config,
     gateway: {
@@ -104,16 +104,16 @@ function withGatewayTokenMode(config: EasyConfig): EasyConfig {
 
 async function withGeneratedModelsFromRuntimeSource(
   params: {
-    sourceConfig: EasyConfig;
-    runtimeConfig: EasyConfig;
-    candidateConfig?: EasyConfig;
+    sourceConfig: PlayerOneConfig;
+    runtimeConfig: PlayerOneConfig;
+    candidateConfig?: PlayerOneConfig;
   },
   runAssertions: () => Promise<void>,
 ) {
   await withTempHome(async () => {
     try {
       setRuntimeConfigSnapshot(params.runtimeConfig, params.sourceConfig);
-      await ensureEasyModelsJson(params.candidateConfig ?? loadConfig());
+      await ensurePlayerOneModelsJson(params.candidateConfig ?? loadConfig());
       await runAssertions();
     } finally {
       clearRuntimeConfigSnapshot();
@@ -152,7 +152,7 @@ describe("models-config runtime source snapshot", () => {
 
   it("uses non-env marker from runtime source snapshot for file refs", async () => {
     await withTempHome(async () => {
-      const sourceConfig: EasyConfig = {
+      const sourceConfig: PlayerOneConfig = {
         models: {
           providers: {
             moonshot: {
@@ -164,7 +164,7 @@ describe("models-config runtime source snapshot", () => {
           },
         },
       };
-      const runtimeConfig: EasyConfig = {
+      const runtimeConfig: PlayerOneConfig = {
         models: {
           providers: {
             moonshot: {
@@ -179,7 +179,7 @@ describe("models-config runtime source snapshot", () => {
 
       try {
         setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
-        await ensureEasyModelsJson(loadConfig());
+        await ensurePlayerOneModelsJson(loadConfig());
 
         const parsed = await readGeneratedModelsJson<{
           providers: Record<string, { apiKey?: string }>;
@@ -196,7 +196,7 @@ describe("models-config runtime source snapshot", () => {
     await withTempHome(async () => {
       const sourceConfig = createOpenAiApiKeySourceConfig();
       const runtimeConfig = createOpenAiApiKeyRuntimeConfig();
-      const clonedRuntimeConfig: EasyConfig = {
+      const clonedRuntimeConfig: PlayerOneConfig = {
         ...runtimeConfig,
         agents: {
           defaults: {
@@ -207,7 +207,7 @@ describe("models-config runtime source snapshot", () => {
 
       try {
         setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
-        await ensureEasyModelsJson(clonedRuntimeConfig);
+        await ensurePlayerOneModelsJson(clonedRuntimeConfig);
         await expectGeneratedProviderApiKey("openai", "OPENAI_API_KEY"); // pragma: allowlist secret
       } finally {
         clearRuntimeConfigSnapshot();
@@ -220,7 +220,7 @@ describe("models-config runtime source snapshot", () => {
     await withTempHome(async () => {
       const sourceConfig = createOpenAiApiKeySourceConfig();
       const runtimeConfig = createOpenAiApiKeyRuntimeConfig();
-      const firstCandidate: EasyConfig = {
+      const firstCandidate: PlayerOneConfig = {
         ...runtimeConfig,
         models: {
           providers: {
@@ -231,7 +231,7 @@ describe("models-config runtime source snapshot", () => {
           },
         },
       };
-      const secondCandidate: EasyConfig = {
+      const secondCandidate: PlayerOneConfig = {
         ...runtimeConfig,
         models: {
           providers: {
@@ -245,14 +245,14 @@ describe("models-config runtime source snapshot", () => {
 
       try {
         setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
-        await ensureEasyModelsJson(firstCandidate);
+        await ensurePlayerOneModelsJson(firstCandidate);
         let parsed = await readGeneratedModelsJson<{
           providers: Record<string, { baseUrl?: string; apiKey?: string }>;
         }>();
         expect(parsed.providers.openai?.baseUrl).toBe("https://api.openai.com/v1");
         expect(parsed.providers.openai?.apiKey).toBe("OPENAI_API_KEY"); // pragma: allowlist secret
 
-        await ensureEasyModelsJson(secondCandidate);
+        await ensurePlayerOneModelsJson(secondCandidate);
         parsed = await readGeneratedModelsJson<{
           providers: Record<string, { baseUrl?: string; apiKey?: string }>;
         }>();
@@ -279,13 +279,13 @@ describe("models-config runtime source snapshot", () => {
     await withTempHome(async () => {
       const sourceConfig = withGatewayTokenMode(createOpenAiApiKeySourceConfig());
       const runtimeConfig = withGatewayTokenMode(createOpenAiApiKeyRuntimeConfig());
-      const incompatibleCandidate: EasyConfig = {
+      const incompatibleCandidate: PlayerOneConfig = {
         ...createOpenAiApiKeyRuntimeConfig(),
       };
 
       try {
         setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
-        await ensureEasyModelsJson(incompatibleCandidate);
+        await ensurePlayerOneModelsJson(incompatibleCandidate);
         await expectGeneratedProviderApiKey("openai", "OPENAI_API_KEY"); // pragma: allowlist secret
       } finally {
         clearRuntimeConfigSnapshot();
@@ -298,13 +298,13 @@ describe("models-config runtime source snapshot", () => {
     await withTempHome(async () => {
       const sourceConfig = withGatewayTokenMode(createOpenAiHeaderSourceConfig());
       const runtimeConfig = withGatewayTokenMode(createOpenAiHeaderRuntimeConfig());
-      const incompatibleCandidate: EasyConfig = {
+      const incompatibleCandidate: PlayerOneConfig = {
         ...createOpenAiHeaderRuntimeConfig(),
       };
 
       try {
         setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
-        await ensureEasyModelsJson(incompatibleCandidate);
+        await ensurePlayerOneModelsJson(incompatibleCandidate);
         await expectGeneratedOpenAiHeaderMarkers();
       } finally {
         clearRuntimeConfigSnapshot();

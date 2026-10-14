@@ -29,7 +29,7 @@ async function withTempDir<T>(prefix: string, run: (dir: string) => T | Promise<
 
 describe("ensureDir", () => {
   it("creates nested directory", async () => {
-    await withTempDir("openclaw-test-", async (tmp) => {
+    await withTempDir("player-one-test-", async (tmp) => {
       const target = path.join(tmp, "nested", "dir");
       await ensureDir(target);
       expect(fs.existsSync(target)).toBe(true);
@@ -85,7 +85,7 @@ describe("jidToE164", () => {
   });
 
   it("maps @lid from authDir mapping files", async () => {
-    await withTempDir("openclaw-auth-", (authDir) => {
+    await withTempDir("player-one-auth-", (authDir) => {
       const mappingPath = path.join(authDir, "lid-mapping-456_reverse.json");
       fs.writeFileSync(mappingPath, JSON.stringify("5559876"));
       expect(jidToE164("456@lid", { authDir })).toBe("+5559876");
@@ -93,7 +93,7 @@ describe("jidToE164", () => {
   });
 
   it("maps @hosted.lid from authDir mapping files", async () => {
-    await withTempDir("openclaw-auth-", (authDir) => {
+    await withTempDir("player-one-auth-", (authDir) => {
       const mappingPath = path.join(authDir, "lid-mapping-789_reverse.json");
       fs.writeFileSync(mappingPath, JSON.stringify(4440001));
       expect(jidToE164("789@hosted.lid", { authDir })).toBe("+4440001");
@@ -105,8 +105,8 @@ describe("jidToE164", () => {
   });
 
   it("falls back through lidMappingDirs in order", async () => {
-    await withTempDir("easy-lid-a-", async (first) => {
-      await withTempDir("easy-lid-b-", (second) => {
+    await withTempDir("player-one-lid-a-", async (first) => {
+      await withTempDir("player-one-lid-b-", (second) => {
         const mappingPath = path.join(second, "lid-mapping-321_reverse.json");
         fs.writeFileSync(mappingPath, JSON.stringify("123321"));
         expect(jidToE164("321@lid", { lidMappingDirs: [first, second] })).toBe("+123321");
@@ -116,10 +116,10 @@ describe("jidToE164", () => {
 });
 
 describe("resolveConfigDir", () => {
-  it("prefers ~/.openclaw when legacy dir is missing", async () => {
-    const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "easy-config-dir-"));
+  it("prefers ~/.1p when legacy dir is missing", async () => {
+    const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "player-one-config-dir-"));
     try {
-      const newDir = path.join(root, ".openclaw");
+      const newDir = path.join(root, ".1p");
       await fs.promises.mkdir(newDir, { recursive: true });
       const resolved = resolveConfigDir({} as NodeJS.ProcessEnv, () => root);
       expect(resolved).toBe(newDir);
@@ -128,34 +128,34 @@ describe("resolveConfigDir", () => {
     }
   });
 
-  it("expands EASY_STATE_DIR using the provided env", () => {
+  it("expands PLAYER_ONE_STATE_DIR using the provided env", () => {
     const env = {
-      HOME: "/tmp/openclaw-home",
-      EASY_STATE_DIR: "~/state",
+      HOME: "/tmp/player-one-home",
+      PLAYER_ONE_STATE_DIR: "~/state",
     } as NodeJS.ProcessEnv;
 
-    expect(resolveConfigDir(env)).toBe(path.resolve("/tmp/openclaw-home", "state"));
+    expect(resolveConfigDir(env)).toBe(path.resolve("/tmp/player-one-home", "state"));
   });
 });
 
 describe("resolveHomeDir", () => {
-  it("prefers EASY_HOME over HOME", () => {
-    vi.stubEnv("EASY_HOME", "/srv/openclaw-home");
+  it("prefers PLAYER_ONE_HOME over HOME", () => {
+    vi.stubEnv("PLAYER_ONE_HOME", "/srv/player-one-home");
     vi.stubEnv("HOME", "/home/other");
 
-    expect(resolveHomeDir()).toBe(path.resolve("/srv/openclaw-home"));
+    expect(resolveHomeDir()).toBe(path.resolve("/srv/player-one-home"));
 
     vi.unstubAllEnvs();
   });
 });
 
 describe("shortenHomePath", () => {
-  it("uses $EASY_HOME prefix when EASY_HOME is set", () => {
-    vi.stubEnv("EASY_HOME", "/srv/openclaw-home");
+  it("uses $PLAYER_ONE_HOME prefix when PLAYER_ONE_HOME is set", () => {
+    vi.stubEnv("PLAYER_ONE_HOME", "/srv/player-one-home");
     vi.stubEnv("HOME", "/home/other");
 
-    expect(shortenHomePath(`${path.resolve("/srv/openclaw-home")}/.openclaw/openclaw.json`)).toBe(
-      "$EASY_HOME/.openclaw/openclaw.json",
+    expect(shortenHomePath(`${path.resolve("/srv/player-one-home")}/.1p/1p.json`)).toBe(
+      "$PLAYER_ONE_HOME/.1p/1p.json",
     );
 
     vi.unstubAllEnvs();
@@ -163,12 +163,12 @@ describe("shortenHomePath", () => {
 });
 
 describe("shortenHomeInString", () => {
-  it("uses $EASY_HOME replacement when EASY_HOME is set", () => {
-    vi.stubEnv("EASY_HOME", "/srv/openclaw-home");
+  it("uses $PLAYER_ONE_HOME replacement when PLAYER_ONE_HOME is set", () => {
+    vi.stubEnv("PLAYER_ONE_HOME", "/srv/player-one-home");
     vi.stubEnv("HOME", "/home/other");
 
-    expect(shortenHomeInString(`config: ${path.resolve("/srv/openclaw-home")}/.openclaw/openclaw.json`)).toBe(
-      "config: $EASY_HOME/.openclaw/openclaw.json",
+    expect(shortenHomeInString(`config: ${path.resolve("/srv/player-one-home")}/.1p/1p.json`)).toBe(
+      "config: $PLAYER_ONE_HOME/.1p/1p.json",
     );
 
     vi.unstubAllEnvs();
@@ -207,7 +207,7 @@ describe("resolveUserPath", () => {
   });
 
   it("expands ~/ to home dir", () => {
-    expect(resolveUserPath("~/openclaw", {}, () => "/Users/thoffman")).toBe(
+    expect(resolveUserPath("~/player-one", {}, () => "/Users/thoffman")).toBe(
       path.resolve("/Users/thoffman", "openclaw"),
     );
   });
@@ -216,22 +216,22 @@ describe("resolveUserPath", () => {
     expect(resolveUserPath("tmp/dir")).toBe(path.resolve("tmp/dir"));
   });
 
-  it("prefers EASY_HOME for tilde expansion", () => {
-    vi.stubEnv("EASY_HOME", "/srv/openclaw-home");
+  it("prefers PLAYER_ONE_HOME for tilde expansion", () => {
+    vi.stubEnv("PLAYER_ONE_HOME", "/srv/player-one-home");
     vi.stubEnv("HOME", "/home/other");
 
-    expect(resolveUserPath("~/openclaw")).toBe(path.resolve("/srv/openclaw-home", "openclaw"));
+    expect(resolveUserPath("~/player-one")).toBe(path.resolve("/srv/player-one-home", "openclaw"));
 
     vi.unstubAllEnvs();
   });
 
   it("uses the provided env for tilde expansion", () => {
     const env = {
-      HOME: "/tmp/openclaw-home",
-      EASY_HOME: "/srv/openclaw-home",
+      HOME: "/tmp/player-one-home",
+      PLAYER_ONE_HOME: "/srv/player-one-home",
     } as NodeJS.ProcessEnv;
 
-    expect(resolveUserPath("~/openclaw", env)).toBe(path.resolve("/srv/openclaw-home", "openclaw"));
+    expect(resolveUserPath("~/player-one", env)).toBe(path.resolve("/srv/player-one-home", "openclaw"));
   });
 
   it("keeps blank paths blank", () => {

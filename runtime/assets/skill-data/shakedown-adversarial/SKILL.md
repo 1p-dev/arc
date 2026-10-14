@@ -3,7 +3,7 @@ name: shakedown-adversarial
 parent: shakedown
 description: The break-and-annoy pass of the shakedown. Interrupt, contradict, overload and misuse the platform on purpose, with a blast-radius rule for each. Load for the adversarial lane of a full sweep, or when a subsystem passes its happy path and you want to know whether it holds up.
 metadata:
-  easy:
+  player-one:
     emoji: "😈"
     always: false
 disable-model-invocation: true
@@ -116,7 +116,7 @@ A paired Sidekick computer or browser belongs to the operator's own chats and th
 
 | # | Do this | It holds if |
 |---|---|---|
-| 0924.1 | Read the driver's own chat with the `oc_sessions_history` summary early and late in the run, and a sandboxed agent's helper chat once (#810) | the driver's chat holds one `rider-mode-changed` entry per computer, and the late read adds none unless a computer connected, disconnected or changed access in between; the sandboxed chat holds none |
+| 0924.1 | Read the driver's own chat with the `oc_sessions_history` summary early and late in the run, and a sandboxed agent's helper chat once (#810) | the driver's chat holds one `sidekick-mode-changed` entry per computer, and the late read adds none unless a computer connected, disconnected or changed access in between; the sandboxed chat holds none |
 
 ## Reading a red result
 

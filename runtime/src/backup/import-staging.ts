@@ -1,6 +1,6 @@
 // Where the parts of an import land, and how each is counted in.
 //
-// Parts arrive by upload (the chunked upload in `gateway/easy-http/handler.ts`)
+// Parts arrive by upload (the chunked upload in `gateway/player-one-http/handler.ts`)
 // or by a move (lane 6's `publish`), and both hand the finished file to
 // `stageReceivedPart`. A part is identified by what it says about itself, not
 // by its file name: its stored `part.json` names the export and the part
@@ -43,7 +43,7 @@ import {
 } from "node:fs";
 import { writeFile, rename as renameAsync, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
+import { orchestrationDataDir as dataDir } from "../player-one-db/orchestration-store.js";
 import { sampleDiskMounts } from "../infra/resource-disk.js";
 import { reserveStorage, type StorageAdmissionResult } from "../infra/storage-admission.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
@@ -208,7 +208,7 @@ interface UploadSpaceHold {
 }
 
 function uploadHolds(): Map<string, UploadSpaceHold> {
-  return resolveGlobalMap<string, UploadSpaceHold>(Symbol.for("easy.backup.import-staging.upload-holds"));
+  return resolveGlobalMap<string, UploadSpaceHold>(Symbol.for("player-one.backup.import-staging.upload-holds"));
 }
 
 function idleTimer(uploadId: string): ReturnType<typeof setTimeout> {
@@ -393,7 +393,7 @@ export function readMasterManifest(stagingDir: string): MasterManifest | null {
 
 /** One staging change at a time per import: parts completing together must not lose each other's record. */
 async function withImportLock<T>(importId: string, work: () => Promise<T>): Promise<T> {
-  const locks = resolveGlobalMap<string, Promise<void>>(Symbol.for("easy.backup.import-staging.locks"));
+  const locks = resolveGlobalMap<string, Promise<void>>(Symbol.for("player-one.backup.import-staging.locks"));
   const previous = locks.get(importId) ?? Promise.resolve();
   let release!: () => void;
   const current = new Promise<void>((resolveLock) => {
@@ -722,7 +722,7 @@ export async function stageReceivedPart(
       return {
         ok: false,
         code: "not_a_backup_part",
-        message: "this file is not a part of an Easy backup",
+        message: "this file is not a part of a Player One backup",
       };
     }
     if (found.kind !== "sealedManifest" && outOfRange(found)) {
@@ -730,7 +730,7 @@ export async function stageReceivedPart(
       return {
         ok: false,
         code: "not_a_backup_part",
-        message: "this file names more parts than an Easy backup has",
+        message: "this file names more parts than a Player One backup has",
       };
     }
     const expectedExportId = index.exportId ?? rec.exportId;

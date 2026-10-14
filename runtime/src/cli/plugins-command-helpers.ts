@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { HookInstallRecord } from "../config/types.hooks.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { parseRegistryNpmSpec } from "../infra/npm-registry-spec.js";
@@ -37,9 +37,9 @@ export function resolveFileNpmSpecToLocalPath(
 }
 
 export function applySlotSelectionForPlugin(
-  config: EasyConfig,
+  config: PlayerOneConfig,
   pluginId: string,
-): { config: EasyConfig; warnings: string[] } {
+): { config: PlayerOneConfig; warnings: string[] } {
   const report = buildPluginStatusReport({ config });
   const plugin = report.plugins.find((entry) => entry.id === pluginId);
   if (!plugin) {
@@ -74,7 +74,7 @@ export function createHookPackInstallLogger(): {
   };
 }
 
-export function enableInternalHookEntries(config: EasyConfig, hookNames: string[]): EasyConfig {
+export function enableInternalHookEntries(config: PlayerOneConfig, hookNames: string[]): PlayerOneConfig {
   const entries = { ...config.hooks?.internal?.entries } as Record<string, HookInternalEntryLike>;
 
   for (const hookName of hookNames) {

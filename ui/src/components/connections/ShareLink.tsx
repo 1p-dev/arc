@@ -4,7 +4,7 @@ import { copyText } from "@/lib/copy-text";
 import { cn } from "@/lib/utils";
 
 /**
- * A URL the operator has to get out of Easy and into a message to someone.
+ * A URL the operator has to get out of Player One and into a message to someone.
  *
  * The visible label is inside the button's accessible name rather than replaced
  * by an `aria-label`, so "click Copy link" works for someone driving by voice

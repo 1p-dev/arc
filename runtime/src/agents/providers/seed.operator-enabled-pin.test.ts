@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { seedProvidersStore } from "./seed.js";
 import {
   closeProvidersStore,
@@ -12,8 +12,8 @@ import {
   upsertProvider,
 } from "./store.js";
 
-const cfgWith = (providers: Record<string, unknown>): EasyConfig =>
-  ({ models: { providers } }) as unknown as EasyConfig;
+const cfgWith = (providers: Record<string, unknown>): PlayerOneConfig =>
+  ({ models: { providers } }) as unknown as PlayerOneConfig;
 
 // Write-path discrimination pin for the provider arm of the three-level
 // disable family (canon availability, ruling 22; audit record in

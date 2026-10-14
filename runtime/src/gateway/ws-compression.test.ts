@@ -29,7 +29,7 @@ describe("resolveGatewayWsCompressionMode", () => {
 
 describe("resolveGatewayWsPerMessageDeflate", () => {
   it("returns false when disabled", () => {
-    expect(resolveGatewayWsPerMessageDeflate({ EASY_GATEWAY_WS_COMPRESSION: "off" })).toBe(false);
+    expect(resolveGatewayWsPerMessageDeflate({ PLAYER_ONE_GATEWAY_WS_COMPRESSION: "off" })).toBe(false);
   });
 
   it("bounds memory by default (no context takeover, capped concurrency)", () => {
@@ -46,7 +46,7 @@ describe("resolveGatewayWsPerMessageDeflate", () => {
 
   it("leaves context takeover on for max mode with a lower default threshold", () => {
     const opts = resolveGatewayWsPerMessageDeflate({
-      EASY_GATEWAY_WS_COMPRESSION: "max",
+      PLAYER_ONE_GATEWAY_WS_COMPRESSION: "max",
     });
     expect(opts).not.toBe(false);
     if (opts === false) {
@@ -61,15 +61,15 @@ describe("resolveGatewayWsPerMessageDeflate", () => {
   it("honours a valid threshold override and ignores invalid ones", () => {
     expect(
       resolveGatewayWsPerMessageDeflate({
-        EASY_GATEWAY_WS_COMPRESSION: "deflate",
-        EASY_GATEWAY_WS_COMPRESSION_THRESHOLD: "4096",
+        PLAYER_ONE_GATEWAY_WS_COMPRESSION: "deflate",
+        PLAYER_ONE_GATEWAY_WS_COMPRESSION_THRESHOLD: "4096",
       }),
     ).toMatchObject({ threshold: 4096 });
 
     expect(
       resolveGatewayWsPerMessageDeflate({
-        EASY_GATEWAY_WS_COMPRESSION: "deflate",
-        EASY_GATEWAY_WS_COMPRESSION_THRESHOLD: "not-a-number",
+        PLAYER_ONE_GATEWAY_WS_COMPRESSION: "deflate",
+        PLAYER_ONE_GATEWAY_WS_COMPRESSION_THRESHOLD: "not-a-number",
       }),
     ).toMatchObject({ threshold: 1024 });
   });

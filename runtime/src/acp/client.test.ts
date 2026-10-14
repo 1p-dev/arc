@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { requireEasyEnvAlias } from "../canon/env-names.js";
+import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { createTrackedTempDirs } from "../test-utils/tracked-temp-dirs.js";
 import {
   resolveAcpBridgeSpawnEnv,
@@ -36,7 +36,7 @@ function makePermissionRequest(overrides: Partial<RequestPermissionRequest> = {}
 }
 
 const tempDirs = createTrackedTempDirs();
-const createTempDir = () => tempDirs.make("openclaw-acp-client-test-");
+const createTempDir = () => tempDirs.make("player-one-acp-client-test-");
 
 // buildAgentRuntimeBaseEnv forwards the whole environment minus platform
 // credentials under the legacy-compatible profile, which is the deliberate
@@ -48,7 +48,7 @@ const createTempDir = () => tempDirs.make("openclaw-acp-client-test-");
 // scope (as mcp-stdio.test.ts does) because the unit lane shares one worker
 // across files; `unstubEnvs` restores it after every test.
 beforeEach(() => {
-  vi.stubEnv("EASY_VAULT_INSTALLATION_PROFILE", "vault-native");
+  vi.stubEnv("PLAYER_ONE_VAULT_INSTALLATION_PROFILE", "vault-native");
 });
 
 afterEach(async () => {
@@ -67,14 +67,14 @@ describe("resolveAcpClientSpawnEnv", () => {
       CUSTOM_VALUE: "not-projected",
     });
 
-    expect(env.EASY_SHELL).toBe("acp-client");
+    expect(env.PLAYER_ONE_SHELL).toBe("acp-client");
     // The marker is a contract with things this repository does not own -- a
     // tenant's shell startup file reads whichever spelling it was written
     // against -- so BOTH names are set for the compat window (R2, 2026-09-03).
     // The legacy name is composed from the canon pair, so a mechanical flip
     // cannot quietly collapse the two into one.
-    const legacyShellMarker = requireEasyEnvAlias("EASY_SHELL").legacy;
-    expect(legacyShellMarker).not.toBe("EASY_SHELL");
+    const legacyShellMarker = requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy;
+    expect(legacyShellMarker).not.toBe("PLAYER_ONE_SHELL");
     expect(env[legacyShellMarker]).toBe("acp-client");
     expect(env.PATH).toBe("/usr/bin");
     expect(env.TERM).toBe("xterm-256color");
@@ -96,10 +96,10 @@ describe("resolveAcpClientSpawnEnv", () => {
       PATH: "/usr/bin",
       OPENAI_API_KEY: "openai-secret", // pragma: allowlist secret
       GITHUB_TOKEN: "github-secret", // pragma: allowlist secret
-      EASY_API_KEY: "openclaw-secret", // pragma: allowlist secret
-      EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+      PLAYER_ONE_API_KEY: "player-one-secret", // pragma: allowlist secret
+      PLAYER_ONE_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
       SIDECAR__ADMIN_TOKEN: "admin-secret", // pragma: allowlist secret
-      OPENCLAW_AUTH_PROFILE: "profile-secret", // pragma: allowlist secret
+      PLAYER_ONE_AUTH_PROFILE: "profile-secret", // pragma: allowlist secret
       VAULT_CAPABILITY: "vault-secret", // pragma: allowlist secret
       HTTP_PROXY: "http://proxy.example",
       CUSTOM_VALUE: "not-projected",
@@ -107,26 +107,26 @@ describe("resolveAcpClientSpawnEnv", () => {
 
     expect(env.OPENAI_API_KEY).toBeUndefined();
     expect(env.GITHUB_TOKEN).toBeUndefined();
-    expect(env.EASY_API_KEY).toBeUndefined();
-    expect(env.EASY_GATEWAY_TOKEN).toBeUndefined();
+    expect(env.PLAYER_ONE_API_KEY).toBeUndefined();
+    expect(env.PLAYER_ONE_GATEWAY_TOKEN).toBeUndefined();
     expect(env.SIDECAR__ADMIN_TOKEN).toBeUndefined();
-    expect(env.OPENCLAW_AUTH_PROFILE).toBeUndefined();
+    expect(env.PLAYER_ONE_AUTH_PROFILE).toBeUndefined();
     expect(env.VAULT_CAPABILITY).toBeUndefined();
     expect(env.HTTP_PROXY).toBeUndefined();
     expect(env.CUSTOM_VALUE).toBeUndefined();
     expect(env.PATH).toBe("/usr/bin");
-    expect(env.EASY_SHELL).toBe("acp-client");
+    expect(env.PLAYER_ONE_SHELL).toBe("acp-client");
   });
 
   it("is the clean boundary a custom ACP server gets", () => {
     const env = resolveAcpClientSpawnEnv({
       OPENAI_API_KEY: "openai-secret", // pragma: allowlist secret
-      EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+      PLAYER_ONE_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
     });
 
     expect(env.OPENAI_API_KEY).toBeUndefined();
-    expect(env.EASY_GATEWAY_TOKEN).toBeUndefined();
-    expect(env.EASY_SHELL).toBe("acp-client");
+    expect(env.PLAYER_ONE_GATEWAY_TOKEN).toBeUndefined();
+    expect(env.PLAYER_ONE_SHELL).toBe("acp-client");
   });
 });
 
@@ -134,23 +134,23 @@ describe("resolveAcpBridgeSpawnEnv", () => {
   it("gives the default bridge the CLI's own environment and the ACP marker (#781)", () => {
     const baseEnv: NodeJS.ProcessEnv = {
       PATH: "/usr/bin",
-      EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
-      EASY_CONFIG_PATH: "/srv/easy/openclaw.json",
-      EASY_GATEWAY_URL: "ws://127.0.0.1:18789",
+      PLAYER_ONE_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+      PLAYER_ONE_CONFIG_PATH: "/srv/player-one/1p.json",
+      PLAYER_ONE_GATEWAY_URL: "ws://127.0.0.1:18789",
       UNSET_VALUE: undefined,
     };
     const env = resolveAcpBridgeSpawnEnv(baseEnv);
 
     expect(env).toMatchObject({
       PATH: "/usr/bin",
-      EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
-      EASY_CONFIG_PATH: "/srv/easy/openclaw.json",
-      EASY_GATEWAY_URL: "ws://127.0.0.1:18789",
-      EASY_SHELL: "acp-client",
-      [requireEasyEnvAlias("EASY_SHELL").legacy]: "acp-client",
+      PLAYER_ONE_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+      PLAYER_ONE_CONFIG_PATH: "/srv/player-one/1p.json",
+      PLAYER_ONE_GATEWAY_URL: "ws://127.0.0.1:18789",
+      PLAYER_ONE_SHELL: "acp-client",
+      [requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy]: "acp-client",
     });
     expect("UNSET_VALUE" in env).toBe(false);
-    expect(baseEnv.EASY_SHELL).toBeUndefined();
+    expect(baseEnv.PLAYER_ONE_SHELL).toBeUndefined();
   });
 });
 
@@ -175,7 +175,7 @@ describe("resolveAcpClientSpawnInvocation", () => {
   it("unwraps .cmd shim entrypoint on windows", async () => {
     const dir = await createTempDir();
     const scriptPath = path.join(dir, "openclaw", "dist", "entry.js");
-    const shimPath = path.join(dir, "openclaw.cmd");
+    const shimPath = path.join(dir, "player-one.cmd");
     await mkdir(path.dirname(scriptPath), { recursive: true });
     await writeFile(scriptPath, "console.log('ok')\n", "utf8");
     await writeFile(shimPath, `@ECHO off\r\n"%~dp0\\openclaw\\dist\\entry.js" %*\r\n`, "utf8");
@@ -196,7 +196,7 @@ describe("resolveAcpClientSpawnInvocation", () => {
 
   it("falls back to shell mode for unresolved wrappers on windows", async () => {
     const dir = await createTempDir();
-    const shimPath = path.join(dir, "openclaw.cmd");
+    const shimPath = path.join(dir, "player-one.cmd");
     await writeFile(shimPath, "@ECHO off\r\necho wrapper\r\n", "utf8");
 
     const resolved = resolveAcpClientSpawnInvocation(
@@ -353,7 +353,7 @@ describe("resolvePermissionRequest", () => {
           rawInput: { path: "docs/security.md" },
         },
       },
-      cwd: "/tmp/openclaw-acp-cwd",
+      cwd: "/tmp/player-one-acp-cwd",
     });
   });
 
@@ -364,10 +364,10 @@ describe("resolvePermissionRequest", () => {
           toolCallId: "tool-read-inside-cwd-file-url",
           title: "read: ignored-by-raw-input",
           status: "pending",
-          rawInput: { path: "file:///tmp/openclaw-acp-cwd/docs/security.md" },
+          rawInput: { path: "file:///tmp/player-one-acp-cwd/docs/security.md" },
         },
       },
-      cwd: "/tmp/openclaw-acp-cwd",
+      cwd: "/tmp/player-one-acp-cwd",
     });
   });
 
@@ -382,7 +382,7 @@ describe("resolvePermissionRequest", () => {
           rawInput: { path: "../.ssh/id_rsa" },
         },
       }),
-      { prompt, log: () => {}, cwd: "/tmp/openclaw-acp-cwd/workspace" },
+      { prompt, log: () => {}, cwd: "/tmp/player-one-acp-cwd/workspace" },
     );
     expect(prompt).toHaveBeenCalledTimes(1);
     expect(prompt).toHaveBeenCalledWith("read", "read: ignored-by-raw-input");

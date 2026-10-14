@@ -231,7 +231,7 @@ describe("the grab lets go", () => {
     fireEvent.pointerDown(viewport, { pointerId: 1, button: 0, buttons: 1, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(viewport, { pointerId: 1, buttons: 1, clientX: 60, clientY: 100 });
     expect(viewport.className).toContain("cursor-grabbing");
-    // Past the browser edge (or out of the Rider panel) the button came up
+    // Past the browser edge (or out of the Sidekick panel) the button came up
     // where no pointer-up, cancel or blur reached this window; the first
     // move back in, with no button down, ends the grab (operator,
     // 2026-09-16: the drag stuck to the pointer).

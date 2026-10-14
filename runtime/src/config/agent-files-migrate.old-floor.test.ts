@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { migrateAgentsListToFiles } from "./agent-files-migrate.js";
 import { AGENT_FILE_SCHEMA_VERSION } from "./agent-files.js";
 import { writeRawConfigStructuralTransaction } from "./io.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 
 const AGENTS = [
   { id: "main", default: true, name: "Main" },
@@ -45,7 +45,7 @@ function setup(rawConfig: Record<string, unknown>, opts?: { withAgentFiles?: boo
   // Resolve the real temp root: on macOS /var is a symlink to /private/var and
   // the config identity checks compare canonical paths.
   root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agent-files-old-floor-"));
-  const configPath = path.join(root, "openclaw.json");
+  const configPath = path.join(root, "1p.json");
   fs.writeFileSync(configPath, `${JSON.stringify(rawConfig, null, 2)}\n`, "utf8");
   if (opts?.withAgentFiles) {
     for (const agent of AGENTS) {
@@ -61,8 +61,8 @@ function setup(rawConfig: Record<string, unknown>, opts?: { withAgentFiles?: boo
   return {
     configPath,
     logger: { info: vi.fn(), warn: vi.fn() },
-    env: { EASY_AGENT_FILES: "only", EASY_STATE_DIR: root },
-    backupPath: path.join(root, "openclaw-agents-backup.json"),
+    env: { PLAYER_ONE_AGENT_FILES: "only", PLAYER_ONE_STATE_DIR: root },
+    backupPath: path.join(root, "player-one-agents-backup.json"),
     readRoot: () => JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, unknown>,
   };
 }
@@ -73,7 +73,7 @@ describe("agent-files boot migration on an old-floor config", () => {
     const { configPath, logger, env, backupPath, readRoot } = setup(config);
 
     const result = await migrateAgentsListToFiles({
-      config: config as unknown as EasyConfig,
+      config: config as unknown as PlayerOneConfig,
       configPath,
       env,
       logger,
@@ -104,7 +104,7 @@ describe("agent-files boot migration on an old-floor config", () => {
     const { configPath, logger, env, backupPath, readRoot } = setup(onDisk, { withAgentFiles: true });
 
     const result = await migrateAgentsListToFiles({
-      config: { ...onDisk, agents: { list: AGENTS } } as unknown as EasyConfig,
+      config: { ...onDisk, agents: { list: AGENTS } } as unknown as PlayerOneConfig,
       configPath,
       env,
       logger,
@@ -124,7 +124,7 @@ describe("agent-files boot migration on an old-floor config", () => {
     // migration at a config path that is a directory: the summary must not
     // manufacture a write count out of the files already on disk.
     root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agent-files-old-floor-"));
-    const configPath = path.join(root, "openclaw.json");
+    const configPath = path.join(root, "1p.json");
     fs.mkdirSync(configPath);
     for (const agent of AGENTS) {
       const dir = path.join(root, "agents", agent.id);
@@ -138,9 +138,9 @@ describe("agent-files boot migration on an old-floor config", () => {
     const logger = { info: vi.fn(), warn: vi.fn() };
 
     const result = await migrateAgentsListToFiles({
-      config: { agents: { list: AGENTS } } as unknown as EasyConfig,
+      config: { agents: { list: AGENTS } } as unknown as PlayerOneConfig,
       configPath,
-      env: { EASY_AGENT_FILES: "only", EASY_STATE_DIR: root },
+      env: { PLAYER_ONE_AGENT_FILES: "only", PLAYER_ONE_STATE_DIR: root },
       logger,
     });
 
@@ -157,7 +157,7 @@ describe("agent-files boot migration on an old-floor config", () => {
     // refusal rather than a race. "retry next boot" would be a promise nothing
     // in the boot sequence can honour -- which is how the fleet defect hid.
     root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agent-files-old-floor-"));
-    const configPath = path.join(root, "openclaw.json");
+    const configPath = path.join(root, "1p.json");
     const includePath = path.join(root, "included.json");
     fs.writeFileSync(includePath, `${JSON.stringify({ logging: { level: "info" } }, null, 2)}\n`, "utf8");
     fs.linkSync(includePath, path.join(root, "included-alias.json"));
@@ -169,9 +169,9 @@ describe("agent-files boot migration on an old-floor config", () => {
     const logger = { info: vi.fn(), warn: vi.fn() };
 
     await migrateAgentsListToFiles({
-      config: { agents: { list: AGENTS } } as unknown as EasyConfig,
+      config: { agents: { list: AGENTS } } as unknown as PlayerOneConfig,
       configPath,
-      env: { EASY_AGENT_FILES: "only", EASY_STATE_DIR: root },
+      env: { PLAYER_ONE_AGENT_FILES: "only", PLAYER_ONE_STATE_DIR: root },
       logger,
     });
 
@@ -183,14 +183,14 @@ describe("agent-files boot migration on an old-floor config", () => {
 
   it("still calls a genuine write conflict transient, because that one does clear", async () => {
     root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agent-files-old-floor-"));
-    const configPath = path.join(root, "openclaw.json");
+    const configPath = path.join(root, "1p.json");
     fs.mkdirSync(configPath);
     const logger = { info: vi.fn(), warn: vi.fn() };
 
     await migrateAgentsListToFiles({
-      config: { agents: { list: AGENTS } } as unknown as EasyConfig,
+      config: { agents: { list: AGENTS } } as unknown as PlayerOneConfig,
       configPath,
-      env: { EASY_AGENT_FILES: "only", EASY_STATE_DIR: root },
+      env: { PLAYER_ONE_AGENT_FILES: "only", PLAYER_ONE_STATE_DIR: root },
       logger,
     });
 
@@ -201,7 +201,7 @@ describe("agent-files boot migration on an old-floor config", () => {
 describe("structural transaction validity contract", () => {
   it("still refuses a transaction that introduces a validation issue of its own", async () => {
     root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agent-files-old-floor-"));
-    const configPath = path.join(root, "openclaw.json");
+    const configPath = path.join(root, "1p.json");
     // Already invalid for one reason ...
     fs.writeFileSync(
       configPath,
@@ -212,7 +212,7 @@ describe("structural transaction validity contract", () => {
     await expect(
       writeRawConfigStructuralTransaction({
         configPath,
-        env: { EASY_AGENT_FILES: "0", EASY_STATE_DIR: root, EASY_CONFIG_PATH: configPath },
+        env: { PLAYER_ONE_AGENT_FILES: "0", PLAYER_ONE_STATE_DIR: root, PLAYER_ONE_CONFIG_PATH: configPath },
         label: "introduces-its-own-issue",
         mutate: () => ({
           // ... and the candidate adds a SECOND, different one. Being allowed to
@@ -238,7 +238,7 @@ describe("structural transaction validity contract", () => {
     // transaction's backup-path guards have nothing to protect. Being allowed to
     // run on a config that merely drifted out of schema must not extend to this.
     root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agent-files-old-floor-"));
-    const configPath = path.join(root, "openclaw.json");
+    const configPath = path.join(root, "1p.json");
     const includePath = path.join(root, "included.json");
     fs.writeFileSync(includePath, `${JSON.stringify({ logging: { level: "info" } }, null, 2)}\n`, "utf8");
     // A second hard link to the include is what the guard refuses.
@@ -252,7 +252,7 @@ describe("structural transaction validity contract", () => {
     await expect(
       writeRawConfigStructuralTransaction({
         configPath,
-        env: { EASY_AGENT_FILES: "only", EASY_STATE_DIR: root, EASY_CONFIG_PATH: configPath },
+        env: { PLAYER_ONE_AGENT_FILES: "only", PLAYER_ONE_STATE_DIR: root, PLAYER_ONE_CONFIG_PATH: configPath },
         label: "unreadable-config",
         mutate: () => ({ raw: "{}\n", result: undefined }),
       }),
@@ -261,7 +261,7 @@ describe("structural transaction validity contract", () => {
 
   it("carries an already-invalid config through unchanged when it adds nothing", async () => {
     root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agent-files-old-floor-"));
-    const configPath = path.join(root, "openclaw.json");
+    const configPath = path.join(root, "1p.json");
     fs.writeFileSync(
       configPath,
       `${JSON.stringify({ logging: { level: "info" }, [OLD_FLOOR_KEY]: { enabled: true } }, null, 2)}\n`,
@@ -271,7 +271,7 @@ describe("structural transaction validity contract", () => {
 
     await writeRawConfigStructuralTransaction({
       configPath,
-      env: { EASY_AGENT_FILES: "0", EASY_STATE_DIR: root, EASY_CONFIG_PATH: configPath },
+      env: { PLAYER_ONE_AGENT_FILES: "0", PLAYER_ONE_STATE_DIR: root, PLAYER_ONE_CONFIG_PATH: configPath },
       label: "carries-preexisting-issue",
       mutate: () => ({ raw: nextRaw, result: undefined }),
     });

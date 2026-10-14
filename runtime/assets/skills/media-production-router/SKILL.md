@@ -4,7 +4,7 @@ description: "Router for making or processing any media asset: generate, draw or
 tier: core
 tags: [media, image, video, mp4, animation, motion-graphics, audio, soundtrack, music, tts, voiceover, routing, map, generate, render, edit, captions, social-ad, promo, explainer, ffmpeg, higgsfield, seedance, banana-pro, nano-banana, soul-cinema, gpt-2, cinematography, character-sheet, scene-plate, outfit-reference, gif, frames, thumbnail, spectrogram]
 metadata:
-  easy:
+  player-one:
     emoji: "🎬"
     always: false
 disable-model-invocation: true

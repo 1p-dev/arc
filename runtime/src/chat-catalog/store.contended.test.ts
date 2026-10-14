@@ -7,7 +7,7 @@ import {
   reportMeasurement,
   startLoopLagProbe,
   type WriteLockHolder,
-} from "../easy-db/contended-write.test-helpers.js";
+} from "../player-one-db/contended-write.test-helpers.js";
 import {
   closeChatCatalogDbForTests,
   getChatCatalogDb,
@@ -16,9 +16,9 @@ import {
 } from "./store.js";
 
 /**
- * The per-turn `easy.db` write the 0.3.194 lane named and did not convert.
+ * The per-turn `1p.db` write the 0.3.194 lane named and did not convert.
  *
- * Its LOG: "Every ordinary webchat turn makes one unconditional `easy.db`
+ * Its LOG: "Every ordinary webchat turn makes one unconditional `1p.db`
  * upsert (`chat-catalog/store.ts:835`, `recordExternalUserActivity`) and 2-6
  * bare `sessions.db` upserts". It converted the `sessions.db` half because
  * that window's evidence named `sessions.db`, and left this one on the pragma.
@@ -43,7 +43,7 @@ describe("recordExternalUserActivity under cross-process write contention", () =
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "chat-catalog-contended-"));
-    dbFile = path.join(root, "easy.db");
+    dbFile = path.join(root, "1p.db");
     setChatCatalogDbPathForTests(dbFile);
     // Open and migrate before the holder exists: a first open is itself a
     // series of writes, and this measures the steady-state upsert.

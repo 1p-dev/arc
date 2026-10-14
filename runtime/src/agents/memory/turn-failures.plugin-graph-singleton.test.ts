@@ -18,7 +18,7 @@ import {
  *
  * The two halves genuinely sit on either side of the seam: the runtime hooks
  * record a failed tool call and consume the success hint from plugin code,
- * which reaches this module through `easy/plugin-sdk/easy-memory`; the prompt
+ * which reaches this module through `player-one/plugin-sdk/player-one-memory`; the prompt
  * builder reads the warning back in the runtime. Split the ledger and the
  * recorder fills one half while the reader looks at the other -- the agent's
  * failures never reach the next system prompt, and the success-after-failure
@@ -34,9 +34,9 @@ let pluginGraph: TurnFailuresModule;
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  // The premise guard names a LIVE subpath: easy-memory died with chunk 23's
+  // The premise guard names a LIVE subpath: player-one-memory died with chunk 23's
   // cutover, and the aliasing fact it proved is per-loader, not per-seam.
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
 

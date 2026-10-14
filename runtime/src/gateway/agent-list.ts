@@ -1,5 +1,5 @@
 import { listAgentIds, resolveDefaultAgentId } from "../agents/agent-scope.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionScope } from "../config/sessions.js";
 import { normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 
@@ -8,7 +8,7 @@ export type GatewayAgentListRow = {
   name?: string;
 };
 
-export function listGatewayAgentsBasic(cfg: EasyConfig): {
+export function listGatewayAgentsBasic(cfg: PlayerOneConfig): {
   defaultId: string;
   mainKey: string;
   scope: SessionScope;

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveCronStyleNow } from "../../agents/current-time.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { openBoundaryFile } from "../../infra/boundary-file-read.js";
 
 const MAX_CONTEXT_CHARS = 3000;
@@ -66,7 +66,7 @@ function formatDateStamp(nowMs: number, timezone: string): string {
  */
 export async function readPostCompactionContext(
   workspaceDir: string,
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
   nowMs?: number,
   timeZone?: string,
 ): Promise<string | null> {

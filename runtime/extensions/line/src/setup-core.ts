@@ -1,4 +1,4 @@
-import type { ChannelSetupAdapter, EasyConfig } from "easy/plugin-sdk/setup";
+import type { ChannelSetupAdapter, PlayerOneConfig } from "player-one/plugin-sdk/setup";
 import {
   DEFAULT_ACCOUNT_ID,
   listLineAccountIds,
@@ -10,12 +10,12 @@ import {
 const channel = "line" as const;
 
 export function patchLineAccountConfig(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   patch: Record<string, unknown>;
   clearFields?: string[];
   enabled?: boolean;
-}): EasyConfig {
+}): PlayerOneConfig {
   const accountId = normalizeAccountId(params.accountId);
   const lineConfig = (params.cfg.channels?.line ?? {}) as LineConfig;
   const clearFields = params.clearFields ?? [];
@@ -65,7 +65,7 @@ export function patchLineAccountConfig(params: {
   };
 }
 
-export function isLineConfigured(cfg: EasyConfig, accountId: string): boolean {
+export function isLineConfigured(cfg: PlayerOneConfig, accountId: string): boolean {
   const resolved = resolveLineAccount({ cfg, accountId });
   return Boolean(resolved.channelAccessToken.trim() && resolved.channelSecret.trim());
 }

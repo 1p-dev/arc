@@ -3,10 +3,10 @@ export {
   PAIRING_APPROVED_MESSAGE,
   projectCredentialSnapshotFields,
   resolveConfiguredFromRequiredCredentialStatuses,
-} from "easy/plugin-sdk/channel-status";
-export { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/account-id";
-export { looksLikeSlackTargetId, normalizeSlackMessagingTarget } from "easy/plugin-sdk/slack-targets";
-export type { ChannelPlugin, EasyConfig, SlackAccountConfig } from "easy/plugin-sdk/slack";
+} from "player-one/plugin-sdk/channel-status";
+export { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/account-id";
+export { looksLikeSlackTargetId, normalizeSlackMessagingTarget } from "player-one/plugin-sdk/slack-targets";
+export type { ChannelPlugin, PlayerOneConfig, SlackAccountConfig } from "player-one/plugin-sdk/slack";
 export {
   buildChannelConfigSchema,
   getChatChannelMeta,
@@ -18,4 +18,4 @@ export {
   readStringParam,
   SlackConfigSchema,
   withNormalizedTimestamp,
-} from "easy/plugin-sdk/slack-core";
+} from "player-one/plugin-sdk/slack-core";

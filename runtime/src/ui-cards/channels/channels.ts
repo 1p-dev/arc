@@ -108,7 +108,7 @@ export type CardChannelHost = {
 };
 
 const hostSlot = resolveGlobalSingleton<{ current: CardChannelHost | null }>(
-  Symbol.for("easy.ui-cards.channel-host"),
+  Symbol.for("player-one.ui-cards.channel-host"),
   () => ({ current: null }),
 );
 

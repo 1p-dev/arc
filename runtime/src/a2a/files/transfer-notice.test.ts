@@ -19,7 +19,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import {
   getA2aFileTransfer,
@@ -73,7 +73,7 @@ function reread(transfer: A2aFileTransfer): A2aFileTransfer {
 
 beforeEach(async () => {
   env = createA2aTestEnvironment("a2a-transfer-notice-");
-  getEasyDb();
+  getPlayerOneDb();
   await ensureA2aTransferTestChat({ env, sessionKey: SESSION, agentId: "general" });
 });
 

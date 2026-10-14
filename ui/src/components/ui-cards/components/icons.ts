@@ -7,7 +7,7 @@
  * `icons.parity.test.ts` pins that every canon name has a glyph and the map
  * carries no other.
  *
- * Easy's own chrome (the vault badge's lock, a sortable row's grip, the audio
+ * Player One's own chrome (the vault badge's lock, a sortable row's grip, the audio
  * player's controls, a refused picture) draws through `ChromeIcon`, which
  * knows the catalogue's glyphs and these few besides. A name a card chose
  * never goes through it.
@@ -157,7 +157,7 @@ export function iconLabel(name: string): string {
   return spoken.charAt(0).toUpperCase() + spoken.slice(1);
 }
 
-/** The glyphs only Easy's chrome draws: never a card's choice, and never reachable through `iconFor`. */
+/** The glyphs only Player One's chrome draws: never a card's choice, and never reachable through `iconFor`. */
 const CHROME_GLYPHS: Readonly<Record<string, LucideIcon>> = Object.freeze({
   lock: Lock,
   "grip-vertical": GripVertical,

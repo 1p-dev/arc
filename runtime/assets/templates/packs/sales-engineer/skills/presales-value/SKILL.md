@@ -2,7 +2,7 @@
 name: presales-value
 parent: presales-core
 description: "Quantify the business case on the buyer's own metric, then arm the champion to defend it through finance and the committee — and know when more ROI actually backfires."
-metadata: {"easy": {"emoji": "📈", "always": false}}
+metadata: {"player-one": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

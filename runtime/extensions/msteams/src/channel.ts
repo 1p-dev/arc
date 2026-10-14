@@ -1,24 +1,24 @@
 import { Type } from "@sinclair/typebox";
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import { formatAllowFromLowercase } from "easy/plugin-sdk/allow-from";
-import { createMessageToolCardSchema } from "easy/plugin-sdk/channel-actions";
-import { createTopLevelChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
-import type { ChannelMessageActionAdapter, ChannelMessageToolDiscovery } from "easy/plugin-sdk/channel-contract";
-import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
+import { formatAllowFromLowercase } from "player-one/plugin-sdk/allow-from";
+import { createMessageToolCardSchema } from "player-one/plugin-sdk/channel-actions";
+import { createTopLevelChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
+import type { ChannelMessageActionAdapter, ChannelMessageToolDiscovery } from "player-one/plugin-sdk/channel-contract";
+import { createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
 import {
   createAllowlistProviderGroupPolicyWarningCollector,
   projectConfigWarningCollector,
-} from "easy/plugin-sdk/channel-policy";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
+} from "player-one/plugin-sdk/channel-policy";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
 import {
   createChannelDirectoryAdapter,
   createRuntimeDirectoryLiveAdapter,
   listDirectoryEntriesFromSources,
-} from "easy/plugin-sdk/directory-runtime";
-import { createLazyRuntimeNamedExport } from "easy/plugin-sdk/lazy-runtime";
-import { createRuntimeOutboundDelegates } from "easy/plugin-sdk/outbound-runtime";
-import { createComputedAccountStatusAdapter } from "easy/plugin-sdk/status-helpers";
-import type { ChannelMessageActionName, ChannelPlugin, EasyConfig } from "../runtime-api.js";
+} from "player-one/plugin-sdk/directory-runtime";
+import { createLazyRuntimeNamedExport } from "player-one/plugin-sdk/lazy-runtime";
+import { createRuntimeOutboundDelegates } from "player-one/plugin-sdk/outbound-runtime";
+import { createComputedAccountStatusAdapter } from "player-one/plugin-sdk/status-helpers";
+import type { ChannelMessageActionName, ChannelPlugin, PlayerOneConfig } from "../runtime-api.js";
 import {
   buildProbeChannelStatusSummary,
   buildChannelConfigSchema,
@@ -72,7 +72,7 @@ const TEAMS_GRAPH_PERMISSION_HINTS: Record<string, string> = {
 };
 
 const collectMSTeamsSecurityWarnings = createAllowlistProviderGroupPolicyWarningCollector<{
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
 }>({
   providerConfigPresent: (cfg) => cfg.channels?.msteams !== undefined,
   resolveGroupPolicy: ({ cfg }) => cfg.channels?.msteams?.groupPolicy,
@@ -89,7 +89,7 @@ const loadMSTeamsChannelRuntime = createLazyRuntimeNamedExport(
   "msTeamsChannelRuntime",
 );
 
-const resolveMSTeamsChannelConfig = (cfg: EasyConfig) => ({
+const resolveMSTeamsChannelConfig = (cfg: PlayerOneConfig) => ({
   allowFrom: cfg.channels?.msteams?.allowFrom,
   defaultTo: cfg.channels?.msteams?.defaultTo,
 });
@@ -511,7 +511,7 @@ export const msteamsPlugin: ChannelPlugin<ResolvedMSTeamsAccount, ProbeMSTeamsRe
     },
   },
   security: {
-    collectWarnings: projectConfigWarningCollector<{ cfg: EasyConfig }>(collectMSTeamsSecurityWarnings),
+    collectWarnings: projectConfigWarningCollector<{ cfg: PlayerOneConfig }>(collectMSTeamsSecurityWarnings),
   },
   pairing: {
     text: {

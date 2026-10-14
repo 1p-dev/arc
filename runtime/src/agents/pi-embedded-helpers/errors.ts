@@ -1,6 +1,6 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { CONTEXT_OVERFLOW_NOTICE } from "../../canon/displacement.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   extractLeadingHttpStatus,
@@ -766,7 +766,7 @@ export function isRawApiErrorPayload(raw?: string): boolean {
 
 export function formatAssistantErrorText(
   msg: AssistantMessage,
-  opts?: { cfg?: EasyConfig; sessionKey?: string; provider?: string; model?: string },
+  opts?: { cfg?: PlayerOneConfig; sessionKey?: string; provider?: string; model?: string },
 ): string | undefined {
   // Also format errors if errorMessage is present, even if stopReason isn't "error"
   const raw = (msg.errorMessage ?? "").trim();
@@ -1069,7 +1069,7 @@ export function isModelNotFoundErrorMessage(raw: string): boolean {
   }
   const lower = raw.toLowerCase();
 
-  // Direct pattern matches from Easy internals and common providers.
+  // Direct pattern matches from Player One internals and common providers.
   if (
     lower.includes("unknown model") ||
     lower.includes("model not found") ||

@@ -3,13 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
   sqlParams,
-} from "../easy-db/orchestration-store.js";
+} from "../player-one-db/orchestration-store.js";
 import { getMemorySystem, registerMemorySystem } from "../knowledge/memory-systems.js";
 import { getProject, setProjectDefaultWorkspace, setProjectLink } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
@@ -24,7 +24,7 @@ import {
   startPreview,
 } from "./import-background.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
-import { readEasyAgents } from "./pack-entities.js";
+import { readPlayerOneAgents } from "./pack-entities.js";
 import { flowArchiveSegment } from "./pack.js";
 import { getImport } from "./registry.js";
 import { replacedBuiltIns } from "./restore-builtins.js";
@@ -86,7 +86,7 @@ const ACCESS = JSON.stringify({
 /** The fresh target: its own built-in agents, Workspaces, Main's memory, Main list and Home, as a new tenant boots them. */
 function bootTarget(): void {
   writeFileSync(
-    process.env.EASY_CONFIG_PATH!,
+    process.env.PLAYER_ONE_CONFIG_PATH!,
     JSON.stringify({
       agents: {
         list: [
@@ -256,7 +256,7 @@ async function stageFullBackup(importId: string): Promise<void> {
   const bundle: InstanceBundle = {
     bundleVersion: 1,
     sourceRuntimeVersion: VERSION,
-    sourceRoots: { state: "/data/state", home: "/home/node/.openclaw", cfg: "state" },
+    sourceRoots: { state: "/data/state", home: "/home/node/.1p", cfg: "state" },
     includesSecrets: false,
     configKeys: ["ui"],
     files: [],
@@ -355,7 +355,7 @@ async function apply(importId: string, resolution: ImportResolutionV7): Promise<
 }
 
 function agentEntry(id: string): Record<string, unknown> | undefined {
-  return readEasyAgents().find((agent) => agent.id === id);
+  return readPlayerOneAgents().find((agent) => agent.id === id);
 }
 
 function read(workspaceId: string, file: string): string {
@@ -381,26 +381,26 @@ function workspaceIds(): string[] {
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), "backup-builtins-"));
   savedEnv = {
-    EASY_STATE_DIR: process.env.EASY_STATE_DIR,
-    EASY_HOME: process.env.EASY_HOME,
-    EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH,
+    PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+    PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME,
+    PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH,
     WORKSPACE_BASE_PATH: process.env.WORKSPACE_BASE_PATH,
   };
-  process.env.EASY_STATE_DIR = join(tmp, "state");
-  process.env.EASY_HOME = join(tmp, "home");
-  process.env.EASY_CONFIG_PATH = join(tmp, "state", "openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = join(tmp, "state");
+  process.env.PLAYER_ONE_HOME = join(tmp, "home");
+  process.env.PLAYER_ONE_CONFIG_PATH = join(tmp, "state", "1p.json");
   process.env.WORKSPACE_BASE_PATH = join(tmp, "workspace-base");
-  mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
-  mkdirSync(process.env.EASY_HOME, { recursive: true });
+  mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
+  mkdirSync(process.env.PLAYER_ONE_HOME, { recursive: true });
   setOrchestrationDbPathForTests(join(tmp, "data", "orchestration.db"));
-  setEasyDbPathForTests(join(tmp, "easy.db"));
+  setPlayerOneDbPathForTests(join(tmp, "1p.db"));
 });
 
 afterEach(() => {
   closeOrchestrationDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setOrchestrationDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   for (const [key, value] of Object.entries(savedEnv)) {
     if (value === undefined) {
       delete process.env[key];

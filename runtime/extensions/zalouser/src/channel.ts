@@ -1,21 +1,21 @@
-import { createScopedDmSecurityResolver } from "easy/plugin-sdk/channel-config-helpers";
-import { createAccountStatusSink } from "easy/plugin-sdk/channel-lifecycle";
-import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
-import { createEmptyChannelResult, createRawChannelSendResultAdapter } from "easy/plugin-sdk/channel-send-result";
-import { createStaticReplyToModeResolver } from "easy/plugin-sdk/conversation-runtime";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import { buildPassiveProbedChannelStatusSummary } from "easy/plugin-sdk/extension-shared";
+import { createScopedDmSecurityResolver } from "player-one/plugin-sdk/channel-config-helpers";
+import { createAccountStatusSink } from "player-one/plugin-sdk/channel-lifecycle";
+import { createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
+import { createEmptyChannelResult, createRawChannelSendResultAdapter } from "player-one/plugin-sdk/channel-send-result";
+import { createStaticReplyToModeResolver } from "player-one/plugin-sdk/conversation-runtime";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { buildPassiveProbedChannelStatusSummary } from "player-one/plugin-sdk/extension-shared";
 import {
   createAsyncComputedAccountStatusAdapter,
   createDefaultChannelRuntimeState,
-} from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/status-helpers";
 import type {
   ChannelAccountSnapshot,
   ChannelDirectoryEntry,
   ChannelGroupContext,
   ChannelMessageActionAdapter,
   ChannelPlugin,
-  EasyConfig,
+  PlayerOneConfig,
   GroupToolPolicyConfig,
 } from "../runtime-api.js";
 import {
@@ -96,11 +96,11 @@ function resolveZalouserQrProfile(accountId?: string | null): string {
   return normalized;
 }
 
-function resolveZalouserOutboundChunkMode(cfg: EasyConfig, accountId?: string) {
+function resolveZalouserOutboundChunkMode(cfg: PlayerOneConfig, accountId?: string) {
   return getZalouserRuntime().channel.text.resolveChunkMode(cfg, "zalouser", accountId);
 }
 
-function resolveZalouserOutboundTextChunkLimit(cfg: EasyConfig, accountId?: string) {
+function resolveZalouserOutboundTextChunkLimit(cfg: PlayerOneConfig, accountId?: string) {
   return getZalouserRuntime().channel.text.resolveTextChunkLimit(cfg, "zalouser", accountId, {
     fallbackLimit: ZALOUSER_TEXT_CHUNK_LIMIT,
   });

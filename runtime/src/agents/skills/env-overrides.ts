@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeResolvedSecretInputString } from "../../config/types.secrets.js";
 import { isDangerousHostEnvVarName } from "../../infra/host-env-security.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -211,7 +211,7 @@ function createEnvReverter(updates: EnvUpdate[]) {
   };
 }
 
-export function applySkillEnvOverrides(params: { skills: SkillEntry[]; config?: EasyConfig }) {
+export function applySkillEnvOverrides(params: { skills: SkillEntry[]; config?: PlayerOneConfig }) {
   const { skills } = params;
   const config = resolveSkillRuntimeConfig(params.config);
   const updates: EnvUpdate[] = [];
@@ -235,7 +235,7 @@ export function applySkillEnvOverrides(params: { skills: SkillEntry[]; config?: 
   return createEnvReverter(updates);
 }
 
-export function applySkillEnvOverridesFromSnapshot(params: { snapshot?: SkillSnapshot; config?: EasyConfig }) {
+export function applySkillEnvOverridesFromSnapshot(params: { snapshot?: SkillSnapshot; config?: PlayerOneConfig }) {
   const { snapshot } = params;
   const config = resolveSkillRuntimeConfig(params.config);
   if (!snapshot) {

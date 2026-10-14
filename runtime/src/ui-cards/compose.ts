@@ -181,7 +181,7 @@ type MessageLike = {
   content?: unknown;
   provenance?: unknown;
   clientMessageId?: unknown;
-  __openclaw?: unknown;
+  __playerOne?: unknown;
 };
 
 /**
@@ -196,7 +196,7 @@ function readMessageClientId(message: MessageLike): string | undefined {
   if (typeof direct === "string" && direct.trim()) {
     return direct.trim();
   }
-  const wire = message.__openclaw;
+  const wire = message.__playerOne;
   if (wire && typeof wire === "object" && !Array.isArray(wire)) {
     const nested = (wire as Record<string, unknown>).clientMessageId;
     if (typeof nested === "string" && nested.trim()) {

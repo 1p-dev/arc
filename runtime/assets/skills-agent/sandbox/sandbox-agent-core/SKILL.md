@@ -2,7 +2,7 @@
 name: sandbox-agent-core
 description: Kernel prompt for sandboxed (customer-facing) agents. Force-loaded for any agent with sandbox=true. The full operating contract -- identity, operating rules, memory discipline, tool discipline, escalation protocol.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F512"
     always: false
 disable-model-invocation: true

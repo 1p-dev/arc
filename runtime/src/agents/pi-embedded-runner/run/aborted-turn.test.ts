@@ -10,7 +10,7 @@ function fixture(params: { assistantText: string; withInput?: boolean }) {
     content: "[system] I would like to",
     idempotencyKey: KEY,
     provenance: { kind: "internal_system" },
-    openclawSystem: { type: "system-notice" },
+    playerOneSystem: { type: "system-notice" },
   };
   const aborted = { role: "assistant", stopReason: "aborted", content: [{ type: "text", text: params.assistantText }] };
   const session = {

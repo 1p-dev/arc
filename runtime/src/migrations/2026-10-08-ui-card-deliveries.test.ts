@@ -1,5 +1,5 @@
 /**
- * The `ui_card_deliveries` migration over a real `:memory:` easy.db, through
+ * The `ui_card_deliveries` migration over a real `:memory:` 1p.db, through
  * the real schema migrator for everything that is not this table: `verify` is
  * false without the table and true after `run`, a second run changes nothing,
  * and a table missing a column fails `verify`.
@@ -7,16 +7,16 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { UI_CARD_DELIVERIES_COLUMNS, UI_CARD_DELIVERIES_TABLE } from "../ui-cards/channels/deliveries.js";
 import { migration } from "./2026-10-08-ui-card-deliveries.js";
-import { EASY_MIGRATIONS } from "./registry.js";
+import { PLAYER_ONE_MIGRATIONS } from "./registry.js";
 
 const log = { info: () => {}, warn: () => {} };
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   return db;
 }
 
@@ -30,7 +30,7 @@ describe("2026-10-08-ui-card-deliveries", () => {
   it("is named, kinded and registered as the convention requires", () => {
     expect(migration.id).toBe("2026-10-08-ui-card-deliveries");
     expect(migration.kind).toBe("schema");
-    expect(EASY_MIGRATIONS).toContain(migration);
+    expect(PLAYER_ONE_MIGRATIONS).toContain(migration);
   });
 
   it("creates the table with every column the store reads, and verifies from the schema", () => {

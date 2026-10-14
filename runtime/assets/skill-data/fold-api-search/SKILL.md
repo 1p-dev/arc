@@ -3,7 +3,7 @@ name: fold-api-search
 parent: fold-api
 description: "Find and read indexed content in a Fold project over HTTP: semantic search, reading the actual files behind the results, listing or filtering memories by tag or author, and pulling an AI-ready context bundle for a task. Use when you need to drive Fold search directly rather than through context_search. Triggers: search fold, query fold, find code with fold, read a fold file, fold context for, where is X in the repo, how does Y work."
 metadata:
-  easy:
+  player-one:
     emoji: "🔎"
 tier: deferred
 tags: [fold, api, search, read, context, retrieval]
@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 # Fold API: search and read
 
-For every protected example below, prefix `curl` with `easy-vault` and replace `Bearer $FOLD_TOKEN` with the literal `Bearer vault:{item-id}` reference described by `fold-api`.
+For every protected example below, prefix `curl` with `player-one-vault` and replace `Bearer $FOLD_TOKEN` with the literal `Bearer vault:{item-id}` reference described by `fold-api`.
 
 The winning pattern is **search to find files, then read the files**. Search gives you summaries and paths; the answer lives in the source you then fetch. Don't try to reason off summaries alone.
 

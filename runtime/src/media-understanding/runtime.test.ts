@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { describeImageFile, runMediaUnderstandingFile, transcribeAudioFileWithProvider } from "./runtime.js";
@@ -13,7 +13,7 @@ describe("media-understanding runtime helpers", () => {
   });
 
   it("describes images through the active media-understanding registry", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-media-runtime-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-media-runtime-"));
     const imagePath = path.join(tempDir, "sample.jpg");
     await fs.writeFile(imagePath, Buffer.from("image-bytes"));
 
@@ -38,7 +38,7 @@ describe("media-understanding runtime helpers", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = await describeImageFile({
       filePath: imagePath,
@@ -62,7 +62,7 @@ describe("media-understanding runtime helpers", () => {
   });
 
   it("returns undefined when no media output is produced", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-media-runtime-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-media-runtime-"));
     const imagePath = path.join(tempDir, "sample.jpg");
     await fs.writeFile(imagePath, Buffer.from("image-bytes"));
 
@@ -78,7 +78,7 @@ describe("media-understanding runtime helpers", () => {
             },
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       agentDir: "/tmp/agent",
     });
 
@@ -91,7 +91,7 @@ describe("media-understanding runtime helpers", () => {
   });
 
   it("transcribes through exactly the requested provider", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-media-runtime-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-media-runtime-"));
     const audioPath = path.join(tempDir, "sample.webm");
     await fs.writeFile(audioPath, Buffer.alloc(2048, 1));
 
@@ -120,7 +120,7 @@ describe("media-understanding runtime helpers", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const result = await transcribeAudioFileWithProvider({
       filePath: audioPath,
@@ -137,7 +137,7 @@ describe("media-understanding runtime helpers", () => {
   });
 
   it("hands the provider the language hint it was given, else the configured one, else none", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-media-runtime-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-media-runtime-"));
     const audioPath = path.join(tempDir, "sample.webm");
     await fs.writeFile(audioPath, Buffer.alloc(2048, 1));
     const seen: Array<string | undefined> = [];
@@ -157,12 +157,12 @@ describe("media-understanding runtime helpers", () => {
     });
     setActivePluginRegistry(pluginRegistry);
     const providers = { "strict-stt": { apiKey: "test-key", models: [] } };
-    const plain = { models: { providers } } as unknown as EasyConfig;
+    const plain = { models: { providers } } as unknown as PlayerOneConfig;
     const configured = {
       models: { providers },
       tools: { media: { audio: { language: "de" } } },
-    } as unknown as EasyConfig;
-    const transcribe = (cfg: EasyConfig, language?: string) =>
+    } as unknown as PlayerOneConfig;
+    const transcribe = (cfg: PlayerOneConfig, language?: string) =>
       transcribeAudioFileWithProvider({
         filePath: audioPath,
         mime: "audio/webm",
@@ -182,7 +182,7 @@ describe("media-understanding runtime helpers", () => {
   });
 
   it("does not auto-detect a fallback when the requested provider fails", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-media-runtime-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-media-runtime-"));
     const audioPath = path.join(tempDir, "sample.webm");
     await fs.writeFile(audioPath, Buffer.alloc(2048, 1));
 
@@ -210,7 +210,7 @@ describe("media-understanding runtime helpers", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     await expect(
       transcribeAudioFileWithProvider({

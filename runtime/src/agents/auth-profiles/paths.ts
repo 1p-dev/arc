@@ -1,25 +1,25 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolveEasyCanonicalAuthDir } from "../../canon/paths.js";
+import { resolvePlayerOneCanonicalAuthDir } from "../../canon/paths.js";
 import { resolveUserPath } from "../../utils.js";
-import { resolveEasyCodingAgentDir } from "../agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { AUTH_PROFILE_FILENAME, LEGACY_AUTH_FILENAME, log } from "./constants.js";
 
 /**
  * The auth store's CANONICAL path: HOME-relative
- * (`$HOME/.openclaw/agents/default/agent/auth-profiles.json`), independent of
- * `EASY_STATE_DIR`. The dir is the canon's (`canon/paths.ts`); every
+ * (`$HOME/.1p/agents/default/agent/auth-profiles.json`), independent of
+ * `PLAYER_ONE_STATE_DIR`. The dir is the canon's (`canon/paths.ts`); every
  * agent's per-agent `auth-profiles.json` symlinks to this file. Reading and
  * writing this one file directly (no symlink, no per-agent copy) is the
  * single-store end state.
  */
 export function resolveCanonicalAuthStorePath(): string {
-  return path.join(resolveEasyCanonicalAuthDir(), AUTH_PROFILE_FILENAME);
+  return path.join(resolvePlayerOneCanonicalAuthDir(), AUTH_PROFILE_FILENAME);
 }
 
 // One-time, per-process decision: should EVERY agent's auth read/write resolve
 // the single canonical store? This is the SYSTEM DEFAULT -- opt out only with an
-// explicit `EASY_AUTH_SINGLE_STORE=0|false|off` (a safety kill-switch). The
+// explicit `PLAYER_ONE_AUTH_SINGLE_STORE=0|false|off` (a safety kill-switch). The
 // dangerous part is that the runtime reads state-dir-relative while the canonical
 // is HOME-relative, so on k8s the per-agent symlink is the ONLY bridge. So even
 // as the default we centralise ONLY when it is provably safe: the runtime default
@@ -32,7 +32,7 @@ let singleStoreDecision: boolean | null = null;
 
 /** Whether the operator has left the single-store default enabled. */
 export function isAuthSingleStoreConfigured(): boolean {
-  const raw = process.env.EASY_AUTH_SINGLE_STORE?.trim().toLowerCase();
+  const raw = process.env.PLAYER_ONE_AUTH_SINGLE_STORE?.trim().toLowerCase();
   return raw !== "0" && raw !== "false" && raw !== "off";
 }
 
@@ -43,12 +43,12 @@ export function isAuthSingleStoreEnabled(): boolean {
   }
   if (!isAuthSingleStoreConfigured()) {
     singleStoreDecision = false;
-    log.info("auth single-store disabled by EASY_AUTH_SINGLE_STORE opt-out; using per-agent resolution");
+    log.info("auth single-store disabled by PLAYER_ONE_AUTH_SINGLE_STORE opt-out; using per-agent resolution");
     return false;
   }
   try {
     const canonical = resolveCanonicalAuthStorePath();
-    const stateDefault = path.join(resolveUserPath(resolveEasyCodingAgentDir()), AUTH_PROFILE_FILENAME);
+    const stateDefault = path.join(resolveUserPath(resolvePlayerOneCodingAgentDir()), AUTH_PROFILE_FILENAME);
     const stateExists = fs.existsSync(stateDefault);
     const canonicalExists = fs.existsSync(canonical);
     if (path.resolve(stateDefault) === path.resolve(canonical)) {
@@ -103,12 +103,12 @@ export function resolveAuthStorePath(agentDir?: string): string {
   if (isAuthSingleStoreEnabled()) {
     return resolveCanonicalAuthStorePath();
   }
-  const resolved = resolveUserPath(agentDir ?? resolveEasyCodingAgentDir());
+  const resolved = resolveUserPath(agentDir ?? resolvePlayerOneCodingAgentDir());
   return path.join(resolved, AUTH_PROFILE_FILENAME);
 }
 
 export function resolveLegacyAuthStorePath(agentDir?: string): string {
-  const resolved = resolveUserPath(agentDir ?? resolveEasyCodingAgentDir());
+  const resolved = resolveUserPath(agentDir ?? resolvePlayerOneCodingAgentDir());
   return path.join(resolved, LEGACY_AUTH_FILENAME);
 }
 

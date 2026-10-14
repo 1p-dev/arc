@@ -68,20 +68,20 @@ let previousStateDir: string | undefined;
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-access-resolution-"));
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_CONFIG_PATH = path.join(root, "openclaw.json");
-  process.env.EASY_STATE_DIR = root;
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify(config));
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(root, "1p.json");
+  process.env.PLAYER_ONE_STATE_DIR = root;
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, JSON.stringify(config));
   invalidateSandboxCache();
 });
 
 afterEach(() => {
   invalidateSandboxCache();
-  if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-  else process.env.EASY_CONFIG_PATH = previousConfigPath;
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+  else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   fs.rmSync(root, { recursive: true, force: true });
 });
 

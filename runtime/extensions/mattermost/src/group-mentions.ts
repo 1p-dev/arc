@@ -1,4 +1,4 @@
-import { resolveChannelGroupRequireMention } from "easy/plugin-sdk/channel-policy";
+import { resolveChannelGroupRequireMention } from "player-one/plugin-sdk/channel-policy";
 import { resolveMattermostAccount } from "./mattermost/accounts.js";
 import type { ChannelGroupContext } from "./runtime-api.js";
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as replyModule from "../auto-reply/reply.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentMainSessionKey, resolveMainSessionKey } from "../config/sessions.js";
 import { runSentryOnce } from "./sentry-runner.js";
 import { seedSessionStore, withTempHeartbeatSandbox } from "./sentry-runner.test-utils.js";
@@ -34,7 +34,7 @@ async function withHeartbeatFixture(
       };
       return run({ tmpDir, storePath, seedSession });
     },
-    { prefix: "easy-hb-model-" },
+    { prefix: "player-one-hb-model-" },
   );
 }
 
@@ -47,7 +47,7 @@ afterEach(() => {
 describe("runSentryOnce – sentry model override", () => {
   async function runHeartbeatWithSeed(params: {
     seedSession: (sessionKey: string, input: SeedSessionInput) => Promise<void>;
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionKey: string;
     agentId?: string;
   }) {
@@ -80,7 +80,7 @@ describe("runSentryOnce – sentry model override", () => {
     isolatedSession?: boolean;
   }) {
     return withHeartbeatFixture(async ({ tmpDir, storePath, seedSession }) => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             workspace: tmpDir,
@@ -140,7 +140,7 @@ describe("runSentryOnce – sentry model override", () => {
 
   it("uses isolated session key when isolatedSession is enabled", async () => {
     await withHeartbeatFixture(async ({ tmpDir, storePath, seedSession }) => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             workspace: tmpDir,
@@ -168,7 +168,7 @@ describe("runSentryOnce – sentry model override", () => {
 
   it("uses main session key when isolatedSession is not set", async () => {
     await withHeartbeatFixture(async ({ tmpDir, storePath, seedSession }) => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             workspace: tmpDir,
@@ -194,7 +194,7 @@ describe("runSentryOnce – sentry model override", () => {
 
   it("passes per-agent sentry model override (merged with defaults)", async () => {
     await withHeartbeatFixture(async ({ tmpDir, storePath, seedSession }) => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             sentry: {

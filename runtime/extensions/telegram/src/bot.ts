@@ -1,24 +1,24 @@
-import { resolveDefaultAgentId } from "easy/plugin-sdk/agent-runtime";
+import { resolveDefaultAgentId } from "player-one/plugin-sdk/agent-runtime";
 import {
   isNativeCommandsExplicitlyDisabled,
   resolveNativeCommandsEnabled,
   resolveNativeSkillsEnabled,
-} from "easy/plugin-sdk/config-runtime";
-import type { EasyConfig, ReplyToMode } from "easy/plugin-sdk/config-runtime";
-import { resolveChannelGroupPolicy, resolveChannelGroupRequireMention } from "easy/plugin-sdk/config-runtime";
-import { resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/config-runtime";
+import type { PlayerOneConfig, ReplyToMode } from "player-one/plugin-sdk/config-runtime";
+import { resolveChannelGroupPolicy, resolveChannelGroupRequireMention } from "player-one/plugin-sdk/config-runtime";
+import { resolveStorePath, SessionStore } from "player-one/plugin-sdk/config-runtime";
 import {
   resolveThreadBindingIdleTimeoutMsForChannel,
   resolveThreadBindingMaxAgeMsForChannel,
   resolveThreadBindingSpawnPolicy,
-} from "easy/plugin-sdk/conversation-runtime";
-import { formatUncaughtError } from "easy/plugin-sdk/infra-runtime";
-import { DEFAULT_GROUP_HISTORY_LIMIT, type HistoryEntry } from "easy/plugin-sdk/reply-history";
-import { resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
-import { danger, logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
-import { getChildLogger } from "easy/plugin-sdk/runtime-env";
-import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
-import { createNonExitingRuntime, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/conversation-runtime";
+import { formatUncaughtError } from "player-one/plugin-sdk/infra-runtime";
+import { DEFAULT_GROUP_HISTORY_LIMIT, type HistoryEntry } from "player-one/plugin-sdk/reply-history";
+import { resolveTextChunkLimit } from "player-one/plugin-sdk/reply-runtime";
+import { danger, logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
+import { getChildLogger } from "player-one/plugin-sdk/runtime-env";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
+import { createNonExitingRuntime, type RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { resolveTelegramAccount } from "./accounts.js";
 import { defaultTelegramBotDeps, type TelegramBotDeps } from "./bot-deps.js";
 import { registerTelegramHandlers } from "./bot-handlers.js";
@@ -50,7 +50,7 @@ export type TelegramBotOptions = {
   mediaMaxMb?: number;
   replyToMode?: ReplyToMode;
   proxyFetch?: typeof fetch;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   /** Signal to abort in-flight Telegram API fetch requests (e.g. getUpdates) on shutdown. */
   fetchAbortSignal?: AbortSignal;
   updateOffset?: {

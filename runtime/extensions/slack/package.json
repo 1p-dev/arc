@@ -1,14 +1,14 @@
 {
-  "name": "@openclaw/slack",
+  "name": "@player-one/slack",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy Slack channel plugin",
+  "description": "Player One Slack channel plugin",
   "type": "module",
   "dependencies": {
     "@slack/bolt": "^4.7.3",
     "@slack/web-api": "^7.16.0"
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],

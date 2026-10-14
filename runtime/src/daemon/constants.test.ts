@@ -45,12 +45,12 @@ describe("resolveGatewaySystemdServiceName", () => {
   it("returns default service name when no profile is set", () => {
     const result = resolveGatewaySystemdServiceName();
     expect(result).toBe(GATEWAY_SYSTEMD_SERVICE_NAME);
-    expect(result).toBe("openclaw-gateway");
+    expect(result).toBe("player-one-gateway");
   });
 
   it("returns profile-specific service name when profile is set", () => {
     const result = resolveGatewaySystemdServiceName("dev");
-    expect(result).toBe("openclaw-gateway-dev");
+    expect(result).toBe("player-one-gateway-dev");
   });
 });
 
@@ -58,12 +58,12 @@ describe("resolveGatewayWindowsTaskName", () => {
   it("returns default task name when no profile is set", () => {
     const result = resolveGatewayWindowsTaskName();
     expect(result).toBe(GATEWAY_WINDOWS_TASK_NAME);
-    expect(result).toBe("OpenClaw Gateway");
+    expect(result).toBe("Player One Gateway");
   });
 
   it("returns profile-specific task name when profile is set", () => {
     const result = resolveGatewayWindowsTaskName("dev");
-    expect(result).toBe("OpenClaw Gateway (dev)");
+    expect(result).toBe("Player One Gateway (dev)");
   });
 });
 
@@ -88,20 +88,20 @@ describe("resolveGatewayProfileSuffix", () => {
 
 describe("formatGatewayServiceDescription", () => {
   it("returns default description when no profile/version", () => {
-    expect(formatGatewayServiceDescription()).toBe("Easy Gateway");
+    expect(formatGatewayServiceDescription()).toBe("Player One Gateway");
   });
 
   it("includes profile when set", () => {
-    expect(formatGatewayServiceDescription({ profile: "work" })).toBe("Easy Gateway (profile: work)");
+    expect(formatGatewayServiceDescription({ profile: "work" })).toBe("Player One Gateway (profile: work)");
   });
 
   it("includes version when set", () => {
-    expect(formatGatewayServiceDescription({ version: "2026.1.10" })).toBe("Easy Gateway (v2026.1.10)");
+    expect(formatGatewayServiceDescription({ version: "2026.1.10" })).toBe("Player One Gateway (v2026.1.10)");
   });
 
   it("includes profile and version when set", () => {
     expect(formatGatewayServiceDescription({ profile: "dev", version: "1.2.3" })).toBe(
-      "Easy Gateway (profile: dev, v1.2.3)",
+      "Player One Gateway (profile: dev, v1.2.3)",
     );
   });
 });
@@ -110,7 +110,7 @@ describe("resolveGatewayServiceDescription", () => {
   it("prefers explicit description override", () => {
     expect(
       resolveGatewayServiceDescription({
-        env: { EASY_PROFILE: "work", EASY_SERVICE_VERSION: "1.0.0" },
+        env: { PLAYER_ONE_PROFILE: "work", PLAYER_ONE_SERVICE_VERSION: "1.0.0" },
         description: "Custom",
       }),
     ).toBe("Custom");
@@ -119,10 +119,10 @@ describe("resolveGatewayServiceDescription", () => {
   it("resolves version from explicit environment map", () => {
     expect(
       resolveGatewayServiceDescription({
-        env: { EASY_PROFILE: "work", EASY_SERVICE_VERSION: "local" },
-        environment: { EASY_SERVICE_VERSION: "remote" },
+        env: { PLAYER_ONE_PROFILE: "work", PLAYER_ONE_SERVICE_VERSION: "local" },
+        environment: { PLAYER_ONE_SERVICE_VERSION: "remote" },
       }),
-    ).toBe("Easy Gateway (profile: work, vremote)");
+    ).toBe("Player One Gateway (profile: work, vremote)");
   });
 });
 

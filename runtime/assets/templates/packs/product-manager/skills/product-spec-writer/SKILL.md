@@ -2,7 +2,7 @@
 name: product-spec-writer
 parent: product-core
 description: "Write build-driving docs (PRD, PR/FAQ, opportunity assessment, brief) so the doc forces the hard decisions instead of recording them after the fact."
-metadata: {"easy": {"emoji": "📝", "always": false}}
+metadata: {"player-one": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

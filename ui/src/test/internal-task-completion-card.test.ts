@@ -7,7 +7,7 @@ import { parseInternalTaskCompletionMarker } from "@/components/chat/InternalTas
  * The runtime emits the neutral "Runtime context (internal):" since the rename
  * to Player One: the marker is one of the few places the model is told a
  * platform name at all, and on 2026-09-03 a main agent introduced itself as
- * running "through OpenClaw" because of it. Runtime and UI ship from one
+ * running "through Player One" because of it. Runtime and UI ship from one
  * commit, so the new spelling arrives here the moment it is emitted -- but
  * transcripts already on disk carry the legacy Easy and OpenClaw ones until the
  * legacy conversion rewrites them, and a gate that took only the new name
@@ -17,8 +17,8 @@ import { parseInternalTaskCompletionMarker } from "@/components/chat/InternalTas
  */
 const MARKERS = [
   "Runtime context (internal):",
-  "Easy runtime context (internal):",
-  "OpenClaw runtime context (internal):",
+  "Player One runtime context (internal):",
+  "Player One runtime context (internal):",
 ] as const;
 
 const eventWith = (marker: string) => [
@@ -68,8 +68,8 @@ describe("parseInternalTaskCompletionMarker", () => {
     // pass every case above.
     expect([...MARKERS]).toEqual([
       "Runtime context (internal):",
-      "Easy runtime context (internal):",
-      "OpenClaw runtime context (internal):",
+      "Player One runtime context (internal):",
+      "Player One runtime context (internal):",
     ]);
   });
 
@@ -106,7 +106,7 @@ describe("parseInternalTaskCompletionMarker", () => {
     expect(parseInternalTaskCompletionMarker("[Internal task completion event]")).toBeNull();
     // The controls for a header gate widened to an alternation: a message that
     // merely mentions either name is still an ordinary user message.
-    expect(parseInternalTaskCompletionMarker("Easy runtime context")).toBeNull();
-    expect(parseInternalTaskCompletionMarker("Tell me about the OpenClaw runtime")).toBeNull();
+    expect(parseInternalTaskCompletionMarker("Player One runtime context")).toBeNull();
+    expect(parseInternalTaskCompletionMarker("Tell me about the Player One runtime")).toBeNull();
   });
 });

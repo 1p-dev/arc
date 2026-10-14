@@ -12,7 +12,7 @@
  *   - `agent:<id>:<custom-3-part>` -- script-created sessions.
  *   - `flow-healing:<runId>` etc. -- synthetic, no agent prefix at all.
  *
- * For real channels we want `deliver:true` + `channel:<name>` so Easy
+ * For real channels we want `deliver:true` + `channel:<name>` so Player One
  * routes the response to the operator's surface. For everything else
  * (webchat WS, runtime-internal, scripts, synthetic) there is no channel
  * destination -- callers use `deliver:false`.
@@ -20,13 +20,13 @@
  * We allowlist real channel names rather than blacklisting known
  * non-channels because non-channels are open-ended (any new session
  * prefix would break) while runtime channels are a closed set defined by
- * Easy's plugin registry. If Easy adds a new channel, add it
+ * Player One's plugin registry. If Player One adds a new channel, add it
  * here -- the failure mode is loud ("Channel is required when multiple
  * channels are configured" / "unknown channel: X") so drift is caught
  * fast in any multi-channel install.
  *
- * Source of truth in Easy: `listGatewayMessageChannels()` in
- * `openclaw/src/utils/message-channel.ts`. Keep this set aligned with
+ * Source of truth in Player One: `listGatewayMessageChannels()` in
+ * `player-one/src/utils/message-channel.ts`. Keep this set aligned with
  * the built-in channels + commonly-installed plugin channels.
  */
 

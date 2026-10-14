@@ -25,20 +25,20 @@ describe("matchesExecAllowlistPattern", () => {
   });
 
   it("expands home-prefix patterns", () => {
-    const prevEasyHome = process.env.EASY_HOME;
+    const prevPlayerOneHome = process.env.PLAYER_ONE_HOME;
     const prevHome = process.env.HOME;
-    process.env.EASY_HOME = "/srv/openclaw-home";
+    process.env.PLAYER_ONE_HOME = "/srv/player-one-home";
     process.env.HOME = "/home/other";
-    const easyHome = path.join(path.resolve("/srv/openclaw-home"), "bin", "tool");
+    const playerOneHome = path.join(path.resolve("/srv/player-one-home"), "bin", "tool");
     const fallbackHome = path.join(path.resolve("/home/other"), "bin", "tool");
     try {
-      expect(matchesExecAllowlistPattern("~/bin/tool", easyHome)).toBe(true);
+      expect(matchesExecAllowlistPattern("~/bin/tool", playerOneHome)).toBe(true);
       expect(matchesExecAllowlistPattern("~/bin/tool", fallbackHome)).toBe(false);
     } finally {
-      if (prevEasyHome === undefined) {
-        delete process.env.EASY_HOME;
+      if (prevPlayerOneHome === undefined) {
+        delete process.env.PLAYER_ONE_HOME;
       } else {
-        process.env.EASY_HOME = prevEasyHome;
+        process.env.PLAYER_ONE_HOME = prevPlayerOneHome;
       }
       if (prevHome === undefined) {
         delete process.env.HOME;

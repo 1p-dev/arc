@@ -13,7 +13,7 @@ import type {
   ChannelPlugin,
   ChannelThreadingAdapter,
 } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { PluginRegistry } from "../../plugins/registry.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../../test-utils/channel-plugins.js";
@@ -256,7 +256,7 @@ describe("routeReply", () => {
     mocks.sendMessageSlack.mockClear();
     const cfg = {
       messages: { responsePrefix: "[openclaw]" },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     await routeReply({
       payload: { text: "hi" },
       channel: "slack",
@@ -274,7 +274,7 @@ describe("routeReply", () => {
           capabilities: { interactiveReplies: true },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     await routeReply({
       payload: { text: "[[slack_select: Choose one | Alpha:alpha]]" },
       channel: "slack",
@@ -288,13 +288,13 @@ describe("routeReply", () => {
         blocks: [
           expect.objectContaining({
             type: "actions",
-            // The Easy block-id prefix (r2-wire). Safe to rename without a
+            // The Player One block-id prefix (r2-wire). Safe to rename without a
             // compat reader: the confirmation rewrite matches an inbound
             // block_id against the blocks of the SAME inbound payload, so a
             // message posted under the old prefix keeps working. The ACTION
             // ids, which do come back on their own, stay dual-named and are
             // read through isSlackReplyActionId.
-            block_id: "easy_reply_select_1",
+            block_id: "player_one_reply_select_1",
           }),
         ],
       }),
@@ -324,7 +324,7 @@ describe("routeReply", () => {
         ],
       },
       messages: {},
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     await routeReply({
       payload: { text: "hi" },
       channel: "slack",
@@ -487,7 +487,7 @@ describe("routeReply", () => {
             baseUrl: "https://chat.example.com",
           },
         },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
     });
     expect(mocks.deliverOutboundPayloads).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -557,7 +557,7 @@ describe("routeReply", () => {
           enabled: true,
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     await routeReply({
       payload: { text: "hi" },
       channel: "msteams",

@@ -24,7 +24,7 @@ const state = vi.hoisted(() => ({
 
 // The operator-zone rule answers Pacific/Auckland for the heartbeat's own
 // session ("k") and nothing (UTC) for any other; the line names what it got.
-vi.mock("easy/plugin-sdk/agent-runtime", () => ({
+vi.mock("player-one/plugin-sdk/agent-runtime", () => ({
   operatorTimeZoneForTurn: (turn: { sessionKey?: string }) =>
     turn.sessionKey === "k" ? "Pacific/Auckland" : undefined,
   appendCronStyleCurrentTimeLine: (body: string, _cfg: unknown, _nowMs: number, timeZone?: string) =>
@@ -33,8 +33,8 @@ vi.mock("easy/plugin-sdk/agent-runtime", () => ({
 
 // Perf: this module otherwise pulls a large dependency graph that we don't need
 // for these unit tests.
-vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/reply-runtime")>();
+vi.mock("player-one/plugin-sdk/reply-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/reply-runtime")>();
   return {
     ...actual,
     getReplyFromConfig: vi.fn(async () => undefined),
@@ -48,8 +48,8 @@ vi.mock("../../../../src/channels/plugins/whatsapp-sentry.js", () => ({
 // Session state is SQLite-backed and reached through the SessionStore point-write
 // API, so the fake store has to be installed there rather than on the old
 // whole-map readers/writers in src/config/sessions.js.
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>();
+vi.mock("player-one/plugin-sdk/config-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/config-runtime")>();
   type FakeEntry = { updatedAt?: number; sessionId?: string };
   return {
     ...actual,
@@ -87,16 +87,16 @@ vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/routing", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/routing")>();
+vi.mock("player-one/plugin-sdk/routing", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/routing")>();
   return {
     ...actual,
     normalizeMainKey: () => null,
   };
 });
 
-vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/infra-runtime")>();
+vi.mock("player-one/plugin-sdk/infra-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/infra-runtime")>();
   return {
     ...actual,
     resolveSentryVisibility: () => state.visibility,
@@ -105,8 +105,8 @@ vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/runtime-env", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/runtime-env")>();
+vi.mock("player-one/plugin-sdk/runtime-env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/runtime-env")>();
   const logger = {
     child: () => logger,
     info: (...args: unknown[]) => state.loggerInfoCalls.push(args),
@@ -121,8 +121,8 @@ vi.mock("easy/plugin-sdk/runtime-env", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/text-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/text-runtime")>();
+vi.mock("player-one/plugin-sdk/text-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/text-runtime")>();
   return {
     ...actual,
     redactIdentifier,
@@ -148,8 +148,8 @@ vi.mock("./session-snapshot.js", () => ({
 }));
 
 vi.mock("../auth-store.js", () => ({
-  WA_WEB_AUTH_DIR: "/tmp/openclaw-oauth/whatsapp/default",
-  resolveDefaultWebAuthDir: () => "/tmp/openclaw-oauth/whatsapp/default",
+  WA_WEB_AUTH_DIR: "/tmp/player-one-oauth/whatsapp/default",
+  resolveDefaultWebAuthDir: () => "/tmp/player-one-oauth/whatsapp/default",
   hasWebCredsSync: () => false,
   maybeRestoreCredsFromBackup: () => undefined,
   webAuthExists: async () => false,

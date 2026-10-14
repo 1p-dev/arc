@@ -2,7 +2,7 @@
 name: copy-sales-page
 parent: copy-core
 description: "Long-form sales pages: belief-chain sequencing, the lead, story arc, objection stack, proof order, and the close — for high-consideration buys."
-metadata: {"easy": {"emoji": "📜", "always": false}}
+metadata: {"player-one": {"emoji": "📜", "always": false}}
 disable-model-invocation: true
 ---
 

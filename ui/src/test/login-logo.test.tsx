@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  EasyLoginMark,
+  PlayerOneLoginMark,
   LoginLogo,
   resetTenantLogoCache,
   useTenantLogo,
@@ -18,7 +18,7 @@ function Harness() {
   return (
     <>
       <LoginLogo className="h-7" tenantLogo={tenantLogo} onTenantLogoError={dropTenantLogo} />
-      {tenantLogo && <EasyLoginMark className="h-4" />}
+      {tenantLogo && <PlayerOneLoginMark className="h-4" />}
     </>
   );
 }

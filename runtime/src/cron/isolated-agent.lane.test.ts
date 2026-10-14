@@ -42,8 +42,8 @@ const envSnapshot = {
   USERPROFILE: process.env.USERPROFILE,
   HOMEDRIVE: process.env.HOMEDRIVE,
   HOMEPATH: process.env.HOMEPATH,
-  EASY_HOME: process.env.EASY_HOME,
-  EASY_STATE_DIR: process.env.EASY_STATE_DIR,
+  PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME,
+  PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
 } as const;
 
 function restoreSnapshotEnv() {

@@ -6,7 +6,7 @@ import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
 import type { SkillCommandSpec } from "../../agents/skills.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { formatModelSwitchEvent as formatModelSwitchEventText } from "../../sessions/settings-change.js";
@@ -26,7 +26,7 @@ import { formatElevatedUnavailableMessage, resolveElevatedPermissions } from "./
 import { stripInlineStatus } from "./reply-inline.js";
 import type { TypingController } from "./typing.js";
 
-type AgentDefaults = NonNullable<EasyConfig["agents"]>["defaults"];
+type AgentDefaults = NonNullable<PlayerOneConfig["agents"]>["defaults"];
 type ExecOverrides = Pick<ExecToolDefaults, "host" | "security" | "ask" | "node">;
 
 let commandsRegistryPromise: Promise<typeof import("../commands-registry.runtime.js")> | null = null;
@@ -102,7 +102,7 @@ export type ReplyDirectiveResult =
 
 export async function resolveReplyDirectives(params: {
   ctx: MsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   agentDir: string;
   workspaceDir: string;

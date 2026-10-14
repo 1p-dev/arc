@@ -1,7 +1,7 @@
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import { formatAllowFromLowercase } from "easy/plugin-sdk/allow-from";
-import { adaptScopedAccountAccessor } from "easy/plugin-sdk/channel-config-helpers";
-import { createChannelPluginBase } from "easy/plugin-sdk/core";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
+import { formatAllowFromLowercase } from "player-one/plugin-sdk/allow-from";
+import { adaptScopedAccountAccessor } from "player-one/plugin-sdk/channel-config-helpers";
+import { createChannelPluginBase } from "player-one/plugin-sdk/core";
 import { inspectDiscordAccount } from "./account-inspect.js";
 import {
   listDiscordAccountIds,

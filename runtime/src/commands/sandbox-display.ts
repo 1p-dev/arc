@@ -86,7 +86,7 @@ export function displaySummary(
 
   if (mismatchCount > 0) {
     runtime.log(`\n⚠️  ${mismatchCount} runtime(s) with config mismatch detected.`);
-    runtime.log(`   Run '${formatCliCommand("openclaw sandbox recreate --all")}' to update all runtimes.`);
+    runtime.log(`   Run '${formatCliCommand("1p sandbox recreate --all")}' to update all runtimes.`);
   }
 }
 

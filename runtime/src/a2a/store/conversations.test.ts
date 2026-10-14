@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import { a2aContextKey, a2aTaskKey } from "../conversation/correlation.js";
 import { A2A_MAX_CAUSAL_HOPS } from "../conversation/hop-guard.js";
@@ -203,8 +203,8 @@ describe("conversation rows", () => {
       localAgentId: "acme-researcher",
       returnRoute: ROUTE,
     });
-    const { getEasyDb } = await import("../../easy-db/database.js");
-    getEasyDb()
+    const { getPlayerOneDb } = await import("../../player-one-db/database.js");
+    getPlayerOneDb()
       .prepare('UPDATE a2a_contexts SET return_route_json = \'{"delivery":"nonsense"}\' WHERE context_key = ?')
       .run(a2aContextKey("grant-a", "ctx-1"));
     const context = findA2aContext({ grantId: "grant-a", peerContextId: "ctx-1" });
@@ -543,7 +543,7 @@ describe("a late send's marks on the conversation row", () => {
   const DAY = 24 * 60 * 60 * 1000;
 
   function marksOf(contextKey: string): Record<string, unknown> {
-    return getEasyDb()
+    return getPlayerOneDb()
       .prepare(
         "SELECT carried_up_to, received_reply_ids, pull_owed_at, late_mark_at FROM a2a_contexts WHERE context_key = ?",
       )
@@ -595,7 +595,7 @@ describe("a late send's marks on the conversation row", () => {
     await openBoth();
     await markBoth(Date.now());
     // As an older build would have left it: ended, with its marks.
-    getEasyDb().prepare("UPDATE a2a_contexts SET state = 'deleted' WHERE context_key = ?").run(IMPORTER);
+    getPlayerOneDb().prepare("UPDATE a2a_contexts SET state = 'deleted' WHERE context_key = ?").run(IMPORTER);
 
     expect(await pruneA2aLateSendMarks()).toBe(1);
     expect(marksOf(IMPORTER)).toEqual(EMPTY);
@@ -604,14 +604,14 @@ describe("a late send's marks on the conversation row", () => {
 
   it("is read by the partial index, which holds only the rows that carry a mark", async () => {
     await openBoth();
-    const plan = getEasyDb()
+    const plan = getPlayerOneDb()
       .prepare(
         `EXPLAIN QUERY PLAN SELECT context_key FROM a2a_contexts
           WHERE late_mark_at IS NOT NULL AND (state <> 'active' OR late_mark_at < ?)`,
       )
       .all(0) as Array<{ detail: string }>;
     expect(plan.map((step) => step.detail).join(" ")).toContain("idx_a2a_contexts_late_mark");
-    const owedPlan = getEasyDb()
+    const owedPlan = getPlayerOneDb()
       .prepare("EXPLAIN QUERY PLAN SELECT context_key FROM a2a_contexts WHERE pull_owed_at IS NOT NULL")
       .all() as Array<{ detail: string }>;
     expect(owedPlan.map((step) => step.detail).join(" ")).toContain("idx_a2a_contexts_pull_owed");

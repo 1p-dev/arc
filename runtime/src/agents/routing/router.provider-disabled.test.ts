@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { _routerInternals, flushRouterCaches, resolveRoute } from "./router.js";
@@ -83,7 +83,7 @@ describe("an operator-disabled provider is disabled by every connection signal",
     // the fix this alone counted as "connected".
     const cfg = {
       models: { providers: { kimi: {}, anthropic: { apiKey: "sk-test" } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: {} });
 
@@ -104,7 +104,7 @@ describe("an operator-disabled provider is disabled by every connection signal",
     const cfg = {
       models: { providers: { anthropic: { apiKey: "sk-test" } } },
       auth: { profiles: { "zai:default": { provider: "zai" } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: {} });
 
@@ -123,7 +123,7 @@ describe("an operator-disabled provider is disabled by every connection signal",
     const cfg = {
       models: { providers: { anthropic: { apiKey: "sk-test" } } },
       auth: { profiles: { "kimi-code:default": { provider: "kimi-code" } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: {} });
 
@@ -137,7 +137,7 @@ describe("an operator-disabled provider is disabled by every connection signal",
 
     const cfg = {
       models: { providers: { kimi: {}, anthropic: { apiKey: "sk-test" } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: {} });
 
@@ -155,7 +155,7 @@ describe("an operator-disabled provider is disabled by every connection signal",
 
     const cfg = {
       models: { providers: { zai: { apiKey: "sk-test" } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: {} });
 

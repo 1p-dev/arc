@@ -6,7 +6,7 @@ import { getChatChannelMeta, listChatChannels, normalizeChatChannelId } from "..
 import { loadPluginManifestRegistry, type PluginManifestRegistry } from "../plugins/manifest-registry.js";
 import { isRecord, resolveConfigDir, resolveUserPath } from "../utils.js";
 import { isChannelConfigured } from "./channel-configured.js";
-import type { EasyConfig } from "./config.js";
+import type { PlayerOneConfig } from "./config.js";
 import { ensurePluginAllowlisted } from "./plugins-allowlist.js";
 
 type PluginEnableChange = {
@@ -15,7 +15,7 @@ type PluginEnableChange = {
 };
 
 export type PluginAutoEnableResult = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   changes: string[];
 };
 
@@ -29,9 +29,9 @@ const PROVIDER_PLUGIN_IDS: Array<{ pluginId: string; providerId: string }> = [
   { pluginId: "copilot-proxy", providerId: "copilot-proxy" },
   { pluginId: "minimax", providerId: "minimax-portal" },
 ];
-const ENV_CATALOG_PATHS = ["EASY_PLUGIN_CATALOG_PATHS", "EASY_MPM_CATALOG_PATHS"];
+const ENV_CATALOG_PATHS = ["PLAYER_ONE_PLUGIN_CATALOG_PATHS", "PLAYER_ONE_MPM_CATALOG_PATHS"];
 
-function collectModelRefs(cfg: EasyConfig): string[] {
+function collectModelRefs(cfg: PlayerOneConfig): string[] {
   const refs: string[] = [];
   const pushModelRef = (value: unknown) => {
     if (typeof value === "string" && value.trim()) {
@@ -85,7 +85,7 @@ function extractProviderFromModelRef(value: string): string | null {
   return normalizeProviderId(trimmed.slice(0, slash));
 }
 
-function isProviderConfigured(cfg: EasyConfig, providerId: string): boolean {
+function isProviderConfigured(cfg: PlayerOneConfig, providerId: string): boolean {
   const normalized = normalizeProviderId(providerId);
 
   const profiles = cfg.auth?.profiles;
@@ -228,7 +228,7 @@ function listKnownChannelPluginIds(): string[] {
   return listChatChannels().map((meta) => meta.id);
 }
 
-function collectCandidateChannelIds(cfg: EasyConfig): string[] {
+function collectCandidateChannelIds(cfg: PlayerOneConfig): string[] {
   const channelIds = new Set<string>(listKnownChannelPluginIds());
   const configuredChannels = cfg.channels as Record<string, unknown> | undefined;
   if (!configuredChannels || typeof configuredChannels !== "object") {
@@ -244,7 +244,7 @@ function collectCandidateChannelIds(cfg: EasyConfig): string[] {
   return Array.from(channelIds);
 }
 
-function configMayNeedPluginManifestRegistry(cfg: EasyConfig): boolean {
+function configMayNeedPluginManifestRegistry(cfg: PlayerOneConfig): boolean {
   const configuredChannels = cfg.channels as Record<string, unknown> | undefined;
   if (!configuredChannels || typeof configuredChannels !== "object") {
     return false;
@@ -261,7 +261,7 @@ function configMayNeedPluginManifestRegistry(cfg: EasyConfig): boolean {
 }
 
 function resolveConfiguredPlugins(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   env: NodeJS.ProcessEnv,
   registry: PluginManifestRegistry,
 ): PluginEnableChange[] {
@@ -294,7 +294,7 @@ function resolveConfiguredPlugins(
   return changes;
 }
 
-function isPluginExplicitlyDisabled(cfg: EasyConfig, pluginId: string): boolean {
+function isPluginExplicitlyDisabled(cfg: PlayerOneConfig, pluginId: string): boolean {
   const builtInChannelId = normalizeChatChannelId(pluginId);
   if (builtInChannelId) {
     const channels = cfg.channels as Record<string, unknown> | undefined;
@@ -312,7 +312,7 @@ function isPluginExplicitlyDisabled(cfg: EasyConfig, pluginId: string): boolean 
   return entry?.enabled === false;
 }
 
-function isPluginDenied(cfg: EasyConfig, pluginId: string): boolean {
+function isPluginDenied(cfg: PlayerOneConfig, pluginId: string): boolean {
   const deny = cfg.plugins?.deny;
   return Array.isArray(deny) && deny.includes(pluginId);
 }
@@ -330,7 +330,7 @@ function resolvePreferredOverIds(pluginId: string, env: NodeJS.ProcessEnv, regis
 }
 
 function shouldSkipPreferredPluginAutoEnable(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   entry: PluginEnableChange,
   configured: PluginEnableChange[],
   env: NodeJS.ProcessEnv,
@@ -354,7 +354,7 @@ function shouldSkipPreferredPluginAutoEnable(
   return false;
 }
 
-function registerPluginEntry(cfg: EasyConfig, pluginId: string): EasyConfig {
+function registerPluginEntry(cfg: PlayerOneConfig, pluginId: string): PlayerOneConfig {
   const builtInChannelId = normalizeChatChannelId(pluginId);
   if (builtInChannelId) {
     const channels = cfg.channels as Record<string, unknown> | undefined;
@@ -399,7 +399,7 @@ function formatAutoEnableChange(entry: PluginEnableChange): string {
 }
 
 export function applyPluginAutoEnable(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   /** Pre-loaded manifest registry. When omitted, the registry is loaded from
    *  the installed plugins on disk. Pass an explicit registry in tests to

@@ -4,7 +4,7 @@
 // module only asks it the two questions the orchestration side has.
 //
 // It used to reach the governor through a cached, feature-detected dynamic
-// import of `easy/plugin-sdk/resource-monitor`, so that a plugin running
+// import of `player-one/plugin-sdk/resource-monitor`, so that a plugin running
 // against an older runtime degraded to "no governing" instead of failing at
 // load. Both halves now ship from one commit and one restart, so that layer
 // could only turn a real fault into a silent allow. The fail-open rules that

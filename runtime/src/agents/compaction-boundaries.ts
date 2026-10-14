@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
 
 export const COMPACTION_WARNING_LEAD_TOKENS = 5_000;
@@ -35,7 +35,7 @@ export type CompactionBoundaries = {
 };
 
 export type ResolveCompactionBoundariesParams = {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
   /** Provider-surface fallback when the configured model row has no window. */
@@ -49,7 +49,7 @@ export type ResolveCompactionBoundariesParams = {
   compactionKeepRecentTokens?: number;
   /** Soft checkpoint output target used to keep the replacement reductive. */
   checkpointOutputAllowanceTokens?: number;
-  /** An Easy-owned trigger may request an earlier viable threshold. */
+  /** A Player One-owned trigger may request an earlier viable threshold. */
   compactionTriggerTokens?: number;
   /** Safeguard mode uses the provider allowance guard instead of Pi's reserve threshold. */
   managedCompaction?: boolean;
@@ -133,7 +133,7 @@ function normalizePositiveInteger(value: unknown): number | undefined {
 }
 
 function resolveConfiguredModelWindow(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
 }): number | undefined {

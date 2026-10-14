@@ -2,7 +2,7 @@
 name: redline-term-exit
 description: "Term, auto-renewal, termination, survival, anti-assignment and change-of-control — converting renewal/cancellation windows into literal calendar dates, mapping every exit trigger and its cure mechanics, and stress-testing assignment language against real deal structures."
 parent: redline-core
-metadata: {"easy": {"emoji": "🚪", "always": false}}
+metadata: {"player-one": {"emoji": "🚪", "always": false}}
 disable-model-invocation: true
 ---
 

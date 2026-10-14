@@ -9,7 +9,7 @@
  * a row stops being active are all security surface, not bookkeeping.
  *
  * The subject is `runtime/src/flowdown/ingress/webhook-registry.ts`; plugin
- * modules reach it through the `easy/plugin-sdk/easy-flowdown` seam.
+ * modules reach it through the `player-one/plugin-sdk/player-one-flowdown` seam.
  */
 
 import * as nodeFs from "node:fs";
@@ -18,7 +18,7 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   __testing,
   findExpiredWebhooks,
@@ -31,7 +31,7 @@ import {
   type RegisterWebhookSuccess,
 } from "../../runtime/src/flowdown/ingress/webhook-registry.js";
 
-const ENV_KEY = "EASY_PUBLIC_URL";
+const ENV_KEY = "PLAYER_ONE_PUBLIC_URL";
 let tmpDb: string;
 let previousUrl: string | undefined;
 
@@ -71,7 +71,7 @@ describe("registerWebhook refuses before it writes", () => {
     delete process.env[ENV_KEY];
     const result = registerWebhook({ runId: "run_1", correlationId: "cid_1", expiryMs: 60_000 });
     expect(result).toMatchObject({ ok: false, error: "feature_unavailable", feature: "webhooks" });
-    expect((result as { reason: string }).reason).toContain("EASY_PUBLIC_URL");
+    expect((result as { reason: string }).reason).toContain("PLAYER_ONE_PUBLIC_URL");
     // The gate is BEFORE the insert: nothing may be written.
     expect(getDb().prepare("SELECT COUNT(*) AS n FROM webhook_registrations").get()).toMatchObject({
       n: 0,

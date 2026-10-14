@@ -50,7 +50,7 @@ function card(change: Record<string, unknown>) {
 const speech = {
   kind: "model-default",
   setting: "speech",
-  provider: "easy-fixture-voice",
+  provider: "player-one-fixture-voice",
   model: "fixture-speech-fast",
   label: "Fixture Speech Fast",
 };
@@ -64,7 +64,7 @@ describe("the model default request card", () => {
   it("shows the model, its provider and the setting, with Approve and No and no Permissions link", () => {
     const { container } = render(card(speech));
     expect(screen.getByText("Helper asks to make Fixture Speech Fast the default speech model")).toBeTruthy();
-    expect(container.querySelector('[data-permission-request-model="easy-fixture-voice/fixture-speech-fast"]')?.textContent).toBe(
+    expect(container.querySelector('[data-permission-request-model="player-one-fixture-voice/fixture-speech-fast"]')?.textContent).toBe(
       "Fixture Speech Fast",
     );
     expect(container.querySelector('[data-permission-request-setting="speech"]')?.textContent).toBe("Speech");

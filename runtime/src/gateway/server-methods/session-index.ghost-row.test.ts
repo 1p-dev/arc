@@ -64,7 +64,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { createProject, getSessionProjectId } from "../../projects/store.js";
 import { trashChatMoveTreeResult } from "../../trash/chat-trash.js";
 import { sessionIndexHandlers } from "./session-index.js";
@@ -107,8 +107,8 @@ function indexedRow(sessionKey: string): { sessionId: string; projectId: string 
 }
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-ghost-row-"));
-  setChatCatalogDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-ghost-row-"));
+  setChatCatalogDbPathForTests(join(directory, "1p.db"));
   setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
   sessionStoreMocks.get.mockReset();
   sessionStoreMocks.get.mockReturnValue(undefined);

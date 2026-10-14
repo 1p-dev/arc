@@ -1,4 +1,4 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { listSlackAccountIds, resolveSlackAccount } from "./accounts.js";
 
 function resolveInteractiveRepliesFromCapabilities(capabilities: unknown): boolean {
@@ -14,7 +14,7 @@ function resolveInteractiveRepliesFromCapabilities(capabilities: unknown): boole
   return false;
 }
 
-export function isSlackInteractiveRepliesEnabled(params: { cfg: EasyConfig; accountId?: string | null }): boolean {
+export function isSlackInteractiveRepliesEnabled(params: { cfg: PlayerOneConfig; accountId?: string | null }): boolean {
   if (params.accountId) {
     const account = resolveSlackAccount({ cfg: params.cfg, accountId: params.accountId });
     return resolveInteractiveRepliesFromCapabilities(account.config.capabilities);

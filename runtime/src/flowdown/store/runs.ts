@@ -10,7 +10,7 @@
 
 import { randomUUID, randomBytes } from "crypto";
 import type { SQLInputValue } from "node:sqlite";
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import { emitFlowRunCancelled, emitFlowRunUpdated } from "../../infra/domain-events/publishers.js";
 import { logWarn } from "../../logger.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -726,7 +726,7 @@ export interface PlannedTransition {
  * is what makes that true under concurrency: two transitions on one run
  * serialise through it. The module is evaluated TWICE -- once in the runtime's
  * graph, once in the plugin loader's, which reaches it through
- * `easy/plugin-sdk/easy-flowdown` -- and the two sides genuinely both apply
+ * `player-one/plugin-sdk/player-one-flowdown` -- and the two sides genuinely both apply
  * transitions today: the artifact runner and the healing sweep are plugin code
  * while the runtime's own callers arrive as the rest of chunk 17 lands.
  *
@@ -735,7 +735,7 @@ export interface PlannedTransition {
  * snapshot silently overwrites the earlier one -- a lost step transition, which
  * looks like a run that skipped a step rather than like a bug in a lock.
  */
-const RUN_LOCKS_KEY = Symbol.for("easy.flowdown.store.run-locks");
+const RUN_LOCKS_KEY = Symbol.for("player-one.flowdown.store.run-locks");
 
 function runLockMap(): Map<string, Promise<unknown>> {
   return resolveGlobalSingleton(RUN_LOCKS_KEY, () => new Map<string, Promise<unknown>>());

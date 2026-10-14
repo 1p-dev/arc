@@ -16,10 +16,10 @@ import { createUiTools, UI_FILL_INVALID_HINT, UI_FILL_LIST_HINT, UI_INVALID_HINT
 import { CATALOGUE_ID, CATALOGUE_VERSION, COMPONENTS, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
 import { UI_UPDATE_LIST_MESSAGE } from "./build.js";
-import { easyCatalogueSchema } from "./catalogue-schema.js";
+import { playerOneCatalogueSchema } from "./catalogue-schema.js";
 import { projectCard } from "./channels/projection.js";
 import { FILL_LIST_WAY_OUT } from "./recipes/fill.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
@@ -43,7 +43,7 @@ let ids: string[];
 
 beforeEach(() => {
   const db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   migration.run({ db, log: { info() {}, warn() {} } });
   store = createUiInstancesStore({ db, now: () => 0 });
   ids = ["ui_aaaaaaaaaaaaaaaaaaaa", "ui_bbbbbbbbbbbbbbbbbbbb"];
@@ -56,7 +56,7 @@ function uiShow(): UiTool {
     validateDataModel,
     limits: LIMITS,
     catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-    schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+    schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
     store,
     now: () => 0,
     locateTranscript: () => null,
@@ -137,7 +137,7 @@ describe("ui_update", () => {
   function stored(data: Record<string, unknown>): void {
     const card: CardRecord = {
       version: "v0.9.1",
-      catalogue: "easy-chat@1",
+      catalogue: "player-one-chat@1",
       uiId: UI_ID,
       sessionKey: SESSION,
       projectId: null,

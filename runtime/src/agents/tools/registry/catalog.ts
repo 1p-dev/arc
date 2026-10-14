@@ -2,14 +2,14 @@
  * The tool catalog: every tool an agent can discover, with the metadata
  * `tools_search`, `context_search`'s tool source, the `agent.tools.catalogue`
  * RPC and the not-found classifier read. Runtime-owned (plugin migration,
- * chunk 05); the plugin reaches it through `easy/plugin-sdk/easy-tool-registry`.
+ * chunk 05); the plugin reaches it through `player-one/plugin-sdk/player-one-tool-registry`.
  *
  * Plugin tools are registered via `api.registerTool(factory)`. The plugin's
  * boot sequence wraps that call to record each tool's name/label/description/
  * parameters here (`recordPluginTool`); the wrapper moves with the boot
  * sequence in chunk 23.
  *
- * Native Easy built-in tools (read, write, edit, exec, web_search,
+ * Native Player One built-in tools (read, write, edit, exec, web_search,
  * web_fetch, image_generate, oc_message, oc_browser, etc.) are NOT recorded
  * through that path -- the LLM still sees them via the API `tools` field on
  * every turn (Anthropic native tool calling). For those the catalog seeds a
@@ -45,13 +45,13 @@ interface ToolEntry {
 }
 
 // ---------------------------------------------------------------------------
-// Easy built-in tools (hardcoded -- they live in Easy core, not the
+// Player One built-in tools (hardcoded -- they live in Player One core, not the
 // plugin, but we want them findable via tools_search anyway). Descriptions
 // kept short. The full schema for any built-in tool is on the model's native
 // tools field every turn -- this is just for the search/list affordance.
 // ---------------------------------------------------------------------------
 
-const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
+const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   { name: "read", description: "Read file contents" },
   { name: "write", description: "Create or overwrite files" },
   { name: "edit", description: "Make precise edits to files" },
@@ -74,7 +74,7 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   },
   {
     name: "connections",
-    description: "Set up and manage tenant-owned external connections through Easy, including Google Workspace OAuth",
+    description: "Set up and manage tenant-owned external connections through Player One, including Google Workspace OAuth",
   },
   {
     name: "channel_pairing",
@@ -110,7 +110,7 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: "oc_nodes",
     description:
-      "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/notify/camera/photos/location/notifications). On an Easy Rider computer, shell commands go through the exec tool with host node, not run or invoke.",
+      "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/notify/camera/photos/location/notifications). On a Sidekick computer, shell commands go through the exec tool with host node, not run or invoke.",
   },
   { name: "oc_pdf", description: "Analyze PDF documents with a model (single or batch up to 10)" },
   {
@@ -150,7 +150,7 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: "oc_sessions_history",
     description:
-      "Read bounded session transcript data as a compact User/Agent chat by default. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Set includeSystem=true for typed system events or format='json' for the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
+      "Read bounded session transcript data as a compact User/Agent chat by default. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Set includeSystem=true for typed system events or format='json' for the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __playerOne marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
   },
   {
     name: "session_reports",
@@ -161,20 +161,20 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: "oc_sessions_spawn",
     description:
-      'Start an ACP coding-harness session with runtime="acp". For Easy agent chats use teammate(action=start). The legacy subagent runtime is compatibility-only.',
+      'Start an ACP coding-harness session with runtime="acp". For Player One agent chats use teammate(action=start). The legacy subagent runtime is compatibility-only.',
   },
   { name: "oc_subagents", description: "List, kill, or steer spawned sub-agents" },
   { name: "oc_tts", description: "Convert text to speech" },
   {
     name: "oc_agents_list",
     description:
-      "Authoritative roster of Easy agents for teammate and task dispatch, each with role, domain and a one-line description. Supports agentId / detail / all",
+      "Authoritative roster of Player One agents for teammate and task dispatch, each with role, domain and a one-line description. Supports agentId / detail / all",
   },
 ];
 
-const registry = resolveGlobalSingleton<Map<string, ToolEntry>>(Symbol.for("easy.tool-registry.catalog"), () => {
+const registry = resolveGlobalSingleton<Map<string, ToolEntry>>(Symbol.for("player-one.tool-registry.catalog"), () => {
   const seeded = new Map<string, ToolEntry>();
-  for (const t of OPENCLAW_BUILTIN) {
+  for (const t of PLAYER_ONE_BUILTIN) {
     seeded.set(t.name, { ...t, source: "openclaw" });
   }
   return seeded;
@@ -392,7 +392,7 @@ function toolsetPlaces(): Map<string, number> {
  * of the other job tools, which a bare "job" cannot separate (every job tool
  * carries it). Stopwords and fragments under three letters are ignored; "for"
  * and "a" used to hand the win to whichever description repeated them. Ties
- * break by source (plugin > openclaw, since plugin tools are usually what the
+ * break by source (plugin > Player One, since plugin tools are usually what the
  * operator just installed); a tie between two tools the request named by a
  * segment of their names (a family tie) then breaks by the tool's place in its
  * toolset (see `toolsetPlaces`); every tie breaks by name last.

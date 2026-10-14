@@ -34,13 +34,13 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 /**
  * Admin > Communications > MCP: connect a coding harness (Claude Code, Codex,
  * Cursor, VS Code, or any MCP client) to this instance, in three short steps
- * (planning/easy-mcp/README.md; lane 7 of planning/easy-mcp/LOG.md).
+ * (planning/player-one-mcp/README.md; lane 7 of planning/player-one-mcp/LOG.md).
  *
  * 1. Key: create one, or choose an existing one and paste or reissue it. The
  *    page then holds the secret in memory, and never in browser storage.
  * 2. Harness: one prompt that has the harness do everything itself, or the
  *    command and a short prompt to do it by hand, all with the key filled in.
- * 3. Watch: the line that has the harness take up work Easy leaves for it.
+ * 3. Watch: the line that has the harness take up work Player One leaves for it.
  *
  * The detail sits in closed panels below. The page is instance-wide, so it
  * ignores the project scope.
@@ -61,17 +61,17 @@ const MCP_ASSIST_DEF = defineAssist({
     "Read, Chat, Decide, Notify and Memory on and Owner off, and an expiry) or choose an existing MCP key and either " +
     "paste the key the operator saved or reissue it. The key the page holds is shown masked with Show and Copy. " +
     "2, Harness: tabs for Claude Code (the default), Codex, Cursor, VS Code and Other, each with Let the agent do it " +
-    "(one prompt to paste into the harness, which adds Easy's server to its own settings, says what the operator " +
-    "must do for it to load, calls the setup tool, saves the Easy skill and says what it can do) and Do it myself " +
+    "(one prompt to paste into the harness, which adds Player One's server to its own settings, says what the operator " +
+    "must do for it to load, calls the setup tool, saves the Player One skill and says what it can do) and Do it myself " +
     "(the command or config, then a short setup prompt). 3, Watch: an optional line to paste when the harness " +
-    "should watch its Easy inbox. Below, closed panels: What a harness can do, The Easy skill, and Stdio-only clients.",
+    "should watch its Player One inbox. Below, closed panels: What a harness can do, The Player One skill, and Stdio-only clients.",
   context:
-    "Easy keeps only a fingerprint of each key, so an existing key's secret can never be shown again. Pasting it " +
+    "Player One keeps only a fingerprint of each key, so an existing key's secret can never be shown again. Pasting it " +
     "keeps it in the page's memory only. Reissuing gives the same key (same id, contact, permissions and history) a " +
     "new secret and stops the old one at once, everywhere it is used. The held key is filled into every prompt and " +
     "command, shown masked until Show is pressed, and forgotten when the operator leaves the page. With no key held, " +
     "everything says <your key>. Owner is off by default: with it on, the harness's chat messages carry the " +
-    "operator's authority, so agents may use owner-only tools for it. Easy never starts or pushes to a harness: the " +
+    "operator's authority, so agents may use owner-only tools for it. Player One never starts or pushes to a harness: the " +
     "operator starts it and pastes the Watch line, and it reads its inbox and answers in the same chat.",
   skills: ["ui-mcp"],
   panel: {
@@ -82,7 +82,7 @@ const MCP_ASSIST_DEF = defineAssist({
     {
       id: "connect-a-harness",
       label: "Help me connect my harness",
-      prompt: "Help me connect my coding harness to Easy: which key to use, what to paste where, and how to check it worked.",
+      prompt: "Help me connect my coding harness to Player One: which key to use, what to paste where, and how to check it worked.",
     },
   ],
 });
@@ -174,11 +174,11 @@ export default function Mcp() {
           title="MCP"
           titleAction={
             <AssistExplainButton
-              prompt="Explain how a coding harness connects to Easy over MCP, what it can do here, and what I should keep in mind."
+              prompt="Explain how a coding harness connects to Player One over MCP, what it can do here, and what I should keep in mind."
               title="Help with MCP"
             />
           }
-          description="Connect Claude Code, Codex, Cursor or another coding harness to Easy. It can then read your chats, talk to your agents and take on work they leave for it."
+          description="Connect Claude Code, Codex, Cursor or another coding harness to Player One. It can then read your chats, talk to your agents and take on work they leave for it."
           actions={
             <Button asChild variant="outline" size="sm" className="h-8 text-xs">
               <Link to={HARNESS_KEYS_PATH}>
@@ -227,7 +227,7 @@ export default function Mcp() {
               />
             </div>
           </Step>
-          <Step n={3} id="mcp-step-watch" title="Watch" hint="Optional: when you want it to take up work Easy's agents leave for it.">
+          <Step n={3} id="mcp-step-watch" title="Watch" hint="Optional: when you want it to take up work Player One's agents leave for it.">
             <CopyBlock label="Paste into your harness" text={HARNESS_WATCH_PROMPT} copyWhat="Watch prompt" wrap />
           </Step>
         </ol>
@@ -271,7 +271,7 @@ export default function Mcp() {
             </div>
           </Panel>
 
-          <Panel value="skill" title="The Easy skill">
+          <Panel value="skill" title="The Player One skill">
             <p className="text-xs text-muted-foreground">
               The prompts have the harness save this itself.
               {HARNESS_SKILL_VERSION ? <> This is version {HARNESS_SKILL_VERSION}.</> : null} To do it by hand, save
@@ -294,10 +294,10 @@ export default function Mcp() {
               </a>
             </Button>
             <CopyBlock
-              label="The Easy skill"
+              label="The Player One skill"
               hint={HARNESS_SKILL_VERSION ? `version ${HARNESS_SKILL_VERSION}` : undefined}
               text={HARNESS_SKILL_TEXT}
-              copyWhat="Easy skill"
+              copyWhat="Player One skill"
               wrap
             />
           </Panel>
@@ -305,7 +305,7 @@ export default function Mcp() {
           <Panel value="stdio" title="Stdio-only clients">
             <p className="text-xs text-muted-foreground">
               Some clients, such as Claude Desktop, run only local servers. <code className="font-mono">mcp-remote</code>{" "}
-              bridges them to Easy and needs Node.js on that computer. Add this to the client's MCP config (for Claude
+              bridges them to Player One and needs Node.js on that computer. Add this to the client's MCP config (for Claude
               Desktop, <code className="font-mono">claude_desktop_config.json</code>), then restart it.
             </p>
             <CopyBlock

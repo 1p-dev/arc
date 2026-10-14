@@ -2,7 +2,7 @@
 # Prove the UI image's framing headers against a running nginx.
 #
 #   scripts/ci/ui-image-framing-smoke.sh <image-ref>
-#   EASY_UI_SMOKE_BASE=https://tenant.example scripts/ci/ui-image-framing-smoke.sh
+#   PLAYER_ONE_UI_SMOKE_BASE=https://tenant.example scripts/ci/ui-image-framing-smoke.sh
 #
 # The second form asserts the same things against a UI that is already running
 # -- a deployed tenant, a port-forward -- and skips the container handling and
@@ -15,7 +15,7 @@
 # way nginx does and holds it to the gateway's answer. What no test in this
 # repository can do is prove nginx PARSES the file, that the `include` in each
 # location really carries the headers past nginx's add_header inheritance rule,
-# or that an empty `$easy_x_frame_options` really omits the header rather than
+# or that an empty `$player_one_x_frame_options` really omits the header rather than
 # sending an empty one. Those are nginx behaviours, and only nginx settles
 # them. This runs the built image and reads the responses.
 #
@@ -25,9 +25,9 @@
 set -euo pipefail
 
 IMAGE="${1:-}"
-BASE="${EASY_UI_SMOKE_BASE:-}"
+BASE="${PLAYER_ONE_UI_SMOKE_BASE:-}"
 if [ -z "$IMAGE" ] && [ -z "$BASE" ]; then
-  echo "usage: ui-image-framing-smoke.sh <image-ref>   (or set EASY_UI_SMOKE_BASE)" >&2
+  echo "usage: ui-image-framing-smoke.sh <image-ref>   (or set PLAYER_ONE_UI_SMOKE_BASE)" >&2
   exit 2
 fi
 
@@ -40,7 +40,7 @@ fi
 # platform-tests/unit/ui-image-security-headers.test.ts. Neither check is
 # circular on its own terms, and together they close the loop.
 
-NAME="easy-ui-framing-smoke-$$"
+NAME="player-one-ui-framing-smoke-$$"
 cleanup() { [ -n "$IMAGE" ] && docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
@@ -75,16 +75,16 @@ if [ -n "$IMAGE" ]; then
   docker exec "$NAME" nginx -t
 
   echo "== the generated policy in the image"
-  docker exec "$NAME" cat /etc/nginx/easy/policy-maps.conf
+  docker exec "$NAME" cat /etc/nginx/player-one/policy-maps.conf
   # The chart's drop-in directory has to exist and be empty in a stock image,
   # or a tenant that never sets extra frame ancestors gets a config that will
   # not load once the chart mounts into a path nginx was not told about.
-  docker exec "$NAME" sh -c 'test -d /etc/nginx/easy/extra.d' \
-    || { echo "FAIL: /etc/nginx/easy/extra.d is missing from the image" >&2; exit 1; }
+  docker exec "$NAME" sh -c 'test -d /etc/nginx/player-one/extra.d' \
+    || { echo "FAIL: /etc/nginx/player-one/extra.d is missing from the image" >&2; exit 1; }
 
-  GENERATED_LOCKED="$(docker exec "$NAME" sed -n 's/^    default  "\(default-src.*\)";$/\1/p' /etc/nginx/easy/policy-maps.conf)"
-  GENERATED_RIDER="$(docker exec "$NAME" sed -n 's/^    1        "\(default-src.*\)";$/\1/p' /etc/nginx/easy/policy-maps.conf | sed 's/\$easy_tenant_frame_ancestors//')"
-  [ -n "$GENERATED_LOCKED" ] && [ -n "$GENERATED_RIDER" ] \
+  GENERATED_LOCKED="$(docker exec "$NAME" sed -n 's/^    default  "\(default-src.*\)";$/\1/p' /etc/nginx/player-one/policy-maps.conf)"
+  GENERATED_SIDEKICK="$(docker exec "$NAME" sed -n 's/^    1        "\(default-src.*\)";$/\1/p' /etc/nginx/player-one/policy-maps.conf | sed 's/\$player_one_tenant_frame_ancestors//')"
+  [ -n "$GENERATED_LOCKED" ] && [ -n "$GENERATED_SIDEKICK" ] \
     || { echo "FAIL: could not read the generated CSP out of the image" >&2; exit 1; }
 fi
 
@@ -92,7 +92,7 @@ fails=0
 
 # Whether the response carries a header at all, whatever its value. Kept apart
 # from header_of because the two differ on exactly the case this script exists
-# to settle: the Rider routes are supposed to OMIT X-Frame-Options, and nginx
+# to settle: the Sidekick routes are supposed to OMIT X-Frame-Options, and nginx
 # omits a header whose value evaluates to the empty string. If that behaviour
 # were ever wrong the routes would carry `X-Frame-Options:` with an empty
 # value, which header_of alone reports as absent and would pass a check that
@@ -177,15 +177,15 @@ check "/manifest.json" "$GENERATED_LOCKED" "DENY"
 check "/assets/deliberately-missing.js" "$GENERATED_LOCKED" "DENY"
 check "/favicon.svg" "$GENERATED_LOCKED" "DENY"
 
-echo "== the Rider presentations, and only those, are framed by the extension"
-check "/rider?presentation=sidebar" "$GENERATED_RIDER" "ABSENT"
-check "/chat?presentation=compact" "$GENERATED_RIDER" "ABSENT"
-check "/rider/view?presentation=viewer" "$GENERATED_RIDER" "ABSENT"
-check "/rider/main?presentation=sidebar&surface=rider-browser" "$GENERATED_RIDER" "ABSENT"
+echo "== the Sidekick presentations, and only those, are framed by the extension"
+check "/sidekick?presentation=sidebar" "$GENERATED_SIDEKICK" "ABSENT"
+check "/chat?presentation=compact" "$GENERATED_SIDEKICK" "ABSENT"
+check "/sidekick/view?presentation=viewer" "$GENERATED_SIDEKICK" "ABSENT"
+check "/sidekick/main?presentation=sidebar&surface=sidekick-browser" "$GENERATED_SIDEKICK" "ABSENT"
 # The flag is a whole query parameter, wherever it sits in the query.
-check "/chat/main?surface=rider-browser&presentation=compact" "$GENERATED_RIDER" "ABSENT"
+check "/chat/main?surface=sidekick-browser&presentation=compact" "$GENERATED_SIDEKICK" "ABSENT"
 
-echo "== a dot segment does not dress another page up as a Rider route"
+echo "== a dot segment does not dress another page up as a Sidekick route"
 check "/chat/%2e%2e/admin?presentation=compact" "$GENERATED_LOCKED" "DENY"
 check "/chat/../admin?presentation=compact" "$GENERATED_LOCKED" "DENY"
 check "/chatter?presentation=compact" "$GENERATED_LOCKED" "DENY"

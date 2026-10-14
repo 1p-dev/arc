@@ -2,7 +2,7 @@
 name: accessibility
 parent: design-core
 description: "WCAG 2.2 AA by construction — the 2.2-specific gotchas, the contrast math that lies in dark mode, and the focus/name traps that pass audits but break real users."
-metadata: {"easy": {"emoji": "♿", "always": false}}
+metadata: {"player-one": {"emoji": "♿", "always": false}}
 disable-model-invocation: true
 ---
 

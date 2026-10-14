@@ -1,5 +1,5 @@
-import type { ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
-import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import type { ProviderRuntimeModel } from "player-one/plugin-sdk/plugin-entry";
+import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 
 // Two surfaces of Alibaba Cloud Model Studio, with keys that are "not
 // interchangeable". `modelstudio` is the Coding Plan (an `sk-sp-` key, billed

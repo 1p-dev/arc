@@ -5,7 +5,7 @@ import { parseBooleanValue } from "../utils/boolean.js";
 
 /**
  * The shape of an outgoing OpenAI-style request, never its content
- * (EASY_DEBUG_PROMPT_SHAPE=1, off by default; #867).
+ * (PLAYER_ONE_DEBUG_PROMPT_SHAPE=1, off by default; #867).
  *
  * A provider's prompt cache reuses the longest prefix two requests share, so a
  * cache that stops early means something changes early. This logs, per
@@ -31,7 +31,7 @@ const APIS = new Set(["openai-completions", "openai-responses"]);
 const log = createSubsystemLogger("agent/prompt-shape");
 
 export function promptShapeLogEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return parseBooleanValue(env.EASY_DEBUG_PROMPT_SHAPE) ?? false;
+  return parseBooleanValue(env.PLAYER_ONE_DEBUG_PROMPT_SHAPE) ?? false;
 }
 
 function shortHash(value: string): string {

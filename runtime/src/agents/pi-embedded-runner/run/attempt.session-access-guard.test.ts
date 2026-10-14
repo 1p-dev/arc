@@ -24,8 +24,8 @@ describe("runEmbeddedAttempt session access guard", () => {
   });
 
   it("rechecks authority after the transcript lock and before repair or open", async () => {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-guard-workspace-"));
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-guard-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-guard-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-guard-agent-"));
     tempPaths.push(workspaceDir, agentDir);
     const order: string[] = [];
     hoisted.acquireSessionWriteLockMock.mockImplementationOnce(async () => {

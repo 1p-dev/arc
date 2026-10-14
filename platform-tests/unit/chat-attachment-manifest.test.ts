@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
   transcribeAudioFileWithProvider: vi.fn(async () => ({ text: "" }) as { text?: string }),
   resolveAgentDir: vi.fn(() => "/agents/ada"),
   // A fixture provider as the recording transcriber's answer: the order a recording is tried in.
-  resolveRecordingTranscribers: vi.fn(() => [{ provider: "easy-fixture-am" }] as Array<{ provider: string; model?: string }>),
+  resolveRecordingTranscribers: vi.fn(() => [{ provider: "player-one-fixture-am" }] as Array<{ provider: string; model?: string }>),
 }));
 
 vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
@@ -164,7 +164,7 @@ describe("buildAppendedTranscriptMessage", () => {
   it("carries the role, content and timestamp, marked as appended without a run", () => {
     expect(
       buildAppendedTranscriptMessage({ role: "user", message: "hi", timestamp: 1_700_000_000_000 }),
-    ).toEqual({ role: "user", content: "hi", timestamp: 1_700_000_000_000, openclawAppendedWithoutRun: true });
+    ).toEqual({ role: "user", content: "hi", timestamp: 1_700_000_000_000, playerOneAppendedWithoutRun: true });
   });
 
   it("adds the idempotency key only when one is given", () => {
@@ -203,7 +203,7 @@ describe("transcribeAudioAttachmentRefs", () => {
     mocks.transcribeAudioFileWithProvider.mockResolvedValue({ text: "hello there" });
     mocks.resolveAgentDir.mockClear();
     mocks.resolveRecordingTranscribers.mockReset();
-    mocks.resolveRecordingTranscribers.mockReturnValue([{ provider: "easy-fixture-am" }]);
+    mocks.resolveRecordingTranscribers.mockReturnValue([{ provider: "player-one-fixture-am" }]);
   });
 
   afterEach(() => {
@@ -222,7 +222,7 @@ describe("transcribeAudioAttachmentRefs", () => {
       agentDir: "/agents/ada",
       mime: "audio/webm",
       // No model: the media runner reads the provider's catalogue default.
-      provider: "easy-fixture-am",
+      provider: "player-one-fixture-am",
     });
     expect(mocks.resolveRecordingTranscribers).toHaveBeenCalledWith({});
     expect(logger.info).toHaveBeenCalledWith(
@@ -265,11 +265,11 @@ describe("transcribeAudioAttachmentRefs", () => {
   });
 
   it("hands on the model the recording transcriber names", async () => {
-    mocks.resolveRecordingTranscribers.mockReturnValue([{ provider: "easy-fixture-am", model: "am-transcribe-file" }]);
+    mocks.resolveRecordingTranscribers.mockReturnValue([{ provider: "player-one-fixture-am", model: "am-transcribe-file" }]);
     const audio = ref({ mimeType: "audio/webm", path: "media/note.webm" });
     await transcribeAudioAttachmentRefs([audio], options());
     expect(mocks.transcribeAudioFileWithProvider).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: "easy-fixture-am", model: "am-transcribe-file" }),
+      expect.objectContaining({ provider: "player-one-fixture-am", model: "am-transcribe-file" }),
     );
   });
 

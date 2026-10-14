@@ -41,7 +41,7 @@ describe("session transcript sequence tracker", () => {
     expect(getSessionTranscriptSeqForEntry(sessionManager, thinkingSnapshotId)).toBe(6);
 
     const midTurnMessageId = sessionManager.appendCustomMessageEntry(
-      "openclaw.mid_turn_message",
+      "player-one.mid_turn_message",
       "internal context",
       false,
       { displayText: "Visible update" },
@@ -51,10 +51,10 @@ describe("session transcript sequence tracker", () => {
     const unrelatedCustomId = sessionManager.appendCustomEntry("openclaw:prompt-error", {});
     expect(getSessionTranscriptSeqForEntry(sessionManager, unrelatedCustomId)).toBeUndefined();
 
-    const hiddenMidTurnId = sessionManager.appendCustomMessageEntry("openclaw.mid_turn_message", "hidden", false, {});
+    const hiddenMidTurnId = sessionManager.appendCustomMessageEntry("player-one.mid_turn_message", "hidden", false, {});
     expect(getSessionTranscriptSeqForEntry(sessionManager, hiddenMidTurnId)).toBeUndefined();
 
-    const otherCustomMessageId = sessionManager.appendCustomMessageEntry("openclaw.other", "other", true, {
+    const otherCustomMessageId = sessionManager.appendCustomMessageEntry("player-one.other", "other", true, {
       displayText: "Not a mid-turn message",
     });
     expect(getSessionTranscriptSeqForEntry(sessionManager, otherCustomMessageId)).toBeUndefined();
@@ -100,7 +100,7 @@ describe("session transcript sequence tracker", () => {
   });
 
   it("recovers exact sequences after a disk-backed session performs its initial flush", () => {
-    const sessionDir = mkdtempSync(path.join(tmpdir(), "easy-transcript-seq-"));
+    const sessionDir = mkdtempSync(path.join(tmpdir(), "player-one-transcript-seq-"));
     try {
       const sessionManager = SessionManager.create(process.cwd(), sessionDir);
       installSessionTranscriptSeqTracker(sessionManager);
@@ -140,7 +140,7 @@ describe("session transcript sequence tracker", () => {
       expect(getSessionTranscriptSeqForEntry(sessionManager, assistantMessageId)).toBe(2);
 
       const steeredMessageId = sessionManager.appendCustomMessageEntry(
-        "openclaw.mid_turn_message",
+        "player-one.mid_turn_message",
         "internal context",
         false,
         { displayText: "Visible update" },

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SkillsInstallPreferences } from "./skills/types.js";
 
 export {
@@ -12,7 +12,7 @@ export {
 } from "./skills/config.js";
 export { applySkillEnvOverrides, applySkillEnvOverridesFromSnapshot } from "./skills/env-overrides.js";
 export type {
-  EasySkillMetadata,
+  PlayerOneSkillMetadata,
   SkillEligibilityContext,
   SkillCommandSpec,
   SkillEntry,
@@ -30,7 +30,7 @@ export {
   syncSkillsToWorkspace,
 } from "./skills/workspace.js";
 
-export function resolveSkillsInstallPreferences(config?: EasyConfig): SkillsInstallPreferences {
+export function resolveSkillsInstallPreferences(config?: PlayerOneConfig): SkillsInstallPreferences {
   const raw = config?.skills?.install;
   const preferBrew = raw?.preferBrew ?? true;
   const managerRaw = typeof raw?.nodeManager === "string" ? raw.nodeManager.trim() : "";

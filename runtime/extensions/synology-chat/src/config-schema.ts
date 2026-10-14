@@ -1,4 +1,4 @@
-import { buildChannelConfigSchema } from "easy/plugin-sdk/channel-config-schema";
+import { buildChannelConfigSchema } from "player-one/plugin-sdk/channel-config-schema";
 import { z } from "zod";
 
 export const SynologyChatChannelConfigSchema = buildChannelConfigSchema(

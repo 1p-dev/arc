@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/exa-plugin",
+  "name": "@player-one/exa-plugin",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy Exa plugin",
+  "description": "Player One Exa plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

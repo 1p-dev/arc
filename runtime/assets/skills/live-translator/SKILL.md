@@ -2,7 +2,7 @@
 name: live-translator
 description: "Real-time multi-language translation for a group conversation in chat: keep a participant list, detect each participant's language, and translate every message into every other participant's language, acting as an intelligent participant rather than a relay. Triggers: translate this chat, live translation, translate between us, multi-language meeting, group translator, be our interpreter, set up translation for X and Y, or mixed-language messages pasted in to bridge."
 metadata:
-  easy:
+  player-one:
     emoji: "🌐"
 tier: deferred
 tags: [translator, translation, interpreter, multilingual, language, group-chat, live-translation, bridge, conversation, meeting]

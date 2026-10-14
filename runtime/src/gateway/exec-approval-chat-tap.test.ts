@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { sendExecApprovalFollowup } from "../agents/bash-tools.exec-approval-followup.js";
 import { type DeliverSessionInputParams, toInputSystemEntry } from "../agents/session-input/types.js";
 import { resolveChannelTypingPulse } from "../channels/typing-pulse.js";
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
 import { emitAgentEvent, registerAgentRunContext, resetAgentRunContextForTest } from "../infra/agent-events.js";
 import {
@@ -210,7 +210,7 @@ describe("typing after an accepted press", () => {
             telegram: { typing: { pulse: telegramTyping } },
             discord: { typing: { pulse: vi.fn(async () => ({ ok: true })) } },
           },
-          cfg: {} as EasyConfig,
+          cfg: {} as PlayerOneConfig,
         }),
       warn: vi.fn(),
     });

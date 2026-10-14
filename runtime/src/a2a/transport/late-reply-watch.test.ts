@@ -44,7 +44,7 @@ import {
   watchForA2aLateReply,
 } from "./late-reply-watch.js";
 
-const HARNESS_ENV = "EASY_TEST_HARNESS_PROVIDER";
+const HARNESS_ENV = "PLAYER_ONE_TEST_HARNESS_PROVIDER";
 
 let env: A2aTestEnvironment;
 let importer: http.Server;
@@ -107,7 +107,7 @@ function readUndeliveredEntries(sessionKey: string): UndeliveredRow[] {
     }
     let message:
       | {
-          openclawSystem?: { type?: string; severity?: string; data?: unknown };
+          playerOneSystem?: { type?: string; severity?: string; data?: unknown };
           idempotencyKey?: string;
           content?: unknown;
         }
@@ -117,7 +117,7 @@ function readUndeliveredEntries(sessionKey: string): UndeliveredRow[] {
     } catch {
       continue;
     }
-    const system = message?.openclawSystem;
+    const system = message?.playerOneSystem;
     if (system?.type !== "a2a-undelivered") {
       continue;
     }

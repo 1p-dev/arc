@@ -1,14 +1,14 @@
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { formatCliCommand } from "easy/plugin-sdk/cli-runtime";
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/routing";
-import { info, success } from "easy/plugin-sdk/runtime-env";
-import { getChildLogger } from "easy/plugin-sdk/runtime-env";
-import { defaultRuntime, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { resolveOAuthDir } from "easy/plugin-sdk/state-paths";
-import type { WebChannel } from "easy/plugin-sdk/text-runtime";
-import { jidToE164, resolveUserPath } from "easy/plugin-sdk/text-runtime";
+import { formatCliCommand } from "player-one/plugin-sdk/cli-runtime";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/routing";
+import { info, success } from "player-one/plugin-sdk/runtime-env";
+import { getChildLogger } from "player-one/plugin-sdk/runtime-env";
+import { defaultRuntime, type RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { resolveOAuthDir } from "player-one/plugin-sdk/state-paths";
+import type { WebChannel } from "player-one/plugin-sdk/text-runtime";
+import { jidToE164, resolveUserPath } from "player-one/plugin-sdk/text-runtime";
 
 export function resolveDefaultWebAuthDir(): string {
   return path.join(resolveOAuthDir(), "whatsapp", DEFAULT_ACCOUNT_ID);
@@ -195,7 +195,7 @@ export async function pickWebChannel(
   const hasWeb = await webAuthExists(authDir);
   if (!hasWeb) {
     throw new Error(
-      `No WhatsApp Web session found. Run \`${formatCliCommand("openclaw channels login --channel whatsapp --verbose")}\` to link.`,
+      `No WhatsApp Web session found. Run \`${formatCliCommand("1p channels login --channel whatsapp --verbose")}\` to link.`,
     );
   }
   return choice;

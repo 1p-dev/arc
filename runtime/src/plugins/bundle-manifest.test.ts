@@ -13,7 +13,7 @@ import { cleanupTrackedTempDirs, makeTrackedTempDir, mkdirSafeDir } from "./test
 const tempDirs: string[] = [];
 
 function makeTempDir() {
-  return makeTrackedTempDir("easy-bundle-manifest", tempDirs);
+  return makeTrackedTempDir("player-one-bundle-manifest", tempDirs);
 }
 
 const mkdirSafe = mkdirSafeDir;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../src/config/config.js";
 import type { ChannelGroupPolicy } from "../../../src/config/group-policy.js";
 import type { TelegramAccountConfig } from "../../../src/config/types.js";
 import {
@@ -10,7 +10,7 @@ import {
 
 describe("native command auth in groups", () => {
   function setup(params: {
-    cfg?: EasyConfig;
+    cfg?: PlayerOneConfig;
     telegramCfg?: TelegramAccountConfig;
     allowFrom?: string[];
     groupAllowFrom?: string[];
@@ -19,7 +19,7 @@ describe("native command auth in groups", () => {
     resolveGroupPolicy?: () => ChannelGroupPolicy;
   }) {
     return createNativeCommandsHarness({
-      cfg: params.cfg ?? ({} as EasyConfig),
+      cfg: params.cfg ?? ({} as PlayerOneConfig),
       telegramCfg: params.telegramCfg ?? ({} as TelegramAccountConfig),
       allowFrom: params.allowFrom ?? [],
       groupAllowFrom: params.groupAllowFrom ?? [],
@@ -58,7 +58,7 @@ describe("native command auth in groups", () => {
             telegram: ["12345"],
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       allowFrom: ["99999"],
       groupAllowFrom: ["99999"],
       useAccessGroups: true,
@@ -80,7 +80,7 @@ describe("native command auth in groups", () => {
             telegram: ["99999"],
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       groupAllowFrom: ["12345"],
       useAccessGroups: true,
     });
@@ -109,7 +109,7 @@ describe("native command auth in groups", () => {
             telegram: ["12345"],
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       useAccessGroups: true,
       resolveGroupPolicy: () =>
         ({
@@ -137,7 +137,7 @@ describe("native command auth in groups", () => {
             telegram: ["12345"],
           },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       useAccessGroups: true,
       resolveGroupPolicy: () =>
         ({

@@ -1,11 +1,11 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveRunModelRef } from "../model-selection.js";
 
 export type CompactionRuntimeTargetParams = {
   provider?: string;
   model?: string;
   authProfileId?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
 };
 
 /**

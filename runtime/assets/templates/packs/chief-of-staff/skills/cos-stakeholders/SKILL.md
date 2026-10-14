@@ -2,7 +2,7 @@
 name: cos-stakeholders
 parent: cos-core
 description: "Hold leadership-team and stakeholder relationships on the principal's behalf — broker tension between functions, pre-wire decisions, and run sensitive/crisis comms on the record."
-metadata: {"easy": {"emoji": "🤝", "always": false}}
+metadata: {"player-one": {"emoji": "🤝", "always": false}}
 disable-model-invocation: true
 ---
 

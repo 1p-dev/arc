@@ -14,7 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { EASY_STATE_DIR_ENV } from "../../canon/env-names.js";
+import { PLAYER_ONE_STATE_DIR_ENV } from "../../canon/env-names.js";
 import { resolveModelCopyDir } from "../../sessions/model-copy-capture.js";
 import type { GatewayRequestContext, GatewayRequestHandler, RespondFn } from "./types.js";
 
@@ -63,12 +63,12 @@ const previousEnv: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-model-copy-rpc-"));
-  for (const name of [EASY_STATE_DIR_ENV.easy, EASY_STATE_DIR_ENV.legacy]) {
+  for (const name of [PLAYER_ONE_STATE_DIR_ENV.easy, PLAYER_ONE_STATE_DIR_ENV.legacy]) {
     previousEnv[name] = process.env[name];
   }
-  process.env.EASY_STATE_DIR = path.join(root, "state");
-  delete process.env[EASY_STATE_DIR_ENV.legacy];
-  fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
+  process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
+  delete process.env[PLAYER_ONE_STATE_DIR_ENV.legacy];
+  fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
   mocks.entry = { sessionId: SESSION_ID, updatedAt: Date.now() };
 });
 
@@ -160,7 +160,7 @@ describe("sessions.modelCopy.read", () => {
 
   it("refuses a file name that is a path, and one that is simply absent", async () => {
     mocks.entry = { sessionId: SESSION_ID, updatedAt: Date.now(), captureModelCopy: true };
-    for (const file of ["../../../easy.json", "run-nope-1.json"]) {
+    for (const file of ["../../../1p.json", "run-nope-1.json"]) {
       const respond = await invoke(sessionsHandlers["sessions.modelCopy.read"], { key: KEY, file });
       expect(respond).toHaveBeenCalledWith(
         false,

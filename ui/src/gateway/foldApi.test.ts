@@ -20,7 +20,7 @@ describe("Fold API", () => {
               mutation_allowed: false,
               memory_count: 12,
               associations: {
-                projects: [{ id: "easy-1", name: "Easy Project" }],
+                projects: [{ id: "player-one-1", name: "Player One Project" }],
                 memories: [{ slug: "memory-one", name: "Memory One" }],
                 workspaces: [],
                 sources: [],

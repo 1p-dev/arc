@@ -7,12 +7,12 @@ import {
   type ProviderGrades,
   toModelEntry,
 } from "../catalog/curated-models.js";
-import { type EasyConfig, loadConfig } from "../config/config.js";
+import { type PlayerOneConfig, loadConfig } from "../config/config.js";
 import { MODEL_APIS, type ModelApi, type ModelCapabilityGrade } from "../config/types.models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
-import { resolveEasyCodingAgentDir } from "./agent-paths.js";
-import { ensureEasyModelsJson } from "./models-config.js";
+import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
+import { ensurePlayerOneModelsJson } from "./models-config.js";
 import { testHarnessCatalogEntries } from "./test-harness/catalog.js";
 import { hasAuthForProvider } from "./tools/model-config.helpers.js";
 
@@ -144,7 +144,7 @@ let modelSuppressionPromise: Promise<typeof import("./model-suppression.runtime.
 // any other config provider (e.g. cloud-ollama).
 
 function shouldLogModelCatalogTiming(): boolean {
-  return process.env.EASY_DEBUG_INGRESS_TIMING === "1";
+  return process.env.PLAYER_ONE_DEBUG_INGRESS_TIMING === "1";
 }
 
 function loadModelSuppression() {
@@ -229,7 +229,7 @@ function normalizeConfiguredCapabilities(raw: unknown): Record<string, ModelCapa
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function readConfiguredOptInProviderModels(config: EasyConfig): ModelCatalogEntry[] {
+function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalogEntry[] {
   const providers = config.models?.providers;
   if (!providers || typeof providers !== "object") {
     return [];
@@ -304,7 +304,7 @@ function readConfiguredOptInProviderModels(config: EasyConfig): ModelCatalogEntr
 
 // Exported for tests (see model-catalog.test.ts); also called internally below.
 export function mergeConfiguredOptInProviderModels(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   models: ModelCatalogEntry[];
   // G1 fork patch (2026-06-04): config opt-in provider models now also pass
   // through provider-plugin suppression, closing a gap where only DISCOVERED
@@ -315,7 +315,7 @@ export function mergeConfiguredOptInProviderModels(params: {
   // 200k context (openclaw#70303); easy-models suppresses the raw entries and
   // re-supplies a corrected, pruned set via augmentModelCatalog. Optional so
   // callers/tests that don't pass it keep the prior merge-everything behaviour.
-  shouldSuppress?: (p: { provider: string; id: string; config: EasyConfig }) => boolean;
+  shouldSuppress?: (p: { provider: string; id: string; config: PlayerOneConfig }) => boolean;
 }): void {
   const configured = readConfiguredOptInProviderModels(params.config);
   if (configured.length === 0) {
@@ -370,7 +370,7 @@ export function __setModelCatalogImportForTest(loader?: () => Promise<PiSdkModul
 }
 
 export async function loadModelCatalog(params?: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   useCache?: boolean;
 }): Promise<ModelCatalogEntry[]> {
   if (params?.useCache === false) {
@@ -403,7 +403,7 @@ export async function loadModelCatalog(params?: {
       });
     try {
       const cfg = params?.config ?? loadConfig();
-      await ensureEasyModelsJson(cfg);
+      await ensurePlayerOneModelsJson(cfg);
       logStage("models-json-ready");
       // IMPORTANT: keep the dynamic import *inside* the try/catch.
       // If this fails once (e.g. during a pnpm install that temporarily swaps node_modules),
@@ -411,7 +411,7 @@ export async function loadModelCatalog(params?: {
       // will keep failing until restart).
       const piSdk = await importPiSdk();
       logStage("pi-sdk-imported");
-      const agentDir = resolveEasyCodingAgentDir();
+      const agentDir = resolvePlayerOneCodingAgentDir();
       const { shouldSuppressBuiltInModel } = await loadModelSuppression();
       logStage("catalog-deps-ready");
       const authStorage = piSdk.discoverAuthStorage(agentDir);
@@ -423,7 +423,7 @@ export async function loadModelCatalog(params?: {
       // discovered models from the providers store + discovery cache. Before
       // model-system v2 this built a bare `new ModelRegistry(authStorage,
       // models.json)` that knew ONLY pi's bundled providers + models.json rows,
-      // so (a) curated ids appeared in the picker ONLY because the easy-models
+      // so (a) curated ids appeared in the picker ONLY because the player-one-models
       // augment hook re-projected them, and (b) custom-discovered providers
       // (providers.connect / discovery:true, e.g. a z.ai endpoint) dispatched
       // fine but were INVISIBLE in the picker. Building via discoverModels closes
@@ -445,7 +445,7 @@ export async function loadModelCatalog(params?: {
       // picker's display metadata -- tagline, capability grades, release date,
       // recommended flag, the power, cost and speed grades -- comes from the curated catalogue
       // here, via the SAME toModelEntry projection the picker used to receive
-      // through the (now deleted) easy-models augment hook. Two-layer overlay:
+      // through the (now deleted) player-one-models augment hook. Two-layer overlay:
       //   1. the curated catalogue (curated-models.ts) for every curated id, and
       //   2. operator config rows (models.providers[].models[]) layered ON TOP,
       //      so a hand-authored row still wins over a curated default.
@@ -479,7 +479,7 @@ export async function loadModelCatalog(params?: {
         }
       }
       // The test harness is not curated, so what its models do is declared by
-      // the harness itself, and only while EASY_TEST_HARNESS_PROVIDER=1: its
+      // the harness itself, and only while PLAYER_ONE_TEST_HARNESS_PROVIDER=1: its
       // chat rows make no images, and its avatar image model (not on the chat
       // registry) is emitted below like any other image-generation row.
       for (const entry of testHarnessCatalogEntries()) {

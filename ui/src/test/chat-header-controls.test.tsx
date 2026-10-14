@@ -378,7 +378,7 @@ describe("ChatHeaderControls", () => {
     }
   });
 
-  it("keeps the Easy Rider bar's own sizes when flat", async () => {
+  it("keeps the Sidekick bar's own sizes when flat", async () => {
     renderControls({ onOpenPreview: vi.fn(), flat: true });
     await waitForSessionMeta();
 

@@ -2,7 +2,7 @@
 name: visionos-asset-pipeline
 parent: spatial-core
 description: "Getting 3D assets into a shippable USDZ for Vision Pro — the silent USD rejections, the hidden subdivision tax, texture-memory math, and the RCP-path contract that makes ShaderGraphMaterial loadable from Swift."
-metadata: {"easy": {"emoji": "🧱", "always": false}}
+metadata: {"player-one": {"emoji": "🧱", "always": false}}
 disable-model-invocation: true
 ---
 

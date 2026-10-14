@@ -6,7 +6,7 @@ import type { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { runCommandWithTimeout } from "../process/exec.js";
 import { VERSION } from "../version.js";
-import { resolveEasyPackageRoot } from "./easy-root.js";
+import { resolvePlayerOnePackageRoot } from "./player-one-root.js";
 import { writeJsonAtomic } from "./json-files.js";
 import { normalizeUpdateChannel, DEFAULT_PACKAGE_CHANNEL } from "./update-channels.js";
 import { compareSemverStrings, resolveNpmChannelTag, checkUpdateStatus } from "./update-check.js";
@@ -298,7 +298,7 @@ export async function runGatewayUpdateCheck(params: {
     root?: string;
   }) => Promise<AutoUpdateRunResult>;
 }): Promise<void> {
-  // Easy fork: the npm update check is disabled in production. It compares
+  // Player One fork: the npm update check is disabled in production. It compares
   // the platform version against the UPSTREAM "openclaw" npm package -- a
   // meaningless comparison for the fork, and with update.auto enabled it
   // would npm-install upstream openclaw OVER the fork. Updates ship via the
@@ -342,7 +342,7 @@ export async function runGatewayUpdateCheck(params: {
     }
   }
 
-  const root = await resolveEasyPackageRoot({
+  const root = await resolvePlayerOnePackageRoot({
     moduleUrl: import.meta.url,
     argv1: process.argv[1],
     cwd: process.cwd(),

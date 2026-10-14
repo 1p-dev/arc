@@ -12,12 +12,12 @@
  * install: in the runtime process at startup (`gateway/server.impl.ts`), so on
  * a container image (the Docker setup, the tenant image, the second test
  * instance's compose stack) and on bare metal (the host build and systemd)
- * alike, with its marker in `easy_meta`. Nothing here is a deploy-script step.
+ * alike, with its marker in `player_one_meta`. Nothing here is a deploy-script step.
  *
  * TWO HALVES. The picture goes through the contact picture pipeline's sniff
  * and re-encode (`a2a/profile/picture-encode.ts`), which is asynchronous, and a
  * migration's `run` is synchronous inside the runner's transaction. So
- * `prepare` (awaited by `prepareEasyMigrations()` just before the runner, and
+ * `prepare` (awaited by `preparePlayerOneMigrations()` just before the runner, and
  * only while there is no marker) reads the Branding file and re-encodes the
  * picture in memory; `run` makes every write: the card, the picture in the
  * shared store under the card's key, the name and the line, and one journal
@@ -27,7 +27,7 @@
  * that already has a picture keeps it (a picture the operator chose is never
  * replaced, and a pass after an interrupted one writes nothing new), and the
  * name and line are the same values written again. The contacts live in the
- * orchestration store, not in `easy.db`, so they are outside the runner's
+ * orchestration store, not in `1p.db`, so they are outside the runner's
  * transaction; that is why each write is safe to repeat.
  *
  * WHAT WINS. Branding's name, when it is not Branding's own default ("User"):
@@ -49,7 +49,7 @@ import { a2aSharedAvatarPath, writeA2aSharedAvatarSync } from "../a2a/profile/av
 import type { A2aSharedAvatarType } from "../a2a/profile/avatar-store.js";
 import { encodeA2aSharedPicture } from "../a2a/profile/picture-encode.js";
 import { decodeDataUrl } from "../branding/source.js";
-import { resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import {
   contactAvatarKey,
   getPrimaryContact,
@@ -60,7 +60,7 @@ import {
 } from "../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
 import { DEFAULT_SITE_USER_NAME, readLegacyOperatorSiteSettings } from "../platform/site-settings.js";
-import type { EasyMigration, EasyMigrationContext } from "./types.js";
+import type { PlayerOneMigration, PlayerOneMigrationContext } from "./types.js";
 
 export const OPERATOR_CARD_FROM_BRANDING_ID = "2026-09-23-operator-card-from-branding";
 
@@ -76,18 +76,18 @@ export type OperatorCardFromBrandingPrepared = {
   picture?: { bytes: Buffer; type: A2aSharedAvatarType };
 };
 
-function readPrepared(context: EasyMigrationContext): OperatorCardFromBrandingPrepared | undefined {
+function readPrepared(context: PlayerOneMigrationContext): OperatorCardFromBrandingPrepared | undefined {
   const value = context.prepared as OperatorCardFromBrandingPrepared | undefined;
   return value && typeof value === "object" && typeof value.hadPicture === "boolean" ? value : undefined;
 }
 
-export function createOperatorCardFromBrandingMigration(deps: { stateDir?: () => string } = {}): EasyMigration {
+export function createOperatorCardFromBrandingMigration(deps: { stateDir?: () => string } = {}): PlayerOneMigration {
   return {
     id: OPERATOR_CARD_FROM_BRANDING_ID,
     introducedIn: "0.3.257",
     kind: "boot-once",
     prepare: async ({ log }): Promise<OperatorCardFromBrandingPrepared> => {
-      const settings = await readLegacyOperatorSiteSettings((deps.stateDir ?? resolveEasyStateDir)());
+      const settings = await readLegacyOperatorSiteSettings((deps.stateDir ?? resolvePlayerOneStateDir)());
       const name = settings.userName?.trim();
       const description = readContactDescription(settings.userRole);
       const prepared: OperatorCardFromBrandingPrepared = {
@@ -172,4 +172,4 @@ export function createOperatorCardFromBrandingMigration(deps: { stateDir?: () =>
   };
 }
 
-export const migration: EasyMigration = createOperatorCardFromBrandingMigration();
+export const migration: PlayerOneMigration = createOperatorCardFromBrandingMigration();

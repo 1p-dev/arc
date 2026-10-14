@@ -1,9 +1,9 @@
 /**
  * The URLs a card's handles resolve to, served by the REAL routes: the
- * workspace-file handler (`gateway/easy-http/handler.ts`) verifies the
+ * workspace-file handler (`gateway/player-one-http/handler.ts`) verifies the
  * signature `resolveMediaUrl` makes with the key the real pairing store hands
  * the read path, and serves the file; the avatar handler
- * (`gateway/easy-http/routes.ts`) serves the face at the path it builds.
+ * (`gateway/player-one-http/routes.ts`) serves the face at the path it builds.
  * Nothing between is doubled except the workspace lookup and the response
  * object, so a drift in the route path, the query names, the signed message,
  * the window or the token reader fails here.
@@ -14,7 +14,7 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAgentAvatarImageCacheForTests } from "../agents/avatar-http-image.js";
-import { createAgentAvatarHttpHandler } from "../gateway/easy-http/routes.js";
+import { createAgentAvatarHttpHandler } from "../gateway/player-one-http/routes.js";
 import {
   checkMediaSource,
   defaultCardMediaDeps,
@@ -34,7 +34,7 @@ vi.mock("../workspaces/manager.js", async (importOriginal) => {
   };
 });
 
-const { jobsHttpHandler } = await import("../gateway/easy-http/handler.js");
+const { jobsHttpHandler } = await import("../gateway/player-one-http/handler.js");
 
 const RUNTIME_TOKEN = "runtime-shared-token-for-card-media"; // secret-scan-ok: test fixture
 const READER = { id: "device-reader", token: "device-reader-token-0123456789" }; // secret-scan-ok: test fixture
@@ -122,7 +122,7 @@ function write(relative: string, content: Buffer): void {
 function card(data: Record<string, unknown>): CardRecord {
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId: "ui_abcdefghijklmnopqrst",
     sessionKey: "agent:main:project:p1:abc",
     projectId: "p1",
@@ -177,12 +177,12 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  for (const name of ["EASY_STATE_DIR", "OPENCLAW_STATE_DIR", "EASY_GATEWAY_TOKEN", "CLAWDBOT_GATEWAY_TOKEN"]) {
+  for (const name of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_GATEWAY_TOKEN", "CLAWDBOT_GATEWAY_TOKEN"]) {
     previous[name] = process.env[name];
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.OPENCLAW_STATE_DIR = stateDir;
-  process.env.EASY_GATEWAY_TOKEN = RUNTIME_TOKEN; // secret-scan-ok: test fixture
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_GATEWAY_TOKEN = RUNTIME_TOKEN; // secret-scan-ok: test fixture
   delete process.env.CLAWDBOT_GATEWAY_TOKEN;
 });
 

@@ -1,5 +1,5 @@
-import { runEasyDbWrite } from "../easy-db/database.js";
-import { sqlParams } from "../easy-db/orchestration-store.js";
+import { runPlayerOneDbWrite } from "../player-one-db/database.js";
+import { sqlParams } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/store.js";
 import {
   getProject,
@@ -356,7 +356,7 @@ function humaniseSessionKey(sessionKey: string): string {
 
 /**
  * Try to extract a human-readable title from the inbound metadata JSON block
- * that openclaw prepends to channel messages (e.g. group_subject, conversation_label).
+ * that Player One prepends to channel messages (e.g. group_subject, conversation_label).
  */
 function extractTitleFromMetadata(text: string): string | null {
   // The metadata block looks like:
@@ -380,7 +380,7 @@ function extractTitleFromMetadata(text: string): string | null {
   return null;
 }
 
-/** Strip the `[Tue 2026-03-31 17:22 UTC]` timestamp prefix that Easy
+/** Strip the `[Tue 2026-03-31 17:22 UTC]` timestamp prefix that Player One
  *  prepends to inbound messages (channels, UI with clock injection, etc.). */
 const LEADING_TIMESTAMP_RE = /^\[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\]\s*/;
 
@@ -530,7 +530,7 @@ export function sessionIndexOnStart(params: {
   sessionKey: string;
   sessionId: string;
   agentId?: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
   /**
    * Helper-chat lineage, projected from the authoritative session row.
    *
@@ -546,7 +546,7 @@ export function sessionIndexOnStart(params: {
   const ts = now();
   const agentId = params.agentId || deriveAgentId(params.sessionKey);
   const usageSchemaVersion =
-    params.easySessionVersion === SESSION_USAGE_SCHEMA_VERSION ? SESSION_USAGE_SCHEMA_VERSION : 0;
+    params.playerOneSessionVersion === SESSION_USAGE_SCHEMA_VERSION ? SESSION_USAGE_SCHEMA_VERSION : 0;
   const resetUsageSegmentSql =
     `session_index.sessionId <> excluded.sessionId OR ` +
     `(session_index.usageSchemaVersion <> ${SESSION_USAGE_SCHEMA_VERSION} ` +
@@ -1051,7 +1051,7 @@ export function sessionIndexSetProjectIdsAsync(
   projectIdValue: string,
   options?: { withTeams?: boolean },
 ): Promise<SessionProjectAssignment[]> {
-  return runEasyDbWrite(() => sessionIndexSetProjectIds(sessionKeyValues, projectIdValue, options));
+  return runPlayerOneDbWrite(() => sessionIndexSetProjectIds(sessionKeyValues, projectIdValue, options));
 }
 
 export function sessionIndexSetProjectId(sessionKeyValue: string, projectIdValue: string): void {
@@ -1389,7 +1389,7 @@ function setParticipantCountNow(sessionKey: string, participantCount: number): b
 
 /** The same write through the write slot, for a caller already on an await (the A2A ingress). */
 export function sessionIndexSetParticipantCountAsync(sessionKey: string, participantCount: number): Promise<boolean> {
-  return runEasyDbWrite(() => setParticipantCountNow(sessionKey, participantCount));
+  return runPlayerOneDbWrite(() => setParticipantCountNow(sessionKey, participantCount));
 }
 
 /**

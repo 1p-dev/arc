@@ -51,7 +51,7 @@ import {
 const temporaryRoots: string[] = [];
 
 function temporaryRoot(): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-filesystem-migrations-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-filesystem-migrations-"));
   temporaryRoots.push(root);
   return root;
 }
@@ -87,7 +87,7 @@ describe("auth profile store migration", () => {
     expect(
       JSON.parse(
         fs.readFileSync(
-          path.join(home, ".openclaw", "agents", "default", "agent", "auth-profiles.json"),
+          path.join(home, ".1p", "agents", "default", "agent", "auth-profiles.json"),
           "utf8",
         ),
       ),
@@ -454,7 +454,7 @@ describe("auth profile store migration", () => {
       const stateDir = path.join(root, "state");
       const canonicalPath = path.join(
         home,
-        ".openclaw",
+        ".1p",
         "agents",
         "default",
         "agent",
@@ -702,8 +702,8 @@ describe("state config reconciliation", () => {
     async () => {
       const root = temporaryRoot();
       const stateDir = path.join(root, "state");
-      const configFile = path.join(stateDir, "openclaw.json");
-      const homeConfigFile = path.join(root, "home", ".openclaw", "openclaw.json");
+      const configFile = path.join(stateDir, "1p.json");
+      const homeConfigFile = path.join(root, "home", ".1p", "1p.json");
       const backupDir = path.join(stateDir, ".merge-backup-v2");
       const state = {
         meta: { lastTouchedAt: "2026-07-29T09:00:00.000Z" },
@@ -744,8 +744,8 @@ describe("state config reconciliation", () => {
       expect(fs.readFileSync(configFile, "utf8")).toBe(stateRaw);
       expect(fs.lstatSync(homeConfigFile).isSymbolicLink()).toBe(true);
       expect(fs.realpathSync(homeConfigFile)).toBe(fs.realpathSync(configFile));
-      expect(fs.readFileSync(path.join(backupDir, "state-openclaw.json"), "utf8")).toBe(stateRaw);
-      expect(fs.readFileSync(path.join(backupDir, "home-openclaw.json"), "utf8")).toBe(homeRaw);
+      expect(fs.readFileSync(path.join(backupDir, "state-1p.json"), "utf8")).toBe(stateRaw);
+      expect(fs.readFileSync(path.join(backupDir, "home-1p.json"), "utf8")).toBe(homeRaw);
       expect(fs.existsSync(path.join(stateDir, ".state-merge-v2.done"))).toBe(true);
       expect(log).toHaveBeenCalledWith(
         expect.stringContaining(
@@ -756,8 +756,8 @@ describe("state config reconciliation", () => {
       );
       expect(log).toHaveBeenCalledWith(
         expect.stringContaining(
-          `sourceBackup=${path.join(backupDir, "home-openclaw.json")} ` +
-            `destinationBackup=${path.join(backupDir, "state-openclaw.json")}`,
+          `sourceBackup=${path.join(backupDir, "home-1p.json")} ` +
+            `destinationBackup=${path.join(backupDir, "state-1p.json")}`,
         ),
       );
     },
@@ -766,8 +766,8 @@ describe("state config reconciliation", () => {
   it("preserves both paths and leaves the marker absent when either config is invalid", async () => {
     const root = temporaryRoot();
     const stateDir = path.join(root, "state");
-    const configFile = path.join(stateDir, "openclaw.json");
-    const homeConfigFile = path.join(root, "home", ".openclaw", "openclaw.json");
+    const configFile = path.join(stateDir, "1p.json");
+    const homeConfigFile = path.join(root, "home", ".1p", "1p.json");
     fs.mkdirSync(path.dirname(configFile), { recursive: true });
     fs.mkdirSync(path.dirname(homeConfigFile), { recursive: true });
     fs.writeFileSync(configFile, JSON.stringify({ state: true }), "utf8");
@@ -787,8 +787,8 @@ describe("state config reconciliation", () => {
     async () => {
       const root = temporaryRoot();
       const stateDir = path.join(root, "state");
-      const configFile = path.join(stateDir, "openclaw.json");
-      const homeConfigFile = path.join(root, "home", ".openclaw", "openclaw.json");
+      const configFile = path.join(stateDir, "1p.json");
+      const homeConfigFile = path.join(root, "home", ".1p", "1p.json");
       fs.mkdirSync(path.dirname(configFile), { recursive: true });
       fs.writeFileSync(configFile, JSON.stringify({ state: true }), "utf8");
 
@@ -804,8 +804,8 @@ describe("state config reconciliation", () => {
   it("does not mark an unseeded first boot complete", async () => {
     const root = temporaryRoot();
     const stateDir = path.join(root, "state");
-    const configFile = path.join(stateDir, "openclaw.json");
-    const homeConfigFile = path.join(root, "home", ".openclaw", "openclaw.json");
+    const configFile = path.join(stateDir, "1p.json");
+    const homeConfigFile = path.join(root, "home", ".1p", "1p.json");
 
     const { mergeStateTreesOnce } = await import("../../ops/deploy/docker-setup.mjs");
     mergeStateTreesOnce({ stateDir, configFile, homeConfigFile });
@@ -819,8 +819,8 @@ describe("state config reconciliation", () => {
     async () => {
       const root = temporaryRoot();
       const stateDir = path.join(root, "state");
-      const configFile = path.join(stateDir, "openclaw.json");
-      const homeConfigFile = path.join(root, "home", ".openclaw", "openclaw.json");
+      const configFile = path.join(stateDir, "1p.json");
+      const homeConfigFile = path.join(root, "home", ".1p", "1p.json");
       const backupDir = path.join(stateDir, ".merge-backup-v2");
       const markerPath = path.join(stateDir, ".state-merge-v2.done");
       fs.mkdirSync(path.dirname(configFile), { recursive: true });
@@ -835,10 +835,10 @@ describe("state config reconciliation", () => {
       fs.writeFileSync(homeConfigFile, JSON.stringify({ home: 2 }), "utf8");
       mergeStateTreesOnce({ stateDir, configFile, homeConfigFile, backupDir, markerPath });
 
-      expect(fs.readFileSync(path.join(backupDir, "home-openclaw.json"), "utf8")).toBe(
+      expect(fs.readFileSync(path.join(backupDir, "home-1p.json"), "utf8")).toBe(
         JSON.stringify({ home: 1 }),
       );
-      expect(fs.readFileSync(path.join(backupDir, "home-openclaw.recovered-2.json"), "utf8")).toBe(
+      expect(fs.readFileSync(path.join(backupDir, "home-player-one.recovered-2.json"), "utf8")).toBe(
         JSON.stringify({ home: 2 }),
       );
     },
@@ -862,7 +862,7 @@ describe("historical path recovery", () => {
   it("retains a concurrent winner that wins the atomic missing-only link race", () => {
     const root = temporaryRoot();
     const source = path.join(root, "source.json");
-    const target = path.join(root, "state", "openclaw.json");
+    const target = path.join(root, "state", "1p.json");
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(source, "seed config", "utf8");
     filesystemFaults.linkRaceTarget = target;
@@ -876,7 +876,7 @@ describe("historical path recovery", () => {
   it("reports a completed publication without removing its target when verification fails", () => {
     const root = temporaryRoot();
     const source = path.join(root, "source.json");
-    const target = path.join(root, "state", "openclaw.json");
+    const target = path.join(root, "state", "1p.json");
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(source, "seed config", "utf8");
     filesystemFaults.failOpenPath = target;
@@ -898,7 +898,7 @@ describe("historical path recovery", () => {
     () => {
       const root = temporaryRoot();
       const source = path.join(root, "source.json");
-      const target = path.join(root, "state", "openclaw.json");
+      const target = path.join(root, "state", "1p.json");
       const winner = path.join(root, "state", "winner.json");
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(source, "seed config", "utf8");
@@ -1161,7 +1161,7 @@ describe("service registry recovery (docker-setup historical sweep)", () => {
 
   it("recovers a stranded services.json without clobbering a newer state copy or deleting the source", () => {
     const root = temporaryRoot();
-    const configDir = path.join(root, "home", ".openclaw");
+    const configDir = path.join(root, "home", ".1p");
     const stateDir = path.join(root, "state");
     fs.mkdirSync(configDir, { recursive: true });
     fs.mkdirSync(stateDir, { recursive: true });
@@ -1198,7 +1198,7 @@ describe("service registry recovery (docker-setup historical sweep)", () => {
 
   it("is gated by the marker, so a second boot does no work", () => {
     const root = temporaryRoot();
-    const configDir = path.join(root, "home", ".openclaw");
+    const configDir = path.join(root, "home", ".1p");
     const stateDir = path.join(root, "state");
     fs.mkdirSync(configDir, { recursive: true });
     fs.mkdirSync(stateDir, { recursive: true });
@@ -1222,7 +1222,7 @@ describe("service registry recovery (docker-setup historical sweep)", () => {
 
   it("does nothing on a bare-metal install where the two roots coincide", () => {
     const root = temporaryRoot();
-    const both = path.join(root, ".openclaw");
+    const both = path.join(root, ".1p");
     fs.mkdirSync(both, { recursive: true });
     fs.writeFileSync(path.join(both, "services.json"), "{}");
     // docker-setup guards the whole sweep on CONFIG_DIR !== STATE_DIR.
@@ -1235,7 +1235,7 @@ describe("orchestration database path recovery", () => {
     const root = temporaryRoot();
     const home = path.join(root, "home");
     const stateDir = path.join(root, "state");
-    const source = path.join(home, ".openclaw", "jobs", "orchestration.db");
+    const source = path.join(home, ".1p", "jobs", "orchestration.db");
     const target = path.join(stateDir, "jobs", "orchestration.db");
     fs.mkdirSync(path.dirname(source), { recursive: true });
     const sourceDb = new DatabaseSync(source);
@@ -1273,7 +1273,7 @@ describe("orchestration database path recovery", () => {
     const root = temporaryRoot();
     const home = path.join(root, "home");
     const stateDir = path.join(root, "state");
-    const source = path.join(home, ".openclaw", "jobs", "orchestration.db");
+    const source = path.join(home, ".1p", "jobs", "orchestration.db");
     const target = path.join(stateDir, "jobs", "orchestration.db");
     fs.mkdirSync(path.dirname(source), { recursive: true });
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -1303,7 +1303,7 @@ describe("orchestration database path recovery", () => {
     const root = temporaryRoot();
     const home = path.join(root, "home");
     const stateDir = path.join(root, "state");
-    const source = path.join(home, ".openclaw", "jobs", "orchestration.db");
+    const source = path.join(home, ".1p", "jobs", "orchestration.db");
     const target = path.join(stateDir, "jobs", "orchestration.db");
     const marker = path.join(stateDir, ".orchestration-db-migrate-v2.done");
     fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -1332,7 +1332,7 @@ describe("orchestration database path recovery", () => {
     } finally {
       sourceCheck.close();
     }
-    const { resolveOrchestrationDbPath } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { resolveOrchestrationDbPath } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     expect(resolveOrchestrationDbPath({ stateDir })).toBe(target);
   });
 
@@ -1340,7 +1340,7 @@ describe("orchestration database path recovery", () => {
     const root = temporaryRoot();
     const home = path.join(root, "home");
     const stateDir = path.join(root, "state");
-    const source = path.join(home, ".openclaw", "jobs", "orchestration.db");
+    const source = path.join(home, ".1p", "jobs", "orchestration.db");
     const target = path.join(stateDir, "jobs", "orchestration.db");
     const marker = path.join(stateDir, ".orchestration-db-migrate-v2.done");
     fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -1358,7 +1358,7 @@ describe("orchestration database path recovery", () => {
     expect(fs.readFileSync(source, "utf8")).toBe("not a database");
     expect(fs.existsSync(target)).toBe(false);
     expect(JSON.parse(fs.readFileSync(marker, "utf8"))).toMatchObject({ failed: 1 });
-    const { resolveOrchestrationDbPath } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { resolveOrchestrationDbPath } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     expect(resolveOrchestrationDbPath({ stateDir })).toBe(target);
   });
 
@@ -1366,12 +1366,12 @@ describe("orchestration database path recovery", () => {
     const root = temporaryRoot();
     const homeDir = path.join(root, "home");
     const stateDir = path.join(root, "state");
-    const legacy = path.join(homeDir, ".openclaw", "jobs", "orchestration.db");
+    const legacy = path.join(homeDir, ".1p", "jobs", "orchestration.db");
     const canonical = path.join(stateDir, "jobs", "orchestration.db");
     fs.mkdirSync(path.dirname(legacy), { recursive: true });
     fs.writeFileSync(legacy, "legacy", "utf8");
 
-    const { resolveOrchestrationDbPath } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { resolveOrchestrationDbPath } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     expect(resolveOrchestrationDbPath({ stateDir })).toBe(canonical);
 
     fs.mkdirSync(path.dirname(canonical), { recursive: true });
@@ -1383,7 +1383,7 @@ describe("orchestration database path recovery", () => {
     const root = temporaryRoot();
     const home = path.join(root, "home");
     const stateDir = path.join(root, "state");
-    const source = path.join(home, ".openclaw", "jobs", "orchestration.db");
+    const source = path.join(home, ".1p", "jobs", "orchestration.db");
     const target = path.join(stateDir, "jobs", "orchestration.db");
     fs.mkdirSync(path.dirname(source), { recursive: true });
     fs.mkdirSync(stateDir, { recursive: true });

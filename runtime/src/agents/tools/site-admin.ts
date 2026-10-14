@@ -4,7 +4,7 @@
  * Swiss-army knife for the main agent to manage site configuration:
  * list agents, update agent identity/skills, read config sections, etc.
  *
- * Writes cover the canonical config state: openclaw.json plus file-backed
+ * Writes cover the canonical config state: 1p.json plus file-backed
  * per-agent registrations when that storage mode is active.
  */
 
@@ -12,22 +12,22 @@ import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import * as path from "path";
 // The config path is resolved lazily through the runtime canon so it honours
-// EASY_CONFIG_PATH and EASY_STATE_DIR (k8s tenants put the real file at
-// `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
+// PLAYER_ONE_CONFIG_PATH and PLAYER_ONE_STATE_DIR (k8s tenants put the real file at
+// `<state-dir>/1p.json`, NOT `~/.1p/1p.json`). Use the getter
 // at every read/write site, never cache the value.
-import { EASY_CONFIG_PATH_ENV } from "../../canon/env-names.js";
+import { PLAYER_ONE_CONFIG_PATH_ENV } from "../../canon/env-names.js";
 import {
   CHANNEL_EXEC_APPROVALS_LABEL,
   changedChannelExecApprovalsPaths,
   describePermissionChange,
 } from "../../canon/exec-permission-modes.js";
-import { resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
-import { getEasyBuildInfo } from "../../platform/build-info.js";
+import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   beginUpdateWalkthrough,
@@ -58,17 +58,17 @@ import {
   type ConfigDiff,
 } from "./config-diff.js";
 function configPath(): string {
-  return resolveEasyConfigPath();
+  return resolvePlayerOneConfigPath();
 }
 function backupDir(): string {
-  return path.join(resolveEasyStateDir(), "config-backups");
+  return path.join(resolvePlayerOneStateDir(), "config-backups");
 }
 
 /**
  * Validate a config object against the runtime's Zod schema by writing it
  * to a temporary file and running the SDK's snapshot reader against it.
  *
- * Uses EASY_CONFIG_PATH override so the runtime's reader parses our
+ * Uses PLAYER_ONE_CONFIG_PATH override so the runtime's reader parses our
  * temp file instead of the live config. Returns null if valid, or an
  * array of issue strings if invalid. Falls back gracefully if the SDK
  * import fails (e.g. version mismatch).
@@ -87,15 +87,15 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
     await fs.writeFile(tmpPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
 
     // Point the config reader at our temp file. Both spellings are pinned:
-    // the EASY name so the canon's own read stays silent (a legacy-only pin
+    // the PLAYER_ONE name so the canon's own read stays silent (a legacy-only pin
     // fired a false [deprecated-env] notice and consumed the dedup slot,
     // R1/D1 2026-09-02) and wins over any host-set env, the legacy name so a
     // not-yet-converted direct reader in the window sees the same path it
     // always did. Both are restored.
-    const origEasyEnv = process.env[EASY_CONFIG_PATH_ENV.easy];
-    const origLegacyEnv = process.env[EASY_CONFIG_PATH_ENV.legacy];
-    process.env[EASY_CONFIG_PATH_ENV.easy] = tmpPath;
-    process.env[EASY_CONFIG_PATH_ENV.legacy] = tmpPath;
+    const origPlayerOneEnv = process.env[PLAYER_ONE_CONFIG_PATH_ENV.easy];
+    const origLegacyEnv = process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy];
+    process.env[PLAYER_ONE_CONFIG_PATH_ENV.easy] = tmpPath;
+    process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy] = tmpPath;
     try {
       const { snapshot } = await readConfigFileSnapshotForWrite();
       if (snapshot.valid) {
@@ -106,15 +106,15 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
       );
     } finally {
       // Restore original env
-      if (origEasyEnv === undefined) {
-        delete process.env[EASY_CONFIG_PATH_ENV.easy];
+      if (origPlayerOneEnv === undefined) {
+        delete process.env[PLAYER_ONE_CONFIG_PATH_ENV.easy];
       } else {
-        process.env[EASY_CONFIG_PATH_ENV.easy] = origEasyEnv;
+        process.env[PLAYER_ONE_CONFIG_PATH_ENV.easy] = origPlayerOneEnv;
       }
       if (origLegacyEnv === undefined) {
-        delete process.env[EASY_CONFIG_PATH_ENV.legacy];
+        delete process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy];
       } else {
-        process.env[EASY_CONFIG_PATH_ENV.legacy] = origLegacyEnv;
+        process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy] = origLegacyEnv;
       }
     }
   } catch (err) {
@@ -253,7 +253,7 @@ async function backupConfigRaw(current: string | null): Promise<string | null> {
   } // nothing to back up (first write)
   await fs.mkdir(backupDir(), { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const dest = path.join(backupDir(), `openclaw.${stamp}.bak.json`);
+  const dest = path.join(backupDir(), `player-one.${stamp}.bak.json`);
   await fs.writeFile(dest, current, "utf-8");
   // Keep the ring bounded; ISO names sort chronologically.
   try {
@@ -270,15 +270,15 @@ async function backupConfigRaw(current: string | null): Promise<string | null> {
 }
 
 export type WriteConfigResult = {
-  /** Combined persisted-state diff (openclaw.json plus per-agent files). */
+  /** Combined persisted-state diff (1p.json plus per-agent files). */
   diff: ConfigDiff;
-  /** Physical openclaw.json diff and size-loss signal. */
+  /** Physical 1p.json diff and size-loss signal. */
   configDiff: ConfigDiff;
   /** Logical per-agent registration diff (file-backed where enabled). */
   agentDiff: ConfigDiff;
-  /** Backup of openclaw.json only; agent files are verified by read-back. */
+  /** Backup of 1p.json only; agent files are verified by read-back. */
   backup: string | null;
-  backupScope: "openclaw.json" | null;
+  backupScope: "1p.json" | null;
 };
 
 type WriteFailureDetails = {
@@ -286,7 +286,7 @@ type WriteFailureDetails = {
   liveApplied: boolean | "unknown";
   diffUnavailable?: boolean;
   backup?: string | null;
-  backupScope?: "openclaw.json" | null;
+  backupScope?: "1p.json" | null;
   result?: WriteConfigResult;
 };
 
@@ -310,7 +310,7 @@ type WriteFailurePayload = {
   configDiff?: ConfigDiff;
   agentDiff?: ConfigDiff;
   backup?: string | null;
-  backupScope?: "openclaw.json" | null;
+  backupScope?: "1p.json" | null;
 };
 
 function writeFailurePayload(error: unknown): WriteFailurePayload {
@@ -444,7 +444,7 @@ async function writeConfig(
       console.log("[site_admin] config unchanged; skipped backup and write");
       return noWriteResult(beforeComposed);
     }
-    // Persist via openclaw's writeConfigFile rather than a raw atomic write so
+    // Persist via Player One's writeConfigFile rather than a raw atomic write so
     // the change is visible to the RUNNING runtime immediately -- not just on
     // disk until a restart. writeConfigFile writes atomically to the resolved
     // config path (the $EASY_STATE_DIR real file; the ~/.openclaw symlink is
@@ -479,7 +479,7 @@ async function writeConfig(
     const backup = writeError ? null : await backupConfigRaw(beforeRaw);
 
     // Report the ACTUAL post-write state, not the requested candidate. In the
-    // default files-only layout, openclaw.json intentionally has no agents.list
+    // default files-only layout, 1p.json intentionally has no agents.list
     // and the authoritative entries live under agents/<id>/agent.json. Reading
     // both surfaces back is what makes an agent-only write visible in the diff,
     // while keeping the root-file size-loss check that fixed #146.
@@ -494,7 +494,7 @@ async function writeConfig(
           liveApplied: writeError ? false : "unknown",
           diffUnavailable: true,
           backup,
-          backupScope: backup ? "openclaw.json" : null,
+          backupScope: backup ? "1p.json" : null,
         },
       );
     }
@@ -534,7 +534,7 @@ async function writeConfig(
     const result: WriteConfigResult = {
       ...persisted,
       backup,
-      backupScope: backup ? "openclaw.json" : null,
+      backupScope: backup ? "1p.json" : null,
     };
     const failures: string[] = [];
     if (writeError) {
@@ -543,7 +543,7 @@ async function writeConfig(
       );
     }
     if (rootMismatch.changeCount > 0) {
-      failures.push(`openclaw.json did not retain the requested state (${summariseConfigDiff(rootMismatch)})`);
+      failures.push(`1p.json did not retain the requested state (${summariseConfigDiff(rootMismatch)})`);
     }
     if (unpersisted.length > 0) {
       failures.push(`authoritative agent state did not retain the requested change for: ${unpersisted.join(", ")}`);
@@ -629,7 +629,7 @@ function summariseWriteResult(result: Pick<WriteConfigResult, "diff" | "configDi
   const summary = summariseConfigDiff(
     result.diff.suspiciousShrink ? { ...result.diff, suspiciousShrink: false } : result.diff,
   );
-  return `${summary} ⚠️ openclaw.json size dropped ${result.configDiff.bytesBefore}→${result.configDiff.bytesAfter} bytes (possible data loss)`;
+  return `${summary} ⚠️ 1p.json size dropped ${result.configDiff.bytesBefore}→${result.configDiff.bytesAfter} bytes (possible data loss)`;
 }
 
 function noWriteResult(config: Record<string, any>): WriteConfigResult {
@@ -664,7 +664,7 @@ function summariseAgent(a: Record<string, any>): Record<string, any> {
   };
 }
 
-// Keys allowed by the openclaw.json AgentEntrySchema (.strict()).
+// Keys allowed by the 1p.json AgentEntrySchema (.strict()).
 // Nested paths (e.g. "identity.emoji") are allowed when the root key is here.
 const ALLOWED_AGENT_KEYS = new Set([
   "id",
@@ -791,7 +791,7 @@ function resolveSandboxWriteForAgent(
   // entry's own `default` flag, else the first entry); `agents.default` is a
   // legacy field kept in the test the way `agent_delete` keeps it, so a config
   // that still carries one is not judged by a different rule than it runs by.
-  const isDefaultAgent = resolveDefaultAgentId(config as EasyConfig) === agentId || config?.agents?.default === agentId;
+  const isDefaultAgent = resolveDefaultAgentId(config as PlayerOneConfig) === agentId || config?.agents?.default === agentId;
   if (isDefaultAgent) {
     return {
       ok: false,
@@ -838,7 +838,7 @@ export async function unresolvedAddedSkills(
     }
   }
   const declared = new Set(Array.isArray(agent.skills) ? agent.skills : []);
-  const workspaceDir = resolveAgentWorkspaceDir(config as EasyConfig, agentId);
+  const workspaceDir = resolveAgentWorkspaceDir(config as PlayerOneConfig, agentId);
   const unresolved: string[] = [];
   for (const name of new Set(requested)) {
     if (declared.has(name)) {
@@ -1088,7 +1088,7 @@ export async function updateAgentFieldsSafely(
 }
 
 /**
- * Apply an arbitrary mutation to openclaw.json through the SANCTIONED write path
+ * Apply an arbitrary mutation to 1p.json through the SANCTIONED write path
  * (schema-validate -> cross-process lock -> dated backup -> atomic write -> re-pin
  * the live runtime snapshot). The mutator edits the full disk-read config in place.
  * Other gateway tools that must change config (e.g. enabling the acpx runtime) use
@@ -1102,7 +1102,7 @@ export async function mutateConfigSafely(
   | {
       ok: true;
       backup: string | null;
-      backupScope: "openclaw.json" | null;
+      backupScope: "1p.json" | null;
       diff: ConfigDiff;
       configDiff: ConfigDiff;
       agentDiff: ConfigDiff;
@@ -1462,7 +1462,7 @@ export function createSiteAdminTool(sessionKey?: string) {
         case "restart": {
           // Ask the runtime's own restart scheduler for an in-process restart --
           // the plugin runs INSIDE the runtime process. The run loop's SIGUSR1
-          // handler re-runs runtime start(): it re-reads openclaw.json from disk
+          // handler re-runs runtime start(): it re-reads 1p.json from disk
           // (rebuilding a stale runtime config snapshot, so agents added since
           // boot reappear) and recreates the server, plugins and channels. Same
           // path config.patch and the core `runtime` tool use; works identically
@@ -1477,7 +1477,7 @@ export function createSiteAdminTool(sessionKey?: string) {
           // which of those happened, so the message below can tell the truth:
           // "triggered now" was what this tool said while nothing happened.
           //
-          // The OLD path stamped env.vars.EASY_RESTART_AT and relied on the
+          // The OLD path stamped env.vars.PLAYER_ONE_RESTART_AT and relied on the
           // config-file watcher to notice and restart -- but that watcher never
           // fires on k8s volumes (atomic writes to /data/state deliver no fs
           // events), so the button returned instantly and did nothing. See
@@ -1523,7 +1523,7 @@ export function createSiteAdminTool(sessionKey?: string) {
             });
           }
           try {
-            const targetVersion = updateGateCurrentVersion() ?? getEasyBuildInfo().version;
+            const targetVersion = updateGateCurrentVersion() ?? getPlayerOneBuildInfo().version;
             const result = await beginUpdateWalkthrough({
               mainWorkspace: mainWs,
               sessionKey,
@@ -1565,7 +1565,7 @@ export function createSiteAdminTool(sessionKey?: string) {
 
         case "clear_update": {
           const mainWs = resolveDefaultAgentWorkspaceDirSync(config);
-          const currentVersion = getEasyBuildInfo().version;
+          const currentVersion = getPlayerOneBuildInfo().version;
           const reason =
             typeof params.reason === "string" && params.reason.length > 0 ? params.reason : "walkthrough-complete";
           const outcome: UpdateCompletionOutcome =

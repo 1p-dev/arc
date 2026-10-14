@@ -28,7 +28,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `a2a_connections` | Manage connections to agents on other Player One instances. | deferred | - | main | - |
 | `agent_chat` | Persistent typed agent chat | core | - | coordinator, main, worker | - |
 | `agent_create` | Provision a new agent with workspace and bootstrap files. | deferred | `agent-admin` | main | - |
-| `agent_delete` | Safely remove an agent from the platform (the ONLY sanctioned delete path, never edit openclaw.json by hand). | deferred | `agent-admin` | main | - |
+| `agent_delete` | Safely remove an agent from the platform (the ONLY sanctioned delete path, never edit 1p.json by hand). | deferred | `agent-admin` | main | - |
 | `agent_forge` | Create a fully-configured agent from a PEK pack (`pack`) or a hand-written role (`roleBody`). | deferred | `agent-admin` | main | - |
 | `agent_profile_update` | Update an agent's capability profile, the routing card that context_search's agents provider and the coordinator read. | deferred | `agent-admin` | main | - |
 | `apply_patch` | Patch files (OpenAI) | core | - | coordinator, main, worker | - |
@@ -124,7 +124,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `oc_nodes`<br>core id `nodes` | Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/notify/camera/photos/location/notifications). | core | - | main | - |
 | `oc_pdf` | Analyze PDF documents with a model (single or batch up to 10) | core | `media` | coordinator, main, worker | - |
 | `oc_resource_status` | Read the container's resource envelope: memory used vs limit (cgroup-aware), pressure state, CPU, top processes by memory, disk usage per mount with a space breakdown, and a recommendation. | core | `sessions` | coordinator, main, support, worker | - |
-| `oc_session_index_repair` | Reconciles the runtime-owned chat catalogue in `easy.db` against the authoritative runtime session store in `sessions.db` for chats whose catalogue row has an empty sessionId. | deferred | `sessions`, `temp-session-recovery-74` | main | - |
+| `oc_session_index_repair` | Reconciles the runtime-owned chat catalogue in `1p.db` against the authoritative runtime session store in `sessions.db` for chats whose catalogue row has an empty sessionId. | deferred | `sessions`, `temp-session-recovery-74` | main | - |
 | `oc_session_status`<br>core id `session_status` | Show session status card (usage + time + cost). | core | - | coordinator, main, worker | - |
 | `oc_sessions_adopt` | Create or restore the session store entry for a sessionKey that has no live entry but has a usable JSONL on disk. | deferred | `sessions`, `temp-session-recovery-74` | main | - |
 | `oc_sessions_batch` | Run up to ${BATCH_MAX_OPS} manually reviewed session-recovery operations on one runtime connection. | deferred | `sessions`, `temp-session-recovery-74` | main | - |

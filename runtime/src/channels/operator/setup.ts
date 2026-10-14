@@ -1,7 +1,7 @@
 /**
- * Wires the operator-channel module into Easy:
+ * Wires the operator-channel module into Player One:
  *   - sync config reader from the resolved state dir's operator.json
- *   - outbound sender via Easy's session-aware channel runtime
+ *   - outbound sender via Player One's session-aware channel runtime
  *   - the per-channel return adapters
  *   - the Telegram, Slack and Discord handlers for question and
  *     exec-approval buttons, which answer a press on a closed one with a notice
@@ -23,7 +23,7 @@
  * inversion dropped that parameter and made `flowProviderRuntime` runtime code.
  * The body is the plugin's. It still takes the plugin api handle as its only
  * argument, and `plugin/index.ts` still calls it through the
- * `easy/plugin-sdk/easy-operator-channel` seam, because installing hooks is
+ * `player-one/plugin-sdk/player-one-operator-channel` seam, because installing hooks is
  * `api.on` and the runtime has no core-side typed-hook registration -- chunk 22
  * owns that design and deletes the call.
  */
@@ -32,7 +32,7 @@ import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
 import { answerExecApprovalChoice, EXEC_APPROVAL_CHOICE_PREFIX } from "../../infra/exec-approval-chat.js";
 import { registerCoreInteractiveHandler } from "../../plugins/interactive.js";
 import type {
-  EasyPluginApi,
+  PlayerOnePluginApi,
   PluginInteractiveDiscordHandlerContext,
   PluginInteractiveSlackHandlerContext,
   PluginInteractiveTelegramHandlerContext,
@@ -62,7 +62,7 @@ import {
 import { markOperatorReplyRouted, operatorRequestClosedMark, relayOperatorReplyToChat } from "./request-entries.js";
 import { readOperatorChannelConfig } from "./store.js";
 
-export function setupOperatorChannel(api: EasyPluginApi): void {
+export function setupOperatorChannel(api: PlayerOnePluginApi): void {
   // -- sync config reader -------------------------------------------------
   setOperatorConfigReader((): OperatorConfig => {
     const parsed = readOperatorChannelConfig();
@@ -73,7 +73,7 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
   });
 
   // -- outbound sender --------------------------------------------------
-  // Route every configured operator target through Easy's standard
+  // Route every configured operator target through Player One's standard
   // registered-channel transport. This keeps operator alerts on the same
   // adapter path as agents, cron delivery, and the message tool.
   setOperatorOutboundSender(async ({ channel, target, text, interactive, request }) => {
@@ -191,7 +191,7 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
   registerCardChoiceHandlers(api.id);
 
   // -- inbound_claim hook (observer + flow ownership) ---------------------
-  // Easy runs this synchronously for every inbound conversation. A
+  // Player One runs this synchronously for every inbound conversation. A
   // matching operator reply updates the waiting request, but deliberately
   // returns handled:false so the channel agent sees and understands it as an
   // ordinary turn. Only an active flow conversation lock claims the message.
@@ -455,7 +455,7 @@ export function isNoSuchFlowProvider(message: string): boolean {
  * Deduplicates on messageId so the inbound_claim and message_received
  * hooks firing for the same message only emit once.
  */
-async function tryBridgeInboundToFlowDispatcher(api: EasyPluginApi, event: any, channel: string): Promise<boolean> {
+async function tryBridgeInboundToFlowDispatcher(api: PlayerOnePluginApi, event: any, channel: string): Promise<boolean> {
   try {
     const messageId = typeof event?.messageId === "string" ? event.messageId : undefined;
     gcRecentBridgedMessageIds();
@@ -579,7 +579,7 @@ function telegramPress(ctx: PluginInteractiveTelegramHandlerContext): ChoicePres
  * press rewrites its message without its blocks: Slack keeps a message's
  * blocks through the text-only edit that settles it on every channel.
  */
-function slackPress(api: EasyPluginApi, ctx: PluginInteractiveSlackHandlerContext): ChoicePress {
+function slackPress(api: PlayerOnePluginApi, ctx: PluginInteractiveSlackHandlerContext): ChoicePress {
   const direct = ctx.conversationId.startsWith("D");
   const feedback = pressFeedback(api, "slack");
   return {
@@ -605,7 +605,7 @@ function slackPress(api: EasyPluginApi, ctx: PluginInteractiveSlackHandlerContex
  * components, which the text-only edit that settles it on every other channel
  * cannot reach.
  */
-function discordPress(api: EasyPluginApi, ctx: PluginInteractiveDiscordHandlerContext): ChoicePress {
+function discordPress(api: PlayerOnePluginApi, ctx: PluginInteractiveDiscordHandlerContext): ChoicePress {
   const feedback = pressFeedback(api, "discord");
   return {
     channel: "discord",
@@ -620,7 +620,7 @@ function discordPress(api: EasyPluginApi, ctx: PluginInteractiveDiscordHandlerCo
 }
 
 /** Answers or settles a press, logging rather than throwing when the channel refuses. */
-function pressFeedback(api: EasyPluginApi, channel: string) {
+function pressFeedback(api: PlayerOnePluginApi, channel: string) {
   return async (what: string, send: () => Promise<void>): Promise<void> => {
     try {
       await send();
@@ -631,7 +631,7 @@ function pressFeedback(api: EasyPluginApi, channel: string) {
 }
 
 /** A pressed choice button: answers exactly the question it names, while it is open. */
-async function pressOperatorChoice(api: EasyPluginApi, press: ChoicePress): Promise<void> {
+async function pressOperatorChoice(api: PlayerOnePluginApi, press: ChoicePress): Promise<void> {
   const choice = parseOperatorChoiceValue(press.data);
   if (!choice) {
     return;
@@ -690,7 +690,7 @@ type OperatorChoicePress =
  * gets the answer back.
  */
 async function answerOperatorChoice(params: {
-  api: EasyPluginApi;
+  api: PlayerOnePluginApi;
   channel: string;
   choice: { requestId: string; index: number };
   conversationId: string;

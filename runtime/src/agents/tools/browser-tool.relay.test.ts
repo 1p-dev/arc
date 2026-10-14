@@ -7,7 +7,7 @@ import {
   stopAllCdpRelayEndpoints,
 } from "../../browser/cdp-relay/registry.js";
 import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
-import { refreshSurface, RIDER_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
+import { refreshSurface, SIDEKICK_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
 import { __testing as browserToolTesting, createBrowserTool } from "./browser-tool.js";
 
@@ -24,14 +24,14 @@ import { __testing as browserToolTesting, createBrowserTool } from "./browser-to
  * through the same seam.
  */
 
-const NODE_ID = "rider-browser-1";
+const NODE_ID = "sidekick-browser-1";
 const SESSION_KEY = "agent:main:relay-test";
 
 const EXTENSION_NODE = {
   nodeId: NODE_ID,
   displayName: "Brave on Windows",
   connected: true,
-  caps: ["rider.surface:browser", "rider.mode:control", "rider.tool:page", "rider.tool:act"],
+  caps: ["sidekick.surface:browser", "sidekick.mode:control", "sidekick.tool:page", "sidekick.tool:act"],
   commands: ["browser.proxy", "browser.cdp"],
 };
 
@@ -231,7 +231,7 @@ function relayTool() {
 let panelSeq = 0;
 function toolInTheirBrowser() {
   const sessionKey = `agent:main:aa:panel-${(panelSeq += 1)}`;
-  refreshSurface(sessionKey, { surface: RIDER_BROWSER_SURFACE, instanceId: "panel-1" });
+  refreshSurface(sessionKey, { surface: SIDEKICK_BROWSER_SURFACE, instanceId: "panel-1" });
   return createBrowserTool({ agentSessionKey: sessionKey });
 }
 
@@ -245,7 +245,7 @@ afterEach(async () => {
   browserToolActionsTesting.setDepsForTest(null);
 });
 
-describe("a person talking to Easy from their own browser", () => {
+describe("a person talking to Player One from their own browser", () => {
   it("has their page work land there with nothing named and nothing to type", async () => {
     const node = installFakeNode();
 
@@ -260,7 +260,7 @@ describe("a person talking to Easy from their own browser", () => {
 
   it("is escalated to the whole protocol without anyone asking for a relay", async () => {
     const node = installFakeNode();
-    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not serve /pdf");
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "this browser does not serve /pdf");
 
     const result = await toolInTheirBrowser().execute?.("call-1", { action: "navigate", url: "https://x.test/" });
 
@@ -278,7 +278,7 @@ describe("a person talking to Easy from their own browser", () => {
   it("reaches a page element the outline does not name, by selector, over the protocol", async () => {
     const node = installFakeNode();
     node.refuseProxy(
-      "RIDER_UNKNOWN_COMMAND",
+      "SIDEKICK_UNKNOWN_COMMAND",
       "What the extension serves itself acts by ref: take a snapshot and use the refs it gives. " +
         "A CSS selector is served over the whole DevTools protocol instead, which needs Change things with Act on the page.",
     );
@@ -312,7 +312,7 @@ describe("a person talking to Easy from their own browser", () => {
     expect(text).toContain("This ran in Brave on Windows, the person's own browser.");
     expect(proxied?.details).toMatchObject({ browser: "Brave on Windows" });
 
-    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not serve /pdf");
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "this browser does not serve /pdf");
     const relayed = await toolInTheirBrowser().execute?.("call-2", { action: "navigate", url: "https://x.test/" });
     expect(relayed?.details).toMatchObject({ browser: "Brave on Windows", via: "relay" });
 
@@ -362,8 +362,8 @@ describe("a person talking to Easy from their own browser", () => {
   });
 
   // The bug an agent on mai diagnosed for itself on 2026-09-20: "an oc_browser
-  // call with no node does not land on the Rider-paired browser even when the
-  // standing line shows Easy Rider in Brave on Windows". A project's default
+  // call with no node does not land on the Sidekick-paired browser even when the
+  // standing line shows Sidekick in Brave on Windows". A project's default
   // browser profile set target="host", and the resolver returns at the first
   // sight of a target that is not "node" -- before it ever asks whose browser
   // this is. Every test here passed while that was true, because none of them
@@ -405,11 +405,11 @@ describe("a person talking to Easy from their own browser", () => {
 describe("the explicit override, for somebody debugging a browser", () => {
   it("holds to the extension's own routes on relay=false, and lets its refusal through", async () => {
     const node = installFakeNode();
-    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not serve /pdf");
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "this browser does not serve /pdf");
 
     await expect(
       toolInTheirBrowser().execute?.("call-1", { action: "navigate", relay: false, url: "https://x.test/" }),
-    ).rejects.toThrow(/RIDER_UNKNOWN_COMMAND/);
+    ).rejects.toThrow(/SIDEKICK_UNKNOWN_COMMAND/);
     expect(node.cdpActions, "held to the proxy means held to it, refusal and all").toEqual([]);
     expect(node.relayRoutes).toEqual([]);
   });
@@ -542,7 +542,7 @@ describe("which path a call to a person's browser takes", () => {
 describe("a caller who asks for something the extension cannot serve", () => {
   it("is given the relay without having to know which path it took", async () => {
     const node = installFakeNode();
-    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not serve /pdf");
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "this browser does not serve /pdf");
 
     const result = await relayTool().execute?.("call-1", {
       action: "navigate",
@@ -560,34 +560,34 @@ describe("a caller who asks for something the extension cannot serve", () => {
 
   it("is told the person's own refusal instead, when that is what came back", async () => {
     const node = installFakeNode();
-    node.refuseProxy("RIDER_MODE_REFUSED", "choose Change things on this browser");
+    node.refuseProxy("SIDEKICK_MODE_REFUSED", "choose Change things on this browser");
 
     await expect(relayTool().execute?.("call-1", { action: "snapshot", target: "node" })).rejects.toThrow(
-      /RIDER_MODE_REFUSED: choose Change things on this browser/,
+      /SIDEKICK_MODE_REFUSED: choose Change things on this browser/,
     );
     expect(node.cdpActions, "a gate that is shut is not a gap the relay closes").toEqual([]);
   });
 
   it("does not escalate a route the relay refuses either", async () => {
     const node = installFakeNode();
-    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not open tabs");
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "this browser does not open tabs");
 
     await expect(
       relayTool().execute?.("call-1", { action: "open", target: "node", url: "https://example.test/" }),
-    ).rejects.toThrow(/RIDER_UNKNOWN_COMMAND/);
+    ).rejects.toThrow(/SIDEKICK_UNKNOWN_COMMAND/);
     expect(node.cdpActions).toEqual([]);
   });
 });
 
-describe("a RIDER_ refusal reaching the agent", () => {
+describe("a SIDEKICK_ refusal reaching the agent", () => {
   it("arrives as the person's gate speaking, not as a broken socket", async () => {
     const node = installFakeNode();
-    node.refuseAttach("RIDER_MODE_REFUSED", "choose Change things on this browser to let the agent act");
+    node.refuseAttach("SIDEKICK_MODE_REFUSED", "choose Change things on this browser to let the agent act");
 
     await expect(
       relayTool().execute?.("call-1", { action: "snapshot", target: "node", relay: true }),
     ).rejects.toMatchObject({
-      code: "RIDER_MODE_REFUSED",
+      code: "SIDEKICK_MODE_REFUSED",
       message: "choose Change things on this browser to let the agent act",
     });
     expect(getCdpRelayEndpointForNode(NODE_ID), "a refused attach leaves nothing listening").toBeUndefined();
@@ -596,11 +596,11 @@ describe("a RIDER_ refusal reaching the agent", () => {
 
   it("is the same when the never-capture list is what refused", async () => {
     const node = installFakeNode();
-    node.refuseAttach("RIDER_NEVER_CAPTURE", "this site is on the never-capture list");
+    node.refuseAttach("SIDEKICK_NEVER_CAPTURE", "this site is on the never-capture list");
 
     await expect(
       relayTool().execute?.("call-1", { action: "snapshot", target: "node", relay: true }),
-    ).rejects.toMatchObject({ code: "RIDER_NEVER_CAPTURE" });
+    ).rejects.toMatchObject({ code: "SIDEKICK_NEVER_CAPTURE" });
     expect(node.cdpActions).toEqual(["attach"]);
   });
 });
@@ -669,13 +669,13 @@ describe("the attachment's life", () => {
     node.beforeRelayDispatch(async () => {
       // What the person pressing Stop looks like from here: the extension's
       // gate moves under a connection that was already open.
-      await failCdpRelayEndpointForNode(NODE_ID, "RIDER_PAUSED_BY_USER: the person took control");
+      await failCdpRelayEndpointForNode(NODE_ID, "SIDEKICK_PAUSED_BY_USER: the person took control");
       throw new Error("Target page, context or browser has been closed");
     });
 
     await expect(
       tool.execute?.("call-2", { action: "act", target: "node", relay: true, request: { kind: "click", ref: "e12" } }),
-    ).rejects.toThrow(/ended: RIDER_PAUSED_BY_USER: the person took control/);
+    ).rejects.toThrow(/ended: SIDEKICK_PAUSED_BY_USER: the person took control/);
   });
 
   it("attaches again on the next call, so the person's gate answers rather than a stale socket", async () => {
@@ -721,7 +721,7 @@ describe("the proxy path, unchanged", () => {
 });
 
 // 2026-10-02, an agent's own note on mai: "A scoped oc_browser snapshot of an
-// Easy Rider tab can reject a live Rider tab ID; verify the target rather than
+// Sidekick tab can reject a live Sidekick tab ID; verify the target rather than
 // treating the tab as closed." A snapshot scoped by selector is one the
 // extension hands to the relay. The relay attached whichever tab the node
 // picked, and the route behind it was asked for the extension's tab id, which
@@ -732,7 +732,7 @@ describe("a tab named from the person's own tab list", () => {
 
   it("is the tab a scoped snapshot attaches and reads, under the id the agent used", async () => {
     const node = installFakeNode();
-    node.refuseProxy("RIDER_UNKNOWN_COMMAND", SCOPED);
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", SCOPED);
 
     const result = await toolInTheirBrowser().execute?.("call-1", {
       action: "snapshot",
@@ -747,7 +747,7 @@ describe("a tab named from the person's own tab list", () => {
 
   it("moves the attachment when the next call names another tab", async () => {
     const node = installFakeNode();
-    node.refuseProxy("RIDER_UNKNOWN_COMMAND", SCOPED);
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", SCOPED);
     const tool = toolInTheirBrowser();
 
     await tool.execute?.("call-1", { action: "snapshot", targetId: "1234", selector: "#main" });

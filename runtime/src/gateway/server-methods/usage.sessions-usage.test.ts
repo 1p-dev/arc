@@ -190,10 +190,10 @@ describe("sessions.usage", () => {
 
   it("resolves store entries by sessionId when queried via discovered agent-prefixed key", async () => {
     const storeKey = "agent:opus:slack:dm:u123";
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-usage-test-"));
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-usage-test-"));
 
     try {
-      await withEnvAsync({ EASY_STATE_DIR: stateDir }, async () => {
+      await withEnvAsync({ PLAYER_ONE_STATE_DIR: stateDir }, async () => {
         const agentSessionsDir = path.join(stateDir, "agents", "opus", "sessions");
         fs.mkdirSync(agentSessionsDir, { recursive: true });
         const sessionFile = path.join(agentSessionsDir, "s-opus.jsonl");

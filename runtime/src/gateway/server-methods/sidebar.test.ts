@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { importChats } from "../../chat-catalog/store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { listGatewayMethods } from "../server-methods-list.js";
 import { sidebarHandlers } from "./sidebar.js";
@@ -8,13 +8,13 @@ import { sidebarHandlers } from "./sidebar.js";
 let result: { ok: boolean; payload?: unknown; error?: { message?: string } } | undefined;
 
 beforeEach(() => {
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
   result = undefined;
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
 });
 
 async function call(params: Record<string, unknown>) {

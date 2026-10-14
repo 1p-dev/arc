@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { expectedIntegrityForUpdate, readInstalledPackageVersion } from "../infra/package-update-utils.js";
 import { installHooksFromNpmSpec, type HookNpmIntegrityDriftParams, resolveHookInstallDir } from "./install.js";
 import { recordHookInstall } from "./installs.js";
@@ -19,7 +19,7 @@ export type HookPackUpdateOutcome = {
 };
 
 export type HookPackUpdateSummary = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   changed: boolean;
   outcomes: HookPackUpdateOutcome[];
 };
@@ -59,7 +59,7 @@ function createHookPackUpdateIntegrityDriftHandler(params: {
 }
 
 export async function updateNpmInstalledHookPacks(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   logger?: HookPackUpdateLogger;
   hookIds?: string[];
   dryRun?: boolean;

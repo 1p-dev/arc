@@ -22,7 +22,7 @@
 //   hosted apps        the hold marker: no app starts while it exists
 //   secret providers   the hold marker: no provider runs a program while it
 //                      exists (secrets/resolve.ts), so the settings that use
-//                      one stay off until Go live restarts Easy
+//                      one stay off until Go live restarts Player One
 //   webhooks           the staged `webhook_endpoints` rows (this file)
 //   API keys           the staged `api_keys` rows arrive revoked, listed to
 //                      reissue: the store has no paused state (this file)
@@ -41,7 +41,7 @@
 import { cpSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setAccountEnabledInConfigSection } from "../channels/plugins/config-helpers.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { DEFAULT_ACCOUNT_ID } from "../routing/session-key.js";
@@ -119,7 +119,7 @@ export function setChannelAccountsEnabled(
   accounts: ReadonlyArray<{ channel: string; accountId: string }>,
   enabled: boolean,
 ): void {
-  let next = config as EasyConfig;
+  let next = config as PlayerOneConfig;
   for (const account of accounts) {
     next = setAccountEnabledInConfigSection({
       cfg: next,
@@ -220,7 +220,7 @@ export function holdA2aGrantRows(rows: Array<Record<string, unknown>>): HeldItem
 /**
  * The secret providers a staged config brings that run a program
  * (`secrets.providers.<name>` with source `exec`). None runs while the hold
- * marker is there; Go live restarts Easy so the references to them resolve.
+ * marker is there; Go live restarts Player One so the references to them resolve.
  */
 export function heldSecretProviders(config: Record<string, unknown>): HeldItem[] {
   const providerBlock = config.secrets;
@@ -237,7 +237,7 @@ export function heldCodeStagingDir(importId: string): string {
 }
 
 /** A Workspace's own plugin folder, relative to the Workspace: plugins load from the default agent's Workspace (plugins/roots.ts). */
-export const WORKSPACE_PLUGINS_DIR = ".openclaw/extensions";
+export const WORKSPACE_PLUGINS_DIR = ".1p/extensions";
 
 /** One path segment a restore may use as a folder name. */
 export function isSafeSegment(name: string): boolean {
@@ -257,7 +257,7 @@ export function heldWorkspacePluginDir(importId: string, workspaceId: string, na
 
 /**
  * Keeps a restored Workspace's own plugins aside until Go live: moves every
- * entry of `<filesDir>/.openclaw/extensions` (the Workspace's extracted files)
+ * entry of `<filesDir>/.1p/extensions` (the Workspace's extracted files)
  * under the config home's held staging, so the Workspace is merged without
  * them, and returns what it held. A plugin there loads at boot from the
  * default agent's Workspace, so it runs code exactly as an installed one does.

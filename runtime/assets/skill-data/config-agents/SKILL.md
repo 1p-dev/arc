@@ -3,7 +3,7 @@ name: config-agents
 description: "Writing to `agents.*` -- `agents.defaults`, `agents.default` (id of fallback agent), `agents.list[]`. Covers identity, workspace, memorySearch, compaction, sandbox (Docker), runtime mode (embedded, ACP or an imported a2a agent), heartbeat, per-agent tool overrides. NOTE: model selection has MOVED to the Model Router -- the `model` keys here are migrated and unread; use the `routing` tool / config-routing. Read before `agent_create` or editing any per-agent override."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F916"
 disable-model-invocation: true
 ---
@@ -164,7 +164,7 @@ Other fields: `image`, `containerPrefix`, `workdir`, `readOnlyRoot`, `tmpfs[]`, 
 
 `agents.defaults.sandbox.browser.*` and `agents.list[].sandbox.browser.*`. Key fields:
 
-- `network` -- Docker network for sandbox browser containers (default `openclaw-sandbox-browser`).
+- `network` -- Docker network for sandbox browser containers (default `player-one-sandbox-browser`).
 - `cdpSourceRange` -- optional CIDR allowlist for container-edge CDP ingress (e.g. `172.21.0.1/32`).
 
 ## `agents.list[]` overrides

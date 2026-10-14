@@ -6,7 +6,7 @@ import {
   sortSubagentRuns,
   type SubagentTargetResolution,
 } from "../auto-reply/reply/subagents-utils.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { getSessionEntry, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
@@ -96,14 +96,14 @@ export type BuiltSubagentList = {
   text: string;
 };
 
-function resolveStorePathForKey(cfg: EasyConfig, key: string, parsed?: ParsedAgentSessionKey | null) {
+function resolveStorePathForKey(cfg: PlayerOneConfig, key: string, parsed?: ParsedAgentSessionKey | null) {
   return resolveStorePath(cfg.session?.store, {
     agentId: parsed?.agentId,
   });
 }
 
 export function resolveSessionEntryForKey(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   key: string;
   cache: Map<string, Record<string, SessionEntry>>;
 }): SessionEntryResolution {
@@ -132,7 +132,7 @@ export function resolveSessionEntryForKey(params: {
 }
 
 export function resolveSubagentController(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentSessionKey?: string;
 }): ResolvedSubagentController {
   const { mainKey, alias } = resolveMainSessionAlias(params.cfg);
@@ -189,7 +189,7 @@ export function listControlledSubagentRuns(controllerSessionKey: string): Subage
  * acts on, so a session listed as running is a session `kill` can stop.
  */
 export function listControlledSpawnedSessions(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   controllerSessionKey: string;
 }): SubagentRunRecord[] {
   const cache = new Map<string, Record<string, SessionEntry>>();
@@ -248,7 +248,7 @@ export function listControlledSpawnedSessions(params: {
 
 /** Every helper this controller owns: registry runs first, then spawned sessions the registry has no run for. */
 export function listControlledSubagentRunsAndSessions(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   controllerSessionKey: string;
 }): SubagentRunRecord[] {
   return sortSubagentRuns([
@@ -356,7 +356,7 @@ function buildListText(params: {
 }
 
 export function buildSubagentList(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runs: SubagentRunRecord[];
   recentMinutes: number;
   taskMaxChars?: number;
@@ -435,7 +435,7 @@ function ensureControllerOwnsRun(params: { controller: ResolvedSubagentControlle
 }
 
 async function killSubagentRun(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   entry: SubagentRunRecord;
   cache: Map<string, Record<string, SessionEntry>>;
 }): Promise<{ killed: boolean; sessionId?: string }> {
@@ -473,7 +473,7 @@ async function killSubagentRun(params: {
 }
 
 async function cascadeKillChildren(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   parentChildSessionKey: string;
   cache: Map<string, Record<string, SessionEntry>>;
   seenChildSessionKeys?: Set<string>;
@@ -516,7 +516,7 @@ async function cascadeKillChildren(params: {
 }
 
 export async function killAllControlledSubagentRuns(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   controller: ResolvedSubagentController;
   runs: SubagentRunRecord[];
 }) {
@@ -564,7 +564,7 @@ export async function killAllControlledSubagentRuns(params: {
 }
 
 export async function killControlledSubagentRun(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   controller: ResolvedSubagentController;
   entry: SubagentRunRecord;
 }) {
@@ -628,7 +628,7 @@ export async function killControlledSubagentRun(params: {
   };
 }
 
-export async function killSubagentRunAdmin(params: { cfg: EasyConfig; sessionKey: string }) {
+export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessionKey: string }) {
   const targetSessionKey = params.sessionKey.trim();
   if (!targetSessionKey) {
     return { found: false as const, killed: false };
@@ -663,7 +663,7 @@ export async function killSubagentRunAdmin(params: { cfg: EasyConfig; sessionKey
 }
 
 export async function steerControlledSubagentRun(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   controller: ResolvedSubagentController;
   entry: SubagentRunRecord;
   message: string;
@@ -824,7 +824,7 @@ export async function steerControlledSubagentRun(params: {
 }
 
 export async function sendControlledSubagentMessage(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   controller: ResolvedSubagentController;
   entry: SubagentRunRecord;
   message: string;

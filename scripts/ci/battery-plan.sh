@@ -23,7 +23,7 @@
 #                   (the deterministic A2A peer the runtime-e2e lane boots)
 #   mem_probe       battery-run-lane.sh samples memory and reports the lane's peak
 #   go_mem_limit    GOMEMLIMIT for the lane, a Go size such as 11GiB; empty is unset
-#   tsgo_checkers   EASY_TSGO_CHECKERS, tc-runtime's checker pool; empty is unset
+#   tsgo_checkers   PLAYER_ONE_TSGO_CHECKERS, tc-runtime's checker pool; empty is unset
 set -euo pipefail
 
 LANE="${1:-}"
@@ -63,7 +63,7 @@ case "$LANE" in
   tests-unit)
     # runtime/dist because platform-tests/vitest.config.ts resolves eight
     # plugin-sdk subpaths through it (the rest go to runtime SOURCE via the
-    # catch-all, which needs no build). easy-package-rename.test.ts runs the
+    # catch-all, which needs no build). player-one-package-rename.test.ts runs the
     # real esbuild, and takes it from this lane's own node_modules since the
     # plugin package it used to borrow from was retired.
     runtime=1
@@ -143,7 +143,7 @@ esac
 # battery-run-lane.sh prints MemAvailable and the largest process every 30 s
 # (which survives a kill, because the job log streams) and /usr/bin/time's peak
 # at the end. None of this touches a local run: test-all.sh adds --checkers only
-# when EASY_TSGO_CHECKERS is set, and nothing sets it off a runner.
+# when PLAYER_ONE_TSGO_CHECKERS is set, and nothing sets it off a runner.
 case "$LANE" in
   tc-runtime)
     mem_probe=1

@@ -24,7 +24,7 @@ const AGENTS: Record<string, PermissionRequestAgent> = {
 const change = {
   kind: "model-default",
   setting: "speech",
-  provider: "easy-fixture-voice",
+  provider: "player-one-fixture-voice",
   model: "fixture-speech-fast",
   label: "Fixture Voice Speech Fast",
 };

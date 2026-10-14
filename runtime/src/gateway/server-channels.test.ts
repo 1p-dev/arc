@@ -784,17 +784,17 @@ describe("server-channels while a restore waits for Go live", () => {
 
   beforeEach(() => {
     previousRegistry = getActivePluginRegistry();
-    previousStateDir = process.env.EASY_STATE_DIR;
+    previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
     stateDir = mkdtempSync(join(tmpdir(), "channels-hold-"));
-    process.env.EASY_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
   });
 
   afterEach(() => {
     setActivePluginRegistry(previousRegistry ?? createEmptyPluginRegistry());
     if (previousStateDir === undefined) {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
-      process.env.EASY_STATE_DIR = previousStateDir;
+      process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
     }
     rmSync(stateDir, { recursive: true, force: true });
   });

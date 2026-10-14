@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	vaultImportURLEnv        = "EASY_VAULT_IMPORT_URL"
-	vaultImportCapabilityEnv = "EASY_VAULT_IMPORT_CAPABILITY"
+	vaultImportURLEnv        = "PLAYER_ONE_VAULT_IMPORT_URL"
+	vaultImportCapabilityEnv = "PLAYER_ONE_VAULT_IMPORT_CAPABILITY"
 	vaultImportPath          = "/__jobs__/vault/import"
 	vaultImportMaxBytes      = 1024 * 1024
 	vaultImportResponseBytes = 64 * 1024
@@ -93,7 +93,7 @@ func runAgentVaultImportWithUID(
 	_ = os.Unsetenv(vaultImportURLEnv)
 	_ = os.Unsetenv(vaultImportCapabilityEnv)
 	if !endpointFound || !capabilityFound || !validVaultImportCapability(capability) {
-		return errors.New("easy-vault import is not prepared")
+		return errors.New("player-one-vault import is not prepared")
 	}
 	endpoint, err := parseVaultImportURL(endpointText)
 	if err != nil {
@@ -101,11 +101,11 @@ func runAgentVaultImportWithUID(
 	}
 	uid, err := currentUID()
 	if err != nil || uid == 0 {
-		return errors.New("easy-vault import requires an isolated Linux identity")
+		return errors.New("player-one-vault import requires an isolated Linux identity")
 	}
 	arguments, err = runtimehelper.Parse(arguments)
 	if err != nil {
-		return errors.New("usage: easy-vault import -- <command> [arguments...]")
+		return errors.New("usage: player-one-vault import -- <command> [arguments...]")
 	}
 
 	material := &boundedVaultMaterial{}
@@ -127,18 +127,18 @@ func runAgentVaultImportWithUID(
 		var exitError *exec.ExitError
 		if errors.As(err, &exitError) {
 			return fmt.Errorf(
-				"easy-vault import source command failed: %w%s",
+				"player-one-vault import source command failed: %w%s",
 				exitError,
 				describeImportStderr(stderrTail, material.buffer.Bytes()),
 			)
 		}
-		return errors.New("easy-vault import could not start the source command")
+		return errors.New("player-one-vault import could not start the source command")
 	}
 	if material.overflow {
-		return errors.New("easy-vault import source output exceeds its size limit")
+		return errors.New("player-one-vault import source output exceeds its size limit")
 	}
 	if material.buffer.Len() == 0 {
-		return errors.New("easy-vault import source output is empty")
+		return errors.New("player-one-vault import source output is empty")
 	}
 
 	receipt, err := uploadVaultImport(ctx, endpoint, capability, uid, material.buffer.Bytes())
@@ -151,13 +151,13 @@ func runAgentVaultImportWithUID(
 func parseVaultImportURL(raw string) (*url.URL, error) {
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed == nil {
-		return nil, errors.New("easy-vault import endpoint is invalid")
+		return nil, errors.New("player-one-vault import endpoint is invalid")
 	}
 	port, portErr := strconv.Atoi(parsed.Port())
 	if parsed.Scheme != "http" || parsed.Hostname() != "127.0.0.1" ||
 		portErr != nil || port < 1 || port > 65535 || parsed.Path != vaultImportPath || parsed.RawQuery != "" ||
 		parsed.Fragment != "" || parsed.User != nil {
-		return nil, errors.New("easy-vault import endpoint is invalid")
+		return nil, errors.New("player-one-vault import endpoint is invalid")
 	}
 	return parsed, nil
 }
@@ -194,11 +194,11 @@ func uploadVaultImport(
 		bytes.NewReader(material),
 	)
 	if err != nil {
-		return vaultImportReceipt{}, errors.New("easy-vault import request could not be created")
+		return vaultImportReceipt{}, errors.New("player-one-vault import request could not be created")
 	}
 	request.Header.Set("Content-Type", "application/octet-stream")
-	request.Header.Set("X-Easy-Vault-Import-Capability", capability)
-	request.Header.Set("X-Easy-Vault-Runtime-Identity", fmt.Sprintf("uid:%d", uid))
+	request.Header.Set("X-Player-One-Vault-Import-Capability", capability)
+	request.Header.Set("X-Player-One-Vault-Runtime-Identity", fmt.Sprintf("uid:%d", uid))
 	client := &http.Client{
 		Transport: &http.Transport{
 			Proxy:             nil,
@@ -211,18 +211,18 @@ func uploadVaultImport(
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return vaultImportReceipt{}, errors.New("easy-vault import could not reach the local gateway")
+		return vaultImportReceipt{}, errors.New("player-one-vault import could not reach the local gateway")
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, vaultImportResponseBytes+1))
 	if err != nil || len(body) > vaultImportResponseBytes || response.StatusCode != http.StatusOK {
 		clear(body)
-		return vaultImportReceipt{}, errors.New("easy-vault import was rejected by the local gateway")
+		return vaultImportReceipt{}, errors.New("player-one-vault import was rejected by the local gateway")
 	}
 	defer clear(body)
 	var receipt vaultImportReceipt
 	if json.Unmarshal(body, &receipt) != nil || !validVaultImportReceipt(receipt) {
-		return vaultImportReceipt{}, errors.New("easy-vault import returned an invalid receipt")
+		return vaultImportReceipt{}, errors.New("player-one-vault import returned an invalid receipt")
 	}
 	return receipt, nil
 }

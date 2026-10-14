@@ -8,5 +8,5 @@ export type { GatewayRequestHandlerOptions } from "../gateway/server-methods/typ
 export { isRequestBodyLimitError, readRequestBodyWithLimit, requestBodyErrorToText } from "../infra/http-body.js";
 export { fetchWithSsrFGuard } from "../infra/net/fetch-guard.js";
 export type { SessionEntry } from "../config/sessions/types.js";
-export type { EasyPluginApi } from "../plugins/types.js";
+export type { PlayerOnePluginApi } from "../plugins/types.js";
 export { sleep } from "../utils.js";

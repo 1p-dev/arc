@@ -9,7 +9,7 @@ import {
   withCopilotGithubToken,
   withModelsTempHome as withTempHome,
 } from "./models-config.e2e-harness.js";
-import { ensureEasyModelsJson } from "./models-config.js";
+import { ensurePlayerOneModelsJson } from "./models-config.js";
 
 installModelsConfigTestHooks({ restoreFetch: true });
 
@@ -18,7 +18,7 @@ describe("models-config", () => {
     await withTempHome(async (home) => {
       await withCopilotGithubToken("gh-token", async () => {
         const agentDir = path.join(home, "agent-default-base-url");
-        await ensureEasyModelsJson({ models: { providers: {} } }, agentDir);
+        await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);
 
         const raw = await fs.readFile(path.join(agentDir, "models.json"), "utf8");
         const parsed = JSON.parse(raw) as {
@@ -45,7 +45,7 @@ describe("models-config", () => {
         async () => {
           const fetchMock = mockCopilotTokenExchangeSuccess();
 
-          await ensureEasyModelsJson({ models: { providers: {} } });
+          await ensurePlayerOneModelsJson({ models: { providers: {} } });
 
           const [, opts] = fetchMock.mock.calls[0] as [string, { headers?: Record<string, string> }];
           expect(opts?.headers?.Authorization).toBe("Bearer copilot-token");

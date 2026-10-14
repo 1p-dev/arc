@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 const { annotateIncomingTeamChatMessagesForModel } =
   await import("../../agents/pi-embedded-runner/team-chat-model-context.js");
 const { upsertSessionStoreEntry } = await import("../../config/sessions/store.js");
-const { closeOrchestrationDb } = await import("../../easy-db/orchestration-store.js");
+const { closeOrchestrationDb } = await import("../../player-one-db/orchestration-store.js");
 const { addChannel, createContact } = await import("../../flowdown/runtime/contacts.js");
 const { createApiKey, revokeApiKey } = await import("../../gateway/api-keys-store.js");
 const { loadSessionEntry } = await import("../../gateway/session-utils.lookup.js");
@@ -65,7 +65,7 @@ function harnessTurn(text: string): AgentMessage {
   return {
     role: "user",
     content: [{ type: "text", text }],
-    provenance: { kind: "remote_peer", sourceChannel: "mcp", sourceTool: "easy-mcp", remoteAuthor: HARNESS },
+    provenance: { kind: "remote_peer", sourceChannel: "mcp", sourceTool: "player-one-mcp", remoteAuthor: HARNESS },
   } as unknown as AgentMessage;
 }
 

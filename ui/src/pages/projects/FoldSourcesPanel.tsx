@@ -111,7 +111,7 @@ function deleteDescription(source: FoldSource): string {
         }`
       : "";
   return (
-    `Delete the Easy connection for ‘${source.displayName}’${projectScope}. ` +
+    `Delete the Player One connection for ‘${source.displayName}’${projectScope}. ` +
     "Its vault item is kept, but this Fold connection loses permission to use it. " +
     `This does not delete the Fold project ‘${source.foldProjectId}’.`
   );
@@ -411,7 +411,7 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
             <AlertDialogDescription>
               {deleteTarget
                 ? deleteDescription(deleteTarget)
-                : "This removes the Easy connection and any saved API key."}
+                : "This removes the Player One connection and any saved API key."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

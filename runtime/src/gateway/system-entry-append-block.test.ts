@@ -376,10 +376,10 @@ describe("appendSystemEntryToTranscript on a large transcript", () => {
     expect(branch[branch.length - 1]).toBe(second.messageId);
 
     const stored = manager.getEntry(second.messageId ?? "") as
-      | { message?: { role?: string; openclawSystem?: { type?: string }; provenance?: { kind?: string } } }
+      | { message?: { role?: string; playerOneSystem?: { type?: string }; provenance?: { kind?: string } } }
       | undefined;
     expect(stored?.message?.role).toBe("user");
-    expect(stored?.message?.openclawSystem?.type).toBe("resource-pressure");
+    expect(stored?.message?.playerOneSystem?.type).toBe("resource-pressure");
     expect(stored?.message?.provenance?.kind).toBe("internal_system");
 
     // The live push keeps its sequence: 48001 entries in, then 48002.

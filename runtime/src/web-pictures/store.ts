@@ -171,7 +171,7 @@ export function createGuardedPictureFetcher(
 
 /** The store's collaborators; tests inject them, the tools use the defaults. */
 export type WebPicturesDeps = {
-  /** The instance's public address (`EASY_GATEWAY_PUBLIC_URL`, else `EASY_PUBLIC_URL`, as the card reads use). */
+  /** The instance's public address (`PLAYER_ONE_GATEWAY_PUBLIC_URL`, else `PLAYER_ONE_PUBLIC_URL`, as the card reads use). */
   origin: () => string | null;
   /** The folder the pictures live in. */
   dir: () => string;

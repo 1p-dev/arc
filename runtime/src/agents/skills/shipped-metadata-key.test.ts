@@ -1,5 +1,5 @@
 /**
- * Every skill we SHIP carries the Easy metadata key.
+ * Every skill we SHIP carries the Player One metadata key.
  *
  * `skills_load` returns the whole SKILL.md, front matter included, so this key
  * is in the model's view of itself on every load. The readers accept the legacy
@@ -85,7 +85,7 @@ describe("the metadata key in the skills we ship", () => {
     }
   });
 
-  it("uses the Easy key everywhere, bar the exceptions named above", () => {
+  it("uses the Player One key everywhere, bar the exceptions named above", () => {
     const legacy: string[] = [];
     for (const file of files) {
       const keys = metadataKeys(file.content);
@@ -104,7 +104,7 @@ describe("the metadata key in the skills we ship", () => {
       // A block key nobody reads, in a file we ship: the block is dead weight
       // the model still sees. Fields that are plainly not a vendor block
       // (refero-styles' `source` / `argument-hint`) are scalars, not objects.
-      const vendorish = keys.filter((k) => !known.has(k) && /claw|easy|openclaw/i.test(k));
+      const vendorish = keys.filter((k) => !known.has(k) && /claw|easy|player-one/i.test(k));
       if (vendorish.length > 0 && !INERT_PRE_FORK_KEYS.has(file.rel)) {
         unread.push(`${file.rel} (${vendorish.join(", ")})`);
       }
@@ -113,7 +113,7 @@ describe("the metadata key in the skills we ship", () => {
   });
 
   it("counts what actually carries a block, so a broken parse cannot pass", () => {
-    const withEasy = files.filter((f) => metadataKeys(f.content).includes(FRONTMATTER_METADATA_KEY));
-    expect(withEasy.length).toBeGreaterThan(900);
+    const withPlayerOne = files.filter((f) => metadataKeys(f.content).includes(FRONTMATTER_METADATA_KEY));
+    expect(withPlayerOne.length).toBeGreaterThan(900);
   });
 });

@@ -2,7 +2,7 @@
 name: social-listening
 parent: community-core
 description: "Turn ambient chatter into early signal — velocity over volume, narrative over mention-count, and the channel-jump that precedes every crisis."
-metadata: {"easy": {"emoji": "👂", "always": false}}
+metadata: {"player-one": {"emoji": "👂", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -264,7 +264,7 @@ export function MemorySleepFaultsMarkup() {
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-foreground">Memory sleep needs attention</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Easy could not finish organising this Memory Space in the background. Review the affected spaces, or ask
+              Player One could not finish organising this Memory Space in the background. Review the affected spaces, or ask
               the assistant to investigate and repair them.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -389,7 +389,7 @@ export function RuntimeUnsupportedMarkup() {
     <Notice tone="warning" accent>
       <NoticeTitle>Your runtime doesn&apos;t support endpoints yet</NoticeTitle>
       <NoticeText>
-        This page needs a newer version of the Easy runtime. Update the runtime, then reload this page.
+        This page needs a newer version of the Player One runtime. Update the runtime, then reload this page.
       </NoticeText>
     </Notice>
   );
@@ -434,7 +434,7 @@ export function WorkloadProtectionMarkup({ posture }: { posture: "halt" | "conse
         <span className="font-medium">Workload protection: {posture}.</span>{" "}
         {posture === "halt"
           ? "New background jobs are held. Non-main workers are asked to stop until memory recovers."
-          : "Easy is observing these restrictions without enforcing them."}
+          : "Player One is observing these restrictions without enforcing them."}
       </NoticeText>
     </Notice>
   );
@@ -997,7 +997,7 @@ export function InstructionsCostMarkup() {
   return (
     <Notice tone="warning" accent>
       <AlertTriangle aria-hidden="true" />
-      <NoticeText>Instructions in ALL-AGENTS.md are loaded for every agent on this Easy site, on every turn.</NoticeText>
+      <NoticeText>Instructions in ALL-AGENTS.md are loaded for every agent on this Player One site, on every turn.</NoticeText>
       <NoticeText className="text-muted-foreground">
         Keep them short: every line adds recurring prompt tokens to every turn in this scope.
       </NoticeText>
@@ -1093,7 +1093,7 @@ export function HeldKeyMarkup() {
     >
       <div className="flex flex-wrap items-center gap-1">
         <code className="min-w-0 flex-1 truncate rounded bg-muted/60 px-2 py-1.5 font-mono text-xs" aria-label="Claude Code key">
-          easy_sk_3f9a2c71••••••••
+          player_one_sk_3f9a2c71••••••••
         </code>
         <Button variant="ghost" size="sm" className="h-8 text-xs" aria-label="Show key" onClick={noop}>
           <Eye aria-hidden="true" />
@@ -1329,7 +1329,7 @@ export function DropZoneNoticeMarkup() {
   return (
     <Notice tone="warning" accent className="space-y-2">
       <p>
-        <span className="font-medium">holiday-photos.zip</span> isn&apos;t part of an Easy backup.
+        <span className="font-medium">holiday-photos.zip</span> isn&apos;t part of a Player One backup.
       </p>
       <p>
         Still needed: <span className="font-medium">part 3</span>. Drop it here to carry on.
@@ -1340,7 +1340,7 @@ export function DropZoneNoticeMarkup() {
 
 /** pages/backups/restore/RestoreTab.tsx:193 (main :189; RestoreNotice: the danger tone for error, warning for warn, info for info) */
 export function RestoreNoticeMarkup({ tone }: { tone: "error" | "warn" | "info" }) {
-  const title = tone === "error" ? "This backup won't fit on this instance" : tone === "warn" ? "Not encrypted" : "Easy is restarting";
+  const title = tone === "error" ? "This backup won't fit on this instance" : tone === "warn" ? "Not encrypted" : "Player One is restarting";
   let children: ReactNode;
   if (tone === "error") {
     children = (
@@ -1360,7 +1360,7 @@ export function RestoreNoticeMarkup({ tone }: { tone: "error" | "warn" | "info" 
     children = (
       <p className="flex items-center gap-2 text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        Easy restarts once so the restored plugins and hooks load. This page reconnects by itself.
+        Player One restarts once so the restored plugins and hooks load. This page reconnects by itself.
       </p>
     );
   }

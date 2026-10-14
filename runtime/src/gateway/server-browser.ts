@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 
 export type BrowserControlServer = {
@@ -7,7 +7,7 @@ export type BrowserControlServer = {
    * Applies a browser config change in place, keeping running browsers.
    * Resolves false when only a restart will do (#853).
    */
-  reload?: (cfg: EasyConfig) => Promise<boolean>;
+  reload?: (cfg: PlayerOneConfig) => Promise<boolean>;
 };
 
 /**
@@ -18,7 +18,7 @@ export type BrowserControlServer = {
  */
 export async function reloadBrowserControl(params: {
   current: BrowserControlServer | null;
-  nextConfig: EasyConfig;
+  nextConfig: PlayerOneConfig;
   start: () => Promise<BrowserControlServer | null>;
 }): Promise<BrowserControlServer | null> {
   const { current } = params;
@@ -32,12 +32,12 @@ export async function reloadBrowserControl(params: {
 }
 
 export async function startBrowserControlServerIfEnabled(): Promise<BrowserControlServer | null> {
-  if (isTruthyEnvValue(process.env.EASY_SKIP_BROWSER_CONTROL_SERVER)) {
+  if (isTruthyEnvValue(process.env.PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER)) {
     return null;
   }
   // Lazy import: keeps startup fast, but still bundles for the embedded
   // runtime (bun --compile) via the static specifier path.
-  const override = process.env.EASY_BROWSER_CONTROL_MODULE?.trim();
+  const override = process.env.PLAYER_ONE_BROWSER_CONTROL_MODULE?.trim();
   const mod = override ? await import(override) : await import("../browser/server.js");
   const start =
     typeof (mod as { startBrowserControlServiceFromConfig?: unknown }).startBrowserControlServiceFromConfig ===
@@ -51,7 +51,7 @@ export async function startBrowserControlServerIfEnabled(): Promise<BrowserContr
   const reload =
     typeof (mod as { reloadBrowserControlServerFromConfig?: unknown }).reloadBrowserControlServerFromConfig ===
     "function"
-      ? (mod as { reloadBrowserControlServerFromConfig: (cfg: EasyConfig) => Promise<boolean> })
+      ? (mod as { reloadBrowserControlServerFromConfig: (cfg: PlayerOneConfig) => Promise<boolean> })
           .reloadBrowserControlServerFromConfig
       : undefined;
   if (!start) {

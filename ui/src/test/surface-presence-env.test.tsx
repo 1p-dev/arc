@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
-// A compact Rider window reports itself as its own surface and carries the
-// host environment with it (planning/easy-rider/PLAN.md section 6). The
+// A compact Sidekick window reports itself as its own surface and carries the
+// host environment with it (planning/sidekick/PLAN.md section 6). The
 // runtime renders that as one static line under the standing surface fragment,
 // so it must arrive with the attach and must not churn: a re-render that
 // rebuilds an equal env object cannot re-attach the surface.
@@ -36,7 +36,7 @@ let seq = 0;
 const nextKey = () => `agent:main:aa:compact-${(seq += 1)}`;
 
 function Window(props: { sessionKey: string; env: Record<string, string> | null }) {
-  useSurfacePresence(props.sessionKey, "rider-desktop", props.env);
+  useSurfacePresence(props.sessionKey, "sidekick-desktop", props.env);
   return null;
 }
 
@@ -51,20 +51,20 @@ afterEach(() => {
 
 describe("a compact window's surface presence", () => {
   const env = {
-    app: "Easy Rider desktop",
+    app: "Sidekick desktop",
     appVersion: "1.2.0",
     os: "Windows",
     osVersion: "11",
     device: "host.example.com",
   };
 
-  it("attaches as rider-desktop and carries the environment", () => {
+  it("attaches as sidekick-desktop and carries the environment", () => {
     const sessionKey = nextKey();
     render(<Window sessionKey={sessionKey} env={env} />);
     expect(presenceCalls()).toEqual([
       {
         sessionKey,
-        surface: "rider-desktop",
+        surface: "sidekick-desktop",
         instanceId: expect.any(String),
         event: "attach",
         env,

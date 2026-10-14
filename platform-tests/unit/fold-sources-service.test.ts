@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { VaultRef } from "easy/plugin-sdk/vault";
+import type { VaultRef } from "player-one/plugin-sdk/vault";
 
 import {
   createFoldSourcesService,

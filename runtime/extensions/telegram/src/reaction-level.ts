@@ -1,9 +1,9 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   resolveReactionLevel,
   type ReactionLevel,
   type ResolvedReactionLevel as BaseResolvedReactionLevel,
-} from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/text-runtime";
 import { resolveTelegramAccount } from "./accounts.js";
 
 export type TelegramReactionLevel = ReactionLevel;
@@ -12,7 +12,7 @@ export type ResolvedReactionLevel = BaseResolvedReactionLevel;
 /**
  * Resolve the effective reaction level and its implications.
  */
-export function resolveTelegramReactionLevel(params: { cfg: EasyConfig; accountId?: string }): ResolvedReactionLevel {
+export function resolveTelegramReactionLevel(params: { cfg: PlayerOneConfig; accountId?: string }): ResolvedReactionLevel {
   const account = resolveTelegramAccount({
     cfg: params.cfg,
     accountId: params.accountId,

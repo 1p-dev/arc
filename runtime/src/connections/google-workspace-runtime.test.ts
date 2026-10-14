@@ -100,7 +100,7 @@ describe("Google Workspace exec runtime", () => {
     });
 
     expect(first).toBe(second);
-    expect(first).toMatch(/^\/home\/ocr-secure\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
+    expect(first).toMatch(/^\/home\/ocr-secure\/\.cache\/player-one\/gws\/[a-f0-9]{64}$/u);
     expect(first).not.toContain("vault-item-1");
     expect(other).not.toBe(first);
   });
@@ -113,8 +113,8 @@ describe("Google Workspace exec runtime", () => {
     });
 
     expect(env.PATH).toBe("/usr/bin");
-    expect(env[GOOGLE_WORKSPACE_CONFIG_DIR_ENV]).toContain("/.cache/easy/gws/");
-    expect(env).not.toHaveProperty("EASY_AGENT_CACHE_DIR");
+    expect(env[GOOGLE_WORKSPACE_CONFIG_DIR_ENV]).toContain("/.cache/player-one/gws/");
+    expect(env).not.toHaveProperty("PLAYER_ONE_AGENT_CACHE_DIR");
   });
 
   it("does not alter another connected tool's environment", () => {

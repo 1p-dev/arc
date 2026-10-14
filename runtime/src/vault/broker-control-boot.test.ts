@@ -15,7 +15,7 @@ const KEYRING_ERROR =
 const getVaultService = vi.hoisted(() => vi.fn());
 
 // Re-aimed by the move (series 17B-c). The subject imported `getVaultService`
-// from `easy/plugin-sdk/vault` while it was plugin code; as a runtime module it
+// from `player-one/plugin-sdk/vault` while it was plugin code; as a runtime module it
 // imports `./runtime.js` directly, so a double on the seam is inert and the
 // real vault runtime runs -- which is how three of these four cases started
 // failing rather than exercising a rejecting service.
@@ -56,7 +56,7 @@ describe("vault broker control when the vault service cannot initialise", () => 
     // read like routine noise.
     expect(warn).not.toHaveBeenCalled();
     const message = String(error.mock.calls[0][0]);
-    expect(message).toContain("easy-vault broker unavailable");
+    expect(message).toContain("player-one-vault broker unavailable");
     expect(message).toContain("fail closed");
     expect(message).toContain("Unsupported vault key file format");
     expect(connect).not.toHaveBeenCalled();
@@ -71,7 +71,7 @@ describe("vault broker control when the vault service cannot initialise", () => 
     await vi.waitFor(() => {
       expect(warn).toHaveBeenCalledTimes(1);
     });
-    expect(String(warn.mock.calls[0][0])).toContain("easy-vault broker unavailable");
+    expect(String(warn.mock.calls[0][0])).toContain("player-one-vault broker unavailable");
   });
 
   it("start() rejects with the keyring error before touching the socket", async () => {

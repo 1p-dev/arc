@@ -43,7 +43,7 @@ function isIgnored(relativeToRepo: string): boolean {
 
 describe("runtime/.gitignore anchors its directory rules", () => {
   it("still protects Core/ inside the vendored Apple app trees", () => {
-    expect(isIgnored("runtime/apps/shared/OpenClawKit/Sources/Core/x.swift")).toBe(true);
+    expect(isIgnored("runtime/apps/shared/PlayerOneKit/Sources/Core/x.swift")).toBe(true);
     expect(isIgnored("runtime/apps/macos/Core/x.swift")).toBe(true);
   });
 
@@ -76,7 +76,7 @@ describe("runtime/.gitignore anchors its directory rules", () => {
       "logs/",
       "DerivedData/",
       "__pycache__/",
-      "__easy_vitest__/",
+      "__player_one_vitest__/",
     ]);
     const unanchored = lines
       .map((line) => line.trim())

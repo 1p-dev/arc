@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
   getChannelPlugin: vi.fn(),
   resolveOutboundTarget: vi.fn(),
   deliverOutboundPayloads: vi.fn(),
-  loadEasyPlugins: vi.fn(),
+  loadPlayerOnePlugins: vi.fn(),
 }));
 
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
@@ -26,13 +26,13 @@ describe("sendMessage", () => {
         const match = sessionKey?.match(/^agent:([^:]+)/i);
         return match?.[1] ?? "main";
       },
-      resolveAgentWorkspaceDir: () => "/tmp/openclaw-test-workspace",
+      resolveAgentWorkspaceDir: () => "/tmp/player-one-test-workspace",
     }));
     vi.doMock("../../config/plugin-auto-enable.js", () => ({
       applyPluginAutoEnable: ({ config }: { config: unknown }) => ({ config, changes: [] }),
     }));
     vi.doMock("../../plugins/loader.js", () => ({
-      loadEasyPlugins: mocks.loadEasyPlugins,
+      loadPlayerOnePlugins: mocks.loadPlayerOnePlugins,
     }));
     vi.doMock("./targets.js", () => ({
       resolveOutboundTarget: mocks.resolveOutboundTarget,
@@ -44,7 +44,7 @@ describe("sendMessage", () => {
     mocks.getChannelPlugin.mockClear();
     mocks.resolveOutboundTarget.mockClear();
     mocks.deliverOutboundPayloads.mockClear();
-    mocks.loadEasyPlugins.mockClear();
+    mocks.loadPlayerOnePlugins.mockClear();
 
     mocks.getChannelPlugin.mockReturnValue({
       outbound: { deliveryMode: "direct" },
@@ -118,6 +118,6 @@ describe("sendMessage", () => {
       via: "direct",
     });
 
-    expect(mocks.loadEasyPlugins).toHaveBeenCalledTimes(1);
+    expect(mocks.loadPlayerOnePlugins).toHaveBeenCalledTimes(1);
   });
 });

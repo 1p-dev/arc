@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ExplicitGatewayAuth } from "./call.js";
 import { resolveGatewayCredentialsWithSecretInputs } from "./call.js";
 import type {
@@ -10,7 +10,7 @@ import type {
 import { resolveGatewayCredentialsFromConfig } from "./credentials.js";
 
 export type GatewayConnectionAuthOptions = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   explicitAuth?: ExplicitGatewayAuth;
   urlOverride?: string;
@@ -24,7 +24,7 @@ export type GatewayConnectionAuthOptions = {
   remotePasswordFallback?: GatewayRemoteCredentialFallback;
 };
 
-function toGatewayCredentialOptions(params: Omit<GatewayConnectionAuthOptions, "config"> & { cfg: EasyConfig }) {
+function toGatewayCredentialOptions(params: Omit<GatewayConnectionAuthOptions, "config"> & { cfg: PlayerOneConfig }) {
   return {
     cfg: params.cfg,
     env: params.env,
@@ -51,7 +51,7 @@ export async function resolveGatewayConnectionAuth(
 }
 
 export function resolveGatewayConnectionAuthFromConfig(
-  params: Omit<GatewayConnectionAuthOptions, "config"> & { cfg: EasyConfig },
+  params: Omit<GatewayConnectionAuthOptions, "config"> & { cfg: PlayerOneConfig },
 ): { token?: string; password?: string } {
   return resolveGatewayCredentialsFromConfig(toGatewayCredentialOptions(params));
 }

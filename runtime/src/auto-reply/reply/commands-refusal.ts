@@ -7,7 +7,7 @@
  * the room did not ask for.
  *
  * On the platform's own internal channel it is not. The int-7 probe of mai sent
- * `/model easy-dev-fake/tool-128k` over `chat.send` from a write-scoped
+ * `/model player-one-dev-fake/tool-128k` over `chat.send` from a write-scoped
  * connection: the RPC answered `{"runId":...,"status":"started"}` and then
  * nothing happened at all -- no reply, no refusal, and `modelOverride` still
  * null (`.local/next-stage/mai-probe-int7.md`, abnormality 4). The refusal was

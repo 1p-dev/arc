@@ -40,9 +40,9 @@ describe("config io state dir tighten", () => {
     return { stub, chmodCalls, statCalls };
   }
 
-  const stateDir = path.join(os.tmpdir(), "easy-state-tighten-fixture");
-  const configPath = path.join(stateDir, "openclaw.json");
-  const env = { EASY_STATE_DIR: stateDir } as NodeJS.ProcessEnv;
+  const stateDir = path.join(os.tmpdir(), "player-one-state-tighten-fixture");
+  const configPath = path.join(stateDir, "1p.json");
+  const env = { PLAYER_ONE_STATE_DIR: stateDir } as NodeJS.ProcessEnv;
   const homedir = () => os.tmpdir();
 
   async function runTighten(params: {
@@ -109,7 +109,7 @@ describe("config io state dir tighten", () => {
   it("ignores config files that do not live in the state dir", async () => {
     const { chmodCalls, statCalls } = await runTighten({
       mode: 0o777,
-      configPath: path.join(os.tmpdir(), "elsewhere", "openclaw.json"),
+      configPath: path.join(os.tmpdir(), "elsewhere", "1p.json"),
     });
     expect(statCalls).toEqual([]);
     expect(chmodCalls).toEqual([]);
@@ -125,9 +125,9 @@ describe("config io state dir tighten", () => {
   it.runIf(process.platform !== "win32")(
     "full config write never chmods a state dir whose group octet is an ACL mask",
     async () => {
-      const home = await fs.mkdtemp(path.join(os.tmpdir(), "easy-tighten-e2e-"));
+      const home = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-tighten-e2e-"));
       try {
-        const realStateDir = path.join(home, ".openclaw");
+        const realStateDir = path.join(home, ".1p");
         await fs.mkdir(realStateDir, { recursive: true, mode: 0o700 });
         const stateDirResolved = path.resolve(realStateDir);
         const stateDirChmods: number[] = [];
@@ -173,17 +173,17 @@ describe("config io state dir tighten", () => {
 
         // The state DIRNAME ladder and the config FILENAME ladder are
         // independent, and 03652c89d ("feat(canon): [BEHAVIOUR] fresh installs
-        // are born on the Easy names") flipped the neither-exists end of both.
-        // This fixture is the mixed case: the state dir `.openclaw` exists (so
+        // are born on the Player One names") flipped the neither-exists end of both.
+        // This fixture is the mixed case: the state dir `.1p` exists (so
         // it wins, and is what carries the ACL mask under test), while no
-        // config file exists in it yet, so the FIRST write creates `easy.json`.
+        // config file exists in it yet, so the FIRST write creates `1p.json`.
         // The absent old name is asserted against the same write that produced
         // the new one, so the fixture is provably writable either way.
-        const persisted = JSON.parse(await fs.readFile(path.join(realStateDir, "easy.json"), "utf-8")) as {
+        const persisted = JSON.parse(await fs.readFile(path.join(realStateDir, "1p.json"), "utf-8")) as {
           gateway?: { mode?: string };
         };
         expect(persisted.gateway?.mode).toBe("local");
-        expect(fsSync.existsSync(path.join(realStateDir, "openclaw.json"))).toBe(false);
+        expect(fsSync.existsSync(path.join(realStateDir, "1p.json"))).toBe(false);
         expect(stateDirChmods).toEqual([]);
       } finally {
         await fs.rm(home, { recursive: true, force: true });

@@ -2,11 +2,11 @@ import {
   resolveChannelGroupRequireMention,
   resolveChannelGroupToolsPolicy,
   type GroupToolPolicyConfig,
-} from "easy/plugin-sdk/channel-policy";
-import type { EasyConfig } from "./runtime-api.js";
+} from "player-one/plugin-sdk/channel-policy";
+import type { PlayerOneConfig } from "./runtime-api.js";
 
 type WhatsAppGroupContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   groupId?: string | null;
   senderId?: string | null;

@@ -1,7 +1,7 @@
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
-import { createRestrictSendersChannelSecurity } from "easy/plugin-sdk/channel-policy";
-import { createChannelPluginBase } from "easy/plugin-sdk/core";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
+import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
+import { createRestrictSendersChannelSecurity } from "player-one/plugin-sdk/channel-policy";
+import { createChannelPluginBase } from "player-one/plugin-sdk/core";
 import {
   listSignalAccountIds,
   resolveDefaultSignalAccountId,

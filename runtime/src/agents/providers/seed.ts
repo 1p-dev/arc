@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { isCredentialKey } from "./schema.js";
 import { getProvider, type ProviderRecord, upsertProvider } from "./store.js";
 
@@ -132,7 +132,7 @@ function buildMeta(entry: Record<string, unknown>): Record<string, unknown> | un
  * order. Safe on a malformed / partial config (missing models, non-object
  * entries are skipped).
  */
-export function planProviderSeed(cfg: EasyConfig): ProviderSeedRecord[] {
+export function planProviderSeed(cfg: PlayerOneConfig): ProviderSeedRecord[] {
   const providers = cfg.models?.providers;
   if (!providers || typeof providers !== "object") {
     return [];
@@ -165,7 +165,7 @@ export interface SeedResult {
  * swallowed (best-effort) -- seeding must never crash-loop boot. New records
  * omit `position`, so the store appends them after any existing ones.
  */
-export function seedProvidersStore(cfg: EasyConfig): SeedResult {
+export function seedProvidersStore(cfg: PlayerOneConfig): SeedResult {
   const seeded: string[] = [];
   const skipped: string[] = [];
   for (const record of planProviderSeed(cfg)) {

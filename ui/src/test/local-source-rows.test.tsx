@@ -93,7 +93,7 @@ describe("an app's message on the API", () => {
           role: "user",
           content: "hello from a script",
           provenance: { kind: "external_user", sourceChannel: channel },
-          __openclaw: { seq: 7 },
+          __playerOne: { seq: 7 },
         },
       ]);
       expect(mapped[0].localSource).toEqual({ kind: "api" });
@@ -109,7 +109,7 @@ describe("an app's message on the API", () => {
         role: "user",
         content: "hello",
         provenance: { kind: "external_user", sourceChannel: "webchat" },
-        __openclaw: { seq: 8 },
+        __playerOne: { seq: 8 },
       },
     ]);
     expect(mapped[0].localSource).toBeUndefined();
@@ -143,7 +143,7 @@ describe("an app's own name on the API", () => {
         role: "user",
         content: "deploy finished",
         provenance: { kind: "external_user", sourceChannel: OPENAI_HTTP_SOURCE_CHANNEL, app: { name: "Raycast" } },
-        __openclaw: { seq: 10 },
+        __playerOne: { seq: 10 },
       },
     ]);
     expect(mapped[0].localSource).toEqual({ kind: "api", name: "Raycast" });
@@ -194,7 +194,7 @@ describe("a flow's message (#770)", () => {
 
   it("is lifted off the operator's side, named by its flow", () => {
     const mapped = mapRawChatMessages([
-      { role: "user", content: "Summarise the inbox", provenance: FLOW_PROVENANCE, __openclaw: { seq: 9 } },
+      { role: "user", content: "Summarise the inbox", provenance: FLOW_PROVENANCE, __playerOne: { seq: 9 } },
     ]);
     expect(mapped[0].localSource).toEqual({ kind: "flow", name: "Daily digest" });
     const converted = convertToThreadMessages(mapped);

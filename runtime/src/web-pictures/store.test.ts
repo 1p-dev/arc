@@ -238,11 +238,11 @@ describe("what is left out", () => {
 describe("when the store cannot hand out addresses", () => {
   it.each([
     ["no public address", null],
-    ["a plain http address", "http://easy.example.org"],
+    ["a plain http address", "http://player-one.example.org"],
     ["a local name", "https://localhost:3000"],
     ["a raw IP", "https://10.0.0.4"],
-    ["credentials in the address", "https://user:pw@easy.example.org"], // secret-scan-ok: hostile test input
-    ["something that is not an address", "easy.example.org"],
+    ["credentials in the address", "https://user:pw@player-one.example.org"], // secret-scan-ok: hostile test input
+    ["something that is not an address", "player-one.example.org"],
   ])("is inactive with %s, and fetches nothing", async (_label, origin) => {
     const pictures = createWebPictures({ deps: storeDeps(upstream, { origin: () => origin }) });
     expect(pictures.active()).toBe(false);
@@ -252,11 +252,11 @@ describe("when the store cannot hand out addresses", () => {
 
   it("is active on a public https origin, and keeps the origin's own form", async () => {
     const pictures = createWebPictures({
-      deps: storeDeps(upstream, { origin: () => "https://Easy.Example.org/some/path" }),
+      deps: storeDeps(upstream, { origin: () => "https://PlayerOne.Example.org/some/path" }),
     });
     expect(pictures.active()).toBe(true);
     const handle = await pictures.keep("https://cdn.example.net/photo.jpg", { role: "preview" });
-    expect(handle?.src.startsWith(`https://easy.example.org${WEB_PICTURE_URL_PREFIX}/`)).toBe(true);
+    expect(handle?.src.startsWith(`https://player-one.example.org${WEB_PICTURE_URL_PREFIX}/`)).toBe(true);
   });
 });
 

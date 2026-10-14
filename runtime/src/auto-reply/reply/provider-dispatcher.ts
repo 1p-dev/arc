@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { DispatchInboundResult } from "../dispatch.js";
 import { dispatchInboundMessageWithBufferedDispatcher, dispatchInboundMessageWithDispatcher } from "../dispatch.js";
 import type { FinalizedMsgContext, MsgContext } from "../templating.js";
@@ -7,7 +7,7 @@ import type { ReplyDispatcherOptions, ReplyDispatcherWithTypingOptions } from ".
 
 export async function dispatchReplyWithBufferedBlockDispatcher(params: {
   ctx: MsgContext | FinalizedMsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   dispatcherOptions: ReplyDispatcherWithTypingOptions;
   replyOptions?: Omit<GetReplyOptions, "onToolResult" | "onBlockReply">;
   replyResolver?: typeof import("../reply.js").getReplyFromConfig;
@@ -23,7 +23,7 @@ export async function dispatchReplyWithBufferedBlockDispatcher(params: {
 
 export async function dispatchReplyWithDispatcher(params: {
   ctx: MsgContext | FinalizedMsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   dispatcherOptions: ReplyDispatcherOptions;
   replyOptions?: Omit<GetReplyOptions, "onToolResult" | "onBlockReply">;
   replyResolver?: typeof import("../reply.js").getReplyFromConfig;

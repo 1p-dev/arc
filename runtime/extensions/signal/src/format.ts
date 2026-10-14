@@ -1,5 +1,5 @@
-import type { MarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import { chunkMarkdownIR, markdownToIR, type MarkdownIR, type MarkdownStyle } from "easy/plugin-sdk/text-runtime";
+import type { MarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
+import { chunkMarkdownIR, markdownToIR, type MarkdownIR, type MarkdownStyle } from "player-one/plugin-sdk/text-runtime";
 
 type SignalTextStyle = "BOLD" | "ITALIC" | "STRIKETHROUGH" | "MONOSPACE" | "SPOILER";
 

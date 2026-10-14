@@ -3,7 +3,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { LIMITS, TransferError } from "./contract.js";
 import { readJsonBytes } from "./validation.js";
 
-const reads = resolveGlobalSingleton(Symbol.for("easy.instance-transfer.pre-auth-reads"), () => ({ active: 0 }));
+const reads = resolveGlobalSingleton(Symbol.for("player-one.instance-transfer.pre-auth-reads"), () => ({ active: 0 }));
 /** A signature needs the body, but unauthenticated buffering has its own small budget. */
 export async function readReceiptBody(req: IncomingMessage): Promise<Buffer> {
   const length = req.headers["content-length"];

@@ -17,7 +17,7 @@ describe("AssistExplainButton", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /explain more/i }));
 
-    // The page asks what the thing is; the button asks what Easy can do about
+    // The page asks what the thing is; the button asks what Player One can do about
     // it, because an explanation the operator cannot act on stops half way.
     expect(openWithPrompt).toHaveBeenCalledWith(
       expect.stringContaining("Explain what workspaces are."),

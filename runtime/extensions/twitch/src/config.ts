@@ -1,5 +1,5 @@
-import { listCombinedAccountIds } from "easy/plugin-sdk/account-resolution";
-import type { EasyConfig } from "../runtime-api.js";
+import { listCombinedAccountIds } from "player-one/plugin-sdk/account-resolution";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import { resolveTwitchToken, type TwitchTokenResolution } from "./token.js";
 import type { TwitchAccountConfig } from "./types.js";
 import { isAccountConfigured } from "./utils/twitch.js";
@@ -32,7 +32,7 @@ export function getAccountConfig(coreConfig: unknown, accountId: string): Twitch
     return null;
   }
 
-  const cfg = coreConfig as EasyConfig;
+  const cfg = coreConfig as PlayerOneConfig;
   const twitch = cfg.channels?.twitch;
   // Access accounts via unknown to handle union type (single-account vs multi-account)
   const twitchRaw = twitch as Record<string, unknown> | undefined;
@@ -91,7 +91,7 @@ export function getAccountConfig(coreConfig: unknown, accountId: string): Twitch
  *
  * Includes both explicit accounts and implicit "default" from base-level config
  */
-export function listAccountIds(cfg: EasyConfig): string[] {
+export function listAccountIds(cfg: PlayerOneConfig): string[] {
   const twitch = cfg.channels?.twitch;
   // Access accounts via unknown to handle union type (single-account vs multi-account)
   const twitchRaw = twitch as Record<string, unknown> | undefined;
@@ -110,7 +110,7 @@ export function listAccountIds(cfg: EasyConfig): string[] {
   });
 }
 
-export function resolveTwitchAccountContext(cfg: EasyConfig, accountId?: string | null): ResolvedTwitchAccountContext {
+export function resolveTwitchAccountContext(cfg: PlayerOneConfig, accountId?: string | null): ResolvedTwitchAccountContext {
   const resolvedAccountId = accountId?.trim() || DEFAULT_ACCOUNT_ID;
   const account = getAccountConfig(cfg, resolvedAccountId);
   const tokenResolution = resolveTwitchToken(cfg, { accountId: resolvedAccountId });
@@ -123,7 +123,7 @@ export function resolveTwitchAccountContext(cfg: EasyConfig, accountId?: string 
   };
 }
 
-export function resolveTwitchSnapshotAccountId(cfg: EasyConfig, account: TwitchAccountConfig): string {
+export function resolveTwitchSnapshotAccountId(cfg: PlayerOneConfig, account: TwitchAccountConfig): string {
   const twitch = (cfg as Record<string, unknown>).channels as Record<string, unknown> | undefined;
   const twitchCfg = twitch?.twitch as Record<string, unknown> | undefined;
   const accountMap = (twitchCfg?.accounts as Record<string, unknown> | undefined) ?? {};

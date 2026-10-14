@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveCompactionRuntimeTarget } from "./compaction-runtime-target.js";
 
 describe("resolveCompactionRuntimeTarget", () => {
@@ -12,7 +12,7 @@ describe("resolveCompactionRuntimeTarget", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(
       resolveCompactionRuntimeTarget({

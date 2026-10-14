@@ -1,4 +1,4 @@
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import { buildElevenLabsSpeechProvider } from "./speech-provider.js";
 
 export default definePluginEntry({

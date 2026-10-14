@@ -3,7 +3,7 @@ name: no-notes
 parent: shakedown
 description: "Working mode for a session that must leave nothing behind: do the work properly, write nothing durable. No saved memories, no skill notes, no memory-system or inbox writes. Load when a brief says this session leaves no trace, or when the operator asks that nothing be saved from a piece of work. Writing memory invalidates the session and the work has to be done again."
 metadata:
-  easy:
+  player-one:
     emoji: "🧼"
     always: false
 disable-model-invocation: true

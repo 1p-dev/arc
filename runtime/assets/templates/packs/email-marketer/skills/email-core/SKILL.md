@@ -1,7 +1,7 @@
 ---
 name: email-core
 description: "The always-applies email-marketing operating method — the reputation gates, engagement rules, and order every send runs on, plus the router to this craft's branch PEKs."
-metadata: {"easy": {"emoji": "📧", "always": false}}
+metadata: {"player-one": {"emoji": "📧", "always": false}}
 disable-model-invocation: true
 ---
 

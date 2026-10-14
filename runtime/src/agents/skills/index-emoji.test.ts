@@ -12,10 +12,10 @@
  * Every case here drives `ensureOrchestrationSkills` end to end and reads
  * `getSearchIndex()`, because the four routes into the index parse
  * independently: the bundled tree walk, the orphan merge over
- * `~/.openclaw/skills`, the custom-skills merge, and the workspace scan. A pin
+ * `~/.1p/skills`, the custom-skills merge, and the workspace scan. A pin
  * against one reader would have passed while the other three stayed blind.
  *
- * Paths come from `EASY_HOME` through the canon; the bundle root is a temp
+ * Paths come from `PLAYER_ONE_HOME` through the canon; the bundle root is a temp
  * directory passed the way the plugin wrapper passes its own.
  */
 import { createHash } from "node:crypto";
@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { easyConfigHomePath, easyStatePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
+import { playerOneConfigHomePath, playerOneStatePath, resolvePlayerOneCustomSkillsDir } from "../../canon/paths.js";
 import { ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest } from "./sync.js";
 
 let home: string;
@@ -45,7 +45,7 @@ const SPELLINGS: Array<{ name: string; emoji: string; lines: string[] }> = [
   {
     name: "spelling-inline-json",
     emoji: "📚",
-    lines: ['metadata: {"easy": {"emoji": "📚", "always": false}}'],
+    lines: ['metadata: {"player-one": {"emoji": "📚", "always": false}}'],
   },
   {
     name: "spelling-nested-yaml",
@@ -63,7 +63,7 @@ const SPELLINGS: Array<{ name: string; emoji: string; lines: string[] }> = [
     lines: [
       "metadata:",
       "  {",
-      '    "easy":',
+      '    "player-one":',
       "      {",
       '        "emoji": "🔐",',
       '        "always": false,',
@@ -137,19 +137,19 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "skills-index-emoji-"));
   bundle = join(home, "bundle");
   mkdirSync(bundle, { recursive: true });
-  previousHome = process.env.EASY_HOME;
-  previousState = process.env.EASY_STATE_DIR;
-  process.env.EASY_HOME = home;
-  process.env.EASY_STATE_DIR = join(home, "state");
-  mkdirSync(join(home, ".openclaw"), { recursive: true });
+  previousHome = process.env.PLAYER_ONE_HOME;
+  previousState = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_HOME = home;
+  process.env.PLAYER_ONE_STATE_DIR = join(home, "state");
+  mkdirSync(join(home, ".1p"), { recursive: true });
   resetSearchIndexForTest();
 });
 
 afterEach(() => {
-  if (previousHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousHome;
-  if (previousState === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousState;
+  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
+  else process.env.PLAYER_ONE_HOME = previousHome;
+  if (previousState === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousState;
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -176,7 +176,7 @@ describe("the emoji in a bundled skill's index row (#697)", () => {
     const names = getSearchIndex().map((entry) => entry.name);
     for (const spelling of SPELLINGS) expect(names).toContain(spelling.name);
     expect(names).toContain(NO_EMOJI);
-    expect(existsSync(easyConfigHomePath("skills", "spelling-nested-yaml", "SKILL.md"))).toBe(true);
+    expect(existsSync(playerOneConfigHomePath("skills", "spelling-nested-yaml", "SKILL.md"))).toBe(true);
   });
 
   it("leaves the field empty for a skill with no emoji, rather than a placeholder", async () => {
@@ -207,7 +207,7 @@ describe("the same emoji through the other routes into the index", () => {
     shipEverySpelling(bundle);
     for (const spelling of SPELLINGS) {
       write(
-        resolveEasyCustomSkillsDir(),
+        resolvePlayerOneCustomSkillsDir(),
         `custom-${spelling.name}`,
         skillFile(`custom-${spelling.name}`, spelling.lines),
       );
@@ -227,14 +227,14 @@ describe("the same emoji through the other routes into the index", () => {
     // signature was built, because a cache with any other signature would be
     // refused for the ordinary reason and prove nothing about the reader.
     const skill = SPELLINGS[1]!; // nested YAML, the spelling the old reader missed
-    const custom = resolveEasyCustomSkillsDir();
+    const custom = resolvePlayerOneCustomSkillsDir();
     write(custom, "cached-custom", skillFile("cached-custom", skill.lines));
     const file = join(custom, "cached-custom", "SKILL.md");
     const legacySig = createHash("md5")
       .update(`cached-custom:${statSync(file).mtimeMs}`)
       .digest("hex");
-    const cachePath = easyStatePath("migrations", "custom-skills-cache.json");
-    mkdirSync(easyStatePath("migrations"), { recursive: true });
+    const cachePath = playerOneStatePath("migrations", "custom-skills-cache.json");
+    mkdirSync(playerOneStatePath("migrations"), { recursive: true });
     writeFileSync(
       cachePath,
       JSON.stringify({
@@ -254,13 +254,13 @@ describe("the same emoji through the other routes into the index", () => {
     // The control. Prime the cache by running once, then change what it holds
     // without touching the file it was built from: a live cache serves the
     // marker back, a cache that never hits could not.
-    const custom = resolveEasyCustomSkillsDir();
+    const custom = resolvePlayerOneCustomSkillsDir();
     write(custom, "cached-custom", skillFile("cached-custom", SPELLINGS[1]!.lines));
     shipEverySpelling(bundle);
     await ensureOrchestrationSkills(log, [bundle]);
     expect(indexed("cached-custom")?.emoji).toBe(SPELLINGS[1]!.emoji);
 
-    const cachePath = easyStatePath("migrations", "custom-skills-cache.json");
+    const cachePath = playerOneStatePath("migrations", "custom-skills-cache.json");
     const cached = JSON.parse(readFileSync(cachePath, "utf8")) as { sig: string; skills: Array<{ emoji?: string }> };
     for (const row of cached.skills) row.emoji = "🧿";
     writeFileSync(cachePath, JSON.stringify(cached), "utf8");
@@ -275,7 +275,7 @@ describe("the same emoji through the other routes into the index", () => {
     shipEverySpelling(bundle);
     for (const spelling of SPELLINGS) {
       write(
-        easyConfigHomePath("skills"),
+        playerOneConfigHomePath("skills"),
         `orphan-${spelling.name}`,
         skillFile(`orphan-${spelling.name}`, spelling.lines),
       );

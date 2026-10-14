@@ -1,5 +1,5 @@
 /**
- * `easy acp client` with no `--server` starts `easy acp` as its bridge, and the
+ * `1p acp client` with no `--server` starts `1p acp` as its bridge, and the
  * bridge must reach the gateway with a credential the gateway knows (#781).
  *
  * The client used to mint a local runtime capability in its OWN process and
@@ -33,7 +33,7 @@ vi.mock("node:child_process", async (importOriginal) => ({
 }));
 
 // The client puts its own CLI on PATH for the child; not this worker's business.
-vi.mock("../infra/path-env.js", () => ({ ensureEasyCliOnPath: () => {} }));
+vi.mock("../infra/path-env.js", () => ({ ensurePlayerOneCliOnPath: () => {} }));
 
 vi.mock("../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/config.js")>()),
@@ -64,18 +64,18 @@ import { createAcpClient } from "./client.js";
 import { serveAcpGateway } from "./server.js";
 
 const CLI_GATEWAY_TOKEN = "cli-gateway-token-781"; // pragma: allowlist secret
-const CLI_CONFIG_PATH = "/tmp/easy-acp-781/openclaw.json";
+const CLI_CONFIG_PATH = "/tmp/player-one-acp-781/1p.json";
 
 beforeEach(() => {
   captured.spawns.length = 0;
   captured.gatewayClients.length = 0;
   clearLocalRuntimeGatewayCapabilitiesForTest();
   // The strict (vault-native) profile scrubs child environments hardest.
-  vi.stubEnv("EASY_VAULT_INSTALLATION_PROFILE", "vault-native");
+  vi.stubEnv("PLAYER_ONE_VAULT_INSTALLATION_PROFILE", "vault-native");
   // How the CLI on this host reaches its gateway: the shared token in its env,
   // and its own config file.
-  vi.stubEnv("EASY_GATEWAY_TOKEN", CLI_GATEWAY_TOKEN);
-  vi.stubEnv("EASY_CONFIG_PATH", CLI_CONFIG_PATH);
+  vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", CLI_GATEWAY_TOKEN);
+  vi.stubEnv("PLAYER_ONE_CONFIG_PATH", CLI_CONFIG_PATH);
   vi.stubEnv("OPENAI_API_KEY", "provider-key-781"); // pragma: allowlist secret
 });
 
@@ -87,7 +87,7 @@ afterEach(() => {
 
 /** Phase 1: the client, up to its bridge's spawn. */
 async function spawnBridge(opts: Parameters<typeof createAcpClient>[0]) {
-  await expect(createAcpClient({ cwd: "/tmp/easy-acp-781/work", ...opts })).rejects.toThrow(SPAWNED);
+  await expect(createAcpClient({ cwd: "/tmp/player-one-acp-781/work", ...opts })).rejects.toThrow(SPAWNED);
   const spawn = captured.spawns.at(-1);
   if (!spawn) {
     throw new Error("the client never spawned a bridge");
@@ -113,7 +113,7 @@ async function credentialTheBridgePresents(bridgeEnv: Record<string, string | un
   return presented;
 }
 
-describe("easy acp client's default bridge", () => {
+describe("1p acp client's default bridge", () => {
   it("presents the credential the CLI uses for the gateway, and the gateway accepts it", async () => {
     const bridge = await spawnBridge({});
     expect(bridge.args.at(-1)).toBe("acp");
@@ -141,10 +141,10 @@ describe("easy acp client's default bridge", () => {
   it("runs with the CLI's own environment: its config and gateway settings, and no capability of the client's making", async () => {
     const bridge = await spawnBridge({});
 
-    expect(bridge.env.EASY_CONFIG_PATH).toBe(CLI_CONFIG_PATH);
-    expect(bridge.env.EASY_GATEWAY_TOKEN).toBe(CLI_GATEWAY_TOKEN);
-    expect(bridge.env.EASY_RUNTIME_GATEWAY_CAPABILITY).toBeUndefined();
-    expect(bridge.env.EASY_SHELL).toBe("acp-client");
+    expect(bridge.env.PLAYER_ONE_CONFIG_PATH).toBe(CLI_CONFIG_PATH);
+    expect(bridge.env.PLAYER_ONE_GATEWAY_TOKEN).toBe(CLI_GATEWAY_TOKEN);
+    expect(bridge.env.PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY).toBeUndefined();
+    expect(bridge.env.PLAYER_ONE_SHELL).toBe("acp-client");
   });
 
   it("starts where the gateway would have no runtime identity to bind a capability to", async () => {
@@ -154,7 +154,7 @@ describe("easy acp client's default bridge", () => {
 
     const bridge = await spawnBridge({});
 
-    expect(bridge.env.EASY_GATEWAY_TOKEN).toBe(CLI_GATEWAY_TOKEN);
+    expect(bridge.env.PLAYER_ONE_GATEWAY_TOKEN).toBe(CLI_GATEWAY_TOKEN);
   });
 });
 
@@ -162,9 +162,9 @@ describe("a custom --server", () => {
   it("still gets the clean environment: no gateway credential, no provider key, no capability", async () => {
     const bridge = await spawnBridge({ serverCommand: "/opt/other-acp-agent", serverArgs: ["--stdio"] });
 
-    expect(bridge.env.EASY_GATEWAY_TOKEN).toBeUndefined();
+    expect(bridge.env.PLAYER_ONE_GATEWAY_TOKEN).toBeUndefined();
     expect(bridge.env.OPENAI_API_KEY).toBeUndefined();
-    expect(bridge.env.EASY_RUNTIME_GATEWAY_CAPABILITY).toBeUndefined();
-    expect(bridge.env.EASY_SHELL).toBe("acp-client");
+    expect(bridge.env.PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY).toBeUndefined();
+    expect(bridge.env.PLAYER_ONE_SHELL).toBe("acp-client");
   });
 });

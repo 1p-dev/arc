@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { SessionInputOrigin } from "../agents/session-input/types.js";
-import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
+import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../canon/env-names.js";
 import type { VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
 import { GOOGLE_WORKSPACE_BROKER_CONSUMER } from "./google-workspace-oauth.js";
@@ -191,9 +191,9 @@ function canonicalHttpsUrl(value: string, label: string): string {
 
 export function resolveGoogleWorkspaceCallbackUrl(env: NodeJS.ProcessEnv = process.env): string {
   const raw =
-    env.EASY_GATEWAY_PUBLIC_URL?.trim() || env.EASY_PUBLIC_URL?.trim() || readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
+    env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() || env.PLAYER_ONE_PUBLIC_URL?.trim() || readPlayerOneEnv(env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
   if (!raw) {
-    throw new Error("This Easy instance has no public gateway URL configured for OAuth callbacks");
+    throw new Error("This Player One instance has no public gateway URL configured for OAuth callbacks");
   }
   const base = canonicalHttpsUrl(raw.replace(/\/+$/u, ""), "public gateway URL");
   return new URL(GOOGLE_WORKSPACE_CALLBACK_PATH, base).toString();
@@ -463,7 +463,7 @@ export function connectedGoogleMetadata(
     kind: "oauth-bundle",
     exposure: "secure-only",
     title: accountEmail ? `Google Workspace (${accountEmail})` : "Google Workspace",
-    description: "Tenant-owned Google Workspace OAuth connection used through Easy Vault.",
+    description: "Tenant-owned Google Workspace OAuth connection used through Player One Vault.",
     tags: uniqueStrings([...previous.tags, "google-workspace", "oauth"]),
     aliases: uniqueStrings([...previous.aliases, "google workspace", "gws", accountEmail]),
     provenance: {

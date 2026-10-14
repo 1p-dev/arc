@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { getErrorInfo } from "@/components/setup/setupErrors";
-import { EasyAuthHttpError } from "@/gateway/easyAuthApi";
+import { PlayerOneAuthHttpError } from "@/gateway/playerOneAuthApi";
 
-function refused(body: unknown): EasyAuthHttpError {
-  return new EasyAuthHttpError(429, "Too Many Requests", body, "Too many sign-in attempts");
+function refused(body: unknown): PlayerOneAuthHttpError {
+  return new PlayerOneAuthHttpError(429, "Too Many Requests", body, "Too many sign-in attempts");
 }
 
 describe("a refused sign-in says how long to wait", () => {

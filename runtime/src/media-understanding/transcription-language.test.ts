@@ -2,7 +2,7 @@
  * The operator's language reaches every provider a voice note can go to, the
  * primary and each fallback, in the form the provider takes it (operator,
  * 2026-09-26: a short note came out as Icelandic). OpenAI and Deepgram are
- * pinned in their own audio tests; these are the rest: Easy Provider, Groq and
+ * pinned in their own audio tests; these are the rest: Player One Provider, Groq and
  * Mistral as the form's `language`, ElevenLabs as `language_code`, xAI as
  * `language` with `format` where xAI formats in it (recognition is xAI's own
  * either way), and Gemini, which takes no parameter, in the prompt.
@@ -12,9 +12,9 @@ import { geminiAudioPrompt, transcribeGeminiAudio } from "../../extensions/googl
 import { groqMediaUnderstandingProvider } from "../../extensions/groq/media-understanding-provider.js";
 import { mistralMediaUnderstandingProvider } from "../../extensions/mistral/media-understanding-provider.js";
 import { xaiMediaUnderstandingProvider } from "../../extensions/xai/media-understanding-provider.js";
-import { EASY_VOICE_UPSTREAM_BASE_URL } from "../canon/easy-voice.js";
+import { PLAYER_ONE_VOICE_UPSTREAM_BASE_URL } from "../canon/player-one-voice.js";
 import { createRequestCaptureJsonFetch, installPinnedHostnameTestHooks } from "./audio.test-helpers.js";
-import { easyVoiceMediaUnderstandingProvider } from "./easy-voice-provider.js";
+import { playerOneVoiceMediaUnderstandingProvider } from "./player-one-voice-provider.js";
 import { elevenLabsMediaUnderstandingProvider } from "./elevenlabs-provider.js";
 import type { AudioTranscriptionRequest } from "./types.js";
 
@@ -42,7 +42,7 @@ function formOf(init: RequestInit | undefined): FormData | undefined {
 
 describe("the language hint on each provider's request", () => {
   it.each([
-    ["Easy Provider", easyVoiceMediaUnderstandingProvider],
+    ["Player One Provider", playerOneVoiceMediaUnderstandingProvider],
     ["Groq", groqMediaUnderstandingProvider],
     ["Mistral", mistralMediaUnderstandingProvider],
   ])("%s sends it as the form's language", async (_name, provider) => {
@@ -72,12 +72,12 @@ describe("the language hint on each provider's request", () => {
     expect(formOf(maltese.getRequest().init)?.get("language")).toBeNull();
   });
 
-  it("Easy Provider always calls the platform's endpoint, whatever a config row says", async () => {
+  it("Player One Provider always calls the platform's endpoint, whatever a config row says", async () => {
     const { fetchFn, getRequest } = createRequestCaptureJsonFetch({ text: "ok" });
-    await easyVoiceMediaUnderstandingProvider.transcribeAudio!(
+    await playerOneVoiceMediaUnderstandingProvider.transcribeAudio!(
       request(fetchFn, { baseUrl: "https://elsewhere.example.com/v1" }),
     );
-    expect(getRequest().url).toBe(`${EASY_VOICE_UPSTREAM_BASE_URL}/audio/transcriptions`);
+    expect(getRequest().url).toBe(`${PLAYER_ONE_VOICE_UPSTREAM_BASE_URL}/audio/transcriptions`);
   });
 
   it("sends no language when there is none, so the provider detects it", async () => {

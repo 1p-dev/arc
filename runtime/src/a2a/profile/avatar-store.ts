@@ -40,7 +40,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { easyStatePath, isWithin } from "../../canon/paths.js";
+import { playerOneStatePath, isWithin } from "../../canon/paths.js";
 
 /** Under the state dir, beside the other A2A state. */
 const SHARED_AVATAR_DIRNAME = "shared-avatars";
@@ -109,7 +109,7 @@ export function pendingA2aSharedAvatarKey(shareTokenFingerprint: string): string
 }
 
 function sharedAvatarDir(): string {
-  return easyStatePath("a2a", SHARED_AVATAR_DIRNAME);
+  return playerOneStatePath("a2a", SHARED_AVATAR_DIRNAME);
 }
 
 /** The file for a key and a type, checked to be inside the directory it names. */
@@ -281,7 +281,7 @@ export async function removeA2aSharedAvatar(key: string, options?: { except?: st
  * up to a few hundred kilobytes, `a2a.share.preview` is management rather than
  * human-only, and nothing throttles it locally -- the rate limiter is on the
  * SERVING side. A loop over distinct tokens would otherwise fill the state
- * directory, which is the volume that also holds `openclaw.json`. The same
+ * directory, which is the volume that also holds `1p.json`. The same
  * shape `pairing-decoy.ts` bounds its table with, and for the same reason.
  */
 const MAX_PENDING_PREVIEWS = 64;

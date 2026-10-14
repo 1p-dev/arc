@@ -6,7 +6,7 @@
  * operator offers an agent and outlives every grant on it, while an open
  * publication is created when the link is opened, by the operator or their
  * agent, and taken away the day they close it. Nothing here creates or alters a
- * table; `easy-db/schema.ts` is the one migration owner, as it is for every
+ * table; `player-one-db/schema.ts` is the one migration owner, as it is for every
  * other A2A table.
  *
  * THE TOKEN IS NEVER STORED, only its hash, and `token_hash` is UNIQUE so the
@@ -21,7 +21,7 @@
  * have to read with `sqlite3`. The mapping is the only place that knows both.
  */
 
-import { runEasyDbWrite } from "../../easy-db/database.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { db, optionalNumber, optionalText, type Row } from "../store/rows.js";
 import { a2aOpenLimitMet } from "./limits.js";
 import {
@@ -193,7 +193,7 @@ export async function createPendingA2aOpenPublication(params: {
   // A null cap is written as SQL NULL, which is how "no limit" survives a
   // restart. Only the three business limits can be null; a guard is a number.
   const capValues = A2A_OPEN_CAP_KEYS.map((key) => params.caps[key]);
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `INSERT INTO a2a_open_publications
@@ -233,7 +233,7 @@ export async function markA2aOpenPublicationOpen(params: {
   now?: () => number;
 }): Promise<A2aOpenPublication | null> {
   const now = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_open_publications
@@ -267,7 +267,7 @@ export async function rotateA2aOpenPublicationTokenHash(params: {
   now?: () => number;
 }): Promise<A2aOpenPublication | null> {
   const now = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_open_publications
@@ -316,7 +316,7 @@ export async function updateA2aOpenPublicationSettings(params: {
   }
   assignments.push("updated_at = ?");
   values.push(now, params.publicationId);
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(`UPDATE a2a_open_publications SET ${assignments.join(", ")} WHERE publication_id = ?`)
       .run(...values),
@@ -337,7 +337,7 @@ export async function suspendA2aOpenPublication(params: {
   now?: () => number;
 }): Promise<A2aOpenPublication | null> {
   const now = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_open_publications
@@ -354,7 +354,7 @@ export async function resumeA2aOpenPublication(params: {
   now?: () => number;
 }): Promise<A2aOpenPublication | null> {
   const now = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_open_publications
@@ -371,7 +371,7 @@ export async function deleteA2aOpenPublication(publicationId: string): Promise<b
   if (!getA2aOpenPublication(publicationId)) {
     return false;
   }
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db().prepare("DELETE FROM a2a_open_publications WHERE publication_id = ?").run(publicationId),
   );
   return true;
@@ -397,7 +397,7 @@ export async function addA2aOpenPublicationRefusals(params: {
   if (params.count <= 0) {
     return;
   }
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_open_publications
@@ -479,7 +479,7 @@ export type A2aOpenTurnAcceptance =
  * One transaction, so the check and the spend are one fact. Two visitors (or
  * one visitor in two tabs) racing the last turn of an allowance cannot both
  * pass a check and then both count, which is what a read followed by a write
- * would allow. `BEGIN IMMEDIATE` is the first act, as `runEasyDbWrite` asks.
+ * would allow. `BEGIN IMMEDIATE` is the first act, as `runPlayerOneDbWrite` asks.
  *
  * A REFUSAL HERE WRITES NOTHING. A met limit rolls back before any counter
  * moves, so it neither spends a turn nor restarts the window: asking again
@@ -508,7 +508,7 @@ export async function acceptA2aOpenTurn(params: {
   now?: () => number;
 }): Promise<A2aOpenTurnAcceptance> {
   const now = (params.now ?? Date.now)();
-  return await runEasyDbWrite((): A2aOpenTurnAcceptance => {
+  return await runPlayerOneDbWrite((): A2aOpenTurnAcceptance => {
     const database = db();
     database.exec("BEGIN IMMEDIATE");
     try {
@@ -615,7 +615,7 @@ export function hasOtherLiveA2aOpenVisitorConversation(params: {
  * one's turns the day a context key were ever reused.
  */
 export async function deleteA2aOpenConversations(publicationId: string): Promise<number> {
-  const result = await runEasyDbWrite(() =>
+  const result = await runPlayerOneDbWrite(() =>
     db().prepare("DELETE FROM a2a_open_conversations WHERE publication_id = ?").run(publicationId),
   );
   return Number((result as { changes?: number } | undefined)?.changes ?? 0);

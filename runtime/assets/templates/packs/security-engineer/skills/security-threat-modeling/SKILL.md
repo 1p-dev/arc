@@ -2,7 +2,7 @@
 name: security-threat-modeling
 parent: security-core
 description: "Design-phase threat modeling that finds real flaws: PFDs over DFDs, the boundaries worth modeling, abuse cases, and the overproduce-then-prune discipline scanners can't do."
-metadata: {"easy": {"emoji": "🗺️", "always": false}}
+metadata: {"player-one": {"emoji": "🗺️", "always": false}}
 disable-model-invocation: true
 ---
 

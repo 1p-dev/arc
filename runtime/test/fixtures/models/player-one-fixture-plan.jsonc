@@ -1,0 +1,37 @@
+// A plan-billed provider (cost zero), with an account-plan switch and a binary effort control.
+{
+  "provider": "player-one-fixture-plan",
+  "account": {
+    "termsNote": "The fixture plan's terms restrict it to interactive coding tools.",
+    "billingNote": "Usage past the fixture quota is billed at list price.",
+    "accountPlan": true,
+  },
+  "models": [
+    {
+      "id": "plan-default",
+      "name": "Fixture Plan Default",
+      "recommended": true,
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 256000,
+      "maxTokens": 32000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "player-one-fixture-plan",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "high"],
+        "binary": true,
+        "native": "high",
+        "default": "high",
+      },
+      "fast": { "kind": "model-id", "id": "plan-default-fast" },
+      "releasedAt": "2026-02-01",
+      "tagline": "Fixture plan default",
+      "description": "The fixture's plan-billed default, with an on/off thinking control and a faster sibling id.",
+    },
+  ],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+}

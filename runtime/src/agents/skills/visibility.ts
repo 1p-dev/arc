@@ -18,7 +18,7 @@
 
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { resolveEasyManagedSkillsDir } from "../../canon/paths.js";
+import { resolvePlayerOneManagedSkillsDir } from "../../canon/paths.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
 import { readProjectSkillsConfig } from "../../projects/skills-store.js";
 import { getLoadedSkills } from "../../sessions/session-skill-state.js";
@@ -116,7 +116,7 @@ function promptScopeForSearchEntry(entry: SearchableSkill): PromptSkillScope {
 // module in a registry of its own: two module-scoped Maps would mean the plugin
 // graph and the runtime graph each pay their own first scan of every workspace,
 // on the per-turn hot path this cache exists to keep off the clock.
-const WORKSPACE_SKILLS_CACHE_KEY = Symbol.for("easy.agents.skills.workspace-discovery-cache");
+const WORKSPACE_SKILLS_CACHE_KEY = Symbol.for("player-one.agents.skills.workspace-discovery-cache");
 const workspaceSkillsCache = resolveGlobalSingleton(
   WORKSPACE_SKILLS_CACHE_KEY,
   () => new Map<string, { mtimeMs: number; size: number; skills: SearchableSkill[] }>(),
@@ -151,7 +151,7 @@ export function resetWorkspaceSkillsCacheForTest(): void {
 // The last set of force-loaded names each agent could not resolve, as
 // reported. Same `Symbol.for` slot reasoning as the cache above: the plugin
 // graph and the runtime graph must share it, or each warns once of its own.
-const LOAD_MISSES_KEY = Symbol.for("easy.agents.skills.force-load-misses");
+const LOAD_MISSES_KEY = Symbol.for("player-one.agents.skills.force-load-misses");
 const reportedLoadMisses = resolveGlobalSingleton(LOAD_MISSES_KEY, () => new Map<string, string>());
 
 /**
@@ -256,7 +256,7 @@ export async function resolveSkillVisibilityFromInputs(
     const projectNames = new Set(projectSkills.map((skill) => skill.name));
     allSkills = [...projectSkills, ...allSkills.filter((skill) => !projectNames.has(skill.name))];
   }
-  const skillsDir = resolveEasyManagedSkillsDir();
+  const skillsDir = resolvePlayerOneManagedSkillsDir();
   // Collect per-session loaded skills from SessionEntry.loadedSkills.
   // Names only -- content is resolved fresh each turn through the
   // stat-validated file cache, so SKILL.md edits still take effect

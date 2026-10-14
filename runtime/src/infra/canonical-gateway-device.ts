@@ -1,11 +1,11 @@
 import path from "node:path";
-import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
+import { PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 import { resolveStateDir } from "../config/paths.js";
 import { loadDeviceAuthToken } from "./device-auth-store.js";
 import { loadOrCreateDeviceIdentity, publicKeyRawBase64UrlFromPem, type DeviceIdentity } from "./device-identity.js";
 import { reconcileReservedDevicePairing, type ReconcileReservedDevicePairingResult } from "./device-pairing.js";
 
-export const EASY_INTERNAL_NETWORK_DEVICE_NAME = "Easy Internal Network";
+export const PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME = "Player One Internal Network";
 export const CANONICAL_GATEWAY_DEVICE_ROLE = "operator";
 export const CANONICAL_GATEWAY_DEVICE_SCOPES = ["operator.admin", "operator.approvals", "operator.pairing"] as const;
 
@@ -35,11 +35,11 @@ export async function ensureCanonicalGatewayDevicePairing(
   const env = options.env ?? process.env;
   const stateDir = options.stateDir ?? resolveStateDir(env);
   const identity = resolveCanonicalGatewayDeviceIdentity(stateDir);
-  // Internal construction pins the resolved state dir under the EASY spelling:
+  // Internal construction pins the resolved state dir under the PLAYER_ONE spelling:
   // the legacy spelling here made the canon's own read fire the [deprecated-env]
   // notice on every boot of a clean host, and consumed the once-per-name dedup
   // slot a genuine host-set legacy pin needed (R1/D1, 2026-09-02).
-  const stateEnv: NodeJS.ProcessEnv = { ...env, [EASY_STATE_DIR_ENV.easy]: stateDir };
+  const stateEnv: NodeJS.ProcessEnv = { ...env, [PLAYER_ONE_STATE_DIR_ENV.easy]: stateDir };
   const lookupParams = {
     deviceId: identity.deviceId,
     role: CANONICAL_GATEWAY_DEVICE_ROLE,
@@ -49,7 +49,7 @@ export async function ensureCanonicalGatewayDevicePairing(
   return await reconcileReservedDevicePairing({
     deviceId: identity.deviceId,
     publicKey: publicKeyRawBase64UrlFromPem(identity.publicKeyPem),
-    displayName: EASY_INTERNAL_NETWORK_DEVICE_NAME,
+    displayName: PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
     clientId: "gateway-client",
     clientMode: "backend",
     role: CANONICAL_GATEWAY_DEVICE_ROLE,

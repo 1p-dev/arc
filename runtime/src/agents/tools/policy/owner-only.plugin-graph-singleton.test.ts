@@ -10,7 +10,7 @@ import { isOwnerOnlyToolName, teachOwnerOnlyToolName } from "./owner-only.js";
  * The learned owner-only name set is ONE across the plugin loader's second
  * graph. The boot probe teaches it from the plugin graph (the plugin's
  * `api.registerTool` wrapper reaches `recordPluginTool` through the
- * `easy-tool-registry` seam) and dispatch reads it from the core graph; the
+ * `player-one-tool-registry` seam) and dispatch reads it from the core graph; the
  * plugin's `tools_load` reads it back through the `tool-policy` seam. A
  * module-scoped Set would hold two halves and every half would answer "no"
  * for the other's names, silently.
@@ -25,9 +25,9 @@ let pluginRegistry: PluginSdkToolRegistry;
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/tool-policy"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/tool-policy\.ts$/);
+  expect(aliasMap["player-one/plugin-sdk/tool-policy"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/tool-policy\.ts$/);
   const jiti = createJiti(import.meta.url, { ...buildPluginLoaderJitiOptions(aliasMap), tryNative: false });
-  pluginPolicy = (await jiti.import("easy/plugin-sdk/tool-policy")) as PluginSdkToolPolicy;
+  pluginPolicy = (await jiti.import("player-one/plugin-sdk/tool-policy")) as PluginSdkToolPolicy;
   pluginRegistry = (await jiti.import(
     join(dirname(fileURLToPath(import.meta.url)), "..", "registry", "catalog.ts"),
   )) as PluginSdkToolRegistry;

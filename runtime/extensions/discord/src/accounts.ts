@@ -2,10 +2,10 @@ import {
   createAccountActionGate,
   createAccountListHelpers,
   resolveMergedAccountConfig,
-} from "easy/plugin-sdk/account-helpers";
-import { normalizeAccountId } from "easy/plugin-sdk/account-id";
-import { resolveAccountEntry } from "easy/plugin-sdk/routing";
-import type { DiscordAccountConfig, DiscordActionConfig, EasyConfig } from "./runtime-api.js";
+} from "player-one/plugin-sdk/account-helpers";
+import { normalizeAccountId } from "player-one/plugin-sdk/account-id";
+import { resolveAccountEntry } from "player-one/plugin-sdk/routing";
+import type { DiscordAccountConfig, DiscordActionConfig, PlayerOneConfig } from "./runtime-api.js";
 import { resolveDiscordToken } from "./token.js";
 
 export type ResolvedDiscordAccount = {
@@ -21,11 +21,11 @@ const { listAccountIds, resolveDefaultAccountId } = createAccountListHelpers("di
 export const listDiscordAccountIds = listAccountIds;
 export const resolveDefaultDiscordAccountId = resolveDefaultAccountId;
 
-export function resolveDiscordAccountConfig(cfg: EasyConfig, accountId: string): DiscordAccountConfig | undefined {
+export function resolveDiscordAccountConfig(cfg: PlayerOneConfig, accountId: string): DiscordAccountConfig | undefined {
   return resolveAccountEntry(cfg.channels?.discord?.accounts, accountId);
 }
 
-export function mergeDiscordAccountConfig(cfg: EasyConfig, accountId: string): DiscordAccountConfig {
+export function mergeDiscordAccountConfig(cfg: PlayerOneConfig, accountId: string): DiscordAccountConfig {
   return resolveMergedAccountConfig<DiscordAccountConfig>({
     channelConfig: cfg.channels?.discord as DiscordAccountConfig | undefined,
     accounts: cfg.channels?.discord?.accounts as Record<string, Partial<DiscordAccountConfig>> | undefined,
@@ -34,7 +34,7 @@ export function mergeDiscordAccountConfig(cfg: EasyConfig, accountId: string): D
 }
 
 export function createDiscordActionGate(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }): (key: keyof DiscordActionConfig, defaultValue?: boolean) => boolean {
   const accountId = normalizeAccountId(params.accountId);
@@ -44,7 +44,7 @@ export function createDiscordActionGate(params: {
   });
 }
 
-export function resolveDiscordAccount(params: { cfg: EasyConfig; accountId?: string | null }): ResolvedDiscordAccount {
+export function resolveDiscordAccount(params: { cfg: PlayerOneConfig; accountId?: string | null }): ResolvedDiscordAccount {
   const accountId = normalizeAccountId(params.accountId);
   const baseEnabled = params.cfg.channels?.discord?.enabled !== false;
   const merged = mergeDiscordAccountConfig(params.cfg, accountId);
@@ -64,7 +64,7 @@ export function resolveDiscordAccount(params: { cfg: EasyConfig; accountId?: str
 }
 
 export function resolveDiscordMaxLinesPerMessage(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   discordConfig?: DiscordAccountConfig | null;
   accountId?: string | null;
 }): number | undefined {
@@ -77,7 +77,7 @@ export function resolveDiscordMaxLinesPerMessage(params: {
   }).config.maxLinesPerMessage;
 }
 
-export function listEnabledDiscordAccounts(cfg: EasyConfig): ResolvedDiscordAccount[] {
+export function listEnabledDiscordAccounts(cfg: PlayerOneConfig): ResolvedDiscordAccount[] {
   return listDiscordAccountIds(cfg)
     .map((accountId) => resolveDiscordAccount({ cfg, accountId }))
     .filter((account) => account.enabled);

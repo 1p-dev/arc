@@ -5,7 +5,7 @@
 // run, so it gets no completion callback and `process poll` is the only way it
 // hears how the command ended. The poll answered "Process exited with signal
 // SIGTERM." and nothing else: the supervisor's own tree kill sends SIGTERM first,
-// and the explanation exec builds ("Command stopped to protect Easy ...") was
+// and the explanation exec builds ("Command stopped to protect Player One ...") was
 // only ever handed to the foreground result and the interactive callback. The
 // helper could not tell the memory guard from an outside kill.
 //
@@ -19,7 +19,7 @@ import { markBackgrounded, resetProcessRegistryForTests } from "./bash-process-r
 import { runExecProcess } from "./bash-tools.exec-runtime.js";
 import { createProcessTool } from "./bash-tools.process.js";
 
-const MEMORY_GUARD_TEXT = "Command stopped to protect Easy from running out of memory";
+const MEMORY_GUARD_TEXT = "Command stopped to protect Player One from running out of memory";
 
 async function startBackgroundCommand(memoryBudget?: ExecMemoryBudget) {
   const run = await runExecProcess({

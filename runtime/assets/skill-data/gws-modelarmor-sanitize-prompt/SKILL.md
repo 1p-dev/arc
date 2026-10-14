@@ -3,7 +3,7 @@ name: gws-modelarmor-sanitize-prompt
 version: 1.0.0
 description: "Google Model Armor: Sanitize a user prompt through a Model Armor template."
 metadata:
-  easy:
+  player-one:
     emoji: "🛡️"
     category: "security"
     requires:

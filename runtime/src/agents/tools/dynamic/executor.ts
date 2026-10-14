@@ -13,7 +13,7 @@
  */
 
 import { createHash, randomUUID } from "crypto";
-import { getOrchestrationDb as getDb, sqlParams } from "../../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../../../player-one-db/orchestration-store.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { isAgentJailed } from "../../policy/local-resource-principal.js";
 import { AliasTimeoutError, invokeAliasTarget, isAliasableTarget } from "./alias-targets.js";

@@ -4,7 +4,7 @@
  * Mirrors the shape of skills_search. Returns name + description (+ optional
  * parameters schema) for tools matching the query. Backed by tool-registry.ts
  * which captures plugin tools at registration and ships a hardcoded set for
- * Easy built-ins.
+ * Player One built-ins.
  */
 
 import {

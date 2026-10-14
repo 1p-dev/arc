@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { redactIdentifier } from "../logging/redact-identifier.js";
 import type { AuthProfileFailureReason } from "./auth-profiles.js";
 import {
@@ -26,7 +26,7 @@ import {
   writeAuthStore,
 } from "./test-helpers/embedded-rotation-harness.js";
 
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const REVOKED_OAUTH_ERROR = "Encountered invalidated oauth token for user, failing request";
 
@@ -63,7 +63,7 @@ afterEach(() => {
 // from cfg, so an unseeded config declares an agent chain nothing can resolve.
 // Without this the agent-scope fallback predicate is false and the run throws a
 // raw Error instead of the FailoverError this test is about (#504).
-const makeAgentOverrideOnlyFallbackConfig = (agentId: string): EasyConfig =>
+const makeAgentOverrideOnlyFallbackConfig = (agentId: string): PlayerOneConfig =>
   seedLegacyModelRouting({
     agents: {
       defaults: {
@@ -109,11 +109,11 @@ const makeAgentOverrideOnlyFallbackConfig = (agentId: string): EasyConfig =>
         },
       },
     },
-  } satisfies EasyConfig);
+  } satisfies PlayerOneConfig);
 
 const copilotModelId = "gpt-4o";
 
-const makeCopilotConfig = (): EasyConfig =>
+const makeCopilotConfig = (): PlayerOneConfig =>
   ({
     models: {
       providers: {
@@ -134,7 +134,7 @@ const makeCopilotConfig = (): EasyConfig =>
         },
       },
     },
-  }) satisfies EasyConfig;
+  }) satisfies PlayerOneConfig;
 
 const writeCopilotAuthStore = async (agentDir: string, token = "gh-token") => {
   const authPath = path.join(agentDir, "auth-profiles.json");
@@ -277,8 +277,8 @@ async function withTimedAgentWorkspace<T>(
 ) {
   vi.useFakeTimers();
   try {
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-agent-"));
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-"));
     const now = Date.now();
     vi.setSystemTime(now);
 
@@ -331,8 +331,8 @@ async function runTurnWithCooldownSeed(params: {
 
 describe("runEmbeddedPiAgent auth profile rotation", () => {
   it("refreshes copilot token after auth error and retries once", async () => {
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-agent-"));
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-"));
     try {
       await writeCopilotAuthStore(agentDir);
       const now = Date.now();
@@ -397,8 +397,8 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
   });
 
   it("allows another auth refresh after a successful retry", async () => {
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-agent-"));
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-"));
     try {
       await writeCopilotAuthStore(agentDir);
       const now = Date.now();
@@ -481,8 +481,8 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
   });
 
   it("does not reschedule copilot refresh after shutdown", async () => {
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-agent-"));
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-"));
     vi.useFakeTimers();
     try {
       await writeCopilotAuthStore(agentDir);
@@ -743,7 +743,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     setLoggerOverrideFn({
       level: "trace",
       consoleLevel: "silent",
-      file: path.join(os.tmpdir(), `easy-auth-rotation-${Date.now()}.log`),
+      file: path.join(os.tmpdir(), `player-one-auth-rotation-${Date.now()}.log`),
     });
     unregisterLogTransport = registerLogTransportFn((record) => {
       records.push(record);

@@ -206,7 +206,7 @@ describe("mid-turn steering", () => {
     // clean displayText from this same parent-chain record.
     const message = steerCustom.mock.calls[0]?.[0];
     expect(message).toMatchObject({
-      customType: "openclaw.mid_turn_message",
+      customType: "player-one.mid_turn_message",
       display: false,
       details: {
         source: "user",
@@ -233,7 +233,7 @@ describe("mid-turn steering", () => {
     expect(steered).toBe(true);
     const message = steerCustom.mock.calls[0]?.[0];
     expect(message).toMatchObject({
-      customType: "openclaw.mid_turn_message",
+      customType: "player-one.mid_turn_message",
       display: false,
       details: { source: "runtime" },
     });
@@ -298,7 +298,7 @@ describe("mid-turn steering", () => {
       role: "user",
       idempotencyKey: "send-1:team-chat-guidance",
       provenance: { kind: "internal_system" },
-      openclawSystem: {
+      playerOneSystem: {
         type: "team-chat-guidance",
         data: { source: "team-chat", threadId: "thread-1", fromAgentId: "researcher" },
       },
@@ -381,7 +381,7 @@ describe("mid-turn steering", () => {
       content: "[system] Google Workspace connected",
       provenance: { kind: "internal_system" },
       idempotencyKey: "oauth-connected-1",
-      openclawSystem: {
+      playerOneSystem: {
         type: "connection-status",
         data: { provider: "Google Workspace", status: "connected" },
       },

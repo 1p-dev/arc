@@ -173,7 +173,7 @@ export type ContactList = {
   updatedAt: string;
 };
 
-/** The Main list, which the orchestration schema seeds on every instance (`easy-db/orchestration-schema.ts`). */
+/** The Main list, which the orchestration schema seeds on every instance (`player-one-db/orchestration-schema.ts`). */
 export const MAIN_CONTACT_LIST_ID = "list_main";
 
 export type Contact = {

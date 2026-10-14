@@ -1,8 +1,8 @@
-import { ensureAuthProfileStore, listProfilesForProvider } from "easy/plugin-sdk/agent-runtime";
-import { definePluginEntry, type ProviderAuthContext } from "easy/plugin-sdk/plugin-entry";
-import { coerceSecretRef } from "easy/plugin-sdk/provider-auth";
-import { githubCopilotLoginCommand } from "easy/plugin-sdk/provider-auth-login";
-import { curatedDefaultModelRef, curatedModelDefinitionsForProvider } from "easy/plugin-sdk/provider-models";
+import { ensureAuthProfileStore, listProfilesForProvider } from "player-one/plugin-sdk/agent-runtime";
+import { definePluginEntry, type ProviderAuthContext } from "player-one/plugin-sdk/plugin-entry";
+import { coerceSecretRef } from "player-one/plugin-sdk/provider-auth";
+import { githubCopilotLoginCommand } from "player-one/plugin-sdk/provider-auth-login";
+import { curatedDefaultModelRef, curatedModelDefinitionsForProvider } from "player-one/plugin-sdk/provider-models";
 import { applyCopilotCompletionsCompat, PROVIDER_ID } from "./models.js";
 import { DEFAULT_COPILOT_API_BASE_URL, resolveCopilotApiToken } from "./token.js";
 import { fetchCopilotUsage } from "./usage.js";

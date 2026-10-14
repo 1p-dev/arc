@@ -130,7 +130,7 @@ describe("the words", () => {
     expect(ACCOUNT_KIND_LABELS).toEqual({ api: "API", subscription: "Subscription", included: "Included" });
     expect(accountKindTitle("api")).toBe("API: an API key, billed per token by the provider.");
     expect(accountKindTitle("subscription")).toBe("Subscription: a plan or sign-in, not a pay-per-token key.");
-    expect(accountKindTitle("included")).toBe("Included: provided with Easy, at no cost to you.");
+    expect(accountKindTitle("included")).toBe("Included: provided with Player One, at no cost to you.");
   });
 });
 

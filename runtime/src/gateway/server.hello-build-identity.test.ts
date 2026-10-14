@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { getEasyBuildInfo } from "../platform/build-info.js";
+import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { connectOk, installGatewayTestHooks, startServerWithClient } from "./test-helpers.js";
 
@@ -21,10 +21,10 @@ describe("hello-ok build identity", () => {
     const started = await startServerWithClient("shared-operator-token");
     try {
       const hello = (await connectOk(started.ws, { device: null })) as unknown as { server: HelloServer };
-      const expected = getEasyBuildInfo();
+      const expected = getPlayerOneBuildInfo();
 
       // `version` keeps its existing meaning: the runtime service version, which
-      // deployments override with EASY_VERSION. It is not silently swapped for
+      // deployments override with PLAYER_ONE_VERSION. It is not silently swapped for
       // the stamped build version.
       expect(hello.server.version).toBe(resolveRuntimeServiceVersion(process.env));
       expect(hello.server.commit).toBe(expected.commit);

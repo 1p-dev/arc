@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { reconstructForwardedRequestUrl, type ForwardedUrlOptions } from "easy/plugin-sdk/forwarded-url";
+import { reconstructForwardedRequestUrl, type ForwardedUrlOptions } from "player-one/plugin-sdk/forwarded-url";
 import { getHeader } from "./http-headers.js";
 import type { WebhookContext } from "./types.js";
 

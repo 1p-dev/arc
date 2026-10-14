@@ -1,10 +1,10 @@
 // The auth single-store auto-detects ON from the dev box's real
-// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
 // reads and writes the canonical HOME store: seeded profiles never resolve and
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import fs from "node:fs";
 import os from "node:os";
@@ -23,7 +23,7 @@ type AuthProfileStore = ReturnType<typeof ensureAuthProfileStore>;
 async function withAuthProfileStore(
   fn: (ctx: { agentDir: string; store: AuthProfileStore }) => Promise<void>,
 ): Promise<void> {
-  const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-"));
+  const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-auth-"));
   try {
     const authPath = path.join(agentDir, "auth-profiles.json");
     fs.writeFileSync(
@@ -59,7 +59,7 @@ function expectCooldownInRange(remainingMs: number, minMs: number, maxMs: number
 
 describe("markAuthProfileFailure", () => {
   it("does not overwrite fresher on-disk credentials with a stale runtime snapshot", async () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-auth-"));
     try {
       const authPath = path.join(agentDir, "auth-profiles.json");
       fs.writeFileSync(
@@ -222,7 +222,7 @@ describe("markAuthProfileFailure", () => {
     });
   });
   it("resets backoff counters outside the failure window", async () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-auth-"));
     try {
       const authPath = path.join(agentDir, "auth-profiles.json");
       const now = Date.now();
@@ -266,7 +266,7 @@ describe("markAuthProfileFailure", () => {
   });
 
   it("resets error count when previous cooldown has expired to prevent escalation", async () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-auth-"));
     try {
       const authPath = path.join(agentDir, "auth-profiles.json");
       const now = Date.now();

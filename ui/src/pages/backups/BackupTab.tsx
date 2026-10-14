@@ -47,20 +47,20 @@ const PATH_WORDS: Record<BackupPath, { title: string; card: string; area: string
   download: {
     title: "Download a backup",
     card: "Save the whole instance as files on this computer.",
-    area: "Easy prepares the backup as files to download to this computer, now or later. A broken download resumes where it stopped.",
+    area: "Player One prepares the backup as files to download to this computer, now or later. A broken download resumes where it stopped.",
   },
   move: {
-    title: "Move to another Easy",
-    card: "Copy everything straight to another Easy, using a move code.",
-    area: "Easy prepares the backup and gives you a one-time code. On the other Easy, open Backups, then Restore, and paste the code under Pull from another Easy. The backup goes straight across; nothing passes through this computer.",
+    title: "Move to another Player One",
+    card: "Copy everything straight to another Player One, using a move code.",
+    area: "Player One prepares the backup and gives you a one-time code. On the other Player One, open Backups, then Restore, and paste the code under Pull from another Player One. The backup goes straight across; nothing passes through this computer.",
   },
 };
 
-const NO_PUBLIC_ADDRESS = "This instance has no public address, so another Easy can't pull from it. Download a backup instead.";
+const NO_PUBLIC_ADDRESS = "This instance has no public address, so another Player One can't pull from it. Download a backup instead.";
 
 /**
  * The Backup tab: Back up now, then one of two plain choices, Download a
- * backup or Move to another Easy. Choosing one shows only that way's area;
+ * backup or Move to another Player One. Choosing one shows only that way's area;
  * Change goes back to the choice. Past backups sit below, folded away.
  */
 export default function BackupTab() {
@@ -699,7 +699,7 @@ export function PreparedDownload({
       ) : null}
       {encrypted ? (
         <p className="text-xs text-muted-foreground">
-          Encrypted with your passphrase (.age files). Easy opens them on restore; they also open with the free age tool.
+          Encrypted with your passphrase (.age files). Player One opens them on restore; they also open with the free age tool.
         </p>
       ) : null}
       {building && !rolling && !canSaveToFolder() ? (

@@ -1,4 +1,4 @@
-import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { stripSentryToken } from "../auto-reply/sentry.js";
 
 export type SentryDeliveryPayload = {

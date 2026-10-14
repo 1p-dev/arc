@@ -13,7 +13,7 @@ describe("canvas host file resolver", () => {
   let outside = "";
 
   beforeAll(async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-canvas-resolver-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-canvas-resolver-"));
     root = path.join(dir, "root");
     outside = path.join(dir, "secret.txt");
     await fs.mkdir(path.join(root, "sub"), { recursive: true });

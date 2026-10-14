@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadSessionStore, saveSessionStore } from "../config/sessions.js";
 import { runSentryOnce, type SentryDeps } from "./sentry-runner.js";
 import { installHeartbeatRunnerTestRuntime } from "./sentry-runner.test-harness.js";
@@ -21,7 +21,7 @@ describe("runSentryOnce ack handling", () => {
     sentry: Record<string, unknown>;
     channels: Record<string, unknown>;
     messages?: Record<string, unknown>;
-  }): EasyConfig {
+  }): PlayerOneConfig {
     return {
       agents: {
         defaults: {
@@ -118,7 +118,7 @@ describe("runSentryOnce ack handling", () => {
     storePath: string;
     sentry?: Record<string, unknown>;
     visibility?: Record<string, unknown>;
-  }): EasyConfig {
+  }): PlayerOneConfig {
     return createHeartbeatConfig({
       tmpDir: params.tmpDir,
       storePath: params.storePath,
@@ -141,7 +141,7 @@ describe("runSentryOnce ack handling", () => {
     storePath: string;
     sentry?: Record<string, unknown>;
     visibility?: Record<string, unknown>;
-  }): Promise<EasyConfig> {
+  }): Promise<PlayerOneConfig> {
     const cfg = createWhatsAppSentryConfig(params);
     await seedMainSessionStore(params.storePath, cfg, {
       lastChannel: "whatsapp",

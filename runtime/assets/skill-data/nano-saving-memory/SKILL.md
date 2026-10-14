@@ -2,7 +2,7 @@
 name: nano-saving-memory
 description: Direct saving-memory baseline for main and ordinary workers. At a save trigger, follow a loaded skill's Saving changes line or call save_memory immediately, without searching or loading another memory skill first.
 metadata:
-  easy:
+  player-one:
     emoji: "🧠"
 disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): Renamed from nano-memory.

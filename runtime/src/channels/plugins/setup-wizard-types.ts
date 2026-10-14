@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { DmPolicy } from "../../config/types.js";
 import type { RuntimeEnv } from "../../runtime.js";
 import type { WizardPrompter } from "../../wizard/prompts.js";
@@ -31,11 +31,11 @@ export type SetupChannelsOptions = {
 };
 
 export type PromptAccountIdParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: WizardPrompter;
   label: string;
   currentId?: string;
-  listAccountIds: (cfg: EasyConfig) => string[];
+  listAccountIds: (cfg: PlayerOneConfig) => string[];
   defaultAccountId: string;
 };
 
@@ -50,13 +50,13 @@ export type ChannelSetupStatus = {
 };
 
 export type ChannelSetupStatusContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   options?: SetupChannelsOptions;
   accountOverrides: Partial<Record<ChannelId, string>>;
 };
 
 export type ChannelSetupConfigureContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime: RuntimeEnv;
   prompter: WizardPrompter;
   options?: SetupChannelsOptions;
@@ -66,8 +66,8 @@ export type ChannelSetupConfigureContext = {
 };
 
 export type ChannelOnboardingPostWriteContext = {
-  previousCfg: EasyConfig;
-  cfg: EasyConfig;
+  previousCfg: PlayerOneConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   runtime: RuntimeEnv;
 };
@@ -75,11 +75,11 @@ export type ChannelOnboardingPostWriteContext = {
 export type ChannelOnboardingPostWriteHook = {
   channel: ChannelId;
   accountId: string;
-  run: (ctx: { cfg: EasyConfig; runtime: RuntimeEnv }) => Promise<void> | void;
+  run: (ctx: { cfg: PlayerOneConfig; runtime: RuntimeEnv }) => Promise<void> | void;
 };
 
 export type ChannelSetupResult = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string;
 };
 
@@ -95,10 +95,10 @@ export type ChannelSetupDmPolicy = {
   channel: ChannelId;
   policyKey: string;
   allowFromKey: string;
-  resolveConfigKeys?: (cfg: EasyConfig, accountId?: string) => { policyKey: string; allowFromKey: string };
-  getCurrent: (cfg: EasyConfig, accountId?: string) => DmPolicy;
-  setPolicy: (cfg: EasyConfig, policy: DmPolicy, accountId?: string) => EasyConfig;
-  promptAllowFrom?: (params: { cfg: EasyConfig; prompter: WizardPrompter; accountId?: string }) => Promise<EasyConfig>;
+  resolveConfigKeys?: (cfg: PlayerOneConfig, accountId?: string) => { policyKey: string; allowFromKey: string };
+  getCurrent: (cfg: PlayerOneConfig, accountId?: string) => DmPolicy;
+  setPolicy: (cfg: PlayerOneConfig, policy: DmPolicy, accountId?: string) => PlayerOneConfig;
+  promptAllowFrom?: (params: { cfg: PlayerOneConfig; prompter: WizardPrompter; accountId?: string }) => Promise<PlayerOneConfig>;
 };
 
 export type ChannelSetupWizardAdapter = {
@@ -110,5 +110,5 @@ export type ChannelSetupWizardAdapter = {
   afterConfigWritten?: (ctx: ChannelOnboardingPostWriteContext) => Promise<void> | void;
   dmPolicy?: ChannelSetupDmPolicy;
   onAccountRecorded?: (accountId: string, options?: SetupChannelsOptions) => void;
-  disable?: (cfg: EasyConfig) => EasyConfig;
+  disable?: (cfg: PlayerOneConfig) => PlayerOneConfig;
 };

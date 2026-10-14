@@ -132,7 +132,7 @@ export function upstreamFetcher(upstream: Upstream, privateHosts: Record<string,
   return createGuardedPictureFetcher({ fetchImpl, lookupFn: fakeLookup(privateHosts), pinDns: false });
 }
 
-export const TEST_ORIGIN = "https://easy.example.org";
+export const TEST_ORIGIN = "https://player-one.example.org";
 
 const madeDirs: string[] = [];
 

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { applyProviderConfigWithDefaultModels } from "../plugins/provider-onboarding-config.js";
 
 export const LITELLM_BASE_URL = "http://localhost:4000";
@@ -10,7 +10,7 @@ export const LITELLM_BASE_URL = "http://localhost:4000";
  * (`litellm/<model>`), as for any self-hosted endpoint. Models the config
  * already lists for the provider are kept.
  */
-export function applyLitellmProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyLitellmProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const existingProvider = cfg.models?.providers?.litellm as { baseUrl?: unknown } | undefined;
   const resolvedBaseUrl = typeof existingProvider?.baseUrl === "string" ? existingProvider.baseUrl.trim() : "";
 
@@ -24,6 +24,6 @@ export function applyLitellmProviderConfig(cfg: EasyConfig): EasyConfig {
 }
 
 /** The full LiteLLM onboarding: the same registration, and no default model to set. */
-export function applyLitellmConfig(cfg: EasyConfig): EasyConfig {
+export function applyLitellmConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyLitellmProviderConfig(cfg);
 }

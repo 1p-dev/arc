@@ -10,7 +10,7 @@
 //   node platform-tests/test-flows-bootstrap/install.mjs --workspace-path <abs-path>
 //
 // The first form looks up the workspace's localPath in the plugin DB
-// (~/.openclaw/openclaw.sqlite). The second takes the workspace's
+// (~/.1p/player-one.sqlite). The second takes the workspace's
 // localPath directly.
 //
 // After install, the operator opens /manage/flows → Library, sees the
@@ -55,7 +55,7 @@ function printUsageAndExit(code) {
       "  Remote (over SSH, no local DB lookup):",
       "    node platform-tests/test-flows-bootstrap/install.mjs \\",
       "      --ssh-host <operator-email> \\",
-      "      --workspace-path /home/operator/.openclaw/workspaces/main",
+      "      --workspace-path /home/operator/.1p/workspaces/main",
       "",
       "    The workspace path is interpreted on the remote host. Files are",
       "    copied via scp -r. Requires ssh agent / key auth set up for the",
@@ -81,10 +81,10 @@ async function resolveWorkspacePath(args) {
     printUsageAndExit(2);
   }
   // Look up localPath in the plugin DB. Use better-sqlite3 if available;
-  // fall back to a simple json sidecar lookup at ~/.openclaw/workspaces.json
+  // fall back to a simple json sidecar lookup at ~/.1p/workspaces.json
   // (unlikely but harmless).
-  const dbPath = process.env.OPENCLAW_DB_PATH
-    || join(homedir(), ".openclaw", "openclaw.sqlite");
+  const dbPath = process.env.PLAYER_ONE_DB_PATH
+    || join(homedir(), ".1p", "player-one.sqlite");
   if (!existsSync(dbPath)) {
     throw new Error(
       `--workspace ${args.workspace} given but plugin DB not found at ${dbPath}. ` +
@@ -189,7 +189,7 @@ async function installRemote(args, flowDirs) {
         "Detected: " + args.workspacePath + "\n" +
         "Workarounds:\n" +
         "  1. Use a double-leading-slash to bypass MSYS conversion:\n" +
-        "       --workspace-path //home/operator/.openclaw/workspaces/main\n" +
+        "       --workspace-path //home/operator/.1p/workspaces/main\n" +
         "  2. Set MSYS_NO_PATHCONV=1 in the shell before running:\n" +
         "       MSYS_NO_PATHCONV=1 node platform-tests/test-flows-bootstrap/install.mjs ...\n" +
         "  3. Run from a non-Git-Bash shell (PowerShell, cmd) — those don't mangle args.",

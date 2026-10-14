@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { listAgentTargetedBindings } from "../config/bindings.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import {
   applyAgentBindings,
@@ -14,7 +14,7 @@ import {
 
 describe("agents helpers", () => {
   it("buildAgentSummaries includes default + configured agents", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         defaults: {
           workspace: "/main-ws",
@@ -60,7 +60,7 @@ describe("agents helpers", () => {
   });
 
   it("applyAgentConfig merges updates", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [{ id: "work", workspace: "/old-ws", model: "anthropic/claude" }],
       },
@@ -81,7 +81,7 @@ describe("agents helpers", () => {
   });
 
   it("applyAgentBindings skips duplicates and reports conflicts", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       bindings: [
         {
           agentId: "main",
@@ -112,7 +112,7 @@ describe("agents helpers", () => {
   });
 
   it("applyAgentBindings upgrades channel-only binding to account-specific binding for same agent", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       bindings: [
         {
           agentId: "main",
@@ -140,7 +140,7 @@ describe("agents helpers", () => {
   });
 
   it("applyAgentBindings treats role-based bindings as distinct routes", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       bindings: [
         {
           agentId: "main",
@@ -171,7 +171,7 @@ describe("agents helpers", () => {
   });
 
   it("removeAgentBindings does not remove role-based bindings when removing channel-level routes", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       bindings: [
         {
           agentId: "main",
@@ -220,7 +220,7 @@ describe("agents helpers", () => {
   });
 
   it("pruneAgentConfig removes agent, bindings, and allowlist entries", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [
           { id: "work", default: true, workspace: "/work-ws" },

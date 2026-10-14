@@ -108,8 +108,8 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
       throw new Error("temp home not initialized");
     }
     const stateDir = await fs.mkdtemp(path.join(tempHome, prefix));
-    process.env.EASY_STATE_DIR = stateDir;
-    delete process.env.EASY_CONFIG_PATH;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
     return stateDir;
   };
   const withStateDir = async (prefix: string, run: (stateDir: string) => Promise<void>): Promise<void> => {
@@ -123,25 +123,25 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
   beforeAll(async () => {
     envSnapshot = captureEnv([
       "HOME",
-      "EASY_STATE_DIR",
-      "EASY_CONFIG_PATH",
-      "EASY_SKIP_CHANNELS",
-      "EASY_SKIP_GMAIL_WATCHER",
-      "EASY_SKIP_CRON",
-      "EASY_SKIP_CANVAS_HOST",
-      "EASY_SKIP_BROWSER_CONTROL_SERVER",
-      "EASY_GATEWAY_TOKEN",
-      "EASY_GATEWAY_PASSWORD",
+      "PLAYER_ONE_STATE_DIR",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_SKIP_CHANNELS",
+      "PLAYER_ONE_SKIP_GMAIL_WATCHER",
+      "PLAYER_ONE_SKIP_CRON",
+      "PLAYER_ONE_SKIP_CANVAS_HOST",
+      "PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER",
+      "PLAYER_ONE_GATEWAY_TOKEN",
+      "PLAYER_ONE_GATEWAY_PASSWORD",
     ]);
-    process.env.EASY_SKIP_CHANNELS = "1";
-    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
-    process.env.EASY_SKIP_CRON = "1";
-    process.env.EASY_SKIP_CANVAS_HOST = "1";
-    process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
-    delete process.env.EASY_GATEWAY_TOKEN;
-    delete process.env.EASY_GATEWAY_PASSWORD;
+    process.env.PLAYER_ONE_SKIP_CHANNELS = "1";
+    process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER = "1";
+    process.env.PLAYER_ONE_SKIP_CRON = "1";
+    process.env.PLAYER_ONE_SKIP_CANVAS_HOST = "1";
+    process.env.PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER = "1";
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_PASSWORD;
 
-    tempHome = await makeTempWorkspace("openclaw-onboard-");
+    tempHome = await makeTempWorkspace("player-one-onboard-");
     process.env.HOME = tempHome;
   });
 
@@ -195,12 +195,12 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
     });
   }, 60_000);
 
-  it("uses EASY_GATEWAY_TOKEN when --gateway-token is omitted", async () => {
+  it("uses PLAYER_ONE_GATEWAY_TOKEN when --gateway-token is omitted", async () => {
     await withStateDir("state-env-token-", async (stateDir) => {
       const envToken = "tok_env_fallback_123";
       const workspace = path.join(stateDir, "openclaw");
-      const prevToken = process.env.EASY_GATEWAY_TOKEN;
-      process.env.EASY_GATEWAY_TOKEN = envToken;
+      const prevToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
+      process.env.PLAYER_ONE_GATEWAY_TOKEN = envToken;
 
       try {
         await runNonInteractiveSetup(
@@ -227,9 +227,9 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
         expect(cfg?.gateway?.auth?.token).toBe(envToken);
       } finally {
         if (prevToken === undefined) {
-          delete process.env.EASY_GATEWAY_TOKEN;
+          delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
         } else {
-          process.env.EASY_GATEWAY_TOKEN = prevToken;
+          process.env.PLAYER_ONE_GATEWAY_TOKEN = prevToken;
         }
       }
     });
@@ -239,8 +239,8 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
     await withStateDir("state-env-token-ref-", async (stateDir) => {
       const envToken = "tok_env_ref_123";
       const workspace = path.join(stateDir, "openclaw");
-      const prevToken = process.env.EASY_GATEWAY_TOKEN;
-      process.env.EASY_GATEWAY_TOKEN = envToken;
+      const prevToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
+      process.env.PLAYER_ONE_GATEWAY_TOKEN = envToken;
 
       try {
         await runNonInteractiveSetup(
@@ -254,7 +254,7 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
             installDaemon: false,
             gatewayBind: "loopback",
             gatewayAuth: "token",
-            gatewayTokenRefEnv: "EASY_GATEWAY_TOKEN",
+            gatewayTokenRefEnv: "PLAYER_ONE_GATEWAY_TOKEN",
           },
           runtime,
         );
@@ -268,13 +268,13 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
         expect(cfg?.gateway?.auth?.token).toEqual({
           source: "env",
           provider: "default",
-          id: "EASY_GATEWAY_TOKEN",
+          id: "PLAYER_ONE_GATEWAY_TOKEN",
         });
       } finally {
         if (prevToken === undefined) {
-          delete process.env.EASY_GATEWAY_TOKEN;
+          delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
         } else {
-          process.env.EASY_GATEWAY_TOKEN = prevToken;
+          process.env.PLAYER_ONE_GATEWAY_TOKEN = prevToken;
         }
       }
     });
@@ -540,7 +540,7 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
       expect(parsed.installDaemon).toBe(true);
       expect(parsed.detail).toContain("1006 abnormal closure");
       expect(parsed.gateway?.wsUrl).toContain("ws://127.0.0.1:");
-      expect(parsed.hints).toContain("Run `easy gateway status --deep` for more detail.");
+      expect(parsed.hints).toContain("Run `1p gateway status --deep` for more detail.");
       expect(parsed.diagnostics?.service?.label).toBe("LaunchAgent");
       expect(parsed.diagnostics?.service?.loaded).toBe(true);
       expect(parsed.diagnostics?.service?.runtimeStatus).toBe("running");
@@ -555,8 +555,8 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
       return;
     }
     await withStateDir("state-lan-", async (stateDir) => {
-      process.env.EASY_STATE_DIR = stateDir;
-      process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+      process.env.PLAYER_ONE_STATE_DIR = stateDir;
+      process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
 
       const port = getPseudoPort(40_000);
       const workspace = path.join(stateDir, "openclaw");

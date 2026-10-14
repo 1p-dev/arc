@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createEasyVaultReferenceSource } from "../../runtime/src/vault/reference-sources.js";
+import { createPlayerOneVaultReferenceSource } from "../../runtime/src/vault/reference-sources.js";
 
 const targetRef = { source: "vault" as const, provider: "easy" as const, id: "item-1" };
 
@@ -32,7 +32,7 @@ const NO_DEPENDENCIES = {
 
 describe("Vault integration reference sources", () => {
   it("reports voice, Fold, flow and dynamic-tool links without material", async () => {
-    const source = createEasyVaultReferenceSource({
+    const source = createPlayerOneVaultReferenceSource({
       listVoiceBindings: () => [
         {
           credentialId: "voice:elevenlabs:default",
@@ -90,14 +90,14 @@ describe("Vault integration reference sources", () => {
     expect(references).toHaveLength(4);
     expect(JSON.stringify(references)).not.toContain("opaque-fingerprint");
   });
-  it("is the `easy-plugin-integrations` source", () => {
+  it("is the `player-one-plugin-integrations` source", () => {
     // The vault's reference registry keys on this id; renaming it orphans every
     // reference this source reports and a bound secret looks free to delete.
-    expect(createEasyVaultReferenceSource(NO_DEPENDENCIES).id).toBe("easy-plugin-integrations");
+    expect(createPlayerOneVaultReferenceSource(NO_DEPENDENCIES).id).toBe("player-one-plugin-integrations");
   });
 
   it("reports NOTHING for an item nothing references, which is what makes a delete safe", async () => {
-    const source = createEasyVaultReferenceSource({
+    const source = createPlayerOneVaultReferenceSource({
       // All three carry entries, none of them for item-1.
       listVoiceBindings: () => [
         {
@@ -129,7 +129,7 @@ describe("Vault integration reference sources", () => {
   it("pins the reference id grammar and the kind of each link", async () => {
     // These strings reach the operator in the deletion refusal, and `kind`
     // decides whether a link reads as a native ref or an integration link.
-    const source = createEasyVaultReferenceSource({
+    const source = createPlayerOneVaultReferenceSource({
       listVoiceBindings: () => [
         { credentialId: "voice:elevenlabs:default", provider: "elevenlabs", ref: targetRef, kind: "tts" },
       ],
@@ -168,7 +168,7 @@ describe("Vault integration reference sources", () => {
   });
 
   it("reports one reference per referencing path, not one per source", async () => {
-    const source = createEasyVaultReferenceSource({
+    const source = createPlayerOneVaultReferenceSource({
       ...NO_DEPENDENCIES,
       listFoldSources: () => [
         {
@@ -188,7 +188,7 @@ describe("Vault integration reference sources", () => {
   });
 
   it("reads only the dynamic-tool alias prefix, and ignores an empty slot", async () => {
-    const source = createEasyVaultReferenceSource(NO_DEPENDENCIES);
+    const source = createPlayerOneVaultReferenceSource(NO_DEPENDENCIES);
 
     const references = await source.listReferences(
       storedItem([

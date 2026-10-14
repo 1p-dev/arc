@@ -44,7 +44,7 @@ const DEFAULT_APNS_RELAY_TIMEOUT_MS = 10_000;
  * emits one. The reader is the APNs relay, a separately deployed service that
  * is not in this repository, so it cannot be paired from here and flipping our
  * emitter alone would stop push arriving. `canon/wire-headers` reserves the
- * Easy names so the two ends can be flipped together when someone owns both.
+ * Player One names so the two ends can be flipped together when someone owns both.
  */
 const GATEWAY_DEVICE_ID_HEADER = APNS_RELAY_DEVICE_ID_HEADER.legacy;
 const GATEWAY_SIGNATURE_HEADER = APNS_RELAY_SIGNATURE_HEADER.legacy;
@@ -92,7 +92,7 @@ function buildRelayGatewaySignaturePayload(params: {
   bodyJson: string;
 }): string {
   return [
-    "openclaw-relay-send-v1",
+    "player-one-relay-send-v1",
     params.gatewayDeviceId.trim(),
     String(Math.trunc(params.signedAtMs)),
     params.bodyJson,
@@ -104,14 +104,14 @@ export function resolveApnsRelayConfigFromEnv(
   gatewayConfig?: GatewayConfig,
 ): ApnsRelayConfigResolution {
   const configuredRelay = gatewayConfig?.push?.apns?.relay;
-  const envBaseUrl = normalizeNonEmptyString(env.EASY_APNS_RELAY_BASE_URL);
+  const envBaseUrl = normalizeNonEmptyString(env.PLAYER_ONE_APNS_RELAY_BASE_URL);
   const configBaseUrl = normalizeNonEmptyString(configuredRelay?.baseUrl);
   const baseUrl = envBaseUrl ?? configBaseUrl;
-  const baseUrlSource = envBaseUrl ? "EASY_APNS_RELAY_BASE_URL" : "gateway.push.apns.relay.baseUrl";
+  const baseUrlSource = envBaseUrl ? "PLAYER_ONE_APNS_RELAY_BASE_URL" : "gateway.push.apns.relay.baseUrl";
   if (!baseUrl) {
     return {
       ok: false,
-      error: "APNs relay config missing: set gateway.push.apns.relay.baseUrl or EASY_APNS_RELAY_BASE_URL",
+      error: "APNs relay config missing: set gateway.push.apns.relay.baseUrl or PLAYER_ONE_APNS_RELAY_BASE_URL",
     };
   }
 
@@ -123,8 +123,8 @@ export function resolveApnsRelayConfigFromEnv(
     if (!parsed.hostname) {
       throw new Error("host required");
     }
-    if (parsed.protocol === "http:" && !readAllowHttp(env.EASY_APNS_RELAY_ALLOW_HTTP)) {
-      throw new Error("http relay URLs require EASY_APNS_RELAY_ALLOW_HTTP=true (development only)");
+    if (parsed.protocol === "http:" && !readAllowHttp(env.PLAYER_ONE_APNS_RELAY_ALLOW_HTTP)) {
+      throw new Error("http relay URLs require PLAYER_ONE_APNS_RELAY_ALLOW_HTTP=true (development only)");
     }
     if (parsed.protocol === "http:" && !isLoopbackRelayHostname(parsed.hostname)) {
       throw new Error("http relay URLs are limited to loopback hosts");
@@ -139,7 +139,7 @@ export function resolveApnsRelayConfigFromEnv(
       ok: true,
       value: {
         baseUrl: parsed.toString().replace(/\/+$/, ""),
-        timeoutMs: normalizeTimeoutMs(env.EASY_APNS_RELAY_TIMEOUT_MS ?? configuredRelay?.timeoutMs),
+        timeoutMs: normalizeTimeoutMs(env.PLAYER_ONE_APNS_RELAY_TIMEOUT_MS ?? configuredRelay?.timeoutMs),
       },
     };
   } catch (err) {

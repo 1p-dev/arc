@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { Command } from "commander";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig, ConfigFileSnapshot } from "../config/types.easy.js";
+import type { PlayerOneConfig, ConfigFileSnapshot } from "../config/types.player-one.js";
 import type { UpdateRunResult } from "../infra/update-runner.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { createCliRuntimeCapture } from "./test-runtime-capture.js";
@@ -41,8 +41,8 @@ vi.mock("../infra/update-runner.js", () => ({
   runGatewayUpdate: vi.fn(),
 }));
 
-vi.mock("../infra/easy-root.js", () => ({
-  resolveEasyPackageRoot: vi.fn(),
+vi.mock("../infra/player-one-root.js", () => ({
+  resolvePlayerOnePackageRoot: vi.fn(),
 }));
 
 vi.mock("../config/config.js", () => ({
@@ -133,7 +133,7 @@ vi.mock("../runtime.js", () => ({
 }));
 
 const { runGatewayUpdate } = await import("../infra/update-runner.js");
-const { resolveEasyPackageRoot } = await import("../infra/easy-root.js");
+const { resolvePlayerOnePackageRoot } = await import("../infra/player-one-root.js");
 const { readConfigFileSnapshot, writeConfigFile } = await import("../config/config.js");
 const { checkUpdateStatus, fetchNpmTagVersion, resolveNpmChannelTag } = await import("../infra/update-check.js");
 const { runCommandWithTimeout } = await import("../process/exec.js");
@@ -143,7 +143,7 @@ const { updateCommand, updateStatusCommand, updateWizardCommand } = await import
 const { resolveGitInstallDir } = await import("./update-cli/shared.js");
 
 describe("update-cli", () => {
-  const fixtureRoot = "/tmp/openclaw-update-tests";
+  const fixtureRoot = "/tmp/player-one-update-tests";
   let fixtureCount = 0;
 
   const createCaseDir = (prefix: string) => {
@@ -152,9 +152,9 @@ describe("update-cli", () => {
     return dir;
   };
 
-  const baseConfig = {} as EasyConfig;
+  const baseConfig = {} as PlayerOneConfig;
   const baseSnapshot: ConfigFileSnapshot = {
-    path: "/tmp/openclaw-config.json",
+    path: "/tmp/player-one-config.json",
     exists: true,
     raw: "{}",
     parsed: {},
@@ -181,7 +181,7 @@ describe("update-cli", () => {
   };
 
   const mockPackageInstallStatus = (root: string) => {
-    vi.mocked(resolveEasyPackageRoot).mockResolvedValue(root);
+    vi.mocked(resolvePlayerOnePackageRoot).mockResolvedValue(root);
     vi.mocked(checkUpdateStatus).mockResolvedValue({
       root,
       installKind: "package",
@@ -239,7 +239,7 @@ describe("update-cli", () => {
   };
 
   const setupNonInteractiveDowngrade = async () => {
-    const tempDir = createCaseDir("openclaw-update");
+    const tempDir = createCaseDir("player-one-update");
     setTty(false);
     readPackageVersion.mockResolvedValue("2.0.0");
 
@@ -261,7 +261,7 @@ describe("update-cli", () => {
   };
 
   const setupUpdatedRootRefresh = (params?: { gatewayUpdateImpl?: () => Promise<UpdateRunResult> }) => {
-    const root = createCaseDir("easy-updated-root");
+    const root = createCaseDir("player-one-updated-root");
     const entryPath = path.join(root, "dist", "entry.js");
     pathExists.mockImplementation(async (candidate: string) => candidate === entryPath);
     if (params?.gatewayUpdateImpl) {
@@ -283,7 +283,7 @@ describe("update-cli", () => {
     vi.clearAllMocks();
     resetRuntimeCapture();
     vi.mocked(defaultRuntime.exit).mockImplementation(() => {});
-    vi.mocked(resolveEasyPackageRoot).mockResolvedValue(process.cwd());
+    vi.mocked(resolvePlayerOnePackageRoot).mockResolvedValue(process.cwd());
     vi.mocked(readConfigFileSnapshot).mockResolvedValue(baseSnapshot);
     vi.mocked(fetchNpmTagVersion).mockResolvedValue({
       tag: "latest",
@@ -335,12 +335,12 @@ describe("update-cli", () => {
       pid: 4242,
       state: "running",
     });
-    prepareRestartScript.mockResolvedValue("/tmp/openclaw-restart-test.sh");
+    prepareRestartScript.mockResolvedValue("/tmp/player-one-restart-test.sh");
     runRestartScript.mockResolvedValue(undefined);
     inspectPortUsage.mockResolvedValue({
       port: 18789,
       status: "busy",
-      listeners: [{ pid: 4242, command: "openclaw-gateway" }],
+      listeners: [{ pid: 4242, command: "player-one-gateway" }],
       hints: [],
     });
     classifyPortListener.mockReturnValue("gateway");
@@ -419,7 +419,7 @@ describe("update-cli", () => {
         options: { json: false },
         assert: () => {
           const logs = vi.mocked(defaultRuntime.log).mock.calls.map((call) => call[0]);
-          expect(logs.join("\n")).toContain("Easy update status");
+          expect(logs.join("\n")).toContain("Player One update status");
         },
       },
       {
@@ -443,7 +443,7 @@ describe("update-cli", () => {
 
   it("parses update status --json as the subcommand option", async () => {
     const program = new Command();
-    program.name("openclaw");
+    program.name("1p");
     program.enablePositionalOptions();
     let seenJson = false;
     const update = program.command("update").option("--json", "", false);
@@ -454,7 +454,7 @@ describe("update-cli", () => {
         seenJson = Boolean(opts.json);
       });
 
-    await program.parseAsync(["node", "openclaw", "update", "status", "--json"]);
+    await program.parseAsync(["node", "1p", "update", "status", "--json"]);
 
     expect(seenJson).toBe(true);
   });
@@ -472,7 +472,7 @@ describe("update-cli", () => {
       name: "defaults to stable channel for package installs when unset",
       options: { yes: true },
       prepare: async () => {
-        const tempDir = createCaseDir("openclaw-update");
+        const tempDir = createCaseDir("player-one-update");
         mockPackageInstallStatus(tempDir);
       },
       expectedChannel: undefined as "stable" | undefined,
@@ -485,7 +485,7 @@ describe("update-cli", () => {
       prepare: async () => {
         vi.mocked(readConfigFileSnapshot).mockResolvedValue({
           ...baseSnapshot,
-          config: { update: { channel: "beta" } } as EasyConfig,
+          config: { update: { channel: "beta" } } as PlayerOneConfig,
         });
       },
       expectedChannel: "beta" as const,
@@ -516,7 +516,7 @@ describe("update-cli", () => {
     } else {
       expect(runGatewayUpdate).not.toHaveBeenCalled();
       expect(runCommandWithTimeout).toHaveBeenCalledWith(
-        ["npm", "i", "-g", "openclaw@latest", "--no-fund", "--no-audit", "--loglevel=error"],
+        ["npm", "i", "-g", "player-one@latest", "--no-fund", "--no-audit", "--loglevel=error"],
         expect.any(Object),
       );
     }
@@ -531,12 +531,12 @@ describe("update-cli", () => {
   });
 
   it("falls back to latest when beta tag is older than release", async () => {
-    const tempDir = createCaseDir("openclaw-update");
+    const tempDir = createCaseDir("player-one-update");
 
     mockPackageInstallStatus(tempDir);
     vi.mocked(readConfigFileSnapshot).mockResolvedValue({
       ...baseSnapshot,
-      config: { update: { channel: "beta" } } as EasyConfig,
+      config: { update: { channel: "beta" } } as PlayerOneConfig,
     });
     vi.mocked(resolveNpmChannelTag).mockResolvedValue({
       tag: "latest",
@@ -546,7 +546,7 @@ describe("update-cli", () => {
 
     expect(runGatewayUpdate).not.toHaveBeenCalled();
     expect(runCommandWithTimeout).toHaveBeenCalledWith(
-      ["npm", "i", "-g", "openclaw@latest", "--no-fund", "--no-audit", "--loglevel=error"],
+      ["npm", "i", "-g", "player-one@latest", "--no-fund", "--no-audit", "--loglevel=error"],
       expect.any(Object),
     );
   });
@@ -556,43 +556,43 @@ describe("update-cli", () => {
       {
         name: "explicit dist-tag",
         run: async () => {
-          mockPackageInstallStatus(createCaseDir("openclaw-update"));
+          mockPackageInstallStatus(createCaseDir("player-one-update"));
           await updateCommand({ tag: "next" });
         },
-        expectedSpec: "openclaw@next",
+        expectedSpec: "player-one@next",
       },
       {
         name: "main shorthand",
         run: async () => {
-          mockPackageInstallStatus(createCaseDir("openclaw-update"));
+          mockPackageInstallStatus(createCaseDir("player-one-update"));
           await updateCommand({ yes: true, tag: "main" });
         },
-        expectedSpec: "github:openclaw/openclaw#main",
+        expectedSpec: "github:player-one/player-one#main",
       },
       {
         name: "explicit git package spec",
         run: async () => {
-          mockPackageInstallStatus(createCaseDir("openclaw-update"));
-          await updateCommand({ yes: true, tag: "github:openclaw/openclaw#main" });
+          mockPackageInstallStatus(createCaseDir("player-one-update"));
+          await updateCommand({ yes: true, tag: "github:player-one/player-one#main" });
         },
-        expectedSpec: "github:openclaw/openclaw#main",
+        expectedSpec: "github:player-one/player-one#main",
       },
       {
-        name: "EASY_UPDATE_PACKAGE_SPEC override",
+        name: "PLAYER_ONE_UPDATE_PACKAGE_SPEC override",
         run: async () => {
-          mockPackageInstallStatus(createCaseDir("openclaw-update"));
-          await withEnvAsync({ EASY_UPDATE_PACKAGE_SPEC: "http://10.211.55.2:8138/openclaw-next.tgz" }, async () => {
+          mockPackageInstallStatus(createCaseDir("player-one-update"));
+          await withEnvAsync({ PLAYER_ONE_UPDATE_PACKAGE_SPEC: "http://10.211.55.2:8138/player-one-next.tgz" }, async () => {
             await updateCommand({ yes: true, tag: "latest" });
           });
         },
-        expectedSpec: "http://10.211.55.2:8138/openclaw-next.tgz",
+        expectedSpec: "http://10.211.55.2:8138/player-one-next.tgz",
       },
     ]) {
       vi.clearAllMocks();
       readPackageName.mockResolvedValue("openclaw");
       readPackageVersion.mockResolvedValue("1.0.0");
       resolveGlobalManager.mockResolvedValue("npm");
-      vi.mocked(resolveEasyPackageRoot).mockResolvedValue(process.cwd());
+      vi.mocked(resolvePlayerOnePackageRoot).mockResolvedValue(process.cwd());
       await scenario.run();
       expectPackageInstallSpec(scenario.expectedSpec);
     }
@@ -600,10 +600,10 @@ describe("update-cli", () => {
 
   it("prepends portable Git PATH for package updates on Windows", async () => {
     const platformSpy = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
-    const tempDir = createCaseDir("openclaw-update");
-    const localAppData = createCaseDir("easy-localappdata");
-    const portableGitMingw = path.join(localAppData, "OpenClaw", "deps", "portable-git", "mingw64", "bin");
-    const portableGitUsr = path.join(localAppData, "OpenClaw", "deps", "portable-git", "usr", "bin");
+    const tempDir = createCaseDir("player-one-update");
+    const localAppData = createCaseDir("player-one-localappdata");
+    const portableGitMingw = path.join(localAppData, "Player One", "deps", "portable-git", "mingw64", "bin");
+    const portableGitUsr = path.join(localAppData, "Player One", "deps", "portable-git", "usr", "bin");
     await fs.mkdir(portableGitMingw, { recursive: true });
     await fs.mkdir(portableGitUsr, { recursive: true });
     mockPackageInstallStatus(tempDir);
@@ -678,7 +678,7 @@ describe("update-cli", () => {
   });
 
   it("persists the requested channel only after a successful package update", async () => {
-    const tempDir = createCaseDir("openclaw-update");
+    const tempDir = createCaseDir("player-one-update");
     mockPackageInstallStatus(tempDir);
 
     await updateCommand({ channel: "beta", yes: true });
@@ -701,7 +701,7 @@ describe("update-cli", () => {
   });
 
   it("does not persist the requested channel when the package update fails", async () => {
-    const tempDir = createCaseDir("openclaw-update");
+    const tempDir = createCaseDir("player-one-update");
     mockPackageInstallStatus(tempDir);
     vi.mocked(runCommandWithTimeout).mockImplementation(async (argv) => {
       if (Array.isArray(argv) && argv[0] === "npm" && argv[1] === "i" && argv[2] === "-g") {
@@ -731,7 +731,7 @@ describe("update-cli", () => {
   });
 
   it("keeps the requested channel when plugin sync writes config after update", async () => {
-    const tempDir = createCaseDir("openclaw-update");
+    const tempDir = createCaseDir("player-one-update");
     mockPackageInstallStatus(tempDir);
     syncPluginsForUpdateChannel.mockImplementation(async ({ config }) => ({
       changed: true,
@@ -863,8 +863,8 @@ describe("update-cli", () => {
       invoke: async () => {
         await withEnvAsync(
           {
-            EASY_STATE_DIR: "./state",
-            EASY_CONFIG_PATH: "./config/openclaw.json",
+            PLAYER_ONE_STATE_DIR: "./state",
+            PLAYER_ONE_CONFIG_PATH: "./config/1p.json",
           },
           async () => {
             await updateCommand({});
@@ -875,8 +875,8 @@ describe("update-cli", () => {
         expect.objectContaining({
           cwd: root,
           env: expect.objectContaining({
-            EASY_STATE_DIR: path.resolve("./state"),
-            EASY_CONFIG_PATH: path.resolve("./config/openclaw.json"),
+            PLAYER_ONE_STATE_DIR: path.resolve("./state"),
+            PLAYER_ONE_CONFIG_PATH: path.resolve("./config/1p.json"),
           }),
           timeoutMs: 60_000,
         }),
@@ -907,7 +907,7 @@ describe("update-cli", () => {
         try {
           await withEnvAsync(
             {
-              EASY_STATE_DIR: "./state",
+              PLAYER_ONE_STATE_DIR: "./state",
             },
             async () => {
               await updateCommand({});
@@ -923,7 +923,7 @@ describe("update-cli", () => {
         expect.objectContaining({
           cwd: expect.any(String),
           env: expect.objectContaining({
-            EASY_STATE_DIR: path.resolve(context?.originalCwd ?? process.cwd(), "./state"),
+            PLAYER_ONE_STATE_DIR: path.resolve(context?.originalCwd ?? process.cwd(), "./state"),
           }),
           timeoutMs: 60_000,
         }),
@@ -1064,8 +1064,8 @@ describe("update-cli", () => {
   });
 
   it("updateWizardCommand offers dev checkout and forwards selections", async () => {
-    const tempDir = createCaseDir("easy-update-wizard");
-    await withEnvAsync({ EASY_GIT_DIR: tempDir }, async () => {
+    const tempDir = createCaseDir("player-one-update-wizard");
+    await withEnvAsync({ PLAYER_ONE_GIT_DIR: tempDir }, async () => {
       setTty(true);
 
       vi.mocked(checkUpdateStatus).mockResolvedValue({
@@ -1095,9 +1095,9 @@ describe("update-cli", () => {
     });
   });
 
-  it("uses ~/openclaw as the default dev checkout directory", async () => {
+  it("uses ~/player-one as the default dev checkout directory", async () => {
     const homedirSpy = vi.spyOn(os, "homedir").mockReturnValue("/tmp/oc-home");
-    await withEnvAsync({ EASY_GIT_DIR: undefined }, async () => {
+    await withEnvAsync({ PLAYER_ONE_GIT_DIR: undefined }, async () => {
       expect(resolveGitInstallDir()).toBe(path.posix.join("/tmp/oc-home", "openclaw"));
     });
     homedirSpy.mockRestore();

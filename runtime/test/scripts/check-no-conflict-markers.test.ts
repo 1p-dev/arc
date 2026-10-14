@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 function makeTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-conflict-markers-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-conflict-markers-"));
   tempDirs.push(dir);
   return dir;
 }

@@ -1,0 +1,163 @@
+// The effort a pick runs a row at, and the power it checks its floor against there (lane {L7}, 2026-09-24):
+// one row per step of pickEffort, each priced to its own cost grade (off-adaptive 2, off-deep 3, off-think 4,
+// off-lowrung 5, off-only-high 6). Every id here is fake, like the rest of the fixture.
+{
+  "provider": "player-one-fixture-l7-off",
+  "models": [
+    // Lowest rung high, so a pick turns thinking off; measured at 4 with thinking off, so it clears fast's floor.
+    {
+      "id": "off-think",
+      "name": "Fixture L7 Off Think",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 8000,
+      "cost": {
+        "input": 0.16,
+        "output": 0.16,
+        "cacheRead": 0.16,
+        "cacheWrite": 0,
+      },
+      "tokenizerFamily": "player-one-fixture-l7-off",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+      },
+      "effort": {
+        "levels": ["off", "high"],
+        "native": "off",
+        "default": "high",
+      },
+      "grades": {
+        "power": 4,
+        "speed": 7,
+        "powerOff": 4,
+      },
+    },
+    // Picked at off with no powerOff: counted one point lower (3), below fast's floor, above cheap's.
+    {
+      "id": "off-deep",
+      "name": "Fixture L7 Off Deep",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 8000,
+      "cost": {
+        "input": 0.08,
+        "output": 0.08,
+        "cacheRead": 0.08,
+        "cacheWrite": 0,
+      },
+      "tokenizerFamily": "player-one-fixture-l7-off",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+      },
+      "effort": {
+        "levels": ["off", "high", "max"],
+        "native": "off",
+        "default": "high",
+      },
+      "grades": {
+        "power": 4,
+        "speed": 9,
+      },
+    },
+    // Lowest rung low, so a pick runs it at low, and its power stands.
+    {
+      "id": "off-lowrung",
+      "name": "Fixture L7 Off Low Rung",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 8000,
+      "cost": {
+        "input": 0.32,
+        "output": 0.32,
+        "cacheRead": 0.32,
+        "cacheWrite": 0,
+      },
+      "tokenizerFamily": "player-one-fixture-l7-off",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+      },
+      "effort": {
+        "levels": ["off", "low", "high"],
+        "native": "off",
+        "default": "high",
+      },
+      "grades": {
+        "power": 4,
+        "speed": 5,
+      },
+    },
+    // No way to turn thinking off and no low rung: a pick runs it at its lowest rung, high.
+    {
+      "id": "off-only-high",
+      "name": "Fixture L7 Only High",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 8000,
+      "cost": {
+        "input": 0.64,
+        "output": 0.64,
+        "cacheRead": 0.64,
+        "cacheWrite": 0,
+      },
+      "tokenizerFamily": "player-one-fixture-l7-off",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+      },
+      "effort": {
+        "levels": ["high", "max"],
+        "native": "high",
+        "default": "high",
+      },
+      "grades": {
+        "power": 6,
+        "speed": 2,
+      },
+    },
+    // No rung at all but it can turn thinking off: a pick runs it at off, counted at 2.
+    {
+      "id": "off-adaptive",
+      "name": "Fixture L7 Off Adaptive",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 8000,
+      "cost": {
+        "input": 0.04,
+        "output": 0.04,
+        "cacheRead": 0.04,
+        "cacheWrite": 0,
+      },
+      "tokenizerFamily": "player-one-fixture-l7-off",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+      },
+      "effort": {
+        "levels": ["off", "adaptive"],
+        "native": "off",
+        "default": "adaptive",
+      },
+      "grades": {
+        "power": 3,
+        "speed": 6,
+      },
+    },
+  ],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+}

@@ -38,8 +38,8 @@ const { buildPersistentInstructionsSection } = await import("./instruction-files
 let workspace: string;
 
 beforeEach(() => {
-  dirs.site = mkdtempSync(path.join(tmpdir(), "easy-site-"));
-  workspace = mkdtempSync(path.join(tmpdir(), "easy-workspace-"));
+  dirs.site = mkdtempSync(path.join(tmpdir(), "player-one-site-"));
+  workspace = mkdtempSync(path.join(tmpdir(), "player-one-workspace-"));
   warnings.length = 0;
 });
 

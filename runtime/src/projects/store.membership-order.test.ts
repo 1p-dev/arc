@@ -33,7 +33,7 @@ vi.mock("node:crypto", async (importOriginal) => {
   };
 });
 
-const { closeEasyDb, setEasyDbPathForTests } = await import("../easy-db/database.js");
+const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../player-one-db/database.js");
 const { DEFAULT_PROJECT_ID, bulkMembership, createProject, listProjectsForEntity, setSystemAgentIds } =
   await import("./store.js");
 
@@ -46,8 +46,8 @@ const ALPHA_ID = "cccccccc-3333-4333-8333-333333333333";
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-db-membership-order-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-db-membership-order-"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setSystemAgentIds([]);
   uuids.queue.length = 0;
   vi.useFakeTimers();
@@ -58,12 +58,12 @@ afterEach(() => {
   vi.useRealTimers();
   setSystemAgentIds([]);
   uuids.queue.length = 0;
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
-describe("easy.db Projects store: membership order", () => {
+describe("1p.db Projects store: membership order", () => {
   it("orders an entity's projects by the projects table, not by when the link was written", () => {
     uuids.queue.push(ONE_ID, TWO_ID);
     // The clock never moves, so both links carry the identical created_at. This

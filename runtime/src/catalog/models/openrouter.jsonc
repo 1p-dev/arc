@@ -428,7 +428,7 @@
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "releasedAt": "2025-03-07",
       "tagline": "Perplexity's web-grounded answers with citations, via OpenRouter",
-      "description": "Perplexity Sonar Pro through OpenRouter, on Perplexity's own endpoint: answers grounded in a live web search, with citations, and a 200K-token context. A search specialist: it takes no tools and does not chat. $3/$15 per 1M tokens, plus $0.005 per search request. Easy's Perplexity web search runs on it when it searches through OpenRouter.",
+      "description": "Perplexity Sonar Pro through OpenRouter, on Perplexity's own endpoint: answers grounded in a live web search, with citations, and a 200K-token context. A search specialist: it takes no tools and does not chat. $3/$15 per 1M tokens, plus $0.005 per search request. Player One's Perplexity web search runs on it when it searches through OpenRouter.",
       "docs": "https://openrouter.ai/perplexity/sonar-pro",
     },
     // Image-generation specialists, for the extension's image provider (the first is its default). Display-only:

@@ -1,13 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import { agentFilesMode, type AgentFilesMode } from "../config/agent-files.js";
 import { listAgentTargetedBindings } from "../config/bindings.js";
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 
-type AgentEntry = NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number];
+type AgentEntry = NonNullable<NonNullable<PlayerOneConfig["agents"]>["list"]>[number];
 
-function findAgentEntry(config: EasyConfig | undefined, agentId: string): AgentEntry | undefined {
+function findAgentEntry(config: PlayerOneConfig | undefined, agentId: string): AgentEntry | undefined {
   return config?.agents?.list?.find((entry) => entry.id === agentId);
 }
 
@@ -23,9 +23,9 @@ function findAgentEntry(config: EasyConfig | undefined, agentId: string): AgentE
  * canonical entry exactly. Legacy array-only mode treats omission as deletion.
  */
 export function changesReservedEngramAgent(params: {
-  currentSource: EasyConfig;
-  next: EasyConfig;
-  currentRuntime?: EasyConfig;
+  currentSource: PlayerOneConfig;
+  next: PlayerOneConfig;
+  currentRuntime?: PlayerOneConfig;
   mode?: AgentFilesMode;
 }): boolean {
   if (

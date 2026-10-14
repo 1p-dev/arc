@@ -1,6 +1,6 @@
 /**
  * Joining a hosted chat, between two real instances: the invite made by the
- * host's RPC, the join made by the importer's, the token crossing in the Easy
+ * host's RPC, the join made by the importer's, the token crossing in the Player One
  * envelope over the real signed transport, and the host placing the new
  * conversation in the invited chat.
  *

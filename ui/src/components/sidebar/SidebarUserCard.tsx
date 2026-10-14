@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { TrashIconContextMenu } from "@/components/TrashIconContextMenu";
-import { saveConfig, defaultConfig, loadConfig, getEasyAuthUrl, isDirectMode } from "@/gateway/settings";
-import { createEasyAuthApi } from "@/gateway/easyAuthApi";
+import { saveConfig, defaultConfig, loadConfig, getPlayerOneAuthUrl, isDirectMode } from "@/gateway/settings";
+import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
 import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import type { GatewayClient } from "@/gateway/client";
 import { cn } from "@/lib/utils";
@@ -103,7 +103,7 @@ export function SidebarUserCard({
             if (!isDirectMode()) {
               try {
                 const config = loadConfig();
-                const api = createEasyAuthApi(getEasyAuthUrl(), () => config.sidecarToken);
+                const api = createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => config.sidecarToken);
                 await api.logout();
               } catch { /* best-effort */ }
             }

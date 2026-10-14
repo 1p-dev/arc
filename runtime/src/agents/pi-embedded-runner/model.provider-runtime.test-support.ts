@@ -103,12 +103,12 @@ function buildDynamicModel(
     // A provider no catalogue names, so no suppression hook drops its ids
     // before this hook runs: the forward-compat control. (It was github-copilot
     // until Copilot joined the catalogue on 2026-09-24 and lost its catch-all.)
-    case "easy-fixture-dynamic": {
-      const existing = params.modelRegistry.find("easy-fixture-dynamic", lower);
+    case "player-one-fixture-dynamic": {
+      const existing = params.modelRegistry.find("player-one-fixture-dynamic", lower);
       if (existing) {
         return undefined;
       }
-      const template = findTemplate(params, "easy-fixture-dynamic", ["easy-fixture-dynamic-template"]);
+      const template = findTemplate(params, "player-one-fixture-dynamic", ["player-one-fixture-dynamic-template"]);
       if (!template) {
         return undefined;
       }
@@ -117,7 +117,7 @@ function buildDynamicModel(
         modelId,
         {},
         {
-          provider: "easy-fixture-dynamic",
+          provider: "player-one-fixture-dynamic",
           api: "openai-responses",
           reasoning: false,
           input: ["text", "image"],
@@ -292,7 +292,7 @@ export function createProviderRuntimeTestMock(options: ProviderRuntimeTestMockOp
   const handledDynamicProviders = new Set(
     options.handledDynamicProviders ?? [
       "openrouter",
-      "easy-fixture-dynamic",
+      "player-one-fixture-dynamic",
       "openai-codex",
       "openai",
       "anthropic",

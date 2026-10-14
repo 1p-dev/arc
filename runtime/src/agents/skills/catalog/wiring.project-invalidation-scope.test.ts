@@ -11,7 +11,7 @@ import { ensureSkillCatalog, resetSkillCatalogForTest } from "./wiring.js";
  * What a change in a PROJECT's skills invalidates (#854), the other half of
  * #843's workspace rule (`wiring.invalidation-scope.test.ts`).
  *
- * Project libraries load uncached (`easy-project` is not `shareable`), so the
+ * Project libraries load uncached (`player-one-project` is not `shareable`), so the
  * shared skill-list caches never hold them, and only a session in that project
  * reads them. A project change used to bump the shared epoch and the global
  * snapshot version like any shared root, so every agent's next turn re-walked
@@ -24,7 +24,7 @@ let workspaceDir: string;
 let projectSkills: string;
 const PROJECT = "p-scope";
 const OTHER_PROJECT = "p-elsewhere";
-const previous = { EASY_HOME: process.env.EASY_HOME, EASY_STATE_DIR: process.env.EASY_STATE_DIR };
+const previous = { PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME, PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR };
 
 function writeSkill(root: string, name: string): void {
   const dir = path.join(root, name);
@@ -42,9 +42,9 @@ async function nextMillisecond(): Promise<void> {
 
 beforeAll(async () => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "catalog-project-scope-"));
-  process.env.EASY_HOME = home;
-  process.env.EASY_STATE_DIR = path.join(home, "state");
-  fs.mkdirSync(path.join(home, ".openclaw"), { recursive: true });
+  process.env.PLAYER_ONE_HOME = home;
+  process.env.PLAYER_ONE_STATE_DIR = path.join(home, "state");
+  fs.mkdirSync(path.join(home, ".1p"), { recursive: true });
   workspaceDir = path.join(home, "workspaces", "project-member");
   fs.mkdirSync(workspaceDir, { recursive: true });
   // The catalog registers project libraries that exist when it starts.

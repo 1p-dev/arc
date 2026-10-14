@@ -15,7 +15,7 @@ import { canonicalProjectWorkspacePath } from "./setup.js";
  * provisions through the same functions -- and so does the backup importer,
  * which is runtime code as of chunk 21 but is still reached in the plugin's
  * graph, because the plugin registers the backup RPCs through
- * `easy/plugin-sdk/easy-backup`. Split the pair
+ * `player-one/plugin-sdk/player-one-backup`. Split the pair
  * and both guards fail open together -- the reconciler starts a second
  * provisioning pass over the canonical Workspace path while the first holds it,
  * and the lock does not see it because it is a different map. Neither throws;
@@ -24,20 +24,20 @@ import { canonicalProjectWorkspacePath } from "./setup.js";
 type PluginSdkProjects = typeof import("../plugin-sdk/projects.js");
 type SetupGuards = { locks: Map<string, unknown>; createDepth: number };
 
-const GUARD_SLOT = Symbol.for("easy.projects.setup-guards");
+const GUARD_SLOT = Symbol.for("player-one.projects.setup-guards");
 let pluginGraph: PluginSdkProjects;
 
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/projects"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/projects\.ts$/);
+  expect(aliasMap["player-one/plugin-sdk/projects"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/projects\.ts$/);
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
   // The plugin graph evaluates first, so the slot below is populated by the
   // loader's copy rather than by this file's own import.
-  pluginGraph = (await jiti.import("easy/plugin-sdk/projects")) as PluginSdkProjects;
+  pluginGraph = (await jiti.import("player-one/plugin-sdk/projects")) as PluginSdkProjects;
 }, 180_000);
 
 describe("the project setup guards are one pair across the plugin loader's second graph", () => {

@@ -5,7 +5,7 @@ color: amber
 emoji: "🫀"
 vibe: A run that dies with the process leaves a fingerprint. Read the fingerprint instead of guessing.
 metadata:
-  easy:
+  player-one:
     emoji: "🫀"
     always: false
 tier: deferred
@@ -17,7 +17,7 @@ disable-model-invocation: true
 
 ## What's available
 
-- **The in-flight set.** The runtime records every chat run it starts in a small file, `$EASY_STATE_DIR/active-runs.json`, and removes it when the run ends (success, error, or abort). A chat turn that a stop cut short keeps its entry, so the next runtime can resume it. Each entry: `sessionKey`, `runId`, `startedAt`, and the `instanceId` of the runtime process that started it. Each runtime start, an in-process restart included, gets a fresh `instanceId`.
+- **The in-flight set.** The runtime records every chat run it starts in a small file, `$PLAYER_ONE_STATE_DIR/active-runs.json`, and removes it when the run ends (success, error, or abort). A chat turn that a stop cut short keeps its entry, so the next runtime can resume it. Each entry: `sessionKey`, `runId`, `startedAt`, and the `instanceId` of the runtime process that started it. Each runtime start, an in-process restart included, gets a fresh `instanceId`.
 - **`oc_active_runs`** (toolset `sessions`) — read-only view of that set.
   Optional `sessionKey` param to filter to one conversation. Returns the entries
   with `ageMs` plus `distinctInstances`.

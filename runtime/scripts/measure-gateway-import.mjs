@@ -9,14 +9,14 @@
 // It imports the CLI preamble chunks the way `run-main` does up to that step, then
 // times the import of the `gateway-cli` chunk, and exits. It never calls into the
 // graph: nothing listens and nothing boots. But evaluating the graph is not free of
-// effects: it opens `easy.db` and the orchestration store and writes an A2A identity in
+// effects: it opens `1p.db` and the orchestration store and writes an A2A identity in
 // the state directory, so every run happens in a child with a clean environment, a
 // throwaway HOME and state directory (or `--state`, reused so the databases stay
 // converged as on a tenant), and no compile cache, which is what a Kubernetes pod
 // starts with. `--pin` runs each child on one CPU (taskset), closer to a contended pod.
 //
 // `--attr` instruments evaluation instead (one run, a build made with
-// EASY_NO_MINIFY=1): self time per source module from rolldown's `//#region` markers,
+// PLAYER_ONE_NO_MINIFY=1): self time per source module from rolldown's `//#region` markers,
 // per lazy `__esmMin` init and bundled CommonJS factory, per external ESM file, plus
 // every external CommonJS file loaded (their evaluation is not timed). Instrumented
 // timings are inflated; read the ranking. Method and results: engram/inbox/2026-09-28-gateway-module-load.md.
@@ -48,8 +48,8 @@ if (!process.env[CHILD]) {
     PATH: process.env.PATH,
     HOME: path.join(scratch, "home"),
     TMPDIR: path.join(scratch, "tmp"),
-    EASY_STATE_DIR: stateDir,
-    OPENCLAW_STATE_DIR: stateDir,
+    PLAYER_ONE_STATE_DIR: stateDir,
+    PLAYER_ONE_STATE_DIR: stateDir,
     NODE_ENV: "production",
     [CHILD]: "1",
   };
@@ -59,7 +59,7 @@ if (!process.env[CHILD]) {
     spawnSync(command[0], [...command.slice(1), script, distDir, ...extra], { env, encoding: "utf8" });
   // A fresh state directory makes the first import run the database migrations
   // (about a second); a tenant's are converged, so prime it once, unreported.
-  if (!fs.existsSync(path.join(stateDir, "easy.db"))) {
+  if (!fs.existsSync(path.join(stateDir, "1p.db"))) {
     const primed = runChild([]);
     if (primed.status !== 0) {
       process.stderr.write(primed.stderr);

@@ -25,7 +25,7 @@ import fs from "node:fs";
 import { loadA2aInstanceIdentity, resolveA2aIdentityPath } from "./identity.js";
 
 /** What a digest is for. Each purpose is its own HKDF salt, so its own key. */
-export type A2aInstanceHmacPurpose = "easy.a2a.subject" | "easy.a2a.open.visitor";
+export type A2aInstanceHmacPurpose = "player-one.a2a.subject" | "player-one.a2a.open.visitor";
 
 const KEY_INFO = "v1";
 

@@ -45,8 +45,8 @@ import {
  * prefix byte-stable, and -- the part the 0.3.193 shakedown bought (N5) -- is
  * the only thing at this boundary that can tell a teammate's words from the
  * runtime's own. `convertToLlm` rebuilds every `role: "custom"` record as a
- * bare `{ role: "user", content, timestamp }`, so `openclaw.reply_time_context`
- * and `openclaw.inbound_context` reach the model looking exactly like speech;
+ * bare `{ role: "user", content, timestamp }`, so `player-one.reply_time_context`
+ * and `player-one.inbound_context` reach the model looking exactly like speech;
  * what they never carry is a record. The run's own input carries one before pi
  * sees it (`run/team-chat-run-input.ts`), so no message here needs guessing at,
  * and a record is required rather than inferred: no fallback, no "newest user

@@ -2,7 +2,7 @@
 name: webhooks
 description: "Inbound HTTP webhooks: a URL an external service (GitHub, CI, monitoring, a form) can POST to so it messages someone or runs an agent turn on the payload. Covers the webhook tool for create, list and revoke, enabling or disabling the hooks endpoint, declarative mappings and transforms, auth, security and debugging delivery. Triggers: set up a webhook, give me a URL to post to, wire GitHub into the agent, my hook is not firing."
 metadata:
-  easy:
+  player-one:
     emoji: "🪝"
 tier: deferred
 disable-model-invocation: true
@@ -43,14 +43,14 @@ Returns `{ ok, name, url, kind, auth, warning }` -- hand the user the `url` exac
 > rebuilding it. `hooks.path` stays the gateway's own setting and is unaffected.
 
 Notes:
-- Requires `EASY_PUBLIC_URL` on the runtime; otherwise `feature_unavailable`.
+- Requires `PLAYER_ONE_PUBLIC_URL` on the runtime; otherwise `feature_unavailable`.
 - The target must resolve to an already-configured channel/account -- the abuse
   guard rejects free-form recipients. Default auth is `path` (the random name is
   the secret). For signed providers, use a persistent Flowdown webhook with a
   native `signingSecretRef`; its trusted runtime verifier holds the secret.
 
 **When to use config `hooks.mappings` (the rest of this skill) instead of the tool:**
-- Operator-declared hooks that should live in `openclaw.json` as part of the tenant
+- Operator-declared hooks that should live in `1p.json` as part of the tenant
   config (e.g. a standing GitHub integration), not minted on demand.
 - You need a JavaScript transform module, or the `wake`/`agent` built-in endpoints.
 
@@ -58,7 +58,7 @@ Both land in the same unified registry and are served at `/webhooks/<name>` (and
 `hooks.path`, default `/hooks`, which is gateway-internal); the tool is the
 on-demand agent path, config mappings are the declarative operator path.
 
-> ⚠️ **The config `hooks.mappings` path below writes `openclaw.json`.** Before any
+> ⚠️ **The config `hooks.mappings` path below writes `1p.json`.** Before any
 > such edit, **load the `config-safety` skill first** (`skills_load config-safety`)
 > and write ONLY through the sanctioned path -- the `gateway` tool's config patch /
 > site-admin writer, which validates the candidate config against the strict schema
@@ -72,7 +72,7 @@ on-demand agent path, config mappings are the declarative operator path.
 External service (e.g. GitHub)
     → HTTPS POST to <your-domain>/webhooks/<name>
     → Reverse proxy (Traefik/Caddy/Cloudflare)
-    → Easy gateway (port 18789)
+    → Player One gateway (port 18789)
     → Hook auth check (Bearer token)
     → Mapping resolution (match path/source → action)
     → Agent run or system event
@@ -122,7 +122,7 @@ runtime({ action: "config.patch", raw: JSON.stringify({
 
 ### 2. Test the endpoint
 
-The generating agent owns the vault item, so it can test immediately: load `vault-use` and run `easy-vault curl` with the item's literal reference in the bearer header. A successful wake returns `200` and triggers the main session.
+The generating agent owns the vault item, so it can test immediately: load `vault-use` and run `player-one-vault curl` with the item's literal reference in the bearer header. A successful wake returns `200` and triggers the main session.
 
 ---
 
@@ -184,7 +184,7 @@ Custom named endpoints resolved via `hooks.mappings`. See Mappings section below
 Every request **must** include the hook token:
 
 - `Authorization: Bearer <token>` (recommended)
-- `x-openclaw-token: <token>` (alternative)
+- `x-player-one-token: <token>` (alternative)
 - Query-string tokens (`?token=...`) are **rejected** (returns `400`)
 
 These are caller-side protocol details. Agents use only the native vault reference or its `vault:{item-id}` command form, never the token itself.
@@ -317,7 +317,7 @@ export default function transform(payload, headers) {
 ### Step 2: Create transform (recommended for GitHub)
 
 ```bash
-mkdir -p "${EASY_STATE_DIR:-$HOME/.openclaw}/hooks/transforms"
+mkdir -p "${PLAYER_ONE_STATE_DIR:-$HOME/.1p}/hooks/transforms"
 ```
 
 Write `<State dir>/hooks/transforms/github.js` (the State directory is in your system prompt):
@@ -503,7 +503,7 @@ runtime({ action: "config.get", path: "hooks" })
 
 ### Test wake endpoint locally
 
-Use an operator-owned client or `easy-vault curl -H 'Authorization: Bearer vault:{item-id}' ...`. Do not copy the hook token into shell history, logs or model context.
+Use an operator-owned client or `player-one-vault curl -H 'Authorization: Bearer vault:{item-id}' ...`. Do not copy the hook token into shell history, logs or model context.
 
 ### Check runtime logs for hook activity
 

@@ -36,7 +36,7 @@ import {
  * an ABSOLUTE path, because at runtime the cwd is the agent's workspace rather
  * than the config home, so a relative path is an ENOENT on the model's first
  * move. That absolute path must come from the resolver: a hardcoded
- * `~/.openclaw` works on one machine and is wrong on the next.
+ * `~/.1p` works on one machine and is wrong on the next.
  */
 
 let home: string;
@@ -44,9 +44,9 @@ const savedEnv: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "session-directives-"));
-  for (const key of ["HOME", "EASY_STATE_DIR"]) savedEnv[key] = process.env[key];
+  for (const key of ["HOME", "PLAYER_ONE_STATE_DIR"]) savedEnv[key] = process.env[key];
   process.env.HOME = home;
-  process.env.EASY_STATE_DIR = home;
+  process.env.PLAYER_ONE_STATE_DIR = home;
 });
 
 afterAll(() => {
@@ -91,8 +91,8 @@ describe("the forge session flag", () => {
 
   it("points at the forge skill by absolute path, under the resolved config home", () => {
     const directive = buildForgeSessionDirective();
-    const skillPath = path.join(home, ".openclaw", "skills-main", "forge", "SKILL.md");
-    const alternate = path.join(home, ".easy", "skills-main", "forge", "SKILL.md");
+    const skillPath = path.join(home, ".1p", "skills-main", "forge", "SKILL.md");
+    const alternate = path.join(home, ".1p", "skills-main", "forge", "SKILL.md");
     const quoted = directive.includes(skillPath) || directive.includes(alternate);
     expect(quoted, `directive did not name the resolved skill path:\n${directive}`).toBe(true);
     // Absolute, and the directive says so in as many words.
@@ -139,8 +139,8 @@ describe("the flow-editor session state", () => {
   it("names both skills by absolute path under the resolved config home", () => {
     const directive = buildFlowEditorDirective(key);
     for (const skill of ["flow-router", "flowdown"]) {
-      const expected = path.join(home, ".openclaw", "skills", skill, "SKILL.md");
-      const alternate = path.join(home, ".easy", "skills", skill, "SKILL.md");
+      const expected = path.join(home, ".1p", "skills", skill, "SKILL.md");
+      const alternate = path.join(home, ".1p", "skills", skill, "SKILL.md");
       expect(
         directive.includes(expected) || directive.includes(alternate),
         `directive did not name the resolved ${skill} path:\n${directive}`,

@@ -433,9 +433,9 @@ function replacePreparedTargets(prepared, options) {
     isNewFile: target.pristineSha256 === null,
     replacementAttempted: false,
     installed: false,
-    temporaryPath: `${target.targetPath}.easy-patch-${transactionId}.new`,
-    backupPath: `${target.targetPath}.easy-patch-${transactionId}.bak`,
-    failedPath: `${target.targetPath}.easy-patch-${transactionId}.failed`,
+    temporaryPath: `${target.targetPath}.player-one-patch-${transactionId}.new`,
+    backupPath: `${target.targetPath}.player-one-patch-${transactionId}.bak`,
+    failedPath: `${target.targetPath}.player-one-patch-${transactionId}.failed`,
   }));
 
   try {

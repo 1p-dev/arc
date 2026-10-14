@@ -6,22 +6,22 @@ export type MatrixManagedDeviceInfo = {
 
 export type MatrixDeviceHealthSummary = {
   currentDeviceId: string | null;
-  staleOpenClawDevices: MatrixManagedDeviceInfo[];
-  currentOpenClawDevices: MatrixManagedDeviceInfo[];
+  stalePlayerOneDevices: MatrixManagedDeviceInfo[];
+  currentPlayerOneDevices: MatrixManagedDeviceInfo[];
 };
 
-const OPENCLAW_DEVICE_NAME_PREFIX = "OpenClaw ";
+const PLAYER_ONE_DEVICE_NAME_PREFIX = "Player One ";
 
-export function isOpenClawManagedMatrixDevice(displayName: string | null | undefined): boolean {
-  return displayName?.startsWith(OPENCLAW_DEVICE_NAME_PREFIX) === true;
+export function isPlayerOneManagedMatrixDevice(displayName: string | null | undefined): boolean {
+  return displayName?.startsWith(PLAYER_ONE_DEVICE_NAME_PREFIX) === true;
 }
 
 export function summarizeMatrixDeviceHealth(devices: MatrixManagedDeviceInfo[]): MatrixDeviceHealthSummary {
   const currentDeviceId = devices.find((device) => device.current)?.deviceId ?? null;
-  const openClawDevices = devices.filter((device) => isOpenClawManagedMatrixDevice(device.displayName));
+  const playerOneDevices = devices.filter((device) => isPlayerOneManagedMatrixDevice(device.displayName));
   return {
     currentDeviceId,
-    staleOpenClawDevices: openClawDevices.filter((device) => !device.current),
-    currentOpenClawDevices: openClawDevices.filter((device) => device.current),
+    stalePlayerOneDevices: playerOneDevices.filter((device) => !device.current),
+    currentPlayerOneDevices: playerOneDevices.filter((device) => device.current),
   };
 }

@@ -1,9 +1,9 @@
 // Stubs for the removed mac-only iMessage/BlueBubbles channel runtime.
-// Easy runs on Linux servers, so the bundled imessage/bluebubbles
+// Player One runs on Linux servers, so the bundled imessage/bluebubbles
 // extensions were excised from the fork. The PluginRuntime and CLI send
 // surfaces keep their shape (config typing, runtime wiring, send mapping),
 // but any attempt to actually use the channel fails with a clear error.
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { BaseProbeResult } from "../plugins/types.core.js";
 
 const IMESSAGE_REMOVED_MESSAGE =
@@ -21,7 +21,7 @@ export type IMessageSendOpts = {
   maxBytes?: number;
   timeoutMs?: number;
   chatId?: number;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
 };
 
 export type IMessageSendResult = {
@@ -42,7 +42,7 @@ export type MonitorIMessageOpts = {
   cliPath?: string;
   dbPath?: string;
   accountId?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   allowFrom?: Array<string | number>;
   groupAllowFrom?: Array<string | number>;
   includeAttachments?: boolean;

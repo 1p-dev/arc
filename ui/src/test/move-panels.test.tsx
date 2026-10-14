@@ -1,9 +1,9 @@
 /** @vitest-environment jsdom */
 
 /**
- * The two move panels: "Move to another Easy" on the Backup tab (the code,
+ * The two move panels: "Move to another Player One" on the Backup tab (the code,
  * its copy and revoke, the move part by part from this side) and "Pull from
- * another Easy" on the Restore tab (paste, the claimed summary and its
+ * another Player One" on the Restore tab (paste, the claimed summary and its
  * blockers, confirm, progress, every refusal in plain words), driven through
  * lane 5's own restore reducer.
  */
@@ -37,7 +37,7 @@ vi.mock("@/gateway/hooks", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const CODE = `easy-move-1.${"A".repeat(120)}`;
+const CODE = `player-one-move-1.${"A".repeat(120)}`;
 const SUMMARY = {
   sourceRuntimeVersion: "0.3.300",
   sourceInstanceLabel: "Old office",
@@ -97,7 +97,7 @@ afterEach(() => {
 describe("the move view", () => {
   it("knows a move code by its shape, and nothing else", () => {
     expect(looksLikeMoveCode(`  ${CODE}\n`)).toBe(true);
-    expect(looksLikeMoveCode("easy-move-1.short")).toBe(false);
+    expect(looksLikeMoveCode("player-one-move-1.short")).toBe(false);
     expect(looksLikeMoveCode("https://old.example.test")).toBe(false);
     expect(looksLikeMoveCode(`${CODE}!`)).toBe(false);
   });
@@ -159,7 +159,7 @@ describe("the move view", () => {
   });
 });
 
-describe("Move to another Easy", () => {
+describe("Move to another Player One", () => {
   it("can be pressed at once, while the size is still being measured, and goes straight to Preparing", async () => {
     let issue: (value: unknown) => void = () => undefined;
     state.gateway = fakeGateway({
@@ -340,7 +340,7 @@ function checksPassed(): NonNullable<ImportStatusResponse["preview"]> {
   };
 }
 
-describe("Pull from another Easy", () => {
+describe("Pull from another Player One", () => {
   it("refuses what is not a move code before asking anything", async () => {
     state.gateway = fakeGateway({});
     render(<PullHarness confirm={async () => undefined} cancel={async () => undefined} />);
@@ -370,7 +370,7 @@ describe("Pull from another Easy", () => {
     fireEvent.click(screen.getByRole("button", { name: /Pull/ }));
 
     expect(
-      await screen.findByText(/From old\.example\.test · Easy 0\.3\.300 · 4\.00 GB once restored · the whole instance/),
+      await screen.findByText(/From old\.example\.test · Player One 0\.3\.300 · 4\.00 GB once restored · the whole instance/),
     ).toBeTruthy();
     // The summary's own label is only what the old instance calls itself: the code's host is shown instead.
     expect(screen.queryByText(/Old office/)).toBeNull();
@@ -564,7 +564,7 @@ describe("Pull from another Easy", () => {
     // Never the paste field, and never "pulling" with nothing to press.
     expect(screen.queryByLabelText("Move code")).toBeNull();
     expect(
-      await screen.findByText(/From old\.example\.test · Easy 0\.3\.300 · 4\.00 GB once restored · the whole instance/),
+      await screen.findByText(/From old\.example\.test · Player One 0\.3\.300 · 4\.00 GB once restored · the whole instance/),
     ).toBeTruthy();
     expect(screen.queryByText(/carries on by itself/)).toBeNull();
     expect(state.gateway.request).toHaveBeenCalledWith("backup.pull.status", { importId: "imp1" });

@@ -16,17 +16,17 @@ env:
   IMAGE_NAME: ${{ github.repository }}/gateway
 
 jobs:
-  easy_vault:
+  player_one_vault:
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
-    uses: ./.github/workflows/easy-vault-build.yml
+    uses: ./.github/workflows/player-one-vault-build.yml
     secrets: inherit
 
   build-and-push:
-    needs: easy_vault
+    needs: player_one_vault
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -101,7 +101,7 @@ jobs:
             BUILD_VERSION=${{ steps.version.outputs.version }}
             BUILD_COMMIT=${{ github.sha }}
             CLAW_SHA=${{ steps.claw.outputs.sha }}
-            EASY_VAULT_SHA=${{ needs.easy_vault.outputs.image_tag }}
+            PLAYER_ONE_VAULT_SHA=${{ needs.player_one_vault.outputs.image_tag }}
           # Registry-backed layer cache: the GHA cache caps at 10GB per repo
           # (shared across all four workflows) and this build alone exceeds it,
           # so layers were self-evicting and "warm" builds ran cold.

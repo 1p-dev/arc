@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { createFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
 import {
   NO_BUILD_TRIGGER_ERROR,
@@ -17,7 +17,7 @@ import {
   registerFlowTriggerStatesForFlow,
   setFlowTriggerState,
 } from "../../runtime/src/flowdown/store/trigger-registry.js";
-import { runFlowCronTick } from "../../runtime/src/gateway/easy-registrations/flowCronScheduler.js";
+import { runFlowCronTick } from "../../runtime/src/gateway/player-one-registrations/flowCronScheduler.js";
 import { setFlowArtifactRuntimeDependenciesForTests } from "../../runtime/src/flowdown/runtime/artifact-runner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import {
@@ -37,10 +37,10 @@ import {
   registerFlowRuntimeGateway,
   resolveAcceptedBuildTriggerState,
   runFlowBuild,
-} from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
+} from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 import { commitAcceptedFlowBuild } from "../../runtime/src/flowdown/builds/commit.js";
 import { fireCompiledTrigger } from "../../runtime/src/flowdown/runtime/trigger-fire.js";
-import { registerFlowTriggerGateway } from "../../runtime/src/gateway/easy-registrations/flowTriggerRuntime.js";
+import { registerFlowTriggerGateway } from "../../runtime/src/gateway/player-one-registrations/flowTriggerRuntime.js";
 import {
   channelEventMatches,
   normaliseMessageReceivedEvent,
@@ -50,7 +50,7 @@ import {
   createFlowTriggersSetStateTool,
   createFlowTriggersTestFireTool,
 } from "../../runtime/src/agents/tools/flowdown/flow-triggers.js";
-import { createProject, flowProjectEntityId, setEntityProjects } from "easy/plugin-sdk/projects";
+import { createProject, flowProjectEntityId, setEntityProjects } from "player-one/plugin-sdk/projects";
 
 let tmpDir: string;
 let workspaceDir: string;
@@ -60,7 +60,7 @@ beforeEach(() => {
   workspaceDir = nodePath.join(tmpDir, "workspace");
   nodeFs.mkdirSync(workspaceDir, { recursive: true });
   setFlowBuildArtifactRootForTests(nodePath.join(tmpDir, "flowdown-builds"));
-  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "1p.db"));
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
   insertWorkspace("ws_test", workspaceDir);
   // Trigger firing here is about routing, not process isolation, which the
@@ -70,9 +70,9 @@ beforeEach(() => {
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setFlowArtifactRuntimeDependenciesForTests(null);
   setFlowBuildArtifactRootForTests(null);
   try {
@@ -621,7 +621,7 @@ describe("flow trigger runtime", () => {
     nodeFs.writeFileSync(
       artifactPath,
       [
-        "const input = JSON.parse(process.env.EASY_FLOW_INPUT_JSON || '{}');",
+        "const input = JSON.parse(process.env.PLAYER_ONE_FLOW_INPUT_JSON || '{}');",
         "console.log(JSON.stringify(input.payload.message));",
       ].join("\n"),
     );
@@ -1980,7 +1980,7 @@ describe("flow trigger runtime", () => {
     expect(listRuns({ workspaceId: "ws_test", flowName: "trigger-stale" })).toHaveLength(0);
   });
 
-  it("normalises Easy message_received event and context into Flowdown message shape", () => {
+  it("normalises Player One message_received event and context into Flowdown message shape", () => {
     const message = normaliseMessageReceivedEvent(
       {
         from: "telegram:sender-1",
@@ -2453,7 +2453,7 @@ describe("schedule-only compiled triggers", () => {
         workspaceId: "5d1c0e7a-2f4b-4c86-9a3d-0b7e6c5f4a21",
         flowName: "example-research-schedule",
         flowPath:
-          "/home/node/.openclaw/workspaces/example-workspace-registered/flows/example-research-schedule/FLOW.md",
+          "/home/node/.1p/workspaces/example-workspace-registered/flows/example-research-schedule/FLOW.md",
         index: 0,
         contract: { type: "schedule", cron: "0 10 * * 1,3,5", timezone: "UTC" },
       }),
@@ -2462,7 +2462,7 @@ describe("schedule-only compiled triggers", () => {
       legacyCompiledSubscriptionId({
         workspaceId: "e8151e04-a27f-4abb-aa7f-a253b0e27170",
         flowName: "subscription-nudge",
-        flowPath: "/home/operator/.openclaw/workspaces/main/flows/subscription-nudge/FLOW.md",
+        flowPath: "/home/operator/.1p/workspaces/main/flows/subscription-nudge/FLOW.md",
         index: 0,
         contract: {
           type: "event",

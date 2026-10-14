@@ -89,13 +89,13 @@ function writeFakeRuntimeBin(binDir: string, binName: string) {
 function withFakeRuntimeBin<T>(params: { binName: string; run: () => T }): T {
   return withFakeRuntimeBins({
     binNames: [params.binName],
-    tmpPrefix: `openclaw-${params.binName}-bin-`,
+    tmpPrefix: `player-one-${params.binName}-bin-`,
     run: params.run,
   });
 }
 
 function withFakeRuntimeBins<T>(params: { binNames: string[]; tmpPrefix?: string; run: () => T }): T {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), params.tmpPrefix ?? "easy-runtime-bins-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), params.tmpPrefix ?? "player-one-runtime-bins-"));
   const binDir = path.join(tmp, "bin");
   fs.mkdirSync(binDir, { recursive: true });
   for (const binName of params.binNames) {
@@ -171,25 +171,25 @@ const unsafeRuntimeInvocationCases: UnsafeRuntimeInvocationCase[] = [
   {
     name: "rejects bun package script names that do not bind a concrete file",
     binName: "bun",
-    tmpPrefix: "easy-bun-package-script-",
+    tmpPrefix: "player-one-bun-package-script-",
     command: ["bun", "run", "dev"],
   },
   {
     name: "rejects deno eval invocations that do not bind a concrete file",
     binName: "deno",
-    tmpPrefix: "easy-deno-eval-",
+    tmpPrefix: "player-one-deno-eval-",
     command: ["deno", "eval", "console.log('SAFE')"],
   },
   {
     name: "rejects tsx eval invocations that do not bind a concrete file",
     binName: "tsx",
-    tmpPrefix: "easy-tsx-eval-",
+    tmpPrefix: "player-one-tsx-eval-",
     command: ["tsx", "--eval", "console.log('SAFE')"],
   },
   {
     name: "rejects node inline import operands that cannot be bound to one stable file",
     binName: "node",
-    tmpPrefix: "easy-node-import-inline-",
+    tmpPrefix: "player-one-node-import-inline-",
     command: ["node", "--import=./preload.mjs", "./main.mjs"],
     setup: (tmp) => {
       fs.writeFileSync(path.join(tmp, "main.mjs"), 'console.log("SAFE")\n');
@@ -199,7 +199,7 @@ const unsafeRuntimeInvocationCases: UnsafeRuntimeInvocationCase[] = [
   {
     name: "rejects ruby require preloads that approval cannot bind completely",
     binName: "ruby",
-    tmpPrefix: "easy-ruby-require-",
+    tmpPrefix: "player-one-ruby-require-",
     command: ["ruby", "-r", "attacker", "./safe.rb"],
     setup: (tmp) => {
       fs.writeFileSync(path.join(tmp, "safe.rb"), 'puts "SAFE"\n');
@@ -208,7 +208,7 @@ const unsafeRuntimeInvocationCases: UnsafeRuntimeInvocationCase[] = [
   {
     name: "rejects ruby load-path flags that can redirect module resolution after approval",
     binName: "ruby",
-    tmpPrefix: "easy-ruby-load-path-",
+    tmpPrefix: "player-one-ruby-load-path-",
     command: ["ruby", "-I.", "./safe.rb"],
     setup: (tmp) => {
       fs.writeFileSync(path.join(tmp, "safe.rb"), 'puts "SAFE"\n');
@@ -217,7 +217,7 @@ const unsafeRuntimeInvocationCases: UnsafeRuntimeInvocationCase[] = [
   {
     name: "rejects perl module preloads that approval cannot bind completely",
     binName: "perl",
-    tmpPrefix: "easy-perl-module-preload-",
+    tmpPrefix: "player-one-perl-module-preload-",
     command: ["perl", "-MPreload", "./safe.pl"],
     setup: (tmp) => {
       fs.writeFileSync(path.join(tmp, "safe.pl"), 'print "SAFE\\n";\n');
@@ -226,7 +226,7 @@ const unsafeRuntimeInvocationCases: UnsafeRuntimeInvocationCase[] = [
   {
     name: "rejects perl load-path flags that can redirect module resolution after approval",
     binName: "perl",
-    tmpPrefix: "easy-perl-load-path-",
+    tmpPrefix: "player-one-perl-load-path-",
     command: ["perl", "-Ilib", "./safe.pl"],
     setup: (tmp) => {
       fs.writeFileSync(path.join(tmp, "safe.pl"), 'print "SAFE\\n";\n');
@@ -235,7 +235,7 @@ const unsafeRuntimeInvocationCases: UnsafeRuntimeInvocationCase[] = [
   {
     name: "rejects perl combined preload and load-path flags",
     binName: "perl",
-    tmpPrefix: "easy-perl-preload-load-path-",
+    tmpPrefix: "player-one-perl-preload-load-path-",
     command: ["perl", "-Ilib", "-MPreload", "./safe.pl"],
     setup: (tmp) => {
       fs.writeFileSync(path.join(tmp, "safe.pl"), 'print "SAFE\\n";\n');
@@ -244,7 +244,7 @@ const unsafeRuntimeInvocationCases: UnsafeRuntimeInvocationCase[] = [
   {
     name: "rejects shell payloads that hide mutable interpreter scripts",
     binName: "node",
-    tmpPrefix: "easy-inline-shell-node-",
+    tmpPrefix: "player-one-inline-shell-node-",
     command: ["sh", "-lc", "node ./run.js"],
     setup: (tmp) => {
       fs.writeFileSync(path.join(tmp, "run.js"), 'console.log("SAFE")\n');
@@ -310,7 +310,7 @@ describe("hardenApprovedExecutionPaths", () => {
 
   for (const testCase of cases) {
     it.runIf(process.platform !== "win32")(testCase.name, () => {
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "easy-approval-hardening-"));
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-approval-hardening-"));
       const oldPath = process.env.PATH;
       let pathToken: PathTokenSetup | null = null;
       if (testCase.withPathToken) {
@@ -563,7 +563,7 @@ describe("hardenApprovedExecutionPaths", () => {
         run: () => {
           withScriptOperandPlanFixture(
             {
-              tmpPrefix: "easy-approval-script-plan-",
+              tmpPrefix: "player-one-approval-script-plan-",
               fixture: runtimeCase,
               afterWrite: (fixture, tmp) => {
                 const executablePath = fixture.command[0];
@@ -586,7 +586,7 @@ describe("hardenApprovedExecutionPaths", () => {
   it("captures mutable shell script operands in approval plans", () => {
     withScriptOperandPlanFixture(
       {
-        tmpPrefix: "easy-approval-script-plan-",
+        tmpPrefix: "player-one-approval-script-plan-",
       },
       (fixture, tmp) => {
         expectMutableFileOperandApprovalPlan(fixture, tmp);
@@ -612,7 +612,7 @@ describe("hardenApprovedExecutionPaths", () => {
   }
 
   it("captures the real shell script operand after value-taking shell flags", () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "easy-shell-option-value-"));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-shell-option-value-"));
     try {
       const scriptPath = path.join(tmp, "run.sh");
       fs.writeFileSync(scriptPath, "#!/bin/sh\necho SAFE\n");

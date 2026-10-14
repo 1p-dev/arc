@@ -4,7 +4,7 @@ import { getCompletionScript } from "./completion-cli.js";
 
 function createCompletionProgram(): Command {
   const program = new Command();
-  program.name("openclaw");
+  program.name("1p");
   program.description("CLI root");
   program.option("-v, --verbose", "Verbose output");
 
@@ -21,9 +21,9 @@ describe("completion-cli", () => {
   it("generates zsh functions for nested subcommands", () => {
     const script = getCompletionScript("zsh", createCompletionProgram());
 
-    expect(script).toContain("_openclaw_gateway()");
-    expect(script).toContain("(status) _openclaw_gateway_status ;;");
-    expect(script).toContain("(restart) _openclaw_gateway_restart ;;");
+    expect(script).toContain("_player_one_gateway()");
+    expect(script).toContain("(status) _player_one_gateway_status ;;");
+    expect(script).toContain("(restart) _player_one_gateway_restart ;;");
     expect(script).toContain("--force[Force the action]");
   });
 
@@ -32,7 +32,7 @@ describe("completion-cli", () => {
 
     expect(script).toContain("if ($commandPath -eq 'gateway') {");
     expect(script).toContain("if ($commandPath -eq 'gateway status') {");
-    expect(script).not.toContain("if ($commandPath -eq 'openclaw gateway') {");
+    expect(script).not.toContain("if ($commandPath -eq '1p gateway') {");
     expect(script).toContain("$completions = @('status','restart','--force')");
   });
 

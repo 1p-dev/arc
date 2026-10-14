@@ -50,15 +50,15 @@ const haikuNumberSchema = {
 };
 
 function readInput() {
-  const raw = process.env.EASY_FLOW_INPUT_JSON || "{}";
+  const raw = process.env.PLAYER_ONE_FLOW_INPUT_JSON || "{}";
   try {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("EASY_FLOW_INPUT_JSON must be a JSON object");
+      throw new Error("PLAYER_ONE_FLOW_INPUT_JSON must be a JSON object");
     }
     return parsed;
   } catch (err) {
-    throw new Error(`Invalid EASY_FLOW_INPUT_JSON: ${errorMessage(err)}`);
+    throw new Error(`Invalid PLAYER_ONE_FLOW_INPUT_JSON: ${errorMessage(err)}`);
   }
 }
 
@@ -252,9 +252,9 @@ async function saveResult(result) {
 }
 
 async function runBusinessProcess(input) {
-  await log("info", "Haiku and random number file flow started", { flowName: process.env.EASY_FLOW_NAME || null });
+  await log("info", "Haiku and random number file flow started", { flowName: process.env.PLAYER_ONE_FLOW_NAME || null });
   await debugLog("Debug mode enabled", {
-    runId: process.env.EASY_RUN_ID || null,
+    runId: process.env.PLAYER_ONE_RUN_ID || null,
     hasLocalDebugLog: Boolean(DEBUG_LOG_PATH),
   });
 

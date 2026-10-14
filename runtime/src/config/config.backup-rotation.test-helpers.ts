@@ -3,10 +3,10 @@ import { expect } from "vitest";
 
 export const IS_WINDOWS = process.platform === "win32";
 
-export function resolveConfigPathFromTempState(fileName = "openclaw.json"): string {
-  const stateDir = process.env.EASY_STATE_DIR?.trim();
+export function resolveConfigPathFromTempState(fileName = "1p.json"): string {
+  const stateDir = process.env.PLAYER_ONE_STATE_DIR?.trim();
   if (!stateDir) {
-    throw new Error("Expected EASY_STATE_DIR to be set by withTempHome");
+    throw new Error("Expected PLAYER_ONE_STATE_DIR to be set by withTempHome");
   }
   return path.join(stateDir, fileName);
 }

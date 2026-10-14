@@ -17,13 +17,13 @@ const emptyStore = { version: 1, profiles: {} };
 const ensureAuthProfileStore = vi.hoisted(() => vi.fn());
 const listProfilesForProvider = vi.hoisted(() => vi.fn());
 
-vi.mock("easy/plugin-sdk/agent-runtime", async () => {
+vi.mock("player-one/plugin-sdk/agent-runtime", async () => {
   // The direct source module, not the mocked subpath, so the bundled helpers
   // still see the full agent-runtime surface (discovery.contract.test.ts).
   const actual = await import("../../plugin-sdk/agent-runtime.ts");
   return { ...actual, ensureAuthProfileStore, listProfilesForProvider };
 });
-vi.mock("easy/plugin-sdk/provider-auth", async (importOriginal) => {
+vi.mock("player-one/plugin-sdk/provider-auth", async (importOriginal) => {
   const actual = await importOriginal<object>();
   return { ...actual, ensureAuthProfileStore, listProfilesForProvider };
 });
@@ -37,7 +37,7 @@ const { ownsConnectableProviderType } = await import("../catalogue-hook-provider
 type HookEntry = { pluginId: string; flagged: boolean; declared: string[]; provider: ProviderPlugin };
 
 const bundledProviderManifests = loadPluginManifestRegistry({}).plugins.filter(
-  // A hook-only plugin (easy-models' catalogue suppression) owns no provider
+  // A hook-only plugin (player-one-models' catalogue suppression) owns no provider
   // type and has no catalog hook; registry.contract.test.ts pins the split.
   (plugin) => plugin.origin === "bundled" && ownsConnectableProviderType(plugin.providers),
 );
@@ -71,8 +71,8 @@ beforeEach(() => {
     vi.stubEnv(name, "");
   }
   vi.stubEnv("HOME", home);
-  vi.stubEnv("EASY_STATE_DIR", path.join(home, "state"));
-  vi.stubEnv("OPENCLAW_STATE_DIR", path.join(home, "state"));
+  vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(home, "state"));
+  vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(home, "state"));
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: unknown) => {

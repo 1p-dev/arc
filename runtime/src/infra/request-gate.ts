@@ -9,7 +9,7 @@
  *
  * States live in a globalThis registry so a bundle carrying a duplicate copy
  * of this module still shares ONE gate per key per process (same pattern as
- * the boot profiler's __easyBootLimiter).
+ * the boot profiler's __playerOneBootLimiter).
  *
  * Semantics:
  * - Admission is FIFO. `admitWithinMs` bounds the queue wait: a caller not
@@ -61,10 +61,10 @@ export type GateRunOptions = {
 
 function gateRegistry(): Map<string, GateState> {
   const g = globalThis as Record<string, unknown>;
-  let m = g.__easyRequestGates as Map<string, GateState> | undefined;
+  let m = g.__playerOneRequestGates as Map<string, GateState> | undefined;
   if (!m) {
     m = new Map();
-    g.__easyRequestGates = m;
+    g.__playerOneRequestGates = m;
   }
   return m;
 }

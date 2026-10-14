@@ -2,9 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { formatSkillsForPrompt, loadSkillsFromDir, type Skill } from "@earendil-works/pi-coding-agent/core/skills";
-import { resolveEasyManagedSkillsDir } from "../../canon/paths.js";
+import { resolvePlayerOneManagedSkillsDir } from "../../canon/paths.js";
 import { formatCliCommand } from "../../cli/command-format.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadEnabledClaudeBundleCommands } from "../../plugins/bundle-commands.js";
@@ -13,7 +13,7 @@ import { resolveSandboxPath } from "../sandbox-paths.js";
 import { resolveBundledSkillsDir } from "./bundled-dir.js";
 import { shouldIncludeSkill } from "./config.js";
 import { normalizeSkillFilter } from "./filter.js";
-import { parseFrontmatter, resolveEasyMetadata, resolveSkillInvocationPolicy } from "./frontmatter.js";
+import { parseFrontmatter, resolvePlayerOneMetadata, resolveSkillInvocationPolicy } from "./frontmatter.js";
 import { getSkillsInvalidationEpoch } from "./invalidation-epoch.js";
 import { resolvePluginSkillDirs } from "./plugin-skills.js";
 import { serializeByKey } from "./serialize.js";
@@ -89,7 +89,7 @@ function resolveSkillEntryParts(filePath: string): SkillEntryParts {
   }
   const parts: SkillEntryParts = {
     frontmatter,
-    metadata: resolveEasyMetadata(frontmatter),
+    metadata: resolvePlayerOneMetadata(frontmatter),
     invocation: resolveSkillInvocationPolicy(frontmatter),
   };
   if (stat) {
@@ -131,7 +131,7 @@ function debugSkillCommandOnce(messageKey: string, message: string, meta?: Recor
 
 function filterSkillEntries(
   entries: SkillEntry[],
-  config?: EasyConfig,
+  config?: PlayerOneConfig,
   skillFilter?: string[],
   eligibility?: SkillEligibilityContext,
 ): SkillEntry[] {
@@ -195,7 +195,7 @@ type ResolvedSkillsLimits = {
   maxSkillFileBytes: number;
 };
 
-function resolveSkillsLimits(config?: EasyConfig): ResolvedSkillsLimits {
+function resolveSkillsLimits(config?: PlayerOneConfig): ResolvedSkillsLimits {
   const limits = config?.skills?.limits;
   return {
     maxCandidatesPerRoot: limits?.maxCandidatesPerRoot ?? DEFAULT_MAX_CANDIDATES_PER_ROOT,
@@ -378,7 +378,7 @@ function unwrapLoadedSkills(loaded: unknown): Skill[] {
 function loadSkillEntries(
   workspaceDir: string,
   opts?: {
-    config?: EasyConfig;
+    config?: PlayerOneConfig;
     managedSkillsDir?: string;
     bundledSkillsDir?: string;
     projectSkillsDir?: string;
@@ -534,7 +534,7 @@ function loadSkillEntries(
   // dirs the skills watchers cover (or that are immutable at runtime, like the
   // bundled dir baked into the image) -- those go through the epoch-validated
   // shared cache. Workspace-local sources always load fresh: they are cheap
-  // (usually empty) and the Easy-project dir is not on the watch list.
+  // (usually empty) and the Player One-project dir is not on the watch list.
   const loadSkills = (params: {
     dir: string;
     source: string;
@@ -587,7 +587,7 @@ function loadSkillEntries(
     return skills;
   };
 
-  const managedSkillsDir = opts?.managedSkillsDir ?? resolveEasyManagedSkillsDir();
+  const managedSkillsDir = opts?.managedSkillsDir ?? resolvePlayerOneManagedSkillsDir();
   const workspaceSkillsDir = path.resolve(workspaceDir, "skills");
   const bundledSkillsDir = opts?.bundledSkillsDir ?? resolveBundledSkillsDir();
   const extraDirsRaw = opts?.config?.skills?.load?.extraDirs ?? [];
@@ -600,7 +600,7 @@ function loadSkillEntries(
 
   const managedSkills = loadSkills({
     dir: managedSkillsDir,
-    source: "openclaw-managed",
+    source: "player-one-managed",
     shareable: true,
   });
   // The bundled root is the shipped tree and the managed root is skills-sync's
@@ -613,7 +613,7 @@ function loadSkillEntries(
   const bundledSkills = bundledSkillsDir
     ? loadSkills({
         dir: bundledSkillsDir,
-        source: "openclaw-bundled",
+        source: "player-one-bundled",
         shareable: true,
         addsNothing: () => managedHoldsEverySkillIn(bundledSkillsDir, managedSkills, limits.maxCandidatesPerRoot),
         addsNothingKey: path.resolve(managedSkillsDir),
@@ -623,7 +623,7 @@ function loadSkillEntries(
     const resolved = resolveUserPath(dir);
     return loadSkills({
       dir: resolved,
-      source: "openclaw-extra",
+      source: "player-one-extra",
       shareable: true,
     });
   });
@@ -640,15 +640,15 @@ function loadSkillEntries(
   });
   const workspaceSkills = loadSkills({
     dir: workspaceSkillsDir,
-    source: "openclaw-workspace",
+    source: "player-one-workspace",
   });
   const projectSkills = opts?.projectSkillsDir
-    ? loadSkills({ dir: opts.projectSkillsDir, source: "easy-project" })
+    ? loadSkills({ dir: opts.projectSkillsDir, source: "player-one-project" })
     : [];
 
   const merged = new Map<string, Skill>();
   // Precedence: extra < bundled < managed < agents-skills-personal <
-  // agents-skills-project < workspace < active Easy project.
+  // agents-skills-project < workspace < active Player One project.
   for (const skill of extraSkills) {
     merged.set(skill.name, skill);
   }
@@ -722,7 +722,7 @@ export function formatSkillsCompact(skills: Skill[]): string {
 // Budget reserved for the compact-mode warning line prepended by the caller.
 const COMPACT_WARNING_OVERHEAD = 150;
 
-function applySkillsPromptLimits(params: { skills: Skill[]; config?: EasyConfig }): {
+function applySkillsPromptLimits(params: { skills: Skill[]; config?: PlayerOneConfig }): {
   skillsForPrompt: Skill[];
   truncated: boolean;
   compact: boolean;
@@ -811,7 +811,7 @@ export function buildWorkspaceSkillsPrompt(workspaceDir: string, opts?: Workspac
 }
 
 type WorkspaceSkillBuildOptions = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   managedSkillsDir?: string;
   bundledSkillsDir?: string;
   projectSkillsDir?: string;
@@ -859,9 +859,9 @@ function resolveWorkspaceSkillPromptState(
     return { eligible, prompt: "", resolvedSkills };
   }
   const truncationNote = truncated
-    ? `⚠️ Skills truncated: included ${skillsForPrompt.length} of ${resolvedSkills.length}${compact ? " (compact format, descriptions omitted)" : ""}. Run \`${formatCliCommand("openclaw skills check")}\` to audit.`
+    ? `⚠️ Skills truncated: included ${skillsForPrompt.length} of ${resolvedSkills.length}${compact ? " (compact format, descriptions omitted)" : ""}. Run \`${formatCliCommand("1p skills check")}\` to audit.`
     : compact
-      ? `⚠️ Skills catalog using compact format (descriptions omitted). Run \`${formatCliCommand("openclaw skills check")}\` to audit.`
+      ? `⚠️ Skills catalog using compact format (descriptions omitted). Run \`${formatCliCommand("1p skills check")}\` to audit.`
       : "";
   const prompt = [
     remoteNote,
@@ -876,7 +876,7 @@ function resolveWorkspaceSkillPromptState(
 export function resolveSkillsPromptForRun(params: {
   skillsSnapshot?: SkillSnapshot;
   entries?: SkillEntry[];
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir: string;
 }): string {
   const snapshotPrompt = params.skillsSnapshot?.prompt?.trim();
@@ -896,7 +896,7 @@ export function resolveSkillsPromptForRun(params: {
 export function loadWorkspaceSkillEntries(
   workspaceDir: string,
   opts?: {
-    config?: EasyConfig;
+    config?: PlayerOneConfig;
     managedSkillsDir?: string;
     bundledSkillsDir?: string;
     projectSkillsDir?: string;
@@ -947,7 +947,7 @@ function resolveSyncedSkillDestinationPath(params: {
 export async function syncSkillsToWorkspace(params: {
   sourceWorkspaceDir: string;
   targetWorkspaceDir: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   managedSkillsDir?: string;
   bundledSkillsDir?: string;
 }) {
@@ -1000,14 +1000,14 @@ export async function syncSkillsToWorkspace(params: {
   });
 }
 
-export function filterWorkspaceSkillEntries(entries: SkillEntry[], config?: EasyConfig): SkillEntry[] {
+export function filterWorkspaceSkillEntries(entries: SkillEntry[], config?: PlayerOneConfig): SkillEntry[] {
   return filterSkillEntries(entries, config);
 }
 
 export function buildWorkspaceSkillCommandSpecs(
   workspaceDir: string,
   opts?: {
-    config?: EasyConfig;
+    config?: PlayerOneConfig;
     managedSkillsDir?: string;
     bundledSkillsDir?: string;
     projectSkillsDir?: string;

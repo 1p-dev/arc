@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { onSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
 import {
   getSessionLocatorCatchupStats,
@@ -19,9 +19,9 @@ let originalStateDir: string | undefined;
 
 beforeEach(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "locator-catchup-"));
-  originalStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = tempDir;
-  setEasyDbPathForTests(path.join(tempDir, "easy.db"));
+  originalStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = tempDir;
+  setPlayerOneDbPathForTests(path.join(tempDir, "1p.db"));
   resetSessionLocatorCatchupRuntimeForTests();
   resetCompactionReportsStoreForTest();
 });
@@ -29,12 +29,12 @@ beforeEach(() => {
 afterEach(() => {
   resetSessionLocatorCatchupRuntimeForTests();
   resetCompactionReportsStoreForTest();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   if (originalStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = originalStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = originalStateDir;
   }
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
@@ -49,7 +49,7 @@ function transcriptEntry(index: number): Record<string, unknown> {
     message: {
       role,
       content: [{ type: "text", text: `message ${index}` }],
-      ...(role === "user" ? { openclawTurn: Math.ceil(index / 2) } : {}),
+      ...(role === "user" ? { playerOneTurn: Math.ceil(index / 2) } : {}),
     },
   };
 }
@@ -65,7 +65,7 @@ function seedLegacyLocator(params: {
   fs.writeFileSync(transcriptPath, `${lines.join("\n")}\n`, "utf8");
 
   const now = "2026-08-02T10:00:00.000Z";
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO session_index
          (sessionKey, sessionId, lastTextAt, createdAt, updatedAt)
@@ -76,11 +76,11 @@ function seedLegacyLocator(params: {
     limit: 1,
     sessionKey: params.sessionKey,
   });
-  getEasyDb().prepare(`UPDATE chat_history_index SET schemaVersion = 6 WHERE sessionId = ?`).run(params.sessionId);
-  getEasyDb()
+  getPlayerOneDb().prepare(`UPDATE chat_history_index SET schemaVersion = 6 WHERE sessionId = ?`).run(params.sessionId);
+  getPlayerOneDb()
     .prepare(`UPDATE chat_history_offsets SET entryId = NULL, turnNo = NULL WHERE sessionId = ?`)
     .run(params.sessionId);
-  getEasyDb().prepare(`DELETE FROM session_locator_state WHERE sessionKey = ?`).run(params.sessionKey);
+  getPlayerOneDb().prepare(`DELETE FROM session_locator_state WHERE sessionKey = ?`).run(params.sessionKey);
   return transcriptPath;
 }
 
@@ -90,7 +90,7 @@ function locatorState(sessionKey: string): {
   attempts: number;
   lastError: string | null;
 } {
-  return getEasyDb()
+  return getPlayerOneDb()
     .prepare(
       `SELECT state, cursorSeq, attempts, lastError
          FROM session_locator_state WHERE sessionKey = ?`,
@@ -127,7 +127,7 @@ describe("session locator background catch-up", () => {
       expect(locatorState(sessionKey)).toMatchObject({ state: "indexing", cursorSeq: 16 });
 
       // A resumed slice must never touch the completed prefix again.
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(
           `UPDATE chat_history_offsets SET byteStart = -1
             WHERE sessionId = ? AND seq <= 16`,
@@ -155,10 +155,10 @@ describe("session locator background catch-up", () => {
         lastError: null,
       });
       expect(
-        getEasyDb().prepare(`SELECT schemaVersion FROM chat_history_index WHERE sessionId = ?`).get(sessionId),
+        getPlayerOneDb().prepare(`SELECT schemaVersion FROM chat_history_index WHERE sessionId = ?`).get(sessionId),
       ).toEqual({ schemaVersion: 7 });
       expect(
-        getEasyDb()
+        getPlayerOneDb()
           .prepare(
             `SELECT entryId, turnNo FROM chat_history_offsets
               WHERE sessionId = ? AND seq = 33`,

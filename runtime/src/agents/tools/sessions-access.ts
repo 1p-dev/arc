@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { FALLBACK_AGENT_ID } from "../../gateway/http-utils.js";
 import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
@@ -20,7 +20,7 @@ export type SessionAccessAction = "history" | "send" | "list" | "status";
 
 export type SessionAccessResult = { allowed: true } | { allowed: false; error: string; status: "forbidden" };
 
-export function resolveSessionToolsVisibility(cfg: EasyConfig): SessionToolsVisibility {
+export function resolveSessionToolsVisibility(cfg: PlayerOneConfig): SessionToolsVisibility {
   const raw = (cfg.tools as { sessions?: { visibility?: unknown } } | undefined)?.sessions?.visibility;
   const value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (value === "self" || value === "tree" || value === "agent" || value === "all") {
@@ -30,7 +30,7 @@ export function resolveSessionToolsVisibility(cfg: EasyConfig): SessionToolsVisi
 }
 
 export function resolveEffectiveSessionToolsVisibility(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sandboxed: boolean;
 }): SessionToolsVisibility {
   const visibility = resolveSessionToolsVisibility(params.cfg);
@@ -44,12 +44,12 @@ export function resolveEffectiveSessionToolsVisibility(params: {
   return visibility;
 }
 
-export function resolveSandboxSessionToolsVisibility(cfg: EasyConfig): "spawned" | "all" {
+export function resolveSandboxSessionToolsVisibility(cfg: PlayerOneConfig): "spawned" | "all" {
   return cfg.agents?.defaults?.sandbox?.sessionToolsVisibility ?? "spawned";
 }
 
 export function resolveSandboxedSessionToolContext(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentSessionKey?: string;
   sandboxed?: boolean;
 }): {
@@ -110,7 +110,7 @@ export function isPassthroughAgentId(agentId: string | null | undefined): boolea
   return agentId === PASSTHROUGH_AGENT_ID;
 }
 
-export function createAgentToAgentPolicy(cfg: EasyConfig, opts?: { requesterSandboxed?: boolean }): AgentToAgentPolicy {
+export function createAgentToAgentPolicy(cfg: PlayerOneConfig, opts?: { requesterSandboxed?: boolean }): AgentToAgentPolicy {
   const routingA2A = cfg.tools?.agentToAgent;
   // Cross-agent messaging is ON by default in code -- every non-sandboxed,
   // non-passthrough agent can message every other. An operator can still hard

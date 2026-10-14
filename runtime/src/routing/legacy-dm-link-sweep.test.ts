@@ -2,18 +2,18 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 type TestWriteOptions = { baseline: string };
 type TestSnapshotRead = {
-  snapshot: { valid: boolean; resolved: EasyConfig };
+  snapshot: { valid: boolean; resolved: PlayerOneConfig };
   writeOptions: TestWriteOptions;
 };
 
 const writeConfigFileMock = vi.hoisted(() => vi.fn<(cfg: unknown, options?: unknown) => Promise<void>>(async () => {}));
 const readForWriteMock = vi.hoisted(() =>
   vi.fn<() => Promise<TestSnapshotRead>>(async () => ({
-    snapshot: { valid: true, resolved: {} as EasyConfig },
+    snapshot: { valid: true, resolved: {} as PlayerOneConfig },
     writeOptions: { baseline: "test" },
   })),
 );
@@ -55,18 +55,18 @@ const MARKER = { lastChannel: "telegram", lastTo: "telegram:555000123", lastAcco
 
 describe("runLegacyDeliveryLinkSweep", () => {
   let storePath: string;
-  let cfg: EasyConfig;
+  let cfg: PlayerOneConfig;
 
   async function writeStore(store: Record<string, unknown>) {
     await fs.writeFile(storePath, JSON.stringify(store), "utf-8");
   }
 
-  function configWith(extra: Partial<EasyConfig> = {}): EasyConfig {
+  function configWith(extra: Partial<PlayerOneConfig> = {}): PlayerOneConfig {
     return {
       session: { store: storePath },
       agents: { list: [{ id: "main" }] },
       ...extra,
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
   beforeEach(async () => {
@@ -76,10 +76,10 @@ describe("runLegacyDeliveryLinkSweep", () => {
     writeConfigFileMock.mockClear();
     readForWriteMock.mockClear();
     readForWriteMock.mockResolvedValue({
-      snapshot: { valid: true, resolved: {} as EasyConfig },
+      snapshot: { valid: true, resolved: {} as PlayerOneConfig },
       writeOptions: { baseline: "test" },
     });
-    vi.stubEnv("EASY_STATE_DIR", path.join(dir, "state"));
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(dir, "state"));
   });
 
   afterEach(() => {
@@ -92,7 +92,7 @@ describe("runLegacyDeliveryLinkSweep", () => {
     const summary = await runLegacyDeliveryLinkSweep({ cfg });
 
     expect(summary.written).toBe(1);
-    const written = writeConfigFileMock.mock.calls[0]?.[0] as EasyConfig | undefined;
+    const written = writeConfigFileMock.mock.calls[0]?.[0] as PlayerOneConfig | undefined;
     expect(written?.bindings).toEqual([
       expect.objectContaining({
         type: "delivery",
@@ -111,14 +111,14 @@ describe("runLegacyDeliveryLinkSweep", () => {
     await writeStore({ [MAIN_KEY]: MARKER });
     const otherBinding = { agentId: "main", match: { channel: "discord" } };
     readForWriteMock.mockResolvedValue({
-      snapshot: { valid: true, resolved: { bindings: [otherBinding] } as unknown as EasyConfig },
+      snapshot: { valid: true, resolved: { bindings: [otherBinding] } as unknown as PlayerOneConfig },
       writeOptions: { baseline: "test" },
     });
 
     const summary = await runLegacyDeliveryLinkSweep({ cfg });
 
     expect(summary.written).toBe(1);
-    const written = writeConfigFileMock.mock.calls[0]?.[0] as EasyConfig | undefined;
+    const written = writeConfigFileMock.mock.calls[0]?.[0] as PlayerOneConfig | undefined;
     expect(written?.bindings).toEqual([
       otherBinding,
       expect.objectContaining({ type: "delivery", sessionKey: MAIN_KEY }),
@@ -138,7 +138,7 @@ describe("runLegacyDeliveryLinkSweep", () => {
               destination: { channel: "telegram", accountId: "main", to: "555000123" },
             },
           ],
-        } as unknown as EasyConfig,
+        } as unknown as PlayerOneConfig,
       },
       writeOptions: { baseline: "test" },
     });
@@ -159,7 +159,7 @@ describe("runLegacyDeliveryLinkSweep", () => {
           destination: { channel: "telegram", accountId: "main", to: "555000123" },
         },
       ],
-    } as Partial<EasyConfig>);
+    } as Partial<PlayerOneConfig>);
 
     const summary = await runLegacyDeliveryLinkSweep({ cfg });
 
@@ -208,7 +208,7 @@ describe("runLegacyDeliveryLinkSweep", () => {
   it("refuses to write against an invalid config", async () => {
     await writeStore({ [MAIN_KEY]: MARKER });
     readForWriteMock.mockResolvedValue({
-      snapshot: { valid: false, resolved: {} as EasyConfig },
+      snapshot: { valid: false, resolved: {} as PlayerOneConfig },
       writeOptions: { baseline: "test" },
     });
 
@@ -235,7 +235,7 @@ describe("runLegacyDeliveryLinkSweep", () => {
 
   it("never throws when the session store is missing entirely", async () => {
     const summary = await runLegacyDeliveryLinkSweep({
-      cfg: { session: { store: "/nonexistent/sessions.json" } } as EasyConfig,
+      cfg: { session: { store: "/nonexistent/sessions.json" } } as PlayerOneConfig,
     });
 
     expect(summary.written).toBe(0);

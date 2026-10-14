@@ -2,7 +2,7 @@ import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
 import { resolveDefaultAgentWorkspaceDirSync } from "../../agents/registry/agent-workspace.js";
-import { easyWorkspaceStatePath } from "../../canon/paths.js";
+import { playerOneWorkspaceStatePath } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
 import { isDevFakeProviderEnabled } from "../../dev-fake/gate.js";
 import {
@@ -12,7 +12,7 @@ import {
   updateGateMainWorkspace,
 } from "../../infra/boot-state.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { getEasyBuildInfo as getBuildInfo } from "../../platform/build-info.js";
+import { getPlayerOneBuildInfo as getBuildInfo } from "../../platform/build-info.js";
 import { ensureGatewayWarmup, getGatewayWarmupState, type GatewayWarmupHost } from "../../platform/gateway-warmup.js";
 import { ensureOnboardingKickoff } from "../../platform/onboarding-kickoff.js";
 import {
@@ -22,7 +22,7 @@ import {
   skipUpdateGate,
   updateDbPath,
 } from "../../update-gate/index.js";
-import { resolveEasyShippedUpdatesDir } from "../../update-gate/shipped-updates-dir.js";
+import { resolvePlayerOneShippedUpdatesDir } from "../../update-gate/shipped-updates-dir.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -37,7 +37,7 @@ import type { GatewayRequestHandlers } from "./types.js";
  *
  * `onboarding.status` and the `update.*` verbs read the boot-published
  * state in `src/infra/boot-state.ts`, written by the runtime's own boot
- * sequence (`src/gateway/easy-boot.ts` -- the old `globalThis.__*` bridge
+ * sequence (`src/gateway/player-one-boot.ts` -- the old `globalThis.__*` bridge
  * retired with the plugin's `boot/init.ts`, chunk 23).
  * The config the default workspace is resolved from is the runtime's cached
  * config rather than the plugin's load-time snapshot.
@@ -107,7 +107,7 @@ const defaultWorkspace = () => resolveDefaultAgentWorkspaceDirSync(loadConfig())
 const onboardingCompleted = (): boolean => {
   if (!isOnboardingDone()) {
     try {
-      const statePath = easyWorkspaceStatePath(defaultWorkspace());
+      const statePath = playerOneWorkspaceStatePath(defaultWorkspace());
       const raw = fsSync.readFileSync(statePath, "utf-8");
       if (raw.includes('"setupCompletedAt"')) {
         setOnboardingDone(true);
@@ -176,7 +176,7 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
       const status = await readUpdateStatus({
         mainWorkspace: mainWs,
         currentVersion,
-        shippedUpdatesDir: resolveEasyShippedUpdatesDir(),
+        shippedUpdatesDir: resolvePlayerOneShippedUpdatesDir(),
         logger: log,
       });
       respond(true, status);
@@ -240,7 +240,7 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
       }
 
       const mainWs = updateGateMainWorkspace() ?? defaultWorkspace();
-      const workspace = nodePath.join(mainWs, ".openclaw", "dev-update-preview");
+      const workspace = nodePath.join(mainWs, ".1p", "dev-update-preview");
       if (params?.action === "clear") {
         delete (globalThis as any).__updateGateDevPreview;
         await fs.rm(workspace, { recursive: true, force: true });

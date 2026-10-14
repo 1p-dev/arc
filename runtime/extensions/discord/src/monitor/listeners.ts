@@ -8,13 +8,13 @@ import {
   ThreadUpdateListener,
   type User,
 } from "@buape/carbon";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { formatDurationSeconds } from "easy/plugin-sdk/infra-runtime";
-import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { danger, logVerbose } from "easy/plugin-sdk/runtime-env";
-import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
-import { readStoreAllowFromForDmPolicy, resolveDmGroupAccessWithLists } from "easy/plugin-sdk/security-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { formatDurationSeconds } from "player-one/plugin-sdk/infra-runtime";
+import { enqueueSystemEvent } from "player-one/plugin-sdk/infra-runtime";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { danger, logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
+import { readStoreAllowFromForDmPolicy, resolveDmGroupAccessWithLists } from "player-one/plugin-sdk/security-runtime";
 import {
   isDiscordGroupAllowedByPolicy,
   normalizeDiscordAllowList,
@@ -33,9 +33,9 @@ import { isThreadArchived } from "./thread-bindings.discord-api.js";
 import { closeDiscordThreadSessions } from "./thread-session-close.js";
 import { normalizeDiscordListenerTimeoutMs, runDiscordTaskWithTimeout } from "./timeouts.js";
 
-type LoadedConfig = ReturnType<typeof import("easy/plugin-sdk/config-runtime").loadConfig>;
-type RuntimeEnv = import("easy/plugin-sdk/runtime-env").RuntimeEnv;
-type Logger = ReturnType<typeof import("easy/plugin-sdk/runtime-env").createSubsystemLogger>;
+type LoadedConfig = ReturnType<typeof import("player-one/plugin-sdk/config-runtime").loadConfig>;
+type RuntimeEnv = import("player-one/plugin-sdk/runtime-env").RuntimeEnv;
+type Logger = ReturnType<typeof import("player-one/plugin-sdk/runtime-env").createSubsystemLogger>;
 
 export type DiscordMessageEvent = Parameters<MessageCreateListener["handle"]>[0];
 
@@ -716,7 +716,7 @@ type ThreadUpdateEvent = Parameters<ThreadUpdateListener["handle"]>[0];
 
 export class DiscordThreadUpdateListener extends ThreadUpdateListener {
   constructor(
-    private cfg: EasyConfig,
+    private cfg: PlayerOneConfig,
     private accountId: string,
     private logger?: Logger,
   ) {

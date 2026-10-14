@@ -4,7 +4,7 @@ description: "Router for connect, hook up, link or authenticate an account, and 
 tier: core
 tags: [credentials, connect, secret, api-key, vault, auth, account, oauth, routing, map, password, token, hook-up, authenticate]
 metadata:
-  easy:
+  player-one:
     emoji: "🔑"
     always: false
 disable-model-invocation: true

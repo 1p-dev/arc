@@ -6,7 +6,7 @@ compatibility: "Requires python3, curl, and network access to skillsmp.com, skil
 tier: deferred
 tags: [skills, install, search, create, build, test, validate, registry, manage, capabilities, plugins]
 metadata:
-  {"easy": {"emoji": "🧩"}, "requires-bins": "python3, curl"}
+  {"player-one": {"emoji": "🧩"}, "requires-bins": "python3, curl"}
 disable-model-invocation: true
 ---
 
@@ -35,7 +35,7 @@ Choose scope with the operator before writing:
 - **Current agent only:** install into the current workspace's `skills/` directory.
 - **Every agent on the instance:** install into the instance `custom-skills/` directory.
 
-Never install to bundled `~/.openclaw/skills/`, which is overwritten on redeploy. If the requested scope is unclear, ask rather than defaulting to a broader destination.
+Never install to bundled `~/.1p/skills/`, which is overwritten on redeploy. If the requested scope is unclear, ask rather than defaulting to a broader destination.
 
 ## Skill sources
 
@@ -45,7 +45,7 @@ Never install to bundled `~/.openclaw/skills/`, which is overwritten on redeploy
 | **SkillHub** | None | Keyword only | GitHub |
 | **ClawHub** | None | Semantic (vector) | Direct (no GitHub) |
 
-SkillsMP needs an API key from Player One vault. Load `vault-use` and run its requests through `easy-vault` with the item command reference. If no matching item or permission is available, default to SkillHub + ClawHub without blocking.
+SkillsMP needs an API key from Player One vault. Load `vault-use` and run its requests through `player-one-vault` with the item command reference. If no matching item or permission is available, default to SkillHub + ClawHub without blocking.
 
 ## Install mechanics, do not skip
 
@@ -70,5 +70,5 @@ In `scripts/` within this skill's folder:
 - **ClawHub `/file` endpoint returns raw text**, not JSON. Save the response body directly.
 - **SkillHub `id` field is not the file path.** Always fetch `/api/skills/{id}` for the real `skillPath` and `branch`.
 - **SkillsMP API key prefix:** `sk_live_skillsmp_`. Reject anything else immediately.
-- **Project destination uses `project_skills_admin`.** Workspace destination is `<workspace>/skills/{name}/`; bundled `~/.openclaw/skills/` is never a mutable destination.
+- **Project destination uses `project_skills_admin`.** Workspace destination is `<workspace>/skills/{name}/`; bundled `~/.1p/skills/` is never a mutable destination.
 - **Always include `User-Agent: Universal-Skills-Manager`** in curl requests. Cloudflare blocks bare requests.

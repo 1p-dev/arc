@@ -10,7 +10,7 @@
  *            trigger still run -- but nothing is dispatched to an agent.
  *
  * The setting is read from live config on every inbound rather than cached,
- * because the operator edits `openclaw.json` (or the channels card) between
+ * because the operator edits `1p.json` (or the channels card) between
  * messages and the next message must honour the new value.
  *
  * Resolution order, most specific first:
@@ -23,7 +23,7 @@
  * than towards a mailbox that quietly stops reaching its agent.
  */
 
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { DEFAULT_ACCOUNT_ID } from "../routing/session-key.js";
 
@@ -55,10 +55,10 @@ function readUnclaimed(section: unknown): InboundUnclaimedPolicy | undefined {
 /**
  * The account's unclaimed policy. `channel` is the canonical channel id as the
  * inbound hook context reports it (lower case), which is also the key channel
- * sections use in `openclaw.json`.
+ * sections use in `1p.json`.
  */
 export function resolveInboundUnclaimedPolicy(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string | undefined;
   accountId?: string;
 }): InboundUnclaimedPolicy {

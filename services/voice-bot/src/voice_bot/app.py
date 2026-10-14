@@ -24,8 +24,8 @@ from voice_bot.auth import (
     verify_voice_token,
 )
 from voice_bot.config import AppConfig, build_config_summary, load_config
-from voice_bot.control.easy import (
-    EasyControlError,
+from voice_bot.control.player_one import (
+    PlayerOneControlError,
     acknowledge_voice_session,
     end_voice_session,
     start_voice_session,
@@ -42,7 +42,7 @@ from voice_bot.models import SessionDescriptor
 from voice_bot.tunnel.endpoint import tunnel_endpoint
 from voice_bot.tunnel.registry import get_registry
 from voice_bot.version import get_version
-from voice_bot.wire import is_easy_target
+from voice_bot.wire import is_player_one_target
 
 config = load_config()
 
@@ -143,12 +143,12 @@ def _arm_pending_session_expiry(
                 return
             active_sessions.pop(session_id, None)
             if (
-                is_easy_target(config.chat.target)
+                is_player_one_target(config.chat.target)
                 and record.get("_end_gateway_session", True) is not False
             ):
                 try:
                     await end_voice_session(session)
-                except EasyControlError as exc:
+                except PlayerOneControlError as exc:
                     if exc.status_code != 404:
                         logger.warning(
                             "failed to expire pending gateway voice session status=%s",
@@ -275,7 +275,7 @@ def _authorise_start(session: SessionDescriptor, body: dict[str, Any]) -> None:
     ):
         return
 
-    if verified_tunnel is None and is_easy_target(config.chat.target):
+    if verified_tunnel is None and is_player_one_target(config.chat.target):
         if refuse(mode, "start", "gateway_not_connected", gateway_id):
             raise HTTPException(
                 status_code=503,
@@ -470,7 +470,7 @@ async def lifespan(app: FastAPI):
         _pending_session_expiry_tasks.clear()
 
 
-app = FastAPI(title="Easy Voice Bot", lifespan=lifespan)
+app = FastAPI(title="Player One Voice Bot", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -537,13 +537,13 @@ async def start_session(request: Request) -> dict[str, object]:
         (session.stt_credential_id or session.tts_credential_id)
         and (not session.stt_api_key or not session.tts_api_key)
     )
-    if is_easy_target(config.chat.target) and (
+    if is_player_one_target(config.chat.target) and (
         not prepared_session or needs_gateway_credentials
     ):
         try:
             session = await start_voice_session(session, config)
             gateway_session_started = True
-        except EasyControlError as exc:
+        except PlayerOneControlError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     # Browser-prepared callers carry credential IDs, never provider keys.
@@ -660,10 +660,10 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
         # preparation lease. Confirm either one only after the audio socket is
         # genuinely connected. Older runtimes reject control.ack with the
         # explicitly tolerated legacy 400 below.
-        if is_easy_target(config.chat.target):
+        if is_player_one_target(config.chat.target):
             try:
                 await acknowledge_voice_session(session)
-            except EasyControlError as exc:
+            except PlayerOneControlError as exc:
                 legacy_unknown_ack = (
                     exc.status_code == 400
                     and "unknown control action: ack" in str(exc).lower()
@@ -798,10 +798,10 @@ async def end_session(request: Request) -> dict[str, object]:
     # without ending the runtime session that the original call still owns.
     active_session["_end_gateway_session"] = end_gateway_session
 
-    if is_easy_target(config.chat.target) and end_gateway_session:
+    if is_player_one_target(config.chat.target) and end_gateway_session:
         try:
             await end_voice_session(session)
-        except EasyControlError as exc:
+        except PlayerOneControlError as exc:
             if exc.status_code != 404:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
         # The control request above has already handled runtime cleanup. Avoid

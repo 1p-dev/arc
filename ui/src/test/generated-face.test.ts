@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PERSON_AVATAR_URL, getAgentAvatarFallback, getAgentAvatarUrl, setGatewayBaseUrl } from "@/lib/agentAvatar";
-import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
+import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 import { GENERATED_FACE_PATH_PREFIX, GENERATED_FACE_VERSION, generatedFacePath } from "@/lib/generated-face";
 
 describe("the generated face", () => {
@@ -39,7 +39,7 @@ describe("the generated face", () => {
   });
 
   it("stays behind the brand mark, a harness's mark and the anonymous person", () => {
-    expect(getAgentAvatarFallback({ id: "main" })).toBe(EASY_MARK_DATA_URI);
+    expect(getAgentAvatarFallback({ id: "main" })).toBe(PLAYER_ONE_MARK_DATA_URI);
     expect(getAgentAvatarFallback({ id: "claude" })).toBe("/claude-logo.png");
     expect(getAgentAvatarFallback({ id: "contact:c1", person: true })).toBe(PERSON_AVATAR_URL);
   });

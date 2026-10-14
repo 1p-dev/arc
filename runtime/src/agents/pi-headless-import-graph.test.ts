@@ -185,9 +185,9 @@ registerHooks({
   },
 });
 
-process.env.EASY_TEST_HARNESS_PROVIDER = "1";
-process.env.EASY_AUTH_SINGLE_STORE = "0";
-process.env.EASY_AUTH_STORE_READONLY = "1";
+process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_STORE_READONLY = "1";
 
 const harnessPort = await new Promise((resolve, reject) => {
   const reservation = net.createServer();
@@ -202,12 +202,12 @@ const harnessPort = await new Promise((resolve, reject) => {
     reservation.close((error) => (error ? reject(error) : resolve(address.port)));
   });
 });
-process.env.EASY_TEST_HARNESS_PROVIDER_PORT = String(harnessPort);
+process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT = String(harnessPort);
 
-const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-headless-state-"));
-const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-headless-agent-"));
-const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-headless-workspace-"));
-process.env.EASY_STATE_DIR = stateDir;
+const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-headless-state-"));
+const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-headless-agent-"));
+const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-headless-workspace-"));
+process.env.PLAYER_ONE_STATE_DIR = stateDir;
 
 let stopTestHarnessServer;
 let closeProvidersStore;
@@ -219,7 +219,7 @@ try {
   ({ closeProvidersStore } = await import("./src/agents/providers/store.ts"));
 
   const registry = await discoverModels(new AuthProfilesCredentialStore({}), agentDir);
-  const model = registry.find("easy-test-harness", "responses-16k");
+  const model = registry.find("player-one-test-harness", "responses-16k");
   if (!model) {
     throw new Error("The production catalogue did not register the deterministic test model.");
   }
@@ -372,7 +372,7 @@ describe("headless Pi production import graph", () => {
   });
 
   it("disables Pi theme discovery for extension-backed resource loaders", async () => {
-    const root = mkdtempSync(path.join(os.tmpdir(), "easy-no-themes-"));
+    const root = mkdtempSync(path.join(os.tmpdir(), "player-one-no-themes-"));
     try {
       const [{ SettingsManager }, { createEmbeddedResourceLoader }] = await Promise.all([
         import("@earendil-works/pi-coding-agent/core/settings-manager"),
@@ -423,7 +423,7 @@ describe("headless Pi production import graph", () => {
     );
     expect(
       violations,
-      `The fresh process resolves modules only when Node evaluates them. Stock fallbacks may exist as literal dynamic imports, but catalogue creation and the first Easy session turn must not execute them. Forbidden resolution edges: ${JSON.stringify(forbiddenResolutionEdges)}`,
+      `The fresh process resolves modules only when Node evaluates them. Stock fallbacks may exist as literal dynamic imports, but catalogue creation and the first Player One session turn must not execute them. Forbidden resolution edges: ${JSON.stringify(forbiddenResolutionEdges)}`,
     ).toEqual([]);
   }, 120_000);
 });

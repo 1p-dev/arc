@@ -1,8 +1,8 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { AuthProfileStore } from "./types.js";
 
 export function resolveAuthProfileDisplayLabel(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   profileId: string;
 }): string {

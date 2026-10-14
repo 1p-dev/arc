@@ -1,8 +1,8 @@
 import type { ChannelType, Client, User } from "@buape/carbon";
-import type { ReplyToMode } from "easy/plugin-sdk/config-runtime";
-import type { SessionBindingRecord } from "easy/plugin-sdk/conversation-runtime";
-import type { HistoryEntry } from "easy/plugin-sdk/reply-history";
-import type { resolveAgentRoute } from "easy/plugin-sdk/routing";
+import type { ReplyToMode } from "player-one/plugin-sdk/config-runtime";
+import type { SessionBindingRecord } from "player-one/plugin-sdk/conversation-runtime";
+import type { HistoryEntry } from "player-one/plugin-sdk/reply-history";
+import type { resolveAgentRoute } from "player-one/plugin-sdk/routing";
 import type { DiscordChannelConfigResolved, DiscordGuildEntryResolved } from "./allow-list.js";
 import type { DiscordChannelInfo } from "./message-utils.js";
 import type { DiscordThreadBindingLookup } from "./reply-delivery.js";
@@ -11,14 +11,14 @@ import type { DiscordSenderIdentity } from "./sender-identity.js";
 export type { DiscordSenderIdentity } from "./sender-identity.js";
 import type { DiscordThreadChannel } from "./threading.js";
 
-export type LoadedConfig = ReturnType<typeof import("easy/plugin-sdk/config-runtime").loadConfig>;
-export type RuntimeEnv = import("easy/plugin-sdk/runtime-env").RuntimeEnv;
+export type LoadedConfig = ReturnType<typeof import("player-one/plugin-sdk/config-runtime").loadConfig>;
+export type RuntimeEnv = import("player-one/plugin-sdk/runtime-env").RuntimeEnv;
 
 export type DiscordMessageEvent = import("./listeners.js").DiscordMessageEvent;
 
 type DiscordMessagePreflightSharedFields = {
   cfg: LoadedConfig;
-  discordConfig: NonNullable<import("easy/plugin-sdk/config-runtime").EasyConfig["channels"]>["discord"];
+  discordConfig: NonNullable<import("player-one/plugin-sdk/config-runtime").PlayerOneConfig["channels"]>["discord"];
   accountId: string;
   token: string;
   runtime: RuntimeEnv;

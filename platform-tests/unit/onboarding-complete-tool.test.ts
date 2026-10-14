@@ -49,7 +49,7 @@ vi.mock("../../runtime/src/a2a/conversation/hosted-turn.js", async (importOrigin
 }));
 
 import { createOnboardingCompleteTool } from "../../runtime/src/agents/tools/onboarding-complete.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   getContact,
   getPrimaryContact,
@@ -70,7 +70,7 @@ function payload(result: { content: Array<{ type: string; text: string }> }): an
   return JSON.parse(result.content[0]!.text);
 }
 
-const stateFile = () => path.join(ws, ".openclaw", "workspace-state.json");
+const stateFile = () => path.join(ws, ".1p", "workspace-state.json");
 
 beforeEach(() => {
   ws = fs.mkdtempSync(path.join(os.tmpdir(), "lane22-onboard-"));
@@ -215,7 +215,7 @@ describe("onboarding_complete fills the operator's card", () => {
   it("creates the card with their name, language, time zone and notes, and writes no USER.md", async () => {
     firstRunWorkspace();
     const t = createOnboardingCompleteTool("main", "agent:main:aa:onboarding", ws);
-    const out = payload(await t.execute("t", { name: "Easy", emoji: "✨", operator: facts }));
+    const out = payload(await t.execute("t", { name: "Player One", emoji: "✨", operator: facts }));
 
     expect(out).toMatchObject({
       ok: true,
@@ -226,7 +226,7 @@ describe("onboarding_complete fills the operator's card", () => {
     expect(filled).toMatchObject({ displayName: "Ada Lovelace", language: "it", timezone: "Europe/Rome" });
     expect(readOperatorCardNotes(filled.id)?.agentNotes).toBe(facts.notes);
     // Nothing about the operator lands in a file: the workspace holds the marker only.
-    expect(workspaceFiles()).toEqual([".openclaw/workspace-state.json"]);
+    expect(workspaceFiles()).toEqual([".1p/workspace-state.json"]);
     expect(workspaceFiles().some((file) => /user\.md$/iu.test(file))).toBe(false);
   });
 
@@ -236,7 +236,7 @@ describe("onboarding_complete fills the operator's card", () => {
     const t = createOnboardingCompleteTool("main", "agent:main:aa:onboarding", ws);
 
     for (const operator of [undefined, { name: "Ada" }]) {
-      const out = payload(await t.execute("t", { name: "Easy", ...(operator ? { operator } : {}) }));
+      const out = payload(await t.execute("t", { name: "Player One", ...(operator ? { operator } : {}) }));
       // The browser's language comes back as a hint to confirm, never as the answer.
       expect(out).toMatchObject({ ok: false, reason: "language_required", languageHint: "it" });
     }

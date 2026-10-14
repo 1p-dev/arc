@@ -1,4 +1,4 @@
-import { normalizeAccountId, normalizeOptionalAccountId } from "easy/plugin-sdk/account-id";
+import { normalizeAccountId, normalizeOptionalAccountId } from "player-one/plugin-sdk/account-id";
 
 const MATRIX_SCOPED_ENV_SUFFIXES = [
   "HOMESERVER",

@@ -8,7 +8,7 @@ export type { ChatChannelId } from "./ids.js";
 export type ChatChannelMeta = ChannelMeta;
 
 const WEBSITE_URL = "https://openclaw.ai";
-const REGISTRY_STATE = Symbol.for("openclaw.pluginRegistryState");
+const REGISTRY_STATE = Symbol.for("player-one.pluginRegistryState");
 
 type RegisteredChannelPluginEntry = {
   plugin: {

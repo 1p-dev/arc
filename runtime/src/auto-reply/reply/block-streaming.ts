@@ -1,5 +1,5 @@
 import { getChannelPlugin, normalizeChannelId } from "../../channels/plugins/index.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { BlockStreamingCoalesceConfig } from "../../config/types.js";
 import { resolveAccountEntry } from "../../routing/account-lookup.js";
 import { normalizeAccountId } from "../../routing/session-key.js";
@@ -21,7 +21,7 @@ function normalizeChunkProvider(provider?: string): TextChunkProvider | undefine
   return normalized as TextChunkProvider;
 }
 
-function resolveProviderChunkContext(cfg: EasyConfig | undefined, provider?: string, accountId?: string | null) {
+function resolveProviderChunkContext(cfg: PlayerOneConfig | undefined, provider?: string, accountId?: string | null) {
   const providerKey = normalizeChunkProvider(provider);
   const providerId = providerKey ? normalizeChannelId(providerKey) : null;
   const providerChunkLimit = providerId ? getChannelPlugin(providerId)?.outbound?.textChunkLimit : undefined;
@@ -37,7 +37,7 @@ type ProviderBlockStreamingConfig = {
 };
 
 function resolveProviderBlockStreamingCoalesce(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   providerKey?: TextChunkProvider;
   accountId?: string | null;
 }): BlockStreamingCoalesceConfig | undefined {
@@ -86,7 +86,7 @@ export function clampPositiveInteger(value: unknown, fallback: number, bounds: {
 }
 
 export function resolveEffectiveBlockStreamingConfig(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   provider?: string;
   accountId?: string | null;
   chunking?: BlockStreamingChunking;
@@ -132,7 +132,7 @@ export function resolveEffectiveBlockStreamingConfig(params: {
 }
 
 export function resolveBlockStreamingChunking(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   provider?: string,
   accountId?: string | null,
 ): BlockStreamingChunking {
@@ -162,7 +162,7 @@ export function resolveBlockStreamingChunking(
 }
 
 export function resolveBlockStreamingCoalescing(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   provider?: string,
   accountId?: string | null,
   chunking?: {

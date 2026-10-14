@@ -3,7 +3,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import {
   MINIMAX_API_BASE_URL,
@@ -137,23 +137,23 @@ async function removeDirWithRetry(dir: string): Promise<void> {
 
 async function withOnboardEnv(prefix: string, run: (ctx: OnboardEnv) => Promise<void>): Promise<void> {
   const tempHome = await makeTempWorkspace(prefix);
-  const configPath = path.join(tempHome, "openclaw.json");
+  const configPath = path.join(tempHome, "1p.json");
   const runtime = createThrowingRuntime();
 
   try {
     await withEnvAsync(
       {
         HOME: tempHome,
-        EASY_STATE_DIR: tempHome,
-        EASY_CONFIG_PATH: configPath,
-        EASY_SKIP_CHANNELS: "1",
-        EASY_SKIP_GMAIL_WATCHER: "1",
-        EASY_SKIP_CRON: "1",
-        EASY_SKIP_CANVAS_HOST: "1",
-        EASY_GATEWAY_TOKEN: undefined,
-        EASY_GATEWAY_PASSWORD: undefined,
+        PLAYER_ONE_STATE_DIR: tempHome,
+        PLAYER_ONE_CONFIG_PATH: configPath,
+        PLAYER_ONE_SKIP_CHANNELS: "1",
+        PLAYER_ONE_SKIP_GMAIL_WATCHER: "1",
+        PLAYER_ONE_SKIP_CRON: "1",
+        PLAYER_ONE_SKIP_CANVAS_HOST: "1",
+        PLAYER_ONE_GATEWAY_TOKEN: undefined,
+        PLAYER_ONE_GATEWAY_PASSWORD: undefined,
         CUSTOM_API_KEY: undefined,
-        EASY_DISABLE_CONFIG_CACHE: "1",
+        PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
       },
       async () => {
         await run({ configPath, runtime });
@@ -241,7 +241,7 @@ async function resolveStoredSecret(params: {
   }
   const integrationId = `provider:${(params.provider ?? "").trim().toLowerCase()}`;
   return await resolveSecretRefString(ref, {
-    config: {} as EasyConfig,
+    config: {} as PlayerOneConfig,
     env: process.env,
     vaultResolver: createVaultSecretRefResolver({
       principalType: "integration",
@@ -270,7 +270,7 @@ async function expectApiKeyProfile(params: {
   expect(profile?.type).toBe("api_key");
   if (profile?.type === "api_key") {
     expect(profile.provider).toBe(params.provider);
-    // Never inline plaintext, always a native Easy VaultRef.
+    // Never inline plaintext, always a native Player One VaultRef.
     expect(profile.key).toBeUndefined();
     expect(profile.keyRef).toMatchObject({ source: "vault", provider: "easy" });
     expect(
@@ -292,7 +292,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("stores MiniMax API key and uses global baseUrl by default", async () => {
-    await withOnboardEnv("easy-onboard-minimax-", async (env) => {
+    await withOnboardEnv("player-one-onboard-minimax-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         authChoice: "minimax-global-api",
         minimaxApiKey: "sk-minimax-test", // pragma: allowlist secret
@@ -312,7 +312,7 @@ describe("onboard (non-interactive): provider auth", () => {
 
   // The CN pay-as-you-go endpoint waits for CNY prices; a China account connects the Token Plan instead.
   it("stores a MiniMax Token Plan key under the Token Plan provider", async () => {
-    await withOnboardEnv("easy-onboard-minimax-token-plan-", async (env) => {
+    await withOnboardEnv("player-one-onboard-minimax-token-plan-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         authChoice: "minimax-token-plan-key",
         minimaxTokenPlanKey: "sk-cp-minimax-test", // pragma: allowlist secret
@@ -336,7 +336,7 @@ describe("onboard (non-interactive): provider auth", () => {
         [`${ZAI_GLOBAL_BASE_URL}/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: 200,
       },
       async (fetchMock) =>
-        await withOnboardEnv("easy-onboard-zai-", async (env) => {
+        await withOnboardEnv("player-one-onboard-zai-", async (env) => {
           const cfg = await runOnboardingAndReadConfig(env, {
             authChoice: "zai-api-key",
             zaiApiKey: "zai-test-key", // pragma: allowlist secret
@@ -363,7 +363,7 @@ describe("onboard (non-interactive): provider auth", () => {
         [`${ZAI_CODING_CN_BASE_URL}/chat/completions::${ZAI_OTHER_MODEL_ID}`]: 200,
       },
       async (fetchMock) =>
-        await withOnboardEnv("easy-onboard-zai-cn-", async (env) => {
+        await withOnboardEnv("player-one-onboard-zai-cn-", async (env) => {
           const cfg = await runOnboardingAndReadConfig(env, {
             authChoice: "zai-coding-cn",
             zaiApiKey: "zai-test-key", // pragma: allowlist secret
@@ -382,7 +382,7 @@ describe("onboard (non-interactive): provider auth", () => {
         [`${ZAI_CODING_GLOBAL_BASE_URL}/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: 200,
       },
       async (fetchMock) =>
-        await withOnboardEnv("easy-onboard-zai-coding-global-", async (env) => {
+        await withOnboardEnv("player-one-onboard-zai-coding-global-", async (env) => {
           const cfg = await runOnboardingAndReadConfig(env, {
             authChoice: "zai-coding-global",
             zaiApiKey: "zai-test-key", // pragma: allowlist secret
@@ -396,7 +396,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("stores xAI API key and sets default model", async () => {
-    await withOnboardEnv("easy-onboard-xai-", async (env) => {
+    await withOnboardEnv("player-one-onboard-xai-", async (env) => {
       const rawKey = "xai-test-\r\nkey";
       const cfg = await runOnboardingAndReadConfig(env, {
         authChoice: "xai-api-key",
@@ -411,7 +411,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("infers Mistral auth choice from --mistral-api-key and sets default model", async () => {
-    await withOnboardEnv("easy-onboard-mistral-infer-", async (env) => {
+    await withOnboardEnv("player-one-onboard-mistral-infer-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         mistralApiKey: "mistral-test-key", // pragma: allowlist secret
       });
@@ -428,7 +428,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("stores Volcano Engine API key and sets default model", async () => {
-    await withOnboardEnv("easy-onboard-volcengine-", async (env) => {
+    await withOnboardEnv("player-one-onboard-volcengine-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         authChoice: "volcengine-api-key",
         volcengineApiKey: "volcengine-test-key", // pragma: allowlist secret
@@ -439,7 +439,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("infers BytePlus auth choice from --byteplus-api-key and sets default model", async () => {
-    await withOnboardEnv("easy-onboard-byteplus-infer-", async (env) => {
+    await withOnboardEnv("player-one-onboard-byteplus-infer-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         byteplusApiKey: "byteplus-test-key", // pragma: allowlist secret
       });
@@ -449,7 +449,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("stores Vercel AI Gateway API key and sets default model", async () => {
-    await withOnboardEnv("openclaw-onboard-ai-gateway-", async (env) => {
+    await withOnboardEnv("player-one-onboard-ai-gateway-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         authChoice: "ai-gateway-api-key",
         aiGatewayApiKey: "gateway-test-key", // pragma: allowlist secret
@@ -467,7 +467,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("stores token auth profile", async () => {
-    await withOnboardEnv("easy-onboard-token-", async ({ configPath, runtime }) => {
+    await withOnboardEnv("player-one-onboard-token-", async ({ configPath, runtime }) => {
       const cleanToken = `sk-ant-oat01-${"a".repeat(80)}`;
       const token = `${cleanToken.slice(0, 30)}\r${cleanToken.slice(30)}`;
 
@@ -500,7 +500,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("stores OpenAI API key and sets OpenAI default model", async () => {
-    await withOnboardEnv("easy-onboard-openai-", async (env) => {
+    await withOnboardEnv("player-one-onboard-openai-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         authChoice: "openai-api-key",
         openaiApiKey: "sk-openai-test", // pragma: allowlist secret
@@ -513,7 +513,7 @@ describe("onboard (non-interactive): provider auth", () => {
   it.each([
     {
       name: "anthropic",
-      prefix: "easy-onboard-ref-flag-anthropic-",
+      prefix: "player-one-onboard-ref-flag-anthropic-",
       authChoice: "apiKey",
       optionKey: "anthropicApiKey",
       flagName: "--anthropic-api-key",
@@ -521,7 +521,7 @@ describe("onboard (non-interactive): provider auth", () => {
     },
     {
       name: "openai",
-      prefix: "easy-onboard-ref-flag-openai-",
+      prefix: "player-one-onboard-ref-flag-openai-",
       authChoice: "openai-api-key",
       optionKey: "openaiApiKey",
       flagName: "--openai-api-key",
@@ -529,7 +529,7 @@ describe("onboard (non-interactive): provider auth", () => {
     },
     {
       name: "openrouter",
-      prefix: "easy-onboard-ref-flag-openrouter-",
+      prefix: "player-one-onboard-ref-flag-openrouter-",
       authChoice: "openrouter-api-key",
       optionKey: "openrouterApiKey",
       flagName: "--openrouter-api-key",
@@ -537,7 +537,7 @@ describe("onboard (non-interactive): provider auth", () => {
     },
     {
       name: "xai",
-      prefix: "easy-onboard-ref-flag-xai-",
+      prefix: "player-one-onboard-ref-flag-xai-",
       authChoice: "xai-api-key",
       optionKey: "xaiApiKey",
       flagName: "--xai-api-key",
@@ -545,7 +545,7 @@ describe("onboard (non-interactive): provider auth", () => {
     },
     {
       name: "volcengine",
-      prefix: "easy-onboard-ref-flag-volcengine-",
+      prefix: "player-one-onboard-ref-flag-volcengine-",
       authChoice: "volcengine-api-key",
       optionKey: "volcengineApiKey",
       flagName: "--volcengine-api-key",
@@ -553,7 +553,7 @@ describe("onboard (non-interactive): provider auth", () => {
     },
     {
       name: "byteplus",
-      prefix: "easy-onboard-ref-flag-byteplus-",
+      prefix: "player-one-onboard-ref-flag-byteplus-",
       authChoice: "byteplus-api-key",
       optionKey: "byteplusApiKey",
       flagName: "--byteplus-api-key",
@@ -594,7 +594,7 @@ describe("onboard (non-interactive): provider auth", () => {
   );
 
   it("stores the detected env alias as keyRef for both OpenCode runtime providers", async () => {
-    await withOnboardEnv("easy-onboard-ref-opencode-alias-", async ({ runtime }) => {
+    await withOnboardEnv("player-one-onboard-ref-opencode-alias-", async ({ runtime }) => {
       await withEnvAsync(
         {
           OPENCODE_API_KEY: undefined,
@@ -626,7 +626,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("configures vLLM via the provider plugin in non-interactive mode", async () => {
-    await withOnboardEnv("easy-onboard-vllm-non-interactive-", async (env) => {
+    await withOnboardEnv("player-one-onboard-vllm-non-interactive-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         authChoice: "vllm",
         customBaseUrl: "http://127.0.0.1:8100/v1",
@@ -656,7 +656,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("configures SGLang via the provider plugin in non-interactive mode", async () => {
-    await withOnboardEnv("easy-onboard-sglang-non-interactive-", async (env) => {
+    await withOnboardEnv("player-one-onboard-sglang-non-interactive-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         authChoice: "sglang",
         customBaseUrl: "http://127.0.0.1:31000/v1",
@@ -686,7 +686,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("stores LiteLLM API key and sets no default model", async () => {
-    await withOnboardEnv("easy-onboard-litellm-", async (env) => {
+    await withOnboardEnv("player-one-onboard-litellm-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         authChoice: "litellm-api-key",
         litellmApiKey: "litellm-test-key", // pragma: allowlist secret
@@ -707,14 +707,14 @@ describe("onboard (non-interactive): provider auth", () => {
   it.each([
     {
       name: "stores Cloudflare AI Gateway API key and metadata",
-      prefix: "openclaw-onboard-cf-gateway-",
+      prefix: "player-one-onboard-cf-gateway-",
       options: {
         authChoice: "cloudflare-ai-gateway-api-key",
       },
     },
     {
       name: "infers Cloudflare auth choice from API key flags",
-      prefix: "openclaw-onboard-cf-gateway-infer-",
+      prefix: "player-one-onboard-cf-gateway-infer-",
       options: {},
     },
   ])("$name", async ({ prefix, options }) => {
@@ -748,7 +748,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("infers Together auth choice from --together-api-key and sets default model", async () => {
-    await withOnboardEnv("easy-onboard-together-infer-", async (env) => {
+    await withOnboardEnv("player-one-onboard-together-infer-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         togetherApiKey: "together-test-key", // pragma: allowlist secret
       });
@@ -766,7 +766,7 @@ describe("onboard (non-interactive): provider auth", () => {
 
   // Per-token Qianfan has no rows until the catalogue carries CNY prices, so the key is stored and no model is seeded.
   it("infers QIANFAN auth choice from --qianfan-api-key and stores the key", async () => {
-    await withOnboardEnv("easy-onboard-qianfan-infer-", async (env) => {
+    await withOnboardEnv("player-one-onboard-qianfan-infer-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         qianfanApiKey: "qianfan-test-key", // pragma: allowlist secret
       });
@@ -783,7 +783,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("infers Model Studio auth choice from --modelstudio-api-key and sets default model", async () => {
-    await withOnboardEnv("easy-onboard-modelstudio-infer-", async (env) => {
+    await withOnboardEnv("player-one-onboard-modelstudio-infer-", async (env) => {
       const cfg = await runOnboardingAndReadConfig(env, {
         modelstudioApiKey: "modelstudio-test-key", // pragma: allowlist secret
       });
@@ -801,7 +801,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("configures a custom provider from non-interactive flags", async () => {
-    await withOnboardEnv("easy-onboard-custom-provider-", async ({ configPath, runtime }) => {
+    await withOnboardEnv("player-one-onboard-custom-provider-", async ({ configPath, runtime }) => {
       await runNonInteractiveSetupWithDefaults(runtime, {
         authChoice: "custom-api-key",
         customBaseUrl: "https://llm.example.com/v1",
@@ -823,7 +823,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("infers custom provider auth choice from custom flags", async () => {
-    await withOnboardEnv("easy-onboard-custom-provider-infer-", async ({ configPath, runtime }) => {
+    await withOnboardEnv("player-one-onboard-custom-provider-infer-", async ({ configPath, runtime }) => {
       await runNonInteractiveSetupWithDefaults(runtime, {
         customBaseUrl: "https://models.custom.local/v1",
         customModelId: "local-large",
@@ -840,7 +840,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("uses CUSTOM_API_KEY env fallback for non-interactive custom provider auth", async () => {
-    await withOnboardEnv("easy-onboard-custom-provider-env-fallback-", async ({ configPath, runtime }) => {
+    await withOnboardEnv("player-one-onboard-custom-provider-env-fallback-", async ({ configPath, runtime }) => {
       process.env.CUSTOM_API_KEY = "custom-env-key"; // pragma: allowlist secret
       await runCustomLocalNonInteractive(runtime);
       expect(await readCustomLocalProviderApiKey(configPath)).toBe("custom-env-key");
@@ -848,7 +848,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("stores CUSTOM_API_KEY env ref for non-interactive custom provider auth in ref mode", async () => {
-    await withOnboardEnv("easy-onboard-custom-provider-env-ref-", async ({ configPath, runtime }) => {
+    await withOnboardEnv("player-one-onboard-custom-provider-env-ref-", async ({ configPath, runtime }) => {
       process.env.CUSTOM_API_KEY = "custom-env-key"; // pragma: allowlist secret
       await runCustomLocalNonInteractive(runtime, {
         secretInputMode: "ref", // pragma: allowlist secret
@@ -862,7 +862,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("fails fast for custom provider ref mode when --custom-api-key is set but CUSTOM_API_KEY env is missing", async () => {
-    await withOnboardEnv("easy-onboard-custom-provider-ref-flag-", async ({ runtime }) => {
+    await withOnboardEnv("player-one-onboard-custom-provider-ref-flag-", async ({ runtime }) => {
       const providedSecret = "custom-inline-key-should-not-leak"; // pragma: allowlist secret
       await withEnvAsync({ CUSTOM_API_KEY: undefined }, async () => {
         let thrown: Error | undefined;
@@ -888,7 +888,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("uses matching profile fallback for non-interactive custom provider auth", async () => {
-    await withOnboardEnv("easy-onboard-custom-provider-profile-fallback-", async ({ configPath, runtime }) => {
+    await withOnboardEnv("player-one-onboard-custom-provider-profile-fallback-", async ({ configPath, runtime }) => {
       await upsertAuthProfile({
         profileId: `${CUSTOM_LOCAL_PROVIDER_ID}:default`,
         credential: {
@@ -903,7 +903,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("fails custom provider auth when compatibility is invalid", async () => {
-    await withOnboardEnv("easy-onboard-custom-provider-invalid-compat-", async ({ runtime }) => {
+    await withOnboardEnv("player-one-onboard-custom-provider-invalid-compat-", async ({ runtime }) => {
       await expect(
         runNonInteractiveSetupWithDefaults(runtime, {
           authChoice: "custom-api-key",
@@ -917,7 +917,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("fails custom provider auth when explicit provider id is invalid", async () => {
-    await withOnboardEnv("easy-onboard-custom-provider-invalid-id-", async ({ runtime }) => {
+    await withOnboardEnv("player-one-onboard-custom-provider-invalid-id-", async ({ runtime }) => {
       await expect(
         runNonInteractiveSetupWithDefaults(runtime, {
           authChoice: "custom-api-key",
@@ -933,7 +933,7 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("fails inferred custom auth when required flags are incomplete", async () => {
-    await withOnboardEnv("easy-onboard-custom-provider-missing-required-", async ({ runtime }) => {
+    await withOnboardEnv("player-one-onboard-custom-provider-missing-required-", async ({ runtime }) => {
       await expect(
         runNonInteractiveSetupWithDefaults(runtime, {
           customApiKey: "custom-test-key", // pragma: allowlist secret

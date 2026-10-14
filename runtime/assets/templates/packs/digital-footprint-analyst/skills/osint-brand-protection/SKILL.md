@@ -2,7 +2,7 @@
 name: osint-brand-protection
 parent: footprint-core
 description: Brand-abuse investigation — triage lookalike domains by weaponization signals, cluster attacker infra, and package takedowns that registrars actually action.
-metadata: {"easy": {"emoji": "🛡️", "always": false}}
+metadata: {"player-one": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

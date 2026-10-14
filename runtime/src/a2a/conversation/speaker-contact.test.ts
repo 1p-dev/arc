@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveOrchestrationDbPath } from "../../easy-db/orchestration-store-path.js";
-import { closeOrchestrationDb, getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { resolveOrchestrationDbPath } from "../../player-one-db/orchestration-store-path.js";
+import { closeOrchestrationDb, getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import {
   CONNECTIONS_LIST_ID,
   CONNECTIONS_LIST_NAME,

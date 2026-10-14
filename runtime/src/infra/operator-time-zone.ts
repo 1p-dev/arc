@@ -21,7 +21,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { easyStatePath } from "../canon/paths.js";
+import { playerOneStatePath } from "../canon/paths.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { checkIanaTimeZone, type TimeZoneCheck } from "./iana-time-zone.js";
 import { readOperatorCardFacts } from "./operator-card-facts.js";
@@ -34,13 +34,13 @@ export type OperatorTimeZone = {
 
 type OperatorTimeZoneState = { hint?: string };
 
-const state = resolveGlobalSingleton<OperatorTimeZoneState>(Symbol.for("easy.operatorTimeZone"), () => ({}));
+const state = resolveGlobalSingleton<OperatorTimeZoneState>(Symbol.for("player-one.operatorTimeZone"), () => ({}));
 
 /** The file the hint survives a restart in, under the state directory. */
 export const OPERATOR_TIME_ZONE_HINT_FILENAME = "operator-timezone-hint.json";
 
 function hintPath(): string {
-  return easyStatePath(OPERATOR_TIME_ZONE_HINT_FILENAME);
+  return playerOneStatePath(OPERATOR_TIME_ZONE_HINT_FILENAME);
 }
 
 /**

@@ -1292,7 +1292,7 @@ function ProjectHeaderEditor({
               </Button>
             ) : null}
             <AssistExplainButton
-              prompt={`Explain what a project is in Easy, using "${project.name}" as the example: what it groups together, what changes while it is selected, and when I should make another one.`}
+              prompt={`Explain what a project is in Player One, using "${project.name}" as the example: what it groups together, what changes while it is selected, and when I should make another one.`}
               title={`Help with ${project.name}`}
             />
           </div>

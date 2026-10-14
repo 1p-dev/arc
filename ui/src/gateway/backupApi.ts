@@ -207,7 +207,7 @@ export function selectionToWire(
 export function describeBackupError(err: unknown): string {
   if (err instanceof BackupRpcError) {
     if (/unknown method/i.test(err.message)) {
-      return "Backup isn't available on this runtime. Update Easy, then try again.";
+      return "Backup isn't available on this runtime. Update Player One, then try again.";
     }
     const blockers = err.blockers;
     if (blockers.length > 0) {

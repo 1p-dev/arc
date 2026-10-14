@@ -2,7 +2,7 @@
 name: mobile-release
 parent: mobile-core
 description: "How to clear the store gate and roll out without bricking prod: the real rejection list, phased-release halt mechanics both stores hide, and where the OTA boundary actually is."
-metadata: {"easy": {"emoji": "🚀", "always": false}}
+metadata: {"player-one": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

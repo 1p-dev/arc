@@ -458,10 +458,10 @@ function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
       color: STORAGE_SYSTEM_COLOR,
       truncated: false,
       description: scanTruncated
-        ? "Everything the categories below do not account for, including files Easy could not identify. One category hit its scan limit, so some of this belongs to it."
+        ? "Everything the categories below do not account for, including files Player One could not identify. One category hit its scan limit, so some of this belongs to it."
         : mount.sharesRootFilesystem === true
-          ? "The operating system, and anything else on this disk outside Easy's own folders. Files Easy cannot identify are counted here too, so this is not all system files."
-          : "Everything the categories below do not account for, including files Easy could not identify. The operating system is on a different disk, so it is not in here.",
+          ? "The operating system, and anything else on this disk outside Player One's own folders. Files Player One cannot identify are counted here too, so this is not all system files."
+          : "Everything the categories below do not account for, including files Player One could not identify. The operating system is on a different disk, so it is not in here.",
     });
   }
   for (const entry of entries) {
@@ -482,7 +482,7 @@ function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
       unreadable: entry.unreadable === true,
       ...(entry.children?.length ? { children: entry.children } : {}),
       description: entry.unreadable
-        ? "Easy is not permitted to read this folder, so its size is counted in the leftover segment instead."
+        ? "Player One is not permitted to read this folder, so its size is counted in the leftover segment instead."
         : entry.truncated
           ? "The scan hit its limit here, so the real size is larger."
           : undefined,
@@ -835,9 +835,9 @@ const SYSTEM_ASSIST_DEF = defineAssist({
     "The Resources page: the machine's live resource monitor. Memory used against the machine's limit, " +
     "CPU, a pressure state (ok / elevated / high / critical), history graphs with pressure and restart " +
     "markers, a storage bar per disk broken into what is filling it (with a System share for everything " +
-    "outside Easy's own folders) plus a Clean up storage button that hands the job to the operator's agent, " +
+    "outside Player One's own folders) plus a Clean up storage button that hands the job to the operator's agent, " +
     "managed Chrome runtime and tab state, agent use and the ownership-proved " +
-    "browser process footprint, the processes using the most memory, Easy's own runtime split, and " +
+    "browser process footprint, the processes using the most memory, Player One's own runtime split, and " +
     "protected command memory. The header gauge links straight to each detailed section.",
   context:
     "The `ui-system` skill is the page layer. For a live reading or a recommendation while the operator " +
@@ -1189,7 +1189,7 @@ export default function SystemResources() {
             <NoticeText>
               <span className="font-medium">Workload protection: {governor.posture}.</span>{" "}
               {governor.mode === "dark"
-                ? "Easy is observing these restrictions without enforcing them."
+                ? "Player One is observing these restrictions without enforcing them."
                 : governor.restrictions.join(" ") || "Background work is being reduced until pressure clears."}
             </NoticeText>
           </Notice>
@@ -1700,10 +1700,10 @@ export default function SystemResources() {
               ) : managedBrowserSessions.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
                   {managedBrowserProcessCount !== null && managedBrowserProcessCount > 0
-                    ? "Managed Chrome processes are present, but Easy could not match them to a running profile."
+                    ? "Managed Chrome processes are present, but Player One could not match them to a running profile."
                     : managedBrowserProcessCount === 0
                       ? "No managed Chrome process is running."
-                      : "Easy could not inspect the managed Chrome process state."}
+                      : "Player One could not inspect the managed Chrome process state."}
                 </p>
               ) : (
                 <div className="overflow-x-auto">
@@ -1749,7 +1749,7 @@ export default function SystemResources() {
                 <p className="text-xs text-muted-foreground">
                   {externalBrowserSessions} externally managed browser
                   {externalBrowserSessions === 1 ? " session is" : " sessions are"} visible but
-                  excluded because Easy cannot prove process ownership.
+                  excluded because Player One cannot prove process ownership.
                 </p>
               ) : null}
 
@@ -1808,7 +1808,7 @@ export default function SystemResources() {
                       not by itself evidence of a leak. Live JS shows the objects the app is
                       actively retaining.
                     </InfoHint>
-                    Easy itself is using {formatBytes(snapshot.gateway.rssBytes)} resident memory.
+                    Player One itself is using {formatBytes(snapshot.gateway.rssBytes)} resident memory.
                   </span>
                 ) : null}
               </>

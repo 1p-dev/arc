@@ -3,7 +3,7 @@
  *
  * On 2026-09-06 the 0.3.195 shakedown of tenant-1a2b3c4e took the tenant pod out
  * for five minutes: the kubelet evicted it for node memory pressure with
- * `Container agency-agent was using 4426160Ki, request is 1536Mi`. The
+ * `Container player-one was using 4426160Ki, request is 1536Mi`. The
  * container's own cgroup limit is 6 GiB and the node's allocatable memory is
  * 5.77 GiB, so the container was nowhere near a limit it can never reach; the
  * NODE ran out. The whole rise happened inside the 45 seconds of the burst --
@@ -298,37 +298,37 @@ describe("what a concurrent burst holds", () => {
   beforeAll(async () => {
     envSnapshot = captureEnv([
       "HOME",
-      "EASY_STATE_DIR",
-      "EASY_CONFIG_PATH",
-      "EASY_GATEWAY_TOKEN",
-      "EASY_SKIP_CHANNELS",
-      "EASY_SKIP_GMAIL_WATCHER",
-      "EASY_SKIP_CRON",
-      "EASY_SKIP_CANVAS_HOST",
-      "EASY_SKIP_BROWSER_CONTROL_SERVER",
-      "EASY_TEST_HARNESS_PROVIDER",
-      "EASY_TEST_HARNESS_PROVIDER_PORT",
-      "EASY_TEST_FILE_LOG",
+      "PLAYER_ONE_STATE_DIR",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_GATEWAY_TOKEN",
+      "PLAYER_ONE_SKIP_CHANNELS",
+      "PLAYER_ONE_SKIP_GMAIL_WATCHER",
+      "PLAYER_ONE_SKIP_CRON",
+      "PLAYER_ONE_SKIP_CANVAS_HOST",
+      "PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER",
+      "PLAYER_ONE_TEST_HARNESS_PROVIDER",
+      "PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT",
+      "PLAYER_ONE_TEST_FILE_LOG",
       MINIMAL_TEST_GATEWAY_ENV,
     ]);
 
-    tempHome = await fsp.mkdtemp(path.join(os.tmpdir(), "easy-memory-burst-home-"));
+    tempHome = await fsp.mkdtemp(path.join(os.tmpdir(), "player-one-memory-burst-home-"));
     process.env.HOME = tempHome;
-    process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
-    delete process.env.EASY_CONFIG_PATH;
-    process.env.EASY_SKIP_CHANNELS = "1";
-    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
-    process.env.EASY_SKIP_CRON = "1";
-    process.env.EASY_SKIP_CANVAS_HOST = "1";
-    process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
+    process.env.PLAYER_ONE_STATE_DIR = path.join(tempHome, ".1p");
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_SKIP_CHANNELS = "1";
+    process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER = "1";
+    process.env.PLAYER_ONE_SKIP_CRON = "1";
+    process.env.PLAYER_ONE_SKIP_CANVAS_HOST = "1";
+    process.env.PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER = "1";
     // The full boot, for the same reason the readiness lane takes it: the
     // resource monitor, the governor and the notice subscribers are part of
     // what a burst costs.
     process.env[MINIMAL_TEST_GATEWAY_ENV] = "0";
-    process.env.EASY_TEST_FILE_LOG = "1";
+    process.env.PLAYER_ONE_TEST_FILE_LOG = "1";
 
-    process.env.EASY_TEST_HARNESS_PROVIDER = "1";
-    process.env.EASY_TEST_HARNESS_PROVIDER_PORT = String(await pickFreePort());
+    process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
+    process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT = String(await pickFreePort());
     const harness = ensureTestHarnessServerStarted();
     if (!harness) {
       throw new Error("the test harness provider did not start");
@@ -339,14 +339,14 @@ describe("what a concurrent burst holds", () => {
     await waitUntilListening(harness.server);
 
     const token = `memory-${process.pid}`;
-    process.env.EASY_GATEWAY_TOKEN = token;
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = token;
 
     const workspaceDir = path.join(tempHome, "openclaw");
     await fsp.mkdir(workspaceDir, { recursive: true });
-    const configDir = path.join(tempHome, ".openclaw");
+    const configDir = path.join(tempHome, ".1p");
     await fsp.mkdir(configDir, { recursive: true });
     const logFile = path.join(tempHome, "gateway.log");
-    const configPath = path.join(configDir, "openclaw.json");
+    const configPath = path.join(configDir, "1p.json");
 
     const cfg = {
       agents: {
@@ -361,7 +361,7 @@ describe("what a concurrent burst holds", () => {
     };
 
     await fsp.writeFile(configPath, `${JSON.stringify(cfg, null, 2)}\n`);
-    process.env.EASY_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
     resetLogger();
 
     const started = await startGatewayWithClient({

@@ -6,7 +6,7 @@ import {
   type MessagingTarget,
   type MessagingTargetKind,
   type MessagingTargetParseOptions,
-} from "easy/plugin-sdk/channel-targets";
+} from "player-one/plugin-sdk/channel-targets";
 
 export type SlackTargetKind = MessagingTargetKind;
 
@@ -47,7 +47,7 @@ export function parseSlackTarget(raw: string, options: SlackTargetParseOptions =
   }
   // A bare user id names that person's direct message with the app, as
   // `user:<id>` does: a send to one already opens the DM (send.ts). Read as a
-  // channel, Easy's copy of what it sent the operator (whose operator alert
+  // channel, Player One's copy of what it sent the operator (whose operator alert
   // address is a bare user id) was filed under a channel session apart from
   // the direct one the operator writes in, splitting one DM in two (mai,
   // 2026-10-02). A `D…` DM channel id is still read as a channel.

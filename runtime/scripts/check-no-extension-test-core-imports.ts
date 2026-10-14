@@ -7,11 +7,11 @@ import { collectFilesSync, relativeToCwd } from "./check-file-utils.js";
 const FORBIDDEN_PATTERNS: Array<{ pattern: RegExp; hint: string }> = [
   {
     pattern: /["'](?:easy|openclaw)\/plugin-sdk["']/,
-    hint: "Use easy/plugin-sdk/<subpath> instead of the monolithic root entry.",
+    hint: "Use player-one/plugin-sdk/<subpath> instead of the monolithic root entry.",
   },
   {
     pattern: /["'](?:easy|openclaw)\/plugin-sdk\/test-utils["']/,
-    hint: "Use easy/plugin-sdk/testing for the public extension test surface.",
+    hint: "Use player-one/plugin-sdk/testing for the public extension test surface.",
   },
   {
     pattern: /["'](?:easy|openclaw)\/plugin-sdk\/compat["']/,
@@ -23,7 +23,7 @@ const FORBIDDEN_PATTERNS: Array<{ pattern: RegExp; hint: string }> = [
   },
   {
     pattern: /["'](?:\.\.\/)+(?:src\/test-utils\/)[^"']+["']/,
-    hint: "Use test/helpers/extensions/* for repo-only helpers, or easy/plugin-sdk/testing for public surfaces.",
+    hint: "Use test/helpers/extensions/* for repo-only helpers, or player-one/plugin-sdk/testing for public surfaces.",
   },
   {
     pattern: /["'](?:\.\.\/)+(?:src\/plugins\/types\.js)["']/,

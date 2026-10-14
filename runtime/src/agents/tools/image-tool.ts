@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "../../media-understanding/bundled-providers.js";
 import { defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { getMediaUnderstandingProvider } from "../../media-understanding/provider-registry.js";
@@ -105,7 +105,7 @@ function resolveImageToolMaxTokens(modelMaxTokens: number | undefined, requested
  *   - then the curated catalogue's image-capable flagship per provider
  */
 export function resolveImageModelConfigForTool(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir: string;
 }): ImageModelConfig | null {
   // Note: We intentionally do NOT gate based on primarySupportsImages here.
@@ -147,7 +147,7 @@ export function resolveImageModelConfigForTool(params: {
   });
 }
 
-function pickMaxBytes(cfg?: EasyConfig, maxBytesMb?: number): number | undefined {
+function pickMaxBytes(cfg?: PlayerOneConfig, maxBytesMb?: number): number | undefined {
   if (typeof maxBytesMb === "number" && Number.isFinite(maxBytesMb) && maxBytesMb > 0) {
     return Math.floor(maxBytesMb * 1024 * 1024);
   }
@@ -164,7 +164,7 @@ type ImageSandboxConfig = {
 };
 
 async function runImagePrompt(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir: string;
   imageModelConfig: ImageModelConfig;
   modelOverride?: string;
@@ -177,7 +177,7 @@ async function runImagePrompt(params: {
   attempts: Array<{ provider: string; model: string; error: string }>;
 }> {
   const effectiveCfg = applyImageModelConfigDefaults(params.cfg, params.imageModelConfig);
-  const providerCfg: EasyConfig = effectiveCfg ?? {};
+  const providerCfg: PlayerOneConfig = effectiveCfg ?? {};
   const providerRegistry = imageToolProviderDeps.buildProviderRegistry(undefined, providerCfg);
 
   const result = await runWithImageModelFallback({
@@ -266,7 +266,7 @@ async function runImagePrompt(params: {
 }
 
 export function createImageTool(options?: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   sandbox?: ImageSandboxConfig;

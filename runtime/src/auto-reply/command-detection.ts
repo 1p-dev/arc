@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import {
   type CommandNormalizeOptions,
   listChatCommands,
@@ -7,7 +7,7 @@ import {
 } from "./commands-registry.js";
 import { isAbortTrigger } from "./reply/abort-primitives.js";
 
-export function hasControlCommand(text?: string, cfg?: EasyConfig, options?: CommandNormalizeOptions): boolean {
+export function hasControlCommand(text?: string, cfg?: PlayerOneConfig, options?: CommandNormalizeOptions): boolean {
   if (!text) {
     return false;
   }
@@ -41,7 +41,7 @@ export function hasControlCommand(text?: string, cfg?: EasyConfig, options?: Com
   return false;
 }
 
-export function isControlCommandMessage(text?: string, cfg?: EasyConfig, options?: CommandNormalizeOptions): boolean {
+export function isControlCommandMessage(text?: string, cfg?: PlayerOneConfig, options?: CommandNormalizeOptions): boolean {
   if (!text) {
     return false;
   }
@@ -73,7 +73,7 @@ export function hasInlineCommandTokens(text?: string): boolean {
 
 export function shouldComputeCommandAuthorized(
   text?: string,
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
   options?: CommandNormalizeOptions,
 ): boolean {
   return isControlCommandMessage(text, cfg, options) || hasInlineCommandTokens(text);

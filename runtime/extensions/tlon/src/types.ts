@@ -3,8 +3,8 @@ import {
   listCombinedAccountIds,
   normalizeAccountId,
   resolveMergedAccountConfig,
-} from "easy/plugin-sdk/account-resolution";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/account-resolution";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 
 type TlonAccountConfig = {
   name?: string;
@@ -47,12 +47,12 @@ export type TlonResolvedAccount = {
   ownerShip: string | null;
 };
 
-function resolveTlonChannelConfig(cfg: EasyConfig): TlonAccountConfig | undefined {
+function resolveTlonChannelConfig(cfg: PlayerOneConfig): TlonAccountConfig | undefined {
   return cfg.channels?.tlon as TlonAccountConfig | undefined;
 }
 
 function resolveMergedTlonAccountConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   accountId: string,
 ): Record<string, unknown> & TlonAccountConfig {
   const channel = resolveTlonChannelConfig(cfg);
@@ -67,7 +67,7 @@ function resolveMergedTlonAccountConfig(
   });
 }
 
-export function resolveTlonAccount(cfg: EasyConfig, accountId?: string | null): TlonResolvedAccount {
+export function resolveTlonAccount(cfg: PlayerOneConfig, accountId?: string | null): TlonResolvedAccount {
   const resolvedAccountId = normalizeAccountId(accountId);
   const base = resolveTlonChannelConfig(cfg);
 
@@ -130,7 +130,7 @@ export function resolveTlonAccount(cfg: EasyConfig, accountId?: string | null): 
   };
 }
 
-export function listTlonAccountIds(cfg: EasyConfig): string[] {
+export function listTlonAccountIds(cfg: PlayerOneConfig): string[] {
   const base = resolveTlonChannelConfig(cfg);
   if (!base) {
     return [];

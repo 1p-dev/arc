@@ -21,7 +21,7 @@
  *
  * ## The port is the fact this proves for a pair
  *
- * `EASY_TEST_HARNESS_PROVIDER_PORT` is asserted to be this instance's own and
+ * `PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT` is asserted to be this instance's own and
  * NOT the default: two instances on one port share one scenario space, and the
  * failure that produces is silent step-stealing between them. Proving it on one
  * instance is cheap; discovering it on a pair costs the run.
@@ -38,7 +38,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TEST_HARNESS_DEFAULT_PORT } from "../../src/agents/test-harness/catalog.js";
 import { scaleTestTimeout } from "../helpers/timeout-scale.js";
-import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "./easy-instance.js";
+import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
 import {
   HARNESS_RESPONSES_MODEL,
   type HarnessProvider,
@@ -59,14 +59,14 @@ const TURN_DEADLINE_MS = scaleTestTimeout(420_000);
 type PatchResult = { resolved?: { modelProvider?: string; model?: string } };
 
 describe("a host agent answering from the model harness", () => {
-  let instance: EasyInstance;
+  let instance: PlayerOneInstance;
   let harness: HarnessProvider;
   let sessionKey: string;
   let patched: PatchResult;
 
   beforeAll(async () => {
     harness = await reserveHarnessProvider();
-    instance = await startEasyInstance({
+    instance = await startPlayerOneInstance({
       name: "harness",
       // The provider registers during boot, and an agent has to be provisioned
       // before a model can be set on it. Minimal cannot show either.
@@ -74,7 +74,7 @@ describe("a host agent answering from the model harness", () => {
       startTimeoutMs: BOOT_TIMEOUT_MS,
       // The callback form, so a PAIR gives each instance its own port from the
       // same call site rather than sharing the default.
-      env: ({ httpUrl }) => ({ EASY_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
+      env: ({ httpUrl }) => ({ PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
     });
     await waitForProvisionedAgent(instance);
     // Provisioned is not idle. See `waitForResponsiveInstance`: the boot's own
@@ -157,8 +157,8 @@ describe("a host agent answering from the model harness", () => {
     { timeout: TEST_TIMEOUT_MS },
     async () => {
       expect(harness.port).not.toBe(TEST_HARNESS_DEFAULT_PORT);
-      expect(instance.env.EASY_TEST_HARNESS_PROVIDER).toBe("1");
-      expect(instance.env.EASY_TEST_HARNESS_PROVIDER_PORT).toBe(String(harness.port));
+      expect(instance.env.PLAYER_ONE_TEST_HARNESS_PROVIDER).toBe("1");
+      expect(instance.env.PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT).toBe(String(harness.port));
       // The control plane answering on that port is the provider being in this
       // child at all -- an env variable the boot ignored would leave it silent.
       await expect(harnessIsServing(harness.origin)).resolves.toBe(true);

@@ -1,5 +1,5 @@
 import type * as Lark from "@larksuiteoapi/node-sdk";
-import type { EasyPluginApi } from "../runtime-api.js";
+import type { PlayerOnePluginApi } from "../runtime-api.js";
 import { resolveFeishuAccount } from "./accounts.js";
 import { createFeishuClient } from "./client.js";
 import { resolveToolsConfig } from "./tools-config.js";
@@ -12,7 +12,7 @@ function normalizeOptionalAccountId(value: string | undefined): string | undefin
   return trimmed ? trimmed : undefined;
 }
 
-function readConfiguredDefaultAccountId(config: EasyPluginApi["config"]): string | undefined {
+function readConfiguredDefaultAccountId(config: PlayerOnePluginApi["config"]): string | undefined {
   const value = (config?.channels?.feishu as { defaultAccount?: unknown } | undefined)?.defaultAccount;
   if (typeof value !== "string") {
     return undefined;
@@ -21,7 +21,7 @@ function readConfiguredDefaultAccountId(config: EasyPluginApi["config"]): string
 }
 
 export function resolveFeishuToolAccount(params: {
-  api: Pick<EasyPluginApi, "config">;
+  api: Pick<PlayerOnePluginApi, "config">;
   executeParams?: AccountAwareParams;
   defaultAccountId?: string;
 }): ResolvedFeishuAccount {
@@ -38,7 +38,7 @@ export function resolveFeishuToolAccount(params: {
 }
 
 export function createFeishuToolClient(params: {
-  api: Pick<EasyPluginApi, "config">;
+  api: Pick<PlayerOnePluginApi, "config">;
   executeParams?: AccountAwareParams;
   defaultAccountId?: string;
 }): Lark.Client {

@@ -5,7 +5,7 @@ import { applyReplyToMessageFlag, readReplyToMessageFlag } from "./reply-to-mess
 describe("reply-to message metadata", () => {
   it("reads stored and wire-projected flags", () => {
     expect(readReplyToMessageFlag({ replyToMessage: true })).toBe(true);
-    expect(readReplyToMessageFlag({ __openclaw: { replyToMessage: true } })).toBe(true);
+    expect(readReplyToMessageFlag({ __playerOne: { replyToMessage: true } })).toBe(true);
     expect(readReplyToMessageFlag({ replyToMessage: false })).toBe(false);
   });
 

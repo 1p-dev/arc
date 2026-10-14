@@ -10,7 +10,7 @@ import type {
   ChannelCapabilitiesDisplayLine,
   ChannelPlugin,
 } from "../../channels/plugins/types.js";
-import { writeConfigFile, type EasyConfig } from "../../config/config.js";
+import { writeConfigFile, type PlayerOneConfig } from "../../config/config.js";
 import { danger } from "../../globals.js";
 import { defaultRuntime, type RuntimeEnv, writeRuntimeJson } from "../../runtime.js";
 import { theme } from "../../terminal/theme.js";
@@ -123,7 +123,7 @@ function renderDisplayLine(line: ChannelCapabilitiesDisplayLine) {
 
 async function resolveChannelReports(params: {
   plugin: ChannelPlugin;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   timeoutMs: number;
   accountOverride?: string;
   target?: string;

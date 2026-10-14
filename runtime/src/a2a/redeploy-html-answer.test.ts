@@ -58,7 +58,7 @@ import { createA2aSdkTransport, forgetA2aPeerCard } from "./transport/client.js"
 import type { A2aTransport } from "./transport/types.js";
 
 /** What a single-page app's index looks like coming back under a 200. */
-const SPA_INDEX = '<!doctype html><html><head><title>Easy</title></head><body><div id="root"></div></body></html>';
+const SPA_INDEX = '<!doctype html><html><head><title>Player One</title></head><body><div id="root"></div></body></html>';
 
 let server: http.Server;
 let origin: string;
@@ -306,7 +306,7 @@ describe("the other two callers of the same rule", () => {
       publicKey: "pk",
       shareToken: target.shareToken,
     });
-    // `malformed_reply` reads to an operator as "that is not an Easy instance",
+    // `malformed_reply` reads to an operator as "that is not an Player One instance",
     // and it used to arrive with 200 bytes of somebody's HTML attached.
     expect(result).toMatchObject({ ok: false, reason: "unreachable" });
     if (result.ok) {

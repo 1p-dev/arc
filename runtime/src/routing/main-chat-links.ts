@@ -1,6 +1,6 @@
-import { easyStatePath } from "../canon/paths.js";
+import { playerOneStatePath } from "../canon/paths.js";
 import { listDeliveryBindings } from "../config/bindings.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AgentDeliveryBinding } from "../config/types.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../infra/json-file.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
@@ -38,7 +38,7 @@ export type MainChatUnlink = MainChatLink & { unlinkedAt: number };
 type MainChatLinksFile = { version: 1; links: MainChatUnlink[] };
 
 function mainChatLinksPath(): string {
-  return easyStatePath(MAIN_CHAT_LINKS_FILE);
+  return playerOneStatePath(MAIN_CHAT_LINKS_FILE);
 }
 
 /**
@@ -56,7 +56,7 @@ export function mainChatLinkKey(link: MainChatLink): string {
 }
 
 /** Whether `sessionKey` is an agent's main chat under this config's main key. */
-export function isAgentMainChatKey(cfg: EasyConfig, sessionKey: string): boolean {
+export function isAgentMainChatKey(cfg: PlayerOneConfig, sessionKey: string): boolean {
   const key = sessionKey.trim().toLowerCase();
   const parsed = parseAgentSessionKey(key);
   if (!parsed) {
@@ -67,7 +67,7 @@ export function isAgentMainChatKey(cfg: EasyConfig, sessionKey: string): boolean
 }
 
 /** The main-chat link a delivery binding makes, or null when it pins some other chat. */
-export function mainChatLinkFromBinding(cfg: EasyConfig, binding: AgentDeliveryBinding): MainChatLink | null {
+export function mainChatLinkFromBinding(cfg: PlayerOneConfig, binding: AgentDeliveryBinding): MainChatLink | null {
   const sessionKey = binding.sessionKey.trim().toLowerCase();
   if (!isAgentMainChatKey(cfg, sessionKey)) {
     return null;
@@ -81,7 +81,7 @@ export function mainChatLinkFromBinding(cfg: EasyConfig, binding: AgentDeliveryB
 }
 
 /** The delivery bindings in `cfg` that link a sender to an agent's main chat. */
-export function listMainChatLinks(cfg: EasyConfig): MainChatLink[] {
+export function listMainChatLinks(cfg: PlayerOneConfig): MainChatLink[] {
   return listDeliveryBindings(cfg)
     .map((binding) => mainChatLinkFromBinding(cfg, binding))
     .filter((link): link is MainChatLink => link !== null);

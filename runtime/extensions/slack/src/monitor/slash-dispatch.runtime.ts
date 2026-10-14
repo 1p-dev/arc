@@ -1,23 +1,23 @@
-import { resolveMarkdownTableMode as resolveMarkdownTableModeImpl } from "easy/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode as resolveMarkdownTableModeImpl } from "player-one/plugin-sdk/config-runtime";
 import {
   recordInboundSessionMetaSafe as recordInboundSessionMetaSafeImpl,
   resolveConversationLabel as resolveConversationLabelImpl,
-} from "easy/plugin-sdk/conversation-runtime";
+} from "player-one/plugin-sdk/conversation-runtime";
 import {
   dispatchReplyWithDispatcher as dispatchReplyWithDispatcherImpl,
   finalizeInboundContext as finalizeInboundContextImpl,
   resolveChunkMode as resolveChunkModeImpl,
-} from "easy/plugin-sdk/reply-runtime";
-import { resolveAgentRoute as resolveAgentRouteImpl } from "easy/plugin-sdk/routing";
+} from "player-one/plugin-sdk/reply-runtime";
+import { resolveAgentRoute as resolveAgentRouteImpl } from "player-one/plugin-sdk/routing";
 import { deliverSlackSlashReplies as deliverSlackSlashRepliesImpl } from "./replies.js";
 
-type ResolveChunkMode = typeof import("easy/plugin-sdk/reply-runtime").resolveChunkMode;
-type FinalizeInboundContext = typeof import("easy/plugin-sdk/reply-runtime").finalizeInboundContext;
-type DispatchReplyWithDispatcher = typeof import("easy/plugin-sdk/reply-runtime").dispatchReplyWithDispatcher;
-type ResolveConversationLabel = typeof import("easy/plugin-sdk/conversation-runtime").resolveConversationLabel;
-type RecordInboundSessionMetaSafe = typeof import("easy/plugin-sdk/conversation-runtime").recordInboundSessionMetaSafe;
-type ResolveMarkdownTableMode = typeof import("easy/plugin-sdk/config-runtime").resolveMarkdownTableMode;
-type ResolveAgentRoute = typeof import("easy/plugin-sdk/routing").resolveAgentRoute;
+type ResolveChunkMode = typeof import("player-one/plugin-sdk/reply-runtime").resolveChunkMode;
+type FinalizeInboundContext = typeof import("player-one/plugin-sdk/reply-runtime").finalizeInboundContext;
+type DispatchReplyWithDispatcher = typeof import("player-one/plugin-sdk/reply-runtime").dispatchReplyWithDispatcher;
+type ResolveConversationLabel = typeof import("player-one/plugin-sdk/conversation-runtime").resolveConversationLabel;
+type RecordInboundSessionMetaSafe = typeof import("player-one/plugin-sdk/conversation-runtime").recordInboundSessionMetaSafe;
+type ResolveMarkdownTableMode = typeof import("player-one/plugin-sdk/config-runtime").resolveMarkdownTableMode;
+type ResolveAgentRoute = typeof import("player-one/plugin-sdk/routing").resolveAgentRoute;
 type DeliverSlackSlashReplies = typeof import("./replies.js").deliverSlackSlashReplies;
 
 export function resolveChunkMode(...args: Parameters<ResolveChunkMode>): ReturnType<ResolveChunkMode> {

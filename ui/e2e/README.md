@@ -147,7 +147,7 @@ Specs that don't pin a project run against `chromium`.
 
   The baseline is shaped by the instance it was recorded on (the local
   Vite on :3248 talks to the dev box); record and assert against the same
-  one. `EASY_USER` + `EASY_PASS` if the sign-in form appears,
+  one. `PLAYER_ONE_USER` + `PLAYER_ONE_PASS` if the sign-in form appears,
   `PLAYWRIGHT_WS_CHAT_PATH` to pick the chat. After a deliberate change to
   the hot path, re-record with `UPDATE_WS_BASELINE=1` (merges: union of
   methods, max of counts and sizes, so repeat runs widen the baseline over

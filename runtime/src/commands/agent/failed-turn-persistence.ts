@@ -10,7 +10,7 @@ export async function persistFailedUserTurn(params: {
   sessionId: string;
   sessionKey: string;
   sessionAgentId: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
   message: string;
   images?: AgentCommandOpts["images"];
   clientMessageId?: AgentCommandOpts["clientMessageId"];
@@ -35,7 +35,7 @@ export async function persistFailedUserTurn(params: {
     await ensureSessionTranscriptHeader({
       sessionFile: params.sessionFile,
       sessionId: params.sessionId,
-      easySessionVersion: params.easySessionVersion,
+      playerOneSessionVersion: params.playerOneSessionVersion,
     });
 
     const rawSessionManager = SessionManager.open(params.sessionFile);

@@ -25,7 +25,7 @@ function requireWs(): Awaited<ReturnType<typeof startServerWithClient>>["ws"] {
 }
 
 beforeAll(async () => {
-  sharedTempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-sessions-config-"));
+  sharedTempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-sessions-config-"));
   startedServer = await startServerWithClient(undefined, {
     controlUiEnabled: true,
   });

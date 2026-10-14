@@ -6,7 +6,7 @@
  * registry beside it rather than the other way round.
  */
 import { randomUUID } from "node:crypto";
-import { easyStatePath } from "../canon/paths.js";
+import { playerOneStatePath } from "../canon/paths.js";
 import { SessionStore } from "../config/sessions.js";
 import { appendSystemEntry, type AppendSystemEntryResult } from "../gateway/system-entry.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -34,7 +34,7 @@ type ConversationModeState = {
 // pending record has to be the same one whichever evaluation the RPC and the
 // prompt builder land in. See `plugin-graph-singleton.test.ts`.
 const modeState = resolveGlobalSingleton<ConversationModeState>(
-  Symbol.for("easy.voice.conversation-mode-state"),
+  Symbol.for("player-one.voice.conversation-mode-state"),
   () => ({ speakBackBySession: new Map<string, ActiveModeRecord>() }),
 );
 
@@ -49,7 +49,7 @@ function cleanString(value: unknown): string | undefined {
 }
 
 function storePathForAgent(agentId: string): string {
-  return easyStatePath("agents", agentId, "sessions", "sessions.json");
+  return playerOneStatePath("agents", agentId, "sessions", "sessions.json");
 }
 
 function getPersistedSpeakBack(agentId: string, sessionKey: string): boolean | undefined {

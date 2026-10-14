@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import type { loadSessionEntry as loadSessionEntryType } from "./session-utils.js";
 
@@ -7,13 +7,13 @@ const buildSessionLookup = (
   sessionKey: string,
   entry: Partial<SessionEntry> = {},
 ): ReturnType<typeof loadSessionEntryType> => ({
-  cfg: { session: { mainKey: "agent:main:main" } } as EasyConfig,
+  cfg: { session: { mainKey: "agent:main:main" } } as PlayerOneConfig,
   storePath: "/tmp/sessions.json",
   store: {} as ReturnType<typeof loadSessionEntryType>["store"],
   entry: {
     ...entry,
     sessionId: entry.sessionId ?? `sid-${sessionKey}`,
-    easySessionVersion: entry.easySessionVersion,
+    playerOneSessionVersion: entry.playerOneSessionVersion,
     updatedAt: entry.updatedAt ?? Date.now(),
     lastChannel: entry.lastChannel,
     lastTo: entry.lastTo,
@@ -47,11 +47,11 @@ vi.mock("../commands/agent.js", async (importOriginal) => ({
 vi.mock("../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: vi.fn(() => ({ session: { mainKey: "agent:main:main" } })),
-  STATE_DIR: "/tmp/openclaw-state",
+  STATE_DIR: "/tmp/player-one-state",
 }));
 vi.mock("../config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/sessions.js")>()),
-  CURRENT_EASY_SESSION_VERSION: 1,
+  CURRENT_PLAYER_ONE_SESSION_VERSION: 1,
   updateSessionStoreKeys: vi.fn(),
 }));
 vi.mock("../infra/push-apns.js", async (importOriginal) => ({
@@ -475,7 +475,7 @@ describe("voice transcript events", () => {
       {
         "voice-versioned": {
           sessionId: "existing-versioned",
-          easySessionVersion: 1,
+          playerOneSessionVersion: 1,
           inputTokens: 30_000,
           outputTokens: 2_000,
           lastCallOutputTokens: 500,
@@ -497,7 +497,7 @@ describe("voice transcript events", () => {
       .mockReturnValueOnce(
         buildSessionLookup("voice-versioned", {
           sessionId: "existing-versioned",
-          easySessionVersion: 1,
+          playerOneSessionVersion: 1,
           inputTokens: 30_000,
           outputTokens: 2_000,
           lastCallOutputTokens: 500,
@@ -533,7 +533,7 @@ describe("voice transcript events", () => {
     });
     await vi.waitFor(() => expect(written).toHaveLength(3));
 
-    expect(written[0]?.easySessionVersion).toBe(1);
+    expect(written[0]?.playerOneSessionVersion).toBe(1);
     expect(written[0]).toMatchObject({
       inputTokens: 30_000,
       outputTokens: 2_000,
@@ -543,8 +543,8 @@ describe("voice transcript events", () => {
       estimatedCostUsd: 1.25,
       compactionCount: 2,
     });
-    expect(written[1]?.easySessionVersion).toBe(1);
-    expect(written[2]?.easySessionVersion).toBeUndefined();
+    expect(written[1]?.playerOneSessionVersion).toBe(1);
+    expect(written[2]?.playerOneSessionVersion).toBeUndefined();
   });
 
   it("does not let a stale voice touch restore an earlier session ID", async () => {

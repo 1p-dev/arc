@@ -1,6 +1,6 @@
 import http from "node:http";
 import { URL } from "node:url";
-import { createWebhookInFlightLimiter, WEBHOOK_BODY_READ_DEFAULTS } from "easy/plugin-sdk/webhook-ingress";
+import { createWebhookInFlightLimiter, WEBHOOK_BODY_READ_DEFAULTS } from "player-one/plugin-sdk/webhook-ingress";
 import { isRequestBodyLimitError, readRequestBodyWithLimit, requestBodyErrorToText } from "../api.js";
 import { normalizeVoiceCallConfig, type VoiceCallConfig } from "./config.js";
 import type { CoreAgentDeps, CoreConfig } from "./core-bridge.js";

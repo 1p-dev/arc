@@ -94,7 +94,7 @@ afterEach(() => {
 
 describe("chat abort transcript persistence", () => {
   it("persists run-scoped abort partial with rpc metadata and idempotency", async () => {
-    const { transcriptPath, sessionId } = await createTranscriptFixture("easy-chat-abort-run-");
+    const { transcriptPath, sessionId } = await createTranscriptFixture("player-one-chat-abort-run-");
     const runId = "idem-abort-run-1";
     const respond = vi.fn();
     const context = createChatAbortContext({
@@ -153,7 +153,7 @@ describe("chat abort transcript persistence", () => {
     expect(persisted[0]).toMatchObject({
       stopReason: "stop",
       idempotencyKey: `${runId}:assistant`,
-      openclawAbort: {
+      playerOneAbort: {
         aborted: true,
         origin: "rpc",
         runId,
@@ -162,7 +162,7 @@ describe("chat abort transcript persistence", () => {
   });
 
   it("persists session-scoped abort partials with rpc metadata", async () => {
-    const { transcriptPath, sessionId } = await createTranscriptFixture("easy-chat-abort-session-");
+    const { transcriptPath, sessionId } = await createTranscriptFixture("player-one-chat-abort-session-");
     const respond = vi.fn();
     const context = createChatAbortContext({
       chatAbortControllers: new Map([
@@ -206,7 +206,7 @@ describe("chat abort transcript persistence", () => {
 
     expect(runAPersisted).toMatchObject({
       idempotencyKey: "run-a:assistant",
-      openclawAbort: {
+      playerOneAbort: {
         aborted: true,
         origin: "rpc",
         runId: "run-a",
@@ -222,7 +222,7 @@ describe("chat abort transcript persistence", () => {
         .find((message) => message?.idempotencyKey === `${abortedRunId}:abort-notice`);
       expect(notice).toMatchObject({
         content: [{ type: "text", text: "[Response interrupted by user]" }],
-        openclawSystem: {
+        playerOneSystem: {
           type: "abort",
           data: { reason: "user_stop" },
         },
@@ -231,7 +231,7 @@ describe("chat abort transcript persistence", () => {
   });
 
   it("persists /stop partials with stop-command metadata", async () => {
-    const { transcriptPath, sessionId } = await createTranscriptFixture("easy-chat-stop-");
+    const { transcriptPath, sessionId } = await createTranscriptFixture("player-one-chat-stop-");
     const respond = vi.fn();
     const context = createChatAbortContext({
       chatAbortControllers: new Map([["run-stop-1", createActiveRun("main", { sessionId })]]),
@@ -273,7 +273,7 @@ describe("chat abort transcript persistence", () => {
 
     expect(persisted).toMatchObject({
       idempotencyKey: "run-stop-1:assistant",
-      openclawAbort: {
+      playerOneAbort: {
         aborted: true,
         origin: "stop-command",
         runId: "run-stop-1",
@@ -282,7 +282,7 @@ describe("chat abort transcript persistence", () => {
   });
 
   it("skips the partial but still persists the abort notice when partial text is blank", async () => {
-    const { transcriptPath, sessionId } = await createTranscriptFixture("easy-chat-abort-run-blank-");
+    const { transcriptPath, sessionId } = await createTranscriptFixture("player-one-chat-abort-run-blank-");
     const runId = "idem-abort-run-blank";
     const respond = vi.fn();
     const context = createChatAbortContext({
@@ -317,7 +317,7 @@ describe("chat abort transcript persistence", () => {
       .find((message) => message?.idempotencyKey === `${runId}:abort-notice`);
     expect(notice).toMatchObject({
       content: [{ type: "text", text: "[Response interrupted by user]" }],
-      openclawSystem: {
+      playerOneSystem: {
         type: "abort",
         data: { reason: "user_stop" },
       },

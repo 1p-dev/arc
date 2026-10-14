@@ -6,9 +6,9 @@ import {
   CHECKPOINT_HEADROOM_MARGIN_TOKENS,
   type CompleteSimpleLike,
   SummaryRequestOverflowError,
-  buildEasyCompactorRequest,
+  buildPlayerOneCompactorRequest,
   resolveCompactorReasoningLevel,
-  runEasyCompactorCall,
+  runPlayerOneCompactorCall,
 } from "./compactor-call.js";
 
 const model = {
@@ -44,10 +44,10 @@ function response(text: string, input = 4_000, output = 500): AssistantMessage {
   };
 }
 
-describe("runEasyCompactorCall", () => {
+describe("runPlayerOneCompactorCall", () => {
   it("sends one tool-free message without the ordinary agent prompt", async () => {
     const complete = vi.fn<CompleteSimpleLike>(async () => response("summary"));
-    const request = buildEasyCompactorRequest({
+    const request = buildPlayerOneCompactorRequest({
       systemInstruction: "Summarize only.",
       instructionBlocks: ["Keep decisions."],
       userEnvelope: "<conversation>source</conversation>",
@@ -55,7 +55,7 @@ describe("runEasyCompactorCall", () => {
       estimatedSourceInputTokens: 2_000,
     });
 
-    await runEasyCompactorCall({
+    await runPlayerOneCompactorCall({
       request,
       model,
       signal: new AbortController().signal,
@@ -82,8 +82,8 @@ describe("runEasyCompactorCall", () => {
       maxTokens: 40_000,
     } as Model<"openai-responses">;
 
-    await runEasyCompactorCall({
-      request: buildEasyCompactorRequest({
+    await runPlayerOneCompactorCall({
+      request: buildPlayerOneCompactorRequest({
         systemInstruction: "Summarize only.",
         userEnvelope: "<conversation>source</conversation>",
         estimatedFixedInputTokens: 2_000,
@@ -106,8 +106,8 @@ describe("runEasyCompactorCall", () => {
 
   it("sends an oversized request rather than refusing it on our own estimate", async () => {
     const complete = vi.fn<CompleteSimpleLike>(async () => response("summary"));
-    await runEasyCompactorCall({
-      request: buildEasyCompactorRequest({
+    await runPlayerOneCompactorCall({
+      request: buildPlayerOneCompactorRequest({
         systemInstruction: "Summarize.",
         userEnvelope: "source",
         estimatedFixedInputTokens: 2_000,
@@ -127,8 +127,8 @@ describe("runEasyCompactorCall", () => {
   it("refuses on the estimate only when the caller asks it to", async () => {
     const complete = vi.fn<CompleteSimpleLike>(async () => response("summary"));
     await expect(
-      runEasyCompactorCall({
-        request: buildEasyCompactorRequest({
+      runPlayerOneCompactorCall({
+        request: buildPlayerOneCompactorRequest({
           systemInstruction: "Summarize.",
           userEnvelope: "source",
           estimatedFixedInputTokens: 2_000,
@@ -150,8 +150,8 @@ describe("runEasyCompactorCall", () => {
     });
 
     await expect(
-      runEasyCompactorCall({
-        request: buildEasyCompactorRequest({
+      runPlayerOneCompactorCall({
+        request: buildPlayerOneCompactorRequest({
           systemInstruction: "Summarize.",
           userEnvelope: "source",
           estimatedFixedInputTokens: 1_000,
@@ -222,9 +222,9 @@ describe("transient provider errors during a compactor call", () => {
       return response("recovered summary");
     };
 
-    const result = await runEasyCompactorCall({
+    const result = await runPlayerOneCompactorCall({
       model,
-      request: buildEasyCompactorRequest({
+      request: buildPlayerOneCompactorRequest({
         systemInstruction: "summarise",
         userEnvelope: "content",
         estimatedFixedInputTokens: 100,
@@ -251,9 +251,9 @@ describe("transient provider errors during a compactor call", () => {
     };
 
     await expect(
-      runEasyCompactorCall({
+      runPlayerOneCompactorCall({
         model,
-        request: buildEasyCompactorRequest({
+        request: buildPlayerOneCompactorRequest({
           systemInstruction: "summarise",
           userEnvelope: "content",
           estimatedFixedInputTokens: 100,
@@ -283,9 +283,9 @@ describe("hard output cap versus soft target", () => {
       seenMaxTokens = options?.maxTokens;
       return response("ok");
     };
-    await runEasyCompactorCall({
+    await runPlayerOneCompactorCall({
       model: { ...model, maxTokens: params.modelMaxTokens } as typeof model,
-      request: buildEasyCompactorRequest({
+      request: buildPlayerOneCompactorRequest({
         systemInstruction: "summarise",
         userEnvelope: "content",
         estimatedFixedInputTokens: 100,

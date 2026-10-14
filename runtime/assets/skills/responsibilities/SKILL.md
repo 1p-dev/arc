@@ -2,7 +2,7 @@
 name: responsibilities
 description: Full division of labour between main and workers. Covers shared task/job, skill and credential work, main-owned platform administration and worker domain execution. Read when the quick rule in `nano-worker-responsibilities` is not enough to decide ownership.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F5C2\uFE0F"
     always: false
 disable-model-invocation: true
@@ -37,7 +37,7 @@ Inside an existing job task, report extra work to the parent coordinator. A nest
 ### Credentials
 
 - **Save credentials or secure notes** through a `secret` field in a `form` card. The trusted agent that collects the value owns the Vault item in the current project. Secret values never enter chat or agent context.
-- **Find, use, share or revoke permitted access** through `oc_vault` and `easy-vault`. An item owner may manage grants inside its home project; cross-project access becomes an operator approval request.
+- **Find, use, share or revoke permitted access** through `oc_vault` and `player-one-vault`. An item owner may manage grants inside its home project; cross-project access becomes an operator approval request.
 - **Vault item deletion** is not exposed through the agent tool and stays in the operator Vault UI. Vault-wide administration, global grants and wiring credentials into platform config also remain operator or platform administration. These exact limits do not make ordinary credential work main-only.
 
 ## Main owns these -- workers redirect

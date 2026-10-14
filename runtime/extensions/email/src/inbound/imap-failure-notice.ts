@@ -19,8 +19,8 @@
  *    report of something the operator was already told about, not a change.
  */
 
-import { buildAgentMainSessionKey } from "easy/plugin-sdk/routing";
-import { appendSystemEntryInSessionLane } from "easy/plugin-sdk/system-entry";
+import { buildAgentMainSessionKey } from "player-one/plugin-sdk/routing";
+import { appendSystemEntryInSessionLane } from "player-one/plugin-sdk/system-entry";
 
 /** A cooldown at least this long is worth waking the operator for. */
 export const IMAP_COOLDOWN_NOTICE_MS = 60 * 60_000;

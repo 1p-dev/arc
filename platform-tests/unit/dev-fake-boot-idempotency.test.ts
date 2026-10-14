@@ -15,7 +15,7 @@ import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js
 
 
 /**
- * A second boot with dev-fake ENABLED leaves openclaw.json alone.
+ * A second boot with dev-fake ENABLED leaves 1p.json alone.
  *
  * Handed over by chunk 13 (2026-08-29): `writer=dev-fake-provider-reconcile`
  * was the only `Config overwrite:` line on every mai boot for three deploys.
@@ -103,22 +103,22 @@ beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "dev-fake-idempotency-"));
   stateDir = path.join(tmpDir, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  configPath = path.join(stateDir, "openclaw.json");
+  configPath = path.join(stateDir, "1p.json");
   for (const key of [
-    "EASY_CONFIG_PATH",
-    "EASY_STATE_DIR",
-    "EASY_AGENT_FILES",
-    "EASY_DEV_FAKE_PROVIDER",
+    "PLAYER_ONE_CONFIG_PATH",
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_AGENT_FILES",
+    "PLAYER_ONE_DEV_FAKE_PROVIDER",
     "HOME",
     "USERPROFILE",
   ]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_CONFIG_PATH = configPath;
-  process.env.EASY_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   process.env.HOME = tmpDir;
   process.env.USERPROFILE = tmpDir;
-  process.env.EASY_DEV_FAKE_PROVIDER = "1";
+  process.env.PLAYER_ONE_DEV_FAKE_PROVIDER = "1";
   writeFixture();
 });
 
@@ -139,8 +139,8 @@ async function bootOnce() {
 
 describe("dev-fake reconcile boot idempotency", () => {
   for (const mode of ["off", "only"] as const) {
-    it(`[agent-files=${mode}] second boot leaves openclaw.json unchanged`, async () => {
-      process.env.EASY_AGENT_FILES = mode;
+    it(`[agent-files=${mode}] second boot leaves 1p.json unchanged`, async () => {
+      process.env.PLAYER_ONE_AGENT_FILES = mode;
 
       const first = await bootOnce();
       expect(first.lines.join("\n")).toContain("[dev-fake] registered provider");
@@ -193,8 +193,8 @@ describe("dev-fake reconcile boot idempotency", () => {
     // The exact shape a `config.set` / `config.apply` write leaves behind: the
     // zod schema emits its own key order, so the block is content-identical to
     // `buildProviderEntry()` and stringifies differently. Before the canonical
-    // compare this rewrote openclaw.json on every boot for ever.
-    process.env.EASY_AGENT_FILES = "off";
+    // compare this rewrote 1p.json on every boot for ever.
+    process.env.PLAYER_ONE_AGENT_FILES = "off";
     await bootOnce();
 
     const reordered = JSON.parse(snapshot().bytes);
@@ -226,7 +226,7 @@ describe("dev-fake reconcile boot idempotency", () => {
     // become "never reconcile". A block whose CONTENT is stale still writes,
     // and the `Config overwrite:` companion line says which key moved -- the
     // instrument three rounds of attribution-by-adjacency lacked.
-    process.env.EASY_AGENT_FILES = "off";
+    process.env.PLAYER_ONE_AGENT_FILES = "off";
     await bootOnce();
 
     const stale = JSON.parse(snapshot().bytes);
@@ -246,7 +246,7 @@ describe("dev-fake reconcile boot idempotency", () => {
   });
 
   it("[flag off] removes the provider and the agents, then converges", async () => {
-    process.env.EASY_AGENT_FILES = "off";
+    process.env.PLAYER_ONE_AGENT_FILES = "off";
     await bootOnce();
 
     const off = makeLogger();
@@ -273,7 +273,7 @@ describe("dev-fake reconcile boot idempotency", () => {
     // agents block -- which is the whole fleet, on a path that runs with the
     // flag OFF. Caught by `boot-config-not-rewritten.test.ts` on the first
     // run of the fix; pinned here beside the reason.
-    process.env.EASY_AGENT_FILES = "off";
+    process.env.PLAYER_ONE_AGENT_FILES = "off";
     const before = snapshot();
     expect(JSON.parse(before.bytes).agents).toBeUndefined();
 
@@ -289,7 +289,7 @@ describe("dev-fake reconcile boot idempotency", () => {
     // resolution -- same profile, plus the allow list it derived -- is not a
     // reason to rewrite the config. The fixture is the exact shape the sweep
     // produces, so this fails against the pre-fix reconcile.
-    process.env.EASY_AGENT_FILES = "off";
+    process.env.PLAYER_ONE_AGENT_FILES = "off";
     await bootOnce();
 
     const resolved = JSON.parse(snapshot().bytes);
@@ -316,7 +316,7 @@ describe("dev-fake reconcile boot idempotency", () => {
     // Pin 2, and the one that would have caught this on any tenant: run the two
     // writers against each other, in boot order, until they are supposed to
     // agree. Before the fix the third step below rewrote the file for ever.
-    process.env.EASY_AGENT_FILES = "off";
+    process.env.PLAYER_ONE_AGENT_FILES = "off";
     await bootOnce();
     await ensureCoreAgents(makeLogger());
 
@@ -354,7 +354,7 @@ describe("dev-fake reconcile boot idempotency", () => {
   });
 
   it("CONTROL: the same comparison notices a write of one key", async () => {
-    process.env.EASY_AGENT_FILES = "off";
+    process.env.PLAYER_ONE_AGENT_FILES = "off";
     const before = snapshot();
     await mutateConfigFile((config: Record<string, any>) => {
       (config.models as { providers: Record<string, unknown> }).providers.probe = {
@@ -370,7 +370,7 @@ describe("dev-fake reconcile boot idempotency", () => {
   });
 
   it("provisions one agent per fake model", async () => {
-    process.env.EASY_AGENT_FILES = "off";
+    process.env.PLAYER_ONE_AGENT_FILES = "off";
     await bootOnce();
     const parsed = JSON.parse(snapshot().bytes);
     const ids = (parsed.agents?.list ?? []).map((a: { id: string }) => a.id);

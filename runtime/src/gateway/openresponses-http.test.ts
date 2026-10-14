@@ -58,9 +58,9 @@ async function startServer(port: number, opts?: { openResponsesEnabled?: boolean
 }
 
 async function writeGatewayConfig(config: Record<string, unknown>) {
-  const configPath = process.env.EASY_CONFIG_PATH;
+  const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
   if (!configPath) {
-    throw new Error("EASY_CONFIG_PATH is required for gateway config tests");
+    throw new Error("PLAYER_ONE_CONFIG_PATH is required for gateway config tests");
   }
   await fs.mkdir(path.dirname(configPath), { recursive: true });
   await fs.writeFile(configPath, JSON.stringify(config, null, 2), "utf-8");
@@ -278,7 +278,7 @@ describe("OpenResponses HTTP API (e2e)", () => {
       const resHeader = await postResponses(
         port,
         { model: "openclaw", input: "hi" },
-        { "x-openclaw-agent-id": "beta" },
+        { "x-player-one-agent-id": "beta" },
       );
       expect(resHeader.status).toBe(200);
       const optsHeader = (agentCommand.mock.calls[0] as unknown[] | undefined)?.[0];
@@ -298,7 +298,7 @@ describe("OpenResponses HTTP API (e2e)", () => {
       const resChannelHeader = await postResponses(
         port,
         { model: "openclaw", input: directiveShapedInput },
-        { "x-openclaw-message-channel": "custom-client-channel" },
+        { "x-player-one-message-channel": "custom-client-channel" },
       );
       expect(resChannelHeader.status).toBe(200);
       const optsChannelHeader = (agentCommand.mock.calls[0] as unknown[] | undefined)?.[0];
@@ -1061,7 +1061,7 @@ describe("requested model reaches the run (#562)", () => {
     // SLASH form names an agent while looking exactly like a qualified override
     // to anything that just splits on "/". Reading the shape without asking what
     // it means would route agent beta to a provider called "openclaw".
-    for (const requested of ["openclaw:beta", "openclaw/beta"]) {
+    for (const requested of ["openclaw:beta", "player-one/beta"]) {
       agentCommand.mockClear();
       agentCommand.mockResolvedValueOnce({ payloads: [{ text: "hello" }] } as never);
       const res = await postResponses(enabledPort, { model: requested, input: "hi" });
@@ -1205,7 +1205,7 @@ describe("gateway restart reporting", () => {
 
     expect(res.status).toBe(503);
     expect(body.error?.code).toBe("gateway_restarting");
-    expect(JSON.stringify(body)).not.toContain("No response from OpenClaw.");
+    expect(JSON.stringify(body)).not.toContain("No response from Player One.");
     await resetDraining();
   });
 
@@ -1251,18 +1251,18 @@ describe("empty-turn reporting", () => {
     agentCommand.mockResolvedValueOnce({ payloads: [], meta: { aborted: true } } as never);
     const res = await postResponses(enabledPort, { model: "openclaw", input: "hi" });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { easy_empty_reason?: string; status?: string };
-    expect(body.easy_empty_reason).toBe("interrupted");
+    const body = (await res.json()) as { player_one_empty_reason?: string; status?: string };
+    expect(body.player_one_empty_reason).toBe("interrupted");
     expect(body.status).toBe("completed");
-    expect(JSON.stringify(body)).not.toContain("No response from OpenClaw");
+    expect(JSON.stringify(body)).not.toContain("No response from Player One");
   });
 
   it("says no_output when the run simply produced nothing", async () => {
     agentCommand.mockClear();
     agentCommand.mockResolvedValueOnce({ payloads: [] } as never);
     const res = await postResponses(enabledPort, { model: "openclaw", input: "hi" });
-    const body = (await res.json()) as { easy_empty_reason?: string };
-    expect(body.easy_empty_reason).toBe("no_output");
+    const body = (await res.json()) as { player_one_empty_reason?: string };
+    expect(body.player_one_empty_reason).toBe("no_output");
   });
 
   it("leaves a response that produced text unchanged", async () => {
@@ -1270,6 +1270,6 @@ describe("empty-turn reporting", () => {
     agentCommand.mockResolvedValueOnce({ payloads: [{ text: "hello" }] } as never);
     const res = await postResponses(enabledPort, { model: "openclaw", input: "hi" });
     const body = (await res.json()) as Record<string, unknown>;
-    expect("easy_empty_reason" in body).toBe(false);
+    expect("player_one_empty_reason" in body).toBe(false);
   });
 });

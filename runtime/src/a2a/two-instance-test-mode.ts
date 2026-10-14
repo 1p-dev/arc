@@ -24,7 +24,7 @@
 import { isTestHarnessProviderEnabled } from "../agents/test-harness/catalog.js";
 
 /** Its value is the host's reply watch deadline in milliseconds. */
-export const A2A_TWO_INSTANCE_TEST_ENV = "EASY_A2A_TEST_REPLY_WATCH_DEADLINE_MS";
+export const A2A_TWO_INSTANCE_TEST_ENV = "PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS";
 
 export function isA2aTwoInstanceTestMode(env: NodeJS.ProcessEnv = process.env): boolean {
   return isTestHarnessProviderEnabled(env) && Boolean(env[A2A_TWO_INSTANCE_TEST_ENV]?.trim());

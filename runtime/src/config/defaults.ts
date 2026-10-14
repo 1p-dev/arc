@@ -8,7 +8,7 @@ import {
   resolveActiveTalkProviderConfig,
   resolveTalkApiKey,
 } from "./talk.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 import type { ModelDefinitionConfig } from "./types.models.js";
 import { hasConfiguredSecretInput } from "./types.secrets.js";
 
@@ -72,7 +72,7 @@ export function resolveNormalizedProviderModelMaxTokens(params: {
   return Math.min(row?.maxTokens ?? DEFAULT_MODEL_MAX_TOKENS, params.contextWindow);
 }
 
-function resolveAnthropicDefaultAuthMode(cfg: EasyConfig): AnthropicAuthDefaultsMode | null {
+function resolveAnthropicDefaultAuthMode(cfg: PlayerOneConfig): AnthropicAuthDefaultsMode | null {
   const profiles = cfg.auth?.profiles ?? {};
   const anthropicProfiles = Object.entries(profiles).filter(([, profile]) => profile?.provider === "anthropic");
 
@@ -113,7 +113,7 @@ export type SessionDefaultsOptions = {
   warnState?: WarnState;
 };
 
-export function applyMessageDefaults(cfg: EasyConfig): EasyConfig {
+export function applyMessageDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
   const messages = cfg.messages;
   const hasAckScope = messages?.ackReactionScope !== undefined;
   if (hasAckScope) {
@@ -128,7 +128,7 @@ export function applyMessageDefaults(cfg: EasyConfig): EasyConfig {
   };
 }
 
-export function applySessionDefaults(cfg: EasyConfig, options: SessionDefaultsOptions = {}): EasyConfig {
+export function applySessionDefaults(cfg: PlayerOneConfig, options: SessionDefaultsOptions = {}): PlayerOneConfig {
   const session = cfg.session;
   if (!session || session.mainKey === undefined) {
     return cfg;
@@ -138,7 +138,7 @@ export function applySessionDefaults(cfg: EasyConfig, options: SessionDefaultsOp
   const warn = options.warn ?? console.warn;
   const warnState = options.warnState ?? defaultWarnState;
 
-  const next: EasyConfig = {
+  const next: PlayerOneConfig = {
     ...cfg,
     session: { ...session, mainKey: "main" },
   };
@@ -151,7 +151,7 @@ export function applySessionDefaults(cfg: EasyConfig, options: SessionDefaultsOp
   return next;
 }
 
-export function applyTalkApiKey(config: EasyConfig): EasyConfig {
+export function applyTalkApiKey(config: PlayerOneConfig): PlayerOneConfig {
   const normalized = normalizeTalkConfig(config);
   const resolved = resolveTalkApiKey();
   if (!resolved) {
@@ -188,11 +188,11 @@ export function applyTalkApiKey(config: EasyConfig): EasyConfig {
   };
 }
 
-export function applyTalkConfigNormalization(config: EasyConfig): EasyConfig {
+export function applyTalkConfigNormalization(config: PlayerOneConfig): PlayerOneConfig {
   return normalizeTalkConfig(config);
 }
 
-export function applyModelDefaults(cfg: EasyConfig): EasyConfig {
+export function applyModelDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
   let mutated = false;
   let nextCfg = cfg;
 
@@ -336,7 +336,7 @@ export function applyModelDefaults(cfg: EasyConfig): EasyConfig {
   };
 }
 
-export function applyAgentDefaults(cfg: EasyConfig): EasyConfig {
+export function applyAgentDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
   const agents = cfg.agents;
   const defaults = agents?.defaults;
   const hasMax = typeof defaults?.maxConcurrent === "number" && Number.isFinite(defaults.maxConcurrent);
@@ -375,7 +375,7 @@ export function applyAgentDefaults(cfg: EasyConfig): EasyConfig {
   };
 }
 
-export function applyLoggingDefaults(cfg: EasyConfig): EasyConfig {
+export function applyLoggingDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
   const logging = cfg.logging;
   if (!logging) {
     return cfg;
@@ -392,7 +392,7 @@ export function applyLoggingDefaults(cfg: EasyConfig): EasyConfig {
   };
 }
 
-export function applyContextPruningDefaults(cfg: EasyConfig): EasyConfig {
+export function applyContextPruningDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
   const defaults = cfg.agents?.defaults;
   if (!defaults) {
     return cfg;
@@ -443,7 +443,7 @@ export function applyContextPruningDefaults(cfg: EasyConfig): EasyConfig {
   };
 }
 
-export function applyCompactionDefaults(cfg: EasyConfig): EasyConfig {
+export function applyCompactionDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
   const defaults = cfg.agents?.defaults;
   if (!defaults) {
     return cfg;

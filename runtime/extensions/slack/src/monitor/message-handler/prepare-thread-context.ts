@@ -1,6 +1,6 @@
-import { formatInboundEnvelope } from "easy/plugin-sdk/channel-inbound";
-import { readSessionUpdatedAt } from "easy/plugin-sdk/config-runtime";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import { formatInboundEnvelope } from "player-one/plugin-sdk/channel-inbound";
+import { readSessionUpdatedAt } from "player-one/plugin-sdk/config-runtime";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import type { ResolvedSlackAccount } from "../../accounts.js";
 import type { SlackMessageEvent } from "../../types.js";
 import type { SlackMonitorContext } from "../context.js";
@@ -29,7 +29,7 @@ export async function resolveSlackThreadContextData(params: {
   roomLabel: string;
   storePath: string;
   sessionKey: string;
-  envelopeOptions: ReturnType<typeof import("easy/plugin-sdk/channel-inbound").resolveEnvelopeFormatOptions>;
+  envelopeOptions: ReturnType<typeof import("player-one/plugin-sdk/channel-inbound").resolveEnvelopeFormatOptions>;
   effectiveDirectMedia: SlackMediaResult[] | null;
 }): Promise<SlackThreadContextData> {
   let threadStarterBody: string | undefined;

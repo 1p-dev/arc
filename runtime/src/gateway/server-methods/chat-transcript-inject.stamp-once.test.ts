@@ -21,10 +21,10 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "inject-stamp-once-"));
-const previousEnv = { HOME: process.env.HOME, EASY_STATE_DIR: process.env.EASY_STATE_DIR };
+const previousEnv = { HOME: process.env.HOME, PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR };
 process.env.HOME = tempHome;
-process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
-fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
+process.env.PLAYER_ONE_STATE_DIR = path.join(tempHome, ".1p");
+fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 
 /** Flipped per case: the bounded writer refuses, the whole-file path runs. */
 let refuseTailWrite = false;
@@ -70,7 +70,7 @@ function seedTranscript(entryCount: number, startingTurnNo: number): string {
         id,
         parentId,
         timestamp: new Date(1000 + index).toISOString(),
-        message: { role: "user", content: "hello", openclawTurn: startingTurnNo + index },
+        message: { role: "user", content: "hello", playerOneTurn: startingTurnNo + index },
       }),
     );
     parentId = id;
@@ -80,7 +80,7 @@ function seedTranscript(entryCount: number, startingTurnNo: number): string {
 }
 
 function stampOf(result: { message?: Record<string, unknown> }): unknown {
-  return result.message?.openclawTurn;
+  return result.message?.playerOneTurn;
 }
 
 beforeEach(() => {
@@ -89,10 +89,10 @@ beforeEach(() => {
 
 afterAll(() => {
   process.env.HOME = previousEnv.HOME;
-  if (previousEnv.EASY_STATE_DIR === undefined) {
-    delete process.env.EASY_STATE_DIR;
+  if (previousEnv.PLAYER_ONE_STATE_DIR === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousEnv.EASY_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = previousEnv.PLAYER_ONE_STATE_DIR;
   }
   fs.rmSync(tempHome, { recursive: true, force: true });
 });
@@ -137,10 +137,10 @@ describe("a keyed inject allocates one turn number", () => {
     // And what landed on disk carries that number, not a second allocation.
     const lines = fs.readFileSync(file, "utf-8").trimEnd().split("\n");
     const written = JSON.parse(lines[lines.length - 1] ?? "{}") as {
-      message?: { openclawTurn?: unknown; content?: unknown };
+      message?: { playerOneTurn?: unknown; content?: unknown };
     };
     expect(written.message?.content).toBe("first");
-    expect(written.message?.openclawTurn).toBe(15);
+    expect(written.message?.playerOneTurn).toBe(15);
 
     // The latch moved by exactly one, so the next inject on this session gets
     // 16 rather than 17 -- which is the hole this guards against.

@@ -6,7 +6,7 @@ import { saveAuthProfileStore } from "./auth-profiles.js";
 import { discoverAuthStorage } from "./pi-model-discovery.js";
 
 async function createAgentDir(): Promise<string> {
-  return await fs.mkdtemp(path.join(os.tmpdir(), "easy-pi-auth-storage-"));
+  return await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pi-auth-storage-"));
 }
 
 async function withAgentDir(run: (agentDir: string) => Promise<void>): Promise<void> {
@@ -132,8 +132,8 @@ describe("discoverAuthStorage", () => {
 
   it("preserves legacy auth.json when auth store is forced read-only", async () => {
     await withAgentDir(async (agentDir) => {
-      const previous = process.env.EASY_AUTH_STORE_READONLY;
-      process.env.EASY_AUTH_STORE_READONLY = "1";
+      const previous = process.env.PLAYER_ONE_AUTH_STORE_READONLY;
+      process.env.PLAYER_ONE_AUTH_STORE_READONLY = "1";
       try {
         writeRuntimeOpenRouterProfile(agentDir);
         await writeLegacyAuthJson(agentDir, {
@@ -146,9 +146,9 @@ describe("discoverAuthStorage", () => {
         expect(parsed.openrouter).toMatchObject({ type: "api_key", key: "legacy-static-key" });
       } finally {
         if (previous === undefined) {
-          delete process.env.EASY_AUTH_STORE_READONLY;
+          delete process.env.PLAYER_ONE_AUTH_STORE_READONLY;
         } else {
-          process.env.EASY_AUTH_STORE_READONLY = previous;
+          process.env.PLAYER_ONE_AUTH_STORE_READONLY = previous;
         }
       }
     });

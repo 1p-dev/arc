@@ -226,7 +226,7 @@ type ExecWakeWatchState = {
 };
 
 const watchState = resolveGlobalSingleton(
-  Symbol.for("easy.exec-wake-pid-watch.v1"),
+  Symbol.for("player-one.exec-wake-pid-watch.v1"),
   (): ExecWakeWatchState => ({ watches: new Map() }),
 );
 
@@ -293,7 +293,7 @@ type ExecWakeBudget = {
 };
 
 const execWakeBudgets = resolveGlobalSingleton(
-  Symbol.for("easy.exec-completion-wake-budget.v1"),
+  Symbol.for("player-one.exec-completion-wake-budget.v1"),
   () => new Map<string, ExecWakeBudget>(),
 );
 

@@ -189,7 +189,7 @@ function text(body: string): ToolAnswer {
  * The words are for the model; the second block is the typed line the chat
  * draws as a copy box beside this step (`a2a/contract.ts`,
  * `A2A_TOOL_COPY_MARKER`). The value is in both on purpose: a channel that is
- * not the Easy chat draws no box, and there the agent has to say it.
+ * not the Player One chat draws no box, and there the agent has to say it.
  */
 function textWithCopyBox(body: string, box: A2aToolCopyBox): ToolAnswer {
   return {
@@ -202,7 +202,7 @@ function textWithCopyBox(body: string, box: A2aToolCopyBox): ToolAnswer {
 
 /** One sentence about showing a value, so the four answers that need it agree. */
 const HOW_TO_SHOW_IT =
-  "In the Easy chat your person already sees it in a copy box beside this step. On any other channel, or if you repeat it, put it alone in a code block, never inside a sentence.";
+  "In the Player One chat your person already sees it in a copy box beside this step. On any other channel, or if you repeat it, put it alone in a code block, never inside a sentence.";
 
 /**
  * Where the OTHER person enters a code, in words they can be sent as they are.
@@ -213,7 +213,7 @@ const HOW_TO_SHOW_IT =
  * page's own tab address, never a literal here.
  */
 const WHERE_THE_OWNER_ENTERS_IT =
-  `The person who owns the agent enters it on THEIR OWN Easy, under ${a2aConnectionsTabPhrase("requests")}: ` +
+  `The person who owns the agent enters it on THEIR OWN Player One, under ${a2aConnectionsTabPhrase("requests")}: ` +
   "that is a path on their address, never a link to this one.";
 
 /** How a code is shown. One answer, so `request` and `code` cannot drift. */
@@ -341,7 +341,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
     name: TOOL_NAME,
     label: "A2A Connections",
     description:
-      "Manage connections to agents on other Easy instances. " +
+      "Manage connections to agents on other Player One instances. " +
       "`list` shows peers, published agents, imports and pending pairings; `inspect` shows one in full. " +
       "`publish` offers one of this instance's agents and returns the URL to send someone; `unpublish` stops it and ends its access. " +
       "`request` starts a pairing from a URL somebody sent and answers with the code to show your person; it reaches public addresses only, so a link naming this machine's own network is refused and the person has to paste it themselves. " +
@@ -579,7 +579,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           const opaque = result.reason === "destination_not_allowed" || result.reason === "peer_refused";
           return text(
             opaque
-              ? `This instance would not make that call. If it is genuinely another Easy instance, ask the operator to paste the link themselves, under ${a2aConnectionsTabPhrase("sharedWithYou")}.`
+              ? `This instance would not make that call. If it is genuinely another Player One instance, ask the operator to paste the link themselves, under ${a2aConnectionsTabPhrase("sharedWithYou")}.`
               : `Could not ask: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`,
           );
         }
@@ -899,7 +899,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           return textWithCopyBox(
             `Invite made. The link is:\n${result.url}\n${HOW_TO_SHOW_IT} ${limits} ` +
               "It is not shown again. It gives nobody access to the agent: only an installation that already holds a live grant for it can join, and whoever joins lands in this chat. " +
-              `The person joining pastes it on their own Easy, under ${a2aConnectionsTabPhrase("sharedWithYou")}, or gives it to their agent.`,
+              `The person joining pastes it on their own Player One, under ${a2aConnectionsTabPhrase("sharedWithYou")}, or gives it to their agent.`,
             { kind: "chat_invite", value: result.url },
           );
         }

@@ -3,13 +3,13 @@ import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import type { ChannelPluginCatalogEntry } from "../../channels/plugins/catalog.js";
 import { resolveBundledInstallPlanForCatalogEntry } from "../../cli/plugin-install-plan.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { findBundledPluginSourceInMap, resolveBundledPluginSources } from "../../plugins/bundled-sources.js";
 import { enablePluginInConfig } from "../../plugins/enable.js";
 import { installPluginFromNpmSpec } from "../../plugins/install.js";
 import { buildNpmResolutionInstallFields, recordPluginInstall } from "../../plugins/installs.js";
-import { loadEasyPlugins } from "../../plugins/loader.js";
+import { loadPlayerOnePlugins } from "../../plugins/loader.js";
 import { createPluginLoaderLogger } from "../../plugins/logger.js";
 import { clearPluginManifestRegistryCache } from "../../plugins/manifest-registry.js";
 import type { PluginRegistry } from "../../plugins/registry.js";
@@ -20,7 +20,7 @@ import type { WizardPrompter } from "../../wizard/prompts.js";
 type InstallChoice = "npm" | "local" | "skip";
 
 type InstallResult = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   installed: boolean;
   pluginId?: string;
 };
@@ -64,7 +64,7 @@ function resolveLocalPath(
   return null;
 }
 
-function addPluginLoadPath(cfg: EasyConfig, pluginPath: string): EasyConfig {
+function addPluginLoadPath(cfg: PlayerOneConfig, pluginPath: string): PlayerOneConfig {
   const existing = cfg.plugins?.load?.paths ?? [];
   const merged = Array.from(new Set([...existing, pluginPath]));
   return {
@@ -109,7 +109,7 @@ async function promptInstallChoice(params: {
 }
 
 function resolveInstallDefaultChoice(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   entry: ChannelPluginCatalogEntry;
   localPath?: string | null;
   bundledLocalPath?: string | null;
@@ -136,7 +136,7 @@ function resolveInstallDefaultChoice(params: {
 }
 
 export async function ensureChannelSetupPluginInstalled(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   entry: ChannelPluginCatalogEntry;
   prompter: WizardPrompter;
   runtime: RuntimeEnv;
@@ -218,7 +218,7 @@ export async function ensureChannelSetupPluginInstalled(params: {
 }
 
 export function reloadChannelSetupPluginRegistry(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime: RuntimeEnv;
   workspaceDir?: string;
 }): void {
@@ -226,7 +226,7 @@ export function reloadChannelSetupPluginRegistry(params: {
 }
 
 function loadChannelSetupPluginRegistry(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime: RuntimeEnv;
   workspaceDir?: string;
   onlyPluginIds?: string[];
@@ -238,7 +238,7 @@ function loadChannelSetupPluginRegistry(params: {
   clearPluginManifestRegistryCache();
   const workspaceDir = params.workspaceDir ?? resolveAgentWorkspaceDir(params.cfg, resolveDefaultAgentId(params.cfg));
   const log = createSubsystemLogger("plugins");
-  return loadEasyPlugins({
+  return loadPlayerOnePlugins({
     config: params.cfg,
     workspaceDir,
     cache: false,
@@ -250,7 +250,7 @@ function loadChannelSetupPluginRegistry(params: {
 }
 
 export function reloadChannelSetupPluginRegistryForChannel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime: RuntimeEnv;
   channel: string;
   pluginId?: string;
@@ -267,7 +267,7 @@ export function reloadChannelSetupPluginRegistryForChannel(params: {
 }
 
 export function loadChannelSetupPluginRegistrySnapshotForChannel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime: RuntimeEnv;
   channel: string;
   pluginId?: string;

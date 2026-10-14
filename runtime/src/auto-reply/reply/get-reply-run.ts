@@ -6,7 +6,7 @@ import { resolveOwnerExecElevation } from "../../agents/exec-elevation-owner.js"
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { checkReplyPipelineUserPromptAnswer } from "../../agents/tools/user-prompt-answer-check.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions/paths.js";
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
@@ -54,7 +54,7 @@ import { resolveRunTypingPolicy } from "./typing-policy.js";
 import type { TypingController } from "./typing.js";
 import { appendUntrustedContext } from "./untrusted-context.js";
 
-type AgentDefaults = NonNullable<EasyConfig["agents"]>["defaults"];
+type AgentDefaults = NonNullable<PlayerOneConfig["agents"]>["defaults"];
 type ExecOverrides = Pick<ExecToolDefaults, "host" | "security" | "ask" | "node">;
 
 let piEmbeddedRuntimePromise: Promise<typeof import("../../agents/pi-embedded.runtime.js")> | null = null;
@@ -79,11 +79,11 @@ function loadSessionUpdatesRuntime() {
 type RunPreparedReplyParams = {
   ctx: MsgContext;
   sessionCtx: TemplateContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   agentDir: string;
   agentCfg: AgentDefaults;
-  sessionCfg: EasyConfig["session"];
+  sessionCfg: PlayerOneConfig["session"];
   commandAuthorized: boolean;
   command: ReturnType<typeof buildCommandContext>;
   commandSource?: string;
@@ -348,7 +348,7 @@ export async function runPreparedReply(
       ? `[Thread starter - for context]\n${threadStarterBody}`
       : undefined;
   const skillResult =
-    process.env.EASY_TEST_FAST === "1"
+    process.env.PLAYER_ONE_TEST_FAST === "1"
       ? {
           sessionEntry,
           skillsSnapshot: sessionEntry?.skillsSnapshot,

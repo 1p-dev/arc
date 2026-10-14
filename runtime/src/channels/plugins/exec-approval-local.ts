@@ -1,10 +1,10 @@
 import type { ReplyPayload } from "../../auto-reply/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { getChannelPlugin, normalizeChannelId } from "./registry.js";
 
 export function shouldSuppressLocalExecApprovalPrompt(params: {
   channel?: string | null;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   payload: ReplyPayload;
 }): boolean {

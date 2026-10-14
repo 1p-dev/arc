@@ -1,6 +1,6 @@
 import fsPromises from "node:fs/promises";
 import nodePath from "node:path";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { readConfigFileSnapshot, resolveGatewayPort, writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -35,7 +35,7 @@ import { setupSkills } from "./onboard-skills.js";
 type ConfigureSectionChoice = WizardSection | "__continue";
 
 async function resolveGatewaySecretInputForWizard(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   value: unknown;
   path: string;
 }): Promise<string | undefined> {
@@ -51,7 +51,7 @@ async function resolveGatewaySecretInputForWizard(params: {
   }
 }
 
-async function runGatewayHealthCheck(params: { cfg: EasyConfig; runtime: RuntimeEnv; port: number }): Promise<void> {
+async function runGatewayHealthCheck(params: { cfg: PlayerOneConfig; runtime: RuntimeEnv; port: number }): Promise<void> {
   const localLinks = resolveControlUiLinks({
     bind: params.cfg.gateway?.bind ?? "loopback",
     port: params.port,
@@ -70,8 +70,8 @@ async function runGatewayHealthCheck(params: { cfg: EasyConfig; runtime: Runtime
     value: params.cfg.gateway?.auth?.password,
     path: "gateway.auth.password",
   });
-  const token = process.env.EASY_GATEWAY_TOKEN ?? configuredToken;
-  const password = process.env.EASY_GATEWAY_PASSWORD ?? configuredPassword;
+  const token = process.env.PLAYER_ONE_GATEWAY_TOKEN ?? configuredToken;
+  const password = process.env.PLAYER_ONE_GATEWAY_PASSWORD ?? configuredPassword;
 
   await waitForGatewayReachable({
     url: wsUrl,
@@ -124,7 +124,7 @@ async function promptChannelMode(runtime: RuntimeEnv): Promise<ChannelsWizardMod
         {
           value: "remove",
           label: "Remove channel config",
-          hint: "Delete channel tokens/settings from openclaw.json",
+          hint: "Delete channel tokens/settings from 1p.json",
         },
       ],
       initialValue: "configure",
@@ -133,7 +133,7 @@ async function promptChannelMode(runtime: RuntimeEnv): Promise<ChannelsWizardMod
   ) as ChannelsWizardMode;
 }
 
-async function promptWebToolsConfig(nextConfig: EasyConfig, runtime: RuntimeEnv): Promise<EasyConfig> {
+async function promptWebToolsConfig(nextConfig: PlayerOneConfig, runtime: RuntimeEnv): Promise<PlayerOneConfig> {
   const existingSearch = nextConfig.tools?.web?.search;
   const existingFetch = nextConfig.tools?.web?.fetch;
   const {
@@ -243,7 +243,7 @@ async function promptWebToolsConfig(nextConfig: EasyConfig, runtime: RuntimeEnv)
         note(
           [
             `${entry.label} works without an API key.`,
-            "Easy enabled the plugin and selected it as your web_search provider.",
+            "Player One enabled the plugin and selected it as your web_search provider.",
             `Docs: ${entry.docsUrl ?? "https://docs.openclaw.ai/tools/web"}`,
           ].join("\n"),
           "Web search",
@@ -314,11 +314,11 @@ async function promptWebToolsConfig(nextConfig: EasyConfig, runtime: RuntimeEnv)
 
 export async function runConfigureWizard(opts: ConfigureWizardParams, runtime: RuntimeEnv = defaultRuntime) {
   try {
-    intro(opts.command === "update" ? "Easy update wizard" : "Easy configure");
+    intro(opts.command === "update" ? "Player One update wizard" : "Player One configure");
     const prompter = createClackPrompter();
 
     const snapshot = await readConfigFileSnapshot();
-    const baseConfig: EasyConfig = snapshot.valid ? snapshot.config : {};
+    const baseConfig: PlayerOneConfig = snapshot.valid ? snapshot.config : {};
 
     if (snapshot.exists) {
       const title = snapshot.valid ? "Existing config detected" : "Invalid config";
@@ -353,8 +353,8 @@ export async function runConfigureWizard(opts: ConfigureWizardParams, runtime: R
     });
     const localProbe = await probeGatewayReachable({
       url: localUrl,
-      token: process.env.EASY_GATEWAY_TOKEN ?? baseLocalProbeToken,
-      password: process.env.EASY_GATEWAY_PASSWORD ?? baseLocalProbePassword,
+      token: process.env.PLAYER_ONE_GATEWAY_TOKEN ?? baseLocalProbeToken,
+      password: process.env.PLAYER_ONE_GATEWAY_PASSWORD ?? baseLocalProbePassword,
     });
     const remoteUrl = baseConfig.gateway?.remote?.url?.trim() ?? "";
     const baseRemoteProbeToken = await resolveGatewaySecretInputForWizard({
@@ -629,21 +629,21 @@ export async function runConfigureWizard(opts: ConfigureWizardParams, runtime: R
     });
     // Try both newly written and preexisting passwords while the runtime restarts.
     const newPassword =
-      process.env.EASY_GATEWAY_PASSWORD ??
+      process.env.PLAYER_ONE_GATEWAY_PASSWORD ??
       (await resolveGatewaySecretInputForWizard({
         cfg: nextConfig,
         value: nextConfig.gateway?.auth?.password,
         path: "gateway.auth.password",
       }));
     const oldPassword =
-      process.env.EASY_GATEWAY_PASSWORD ??
+      process.env.PLAYER_ONE_GATEWAY_PASSWORD ??
       (await resolveGatewaySecretInputForWizard({
         cfg: baseConfig,
         value: baseConfig.gateway?.auth?.password,
         path: "gateway.auth.password",
       }));
     const token =
-      process.env.EASY_GATEWAY_TOKEN ??
+      process.env.PLAYER_ONE_GATEWAY_TOKEN ??
       (await resolveGatewaySecretInputForWizard({
         cfg: nextConfig,
         value: nextConfig.gateway?.auth?.token,

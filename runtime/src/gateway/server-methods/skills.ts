@@ -11,7 +11,7 @@ import { buildWorkspaceSkillStatus } from "../../agents/skills-status.js";
 import { loadWorkspaceSkillEntries, type SkillEntry } from "../../agents/skills.js";
 import { listUnresolvedDeclaredSkills } from "../../agents/skills/declared-status.js";
 import { listAgentWorkspaceDirs } from "../../agents/workspace-dirs.js";
-import type { EasyConfig, SkillConfig } from "../../config/config.js";
+import type { PlayerOneConfig, SkillConfig } from "../../config/config.js";
 import { isConfigWriteConflictError, loadConfig } from "../../config/config.js";
 import { mutateConfigFile } from "../../config/mutate.js";
 import { getRemoteSkillEligibility } from "../../infra/skills-remote.js";
@@ -43,7 +43,7 @@ export function formatSkillStatusEntryForWire(
   projectId?: string,
 ) {
   const { requirements: _requirements, configChecks: _configChecks, ...rest } = entry;
-  if (entry.source !== "easy-project") {
+  if (entry.source !== "player-one-project") {
     return rest;
   }
   const { baseDir: _baseDir, filePath: _filePath, ...projectEntry } = rest;
@@ -301,7 +301,7 @@ export const skillsHandlers: GatewayRequestHandlers = {
     try {
       await mutateConfigFile(
         (config) => {
-          const fresh = config as EasyConfig;
+          const fresh = config as PlayerOneConfig;
           const skills = fresh.skills ? { ...fresh.skills } : {};
           const entries = skills.entries ? { ...skills.entries } : {};
           const entry: SkillConfig = entries[p.skillKey] ? { ...entries[p.skillKey] } : {};

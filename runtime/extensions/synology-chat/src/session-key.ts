@@ -1,4 +1,4 @@
-import { buildAgentSessionKey } from "easy/plugin-sdk/core";
+import { buildAgentSessionKey } from "player-one/plugin-sdk/core";
 
 const CHANNEL_ID = "synology-chat";
 

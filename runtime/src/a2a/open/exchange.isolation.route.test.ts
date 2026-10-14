@@ -146,14 +146,14 @@ beforeEach(async () => {
     prefix: "a2a-open-isolation-",
     extraAgents: [{ id: "helpbot", sandbox: { mode: "all" } }],
   });
-  process.env.EASY_GATEWAY_PUBLIC_URL = "https://acme.example";
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://acme.example";
   link = await openTheLink(harness);
   lit = lightOpenRouteForTest();
 });
 
 afterEach(() => {
   resetA2aOpenRouteForTests();
-  delete process.env.EASY_GATEWAY_PUBLIC_URL;
+  delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
   harness.dispose();
 });
 

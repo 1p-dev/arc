@@ -1,5 +1,5 @@
 import { messagingApi } from "@line/bot-sdk";
-import { withTimeout } from "easy/plugin-sdk/text-runtime";
+import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 import type { LineProbeResult } from "./types.js";
 
 export async function probeLineBot(channelAccessToken: string, timeoutMs = 5000): Promise<LineProbeResult> {

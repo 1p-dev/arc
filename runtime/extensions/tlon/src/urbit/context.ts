@@ -1,5 +1,5 @@
 import type { SsrFPolicy } from "../../api.js";
-export { ssrfPolicyFromAllowPrivateNetwork } from "easy/plugin-sdk/infra-runtime";
+export { ssrfPolicyFromAllowPrivateNetwork } from "player-one/plugin-sdk/infra-runtime";
 import { validateUrbitBaseUrl } from "./base-url.js";
 import { UrbitUrlError } from "./errors.js";
 

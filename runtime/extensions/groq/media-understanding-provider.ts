@@ -1,5 +1,5 @@
-import { curatedDefaultFor } from "easy/plugin-sdk/curated-models";
-import { transcribeOpenAiCompatibleAudio, type MediaUnderstandingProvider } from "easy/plugin-sdk/media-understanding";
+import { curatedDefaultFor } from "player-one/plugin-sdk/curated-models";
+import { transcribeOpenAiCompatibleAudio, type MediaUnderstandingProvider } from "player-one/plugin-sdk/media-understanding";
 
 const DEFAULT_GROQ_AUDIO_BASE_URL = "https://api.groq.com/openai/v1";
 

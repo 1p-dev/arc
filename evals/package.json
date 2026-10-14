@@ -1,5 +1,5 @@
 {
-  "name": "agency-agent-evals",
+  "name": "player-one-evals",
   "version": "0.1.0",
   "private": true,
   "description": "Model-facing evaluation suites and live scenario drivers. Never part of a battery.",

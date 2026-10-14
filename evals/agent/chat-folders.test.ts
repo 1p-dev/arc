@@ -12,7 +12,7 @@ import {
   expectTraceCompleted,
   teardownTestContext,
   type TestContext,
-} from "easy-test";
+} from "player-one-test";
 import { permanentlyDeleteTestChats } from "../../platform-tests/helpers/chat-trash.js";
 import { testPrompt } from "../../platform-tests/helpers/test-prompt.js";
 

@@ -14,8 +14,8 @@ export {
   ToolAuthorizationError,
   WhatsAppConfigSchema,
   type ChannelPlugin,
-  type EasyConfig,
-} from "easy/plugin-sdk/whatsapp-core";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/whatsapp-core";
 
 export {
   createWhatsAppOutboundBase,
@@ -28,7 +28,7 @@ export {
   type DmPolicy,
   type GroupPolicy,
   type WhatsAppAccountConfig,
-} from "easy/plugin-sdk/whatsapp-shared";
+} from "player-one/plugin-sdk/whatsapp-shared";
 export { isWhatsAppGroupJid, isWhatsAppUserTarget, normalizeWhatsAppTarget } from "./normalize-target.js";
 export { resolveWhatsAppOutboundTarget } from "./resolve-outbound-target.js";
 

@@ -13,7 +13,7 @@
 import * as fs from "fs/promises";
 import { existsSync } from "node:fs";
 import * as path from "path";
-import { isSamePath, isWithin, relativeWithin, resolveEasyConfigHome, resolveEasyStateDir } from "../canon/paths.js";
+import { isSamePath, isWithin, relativeWithin, resolvePlayerOneConfigHome, resolvePlayerOneStateDir } from "../canon/paths.js";
 import {
   deleteCoordinatedMemory,
   readCoordinatedMemoryState,
@@ -91,7 +91,7 @@ async function memorySystemRootRefusal(workspacePath: string, systemRoot: string
   if (heldWorkspace) {
     return `${systemRoot} holds the workspace at ${heldWorkspace.localPath}.`;
   }
-  if (isWithin(systemRoot, resolveEasyStateDir()) || isWithin(systemRoot, resolveEasyConfigHome())) {
+  if (isWithin(systemRoot, resolvePlayerOneStateDir()) || isWithin(systemRoot, resolvePlayerOneConfigHome())) {
     return `${systemRoot} holds the gateway's state folder or config home.`;
   }
   try {
@@ -182,7 +182,7 @@ export function createMemorySystemGetTool() {
       type: "object",
       required: ["slug"],
       properties: {
-        slug: { type: "string", description: "Memory system slug (e.g. 'engram', 'easy-support')." },
+        slug: { type: "string", description: "Memory system slug (e.g. 'engram', 'player-one-support')." },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
@@ -438,7 +438,7 @@ export function createMemorySystemRegisterTool() {
         workspace_path: {
           type: "string",
           description:
-            "Absolute path to the Easy workspace this memory belongs to (e.g. <home>/.openclaw/workspaces/main).",
+            "Absolute path to the Player One workspace this memory belongs to (e.g. <home>/.1p/workspaces/main).",
         },
         system_root: {
           type: "string",
@@ -448,7 +448,7 @@ export function createMemorySystemRegisterTool() {
         fold_project: {
           type: "string",
           description:
-            "Fold project SLUG (e.g. 'agency-agent', 'lena'). This is the human-readable identity that feeds `fold:<slug>` source IDs everywhere else in the system, so prefer storing this. Read from `context_sources.config.slug` matching the workspace's foldProjectId. Null/omit if Fold isn't attached yet.",
+            "Fold project SLUG (e.g. 'player-one', 'lena'). This is the human-readable identity that feeds `fold:<slug>` source IDs everywhere else in the system, so prefer storing this. Read from `context_sources.config.slug` matching the workspace's foldProjectId. Null/omit if Fold isn't attached yet.",
         },
         fold_project_id: {
           type: "string",
@@ -817,7 +817,7 @@ export function createFoldRelocateTool() {
         new_workspace_path: {
           type: "string",
           description:
-            "Optional. Absolute path to the Easy workspace the system now belongs to (e.g. the shared 'Memory systems' workspace, or an agent's own workspace). Omit to keep the current workspace_path.",
+            "Optional. Absolute path to the Player One workspace the system now belongs to (e.g. the shared 'Memory systems' workspace, or an agent's own workspace). Omit to keep the current workspace_path.",
         },
         reindex: {
           type: "boolean",
@@ -1005,7 +1005,7 @@ export function createMemorySystemRescanTool() {
         let fold_attached: DiscoveredFoldAttachment[] = [];
         if (!one) {
           const known = new Set(listMemorySystems().map((r) => r.slug));
-          const { getOrchestrationDb: getDb } = await import("../easy-db/orchestration-store.js");
+          const { getOrchestrationDb: getDb } = await import("../player-one-db/orchestration-store.js");
           const wsRows = getDb().prepare("SELECT localPath FROM workspaces").all() as Array<{
             localPath: string | null;
           }>;
@@ -1136,7 +1136,7 @@ export function createMemorySystemAttachFoldTool() {
         // finds (stale root → relocate + reindex; deleted project → fresh
         // attach; half-binding → row repair). The old "already bound —
         // nothing to do" early return made this tool unable to repair
-        // exactly the broken states it exists for (easy-support-kb).
+        // exactly the broken states it exists for (player-one-support-kb).
         const hadBinding = !!(row.fold_project || row.fold_project_id);
 
         const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("./fold-manager.js");

@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { normalizeTelegramCommandName, TELEGRAM_COMMAND_NAME_PATTERN } from "easy/plugin-sdk/config-runtime";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { resolveStateDir } from "easy/plugin-sdk/state-paths";
+import { normalizeTelegramCommandName, TELEGRAM_COMMAND_NAME_PATTERN } from "player-one/plugin-sdk/config-runtime";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { resolveStateDir } from "player-one/plugin-sdk/state-paths";
 import type { Bot } from "grammy";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 
@@ -164,7 +164,7 @@ export function syncTelegramMenuCommands(params: {
     // Skip sync if the command list hasn't changed since the last successful
     // sync. This prevents hitting Telegram's 429 rate limit when the gateway
     // is restarted several times in quick succession.
-    // See: openclaw/openclaw#32017
+    // See: player-one/player-one#32017
     const currentHash = hashCommandList(commandsToRegister);
     const cachedHash = await readCachedCommandHash(accountId, botIdentity);
     if (cachedHash === currentHash) {

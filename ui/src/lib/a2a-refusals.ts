@@ -53,7 +53,7 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
     "Get the link again from that person directly before you ask again.",
   unreachable: "Could not reach the other installation.",
   refused: "The other installation refused.",
-  malformed_reply: "The other installation answered with something Easy could not read.",
+  malformed_reply: "The other installation answered with something Player One could not read.",
   bad_url: "That does not look like a link to a shared agent. Ask them to send it again.",
   self_peer: "That link points back at this installation, and sharing needs two.",
   bad_public_key: "The other installation did not identify itself properly.",

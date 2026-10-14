@@ -6,12 +6,12 @@
  *
  * Moved from the plugin in plugin-migration chunk 16 (`src/hooks/passthrough.ts`);
  * the body is the plugin's. `plugin/index.ts` still calls the installer,
- * through the `easy/plugin-sdk/easy-operator-channel` seam, because the runtime
+ * through the `player-one/plugin-sdk/player-one-operator-channel` seam, because the runtime
  * has no core-side typed-hook registration -- chunk 22 owns that design, and
  * deletes the call.
  */
 import { notifySiteAssist } from "../channels/operator/registry.js";
-import type { EasyPluginApi } from "../plugins/types.js";
+import type { PlayerOnePluginApi } from "../plugins/types.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
 const PASSTHROUGH_TEST_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:test:`;
@@ -34,7 +34,7 @@ const PASSTHROUGH_MODEL_ALERT_PROMPT =
  * (72h retention, hourly sweep). The old `agent_end` hook approach was
  * unreliable and left thousands of orphan transcripts.
  */
-export function installPassthroughHook(api: EasyPluginApi): void {
+export function installPassthroughHook(api: PlayerOnePluginApi): void {
   // The UI identifies pending provider tests via the session key convention:
   //   agent:passthrough:test:<provider>/<model>
   api.on("before_model_resolve", (_event: any, ctx: any) => {
@@ -80,7 +80,7 @@ export function installPassthroughHook(api: EasyPluginApi): void {
       await notifySiteAssist({
         message: PASSTHROUGH_MODEL_ALERT_MESSAGE,
         prompt: PASSTHROUGH_MODEL_ALERT_PROMPT,
-        buttonLabel: "Fix with Easy",
+        buttonLabel: "Fix with Player One",
         dedupeKey: PASSTHROUGH_MODEL_ALERT_DEDUPE_KEY,
         source: {
           kind: "agent",

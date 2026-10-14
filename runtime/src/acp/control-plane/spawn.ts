@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveStorePath, SessionStore } from "../../config/sessions.js";
 import { callGateway } from "../../gateway/call.js";
 import { logVerbose } from "../../globals.js";
@@ -17,7 +17,7 @@ export type AcpSpawnRuntimeCloseHandle = {
 };
 
 export async function cleanupFailedAcpSpawn(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   shouldDeleteSession: boolean;
   deleteTranscript: boolean;
@@ -86,7 +86,7 @@ export async function cleanupFailedAcpSpawn(params: {
  * label field; the store row check avoids re-creating a row that a slow
  * server-side delete removed after the client call timed out.
  */
-async function releaseFailedSpawnLabelBestEffort(params: { cfg: EasyConfig; sessionKey: string }): Promise<void> {
+async function releaseFailedSpawnLabelBestEffort(params: { cfg: PlayerOneConfig; sessionKey: string }): Promise<void> {
   try {
     const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
     const storePath = resolveStorePath(params.cfg.session?.store, { agentId });

@@ -68,7 +68,7 @@ vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (im
   isAgentJailed: () => false,
 }));
 
-import { resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
+import { resolveStorePath, SessionStore } from "player-one/plugin-sdk/config-runtime";
 import type { PromptConfig } from "../../runtime/src/agents/prompt-config/config.js";
 import { resolveSkillVisibility } from "../../runtime/src/agents/skills/visibility-resolve.js";
 import { getLoadedSkills } from "../../runtime/src/sessions/session-skill-state.js";
@@ -145,22 +145,22 @@ async function forceLoadedNames(): Promise<string[]> {
 }
 
 beforeAll(() => {
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousHome = process.env.EASY_HOME;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  previousHome = process.env.PLAYER_ONE_HOME;
   stateDir = mkdtempSync(join(tmpdir(), "remote-live-voice-state-"));
   home = mkdtempSync(join(tmpdir(), "remote-live-voice-home-"));
-  mkdirSync(join(home, ".openclaw"), { recursive: true });
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_HOME = home;
+  mkdirSync(join(home, ".1p"), { recursive: true });
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_HOME = home;
   workspace = join(home, "workspace");
   mkdirSync(join(workspace, "skills"), { recursive: true });
 });
 
 afterAll(() => {
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
-  if (previousHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousHome;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  if (previousHome === undefined) delete process.env.PLAYER_ONE_HOME;
+  else process.env.PLAYER_ONE_HOME = previousHome;
   rmSync(stateDir, { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true });
 });

@@ -2,7 +2,7 @@
 name: american-writing-style
 description: "Apply American professional writing style when drafting or editing text. Uses American English spelling, vocabulary, and punctuation conventions. Conservative, direct tone with banned AI patterns."
 metadata:
-  easy:
+  player-one:
     emoji: "🇺🇸"
 tier: deferred
 disable-model-invocation: true

@@ -1,4 +1,4 @@
-import { isRiderPath, isRiderViewPath, parseChatRoute, riderPathForChatPath } from "./chat-routes";
+import { isSidekickPath, isSidekickViewPath, parseChatRoute, sidekickPathForChatPath } from "./chat-routes";
 
 /**
  * The compact presentation: one chat with all its widgets and none of the app
@@ -7,14 +7,14 @@ import { isRiderPath, isRiderViewPath, parseChatRoute, riderPathForChatPath } fr
  * It is a query flag on the existing chat routes rather than a route of its
  * own -- `?presentation=compact` on `/chat/<agentId>` or `/chat/<sessionPath>`
  * -- so every deep link the app, the agents and the shortcuts already write
- * keeps working, and one URL serves both Rider surfaces: the companion's
- * native window and the extension's side panel (planning/easy-rider:
+ * keeps working, and one URL serves both Sidekick surfaces: the companion's
+ * native window and the extension's side panel (planning/sidekick:
  * INTEGRATION.md "Native agent shortcuts and chat windows", EXTENSION.md).
  *
  * The side panel (`?presentation=sidebar`) is the second value. It is a page
- * of its own -- `/rider`, made for the companion's desktop web view -- because
+ * of its own -- `/sidekick`, made for the companion's desktop web view -- because
  * the panel draws a header, a chat list and the pickers AROUND the chat rather
- * than replacing the shell with it (planning/easy-rider/SIDEBAR.md). It carries
+ * than replacing the shell with it (planning/sidekick/SIDEBAR.md). It carries
  * the same surface and environment identifiers, and the gateway frames it the
  * same way.
  *
@@ -30,8 +30,8 @@ import { isRiderPath, isRiderViewPath, parseChatRoute, riderPathForChatPath } fr
 export const PRESENTATION_PARAM = "presentation";
 export const COMPACT_PRESENTATION = "compact";
 /**
- * The desktop side panel (planning/easy-rider/SIDEBAR.md). Same identifiers as
- * the compact window and the same framing rule, but its own page: `/rider`,
+ * The desktop side panel (planning/sidekick/SIDEBAR.md). Same identifiers as
+ * the compact window and the same framing rule, but its own page: `/sidekick`,
  * built for the companion's web view and reached nowhere else in the site's
  * navigation. The panel draws the header, the chat list and the pickers around
  * the ordinary chat, which renders below it exactly as a compact window does.
@@ -39,7 +39,7 @@ export const COMPACT_PRESENTATION = "compact";
 export const SIDEBAR_PRESENTATION = "sidebar";
 /**
  * One file on its own, for the native viewer window (SIDEBAR.md, "Previews").
- * The panel opens `/rider/view?...&presentation=viewer` with `window.open`,
+ * The panel opens `/sidekick/view?...&presentation=viewer` with `window.open`,
  * and the companion turns that one path into a native window around the site's
  * own file viewer -- resize, maximise, full screen and close then come from the
  * operating system rather than from anything we draw. In a plain browser with
@@ -51,7 +51,7 @@ export const SURFACE_PARAM = "surface";
 
 /** Presence surfaces a compact window may claim. Anything else is ignored, so
  *  a URL cannot register the window as the site-assist panel or a channel. */
-export const PRESENTATION_SURFACES = ["rider-desktop", "rider-browser"] as const;
+export const PRESENTATION_SURFACES = ["sidekick-desktop", "sidekick-browser"] as const;
 export type PresentationSurface = (typeof PRESENTATION_SURFACES)[number];
 
 /**
@@ -85,7 +85,7 @@ export const PRESENTATION_ENV_VALUE_MAX = 64;
 export type Presentation = {
   /** Hide the app shell: no sidebar, no top bar, no navigation. */
   compact: boolean;
-  /** The Easy Rider side panel: its own page, with the chat inside it. */
+  /** The Sidekick side panel: its own page, with the chat inside it. */
   sidebar: boolean;
   /** One file on its own, for a native viewer window: no shell, no chat. */
   viewer: boolean;
@@ -95,7 +95,7 @@ export type Presentation = {
   env: PresentationEnv | null;
 };
 
-/** The ordinary app: no Rider window, no surface, no environment. */
+/** The ordinary app: no Sidekick window, no surface, no environment. */
 export const NO_PRESENTATION: Presentation = {
   compact: false,
   sidebar: false,
@@ -104,9 +104,9 @@ export const NO_PRESENTATION: Presentation = {
   env: null,
 };
 
-/** True in any Rider presentation -- each is a window the companion opened, and
+/** True in any Sidekick presentation -- each is a window the companion opened, and
  *  each keeps every destination but its own out of its web view. */
-export function isRiderPresentation(presentation: Presentation): boolean {
+export function isSidekickPresentation(presentation: Presentation): boolean {
   return presentation.compact || presentation.sidebar || presentation.viewer;
 }
 
@@ -126,7 +126,7 @@ function readEnv(params: URLSearchParams): PresentationEnv | null {
 
 /**
  * Read the presentation out of one location. Each value applies to its own
- * route only -- compact to the chat routes, sidebar to `/rider` -- so the flag
+ * route only -- compact to the chat routes, sidebar to `/sidekick` -- so the flag
  * on any other page is ignored rather than stripping the shell off, say, Admin.
  */
 export function parsePresentation(pathname: string, search: string): Presentation {
@@ -151,14 +151,14 @@ export function parsePresentation(pathname: string, search: string): Presentatio
   // Sidebar: the panel's own page, and nothing else. The flag on any other page
   // is ignored rather than wrapping, say, Admin in a chat panel.
   //
-  // Viewer: `/rider/view` exactly, which is the one path the companion turns
+  // Viewer: `/sidekick/view` exactly, which is the one path the companion turns
   // into a native viewer window rather than handing to the default browser.
   const onOwnRoute =
     value === VIEWER_PRESENTATION
-      ? isRiderViewPath(pathname)
+      ? isSidekickViewPath(pathname)
       : value === SIDEBAR_PRESENTATION
-        ? isRiderPath(pathname)
-        : pathname !== "/" && !isRiderPath(pathname) && parseChatRoute(pathname).kind !== "outside";
+        ? isSidekickPath(pathname)
+        : pathname !== "/" && !isSidekickPath(pathname) && parseChatRoute(pathname).kind !== "outside";
   if (!onOwnRoute) return NO_PRESENTATION;
 
   const surfaceParam = params.get(SURFACE_PARAM)?.trim() ?? "";
@@ -211,11 +211,11 @@ export function withPresentationSearch(target: string, search: string): string {
   const [rawPath, query = ""] = target.split("?");
   // The side panel has exactly one allowed destination, its own page
   // (SIDEBAR.md, "Navigation policy"), so a chat URL the page builds for
-  // itself is rebased onto `/rider` rather than followed off the panel. A
+  // itself is rebased onto `/sidekick` rather than followed off the panel. A
   // target that is not a chat route at all is left alone; nothing in the chat
   // page builds one.
   const path =
-    value === SIDEBAR_PRESENTATION ? (riderPathForChatPath(rawPath) ?? rawPath) : rawPath;
+    value === SIDEBAR_PRESENTATION ? (sidekickPathForChatPath(rawPath) ?? rawPath) : rawPath;
   const params = new URLSearchParams(query);
   for (const key of PRESENTATION_PARAMS) {
     const value = carried.get(key);

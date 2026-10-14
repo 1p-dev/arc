@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { isGatewayPackageName } from "./canon/env-names.js";
 
-declare const __OPENCLAW_VERSION__: string | undefined;
+declare const __PLAYER_ONE_VERSION__: string | undefined;
 
 const PACKAGE_JSON_CANDIDATES = [
   "../package.json",
@@ -87,7 +87,7 @@ export type RuntimeVersionEnv = {
  * Env name a build path uses to tell `dist/build-info.json` which version is
  * about to be deployed, when it cannot stamp `package.json` before the build.
  */
-export const BUILD_INFO_VERSION_ENV = "EASY_BUILD_VERSION" as const;
+export const BUILD_INFO_VERSION_ENV = "PLAYER_ONE_BUILD_VERSION" as const;
 
 /**
  * The version `dist/build-info.json` records.
@@ -104,7 +104,7 @@ export const BUILD_INFO_VERSION_ENV = "EASY_BUILD_VERSION" as const;
  *
  * The bare-metal host build cannot be fixed by ordering alone: it stamps a
  * STAGED copy of `package.json` that the build never sees. That path passes the
- * same stamp it is about to write in `EASY_BUILD_VERSION`, so both readings
+ * same stamp it is about to write in `PLAYER_ONE_BUILD_VERSION`, so both readings
  * come from one value either way.
  *
  * `0.0.0` survives only for a build nothing stamped -- a plain `pnpm build` in
@@ -140,16 +140,16 @@ export function resolveRuntimeServiceVersion(
   const runtimeVersion = resolveUsableRuntimeVersion(VERSION);
 
   return (
-    firstNonEmpty(env["EASY_VERSION"], runtimeVersion, env["EASY_SERVICE_VERSION"], env["npm_package_version"]) ??
+    firstNonEmpty(env["PLAYER_ONE_VERSION"], runtimeVersion, env["PLAYER_ONE_SERVICE_VERSION"], env["npm_package_version"]) ??
     fallback
   );
 }
 
-// Single source of truth for the current Easy version.
+// Single source of truth for the current Player One version.
 // - Embedded/bundled builds: injected define or env var.
 // - Dev/npm builds: package.json.
 export const VERSION = resolveBinaryVersion({
   moduleUrl: import.meta.url,
-  injectedVersion: typeof __OPENCLAW_VERSION__ === "string" ? __OPENCLAW_VERSION__ : undefined,
-  bundledVersion: process.env.EASY_BUNDLED_VERSION,
+  injectedVersion: typeof __PLAYER_ONE_VERSION__ === "string" ? __PLAYER_ONE_VERSION__ : undefined,
+  bundledVersion: process.env.PLAYER_ONE_BUNDLED_VERSION,
 });

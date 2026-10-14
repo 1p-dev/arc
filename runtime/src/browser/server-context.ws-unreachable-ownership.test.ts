@@ -58,7 +58,7 @@ function runningChrome(pid: number): RunningChrome {
   return {
     pid,
     exe: { kind: "chromium", path: "/usr/bin/chromium" },
-    userDataDir: "/tmp/openclaw",
+    userDataDir: "/tmp/player-one",
     cdpPort: CDP_PORT,
     startedAt: Date.now(),
     proc,
@@ -78,11 +78,11 @@ function profileOps() {
 }
 
 beforeEach(() => {
-  vi.mocked(chromeModule.launchEasyChrome).mockReset();
-  vi.mocked(chromeModule.stopEasyChrome).mockReset().mockResolvedValue(undefined);
+  vi.mocked(chromeModule.launchPlayerOneChrome).mockReset();
+  vi.mocked(chromeModule.stopPlayerOneChrome).mockReset().mockResolvedValue(undefined);
   vi.mocked(chromeModule.isOwnedChromeByCdp).mockReset().mockResolvedValue(true);
-  vi.mocked(chromeModule.readDurableEasyChromeOwner).mockReset().mockReturnValue(null);
-  vi.mocked(chromeModule.stopDurableEasyChromeOwner).mockReset().mockResolvedValue(false);
+  vi.mocked(chromeModule.readDurablePlayerOneChromeOwner).mockReset().mockReturnValue(null);
+  vi.mocked(chromeModule.stopDurablePlayerOneChromeOwner).mockReset().mockResolvedValue(false);
   httpUpWebsocketDown();
 });
 
@@ -96,22 +96,22 @@ afterEach(() => {
 describe("a wedged managed browser the runtime holds no handle for (#737)", () => {
   it("adopts the browser its own profile lock names, stops it and relaunches", async () => {
     const owner = { pid: OWNER_PID, hostname: "tenant-pod", commandLineVerified: true };
-    vi.mocked(chromeModule.readDurableEasyChromeOwner).mockReturnValue(owner);
-    vi.mocked(chromeModule.stopDurableEasyChromeOwner).mockResolvedValue(true);
+    vi.mocked(chromeModule.readDurablePlayerOneChromeOwner).mockReturnValue(owner);
+    vi.mocked(chromeModule.stopDurablePlayerOneChromeOwner).mockResolvedValue(true);
     // The relaunched browser answers; the wedged one never did.
     vi.mocked(chromeModule.isChromeCdpReady).mockResolvedValueOnce(false).mockResolvedValue(true);
-    vi.mocked(chromeModule.launchEasyChrome).mockResolvedValue(runningChrome(777));
+    vi.mocked(chromeModule.launchPlayerOneChrome).mockResolvedValue(runningChrome(777));
     const { profile, runtime } = profileOps();
 
     await expect(profile.ensureBrowserAvailable()).resolves.toBeUndefined();
 
     // The one directory the profile resolver names, never a path spelled out here.
-    const userDataDir = chromeModule.resolveEasyUserDataDir(PROFILE);
-    expect(chromeModule.readDurableEasyChromeOwner).toHaveBeenCalledWith({ cdpPort: CDP_PORT, userDataDir });
-    expect(chromeModule.stopDurableEasyChromeOwner).toHaveBeenCalledWith(
+    const userDataDir = chromeModule.resolvePlayerOneUserDataDir(PROFILE);
+    expect(chromeModule.readDurablePlayerOneChromeOwner).toHaveBeenCalledWith({ cdpPort: CDP_PORT, userDataDir });
+    expect(chromeModule.stopDurablePlayerOneChromeOwner).toHaveBeenCalledWith(
       expect.objectContaining({ owner, userDataDir, cdpUrl: "http://127.0.0.1:18816" }),
     );
-    expect(vi.mocked(chromeModule.launchEasyChrome).mock.calls.length).toBe(1);
+    expect(vi.mocked(chromeModule.launchPlayerOneChrome).mock.calls.length).toBe(1);
     expect(runtime()?.running?.pid).toBe(777);
     expect(runtime()?.lastReplacedRunning).toEqual({
       atMs: expect.any(Number),
@@ -121,13 +121,13 @@ describe("a wedged managed browser the runtime holds no handle for (#737)", () =
   });
 
   it("never calls its own browser foreign, whatever else it says", async () => {
-    vi.mocked(chromeModule.readDurableEasyChromeOwner).mockReturnValue({
+    vi.mocked(chromeModule.readDurablePlayerOneChromeOwner).mockReturnValue({
       pid: OWNER_PID,
       hostname: "tenant-pod",
       commandLineVerified: true,
     });
     // The process will not die: the honest answer is that it is ours and unhealthy.
-    vi.mocked(chromeModule.stopDurableEasyChromeOwner).mockResolvedValue(false);
+    vi.mocked(chromeModule.stopDurablePlayerOneChromeOwner).mockResolvedValue(false);
     const { profile } = profileOps();
 
     const refused = profile.ensureBrowserAvailable();
@@ -135,29 +135,29 @@ describe("a wedged managed browser the runtime holds no handle for (#737)", () =
     await expect(refused).rejects.toThrow(/managed-unhealthy/);
     await expect(refused).rejects.toThrow(new RegExp(`pid ${OWNER_PID}`));
     await expect(refused).rejects.toThrow(/websocket on port 18816 is unresponsive/);
-    await expect(refused).rejects.not.toThrow(/not by Easy/);
+    await expect(refused).rejects.not.toThrow(/not by PlayerOne/);
     await expect(refused).rejects.not.toThrow(/reset-profile/);
-    expect(chromeModule.launchEasyChrome).not.toHaveBeenCalled();
+    expect(chromeModule.launchPlayerOneChrome).not.toHaveBeenCalled();
   });
 
-  it("keeps the foreign-port refusal for a port no live Easy browser owns", async () => {
-    vi.mocked(chromeModule.readDurableEasyChromeOwner).mockReturnValue(null);
+  it("keeps the foreign-port refusal for a port no live Player One browser owns", async () => {
+    vi.mocked(chromeModule.readDurablePlayerOneChromeOwner).mockReturnValue(null);
     const { profile } = profileOps();
 
     const refused = profile.ensureBrowserAvailable();
 
     await expect(refused).rejects.toThrow(
-      `Port ${CDP_PORT} is in use for profile "${PROFILE}" but not by Easy. ` +
+      `Port ${CDP_PORT} is in use for profile "${PROFILE}" but not by Player One. ` +
         `Run action=reset-profile profile=${PROFILE} to kill the process.`,
     );
-    expect(chromeModule.stopDurableEasyChromeOwner).not.toHaveBeenCalled();
-    expect(chromeModule.launchEasyChrome).not.toHaveBeenCalled();
+    expect(chromeModule.stopDurablePlayerOneChromeOwner).not.toHaveBeenCalled();
+    expect(chromeModule.launchPlayerOneChrome).not.toHaveBeenCalled();
   });
 
   it("leaves the tracked path alone: a held handle is stopped and replaced without consulting the lock", async () => {
     const tracked = runningChrome(555);
     const replacement = runningChrome(556);
-    vi.mocked(chromeModule.launchEasyChrome).mockResolvedValueOnce(tracked).mockResolvedValueOnce(replacement);
+    vi.mocked(chromeModule.launchPlayerOneChrome).mockResolvedValueOnce(tracked).mockResolvedValueOnce(replacement);
     // First pass: nothing answers anywhere, so this profile launches its own browser.
     vi.mocked(chromeModule.isChromeReachable).mockReset().mockResolvedValue(false);
     vi.mocked(chromeModule.isChromeCdpReady).mockReset().mockResolvedValue(true);
@@ -165,15 +165,15 @@ describe("a wedged managed browser the runtime holds no handle for (#737)", () =
     await profile.ensureBrowserAvailable();
     expect(runtime()?.running?.pid).toBe(555);
     // That first launch looked for a stray owner of its own; this pass must not.
-    vi.mocked(chromeModule.readDurableEasyChromeOwner).mockClear();
+    vi.mocked(chromeModule.readDurablePlayerOneChromeOwner).mockClear();
 
     httpUpWebsocketDown();
     vi.mocked(chromeModule.isChromeCdpReady).mockResolvedValueOnce(false).mockResolvedValue(true);
 
     await expect(profile.ensureBrowserAvailable()).resolves.toBeUndefined();
 
-    expect(chromeModule.readDurableEasyChromeOwner).not.toHaveBeenCalled();
-    expect(chromeModule.stopEasyChrome).toHaveBeenCalledWith(tracked);
+    expect(chromeModule.readDurablePlayerOneChromeOwner).not.toHaveBeenCalled();
+    expect(chromeModule.stopPlayerOneChrome).toHaveBeenCalledWith(tracked);
     expect(runtime()?.running?.pid).toBe(556);
     expect(runtime()?.lastReplacedRunning).toEqual({
       atMs: expect.any(Number),
@@ -197,19 +197,19 @@ describe("a silent managed browser that still holds the profile, with the port n
 
   it("stops the browser its own profile lock names before launching", async () => {
     nothingAnswers();
-    vi.mocked(chromeModule.readDurableEasyChromeOwner).mockReturnValue(owner);
-    vi.mocked(chromeModule.stopDurableEasyChromeOwner).mockResolvedValue(true);
-    vi.mocked(chromeModule.launchEasyChrome).mockResolvedValue(runningChrome(778));
+    vi.mocked(chromeModule.readDurablePlayerOneChromeOwner).mockReturnValue(owner);
+    vi.mocked(chromeModule.stopDurablePlayerOneChromeOwner).mockResolvedValue(true);
+    vi.mocked(chromeModule.launchPlayerOneChrome).mockResolvedValue(runningChrome(778));
     const { profile, runtime } = profileOps();
 
     await expect(profile.ensureBrowserAvailable()).resolves.toBeUndefined();
 
-    const userDataDir = chromeModule.resolveEasyUserDataDir(PROFILE);
-    expect(chromeModule.stopDurableEasyChromeOwner).toHaveBeenCalledWith(
+    const userDataDir = chromeModule.resolvePlayerOneUserDataDir(PROFILE);
+    expect(chromeModule.stopDurablePlayerOneChromeOwner).toHaveBeenCalledWith(
       expect.objectContaining({ owner, userDataDir, cdpUrl: "http://127.0.0.1:18816" }),
     );
-    const stoppedAt = vi.mocked(chromeModule.stopDurableEasyChromeOwner).mock.invocationCallOrder[0] ?? 0;
-    const launchedAt = vi.mocked(chromeModule.launchEasyChrome).mock.invocationCallOrder[0] ?? 0;
+    const stoppedAt = vi.mocked(chromeModule.stopDurablePlayerOneChromeOwner).mock.invocationCallOrder[0] ?? 0;
+    const launchedAt = vi.mocked(chromeModule.launchPlayerOneChrome).mock.invocationCallOrder[0] ?? 0;
     expect(stoppedAt).toBeGreaterThan(0);
     expect(launchedAt).toBeGreaterThan(stoppedAt);
     expect(runtime()?.running?.pid).toBe(778);
@@ -222,15 +222,15 @@ describe("a silent managed browser that still holds the profile, with the port n
 
   it("refuses to launch beside its own browser when that browser will not stop", async () => {
     nothingAnswers();
-    vi.mocked(chromeModule.readDurableEasyChromeOwner).mockReturnValue(owner);
-    vi.mocked(chromeModule.stopDurableEasyChromeOwner).mockResolvedValue(false);
+    vi.mocked(chromeModule.readDurablePlayerOneChromeOwner).mockReturnValue(owner);
+    vi.mocked(chromeModule.stopDurablePlayerOneChromeOwner).mockResolvedValue(false);
     const { profile } = profileOps();
 
     const refused = profile.ensureBrowserAvailable();
 
     await expect(refused).rejects.toThrow(/managed-unhealthy/);
     await expect(refused).rejects.toThrow(/CDP endpoint on port 18816 is unresponsive/);
-    expect(chromeModule.launchEasyChrome).not.toHaveBeenCalled();
+    expect(chromeModule.launchPlayerOneChrome).not.toHaveBeenCalled();
   });
 
   it("keeps its own browser when the bounded second look finds it answering", async () => {
@@ -240,12 +240,12 @@ describe("a silent managed browser that still holds the profile, with the port n
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(false)
       .mockResolvedValue(true);
-    vi.mocked(chromeModule.readDurableEasyChromeOwner).mockReturnValue(owner);
+    vi.mocked(chromeModule.readDurablePlayerOneChromeOwner).mockReturnValue(owner);
     const { profile } = profileOps();
 
     await expect(profile.ensureBrowserAvailable()).resolves.toBeUndefined();
 
-    expect(chromeModule.stopDurableEasyChromeOwner).not.toHaveBeenCalled();
-    expect(chromeModule.launchEasyChrome).not.toHaveBeenCalled();
+    expect(chromeModule.stopDurablePlayerOneChromeOwner).not.toHaveBeenCalled();
+    expect(chromeModule.launchPlayerOneChrome).not.toHaveBeenCalled();
   });
 });

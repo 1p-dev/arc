@@ -1,13 +1,13 @@
 /**
  * May this turn reach the operator's paired devices? THE one decider.
  *
- * A paired Easy Rider computer and a paired browser are the operator's own
+ * A paired Sidekick computer and a paired browser are the operator's own
  * machines, lent to their own agents. Three surfaces reach them, and all three
  * ask this module: `exec` with `host: "node"` (`bash-tools.exec.ts`), the
  * `nodes` tool (screen, input, files and invoke on a companion), and the
  * `browser` tool when it would work in the person's own browser
- * (`tools/browser-tool.ts`). The Easy Rider lines follow the same answer
- * (`prompt/rider-lines.ts`). The companion's own access mode is the operator's
+ * (`tools/browser-tool.ts`). The Sidekick lines follow the same answer
+ * (`prompt/sidekick-lines.ts`). The companion's own access mode is the operator's
  * gate for WHAT an agent may do there; this is the platform's gate for WHO.
  *
  * DENY BY FACT, NOT BY OWNER AUTHORITY. The owner-only rule is a property of

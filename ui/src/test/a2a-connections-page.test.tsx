@@ -863,7 +863,7 @@ describe("Connections page", () => {
     await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
-    // Asked in Easy's own dialog, which says what it costs, and nothing has
+    // Asked in Player One's own dialog, which says what it costs, and nothing has
     // happened until the person answers it.
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Stop sharing Researcher?");

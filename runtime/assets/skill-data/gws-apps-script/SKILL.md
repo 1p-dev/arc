@@ -3,7 +3,7 @@ name: gws-apps-script
 version: 1.0.0
 description: "Google Apps Script: Manage and execute Apps Script projects."
 metadata:
-  easy:
+  player-one:
     emoji: "📜"
     category: "productivity"
     requires:

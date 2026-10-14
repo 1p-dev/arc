@@ -196,7 +196,7 @@ export class MediaAttachmentCache {
     });
     const extension = path.extname(bufferResult.fileName || "") || "";
     const tmpPath = buildRandomTempFilePath({
-      prefix: "easy-media",
+      prefix: "player-one-media",
       extension,
     });
     await fs.writeFile(tmpPath, bufferResult.buffer);

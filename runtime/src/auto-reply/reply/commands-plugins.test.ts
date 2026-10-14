@@ -1,16 +1,16 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { withTempHome } from "../../config/home-env.test-harness.js";
 import { handleCommands } from "./commands-core.js";
 import { createCommandWorkspaceHarness } from "./commands-filesystem.test-support.js";
 import { buildCommandTestParams } from "./commands.test-harness.js";
 
-const workspaceHarness = createCommandWorkspaceHarness("easy-command-plugins-");
+const workspaceHarness = createCommandWorkspaceHarness("player-one-command-plugins-");
 
 async function createClaudeBundlePlugin(params: { workspaceDir: string; pluginId: string }) {
-  const pluginDir = path.join(params.workspaceDir, ".openclaw", "extensions", params.pluginId);
+  const pluginDir = path.join(params.workspaceDir, ".1p", "extensions", params.pluginId);
   await fs.mkdir(path.join(pluginDir, ".claude-plugin"), { recursive: true });
   await fs.mkdir(path.join(pluginDir, "commands"), { recursive: true });
   await fs.writeFile(
@@ -21,7 +21,7 @@ async function createClaudeBundlePlugin(params: { workspaceDir: string; pluginId
   await fs.writeFile(path.join(pluginDir, "commands", "review.md"), "# Review\n", "utf-8");
 }
 
-function buildCfg(): EasyConfig {
+function buildCfg(): PlayerOneConfig {
   return {
     plugins: {
       enabled: true,
@@ -39,7 +39,7 @@ describe("handleCommands /plugins", () => {
   });
 
   it("lists discovered plugins and inspects plugin details", async () => {
-    await withTempHome("easy-command-plugins-home-", async () => {
+    await withTempHome("player-one-command-plugins-home-", async () => {
       const workspaceDir = await workspaceHarness.createWorkspace();
       await createClaudeBundlePlugin({ workspaceDir, pluginId: "superpowers" });
 
@@ -75,7 +75,7 @@ describe("handleCommands /plugins", () => {
   });
 
   it("rejects internal writes without operator.admin", async () => {
-    await withTempHome("easy-command-plugins-home-", async () => {
+    await withTempHome("player-one-command-plugins-home-", async () => {
       const workspaceDir = await workspaceHarness.createWorkspace();
       await createClaudeBundlePlugin({ workspaceDir, pluginId: "superpowers" });
 

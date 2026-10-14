@@ -214,7 +214,7 @@ describe("POST /sessions/:sessionKey/kill", () => {
     killControlledSubagentRunMock.mockResolvedValue({ status: "ok" });
 
     const response = await post("/sessions/agent%3Amain%3Asubagent%3Aworker/kill", "", {
-      "x-openclaw-requester-session-key": "agent:main:main",
+      "x-player-one-requester-session-key": "agent:main:main",
     });
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ ok: true, killed: true });
@@ -226,7 +226,7 @@ describe("POST /sessions/:sessionKey/kill", () => {
     expect(killSubagentRunAdminMock).not.toHaveBeenCalled();
   });
 
-  it("takes the Easy spelling of the requester session header", async () => {
+  it("takes the Player One spelling of the requester session header", async () => {
     isLocalDirectRequestMock.mockReturnValue(false);
     authMock.mockResolvedValueOnce({ ok: true });
     loadSessionEntryMock.mockReturnValue({
@@ -240,7 +240,7 @@ describe("POST /sessions/:sessionKey/kill", () => {
     killControlledSubagentRunMock.mockResolvedValue({ status: "ok" });
 
     const response = await post("/sessions/agent%3Amain%3Asubagent%3Aworker/kill", "", {
-      "x-easy-requester-session-key": "agent:main:main",
+      "x-player-one-requester-session-key": "agent:main:main",
     });
     expect(response.status).toBe(200);
     expect(resolveSubagentControllerMock).toHaveBeenCalledWith({
@@ -258,7 +258,7 @@ describe("POST /sessions/:sessionKey/kill", () => {
     killSubagentRunAdminMock.mockResolvedValue({ found: true, killed: true });
 
     const response = await post("/sessions/agent%3Amain%3Asubagent%3Aworker/kill", TEST_GATEWAY_TOKEN, {
-      "x-openclaw-requester-session-key": "agent:other:main",
+      "x-player-one-requester-session-key": "agent:other:main",
     });
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ ok: true, killed: true });

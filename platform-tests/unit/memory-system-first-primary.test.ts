@@ -24,21 +24,21 @@ const savedEnv: Record<string, string | undefined> = {};
 
 beforeAll(async () => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "memory-first-primary-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "missing-openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "missing-1p.json");
   delete process.env.FOLD_URL;
   delete process.env.FOLD_TOKEN;
 
-  const { setOrchestrationDbPathForTests } = await import("../../runtime/src/easy-db/orchestration-store.js");
+  const { setOrchestrationDbPathForTests } = await import("../../runtime/src/player-one-db/orchestration-store.js");
   setOrchestrationDbPathForTests(path.join(stateDir, "orchestration.db"));
 });
 
 afterAll(async () => {
   const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import(
-    "../../runtime/src/easy-db/orchestration-store.js"
+    "../../runtime/src/player-one-db/orchestration-store.js"
   );
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
@@ -100,7 +100,7 @@ async function createPrimary(agentId: string, slug: string, extra: Record<string
 
 describe("an agent's first primary Memory Space", () => {
   it("lands in the agent's own workspace and is writable by its owner", async () => {
-    const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     const { getPrimaryAgentMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const { resolveMemorySystemAccess, NO_MEMORY_SYSTEM_SCOPE } = await import(
       "../../runtime/src/knowledge/memory-system-access.js"
@@ -131,7 +131,7 @@ describe("an agent's first primary Memory Space", () => {
   });
 
   it("adopts an unregistered Space already sitting at the primary home (#702)", async () => {
-    const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     const { getPrimaryAgentMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
 
     // What agent_delete leaves behind, and what a create that failed after the
@@ -157,7 +157,7 @@ describe("an agent's first primary Memory Space", () => {
   });
 
   it("adopts a half-written folder that never got as far as its settings file", async () => {
-    const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     const { getPrimaryAgentMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
 
     const workspace = path.join(stateDir, "agent-halfway");
@@ -178,7 +178,7 @@ describe("an agent's first primary Memory Space", () => {
 
 describe("what a primary create still refuses, and what it says", () => {
   it("refuses a second primary and names the one that already exists", async () => {
-    const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
 
     const workspace = path.join(stateDir, "agent-twice");
     seedAgentWorkspace(getOrchestrationDb(), "twice", workspace);
@@ -201,7 +201,7 @@ describe("what a primary create still refuses, and what it says", () => {
   });
 
   it("refuses a workspace_path that is not the owner's own workspace", async () => {
-    const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
 
     const workspace = path.join(stateDir, "agent-elsewhere");
     seedAgentWorkspace(getOrchestrationDb(), "elsewhere", workspace);
@@ -215,7 +215,7 @@ describe("what a primary create still refuses, and what it says", () => {
   });
 
   it("refuses when the primary home is already registered under another slug", async () => {
-    const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
 
     const workspace = path.join(stateDir, "agent-occupied");
@@ -231,7 +231,7 @@ describe("what a primary create still refuses, and what it says", () => {
   });
 
   it("refuses to adopt an unregistered folder whose settings name another agent", async () => {
-    const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
 
     const workspace = path.join(stateDir, "agent-foreign");
     const root = path.join(workspace, "memory");

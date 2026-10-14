@@ -18,7 +18,7 @@ describe("tools_manage", () => {
   let workspace: string;
 
   beforeEach(() => {
-    workspace = mkdtempSync(join(tmpdir(), "easy-tools-manage-"));
+    workspace = mkdtempSync(join(tmpdir(), "player-one-tools-manage-"));
     recordPluginTool({ name: "web_search", description: "Search the web" });
   });
 

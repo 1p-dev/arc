@@ -2,7 +2,7 @@
 name: terminology-glossary
 parent: localization-core
 description: "Termbase and glossary discipline — approved/forbidden/do-not-translate terms, concept-oriented entries, brand voice across languages, and TM leverage that doesn't poison the well. Load when consistency of *terms* (not just sentences) is the job."
-metadata: {"easy":{"emoji":"📒","always":false}}
+metadata: {"player-one":{"emoji":"📒","always":false}}
 disable-model-invocation: true
 ---
 

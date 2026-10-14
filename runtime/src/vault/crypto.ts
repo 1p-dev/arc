@@ -22,7 +22,7 @@ export interface EncryptedVaultRecord {
 
 function contextString(context: VaultRecordContext, purpose: "payload" | "data-key"): string {
   return JSON.stringify([
-    "easy-vault",
+    "player-one-vault",
     1,
     context.vaultId,
     context.recordType,

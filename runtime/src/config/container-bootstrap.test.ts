@@ -13,7 +13,7 @@ import {
 } from "./container-bootstrap.js";
 import { clearConfigRecoveryAttempted } from "./io-recovery.js";
 import { clearConfigCache, clearConfigSnapshotCache, readGatewayBootConfigSnapshot } from "./io.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 
 let root: string;
 let bundledRoot: string;
@@ -22,7 +22,7 @@ let env: NodeJS.ProcessEnv;
 
 function writePluginManifest(pluginRoot: string, id: string): void {
   fs.mkdirSync(pluginRoot, { recursive: true });
-  fs.writeFileSync(path.join(pluginRoot, "openclaw.plugin.json"), `${JSON.stringify({ id }, null, 2)}\n`, "utf-8");
+  fs.writeFileSync(path.join(pluginRoot, "1p.plugin.json"), `${JSON.stringify({ id }, null, 2)}\n`, "utf-8");
 }
 
 beforeEach(() => {
@@ -33,8 +33,8 @@ beforeEach(() => {
   writePluginManifest(userPluginRoot, "my-plugin");
   env = {
     HOME: path.join(root, "home", "node"),
-    EASY_BUNDLED_PLUGIN_ROOT: bundledRoot,
-    EASY_STATE_DIR: path.join(root, "state"),
+    PLAYER_ONE_BUNDLED_PLUGIN_ROOT: bundledRoot,
+    PLAYER_ONE_STATE_DIR: path.join(root, "state"),
   };
 });
 
@@ -50,12 +50,12 @@ afterEach(async () => {
 function env2NoArtefacts(): NodeJS.ProcessEnv {
   const bare = path.join(root, "bare-metal-root");
   fs.mkdirSync(bare, { recursive: true });
-  return { ...env, EASY_BUNDLED_PLUGIN_ROOT: bare };
+  return { ...env, PLAYER_ONE_BUNDLED_PLUGIN_ROOT: bare };
 }
 
 describe("container config bootstrap", () => {
   it("replaces stale image-owned plugin records and preserves unrelated user records", () => {
-    const staleTeamPath = "/home/node/.openclaw/patches/team-orchestration-plugin";
+    const staleTeamPath = "/home/node/.1p/patches/team-orchestration-plugin";
     const canonicalTeamPath = path.join(bundledRoot, "team-orchestration");
     const userInstall = {
       source: "path",
@@ -101,13 +101,13 @@ describe("container config bootstrap", () => {
 
   it("maps quarantined state-extension aliases without relying on their removed manifests", () => {
     // No image-owned load-path plugin is left (THE FLIP retired
-    // team-orchestration); email and easy-models are bundled extensions. All
+    // team-orchestration); email and player-one-models are bundled extensions. All
     // three state-dir aliases are retired rather than mapped -- nothing needs
     // a load path.
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
-    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
-    const aliasIds = ["team-orchestration", "email", "easy-models"] as const;
-    const stateExtensionPaths = aliasIds.map((id) => path.join(env.EASY_STATE_DIR!, "extensions", id));
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "player-one-models"), "player-one-models");
+    const aliasIds = ["team-orchestration", "email", "player-one-models"] as const;
+    const stateExtensionPaths = aliasIds.map((id) => path.join(env.PLAYER_ONE_STATE_DIR!, "extensions", id));
     for (const retiredPath of stateExtensionPaths) {
       expect(fs.existsSync(retiredPath)).toBe(false);
     }
@@ -192,11 +192,11 @@ describe("container config bootstrap", () => {
 
   it("tells the CLI guard which missing load paths this boot's repair removes, and only when that is everything", () => {
     // The 0.3.176 layout's three roots, as three tenants still named them on
-    // 2026-09-17. The image carries email and easy-models as bundled extensions
+    // 2026-09-17. The image carries email and player-one-models as bundled extensions
     // and none of the old roots.
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
-    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
-    const stale = ["team-orchestration", "email", "easy-models"].map((id) => path.join(bundledRoot, id));
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "player-one-models"), "player-one-models");
+    const stale = ["team-orchestration", "email", "player-one-models"].map((id) => path.join(bundledRoot, id));
     const parsed = { plugins: { load: { paths: [...stale] }, allow: ["email", "team-orchestration"] } };
     const missing = (entry: string) => ({
       path: "plugins.load.paths",
@@ -246,7 +246,7 @@ describe("container config bootstrap", () => {
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
     const customEmailCopy = path.join(root, "custom", "email-plugin");
     writePluginManifest(customEmailCopy, "email");
-    const stateAlias = path.join(env.EASY_STATE_DIR!, "extensions", "email");
+    const stateAlias = path.join(env.PLAYER_ONE_STATE_DIR!, "extensions", "email");
 
     const applied = applyContainerConfigBootstrap(
       { plugins: { load: { paths: [stateAlias, customEmailCopy, userPluginRoot] } } },
@@ -262,7 +262,7 @@ describe("container config bootstrap", () => {
   it("completes the allowlist and seeds the entries record from the bundled email extension on a fresh container", () => {
     // A fresh container has no load path to learn `email` from any more: the
     // reconcile detects the extension under the image's dist tree (the
-    // whatsapp precedent) and completes allow + entries (the easy-models one).
+    // whatsapp precedent) and completes allow + entries (the player-one-models one).
     const bundledEmailRoot = path.join(bundledRoot, "dist", "extensions", "email");
     writePluginManifest(bundledEmailRoot, "email");
 
@@ -344,7 +344,7 @@ describe("container config bootstrap", () => {
     const applied = applyContainerConfigBootstrap(
       {
         plugins: {
-          load: { paths: ["/home/node/.openclaw/patches/team-orchestration-plugin"] },
+          load: { paths: ["/home/node/.1p/patches/team-orchestration-plugin"] },
           allow: ["slack"],
           entries: { "team-orchestration": { enabled: true } },
         },
@@ -404,34 +404,34 @@ describe("container config bootstrap", () => {
     expect(applied?.config.tools.elevated).toEqual(operatorElevated);
   });
 
-  it("drops the retired /app/easy-models load path the old seed wrote, and converges (R5)", () => {
-    // The pre-chunk-23 seed put `<bundledRoot>/easy-models` in plugins.load.paths;
+  it("drops the retired /app/player-one-models load path the old seed wrote, and converges (R5)", () => {
+    // The pre-chunk-23 seed put `<bundledRoot>/player-one-models` in plugins.load.paths;
     // the extension has been bundled under dist/extensions since chunk 11, so a
     // NEW tenant booted with a load path discovery reports as missing on every
     // boot. The generalised retired-root rule drops it exactly as it drops the
     // email root, allows the id, seeds the entries record and clears the
     // install record.
-    const retiredRoot = path.join(bundledRoot, "easy-models");
-    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
+    const retiredRoot = path.join(bundledRoot, "player-one-models");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "player-one-models"), "player-one-models");
     expect(fs.existsSync(retiredRoot)).toBe(false);
 
     const applied = applyContainerConfigBootstrap(
       {
         plugins: {
           load: { paths: [path.join(bundledRoot, "team-orchestration"), retiredRoot] },
-          allow: ["easy-models", "team-orchestration"],
-          installs: { "easy-models": { source: "path", sourcePath: retiredRoot } },
+          allow: ["player-one-models", "team-orchestration"],
+          installs: { "player-one-models": { source: "path", sourcePath: retiredRoot } },
         },
       },
       env,
     );
 
     expect(applied?.config.plugins.load.paths).toEqual([]);
-    expect(applied?.config.plugins.allow).toEqual(["easy-models"]);
-    expect(applied?.config.plugins.entries["easy-models"]).toEqual({ enabled: true });
-    expect(applied?.config.plugins.installs["easy-models"]).toBeUndefined();
+    expect(applied?.config.plugins.allow).toEqual(["player-one-models"]);
+    expect(applied?.config.plugins.entries["player-one-models"]).toEqual({ enabled: true });
+    expect(applied?.config.plugins.installs["player-one-models"]).toBeUndefined();
     expect(applied?.changes).toContain(`removed retired image-owned plugin path ${retiredRoot}`);
-    expect(applied?.changes).toContain("enabled easy-models");
+    expect(applied?.changes).toContain("enabled player-one-models");
 
     // Converged boot: the second pass over the reconciled config changes nothing.
     const again = applyContainerConfigBootstrap(applied!.config, env);
@@ -439,13 +439,13 @@ describe("container config bootstrap", () => {
     expect(again?.config).toEqual(applied?.config);
   });
 
-  it("boots the chunk-23 seed shape with no retired path to drop, and allows easy-models (R5)", () => {
+  it("boots the chunk-23 seed shape with no retired path to drop, and allows player-one-models (R5)", () => {
     // The new seed names only /app/team-orchestration. The reconcile learns
-    // easy-models from the dist tree (the email precedent), so a fresh tenant's
+    // player-one-models from the dist tree (the email precedent), so a fresh tenant's
     // allowlist carries it without any load path ever existing -- the gap that
     // previously left a bundled non-channel plugin behind the allowlist gate.
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
-    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "player-one-models"), "player-one-models");
 
     const applied = applyContainerConfigBootstrap(
       {
@@ -454,7 +454,7 @@ describe("container config bootstrap", () => {
           entries: {
             "team-orchestration": { enabled: true },
             email: { enabled: true },
-            "easy-models": { enabled: true },
+            "player-one-models": { enabled: true },
           },
         },
       },
@@ -462,7 +462,7 @@ describe("container config bootstrap", () => {
     );
 
     expect(applied?.config.plugins.load.paths).toEqual([]);
-    expect(applied?.config.plugins.allow).toEqual(["easy-models", "email"]);
+    expect(applied?.config.plugins.allow).toEqual(["player-one-models", "email"]);
     expect(applied?.changes).toContain("completed bundled-safe plugin allowlist");
     // The chunk-23 seed named /app/team-orchestration; the flip retires that
     // path and the seeded entry in the same pass.
@@ -481,7 +481,7 @@ describe("container config bootstrap", () => {
     // a canonical path is kept before any manifest comparison runs.
     const managedWhatsappRoot = path.join(bundledRoot, "dist", "extensions", "whatsapp");
     writePluginManifest(managedWhatsappRoot, "whatsapp");
-    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "player-one-models"), "player-one-models");
 
     const applied = applyContainerConfigBootstrap(
       {
@@ -490,7 +490,7 @@ describe("container config bootstrap", () => {
             paths: [
               path.join(bundledRoot, "team-orchestration"),
               managedWhatsappRoot,
-              path.join(bundledRoot, "easy-models"),
+              path.join(bundledRoot, "player-one-models"),
             ],
           },
         },
@@ -500,7 +500,7 @@ describe("container config bootstrap", () => {
 
     expect(applied?.config.plugins.load.paths).toEqual([managedWhatsappRoot]);
     expect(applied?.changes).toContain(
-      `removed retired image-owned plugin path ${path.join(bundledRoot, "easy-models")}`,
+      `removed retired image-owned plugin path ${path.join(bundledRoot, "player-one-models")}`,
     );
   });
 
@@ -541,9 +541,9 @@ describe("container config bootstrap", () => {
   });
 
   it("persists once through the central writer and does not rewrite the stable result", async () => {
-    const configPath = path.join(root, "state", "openclaw.json");
+    const configPath = path.join(root, "state", "1p.json");
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    const staleTeamPath = "/home/node/.openclaw/patches/team-orchestration-plugin";
+    const staleTeamPath = "/home/node/.1p/patches/team-orchestration-plugin";
     fs.writeFileSync(
       configPath,
       `${JSON.stringify(
@@ -574,10 +574,10 @@ describe("container config bootstrap", () => {
     const runtimeEnv = {
       ...env,
       VITEST: "true",
-      EASY_AGENT_FILES: "0",
-      EASY_CONFIG_PATH: configPath,
-      EASY_CONFIG_RECOVERY: "0",
-      EASY_DISABLE_CONFIG_CACHE: "1",
+      PLAYER_ONE_AGENT_FILES: "0",
+      PLAYER_ONE_CONFIG_PATH: configPath,
+      PLAYER_ONE_CONFIG_RECOVERY: "0",
+      PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
     };
     const logger = { info: () => {}, warn: () => {} };
 
@@ -608,7 +608,7 @@ describe("container config bootstrap", () => {
 
   it("does not let an earlier container reconciliation strip a files-only legacy roster before it is secured", async () => {
     const stateDir = path.join(root, "state");
-    const configPath = path.join(stateDir, "openclaw.json");
+    const configPath = path.join(stateDir, "1p.json");
     fs.mkdirSync(stateDir, { recursive: true });
     const originalAgents = [
       { id: "main", default: true, name: "Main" },
@@ -620,7 +620,7 @@ describe("container config bootstrap", () => {
         {
           agents: { list: originalAgents },
           plugins: {
-            load: { paths: ["/home/node/.openclaw/patches/team-orchestration-plugin"] },
+            load: { paths: ["/home/node/.1p/patches/team-orchestration-plugin"] },
           },
         },
         null,
@@ -631,10 +631,10 @@ describe("container config bootstrap", () => {
     const runtimeEnv = {
       ...env,
       VITEST: "true",
-      EASY_AGENT_FILES: "only",
-      EASY_CONFIG_PATH: configPath,
-      EASY_CONFIG_RECOVERY: "0",
-      EASY_DISABLE_CONFIG_CACHE: "1",
+      PLAYER_ONE_AGENT_FILES: "only",
+      PLAYER_ONE_CONFIG_PATH: configPath,
+      PLAYER_ONE_CONFIG_RECOVERY: "0",
+      PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
     };
     const logger = { info: () => {}, warn: () => {} };
 
@@ -646,7 +646,7 @@ describe("container config bootstrap", () => {
       expect(reconciled.changed).toBe(true);
 
       await migrateAgentsListToFiles({
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         configPath,
         env: runtimeEnv,
         logger,
@@ -657,7 +657,7 @@ describe("container config bootstrap", () => {
     expect(rootConfig.agents.list).toBeUndefined();
     // The patch alias is retired outright (THE FLIP); nothing is appended.
     expect(rootConfig.plugins.load.paths).not.toContain(path.join(bundledRoot, "team-orchestration"));
-    expect(rootConfig.plugins.load.paths).not.toContain("/home/node/.openclaw/patches/team-orchestration-plugin");
+    expect(rootConfig.plugins.load.paths).not.toContain("/home/node/.1p/patches/team-orchestration-plugin");
     for (const agent of originalAgents) {
       expect(JSON.parse(fs.readFileSync(agentFilePath(agent.id, runtimeEnv), "utf-8")).agent).toEqual(agent);
     }
@@ -667,26 +667,26 @@ describe("container config bootstrap", () => {
 
   it("recovers a corrupt root before securing its legacy roster and reconciling plugin discovery paths", async () => {
     const stateDir = path.join(root, "state");
-    const configPath = path.join(stateDir, "openclaw.json");
+    const configPath = path.join(stateDir, "1p.json");
     fs.mkdirSync(stateDir, { recursive: true });
     const originalAgents = [
       { id: "main", default: true, name: "Main" },
       { id: "helper", name: "Helper" },
     ];
-    const staleTeamPath = "/home/node/.openclaw/patches/team-orchestration-plugin";
+    const staleTeamPath = "/home/node/.1p/patches/team-orchestration-plugin";
     const recoveredConfig = {
       agents: { list: originalAgents },
       plugins: { load: { paths: [staleTeamPath, userPluginRoot] } },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
     fs.writeFileSync(configPath, "{ definitely corrupt\n", "utf-8");
     fs.writeFileSync(`${configPath}.bak`, `${JSON.stringify(recoveredConfig, null, 2)}\n`, "utf-8");
     const runtimeEnv = {
       ...env,
       VITEST: "true",
-      EASY_AGENT_FILES: "only",
-      EASY_CONFIG_PATH: configPath,
-      EASY_CONFIG_RECOVERY: "1",
-      EASY_DISABLE_CONFIG_CACHE: "1",
+      PLAYER_ONE_AGENT_FILES: "only",
+      PLAYER_ONE_CONFIG_PATH: configPath,
+      PLAYER_ONE_CONFIG_RECOVERY: "1",
+      PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
     };
     const logger = { info: () => {}, warn: () => {} };
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -730,8 +730,8 @@ describe("container config bootstrap", () => {
     // scrubs drop what the lists NAME, never what merely fails to resolve.
     // Dropping unresolvable paths would look like a tidy fix for the same
     // outage and would silently delete a customer's plugin registration.
-    const retiredRoot = path.join(bundledRoot, "easy-models");
-    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
+    const retiredRoot = path.join(bundledRoot, "player-one-models");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "player-one-models"), "player-one-models");
     const stateDir = path.join(root, "state");
     const tenantPresent = path.join(stateDir, "plugins", "slack-mirror");
     const tenantAbsent = path.join(stateDir, "plugins", "gone-mirror");
@@ -774,12 +774,12 @@ describe("container config bootstrap", () => {
     // the STATE dir's `extensions/` is), and telegram is on no retirement list.
     const distExtensions = path.join(bundledRoot, "dist", "extensions");
     writePluginManifest(path.join(distExtensions, "telegram"), "telegram");
-    writePluginManifest(path.join(distExtensions, "easy-models"), "easy-models");
+    writePluginManifest(path.join(distExtensions, "player-one-models"), "player-one-models");
     fs.symlinkSync(distExtensions, path.join(bundledRoot, "extensions"), "junction");
     const aliasPath = path.join(bundledRoot, "extensions", "telegram");
-    expect(fs.existsSync(path.join(aliasPath, "openclaw.plugin.json"))).toBe(true);
+    expect(fs.existsSync(path.join(aliasPath, "1p.plugin.json"))).toBe(true);
 
-    const retiredRoot = path.join(bundledRoot, "easy-models");
+    const retiredRoot = path.join(bundledRoot, "player-one-models");
     const applied = applyContainerConfigBootstrap({ plugins: { load: { paths: [aliasPath, retiredRoot] } } }, env);
 
     expect(applied?.config.plugins.load.paths).toEqual([aliasPath]);
@@ -803,10 +803,10 @@ describe("container config bootstrap", () => {
     // and both are behaviour changes well outside a boot-ordering fix.
     const stateDir = path.join(root, "state");
     fs.mkdirSync(stateDir, { recursive: true });
-    const configPath = path.join(stateDir, "openclaw.json");
-    const retiredRoot = path.join(bundledRoot, "easy-models");
+    const configPath = path.join(stateDir, "1p.json");
+    const retiredRoot = path.join(bundledRoot, "player-one-models");
     const tenantAbsent = path.join(stateDir, "plugins", "gone-mirror");
-    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "player-one-models"), "player-one-models");
     fs.writeFileSync(
       configPath,
       `${JSON.stringify({ plugins: { load: { paths: [retiredRoot, tenantAbsent] } } }, null, 2)}\n`,
@@ -815,9 +815,9 @@ describe("container config bootstrap", () => {
     const runtimeEnv = {
       ...env,
       VITEST: "true",
-      EASY_CONFIG_PATH: configPath,
-      EASY_CONFIG_RECOVERY: "0",
-      EASY_DISABLE_CONFIG_CACHE: "1",
+      PLAYER_ONE_CONFIG_PATH: configPath,
+      PLAYER_ONE_CONFIG_RECOVERY: "0",
+      PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
     };
 
     let bootSnapshot: Awaited<ReturnType<typeof readGatewayBootConfigSnapshot>> | undefined;
@@ -898,11 +898,11 @@ describe("the bundled-safe plugin allowlist (#77)", () => {
   it("keeps an operator-enabled bundled channel in the rebuilt allow list", () => {
     containerWithEmail();
     const applied = applyContainerConfigBootstrap(
-      { plugins: { load: { paths: [] }, allow: ["easy-models"] }, channels: enabled("telegram") },
+      { plugins: { load: { paths: [] }, allow: ["player-one-models"] }, channels: enabled("telegram") },
       env,
     );
 
-    expect(applied?.config.plugins.allow).toEqual(["easy-models", "email", "telegram"]);
+    expect(applied?.config.plugins.allow).toEqual(["player-one-models", "email", "telegram"]);
     expect(applied?.changes).toContain("completed bundled-safe plugin allowlist");
   });
 
@@ -910,7 +910,7 @@ describe("the bundled-safe plugin allowlist (#77)", () => {
     containerWithEmail();
     const applied = applyContainerConfigBootstrap(
       {
-        plugins: { load: { paths: [] }, allow: ["easy-models"] },
+        plugins: { load: { paths: [] }, allow: ["player-one-models"] },
         channels: { telegram: { enabled: true }, discord: { enabled: false }, slack: {} },
       },
       env,
@@ -926,12 +926,12 @@ describe("the bundled-safe plugin allowlist (#77)", () => {
     // must put it back rather than leave the channel gated out.
     containerWithEmail();
     const applied = applyContainerConfigBootstrap(
-      { plugins: { load: { paths: [] }, allow: ["easy-models"] }, channels: enabled("telegram") },
+      { plugins: { load: { paths: [] }, allow: ["player-one-models"] }, channels: enabled("telegram") },
       env,
     );
 
     expect(applied?.config.plugins.allow).toContain("telegram");
-    expect(applied?.config.plugins.allow).toContain("easy-models");
+    expect(applied?.config.plugins.allow).toContain("player-one-models");
   });
 
   it("never creates an allow list from thin air", () => {
@@ -957,7 +957,7 @@ describe("the bundled-safe plugin allowlist (#77)", () => {
   it("never removes an operator-added id", () => {
     containerWithEmail();
     const applied = applyContainerConfigBootstrap(
-      { plugins: { load: { paths: [] }, allow: ["operator-custom", "easy-models"] }, channels: enabled("telegram") },
+      { plugins: { load: { paths: [] }, allow: ["operator-custom", "player-one-models"] }, channels: enabled("telegram") },
       env,
     );
 
@@ -967,12 +967,12 @@ describe("the bundled-safe plugin allowlist (#77)", () => {
   it("is sorted, de-duplicated and idempotent", () => {
     containerWithEmail();
     const first = applyContainerConfigBootstrap(
-      { plugins: { load: { paths: [] }, allow: ["telegram", "easy-models"] }, channels: enabled("telegram") },
+      { plugins: { load: { paths: [] }, allow: ["telegram", "player-one-models"] }, channels: enabled("telegram") },
       env,
     );
-    expect(first?.config.plugins.allow).toEqual(["easy-models", "email", "telegram"]);
+    expect(first?.config.plugins.allow).toEqual(["player-one-models", "email", "telegram"]);
 
-    const second = applyContainerConfigBootstrap(first?.config as EasyConfig, env);
+    const second = applyContainerConfigBootstrap(first?.config as PlayerOneConfig, env);
     expect(second?.config.plugins.allow).toEqual(first?.config.plugins.allow);
     expect(second?.changes).not.toContain("completed bundled-safe plugin allowlist");
   });

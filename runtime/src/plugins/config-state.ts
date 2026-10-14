@@ -1,6 +1,6 @@
 import { MCP_CHANNEL_ID } from "../canon/channel-ids.js";
 import { normalizeChatChannelId } from "../channels/registry.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { coerceSecretRef, normalizeSecretInputString } from "../config/types.secrets.js";
 import { DEV_FAKE_CHANNEL_GATE_REASON, DEV_FAKE_CHANNEL_ID, isDevFakeChannelEnabled } from "../dev-fake/gate.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
@@ -173,7 +173,7 @@ const normalizePluginEntries = (entries: unknown): NormalizedPluginsConfig["entr
   return normalized;
 };
 
-export const normalizePluginsConfig = (config?: EasyConfig["plugins"]): NormalizedPluginsConfig => {
+export const normalizePluginsConfig = (config?: PlayerOneConfig["plugins"]): NormalizedPluginsConfig => {
   const memorySlot = normalizeSlotValue(config?.slots?.memory);
   return {
     enabled: config?.enabled !== false,
@@ -187,13 +187,13 @@ export const normalizePluginsConfig = (config?: EasyConfig["plugins"]): Normaliz
   };
 };
 
-const hasExplicitMemorySlot = (plugins?: EasyConfig["plugins"]) =>
+const hasExplicitMemorySlot = (plugins?: PlayerOneConfig["plugins"]) =>
   Boolean(plugins?.slots && Object.prototype.hasOwnProperty.call(plugins.slots, "memory"));
 
-const hasExplicitMemoryEntry = (plugins?: EasyConfig["plugins"]) =>
+const hasExplicitMemoryEntry = (plugins?: PlayerOneConfig["plugins"]) =>
   Boolean(plugins?.entries && Object.prototype.hasOwnProperty.call(plugins.entries, "memory-core"));
 
-export const hasExplicitPluginConfig = (plugins?: EasyConfig["plugins"]) => {
+export const hasExplicitPluginConfig = (plugins?: PlayerOneConfig["plugins"]) => {
   if (!plugins) {
     return false;
   }
@@ -218,7 +218,7 @@ export const hasExplicitPluginConfig = (plugins?: EasyConfig["plugins"]) => {
   return false;
 };
 
-export function applyTestPluginDefaults(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): EasyConfig {
+export function applyTestPluginDefaults(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): PlayerOneConfig {
   if (!env.VITEST) {
     return cfg;
   }
@@ -253,7 +253,7 @@ export function applyTestPluginDefaults(cfg: EasyConfig, env: NodeJS.ProcessEnv 
   };
 }
 
-export function isTestDefaultMemorySlotDisabled(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): boolean {
+export function isTestDefaultMemorySlotDisabled(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): boolean {
   if (!env.VITEST) {
     return false;
   }
@@ -266,8 +266,8 @@ export function isTestDefaultMemorySlotDisabled(cfg: EasyConfig, env: NodeJS.Pro
 
 /**
  * Bundled extensions every instance runs and nobody configures: today the
- * coding-harness channel (`mcp`, planning/easy-mcp/README.md), through which an
- * Easy agent leaves work for a harness.
+ * coding-harness channel (`mcp`, planning/player-one-mcp/README.md), through which an
+ * Player One agent leaves work for a harness.
  *
  * An operator's `plugins.allow` lists what they chose to run; an extension that
  * is part of the product rather than a choice would otherwise never load on an
@@ -376,7 +376,7 @@ export function resolveEnableState(
   return { enabled: true };
 }
 
-export function isBundledChannelEnabledByChannelConfig(cfg: EasyConfig | undefined, pluginId: string): boolean {
+export function isBundledChannelEnabledByChannelConfig(cfg: PlayerOneConfig | undefined, pluginId: string): boolean {
   if (!cfg) {
     return false;
   }
@@ -422,7 +422,7 @@ function hasSecretInput(value: unknown): boolean {
  */
 export function hasBundledWebSearchPluginKey(params: {
   pluginId: string;
-  rootConfig?: EasyConfig;
+  rootConfig?: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
 }): boolean {
   const providerIds = listBundledWebSearchProviderIdsForPlugin(params.pluginId);
@@ -451,7 +451,7 @@ export function resolveEffectiveEnableState(params: {
   id: string;
   origin: PluginRecord["origin"];
   config: NormalizedPluginsConfig;
-  rootConfig?: EasyConfig;
+  rootConfig?: PlayerOneConfig;
   enabledByDefault?: boolean;
   /** Where a web-search plugin's key may sit in the environment; `process.env` when omitted. */
   env?: NodeJS.ProcessEnv;

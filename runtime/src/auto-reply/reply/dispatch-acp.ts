@@ -7,7 +7,7 @@ import { toAcpRuntimeError } from "../../acp/runtime/errors.js";
 import { resolveAcpThreadSessionDetailLines } from "../../acp/runtime/session-identifiers.js";
 import { isSessionIdentityPending, resolveSessionIdentityFromMeta } from "../../acp/runtime/session-identity.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { logVerbose } from "../../globals.js";
 import { getSessionBindingService } from "../../infra/outbound/session-binding-service.js";
@@ -87,7 +87,7 @@ function resolveCommandCandidateText(ctx: FinalizedMsgContext): string {
   return resolveFirstContextText(ctx, ["CommandBody", "BodyForCommands", "RawBody", "Body"]).trim();
 }
 
-export function shouldBypassAcpDispatchForCommand(ctx: FinalizedMsgContext, cfg: EasyConfig): boolean {
+export function shouldBypassAcpDispatchForCommand(ctx: FinalizedMsgContext, cfg: PlayerOneConfig): boolean {
   const candidate = resolveCommandCandidateText(ctx);
   if (!candidate) {
     return false;
@@ -158,7 +158,7 @@ export type AcpDispatchAttemptResult = {
 
 export async function tryDispatchAcpReply(params: {
   ctx: FinalizedMsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   dispatcher: ReplyDispatcher;
   sessionKey?: string;
   abortSignal?: AbortSignal;

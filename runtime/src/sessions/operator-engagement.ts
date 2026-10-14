@@ -24,7 +24,7 @@
 
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { easyStatePath as statePath, resolveEasyStateDir as getStateDir } from "../canon/paths.js";
+import { playerOneStatePath as statePath, resolvePlayerOneStateDir as getStateDir } from "../canon/paths.js";
 import { sessionIndexGetLastExternalUserAt } from "../chat-catalog/session-index.js";
 import { SessionStore } from "../config/sessions.js";
 import { textFromUnknown } from "../shared/unknown-text.js";

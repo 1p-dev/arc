@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { changesReservedEngramAgent } from "./reserved-agent-policy.js";
 
 const entry = {
@@ -9,8 +9,8 @@ const entry = {
   skills: [],
 };
 
-function config(agent = entry): EasyConfig {
-  return { agents: { list: [agent] } } as EasyConfig;
+function config(agent = entry): PlayerOneConfig {
+  return { agents: { list: [agent] } } as PlayerOneConfig;
 }
 
 describe("reserved Engram config policy", () => {

@@ -55,7 +55,7 @@ export interface AgentEntry {
     recent?: SessionInfo[];
   };
   tags?: string[];
-  /** True when this agent has a `sandbox` block in openclaw.json (customer-facing, locked). */
+  /** True when this agent has a `sandbox` block in 1p.json (customer-facing, locked). */
   sandbox?: boolean;
   /**
    * How the agent's turns are executed, as the gateway reported it.
@@ -76,7 +76,7 @@ export interface AgentsState {
 }
 
 // ---------------------------------------------------------------------------
-// Response shapes from Easy runtime
+// Response shapes from Player One runtime
 // ---------------------------------------------------------------------------
 
 interface AgentsListRow {

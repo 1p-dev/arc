@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { getProviderRotationEnvSpec, PROVIDER_ENV_VARS } from "../../secrets/provider-env-vars.js";
 import { isPlatformCredentialEnvironmentKey } from "../platform-credential-env.js";
 import { isKnownIntegrationEnvironmentName } from "./integration-env.js";
@@ -40,7 +40,7 @@ type RotationEnvironmentMatch = {
 
 export type ProviderEnvironmentDiscoveryInput = {
   env?: EnvironmentMap;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
 };
 
 function providerLabel(provider: string): string {
@@ -71,7 +71,7 @@ function sourceValues(input: ProviderEnvironmentDiscoveryInput): Array<{
   ];
 }
 
-function providersByEnvironmentName(config?: EasyConfig): Map<string, Array<{ provider: string; precedence: number }>> {
+function providersByEnvironmentName(config?: PlayerOneConfig): Map<string, Array<{ provider: string; precedence: number }>> {
   const result = new Map<string, Array<{ provider: string; precedence: number }>>();
   const registry = { ...PROVIDER_ENV_VARS, ...EXTRA_PROVIDER_ENV_VARS };
   for (const [provider, names] of Object.entries(registry)) {
@@ -102,7 +102,7 @@ function matchRotationEnvironment(params: {
   sourceName: string;
   value: string;
   providerMap: Map<string, Array<{ provider: string; precedence: number }>>;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
 }): RotationEnvironmentMatch | undefined {
   const providers = new Set<string>();
   for (const entries of params.providerMap.values()) {

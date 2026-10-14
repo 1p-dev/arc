@@ -2,7 +2,7 @@
 name: outbound-copy
 parent: outbound-core
 description: "The craft of the cold message itself — observation opener off a real signal, one reframing insight, one curiosity-question CTA, written so a skimmer replies in nine seconds."
-metadata: {"easy": {"emoji": "✍️", "always": false}}
+metadata: {"player-one": {"emoji": "✍️", "always": false}}
 disable-model-invocation: true
 ---
 

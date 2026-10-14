@@ -35,7 +35,7 @@ describe("session-store maintenance safety", () => {
         },
       },
     });
-    testDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-maintenance-safety-"));
+    testDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-maintenance-safety-"));
     storePath = path.join(testDir, "sessions.json");
     clearSessionStoreCacheForTest();
   });

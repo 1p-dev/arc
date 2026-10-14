@@ -1,5 +1,5 @@
 // System-role message rendering. Four gateway-tagged system messages surface
-// here: the compaction boundary marker (`__openclaw.kind:"compaction"`), drawn
+// here: the compaction boundary marker (`__playerOne.kind:"compaction"`), drawn
 // as a divider; mid-conversation model switches (`kind:"model_change"`) and
 // effort switches (`kind:"thinking_level_change"`), drawn as wavy dividers;
 // and explicitly supported system entries (`kind:"system"` -- errors, limits,

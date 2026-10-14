@@ -2,7 +2,7 @@
 name: docs-explanation
 parent: docs-core
 description: "Conceptual & architecture explainers — bound by a why-question, mental-model-first, honest about trade-offs and where the analogy leaks."
-metadata: {"easy": {"emoji": "💡", "always": false}}
+metadata: {"player-one": {"emoji": "💡", "always": false}}
 disable-model-invocation: true
 ---
 

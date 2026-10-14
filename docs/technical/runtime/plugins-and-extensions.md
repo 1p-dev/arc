@@ -9,7 +9,7 @@ The shipped extensions live under `runtime/extensions/`, one directory each.
 | File | Required | What it carries |
 |---|---|---|
 | `easy.plugin.json` | yes | The manifest. `id` and `configSchema` are mandatory; `name`, `description`, `version`, `kind`, `channels`, `providers`, `skills`, `uiHints`, `enabledByDefault`, `providerAuthEnvVars`, `providerAuthChoices` and `providerCatalogWithoutAuth` are optional. `providerCatalogWithoutAuth: true` says the plugin's provider catalog hook can answer with no credential and no `models.providers` entry (Ollama's local probe); without it, the models.json build loads a bundled provider plugin only when one of its providers has a credential or config. Extensions inherited from the upstream fork carry the same file as `openclaw.plugin.json`. |
-| `package.json` | for a packaged extension | The `openclaw.extensions` array lists the entry modules. Dependencies used only by the extension belong here, not in the root manifest. |
+| `package.json` | for a packaged extension | The `player-one.extensions` array lists the entry modules. Dependencies used only by the extension belong here, not in the root manifest. |
 | `index.ts` | yes | The entry module. It default-exports the object returned by `definePluginEntry({ id, name, description, configSchema?, kind?, register })`. |
 | `api.ts` or `runtime-api.ts` | convention | A local barrel that re-exports the SDK subpaths the extension uses, so the rest of the package imports one relative path. |
 | `skills/` | optional | Skill directories named in the manifest `skills` array, attached to agents only while the extension is enabled. |
@@ -18,14 +18,14 @@ The manifest has two accepted filenames and the loader reads both, preferring `e
 
 The `package.json` key is `openclaw` (`MANIFEST_KEY` in `runtime/src/compat/legacy-names.ts`). Where a package lists no entries, discovery falls back to `index.ts`, `index.js`, `index.mjs` or `index.cjs`.
 
-`runtime/extensions/llm-task/` is the whole model in four files: a manifest with a config schema, a `package.json` naming `./index.ts`, an `api.ts` holding `export * from "easy/plugin-sdk/llm-task"`, and an entry module whose register body is one line.
+`runtime/extensions/llm-task/` is the whole model in four files: a manifest with a config schema, a `package.json` naming `./index.ts`, an `api.ts` holding `export * from "player-one/plugin-sdk/llm-task"`, and an entry module whose register body is one line.
 
 ```ts
 export default definePluginEntry({
   id: "llm-task",
   name: "LLM Task",
   description: "Optional tool for structured subtask execution",
-  register(api: EasyPluginApi) {
+  register(api: PlayerOnePluginApi) {
     api.registerTool(createLlmTaskTool(api) as unknown as AnyAgentTool, { optional: true });
   },
 });
@@ -33,7 +33,7 @@ export default definePluginEntry({
 
 ## What the SDK lets an extension register
 
-`register(api)` receives an `EasyPluginApi` (`runtime/src/plugins/types.ts`). Alongside the registration calls it carries `api.config` (the whole configuration), `api.pluginConfig` (this extension's validated `plugins.entries.<id>.config`), `api.logger`, `api.runtime` (in-process helpers for memory, subagents, connections and channels), `api.resolvePath` and `api.registrationMode`.
+`register(api)` receives an `PlayerOnePluginApi` (`runtime/src/plugins/types.ts`). Alongside the registration calls it carries `api.config` (the whole configuration), `api.pluginConfig` (this extension's validated `plugins.entries.<id>.config`), `api.logger`, `api.runtime` (in-process helpers for memory, subagents, connections and channels), `api.resolvePath` and `api.registrationMode`.
 
 | Call | What it adds |
 |---|---|
@@ -42,7 +42,7 @@ export default definePluginEntry({
 | `registerGatewayMethod(method, handler)` | One RPC method on the runtime's method table. |
 | `registerHttpRoute({ path, handler, auth, match })` | An HTTP route. `auth` is `gateway` or `plugin`; `match` is `exact` or `prefix`. |
 | `registerService({ id, start, stop })` | A long-lived background service, started after registration with the configuration, workspace directory, state directory and a logger. |
-| `registerChannel` | A messaging channel. Channel entries use `defineChannelPluginEntry` from `easy/plugin-sdk/core` so they inherit the channel wiring. |
+| `registerChannel` | A messaging channel. Channel entries use `defineChannelPluginEntry` from `player-one/plugin-sdk/core` so they inherit the channel wiring. |
 | `registerProvider`, `registerSpeechProvider`, `registerMediaUnderstandingProvider`, `registerImageGenerationProvider`, `registerWebSearchProvider` | The five capability provider families. |
 | `registerCommand` | A slash command handled before the model is called. |
 | `registerCli(registrar)` | Subcommands on the CLI. |
@@ -55,7 +55,7 @@ HTTP routes are first come, first served. A route whose path and match already e
 
 ## The load sequence
 
-1. The runtime runs its boot sequence, then `installEasyRegistrations` (`runtime/src/gateway/easy-registrations/install.ts`) puts core's own methods, tools, hooks, services and routes in place.
+1. The runtime runs its boot sequence, then `installPlayerOneRegistrations` (`runtime/src/gateway/player-one-registrations/install.ts`) puts core's own methods, tools, hooks, services and routes in place.
 2. The advertised method list is snapshotted. Anything registered after this point is checked against it.
 3. `loadGatewayPlugins` discovers candidates from four origins: the bundled directory inside the installed package, `<state dir>/extensions` (`~/.easy/extensions` on a fresh install), `<workspace>/.openclaw/extensions`, and every entry in `plugins.load.paths`.
 4. Manifests are read into a registry. Duplicate ids are resolved by ranking origins, and candidates outside a trusted, non-world-writable path are rejected.
@@ -71,11 +71,11 @@ One exception sits on top. A bundled channel extension whose `channels.<id>.enab
 
 ## Where the boundary lies
 
-Extension production code imports only `easy/plugin-sdk/<subpath>` plus its own local barrels. Core `src/**`, `src/plugin-sdk-internal/**` and another extension's `src/**` are all off limits. The published surface is 155 subpaths declared in `runtime/package.json`; a new seam means a module under `runtime/src/plugin-sdk/`, an entrypoint file, a package export and a graph budget, which `runtime/scripts/add-seam.mjs` registers together.
+Extension production code imports only `player-one/plugin-sdk/<subpath>` plus its own local barrels. Core `src/**`, `src/plugin-sdk-internal/**` and another extension's `src/**` are all off limits. The published surface is 155 subpaths declared in `runtime/package.json`; a new seam means a module under `runtime/src/plugin-sdk/`, an entrypoint file, a package export and a graph budget, which `runtime/scripts/add-seam.mjs` registers together.
 
-Nine lint scripts hold the line, among them `lint:extensions:no-src-outside-plugin-sdk`, `lint:extensions:no-plugin-sdk-internal`, `lint:plugins:plugin-sdk-subpaths-exported` and `lint:plugins:no-extension-imports`, which stops core reaching back into an extension. Changing the surface means regenerating the baseline with `pnpm plugin-sdk:api:gen`. Entry modules take `definePluginEntry` from `easy/plugin-sdk/plugin-entry` rather than the heavier `core` barrel, and a guardrail test enforces it. The package is named `easy`; an older import spelling resolves to the same files for one release.
+Nine lint scripts hold the line, among them `lint:extensions:no-src-outside-plugin-sdk`, `lint:extensions:no-plugin-sdk-internal`, `lint:plugins:plugin-sdk-subpaths-exported` and `lint:plugins:no-extension-imports`, which stops core reaching back into an extension. Changing the surface means regenerating the baseline with `pnpm plugin-sdk:api:gen`. Entry modules take `definePluginEntry` from `player-one/plugin-sdk/plugin-entry` rather than the heavier `core` barrel, and a guardrail test enforces it. The package is named `easy`; an older import spelling resolves to the same files for one release.
 
-Paths are the other half of the boundary. An extension reads configuration from `api.config` and `api.pluginConfig`, takes the state directory from its service context, and uses `easy/plugin-sdk/state-paths` for anything else. Deriving a location from `os.homedir()` or a hardcoded directory is wrong: the resolver answers differently on a fresh install and an upgraded one. See [The canon: one owner per fact](canon.md) and [Configuration](configuration.md).
+Paths are the other half of the boundary. An extension reads configuration from `api.config` and `api.pluginConfig`, takes the state directory from its service context, and uses `player-one/plugin-sdk/state-paths` for anything else. Deriving a location from `os.homedir()` or a hardcoded directory is wrong: the resolver answers differently on a fresh install and an upgraded one. See [The canon: one owner per fact](canon.md) and [Configuration](configuration.md).
 
 ## What ships today
 
@@ -99,7 +99,7 @@ Tests are colocated `*.test.ts` files inside the extension. The usual unit test 
 
 ## The contrast with core
 
-`runtime/src/gateway/easy-registrations/install.ts` uses the same shapes but routes each to a core registry, and `registration-order.json` pins what it produces: 149 methods, 28 hooks, 31 tool factories, three services and one route prefix. That file is why an extension cannot take a core method name. Those registrations arrived when the team orchestration plugin was folded into the runtime, a migration completed on 31 August 2026 and recorded in [Plugin migration status](../develop/plugin-migration.md).
+`runtime/src/gateway/player-one-registrations/install.ts` uses the same shapes but routes each to a core registry, and `registration-order.json` pins what it produces: 149 methods, 28 hooks, 31 tool factories, three services and one route prefix. That file is why an extension cannot take a core method name. Those registrations arrived when the team orchestration plugin was folded into the runtime, a migration completed on 31 August 2026 and recorded in [Plugin migration status](../develop/plugin-migration.md).
 
 ## Related
 

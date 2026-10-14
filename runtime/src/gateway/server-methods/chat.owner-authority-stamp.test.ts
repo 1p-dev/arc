@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveSessionOwnerAuthority } from "../../agents/session-owner-authority.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import { getSessionEntry, mutateSessionStoreEntry } from "../../config/sessions/store.js";
-import { setEasyDbPathForTests } from "../../easy-db/database.js";
+import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { ADMIN_SCOPE, WRITE_SCOPE } from "../method-scopes.js";
 import type { GatewayRequestContext } from "./types.js";
 
@@ -144,9 +144,9 @@ describe("chat.send mints the session's owner-authority stamp", () => {
   let fixtureDir = "";
 
   beforeEach(() => {
-    setEasyDbPathForTests(":memory:");
+    setPlayerOneDbPathForTests(":memory:");
     state.agentRunStarted = true;
-    fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-chat-owner-authority-"));
+    fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-chat-owner-authority-"));
     state.transcriptPath = path.join(fixtureDir, "session.jsonl");
     state.storePath = path.join(fixtureDir, "sessions.json");
     fs.writeFileSync(
@@ -163,7 +163,7 @@ describe("chat.send mints the session's owner-authority stamp", () => {
   });
 
   afterEach(() => {
-    setEasyDbPathForTests(null);
+    setPlayerOneDbPathForTests(null);
     if (fixtureDir) {
       fs.rmSync(fixtureDir, { recursive: true, force: true });
       fixtureDir = "";
@@ -228,7 +228,7 @@ describe("chat.send mints the session's owner-authority stamp", () => {
       sessionKey,
       idempotencyKey: "command-turn-1",
       scopes: [ADMIN_SCOPE],
-      message: "/model easy-dev-fake/tool-128k",
+      message: "/model player-one-dev-fake/tool-128k",
     });
 
     expect(readStamp(sessionKey)).toBeUndefined();

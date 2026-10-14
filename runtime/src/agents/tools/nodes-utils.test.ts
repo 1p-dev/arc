@@ -81,7 +81,7 @@ describe("listNodes", () => {
 });
 
 // A browser serves screens, input, shells and files not at all, so picked by
-// default it answers every nodes call RIDER_UNKNOWN_COMMAND, and on an
+// default it answers every nodes call SIDEKICK_UNKNOWN_COMMAND, and on an
 // instance whose only connected node is somebody's extension that is every
 // call. The browser tool and the gateway's browser route already skip it.
 describe("a person's own browser is never the default node", () => {
@@ -92,7 +92,7 @@ describe("a person's own browser is never the default node", () => {
   const browser = {
     nodeId: "ext-1",
     connected: true,
-    caps: ["rider.surface:browser", "rider.mode:observe"],
+    caps: ["sidekick.surface:browser", "sidekick.mode:observe"],
     displayName: "Brave on Windows",
   };
   const computer = { nodeId: "pc-1", connected: true, caps: ["canvas"], displayName: "host.example.com" };

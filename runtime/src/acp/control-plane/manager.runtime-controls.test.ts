@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { AcpRuntime } from "../runtime/types.js";
 import { applyManagerRuntimeControls } from "./manager.runtime-controls.js";
 import type { SessionAcpMeta } from "./manager.types.js";
@@ -46,7 +46,7 @@ function codexMeta(overrides: Partial<SessionAcpMeta> = {}): SessionAcpMeta {
   };
 }
 
-const cfg = {} as EasyConfig;
+const cfg = {} as PlayerOneConfig;
 const handle = {
   sessionKey: "agent:codex:acp:s1",
   backend: "acpx",

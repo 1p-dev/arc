@@ -144,16 +144,16 @@ type AgentExecVaultBridges = {
 
 /**
  * The orchestration plugin registers these bridges through
- * `easy/plugin-sdk/vault`, and `src/agents/bash-tools.exec.ts` consumes them
+ * `player-one/plugin-sdk/vault`, and `src/agents/bash-tools.exec.ts` consumes them
  * from core. The plugin loader may compile the SDK into its own module registry,
  * so module-level handlers would leave the consumer looking at an empty copy and
  * reporting "the broker bridge is not registered". Keep them on `globalThis`.
  */
-const AGENT_EXEC_VAULT_BRIDGES_KEY = Symbol.for("openclaw.vault.agentExecBridges");
+const AGENT_EXEC_VAULT_BRIDGES_KEY = Symbol.for("player-one.vault.agentExecBridges");
 
 const bridges = resolveGlobalSingleton<AgentExecVaultBridges>(AGENT_EXEC_VAULT_BRIDGES_KEY, () => ({}));
 
-const EASY_VAULT_COMMAND_PATTERN = /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?easy-vault['"]?(?=$|[\s;&|()])/u;
+const PLAYER_ONE_VAULT_COMMAND_PATTERN = /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?player-one-vault['"]?(?=$|[\s;&|()])/u;
 const VAULT_COMMAND_REF_PATTERN =
   /vault:\{([^{}\r\n]{1,200})\}|vault:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gu;
 
@@ -176,7 +176,7 @@ export type VaultReferenceToken = {
  * Find literal Vault reference occurrences together with the text that produced
  * them.
  *
- * Substitution on an Easy Rider computer replaces the literal token in the
+ * Substitution on a Sidekick computer replaces the literal token in the
  * command text and in environment values, so a caller on that path needs the
  * token and not only the item id: the same item can be written
  * `vault:{<uuid>}` or bare `vault:<uuid>`, and only an exact replacement is
@@ -196,9 +196,9 @@ export function findVaultReferenceTokens(input: string): VaultReferenceToken[] {
   return refs;
 }
 
-/** Find immutable refs only when the command explicitly uses easy-vault. */
+/** Find immutable refs only when the command explicitly uses player-one-vault. */
 export function findVaultCommandRefs(command: string): string[] {
-  if (!EASY_VAULT_COMMAND_PATTERN.test(command)) {
+  if (!PLAYER_ONE_VAULT_COMMAND_PATTERN.test(command)) {
     return [];
   }
   return [...new Set(findVaultReferenceOccurrences(command))];
@@ -283,10 +283,10 @@ export async function prepareAgentExecVaultReferenceUse(
 
 /**
  * Resolve the values behind command references for a computer that has no
- * `easy-vault` launcher.
+ * `player-one-vault` launcher.
  *
  * The gateway path never sees material: the launcher fetches it from the broker
- * inside the child process. An Easy Rider computer substitutes the values
+ * inside the child process. A Sidekick computer substitutes the values
  * itself, so the gateway has to resolve them and put them on the wire. Every
  * gate is the same one the launcher path uses -- the same grant check, the same
  * use binding, the same session open and audit record -- and the sessions stay

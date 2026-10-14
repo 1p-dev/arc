@@ -1,6 +1,6 @@
-import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
-import { createMoonshotThinkingWrapper, resolveMoonshotThinkingType } from "easy/plugin-sdk/provider-stream";
-import { fetchMoonshotUsage } from "easy/plugin-sdk/provider-usage";
+import { defineSingleProviderPluginEntry } from "player-one/plugin-sdk/provider-entry";
+import { createMoonshotThinkingWrapper, resolveMoonshotThinkingType } from "player-one/plugin-sdk/provider-stream";
+import { fetchMoonshotUsage } from "player-one/plugin-sdk/provider-usage";
 import { MOONSHOT_PROVIDER_ID as PROVIDER_ID, resolveConfiguredMoonshotProvider } from "./configured-provider.js";
 import { moonshotMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { applyMoonshotConfig, applyMoonshotConfigCn } from "./onboard.js";

@@ -5,7 +5,7 @@ import {
   runSetupWizardConfigure,
   type WizardPrompter,
 } from "../../../test/helpers/extensions/setup-wizard.js";
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import { googlechatPlugin } from "./channel.js";
 
 const googlechatConfigure = createPluginSetupWizardConfigure(googlechatPlugin);
@@ -26,7 +26,7 @@ describe("googlechat setup wizard", () => {
 
     const result = await runSetupWizardConfigure({
       configure: googlechatConfigure,
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       prompter,
       options: {},
     });

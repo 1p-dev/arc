@@ -1,5 +1,5 @@
 /**
- * The single key Easy writes into an A2A metadata bag, and its only owner.
+ * The single key Player One writes into an A2A metadata bag, and its only owner.
  *
  * A one-line module looks like ceremony until you count who needs this fact and
  * what they would otherwise have to import to get it. Three kinds of caller:
@@ -23,7 +23,7 @@
  * per-file part metadata reader (since removed) imported the key from
  * `envelope.ts`, which put the envelope reader in the VALUE graph of
  * `transport/sdk-mapping.ts` -- the module that turns SDK parts into text,
- * which every route needs and which has nothing to do with reading an Easy
+ * which every route needs and which has nothing to do with reading a Player One
  * envelope. Same class of defect as
  * `http/request-url.ts` importing through `service.ts`'s re-export: a
  * convenience import that moved a whole subsystem into somewhere it did not
@@ -35,8 +35,8 @@
  * nothing, and `open/route-graph.test.ts` names it rather than ignoring it.
  */
 
-/** The single key Easy writes into an A2A metadata bag. */
-export const A2A_EASY_METADATA_KEY = "easy.a2a";
+/** The single key Player One writes into an A2A metadata bag. */
+export const A2A_PLAYER_ONE_METADATA_KEY = "player-one.a2a";
 
 /**
  * The envelope version this build emits under the key. Owned here beside the
@@ -44,4 +44,4 @@ export const A2A_EASY_METADATA_KEY = "easy.a2a";
  * open route writes its reply's author (`reply-author.ts`) and must not reach
  * the envelope reader to learn the number.
  */
-export const A2A_EASY_WIRE_VERSION = 1;
+export const A2A_PLAYER_ONE_WIRE_VERSION = 1;

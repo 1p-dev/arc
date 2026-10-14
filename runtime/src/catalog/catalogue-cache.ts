@@ -22,7 +22,7 @@
 import { createPublicKey, type KeyObject, verify } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { uniqueTempPath } from "../infra/atomic-write.js";
 import { BUNDLED_CATALOGUE_PUBLIC_KEY_PEM } from "./bundled-catalogue.generated.js";
 import { type FormatResult, readPublishedIndex } from "./catalogue-format.js";
@@ -45,7 +45,7 @@ export function catalogueCacheProviderFile(provider: string): string {
 
 /** Where the cache lives: `<state dir>/catalog/models`. */
 export function catalogueCacheDir(env: NodeJS.ProcessEnv = process.env): string {
-  return path.join(resolveEasyStateDir(env), "catalog", "models");
+  return path.join(resolvePlayerOneStateDir(env), "catalog", "models");
 }
 
 let publicKey: KeyObject | undefined;
@@ -139,7 +139,7 @@ export function verifyCatalogue(
   return { ok: true, value: { ...snapshot.value, ignored: [...index.ignored, ...(snapshot.value.ignored ?? [])] } };
 }
 
-const REPORTED_KEY = Symbol.for("easy.model-catalogue.ignored-reported");
+const REPORTED_KEY = Symbol.for("player-one.model-catalogue.ignored-reported");
 
 /**
  * Logs, once per revision per process, what this runtime set aside from the
@@ -350,7 +350,7 @@ function listCachedProviders(dir: string): string[] {
   }
 }
 
-const CONFIRMED_KEY = Symbol.for("easy.model-catalogue.cache-confirmed");
+const CONFIRMED_KEY = Symbol.for("player-one.model-catalogue.cache-confirmed");
 
 /**
  * The gateway's startup confirm, once per process: a SIGUSR1 reload re-runs

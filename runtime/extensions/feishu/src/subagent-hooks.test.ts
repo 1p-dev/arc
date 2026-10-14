@@ -3,7 +3,7 @@ import {
   getRequiredHookHandler,
   registerHookHandlersForTest,
 } from "../../../test/helpers/extensions/subagent-hooks.js";
-import type { EasyPluginApi } from "../runtime-api.js";
+import type { PlayerOnePluginApi } from "../runtime-api.js";
 import { registerFeishuSubagentHooks } from "./subagent-hooks.js";
 import { __testing as threadBindingTesting, createFeishuThreadBindingManager } from "./thread-bindings.js";
 
@@ -13,7 +13,7 @@ const baseConfig = {
 };
 
 function registerHandlersForTest(config: Record<string, unknown> = baseConfig) {
-  return registerHookHandlersForTest<EasyPluginApi>({
+  return registerHookHandlersForTest<PlayerOnePluginApi>({
     config,
     register: registerFeishuSubagentHooks,
   });

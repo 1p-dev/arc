@@ -44,7 +44,7 @@ vi.mock("@/hooks/use-surface", () => ({
     surface: state.mobile ? "mobile" : "desktop",
     desktop: !state.mobile,
     mobile: state.mobile,
-    riderPanel: false,
+    sidekickPanel: false,
   }),
 }));
 vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
@@ -162,7 +162,7 @@ describe("Backups routes", () => {
     // It opens on Back up now and its two choices; each way's controls wait until one is chosen.
     expect(screen.getByRole("heading", { name: "Back up now" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Download a backup/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Move to another Easy/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Move to another PlayerOne/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Past backups" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Download a backup/ }));
     await waitFor(() => expect(screen.getByText(/Download size: about 4\.20 GB in 9 parts/)).toBeInTheDocument());

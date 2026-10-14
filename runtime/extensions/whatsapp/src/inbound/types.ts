@@ -1,5 +1,5 @@
 import type { AnyMessageContent } from "@whiskeysockets/baileys";
-import type { NormalizedLocation } from "easy/plugin-sdk/channel-inbound";
+import type { NormalizedLocation } from "player-one/plugin-sdk/channel-inbound";
 
 export type WebListenerCloseReason = {
   status?: number;

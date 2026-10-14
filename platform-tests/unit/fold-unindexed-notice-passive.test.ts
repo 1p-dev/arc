@@ -66,8 +66,8 @@ describe("the fold notice delivery", () => {
 
   it("appends a passive transcript line and starts no turn", async () => {
     await deliverFoldUnindexedNoticePassively({
-      entries: [entry("rt-easy", 1168)],
-      text: '1 file not indexed in Easy. Say "prepare them" and I will split, exclude or retry them.',
+      entries: [entry("rt-player-one", 1168)],
+      text: '1 file not indexed in Player One. Say "prepare them" and I will split, exclude or retry them.',
     });
 
     // The whole point: the turn queue is never touched, so nothing steers and
@@ -83,7 +83,7 @@ describe("the fold notice delivery", () => {
   });
 
   it("keeps the idempotency and rollup keys, so a repeat is discarded", async () => {
-    const entries = [entry("rt-easy", 1168), entry("rt-tala", 3)];
+    const entries = [entry("rt-player-one", 1168), entry("rt-tala", 3)];
     const text = "Fold could not index files in 2 search indexes.";
     await deliverFoldUnindexedNoticePassively({ entries, text });
     await deliverFoldUnindexedNoticePassively({ entries, text });
@@ -97,23 +97,23 @@ describe("the fold notice delivery", () => {
     expect(second.idempotencyKey).toBe(first.idempotencyKey);
 
     // A changed count is a different notice and must not be swallowed.
-    await deliverFoldUnindexedNoticePassively({ entries: [entry("rt-easy", 1169), entry("rt-tala", 3)], text });
+    await deliverFoldUnindexedNoticePassively({ entries: [entry("rt-player-one", 1169), entry("rt-tala", 3)], text });
     const third = appendSystemEntryInSessionLane.mock.calls[2][0] as Record<string, unknown>;
     expect(third.idempotencyKey).not.toBe(first.idempotencyKey);
   });
 
   it("carries the sources in the entry data, so the chat card can name them", async () => {
-    await deliverFoldUnindexedNoticePassively({ entries: [entry("rt-easy", 7)], text: "seven" });
+    await deliverFoldUnindexedNoticePassively({ entries: [entry("rt-player-one", 7)], text: "seven" });
     const params = appendSystemEntryInSessionLane.mock.calls[0][0] as { data?: Record<string, unknown> };
     expect(params.data?.source).toBe("fold-unindexed-sweep");
     expect(params.data?.sources).toEqual([
-      { runtime_id: "rt-easy", project: "rt-easy-slug", name: "Index rt-easy", unindexed: 7 },
+      { runtime_id: "rt-player-one", project: "rt-player-one-slug", name: "Index rt-player-one", unindexed: 7 },
     ]);
   });
 
   it("throws when the append is refused, so the pass records nothing it could not write", async () => {
     appendSystemEntryInSessionLane.mockResolvedValue({ ok: false, error: "transcript file not found" } as never);
-    await expect(deliverFoldUnindexedNoticePassively({ entries: [entry("rt-easy", 1)], text: "one" })).rejects.toThrow(
+    await expect(deliverFoldUnindexedNoticePassively({ entries: [entry("rt-player-one", 1)], text: "one" })).rejects.toThrow(
       "transcript file not found",
     );
   });

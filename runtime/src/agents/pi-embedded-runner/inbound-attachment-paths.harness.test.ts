@@ -19,18 +19,18 @@ import { scaleTestTimeout } from "../../../test/helpers/timeout-scale.js";
 const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "inbound-attachment-paths-"));
 const previousEnv = {
   HOME: process.env.HOME,
-  EASY_STATE_DIR: process.env.EASY_STATE_DIR,
-  EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH,
-  EASY_TEST_HARNESS_PROVIDER: process.env.EASY_TEST_HARNESS_PROVIDER,
-  EASY_TEST_HARNESS_PROVIDER_PORT: process.env.EASY_TEST_HARNESS_PROVIDER_PORT,
+  PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+  PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH,
+  PLAYER_ONE_TEST_HARNESS_PROVIDER: process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER,
+  PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT: process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT,
 };
 const HARNESS_PORT = 19_000 + (process.pid % 900);
 process.env.HOME = tempHome;
-process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
-delete process.env.EASY_CONFIG_PATH;
-process.env.EASY_TEST_HARNESS_PROVIDER = "1";
-process.env.EASY_TEST_HARNESS_PROVIDER_PORT = String(HARNESS_PORT);
-fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
+process.env.PLAYER_ONE_STATE_DIR = path.join(tempHome, ".1p");
+delete process.env.PLAYER_ONE_CONFIG_PATH;
+process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
+process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT = String(HARNESS_PORT);
+fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 
 const { TEST_HARNESS_PROVIDER_ID } = await import("../test-harness/catalog.js");
 const { ensureTestHarnessServerStarted, stopTestHarnessServer } = await import("../test-harness/registry.js");
@@ -41,7 +41,7 @@ const { appendAttachmentManifestToText } = await import("../../sessions/chat-att
 
 const AGENT_ID = "dev";
 const workspaceDir = path.join(tempHome, "workspace");
-const agentDir = path.join(process.env.EASY_STATE_DIR, "agents", AGENT_ID);
+const agentDir = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID);
 const sessionsDir = path.join(agentDir, "sessions");
 const storePath = path.join(sessionsDir, "sessions.json");
 const CASE_BUDGET_MS = scaleTestTimeout(240_000);
@@ -151,7 +151,7 @@ describe("the path a message gives for its file opens on the model's first read"
         size: PDF_BYTES.length,
       };
       const entry = buildInboundMediaSystemEntry(
-        { MediaPath: path.join(tempHome, ".openclaw", "media", "inbound", name), MediaType: "application/pdf" },
+        { MediaPath: path.join(tempHome, ".1p", "media", "inbound", name), MediaType: "application/pdf" },
         [{ ref, index: 0 }],
       );
 
@@ -181,7 +181,7 @@ describe("the path a message gives for its file opens on the model's first read"
         size: PNG_BYTES.length,
       };
       const entry = buildInboundMediaSystemEntry(
-        { MediaPath: path.join(tempHome, ".openclaw", "media", "inbound", name), MediaType: "image/png" },
+        { MediaPath: path.join(tempHome, ".1p", "media", "inbound", name), MediaType: "image/png" },
         [{ ref, index: 0 }],
       );
 

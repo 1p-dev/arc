@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { appendDomainEvent } from "./store.js";
 import type { DomainEvent } from "./types.js";
 
@@ -12,7 +12,7 @@ import type { DomainEvent } from "./types.js";
 //
 // `orchestration.db` opens with `PRAGMA busy_timeout = 5000`, which is a
 // sleep-retry loop inside the C call on the thread that runs the event loop.
-// The 193 lane took `easy.db` off it and the 194 lane took `sessions.db` off
+// The 193 lane took `1p.db` off it and the 194 lane took `sessions.db` off
 // it; a wrapper for this connection was added and then removed as caller-less,
 // on the reading that "no orchestration write is reached from an async caller".
 //
@@ -180,7 +180,7 @@ describe("appendDomainEvent under cross-process write contention", () => {
       // proved able to fail. This is byte-for-byte what `appendDomainEvent` did
       // before the write slot: one synchronous statement on a connection whose
       // `busy_timeout` is 5000, from an `async` caller.
-      const { getOrchestrationDb } = await import("../../easy-db/orchestration-store.js");
+      const { getOrchestrationDb } = await import("../../player-one-db/orchestration-store.js");
       const db = getOrchestrationDb();
       await holdWriteLock(HOLD_MS);
       const probe = startLoopLagProbe();

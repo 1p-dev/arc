@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
-import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
+import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -494,7 +494,7 @@ export function buildSkillsHandlers(deps: Partial<SkillsRpcDeps> = {}): GatewayR
     },
     {
       resolveAgentWorkspaceDir: deps.resolveAgentWorkspaceDir ?? resolveAgentWorkspaceDir,
-      bundledRoots: deps.bundledRoots ?? (() => [resolveEasyBundledContentDir("")]),
+      bundledRoots: deps.bundledRoots ?? (() => [resolvePlayerOneBundledContentDir("")]),
       log: deps.log ?? createSubsystemLogger("skills-rpc"),
     },
   );

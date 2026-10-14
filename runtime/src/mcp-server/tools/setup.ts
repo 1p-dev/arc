@@ -7,8 +7,8 @@ import { defineMcpTool, MCP_ANY_SCOPE, type McpToolDefinition } from "../tool-de
 /**
  * `setup`: the harness sets itself up (operator, 2026-09-23: "lets have the
  * harness side fully automated by the harness itself"). One call says who the
- * harness is to Easy and what its key lets it do, names the instance, and
- * hands over the Easy skill with where to save it. The harness writes the
+ * harness is to Player One and what its key lets it do, names the instance, and
+ * hands over the Player One skill with where to save it. The harness writes the
  * file; the server writes nothing on the client.
  *
  * Open to every key whatever its scopes, because it only describes the
@@ -16,7 +16,7 @@ import { defineMcpTool, MCP_ANY_SCOPE, type McpToolDefinition } from "../tool-de
  * call serves an update: a harness whose saved copy is older replaces it.
  * Nothing is gated on the version.
  *
- * Owned by lane 6 (planning/easy-mcp/LOG.md).
+ * Owned by lane 6 (planning/player-one-mcp/LOG.md).
  */
 
 /** The one place the tool's name is written; the instructions and the page's prompt name it from here. */
@@ -32,12 +32,12 @@ const SCOPE_CAPABILITIES: ReadonlyArray<{ scope: Exclude<McpScope, "mcp.owner">;
   {
     scope: "mcp.read",
     label: "Read",
-    can: "Read Easy's agents, its chats and the decisions waiting for the operator, and read your inbox.",
+    can: "Read Player One's agents, its chats and the decisions waiting for the operator, and read your inbox.",
   },
   { scope: "mcp.chat", label: "Chat", can: "Start chats with agents and add messages to chats." },
   { scope: "mcp.decide", label: "Decide", can: "Answer the decisions waiting for the operator." },
   { scope: "mcp.notify", label: "Notify", can: "Send the operator a notification." },
-  { scope: "mcp.memory", label: "Memory", can: "Search and read what Easy knows." },
+  { scope: "mcp.memory", label: "Memory", can: "Search and read what Player One knows." },
 ];
 
 const WHERE_TO_WIDEN = "The operator can change what this key may do on Admin > API keys > MCP.";
@@ -64,7 +64,7 @@ export function createSetupTool(allTools: () => readonly McpToolDefinition[]): M
   return defineMcpTool({
     name: MCP_SETUP_TOOL_NAME,
     description:
-      "Set yourself up for this Easy instance: who you are here, what your key lets you do, the instance's address and version, and the Easy skill with its version and where to save it. Call it the first time you connect, and again when the server instructions name a newer skill version than the one you saved.",
+      "Set yourself up for this Player One instance: who you are here, what your key lets you do, the instance's address and version, and the Player One skill with its version and where to save it. Call it the first time you connect, and again when the server instructions name a newer skill version than the one you saved.",
     scope: MCP_ANY_SCOPE,
     methods: [],
     inputSchema: {},
@@ -96,14 +96,14 @@ export function createSetupTool(allTools: () => readonly McpToolDefinition[]): M
       const instance = {
         url: origin,
         mcpUrl: origin ? `${origin}/mcp` : null,
-        easyVersion: VERSION,
+        playerOneVersion: VERSION,
       };
 
       const lines = [
-        `You are "${caller.displayName}"${contact ? `, contact ${contact},` : ""} on this Easy instance. What you say is shown as yours, never as the operator's.`,
+        `You are "${caller.displayName}"${contact ? `, contact ${contact},` : ""} on this Player One instance. What you say is shown as yours, never as the operator's.`,
         origin
-          ? `Instance: ${origin} (MCP at ${origin}/mcp), Easy ${VERSION}.`
-          : `Instance: Easy ${VERSION}, at the address you connected to.`,
+          ? `Instance: ${origin} (MCP at ${origin}/mcp), Player One ${VERSION}.`
+          : `Instance: Player One ${VERSION}, at the address you connected to.`,
         "",
         "You may:",
         ...can.map((line) => `- ${line}`),
@@ -111,7 +111,7 @@ export function createSetupTool(allTools: () => readonly McpToolDefinition[]): M
         "",
         `Your tools: ${tools.join(", ")}.`,
         "",
-        `The Easy skill is version ${skill.version} (sha-256 ${skill.sha256}). Save the text below, unchanged, as SKILL.md where your harness keeps skills, unless you already have this version:`,
+        `The Player One skill is version ${skill.version} (sha-256 ${skill.sha256}). Save the text below, unchanged, as SKILL.md where your harness keeps skills, unless you already have this version:`,
         ...HARNESS_SKILL_LOCATIONS.map(
           (location) => `- ${location.harness}: ${location.user} (every project) or ${location.project} (this project)`,
         ),

@@ -3,7 +3,7 @@ import { realCatalogue } from "../../test/helpers/models.js";
 
 const hoisted = vi.hoisted(() => ({
   completeMock: vi.fn(),
-  ensureEasyModelsJsonMock: vi.fn(async () => {}),
+  ensurePlayerOneModelsJsonMock: vi.fn(async () => {}),
   getApiKeyForModelMock: vi.fn(async () => ({
     apiKey: "oauth-test", // pragma: allowlist secret
     source: "test",
@@ -20,7 +20,7 @@ const hoisted = vi.hoisted(() => ({
 }));
 const {
   completeMock,
-  ensureEasyModelsJsonMock,
+  ensurePlayerOneModelsJsonMock,
   getApiKeyForModelMock,
   resolveApiKeyForProviderMock,
   requireApiKeyMock,
@@ -35,7 +35,7 @@ vi.mock("../agents/pi-api-registry.js", () => {
 });
 
 vi.mock("../agents/models-config.js", () => ({
-  ensureEasyModelsJson: ensureEasyModelsJsonMock,
+  ensurePlayerOneModelsJson: ensurePlayerOneModelsJsonMock,
 }));
 
 vi.mock("../agents/model-auth.js", () => ({
@@ -62,7 +62,7 @@ describe("describeImageWithModel", () => {
       };
     });
     vi.doMock("../agents/models-config.js", () => ({
-      ensureEasyModelsJson: ensureEasyModelsJsonMock,
+      ensurePlayerOneModelsJson: ensurePlayerOneModelsJsonMock,
     }));
     vi.doMock("../agents/model-auth.js", () => ({
       getApiKeyForModel: getApiKeyForModelMock,
@@ -103,7 +103,7 @@ describe("describeImageWithModel", () => {
 
     const result = await describeImageWithModel({
       cfg: {},
-      agentDir: "/tmp/openclaw-agent",
+      agentDir: "/tmp/player-one-agent",
       provider: image.provider,
       model: image.id,
       buffer: Buffer.from("png-bytes"),
@@ -114,7 +114,7 @@ describe("describeImageWithModel", () => {
     });
 
     expect(result).toEqual({ text: "portal ok", model: image.id });
-    expect(ensureEasyModelsJsonMock).toHaveBeenCalled();
+    expect(ensurePlayerOneModelsJsonMock).toHaveBeenCalled();
     expect(setRuntimeApiKeyMock).toHaveBeenCalledWith(image.provider, "oauth-test");
     expect(completeMock).toHaveBeenCalledOnce();
   });
@@ -143,7 +143,7 @@ describe("describeImageWithModel", () => {
 
     const result = await describeImageWithModel({
       cfg: {},
-      agentDir: "/tmp/openclaw-agent",
+      agentDir: "/tmp/player-one-agent",
       provider: "google",
       model: "gemini-3.1-flash-preview",
       profile: "google:default",
@@ -191,7 +191,7 @@ describe("describeImageWithModel", () => {
 
     const result = await describeImageWithModel({
       cfg: {},
-      agentDir: "/tmp/openclaw-agent",
+      agentDir: "/tmp/player-one-agent",
       provider: "google",
       model: "gemini-3.1-flash-lite-preview",
       profile: "google:default",

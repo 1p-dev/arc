@@ -116,7 +116,7 @@ const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
  * valid -- the artifact fails with an auth error nobody can reproduce by
  * looking at the grant.
  */
-const RUNTIME_GRANTS_KEY = Symbol.for("easy.flowdown.runtime.grants");
+const RUNTIME_GRANTS_KEY = Symbol.for("player-one.flowdown.runtime.grants");
 
 function grantMap(): Map<string, FlowRuntimeGrant> {
   return resolveGlobalSingleton(RUNTIME_GRANTS_KEY, () => new Map<string, FlowRuntimeGrant>());

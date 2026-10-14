@@ -26,7 +26,7 @@ export type OperatorCardFacts = {
 
 type OperatorCardFactsState = { reader?: () => OperatorCardFacts | undefined };
 
-const state = resolveGlobalSingleton<OperatorCardFactsState>(Symbol.for("easy.operatorCardFacts"), () => ({}));
+const state = resolveGlobalSingleton<OperatorCardFactsState>(Symbol.for("player-one.operatorCardFacts"), () => ({}));
 
 /**
  * How the card is read. Registered at boot by the contacts registration; a

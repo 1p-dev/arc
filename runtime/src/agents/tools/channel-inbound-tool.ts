@@ -13,7 +13,7 @@ import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
  *
  * `set` writes through `config.patch`, the same validated, leased,
  * hash-checked writer every other config change uses, rather than a second
- * path into `openclaw.json`. The filters themselves are written the same way,
+ * path into `1p.json`. The filters themselves are written the same way,
  * which is why there is no `set_filters` action here: the email-connect skill
  * carries the patch shape.
  */

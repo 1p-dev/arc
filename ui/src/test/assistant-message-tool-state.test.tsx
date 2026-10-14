@@ -763,7 +763,7 @@ describe("the line's wording for the old file names", () => {
     resetSequencesForTest();
   });
 
-  it("reads easy.json on the line while the log keeps openclaw.json", () => {
+  it("reads 1p.json on the line while the log keeps 1p.json", () => {
     testState.message = {
       id: "assistant-old-name",
       content: [
@@ -771,7 +771,7 @@ describe("the line's wording for the old file names", () => {
           type: "tool-call",
           toolCallId: "tool-1",
           toolName: "workspace_read_file",
-          args: { path: "~/.openclaw/openclaw.json" },
+          args: { path: "~/.1p/1p.json" },
         },
       ],
       createdAt: new Date("2026-07-14T15:42:05Z"),
@@ -784,13 +784,13 @@ describe("the line's wording for the old file names", () => {
         <AssistantMessage />
       </MemoryRouter>,
     );
-    expect(currentProgressLabel()).toBe("Reading file · easy.json");
+    expect(currentProgressLabel()).toBe("Reading file · 1p.json");
     act(() => {
       screen.getByRole("button", { name: "Show what's happening" }).click();
     });
     const log = screen.getByRole("region", { name: "What's happening" });
-    expect(log).toHaveTextContent("Reading file · openclaw.json");
-    expect(log).not.toHaveTextContent("easy.json");
+    expect(log).toHaveTextContent("Reading file · 1p.json");
+    expect(log).not.toHaveTextContent("1p.json");
   });
 });
 

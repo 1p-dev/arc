@@ -6,7 +6,7 @@ import {
   closeChatCatalogDbForTests,
   getChatCatalogDb,
   setChatCatalogDbPathForTests,
-} from "easy/plugin-sdk/chat-catalog";
+} from "player-one/plugin-sdk/chat-catalog";
 
 // getSessionContextUsage pulls the model/window from loadSessionMeta (which
 // reads the session store). Stub it so the test only exercises the index-row
@@ -20,7 +20,7 @@ vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) =>
   })),
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   getSessionContextUsage,
   recordSessionCompactionPolicy,
@@ -33,7 +33,7 @@ let tmpDir: string;
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "ctx-usage-"));
   setDbPathForTests(nodePath.join(tmpDir, "orchestration.db"));
-  setChatCatalogDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+  setChatCatalogDbPathForTests(nodePath.join(tmpDir, "1p.db"));
   vi.mocked(loadSessionMeta).mockResolvedValue({
     sessionId: "sid",
     updatedAt: 1_787_000_000_000,

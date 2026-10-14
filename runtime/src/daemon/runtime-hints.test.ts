@@ -7,15 +7,15 @@ describe("buildPlatformRuntimeLogHints", () => {
       buildPlatformRuntimeLogHints({
         platform: "darwin",
         env: {
-          EASY_STATE_DIR: "/tmp/openclaw-state",
-          EASY_LOG_PREFIX: "gateway",
+          PLAYER_ONE_STATE_DIR: "/tmp/player-one-state",
+          PLAYER_ONE_LOG_PREFIX: "gateway",
         },
-        systemdServiceName: "openclaw-gateway",
-        windowsTaskName: "OpenClaw Gateway",
+        systemdServiceName: "player-one-gateway",
+        windowsTaskName: "Player One Gateway",
       }),
     ).toEqual([
-      "Launchd stdout (if installed): /tmp/openclaw-state/logs/gateway.log",
-      "Launchd stderr (if installed): /tmp/openclaw-state/logs/gateway.err.log",
+      "Launchd stdout (if installed): /tmp/player-one-state/logs/gateway.log",
+      "Launchd stderr (if installed): /tmp/player-one-state/logs/gateway.err.log",
     ]);
   });
 
@@ -23,17 +23,17 @@ describe("buildPlatformRuntimeLogHints", () => {
     expect(
       buildPlatformRuntimeLogHints({
         platform: "linux",
-        systemdServiceName: "openclaw-gateway",
-        windowsTaskName: "OpenClaw Gateway",
+        systemdServiceName: "player-one-gateway",
+        windowsTaskName: "Player One Gateway",
       }),
-    ).toEqual(["Logs: journalctl --user -u openclaw-gateway.service -n 200 --no-pager"]);
+    ).toEqual(["Logs: journalctl --user -u player-one-gateway.service -n 200 --no-pager"]);
     expect(
       buildPlatformRuntimeLogHints({
         platform: "win32",
-        systemdServiceName: "openclaw-gateway",
-        windowsTaskName: "OpenClaw Gateway",
+        systemdServiceName: "player-one-gateway",
+        windowsTaskName: "Player One Gateway",
       }),
-    ).toEqual(['Logs: schtasks /Query /TN "OpenClaw Gateway" /V /FO LIST']);
+    ).toEqual(['Logs: schtasks /Query /TN "Player One Gateway" /V /FO LIST']);
   });
 });
 
@@ -42,26 +42,26 @@ describe("buildPlatformServiceStartHints", () => {
     expect(
       buildPlatformServiceStartHints({
         platform: "darwin",
-        installCommand: "openclaw gateway install",
-        startCommand: "openclaw gateway",
-        launchAgentPlistPath: "~/Library/LaunchAgents/com.openclaw.gateway.plist",
-        systemdServiceName: "openclaw-gateway",
-        windowsTaskName: "OpenClaw Gateway",
+        installCommand: "1p gateway install",
+        startCommand: "1p gateway",
+        launchAgentPlistPath: "~/Library/LaunchAgents/com.player-one.gateway.plist",
+        systemdServiceName: "player-one-gateway",
+        windowsTaskName: "Player One Gateway",
       }),
     ).toEqual([
-      "openclaw gateway install",
-      "openclaw gateway",
-      "launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.openclaw.gateway.plist",
+      "1p gateway install",
+      "1p gateway",
+      "launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.player-one.gateway.plist",
     ]);
     expect(
       buildPlatformServiceStartHints({
         platform: "linux",
-        installCommand: "openclaw gateway install",
-        startCommand: "openclaw gateway",
-        launchAgentPlistPath: "~/Library/LaunchAgents/com.openclaw.gateway.plist",
-        systemdServiceName: "openclaw-gateway",
-        windowsTaskName: "OpenClaw Gateway",
+        installCommand: "1p gateway install",
+        startCommand: "1p gateway",
+        launchAgentPlistPath: "~/Library/LaunchAgents/com.player-one.gateway.plist",
+        systemdServiceName: "player-one-gateway",
+        windowsTaskName: "Player One Gateway",
       }),
-    ).toEqual(["openclaw gateway install", "openclaw gateway", "systemctl --user start openclaw-gateway.service"]);
+    ).toEqual(["1p gateway install", "1p gateway", "systemctl --user start player-one-gateway.service"]);
   });
 });

@@ -94,7 +94,7 @@ function createContext(): GatewayRequestContext {
 /** The browser, and something that is not: only the first keeps an outbox to acknowledge. */
 const BROWSER = {
   connId: "conn-1",
-  connect: { client: { id: "easy-control-ui" }, device: { id: "device-1" }, scopes: ["operator.write"] },
+  connect: { client: { id: "player-one-control-ui" }, device: { id: "device-1" }, scopes: ["operator.write"] },
 };
 const NOT_A_BROWSER = { ...BROWSER, connect: { ...BROWSER.connect, client: { id: "cli" } } };
 

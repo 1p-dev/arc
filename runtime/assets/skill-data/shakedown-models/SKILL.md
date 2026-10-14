@@ -3,7 +3,7 @@ name: shakedown-models
 parent: shakedown
 description: Deep-dive shakedown probes for the model catalogue, provider accounts, routing, failover and fallback gates. Load when the shakedown's Models lane came back red or unclear, or when recent change landed in the catalogue, routing or provider handling.
 metadata:
-  easy:
+  player-one:
     emoji: "🔀"
     always: false
 disable-model-invocation: true

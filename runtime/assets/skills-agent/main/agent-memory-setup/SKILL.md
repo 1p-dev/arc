@@ -2,7 +2,7 @@
 name: agent-memory-setup
 description: "Give a newly created agent its memory system and hydrate it -- memory_system_create with owner_agent, the create-time seed_files channel for an agent primary you will not be able to write to afterwards, hydration sources, and the customer-safe boundary for sandboxed agents. Load from agent-router during a build, or whenever an agent needs its primary Memory Space set up."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9E0"
     always: false
 ---

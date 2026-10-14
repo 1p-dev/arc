@@ -13,7 +13,7 @@ import {
   resetFailureLoop,
 } from "../agents/tools/policy/failure-loop-tracker.js";
 import { classifyNotFound, type NotFoundCase } from "../agents/tools/policy/not-found.js";
-import type { EasyPluginApi } from "../plugins/types.js";
+import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 // Moved out of `plugin/src/hooks/assistant-images.ts` by plugin-migration chunk 22, body verbatim
 // except the two caches, which sit on process-wide slots (see installAssistantImagesHook).
@@ -75,7 +75,7 @@ function extractToolResultText(content: unknown, error: unknown): string {
  *       4. Image-only assistant responses get a synthetic text block so
  *          the UI has something to render under the attachments.
  *
- * Both caches live on `globalThis.__*` to survive Easy's double-eval
+ * Both caches live on `globalThis.__*` to survive Player One's double-eval
  * of the plugin module (hook context vs runtime context, separate
  * closures). Each cache entry carries its own expiry timer; re-stashing
  * cancels the previous timer (a stale timer must never delete a newer
@@ -94,18 +94,18 @@ function extractToolResultText(content: unknown, error: unknown): string {
 const PENDING_MEDIA_TTL_MS = 5 * 60_000;
 
 type PendingEntry<T> = { items: T[]; timer: ReturnType<typeof setTimeout> };
-export function installAssistantImagesHook(api: EasyPluginApi): void {
+export function installAssistantImagesHook(api: PlayerOnePluginApi): void {
   // Cache of recently saved images keyed by sessionKey, so the sync
   // before_message_write hook can look up what the async llm_output saved.
   // One map per process: the two hooks are installed once from core, but the
   // slot keeps a second module graph (the plugin loader's) reading the same
   // entries, as the globalThis keys did before the move.
   const assistantImageCache = resolveGlobalSingleton(
-    Symbol.for("easy.sessions.assistant-image-cache"),
+    Symbol.for("player-one.sessions.assistant-image-cache"),
     () => new Map<string, PendingEntry<SavedAssistantImage>>(),
   );
   const toolMediaCache = resolveGlobalSingleton(
-    Symbol.for("easy.sessions.tool-media-cache"),
+    Symbol.for("player-one.sessions.tool-media-cache"),
     () => new Map<string, PendingEntry<string>>(),
   );
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EasySchema } from "../config/zod-schema.js";
+import { PlayerOneSchema } from "../config/zod-schema.js";
 import {
   DEFAULT_BROWSER_WATCHDOG_ACTION_BUDGET_MS,
   DEFAULT_BROWSER_WATCHDOG_MEMORY_CAP_MB,
@@ -45,11 +45,11 @@ describe("browser watchdog config", () => {
   });
 
   it("is accepted by the config schema and rejects an unknown key", () => {
-    const parsed = EasySchema.safeParse({
+    const parsed = PlayerOneSchema.safeParse({
       browser: { watchdog: { enabled: true, actionBudgetMs: 45_000, memoryCapMb: 1024 } },
     });
     expect(parsed.success).toBe(true);
-    expect(EasySchema.safeParse({ browser: { watchdog: { budgetMs: 45_000 } } }).success).toBe(false);
-    expect(EasySchema.safeParse({ browser: { watchdog: { memoryCapMb: -1 } } }).success).toBe(false);
+    expect(PlayerOneSchema.safeParse({ browser: { watchdog: { budgetMs: 45_000 } } }).success).toBe(false);
+    expect(PlayerOneSchema.safeParse({ browser: { watchdog: { memoryCapMb: -1 } } }).success).toBe(false);
   });
 });

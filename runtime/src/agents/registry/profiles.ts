@@ -10,7 +10,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import {
   clearAgentProfileCache,
@@ -34,7 +34,7 @@ import { BUILTIN_PROFILES, type AgentProfile } from "./builtin-profiles.js";
 
 function currentConfig(): Record<string, any> | null {
   try {
-    return composeAgentsIntoConfig(JSON.parse(readFileSync(resolveEasyConfigPath(), "utf-8")));
+    return composeAgentsIntoConfig(JSON.parse(readFileSync(resolvePlayerOneConfigPath(), "utf-8")));
   } catch {
     // Registration authority is unavailable. Profile metadata must never
     // become a fallback roster, including after an earlier successful read.
@@ -103,7 +103,7 @@ function composeProfile(record: AgentRegistryRecord): AgentProfile | undefined {
     strengths: card?.strengths || builtin?.strengths || "",
     antiPatterns: card?.antiPatterns ?? builtin?.antiPatterns ?? [],
   };
-  // The model override lives in openclaw.json and is runtime-only; it is
+  // The model override lives in 1p.json and is runtime-only; it is
   // deliberately never persisted into profile.json.
   const modelPrimary = (record.entry as { model?: { primary?: string } } | undefined)?.model?.primary;
   if (modelPrimary) {

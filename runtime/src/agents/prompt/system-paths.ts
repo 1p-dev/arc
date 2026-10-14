@@ -25,8 +25,8 @@ export function buildSystemPathPromptSections(options: SystemPathPromptOptions):
   const { stateDir, configFile, workspaceDir } = options;
   // Spelling-aware, and asking the real question: does the config file LIVE
   // in the state dir? The old test compared the whole path against a
-  // hardcoded `<stateDir>/openclaw.json`, so it answered "explicit override"
-  // for every host on the Easy config filename, and for every host whose two
+  // hardcoded `<stateDir>/1p.json`, so it answered "explicit override"
+  // for every host on the Player One config filename, and for every host whose two
   // sides spelled the config home differently -- telling the agent its config
   // was somewhere it is not. `realpath: false` keeps this section pure: it
   // builds prompt text and must not touch the disk.
@@ -37,7 +37,7 @@ export function buildSystemPathPromptSections(options: SystemPathPromptOptions):
   // `openclaw.json` outright, so on an install whose config is `easy.json` the
   // prompt told the agent to avoid a file that is not there and listed a state
   // dir entry that does not exist -- while the line beneath it printed the real
-  // path. On an install that really is `openclaw.json` the bytes are the same.
+  // path. On an install that really is `1p.json` the bytes are the same.
   const configFileName = nodePath.basename(configFile);
   const sharedLines = [
     "## System paths",
@@ -45,7 +45,7 @@ export function buildSystemPathPromptSections(options: SystemPathPromptOptions):
     `State dir (gateway runtime; read freely; do NOT write \`${configFileName}\` directly, use \`site_admin\` action=\`update_config\` or \`update_agent\`): \`${stateDir}\``,
     `  ${configFileName} (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)`,
     "",
-    `Config file (single source of truth, ${configLivesInState ? "lives inside the state dir above" : "explicit override via EASY_CONFIG_PATH"}): \`${configFile}\``,
+    `Config file (single source of truth, ${configLivesInState ? "lives inside the state dir above" : "explicit override via PLAYER_ONE_CONFIG_PATH"}): \`${configFile}\``,
     "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
   ];
 

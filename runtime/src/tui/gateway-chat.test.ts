@@ -39,7 +39,7 @@ type ModeExecProviderFixture = {
 };
 
 async function withModeExecProviderFixture(label: string, run: (fixture: ModeExecProviderFixture) => Promise<void>) {
-  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), `easy-tui-mode-${label}-`));
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), `player-one-tui-mode-${label}-`));
   const tokenMarker = path.join(tempDir, "token-provider-ran");
   const passwordMarker = path.join(tempDir, "password-provider-ran");
   const tokenExecProgram = [
@@ -81,13 +81,13 @@ describe("resolveGatewayConnection", () => {
   let envSnapshot: ReturnType<typeof captureEnv>;
 
   beforeEach(() => {
-    envSnapshot = captureEnv(["OPENCLAW_GATEWAY_URL", "EASY_GATEWAY_TOKEN", "EASY_GATEWAY_PASSWORD"]);
+    envSnapshot = captureEnv(["PLAYER_ONE_GATEWAY_LISTEN_URL", "PLAYER_ONE_GATEWAY_TOKEN", "PLAYER_ONE_GATEWAY_PASSWORD"]);
     loadConfig.mockClear();
     resolveGatewayPort.mockClear();
     resolveGatewayPort.mockReturnValue(18789);
-    delete process.env.OPENCLAW_GATEWAY_URL;
-    delete process.env.EASY_GATEWAY_TOKEN;
-    delete process.env.EASY_GATEWAY_PASSWORD;
+    delete process.env.PLAYER_ONE_GATEWAY_LISTEN_URL;
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_PASSWORD;
   });
 
   afterEach(() => {
@@ -129,16 +129,16 @@ describe("resolveGatewayConnection", () => {
   it("uses config auth token for local mode when both config and env tokens are set", async () => {
     loadConfig.mockReturnValue({ gateway: { mode: "local", auth: { token: "config-token" } } });
 
-    await withEnvAsync({ EASY_GATEWAY_TOKEN: "env-token" }, async () => {
+    await withEnvAsync({ PLAYER_ONE_GATEWAY_TOKEN: "env-token" }, async () => {
       const result = await resolveGatewayConnection({});
       expect(result.token).toBe("config-token");
     });
   });
 
-  it("falls back to EASY_GATEWAY_TOKEN when config token is missing", async () => {
+  it("falls back to PLAYER_ONE_GATEWAY_TOKEN when config token is missing", async () => {
     loadConfig.mockReturnValue({ gateway: { mode: "local" } });
 
-    await withEnvAsync({ EASY_GATEWAY_TOKEN: "env-token" }, async () => {
+    await withEnvAsync({ PLAYER_ONE_GATEWAY_TOKEN: "env-token" }, async () => {
       const result = await resolveGatewayConnection({});
       expect(result.token).toBe("env-token");
     });
@@ -195,7 +195,7 @@ describe("resolveGatewayConnection", () => {
   });
 
   it("falls back to the host CLI credential file for the local gateway (#786)", async () => {
-    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-tui-cli-credential-"));
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-tui-cli-credential-"));
     try {
       const file = path.join(stateDir, "credentials", "gateway-cli-token");
       await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -204,12 +204,12 @@ describe("resolveGatewayConnection", () => {
         gateway: { mode: "local", auth: { mode: "token", token: "${MISSING_GATEWAY_TOKEN}" } },
       });
 
-      await withEnvAsync({ EASY_STATE_DIR: stateDir }, async () => {
+      await withEnvAsync({ PLAYER_ONE_STATE_DIR: stateDir }, async () => {
         const result = await resolveGatewayConnection({});
         expect(result.token).toBe("placeholder-token-from-file");
       });
       // The environment still wins over the file.
-      await withEnvAsync({ EASY_STATE_DIR: stateDir, EASY_GATEWAY_TOKEN: "env-token" }, async () => {
+      await withEnvAsync({ PLAYER_ONE_STATE_DIR: stateDir, PLAYER_ONE_GATEWAY_TOKEN: "env-token" }, async () => {
         const result = await resolveGatewayConnection({});
         expect(result.token).toBe("env-token");
       });
@@ -229,7 +229,7 @@ describe("resolveGatewayConnection", () => {
     await expect(resolveGatewayConnection({})).rejects.toThrow("gateway.auth.token SecretRef is unresolved");
   });
 
-  it("prefers EASY_GATEWAY_PASSWORD over remote password fallback", async () => {
+  it("prefers PLAYER_ONE_GATEWAY_PASSWORD over remote password fallback", async () => {
     loadConfig.mockReturnValue({
       gateway: {
         mode: "remote",
@@ -237,7 +237,7 @@ describe("resolveGatewayConnection", () => {
       },
     });
 
-    const gatewayPasswordEnv = "EASY_GATEWAY_PASSWORD"; // pragma: allowlist secret
+    const gatewayPasswordEnv = "PLAYER_ONE_GATEWAY_PASSWORD"; // pragma: allowlist secret
     const gatewayPassword = "env-pass"; // pragma: allowlist secret
     await withEnvAsync({ [gatewayPasswordEnv]: gatewayPassword }, async () => {
       const result = await resolveGatewayConnection({});
@@ -246,7 +246,7 @@ describe("resolveGatewayConnection", () => {
   });
 
   it.runIf(process.platform !== "win32")("resolves file-backed SecretRef token for local mode", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-tui-file-secret-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-tui-file-secret-"));
     const secretFile = path.join(tempDir, "secrets.json");
     await fs.writeFile(secretFile, JSON.stringify({ gatewayToken: "file-secret-token" }), "utf8");
     await fs.chmod(secretFile, 0o600);

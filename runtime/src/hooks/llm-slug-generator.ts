@@ -7,7 +7,7 @@ import path from "node:path";
 import { resolveDefaultAgentId, resolveAgentWorkspaceDir, resolveAgentDir } from "../agents/agent-scope.js";
 import { resolveModelForJob } from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createAgentRunLifecycleOwner } from "../infra/agent-events.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -17,7 +17,7 @@ const log = createSubsystemLogger("llm-slug-generator");
 /**
  * Generate a short 1-2 word filename slug from session content using LLM
  */
-export async function generateSlugViaLLM(params: { sessionContent: string; cfg: EasyConfig }): Promise<string | null> {
+export async function generateSlugViaLLM(params: { sessionContent: string; cfg: PlayerOneConfig }): Promise<string | null> {
   let tempSessionFile: string | null = null;
   const runId = `slug-gen-${Date.now()}`;
   const lifecycleOwner = createAgentRunLifecycleOwner({ runId });

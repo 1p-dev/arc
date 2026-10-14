@@ -159,7 +159,7 @@ export function resolveVaultPrincipal(
       : actor.principalType === "main-agent"
         ? "Main agent"
         : actor.principalType === "operator"
-          ? "Easy operator"
+          ? "Player One operator"
           : (actor.principalId ?? "Integration");
   return { typeLabel, displayName, exactId, scopeLabel, status: scopeStatus, warnings };
 }

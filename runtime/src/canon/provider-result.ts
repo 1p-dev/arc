@@ -116,7 +116,7 @@ export type DispatchFaultHook = (input: {
 }) => { error: unknown; assessment: ProviderResultAssessment } | null;
 
 const classifierRegistry = resolveGlobalMap<string, ProviderResultClassifier>(
-  Symbol.for("openclaw.canon.provider-result-classifiers.v1"),
+  Symbol.for("player-one.canon.provider-result-classifiers.v1"),
 );
 
 /** Marker carrying a fault's assessment ON the synthetic error itself, so
@@ -124,7 +124,7 @@ const classifierRegistry = resolveGlobalMap<string, ProviderResultClassifier>(
  * runner surfaces the throw as promptError and re-assesses it — without the
  * marker the drill would be re-classified generically and the durable-write
  * refusal would not hold). */
-const INJECTED_ASSESSMENT = Symbol.for("openclaw.canon.injected-assessment.v1");
+const INJECTED_ASSESSMENT = Symbol.for("player-one.canon.injected-assessment.v1");
 
 function readInjectedAssessment(error: unknown): ProviderResultAssessment | undefined {
   if (error === null || typeof error !== "object") {
@@ -156,7 +156,7 @@ export function consultDispatchFault(input: {
 }
 
 const faultHookSlot = resolveGlobalSingleton<{ hook: DispatchFaultHook | null }>(
-  Symbol.for("openclaw.canon.dispatch-fault-hook.v1"),
+  Symbol.for("player-one.canon.dispatch-fault-hook.v1"),
   () => ({ hook: null }),
 );
 

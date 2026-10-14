@@ -21,7 +21,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Set up and manage tenant-owned external connections through Easy, including Google Workspace OAuth",
+    "description": "Set up and manage tenant-owned external connections through Player One, including Google Workspace OAuth",
     "label": null,
     "name": "connections",
     "parameters": null,
@@ -57,7 +57,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Authoritative roster of Easy agents for teammate and task dispatch, each with role, domain and a one-line description. Supports agentId / detail / all",
+    "description": "Authoritative roster of Player One agents for teammate and task dispatch, each with role, domain and a one-line description. Supports agentId / detail / all",
     "label": null,
     "name": "oc_agents_list",
     "parameters": null,
@@ -87,7 +87,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/notify/camera/photos/location/notifications). On an Easy Rider computer, shell commands go through the exec tool with host node, not run or invoke.",
+    "description": "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/notify/camera/photos/location/notifications). On a Sidekick computer, shell commands go through the exec tool with host node, not run or invoke.",
     "label": null,
     "name": "oc_nodes",
     "parameters": null,
@@ -111,7 +111,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Read bounded session transcript data as a compact User/Agent chat by default. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Set includeSystem=true for typed system events or format='json' for the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
+    "description": "Read bounded session transcript data as a compact User/Agent chat by default. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Set includeSystem=true for typed system events or format='json' for the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __player_one marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
     "label": null,
     "name": "oc_sessions_history",
     "parameters": null,
@@ -123,7 +123,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Start an ACP coding-harness session with runtime="acp". For Easy agent chats use teammate(action=start). The legacy subagent runtime is compatibility-only.",
+    "description": "Start an ACP coding-harness session with runtime="acp". For Player One agent chats use teammate(action=start). The legacy subagent runtime is compatibility-only.",
     "label": null,
     "name": "oc_sessions_spawn",
     "parameters": null,

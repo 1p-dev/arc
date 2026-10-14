@@ -5,7 +5,7 @@ import { convertToThreadMessages, isExecResumeEntry, mapRawChatMessages } from "
 // entry resumes it. The reply stays one card across that entry.
 
 function raw(seq: number, record: Record<string, unknown>): Record<string, unknown> {
-  return { ...record, timestamp: 1788720000000 + seq * 1000, __openclaw: { id: `row-${seq}`, seq } };
+  return { ...record, timestamp: 1788720000000 + seq * 1000, __playerOne: { id: `row-${seq}`, seq } };
 }
 
 const rows = [
@@ -23,7 +23,7 @@ const rows = [
     role: "user",
     content: "[system] Exec completed (tide-ree, code 0) :: NotFindBest",
     provenance: { kind: "internal_system" },
-    openclawSystem: { type: "exec-event", severity: "info", forwardToModel: true, rollupKey: "exec:tide-reef", data: { source: "exec", event: "completed" } },
+    playerOneSystem: { type: "exec-event", severity: "info", forwardToModel: true, rollupKey: "exec:tide-reef", data: { source: "exec", event: "completed" } },
   }),
   raw(108, { role: "assistant", content: [{ type: "text", text: "You are watching The Stanley Parable." }], stopReason: "stop" }),
 ];

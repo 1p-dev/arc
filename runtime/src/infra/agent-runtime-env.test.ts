@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { requireEasyEnvAlias } from "../canon/env-names.js";
+import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { buildAgentRuntimeBaseEnv } from "./agent-runtime-env.js";
 
 describe("agent runtime environment", () => {
@@ -17,7 +17,7 @@ describe("agent runtime environment", () => {
         LC_TIME: "en_GB.UTF-8",
         TERM: "xterm-256color",
         OPENAI_API_KEY: "not-for-children",
-        EASY_GATEWAY_TOKEN: "not-for-children",
+        PLAYER_ONE_GATEWAY_TOKEN: "not-for-children",
         HTTPS_PROXY: "http://name:password@proxy.invalid",
         SSH_AUTH_SOCK: "/run/user/1000/agent.sock",
         DEPLOYMENT_SECRET: "not-for-children",
@@ -37,8 +37,8 @@ describe("agent runtime environment", () => {
   });
 
   it("forwards state and workspace directory overrides to children", () => {
-    // A child that inherits HOME but not EASY_STATE_DIR resolves the default
-    // ~/.openclaw. In a managed container that is the wrong disk, and a CLI run there
+    // A child that inherits HOME but not PLAYER_ONE_STATE_DIR resolves the default
+    // ~/.player-one. In a managed container that is the wrong disk, and a CLI run there
     // will initialise a second, empty state tree beside the real one. These are paths,
     // not credentials, so they must survive the scrub.
     const env = buildAgentRuntimeBaseEnv({
@@ -47,18 +47,18 @@ describe("agent runtime environment", () => {
       sourceEnv: {
         PATH: "/usr/bin",
         HOME: "/home/node",
-        EASY_STATE_DIR: "/data/state",
-        EASY_WORKSPACE_DIR: "/data/workspaces",
-        EASY_GATEWAY_TOKEN: "not-for-children", // secret-scan-ok: fixture asserting the token is withheld
-        EASY_PUBLIC_URL: "https://tenant.example",
+        PLAYER_ONE_STATE_DIR: "/data/state",
+        PLAYER_ONE_WORKSPACE_DIR: "/data/workspaces",
+        PLAYER_ONE_GATEWAY_TOKEN: "not-for-children", // secret-scan-ok: fixture asserting the token is withheld
+        PLAYER_ONE_PUBLIC_URL: "https://tenant.example",
       },
     });
 
-    expect(env.EASY_STATE_DIR).toBe("/data/state");
-    expect(env.EASY_WORKSPACE_DIR).toBe("/data/workspaces");
-    // Widening the allowlist must not become a general OPENCLAW_* passthrough.
-    expect(env.EASY_GATEWAY_TOKEN).toBeUndefined();
-    expect(env.EASY_PUBLIC_URL).toBeUndefined();
+    expect(env.PLAYER_ONE_STATE_DIR).toBe("/data/state");
+    expect(env.PLAYER_ONE_WORKSPACE_DIR).toBe("/data/workspaces");
+    // Widening the allowlist must not become a general PLAYER_ONE_* passthrough.
+    expect(env.PLAYER_ONE_GATEWAY_TOKEN).toBeUndefined();
+    expect(env.PLAYER_ONE_PUBLIC_URL).toBeUndefined();
   });
 
   it("keeps persistent tool locations without inheriting package-manager credentials", () => {
@@ -66,7 +66,7 @@ describe("agent runtime environment", () => {
       installationProfile: "vault-native",
       platform: "linux",
       sourceEnv: {
-        EASY_TOOLS: "/data/state/tools",
+        PLAYER_ONE_TOOLS: "/data/state/tools",
         NPM_CONFIG_PREFIX: "/data/state/tools/npm",
         // The shared caches (#396): without these each runtime principal
         // rebuilds a private ~/.npm and ~/.cache/pip in an unmeasurable home.
@@ -82,7 +82,7 @@ describe("agent runtime environment", () => {
     });
 
     expect(env).toEqual({
-      EASY_TOOLS: "/data/state/tools",
+      PLAYER_ONE_TOOLS: "/data/state/tools",
       NPM_CONFIG_PREFIX: "/data/state/tools/npm",
       NPM_CONFIG_CACHE: "/data/state/tools/npm-cache",
       PIP_CACHE_DIR: "/data/state/tools/pip-cache",
@@ -156,16 +156,16 @@ describe("agent runtime environment", () => {
         // Fold's embedding key, left in the shared tenant secret the gateway imports.
         GOOGLE_API_KEY: "platform-embedding-key", // secret-scan-ok
         CUSTOMER_SETTING: "kept",
-        EASY_GATEWAY_TOKEN: "never-projected", // secret-scan-ok
+        PLAYER_ONE_GATEWAY_TOKEN: "never-projected", // secret-scan-ok
         // The legacy twin, composed from the canon pair: neither spelling of a
         // platform token is ever projected into an agent runtime.
-        [requireEasyEnvAlias("EASY_GATEWAY_TOKEN").legacy]: "never-projected", // secret-scan-ok
-        EASY_ADMIN_INSTANCE_TOKEN: "never-projected", // secret-scan-ok
-        EASY_VAULT_KEY: "never-projected", // secret-scan-ok
-        EASY_VAULT_CAPABILITY: "never-projected", // secret-scan-ok
+        [requirePlayerOneEnvAlias("PLAYER_ONE_GATEWAY_TOKEN").legacy]: "never-projected", // secret-scan-ok
+        PLAYER_ONE_ADMIN_INSTANCE_TOKEN: "never-projected", // secret-scan-ok
+        PLAYER_ONE_VAULT_KEY: "never-projected", // secret-scan-ok
+        PLAYER_ONE_VAULT_CAPABILITY: "never-projected", // secret-scan-ok
         // The platform's key for a model provider it runs itself: it reached a
         // transcript through `env` on a legacy-profile tenant (local-ai #7).
-        LLM_PROVIDER_OPENCLAW_API_KEY: "never-projected", // secret-scan-ok
+        LLM_PROVIDER_PLAYER_ONE_API_KEY: "never-projected", // secret-scan-ok
       },
     });
 

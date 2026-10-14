@@ -9,14 +9,14 @@ vi.mock("./gateway.js", () => ({
   readGatewayCallOptions: () => ({}),
 }));
 
-import { buildRiderNodeFragment } from "../../infra/rider-node-prompt.js";
-import { buildRiderDeviceList, runNodesDeviceAction } from "./nodes-tool.devices.js";
+import { buildSidekickNodeFragment } from "../../infra/sidekick-node-prompt.js";
+import { buildSidekickDeviceList, runNodesDeviceAction } from "./nodes-tool.devices.js";
 
 const GATEWAY_OPTS = {};
 
 function pairedRow(overrides: Record<string, unknown> = {}) {
   return {
-    deviceId: "rider-1",
+    deviceId: "sidekick-1",
     displayName: "Frank's PC",
     platform: "win32",
     clientId: "node-host",
@@ -30,10 +30,10 @@ function pairedRow(overrides: Record<string, unknown> = {}) {
 
 function liveNode(overrides: Record<string, unknown> = {}) {
   return {
-    nodeId: "rider-1",
+    nodeId: "sidekick-1",
     displayName: "Frank's PC",
     platform: "win32",
-    caps: ["vault.substitute", "rider.mode:control"],
+    caps: ["vault.substitute", "sidekick.mode:control"],
     connected: true,
     connectedAtMs: 1_757_200_000_000,
     ...overrides,
@@ -57,23 +57,23 @@ function payloadOf(result: { details?: unknown }): Record<string, unknown> {
 describe("nodes devices", () => {
   it("lists a connected companion with its current mode", () => {
     // The mode is the LABEL the connection page shows, not the wire spelling:
-    // `rider.mode:control` reads as "Change things" since the four-choice
-    // picker of 2026-09-07 (rider-mode.ts MODE_LABELS). Written out rather
-    // than read back from `riderModeLabel`, because a pin that imports the
+    // `sidekick.mode:control` reads as "Change things" since the four-choice
+    // picker of 2026-09-07 (sidekick-mode.ts MODE_LABELS). Written out rather
+    // than read back from `sidekickModeLabel`, because a pin that imports the
     // table it is pinning cannot notice the table moving. This companion ticks
     // nothing, so the label is the whole of its access; the ticks and the
     // granted folders are pinned in "the access a listing reports" below.
-    const { devices } = buildRiderDeviceList({
+    const { devices } = buildSidekickDeviceList({
       paired: { paired: [pairedRow()] },
       nodes: [liveNode()],
     });
 
     expect(devices).toEqual([
       {
-        device: "rider-1",
+        device: "sidekick-1",
         name: "Frank's PC",
         platform: "win32",
-        kind: "easy-rider",
+        kind: "sidekick",
         connected: true,
         mode: "Change things",
         connectedSince: new Date(1_757_200_000_000).toISOString(),
@@ -86,16 +86,16 @@ describe("nodes devices", () => {
     // The agent and the person have to be talking about the same row: the label
     // wins over the machine's own name here exactly as it does on the Devices
     // page and in the standing prompt line (operator ruling 2026-09-12).
-    const { devices } = buildRiderDeviceList({
+    const { devices } = buildSidekickDeviceList({
       paired: { paired: [pairedRow({ label: "Studio PC" })] },
       nodes: [liveNode({ label: "Studio PC" })],
     });
 
-    expect(devices[0]).toMatchObject({ device: "rider-1", name: "Studio PC" });
+    expect(devices[0]).toMatchObject({ device: "sidekick-1", name: "Studio PC" });
   });
 
   it("reads the label off the pairing when the computer is offline", () => {
-    const { devices } = buildRiderDeviceList({
+    const { devices } = buildSidekickDeviceList({
       paired: { paired: [pairedRow({ label: "Spare PC" })] },
       nodes: [offlineNode()],
     });
@@ -104,10 +104,10 @@ describe("nodes devices", () => {
   });
 
   it("gives a disconnected pairing a last-seen stamp and no mode", () => {
-    const { devices } = buildRiderDeviceList({ paired: { paired: [pairedRow()] }, nodes: [] });
+    const { devices } = buildSidekickDeviceList({ paired: { paired: [pairedRow()] }, nodes: [] });
 
     expect(devices[0]).toMatchObject({
-      device: "rider-1",
+      device: "sidekick-1",
       connected: false,
       kind: "node-host",
       mode: undefined,
@@ -120,14 +120,14 @@ describe("nodes devices", () => {
     // so an offline computer is present with `connected: false`. Reading the
     // row's existence instead of its flag listed every paired computer as
     // connected, with no last-seen stamp on any of them (mai probe 2026-09-06).
-    const { devices } = buildRiderDeviceList({
+    const { devices } = buildSidekickDeviceList({
       paired: { paired: [pairedRow()] },
       nodes: [offlineNode()],
     });
 
     expect(devices).toEqual([
       {
-        device: "rider-1",
+        device: "sidekick-1",
         name: "Frank's PC",
         platform: "win32",
         kind: "node-host",
@@ -144,7 +144,7 @@ describe("nodes devices", () => {
     // machine may have been rebuilt since it paired; the stored phrase answers
     // for a computer that is not there to ask, which is the case the pairing
     // record exists for.
-    const live = buildRiderDeviceList({
+    const live = buildSidekickDeviceList({
       paired: { paired: [pairedRow({ hardware: "MacBook Air (Mac15,12), Apple M3, 8 GB" })] },
       nodes: [liveNode({ hardware: "MacBook Air (Mac15,12), Apple M3, 16 GB" })],
     });
@@ -153,7 +153,7 @@ describe("nodes devices", () => {
       hardware: "MacBook Air (Mac15,12), Apple M3, 16 GB",
     });
 
-    const offline = buildRiderDeviceList({
+    const offline = buildSidekickDeviceList({
       paired: { paired: [pairedRow({ hardware: "Dell XPS 15 9530, Intel Core i7-13700H, 32 GB" })] },
       nodes: [offlineNode()],
     });
@@ -163,7 +163,7 @@ describe("nodes devices", () => {
     });
 
     // A computer that never said leaves the key out rather than guessing.
-    const silent = buildRiderDeviceList({ paired: { paired: [pairedRow()] }, nodes: [liveNode()] });
+    const silent = buildSidekickDeviceList({ paired: { paired: [pairedRow()] }, nodes: [liveNode()] });
     expect(silent.devices[0]?.hardware).toBeUndefined();
   });
 
@@ -173,27 +173,27 @@ describe("nodes devices", () => {
     // stored value for the same reason the phrase does -- the machine may have
     // been rebuilt since it paired -- and an offline row still answers.
     const machineId = "9".repeat(64);
-    const live = buildRiderDeviceList({
+    const live = buildSidekickDeviceList({
       paired: { paired: [pairedRow({ machineId: "8".repeat(64) })] },
       nodes: [liveNode({ machineId })],
     });
     expect(live.devices[0]).toMatchObject({ connected: true, machineId });
 
-    const offline = buildRiderDeviceList({
+    const offline = buildSidekickDeviceList({
       paired: { paired: [pairedRow({ machineId })] },
       nodes: [offlineNode()],
     });
     expect(offline.devices[0]).toMatchObject({ connected: false, machineId });
 
     // A computer that never said leaves the key out rather than guessing.
-    const silent = buildRiderDeviceList({ paired: { paired: [pairedRow()] }, nodes: [liveNode()] });
+    const silent = buildSidekickDeviceList({ paired: { paired: [pairedRow()] }, nodes: [liveNode()] });
     expect(silent.devices[0]?.machineId).toBeUndefined();
   });
 
   it("dates an offline computer from the session that has just ended", () => {
     // A row that still carries `connectedAtMs` was connected more recently than
     // the token was last used, so that stamp is the honest last-seen.
-    const { devices } = buildRiderDeviceList({
+    const { devices } = buildSidekickDeviceList({
       paired: { paired: [pairedRow()] },
       nodes: [offlineNode({ connectedAtMs: 1_757_200_000_000 })],
     });
@@ -208,9 +208,9 @@ describe("nodes devices", () => {
   it("does not read a stale mode capability as a live session", () => {
     // Caps left on a disconnected row must not promote it to a connected
     // companion: the flag decides, and the mode is a live property.
-    const { devices } = buildRiderDeviceList({
+    const { devices } = buildSidekickDeviceList({
       paired: { paired: [pairedRow()] },
-      nodes: [offlineNode({ caps: ["rider.mode:control"] })],
+      nodes: [offlineNode({ caps: ["sidekick.mode:control"] })],
     });
 
     expect(devices[0]).toMatchObject({ connected: false, kind: "node-host", mode: undefined });
@@ -220,7 +220,7 @@ describe("nodes devices", () => {
     // A headless host and a disconnected companion declare the same client id,
     // so the listing labels what it cannot tell apart. Filtering here would hide
     // the stale rows this action exists to find.
-    const { devices, note } = buildRiderDeviceList({
+    const { devices, note } = buildSidekickDeviceList({
       paired: { paired: [pairedRow({ deviceId: "headless-1", displayName: "build box" })] },
       nodes: [{ nodeId: "headless-1", displayName: "build box", caps: [], connected: true }],
     });
@@ -231,43 +231,43 @@ describe("nodes devices", () => {
   });
 
   it("leaves out browsers, phones and the reserved gateway identity", () => {
-    const { devices } = buildRiderDeviceList({
+    const { devices } = buildSidekickDeviceList({
       paired: {
         paired: [
           pairedRow(),
           pairedRow({ deviceId: "browser-1", clientId: "webchat-ui", role: "operator" }),
-          pairedRow({ deviceId: "phone-1", clientId: "openclaw-ios" }),
+          pairedRow({ deviceId: "phone-1", clientId: "player-one-ios" }),
           pairedRow({ deviceId: "gateway-1", reserved: true }),
         ],
       },
       nodes: [liveNode()],
     });
 
-    expect(devices.map((device) => device.device)).toEqual(["rider-1"]);
+    expect(devices.map((device) => device.device)).toEqual(["sidekick-1"]);
   });
 
   it("sorts connected computers first", () => {
-    const { devices } = buildRiderDeviceList({
+    const { devices } = buildSidekickDeviceList({
       paired: {
         paired: [pairedRow({ deviceId: "a-offline", displayName: "A offline" }), pairedRow()],
       },
       nodes: [liveNode(), offlineNode({ nodeId: "a-offline", displayName: "A offline" })],
     });
 
-    expect(devices.map((device) => device.device)).toEqual(["rider-1", "a-offline"]);
+    expect(devices.map((device) => device.device)).toEqual(["sidekick-1", "a-offline"]);
     expect(devices.map((device) => device.connected)).toEqual([true, false]);
   });
 });
 
 describe("the access a listing reports", () => {
   // The listing and the standing line say the same thing about the same
-  // computer, rendered by the one describer in `infra/rider-node-prompt.ts`
+  // computer, rendered by the one describer in `infra/sidekick-node-prompt.ts`
   // (operator ruling 2026-09-07). The mode alone was half an answer: it told an
   // agent a computer was in Change things while leaving out whether Run
   // commands or Files were ticked under it, which is what decides whether the
   // computer accepts the work being planned.
   function accessOf(caps: string[]): string | undefined {
-    const { devices } = buildRiderDeviceList({
+    const { devices } = buildSidekickDeviceList({
       paired: { paired: [pairedRow()] },
       nodes: [liveNode({ caps })],
     });
@@ -277,18 +277,18 @@ describe("the access a listing reports", () => {
   it("names the ticked tools and the granted folders under Change things", () => {
     expect(
       accessOf([
-        "rider.mode:control",
-        "rider.tool:screen",
-        "rider.tool:act",
-        "rider.tool:files",
-        "rider.files:rw:Documents",
-        "rider.files:r:Projects",
+        "sidekick.mode:control",
+        "sidekick.tool:screen",
+        "sidekick.tool:act",
+        "sidekick.tool:files",
+        "sidekick.files:rw:Documents",
+        "sidekick.files:r:Projects",
       ]),
     ).toBe("Change things: screen, act, files (Documents rw, Projects r)");
   });
 
   it("names the read-only grants under Observe only", () => {
-    expect(accessOf(["rider.mode:observe", "rider.tool:screen", "rider.tool:files", "rider.files:r:Documents"])).toBe(
+    expect(accessOf(["sidekick.mode:observe", "sidekick.tool:screen", "sidekick.tool:files", "sidekick.files:r:Documents"])).toBe(
       "Observe only: screen, files (Documents r)",
     );
   });
@@ -299,11 +299,11 @@ describe("the access a listing reports", () => {
     // connection grants.
     expect(
       accessOf([
-        "rider.mode:control",
-        "rider.tool:screen",
-        "rider.tool:act",
-        "rider.tool:shell",
-        "rider.shell:PowerShell 7",
+        "sidekick.mode:control",
+        "sidekick.tool:screen",
+        "sidekick.tool:act",
+        "sidekick.tool:shell",
+        "sidekick.shell:PowerShell 7",
       ]),
     ).toBe("Change things: screen, act, shell");
   });
@@ -311,51 +311,51 @@ describe("the access a listing reports", () => {
   it("says Full access on its own, with no folders to qualify it", () => {
     // Every file the account can reach is open, so naming the folders somebody
     // once granted would read as a limit that is not there.
-    expect(accessOf(["rider.mode:full-access", "rider.files:rw:Documents", "rider.shell:PowerShell 7"])).toBe(
+    expect(accessOf(["sidekick.mode:full-access", "sidekick.files:rw:Documents", "sidekick.shell:PowerShell 7"])).toBe(
       "Full access",
     );
   });
 
   it("says Off for a connected computer that admits nothing", () => {
-    // Off is still an Easy Rider computer and the listing still calls it one:
+    // Off is still a Sidekick computer and the listing still calls it one:
     // the pairing is live, and the access is nothing.
-    const { devices } = buildRiderDeviceList({
+    const { devices } = buildSidekickDeviceList({
       paired: { paired: [pairedRow()] },
-      nodes: [liveNode({ caps: ["rider.mode:off"] })],
+      nodes: [liveNode({ caps: ["sidekick.mode:off"] })],
     });
 
-    expect(devices[0]).toMatchObject({ kind: "easy-rider", connected: true, mode: "Off" });
+    expect(devices[0]).toMatchObject({ kind: "sidekick", connected: true, mode: "Off" });
   });
 
   it("says exactly what the standing line says about the same computer", () => {
     // The pin that matters: one describer, two surfaces. A computer reporting
     // no shell has nothing else in its line, so the two texts are equal rather
     // than merely alike, and a change to either one has to move both.
-    const caps = ["rider.mode:control", "rider.tool:screen", "rider.tool:files", "rider.files:rw:Documents"];
+    const caps = ["sidekick.mode:control", "sidekick.tool:screen", "sidekick.tool:files", "sidekick.files:rw:Documents"];
 
-    expect(buildRiderNodeFragment({ nodeId: "rider-1", displayName: "Frank's PC", caps })).toBe(
-      `[Easy Rider on Frank's PC: ${accessOf(caps)}]`,
+    expect(buildSidekickNodeFragment({ nodeId: "sidekick-1", displayName: "Frank's PC", caps })).toBe(
+      `[Sidekick on Frank's PC: ${accessOf(caps)}]`,
     );
   });
 
   it("keeps the shell in the line and out of the listing, on a Mac as on a PC", () => {
     // The Mac half of what lane 4 reported on 2026-09-10. The missing clause
-    // was real and is fixed on the companion (it advertised no `rider.shell:`
+    // was real and is fixed on the companion (it advertised no `sidekick.shell:`
     // on any platform); the empty `shell` field in the listing was NOT -- the
     // ruling of 2026-09-07 keeps the shell out of `devices`, because which
     // shell a command lands in says nothing about what this connection grants.
     // Both halves are pinned here so the next person reading that report finds
     // the answer rather than re-opening it.
-    const mac = ["rider.mode:full-access", "rider.shell:zsh"];
-    const pc = ["rider.mode:full-access", "rider.shell:PowerShell 7"];
+    const mac = ["sidekick.mode:full-access", "sidekick.shell:zsh"];
+    const pc = ["sidekick.mode:full-access", "sidekick.shell:PowerShell 7"];
 
     expect(accessOf(mac)).toBe("Full access");
     expect(accessOf(pc)).toBe("Full access");
-    expect(buildRiderNodeFragment({ nodeId: "rider-2", displayName: "Frank's Mac", caps: mac })).toBe(
-      "[Easy Rider on Frank's Mac: Full access, zsh]",
+    expect(buildSidekickNodeFragment({ nodeId: "sidekick-2", displayName: "Frank's Mac", caps: mac })).toBe(
+      "[Sidekick on Frank's Mac: Full access, zsh]",
     );
-    expect(buildRiderNodeFragment({ nodeId: "rider-1", displayName: "Frank's PC", caps: pc })).toBe(
-      "[Easy Rider on Frank's PC: Full access, PowerShell 7]",
+    expect(buildSidekickNodeFragment({ nodeId: "sidekick-1", displayName: "Frank's PC", caps: pc })).toBe(
+      "[Sidekick on Frank's PC: Full access, PowerShell 7]",
     );
   });
 });
@@ -376,8 +376,8 @@ describe("nodes forget", () => {
 
   it("removes a disconnected pairing straight away, without revoking it", async () => {
     respondTo({
-      "node.list": { nodes: [{ nodeId: "rider-1", displayName: "Old laptop", connected: false, paired: true }] },
-      "device.pair.forget": { deviceId: "rider-1", revoked: false },
+      "node.list": { nodes: [{ nodeId: "sidekick-1", displayName: "Old laptop", connected: false, paired: true }] },
+      "device.pair.forget": { deviceId: "sidekick-1", revoked: false },
     });
 
     const result = await runNodesDeviceAction("forget", {
@@ -386,7 +386,7 @@ describe("nodes forget", () => {
     });
 
     expect(mocks.callGatewayTool).toHaveBeenCalledWith("device.pair.forget", GATEWAY_OPTS, {
-      deviceId: "rider-1",
+      deviceId: "sidekick-1",
     });
     expect(mocks.callGatewayTool).not.toHaveBeenCalledWith(
       "exec.approval.request",
@@ -394,7 +394,7 @@ describe("nodes forget", () => {
       expect.anything(),
     );
     expect(payloadOf(result)).toMatchObject({
-      forgot: "rider-1",
+      forgot: "sidekick-1",
       wasConnected: false,
       confirmed: false,
       revoked: false,
@@ -405,12 +405,12 @@ describe("nodes forget", () => {
     respondTo({
       "node.list": { nodes: [liveNode()] },
       "exec.approval.request": { decision: "allow-once" },
-      "device.pair.forget": { deviceId: "rider-1", revoked: false },
+      "device.pair.forget": { deviceId: "sidekick-1", revoked: false },
     });
 
     const result = await runNodesDeviceAction("forget", {
       gatewayOpts: GATEWAY_OPTS,
-      params: { device: "rider-1" },
+      params: { device: "sidekick-1" },
       agentId: "agent-1",
       sessionKey: "session-1",
     });
@@ -429,7 +429,7 @@ describe("nodes forget", () => {
     });
 
     await expect(
-      runNodesDeviceAction("forget", { gatewayOpts: GATEWAY_OPTS, params: { device: "rider-1" } }),
+      runNodesDeviceAction("forget", { gatewayOpts: GATEWAY_OPTS, params: { device: "sidekick-1" } }),
     ).rejects.toThrow(/kept Frank's PC paired/);
     expect(mocks.callGatewayTool).not.toHaveBeenCalledWith("device.pair.forget", expect.anything(), expect.anything());
   });
@@ -441,7 +441,7 @@ describe("nodes forget", () => {
     });
 
     await expect(
-      runNodesDeviceAction("forget", { gatewayOpts: GATEWAY_OPTS, params: { device: "rider-1" } }),
+      runNodesDeviceAction("forget", { gatewayOpts: GATEWAY_OPTS, params: { device: "sidekick-1" } }),
     ).rejects.toThrow(/nobody confirmed/);
     expect(mocks.callGatewayTool).not.toHaveBeenCalledWith("device.pair.forget", expect.anything(), expect.anything());
   });
@@ -451,13 +451,13 @@ describe("nodes forget", () => {
     // calls offline is one `forget` removes without interrupting the user --
     // even with a mode capability still hanging off the row.
     respondTo({
-      "node.list": { nodes: [offlineNode({ caps: ["rider.mode:control"] })] },
-      "device.pair.forget": { deviceId: "rider-1", revoked: false },
+      "node.list": { nodes: [offlineNode({ caps: ["sidekick.mode:control"] })] },
+      "device.pair.forget": { deviceId: "sidekick-1", revoked: false },
     });
 
     const result = await runNodesDeviceAction("forget", {
       gatewayOpts: GATEWAY_OPTS,
-      params: { device: "rider-1" },
+      params: { device: "sidekick-1" },
     });
 
     expect(mocks.callGatewayTool).not.toHaveBeenCalledWith(
@@ -470,14 +470,14 @@ describe("nodes forget", () => {
 
   it("accepts the computer under the tool's usual `node` parameter too", async () => {
     respondTo({
-      "node.list": { nodes: [{ nodeId: "rider-1", displayName: "Old laptop", connected: false, paired: true }] },
-      "device.pair.forget": { deviceId: "rider-1", revoked: false },
+      "node.list": { nodes: [{ nodeId: "sidekick-1", displayName: "Old laptop", connected: false, paired: true }] },
+      "device.pair.forget": { deviceId: "sidekick-1", revoked: false },
     });
 
     await runNodesDeviceAction("forget", { gatewayOpts: GATEWAY_OPTS, params: { node: "Old laptop" } });
 
     expect(mocks.callGatewayTool).toHaveBeenCalledWith("device.pair.forget", GATEWAY_OPTS, {
-      deviceId: "rider-1",
+      deviceId: "sidekick-1",
     });
   });
 
@@ -508,19 +508,19 @@ describe("the devices action end to end", () => {
 
     const result = await runNodesDeviceAction("devices", { gatewayOpts: GATEWAY_OPTS, params: {} });
 
-    expect(payloadOf(result).devices).toEqual([expect.objectContaining({ device: "rider-1", mode: "Change things" })]);
+    expect(payloadOf(result).devices).toEqual([expect.objectContaining({ device: "sidekick-1", mode: "Change things" })]);
   });
 });
 
 describe("a person's browser in the devices listing", () => {
   // The extension pairs as a node like a companion does, so it appears in this
-  // listing (operator ruling 2026-09-17, planning/easy-rider/EXTENSION.md). It
+  // listing (operator ruling 2026-09-17, planning/sidekick/EXTENSION.md). It
   // reports the same kind of access text through the same describer, cut to
   // what a browser has.
-  const BROWSER_CAPS = ["rider.surface:browser", "rider.mode:control", "rider.tool:page", "rider.tool:act"];
+  const BROWSER_CAPS = ["sidekick.surface:browser", "sidekick.mode:control", "sidekick.tool:page", "sidekick.tool:act"];
 
   function browserListing(caps: string[] = BROWSER_CAPS) {
-    return buildRiderDeviceList({
+    return buildSidekickDeviceList({
       paired: { paired: [pairedRow({ deviceId: "ext-1", displayName: "Brave on Windows" })] },
       nodes: [liveNode({ nodeId: "ext-1", displayName: "Brave on Windows", caps })],
     });
@@ -530,15 +530,15 @@ describe("a person's browser in the devices listing", () => {
     expect(browserListing().devices[0]).toMatchObject({
       device: "ext-1",
       name: "Brave on Windows",
-      kind: "easy-rider",
+      kind: "sidekick",
       connected: true,
       mode: "Change things: page, act",
     });
   });
 
   it("reports Off and Observe only the same way a computer does", () => {
-    expect(browserListing(["rider.surface:browser", "rider.mode:off"]).devices[0]?.mode).toBe("Off");
-    expect(browserListing(["rider.surface:browser", "rider.mode:observe", "rider.tool:page"]).devices[0]?.mode).toBe(
+    expect(browserListing(["sidekick.surface:browser", "sidekick.mode:off"]).devices[0]?.mode).toBe("Off");
+    expect(browserListing(["sidekick.surface:browser", "sidekick.mode:observe", "sidekick.tool:page"]).devices[0]?.mode).toBe(
       "Observe only: page",
     );
   });
@@ -546,12 +546,12 @@ describe("a person's browser in the devices listing", () => {
   it("never reports a tick a browser does not have", () => {
     expect(
       browserListing([
-        "rider.surface:browser",
-        "rider.mode:control",
-        "rider.tool:page",
-        "rider.tool:shell",
-        "rider.tool:files",
-        "rider.files:rw:Documents",
+        "sidekick.surface:browser",
+        "sidekick.mode:control",
+        "sidekick.tool:page",
+        "sidekick.tool:shell",
+        "sidekick.tool:files",
+        "sidekick.files:rw:Documents",
       ]).devices[0]?.mode,
     ).toBe("Change things: page");
   });
@@ -559,8 +559,8 @@ describe("a person's browser in the devices listing", () => {
   it("says exactly what the standing line says about the same browser", () => {
     // The same pin as for a computer, one surface along: one describer, two
     // surfaces, and `in` rather than `on` is the only thing that differs.
-    expect(buildRiderNodeFragment({ nodeId: "ext-1", displayName: "Brave on Windows", caps: BROWSER_CAPS })).toBe(
-      `[Easy Rider in Brave on Windows: ${browserListing().devices[0]?.mode}]`,
+    expect(buildSidekickNodeFragment({ nodeId: "ext-1", displayName: "Brave on Windows", caps: BROWSER_CAPS })).toBe(
+      `[Sidekick in Brave on Windows: ${browserListing().devices[0]?.mode}]`,
     );
   });
 });

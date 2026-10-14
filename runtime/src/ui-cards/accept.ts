@@ -81,7 +81,7 @@ export type UiResponseAcceptance = {
   /** The user text to send in place of the typed message. */
   message: string;
   marker: string;
-  /** What the user entry carries as `__openclaw.uiResponse`: the press, by card, round, revision and action. */
+  /** What the user entry carries as `__playerOne.uiResponse`: the press, by card, round, revision and action. */
   stamp: UiResponseStamp;
   /** A final action took the lock; a non-final one did not. */
   final: boolean;

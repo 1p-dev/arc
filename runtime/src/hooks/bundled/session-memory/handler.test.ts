@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import {
   AGENT_FIRST,
   AGENT_SECOND,
@@ -40,7 +40,7 @@ async function createCaseWorkspace(prefix = "case"): Promise<string> {
 
 beforeAll(async () => {
   ({ default: handler } = await import("./handler.js"));
-  suiteWorkspaceRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-memory-"));
+  suiteWorkspaceRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-memory-"));
 });
 
 afterAll(async () => {
@@ -78,7 +78,7 @@ function createMockSessionContent(
 async function runNewWithPreviousSessionEntry(params: {
   tempDir: string;
   previousSessionEntry: { sessionId: string; sessionFile?: string };
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   action?: "new" | "reset";
   sessionKey?: string;
   workspaceDirOverride?: string;
@@ -88,7 +88,7 @@ async function runNewWithPreviousSessionEntry(params: {
       params.cfg ??
       ({
         agents: { defaults: { workspace: params.tempDir } },
-      } satisfies EasyConfig),
+      } satisfies PlayerOneConfig),
     previousSessionEntry: params.previousSessionEntry,
     ...(params.workspaceDirOverride ? { workspaceDir: params.workspaceDirOverride } : {}),
   });
@@ -103,7 +103,7 @@ async function runNewWithPreviousSessionEntry(params: {
 
 async function runNewWithPreviousSession(params: {
   sessionContent: string;
-  cfg?: (tempDir: string) => EasyConfig;
+  cfg?: (tempDir: string) => PlayerOneConfig;
   action?: "new" | "reset";
 }): Promise<{ tempDir: string; files: string[]; memoryContent: string }> {
   const tempDir = await createCaseWorkspace("workspace");
@@ -120,7 +120,7 @@ async function runNewWithPreviousSession(params: {
     params.cfg?.(tempDir) ??
     ({
       agents: { defaults: { workspace: tempDir } },
-    } satisfies EasyConfig);
+    } satisfies PlayerOneConfig);
 
   const { files, memoryContent } = await runNewWithPreviousSessionEntry({
     tempDir,
@@ -269,7 +269,7 @@ describe("session-memory hook", () => {
           defaults: { workspace: mainWorkspace },
           list: [{ id: "navi", workspace: naviWorkspace }],
         },
-      } satisfies EasyConfig,
+      } satisfies PlayerOneConfig,
       sessionKey: "agent:main:main",
       workspaceDirOverride: naviWorkspace,
       previousSessionEntry: {
@@ -330,12 +330,12 @@ describe("session-memory hook", () => {
   });
 
   // Typed system entries are stored as user rows; written as "user:", the next
-  // session read an Easy Rider line and a mode change as the operator's words.
+  // session read a Sidekick line and a mode change as the operator's words.
   it("never files a typed system entry as the operator's, and keeps only the durable ones", async () => {
     const memoryContent = await readSessionTranscript({ sessionContent: typedEntryChatJsonl() });
 
     expect(memoryContent?.split("\n")).toEqual([
-      `System:rider-mode-changed: [system] ${TYPED_ENTRY_TEXT.rider}`,
+      `System:sidekick-mode-changed: [system] ${TYPED_ENTRY_TEXT.rider}`,
       `System:mode-change: [system] ${TYPED_ENTRY_TEXT.mode}`,
       `user: ${OPERATOR_FIRST}`,
       `assistant: ${AGENT_FIRST}`,

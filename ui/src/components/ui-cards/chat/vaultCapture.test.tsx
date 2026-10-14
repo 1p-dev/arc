@@ -204,7 +204,7 @@ describe("the host's vault wiring", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Submit" }));
     expect(captureSecret).toHaveBeenCalledTimes(1);
-    expect(captureSecret).toHaveBeenCalledWith({ name: "deploy_pw", value: SECRET, persist: expect.objectContaining({ name: "easy-one-server-root" }) });
+    expect(captureSecret).toHaveBeenCalledWith({ name: "deploy_pw", value: SECRET, persist: expect.objectContaining({ name: "player-one-server-root" }) });
     expect(captureSecret).not.toHaveBeenCalledWith(expect.objectContaining({ name: "field-0" }));
   });
 
@@ -302,7 +302,7 @@ describe("the chat mount with a vault field", () => {
       ok: false,
       error: {
         code: "INVALID_REQUEST",
-        message: 'Credential name "easy-one-server-root" is owned by agent bob; choose another name or have the owner rotate it.',
+        message: 'Credential name "player-one-server-root" is owned by agent bob; choose another name or have the owner rotate it.',
         details: { reason: "vault_refused", vault: "name_owned", uiId: UI_ID },
       },
     };

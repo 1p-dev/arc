@@ -1,5 +1,5 @@
-import type { EasyPluginApi } from "easy/plugin-sdk/core";
-import { registerSandboxBackend } from "easy/plugin-sdk/sandbox";
+import type { PlayerOnePluginApi } from "player-one/plugin-sdk/core";
+import { registerSandboxBackend } from "player-one/plugin-sdk/sandbox";
 import { createOpenShellSandboxBackendFactory, createOpenShellSandboxBackendManager } from "./src/backend.js";
 import { createOpenShellPluginConfigSchema, resolveOpenShellPluginConfig } from "./src/config.js";
 
@@ -8,7 +8,7 @@ const plugin = {
   name: "OpenShell Sandbox",
   description: "OpenShell-backed sandbox runtime for agent exec and file tools.",
   configSchema: createOpenShellPluginConfigSchema(),
-  register(api: EasyPluginApi) {
+  register(api: PlayerOnePluginApi) {
     if (api.registrationMode !== "full") {
       return;
     }

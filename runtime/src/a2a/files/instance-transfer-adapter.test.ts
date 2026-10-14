@@ -19,7 +19,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { getEasyDb, resolveEasyDbPath } from "../../easy-db/database.js";
+import { getPlayerOneDb, resolvePlayerOneDbPath } from "../../player-one-db/database.js";
 import { dispatchInstanceTransfer } from "../../instance-transfer/index.js";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { ensureA2aLocalChat } from "../conversation/local-chat.js";
@@ -46,7 +46,7 @@ import { readA2aTransferNotices } from "./transfer-notice.test-helpers.js";
 
 const HOST_AGENT = "transfer-adapter-host";
 const PEERS = [createA2aTestKeys(), createA2aTestKeys()];
-const ENV_NAMES = ["EASY_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "EASY_TEST_HARNESS_PROVIDER"] as const;
+const ENV_NAMES = ["PLAYER_ONE_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "PLAYER_ONE_TEST_HARNESS_PROVIDER"] as const;
 
 let env: A2aTestEnvironment;
 let peerServer: Server;
@@ -60,7 +60,7 @@ const previousEnv = new Map<string, string | undefined>();
 beforeEach(async () => {
   env = createA2aTestEnvironment("a2a-transfer-adapter-");
   env.writeAgentsConfig([{ id: "main", default: true }, { id: HOST_AGENT }]);
-  getEasyDb();
+  getPlayerOneDb();
   manifestRequests = [];
   adapters = [];
   peerServer = createServer((req, res) => {
@@ -73,9 +73,9 @@ beforeEach(async () => {
   for (const name of ENV_NAMES) {
     previousEnv.set(name, process.env[name]);
   }
-  process.env.EASY_GATEWAY_PUBLIC_URL = origin;
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = origin;
   process.env[A2A_TWO_INSTANCE_TEST_ENV] = "1000";
-  process.env.EASY_TEST_HARNESS_PROVIDER = "1";
+  process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
 });
 
 afterEach(async () => {
@@ -211,7 +211,7 @@ describe("the assembled adapter", () => {
     // synchronous prefix and the two cannot race; held, both inserts are
     // deferred, and only taking accepts one at a time keeps the second from
     // counting before the first has landed.
-    const otherWriter = new DatabaseSync(resolveEasyDbPath());
+    const otherWriter = new DatabaseSync(resolvePlayerOneDbPath());
     otherWriter.exec("BEGIN IMMEDIATE");
     const pending = Promise.all([made.accept({ ...chat, offer: offer() }), made.accept({ ...chat, offer: offer() })]);
     await new Promise((resolve) => setTimeout(resolve, 150));
@@ -299,7 +299,7 @@ describe("boot", () => {
     await new Promise<void>((resolve) => route.listen(0, "127.0.0.1", resolve));
     routeOrigin = `http://127.0.0.1:${(route.address() as AddressInfo).port}`;
     // The origin a peer's signature is checked against is the one this route answers on.
-    process.env.EASY_GATEWAY_PUBLIC_URL = routeOrigin;
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = routeOrigin;
   });
 
   afterEach(async () => {

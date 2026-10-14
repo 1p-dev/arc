@@ -12,12 +12,12 @@
 // Plan: planning/backup-restore/full-export-import.md ("Restore").
 
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
-import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { listContactLists } from "../flowdown/runtime/contacts.js";
 import { listMemorySystems } from "../knowledge/memory-systems.js";
 import { bootDefaultKey } from "./census.js";
 import type { ReplacedBuiltIns } from "./full-contracts.js";
-import { readEasyAgents } from "./pack-entities.js";
+import { readPlayerOneAgents } from "./pack-entities.js";
 
 /**
  * This instance's built-in items, grouped and named. With `written` (keys
@@ -27,7 +27,7 @@ import { readEasyAgents } from "./pack-entities.js";
  */
 export function replacedBuiltIns(written?: ReadonlySet<string>): ReplacedBuiltIns {
   const listed = (type: string, id: string) => !written || written.has(`${type}:${id}`);
-  const agentNames = new Map(readEasyAgents().map((agent) => [agent.id, textOr(agent.name, agent.id)]));
+  const agentNames = new Map(readPlayerOneAgents().map((agent) => [agent.id, textOr(agent.name, agent.id)]));
   const spaceNames = new Map(listMemorySystems().map((space) => [space.slug, textOr(space.title, space.slug)]));
   const agents = new Map<string, string>();
   const memorySpaces = new Map<string, string>();

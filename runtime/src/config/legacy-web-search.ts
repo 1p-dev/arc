@@ -1,4 +1,4 @@
-import type { EasyConfig } from "./config.js";
+import type { PlayerOneConfig } from "./config.js";
 import { mergeMissing } from "./legacy.shared.js";
 
 type JsonRecord = Record<string, unknown>;
@@ -217,7 +217,7 @@ function normalizeLegacyWebSearchConfigRecord<T extends JsonRecord>(
 }
 
 export function resolvePluginWebSearchConfig(
-  config: EasyConfig | undefined,
+  config: PlayerOneConfig | undefined,
   pluginId: string,
 ): Record<string, unknown> | undefined {
   const pluginConfig = config?.plugins?.entries?.[pluginId]?.config;

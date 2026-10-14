@@ -19,7 +19,7 @@ import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { checkAgentChatTargetAccess, type AgentChatToolContext } from "../agents/team-chat/target.js";
 import { primeCompiledBindingRegistry } from "../channels/plugins/configured-binding-compiler.js";
 import { registerConfiguredBindingConsumer } from "../channels/plugins/configured-binding-consumers.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { buildAgentMainSessionKey } from "../routing/session-key.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "./a2a.test-helpers.js";
 
@@ -49,9 +49,9 @@ const LOCAL = "wanda";
 
 let env: A2aTestEnvironment;
 
-function configWith(agents: Array<Record<string, unknown>>): EasyConfig {
+function configWith(agents: Array<Record<string, unknown>>): PlayerOneConfig {
   env.writeAgentsConfig(agents);
-  return { agents: { list: agents } } as unknown as EasyConfig;
+  return { agents: { list: agents } } as unknown as PlayerOneConfig;
 }
 
 beforeEach(() => {
@@ -140,7 +140,7 @@ describe("the paths that do not consult it", () => {
         { kind: "route", agentId: IMPORTED, match: { channel: "telegram", peer: { id: "c1" } } },
         { kind: "route", agentId: LOCAL, match: { channel: "telegram", peer: { id: "c2" } } },
       ],
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const rules = primeCompiledBindingRegistry(cfg).rulesByChannel.get("telegram") ?? [];
 

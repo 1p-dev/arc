@@ -28,7 +28,7 @@ function systemMessage(params: {
     content: role === "assistant" ? [{ type: "text", text: params.text }] : params.text,
     timestamp: 1,
     provenance: { kind: "internal_system" },
-    openclawSystem: {
+    playerOneSystem: {
       type: params.type ?? "system-notice",
       severity: "info",
       forwardToModel: params.forwardToModel ?? true,
@@ -81,7 +81,7 @@ describe("system message model context", () => {
 
     expect(result).toHaveLength(3);
     expect(result[0]?.role).toBe("user");
-    expect(result[0]).not.toHaveProperty("openclawSystem");
+    expect(result[0]).not.toHaveProperty("playerOneSystem");
     expect(messageText(result[0])).toBe(
       `${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\nFirst notice`,
     );
@@ -299,7 +299,7 @@ describe("system message model context", () => {
     expect(result).toHaveLength(4);
     expect(messageText(result[2])).toContain("Current voice start");
     expect(messageText(result[3])).toBe("Current hidden prime reply");
-    expect(result[3]).not.toHaveProperty("openclawDisplay");
+    expect(result[3]).not.toHaveProperty("playerOneDisplay");
   });
 
   // The defect this reversal exists for, stated as the fixture that measured it.

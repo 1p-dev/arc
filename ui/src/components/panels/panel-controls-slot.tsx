@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
  * visible tab, so the controls live on the band and nothing floats over the
  * preview (B5). A tab that is not visible gets no slot and renders nothing.
  *
- * `undefined` means the pane is not inside the panels host (the Easy Rider
+ * `undefined` means the pane is not inside the panels host (the Sidekick
  * viewer window, the old single-slot pane), where it keeps its own pill.
  */
 const PanelControlsSlotContext = createContext<HTMLElement | null | undefined>(undefined);

@@ -9,7 +9,7 @@ import { loadInternalHooks } from "./loader.js";
 const tempDirs: string[] = [];
 
 async function makeTempDir() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-hooks-e2e-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-hooks-e2e-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -59,7 +59,7 @@ describe("hooks install (e2e)", () => {
         "---",
         'name: "hello-hook"',
         'description: "Test hook"',
-        'metadata: {"openclaw":{"events":["command:new"]}}',
+        'metadata: {"player-one":{"events":["command:new"]}}',
         "---",
         "",
         "# Hello Hook",

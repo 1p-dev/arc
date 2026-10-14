@@ -4,7 +4,7 @@ description: "The Manage Project page (/project): one project's agents, workspac
 tags: [project, manage-project, initiative, groups, members, agents, workspaces, memories, jobs, flows, scheduled-tasks, contact-lists, project-owned, knowledge, instructions, advanced, resources, overview, all-projects, concrete, selector, header, feature-gated, global, tabs]
 parent: ui-assistant
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F5C2"
 disable-model-invocation: true
 ---

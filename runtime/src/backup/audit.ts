@@ -1,6 +1,6 @@
 // Append-only audit log for backup exports and imports.
 
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import type { AuditActionV7, Page } from "./full-contracts.js";
 import { clampLimit, encodeCursor, readCursor } from "./paging.js";
 

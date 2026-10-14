@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   resolveAllowlistProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
@@ -9,9 +9,9 @@ import type { GroupPolicy } from "../../config/types.base.js";
 type GroupPolicyWarningCollector = (groupPolicy: GroupPolicy) => string[];
 type AccountGroupPolicyWarningCollector<ResolvedAccount> = (params: {
   account: ResolvedAccount;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
 }) => string[];
-type ConfigGroupPolicyWarningCollector<Params extends { cfg: EasyConfig }> = (params: Params) => string[];
+type ConfigGroupPolicyWarningCollector<Params extends { cfg: PlayerOneConfig }> = (params: Params) => string[];
 type WarningCollector<Params> = (params: Params) => string[];
 
 export function composeWarningCollectors<Params>(
@@ -27,14 +27,14 @@ export function projectWarningCollector<Params, Projected>(
   return (params) => collector(project(params));
 }
 
-export function projectConfigWarningCollector<Params extends { cfg: EasyConfig }>(
-  collector: WarningCollector<{ cfg: EasyConfig }>,
+export function projectConfigWarningCollector<Params extends { cfg: PlayerOneConfig }>(
+  collector: WarningCollector<{ cfg: PlayerOneConfig }>,
 ): WarningCollector<Params> {
   return projectWarningCollector((params) => ({ cfg: params.cfg }), collector);
 }
 
-export function projectConfigAccountIdWarningCollector<Params extends { cfg: EasyConfig; accountId?: string | null }>(
-  collector: WarningCollector<{ cfg: EasyConfig; accountId?: string | null }>,
+export function projectConfigAccountIdWarningCollector<Params extends { cfg: PlayerOneConfig; accountId?: string | null }>(
+  collector: WarningCollector<{ cfg: PlayerOneConfig; accountId?: string | null }>,
 ): WarningCollector<Params> {
   return projectWarningCollector((params) => ({ cfg: params.cfg, accountId: params.accountId }), collector);
 }
@@ -48,9 +48,9 @@ export function projectAccountWarningCollector<ResolvedAccount, Params extends {
 export function projectAccountConfigWarningCollector<
   ResolvedAccount,
   ProjectedCfg,
-  Params extends { account: ResolvedAccount; cfg: EasyConfig },
+  Params extends { account: ResolvedAccount; cfg: PlayerOneConfig },
 >(
-  projectCfg: (cfg: EasyConfig) => ProjectedCfg,
+  projectCfg: (cfg: PlayerOneConfig) => ProjectedCfg,
   collector: WarningCollector<{ account: ResolvedAccount; cfg: ProjectedCfg }>,
 ): WarningCollector<Params> {
   return projectWarningCollector((params) => ({ account: params.account, cfg: projectCfg(params.cfg) }), collector);
@@ -152,7 +152,7 @@ export function collectOpenGroupPolicyRestrictSendersWarnings(
 
 export function collectAllowlistProviderRestrictSendersWarnings(
   params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     providerConfigPresent: boolean;
     configuredGroupPolicy?: GroupPolicy | null;
   } & Omit<Parameters<typeof collectOpenGroupPolicyRestrictSendersWarnings>[0], "groupPolicy">,
@@ -176,7 +176,7 @@ export function collectAllowlistProviderRestrictSendersWarnings(
 /** Build an account-aware allowlist-provider warning collector for sender-restricted groups. */
 export function createAllowlistProviderRestrictSendersWarningCollector<ResolvedAccount>(
   params: {
-    providerConfigPresent: (cfg: EasyConfig) => boolean;
+    providerConfigPresent: (cfg: PlayerOneConfig) => boolean;
     resolveGroupPolicy: (account: ResolvedAccount) => GroupPolicy | null | undefined;
   } & Omit<
     Parameters<typeof collectAllowlistProviderRestrictSendersWarnings>[0],
@@ -185,7 +185,7 @@ export function createAllowlistProviderRestrictSendersWarningCollector<ResolvedA
 ): AccountGroupPolicyWarningCollector<ResolvedAccount> {
   return createAllowlistProviderGroupPolicyWarningCollector({
     providerConfigPresent: params.providerConfigPresent,
-    resolveGroupPolicy: ({ account }: { account: ResolvedAccount; cfg: EasyConfig }) =>
+    resolveGroupPolicy: ({ account }: { account: ResolvedAccount; cfg: PlayerOneConfig }) =>
       params.resolveGroupPolicy(account),
     collect: ({ groupPolicy }) =>
       collectOpenGroupPolicyRestrictSendersWarnings({
@@ -218,7 +218,7 @@ export function createOpenGroupPolicyRestrictSendersWarningCollector<ResolvedAcc
 }
 
 export function collectAllowlistProviderGroupPolicyWarnings(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   providerConfigPresent: boolean;
   configuredGroupPolicy?: GroupPolicy | null;
   collect: GroupPolicyWarningCollector;
@@ -233,8 +233,8 @@ export function collectAllowlistProviderGroupPolicyWarnings(params: {
 }
 
 /** Build a config-aware allowlist-provider warning collector from an arbitrary policy resolver. */
-export function createAllowlistProviderGroupPolicyWarningCollector<Params extends { cfg: EasyConfig }>(params: {
-  providerConfigPresent: (cfg: EasyConfig) => boolean;
+export function createAllowlistProviderGroupPolicyWarningCollector<Params extends { cfg: PlayerOneConfig }>(params: {
+  providerConfigPresent: (cfg: PlayerOneConfig) => boolean;
   resolveGroupPolicy: (params: Params) => GroupPolicy | null | undefined;
   collect: (params: Params & { groupPolicy: GroupPolicy }) => string[];
 }): ConfigGroupPolicyWarningCollector<Params> {
@@ -248,7 +248,7 @@ export function createAllowlistProviderGroupPolicyWarningCollector<Params extend
 }
 
 export function collectOpenProviderGroupPolicyWarnings(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   providerConfigPresent: boolean;
   configuredGroupPolicy?: GroupPolicy | null;
   collect: GroupPolicyWarningCollector;
@@ -263,8 +263,8 @@ export function collectOpenProviderGroupPolicyWarnings(params: {
 }
 
 /** Build a config-aware open-provider warning collector from an arbitrary policy resolver. */
-export function createOpenProviderGroupPolicyWarningCollector<Params extends { cfg: EasyConfig }>(params: {
-  providerConfigPresent: (cfg: EasyConfig) => boolean;
+export function createOpenProviderGroupPolicyWarningCollector<Params extends { cfg: PlayerOneConfig }>(params: {
+  providerConfigPresent: (cfg: PlayerOneConfig) => boolean;
   resolveGroupPolicy: (params: Params) => GroupPolicy | null | undefined;
   collect: (params: Params & { groupPolicy: GroupPolicy }) => string[];
 }): ConfigGroupPolicyWarningCollector<Params> {
@@ -279,13 +279,13 @@ export function createOpenProviderGroupPolicyWarningCollector<Params extends { c
 
 /** Build an account-aware allowlist-provider warning collector for simple open-policy warnings. */
 export function createAllowlistProviderOpenWarningCollector<ResolvedAccount>(params: {
-  providerConfigPresent: (cfg: EasyConfig) => boolean;
+  providerConfigPresent: (cfg: PlayerOneConfig) => boolean;
   resolveGroupPolicy: (account: ResolvedAccount) => GroupPolicy | null | undefined;
   buildOpenWarning: Parameters<typeof buildOpenGroupPolicyWarning>[0];
 }): AccountGroupPolicyWarningCollector<ResolvedAccount> {
   return createAllowlistProviderGroupPolicyWarningCollector({
     providerConfigPresent: params.providerConfigPresent,
-    resolveGroupPolicy: ({ account }: { account: ResolvedAccount; cfg: EasyConfig }) =>
+    resolveGroupPolicy: ({ account }: { account: ResolvedAccount; cfg: PlayerOneConfig }) =>
       params.resolveGroupPolicy(account),
     collect: ({ groupPolicy }) =>
       groupPolicy === "open" ? [buildOpenGroupPolicyWarning(params.buildOpenWarning)] : [],
@@ -309,7 +309,7 @@ export function collectOpenGroupPolicyRouteAllowlistWarnings(params: {
 
 /** Build an account-aware allowlist-provider warning collector for route-allowlisted groups. */
 export function createAllowlistProviderRouteAllowlistWarningCollector<ResolvedAccount>(params: {
-  providerConfigPresent: (cfg: EasyConfig) => boolean;
+  providerConfigPresent: (cfg: PlayerOneConfig) => boolean;
   resolveGroupPolicy: (account: ResolvedAccount) => GroupPolicy | null | undefined;
   resolveRouteAllowlistConfigured: (account: ResolvedAccount) => boolean;
   restrictSenders: Parameters<typeof buildOpenGroupPolicyRestrictSendersWarning>[0];
@@ -317,7 +317,7 @@ export function createAllowlistProviderRouteAllowlistWarningCollector<ResolvedAc
 }): AccountGroupPolicyWarningCollector<ResolvedAccount> {
   return createAllowlistProviderGroupPolicyWarningCollector({
     providerConfigPresent: params.providerConfigPresent,
-    resolveGroupPolicy: ({ account }: { account: ResolvedAccount; cfg: EasyConfig }) =>
+    resolveGroupPolicy: ({ account }: { account: ResolvedAccount; cfg: PlayerOneConfig }) =>
       params.resolveGroupPolicy(account),
     collect: ({ account, groupPolicy }) =>
       collectOpenGroupPolicyRouteAllowlistWarnings({
@@ -346,7 +346,7 @@ export function collectOpenGroupPolicyConfiguredRouteWarnings(params: {
 
 /** Build an account-aware open-provider warning collector for configured-route channels. */
 export function createOpenProviderConfiguredRouteWarningCollector<ResolvedAccount>(params: {
-  providerConfigPresent: (cfg: EasyConfig) => boolean;
+  providerConfigPresent: (cfg: PlayerOneConfig) => boolean;
   resolveGroupPolicy: (account: ResolvedAccount) => GroupPolicy | null | undefined;
   resolveRouteAllowlistConfigured: (account: ResolvedAccount) => boolean;
   configureRouteAllowlist: Parameters<typeof buildOpenGroupPolicyConfigureRouteAllowlistWarning>[0];
@@ -354,7 +354,7 @@ export function createOpenProviderConfiguredRouteWarningCollector<ResolvedAccoun
 }): AccountGroupPolicyWarningCollector<ResolvedAccount> {
   return createOpenProviderGroupPolicyWarningCollector({
     providerConfigPresent: params.providerConfigPresent,
-    resolveGroupPolicy: ({ account }: { account: ResolvedAccount; cfg: EasyConfig }) =>
+    resolveGroupPolicy: ({ account }: { account: ResolvedAccount; cfg: PlayerOneConfig }) =>
       params.resolveGroupPolicy(account),
     collect: ({ account, groupPolicy }) =>
       collectOpenGroupPolicyConfiguredRouteWarnings({

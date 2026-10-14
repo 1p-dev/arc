@@ -1,19 +1,19 @@
 import { Type } from "@sinclair/typebox";
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import { formatAllowFromLowercase } from "easy/plugin-sdk/allow-from";
-import { createMessageToolCardSchema } from "easy/plugin-sdk/channel-actions";
-import { adaptScopedAccountAccessor, createHybridChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
-import type { ChannelMessageActionAdapter, ChannelMessageToolDiscovery } from "easy/plugin-sdk/channel-contract";
-import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
+import { formatAllowFromLowercase } from "player-one/plugin-sdk/allow-from";
+import { createMessageToolCardSchema } from "player-one/plugin-sdk/channel-actions";
+import { adaptScopedAccountAccessor, createHybridChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
+import type { ChannelMessageActionAdapter, ChannelMessageToolDiscovery } from "player-one/plugin-sdk/channel-contract";
+import { createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
 import {
   createAllowlistProviderGroupPolicyWarningCollector,
   projectConfigAccountIdWarningCollector,
-} from "easy/plugin-sdk/channel-policy";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import { createChannelDirectoryAdapter, createRuntimeDirectoryLiveAdapter } from "easy/plugin-sdk/directory-runtime";
-import { createLazyRuntimeNamedExport } from "easy/plugin-sdk/lazy-runtime";
-import { createRuntimeOutboundDelegates } from "easy/plugin-sdk/outbound-runtime";
-import { createComputedAccountStatusAdapter } from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/channel-policy";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { createChannelDirectoryAdapter, createRuntimeDirectoryLiveAdapter } from "player-one/plugin-sdk/directory-runtime";
+import { createLazyRuntimeNamedExport } from "player-one/plugin-sdk/lazy-runtime";
+import { createRuntimeOutboundDelegates } from "player-one/plugin-sdk/outbound-runtime";
+import { createComputedAccountStatusAdapter } from "player-one/plugin-sdk/status-helpers";
 import type { ChannelMeta, ChannelPlugin, ClawdbotConfig } from "../runtime-api.js";
 import {
   buildChannelConfigSchema,

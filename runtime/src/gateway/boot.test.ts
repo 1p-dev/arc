@@ -51,7 +51,7 @@ describe("runBootOnce", () => {
   });
 
   const withBootWorkspace = async (options: BootWorkspaceOptions, run: (workspaceDir: string) => Promise<void>) => {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-boot-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-boot-"));
     try {
       const bootPath = path.join(workspaceDir, "BOOT.md");
       if (options.bootAsDirectory) {

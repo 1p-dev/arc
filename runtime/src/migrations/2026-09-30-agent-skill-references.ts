@@ -50,7 +50,7 @@
  * and atomically, the way the config mirror writes it), its profile.json, its
  * entry in plugin-state.json, and the `skills` of its prompt-config.json.
  * Nothing else. With the agent files switched
- * off (the `EASY_AGENT_FILES` emergency override) the registration lives in the
+ * off (the `PLAYER_ONE_AGENT_FILES` emergency override) the registration lives in the
  * config file, which `run` cannot write, so only the two profile stores are
  * rewritten there.
  *
@@ -72,12 +72,12 @@ import { AGENT_SKILL_ROLES } from "../agents/skills/agent-skill-role.js";
 import { dedupeSkillNames, isJobWorkerVariant, JOB_WORKER_SKILL } from "../agents/skills/declared-skills.js";
 import { parseFrontmatter } from "../agents/skills/frontmatter.js";
 import { GENERATED_SKILLS, RENAMED_SKILLS } from "../agents/skills/renamed-skills.js";
-import { resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
+import { resolvePlayerOneBundledContentDir } from "../canon/bundled-content-dir.js";
 import {
-  easyConfigHomePath,
-  easyStatePath,
-  resolveEasyCustomSkillsDir,
-  resolveEasyManagedSkillsDir,
+  playerOneConfigHomePath,
+  playerOneStatePath,
+  resolvePlayerOneCustomSkillsDir,
+  resolvePlayerOneManagedSkillsDir,
 } from "../canon/paths.js";
 import {
   agentFilesEnabled,
@@ -85,8 +85,8 @@ import {
   writeAgentEntryFileIfChanged,
   type AgentEntry,
 } from "../config/agent-files.js";
-import { loadConfig as loadRuntimeConfig, type EasyConfig } from "../config/config.js";
-import type { EasyMigration, EasyMigrationLogger } from "./types.js";
+import { loadConfig as loadRuntimeConfig, type PlayerOneConfig } from "../config/config.js";
+import type { PlayerOneMigration, PlayerOneMigrationLogger } from "./types.js";
 
 export const AGENT_SKILL_REFERENCES_MIGRATION_ID = "2026-09-30-agent-skill-references";
 
@@ -112,18 +112,18 @@ function hasSkillFile(dir: string): boolean {
 
 /** Presence as the disk answers it, every root from the canon. */
 export function diskSkillPresence(): SkillPresence {
-  const bundleRoot = resolveEasyBundledContentDir("");
+  const bundleRoot = resolvePlayerOneBundledContentDir("");
   const bundleDirs = [
     path.join(bundleRoot, "skills"),
     path.join(bundleRoot, "skill-data"),
     ...AGENT_SKILL_ROLES.map((role) => path.join(bundleRoot, "skills-agent", role)),
   ];
   const installedDirs = [
-    resolveEasyManagedSkillsDir(),
-    easyConfigHomePath("skill-data"),
-    ...AGENT_SKILL_ROLES.map((role) => easyConfigHomePath(`skills-${role}`)),
+    resolvePlayerOneManagedSkillsDir(),
+    playerOneConfigHomePath("skill-data"),
+    ...AGENT_SKILL_ROLES.map((role) => playerOneConfigHomePath(`skills-${role}`)),
   ];
-  const customDir = resolveEasyCustomSkillsDir();
+  const customDir = resolvePlayerOneCustomSkillsDir();
   return {
     bundled: (name) => bundleDirs.some((dir) => hasSkillFile(path.join(dir, name))),
     installed: (name) => installedDirs.some((dir) => hasSkillFile(path.join(dir, name))),
@@ -296,7 +296,7 @@ function writeJsonAtomic(filePath: string, value: unknown): void {
   fs.renameSync(tmp, filePath);
 }
 
-const pluginStatePath = () => easyStatePath(PLUGIN_STATE_BASENAME);
+const pluginStatePath = () => playerOneStatePath(PLUGIN_STATE_BASENAME);
 
 function statePreloadMap(state: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
   const map = state?.preloadSkills;
@@ -304,7 +304,7 @@ function statePreloadMap(state: Record<string, unknown> | undefined): Record<str
 }
 
 export type AgentSkillReferenceDeps = {
-  loadConfig?: () => EasyConfig;
+  loadConfig?: () => PlayerOneConfig;
   presence?: () => SkillPresence;
 };
 
@@ -392,7 +392,7 @@ export function describeAgentSkillReferenceChange(change: AgentSkillReferenceCha
   return `agent-skill-references: '${change.agentId}': ${detail} (${stores.join("; ")})`;
 }
 
-function applyAgentSkillReferenceChanges(changes: AgentSkillReferenceChange[], log: EasyMigrationLogger): void {
+function applyAgentSkillReferenceChanges(changes: AgentSkillReferenceChange[], log: PlayerOneMigrationLogger): void {
   let state: Record<string, unknown> | undefined;
   for (const change of changes) {
     if (change.skills) {
@@ -437,7 +437,7 @@ function applyAgentSkillReferenceChanges(changes: AgentSkillReferenceChange[], l
   }
 }
 
-export function createAgentSkillReferencesMigration(deps: AgentSkillReferenceDeps = {}): EasyMigration {
+export function createAgentSkillReferencesMigration(deps: AgentSkillReferenceDeps = {}): PlayerOneMigration {
   return {
     id: AGENT_SKILL_REFERENCES_MIGRATION_ID,
     introducedIn: "0.3.278",
@@ -449,4 +449,4 @@ export function createAgentSkillReferencesMigration(deps: AgentSkillReferenceDep
   };
 }
 
-export const migration: EasyMigration = createAgentSkillReferencesMigration();
+export const migration: PlayerOneMigration = createAgentSkillReferencesMigration();

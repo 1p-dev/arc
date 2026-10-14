@@ -1,4 +1,4 @@
-import { installCommonResolveTargetErrorCases } from "easy/plugin-sdk/testing";
+import { installCommonResolveTargetErrorCases } from "player-one/plugin-sdk/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./runtime-api.js", async () => {

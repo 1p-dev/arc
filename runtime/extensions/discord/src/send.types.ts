@@ -1,6 +1,6 @@
 import type { RequestClient } from "@buape/carbon";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { RetryConfig } from "easy/plugin-sdk/infra-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { RetryConfig } from "player-one/plugin-sdk/infra-runtime";
 
 export class DiscordSendError extends Error {
   kind?: "missing-permissions" | "dm-blocked";
@@ -29,7 +29,7 @@ export type DiscordSendResult = {
 };
 
 export type DiscordReactOpts = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   token?: string;
   accountId?: string;
   rest?: RequestClient;

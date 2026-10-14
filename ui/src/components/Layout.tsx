@@ -87,7 +87,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/contacts": { title: "Contacts", subtitle: "Lists, contacts, and how to reach them" },
   "/manage/active-agents/by-project": { title: "Active Agents", subtitle: "Live conversations by project" },
   "/admin/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },
-  "/admin/endpoints": { title: "LLM Endpoints", subtitle: "OpenAI- and Anthropic-compatible raw model streams, not Easy agents or sandboxed sessions" },
+  "/admin/endpoints": { title: "LLM Endpoints", subtitle: "OpenAI- and Anthropic-compatible raw model streams, not Player One agents or sandboxed sessions" },
   "/admin/api-keys": { title: "API keys", subtitle: "Keys external apps authenticate with" },
   "/admin/api-keys/mcp": { title: "API keys", subtitle: "Keys external apps authenticate with" },
   "/admin/mcp": { title: "MCP", subtitle: "Connect a coding harness" },
@@ -112,7 +112,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
  * The app shell, or none of it.
  *
  * `?presentation=compact` on a chat route asks for the chat alone -- a native
- * Easy Rider window or the extension's side panel brings its own chrome
+ * Sidekick window or the extension's side panel brings its own chrome
  * (ui/src/lib/presentation.ts). The choice is made by rendering a different
  * component rather than by gating the shell from inside it, so every hook in
  * AppShellLayout stays unconditional and none of its polling runs in a window

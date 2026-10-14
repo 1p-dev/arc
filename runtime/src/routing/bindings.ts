@@ -1,7 +1,7 @@
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { normalizeChatChannelId } from "../channels/registry.js";
 import { listRouteBindings } from "../config/bindings.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AgentRouteBinding } from "../config/types.agents.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { normalizeAccountId, normalizeAgentId } from "./session-key.js";
@@ -15,7 +15,7 @@ function normalizeBindingChannelId(raw?: string | null): string | null {
   return fallback || null;
 }
 
-export function listBindings(cfg: EasyConfig): AgentRouteBinding[] {
+export function listBindings(cfg: PlayerOneConfig): AgentRouteBinding[] {
   return listRouteBindings(cfg);
 }
 
@@ -46,7 +46,7 @@ function resolveNormalizedBindingMatch(binding: AgentRouteBinding): {
   };
 }
 
-export function listBoundAccountIds(cfg: EasyConfig, channelId: string): string[] {
+export function listBoundAccountIds(cfg: PlayerOneConfig, channelId: string): string[] {
   const normalizedChannel = normalizeBindingChannelId(channelId);
   if (!normalizedChannel) {
     return [];
@@ -62,7 +62,7 @@ export function listBoundAccountIds(cfg: EasyConfig, channelId: string): string[
   return Array.from(ids).toSorted((a, b) => a.localeCompare(b));
 }
 
-export function resolveDefaultAgentBoundAccountId(cfg: EasyConfig, channelId: string): string | null {
+export function resolveDefaultAgentBoundAccountId(cfg: PlayerOneConfig, channelId: string): string | null {
   const normalizedChannel = normalizeBindingChannelId(channelId);
   if (!normalizedChannel) {
     return null;
@@ -78,7 +78,7 @@ export function resolveDefaultAgentBoundAccountId(cfg: EasyConfig, channelId: st
   return null;
 }
 
-export function buildChannelAccountBindings(cfg: EasyConfig) {
+export function buildChannelAccountBindings(cfg: PlayerOneConfig) {
   const map = new Map<string, Map<string, string[]>>();
   for (const binding of listBindings(cfg)) {
     const resolved = resolveNormalizedBindingMatch(binding);
@@ -122,7 +122,7 @@ export function resolvePreferredAccountId(params: {
  * this account beats one matching the whole channel.
  */
 export function resolveInboundSessionProjectId(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   channel?: string | null;
   accountId?: string | null;

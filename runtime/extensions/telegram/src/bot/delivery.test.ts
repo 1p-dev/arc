@@ -22,10 +22,10 @@ type DeliverWithParams = Omit<DeliverRepliesParams, "chatId" | "token" | "replyT
   Partial<Pick<DeliverRepliesParams, "replyToMode" | "textLimit" | "mediaLoader">>;
 type RuntimeStub = Pick<RuntimeEnv, "error" | "log" | "exit">;
 
-vi.mock("easy/plugin-sdk/web-media", () => ({
+vi.mock("player-one/plugin-sdk/web-media", () => ({
   loadWebMedia: (...args: unknown[]) => loadWebMedia(...args),
 }));
-vi.mock("easy/plugin-sdk/web-media.js", () => ({
+vi.mock("player-one/plugin-sdk/web-media.js", () => ({
   loadWebMedia: (...args: unknown[]) => loadWebMedia(...args),
 }));
 

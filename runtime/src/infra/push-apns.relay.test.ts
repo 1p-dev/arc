@@ -43,15 +43,15 @@ describe("push-apns.relay", () => {
     it("returns a missing-config error when no relay base URL is configured", () => {
       expect(resolveApnsRelayConfigFromEnv({} as NodeJS.ProcessEnv)).toEqual({
         ok: false,
-        error: "APNs relay config missing: set gateway.push.apns.relay.baseUrl or EASY_APNS_RELAY_BASE_URL",
+        error: "APNs relay config missing: set gateway.push.apns.relay.baseUrl or PLAYER_ONE_APNS_RELAY_BASE_URL",
       });
     });
 
     it("lets env overrides win and clamps tiny timeout values", () => {
       const resolved = resolveApnsRelayConfigFromEnv(
         {
-          EASY_APNS_RELAY_BASE_URL: " https://relay-override.example.com/base/ ",
-          EASY_APNS_RELAY_TIMEOUT_MS: "999",
+          PLAYER_ONE_APNS_RELAY_BASE_URL: " https://relay-override.example.com/base/ ",
+          PLAYER_ONE_APNS_RELAY_TIMEOUT_MS: "999",
         } as NodeJS.ProcessEnv,
         {
           push: {
@@ -76,9 +76,9 @@ describe("push-apns.relay", () => {
 
     it("allows loopback http URLs for alternate truthy env values", () => {
       const resolved = resolveApnsRelayConfigFromEnv({
-        EASY_APNS_RELAY_BASE_URL: "http://[::1]:8787",
-        EASY_APNS_RELAY_ALLOW_HTTP: "yes",
-        EASY_APNS_RELAY_TIMEOUT_MS: "nope",
+        PLAYER_ONE_APNS_RELAY_BASE_URL: "http://[::1]:8787",
+        PLAYER_ONE_APNS_RELAY_ALLOW_HTTP: "yes",
+        PLAYER_ONE_APNS_RELAY_TIMEOUT_MS: "nope",
       } as NodeJS.ProcessEnv);
 
       expect(resolved).toMatchObject({
@@ -93,25 +93,25 @@ describe("push-apns.relay", () => {
     it.each([
       {
         name: "unsupported protocol",
-        env: { EASY_APNS_RELAY_BASE_URL: "ftp://relay.example.com" },
+        env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "ftp://relay.example.com" },
         expected: "unsupported protocol",
       },
       {
         name: "http non-loopback host",
         env: {
-          EASY_APNS_RELAY_BASE_URL: "http://relay.example.com",
-          EASY_APNS_RELAY_ALLOW_HTTP: "true",
+          PLAYER_ONE_APNS_RELAY_BASE_URL: "http://relay.example.com",
+          PLAYER_ONE_APNS_RELAY_ALLOW_HTTP: "true",
         },
         expected: "loopback hosts",
       },
       {
         name: "query string",
-        env: { EASY_APNS_RELAY_BASE_URL: "https://relay.example.com/path?debug=1" },
+        env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com/path?debug=1" },
         expected: "query and fragment are not allowed",
       },
       {
         name: "userinfo",
-        env: { EASY_APNS_RELAY_BASE_URL: "https://user:pass@relay.example.com/path" },
+        env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://user:pass@relay.example.com/path" },
         expected: "userinfo is not allowed",
       },
     ])("rejects invalid relay URL: $name", ({ env, expected }) => {
@@ -174,7 +174,7 @@ describe("push-apns.relay", () => {
       expect(
         verifyDeviceSignature(
           relayGatewayIdentity.publicKey,
-          ["openclaw-relay-send-v1", sent?.gatewayDeviceId, String(sent?.signedAtMs), sent?.bodyJson].join("\n"),
+          ["player-one-relay-send-v1", sent?.gatewayDeviceId, String(sent?.signedAtMs), sent?.bodyJson].join("\n"),
           sent?.signature ?? "",
         ),
       ).toBe(true);

@@ -84,9 +84,9 @@ const originForPort = (port: number) => `http://127.0.0.1:${port}`;
 
 function restoreGatewayToken(prevToken: string | undefined) {
   if (prevToken === undefined) {
-    delete process.env.EASY_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
   } else {
-    process.env.EASY_GATEWAY_TOKEN = prevToken;
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = prevToken;
   }
 }
 
@@ -188,7 +188,7 @@ function resolveGatewayTokenOrEnv(): string {
   const token =
     typeof (testState.gatewayAuth as { token?: unknown } | undefined)?.token === "string"
       ? ((testState.gatewayAuth as { token?: string }).token ?? undefined)
-      : process.env.EASY_GATEWAY_TOKEN;
+      : process.env.PLAYER_ONE_GATEWAY_TOKEN;
   expect(typeof token).toBe("string");
   return token ?? "";
 }
@@ -301,7 +301,7 @@ async function startRateLimitedTokenServerWithPairedDeviceToken() {
   } as any;
 
   const { server, ws, port, prevToken } = await startServerWithClient();
-  const deviceIdentityPath = nextAuthIdentityPath("openclaw-auth-rate-limit");
+  const deviceIdentityPath = nextAuthIdentityPath("player-one-auth-rate-limit");
   try {
     const initial = await connectReq(ws, { token: "secret", deviceIdentityPath });
     if (!initial.ok) {
@@ -324,7 +324,7 @@ async function ensurePairedDeviceTokenForCurrentIdentity(ws: WebSocket): Promise
   deviceToken: string;
   deviceIdentityPath: string;
 }> {
-  const deviceIdentityPath = nextAuthIdentityPath("openclaw-auth-device");
+  const deviceIdentityPath = nextAuthIdentityPath("player-one-auth-device");
 
   const res = await connectReq(ws, { token: "secret", deviceIdentityPath });
   if (!res.ok) {

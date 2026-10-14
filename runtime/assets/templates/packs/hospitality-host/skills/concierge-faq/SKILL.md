@@ -2,7 +2,7 @@
 name: concierge-faq
 parent: concierge-core
 description: "Answer property, policy and local-logistics questions from the source — and know which facts decay, which belong to the booking channel not you, and what to verify before stating."
-metadata: {"easy": {"emoji": "ℹ️", "always": false}}
+metadata: {"player-one": {"emoji": "ℹ️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,6 +1,6 @@
 /**
  * A bundled channel outside the built-in catalogue registers at gateway start
- * before its first account (`openclaw.startup.registerChannelBeforeConfigured`,
+ * before its first account (`player-one.startup.registerChannelBeforeConfigured`,
  * eleven channels since 2026-09-04). That registration imports the extension's
  * setup entry. This pins what happens when the import fails, the shape of a
  * runtime dependency missing from a half-staged bare-metal host: the plugin is
@@ -14,13 +14,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
+import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };
-const MISSING_DEPENDENCY = "@easy-test/missing-runtime-dependency";
+const MISSING_DEPENDENCY = "@player-one-test/missing-runtime-dependency";
 
 let root: string;
-const previousBundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR;
+const previousBundledDir = process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
 
 function mkdirReadable(dir: string): void {
   fs.mkdirSync(dir, { recursive: true });
@@ -35,7 +35,7 @@ function writeChannelPluginWithBrokenSetupEntry(dir: string, id: string): string
     path.join(dir, "package.json"),
     JSON.stringify(
       {
-        name: `@openclaw/${id}`,
+        name: `@player-one/${id}`,
         openclaw: {
           extensions: ["./index.cjs"],
           setupEntry: "./setup-entry.cjs",
@@ -48,7 +48,7 @@ function writeChannelPluginWithBrokenSetupEntry(dir: string, id: string): string
     "utf-8",
   );
   fs.writeFileSync(
-    path.join(dir, "openclaw.plugin.json"),
+    path.join(dir, "1p.plugin.json"),
     JSON.stringify({ id, channels: [id], configSchema: EMPTY_PLUGIN_SCHEMA }, null, 2),
     "utf-8",
   );
@@ -73,7 +73,7 @@ function writeSidecarPlugin(dir: string, id: string): string {
   const file = path.join(dir, `${id}.cjs`);
   fs.writeFileSync(file, `module.exports = { id: ${JSON.stringify(id)}, register() {} };`, "utf-8");
   fs.writeFileSync(
-    path.join(dir, "openclaw.plugin.json"),
+    path.join(dir, "1p.plugin.json"),
     JSON.stringify({ id, configSchema: EMPTY_PLUGIN_SCHEMA }, null, 2),
     "utf-8",
   );
@@ -85,16 +85,16 @@ beforeEach(() => {
   if (process.platform !== "win32") {
     fs.chmodSync(root, 0o755);
   }
-  process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+  process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
   clearPluginLoaderCache();
 });
 
 afterEach(() => {
   clearPluginLoaderCache();
   if (previousBundledDir === undefined) {
-    delete process.env.EASY_BUNDLED_PLUGINS_DIR;
+    delete process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
   } else {
-    process.env.EASY_BUNDLED_PLUGINS_DIR = previousBundledDir;
+    process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = previousBundledDir;
   }
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -104,7 +104,7 @@ describe("a channel whose setup entry fails to import at startup registration", 
     const brokenDir = writeChannelPluginWithBrokenSetupEntry(path.join(root, "broken-channel"), "broken-channel");
     const healthyFile = writeSidecarPlugin(path.join(root, "healthy"), "healthy");
 
-    const registry = loadEasyPlugins({
+    const registry = loadPlayerOnePlugins({
       cache: false,
       workspaceDir: root,
       config: {

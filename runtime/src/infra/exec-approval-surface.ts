@@ -1,5 +1,5 @@
 import { getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
-import { loadConfig, type EasyConfig } from "../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { INTERNAL_MESSAGE_CHANNEL, normalizeMessageChannel } from "../utils/message-channel.js";
 import { execApprovalChatWouldPresent } from "./exec-approval-chat.js";
 
@@ -32,7 +32,7 @@ function labelForChannel(channel?: string): string {
 export function resolveExecApprovalInitiatingSurfaceState(params: {
   channel?: string | null;
   accountId?: string | null;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   /** The turn was the operator's own: its chat may carry the question with buttons. */
   senderIsOwner?: boolean;
 }): ExecApprovalInitiatingSurfaceState {
@@ -59,6 +59,6 @@ export function resolveExecApprovalInitiatingSurfaceState(params: {
   return { kind: "unsupported", channel, channelLabel };
 }
 
-export function hasConfiguredExecApprovalDmRoute(cfg: EasyConfig): boolean {
+export function hasConfiguredExecApprovalDmRoute(cfg: PlayerOneConfig): boolean {
   return listChannelPlugins().some((plugin) => plugin.execApprovals?.hasConfiguredDmRoute?.({ cfg }) ?? false);
 }

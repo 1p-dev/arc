@@ -1,6 +1,6 @@
 const rootEntries = [
-  "easy.mjs!",
-  "openclaw.mjs!",
+  "1p.mjs!",
+  "1p.mjs!",
   "src/index.ts!",
   "src/entry.ts!",
   "src/cli/daemon-cli.ts!",

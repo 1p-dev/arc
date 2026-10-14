@@ -22,8 +22,8 @@ const rpc = vi.hoisted(() => ({
 // Doubles follow the code into the runtime.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyConfigPath: () => rpc.configPath,
-  resolveEasyWorkspacesDir: () => rpc.workspacesDir,
+  resolvePlayerOneConfigPath: () => rpc.configPath,
+  resolvePlayerOneWorkspacesDir: () => rpc.workspacesDir,
 }));
 vi.mock("../../runtime/src/agents/tools/rpc.js", () => ({
   registerAgentToolsRpc: rpc.registerAgentToolsRpc,
@@ -99,7 +99,7 @@ function writeConfig(config: unknown) {
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-mgmt-rpc-"));
-  rpc.configPath = path.join(dir, "openclaw.json");
+  rpc.configPath = path.join(dir, "1p.json");
   rpc.workspacesDir = path.join(dir, "workspaces");
   fs.mkdirSync(rpc.workspacesDir, { recursive: true });
   writeConfig({ agents: { list: [{ id: "main" }, { id: "ada" }], default: "main" } });

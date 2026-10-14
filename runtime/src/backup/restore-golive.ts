@@ -15,7 +15,7 @@
 // first, each beside what is already installed; one whose folder is already
 // taken here is listed and left out, never overwritten. They, internal hooks
 // and secret providers take effect only at start, so Go live then restarts
-// Easy and says so (`restarting`). Hooks with no token (a backup without
+// Player One and says so (`restarting`). Hooks with no token (a backup without
 // secrets) stay off, and the checklist says why: turning them on would stop
 // the gateway starting.
 //
@@ -61,7 +61,7 @@ export interface GoLiveDeps {
   startChannels: () => Promise<void>;
   /** Starts the hosted apps the marker kept down. */
   startHostedApps: () => Promise<void>;
-  /** Restarts Easy so held plugins and internal hooks load. */
+  /** Restarts Player One so held plugins and internal hooks load. */
   requestRestart: (importId: string) => Promise<void>;
   /** Makes a held A2A grant active again, if it is still pending; true when it is active. */
   enableA2aGrant: (grantId: string) => Promise<boolean>;
@@ -160,7 +160,7 @@ const liveDeps: GoLiveDeps = {
     return (await activateA2aGrant(grantId)) !== null;
   },
   workspaceDir: async (workspaceId) => {
-    const { getOrchestrationDb } = await import("../easy-db/orchestration-store.js");
+    const { getOrchestrationDb } = await import("../player-one-db/orchestration-store.js");
     const row = getOrchestrationDb().prepare("SELECT localPath FROM workspaces WHERE id = ?").get(workspaceId) as
       | { localPath: string | null }
       | undefined;

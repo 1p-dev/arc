@@ -123,7 +123,7 @@ class HostedChatGateway {
       content: text,
       timestamp: Date.now(),
       provenance: { kind: "external_user", localAuthor: { kind: "owner" } },
-      __openclaw: { id: `row-${seq}`, seq, clientMessageId },
+      __playerOne: { id: `row-${seq}`, seq, clientMessageId },
     };
     this.rows = [...this.rows, message];
     this.emit("session.message", { sessionKey, messageId: `row-${seq}`, messageSeq: seq, message });

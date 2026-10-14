@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { KNOWN_PROVIDERS } from "../src/agents/providers/known-providers.js";
 import { getProviderEnvVars } from "../src/secrets/provider-env-vars.js";
-import { easyEnvNamesToClear } from "../src/test-utils/env.js";
+import { playerOneEnvNamesToClear } from "../src/test-utils/env.js";
 
 type RestoreEntry = { key: string; value: string | undefined };
 
@@ -50,8 +50,8 @@ export function genericCuratedGateEnvKeys(): string[] {
  * temp home. The pair table is the canon's; this file states no legacy
  * literal of its own.
  */
-const SCRUBBED_OVERRIDE_NAMES = ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_GATEWAY_PORT", "EASY_BRIDGE_PORT"].flatMap(
-  easyEnvNamesToClear,
+const SCRUBBED_OVERRIDE_NAMES = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_GATEWAY_PORT", "PLAYER_ONE_BRIDGE_PORT"].flatMap(
+  playerOneEnvNamesToClear,
 );
 
 function restoreEnv(entries: RestoreEntry[]): void {
@@ -100,7 +100,7 @@ function loadProfileEnv(): void {
 
 export function installTestEnv(): { cleanup: () => void; tempHome: string } {
   const live =
-    process.env.LIVE === "1" || process.env.EASY_LIVE_TEST === "1" || process.env.OPENCLAW_LIVE_GATEWAY === "1";
+    process.env.LIVE === "1" || process.env.PLAYER_ONE_LIVE_TEST === "1" || process.env.PLAYER_ONE_LIVE_GATEWAY === "1";
 
   // Live tests must use the real user environment (keys, profiles, config).
   // The default test env isolates HOME to avoid touching real state.
@@ -110,7 +110,7 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
   }
 
   const restore: RestoreEntry[] = [
-    { key: "EASY_TEST_FAST", value: process.env.EASY_TEST_FAST },
+    { key: "PLAYER_ONE_TEST_FAST", value: process.env.PLAYER_ONE_TEST_FAST },
     { key: "HOME", value: process.env.HOME },
     { key: "USERPROFILE", value: process.env.USERPROFILE },
     { key: "XDG_CONFIG_HOME", value: process.env.XDG_CONFIG_HOME },
@@ -118,10 +118,10 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
     { key: "XDG_STATE_HOME", value: process.env.XDG_STATE_HOME },
     { key: "XDG_CACHE_HOME", value: process.env.XDG_CACHE_HOME },
     ...SCRUBBED_OVERRIDE_NAMES.map((key) => ({ key, value: process.env[key] })),
-    { key: "OPENCLAW_BRIDGE_ENABLED", value: process.env.OPENCLAW_BRIDGE_ENABLED },
-    { key: "OPENCLAW_BRIDGE_HOST", value: process.env.OPENCLAW_BRIDGE_HOST },
-    { key: "OPENCLAW_CANVAS_HOST_PORT", value: process.env.OPENCLAW_CANVAS_HOST_PORT },
-    { key: "OPENCLAW_TEST_HOME", value: process.env.OPENCLAW_TEST_HOME },
+    { key: "PLAYER_ONE_BRIDGE_ENABLED", value: process.env.PLAYER_ONE_BRIDGE_ENABLED },
+    { key: "PLAYER_ONE_BRIDGE_HOST", value: process.env.PLAYER_ONE_BRIDGE_HOST },
+    { key: "PLAYER_ONE_CANVAS_HOST_PORT", value: process.env.PLAYER_ONE_CANVAS_HOST_PORT },
+    { key: "PLAYER_ONE_TEST_HOME", value: process.env.PLAYER_ONE_TEST_HOME },
     { key: "TELEGRAM_BOT_TOKEN", value: process.env.TELEGRAM_BOT_TOKEN },
     { key: "DISCORD_BOT_TOKEN", value: process.env.DISCORD_BOT_TOKEN },
     { key: "SLACK_BOT_TOKEN", value: process.env.SLACK_BOT_TOKEN },
@@ -135,12 +135,12 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
     ...genericCuratedGateEnvKeys().map((key) => ({ key, value: process.env[key] })),
   ];
 
-  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-test-home-"));
+  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-test-home-"));
 
   process.env.HOME = tempHome;
   process.env.USERPROFILE = tempHome;
-  process.env.OPENCLAW_TEST_HOME = tempHome;
-  process.env.EASY_TEST_FAST = "1";
+  process.env.PLAYER_ONE_TEST_HOME = tempHome;
+  process.env.PLAYER_ONE_TEST_FAST = "1";
 
   // Never touch the developer's real config/state, even with overrides set;
   // derive the state dir from HOME so nested tests that change HOME isolate
@@ -149,9 +149,9 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
   for (const key of SCRUBBED_OVERRIDE_NAMES) {
     delete process.env[key];
   }
-  delete process.env.OPENCLAW_BRIDGE_ENABLED;
-  delete process.env.OPENCLAW_BRIDGE_HOST;
-  delete process.env.OPENCLAW_CANVAS_HOST_PORT;
+  delete process.env.PLAYER_ONE_BRIDGE_ENABLED;
+  delete process.env.PLAYER_ONE_BRIDGE_HOST;
+  delete process.env.PLAYER_ONE_CANVAS_HOST_PORT;
   // Avoid leaking real GitHub/Copilot tokens into non-live test runs.
   delete process.env.TELEGRAM_BOT_TOKEN;
   delete process.env.DISCORD_BOT_TOKEN;
@@ -173,7 +173,7 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
 
   // Windows: prefer the default state dir so auth/profile tests match real paths.
   if (process.platform === "win32") {
-    process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
+    process.env.PLAYER_ONE_STATE_DIR = path.join(tempHome, ".1p");
   }
 
   process.env.XDG_CONFIG_HOME = path.join(tempHome, ".config");

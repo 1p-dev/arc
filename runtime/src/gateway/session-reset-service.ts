@@ -16,7 +16,7 @@ import {
 } from "../chat-catalog/store.js";
 import { loadConfig } from "../config/config.js";
 import {
-  CURRENT_EASY_SESSION_VERSION,
+  CURRENT_PLAYER_ONE_SESSION_VERSION,
   snapshotSessionOrigin,
   type SessionEntry,
   resolveSessionFilePath,
@@ -477,7 +477,7 @@ export async function performGatewaySessionReset(params: {
     const now = Date.now();
     const nextEntry: SessionEntry = {
       sessionId: randomUUID(),
-      easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+      playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       updatedAt: now,
       systemSent: false,
       abortedLastRun: false,

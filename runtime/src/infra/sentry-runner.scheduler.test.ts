@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { startSentryRunner } from "./sentry-runner.js";
 import { requestSentryNow, resetSentryWakeStateForTests } from "./sentry-wake.js";
 
@@ -18,13 +18,13 @@ describe("startSentryRunner", () => {
     });
   }
 
-  function heartbeatConfig(list?: NonNullable<NonNullable<EasyConfig["agents"]>["list"]>): EasyConfig {
+  function heartbeatConfig(list?: NonNullable<NonNullable<PlayerOneConfig["agents"]>["list"]>): PlayerOneConfig {
     return {
       agents: {
         defaults: { sentry: { every: "30m" } },
         ...(list ? { list } : {}),
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
   function createRequestsInFlightRunSpy(skipCount: number) {
@@ -39,7 +39,7 @@ describe("startSentryRunner", () => {
   }
 
   async function expectWakeDispatch(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     runSpy: RunOnce;
     wake: { reason: string; agentId?: string; sessionKey?: string; coalesceMs: number };
     expectedCall: Record<string, unknown>;
@@ -84,7 +84,7 @@ describe("startSentryRunner", () => {
           { id: "ops", sentry: { every: "15m" } },
         ],
       },
-    } as EasyConfig);
+    } as PlayerOneConfig);
 
     await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000);
 
@@ -133,7 +133,7 @@ describe("startSentryRunner", () => {
 
     const cfg = {
       agents: { defaults: { sentry: { every: "30m" } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     // Start runner A
     const runnerA = startSentryRunner({ cfg, runOnce: runSpy1 });
@@ -231,7 +231,7 @@ describe("startSentryRunner", () => {
           { id: "main", sentry: { every: "30m" } },
           { id: "ops", sentry: { every: "15m" } },
         ]),
-      } as EasyConfig,
+      } as PlayerOneConfig,
       runSpy,
       wake: {
         reason: "cron:job-123",
@@ -258,7 +258,7 @@ describe("startSentryRunner", () => {
           { id: "main", sentry: { every: "30m" } },
           { id: "finance", sentry: { every: "30m" } },
         ]),
-      } as EasyConfig,
+      } as PlayerOneConfig,
       runSpy,
       wake: {
         reason: "exec-event",

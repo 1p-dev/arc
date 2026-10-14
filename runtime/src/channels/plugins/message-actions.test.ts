@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { defaultRuntime } from "../../runtime.js";
 import { createChannelTestPluginBase, createTestRegistry } from "../../test-utils/channel-plugins.js";
@@ -77,10 +77,10 @@ describe("message action capability checks", () => {
   it("aggregates capabilities across plugins", () => {
     activateMessageActionTestRegistry();
 
-    expect(listChannelMessageCapabilities({} as EasyConfig).toSorted()).toEqual(["buttons", "cards", "interactive"]);
-    expect(channelSupportsMessageCapability({} as EasyConfig, "interactive")).toBe(true);
-    expect(channelSupportsMessageCapability({} as EasyConfig, "buttons")).toBe(true);
-    expect(channelSupportsMessageCapability({} as EasyConfig, "cards")).toBe(true);
+    expect(listChannelMessageCapabilities({} as PlayerOneConfig).toSorted()).toEqual(["buttons", "cards", "interactive"]);
+    expect(channelSupportsMessageCapability({} as PlayerOneConfig, "interactive")).toBe(true);
+    expect(channelSupportsMessageCapability({} as PlayerOneConfig, "buttons")).toBe(true);
+    expect(channelSupportsMessageCapability({} as PlayerOneConfig, "cards")).toBe(true);
   });
 
   it("checks per-channel capabilities", () => {
@@ -88,32 +88,32 @@ describe("message action capability checks", () => {
 
     expect(
       listChannelMessageCapabilitiesForChannel({
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         channel: "discord",
       }),
     ).toEqual(["interactive", "buttons"]);
     expect(
       listChannelMessageCapabilitiesForChannel({
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         channel: "telegram",
       }),
     ).toEqual(["cards"]);
     expect(
-      channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig, channel: "discord" }, "interactive"),
+      channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig, channel: "discord" }, "interactive"),
     ).toBe(true);
     expect(
-      channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig, channel: "telegram" }, "interactive"),
+      channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig, channel: "telegram" }, "interactive"),
     ).toBe(false);
-    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig, channel: "discord" }, "buttons")).toBe(
+    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig, channel: "discord" }, "buttons")).toBe(
       true,
     );
-    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig, channel: "telegram" }, "buttons")).toBe(
+    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig, channel: "telegram" }, "buttons")).toBe(
       false,
     );
-    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig, channel: "telegram" }, "cards")).toBe(
+    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig, channel: "telegram" }, "cards")).toBe(
       true,
     );
-    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig }, "cards")).toBe(false);
+    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig }, "cards")).toBe(false);
   });
 
   it("normalizes channel aliases for per-channel capability checks", () => {
@@ -133,7 +133,7 @@ describe("message action capability checks", () => {
 
     expect(
       listChannelMessageCapabilitiesForChannel({
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         channel: "tg",
       }),
     ).toEqual(["cards"]);
@@ -163,11 +163,11 @@ describe("message action capability checks", () => {
     };
     setActivePluginRegistry(createTestRegistry([{ pluginId: "discord", source: "test", plugin: unifiedPlugin }]));
 
-    expect(listChannelMessageActions({} as EasyConfig)).toEqual(["send", "broadcast", "react"]);
-    expect(listChannelMessageCapabilities({} as EasyConfig)).toEqual(["interactive"]);
+    expect(listChannelMessageActions({} as PlayerOneConfig)).toEqual(["send", "broadcast", "react"]);
+    expect(listChannelMessageCapabilities({} as PlayerOneConfig)).toEqual(["interactive"]);
     expect(
       resolveChannelMessageToolSchemaProperties({
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         channel: "discord",
       }),
     ).toHaveProperty("components");
@@ -191,12 +191,12 @@ describe("message action capability checks", () => {
     };
     setActivePluginRegistry(createTestRegistry([{ pluginId: "discord", source: "test", plugin: crashingPlugin }]));
 
-    expect(listChannelMessageActions({} as EasyConfig)).toEqual(["send", "broadcast"]);
-    expect(listChannelMessageCapabilities({} as EasyConfig)).toEqual([]);
+    expect(listChannelMessageActions({} as PlayerOneConfig)).toEqual(["send", "broadcast"]);
+    expect(listChannelMessageCapabilities({} as PlayerOneConfig)).toEqual([]);
     expect(errorSpy).toHaveBeenCalledTimes(1);
 
-    expect(listChannelMessageActions({} as EasyConfig)).toEqual(["send", "broadcast"]);
-    expect(listChannelMessageCapabilities({} as EasyConfig)).toEqual([]);
+    expect(listChannelMessageActions({} as PlayerOneConfig)).toEqual(["send", "broadcast"]);
+    expect(listChannelMessageCapabilities({} as PlayerOneConfig)).toEqual([]);
     expect(errorSpy).toHaveBeenCalledTimes(1);
   });
 });

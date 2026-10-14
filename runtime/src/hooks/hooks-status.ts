@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { evaluateEntryRequirementsForCurrentPlatform } from "../shared/entry-status.js";
 import type { RequirementConfigCheck, Requirements } from "../shared/requirements.js";
 import { CONFIG_DIR } from "../utils.js";
@@ -65,7 +65,7 @@ function normalizeInstallOptions(entry: HookEntry): HookInstallOption[] {
 
     if (!label) {
       if (spec.kind === "bundled") {
-        label = "Bundled with Easy";
+        label = "Bundled with Player One";
       } else if (spec.kind === "npm" && spec.package) {
         label = `Install ${spec.package} (npm)`;
       } else if (spec.kind === "git" && spec.repository) {
@@ -79,10 +79,10 @@ function normalizeInstallOptions(entry: HookEntry): HookInstallOption[] {
   });
 }
 
-function buildHookStatus(entry: HookEntry, config?: EasyConfig, eligibility?: HookEligibilityContext): HookStatusEntry {
+function buildHookStatus(entry: HookEntry, config?: PlayerOneConfig, eligibility?: HookEligibilityContext): HookStatusEntry {
   const hookKey = resolveHookKey(entry);
   const hookConfig = resolveHookConfig(config, hookKey);
-  const managedByPlugin = entry.hook.source === "openclaw-plugin";
+  const managedByPlugin = entry.hook.source === "player-one-plugin";
   const enableState = resolveHookEnableState({ entry, config, hookConfig });
   const always = entry.metadata?.always === true;
   const events = entry.metadata?.events ?? [];
@@ -131,7 +131,7 @@ function buildHookStatus(entry: HookEntry, config?: EasyConfig, eligibility?: Ho
 export function buildWorkspaceHookStatus(
   workspaceDir: string,
   opts?: {
-    config?: EasyConfig;
+    config?: PlayerOneConfig;
     managedHooksDir?: string;
     entries?: HookEntry[];
     eligibility?: HookEligibilityContext;

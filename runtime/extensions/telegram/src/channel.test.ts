@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../src/config/config.js";
 import type { PluginRuntime } from "../../../src/plugins/runtime/types.js";
 import { createStartAccountContext } from "../../../test/helpers/extensions/start-account-context.js";
 import type { ResolvedTelegramAccount } from "./accounts.js";
@@ -39,7 +39,7 @@ vi.mock("./monitor.js", async (importOriginal) => {
   };
 });
 
-function createCfg(): EasyConfig {
+function createCfg(): PlayerOneConfig {
   return {
     channels: {
       telegram: {
@@ -51,21 +51,21 @@ function createCfg(): EasyConfig {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
-function resolveAccount(cfg: EasyConfig, accountId: string): ResolvedTelegramAccount {
+function resolveAccount(cfg: PlayerOneConfig, accountId: string): ResolvedTelegramAccount {
   return telegramPlugin.config.resolveAccount(cfg, accountId) as ResolvedTelegramAccount;
 }
 
-function createStartTelegramContext(cfg: EasyConfig, accountId: string) {
+function createStartTelegramContext(cfg: PlayerOneConfig, accountId: string) {
   return createStartAccountContext({
     account: resolveAccount(cfg, accountId),
     cfg,
   });
 }
 
-function startTelegramAccount(cfg: EasyConfig, accountId: string) {
+function startTelegramAccount(cfg: PlayerOneConfig, accountId: string) {
   return telegramPlugin.gateway!.startAccount!(createStartTelegramContext(cfg, accountId));
 }
 
@@ -113,7 +113,7 @@ function installGatewayRuntime(params?: { probeOk?: boolean; botUsername?: strin
   };
 }
 
-function configureOpsProxyNetwork(cfg: EasyConfig) {
+function configureOpsProxyNetwork(cfg: PlayerOneConfig) {
   cfg.channels!.telegram!.accounts!.ops = {
     ...cfg.channels!.telegram!.accounts!.ops,
     proxy: "http://127.0.0.1:8888",
@@ -163,7 +163,7 @@ describe("telegramPlugin groups", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(
       telegramPlugin.groups?.resolveRequireMention?.({

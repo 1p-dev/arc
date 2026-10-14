@@ -10,7 +10,7 @@ import {
   listLiveChromeMcpFootprint,
   type ChromeMcpSessionInfo,
 } from "./chrome-mcp.js";
-import { resolveEasyUserDataDir } from "./chrome.js";
+import { resolvePlayerOneUserDataDir } from "./chrome.js";
 import type { ResolvedBrowserConfig } from "./config.js";
 import type {
   NativeBrowserRuntimeInfo,
@@ -24,7 +24,7 @@ export const CHROME_MCP_ABSOLUTE_IDLE_FLOOR_MS = 10 * 60 * 1000;
 
 const RECENT_RELEASE_LIMIT = 20;
 const RECENT_RELEASE_RETENTION_MS = 24 * 60 * 60 * 1000;
-const BROWSER_RELEASE_STATE_KEY = Symbol.for("openclaw.browserSessionReleases");
+const BROWSER_RELEASE_STATE_KEY = Symbol.for("player-one.browserSessionReleases");
 
 export type BrowserSessionRelease = {
   atMs: number;
@@ -50,7 +50,7 @@ export type NativeBrowserSweepCandidates = {
 };
 
 /**
- * The managed openclaw-driver browsers the control server owns (#621), supplied
+ * The managed player-one-driver browsers the control server owns (#621), supplied
  * by the browser runtime that starts the sweeper. A sweep without them only
  * knows the chrome-mcp cache, which is what #335 built and all it covered.
  */
@@ -179,7 +179,7 @@ function isReleasableNativeRuntime(runtime: NativeBrowserRuntimeInfo, managedRoo
 }
 
 /**
- * The managed openclaw-driver browser gets the same two tiers as a chrome-mcp
+ * The managed player-one-driver browser gets the same two tiers as a chrome-mcp
  * session (#621). It is never a candidate while an agent call is in flight or a
  * person can see it, and ownership is the same directory proof.
  */
@@ -340,13 +340,13 @@ export async function runChromeMcpSweep(
 
   try {
     const live = operations.listFootprint();
-    const configuredEasyUserDataDirs = Object.entries(resolved.profiles)
+    const configuredPlayerOneUserDataDirs = Object.entries(resolved.profiles)
       .filter(([, profile]) => profile.driver !== "existing-session")
-      .map(([profileName, profile]) => resolveEasyUserDataDir(profileName, profile.userDataDir));
+      .map(([profileName, profile]) => resolvePlayerOneUserDataDir(profileName, profile.userDataDir));
     const reaped = await operations.reapOrphans({
       managedRoot,
       excludePids: live.pids,
-      excludeUserDataDirs: [...new Set([...live.userDataDirs, ...configuredEasyUserDataDirs])],
+      excludeUserDataDirs: [...new Set([...live.userDataDirs, ...configuredPlayerOneUserDataDirs])],
       onWarn: params.onWarn,
     });
     reapedPids = reaped.reaped;

@@ -2,7 +2,7 @@
 name: docs-howto
 parent: docs-core
 description: "Write a how-to: a competent reader, mid-task, gets one real-world goal done — steps and judgement only, no teaching, branch for the real world."
-metadata: {"easy": {"emoji": "🧰", "always": false}}
+metadata: {"player-one": {"emoji": "🧰", "always": false}}
 disable-model-invocation: true
 ---
 

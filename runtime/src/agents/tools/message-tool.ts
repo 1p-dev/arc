@@ -11,7 +11,7 @@ import { CHANNEL_MESSAGE_ACTION_NAMES, type ChannelMessageActionName } from "../
 import { resolveCommandSecretRefsViaGateway } from "../../cli/command-secret-gateway.js";
 import { getScopedChannelsCommandSecretTargets } from "../../cli/command-secret-targets.js";
 import { resolveMessageSecretScope } from "../../cli/message-secret-scope.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import {
   AGENT_TOOL_CLIENT_DISPLAY_NAME,
@@ -380,8 +380,8 @@ type MessageToolOptions = {
   agentAccountId?: string;
   agentSessionKey?: string;
   sessionId?: string;
-  config?: EasyConfig;
-  loadConfig?: () => EasyConfig;
+  config?: PlayerOneConfig;
+  loadConfig?: () => PlayerOneConfig;
   resolveCommandSecretRefsViaGateway?: typeof resolveCommandSecretRefsViaGateway;
   runMessageAction?: typeof runMessageAction;
   currentChannelId?: string;
@@ -396,7 +396,7 @@ type MessageToolOptions = {
 };
 
 function resolveMessageToolSchemaActions(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   currentChannelProvider?: string;
   currentChannelId?: string;
   currentThreadTs?: string;
@@ -451,7 +451,7 @@ function resolveMessageToolSchemaActions(params: {
 
 function resolveIncludeCapability(
   params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     currentChannelProvider?: string;
     currentChannelId?: string;
     currentThreadTs?: string;
@@ -486,7 +486,7 @@ function resolveIncludeCapability(
 }
 
 function resolveIncludeInteractive(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   currentChannelProvider?: string;
   currentChannelId?: string;
   currentThreadTs?: string;
@@ -501,7 +501,7 @@ function resolveIncludeInteractive(params: {
 }
 
 function buildMessageToolSchema(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   currentChannelProvider?: string;
   currentChannelId?: string;
   currentThreadTs?: string;
@@ -541,7 +541,7 @@ function resolveAgentAccountId(value?: string): string | undefined {
 }
 
 function buildMessageToolDescription(options?: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   currentChannel?: string;
   currentChannelId?: string;
   currentThreadTs?: string;

@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { GATEWAY_CLIENT_IDS, normalizeGatewayClientId } from "../../gateway/protocol/client-info.js";
-import { readRiderModeFromCaps } from "../../infra/rider-mode.js";
-import { describeRiderAccessFromCaps } from "../../infra/rider-node-prompt.js";
+import { readSidekickModeFromCaps } from "../../infra/sidekick-mode.js";
+import { describeSidekickAccessFromCaps } from "../../infra/sidekick-node-prompt.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { maxStamp, pairedLastSeenMs } from "../../shared/node-last-seen.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
@@ -95,15 +95,15 @@ function isNodeRoleRow(row: PairedDeviceRow): boolean {
  * Is this pairing one of the user's computers rather than a browser or a phone?
  *
  * Two signals, in the order they can be trusted. A live session advertising
- * `rider.mode:*` is a companion, full stop. Otherwise the stored client id is
+ * `sidekick.mode:*` is a companion, full stop. Otherwise the stored client id is
  * all there is, and `node-host` covers both the companion and the headless node
  * host -- they declare the same id, so a DISCONNECTED companion cannot be told
  * apart from a headless host until it connects and declares a mode. That is why
  * the listing labels rather than filters: dropping the ones we cannot place
  * would hide exactly the stale rows this action exists to find.
  */
-function isRiderCandidate(row: PairedDeviceRow, live: NodeListNode | undefined): boolean {
-  if (isConnectedNode(live) && readRiderModeFromCaps(live?.caps)) {
+function isSidekickCandidate(row: PairedDeviceRow, live: NodeListNode | undefined): boolean {
+  if (isConnectedNode(live) && readSidekickModeFromCaps(live?.caps)) {
     return true;
   }
   return normalizeGatewayClientId(asString(row.clientId)) === GATEWAY_CLIENT_IDS.NODE_HOST;
@@ -126,7 +126,7 @@ function isoOrUndefined(ms: number | undefined): string | undefined {
   return ms === undefined ? undefined : new Date(ms).toISOString();
 }
 
-export type RiderDeviceSummary = {
+export type SidekickDeviceSummary = {
   device: string;
   /**
    * What to call this computer: the operator's label where there is one, else
@@ -163,7 +163,7 @@ export type RiderDeviceSummary = {
    * browser, or a headless node host.
    */
   machineId?: string;
-  kind: "easy-rider" | "node-host";
+  kind: "sidekick" | "node-host";
   connected: boolean;
   /**
    * The access this computer is on, in the standing line's own words:
@@ -191,24 +191,24 @@ export type RiderDeviceSummary = {
  * stored client id (which is how a disconnected computer is recognised at all)
  * nor a last-seen stamp, so both calls are needed.
  */
-export function buildRiderDeviceList(params: { paired: unknown; nodes: NodeListNode[] }): {
-  devices: RiderDeviceSummary[];
+export function buildSidekickDeviceList(params: { paired: unknown; nodes: NodeListNode[] }): {
+  devices: SidekickDeviceSummary[];
   note: string;
 } {
   const liveById = new Map(params.nodes.map((node) => [node.nodeId, node]));
   const rows = asArray((params.paired as { paired?: unknown } | undefined)?.paired) as PairedDeviceRow[];
-  const devices: RiderDeviceSummary[] = [];
+  const devices: SidekickDeviceSummary[] = [];
   for (const row of rows) {
     const device = asString(row.deviceId);
     if (!device || row.reserved === true || !isNodeRoleRow(row)) {
       continue;
     }
     const live = liveById.get(device);
-    if (!isRiderCandidate(row, live)) {
+    if (!isSidekickCandidate(row, live)) {
       continue;
     }
     const connected = isConnectedNode(live);
-    const access = connected ? describeRiderAccessFromCaps(live?.caps) : undefined;
+    const access = connected ? describeSidekickAccessFromCaps(live?.caps) : undefined;
     devices.push({
       device,
       name: resolveShownDeviceName({
@@ -218,7 +218,7 @@ export function buildRiderDeviceList(params: { paired: unknown; nodes: NodeListN
       platform: asString(live?.platform) ?? asString(row.platform),
       hardware: asString(live?.hardware) ?? asString(row.hardware),
       machineId: asString(live?.machineId) ?? asString(row.machineId),
-      kind: access ? "easy-rider" : "node-host",
+      kind: access ? "sidekick" : "node-host",
       connected,
       mode: access,
       connectedSince: connected ? isoOrUndefined(asFiniteNumber(live?.connectedAtMs)) : undefined,
@@ -233,16 +233,16 @@ export function buildRiderDeviceList(params: { paired: unknown; nodes: NodeListN
   });
   return {
     devices,
-    note: 'kind "node-host" is a computer that is not advertising an Easy Rider mode: either a headless node host, or a companion that is currently disconnected.',
+    note: 'kind "node-host" is a computer that is not advertising a Sidekick mode: either a headless node host, or a companion that is currently disconnected.',
   };
 }
 
-async function listRiderDevices(gatewayOpts: GatewayCallOptions) {
+async function listSidekickDevices(gatewayOpts: GatewayCallOptions) {
   const [paired, nodes] = await Promise.all([
     callGatewayTool("device.pair.list", gatewayOpts, {}),
     listNodes(gatewayOpts),
   ]);
-  return buildRiderDeviceList({ paired, nodes });
+  return buildSidekickDeviceList({ paired, nodes });
 }
 
 /**
@@ -287,7 +287,7 @@ async function confirmForget(params: { ctx: NodesDeviceActionContext; node: Node
   throw new Error("forget denied: invalid approval decision");
 }
 
-async function forgetRiderDevice(ctx: NodesDeviceActionContext): Promise<AgentToolResult<unknown>> {
+async function forgetSidekickDevice(ctx: NodesDeviceActionContext): Promise<AgentToolResult<unknown>> {
   // `device` is the parameter this action documents; `node` is what every other
   // action in the tool calls the same thing, so both name a computer here.
   const query =
@@ -322,7 +322,7 @@ export async function runNodesDeviceAction(
   ctx: NodesDeviceActionContext,
 ): Promise<AgentToolResult<unknown>> {
   if (action === "devices") {
-    return jsonResult(await listRiderDevices(ctx.gatewayOpts));
+    return jsonResult(await listSidekickDevices(ctx.gatewayOpts));
   }
-  return await forgetRiderDevice(ctx);
+  return await forgetSidekickDevice(ctx);
 }

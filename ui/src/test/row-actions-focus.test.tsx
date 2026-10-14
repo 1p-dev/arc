@@ -26,7 +26,7 @@ import { installRowStubs } from "./helpers/sidebar-chat-rows";
 
 const surface = { mobile: false };
 vi.mock("@/hooks/use-surface", () => ({
-  useSurface: () => ({ mobile: surface.mobile, riderPanel: false, desktop: !surface.mobile, surface: surface.mobile ? "mobile" : "desktop" }),
+  useSurface: () => ({ mobile: surface.mobile, sidekickPanel: false, desktop: !surface.mobile, surface: surface.mobile ? "mobile" : "desktop" }),
 }));
 
 type Row = { id: string; title: string; busy?: boolean; editing?: boolean; pinned?: boolean };

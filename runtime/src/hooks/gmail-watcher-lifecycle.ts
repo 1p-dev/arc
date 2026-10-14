@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import { startGmailWatcher } from "./gmail-watcher.js";
 
@@ -9,11 +9,11 @@ export type GMailWatcherLog = {
 };
 
 export async function startGmailWatcherWithLogs(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   log: GMailWatcherLog;
   onSkipped?: () => void;
 }) {
-  if (isTruthyEnvValue(process.env.EASY_SKIP_GMAIL_WATCHER)) {
+  if (isTruthyEnvValue(process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER)) {
     params.onSkipped?.();
     return;
   }

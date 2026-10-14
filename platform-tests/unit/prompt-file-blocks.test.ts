@@ -88,7 +88,7 @@ describe("bootstrap block: one named file per workspace file", () => {
   let workspaceDir = "";
 
   beforeEach(() => {
-    workspaceDir = fs.mkdtempSync(nodePath.join(os.tmpdir(), "easy-prompt-files-"));
+    workspaceDir = fs.mkdtempSync(nodePath.join(os.tmpdir(), "player-one-prompt-files-"));
   });
 
   afterEach(() => {

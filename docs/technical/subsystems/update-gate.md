@@ -17,7 +17,7 @@ Pending requires both; one without the other is not an update.
 
 The second condition stops a bare version bump firing a blocking screen over nothing. Three call sites evaluate it: `checkUpdateGate` at boot, `readUpdateStatus` behind `update.status`, and `buildMainUpdateDirective` on every turn. The boot check is authoritative and self-heals, rewriting the file at the running version when nothing matches.
 
-The running version is `getEasyBuildInfo().version`, published at boot and served to the UI by `platform.versions`, behind the component versions on Admin > Runtime (`/admin/gateway`).
+The running version is `getPlayerOneBuildInfo().version`, published at boot and served to the UI by `platform.versions`, behind the component versions on Admin > Runtime (`/admin/gateway`).
 
 The only durable state is `update-db.json`, written through one path resolver in `runtime/src/update-gate/db.ts`. It holds `lastVersion`, `updatedAt`, an optional `clearedReason` and `clearedOutcome`, the walkthrough lock and this release's walkthrough session. No marker files exist, so nothing goes stale. Release notes are content rather than state: they ship as `<package root>/assets/version-updates/<year>/<version>.md` and are passed into the gate as an argument rather than derived inside it, because an absent directory legitimately means "no notes" and a wrong answer would auto-clear every release silently.
 
@@ -71,7 +71,7 @@ The directive then stops on the next turn, but the screen does not vanish undern
 
 **Skip update** opens a confirmation headed **Skip this update?**, warning that skipping may leave Player One partly updated, then calls `update.skip`. The ordering is the design: `skipUpdateGate` derives both versions server side, prepends `Update from X -> Y was skipped and must be resumed as soon as possible.` to main's `AGENTS.md`, and only then records `operator-deferred` and advances the marker. A failed reminder write leaves the gate open and surfaces the error; the method is idempotent on retry.
 
-Asking the assistant to skip in chat reaches the same place through `site_admin`, and `update.clear` remains a last-ditch exit. `EASY_UPDATE_GATE` set to `off`, `skip`, `disabled`, `false` or `0` disables the directive and the status read for a whole installation; a typo leaves the gate on, because failing towards a visible update is the safe direction. The skill still works there, so an operator on a disabled host can ask for the updates to be run by hand.
+Asking the assistant to skip in chat reaches the same place through `site_admin`, and `update.clear` remains a last-ditch exit. `PLAYER_ONE_UPDATE_GATE` set to `off`, `skip`, `disabled`, `false` or `0` disables the directive and the status read for a whole installation; a typo leaves the gate on, because failing towards a visible update is the safe direction. The skill still works there, so an operator on a disabled host can ask for the updates to be run by hand.
 
 ## Writing a version-update file
 

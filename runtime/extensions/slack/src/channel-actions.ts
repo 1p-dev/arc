@@ -1,6 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
-import { type ChannelMessageActionAdapter, type ChannelMessageToolDiscovery } from "easy/plugin-sdk/channel-contract";
+import { type ChannelMessageActionAdapter, type ChannelMessageToolDiscovery } from "player-one/plugin-sdk/channel-contract";
 import type { SlackActionContext } from "./action-runtime.js";
 import { handleSlackAction } from "./action-runtime.js";
 import { isSlackInteractiveRepliesEnabled } from "./interactive-replies.js";

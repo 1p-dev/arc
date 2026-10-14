@@ -42,7 +42,7 @@ function generationIdentity(params: {
     agentId: PASSTHROUGH_AGENT_ID,
     storePath: params.storePath,
     sessionFile: params.sessionFile,
-    easySessionVersion: params.sessionEntry.easySessionVersion,
+    playerOneSessionVersion: params.sessionEntry.playerOneSessionVersion,
   });
 }
 

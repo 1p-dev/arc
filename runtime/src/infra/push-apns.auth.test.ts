@@ -12,7 +12,7 @@ import {
 const tempDirs: string[] = [];
 
 async function makeTempDir(): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-push-apns-auth-test-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-push-apns-auth-test-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -36,10 +36,10 @@ describe("push APNs auth and helper coverage", () => {
 
   it("prefers inline APNs private key values and unescapes newlines", async () => {
     const resolved = await resolveApnsAuthConfigFromEnv({
-      EASY_APNS_TEAM_ID: "TEAM123",
-      EASY_APNS_KEY_ID: "KEY123",
-      EASY_APNS_PRIVATE_KEY_P8: "-----BEGIN PRIVATE KEY-----\\nline-a\\nline-b\\n-----END PRIVATE KEY-----", // pragma: allowlist secret
-      EASY_APNS_PRIVATE_KEY: "ignored",
+      PLAYER_ONE_APNS_TEAM_ID: "TEAM123",
+      PLAYER_ONE_APNS_KEY_ID: "KEY123",
+      PLAYER_ONE_APNS_PRIVATE_KEY_P8: "-----BEGIN PRIVATE KEY-----\\nline-a\\nline-b\\n-----END PRIVATE KEY-----", // pragma: allowlist secret
+      PLAYER_ONE_APNS_PRIVATE_KEY: "ignored",
     } as NodeJS.ProcessEnv);
 
     expect(resolved).toMatchObject({
@@ -55,12 +55,12 @@ describe("push APNs auth and helper coverage", () => {
     }
   });
 
-  it("falls back to EASY_APNS_PRIVATE_KEY when EASY_APNS_PRIVATE_KEY_P8 is blank", async () => {
+  it("falls back to PLAYER_ONE_APNS_PRIVATE_KEY when PLAYER_ONE_APNS_PRIVATE_KEY_P8 is blank", async () => {
     const resolved = await resolveApnsAuthConfigFromEnv({
-      EASY_APNS_TEAM_ID: "TEAM123",
-      EASY_APNS_KEY_ID: "KEY123",
-      EASY_APNS_PRIVATE_KEY_P8: "   ",
-      EASY_APNS_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\\nline-c\\nline-d\\n-----END PRIVATE KEY-----", // pragma: allowlist secret
+      PLAYER_ONE_APNS_TEAM_ID: "TEAM123",
+      PLAYER_ONE_APNS_KEY_ID: "KEY123",
+      PLAYER_ONE_APNS_PRIVATE_KEY_P8: "   ",
+      PLAYER_ONE_APNS_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\\nline-c\\nline-d\\n-----END PRIVATE KEY-----", // pragma: allowlist secret
     } as NodeJS.ProcessEnv);
 
     expect(resolved).toMatchObject({
@@ -73,15 +73,15 @@ describe("push APNs auth and helper coverage", () => {
     });
   });
 
-  it("reads APNs private keys from EASY_APNS_PRIVATE_KEY_PATH", async () => {
+  it("reads APNs private keys from PLAYER_ONE_APNS_PRIVATE_KEY_PATH", async () => {
     const dir = await makeTempDir();
     const keyPath = path.join(dir, "apns-key.p8");
     await fs.writeFile(keyPath, "-----BEGIN PRIVATE KEY-----\\nline-e\\nline-f\\n-----END PRIVATE KEY-----\n", "utf8");
 
     const resolved = await resolveApnsAuthConfigFromEnv({
-      EASY_APNS_TEAM_ID: "TEAM123",
-      EASY_APNS_KEY_ID: "KEY123",
-      EASY_APNS_PRIVATE_KEY_PATH: keyPath,
+      PLAYER_ONE_APNS_TEAM_ID: "TEAM123",
+      PLAYER_ONE_APNS_KEY_ID: "KEY123",
+      PLAYER_ONE_APNS_PRIVATE_KEY_PATH: keyPath,
     } as NodeJS.ProcessEnv);
 
     expect(resolved).toMatchObject({
@@ -100,18 +100,18 @@ describe("push APNs auth and helper coverage", () => {
 
     await expect(resolveApnsAuthConfigFromEnv({} as NodeJS.ProcessEnv)).resolves.toEqual({
       ok: false,
-      error: "APNs auth missing: set EASY_APNS_TEAM_ID and EASY_APNS_KEY_ID",
+      error: "APNs auth missing: set PLAYER_ONE_APNS_TEAM_ID and PLAYER_ONE_APNS_KEY_ID",
     });
 
     const missingKey = await resolveApnsAuthConfigFromEnv({
-      EASY_APNS_TEAM_ID: "TEAM123",
-      EASY_APNS_KEY_ID: "KEY123",
-      EASY_APNS_PRIVATE_KEY_PATH: missingPath,
+      PLAYER_ONE_APNS_TEAM_ID: "TEAM123",
+      PLAYER_ONE_APNS_KEY_ID: "KEY123",
+      PLAYER_ONE_APNS_PRIVATE_KEY_PATH: missingPath,
     } as NodeJS.ProcessEnv);
 
     expect(missingKey.ok).toBe(false);
     if (!missingKey.ok) {
-      expect(missingKey.error).toContain(`failed reading EASY_APNS_PRIVATE_KEY_PATH (${missingPath})`);
+      expect(missingKey.error).toContain(`failed reading PLAYER_ONE_APNS_PRIVATE_KEY_PATH (${missingPath})`);
     }
   });
 

@@ -1,5 +1,5 @@
 /**
- * #729: a tool the Easy PROFILE grants must be deniable through the operator UI.
+ * #729: a tool the Player One PROFILE grants must be deniable through the operator UI.
  *
  * The gateway was never the problem, and the cases below say so twice: the
  * dispatch filter drops any name the agent policy denies, profile-granted or
@@ -34,7 +34,7 @@ import {
 import { mergeAlsoAllowPolicy, resolveToolProfilePolicy } from "../../runtime/src/agents/tool-policy.js";
 import { getGroupTemplate } from "../../runtime/src/agents/tools/policy/agent-groups.js";
 import { registerAgentToolsRpc } from "../../runtime/src/agents/tools/rpc.js";
-import type { EasyConfig } from "../../runtime/src/config/config.js";
+import type { PlayerOneConfig } from "../../runtime/src/config/config.js";
 
 type CatalogueProfile = { id: string; label: string; tools: string[] };
 type CataloguePayload = {
@@ -61,12 +61,12 @@ function readCatalogue(): CataloguePayload {
 }
 
 /**
- * The dispatch-side question, asked the way `createEasyCodingTools` asks it:
+ * The dispatch-side question, asked the way `createPlayerOneCodingTools` asks it:
  * resolve the agent's effective policy out of the config, build the same
  * pipeline steps, run the same filter. Anything narrower would pin a
  * reimplementation rather than the code an agent's turn actually runs.
  */
-function toolsOfferedToAgent(config: EasyConfig, agentId: string, names: string[]): string[] {
+function toolsOfferedToAgent(config: PlayerOneConfig, agentId: string, names: string[]): string[] {
   const {
     globalPolicy,
     globalProviderPolicy,
@@ -98,8 +98,8 @@ function toolsOfferedToAgent(config: EasyConfig, agentId: string, names: string[
   return filtered.map((tool) => tool.name);
 }
 
-function codingAgentConfig(tools: Record<string, unknown>): EasyConfig {
-  return { agents: { list: [{ id: "scout", tools }] } } as unknown as EasyConfig;
+function codingAgentConfig(tools: Record<string, unknown>): PlayerOneConfig {
+  return { agents: { list: [{ id: "scout", tools }] } } as unknown as PlayerOneConfig;
 }
 
 describe("agent.tools.catalogue advertises the profile's tool grant (#729)", () => {

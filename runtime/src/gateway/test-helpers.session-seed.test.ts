@@ -38,7 +38,7 @@ describe("writeSessionStore seeds the authoritative store", () => {
   };
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-seed-pin-"));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-seed-pin-"));
     clearSessionStoreCacheForTest();
   });
 

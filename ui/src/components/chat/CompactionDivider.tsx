@@ -48,7 +48,7 @@ export function Squiggle({ animate = false, className = "" }: { animate?: boolea
 
 /**
  * Visual divider drawn where the runtime compacted the conversation. The
- * runtime emits a lightweight `__openclaw.kind:"compaction"` marker (entry id
+ * runtime emits a lightweight `__playerOne.kind:"compaction"` marker (entry id
  * only); the durable compaction history is fetched lazily through the compatibility
  * `chat.reports.list` RPC when the user expands the divider, so it never bloats chat.history.
  *

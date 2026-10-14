@@ -10,14 +10,14 @@
 // time, so a swapped catalogue reaches every caller at once.
 //
 // This lives in the gateway (runtime) and is exposed to plugins via the
-// plugin-SDK subpath `easy/plugin-sdk/curated-models`. Every consumer reads
+// plugin-SDK subpath `player-one/plugin-sdk/curated-models`. Every consumer reads
 // THIS module (directly inside the runtime, or through that subpath):
 //
 //   dispatch -- the runtime's per-run ModelRegistry construction registers the
 //               curated providers (src/catalog/register-curated-providers.ts,
 //               model-system v2) via `toModelDefinition`, so a curated id
-//               resolves with no openclaw.json row.
-//   display  -- the easy-models provider plugin's catalog hooks feed the picker
+//               resolves with no 1p.json row.
+//   display  -- the player-one-models provider plugin's catalog hooks feed the picker
 //               via `toModelEntry`.
 //
 // There is ONE copy: an edit to the catalogue files propagates to every

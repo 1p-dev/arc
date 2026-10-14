@@ -6,7 +6,7 @@
  *   node runtime/scripts/add-seam.mjs --check <name>
  *   node runtime/scripts/add-seam.mjs --check-all
  *
- * A seam (`easy/plugin-sdk/<name>`) is one module and FOUR registrations, and
+ * A seam (`player-one/plugin-sdk/<name>`) is one module and FOUR registrations, and
  * a lane that lands three of them gets a green type-check and a subpath the
  * package cannot serve, or a budget guard that has never heard of the graph
  * it should be bounding. This walks the list once, in order, and prints what
@@ -86,7 +86,7 @@ const readJson = (file) => JSON.parse(read(file));
 // developer's box shows up as a whole-file diff on everybody else's.
 const write = (file, text) => fs.writeFileSync(file, text.replace(/\r\n/g, "\n"), "utf8");
 
-const isMigrationSeam = (name) => name.startsWith("easy-");
+const isMigrationSeam = (name) => name.startsWith("player-one-");
 
 // ---------------------------------------------------------------- reads ----
 

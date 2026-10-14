@@ -103,7 +103,7 @@ describe("authorizeGatewayBearerRequestOrReply", () => {
       projectId: "project-1",
       sessionKey: "agent:agent-1:session-1",
       allowedHttpOperations: [LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS],
-      runtimeIdentity: "easy-agent-22001",
+      runtimeIdentity: "player-one-agent-22001",
       runtimeUid: 22_001,
     });
     vi.mocked(getBearerToken).mockReturnValue(issued.token);
@@ -117,7 +117,7 @@ describe("authorizeGatewayBearerRequestOrReply", () => {
         agentId: "agent-1",
         projectId: "project-1",
         sessionKey: "agent:agent-1:session-1",
-        runtimeIdentity: "easy-agent-22001",
+        runtimeIdentity: "player-one-agent-22001",
         runtimeUid: 22_001,
       },
     });

@@ -1,12 +1,12 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Loader2, Monitor, Puzzle } from "lucide-react";
-import { EASY_SURFACE } from "@/components/EasyLogo";
+import { PLAYER_ONE_SURFACE } from "@/components/PlayerOneLogo";
 import { LoginLogo, useTenantLogo } from "@/components/setup/LoginLogo";
 import { GateScreen } from "@/components/setup/GateScreen";
 import { Button } from "@/components/ui/button";
-import { createEasyAuthApi } from "@/gateway/easyAuthApi";
-import { getEasyAuthUrl, loadConfig, resolveGatewayUrl, saveConfig, sessionFrom } from "@/gateway/settings";
+import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
+import { getPlayerOneAuthUrl, loadConfig, resolveGatewayUrl, saveConfig, sessionFrom } from "@/gateway/settings";
 import { loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
 import {
   buildDeviceRedirect,
@@ -18,16 +18,16 @@ import {
 } from "@/lib/device-connect";
 
 /**
- * The consent step of Easy Rider's browser sign-in, for a computer running the
+ * The consent step of Sidekick's browser sign-in, for a computer running the
  * companion and for the browser extension alike.
  *
- * Rider opens this page in the user's own browser; the app's own auth gate
+ * Sidekick opens this page in the user's own browser; the app's own auth gate
  * puts the login form in front of it when there is no session, at this URL,
  * so the query survives and the page renders once the user is through. On
  * Approve the session asks the runtime for a one-time code and hands it back
  * where the request said: a companion's loopback listener, or the address the
  * browser holds for the extension's own id. Either way it is redeemed for
- * tokens this page never sees, and nothing Rider needs is in this page's URL.
+ * tokens this page never sees, and nothing Sidekick needs is in this page's URL.
  */
 /**
  * What a person is told when this tab holds no sign in, which is the ordinary
@@ -52,7 +52,7 @@ export default function ConnectDevice() {
   const parsed: DeviceConnectParse = useMemo(() => parseDeviceConnectQuery(search), [search]);
   const [busy, setBusy] = useState<"approve" | "cancel" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Shown when this tab holds no Easy session: the approval needs one, and a
+  // Shown when this tab holds no Player One session: the approval needs one, and a
   // person who has one somewhere else in the browser cannot lend it here. The
   // instance's own login, on the instance's own page, rather than sending them
   // away to find it (operator, 2026-09-20, signed in and refused all the same:
@@ -68,11 +68,11 @@ export default function ConnectDevice() {
   const returnedError = search.get("error");
   if (returnedCode || returnedError) {
     return (
-      <ConsentCard title={returnedCode ? "Easy Rider is signing in" : "This sign in was not finished"}>
+      <ConsentCard title={returnedCode ? "Sidekick is signing in" : "This sign in was not finished"}>
         <p className="text-sm text-muted-foreground">
           {returnedCode
-            ? "You can close this tab. If Easy Rider does not come back, open its panel and sign in again."
-            : "Nothing was granted. Open the Easy Rider panel and sign in again when you are ready."}
+            ? "You can close this tab. If Sidekick does not come back, open its panel and sign in again."
+            : "Nothing was granted. Open the Sidekick panel and sign in again when you are ready."}
         </p>
       </ConsentCard>
     );
@@ -82,7 +82,7 @@ export default function ConnectDevice() {
     return (
       <ConsentCard title="This connection request is not valid">
         <p className="text-sm text-muted-foreground">{parsed.reason}</p>
-        <p className="text-sm text-muted-foreground">Start the connection again from Easy Rider.</p>
+        <p className="text-sm text-muted-foreground">Start the connection again from Sidekick.</p>
       </ConsentCard>
     );
   }
@@ -97,7 +97,7 @@ export default function ConnectDevice() {
       // parseDeviceConnectQuery already refused anything else, so this is
       // unreachable rather than routine -- and it stays a refusal, not a
       // navigation, if it ever becomes reachable.
-      setError("Easy Rider asked to be sent somewhere that is neither this computer nor this browser.");
+      setError("Sidekick asked to be sent somewhere that is neither this computer nor this browser.");
       return false;
     }
     navigateToRedirect(target);
@@ -120,7 +120,7 @@ export default function ConnectDevice() {
         setBusy(null);
         return;
       }
-      const api = createEasyAuthApi(getEasyAuthUrl(), () => config.sidecarToken);
+      const api = createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => config.sidecarToken);
       const { code } = await api.createDeviceCode({
         state,
         codeChallenge,
@@ -152,7 +152,7 @@ export default function ConnectDevice() {
     setError(null);
     try {
       const { deviceId } = await loadOrCreateDeviceIdentity();
-      const api = createEasyAuthApi(getEasyAuthUrl(), () => "");
+      const api = createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => "");
       const login = await api.login(signIn.username, signIn.password, deviceId);
       const config = loadConfig();
       saveConfig({
@@ -181,11 +181,11 @@ export default function ConnectDevice() {
   }
 
   return (
-    <ConsentCard title={isExtension ? `Connect Easy Rider in ${deviceName}?` : `Connect Easy Rider on ${deviceName}?`}>
+    <ConsentCard title={isExtension ? `Connect Sidekick in ${deviceName}?` : `Connect Sidekick on ${deviceName}?`}>
       <p className="text-sm text-muted-foreground">
         {isExtension
-          ? "This lets agents on this instance reach this browser, under the access you choose in Easy Rider."
-          : "This lets agents on this instance reach this computer, under the mode you choose in Easy Rider."}
+          ? "This lets agents on this instance reach this browser, under the access you choose in Sidekick."
+          : "This lets agents on this instance reach this computer, under the mode you choose in Sidekick."}
       </p>
       <div className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-sm text-foreground">
         <div className="flex items-center gap-2">
@@ -268,7 +268,7 @@ function ConsentCard({ title, children }: { title: string; children: ReactNode }
   return (
     <GateScreen contentClassName="max-w-md">
       <div className="overflow-hidden rounded-xl border border-border bg-card">
-        <div className="flex justify-center px-8 py-6" style={{ backgroundColor: EASY_SURFACE }}>
+        <div className="flex justify-center px-8 py-6" style={{ backgroundColor: PLAYER_ONE_SURFACE }}>
           <LoginLogo className="h-6 !self-center" tenantLogo={tenantLogo} onTenantLogoError={dropTenantLogo} />
         </div>
         <div className="space-y-4 p-8">

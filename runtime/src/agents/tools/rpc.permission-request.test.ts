@@ -39,9 +39,9 @@ const logger = { info: vi.fn(), warn: vi.fn() };
 describe("applying an approved tool request", () => {
   let directory = "";
   const saved = {
-    EASY_STATE_DIR: process.env.EASY_STATE_DIR,
-    EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH,
-    EASY_AGENT_FILES: process.env.EASY_AGENT_FILES,
+    PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+    PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH,
+    PLAYER_ONE_AGENT_FILES: process.env.PLAYER_ONE_AGENT_FILES,
   };
 
   function writeAgent(entry: Record<string, unknown>) {
@@ -53,10 +53,10 @@ describe("applying an approved tool request", () => {
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "permission-request-tools-"));
-    process.env.EASY_STATE_DIR = directory;
-    process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
-    process.env.EASY_AGENT_FILES = "only";
-    fs.writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n");
+    process.env.PLAYER_ONE_STATE_DIR = directory;
+    process.env.PLAYER_ONE_CONFIG_PATH = path.join(directory, "1p.json");
+    process.env.PLAYER_ONE_AGENT_FILES = "only";
+    fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, "{}\n");
     state.stored = null;
     state.set.mockClear();
   });

@@ -7,7 +7,7 @@ import { projectStatus, type TransferStore } from "./store.js";
 import { digest } from "./validation.js";
 type Progress = { at: number; fraction: number };
 const progress = resolveGlobalSingleton<WeakMap<DatabaseSync, Map<string, Progress>>>(
-  Symbol.for("easy.instance-transfer.progress"),
+  Symbol.for("player-one.instance-transfer.progress"),
   () => new WeakMap(),
 );
 const log = createSubsystemLogger("instance-transfer");

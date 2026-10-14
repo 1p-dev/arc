@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveDefaultChannelAccountContext } from "./channel-account-context.js";
 
 describe("resolveDefaultChannelAccountContext", () => {
@@ -14,7 +14,7 @@ describe("resolveDefaultChannelAccountContext", () => {
       },
     } as unknown as ChannelPlugin;
 
-    const result = await resolveDefaultChannelAccountContext(plugin, {} as EasyConfig);
+    const result = await resolveDefaultChannelAccountContext(plugin, {} as PlayerOneConfig);
 
     expect(result.accountIds).toEqual(["acc-1"]);
     expect(result.defaultAccountId).toBe("acc-1");
@@ -39,7 +39,7 @@ describe("resolveDefaultChannelAccountContext", () => {
       },
     } as unknown as ChannelPlugin;
 
-    const result = await resolveDefaultChannelAccountContext(plugin, {} as EasyConfig);
+    const result = await resolveDefaultChannelAccountContext(plugin, {} as PlayerOneConfig);
 
     expect(isEnabled).toHaveBeenCalledWith(account, {});
     expect(isConfigured).toHaveBeenCalledWith(account, {});
@@ -60,7 +60,7 @@ describe("resolveDefaultChannelAccountContext", () => {
       },
     } as unknown as ChannelPlugin;
 
-    await expect(resolveDefaultChannelAccountContext(plugin, {} as EasyConfig)).rejects.toThrow(/missing secret/i);
+    await expect(resolveDefaultChannelAccountContext(plugin, {} as PlayerOneConfig)).rejects.toThrow(/missing secret/i);
   });
 
   it("degrades safely in read_only mode when resolveAccount throws", async () => {
@@ -74,7 +74,7 @@ describe("resolveDefaultChannelAccountContext", () => {
       },
     } as unknown as ChannelPlugin;
 
-    const result = await resolveDefaultChannelAccountContext(plugin, {} as EasyConfig, {
+    const result = await resolveDefaultChannelAccountContext(plugin, {} as PlayerOneConfig, {
       mode: "read_only",
       commandName: "status",
     });
@@ -97,7 +97,7 @@ describe("resolveDefaultChannelAccountContext", () => {
       },
     } as unknown as ChannelPlugin;
 
-    const result = await resolveDefaultChannelAccountContext(plugin, {} as EasyConfig, {
+    const result = await resolveDefaultChannelAccountContext(plugin, {} as PlayerOneConfig, {
       mode: "read_only",
     });
 

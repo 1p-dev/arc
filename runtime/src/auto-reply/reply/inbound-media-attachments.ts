@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { copyFileWithinRoot } from "../../infra/fs-safe.js";
 import { detectMime, normalizeMimeType } from "../../media/mime.js";
@@ -51,7 +51,7 @@ export async function importInboundMediaAttachments(
 
 type ImportInboundMediaParams = {
   ctx: MsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   sessionKey?: string;
   workspaceDir: string;

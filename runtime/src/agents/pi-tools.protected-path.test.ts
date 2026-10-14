@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const previousAuthSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+const previousAuthSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 vi.mock("@earendil-works/pi-ai", async (importOriginal) => {
   const original = await importOriginal<typeof import("@earendil-works/pi-ai")>();
@@ -20,13 +20,13 @@ vi.mock("@earendil-works/pi-ai/oauth", async () => {
   };
 });
 
-const { createEasyCodingTools } = await import("./pi-tools.js");
+const { createPlayerOneCodingTools } = await import("./pi-tools.js");
 
 afterAll(() => {
   if (previousAuthSingleStore === undefined) {
-    delete process.env.EASY_AUTH_SINGLE_STORE;
+    delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
   } else {
-    process.env.EASY_AUTH_SINGLE_STORE = previousAuthSingleStore;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = previousAuthSingleStore;
   }
 });
 
@@ -38,20 +38,20 @@ describe("core file tools protected paths", () => {
   let previousStateDir: string | undefined;
 
   beforeEach(async () => {
-    previousStateDir = process.env.EASY_STATE_DIR;
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-protected-tools-"));
+    previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-protected-tools-"));
     stateDir = path.join(root, "state");
     workspaceDir = path.join(stateDir, "workspace");
     agentDir = path.join(root, "agent-runtime");
     await Promise.all([fs.mkdir(workspaceDir, { recursive: true }), fs.mkdir(agentDir, { recursive: true })]);
-    process.env.EASY_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
   });
 
   afterEach(async () => {
     if (previousStateDir === undefined) {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
-      process.env.EASY_STATE_DIR = previousStateDir;
+      process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
     }
     if (root) {
       await fs.rm(root, { recursive: true, force: true });
@@ -59,7 +59,7 @@ describe("core file tools protected paths", () => {
   });
 
   function tools() {
-    return createEasyCodingTools({
+    return createPlayerOneCodingTools({
       workspaceDir,
       agentDir,
       config: { tools: { fs: { workspaceOnly: false } } },

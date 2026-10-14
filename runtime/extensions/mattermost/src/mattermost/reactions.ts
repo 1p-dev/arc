@@ -1,10 +1,10 @@
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import { resolveMattermostAccount } from "./accounts.js";
 import { createMattermostClient, fetchMattermostMe, type MattermostClient } from "./client.js";
 
 type Result = { ok: true } | { ok: false; error: string };
 type ReactionParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   postId: string;
   emojiName: string;
   accountId?: string | null;
@@ -31,7 +31,7 @@ async function resolveBotUserId(client: MattermostClient, cacheKey: string): Pro
 }
 
 export async function addMattermostReaction(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   postId: string;
   emojiName: string;
   accountId?: string | null;
@@ -44,7 +44,7 @@ export async function addMattermostReaction(params: {
 }
 
 export async function removeMattermostReaction(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   postId: string;
   emojiName: string;
   accountId?: string | null;

@@ -41,7 +41,7 @@ function pickHigherContrastText(r: number, g: number, b: number): boolean {
 }
 
 function isLightBackground(): boolean {
-  const explicit = process.env.EASY_THEME?.toLowerCase();
+  const explicit = process.env.PLAYER_ONE_THEME?.toLowerCase();
   if (explicit === "light") {
     return true;
   }

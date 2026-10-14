@@ -4,7 +4,7 @@
  * sends with end-of-call events. Both are minted straight into vault items
  * owned by the line's agent in the chat's project (the same path `oc_vault
  * generate` uses), so the agent can hand them to the provider with
- * `easy-vault env NAME='vault:{id}' ...` and never sees the value; and each
+ * `player-one-vault env NAME='vault:{id}' ...` and never sees the value; and each
  * item grants `use` to an integration principal named for the line, so the
  * runtime can read the value back at use time (the webhook check, a control
  * recipe header) through the trusted integration path.

@@ -402,7 +402,7 @@ async function postSigned<TReply>(params: {
   // the container is recreated, pairing's own POSTs included; this was measured
   // on the second instance in this round. Without this the body below fails to
   // parse and the operator is told `malformed_reply` -- which reads as "that is
-  // not an Easy instance" -- with 200 bytes of somebody's HTML quoted at them,
+  // not a Player One instance" -- with 200 bytes of somebody's HTML quoted at them,
   // for a window one restart wide. `unreachable` is the honest answer and the
   // one they can act on by trying again.
   //

@@ -2,7 +2,7 @@ import {
   describeImageWithModel,
   describeImagesWithModel,
   type MediaUnderstandingProvider,
-} from "easy/plugin-sdk/media-understanding";
+} from "player-one/plugin-sdk/media-understanding";
 
 export const zaiMediaUnderstandingProvider: MediaUnderstandingProvider = {
   id: "zai",

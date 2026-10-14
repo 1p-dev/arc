@@ -124,7 +124,7 @@ describe("resolveAllowAlwaysPatterns", () => {
   }
 
   it("returns direct executable paths for non-shell segments", () => {
-    const exe = path.join("/tmp", "openclaw-tool");
+    const exe = path.join("/tmp", "player-one-tool");
     const patterns = resolveAllowAlwaysPatterns({
       segments: [
         {
@@ -134,7 +134,7 @@ describe("resolveAllowAlwaysPatterns", () => {
             execution: makeMockExecutableResolution({
               rawExecutable: exe,
               resolvedPath: exe,
-              executableName: "openclaw-tool",
+              executableName: "player-one-tool",
             }),
           }),
         },
@@ -809,7 +809,7 @@ describe("planAllowAlways", () => {
 // Always. The line starts the way agents start most commands.
 describe.skipIf(process.platform === "win32")("a compound line: cd, pipes and 2>&1", () => {
   const LINE =
-    "cd /home/user/.easy/workspaces/main/documents/hk-software-ownership && " +
+    "cd /home/user/.1p/workspaces/main/documents/hk-software-ownership && " +
     "weasyprint hk-software-ownership.html hk-software-ownership.pdf 2>&1 | tail -5; " +
     'pdfinfo hk-software-ownership.pdf | grep -E "Pages|Page size"; ' +
     "pdftoppm -r 60 -png hk-software-ownership.pdf page && ls";
@@ -961,15 +961,15 @@ describe.skipIf(process.platform === "win32")("a compound line: cd, pipes and 2>
   });
 });
 
-// mai, 2026-10-02: a PDF build waited on a card asking `programs: ["easy-docs"]`
+// mai, 2026-10-02: a PDF build waited on a card asking `programs: ["player-one-docs"]`
 // for this line under Most things. `weasyprint`, the `&&` chain and the render
-// directory outside the workspace were all fine; Easy's own document tool was
+// directory outside the workspace were all fine; Player One's own document tool was
 // not on the everyday list. The line as the agent wrote it, paths anonymised.
-describe.skipIf(process.platform === "win32")("a PDF build: weasyprint, then easy-docs validate and render", () => {
+describe.skipIf(process.platform === "win32")("a PDF build: weasyprint, then player-one-docs validate and render", () => {
   const LINE =
     "weasyprint documents/report/report.html documents/report/report.pdf && " +
-    "easy-docs pdf validate documents/report/report.pdf --json && " +
-    "easy-docs pdf render documents/report/report.pdf /tmp/easy/managed/report-20261002/";
+    "player-one-docs pdf validate documents/report/report.pdf --json && " +
+    "player-one-docs pdf render documents/report/report.pdf /tmp/player-one/managed/report-20261002/";
 
   function bin(names: string[]): { dir: string; paths: Record<string, string> } {
     const dir = makeTempDir();
@@ -1004,7 +1004,7 @@ describe.skipIf(process.platform === "win32")("a PDF build: weasyprint, then eas
   const mostThings = { everydayPrograms: true, fileWrites: true };
 
   it("runs the line without asking under Most things", () => {
-    const { dir } = bin(["weasyprint", "easy-docs"]);
+    const { dir } = bin(["weasyprint", "player-one-docs"]);
 
     expect(evaluateShellAllowlist({ command: LINE, ...context(dir, mostThings) })).toMatchObject({
       analysisOk: true,
@@ -1014,14 +1014,14 @@ describe.skipIf(process.platform === "win32")("a PDF build: weasyprint, then eas
   });
 
   it("still asks about both programs under Conservative, which has no everyday list", () => {
-    const { dir } = bin(["weasyprint", "easy-docs"]);
+    const { dir } = bin(["weasyprint", "player-one-docs"]);
 
-    expect(askedAbout(LINE, dir)).toEqual(["weasyprint", "easy-docs", "easy-docs"]);
+    expect(askedAbout(LINE, dir)).toEqual(["weasyprint", "player-one-docs", "player-one-docs"]);
   });
 
   it("runs the rest of the PDF skills' commands without asking under Most things", () => {
     const { dir } = bin([
-      "easy-docs",
+      "player-one-docs",
       "markitdown",
       "ocrmypdf",
       "img2pdf",
@@ -1035,12 +1035,12 @@ describe.skipIf(process.platform === "win32")("a PDF build: weasyprint, then eas
     ]);
 
     for (const command of [
-      "easy-docs pdf montage output.pdf overview.png",
-      "easy-docs pdf inspect file.pdf --json",
-      "easy-docs pdf fill form.pdf values.json completed.pdf",
-      "easy-docs pptx validate deck.pptx --render --json && easy-docs pptx montage deck.pptx overview.png",
+      "player-one-docs pdf montage output.pdf overview.png",
+      "player-one-docs pdf inspect file.pdf --json",
+      "player-one-docs pdf fill form.pdf values.json completed.pdf",
+      "player-one-docs pptx validate deck.pptx --render --json && player-one-docs pptx montage deck.pptx overview.png",
       // The deck script runs as `node deck.mjs` would, which Most things already runs.
-      "easy-docs pptx build deck.mjs deck.pptx && easy-docs pptx validate deck.pptx --render --json",
+      "player-one-docs pptx build deck.mjs deck.pptx && player-one-docs pptx validate deck.pptx --render --json",
       "markitdown report.pdf > report.md",
       "ocrmypdf --skip-text input.pdf output-ocr.pdf && pdftotext -layout output-ocr.pdf -",
       "img2pdf page-1.png page-2.png -o scan.pdf",
@@ -1054,11 +1054,11 @@ describe.skipIf(process.platform === "win32")("a PDF build: weasyprint, then eas
   });
 
   it("asks about the forms that run code they name, or name no deck script, even under Most things", () => {
-    const { dir } = bin(["easy-docs", "ocrmypdf", "pandoc"]);
+    const { dir } = bin(["player-one-docs", "ocrmypdf", "pandoc"]);
 
     for (const command of [
-      "easy-docs pptx build",
-      "easy-docs --json pptx build -x deck.pptx",
+      "player-one-docs pptx build",
+      "player-one-docs --json pptx build -x deck.pptx",
       "ocrmypdf --plugin ./plugin.py input.pdf output.pdf",
       "ocrmypdf @options.txt input.pdf output.pdf",
       "pandoc report.md --pdf-engine=./weasyprint -o report.pdf",
@@ -1069,26 +1069,26 @@ describe.skipIf(process.platform === "win32")("a PDF build: weasyprint, then eas
     }
   });
 
-  it("asks when the line chooses the Python easy-docs runs, as it does for PATH", () => {
-    const { dir } = bin(["easy-docs"]);
+  it("asks when the line chooses the Python player-one-docs runs, as it does for PATH", () => {
+    const { dir } = bin(["player-one-docs"]);
 
     for (const command of [
-      "EASY_DOCS_PYTHON=./evil easy-docs pdf inspect report.pdf",
-      "export EASY_DOCS_PYTHON=./evil; easy-docs pdf inspect report.pdf",
+      "PLAYER_ONE_DOCS_PYTHON=./evil player-one-docs pdf inspect report.pdf",
+      "export PLAYER_ONE_DOCS_PYTHON=./evil; player-one-docs pdf inspect report.pdf",
     ]) {
       expect(evaluateShellAllowlist({ command, ...context(dir, mostThings) }).allowlistSatisfied, command).toBe(false);
     }
-    // A harmless variable leaves easy-docs the program judged.
+    // A harmless variable leaves player-one-docs the program judged.
     expect(
-      evaluateShellAllowlist({ command: "TZ=UTC easy-docs pdf inspect report.pdf", ...context(dir, mostThings) })
+      evaluateShellAllowlist({ command: "TZ=UTC player-one-docs pdf inspect report.pdf", ...context(dir, mostThings) })
         .allowlistSatisfied,
     ).toBe(true);
   });
 
-  it("does not count a workspace file named easy-docs as the everyday program", () => {
-    const { dir } = bin(["easy-docs"]);
+  it("does not count a workspace file named player-one-docs as the everyday program", () => {
+    const { dir } = bin(["player-one-docs"]);
 
-    expect(askedAbout("./easy-docs pdf render report.pdf pages/", dir, mostThings)).toEqual(["easy-docs"]);
+    expect(askedAbout("./player-one-docs pdf render report.pdf pages/", dir, mostThings)).toEqual(["player-one-docs"]);
   });
 });
 

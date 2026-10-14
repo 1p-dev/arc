@@ -14,7 +14,7 @@ import {
   contextEngineCompactMock,
   createBundleLspToolRuntimeMock,
   createBundleMcpToolRuntimeMock,
-  createEasyCodingToolsMock,
+  createPlayerOneCodingToolsMock,
   createSystemPromptOverrideMock,
   createTestHarnessContextWrapperMock,
   ensureRuntimePluginsLoaded,
@@ -282,7 +282,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(applySkillEnvOverridesMock).not.toHaveBeenCalled();
     expect(applySkillEnvOverridesFromSnapshotMock).not.toHaveBeenCalled();
     expect(resolveSkillsPromptForRunMock).not.toHaveBeenCalled();
-    expect(createEasyCodingToolsMock).not.toHaveBeenCalled();
+    expect(createPlayerOneCodingToolsMock).not.toHaveBeenCalled();
     expect(createBundleMcpToolRuntimeMock).not.toHaveBeenCalled();
     expect(createBundleLspToolRuntimeMock).not.toHaveBeenCalled();
     expect(buildEmbeddedSystemPromptMock).not.toHaveBeenCalled();
@@ -1018,7 +1018,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
 
   it("hands a single-turn thread to pi's intra-turn cut instead of refusing", async () => {
     // A background run is one kickoff message followed by tool calls with no
-    // further external input, so it is exactly ONE turn. Easy's cuts land on
+    // further external input, so it is exactly ONE turn. Player One's cuts land on
     // turn boundaries, so it has none to offer and used to refuse with
     // newest_turn_exceeds_model_window -- permanently, since the condition can
     // never improve. Pi's findCutPoint can split the turn, so the fix is to
@@ -1265,7 +1265,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(createSystemPromptOverrideMock).toHaveBeenCalledWith("");
   });
 
-  it("applies the Easy turn cut to forced manual compaction", async () => {
+  it("applies the Player One turn cut to forced manual compaction", async () => {
     const branch = [
       {
         type: "message",

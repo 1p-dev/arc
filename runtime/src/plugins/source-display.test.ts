@@ -5,8 +5,8 @@ import { formatPluginSourceForTable, resolvePluginSourceRoots } from "./source-d
 
 function createPluginSourceRoots() {
   const stockRoot = path.resolve(path.sep, "opt", "homebrew", "lib", "node_modules", "openclaw", "extensions");
-  const globalRoot = path.resolve(path.sep, "Users", "x", ".openclaw", "extensions");
-  const workspaceRoot = path.resolve(path.sep, "Users", "x", "ws", ".openclaw", "extensions");
+  const globalRoot = path.resolve(path.sep, "Users", "x", ".1p", "extensions");
+  const workspaceRoot = path.resolve(path.sep, "Users", "x", "ws", ".1p", "extensions");
   return {
     stock: stockRoot,
     global: globalRoot,
@@ -55,12 +55,12 @@ describe("formatPluginSourceForTable", () => {
   });
 
   it("resolves source roots from an explicit env override", () => {
-    const homeDir = path.resolve(path.sep, "tmp", "openclaw-home");
+    const homeDir = path.resolve(path.sep, "tmp", "player-one-home");
     const roots = withPathResolutionEnv(
       homeDir,
       {
-        EASY_BUNDLED_PLUGINS_DIR: "~/bundled",
-        EASY_STATE_DIR: "~/state",
+        PLAYER_ONE_BUNDLED_PLUGINS_DIR: "~/bundled",
+        PLAYER_ONE_STATE_DIR: "~/state",
       },
       (env) =>
         resolvePluginSourceRoots({
@@ -72,7 +72,7 @@ describe("formatPluginSourceForTable", () => {
     expect(roots).toEqual({
       stock: path.join(homeDir, "bundled"),
       global: path.join(homeDir, "state", "extensions"),
-      workspace: path.join(homeDir, "ws", ".openclaw", "extensions"),
+      workspace: path.join(homeDir, "ws", ".1p", "extensions"),
     });
   });
 });

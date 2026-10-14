@@ -69,7 +69,7 @@ let paired: PairedConversation;
  */
 function hostedTaskStates(): string[] {
   const { DatabaseSync } = requireNodeSqlite();
-  const db = new DatabaseSync(path.join(paired.owner.stateDir, "easy.db"), { readOnly: true });
+  const db = new DatabaseSync(path.join(paired.owner.stateDir, "1p.db"), { readOnly: true });
   try {
     return (db.prepare("SELECT state FROM a2a_tasks").all() as Array<{ state?: unknown }>)
       .map((row) => (typeof row.state === "string" ? row.state : ""))

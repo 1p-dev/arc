@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
  * labels read as a run of words rather than a control, so the operator moved
  * the lot into a menu. The button sits at the right end of the agent scope
  * row (the demo's `.scope-row .icon-btn`, planning/ui-shell B37): a 30px icon
- * button whose 16px glyph ends on the pins' right edge. In the Easy Rider
+ * button whose 16px glyph ends on the pins' right edge. In the Sidekick
  * panel, whose header is its agent switcher, it stays in the list's first
  * heading as the small glyph it was (`placement="heading"`).
  *

@@ -2,7 +2,7 @@
 name: nano-common-router
 description: The router-of-routers every agent keeps in prompt. For a kind of platform request, load the matching router skill — it picks the lane and names the detail skill. Trigger → load router.
 metadata:
-  easy:
+  player-one:
     emoji: "🔀"
     always: false
 disable-model-invocation: true
@@ -46,7 +46,7 @@ Boundary examples:
 - Make or process media — generate an image, render / animate a video, voiceover / TTS, extract frames, a GIF → `media-production-router`.
 - Make sense of an input — read / analyse / extract from / summarise / transcribe a document, screenshot, audio, web page, or dataset → `understand-router`.
 - Browser work — authenticated sites, persistent profiles, clicking / forms, screenshots, scraping, headless Playwright, requested view-only observation, or a person needs noVNC control to sign in → `playwright`; it keeps routine work unobserved and points to `browser-login` for human control.
-- See or act on any computer that has Sidekick installed (the user's own, or another they have paired: its desktop, screen, files, apps), or on the browser its extension paired (the page or tab in front of them), or get, install or connect Sidekick (the download is sidekick.1p.dev) → `rider-router`.
+- See or act on any computer that has Sidekick installed (the user's own, or another they have paired: its desktop, screen, files, apps), or on the browser its extension paired (the page or tab in front of them), or get, install or connect Sidekick (the download is sidekick.1p.dev) → `sidekick-router`.
 - Make or change a document FILE — PDF work → `pdf`; PowerPoint, PPTX, slides, or decks → `presentations`; collaborative prose still being written in chat → `editing-documents`.
 - Asked to create, change or retire an AGENT / bot: only main does that. Say so and point the operator at main. To explain what a sandboxed / customer-facing agent is or can do → `agent-sandboxed-explain`.
 - Share an agent with another company or installation, give someone access to one of ours, connect to an agent they sent a link to, pair two instances, put an agent on a website, or stop sharing → `agent-sharing`. Entering a pairing code is a person's, always; the rest you can do.

@@ -128,7 +128,7 @@ describe("chat.send terminal run status", () => {
       dispatchThatEmits(runId, {
         phase: "error",
         endedAt: Date.now(),
-        error: 'No API key found for provider "easy-dev-fake".',
+        error: 'No API key found for provider "player-one-dev-fake".',
       }),
     );
 
@@ -138,8 +138,8 @@ describe("chat.send terminal run status", () => {
     const entry = context.dedupe.get(`chat:${runId}`);
     expect(entry?.ok).toBe(false);
     expect((entry?.payload as { status?: string })?.status).toBe("error");
-    expect((entry?.payload as { summary?: string })?.summary).toContain("easy-dev-fake");
-    expect(entry?.error?.message).toContain("easy-dev-fake");
+    expect((entry?.payload as { summary?: string })?.summary).toContain("player-one-dev-fake");
+    expect(entry?.error?.message).toContain("player-one-dev-fake");
   });
 
   it("replays that failure to a duplicate send under the same idempotency key", async () => {

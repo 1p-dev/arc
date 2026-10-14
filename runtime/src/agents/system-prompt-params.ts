@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { findGitRoot } from "../infra/git-root.js";
 import { formatUserTime, resolveUserTimeFormat, resolveUserTimezone, type ResolvedTimeFormat } from "./date-time.js";
 
@@ -28,7 +28,7 @@ export type SystemPromptRuntimeParams = {
 };
 
 export function buildSystemPromptParams(params: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentId?: string;
   runtime: Omit<RuntimeInfoInput, "agentId">;
   workspaceDir?: string;
@@ -54,7 +54,7 @@ export function buildSystemPromptParams(params: {
   };
 }
 
-function resolveRepoRoot(params: { config?: EasyConfig; workspaceDir?: string; cwd?: string }): string | undefined {
+function resolveRepoRoot(params: { config?: PlayerOneConfig; workspaceDir?: string; cwd?: string }): string | undefined {
   const configured = params.config?.agents?.defaults?.repoRoot?.trim();
   if (configured) {
     try {

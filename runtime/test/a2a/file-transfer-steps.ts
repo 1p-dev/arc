@@ -14,7 +14,7 @@ import path from "node:path";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../../src/a2a/two-instance-test-mode.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import type { ChatAttachmentManifestRef } from "../../src/sessions/chat-attachment-manifest-codec.js";
-import type { EasyInstance } from "./easy-instance.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 import { personRpc } from "./person-client.js";
 
 /** The host's reply watch deadline. Well above the thirty second start grace; see `late-reply-poke`. */
@@ -25,7 +25,7 @@ export type HistoryRow = {
   role?: string;
   content?: string | Array<{ type?: string; text?: string }>;
   provenance?: { kind?: string; remoteAuthor?: { kind?: string } };
-  openclawSystem?: { type?: string; severity?: string; data?: { a2aTransfer?: TransferNotice } };
+  playerOneSystem?: { type?: string; severity?: string; data?: { a2aTransfer?: TransferNotice } };
 };
 
 /** `data.a2aTransfer`, as `a2a/files/transfer-notice.ts` freezes it. */
@@ -99,18 +99,18 @@ export function readRows<T>(file: string, sql: string, ...params: unknown[]): T[
   }
 }
 
-export const easyDb = (instance: EasyInstance): string => path.join(instance.stateDir, "easy.db");
+export const playerOneDb = (instance: PlayerOneInstance): string => path.join(instance.stateDir, "1p.db");
 
 export type SetRow = { set_id: string; direction: string; state: string; receipt_state: string; file_count: number };
 /** The component's own rows for every set one instance holds, oldest first. */
-export function transferSets(instance: EasyInstance): SetRow[] {
+export function transferSets(instance: PlayerOneInstance): SetRow[] {
   return readRows<SetRow>(
-    easyDb(instance),
+    playerOneDb(instance),
     "SELECT set_id, direction, state, receipt_state, file_count FROM instance_transfer_sets ORDER BY rowid",
   );
 }
 
-export async function history(instance: EasyInstance, sessionKey: string): Promise<HistoryRow[]> {
+export async function history(instance: PlayerOneInstance, sessionKey: string): Promise<HistoryRow[]> {
   const reply = await instance.rpc<{ messages?: HistoryRow[] }>("chat.history", { sessionKey, limit: 400 });
   return reply.messages ?? [];
 }
@@ -121,7 +121,7 @@ export function entriesFor(
   set: string,
 ): Array<{ notice: TransferNotice; text: string; row: HistoryRow }> {
   return rows.flatMap((row) => {
-    const notice = row.openclawSystem?.type === "a2a-transfer" ? row.openclawSystem.data?.a2aTransfer : undefined;
+    const notice = row.playerOneSystem?.type === "a2a-transfer" ? row.playerOneSystem.data?.a2aTransfer : undefined;
     return notice?.set === set ? [{ notice, text: textOf([row]), row }] : [];
   });
 }
@@ -129,7 +129,7 @@ export function entriesFor(
 /** The newest set tag a chat has an entry for that is not in `known`. */
 export function freshSetTag(rows: HistoryRow[], known: ReadonlySet<string>): string | undefined {
   for (const row of rows.toReversed()) {
-    const set = row.openclawSystem?.type === "a2a-transfer" ? row.openclawSystem.data?.a2aTransfer?.set : undefined;
+    const set = row.playerOneSystem?.type === "a2a-transfer" ? row.playerOneSystem.data?.a2aTransfer?.set : undefined;
     if (set && !known.has(set)) {
       return set;
     }
@@ -140,7 +140,7 @@ export function freshSetTag(rows: HistoryRow[], known: ReadonlySet<string>): str
 export function setTagsIn(rows: HistoryRow[]): Set<string> {
   const tags = new Set<string>();
   for (const row of rows) {
-    const set = row.openclawSystem?.type === "a2a-transfer" ? row.openclawSystem.data?.a2aTransfer?.set : undefined;
+    const set = row.playerOneSystem?.type === "a2a-transfer" ? row.playerOneSystem.data?.a2aTransfer?.set : undefined;
     if (set) {
       tags.add(set);
     }
@@ -165,7 +165,7 @@ export function sha256OfFile(file: string): string {
 }
 
 /** An agent's own workspace, ASKED of the instance: its id and where it is on disk. Never a guessed path. */
-export async function agentWorkspace(instance: EasyInstance, agentId: string): Promise<Workspace> {
+export async function agentWorkspace(instance: PlayerOneInstance, agentId: string): Promise<Workspace> {
   const list = await instance.rpc<Workspace[]>("workspace.list", {});
   const found = list.find((workspace) => workspace.agentId === agentId && workspace.kind === "agent");
   if (!found?.localPath) {
@@ -174,7 +174,7 @@ export async function agentWorkspace(instance: EasyInstance, agentId: string): P
   return found;
 }
 
-export async function defaultAgentId(instance: EasyInstance): Promise<string> {
+export async function defaultAgentId(instance: PlayerOneInstance): Promise<string> {
   const roster = await instance.rpc<{ defaultId?: string }>("agents.list", {});
   if (!roster.defaultId) {
     throw new Error(`"${instance.name}" names no default agent: ${JSON.stringify(roster)}`);
@@ -186,7 +186,7 @@ export type Attached = { ref: ChatAttachmentManifestRef; sha256: string };
 
 /** A small file, put where the browser puts a chat's attachment: through the workspace upload RPC. */
 export async function upload(
-  instance: EasyInstance,
+  instance: PlayerOneInstance,
   workspace: Workspace,
   relPath: string,
   bytes: Buffer,
@@ -247,7 +247,7 @@ export function writeLarge(workspace: Workspace, relPath: string, size: number):
  * plain write of fixed bytes, so asking again is safe.
  */
 export async function personRpcWhenConnected<T>(
-  instance: EasyInstance,
+  instance: PlayerOneInstance,
   method: string,
   params: Record<string, unknown>,
 ): Promise<T> {

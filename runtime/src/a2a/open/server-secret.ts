@@ -28,7 +28,7 @@
  *          unauthenticated caller can ask for by the megabyte. Refusing a
  *          value this endpoint could not have minted costs nothing.
  *   STORED as the hex SHA-256 and nothing else, so a row read by a page, a
- *          tool, a support dump or a backup of easy.db is not a hijack kit.
+ *          tool, a support dump or a backup of 1p.db is not a hijack kit.
  *   COMPARED in constant time on the digests. Both lookups are point lookups
  *          by digest, so the compare can only fail on a read that raced a
  *          write; it is here anyway, because "we looked it up, so it matches"

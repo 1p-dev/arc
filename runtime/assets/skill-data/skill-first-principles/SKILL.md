@@ -3,7 +3,7 @@ name: skill-first-principles
 parent: skill-router
 description: "Read before writing or editing any skill, prompt or agent instruction, whatever the domain: a skill stores the particular way we do a thing here, the specifics the model cannot know, never a tutorial on fundamentals. Triggers: write a skill, create a skill, edit a skill, write a prompt, agent instructions, how should I write this."
 metadata:
-  {"easy": {"emoji": "🧭"}}
+  {"player-one": {"emoji": "🧭"}}
 tier: deferred
 tags: [skills, authoring, rules, first-principles, writing, prompts]
 disable-model-invocation: true
@@ -50,9 +50,9 @@ It's **experience**, written down. Not the fundamentals the model already owns, 
 - **Do document what's specific.** What's available here? How does it behave? What does *done* look like? What's the failure mode, the thing that goes wrong?
 - **Do capture the way.** The non-obvious convention, the order things must happen in, the preference, the quirk, the judgement that only makes sense once you've been burned by getting it wrong.
 - **Trust the model to compose.** Given what's available and a clear goal, it can plan and execute. Don't pre-chew the plan unless the plan itself is the non-obvious part.
-- **Refer to skills and resources by NAME, not by file path.** To point at another skill, name it (`the-name`) and let the runtime find it. Hardcoded paths (`~/.openclaw/skill-data/...`, `/data/state/...`) are brittle: they differ across hosts (bare-metal vs k8s), go stale on a move, and tempt the agent to read a file directly instead of loading the skill (which attaches its accumulated NOTES). Name the thing; trust the tooling to resolve it.
+- **Refer to skills and resources by NAME, not by file path.** To point at another skill, name it (`the-name`) and let the runtime find it. Hardcoded paths (`~/.1p/skill-data/...`, `/data/state/...`) are brittle: they differ across hosts (bare-metal vs k8s), go stale on a move, and tempt the agent to read a file directly instead of loading the skill (which attaches its accumulated NOTES). Name the thing; trust the tooling to resolve it.
 - **A `parent:` in front matter names a loadable skill, never a nano skill.** The nano layer is the base prompt every agent already carries; it is not a skill to load, so it is never a parent, and a skill's description never tells the reader to load one. A child skill that sits behind base-prompt guidance simply has no `parent:`.
-- **A helper you ship with a skill fails loudly when its credentials are missing.** A script that swallows a missing key, an absent config file or a refused login and answers "nothing found" reports a clean empty result for as long as nobody checks it, which is worse than an error because nobody ever looks. Resolve a state-directory path through `EASY_STATE_DIR` (the current location first, then any legacy one) rather than hardcoding it, and raise when the credentials are not there.
+- **A helper you ship with a skill fails loudly when its credentials are missing.** A script that swallows a missing key, an absent config file or a refused login and answers "nothing found" reports a clean empty result for as long as nobody checks it, which is worse than an error because nobody ever looks. Resolve a state-directory path through `PLAYER_ONE_STATE_DIR` (the current location first, then any legacy one) rather than hardcoding it, and raise when the credentials are not there.
 
 ## The test
 

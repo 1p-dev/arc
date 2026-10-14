@@ -121,14 +121,14 @@ beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "capture-cleanup-"));
   mainWorkspace = path.join(stateDir, "workspaces", "main");
   fs.mkdirSync(mainWorkspace, { recursive: true });
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
   process.env.HOME = stateDir;
   process.env.USERPROFILE = stateDir;
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, `${JSON.stringify({ agents: { list: [] } })}\n`, "utf-8");
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, `${JSON.stringify({ agents: { list: [] } })}\n`, "utf-8");
   registry.workspaceList.mockReset().mockResolvedValue([]);
 });
 
@@ -272,11 +272,11 @@ describe("path spellings", () => {
     // instance, and the registry and the agent roster both name workspaces.
     // Counting a workspace twice would double every number in the log and, with
     // a ceiling in play, could refuse a run that was fine.
-    const real = path.join(stateDir, ".easy", "workspaces", "bay");
+    const real = path.join(stateDir, ".1p", "workspaces", "bay");
     seedWorkspace(real, 2);
-    fs.mkdirSync(path.join(stateDir, ".openclaw"), { recursive: true });
-    fs.symlinkSync(path.join(stateDir, ".easy", "workspaces"), path.join(stateDir, ".openclaw", "workspaces"), "dir");
-    const otherSpelling = path.join(stateDir, ".openclaw", "workspaces", "bay");
+    fs.mkdirSync(path.join(stateDir, ".1p"), { recursive: true });
+    fs.symlinkSync(path.join(stateDir, ".1p", "workspaces"), path.join(stateDir, ".1p", "workspaces"), "dir");
+    const otherSpelling = path.join(stateDir, ".1p", "workspaces", "bay");
     registry.workspaceList.mockResolvedValue([{ localPath: real }, { localPath: otherSpelling }]);
 
     const { result } = await run();
@@ -301,7 +301,7 @@ describe("path spellings", () => {
     const workspace = path.join(stateDir, "workspaces", "ada");
     seedWorkspace(workspace, 1);
     fs.writeFileSync(
-      process.env.EASY_CONFIG_PATH as string,
+      process.env.PLAYER_ONE_CONFIG_PATH as string,
       `${JSON.stringify({ agents: { list: [{ id: "ada", name: "Ada", workspace }] } })}\n`,
       "utf-8",
     );

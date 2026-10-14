@@ -2,8 +2,8 @@
  * `POST /projects/:id/files/skipped` -- telling Fold what we did NOT send.
  *
  * The other half of fold#44, and the half that only matters under the upload
- * model Fold is moving to: where Easy uploads content rather than pointing Fold
- * at a directory, only Easy knows what it left out, and an unreported skip is
+ * model Fold is moving to: where Player One uploads content rather than pointing Fold
+ * at a directory, only Player One knows what it left out, and an unreported skip is
  * invisible on both sides. Nothing calls this yet; it is typed and pinned now
  * so the upload work finds a method with the server's rules already in it
  * rather than a 400 discovered in production.

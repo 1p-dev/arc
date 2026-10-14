@@ -2,7 +2,7 @@
  * The three persistent operator instruction scopes, rendered into every
  * ordinary agent's prompt in a locked order:
  *
- *   1. `ALL-AGENTS.md`     -- every agent on this Easy site
+ *   1. `ALL-AGENTS.md`     -- every agent on this Player One site
  *   2. `PROJECT-AGENTS.md` -- every agent and chat in the current Project
  *   3. `AGENTS.md`         -- this agent only
  *
@@ -206,7 +206,7 @@ function resolveInstructionScopeSpecs(params: {
     specs.push({
       fileName: ALL_AGENTS_FILENAME,
       heading: `${ALL_AGENTS_FILENAME} — Site-wide instructions`,
-      scopeNote: "Applies to every agent on this Easy site.",
+      scopeNote: "Applies to every agent on this Player One site.",
       filePath: resolveAllAgentsFilePath(),
       present: false,
       truncated: false,

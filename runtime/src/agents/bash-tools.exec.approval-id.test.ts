@@ -77,17 +77,17 @@ function buildPreparedSystemRunPayload(rawInvokeParams: unknown) {
 }
 
 function getTestConfigPath() {
-  return path.join(process.env.HOME ?? "", ".openclaw", "openclaw.json");
+  return path.join(process.env.HOME ?? "", ".1p", "1p.json");
 }
 
-async function writeEasyConfig(config: Record<string, unknown>, pretty = false) {
+async function writePlayerOneConfig(config: Record<string, unknown>, pretty = false) {
   const configPath = getTestConfigPath();
   await fs.mkdir(path.dirname(configPath), { recursive: true });
   await fs.writeFile(configPath, JSON.stringify(config, null, pretty ? 2 : undefined));
 }
 
 async function writeExecApprovalsConfig(config: Record<string, unknown>) {
-  const approvalsPath = path.join(process.env.HOME ?? "", ".openclaw", "exec-approvals.json");
+  const approvalsPath = path.join(process.env.HOME ?? "", ".1p", "exec-approvals.json");
   await fs.mkdir(path.dirname(approvalsPath), { recursive: true });
   await fs.writeFile(approvalsPath, JSON.stringify(config, null, 2));
 }
@@ -232,7 +232,7 @@ describe("exec approvals", () => {
   beforeEach(async () => {
     previousHome = process.env.HOME;
     previousUserProfile = process.env.USERPROFILE;
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-test-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-test-"));
     process.env.HOME = tempDir;
     // Windows uses USERPROFILE for os.homedir()
     process.env.USERPROFILE = tempDir;
@@ -301,7 +301,7 @@ describe("exec approvals", () => {
   });
 
   it("skips approval when node allowlist is satisfied", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-test-bin-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-test-bin-"));
     const binDir = path.join(tempDir, "bin");
     await fs.mkdir(binDir, { recursive: true });
     const exeName = process.platform === "win32" ? "tool.cmd" : "tool";
@@ -553,7 +553,7 @@ describe("exec approvals", () => {
         }),
       );
       // Always belongs to the teammate's agent, not the lead's.
-      const approvalsPath = path.join(process.env.HOME ?? "", ".openclaw", "exec-approvals.json");
+      const approvalsPath = path.join(process.env.HOME ?? "", ".1p", "exec-approvals.json");
       const file = JSON.parse(await fs.readFile(approvalsPath, "utf8")) as {
         agents?: Record<string, { allowlist?: Array<{ pattern: string }> }>;
       };
@@ -717,7 +717,7 @@ describe("exec approvals", () => {
   }
 
   async function readAllowlistPatterns() {
-    const approvalsPath = path.join(process.env.HOME ?? "", ".openclaw", "exec-approvals.json");
+    const approvalsPath = path.join(process.env.HOME ?? "", ".1p", "exec-approvals.json");
     const raw = await fs.readFile(approvalsPath, "utf8").catch(() => "{}");
     const file = JSON.parse(raw) as { agents?: Record<string, { allowlist?: Array<{ pattern: string }> }> };
     return Object.values(file.agents ?? {}).flatMap((agent) => (agent.allowlist ?? []).map((entry) => entry.pattern));
@@ -787,10 +787,10 @@ describe("exec approvals", () => {
       const { pending, followup } = await raiseAllowlistApproval("(echo BOOT; echo done)", "allow-always");
 
       expect(pending).toContain(
-        "Always allow cannot be kept for this command: Easy cannot break it into programs, because it uses shell syntax it does not read (such as a subshell in parentheses, a background &, or $'...'). The same command would ask again.",
+        "Always allow cannot be kept for this command: Player One cannot break it into programs, because it uses shell syntax it does not read (such as a subshell in parentheses, a background &, or $'...'). The same command would ask again.",
       );
       expect(followup.text).toContain(
-        "The operator chose Always allow, but it could not be kept for this command: Easy cannot break it into programs, because it uses shell syntax it does not read (such as a subshell in parentheses, a background &, or $'...'). It ran once, and the same command will ask again.",
+        "The operator chose Always allow, but it could not be kept for this command: Player One cannot break it into programs, because it uses shell syntax it does not read (such as a subshell in parentheses, a background &, or $'...'). It ran once, and the same command will ask again.",
       );
     },
   );
@@ -972,7 +972,7 @@ describe("exec approvals", () => {
     expect(calls).toEqual(expect.arrayContaining(["exec.approval.request", "exec.approval.waitDecision"]));
   });
 
-  it.each(["easy-vault", "/usr/local/bin/easy-vault"])(
+  it.each(["player-one-vault", "/usr/local/bin/player-one-vault"])(
     "uses Vault access instead of generic exec approval for direct %s reference commands",
     async (executable) => {
       const calls: string[] = [];
@@ -1014,7 +1014,7 @@ describe("exec approvals", () => {
       return { ok: true };
     });
     const command = [
-      "easy-vault env SECRET='vault:{item-1}' sh -c '",
+      "player-one-vault env SECRET='vault:{item-1}' sh -c '",
       "helper=$(mktemp)",
       'printf "%s\\n" "$SECRET" > "$helper"',
       "tool \\",
@@ -1047,13 +1047,13 @@ describe("exec approvals", () => {
     expect(calls).toEqual([]);
   });
 
-  it("uses Vault access for a pipeline outside a multiline easy-vault wrapper", async () => {
+  it("uses Vault access for a pipeline outside a multiline player-one-vault wrapper", async () => {
     const calls: string[] = [];
     vi.mocked(callGatewayTool).mockImplementation(async (method) => {
       calls.push(method);
       return { ok: true };
     });
-    const command = ["easy-vault tool vault:{item-1} sh -c '", "tool \\", "  --safe-flag", "' | cat"].join("\n");
+    const command = ["player-one-vault tool vault:{item-1} sh -c '", "tool \\", "  --safe-flag", "' | cat"].join("\n");
 
     const result = await processGatewayAllowlist({
       attended: true,
@@ -1182,7 +1182,7 @@ describe("exec approvals", () => {
     expect(calls).toEqual([]);
   });
 
-  it("uses Vault access for an analysable chain around easy-vault", async () => {
+  it("uses Vault access for an analysable chain around player-one-vault", async () => {
     const calls: string[] = [];
     vi.mocked(callGatewayTool).mockImplementation(async (method) => {
       calls.push(method);
@@ -1190,7 +1190,7 @@ describe("exec approvals", () => {
     });
 
     const command = [
-      "printf 'setup\\n' && easy-vault env TOKEN='vault:{item-1}' sh -c '",
+      "printf 'setup\\n' && player-one-vault env TOKEN='vault:{item-1}' sh -c '",
       'tool --token "$TOKEN"',
       "' | head -c 1 && printf 'cleanup\\n'",
     ].join("");
@@ -1230,7 +1230,7 @@ describe("exec approvals", () => {
     await expect(
       processGatewayAllowlist({
         attended: true,
-        command: "easy-vault tool vault:{item-1}; printf '%s' vault:{item-1}",
+        command: "player-one-vault tool vault:{item-1}; printf '%s' vault:{item-1}",
         workdir: process.cwd(),
         env: { PATH: process.env.PATH ?? "" },
         pty: false,
@@ -1249,8 +1249,8 @@ describe("exec approvals", () => {
         vaultReferenceUse: true,
       }),
     ).rejects.toThrow(
-      "exec denied: the Vault reference in `printf '%s' vault:{item-1}` sits outside an easy-vault segment. " +
-        "Run the easy-vault segment on its own: `easy-vault tool vault:{item-1}`.",
+      "exec denied: the Vault reference in `printf '%s' vault:{item-1}` sits outside an player-one-vault segment. " +
+        "Run the player-one-vault segment on its own: `player-one-vault tool vault:{item-1}`.",
     );
 
     expect(calls).toEqual([]);
@@ -1258,10 +1258,10 @@ describe("exec approvals", () => {
 
   // The parse reads these shapes now; a mediated command still may not use them.
   it.each([
-    "easy-vault tool vault:{item-1} > out.txt",
-    "echo $(easy-vault tool vault:{item-1})",
-    "for i in 1; do easy-vault tool vault:{item-1}; done",
-    "if true; then easy-vault tool vault:{item-1}; fi",
+    "player-one-vault tool vault:{item-1} > out.txt",
+    "echo $(player-one-vault tool vault:{item-1})",
+    "for i in 1; do player-one-vault tool vault:{item-1}; done",
+    "if true; then player-one-vault tool vault:{item-1}; fi",
   ])("still refuses a Vault reference command shaped as %j", async (command) => {
     const calls: string[] = [];
     vi.mocked(callGatewayTool).mockImplementation(async (method) => {
@@ -1295,7 +1295,7 @@ describe("exec approvals", () => {
     expect(calls).toEqual([]);
   });
 
-  it("fails fast for heredoc use in direct easy-vault reference commands", async () => {
+  it("fails fast for heredoc use in direct player-one-vault reference commands", async () => {
     const calls: string[] = [];
     vi.mocked(callGatewayTool).mockImplementation(async (method) => {
       calls.push(method);
@@ -1305,7 +1305,7 @@ describe("exec approvals", () => {
     await expect(
       processGatewayAllowlist({
         attended: true,
-        command: "easy-vault sh vault:{item-1} <<'EOF'\necho inside\nEOF",
+        command: "player-one-vault sh vault:{item-1} <<'EOF'\necho inside\nEOF",
         workdir: process.cwd(),
         env: { PATH: process.env.PATH ?? "" },
         pty: false,
@@ -1328,7 +1328,7 @@ describe("exec approvals", () => {
     expect(calls).toEqual([]);
   });
 
-  it("fails fast for obfuscation in direct easy-vault reference commands", async () => {
+  it("fails fast for obfuscation in direct player-one-vault reference commands", async () => {
     vi.mocked(detectCommandObfuscation).mockReturnValue({
       detected: true,
       reasons: ["test obfuscation"],
@@ -1343,7 +1343,7 @@ describe("exec approvals", () => {
     await expect(
       processGatewayAllowlist({
         attended: true,
-        command: "easy-vault tool vault:{item-1}",
+        command: "player-one-vault tool vault:{item-1}",
         workdir: process.cwd(),
         env: { PATH: process.env.PATH ?? "" },
         pty: false,
@@ -1534,7 +1534,7 @@ describe("exec approvals", () => {
   });
 
   it("returns an unavailable approval message instead of a local /approve prompt when discord exec approvals are disabled", async () => {
-    await writeEasyConfig({
+    await writePlayerOneConfig({
       channels: {
         discord: {
           enabled: true,
@@ -1560,14 +1560,14 @@ describe("exec approvals", () => {
     });
 
     const text = expectApprovalUnavailableText(result);
-    // The agent is told the question waits in Easy; nothing asks anyone to
+    // The agent is told the question waits in Player One; nothing asks anyone to
     // turn an approval client on (agents never change permissions).
-    expect(text).toContain("waiting for the operator in Easy");
+    expect(text).toContain("waiting for the operator in Player One");
     expect(text).not.toMatch(/enable|not enabled/i);
   });
 
   it("tells Telegram users that allowed approvers were DMed when Telegram approvals are disabled but Discord DM approvals are enabled", async () => {
-    await writeEasyConfig(
+    await writePlayerOneConfig(
       {
         channels: {
           telegram: {
@@ -1600,7 +1600,7 @@ describe("exec approvals", () => {
     });
 
     const text = expectApprovalUnavailableText(result);
-    expect(text).toContain("waiting for the operator in Easy");
+    expect(text).toContain("waiting for the operator in Player One");
     expect(text).not.toMatch(/enable|not enabled/i);
   });
 
@@ -1668,7 +1668,7 @@ describe("exec approvals", () => {
       return { ok: true };
     });
 
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-test-obf-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-test-obf-"));
     const markerPath = path.join(tempDir, "ran.txt");
     const tool = createExecTool({
       attended: true,

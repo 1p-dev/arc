@@ -4,97 +4,97 @@
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.3.13
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.3.12
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.3.11
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.3.10
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.3.9
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.3.8-beta.1
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.3.8
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.3.7
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.3.3
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.3.2
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.3.1
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.2.26
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.2.25
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.2.24
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 2026.2.22
 
 ### Changes
 
-- Version alignment with core OpenClaw release numbers.
+- Version alignment with core Player One release numbers.
 
 ## 0.1.0
 

@@ -95,7 +95,7 @@ const NO_WAY_TO_REACH_THEM =
 
 /** `to` in a chat nobody outside started. */
 const TO_OUTSIDE_A_SHARED_CHAT =
-  "to names somebody on the other side of a chat another Easy instance started, and this chat is not one. Message a local session by sessionKey or label.";
+  "to names somebody on the other side of a chat another Player One instance started, and this chat is not one. Message a local session by sessionKey or label.";
 
 /** Nothing named, in a chat shaped like a shared one whose conversations have all ended. */
 const NOBODY_LEFT =

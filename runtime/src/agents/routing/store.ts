@@ -3,7 +3,7 @@ import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../../config/paths.js";
 import type { ModelRoutingConfig, RoutingList, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
-import { runSqliteWrite } from "../../easy-db/write-slot.js";
+import { runSqliteWrite } from "../../player-one-db/write-slot.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { canonicalModelKey } from "../model-key.js";
@@ -14,7 +14,7 @@ const log = createSubsystemLogger("model-router");
 
 /**
  * The routing store -- ALL Model Router data lives here as rows, none of it
- * in openclaw.json (operator decision; see planning/models/model-router.md): rules,
+ * in 1p.json (operator decision; see planning/models/model-router.md): rules,
  * lists, the default chain, per-chat routes, scoped activations, and
  * unavailable-model flags. SQLite via node:sqlite (sync, fast point queries),
  * file `<state>/routing.db`, runtime process is the single writer.
@@ -84,7 +84,7 @@ export const ROUTING_DB_BUSY_TIMEOUT_MS = 5_000;
  *
  * `routing.db` is the store this lane could prove cross-process contention on
  * rather than assume it: traced with a `node:sqlite` interposer, a plain
- * `easy models list` opens this file read-write and executes
+ * `1p models list` opens this file read-write and executes
  * `INSERT INTO routing_settings`. The comment at `open()` already said so --
  * "a CLI command against a running runtime" -- and it is why the pragma was
  * put there in the first place (#563). The pragma answered the wrong half of
@@ -128,14 +128,14 @@ function routingDbPath(): string {
   // a rule seeded through one instance is invisible to the router another
   // instance serves. The environment is shared by every instance, so a suite
   // that must seed routing state points this at a temp file instead.
-  const testDb = process.env.EASY_TEST_ROUTING_DB?.trim();
+  const testDb = process.env.PLAYER_ONE_TEST_ROUTING_DB?.trim();
   if (testDb) {
     return testDb;
   }
   // Hermetic tests: unit tests that don't explicitly seed a store (via
   // setRoutingDbPathForTests) must never read a developer's real routing.db --
   // they get an empty in-memory store (= implicit-default routing).
-  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
+  if (process.env.VITEST || process.env.PLAYER_ONE_TEST_FAST === "1") {
     return ":memory:";
   }
   return path.join(resolveStateDir(), "routing.db");
@@ -268,7 +268,7 @@ function open(): StoreState | null {
     // Set BEFORE journal_mode: it is per-connection and applies only to
     // statements that follow it, and the WAL pragma is itself a write on a
     // database that is not already in WAL. 5000 matches the value the sessions,
-    // usage and easy-db stores already use.
+    // usage and player-one-db stores already use.
     db.exec(`PRAGMA busy_timeout = ${ROUTING_DB_BUSY_TIMEOUT_MS};`);
     db.exec("PRAGMA journal_mode = WAL;");
     migrate(db);

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../src/config/config.js";
 import { inspectDiscordAccount } from "./account-inspect.js";
 
-function asConfig(value: unknown): EasyConfig {
-  return value as EasyConfig;
+function asConfig(value: unknown): PlayerOneConfig {
+  return value as PlayerOneConfig;
 }
 
 describe("inspectDiscordAccount", () => {

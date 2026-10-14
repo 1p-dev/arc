@@ -1,13 +1,13 @@
-import type { ChannelOutboundAdapter } from "easy/plugin-sdk/channel-send-result";
+import type { ChannelOutboundAdapter } from "player-one/plugin-sdk/channel-send-result";
 import {
   attachChannelToResult,
   attachChannelToResults,
   createAttachedChannelResultAdapter,
-} from "easy/plugin-sdk/channel-send-result";
-import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import { createScopedChannelMediaMaxBytesResolver } from "easy/plugin-sdk/media-runtime";
-import { resolveOutboundSendDep, type OutboundSendDeps } from "easy/plugin-sdk/outbound-runtime";
-import { resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
+} from "player-one/plugin-sdk/channel-send-result";
+import { resolveMarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
+import { createScopedChannelMediaMaxBytesResolver } from "player-one/plugin-sdk/media-runtime";
+import { resolveOutboundSendDep, type OutboundSendDeps } from "player-one/plugin-sdk/outbound-runtime";
+import { resolveTextChunkLimit } from "player-one/plugin-sdk/reply-runtime";
 import { markdownToSignalTextChunks } from "./format.js";
 import { sendMessageSignal } from "./send.js";
 

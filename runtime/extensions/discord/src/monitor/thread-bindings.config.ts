@@ -1,14 +1,14 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   resolveThreadBindingIdleTimeoutMs,
   resolveThreadBindingMaxAgeMs,
   resolveThreadBindingsEnabled,
-} from "easy/plugin-sdk/conversation-runtime";
-import { normalizeAccountId } from "easy/plugin-sdk/routing";
+} from "player-one/plugin-sdk/conversation-runtime";
+import { normalizeAccountId } from "player-one/plugin-sdk/routing";
 
 export { resolveThreadBindingIdleTimeoutMs, resolveThreadBindingMaxAgeMs, resolveThreadBindingsEnabled };
 
-export function resolveDiscordThreadBindingIdleTimeoutMs(params: { cfg: EasyConfig; accountId?: string }): number {
+export function resolveDiscordThreadBindingIdleTimeoutMs(params: { cfg: PlayerOneConfig; accountId?: string }): number {
   const accountId = normalizeAccountId(params.accountId);
   const root = params.cfg.channels?.discord?.threadBindings;
   const account = params.cfg.channels?.discord?.accounts?.[accountId]?.threadBindings;
@@ -18,7 +18,7 @@ export function resolveDiscordThreadBindingIdleTimeoutMs(params: { cfg: EasyConf
   });
 }
 
-export function resolveDiscordThreadBindingMaxAgeMs(params: { cfg: EasyConfig; accountId?: string }): number {
+export function resolveDiscordThreadBindingMaxAgeMs(params: { cfg: PlayerOneConfig; accountId?: string }): number {
   const accountId = normalizeAccountId(params.accountId);
   const root = params.cfg.channels?.discord?.threadBindings;
   const account = params.cfg.channels?.discord?.accounts?.[accountId]?.threadBindings;

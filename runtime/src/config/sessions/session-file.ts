@@ -1,7 +1,7 @@
 import { mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { resolveSessionFilePath } from "./paths.js";
 import { getSessionEntry, mutateSessionStoreEntry, mutateSessionStoreEntryWithCommit } from "./store.js";
-import { CURRENT_EASY_SESSION_VERSION, type SessionEntry } from "./types.js";
+import { CURRENT_PLAYER_ONE_SESSION_VERSION, type SessionEntry } from "./types.js";
 
 export async function resolveAndPersistSessionFile(params: {
   sessionId: string;
@@ -26,7 +26,7 @@ export async function resolveAndPersistSessionFile(params: {
   const existingEntry = params.sessionEntry ?? sessionStore[sessionKey] ?? getSessionEntry(storePath, sessionKey);
   const baseEntry = existingEntry ?? {
     sessionId,
-    easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+    playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
     updatedAt: Date.now(),
   };
   const expectedSessionId =

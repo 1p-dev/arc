@@ -210,7 +210,7 @@ export type A2aIngressMessage = {
    * here. Given one, nothing below asks the envelope about authorship at all.
    *
    * THIS IS THE SECOND OF TWO INDEPENDENT DEFENCES, not a convenience. The
-   * first is that the open route deletes `metadata["easy.a2a"]` from the body
+   * first is that the open route deletes `metadata["player-one.a2a"]` from the body
    * before anything parses it, so the envelope this function sees is already
    * absent. A strip is one careless edit away from being bypassed and the
    * failure is silent -- nothing throws when a stranger becomes a named person

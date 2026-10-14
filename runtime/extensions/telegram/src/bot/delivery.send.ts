@@ -1,5 +1,5 @@
-import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import { formatErrorMessage } from "player-one/plugin-sdk/infra-runtime";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { type Bot, GrammyError } from "grammy";
 import { withTelegramApiErrorLogging } from "../api-logging.js";
 import { markdownToTelegramHtml } from "../format.js";

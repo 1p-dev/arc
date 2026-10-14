@@ -19,7 +19,7 @@ const TM_ARTWORK = `<g fill="#F4F3EE"><path d="M436 82H462V89H453V110H445V89H436
  * The product's app icon: the Player One "1P" on its navy rounded square, with
  * its TM. A site that has set no icon and keeps the default name is the
  * product itself, so it gets this rather than an initial. The same artwork as
- * ui/public/icon.svg and PRODUCT_ICON_SVG in ui/src/lib/easy-mark.ts, pinned by
+ * ui/public/icon.svg and PRODUCT_ICON_SVG in ui/src/lib/player-one-mark.ts, pinned by
  * platform-tests/unit/product-icon-parity.test.ts.
  */
 export const PRODUCT_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${ICON_ARTWORK}${TM_ARTWORK}</svg>`;
@@ -32,7 +32,7 @@ export const PRODUCT_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox
 export const PRODUCT_FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${ICON_ARTWORK}</svg>`;
 
 /** Site names that mean the operator never named the site: the default, before and after the rename. */
-const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", "Easy", "Player One"]);
+const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", "Player One", "Player One"]);
 
 /** True when the site still carries the product's own (default) name. */
 export function isDefaultSiteName(siteName: string | undefined): boolean {
@@ -46,7 +46,7 @@ export function isDefaultSiteName(siteName: string | undefined): boolean {
  *  the copy. */
 export function fallbackIconSvg(siteName: string, use: "favicon" | "app" = "app"): string {
   if (isDefaultSiteName(siteName)) return use === "favicon" ? PRODUCT_FAVICON_SVG : PRODUCT_ICON_SVG;
-  const letter = (siteName || "Easy").charAt(0).toUpperCase();
+  const letter = (siteName || "Player One").charAt(0).toUpperCase();
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#262523"/><text x="256" y="380" font-family="system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif" font-weight="700" font-size="400" text-anchor="middle" fill="#FCFCFA">${escapeXml(letter)}</text></svg>`;
 }
 

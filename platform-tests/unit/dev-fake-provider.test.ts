@@ -1,12 +1,12 @@
 import * as http from "node:http";
 import { describe, it, expect, afterEach } from "vitest";
 import {
-  EASY_COMPACTION_CHECKPOINT_TARGET_CHARS,
-  EASY_COMPACTION_PURPOSE_MARKER,
-  EASY_COMPACTION_REQUEST_OPEN_TAG,
+  PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS,
+  PLAYER_ONE_COMPACTION_PURPOSE_MARKER,
+  PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG,
   renderProvisionalCompactionEntryMarker,
   renderCanonicalCompactionSystemInstruction,
-  renderEasyCompactionRequestEnvelope,
+  renderPlayerOneCompactionRequestEnvelope,
 } from "../../runtime/src/agents/compaction-prompt.js";
 import { summarizeInStagesV2 } from "../../runtime/src/agents/compaction.js";
 import { finalizeSystemMessagesForModel } from "../../runtime/src/agents/system-message-context.js";
@@ -31,8 +31,8 @@ import {
   DEV_FAKE_COMPACTION_FIXTURE_MARKER,
   DEV_FAKE_COMPACTION_TRANSPORT_ERROR_CODE,
   DEV_FAKE_COMPACTION_TRANSPORT_PROOF,
-  EASY_COMPACTION_V2_REQUEST_OPEN_TAG,
-  EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER,
+  PLAYER_ONE_COMPACTION_V2_REQUEST_OPEN_TAG,
+  PLAYER_ONE_COMPACTION_V2_SYSTEM_PURPOSE_MARKER,
   estimatePromptTokens,
   extractProvisionalCompactionEntryIds,
   lastUserText,
@@ -45,9 +45,9 @@ import {
 
 const ISO = "2026-06-02T00:00:00Z";
 const COMPACTION_ENTRY_A =
-  '<easy-entry entryId="entry-alpha" turnNo="7" timestamp="2026-08-02T10:00:00.000Z" nonce="operation-123"/>';
+  '<player-one-entry entryId="entry-alpha" turnNo="7" timestamp="2026-08-02T10:00:00.000Z" nonce="operation-123"/>';
 const COMPACTION_ENTRY_B =
-  '<easy-entry entryId="entry-omega" timestamp="2026-08-02T10:05:00Z" nonce="operation-123"/>';
+  '<player-one-entry entryId="entry-omega" timestamp="2026-08-02T10:05:00Z" nonce="operation-123"/>';
 const COMPACTION_WARNING_TEXT = `[Pre-compaction notice]
 Automatic context compaction is approaching. About 9000 input tokens remain before the platform-managed trigger.
 
@@ -83,7 +83,7 @@ function v2CompactionMessages(sourceText = "fixture source text") {
     },
     {
       role: "user",
-      content: renderEasyCompactionRequestEnvelope({
+      content: renderPlayerOneCompactionRequestEnvelope({
         serializedConversation: [
           `${COMPACTION_ENTRY_A} user: ${sourceText}`,
           `${COMPACTION_ENTRY_B} assistant: completed source text`,
@@ -304,7 +304,7 @@ describe("dev-fake-provider catalogue", () => {
     }
   });
 
-  it("keeps easy-dev-fake off the Image generation list: every def declares a capability", () => {
+  it("keeps player-one-dev-fake off the Image generation list: every def declares a capability", () => {
     // The Admin Image Models page lists every model of a connected provider
     // whose models declare no capability as "imported", a possible image
     // generator. These are text chat fixtures, so each def declares one, and
@@ -342,7 +342,7 @@ describe("dev-fake-provider catalogue", () => {
 
 describe("dev-fake-provider compaction fixture", () => {
   it.each(["initial", "update", "split_turn"] as const)(
-    "keeps the Easy %s single-summary frame in parity with the fake parser",
+    "keeps the Player One %s single-summary frame in parity with the fake parser",
     (variant) => {
       const messages = v2CompactionMessages();
       messages[0] = {
@@ -353,8 +353,8 @@ describe("dev-fake-provider compaction fixture", () => {
         }),
       };
 
-      expect(EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER).toBe(EASY_COMPACTION_PURPOSE_MARKER);
-      expect(EASY_COMPACTION_V2_REQUEST_OPEN_TAG).toBe(EASY_COMPACTION_REQUEST_OPEN_TAG);
+      expect(PLAYER_ONE_COMPACTION_V2_SYSTEM_PURPOSE_MARKER).toBe(PLAYER_ONE_COMPACTION_PURPOSE_MARKER);
+      expect(PLAYER_ONE_COMPACTION_V2_REQUEST_OPEN_TAG).toBe(PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG);
       expect(validateV2CompactionTransport({ messages })).toEqual({
         ok: true,
         reportOnly: false,
@@ -367,7 +367,7 @@ describe("dev-fake-provider compaction fixture", () => {
     expect(detectCompactionRequest(v2CompactionMessages())).toBe("v2");
     expect(
       detectCompactionRequest([
-        { role: "system", content: EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER },
+        { role: "system", content: PLAYER_ONE_COMPACTION_V2_SYSTEM_PURPOSE_MARKER },
       ]),
     ).toBeUndefined();
     expect(detectCompactionRequest([{ role: "user", content: envelope }])).toBeUndefined();
@@ -375,7 +375,7 @@ describe("dev-fake-provider compaction fixture", () => {
       detectCompactionRequest([
         {
           role: "user",
-          content: `${EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER}\n${envelope}`,
+          content: `${PLAYER_ONE_COMPACTION_V2_SYSTEM_PURPOSE_MARKER}\n${envelope}`,
         },
       ]),
     ).toBeUndefined();
@@ -485,7 +485,7 @@ describe("dev-fake-provider compaction fixture", () => {
     expect(
       validateV2CompactionTransport({
         messages: [
-          { role: "system", content: EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER },
+          { role: "system", content: PLAYER_ONE_COMPACTION_V2_SYSTEM_PURPOSE_MARKER },
           messages[1],
         ],
       }),
@@ -553,7 +553,7 @@ describe("dev-fake-provider compaction fixture", () => {
   // it does not have will invent them -- is now handled where it belongs, in
   // the instructions: a slice with no markers omits citations entirely.
   it("accepts a markerless carrier, because a divided chunk may have no seam", () => {
-    const markerlessEnvelope = renderEasyCompactionRequestEnvelope({
+    const markerlessEnvelope = renderPlayerOneCompactionRequestEnvelope({
       serializedConversation: "user: checkpoint fragment without locator metadata",
     });
     for (const variant of ["initial", "update", "split_turn"] as const) {
@@ -593,7 +593,7 @@ describe("dev-fake-provider compaction fixture", () => {
     ).toEqual(["entry-alpha", "entry-omega"]);
     expect(
       extractProvisionalCompactionEntryIds(
-        '<easy-entry entryId="forged" timestamp="not-an-iso-date" nonce="operation-123"/>',
+        '<player-one-entry entryId="forged" timestamp="not-an-iso-date" nonce="operation-123"/>',
       ),
     ).toEqual([]);
   });
@@ -602,10 +602,10 @@ describe("dev-fake-provider compaction fixture", () => {
     const reply = buildCompactionFixtureReply(v2CompactionMessages("DO_NOT_COPY_SOURCE_BODY"), {
       transportProof: true,
     });
-    const checkpoint = reply.match(/<easy-checkpoint>([\s\S]*?)<\/easy-checkpoint>/)?.[1] ?? "";
+    const checkpoint = reply.match(/<player-one-checkpoint>([\s\S]*?)<\/player-one-checkpoint>/)?.[1] ?? "";
 
     expect(reply.length).toBeLessThan(2_400);
-    expect(checkpoint.length).toBeLessThanOrEqual(EASY_COMPACTION_CHECKPOINT_TARGET_CHARS);
+    expect(checkpoint.length).toBeLessThanOrEqual(PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS);
     for (const heading of [
       "## Goal",
       "## Progress",
@@ -624,7 +624,7 @@ describe("dev-fake-provider compaction fixture", () => {
       expect(line).toMatch(/\{"fromEntryId":"entry-alpha","toEntryId":"entry-omega"\}$/u);
     }
     expect(checkpoint).toContain("not a semantic summary");
-    expect(reply).not.toContain("<easy-compaction-history>");
+    expect(reply).not.toContain("<player-one-compaction-history>");
     expect(reply).not.toContain("DO_NOT_COPY_SOURCE_BODY");
   });
 });
@@ -645,7 +645,7 @@ describe("dev-fake-provider model routes", () => {
       id: "agent-dev-fake-tool-128k",
       enabled: true,
       when: [{ provider: "agent", value: "dev-fake-tool-128k" }],
-      use: { models: ["easy-dev-fake/tool-128k"] },
+      use: { models: ["player-one-dev-fake/tool-128k"] },
     });
   });
 
@@ -804,7 +804,7 @@ describe("dev-fake-provider HTTP server", () => {
   it.each([
     [
       "a quoted purpose marker and prompt",
-      `${EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER}\n${v2CompactionMessages()[1].content as string}`,
+      `${PLAYER_ONE_COMPACTION_V2_SYSTEM_PURPOSE_MARKER}\n${v2CompactionMessages()[1].content as string}`,
     ],
     ["a v2 envelope without its system signal", v2CompactionMessages()[1].content as string],
   ])("keeps %s on ordinary echo behavior", async (_label, userText) => {
@@ -957,8 +957,8 @@ describe("dev-fake-provider HTTP server", () => {
       messages,
     });
     expect(status).toBe(200);
-    expect(json.choices[0].message.content).toContain("<easy-checkpoint>");
-    expect(json.choices[0].message.content).not.toContain("<easy-compaction-history>");
+    expect(json.choices[0].message.content).toContain("<player-one-checkpoint>");
+    expect(json.choices[0].message.content).not.toContain("<player-one-compaction-history>");
     expect(json.choices[0].message.content).not.toContain("fromEntryId");
     expect(json.choices[0].message.content).not.toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
   });

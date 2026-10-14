@@ -84,7 +84,7 @@ type EmbeddedRunWaiter = {
  * Use global singleton state so busy/streaming checks stay consistent even
  * when the bundler emits multiple copies of this module into separate chunks.
  */
-const EMBEDDED_RUN_STATE_KEY = Symbol.for("openclaw.embeddedRunState");
+const EMBEDDED_RUN_STATE_KEY = Symbol.for("player-one.embeddedRunState");
 
 const embeddedRunState = resolveGlobalSingleton(EMBEDDED_RUN_STATE_KEY, () => ({
   activeRuns: new Map<string, EmbeddedPiQueueHandle>(),
@@ -166,7 +166,7 @@ export function queueEmbeddedPiMessage(sessionId: string, text: string): boolean
 /**
  * Inject a mid-run message into the active run. Same streaming gate as
  * queueEmbeddedPiMessage, but delivered as a `custom_message` so model-facing
- * content and Easy's clean display projection can stay separate. Returns the
+ * content and Player One's clean display projection can stay separate. Returns the
  * exact message object queued on pi's steering queue (the drain-identity
  * token), or null when there is no streaming, non-compacting run.
  */
@@ -254,7 +254,7 @@ export function steerEmbeddedPiMessages(
 
 /**
  * Inject an already-canonical message into an active run. This is used for
- * typed system entries, whose provenance and openclawSystem metadata must be
+ * typed system entries, whose provenance and playerOneSystem metadata must be
  * preserved instead of being flattened into a custom runtime message.
  */
 export function steerEmbeddedPiAgentMessage(

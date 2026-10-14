@@ -34,7 +34,7 @@ describe("docker build cache layout", () => {
     ]) {
       const dockerfile = await readRepoFile(path);
       expect(dockerfile, `${path} should use a shared pnpm store cache under the active user's home`).toMatch(
-        /--mount=type=cache,id=openclaw-pnpm-store,target=\/(?:root|home\/appuser)\/\.local\/share\/pnpm\/store,sharing=locked/,
+        /--mount=type=cache,id=player-one-pnpm-store,target=\/(?:root|home\/appuser)\/\.local\/share\/pnpm\/store,sharing=locked/,
       );
     }
   });
@@ -81,9 +81,9 @@ describe("docker build cache layout", () => {
     const setupScript = await readRepoFile("scripts/sandbox-browser-setup.sh");
     const dockerfile = await readRepoFile("Dockerfile.sandbox-browser");
 
-    expect(dockerfile).toContain('LABEL easy.browser-login.image="true"');
-    expect(setupScript).toContain('IMAGE_NAME="${EASY_BROWSER_LOGIN_DOCKER_IMAGE:-easy-browser-login:bookworm-slim}"');
-    expect(setupScript).toContain('KEEPER_LABEL="easy.browser-login.image-keeper=true"');
+    expect(dockerfile).toContain('LABEL player-one.browser-login.image="true"');
+    expect(setupScript).toContain('IMAGE_NAME="${PLAYER_ONE_BROWSER_LOGIN_DOCKER_IMAGE:-player-one-browser-login:bookworm-slim}"');
+    expect(setupScript).toContain('KEEPER_LABEL="player-one.browser-login.image-keeper=true"');
     expect(setupScript).toContain("--network none");
     expect(setupScript).toContain("--read-only");
     expect(setupScript).toContain("--restart unless-stopped");

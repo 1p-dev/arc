@@ -22,8 +22,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { diagnoseFrontmatterBlock } from "../../markdown/frontmatter.js";
-import { resolveEasyManifestBlock } from "../../shared/frontmatter.js";
-import { parseFrontmatter, resolveEasyMetadata } from "./frontmatter.js";
+import { resolvePlayerOneManifestBlock } from "../../shared/frontmatter.js";
+import { parseFrontmatter, resolvePlayerOneMetadata } from "./frontmatter.js";
 
 const ASSETS = fileURLToPath(new URL("../../../assets/", import.meta.url));
 
@@ -50,13 +50,13 @@ const INERT_METADATA_KEYS = new Map<string, { reason: string; files: number }>([
 ]);
 
 /**
- * The field names `resolveEasyMetadata` actually reads, taken FROM it rather
+ * The field names `resolvePlayerOneMetadata` actually reads, taken FROM it rather
  * than listed by hand: it returns one property per field it looks at, so an
  * empty block gives the surface. A field added to the resolver widens this on
  * its own, which a hand-written list would not.
  */
 const READ_METADATA_KEYS = new Set(
-  Object.keys(resolveEasyMetadata(parseFrontmatter('---\nname: probe\nmetadata: {"easy": {}}\n---\n')) ?? {}),
+  Object.keys(resolvePlayerOneMetadata(parseFrontmatter('---\nname: probe\nmetadata: {"player-one": {}}\n---\n')) ?? {}),
 );
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -122,11 +122,11 @@ describe("the front matter of the skills we ship", () => {
     // files would report the same clean list as one that is working.
     const broken = diagnoseFrontmatterBlock(DEFECTIVE);
     expect(broken.yamlError).toBeTruthy();
-    expect(resolveEasyMetadata(parseFrontmatter(DEFECTIVE))).toBeUndefined();
+    expect(resolvePlayerOneMetadata(parseFrontmatter(DEFECTIVE))).toBeUndefined();
 
     const fixed = diagnoseFrontmatterBlock(REPAIRED);
     expect(fixed.yamlError).toBeUndefined();
-    expect(resolveEasyMetadata(parseFrontmatter(REPAIRED))).toMatchObject({ emoji: "🔀", always: true });
+    expect(resolvePlayerOneMetadata(parseFrontmatter(REPAIRED))).toMatchObject({ emoji: "🔀", always: true });
     // The repair changes the quoting and nothing else the reader can see.
     expect(fixed.frontmatter.description).toBe(broken.frontmatter.description);
   });
@@ -156,7 +156,7 @@ describe("the front matter of the skills we ship", () => {
       const frontmatter = parseFrontmatter(file.content);
       if (frontmatter.metadata === undefined) continue;
       if (METADATA_BLOCK_NOT_OURS.has(file.rel)) continue;
-      if (!resolveEasyManifestBlock({ frontmatter })) unresolved.push(file.rel);
+      if (!resolvePlayerOneManifestBlock({ frontmatter })) unresolved.push(file.rel);
     }
     expect(unresolved).toEqual([]);
   });
@@ -165,7 +165,7 @@ describe("the front matter of the skills we ship", () => {
     const inertCounts = new Map<string, number>();
     const unread: string[] = [];
     for (const file of files) {
-      const block = resolveEasyManifestBlock({ frontmatter: parseFrontmatter(file.content) });
+      const block = resolvePlayerOneManifestBlock({ frontmatter: parseFrontmatter(file.content) });
       if (!block) continue;
       for (const key of Object.keys(block)) {
         if (READ_METADATA_KEYS.has(key)) continue;
@@ -185,7 +185,7 @@ describe("the front matter of the skills we ship", () => {
   });
 
   it("counts the blocks it read, so a broken read cannot pass quietly", () => {
-    const resolved = files.filter((f) => resolveEasyManifestBlock({ frontmatter: parseFrontmatter(f.content) }));
+    const resolved = files.filter((f) => resolvePlayerOneManifestBlock({ frontmatter: parseFrontmatter(f.content) }));
     expect(resolved.length).toBeGreaterThan(900);
     expect(READ_METADATA_KEYS.has("emoji")).toBe(true);
     expect(READ_METADATA_KEYS.has("always")).toBe(true);

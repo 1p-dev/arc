@@ -1,4 +1,4 @@
-import { type EasyConfig, readConfigFileSnapshot } from "../config/config.js";
+import { type PlayerOneConfig, readConfigFileSnapshot } from "../config/config.js";
 import { SessionStore } from "../config/sessions.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
@@ -144,7 +144,7 @@ export function installLegacyDirectResumeProbe(): void {
  * chat stops replying there and no inference can relink it. The chat, its history and
  * its place in the list stay. Runtime-only: the session store's lock is per process.
  */
-export async function clearMainChatRecordOf(cfg: EasyConfig, link: MainChatLink): Promise<boolean> {
+export async function clearMainChatRecordOf(cfg: PlayerOneConfig, link: MainChatLink): Promise<boolean> {
   // Only ever an agent's main chat: the agent id picks a session store, so a key
   // read from the record file is checked before it can name one.
   const agentId = isAgentMainChatKey(cfg, link.sessionKey) ? parseAgentSessionKey(link.sessionKey)?.agentId : undefined;
@@ -194,7 +194,7 @@ function startedOnSanitizedConfig(): boolean {
  * reported and never thrown, so a reload or a boot cannot fail here.
  */
 export async function reconcileMainChatLinks(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   log?: (message: string) => void;
 }): Promise<{ relinked: number; cleared: number }> {
   const { cfg } = params;

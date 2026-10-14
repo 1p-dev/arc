@@ -34,7 +34,7 @@ import {
   browserTabs,
 } from "../../browser/client.js";
 import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
-import { DEFAULT_EASY_BROWSER_PROFILE_NAME } from "../../browser/constants.js";
+import { DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME } from "../../browser/constants.js";
 import { createBrowserControlContext, getBrowserControlState } from "../../browser/control-service.js";
 import { describeTabNotFound } from "../../browser/errors.js";
 import {
@@ -53,9 +53,9 @@ import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
 import {
   chatBelongsInPersonsBrowser,
   chatIsLiveInPersonsBrowser,
-  chooseRiderBrowserNodeForChat,
+  chooseSidekickBrowserNodeForChat,
   noteChatWorkedInPersonsBrowser,
-} from "../../browser/rider-browser-choice.js";
+} from "../../browser/sidekick-browser-choice.js";
 import type { NativeBrowserRuntimeInfo } from "../../browser/server-context.js";
 import {
   claimTrackedTargetForSession,
@@ -65,8 +65,8 @@ import {
 import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS, resolveBrowserTransportTimeoutMs } from "../../browser/timeouts.js";
 import { loadConfig } from "../../config/config.js";
 import { NODE_BROWSER_CDP_COMMAND } from "../../infra/node-commands.js";
-import { riderChatToken } from "../../infra/rider-chat-token.js";
-import { isRiderBrowserSurfaceNode } from "../../infra/rider-contract.js";
+import { sidekickChatToken } from "../../infra/sidekick-chat-token.js";
+import { isSidekickBrowserSurfaceNode } from "../../infra/sidekick-contract.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   getProjectDefaultBrowserProfile,
@@ -442,7 +442,7 @@ async function resolveBrowserNodeTarget(params: {
       const store = ranInStore.getStore();
       if (store) {
         store.note =
-          "This did NOT run in the person's own browser: this chat is open in its Easy Rider panel, but that " +
+          "This did NOT run in the person's own browser: this chat is open in its Sidekick panel, but that " +
           "browser's extension is not connected to this instance yet. It usually arrives within a few seconds of " +
           "the panel opening. Say what you were going to do and try once more rather than treating this answer " +
           "as theirs.";
@@ -465,9 +465,9 @@ async function resolveBrowserNodeTarget(params: {
   // question it asks is whether the person is talking to us FROM a browser we
   // can reach. If they are, that browser is where their page work belongs: it
   // is the tab in front of them, already signed in as them, and they are there
-  // to be asked. `browser/rider-browser-choice.ts` holds the rule, what ties a
+  // to be asked. `browser/sidekick-browser-choice.ts` holds the rule, what ties a
   // panel to a node, and what it refuses to guess.
-  const theirBrowser = chooseRiderBrowserNodeForChat({
+  const theirBrowser = chooseSidekickBrowserNodeForChat({
     sessionKey: params.agentSessionKey,
     browserNodes,
   });
@@ -480,7 +480,7 @@ async function resolveBrowserNodeTarget(params: {
       const store = ranInStore.getStore();
       if (store) {
         store.note =
-          "This chat is no longer the one open in that browser's Easy Rider panel, so they may not be watching it: " +
+          "This chat is no longer the one open in that browser's Sidekick panel, so they may not be watching it: " +
           "the call went there because this conversation was already working in it.";
       }
     }
@@ -492,7 +492,7 @@ async function resolveBrowserNodeTarget(params: {
   // snapshot a managed browser on 2026-09-20 and only notice because the pages
   // in it were somebody else's. The rule is not changed by this; what changes
   // is that the caller can tell what happened and say so, or name the browser.
-  const theirs = browserNodes.filter((node) => isRiderBrowserSurfaceNode(node));
+  const theirs = browserNodes.filter((node) => isSidekickBrowserSurfaceNode(node));
   if (theirs.length === 0 && theirBrowser.reason === "none-connected") {
     // They ARE in their browser -- the panel is open on this chat -- and its
     // extension has not finished connecting. Live on mai, 2026-09-20: the
@@ -503,7 +503,7 @@ async function resolveBrowserNodeTarget(params: {
     const store = ranInStore.getStore();
     if (store) {
       store.note =
-        "This did NOT run in the person's own browser: this chat is open in its Easy Rider panel, but that browser's " +
+        "This did NOT run in the person's own browser: this chat is open in its Sidekick panel, but that browser's " +
         "extension is not connected to this instance yet. It usually arrives within a few seconds of the panel " +
         "opening. Say what you were going to do and try once more rather than treating this answer as theirs.";
     }
@@ -515,19 +515,19 @@ async function resolveBrowserNodeTarget(params: {
       store.note =
         theirBrowser.reason === "several-connected"
           ? `This did NOT run in the person's own browser: ${theirs.length} of their browsers are paired (${named}), ` +
-            "so Easy did not guess which one they are sitting at. Name one with node=<id|name> to work in it."
+            "so Player One did not guess which one they are sitting at. Name one with node=<id|name> to work in it."
           : `This did NOT run in the person's own browser, although ${named} is paired: this chat is not open in its ` +
-            "Easy Rider side panel, which is the only thing that says the person is in front of it. Ask them to open " +
+            "Sidekick side panel, which is the only thing that says the person is in front of it. Ask them to open " +
             "this chat in the panel, or name the browser with node=<id|name>.";
     }
   }
 
   // They are not, so a person's own browser is not the automatic choice and
-  // never was (`infra/rider-contract.ts`). `target="node"` still reaches one,
+  // never was (`infra/sidekick-contract.ts`). `target="node"` still reaches one,
   // but only when no headless browser node could serve the call instead: an
   // instance that had a node host yesterday must keep being routed to it the
   // day somebody installs the extension.
-  const candidates = browserNodes.filter((node) => !isRiderBrowserSurfaceNode(node));
+  const candidates = browserNodes.filter((node) => !isSidekickBrowserSurfaceNode(node));
   const pool = candidates.length > 0 ? candidates : params.target === "node" ? browserNodes : [];
 
   const selected = selectDefaultNodeFromList(pool, {
@@ -571,7 +571,7 @@ async function callBrowserProxy(params: {
   body?: unknown;
   timeoutMs?: number;
   profile?: string;
-  /** Which chat is asking (`riderChatToken`), for a person's own browser. */
+  /** Which chat is asking (`sidekickChatToken`), for a person's own browser. */
   chat?: string;
 }): Promise<BrowserProxyResult> {
   const proxyTimeoutMs =
@@ -616,7 +616,7 @@ async function callBrowserProxy(params: {
  * drawn on this side is exactly the hole the ruling of 2026-09-20 warned about,
  * and it would go stale the first time either half grew a route.
  */
-const RIDER_UNKNOWN_COMMAND = "RIDER_UNKNOWN_COMMAND";
+const SIDEKICK_UNKNOWN_COMMAND = "SIDEKICK_UNKNOWN_COMMAND";
 
 /**
  * Which browser this call went to, carried from where that is decided to the
@@ -663,7 +663,7 @@ function sayWhichBrowser(result: AgentToolResult<unknown>, where: RanIn): AgentT
 }
 
 /**
- * A node error's own code, which is how a `RIDER_` refusal travels.
+ * A node error's own code, which is how a `SIDEKICK_` refusal travels.
  *
  * The gateway keeps the node's error whole under `details.nodeError` and also
  * renders it into the message as `CODE: sentence`; read the structured half
@@ -692,7 +692,7 @@ function withoutLeadingCode(message: string, code: string): string {
  *
  * `callGatewayTool` throws where `NodeRegistry.invoke` answers, so the throw is
  * turned back into the node's own `{ok: false, error}`: that is what carries a
- * `RIDER_` code intact through the relay and out to the agent as itself,
+ * `SIDEKICK_` code intact through the relay and out to the agent as itself,
  * instead of arriving as a broken socket.
  */
 function createBrowserNodeInvoke(nodeId: string): CdpRelayNodeInvoke {
@@ -752,7 +752,7 @@ const BROWSER_RELAY_REFUSED_ACTIONS = new Map<string, string>([
  * Asked once per attachment rather than per call, and only when no endpoint is
  * up yet. A headless node host is refused here instead of being sent a verb it
  * does not serve, because "that is a headless browser host" is something the
- * caller can act on and `RIDER_UNKNOWN_COMMAND` from a node host is not.
+ * caller can act on and `SIDEKICK_UNKNOWN_COMMAND` from a node host is not.
  */
 async function assertNodeRelaysCdp(nodeId: string, label: string): Promise<void> {
   const nodes = await browserToolDeps.listNodes({});
@@ -760,7 +760,7 @@ async function assertNodeRelaysCdp(nodeId: string, label: string): Promise<void>
   if (!node) {
     throw new Error(`Node "${label}" is no longer connected.`);
   }
-  if (!isRiderBrowserSurfaceNode(node)) {
+  if (!isSidekickBrowserSurfaceNode(node)) {
     throw new Error(
       `relay drives a person's own browser, and "${label}" is a headless browser host. ` +
         "Drop relay, or name their browser with node=<id|name>.",
@@ -769,7 +769,7 @@ async function assertNodeRelaysCdp(nodeId: string, label: string): Promise<void>
   const commands = Array.isArray(node.commands) ? node.commands : [];
   if (!commands.includes(NODE_BROWSER_CDP_COMMAND)) {
     throw new Error(
-      `"${label}" does not relay the DevTools protocol. Update Easy Rider in that browser, ` +
+      `"${label}" does not relay the DevTools protocol. Update Sidekick in that browser, ` +
         "or drop relay to use the routes its extension serves itself.",
     );
   }
@@ -881,11 +881,11 @@ function routeRequestTargetId(request: BrowserRouteRequest): string | undefined 
  * rejecting a live tab id), so the relay attaches the tab by this id and the
  * request is rewritten to the target id before it reaches a route.
  */
-function riderTabIdNamedBy(request: BrowserRouteRequest): number | undefined {
-  return riderTabIdOf(routeRequestTargetId(request));
+function sidekickTabIdNamedBy(request: BrowserRouteRequest): number | undefined {
+  return sidekickTabIdOf(routeRequestTargetId(request));
 }
 
-function riderTabIdOf(targetId: string | undefined): number | undefined {
+function sidekickTabIdOf(targetId: string | undefined): number | undefined {
   return targetId && /^\d+$/.test(targetId) ? Number(targetId) : undefined;
 }
 
@@ -976,7 +976,7 @@ function resolveBrowserBaseUrl(params: {
     throw new Error("Host browser control is disabled by sandbox policy.");
   }
   if (!resolved.enabled) {
-    throw new Error("Browser control is disabled. Set browser.enabled=true in ~/.openclaw/openclaw.json.");
+    throw new Error("Browser control is disabled. Set browser.enabled=true in ~/.1p/1p.json.");
   }
   return undefined;
 }
@@ -1065,12 +1065,12 @@ export function createBrowserTool(opts?: {
       'A "tab not found" refusal names the cause (the id is not open, the browser stopped answering and was restarted, or the page stopped answering and was closed by the browser\'s recovery) and lists the open tabs; a page whose renderer is not answering fails a snapshot or screenshot within seconds with that diagnosis. Reload or close that tab instead of retrying the same call.',
       "Sandboxed agents may use `easy` and profiles linked to this Project without broad host-browser access.",
       "Use create_profile, link_profile, set_default_profile and delete_profile to manage them.",
-      "Routine browser work should stay unobserved. Use observe only when a person asks to watch, giving them a view-only noVNC link while automation continues on that same visible browser. Use start_login when they need mouse and keyboard control. During human control, status, tabs, snapshots, screenshots and console inspection remain available, but actions that could change the page are blocked. Easy's Hand back signal says the person is finished, releases the interaction lock and wakes this session; use finish_login when the person confirms through chat instead.",
-      'For a new human-input handoff, load the browser-login skill before calling start_login. In Easy webchat, make panels available first (tools_load({ tools: ["panels"] }) if needed); after a new start_login returns, call panels({ action: "open", kind: "browser", title: "Browser", url: "<returned url>" }) before saying the browser is ready. A text reply or ordinary link does not open a tab. Exception: when a browser-control-request asks you to upgrade an already-open View only browser tab, call only start_login and do not open another tab; the existing tab upgrades automatically.',
+      "Routine browser work should stay unobserved. Use observe only when a person asks to watch, giving them a view-only noVNC link while automation continues on that same visible browser. Use start_login when they need mouse and keyboard control. During human control, status, tabs, snapshots, screenshots and console inspection remain available, but actions that could change the page are blocked. Player One's Hand back signal says the person is finished, releases the interaction lock and wakes this session; use finish_login when the person confirms through chat instead.",
+      'For a new human-input handoff, load the browser-login skill before calling start_login. In Player One webchat, make panels available first (tools_load({ tools: ["panels"] }) if needed); after a new start_login returns, call panels({ action: "open", kind: "browser", title: "Browser", url: "<returned url>" }) before saying the browser is ready. A text reply or ordinary link does not open a tab. Exception: when a browser-control-request asks you to upgrade an already-open View only browser tab, call only start_login and do not open another tab; the existing tab upgrades automatically.',
       "start_login, observe and login_status return the persistent downloadDir and completed downloads with exact sourcePath values. Use login_status after a remote-browser download when the file must be inspected, processed or copied into a workspace.",
       'For the logged-in user browser on the local host, use profile="user". A supported Chromium-based browser (v144+) must be running. Use only when existing logins/cookies matter and the user is present.',
       'When a node-hosted browser proxy is available, the tool may auto-route to it. Pin a node with node=<id|name> or target="node".',
-      "When the person is talking to you from their own browser (Easy Rider in their Chrome, Brave or Edge), page work goes there on its own: the tab in front of them, signed in as them. They are asked before it is touched, may refuse, and see their browser's debugging banner while it is held. Every result from their browser carries browser=<its name>, so say which browser you worked in rather than assuming. Load easy-rider-use before working there; tabs lists all of their tabs and a targetId from it works in another one, open, focus and close need a tick of their own, and stop lets go of their browser rather than stopping it.",
+      "When the person is talking to you from their own browser (Sidekick in their Chrome, Brave or Edge), page work goes there on its own: the tab in front of them, signed in as them. They are asked before it is touched, may refuse, and see their browser's debugging banner while it is held. Every result from their browser carries browser=<its name>, so say which browser you worked in rather than assuming. Load sidekick-use before working there; tabs lists all of their tabs and a targetId from it works in another one, open, focus and close need a tick of their own, and stop lets go of their browser rather than stopping it.",
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
       'For actionable, self-resolving refs, use snapshotFormat="ai" with refs="aria" (Playwright aria-ref ids such as e12). snapshotFormat="aria" is inspection-only and returns raw Chrome AX node ids such as ax12, which cannot be passed to act. Requests containing refs are automatically normalised to snapshotFormat="ai".',
       "Use snapshot+act for UI automation. Avoid act:wait by default; use only in exceptional cases when no reliable UI state exists.",
@@ -1088,7 +1088,7 @@ export function createBrowserTool(opts?: {
       const projectDefaultProfile = browserToolDeps.getProjectDefaultBrowserProfile(projectId) ?? undefined;
       const projectProfileBindings = browserToolDeps.listProjectBrowserProfiles(projectId);
       const projectProfileNames = new Set([
-        DEFAULT_EASY_BROWSER_PROFILE_NAME,
+        DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME,
         ...projectProfileBindings.map((entry) => entry.profileName.toLowerCase()),
       ]);
       const isProjectProfile = (profileName: string | undefined) =>
@@ -1133,7 +1133,7 @@ export function createBrowserTool(opts?: {
        * their own, and the only way out was the `node=` nobody should have to
        * type. Found on mai, 2026-09-20, from an agent that had worked it out
        * for itself: "an oc_browser call with no node does not land on the
-       * Rider-paired browser even when the standing line shows Easy Rider".
+       * Sidekick-paired browser even when the standing line shows Sidekick".
        *
        * A profile the caller ASKED for still wins -- that is somebody naming a
        * managed browser on purpose. It is only the default, which nobody typed,
@@ -1222,7 +1222,7 @@ export function createBrowserTool(opts?: {
         });
       }
       if (action === "start_login") {
-        const name = requireProfileName(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME);
+        const name = requireProfileName(profile ?? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME);
         await assertHostBrowserProfile(name);
         return jsonResult(
           await browserToolDeps.startBrowserLogin({
@@ -1236,7 +1236,7 @@ export function createBrowserTool(opts?: {
         );
       }
       if (action === "observe") {
-        const name = requireProfileName(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME);
+        const name = requireProfileName(profile ?? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME);
         await assertHostBrowserProfile(name);
         return jsonResult(
           await browserToolDeps.startBrowserObserve({
@@ -1250,11 +1250,11 @@ export function createBrowserTool(opts?: {
         );
       }
       if (action === "login_status") {
-        const name = requireProfileName(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME);
+        const name = requireProfileName(profile ?? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME);
         return jsonResult(browserToolDeps.getBrowserLoginStatus(name) ?? { active: false, profile: name });
       }
       if (action === "finish_login") {
-        const name = requireProfileName(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME);
+        const name = requireProfileName(profile ?? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME);
         return jsonResult(
           await browserToolDeps.finishBrowserLogin({
             profile: name,
@@ -1295,7 +1295,7 @@ export function createBrowserTool(opts?: {
         target = "host";
       }
 
-      const effectiveHostProfile = profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME;
+      const effectiveHostProfile = profile ?? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME;
       if (
         target === "host" &&
         opts?.allowHostControl === false &&
@@ -1318,8 +1318,8 @@ export function createBrowserTool(opts?: {
        *
        * The project default was still riding along after the routing picked
        * their browser, and the extension refused it by name:
-       * `RIDER_INVALID_PARAMS: This browser has one profile, "rider-browser"`.
-       * The agent then did as that message said, passed `rider-browser`, and
+       * `SIDEKICK_INVALID_PARAMS: This browser has one profile, "sidekick-browser"`.
+       * The agent then did as that message said, passed `sidekick-browser`, and
        * got a MANAGED browser's error listing profiles that were not theirs --
        * two confusing messages for one wrong argument. Live on mai,
        * 2026-09-20, immediately after the routing itself was fixed.
@@ -1336,7 +1336,7 @@ export function createBrowserTool(opts?: {
       // not per caller. The extension answers what it serves in one round trip,
       // which is what Observe only can serve and what keeps the masking on, so
       // that is where every call starts; the one refusal that names a gap
-      // (`RIDER_UNKNOWN_COMMAND`) escalates to the whole protocol below. `relay`
+      // (`SIDEKICK_UNKNOWN_COMMAND`) escalates to the whole protocol below. `relay`
       // survives only as an override for somebody debugging a browser: true
       // attaches from the first call, false holds to the extension's own routes
       // and lets its refusal through as itself. Ordinary work passes neither.
@@ -1346,7 +1346,7 @@ export function createBrowserTool(opts?: {
       const relayRefusal = BROWSER_RELAY_REFUSED_ACTIONS.get(action);
       if (wantsRelay && !nodeTarget) {
         throw new Error(
-          "relay drives a person's own browser (Easy Rider in their Chrome, Brave or Edge), " +
+          "relay drives a person's own browser (Sidekick in their Chrome, Brave or Edge), " +
             "and this chat is not reaching one. Name it with node=<id|name>.",
         );
       }
@@ -1386,7 +1386,7 @@ export function createBrowserTool(opts?: {
         return jsonResult({ ok: true, nodeId: nodeTarget.nodeId, detached: true });
       }
 
-      const namedTabId = riderTabIdOf(typeof params.targetId === "string" ? params.targetId.trim() : undefined);
+      const namedTabId = sidekickTabIdOf(typeof params.targetId === "string" ? params.targetId.trim() : undefined);
       let relay: BrowserRelaySession | null =
         nodeTarget && wantsRelay
           ? await openBrowserRelay({
@@ -1405,17 +1405,17 @@ export function createBrowserTool(opts?: {
             allowHostControl: opts?.allowHostControl,
             allowProjectHostControl:
               resolvedTarget === "host" &&
-              (action === "profiles" || isProjectProfile(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME)),
+              (action === "profiles" || isProjectProfile(profile ?? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME)),
           });
 
       const runOverRelay = async (session: BrowserRelaySession, request: BrowserRouteRequest) => {
         // A request that names the person's tab by its extension id runs
         // against it under its protocol id, and the answer names it by the
-        // extension id again (`riderTabIdNamedBy`); `relayFor` has already put
+        // extension id again (`sidekickTabIdNamedBy`); `relayFor` has already put
         // the attachment on that tab.
         const attachedTab = session.endpoint.tabId;
         const routed =
-          attachedTab !== undefined && riderTabIdNamedBy(request) === attachedTab
+          attachedTab !== undefined && sidekickTabIdNamedBy(request) === attachedTab
             ? withRouteTargetId(request, session.endpoint.targetId)
             : request;
         try {
@@ -1438,7 +1438,7 @@ export function createBrowserTool(opts?: {
       // The attachment a request runs on: the one up already, unless the
       // request names another of the person's tabs, which moves it there.
       const relayFor = async (target: BrowserNodeTarget, request: BrowserRouteRequest) => {
-        const tabId = riderTabIdNamedBy(request);
+        const tabId = sidekickTabIdNamedBy(request);
         if (relay && (tabId === undefined || relay.endpoint.tabId === tabId)) {
           return relay;
         }
@@ -1481,7 +1481,7 @@ export function createBrowserTool(opts?: {
                 profile: request.profile,
                 // So the browser keeps a tab per chat: a request that names no
                 // tab is about the one THIS chat was in, or the one in front.
-                chat: riderChatToken(opts?.agentSessionKey),
+                chat: sidekickChatToken(opts?.agentSessionKey),
               });
               const mapping = await persistProxyFiles(proxy.files);
               applyProxyPaths(proxy.result, mapping);
@@ -1495,7 +1495,7 @@ export function createBrowserTool(opts?: {
               // for. Anything else is their refusal or a real failure and is
               // passed straight up, as is everything when a caller debugging
               // this browser asked to be held to the extension's own routes.
-              if (relayRefusal || holdToProxy || readNodeErrorCode(err) !== RIDER_UNKNOWN_COMMAND) {
+              if (relayRefusal || holdToProxy || readNodeErrorCode(err) !== SIDEKICK_UNKNOWN_COMMAND) {
                 throw err;
               }
               return await runOverRelay(await relayFor(nodeTarget, request), request);

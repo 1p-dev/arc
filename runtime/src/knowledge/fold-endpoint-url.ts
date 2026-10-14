@@ -3,7 +3,7 @@
  *
  * Split out of `fold-client.ts` because "is this endpoint ours" is a question
  * cheap modules need to answer. `context-sources/store.ts` is one: it is the
- * whole of the `easy/plugin-sdk/context-sources` seam, a deliberately tiny
+ * whole of the `player-one/plugin-sdk/context-sources` seam, a deliberately tiny
  * graph of 17 modules, and reaching this fact through the Fold client took that
  * graph to 3,507 -- the HTTP client, the request gate, the credential migration
  * and the vault behind it (measured 2026-09-03, before the split). The URL is
@@ -12,14 +12,14 @@
  */
 
 import { readFileSync } from "node:fs";
-import { resolveEasyConfigPath } from "../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /**
  * The once-read endpoint config, held on the process rather than in module
  * scope.
  *
- * Plugin code reaches this through `easy/plugin-sdk/*`, which the plugin loader
+ * Plugin code reaches this through `player-one/plugin-sdk/*`, which the plugin loader
  * evaluates in its own graph. Two module scopes would mean two config caches,
  * read at different moments: one graph can answer `isFoldConfigured()` true
  * while the other answers false for the same process, and the two never
@@ -36,11 +36,11 @@ type FoldEndpointUrlState = {
 };
 
 const state = resolveGlobalSingleton<FoldEndpointUrlState>(
-  Symbol.for("easy.knowledge.fold-endpoint-url.state"),
+  Symbol.for("player-one.knowledge.fold-endpoint-url.state"),
   () => ({ configCache: undefined }),
 );
 
-function readFoldConfigFromEasy(): FoldConfigBlock {
+function readFoldConfigFromPlayerOne(): FoldConfigBlock {
   if (state.configCache !== undefined) {
     return state.configCache;
   }
@@ -48,7 +48,7 @@ function readFoldConfigFromEasy(): FoldConfigBlock {
     // The config path is resolved by the canon, never spelled out: k8s and bare
     // metal put it in different places. Read once and cached below, so an
     // operator's edit needs a restart.
-    const raw = readFileSync(resolveEasyConfigPath(), "utf-8");
+    const raw = readFileSync(resolvePlayerOneConfigPath(), "utf-8");
     const parsed = JSON.parse(raw) as { fold?: { url?: unknown; healthSweepMinutes?: unknown } };
     const url = typeof parsed?.fold?.url === "string" && parsed.fold.url.trim() ? parsed.fold.url.trim() : null;
     const minutes = parsed?.fold?.healthSweepMinutes;
@@ -66,14 +66,14 @@ export function resolveFoldUrl(): string | null {
   // The URL is non-secret routing metadata. Credential resolution and legacy
   // token migration are owned by fold-endpoint-credentials.
   const envUrl = process.env.FOLD_URL?.trim() || null;
-  return envUrl ?? readFoldConfigFromEasy().url;
+  return envUrl ?? readFoldConfigFromPlayerOne().url;
 }
 
 export function isFoldConfigured(): boolean {
   return Boolean(resolveFoldUrl());
 }
 
-/** The resolved Fold endpoint URL (env-first, openclaw.json fallback),
+/** The resolved Fold endpoint URL (env-first, 1p.json fallback),
  *  trailing-slash-normalised. Null when unconfigured. Lets callers compare a
  *  stored `fold_endpoint_url` against the endpoint the client actually talks
  *  to -- healing a binding against the WRONG endpoint on multi-endpoint
@@ -83,20 +83,20 @@ export function getFoldBaseUrl(): string | null {
   return url ? url.replace(/\/+$/, "") : null;
 }
 
-/** How often the unindexed sweep runs, in minutes. `EASY_FOLD_HEALTH_SWEEP_MINUTES`
+/** How often the unindexed sweep runs, in minutes. `PLAYER_ONE_FOLD_HEALTH_SWEEP_MINUTES`
  *  first, then `fold.healthSweepMinutes` in the config file, then null for the
  *  caller's default. Zero or negative means the operator turned it off, and is
  *  returned as 0 rather than folded into "unset" -- the difference between
  *  "disable this" and "say nothing" is the whole reason the knob exists. */
 export function resolveFoldHealthSweepMinutes(): number | null {
-  const raw = process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES?.trim();
+  const raw = process.env.PLAYER_ONE_FOLD_HEALTH_SWEEP_MINUTES?.trim();
   if (raw) {
     const parsed = Number(raw);
     if (Number.isFinite(parsed)) {
       return parsed <= 0 ? 0 : parsed;
     }
   }
-  const configured = readFoldConfigFromEasy().healthSweepMinutes;
+  const configured = readFoldConfigFromPlayerOne().healthSweepMinutes;
   if (configured === null) {
     return null;
   }

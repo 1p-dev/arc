@@ -54,7 +54,7 @@ type Subscriber = (event: CredentialDegradationEvent) => void;
 
 const log = createSubsystemLogger("secrets");
 
-const STATE_KEY = Symbol.for("openclaw.credentialDegradationState");
+const STATE_KEY = Symbol.for("player-one.credentialDegradationState");
 
 const sharedState = resolveGlobalSingleton(STATE_KEY, () => ({
   subscribers: new Set<Subscriber>(),

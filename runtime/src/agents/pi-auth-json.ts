@@ -27,14 +27,14 @@ async function readAuthJson(filePath: string): Promise<AuthJsonShape> {
 /**
  * pi-coding-agent's ModelRegistry/AuthStorage expects credentials in auth.json.
  *
- * Easy stores credentials in auth-profiles.json instead. This helper
+ * Player One stores credentials in auth-profiles.json instead. This helper
  * bridges all credentials into agentDir/auth.json so pi-coding-agent can
  * (a) consider providers authenticated and (b) include built-in models in its
  * registry/catalog output.
  *
  * Syncs all credential types: api_key, token (as api_key), and oauth.
  *
- * @deprecated Runtime auth now comes from Easy auth-profiles snapshots.
+ * @deprecated Runtime auth now comes from Player One auth-profiles snapshots.
  */
 export async function ensurePiAuthJsonFromAuthProfiles(agentDir: string): Promise<{
   wrote: boolean;

@@ -1,18 +1,18 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { isDiagnosticsEnabled } from "easy/plugin-sdk/infra-runtime";
-import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
-import { readJsonBodyWithLimit } from "easy/plugin-sdk/infra-runtime";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { defaultRuntime } from "easy/plugin-sdk/runtime-env";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { isDiagnosticsEnabled } from "player-one/plugin-sdk/infra-runtime";
+import { formatErrorMessage } from "player-one/plugin-sdk/infra-runtime";
+import { readJsonBodyWithLimit } from "player-one/plugin-sdk/infra-runtime";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { defaultRuntime } from "player-one/plugin-sdk/runtime-env";
 import {
   logWebhookError,
   logWebhookProcessed,
   logWebhookReceived,
   startDiagnosticHeartbeat,
   stopDiagnosticHeartbeat,
-} from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/text-runtime";
 import * as grammy from "grammy";
 import { resolveTelegramAllowedUpdates } from "./allowed-updates.js";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
@@ -99,7 +99,7 @@ function hasValidTelegramWebhookSecret(secretHeader: string | undefined, expecte
 export async function startTelegramWebhook(opts: {
   token: string;
   accountId?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   path?: string;
   port?: number;
   host?: string;

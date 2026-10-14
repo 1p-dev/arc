@@ -1,10 +1,10 @@
 import { failCdpRelayEndpointForNode } from "../browser/cdp-relay/registry.js";
-import { readRiderModeFromCaps } from "../infra/rider-mode.js";
-import { riderComputerName } from "../infra/rider-node-prompt.js";
+import { readSidekickModeFromCaps } from "../infra/sidekick-mode.js";
+import { sidekickComputerName } from "../infra/sidekick-node-prompt.js";
 import { removeRemoteNodeInfo } from "../infra/skills-remote.js";
 import { recordNodeDisconnect } from "./node-last-disconnect.js";
 import type { NodeRegistry } from "./node-registry.js";
-import { announceRiderConnectionChange } from "./rider-mode-entry.js";
+import { announceSidekickConnectionChange } from "./sidekick-mode-entry.js";
 import { clearInstanceOverviewNodeWatcher } from "./server/instance-overview-events.js";
 
 /**
@@ -37,11 +37,11 @@ export function teardownNodeConnection(params: {
   }
   recordNodeDisconnect(nodeId);
   if (session) {
-    const mode = readRiderModeFromCaps(session.caps);
-    announceRiderConnectionChange({
+    const mode = readSidekickModeFromCaps(session.caps);
+    announceSidekickConnectionChange({
       nodeId,
       connected: false,
-      computer: riderComputerName(session),
+      computer: sidekickComputerName(session),
       ...(mode ? { mode } : {}),
     });
   }

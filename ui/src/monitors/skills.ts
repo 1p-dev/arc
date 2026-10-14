@@ -62,17 +62,17 @@ export type SkillCategory = "system" | "custom";
  * Map a skill to an operator-facing category. Two buckets on the global page:
  *
  *   Custom  -- operator-authored skills, identified by *where they live*: the
- *              `~/.openclaw/custom-skills` dir, the personal/project agent-skills
+ *              `~/.1p/custom-skills` dir, the personal/project agent-skills
  *              dirs, and per-agent workspace skills.
- *   System  -- everything else. Easy reserves the managed dir
- *              (`~/.openclaw/skills`) for "system and plugin-bundled skills" and
+ *   System  -- everything else. Player One reserves the managed dir
+ *              (`~/.1p/skills`) for "system and plugin-bundled skills" and
  *              operators are forbidden from installing there, so anything in the
- *              managed / plugin-extra / openclaw-bundled dirs is platform. This
+ *              managed / plugin-extra / player-one-bundled dirs is platform. This
  *              deliberately classifies *stale* platform skills too -- e.g. a
  *              deprecated `agent-core` left behind in the managed dir after the
  *              agent-core -> nano-* migration is still System, not Custom.
  *
- * Source values are set in openclaw/src/agents/skills/workspace.ts. Per-agent
+ * Source values are set in player-one/src/agents/skills/workspace.ts. Per-agent
  * skills are managed on the agent page, so there is no separate Agent bucket.
  */
 /**
@@ -95,12 +95,12 @@ export function skillCategory(skill: SkillEntry): SkillCategory {
   if (/[\\/]custom-skills[\\/]/.test(baseDir)) return "custom";
   if (src.includes("personal") || src.includes("project")) return "custom";
   if (src.includes("workspace")) return "custom";
-  // Platform-reserved dirs: managed, plugin-extra, openclaw-bundled.
+  // Platform-reserved dirs: managed, plugin-extra, player-one-bundled.
   return "system";
 }
 
 // ---------------------------------------------------------------------------
-// Response shapes from Easy runtime
+// Response shapes from Player One runtime
 // ---------------------------------------------------------------------------
 
 interface SkillsStatusPayload {
@@ -115,7 +115,7 @@ interface SkillsStatusPayload {
 
 export class SkillsMonitor extends ResourceMonitor<SkillsState> {
   // Subscribe to the polled orchestration event stream for `skills.updated`
-  // so freshly-installed pack skills (dropped into ~/.openclaw/skills/
+  // so freshly-installed pack skills (dropped into ~/.1p/skills/
   // during a forge commit) surface in the UI without a manual reload.
   // `skills.updated` fires whenever the plugin's refreshSkillIndex runs.
   // Also refresh on agents.updated because agent creation installs pack

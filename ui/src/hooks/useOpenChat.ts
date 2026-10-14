@@ -15,7 +15,7 @@ import { afterNextPaint, beginChatSurfaceNavigation, pushSidebarChatHistoryEntry
  * 2026-09-16: "the whole chat-input/stream reloads entirely"). A bare route
  * change did none of that.
  *
- * Inside the Easy Rider panel the route is the panel's own, so the final step
+ * Inside the Sidekick panel the route is the panel's own, so the final step
  * goes through the opener the panel provides (ChatOpenerContext) rather than
  * a `/chat/...` entry the panel's route guard would only bounce; the hidden
  * transcript then comes back on the panel's route commit, as it does under

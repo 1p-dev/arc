@@ -32,23 +32,23 @@ beforeAll(async () => {
   }
 });
 
-// The workspace dir hangs off the config home (`resolveEasyConfigHome`), so it
+// The workspace dir hangs off the config home (`resolvePlayerOneConfigHome`), so it
 // follows the config-home ladder exactly. 03652c89d ("feat(canon): [BEHAVIOUR]
-// fresh installs are born on the Easy names") flipped the neither-exists end of
+// fresh installs are born on the Player One names") flipped the neither-exists end of
 // that ladder: a FRESH home is born on `.easy`, while an existing `.openclaw`
 // still wins and is never moved. Both ends are pinned below against real
-// directories -- the fresh case needs a home that provably has no `.openclaw`
+// directories -- the fresh case needs a home that provably has no `.1p`
 // in it, which a literal path on the test host cannot promise.
 describe("resolveDefaultAgentWorkspaceDir", () => {
-  it("uses EASY_HOME for default workspace resolution, born on the Easy name", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "easy-workspace-fresh-"));
+  it("uses PLAYER_ONE_HOME for default workspace resolution, born on the Player One name", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-fresh-"));
     try {
       const dir = resolveDefaultAgentWorkspaceDir({
-        EASY_HOME: home,
+        PLAYER_ONE_HOME: home,
         HOME: "/home/other",
       } as NodeJS.ProcessEnv);
 
-      expect(dir).toBe(path.join(path.resolve(home), ".easy", "workspace"));
+      expect(dir).toBe(path.join(path.resolve(home), ".1p", "workspace"));
     } finally {
       await fs.rm(home, { recursive: true, force: true });
     }
@@ -57,24 +57,24 @@ describe("resolveDefaultAgentWorkspaceDir", () => {
   // The other end of the same ladder, and the reason the fresh default is safe:
   // an existing install keeps its old name for ever. Without this case the flip
   // left the resolver's old-wins branch unpinned here.
-  it("uses EASY_HOME and keeps an existing .openclaw for default workspace resolution", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "easy-workspace-existing-"));
+  it("uses PLAYER_ONE_HOME and keeps an existing .1p for default workspace resolution", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-existing-"));
     try {
-      await fs.mkdir(path.join(home, ".openclaw"), { recursive: true });
+      await fs.mkdir(path.join(home, ".1p"), { recursive: true });
 
       const dir = resolveDefaultAgentWorkspaceDir({
-        EASY_HOME: home,
+        PLAYER_ONE_HOME: home,
         HOME: "/home/other",
       } as NodeJS.ProcessEnv);
 
-      expect(dir).toBe(path.join(path.resolve(home), ".openclaw", "workspace"));
+      expect(dir).toBe(path.join(path.resolve(home), ".1p", "workspace"));
     } finally {
       await fs.rm(home, { recursive: true, force: true });
     }
   });
 });
 
-const WORKSPACE_STATE_PATH_SEGMENTS = [".openclaw", "workspace-state.json"] as const;
+const WORKSPACE_STATE_PATH_SEGMENTS = [".1p", "workspace-state.json"] as const;
 
 async function readWorkspaceState(dir: string): Promise<{
   version: number;
@@ -121,7 +121,7 @@ function expectSubagentAllowedBootstrapNames(files: WorkspaceBootstrapFile[]) {
 
 describe("ensureAgentWorkspace", () => {
   it("creates BOOTSTRAP.md and records a seeded marker for brand new workspaces", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
 
     await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
 
@@ -137,7 +137,7 @@ describe("ensureAgentWorkspace", () => {
   // sites to it and this case tests the guard rather than the test's own
   // argument.
   it("never seeds bootstrap files for the passthrough agent, even with ensureBootstrapFiles", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
 
     const result = await ensureAgentWorkspace({
       dir: tempDir,
@@ -155,7 +155,7 @@ describe("ensureAgentWorkspace", () => {
     // Without this the case above passes just as well against a function that
     // seeds nothing at all, and "the passthrough workspace stayed bare" would
     // be true for the wrong reason.
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
 
     const result = await ensureAgentWorkspace({
       dir: tempDir,
@@ -168,7 +168,7 @@ describe("ensureAgentWorkspace", () => {
   });
 
   it("recovers partial initialization by creating BOOTSTRAP.md when marker is missing", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
     await writeWorkspaceFile({ dir: tempDir, name: DEFAULT_AGENTS_FILENAME, content: "existing" });
 
     await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
@@ -177,7 +177,7 @@ describe("ensureAgentWorkspace", () => {
   });
 
   it("does not recreate BOOTSTRAP.md after completion, even when a core file is recreated", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
     await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
     await writeWorkspaceFile({ dir: tempDir, name: DEFAULT_USER_FILENAME, content: "custom" });
     await fs.unlink(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME));
@@ -198,7 +198,7 @@ describe("ensureAgentWorkspace", () => {
   // facts to USER.md, which nothing reads, so a person who came back to finish
   // setting up got an empty contact card and no language.
   it("replaces a stale BOOTSTRAP.md with this build's while onboarding is unfinished", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
     await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
     const current = await fs.readFile(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME), "utf-8");
     expect(current).not.toContain("USER.md");
@@ -214,7 +214,7 @@ describe("ensureAgentWorkspace", () => {
   });
 
   it("leaves a BOOTSTRAP.md alone once setup is recorded as complete", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
     await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
     const statePath = path.join(tempDir, ...WORKSPACE_STATE_PATH_SEGMENTS);
     await fs.writeFile(
@@ -233,7 +233,7 @@ describe("ensureAgentWorkspace", () => {
   });
 
   it("does not re-seed BOOTSTRAP.md for legacy completed workspaces without state marker", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
     await writeWorkspaceFile({ dir: tempDir, name: DEFAULT_USER_FILENAME, content: "custom" });
 
     await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
@@ -247,7 +247,7 @@ describe("ensureAgentWorkspace", () => {
   });
 
   it("treats memory-backed workspaces as existing even when template files are missing", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
     await fs.mkdir(path.join(tempDir, "memory"), { recursive: true });
     await fs.writeFile(path.join(tempDir, "memory", "2026-02-25.md"), "# Daily log\nSome notes");
     await fs.writeFile(path.join(tempDir, "MEMORY.md"), "# Long-term memory\nImportant stuff");
@@ -265,7 +265,7 @@ describe("ensureAgentWorkspace", () => {
   });
 
   it("treats git-backed workspaces as existing even when template files are missing", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
     await fs.mkdir(path.join(tempDir, ".git"), { recursive: true });
     await fs.writeFile(path.join(tempDir, ".git", "HEAD"), "ref: refs/heads/main\n");
 
@@ -275,8 +275,8 @@ describe("ensureAgentWorkspace", () => {
   });
 
   it("migrates legacy onboardingCompletedAt markers to setupCompletedAt", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
-    await fs.mkdir(path.join(tempDir, ".openclaw"), { recursive: true });
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
+    await fs.mkdir(path.join(tempDir, ".1p"), { recursive: true });
     await fs.writeFile(
       path.join(tempDir, ...WORKSPACE_STATE_PATH_SEGMENTS),
       JSON.stringify({
@@ -306,7 +306,7 @@ describe("loadWorkspaceBootstrapFiles", () => {
   };
 
   it("includes MEMORY.md when present", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
     await writeWorkspaceFile({ dir: tempDir, name: "MEMORY.md", content: "memory" });
 
     const files = await loadWorkspaceBootstrapFiles(tempDir);
@@ -314,7 +314,7 @@ describe("loadWorkspaceBootstrapFiles", () => {
   });
 
   it("includes memory.md when MEMORY.md is absent", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
     await writeWorkspaceFile({ dir: tempDir, name: "memory.md", content: "alt" });
 
     const files = await loadWorkspaceBootstrapFiles(tempDir);
@@ -325,11 +325,11 @@ describe("loadWorkspaceBootstrapFiles", () => {
     // What an agent knows about the operator is on the operator's contact card
     // (operator ruling, 2026-09-23); a USER.md from before stays on disk as it
     // was and reaches no prompt.
-    const fresh = await makeTempWorkspace("openclaw-workspace-");
+    const fresh = await makeTempWorkspace("player-one-workspace-");
     await ensureAgentWorkspace({ dir: fresh, ensureBootstrapFiles: true, agentId: "ada" });
     await expect(fs.access(path.join(fresh, DEFAULT_USER_FILENAME))).rejects.toMatchObject({ code: "ENOENT" });
 
-    const old = await makeTempWorkspace("openclaw-workspace-");
+    const old = await makeTempWorkspace("player-one-workspace-");
     await writeWorkspaceFile({ dir: old, name: DEFAULT_USER_FILENAME, content: "# About the operator" });
     const files = await loadWorkspaceBootstrapFiles(old);
     expect(files.map((file) => file.name)).not.toContain(DEFAULT_USER_FILENAME);
@@ -337,7 +337,7 @@ describe("loadWorkspaceBootstrapFiles", () => {
   });
 
   it("omits memory entries when no memory files exist", async () => {
-    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
 
     const files = await loadWorkspaceBootstrapFiles(tempDir);
     expect(getMemoryEntries(files)).toHaveLength(0);
@@ -347,7 +347,7 @@ describe("loadWorkspaceBootstrapFiles", () => {
     if (process.platform === "win32") {
       return;
     }
-    const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-workspace-hardlink-"));
+    const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-hardlink-"));
     try {
       const workspaceDir = path.join(rootDir, "workspace");
       const outsideDir = path.join(rootDir, "outside");

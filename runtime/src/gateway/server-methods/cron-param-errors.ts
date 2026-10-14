@@ -187,7 +187,7 @@ export function cronParamsErrorMessage(params: {
  * copied them into an `agentTurn` payload -- and a patch that carries no
  * payload has nothing to copy them into, so `{ patch: { model: "x" } }`
  * normalises to `{}`, passes the schema, and used to answer ok with the job
- * untouched. `easy cron edit <id>` with no flags landed in the same place.
+ * untouched. `1p cron edit <id>` with no flags landed in the same place.
  * A caller that asked for a change and got ok is owed a refusal, not silence.
  */
 export function cronEmptyPatchMessage(input: { method: string; schema: unknown; rawPatch: unknown }): string {

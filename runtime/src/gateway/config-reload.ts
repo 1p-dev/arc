@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import chokidar from "chokidar";
-import type { EasyConfig, ConfigFileSnapshot, GatewayReloadMode } from "../config/config.js";
+import type { PlayerOneConfig, ConfigFileSnapshot, GatewayReloadMode } from "../config/config.js";
 import { formatConfigIssueLines } from "../config/issue-format.js";
 import { isPlainObject } from "../utils.js";
 import { buildGatewayReloadPlan, type GatewayReloadPlan } from "./config-reload-plan.js";
@@ -62,7 +62,7 @@ export function diffConfigPaths(prev: unknown, next: unknown, prefix = ""): stri
   return [prefix || "<root>"];
 }
 
-export function resolveGatewayReloadSettings(cfg: EasyConfig): GatewayReloadSettings {
+export function resolveGatewayReloadSettings(cfg: PlayerOneConfig): GatewayReloadSettings {
   const rawMode = cfg.gateway?.reload?.mode;
   const mode =
     rawMode === "off" || rawMode === "restart" || rawMode === "hot" || rawMode === "hybrid"
@@ -78,18 +78,18 @@ export function resolveGatewayReloadSettings(cfg: EasyConfig): GatewayReloadSett
 
 export type GatewayConfigReloader = {
   applyChannelSourceConfig: (params: {
-    previousSourceConfig: EasyConfig;
-    sourceConfig: EasyConfig;
+    previousSourceConfig: PlayerOneConfig;
+    sourceConfig: PlayerOneConfig;
   }) => Promise<boolean>;
   stop: () => Promise<void>;
 };
 
 export function startGatewayConfigReloader(opts: {
   /** Unresolved, disk-shaped config used as the baseline for file snapshot diffs. */
-  initialSourceConfig: EasyConfig;
+  initialSourceConfig: PlayerOneConfig;
   readSnapshot: () => Promise<ConfigFileSnapshot>;
-  onHotReload: (plan: GatewayReloadPlan, nextConfig: EasyConfig) => Promise<void>;
-  onRestart: (plan: GatewayReloadPlan, nextConfig: EasyConfig) => void | Promise<void>;
+  onHotReload: (plan: GatewayReloadPlan, nextConfig: PlayerOneConfig) => Promise<void>;
+  onRestart: (plan: GatewayReloadPlan, nextConfig: PlayerOneConfig) => void | Promise<void>;
   log: {
     info: (msg: string) => void;
     warn: (msg: string) => void;
@@ -121,7 +121,7 @@ export function startGatewayConfigReloader(opts: {
   const schedule = () => {
     scheduleAfter(settings.debounceMs);
   };
-  const queueRestart = async (plan: GatewayReloadPlan, nextConfig: EasyConfig): Promise<boolean> => {
+  const queueRestart = async (plan: GatewayReloadPlan, nextConfig: PlayerOneConfig): Promise<boolean> => {
     if (restartQueued) {
       return true;
     }
@@ -174,7 +174,7 @@ export function startGatewayConfigReloader(opts: {
   };
 
   const applyChangedSnapshot = async (
-    nextConfig: EasyConfig,
+    nextConfig: PlayerOneConfig,
     changedPaths: string[],
     commit?: (nextSettings: GatewayReloadSettings) => void,
   ): Promise<boolean> => {
@@ -224,7 +224,7 @@ export function startGatewayConfigReloader(opts: {
     return true;
   };
 
-  const applySnapshot = (nextConfig: EasyConfig) =>
+  const applySnapshot = (nextConfig: PlayerOneConfig) =>
     serializeApply(async () => {
       await applyChangedSnapshot(nextConfig, diffConfigPaths(currentConfig, nextConfig));
     });

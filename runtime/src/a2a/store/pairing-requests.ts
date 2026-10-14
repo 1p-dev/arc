@@ -24,7 +24,7 @@
 
 import crypto from "node:crypto";
 import type { A2aGrantDirection } from "../../canon/a2a-grant-state.js";
-import { runEasyDbWrite } from "../../easy-db/database.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { recordFailedPairingAttempt } from "../../infra/pairing-attempts.js";
 import { pruneUnapprovedA2aPeers } from "./peers.js";
 import { db, type Row, rowToPairingRequest } from "./rows.js";
@@ -89,11 +89,11 @@ export async function createA2aPairingRequest(params: {
 }): Promise<A2aPairingRequest> {
   const now = (params.now ?? Date.now)();
   const requestId = crypto.randomUUID();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         // `code_hash` is a wire 3 column, NOT NULL and unused: see
-        // `ensureA2aPairingProofColumns` in `easy-db/schema.ts`.
+        // `ensureA2aPairingProofColumns` in `player-one-db/schema.ts`.
         `INSERT INTO a2a_pairing_requests
            (request_id, direction, grantee_peer_id, publication_id, code_hash,
             return_origin, code, remote_request_id,
@@ -168,7 +168,7 @@ export function readA2aPairingRequestCode(requestId: string, now: () => number =
  * already consumed. An approved row's proofs are never rewritten.
  */
 export async function recordA2aPairingRequesterProof(params: { requestId: string; proof: string }): Promise<boolean> {
-  const result = await runEasyDbWrite(() =>
+  const result = await runPlayerOneDbWrite(() =>
     db()
       .prepare("UPDATE a2a_pairing_requests SET requester_proof = ? WHERE request_id = ? AND owner_proof IS NULL")
       .run(params.proof, params.requestId),
@@ -186,7 +186,7 @@ export async function recordA2aPairingRequesterProof(params: { requestId: string
  * it goes at its expiry.
  */
 export async function consumeA2aPairingRequest(params: { requestId: string; ownerProof: string }): Promise<boolean> {
-  const result = await runEasyDbWrite(() =>
+  const result = await runPlayerOneDbWrite(() =>
     db()
       .prepare("UPDATE a2a_pairing_requests SET owner_proof = ? WHERE request_id = ? AND owner_proof IS NULL")
       .run(params.ownerProof, params.requestId),
@@ -195,7 +195,7 @@ export async function consumeA2aPairingRequest(params: { requestId: string; owne
 }
 
 export async function deleteA2aPairingRequest(requestId: string): Promise<void> {
-  await runEasyDbWrite(() => db().prepare("DELETE FROM a2a_pairing_requests WHERE request_id = ?").run(requestId));
+  await runPlayerOneDbWrite(() => db().prepare("DELETE FROM a2a_pairing_requests WHERE request_id = ?").run(requestId));
 }
 
 /**
@@ -217,7 +217,7 @@ export async function chargeFailedA2aPairingAttempt(params: {
     await deleteA2aPairingRequest(params.request.requestId);
     return "burned";
   }
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare("UPDATE a2a_pairing_requests SET attempts = ? WHERE request_id = ?")
       .run(outcome.attempts, params.request.requestId),
@@ -249,7 +249,7 @@ export async function pruneExpiredA2aPairingRequests(
   now: () => number = Date.now,
 ): Promise<{ requests: number; peers: number }> {
   const at = now();
-  const result = await runEasyDbWrite(() =>
+  const result = await runPlayerOneDbWrite(() =>
     db().prepare("DELETE FROM a2a_pairing_requests WHERE expires_at <= ?").run(at),
   );
   const peers = await pruneUnapprovedA2aPeers();

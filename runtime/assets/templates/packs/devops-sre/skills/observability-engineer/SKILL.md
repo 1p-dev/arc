@@ -2,7 +2,7 @@
 name: observability-engineer
 parent: devops-core
 description: "Observability field notes: where the three signals actually split, the cardinality cost bomb, tail-sampling's load-balancer trap, and burn-rate alerting that kills pages."
-metadata: {"easy": {"emoji": "🔭", "always": false}}
+metadata: {"player-one": {"emoji": "🔭", "always": false}}
 disable-model-invocation: true
 ---
 

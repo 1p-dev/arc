@@ -9,12 +9,12 @@
  *
  * Every path resolves through the canon's agents dir, so the same code finds
  * the same files on a k8s tenant (`/data/state/agents`) and on bare metal
- * (`~/.openclaw/agents`).
+ * (`~/.1p/agents`).
  */
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { resolveEasyAgentsDir, resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneAgentsDir, resolvePlayerOneStateDir } from "../canon/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
 import { resolveSessionEntryAnyNamespace } from "../config/sessions/store.js";
 
@@ -68,7 +68,7 @@ export type SessionSummary = {
 };
 
 function agentsDir(): string {
-  return resolveEasyAgentsDir();
+  return resolvePlayerOneAgentsDir();
 }
 
 /** The store namespace for one agent's sessions. */
@@ -186,7 +186,7 @@ export async function resolveSessionFile(meta: SessionMeta, sessionKey: string):
   if (meta.sessionFile) {
     const absPath = path.isAbsolute(meta.sessionFile)
       ? meta.sessionFile
-      : path.join(resolveEasyStateDir(), meta.sessionFile);
+      : path.join(resolvePlayerOneStateDir(), meta.sessionFile);
     try {
       await fs.access(absPath);
       return absPath;

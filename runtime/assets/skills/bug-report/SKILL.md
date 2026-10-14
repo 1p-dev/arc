@@ -3,7 +3,7 @@ name: bug-report
 description: "Submit a private, privacy-checked bug report or feature request for an unresolved Player One fault, after heal and the Admin panel update check have not fixed it. Not for general AI help, third-party service problems, or bypassing CAPTCHA or Cloudflare."
 tags: [bug, report, fault, feature-request, support, ticket, escalate, privacy, platform-issue, broken]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F41E"
     always: false
 disable-model-invocation: true
@@ -72,7 +72,7 @@ You run **server-side**. You are not in the user's browser: there is **no `windo
 
 - When the latest webchat message carries a **site-context marker** (`path`, `markers`; see `ui-assistant`), use it for the page context. The marker may be absent, including in the full chat view. Without a current safe marker, ask which screen they are on, not for their full browser address. Use a generic page name or a static root-relative path only, with query strings, fragments, dynamic IDs and account-specific values removed.
 - The **client's name and email** are not yours to look up. The user supplies them for the private requester fields only.
-- The **public UI base URL** comes from `Public UI base URL` in `## System paths` (sourced from `EASY_PUBLIC_URL`). Use that value; do not guess a host or call `env_info` for it.
+- The **public UI base URL** comes from `Public UI base URL` in `## System paths` (sourced from `PLAYER_ONE_PUBLIC_URL`). Use that value; do not guess a host or call `env_info` for it.
 - The **current session identity** comes from `chat_info`, but call it only after the user explicitly approves including the pointer in this destination. It returns the current `sessionId` and `sessionKey`.
 - Do not collect or include instance, tenant, account, job, workspace, order, device, or pairing identifiers. Do not call `env_info` for a report.
 
@@ -101,14 +101,14 @@ Then reflect your understanding back in one plain line ("So the agent was trying
 
 Gather these pieces over small turns. Wait for each answer before asking for the next item. A paired name and email form is fine, but keep the session-pointer and support-access decisions separate from each other and from every other request.
 
-- **Name and email -- the user supplies these.** Ask with a `form` card (a name field and an email field). These become the private support ticket's requester fields, so they must be *their* details, never Easy/support/system. Keep the email out of the subject, message, screenshots and public issues. Use their name in the message only if it independently explains the fault and they approve that use in the final privacy check.
-  - If they give no name, use **"Easy customer"**.
+- **Name and email -- the user supplies these.** Ask with a `form` card (a name field and an email field). These become the private support ticket's requester fields, so they must be *their* details, never PlayerOne/support/system. Keep the email out of the subject, message, screenshots and public issues. Use their name in the message only if it independently explains the fault and they approve that use in the final privacy check.
+  - If they give no name, use **"Player One customer"**.
   - **Email is required.** If they won't or can't give one, do **not** submit -- there's nowhere for the team to reply. Tell them: *"I can't send this without an email for the team to get back to you on. You can email it yourself to **hello@1p.dev**, or see **https://1p.dev/help**."*
 - **The clear overall goal.** State whether the operator or agent was acting and what they were trying to accomplish in one sentence. Preserve enough volunteered context to make the fault understandable. Generalise anything private that does not help support.
 - **Relevant private context.** Do not ask the user to disclose private information. If they have already volunteered an ordinary private detail that materially explains the fault, keep only the minimum needed in the draft and flag it for the final privacy check. Never collect or retain a prohibited category from the privacy rule.
 - **The page where it happened.** Use the current marker's safe static path when present. Otherwise ask for a generic screen name. Remove query strings, fragments, IDs, and account-specific values. On Telegram, voice or email, record only the channel type.
 - **The optional chat pointer.** Ask: *"May I include this chat's session ID and a link to it in the private support ticket so support can open it? It is optional."* Only after an explicit yes, call `chat_info`. Always include its current non-null `sessionId`. Use the returned `sessionKey`, the `web-ui-pages` skill and the public URL already in your context for the chat link. If `sessionId` is null, call `chat_info` again just before drafting; if it is still unavailable, say so and include the `sessionKey` as the fallback locator. Never invent a session ID or host. For a public GitHub issue, ask again and state that anyone can read the issue. Silence or earlier private-ticket consent means omit every session pointer.
-- **Support-access permission (always ask; approval is optional).** Ask this separately from the session-pointer question: *"Do you give authorised Easy administrators and support agents, including Easy's AI support agents, permission to sign in to your Easy instance and review this chat thread if needed to understand the problem or verify a repair? This is optional; I can still submit the report if you say no, but the support team may not be able to help you in that case."* Record `Approved` only after a clear yes; otherwise record `Not approved`. This permission is limited to investigating this report and verifying a repair. It does not authorise unrelated access or changes. Put the decision in the private support ticket only; omit it from every public issue.
+- **Support-access permission (always ask; approval is optional).** Ask this separately from the session-pointer question: *"Do you give authorised Player One administrators and support agents, including Player One's AI support agents, permission to sign in to your Player One instance and review this chat thread if needed to understand the problem or verify a repair? This is optional; I can still submit the report if you say no, but the support team may not be able to help you in that case."* Record `Approved` only after a clear yes; otherwise record `Not approved`. This permission is limited to investigating this report and verifying a repair. It does not authorise unrelated access or changes. Put the decision in the private support ticket only; omit it from every public issue.
 - **Screenshots.** Ask for a cropped screenshot that excludes prohibited data and irrelevant private detail. Inspect it before sending. If it still contains an ordinary private detail needed to show the fault, list that detail in the final privacy check and attach it only after approval.
 
 If the user declines the session pointer or support access, accept the choice without pressure and explain the practical limit once. Tailor it to what they declined: without a session pointer the team may be unable to find the affected chat; without access permission they may be unable to inspect it. Say plainly that the report can still be submitted, but the team may not be able to diagnose an issue they cannot access. Permission helps investigation but does not guarantee a diagnosis. Do not ask again.
@@ -168,7 +168,7 @@ Update check: <No update offered / Updated and fault reproduced / Update could n
 Session ID: <approved current sessionId>   (omit without explicit consent; use Unavailable only after the required retry)
 Session link: <approved link from web-ui-pages and the current sessionKey>   (omit when unavailable or without explicit consent)
 Session key: <approved current sessionKey>   (include only as a fallback when the ID or link is unavailable)
-Support access: <Approved / Not approved> for authorised Easy administrators and support agents, including Easy's AI support agents, to sign in to the instance and review this chat thread if needed to investigate this report or verify a repair.
+Support access: <Approved / Not approved> for authorised Player One administrators and support agents, including Player One's AI support agents, to sign in to the instance and review this chat thread if needed to investigate this report or verify a repair.
 When: <first happened / every time / once>
 
 What's happening:
@@ -182,13 +182,13 @@ Expected vs actual:
 - Expected: <what they thought would happen>
 - Actual: <what happened>
 
-Requested Easy behaviour:
+Requested Player One behaviour:
 <for a feature request; omit when it might be a platform issue>
 
 Technical evidence: (omit this section for a pure feature request with no tool or system failure)
-- Easy version: <exact relevant running component version, or Unavailable with source checked>
+- Player One version: <exact relevant running component version, or Unavailable with source checked>
 - Failure time: <ISO 8601 with Z or UTC offset, or Unavailable with source checked>
-- Tool or subsystem: <exact Easy tool or subsystem>
+- Tool or subsystem: <exact Player One tool or subsystem>
 - Operation: <what that surface was attempting>
 - Error: <exact sanitised error text and code>
 - Attempts: <count and exact times when relevant>
@@ -211,7 +211,7 @@ Assemble the exact final payload and attachments before asking for approval. **S
 
 In the same message, disclose the exact private information in that final package and ask one clear approval question:
 
-> "This will go to Easy's private support team. The private information I would share is: `<specific list, including requester name and email, every relevant private name or detail, and any private detail visible in an attachment>`. `<The current session ID and chat link you separately approved will also be included / No session pointer will be included.>` Is this final report okay to send with those details?"
+> "This will go to Player One's private support team. The private information I would share is: `<specific list, including requester name and email, every relevant private name or detail, and any private detail visible in an attachment>`. `<The current session ID and chat link you separately approved will also be included / No session pointer will be included.>` Is this final report okay to send with those details?"
 
 If there is no ordinary private information in the report body or attachments, say so, while still naming the private requester name and email. Wait for an explicit yes to the complete final report and disclosure. If the answer is no or unclear, revise it and show the whole final package again, including the complete report, attachment list and updated privacy disclosure. Submit only the latest package the user explicitly approved.
 
@@ -232,7 +232,7 @@ JSON body -- required fields plus whatever optional ones you actually have:
 
 ```json
 {
-  "name": "<private requester name, or 'Easy customer'>",
+  "name": "<private requester name, or 'Player One customer'>",
   "email": "<private requester email -- required>",
   "subject": "<short issue summary>",
   "message": "<the report body from Step 4>",
@@ -279,7 +279,7 @@ For the private support intake, use this shape:
 
 > "Filed at `<ticket URL or reference>`. Your name and email were included as private support contact details. The report included `<brief list of material actually sent, including the clear overall goal and any technical evidence>`. The ordinary private details you approved were: `<specific list / none in the report body or attachments>`. It did not include health or medical information, payment or financial-account data, credentials, government identifiers, full prompts, full conversations, private file contents, or unapproved private details. `<The current session ID and constructed chat link you approved were included / The current session ID you approved was included, but a chat link could not be constructed / No session pointer was included.>`"
 
-In the same message, state the access decision plainly: *"You `<gave / did not give>` authorised Easy administrators and support agents, including Easy's AI support agents, permission to sign in to your instance and review this chat thread if needed to investigate the report or verify a repair."*
+In the same message, state the access decision plainly: *"You `<gave / did not give>` authorised Player One administrators and support agents, including Player One's AI support agents, permission to sign in to your instance and review this chat thread if needed to investigate the report or verify a repair."*
 
 For a public GitHub issue, use this shape:
 

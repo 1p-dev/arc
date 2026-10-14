@@ -1,5 +1,5 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
-import { applyProviderConfigWithModelCatalogPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
+import { applyProviderConfigWithModelCatalogPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import { SYNTHETIC_BASE_URL, SYNTHETIC_PROVIDER_ID } from "./provider-catalog.js";
 
 /** `synthetic/<id>` of Synthetic's recommended catalogue row, read when onboarding runs; undefined seeds no model. */
@@ -12,7 +12,7 @@ export function syntheticDefaultModelRef(): string | undefined {
 // onboarding writes no model rows into the config: a config row would win
 // resolution over the catalogue and keep its price and window after the
 // catalogue moves on. Rows an older onboarding wrote are kept as they are.
-function applySyntheticPreset(cfg: EasyConfig, primaryModelRef?: string): EasyConfig {
+function applySyntheticPreset(cfg: PlayerOneConfig, primaryModelRef?: string): PlayerOneConfig {
   const defaultModelRef = syntheticDefaultModelRef();
   return applyProviderConfigWithModelCatalogPreset(cfg, {
     providerId: SYNTHETIC_PROVIDER_ID,
@@ -25,10 +25,10 @@ function applySyntheticPreset(cfg: EasyConfig, primaryModelRef?: string): EasyCo
   });
 }
 
-export function applySyntheticProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applySyntheticProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applySyntheticPreset(cfg);
 }
 
-export function applySyntheticConfig(cfg: EasyConfig): EasyConfig {
+export function applySyntheticConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applySyntheticPreset(cfg, syntheticDefaultModelRef());
 }

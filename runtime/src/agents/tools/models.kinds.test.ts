@@ -49,8 +49,8 @@ const { createModelsTool } = await import("./models.js");
 const { PURPOSE_KINDS } = await import("./models-kinds.js");
 const { MODEL_PURPOSES } = await import("../../gateway/server-methods/model-purposes.js");
 
-const VOICE = "easy-fixture-l8";
-const OTHER_VOICE = "easy-fixture-am";
+const VOICE = "player-one-fixture-l8";
+const OTHER_VOICE = "player-one-fixture-am";
 const FLAGSHIP = fixtureModel("l7-flagship");
 const IMAGE = fixtureModel("media-image");
 

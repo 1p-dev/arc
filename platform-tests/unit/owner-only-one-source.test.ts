@@ -7,7 +7,7 @@ import {
   OWNER_ONLY_TOOL_NAME_FALLBACKS,
   isOwnerOnlyToolName,
   teachOwnerOnlyToolName,
-} from "easy/plugin-sdk/tool-policy";
+} from "player-one/plugin-sdk/tool-policy";
 import { getTool, recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { __clearAllowlistCache } from "../../runtime/src/agents/tools/policy/allowlist.js";
 import { classifyNotFound, classifyNotFoundFromAllowlist } from "../../runtime/src/agents/tools/policy/not-found.js";
@@ -27,7 +27,7 @@ import { createToolsLoadTool } from "../../runtime/src/agents/tools/policy/tools
  * `whatsapp_login` no longer comes back `unknown`.
  */
 
-// The runtime's own declarations (easy-tools.owner-authorization.test.ts
+// The runtime's own declarations (player-one-tools.owner-authorization.test.ts
 // pins the constructors) plus the WhatsApp extension's login tool, and the
 // operator's own team message display (`team_chat_display`, declared
 // owner-only at construction and on every agent, sandboxed ones included).
@@ -52,18 +52,18 @@ const previous: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "owner-only-one-source-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) previous[key] = process.env[key];
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) previous[key] = process.env[key];
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(directory, "1p.json");
   fs.writeFileSync(
-    process.env.EASY_CONFIG_PATH,
+    process.env.PLAYER_ONE_CONFIG_PATH,
     JSON.stringify({ agents: { list: [{ id: UNMANAGED }, { id: WORKER }] } }),
   );
   __clearAllowlistCache();
 });
 
 afterAll(() => {
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) {
     if (previous[key] === undefined) delete process.env[key];
     else process.env[key] = previous[key];
   }

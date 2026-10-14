@@ -17,7 +17,7 @@ import (
 	"github.com/1p-dev/1p/services/vault/internal/protocol"
 )
 
-const usage = "usage: easy-vault <command> [arguments...]"
+const usage = "usage: player-one-vault <command> [arguments...]"
 
 func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int {
 	if len(arguments) == 0 {
@@ -65,19 +65,19 @@ func reportRunResult(err error, stderr io.Writer) int {
 func runBroker(ctx context.Context, arguments []string, stderr io.Writer) error {
 	currentUID, err := peer.CurrentUID()
 	if err != nil {
-		return errors.New("easy-vault broker requires Linux peer credentials")
+		return errors.New("player-one-vault broker requires Linux peer credentials")
 	}
 	flags := flag.NewFlagSet("broker", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	controlSocket := flags.String("control-socket", "/run/easy-vault/control.sock", "trusted gateway control socket")
-	dataSocket := flags.String("data-socket", "/run/easy-vault/data.sock", "runtime data socket")
+	controlSocket := flags.String("control-socket", "/run/player-one-vault/control.sock", "trusted gateway control socket")
+	dataSocket := flags.String("data-socket", "/run/player-one-vault/data.sock", "runtime data socket")
 	gatewayUID := flags.Uint("gateway-uid", uint(currentUID), "trusted gateway UID")
 	authorizationTimeout := flags.Duration("authorization-timeout", 10*time.Second, "per-operation gateway authorisation timeout")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || *gatewayUID == 0 || uint64(*gatewayUID) > uint64(^uint32(0)) {
-		return errors.New("easy-vault broker options are invalid")
+		return errors.New("player-one-vault broker options are invalid")
 	}
 	controlUIDs := map[uint32]struct{}{currentUID: {}, uint32(*gatewayUID): {}}
 	server, err := broker.New(broker.Config{
@@ -93,13 +93,13 @@ func runBroker(ctx context.Context, arguments []string, stderr io.Writer) error 
 func runHealth(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("health", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	controlSocket := flags.String("control-socket", "/run/easy-vault/control.sock", "broker control socket")
+	controlSocket := flags.String("control-socket", "/run/player-one-vault/control.sock", "broker control socket")
 	timeout := flags.Duration("timeout", 2*time.Second, "health request timeout")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || *timeout <= 0 {
-		return errors.New("easy-vault health options are invalid")
+		return errors.New("player-one-vault health options are invalid")
 	}
 	healthContext, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()

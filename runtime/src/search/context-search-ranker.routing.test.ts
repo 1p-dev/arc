@@ -22,7 +22,7 @@ import { resetModelPicksForTests } from "../agents/model-picks.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { _routerInternals, flushRouterCaches } from "../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { createRankedSearchDeps, SEARCH_RANKING_ROUTING_SCOPE } from "./context-search-ranker.runtime.js";
 
@@ -70,7 +70,7 @@ function rule(models: string[]): void {
   prime();
 }
 
-function choose(cfg: EasyConfig = {} as EasyConfig, turn?: { modelProvider: string; modelId: string }) {
+function choose(cfg: PlayerOneConfig = {} as PlayerOneConfig, turn?: { modelProvider: string; modelId: string }) {
   return createRankedSearchDeps({ agentId: "main", config: cfg, ...turn }).chooseRanker();
 }
 
@@ -178,7 +178,7 @@ describe("the ranker's model", () => {
     // the ranker stays on the turn's own provider.
     // The rest of that provider's fast chain comes along, each entry with
     // its level, for the chat ranker to fall through to.
-    expect(choose({} as EasyConfig, { modelProvider: API, modelId: "l7-flagship" })).toEqual({
+    expect(choose({} as PlayerOneConfig, { modelProvider: API, modelId: "l7-flagship" })).toEqual({
       kind: "chat",
       provider: API,
       model: "l7-mini",
@@ -196,14 +196,14 @@ describe("the ranker's model", () => {
   it("honours the operator's fast pick, which may name another account: the operator chose it", () => {
     connect(API, PLAN);
     const turn = { modelProvider: API, modelId: "l7-flagship" };
-    const own = { agents: { defaults: { modelPicks: { fast: `${API}/l7-small` } } } } as unknown as EasyConfig;
+    const own = { agents: { defaults: { modelPicks: { fast: `${API}/l7-small` } } } } as unknown as PlayerOneConfig;
     expect(choose(own, turn)).toMatchObject({ kind: "chat", provider: API, model: "l7-small", step: "fast" });
     const elsewhere = {
       agents: { defaults: { modelPicks: { fast: `${PLAN}/plan-strong` } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(choose(elsewhere, turn)).toMatchObject({ kind: "chat", provider: PLAN, model: "plan-strong", step: "fast" });
     // With none, the pick is the turn's own account's.
-    expect(choose({} as EasyConfig, turn)).toMatchObject({
+    expect(choose({} as PlayerOneConfig, turn)).toMatchObject({
       kind: "chat",
       provider: API,
       model: "l7-mini",
@@ -213,7 +213,7 @@ describe("the ranker's model", () => {
 
   it("with no turn behind the call, picks on the agent's own route's account", () => {
     connect(API, PLAN);
-    expect(choose({} as EasyConfig)).toMatchObject({ kind: "chat", provider: API, model: "l7-mini", step: "fast" });
+    expect(choose({} as PlayerOneConfig)).toMatchObject({ kind: "chat", provider: API, model: "l7-mini", step: "fast" });
   });
 
   it("with no turn behind the call, never runs on an account whose terms rule out background use", () => {
@@ -221,15 +221,15 @@ describe("the ranker's model", () => {
     // trial account gives it no pick and no last resort, and it never moves to
     // another account; the search reports the ranking failed.
     connect(TRIAL);
-    expect(choose({} as EasyConfig)).toBeNull();
+    expect(choose({} as PlayerOneConfig)).toBeNull();
     // The search names why: the account's terms, and the rule that would give ranking a model.
-    const deps = createRankedSearchDeps({ agentId: "main", config: {} as EasyConfig });
+    const deps = createRankedSearchDeps({ agentId: "main", config: {} as PlayerOneConfig });
     expect(deps.chooseRanker()).toBeNull();
     expect(deps.noRankerReason?.()).toBe(
       `the account this agent runs on (${TRIAL}) has terms that don't allow background use, so search ranking has no model. Add a routing rule for search ranking to choose one`,
     );
     // Inside a turn on the same account, the turn's own model still ranks.
-    expect(choose({} as EasyConfig, { modelProvider: TRIAL, modelId: "trial-free" })).toEqual({
+    expect(choose({} as PlayerOneConfig, { modelProvider: TRIAL, modelId: "trial-free" })).toEqual({
       kind: "chat",
       provider: TRIAL,
       model: "trial-free",
@@ -239,16 +239,16 @@ describe("the ranker's model", () => {
 
   it("falls to the turn's own model when its provider has no fast pick", () => {
     connect(API, PLAN);
-    expect(choose({} as EasyConfig, { modelProvider: "easy-fixture-uncatalogued", modelId: "their-model" })).toEqual({
+    expect(choose({} as PlayerOneConfig, { modelProvider: "player-one-fixture-uncatalogued", modelId: "their-model" })).toEqual({
       kind: "chat",
-      provider: "easy-fixture-uncatalogued",
+      provider: "player-one-fixture-uncatalogued",
       model: "their-model",
       step: "session",
     });
   });
 
   it("is the model the turn runs on when nothing else answers", () => {
-    expect(choose({} as EasyConfig, { modelProvider: "anthropic", modelId: "claude-turn" })).toEqual({
+    expect(choose({} as PlayerOneConfig, { modelProvider: "anthropic", modelId: "claude-turn" })).toEqual({
       kind: "chat",
       provider: "anthropic",
       model: "claude-turn",

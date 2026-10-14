@@ -1,15 +1,15 @@
-import { requireEasyEnvAlias } from "../canon/env-names.js";
+import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 
 const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   "CLAWDBOT_GATEWAY_PASSWORD",
   "CLAWDBOT_GATEWAY_TOKEN",
-  "EASY_ADMIN_INSTANCE_TOKEN",
-  "EASY_GATEWAY_PASSWORD",
-  "EASY_GATEWAY_TOKEN",
-  "EASY_INTERNAL_SECRET",
-  "EASY_RUNTIME_GATEWAY_CAPABILITY",
-  "EASY_RUNTIME_GATEWAY_TOKEN",
-  "EASY_SEED_PASSWORD",
+  "PLAYER_ONE_ADMIN_INSTANCE_TOKEN",
+  "PLAYER_ONE_GATEWAY_PASSWORD",
+  "PLAYER_ONE_GATEWAY_TOKEN",
+  "PLAYER_ONE_INTERNAL_SECRET",
+  "PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY",
+  "PLAYER_ONE_RUNTIME_GATEWAY_TOKEN",
+  "PLAYER_ONE_SEED_PASSWORD",
   "FLOWDOWN_AGENT_GATEWAY_TOKEN",
   // The name the platform gives Fold's Gemini embedding key, because Fold
   // detects that provider by it. It reached tenant gateways through the shared
@@ -27,8 +27,8 @@ const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   // spellings on one list degenerates into a duplicate under a mechanical flip
   // and stays green -- which is how this very list lost the legacy runtime
   // token on 2026-09-02.
-  requireEasyEnvAlias("EASY_GATEWAY_PASSWORD").legacy,
-  requireEasyEnvAlias("EASY_GATEWAY_TOKEN").legacy,
+  requirePlayerOneEnvAlias("PLAYER_ONE_GATEWAY_PASSWORD").legacy,
+  requirePlayerOneEnvAlias("PLAYER_ONE_GATEWAY_TOKEN").legacy,
   "SIDECAR_ADMIN_INSTANCE_TOKEN",
   "SIDECAR_INSTANCE_TOKEN",
   "SIDECAR_INTERNAL_SECRET",
@@ -44,7 +44,7 @@ const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
 // a model provider it runs itself. One of them was printed into a transcript
 // by an environment listing whose name-based filter knew only TOKEN, PASSWORD
 // and SECRET (local-ai #7).
-const PLATFORM_CREDENTIAL_ENV_PREFIX = /^(?:EASY_VAULT_|OPENCLAW_VAULT_|LLM_PROVIDER_)/u;
+const PLATFORM_CREDENTIAL_ENV_PREFIX = /^(?:PLAYER_ONE_VAULT_|PLAYER_ONE_VAULT_|LLM_PROVIDER_)/u;
 
 /**
  * A variable whose NAME says it holds a credential: `*_API_KEY`, `*_SECRET`,

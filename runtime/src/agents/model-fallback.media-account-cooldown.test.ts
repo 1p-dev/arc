@@ -11,7 +11,7 @@
 // wrote (the harness of model-fallback.probe-floor.test.ts).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 
 const harness = vi.hoisted(() => ({ disk: null as unknown }));
@@ -72,14 +72,14 @@ function makeDisk(anthropicStats: Record<string, unknown> = { errorCount: 0 }): 
   return disk;
 }
 
-function mediaCfg(fallbacks = ["google/gemini-2.5-flash"]): EasyConfig {
+function mediaCfg(fallbacks = ["google/gemini-2.5-flash"]): PlayerOneConfig {
   return makeCfg({
     agents: {
       defaults: {
         imageModel: { primary: "anthropic/claude-opus-5-5", fallbacks },
       },
     },
-  } as unknown as Partial<EasyConfig>);
+  } as unknown as Partial<PlayerOneConfig>);
 }
 
 function mediaRun() {

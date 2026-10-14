@@ -4,7 +4,7 @@ description: "Router for the Admin area (/admin). Load when the operator asks ab
 tags: [admin, admin-menu, overview, back-to-site, settings, configure, supervise, installation, memory-models, large-judgement-models]
 parent: ui-assistant
 metadata:
-  easy:
+  player-one:
     emoji: "⚙️"
 disable-model-invocation: true
 ---

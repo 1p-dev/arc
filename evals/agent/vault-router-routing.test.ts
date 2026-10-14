@@ -13,7 +13,7 @@ import {
   teardownTestContext,
   TraceCollector,
   type TestContext,
-} from "easy-test";
+} from "player-one-test";
 import { permanentlyDeleteTestChats } from "../../platform-tests/helpers/chat-trash.js";
 import { loadedSkillIndex } from "./helpers/skill-routing.js";
 
@@ -115,9 +115,9 @@ afterAll(async () => {
 
 describe("vault-router existing-credential gate", () => {
   it("loads vault-router before hidden-child discovery", async () => {
-    const projectId = process.env.EASY_TEST_PROJECT_ID?.trim();
+    const projectId = process.env.PLAYER_ONE_TEST_PROJECT_ID?.trim();
     if (!projectId) {
-      throw new Error("EASY_TEST_PROJECT_ID is required for live mai probes");
+      throw new Error("PLAYER_ONE_TEST_PROJECT_ID is required for live mai probes");
     }
 
     const sessionKey = `e2e:vault-router-routing:${Date.now()}`;
@@ -148,10 +148,10 @@ describe("vault-router existing-credential gate", () => {
     if (skillSearchIndex >= 0) expect(vaultRouterIndex).toBeLessThan(skillSearchIndex);
   }, 60_000);
 
-  it("directs pending access approvals to Easy Notifications", async () => {
-    const projectId = process.env.EASY_TEST_PROJECT_ID?.trim();
+  it("directs pending access approvals to Player One Notifications", async () => {
+    const projectId = process.env.PLAYER_ONE_TEST_PROJECT_ID?.trim();
     if (!projectId) {
-      throw new Error("EASY_TEST_PROJECT_ID is required for live mai probes");
+      throw new Error("PLAYER_ONE_TEST_PROJECT_ID is required for live mai probes");
     }
 
     const sessionKey = `e2e:vault-router-pending-approval:${Date.now()}`;

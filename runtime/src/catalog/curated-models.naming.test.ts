@@ -20,7 +20,7 @@ import {
 } from "./curated-models.js";
 
 // The readers of the naming fields (otherIds, alias, defaultFor, harnessNames),
-// on the fixture catalogue. The fixture's easy-fixture-l3 provider carries one
+// on the fixture catalogue. The fixture's player-one-fixture-l3 provider carries one
 // row with every field and one whose harness names differ by harness.
 
 useFixtureCatalogue();
@@ -56,10 +56,10 @@ describe("curatedCanonicalModelId", () => {
       expect(curatedCanonicalModelId(provider, key)).toBe(key);
       expect(curatedSuccessor(provider, key)).toBe(id);
     }
-    expect(curatedCanonicalModelId(provider, "easy-no-such-model")).toBe("easy-no-such-model");
+    expect(curatedCanonicalModelId(provider, "player-one-no-such-model")).toBe("player-one-no-such-model");
     const other = fixtureModel("api-flagship");
     expect(curatedCanonicalModelId(other.provider, otherIdsOf()[0] ?? "")).toBe(otherIdsOf()[0]);
-    expect(curatedCanonicalModelId("easy-uncurated", id)).toBe(id);
+    expect(curatedCanonicalModelId("player-one-uncurated", id)).toBe(id);
   });
 
   it("makes every per-model lookup answer an other id as its row", () => {
@@ -84,8 +84,8 @@ describe("curatedDispatchModelId", () => {
       expect(curatedDispatchModelId(provider, key)).toBe(id);
       expect(curatedDispatchModelId(provider, `${key}-20260201`)).toBe(id);
     }
-    expect(curatedDispatchModelId(provider, "easy-no-such-model")).toBe("easy-no-such-model");
-    expect(curatedDispatchModelId("easy-uncurated", id)).toBe(id);
+    expect(curatedDispatchModelId(provider, "player-one-no-such-model")).toBe("player-one-no-such-model");
+    expect(curatedDispatchModelId("player-one-uncurated", id)).toBe(id);
   });
 });
 
@@ -101,7 +101,7 @@ describe("aliases", () => {
   });
 
   it("answers nothing for a name no row carries", () => {
-    expect(curatedAliasRef("easy-no-such-alias")).toBeUndefined();
+    expect(curatedAliasRef("player-one-no-such-alias")).toBeUndefined();
     expect(curatedAliasRef("")).toBeUndefined();
     expect(curatedAliasFor(small().provider, small().id)).toBeUndefined();
   });
@@ -175,7 +175,7 @@ describe("harness names", () => {
     });
     // A bare id is looked up only on providers whose rows carry names for the harness.
     expect(resolveCuratedHarnessName("claude", plain.id)).toBeUndefined();
-    expect(resolveCuratedHarnessName("claude", "easy-no-such-model")).toBeUndefined();
+    expect(resolveCuratedHarnessName("claude", "player-one-no-such-model")).toBeUndefined();
     expect(resolveCuratedHarnessName("claude", "")).toBeUndefined();
   });
 });
@@ -188,7 +188,7 @@ describe("curatedBareModelCandidates", () => {
     expect(curatedBareModelCandidates(otherIdsOf()[0] ?? "")).toEqual([{ provider, id }]);
     const [key] = supersededSpellings();
     expect(curatedBareModelCandidates(key ?? "")).toEqual([{ provider, id: key }]);
-    expect(curatedBareModelCandidates("easy-no-such-model")).toEqual([]);
+    expect(curatedBareModelCandidates("player-one-no-such-model")).toEqual([]);
     expect(curatedBareModelCandidates(`${provider}/${id}`)).toEqual([]);
   });
 
@@ -210,7 +210,7 @@ describe("curatedBareModelCandidates", () => {
       removed: [],
       disabled: [],
     });
-    const index = { schemaVersion: 1, revision: 1, news: null, providers: ["easy-shared-a", "easy-shared-b"] };
+    const index = { schemaVersion: 1, revision: 1, news: null, providers: ["player-one-shared-a", "player-one-shared-b"] };
     const published = buildPublishedCatalogue(
       index,
       new Map<string, unknown>(
@@ -230,8 +230,8 @@ describe("curatedBareModelCandidates", () => {
     replaceCatalogue(snapshot.value);
     try {
       expect(curatedBareModelCandidates(named().id)).toEqual([
-        { provider: "easy-shared-a", id: named().id },
-        { provider: "easy-shared-b", id: named().id },
+        { provider: "player-one-shared-a", id: named().id },
+        { provider: "player-one-shared-b", id: named().id },
       ]);
     } finally {
       replaceCatalogue(previous);

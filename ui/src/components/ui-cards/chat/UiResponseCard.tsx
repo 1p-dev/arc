@@ -1,7 +1,7 @@
 /**
  * The answer a card press leaves in the chat, drawn in place of the raw user
  * entry the way UserPromptResponseCard draws a user_prompt answer, as the
- * demo's answer chip (planning/ui-cards/demo/easy-cards-v2.html, AnswerBubble):
+ * demo's answer chip (planning/ui-cards/demo/player-one-cards-v2.html, AnswerBubble):
  * one line in a white chip with a tick, the words of the control that was
  * pressed and then what was chosen or typed ("Book · Harbour House"), never
  * the action name. Labels and option titles come from the card's record when

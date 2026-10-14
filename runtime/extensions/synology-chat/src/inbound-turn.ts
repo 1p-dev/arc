@@ -1,4 +1,4 @@
-import type { EasyConfig } from "easy/plugin-sdk/core";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/core";
 import { sendMessage } from "./client.js";
 import { buildSynologyChatInboundContext, type SynologyInboundMessage } from "./inbound-context.js";
 import { getSynologyRuntime } from "./runtime.js";
@@ -12,7 +12,7 @@ type SynologyChannelLog = {
 };
 
 function resolveSynologyChatInboundRoute(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   account: ResolvedSynologyChatAccount;
   userId: string;
 }) {

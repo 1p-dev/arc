@@ -9,7 +9,7 @@
  * WE NEVER ASK THE PEER WHETHER A CONTEXT IS STILL LIVE. A peer restarted at the
  * same URL keeps its address and loses every task: a known task id then fails
  * cleanly, but continuing by context id SUCCEEDS on a new and empty task, so the
- * peer's agreement is not evidence ({07}, measured). These rows are Easy's own
+ * peer's agreement is not evidence ({07}, measured). These rows are Player One's own
  * record and the reconnect reads them first.
  *
  * `recordA2aTaskState` is ordered by `lastSeq`: an update whose sequence is not
@@ -32,7 +32,7 @@
  * owns it, so a caller handed somebody else's task can see that it was.
  */
 
-import { runEasyDbWrite } from "../../easy-db/database.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { a2aTaskKey } from "../conversation/correlation.js";
 import { type A2aPublicTaskState, TERMINAL_A2A_TASK_STATES } from "../conversation/task-state.js";
 import { db, type Row, rowToTask } from "./rows.js";
@@ -79,7 +79,7 @@ const terminalPlaceholders = TERMINAL_A2A_TASK_STATES.map(() => "?").join(", ");
 export async function recordA2aTaskState(params: RecordA2aTaskStateParams): Promise<A2aTask> {
   const now = (params.now ?? Date.now)();
   const taskKey = a2aTaskKey(params.grantId, params.peerTaskId);
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `INSERT INTO a2a_tasks (task_key, context_key, grant_id, peer_task_id, state, last_seq, created_at, updated_at)
@@ -146,7 +146,7 @@ export async function touchA2aTask(params: {
 }): Promise<A2aTask> {
   const now = (params.now ?? Date.now)();
   const taskKey = a2aTaskKey(params.grantId, params.peerTaskId);
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `INSERT INTO a2a_tasks (task_key, context_key, grant_id, peer_task_id, state, created_at, updated_at)
@@ -185,7 +185,7 @@ export async function markA2aTaskCancelRequested(params: {
   now?: () => number;
 }): Promise<A2aTask | null> {
   const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_tasks
@@ -229,7 +229,7 @@ export async function stampA2aTaskOrigin(params: {
   now?: () => number;
 }): Promise<A2aTask | null> {
   const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       // AND THE ROW HAS TO BE THIS CONVERSATION'S. `recordA2aTaskState` next
       // door has carried that clause from the start and says why: a row is
@@ -284,7 +284,7 @@ export async function recordA2aTaskReplyMark(params: {
   now?: () => number;
 }): Promise<A2aTask | null> {
   const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  await runPlayerOneDbWrite(() =>
     db()
       .prepare(
         // THE SAME CLAUSE, AND HERE IT IS REACHABLE BY A PEER WITH NO

@@ -1,16 +1,16 @@
-import type { ProviderAuthContext, ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
+import type { ProviderAuthContext, ProviderRuntimeModel } from "player-one/plugin-sdk/plugin-entry";
 import {
   CODEX_CLI_PROFILE_ID,
   ensureAuthProfileStore,
   listProfilesForProvider,
   type OAuthCredential,
   type ResolvedOAuthCredential,
-} from "easy/plugin-sdk/provider-auth";
-import { buildOauthProviderAuthResult } from "easy/plugin-sdk/provider-auth";
-import { loginOpenAICodexOAuth } from "easy/plugin-sdk/provider-auth-login";
-import { normalizeProviderId, openaiCodexDefaultModelRef, type ProviderPlugin } from "easy/plugin-sdk/provider-models";
-import { createOpenAIAttributionHeadersWrapper } from "easy/plugin-sdk/provider-stream";
-import { fetchCodexUsage } from "easy/plugin-sdk/provider-usage";
+} from "player-one/plugin-sdk/provider-auth";
+import { buildOauthProviderAuthResult } from "player-one/plugin-sdk/provider-auth";
+import { loginOpenAICodexOAuth } from "player-one/plugin-sdk/provider-auth-login";
+import { normalizeProviderId, openaiCodexDefaultModelRef, type ProviderPlugin } from "player-one/plugin-sdk/provider-models";
+import { createOpenAIAttributionHeadersWrapper } from "player-one/plugin-sdk/provider-stream";
+import { fetchCodexUsage } from "player-one/plugin-sdk/provider-usage";
 import { buildOpenAICodexProvider } from "./openai-codex-catalog.js";
 import { isOpenAIApiBaseUrl } from "./shared.js";
 
@@ -130,7 +130,7 @@ export function buildOpenAICodexProviderPlugin(): ProviderPlugin {
       providerFamily: "openai",
     },
     // supportsXHighThinking and isModernModelRef are owned by the
-    // agency-agent plugin (plugin/src/openai-codex-catalog.ts).
+    // player-one plugin (plugin/src/openai-codex-catalog.ts).
     prepareExtraParams: (ctx) => {
       const transport = ctx.extraParams?.transport;
       if (transport === "auto" || transport === "sse" || transport === "websocket") {
@@ -151,7 +151,7 @@ export function buildOpenAICodexProviderPlugin(): ProviderPlugin {
     resolveUsageAuth: async (ctx) => await ctx.resolveOAuthToken(),
     fetchUsageSnapshot: async (ctx) => await fetchCodexUsage(ctx.token, ctx.accountId, ctx.timeoutMs, ctx.fetchFn),
     refreshOAuth: async (cred) => await refreshOpenAICodexOAuthCredential(cred),
-    // augmentModelCatalog is owned by the agency-agent plugin
+    // augmentModelCatalog is owned by the player-one plugin
     // (plugin/src/openai-codex-catalog.ts).
   };
 }

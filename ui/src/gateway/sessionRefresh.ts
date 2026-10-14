@@ -1,13 +1,13 @@
-import { createEasyAuthApi, EasyAuthHttpError } from "./easyAuthApi";
-import { getEasyAuthUrl, isConfigured, loadConfig, resolveGatewayUrl, saveConfig, sessionFrom } from "./settings";
-import type { EasyAuthLoginResponse, GatewayConfig } from "./types";
+import { createPlayerOneAuthApi, PlayerOneAuthHttpError } from "./playerOneAuthApi";
+import { getPlayerOneAuthUrl, isConfigured, loadConfig, resolveGatewayUrl, saveConfig, sessionFrom } from "./settings";
+import type { PlayerOneAuthLoginResponse, GatewayConfig } from "./types";
 
 /**
- * Refreshing the Easy auth session once for all of this browser's tabs.
+ * Refreshing the Player One auth session once for all of this browser's tabs.
  *
  * Every tab shares one session token in localStorage (`oc:gateway`), and a
  * refresh spends the token it presents (`refreshToken` in
- * runtime/src/gateway/easy-auth-service.ts). Two tabs loading at the same
+ * runtime/src/gateway/player-one-auth-service.ts). Two tabs loading at the same
  * moment therefore presented the same token, one won, and the loser's 401
  * cleared the shared config, which signed every tab out (#892). Three rules
  * close that:
@@ -55,9 +55,9 @@ async function refreshOnce(presented: string, held: boolean): Promise<SessionRef
   const stored = loadConfig();
   if (stored.sidecarToken !== presented) return followSibling(stored);
 
-  let response: EasyAuthLoginResponse;
+  let response: PlayerOneAuthLoginResponse;
   try {
-    response = await createEasyAuthApi(getEasyAuthUrl(), () => presented).refresh();
+    response = await createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => presented).refresh();
   } catch (err) {
     if (!sessionIsGone(err)) return settle(presented, loadConfig());
     const latest = held ? loadConfig() : await waitForSibling(presented);
@@ -83,11 +83,11 @@ async function refreshOnce(presented: string, held: boolean): Promise<SessionRef
 
 /**
  * `/api/auth/refresh` answers 401, with no body, for a token it does not hold,
- * whether unknown, expired or revoked (runtime/src/gateway/easy-auth-http.ts).
+ * whether unknown, expired or revoked (runtime/src/gateway/player-one-auth-http.ts).
  * That is the only answer that means the session is over.
  */
 function sessionIsGone(err: unknown): boolean {
-  return err instanceof EasyAuthHttpError && err.status === 401;
+  return err instanceof PlayerOneAuthHttpError && err.status === 401;
 }
 
 /** What storage says now, measured against the token this tab presented. */

@@ -1,0 +1,17 @@
+{
+  "subpath": "player-one-filesystem-migrations",
+  "modules": 2,
+  "note": [
+    "The seam and `migrations/filesystem-migrations.ts` itself. Two modules and",
+    "nothing else, because that module imports only node builtins -- no config,",
+    "no store, no gateway state. It runs before any of those exist: its whole",
+    "job is to get the filesystem into the shape the gateway then boots on.",
+    "",
+    "No channel extension, and it cannot acquire one without a new import.",
+    "TWO consumers (`auth-profiles-link.ts` became a gateway module in chunk 11):",
+    "`plugin/src/operator-channel-store.ts` (chunk 16, `writeJsonFileAtomic`",
+    "alone) and `ops/deploy/docker-setup.mjs`, the container pre-flight",
+    "script, which is NOT part of the plugin bundle and resolves this subpath",
+    "by bare specifier through the image's `node_modules/player-one -> /app` symlink."
+  ]
+}

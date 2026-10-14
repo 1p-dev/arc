@@ -36,7 +36,7 @@ import { createExecApprovalHandlers } from "./exec-approval.js";
 const LINE_KEY = "ek_live_9f31c4a7b2e84d5f8c1a6b3d";
 const WEBHOOK_SECRET = "wh_s3cr3t_value_that_must_never_appear_at_all";
 /** What the agent asked for: the shell payload the node echoes back as the preview. */
-const SHELL_PAYLOAD = `printf '%s' '${WEBHOOK_SECRET}' | /usr/local/bin/easy-vault import --key ${LINE_KEY}`;
+const SHELL_PAYLOAD = `printf '%s' '${WEBHOOK_SECRET}' | /usr/local/bin/player-one-vault import --key ${LINE_KEY}`;
 /** What `system.run.prepare` returns: the hardened argv, formatted. */
 const PLAN_ARGV = ["/bin/sh", "-lc", SHELL_PAYLOAD];
 const PLAN_COMMAND_TEXT = `/bin/sh -lc "${SHELL_PAYLOAD}"`;
@@ -166,7 +166,7 @@ describe("a node-host approval publishes no raw command (#687)", () => {
     // still names the whole command.
     expect(request.command).toBe(
       `/bin/sh -lc "printf '%s' '<redacted ${WEBHOOK_SECRET.length} chars>' ` +
-        `| /usr/local/bin/easy-vault import --key ek_liv…6b3d" [#${PLAN_HASH}]`,
+        `| /usr/local/bin/player-one-vault import --key ek_liv…6b3d" [#${PLAN_HASH}]`,
     );
     expectNoSecret(request.command, "broadcast request.command");
 

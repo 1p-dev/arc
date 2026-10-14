@@ -106,7 +106,7 @@ export const task = (state: string, ids: { id?: string; contextId?: string } = {
   status: { state, timestamp: "2026-09-23T10:00:00.000Z" },
 });
 
-const authorMetadata = (name: string) => ({ "easy.a2a": { v: 1, author: { kind: "agent", displayName: name } } });
+const authorMetadata = (name: string) => ({ "player-one.a2a": { v: 1, author: { kind: "agent", displayName: name } } });
 
 /** A reply the agent wrote, on a `working` status frame. */
 export const said = (text: string, name = "Shop assistant") => ({

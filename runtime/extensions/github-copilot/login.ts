@@ -1,9 +1,9 @@
 import { intro, note, outro, spinner } from "@clack/prompts";
-import { ensureAuthProfileStore, upsertAuthProfileVaultBacked } from "easy/plugin-sdk/agent-runtime";
-import { stylePromptTitle } from "easy/plugin-sdk/cli-runtime";
-import { logConfigUpdated, updateConfig } from "easy/plugin-sdk/config-runtime";
-import { applyAuthProfileConfig } from "easy/plugin-sdk/provider-auth";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime";
+import { ensureAuthProfileStore, upsertAuthProfileVaultBacked } from "player-one/plugin-sdk/agent-runtime";
+import { stylePromptTitle } from "player-one/plugin-sdk/cli-runtime";
+import { logConfigUpdated, updateConfig } from "player-one/plugin-sdk/config-runtime";
+import { applyAuthProfileConfig } from "player-one/plugin-sdk/provider-auth";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime";
 
 const CLIENT_ID = "Iv1.b507a08c87ecfe98";
 const DEVICE_CODE_URL = "https://github.com/login/device/code";

@@ -5,7 +5,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { installUiCards, markUiCardsSessionStale, type UiCardsRuntime } from "./index.js";
 import type { CardRecord, CardSpec } from "./types.js";
 
@@ -14,7 +14,7 @@ const LIMITS = { maxComponents: 120, maxDepth: 12, maxRenderedNodes: 400, maxLis
 function card(uiId: string, sessionKey: string): CardRecord {
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId,
     sessionKey,
     projectId: null,
@@ -39,14 +39,14 @@ function card(uiId: string, sessionKey: string): CardRecord {
 let runtime: UiCardsRuntime | null = null;
 
 beforeEach(() => {
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
 });
 
 afterEach(() => {
   runtime?.dispose();
   runtime = null;
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
 });
 
 describe("markUiCardsSessionStale", () => {
@@ -58,7 +58,7 @@ describe("markUiCardsSessionStale", () => {
     runtime = installUiCards({
       validate: (input) => ({ ok: true, card: input as CardSpec }),
       limits: LIMITS,
-      catalogue: "easy-chat@1",
+      catalogue: "player-one-chat@1",
     });
     runtime.store.create(card("ui_aaaaaaaaaaaaaaaaaaaa", "agent:main:gone"));
     runtime.store.create(card("ui_bbbbbbbbbbbbbbbbbbbb", "agent:main:gone"));

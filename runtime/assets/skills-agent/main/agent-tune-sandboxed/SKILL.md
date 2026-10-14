@@ -2,7 +2,7 @@
 name: agent-tune-sandboxed
 description: "Tune a LIVE sandboxed (customer-facing, jailed) agent until it behaves: edit its behaviour surface (ROLE.md, AGENTS.md, KNOWLEDGE/, force-loaded skills), drive a real probe turn, read the transcript, repeat. For the bot ignores requests, it answers as the wrong persona, it is too guarded, tune or adjust or fix this agent, or a forge confirm check that came back wrong. Creating one, and giving it external-action tools, are other skills."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F39B"
     always: false
 ---

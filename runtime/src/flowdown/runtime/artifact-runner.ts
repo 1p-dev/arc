@@ -41,10 +41,10 @@ import {
 // The two param types describe the executor contract, so they live with it.
 // Re-exported because the call sites and every artifact test name them here.
 export type { ResumeArtifactRunParams, StartArtifactRunParams };
-import { easyStatePath as statePath } from "../../canon/paths.js";
+import { playerOneStatePath as statePath } from "../../canon/paths.js";
 // Static import is safe: runWaits imports only db + types (no back-edge to this
 // module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import { flowProjectEntityId, getProject, listProjectsForEntity } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import {
@@ -171,7 +171,7 @@ const DEFAULT_FLOW_PATH = "/usr/local/bin:/usr/bin:/bin";
 const flowVaultInvocations = new Map<string, FlowVaultInvocation>();
 /**
  * The catalogue rows this file reads, declared structurally rather than derived
- * from `EasyPluginApi["runtime"]["connections"]["catalogue"]`.
+ * from `PlayerOnePluginApi["runtime"]["connections"]["catalogue"]`.
  *
  * The two test lanes resolve different plugin-sdk types: under the plugin
  * project `api.runtime` is typed, under `platform-tests/tsconfig.json` it is `unknown`,
@@ -1178,11 +1178,11 @@ function buildFlowInvocationEnvironment(params: {
           installationProfile: runtimeProfile,
         })
       : safeArtifactEnvironment(artifactEnvironment)),
-    EASY_RUN_ID: params.run.id,
-    EASY_WORKSPACE_ID: params.run.workspaceId,
-    EASY_FLOW_NAME: params.run.flowName,
-    EASY_AGENT_ID: params.run.agentId,
-    EASY_INVOCATION_REASON: params.invocationReason,
+    PLAYER_ONE_RUN_ID: params.run.id,
+    PLAYER_ONE_WORKSPACE_ID: params.run.workspaceId,
+    PLAYER_ONE_FLOW_NAME: params.run.flowName,
+    PLAYER_ONE_AGENT_ID: params.run.agentId,
+    PLAYER_ONE_INVOCATION_REASON: params.invocationReason,
     ...params.resumeEnvironment,
     ...params.inputEnvironment,
     FLOWDOWN_RUNTIME_ENDPOINT: params.runtimeEndpoint,
@@ -1598,7 +1598,7 @@ export async function settleArtifactExit0(
 // This is the v4 exit-and-resume entry point. Same lifecycle as
 // startArtifactRun (separate process per invocation, same active-artifacts
 // tracking, same finish-on-exit semantics), but env carries
-// EASY_INVOCATION_REASON=resume and EASY_RESUME_EVENT_JSON so the artifact
+// PLAYER_ONE_INVOCATION_REASON=resume and PLAYER_ONE_RESUME_EVENT_JSON so the artifact
 // branches into its resume handler.
 //
 // The caller (the v4 dispatcher) is responsible for ensuring this run is in
@@ -1700,8 +1700,8 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
 
   const resumeInputDelivery = serialiseLargeInput(run.inputs ?? {}, appDataDir, run.id, "input-resume");
   const resumeEventDelivery = serialiseLargeInput(params.resumeEvent, appDataDir, run.id, "resume-event", {
-    inlineEnv: "EASY_RESUME_EVENT_JSON",
-    pathEnv: "EASY_RESUME_EVENT_PATH",
+    inlineEnv: "PLAYER_ONE_RESUME_EVENT_JSON",
+    pathEnv: "PLAYER_ONE_RESUME_EVENT_PATH",
   });
   const cwd = nodePath.resolve(artifact.cwd ?? workspaceLocalPath(run.workspaceId) ?? process.cwd());
   let vaultInvocation: FlowVaultInvocation | undefined;
@@ -2366,8 +2366,8 @@ function serialiseLargeInput(
   filenameLabel: string,
   opts: { inlineEnv?: string; pathEnv?: string } = {},
 ): { env: Record<string, string> } {
-  const inlineEnv = opts.inlineEnv ?? "EASY_FLOW_INPUT_JSON";
-  const pathEnv = opts.pathEnv ?? "EASY_FLOW_INPUT_PATH";
+  const inlineEnv = opts.inlineEnv ?? "PLAYER_ONE_FLOW_INPUT_JSON";
+  const pathEnv = opts.pathEnv ?? "PLAYER_ONE_FLOW_INPUT_PATH";
   const json = JSON.stringify(value ?? {});
   if (Buffer.byteLength(json, "utf8") < INPUT_INLINE_THRESHOLD_BYTES) {
     return { env: { [inlineEnv]: json } };

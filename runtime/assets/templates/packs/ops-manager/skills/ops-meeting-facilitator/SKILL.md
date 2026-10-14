@@ -2,7 +2,7 @@
 name: ops-meeting-facilitator
 parent: ops-core
 description: "Meeting and decision rhythm — agenda order that surfaces issues, named decision rights, and action items that actually get done."
-metadata: {"easy": {"emoji": "📝", "always": false}}
+metadata: {"player-one": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

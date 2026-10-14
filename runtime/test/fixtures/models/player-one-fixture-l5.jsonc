@@ -1,0 +1,34 @@
+// A provider with account notes and no plan switch (lane {L5}, 2026-09-24): a terms note and a billing note, which the
+// connect card and the provider panel show as plain text, and no `accountPlan`, so the card asks nothing about a
+// plan and a connect that answers one is refused. The base fixture's player-one-fixture-plan is the provider WITH the switch.
+//
+// Every id here is fake, like the rest of the fixture.
+{
+  "provider": "player-one-fixture-l5",
+  "account": {
+    "termsNote": "The fixture's terms allow evaluation use only.",
+    "billingNote": "The fixture bills each request at list price.",
+  },
+  "models": [
+    {
+      "id": "notes-default",
+      "name": "Fixture Notes Default",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 8000,
+      "cost": { "input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "player-one-fixture-l5",
+      "capabilities": { "agentic": "native" },
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "releasedAt": "2026-03-01",
+      "tagline": "Fixture notes default",
+      "description": "The fixture's provider with account notes and no plan switch.",
+    },
+  ],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+}

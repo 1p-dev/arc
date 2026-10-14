@@ -1,14 +1,14 @@
-import { type EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
-import { resolveAccountEntry } from "easy/plugin-sdk/routing";
-import { normalizeAccountId } from "easy/plugin-sdk/routing";
+import { type PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveTextChunkLimit } from "player-one/plugin-sdk/reply-runtime";
+import { resolveAccountEntry } from "player-one/plugin-sdk/routing";
+import { normalizeAccountId } from "player-one/plugin-sdk/routing";
 import { DISCORD_TEXT_CHUNK_LIMIT } from "./outbound-adapter.js";
 
 const DEFAULT_DISCORD_DRAFT_STREAM_MIN = 200;
 const DEFAULT_DISCORD_DRAFT_STREAM_MAX = 800;
 
 export function resolveDiscordDraftStreamingChunking(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   accountId?: string | null,
 ): {
   minChars: number;

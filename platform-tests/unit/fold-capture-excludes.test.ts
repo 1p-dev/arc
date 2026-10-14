@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 
 /**
  * The two names prompt captures used to occupy at a workspace ROOT. They are
@@ -46,11 +46,11 @@ beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "fix730-fold-"));
   mainWorkspace = path.join(stateDir, "workspaces", "main");
   fs.mkdirSync(mainWorkspace, { recursive: true });
-  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN", "FOLD_WORKSPACE_PREFIX"]) {
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN", "FOLD_WORKSPACE_PREFIX"]) {
     savedEnv[k] = process.env[k];
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  delete process.env.EASY_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
   delete process.env.FOLD_WORKSPACE_PREFIX;
   process.env.FOLD_URL = "http://fold.test.invalid:3030";
   process.env.FOLD_TOKEN = "test-token";
@@ -103,7 +103,7 @@ function project(id: string, overrides: Record<string, unknown> = {}): Record<st
 }
 
 async function seedWorkspace(id: string, foldProjectId: string | null, foldSubdir?: string): Promise<void> {
-  const { getOrchestrationDb: getDb, sqlParams } = await import("../../runtime/src/easy-db/orchestration-store.js");
+  const { getOrchestrationDb: getDb, sqlParams } = await import("../../runtime/src/player-one-db/orchestration-store.js");
   const db = getDb();
   const now = new Date().toISOString();
   db.prepare(
@@ -115,7 +115,7 @@ async function seedWorkspace(id: string, foldProjectId: string | null, foldSubdi
 }
 
 async function wipeWorkspaces(): Promise<void> {
-  const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+  const { getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
   getDb().prepare("DELETE FROM workspaces").run();
 }
 

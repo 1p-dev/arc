@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { stopEasyChromeMock, stopUntrackedEasyChromeMock } = vi.hoisted(() => ({
-  stopEasyChromeMock: vi.fn(async () => {}),
-  stopUntrackedEasyChromeMock: vi.fn(async () => false),
+const { stopPlayerOneChromeMock, stopUntrackedPlayerOneChromeMock } = vi.hoisted(() => ({
+  stopPlayerOneChromeMock: vi.fn(async () => {}),
+  stopUntrackedPlayerOneChromeMock: vi.fn(async () => false),
 }));
 
 const { createBrowserRouteContextMock, listKnownProfileNamesMock } = vi.hoisted(() => ({
@@ -11,8 +11,8 @@ const { createBrowserRouteContextMock, listKnownProfileNamesMock } = vi.hoisted(
 }));
 
 vi.mock("./chrome.js", () => ({
-  stopEasyChrome: stopEasyChromeMock,
-  stopUntrackedEasyChrome: stopUntrackedEasyChromeMock,
+  stopPlayerOneChrome: stopPlayerOneChromeMock,
+  stopUntrackedPlayerOneChrome: stopUntrackedPlayerOneChromeMock,
 }));
 
 vi.mock("./server-context.js", () => ({
@@ -30,8 +30,8 @@ beforeEach(async () => {
     await import("./server-lifecycle.js"));
   createBrowserRouteContextMock.mockClear();
   listKnownProfileNamesMock.mockClear();
-  stopEasyChromeMock.mockClear();
-  stopUntrackedEasyChromeMock.mockClear();
+  stopPlayerOneChromeMock.mockClear();
+  stopUntrackedPlayerOneChromeMock.mockClear();
 });
 
 describe("reapUntrackedBrowserProfiles", () => {
@@ -52,12 +52,12 @@ describe("reapUntrackedBrowserProfiles", () => {
 
     await reapUntrackedBrowserProfiles({ resolved, onWarn: vi.fn() });
 
-    expect(stopUntrackedEasyChromeMock).toHaveBeenCalledTimes(2);
-    expect(stopUntrackedEasyChromeMock).toHaveBeenCalledWith(
+    expect(stopUntrackedPlayerOneChromeMock).toHaveBeenCalledTimes(2);
+    expect(stopUntrackedPlayerOneChromeMock).toHaveBeenCalledWith(
       resolved,
       expect.objectContaining({ name: "openclaw", cdpIsLoopback: true }),
     );
-    expect(stopUntrackedEasyChromeMock).toHaveBeenCalledWith(
+    expect(stopUntrackedPlayerOneChromeMock).toHaveBeenCalledWith(
       resolved,
       expect.objectContaining({ name: "external", cdpIsLoopback: false }),
     );
@@ -74,12 +74,12 @@ describe("reapUntrackedBrowserProfiles", () => {
       cdpHost: "127.0.0.1",
       attachOnly: false,
     } as never;
-    stopUntrackedEasyChromeMock.mockRejectedValueOnce(new Error("residual pid 42")).mockResolvedValueOnce(false);
+    stopUntrackedPlayerOneChromeMock.mockRejectedValueOnce(new Error("residual pid 42")).mockResolvedValueOnce(false);
 
     await reapUntrackedBrowserProfiles({ resolved, onWarn });
 
-    expect(stopUntrackedEasyChromeMock).toHaveBeenCalledTimes(2);
-    expect(onWarn).toHaveBeenCalledWith('Easy browser recovery failed for profile "first": Error: residual pid 42');
+    expect(stopUntrackedPlayerOneChromeMock).toHaveBeenCalledTimes(2);
+    expect(onWarn).toHaveBeenCalledWith('Player One browser recovery failed for profile "first": Error: residual pid 42');
   });
 });
 
@@ -118,7 +118,7 @@ describe("stopKnownBrowserProfiles", () => {
 
     expect(stopMap.openclaw).toHaveBeenCalledTimes(1);
     expect(stopMap.user).toHaveBeenCalledTimes(1);
-    expect(onWarn).toHaveBeenCalledWith('Easy browser stop failed for profile "user": Error: profile stop failed');
+    expect(onWarn).toHaveBeenCalledWith('Player One browser stop failed for profile "user": Error: profile stop failed');
   });
 
   it("stops tracked runtime browsers even when the profile no longer resolves", async () => {
@@ -150,7 +150,7 @@ describe("stopKnownBrowserProfiles", () => {
       onWarn: vi.fn(),
     });
 
-    expect(stopEasyChromeMock).toHaveBeenCalledWith(launchedBrowser);
+    expect(stopPlayerOneChromeMock).toHaveBeenCalledWith(launchedBrowser);
     expect(localRuntime.running).toBeNull();
   });
 
@@ -168,6 +168,6 @@ describe("stopKnownBrowserProfiles", () => {
       onWarn,
     });
 
-    expect(onWarn).toHaveBeenCalledWith("Easy browser stop failed: Error: oops");
+    expect(onWarn).toHaveBeenCalledWith("Player One browser stop failed: Error: oops");
   });
 });

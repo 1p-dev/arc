@@ -9,7 +9,7 @@ import { forgeActiveSessions, isForgeSession } from "./forge.js";
 /**
  * These two maps have a writer and a reader on OPPOSITE sides of the plugin
  * loader's second module graph: `agents/registry/management-rpc.ts` sets them
- * (runtime code the plugin registers through easy-agent-management, so it
+ * (runtime code the plugin registers through player-one-agent-management, so it
  * runs in the loader's graph), and the `before_prompt_build` hook reads them
  * a turn later from core's graph (plugin-migration chunk 22).
  *
@@ -30,13 +30,13 @@ describe("session directive flags across plugin loader module graphs", () => {
     const modulePath = fileURLToPath(import.meta.url);
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
-    // source. The easy-agent-management seam this guard used to name retired
+    // source. The player-one-agent-management seam this guard used to name retired
     // with THE FLIP (its writer is core-called by the flip recorder now), but
     // the premise survives it: bundled extensions still load through the
     // loader's second graph, so the alias map must still point plugin-sdk
     // subpaths at source -- pinned on the surviving seam.
-    expect(aliasMap["easy/plugin-sdk/easy-filesystem-migrations"]?.replace(/\\/g, "/")).toMatch(
-      /\/src\/plugin-sdk\/easy-filesystem-migrations\.ts$/,
+    expect(aliasMap["player-one/plugin-sdk/player-one-filesystem-migrations"]?.replace(/\\/g, "/")).toMatch(
+      /\/src\/plugin-sdk\/player-one-filesystem-migrations\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),

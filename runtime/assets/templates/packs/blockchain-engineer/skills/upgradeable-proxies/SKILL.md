@@ -2,7 +2,7 @@
 name: upgradeable-proxies
 parent: solidity-core
 description: "Proxy upgrade traps that brick contracts: slot-0 layout collisions, ERC-7201 migration deadlocks, ghost state, reinitializer ordering."
-metadata: {"easy": {"emoji": "🔄", "always": false}}
+metadata: {"player-one": {"emoji": "🔄", "always": false}}
 disable-model-invocation: true
 ---
 

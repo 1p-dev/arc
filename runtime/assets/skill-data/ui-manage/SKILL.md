@@ -4,7 +4,7 @@ description: "Router for the Manage area of the Player One web UI (/agents, /pro
 tags: [manage, manage-menu, work-surfaces, active-agents, project, memories, files, workspaces, contacts, messages, activity, flows, scheduled, jobs]
 parent: ui-assistant
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F5C2"
 disable-model-invocation: true
 ---
@@ -29,7 +29,7 @@ Dashboard is a link and an expander above Manage: the row opens `/dashboard` (th
 
 | Page | Skill | For |
 |---|---|---|
-| Flows (`/manage/flows`) | the `flow-router` skill (and the `easy-flows` skill) | Flowdown Library (flows grouped by what needs attention) and Runs in the persisted global project scope, a page per flow (`/manage/flows/flow/<workspaceId>/<flowName>`); Providers and Configs stay shared and scope-free |
+| Flows (`/manage/flows`) | the `flow-router` skill (and the `player-one-flows` skill) | Flowdown Library (flows grouped by what needs attention) and Runs in the persisted global project scope, a page per flow (`/manage/flows/flow/<workspaceId>/<flowName>`); Providers and Configs stay shared and scope-free |
 | Jobs (`/jobs`) | the `ui-jobs` skill | job list and job detail |
 | Scheduled jobs (`/cron`) | the `ui-cron` skill | recurring jobs and timers in the persisted global project scope |
 | Active agents (`/manage/active-agents/by-project`) | the `ui-active-agents` skill | genuinely live agent conversations in the global project scope; `scope=all` remains a global-link seed; open or stop a run |

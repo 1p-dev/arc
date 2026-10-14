@@ -2,7 +2,7 @@
 name: contract-architecture
 parent: solidity-core
 description: "Where the trust lines actually go: immutable core vs. governed edge, asymmetric privilege, and the dependency graph that eats protocols."
-metadata: {"easy": {"emoji": "🏛️", "always": false}}
+metadata: {"player-one": {"emoji": "🏛️", "always": false}}
 disable-model-invocation: true
 ---
 

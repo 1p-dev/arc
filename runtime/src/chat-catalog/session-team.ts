@@ -1,6 +1,6 @@
-import { loadConfig, type EasyConfig } from "../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { sqlParams } from "../easy-db/orchestration-store.js";
+import { sqlParams } from "../player-one-db/orchestration-store.js";
 import {
   buildSessionGroupMember,
   loadSessionEntriesForKeys,
@@ -103,7 +103,7 @@ function toCatalogueRow(row: Record<string, unknown>): CatalogueRow {
 function buildTeamRow(
   row: CatalogueRow,
   store: Record<string, SessionEntry>,
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   childKeys: string[],
 ): SessionTeamRow {
   const member = buildSessionGroupMember({

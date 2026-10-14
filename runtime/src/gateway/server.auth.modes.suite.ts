@@ -52,8 +52,8 @@ export function registerAuthModesSuite(): void {
     let prevToken: string | undefined;
 
     beforeAll(async () => {
-      prevToken = process.env.EASY_GATEWAY_TOKEN;
-      process.env.EASY_GATEWAY_TOKEN = "secret";
+      prevToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
+      process.env.PLAYER_ONE_GATEWAY_TOKEN = "secret";
       port = await getFreePort();
       server = await startGatewayServer(port);
     });
@@ -131,8 +131,8 @@ export function registerAuthModesSuite(): void {
     let prevToken: string | undefined;
 
     beforeAll(async () => {
-      prevToken = process.env.EASY_GATEWAY_TOKEN;
-      delete process.env.EASY_GATEWAY_TOKEN;
+      prevToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
+      delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
       testState.gatewayAuth = { mode: "none" };
       port = await getFreePort();
       server = await startGatewayServer(port);

@@ -25,11 +25,11 @@ vi.mock("./trash.js", () => ({
 }));
 
 vi.mock("./chrome.js", () => ({
-  resolveEasyUserDataDir: vi.fn(() => "/tmp/openclaw-test/openclaw/user-data"),
+  resolvePlayerOneUserDataDir: vi.fn(() => "/tmp/player-one-test/player-one/user-data"),
 }));
 
 import { loadConfig, writeConfigFile } from "../config/config.js";
-import { resolveEasyUserDataDir } from "./chrome.js";
+import { resolvePlayerOneUserDataDir } from "./chrome.js";
 import { movePathToTrash } from "./trash.js";
 
 let resolveBrowserConfig: typeof import("./config.js").resolveBrowserConfig;
@@ -207,7 +207,7 @@ describe("BrowserProfilesService", () => {
     const { ctx, state } = createCtx(resolved);
     vi.mocked(loadConfig).mockReturnValue({ browser: { profiles: {} } });
 
-    const tempDir = fs.mkdtempSync(path.join("/tmp", "easy-profile-"));
+    const tempDir = fs.mkdtempSync(path.join("/tmp", "player-one-profile-"));
     const userDataDir = path.join(tempDir, "BraveSoftware", "Brave-Browser");
     fs.mkdirSync(userDataDir, { recursive: true });
 
@@ -234,7 +234,7 @@ describe("BrowserProfilesService", () => {
     const { ctx } = createCtx(resolved);
     vi.mocked(loadConfig).mockReturnValue({ browser: { profiles: {} } });
 
-    const tempDir = fs.mkdtempSync(path.join("/tmp", "easy-profile-"));
+    const tempDir = fs.mkdtempSync(path.join("/tmp", "player-one-profile-"));
     const userDataDir = path.join(tempDir, "BraveSoftware", "Brave-Browser");
     fs.mkdirSync(userDataDir, { recursive: true });
 
@@ -292,10 +292,10 @@ describe("BrowserProfilesService", () => {
       },
     });
 
-    const tempDir = fs.mkdtempSync(path.join("/tmp", "easy-profile-"));
+    const tempDir = fs.mkdtempSync(path.join("/tmp", "player-one-profile-"));
     const userDataDir = path.join(tempDir, "work", "user-data");
     fs.mkdirSync(path.dirname(userDataDir), { recursive: true });
-    vi.mocked(resolveEasyUserDataDir).mockReturnValue(userDataDir);
+    vi.mocked(resolvePlayerOneUserDataDir).mockReturnValue(userDataDir);
 
     const service = createBrowserProfilesService(ctx);
     const result = await service.deleteProfile("work");

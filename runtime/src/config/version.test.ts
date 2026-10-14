@@ -1,35 +1,35 @@
 import { describe, expect, it } from "vitest";
 import {
-  compareEasyVersions,
-  isSameEasyStableFamily,
-  parseEasyVersion,
+  comparePlayerOneVersions,
+  isSamePlayerOneStableFamily,
+  parsePlayerOneVersion,
   shouldWarnOnTouchedVersion,
 } from "./version.js";
 
-describe("parseEasyVersion", () => {
+describe("parsePlayerOneVersion", () => {
   it("parses stable, correction, and beta forms", () => {
-    expect(parseEasyVersion("2026.3.23")).toEqual({
+    expect(parsePlayerOneVersion("2026.3.23")).toEqual({
       major: 2026,
       minor: 3,
       patch: 23,
       revision: null,
       prerelease: null,
     });
-    expect(parseEasyVersion("2026.3.23-1")).toEqual({
+    expect(parsePlayerOneVersion("2026.3.23-1")).toEqual({
       major: 2026,
       minor: 3,
       patch: 23,
       revision: 1,
       prerelease: null,
     });
-    expect(parseEasyVersion("2026.3.23-beta.1")).toEqual({
+    expect(parsePlayerOneVersion("2026.3.23-beta.1")).toEqual({
       major: 2026,
       minor: 3,
       patch: 23,
       revision: null,
       prerelease: ["beta", "1"],
     });
-    expect(parseEasyVersion("v2026.3.23.beta.2")).toEqual({
+    expect(parsePlayerOneVersion("v2026.3.23.beta.2")).toEqual({
       major: 2026,
       minor: 3,
       patch: 23,
@@ -39,31 +39,31 @@ describe("parseEasyVersion", () => {
   });
 
   it("rejects invalid versions", () => {
-    expect(parseEasyVersion("2026.3")).toBeNull();
-    expect(parseEasyVersion("latest")).toBeNull();
+    expect(parsePlayerOneVersion("2026.3")).toBeNull();
+    expect(parsePlayerOneVersion("latest")).toBeNull();
   });
 });
 
-describe("compareEasyVersions", () => {
+describe("comparePlayerOneVersions", () => {
   it("treats correction publishes as newer than the base stable release", () => {
-    expect(compareEasyVersions("2026.3.23", "2026.3.23-1")).toBe(-1);
-    expect(compareEasyVersions("2026.3.23-1", "2026.3.23")).toBe(1);
-    expect(compareEasyVersions("2026.3.23-2", "2026.3.23-1")).toBe(1);
+    expect(comparePlayerOneVersions("2026.3.23", "2026.3.23-1")).toBe(-1);
+    expect(comparePlayerOneVersions("2026.3.23-1", "2026.3.23")).toBe(1);
+    expect(comparePlayerOneVersions("2026.3.23-2", "2026.3.23-1")).toBe(1);
   });
 
   it("treats stable as newer than beta and compares beta identifiers", () => {
-    expect(compareEasyVersions("2026.3.23", "2026.3.23-beta.1")).toBe(1);
-    expect(compareEasyVersions("2026.3.23-beta.2", "2026.3.23-beta.1")).toBe(1);
-    expect(compareEasyVersions("2026.3.23.beta.1", "2026.3.23-beta.2")).toBe(-1);
+    expect(comparePlayerOneVersions("2026.3.23", "2026.3.23-beta.1")).toBe(1);
+    expect(comparePlayerOneVersions("2026.3.23-beta.2", "2026.3.23-beta.1")).toBe(1);
+    expect(comparePlayerOneVersions("2026.3.23.beta.1", "2026.3.23-beta.2")).toBe(-1);
   });
 });
 
-describe("isSameEasyStableFamily", () => {
+describe("isSamePlayerOneStableFamily", () => {
   it("treats same-base stable and correction versions as one family", () => {
-    expect(isSameEasyStableFamily("2026.3.23", "2026.3.23-1")).toBe(true);
-    expect(isSameEasyStableFamily("2026.3.23-1", "2026.3.23-2")).toBe(true);
-    expect(isSameEasyStableFamily("2026.3.23", "2026.3.24")).toBe(false);
-    expect(isSameEasyStableFamily("2026.3.23-beta.1", "2026.3.23")).toBe(false);
+    expect(isSamePlayerOneStableFamily("2026.3.23", "2026.3.23-1")).toBe(true);
+    expect(isSamePlayerOneStableFamily("2026.3.23-1", "2026.3.23-2")).toBe(true);
+    expect(isSamePlayerOneStableFamily("2026.3.23", "2026.3.24")).toBe(false);
+    expect(isSamePlayerOneStableFamily("2026.3.23-beta.1", "2026.3.23")).toBe(false);
   });
 });
 

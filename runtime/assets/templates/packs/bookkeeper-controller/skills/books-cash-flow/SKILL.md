@@ -2,7 +2,7 @@
 name: books-cash-flow
 parent: books-core
 description: "13-week direct cash forecast done the turnaround way — the week-4 handoff, weekly actualization, variance covenants, runway bands, and why cash effects beat profit effects."
-metadata: {"easy": {"emoji": "📉", "always": false}}
+metadata: {"player-one": {"emoji": "📉", "always": false}}
 disable-model-invocation: true
 ---
 

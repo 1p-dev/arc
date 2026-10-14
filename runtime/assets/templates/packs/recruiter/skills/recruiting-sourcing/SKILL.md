@@ -2,7 +2,7 @@
 name: recruiting-sourcing
 parent: recruiting-core
 description: "Route China hires to the platform that holds the segment — and clear the entity/verification wall before you write a word of outreach."
-metadata: {"easy": {"emoji": "🧲", "always": false}}
+metadata: {"player-one": {"emoji": "🧲", "always": false}}
 disable-model-invocation: true
 ---
 

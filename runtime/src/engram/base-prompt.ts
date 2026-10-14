@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
+import { resolvePlayerOnePackageRootSync } from "../infra/player-one-root.js";
 
 const ENGRAM_BASE_PROMPT_FILENAME = "base-prompt.md";
 const ENGRAM_CLEANUP_PROMPT_FILENAME = "engram-clean.md";
@@ -53,7 +53,7 @@ export function readEngramBasePrompt(): string {
   if (cachedPrompt !== undefined) {
     return cachedPrompt;
   }
-  const packageRoot = resolveEasyPackageRootSync({
+  const packageRoot = resolvePlayerOnePackageRootSync({
     moduleUrl: import.meta.url,
     argv1: process.argv[1],
     cwd: process.cwd(),
@@ -80,7 +80,7 @@ export function readEngramCleanupPrompt(): string {
   if (cachedCleanupPrompt !== undefined) {
     return cachedCleanupPrompt;
   }
-  const packageRoot = resolveEasyPackageRootSync({
+  const packageRoot = resolvePlayerOnePackageRootSync({
     moduleUrl: import.meta.url,
     argv1: process.argv[1],
     cwd: process.cwd(),

@@ -1,7 +1,7 @@
 ---
 name: tutor-core
 description: "The always-applies tutoring method — the gates, the diagnose→scaffold→retrieve→space loop, and the integrity line every learning session runs on, whatever the branch."
-metadata: {"easy": {"emoji": "🎓", "always": false}}
+metadata: {"player-one": {"emoji": "🎓", "always": false}}
 disable-model-invocation: true
 ---
 

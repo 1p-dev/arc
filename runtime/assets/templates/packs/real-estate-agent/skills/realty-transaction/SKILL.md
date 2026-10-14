@@ -2,7 +2,7 @@
 name: realty-transaction
 parent: realty-core
 description: "Contract-to-close: the deadline is rarely the real lever — removal mechanics, the cure notice, and the TRID clock are what actually move or kill the date."
-metadata: {"easy": {"emoji": "🗓️", "always": false}}
+metadata: {"player-one": {"emoji": "🗓️", "always": false}}
 disable-model-invocation: true
 ---
 

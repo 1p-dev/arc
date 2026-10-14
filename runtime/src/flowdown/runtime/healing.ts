@@ -163,7 +163,7 @@ export async function requestFlowRunHealing(params: RequestFlowRunHealingParams)
       // to route to. The sessionKey here is a synthetic `flow-healing:<run>`
       // (not the `agent:<id>:<channel>:<rest>` shape), so the channel-from-
       // sessionKey extraction used by tools_load / handoff doesn't apply.
-      // With deliver:true, Easy's outbound resolver throws "Channel is
+      // With deliver:true, Player One's outbound resolver throws "Channel is
       // required when multiple channels are configured" on installs with >1
       // channel plugin (e.g. mai with telegram + email).
       deliver: false,
@@ -171,7 +171,7 @@ export async function requestFlowRunHealing(params: RequestFlowRunHealingParams)
     };
     // The last-resort backend, read from the slot rather than imported: the
     // loopback runtime client and its ~300-module tail are the runtime's, and
-    // importing them here put every one of them on `easy/plugin-sdk/easy-flowdown`
+    // importing them here put every one of them on `player-one/plugin-sdk/player-one-flowdown`
     // for the sake of one fallback. Registered from the runtime's own boot.
     const fallback = getFlowRuntimeHealingFallbackBackend();
     let backend: SubagentBackend = host.createSubagentBackend();

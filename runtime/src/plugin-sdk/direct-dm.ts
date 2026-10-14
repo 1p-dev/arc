@@ -1,6 +1,6 @@
 import type { FinalizedMsgContext } from "../auto-reply/templating.js";
 import type { ChannelId } from "../channels/plugins/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   readStoreAllowFromForDmPolicy,
   resolveDmGroupAccessWithLists,
@@ -11,7 +11,7 @@ import { recordInboundSessionAndDispatchReply } from "./inbound-reply-dispatch.j
 import type { OutboundReplyPayload } from "./reply-payload.js";
 
 export type DirectDmCommandAuthorizationRuntime = {
-  shouldComputeCommandAuthorized: (rawBody: string, cfg: EasyConfig) => boolean;
+  shouldComputeCommandAuthorized: (rawBody: string, cfg: PlayerOneConfig) => boolean;
   resolveCommandAuthorizedFromAuthorizers: (params: {
     useAccessGroups: boolean;
     authorizers: Array<{ configured: boolean; allowed: boolean }>;
@@ -33,7 +33,7 @@ export type ResolvedInboundDirectDmAccess = {
 
 /** Resolve direct-DM policy, effective allowlists, and optional command auth in one place. */
 export async function resolveInboundDirectDmAccessWithRuntime(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChannelId;
   accountId: string;
   dmPolicy?: string | null;
@@ -180,7 +180,7 @@ type DirectDmRuntime = {
   channel: {
     routing: {
       resolveAgentRoute: (params: {
-        cfg: EasyConfig;
+        cfg: PlayerOneConfig;
         channel: string;
         accountId: string;
         peer: DirectDmRoutePeer;
@@ -193,7 +193,7 @@ type DirectDmRuntime = {
     };
     reply: {
       resolveEnvelopeFormatOptions: (
-        cfg: EasyConfig,
+        cfg: PlayerOneConfig,
         turn?: import("../auto-reply/envelope.js").EnvelopeTurn,
       ) => ReturnType<typeof import("../auto-reply/envelope.js").resolveEnvelopeFormatOptions>;
       formatAgentEnvelope: typeof import("../auto-reply/envelope.js").formatAgentEnvelope;
@@ -205,7 +205,7 @@ type DirectDmRuntime = {
 
 /** Route, envelope, record, and dispatch one direct-DM turn through the standard pipeline. */
 export async function dispatchInboundDirectDmWithRuntime(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   runtime: DirectDmRuntime;
   channel: string;
   channelLabel: string;

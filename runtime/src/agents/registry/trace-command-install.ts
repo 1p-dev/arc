@@ -1,5 +1,5 @@
 import * as fs from "fs/promises";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { registerCoreCommand } from "../../plugins/core-registrations.js";
@@ -11,7 +11,7 @@ import { registerCoreCommand } from "../../plugins/core-registrations.js";
  * on demand, then returns a hint pointing at the debug tools
  * (`debug_session_list`, `debug_session_read`, `debug_job_trace`).
  *
- * Named "trace" because "debug" is a reserved Easy built-in command.
+ * Named "trace" because "debug" is a reserved Player One built-in command.
  *
  * REGISTRY INVERSION, like the core hooks: nothing in `core-registrations.ts`
  * names this module -- the runtime boot imports it for its side effect
@@ -29,12 +29,12 @@ registerCoreCommand({
   requireAuth: true,
   handler: async (ctx: any) => {
     // Ensure the debugger agent exists
-    const configPath = resolveEasyConfigPath();
+    const configPath = resolvePlayerOneConfigPath();
     let config: any;
     try {
       config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
     } catch {
-      return { text: "Could not read openclaw.json. Is the gateway running?" };
+      return { text: "Could not read 1p.json. Is the gateway running?" };
     }
 
     const existing = (config?.agents?.list ?? []).find((a: any) => a.id === "debugger");

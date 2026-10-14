@@ -1,4 +1,4 @@
 // Deprecated compatibility alias.
-// Prefer easy/plugin-sdk/testing for public test helpers.
+// Prefer player-one/plugin-sdk/testing for public test helpers.
 
 export * from "./testing.js";

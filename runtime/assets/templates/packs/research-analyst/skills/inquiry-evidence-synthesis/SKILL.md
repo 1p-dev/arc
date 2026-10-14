@@ -2,7 +2,7 @@
 name: inquiry-evidence-synthesis
 description: "Run a systematic, reproducible search — decompose into sub-questions, build concept-block strategies, cover databases + grey literature, validate against a seed set, and log an auditable trail from question to evidence."
 parent: inquiry-core
-metadata: {"easy": {"emoji": "📚", "always": false}}
+metadata: {"player-one": {"emoji": "📚", "always": false}}
 disable-model-invocation: true
 ---
 

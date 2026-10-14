@@ -1,9 +1,9 @@
-import type { ChannelThreadingContext, ChannelThreadingToolContext } from "easy/plugin-sdk/channel-contract";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import type { ChannelThreadingContext, ChannelThreadingToolContext } from "player-one/plugin-sdk/channel-contract";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { resolveSlackAccount, resolveSlackReplyToMode } from "./accounts.js";
 
 export function buildSlackThreadingToolContext(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   context: ChannelThreadingContext;
   hasRepliedRef?: { value: boolean };

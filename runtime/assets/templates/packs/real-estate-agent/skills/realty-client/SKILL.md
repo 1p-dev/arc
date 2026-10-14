@@ -2,7 +2,7 @@
 name: realty-client
 parent: realty-core
 description: "Lead follow-up, database nurture, post-closing & referrals — what beats calendar cadence: behavioral triggers, the consent gotcha, and the referral ask everyone times wrong."
-metadata: {"easy": {"emoji": "📇", "always": false}}
+metadata: {"player-one": {"emoji": "📇", "always": false}}
 disable-model-invocation: true
 ---
 

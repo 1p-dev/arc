@@ -31,8 +31,8 @@ vi.mock("../send.js", () => ({
 // of the underlying src module: without the SDK-level mock below the first test
 // in this file reached the real embedded agent and spent ~50s failing on the
 // developer's real auth store. Mock the specifier the implementation imports.
-vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/reply-runtime")>();
+vi.mock("player-one/plugin-sdk/reply-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/reply-runtime")>();
   return {
     ...actual,
     dispatchInboundMessage: dispatchInboundMessageMock,

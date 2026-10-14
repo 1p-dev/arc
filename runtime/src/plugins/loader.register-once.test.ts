@@ -35,7 +35,7 @@
  *      register() -- the third `[plugin] build:` on a boot with configured
  *      channels, landing wherever the concurrent bootTime steps happen to be
  *      (on mai, inside the sandbox-cli step; adjacency, not causation --
- *      `agent create --no-register` leaves openclaw.json alone by design).
+ *      `agent create --no-register` leaves 1p.json alone by design).
  *      Collapsing it to an in-place mode upgrade of just the channel
  *      candidates is possible but is registry surgery on shared records;
  *      recorded, not done, while the plugin path is being retired.
@@ -46,14 +46,14 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearPluginCommands } from "./command-registration.js";
 import { getGlobalHookRunner, resetGlobalHookRunner } from "./hook-runner-global.js";
-import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
+import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 import { getActivePluginRegistry, resetPluginRuntimeStateForTest } from "./runtime.js";
 import { startPluginServices } from "./services.js";
 
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };
 
 let root: string;
-const previousBundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR;
+const previousBundledDir = process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
 
 function writeCountingPlugin(dir: string, id: string): { file: string; counter: string } {
   fs.mkdirSync(dir, { recursive: true });
@@ -86,7 +86,7 @@ module.exports = {
     "utf-8",
   );
   fs.writeFileSync(
-    path.join(dir, "openclaw.plugin.json"),
+    path.join(dir, "1p.plugin.json"),
     JSON.stringify({ id, configSchema: EMPTY_PLUGIN_SCHEMA }, null, 2),
     "utf-8",
   );
@@ -126,7 +126,7 @@ module.exports = {
     "utf-8",
   );
   fs.writeFileSync(
-    path.join(dir, "openclaw.plugin.json"),
+    path.join(dir, "1p.plugin.json"),
     JSON.stringify({ id, configSchema: EMPTY_PLUGIN_SCHEMA }, null, 2),
     "utf-8",
   );
@@ -135,7 +135,7 @@ module.exports = {
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "loader-register-once-"));
-  process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+  process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
   clearPluginLoaderCache();
   clearPluginCommands();
   resetGlobalHookRunner();
@@ -148,9 +148,9 @@ afterEach(() => {
   resetGlobalHookRunner();
   resetPluginRuntimeStateForTest();
   if (previousBundledDir === undefined) {
-    delete process.env.EASY_BUNDLED_PLUGINS_DIR;
+    delete process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
   } else {
-    process.env.EASY_BUNDLED_PLUGINS_DIR = previousBundledDir;
+    process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = previousBundledDir;
   }
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -165,7 +165,7 @@ describe("the plugin loader registers each plugin once per process", () => {
 
     // 1. The runtime's boot pass: scoped to the startup ids, gateway-bindable,
     //    owning the core handlers, activating.
-    const boot = loadEasyPlugins({
+    const boot = loadPlayerOnePlugins({
       config,
       workspaceDir,
       onlyPluginIds: ["counted"],
@@ -183,7 +183,7 @@ describe("the plugin loader registers each plugin once per process", () => {
 
     // 2. The model-catalogue snapshot after the first catalogue build:
     //    non-activating, uncached, snapshot-cached.
-    const catalogue = loadEasyPlugins({
+    const catalogue = loadPlayerOnePlugins({
       config,
       workspaceDir,
       cache: false,
@@ -191,10 +191,10 @@ describe("the plugin loader registers each plugin once per process", () => {
       cacheProviderSnapshot: true,
     });
     // 3. The web-search snapshot: non-activating, no snapshot cache.
-    const webSearch = loadEasyPlugins({ config, workspaceDir, cache: false, activate: false });
+    const webSearch = loadPlayerOnePlugins({ config, workspaceDir, cache: false, activate: false });
     // 4. The last full wiring: activating, cached, a different binding flag set,
     //    no scope.
-    const wiring = loadEasyPlugins({
+    const wiring = loadPlayerOnePlugins({
       config,
       workspaceDir,
       cache: true,
@@ -208,7 +208,7 @@ describe("the plugin loader registers each plugin once per process", () => {
     //    at one across turns.
     const turnWorkspace = path.join(root, "turn-workspace");
     fs.mkdirSync(turnWorkspace, { recursive: true });
-    const turn = loadEasyPlugins({
+    const turn = loadPlayerOnePlugins({
       config,
       workspaceDir: turnWorkspace,
       cache: false,
@@ -237,10 +237,10 @@ describe("the plugin loader registers each plugin once per process", () => {
     const { file } = writeCountingPlugin(path.join(root, "shadow"), "shadow");
     const config = { plugins: { load: { paths: [file] }, allow: ["shadow"] } };
 
-    const plain = loadEasyPlugins({ config, cache: false, activate: false });
+    const plain = loadPlayerOnePlugins({ config, cache: false, activate: false });
     expect(Object.keys(plain.gatewayHandlers).toSorted()).toEqual(["health", "shadow.ping"]);
 
-    const gateway = loadEasyPlugins({
+    const gateway = loadPlayerOnePlugins({
       config,
       cache: false,
       activate: false,
@@ -257,9 +257,9 @@ describe("the plugin loader registers each plugin once per process", () => {
       plugins: { load: { paths: [first.file, second.file] }, allow: ["one", "two"] },
     };
 
-    const full = loadEasyPlugins({ config });
+    const full = loadPlayerOnePlugins({ config });
     expect(full.plugins.map((entry) => entry.id).toSorted()).toEqual(["one", "two"]);
-    const scoped = loadEasyPlugins({ config, onlyPluginIds: ["two"] });
+    const scoped = loadPlayerOnePlugins({ config, onlyPluginIds: ["two"] });
     expect(scoped.plugins.map((entry) => entry.id)).toEqual(["two"]);
     expect(scoped.tools.map((entry) => entry.pluginId)).toEqual(["two"]);
     expect(scoped.typedHooks.map((entry) => entry.pluginId)).toEqual(["two"]);
@@ -283,18 +283,18 @@ describe("the plugin loader registers each plugin once per process", () => {
   it("registers again only for genuinely different discovery inputs (the control for the counter)", () => {
     const { file, counter } = writeCountingPlugin(path.join(root, "control"), "control");
     const config = { plugins: { load: { paths: [file] }, allow: ["control"] } };
-    const envA = { ...process.env, EASY_HOME: path.join(root, "home-a") };
-    const envB = { ...process.env, EASY_HOME: path.join(root, "home-b") };
+    const envA = { ...process.env, PLAYER_ONE_HOME: path.join(root, "home-a") };
+    const envB = { ...process.env, PLAYER_ONE_HOME: path.join(root, "home-b") };
 
-    loadEasyPlugins({ config, env: envA });
-    loadEasyPlugins({ config, env: envA, onlyPluginIds: ["control"] });
+    loadPlayerOnePlugins({ config, env: envA });
+    loadPlayerOnePlugins({ config, env: envA, onlyPluginIds: ["control"] });
     expect(registers(counter)).toBe(1);
     // Another home is another set of discovery roots: a second registration.
-    loadEasyPlugins({ config, env: envB });
+    loadPlayerOnePlugins({ config, env: envB });
     expect(registers(counter)).toBe(2);
     // An activating caller asking for fresh discovery is the other legitimate
     // second registration: a plugin installed since the last build.
-    loadEasyPlugins({ config, env: envB, cache: false });
+    loadPlayerOnePlugins({ config, env: envB, cache: false });
     expect(registers(counter)).toBe(3);
   });
 
@@ -306,11 +306,11 @@ describe("the plugin loader registers each plugin once per process", () => {
     const config = {
       plugins: { load: { paths: [wanted.file, later.file] }, allow: ["wanted", "later"] },
     };
-    const scoped = loadEasyPlugins({ config, onlyPluginIds: ["wanted"] });
+    const scoped = loadPlayerOnePlugins({ config, onlyPluginIds: ["wanted"] });
     expect(scoped.plugins.map((entry) => entry.id)).toEqual(["wanted"]);
     expect(registers(wanted.counter)).toBe(1);
     expect(registers(later.counter)).toBe(0);
-    const full = loadEasyPlugins({ config });
+    const full = loadPlayerOnePlugins({ config });
     expect(full.plugins.map((entry) => entry.id).toSorted()).toEqual(["later", "wanted"]);
     expect(registers(wanted.counter)).toBe(1);
     expect(registers(later.counter)).toBe(1);
@@ -334,12 +334,12 @@ describe("the plugin loader registers each plugin once per process", () => {
     };
 
     // A scoped call arrives first -- the shape the old warning feared.
-    const scoped = loadEasyPlugins({ config, onlyPluginIds: ["svc"] });
+    const scoped = loadPlayerOnePlugins({ config, onlyPluginIds: ["svc"] });
     expect(registers(svc.counter)).toBe(1);
     expect(scoped.services.filter((entry) => entry.pluginId === "svc")).toHaveLength(1);
 
     // The boot's own unscoped call: the same generation, extended, not rebuilt.
-    const served = loadEasyPlugins({ config });
+    const served = loadPlayerOnePlugins({ config });
     expect(registers(svc.counter)).toBe(1);
     const servedEntries = served.services.filter((entry) => entry.pluginId === "svc");
     expect(servedEntries).toHaveLength(1);
@@ -364,10 +364,10 @@ describe("the plugin loader registers each plugin once per process", () => {
     const { file, counter } = writeCountingPlugin(path.join(root, "deferred"), "deferred");
     const config = { plugins: { load: { paths: [file] }, allow: ["deferred"] } };
 
-    const bootPass = loadEasyPlugins({ config, preferSetupRuntimeForChannelPlugins: true });
+    const bootPass = loadPlayerOnePlugins({ config, preferSetupRuntimeForChannelPlugins: true });
     expect(registers(counter)).toBe(1);
 
-    const reload = loadEasyPlugins({ config });
+    const reload = loadPlayerOnePlugins({ config });
     expect(registers(counter)).toBe(2);
     expect(reload).not.toBe(bootPass);
     // The reload's generation is what the runtime serves from here on.
@@ -375,8 +375,8 @@ describe("the plugin loader registers each plugin once per process", () => {
 
     // Stable: the reload's shape again -- and the boot shape again -- register
     // nothing further; both generations stand.
-    loadEasyPlugins({ config });
-    loadEasyPlugins({ config, preferSetupRuntimeForChannelPlugins: true });
+    loadPlayerOnePlugins({ config });
+    loadPlayerOnePlugins({ config, preferSetupRuntimeForChannelPlugins: true });
     expect(registers(counter)).toBe(2);
   });
 });

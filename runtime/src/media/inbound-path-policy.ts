@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAccountEntry } from "../routing/account-lookup.js";
 import { normalizeAccountId } from "../routing/session-key.js";
 
@@ -114,7 +114,7 @@ export function isInboundPathAllowed(params: {
   return effectiveRoots.some((rootPattern) => matchesRootPattern({ candidatePath, rootPattern }));
 }
 
-function resolveIMessageAccountConfig(params: { cfg: EasyConfig; accountId?: string | null }) {
+function resolveIMessageAccountConfig(params: { cfg: PlayerOneConfig; accountId?: string | null }) {
   const accountId = normalizeAccountId(params.accountId);
   if (!params.accountId?.trim()) {
     return undefined;
@@ -122,7 +122,7 @@ function resolveIMessageAccountConfig(params: { cfg: EasyConfig; accountId?: str
   return resolveAccountEntry(params.cfg.channels?.imessage?.accounts, accountId);
 }
 
-export function resolveIMessageAttachmentRoots(params: { cfg: EasyConfig; accountId?: string | null }): string[] {
+export function resolveIMessageAttachmentRoots(params: { cfg: PlayerOneConfig; accountId?: string | null }): string[] {
   const accountConfig = resolveIMessageAccountConfig(params);
   return mergeInboundPathRoots(
     accountConfig?.attachmentRoots,
@@ -131,7 +131,7 @@ export function resolveIMessageAttachmentRoots(params: { cfg: EasyConfig; accoun
   );
 }
 
-export function resolveIMessageRemoteAttachmentRoots(params: { cfg: EasyConfig; accountId?: string | null }): string[] {
+export function resolveIMessageRemoteAttachmentRoots(params: { cfg: PlayerOneConfig; accountId?: string | null }): string[] {
   const accountConfig = resolveIMessageAccountConfig(params);
   return mergeInboundPathRoots(
     accountConfig?.remoteAttachmentRoots,

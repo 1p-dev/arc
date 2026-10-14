@@ -42,8 +42,8 @@ describe("tryRouteCli", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    originalDisableRouteFirst = process.env.EASY_DISABLE_ROUTE_FIRST;
-    delete process.env.EASY_DISABLE_ROUTE_FIRST;
+    originalDisableRouteFirst = process.env.PLAYER_ONE_DISABLE_ROUTE_FIRST;
+    delete process.env.PLAYER_ONE_DISABLE_ROUTE_FIRST;
     vi.resetModules();
     ({ tryRouteCli } = await import("./route.js"));
     ({ loggingState } = await import("../logging/state.js"));
@@ -60,14 +60,14 @@ describe("tryRouteCli", () => {
       loggingState.forceConsoleToStderr = originalForceStderr;
     }
     if (originalDisableRouteFirst === undefined) {
-      delete process.env.EASY_DISABLE_ROUTE_FIRST;
+      delete process.env.PLAYER_ONE_DISABLE_ROUTE_FIRST;
     } else {
-      process.env.EASY_DISABLE_ROUTE_FIRST = originalDisableRouteFirst;
+      process.env.PLAYER_ONE_DISABLE_ROUTE_FIRST = originalDisableRouteFirst;
     }
   });
 
   it("passes suppressDoctorStdout=true for routed --json commands", async () => {
-    await expect(tryRouteCli(["node", "openclaw", "status", "--json"])).resolves.toBe(true);
+    await expect(tryRouteCli(["node", "1p", "status", "--json"])).resolves.toBe(true);
 
     expect(ensureConfigReadyMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -79,7 +79,7 @@ describe("tryRouteCli", () => {
   });
 
   it("does not pass suppressDoctorStdout for routed non-json commands", async () => {
-    await expect(tryRouteCli(["node", "openclaw", "status"])).resolves.toBe(true);
+    await expect(tryRouteCli(["node", "1p", "status"])).resolves.toBe(true);
 
     expect(ensureConfigReadyMock).toHaveBeenCalledWith({
       runtime: expect.any(Object),
@@ -101,7 +101,7 @@ describe("tryRouteCli", () => {
       captured.push(loggingState.forceConsoleToStderr);
     });
 
-    await tryRouteCli(["node", "openclaw", "agents", "--json"]);
+    await tryRouteCli(["node", "1p", "agents", "--json"]);
 
     expect(ensurePluginRegistryLoadedMock).toHaveBeenCalled();
     expect(captured[0]).toBe(true);
@@ -119,7 +119,7 @@ describe("tryRouteCli", () => {
       captured.push(loggingState.forceConsoleToStderr);
     });
 
-    await tryRouteCli(["node", "openclaw", "agents"]);
+    await tryRouteCli(["node", "1p", "agents"]);
 
     expect(ensurePluginRegistryLoadedMock).toHaveBeenCalled();
     expect(captured[0]).toBe(false);
@@ -127,7 +127,7 @@ describe("tryRouteCli", () => {
   });
 
   it("routes status when root options precede the command", async () => {
-    await expect(tryRouteCli(["node", "openclaw", "--log-level", "debug", "status"])).resolves.toBe(true);
+    await expect(tryRouteCli(["node", "1p", "--log-level", "debug", "status"])).resolves.toBe(true);
 
     expect(findRoutedCommandMock).toHaveBeenCalledWith(["status"]);
     expect(ensureConfigReadyMock).toHaveBeenCalledWith({

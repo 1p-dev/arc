@@ -1,8 +1,8 @@
 import type { Message } from "@grammyjs/types";
-import { createChannelPairingChallengeIssuer } from "easy/plugin-sdk/channel-pairing";
-import type { DmPolicy } from "easy/plugin-sdk/config-runtime";
-import { upsertChannelPairingRequest } from "easy/plugin-sdk/conversation-runtime";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import { createChannelPairingChallengeIssuer } from "player-one/plugin-sdk/channel-pairing";
+import type { DmPolicy } from "player-one/plugin-sdk/config-runtime";
+import { upsertChannelPairingRequest } from "player-one/plugin-sdk/conversation-runtime";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import type { Bot } from "grammy";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 import { resolveSenderAllowMatch, type NormalizedAllowFrom } from "./bot-access.js";

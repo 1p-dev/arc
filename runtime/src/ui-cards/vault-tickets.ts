@@ -472,7 +472,7 @@ function takeRefusal(reason: CardVaultTakeRefusal): CardVaultTakeResult {
  */
 export function getCardVaultTickets(): CardVaultTickets {
   return resolveGlobalSingleton<CardVaultTickets>(
-    Symbol.for("easy.ui-cards.vault-tickets"),
+    Symbol.for("player-one.ui-cards.vault-tickets"),
     () => new CardVaultTickets(),
   );
 }

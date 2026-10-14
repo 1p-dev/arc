@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import type { TSchema } from "@sinclair/typebox";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { defaultRuntime } from "../../runtime.js";
 import { normalizeAnyChannelId } from "../registry.js";
 import { getChannelPlugin, listChannelPlugins } from "./index.js";
@@ -13,7 +13,7 @@ import type {
 } from "./types.js";
 
 export type ChannelMessageActionDiscoveryInput = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   channel?: string | null;
   currentChannelProvider?: string | null;
   currentChannelId?: string | null;
@@ -46,7 +46,7 @@ export function createMessageActionDiscoveryContext(
     params.channel ?? params.currentChannelProvider,
   );
   return {
-    cfg: params.cfg ?? ({} as EasyConfig),
+    cfg: params.cfg ?? ({} as PlayerOneConfig),
     currentChannelId: params.currentChannelId,
     currentChannelProvider,
     currentThreadTs: params.currentThreadTs,
@@ -133,7 +133,7 @@ export function resolveMessageActionDiscoveryForPlugin(params: {
   };
 }
 
-export function listChannelMessageActions(cfg: EasyConfig): ChannelMessageActionName[] {
+export function listChannelMessageActions(cfg: PlayerOneConfig): ChannelMessageActionName[] {
   const actions = new Set<ChannelMessageActionName>(["send", "broadcast"]);
   for (const plugin of listChannelPlugins()) {
     for (const action of resolveMessageActionDiscoveryForPlugin({
@@ -148,7 +148,7 @@ export function listChannelMessageActions(cfg: EasyConfig): ChannelMessageAction
   return Array.from(actions);
 }
 
-export function listChannelMessageCapabilities(cfg: EasyConfig): ChannelMessageCapability[] {
+export function listChannelMessageCapabilities(cfg: PlayerOneConfig): ChannelMessageCapability[] {
   const capabilities = new Set<ChannelMessageCapability>();
   for (const plugin of listChannelPlugins()) {
     for (const capability of resolveMessageActionDiscoveryForPlugin({
@@ -164,7 +164,7 @@ export function listChannelMessageCapabilities(cfg: EasyConfig): ChannelMessageC
 }
 
 export function listChannelMessageCapabilitiesForChannel(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel?: string;
   currentChannelId?: string | null;
   currentThreadTs?: string | null;
@@ -215,7 +215,7 @@ function mergeToolSchemaProperties(target: Record<string, TSchema>, source: Reco
 }
 
 export function resolveChannelMessageToolSchemaProperties(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel?: string;
   currentChannelId?: string | null;
   currentThreadTs?: string | null;
@@ -254,13 +254,13 @@ export function resolveChannelMessageToolSchemaProperties(params: {
   return properties;
 }
 
-export function channelSupportsMessageCapability(cfg: EasyConfig, capability: ChannelMessageCapability): boolean {
+export function channelSupportsMessageCapability(cfg: PlayerOneConfig, capability: ChannelMessageCapability): boolean {
   return listChannelMessageCapabilities(cfg).includes(capability);
 }
 
 export function channelSupportsMessageCapabilityForChannel(
   params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     channel?: string;
     currentChannelId?: string | null;
     currentThreadTs?: string | null;

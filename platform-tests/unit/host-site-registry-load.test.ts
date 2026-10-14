@@ -36,10 +36,10 @@ vi.mock("../../runtime/src/agents/tools/host-app/supervisor.js", () => ({
   restartApp: vi.fn(),
   stopApp: vi.fn(),
 }));
-vi.mock("../../runtime/src/platform/easy-admin/client.js", () => ({
-  createEasyAdminClientFromEnv: () => null,
+vi.mock("../../runtime/src/platform/player-one-admin/client.js", () => ({
+  createPlayerOneAdminClientFromEnv: () => null,
 }));
-vi.mock("../../runtime/src/agents/tools/host-app/easy-admin-binding.js", () => ({
+vi.mock("../../runtime/src/agents/tools/host-app/player-one-admin-binding.js", () => ({
   ensureStableBinding: vi.fn(),
   releasePublicAllocation: vi.fn(),
 }));

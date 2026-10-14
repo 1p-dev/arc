@@ -34,7 +34,7 @@ describe("sessions.db title authority", () => {
     storePath = path.join(root, "agents", "main", "sessions", "sessions.json");
     fs.mkdirSync(path.dirname(storePath), { recursive: true });
     setSessionsDbPathForTests(path.join(root, "sessions.db"));
-    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
   });
 
   afterEach(() => {

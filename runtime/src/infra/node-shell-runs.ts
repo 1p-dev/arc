@@ -1,7 +1,7 @@
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /**
- * The one place a streamed Easy Rider shell run is reachable from.
+ * The one place a streamed Sidekick shell run is reachable from.
  *
  * `node.invoke` is request/response: a `shell.run` in `start` mode answers at
  * once and the output arrives afterwards as ordinary node events. The gateway's
@@ -13,7 +13,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  * loader can evaluate a module twice, and a second copy of this map would leave
  * the dispatcher writing chunks that the exec tool's registration never sees.
  */
-const NODE_SHELL_RUNS_KEY = Symbol.for("easy.nodeShell.runs");
+const NODE_SHELL_RUNS_KEY = Symbol.for("player-one.nodeShell.runs");
 
 export type NodeShellRunListener = {
   /** A chunk of output for a run that is still going. */

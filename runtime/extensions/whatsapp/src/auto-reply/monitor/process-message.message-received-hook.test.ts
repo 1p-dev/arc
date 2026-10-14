@@ -10,8 +10,8 @@ const { getGlobalHookRunner, dispatchReplyMock } = vi.hoisted(() => ({
 
 // Preserve every other plugin-runtime export; only the hook runner is faked so
 // the test controls whether `message_received` hooks are present.
-vi.mock("easy/plugin-sdk/plugin-runtime", async (importActual) => {
-  const actual = await importActual<typeof import("easy/plugin-sdk/plugin-runtime")>();
+vi.mock("player-one/plugin-sdk/plugin-runtime", async (importActual) => {
+  const actual = await importActual<typeof import("player-one/plugin-sdk/plugin-runtime")>();
   return { ...actual, getGlobalHookRunner };
 });
 
@@ -97,7 +97,7 @@ describe("whatsapp processMessage message_received hook", () => {
     dispatchReplyMock.mockClear();
     dispatchReplyMock.mockResolvedValue({ queuedFinal: false });
     backgroundTasks = new Set();
-    sessionDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-wa-hook-"));
+    sessionDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-wa-hook-"));
     sessionStorePath = path.join(sessionDir, "sessions.json");
     ({ processMessage } = await import("./process-message.js"));
   });

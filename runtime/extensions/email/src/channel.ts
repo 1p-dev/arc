@@ -1,10 +1,10 @@
 // Email ChannelPlugin definition.
 //
-// Wires the EmailChannelRuntime (host-wiring.ts) into the openclaw plugin
+// Wires the EmailChannelRuntime (host-wiring.ts) into the 1p plugin
 // SDK surface. Leans on the minimal ChannelPlugin shape — only the four
 // mandatory fields (id, meta, capabilities, config) plus the ones we need
 // (outbound, gateway, reload). Everything else is left undefined so
-// openclaw's defaults apply.
+// Player One's defaults apply.
 //
 // The sub-adapter types (ChannelConfigAdapter, ChannelGatewayAdapter,
 // ChannelOutboundAdapter) are not re-exported from the public plugin-sdk
@@ -13,7 +13,7 @@
 // us full checking at the top level.
 
 import { join } from "node:path";
-import type { ChannelPlugin } from "easy/plugin-sdk/core";
+import type { ChannelPlugin } from "player-one/plugin-sdk/core";
 import {
   listAccountIds as listEmailAccountIds,
   parseEmailChannelConfigLenient,
@@ -41,12 +41,12 @@ type EmailAdmissionResult = {
 
 export const CHANNEL_ID = "email" as const;
 
-type OpenClawConfigLike = { channels?: { email?: EmailChannelConfig } };
+type PlayerOneConfigLike = { channels?: { email?: EmailChannelConfig } };
 
 const INVALID_ACCOUNT_MESSAGE = "Email account configuration is invalid. Check the account settings, then save again.";
 
 function readEmailConfig(cfg: unknown): LenientEmailChannelConfig {
-  const raw = (cfg as OpenClawConfigLike | null)?.channels?.email ?? { accounts: {} };
+  const raw = (cfg as PlayerOneConfigLike | null)?.channels?.email ?? { accounts: {} };
   // The lenient parse normalises defaults via Zod prefault() and degrades per
   // account: a bad account lands in invalidAccounts with its id, every valid
   // account keeps working (#501). Only a broken channel-level shape throws.
@@ -98,7 +98,7 @@ function invalidAccountStub(accountId: string, address: string | undefined): Res
 }
 
 // Keep this as a named structural adapter while the standalone package's
-// installed SDK version predates assessInbound. The live Easy SDK checks
+// installed SDK version predates assessInbound. The live Player One SDK checks
 // the same shape when the channel is registered.
 const emailSecurity = {
   collectWarnings: () => [],
@@ -184,7 +184,7 @@ const emailSecurity = {
 
 /**
  * Host-supplied binding. Production gateways inject the operator-inbox
- * alert emitter, the openclaw inbound-envelope dispatch, and the agentId
+ * alert emitter, the Player One inbound-envelope dispatch, and the agentId
  * resolver. Dev/setup modes fall back to no-op defaults.
  */
 export type EmailChannelBinding = {
@@ -195,17 +195,17 @@ export type EmailChannelBinding = {
 };
 
 // Plugin-state singletons live on globalThis so they survive across the
-// multiple plugin-default-export evaluations Easy performs per gateway
+// multiple plugin-default-export evaluations Player One performs per gateway
 // start (hooks ctx + gateway ctx + per-agent ctxs). The channel manager may
 // see any evaluation, so they must all share the same account runtime.
-// See engram/concepts/problems/openclaw-plugin-double-evaluation.md.
+// See engram/concepts/problems/player-one-plugin-double-evaluation.md.
 type EmailGlobals = {
   runtimeSingleton: EmailChannelRuntime | null;
   hostBinding: EmailChannelBinding | null;
   resolveStateDir?: () => string;
 };
 
-const GKEY = "__easyEmailChannelGlobals__";
+const GKEY = "__playerOneEmailChannelGlobals__";
 
 function emailGlobals(): EmailGlobals {
   const g = globalThis as unknown as Record<string, EmailGlobals | undefined>;
@@ -271,7 +271,7 @@ function publishRuntimeStatus(
   setStatus({ accountId, ...status });
 }
 
-/** The ChannelPlugin registered with the openclaw host. */
+/** The ChannelPlugin registered with the Player One host. */
 export const emailChannelPlugin = {
   id: CHANNEL_ID,
   meta: {
@@ -281,7 +281,7 @@ export const emailChannelPlugin = {
     docsPath: "/channels/email",
     docsLabel: "email",
     blurb:
-      "Receive and send email as a first-class Easy channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounces surfaced to operator inbox.",
+      "Receive and send email as a first-class Player One channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounces surfaced to operator inbox.",
     order: 95,
     forceAccountBinding: true,
   },

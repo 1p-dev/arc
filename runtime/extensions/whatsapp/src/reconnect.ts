@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { BackoffPolicy } from "easy/plugin-sdk/infra-runtime";
-import { computeBackoff, sleepWithAbort } from "easy/plugin-sdk/infra-runtime";
-import { clamp } from "easy/plugin-sdk/text-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { BackoffPolicy } from "player-one/plugin-sdk/infra-runtime";
+import { computeBackoff, sleepWithAbort } from "player-one/plugin-sdk/infra-runtime";
+import { clamp } from "player-one/plugin-sdk/text-runtime";
 
 export type ReconnectPolicy = BackoffPolicy & {
   maxAttempts: number;
@@ -17,7 +17,7 @@ export const DEFAULT_RECONNECT_POLICY: ReconnectPolicy = {
   maxAttempts: 12,
 };
 
-export function resolveHeartbeatSeconds(cfg: EasyConfig, overrideSeconds?: number): number {
+export function resolveHeartbeatSeconds(cfg: PlayerOneConfig, overrideSeconds?: number): number {
   const candidate = overrideSeconds ?? cfg.web?.heartbeatSeconds;
   if (typeof candidate === "number" && candidate > 0) {
     return candidate;
@@ -25,7 +25,7 @@ export function resolveHeartbeatSeconds(cfg: EasyConfig, overrideSeconds?: numbe
   return DEFAULT_HEARTBEAT_SECONDS;
 }
 
-export function resolveReconnectPolicy(cfg: EasyConfig, overrides?: Partial<ReconnectPolicy>): ReconnectPolicy {
+export function resolveReconnectPolicy(cfg: PlayerOneConfig, overrides?: Partial<ReconnectPolicy>): ReconnectPolicy {
   const reconnectOverrides = cfg.web?.reconnect ?? {};
   const overrideConfig = overrides ?? {};
   const merged = {

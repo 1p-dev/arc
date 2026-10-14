@@ -113,7 +113,7 @@ const INSTANCE_ROOT_NAMES: ReadonlySet<string> = new Set(["state", "home", "cfg"
 
 /**
  * The store a warned entry belongs to, for grouping the list: an `instance`
- * entry's census store (`path:state:canvas`, `table:easy.db:engram_runs`),
+ * entry's census store (`path:state:canvas`, `table:1p.db:engram_runs`),
  * else the archive's first two folders (`agents/main`, `workspaces/<id>`).
  */
 export function warningGroupOf(archivePath: string): string {

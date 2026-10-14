@@ -2,7 +2,7 @@
 name: whatsapp-connect
 description: "Connect WhatsApp messaging channel. Handles QR code generation, display via serve_file, scan confirmation, DM/group policy configuration, and disconnection. Use when the user asks to connect, link, set up, or configure WhatsApp."
 metadata:
-  {"easy": {"emoji": "📱"}}
+  {"player-one": {"emoji": "📱"}}
 disable-model-invocation: true
 ---
 
@@ -261,7 +261,7 @@ If the WhatsApp session drops (phone restart, Baileys timeout):
 | Phone shows "Can't link new devices" | WhatsApp may have refused the link because 3 fresh attempts were made within an hour, or because the account's Linked Devices list is full or contains stale entries | If 3 fresh attempts were used, wait for the external hourly window to clear. Otherwise open WhatsApp → Settings → Linked Devices, remove unused entries, then make one clean `action: "start"` attempt |
 | Phone errors "Couldn't link device" / "try again later" right after a scan, while the runtime keeps waiting or reports "connected" with no active listener | In order of likelihood: (1) the device link was disrupted on our side, usually because a `channels.whatsapp` config patch during login restarted the channel (tell: a `channels.whatsapp failed` notice at patch time; see Step 1); (2) WhatsApp temporarily refuses new links after a broken or revoked link; (3) repeated fresh attempts reached WhatsApp's external 3-per-hour limit. A device-link protocol change on WhatsApp's side is possible but rare (last: May 2026) and cannot be concluded from a failed scan alone because the other causes mimic it | Stop generating QRs. Finish all config, have the user remove dead entries in Linked Devices, and wait for the external allowance when necessary before making ONE clean attempt with no config changes during linking. Confirm it with the self-message test. If a genuinely clean later attempt still fails identically, surface raw facts to the operator: the exact phone error, attempt timing and runtime log lines. Do not assert a diagnosis such as "the WhatsApp library is out of date"; only the operator can verify the platform's library pin against upstream |
 | Linked OK, then minutes later a repeating "session logged out" / 401 loop; device absent from the phone's Linked Devices | Phone never completed its side of the device link; WhatsApp revoked it server-side | Disconnect, have the user clear pending entries on the phone, retry once cleanly and confirm with the self-message test. If it recurs on every attempt, surface the exact evidence and say only that it *might* be a platform issue |
-| `whatsapp_not_installed` | Extension not loaded | Install with `easy plugins install whatsapp`, restart runtime |
+| `whatsapp_not_installed` | Extension not loaded | Install with `1p plugins install whatsapp`, restart runtime |
 | `config reload skipped (invalid config): channels.whatsapp.groupPolicy` | Patched `groupPolicy: "off"` -- not a valid value | Re-patch with `groupPolicy: "disabled"` (schema accepts `"open" \| "allowlist" \| "disabled"`) |
 | Session drops after hours | Baileys reconnection | Re-scan QR with `force: true`; config is preserved |
 

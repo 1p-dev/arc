@@ -1,4 +1,4 @@
-import type { ProviderRuntimeModel } from "easy/plugin-sdk/core";
+import type { ProviderRuntimeModel } from "player-one/plugin-sdk/core";
 
 export const PROVIDER_ID = "github-copilot";
 

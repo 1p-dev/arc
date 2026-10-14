@@ -2,7 +2,7 @@ import {
   curatedModelDefinitionsForProvider,
   DEEPSEEK_BASE_URL,
   type ModelProviderConfig,
-} from "easy/plugin-sdk/provider-models";
+} from "player-one/plugin-sdk/provider-models";
 
 export const DEEPSEEK_PROVIDER_ID = "deepseek";
 

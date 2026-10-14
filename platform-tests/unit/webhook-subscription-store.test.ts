@@ -9,7 +9,7 @@
  * every boot accumulates duplicates and fires a consumer N times.
  *
  * The subject is `runtime/src/flowdown/ingress/subscriptions.ts`; plugin
- * modules reach it through the `easy/plugin-sdk/easy-flowdown` seam.
+ * modules reach it through the `player-one/plugin-sdk/player-one-flowdown` seam.
  */
 
 import * as nodeFs from "node:fs";
@@ -18,7 +18,7 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   listSubscriptions,
   recordSubscriptionFire,

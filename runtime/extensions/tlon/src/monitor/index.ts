@@ -1,4 +1,4 @@
-import type { RuntimeEnv, ReplyPayload, EasyConfig } from "../../api.js";
+import type { RuntimeEnv, ReplyPayload, PlayerOneConfig } from "../../api.js";
 import { createLoggerBackedRuntime } from "../../api.js";
 import { getTlonRuntime } from "../runtime.js";
 import { createSettingsManager, type TlonSettingsStore } from "../settings.js";
@@ -45,7 +45,7 @@ export type MonitorTlonOpts = {
 
 export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<void> {
   const core = getTlonRuntime();
-  const cfg = core.config.loadConfig() as EasyConfig;
+  const cfg = core.config.loadConfig() as PlayerOneConfig;
   if (cfg.channels?.tlon?.enabled === false) {
     return;
   }

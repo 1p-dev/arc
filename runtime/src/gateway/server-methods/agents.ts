@@ -19,10 +19,10 @@ import {
   listAgentEntries,
   pruneAgentConfig,
 } from "../../commands/agents.config.js";
-import { type EasyConfig, isConfigWriteConflictError, loadConfig } from "../../config/config.js";
+import { type PlayerOneConfig, isConfigWriteConflictError, loadConfig } from "../../config/config.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
-import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { sameFileIdentity } from "../../infra/file-identity.js";
 import { SafeOpenError, readLocalFileSafely, writeFileWithinRoot } from "../../infra/fs-safe.js";
 import { assertNoPathAliasEscape } from "../../infra/path-alias-guards.js";
@@ -92,12 +92,12 @@ const AGENTS_UPDATE_WRITER_LABEL = "gateway/agents.update";
  * the conflict has been answered.
  */
 async function mutateAgentConfigOrRespond(
-  mutator: (config: EasyConfig) => true | typeof SKIP_WRITE,
+  mutator: (config: PlayerOneConfig) => true | typeof SKIP_WRITE,
   opts: { label: string; agentFileDeleteIds?: readonly string[]; agentFileReviveIds?: readonly string[] },
   respond: RespondFn,
 ): Promise<"written" | "skipped" | "refused"> {
   try {
-    const outcome = await mutateConfigFile((fresh) => mutator(fresh as EasyConfig), {
+    const outcome = await mutateConfigFile((fresh) => mutator(fresh as PlayerOneConfig), {
       label: opts.label,
       agentFileDeleteIds: opts.agentFileDeleteIds,
       agentFileReviveIds: opts.agentFileReviveIds,
@@ -120,7 +120,7 @@ async function mutateAgentConfigOrRespond(
  * and `pruneAgentConfig` return every key of the config they were given (the
  * keys they change replaced), so this is exactly their change.
  */
-function adoptConfig(fresh: EasyConfig, next: EasyConfig): void {
+function adoptConfig(fresh: PlayerOneConfig, next: PlayerOneConfig): void {
   Object.assign(fresh, next);
 }
 

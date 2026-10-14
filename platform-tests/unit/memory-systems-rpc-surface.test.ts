@@ -91,7 +91,7 @@ const ALL_METHODS = [
   "memory_systems.global_access_get",
   "memory_systems.global_access_set",
   "memory_systems.list",
-  // New in core with the Easy MCP work (planning/easy-mcp/README.md), not
+  // New in core with the Player One MCP work (planning/player-one-mcp/README.md), not
   // moved: it reads a file under a Memory Space's indexed root.
   "memory_systems.read_file",
   "memory_systems.register",

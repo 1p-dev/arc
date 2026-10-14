@@ -2,7 +2,7 @@
 name: social-planner
 parent: social-core
 description: "Turning locked pillars into a dated plan — format ratio per platform, batch lead-time, and the freeze/flex split that keeps a queue from going tone-deaf."
-metadata: {"easy": {"emoji": "📅", "always": false}}
+metadata: {"player-one": {"emoji": "📅", "always": false}}
 disable-model-invocation: true
 ---
 

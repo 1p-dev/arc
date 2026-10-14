@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({
+vi.mock("player-one/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
 

@@ -4,7 +4,7 @@ description: "Remote-control tmux sessions for interactive CLIs: send keystrokes
 tier: deferred
 tags: [tmux, terminal, session, interactive, automation, keystrokes]
 metadata:
-  { "easy": { "emoji": "🧵", "os": ["darwin", "linux"], "requires": { "bins": ["tmux"] } } }
+  { "player-one": { "emoji": "🧵", "os": ["darwin", "linux"], "requires": { "bins": ["tmux"] } } }
 ---
 
 # tmux Session Control

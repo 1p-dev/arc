@@ -35,7 +35,7 @@ type EngramCoordinatorClient = Pick<
  * value, not the same first value.
  */
 const binding = resolveGlobalSingleton<{ client: EngramCoordinatorClient | null }>(
-  Symbol.for("easy.engram.coordinator-client"),
+  Symbol.for("player-one.engram.coordinator-client"),
   () => ({ client: null }),
 );
 

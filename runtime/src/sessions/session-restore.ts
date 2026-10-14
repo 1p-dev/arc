@@ -5,7 +5,7 @@
  * Three stores own one chat, and until now only the recovery tools knew how to
  * write all three in the right order: the transcript JSONL under the canon
  * agents dir, the runtime row in `sessions.db` through `SessionStore`, and the
- * catalogue row plus Project membership in `easy.db`. `oc_sessions_adopt` did
+ * catalogue row plus Project membership in `1p.db`. `oc_sessions_adopt` did
  * it by driving the gateway over the loopback and guessing the row's fields
  * back out of `sessions.list`, which is why the Backups workbench could never
  * offer chat import: there was no restore an applier could call.

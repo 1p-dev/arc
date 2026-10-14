@@ -1,4 +1,4 @@
-import type { EasyPluginApi } from "easy/plugin-sdk/core";
+import type { PlayerOnePluginApi } from "player-one/plugin-sdk/core";
 import { resolveDiscordAccount } from "./accounts.js";
 import {
   autoBindSpawnedDiscordSubagent,
@@ -16,7 +16,7 @@ function summarizeError(err: unknown): string {
   return "error";
 }
 
-export function registerDiscordSubagentHooks(api: EasyPluginApi) {
+export function registerDiscordSubagentHooks(api: PlayerOnePluginApi) {
   const resolveThreadBindingFlags = (accountId?: string) => {
     const account = resolveDiscordAccount({
       cfg: api.config,

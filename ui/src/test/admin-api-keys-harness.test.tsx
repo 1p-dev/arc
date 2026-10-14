@@ -14,8 +14,8 @@ import {
 
 /**
  * Admin > API keys > MCP (`/admin/api-keys/mcp`), the Harness access (MCP)
- * tab: seeing and revoking the keys a coding harness uses to connect to Easy
- * (planning/easy-mcp/README.md, "Keys and contacts"), and making or reissuing
+ * tab: seeing and revoking the keys a coding harness uses to connect to Player One
+ * (planning/player-one-mcp/README.md, "Keys and contacts"), and making or reissuing
  * one with the same picker as the MCP page, in a dialog that then shows how to
  * connect with it. The model keys are the other tab, at the bare path.
  *
@@ -396,28 +396,28 @@ describe("Admin > API keys > Harness access (MCP)", () => {
 
 describe("harnessConnectLines", () => {
   it("bridges a local-only client with mcp-remote, and describes any other client in the common shape", () => {
-    const lines = harnessConnectLines("https://easy.example.test", "<your key>");
+    const lines = harnessConnectLines("https://player-one.example.test", "<your key>");
     expect(lines.find((line) => line.harness === "Local-only clients")?.line).toBe(
-      'npx mcp-remote https://easy.example.test/mcp --header "Authorization: Bearer <your key>"',
+      'npx mcp-remote https://player-one.example.test/mcp --header "Authorization: Bearer <your key>"',
     );
     expect(JSON.parse(lines.find((line) => line.harness === "Any MCP client")!.line)).toEqual({
       mcpServers: {
-        easy: { type: "http", url: "https://easy.example.test/mcp", headers: { Authorization: "Bearer <your key>" } },
+        easy: { type: "http", url: "https://player-one.example.test/mcp", headers: { Authorization: "Bearer <your key>" } },
       },
     });
   });
 
   it("points every harness at /mcp on the origin, with the key as a bearer token", () => {
-    const lines = harnessConnectLines("https://easy.example.test/", "ek_x");
+    const lines = harnessConnectLines("https://player-one.example.test/", "ek_x");
     expect(lines.find((line) => line.harness === "Codex")?.line).toBe(
-      '[mcp_servers.easy]\nurl = "https://easy.example.test/mcp"\nhttp_headers = { Authorization = "Bearer ek_x" }',
+      '[mcp_servers.easy]\nurl = "https://player-one.example.test/mcp"\nhttp_headers = { Authorization = "Bearer ek_x" }',
     );
     expect(JSON.parse(lines.find((line) => line.harness === "Cursor")!.line)).toEqual({
-      mcpServers: { easy: { url: "https://easy.example.test/mcp", headers: { Authorization: "Bearer ek_x" } } },
+      mcpServers: { easy: { url: "https://player-one.example.test/mcp", headers: { Authorization: "Bearer ek_x" } } },
     });
     expect(JSON.parse(lines.find((line) => line.harness === "VS Code")!.line)).toEqual({
       servers: {
-        easy: { type: "http", url: "https://easy.example.test/mcp", headers: { Authorization: "Bearer ek_x" } },
+        easy: { type: "http", url: "https://player-one.example.test/mcp", headers: { Authorization: "Bearer ek_x" } },
       },
     });
   });

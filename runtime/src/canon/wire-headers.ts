@@ -1,18 +1,18 @@
 /**
- * Canon fact: the HTTP header names on Easy's own wire.
+ * Canon fact: the HTTP header names on Player One's own wire.
  *
  * Easy is renamed from OpenClaw, and a header name is one of the places the
  * name has already LEFT this process: a voice-bot, a hook caller, a browser
  * bridge and a push relay all put these strings on a socket. So the rename is
- * a pairing, never a rewrite -- the Easy spelling is canonical and what our own
- * emitters send, the OpenClaw spelling stays accepted for good, and both mean
+ * a pairing, never a rewrite -- the Player One spelling is canonical and what our own
+ * emitters send, the Player One spelling stays accepted for good, and both mean
  * exactly the same thing. This table is the single owner of WHICH names come in
  * pairs, in the same shape as `./env-names.ts` owns the environment pairs.
  *
  * Why one owner rather than a literal at each reader: before this module the
  * pairing existed at four sites in `gateway/http-utils.ts` and nowhere else,
  * and the readers that were missed are exactly the class of defect a table
- * prevents. `/v1/responses` read `x-openclaw-session-key` while
+ * prevents. `/v1/responses` read `x-player-one-session-key` while
  * `/v1/chat/completions` beside it read both, so the same client got a session
  * pin on one endpoint and a fresh session on the other; and the voice tunnel's
  * copy loop matched `x-openclaw-` alone, which silently dropped every Easy
@@ -21,7 +21,7 @@
  * this module fails `pnpm check`.
  *
  * READING a pair: `readWireHeader`. Easy wins when both spellings arrive,
- * because the Easy name is the one this build asked for; the legacy value is
+ * because the Player One name is the one this build asked for; the legacy value is
  * only ever the compat twin of the same request.
  *
  * EMITTING: send `pair.easy`. The one exception is the APNs push relay, a
@@ -37,31 +37,31 @@
  * validator: `plugin/src/voice-tunnel.ts` lines 268-272 at tag v0.3.171).
  *
  * BORN-EASY names -- the headers that never had an OpenClaw spelling -- are
- * registered in `EASY_ONLY_WIRE_HEADERS` rather than paired. They are here so
+ * registered in `PLAYER_ONE_ONLY_WIRE_HEADERS` rather than paired. They are here so
  * that "what names are on our wire" has one answer, and so the guard can tell
- * a new born-Easy header from an unregistered one.
+ * a new born-Player-One header from an unregistered one.
  */
 
 /** One header, in both spellings. */
 export type WireHeaderPair = {
-  /** The Easy name. Canonical: our emitters send this spelling. */
+  /** The Player One name. Canonical: our emitters send this spelling. */
   readonly easy: string;
   /**
-   * The OpenClaw name. Still accepted by every reader, for good: these strings
+   * The Player One name. Still accepted by every reader, for good: these strings
    * live in third-party client configuration, in a shipped skill's webhook
    * documentation, and in a shared voice-bot that also serves older gateways.
    */
   readonly legacy: string;
 };
 
-const EASY_PREFIX = "x-easy-";
-const LEGACY_PREFIX = "x-openclaw-";
+const PLAYER_ONE_PREFIX = "x-player-one-";
+const LEGACY_PREFIX = "x-player-one-";
 
 /** Both prefixes, for the filters that work on the family rather than a name. */
-export const WIRE_HEADER_PREFIXES = [EASY_PREFIX, LEGACY_PREFIX] as const;
+export const WIRE_HEADER_PREFIXES = [PLAYER_ONE_PREFIX, LEGACY_PREFIX] as const;
 
 function wirePair(suffix: string): WireHeaderPair {
-  return { easy: `${EASY_PREFIX}${suffix}`, legacy: `${LEGACY_PREFIX}${suffix}` };
+  return { easy: `${PLAYER_ONE_PREFIX}${suffix}`, legacy: `${LEGACY_PREFIX}${suffix}` };
 }
 
 // -- Routing: which agent, which session, which channel. Read by the
@@ -100,7 +100,7 @@ export const IDEMPOTENCY_KEY_HEADER = wirePair("idempotency-key");
 
 // -- Voice model pins. The shared voice-bot sends these; no reader in this
 //    tree consumes them today (the Model Router owns the model for a spoken
-//    turn, and `x-easy-routing-surface` plus the `agent:<id>` model form is
+//    turn, and `x-player-one-routing-surface` plus the `agent:<id>` model form is
 //    what carries that). They are registered because the voice-bot puts them
 //    on the socket, so the names are still ours to own -- and a future reader
 //    must take the pair rather than only the spelling it happens to see.
@@ -113,7 +113,7 @@ export const VOICE_MODEL_PROVIDER_HEADER = wirePair("voice-model-provider");
 // -- The APNs push relay. DELIBERATELY emitted in the legacy spelling: the
 //    reader is a separate deployed service outside this repository, so it
 //    cannot be paired from here and flipping our emitter alone would stop
-//    push working. The Easy names are reserved so that the relay and the
+//    push working. The Player One names are reserved so that the relay and the
 //    runtime can be flipped together when someone owns both ends.
 
 /** Which gateway device signed the relay call. */
@@ -144,47 +144,47 @@ export const WIRE_HEADER_PAIRS: readonly WireHeaderPair[] = [
   APNS_RELAY_SIGNED_AT_HEADER,
 ];
 
-// -- Born-Easy names. No legacy twin ever existed, so there is nothing to
+// -- Born-Player-One names. No legacy twin ever existed, so there is nothing to
 //    pair; they are registered so the family has one inventory.
 
 /**
  * Which surface a request came from, for the Model Router. Internal callers
  * declare it; the public proxy rejects it.
  */
-export const ROUTING_SURFACE_HEADER = `${EASY_PREFIX}routing-surface`;
+export const ROUTING_SURFACE_HEADER = `${PLAYER_ONE_PREFIX}routing-surface`;
 /** Test-harness correlation: the session under test. */
-export const HARNESS_SESSION_HEADER = `${EASY_PREFIX}harness-session`;
+export const HARNESS_SESSION_HEADER = `${PLAYER_ONE_PREFIX}harness-session`;
 /** Test-harness correlation: the run under test. */
-export const HARNESS_RUN_HEADER = `${EASY_PREFIX}harness-run`;
+export const HARNESS_RUN_HEADER = `${PLAYER_ONE_PREFIX}harness-run`;
 /** Test-harness correlation: an explicitly chosen scenario. */
-export const HARNESS_SCENARIO_HEADER = `${EASY_PREFIX}harness-scenario`;
+export const HARNESS_SCENARIO_HEADER = `${PLAYER_ONE_PREFIX}harness-scenario`;
 /** Test-harness back-pressure: when the cooldown lifts. */
-export const HARNESS_COOLDOWN_UNTIL_HEADER = `${EASY_PREFIX}harness-cooldown-until`;
+export const HARNESS_COOLDOWN_UNTIL_HEADER = `${PLAYER_ONE_PREFIX}harness-cooldown-until`;
 /** Vault import: the capability grant. */
-export const VAULT_IMPORT_CAPABILITY_HEADER = `${EASY_PREFIX}vault-import-capability`;
+export const VAULT_IMPORT_CAPABILITY_HEADER = `${PLAYER_ONE_PREFIX}vault-import-capability`;
 /** Vault import: the runtime identity presenting it. */
-export const VAULT_IMPORT_RUNTIME_HEADER = `${EASY_PREFIX}vault-runtime-identity`;
+export const VAULT_IMPORT_RUNTIME_HEADER = `${PLAYER_ONE_PREFIX}vault-runtime-identity`;
 /** Hosted-site interactive posts: the per-mount post token. */
-export const HOST_SITE_POST_TOKEN_HEADER = `${EASY_PREFIX}post-token`;
+export const HOST_SITE_POST_TOKEN_HEADER = `${PLAYER_ONE_PREFIX}post-token`;
 /**
  * What a translating protocol proxy could not carry across: a comma-separated
  * list of feature names dropped from the request. The one header here that is
  * only ever a RESPONSE header, and the reason a caller whose prompt caching
  * quietly stopped working can tell that it did.
  */
-export const PROXY_UNSUPPORTED_HEADER = `${EASY_PREFIX}proxy-unsupported`;
+export const PROXY_UNSUPPORTED_HEADER = `${PLAYER_ONE_PREFIX}proxy-unsupported`;
 /**
  * The email channel's inbound webhook token: the shared secret a poster of a
- * raw message presents to an account in webhook mode. Born Easy. The reader
+ * raw message presents to an account in webhook mode. Born Player One. The reader
  * lives in `extensions/email`, which cannot import this table; it spells the
  * name out and `wire-headers.extension-parity.test.ts` pins the copy.
  */
-export const EMAIL_WEBHOOK_TOKEN_HEADER = `${EASY_PREFIX}email-token`;
+export const EMAIL_WEBHOOK_TOKEN_HEADER = `${PLAYER_ONE_PREFIX}email-token`;
 /**
  * The A2A content route's own response headers, and its refusal token.
  *
- * BORN EASY, ALL FOUR: they were minted on the file route between two Easy
- * instances, have no OpenClaw twin and are read by nothing else. They arrive
+ * BORN PLAYER_ONE, ALL FOUR: they were minted on the file route between two Player One
+ * instances, have no Player One twin and are read by nothing else. They arrive
  * here rather than staying spelled out in `a2a/files/content-contract.ts`
  * because the guard's whole point is that "what names are on our wire" has ONE
  * answer, and three of them were unregistered -- the guard has been naming them
@@ -195,13 +195,13 @@ export const EMAIL_WEBHOOK_TOKEN_HEADER = `${EASY_PREFIX}email-token`;
  * refusal to a HEAD has no body at all (HTTP forbids one), so without it seven
  * different 403s on the content route are one bare status to the caller.
  */
-export const A2A_CONTENT_VERSION_HEADER = `${EASY_PREFIX}a2a-content-version`;
-export const A2A_CONTENT_SHA256_HEADER = `${EASY_PREFIX}a2a-content-sha256`;
-export const A2A_CONTENT_CHUNK_BYTES_HEADER = `${EASY_PREFIX}a2a-chunk-bytes`;
-export const A2A_REFUSAL_HEADER = `${EASY_PREFIX}a2a-refusal`;
+export const A2A_CONTENT_VERSION_HEADER = `${PLAYER_ONE_PREFIX}a2a-content-version`;
+export const A2A_CONTENT_SHA256_HEADER = `${PLAYER_ONE_PREFIX}a2a-content-sha256`;
+export const A2A_CONTENT_CHUNK_BYTES_HEADER = `${PLAYER_ONE_PREFIX}a2a-chunk-bytes`;
+export const A2A_REFUSAL_HEADER = `${PLAYER_ONE_PREFIX}a2a-refusal`;
 /**
- * The backup move between two instances (`backup/move/auth.ts`). Born Easy,
- * all three, and only ever sent by one Easy instance to another.
+ * The backup move between two instances (`backup/move/auth.ts`). Born Player One,
+ * all three, and only ever sent by one Player One instance to another.
  *
  * `MOVE_AUTH_HEADER` carries the key id, time, nonce and signature of a request
  * signed with the move code's secret; the secret never crosses. `MOVE_CLAIM_HEADER`
@@ -209,12 +209,12 @@ export const A2A_REFUSAL_HEADER = `${EASY_PREFIX}a2a-refusal`;
  * of the same code is refused. `MOVE_PULLER_HEADER` names the pulling instance
  * (its peer id and address) for the old instance's status line.
  */
-export const MOVE_AUTH_HEADER = `${EASY_PREFIX}move-auth`;
-export const MOVE_CLAIM_HEADER = `${EASY_PREFIX}move-claim`;
-export const MOVE_PULLER_HEADER = `${EASY_PREFIX}move-puller`;
+export const MOVE_AUTH_HEADER = `${PLAYER_ONE_PREFIX}move-auth`;
+export const MOVE_CLAIM_HEADER = `${PLAYER_ONE_PREFIX}move-claim`;
+export const MOVE_PULLER_HEADER = `${PLAYER_ONE_PREFIX}move-puller`;
 
-/** Every born-Easy header. */
-export const EASY_ONLY_WIRE_HEADERS: readonly string[] = [
+/** Every born-Player-One header. */
+export const PLAYER_ONE_ONLY_WIRE_HEADERS: readonly string[] = [
   ROUTING_SURFACE_HEADER,
   HARNESS_SESSION_HEADER,
   HARNESS_RUN_HEADER,
@@ -235,10 +235,10 @@ export const EASY_ONLY_WIRE_HEADERS: readonly string[] = [
 ];
 
 /**
- * Is this an Easy wire header in either spelling? For the filters that act on
+ * Is this a Player One wire header in either spelling? For the filters that act on
  * the whole family: the voice tunnel's copy loop (which must carry both twins
- * through, or a caller sending the Easy spelling is silently ignored) and the
- * public protocol proxy's refusal (which must reject both, or the Easy
+ * through, or a caller sending the Player One spelling is silently ignored) and the
+ * public protocol proxy's refusal (which must reject both, or the Player One
  * spelling becomes a way to inject internal routing from outside).
  */
 export function isWireHeaderName(name: string): boolean {
@@ -255,10 +255,10 @@ function firstValue(value: string | string[] | undefined): string {
 }
 
 /**
- * Read a paired header. The Easy spelling wins when both arrive: this build
+ * Read a paired header. The Player One spelling wins when both arrive: this build
  * asked for that name, and the legacy value can only be the compat twin of the
  * same request. An empty or whitespace-only value counts as absent, so a
- * caller sending `x-easy-agent-id: ""` alongside a real legacy value still
+ * caller sending `x-player-one-agent-id: ""` alongside a real legacy value still
  * resolves -- the alternative is a blank header silently voiding the request.
  */
 export function readWireHeader(read: WireHeaderReader, pair: WireHeaderPair): string | undefined {

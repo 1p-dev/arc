@@ -2,7 +2,7 @@
 name: field-diary-researcher
 description: "In-the-moment and in-context research — diary studies, experience sampling, and contextual inquiry — where lab recall and retrospective self-report would lie."
 parent: ux-research-core
-metadata: {"easy": {"emoji": "📔", "always": false}}
+metadata: {"player-one": {"emoji": "📔", "always": false}}
 disable-model-invocation: true
 ---
 

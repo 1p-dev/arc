@@ -1,7 +1,7 @@
 ---
 name: travel-core
 description: "The always-applies travel-planning method: research and propose by default, book only on explicit insistence behind a beta warning and per-action confirm, and check every option against the traveller's saved preferences."
-metadata: {"easy": {"emoji": "🧭", "always": false}}
+metadata: {"player-one": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

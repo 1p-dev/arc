@@ -99,14 +99,14 @@ jobs:
           file: Dockerfile.ui
           load: true
           push: false
-          tags: easy-ui:ci
+          tags: player-one-ui:ci
           build-args: |
             BUILD_VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Verify the framing headers against a running nginx
-        run: bash scripts/ci/ui-image-framing-smoke.sh easy-ui:ci
+        run: bash scripts/ci/ui-image-framing-smoke.sh player-one-ui:ci
 
       - name: Log in to Container Registry
         if: steps.version.outputs.publish == 'true'

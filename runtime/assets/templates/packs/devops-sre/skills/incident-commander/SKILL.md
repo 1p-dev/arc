@@ -2,7 +2,7 @@
 name: incident-commander
 parent: devops-core
 description: "Running a live incident as commander: the verbal protocols, role splits, and postmortem mechanics that actually move resolution — plus the on-call math that prevents the next page."
-metadata: {"easy": {"emoji": "🚨", "always": false}}
+metadata: {"player-one": {"emoji": "🚨", "always": false}}
 disable-model-invocation: true
 ---
 

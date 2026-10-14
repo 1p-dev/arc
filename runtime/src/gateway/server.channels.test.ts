@@ -370,12 +370,12 @@ describe("gateway server channels", () => {
     setRegistry(whatsappOnlyRegistry);
     // The suite boots with an empty bundled-extensions dir; put one bundled
     // Telegram manifest in it for this case.
-    const bundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR ?? "";
+    const bundledDir = process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR ?? "";
     const telegramDir = path.join(bundledDir, "telegram");
     await fs.mkdir(telegramDir, { recursive: true });
     await fs.writeFile(path.join(telegramDir, "index.js"), "export default {};\n");
     await fs.writeFile(
-      path.join(telegramDir, "openclaw.plugin.json"),
+      path.join(telegramDir, "1p.plugin.json"),
       JSON.stringify({ id: "telegram", channels: ["telegram"], configSchema: { type: "object", properties: {} } }),
     );
     clearPluginManifestRegistryCache();

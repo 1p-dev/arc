@@ -22,7 +22,7 @@
  * else the filesystem may get over are thrown.
  *
  * THE DESTINATION IS A HANDLE, NEVER A PATH. The component stores it verbatim
- * in `easy.db` and compares it by string equality on a repeated `accept`
+ * in `1p.db` and compares it by string equality on a repeated `accept`
  * (review, question 7.5), so it is the chat's session key and the set id and
  * nothing else, and `resolveA2aTransferDestination` is asked AFRESH in
  * `admitStorage`, `findExisting` and `publish`. Accepted edge: a chat moved to

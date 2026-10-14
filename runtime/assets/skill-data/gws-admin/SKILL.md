@@ -3,7 +3,7 @@ name: gws-admin
 version: 1.0.0
 description: "Google Workspace Admin SDK: Manage users, groups, and devices."
 metadata:
-  easy:
+  player-one:
     emoji: "🛡️"
     category: "productivity"
     requires:

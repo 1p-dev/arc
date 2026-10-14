@@ -2,10 +2,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-IMAGE_NAME="${EASY_BROWSER_LOGIN_DOCKER_IMAGE:-easy-browser-login:bookworm-slim}"
-KEEPER_LABEL="easy.browser-login.image-keeper=true"
+IMAGE_NAME="${PLAYER_ONE_BROWSER_LOGIN_DOCKER_IMAGE:-player-one-browser-login:bookworm-slim}"
+KEEPER_LABEL="player-one.browser-login.image-keeper=true"
 # Every build of Dockerfile.sandbox-browser carries this label.
-IMAGE_LABEL="easy.browser-login.image=true"
+IMAGE_LABEL="player-one.browser-login.image=true"
 
 # The build the tag names before this rebuild moves it (#858). A rebuild under
 # the same tag leaves that build untagged, and on a bare-metal host they piled
@@ -15,7 +15,7 @@ previous_id="$(docker image inspect --format '{{.Id}}' "${IMAGE_NAME}" 2>/dev/nu
 docker build -t "${IMAGE_NAME}" -f "${ROOT_DIR}/Dockerfile.sandbox-browser" "${ROOT_DIR}"
 
 image_id="$(docker image inspect --format '{{.Id}}' "${IMAGE_NAME}")"
-keeper_name="easy-browser-login-image-keeper-${image_id#sha256:}"
+keeper_name="player-one-browser-login-image-keeper-${image_id#sha256:}"
 keeper_name="${keeper_name:0:63}"
 keeper_id=""
 

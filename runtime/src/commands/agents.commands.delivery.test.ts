@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createTestRuntime } from "./test-runtime-config-helpers.js";
 
 const writeConfigFileMock = vi.hoisted(() => vi.fn<(cfg: unknown, options?: unknown) => Promise<void>>(async () => {}));
@@ -27,7 +27,7 @@ describe("agents pin-delivery / unpin-delivery on a main chat", () => {
 
   const onDisk = (bindings: unknown[]) =>
     readForWriteMock.mockResolvedValue({
-      snapshot: { valid: true, resolved: { session: { store: storePath }, bindings } as EasyConfig },
+      snapshot: { valid: true, resolved: { session: { store: storePath }, bindings } as PlayerOneConfig },
       writeOptions: { baseline: "test" },
     });
 
@@ -41,7 +41,7 @@ describe("agents pin-delivery / unpin-delivery on a main chat", () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "agents-delivery-"));
     storePath = path.join(dir, "sessions.json");
     await fs.writeFile(storePath, JSON.stringify({}), "utf-8");
-    vi.stubEnv("EASY_STATE_DIR", path.join(dir, "state"));
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(dir, "state"));
     writeConfigFileMock.mockReset();
     writeConfigFileMock.mockResolvedValue(undefined);
     readForWriteMock.mockReset();
@@ -59,7 +59,7 @@ describe("agents pin-delivery / unpin-delivery on a main chat", () => {
 
     await agentsUnpinDeliveryCommand({ session: MAIN_KEY }, runtime as never);
 
-    expect((writeConfigFileMock.mock.calls[0]?.[0] as EasyConfig | undefined)?.bindings).toEqual([]);
+    expect((writeConfigFileMock.mock.calls[0]?.[0] as PlayerOneConfig | undefined)?.bindings).toEqual([]);
     expect(isMainChatSenderUnlinked(sender("555000123"))).toBe(true);
     expect(runtime.exit).not.toHaveBeenCalled();
   });

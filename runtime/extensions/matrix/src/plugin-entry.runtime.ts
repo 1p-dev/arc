@@ -1,4 +1,4 @@
-import type { GatewayRequestHandlerOptions } from "easy/plugin-sdk/core";
+import type { GatewayRequestHandlerOptions } from "player-one/plugin-sdk/core";
 import {
   bootstrapMatrixVerification,
   getMatrixVerificationStatus,

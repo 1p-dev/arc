@@ -53,14 +53,14 @@ export function classifyControlUiRequest(params: {
 }
 
 /**
- * The Easy Rider presentations: `?presentation=compact` on a chat route
+ * The Sidekick presentations: `?presentation=compact` on a chat route
  * (`/chat`, `/chat/<agentId>`, `/chat/<sessionPath>`), which the companion's
  * chat windows and the extension load with the shell hidden, and
- * `?presentation=sidebar` on the panel's own page (`/rider`, `/rider/<agentId>`,
- * `/rider/<agentId>/<sessionId>`), which the companion's side panel loads, and
- * `?presentation=viewer` on `/rider/view`, one file in a native viewer window
- * (planning/easy-rider/SIDEBAR.md, "Previews"). Each flag belongs to its own
- * base: the sidebar flag on `/chat`, or the compact flag on `/rider`, is
+ * `?presentation=sidebar` on the panel's own page (`/sidekick`, `/sidekick/<agentId>`,
+ * `/sidekick/<agentId>/<sessionId>`), which the companion's side panel loads, and
+ * `?presentation=viewer` on `/sidekick/view`, one file in a native viewer window
+ * (planning/sidekick/SIDEBAR.md, "Previews"). Each flag belongs to its own
+ * base: the sidebar flag on `/chat`, or the compact flag on `/sidekick`, is
  * nobody's.
  *
  * The web UI owns the same rule in `ui/src/lib/presentation.ts` and decides
@@ -74,17 +74,17 @@ export function classifyControlUiRequest(params: {
  * nginx `map` that image uses. Generated from here rather than transcribed, so
  * a new presentation route reaches the tenant image by editing this array.
  */
-export const RIDER_PRESENTATION_ROUTES = [
+export const SIDEKICK_PRESENTATION_ROUTES = [
   { presentation: "compact", base: "/chat" },
-  { presentation: "sidebar", base: "/rider" },
-  { presentation: "viewer", base: "/rider/view" },
+  { presentation: "sidebar", base: "/sidekick" },
+  { presentation: "viewer", base: "/sidekick/view" },
 ] as const;
 
 export function isCompactPresentationRequest(params: { basePath: string; pathname: string; search: string }): boolean {
   const { basePath, pathname, search } = params;
   const uiPath = basePath && pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : pathname;
   const presentation = new URLSearchParams(search).get("presentation");
-  const route = RIDER_PRESENTATION_ROUTES.find((r) => r.presentation === presentation);
+  const route = SIDEKICK_PRESENTATION_ROUTES.find((r) => r.presentation === presentation);
   if (!route) {
     return false;
   }

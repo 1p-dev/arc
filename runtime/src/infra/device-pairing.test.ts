@@ -56,7 +56,7 @@ async function setupPairedNodeDevice(baseDir: string) {
 }
 
 async function setupOperatorToken(scopes: string[]) {
-  const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+  const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
   await setupPairedOperatorDevice(baseDir, scopes);
   const paired = await getPairedDevice("device-1", baseDir);
   const token = requireToken(paired?.tokens?.operator?.token);
@@ -122,7 +122,7 @@ async function clearPairedOperatorApprovalBaseline(baseDir: string) {
 
 describe("device pairing tokens", () => {
   test("reuses existing pending requests for the same device", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     const first = await requestDevicePairing(
       {
         deviceId: "device-1",
@@ -144,7 +144,7 @@ describe("device pairing tokens", () => {
   });
 
   test("supersedes pending requests when requested roles/scopes change", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     const first = await requestDevicePairing(
       {
         deviceId: "device-1",
@@ -181,7 +181,7 @@ describe("device pairing tokens", () => {
   });
 
   test("keeps superseded requests interactive when an existing pending request is interactive", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     const first = await requestDevicePairing(
       {
         deviceId: "device-1",
@@ -211,7 +211,7 @@ describe("device pairing tokens", () => {
   });
 
   test("rejects bootstrap token replay before pending scope escalation can be approved", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     const issued = await issueDeviceBootstrapToken({
       baseDir,
       roles: ["operator"],
@@ -258,7 +258,7 @@ describe("device pairing tokens", () => {
   });
 
   test("generates base64url device tokens with 256-bit entropy output length", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.admin"]);
 
     const paired = await getPairedDevice("device-1", baseDir);
@@ -268,7 +268,7 @@ describe("device pairing tokens", () => {
   });
 
   test("allows down-scoping from admin and preserves approved scope baseline", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.admin"]);
 
     const downscoped = await rotateDeviceToken({
@@ -298,7 +298,7 @@ describe("device pairing tokens", () => {
     // record holds it so an OFFLINE computer can still answer the question.
     // Descriptive, so it survives a repair pairing that says nothing about the
     // hardware -- unlike platform, it is neither signed nor pinned.
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     const first = await requestDevicePairing(
       {
         deviceId: "device-1",
@@ -343,7 +343,7 @@ describe("device pairing tokens", () => {
     // a computer rather than a session. A device that reports a NEW one is
     // believed -- the record is not write-once.
     const machineId = "a".repeat(64);
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     const first = await requestDevicePairing(
       { deviceId: "device-1", publicKey: "public-key-1", role: "node", scopes: [], machineId },
       baseDir,
@@ -376,7 +376,7 @@ describe("device pairing tokens", () => {
     // The advisory names the row it duplicates. It does NOT retire it: approving
     // this request pairs a second device, and replacing the old one is part 2.
     const machineId = "c".repeat(64);
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     const original = await requestDevicePairing(
       {
         deviceId: "device-old",
@@ -474,7 +474,7 @@ describe("device pairing tokens", () => {
   });
 
   test("preserves existing token scopes when approving a repair without requested scopes", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.admin"]);
 
     const repair = await requestDevicePairing(
@@ -494,7 +494,7 @@ describe("device pairing tokens", () => {
   });
 
   test("rejects scope escalation when rotating a token and leaves state unchanged", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.read"]);
     const before = await getPairedDevice("device-1", baseDir);
 
@@ -514,7 +514,7 @@ describe("device pairing tokens", () => {
   });
 
   test("rejects scope escalation when ensuring a token and leaves state unchanged", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.read"]);
     const before = await getPairedDevice("device-1", baseDir);
 
@@ -597,7 +597,7 @@ describe("device pairing tokens", () => {
   });
 
   test("accepts custom operator scopes under an operator.admin approval baseline", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.admin"]);
 
     const rotated = await rotateDeviceToken({
@@ -619,7 +619,7 @@ describe("device pairing tokens", () => {
   });
 
   test("fails closed when the paired device approval baseline is missing during ensure", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.admin"]);
     await clearPairedOperatorApprovalBaseline(baseDir);
 
@@ -634,7 +634,7 @@ describe("device pairing tokens", () => {
   });
 
   test("fails closed when the paired device approval baseline is missing during rotation", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.admin"]);
     await clearPairedOperatorApprovalBaseline(baseDir);
 
@@ -649,7 +649,7 @@ describe("device pairing tokens", () => {
   });
 
   test("issues and verifies a node token when the pairing recorded no scopes at all", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedNodeDevice(baseDir);
 
     // `mergeScopes` collapses the empty list, so the record carries no baseline.
@@ -679,7 +679,7 @@ describe("device pairing tokens", () => {
   });
 
   test("refuses a scope-bearing request from a node device that recorded no scopes", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedNodeDevice(baseDir);
     const paired = await getPairedDevice("device-1", baseDir);
     const token = requireToken(paired?.tokens?.node?.token);
@@ -742,7 +742,7 @@ describe("device pairing tokens", () => {
   });
 
   test("removes paired devices by device id", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.read"]);
 
     const removed = await removePairedDevice("device-1", baseDir);
@@ -753,7 +753,7 @@ describe("device pairing tokens", () => {
   });
 
   test("clears paired device state without denylisting when revoke is false", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.read"]);
 
     await expect(removePairedDevice("device-1", baseDir, { revoke: false })).resolves.toEqual({
@@ -769,7 +769,7 @@ describe("device pairing tokens", () => {
 
 describe("device revocation denylist", () => {
   test("removePairedDevice denylists the deviceId and persists it", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.admin"]);
 
     await expect(isDeviceRevoked("device-1", baseDir)).resolves.toBe(false);
@@ -788,7 +788,7 @@ describe("device revocation denylist", () => {
   });
 
   test("revokeDeviceToken denylists the deviceId", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.admin"]);
 
     await expect(isDeviceRevoked("device-1", baseDir)).resolves.toBe(false);
@@ -798,7 +798,7 @@ describe("device revocation denylist", () => {
   });
 
   test("an unknown or empty deviceId is never revoked", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await expect(isDeviceRevoked("never-seen", baseDir)).resolves.toBe(false);
     await expect(isDeviceRevoked("", baseDir)).resolves.toBe(false);
   });
@@ -811,7 +811,7 @@ describe("device revocation denylist", () => {
  */
 describe("device last-seen stamps", () => {
   test("records a connect and a disconnect on the paired record", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedNodeDevice(baseDir);
 
     const fresh = await getPairedDevice("device-1", baseDir);
@@ -827,7 +827,7 @@ describe("device last-seen stamps", () => {
   });
 
   test("says nothing about a device that is not paired", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await expect(markDevicePairingConnected("never-paired", 1_000, baseDir)).resolves.toBeNull();
     await expect(markDevicePairingDisconnected("never-paired", 1_000, baseDir)).resolves.toBeNull();
   });
@@ -836,7 +836,7 @@ describe("device last-seen stamps", () => {
     // A repair pairing is the same computer proving itself again, not a new
     // one: losing its name and its history there would be a regression the
     // operator sees as "it forgot my computer".
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedNodeDevice(baseDir);
     await setPairedDeviceLabel("device-1", "Studio PC", baseDir);
     await markDevicePairingConnected("device-1", 1_000, baseDir);
@@ -930,7 +930,7 @@ describe("device labels", () => {
   });
 
   test("setPairedDeviceLabel stores the name and clears it again", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedNodeDevice(baseDir);
 
     await expect(setPairedDeviceLabel("device-1", "Studio PC", baseDir)).resolves.toEqual({
@@ -947,7 +947,7 @@ describe("device labels", () => {
   });
 
   test("setPairedDeviceLabel answers null for a device that is not paired", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await expect(setPairedDeviceLabel("never-paired", "Studio PC", baseDir)).resolves.toBeNull();
   });
 });
@@ -991,7 +991,7 @@ describe("approveDevicePairing replace", () => {
   }
 
   test("retires the old row, revokes it, and carries its label across", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await pairOriginalComputer(baseDir);
     await setPairedDeviceLabel("old-device", "Studio PC", baseDir);
 
@@ -1011,7 +1011,7 @@ describe("approveDevicePairing replace", () => {
   });
 
   test("leaves the old row alone when the caller says replace: false", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await pairOriginalComputer(baseDir);
     const reinstall = await requestReinstall(baseDir);
 
@@ -1028,7 +1028,7 @@ describe("approveDevicePairing replace", () => {
   });
 
   test("keeps the new device's own label rather than the retired one's", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await pairOriginalComputer(baseDir);
     await setPairedDeviceLabel("old-device", "Old name", baseDir);
     // The new identity has already been named, so there is nothing to carry.
@@ -1056,7 +1056,7 @@ describe("approveDevicePairing replace", () => {
   });
 
   test("replaces nothing when the request names no other machine", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     const request = await requestDevicePairing(
       { deviceId: "lone-device", publicKey: "lone-public-key", role: "node", scopes: [] },
       baseDir,
@@ -1067,7 +1067,7 @@ describe("approveDevicePairing replace", () => {
 
   test("clears the retired device's own pending requests", async () => {
     // Its dead key may still be knocking; nothing should be left to approve.
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await pairOriginalComputer(baseDir);
     const oldKnocking = await requestDevicePairing(
       {
@@ -1098,7 +1098,7 @@ describe("forgetStaleDevices", () => {
   }
 
   test("forgets the stale rows and nothing else, and never revokes them", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await pairComputer(baseDir, "stale-device");
     await pairComputer(baseDir, "recent-device");
     const now = Date.now();
@@ -1117,7 +1117,7 @@ describe("forgetStaleDevices", () => {
   });
 
   test("never touches a computer that is connected right now", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await pairComputer(baseDir, "connected-device");
     const now = Date.now();
     await markDevicePairingConnected("connected-device", now - (STALE_AFTER_DAYS + 1) * DAY_MS, baseDir);
@@ -1131,7 +1131,7 @@ describe("forgetStaleDevices", () => {
   });
 
   test("never touches a protected identity, however long it has been away", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await pairComputer(baseDir, "reserved-device");
     const now = Date.now();
     await markDevicePairingConnected("reserved-device", now - 365 * DAY_MS, baseDir);
@@ -1152,7 +1152,7 @@ describe("forgetStaleDevices", () => {
  */
 describe("a forgotten device that comes back", () => {
   test("raises an ordinary pairing request under its existing identity", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedNodeDevice(baseDir);
     await removePairedDevice("device-1", baseDir, { revoke: false });
 
@@ -1172,7 +1172,7 @@ describe("a forgotten device that comes back", () => {
   });
 
   test("a revoked one is refused instead", async () => {
-    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await setupPairedNodeDevice(baseDir);
     await removePairedDevice("device-1", baseDir, { revoke: true });
 

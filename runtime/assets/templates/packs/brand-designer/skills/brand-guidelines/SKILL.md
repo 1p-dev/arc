@@ -2,7 +2,7 @@
 name: brand-guidelines
 parent: brand-core
 description: "Turn the identity into design tokens that survive a rebrand and governance that stops drift at point-of-creation, not end-of-line review."
-metadata: {"easy": {"emoji": "📐", "always": false}}
+metadata: {"player-one": {"emoji": "📐", "always": false}}
 disable-model-invocation: true
 ---
 

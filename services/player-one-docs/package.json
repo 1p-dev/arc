@@ -1,0 +1,15 @@
+{
+  "name": "@player-one/player-one-docs",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic PDF and PowerPoint build, inspection, rendering and QA helpers for Player One",
+  "bin": {
+    "player-one-docs": "cli.mjs"
+  },
+  "dependencies": {
+    "fast-xml-parser": "5.10.0",
+    "jszip": "3.10.1",
+    "pptxgenjs": "4.0.1"
+  }
+}

@@ -17,14 +17,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
+import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 import { clearPluginManifestRegistryCache } from "./manifest-registry.js";
 
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };
 
 let root: string;
 let bundledDir: string;
-const previousBundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR;
+const previousBundledDir = process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
 
 function mkdirReadable(dir: string): void {
   fs.mkdirSync(dir, { recursive: true });
@@ -38,11 +38,11 @@ function writeBundledPlugin(id: string): void {
   mkdirReadable(dir);
   fs.writeFileSync(
     path.join(dir, "package.json"),
-    JSON.stringify({ name: `@easy-test/${id}`, openclaw: { extensions: ["./index.cjs"] } }, null, 2),
+    JSON.stringify({ name: `@player-one-test/${id}`, openclaw: { extensions: ["./index.cjs"] } }, null, 2),
     "utf-8",
   );
   fs.writeFileSync(
-    path.join(dir, "openclaw.plugin.json"),
+    path.join(dir, "1p.plugin.json"),
     JSON.stringify({ id, configSchema: EMPTY_PLUGIN_SCHEMA }, null, 2),
     "utf-8",
   );
@@ -59,7 +59,7 @@ function config(ids: string[]) {
 }
 
 function snapshot(ids: string[]) {
-  return loadEasyPlugins({ cache: false, activate: false, workspaceDir: root, config: config(ids) });
+  return loadPlayerOnePlugins({ cache: false, activate: false, workspaceDir: root, config: config(ids) });
 }
 
 /** Sync fs calls made while `run` executes, by method. */
@@ -90,7 +90,7 @@ beforeEach(() => {
   }
   bundledDir = path.join(root, "bundled");
   mkdirReadable(bundledDir);
-  process.env.EASY_BUNDLED_PLUGINS_DIR = bundledDir;
+  process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = bundledDir;
   clearPluginManifestRegistryCache();
   clearPluginLoaderCache();
 });
@@ -99,9 +99,9 @@ afterEach(() => {
   clearPluginManifestRegistryCache();
   clearPluginLoaderCache();
   if (previousBundledDir === undefined) {
-    delete process.env.EASY_BUNDLED_PLUGINS_DIR;
+    delete process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
   } else {
-    process.env.EASY_BUNDLED_PLUGINS_DIR = previousBundledDir;
+    process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = previousBundledDir;
   }
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -113,7 +113,7 @@ describe("a read-only snapshot load against warm discovery and manifest caches",
     }
     const ids = ["alpha", "beta", "gamma"];
     // The boot's activating load warms both caches and builds the generation.
-    expect(loadEasyPlugins({ workspaceDir: root, config: config(ids) }).plugins.map((p) => p.status)).toEqual([
+    expect(loadPlayerOnePlugins({ workspaceDir: root, config: config(ids) }).plugins.map((p) => p.status)).toEqual([
       "loaded",
       "loaded",
       "loaded",
@@ -147,11 +147,11 @@ describe("an activating load with cache: false", () => {
   it("still discovers afresh, finding a plugin added since the last build without any clear", () => {
     writeBundledPlugin("alpha");
     const ids = ["alpha", "late"];
-    expect(loadEasyPlugins({ workspaceDir: root, config: config(ids) }).plugins.map((p) => p.id)).toEqual(["alpha"]);
+    expect(loadPlayerOnePlugins({ workspaceDir: root, config: config(ids) }).plugins.map((p) => p.id)).toEqual(["alpha"]);
 
     writeBundledPlugin("late");
 
-    const registry = loadEasyPlugins({ cache: false, workspaceDir: root, config: config(ids) });
+    const registry = loadPlayerOnePlugins({ cache: false, workspaceDir: root, config: config(ids) });
     expect(registry.plugins.map((p) => p.id).toSorted()).toEqual(["alpha", "late"]);
   });
 });

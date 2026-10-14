@@ -82,7 +82,7 @@ describe("a shared-token turn on the OpenAI-compatible endpoints (#772)", () => 
     ["/v1/chat/completions", "openai-http"],
     ["/v1/responses", "openresponses-http"],
   ] as const)("%s into the operator's own chat is attributed to the HTTP surface", async (surface, channel) => {
-    const options = await firstTurnOptions(surface, { "x-easy-session-key": OPERATOR_CHAT });
+    const options = await firstTurnOptions(surface, { "x-player-one-session-key": OPERATOR_CHAT });
     expect(options?.sessionKey).toBe(OPERATOR_CHAT);
     expect(options?.inputProvenance).toEqual({ kind: "external_user", sourceChannel: channel });
   });
@@ -98,7 +98,7 @@ describe("a shared-token turn on the OpenAI-compatible endpoints (#772)", () => 
 
   it("a turn into a chat with the operator's live voice call stays the operator's", async () => {
     startVoiceSession({ sessionKey: OPERATOR_CHAT, agentId: "main" });
-    const options = await firstTurnOptions("/v1/chat/completions", { "x-easy-session-key": OPERATOR_CHAT });
+    const options = await firstTurnOptions("/v1/chat/completions", { "x-player-one-session-key": OPERATOR_CHAT });
     expect(options?.sessionKey).toBe(OPERATOR_CHAT);
     expect(options?.inputProvenance).toBeUndefined();
     // Attribution only: the shared token's authority is what it was.
@@ -108,7 +108,7 @@ describe("a shared-token turn on the OpenAI-compatible endpoints (#772)", () => 
   it("the same chat after the call has ended is attributed to the HTTP surface again", async () => {
     startVoiceSession({ sessionKey: OPERATOR_CHAT, agentId: "main" });
     endVoiceSession({ sessionKey: OPERATOR_CHAT });
-    const options = await firstTurnOptions("/v1/chat/completions", { "x-easy-session-key": OPERATOR_CHAT });
+    const options = await firstTurnOptions("/v1/chat/completions", { "x-player-one-session-key": OPERATOR_CHAT });
     expect(options?.inputProvenance).toEqual({ kind: "external_user", sourceChannel: "openai-http" });
   });
 });
@@ -168,7 +168,7 @@ describe("the name an app gives itself on /v1", () => {
     const options = await firstTurnOptions(
       "/v1/chat/completions",
       // The chat is named by the header, so the odd `user` shapes no session key.
-      { "x-title": "   ", "user-agent": "curl/8.4.0", "x-easy-session-key": OPERATOR_CHAT },
+      { "x-title": "   ", "user-agent": "curl/8.4.0", "x-player-one-session-key": OPERATOR_CHAT },
       { user: "\u0007\u202e" },
     );
     expect(options?.inputProvenance).toEqual({
@@ -181,7 +181,7 @@ describe("the name an app gives itself on /v1", () => {
   it("is cleaned: printable characters only, whitespace collapsed, at most 40 characters", async () => {
     const control = await firstTurnOptions(
       "/v1/responses",
-      { "x-easy-session-key": OPERATOR_CHAT },
+      { "x-player-one-session-key": OPERATOR_CHAT },
       { user: "  My\tApp\u0000\u202e \n\n Name  " },
     );
     expect(control?.inputProvenance).toEqual({
@@ -192,7 +192,7 @@ describe("the name an app gives itself on /v1", () => {
 
     const long = await firstTurnOptions(
       "/v1/responses",
-      { "x-easy-session-key": OPERATOR_CHAT },
+      { "x-player-one-session-key": OPERATOR_CHAT },
       { user: "A".repeat(39) + "BCDEF" },
     );
     expect(long?.inputProvenance).toEqual({
@@ -203,7 +203,7 @@ describe("the name an app gives itself on /v1", () => {
   });
 
   it("is left out when the app gives no name at all", async () => {
-    const options = await firstTurnOptions("/v1/chat/completions", { "x-easy-session-key": OPERATOR_CHAT });
+    const options = await firstTurnOptions("/v1/chat/completions", { "x-player-one-session-key": OPERATOR_CHAT });
     expect(options?.inputProvenance).toEqual({ kind: "external_user", sourceChannel: "openai-http" });
   });
 
@@ -211,7 +211,7 @@ describe("the name an app gives itself on /v1", () => {
     startVoiceSession({ sessionKey: OPERATOR_CHAT, agentId: "main" });
     const options = await firstTurnOptions(
       "/v1/chat/completions",
-      { "x-easy-session-key": OPERATOR_CHAT, "x-title": "Not the operator" },
+      { "x-player-one-session-key": OPERATOR_CHAT, "x-title": "Not the operator" },
       { user: "someone-else" },
     );
     expect(options?.inputProvenance).toBeUndefined();
@@ -236,7 +236,7 @@ describe("an app's text on /v1 is words, never a command", () => {
   it.each(["/v1/chat/completions", "/v1/responses"] as const)(
     "%s: `/model x` and `/skill:y` reach the model as text",
     async (surface) => {
-      const options = await firstTurnOptions(surface, { "x-easy-session-key": OPERATOR_CHAT }, {}, TEXT);
+      const options = await firstTurnOptions(surface, { "x-player-one-session-key": OPERATOR_CHAT }, {}, TEXT);
       expect(options?.message).toContain(TEXT);
       expect(options?.parseInlineDirectives).toBe(false);
       expect(resolveAttemptPromptOptions({ inputProvenance: options?.inputProvenance as never, images: [] })).toEqual({
@@ -247,7 +247,7 @@ describe("an app's text on /v1 is words, never a command", () => {
 
   it("the operator's voice turn still behaves as the operator's", async () => {
     startVoiceSession({ sessionKey: OPERATOR_CHAT, agentId: "main" });
-    const options = await firstTurnOptions("/v1/chat/completions", { "x-easy-session-key": OPERATOR_CHAT }, {}, TEXT);
+    const options = await firstTurnOptions("/v1/chat/completions", { "x-player-one-session-key": OPERATOR_CHAT }, {}, TEXT);
     expect(options?.inputProvenance).toBeUndefined();
     expect(options?.senderIsOwner).toBe(true);
     // Unchanged: the endpoint never parsed inline directives, and the slash

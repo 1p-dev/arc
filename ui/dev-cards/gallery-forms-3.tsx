@@ -53,7 +53,7 @@ const FORM_SPEC: CardSpec = {
 function record(uiId: string, spec: CardSpec, data: Record<string, unknown>, over: Partial<CardRecord> = {}): CardRecord {
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId,
     sessionKey: "agent:main:aa:gallery",
     projectId: null,

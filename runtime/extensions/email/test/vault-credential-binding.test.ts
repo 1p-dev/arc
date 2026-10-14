@@ -1,5 +1,5 @@
 // Regression tests for #501 (and its duplicate #369): a native email account
-// whose password is a gateway canonical SecretRef — the Easy Vault shape the
+// whose password is a gateway canonical SecretRef — the Player One Vault shape the
 // config writer stores — must parse, and a broken account must degrade alone
 // instead of taking the whole channel down.
 import { describe, expect, it } from "vitest";

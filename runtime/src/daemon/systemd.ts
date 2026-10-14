@@ -35,11 +35,11 @@ function resolveSystemdUnitPathForName(env: GatewayServiceEnv, name: string): st
 }
 
 function resolveSystemdServiceName(env: GatewayServiceEnv): string {
-  const override = env.EASY_SYSTEMD_UNIT?.trim();
+  const override = env.PLAYER_ONE_SYSTEMD_UNIT?.trim();
   if (override) {
     return override.endsWith(".service") ? override.slice(0, -".service".length) : override;
   }
-  return resolveGatewaySystemdServiceName(env.EASY_PROFILE);
+  return resolveGatewaySystemdServiceName(env.PLAYER_ONE_PROFILE);
 }
 
 function resolveSystemdUnitPath(env: GatewayServiceEnv): string {
@@ -471,7 +471,7 @@ export async function installSystemdService({
   });
   await fs.writeFile(unitPath, unit, "utf8");
 
-  const serviceName = resolveGatewaySystemdServiceName(env.EASY_PROFILE);
+  const serviceName = resolveGatewaySystemdServiceName(env.PLAYER_ONE_PROFILE);
   const unitName = `${serviceName}.service`;
   const reload = await execSystemctlUser(env, ["daemon-reload"]);
   if (reload.code !== 0) {
@@ -512,7 +512,7 @@ export async function installSystemdService({
 
 export async function uninstallSystemdService({ env, stdout }: GatewayServiceManageArgs): Promise<void> {
   await assertSystemdAvailable(env);
-  const serviceName = resolveGatewaySystemdServiceName(env.EASY_PROFILE);
+  const serviceName = resolveGatewaySystemdServiceName(env.PLAYER_ONE_PROFILE);
   const unitName = `${serviceName}.service`;
   await execSystemctlUser(env, ["disable", "--now", unitName]);
 

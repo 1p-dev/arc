@@ -1,5 +1,5 @@
 import * as nodePath from "node:path";
-import { EASY_CLI_LAUNCHER } from "../canon/cli-launcher.js";
+import { PLAYER_ONE_CLI_LAUNCHER } from "../canon/cli-launcher.js";
 
 export type PackageResolver = (specifier: string) => string;
 
@@ -13,7 +13,7 @@ export type PackageResolver = (specifier: string) => string;
 const PACKAGE_NAMES = ["easy", "openclaw"] as const;
 
 /** Resolve the running dist directory across Docker and native installs. */
-export function resolveEasyDistDir(resolvePackage: PackageResolver, mainFilename?: string): string {
+export function resolvePlayerOneDistDir(resolvePackage: PackageResolver, mainFilename?: string): string {
   let packageEntry: string | undefined;
   for (const name of PACKAGE_NAMES) {
     try {
@@ -24,7 +24,7 @@ export function resolveEasyDistDir(resolvePackage: PackageResolver, mainFilename
     }
   }
 
-  const entry = packageEntry ?? mainFilename ?? `/app/${EASY_CLI_LAUNCHER}`;
+  const entry = packageEntry ?? mainFilename ?? `/app/${PLAYER_ONE_CLI_LAUNCHER}`;
   const pathApi = /^[A-Za-z]:[\\/]/.test(entry) || entry.includes("\\") ? nodePath.win32 : nodePath.posix;
   const entryDir = pathApi.dirname(entry);
   return pathApi.basename(entryDir) === "dist" ? entryDir : pathApi.join(entryDir, "dist");

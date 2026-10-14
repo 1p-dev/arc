@@ -4,8 +4,8 @@
  *
  * ALWAYS uses loopback. These callers run in the same process and pod as the
  * runtime, so the right address for this client is 127.0.0.1, period. On k8s
- * tenants OPENCLAW_GATEWAY_URL is set to the public URL (e.g. https://ai.example.com)
- * for the UI and Easy auth client to read. If we honour it here, the client tries to
+ * tenants PLAYER_ONE_GATEWAY_LISTEN_URL is set to the public URL (e.g. https://ai.example.com)
+ * for the UI and Player One auth client to read. If we honour it here, the client tries to
  * open a WebSocket through Cloudflare which returns HTTP 200 instead of a
  * 101 upgrade and every RPC fails with
  * "gateway_error: Unexpected server response: 200". Caught when v0.2.15
@@ -22,11 +22,11 @@ export async function withLoopbackGateway<T>(
   fn: (client: LoopbackGatewayClient) => Promise<T>,
   opts: { requestTimeoutMs?: number } = {},
 ): Promise<T> {
-  const port = process.env.EASY_GATEWAY_PORT?.trim() || "18789";
+  const port = process.env.PLAYER_ONE_GATEWAY_PORT?.trim() || "18789";
   const url = `ws://127.0.0.1:${port}`;
-  const token = process.env.EASY_GATEWAY_TOKEN?.trim() || process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
+  const token = process.env.PLAYER_ONE_GATEWAY_TOKEN?.trim() || process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
   if (!token) {
-    throw new Error("EASY_GATEWAY_TOKEN is not set in the plugin environment");
+    throw new Error("PLAYER_ONE_GATEWAY_TOKEN is not set in the plugin environment");
   }
   const client = await connectGatewayClient({
     url,
@@ -101,7 +101,7 @@ export class LoopbackGatewayClient {
         token: this.options.token, // secret-scan-ok
         requestTimeoutMs: this.options.requestTimeoutMs,
         clientName: "gateway-client",
-        clientDisplayName: "Easy Internal Network",
+        clientDisplayName: "Player One Internal Network",
         clientVersion: "0.1.0",
         mode: "backend",
         role: "operator",

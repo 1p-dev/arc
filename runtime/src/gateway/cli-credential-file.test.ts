@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { buildServiceEnvironment } from "../daemon/service-env.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import {
@@ -48,7 +48,7 @@ function permissions(file: string): number {
 }
 
 /** A local gateway whose token is a reference this process cannot resolve, as on bare metal. */
-function unresolvableLocalTokenConfig(): EasyConfig {
+function unresolvableLocalTokenConfig(): PlayerOneConfig {
   return {
     gateway: {
       mode: "local",
@@ -58,12 +58,12 @@ function unresolvableLocalTokenConfig(): EasyConfig {
       },
     },
     secrets: { providers: { default: { source: "env" } } },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-credential-file-"));
-  env = { EASY_STATE_DIR: stateDir } as NodeJS.ProcessEnv;
+  env = { PLAYER_ONE_STATE_DIR: stateDir } as NodeJS.ProcessEnv;
 });
 
 afterEach(() => {
@@ -123,7 +123,7 @@ describe("the gateway writes the CLI credential (#786)", () => {
     const outcome = await syncCliGatewayCredential({
       auth: { mode: "token", token: FILE_TOKEN },
       // What a tenant pod's gateway sees: supervised by start.sh, not by systemd.
-      env: { ...env, EASY_SUPERVISED: "1", KUBERNETES_SERVICE_HOST: "10.0.0.1" },
+      env: { ...env, PLAYER_ONE_SUPERVISED: "1", KUBERNETES_SERVICE_HOST: "10.0.0.1" },
       platform: "linux",
     });
     expect(outcome).toBe("skipped");
@@ -180,7 +180,7 @@ describe("CLI credential resolution order (#786)", () => {
   it("the environment wins over the file", async () => {
     const auth = await resolveGatewayConnectionAuth({
       config: unresolvableLocalTokenConfig(),
-      env: { ...env, EASY_GATEWAY_TOKEN: ENV_TOKEN },
+      env: { ...env, PLAYER_ONE_GATEWAY_TOKEN: ENV_TOKEN },
     });
     expect(auth.token).toBe(ENV_TOKEN);
   });
@@ -188,7 +188,7 @@ describe("CLI credential resolution order (#786)", () => {
   it("a flag wins over the environment and the file", async () => {
     const auth = await resolveGatewayConnectionAuth({
       config: unresolvableLocalTokenConfig(),
-      env: { ...env, EASY_GATEWAY_TOKEN: ENV_TOKEN },
+      env: { ...env, PLAYER_ONE_GATEWAY_TOKEN: ENV_TOKEN },
       explicitAuth: { token: FLAG_TOKEN },
     });
     expect(auth.token).toBe(FLAG_TOKEN);
@@ -205,7 +205,7 @@ describe("CLI credential resolution order (#786)", () => {
     const config = {
       ...unresolvableLocalTokenConfig(),
       gateway: { ...unresolvableLocalTokenConfig().gateway, mode: "remote", remote: { url: "wss://remote.example" } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const token = await resolveGatewayConnectionAuth({ config, env }).then(
       (auth) => auth.token,
       () => undefined,
@@ -233,14 +233,14 @@ describe("CLI credential resolution order (#786)", () => {
     } finally {
       ownership.release();
     }
-    expect(withCliGatewayCredential(env).EASY_GATEWAY_TOKEN).toBe(FILE_TOKEN);
+    expect(withCliGatewayCredential(env).PLAYER_ONE_GATEWAY_TOKEN).toBe(FILE_TOKEN);
   });
 });
 
-describe("`easy gateway status` on a bare-metal host (#786 follow-up)", () => {
+describe("`1p gateway status` on a bare-metal host (#786 follow-up)", () => {
   // The shape a bare-metal tenant has: the token lives in the vault, which only
   // the gateway's broker session can open, and the unit is a generated one.
-  function vaultTokenConfig(): EasyConfig {
+  function vaultTokenConfig(): PlayerOneConfig {
     return {
       gateway: {
         mode: "local",
@@ -248,22 +248,22 @@ describe("`easy gateway status` on a bare-metal host (#786 follow-up)", () => {
         port: 18789,
         auth: { mode: "token", token: { source: "vault", provider: "easy", id: "gateway-auth-token" } },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
   /**
    * The environment `gatherDaemonStatus` resolves the probe's credentials with:
    * the shell's, merged with the unit's own (`loadDaemonConfigContext`). A
-   * generated unit always carries EASY_SERVICE_KIND=gateway, which makes the
+   * generated unit always carries PLAYER_ONE_SERVICE_KIND=gateway, which makes the
    * local token config-first, so an env-only stand-in never got a look in.
    */
   function statusProbeEnv(): NodeJS.ProcessEnv {
     const unitEnv = buildServiceEnvironment({
-      env: { HOME: os.homedir(), EASY_STATE_DIR: stateDir },
+      env: { HOME: os.homedir(), PLAYER_ONE_STATE_DIR: stateDir },
       port: 18789,
       platform: "linux",
     });
-    expect(unitEnv.EASY_SERVICE_KIND).toBe("gateway");
+    expect(unitEnv.PLAYER_ONE_SERVICE_KIND).toBe("gateway");
     return { ...env, ...unitEnv } as NodeJS.ProcessEnv;
   }
 
@@ -296,7 +296,7 @@ describe("`easy gateway status` on a bare-metal host (#786 follow-up)", () => {
     const config = {
       ...cfg,
       gateway: { ...cfg.gateway, mode: "remote", remote: { url: "wss://remote.example" } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const token = await resolveGatewayProbeAuthWithSecretInputs({
       cfg: config,
       mode: "remote",

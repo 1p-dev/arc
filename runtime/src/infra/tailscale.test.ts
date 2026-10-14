@@ -33,8 +33,8 @@ describe("tailscale helpers", () => {
   let envSnapshot: ReturnType<typeof captureEnv>;
 
   beforeEach(() => {
-    envSnapshot = captureEnv(["EASY_TEST_TAILSCALE_BINARY"]);
-    process.env.EASY_TEST_TAILSCALE_BINARY = "tailscale";
+    envSnapshot = captureEnv(["PLAYER_ONE_TEST_TAILSCALE_BINARY"]);
+    process.env.PLAYER_ONE_TEST_TAILSCALE_BINARY = "tailscale";
   });
 
   afterEach(() => {

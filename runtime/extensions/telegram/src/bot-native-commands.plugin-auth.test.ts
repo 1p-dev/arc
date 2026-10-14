@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../src/config/config.js";
 import type { TelegramAccountConfig } from "../../../src/config/types.js";
 
 let createNativeCommandsHarness: typeof import("./bot-native-commands.test-helpers.js").createNativeCommandsHarness;
@@ -42,7 +42,7 @@ describe("registerTelegramNativeCommands (plugin auth)", () => {
     getPluginCommandSpecsMock.mockReturnValue(specs);
 
     const { handlers, setMyCommands, log } = createNativeCommandsHarness({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       telegramCfg: {} as TelegramAccountConfig,
       nativeEnabled: false,
     });
@@ -66,7 +66,7 @@ describe("registerTelegramNativeCommands (plugin auth)", () => {
     executePluginCommandMock.mockResolvedValue({ text: "ok" });
 
     const { handlers, bot } = createNativeCommandsHarness({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       telegramCfg: {} as TelegramAccountConfig,
       allowFrom: ["999"],
       nativeEnabled: false,

@@ -5,7 +5,7 @@
  * symbol cannot be named. `agents/tools/oc-vault-tool.ts` is the first such module
  * and hit exactly that when chunk 18 moved it into the runtime program.
  */
-export const SENSITIVE_TOOL_RESULT = Symbol.for("openclaw.sensitive-tool-result.v1");
+export const SENSITIVE_TOOL_RESULT = Symbol.for("player-one.sensitive-tool-result.v1");
 const DEFAULT_PLACEHOLDER = "[vault value redacted]";
 
 type SensitiveMarker = {

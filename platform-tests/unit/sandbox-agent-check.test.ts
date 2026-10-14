@@ -37,7 +37,7 @@ function writeConfig(params?: {
   inline?: Array<Record<string, unknown>>;
   root?: string;
 }): string {
-  const configPath = path.join(params?.root ?? path.join(tempDir, "state"), "openclaw.json");
+  const configPath = path.join(params?.root ?? path.join(tempDir, "state"), "1p.json");
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   fs.writeFileSync(
     configPath,
@@ -80,9 +80,9 @@ function identityStatus(params: {
     `agent_sandbox_identity_status ${shellQuote(bashPath(params.configPath))} sandbox-test ${shellQuote(bashPath(keyDir))} ${shellQuote(bashPath(gatewayHome))}`,
   ].join("; ");
   const env = { ...process.env };
-  delete env.EASY_STATE_DIR;
+  delete env.PLAYER_ONE_STATE_DIR;
   if (params.stateDir) {
-    env.EASY_STATE_DIR = bashPath(params.stateDir);
+    env.PLAYER_ONE_STATE_DIR = bashPath(params.stateDir);
   }
   const result = spawnSync(bash, ["-lc", command], { encoding: "utf8", env });
   expect(result.status, result.stderr).toBe(0);
@@ -152,13 +152,13 @@ function runSandboxCli(
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     GATEWAY_USER: "gateway",
-    EASY_CONFIG_PATH: bashPath(configPath),
+    PLAYER_ONE_CONFIG_PATH: bashPath(configPath),
     SANDBOX_KEY_DIR: bashPath(keyDir),
     UNREADABLE_IDENTITY: opts.unreadableIdentity ? bashPath(opts.unreadableIdentity) : "",
   };
-  delete env.EASY_STATE_DIR;
+  delete env.PLAYER_ONE_STATE_DIR;
   if (opts.stateDir) {
-    env.EASY_STATE_DIR = bashPath(opts.stateDir);
+    env.PLAYER_ONE_STATE_DIR = bashPath(opts.stateDir);
   }
   const result = spawnSync(bash, ["-lc", command], { encoding: "utf8", env });
   expect(result.status, result.stderr).toBe(0);
@@ -184,7 +184,7 @@ describe("sandbox-agent check SSH identity resolution", () => {
       id: "sandbox-test",
       sandbox: { backend: "ssh", ssh: { identityFile: missingIdentity } },
     });
-    const linkedConfig = path.join(tempDir, "gateway-home", ".openclaw", "openclaw.json");
+    const linkedConfig = path.join(tempDir, "gateway-home", ".1p", "1p.json");
     fs.mkdirSync(path.dirname(linkedConfig), { recursive: true });
     fs.symlinkSync(configPath, linkedConfig, "file");
 
@@ -332,7 +332,7 @@ describe("sandbox-agent check SSH identity resolution", () => {
 
     const result = identityStatus({ configPath, stateDir: "relative-state" });
     expect(result.status).toBe("config");
-    expect(result.value).toContain("EASY_STATE_DIR is relative");
+    expect(result.value).toContain("PLAYER_ONE_STATE_DIR is relative");
   });
 
   it.each([
@@ -442,7 +442,7 @@ describe("sandbox-agent check SSH identity resolution", () => {
     const configPath = path.join(tempDir, "missing.json");
     const result = identityStatus({ configPath });
     expect(result.status).toBe("config");
-    expect(result.value).toContain("openclaw config is missing");
+    expect(result.value).toContain("1p config is missing");
     expect(runCheck(configPath).issues).toContainEqual(
       expect.objectContaining({ type: "config", resource: "sandbox-test" }),
     );

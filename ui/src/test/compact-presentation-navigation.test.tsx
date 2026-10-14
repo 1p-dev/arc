@@ -1,11 +1,11 @@
 /** @vitest-environment jsdom */
 
-// A Rider chat window is one document that rewrites its own URL as you use it:
+// A Sidekick chat window is one document that rewrites its own URL as you use it:
 // `/chat/main` canonicalises to `/chat`, and the first message moves it to
 // `/chat/agent/<id>/aa/<uuid>`. Neither is a navigation -- the window is still
 // the same window, on the same conversation -- so the compact presentation has
 // to survive both, in the running document AND in the address it leaves behind
-// (planning/easy-rider/INTEGRATION.md; the gateway reads the same flag off the
+// (planning/sidekick/INTEGRATION.md; the gateway reads the same flag off the
 // document request in runtime/src/gateway/control-ui-routing.ts).
 
 import { readFileSync } from "node:fs";
@@ -41,20 +41,20 @@ function presenceCalls(): Params[] {
 let seq = 0;
 const nextKey = () => `agent:main:aa:nav-${(seq += 1)}`;
 
-const RIDER_QUERY =
-  "?presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com";
+const SIDEKICK_QUERY =
+  "?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com";
 
-/** The chat page as a Rider window sees it: it reports the window's surface
+/** The chat page as a Sidekick window sees it: it reports the window's surface
  *  through surface presence (AgentRuntimeProvider's rule -- a compact window's
  *  own surface replaces the DEFAULT webchat viewer) and rewrites its URL the
  *  three ways Index.tsx does. */
-function RiderWindow({ sessionKey }: { sessionKey: string }) {
+function SidekickWindow({ sessionKey }: { sessionKey: string }) {
   const presentation = usePresentation();
   const navigate = useNavigate();
   const location = useLocation();
-  const riderSurface = presentation.compact ? presentation.surface : null;
-  const surface = riderSurface ?? "webchat";
-  useSurfacePresence(sessionKey, surface, surface === riderSurface ? presentation.env : null);
+  const sidekickSurface = presentation.compact ? presentation.surface : null;
+  const surface = sidekickSurface ?? "webchat";
+  useSurfacePresence(sessionKey, surface, surface === sidekickSurface ? presentation.env : null);
   return (
     <>
       <pre data-testid="presentation">{JSON.stringify(presentation)}</pre>
@@ -90,7 +90,7 @@ function renderWindow(entry: string, sessionKey: string) {
     <MemoryRouter initialEntries={[entry]}>
       <PresentationProvider>
         <Routes>
-          <Route path="/chat/*" element={<RiderWindow sessionKey={sessionKey} />} />
+          <Route path="/chat/*" element={<SidekickWindow sessionKey={sessionKey} />} />
         </Routes>
       </PresentationProvider>
     </MemoryRouter>,
@@ -108,11 +108,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const RIDER_PRESENTATION = {
+const SIDEKICK_PRESENTATION = {
   compact: true,
   sidebar: false,
   viewer: false,
-  surface: "rider-desktop",
+  surface: "sidekick-desktop",
   env: { os: "Windows", osVersion: "11", device: "host.example.com" },
 };
 
@@ -120,28 +120,28 @@ describe("a compact window's own URL rewrites", () => {
   it("keeps the presentation, and the address, through the canonicalising move", () => {
     // `/chat/main` -> `/chat`: the default agent's window used to land on the
     // full app shell here, one render after opening.
-    const { getByTestId, getByText } = renderWindow(`/chat/main${RIDER_QUERY}`, nextKey());
-    expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual(RIDER_PRESENTATION);
+    const { getByTestId, getByText } = renderWindow(`/chat/main${SIDEKICK_QUERY}`, nextKey());
+    expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual(SIDEKICK_PRESENTATION);
 
     fireEvent.click(getByText("canonicalise"));
 
-    expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual(RIDER_PRESENTATION);
+    expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual(SIDEKICK_PRESENTATION);
     expect(getByTestId("url").textContent).toBe(
-      "/chat?presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com",
+      "/chat?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com",
     );
   });
 
   it("keeps them through the first message's move to the session path", () => {
     const sessionKey = nextKey();
-    const { getByTestId, getByText } = renderWindow(`/chat/main${RIDER_QUERY}`, sessionKey);
+    const { getByTestId, getByText } = renderWindow(`/chat/main${SIDEKICK_QUERY}`, sessionKey);
 
     fireEvent.click(getByText("canonicalise"));
     fireEvent.click(getByText("start chat"));
 
-    expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual(RIDER_PRESENTATION);
+    expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual(SIDEKICK_PRESENTATION);
     expect(getByTestId("url").textContent).toBe(
       `/chat/${sessionKey.replaceAll(":", "/")}` +
-        "?presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com",
+        "?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com",
     );
   });
 
@@ -149,7 +149,7 @@ describe("a compact window's own URL rewrites", () => {
     // The document decides its presentation once. Carrying the parameters is
     // what a RELOAD or a copied link needs; the live window must not depend on
     // any single navigation remembering to do it.
-    const { getByTestId, getByText } = renderWindow(`/chat/main${RIDER_QUERY}`, nextKey());
+    const { getByTestId, getByText } = renderWindow(`/chat/main${SIDEKICK_QUERY}`, nextKey());
 
     fireEvent.click(getByText("drop the query"));
     act(() => {
@@ -157,22 +157,22 @@ describe("a compact window's own URL rewrites", () => {
     });
 
     expect(getByTestId("url").textContent).toBe("/chat");
-    expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual(RIDER_PRESENTATION);
+    expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual(SIDEKICK_PRESENTATION);
     // And the viewer never blinked: no detach, no second attach as webchat.
     expect(presenceCalls().map((call) => [call.surface, call.event])).toEqual([
-      ["rider-desktop", "attach"],
+      ["sidekick-desktop", "attach"],
     ]);
   });
 
   it("attaches the window's surface once and never detaches it on a path change", () => {
-    // The symptom: the rail logged "Surface detached: rider-desktop" on the
+    // The symptom: the rail logged "Surface detached: sidekick-desktop" on the
     // first message and the window reverted to a plain webchat viewer.
     const sessionKey = nextKey();
-    const { getByText } = renderWindow(`/chat/main${RIDER_QUERY}`, sessionKey);
+    const { getByText } = renderWindow(`/chat/main${SIDEKICK_QUERY}`, sessionKey);
     expect(presenceCalls()).toEqual([
       {
         sessionKey,
-        surface: "rider-desktop",
+        surface: "sidekick-desktop",
         instanceId: expect.any(String),
         event: "attach",
         env: { os: "Windows", osVersion: "11", device: "host.example.com" },

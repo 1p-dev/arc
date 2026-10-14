@@ -6,7 +6,7 @@
 // stored content against the file's mtime + size on EVERY read (an fs.stat
 // instead of a full read), so any write invalidates on the next turn and
 // there is no flush to coordinate and no staleness window. Same pattern as
-// the openclaw-side caches from the turn-timing work -- see
+// the player-one-side caches from the turn-timing work -- see
 // engram/inbox/2026-06-10-turn-timing-and-hot-path-perf.md.
 //
 // Bounds: a single Map capped at MAX_ENTRIES, FIFO-evicted. Force-loaded
@@ -26,10 +26,10 @@ const MAX_ENTRIES = 256;
 
 function getCache(): Map<string, FileCacheEntry> {
   const g = globalThis as Record<string, unknown>;
-  let m = g.__easyPromptFileCache as Map<string, FileCacheEntry> | undefined;
+  let m = g.__playerOnePromptFileCache as Map<string, FileCacheEntry> | undefined;
   if (!m) {
     m = new Map();
-    g.__easyPromptFileCache = m;
+    g.__playerOnePromptFileCache = m;
   }
   return m;
 }

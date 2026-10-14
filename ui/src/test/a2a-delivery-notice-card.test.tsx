@@ -39,7 +39,7 @@ describe("a message to another installation that will not be answered", () => {
   it("says when nothing could be established", () => {
     renderEntry({ a2aDelivery: "unknown" }, "Whether that message arrived cannot be established: no task handle");
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Easy could not confirm that message reached the other installation.",
+      "Player One could not confirm that message reached the other installation.",
     );
   });
 

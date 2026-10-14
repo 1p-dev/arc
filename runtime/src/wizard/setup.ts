@@ -1,6 +1,6 @@
 import { formatCliCommand } from "../cli/command-format.js";
 import type { GatewayAuthChoice, OnboardMode, OnboardOptions, ResetScope } from "../commands/onboard-types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { DEFAULT_GATEWAY_PORT, readConfigFileSnapshot, resolveGatewayPort, writeConfigFile } from "../config/config.js";
 import { normalizeSecretInputString } from "../config/types.secrets.js";
 import { buildPluginCompatibilityNotices, formatPluginCompatibilityNotice } from "../plugins/status.js";
@@ -20,15 +20,15 @@ async function requireRiskAcknowledgement(params: { opts: OnboardOptions; prompt
     [
       "Security warning — please read.",
       "",
-      "Easy is a hobby project and still in beta. Expect sharp edges.",
-      "By default, Easy is a personal agent: one trusted operator boundary.",
+      "Player One is a hobby project and still in beta. Expect sharp edges.",
+      "By default, Player One is a personal agent: one trusted operator boundary.",
       "This bot can read files and run actions if tools are enabled.",
       "A bad prompt can trick it into doing unsafe things.",
       "",
-      "Easy is not a hostile multi-tenant boundary by default.",
+      "Player One is not a hostile multi-tenant boundary by default.",
       "If multiple users can message one tool-enabled agent, they share that delegated tool authority.",
       "",
-      "If you’re not comfortable with security hardening and access control, don’t run Easy.",
+      "If you’re not comfortable with security hardening and access control, don’t run Player One.",
       "Ask someone experienced to help before enabling tools or exposing it to the internet.",
       "",
       "Recommended baseline:",
@@ -40,8 +40,8 @@ async function requireRiskAcknowledgement(params: { opts: OnboardOptions; prompt
       "- Use the strongest available model for any bot with tools or untrusted inboxes.",
       "",
       "Run regularly:",
-      "openclaw security audit --deep",
-      "openclaw security audit --fix",
+      "1p security audit --deep",
+      "1p security audit --fix",
       "",
       "Must read: https://docs.openclaw.ai/gateway/security",
     ].join("\n"),
@@ -64,11 +64,11 @@ export async function runSetupWizard(
 ) {
   const onboardHelpers = await import("../commands/onboard-helpers.js");
   onboardHelpers.printWizardHeader(runtime);
-  await prompter.intro("Easy setup");
+  await prompter.intro("Player One setup");
   await requireRiskAcknowledgement({ opts, prompter });
 
   const snapshot = await readConfigFileSnapshot();
-  let baseConfig: EasyConfig = snapshot.valid ? (snapshot.exists ? snapshot.config : {}) : {};
+  let baseConfig: PlayerOneConfig = snapshot.valid ? (snapshot.exists ? snapshot.config : {}) : {};
 
   if (snapshot.exists && !snapshot.valid) {
     await prompter.note(onboardHelpers.summarizeExistingConfig(baseConfig), "Invalid config");
@@ -96,7 +96,7 @@ export async function runSetupWizard(
         ...(compatibilityNotices.length > 4 ? [`- ... +${compatibilityNotices.length - 4} more`] : []),
         "",
         "Review the reported config issues above.",
-        `Inspect: ${formatCliCommand("openclaw plugins inspect --all")}`,
+        `Inspect: ${formatCliCommand("1p plugins inspect --all")}`,
       ].join("\n"),
       "Plugin compatibility",
     );
@@ -261,7 +261,7 @@ export async function runSetupWizard(
 
   const localPort = resolveGatewayPort(baseConfig);
   const localUrl = `ws://127.0.0.1:${localPort}`;
-  let localGatewayToken = process.env.EASY_GATEWAY_TOKEN;
+  let localGatewayToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
   try {
     const resolvedGatewayToken = await resolveSetupSecretInputString({
       config: baseConfig,
@@ -281,7 +281,7 @@ export async function runSetupWizard(
       "Gateway auth",
     );
   }
-  let localGatewayPassword = process.env.EASY_GATEWAY_PASSWORD;
+  let localGatewayPassword = process.env.PLAYER_ONE_GATEWAY_PASSWORD;
   try {
     const resolvedGatewayPassword = await resolveSetupSecretInputString({
       config: baseConfig,
@@ -384,7 +384,7 @@ export async function runSetupWizard(
   const workspaceDir = resolveUserPath(workspaceInput.trim() || onboardHelpers.DEFAULT_WORKSPACE);
 
   const { applyLocalSetupWorkspaceConfig } = await import("../commands/onboard-config.js");
-  let nextConfig: EasyConfig = applyLocalSetupWorkspaceConfig(baseConfig, workspaceDir);
+  let nextConfig: PlayerOneConfig = applyLocalSetupWorkspaceConfig(baseConfig, workspaceDir);
 
   const { ensureAuthProfileStore } = await import("../agents/auth-profiles.runtime.js");
   const { promptAuthChoiceGrouped } = await import("../commands/auth-choice-prompt.js");

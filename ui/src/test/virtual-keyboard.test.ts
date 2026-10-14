@@ -30,7 +30,7 @@ describe("hasVirtualKeyboard", () => {
   });
 
   it("says no for a mouse or trackpad, whatever the window's width", () => {
-    // The case that was wrong: a desktop pulled narrow, or the Rider side
+    // The case that was wrong: a desktop pulled narrow, or the Sidekick side
     // panel, matched max-width: 768px and was treated as a phone.
     pointerIs("fine");
     expect(hasVirtualKeyboard()).toBe(false);

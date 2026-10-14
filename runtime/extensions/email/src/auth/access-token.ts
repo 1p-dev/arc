@@ -1,4 +1,4 @@
-import type { PluginRuntime } from "easy/plugin-sdk/core";
+import type { PluginRuntime } from "player-one/plugin-sdk/core";
 import type { EmailAccessTokenProvider, ResolvedEmailAccount } from "../types.js";
 
 /**
@@ -21,7 +21,7 @@ export class EmailOAuthTokenError extends Error {
   constructor(code: EmailOAuthTokenErrorCode, address: string) {
     super(
       code === "OAUTH_RECONNECT_REQUIRED"
-        ? `The mailbox connection for ${address} needs to be reconnected before Easy can sign in.`
+        ? `The mailbox connection for ${address} needs to be reconnected before Player One can sign in.`
         : `A sign-in token for ${address} could not be obtained from the mailbox connection.`,
     );
     this.name = "EmailOAuthTokenError";

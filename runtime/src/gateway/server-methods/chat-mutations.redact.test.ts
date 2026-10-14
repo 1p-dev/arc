@@ -6,7 +6,7 @@ import { updateChat } from "../../chat-catalog/store.js";
 import { clearConfigCache } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { resetKnownCredentialsForTests } from "../../infra/exec-output-redaction.js";
 import { chatMutationHandlers } from "./chat-mutations.js";
 
@@ -39,7 +39,7 @@ let root = "";
 let storePath = "";
 let transcriptPath = "";
 let previousStateDir: string | undefined;
-const savedEnv = process.env.LLM_PROVIDER_OPENCLAW_API_KEY;
+const savedEnv = process.env.LLM_PROVIDER_PLAYER_ONE_API_KEY;
 
 async function invoke(method: "chat.redactCredentials", params: Record<string, unknown>) {
   let response: { ok: boolean; payload: unknown } | undefined;
@@ -58,25 +58,25 @@ beforeEach(async () => {
   storePath = join(sessionsDir, "sessions.json");
   transcriptPath = join(sessionsDir, `${SESSION_ID}.jsonl`);
   mkdirSync(sessionsDir, { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = join(root, "state");
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = join(root, "state");
   clearConfigCache();
   setSessionsDbPathForTests(join(root, "sessions.db"));
-  setEasyDbPathForTests(join(root, "easy.db"));
-  process.env.LLM_PROVIDER_OPENCLAW_API_KEY = SECRET;
+  setPlayerOneDbPathForTests(join(root, "1p.db"));
+  process.env.LLM_PROVIDER_PLAYER_ONE_API_KEY = SECRET;
   resetKnownCredentialsForTests();
 
   const lines = [
-    { type: "session", version: 3, id: SESSION_ID, easySessionVersion: 1 },
+    { type: "session", version: 3, id: SESSION_ID, playerOneSessionVersion: 1 },
     message("entry-1", null, "user", "print the env"),
-    message("entry-2", "entry-1", "toolResult", `LLM_PROVIDER_OPENCLAW_API_KEY=${SECRET}`),
+    message("entry-2", "entry-1", "toolResult", `LLM_PROVIDER_PLAYER_ONE_API_KEY=${SECRET}`),
     message("entry-3", "entry-2", "assistant", "done"),
   ];
   writeFileSync(transcriptPath, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
   await SessionStore.upsert(storePath, KEY, {
     sessionId: SESSION_ID,
     sessionFile: transcriptPath,
-    easySessionVersion: 1,
+    playerOneSessionVersion: 1,
     updatedAt: Date.now(),
   });
   updateChat(KEY, { messageCount: 3, updatedAt: "2026-10-08T10:00:00.000Z" });
@@ -84,19 +84,19 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   if (savedEnv === undefined) {
-    delete process.env.LLM_PROVIDER_OPENCLAW_API_KEY;
+    delete process.env.LLM_PROVIDER_PLAYER_ONE_API_KEY;
   } else {
-    process.env.LLM_PROVIDER_OPENCLAW_API_KEY = savedEnv;
+    process.env.LLM_PROVIDER_PLAYER_ONE_API_KEY = savedEnv;
   }
   resetKnownCredentialsForTests();
   clearConfigCache();
@@ -112,8 +112,8 @@ describe("chat.redactCredentials", () => {
       dryRun: true,
       rewritten: false,
       matchedEntries: 1,
-      countsByName: { LLM_PROVIDER_OPENCLAW_API_KEY: 1 },
-      entries: [{ id: "entry-2", line: 2, names: ["LLM_PROVIDER_OPENCLAW_API_KEY"] }],
+      countsByName: { LLM_PROVIDER_PLAYER_ONE_API_KEY: 1 },
+      entries: [{ id: "entry-2", line: 2, names: ["LLM_PROVIDER_PLAYER_ONE_API_KEY"] }],
     });
     expect(JSON.stringify(response)).not.toContain(SECRET);
     expect(readFileSync(transcriptPath, "utf8")).toBe(before);
@@ -135,7 +135,7 @@ describe("chat.redactCredentials", () => {
     expect(lines[2]).toMatchObject({
       id: "entry-2",
       parentId: "entry-1",
-      message: { content: [{ text: "LLM_PROVIDER_OPENCLAW_API_KEY=[REDACTED:LLM_PROVIDER_OPENCLAW_API_KEY]" }] },
+      message: { content: [{ text: "LLM_PROVIDER_PLAYER_ONE_API_KEY=[REDACTED:LLM_PROVIDER_PLAYER_ONE_API_KEY]" }] },
     });
     expect(lines[3]).toMatchObject({ id: "entry-3", message: { content: [{ text: "done" }] } });
     expect(publishSessionIndexUpdated).toHaveBeenCalledWith(KEY, { action: "message_redact" });

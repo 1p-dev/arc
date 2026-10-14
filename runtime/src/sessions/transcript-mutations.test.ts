@@ -64,7 +64,7 @@ function assistantMessage(text: string, timestamp: number) {
 }
 
 function createPersistedSession(): { sessionManager: SessionManager; sessionFile: string } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-transcript-mutation-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-transcript-mutation-"));
   cleanupPaths.push(dir);
   const sessionManager = SessionManager.create(dir, dir);
   sessionManager.appendMessage({ role: "user", content: "seed", timestamp: 1 });
@@ -87,10 +87,10 @@ function appendAllEntryTypes(sessionManager: SessionManager): string[] {
   const thinkingChangeId = sessionManager.appendThinkingLevelChange("high");
   const modelSnapshotId = sessionManager.appendCustomEntry("model-snapshot", {});
   const thinkingSnapshotId = sessionManager.appendCustomEntry("thinking-snapshot", {});
-  const customMessageId = sessionManager.appendCustomMessageEntry("openclaw.mid_turn_message", "internal", false, {
+  const customMessageId = sessionManager.appendCustomMessageEntry("player-one.mid_turn_message", "internal", false, {
     displayText: "Visible",
   });
-  const customId = sessionManager.appendCustomEntry("openclaw.other", {});
+  const customId = sessionManager.appendCustomEntry("player-one.other", {});
   const sessionInfoId = sessionManager.appendSessionInfo("Mutation test");
   const labelId = sessionManager.appendLabelChange(messageId, "start");
   const branchSummaryId = sessionManager.branchWithSummary(messageId, "Alternate branch");
@@ -368,7 +368,7 @@ describe("session transcript mutation certificates", () => {
   });
 
   it("bounds mutation path state with LRU eviction while retaining an active head", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-transcript-lru-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-transcript-lru-"));
     cleanupPaths.push(dir);
     const mutations: SessionTranscriptMutation[] = [];
     cleanupListeners.push(onSessionTranscriptMutation((mutation) => mutations.push(mutation)));

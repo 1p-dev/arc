@@ -35,11 +35,11 @@
   },
   "account": {
     // https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription (read 2026-09-24): "only available for use in
-    // programming tools (such as OpenClaw, OpenCode, etc.), and it is prohibited to use it in the form of API calls for
+    // programming tools (such as Player One, OpenCode, etc.), and it is prohibited to use it in the form of API calls for
     // request behaviors in obvious non-coding scenarios such as automated scripts and custom application backends";
     // misuse may mean "suspending services for the relevant subscription and blocking the API Key". The Service
     // Agreement (https://mimo.mi.com/docs/terms/user-agreement, 3.13) points to these restrictions.
-    "termsNote": "Xiaomi's Token Plan may be used only in programming tools such as OpenClaw or OpenCode, not for automated scripts or app backends. Breaking this can get the subscription suspended and the API key blocked.",
+    "termsNote": "Xiaomi's Token Plan may be used only in programming tools such as Player One or OpenCode, not for automated scripts or app backends. Breaking this can get the subscription suspended and the API key blocked.",
     // https://mimo.mi.com/docs/en-US/price/token-plan and the subscription page (read 2026-09-24): "When the monthly total
     // quota of the package is used up, the system will suspend the service and will not continue to deduct from your
     // bonus or account balance."

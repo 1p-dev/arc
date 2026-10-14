@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentMainSessionKey, resolveMainSessionKey } from "../../config/sessions/main-session.js";
 import { callGateway } from "../../gateway/call.js";
 import { isAcpSessionKey, normalizeMainKey, parseAgentSessionKey } from "../../routing/session-key.js";
@@ -19,7 +19,7 @@ function normalizeKey(value?: string) {
   return trimmed ? trimmed : undefined;
 }
 
-export function resolveMainSessionAlias(cfg: EasyConfig) {
+export function resolveMainSessionAlias(cfg: PlayerOneConfig) {
   const mainKey = normalizeMainKey(cfg.session?.mainKey);
   const scope = cfg.session?.scope ?? "per-sender";
   const alias = scope === "global" ? "global" : mainKey;
@@ -37,7 +37,7 @@ export function resolveMainSessionAlias(cfg: EasyConfig) {
  * Resolving requester-relative fixes both: "main" means the requester's own
  * agent's main conversation (or "global" when session scope is global).
  */
-export function resolveMainAliasTargetKey(params: { cfg: EasyConfig; requesterInternalKey?: string }): string {
+export function resolveMainAliasTargetKey(params: { cfg: PlayerOneConfig; requesterInternalKey?: string }): string {
   if ((params.cfg.session?.scope ?? "per-sender") === "global") {
     return "global";
   }

@@ -112,11 +112,11 @@ function useBindingPolicyClass(row: UseBindingRow): string {
  * one line per binding per boot rather than one per read.
  *
  * On the global singleton, not the module: this file is inside the
- * `easy/plugin-sdk/vault` graph, the plugin loader evaluates that graph a
+ * `player-one/plugin-sdk/vault` graph, the plugin loader evaluates that graph a
  * second time, and a module-scoped Set would let each graph report the same
  * binding once.
  */
-const KEPT_BINDING_NOTICES = Symbol.for("easy.vault.keptUseBindingTimeoutNotices");
+const KEPT_BINDING_NOTICES = Symbol.for("player-one.vault.keptUseBindingTimeoutNotices");
 
 function noteKeptUseBindingPastTimeout(
   bindingId: string,
@@ -394,7 +394,7 @@ export class VaultIntegrityError extends Error {
 }
 
 function defaultDbPath(): string {
-  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
+  if (process.env.VITEST || process.env.PLAYER_ONE_TEST_FAST === "1") {
     return ":memory:";
   }
   return path.join(resolveStateDir(), "vault.db");
@@ -843,7 +843,7 @@ function normalizeMetadata(metadata: VaultItemMetadata): VaultItemMetadata {
     metadata.exposure ??
     (metadata.provenance?.sourceType === "process-env" ||
     metadata.provenance?.sourceType === "config-env" ||
-    metadata.provenance?.sourceType === "openclaw-config" ||
+    metadata.provenance?.sourceType === "player-one-config" ||
     metadata.provenance?.sourceType.startsWith("legacy-")
       ? "legacy-exposed"
       : "secure-only");

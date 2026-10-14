@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as acpSessionManager from "../acp/control-plane/manager.js";
 import * as acpRuntimeControls from "../acp/control-plane/manager.runtime-controls.js";
 import type { AcpInitializeSessionInput } from "../acp/control-plane/manager.types.js";
-import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type EasyConfig } from "../config/config.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneConfig } from "../config/config.js";
 import * as sessionConfig from "../config/sessions.js";
 import * as sessionTranscript from "../config/sessions/transcript.js";
 import * as gatewayCall from "../gateway/call.js";
@@ -18,7 +18,7 @@ import * as projectsStore from "../projects/store.js";
 import * as acpSpawnCwd from "./acp-spawn-cwd.js";
 import * as acpSpawnParentStream from "./acp-spawn-parent-stream.js";
 
-function createDefaultSpawnConfig(): EasyConfig {
+function createDefaultSpawnConfig(): PlayerOneConfig {
   return {
     acp: {
       enabled: true,
@@ -113,7 +113,7 @@ type AgentCallParams = {
   threadId?: string;
 };
 
-function replaceSpawnConfig(next: EasyConfig): void {
+function replaceSpawnConfig(next: PlayerOneConfig): void {
   const current = hoisted.state.cfg as Record<string, unknown>;
   for (const key of Object.keys(current)) {
     delete current[key];
@@ -445,7 +445,7 @@ describe("spawnAcpDirect", () => {
 
   it("names a model the harness CLI does not offer in the accepted note (agency-agent#852)", async () => {
     const notice =
-      "Easy's bundled codex adapter (@easy-fixture/l17-adapter) doesn't offer cli-wanted-model; used its own default, cli-default-model.";
+      "Player One's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer cli-wanted-model; used its own default, cli-default-model.";
     chooseSessionHarnessModelSpy.mockResolvedValueOnce({
       requested: "cli-wanted-model",
       outcome: "agent-default",

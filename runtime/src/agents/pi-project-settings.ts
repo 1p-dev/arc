@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { applyMergePatch } from "../config/merge-patch.js";
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -63,7 +63,7 @@ function loadBundleSettingsFile(params: { rootDir: string; relativePath: string 
   }
 }
 
-export function loadEnabledBundlePiSettingsSnapshot(params: { cwd: string; cfg?: EasyConfig }): PiSettingsSnapshot {
+export function loadEnabledBundlePiSettingsSnapshot(params: { cwd: string; cfg?: PlayerOneConfig }): PiSettingsSnapshot {
   const workspaceDir = params.cwd.trim();
   if (!workspaceDir) {
     return {};
@@ -121,7 +121,7 @@ export function loadEnabledBundlePiSettingsSnapshot(params: { cwd: string; cfg?:
   return snapshot;
 }
 
-export function resolveEmbeddedPiProjectSettingsPolicy(cfg?: EasyConfig): EmbeddedPiProjectSettingsPolicy {
+export function resolveEmbeddedPiProjectSettingsPolicy(cfg?: PlayerOneConfig): EmbeddedPiProjectSettingsPolicy {
   const raw = cfg?.agents?.defaults?.embeddedPi?.projectSettingsPolicy;
   if (raw === "trusted" || raw === "sanitize" || raw === "ignore") {
     return raw;
@@ -151,7 +151,7 @@ export function buildEmbeddedPiSettingsSnapshot(params: {
 export function createEmbeddedPiSettingsManager(params: {
   cwd: string;
   agentDir: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }): SettingsManager {
   const fileSettingsManager = SettingsManager.create(params.cwd, params.agentDir);
   const policy = resolveEmbeddedPiProjectSettingsPolicy(params.cfg);
@@ -175,7 +175,7 @@ export function createEmbeddedPiSettingsManager(params: {
 export function createPreparedEmbeddedPiSettingsManager(params: {
   cwd: string;
   agentDir: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }): SettingsManager {
   const settingsManager = createEmbeddedPiSettingsManager(params);
   applyPiCompactionSettingsFromConfig({

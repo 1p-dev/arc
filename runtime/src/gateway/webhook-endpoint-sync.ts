@@ -10,7 +10,7 @@
 // best-effort: a failure here must never affect config apply or request handling
 // (section 10, gap 5: never block the reload; never mass-revoke on a parse miss).
 
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   deriveEndpointId,
   listActiveEndpointsBySource,
@@ -34,7 +34,7 @@ function log(): ServiceLogger {
  * are switched off rather than revoked: a disable toggle must not destroy operator
  * config, but it must also stop the rows reporting themselves as live.
  */
-export function reconcileWebhookEndpointsFromConfig(cfg: EasyConfig): void {
+export function reconcileWebhookEndpointsFromConfig(cfg: PlayerOneConfig): void {
   if (cfg.hooks?.enabled !== true) {
     // Hooks off: the runtime serves none of these, so keep the rows (a toggle must
     // not mass-revoke operator config) but switch them off, because a row left

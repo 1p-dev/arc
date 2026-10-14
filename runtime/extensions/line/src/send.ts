@@ -1,7 +1,7 @@
 import { messagingApi } from "@line/bot-sdk";
-import { loadConfig, type EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { recordChannelActivity } from "easy/plugin-sdk/infra-runtime";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import { loadConfig, type PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { recordChannelActivity } from "player-one/plugin-sdk/infra-runtime";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { resolveLineAccount } from "./accounts.js";
 import { resolveLineChannelAccessToken } from "./channel-access-token.js";
 import { createQuickReplyItems } from "./quick-replies.js";
@@ -22,7 +22,7 @@ const userProfileCache = new Map<string, { displayName: string; pictureUrl?: str
 const PROFILE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 interface LineSendOpts {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   channelAccessToken?: string;
   accountId?: string;
   verbose?: boolean;

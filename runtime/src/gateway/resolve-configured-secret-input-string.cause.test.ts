@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { resolveConfiguredSecretInputString } from "./resolve-configured-secret-input-string.js";
 
 /**
@@ -54,7 +54,7 @@ describe("resolveConfiguredSecretInputString exec resolution causes", () => {
     return scriptPath;
   }
 
-  function execConfig(command: string, overrides: Record<string, unknown> = {}): EasyConfig {
+  function execConfig(command: string, overrides: Record<string, unknown> = {}): PlayerOneConfig {
     return {
       secrets: {
         providers: {
@@ -66,12 +66,12 @@ describe("resolveConfiguredSecretInputString exec resolution causes", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
   }
 
   const TOKEN_REF = { source: "exec", provider: "execmain", id: "openai/api-key" } as const;
 
-  async function unresolvedReason(config: EasyConfig): Promise<string> {
+  async function unresolvedReason(config: PlayerOneConfig): Promise<string> {
     const resolved = await resolveConfiguredSecretInputString({
       config,
       env: { PATH: process.env.PATH ?? "" } as NodeJS.ProcessEnv,
@@ -214,7 +214,7 @@ describe("resolveConfiguredSecretInputString exec resolution causes", () => {
     const resolved = await resolveConfiguredSecretInputString({
       config: {
         secrets: { providers: { default: { source: "env" } } },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       env: {} as NodeJS.ProcessEnv,
       value: "${MISSING_GATEWAY_TOKEN}",
       path: "gateway.auth.token",

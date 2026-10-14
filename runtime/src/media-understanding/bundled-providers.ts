@@ -30,15 +30,15 @@ import { moonshotMediaUnderstandingProvider } from "../../extensions/moonshot/me
 import { openaiMediaUnderstandingProvider } from "../../extensions/openai/media-understanding-provider.js";
 import { xaiMediaUnderstandingProvider } from "../../extensions/xai/media-understanding-provider.js";
 import { zaiMediaUnderstandingProvider } from "../../extensions/zai/media-understanding-provider.js";
-import { easyVoiceMediaUnderstandingProvider } from "./easy-voice-provider.js";
+import { playerOneVoiceMediaUnderstandingProvider } from "./player-one-voice-provider.js";
 import { elevenLabsMediaUnderstandingProvider } from "./elevenlabs-provider.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
 export const BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS: readonly MediaUnderstandingProvider[] = [
   anthropicMediaUnderstandingProvider,
   deepgramMediaUnderstandingProvider,
-  // Runtime-owned, not an extension: the platform's voice-only provider (canon/easy-voice.ts).
-  easyVoiceMediaUnderstandingProvider,
+  // Runtime-owned, not an extension: the platform's voice-only provider (canon/player-one-voice.ts).
+  playerOneVoiceMediaUnderstandingProvider,
   // Runtime-owned, not an extension: ElevenLabs' voice stack, whose key is a voice key (voice/transcription-key.ts).
   elevenLabsMediaUnderstandingProvider,
   googleMediaUnderstandingProvider,

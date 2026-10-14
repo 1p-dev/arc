@@ -4,7 +4,7 @@ description: "Start, run, kick off or fire an existing Flowdown flow: flow_descr
 color: indigo
 emoji: "▶️"
 metadata:
-  easy:
+  player-one:
     emoji: "▶️"
 tier: core
 tags: [flowdown, invoke, run, start, fire, kick-off, agent]

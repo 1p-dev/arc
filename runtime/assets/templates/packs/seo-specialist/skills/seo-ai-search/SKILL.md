@@ -2,7 +2,7 @@
 name: seo-ai-search
 parent: seo-core
 description: "Getting cited in AI Overviews, ChatGPT, Perplexity & Gemini: the citation-vs-ranking gap, what earns mentions (off-site, not on-site), passage-level retrieval, and how to actually measure it."
-metadata: {"easy": {"emoji": "🤖", "always": false}}
+metadata: {"player-one": {"emoji": "🤖", "always": false}}
 disable-model-invocation: true
 ---
 

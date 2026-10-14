@@ -1,9 +1,9 @@
-import type { ChannelGroupContext } from "easy/plugin-sdk/channel-contract";
+import type { ChannelGroupContext } from "player-one/plugin-sdk/channel-contract";
 import {
   resolveChannelGroupRequireMention,
   resolveChannelGroupToolsPolicy,
   type GroupToolPolicyConfig,
-} from "easy/plugin-sdk/channel-policy";
+} from "player-one/plugin-sdk/channel-policy";
 
 function parseTelegramGroupId(value?: string | null) {
   const raw = value?.trim() ?? "";

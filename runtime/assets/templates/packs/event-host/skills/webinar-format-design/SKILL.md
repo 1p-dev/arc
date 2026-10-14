@@ -2,7 +2,7 @@
 name: webinar-format-design
 parent: webinar-core
 description: "Architect the agenda: write the One Thing as a testable big-domino statement, reverse-engineer the 3 secrets from objections already in the room, and pace so the close doesn't land in the drop-off cliff."
-metadata: {"easy": {"emoji": "📐", "always": false}}
+metadata: {"player-one": {"emoji": "📐", "always": false}}
 disable-model-invocation: true
 ---
 

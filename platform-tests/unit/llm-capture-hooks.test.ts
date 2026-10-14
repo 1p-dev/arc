@@ -27,7 +27,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *  - `workspaceList`, `emitWorkspaceFilesUpdated` and the turn-timing marks are
  *    doubled AT THE RUNTIME MODULE, not at the seam: the seam re-exports them
  *    with live bindings, so the same double bites before and after the move.
- *    A double aimed at `easy/plugin-sdk/...` would go inert the moment the
+ *    A double aimed at `player-one/plugin-sdk/...` would go inert the moment the
  *    subject stopped being plugin code.
  */
 
@@ -116,15 +116,15 @@ beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "lane09b-llm-capture-"));
   workspace = path.join(stateDir, "workspaces", AGENT);
   fs.mkdirSync(workspace, { recursive: true });
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
   process.env.HOME = stateDir;
   process.env.USERPROFILE = stateDir;
   fs.writeFileSync(
-    process.env.EASY_CONFIG_PATH,
+    process.env.PLAYER_ONE_CONFIG_PATH,
     `${JSON.stringify({ agents: { list: [{ id: AGENT, name: "Ada", workspace }] } }, null, 2)}\n`,
     "utf-8",
   );

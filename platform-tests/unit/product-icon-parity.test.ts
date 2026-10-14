@@ -1,7 +1,7 @@
 /**
  * The product's app icon is one artwork in three places: the runtime's
  * fallback for a site on the default name (runtime/src/branding/defaults.ts),
- * the UI's copy for the same fallback and the brand mark (ui/src/lib/easy-mark.ts),
+ * the UI's copy for the same fallback and the brand mark (ui/src/lib/player-one-mark.ts),
  * and the static file (ui/public/icon.svg). The UI is served across the wire
  * from a separate build, so it cannot import the runtime's copy; this pins the
  * three together, the way the canon pins any copy it cannot import.
@@ -21,11 +21,11 @@ import {
   isDefaultSiteName,
 } from "../../runtime/src/branding/defaults.ts";
 import {
-  EASY_MARK_DATA_URI,
-  EASY_MARK_SVG,
+  PLAYER_ONE_MARK_DATA_URI,
+  PLAYER_ONE_MARK_SVG,
   PRODUCT_FAVICON_SVG as UI_FAVICON,
   PRODUCT_ICON_SVG as UI_ICON,
-} from "../../ui/src/lib/easy-mark.ts";
+} from "../../ui/src/lib/player-one-mark.ts";
 
 const repo = (relative: string) => fileURLToPath(new URL(`../../${relative}`, import.meta.url));
 /** The TM's two paths, top right of the "P". */
@@ -57,19 +57,19 @@ describe("the product icon", () => {
     // The favicon is the full icon less the TM's group.
     expect(RUNTIME_ICON.replace(`<g fill="#F4F3EE">${TM.join("")}</g>`, "")).toBe(RUNTIME_FAVICON);
     // The avatar copy is the favicon's drawing, padded so a round crop keeps it whole.
-    expect(artwork(EASY_MARK_SVG)).toBe(artwork(RUNTIME_FAVICON));
-    expect(EASY_MARK_SVG).toContain('viewBox="-70 -70 652 652"');
+    expect(artwork(PLAYER_ONE_MARK_SVG)).toBe(artwork(RUNTIME_FAVICON));
+    expect(PLAYER_ONE_MARK_SVG).toContain('viewBox="-70 -70 652 652"');
   });
 
   it("rings an image of the mark in dark mode", () => {
     // An <img> cannot see the theme; index.css finds the mark by its tag in the data URI.
-    expect(EASY_MARK_DATA_URI).toMatch(/^data:image\/svg\+xml,/);
-    expect(EASY_MARK_DATA_URI).toContain("brand-mark");
+    expect(PLAYER_ONE_MARK_DATA_URI).toMatch(/^data:image\/svg\+xml,/);
+    expect(PLAYER_ONE_MARK_DATA_URI).toContain("brand-mark");
     expect(readFileSync(repo("ui/src/index.css"), "utf8")).toContain('.dark img[src^="data:image/svg+xml"][src*="brand-mark"]');
   });
 
   it("is what a site with no icon gets while it keeps the default name, and only then", () => {
-    for (const name of ["", "Easy", "Player One", "  Player One  "]) {
+    for (const name of ["", "Player One", "Player One", "  Player One  "]) {
       expect(isDefaultSiteName(name), name).toBe(true);
       expect(fallbackIconSvg(name), name).toBe(RUNTIME_ICON);
       expect(fallbackIconSvg(name, "favicon"), name).toBe(RUNTIME_FAVICON);

@@ -7,7 +7,7 @@
  * `agents.list[].model` resolution; those config keys remain parseable but
  * unread.
  *
- * Routing data does NOT live in openclaw.json -- rules, lists, per-chat
+ * Routing data does NOT live in 1p.json -- rules, lists, per-chat
  * routes, activations, and availability flags are rows in the runtime-owned
  * SQLite routing store (`src/agents/routing/store.ts`). These types describe
  * the row payloads and the RPC/tool write boundary; resolution lives in

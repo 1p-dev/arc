@@ -1,6 +1,6 @@
 // Public API-key onboarding helpers for provider plugins.
 
-export type { EasyConfig } from "../config/config.js";
+export type { PlayerOneConfig } from "../config/config.js";
 export type { SecretInput } from "../config/types.secrets.js";
 
 export { upsertAuthProfile, upsertAuthProfileVaultBacked } from "../agents/auth-profiles.js";

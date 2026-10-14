@@ -81,8 +81,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   clearFailures(SESSION);
   // The caches are process-wide slots (one map across both module graphs); empty them between tests.
-  resolveGlobalSingleton(Symbol.for("easy.sessions.assistant-image-cache"), () => new Map()).clear();
-  resolveGlobalSingleton(Symbol.for("easy.sessions.tool-media-cache"), () => new Map()).clear();
+  resolveGlobalSingleton(Symbol.for("player-one.sessions.assistant-image-cache"), () => new Map()).clear();
+  resolveGlobalSingleton(Symbol.for("player-one.sessions.tool-media-cache"), () => new Map()).clear();
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-images-"));
   stagingDir = path.join(tmp, "staging");

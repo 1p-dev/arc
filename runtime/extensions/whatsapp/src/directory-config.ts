@@ -1,9 +1,9 @@
-import { adaptScopedAccountAccessor } from "easy/plugin-sdk/channel-config-helpers";
+import { adaptScopedAccountAccessor } from "player-one/plugin-sdk/channel-config-helpers";
 import {
   listResolvedDirectoryGroupEntriesFromMapKeys,
   listResolvedDirectoryUserEntriesFromAllowFrom,
   type DirectoryConfigParams,
-} from "easy/plugin-sdk/directory-runtime";
+} from "player-one/plugin-sdk/directory-runtime";
 import { resolveWhatsAppAccount, type ResolvedWhatsAppAccount } from "./accounts.js";
 import { isWhatsAppGroupJid, normalizeWhatsAppTarget } from "./normalize.js";
 

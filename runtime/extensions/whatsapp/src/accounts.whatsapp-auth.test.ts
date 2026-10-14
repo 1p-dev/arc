@@ -15,9 +15,9 @@ describe("hasAnyWhatsAppAuth", () => {
   };
 
   beforeEach(() => {
-    envSnapshot = captureEnv(["EASY_OAUTH_DIR"]);
-    tempOauthDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-oauth-"));
-    process.env.EASY_OAUTH_DIR = tempOauthDir;
+    envSnapshot = captureEnv(["PLAYER_ONE_OAUTH_DIR"]);
+    tempOauthDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-oauth-"));
+    process.env.PLAYER_ONE_OAUTH_DIR = tempOauthDir;
   });
 
   afterEach(() => {
@@ -43,7 +43,7 @@ describe("hasAnyWhatsAppAuth", () => {
   });
 
   it("includes authDir overrides", () => {
-    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-wa-auth-"));
+    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-wa-auth-"));
     try {
       writeCreds(customDir);
       const cfg = {
@@ -60,7 +60,7 @@ describe("hasAnyWhatsAppAuth", () => {
 
 /**
  * The question the override cases cannot answer: a real install stores its
- * WhatsApp creds under the state dir, with no `EASY_OAUTH_DIR` set anywhere.
+ * WhatsApp creds under the state dir, with no `PLAYER_ONE_OAUTH_DIR` set anywhere.
  * `resolveOAuthDir` falls back to `<stateDir>/credentials`, and the state dir
  * comes from the canon resolver, so these fixtures are shaped like a tenant
  * and the resolver picks the directory each one actually has: the existing
@@ -72,7 +72,7 @@ describe("hasAnyWhatsAppAuth without an oauth-dir override", () => {
   let tempHome: string | undefined;
 
   beforeEach(() => {
-    tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "easy-wa-home-"));
+    tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-wa-home-"));
   });
 
   afterEach(() => {
@@ -89,15 +89,15 @@ describe("hasAnyWhatsAppAuth without an oauth-dir override", () => {
   }
 
   it("finds the creds of an existing install, which keeps the old state-dir name", () => {
-    seedCreds(".openclaw");
+    seedCreds(".1p");
 
     const found = withEnv(
       {
         HOME: tempHome,
         USERPROFILE: tempHome,
-        EASY_OAUTH_DIR: undefined,
-        EASY_STATE_DIR: undefined,
-        EASY_HOME: undefined,
+        PLAYER_ONE_OAUTH_DIR: undefined,
+        PLAYER_ONE_STATE_DIR: undefined,
+        PLAYER_ONE_HOME: undefined,
       },
       () => hasAnyWhatsAppAuth({}),
     );
@@ -105,20 +105,20 @@ describe("hasAnyWhatsAppAuth without an oauth-dir override", () => {
     expect(found).toBe(true);
   });
 
-  it("finds the creds of a fresh install, which is born on the Easy state-dir name", () => {
-    seedCreds(".easy");
+  it("finds the creds of a fresh install, which is born on the Player One state-dir name", () => {
+    seedCreds(".1p");
 
     const found = withEnv(
       {
         HOME: tempHome,
         USERPROFILE: tempHome,
-        EASY_OAUTH_DIR: undefined,
-        EASY_STATE_DIR: undefined,
-        EASY_HOME: undefined,
+        PLAYER_ONE_OAUTH_DIR: undefined,
+        PLAYER_ONE_STATE_DIR: undefined,
+        PLAYER_ONE_HOME: undefined,
         // The fast-path short-circuit answers the canonical old name without
         // looking at the disk, which is exactly the branch a fresh install
         // does not take.
-        EASY_TEST_FAST: undefined,
+        PLAYER_ONE_TEST_FAST: undefined,
       },
       () => hasAnyWhatsAppAuth({}),
     );

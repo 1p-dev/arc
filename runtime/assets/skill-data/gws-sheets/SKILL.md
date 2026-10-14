@@ -3,7 +3,7 @@ name: gws-sheets
 version: 1.0.0
 description: "Google Sheets: Read and write spreadsheets."
 metadata:
-  easy:
+  player-one:
     emoji: "📊"
     category: "productivity"
     requires:

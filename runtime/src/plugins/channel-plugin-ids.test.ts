@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 const listPotentialConfiguredChannelIds = vi.hoisted(() => vi.fn());
 const loadPluginManifestRegistry = vi.hoisted(() => vi.fn());
@@ -61,7 +61,7 @@ describe("resolveGatewayStartupPluginIds", () => {
           "diagnostics-otel": { enabled: true },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(
       resolveGatewayStartupPluginIds({
@@ -73,7 +73,7 @@ describe("resolveGatewayStartupPluginIds", () => {
   });
 
   it("does not pull default-on bundled non-channel plugins into startup", () => {
-    const config = {} as EasyConfig;
+    const config = {} as PlayerOneConfig;
 
     expect(
       resolveGatewayStartupPluginIds({
@@ -91,7 +91,7 @@ describe("resolveGatewayStartupPluginIds", () => {
           email: { enabled: false },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(
       resolveGatewayStartupPluginIds({
@@ -111,10 +111,10 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
   // the plugin is registered. These rows pin what a tenant sees at boot.
   const allowListedConfig = {
     plugins: {
-      allow: ["easy-models", "email", "team-orchestration"],
+      allow: ["player-one-models", "email", "team-orchestration"],
       entries: { email: { enabled: true } },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 
   function bundledEmailRegistry(extra: Record<string, unknown> = {}) {
     return {
@@ -180,7 +180,7 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
 
     expect(
       resolveGatewayStartupPluginIds({
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         workspaceDir: "/tmp",
         env: process.env,
       }),
@@ -193,8 +193,8 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
     expect(
       resolveGatewayStartupPluginIds({
         config: {
-          plugins: { allow: ["easy-models", "email", "matrix", "team-orchestration"] },
-        } as EasyConfig,
+          plugins: { allow: ["player-one-models", "email", "matrix", "team-orchestration"] },
+        } as PlayerOneConfig,
         workspaceDir: "/tmp",
         env: process.env,
       }),
@@ -209,10 +209,10 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
       resolveGatewayStartupPluginIds({
         config: {
           plugins: {
-            allow: ["easy-models", "email", "team-orchestration"],
+            allow: ["player-one-models", "email", "team-orchestration"],
             entries: { email: { enabled: false } },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         workspaceDir: "/tmp",
         env: process.env,
       }),
@@ -226,7 +226,7 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
       resolveGatewayStartupPluginIds({
         config: {
           plugins: { deny: ["email"], entries: { email: { enabled: true } } },
-        } as EasyConfig,
+        } as PlayerOneConfig,
         workspaceDir: "/tmp",
         env: process.env,
       }),
@@ -249,7 +249,7 @@ describe("resolveChannelPluginGates", () => {
     enabledByDefault: undefined,
     ...extra,
   });
-  const gates = (config: EasyConfig) =>
+  const gates = (config: PlayerOneConfig) =>
     Object.fromEntries(resolveChannelPluginGates({ config, workspaceDir: "/tmp", env: process.env }));
 
   beforeEach(() => {
@@ -261,12 +261,12 @@ describe("resolveChannelPluginGates", () => {
       plugins: [
         plugin("telegram", "bundled"),
         plugin("discord", "bundled"),
-        plugin("easy-models", "bundled", { channels: [] }),
+        plugin("player-one-models", "bundled", { channels: [] }),
       ],
       diagnostics: [],
     });
 
-    expect(gates({ plugins: { allow: ["easy-models", "discord"] } } as EasyConfig)).toEqual({
+    expect(gates({ plugins: { allow: ["player-one-models", "discord"] } } as PlayerOneConfig)).toEqual({
       telegram: { code: "not_in_allowlist", enablePatch: { channels: { telegram: { enabled: true } } } },
     });
   });
@@ -285,13 +285,13 @@ describe("resolveChannelPluginGates", () => {
     expect(
       gates({
         plugins: { allow: ["slack"], deny: ["telegram"], entries: { signal: { enabled: false } } },
-      } as EasyConfig),
+      } as PlayerOneConfig),
     ).toEqual({
       telegram: { code: "denylist" },
       signal: { code: "disabled_in_config" },
       mychat: { code: "not_in_allowlist" },
     });
-    expect(gates({ plugins: { enabled: false } } as EasyConfig)).toEqual({
+    expect(gates({ plugins: { enabled: false } } as PlayerOneConfig)).toEqual({
       telegram: { code: "plugins_disabled" },
       signal: { code: "plugins_disabled" },
       slack: { code: "plugins_disabled" },
@@ -306,11 +306,11 @@ describe("resolveChannelPluginGates", () => {
     });
 
     // Allowlisted out, but channels.telegram.enabled lets the bundled plugin through.
-    expect(gates({ plugins: { allow: ["slack"] }, channels: { telegram: { enabled: true } } } as EasyConfig)).toEqual({
+    expect(gates({ plugins: { allow: ["slack"] }, channels: { telegram: { enabled: true } } } as PlayerOneConfig)).toEqual({
       irc: { code: "not_in_allowlist", enablePatch: { channels: { irc: { enabled: true } } } },
     });
     // No allowlist: bundled channels are disabled by default until configured, which is no gate.
-    expect(gates({} as EasyConfig)).toEqual({});
+    expect(gates({} as PlayerOneConfig)).toEqual({});
   });
 
   it("offers the patch only when it lifts every copy of the channel's plugin", () => {
@@ -322,7 +322,7 @@ describe("resolveChannelPluginGates", () => {
       diagnostics: [],
     });
 
-    expect(gates({ plugins: { allow: ["slack"] } } as EasyConfig)).toEqual({
+    expect(gates({ plugins: { allow: ["slack"] } } as PlayerOneConfig)).toEqual({
       whatsapp: { code: "not_in_allowlist" },
     });
   });
@@ -334,7 +334,7 @@ describe("resolveChannelPluginGates", () => {
       diagnostics: [],
     });
 
-    expect(gates({ plugins: { allow: ["slack"] }, channels: { telegram: { enabled: true } } } as EasyConfig)).toEqual(
+    expect(gates({ plugins: { allow: ["slack"] }, channels: { telegram: { enabled: true } } } as PlayerOneConfig)).toEqual(
       {},
     );
   });

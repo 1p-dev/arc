@@ -43,10 +43,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { a2aTransferSetTag } from "../../src/a2a/files/transfer-destination.js";
-import { resolveManagedEasyTmpDir } from "../../src/infra/managed-temp.js";
+import { resolveManagedPlayerOneTmpDir } from "../../src/infra/managed-temp.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { appendAttachmentManifestToText } from "../../src/sessions/chat-attachment-manifest-codec.js";
-import type { EasyInstance } from "./easy-instance.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 import {
   Settled,
   TEST_MODE_ENV,
@@ -54,7 +54,7 @@ import {
   type Workspace,
   agentWorkspace,
   defaultAgentId,
-  easyDb,
+  playerOneDb,
   entriesFor,
   history,
   personRpcWhenConnected,
@@ -94,9 +94,9 @@ function timeline(line: string): void {
   recordRunLine(`[restart-journey] ${line}`);
 }
 
-function setsOn(instance: EasyInstance, direction: "inbound" | "outbound"): SetOnDisk[] {
+function setsOn(instance: PlayerOneInstance, direction: "inbound" | "outbound"): SetOnDisk[] {
   return readRows<SetOnDisk>(
-    easyDb(instance),
+    playerOneDb(instance),
     "SELECT set_id, state, receipt_state, total_bytes, file_count FROM instance_transfer_sets WHERE direction = ? ORDER BY rowid",
     direction,
   );
@@ -110,9 +110,9 @@ const FILES_SQL =
  * writing it, and a read-only connection cannot recover the write-ahead log a
  * SIGKILL leaves behind. Reading changes nothing a boot would see.
  */
-function readDead<T>(instance: EasyInstance, sql: string, ...params: unknown[]): T[] {
+function readDead<T>(instance: PlayerOneInstance, sql: string, ...params: unknown[]): T[] {
   const { DatabaseSync } = requireNodeSqlite();
-  const db = new DatabaseSync(easyDb(instance));
+  const db = new DatabaseSync(playerOneDb(instance));
   try {
     return db.prepare(sql).all(...(params as never[])) as T[];
   } finally {
@@ -123,14 +123,14 @@ function readDead<T>(instance: EasyInstance, sql: string, ...params: unknown[]):
 /**
  * The large file's partial, where the receiving instance stages it: its
  * managed temp root, which the runtime resolves to the same place for every
- * process of this user (`/tmp/easy/managed`), or its own temp directory when
+ * process of this user (`/tmp/player-one/managed`), or its own temp directory when
  * that is not usable. The name ends in `-<setId>-<index>.part`.
  */
-function partialSize(receiver: EasyInstance, setId: string, index: number): number {
+function partialSize(receiver: PlayerOneInstance, setId: string, index: number): number {
   const suffix = `-${setId}-${index}.part`;
   const roots = [path.join(receiver.homeDir, "tmp")];
   try {
-    roots.unshift(resolveManagedEasyTmpDir());
+    roots.unshift(resolveManagedPlayerOneTmpDir());
   } catch {
     // This process may not be able to use the shared root; the instance's own temp dir is still searched.
   }
@@ -263,7 +263,7 @@ describe("a set of files survives an instance dying in the middle of it", () => 
       deadlineMs: 2 * 60 * 1000,
       pollMs: 100,
       read: () => {
-        const found = readRows<FileOnDisk>(easyDb(paired.owner), FILES_SQL, set.set_id);
+        const found = readRows<FileOnDisk>(playerOneDb(paired.owner), FILES_SQL, set.set_id);
         return found.length === files.length ? found : undefined;
       },
     });
@@ -310,7 +310,7 @@ describe("a set of files survives an instance dying in the middle of it", () => 
       deadlineMs: 5 * 60 * 1000,
       pollMs: 100,
       read: () => {
-        const rows = readRows<FileOnDisk>(easyDb(paired.owner), FILES_SQL, sent.setId);
+        const rows = readRows<FileOnDisk>(playerOneDb(paired.owner), FILES_SQL, sent.setId);
         const small = rows.filter((row) => sent.smallIndexes.includes(row.file_index));
         const large = rows.find((row) => row.file_index === sent.largeIndex);
         if (large?.state === "arrived") {
@@ -486,7 +486,7 @@ describe("a set of files survives an instance dying in the middle of it", () => 
       // Read from the LIVING receiver, which may be writing: WAL lets a reader in.
       assertTheMiddle(label, sent, {
         set: setsOn(paired.owner, "inbound"),
-        files: readRows<FileOnDisk>(easyDb(paired.owner), FILES_SQL, sent.setId),
+        files: readRows<FileOnDisk>(playerOneDb(paired.owner), FILES_SQL, sent.setId),
       });
 
       timeline(`${label}: booting the importer again on the same home`);

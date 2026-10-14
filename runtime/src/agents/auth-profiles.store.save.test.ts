@@ -8,7 +8,7 @@ import type { AuthProfileStore } from "./auth-profiles/types.js";
 
 describe("saveAuthProfileStore", () => {
   it("strips plaintext when credential refs are present", async () => {
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-auth-save-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-auth-save-"));
     try {
       const store: AuthProfileStore = {
         version: 1,

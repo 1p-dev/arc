@@ -3,7 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { spawnSync } from "node:child_process";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, orchestrationDataDir as dataDir } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, orchestrationDataDir as dataDir } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   createFlowBuild,
   computeFlowSourceHash,
@@ -35,8 +35,8 @@ import {
 } from "../../runtime/src/backup/pack.js";
 import { flowApplier } from "../../runtime/src/backup/apply.js";
 import type { CollisionResolution } from "../../runtime/src/backup/apply.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { DEFAULT_PROJECT_ID, bulkMembership, linkEntity } from "easy/plugin-sdk/projects";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { DEFAULT_PROJECT_ID, bulkMembership, linkEntity } from "player-one/plugin-sdk/projects";
 import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
@@ -67,7 +67,7 @@ beforeEach(() => {
   // Keep the DB under a nested dir so dataDir() (its parent) is a clean root for
   // backups/exports + backups/imports.
   setDbPathForTests(nodePath.join(tmpDir, "data", "test.db"));
-  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "1p.db"));
   process.env.WORKSPACE_BASE_PATH = nodePath.join(tmpDir, "target-workspaces");
   wsDir = nodePath.join(tmpDir, "ws-local");
   flowDir = nodePath.join(wsDir, "flows", "myflow");
@@ -81,9 +81,9 @@ beforeEach(() => {
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setFlowBuildArtifactRootForTests(null);
   if (prevWorkspaceBaseEnv === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = prevWorkspaceBaseEnv;

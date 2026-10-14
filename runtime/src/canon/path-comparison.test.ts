@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { EASY_STATE_DIRNAME, LEGACY_STATE_DIRNAMES, NEW_STATE_DIRNAME } from "./config-path.js";
+import { PLAYER_ONE_STATE_DIRNAME, LEGACY_STATE_DIRNAMES, NEW_STATE_DIRNAME } from "./config-path.js";
 import {
   findContaining,
   homeSpellingVariants,
@@ -30,14 +30,14 @@ describe("homeSpellingVariants", () => {
     const asked = under(NEW_STATE_DIRNAME, "workspaces", "bay");
     expect(homeSpellingVariants(asked, env, homedir)).toEqual([
       asked,
-      under(EASY_STATE_DIRNAME, "workspaces", "bay"),
+      under(PLAYER_ONE_STATE_DIRNAME, "workspaces", "bay"),
       ...LEGACY_STATE_DIRNAMES.map((dir) => under(dir, "workspaces", "bay")),
     ]);
   });
 
-  it("works from the Easy spelling too, and covers the root itself", () => {
-    expect(homeSpellingVariants(under(EASY_STATE_DIRNAME), env, homedir)).toEqual([
-      under(EASY_STATE_DIRNAME),
+  it("works from the Player One spelling too, and covers the root itself", () => {
+    expect(homeSpellingVariants(under(PLAYER_ONE_STATE_DIRNAME), env, homedir)).toEqual([
+      under(PLAYER_ONE_STATE_DIRNAME),
       under(NEW_STATE_DIRNAME),
       ...LEGACY_STATE_DIRNAMES.map((dir) => under(dir)),
     ]);
@@ -48,9 +48,9 @@ describe("homeSpellingVariants", () => {
     // no twin, so nothing here can change a tenant's answer. Nor does a
     // sibling directory whose NAME merely starts with a state dirname.
     for (const outside of [
-      "/data/state/openclaw.json",
+      "/data/state/1p.json",
       "/data/workspaces/bay",
-      `${HOME}/.openclaw-backup/thing`,
+      `${HOME}/.player-one-backup/thing`,
       `${HOME}/workspace/notes.md`,
       "/srv/elsewhere",
     ]) {
@@ -59,17 +59,17 @@ describe("homeSpellingVariants", () => {
   });
 
   it("does not rewrite the per-workspace dot-dir deeper in a path", () => {
-    // `WORKSPACE_STATE_DIRNAME` is also `.openclaw`. Only the segment directly
+    // `WORKSPACE_STATE_DIRNAME` is also `.1p`. Only the segment directly
     // under the home has two spellings; a second occurrence must survive.
-    const target = under(EASY_STATE_DIRNAME, "workspaces", "bay", ".openclaw", "state.json");
+    const target = under(PLAYER_ONE_STATE_DIRNAME, "workspaces", "bay", ".1p", "state.json");
     expect(homeSpellingVariants(target, env, homedir)[1]).toBe(
-      under(NEW_STATE_DIRNAME, "workspaces", "bay", ".openclaw", "state.json"),
+      under(NEW_STATE_DIRNAME, "workspaces", "bay", ".1p", "state.json"),
     );
   });
 });
 
 describe("stripHomeSpellingPrefix", () => {
-  const base = under(EASY_STATE_DIRNAME, "workspaces");
+  const base = under(PLAYER_ONE_STATE_DIRNAME, "workspaces");
 
   it("strips the given spelling byte-for-byte, as a bare startsWith always did", () => {
     expect(stripHomeSpellingPrefix(base, path.join(base, "bay"), env, homedir)).toBe("/bay");
@@ -83,7 +83,7 @@ describe("stripHomeSpellingPrefix", () => {
 
   it("returns undefined for a path under neither spelling", () => {
     expect(stripHomeSpellingPrefix(base, "/srv/elsewhere/bay", env, homedir)).toBeUndefined();
-    expect(stripHomeSpellingPrefix(base, under(EASY_STATE_DIRNAME, "skill-data"), env, homedir)).toBeUndefined();
+    expect(stripHomeSpellingPrefix(base, under(PLAYER_ONE_STATE_DIRNAME, "skill-data"), env, homedir)).toBeUndefined();
   });
 
   it("keeps a base outside the home single-spelled", () => {
@@ -97,7 +97,7 @@ describe("stripHomeSpellingPrefix", () => {
 });
 
 describe("isWithin", () => {
-  const base = under(EASY_STATE_DIRNAME, "hooks", "transforms");
+  const base = under(PLAYER_ONE_STATE_DIRNAME, "hooks", "transforms");
   const opts = { env, homedir, realpath: false };
 
   it("answers yes for the base itself and for anything under it, as a raw check did", () => {
@@ -107,10 +107,10 @@ describe("isWithin", () => {
   });
 
   it("answers yes across the two spellings, in both directions (deploy 93)", () => {
-    // The incident: base derived under the Easy name, value persisted under
+    // The incident: base derived under the Player One name, value persisted under
     // the old one.
     expect(isWithin(base, under(NEW_STATE_DIRNAME, "hooks", "transforms"), opts)).toBe(true);
-    // And the mirror, which a host whose Easy name is the link takes.
+    // And the mirror, which a host whose Player One name is the link takes.
     expect(isWithin(under(NEW_STATE_DIRNAME, "hooks", "transforms"), path.join(base, "t.mjs"), opts)).toBe(true);
   });
 
@@ -124,7 +124,7 @@ describe("isWithin", () => {
     expect(isWithin(base, "/etc/passwd", opts)).toBe(false);
     expect(isWithin(base, path.join(HOME, "elsewhere"), opts)).toBe(false);
     // A sibling directory under the same config home is still outside.
-    expect(isWithin(base, under(EASY_STATE_DIRNAME, "hooks", "handlers"), opts)).toBe(false);
+    expect(isWithin(base, under(PLAYER_ONE_STATE_DIRNAME, "hooks", "handlers"), opts)).toBe(false);
     // A traversal that lands above the base.
     expect(isWithin(base, path.join(base, "..", "..", "secrets"), opts)).toBe(false);
     // A prefix that is not a path boundary: `transforms-evil` is not inside
@@ -143,25 +143,25 @@ describe("isSamePath", () => {
   const opts = { env, homedir, realpath: false };
 
   it("reads one directory wearing both names as one directory", () => {
-    expect(isSamePath(under(EASY_STATE_DIRNAME), under(NEW_STATE_DIRNAME), opts)).toBe(true);
+    expect(isSamePath(under(PLAYER_ONE_STATE_DIRNAME), under(NEW_STATE_DIRNAME), opts)).toBe(true);
     expect(
       isSamePath(
         under(NEW_STATE_DIRNAME, "extensions", "voice-call"),
-        under(EASY_STATE_DIRNAME, "extensions", "voice-call"),
+        under(PLAYER_ONE_STATE_DIRNAME, "extensions", "voice-call"),
         opts,
       ),
     ).toBe(true);
   });
 
   it("still separates two genuinely different paths", () => {
-    expect(isSamePath(under(EASY_STATE_DIRNAME), under(EASY_STATE_DIRNAME, "extensions"), opts)).toBe(false);
-    expect(isSamePath(under(EASY_STATE_DIRNAME), "/data/state", opts)).toBe(false);
+    expect(isSamePath(under(PLAYER_ONE_STATE_DIRNAME), under(PLAYER_ONE_STATE_DIRNAME, "extensions"), opts)).toBe(false);
+    expect(isSamePath(under(PLAYER_ONE_STATE_DIRNAME), "/data/state", opts)).toBe(false);
     expect(isSamePath("/data/state", "/data/state-old", opts)).toBe(false);
   });
 });
 
 describe("relativeWithin", () => {
-  const base = under(EASY_STATE_DIRNAME, "workspaces", "bay");
+  const base = under(PLAYER_ONE_STATE_DIRNAME, "workspaces", "bay");
   const opts = { env, homedir, realpath: false };
 
   it("returns the remainder against the spelling that MATCHED, not the one asked for", () => {
@@ -185,7 +185,7 @@ describe("relativeWithin", () => {
 
   it("returns null for a path outside every spelling", () => {
     expect(relativeWithin(base, "/etc/passwd", opts)).toBeNull();
-    expect(relativeWithin(base, under(EASY_STATE_DIRNAME, "workspaces"), opts)).toBeNull();
+    expect(relativeWithin(base, under(PLAYER_ONE_STATE_DIRNAME, "workspaces"), opts)).toBeNull();
     expect(relativeWithin(base, `${base}-archive`, opts)).toBeNull();
   });
 });
@@ -196,7 +196,7 @@ describe("findContaining", () => {
   const inner = under(NEW_STATE_DIRNAME, "workspaces", "bay", "projects", "alpha");
 
   it("returns the LONGEST containing root, with the remainder measured against it", () => {
-    const target = under(EASY_STATE_DIRNAME, "workspaces", "bay", "projects", "alpha", "notes.txt");
+    const target = under(PLAYER_ONE_STATE_DIRNAME, "workspaces", "bay", "projects", "alpha", "notes.txt");
     expect(findContaining([outer, inner], target, opts)).toEqual({
       root: inner,
       relative: "notes.txt",
@@ -206,12 +206,12 @@ describe("findContaining", () => {
   it("returns the root exactly as it was given, never rewritten to the other spelling", () => {
     // A persisted row keeps its own spelling: the caller stores it back, and
     // rewriting it here would be the migration this design refuses to do.
-    const target = under(EASY_STATE_DIRNAME, "workspaces", "bay", "notes.txt");
+    const target = under(PLAYER_ONE_STATE_DIRNAME, "workspaces", "bay", "notes.txt");
     expect(findContaining([outer], target, opts)?.root).toBe(outer);
   });
 
   it("returns null when no root contains the candidate", () => {
     expect(findContaining([outer, inner], "/etc/passwd", opts)).toBeNull();
-    expect(findContaining([], under(EASY_STATE_DIRNAME, "workspaces", "bay"), opts)).toBeNull();
+    expect(findContaining([], under(PLAYER_ONE_STATE_DIRNAME, "workspaces", "bay"), opts)).toBeNull();
   });
 });

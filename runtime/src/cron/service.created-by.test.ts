@@ -22,7 +22,7 @@ import { createCronStoreHarness, createNoopLogger, installCronTestHooks } from "
 import type { CronJob, CronJobCreatedBy } from "./types.js";
 
 const logger = createNoopLogger();
-const { makeStorePath } = createCronStoreHarness({ prefix: "easy-cron-created-by-" });
+const { makeStorePath } = createCronStoreHarness({ prefix: "player-one-cron-created-by-" });
 installCronTestHooks({ logger });
 
 type CronAddInput = Parameters<CronService["add"]>[0];

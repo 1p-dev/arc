@@ -46,11 +46,11 @@ vi.mock("./host-site.js", () => ({
   tryServeMountedSitePost: async () => false,
 }));
 
-import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
+import { resolveManagedPlayerOneTmpDir } from "../../infra/managed-temp.js";
 import { createServeFileTool, extendServedFile, getServedFile, serveFilePath } from "./serve-file.js";
 
 let base: string;
-const previous = { EASY_STATE_DIR: process.env.EASY_STATE_DIR, EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH };
+const previous = { PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR, PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH };
 
 async function serve(pathArg: string): Promise<Record<string, unknown>> {
   const result = await createServeFileTool({ agentId: "writer", sessionKey: "agent:writer:main" }).execute("call", {
@@ -74,8 +74,8 @@ beforeEach(() => {
   fs.mkdirSync(roots.other, { recursive: true });
   // The gateway's state inside the agent's own workspace, so the protected
   // stores are refused by that rule and not merely by the workspace check.
-  process.env.EASY_STATE_DIR = path.join(roots.own, "state");
-  process.env.EASY_CONFIG_PATH = path.join(roots.own, "state", "openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = path.join(roots.own, "state");
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(roots.own, "state", "1p.json");
   const g = globalThis as Record<string, unknown>;
   delete g.__serveFileStore;
   delete g.__serveFileCleanup;
@@ -109,7 +109,7 @@ describe("serve for an agent", () => {
   });
 
   it("refuses the gateway config, even inside the agent's workspace", async () => {
-    const config = write(String(process.env.EASY_CONFIG_PATH), "{}");
+    const config = write(String(process.env.PLAYER_ONE_CONFIG_PATH), "{}");
 
     expect((await serve(config)).error).toBe("protected_path");
   });
@@ -260,7 +260,7 @@ describe("write_and_serve's file name", () => {
 
     expect(written.error).toBeUndefined();
     expect(entry?.filename).toBe("preview notes.txt");
-    expect(path.dirname(String(entry?.filePath))).toBe(resolveManagedEasyTmpDir());
+    expect(path.dirname(String(entry?.filePath))).toBe(resolveManagedPlayerOneTmpDir());
     expect(fs.readFileSync(String(entry?.filePath), "utf-8")).toBe("planted");
   });
 });

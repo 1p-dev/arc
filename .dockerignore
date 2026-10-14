@@ -45,7 +45,7 @@ scripts/
 # /usr/local/bin/ (cli_mirror invokes it). Everything else under scripts/
 # stays excluded.
 !scripts/claw-stream.sh
-openclaw-change-tracking/
+player-one-change-tracking/
 .claude/
 .worktrees/
 # claw-code SOURCE is never built here — the image takes the prebuilt binary

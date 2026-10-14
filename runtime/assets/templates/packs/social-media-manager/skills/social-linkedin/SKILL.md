@@ -2,7 +2,7 @@
 name: social-linkedin
 parent: social-core
 description: "LinkedIn under the 360Brew interest graph: topical authority, the document/video reach reality, and the named signals that turn a niche into inbound."
-metadata: {"easy": {"emoji": "💼", "always": false}}
+metadata: {"player-one": {"emoji": "💼", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,5 +1,5 @@
 import type { ApiKeyCredential } from "../../../agents/auth-profiles/types.js";
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import type { SecretInput } from "../../../config/types.secrets.js";
 import { applyAuthProfileConfig } from "../../../plugins/provider-auth-helpers.js";
 import { setCloudflareAiGatewayConfig } from "../../../plugins/provider-auth-storage.js";
@@ -22,12 +22,12 @@ import { applyNonInteractivePluginProviderChoice } from "./auth-choice.plugin-pr
 type ResolvedNonInteractiveApiKey = NonNullable<Awaited<ReturnType<typeof resolveNonInteractiveApiKey>>>;
 
 export async function applyNonInteractiveAuthChoice(params: {
-  nextConfig: EasyConfig;
+  nextConfig: PlayerOneConfig;
   authChoice: AuthChoice;
   opts: OnboardOptions;
   runtime: RuntimeEnv;
-  baseConfig: EasyConfig;
-}): Promise<EasyConfig | null> {
+  baseConfig: PlayerOneConfig;
+}): Promise<PlayerOneConfig | null> {
   const { opts, runtime, baseConfig } = params;
   const authChoice = normalizeApiKeyTokenProviderAuthChoice({
     authChoice: params.authChoice,

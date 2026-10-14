@@ -31,7 +31,7 @@ import { migrateAgentsListToFiles } from "../config/agent-files-migrate.js";
 import { isRestartEnabled } from "../config/commands.js";
 import {
   type ConfigFileSnapshot,
-  type EasyConfig,
+  type PlayerOneConfig,
   applyConfigOverrides,
   isNixMode,
   loadConfig,
@@ -65,13 +65,13 @@ import { configureExecApprovalChat } from "../infra/exec-approval-chat.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
-import { ensureEasyCliOnPath } from "../infra/path-env.js";
+import { ensurePlayerOneCliOnPath } from "../infra/path-env.js";
 import { detectPluginInstallPathIssue, formatPluginInstallPathIssue } from "../infra/plugin-install-path-warnings.js";
 import { onGovernorPostureChange, startResourceGovernor, type ResourceGovernor } from "../infra/resource-governor.js";
 import { getResourceMonitorSnapshot, startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
 import { evaluateBootSafeMode, writeCleanShutdownSentinelSync } from "../infra/resource-safe-mode.js";
 import { setGatewaySigusr1RestartPolicy, setPreRestartDeferralCheck } from "../infra/restart.js";
-import { setRiderPromptNodeSource } from "../infra/rider-node-prompt.js";
+import { setSidekickPromptNodeSource } from "../infra/sidekick-node-prompt.js";
 import { onSentryEvent } from "../infra/sentry-events.js";
 import { startSentryRunner, type SentryRunner } from "../infra/sentry-runner.js";
 import {
@@ -88,7 +88,7 @@ import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/di
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
 import { notifyOperatorOfMemorySpace } from "../memory-spaces/operator-notice.js";
 import { clearXaiSetupDefaultApiFromConfig } from "../migrations/2026-09-25-xai-setup-default-api.js";
-import { prepareEasyMigrations, runEasyMigrations } from "../migrations/index.js";
+import { preparePlayerOneMigrations, runPlayerOneMigrations } from "../migrations/index.js";
 import { createPermissionRequestHost } from "../permission-requests/host.js";
 import { configurePermissionRequests } from "../permission-requests/registry.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
@@ -151,8 +151,8 @@ import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark, printCoreBootWindow } from "./core-boot-trace.js";
 import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
-import { bringModelRoutingCurrent, runEasyBootSequence } from "./easy-boot.js";
-import { installEasyRegistrations } from "./easy-registrations/install.js";
+import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one-boot.js";
+import { installPlayerOneRegistrations } from "./player-one-registrations/install.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
@@ -209,8 +209,8 @@ import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
-// Side-effect import: registers Easy's HTTP surface as core routes (chunk 23, R1).
-import "./easy-http/install.js";
+// Side-effect import: registers Player One's HTTP surface as core routes (chunk 23, R1).
+import "./player-one-http/install.js";
 // Side-effect import: registers the 163 agent tools as core factories (chunk 23, R1).
 import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
@@ -235,7 +235,7 @@ import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.j
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
 import { startSessionLocatorRuntime, stopSessionLocatorRuntime } from "./session-locator-runtime.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
-import { attachEasyTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
+import { attachPlayerOneTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
 import { ensureGatewayStartupAuth, mergeGatewayAuthConfig, mergeGatewayTailscaleConfig } from "./startup-auth.js";
 import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-origins.js";
@@ -249,7 +249,7 @@ import { reportWatchdogRestart } from "./watchdog-restart-notices.js";
 
 export { __resetModelCatalogCacheForTest } from "./server-model-catalog.js";
 
-ensureEasyCliOnPath();
+ensurePlayerOneCliOnPath();
 
 const MAX_MEDIA_TTL_HOURS = 24 * 7;
 
@@ -302,7 +302,7 @@ function createGatewayAuthRateLimiters(rateLimitConfig: AuthRateLimitConfig | un
 }
 
 function logGatewayAuthSurfaceDiagnostics(prepared: {
-  sourceConfig: EasyConfig;
+  sourceConfig: PlayerOneConfig;
   warnings: Array<{ code: string; path: string; message: string }>;
 }): void {
   const states = evaluateGatewayAuthSurfaceStates({
@@ -330,9 +330,9 @@ function logGatewayAuthSurfaceDiagnostics(prepared: {
 }
 
 function applyGatewayAuthOverridesForStartupPreflight(
-  config: EasyConfig,
+  config: PlayerOneConfig,
   overrides: Pick<GatewayServerOptions, "auth" | "tailscale">,
-): EasyConfig {
+): PlayerOneConfig {
   if (!overrides.auth && !overrides.tailscale) {
     return config;
   }
@@ -366,13 +366,13 @@ async function prepareGatewayStartupConfig(params: {
   configWriteOptions?: ConfigWriteOptions;
   // Keep startup auth/runtime behavior aligned with loadConfig(), which applies
   // runtime overrides beyond the raw on-disk snapshot.
-  runtimeConfig: EasyConfig;
+  runtimeConfig: PlayerOneConfig;
   authOverride?: GatewayServerOptions["auth"];
   tailscaleOverride?: GatewayServerOptions["tailscale"];
   activateRuntimeSecrets: (
-    config: EasyConfig,
+    config: PlayerOneConfig,
     options: { reason: "startup"; activate: boolean },
-  ) => Promise<{ config: EasyConfig }>;
+  ) => Promise<{ config: PlayerOneConfig }>;
 }): Promise<Awaited<ReturnType<typeof ensureGatewayStartupAuth>>> {
   assertValidGatewayStartupConfigSnapshot(params.configSnapshot);
 
@@ -551,13 +551,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   enableConfigRecoveryForThisProcess();
 
   // Ensure all default port derivations (browser/canvas) see the actual runtime port.
-  process.env.EASY_GATEWAY_PORT = String(port);
+  process.env.PLAYER_ONE_GATEWAY_PORT = String(port);
   logAcceptedEnvOption({
-    key: "EASY_RAW_STREAM",
+    key: "PLAYER_ONE_RAW_STREAM",
     description: "raw stream logging enabled",
   });
   logAcceptedEnvOption({
-    key: "EASY_RAW_STREAM_PATH",
+    key: "PLAYER_ONE_RAW_STREAM_PATH",
     description: "raw stream log path override",
   });
 
@@ -674,7 +674,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // re-reads each time. The one-time legacy credential mirror that used to run
   // beside it was deleted on 2026-08-29. The environment name below is kept as
   // it is because it is an existing test contract.
-  const runVaultBootCredentialSync = process.env.VITEST !== "1" || process.env.EASY_TEST_VAULT_BOOT_MIGRATION === "1";
+  const runVaultBootCredentialSync = process.env.VITEST !== "1" || process.env.PLAYER_ONE_TEST_VAULT_BOOT_MIGRATION === "1";
   if (runVaultBootCredentialSync) {
     try {
       const managedGroq = await syncManagedGroqCredential({ env: process.env });
@@ -696,7 +696,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const emitSecretsStateEvent = (
     code: "SECRETS_RELOADER_DEGRADED" | "SECRETS_RELOADER_RECOVERED",
     message: string,
-    cfg: EasyConfig,
+    cfg: PlayerOneConfig,
   ) => {
     enqueueSystemEvent(`[${code}] ${message}`, {
       sessionKey: resolveMainSessionKey(cfg),
@@ -713,7 +713,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     return await run;
   };
   const activateRuntimeSecrets = async (
-    config: EasyConfig,
+    config: PlayerOneConfig,
     params: { reason: "startup" | "reload" | "restart-check"; activate: boolean },
   ) =>
     await runWithSecretsActivationLock(async () => {
@@ -862,7 +862,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   });
   setSecretsRuntimeConfigRefreshHandler(configRefreshCoordinator.handleConfigRefresh);
 
-  let cfgAtStart: EasyConfig;
+  let cfgAtStart: PlayerOneConfig;
   const startupRuntimeConfig = applyConfigOverrides(configSnapshot.config);
   // A writer derives its CAS baseline from a read taken AFTER the last writer
   // before it, never carried across one (#664). The initial for-write read
@@ -893,7 +893,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // and it will save this token after boot, so neither half of this line
       // holds there (#698).
       log.warn(
-        "Gateway auth token was missing. Generated a runtime token for this startup without changing config; restart will generate a different token. Persist one with `openclaw config set gateway.auth.mode token` and `openclaw config set gateway.auth.token <token>`.",
+        "Gateway auth token was missing. Generated a runtime token for this startup without changing config; restart will generate a different token. Persist one with `1p config set gateway.auth.mode token` and `1p config set gateway.auth.token <token>`.",
       );
     }
   }
@@ -930,21 +930,21 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     const lines = formatPluginInstallPathIssue({
       issue: matrixInstallPathIssue,
       pluginLabel: "Matrix",
-      defaultInstallCommand: "openclaw plugins install @openclaw/matrix",
-      repoInstallCommand: "openclaw plugins install ./extensions/matrix",
+      defaultInstallCommand: "1p plugins install @player-one/matrix",
+      repoInstallCommand: "1p plugins install ./extensions/matrix",
       formatCommand: formatCliCommand,
     });
     log.warn(`gateway: matrix install path warning:\n${lines.map((entry) => `- ${entry}`).join("\n")}`);
   }
 
-  // The canonical key is the reserved "Easy Internal Network" device shown
+  // The canonical key is the reserved "Player One Internal Network" device shown
   // in Settings. Reconcile it on every boot so fresh and upgraded tenants are
   // ready before plugin registration can start coordinator work.
   coreBootMark("matrix-migration");
   const canonicalGatewayPairing = await ensureCanonicalGatewayDevicePairing();
   if (canonicalGatewayPairing.changed) {
     log.info(
-      `gateway: reconciled Easy Internal Network pairing (created=${canonicalGatewayPairing.created} revocationCleared=${canonicalGatewayPairing.revocationCleared} pendingCleared=${canonicalGatewayPairing.pendingRequestsCleared})`,
+      `gateway: reconciled Player One Internal Network pairing (created=${canonicalGatewayPairing.created} revocationCleared=${canonicalGatewayPairing.revocationCleared} pendingCleared=${canonicalGatewayPairing.pendingRequestsCleared})`,
     );
   }
 
@@ -1021,7 +1021,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // empty. See src/migrations/README.md. The asynchronous half (a
   // migration's `prepare`, such as an image re-encode) is awaited first, still
   // before anything below is registered.
-  runEasyMigrations({ prepared: await prepareEasyMigrations() });
+  runPlayerOneMigrations({ prepared: await preparePlayerOneMigrations() });
   coreBootMark("migrations");
   // The four vault migration entry points, registered by NAME before anything
   // can ask for them. `oc_vault_manage` reaches them through
@@ -1035,7 +1035,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const emptyPluginRegistry = createEmptyPluginRegistry();
   let pluginRegistry = emptyPluginRegistry;
   // Snapshot the advertised method list AFTER the flip's registrations (the
-  // list reads coreGatewayHandlers live, and installEasyRegistrations runs
+  // list reads coreGatewayHandlers live, and installPlayerOneRegistrations runs
   // just below, before this is consumed) -- but the flip runs inside the
   // !minimalTestGateway block, so take the snapshot after it.
   let baseMethods: string[] = [];
@@ -1056,18 +1056,18 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     // the plugins and the listener all come after (the 0.3.274 shakedown, ten
     // seconds of route.quarantine_fail_open on an upgraded tenant).
     await bringModelRoutingCurrent({ log });
-    // The Easy boot sequence -- the one-shot process side effects that used to
+    // The Player One boot sequence -- the one-shot process side effects that used to
     // run from the plugin's register() (chunk 23). Before loadGatewayPlugins so
     // every step keeps its old position ahead of the registration work;
     // inside the before-plugins mark so the profiler's attribution of this
     // work is unchanged.
-    runEasyBootSequence({ cfg: cfgAtStart, log });
+    runPlayerOneBootSequence({ cfg: cfgAtStart, log });
     // THE FLIP (chunk 23): the team-orchestration plugin's register() body,
     // run by the runtime itself at the exact position the loader used to run
     // it -- after boot, before the other plugins load. Its runtime methods
     // land in coreGatewayHandlers ahead of the advertised-list snapshot
     // below and ahead of the loader's core-collision snapshot.
-    bootTimeSync("easy-registrations", () => installEasyRegistrations({ cfg: cfgAtStart }));
+    bootTimeSync("player-one-registrations", () => installPlayerOneRegistrations({ cfg: cfgAtStart }));
     baseMethods = listGatewayMethods();
     baseGatewayMethods = baseMethods;
     ({ pluginRegistry, gatewayMethods: baseGatewayMethods } = loadGatewayPlugins({
@@ -1278,10 +1278,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   });
   let bonjourStop: (() => Promise<void>) | null = null;
   const nodeRegistry = new NodeRegistry();
-  // The prompt builder renders one standing line per reachable Easy Rider
+  // The prompt builder renders one standing line per reachable Sidekick
   // computer from this registry, synchronously, so a turn costs a map walk
-  // rather than a `node.list` round trip (infra/rider-node-prompt.ts).
-  setRiderPromptNodeSource(nodeRegistry);
+  // rather than a `node.list` round trip (infra/sidekick-node-prompt.ts).
+  setSidekickPromptNodeSource(nodeRegistry);
   const nodePresenceTimers = new Map<string, ReturnType<typeof setInterval>>();
   const nodeSubscriptions = createNodeSubscriptionManager();
   const sessionEventSubscribers = createSessionEventSubscriberRegistry();
@@ -1525,7 +1525,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Subscribed before the first store read, so a store that fails to open on
   // this boot has somewhere to say so (#558).
   const storeFailureUnsub = minimalTestGateway ? null : installStoreFailureNotices();
-  // What openclaw.json still says about providers, once per boot. Not a
+  // What 1p.json still says about providers, once per boot. Not a
   // subscription and nothing to dispose: it reads the config file, appends a
   // notice per finding and finishes. Fire-and-forget because a diagnostic must
   // never sit in front of the listener, and it swallows its own failures.
@@ -1639,7 +1639,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
                 chatType: sessionRow.chatType,
                 updatedAt: sessionRow.updatedAt,
                 sessionId: sessionRow.sessionId,
-                easySessionVersion: sessionRow.easySessionVersion,
+                playerOneSessionVersion: sessionRow.playerOneSessionVersion,
                 systemSent: sessionRow.systemSent,
                 abortedLastRun: sessionRow.abortedLastRun,
                 thinkingLevel: sessionRow.thinkingLevel,
@@ -1668,7 +1668,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
               },
               updatedAt: sessionRow.updatedAt ?? undefined,
               sessionId: sessionRow.sessionId,
-              easySessionVersion: sessionRow.easySessionVersion,
+              playerOneSessionVersion: sessionRow.playerOneSessionVersion,
               kind: sessionRow.kind,
               channel: sessionRow.channel,
               label: sessionRow.label,
@@ -1701,7 +1701,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         // its untrusted-metadata block into the chat bubble live, until a reload
         // re-fetches the stripped chat.history. See #128.
         if (messageConnIds.size > 0) {
-          const message = attachEasyTranscriptMeta(stripEnvelopeFromMessage(update.message), {
+          const message = attachPlayerOneTranscriptMeta(stripEnvelopeFromMessage(update.message), {
             ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
             ...(typeof messageSeq === "number" ? { seq: messageSeq } : {}),
           });

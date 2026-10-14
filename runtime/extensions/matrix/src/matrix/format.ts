@@ -1,4 +1,4 @@
-import { isAutoLinkedFileRef } from "easy/plugin-sdk/text-runtime";
+import { isAutoLinkedFileRef } from "player-one/plugin-sdk/text-runtime";
 import MarkdownIt from "markdown-it";
 
 const md = new MarkdownIt({

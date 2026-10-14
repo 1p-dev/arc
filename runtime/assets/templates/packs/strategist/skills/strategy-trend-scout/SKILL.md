@@ -2,7 +2,7 @@
 name: strategy-trend-scout
 parent: strategy-core
 description: "Emerging-trend depth: read weak signals where they actually originate, defeat source-laundering, and time the fad-vs-trend call without leaning on the consensus that arrives too late."
-metadata: {"easy": {"emoji": "🔭", "always": false}}
+metadata: {"player-one": {"emoji": "🔭", "always": false}}
 disable-model-invocation: true
 ---
 

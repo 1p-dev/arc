@@ -8,14 +8,14 @@ vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal
   isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
 }));
 
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import { resetOperatorLanguageForTests, setOperatorLanguageHintForTests } from "../../infra/operator-language.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 
 // The provider the operator chose for audio (Admin > Voice Models' Files list): a fixture provider.
-const TRANSCRIBER = "easy-fixture-l6";
-const RECORDER_CFG = { tools: { media: { audio: { models: [{ provider: TRANSCRIBER }] } } } } as EasyConfig;
+const TRANSCRIBER = "player-one-fixture-l6";
+const RECORDER_CFG = { tools: { media: { audio: { models: [{ provider: TRANSCRIBER }] } } } } as PlayerOneConfig;
 
 describe("transcribeAudioAttachments: the operator's language", () => {
   afterEach(() => {
@@ -85,7 +85,7 @@ describe("transcribeAudioAttachments", () => {
       message: "",
       attachments: [{ content: Buffer.from("clip").toString("base64"), mimeType: "audio/webm", fileName: "clip.webm" }],
       // Nothing configured, and nothing connected in a test run.
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       agentDir: "/tmp/agent",
       transcribeFile: transcribeFile as never,
       log: { warn },
@@ -100,7 +100,7 @@ describe("transcribeAudioAttachments", () => {
     const transcribeFile = vi.fn(
       async (params: {
         filePath: string;
-        cfg: EasyConfig;
+        cfg: PlayerOneConfig;
         agentDir?: string;
         mime?: string;
         provider: string;

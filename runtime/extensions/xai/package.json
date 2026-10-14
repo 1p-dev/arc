@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/xai-plugin",
+  "name": "@player-one/xai-plugin",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy xAI plugin",
+  "description": "Player One xAI plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

@@ -1,7 +1,7 @@
-import { type ChannelOutboundAdapter, createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveOutboundSendDep, type OutboundIdentity } from "easy/plugin-sdk/outbound-runtime";
-import { sendTextMediaPayload } from "easy/plugin-sdk/reply-payload";
+import { type ChannelOutboundAdapter, createAttachedChannelResultAdapter } from "player-one/plugin-sdk/channel-send-result";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveOutboundSendDep, type OutboundIdentity } from "player-one/plugin-sdk/outbound-runtime";
+import { sendTextMediaPayload } from "player-one/plugin-sdk/reply-payload";
 import { getThreadBindingManager, type ThreadBindingRecord } from "./monitor/thread-bindings.js";
 import { normalizeDiscordOutboundTarget } from "./normalize.js";
 import { sendDiscordPayload } from "./payload-send.js";
@@ -32,7 +32,7 @@ function resolveDiscordWebhookIdentity(params: { identity?: OutboundIdentity; bi
 }
 
 async function maybeSendDiscordWebhookText(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   text: string;
   threadId?: string | number | null;
   accountId?: string | null;

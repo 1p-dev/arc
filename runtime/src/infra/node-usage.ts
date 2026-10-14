@@ -3,7 +3,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 /**
  * Which sessions used which computer, and when.
  *
- * A node fact changes (an Easy Rider computer switches mode, say) and the
+ * A node fact changes (a Sidekick computer switches mode, say) and the
  * sessions that were driving that computer need to hear about it. Nothing else
  * knows which those are: the node registry knows connections, the session store
  * knows chats, and no record joined the two. This is that record and nothing
@@ -12,7 +12,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  *
  * It is deliberately in-memory and lossy. A gateway restart drops it, which is
  * correct: a chat that used a computer before a restart is not in the middle of
- * anything, and the standing prompt line (`rider-node-prompt.ts`) already tells
+ * anything, and the standing prompt line (`sidekick-node-prompt.ts`) already tells
  * every new turn what mode each computer is in. Only a live conversation needs
  * the interruption, and "live" here means minutes.
  *
@@ -20,7 +20,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  * loader can evaluate a module twice, and a second copy of this map would leave
  * the writer stamping uses the reader never sees.
  */
-const NODE_USAGE_KEY = Symbol.for("easy.node.usage");
+const NODE_USAGE_KEY = Symbol.for("player-one.node.usage");
 
 /** How recently a session must have used a computer to count as still caring. */
 export const NODE_USE_RECENT_MS = 30 * 60_000;

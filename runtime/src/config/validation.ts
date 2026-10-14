@@ -26,8 +26,8 @@ import { appendAllowedValuesHint, summarizeAllowedValues } from "./allowed-value
 import { applyAgentDefaults, applyModelDefaults, applySessionDefaults } from "./defaults.js";
 import { listLegacyWebSearchConfigPaths, normalizeLegacyWebSearchConfig } from "./legacy-web-search.js";
 import { findLegacyConfigIssues } from "./legacy.js";
-import type { EasyConfig, ConfigValidationIssue } from "./types.js";
-import { EasySchema } from "./zod-schema.js";
+import type { PlayerOneConfig, ConfigValidationIssue } from "./types.js";
+import { PlayerOneSchema } from "./zod-schema.js";
 
 const LEGACY_REMOVED_PLUGIN_IDS = new Set(["google-antigravity-auth", "google-gemini-cli-auth"]);
 
@@ -148,7 +148,7 @@ function isWorkspaceAvatarPath(value: string, workspaceDir: string): boolean {
   return isPathWithinRoot(workspaceRoot, resolved);
 }
 
-function validateIdentityAvatar(config: EasyConfig): ConfigValidationIssue[] {
+function validateIdentityAvatar(config: PlayerOneConfig): ConfigValidationIssue[] {
   const agents = config.agents?.list;
   if (!Array.isArray(agents) || agents.length === 0) {
     return [];
@@ -195,7 +195,7 @@ function validateIdentityAvatar(config: EasyConfig): ConfigValidationIssue[] {
   return issues;
 }
 
-function validateGatewayTailscaleBind(config: EasyConfig): ConfigValidationIssue[] {
+function validateGatewayTailscaleBind(config: PlayerOneConfig): ConfigValidationIssue[] {
   const tailscaleMode = config.gateway?.tailscale?.mode ?? "off";
   if (tailscaleMode !== "serve" && tailscaleMode !== "funnel") {
     return [];
@@ -224,7 +224,7 @@ function validateGatewayTailscaleBind(config: EasyConfig): ConfigValidationIssue
  */
 export function validateConfigObjectRaw(
   raw: unknown,
-): { ok: true; config: EasyConfig } | { ok: false; issues: ConfigValidationIssue[] } {
+): { ok: true; config: PlayerOneConfig } | { ok: false; issues: ConfigValidationIssue[] } {
   const normalizedRaw = normalizeLegacyWebSearchConfig(raw);
   const legacyIssues = findLegacyConfigIssues(normalizedRaw);
   if (legacyIssues.length > 0) {
@@ -236,14 +236,14 @@ export function validateConfigObjectRaw(
       })),
     };
   }
-  const validated = EasySchema.safeParse(normalizedRaw);
+  const validated = PlayerOneSchema.safeParse(normalizedRaw);
   if (!validated.success) {
     return {
       ok: false,
       issues: validated.error.issues.map((issue) => mapZodIssueToConfigIssue(issue)),
     };
   }
-  const duplicates = findDuplicateAgentDirs(validated.data as EasyConfig);
+  const duplicates = findDuplicateAgentDirs(validated.data as PlayerOneConfig);
   if (duplicates.length > 0) {
     return {
       ok: false,
@@ -255,23 +255,23 @@ export function validateConfigObjectRaw(
       ],
     };
   }
-  const avatarIssues = validateIdentityAvatar(validated.data as EasyConfig);
+  const avatarIssues = validateIdentityAvatar(validated.data as PlayerOneConfig);
   if (avatarIssues.length > 0) {
     return { ok: false, issues: avatarIssues };
   }
-  const gatewayTailscaleBindIssues = validateGatewayTailscaleBind(validated.data as EasyConfig);
+  const gatewayTailscaleBindIssues = validateGatewayTailscaleBind(validated.data as PlayerOneConfig);
   if (gatewayTailscaleBindIssues.length > 0) {
     return { ok: false, issues: gatewayTailscaleBindIssues };
   }
   return {
     ok: true,
-    config: validated.data as EasyConfig,
+    config: validated.data as PlayerOneConfig,
   };
 }
 
 export function validateConfigObject(
   raw: unknown,
-): { ok: true; config: EasyConfig } | { ok: false; issues: ConfigValidationIssue[] } {
+): { ok: true; config: PlayerOneConfig } | { ok: false; issues: ConfigValidationIssue[] } {
   const result = validateConfigObjectRaw(raw);
   if (!result.ok) {
     return result;
@@ -285,7 +285,7 @@ export function validateConfigObject(
 type ValidateConfigWithPluginsResult =
   | {
       ok: true;
-      config: EasyConfig;
+      config: PlayerOneConfig;
       warnings: ConfigValidationIssue[];
     }
   | {
@@ -323,7 +323,7 @@ function validateConfigObjectWithPluginsBase(
     path,
     message:
       `${path} is deprecated for web search provider config. ` +
-      "Move it under plugins.entries.<plugin>.config.webSearch.*; Easy mapped it automatically for compatibility.",
+      "Move it under plugins.entries.<plugin>.config.webSearch.*; Player One mapped it automatically for compatibility.",
   }));
   // A sandbox that cannot run is reported here as a WARNING, never an issue.
   // Issues from this function are fatal on the LOAD path (io.ts throws
@@ -351,9 +351,9 @@ function validateConfigObjectWithPluginsBase(
   };
 
   let registryInfo: RegistryInfo | null = null;
-  let compatConfig: EasyConfig | null | undefined;
+  let compatConfig: PlayerOneConfig | null | undefined;
 
-  const ensureCompatConfig = (): EasyConfig => {
+  const ensureCompatConfig = (): PlayerOneConfig => {
     if (compatConfig !== undefined) {
       return compatConfig ?? config;
     }
@@ -634,7 +634,7 @@ function validateConfigObjectWithPluginsBase(
           }
         }
       } else if (record.format === "bundle") {
-        // Compatible bundles currently expose no native Easy config schema.
+        // Compatible bundles currently expose no native Player One config schema.
         // Treat them as schema-less capability packs rather than failing validation.
       } else {
         issues.push({

@@ -50,10 +50,10 @@
 import { getProvider, providersStoreAvailable, upsertProvider } from "../agents/providers/store.js";
 import { readConfigFileSnapshot, writeRawConfigStructuralTransaction } from "../config/io.js";
 import { isConfigWriteConflictError } from "../config/write-transaction.js";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { isGatewayProcess } from "../infra/gateway-process-context.js";
-import { easyMigrationMarkerKey } from "./marker-key.js";
-import type { EasyMigration, EasyMigrationContext } from "./types.js";
+import { playerOneMigrationMarkerKey } from "./marker-key.js";
+import type { PlayerOneMigration, PlayerOneMigrationContext } from "./types.js";
 
 export const XAI_SETUP_DEFAULT_API_MIGRATION_ID = "2026-09-25-xai-setup-default-api";
 
@@ -87,9 +87,9 @@ export function configRootCarriesXaiSetupDefault(root: unknown): boolean {
 }
 
 function hasMarker(): boolean {
-  const row = getEasyDb()
-    .prepare("SELECT 1 FROM easy_meta WHERE key = ?")
-    .get(easyMigrationMarkerKey(XAI_SETUP_DEFAULT_API_MIGRATION_ID));
+  const row = getPlayerOneDb()
+    .prepare("SELECT 1 FROM player_one_meta WHERE key = ?")
+    .get(playerOneMigrationMarkerKey(XAI_SETUP_DEFAULT_API_MIGRATION_ID));
   return row !== undefined;
 }
 
@@ -152,7 +152,7 @@ export async function clearXaiSetupDefaultApiFromConfig(params: {
 
 type Prepared = { configCarriesDefault: boolean };
 
-function readPrepared(context: EasyMigrationContext): Prepared | undefined {
+function readPrepared(context: PlayerOneMigrationContext): Prepared | undefined {
   const prepared = context.prepared as Partial<Prepared> | undefined;
   return typeof prepared?.configCarriesDefault === "boolean"
     ? { configCarriesDefault: prepared.configCarriesDefault }
@@ -165,7 +165,7 @@ function storeCarriesDefault(): boolean {
 
 export function createXaiSetupDefaultApiMigration(
   deps: { readConfigRoot?: () => Promise<unknown> } = {},
-): EasyMigration {
+): PlayerOneMigration {
   const readConfigRoot =
     deps.readConfigRoot ??
     (async () => {
@@ -224,4 +224,4 @@ export function createXaiSetupDefaultApiMigration(
   };
 }
 
-export const migration: EasyMigration = createXaiSetupDefaultApiMigration();
+export const migration: PlayerOneMigration = createXaiSetupDefaultApiMigration();

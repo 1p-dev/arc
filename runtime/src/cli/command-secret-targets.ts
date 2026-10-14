@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeOptionalAccountId } from "../routing/session-key.js";
 import { discoverConfigSecretTargetsByIds, listSecretTargetRegistryEntries } from "../secrets/target-registry.js";
 
@@ -59,7 +59,7 @@ function pathTargetsScopedChannelAccount(params: {
 }
 
 export function getScopedChannelsCommandSecretTargets(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   channel?: string | null;
   accountId?: string | null;
 }): {

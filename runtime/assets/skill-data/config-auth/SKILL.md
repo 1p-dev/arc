@@ -3,7 +3,7 @@ name: config-auth
 description: "Provider/model auth -- named auth profiles, per-provider failover ordering, billing-failure cooldown tuning. NOTE: profiles + account order have MOVED to the auth-profiles store (auth-profiles.json), managed by the `providers` tool (connect / set_order) + Settings -> Providers, not `site_admin`; this section is now mainly the cooldown-tuning reference. NOT `gateway.auth.*` (runtime HTTP/WebSocket access -- that's config-gateway)."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F510"
 disable-model-invocation: true
 ---
@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 ## READ FIRST -- profiles + order moved to the auth-profiles store
 
-Auth profiles and their failover order are no longer hand-written `openclaw.json`
+Auth profiles and their failover order are no longer hand-written `1p.json`
 keys. Credentials and account ordering live in the per-agent **auth-profiles
 store** (`auth-profiles.json`); the way to manage them is the `providers` tool +
 Settings -> Providers, not `site_admin`:
@@ -88,7 +88,7 @@ providers({ action: "connect", provider: "openai", label: "fallback", credential
 providers({ action: "set_order", provider: "openai", order: ["openai:primary", "openai:fallback"] })
 ```
 
-This writes the auth-profiles store, not `openclaw.json`. Do NOT `site_admin`
+This writes the auth-profiles store, not `1p.json`. Do NOT `site_admin`
 `auth.profiles` / `auth.order` -- those keys are superseded by the store. OAuth
 accounts (`mode: "oauth"`) are added by the operator in the browser, not here.
 

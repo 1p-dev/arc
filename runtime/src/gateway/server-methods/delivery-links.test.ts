@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 const writeConfigFileMock = vi.hoisted(() => vi.fn<(cfg: unknown, options?: unknown) => Promise<void>>(async () => {}));
 const readForWriteMock = vi.hoisted(() => vi.fn());
@@ -44,7 +44,7 @@ describe("config.delivery.unpin", () => {
       }),
       "utf-8",
     );
-    vi.stubEnv("EASY_STATE_DIR", path.join(dir, "state"));
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(dir, "state"));
     writeConfigFileMock.mockReset();
     writeConfigFileMock.mockResolvedValue(undefined);
     readForWriteMock.mockResolvedValue({
@@ -59,7 +59,7 @@ describe("config.delivery.unpin", () => {
               destination: { channel: "telegram", accountId: "bot-a", to: "555000123" },
             },
           ],
-        } as EasyConfig,
+        } as PlayerOneConfig,
       },
       writeOptions: { baseline: "test" },
     });
@@ -81,7 +81,7 @@ describe("config.delivery.unpin", () => {
       action: "removed",
       unlinked: [{ channel: "telegram", accountId: "bot-a", to: "555000123" }],
     });
-    expect((writeConfigFileMock.mock.calls[0]?.[0] as EasyConfig | undefined)?.bindings).toEqual([]);
+    expect((writeConfigFileMock.mock.calls[0]?.[0] as PlayerOneConfig | undefined)?.bindings).toEqual([]);
     expect(
       isMainChatSenderUnlinked({ sessionKey: MAIN_KEY, channel: "telegram", accountId: "bot-a", peerId: "555000123" }),
     ).toBe(true);

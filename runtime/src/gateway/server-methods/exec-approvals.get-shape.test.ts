@@ -25,22 +25,22 @@ type Payload = {
 };
 
 let tempHome = "";
-const originalEasyHome = process.env.EASY_HOME;
+const originalPlayerOneHome = process.env.PLAYER_ONE_HOME;
 
 // oxlint-disable-next-line typescript/no-explicit-any
 let execApprovalsHandlers: any;
 
 beforeEach(async () => {
-  tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "easy-approvals-shape-"));
-  process.env.EASY_HOME = tempHome;
+  tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-approvals-shape-"));
+  process.env.PLAYER_ONE_HOME = tempHome;
   ({ execApprovalsHandlers } = await import("./exec-approvals.js"));
 });
 
 afterEach(() => {
-  if (originalEasyHome === undefined) {
-    delete process.env.EASY_HOME;
+  if (originalPlayerOneHome === undefined) {
+    delete process.env.PLAYER_ONE_HOME;
   } else {
-    process.env.EASY_HOME = originalEasyHome;
+    process.env.PLAYER_ONE_HOME = originalPlayerOneHome;
   }
   fs.rmSync(tempHome, { recursive: true, force: true });
 });

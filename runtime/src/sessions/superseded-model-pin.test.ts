@@ -41,7 +41,7 @@ describe("supersedeSessionModelPin", () => {
   it("leaves current, unknown and provider-less pins alone, and writes nothing", async () => {
     for (const fields of [
       { providerOverride: "anthropic", modelOverride: OPUS_NEXT },
-      { providerOverride: "easy-dev-fake", modelOverride: "echo-32k" },
+      { providerOverride: "player-one-dev-fake", modelOverride: "echo-32k" },
       { modelOverride: "claude-opus-5" },
       {},
     ]) {

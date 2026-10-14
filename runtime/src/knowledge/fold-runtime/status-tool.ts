@@ -218,7 +218,7 @@ function errorResult(error: unknown) {
 }
 
 /**
- * Read Fold health and optional rolling usage through Easy's deduplicated
+ * Read Fold health and optional rolling usage through Player One's deduplicated
  * runtime inventory. Default health already includes the selected indexing
  * job's durable token total.
  */
@@ -227,7 +227,7 @@ export function createFoldStatusTool(serviceProvider?: ServiceProvider) {
     name: "fold_status",
     label: "Fold Status",
     description:
-      "Check one Fold search index or every accessible index Easy knows about. scope all is a LISTING: one line per index (runtime_id, name, whether it answers, its verdict, and how many files need a person or are being retried) plus the totals, capped, with no health payload and no file lists. scope one is the DETAIL for a single runtime_id: indexed counts, health, pause state, queued changes, the current indexing run's actual token total, and the files Fold could not index with the reason for each, splitting the ones Fold is retrying by itself from the ones that need a person. Call all first, then one for the index you care about. Set include_usage for separate 24-hour, 7-day or explicit half-open range usage. Unknown Fold states are preserved safely; endpoints, credentials, providers and raw errors are never returned.",
+      "Check one Fold search index or every accessible index Player One knows about. scope all is a LISTING: one line per index (runtime_id, name, whether it answers, its verdict, and how many files need a person or are being retried) plus the totals, capped, with no health payload and no file lists. scope one is the DETAIL for a single runtime_id: indexed counts, health, pause state, queued changes, the current indexing run's actual token total, and the files Fold could not index with the reason for each, splitting the ones Fold is retrying by itself from the ones that need a person. Call all first, then one for the index you care about. Set include_usage for separate 24-hour, 7-day or explicit half-open range usage. Unknown Fold states are preserved safely; endpoints, credentials, providers and raw errors are never returned.",
     parameters: {
       type: "object",
       additionalProperties: false,

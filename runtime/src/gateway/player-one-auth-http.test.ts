@@ -1,0 +1,1497 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { deriveCodeChallenge } from "../infra/device-code.js";
+import { getPlayerOneBuildInfo } from "../platform/build-info.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
+import { resolveRuntimeServiceVersion } from "../version.js";
+import { createPlayerOneAuthHttpHandler, type PlayerOneAuthHttpHandler } from "./player-one-auth-http.js";
+import { createLoginThrottle, resolveLoginClient, type LoginThrottleMode } from "./player-one-auth-login-throttle.js";
+import {
+  PLAYER_ONE_AUTH_BOOTSTRAP_SCOPES,
+  PLAYER_ONE_AUTH_TOKEN_LIFETIME_MS,
+  createPlayerOneAuthService,
+  type PlayerOneAuthService,
+} from "./player-one-auth-service.js";
+
+type TestResponse = {
+  claimed: boolean;
+  status: number;
+  headers: Record<string, string>;
+  body: string;
+};
+
+async function createService(
+  bootstrapIssuer: () => Promise<string | null> = async () => "bootstrap-token",
+): Promise<PlayerOneAuthService> {
+  return await createPlayerOneAuthService({
+    seedUsername: "admin",
+    seedPassword: "admin-password",
+    gatewayUrl: "wss://gateway.example.test",
+    bootstrapIssuer,
+  });
+}
+
+async function dispatch(
+  handler: PlayerOneAuthHttpHandler,
+  params: {
+    method?: string;
+    path: string;
+    body?: unknown;
+    rawBody?: string;
+    headers?: Record<string, string>;
+    /** The socket's peer address, as a real request carries it. */
+    remoteAddress?: string;
+  },
+): Promise<TestResponse> {
+  const rawBody = params.rawBody ?? (params.body === undefined ? "" : JSON.stringify(params.body));
+  const headers: IncomingHttpHeaders = {};
+  for (const [name, value] of Object.entries(params.headers ?? {})) {
+    headers[name.toLowerCase()] = value;
+  }
+  if (rawBody.length > 0 && headers["content-length"] === undefined) {
+    headers["content-length"] = String(Buffer.byteLength(rawBody));
+  }
+
+  const req = Readable.from(rawBody.length > 0 ? [Buffer.from(rawBody)] : []) as IncomingMessage;
+  req.method = params.method ?? "GET";
+  req.url = params.path;
+  req.headers = headers;
+  if (params.remoteAddress) {
+    Object.defineProperty(req, "socket", { value: { remoteAddress: params.remoteAddress } });
+  }
+
+  const responseHeaders: Record<string, string> = {};
+  let responseBody = "";
+  let ended = false;
+  const res = {
+    statusCode: 200,
+    get headersSent() {
+      return ended;
+    },
+    setHeader(name: string, value: string | number | readonly string[]) {
+      responseHeaders[name.toLowerCase()] = Array.isArray(value) ? value.join(", ") : String(value);
+      return this;
+    },
+    end(chunk?: unknown) {
+      if (chunk !== undefined && chunk !== null) {
+        responseBody += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : textFromUnknown(chunk);
+      }
+      ended = true;
+      return this;
+    },
+  } as unknown as ServerResponse;
+
+  const claimed = await handler(req, res);
+  return {
+    claimed,
+    status: res.statusCode,
+    headers: responseHeaders,
+    body: responseBody,
+  };
+}
+
+function parseJson(response: TestResponse): unknown {
+  return JSON.parse(response.body) as unknown;
+}
+
+describe("easy auth HTTP handler", () => {
+  it("probes the gateway and supports login, refresh, logout, and device revoke", async () => {
+    const service = await createService(async () => {
+      throw new Error("bootstrap unavailable");
+    });
+    const handler = createPlayerOneAuthHttpHandler({ service, gatewayProbe: async () => false });
+
+    const probe = await dispatch(handler, { path: "/api/auth/gateway-status" });
+    expect(probe.status).toBe(200);
+    expect(parseJson(probe)).toEqual({ gatewayReachable: false, gatewayUrl: service.gatewayUrl });
+    expect(typeof service.gatewayUrl).toBe("string");
+
+    const emptyLogin = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: {},
+    });
+    expect(emptyLogin.status).toBe(401);
+
+    const login = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: { username: "admin", password: "admin-password", deviceId: "browser" },
+    });
+    expect(login.status).toBe(200);
+    const loginBody = parseJson(login) as { token: string; bootstrapToken: string | null; expiresInMs: number };
+    expect(loginBody.bootstrapToken).toBeNull();
+    // The browser renews its session from this, so it must be the service's own lifetime.
+    expect(loginBody.expiresInMs).toBe(service.sessionLifetimeMs);
+    expect(service.sessionLifetimeMs).toBe(PLAYER_ONE_AUTH_TOKEN_LIFETIME_MS);
+
+    const me = await dispatch(handler, {
+      path: "/api/auth/me",
+      headers: { authorization: `Bearer ${loginBody.token}` },
+    });
+    expect(parseJson(me)).toEqual({ id: "seed-user", username: "admin", role: "admin" });
+
+    const refresh = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/refresh",
+      headers: { authorization: `Bearer ${loginBody.token}` },
+    });
+    expect(refresh.status).toBe(200);
+    const refreshBody = parseJson(refresh) as { token: string; bootstrapToken: string | null; expiresInMs: number };
+    expect(refreshBody.token).not.toBe(loginBody.token);
+    expect(refreshBody.bootstrapToken).toBeNull();
+    expect(refreshBody.expiresInMs).toBe(PLAYER_ONE_AUTH_TOKEN_LIFETIME_MS);
+    expect(
+      (
+        await dispatch(handler, {
+          path: "/api/auth/me",
+          headers: { authorization: `Bearer ${loginBody.token}` },
+        })
+      ).status,
+    ).toBe(401);
+
+    const logout = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/logout",
+      headers: { authorization: `Bearer ${refreshBody.token}` },
+    });
+    expect(logout.status).toBe(200);
+    expect(parseJson(logout)).toEqual({ message: "Logged out" });
+
+    const operator = await service.login("admin", "admin-password", "operator");
+    const target = await service.login("admin", "admin-password", "target-device");
+    const revoke = await dispatch(handler, {
+      method: "POST",
+      path: "/api/devices/target-device/revoke",
+      headers: { authorization: `Bearer ${operator!.token}` },
+    });
+    expect(revoke.status).toBe(200);
+    expect(parseJson(revoke)).toEqual({ revoked: true });
+    expect(service.validateToken(target!.token)).toBeNull();
+  });
+
+  it("issues the requested bootstrap profile on login and refresh and refuses any other role", async () => {
+    const issued: Array<{ roles: readonly string[]; scopes: readonly string[] }> = [];
+    const service = await createPlayerOneAuthService({
+      seedUsername: "admin",
+      seedPassword: "admin-password",
+      gatewayUrl: "wss://gateway.example.test",
+      bootstrapIssuer: async (params) => {
+        issued.push({ roles: params.roles, scopes: params.scopes });
+        return { token: `bootstrap-${params.roles.join("+")}`, expiresAtMs: 1 };
+      },
+    });
+    const handler = createPlayerOneAuthHttpHandler({ service });
+
+    const defaultLogin = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: { username: "admin", password: "admin-password", deviceId: "browser" },
+    });
+    expect(defaultLogin.status).toBe(200);
+    expect(parseJson(defaultLogin)).toMatchObject({
+      bootstrapToken: "bootstrap-operator",
+      bootstrapRole: "operator",
+    });
+    expect(issued.at(-1)).toEqual({ roles: ["operator"], scopes: PLAYER_ONE_AUTH_BOOTSTRAP_SCOPES });
+
+    const nodeLogin = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: { username: "admin", password: "admin-password", deviceId: "rider", role: "node" },
+    });
+    expect(nodeLogin.status).toBe(200);
+    const nodeLoginBody = parseJson(nodeLogin) as { token: string; bootstrapToken: string; bootstrapRole: string };
+    expect(nodeLoginBody.bootstrapToken).toBe("bootstrap-node");
+    expect(nodeLoginBody.bootstrapRole).toBe("node");
+    expect(issued.at(-1)).toEqual({ roles: ["node"], scopes: [] });
+
+    const nodeRefresh = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/refresh",
+      body: { role: "node" },
+      headers: { authorization: `Bearer ${nodeLoginBody.token}` },
+    });
+    expect(nodeRefresh.status).toBe(200);
+    const nodeRefreshBody = parseJson(nodeRefresh) as { token: string; bootstrapRole: string };
+    expect(nodeRefreshBody.bootstrapRole).toBe("node");
+    expect(issued.at(-1)).toEqual({ roles: ["node"], scopes: [] });
+
+    // The session token is per user and device, not per role, so the session a
+    // node bootstrap came from may still refresh into an operator bootstrap.
+    const operatorRefresh = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/refresh",
+      headers: { authorization: `Bearer ${nodeRefreshBody.token}` },
+    });
+    expect(operatorRefresh.status).toBe(200);
+    const operatorRefreshBody = parseJson(operatorRefresh) as { token: string; bootstrapRole: string };
+    expect(operatorRefreshBody.bootstrapRole).toBe("operator");
+
+    const liveToken = operatorRefreshBody.token;
+    const issuedBeforeRejections = issued.length;
+    for (const role of ["admin", "Node", "", null, 7, ["node"]]) {
+      const rejectedLogin = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/login",
+        body: { username: "admin", password: "admin-password", role },
+      });
+      expect(rejectedLogin.status, `login role ${JSON.stringify(role)}`).toBe(400);
+      expect(parseJson(rejectedLogin)).toEqual({ error: "Invalid request" });
+
+      const rejectedRefresh = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/refresh",
+        body: { role },
+        headers: { authorization: `Bearer ${liveToken}` },
+      });
+      expect(rejectedRefresh.status, `refresh role ${JSON.stringify(role)}`).toBe(400);
+      expect(parseJson(rejectedRefresh)).toEqual({ error: "Invalid request" });
+    }
+    expect(issued.length).toBe(issuedBeforeRejections);
+    // A refused role leaves the session alone: no bootstrap minted, no rotation.
+    expect(service.validateToken(liveToken)?.username).toBe("admin");
+  });
+
+  it("handles CORS preflight, bounds JSON, and does not claim other probes", async () => {
+    const service = await createService();
+    const handler = createPlayerOneAuthHttpHandler({ service, maxJsonBodyBytes: 16 });
+    const preflight = await dispatch(handler, {
+      method: "OPTIONS",
+      path: "/api/auth/login",
+      headers: {
+        origin: "https://ui.example.test",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "authorization, content-type",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers["access-control-allow-origin"]).toBe("*");
+    expect(preflight.headers["access-control-allow-methods"]).toBe("POST");
+    expect(preflight.headers["access-control-allow-headers"]).toBe("authorization, content-type");
+
+    const oversized = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      rawBody: JSON.stringify({ username: "admin", password: "far-too-long" }),
+    });
+    expect(oversized.status).toBe(413);
+    expect(parseJson(oversized)).toEqual({ error: "Payload too large" });
+
+    expect((await dispatch(handler, { path: "/healthz" })).claimed).toBe(false);
+    expect((await dispatch(handler, { path: "/internal/health" })).claimed).toBe(false);
+  });
+
+  it("preserves user CRUD authorization and response statuses", async () => {
+    const service = await createService();
+    const member = await service.createUser("member", "member-password", "user");
+    const adminSession = await service.login("admin", "admin-password", "admin-device");
+    const memberSession = await service.login("member", "member-password", "member-device");
+    const handler = createPlayerOneAuthHttpHandler({ service });
+
+    const forbidden = await dispatch(handler, {
+      path: "/api/users",
+      headers: { authorization: `Bearer ${memberSession!.token}` },
+    });
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body).toBe("");
+
+    const list = await dispatch(handler, {
+      path: "/api/users",
+      headers: { authorization: `Bearer ${adminSession!.token}` },
+    });
+    expect(list.status).toBe(200);
+    expect(parseJson(list)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "seed-user", isSeedUser: true }),
+        expect.objectContaining({ id: member!.id, isSeedUser: false }),
+      ]),
+    );
+
+    const duplicate = await dispatch(handler, {
+      method: "POST",
+      path: "/api/users",
+      headers: { authorization: `Bearer ${adminSession!.token}` },
+      body: { username: "MEMBER", password: "another-password" },
+    });
+    expect(duplicate.status).toBe(409);
+    expect(parseJson(duplicate)).toEqual({ error: "Username exists" });
+
+    const create = await dispatch(handler, {
+      method: "POST",
+      path: "/api/users",
+      headers: { authorization: `Bearer ${adminSession!.token}` },
+      body: { username: "second-user", password: "second-password" },
+    });
+    expect(create.status).toBe(201);
+    const created = parseJson(create) as { id: string };
+    expect(create.headers.location).toBe(`/users/${created.id}`);
+
+    const update = await dispatch(handler, {
+      method: "PUT",
+      path: `/api/users/${created.id}`,
+      headers: { authorization: `Bearer ${adminSession!.token}` },
+      body: { role: "admin" },
+    });
+    expect(update.status).toBe(200);
+    expect(parseJson(update)).toEqual(
+      expect.objectContaining({ id: created.id, username: "second-user", role: "admin" }),
+    );
+
+    expect(
+      (
+        await dispatch(handler, {
+          path: "/api/users/missing",
+          headers: { authorization: `Bearer ${adminSession!.token}` },
+        })
+      ).status,
+    ).toBe(404);
+    const seedDelete = await dispatch(handler, {
+      method: "DELETE",
+      path: "/api/users/seed-user",
+      headers: { authorization: `Bearer ${adminSession!.token}` },
+    });
+    expect(seedDelete.status).toBe(400);
+    expect(parseJson(seedDelete)).toEqual({ error: "Cannot delete" });
+
+    const deleted = await dispatch(handler, {
+      method: "DELETE",
+      path: `/api/users/${created.id}`,
+      headers: { authorization: `Bearer ${adminSession!.token}` },
+    });
+    expect(deleted.status).toBe(204);
+    expect(deleted.body).toBe("");
+  });
+
+  it("guards internal routes while keeping public routes live without a secret", async () => {
+    const service = await createService();
+    const session = await service.login("admin", "admin-password", "internal-test");
+    const publicHandler = createPlayerOneAuthHttpHandler({ service });
+    expect(
+      (
+        await dispatch(publicHandler, {
+          path: "/internal/health",
+          headers: { "x-internal-secret": "internal-secret" },
+        })
+      ).claimed,
+    ).toBe(false);
+
+    const noSecretHandler = createPlayerOneAuthHttpHandler({
+      service,
+      allowInternal: true,
+      readinessReader: async () => ({ status: "ready", elapsedMs: 1 }),
+    });
+    expect((await dispatch(noSecretHandler, { path: "/internal/health" })).status).toBe(401);
+    expect((await dispatch(noSecretHandler, { path: "/health" })).status).toBe(200);
+    expect((await dispatch(noSecretHandler, { path: "/api/auth/gateway-status" })).status).toBe(200);
+
+    const handler = createPlayerOneAuthHttpHandler({
+      service,
+      allowInternal: true,
+      internalSecret: "internal-secret",
+      now: () => new Date("2026-07-16T12:00:00.000Z"),
+    });
+    expect((await dispatch(handler, { path: "/internal/health" })).status).toBe(401);
+    expect(
+      (
+        await dispatch(handler, {
+          path: "/internal/health",
+          headers: { "x-internal-secret": "wrong" },
+        })
+      ).status,
+    ).toBe(401);
+
+    const validated = await dispatch(handler, {
+      method: "POST",
+      path: "/internal/validate-token",
+      headers: { "x-internal-secret": "internal-secret" },
+      body: { token: session!.token },
+    });
+    expect(parseJson(validated)).toEqual({
+      valid: true,
+      userId: "seed-user",
+      username: "admin",
+      role: "admin",
+    });
+
+    const invalid = await dispatch(handler, {
+      method: "POST",
+      path: "/internal/validate-token",
+      headers: { "x-internal-secret": "internal-secret" },
+      body: { token: "invalid" },
+    });
+    expect(parseJson(invalid)).toEqual({ valid: false });
+
+    const user = await dispatch(handler, {
+      path: "/internal/user/seed-user",
+      headers: { "x-internal-secret": "internal-secret" },
+    });
+    expect(parseJson(user)).toEqual({ userId: "seed-user", username: "admin", role: "admin" });
+
+    const health = await dispatch(handler, {
+      path: "/internal/health",
+      headers: { "x-internal-secret": "internal-secret" },
+    });
+    expect(parseJson(health)).toEqual({
+      status: "healthy",
+      timestamp: "2026-07-16T12:00:00.000Z",
+    });
+  });
+
+  it("maps ready, starting, and failed gateway warmup health", async () => {
+    const service = await createService();
+    const handlerFor = (warmup: unknown) =>
+      createPlayerOneAuthHttpHandler({
+        service,
+        readinessReader: async () => warmup,
+        now: () => new Date("2026-07-16T12:00:00.000Z"),
+        buildIdentity: () => ({ version: "0.3.195", commit: "c4665d9" }),
+      });
+
+    const ready = await dispatch(handlerFor({ status: "ready", elapsedMs: 1234 }), {
+      path: "/health",
+    });
+    expect(ready.status).toBe(200);
+    expect(parseJson(ready)).toEqual({
+      ready: true,
+      status: "healthy",
+      gateway: "ready",
+      warmup: "ready",
+      elapsedMs: 1234,
+      timestamp: "2026-07-16T12:00:00.000Z",
+      version: "0.3.195",
+      commit: "c4665d9",
+    });
+
+    const starting = await dispatch(handlerFor(null), { path: "/health" });
+    expect(starting.status).toBe(503);
+    expect(parseJson(starting)).toEqual({
+      ready: false,
+      status: "starting",
+      gateway: "warming up",
+      warmup: "starting",
+      elapsedMs: null,
+      timestamp: "2026-07-16T12:00:00.000Z",
+      version: "0.3.195",
+      commit: "c4665d9",
+    });
+
+    const failed = await dispatch(handlerFor({ status: "failed", error: "warmup failed", elapsedMs: 42 }), {
+      path: "/health",
+    });
+    expect(failed.status).toBe(503);
+    expect(parseJson(failed)).toEqual({
+      ready: false,
+      status: "unhealthy",
+      gateway: "warm-up failed",
+      warmup: "failed",
+      error: "warmup failed",
+      elapsedMs: 42,
+      timestamp: "2026-07-16T12:00:00.000Z",
+      version: "0.3.195",
+      commit: "c4665d9",
+    });
+  });
+
+  // The pins above inject a fake identity, which would let a broken default
+  // pass unnoticed. This is the control: with nothing injected, /health must
+  // report the running runtime's real version and commit.
+  it("reports the running runtime's own version and commit by default", async () => {
+    const service = await createService();
+    const handler = createPlayerOneAuthHttpHandler({
+      service,
+      readinessReader: async () => ({ status: "ready", elapsedMs: 1 }),
+    });
+
+    const health = await dispatch(handler, { path: "/health" });
+    expect(health.status).toBe(200);
+    const body = parseJson(health) as { version?: unknown; commit?: unknown };
+    expect(body.version).toBe(resolveRuntimeServiceVersion(process.env));
+    expect(body.commit).toBe(getPlayerOneBuildInfo().commit);
+    expect(typeof body.version).toBe("string");
+    expect((body.version as string).length).toBeGreaterThan(0);
+    expect(typeof body.commit).toBe("string");
+    expect((body.commit as string).length).toBeGreaterThan(0);
+  });
+
+  it("stops reading the warmup file once a terminal state is observed", async () => {
+    const service = await createService();
+    let reads = 0;
+    let warmup: unknown = null;
+    const handler = createPlayerOneAuthHttpHandler({
+      service,
+      readinessReader: async () => {
+        reads += 1;
+        if (warmup instanceof Error) {
+          throw warmup;
+        }
+        return warmup;
+      },
+      now: () => new Date("2026-07-16T12:00:00.000Z"),
+    });
+
+    // Not yet terminal: every probe re-reads.
+    expect((await dispatch(handler, { path: "/health" })).status).toBe(503);
+    expect((await dispatch(handler, { path: "/health" })).status).toBe(503);
+    expect(reads).toBe(2);
+
+    warmup = { status: "ready", elapsedMs: 90 };
+    expect((await dispatch(handler, { path: "/health" })).status).toBe(200);
+    expect(reads).toBe(3);
+
+    // Terminal state cached: later probes answer from memory even if the
+    // file becomes unreadable.
+    warmup = new Error("disk gone");
+    const cached = await dispatch(handler, { path: "/health" });
+    expect(cached.status).toBe(200);
+    expect((parseJson(cached) as { warmup: string }).warmup).toBe("ready");
+    expect(reads).toBe(3);
+  });
+
+  it("treats a failed warmup as terminal and keeps reporting it", async () => {
+    const service = await createService();
+    let warmup: unknown = { status: "failed", error: "boom", elapsedMs: 7 };
+    const handler = createPlayerOneAuthHttpHandler({
+      service,
+      readinessReader: async () => warmup,
+      now: () => new Date("2026-07-16T12:00:00.000Z"),
+    });
+
+    expect((await dispatch(handler, { path: "/health" })).status).toBe(503);
+    warmup = { status: "ready", elapsedMs: 8 };
+    const stillFailed = await dispatch(handler, { path: "/health" });
+    expect(stillFailed.status).toBe(503);
+    expect((parseJson(stillFailed) as { warmup: string }).warmup).toBe("failed");
+  });
+
+  // The gateway's own state outranks the file it mirrors to (#716). A pod
+  // served traffic for 21 hours reporting `starting` because the JSON on disk
+  // no longer said ready and nothing consulted the process that knew better.
+  describe("self-heal from the in-process warm-up state", () => {
+    async function selfHealing(params: { onDisk: unknown; own: () => { status: string; elapsedMs?: number } | null }) {
+      const service = await createService();
+      let reads = 0;
+      const repair = vi.fn((_reason: string) => true);
+      const handler = createPlayerOneAuthHttpHandler({
+        service,
+        readinessReader: async () => {
+          reads += 1;
+          return params.onDisk;
+        },
+        warmupProbe: params.own,
+        readinessRepair: repair,
+        now: () => new Date("2026-09-09T12:25:33.749Z"),
+        buildIdentity: () => ({ version: "0.3.230", commit: "abc1234" }),
+      });
+      return { handler, repair, reads: () => reads };
+    }
+
+    it("answers ready and rewrites the file when the JSON says starting but warm-up finished in-process", async () => {
+      const { handler, repair, reads } = await selfHealing({
+        onDisk: { status: "starting" },
+        own: () => ({ status: "ready", elapsedMs: 6228 }),
+      });
+
+      const first = await dispatch(handler, { path: "/health" });
+      expect(first.status).toBe(200);
+      expect(parseJson(first)).toMatchObject({ ready: true, status: "healthy", warmup: "ready", elapsedMs: 6228 });
+      expect(repair).toHaveBeenCalledTimes(1);
+      expect(repair.mock.calls[0][0]).toContain("starting while warm-up is ready in-process");
+
+      // Settled: no further disk read, no further repair.
+      expect((await dispatch(handler, { path: "/health" })).status).toBe(200);
+      expect(reads()).toBe(1);
+      expect(repair).toHaveBeenCalledTimes(1);
+    });
+
+    it("answers ready and rewrites the file when the JSON is missing altogether", async () => {
+      const { handler, repair } = await selfHealing({ onDisk: null, own: () => ({ status: "ready", elapsedMs: 42 }) });
+      expect((await dispatch(handler, { path: "/health" })).status).toBe(200);
+      expect(repair.mock.calls[0][0]).toContain("unreadable while warm-up is ready in-process");
+    });
+
+    it("does not repair when the file already agrees", async () => {
+      const { handler, repair } = await selfHealing({
+        onDisk: { status: "ready", elapsedMs: 7 },
+        own: () => ({ status: "ready", elapsedMs: 7 }),
+      });
+      expect((await dispatch(handler, { path: "/health" })).status).toBe(200);
+      expect(repair).not.toHaveBeenCalled();
+    });
+
+    it("control: a cold boot still reports starting while the process itself is not ready", async () => {
+      for (const own of [() => null, () => ({ status: "idle" }), () => ({ status: "starting" })]) {
+        const { handler, repair } = await selfHealing({ onDisk: null, own });
+        const res = await dispatch(handler, { path: "/health" });
+        expect(res.status).toBe(503);
+        expect((parseJson(res) as { status: string }).status).toBe("starting");
+        expect(repair).not.toHaveBeenCalled();
+      }
+    });
+
+    it("lets a latched failed give way once the process reports ready (the watchdog's late completion)", async () => {
+      let own: { status: string; elapsedMs?: number } = { status: "failed" };
+      const { handler } = await selfHealing({
+        onDisk: { status: "failed", error: "model catalog load exceeded the 300s warm-up watchdog" },
+        own: () => own,
+      });
+      expect((await dispatch(handler, { path: "/health" })).status).toBe(503);
+      own = { status: "ready", elapsedMs: 400_123 };
+      const recovered = await dispatch(handler, { path: "/health" });
+      expect(recovered.status).toBe(200);
+      expect((parseJson(recovered) as { elapsedMs: number }).elapsedMs).toBe(400_123);
+    });
+
+    it("reads the process-global warm-up state by default", async () => {
+      const g = globalThis as Record<string, unknown>;
+      const before = g.__gatewayWarmupState;
+      g.__gatewayWarmupState = { status: "ready", elapsedMs: 9 };
+      try {
+        const service = await createService();
+        const repair = vi.fn(() => true);
+        const handler = createPlayerOneAuthHttpHandler({
+          service,
+          readinessReader: async () => null,
+          readinessRepair: repair,
+        });
+        const res = await dispatch(handler, { path: "/health" });
+        expect(res.status).toBe(200);
+        expect(repair).toHaveBeenCalledTimes(1);
+      } finally {
+        if (before === undefined) {
+          delete g.__gatewayWarmupState;
+        } else {
+          g.__gatewayWarmupState = before;
+        }
+      }
+    });
+
+    it("answers ready but leaves the files alone when the read merely timed out (a busy boot, not a broken file)", async () => {
+      // The 0.3.230 roll, on every tenant: the pair was written at
+      // 11:05:58.108 and at 11:05:59.308 /health rewrote it, having read
+      // "unreadable" from a 750 ms timer that beat a readFile the boot's
+      // event-loop stalls had delayed. A timer winning says nothing about the
+      // file; the rewrite is for a file that was read and found wrong, or
+      // could not be read at all (the "missing altogether" case above is the
+      // control: a reader that answers null at once still repairs).
+      const service = await createService();
+      const repair = vi.fn((_reason: string) => true);
+      const handler = createPlayerOneAuthHttpHandler({
+        service,
+        readinessReader: () => new Promise(() => {}),
+        warmupReadTimeoutMs: 20,
+        warmupProbe: () => ({ status: "ready", elapsedMs: 10_363 }),
+        readinessRepair: repair,
+        now: () => new Date("2026-09-13T11:05:59.308Z"),
+        buildIdentity: () => ({ version: "0.3.230", commit: "d9cfa1d9d" }),
+      });
+
+      const res = await dispatch(handler, { path: "/health" });
+      expect(res.status).toBe(200);
+      expect(parseJson(res)).toMatchObject({ ready: true, status: "healthy", warmup: "ready", elapsedMs: 10_363 });
+      expect(repair).not.toHaveBeenCalled();
+
+      // Settled on the process's word: no second read, no repair later either.
+      expect((await dispatch(handler, { path: "/health" })).status).toBe(200);
+      expect(repair).not.toHaveBeenCalled();
+    });
+  });
+
+  it("answers starting instead of hanging when the warmup read stalls", async () => {
+    const service = await createService();
+    const handler = createPlayerOneAuthHttpHandler({
+      service,
+      readinessReader: () => new Promise(() => {}),
+      warmupReadTimeoutMs: 20,
+      now: () => new Date("2026-07-16T12:00:00.000Z"),
+    });
+
+    const stalled = await dispatch(handler, { path: "/health" });
+    expect(stalled.status).toBe(503);
+    expect((parseJson(stalled) as { status: string }).status).toBe("starting");
+  });
+});
+
+/**
+ * Browser sign-in for a desktop companion (Sidekick), both halves.
+ *
+ * The page the user approves holds the session and calls `/api/auth/device-code`
+ * with it; the companion holds the PKCE verifier and calls
+ * `/api/auth/device-exchange` with no session at all. Neither call is any use
+ * without the other, which is the point of the split, so these tests keep the
+ * two halves apart on purpose.
+ */
+describe("device sign-in endpoints", () => {
+  const VERIFIER = "sidekick-verifier-that-is-long-enough-for-pkce-1";
+  const CHALLENGE = deriveCodeChallenge(VERIFIER);
+
+  const approval = {
+    state: "state-nonce-value-from-sidekick",
+    codeChallenge: CHALLENGE,
+    redirectUri: "http://127.0.0.1:53125/callback",
+    deviceName: "Frank's PC",
+    platform: "windows",
+  };
+
+  // A browser extension has no loopback port, so it is handed back at the
+  // address the browser reserves for its own id.
+  const EXTENSION_ID = "nkjfmhcjdnbakpgkhlmldcgkhbanjfpo";
+  const OTHER_EXTENSION_ID = "abcdefghijklmnopabcdefghijklmnop";
+  const extensionApproval = {
+    state: "state-nonce-value-from-sidekick",
+    codeChallenge: CHALLENGE,
+    redirectUri: `https://${EXTENSION_ID}.chromiumapp.org/`,
+    deviceName: "Sidekick in Brave on Windows",
+    platform: "browser",
+  };
+
+  let baseDir: string;
+  let clock = 0;
+
+  async function createDeviceCodeService(): Promise<PlayerOneAuthService> {
+    return await createPlayerOneAuthService({
+      seedUsername: "admin",
+      seedPassword: "admin-password",
+      gatewayUrl: "wss://gateway.example.test",
+      deviceBootstrapBaseDir: baseDir,
+      now: () => clock,
+      bootstrapIssuer: async ({ roles }) => `${roles.join("+")}-bootstrap`,
+    });
+  }
+
+  async function signIn(handler: PlayerOneAuthHttpHandler): Promise<string> {
+    const login = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: { username: "admin", password: "admin-password" },
+    });
+    return (parseJson(login) as { token: string }).token;
+  }
+
+  async function requestCode(
+    handler: PlayerOneAuthHttpHandler,
+    sessionToken: string,
+    body: Record<string, unknown> = approval,
+  ): Promise<TestResponse> {
+    return await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers: { authorization: `Bearer ${sessionToken}` },
+      body,
+    });
+  }
+
+  function storedCodes(): Record<string, Record<string, unknown>> {
+    const file = path.join(baseDir, "devices", "device-codes.json");
+    if (!existsSync(file)) {
+      return {};
+    }
+    return JSON.parse(readFileSync(file, "utf8")) as Record<string, Record<string, unknown>>;
+  }
+
+  beforeEach(() => {
+    baseDir = mkdtempSync(path.join(tmpdir(), "player-one-auth-http-device-code-"));
+    clock = 1_700_000_000_000;
+  });
+
+  afterEach(() => {
+    rmSync(baseDir, { recursive: true, force: true });
+  });
+
+  it("issues a code to the approving session and exchanges it for both bootstraps", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    const issued = await requestCode(handler, sessionToken);
+    expect(issued.status).toBe(200);
+    const { code } = parseJson(issued) as { code: string };
+    expect(code).toHaveLength(43);
+    // Nothing but the code comes back: the page has no business holding a
+    // credential the companion is about to redeem.
+    expect(Object.keys(parseJson(issued) as object)).toEqual(["code"]);
+
+    // The approval is stored against the signed-in user, with the state nonce
+    // the companion will check when the browser lands back on its loopback.
+    const stored = Object.values(storedCodes());
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      userId: "seed-user",
+      state: approval.state,
+      challenge: CHALLENGE,
+      redirectUri: approval.redirectUri,
+      deviceName: "Frank's PC",
+      platform: "windows",
+      attempts: 0,
+    });
+
+    // The exchange carries no session: only the code and the verifier.
+    const exchanged = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "sidekick-device-1" },
+    });
+    expect(exchanged.status).toBe(200);
+    expect(parseJson(exchanged)).toEqual({
+      gatewayUrl: "wss://gateway.example.test",
+      user: { id: "seed-user", username: "admin" },
+      bootstrapToken: "node-bootstrap",
+      bootstrapRole: "node",
+      operatorBootstrapToken: "operator-bootstrap",
+      // The renewal key: what keeps this sign-in alive once both single-use
+      // bootstrap tokens above have been spent or expired.
+      companionKey: expect.stringMatching(/^crk_[A-Za-z0-9_-]{43}$/),
+    });
+    expect(storedCodes()).toEqual({});
+  });
+
+  it("refuses a wrong verifier without spending the code, and a replay after it is spent", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const { code } = parseJson(await requestCode(handler, await signIn(handler))) as { code: string };
+
+    const wrong = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: `${VERIFIER}-wrong`, deviceId: "sidekick-device-1" },
+    });
+    expect(wrong.status).toBe(400);
+    expect(parseJson(wrong)).toEqual({ error: "Invalid or expired code" });
+
+    // A single typo does not cost the companion its sign-in.
+    const right = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "sidekick-device-1" },
+    });
+    expect(right.status).toBe(200);
+
+    const replay = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "sidekick-device-1" },
+    });
+    expect(replay.status).toBe(400);
+    expect(parseJson(replay)).toEqual({ error: "Invalid or expired code" });
+  });
+
+  it("refuses a code once its five minutes are up", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const { code } = parseJson(await requestCode(handler, await signIn(handler))) as { code: string };
+
+    clock += 5 * 60 * 1000 + 1;
+    const expired = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "sidekick-device-1" },
+    });
+    expect(expired.status).toBe(400);
+    expect(parseJson(expired)).toEqual({ error: "Invalid or expired code" });
+  });
+
+  // A browser extension cannot listen on a loopback port, and Chromium refuses
+  // a page's navigation to an extension's own page, so the instance may send
+  // the browser back to its own /connect-device with the code in the query.
+  // Same origin, that one path, and nothing else.
+  it("mints a code for its own connect-device page, and only for that exact address", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const headers = { authorization: `Bearer ${sessionToken}`, origin: "https://instance.example" };
+
+    const ok = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers,
+      body: { ...approval, platform: "browser", redirectUri: "https://instance.example/connect-device" },
+    });
+    expect(ok.status).toBe(200);
+
+    for (const redirectUri of [
+      "https://other.example/connect-device",
+      "http://instance.example/connect-device",
+      "https://instance.example/connect-device?code=stolen",
+      "https://instance.example/connect-device#fragment",
+      "https://instance.example/",
+      "https://instance.example/connect-device/extra",
+      "https://instance.example:8443/connect-device",
+    ]) {
+      const refused = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-code",
+        headers,
+        body: { ...approval, platform: "browser", redirectUri },
+      });
+      expect(refused.status, redirectUri).toBe(400);
+    }
+  });
+
+  it("will not take its own page as a return address when nothing says which host it is", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const refused = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers: { authorization: `Bearer ${sessionToken}` },
+      body: { ...approval, platform: "browser", redirectUri: "https://instance.example/connect-device" },
+    });
+    expect(refused.status).toBe(400);
+  });
+
+  it("mints nothing for a redirect that is not the companion's own loopback", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    for (const redirectUri of [
+      "http://evil.example.test/callback",
+      "http://127.0.0.1.evil.example.test/callback",
+      "https://127.0.0.1:53125/callback",
+      "file:///tmp/callback",
+      "not-a-url",
+    ]) {
+      const refused = await requestCode(handler, sessionToken, { ...approval, redirectUri });
+      expect(refused.status, redirectUri).toBe(400);
+      expect(parseJson(refused)).toEqual({ error: "Invalid request" });
+    }
+    expect(storedCodes()).toEqual({});
+  });
+
+  it("issues a code for the browser extension's own address and exchanges it the same way", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    const issued = await requestCode(handler, sessionToken, extensionApproval);
+    expect(issued.status).toBe(200);
+    const { code } = parseJson(issued) as { code: string };
+
+    // The extension's own address and platform are what the record is bound
+    // to; nothing about a computer is claimed on its behalf.
+    expect(Object.values(storedCodes())[0]).toMatchObject({
+      userId: "seed-user",
+      challenge: CHALLENGE,
+      redirectUri: `https://${EXTENSION_ID}.chromiumapp.org/`,
+      deviceName: "Sidekick in Brave on Windows",
+      platform: "browser",
+    });
+
+    const exchanged = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "sidekick-extension-1" },
+    });
+    expect(exchanged.status).toBe(200);
+    expect(parseJson(exchanged)).toMatchObject({
+      gatewayUrl: "wss://gateway.example.test",
+      bootstrapToken: "node-bootstrap",
+      bootstrapRole: "node",
+      operatorBootstrapToken: "operator-bootstrap",
+    });
+    expect(storedCodes()).toEqual({});
+  });
+
+  it("mints nothing for an address that is not exactly the extension's own", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    for (const redirectUri of [
+      // Chromium ids are 32 characters of a to p: `q` is not one of them.
+      `https://${"a".repeat(31)}q.chromiumapp.org/`,
+      `https://${"a".repeat(31)}.chromiumapp.org/`,
+      `https://${"a".repeat(33)}.chromiumapp.org/`,
+      `https://${EXTENSION_ID}.chromiumapp.org:8443/`,
+      `https://${EXTENSION_ID}.chromiumapp.org/?code=stolen`,
+      `https://${EXTENSION_ID}.chromiumapp.org/#fragment`,
+      `http://${EXTENSION_ID}.chromiumapp.org/`,
+      `https://sub.${EXTENSION_ID}.chromiumapp.org/`,
+      "https://chromiumapp.org/",
+      `https://${EXTENSION_ID}.chromiumapp.org.evil.test/`,
+      `https://user:secret@${EXTENSION_ID}.chromiumapp.org/`,
+    ]) {
+      const refused = await requestCode(handler, sessionToken, { ...extensionApproval, redirectUri });
+      expect(refused.status, redirectUri).toBe(400);
+      expect(parseJson(refused), redirectUri).toEqual({ error: "Invalid request" });
+    }
+    expect(storedCodes()).toEqual({});
+  });
+
+  /**
+   * Two extensions, two flows. The store holds a record per code and the
+   * browser hands a `chromiumapp.org` address to the one extension whose id it
+   * spells, so a code issued to one is delivered nowhere else; and if it were,
+   * redemption still wants the verifier that extension chose. Neither the
+   * address nor the id is presented again at the exchange, so this -- the
+   * record plus PKCE -- is the whole of what binds a code to an extension.
+   */
+  it("does not let one extension redeem the code issued to another", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const otherVerifier = "a-second-extension-verifier-long-enough-1234";
+
+    const mine = parseJson(await requestCode(handler, sessionToken, extensionApproval)) as { code: string };
+    const theirs = parseJson(
+      await requestCode(handler, sessionToken, {
+        ...extensionApproval,
+        codeChallenge: deriveCodeChallenge(otherVerifier),
+        redirectUri: `https://${OTHER_EXTENSION_ID}.chromiumapp.org/`,
+      }),
+    ) as { code: string };
+    expect(mine.code).not.toBe(theirs.code);
+    expect(Object.values(storedCodes()).map((record) => record.redirectUri)).toEqual([
+      `https://${EXTENSION_ID}.chromiumapp.org/`,
+      `https://${OTHER_EXTENSION_ID}.chromiumapp.org/`,
+    ]);
+
+    const stolen = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code: mine.code, codeVerifier: otherVerifier, deviceId: "sidekick-extension-2" },
+    });
+    expect(stolen.status).toBe(400);
+    expect(parseJson(stolen)).toEqual({ error: "Invalid or expired code" });
+
+    // And the extension it was issued to is untouched by the attempt.
+    const redeemed = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code: mine.code, codeVerifier: VERIFIER, deviceId: "sidekick-extension-1" },
+    });
+    expect(redeemed.status).toBe(200);
+  });
+
+  it("refuses a malformed approval before it reaches the store", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    const bad: Record<string, unknown>[] = [
+      { ...approval, state: "too-short" },
+      { ...approval, state: "a".repeat(129) },
+      { ...approval, state: "state nonce with spaces!" },
+      { ...approval, codeChallenge: CHALLENGE.slice(0, 42) },
+      { ...approval, deviceName: "   " },
+      { ...approval, deviceName: "d".repeat(65) },
+      { ...approval, platform: "freebsd" },
+      { ...approval, platform: undefined },
+    ];
+    for (const body of bad) {
+      const refused = await requestCode(handler, sessionToken, body);
+      expect(refused.status, JSON.stringify(body)).toBe(400);
+    }
+    expect(storedCodes()).toEqual({});
+  });
+
+  it("needs a session for the code and refuses a malformed exchange", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+
+    const anonymous = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      body: approval,
+    });
+    expect(anonymous.status).toBe(401);
+
+    const bogus = await requestCode(handler, "not-a-session-token");
+    expect(bogus.status).toBe(401);
+    expect(storedCodes()).toEqual({});
+
+    for (const body of [
+      { codeVerifier: VERIFIER },
+      { code: "abc", codeVerifier: "too-short" },
+      { code: "abc", codeVerifier: "a".repeat(129) },
+      { code: "abc", codeVerifier: VERIFIER, deviceId: 7 },
+    ]) {
+      const refused = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body,
+      });
+      expect(refused.status, JSON.stringify(body)).toBe(400);
+      expect(parseJson(refused)).toEqual({ error: "Invalid request" });
+    }
+  });
+
+  /**
+   * The companion renewal key: the standing authority a signed-in companion
+   * keeps once both single-use bootstrap tokens from the exchange are gone.
+   */
+  async function signInCompanion(handler: PlayerOneAuthHttpHandler, deviceId = "sidekick-device-1"): Promise<string> {
+    const { code } = parseJson(await requestCode(handler, await signIn(handler))) as { code: string };
+    const exchanged = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId },
+    });
+    return (parseJson(exchanged) as { companionKey: string }).companionKey;
+  }
+
+  async function companionBootstrap(
+    handler: PlayerOneAuthHttpHandler,
+    key: string | null,
+    body: Record<string, unknown> = {},
+  ): Promise<TestResponse> {
+    return await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/companion/bootstrap",
+      headers: key ? { authorization: `Bearer ${key}` } : {},
+      body,
+    });
+  }
+
+  it("renews a bootstrap token for a signed-in companion, in either role", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const key = await signInCompanion(handler);
+
+    // Well past the ten minutes a bootstrap token lives: the key is what the
+    // companion still has, and it is all it needs.
+    clock += 60 * 60 * 1000;
+    const operator = await companionBootstrap(handler, key);
+    expect(operator.status).toBe(200);
+    expect(parseJson(operator)).toEqual({
+      bootstrapToken: "operator-bootstrap",
+      bootstrapRole: "operator",
+      gatewayUrl: "wss://gateway.example.test",
+      user: { id: "seed-user", username: "admin", role: "admin" },
+    });
+
+    const node = await companionBootstrap(handler, key, { role: "node" });
+    expect(node.status).toBe(200);
+    expect(parseJson(node)).toMatchObject({ bootstrapToken: "node-bootstrap", bootstrapRole: "node" });
+
+    // The key is not spent by use: that is the whole point of it.
+    expect((await companionBootstrap(handler, key)).status).toBe(200);
+  });
+
+  it("refuses a bad role before the key, and an unknown key after it", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+
+    const badRole = await companionBootstrap(handler, "crk_not-a-real-key", { role: "admin" });
+    expect(badRole.status).toBe(400);
+    expect(parseJson(badRole)).toEqual({ error: "Invalid request" });
+
+    const unknown = await companionBootstrap(handler, "crk_not-a-real-key");
+    expect(unknown.status).toBe(401);
+    expect(unknown.body).toBe("");
+
+    const anonymous = await companionBootstrap(handler, null);
+    expect(anonymous.status).toBe(401);
+  });
+
+  it("ends the standing authority when the companion signs out", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const key = await signInCompanion(handler);
+
+    const anonymous = await dispatch(handler, { method: "POST", path: "/api/auth/companion/logout" });
+    expect(anonymous.status).toBe(401);
+
+    const loggedOut = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/companion/logout",
+      headers: { authorization: `Bearer ${key}` },
+    });
+    expect(loggedOut.status).toBe(200);
+    expect(parseJson(loggedOut)).toEqual({ revoked: true });
+
+    expect((await companionBootstrap(handler, key)).status).toBe(401);
+    const again = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/companion/logout",
+      headers: { authorization: `Bearer ${key}` },
+    });
+    expect(parseJson(again)).toEqual({ revoked: false });
+  });
+
+  it("replaces the key when the same computer signs in again", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const first = await signInCompanion(handler);
+    const second = await signInCompanion(handler);
+
+    expect(second).not.toBe(first);
+    expect((await companionBootstrap(handler, first)).status).toBe(401);
+    expect((await companionBootstrap(handler, second)).status).toBe(200);
+  });
+
+  it("takes the key away with the device on an admin revoke", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const key = await signInCompanion(handler);
+
+    const revoked = await dispatch(handler, {
+      method: "POST",
+      path: "/api/devices/sidekick-device-1/revoke",
+      headers: { authorization: `Bearer ${await signIn(handler)}` },
+    });
+    expect(revoked.status).toBe(200);
+    expect(parseJson(revoked)).toEqual({ revoked: true });
+
+    expect((await companionBootstrap(handler, key)).status).toBe(401);
+  });
+
+  it("mints no key for a companion that names no device", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const { code } = parseJson(await requestCode(handler, await signIn(handler))) as { code: string };
+
+    const exchanged = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER },
+    });
+    expect(exchanged.status).toBe(200);
+    // There would be nothing to revoke it with, so there is no key at all.
+    expect(parseJson(exchanged)).not.toHaveProperty("companionKey");
+  });
+
+  it("outlives the process that issued it, and 503s when no bootstrap can be minted", async () => {
+    const key = await signInCompanion(createPlayerOneAuthHttpHandler({ service: await createDeviceCodeService() }));
+
+    // A restarted gateway keeps no session tokens at all. The key is on disk,
+    // bound to the pairing, so the companion is still signed in.
+    const restarted = createPlayerOneAuthHttpHandler({ service: await createDeviceCodeService() });
+    expect((await companionBootstrap(restarted, key)).status).toBe(200);
+
+    const broken = createPlayerOneAuthHttpHandler({
+      service: await createPlayerOneAuthService({
+        seedUsername: "admin",
+        seedPassword: "admin-password",
+        gatewayUrl: "wss://gateway.example.test",
+        deviceBootstrapBaseDir: baseDir,
+        now: () => clock,
+        bootstrapIssuer: async () => {
+          throw new Error("bootstrap store unavailable");
+        },
+      }),
+    });
+    const unavailable = await companionBootstrap(broken, key);
+    expect(unavailable.status).toBe(503);
+    expect(parseJson(unavailable)).toEqual({ error: "Bootstrap unavailable" });
+  });
+
+  it("spends the code rather than half-pairing when a bootstrap cannot be minted", async () => {
+    const service = await createPlayerOneAuthService({
+      seedUsername: "admin",
+      seedPassword: "admin-password",
+      gatewayUrl: "wss://gateway.example.test",
+      deviceBootstrapBaseDir: baseDir,
+      now: () => clock,
+      bootstrapIssuer: async () => {
+        throw new Error("bootstrap store unavailable");
+      },
+    });
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const { code } = parseJson(await requestCode(handler, await signIn(handler))) as { code: string };
+
+    const exchanged = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER },
+    });
+    expect(exchanged.status).toBe(503);
+    expect(parseJson(exchanged)).toEqual({ error: "Bootstrap unavailable" });
+    expect(storedCodes()).toEqual({});
+  });
+});
+
+describe("sign-in throttle", () => {
+  // Documentation addresses (RFC 5737): public, so the gateway sees them directly.
+  const ATTACKER = "203.0.113.7";
+  const OPERATOR = "198.51.100.20";
+
+  function attempt(
+    handler: PlayerOneAuthHttpHandler,
+    password: string,
+    remoteAddress: string,
+    options: { username?: string; headers?: Record<string, string> } = {},
+  ) {
+    return dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: { username: options.username ?? "admin", password },
+      headers: options.headers,
+      remoteAddress,
+    });
+  }
+
+  function throttled(mode: LoginThrottleMode, lines: string[] = []) {
+    return createLoginThrottle({ mode, log: (line) => lines.push(line) });
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe("enforce", () => {
+    it("refuses the 11th wrong password from one address without hashing it, and says how long to wait", async () => {
+      const service = await createService();
+      const login = vi.spyOn(service, "login");
+      const lines: string[] = [];
+      const handler = createPlayerOneAuthHttpHandler({ service, loginThrottle: throttled("enforce", lines) });
+
+      for (let i = 0; i < 10; i += 1) {
+        expect((await attempt(handler, `guess-${i}`, ATTACKER)).status).toBe(401);
+      }
+      expect(login).toHaveBeenCalledTimes(10);
+
+      const refused = await attempt(handler, "guess-10", ATTACKER);
+      expect(refused.status).toBe(429);
+      const retryAfter = Number(refused.headers["retry-after"]);
+      expect(retryAfter).toBeGreaterThan(14 * 60);
+      expect(parseJson(refused)).toEqual({ error: "Too many sign-in attempts", retryAfterSeconds: retryAfter });
+      // A lockout that checked the password first would tell the guesser when it
+      // was right, so the right one is refused here too, and nothing is hashed.
+      expect((await attempt(handler, "admin-password", ATTACKER)).status).toBe(429);
+      expect(login).toHaveBeenCalledTimes(10);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("sign-in locked");
+      expect(lines[0]).toContain("via direct");
+    });
+
+    it("leaves the same account untouched from another address, and other accounts from the same one", async () => {
+      const service = await createService();
+      await service.createUser("member", "member-password");
+      const handler = createPlayerOneAuthHttpHandler({ service, loginThrottle: throttled("enforce") });
+      for (let i = 0; i < 10; i += 1) {
+        await attempt(handler, `guess-${i}`, ATTACKER);
+      }
+      expect((await attempt(handler, "guess-10", ATTACKER)).status).toBe(429);
+
+      expect((await attempt(handler, "wrong-once", OPERATOR)).status).toBe(401);
+      expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
+      expect((await attempt(handler, "member-password", ATTACKER, { username: "member" })).status).toBe(200);
+    });
+
+    it("lets the right password in again once the window has passed", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const service = await createService();
+      const handler = createPlayerOneAuthHttpHandler({ service, loginThrottle: throttled("enforce") });
+      for (let i = 0; i < 10; i += 1) {
+        await attempt(handler, `typo-${i}`, OPERATOR);
+      }
+      expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(429);
+
+      vi.setSystemTime(Date.now() + 15 * 60 * 1000 + 1000);
+      expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
+    });
+
+    it("counts only wrong passwords: right ones are never limited and clear the count", async () => {
+      const service = await createService();
+      const handler = createPlayerOneAuthHttpHandler({ service, loginThrottle: throttled("enforce") });
+
+      for (let i = 0; i < 15; i += 1) {
+        expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
+      }
+      for (let i = 0; i < 9; i += 1) {
+        await attempt(handler, `typo-${i}`, OPERATOR);
+      }
+      expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
+      for (let i = 0; i < 9; i += 1) {
+        expect((await attempt(handler, `typo-again-${i}`, OPERATOR)).status).toBe(401);
+      }
+      expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
+    });
+
+    it("does not let a parallel burst past the limit while the first guesses are hashing", async () => {
+      const service = await createService();
+      const login = vi.spyOn(service, "login");
+      const handler = createPlayerOneAuthHttpHandler({ service, loginThrottle: throttled("enforce") });
+
+      const statuses = (
+        await Promise.all(Array.from({ length: 16 }, (_, i) => attempt(handler, `burst-${i}`, ATTACKER)))
+      ).map((response) => response.status);
+      expect(statuses.filter((status) => status === 401)).toHaveLength(10);
+      expect(statuses.filter((status) => status === 429)).toHaveLength(6);
+      expect(login).toHaveBeenCalledTimes(10);
+    });
+
+    it("refuses a visitor a trusted proxy named, and not the visitor behind it", async () => {
+      const service = await createService();
+      const handler = createPlayerOneAuthHttpHandler({
+        service,
+        loginThrottle: throttled("enforce"),
+        resolveLoginClient: (req) => resolveLoginClient(req, { trustedProxies: ["10.0.0.0/8"] }),
+      });
+      const viaProxy = (client: string) => ({ headers: { "x-forwarded-for": client } });
+      for (let i = 0; i < 10; i += 1) {
+        await attempt(handler, `guess-${i}`, "10.0.0.5", viaProxy(ATTACKER));
+      }
+      expect((await attempt(handler, "guess-10", "10.0.0.5", viaProxy(ATTACKER))).status).toBe(429);
+      // Same proxy socket, different visitor behind it.
+      expect((await attempt(handler, "admin-password", "10.0.0.5", viaProxy(OPERATOR))).status).toBe(200);
+    });
+
+    it("never refuses where every visitor shares one address: loopback, or a proxy that is not trusted or names nobody", async () => {
+      const service = await createService();
+      const lines: string[] = [];
+      const handler = createPlayerOneAuthHttpHandler({
+        service,
+        loginThrottle: throttled("enforce", lines),
+        resolveLoginClient: (req) => resolveLoginClient(req, { trustedProxies: ["10.0.0.0/8"] }),
+      });
+      const shared: Array<[string, Record<string, string> | undefined, string]> = [
+        ["127.0.0.1", undefined, "loopback"],
+        ["10.0.0.5", undefined, "untrusted-proxy"],
+        ["192.0.2.50", { "x-forwarded-for": ATTACKER }, "untrusted-proxy"],
+      ];
+      for (const [remoteAddress, headers, via] of shared) {
+        for (let i = 0; i < 12; i += 1) {
+          expect((await attempt(handler, `guess-${i}`, remoteAddress, { headers })).status).toBe(401);
+        }
+        expect((await attempt(handler, "admin-password", remoteAddress, { headers })).status).toBe(200);
+        expect(lines.at(-1)).toContain(`would lock: account`);
+        expect(lines.at(-1)).toContain(`via ${via}`);
+      }
+      expect(lines).toHaveLength(3);
+    });
+  });
+
+  it("refuses nothing in warn mode, the default, and writes one line naming neither address nor username", async () => {
+    const service = await createService();
+    const login = vi.spyOn(service, "login");
+    const lines: string[] = [];
+    const warned = createPlayerOneAuthHttpHandler({ service, loginThrottle: throttled("warn", lines) });
+
+    for (let i = 0; i < 25; i += 1) {
+      expect((await attempt(warned, `guess-${i}`, ATTACKER)).status).toBe(401);
+    }
+    expect((await attempt(warned, "admin-password", ATTACKER)).status).toBe(200);
+    expect(login).toHaveBeenCalledTimes(26);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(
+      /^\[auth\] sign-in would lock: account [0-9a-f]{16} via direct, 10 wrong passwords in 15 min \(mode warn; limits reached since start: 1\)$/,
+    );
+    expect(lines[0]).not.toContain(ATTACKER);
+    expect(lines[0]).not.toContain("admin");
+
+    // No throttle given: the handler builds one in the default mode, which refuses nothing.
+    const byDefault = createPlayerOneAuthHttpHandler({ service });
+    for (let i = 0; i < 12; i += 1) {
+      expect((await attempt(byDefault, `guess-${i}`, ATTACKER)).status).toBe(401);
+    }
+    expect((await attempt(byDefault, "admin-password", ATTACKER)).status).toBe(200);
+  });
+
+  it("counts and logs nothing when off", async () => {
+    const service = await createService();
+    const lines: string[] = [];
+    const handler = createPlayerOneAuthHttpHandler({ service, loginThrottle: throttled("off", lines) });
+    for (let i = 0; i < 12; i += 1) {
+      expect((await attempt(handler, `guess-${i}`, ATTACKER)).status).toBe(401);
+    }
+    expect((await attempt(handler, "admin-password", ATTACKER)).status).toBe(200);
+    expect(lines).toEqual([]);
+  });
+});

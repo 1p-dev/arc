@@ -2,7 +2,7 @@
 name: cfo-scenario-planning
 parent: cfo-core
 description: "Driver-based base/bull/bear, sensitivity matrices, and trigger-gated hiring/spend pacing — building the operating envelope, not decorating the plan with arbitrary ±10%."
-metadata: {"easy": {"emoji": "🎚️", "always": false}}
+metadata: {"player-one": {"emoji": "🎚️", "always": false}}
 disable-model-invocation: true
 ---
 

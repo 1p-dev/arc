@@ -4,7 +4,7 @@ description: "The Messaging page (/admin/channels): every messaging and email co
 tags: [messaging, channels, channel, registered, secure, telegram, whatsapp, email, signal, connect, disconnect, refresh, test, status, controls, shared, assistant-led, specific, off, switched-off, plugin-settings, set-up, repair]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4AC"
 disable-model-invocation: true
 ---

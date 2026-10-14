@@ -3,7 +3,7 @@ name: fold-prepare-large-files
 parent: fold-api
 description: "Turn files Fold could not index into files it can: split an oversize export into one file per document, exclude a raw dump, or send it chunked with the cost shown first. Load when fold_status reports unindexed files, when the operator says 'prepare them', when a search finds nothing that should be there, or before adding a large export, transcript archive or data dump to an indexed folder."
 metadata:
-  easy:
+  player-one:
     emoji: "✂️"
 tier: deferred
 tags: [fold, indexing, large-files, exports, chunking, skipped, unindexed]
@@ -55,4 +55,4 @@ Counts do not move the moment a retry is accepted; the runtime rechecks each ind
 
 ## Paths
 
-Fold and the runtime see the same folder at different paths: one workspace is `/data/workspaces/bay` to Fold and `/home/node/.openclaw/workspaces/bay` to the runtime. Use the path Fold reports when talking to Fold, and the runtime's own path when reading or writing the files. Never assemble either by hand from a home directory.
+Fold and the runtime see the same folder at different paths: one workspace is `/data/workspaces/bay` to Fold and `/home/node/.1p/workspaces/bay` to the runtime. Use the path Fold reports when talking to Fold, and the runtime's own path when reading or writing the files. Never assemble either by hand from a home directory.

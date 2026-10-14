@@ -3,7 +3,7 @@ name: ui-assistant-sitemap
 description: "Coverage index of the Player One web UI: each area's route, what it is, how much the site assistant covers there, and which page skill holds it. Load when the operator asks what the assistant can do on a page, or you need the page skill for a surface."
 tags: [sitemap, coverage, site-assist, areas, surfaces, pages, partial, full, info, chrome]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F5FA"
 disable-model-invocation: true
 ---
@@ -15,7 +15,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Area | What it is | Coverage | Skill |
 |---|---|---|---|
 | Chat (`/`, `/chat/*`) | The main conversation surface; has its own inline chat, so no assist panel here | -- | -- |
-| Sidekick panel (`/rider`, `/rider/<agentId>`, `/rider/<agentId>/<sessionId>`, `/rider/view`) | The side panel and the preview window the Sidekick app opens on a paired computer, drawn by this instance; an inline chat, so no assist panel | -- | `ui-rider-panel` (the app around it: `ui-rider-app`; the browser extension's own panel around it: `ui-rider-browser-panel`) |
+| Sidekick panel (`/sidekick`, `/sidekick/<agentId>`, `/sidekick/<agentId>/<sessionId>`, `/sidekick/view`) | The side panel and the preview window the Sidekick app opens on a paired computer, drawn by this instance; an inline chat, so no assist panel | -- | `ui-sidekick-panel` (the app around it: `ui-sidekick-app`; the browser extension's own panel around it: `ui-sidekick-browser-panel`) |
 | Agents (`/agents`) | The agent gallery in the global project scope, with tag counts using the same scope; Forge creation requires a concrete project. The per-agent detail page (`/agents/:name`) has no dedicated assist panel; chatting with an agent is on the main chat surface | partial | `ui-agents` |
 | Active agents (`/manage/active-agents/by-project`) | Genuinely live agent conversations in the global project scope, with exact chat links, moving latest replies and an operator Stop control; legacy `scope=all` and exact-project URLs seed the global dropdown | partial | `ui-active-agents` |
 | All agents (`/agents/all`) | Site-wide agent instructions: `ALL-AGENTS.md` is loaded into every agent's prompt on this site. Edit it here, keep it short, and consolidate rather than append | full | `ui-agents` |

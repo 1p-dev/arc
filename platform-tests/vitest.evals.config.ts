@@ -5,8 +5,8 @@ import base from "./vitest.config.ts";
 
 // The evals live in ../evals but are RUN from here, and that is deliberate.
 //
-// They need this package's node_modules (vitest itself, `easy-test`) and,
-// more importantly, its alias table -- the one that maps `easy/plugin-sdk/*`
+// They need this package's node_modules (vitest itself, `player-one-test`) and,
+// more importantly, its alias table -- the one that maps `player-one/plugin-sdk/*`
 // onto runtime source. A config placed in ../evals cannot even load: vitest
 // transpiles it to a temp module and resolves `vitest` from there, and a
 // directory with no node_modules of its own has nothing to resolve. Keeping the

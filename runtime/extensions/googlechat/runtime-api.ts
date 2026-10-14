@@ -1,4 +1,4 @@
 // Private runtime barrel for the bundled Google Chat extension.
 // Keep this barrel thin and aligned with the local extension surface.
 
-export * from "easy/plugin-sdk/googlechat";
+export * from "player-one/plugin-sdk/googlechat";

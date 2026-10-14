@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   createFlowProviderRun,
   getFlowProviderRun,
@@ -146,10 +146,10 @@ describe("the Flowdown CLI candidate ladder", () => {
   it("probes both bare-metal extension layouts under $HOME", () => {
     const rungs = flowdownCliCandidates(ctx);
     expect(rungs).toContain(
-      "/home/op/.openclaw/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs",
+      "/home/op/.1p/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs",
     );
     expect(rungs).toContain(
-      "/home/op/.openclaw/extensions/team-orchestration/dist/flowdown/flowdown.mjs",
+      "/home/op/.1p/extensions/team-orchestration/dist/flowdown/flowdown.mjs",
     );
   });
 
@@ -177,7 +177,7 @@ describe("the Flowdown CLI candidate ladder", () => {
     const lastModuleRelative = rungs.indexOf("/opt/gw/flowdown/runtime/cli/flowdown.mjs");
     const image = rungs.indexOf("/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs");
     const home = rungs.indexOf(
-      "/home/op/.openclaw/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs",
+      "/home/op/.1p/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs",
     );
     expect(lastModuleRelative).toBeLessThan(image);
     expect(image).toBeLessThan(home);
@@ -197,7 +197,7 @@ describe("the Flowdown CLI candidate ladder", () => {
     const home = nodePath.join(tmpDir, "home");
     const installed = nodePath.join(
       home,
-      ".openclaw",
+      ".1p",
       "extensions",
       "team-orchestration",
       "flowdown",

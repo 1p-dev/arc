@@ -11,7 +11,7 @@ import { resolveCronStorePath } from "./store.js";
 // change, else exit quietly.
 //
 // It lives as a sibling of the cron job store (`<cron-dir>/watch-state.json`) so
-// it survives an image roll (only ~/.openclaw and /data/state are on the PVC) and
+// it survives an image roll (only ~/.1p and /data/state are on the PVC) and
 // keeps the cron job schema clean -- the hot scheduler state (CronJobState) is
 // rewritten after every run, so co-locating watch state there would invite
 // clobbering. Keyed by job id, with an optional sub-key for jobs that watch more

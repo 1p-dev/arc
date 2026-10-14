@@ -6,7 +6,7 @@ const marker: WatchdogRestartMarker = {
   at: "2026-08-19T19:33:12Z",
   result: "watchdog",
   exit: "killed/KILL",
-  path: "/run/user/1000/openclaw-gateway-watchdog-restart",
+  path: "/run/user/1000/player-one-gateway-watchdog-restart",
 };
 
 describe("watchdog restart report (#468)", () => {

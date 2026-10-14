@@ -7,7 +7,7 @@
  *    body becomes ROLE.md. No skills/tools/knowledge ship with the template.
  *
  *        runtime/assets/templates/<slug>.md
- *        ~/.openclaw/agent-templates/<slug>.md
+ *        ~/.1p/agent-templates/<slug>.md
  *
  * 2. **Pack templates** (directory with `template.yaml` + `ROLE.md` +
  *    optional `skills.yaml`, `tools.yaml`, `KNOWLEDGE/`). Richer shape for
@@ -15,7 +15,7 @@
  *    corpus, sandbox flags, channel bindings, etc.
  *
  *        runtime/assets/templates/packs/<slug>/
- *        ~/.openclaw/agent-templates/packs/<slug>/
+ *        ~/.1p/agent-templates/packs/<slug>/
  *
  * Both forms merge into one `AgentTemplate[]` catalogue. User entries take
  * precedence over bundled ones on id collision. Packs take precedence over
@@ -28,8 +28,8 @@ import * as fs from "fs/promises";
 import { existsSync } from "node:fs";
 import * as path from "path";
 import { parse as parseYaml } from "yaml";
-import { resolveEasyBundledTemplatesDir } from "../canon/bundled-templates.js";
-import { easyConfigHomePath as configHomePath } from "../canon/paths.js";
+import { resolvePlayerOneBundledTemplatesDir } from "../canon/bundled-templates.js";
+import { playerOneConfigHomePath as configHomePath } from "../canon/paths.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
@@ -57,7 +57,7 @@ export interface AgentTemplate {
   antiPatterns: string[];
   emoji: string;
   category: string;
-  /** "bundled" (from runtime/assets/templates/) or "user" (from ~/.openclaw/agent-templates/) */
+  /** "bundled" (from runtime/assets/templates/) or "user" (from ~/.1p/agent-templates/) */
   source: "bundled" | "user";
   /** "simple" (single .md file) or "pack" (directory with template.yaml + friends). */
   format: "simple" | "pack";
@@ -293,7 +293,7 @@ export function bundledTemplatesDir(): string {
   // it lived inside the plugin bundle; from the runtime that resolves a
   // directory no install has, and an absent gallery is indistinguishable from
   // an empty one.
-  return resolveEasyBundledTemplatesDir();
+  return resolvePlayerOneBundledTemplatesDir();
 }
 
 function userTemplatesDir(): string {
@@ -773,7 +773,7 @@ async function loadPacksFromDir(
 /**
  * The loaded gallery, held on the process rather than in module scope.
  *
- * Plugin code reaches this module through `easy/plugin-sdk/easy-templates`,
+ * Plugin code reaches this module through `player-one/plugin-sdk/player-one-templates`,
  * which the plugin loader evaluates in its own graph. Two module scopes would
  * hold two copies of the whole gallery resident -- ~80 packs with inlined
  * avatar data URLs and knowledge-file contents, the largest thing this module
@@ -787,7 +787,7 @@ type TemplateCacheState = {
   lite: { path: string; mtimeMs: number; entries: ForgeTemplateLite[] } | null;
 };
 
-const cache = resolveGlobalSingleton<TemplateCacheState>(Symbol.for("easy.agents.template-registry.cache"), () => ({
+const cache = resolveGlobalSingleton<TemplateCacheState>(Symbol.for("player-one.agents.template-registry.cache"), () => ({
   templates: null,
   summaries: null,
   lite: null,
@@ -803,7 +803,7 @@ function galleryIndexPath(): string {
 /**
  * List summaries for the gallery. Bundled templates come from the pre-built
  * `gallery-index.json` (single file read, zero directory walks). User
- * templates still scan `~/.openclaw/agent-templates/` at runtime because
+ * templates still scan `~/.1p/agent-templates/` at runtime because
  * operators can add/edit them between plugin restarts.
  *
  * If the pre-built index is missing (dev setups that haven't run
@@ -1173,7 +1173,7 @@ export async function listTemplatesLite(): Promise<ForgeTemplateLite[]> {
 }
 
 /**
- * Save a user template to ~/.openclaw/agent-templates/.
+ * Save a user template to ~/.1p/agent-templates/.
  */
 export async function saveUserTemplate(
   id: string,

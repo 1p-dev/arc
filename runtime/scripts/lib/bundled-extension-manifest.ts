@@ -22,13 +22,13 @@ export function collectBundledExtensionManifestErrors(extensions: BundledExtensi
   for (const extension of extensions) {
     const install = extension.packageJson.openclaw?.install;
     if (install !== undefined && !isRecord(install)) {
-      errors.push(`bundled extension '${extension.id}' manifest invalid | openclaw.install must be an object`);
+      errors.push(`bundled extension '${extension.id}' manifest invalid | player-one.install must be an object`);
       continue;
     }
     const hasNpmSpec = isRecord(install) && "npmSpec" in install;
     if (hasNpmSpec && (!install.npmSpec || typeof install.npmSpec !== "string" || !install.npmSpec.trim())) {
       errors.push(
-        `bundled extension '${extension.id}' manifest invalid | openclaw.install.npmSpec must be a non-empty string`,
+        `bundled extension '${extension.id}' manifest invalid | player-one.install.npmSpec must be a non-empty string`,
       );
     }
     const minHostVersionError = validateMinHostVersion(install?.minHostVersion);

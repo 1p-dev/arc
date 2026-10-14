@@ -9,7 +9,7 @@ describe("the inbound media note cut-over", () => {
 
   beforeEach(() => {
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "note-cutover-"));
-    vi.stubEnv("EASY_STATE_DIR", stateDir);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
   });
 
   afterEach(() => {

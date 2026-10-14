@@ -5,14 +5,14 @@ import {
   formatMessageLogSummary,
   resolveInboundSessionEnvelopeContext,
   toLocationContext,
-} from "easy/plugin-sdk/channel-inbound";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { recordInboundSession, resolvePinnedMainDmOwnerFromAllowlist } from "easy/plugin-sdk/conversation-runtime";
-import { recordChannelActivity } from "easy/plugin-sdk/infra-runtime";
-import type { HistoryEntry } from "easy/plugin-sdk/reply-history";
-import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/channel-inbound";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { recordInboundSession, resolvePinnedMainDmOwnerFromAllowlist } from "player-one/plugin-sdk/conversation-runtime";
+import { recordChannelActivity } from "player-one/plugin-sdk/infra-runtime";
+import type { HistoryEntry } from "player-one/plugin-sdk/reply-history";
+import { finalizeInboundContext } from "player-one/plugin-sdk/reply-runtime";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
 import { normalizeAllowFrom } from "./bot-access.js";
 import { resolveLineGroupConfigEntry, resolveLineGroupHistoryKey } from "./group-keys.js";
 import type { LineGroupConfig, ResolvedLineAccount } from "./types.js";
@@ -25,7 +25,7 @@ interface MediaRef {
 interface BuildLineMessageContextParams {
   event: MessageEvent;
   allMedia: MediaRef[];
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   account: ResolvedLineAccount;
   commandAuthorized: boolean;
   groupHistories?: Map<string, HistoryEntry[]>;
@@ -69,7 +69,7 @@ function buildPeerId(source: EventSource): string {
   return source.type === "user" ? "" : "unknown";
 }
 
-function resolveLineInboundRoute(params: { source: EventSource; cfg: EasyConfig; account: ResolvedLineAccount }): {
+function resolveLineInboundRoute(params: { source: EventSource; cfg: PlayerOneConfig; account: ResolvedLineAccount }): {
   userId?: string;
   groupId?: string;
   roomId?: string;
@@ -220,7 +220,7 @@ function resolveLineGroupSystemPrompt(
 }
 
 async function finalizeLineInboundContext(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   account: ResolvedLineAccount;
   event: MessageEvent | PostbackEvent;
   route: LineRouteInfo;
@@ -439,7 +439,7 @@ export async function buildLineMessageContext(params: BuildLineMessageContextPar
 
 export async function buildLinePostbackContext(params: {
   event: PostbackEvent;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   account: ResolvedLineAccount;
   commandAuthorized: boolean;
 }) {

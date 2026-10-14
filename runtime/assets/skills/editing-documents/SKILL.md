@@ -4,7 +4,7 @@ description: "Router for drafting or editing written documents in chat: letters,
 keywords: [write document, edit document, draft, report, proposal, letter, article, cv, proofread, polish, writing style, export]
 tags: [router, writing, editing, documents, tone, preview, delivery]
 metadata:
-  easy:
+  player-one:
     emoji: "📝"
 disable-model-invocation: true
 tier: deferred

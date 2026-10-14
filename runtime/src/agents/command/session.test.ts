@@ -2,11 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
-import { clearSessionStoreCacheForTest, CURRENT_EASY_SESSION_VERSION } from "../../config/sessions.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { clearSessionStoreCacheForTest, CURRENT_PLAYER_ONE_SESSION_VERSION } from "../../config/sessions.js";
 import { resolveSession } from "./session.js";
 
-describe("resolveSession Easy metadata", () => {
+describe("resolveSession Player One metadata", () => {
   let tempDir: string;
   let storePath: string;
 
@@ -21,10 +21,10 @@ describe("resolveSession Easy metadata", () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  function config(): EasyConfig {
+  function config(): PlayerOneConfig {
     return {
       session: { store: storePath, reset: { mode: "idle", idleMinutes: 1 } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
   it("versions a new conversation identity created from a stale legacy row", () => {
@@ -57,7 +57,7 @@ describe("resolveSession Easy metadata", () => {
     expect(result.sessionId).not.toBe("legacy-session");
     expect(result.sessionEntry).toMatchObject({
       sessionId: result.sessionId,
-      easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+      playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       systemSent: false,
       totalTokensFresh: false,
       compactionCount: 0,
@@ -87,6 +87,6 @@ describe("resolveSession Easy metadata", () => {
     const result = resolveSession({ cfg: config(), sessionKey });
 
     expect(result.isNewSession).toBe(false);
-    expect(result.sessionEntry?.easySessionVersion).toBeUndefined();
+    expect(result.sessionEntry?.playerOneSessionVersion).toBeUndefined();
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { applyModelDefaults } from "./defaults.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 
 describe("applyModelDefaults", () => {
   function buildProxyProviderConfig(overrides?: { contextWindow?: number; maxTokens?: number }) {
@@ -27,7 +27,7 @@ describe("applyModelDefaults", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
   }
 
   function buildMistralProviderConfig(overrides: { modelId: string; contextWindow: number; maxTokens: number }) {
@@ -52,14 +52,14 @@ describe("applyModelDefaults", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
   }
 
   it("labels an allowlisted row with the alias the catalogue gives it", () => {
     const aliased = realCatalogue.where("a row with an alias", (row) => row.alias !== undefined);
     const cfg = {
       agents: { defaults: { models: { [aliased.ref]: {} } } },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const next = applyModelDefaults(cfg);
 
@@ -70,7 +70,7 @@ describe("applyModelDefaults", () => {
     const aliased = realCatalogue.where("a row with an alias", (row) => row.alias !== undefined);
     const cfg = {
       agents: { defaults: { models: { [aliased.ref]: { alias: "Mine" } } } },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const next = applyModelDefaults(cfg);
 
@@ -81,7 +81,7 @@ describe("applyModelDefaults", () => {
     const aliased = realCatalogue.where("a row with an alias", (row) => row.alias !== undefined);
     const cfg = {
       agents: { defaults: { models: { [aliased.ref]: { alias: "" } } } },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const next = applyModelDefaults(cfg);
 
@@ -100,7 +100,7 @@ describe("applyModelDefaults", () => {
             models: { [flagship.ref]: {}, [describer.ref]: {}, "not-curated/some-model": {} },
           },
         },
-      } satisfies EasyConfig;
+      } satisfies PlayerOneConfig;
 
       const next = applyModelDefaults(cfg);
       const models = next.agents?.defaults?.models;
@@ -154,7 +154,7 @@ describe("applyModelDefaults", () => {
 
   it("gives a stale mistral row the catalogue does not name the default output cap", () => {
     const next = applyModelDefaults(
-      buildMistralProviderConfig({ modelId: "easy-uncatalogued-model", contextWindow: 262_144, maxTokens: 262_144 }),
+      buildMistralProviderConfig({ modelId: "player-one-uncatalogued-model", contextWindow: 262_144, maxTokens: 262_144 }),
     );
     expect(next.models?.providers?.mistral?.models?.[0]?.maxTokens).toBe(8192);
   });
@@ -189,7 +189,7 @@ describe("applyModelDefaults", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const next = applyModelDefaults(cfg);
     const provider = next.models?.providers?.anthropic;

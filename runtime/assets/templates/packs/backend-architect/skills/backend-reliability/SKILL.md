@@ -2,7 +2,7 @@
 name: backend-reliability
 parent: backend-core
 description: "Hard-won reliability: burn-rate alerting, retry budgets, metastable failure, deadline propagation, and runbooks on-call actually use."
-metadata: {"easy": {"emoji": "🛡️", "always": false}}
+metadata: {"player-one": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

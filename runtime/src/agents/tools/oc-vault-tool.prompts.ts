@@ -1,7 +1,7 @@
 // Split out of `oc-vault-tool.ts` by chunk 18 (the operator-visible wording).
 // Bodies are the original lines, unchanged.
 
-import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../../canon/env-names.js";
+import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../../canon/env-names.js";
 import { getProject } from "../../projects/store.js";
 import type { VaultToolContext } from "../../vault/access.js";
 import type { VaultSearchResult } from "../../vault/service.js";
@@ -10,7 +10,7 @@ import { getAgentProfile } from "../registry/profiles.js";
 
 export const VAULT_USE_HELP = {
   skill: "vault-router",
-  instruction: "Load vault-router for candidate selection, easy-vault command use, permission and migration guidance.",
+  instruction: "Load vault-router for candidate selection, player-one-vault command use, permission and migration guidance.",
 } as const;
 
 export function vaultReviewPath(requestId: string): string {
@@ -35,7 +35,7 @@ export function vaultReviewPath(requestId: string): string {
  * where it sits.
  */
 export const VAULT_PENDING_NEXT =
-  "Approval is pending. End this turn cleanly. The request is waiting for the operator in Easy, in this chat and in their notifications. Do not describe where it appears on screen: you cannot see their screen, the layout differs by channel, and the request is not rendered at all outside Easy. Easy resumes this chat when it is approved or denied, so do not poll access_request_status, do not submit the request again, and do not ask the person to repeat the task. The callback reaches the chat that asked most recently: if you requested this same item from another chat, that chat is not resumed and can check access_request_status for the outcome.";
+  "Approval is pending. End this turn cleanly. The request is waiting for the operator in Player One, in this chat and in their notifications. Do not describe where it appears on screen: you cannot see their screen, the layout differs by channel, and the request is not rendered at all outside Player One. Player One resumes this chat when it is approved or denied, so do not poll access_request_status, do not submit the request again, and do not ask the person to repeat the task. The callback reaches the chat that asked most recently: if you requested this same item from another chat, that chat is not resumed and can check access_request_status for the outcome.";
 
 /**
  * What an agent-sealed binding cannot do (#607).
@@ -53,7 +53,7 @@ export const VAULT_AGENT_BINDING_SCOPE =
 
 export function vaultReviewUrl(requestId: string): string {
   const path = vaultReviewPath(requestId);
-  const origin = readEasyEnv(process.env, EASY_GATEWAY_LISTEN_URL_ENV);
+  const origin = readPlayerOneEnv(process.env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
   if (!origin) {
     return path;
   }
@@ -101,7 +101,7 @@ export function reasonSuffix(reason: string | undefined): string {
 }
 
 export function operatorReviewCallToAction(requestId: string): string {
-  return `Please approve or deny this request in Easy: ${vaultReviewUrl(requestId)}`;
+  return `Please approve or deny this request in Player One: ${vaultReviewUrl(requestId)}`;
 }
 
 export function useRequestQuestion(input: {

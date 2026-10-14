@@ -21,21 +21,21 @@ const ROOT_COMMANDS_WITH_SUBCOMMANDS = new Set([
 const ROOT_COMMANDS_HINT = "Hint: commands suffixed with * have subcommands. Run <command> --help for details.";
 
 const EXAMPLES = [
-  ["openclaw models --help", "Show detailed help for the models command."],
-  ["openclaw channels login --verbose", "Link personal WhatsApp Web and show QR + connection logs."],
+  ["1p models --help", "Show detailed help for the models command."],
+  ["1p channels login --verbose", "Link personal WhatsApp Web and show QR + connection logs."],
   [
-    'openclaw message send --target +15555550123 --message "Hi" --json',
+    '1p message send --target +15555550123 --message "Hi" --json',
     "Send via your web session and print JSON result.",
   ],
-  ["openclaw gateway --port 18789", "Run the WebSocket Gateway locally."],
-  ["openclaw --dev gateway", "Run a dev Gateway (isolated state/config) on ws://127.0.0.1:19001."],
-  ["openclaw gateway --force", "Kill anything bound to the default gateway port, then start it."],
-  ["openclaw gateway ...", "Gateway control via WebSocket."],
+  ["1p gateway --port 18789", "Run the WebSocket Gateway locally."],
+  ["1p --dev gateway", "Run a dev Gateway (isolated state/config) on ws://127.0.0.1:19001."],
+  ["1p gateway --force", "Kill anything bound to the default gateway port, then start it."],
+  ["1p gateway ...", "Gateway control via WebSocket."],
   [
-    'openclaw agent --to +15555550123 --message "Run summary" --deliver',
+    '1p agent --to +15555550123 --message "Run summary" --deliver',
     "Talk directly to the agent using the Gateway; optionally send the WhatsApp reply.",
   ],
-  ['openclaw message send --channel telegram --target @mychat --message "Hi"', "Send via your Telegram bot."],
+  ['1p message send --channel telegram --target @mychat --message "Hi"', "Send via your Telegram bot."],
 ] as const;
 
 export function configureProgramHelp(program: Command, ctx: ProgramContext) {
@@ -45,11 +45,11 @@ export function configureProgramHelp(program: Command, ctx: ProgramContext) {
     .version(ctx.programVersion)
     .option(
       "--dev",
-      "Dev profile: isolate state under ~/.openclaw-dev, default gateway port 19001, and shift derived ports (browser/canvas)",
+      "Dev profile: isolate state under ~/.player-one-dev, default gateway port 19001, and shift derived ports (browser/canvas)",
     )
     .option(
       "--profile <name>",
-      "Use a named profile (isolates EASY_STATE_DIR/EASY_CONFIG_PATH under ~/.openclaw-<name>)",
+      "Use a named profile (isolates PLAYER_ONE_STATE_DIR/PLAYER_ONE_CONFIG_PATH under ~/.player-one-<name>)",
     )
     .option(
       "--log-level <level>",

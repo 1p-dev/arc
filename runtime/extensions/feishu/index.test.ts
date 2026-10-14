@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyPluginApi } from "./runtime-api.js";
+import type { PlayerOnePluginApi } from "./runtime-api.js";
 
 const registerFeishuDocToolsMock = vi.hoisted(() => vi.fn());
 const registerFeishuChatToolsMock = vi.hoisted(() => vi.fn());
@@ -57,7 +57,7 @@ describe("feishu plugin register", () => {
       on: vi.fn(),
       config: {},
       registrationMode: "full",
-    } as unknown as EasyPluginApi;
+    } as unknown as PlayerOnePluginApi;
 
     plugin.register(api);
 

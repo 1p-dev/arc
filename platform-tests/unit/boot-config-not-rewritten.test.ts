@@ -16,7 +16,7 @@ import { realCatalogue } from "../../runtime/test/helpers/models.js";
  * The POSITIVE pin for "the runtime rewrites an operator's config only through
  * listed, gated boot writers".
  *
- * Two boot scrubs used to edit `openclaw.json` on every start: the curated-model
+ * Two boot scrubs used to edit `1p.json` on every start: the curated-model
  * scrub (which deleted the old injector's `models[]` rows and mirrored the
  * cloud-ollama key into a credentials file) and the provider-connection scrub
  * with its credential migration, which moved an inline credential into the auth
@@ -29,7 +29,7 @@ import { realCatalogue } from "../../runtime/test/helpers/models.js";
  * refresh), and it is removed. Only such rows: a row the catalogue does not name
  * is the operator's own and stays. Before the config is written, every removed
  * row is copied, exactly as written, into
- * `<state dir>/openclaw.removed-model-rows.<date>.json`. The cloud-ollama key and
+ * `<state dir>/player-one.removed-model-rows.<date>.json`. The cloud-ollama key and
  * an inline credential are never touched, and with nothing to remove nothing is
  * written at all.
  *
@@ -44,7 +44,7 @@ import { realCatalogue } from "../../runtime/test/helpers/models.js";
  * that makes it a no-op on this fixture, so this test says "nothing wrote"
  * rather than "nothing ran":
  *
- *  - `reconcileDevFakeProvider` -- env-gated dev fixture (EASY_DEV_FAKE_PROVIDER,
+ *  - `reconcileDevFakeProvider` -- env-gated dev fixture (PLAYER_ONE_DEV_FAKE_PROVIDER,
  *    deleted below). With the flag off it only removes dev-fake entries, and
  *    this fixture has none, so it declines. That is ALL this file says about
  *    it. It is not an inert writer: with the flag ON -- which is mai, and no
@@ -65,7 +65,7 @@ import { realCatalogue } from "../../runtime/test/helpers/models.js";
  *    catalogue row (the fixture carries one), keeping a dated copy first. That
  *    removal is the one write the full fixture below is expected to cause.
  *    Runtime-owned since chunk 11 (`runtime/src/catalog/model-routing-check.ts`);
- *    the boot chain still reaches it through the `easy-model-routing-check` seam.
+ *    the boot chain still reaches it through the `player-one-model-routing-check` seam.
  *  - `ensureCoreAgents` -- the agent provisioning sweep, named here on
  *    2026-08-29. It is the one writer in the chain that is SUPPOSED to write:
  *    it registers the core agents, resolves every agent's tool policy and
@@ -82,7 +82,7 @@ import { realCatalogue } from "../../runtime/test/helpers/models.js";
  *    returns SKIP_WRITE when they match. The shapes that made it write for ever
  *    -- an Engram key outside the canonical seven, an unknown key on any entry
  *    -- are in `agent-provision-boot-idempotency.test.ts`.
- *  - the `plugin-data-migration` pass (`runtime/src/gateway/easy-boot.ts`) -- NOT
+ *  - the `plugin-data-migration` pass (`runtime/src/gateway/player-one-boot.ts`) -- NOT
  *    EXERCISABLE IN ISOLATION: it is written inline in the boot body rather than
  *    in a module this test can import, so the list is complete but the run below
  *    is five of six. It is SKIP_WRITE unless `pluginData` exists (it does not
@@ -108,7 +108,7 @@ const CURATED_ROW = {
 };
 // A row the catalogue does not name: the operator's own, which stays.
 const OPERATOR_ROW = {
-  id: "easy-operator-model",
+  id: "player-one-operator-model",
   name: "Operator Model",
   api: "anthropic-messages",
   contextWindow: 100_000,
@@ -185,7 +185,7 @@ function makeLogger() {
   return { lines, info: (m: string) => lines.push(m), warn: (m: string) => lines.push(m) };
 }
 
-/** The boot chain's config writers, in boot order (runtime/src/gateway/easy-boot.ts).
+/** The boot chain's config writers, in boot order (runtime/src/gateway/player-one-boot.ts).
  *  Errors are captured rather than thrown for the same reason boot captures
  *  them -- and asserted on, so a step that blew up cannot read as a no-op. */
 async function runBootConfigWriters(): Promise<{
@@ -213,21 +213,21 @@ beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "boot-config-untouched-"));
   stateDir = path.join(tmpDir, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  configPath = path.join(stateDir, "openclaw.json");
+  configPath = path.join(stateDir, "1p.json");
   for (const key of [
-    "EASY_CONFIG_PATH",
-    "EASY_STATE_DIR",
-    "EASY_DEV_FAKE_PROVIDER",
+    "PLAYER_ONE_CONFIG_PATH",
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_DEV_FAKE_PROVIDER",
     "HOME",
     "USERPROFILE",
   ]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_CONFIG_PATH = configPath;
-  process.env.EASY_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   process.env.HOME = tmpDir;
   process.env.USERPROFILE = tmpDir;
-  delete process.env.EASY_DEV_FAKE_PROVIDER;
+  delete process.env.PLAYER_ONE_DEV_FAKE_PROVIDER;
 });
 
 afterEach(() => {
@@ -239,7 +239,7 @@ afterEach(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-describe("the boot chain does not rewrite openclaw.json", () => {
+describe("the boot chain does not rewrite 1p.json", () => {
   it("removes only the catalogue's own row, keeps a dated copy, and leaves every other byte as written", async () => {
     writeFixture();
     const { errors } = await runBootConfigWriters();
@@ -287,8 +287,8 @@ describe("the boot chain does not rewrite openclaw.json", () => {
   });
 
   it("writes no pre-scrub config snapshot beside the config", async () => {
-    // Both retired scrubs kept a bounded ring of `openclaw.pre-scrub.*` /
-    // `openclaw.pre-conn-scrub.*` copies under `config-backups`, so their
+    // Both retired scrubs kept a bounded ring of `player-one.pre-scrub.*` /
+    // `player-one.pre-conn-scrub.*` copies under `config-backups`, so their
     // absence is a second, independent signal that neither pass ran.
     writeFixture();
     await runBootConfigWriters();
@@ -323,7 +323,7 @@ describe("the boot chain does not rewrite openclaw.json", () => {
     writeFixture();
     const log = makeLogger();
     await ensureCoreAgents(log);
-    expect(log.lines.join("\n")).toContain("agent-provision: updated openclaw.json");
+    expect(log.lines.join("\n")).toContain("agent-provision: updated 1p.json");
 
     const before = snapshot();
     fs.utimesSync(configPath, FIXED_MTIME, FIXED_MTIME);
@@ -334,7 +334,7 @@ describe("the boot chain does not rewrite openclaw.json", () => {
 
     expect(after.bytes).toBe(backdated.bytes);
     expect(after.mtimeMs).toBe(backdated.mtimeMs);
-    expect(second.lines.join("\n")).not.toContain("failed to write openclaw.json");
+    expect(second.lines.join("\n")).not.toContain("failed to write 1p.json");
 
     const config = JSON.parse(before.bytes);
     expect(config.models.providers.anthropic.models).toEqual([CURATED_ROW, OPERATOR_ROW]);
@@ -350,14 +350,14 @@ describe("the boot chain does not rewrite openclaw.json", () => {
     // one is read rather than guessed. `writer=unlabelled` is the honest answer
     // for a caller that did not say.
     // The line goes out through the config/io subsystem logger, whose console
-    // output is silent under vitest unless EASY_TEST_CONSOLE asks for it.
+    // output is silent under vitest unless PLAYER_ONE_TEST_CONSOLE asks for it.
     const lines: string[] = [];
     const restore = console.warn;
     console.warn = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); };
     try {
       writeFixture();
-      process.env.EASY_TEST_CONFIG_OVERWRITE_LOG = "1";
-      process.env.EASY_TEST_CONSOLE = "1";
+      process.env.PLAYER_ONE_TEST_CONFIG_OVERWRITE_LOG = "1";
+      process.env.PLAYER_ONE_TEST_CONSOLE = "1";
       await mutateConfigFile(
         (config: Record<string, unknown>) => {
           const models = config.models as { providers: Record<string, unknown> };
@@ -368,8 +368,8 @@ describe("the boot chain does not rewrite openclaw.json", () => {
       );
     } finally {
       console.warn = restore;
-      delete process.env.EASY_TEST_CONFIG_OVERWRITE_LOG;
-      delete process.env.EASY_TEST_CONSOLE;
+      delete process.env.PLAYER_ONE_TEST_CONFIG_OVERWRITE_LOG;
+      delete process.env.PLAYER_ONE_TEST_CONSOLE;
     }
     const overwrite = lines.find((line) => line.includes("Config overwrite:"));
     expect(overwrite, `no Config overwrite line in: ${lines.join(" | ")}`).toBeDefined();

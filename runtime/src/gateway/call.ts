@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
-import type { EasyConfig } from "../config/config.js";
+import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../canon/env-names.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig, resolveConfigPath, resolveGatewayPort, resolveStateDir } from "../config/config.js";
 import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
@@ -37,7 +37,7 @@ type CallGatewayBaseOptions = {
   token?: string;
   password?: string;
   tlsFingerprint?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   method: string;
   params?: unknown;
   expectFinal?: boolean;
@@ -172,7 +172,7 @@ export function ensureExplicitGatewayAuth(params: {
 /**
  * True when a ws/wss/http/https URL targets a loopback host (127.0.0.1, ::1,
  * localhost, and mapped forms). Used to keep embedded self-connections on
- * loopback even when OPENCLAW_GATEWAY_URL names the runtime's public origin.
+ * loopback even when PLAYER_ONE_GATEWAY_LISTEN_URL names the runtime's public origin.
  */
 function isLoopbackWebSocketUrl(url: string): boolean {
   try {
@@ -184,7 +184,7 @@ function isLoopbackWebSocketUrl(url: string): boolean {
 
 export function buildGatewayConnectionDetails(
   options: {
-    config?: EasyConfig;
+    config?: PlayerOneConfig;
     url?: string;
     configPath?: string;
     urlSource?: "cli" | "env";
@@ -202,7 +202,7 @@ export function buildGatewayConnectionDetails(
   // Self-connections should always target loopback; bind mode only controls listener exposure.
   const localUrl = `${scheme}://127.0.0.1:${localPort}`;
   // Distinguish a CLI/explicit --url override (trusted, honored as-is) from an
-  // OPENCLAW_GATEWAY_URL env override. On the gateway-call path,
+  // PLAYER_ONE_GATEWAY_LISTEN_URL env override. On the gateway-call path,
   // resolveGatewayCallContext has already merged the override into options.url and
   // records its origin in options.urlSource; on direct (diagnostic) calls we read
   // the env var ourselves. We must key on urlSource, not on options.url alone,
@@ -214,9 +214,9 @@ export function buildGatewayConnectionDetails(
       ? optionUrlOverride
       : cliUrlOverride
         ? undefined
-        : readEasyEnv(process.env, EASY_GATEWAY_LISTEN_URL_ENV);
-  const allowPrivateWs = process.env.EASY_ALLOW_INSECURE_PRIVATE_WS === "1";
-  // OPENCLAW_GATEWAY_URL is the runtime's PUBLIC origin, set on every deployment so
+        : readPlayerOneEnv(process.env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
+  const allowPrivateWs = process.env.PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS === "1";
+  // PLAYER_ONE_GATEWAY_LISTEN_URL is the runtime's PUBLIC origin, set on every deployment so
   // the UI/sidecar and external links can reach the runtime. It must NOT be used as a
   // self-connection target: embedded agents and plugins run inside the runtime process
   // and have to self-connect via loopback. On Kubernetes a public https/wss endpoint
@@ -240,7 +240,7 @@ export function buildGatewayConnectionDetails(
   const url = urlOverride || remoteUrl || localUrl;
   const urlSource = urlOverride
     ? urlSourceHint === "env"
-      ? "env OPENCLAW_GATEWAY_URL"
+      ? "env PLAYER_ONE_GATEWAY_LISTEN_URL"
       : "cli --url"
     : remoteUrl
       ? "config gateway.remote.url"
@@ -268,7 +268,7 @@ export function buildGatewayConnectionDetails(
         "- or use Tailscale Serve/Funnel for HTTPS remote access",
         allowPrivateWs
           ? undefined
-          : "Break-glass (trusted private networks only): set EASY_ALLOW_INSECURE_PRIVATE_WS=1",
+          : "Break-glass (trusted private networks only): set PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS=1",
 
         "Docs: https://docs.openclaw.ai/gateway/remote",
       ].join("\n"),
@@ -302,7 +302,7 @@ type GatewayRemoteSettings = {
 };
 
 type ResolvedGatewayCallContext = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   configPath: string;
   isRemoteMode: boolean;
   remote?: GatewayRemoteSettings;
@@ -335,7 +335,7 @@ function resolveGatewayCallContext(opts: CallGatewayBaseOptions): ResolvedGatewa
   const isRemoteMode = config.gateway?.mode === "remote";
   const remote = isRemoteMode ? (config.gateway?.remote as GatewayRemoteSettings | undefined) : undefined;
   const cliUrlOverride = trimToUndefined(opts.url);
-  const envUrlOverride = cliUrlOverride ? undefined : readEasyEnv(process.env, EASY_GATEWAY_LISTEN_URL_ENV);
+  const envUrlOverride = cliUrlOverride ? undefined : readPlayerOneEnv(process.env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
   const urlOverride = cliUrlOverride ?? envUrlOverride;
   const urlOverrideSource = cliUrlOverride ? "cli" : envUrlOverride ? "env" : undefined;
   const remoteUrl = trimToUndefined(remote?.url);
@@ -366,7 +366,7 @@ function ensureRemoteModeUrlConfigured(context: ResolvedGatewayCallContext): voi
 }
 
 async function resolveGatewaySecretInputString(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   value: unknown;
   path: string;
   env: NodeJS.ProcessEnv;
@@ -431,7 +431,7 @@ function isSupportedGatewaySecretInputPath(path: string): path is SupportedGatew
   );
 }
 
-function readGatewaySecretInputValue(config: EasyConfig, path: SupportedGatewaySecretInputPath): unknown {
+function readGatewaySecretInputValue(config: PlayerOneConfig, path: SupportedGatewaySecretInputPath): unknown {
   if (path === "gateway.auth.token") {
     return config.gateway?.auth?.token;
   }
@@ -444,7 +444,7 @@ function readGatewaySecretInputValue(config: EasyConfig, path: SupportedGatewayS
   return config.gateway?.remote?.password;
 }
 
-function hasConfiguredGatewaySecretRef(config: EasyConfig, path: SupportedGatewaySecretInputPath): boolean {
+function hasConfiguredGatewaySecretRef(config: PlayerOneConfig, path: SupportedGatewaySecretInputPath): boolean {
   return Boolean(
     resolveSecretInputRef({
       value: readGatewaySecretInputValue(config, path),
@@ -456,7 +456,7 @@ function hasConfiguredGatewaySecretRef(config: EasyConfig, path: SupportedGatewa
 function resolveGatewayCredentialsFromConfigOptions(params: {
   context: ResolvedGatewayCallContext;
   env: NodeJS.ProcessEnv;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
 }) {
   const { context, env, cfg } = params;
   return {
@@ -499,7 +499,7 @@ function localAuthModeAllowsGatewaySecretInputPath(params: {
 function gatewaySecretInputPathCanWin(params: {
   context: ResolvedGatewayCallContext;
   env: NodeJS.ProcessEnv;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   path: SupportedGatewaySecretInputPath;
 }): boolean {
   if (!hasConfiguredGatewaySecretRef(params.config, params.path)) {
@@ -516,7 +516,7 @@ function gatewaySecretInputPathCanWin(params: {
   ) {
     return false;
   }
-  const sentinel = `__OPENCLAW_GATEWAY_SECRET_REF_PROBE_${params.path.replaceAll(".", "_")}__`;
+  const sentinel = `__PLAYER_ONE_GATEWAY_SECRET_REF_PROBE_${params.path.replaceAll(".", "_")}__`;
   const probeConfig = structuredClone(params.config);
   for (const candidatePath of ALL_GATEWAY_SECRET_INPUT_PATHS) {
     if (!hasConfiguredGatewaySecretRef(probeConfig, candidatePath)) {
@@ -559,7 +559,7 @@ function gatewaySecretInputPathCanWin(params: {
  */
 async function resolveConfiguredGatewaySecretInputForCall(params: {
   context: ResolvedGatewayCallContext;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   path: SupportedGatewaySecretInputPath;
   env: NodeJS.ProcessEnv;
 }): Promise<string | undefined> {
@@ -582,7 +582,7 @@ async function resolveConfiguredGatewaySecretInputForCall(params: {
 }
 
 async function resolveConfiguredGatewaySecretInput(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   path: SupportedGatewaySecretInputPath;
   env: NodeJS.ProcessEnv;
 }): Promise<string | undefined> {
@@ -620,7 +620,7 @@ async function resolveConfiguredGatewaySecretInput(params: {
 }
 
 function assignResolvedGatewaySecretInput(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   path: SupportedGatewaySecretInputPath;
   value: string | undefined;
 }): void {
@@ -651,8 +651,8 @@ function assignResolvedGatewaySecretInput(params: {
 async function resolvePreferredGatewaySecretInputs(params: {
   context: ResolvedGatewayCallContext;
   env: NodeJS.ProcessEnv;
-  config: EasyConfig;
-}): Promise<EasyConfig> {
+  config: PlayerOneConfig;
+}): Promise<PlayerOneConfig> {
   let nextConfig = params.config;
   for (const path of ALL_GATEWAY_SECRET_INPUT_PATHS) {
     if (
@@ -736,7 +736,7 @@ async function resolveGatewayCredentialsFromConfigWithSecretInputs(params: {
 }
 
 export async function resolveGatewayCredentialsWithSecretInputs(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   explicitAuth?: ExplicitGatewayAuth;
   urlOverride?: string;
   urlOverrideSource?: "cli" | "env";

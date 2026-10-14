@@ -55,7 +55,7 @@ const CATEGORY_LABEL: Record<SkillCategory, string> = {
   custom: "Custom",
 };
 const CATEGORY_DESCRIPTION: Record<SkillCategory, string> = {
-  system: "Built-in platform skills shipped with Easy.",
+  system: "Built-in platform skills shipped with Player One.",
   custom: "Skills you've added or built yourself.",
 };
 

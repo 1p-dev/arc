@@ -1,7 +1,7 @@
 // Moved out of `plugin/src/hooks/agent-bootstrap.ts` by plugin-migration chunk 22, body verbatim.
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import type { EasyPluginApi } from "../../plugins/types.js";
+import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import {
   FORCE_DISABLED_FILES,
@@ -16,21 +16,21 @@ import { resolveRoleHint } from "../prompt-config/roles.js";
 /**
  * Filter and inject bootstrap files based on each agent's prompt config.
  *
- *   - drops files Easy flagged as missing on disk
+ *   - drops files Player One flagged as missing on disk
  *   - drops the force-disabled list (SOUL.md / IDENTITY.md / TOOLS.md —
- *     plugin owns these via the custom-mode prompt builder, Easy's
+ *     plugin owns these via the custom-mode prompt builder, Player One's
  *     built-in renderer should not see them)
  *   - drops standard files (AGENTS.md, ROLE.md, MEMORY.md, etc.) when the
  *     per-agent prompt-config toggle is off
  *   - injects enabled custom files from the workspace, plus ROLE.md when
- *     the config has it enabled (ROLE.md is NOT a standard Easy
+ *     the config has it enabled (ROLE.md is NOT a standard Player One
  *     bootstrap file so it needs explicit injection here)
  *
- * Deduplicates by absolute path because Easy evaluates the plugin
+ * Deduplicates by absolute path because Player One evaluates the plugin
  * twice (hooks context + runtime context) and this hook fires once per
  * eval — without dedup the same custom file is appended on each call.
  */
-export function installAgentBootstrapHook(api: EasyPluginApi): void {
+export function installAgentBootstrapHook(api: PlayerOnePluginApi): void {
   api.registerHook(
     "agent:bootstrap",
     async (event: any) => {
@@ -74,7 +74,7 @@ export function installAgentBootstrapHook(api: EasyPluginApi): void {
       });
 
       // Inject enabled custom files from workspace.
-      // Deduplicate by absolute path -- Easy evaluates the plugin twice
+      // Deduplicate by absolute path -- Player One evaluates the plugin twice
       // (hooks context + runtime context), so this hook can fire twice per
       // bootstrap call.  Without dedup the same custom file gets appended
       // on each invocation.
@@ -82,7 +82,7 @@ export function installAgentBootstrapHook(api: EasyPluginApi): void {
         (ctx.bootstrapFiles as any[]).map((f: any) => (typeof f.path === "string" ? f.path : "")),
       );
 
-      // ROLE.md is not a standard Easy bootstrap file, so we inject it
+      // ROLE.md is not a standard Player One bootstrap file, so we inject it
       // as a custom file when the config has it enabled.
       const customPaths = getEnabledCustomFiles(config);
       if (isBootstrapFileEnabled(config, "ROLE.md")) {

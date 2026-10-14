@@ -30,7 +30,7 @@ import {
  * Skipped where Playwright's headless shell is not installed.
  */
 
-const NODE_ID = "rider-browser-chromium";
+const NODE_ID = "sidekick-browser-chromium";
 const SESSION_KEY = "agent:main:relay-route";
 
 const PAGE = `<!doctype html>

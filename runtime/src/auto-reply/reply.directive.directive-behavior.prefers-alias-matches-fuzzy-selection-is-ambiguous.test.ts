@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
 import { recommendedModelForProvider } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 import { drainSystemEvents } from "../infra/system-events.js";
@@ -96,7 +96,7 @@ function makeMoonshotConfig(home: string, storePath: string) {
       },
     },
     session: { store: storePath },
-  } as unknown as EasyConfig);
+  } as unknown as PlayerOneConfig);
 }
 
 describe("directive behavior", () => {
@@ -252,7 +252,7 @@ describe("directive behavior", () => {
           seedLegacyModelRouting({
             ...testCase.config,
             session: { store: testCase.storePath },
-          } as unknown as EasyConfig),
+          } as unknown as PlayerOneConfig),
         );
         assertModelSelection(testCase.storePath, testCase.expected);
       }
@@ -321,7 +321,7 @@ describe("directive behavior", () => {
       // Auth resolution is single-store by default: it reads ONE canonical
       // HOME-relative file rather than the per-agent copy. Ask the platform
       // resolver where the store lives instead of rebuilding the layout here.
-      const authStorePath = resolveAuthStorePath(path.join(home, ".openclaw", "agents", "main", "agent"));
+      const authStorePath = resolveAuthStorePath(path.join(home, ".1p", "agents", "main", "agent"));
       await fs.mkdir(path.dirname(authStorePath), {
         recursive: true,
         mode: 0o700,

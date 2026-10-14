@@ -2,7 +2,7 @@
 name: opencode-setup
 description: "Install and set up OpenCode on this instance as a coding harness, in chat through acpx and as the opencode CLI: install it, enable the ACP runtime, connect a provider with the user's permission, and verify. Triggers: set up or install OpenCode, use OpenCode here, enable the OpenCode coding agent."
 metadata:
-  easy:
+  player-one:
     emoji: "⌥"
 tier: deferred
 tags: [coding, opencode, setup, install, acp, acpx, onboarding, harness]
@@ -52,7 +52,7 @@ oc_acpx_setup({ agent: "opencode" })
 ```
 
 Idempotently turns on the acpx runtime + `acp` config via the sanctioned writer (never
-hand-edit `openclaw.json`). **Read its `nextStep`** — it says exactly what's left.
+hand-edit `1p.json`). **Read its `nextStep`** — it says exactly what's left.
 A first-time enable needs a runtime restart, which the runtime schedules itself and
 defers while runs are in flight (up to 5 minutes): `backendRegistered: false` means
 "written, waiting for that restart", and ACP spawns fail until it lands. Wait for it
@@ -94,7 +94,7 @@ policy. The acpx adapter command (`opencode acp`) is built in.
 
 ## Do not
 
-- **Don't hand-edit `openclaw.json`** — use `oc_acpx_setup`.
+- **Don't hand-edit `1p.json`** — use `oc_acpx_setup`.
 - **Don't connect a provider without an explicit yes** this turn.
 - **Don't install acpx** — it's baked. Only the `opencode` CLI installs on demand.
 - **Don't copy credentials between harnesses** — OpenCode's logins are its own.

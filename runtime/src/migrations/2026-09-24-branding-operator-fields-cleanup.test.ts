@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { brandingFile } from "../branding/paths.js";
 import { LEGACY_USER_AVATAR_FILE } from "../branding/spec.js";
-import { closeEasyDb, getEasyDb } from "../easy-db/database.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { readLegacyOperatorSiteSettings, writeSiteSettings } from "../platform/site-settings.js";
@@ -18,8 +18,8 @@ import {
   BRANDING_OPERATOR_FIELDS_KEPT_DAYS,
   createBrandingOperatorFieldsCleanupMigration,
 } from "./2026-09-24-branding-operator-fields-cleanup.js";
-import { EASY_MIGRATIONS, easyMigrationMarkerKey, prepareEasyMigrations, runEasyMigrations } from "./index.js";
-import type { EasyMigration, EasyMigrationLogger } from "./types.js";
+import { PLAYER_ONE_MIGRATIONS, playerOneMigrationMarkerKey, preparePlayerOneMigrations, runPlayerOneMigrations } from "./index.js";
+import type { PlayerOneMigration, PlayerOneMigrationLogger } from "./types.js";
 
 /**
  * The operator's old Branding fields go, once the move onto their card has
@@ -41,13 +41,13 @@ const cleanup = createBrandingOperatorFieldsCleanupMigration({ now: () => clock 
 
 /** Say the move completed `days` ago by the cleanup's clock. */
 function moveCompleted(daysAgo: number): void {
-  const key = easyMigrationMarkerKey(OPERATOR_CARD_FROM_BRANDING_ID);
-  const row = getEasyDb().prepare("SELECT value FROM easy_meta WHERE key = ?").get(key) as { value: string };
+  const key = playerOneMigrationMarkerKey(OPERATOR_CARD_FROM_BRANDING_ID);
+  const row = getPlayerOneDb().prepare("SELECT value FROM player_one_meta WHERE key = ?").get(key) as { value: string };
   const value = {
     ...(JSON.parse(row.value) as Record<string, unknown>),
     completedAt: new Date(clock - daysAgo * DAY_MS).toISOString(),
   };
-  getEasyDb().prepare("UPDATE easy_meta SET value = ? WHERE key = ?").run(JSON.stringify(value), key);
+  getPlayerOneDb().prepare("UPDATE player_one_meta SET value = ? WHERE key = ?").run(JSON.stringify(value), key);
 }
 
 const ONE_PIXEL_PNG = Buffer.from(
@@ -56,11 +56,11 @@ const ONE_PIXEL_PNG = Buffer.from(
 );
 const PICTURE = `data:image/png;base64,${ONE_PIXEL_PNG.toString("base64")}`;
 
-const ownershipKey = Symbol.for("openclaw.gatewayProcessOwnership");
+const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
 let stateDir: string;
 let previousStateDir: string | undefined;
 let lines: string[];
-const log: EasyMigrationLogger = { info: (line) => lines.push(line), warn: (line) => lines.push(`warn: ${line}`) };
+const log: PlayerOneMigrationLogger = { info: (line) => lines.push(line), warn: (line) => lines.push(`warn: ${line}`) };
 
 function settingsFile(): string {
   return path.join(stateDir, "site-settings.json");
@@ -90,20 +90,20 @@ function writeOldAvatar(): string {
   return file;
 }
 
-async function boot(migrations: readonly EasyMigration[]) {
-  const prepared = await prepareEasyMigrations({ migrations, log });
-  return runEasyMigrations({ migrations, log, prepared });
+async function boot(migrations: readonly PlayerOneMigration[]) {
+  const prepared = await preparePlayerOneMigrations({ migrations, log });
+  return runPlayerOneMigrations({ migrations, log, prepared });
 }
 
 function marked(id: string): boolean {
-  return Boolean(getEasyDb().prepare("SELECT 1 FROM easy_meta WHERE key = ?").get(easyMigrationMarkerKey(id)));
+  return Boolean(getPlayerOneDb().prepare("SELECT 1 FROM player_one_meta WHERE key = ?").get(playerOneMigrationMarkerKey(id)));
 }
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "branding-operator-cleanup-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
-  closeEasyDb();
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  closePlayerOneDb();
   setOrchestrationDbPathForTests(":memory:");
   claimGatewayProcessOwnership();
   lines = [];
@@ -114,18 +114,18 @@ afterEach(() => {
   delete (globalThis as Record<PropertyKey, unknown>)[ownershipKey];
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
-  closeEasyDb();
+  closePlayerOneDb();
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
 describe("the Branding operator fields cleanup", () => {
   it("is registered with the common runner, after the move it waits for", () => {
-    const ids = EASY_MIGRATIONS.map((entry) => entry.id);
+    const ids = PLAYER_ONE_MIGRATIONS.map((entry) => entry.id);
     expect(ids).toContain(BRANDING_OPERATOR_FIELDS_CLEANUP_ID);
     expect(BRANDING_OPERATOR_FIELDS_CLEANUP_ID > OPERATOR_CARD_FROM_BRANDING_ID).toBe(true);
     expect(BRANDING_OPERATOR_FIELDS_KEPT_DAYS).toBe(14);
@@ -209,9 +209,9 @@ describe("the Branding operator fields cleanup", () => {
   it("keeps the fields for a move whose marker says no readable completedAt", async () => {
     writeBranding({ userName: "Ada Example" });
     await boot([cardMigration]);
-    getEasyDb()
-      .prepare("UPDATE easy_meta SET value = ? WHERE key = ?")
-      .run(JSON.stringify({ outcome: "ran" }), easyMigrationMarkerKey(OPERATOR_CARD_FROM_BRANDING_ID));
+    getPlayerOneDb()
+      .prepare("UPDATE player_one_meta SET value = ? WHERE key = ?")
+      .run(JSON.stringify({ outcome: "ran" }), playerOneMigrationMarkerKey(OPERATOR_CARD_FROM_BRANDING_ID));
     clock += 365 * DAY_MS;
     expect((await boot([cleanup])).results[0]).toMatchObject({ outcome: "deferred" });
     expect(storedSettings()).toMatchObject({ userName: "Ada Example" });

@@ -2,7 +2,7 @@
 name: osint-dark-web-monitor
 parent: footprint-core
 description: "Defensive breach/leak/stealer-log monitoring — telling fresh infostealer compromise from recycled combolist noise, and what a hit actually means."
-metadata: {"easy":{"emoji":"🕸️","always":false}}
+metadata: {"player-one":{"emoji":"🕸️","always":false}}
 disable-model-invocation: true
 ---
 

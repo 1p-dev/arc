@@ -6,7 +6,7 @@ import {
 } from "./redact-snapshot.js";
 import { redactSnapshotTestHints as mainSchemaHints } from "./redact-snapshot.test-hints.js";
 import type { ConfigUiHints } from "./schema.js";
-import type { ConfigFileSnapshot } from "./types.easy.js";
+import type { ConfigFileSnapshot } from "./types.player-one.js";
 
 type TestSnapshot<TConfig extends Record<string, unknown>> = ConfigFileSnapshot & {
   parsed: TConfig;
@@ -16,7 +16,7 @@ type TestSnapshot<TConfig extends Record<string, unknown>> = ConfigFileSnapshot 
 
 function makeSnapshot<TConfig extends Record<string, unknown>>(config: TConfig, raw?: string): TestSnapshot<TConfig> {
   return {
-    path: "/home/user/.openclaw/config.json5",
+    path: "/home/user/.1p/config.json5",
     exists: true,
     raw: raw ?? JSON.stringify(config),
     parsed: config,

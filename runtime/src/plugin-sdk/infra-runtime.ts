@@ -26,11 +26,11 @@ export * from "../infra/local-file-access.js";
 export {
   createManagedTempDir,
   createManagedTempDirSync,
-  MANAGED_EASY_TMP_MAX_AGE_MS,
-  MANAGED_EASY_TMP_SUBDIRECTORY,
-  MANAGED_EASY_TMP_SWEEP_INTERVAL_MS,
+  MANAGED_PLAYER_ONE_TMP_MAX_AGE_MS,
+  MANAGED_PLAYER_ONE_TMP_SUBDIRECTORY,
+  MANAGED_PLAYER_ONE_TMP_SWEEP_INTERVAL_MS,
   reapStaleManagedTempEntries,
-  resolveManagedEasyTmpDir,
+  resolveManagedPlayerOneTmpDir,
   type ManagedTempReapResult,
 } from "../infra/managed-temp.js";
 export * from "../infra/map-size.js";
@@ -49,7 +49,7 @@ export * from "../infra/secret-file.js";
 export * from "../infra/secure-random.js";
 export * from "../infra/system-events.js";
 export * from "../infra/system-message.ts";
-export * from "../infra/tmp-easy-dir.js";
+export * from "../infra/tmp-player-one-dir.js";
 export * from "../infra/transport-ready.js";
 // Unified inbound-webhook registry (Plan 04): runtime-owned, surfaced to plugins
 // for read (webhook.list) + lifecycle (enable/disable, revoke). Deliberately a

@@ -1,1 +1,1 @@
-export * from "easy/plugin-sdk/diffs";
+export * from "player-one/plugin-sdk/diffs";

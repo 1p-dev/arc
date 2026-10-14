@@ -8,7 +8,7 @@ import type { GatewayClient } from "./server-methods/types.js";
  * as `internal.apiKeyCaller`, and never read from the wire. The harness is its
  * own contact (`contactId`, channel `mcp`, address `keyId`); what it says is
  * attributed to that contact, never to the operator
- * (planning/easy-mcp/README.md, decisions 3 and 5).
+ * (planning/player-one-mcp/README.md, decisions 3 and 5).
  */
 export type ApiKeyCaller = {
   /** The key's id (`ak_...`), also the harness contact's address on channel `mcp`. */

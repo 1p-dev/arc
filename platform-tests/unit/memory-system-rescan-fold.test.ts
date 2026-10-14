@@ -36,15 +36,15 @@ vi.mock("../../runtime/src/knowledge/fold-manager.js", async (importOriginal) =>
 
 beforeAll(async () => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "memory-rescan-fold-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "missing-openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "missing-1p.json");
   delete process.env.FOLD_URL;
   delete process.env.FOLD_TOKEN;
 
-  const { setOrchestrationDbPathForTests } = await import("../../runtime/src/easy-db/orchestration-store.js");
+  const { setOrchestrationDbPathForTests } = await import("../../runtime/src/player-one-db/orchestration-store.js");
   setOrchestrationDbPathForTests(path.join(stateDir, "orchestration.db"));
 });
 
@@ -56,7 +56,7 @@ beforeEach(() => {
 
 afterAll(async () => {
   const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import(
-    "../../runtime/src/easy-db/orchestration-store.js"
+    "../../runtime/src/player-one-db/orchestration-store.js"
   );
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
@@ -71,7 +71,7 @@ afterAll(async () => {
 });
 
 async function db(): Promise<DatabaseSync> {
-  const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+  const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
   return getOrchestrationDb();
 }
 

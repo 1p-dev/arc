@@ -6,7 +6,7 @@ tags: [gif, search, image, download, meme, animation]
 homepage: https://gifgrep.com
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "🧲",
         "requires": { "bins": ["gifgrep"] },
@@ -68,7 +68,7 @@ Providers
 
 - `--source auto|tenor|giphy`
 - Tenor can use its built-in demo access for low-volume searches.
-- Giphy and private Tenor credentials require `vault-use`. Run `easy-vault env GIPHY_API_KEY='vault:{item-id}' gifgrep ...` or the equivalent `TENOR_API_KEY` form; an existing grant works immediately, otherwise request access with `oc_vault`. Never persist the value in `.env` or a shell profile.
+- Giphy and private Tenor credentials require `vault-use`. Run `player-one-vault env GIPHY_API_KEY='vault:{item-id}' gifgrep ...` or the equivalent `TENOR_API_KEY` form; an existing grant works immediately, otherwise request access with `oc_vault`. Never persist the value in `.env` or a shell profile.
 
 Output
 

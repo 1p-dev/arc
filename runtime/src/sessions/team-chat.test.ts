@@ -308,7 +308,7 @@ describe("team chat transcript metadata", () => {
       timestamp: 123,
       idempotencyKey: "delivery-1:team-chat-guidance",
       provenance: { kind: "internal_system" },
-      openclawSystem: {
+      playerOneSystem: {
         type: "team-chat-guidance",
         rollupKey: "team-chat-guidance:thread-1",
         modelContextLimit: 1,

@@ -1,1 +1,1 @@
-export { normalizeGoogleModelId, parseGeminiAuth } from "easy/plugin-sdk/provider-google";
+export { normalizeGoogleModelId, parseGeminiAuth } from "player-one/plugin-sdk/provider-google";

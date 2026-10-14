@@ -1,5 +1,5 @@
-import type { EasyConfig } from "../config/config.js";
-import { loadEasyPlugins } from "../plugins/loader.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey } from "../plugins/runtime.js";
 import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "./bundled-providers.js";
 import { normalizeMediaProviderId } from "./provider-id.js";
@@ -25,7 +25,7 @@ export { normalizeMediaProviderId } from "./provider-id.js";
 
 export function buildMediaUnderstandingRegistry(
   overrides?: Record<string, MediaUnderstandingProvider>,
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
 ): Map<string, MediaUnderstandingProvider> {
   const registry = new Map<string, MediaUnderstandingProvider>();
   for (const provider of BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS) {
@@ -35,7 +35,7 @@ export function buildMediaUnderstandingRegistry(
   const pluginRegistry =
     (active?.mediaUnderstandingProviders?.length ?? 0) > 0 || getActivePluginRegistryKey() || !cfg
       ? active
-      : loadEasyPlugins({
+      : loadPlayerOnePlugins({
           config: cfg,
           activate: false,
           cache: false,

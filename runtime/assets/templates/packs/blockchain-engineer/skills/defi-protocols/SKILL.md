@@ -2,7 +2,7 @@
 name: defi-protocols
 parent: solidity-core
 description: "DeFi primitive field notes: AMM/lending/vault (ERC-4626) math, oracle composition, and the economic edge cases that actually drain protocols."
-metadata: {"easy": {"emoji": "💧", "always": false}}
+metadata: {"player-one": {"emoji": "💧", "always": false}}
 disable-model-invocation: true
 ---
 

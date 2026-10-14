@@ -1,5 +1,5 @@
 {
-  "name": "agency-agent-platform-tests",
+  "name": "player-one-platform-tests",
   "version": "0.1.0",
   "private": true,
   "description": "Platform test suites: the unit battery, the smoke harness and the shared test fixtures.",
@@ -14,7 +14,7 @@
     "postinstall": "node scripts/link-evals-node-modules.mjs"
   },
   "dependencies": {
-    "easy-test": "file:easy-test"
+    "player-one-test": "file:player-one-test"
   },
   "devDependencies": {
     "@types/node": "^25.3.3",

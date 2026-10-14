@@ -16,7 +16,7 @@
  * precisely the shape the path rule forbids: it cannot survive the module
  * moving, and it answers a different directory in every runtime.
  *
- * NOT `agents/workspace-templates.ts`. That module resolves openclaw's own
+ * NOT `agents/workspace-templates.ts`. That module resolves Player One's own
  * `bootstrap-templates` -- a different set of files, a different directory
  * name, staged by `scripts/copy-bootstrap-templates.ts`. The names are close
  * enough to be dangerous, so: `bootstrap-templates` is what a workspace gets
@@ -27,7 +27,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
+import { resolvePlayerOnePackageRootSync } from "../infra/player-one-root.js";
 
 const MODULE_PATH = path.normalize(fileURLToPath(import.meta.url));
 const RUNNING_FROM_SOURCE = MODULE_PATH.includes(`${path.sep}src${path.sep}canon${path.sep}`);
@@ -59,7 +59,7 @@ export function workspaceTemplateAssetRelativePaths(): { source: string; dist: s
 export function resolveWorkspaceTemplatesDir(options: { packageRoot?: string; preferDist?: boolean } = {}): string {
   const packageRoot =
     options.packageRoot ??
-    resolveEasyPackageRootSync({
+    resolvePlayerOnePackageRootSync({
       moduleUrl: import.meta.url,
       argv1: process.argv[1],
       cwd: process.cwd(),

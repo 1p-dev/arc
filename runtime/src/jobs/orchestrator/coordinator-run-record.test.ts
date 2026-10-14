@@ -44,16 +44,16 @@ async function recordEnd(status: string, endedAt: number): Promise<void> {
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "coordinator-run-record-"));
   fs.mkdirSync(path.dirname(storePath()), { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   beginGatewayInstance();
 });
 
 afterEach(() => {
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   fs.rmSync(stateDir, { recursive: true, force: true });
 });

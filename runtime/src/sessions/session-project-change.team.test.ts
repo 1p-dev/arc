@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // A chat moves to a project with its whole team: the lead and every helper chat
 // under the same root, whichever of them was named (operator, 2026-09-23).
 //
-// The project store and the session index run for real on a temporary easy.db;
+// The project store and the session index run for real on a temporary 1p.db;
 // only the transcript notice, the session-store skill clear and the change
 // event are doubled, because they are the boundaries this change does not own.
 
@@ -30,8 +30,8 @@ vi.mock("../infra/domain-events/publishers.js", async (importOriginal) => ({
 }));
 
 const { getChatCatalogDb } = await import("../chat-catalog/store.js");
-const { closeEasyDb, setEasyDbPathForTests } = await import("../easy-db/database.js");
-const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import("../easy-db/orchestration-store.js");
+const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../player-one-db/database.js");
+const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import("../player-one-db/orchestration-store.js");
 const { createProject, getSessionProjectId, setSessionProjectIds } = await import("../projects/store.js");
 const { changeSessionProject, changeSessionProjects } = await import("./session-project-change.js");
 const { createProjectSessionsTool } = await import("../agents/tools/project-sessions.js");
@@ -95,9 +95,9 @@ function movedEventKeys(): string[] {
 beforeEach(() => {
   vi.clearAllMocks();
   directory = mkdtempSync(join(tmpdir(), "session-project-change-team-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = directory;
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
 
   origin = createProject({ name: "Origin" }).id;
@@ -117,14 +117,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  closeEasyDb();
+  closePlayerOneDb();
   closeOrchestrationDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setOrchestrationDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   rmSync(directory, { recursive: true, force: true });
 });

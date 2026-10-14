@@ -22,7 +22,7 @@ type RuntimeCredentialUpdateState = {
   subscribers: Set<RuntimeCredentialSubscriber>;
 };
 
-const RUNTIME_CREDENTIAL_UPDATE_STATE_KEY = Symbol.for("openclaw.authProfileRuntimeCredentialUpdates");
+const RUNTIME_CREDENTIAL_UPDATE_STATE_KEY = Symbol.for("player-one.authProfileRuntimeCredentialUpdates");
 
 const state = resolveGlobalSingleton<RuntimeCredentialUpdateState>(RUNTIME_CREDENTIAL_UPDATE_STATE_KEY, () => ({
   nextRevision: 1,

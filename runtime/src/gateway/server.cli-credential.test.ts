@@ -16,7 +16,7 @@ import { getFreePort, installGatewayTestHooks, startGatewayServer } from "./test
 installGatewayTestHooks();
 
 const BOOT_TOKEN = "placeholder-boot-token"; // pragma: allowlist secret
-const SYSTEMD_MARKERS = ["INVOCATION_ID", "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "EASY_SYSTEMD_UNIT"];
+const SYSTEMD_MARKERS = ["INVOCATION_ID", "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "PLAYER_ONE_SYSTEMD_UNIT"];
 
 let envSnapshot: ReturnType<typeof captureEnv> | undefined;
 

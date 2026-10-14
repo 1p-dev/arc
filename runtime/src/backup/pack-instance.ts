@@ -15,8 +15,8 @@
 //   An entry the census does not name is left behind and listed in
 //   `unclassified` (the preview shows the list): nobody has decided whether it
 //   is secret or instance-bound, so it never travels by default.
-// - Databases: consistent `backup()` snapshots (`easy-db/sqlite-snapshot.ts`).
-// - Rows: the census's tables of `easy.db` and `orchestration.db` as JSON lines,
+// - Databases: consistent `backup()` snapshots (`player-one-db/sqlite-snapshot.ts`).
+// - Rows: the census's tables of `1p.db` and `orchestration.db` as JSON lines,
 //   read from a snapshot, never from the live store.
 // - Vault: through the vault's own export, `packInstanceVault` below.
 //
@@ -47,12 +47,12 @@ import JSON5 from "json5";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import type { OAuthCredential } from "../agents/auth-profiles/types.js";
 import { withoutInstanceBoundConfig } from "../canon/instance-bound-config.js";
-import { resolveEasyConfigHome, resolveEasyConfigPath, resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneConfigHome, resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../canon/paths.js";
 import { resolveConfigIncludes } from "../config/includes.js";
-import type { EasyConfig } from "../config/types.js";
-import { getEasyDb } from "../easy-db/database.js";
-import { getOrchestrationDb, orchestrationDataDir } from "../easy-db/orchestration-store.js";
-import { createSqliteSnapshot } from "../easy-db/sqlite-snapshot.js";
+import type { PlayerOneConfig } from "../config/types.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
+import { getOrchestrationDb, orchestrationDataDir } from "../player-one-db/orchestration-store.js";
+import { createSqliteSnapshot } from "../player-one-db/sqlite-snapshot.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { discoverAuthProfileSecretTargets, discoverConfigSecretTargets } from "../secrets/target-registry.js";
 import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
@@ -146,7 +146,7 @@ export interface InstanceRoots {
 }
 
 export function resolveInstanceRoots(): InstanceRoots {
-  return { state: resolveEasyStateDir(), home: resolveEasyConfigHome(), cfg: resolveConfigDir() };
+  return { state: resolvePlayerOneStateDir(), home: resolvePlayerOneConfigHome(), cfg: resolveConfigDir() };
 }
 
 function canonicalDir(dir: string): string {
@@ -197,7 +197,7 @@ export async function readCarriedConfig(includeSecrets: boolean): Promise<{
   /** Secret keys left out because secrets are not included. */
   omittedKeys: string[];
 }> {
-  const path = resolveEasyConfigPath();
+  const path = resolvePlayerOneConfigPath();
   let parsed: unknown;
   try {
     parsed = JSON5.parse(await readFile(path, "utf-8"));
@@ -247,7 +247,7 @@ export async function readCarriedConfig(includeSecrets: boolean): Promise<{
   // a reference stays. Then key names catch what the registry does not list,
   // and a value's own shape catches a credential under a key that does not
   // say so (an MCP server's URL with its key in the path, a custom header).
-  for (const target of discoverConfigSecretTargets(config as EasyConfig)) {
+  for (const target of discoverConfigSecretTargets(config as PlayerOneConfig)) {
     if (typeof target.value === "string" && !isSecretReference(target.value)) {
       setAtPath(config, target.pathSegments, SECRET_SENTINEL);
     }
@@ -730,7 +730,7 @@ async function packDatabaseSnapshots(state: PackState, roots: InstanceRoots, tem
 }
 
 const ROW_DUMP_SOURCES: ReadonlyArray<{ database: RowDumpDatabase; connection: () => DatabaseSync }> = [
-  { database: "easy.db", connection: getEasyDb },
+  { database: "1p.db", connection: getPlayerOneDb },
   { database: "orchestration.db", connection: getOrchestrationDb },
 ];
 

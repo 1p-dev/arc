@@ -2,7 +2,7 @@
 name: qa-accessibility
 parent: qa-core
 description: "WCAG 2.2 AA auditing with real assistive tech — the browse/forms-mode trap, live-region timing, name-computation overrides, and the 2.2 criteria everyone still ships broken."
-metadata: {"easy": {"emoji": "♿", "always": false}}
+metadata: {"player-one": {"emoji": "♿", "always": false}}
 disable-model-invocation: true
 ---
 

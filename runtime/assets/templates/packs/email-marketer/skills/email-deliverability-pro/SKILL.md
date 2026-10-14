@@ -2,7 +2,7 @@
 name: email-deliverability-pro
 parent: email-core
 description: Hard-won deliverability mechanics — alignment gotchas, what reputation signals actually move, and which blocklists matter.
-metadata: {"easy": {"emoji": "📬", "always": false}}
+metadata: {"player-one": {"emoji": "📬", "always": false}}
 disable-model-invocation: true
 ---
 

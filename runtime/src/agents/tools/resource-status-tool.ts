@@ -178,7 +178,7 @@ function recommendationFor(snapshot: ResourceSnapshot, hasInactiveOwnedBrowserSe
   const topNote = !top
     ? ""
     : top.pid === process.pid
-      ? ` Largest consumer: ${top.name} (pid ${top.pid}, ${mib(top.rssBytes)} MiB) — that is Easy` +
+      ? ` Largest consumer: ${top.name} (pid ${top.pid}, ${mib(top.rssBytes)} MiB) — that is Player One` +
         " itself, so shedding agent work will not reclaim it. See gatewayMemory, and report it" +
         " rather than retrying."
       : ` Largest consumer: ${top.name} (pid ${top.pid}, ${mib(top.rssBytes)} MiB).`;
@@ -406,7 +406,7 @@ export function createResourceStatusTool(): AnyAgentTool {
       "partial: each mount reports attributedMiB, unmeasuredMiB (used space no row accounts for) and " +
       "scanComplete, a row marked atLeast is a floor rather than its size, an unreadable row could not " +
       "be measured at all, and attributionAgeMs says how old the scan is. Confirm a large or incomplete " +
-      "figure with a targeted du before acting on it. Also includes Easy's own memory split into live JS heap versus " +
+      "figure with a targeted du before acting on it. Also includes Player One's own memory split into live JS heap versus " +
       "off-heap and reservation, so a large gateway footprint can be told apart from a heavy workload. " +
       "Includes managed browser runtime and tab summaries, ownership-proved notes beside matching top " +
       "processes, a private-memory and process-count aggregate, safe tracked-session summaries, and recent " +

@@ -3,7 +3,7 @@ name: telegram-connect
 description: "Connect a Telegram bot to Player One and route it to a specific agent: BotFather token capture (never pasted in chat), a second account alongside any existing bot, the account-scoped binding that decides which agent answers, DM and group policy, and pairing. Triggers: connect Telegram, add a Telegram bot, put this agent on Telegram, rotate the bot token, my bot answers as the wrong agent."
 tags: [telegram, channel, bot, connect, binding, botfather, routing]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4AC"
 ---
 
@@ -77,7 +77,7 @@ ever applies to the default account. `defaultAccount` stays whatever it was.
 
 **Finding the operator's Telegram user id**, which `allowFrom` needs and they
 almost never know: have them DM the bot once, then read `from.id` from
-`easy logs --follow`. That beats sending them to a third-party id bot,
+`1p logs --follow`. That beats sending them to a third-party id bot,
 which hands their identity to a stranger. `@username` is not an id: a
 username left in `allowFrom` authorises nobody -- it is ignored, with one
 warning in the logs -- so replace any you find with the numeric id.

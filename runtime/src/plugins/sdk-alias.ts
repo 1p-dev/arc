@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLI_LAUNCHER_BASENAMES } from "../canon/cli-launcher.js";
 import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
-import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
+import { resolvePlayerOnePackageRootSync } from "../infra/player-one-root.js";
 
 type PluginSdkAliasCandidateKind = "dist" | "src";
 
@@ -40,7 +40,7 @@ function listPluginSdkSubpathsFromPackageJson(pkg: PluginSdkPackageJson): string
     .toSorted();
 }
 
-function hasTrustedOpenClawRootIndicator(params: { packageRoot: string; packageJson: PluginSdkPackageJson }): boolean {
+function hasTrustedPlayerOneRootIndicator(params: { packageRoot: string; packageJson: PluginSdkPackageJson }): boolean {
   const packageExports = params.packageJson.exports ?? {};
   const hasPluginSdkRootExport = Object.prototype.hasOwnProperty.call(packageExports, "./plugin-sdk");
   if (!hasPluginSdkRootExport) {
@@ -48,15 +48,15 @@ function hasTrustedOpenClawRootIndicator(params: { packageRoot: string; packageJ
   }
   const hasCliEntryExport = Object.prototype.hasOwnProperty.call(packageExports, "./cli-entry");
   const bin = params.packageJson.bin;
-  const hasOpenClawBin =
+  const hasPlayerOneBin =
     (typeof bin === "string" && bin.toLowerCase().includes("openclaw")) ||
     (typeof bin === "object" && bin !== null && GATEWAY_PACKAGE_NAMES.some((name) => typeof bin[name] === "string"));
   // Either launcher: `openclaw.mjs` is the shim beside `easy.mjs` today, and
   // when it goes at the cut this indicator must not go with it.
-  const hasOpenClawEntrypoint = CLI_LAUNCHER_BASENAMES.some((launcher) =>
+  const hasPlayerOneEntrypoint = CLI_LAUNCHER_BASENAMES.some((launcher) =>
     fs.existsSync(path.join(params.packageRoot, launcher)),
   );
-  return hasCliEntryExport || hasOpenClawBin || hasOpenClawEntrypoint;
+  return hasCliEntryExport || hasPlayerOneBin || hasPlayerOneEntrypoint;
 }
 
 function readPluginSdkSubpathsFromPackageRoot(packageRoot: string): string[] | null {
@@ -64,7 +64,7 @@ function readPluginSdkSubpathsFromPackageRoot(packageRoot: string): string[] | n
   if (!pkg) {
     return null;
   }
-  if (!hasTrustedOpenClawRootIndicator({ packageRoot, packageJson: pkg })) {
+  if (!hasTrustedPlayerOneRootIndicator({ packageRoot, packageJson: pkg })) {
     return null;
   }
   const subpaths = listPluginSdkSubpathsFromPackageJson(pkg);
@@ -89,13 +89,13 @@ function findNearestPluginSdkPackageRoot(startDir: string, maxDepth = 12): strin
 
 export function resolveLoaderPackageRoot(params: LoaderModuleResolveParams & { modulePath: string }): string | null {
   const cwd = params.cwd ?? path.dirname(params.modulePath);
-  const fromModulePath = resolveEasyPackageRootSync({ cwd });
+  const fromModulePath = resolvePlayerOnePackageRootSync({ cwd });
   if (fromModulePath) {
     return fromModulePath;
   }
   const argv1 = params.argv1 ?? process.argv[1];
   const moduleUrl = params.moduleUrl ?? (params.modulePath ? undefined : import.meta.url);
-  return resolveEasyPackageRootSync({
+  return resolvePlayerOnePackageRootSync({
     cwd,
     ...(argv1 ? { argv1 } : {}),
     ...(moduleUrl ? { moduleUrl } : {}),
@@ -104,10 +104,10 @@ export function resolveLoaderPackageRoot(params: LoaderModuleResolveParams & { m
 
 function resolveLoaderPluginSdkPackageRoot(params: LoaderModuleResolveParams & { modulePath: string }): string | null {
   const cwd = params.cwd ?? path.dirname(params.modulePath);
-  const fromCwd = resolveEasyPackageRootSync({ cwd });
+  const fromCwd = resolvePlayerOnePackageRootSync({ cwd });
   const fromExplicitHints =
     params.argv1 || params.moduleUrl
-      ? resolveEasyPackageRootSync({
+      ? resolvePlayerOnePackageRootSync({
           cwd,
           ...(params.argv1 ? { argv1: params.argv1 } : {}),
           ...(params.moduleUrl ? { moduleUrl: params.moduleUrl } : {}),

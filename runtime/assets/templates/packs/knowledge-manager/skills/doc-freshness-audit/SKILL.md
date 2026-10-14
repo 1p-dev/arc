@@ -2,7 +2,7 @@
 name: doc-freshness-audit
 parent: knowledge-core
 description: "Keeping the corpus current — detect stale/expired/superseded content, run analytics-driven review-cadence audits, mark supersession so retrieval stops surfacing the dead version, and propose deprecations rather than silently retiring. Load when the question is 'is this doc still true,' not 'what does this doc say.'"
-metadata: {"easy": {"emoji": "🗓️", "always": false}}
+metadata: {"player-one": {"emoji": "🗓️", "always": false}}
 disable-model-invocation: true
 ---
 

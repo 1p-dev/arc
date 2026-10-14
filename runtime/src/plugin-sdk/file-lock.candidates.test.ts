@@ -47,7 +47,7 @@ function writeCandidate(name: string, owner: { hostname: string; pid: number }, 
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "file-lock-candidates-"));
-  target = path.join(dir, "openclaw.json");
+  target = path.join(dir, "1p.json");
   fs.writeFileSync(target, "{}\n");
 });
 

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { expectedIntegrityForUpdate, readInstalledPackageVersion } from "../infra/package-update-utils.js";
 import type { UpdateChannel } from "../infra/update-channels.js";
 import { resolveUserPath } from "../utils.js";
@@ -25,7 +25,7 @@ export type PluginUpdateOutcome = {
 };
 
 export type PluginUpdateSummary = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   changed: boolean;
   outcomes: PluginUpdateOutcome[];
 };
@@ -48,7 +48,7 @@ export type PluginChannelSyncSummary = {
 };
 
 export type PluginChannelSyncResult = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   changed: boolean;
   summary: PluginChannelSyncSummary;
 };
@@ -160,7 +160,7 @@ function replacePluginIdInList(entries: string[] | undefined, fromId: string, to
   return next;
 }
 
-function migratePluginConfigId(cfg: EasyConfig, fromId: string, toId: string): EasyConfig {
+function migratePluginConfigId(cfg: PlayerOneConfig, fromId: string, toId: string): PlayerOneConfig {
   if (fromId === toId) {
     return cfg;
   }
@@ -242,7 +242,7 @@ function createPluginUpdateIntegrityDriftHandler(params: {
 }
 
 export async function updateNpmInstalledPlugins(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   logger?: PluginUpdateLogger;
   pluginIds?: string[];
   skipIds?: Set<string>;
@@ -576,7 +576,7 @@ export async function updateNpmInstalledPlugins(params: {
 }
 
 export async function syncPluginsForUpdateChannel(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   channel: UpdateChannel;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;

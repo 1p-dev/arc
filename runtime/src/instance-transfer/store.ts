@@ -1,6 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { EASY_DB_BUSY_TIMEOUT_MS, getEasyDb, runEasyDbWrite } from "../easy-db/database.js";
-import { runSqliteWrite } from "../easy-db/write-slot.js";
+import { PLAYER_ONE_DB_BUSY_TIMEOUT_MS, getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
+import { runSqliteWrite } from "../player-one-db/write-slot.js";
 import { LIMITS } from "./contract.js";
 import type {
   ManifestEntry,
@@ -72,12 +72,12 @@ export class TransferStore {
     private readonly injected?: DatabaseSync,
     private readonly now: () => number = Date.now,
   ) {
-    this.db = injected ?? getEasyDb();
+    this.db = injected ?? getPlayerOneDb();
   }
   private write<T>(run: () => T): Promise<T> {
     return this.injected
-      ? runSqliteWrite({ db: this.db, busyTimeoutMs: EASY_DB_BUSY_TIMEOUT_MS, run })
-      : runEasyDbWrite(run);
+      ? runSqliteWrite({ db: this.db, busyTimeoutMs: PLAYER_ONE_DB_BUSY_TIMEOUT_MS, run })
+      : runPlayerOneDbWrite(run);
   }
   get(setId: string, peerId?: string): SetRow | null {
     const row = this.db

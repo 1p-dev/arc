@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // vi.hoisted runs before module imports, ensuring FAST_TEST_MODE is picked up.
 vi.hoisted(() => {
-  process.env.EASY_TEST_FAST = "1";
+  process.env.PLAYER_ONE_TEST_FAST = "1";
 });
 
 import {

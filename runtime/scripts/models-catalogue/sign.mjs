@@ -111,10 +111,10 @@ writeFileSync(
   `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Easy model catalogue</title>
+<title>Player One model catalogue</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem}code{font-size:.95em}</style>
-<h1>Easy model catalogue</h1>
+<h1>Player One model catalogue</h1>
 <p>Revision ${String(index.revision)}: ${count} models across ${published.providers.length} providers.</p>
 <ul>
 <li><a href="models/index.json"><code>models/index.json</code></a>: the index, naming each provider file by its hash</li>

@@ -142,10 +142,10 @@ const RESHOW_AFTER_MS = 2 * 60_000; // ...or this much wall-clock since the last
  * Process-scoped runs. They live only for the duration of the process -- but
  * they must live ONCE in it.
  *
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime this module is
  * evaluated a second time in a graph of its own: `register-agent-tools.ts`
- * builds the tool through `easy/plugin-sdk/easy-flowdown-tools` while the
+ * builds the tool through `player-one/plugin-sdk/player-one-flowdown-tools` while the
  * runtime's own callers reach it directly. A module-scoped Map would split into
  * two, and the split is silent in the worst way: `start` mints a runId against
  * one map and the agent's next `complete` looks it up in the other, finds
@@ -153,9 +153,9 @@ const RESHOW_AFTER_MS = 2 * 60_000; // ...or this much wall-clock since the last
  * begin again halfway through a flow it was walking correctly.
  *
  * One map, on a global symbol, proved from both graphs by
- * `easy-flowdown-tools.plugin-graph-singleton.test.ts`.
+ * `player-one-flowdown-tools.plugin-graph-singleton.test.ts`.
  */
-const ACTIVE_RUNS_KEY = Symbol.for("easy.flowdown.tools.flow-step.active-runs");
+const ACTIVE_RUNS_KEY = Symbol.for("player-one.flowdown.tools.flow-step.active-runs");
 
 function activeRunMap(): Map<string, InlineRun> {
   return resolveGlobalSingleton(ACTIVE_RUNS_KEY, () => new Map<string, InlineRun>());

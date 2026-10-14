@@ -89,7 +89,7 @@ describe("fetchBrowserJson loopback auth", () => {
     vi.resetModules();
     ({ fetchBrowserJson } = await import("./client-fetch.js"));
     vi.restoreAllMocks();
-    vi.stubEnv("EASY_GATEWAY_TOKEN", "loopback-token");
+    vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", "loopback-token");
     mocks.loadConfig.mockClear();
     mocks.loadConfig.mockReturnValue({
       gateway: {
@@ -173,7 +173,7 @@ describe("fetchBrowserJson loopback auth", () => {
 
     await expectThrownBrowserFetchError(() => fetchBrowserJson<{ ok: boolean }>("/tabs"), {
       contains: ["Chrome CDP handshake timeout", "Do NOT retry the browser tool"],
-      omits: ["Can't reach the Easy browser control service"],
+      omits: ["Can't reach the Player One browser control service"],
     });
   });
 
@@ -188,7 +188,7 @@ describe("fetchBrowserJson loopback auth", () => {
         "take a fresh snapshot",
         "call start_login",
       ],
-      omits: ["Restart the Easy gateway", "Do NOT retry", "Can't reach"],
+      omits: ["Restart the Player One gateway", "Do NOT retry", "Can't reach"],
     });
     await vi.advanceTimersByTimeAsync(60);
     await pending;
@@ -270,7 +270,7 @@ describe("fetchBrowserJson loopback auth", () => {
     );
 
     await expectThrownBrowserFetchError(() => fetchBrowserJson<{ ok: boolean }>("http://example.com/"), {
-      contains: ["Can't reach the Easy browser control service", "Do NOT retry the browser tool"],
+      contains: ["Can't reach the Player One browser control service", "Do NOT retry the browser tool"],
     });
   });
 });

@@ -242,7 +242,7 @@ describe("provider stream stall (#778)", () => {
       message,
     });
     expect(harness.onTimeout).not.toHaveBeenCalled();
-    // Easy's fallback reads it as a timeout; Pi's own retry does not, so the
+    // Player One's fallback reads it as a timeout; Pi's own retry does not, so the
     // silent model is not tried again before the next candidate.
     expect(classifyFailoverReason(message)).toBe("timeout");
     expect(isRetryableAssistantError(last.error)).toBe(false);

@@ -8,7 +8,7 @@ describe("resolveControlUiRootOverrideSync", () => {
   let root: string;
 
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-control-ui-root-"));
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-control-ui-root-"));
   });
 
   afterEach(() => {

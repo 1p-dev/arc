@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { resolveChannelTypingPulse, type ChannelTypingRuntime } from "./typing-pulse.js";
 
-const cfg = {} as EasyConfig;
+const cfg = {} as PlayerOneConfig;
 
 function channelRuntime() {
   const telegram = vi.fn(async () => ({ ok: true }));

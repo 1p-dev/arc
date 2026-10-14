@@ -19,7 +19,7 @@ function runtimeSource(path: string): string {
 
 describe("the operator card's wire, anchored to the runtime", () => {
   it("registers the timezone hint RPC the UI sends on connect, and answers the notes limit", () => {
-    const gateway = runtimeSource("runtime/src/gateway/easy-registrations/runtime/contactsGateway.ts");
+    const gateway = runtimeSource("runtime/src/gateway/player-one-registrations/runtime/contactsGateway.ts");
     expect(gateway).toContain('register("contacts.operator.timezoneHint.set"');
     expect(gateway).toContain('register("contacts.operator.get"');
     expect(gateway).toContain("agentNotesMaxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES");
@@ -31,7 +31,7 @@ describe("the operator card's wire, anchored to the runtime", () => {
   });
 
   it("registers the language hint RPC the UI sends on connect", () => {
-    const gateway = runtimeSource("runtime/src/gateway/easy-registrations/runtime/contactsGateway.ts");
+    const gateway = runtimeSource("runtime/src/gateway/player-one-registrations/runtime/contactsGateway.ts");
     expect(gateway).toContain('register("contacts.operator.languageHint.set"');
     expect(gateway).toContain("params?.language");
   });

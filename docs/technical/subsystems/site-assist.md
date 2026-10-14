@@ -10,7 +10,7 @@ One question runs through the design: where is the operator, and how much does t
 
 `ui/src/site-assist/` holds the client side: `SiteAssistContext.tsx` owns the registration stack, the open state and the resolver; `SiteAssistPanel.tsx` renders the chat; `DeferredSiteAssistPanel.tsx` leaves its chunk unloaded until first open.
 
-The panel mints its session key, shaped `agent:<agentId>:aa:<uuid>`, when the chat opens and persists it in `localStorage` under `easy.siteAssist.v1`. Minting at open rather than at first send matters, because a programmatic send bypasses `onChatStarted`. One continual conversation therefore survives navigation and reloads, appears in the ordinary chat list, and opens full size at `/chat/<sessionPath>`.
+The panel mints its session key, shaped `agent:<agentId>:aa:<uuid>`, when the chat opens and persists it in `localStorage` under `player-one.siteAssist.v1`. Minting at open rather than at first send matters, because a programmatic send bypasses `onChatStarted`. One continual conversation therefore survives navigation and reloads, appears in the ordinary chat list, and opens full size at `/chat/<sessionPath>`.
 
 ## Definitions and the resolver
 
@@ -63,7 +63,7 @@ A repeat send with identical text, surface and path is a no-op open, not a secon
 
 `OperatorRequestAction` in `runtime/src/channels/operator/registry.ts` carries three kinds of one-click action. `site_assist` holds a `prompt` and an optional `label`: clicking it opens Help and sends the prompt into the continual session. `notifySiteAssist` mints one.
 
-The shipped example is the passthrough alert in `runtime/src/gateway/passthrough-hooks.ts`: when a blank-model passthrough request has exhausted every fallback candidate, the hook raises a critical notification labelled "Fix with Easy" whose prompt tells the assistant to repair passthrough routing so Fold indexing resumes. The click in `ui/src/components/OperatorInbox.tsx` takes a server-side claim lease first, so two open windows cannot both send the repair.
+The shipped example is the passthrough alert in `runtime/src/gateway/passthrough-hooks.ts`: when a blank-model passthrough request has exhausted every fallback candidate, the hook raises a critical notification labelled "Fix with Player One" whose prompt tells the assistant to repair passthrough routing so Fold indexing resumes. The click in `ui/src/components/OperatorInbox.tsx` takes a server-side claim lease first, so two open windows cannot both send the repair.
 
 ## Presentation, stacking and the phone
 

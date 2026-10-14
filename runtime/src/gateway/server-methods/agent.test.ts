@@ -1021,7 +1021,7 @@ describe("gateway agent handler", () => {
   });
 
   it("persists a refused first-turn model override before dispatching the kept model", async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-agent-model-refused-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-agent-model-refused-"));
     const transcriptPath = path.join(tempDir, "existing-session-id.jsonl");
     mockMainSessionEntry(
       {
@@ -1064,7 +1064,7 @@ describe("gateway agent handler", () => {
         .split(/\r?\n/)
         .map((line) => JSON.parse(line) as { message?: Record<string, unknown> });
       dispatchSawRefusal = entries.some(
-        (entry) => (entry.message?.openclawSystem as { type?: string } | undefined)?.type === "model-refused",
+        (entry) => (entry.message?.playerOneSystem as { type?: string } | undefined)?.type === "model-refused",
       );
       return {
         payloads: [{ text: "ok" }],
@@ -1120,7 +1120,7 @@ describe("gateway agent handler", () => {
   });
 
   it("does not dispatch when a first-turn model refusal cannot be recorded", async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-agent-model-refused-error-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-agent-model-refused-error-"));
     const blockedParent = path.join(tempDir, "not-a-directory");
     fs.writeFileSync(blockedParent, "blocked", "utf-8");
     const transcriptPath = path.join(blockedParent, "existing-session-id.jsonl");
@@ -1622,7 +1622,7 @@ describe("gateway agent handler", () => {
     });
   });
 
-  it("runs a message typed in the Easy chat page as a web chat turn in a chat pinned to a channel", async () => {
+  it("runs a message typed in the Player One chat page as a web chat turn in a chat pinned to a channel", async () => {
     mockMainSessionEntry({ sessionId: "existing-session-id", lastChannel: "telegram", lastTo: "12345" });
     mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store: Record<string, unknown> = {
@@ -1633,11 +1633,11 @@ describe("gateway agent handler", () => {
     mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
 
     await invokeAgent(
-      { message: "web turn in the main chat", sessionKey: "agent:main:main", idempotencyKey: "test-easy-ui-origin" },
+      { message: "web turn in the main chat", sessionKey: "agent:main:main", idempotencyKey: "test-player-one-ui-origin" },
       {
-        reqId: "easy-ui-origin-1",
+        reqId: "player-one-ui-origin-1",
         // What `ui/src/gateway/client.ts` declares: a chat UI by id, mode `ui`.
-        client: { connect: { client: { id: "easy-control-ui", mode: "ui" } } } as AgentHandlerArgs["client"],
+        client: { connect: { client: { id: "player-one-control-ui", mode: "ui" } } } as AgentHandlerArgs["client"],
         isWebchatConnect: () => false,
       },
     );
@@ -1698,7 +1698,7 @@ describe("gateway agent handler", () => {
         reqId: "control-ui-client-id-1",
         client: {
           connect: {
-            client: { id: "openclaw-control-ui", mode: "backend" },
+            client: { id: "player-one-control-ui", mode: "backend" },
           },
         } as AgentHandlerArgs["client"],
         isWebchatConnect: () => false,

@@ -1,4 +1,4 @@
-import { requireExtensionDependency } from "easy/plugin-sdk/infra-runtime";
+import { requireExtensionDependency } from "player-one/plugin-sdk/infra-runtime";
 
 type DiscordVoiceSdk = typeof import("@discordjs/voice");
 

@@ -2,7 +2,7 @@
 name: dev-frontend
 parent: dev-core
 description: "Frontend reality for 2025/26 — kill needless effects/renders, fix INP/CLS at the source, split server vs client state, ship a11y that actually works."
-metadata: {"easy": {"emoji": "⚛️", "always": false}}
+metadata: {"player-one": {"emoji": "⚛️", "always": false}}
 disable-model-invocation: true
 ---
 

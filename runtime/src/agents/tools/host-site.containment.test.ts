@@ -36,10 +36,10 @@ vi.mock("./host-app/supervisor.js", () => ({
   restartApp: vi.fn(),
   stopApp: vi.fn(),
 }));
-vi.mock("../../platform/easy-admin/client.js", () => ({
-  createEasyAdminClientFromEnv: () => null,
+vi.mock("../../platform/player-one-admin/client.js", () => ({
+  createPlayerOneAdminClientFromEnv: () => null,
 }));
-vi.mock("./host-app/easy-admin-binding.js", () => ({
+vi.mock("./host-app/player-one-admin-binding.js", () => ({
   ensureStableBinding: vi.fn(),
   releasePublicAllocation: vi.fn(),
 }));
@@ -174,16 +174,16 @@ describe("the gateway's protected stores inside a workspace", () => {
   // An operator-added workspace (a home folder, say) can contain the gateway's
   // state. The agent file policy keeps its stores private there, for hosting
   // as for every other agent file tool.
-  const previousEnv = { EASY_STATE_DIR: process.env.EASY_STATE_DIR, EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH };
+  const previousEnv = { PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR, PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH };
   let gatewayState = "";
 
   beforeEach(async () => {
     gatewayState = path.join(workspaceDir, "gateway-state");
-    process.env.EASY_STATE_DIR = gatewayState;
-    process.env.EASY_CONFIG_PATH = path.join(gatewayState, "openclaw.json");
+    process.env.PLAYER_ONE_STATE_DIR = gatewayState;
+    process.env.PLAYER_ONE_CONFIG_PATH = path.join(gatewayState, "1p.json");
     await fs.mkdir(path.join(gatewayState, "devices"), { recursive: true });
     await fs.writeFile(path.join(gatewayState, "devices", "paired.json"), "device tokens", "utf-8");
-    await fs.writeFile(path.join(gatewayState, "openclaw.json"), "gateway config", "utf-8");
+    await fs.writeFile(path.join(gatewayState, "1p.json"), "gateway config", "utf-8");
     await fs.writeFile(path.join(gatewayState, ".env"), "endpoint key", "utf-8");
     await fs.writeFile(path.join(gatewayState, "notes.txt"), "plain notes", "utf-8");
   });
@@ -217,7 +217,7 @@ describe("the gateway's protected stores inside a workspace", () => {
   it("serves none of the protected files from a mount that contains them", async () => {
     await registerMount("gateway-state");
 
-    for (const rest of ["/devices/paired.json", "/openclaw.json", "/.env"]) {
+    for (const rest of ["/devices/paired.json", "/1p.json", "/.env"]) {
       const res = await get(rest);
       expect(res.status, rest).toBe(404);
       expect(res.body, rest).not.toMatch(/device tokens|gateway config|endpoint key/);

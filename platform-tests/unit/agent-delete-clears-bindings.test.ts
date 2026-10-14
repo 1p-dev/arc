@@ -11,7 +11,7 @@ const read = (rel: string) => readFileSync(path.join(repoRoot, rel), "utf8");
  * always right. It is that the OTHER delete path never called it.
  *
  * `agent_delete` describes itself as "the ONLY sanctioned delete path -- never
- * edit openclaw.json by hand", and until 2026-08-19 its teardown's sole config
+ * edit 1p.json by hand", and until 2026-08-19 its teardown's sole config
  * write was `list.splice(entryIndex, 1)` on `agents.list`. Bindings and delivery
  * pins survived, and an agent recreated under the same id inherited them. Every
  * unit test of the filter passed throughout, because none of them crossed the

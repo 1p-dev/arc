@@ -8,7 +8,7 @@ import {
   teardownTestContext,
   type TestContext,
   type Trace,
-} from "easy-test";
+} from "player-one-test";
 import { permanentlyDeleteTestChats } from "../../platform-tests/helpers/chat-trash.js";
 import { testPrompt } from "../../platform-tests/helpers/test-prompt.js";
 
@@ -70,14 +70,14 @@ describe("heal exec reservation", () => {
   it(
     "loads the recovery skill, kills the complete process group and releases its reservation",
     async () => {
-      const projectId = process.env.EASY_TEST_PROJECT_ID?.trim();
+      const projectId = process.env.PLAYER_ONE_TEST_PROJECT_ID?.trim();
       if (!projectId) {
-        throw new Error("EASY_TEST_PROJECT_ID is required for live mai probes");
+        throw new Error("PLAYER_ONE_TEST_PROJECT_ID is required for live mai probes");
       }
 
       const sessionKey = `e2e:heal-exec-reservation:${Date.now()}`;
       canonicalSessionKey = `agent:main:${sessionKey}`;
-      probePath = `/tmp/easy-exec-reservation-${Date.now()}.txt`;
+      probePath = `/tmp/player-one-exec-reservation-${Date.now()}.txt`;
       const probeCommand =
         "trap '' TERM HUP; sleep 600 & child=$!; " +
         "pgid=$(ps -o pgid= -p $$ | tr -d ' '); " +

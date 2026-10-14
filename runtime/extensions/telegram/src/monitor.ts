@@ -1,12 +1,12 @@
 import type { RunOptions } from "@grammyjs/runner";
-import { resolveAgentMaxConcurrent } from "easy/plugin-sdk/config-runtime";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { startExecApprovalHandlerSafely } from "easy/plugin-sdk/gateway-runtime";
-import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
-import { waitForAbortSignal } from "easy/plugin-sdk/runtime-env";
-import { registerUnhandledRejectionHandler } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import { resolveAgentMaxConcurrent } from "player-one/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { startExecApprovalHandlerSafely } from "player-one/plugin-sdk/gateway-runtime";
+import { formatErrorMessage } from "player-one/plugin-sdk/infra-runtime";
+import { waitForAbortSignal } from "player-one/plugin-sdk/runtime-env";
+import { registerUnhandledRejectionHandler } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { resolveTelegramAccount } from "./accounts.js";
 import { resolveTelegramAllowedUpdates } from "./allowed-updates.js";
 import { TelegramExecApprovalHandler } from "./exec-approvals-handler.js";
@@ -22,7 +22,7 @@ import { startTelegramWebhook } from "./webhook.js";
 export type MonitorTelegramOpts = {
   token?: string;
   accountId?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   runtime?: RuntimeEnv;
   abortSignal?: AbortSignal;
   useWebhook?: boolean;
@@ -36,7 +36,7 @@ export type MonitorTelegramOpts = {
   setStatus?: TelegramPollingStatusSink;
 };
 
-export function createTelegramRunnerOptions(cfg: EasyConfig): RunOptions<unknown> {
+export function createTelegramRunnerOptions(cfg: PlayerOneConfig): RunOptions<unknown> {
   return {
     sink: {
       concurrency: resolveAgentMaxConcurrent(cfg),

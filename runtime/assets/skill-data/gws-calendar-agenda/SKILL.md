@@ -3,7 +3,7 @@ name: gws-calendar-agenda
 version: 1.0.3
 description: "Google Calendar: Show upcoming events across all calendars."
 metadata:
-  easy:
+  player-one:
     emoji: "📅"
     category: "productivity"
     requires:

@@ -31,12 +31,12 @@ export function resolveUserPathWithHome(input: string, home?: string): string {
 }
 
 export function resolveGatewayStateDir(env: Record<string, string | undefined>): string {
-  const override = env.EASY_STATE_DIR?.trim();
+  const override = env.PLAYER_ONE_STATE_DIR?.trim();
   if (override) {
     const home = override.startsWith("~") ? resolveHomeDir(env) : undefined;
     return resolveUserPathWithHome(override, home);
   }
   const home = resolveHomeDir(env);
-  const suffix = resolveGatewayProfileSuffix(env.EASY_PROFILE);
-  return path.join(home, `.openclaw${suffix}`);
+  const suffix = resolveGatewayProfileSuffix(env.PLAYER_ONE_PROFILE);
+  return path.join(home, `.player-one${suffix}`);
 }

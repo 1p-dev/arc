@@ -15,7 +15,7 @@
  *
  * WHAT IS BOUND. `@method`, `@authority`, `@path`, `content-type` and
  * `content-digest`, plus the signature parameters `created`, `expires`,
- * `keyid`, `alg`, `nonce` and `tag`. The tag is `easy-a2a-v1`: a signature
+ * `keyid`, `alg`, `nonce` and `tag`. The tag is `player-one-a2a-v1`: a signature
  * minted for some other protocol on the same host cannot be lifted into the
  * A2A ingress, because the tag is inside the signature base.
  *
@@ -54,7 +54,7 @@ import { ED25519_SPKI_PREFIX } from "../infra/device-identity.js";
 export const A2A_SIGNATURE_NAME = "a2a";
 
 /** Inside the signature base, so a signature cannot cross protocols. */
-export const A2A_SIGNATURE_TAG = "easy-a2a-v1";
+export const A2A_SIGNATURE_TAG = "player-one-a2a-v1";
 
 export const A2A_SIGNATURE_ALG = "ed25519";
 

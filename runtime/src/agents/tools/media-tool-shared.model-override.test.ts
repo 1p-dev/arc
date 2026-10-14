@@ -18,7 +18,7 @@ describe("resolvePromptAndModelOverride", () => {
     const row = realCatalogue.recommended("google");
     expect(override(row.ref)).toBe(row.ref);
     expect(override(row.id)).toBe(row.id);
-    expect(override("easy-operator/own-model")).toBe("easy-operator/own-model");
+    expect(override("player-one-operator/own-model")).toBe("player-one-operator/own-model");
     expect(override("")).toBeUndefined();
     expect(override(7)).toBeUndefined();
   });

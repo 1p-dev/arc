@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { allowsLegacyCredentialGroupRead } from "./legacy-credential-path-policy.js";
 
 describe("legacy credential path policy", () => {
-  const stateDir = path.resolve("/state/.openclaw");
+  const stateDir = path.resolve("/state/.1p");
   const homeDir = path.resolve("/home/node");
   const credentialPath = path.join(stateDir, "credentials", "user-prompt", "brave");
-  const homeCredentialPath = path.join(homeDir, ".openclaw", "credentials", "user-prompt", "brave");
+  const homeCredentialPath = path.join(homeDir, ".1p", "credentials", "user-prompt", "brave");
 
   it("allows legacy-compatible credential files to carry agent-readable ACLs", () => {
     expect(
@@ -54,7 +54,7 @@ describe("legacy credential path policy", () => {
   it("does not trust sibling paths beside the canonical home credential root", () => {
     expect(
       allowsLegacyCredentialGroupRead({
-        targetPath: path.join(homeDir, ".openclaw", "credentials-copy", "brave"),
+        targetPath: path.join(homeDir, ".1p", "credentials-copy", "brave"),
         stateDir,
         homeDir,
         profile: "legacy-compatible",

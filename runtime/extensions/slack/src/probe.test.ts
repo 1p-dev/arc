@@ -8,7 +8,7 @@ vi.mock("./client.js", () => ({
   createSlackWebClient: createSlackWebClientMock,
 }));
 
-vi.mock("easy/plugin-sdk/text-runtime", () => ({
+vi.mock("player-one/plugin-sdk/text-runtime", () => ({
   withTimeout: withTimeoutMock,
 }));
 
@@ -36,9 +36,9 @@ describe("probeSlack", () => {
       ok: true,
       user_id: "U123",
       bot_id: "B123",
-      user: "openclaw-bot",
+      user: "player-one-bot",
       team_id: "T123",
-      team: "OpenClaw",
+      team: "Player One",
       api_app_id: "A123",
     });
 
@@ -46,8 +46,8 @@ describe("probeSlack", () => {
       ok: true,
       status: 200,
       elapsedMs: 45,
-      bot: { id: "U123", botId: "B123", name: "openclaw-bot" },
-      team: { id: "T123", name: "OpenClaw" },
+      bot: { id: "U123", botId: "B123", name: "player-one-bot" },
+      team: { id: "T123", name: "Player One" },
       apiAppId: "A123",
     });
     expect(createSlackWebClientMock).toHaveBeenCalledWith("xoxb-test");

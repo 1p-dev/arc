@@ -12,7 +12,7 @@ Deployment and hosting operations are private and are not documented here. The p
 | pnpm | `10.23.0` (`runtime/package.json` `packageManager`) | The runtime |
 | npm | Ships with Node | The UI |
 | Docker | Any recent release | Container images, sandbox images |
-| Go | `1.26.6` in `.github/workflows/easy-vault-build.yml` | Building the vault broker yourself |
+| Go | `1.26.6` in `.github/workflows/player-one-vault-build.yml` | Building the vault broker yourself |
 | Rust | Stable toolchain | Building the `claw` CLI yourself |
 
 Activate pnpm from the pin rather than installing it separately: `corepack enable && corepack prepare "$(node -p "require('./runtime/package.json').packageManager")" --activate`.
@@ -82,17 +82,17 @@ The index exists so boot reads one JSON file instead of frontmatter-parsing ever
 
 These are optional and need Docker running. Run them from `runtime/`.
 
-1. `runtime/scripts/sandbox-setup.sh` builds `openclaw-sandbox:bookworm-slim` from `Dockerfile.sandbox`: a Debian slim base pinned by digest, with bash, curl, git, jq, Python 3 and ripgrep, running as the unprivileged `sandbox` user.
-2. `runtime/scripts/sandbox-common-setup.sh` builds `openclaw-sandbox-common:bookworm-slim` from `Dockerfile.sandbox-common`, and builds the base first if it is missing. Every build argument has an environment override (`BASE_IMAGE`, `TARGET_IMAGE`, `PACKAGES`, `INSTALL_PNPM`, `INSTALL_BUN`, `INSTALL_BREW`, `FINAL_USER`). To use the result, set `agents.defaults.sandbox.docker.image` to the image name and restart.
-3. `runtime/scripts/sandbox-browser-setup.sh` builds `easy-browser-login:bookworm-slim` from `Dockerfile.sandbox-browser` (override the name with `EASY_BROWSER_LOGIN_DOCKER_IMAGE`): Chromium plus a VNC and noVNC stack for human-assisted browser login. It also keeps one idle container labelled `easy.browser-login.image-keeper=true` so the image survives an image prune, and prints `Built and retained <image> (<id>)` when it is done.
+1. `runtime/scripts/sandbox-setup.sh` builds `player-one-sandbox:bookworm-slim` from `Dockerfile.sandbox`: a Debian slim base pinned by digest, with bash, curl, git, jq, Python 3 and ripgrep, running as the unprivileged `sandbox` user.
+2. `runtime/scripts/sandbox-common-setup.sh` builds `player-one-sandbox-common:bookworm-slim` from `Dockerfile.sandbox-common`, and builds the base first if it is missing. Every build argument has an environment override (`BASE_IMAGE`, `TARGET_IMAGE`, `PACKAGES`, `INSTALL_PNPM`, `INSTALL_BUN`, `INSTALL_BREW`, `FINAL_USER`). To use the result, set `agents.defaults.sandbox.docker.image` to the image name and restart.
+3. `runtime/scripts/sandbox-browser-setup.sh` builds `player-one-browser-login:bookworm-slim` from `Dockerfile.sandbox-browser` (override the name with `PLAYER_ONE_BROWSER_LOGIN_DOCKER_IMAGE`): Chromium plus a VNC and noVNC stack for human-assisted browser login. It also keeps one idle container labelled `player-one.browser-login.image-keeper=true` so the image survives an image prune, and prints `Built and retained <image> (<id>)` when it is done.
 
 ## Build the container images locally
 
 Run both from the repository root, which is the build context for each.
 
-1. Runtime image: `docker build -t easy-runtime:local --build-arg BUILD_COMMIT=$(git rev-parse --short HEAD) .`. There is no `.git` in the build context, so the commit has to be passed in.
-2. UI image: `docker build -f Dockerfile.ui -t easy-ui:local .`. The context is the repository root, not `ui/`, because the UI build stage also copies `runtime/src/flowdown/lib` and `flowdown/runtime/js/entry-point-schema.mjs` to the paths its aliases name.
-3. The runtime build pulls two prebuilt artefact images, resolved by the `CLAW_SHA` and `EASY_VAULT_SHA` build arguments. Without access to those, build each locally and tag it exactly as the `Dockerfile` names it; Docker then uses the local tag instead of pulling.
+1. Runtime image: `docker build -t player-one-runtime:local --build-arg BUILD_COMMIT=$(git rev-parse --short HEAD) .`. There is no `.git` in the build context, so the commit has to be passed in.
+2. UI image: `docker build -f Dockerfile.ui -t player-one-ui:local .`. The context is the repository root, not `ui/`, because the UI build stage also copies `runtime/src/flowdown/lib` and `flowdown/runtime/js/entry-point-schema.mjs` to the paths its aliases name.
+3. The runtime build pulls two prebuilt artefact images, resolved by the `CLAW_SHA` and `PLAYER_ONE_VAULT_SHA` build arguments. Without access to those, build each locally and tag it exactly as the `Dockerfile` names it; Docker then uses the local tag instead of pulling.
 
 ## What is in each image
 
@@ -100,7 +100,7 @@ One commit produces two images, and an installation runs both.
 
 | Image | Dockerfile | What goes in |
 |---|---|---|
-| Runtime | `Dockerfile` | The runtime compiled from `runtime/` with production dependencies, the compiled bundled extensions, the bundled content tree (`/app/assets`), the flow runtime CLI, the document toolchain in `/opt/easy-docs`, a headless Chrome and Playwright pair, the `claw` CLI, the static credential broker, and the sandbox and runtime-principal provisioning helpers |
+| Runtime | `Dockerfile` | The runtime compiled from `runtime/` with production dependencies, the compiled bundled extensions, the bundled content tree (`/app/assets`), the flow runtime CLI, the document toolchain in `/opt/player-one-docs`, a headless Chrome and Playwright pair, the `claw` CLI, the static credential broker, and the sandbox and runtime-principal provisioning helpers |
 | UI | `Dockerfile.ui` | The built static app served by nginx, with brotli modules compiled against the exact nginx version that runs them |
 
 The runtime image is built in stages: an extension-dependency stage, a build stage that runs `pnpm typecheck` and `pnpm build:docker`, a stage that prunes development dependencies and strips declaration and map files, and a final runtime stage ordered static system installs first and volatile content last so warm builds stay fast. Type declarations and source maps do not reach the final image, and the extension TypeScript source tree is not copied, so the plugin loader never compiles TypeScript at boot.
@@ -110,9 +110,9 @@ Build arguments:
 | Argument | Where | Meaning |
 |---|---|---|
 | `CLAW_SHA` | `Dockerfile` | The short commit of the `services/claw-code` submodule whose prebuilt binary image is copied in. Keep the default in step with the submodule pointer; CI overrides it from the pointer at build time |
-| `EASY_VAULT_SHA` | `Dockerfile` | The immutable tag of the credential-broker artefact image. Release CI overrides the local default with the tag the vault workflow emitted |
+| `PLAYER_ONE_VAULT_SHA` | `Dockerfile` | The immutable tag of the credential-broker artefact image. Release CI overrides the local default with the tag the vault workflow emitted |
 | `BUILD_COMMIT`, `BUILD_VERSION` | `Dockerfile`, `Dockerfile.ui` | Stamped into the image. With a real `BUILD_VERSION` the staged `package.json` takes it as-is; otherwise the build stamps `0.0.0-dev.<utc>+<commit>`, and the UI passes it through as `VITE_APP_VERSION` |
-| `EASY_EXTENSIONS` | `Dockerfile` | Space-separated directory names of opt-in runtime extensions whose dependencies are installed |
+| `PLAYER_ONE_EXTENSIONS` | `Dockerfile` | Space-separated directory names of opt-in runtime extensions whose dependencies are installed |
 | `RUNTIME_NODE_IMAGE` | `Dockerfile` | The Node base image, pinned by digest |
 | `CHROME_HEADLESS_SHELL_VERSION`, `PLAYWRIGHT_CORE_VERSION` | `Dockerfile` | The two browser automation pins, `151.0.7922.47` and `1.61.1` at this commit |
 | `NGINX_TAG`, `NGX_BROTLI_SHA` | `Dockerfile.ui` | The nginx tag (`1.30.2-alpine`) and the brotli module commit, bumped together |
@@ -128,11 +128,11 @@ Every image build is triggered by a tag push or run by hand. A plain `v*` tag re
 | UI (Build) | `.github/workflows/ui-build.yml` | The UI image from `Dockerfile.ui` | `v*`, `ui-v*`, manual |
 | Search Indexer (Build) | `.github/workflows/search-indexer-build.yml` | The search indexer, context `services/search-indexer` | `v*`, `search-v*`, manual |
 | Voice Bot (Build) | `.github/workflows/voice-bot-build.yml` | The voice bot, context `services/voice-bot` | `v*`, `voice-v*`, manual |
-| Player One Vault (Build) | `.github/workflows/easy-vault-build.yml` | The static credential broker from `services/vault` | Pushes and pull requests touching `services/vault/**`, manual, and as a called job of the runtime build |
+| Player One Vault (Build) | `.github/workflows/player-one-vault-build.yml` | The static credential broker from `services/vault` | Pushes and pull requests touching `services/vault/**`, manual, and as a called job of the runtime build |
 | claw-code (Build & Publish) | `.github/workflows/claw-code-build.yml` | The `claw` CLI from the submodule | Pushes and pull requests touching `services/claw-code`, `.gitmodules` or the workflow, manual |
 | Checks (on demand) | `.github/workflows/checks.yml` | Nothing. Typecheck, runtime suite, UI lint and tests, cross-project unit suite | Manual only |
 
-The runtime build depends on the other two. It runs the vault workflow as a job and passes the immutable tag that job outputs as `EASY_VAULT_SHA`, and it initialises the `services/claw-code` submodule to resolve the short commit it passes as `CLAW_SHA`. The vault workflow gates on `go vet`, unit tests, a vulnerability scan, a licence check and a static-linking check, then publishes a scratch image with an SBOM and a provenance attestation, tagged with the first twelve characters of the last commit that touched `services/vault`.
+The runtime build depends on the other two. It runs the vault workflow as a job and passes the immutable tag that job outputs as `PLAYER_ONE_VAULT_SHA`, and it initialises the `services/claw-code` submodule to resolve the short commit it passes as `CLAW_SHA`. The vault workflow gates on `go vet`, unit tests, a vulnerability scan, a licence check and a static-linking check, then publishes a scratch image with an SBOM and a provenance attestation, tagged with the first twelve characters of the last commit that touched `services/vault`.
 
 Each image workflow produces the same tag set from `docker/metadata-action`: the full version, the major and minor series, the major series, and `latest` only when the version carries no pre-release suffix. The component prefix is stripped before the version is resolved, so `ui-v0.0.103` yields exactly the tags a plain `v0.0.103` build would.
 

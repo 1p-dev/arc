@@ -221,7 +221,7 @@ describe("provider wizard boundaries", () => {
       },
     });
     const config = {};
-    const env = { EASY_HOME: "/tmp/openclaw-home" } as NodeJS.ProcessEnv;
+    const env = { PLAYER_ONE_HOME: "/tmp/player-one-home" } as NodeJS.ProcessEnv;
     resolvePluginProviders.mockReturnValue([provider]);
 
     expect(
@@ -265,7 +265,7 @@ describe("provider wizard boundaries", () => {
         allow: ["sglang"],
       },
     };
-    const env = { EASY_HOME: "/tmp/openclaw-home-a" } as NodeJS.ProcessEnv;
+    const env = { PLAYER_ONE_HOME: "/tmp/player-one-home-a" } as NodeJS.ProcessEnv;
     resolvePluginProviders.mockReturnValue([provider]);
 
     expect(
@@ -277,7 +277,7 @@ describe("provider wizard boundaries", () => {
     ).toHaveLength(1);
 
     config.plugins.allow = ["vllm"];
-    env.EASY_HOME = "/tmp/openclaw-home-b";
+    env.PLAYER_ONE_HOME = "/tmp/player-one-home-b";
 
     expect(
       resolveProviderWizardOptions({
@@ -309,8 +309,8 @@ describe("provider wizard boundaries", () => {
       },
     };
     const env = {
-      EASY_HOME: "/tmp/openclaw-home",
-      EASY_DISABLE_PLUGIN_DISCOVERY_CACHE: "1",
+      PLAYER_ONE_HOME: "/tmp/player-one-home",
+      PLAYER_ONE_DISABLE_PLUGIN_DISCOVERY_CACHE: "1",
     } as NodeJS.ProcessEnv;
     resolvePluginProviders.mockReturnValue([provider]);
 
@@ -347,8 +347,8 @@ describe("provider wizard boundaries", () => {
       },
     };
     const env = {
-      EASY_HOME: "/tmp/openclaw-home",
-      EASY_PLUGIN_DISCOVERY_CACHE_MS: "0",
+      PLAYER_ONE_HOME: "/tmp/player-one-home",
+      PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "0",
     } as NodeJS.ProcessEnv;
     resolvePluginProviders.mockReturnValue([provider]);
 
@@ -382,9 +382,9 @@ describe("provider wizard boundaries", () => {
     });
     const config = {};
     const env = {
-      EASY_HOME: "/tmp/openclaw-home",
-      EASY_PLUGIN_DISCOVERY_CACHE_MS: "5",
-      EASY_PLUGIN_MANIFEST_CACHE_MS: "20",
+      PLAYER_ONE_HOME: "/tmp/player-one-home",
+      PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "5",
+      PLAYER_ONE_PLUGIN_MANIFEST_CACHE_MS: "20",
     } as NodeJS.ProcessEnv;
     resolvePluginProviders.mockReturnValue([provider]);
 
@@ -424,8 +424,8 @@ describe("provider wizard boundaries", () => {
     });
     const config = {};
     const env = {
-      EASY_HOME: "/tmp/openclaw-home",
-      EASY_PLUGIN_DISCOVERY_CACHE_MS: "1000",
+      PLAYER_ONE_HOME: "/tmp/player-one-home",
+      PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "1000",
     } as NodeJS.ProcessEnv;
     resolvePluginProviders.mockReturnValue([provider]);
 
@@ -435,7 +435,7 @@ describe("provider wizard boundaries", () => {
       env,
     });
 
-    env.EASY_PLUGIN_DISCOVERY_CACHE_MS = "5";
+    env.PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS = "5";
 
     resolveProviderWizardOptions({
       config,
@@ -462,7 +462,7 @@ describe("provider wizard boundaries", () => {
       }),
     ]);
 
-    const env = { EASY_HOME: "/tmp/openclaw-home" } as NodeJS.ProcessEnv;
+    const env = { PLAYER_ONE_HOME: "/tmp/player-one-home" } as NodeJS.ProcessEnv;
     await runProviderModelSelectedHook({
       config: {},
       model: "vllm/qwen3-coder",

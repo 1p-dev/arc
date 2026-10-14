@@ -2,7 +2,7 @@
 name: success-voice
 parent: success-core
 description: "Voice-of-customer, advocacy and references, and the feedback loop back to product — turning realised value into proof and routing the signal that shapes what gets built, without burning the advocate."
-metadata: {"easy": {"emoji": "📣", "always": false}}
+metadata: {"player-one": {"emoji": "📣", "always": false}}
 disable-model-invocation: true
 ---
 

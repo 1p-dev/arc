@@ -176,7 +176,7 @@ describe("GET /__avatars__/shared/<key>", () => {
 
   it("has nothing for a key it does not hold, and will not leave its directory", async () => {
     expect((await fetch(`${origin}/__avatars__/shared/nothing-here`)).status).toBe(404);
-    const escape = await fetch(`${origin}/__avatars__/shared/${encodeURIComponent("../../easy.db")}`);
+    const escape = await fetch(`${origin}/__avatars__/shared/${encodeURIComponent("../../1p.db")}`);
     expect(escape.status).toBe(404);
   });
 

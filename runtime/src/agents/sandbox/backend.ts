@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SandboxFsBridge } from "./fs-bridge.js";
 import type { SandboxRegistryEntry } from "./registry.js";
 import type { SandboxConfig, SandboxContext } from "./types.js";
@@ -62,10 +62,10 @@ export type SandboxBackendRuntimeInfo = {
 export type SandboxBackendManager = {
   describeRuntime(params: {
     entry: SandboxRegistryEntry;
-    config: EasyConfig;
+    config: PlayerOneConfig;
     agentId?: string;
   }): Promise<SandboxBackendRuntimeInfo>;
-  removeRuntime(params: { entry: SandboxRegistryEntry; config: EasyConfig; agentId?: string }): Promise<void>;
+  removeRuntime(params: { entry: SandboxRegistryEntry; config: PlayerOneConfig; agentId?: string }): Promise<void>;
 };
 
 export type CreateSandboxBackendParams = {

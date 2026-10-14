@@ -9,7 +9,7 @@
  * handlers read the client from here rather than from a closure.
  */
 import * as fs from "node:fs";
-import { resolveEasyConfigPath, resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../canon/paths.js";
 import { getVoiceBotUrl } from "./config.js";
 import { voiceTunnelSlot } from "./tunnel-slot.js";
 import { VoiceTunnelClient } from "./tunnel.js";
@@ -29,12 +29,12 @@ const tunnelState = voiceTunnelSlot();
  * plugin's HTTP handler.
  */
 export function resolveVoiceTunnelGatewayToken(): string | undefined {
-  const fromEnv = process.env.EASY_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim();
+  const fromEnv = process.env.PLAYER_ONE_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim();
   if (fromEnv) {
     return fromEnv;
   }
   try {
-    const parsed = JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as {
+    const parsed = JSON.parse(fs.readFileSync(resolvePlayerOneConfigPath(), "utf-8")) as {
       gateway?: { auth?: { token?: unknown } };
     };
     const token = parsed?.gateway?.auth?.token;
@@ -68,7 +68,7 @@ export function ensureVoiceTunnel(logger: TunnelLogger): VoiceTunnelClient | nul
   const client = new VoiceTunnelClient({
     voiceBotUrl,
     gatewayToken,
-    stateDir: resolveEasyStateDir(),
+    stateDir: resolvePlayerOneStateDir(),
     logger,
   });
   tunnelState.client = client;

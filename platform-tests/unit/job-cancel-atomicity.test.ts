@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const activity = vi.hoisted(() => ({ shouldThrow: false }));
 // job_cancel is runtime code now and binds `appendActivity` from the store
-// module directly, so a double aimed at the `easy-jobs` seam is inert against
+// module directly, so a double aimed at the `player-one-jobs` seam is inert against
 // it -- the audit line would have been written for real and the throw never
 // reached the tool.
 vi.mock("../../runtime/src/jobs/store/activities.js", async (importOriginal) => {
@@ -41,7 +41,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
 import { listRuns, saveRuns } from "../../runtime/src/jobs/store/runs.js";
 import { listTasks, saveTasks } from "../../runtime/src/jobs/store/tasks.js";

@@ -22,7 +22,7 @@ import { buildAccountScopedDmSecurityPolicy } from "../channels/plugins/helpers.
 import { normalizeWhatsAppAllowFromEntries } from "../channels/plugins/normalize/whatsapp.js";
 import { getChannelPlugin } from "../channels/plugins/registry.js";
 import type { ChannelConfigAdapter } from "../channels/plugins/types.adapters.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../routing/session-key.js";
 import { normalizeStringEntries } from "../shared/string-normalization.js";
 
@@ -49,21 +49,21 @@ export function resolveOptionalConfigString(value: string | number | null | unde
 }
 
 /** Adapt `{ cfg, accountId }` accessors to callback sites that pass positional args. */
-export function adaptScopedAccountAccessor<Result, Config extends EasyConfig = EasyConfig>(
+export function adaptScopedAccountAccessor<Result, Config extends PlayerOneConfig = PlayerOneConfig>(
   accessor: (params: { cfg: Config; accountId?: string | null }) => Result,
 ): (cfg: Config, accountId?: string | null) => Result {
   return (cfg, accountId) => accessor({ cfg, accountId });
 }
 
 /** Build the shared allowlist/default target adapter surface for account-scoped channel configs. */
-export function createScopedAccountConfigAccessors<ResolvedAccount, Config extends EasyConfig = EasyConfig>(params: {
+export function createScopedAccountConfigAccessors<ResolvedAccount, Config extends PlayerOneConfig = PlayerOneConfig>(params: {
   resolveAccount: (params: { cfg: Config; accountId?: string | null }) => ResolvedAccount;
   resolveAllowFrom: (account: ResolvedAccount) => Array<string | number> | null | undefined;
   formatAllowFrom: (allowFrom: Array<string | number>) => string[];
   resolveDefaultTo?: (account: ResolvedAccount) => string | number | null | undefined;
 }): Pick<ChannelConfigAdapter<ResolvedAccount>, "resolveAllowFrom" | "formatAllowFrom" | "resolveDefaultTo"> {
   const base = {
-    resolveAllowFrom: ({ cfg, accountId }: { cfg: EasyConfig; accountId?: string | null }) =>
+    resolveAllowFrom: ({ cfg, accountId }: { cfg: PlayerOneConfig; accountId?: string | null }) =>
       mapAllowFromEntries(params.resolveAllowFrom(params.resolveAccount({ cfg: cfg as Config, accountId }))),
     formatAllowFrom: ({ allowFrom }: { allowFrom: Array<string | number> }) => params.formatAllowFrom(allowFrom),
   };
@@ -80,7 +80,7 @@ export function createScopedAccountConfigAccessors<ResolvedAccount, Config exten
 }
 
 /** Build the common CRUD/config helpers for channels that store multiple named accounts. */
-export function createScopedChannelConfigBase<ResolvedAccount, Config extends EasyConfig = EasyConfig>(params: {
+export function createScopedChannelConfigBase<ResolvedAccount, Config extends PlayerOneConfig = PlayerOneConfig>(params: {
   sectionKey: string;
   listAccountIds: (cfg: Config) => string[];
   resolveAccount: (cfg: Config, accountId?: string | null) => ResolvedAccount;
@@ -121,7 +121,7 @@ export function createScopedChannelConfigBase<ResolvedAccount, Config extends Ea
 export function createScopedChannelConfigAdapter<
   ResolvedAccount,
   AccessorAccount = ResolvedAccount,
-  Config extends EasyConfig = EasyConfig,
+  Config extends PlayerOneConfig = PlayerOneConfig,
 >(params: {
   sectionKey: string;
   listAccountIds: (cfg: Config) => string[];
@@ -170,7 +170,7 @@ export function createScopedChannelConfigAdapter<
   };
 }
 
-function setTopLevelChannelEnabledInConfigSection<Config extends EasyConfig>(params: {
+function setTopLevelChannelEnabledInConfigSection<Config extends PlayerOneConfig>(params: {
   cfg: Config;
   sectionKey: string;
   enabled: boolean;
@@ -188,7 +188,7 @@ function setTopLevelChannelEnabledInConfigSection<Config extends EasyConfig>(par
   } as Config;
 }
 
-function removeTopLevelChannelConfigSection<Config extends EasyConfig>(params: {
+function removeTopLevelChannelConfigSection<Config extends PlayerOneConfig>(params: {
   cfg: Config;
   sectionKey: string;
 }): Config {
@@ -203,7 +203,7 @@ function removeTopLevelChannelConfigSection<Config extends EasyConfig>(params: {
   return nextCfg;
 }
 
-function clearTopLevelChannelConfigFields<Config extends EasyConfig>(params: {
+function clearTopLevelChannelConfigFields<Config extends PlayerOneConfig>(params: {
   cfg: Config;
   sectionKey: string;
   clearBaseFields: string[];
@@ -226,7 +226,7 @@ function clearTopLevelChannelConfigFields<Config extends EasyConfig>(params: {
 }
 
 /** Build CRUD/config helpers for top-level single-account channels. */
-export function createTopLevelChannelConfigBase<ResolvedAccount, Config extends EasyConfig = EasyConfig>(params: {
+export function createTopLevelChannelConfigBase<ResolvedAccount, Config extends PlayerOneConfig = PlayerOneConfig>(params: {
   sectionKey: string;
   resolveAccount: (cfg: Config) => ResolvedAccount;
   listAccountIds?: (cfg: Config) => string[];
@@ -267,7 +267,7 @@ export function createTopLevelChannelConfigBase<ResolvedAccount, Config extends 
 export function createTopLevelChannelConfigAdapter<
   ResolvedAccount,
   AccessorAccount = ResolvedAccount,
-  Config extends EasyConfig = EasyConfig,
+  Config extends PlayerOneConfig = PlayerOneConfig,
 >(params: {
   sectionKey: string;
   resolveAccount: (cfg: Config) => ResolvedAccount;
@@ -316,7 +316,7 @@ export function createTopLevelChannelConfigAdapter<
 }
 
 /** Build CRUD/config helpers for channels where the default account lives at channel root and named accounts live under `accounts`. */
-export function createHybridChannelConfigBase<ResolvedAccount, Config extends EasyConfig = EasyConfig>(params: {
+export function createHybridChannelConfigBase<ResolvedAccount, Config extends PlayerOneConfig = PlayerOneConfig>(params: {
   sectionKey: string;
   listAccountIds: (cfg: Config) => string[];
   resolveAccount: (cfg: Config, accountId?: string | null) => ResolvedAccount;
@@ -380,7 +380,7 @@ export function createHybridChannelConfigBase<ResolvedAccount, Config extends Ea
 export function createHybridChannelConfigAdapter<
   ResolvedAccount,
   AccessorAccount = ResolvedAccount,
-  Config extends EasyConfig = EasyConfig,
+  Config extends PlayerOneConfig = PlayerOneConfig,
 >(params: {
   sectionKey: string;
   listAccountIds: (cfg: Config) => string[];
@@ -442,7 +442,7 @@ export function createScopedDmSecurityResolver<ResolvedAccount extends { account
   approveHint?: string;
   normalizeEntry?: (raw: string) => string;
 }) {
-  return ({ cfg, accountId, account }: { cfg: EasyConfig; accountId?: string | null; account: ResolvedAccount }) =>
+  return ({ cfg, accountId, account }: { cfg: PlayerOneConfig; accountId?: string | null; account: ResolvedAccount }) =>
     buildAccountScopedDmSecurityPolicy({
       cfg,
       channelKey: params.channelKey,
@@ -469,7 +469,7 @@ export {
 };
 
 /** Read the effective WhatsApp allowlist through the active plugin contract. */
-export function resolveWhatsAppConfigAllowFrom(params: { cfg: EasyConfig; accountId?: string | null }): string[] {
+export function resolveWhatsAppConfigAllowFrom(params: { cfg: PlayerOneConfig; accountId?: string | null }): string[] {
   const account = getChannelPlugin("whatsapp")?.config.resolveAccount(params.cfg, params.accountId);
   return account && typeof account === "object" && Array.isArray(account.allowFrom)
     ? account.allowFrom.map(String)
@@ -483,7 +483,7 @@ export function formatWhatsAppConfigAllowFromEntries(allowFrom: Array<string | n
 
 /** Resolve the effective WhatsApp default recipient after account and root config fallback. */
 export function resolveWhatsAppConfigDefaultTo(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }): string | undefined {
   const root = params.cfg.channels?.whatsapp;
@@ -493,7 +493,7 @@ export function resolveWhatsAppConfigDefaultTo(params: {
 }
 
 /** Read iMessage allowlist entries from the active plugin's resolved account view. */
-export function resolveIMessageConfigAllowFrom(params: { cfg: EasyConfig; accountId?: string | null }): string[] {
+export function resolveIMessageConfigAllowFrom(params: { cfg: PlayerOneConfig; accountId?: string | null }): string[] {
   const account = getChannelPlugin("imessage")?.config.resolveAccount(params.cfg, params.accountId);
   if (!account || typeof account !== "object" || !("config" in account)) {
     return [];
@@ -503,7 +503,7 @@ export function resolveIMessageConfigAllowFrom(params: { cfg: EasyConfig; accoun
 
 /** Resolve the effective iMessage default recipient from the plugin-resolved account config. */
 export function resolveIMessageConfigDefaultTo(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }): string | undefined {
   const account = getChannelPlugin("imessage")?.config.resolveAccount(params.cfg, params.accountId);

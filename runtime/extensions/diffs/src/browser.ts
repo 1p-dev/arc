@@ -2,7 +2,7 @@ import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import type { EasyConfig } from "../api.js";
+import type { PlayerOneConfig } from "../api.js";
 import type { DiffRenderOptions, DiffTheme } from "./types.js";
 import { VIEWER_ASSET_PREFIX, getServedViewerAsset } from "./viewer-assets.js";
 import { ACCEPTED_VIEWER_READY_DATASET_KEYS } from "./viewer-ready-flags.js";
@@ -46,10 +46,10 @@ let sharedBrowserState: SharedBrowserState | null = null;
 let executablePathCache: ExecutablePathCache | null = null;
 
 export class PlaywrightDiffScreenshotter implements DiffScreenshotter {
-  private readonly config: EasyConfig;
+  private readonly config: PlayerOneConfig;
   private readonly browserIdleMs: number;
 
-  constructor(params: { config: EasyConfig; browserIdleMs?: number }) {
+  constructor(params: { config: PlayerOneConfig; browserIdleMs?: number }) {
     this.config = params.config;
     this.browserIdleMs = params.browserIdleMs ?? DEFAULT_BROWSER_IDLE_MS;
   }
@@ -121,7 +121,7 @@ export class PlaywrightDiffScreenshotter implements DiffScreenshotter {
             if (readyKeys.some((key) => document.documentElement.dataset[key] === "true")) {
               return true;
             }
-            return [...document.querySelectorAll("[data-openclaw-diff-host]")].every((element) => {
+            return [...document.querySelectorAll("[data-player-one-diff-host]")].every((element) => {
               return element instanceof HTMLElement && element.shadowRoot?.querySelector("[data-diffs]");
             });
           },
@@ -277,11 +277,11 @@ function injectBaseHref(html: string): string {
   return html.replace("<head>", '<head><base href="http://127.0.0.1/" />');
 }
 
-async function resolveBrowserExecutablePath(config: EasyConfig): Promise<string | undefined> {
+async function resolveBrowserExecutablePath(config: PlayerOneConfig): Promise<string | undefined> {
   const cacheKey = JSON.stringify({
     configPath: config.browser?.executablePath?.trim() || "",
     env: [
-      process.env.OPENCLAW_BROWSER_EXECUTABLE_PATH ?? "",
+      process.env.PLAYER_ONE_BROWSER_EXECUTABLE_PATH ?? "",
       process.env.BROWSER_EXECUTABLE_PATH ?? "",
       process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? "",
     ],
@@ -305,7 +305,7 @@ async function resolveBrowserExecutablePath(config: EasyConfig): Promise<string 
   return await valuePromise;
 }
 
-async function resolveBrowserExecutablePathUncached(config: EasyConfig): Promise<string | undefined> {
+async function resolveBrowserExecutablePathUncached(config: PlayerOneConfig): Promise<string | undefined> {
   const configPath = config.browser?.executablePath?.trim();
   if (configPath) {
     await assertExecutable(configPath, "browser.executablePath");
@@ -313,7 +313,7 @@ async function resolveBrowserExecutablePathUncached(config: EasyConfig): Promise
   }
 
   const envCandidates = [
-    process.env.OPENCLAW_BROWSER_EXECUTABLE_PATH,
+    process.env.PLAYER_ONE_BROWSER_EXECUTABLE_PATH,
     process.env.BROWSER_EXECUTABLE_PATH,
     process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
   ]
@@ -335,7 +335,7 @@ async function resolveBrowserExecutablePathUncached(config: EasyConfig): Promise
   return undefined;
 }
 
-async function acquireSharedBrowser(params: { config: EasyConfig; idleMs: number }): Promise<BrowserLease> {
+async function acquireSharedBrowser(params: { config: PlayerOneConfig; idleMs: number }): Promise<BrowserLease> {
   const executablePath = await resolveBrowserExecutablePath(params.config);
   const desiredKey = executablePath || SHARED_BROWSER_KEY;
   if (sharedBrowserState && sharedBrowserState.key !== desiredKey) {

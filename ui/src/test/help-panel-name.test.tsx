@@ -21,7 +21,7 @@ const state = vi.hoisted(() => ({
   openWithPrompt: vi.fn(),
   definition: {
     id: "generic",
-    title: "Easy",
+    title: "Player One",
     hidden: false,
     coverage: { level: "generic" as string },
     prompts: [] as unknown[],
@@ -43,7 +43,7 @@ import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { GENERIC_ASSIST_DEFINITION } from "@/site-assist/schema";
 
 /** Built in pieces so this file can scan itself for the retired name. */
-const RETIRED_NAME = ["Easy", "Support"].join(" ");
+const RETIRED_NAME = ["Player One", "Support"].join(" ");
 
 function renderButton(path: string, definition: Partial<typeof state.definition> = {}) {
   state.definition = { ...state.definition, ...definition };
@@ -56,7 +56,7 @@ function renderButton(path: string, definition: Partial<typeof state.definition>
 
 describe("the help panel is called Help", () => {
   it("names the floating opener on an uncovered page", () => {
-    renderButton("/dashboard", { title: "Easy", coverage: { level: "generic" } });
+    renderButton("/dashboard", { title: "Player One", coverage: { level: "generic" } });
     expect(screen.getByRole("button")).toHaveAttribute("title", "Help");
   });
 

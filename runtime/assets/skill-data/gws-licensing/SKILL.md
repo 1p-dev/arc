@@ -3,7 +3,7 @@ name: gws-licensing
 version: 1.0.0
 description: "Google Workspace Enterprise License Manager: Manage product licenses."
 metadata:
-  easy:
+  player-one:
     emoji: "🪪"
     category: "productivity"
     requires:

@@ -709,7 +709,7 @@ export function useChatFolders(
     return () => window.removeEventListener(CHANGE_EVENT, handleChange);
   }, [enabled, scopedPreferenceKey]);
 
-  // Agent tools and other connected clients write the same easy.db preference.
+  // Agent tools and other connected clients write the same 1p.db preference.
   // Adopt the server's changed key directly so the open sidebar updates without
   // polling or reloading the full preference bucket.
   useEffect(() => {

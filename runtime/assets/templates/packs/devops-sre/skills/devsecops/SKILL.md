@@ -2,7 +2,7 @@
 name: devsecops
 parent: devops-core
 description: "Pipeline security where it actually breaks: scope OIDC trust to a workflow not a repo, gate on exploitability not CVE count, treat the runner as the breach surface it is."
-metadata: {"easy": {"emoji": "🔒", "always": false}}
+metadata: {"player-one": {"emoji": "🔒", "always": false}}
 disable-model-invocation: true
 ---
 

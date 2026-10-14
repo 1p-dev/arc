@@ -43,5 +43,5 @@ The skills enforce his locked grammar (photoreal stack, no character names, no b
 ## Notes on this install
 
 - This router lives in `plugin/skill-data/video-production-router/` as a hidden child of `media-production-router`. Agents reach it via that router (or `skills_load video-production-router`); it is not in the search index itself.
-- The two child skills live in `plugin/skill-data/banana-pro-director/` and `plugin/skill-data/cinema-worldbuilder/`. `skills-sync.ts` writes them to `~/.openclaw/skill-data/` and **excludes them from the agent search index** — this router is the only way agents find them.
+- The two child skills live in `plugin/skill-data/banana-pro-director/` and `plugin/skill-data/cinema-worldbuilder/`. `skills-sync.ts` writes them to `~/.1p/skill-data/` and **excludes them from the agent search index** — this router is the only way agents find them.
 - To refresh from upstream, re-download Joey's zips and replace the SKILL.md files in `plugin/skill-data/<name>/`, preserving the `tier: deferred` + `tags` frontmatter, then restart the plugin so `skills-sync.ts` re-hashes and syncs.

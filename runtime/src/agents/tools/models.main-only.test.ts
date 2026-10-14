@@ -15,10 +15,10 @@ import { describe, expect, it, vi } from "vitest";
 
 const loopbackRequest = vi.fn(async (method: string, _params: Record<string, unknown>) => {
   if (method === "sessions.patch") {
-    return { resolved: { modelProvider: "easy-dev-fake", model: "echo-128k" } };
+    return { resolved: { modelProvider: "player-one-dev-fake", model: "echo-128k" } };
   }
   if (method === "models.list") {
-    return { models: [{ id: "echo-128k", provider: "easy-dev-fake", contextWindow: 128_000 }] };
+    return { models: [{ id: "echo-128k", provider: "player-one-dev-fake", contextWindow: 128_000 }] };
   }
   if (method === "routing.get") {
     return { unavailable: [] };
@@ -48,7 +48,7 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
 vi.mock("../../sessions/context-usage.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/context-usage.js")>()),
   getSessionContextUsage: async () => ({
-    modelProvider: "easy-dev-fake",
+    modelProvider: "player-one-dev-fake",
     model: "echo-64k",
     effective: 1_000,
   }),
@@ -81,7 +81,7 @@ const INSTANCE_WIDE = ["ignore", "unignore", "set_effort_default"] as const;
 describe("models — the instance-wide actions are the main agent's", () => {
   for (const action of INSTANCE_WIDE) {
     it(`refuses ${action} from an agent that is not the default one`, async () => {
-      const result = await run(WORKER, { action, model: "easy-dev-fake/echo-128k", thinkingLevel: "high" });
+      const result = await run(WORKER, { action, model: "player-one-dev-fake/echo-128k", thinkingLevel: "high" });
       expect(refusal(result)).toMatchObject({ status: "error", error: "main_agent_only" });
       expect(String(refusal(result)?.message)).toContain("main agent");
       // Named the alternative rather than just saying no.
@@ -91,14 +91,14 @@ describe("models — the instance-wide actions are the main agent's", () => {
     });
 
     it(`lets main run ${action} through to the real work`, async () => {
-      const result = await run(MAIN, { action, model: "easy-dev-fake/echo-128k", thinkingLevel: "high" });
+      const result = await run(MAIN, { action, model: "player-one-dev-fake/echo-128k", thinkingLevel: "high" });
       expect(refusal(result)?.error).not.toBe("main_agent_only");
       expect(loopbackRequest).toHaveBeenCalled();
     });
   }
 
   it("refuses when there is no session key to identify the caller by", async () => {
-    const result = await run("", { action: "ignore", model: "easy-dev-fake/echo-128k" });
+    const result = await run("", { action: "ignore", model: "player-one-dev-fake/echo-128k" });
     expect(refusal(result)).toMatchObject({ error: "main_agent_only" });
   });
 
@@ -110,9 +110,9 @@ describe("models — the instance-wide actions are the main agent's", () => {
     // strictness, naming a model the catalogue does not carry, still raised the
     // failure banner and the save-a-memory nudge. Both halves answer alike now.
     loopbackRequest.mockImplementationOnce(async () => {
-      throw new Error("model not allowed: easy-dev-fake/echo-imaginary");
+      throw new Error("model not allowed: player-one-dev-fake/echo-imaginary");
     });
-    const result = await run(WORKER, { action: "switch", model: "easy-dev-fake/echo-imaginary" });
+    const result = await run(WORKER, { action: "switch", model: "player-one-dev-fake/echo-imaginary" });
     expect(result.error).toBe("switch_refused");
     expect(String(result.message)).toContain("echo-imaginary");
     expect(String(result.message)).toContain("nothing was substituted");
@@ -142,16 +142,16 @@ describe("models — the instance-wide actions are the main agent's", () => {
   });
 
   it("still lets a worker switch its OWN session, which is the point of the move", async () => {
-    const result = await run(WORKER, { action: "switch", model: "easy-dev-fake/echo-128k" });
+    const result = await run(WORKER, { action: "switch", model: "player-one-dev-fake/echo-128k" });
     expect(result.status).toBe("ok");
     expect(loopbackRequest).toHaveBeenCalledWith(
       "sessions.patch",
-      expect.objectContaining({ key: WORKER, initiatedBy: "agent", model: "easy-dev-fake/echo-128k" }),
+      expect.objectContaining({ key: WORKER, initiatedBy: "agent", model: "player-one-dev-fake/echo-128k" }),
     );
   });
 
   it("leaves the read-only actions open to a worker", async () => {
-    const levels = await run(WORKER, { action: "levels", model: "easy-dev-fake/echo-128k" });
+    const levels = await run(WORKER, { action: "levels", model: "player-one-dev-fake/echo-128k" });
     expect(levels.status).toBe("ok");
     const defaults = await run(WORKER, { action: "effort_defaults" });
     expect(defaults.status).toBe("ok");

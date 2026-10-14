@@ -5,9 +5,9 @@ import { getAllAgentProfiles } from "../../../agents/registry/profiles.js";
 import { resolveActiveProjectId, type SkillResolutionContext } from "../../../agents/skills/resolution.js";
 import { isWithin } from "../../../canon/paths.js";
 import {
-  easyConfigHomePath as configHomePath,
-  resolveEasyConfigHome as getConfigHome,
-  resolveEasyManagedSkillsDir,
+  playerOneConfigHomePath as configHomePath,
+  resolvePlayerOneConfigHome as getConfigHome,
+  resolvePlayerOneManagedSkillsDir,
 } from "../../../canon/paths.js";
 import { inspectFlowdownOperatorPreflight } from "../../../flowdown/builds/operator-preflight.js";
 import {
@@ -91,11 +91,11 @@ export async function listInstalledSkillNames(
   // which it must not, since the file no longer sits in the plugin.
   const roots = [
     nodePath.join(workspaceDir, "skills"),
-    resolveEasyManagedSkillsDir(),
+    resolvePlayerOneManagedSkillsDir(),
     configHomePath("skills-agent"),
     configHomePath("skill-data"),
   ];
-  // Also include role-scoped skills dirs (~/.openclaw/skills-<role>/)
+  // Also include role-scoped skills dirs (~/.1p/skills-<role>/)
   try {
     for (const e of nodeFs.readdirSync(getConfigHome(), { withFileTypes: true })) {
       if (e.isDirectory() && e.name.startsWith("skills-")) {
@@ -103,7 +103,7 @@ export async function listInstalledSkillNames(
       }
     }
   } catch {
-    /* no .openclaw dir; nothing to add */
+    /* no .1p dir; nothing to add */
   }
 
   for (const root of roots) {

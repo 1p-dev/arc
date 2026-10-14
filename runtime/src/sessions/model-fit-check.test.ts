@@ -33,7 +33,7 @@ function entry(inputTokens?: number, measuredOn: { provider: string; model: stri
 }
 
 // Claude-shaped rows on the two Anthropic tokenizer generations, from the fixture: no shipped row is on the older one any
-// more (test/fixtures/models/easy-fixture-l22.jsonc).
+// more (test/fixtures/models/player-one-fixture-l22.jsonc).
 useFixtureCatalogue();
 
 /** A fixture row on `tokenizerFamily` other than `not`, as a session records a model. */

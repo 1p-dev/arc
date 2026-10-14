@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/openshell-sandbox",
+  "name": "@player-one/openshell-sandbox",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy OpenShell sandbox backend",
+  "description": "Player One OpenShell sandbox backend",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

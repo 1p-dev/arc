@@ -40,7 +40,7 @@ vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
 const { cronHandlers } = await import("./cron.js");
 
 const noopLogger = createNoopLogger();
-const { makeStorePath } = createCronStoreHarness({ prefix: "easy-cron-param-refusal-" });
+const { makeStorePath } = createCronStoreHarness({ prefix: "player-one-cron-param-refusal-" });
 installCronTestHooks({ logger: noopLogger });
 
 type RespondError = { code?: string; message?: string };

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { RIDER_VERBS_BY_TOOL } from "../../infra/rider-contract.js";
+import { SIDEKICK_VERBS_BY_TOOL } from "../../infra/sidekick-contract.js";
 import {
-  appendRiderNotes,
+  appendSidekickNotes,
   clickParams,
-  describeRiderAction,
-  describeRiderStep,
-  describeRiderVerify,
+  describeSidekickAction,
+  describeSidekickStep,
+  describeSidekickVerify,
   describeElementFind,
   describeFoundElement,
   describeUiSnapshot,
@@ -16,12 +16,12 @@ import {
   INPUT_KEY_COMMAND,
   INPUT_SCROLL_COMMAND,
   INPUT_TYPE_COMMAND,
-  isRiderStaleElementRefusal,
+  isSidekickStaleElementRefusal,
   isWindowId,
   keyParams,
   MAX_FIND_CANDIDATE_ROWS,
-  parseRiderActionPayload,
-  parseRiderVerifyPayload,
+  parseSidekickActionPayload,
+  parseSidekickVerifyPayload,
   parseUiSnapshotPayload,
   pickFoundElement,
   readDragEnd,
@@ -29,19 +29,19 @@ import {
   readElementFind,
   readNodeTookMs,
   readVerifyMatch,
-  RIDER_CONTROL_CAPABILITY_LABEL,
-  RIDER_CONTROL_MODE_NEEDED,
-  RIDER_CONTROL_UNDECLARED_MESSAGE,
-  RIDER_FIND_MAX_ELEMENTS,
-  RIDER_SLOW_LEG_MS,
-  riderControlFailureText,
-  riderControlMessageFailure,
-  riderControlPayloadFailure,
-  type RiderElement,
-  riderFindNoMatchText,
-  riderFindSeveralText,
-  riderLegTiming,
-  riderUndeliveredActionText,
+  SIDEKICK_CONTROL_CAPABILITY_LABEL,
+  SIDEKICK_CONTROL_MODE_NEEDED,
+  SIDEKICK_CONTROL_UNDECLARED_MESSAGE,
+  SIDEKICK_FIND_MAX_ELEMENTS,
+  SIDEKICK_SLOW_LEG_MS,
+  sidekickControlFailureText,
+  sidekickControlMessageFailure,
+  sidekickControlPayloadFailure,
+  type SidekickElement,
+  sidekickFindNoMatchText,
+  sidekickFindSeveralText,
+  sidekickLegTiming,
+  sidekickUndeliveredActionText,
   scrollParams,
   slowLegSentence,
   typeParams,
@@ -52,7 +52,7 @@ import {
   verifyPredicate,
   windowParam,
 } from "./nodes-control.js";
-import { nameUndeclaredComputers, riderScreenFailureText, UNDECLARED_COMPUTER_PREFIX } from "./nodes-screen-capture.js";
+import { nameUndeclaredComputers, sidekickScreenFailureText, UNDECLARED_COMPUTER_PREFIX } from "./nodes-screen-capture.js";
 
 const NOTEPAD = { id: "331942", title: "Untitled - Notepad", process: "Notepad.exe", focused: true };
 
@@ -81,34 +81,34 @@ const SNAPSHOT_PAYLOAD = {
 
 describe("element verbs", () => {
   it("are the contract's, not a second spelling of them", () => {
-    expect([...RIDER_VERBS_BY_TOOL.act].toSorted()).toEqual(
+    expect([...SIDEKICK_VERBS_BY_TOOL.act].toSorted()).toEqual(
       [INPUT_CLICK_COMMAND, INPUT_TYPE_COMMAND, INPUT_KEY_COMMAND, INPUT_SCROLL_COMMAND, INPUT_DRAG_COMMAND].toSorted(),
     );
     // Reading a window is seeing, not acting (ruling 2026-09-07), so these two
     // sit with the screenshots even though they are parsed here.
-    expect(RIDER_VERBS_BY_TOOL.screen).toContain(UI_SNAPSHOT_COMMAND);
-    expect(RIDER_VERBS_BY_TOOL.screen).toContain(UI_VERIFY_COMMAND);
+    expect(SIDEKICK_VERBS_BY_TOOL.screen).toContain(UI_SNAPSHOT_COMMAND);
+    expect(SIDEKICK_VERBS_BY_TOOL.screen).toContain(UI_VERIFY_COMMAND);
   });
 
   it("needs Change things to act and Observe only to look, and names a capability", () => {
-    for (const verb of RIDER_VERBS_BY_TOOL.act) {
-      expect(RIDER_CONTROL_MODE_NEEDED[verb], `${verb} changes what is on screen`).toBe("Change things");
-      expect(RIDER_CONTROL_CAPABILITY_LABEL[verb]).toBeTruthy();
+    for (const verb of SIDEKICK_VERBS_BY_TOOL.act) {
+      expect(SIDEKICK_CONTROL_MODE_NEEDED[verb], `${verb} changes what is on screen`).toBe("Change things");
+      expect(SIDEKICK_CONTROL_CAPABILITY_LABEL[verb]).toBeTruthy();
     }
     for (const verb of [UI_SNAPSHOT_COMMAND, UI_VERIFY_COMMAND]) {
-      expect(RIDER_CONTROL_MODE_NEEDED[verb], `${verb} reads and changes nothing`).toBe("Observe only");
-      expect(RIDER_CONTROL_CAPABILITY_LABEL[verb]).toBeTruthy();
+      expect(SIDEKICK_CONTROL_MODE_NEEDED[verb], `${verb} reads and changes nothing`).toBe("Observe only");
+      expect(SIDEKICK_CONTROL_CAPABILITY_LABEL[verb]).toBeTruthy();
     }
-    expect(RIDER_CONTROL_CAPABILITY_LABEL[INPUT_CLICK_COMMAND]).toBe("clicking, typing and scrolling");
+    expect(SIDEKICK_CONTROL_CAPABILITY_LABEL[INPUT_CLICK_COMMAND]).toBe("clicking, typing and scrolling");
   });
 
   // Every companion shipping today serves the other four input verbs and not
   // this one, so its refusal is the one an owner actually meets. Under the
   // click's label it would read as "cannot click" on a computer that clicks.
   it("names dragging as its own capability, not as clicking", () => {
-    expect(RIDER_CONTROL_CAPABILITY_LABEL[INPUT_DRAG_COMMAND]).toBe("dragging and drawing");
-    expect(RIDER_CONTROL_CAPABILITY_LABEL[INPUT_DRAG_COMMAND]).not.toBe(
-      RIDER_CONTROL_CAPABILITY_LABEL[INPUT_CLICK_COMMAND],
+    expect(SIDEKICK_CONTROL_CAPABILITY_LABEL[INPUT_DRAG_COMMAND]).toBe("dragging and drawing");
+    expect(SIDEKICK_CONTROL_CAPABILITY_LABEL[INPUT_DRAG_COMMAND]).not.toBe(
+      SIDEKICK_CONTROL_CAPABILITY_LABEL[INPUT_CLICK_COMMAND],
     );
   });
 
@@ -117,30 +117,30 @@ describe("element verbs", () => {
   // a contradiction of the first ("cannot read the elements of a window" about a
   // window just read), which is the probe that found this.
   it("does not tell a computer that just answered ui.snapshot that it cannot read a window", () => {
-    expect(RIDER_CONTROL_CAPABILITY_LABEL[UI_SNAPSHOT_COMMAND]).toBe("reading the elements of a window");
-    expect(RIDER_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]).toBe("checking what a window shows");
-    expect(RIDER_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]).not.toBe(
-      RIDER_CONTROL_CAPABILITY_LABEL[UI_SNAPSHOT_COMMAND],
+    expect(SIDEKICK_CONTROL_CAPABILITY_LABEL[UI_SNAPSHOT_COMMAND]).toBe("reading the elements of a window");
+    expect(SIDEKICK_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]).toBe("checking what a window shows");
+    expect(SIDEKICK_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]).not.toBe(
+      SIDEKICK_CONTROL_CAPABILITY_LABEL[UI_SNAPSHOT_COMMAND],
     );
   });
 
-  // `pickRiderComputer` says these same sentences about a computer the caller
+  // `pickSidekickComputer` says these same sentences about a computer the caller
   // did not name, by replacing this head with the computer's name. An override
   // written with a head of its own would reach that reader with two of them.
   it("keeps the shared head, so the picker can name the computer instead", () => {
-    for (const message of Object.values(RIDER_CONTROL_UNDECLARED_MESSAGE)) {
+    for (const message of Object.values(SIDEKICK_CONTROL_UNDECLARED_MESSAGE)) {
       expect(message.startsWith(UNDECLARED_COMPUTER_PREFIX)).toBe(true);
     }
-    expect(nameUndeclaredComputers(RIDER_CONTROL_UNDECLARED_MESSAGE[UI_VERIFY_COMMAND], ["Frank's PC"])).toBe(
+    expect(nameUndeclaredComputers(SIDEKICK_CONTROL_UNDECLARED_MESSAGE[UI_VERIFY_COMMAND], ["Frank's PC"])).toBe(
       "Frank's PC is connected but does not offer checking what a window shows (ui.verify); " +
-        "it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead",
+        "it may be an older Sidekick; confirm with ui_snapshot or screen_capture instead",
     );
   });
 
   it("names the wire verb and the way round for a missing ui.verify", () => {
-    expect(RIDER_CONTROL_UNDECLARED_MESSAGE[UI_VERIFY_COMMAND]).toBe(
+    expect(SIDEKICK_CONTROL_UNDECLARED_MESSAGE[UI_VERIFY_COMMAND]).toBe(
       "this computer does not offer checking what a window shows (ui.verify); " +
-        "it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead",
+        "it may be an older Sidekick; confirm with ui_snapshot or screen_capture instead",
     );
   });
 
@@ -148,7 +148,7 @@ describe("element verbs", () => {
   // verb keeps the generic sentence, so a new entry here is a deliberate act
   // rather than something a label change drags in.
   it("overrides the whole sentence for ui.verify only", () => {
-    expect(Object.keys(RIDER_CONTROL_UNDECLARED_MESSAGE)).toEqual([UI_VERIFY_COMMAND]);
+    expect(Object.keys(SIDEKICK_CONTROL_UNDECLARED_MESSAGE)).toEqual([UI_VERIFY_COMMAND]);
   });
 });
 
@@ -269,7 +269,7 @@ describe("input action documents", () => {
   };
 
   it("reads the whole document and keeps a numeric target id as text", () => {
-    expect(parseRiderActionPayload(confirmed)).toEqual({
+    expect(parseSidekickActionPayload(confirmed)).toEqual({
       action: "input.type",
       effect: "confirmed",
       route: "accessibility",
@@ -281,20 +281,20 @@ describe("input action documents", () => {
   });
 
   it("refuses a document with no action or no effect", () => {
-    expect(() => parseRiderActionPayload({ action: "input.click" })).toThrow("invalid input action payload");
-    expect(() => parseRiderActionPayload({ effect: "confirmed" })).toThrow("invalid input action payload");
+    expect(() => parseSidekickActionPayload({ action: "input.click" })).toThrow("invalid input action payload");
+    expect(() => parseSidekickActionPayload({ effect: "confirmed" })).toThrow("invalid input action payload");
   });
 
   it("reports a confirmed action as done", () => {
-    expect(describeRiderAction(parseRiderActionPayload(confirmed))).toBe(
+    expect(describeSidekickAction(parseSidekickActionPayload(confirmed))).toBe(
       'input.type confirmed via accessibility on window 331942 "Untitled - Notepad" (element e1), background, the pointer did not move, evidence value_readback.',
     );
   });
 
   it("reports an unverifiable action as delivered, and names what settles it", () => {
     expect(
-      describeRiderAction(
-        parseRiderActionPayload({
+      describeSidekickAction(
+        parseSidekickActionPayload({
           action: "input.click",
           effect: "unverifiable",
           route: "global_input",
@@ -310,24 +310,24 @@ describe("input action documents", () => {
   });
 
   it("does not guess whether the pointer moved", () => {
-    const text = describeRiderAction(parseRiderActionPayload({ action: "input.key", effect: "confirmed" }));
+    const text = describeSidekickAction(parseSidekickActionPayload({ action: "input.key", effect: "confirmed" }));
     expect(text).toBe("input.key confirmed on the window.");
     expect(text).not.toContain("pointer");
   });
 
   it("passes confirmed, unverifiable and partial through as delivered", () => {
     for (const effect of ["confirmed", "unverifiable", "partial"]) {
-      expect(riderUndeliveredActionText({ action: "input.click", effect })).toBeNull();
+      expect(sidekickUndeliveredActionText({ action: "input.click", effect })).toBeNull();
     }
   });
 
   it("refuses to report a suspected_noop or a refusal as an action that happened", () => {
     expect(
-      riderUndeliveredActionText({ action: "input.click", effect: "suspected_noop", route: "synthetic_events" }),
+      sidekickUndeliveredActionText({ action: "input.click", effect: "suspected_noop", route: "synthetic_events" }),
     ).toBe(
-      "Easy Rider could not confirm the action took effect (suspected_noop, over synthetic_events); take a screenshot or snapshot to check before retrying",
+      "Sidekick could not confirm the action took effect (suspected_noop, over synthetic_events); take a screenshot or snapshot to check before retrying",
     );
-    expect(riderUndeliveredActionText({ action: "input.click", effect: "refused" })).toContain(
+    expect(sidekickUndeliveredActionText({ action: "input.click", effect: "refused" })).toContain(
       "could not confirm the action took effect",
     );
   });
@@ -389,22 +389,22 @@ describe("ui.verify", () => {
   });
 
   it("reads the three statuses and refuses anything else", () => {
-    expect(parseRiderVerifyPayload({ status: "satisfied" })).toEqual({ status: "satisfied" });
-    expect(parseRiderVerifyPayload({ status: "unknown", reason: "the window went away" })).toEqual({
+    expect(parseSidekickVerifyPayload({ status: "satisfied" })).toEqual({ status: "satisfied" });
+    expect(parseSidekickVerifyPayload({ status: "unknown", reason: "the window went away" })).toEqual({
       status: "unknown",
       reason: "the window went away",
     });
-    expect(() => parseRiderVerifyPayload({ status: "probably" })).toThrow("invalid ui.verify payload");
-    expect(() => parseRiderVerifyPayload({})).toThrow("invalid ui.verify payload");
+    expect(() => parseSidekickVerifyPayload({ status: "probably" })).toThrow("invalid ui.verify payload");
+    expect(() => parseSidekickVerifyPayload({})).toThrow("invalid ui.verify payload");
   });
 
   it("says what was asked, and sends the model to look when the answer is not yes", () => {
     const predicate = { kind: "element_value_equals", label: "Text editor", value: "hello" } as const;
-    expect(describeRiderVerify({ status: "satisfied" }, predicate)).toBe('satisfied: "Text editor" reads "hello".');
-    expect(describeRiderVerify({ status: "unsatisfied", reason: 'reads ""' }, predicate)).toBe(
+    expect(describeSidekickVerify({ status: "satisfied" }, predicate)).toBe('satisfied: "Text editor" reads "hello".');
+    expect(describeSidekickVerify({ status: "unsatisfied", reason: 'reads ""' }, predicate)).toBe(
       'not satisfied: "Text editor" reads "hello" (reads ""); the action has not taken effect, snapshot the window to see what is there.',
     );
-    expect(describeRiderVerify({ status: "unknown" }, { kind: "window_exists" })).toBe(
+    expect(describeSidekickVerify({ status: "unknown" }, { kind: "window_exists" })).toBe(
       "could not tell whether the window is open; snapshot the window and read it yourself.",
     );
   });
@@ -552,7 +552,7 @@ describe("input_drag params", () => {
 });
 
 describe("find an element by name", () => {
-  const row = (token: string, role: string, label: string): RiderElement => ({ token, role, label });
+  const row = (token: string, role: string, label: string): SidekickElement => ({ token, role, label });
   const SAVE = row("s2:4", "Button", "Save");
   const SAVE_AS = row("s2:7", "Button", "Save as");
   // The companion's `query` sends the matching elements AND their ancestors, so
@@ -641,7 +641,7 @@ describe("find an element by name", () => {
   });
 
   it("shows what the lookup did return when nothing matched", () => {
-    const text = riderFindNoMatchText({
+    const text = sidekickFindNoMatchText({
       find: { role: "Button", label: "Save" },
       snapshot: parseUiSnapshotPayload({ ...SNAPSHOT_PAYLOAD, totalElementCount: 3 }),
     });
@@ -661,7 +661,7 @@ describe("find an element by name", () => {
   });
 
   it("says so when the lookup returned nothing at all", () => {
-    const text = riderFindNoMatchText({
+    const text = sidekickFindNoMatchText({
       find: { label: "Save" },
       snapshot: parseUiSnapshotPayload({ ...SNAPSHOT_PAYLOAD, elements: [], totalElementCount: 0 }),
     });
@@ -674,23 +674,23 @@ describe("find an element by name", () => {
   it("names the cap when the computer sent as much as the lookup asked for", () => {
     const capped = {
       ...SNAPSHOT_PAYLOAD,
-      elements: Array.from({ length: RIDER_FIND_MAX_ELEMENTS }, (_, index) => ({
+      elements: Array.from({ length: SIDEKICK_FIND_MAX_ELEMENTS }, (_, index) => ({
         token: `e${index}`,
         role: "Button",
         label: `Button ${index}`,
       })),
-      totalElementCount: RIDER_FIND_MAX_ELEMENTS + 40,
+      totalElementCount: SIDEKICK_FIND_MAX_ELEMENTS + 40,
     };
-    const text = riderFindNoMatchText({ find: { label: "Save" }, snapshot: parseUiSnapshotPayload(capped) });
+    const text = sidekickFindNoMatchText({ find: { label: "Save" }, snapshot: parseUiSnapshotPayload(capped) });
     expect(text).toContain(
-      `The computer sent the ${RIDER_FIND_MAX_ELEMENTS} elements this lookup asks for and stopped`,
+      `The computer sent the ${SIDEKICK_FIND_MAX_ELEMENTS} elements this lookup asks for and stopped`,
     );
     expect(text).toContain(`of which these ${MAX_FIND_CANDIDATE_ROWS}`);
     expect(text).not.toContain("Button 10 ");
   });
 
   it("lists the candidates with their tokens when several matched", () => {
-    const text = riderFindSeveralText({
+    const text = sidekickFindSeveralText({
       find: { label: "Save" },
       matches: [SAVE_AS, row("s2:9", "MenuItem", "Save all")],
     });
@@ -711,14 +711,14 @@ describe("find an element by name", () => {
     const rows = Array.from({ length: MAX_FIND_CANDIDATE_ROWS + 2 }, (_, index) =>
       row(`s2:${index}`, "AXTextArea", `finding ${index}`),
     );
-    expect(riderFindSeveralText({ find: { role: "AXTextArea" }, matches: rows })).toContain(
+    expect(sidekickFindSeveralText({ find: { role: "AXTextArea" }, matches: rows })).toContain(
       "find AXTextArea matched 12 elements, so nothing was sent.",
     );
-    expect(riderFindSeveralText({ find: { role: "AXTextArea" }, matches: rows })).toContain(
+    expect(sidekickFindSeveralText({ find: { role: "AXTextArea" }, matches: rows })).toContain(
       "2 more matched; a label narrows it.",
     );
     expect(
-      riderFindNoMatchText({
+      sidekickFindNoMatchText({
         find: { role: "AXTextArea" },
         snapshot: parseUiSnapshotPayload({ ...SNAPSHOT_PAYLOAD, totalElementCount: 3 }),
       }),
@@ -729,7 +729,7 @@ describe("find an element by name", () => {
     const many = Array.from({ length: MAX_FIND_CANDIDATE_ROWS + 3 }, (_, index) =>
       row(`s2:${index}`, "Button", `Save ${index}`),
     );
-    const text = riderFindSeveralText({ find: { label: "Save" }, matches: many });
+    const text = sidekickFindSeveralText({ find: { label: "Save" }, matches: many });
     expect(text).toContain(`matched ${many.length} elements`);
     expect(text).toContain("3 more matched; a longer label, or a role, narrows it.");
     expect(text).not.toContain("s2:10");
@@ -747,10 +747,10 @@ describe("find an element by name", () => {
   // refusal means nothing happened and a fresh token is the whole fix. It
   // reaches the tool two ways, and both have to read as the same refusal.
   it("recognises the stale-token refusal from the payload path and the gateway path", () => {
-    expect(isRiderStaleElementRefusal(riderControlFailureText({ code: "RIDER_STALE_ELEMENT" }) ?? "")).toBe(true);
-    expect(isRiderStaleElementRefusal("node.invoke failed: RIDER_STALE_ELEMENT")).toBe(true);
-    expect(isRiderStaleElementRefusal(riderControlFailureText({ code: "RIDER_PAUSED_BY_USER" }) ?? "")).toBe(false);
-    expect(isRiderStaleElementRefusal("this action needs the foreground")).toBe(false);
+    expect(isSidekickStaleElementRefusal(sidekickControlFailureText({ code: "SIDEKICK_STALE_ELEMENT" }) ?? "")).toBe(true);
+    expect(isSidekickStaleElementRefusal("node.invoke failed: SIDEKICK_STALE_ELEMENT")).toBe(true);
+    expect(isSidekickStaleElementRefusal(sidekickControlFailureText({ code: "SIDEKICK_PAUSED_BY_USER" }) ?? "")).toBe(false);
+    expect(isSidekickStaleElementRefusal("this action needs the foreground")).toBe(false);
   });
 
   it("refuses a click or a type that names its target two ways", () => {
@@ -784,49 +784,49 @@ describe("find an element by name", () => {
 
 describe("control refusals", () => {
   it("tells the model to ask for the foreground rather than to retry", () => {
-    expect(riderControlFailureText({ code: "RIDER_TAKEOVER_REQUIRED" })).toBe(
-      "this action needs the foreground; ask the user to allow it once in Easy Rider (or turn on auto takeover), then retry with foreground: true",
+    expect(sidekickControlFailureText({ code: "SIDEKICK_TAKEOVER_REQUIRED" })).toBe(
+      "this action needs the foreground; ask the user to allow it once in Sidekick (or turn on auto takeover), then retry with foreground: true",
     );
-    expect(riderControlFailureText({ code: "RIDER_TAKEOVER_REQUIRED", message: "the user denied it" })).toContain(
+    expect(sidekickControlFailureText({ code: "SIDEKICK_TAKEOVER_REQUIRED", message: "the user denied it" })).toContain(
       "(the user denied it)",
     );
   });
 
   it("tells the model to wait when the user has taken control", () => {
-    expect(riderControlFailureText({ code: "RIDER_PAUSED_BY_USER" })).toBe(
+    expect(sidekickControlFailureText({ code: "SIDEKICK_PAUSED_BY_USER" })).toBe(
       "the user has taken control; wait for them to hand back",
     );
   });
 
   it("sends the model back to a snapshot after a hand-back and for a stale token", () => {
-    expect(riderControlFailureText({ code: "RIDER_REOBSERVE_REQUIRED" })).toBe(
+    expect(sidekickControlFailureText({ code: "SIDEKICK_REOBSERVE_REQUIRED" })).toBe(
       "snapshot the window again before acting",
     );
-    expect(riderControlFailureText({ code: "RIDER_STALE_ELEMENT" })).toBe("snapshot again, the element token is stale");
+    expect(sidekickControlFailureText({ code: "SIDEKICK_STALE_ELEMENT" })).toBe("snapshot again, the element token is stale");
   });
 
   it("keeps the older companion's unverified refusal, with Cua's detail", () => {
-    expect(riderControlFailureText({ code: "RIDER_ACTION_UNVERIFIED", message: "delivery_failed" })).toBe(
-      "Easy Rider could not confirm the action took effect (delivery_failed); take a screenshot or snapshot to check before retrying",
+    expect(sidekickControlFailureText({ code: "SIDEKICK_ACTION_UNVERIFIED", message: "delivery_failed" })).toBe(
+      "Sidekick could not confirm the action took effect (delivery_failed); take a screenshot or snapshot to check before retrying",
     );
   });
 
   it("gives the two delivery refusals their own next move", () => {
-    expect(riderControlFailureText({ code: "RIDER_BACKGROUND_UNAVAILABLE" })).toContain(
+    expect(sidekickControlFailureText({ code: "SIDEKICK_BACKGROUND_UNAVAILABLE" })).toContain(
       "retry with foreground: true, which asks the user to allow it once",
     );
     // Already in the foreground: the same offer again would be a loop.
-    expect(riderControlFailureText({ code: "RIDER_BACKGROUND_UNAVAILABLE", foreground: true })).toBe(
+    expect(sidekickControlFailureText({ code: "SIDEKICK_BACKGROUND_UNAVAILABLE", foreground: true })).toBe(
       "this window did not take that input even in the foreground; click the element or open the menu it lives in instead",
     );
-    expect(riderControlFailureText({ code: "RIDER_ACTION_FAILED", message: "no accelerator" })).toBe(
+    expect(sidekickControlFailureText({ code: "SIDEKICK_ACTION_FAILED", message: "no accelerator" })).toBe(
       "the action failed before anything was delivered (no accelerator); snapshot the window again and check the target before retrying",
     );
   });
 
   it("names Change things in a mode refusal, in the seeing half's own words", () => {
-    expect(riderControlFailureText({ code: "RIDER_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
-      "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
+    expect(sidekickControlFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
+      "the user's Sidekick is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
   });
 
@@ -836,33 +836,33 @@ describe("control refusals", () => {
     // through rather than being written twice. Two spellings of one refusal is
     // how an agent learns to retry one of them.
     const said =
-      "Easy Rider needs the Accessibility permission to read this window. Grant it in System Settings > Privacy & Security > Accessibility, then try again.";
-    expect(riderControlFailureText({ code: "RIDER_PERMISSION_REQUIRED", message: said })).toBe(
-      riderScreenFailureText({ code: "RIDER_PERMISSION_REQUIRED", message: said }),
+      "Sidekick needs the Accessibility permission to read this window. Grant it in System Settings > Privacy & Security > Accessibility, then try again.";
+    expect(sidekickControlFailureText({ code: "SIDEKICK_PERMISSION_REQUIRED", message: said })).toBe(
+      sidekickScreenFailureText({ code: "SIDEKICK_PERMISSION_REQUIRED", message: said }),
     );
-    expect(riderControlFailureText({ code: "RIDER_PERMISSION_REQUIRED", message: said })).toContain(
+    expect(sidekickControlFailureText({ code: "SIDEKICK_PERMISSION_REQUIRED", message: said })).toContain(
       "do not retry until the user says they have granted it",
     );
-    expect(riderControlFailureText({ code: "RIDER_PERMISSION_REQUIRED" })).toBe(
-      riderScreenFailureText({ code: "RIDER_PERMISSION_REQUIRED" }),
+    expect(sidekickControlFailureText({ code: "SIDEKICK_PERMISSION_REQUIRED" })).toBe(
+      sidekickScreenFailureText({ code: "SIDEKICK_PERMISSION_REQUIRED" }),
     );
   });
 
-  it("passes an unrecognised RIDER_ code through and ignores anything else", () => {
-    expect(riderControlFailureText({ code: "RIDER_SOMETHING_NEW", message: "nope" })).toBe("nope");
-    expect(riderControlFailureText({ code: "ETIMEDOUT" })).toBeNull();
+  it("passes an unrecognised SIDEKICK_ code through and ignores anything else", () => {
+    expect(sidekickControlFailureText({ code: "SIDEKICK_SOMETHING_NEW", message: "nope" })).toBe("nope");
+    expect(sidekickControlFailureText({ code: "ETIMEDOUT" })).toBeNull();
   });
 
   it("reads a refusal out of the payload and out of a thrown gateway message", () => {
-    expect(riderControlPayloadFailure({ ok: false, error: { code: "RIDER_PAUSED_BY_USER" } })).toBe(
+    expect(sidekickControlPayloadFailure({ ok: false, error: { code: "SIDEKICK_PAUSED_BY_USER" } })).toBe(
       "the user has taken control; wait for them to hand back",
     );
-    expect(riderControlPayloadFailure({ status: "satisfied" })).toBeNull();
-    expect(riderControlMessageFailure("node.invoke failed: RIDER_STALE_ELEMENT")).toContain(
+    expect(sidekickControlPayloadFailure({ status: "satisfied" })).toBeNull();
+    expect(sidekickControlMessageFailure("node.invoke failed: SIDEKICK_STALE_ELEMENT")).toContain(
       "the element token is stale",
     );
-    const foregroundKey = riderControlMessageFailure(
-      "node.invoke failed: RIDER_BACKGROUND_UNAVAILABLE: no accelerator",
+    const foregroundKey = sidekickControlMessageFailure(
+      "node.invoke failed: SIDEKICK_BACKGROUND_UNAVAILABLE: no accelerator",
       "control",
       undefined,
       true,
@@ -870,7 +870,7 @@ describe("control refusals", () => {
     expect(foregroundKey).toContain("did not take that input even in the foreground");
     expect(foregroundKey).toContain("no accelerator");
     expect(foregroundKey).not.toContain("retry with foreground");
-    expect(riderControlMessageFailure("connection closed")).toBeNull();
+    expect(sidekickControlMessageFailure("connection closed")).toBeNull();
   });
 });
 
@@ -880,15 +880,15 @@ describe("leg timings", () => {
     expect(readNodeTookMs({})).toBeUndefined();
     expect(readNodeTookMs({ tookMs: "180" })).toBeUndefined();
     expect(readNodeTookMs({ tookMs: -1 })).toBeUndefined();
-    expect(riderLegTiming("action", 412, { tookMs: 180 })).toEqual({
+    expect(sidekickLegTiming("action", 412, { tookMs: 180 })).toEqual({
       leg: "action",
       gatewayMs: 412,
       companionMs: 180,
     });
     // Every companion in the field today answers without it, which is why the
     // timing carries the gateway's number alone rather than a substituted zero.
-    expect(riderLegTiming("action", 412, {})).toEqual({ leg: "action", gatewayMs: 412 });
-    expect(riderLegTiming("action", 21_400, { tookMs: 21_200, waitedForPersonMs: 20_000 })).toEqual({
+    expect(sidekickLegTiming("action", 412, {})).toEqual({ leg: "action", gatewayMs: 412 });
+    expect(sidekickLegTiming("action", 21_400, { tookMs: 21_200, waitedForPersonMs: 20_000 })).toEqual({
       leg: "action",
       gatewayMs: 21_400,
       companionMs: 21_200,
@@ -897,8 +897,8 @@ describe("leg timings", () => {
   });
 
   it("says nothing below the threshold and one sentence at it", () => {
-    expect(slowLegSentence({ leg: "snapshot", gatewayMs: RIDER_SLOW_LEG_MS - 1 })).toBeNull();
-    expect(slowLegSentence({ leg: "snapshot", gatewayMs: RIDER_SLOW_LEG_MS })).toBe(
+    expect(slowLegSentence({ leg: "snapshot", gatewayMs: SIDEKICK_SLOW_LEG_MS - 1 })).toBeNull();
+    expect(slowLegSentence({ leg: "snapshot", gatewayMs: SIDEKICK_SLOW_LEG_MS })).toBe(
       "the snapshot took 3.0 s end to end; pass query to narrow it.",
     );
   });
@@ -960,15 +960,15 @@ describe("leg timings", () => {
   });
 
   it("leaves a result alone when no leg had anything to say", () => {
-    expect(appendRiderNotes("the table", [])).toBe("the table");
-    expect(appendRiderNotes("the table", ["the snapshot took 6.2 s on that computer; pass query to narrow it."])).toBe(
+    expect(appendSidekickNotes("the table", [])).toBe("the table");
+    expect(appendSidekickNotes("the table", ["the snapshot took 6.2 s on that computer; pass query to narrow it."])).toBe(
       "the table\n\nthe snapshot took 6.2 s on that computer; pass query to narrow it.",
     );
   });
 });
 
-describe("describeRiderStep", () => {
-  const CLICK = parseRiderActionPayload({
+describe("describeSidekickStep", () => {
+  const CLICK = parseSidekickActionPayload({
     action: "input.click",
     effect: "unverifiable",
     route: "accessibility",
@@ -979,12 +979,12 @@ describe("describeRiderStep", () => {
   const snapshot = () => parseUiSnapshotPayload(SNAPSHOT_PAYLOAD);
 
   it("is the action's own line, hint included, when neither was asked for", () => {
-    expect(describeRiderStep({ action: CLICK })).toBe(describeRiderAction(CLICK));
-    expect(describeRiderStep({ action: CLICK })).toContain("verify with ui_verify or ui_snapshot before relying on it");
+    expect(describeSidekickStep({ action: CLICK })).toBe(describeSidekickAction(CLICK));
+    expect(describeSidekickStep({ action: CLICK })).toContain("verify with ui_verify or ui_snapshot before relying on it");
   });
 
   it("carries a satisfied check on the action's own line and drops the hint", () => {
-    const text = describeRiderStep({ action: CLICK, check: { result: { status: "satisfied" }, predicate: SAVED } });
+    const text = describeSidekickStep({ action: CLICK, check: { result: { status: "satisfied" }, predicate: SAVED } });
     expect(text).toBe(
       'input.click delivered via accessibility (unverifiable) on window 331942 "Untitled - Notepad" (element e2), background; check satisfied: Button "Save" is there.',
     );
@@ -994,7 +994,7 @@ describe("describeRiderStep", () => {
   });
 
   it("points an unsatisfied check at the table it is already holding", () => {
-    const text = describeRiderStep({
+    const text = describeSidekickStep({
       action: CLICK,
       check: { result: { status: "unsatisfied" }, predicate: SAVED },
       snapshot: snapshot(),
@@ -1007,7 +1007,7 @@ describe("describeRiderStep", () => {
   });
 
   it("keeps unknown a third answer, and sends it to look rather than to press", () => {
-    const text = describeRiderStep({
+    const text = describeSidekickStep({
       action: CLICK,
       check: { result: { status: "unknown", reason: "the window went away" }, predicate: SAVED },
     });
@@ -1021,7 +1021,7 @@ describe("describeRiderStep", () => {
   // action landed; an error here would invite a second press on a button that
   // already worked.
   it("never fails the call for a follow-up that could not be run", () => {
-    const text = describeRiderStep({
+    const text = describeSidekickStep({
       action: CLICK,
       snapshotUnrun: "that display or window is not there any more; list displays or windows again",
     });
@@ -1036,7 +1036,7 @@ describe("describeRiderStep", () => {
   });
 
   it("says both legs when both could not be run", () => {
-    const text = describeRiderStep({
+    const text = describeSidekickStep({
       action: CLICK,
       checkUnrun: "this computer does not offer checking what a window shows (ui.verify)",
       snapshotUnrun: "the user has taken control; wait for them to hand back",
@@ -1049,7 +1049,7 @@ describe("describeRiderStep", () => {
   // The token is what the next step needs, and it is the one thing a find does
   // not leave the agent holding unless the line says it.
   it("names what a find found, with its token, before the action's own line", () => {
-    const text = describeRiderStep({
+    const text = describeSidekickStep({
       action: CLICK,
       found: { token: "s00000002:4", role: "Button", label: "Save" },
       check: { result: { status: "satisfied" }, predicate: SAVED },
@@ -1061,7 +1061,7 @@ describe("describeRiderStep", () => {
   });
 
   it("puts what was slow at the end, after the table", () => {
-    const text = describeRiderStep({
+    const text = describeSidekickStep({
       action: CLICK,
       snapshot: snapshot(),
       notes: ["the snapshot took 6.2 s on that computer; pass query to narrow it."],

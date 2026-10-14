@@ -45,7 +45,7 @@ import { recordPluginTool } from "./tools/registry/catalog.js";
 
 /**
  * The per-agent tool policy is the only thing `tools_load` reads off disk, and
- * on a box with no `openclaw.json` it fails closed -- which would answer
+ * on a box with no `1p.json` it fails closed -- which would answer
  * `unavailable_for_agent` to every case here, including the owner-only one.
  * Only the READER is replaced; every refusal envelope below is still built by
  * the shipped tool.

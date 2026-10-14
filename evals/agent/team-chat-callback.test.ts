@@ -9,7 +9,7 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestContext, teardownTestContext, type TestContext } from "easy-test";
+import { createTestContext, teardownTestContext, type TestContext } from "player-one-test";
 
 type TeamChatMeta = {
   direction?: string;

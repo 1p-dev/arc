@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
@@ -19,7 +19,7 @@ vi.mock("../../agents/model-catalog.js", () => ({
     { provider: "openai", id: "gpt-4o", name: "GPT-4o" },
     { provider: "xai", id: "grok-4", name: "Grok 4" },
     { provider: "xai", id: "grok-4.20-reasoning", name: "Grok 4.20 (Reasoning)" },
-    { provider: "easy-test-harness", id: "chat-128k", name: "Test harness chat 128k" },
+    { provider: "player-one-test-harness", id: "chat-128k", name: "Test harness chat 128k" },
   ]),
 }));
 
@@ -54,7 +54,7 @@ describe("createModelSelectionState catalog loading", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const state = await createModelSelectionState({
       cfg,
@@ -80,24 +80,24 @@ describe("createModelSelectionState catalog loading", () => {
       agents: {
         defaults: {
           thinkingDefault: "high",
-          models: { "easy-dev-fake/echo-32k": { params: { thinking: "medium" } } },
+          models: { "player-one-dev-fake/echo-32k": { params: { thinking: "medium" } } },
         },
         list: [{ id: "main", thinkingDefault: "minimal" }],
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const route = {
       source: "rule",
       matchedRuleId: "probe",
-      thinking: { "easy-dev-fake/echo-32k": "low" },
+      thinking: { "player-one-dev-fake/echo-32k": "low" },
     } as never;
 
     const withEntry = await createModelSelectionState({
       cfg,
       agentId: "main",
       agentCfg: cfg.agents?.defaults,
-      defaultProvider: "easy-dev-fake",
+      defaultProvider: "player-one-dev-fake",
       defaultModel: "echo-32k",
-      provider: "easy-dev-fake",
+      provider: "player-one-dev-fake",
       model: "echo-32k",
       hasModelDirective: false,
       route,
@@ -110,9 +110,9 @@ describe("createModelSelectionState catalog loading", () => {
       cfg,
       agentId: "main",
       agentCfg: cfg.agents?.defaults,
-      defaultProvider: "easy-dev-fake",
+      defaultProvider: "player-one-dev-fake",
       defaultModel: "echo-64k",
-      provider: "easy-dev-fake",
+      provider: "player-one-dev-fake",
       model: "echo-64k",
       hasModelDirective: false,
       route,
@@ -139,7 +139,7 @@ describe("createModelSelectionState catalog loading", () => {
           },
         ],
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const state = await createModelSelectionState({
       cfg,
@@ -165,7 +165,7 @@ describe("createModelSelectionState catalog loading", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await createModelSelectionState({
       cfg,
@@ -215,7 +215,7 @@ describe("createModelSelectionState parent inheritance", () => {
   // The parent-override fallback now point-queries the store DB, so seed the
   // entries the run will read rather than handing it an in-memory map.
   async function resolveState(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     sessionEntry: ReturnType<typeof makeEntry>;
     sessionStore: Record<string, ReturnType<typeof makeEntry>>;
     sessionKey: string;
@@ -241,7 +241,7 @@ describe("createModelSelectionState parent inheritance", () => {
   }
 
   async function resolveHeartbeatStoredOverrideState(hasResolvedSentryModelOverride: boolean) {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     const sessionKey = "agent:main:discord:channel:c1";
     const sessionEntry = makeEntry({
       providerOverride: "openai",
@@ -265,7 +265,7 @@ describe("createModelSelectionState parent inheritance", () => {
   }
 
   async function resolveStateWithParent(params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     parentKey: string;
     sessionKey: string;
     parentEntry: ReturnType<typeof makeEntry>;
@@ -287,7 +287,7 @@ describe("createModelSelectionState parent inheritance", () => {
   }
 
   it("inherits parent override from explicit parentSessionKey", async () => {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     const parentKey = "agent:main:discord:channel:c1";
     const sessionKey = "agent:main:discord:channel:c1:thread:123";
     const parentEntry = makeEntry({
@@ -307,7 +307,7 @@ describe("createModelSelectionState parent inheritance", () => {
   });
 
   it("derives parent key from topic session suffix", async () => {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     const parentKey = "agent:main:telegram:group:123";
     const sessionKey = "agent:main:telegram:group:123:topic:99";
     const parentEntry = makeEntry({
@@ -326,7 +326,7 @@ describe("createModelSelectionState parent inheritance", () => {
   });
 
   it("prefers child override over parent", async () => {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     const parentKey = "agent:main:telegram:group:123";
     const sessionKey = "agent:main:telegram:group:123:topic:99";
     const parentEntry = makeEntry({
@@ -358,7 +358,7 @@ describe("createModelSelectionState parent inheritance", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const parentKey = "agent:main:slack:channel:c1";
     const sessionKey = "agent:main:slack:channel:c1:thread:123";
     const parentEntry = makeEntry({
@@ -396,7 +396,7 @@ describe("createModelSelectionState respects session model override", () => {
   const defaultModel = "deepseek-v3-4bit-mlx";
 
   async function resolveState(sessionEntry: ReturnType<typeof makeEntry>) {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     const sessionKey = "agent:main:main";
     const sessionStore = { [sessionKey]: sessionEntry };
 
@@ -480,7 +480,7 @@ describe("createModelSelectionState respects session model override", () => {
           models: { "anthropic/claude-opus-5": { alias: "opus" } },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const sessionKey = "agent:main:telegram:group:123:topic:7";
     const sessionEntry = makeEntry({ providerOverride: "anthropic", modelOverride: "claude-opus-5" });
     const state = await createModelSelectionState({
@@ -514,7 +514,7 @@ describe("createModelSelectionState respects session model override", () => {
           models: { "xai/grok-4": {}, [`xai/${pinnedModelId}`]: {} },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const sessionKey = "agent:main:telegram:group:123:topic:99";
     const sessionEntry = makeEntry({ providerOverride: "xai", modelOverride: pinnedModelId });
     return await createModelSelectionState({
@@ -532,7 +532,7 @@ describe("createModelSelectionState respects session model override", () => {
   };
 
   it("does not admit an id the xai catalogue does not list through the allowlist", async () => {
-    const state = await xaiPinState("easy-unlisted-model");
+    const state = await xaiPinState("player-one-unlisted-model");
     expect(state.provider).toBe("xai");
     expect(state.model).toBe("grok-4");
   });
@@ -561,10 +561,10 @@ describe("createModelSelectionState respects session model override", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const sessionKey = "agent:main:main";
     const sessionEntry = makeEntry({
-      providerOverride: "easy-test-harness",
+      providerOverride: "player-one-test-harness",
       modelOverride: "chat-128k",
     });
     const sessionStore = { [sessionKey]: sessionEntry };
@@ -582,10 +582,10 @@ describe("createModelSelectionState respects session model override", () => {
       hasModelDirective: false,
     });
 
-    expect(state.provider).toBe("easy-test-harness");
+    expect(state.provider).toBe("player-one-test-harness");
     expect(state.model).toBe("chat-128k");
     expect(state.resetModelOverride).toBe(false);
-    expect(sessionStore[sessionKey]?.providerOverride).toBe("easy-test-harness");
+    expect(sessionStore[sessionKey]?.providerOverride).toBe("player-one-test-harness");
     expect(sessionStore[sessionKey]?.modelOverride).toBe("chat-128k");
   });
 
@@ -595,7 +595,7 @@ describe("createModelSelectionState respects session model override", () => {
     const sessionStore = { [sessionKey]: sessionEntry };
 
     const state = await createModelSelectionState({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       agentCfg: undefined,
       sessionEntry,
       sessionStore,
@@ -622,7 +622,7 @@ describe("createModelSelectionState respects session model override", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const sessionKey = "agent:main:telegram:direct:1";
     const sessionEntry = makeEntry({
       providerOverride: "openai",
@@ -656,7 +656,7 @@ describe("createModelSelectionState resolveDefaultReasoningLevel", () => {
       { provider: "openrouter", id: "x-ai/grok-4.1-fast", name: "Grok", reasoning: true },
     ]);
     const state = await createModelSelectionState({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       agentCfg: undefined,
       defaultProvider: "openrouter",
       defaultModel: "x-ai/grok-4.1-fast",
@@ -669,7 +669,7 @@ describe("createModelSelectionState resolveDefaultReasoningLevel", () => {
 
   it("returns off when catalog model has no reasoning", async () => {
     const state = await createModelSelectionState({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       agentCfg: undefined,
       defaultProvider: "openai",
       defaultModel: "gpt-4o-mini",

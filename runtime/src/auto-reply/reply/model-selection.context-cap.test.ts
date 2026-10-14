@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveContextTokens } from "./model-selection.js";
 
 /**
@@ -11,7 +11,7 @@ import { resolveContextTokens } from "./model-selection.js";
  * 372,000-token model on an instance with the cap set to 1,000,000 recorded a
  * 1,000,000 window, and the context gauge divided by it.
  */
-const configuredWindow = (window: number): EasyConfig =>
+const configuredWindow = (window: number): PlayerOneConfig =>
   ({
     models: { providers: { openai: { models: [{ id: "terra", contextWindow: window }] } } },
   }) as never;
@@ -83,10 +83,10 @@ describe("resolveContextTokens reads the row's own window, and the cap bounds it
   );
   const withContext1m = {
     agents: { defaults: { models: { [wide.ref]: { params: { context1m: true } } } } },
-  } as never as EasyConfig;
+  } as never as PlayerOneConfig;
 
   it("reports the row's own window, and context1m changes nothing", () => {
-    for (const cfg of [withContext1m, {} as EasyConfig]) {
+    for (const cfg of [withContext1m, {} as PlayerOneConfig]) {
       expect(resolveContextTokens({ cfg, agentCfg: {}, provider: wide.provider, model: wide.id })).toBe(
         wide.row.contextWindow,
       );

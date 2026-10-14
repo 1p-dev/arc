@@ -7,9 +7,9 @@ import type { AuthProfileStore } from "./auth-profiles/types.js";
 
 // Disable the HOME-canonical single-store collapse so resolveAuthStorePath honours
 // the per-test temp agentDir (otherwise every read/write hits the real
-// ~/.openclaw store). Set before the first path resolution -- the decision is
+// ~/.1p store). Set before the first path resolution -- the decision is
 // cached per-process.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const mocks = vi.hoisted(() => ({
   syncExternalCliCredentials: vi.fn((_: AuthProfileStore) => false),
@@ -57,14 +57,14 @@ describe("ensureAuthProfileStore usageStats overlay (live cooldowns over the fro
   afterEach(() => {
     clearRuntimeAuthProfileStoreSnapshots();
     vi.clearAllMocks();
-    delete process.env.EASY_AGENT_DIR;
+    delete process.env.PLAYER_ONE_AGENT_DIR;
     delete process.env.PI_CODING_AGENT_DIR;
   });
 
   it("reflects a cooldown written to disk after the snapshot was frozen", () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-usage-overlay-set-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-usage-overlay-set-"));
     try {
-      process.env.EASY_AGENT_DIR = agentDir;
+      process.env.PLAYER_ONE_AGENT_DIR = agentDir;
       process.env.PI_CODING_AGENT_DIR = agentDir;
       const authPath = path.join(agentDir, "auth-profiles.json");
 
@@ -92,9 +92,9 @@ describe("ensureAuthProfileStore usageStats overlay (live cooldowns over the fro
   });
 
   it("reflects a cooldown CLEARED on disk after the snapshot was frozen with one", () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-usage-overlay-clear-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-usage-overlay-clear-"));
     try {
-      process.env.EASY_AGENT_DIR = agentDir;
+      process.env.PLAYER_ONE_AGENT_DIR = agentDir;
       process.env.PI_CODING_AGENT_DIR = agentDir;
       const authPath = path.join(agentDir, "auth-profiles.json");
 

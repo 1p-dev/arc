@@ -12,7 +12,7 @@ import type { SecretResolverWarning } from "./runtime-shared.js";
 const tgRef: SecretResolverWarning = {
   code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
   path: "channels.telegram.accounts.main.botToken",
-  message: "native Easy Vault item is unavailable",
+  message: "native Player One Vault item is unavailable",
 };
 const slackRef: SecretResolverWarning = {
   code: "CHANNEL_SECRET_UNRESOLVED_DISABLED",

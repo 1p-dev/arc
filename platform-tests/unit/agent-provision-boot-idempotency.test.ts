@@ -8,9 +8,9 @@ import * as configModule from "../../runtime/src/config/mutate.js";
 import { SKIP_WRITE, mutateConfigFile } from "../../runtime/src/config/mutate.js";
 import { loadToolConfigCache, TOOL_CONFIG_VERSION } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 // Through the canon, never a literal: the fixture's workspaces live wherever
-// `resolveEasyConfigHome` puts them, and hardcoding `<state>/workspaces` here
+// `resolvePlayerOneConfigHome` puts them, and hardcoding `<state>/workspaces` here
 // would pass on one layout and silently skip on another.
-import { easyWorkspaceDir } from "../../runtime/src/canon/paths.js";
+import { playerOneWorkspaceDir } from "../../runtime/src/canon/paths.js";
 import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
 import { getGroupTemplate } from "../../runtime/src/agents/tools/policy/agent-groups.js";
 import { DEPRECATED_FORCE_LOADED_SKILLS } from "../../runtime/src/agents/prompt-config/config.js";
@@ -21,7 +21,7 @@ import { DEPRECATED_FORCE_LOADED_SKILLS } from "../../runtime/src/agents/prompt-
 const actualMutateConfigFile = mutateConfigFile;
 
 /**
- * CHUNK 13 PIN -- what a SECOND boot does to `openclaw.json`.
+ * CHUNK 13 PIN -- what a SECOND boot does to `1p.json`.
  *
  * verify-09 caught the hydration rewriting the live config twice in one boot on
  * mai (deploy #9: `sha256 908d299a -> fd12e02d` at 04:39:57 and `-> a93e904e` at
@@ -78,12 +78,12 @@ function makeLogger() {
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "lane13-boot-idem-"));
-  configPath = path.join(stateDir, "openclaw.json");
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  configPath = path.join(stateDir, "1p.json");
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = configPath;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   process.env.HOME = stateDir;
   process.env.USERPROFILE = stateDir;
   fs.writeFileSync(configPath, `${JSON.stringify({ agents: { list: [] } }, null, 2)}\n`, "utf-8");
@@ -106,12 +106,12 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     const ids = (config.agents?.list ?? []).map((a: { id: string }) => a.id).sort();
     // The provisioning view is `BUILTIN_PROFILES` filtered to rows carrying an
-    // avatarAsset; `main` is Easy's own default slot and is absent by design.
+    // avatarAsset; `main` is Player One's own default slot and is absent by design.
     expect(ids).toContain("coordinator");
     expect(ids).toContain("passthrough");
     expect(ids).toContain("engram");
     expect(ids).not.toContain("main");
-    expect(log.lines.join("\n")).toContain("agent-provision: updated openclaw.json with core agents");
+    expect(log.lines.join("\n")).toContain("agent-provision: updated 1p.json with core agents");
   });
 
   it("gives the passthrough agent a deny-all policy and no ordinary bootstrap files", async () => {
@@ -242,10 +242,10 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
       // The first pass must WRITE, not merely try: "the key is gone" is only
       // a fix if the transaction that removes it was accepted.
       firstWroteSuccessfully: first.lines.some((l) =>
-        l.includes("agent-provision: updated openclaw.json with core agents"),
+        l.includes("agent-provision: updated 1p.json with core agents"),
       ),
       anyWriteFailed: [...first.lines, ...second.lines].some((l) =>
-        l.includes("agent-provision: failed to write openclaw.json"),
+        l.includes("agent-provision: failed to write 1p.json"),
       ),
     }).toEqual({
       firstStripped: true,
@@ -364,7 +364,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     // And the file itself is not rewritten: mtime is the observable, since the
     // bytes were identical either way and a bytes check could not tell the
     // difference between "skipped" and "rewrote the same thing".
-    const avatar = path.join(easyWorkspaceDir("engram"), "avatar.webp");
+    const avatar = path.join(playerOneWorkspaceDir("engram"), "avatar.webp");
     expect(fs.existsSync(avatar), "fixture has no engram avatar to compare").toBe(true);
     fs.utimesSync(avatar, FIXED_MTIME, FIXED_MTIME);
     const before = fs.statSync(avatar).mtimeMs;
@@ -377,7 +377,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     // "no refresh" true for the wrong reason, and this path exists precisely so
     // an install whose asset is stale catches up.
     await ensureCoreAgents(makeLogger());
-    const avatar = path.join(easyWorkspaceDir("engram"), "avatar.webp");
+    const avatar = path.join(playerOneWorkspaceDir("engram"), "avatar.webp");
     expect(fs.existsSync(avatar), "fixture has no engram avatar to drift").toBe(true);
     fs.writeFileSync(avatar, "not the shipped asset", "utf-8");
 

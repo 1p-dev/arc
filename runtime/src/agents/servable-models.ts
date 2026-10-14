@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadModelCatalog } from "./model-catalog.js";
 import {
   readOperatorDisabledProviderIds,
@@ -16,7 +16,7 @@ import {
  * changes, and a listing endpoint that disagrees with the endpoint beside it is
  * worse than no listing at all.
  *
- * THIS IS NOT `openclaw models list`. That command reports the CONFIGURED set,
+ * THIS IS NOT `1p models list`. That command reports the CONFIGURED set,
  * and the two genuinely differ: on mai, an Anthropic catalogue row was absent
  * from the configured list and is served on request, because a qualified
  * override is admitted for any CATALOGUE member. Verified live on 2026-08-22
@@ -34,7 +34,7 @@ export type ServableModel = {
   provider: string;
 };
 
-export async function listServableModels(params: { cfg: EasyConfig }): Promise<ServableModel[]> {
+export async function listServableModels(params: { cfg: PlayerOneConfig }): Promise<ServableModel[]> {
   const catalog = await loadModelCatalog({ config: params.cfg });
   const disabledProviders = readOperatorDisabledProviderIds();
   const ignoredModelKeys = readOperatorIgnoredModelKeys();

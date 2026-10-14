@@ -2,7 +2,7 @@
 name: osint-media-monitor
 parent: dd-core
 description: "Adverse-media screening that survives scrutiny: identifier-based disambiguation, local-language reach, allegation-vs-conviction precision as a legal duty, and narrative over mention-count."
-metadata: {"easy": {"emoji": "📰", "always": false}}
+metadata: {"player-one": {"emoji": "📰", "always": false}}
 disable-model-invocation: true
 ---
 

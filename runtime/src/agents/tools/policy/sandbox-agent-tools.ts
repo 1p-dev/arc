@@ -19,7 +19,7 @@
  *  1. `support` group ceiling. Non-negotiable, and no stored override can widen
  *     it: an operator must not be able to grow a customer-facing agent's
  *     surface through the tool config UI or site_admin.
- *  2. Union the jail allow into the exclusive top-level allow. Easy's
+ *  2. Union the jail allow into the exclusive top-level allow. Player One's
  *     construction pipeline INTERSECTS the top-level allow (agentPolicy step)
  *     with the jail policy (the "sandbox tools.allow" step) -- see
  *     applyToolPolicyPipeline in runtime pi-tools.ts. Floor names missing from

@@ -2,7 +2,7 @@
 name: osint-backlink-investigator
 parent: footprint-core
 description: Link a target to hidden sites via shared trackers, infrastructure, and link-graph footprints — and read referral networks for coordination, not vanity metrics.
-metadata: {"easy":{"emoji":"🔗","always":false}}
+metadata: {"player-one":{"emoji":"🔗","always":false}}
 disable-model-invocation: true
 ---
 

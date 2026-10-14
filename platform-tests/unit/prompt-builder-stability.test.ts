@@ -43,14 +43,14 @@ const promptMocks = vi.hoisted(() => ({
 
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/canon/paths.js")>()),
-  resolveEasyConfigPath: () => "/state/openclaw.json",
-  resolveEasyStateDir: () => "/state",
-  resolveEasyWorkspacesDir: () => "/workspaces",
-  easyConfigHomePath: (...parts: string[]) => ["/oc-home", ...parts].join("/"),
+  resolvePlayerOneConfigPath: () => "/state/1p.json",
+  resolvePlayerOneStateDir: () => "/state",
+  resolvePlayerOneWorkspacesDir: () => "/workspaces",
+  playerOneConfigHomePath: (...parts: string[]) => ["/oc-home", ...parts].join("/"),
 }));
 
 vi.mock("../../runtime/src/agents/prompt-config/config.js", async (importOriginal) => ({
-  // Spread the real module: the `easy/plugin-sdk/easy-prompt-config` seam
+  // Spread the real module: the `player-one/plugin-sdk/player-one-prompt-config` seam
   // re-exports thirty-odd names from here, so a bare-object factory blanks
   // the seam for every other importer and the module fails to evaluate.
   ...(await importOriginal<typeof import("../../runtime/src/agents/prompt-config/config.js")>()),
@@ -129,7 +129,7 @@ vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   hasDynamicSurface: promptMocks.hasDynamicSurface,
   recordSurfaceChange: vi.fn(),
   buildSurfaceContext: () => "[Active surfaces: webchat]",
-  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
+  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "sidekick", "forge"]),
 }));
 
 vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) => ({
@@ -178,7 +178,7 @@ vi.mock("../../runtime/src/update-gate/gate.js", async (importOriginal) => ({
 
 vi.mock("../../runtime/src/platform/build-info.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/platform/build-info.js")>()),
-  getEasyBuildInfo: () => ({ version: "test", commit: "dev", builtAt: "unknown" }),
+  getPlayerOneBuildInfo: () => ({ version: "test", commit: "dev", builtAt: "unknown" }),
 }));
 
 vi.mock("../../runtime/src/platform/component-versions.js", () => ({

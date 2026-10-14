@@ -1,4 +1,4 @@
-import { firstDefined, isSenderIdAllowed, mergeDmAllowFromSources } from "easy/plugin-sdk/allow-from";
+import { firstDefined, isSenderIdAllowed, mergeDmAllowFromSources } from "player-one/plugin-sdk/allow-from";
 
 export type NormalizedAllowFrom = {
   entries: string[];

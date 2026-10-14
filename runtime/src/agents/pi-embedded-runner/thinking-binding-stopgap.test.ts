@@ -114,7 +114,7 @@ describe("the thinking-binding stopgap (#888)", () => {
         });
         expect(payload.temperature, at).toBeUndefined();
         // The list pi-ai's client sends, restated because the header replaces it, then the binding beta;
-        // the Vertex client Easy injects sends none of its own.
+        // the Vertex client Player One injects sends none of its own.
         const expected = handle.provider === "anthropic-vertex" ? [BINDING_BETA] : [INTERLEAVED_BETA, BINDING_BETA];
         expect(betas(headers), at).toEqual(expected);
       }
@@ -149,7 +149,7 @@ describe("the thinking-binding stopgap (#888)", () => {
 
   it("protects a custom Anthropic Messages provider's binding model, which the catalogue does not carry", () => {
     const [id] = THINKING_BINDING_STOPGAP_MODEL_IDS;
-    const custom = { provider: "easy-custom-claude-proxy", id };
+    const custom = { provider: "player-one-custom-claude-proxy", id };
     // A thinking budget becomes adaptive thinking with the binding, and sampling goes.
     const budget = sendRaw(custom, {
       thinking: { type: "enabled", budget_tokens: 2048, display: "summarized" },

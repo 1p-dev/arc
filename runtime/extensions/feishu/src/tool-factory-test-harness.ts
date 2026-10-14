@@ -1,4 +1,4 @@
-import type { AnyAgentTool, EasyPluginApi } from "../runtime-api.js";
+import type { AnyAgentTool, PlayerOnePluginApi } from "../runtime-api.js";
 
 type ToolContextLike = {
   agentAccountId?: string;
@@ -34,10 +34,10 @@ function asToolLike(tool: AnyAgentTool, fallbackName?: string): ToolLike {
   };
 }
 
-export function createToolFactoryHarness(cfg: EasyPluginApi["config"]) {
+export function createToolFactoryHarness(cfg: PlayerOnePluginApi["config"]) {
   const registered: RegisteredTool[] = [];
 
-  const api: Pick<EasyPluginApi, "config" | "logger" | "registerTool"> = {
+  const api: Pick<PlayerOnePluginApi, "config" | "logger" | "registerTool"> = {
     config: cfg,
     logger: {
       info: () => {},
@@ -70,7 +70,7 @@ export function createToolFactoryHarness(cfg: EasyPluginApi["config"]) {
   };
 
   return {
-    api: api as EasyPluginApi,
+    api: api as PlayerOnePluginApi,
     resolveTool,
   };
 }

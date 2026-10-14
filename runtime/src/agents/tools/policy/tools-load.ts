@@ -29,7 +29,7 @@
  * Runtime-owned since chunk 07 stage two, beside the policy it enforces: the
  * hard exclusions, the per-agent allowlist and the owner-only names are all
  * this directory's. The plugin still REGISTERS the tool (`api.registerTool`
- * with this factory, through `easy/plugin-sdk/easy-tool-visibility`), so what
+ * with this factory, through `player-one/plugin-sdk/player-one-tool-visibility`), so what
  * the agent sees -- the name, the description bytes, the result shape and
  * `source: "plugin"` -- is unchanged by the move.
  */
@@ -357,7 +357,7 @@ export function createToolsLoadTool(
 
         // ── Owner-only gating ────────────────────────────────────────────
         // Owner-only tools (cron/gateway/nodes ...) are dispatchable ONLY in an
-        // owner session: Easy's applyOwnerOnlyToolPolicy strips them for a
+        // owner session: Player One's applyOwnerOnlyToolPolicy strips them for a
         // non-owner sender (e.g. a spawned subagent). "Loading" one would persist
         // a name that returns "Tool X not found" at call time forever, and a
         // recovery tools_load then no-ops on alreadyPresent -> permanent deadlock

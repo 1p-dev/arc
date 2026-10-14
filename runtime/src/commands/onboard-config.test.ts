@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { applyLocalSetupWorkspaceConfig, ONBOARDING_DEFAULT_TOOLS_PROFILE } from "./onboard-config.js";
 
 describe("applyLocalSetupWorkspaceConfig", () => {
@@ -8,7 +8,7 @@ describe("applyLocalSetupWorkspaceConfig", () => {
   });
 
   it("applies the local setup defaults", () => {
-    const baseConfig: EasyConfig = {};
+    const baseConfig: PlayerOneConfig = {};
     const result = applyLocalSetupWorkspaceConfig(baseConfig, "/tmp/workspace");
 
     expect(result.gateway?.mode).toBe("local");
@@ -37,7 +37,7 @@ describe("applyLocalSetupWorkspaceConfig", () => {
   });
 
   it("preserves an explicit tools.profile when already configured", () => {
-    const baseConfig: EasyConfig = {
+    const baseConfig: PlayerOneConfig = {
       tools: {
         profile: "full",
       },

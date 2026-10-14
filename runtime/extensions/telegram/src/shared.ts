@@ -1,15 +1,15 @@
-import { formatAllowFromLowercase } from "easy/plugin-sdk/allow-from";
-import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
-import { createChannelPluginBase } from "easy/plugin-sdk/core";
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/routing";
-import { hasConfiguredSecretInput } from "easy/plugin-sdk/secret-input";
+import { formatAllowFromLowercase } from "player-one/plugin-sdk/allow-from";
+import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
+import { createChannelPluginBase } from "player-one/plugin-sdk/core";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/routing";
+import { hasConfiguredSecretInput } from "player-one/plugin-sdk/secret-input";
 import {
   buildChannelConfigSchema,
   getChatChannelMeta,
   normalizeAccountId,
   TelegramConfigSchema,
   type ChannelPlugin,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "../runtime-api.js";
 import { inspectTelegramAccount } from "./account-inspect.js";
 import {
@@ -32,7 +32,7 @@ export function isResolvedTelegramAccountConfigured(account: ResolvedTelegramAcc
   );
 }
 
-export function findTelegramTokenOwnerAccountId(params: { cfg: EasyConfig; accountId: string }): string | null {
+export function findTelegramTokenOwnerAccountId(params: { cfg: PlayerOneConfig; accountId: string }): string | null {
   const normalizedAccountId = normalizeAccountId(params.accountId);
   const tokenOwners = new Map<string, string>();
   for (const id of listTelegramAccountIds(params.cfg)) {

@@ -13,9 +13,9 @@ import { AUTOMATIC_VAULT_BOOT_MIGRATION_ID } from "../../vault/migration/ids.js"
 // would put `secrets/apply.ts` and the bundled extensions into the import graph
 // of every seam that reaches this tool. See vault/migration/registry.ts.
 import {
-  importEasyConfigMigration,
+  importPlayerOneConfigMigration,
   importProviderEnvironmentMigration,
-  scanEasyConfigMigration,
+  scanPlayerOneConfigMigration,
   scanProviderEnvironmentMigration,
 } from "../../vault/migration/registry.js";
 import { VaultReferenceCheckError } from "../../vault/references.js";
@@ -258,7 +258,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
             config: context.config as any,
           });
           const userPrompt = await scanLegacyUserPromptCredentials();
-          const easyConfig = await scanEasyConfigMigration({
+          const playerOneConfig = await scanPlayerOneConfigMigration({
             service,
             context: authorization,
             config: context.config as any,
@@ -270,7 +270,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
               installation,
               automatic: { coreComplete, userPromptComplete },
               providerEnvironment,
-              easyConfig,
+              playerOneConfig,
               userPrompt,
             },
           });
@@ -293,7 +293,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
             service,
             context: authorization,
           });
-          const easyConfig = await importEasyConfigMigration({
+          const playerOneConfig = await importPlayerOneConfigMigration({
             service,
             context: authorization,
             config: context.config as any,
@@ -301,7 +301,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           });
           return jsonResult({
             ok: true,
-            migration: { providerEnvironment, easyConfig, userPrompt },
+            migration: { providerEnvironment, playerOneConfig, userPrompt },
           });
         }
 

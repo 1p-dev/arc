@@ -1,6 +1,6 @@
 /**
  * Chat history byte-offset index — fast backward pagination over session
- * transcripts, stored in the runtime-owned easy.db.
+ * transcripts, stored in the runtime-owned 1p.db.
  *
  * Why this exists: `chat.history` (and the runtime's `readSessionMessages`)
  * read and parse the ENTIRE JSONL transcript on every call, regardless of
@@ -35,7 +35,7 @@ import { stat as statAsync } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { normalizeUsage, type UsageLike } from "../agents/usage.js";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { readStampedTurnNo } from "../sessions/external-user-input.js";
@@ -87,11 +87,11 @@ function sqlParams(...values: unknown[]): SQLInputValue[] {
 // v4 (2026-07-13): persist an append-lineage UUID plus a digest and exact file
 // snapshot. Existing indexes rebuild once so every live cursor has an
 // unambiguous, cryptographically verified transcript identity.
-// v5 (2026-07-15): derive a compaction-scoped usage ledger for Easy session
+// v5 (2026-07-15): derive a compaction-scoped usage ledger for Player One session
 // version 1 transcripts. Legacy transcripts remain deliberately unannotated.
 // v6 (2026-07-16): retain tool-result identity in the offset cache so an
 // oversized body can still render inside its original tool-call panel.
-// v7 (2026-08-02): retain Pi entry ids and Easy turn stamps so durable
+// v7 (2026-08-02): retain Pi entry ids and Player One turn stamps so durable
 // locators resolve without reading unrelated transcript bytes.
 const SCHEMA_VERSION = 7;
 const USAGE_LEDGER_VERSION = 1;
@@ -114,7 +114,7 @@ const ORPHAN_SWEEP_BATCH_SIZE = 16;
 const ORPHAN_SWEEP_INTERVAL_MS = 60 * 1000;
 /** Enough ids to recognise what went, without turning one line into a list. */
 const ORPHAN_SWEEP_LOG_SAMPLE = 5;
-// Where the last slice stopped. In `easy_meta` rather than in memory: the walk
+// Where the last slice stopped. In `player_one_meta` rather than in memory: the walk
 // takes ~304 passes to cross a tenant-sized table, which at one pass per 67s is
 // hours, and a cursor that lives only in the process starts again from the
 // lowest sessionId on every boot. A box that restarts more often than a full
@@ -122,7 +122,7 @@ const ORPHAN_SWEEP_LOG_SAMPLE = 5;
 // `sessionId` order has nothing to do with age, so that is not "old rows wait
 // longer", it is an arbitrary slice getting all the attention.
 //
-// No migration: `easy_meta` is the existing key-value table, and the compaction
+// No migration: `player_one_meta` is the existing key-value table, and the compaction
 // report repair sweep next door already persists its own cursor there the same
 // way. Two sweeps in one package should not disagree about whether a position
 // is worth keeping.
@@ -176,7 +176,7 @@ interface IndexHeader {
   prefixDigest: string | null;
   tailChecksum: string | null;
   itemCount: number;
-  easySessionVersion: number | null;
+  playerOneSessionVersion: number | null;
   usageEpoch: number;
   usageInput: number;
   usageOutput: number;
@@ -280,12 +280,12 @@ interface SessionLocatorCatchupRuntime {
 }
 
 const runtimeCacheGlobal = globalThis as typeof globalThis & {
-  __easyGatewayMessageOffsetRuntimeCache?: MessageOffsetRuntimeCache;
-  __easyGatewaySessionLocatorCatchupRuntime?: SessionLocatorCatchupRuntime;
+  __playerOneGatewayMessageOffsetRuntimeCache?: MessageOffsetRuntimeCache;
+  __playerOneGatewaySessionLocatorCatchupRuntime?: SessionLocatorCatchupRuntime;
 };
 
 function runtimeCache(): MessageOffsetRuntimeCache {
-  const existing = runtimeCacheGlobal.__easyGatewayMessageOffsetRuntimeCache;
+  const existing = runtimeCacheGlobal.__playerOneGatewayMessageOffsetRuntimeCache;
   if (existing?.version === 3) {
     return existing;
   }
@@ -298,12 +298,12 @@ function runtimeCache(): MessageOffsetRuntimeCache {
     certifiedAppendHits: 0,
     fallbackPrefixBytesHashed: 0,
   };
-  runtimeCacheGlobal.__easyGatewayMessageOffsetRuntimeCache = created;
+  runtimeCacheGlobal.__playerOneGatewayMessageOffsetRuntimeCache = created;
   return created;
 }
 
 function locatorCatchupRuntime(): SessionLocatorCatchupRuntime {
-  const existing = runtimeCacheGlobal.__easyGatewaySessionLocatorCatchupRuntime;
+  const existing = runtimeCacheGlobal.__playerOneGatewaySessionLocatorCatchupRuntime;
   if (existing?.version === 2) {
     return existing;
   }
@@ -328,7 +328,7 @@ function locatorCatchupRuntime(): SessionLocatorCatchupRuntime {
       orphansReclaimed: 0,
     },
   };
-  runtimeCacheGlobal.__easyGatewaySessionLocatorCatchupRuntime = created;
+  runtimeCacheGlobal.__playerOneGatewaySessionLocatorCatchupRuntime = created;
   return created;
 }
 
@@ -349,8 +349,8 @@ export interface HistoryPage {
   oldestSeq: number | null;
   /** Total emitted items in the transcript. */
   totalCount: number;
-  /** Easy-owned session metadata version. Absent on legacy transcripts. */
-  easySessionVersion?: number;
+  /** Player One-owned session metadata version. Absent on legacy transcripts. */
+  playerOneSessionVersion?: number;
   /** Highest seq in the transcript (the forward cursor / `after` value). Equals
    *  totalCount since seqs are 1..itemCount, but named for the client's intent. */
   latestSeq: number;
@@ -504,13 +504,13 @@ function readAssistantUsage(
   };
 }
 
-function readEasySessionVersion(text: string): { found: boolean; version: number | null } {
+function readPlayerOneSessionVersion(text: string): { found: boolean; version: number | null } {
   try {
     const parsed = JSON.parse(text) as Record<string, unknown>;
     if (parsed.type !== "session") {
       return { found: false, version: null };
     }
-    const raw = parsed.easySessionVersion;
+    const raw = parsed.playerOneSessionVersion;
     const version = typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 ? raw : null;
     return { found: true, version };
   } catch {
@@ -518,7 +518,7 @@ function readEasySessionVersion(text: string): { found: boolean; version: number
   }
 }
 
-function normalizeEasySessionVersion(value: unknown): number | undefined {
+function normalizePlayerOneSessionVersion(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
 
@@ -549,11 +549,11 @@ function advanceUsageLedger(state: UsageLedgerState, info: ClassifiedLine): void
 }
 
 function usageLedgerColumns(
-  easySessionVersion: number | null,
+  playerOneSessionVersion: number | null,
   info: ClassifiedLine,
   state: UsageLedgerState,
 ): [number | null, number | null, number | null, number | null, number | null] {
-  if (easySessionVersion !== 1 || info.kind !== "message" || info.role !== "assistant") {
+  if (playerOneSessionVersion !== 1 || info.kind !== "message" || info.role !== "assistant") {
     return [null, null, null, null, null];
   }
   return [state.epoch, state.input, state.output, state.cacheRead, state.cacheWrite];
@@ -592,7 +592,7 @@ function classifyLine(text: string): ClassifiedLine | null {
         ? (parsed.message as Record<string, unknown>)
         : undefined;
     const role = messageRole(message);
-    const rawTurnNo = message?.openclawTurn;
+    const rawTurnNo = message?.playerOneTurn;
     const turnNo = typeof rawTurnNo === "number" && Number.isSafeInteger(rawTurnNo) && rawTurnNo > 0 ? rawTurnNo : null;
     return {
       kind,
@@ -897,7 +897,7 @@ function applyEntryRemapBestEffort(transcriptPath: string, mutation: SessionTran
   }
 
   try {
-    const db = getEasyDb();
+    const db = getPlayerOneDb();
     const sessions = db
       .prepare(`SELECT sessionId FROM chat_history_index WHERE transcriptPath = ?`)
       .all(transcriptPath) as Array<{ sessionId: string }>;
@@ -937,7 +937,7 @@ function applyEntryRemapBestEffort(transcriptPath: string, mutation: SessionTran
 
 function invalidatePersistedIndexesForPath(transcriptPath: string): boolean {
   try {
-    const db = getEasyDb();
+    const db = getPlayerOneDb();
     const rows = db
       .prepare(
         `SELECT hi.sessionId, si.sessionKey
@@ -986,7 +986,7 @@ function markPathInvalidated(state: MessageOffsetRuntimeCache, transcriptPath: s
   }
   try {
     inTransaction(() => {
-      const db = getEasyDb();
+      const db = getPlayerOneDb();
       db.prepare(`DELETE FROM chat_history_offsets`).run();
       db.prepare(`DELETE FROM chat_history_index`).run();
     });
@@ -1393,11 +1393,11 @@ function withStableFile<T>(transcriptPath: string, read: (fd: number, snapshot: 
 // ---------------------------------------------------------------------------
 
 function getHeader(sessionId: string): IndexHeader | null {
-  const row = getEasyDb()
+  const row = getPlayerOneDb()
     .prepare(
       `SELECT sessionId, transcriptPath, schemaVersion, lineage, fileSize, mtimeMs,
               mtimeNs, ctimeNs, birthtimeNs, fileDev, fileIno, prefixDigest,
-              tailChecksum, itemCount, easySessionVersion, usageEpoch, usageInput,
+              tailChecksum, itemCount, playerOneSessionVersion, usageEpoch, usageInput,
               usageOutput, usageCacheRead, usageCacheWrite
          FROM chat_history_index WHERE sessionId = ?`,
     )
@@ -1420,11 +1420,11 @@ function getHeader(sessionId: string): IndexHeader | null {
     prefixDigest: typeof row.prefixDigest === "string" && row.prefixDigest ? row.prefixDigest : null,
     tailChecksum: (row.tailChecksum as string) ?? null,
     itemCount: Number(row.itemCount),
-    easySessionVersion:
-      typeof row.easySessionVersion === "number" &&
-      Number.isSafeInteger(row.easySessionVersion) &&
-      row.easySessionVersion > 0
-        ? row.easySessionVersion
+    playerOneSessionVersion:
+      typeof row.playerOneSessionVersion === "number" &&
+      Number.isSafeInteger(row.playerOneSessionVersion) &&
+      row.playerOneSessionVersion > 0
+        ? row.playerOneSessionVersion
         : null,
     usageEpoch: toTokenCount(Number(row.usageEpoch)),
     usageInput: toTokenCount(Number(row.usageInput)),
@@ -1455,7 +1455,7 @@ function historyRev(
 export function listIndexHeaders(cursor: string | undefined, limit: number): StoredIndexHeaderPage {
   const requestedLimit = Number.isFinite(limit) ? Math.floor(limit) : 1;
   const boundedLimit = Math.min(MAX_INDEX_HEADER_PAGE_LIMIT, Math.max(1, requestedLimit));
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(
       `SELECT sessionId, lineage, fileSize, mtimeMs, mtimeNs, ctimeNs,
               birthtimeNs, fileDev, fileIno, prefixDigest
@@ -1497,7 +1497,7 @@ export function getIndexHeadersBySessionIds(sessionIds: readonly string[]): Reso
   }
 
   const found = new Map<string, ResolvedStoredIndexHeader>();
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   for (let offset = 0; offset < deduplicated.length; offset += INDEX_HEADER_ID_QUERY_CHUNK) {
     const chunk = deduplicated.slice(offset, offset + INDEX_HEADER_ID_QUERY_CHUNK);
     const placeholders = chunk.map(() => "?").join(", ");
@@ -1530,12 +1530,12 @@ export function getIndexHeadersBySessionIds(sessionIds: readonly string[]): Reso
 }
 
 function writeHeader(h: IndexHeader): void {
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO chat_history_index
          (sessionId, transcriptPath, schemaVersion, lineage, fileSize, mtimeMs,
           mtimeNs, ctimeNs, birthtimeNs, fileDev, fileIno, prefixDigest,
-          tailChecksum, itemCount, easySessionVersion, usageEpoch, usageInput,
+          tailChecksum, itemCount, playerOneSessionVersion, usageEpoch, usageInput,
           usageOutput, usageCacheRead, usageCacheWrite, updatedAt)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(sessionId) DO UPDATE SET
@@ -1552,7 +1552,7 @@ function writeHeader(h: IndexHeader): void {
          prefixDigest   = excluded.prefixDigest,
          tailChecksum   = excluded.tailChecksum,
          itemCount      = excluded.itemCount,
-         easySessionVersion = excluded.easySessionVersion,
+         playerOneSessionVersion = excluded.playerOneSessionVersion,
          usageEpoch     = excluded.usageEpoch,
          usageInput     = excluded.usageInput,
          usageOutput    = excluded.usageOutput,
@@ -1576,7 +1576,7 @@ function writeHeader(h: IndexHeader): void {
         h.prefixDigest,
         h.tailChecksum,
         h.itemCount,
-        h.easySessionVersion,
+        h.playerOneSessionVersion,
         h.usageEpoch,
         h.usageInput,
         h.usageOutput,
@@ -1589,7 +1589,7 @@ function writeHeader(h: IndexHeader): void {
 
 /** Drop a session's derived history index entirely. */
 export function dropIndex(sessionId: string): void {
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   inTransaction(() => {
     db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ?`).run(sessionId);
     db.prepare(`DELETE FROM chat_history_index WHERE sessionId = ?`).run(sessionId);
@@ -1621,7 +1621,7 @@ export function dropIndexBestEffort(sessionId: string | undefined): void {
  */
 function readOrphanSweepCursor(): string {
   try {
-    const row = getEasyDb().prepare("SELECT value FROM easy_meta WHERE key = ?").get(ORPHAN_SWEEP_CURSOR_META_KEY) as
+    const row = getPlayerOneDb().prepare("SELECT value FROM player_one_meta WHERE key = ?").get(ORPHAN_SWEEP_CURSOR_META_KEY) as
       | { value?: unknown }
       | undefined;
     return typeof row?.value === "string" ? row.value : "";
@@ -1632,9 +1632,9 @@ function readOrphanSweepCursor(): string {
 
 function writeOrphanSweepCursor(cursor: string): void {
   try {
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
-        `INSERT INTO easy_meta (key, value) VALUES (?, ?)
+        `INSERT INTO player_one_meta (key, value) VALUES (?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
       .run(ORPHAN_SWEEP_CURSOR_META_KEY, cursor);
@@ -1660,7 +1660,7 @@ async function pruneMissingIndexesBestEffort(force = false): Promise<void> {
   state.nextOrphanSweepAt = now + ORPHAN_SWEEP_INTERVAL_MS;
 
   try {
-    const db = getEasyDb();
+    const db = getPlayerOneDb();
     const cursor = readOrphanSweepCursor();
     const selectBatch = (afterSessionId: string) =>
       db
@@ -1754,7 +1754,7 @@ export async function pruneMissingChatHistoryIndexesForTests(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 function inTransaction<T>(fn: () => T): T {
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   db.exec("BEGIN");
   try {
     const out = fn();
@@ -1778,7 +1778,7 @@ function resolveSessionKeyBestEffort(sessionId: string, explicitSessionKey?: str
     return explicit;
   }
   try {
-    const row = getEasyDb()
+    const row = getPlayerOneDb()
       .prepare(
         `SELECT sessionKey FROM session_index
           WHERE sessionId = ? AND deletedAt IS NULL
@@ -1820,15 +1820,15 @@ function buildFull(
   transcriptPath: string,
   fd: number,
   snapshot: FileSnapshot,
-  authoritativeEasySessionVersion?: number,
+  authoritativePlayerOneSessionVersion?: number,
   sessionKey?: string,
 ): IndexHeader {
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const lineage = randomUUID();
   let itemCount = 0;
   let tailChecksum: string | null = null;
-  let easySessionVersion: number | null = authoritativeEasySessionVersion ?? null;
-  let sessionHeaderInspected = authoritativeEasySessionVersion !== undefined;
+  let playerOneSessionVersion: number | null = authoritativePlayerOneSessionVersion ?? null;
+  let sessionHeaderInspected = authoritativePlayerOneSessionVersion !== undefined;
   const usageState = emptyUsageLedgerState();
   const prefixHash = createHash(DIGEST_ALGORITHM);
 
@@ -1858,10 +1858,10 @@ function buildFull(
       }
       const text = lineView.toString("utf8", 0, end);
       if (!sessionHeaderInspected) {
-        const headerVersion = readEasySessionVersion(text);
+        const headerVersion = readPlayerOneSessionVersion(text);
         if (headerVersion.found) {
           sessionHeaderInspected = true;
-          easySessionVersion = headerVersion.version;
+          playerOneSessionVersion = headerVersion.version;
         }
       }
       const info = classifyLine(text);
@@ -1871,7 +1871,7 @@ function buildFull(
       if (info.kind === "compaction") {
         writeThroughCompactionReportBestEffort(sessionKey, text);
       }
-      if (easySessionVersion === 1) {
+      if (playerOneSessionVersion === 1) {
         advanceUsageLedger(usageState, info);
       }
       itemCount += 1;
@@ -1889,7 +1889,7 @@ function buildFull(
           info.toolCallId,
           info.toolName,
           info.toolResultIsError === undefined ? null : Number(info.toolResultIsError),
-          ...usageLedgerColumns(easySessionVersion, info, usageState),
+          ...usageLedgerColumns(playerOneSessionVersion, info, usageState),
         ),
       );
       lastLine = Buffer.from(lineView.subarray(0, end));
@@ -1928,7 +1928,7 @@ function buildFull(
       prefixDigest: prefixHash.copy().digest("hex"),
       tailChecksum,
       itemCount,
-      easySessionVersion,
+      playerOneSessionVersion,
       usageEpoch: usageState.epoch,
       usageInput: usageState.input,
       usageOutput: usageState.output,
@@ -1994,7 +1994,7 @@ function appendExtend(
 
   let next: IndexHeader | null = null;
   inTransaction(() => {
-    const insertStmt = getEasyDb().prepare(
+    const insertStmt = getPlayerOneDb().prepare(
       `INSERT OR REPLACE INTO chat_history_offsets
          (sessionId, seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo,
           toolCallId, toolName, toolResultIsError,
@@ -2002,7 +2002,7 @@ function appendExtend(
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     let itemCount = header.itemCount;
-    let easySessionVersion = header.easySessionVersion;
+    let playerOneSessionVersion = header.playerOneSessionVersion;
     let inspectSessionHeader = header.fileSize === 0;
     const usageState: UsageLedgerState = {
       epoch: header.usageEpoch,
@@ -2026,10 +2026,10 @@ function appendExtend(
       }
       const text = lineView.toString("utf8", 0, end);
       if (inspectSessionHeader) {
-        const headerVersion = readEasySessionVersion(text);
+        const headerVersion = readPlayerOneSessionVersion(text);
         if (headerVersion.found) {
           inspectSessionHeader = false;
-          easySessionVersion = headerVersion.version;
+          playerOneSessionVersion = headerVersion.version;
         }
       }
       const info = classifyLine(text);
@@ -2039,7 +2039,7 @@ function appendExtend(
       if (info.kind === "compaction") {
         writeThroughCompactionReportBestEffort(sessionKey, text);
       }
-      if (easySessionVersion === 1) {
+      if (playerOneSessionVersion === 1) {
         advanceUsageLedger(usageState, info);
       }
       itemCount += 1;
@@ -2057,7 +2057,7 @@ function appendExtend(
           info.toolCallId,
           info.toolName,
           info.toolResultIsError === undefined ? null : Number(info.toolResultIsError),
-          ...usageLedgerColumns(easySessionVersion, info, usageState),
+          ...usageLedgerColumns(playerOneSessionVersion, info, usageState),
         ),
       );
       lastLine = Buffer.from(lineView.subarray(0, end));
@@ -2095,7 +2095,7 @@ function appendExtend(
       prefixDigest: prefixHash.copy().digest("hex"),
       tailChecksum,
       itemCount,
-      easySessionVersion,
+      playerOneSessionVersion,
       usageEpoch: usageState.epoch,
       usageInput: usageState.input,
       usageOutput: usageState.output,
@@ -2131,7 +2131,7 @@ function missingHeader(sessionId: string, transcriptPath: string): IndexHeader {
     prefixDigest: null,
     tailChecksum: null,
     itemCount: 0,
-    easySessionVersion: null,
+    playerOneSessionVersion: null,
     usageEpoch: 0,
     usageInput: 0,
     usageOutput: 0,
@@ -2145,11 +2145,11 @@ function missingHeader(sessionId: string, transcriptPath: string): IndexHeader {
 function ensureFresh(
   sessionId: string,
   transcriptPath: string,
-  requestedEasySessionVersion?: number,
+  requestedPlayerOneSessionVersion?: number,
   sessionKey?: string,
 ): IndexHeader {
   const normalizedPath = resolvePath(transcriptPath);
-  const authoritativeEasySessionVersion = normalizeEasySessionVersion(requestedEasySessionVersion);
+  const authoritativePlayerOneSessionVersion = normalizePlayerOneSessionVersion(requestedPlayerOneSessionVersion);
   const locatorSessionKey = resolveSessionKeyBestEffort(sessionId, sessionKey) ?? undefined;
   if (!existsSync(transcriptPath)) {
     dropIndex(sessionId);
@@ -2165,7 +2165,7 @@ function ensureFresh(
           transcriptPath,
           fd,
           snapshot,
-          authoritativeEasySessionVersion,
+          authoritativePlayerOneSessionVersion,
           locatorSessionKey,
         );
         runtimeCache().invalidatedPaths.delete(normalizedPath);
@@ -2177,7 +2177,7 @@ function ensureFresh(
         header &&
         header.transcriptPath === transcriptPath &&
         headerMatchesSnapshot(header, snapshot) &&
-        (authoritativeEasySessionVersion === undefined || header.easySessionVersion === authoritativeEasySessionVersion)
+        (authoritativePlayerOneSessionVersion === undefined || header.playerOneSessionVersion === authoritativePlayerOneSessionVersion)
       ) {
         markLocatorReadyBestEffort(locatorSessionKey, header.itemCount);
         return header;
@@ -2187,8 +2187,8 @@ function ensureFresh(
         header &&
         header.transcriptPath === transcriptPath &&
         headerHasStableIdentity(header) &&
-        (authoritativeEasySessionVersion === undefined ||
-          header.easySessionVersion === authoritativeEasySessionVersion) &&
+        (authoritativePlayerOneSessionVersion === undefined ||
+          header.playerOneSessionVersion === authoritativePlayerOneSessionVersion) &&
         snapshot.size > header.fileSize
       ) {
         const extended = appendExtend(header, fd, snapshot, locatorSessionKey);
@@ -2200,7 +2200,7 @@ function ensureFresh(
 
       // Shrink, replacement, same-size mutation, schema upgrade, incomplete
       // line growth, or failed prefix proof are all new lineages.
-      return buildFull(sessionId, transcriptPath, fd, snapshot, authoritativeEasySessionVersion, locatorSessionKey);
+      return buildFull(sessionId, transcriptPath, fd, snapshot, authoritativePlayerOneSessionVersion, locatorSessionKey);
     });
   } catch (error) {
     if (isRetryableSnapshotError(error) && !existsSync(transcriptPath)) {
@@ -2229,10 +2229,10 @@ export function getSessionTranscriptStats(params: {
   sessionId: string;
   transcriptPath: string;
   sessionKey?: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
 }): SessionTranscriptStats {
-  const header = ensureFresh(params.sessionId, params.transcriptPath, params.easySessionVersion, params.sessionKey);
-  const rows = getEasyDb()
+  const header = ensureFresh(params.sessionId, params.transcriptPath, params.playerOneSessionVersion, params.sessionKey);
+  const rows = getPlayerOneDb()
     .prepare(
       `SELECT kind, COUNT(*) AS count
          FROM chat_history_offsets
@@ -2255,14 +2255,14 @@ export function getSessionTranscriptStats(params: {
 // Reconstruct a stored line back into a gateway-shaped message
 // ---------------------------------------------------------------------------
 
-function attachEasyMeta(message: unknown, meta: Record<string, unknown>): unknown {
+function attachPlayerOneMeta(message: unknown, meta: Record<string, unknown>): unknown {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return message;
   }
   const rec = message as Record<string, unknown>;
   const existing =
-    rec.__openclaw && typeof rec.__openclaw === "object" && !Array.isArray(rec.__openclaw)
-      ? (rec.__openclaw as Record<string, unknown>)
+    rec.__playerOne && typeof rec.__playerOne === "object" && !Array.isArray(rec.__playerOne)
+      ? (rec.__playerOne as Record<string, unknown>)
       : {};
   const clientMessageId = readClientMessageId(rec);
   const replyToMessage = readReplyToMessageFlag(rec);
@@ -2273,7 +2273,7 @@ function attachEasyMeta(message: unknown, meta: Record<string, unknown>): unknow
   delete projected.uiResponse;
   return {
     ...projected,
-    __openclaw: {
+    __playerOne: {
       ...existing,
       ...(clientMessageId ? { clientMessageId } : {}),
       ...(replyToMessage ? { replyToMessage: true } : {}),
@@ -2329,7 +2329,7 @@ function reconstruct(text: string, seq: number, kind: OffsetItemKind, opts?: { t
       role: "system",
       content: [{ type: "text", text: "Compaction" }],
       timestamp: Number.isFinite(ts) ? ts : null,
-      __openclaw: {
+      __playerOne: {
         kind: "compaction",
         id: typeof parsed.id === "string" ? parsed.id : undefined,
         seq,
@@ -2365,7 +2365,7 @@ function reconstruct(text: string, seq: number, kind: OffsetItemKind, opts?: { t
         },
       ],
       timestamp: ts ?? Date.now(),
-      __openclaw: {
+      __playerOne: {
         kind: "model_change",
         id: typeof parsed.id === "string" ? parsed.id : undefined,
         seq,
@@ -2392,7 +2392,7 @@ function reconstruct(text: string, seq: number, kind: OffsetItemKind, opts?: { t
       role: "system",
       content: [{ type: "text", text: `Effort → ${level}` }],
       timestamp: ts ?? Date.now(),
-      __openclaw: {
+      __playerOne: {
         kind: "thinking_level_change",
         id: typeof parsed.id === "string" ? parsed.id : undefined,
         seq,
@@ -2402,7 +2402,7 @@ function reconstruct(text: string, seq: number, kind: OffsetItemKind, opts?: { t
   }
 
   if (parsed.message) {
-    return attachEasyMeta(parsed.message, {
+    return attachPlayerOneMeta(parsed.message, {
       ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
       seq,
     });
@@ -2421,7 +2421,7 @@ function reconstruct(text: string, seq: number, kind: OffsetItemKind, opts?: { t
       timestamp: toMs(parsed.timestamp) ?? Date.now(),
       ...(inputProvenance ? { provenance: inputProvenance } : {}),
       ...(teamChat ? { teamChat } : {}),
-      __openclaw: {
+      __playerOne: {
         ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
         seq,
         ...(clientMessageId ? { clientMessageId } : {}),
@@ -2501,7 +2501,7 @@ function rejectCorruptOffsets(sessionId: string): never {
 }
 
 function usageLedgerForRow(header: IndexHeader, row: OffsetRow): UsageLedger | undefined {
-  if (header.easySessionVersion !== 1 || row.kind !== "message" || row.role !== "assistant") {
+  if (header.playerOneSessionVersion !== 1 || row.kind !== "message" || row.role !== "assistant") {
     return undefined;
   }
   const values = [row.usageEpoch, row.usageInput, row.usageOutput, row.usageCacheRead, row.usageCacheWrite];
@@ -2568,7 +2568,7 @@ export const NOTHING_BELOW_MAX_BYTES = 32 * 1024;
  *
  * Left out, so the walk passes over them as it does over any other typed
  * entry: rows written inside a turn or beside its input (`agent-turn-context`,
- * `inbound-media`, `system-events`, `panel-event`, Rider lines, notices, tool
+ * `inbound-media`, `system-events`, `panel-event`, Sidekick lines, notices, tool
  * guards), and the entries that resume the reply already under way rather than
  * start a new one (`exec-event`, which the UI folds into that reply, operator
  * ruling 2026-09-06; `tool-call-recovery`; `cli-watchdog`; the
@@ -2632,7 +2632,7 @@ function readSeqRange(
   requestedMaxBytes?: number,
 ): ReadSeqRangeResult {
   const { sessionId, transcriptPath } = header;
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(
       `SELECT ${OFFSET_ROW_COLUMNS}
          FROM chat_history_offsets
@@ -2652,7 +2652,7 @@ function readSeqRange(
       rejectCorruptOffsets(sessionId);
     }
 
-    const db = getEasyDb();
+    const db = getPlayerOneDb();
     const configuredMaxBytes = getMaxChatHistoryMessagesBytes();
     const maxPageBytes =
       requestedMaxBytes === undefined
@@ -2770,10 +2770,10 @@ function readSeqRange(
           ? oversizedHistoryPlaceholder(row)
           : reconstruct(text, row.seq, row.kind, stampLevel ? { thinkingLevel: stampLevel } : undefined);
       if (message != null && usageLedger) {
-        message = attachEasyMeta(message, { usageLedger });
+        message = attachPlayerOneMeta(message, { usageLedger });
       }
       if (message != null && row.kind === "message") {
-        message = attachEasyMeta(message, {
+        message = attachPlayerOneMeta(message, {
           ...(typeof row.entryId === "string" && row.entryId.length > 0 ? { id: row.entryId } : {}),
           seq: row.seq,
           ...(typeof row.timestampMs === "number" && Number.isSafeInteger(row.timestampMs)
@@ -2983,7 +2983,7 @@ function readLocatorProgress(sessionKey: string | undefined): SessionLocatorProg
     return null;
   }
   try {
-    const row = getEasyDb()
+    const row = getPlayerOneDb()
       .prepare(`SELECT state, cursorSeq, attempts FROM session_locator_state WHERE sessionKey = ?`)
       .get(sessionKey) as { state?: unknown; cursorSeq?: unknown; attempts?: unknown } | undefined;
     if (!row || !isSessionLocatorState(row.state)) {
@@ -3025,7 +3025,7 @@ function queueLocatorPriorityHint(sessionKey: string, reason: SessionLocatorPrio
 
 function writeLocatorReady(sessionKey: string, cursorSeq: number): void {
   const boundedCursor = Math.max(0, Math.floor(cursorSeq));
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO session_locator_state
          (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
@@ -3057,7 +3057,7 @@ function markLocatorReadyBestEffort(sessionKey: string | undefined, cursorSeq: n
 }
 
 function markLocatorIndexing(sessionKey: string, cursorSeq: number): void {
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO session_locator_state
          (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
@@ -3076,7 +3076,7 @@ function markLocatorStaleBestEffort(sessionKey: string | undefined): void {
     return;
   }
   try {
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO session_locator_state
            (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
@@ -3103,7 +3103,7 @@ function normalizeLocatorFailure(error: unknown): string {
 function markLocatorFailedBestEffort(sessionKey: string, cursorSeq: number, error: unknown): string {
   const reason = normalizeLocatorFailure(error);
   try {
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO session_locator_state
            (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
@@ -3137,7 +3137,7 @@ export function prioritizeSessionLocator(sessionKey: string, reason: SessionLoca
     return;
   }
   try {
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO session_locator_state
            (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
@@ -3156,7 +3156,7 @@ function markLocatorUnindexedBestEffort(sessionKey: string | undefined, cursorSe
   }
   queueLocatorPriorityHint(sessionKey, "resolver");
   try {
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO session_locator_state
            (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
@@ -3191,7 +3191,7 @@ function markLocatorUnindexedBestEffort(sessionKey: string | undefined, cursorSe
 function candidateForSessionKey(sessionKey: string): SessionLocatorCatchupCandidate | null {
   try {
     return (
-      (getEasyDb()
+      (getPlayerOneDb()
         .prepare(
           `SELECT si.sessionKey, si.sessionId, hi.transcriptPath
              FROM session_index si
@@ -3234,7 +3234,7 @@ function selectPersistedCatchupCandidate(): SessionLocatorCatchupCandidate | nul
   try {
     const retryBefore = new Date(Date.now() - LOCATOR_CATCHUP_FAILED_RETRY_MS).toISOString();
     return (
-      (getEasyDb()
+      (getPlayerOneDb()
         .prepare(
           `SELECT sl.sessionKey, si.sessionId, hi.transcriptPath
              FROM session_locator_state sl
@@ -3280,14 +3280,14 @@ function selectColdCatchupCandidate(): SessionLocatorCatchupCandidate | null {
     // 2.1 s of cold reads at boot on a 6,900 session tenant, the block the
     // profiler named as a bare SQLite get. Ask the cheap question first, on
     // the covering index: is there any header to catch up at all?
-    const pending = getEasyDb()
+    const pending = getPlayerOneDb()
       .prepare(`SELECT 1 FROM chat_history_index WHERE schemaVersion < ? LIMIT 1`)
       .get(SCHEMA_VERSION);
     if (!pending) {
       return null;
     }
     return (
-      (getEasyDb()
+      (getPlayerOneDb()
         .prepare(
           `SELECT si.sessionKey, si.sessionId, hi.transcriptPath
              FROM chat_history_index hi
@@ -3343,7 +3343,7 @@ function selectColdCatchupCandidate(): SessionLocatorCatchupCandidate | null {
 export function runSessionLocatorOrphanReclaimSliceForTests(): number {
   try {
     const reclaimBefore = new Date(Date.now() - LOCATOR_ORPHAN_RECLAIM_MIN_AGE_MS).toISOString();
-    const result = getEasyDb()
+    const result = getPlayerOneDb()
       .prepare(
         `DELETE FROM session_locator_state
            WHERE sessionKey IN (
@@ -3421,7 +3421,7 @@ function isValidCatchupOffset(row: LocatorCatchupOffset, expectedSeq: number, fi
 }
 
 function readCatchupOffsets(sessionId: string, cursorSeq: number): LocatorCatchupOffset[] {
-  return getEasyDb()
+  return getPlayerOneDb()
     .prepare(
       `SELECT seq, byteStart, byteLen, kind
          FROM chat_history_offsets
@@ -3509,7 +3509,7 @@ function runCatchupForCandidate(candidate: SessionLocatorCatchupCandidate): Sess
         if (!currentHeader || !catchupHeadersEqual(header, currentHeader)) {
           throw new SessionLocatorStaleError("locator_header_changed");
         }
-        const updateOffset = getEasyDb().prepare(
+        const updateOffset = getPlayerOneDb().prepare(
           `UPDATE chat_history_offsets
               SET entryId = COALESCE(entryId, ?), turnNo = COALESCE(turnNo, ?)
             WHERE sessionId = ? AND seq = ?`,
@@ -3518,7 +3518,7 @@ function runCatchupForCandidate(candidate: SessionLocatorCatchupCandidate): Sess
           updateOffset.run(...sqlParams(update.entryId, update.turnNo, candidate.sessionId, update.seq));
         }
         if (complete) {
-          const promoted = getEasyDb()
+          const promoted = getPlayerOneDb()
             .prepare(
               `UPDATE chat_history_index
                   SET schemaVersion = ?, updatedAt = ?
@@ -3719,7 +3719,7 @@ export function getSessionLocatorCatchupStats(): Readonly<SessionLocatorCatchupS
   return { ...locatorCatchupRuntime().stats };
 }
 
-/** Reset only process-local scheduler state; durable cursors stay in easy.db. */
+/** Reset only process-local scheduler state; durable cursors stay in 1p.db. */
 export function resetSessionLocatorCatchupRuntimeForTests(): void {
   stopSessionLocatorCatchupWorker();
   const runtime = locatorCatchupRuntime();
@@ -3758,7 +3758,7 @@ export function setSessionLocatorForegroundReadForTests(sessionId: string, activ
 
 function resolveCurrentEntryId(sessionId: string, requestedEntryId: string): { entryId: string; complete: boolean } {
   try {
-    const findAlias = getEasyDb().prepare(
+    const findAlias = getPlayerOneDb().prepare(
       `SELECT newEntryId FROM entry_aliases
         WHERE sessionId = ? AND oldEntryId = ?`,
     );
@@ -3786,7 +3786,7 @@ function resolveCurrentEntryId(sessionId: string, requestedEntryId: string): { e
 function findNewestLocatorRow(sessionId: string, entryId: string): LocatorOffsetRow | null {
   try {
     return (
-      (getEasyDb()
+      (getPlayerOneDb()
         .prepare(
           `SELECT seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo
              FROM chat_history_offsets
@@ -3807,7 +3807,7 @@ function scanUnresolvedLocatorRows(
 ): { row: LocatorOffsetRow | null; incomplete: boolean } {
   let candidates: LocatorOffsetRow[];
   try {
-    candidates = getEasyDb()
+    candidates = getPlayerOneDb()
       .prepare(
         `SELECT seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo
            FROM chat_history_offsets
@@ -3851,7 +3851,7 @@ function scanUnresolvedLocatorRows(
         turnNo: info.turnNo,
       };
       try {
-        getEasyDb()
+        getPlayerOneDb()
           .prepare(
             `UPDATE chat_history_offsets
                 SET entryId = ?, timestampMs = COALESCE(timestampMs, ?),
@@ -3976,7 +3976,7 @@ function resolveTurnSeqRange(
   total: number,
 ): { startSeq: number; endSeq: number } | null {
   try {
-    const first = getEasyDb()
+    const first = getPlayerOneDb()
       .prepare(
         `SELECT seq FROM chat_history_offsets
           WHERE sessionId = ? AND turnNo BETWEEN ? AND ?
@@ -3987,7 +3987,7 @@ function resolveTurnSeqRange(
     if (!Number.isSafeInteger(startSeq) || startSeq < 1 || startSeq > total) {
       return null;
     }
-    const after = getEasyDb()
+    const after = getPlayerOneDb()
       .prepare(
         `SELECT seq FROM chat_history_offsets
           WHERE sessionId = ? AND turnNo > ? AND seq > ?
@@ -4006,7 +4006,7 @@ function resolveTurnSeqRange(
 
 function readOldestStampedTurnNo(sessionId: string): number | null {
   try {
-    const row = getEasyDb()
+    const row = getPlayerOneDb()
       .prepare(
         `SELECT MIN(turnNo) AS turnNo FROM chat_history_offsets
           WHERE sessionId = ? AND turnNo IS NOT NULL`,
@@ -4059,13 +4059,13 @@ export type HistoryPageOptions = {
   sessionKey?: string;
   /** First-class SessionEntry metadata. When present it overrides the durable
    * transcript-header mirror; absent entries fall back to that mirror. */
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
 };
 
 function readHistoryPageOnce(sessionId: string, transcriptPath: string, opts: HistoryPageOptions): HistoryPage {
   const requestedLimit = Number.isFinite(opts.limit) ? Math.floor(opts.limit) : 1;
   const limit = Math.min(MAX_HISTORY_PAGE_LIMIT, Math.max(1, requestedLimit));
-  const header = ensureFresh(sessionId, transcriptPath, opts.easySessionVersion, opts.sessionKey);
+  const header = ensureFresh(sessionId, transcriptPath, opts.playerOneSessionVersion, opts.sessionKey);
   const total = header.itemCount;
   // `rev` is opaque to clients and includes the exact snapshot identity.
   const meta = {
@@ -4074,7 +4074,7 @@ function readHistoryPageOnce(sessionId: string, transcriptPath: string, opts: Hi
     lineage: header.lineage,
     throughSeq: total,
     resetRequired: false,
-    ...(header.easySessionVersion !== null ? { easySessionVersion: header.easySessionVersion } : {}),
+    ...(header.playerOneSessionVersion !== null ? { playerOneSessionVersion: header.playerOneSessionVersion } : {}),
     rev: historyRev(header),
   };
 
@@ -4113,7 +4113,7 @@ function readHistoryPageOnce(sessionId: string, transcriptPath: string, opts: Hi
   }
 
   if (opts.turnRange) {
-    if (header.easySessionVersion === null) {
+    if (header.playerOneSessionVersion === null) {
       const oldestStampedTurnNo = readOldestStampedTurnNo(sessionId);
       if (oldestStampedTurnNo === null || opts.turnRange.from < oldestStampedTurnNo) {
         return missPage({ state: "unindexed", reason: "legacy_turns_unlabelled" });

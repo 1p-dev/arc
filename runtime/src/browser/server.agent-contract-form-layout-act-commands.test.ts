@@ -18,7 +18,7 @@ async function withSymlinkPathEscape<T>(params: {
   rootDir: string;
   run: (relativePath: string) => Promise<T>;
 }): Promise<T> {
-  const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-route-escape-"));
+  const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-route-escape-"));
   const linkName = `escape-link-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const linkPath = path.join(params.rootDir, linkName);
   await fs.mkdir(params.rootDir, { recursive: true });

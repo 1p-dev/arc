@@ -14,7 +14,7 @@ function printJson(value: unknown): void {
 }
 
 export function registerMcpCli(program: Command) {
-  const mcp = program.command("mcp").description("Manage Easy MCP server config");
+  const mcp = program.command("mcp").description("Manage Player One MCP server config");
 
   mcp
     .command("list")

@@ -1,8 +1,8 @@
 import type { proto } from "@whiskeysockets/baileys";
 import { extractMessageContent, getContentType, normalizeMessageContent } from "@whiskeysockets/baileys";
-import { formatLocationText, type NormalizedLocation } from "easy/plugin-sdk/channel-inbound";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { jidToE164 } from "easy/plugin-sdk/text-runtime";
+import { formatLocationText, type NormalizedLocation } from "player-one/plugin-sdk/channel-inbound";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { jidToE164 } from "player-one/plugin-sdk/text-runtime";
 import { parseVcard } from "../vcard.js";
 
 const MESSAGE_WRAPPER_KEYS = [

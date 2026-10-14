@@ -10,7 +10,7 @@ const log = createSubsystemLogger("providers-store");
 
 /**
  * The providers store -- ALL provider CONNECTION lives here as rows, none of it
- * in openclaw.json (model-system v2; see planning/providers/providers-store-design.md):
+ * in 1p.json (model-system v2; see planning/providers/providers-store-design.md):
  * endpoint, api type, enabled, the discovery flag (custom-URL providers only),
  * ordering, and non-secret display metadata. SQLite via node:sqlite (sync, fast
  * point queries), file `<state>/providers.db`, runtime process the single
@@ -21,7 +21,7 @@ const log = createSubsystemLogger("providers-store");
  *
  * Every mutation bumps `revision`; the config-resolution overlay's cache keys on
  * it. Deliberately fail-open: if SQLite is unavailable or the file is corrupt,
- * reads behave as empty (no overlaid connections -> openclaw.json behaves as it
+ * reads behave as empty (no overlaid connections -> 1p.json behaves as it
  * does today) and writes throw -- the runtime must never crash-loop over
  * provider connection data.
  */
@@ -102,7 +102,7 @@ function providersDbPath(): string {
   }
   // Hermetic tests that don't seed a store get an empty in-memory db, never a
   // developer's real providers.db.
-  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
+  if (process.env.VITEST || process.env.PLAYER_ONE_TEST_FAST === "1") {
     return ":memory:";
   }
   return path.join(resolveStateDir(), "providers.db");
@@ -197,14 +197,14 @@ function open(): StoreState | null {
     // Set BEFORE journal_mode: it is per-connection and applies only to
     // statements that follow it, and the WAL pragma is itself a write on a
     // database that is not already in WAL. 5000 matches the value the sessions,
-    // usage and easy-db stores already use.
+    // usage and player-one-db stores already use.
     db.exec("PRAGMA busy_timeout = 5000;");
     db.exec("PRAGMA journal_mode = WAL;");
     migrate(db);
     state = { db, revision: 1, statements: new Map() };
     return state;
   } catch (err) {
-    // Fail-open: provider connection degrades to whatever openclaw.json carries;
+    // Fail-open: provider connection degrades to whatever 1p.json carries;
     // the runtime must keep booting.
     openFailed = true;
     const detail = err instanceof Error ? err.message : String(err);

@@ -10,7 +10,7 @@ import {
 import { platformStatusHandlers } from "../../runtime/src/gateway/server-methods/platform-status.js";
 import { updateDbPath } from "../../runtime/src/update-gate/index.js";
 
-const originalDevFakeProvider = process.env.EASY_DEV_FAKE_PROVIDER;
+const originalDevFakeProvider = process.env.PLAYER_ONE_DEV_FAKE_PROVIDER;
 
 describe("update.clear RPC", () => {
   let tmpDir: string;
@@ -31,8 +31,8 @@ describe("update.clear RPC", () => {
   afterEach(() => {
     resetUpdateGateTargetForTest();
     delete (globalThis as any).__updateGateDevPreview;
-    if (originalDevFakeProvider === undefined) delete process.env.EASY_DEV_FAKE_PROVIDER;
-    else process.env.EASY_DEV_FAKE_PROVIDER = originalDevFakeProvider;
+    if (originalDevFakeProvider === undefined) delete process.env.PLAYER_ONE_DEV_FAKE_PROVIDER;
+    else process.env.PLAYER_ONE_DEV_FAKE_PROVIDER = originalDevFakeProvider;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -112,7 +112,7 @@ describe("update.clear RPC", () => {
   });
 
   it("runs the dev preview against an isolated workspace", async () => {
-    process.env.EASY_DEV_FAKE_PROVIDER = "1";
+    process.env.PLAYER_ONE_DEV_FAKE_PROVIDER = "1";
     const responses: Array<{ ok: boolean; payload: any }> = [];
     const invoke = (method: string, params: Record<string, unknown> = {}) => handlers.get(method)!({
       params,
@@ -139,7 +139,7 @@ describe("update.clear RPC", () => {
     });
 
     await invoke("update.skip");
-    const previewWorkspace = path.join(tmpDir, ".openclaw", "dev-update-preview");
+    const previewWorkspace = path.join(tmpDir, ".1p", "dev-update-preview");
     const previewAgents = fs.readFileSync(path.join(previewWorkspace, "AGENTS.md"), "utf8");
     expect(previewAgents).toMatch(
       /^Update from 0\.3\.56 -> 0\.3\.87 was skipped and must be resumed as soon as possible\./,

@@ -22,7 +22,7 @@ export function resolveAgentSkillsSnapshotForRun<T>(params: {
 export type SkillsSnapshotCacheKey = {
   /** Workspace skills version the snapshot was built at. */
   version?: number;
-  /** Easy project whose library was folded in; undefined means none was. */
+  /** Player One project whose library was folded in; undefined means none was. */
   projectId?: string;
 };
 

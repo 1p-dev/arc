@@ -23,13 +23,13 @@ function setEngramSystemMessage(text: string, data: Record<string, unknown>) {
       {
         role: "user",
         content: `[system] ${text}`,
-        openclawSystem: {
+        playerOneSystem: {
           type: "engram-session-context",
           severity: "info",
           forwardToModel: true,
           data,
         },
-        __openclaw: { seq: 7 },
+        __playerOne: { seq: 7 },
       },
     ]),
   );

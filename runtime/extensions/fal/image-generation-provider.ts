@@ -1,6 +1,6 @@
-import { curatedDispatchModelId, curatedImageModelIdsForProvider } from "easy/plugin-sdk/curated-models";
-import type { GeneratedImageAsset, ImageGenerationProvider } from "easy/plugin-sdk/image-generation";
-import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
+import { curatedDispatchModelId, curatedImageModelIdsForProvider } from "player-one/plugin-sdk/curated-models";
+import type { GeneratedImageAsset, ImageGenerationProvider } from "player-one/plugin-sdk/image-generation";
+import { resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
 
 const DEFAULT_FAL_BASE_URL = "https://fal.run";
 const DEFAULT_FAL_EDIT_SUBPATH = "image-to-image";

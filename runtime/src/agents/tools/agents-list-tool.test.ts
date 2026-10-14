@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { AgentRegistryRecord } from "../agent-registry.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { createAgentsListTool } from "./agents-list-tool.js";
@@ -15,7 +15,7 @@ function readJsonResult(result: unknown): Record<string, unknown> {
 
 /** Stand-in registry so tests never touch the developer's real state dir. */
 function registryOf(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   profiles: Record<string, Partial<AgentRegistryRecord>> = {},
 ): () => Map<string, AgentRegistryRecord> {
   return () => {
@@ -55,7 +55,7 @@ describe("agents_list Project scope", () => {
           { id: "other-worker", name: "Other worker" },
         ],
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const tool = createAgentsListTool(
       { agentSessionKey: "agent:coordinator:subagent:job-project-run" },
       {
@@ -99,7 +99,7 @@ describe("agents_list Project scope", () => {
         },
         list: [{ id: "coordinator" }, { id: "project-worker" }, { id: "other-worker" }],
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const tool = createAgentsListTool(
       { agentSessionKey: "agent:coordinator:subagent:job-project-run" },
       {
@@ -131,7 +131,7 @@ describe("agents_list detail", () => {
         },
       ],
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 
   const deps = {
     loadConfig: () => cfg,
@@ -225,7 +225,7 @@ describe("agents_list instance scope", () => {
         { id: "concierge", name: "Concierge", sandbox: { mode: "all" } },
       ],
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 
   const deps = {
     loadConfig: () => cfg,
@@ -286,7 +286,7 @@ describe("agents_list instance-view authorisation", () => {
       defaults: { subagents: { allowAgents: ["*"] } },
       list: [{ id: "aardvark", default: true }, { id: "main" }, { id: "wanda" }],
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 
   const deps = {
     loadConfig: () => cfg,
@@ -375,7 +375,7 @@ describe("agents_list dispatchability", () => {
         { id: "concierge", name: "Concierge", sandbox: { mode: "all" } },
       ],
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 
   const deps = {
     loadConfig: () => cfg,
@@ -444,7 +444,7 @@ describe("agents_list tool policy is opt-in", () => {
         { id: "wanda", name: "Wanda", tools: { profile: "coding", alsoAllow: ["exec", "browser"] } },
       ],
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 
   const deps = {
     loadConfig: () => cfg,

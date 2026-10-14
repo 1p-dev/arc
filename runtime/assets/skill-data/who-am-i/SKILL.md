@@ -3,7 +3,7 @@ name: who-am-i
 parent: models-providers
 description: Check which model you are actually running on and which subscription account / plan is behind it (Claude Code, ChatGPT, etc.). Load when you need to confirm your live model or report the signed-in provider account / plan.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001FAAA"
     always: false
 ---

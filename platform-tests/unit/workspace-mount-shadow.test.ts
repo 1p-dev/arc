@@ -7,7 +7,7 @@ import { mountShadowConflict } from "../../runtime/src/workspaces/mount-shadow.j
  * lands in <workspace>/jobs/<job>/<folder> while the sync watches
  * <workspace>/<folder>. Both spellings look the same to an agent.
  */
-const WORKSPACE_ROOT = "/home/node/.openclaw/workspaces/projects/p1";
+const WORKSPACE_ROOT = "/home/node/.1p/workspaces/projects/p1";
 const JOB_BASE = "jobs/2026/Aug/content-pipeline";
 const MOUNTS = [{ localSubPath: "Google Drive/Backlog" }];
 

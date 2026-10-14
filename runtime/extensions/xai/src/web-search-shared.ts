@@ -1,5 +1,5 @@
-import { curatedDefaultFor, curatedDispatchModelId } from "easy/plugin-sdk/curated-models";
-import { postTrustedWebToolsJson, wrapWebContent } from "easy/plugin-sdk/provider-web-search";
+import { curatedDefaultFor, curatedDispatchModelId } from "player-one/plugin-sdk/curated-models";
+import { postTrustedWebToolsJson, wrapWebContent } from "player-one/plugin-sdk/provider-web-search";
 
 export const XAI_WEB_SEARCH_ENDPOINT = "https://api.x.ai/v1/responses";
 

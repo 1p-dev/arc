@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { DisconnectReason } from "@whiskeysockets/baileys";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { danger, info, success } from "easy/plugin-sdk/runtime-env";
-import { defaultRuntime, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { logInfo } from "easy/plugin-sdk/text-runtime";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { danger, info, success } from "player-one/plugin-sdk/runtime-env";
+import { defaultRuntime, type RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { logInfo } from "player-one/plugin-sdk/text-runtime";
 import { resolveWhatsAppAccount } from "./accounts.js";
 import { renderQrPngBase64 } from "./qr-image.js";
 import {

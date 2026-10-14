@@ -1,4 +1,4 @@
-import { KeyedAsyncQueue } from "easy/plugin-sdk/keyed-async-queue";
+import { KeyedAsyncQueue } from "player-one/plugin-sdk/keyed-async-queue";
 
 export class SessionActorQueue {
   private readonly queue = new KeyedAsyncQueue();

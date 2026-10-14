@@ -2,7 +2,7 @@
 name: osint-geo-intelligence
 parent: osint-core
 description: Pin an image/video to a coordinate using shadows, terrain, satellite history, and infrastructure tells.
-metadata: {"easy": {"emoji": "🗺️", "always": false}}
+metadata: {"player-one": {"emoji": "🗺️", "always": false}}
 disable-model-invocation: true
 ---
 

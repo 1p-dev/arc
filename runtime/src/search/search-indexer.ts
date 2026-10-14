@@ -143,7 +143,7 @@ function readPositiveIntEnv(name: string, fallback: number): number {
 
 /**
  * Generation counter for indexer-side rebuilds, anchored on globalThis because
- * Easy evaluates this plugin in more than one context per process: the sink
+ * Player One evaluates this plugin in more than one context per process: the sink
  * caching fingerprints and the code triggering a full reindex are not
  * guaranteed to share a module scope. Same pattern as the orchestration DB
  * slot in db.ts.
@@ -729,7 +729,7 @@ async function patchScope(
  * One good reading is kept here and replayed, marked `stale` with its age,
  * when a probe times out inside LAST_GOOD_STATUS_MAX_AGE_MS. Past that the
  * silence is long enough to be an outage and the answer goes back to
- * `ok:false`. On globalThis because Easy evaluates this module in more than
+ * `ok:false`. On globalThis because Player One evaluates this module in more than
  * one context per process -- the same reason the generation counter above is.
  */
 export const LAST_GOOD_STATUS_MAX_AGE_MS = 10 * 60_000;
@@ -737,7 +737,7 @@ export const LAST_GOOD_STATUS_MAX_AGE_MS = 10 * 60_000;
 type LastGoodStatus = { reading: SearchIndexerStatusResult; at: number };
 
 function lastGoodStatusSlot(): { value: LastGoodStatus | null } {
-  return resolveGlobalSingleton<{ value: LastGoodStatus | null }>(Symbol.for("easy.search.last-good-status"), () => ({
+  return resolveGlobalSingleton<{ value: LastGoodStatus | null }>(Symbol.for("player-one.search.last-good-status"), () => ({
     value: null,
   }));
 }

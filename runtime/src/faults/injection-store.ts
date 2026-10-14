@@ -13,7 +13,7 @@
  * Two things make this module safe to ship enabled on every tenant:
  *
  * 1. It has NO durable writer. Not the auth-profile store, not providers.db,
- *    not routing.db, not openclaw.json, not the vault. A restart or crash
+ *    not routing.db, not 1p.json, not the vault. A restart or crash
  *    therefore always returns the instance to truth -- structurally, not by a
  *    cleanup routine that could be skipped.
  * 2. Every record is TTL-bound with no infinite value, and expiry is enforced
@@ -120,7 +120,7 @@ export type EndedFaultRecord = FaultRecord & { ended: "expired" | "cleared"; end
 /** `faults.list` shows what JUST happened as well as what is happening. */
 export const RECENT_FAULTS_KEPT = 20;
 
-const state = resolveGlobalSingleton(Symbol.for("openclaw.faults.injection-overlay.v1"), () => ({
+const state = resolveGlobalSingleton(Symbol.for("player-one.faults.injection-overlay.v1"), () => ({
   faults: new Map<string, FaultRecord>(),
   recent: [] as EndedFaultRecord[],
   sequence: 0,

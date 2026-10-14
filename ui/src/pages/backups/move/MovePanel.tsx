@@ -1,4 +1,4 @@
-// "Move to another Easy" on the Backup tab: prepare a backup of the whole
+// "Move to another Player One" on the Backup tab: prepare a backup of the whole
 // instance, ask for the password again, and show a one-time code to paste on
 // the new instance; then the move from this side, part by part, with Revoke.
 // Mounted by lane 5's `move-mount.tsx`, which draws the section's heading.
@@ -131,10 +131,10 @@ export default function MovePanel({
       return;
     }
     const password = await askReauth({
-      title: "Move to another Easy",
+      title: "Move to another Player One",
       description: includeSecrets
-        ? "Easy prepares a backup of this whole instance, with every password, key and sign-in, and gives you a one-time code for the new instance. Enter your password to continue."
-        : "Easy prepares a backup of this whole instance and gives you a one-time code for the new instance. Enter your password to continue.",
+        ? "Player One prepares a backup of this whole instance, with every password, key and sign-in, and gives you a one-time code for the new instance. Enter your password to continue."
+        : "Player One prepares a backup of this whole instance and gives you a one-time code for the new instance. Enter your password to continue.",
       confirmLabel: "Get code",
     });
     if (!password) return;
@@ -195,7 +195,7 @@ export default function MovePanel({
           Get a move code
         </Button>
         <p className="text-xs text-muted-foreground">
-          This instance has no public address, so another Easy can't pull from it. Download the
+          This instance has no public address, so another Player One can't pull from it. Download the
           backup instead.
         </p>
       </div>
@@ -243,7 +243,7 @@ export default function MovePanel({
       {issued.code && !ended ? (
         <div className="space-y-1.5">
           <label htmlFor="move-code" className="text-xs text-muted-foreground">
-            Your move code. Paste it on the new instance under Restore, Pull from another Easy.
+            Your move code. Paste it on the new instance under Restore, Pull from another Player One.
           </label>
           <div className="flex gap-2">
             <Input

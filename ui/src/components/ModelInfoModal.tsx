@@ -279,7 +279,7 @@ function ModelGradesBlock({
     ? (() => {
         const cost =
           subscription === true
-            ? // "Included" is an account kind (provided with Easy), never a cost.
+            ? // "Included" is an account kind (provided with Player One), never a cost.
               { value: "In your plan", note: "drawn from your plan" }
             : onProvider.cost === undefined
               ? { value: "Unknown", note: "No list price" }

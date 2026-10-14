@@ -2,10 +2,10 @@
  * `instance.overview` -- one read of "what is this instance", for every shell
  * that has to draw an instance before it can draw anything else.
  *
- * The Easy Rider companion's Connections page needs a gateway's version and
+ * The Sidekick companion's Connections page needs a gateway's version and
  * uptime, its agents with names and avatars, session counts and the signed-in
  * user, and so will the browser extension and the chat windows. Operator ruling
- * (2026-09-06, planning/easy-rider/PLAN.md section 6): centralise that in one
+ * (2026-09-06, planning/sidekick/PLAN.md section 6): centralise that in one
  * gateway method rather than have each surface assemble it from four calls.
  *
  * It is callable by BOTH gateway roles -- the companion connects as a `node`,
@@ -21,15 +21,15 @@
  * a second answer to drift from.
  */
 import { readBrandingIndex } from "../../branding/materialise.js";
-import { resolveEasyStateDir } from "../../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import type { SlimHealthSummary } from "../../commands/health.js";
 import { getStatusSummary } from "../../commands/status.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { getEasyBuildInfo } from "../../platform/build-info.js";
+import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
 import { resolveRuntimeServiceVersion } from "../../version.js";
-import { peekProcessEasyAuthService } from "../easy-auth-process.js";
+import { peekProcessPlayerOneAuthService } from "../player-one-auth-process.js";
 import { parseGatewayRole } from "../role-policy.js";
 import { getGatewayBootedAtMs, getSlimHealthCache } from "../server/health-state.js";
 import {
@@ -61,7 +61,7 @@ export type InstanceOverview = {
   /**
    * `accentColor` was here until Branding's colours were retired
    * (planning/ui-shell B66, 2026-10-13). It is omitted now, exactly as it
-   * always was for a tenant that never set one, which Easy Rider's
+   * always was for a tenant that never set one, which Sidekick's
    * `OverviewSite` reads as `accent_color: None`.
    */
   site: { name: string; hasLogo: boolean };
@@ -171,7 +171,7 @@ function buildAgentRows(): InstanceOverviewAgent[] {
 
 /** The site fields `/__branding__` serves, read the same way it reads them. */
 async function buildSite(): Promise<InstanceOverview["site"]> {
-  const stateDir = resolveEasyStateDir();
+  const stateDir = resolvePlayerOneStateDir();
   try {
     const settings = await readSiteSettings(stateDir);
     const client = toClientSettings(settings, await readBrandingIndex(stateDir), { includeHelpUrl: false });
@@ -194,7 +194,7 @@ function resolveConnectionUser(client: GatewayClient | null): InstanceOverviewUs
   if (!deviceId) {
     return undefined;
   }
-  const user = peekProcessEasyAuthService()?.getUserByDeviceId(deviceId);
+  const user = peekProcessPlayerOneAuthService()?.getUserByDeviceId(deviceId);
   return user ? { id: user.id, username: user.username } : undefined;
 }
 
@@ -203,7 +203,7 @@ function resolveConnectionUser(client: GatewayClient | null): InstanceOverviewUs
  * payload out to many connections and so cannot carry a per-connection `user`.
  */
 export async function buildInstanceOverview(client?: GatewayClient | null): Promise<InstanceOverview> {
-  const build = getEasyBuildInfo();
+  const build = getPlayerOneBuildInfo();
   // `includeSensitive: true`, then two scalars taken out of it by hand. The
   // redacting projection blanks `sessions.defaults.model` along with the session
   // store PATHS and the recent-session detail, and it is the paths and the

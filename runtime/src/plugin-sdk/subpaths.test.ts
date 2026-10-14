@@ -14,13 +14,13 @@ import type {
   ChannelStatusIssue as ContractChannelStatusIssue,
   ChannelThreadingContext as ContractChannelThreadingContext,
   ChannelThreadingToolContext as ContractChannelThreadingToolContext,
-} from "easy/plugin-sdk/channel-contract";
+} from "player-one/plugin-sdk/channel-contract";
 import type {
   ChannelMessageActionContext as CoreChannelMessageActionContext,
-  EasyPluginApi as CoreEasyPluginApi,
+  PlayerOnePluginApi as CorePlayerOnePluginApi,
   PluginRuntime as CorePluginRuntime,
-} from "easy/plugin-sdk/core";
-import * as providerEntrySdk from "easy/plugin-sdk/provider-entry";
+} from "player-one/plugin-sdk/core";
+import * as providerEntrySdk from "player-one/plugin-sdk/provider-entry";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { ChannelMessageActionContext } from "../channels/plugins/types.js";
 import type {
@@ -37,10 +37,10 @@ import type {
   ChannelThreadingToolContext,
 } from "../channels/plugins/types.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
-import type { EasyPluginApi } from "../plugins/types.js";
+import type { PlayerOnePluginApi } from "../plugins/types.js";
 import type {
   ChannelMessageActionContext as SharedChannelMessageActionContext,
-  EasyPluginApi as SharedEasyPluginApi,
+  PlayerOnePluginApi as SharedPlayerOnePluginApi,
   PluginRuntime as SharedPluginRuntime,
 } from "./channel-plugin-common.js";
 import { pluginSdkSubpaths } from "./entrypoints.js";
@@ -573,10 +573,10 @@ describe("plugin-sdk subpath exports", () => {
     expectTypeOf<ContractChannelStatusIssue>().toMatchTypeOf<ChannelStatusIssue>();
     expectTypeOf<ContractChannelThreadingContext>().toMatchTypeOf<ChannelThreadingContext>();
     expectTypeOf<ContractChannelThreadingToolContext>().toMatchTypeOf<ChannelThreadingToolContext>();
-    expectTypeOf<CoreEasyPluginApi>().toMatchTypeOf<EasyPluginApi>();
+    expectTypeOf<CorePlayerOnePluginApi>().toMatchTypeOf<PlayerOnePluginApi>();
     expectTypeOf<CorePluginRuntime>().toMatchTypeOf<PluginRuntime>();
     expectTypeOf<CoreChannelMessageActionContext>().toMatchTypeOf<ChannelMessageActionContext>();
-    expectTypeOf<CoreEasyPluginApi>().toMatchTypeOf<SharedEasyPluginApi>();
+    expectTypeOf<CorePlayerOnePluginApi>().toMatchTypeOf<SharedPlayerOnePluginApi>();
     expectTypeOf<CorePluginRuntime>().toMatchTypeOf<SharedPluginRuntime>();
     expectTypeOf<CoreChannelMessageActionContext>().toMatchTypeOf<SharedChannelMessageActionContext>();
   });
@@ -591,13 +591,13 @@ describe("plugin-sdk subpath exports", () => {
       channelReplyPipelineSdk,
       ...representativeModules
     ] = await Promise.all([
-      importResolvedPluginSdkSubpath("easy/plugin-sdk/core"),
-      importResolvedPluginSdkSubpath("easy/plugin-sdk/text-runtime"),
-      importResolvedPluginSdkSubpath("easy/plugin-sdk/plugin-entry"),
-      importResolvedPluginSdkSubpath("easy/plugin-sdk/channel-lifecycle"),
-      importResolvedPluginSdkSubpath("easy/plugin-sdk/channel-pairing"),
-      importResolvedPluginSdkSubpath("easy/plugin-sdk/channel-reply-pipeline"),
-      ...representativeRuntimeSmokeSubpaths.map((id) => importResolvedPluginSdkSubpath(`easy/plugin-sdk/${id}`)),
+      importResolvedPluginSdkSubpath("player-one/plugin-sdk/core"),
+      importResolvedPluginSdkSubpath("player-one/plugin-sdk/text-runtime"),
+      importResolvedPluginSdkSubpath("player-one/plugin-sdk/plugin-entry"),
+      importResolvedPluginSdkSubpath("player-one/plugin-sdk/channel-lifecycle"),
+      importResolvedPluginSdkSubpath("player-one/plugin-sdk/channel-pairing"),
+      importResolvedPluginSdkSubpath("player-one/plugin-sdk/channel-reply-pipeline"),
+      ...representativeRuntimeSmokeSubpaths.map((id) => importResolvedPluginSdkSubpath(`player-one/plugin-sdk/${id}`)),
     ]);
 
     expect(coreSdk.definePluginEntry).toBe(pluginEntrySdk.definePluginEntry);

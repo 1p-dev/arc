@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import {
   MEMORY_SPACE_BASELINE_VERSION,
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
@@ -26,8 +26,8 @@ import {
 } from "./store.js";
 import type { EngramOperatorFaultNotice, EngramRuntimeAdapter, EngramTargetBinding } from "./types.js";
 
-vi.mock("../easy-db/database.js", () => ({
-  getEasyDb: () => {
+vi.mock("../player-one-db/database.js", () => ({
+  getPlayerOneDb: () => {
     throw new Error("Engram coordinator tests must inject a database");
   },
 }));
@@ -97,7 +97,7 @@ async function flushMicrotasks(): Promise<void> {
 
 function createDb(): DatabaseSync {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   openDatabases.push(db);
   return db;
 }
@@ -826,7 +826,7 @@ describe("Engram coordinator safety loop", () => {
     let bystander: { id: string } | null = null;
     for (const slug of ["a", "b", "c", "d"]) {
       // A fresh coordinator for every failure, as after a gateway restart: the
-      // count lives in easy.db, so a restart cannot set it back to zero.
+      // count lives in 1p.db, so a restart cannot set it back to zero.
       abortAll = vi.fn();
       const coordinator = new EngramCoordinator({
         db,

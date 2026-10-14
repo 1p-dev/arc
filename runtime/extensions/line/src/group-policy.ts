@@ -1,8 +1,8 @@
-import { resolveChannelGroupRequireMention } from "easy/plugin-sdk/channel-policy";
-import { resolveExactLineGroupConfigKey, type EasyConfig } from "../runtime-api.js";
+import { resolveChannelGroupRequireMention } from "player-one/plugin-sdk/channel-policy";
+import { resolveExactLineGroupConfigKey, type PlayerOneConfig } from "../runtime-api.js";
 
 type LineGroupContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   groupId?: string | null;
 };

@@ -1,0 +1,49 @@
+// Fixture provider for {L8}: a voice provider with no chat models, whose speech and realtime rows say what the
+// provider states about some of their voices (voiceDetails). Fake ids only; the facts are made up for the tests.
+{
+  "provider": "player-one-fixture-l8",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "speech": {
+    "models": [
+      {
+        "id": "l8-speech",
+        "name": "Fixture Speech",
+        "defaultFor": ["speech", "narration"],
+        "voices": ["voice-one", "voice-two", "voice-three"],
+        "voiceDetails": {
+          "voice-one": { "gender": "female", "accent": "Fixture", "description": "Bright and quick" },
+        },
+        "price": { "perMillionCharacters": 1 },
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+  "realtime": {
+    "models": [
+      {
+        "id": "l8-live",
+        "name": "Fixture Live",
+        "defaultFor": ["realtime-voice"],
+        "voices": ["voice-one", "voice-two", "voice-three"],
+        "voiceDetails": {
+          "voice-one": {
+            "gender": "female",
+            "accent": "Fixture",
+            "description": "Bright and quick",
+            "useCases": ["Support", "Narration"],
+          },
+          "voice-two": { "description": "Calm and low" },
+        },
+        "price": { "perMinute": 0.01 },
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+}

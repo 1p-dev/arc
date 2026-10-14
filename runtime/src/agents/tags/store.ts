@@ -8,8 +8,8 @@
  * required one, because `syncSystemAgentProjectPolicy` turns that tag into
  * membership of every Project.
  */
-import { repairRequiredSystemAgentTagsInDb } from "../../easy-db/orchestration-schema.js";
-import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { repairRequiredSystemAgentTagsInDb } from "../../player-one-db/orchestration-schema.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { setSystemAgentIds } from "../../projects/store.js";
 import {
   ENGRAM_AGENT_ID,

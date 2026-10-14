@@ -25,7 +25,7 @@ import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveCronModelSelection, type ResolveCronModelSelectionParams } from "./model-selection.js";
 
 useFixtureCatalogue();
@@ -54,7 +54,7 @@ afterEach(() => {
   flushRouterCaches();
 });
 
-function selection(cfg: EasyConfig, overrides: Partial<ResolveCronModelSelectionParams> = {}) {
+function selection(cfg: PlayerOneConfig, overrides: Partial<ResolveCronModelSelectionParams> = {}) {
   return resolveCronModelSelection({
     cfg,
     cfgWithAgentDefaults: cfg,
@@ -97,7 +97,7 @@ describe("a superseded model named on a cron job", () => {
 
   it("runs on its successor when the allowlist names the superseded model", async () => {
     const superseded = fixtureSuperseded();
-    const cfg = { agents: { defaults: { models: { [superseded.ref]: {} } } } } as unknown as EasyConfig;
+    const cfg = { agents: { defaults: { models: { [superseded.ref]: {} } } } } as unknown as PlayerOneConfig;
     const result = await selection(cfg, { payload: agentTurn(superseded.ref) });
     expect(result).toMatchObject({
       ok: true,

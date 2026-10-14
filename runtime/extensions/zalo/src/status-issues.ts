@@ -1,4 +1,4 @@
-import { coerceStatusIssueAccountId, readStatusIssueFields } from "easy/plugin-sdk/extension-shared";
+import { coerceStatusIssueAccountId, readStatusIssueFields } from "player-one/plugin-sdk/extension-shared";
 import type { ChannelAccountSnapshot, ChannelStatusIssue } from "./runtime-api.js";
 
 const ZALO_STATUS_FIELDS = ["accountId", "enabled", "configured", "dmPolicy"] as const;

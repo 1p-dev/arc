@@ -4,7 +4,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { emitActivityUpdated } from "../../infra/domain-events/publishers.js";
 import type { TaskActivity, TaskActivityKind } from "../../orchestration/types.js";
 import { rowToActivity, sql } from "./rows.js";

@@ -20,7 +20,7 @@ import type { SessionEntry } from "./types.js";
 // loop. Every ordinary webchat turn makes several writes through
 // `dbUpsertEntry`, and on this platform another PROCESS can hold the WAL
 // single-writer lock -- a CLI invocation, a sandboxed runtime principal, an
-// `easy-vault` wrapper. The 0.3.194 shakedown's burst window carried
+// `player-one-vault` wrapper. The 0.3.194 shakedown's burst window carried
 // `[event-loop] blocked` warnings of 2027, 1828, 1706 and 1201 ms around four
 // concurrent turns, with a readiness probe lost to them.
 //

@@ -1,7 +1,7 @@
 ---
 name: sales-core
 description: "The always-applies deal-running method — the qualification gates, invariants, and order every complex B2B sale runs on, whatever the branch."
-metadata: {"easy": {"emoji": "♟️", "always": false}}
+metadata: {"player-one": {"emoji": "♟️", "always": false}}
 disable-model-invocation: true
 ---
 

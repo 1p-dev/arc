@@ -132,11 +132,11 @@ function definition(name: string, extra: Partial<DynamicToolDefinition> = {}): D
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "dyn-clamp-"));
-  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) savedEnv[k] = process.env[k];
-  process.env.EASY_STATE_DIR = dir;
-  delete process.env.EASY_CONFIG_PATH;
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) savedEnv[k] = process.env[k];
+  process.env.PLAYER_ONE_STATE_DIR = dir;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
   fs.writeFileSync(
-    path.join(dir, "openclaw.json"),
+    path.join(dir, "1p.json"),
     JSON.stringify({ agents: { list: [{ id: "jailbot", sandbox: { mode: "all" } }] } }),
   );
   invalidateSandboxCache();
@@ -198,7 +198,7 @@ describe("dynamic-tool authoring is clamped to the main agent", () => {
       await tool.execute("t", VALID_ARGS[tool.name] ?? {});
     }
     expect(fs.existsSync(path.join(dir, "dynamic-tools"))).toBe(false);
-    expect(fs.readdirSync(dir).sort()).toEqual(["openclaw.json"]);
+    expect(fs.readdirSync(dir).sort()).toEqual(["1p.json"]);
   });
 
   it("a refused call cannot mutate the live catalogue", async () => {

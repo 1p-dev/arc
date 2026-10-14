@@ -2,7 +2,7 @@
 name: monetization-designer
 parent: game-design-core
 description: "Business-model layer for F2P/premium: spend depth as the revenue ceiling, the price-too-low anchoring trap, and LiveOps cadence that builds instead of extracts."
-metadata: {"easy": {"emoji": "🛒", "always": false}}
+metadata: {"player-one": {"emoji": "🛒", "always": false}}
 disable-model-invocation: true
 ---
 

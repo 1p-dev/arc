@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { applyProviderCooldownOnFailure } from "./evaluate.js";
 import { isCooldownWorthyRateLimit } from "./failure-signal.js";
@@ -35,7 +35,7 @@ export interface NoteProviderRateLimitInput {
   error: unknown;
   now: number;
   agentDir?: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }
 
 export type GenuineProviderRateLimitInput = Omit<NoteProviderRateLimitInput, "error">;

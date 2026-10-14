@@ -2,7 +2,7 @@ import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { writeConfigFile } from "../config/config.js";
 import {
-  EASY_INTERNAL_NETWORK_DEVICE_NAME,
+  PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
   resolveCanonicalGatewayDeviceIdentity,
 } from "../infra/canonical-gateway-device.js";
 import { getPairedDevice, listDevicePairing, updatePairedDeviceMetadata } from "../infra/device-pairing.js";
@@ -18,9 +18,9 @@ describe("canonical gateway device startup", () => {
     const harness = await createGatewaySuiteHarness({
       serverOptions: { auth: { mode: "token", token } },
     });
-    const stateDir = process.env.EASY_STATE_DIR;
+    const stateDir = process.env.PLAYER_ONE_STATE_DIR;
     if (!stateDir) {
-      throw new Error("EASY_STATE_DIR is required by the gateway test harness");
+      throw new Error("PLAYER_ONE_STATE_DIR is required by the gateway test harness");
     }
     const identity = resolveCanonicalGatewayDeviceIdentity(stateDir);
     const identityPath = path.join(stateDir, "identity", "device.json");
@@ -45,7 +45,7 @@ describe("canonical gateway device startup", () => {
     try {
       const bootPairing = await getPairedDevice(identity.deviceId, stateDir);
       expect(bootPairing).toMatchObject({
-        displayName: EASY_INTERNAL_NETWORK_DEVICE_NAME,
+        displayName: PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME,
         role: "operator",
       });
 
@@ -74,7 +74,7 @@ describe("canonical gateway device startup", () => {
       const list = await listDevicePairing(stateDir);
       expect(list.pending.filter((pending) => pending.deviceId === identity.deviceId)).toEqual([]);
       const paired = list.paired.find((device) => device.deviceId === identity.deviceId);
-      expect(paired).toMatchObject({ displayName: EASY_INTERNAL_NETWORK_DEVICE_NAME });
+      expect(paired).toMatchObject({ displayName: PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME });
       expect(paired?.platform).toBeUndefined();
       expect(paired?.deviceFamily).toBeUndefined();
     } finally {
@@ -120,9 +120,9 @@ describe("canonical gateway device startup", () => {
       });
       expect(patched.entry.sessionId).toEqual(expect.any(String));
 
-      const stateDir = process.env.EASY_STATE_DIR;
+      const stateDir = process.env.PLAYER_ONE_STATE_DIR;
       if (!stateDir) {
-        throw new Error("EASY_STATE_DIR is required by the gateway test harness");
+        throw new Error("PLAYER_ONE_STATE_DIR is required by the gateway test harness");
       }
       const ordinaryWs = await harness.openWs();
       try {

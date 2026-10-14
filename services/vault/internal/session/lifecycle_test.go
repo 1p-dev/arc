@@ -134,14 +134,14 @@ func outcomeRegistration(now time.Time) contract.BrokerSessionRegistration {
 			ItemVersion: 1, PolicyEpoch: 1, BindingRevision: 1,
 			PrincipalID: "agent-outcome", RuntimeIdentity: "uid:22001",
 			AgentID: "agent-outcome", ProjectID: "project-outcome",
-			Consumer: "easy-request", Purpose: "outcome vocabulary test",
+			Consumer: "player-one-request", Purpose: "outcome vocabulary test",
 			CreatedAt: created, LastUsedAt: created,
 			IdleExpiresAt: created + 60_000, ExpiresAt: created + 120_000,
 		},
 		Binding: contract.UseBinding{
 			ID: "binding-outcome", ItemID: "item-outcome", CreatedItemVersion: 1,
 			PolicyEpoch: 1, Revision: 1, PrincipalType: "agent", PrincipalID: "agent-outcome",
-			ProjectID: "project-outcome", Consumer: "easy-request", Purpose: "outcome vocabulary test",
+			ProjectID: "project-outcome", Consumer: "player-one-request", Purpose: "outcome vocabulary test",
 			Policy: contract.HTTPPolicy{
 				Protocol: "http", Transport: "structured", Scheme: "https", Host: "api.example.com", Port: 443,
 				Methods: []string{"GET"}, PathPrefixes: []string{"/v1/"},

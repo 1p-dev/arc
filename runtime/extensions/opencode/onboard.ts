@@ -1,9 +1,9 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
 import {
   applyAgentDefaultModelPrimary,
   withAgentModelAliases,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-onboard";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 
 export const OPENCODE_ZEN_PROVIDER_ID = "opencode";
 
@@ -17,7 +17,7 @@ export function opencodeZenDefaultModelRef(): string | undefined {
  * from the curated catalogue through the per-run registry (the generic curated
  * gate), so onboarding writes no provider block and no model rows.
  */
-export function applyOpencodeZenProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyOpencodeZenProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const modelRef = opencodeZenDefaultModelRef();
   if (!modelRef) {
     return cfg;
@@ -35,7 +35,7 @@ export function applyOpencodeZenProviderConfig(cfg: EasyConfig): EasyConfig {
 }
 
 /** The allowlist entry, with Zen's recommended row as the default model. */
-export function applyOpencodeZenConfig(cfg: EasyConfig): EasyConfig {
+export function applyOpencodeZenConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const modelRef = opencodeZenDefaultModelRef();
   const next = applyOpencodeZenProviderConfig(cfg);
   return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;

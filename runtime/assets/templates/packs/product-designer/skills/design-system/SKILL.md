@@ -2,7 +2,7 @@
 name: design-system
 parent: design-core
 description: "Tokens, component library, variants, docs, and the governance that stops fragmentation — built on the W3C DTCG spec and adoption signals, not vibes."
-metadata: {"easy": {"emoji": "🧩", "always": false}}
+metadata: {"player-one": {"emoji": "🧩", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -32,7 +32,7 @@ async function loadDevTemplate(name: string, fallback: string): Promise<string> 
 
 const resolveDevWorkspaceDir = (env: NodeJS.ProcessEnv = process.env): string => {
   const baseDir = resolveDefaultAgentWorkspaceDir(env, os.homedir);
-  const profile = env.EASY_PROFILE?.trim().toLowerCase();
+  const profile = env.PLAYER_ONE_PROFILE?.trim().toLowerCase();
   if (profile === "dev") {
     return baseDir;
   }
@@ -62,7 +62,7 @@ async function ensureDevWorkspace(dir: string) {
   // know about the operator comes from the operator's contact card.
   const agents = await loadDevTemplate(
     "AGENTS.dev.md",
-    `# AGENTS.md - Easy Dev Workspace\n\nDefault dev workspace for openclaw gateway --dev.\n`,
+    `# AGENTS.md - Player One Dev Workspace\n\nDefault dev workspace for 1p gateway --dev.\n`,
   );
 
   await writeFileIfMissing(path.join(resolvedDir, "AGENTS.md"), agents);

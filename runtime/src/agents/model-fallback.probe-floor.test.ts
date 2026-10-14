@@ -16,7 +16,7 @@
 // and the next walk's decision is the production path.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 
 // The "disk", reachable from the hoisted mock factory below.
@@ -117,7 +117,7 @@ function makeDisk(reason: string) {
   return { disk };
 }
 
-function cfg(): EasyConfig {
+function cfg(): PlayerOneConfig {
   return makeCfg({
     agents: {
       defaults: {
@@ -127,7 +127,7 @@ function cfg(): EasyConfig {
         },
       },
     },
-  } as unknown as Partial<EasyConfig>);
+  } as unknown as Partial<PlayerOneConfig>);
 }
 
 /**

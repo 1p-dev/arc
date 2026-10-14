@@ -2,7 +2,7 @@
 name: ttv-handoff
 parent: ttv-core
 description: "Graduate the customer and hand them to the CSM clean — confirm first value against the metric, write the context pack, meet exit criteria, transition without lingering."
-metadata: {"easy": {"emoji": "🪂", "always": false}}
+metadata: {"player-one": {"emoji": "🪂", "always": false}}
 disable-model-invocation: true
 ---
 

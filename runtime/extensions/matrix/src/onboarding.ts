@@ -1,5 +1,5 @@
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/account-id";
-import { type ChannelSetupDmPolicy } from "easy/plugin-sdk/setup";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/account-id";
+import { type ChannelSetupDmPolicy } from "player-one/plugin-sdk/setup";
 import { requiresExplicitMatrixDefaultAccount } from "./account-selection.js";
 import { listMatrixDirectoryGroupsLive } from "./directory-live.js";
 import {
@@ -426,7 +426,7 @@ async function runMatrixConfigure(params: {
   const deviceName = String(
     await params.prompter.text({
       message: "Matrix device name (optional)",
-      initialValue: existing.deviceName ?? "OpenClaw Gateway",
+      initialValue: existing.deviceName ?? "Player One Gateway",
     }),
   ).trim();
 

@@ -3,7 +3,7 @@
 // The `workspaces` row with `kind='agent'` is what `getAgentWorkspaceIdSync`
 // reads, and that is what tool factories and the A2A file-transfer destination
 // (`a2a/files/transfer-destination.ts`) ask for an agent's workspace. Boot
-// registers a row for every configured agent (`easy-boot.ts`, through
+// registers a row for every configured agent (`player-one-boot.ts`, through
 // `ensureAgentWorkspaces`), and the forge's create registers its own
 // (`agents/registry/create.ts`). `agents.create` made the directory and wrote
 // the config and registered nothing, so an agent created this way had no
@@ -31,7 +31,7 @@ const baselineReadHook = vi.hoisted(() => ({
 }));
 
 import * as io from "../../config/io.js";
-import { closeOrchestrationDb, getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
 import { getAgentWorkspaceIdSync, getAgentWorkspacePathSync, workspaceGet } from "../../workspaces/manager.js";
 import { agentsHandlers } from "./agents.js";

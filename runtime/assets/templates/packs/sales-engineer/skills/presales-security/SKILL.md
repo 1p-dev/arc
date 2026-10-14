@@ -2,7 +2,7 @@
 name: presales-security
 parent: presales-core
 description: "Clear the security gate the way infosec actually reads it: scope-checked SOC 2, the right questionnaire tier, the AI module that now fails SOC-2-only vendors, and routing to a yes via risk acceptance."
-metadata: {"easy": {"emoji": "🔐", "always": false}}
+metadata: {"player-one": {"emoji": "🔐", "always": false}}
 disable-model-invocation: true
 ---
 

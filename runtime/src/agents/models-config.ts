@@ -4,13 +4,13 @@ import path from "node:path";
 import {
   getRuntimeConfigSourceSnapshot,
   projectConfigOntoRuntimeSourceSnapshot,
-  type EasyConfig,
+  type PlayerOneConfig,
   loadConfig,
 } from "../config/config.js";
 import { createConfigRuntimeEnv } from "../config/env-vars.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { resolveEasyCodingAgentDir } from "./agent-paths.js";
-import { planEasyModelsJson } from "./models-config.plan.js";
+import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
+import { planPlayerOneModelsJson } from "./models-config.plan.js";
 
 const log = createSubsystemLogger("models-config");
 
@@ -41,8 +41,8 @@ function stableStringify(value: unknown): string {
 }
 
 async function buildModelsJsonFingerprint(params: {
-  config: EasyConfig;
-  sourceConfigForSecrets: EasyConfig;
+  config: PlayerOneConfig;
+  sourceConfigForSecrets: PlayerOneConfig;
   agentDir: string;
 }): Promise<string> {
   const authProfilesMtimeMs = await readFileMtimeMs(path.join(params.agentDir, "auth-profiles.json"));
@@ -92,9 +92,9 @@ async function writeModelsFileAtomic(targetPath: string, contents: string): Prom
   await fs.rename(tempPath, targetPath);
 }
 
-function resolveModelsConfigInput(config?: EasyConfig): {
-  config: EasyConfig;
-  sourceConfigForSecrets: EasyConfig;
+function resolveModelsConfigInput(config?: PlayerOneConfig): {
+  config: PlayerOneConfig;
+  sourceConfigForSecrets: PlayerOneConfig;
 } {
   const runtimeSource = getRuntimeConfigSourceSnapshot();
   if (!config) {
@@ -157,13 +157,13 @@ async function withModelsJsonWriteLock<T>(targetPath: string, run: () => Promise
   }
 }
 
-export async function ensureEasyModelsJson(
-  config?: EasyConfig,
+export async function ensurePlayerOneModelsJson(
+  config?: PlayerOneConfig,
   agentDirOverride?: string,
 ): Promise<{ agentDir: string; wrote: boolean }> {
   const resolved = resolveModelsConfigInput(config);
   const cfg = resolved.config;
-  const agentDir = agentDirOverride?.trim() ? agentDirOverride.trim() : resolveEasyCodingAgentDir();
+  const agentDir = agentDirOverride?.trim() ? agentDirOverride.trim() : resolvePlayerOneCodingAgentDir();
   const targetPath = path.join(agentDir, "models.json");
   const fingerprint = await buildModelsJsonFingerprint({
     config: cfg,
@@ -184,7 +184,7 @@ export async function ensureEasyModelsJson(
     // are available to provider discovery without mutating process.env.
     const env = createConfigRuntimeEnv(cfg);
     const existingModelsFile = await readExistingModelsFile(targetPath);
-    const plan = await planEasyModelsJson({
+    const plan = await planPlayerOneModelsJson({
       cfg,
       sourceConfigForSecrets: resolved.sourceConfigForSecrets,
       agentDir,

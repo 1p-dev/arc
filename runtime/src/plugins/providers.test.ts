@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const loadEasyPluginsMock = vi.fn();
+const loadPlayerOnePluginsMock = vi.fn();
 const loadPluginManifestRegistryMock = vi.fn();
 
 vi.mock("./loader.js", () => ({
-  loadEasyPlugins: (...args: unknown[]) => loadEasyPluginsMock(...args),
+  loadPlayerOnePlugins: (...args: unknown[]) => loadPlayerOnePluginsMock(...args),
 }));
 
 vi.mock("./manifest-registry.js", () => ({
@@ -19,8 +19,8 @@ let resolveAvailableProviders: typeof import("./providers.runtime.js").resolveAv
 describe("resolvePluginProviders", () => {
   beforeEach(async () => {
     vi.resetModules();
-    loadEasyPluginsMock.mockReset();
-    loadEasyPluginsMock.mockReturnValue({
+    loadPlayerOnePluginsMock.mockReset();
+    loadPlayerOnePluginsMock.mockReturnValue({
       providers: [{ pluginId: "google", provider: { id: "demo-provider" } }],
     });
     loadPluginManifestRegistryMock.mockReset();
@@ -39,7 +39,7 @@ describe("resolvePluginProviders", () => {
   });
 
   it("forwards an explicit env to plugin loading", () => {
-    const env = { EASY_HOME: "/srv/openclaw-home" } as NodeJS.ProcessEnv;
+    const env = { PLAYER_ONE_HOME: "/srv/player-one-home" } as NodeJS.ProcessEnv;
 
     const providers = resolvePluginProviders({
       workspaceDir: "/workspace/explicit",
@@ -47,7 +47,7 @@ describe("resolvePluginProviders", () => {
     });
 
     expect(providers).toEqual([{ id: "demo-provider", pluginId: "google" }]);
-    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         workspaceDir: "/workspace/explicit",
         env,
@@ -70,7 +70,7 @@ describe("resolvePluginProviders", () => {
       bundledProviderAllowlistCompat: true,
     });
 
-    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         config: expect.objectContaining({
           plugins: expect.objectContaining({
@@ -93,7 +93,7 @@ describe("resolvePluginProviders", () => {
       bundledProviderVitestCompat: true,
     });
 
-    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         config: expect.objectContaining({
           plugins: expect.objectContaining({
@@ -121,7 +121,7 @@ describe("resolvePluginProviders", () => {
       bundledProviderAllowlistCompat: true,
     });
 
-    const call = loadEasyPluginsMock.mock.calls.at(-1)?.[0];
+    const call = loadPlayerOnePluginsMock.mock.calls.at(-1)?.[0];
     const allow = call?.config?.plugins?.allow;
 
     expect(allow).toContain("google");
@@ -138,7 +138,7 @@ describe("resolvePluginProviders", () => {
       bundledProviderAllowlistCompat: true,
     });
 
-    const call = loadEasyPluginsMock.mock.calls.at(-1)?.[0];
+    const call = loadPlayerOnePluginsMock.mock.calls.at(-1)?.[0];
     const allow = call?.config?.plugins?.allow;
 
     expect(allow).not.toContain("workspace-provider");
@@ -153,7 +153,7 @@ describe("resolvePluginProviders", () => {
     resolvePluginProviders({ config, bundledProviderAllowlistCompat: true, onlyPluginIds: ["google", "kilocode"] });
     resolvePluginProviders({ config, bundledProviderAllowlistCompat: true });
 
-    const calls = loadEasyPluginsMock.mock.calls.map((args) => args[0]);
+    const calls = loadPlayerOnePluginsMock.mock.calls.map((args) => args[0]);
     expect(calls.map((call) => call.onlyPluginIds)).toEqual([["moonshot"], ["google", "kilocode"], undefined]);
     expect(calls[0].config.plugins.allow).toEqual(
       expect.arrayContaining(["openrouter", "google", "kilocode", "moonshot"]),
@@ -182,7 +182,7 @@ describe("resolvePluginProviders", () => {
     loadPluginManifestRegistryMock.mockReturnValue({
       plugins: [
         { id: "google", providers: ["google"], origin: "bundled" },
-        { id: "easy-models", providers: ["easy-curated-anthropic", "easy-curated-openai"], origin: "bundled" },
+        { id: "player-one-models", providers: ["player-one-curated-anthropic", "player-one-curated-openai"], origin: "bundled" },
         { id: "memory-core", providers: [], origin: "bundled" },
         { id: "workspace-provider", providers: ["workspace-provider"], origin: "workspace" },
         { id: "workspace-tools", providers: [], origin: "workspace" },
@@ -190,7 +190,7 @@ describe("resolvePluginProviders", () => {
       diagnostics: [],
     });
 
-    expect(resolveCatalogueHookPluginIds({})).toEqual(["easy-models", "workspace-provider", "workspace-tools"]);
+    expect(resolveCatalogueHookPluginIds({})).toEqual(["player-one-models", "workspace-provider", "workspace-tools"]);
   });
 
   // #824: the connectable list comes from the manifests, so the first
@@ -221,7 +221,7 @@ describe("resolvePluginProviders", () => {
         { id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] },
         { id: "beta", label: "beta label", authKinds: ["api_key", "oauth"] },
       ]);
-      expect(loadEasyPluginsMock).not.toHaveBeenCalled();
+      expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
     });
 
     it("leaves out a bundled provider plugin the operator disabled", () => {
@@ -245,7 +245,7 @@ describe("resolvePluginProviders", () => {
         ],
         diagnostics: [],
       });
-      loadEasyPluginsMock.mockReturnValue({
+      loadPlayerOnePluginsMock.mockReturnValue({
         providers: [
           { pluginId: "beta", provider: { id: "beta", label: "Beta (config)", auth: [{ kind: "token" }] } },
           {
@@ -257,8 +257,8 @@ describe("resolvePluginProviders", () => {
 
       const rows = resolveAvailableProviders({ config: {} });
 
-      expect(loadEasyPluginsMock).toHaveBeenCalledTimes(1);
-      expect(loadEasyPluginsMock).toHaveBeenCalledWith(
+      expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(1);
+      expect(loadPlayerOnePluginsMock).toHaveBeenCalledWith(
         expect.objectContaining({ onlyPluginIds: ["beta", "workspace-provider"], activate: false }),
       );
       expect(rows).toEqual([

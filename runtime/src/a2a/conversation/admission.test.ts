@@ -167,7 +167,7 @@ describe("admitting a hosted conversation", () => {
   });
 
   it("files a public link visitor's chat in the publisher's project too", async () => {
-    // The open route admits through this same function (`easy-http/routes.ts`
+    // The open route admits through this same function (`player-one-http/routes.ts`
     // hands it `admitA2aHostedContext`), under the publication's `@open` grant.
     const self = await ensureSelfA2aPeer();
     if (!self.ok) {

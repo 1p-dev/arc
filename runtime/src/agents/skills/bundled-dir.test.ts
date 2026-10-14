@@ -11,16 +11,16 @@ describe("resolveBundledSkillsDir", () => {
   let envSnapshot: ReturnType<typeof captureEnv>;
 
   beforeEach(() => {
-    envSnapshot = captureEnv(["EASY_BUNDLED_SKILLS_DIR"]);
+    envSnapshot = captureEnv(["PLAYER_ONE_BUNDLED_SKILLS_DIR"]);
   });
 
   afterEach(() => {
     envSnapshot.restore();
   });
 
-  it("returns EASY_BUNDLED_SKILLS_DIR override when set", async () => {
-    const overrideDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-bundled-override-"));
-    process.env.EASY_BUNDLED_SKILLS_DIR = ` ${overrideDir} `;
+  it("returns PLAYER_ONE_BUNDLED_SKILLS_DIR override when set", async () => {
+    const overrideDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-bundled-override-"));
+    process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR = ` ${overrideDir} `;
     expect(resolveBundledSkillsDir()).toBe(overrideDir);
   });
 
@@ -32,9 +32,9 @@ describe("resolveBundledSkillsDir", () => {
     // not be resolved" once per boot while `/app/assets/skills` sat beside the
     // code (#751). A source checkout misses the same way, which is why no dev
     // box ever saw it.
-    delete process.env.EASY_BUNDLED_SKILLS_DIR;
+    delete process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR;
 
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-bundled-assets-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-bundled-assets-"));
     await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ name: "easy" }));
     await writeSkill({
       dir: path.join(root, "assets", "skills", "peekaboo"),
@@ -63,9 +63,9 @@ describe("resolveBundledSkillsDir", () => {
     // The boot warning has to keep firing on a broken install. A rung that
     // answered with a path it had not checked would silence the one signal
     // that a build shipped without its content.
-    delete process.env.EASY_BUNDLED_SKILLS_DIR;
+    delete process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR;
 
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-bundled-empty-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-bundled-empty-"));
     await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ name: "easy" }));
     const distDir = path.join(root, "dist");
     await fs.mkdir(distDir, { recursive: true });
@@ -85,9 +85,9 @@ describe("resolveBundledSkillsDir", () => {
   });
 
   it("resolves bundled skills under a flattened dist layout", async () => {
-    delete process.env.EASY_BUNDLED_SKILLS_DIR;
+    delete process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR;
 
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-bundled-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-bundled-"));
     await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ name: "openclaw" }));
 
     await writeSkill({

@@ -80,9 +80,9 @@ describe("pairing setup code", () => {
 
   beforeEach(() => {
     vi.resetModules();
-    vi.stubEnv("EASY_GATEWAY_TOKEN", "");
-    vi.stubEnv("EASY_GATEWAY_PASSWORD", "");
-    vi.stubEnv("EASY_GATEWAY_PORT", "");
+    vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", "");
+    vi.stubEnv("PLAYER_ONE_GATEWAY_PASSWORD", "");
+    vi.stubEnv("PLAYER_ONE_GATEWAY_PORT", "");
   });
 
   beforeEach(async () => {
@@ -148,7 +148,7 @@ describe("pairing setup code", () => {
     expectResolvedSetupOk(resolved, { authLabel: "password" });
   });
 
-  it("uses EASY_GATEWAY_PASSWORD without resolving configured password SecretRef", async () => {
+  it("uses PLAYER_ONE_GATEWAY_PASSWORD without resolving configured password SecretRef", async () => {
     const resolved = await resolvePairingSetupFromConfig(
       {
         gateway: {
@@ -163,7 +163,7 @@ describe("pairing setup code", () => {
       },
       {
         env: {
-          EASY_GATEWAY_PASSWORD: "password-from-env", // pragma: allowlist secret
+          PLAYER_ONE_GATEWAY_PASSWORD: "password-from-env", // pragma: allowlist secret
         },
       },
     );
@@ -249,7 +249,7 @@ describe("pairing setup code", () => {
       },
       {
         env: {
-          EASY_GATEWAY_PASSWORD: "password-from-env", // pragma: allowlist secret
+          PLAYER_ONE_GATEWAY_PASSWORD: "password-from-env", // pragma: allowlist secret
         },
       },
     );
@@ -329,7 +329,7 @@ describe("pairing setup code", () => {
       },
       {
         env: {
-          EASY_GATEWAY_TOKEN: "new-token",
+          PLAYER_ONE_GATEWAY_TOKEN: "new-token",
         },
       },
     );

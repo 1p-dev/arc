@@ -4,7 +4,7 @@
 // `backup.export.estimate` writes it from what it expects to pack, and lane 3
 // keeps that one on the export record until the manifest exists.
 
-import { resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { readSiteSettings } from "../platform/site-settings.js";
 import { VERSION } from "../version.js";
 import { INSTANCE_ENTITY_TYPE, type EntityTypeV7, type ManifestSummaryV7 } from "./full-contracts.js";
@@ -12,7 +12,7 @@ import { INSTANCE_ENTITY_TYPE, type EntityTypeV7, type ManifestSummaryV7 } from 
 /** The site's own name, or null when it cannot be read. */
 export async function readInstanceLabel(): Promise<string | null> {
   try {
-    const settings = await readSiteSettings(resolveEasyStateDir());
+    const settings = await readSiteSettings(resolvePlayerOneStateDir());
     return settings.siteName?.trim() || null;
   } catch {
     return null;

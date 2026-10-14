@@ -67,10 +67,10 @@ vi.mock("./transcript-tail-append.js", async (importOriginal) => {
 });
 
 const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "seq-contract-"));
-const previousEnv = { HOME: process.env.HOME, EASY_STATE_DIR: process.env.EASY_STATE_DIR };
+const previousEnv = { HOME: process.env.HOME, PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR };
 process.env.HOME = tempHome;
-process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
-fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
+process.env.PLAYER_ONE_STATE_DIR = path.join(tempHome, ".1p");
+fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 
 const { appendInjectedAssistantMessageToTranscript, appendInjectedUserMessageToTranscript } =
   await import("../gateway/server-methods/chat-transcript-inject.js");
@@ -110,10 +110,10 @@ beforeEach(() => {
 
 afterAll(() => {
   process.env.HOME = previousEnv.HOME;
-  if (previousEnv.EASY_STATE_DIR === undefined) {
-    delete process.env.EASY_STATE_DIR;
+  if (previousEnv.PLAYER_ONE_STATE_DIR === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousEnv.EASY_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = previousEnv.PLAYER_ONE_STATE_DIR;
   }
   fs.rmSync(tempHome, { recursive: true, force: true });
 });

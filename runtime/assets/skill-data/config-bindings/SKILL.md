@@ -3,7 +3,7 @@ name: config-bindings
 description: "Writing bindings[], the routing rules that map incoming traffic (channel plus optional peer, account, guild, team or roles) to one agent id. Also covers ACP-typed bindings for persistent conversation ownership and delivery bindings, which pin one chat's outbound destination and route matching inbound senders back into it. Read before adding an agent to a chat, changing default-agent routing, or troubleshooting why the wrong agent answered."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F500"
 disable-model-invocation: true
 ---
@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 - `type: "route"` (default if omitted) -- normal channel routing.
 - `type: "acp"` -- persistent ACP conversation binding (currently Discord, Telegram, Feishu only).
-- `type: "delivery"` -- pins one chat's outbound destination and links it both ways: `{ type: "delivery", sessionKey, destination: { channel, accountId?, to, threadId? }, comment? }`. A matching inbound sender lands back in the bound chat instead of forking a fresh per-sender one. A config write that drops a delivery binding does not unlink: legacy continuity puts the sender back in the main chat while its last reply route still names them and they have no chat of their own. Unlink with `easy agents unpin-delivery` or the `gateway` tool's `delivery.unpin` action (`config-session-commands`, "Where direct messages land"). Outbound precedence: an explicit target, then the channel the turn arrived on, then the binding, then the session's own fields. The destination is taken whole or not at all, and two delivery bindings for one session resolve to nothing. Note it carries NO `agentId` and NO `match` -- never assume every binding names an agent.
+- `type: "delivery"` -- pins one chat's outbound destination and links it both ways: `{ type: "delivery", sessionKey, destination: { channel, accountId?, to, threadId? }, comment? }`. A matching inbound sender lands back in the bound chat instead of forking a fresh per-sender one. A config write that drops a delivery binding does not unlink: legacy continuity puts the sender back in the main chat while its last reply route still names them and they have no chat of their own. Unlink with `1p agents unpin-delivery` or the `gateway` tool's `delivery.unpin` action (`config-session-commands`, "Where direct messages land"). Outbound precedence: an explicit target, then the channel the turn arrived on, then the binding, then the session's own fields. The destination is taken whole or not at all, and two delivery bindings for one session resolve to nothing. Note it carries NO `agentId` and NO `match` -- never assume every binding names an agent.
 
 Both shapes are `.strict()`.
 

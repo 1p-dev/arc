@@ -1,10 +1,10 @@
-import { createActionGate } from "easy/plugin-sdk/agent-runtime";
-import type { ChannelMessageActionName } from "easy/plugin-sdk/channel-contract";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { ChannelToolSend } from "easy/plugin-sdk/tool-send";
+import { createActionGate } from "player-one/plugin-sdk/agent-runtime";
+import type { ChannelMessageActionName } from "player-one/plugin-sdk/channel-contract";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { ChannelToolSend } from "player-one/plugin-sdk/tool-send";
 import { listEnabledSlackAccounts } from "./accounts.js";
 
-export function listSlackMessageActions(cfg: EasyConfig): ChannelMessageActionName[] {
+export function listSlackMessageActions(cfg: PlayerOneConfig): ChannelMessageActionName[] {
   const accounts = listEnabledSlackAccounts(cfg).filter((account) => account.botTokenSource !== "none");
   if (accounts.length === 0) {
     return [];

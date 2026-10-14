@@ -18,21 +18,21 @@
  * (`src/tools/whatsapp-connect.ts`); the body is the plugin's.
  * `serveFilePath` and `removeServedFile` come straight from `serve-file.ts`
  * beside it -- chunk 14 moved that here, and a runtime module must never reach
- * through the `easy-hosting` seam to a module in its own tree. The three canon
- * helpers below are the const arrows the `easy-paths` seam exposed, kept as
+ * through the `player-one-hosting` seam to a module in its own tree. The three canon
+ * helpers below are the const arrows the `player-one-paths` seam exposed, kept as
  * local aliases so every call site is unchanged.
  * `plugin/src/register-agent-tools.ts` still registers the tool, through
- * `easy/plugin-sdk/easy-whatsapp-connect`, until chunk 23 moves that registrar.
+ * `player-one/plugin-sdk/player-one-whatsapp-connect`, until chunk 23 moves that registrar.
  */
 
 import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import { createRequire } from "node:module";
 import * as path from "path";
-import { easyStatePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
+import { playerOneStatePath, resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { resolveCredentialLayout } from "../../config/credential-paths.js";
-import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
-import { resolveEasyDistDir } from "../../platform/dist-path.js";
+import { resolveManagedPlayerOneTmpDir } from "../../infra/managed-temp.js";
+import { resolvePlayerOneDistDir } from "../../platform/dist-path.js";
 import { removeServedFile, serveFilePath } from "./serve-file.js";
 
 // A real Node.js require() for this ES module. esbuild's __require shim throws
@@ -40,9 +40,9 @@ import { removeServedFile, serveFilePath } from "./serve-file.js";
 // that finds the shipped dist, and to load the extension itself.
 const _nodeRequire = createRequire(import.meta.url);
 
-const getConfigPath = (): string => resolveEasyConfigPath();
-const getStateDir = (): string => resolveEasyStateDir();
-const statePath = easyStatePath;
+const getConfigPath = (): string => resolvePlayerOneConfigPath();
+const getStateDir = (): string => resolvePlayerOneStateDir();
+const statePath = playerOneStatePath;
 
 // ── Dynamic import of whatsapp extension ─────────────────────────────────
 
@@ -54,15 +54,15 @@ const statePath = easyStatePath;
  * proves nothing about another:
  *
  *  1. the extensions the runtime build ships, under the running dist
- *     directory. `resolveEasyDistDir` is the same probe the boot warm-up
+ *     directory. `resolvePlayerOneDistDir` is the same probe the boot warm-up
  *     uses -- ask the module system for the package (`easy`, then `openclaw`
  *     for an image built before the rename), fall back to the process entry
  *     point, and only then to the image's own layout. It answers `/app/dist`
  *     on a container and the install directory on bare metal, without either
  *     being written here.
  *  2. anything installed into the RESOLVED state directory: the symlink the
- *     Docker auto-install creates, and the one `openclaw plugins install`
- *     creates on bare metal. `easyStatePath` is the canon resolver, so a split
+ *     Docker auto-install creates, and the one `1p plugins install`
+ *     creates on bare metal. `playerOneStatePath` is the canon resolver, so a split
  *     layout -- state directory somewhere other than the config home -- lands
  *     under the state directory rather than under `$HOME`.
  *
@@ -71,10 +71,10 @@ const statePath = easyStatePath;
  * jiti; this tool does not.
  *
  * Exported for the test that pins the two resolutions; it is deliberately NOT
- * on the `easy-whatsapp-connect` seam.
+ * on the `player-one-whatsapp-connect` seam.
  */
 export function whatsappModulePaths(): string[] {
-  const distDir = resolveEasyDistDir(_nodeRequire.resolve, process.argv[1]);
+  const distDir = resolvePlayerOneDistDir(_nodeRequire.resolve, process.argv[1]);
   return [
     path.join(distDir, "extensions", "whatsapp", "login-qr-api.js"),
     statePath("extensions", "whatsapp", "login-qr-api.js"),
@@ -130,7 +130,7 @@ async function getWhatsAppApi(): Promise<WhatsAppLoginApi | null> {
         // require() failed (e.g. target is ESM). Try dynamic import().
       }
 
-      // Dynamic import() for ESM modules (e.g. Easy dist on bare metal).
+      // Dynamic import() for ESM modules (e.g. Player One dist on bare metal).
       // Use Function() to prevent esbuild from transforming the import.
       try {
         // oxlint-disable-next-line typescript/no-implied-eval -- a bundler-proof dynamic import, not user input.
@@ -152,7 +152,7 @@ async function getWhatsAppApi(): Promise<WhatsAppLoginApi | null> {
 
 // ── QR file management ───────────────────────────────────────────────────
 
-const QR_DIR = resolveManagedEasyTmpDir();
+const QR_DIR = resolveManagedPlayerOneTmpDir();
 let _activeQrToken: string | null = null;
 
 function extractBase64FromDataUrl(dataUrl: string): string | null {
@@ -220,7 +220,7 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
       if (!api) {
         return fail(
           "whatsapp_not_installed",
-          "WhatsApp extension is not installed. Install it with: openclaw plugins install whatsapp",
+          "WhatsApp extension is not installed. Install it with: 1p plugins install whatsapp",
         );
       }
 

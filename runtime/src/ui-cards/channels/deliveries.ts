@@ -15,7 +15,7 @@ import type { DatabaseSync } from "node:sqlite";
  * listener: whoever moves it from 0 to 1 edits the message, so a message is
  * settled once. `revision` is the card revision the message shows.
  *
- * In easy.db beside `ui_instances`. Not carried by a backup (census `leave`):
+ * In 1p.db beside `ui_instances`. Not carried by a backup (census `leave`):
  * a restored card answers in its web card, and its old messages stay as they
  * were.
  */

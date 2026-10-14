@@ -2,7 +2,7 @@
 name: strategy-brief-writer
 parent: strategy-core
 description: Turning a fuzzy ask into a brief that gets the right work back the first time — objective, audience, constraints, success criteria.
-metadata: {"easy":{"emoji":"📝","always":false}}
+metadata: {"player-one":{"emoji":"📝","always":false}}
 disable-model-invocation: true
 ---
 

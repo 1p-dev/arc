@@ -28,7 +28,7 @@ const { createPermissionRequestHost } = await import("./host.js");
 const change: PermissionRequestChange = {
   kind: "model-default",
   setting: "speech",
-  provider: "easy-fixture-voice",
+  provider: "player-one-fixture-voice",
   model: "fixture-speech-fast",
   label: "Fixture Voice Speech Fast",
 };

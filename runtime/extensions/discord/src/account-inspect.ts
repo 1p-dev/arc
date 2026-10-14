@@ -1,7 +1,7 @@
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
-import { hasConfiguredSecretInput, normalizeSecretInputString } from "easy/plugin-sdk/secret-input";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "player-one/plugin-sdk/account-id";
+import { hasConfiguredSecretInput, normalizeSecretInputString } from "player-one/plugin-sdk/secret-input";
 import { mergeDiscordAccountConfig, resolveDefaultDiscordAccountId, resolveDiscordAccountConfig } from "./accounts.js";
-import type { DiscordAccountConfig, EasyConfig } from "./runtime-api.js";
+import type { DiscordAccountConfig, PlayerOneConfig } from "./runtime-api.js";
 
 export type DiscordCredentialStatus = "available" | "configured_unavailable" | "missing";
 
@@ -40,7 +40,7 @@ function inspectDiscordTokenValue(value: unknown): {
 }
 
 export function inspectDiscordAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   envToken?: string | null;
 }): InspectedDiscordAccount {

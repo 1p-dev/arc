@@ -3,7 +3,7 @@ name: shakedown-coding
 parent: shakedown
 description: Deep-dive shakedown probes for ACP coding harnesses (Claude Code, Codex, Gemini, OpenCode, Kimi, Pi), claw-code, exec, sandbox and tool authoring. Load when the shakedown's Coding lane came back red or unclear, or when recent change landed in the harness, exec or tool surface.
 metadata:
-  easy:
+  player-one:
     emoji: "🦀"
     always: false
 disable-model-invocation: true

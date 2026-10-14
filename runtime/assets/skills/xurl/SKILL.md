@@ -5,7 +5,7 @@ tier: deferred
 tags: [x, twitter, api, tweet, social, timeline]
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "🐦",
         "requires": { "bins": ["xurl"] },

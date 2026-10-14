@@ -12,7 +12,7 @@ describe("agent protected path operations", () => {
   let env: NodeJS.ProcessEnv;
 
   beforeEach(async () => {
-    rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-protected-operations-"));
+    rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-protected-operations-"));
     homeDir = path.join(rootDir, "home");
     stateDir = path.join(rootDir, "state");
     workspaceDir = path.join(stateDir, "workspace");
@@ -20,8 +20,8 @@ describe("agent protected path operations", () => {
     env = {
       HOME: homeDir,
       USERPROFILE: homeDir,
-      EASY_STATE_DIR: stateDir,
-      EASY_TEST_FAST: "1",
+      PLAYER_ONE_STATE_DIR: stateDir,
+      PLAYER_ONE_TEST_FAST: "1",
     };
   });
 
@@ -40,10 +40,10 @@ describe("agent protected path operations", () => {
   it("protects the broker control and data runtime directory", async () => {
     const policy = createPolicy();
 
-    await expect(policy.assertPath({ path: "/run/easy-vault/control.sock", operation: "read" })).rejects.toBeInstanceOf(
+    await expect(policy.assertPath({ path: "/run/player-one-vault/control.sock", operation: "read" })).rejects.toBeInstanceOf(
       AgentProtectedPathError,
     );
-    await expect(policy.assertPath({ path: "/run/easy-vault/data.sock", operation: "serve" })).rejects.toBeInstanceOf(
+    await expect(policy.assertPath({ path: "/run/player-one-vault/data.sock", operation: "serve" })).rejects.toBeInstanceOf(
       AgentProtectedPathError,
     );
   });

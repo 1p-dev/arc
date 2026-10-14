@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   getSessionLocatorCatchupStats,
   readHistoryPage,
@@ -14,7 +14,7 @@ import { resetCompactionReportsStoreForTest } from "./compaction-reports-store.j
 
 /**
  * #684. Both locator pickers filtered on `hi.schemaVersion = SCHEMA_VERSION - 1`,
- * the one-time v6 -> v7 promotion. A read-only census of easy.db on mai and on
+ * the one-time v6 -> v7 promotion. A read-only census of 1p.db on mai and on
  * tenant 1a2b3c4e (2026-09-04) found every `chat_history_index` row already at
  * v7 on both, so the predicate selects nothing and never will again.
  *
@@ -32,9 +32,9 @@ let originalStateDir: string | undefined;
 
 beforeEach(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "locator-stranded-"));
-  originalStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = tempDir;
-  setEasyDbPathForTests(path.join(tempDir, "easy.db"));
+  originalStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = tempDir;
+  setPlayerOneDbPathForTests(path.join(tempDir, "1p.db"));
   resetSessionLocatorCatchupRuntimeForTests();
   resetCompactionReportsStoreForTest();
 });
@@ -42,12 +42,12 @@ beforeEach(() => {
 afterEach(() => {
   resetSessionLocatorCatchupRuntimeForTests();
   resetCompactionReportsStoreForTest();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   if (originalStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = originalStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = originalStateDir;
   }
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
@@ -62,7 +62,7 @@ function transcriptEntry(index: number): Record<string, unknown> {
     message: {
       role,
       content: [{ type: "text", text: `message ${index}` }],
-      ...(role === "user" ? { openclawTurn: Math.ceil(index / 2) } : {}),
+      ...(role === "user" ? { playerOneTurn: Math.ceil(index / 2) } : {}),
     },
   };
 }
@@ -85,7 +85,7 @@ function seedSessionAtSchema(params: {
   fs.writeFileSync(transcriptPath, `${lines.join("\n")}\n`, "utf8");
 
   const now = "2026-08-02T10:00:00.000Z";
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO session_index
          (sessionKey, sessionId, lastTextAt, createdAt, updatedAt)
@@ -95,16 +95,16 @@ function seedSessionAtSchema(params: {
   readHistoryPage(params.sessionId, transcriptPath, { limit: 1, sessionKey: params.sessionKey });
 
   if (params.schemaVersion !== 7) {
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(`UPDATE chat_history_index SET schemaVersion = ? WHERE sessionId = ?`)
       .run(params.schemaVersion, params.sessionId);
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(`UPDATE chat_history_offsets SET entryId = NULL, turnNo = NULL WHERE sessionId = ?`)
       .run(params.sessionId);
   }
 
-  getEasyDb().prepare(`DELETE FROM session_locator_state WHERE sessionKey = ?`).run(params.sessionKey);
-  getEasyDb()
+  getPlayerOneDb().prepare(`DELETE FROM session_locator_state WHERE sessionKey = ?`).run(params.sessionKey);
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO session_locator_state (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
        VALUES (?, ?, 0, ?, 0, NULL)`,
@@ -123,7 +123,7 @@ function seedOrphanRow(params: {
   reportState?: string | null;
   reportUpdatedAt?: string | null;
 }): void {
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO session_locator_state
          (sessionKey, state, cursorSeq, updatedAt, attempts, lastError, reportState, reportUpdatedAt)
@@ -139,13 +139,13 @@ function seedOrphanRow(params: {
 }
 
 function locatorRow(sessionKey: string): { state: string | null; cursorSeq: number } | undefined {
-  return getEasyDb()
+  return getPlayerOneDb()
     .prepare(`SELECT state, cursorSeq FROM session_locator_state WHERE sessionKey = ?`)
     .get(sessionKey) as { state: string | null; cursorSeq: number } | undefined;
 }
 
 function locatorRowCount(): number {
-  return Number((getEasyDb().prepare(`SELECT COUNT(*) AS n FROM session_locator_state`).get() as { n: number }).n);
+  return Number((getPlayerOneDb().prepare(`SELECT COUNT(*) AS n FROM session_locator_state`).get() as { n: number }).n);
 }
 
 describe("locator pickers reach every schema version the worker can terminate", () => {
@@ -192,10 +192,10 @@ describe("locator pickers reach every schema version the worker can terminate", 
       rows: 12,
     });
     expect(
-      getEasyDb().prepare(`SELECT schemaVersion FROM chat_history_index WHERE sessionId = ?`).get("v6-session"),
+      getPlayerOneDb().prepare(`SELECT schemaVersion FROM chat_history_index WHERE sessionId = ?`).get("v6-session"),
     ).toEqual({ schemaVersion: 7 });
     expect(
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(`SELECT entryId, turnNo FROM chat_history_offsets WHERE sessionId = ? AND seq = 11`)
         .get("v6-session"),
     ).toEqual({ entryId: "entry-11", turnNo: 6 });
@@ -234,7 +234,7 @@ describe("locator pickers reach every schema version the worker can terminate", 
       schemaVersion: 7,
       state: "unindexed",
     });
-    getEasyDb().prepare(`DELETE FROM session_locator_state WHERE sessionKey = ?`).run("agent:main:aa:cold-session");
+    getPlayerOneDb().prepare(`DELETE FROM session_locator_state WHERE sessionKey = ?`).run("agent:main:aa:cold-session");
 
     expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "idle" });
     expect(locatorRow("agent:main:aa:cold-session")).toBeUndefined();
@@ -259,7 +259,7 @@ describe("orphan locator rows are reclaimed", () => {
     // reconcile cursor in this table under `__title_mirror__:<agentId>`, a key
     // that can never have a session_index row. 116 live rows on mai, 33 on the
     // tenant. A sweep keyed only on "no session row" would reset every one.
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO session_locator_state (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
          VALUES (?, 'ready', 43030, ?, 0, NULL)`,
@@ -342,7 +342,7 @@ describe("orphan locator rows are reclaimed", () => {
     // schema, and those rows carry the empty string: a chat that never ran a
     // turn and so was never allocated one.
     const now = "2026-08-02T10:00:00.000Z";
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO session_index (sessionKey, sessionId, lastTextAt, createdAt, updatedAt)
          VALUES (?, '', NULL, ?, ?)`,

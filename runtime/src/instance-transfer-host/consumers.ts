@@ -69,7 +69,7 @@ type Registry = {
 };
 
 const registry = () =>
-  resolveGlobalSingleton<Registry>(Symbol.for("easy.instance-transfer.consumers"), () => ({
+  resolveGlobalSingleton<Registry>(Symbol.for("player-one.instance-transfer.consumers"), () => ({
     consumers: [],
     shared: null,
     bound: new WeakSet(),

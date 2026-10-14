@@ -1,6 +1,6 @@
 import os from "node:os";
 import { resolveGatewayPort } from "../config/paths.js";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import {
   hasConfiguredSecretInput,
   normalizeSecretInputString,
@@ -97,7 +97,7 @@ function normalizeUrl(raw: string, schemeFallback: "ws" | "wss"): string | null 
 }
 
 function resolveScheme(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   opts?: {
     forceSecure?: boolean;
   },
@@ -137,14 +137,14 @@ function pickTailnetIPv4(networkInterfaces: () => ReturnType<typeof os.networkIn
 }
 
 function resolveGatewayTokenFromEnv(env: NodeJS.ProcessEnv): string | undefined {
-  return env.EASY_GATEWAY_TOKEN?.trim() || undefined;
+  return env.PLAYER_ONE_GATEWAY_TOKEN?.trim() || undefined;
 }
 
 function resolveGatewayPasswordFromEnv(env: NodeJS.ProcessEnv): string | undefined {
-  return env.EASY_GATEWAY_PASSWORD?.trim() || undefined;
+  return env.PLAYER_ONE_GATEWAY_PASSWORD?.trim() || undefined;
 }
 
-function resolvePairingSetupAuthLabel(cfg: EasyConfig, env: NodeJS.ProcessEnv): ResolveAuthLabelResult {
+function resolvePairingSetupAuthLabel(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): ResolveAuthLabelResult {
   const mode = cfg.gateway?.auth?.mode;
   const defaults = cfg.secrets?.defaults;
   const tokenRef = resolveSecretInputRef({
@@ -181,7 +181,7 @@ function resolvePairingSetupAuthLabel(cfg: EasyConfig, env: NodeJS.ProcessEnv): 
   return { error: "Gateway auth is not configured (no token or password)." };
 }
 
-async function resolveGatewayTokenSecretRef(cfg: EasyConfig, env: NodeJS.ProcessEnv): Promise<EasyConfig> {
+async function resolveGatewayTokenSecretRef(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): Promise<PlayerOneConfig> {
   const hasTokenEnvCandidate = Boolean(resolveGatewayTokenFromEnv(env));
   if (hasTokenEnvCandidate) {
     return cfg;
@@ -191,7 +191,7 @@ async function resolveGatewayTokenSecretRef(cfg: EasyConfig, env: NodeJS.Process
     return cfg;
   }
   if (mode !== "token") {
-    const hasPasswordEnvCandidate = Boolean(env.EASY_GATEWAY_PASSWORD?.trim());
+    const hasPasswordEnvCandidate = Boolean(env.PLAYER_ONE_GATEWAY_PASSWORD?.trim());
     if (hasPasswordEnvCandidate) {
       return cfg;
     }
@@ -217,7 +217,7 @@ async function resolveGatewayTokenSecretRef(cfg: EasyConfig, env: NodeJS.Process
   };
 }
 
-async function resolveGatewayPasswordSecretRef(cfg: EasyConfig, env: NodeJS.ProcessEnv): Promise<EasyConfig> {
+async function resolveGatewayPasswordSecretRef(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): Promise<PlayerOneConfig> {
   const hasPasswordEnvCandidate = Boolean(resolveGatewayPasswordFromEnv(env));
   if (hasPasswordEnvCandidate) {
     return cfg;
@@ -255,13 +255,13 @@ async function resolveGatewayPasswordSecretRef(cfg: EasyConfig, env: NodeJS.Proc
   };
 }
 
-async function materializePairingSetupAuthConfig(cfg: EasyConfig, env: NodeJS.ProcessEnv): Promise<EasyConfig> {
+async function materializePairingSetupAuthConfig(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): Promise<PlayerOneConfig> {
   const cfgWithToken = await resolveGatewayTokenSecretRef(cfg, env);
   return await resolveGatewayPasswordSecretRef(cfgWithToken, env);
 }
 
 async function resolveGatewayUrl(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   opts: {
     env: NodeJS.ProcessEnv;
     publicUrl?: string;
@@ -326,7 +326,7 @@ export function encodePairingSetupCode(payload: PairingSetupPayload): string {
 }
 
 export async function resolvePairingSetupFromConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   options: ResolvePairingSetupOptions = {},
 ): Promise<PairingSetupResolution> {
   assertExplicitGatewayAuthModeWhenBothConfigured(cfg);

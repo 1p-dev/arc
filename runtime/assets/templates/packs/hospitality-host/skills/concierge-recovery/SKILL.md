@@ -2,7 +2,7 @@
 name: concierge-recovery
 parent: concierge-core
 description: "Run a complaint to recovery in chat — calibrate the fix to the failure, hand off warm with a named owner and time, close the loop in writing, and read the escalate-now signals."
-metadata: {"easy": {"emoji": "🆘", "always": false}}
+metadata: {"player-one": {"emoji": "🆘", "always": false}}
 disable-model-invocation: true
 ---
 

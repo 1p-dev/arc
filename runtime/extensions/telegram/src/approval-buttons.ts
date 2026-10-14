@@ -1,4 +1,4 @@
-import { EXEC_APPROVAL_ANSWER_LABELS, type ExecApprovalReplyDecision } from "easy/plugin-sdk/infra-runtime";
+import { EXEC_APPROVAL_ANSWER_LABELS, type ExecApprovalReplyDecision } from "player-one/plugin-sdk/infra-runtime";
 import type { TelegramInlineButtons } from "./button-types.js";
 
 const MAX_CALLBACK_DATA_BYTES = 64;

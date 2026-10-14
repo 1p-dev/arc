@@ -64,20 +64,20 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
 vi.mock("../../runtime/src/flowdown/runtime/run-waits.js", () => ({ listOpenWaits: vi.fn(() => []) }));
 vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", () => ({ listAsks: vi.fn(() => []) }));
 
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { removeFlowBuildArtifactDirectory, setFlowBuildArtifactRootForTests } from "../../runtime/src/flowdown/builds/artifacts.js";
 import { computeFlowSourceHash, getFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
 import { resolveSealedRuntimeAgents } from "../../runtime/src/flowdown/runtime/build-run.js";
 import {
   createFlowdownCompilerBuildAdmission,
   runFlowBuild,
-} from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
+} from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 
 const REGISTERED = new Set(["zz-919-reviewer", "main", "passthrough"]);
 
@@ -130,7 +130,7 @@ beforeEach(() => {
   nodeFs.mkdirSync(flowDir, { recursive: true });
   nodeFs.writeFileSync(nodePath.join(flowDir, "artifact.mjs"), "process.exit(0);\n");
   setFlowBuildArtifactRootForTests(artifactRoot);
-  setEasyDbPathForTests(nodePath.join(root, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(root, "1p.db"));
   setOrchestrationDbPathForTests(nodePath.join(root, "orchestration.db"));
   mocks.startArtifactRun.mockReset().mockResolvedValue({ id: "validation-run" });
   mocks.getRun.mockReset().mockReturnValue({ id: "validation-run", status: "completed", terminalReason: null });
@@ -142,9 +142,9 @@ beforeEach(() => {
 
 afterEach(() => {
   closeOrchestrationDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setOrchestrationDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setFlowBuildArtifactRootForTests(null);
   removeFlowBuildArtifactDirectory(artifactRoot);
   nodeFs.rmSync(root, { recursive: true, force: true });

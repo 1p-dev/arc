@@ -17,7 +17,7 @@ export function readClientMessageId(value: unknown): string | undefined {
   if (direct) {
     return direct;
   }
-  const wireMeta = record["__openclaw"];
+  const wireMeta = record["__playerOne"];
   if (!wireMeta || typeof wireMeta !== "object" || Array.isArray(wireMeta)) {
     return undefined;
   }

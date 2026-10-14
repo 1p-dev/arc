@@ -9,8 +9,8 @@ const dispatchPluginInteractiveHandlerMock = vi.fn(async () => ({
 const resolvePluginConversationBindingApprovalMock = vi.fn();
 const buildPluginBindingResolvedTextMock = vi.fn(() => "Binding updated.");
 
-vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/infra-runtime")>();
+vi.mock("player-one/plugin-sdk/infra-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/infra-runtime")>();
   return {
     ...actual,
     enqueueSystemEvent: (...args: unknown[]) =>
@@ -18,8 +18,8 @@ vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/plugin-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/plugin-runtime")>();
+vi.mock("player-one/plugin-sdk/plugin-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/plugin-runtime")>();
   return {
     ...actual,
     dispatchPluginInteractiveHandler: (...args: unknown[]) =>
@@ -27,9 +27,9 @@ vi.mock("easy/plugin-sdk/plugin-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/conversation-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/conversation-runtime")>(
-    "easy/plugin-sdk/conversation-runtime",
+vi.mock("player-one/plugin-sdk/conversation-runtime", async () => {
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/conversation-runtime")>(
+    "player-one/plugin-sdk/conversation-runtime",
   );
   return {
     ...actual,
@@ -306,7 +306,7 @@ describe("registerSlackInteractionEvents", () => {
           blocks: [
             {
               type: "actions",
-              block_id: "easy_reply_buttons_1",
+              block_id: "player_one_reply_buttons_1",
               elements: [{ type: "button", action_id: "easy:reply_button" }],
             },
           ],
@@ -315,7 +315,7 @@ describe("registerSlackInteractionEvents", () => {
       action: {
         type: "button",
         action_id: "easy:reply_button",
-        block_id: "easy_reply_buttons_1",
+        block_id: "player_one_reply_buttons_1",
         value: "triage_yes",
         text: { type: "plain_text", text: "Mark read" },
       },
@@ -350,7 +350,7 @@ describe("registerSlackInteractionEvents", () => {
       action: {
         type: "button",
         action_id: "easy:reply_button:1",
-        block_id: "easy_reply_buttons_1",
+        block_id: "player_one_reply_buttons_1",
         value: "opr:op_1:1",
         text: { type: "plain_text", text: "B" },
       },
@@ -361,7 +361,7 @@ describe("registerSlackInteractionEvents", () => {
     );
   });
 
-  it("registers a matcher that accepts plugin action ids beyond the OpenClaw prefix", () => {
+  it("registers a matcher that accepts plugin action ids beyond the Player One prefix", () => {
     const { ctx, getActionMatcher } = createContext();
     registerSlackInteractionEvents({ ctx: ctx as never });
 

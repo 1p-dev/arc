@@ -75,7 +75,7 @@ const state = resolveGlobalSingleton<PeriodicTaskState>(
   // and a module evaluated twice would give the timers one set and the monitor
   // another, so the line would name nobody in exactly the build where it
   // matters. Same reason as the holder map and the queue's lane activity.
-  Symbol.for("easy.infra.periodic-tasks"),
+  Symbol.for("player-one.infra.periodic-tasks"),
   (): PeriodicTaskState => ({ ran: new Set(), inFlight: new Map() }),
 );
 

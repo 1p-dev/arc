@@ -65,8 +65,8 @@ export const BACKUPS_ROUTE_LABELS: Record<BackupsRoute, string> = {
 
 /** One line per place, saying what it holds. */
 export const BACKUPS_ROUTE_DESCRIPTIONS: Record<BackupsRoute, string> = {
-  backup: "One backup of everything on this instance, to move to another Easy or to download and keep.",
-  restore: "Bring a backup in: pull it from another Easy by code, or drop the files you downloaded.",
+  backup: "One backup of everything on this instance, to move to another Player One or to download and keep.",
+  restore: "Bring a backup in: pull it from another Player One by code, or drop the files you downloaded.",
   log: "What has been backed up, restored, moved or deleted here, and when.",
   projects: "A whole project in one file: its agents, files, automations and settings, ready to move somewhere else or keep as a copy.",
   agents: "Your agents, with the training and settings that make them behave the way they do.",

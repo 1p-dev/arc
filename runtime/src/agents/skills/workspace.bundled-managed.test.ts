@@ -50,11 +50,11 @@ function readFromBundled(bundled: string): string[] {
 }
 
 beforeEach(() => {
-  for (const key of ["EASY_STATE_DIR", "EASY_BUNDLED_PLUGINS_DIR"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_BUNDLED_PLUGINS_DIR"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.EASY_STATE_DIR = makeTempDir("skills-bm-state-");
-  process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+  process.env.PLAYER_ONE_STATE_DIR = makeTempDir("skills-bm-state-");
+  process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
   clearWorkspaceSkillCachesForTest();
   loadedDirs.length = 0;
 });
@@ -86,9 +86,9 @@ describe("the bundled and managed skill roots", () => {
 
     expect(readFromBundled(bundled)).toEqual([]);
     expect(entries.map((entry) => [entry.skill.name, entry.skill.sourceInfo.source]).toSorted()).toEqual([
-      ["alpha", "openclaw-managed"],
-      ["beta", "openclaw-managed"],
-      ["forge-pack", "openclaw-managed"],
+      ["alpha", "player-one-managed"],
+      ["beta", "player-one-managed"],
+      ["forge-pack", "player-one-managed"],
     ]);
   });
 
@@ -106,8 +106,8 @@ describe("the bundled and managed skill roots", () => {
 
     expect(readFromBundled(bundled).length).toBeGreaterThan(0);
     expect(entries.map((entry) => [entry.skill.name, entry.skill.sourceInfo.source]).toSorted()).toEqual([
-      ["alpha", "openclaw-managed"],
-      ["beta", "openclaw-bundled"],
+      ["alpha", "player-one-managed"],
+      ["beta", "player-one-bundled"],
     ]);
   });
 
@@ -122,7 +122,7 @@ describe("the bundled and managed skill roots", () => {
     });
 
     expect(entries.map((entry) => [entry.skill.name, entry.skill.sourceInfo.source])).toEqual([
-      ["alpha", "openclaw-bundled"],
+      ["alpha", "player-one-bundled"],
     ]);
   });
 });

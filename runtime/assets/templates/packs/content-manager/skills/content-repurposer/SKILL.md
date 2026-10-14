@@ -2,7 +2,7 @@
 name: content-repurposer
 parent: content-core
 description: Turn one source into many channel-native assets, distribute them, and extend their lifespan — without running the repurposing treadmill.
-metadata: {"easy": {"emoji": "🔄", "always": false}}
+metadata: {"player-one": {"emoji": "🔄", "always": false}}
 disable-model-invocation: true
 ---
 

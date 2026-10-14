@@ -11,7 +11,7 @@ import { createRemoteSpeakerResolver } from "../../a2a/conversation/speaker-labe
 import { resolveSentryPrompt } from "../../auto-reply/sentry.js";
 import type { ReasoningLevel, ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveChannelCapabilities } from "../../config/channel-capabilities.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   getSessionEntry,
   invalidateSessionTokenUsage,
@@ -63,7 +63,7 @@ import { resolveUserPath } from "../../utils.js";
 import { normalizeMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
-import { resolveEasyCodingAgentDir } from "../agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { resolveSessionAgentId, resolveSessionAgentIds } from "../agent-scope.js";
 import type { ExecElevatedDefaults } from "../bash-tools.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-files.js";
@@ -91,7 +91,7 @@ import { resolveMemorySearchConfig } from "../memory-search.js";
 import { applyLocalNoAuthHeaderOverride, getApiKeyForModel, resolveModelAuthMode } from "../model-auth.js";
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
 import { supportsModelTools } from "../model-tool-support.js";
-import { ensureEasyModelsJson } from "../models-config.js";
+import { ensurePlayerOneModelsJson } from "../models-config.js";
 import { createConfiguredOllamaStreamFn } from "../ollama-stream.js";
 import { resolveOwnerDisplaySetting } from "../owner-display.js";
 import { createHeadlessAgentSession } from "../pi-agent-session.runtime.js";
@@ -102,9 +102,9 @@ import { resolveCompactionTerminalOutcome, takeCompactionRefusal } from "../pi-e
 import { setActiveCompactionOperationId } from "../pi-extensions/compaction-safeguard-runtime.js";
 import { ensureRuntimeAuthForModel, installRuntimeApiKeyResolver } from "../pi-model-discovery.js";
 import { createPreparedEmbeddedPiSettingsManager } from "../pi-project-settings.js";
-import { isEasyManagedCompactionMode } from "../pi-settings.js";
+import { isPlayerOneManagedCompactionMode } from "../pi-settings.js";
 import { installToolResultErrorAlignment } from "../pi-tool-result-error.js";
-import { createEasyCodingTools } from "../pi-tools.js";
+import { createPlayerOneCodingTools } from "../pi-tools.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { resolveSandboxContext } from "../sandbox.js";
 import { repairSessionFileIfNeeded } from "../session-file-repair.js";
@@ -290,7 +290,7 @@ export type CompactEmbeddedPiSessionParams = {
   currentTokenCount?: number;
   workspaceDir: string;
   agentDir?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   skillsSnapshot?: SkillSnapshot;
   provider?: string;
   model?: string;
@@ -300,7 +300,7 @@ export type CompactEmbeddedPiSessionParams = {
   customInstructions?: string;
   tokenBudget?: number;
   force?: boolean;
-  trigger?: "local_easy" | "manual" | "overflow" | "overflow_recovery";
+  trigger?: "local_playerOne" | "manual" | "overflow" | "overflow_recovery";
   /**
    * The episode this compaction belongs to, when the caller already opened one
    * through `recordCompactionRequest`. Supplied, it is the `operationId` for
@@ -452,7 +452,7 @@ function classifyCompactionReason(reason?: string): string {
   return "unknown";
 }
 
-function resolvePostCompactionIndexSyncMode(config?: EasyConfig): "off" | "async" | "await" {
+function resolvePostCompactionIndexSyncMode(config?: PlayerOneConfig): "off" | "async" | "await" {
   const mode = config?.agents?.defaults?.compaction?.postIndexSync;
   if (mode === "off" || mode === "async" || mode === "await") {
     return mode;
@@ -461,7 +461,7 @@ function resolvePostCompactionIndexSyncMode(config?: EasyConfig): "off" | "async
 }
 
 async function runPostCompactionSessionMemorySync(params: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sessionKey?: string;
   sessionFile: string;
 }): Promise<void> {
@@ -502,7 +502,7 @@ async function runPostCompactionSessionMemorySync(params: {
 }
 
 function syncPostCompactionSessionMemory(params: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sessionKey?: string;
   sessionFile: string;
   mode: "off" | "async" | "await";
@@ -578,7 +578,7 @@ async function syncPostCompactionSessionUsage(
 }
 
 async function runPostCompactionSideEffects(params: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sessionAgentId?: string;
   sessionId?: string;
   sessionKey?: string;
@@ -863,7 +863,7 @@ export async function compactEmbeddedPiSessionDirect(
     config: params.config,
   });
   const usesStandaloneCompactor =
-    !isEngramAgentId(headerAgentId) && isEasyManagedCompactionMode(params.config?.agents?.defaults?.compaction?.mode);
+    !isEngramAgentId(headerAgentId) && isPlayerOneManagedCompactionMode(params.config?.agents?.defaults?.compaction?.mode);
   assertEngramExecutionAdmission({
     agentId: headerAgentId,
     sessionKey: params.sessionKey,
@@ -908,8 +908,8 @@ export async function compactEmbeddedPiSessionDirect(
       reason,
     };
   };
-  const agentDir = params.agentDir ?? resolveEasyCodingAgentDir();
-  await ensureEasyModelsJson(params.config, agentDir);
+  const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
+  await ensurePlayerOneModelsJson(params.config, agentDir);
   const { model, error, authStorage, modelRegistry } = await resolveModelAsync(
     provider,
     modelId,
@@ -987,8 +987,8 @@ export async function compactEmbeddedPiSessionDirect(
     sessionFile: params.sessionFile,
     sessionId: params.sessionId,
     cwd: effectiveWorkspace,
-    easySessionVersion:
-      headerSessionEntry?.sessionId === params.sessionId ? headerSessionEntry.easySessionVersion : undefined,
+    playerOneSessionVersion:
+      headerSessionEntry?.sessionId === params.sessionId ? headerSessionEntry.playerOneSessionVersion : undefined,
   });
 
   let restoreSkillEnv: (() => void) | undefined;
@@ -1057,7 +1057,7 @@ export async function compactEmbeddedPiSessionDirect(
     const runAbortController = new AbortController();
     const toolsRaw = usesStandaloneCompactor
       ? []
-      : createEasyCodingTools({
+      : createPlayerOneCodingTools({
           exec: {
             elevated: params.bashElevated,
           },
@@ -1594,7 +1594,7 @@ export async function compactEmbeddedPiSessionDirect(
         );
         let effectiveImmutablePromptTokens = immutablePromptTokens;
         // The public /compact path reaches this function with force=true. Apply
-        // Easy's model-relative cut there as well, otherwise Pi falls back to
+        // Player One's model-relative cut there as well, otherwise Pi falls back to
         // its fixed keepRecentTokens default and small-window manual compaction
         // can have no eligible prefix before the automatic trigger is reached.
         if (mechanism !== "manual" || params.force === true) {
@@ -1641,7 +1641,7 @@ export async function compactEmbeddedPiSessionDirect(
               refusalDiagnostics,
           );
           // A newest turn that will not fit is not the end of the road: it means
-          // EASY has no cut to offer, because its cuts land on turn boundaries
+          // PLAYER_ONE has no cut to offer, because its cuts land on turn boundaries
           // and this turn has none that help. Pi does have one -- findCutPoint
           // splits a turn, returning turnStartIndex + isSplitTurn, and cuts only
           // at user or assistant messages so a toolCall never parts from its
@@ -2041,7 +2041,7 @@ export async function compactEmbeddedPiSession(
         }
         const ceProvider = ceTarget.provider;
         const ceModelId = ceTarget.modelId;
-        const agentDir = params.agentDir ?? resolveEasyCodingAgentDir();
+        const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
         const { model: ceModel } = await resolveModelAsync(ceProvider, ceModelId, agentDir, params.config);
         const ceCtxInfo = resolveContextWindowInfo({
           cfg: params.config,

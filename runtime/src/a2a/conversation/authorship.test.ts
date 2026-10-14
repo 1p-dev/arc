@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeTeamChatRecord, normalizeTeamChatRemoteAuthor } from "../../sessions/team-chat.js";
-import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION, readEasyWireEnvelope } from "../wire/envelope.js";
+import { A2A_PLAYER_ONE_METADATA_KEY, A2A_PLAYER_ONE_WIRE_VERSION, readPlayerOneWireEnvelope } from "../wire/envelope.js";
 import { isRemoteHumanAuthor, toTeamChatRemoteAuthor } from "./authorship.js";
 
 /**
@@ -19,8 +19,8 @@ import { isRemoteHumanAuthor, toTeamChatRemoteAuthor } from "./authorship.js";
 
 const PEER = "peer-acme";
 
-function envelopeWith(author: unknown, version = A2A_EASY_WIRE_VERSION) {
-  return readEasyWireEnvelope({ [A2A_EASY_METADATA_KEY]: { v: version, author } });
+function envelopeWith(author: unknown, version = A2A_PLAYER_ONE_WIRE_VERSION) {
+  return readPlayerOneWireEnvelope({ [A2A_PLAYER_ONE_METADATA_KEY]: { v: version, author } });
 }
 
 describe("remote authorship", () => {
@@ -28,9 +28,9 @@ describe("remote authorship", () => {
   it("a peer cannot name its own peer id", () => {
     // Even when the peer puts one in its envelope, the block is built from the
     // authenticated request's id and the envelope's is never read.
-    const envelope = readEasyWireEnvelope({
-      [A2A_EASY_METADATA_KEY]: {
-        v: A2A_EASY_WIRE_VERSION,
+    const envelope = readPlayerOneWireEnvelope({
+      [A2A_PLAYER_ONE_METADATA_KEY]: {
+        v: A2A_PLAYER_ONE_WIRE_VERSION,
         author: { kind: "human", displayName: "Dana", peerId: "peer-somebody-else" },
       },
     });
@@ -46,7 +46,7 @@ describe("remote authorship", () => {
       envelopeWith(undefined),
       envelopeWith({ kind: "human" }),
       envelopeWith({ kind: "operator", displayName: "Dana" }),
-      envelopeWith({ kind: "human", displayName: "Dana" }, A2A_EASY_WIRE_VERSION + 1),
+      envelopeWith({ kind: "human", displayName: "Dana" }, A2A_PLAYER_ONE_WIRE_VERSION + 1),
     ]) {
       expect(toTeamChatRemoteAuthor({ envelope, peerId: PEER, publishedAgentName: "Rae" })).toEqual({
         kind: "agent",

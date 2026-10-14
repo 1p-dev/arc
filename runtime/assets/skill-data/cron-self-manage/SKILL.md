@@ -3,7 +3,7 @@ name: cron-self-manage
 parent: cron-scheduling
 description: "How a recurring scheduled task manages ITSELF from inside its own run: keep a durable attempt counter across fires, change its own cadence at a phase boundary, and stop on success or budget by deleting (or disabling) itself. The cron worker loads this as it runs a self-managing job (pointed at it by the scheduled-task prompt). Covers the oc_cron self-actions attempt / reset-attempts / reschedule-self / delete-self and the durable attemptCount surfaced in status/list."
 metadata:
-  easy:
+  player-one:
     emoji: "🔁"
     always: false
 tier: deferred

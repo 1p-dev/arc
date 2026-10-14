@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveEasyPackageRootSync } from "./easy-root.js";
+import { resolvePlayerOnePackageRootSync } from "./player-one-root.js";
 import { resolveGitHeadPath } from "./git-root.js";
 
 const formatCommit = (value?: string | null) => {
@@ -198,7 +198,7 @@ export const resolveCommitHash = (
   if (cachedGitCommitBySearchDir.has(searchDir)) {
     return cachedGitCommitBySearchDir.get(searchDir) ?? null;
   }
-  const packageRoot = resolveEasyPackageRootSync({
+  const packageRoot = resolvePlayerOnePackageRootSync({
     cwd: options.cwd,
     moduleUrl: options.moduleUrl,
   });

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ConfigWriteConflictError, type EasyConfig } from "../config/config.js";
+import { ConfigWriteConflictError, type PlayerOneConfig } from "../config/config.js";
 import { expectGeneratedTokenPersistedToGatewayAuth } from "../test-utils/auth-token-assertions.js";
 
 const mocks = vi.hoisted(() => ({
-  loadConfig: vi.fn<() => EasyConfig>(),
-  writeConfigFile: vi.fn(async (_cfg: EasyConfig) => {}),
+  loadConfig: vi.fn<() => PlayerOneConfig>(),
+  writeConfigFile: vi.fn(async (_cfg: PlayerOneConfig) => {}),
   scheduleGatewayAuthPersistRetry: vi.fn(),
 }));
 
@@ -33,7 +33,7 @@ let ensureBrowserControlAuth: typeof import("./control-auth.js").ensureBrowserCo
 
 describe("ensureBrowserControlAuth", () => {
   const expectExplicitModeSkipsAutoAuth = async (mode: "password" | "none") => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       gateway: {
         auth: { mode },
       },
@@ -65,12 +65,12 @@ describe("ensureBrowserControlAuth", () => {
     // Reset, not clear: a queued `mockRejectedValueOnce` survives mockClear and
     // would fire in whichever case ran next.
     mocks.writeConfigFile.mockReset();
-    mocks.writeConfigFile.mockImplementation(async (_cfg: EasyConfig) => {});
+    mocks.writeConfigFile.mockImplementation(async (_cfg: PlayerOneConfig) => {});
     mocks.scheduleGatewayAuthPersistRetry.mockClear();
   });
 
   it("returns existing auth and skips writes", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       gateway: {
         auth: {
           token: "already-set",
@@ -86,7 +86,7 @@ describe("ensureBrowserControlAuth", () => {
   });
 
   it("auto-generates and persists a token when auth is missing", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       browser: {
         enabled: true,
       },
@@ -102,7 +102,7 @@ describe("ensureBrowserControlAuth", () => {
   });
 
   it("skips auto-generation in test env", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       browser: {
         enabled: true,
       },
@@ -127,7 +127,7 @@ describe("ensureBrowserControlAuth", () => {
   });
 
   it("reuses auth from latest config snapshot", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       browser: {
         enabled: true,
       },
@@ -150,7 +150,7 @@ describe("ensureBrowserControlAuth", () => {
   });
 
   it("recovers with a protected token when gateway.auth.token SecretRef is unresolved", async () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       gateway: {
         auth: {
           mode: "token",
@@ -189,7 +189,7 @@ describe("ensureBrowserControlAuth", () => {
     // ref is still unavailable it recovers again. A conflicted write must not
     // throw out of here either, or a config change restarts the control server
     // into an exception instead of a working one.
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       gateway: {
         auth: {
           mode: "token",

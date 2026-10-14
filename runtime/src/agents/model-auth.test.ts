@@ -28,7 +28,7 @@ describe("test harness provider auth", () => {
   });
 
   it("resolves inert runtime auth only while the provider gate is enabled", async () => {
-    vi.stubEnv("EASY_TEST_HARNESS_PROVIDER", "1");
+    vi.stubEnv("PLAYER_ONE_TEST_HARNESS_PROVIDER", "1");
 
     expect(hasStaticProviderAuth({ provider: TEST_HARNESS_PROVIDER_ID })).toBe(true);
     expect(resolveModelAuthMode(TEST_HARNESS_PROVIDER_ID, undefined, { version: 1, profiles: {} })).toBe("api-key");
@@ -45,11 +45,11 @@ describe("test harness provider auth", () => {
       }),
     ).resolves.toEqual({
       apiKey: TEST_HARNESS_API_KEY, // secret-scan-ok: inert loopback fixture
-      source: "env-gated Easy test harness",
+      source: "env-gated Player One test harness",
       mode: "api-key",
     });
 
-    vi.stubEnv("EASY_TEST_HARNESS_PROVIDER", "0");
+    vi.stubEnv("PLAYER_ONE_TEST_HARNESS_PROVIDER", "0");
     expect(hasStaticProviderAuth({ provider: TEST_HARNESS_PROVIDER_ID })).toBe(false);
     await expect(
       resolveApiKeyForProvider({
@@ -75,7 +75,7 @@ describe("hasVaultCutoverForProvider", () => {
 
   it("keeps ENV fallback for an older automatic mirror on a legacy installation", () => {
     expect(
-      hasVaultCutoverForProvider(store({ vaultCutover: "easy-vault-v1" }), "openai", {
+      hasVaultCutoverForProvider(store({ vaultCutover: "player-one-vault-v1" }), "openai", {
         vaultNative: false,
       }),
     ).toBe(false);
@@ -83,12 +83,12 @@ describe("hasVaultCutoverForProvider", () => {
 
   it("disables ENV fallback for explicit secure links and vault-native installations", () => {
     expect(
-      hasVaultCutoverForProvider(store({ vaultCutover: "easy-vault-v1", vaultCutoverMode: "secure" }), "openai", {
+      hasVaultCutoverForProvider(store({ vaultCutover: "player-one-vault-v1", vaultCutoverMode: "secure" }), "openai", {
         vaultNative: false,
       }),
     ).toBe(true);
     expect(
-      hasVaultCutoverForProvider(store({ vaultCutover: "easy-vault-v1" }), "openai", {
+      hasVaultCutoverForProvider(store({ vaultCutover: "player-one-vault-v1" }), "openai", {
         vaultNative: true,
       }),
     ).toBe(true);

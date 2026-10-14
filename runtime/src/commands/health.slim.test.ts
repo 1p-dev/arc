@@ -52,7 +52,7 @@ function makeFullHealth(): HealthSummary {
           ackMaxChars: 280,
         },
         sessions: {
-          path: "/home/user/.local/state/openclaw/agents/main/sessions.json",
+          path: "/home/user/.local/state/player-one/agents/main/sessions.json",
           count: 7,
           recent,
         },
@@ -69,14 +69,14 @@ function makeFullHealth(): HealthSummary {
           ackMaxChars: 280,
         },
         sessions: {
-          path: "/home/user/.local/state/openclaw/agents/ops/sessions.json",
+          path: "/home/user/.local/state/player-one/agents/ops/sessions.json",
           count: 0,
           recent: [],
         },
       },
     ],
     sessions: {
-      path: "/home/user/.local/state/openclaw/agents/main/sessions.json",
+      path: "/home/user/.local/state/player-one/agents/main/sessions.json",
       count: 7,
       recent,
     },

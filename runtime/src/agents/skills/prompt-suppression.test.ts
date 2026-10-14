@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { formatCliCommand } from "../../cli/command-format.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { cliCommandPattern } from "../../test-utils/cli-command-pattern.js";
 import { withEnv } from "../../test-utils/env.js";
 import { createFixtureSuite } from "../../test-utils/fixture-suite.js";
@@ -14,7 +14,7 @@ import { buildWorkspaceSkillSnapshot, resolveSkillsPromptForRun, type SkillEligi
  * skills-sync writes it on every boot so the tiered injection owns the catalogue
  * -- and the native renderer read it as an overflow, so every agent's prompt on
  * every such tenant carried "⚠️ Skills truncated: included 0 of N. Run
- * `openclaw skills check` to audit.": a deliberate configuration presented to
+ * `1p skills check` to audit.": a deliberate configuration presented to
  * the model as a fault, with a remedial CLI instruction attached.
  *
  * The pins below are the suppression cases; each one fails at the broken head
@@ -24,7 +24,7 @@ import { buildWorkspaceSkillSnapshot, resolveSkillsPromptForRun, type SkillEligi
  * reverted, which is what makes them controls.
  */
 
-const fixtureSuite = createFixtureSuite("easy-skills-prompt-suppression-");
+const fixtureSuite = createFixtureSuite("player-one-skills-prompt-suppression-");
 const SKILL_COUNT = 10;
 let catalogueTemplateDir = "";
 
@@ -58,8 +58,8 @@ async function workspaceWithCatalogue(prefix: string): Promise<string> {
   return workspaceDir;
 }
 
-function configWithLimits(limits?: Record<string, number>): EasyConfig | undefined {
-  return limits === undefined ? undefined : ({ skills: { limits } } as EasyConfig);
+function configWithLimits(limits?: Record<string, number>): PlayerOneConfig | undefined {
+  return limits === undefined ? undefined : ({ skills: { limits } } as PlayerOneConfig);
 }
 
 /**
@@ -70,7 +70,7 @@ function configWithLimits(limits?: Record<string, number>): EasyConfig | undefin
  */
 function servedSkillsPrompt(params: {
   workspaceDir: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   remote?: SkillEligibilityContext["remote"];
 }): { prompt: string; snapshot: ReturnType<typeof buildWorkspaceSkillSnapshot> } {
   const snapshot = withEnv({ HOME: params.workspaceDir, PATH: "" }, () =>
@@ -159,7 +159,7 @@ describe("genuine budget overflow still warns truthfully (#660 controls)", () =>
     const { prompt } = servedSkillsPrompt({ workspaceDir, config });
 
     expect(prompt).toContain(
-      `⚠️ Skills truncated: included 3 of ${SKILL_COUNT}. Run \`${formatCliCommand("openclaw skills check")}\` to audit.`,
+      `⚠️ Skills truncated: included 3 of ${SKILL_COUNT}. Run \`${formatCliCommand("1p skills check")}\` to audit.`,
     );
     expect(prompt).toContain("<available_skills>");
     expect(prompt).toContain("skill-00");

@@ -1,6 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { createDiscordActionGate } from "../accounts.js";
-import { readStringParam, type EasyConfig } from "../runtime-api.js";
+import { readStringParam, type PlayerOneConfig } from "../runtime-api.js";
 import { handleDiscordGuildAction } from "./runtime.guild.js";
 import { handleDiscordMessagingAction } from "./runtime.messaging.js";
 import { handleDiscordModerationAction } from "./runtime.moderation.js";
@@ -56,7 +56,7 @@ const presenceActions = new Set(["setPresence"]);
 
 export async function handleDiscordAction(
   params: Record<string, unknown>,
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   options?: {
     mediaLocalRoots?: readonly string[];
   },

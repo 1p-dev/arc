@@ -13,17 +13,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveEasyManagedSkillsDir } from "../../canon/paths.js";
-import { captureEnv, easyEnvNamesToClear } from "../../test-utils/env.js";
+import { resolvePlayerOneManagedSkillsDir } from "../../canon/paths.js";
+import { captureEnv, playerOneEnvNamesToClear } from "../../test-utils/env.js";
 import { createSiteAdminTool, unresolvedAddedSkills } from "./site-admin.js";
 
 const envKeys = [
   "HOME",
-  "EASY_STATE_DIR",
-  "EASY_CONFIG_PATH",
-  ...easyEnvNamesToClear("EASY_HOME"),
-  ...easyEnvNamesToClear("EASY_CONFIG_DIR"),
-  ...easyEnvNamesToClear("EASY_AGENT_FILES"),
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_CONFIG_PATH",
+  ...playerOneEnvNamesToClear("PLAYER_ONE_HOME"),
+  ...playerOneEnvNamesToClear("PLAYER_ONE_CONFIG_DIR"),
+  ...playerOneEnvNamesToClear("PLAYER_ONE_AGENT_FILES"),
 ];
 
 let envSnapshot: ReturnType<typeof captureEnv>;
@@ -61,12 +61,12 @@ beforeEach(() => {
   }
   root = fs.mkdtempSync(path.join(os.tmpdir(), "site-admin-skills-"));
   process.env.HOME = path.join(root, "home");
-  process.env.EASY_STATE_DIR = path.join(root, "state");
-  fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
-  configPath = path.join(process.env.EASY_STATE_DIR, "openclaw.json");
-  process.env.EASY_CONFIG_PATH = configPath;
+  process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
+  fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
+  configPath = path.join(process.env.PLAYER_ONE_STATE_DIR, "1p.json");
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   fs.writeFileSync(configPath, `${JSON.stringify(config(), null, 2)}\n`);
-  const managed = resolveEasyManagedSkillsDir();
+  const managed = resolvePlayerOneManagedSkillsDir();
   writeSkill(managed, "job-worker");
   writeSkill(managed, "web-tools");
 });

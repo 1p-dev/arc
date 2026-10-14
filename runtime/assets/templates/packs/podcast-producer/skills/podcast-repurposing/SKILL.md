@@ -2,7 +2,7 @@
 name: podcast-repurposing
 parent: podcast-core
 description: "Turn one episode into a week of clips that earn the scroll — knowing clips are a brand asset, not a download funnel, and editing/format/copy to that truth."
-metadata: {"easy": {"emoji": "✂️", "always": false}}
+metadata: {"player-one": {"emoji": "✂️", "always": false}}
 disable-model-invocation: true
 ---
 

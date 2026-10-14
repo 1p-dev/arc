@@ -1,7 +1,7 @@
 ---
 name: frontend-core
 description: "The always-applies frontend operating method — the gates, invariants, and order every UI build runs on, plus the router to the branch PEKs."
-metadata: {"easy": {"emoji": "🖥️", "always": false}}
+metadata: {"player-one": {"emoji": "🖥️", "always": false}}
 disable-model-invocation: true
 ---
 

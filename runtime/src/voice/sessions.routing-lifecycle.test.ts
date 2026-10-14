@@ -7,7 +7,7 @@ const { appendSystemEntryInSessionLane, beginVoiceRoutingSession, endVoiceRoutin
 }));
 
 // Doubled at the modules `sessions.ts` imports, not at a seam: chunk 12 moved
-// this code into the runtime, so a double aimed at `easy/plugin-sdk/*` would
+// this code into the runtime, so a double aimed at `player-one/plugin-sdk/*` would
 // be inert and the suite would pass for the wrong reason.
 vi.mock("../agents/routing/voice-session.js", () => ({
   beginVoiceRoutingSession,

@@ -1,5 +1,5 @@
 import { normalizeFastMode } from "../auto-reply/thinking.shared.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 
@@ -13,7 +13,7 @@ export function resolveFastModeParam(extraParams: Record<string, unknown> | unde
 }
 
 function resolveConfiguredFastModeRaw(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
 }): unknown {
@@ -23,7 +23,7 @@ function resolveConfiguredFastModeRaw(params: {
 }
 
 export function resolveConfiguredFastMode(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
 }): boolean {
@@ -31,7 +31,7 @@ export function resolveConfiguredFastMode(params: {
 }
 
 export function resolveFastModeState(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
   agentId?: string;

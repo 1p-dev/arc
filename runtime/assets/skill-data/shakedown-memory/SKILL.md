@@ -3,7 +3,7 @@ name: shakedown-memory
 parent: shakedown
 description: Deep-dive shakedown probes for memory systems, Engram, Fold indexing and search scope. Load when the shakedown's Memory or Fold-and-search lane came back red or unclear, or when recent change landed in memory or indexing.
 metadata:
-  easy:
+  player-one:
     emoji: "🧠"
     always: false
 disable-model-invocation: true

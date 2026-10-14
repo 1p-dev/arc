@@ -39,24 +39,24 @@ async function readRequestBodyWithLimitForTest(req: IncomingMessage): Promise<st
   });
 }
 
-vi.mock("easy/plugin-sdk/setup", async () => {
-  const actual = await vi.importActual<object>("easy/plugin-sdk/setup");
+vi.mock("player-one/plugin-sdk/setup", async () => {
+  const actual = await vi.importActual<object>("player-one/plugin-sdk/setup");
   return {
     ...actual,
     DEFAULT_ACCOUNT_ID: "default",
   };
 });
 
-vi.mock("easy/plugin-sdk/channel-config-schema", async () => {
-  const actual = await vi.importActual<object>("easy/plugin-sdk/channel-config-schema");
+vi.mock("player-one/plugin-sdk/channel-config-schema", async () => {
+  const actual = await vi.importActual<object>("player-one/plugin-sdk/channel-config-schema");
   return {
     ...actual,
     buildChannelConfigSchema: vi.fn((schema: unknown) => ({ schema })),
   };
 });
 
-vi.mock("easy/plugin-sdk/webhook-ingress", async () => {
-  const actual = await vi.importActual<object>("easy/plugin-sdk/webhook-ingress");
+vi.mock("player-one/plugin-sdk/webhook-ingress", async () => {
+  const actual = await vi.importActual<object>("player-one/plugin-sdk/webhook-ingress");
   return {
     ...actual,
     registerPluginHttpRoute: registerPluginHttpRouteMock,

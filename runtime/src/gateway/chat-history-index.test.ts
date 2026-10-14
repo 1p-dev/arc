@@ -3,7 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { publishSessionTranscriptAppend } from "../sessions/transcript-mutations.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import {
@@ -37,14 +37,14 @@ const MUTATION_EPOCH = "gateway-chat-history-index-unit-test";
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "offset-index-"));
   dbPath = nodePath.join(tmpDir, "test.db");
-  setEasyDbPathForTests(dbPath);
+  setPlayerOneDbPathForTests(dbPath);
   transcriptPath = nodePath.join(tmpDir, "transcript.jsonl");
 });
 
 afterEach(() => {
   __setMaxChatHistoryMessagesBytesForTest();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -74,13 +74,13 @@ function assistantWithUsage(
   return entry;
 }
 
-function sessionHeader(easySessionVersion?: number): Entry {
+function sessionHeader(playerOneSessionVersion?: number): Entry {
   return {
     type: "session",
     version: 3,
     id: SESSION,
     timestamp: "2026-07-15T10:00:00.000Z",
-    ...(easySessionVersion !== undefined ? { easySessionVersion } : {}),
+    ...(playerOneSessionVersion !== undefined ? { playerOneSessionVersion } : {}),
   };
 }
 
@@ -145,7 +145,7 @@ function appendWithCertificate(
 }
 
 function seqs(messages: unknown[]): number[] {
-  return messages.map((m) => (m as { __openclaw?: { seq?: number } }).__openclaw?.seq ?? -1);
+  return messages.map((m) => (m as { __playerOne?: { seq?: number } }).__playerOne?.seq ?? -1);
 }
 function roles(messages: unknown[]): string[] {
   return messages.map((m) => (m as { role?: string }).role ?? "?");
@@ -206,11 +206,11 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
     // The compaction item is the synthetic system divider at seq 4.
     const compaction = page.messages[3] as {
       role: string;
-      __openclaw?: { kind?: string; id?: string };
+      __playerOne?: { kind?: string; id?: string };
     };
     expect(compaction.role).toBe("system");
-    expect(compaction.__openclaw?.kind).toBe("compaction");
-    expect(compaction.__openclaw?.id).toBe("c1");
+    expect(compaction.__playerOne?.kind).toBe("compaction");
+    expect(compaction.__playerOne?.id).toBe("c1");
     expect(page.hasMore).toBe(false);
     expect(page.oldestSeq).toBe(1);
   });
@@ -314,11 +314,11 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
     const m0 = page.messages[0] as {
       content: { type: string; text: string }[];
-      __openclaw?: { clientMessageId?: string; replyToMessage?: boolean };
+      __playerOne?: { clientMessageId?: string; replyToMessage?: boolean };
     };
     expect(m0.content[0].text).toBe("first message body");
-    expect(m0.__openclaw?.clientMessageId).toBe("send-e1");
-    expect(m0.__openclaw?.replyToMessage).toBe(true);
+    expect(m0.__playerOne?.clientMessageId).toBe("send-e1");
+    expect(m0.__playerOne?.replyToMessage).toBe(true);
     expect(m0).not.toHaveProperty("clientMessageId");
     expect(m0).not.toHaveProperty("replyToMessage");
     const m1 = page.messages[1] as { content: { type: string; text: string }[] };
@@ -351,14 +351,14 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
         id: "s1",
         parentId: "e1",
         type: "custom_message",
-        customType: "openclaw.mid_turn_message",
+        customType: "player-one.mid_turn_message",
         display: false,
         content: "model-only envelope and metadata",
         details: {
           source: "inter_session",
           displayText: "change direction",
           clientMessageId: "send-s1",
-          openclawTurn: 4,
+          playerOneTurn: 4,
           replyToMessage: true,
           inputProvenance: {
             kind: "inter_session",
@@ -399,7 +399,7 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
         deliveryMode: "wake",
         direction: "incoming",
       },
-      __openclaw: {
+      __playerOne: {
         id: "s1",
         seq: 2,
         turnNo: 4,
@@ -547,7 +547,7 @@ describe("gateway chat history index forward cursor lineage", () => {
       toolName?: string;
       isError?: boolean;
       content?: Array<{ text?: string }>;
-      __openclaw?: { seq?: number; truncated?: boolean; reason?: string; bytes?: number };
+      __playerOne?: { seq?: number; truncated?: boolean; reason?: string; bytes?: number };
     };
 
     expect(page.messages).toHaveLength(2);
@@ -557,9 +557,9 @@ describe("gateway chat history index forward cursor lineage", () => {
       toolName: "skills_load",
       isError: false,
       content: [{ text: "[chat.history omitted: message too large]" }],
-      __openclaw: { seq: 2, truncated: true, reason: "oversized" },
+      __playerOne: { seq: 2, truncated: true, reason: "oversized" },
     });
-    expect(placeholder.__openclaw?.bytes).toBeGreaterThan(128 * 1024);
+    expect(placeholder.__playerOne?.bytes).toBeGreaterThan(128 * 1024);
     expect(JSON.stringify(page.messages)).not.toContain(marker);
     expect(Buffer.byteLength(JSON.stringify(page.messages))).toBeLessThan(4_096);
   });
@@ -810,7 +810,7 @@ describe("gateway chat history locator windows", () => {
         `message ${index + 1}`,
       ),
     );
-    (entries[3].message as Record<string, unknown>).openclawTurn = 4;
+    (entries[3].message as Record<string, unknown>).playerOneTurn = 4;
     writeTranscript(entries);
 
     const page = readHistoryPage(SESSION, transcriptPath, {
@@ -823,7 +823,7 @@ describe("gateway chat history locator windows", () => {
     expect(seqs(page.messages)).toEqual([3, 4, 5]);
     expect(page).not.toHaveProperty("resolution");
     expect(page.messages[1]).toMatchObject({
-      __openclaw: { id: "e4", seq: 4, ts: entryTs, turnNo: 4 },
+      __playerOne: { id: "e4", seq: 4, ts: entryTs, turnNo: 4 },
     });
   });
 
@@ -849,7 +849,7 @@ describe("gateway chat history locator windows", () => {
         id: "report-entry-mismatch",
         parentId: "compaction-entry-mismatch",
         timestamp: "2026-06-01T10:05:00.000Z",
-        customType: "openclaw.compaction_report",
+        customType: "player-one.compaction_report",
         data: {
           operationId: "operation-mismatch",
           compactionEntryId: "compaction-entry-mismatch",
@@ -897,7 +897,7 @@ describe("gateway chat history locator windows", () => {
     expect(seqs(page.messages)).toEqual([3]);
     expect(page.messages[0]).toMatchObject({
       content: [{ type: "text", text: "rewritten" }],
-      __openclaw: { id: "e2-new", seq: 3, ts: entryTs },
+      __playerOne: { id: "e2-new", seq: 3, ts: entryTs },
     });
     expect(page.resolvedEntryId).toBe("e2-new");
   });
@@ -909,7 +909,7 @@ describe("gateway chat history locator windows", () => {
       msg("e3", "e2", "user", "three"),
     ]);
     readHistoryPage(SESSION, transcriptPath, { limit: 100 });
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `UPDATE chat_history_offsets SET entryId = NULL
           WHERE sessionId = ? AND seq = 2`,
@@ -924,7 +924,7 @@ describe("gateway chat history locator windows", () => {
 
     expect(seqs(page.messages)).toEqual([2]);
     expect(
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(
           `SELECT entryId FROM chat_history_offsets
             WHERE sessionId = ? AND seq = 2`,
@@ -939,7 +939,7 @@ describe("gateway chat history locator windows", () => {
     );
     writeTranscript(entries);
     readHistoryPage(SESSION, transcriptPath, { limit: 100 });
-    getEasyDb().prepare(`UPDATE chat_history_offsets SET entryId = NULL WHERE sessionId = ?`).run(SESSION);
+    getPlayerOneDb().prepare(`UPDATE chat_history_offsets SET entryId = NULL WHERE sessionId = ?`).run(SESSION);
 
     const page = readHistoryPage(SESSION, transcriptPath, {
       limit: 1,
@@ -953,17 +953,17 @@ describe("gateway chat history locator windows", () => {
       reason: "locator_index_incomplete",
     });
     expect(
-      getEasyDb().prepare(`SELECT state FROM session_locator_state WHERE sessionKey = ?`).get("agent:main:main"),
+      getPlayerOneDb().prepare(`SELECT state FROM session_locator_state WHERE sessionKey = ?`).get("agent:main:main"),
     ).toEqual({ state: "stale" });
   });
 
   it("attributes a turn range through the record before the next stamped turn", () => {
     const first = msg("e1", null, "user", "turn one");
-    (first.message as Record<string, unknown>).openclawTurn = 1;
+    (first.message as Record<string, unknown>).playerOneTurn = 1;
     const second = msg("e4", "e3", "user", "turn two");
-    (second.message as Record<string, unknown>).openclawTurn = 2;
+    (second.message as Record<string, unknown>).playerOneTurn = 2;
     const third = msg("e6", "e5", "user", "turn three");
-    (third.message as Record<string, unknown>).openclawTurn = 3;
+    (third.message as Record<string, unknown>).playerOneTurn = 3;
     writeTranscript([
       first,
       msg("e2", "e1", "assistant", "reply one"),
@@ -980,8 +980,8 @@ describe("gateway chat history locator windows", () => {
     });
 
     expect(seqs(page.messages)).toEqual([1, 2, 3, 4, 5]);
-    expect(page.messages[0]).toMatchObject({ __openclaw: { turnNo: 1 } });
-    expect(page.messages[3]).toMatchObject({ __openclaw: { turnNo: 2 } });
+    expect(page.messages[0]).toMatchObject({ __playerOne: { turnNo: 1 } });
+    expect(page.messages[3]).toMatchObject({ __playerOne: { turnNo: 2 } });
   });
 
   it("reports unlabelled legacy turn ranges as unavailable instead of gone", () => {
@@ -1006,7 +1006,7 @@ describe("gateway chat history locator windows", () => {
 
   it("does not silently skip unlabelled legacy turns in a mixed range", () => {
     const labelled = msg("e3", "e2", "user", "first labelled turn");
-    (labelled.message as Record<string, unknown>).openclawTurn = 2;
+    (labelled.message as Record<string, unknown>).playerOneTurn = 2;
     writeTranscript([
       sessionHeader(),
       msg("e1", null, "user", "legacy turn"),
@@ -1096,7 +1096,7 @@ describe("gateway chat history locator windows", () => {
       },
     });
     expect(
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(
           `SELECT operationId FROM compaction_reports
             WHERE sessionKey = ?`,
@@ -1147,7 +1147,7 @@ describe("gateway chat history locator windows", () => {
     const otherPath = nodePath.join(tmpDir, "other-exact.jsonl");
     nodeFs.writeFileSync(otherPath, `${JSON.stringify(msg("e2", null, "user", "two"))}\n`);
     readHistoryPage("b-session", otherPath, { limit: 1 });
-    const rowsBefore = getEasyDb()
+    const rowsBefore = getPlayerOneDb()
       .prepare(
         `SELECT sessionId, lineage, updatedAt FROM chat_history_index
           WHERE sessionId IN ('a-session', 'b-session')
@@ -1172,7 +1172,7 @@ describe("gateway chat history locator windows", () => {
       },
     ]);
     expect(
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(
           `SELECT sessionId, lineage, updatedAt FROM chat_history_index
             WHERE sessionId IN ('a-session', 'b-session')
@@ -1191,7 +1191,7 @@ describe("gateway chat history locator windows", () => {
     // silently. Lineage being unknown says nothing about the revision.
     writeTranscript([msg("e1", null, "user", "one")]);
     readHistoryPage("lineage-less", transcriptPath, { limit: 1 });
-    getEasyDb().prepare(`UPDATE chat_history_index SET lineage = NULL WHERE sessionId = ?`).run("lineage-less");
+    getPlayerOneDb().prepare(`UPDATE chat_history_index SET lineage = NULL WHERE sessionId = ?`).run("lineage-less");
 
     const headers = getIndexHeadersBySessionIds(["lineage-less"]);
 
@@ -1208,17 +1208,17 @@ describe("gateway chat history locator windows", () => {
 describe("gateway chat history index certified append fast path", () => {
   it("persists entry ids and turn stamps through full builds and certified appends", () => {
     const first = msg("e1", null, "user", "one");
-    (first.message as Record<string, unknown>).openclawTurn = 7;
+    (first.message as Record<string, unknown>).playerOneTurn = 7;
     writeTranscript([first]);
 
     readHistoryPage(SESSION, transcriptPath, { limit: 100 });
     const second = msg("e2", "e1", "user", "two");
-    (second.message as Record<string, unknown>).openclawTurn = 8;
+    (second.message as Record<string, unknown>).playerOneTurn = 8;
     appendWithCertificate(second, 1);
     readHistoryPage(SESSION, transcriptPath, { limit: 100 });
 
     expect(
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(
           `SELECT seq, entryId, turnNo FROM chat_history_offsets
             WHERE sessionId = ? ORDER BY seq`,
@@ -1229,7 +1229,7 @@ describe("gateway chat history index certified append fast path", () => {
       { seq: 2, entryId: "e2", turnNo: 8 },
     ]);
     expect(
-      getEasyDb().prepare(`SELECT schemaVersion FROM chat_history_index WHERE sessionId = ?`).get(SESSION),
+      getPlayerOneDb().prepare(`SELECT schemaVersion FROM chat_history_index WHERE sessionId = ?`).get(SESSION),
     ).toEqual({ schemaVersion: 7 });
   });
 
@@ -1253,7 +1253,7 @@ describe("gateway chat history index certified append fast path", () => {
     });
 
     expect(
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(
           `SELECT entryId FROM chat_history_offsets
             WHERE sessionId = ? AND seq = 2`,
@@ -1261,7 +1261,7 @@ describe("gateway chat history index certified append fast path", () => {
         .get(SESSION),
     ).toEqual({ entryId: "e2-latest" });
     expect(
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(
           `SELECT oldEntryId, newEntryId, ts FROM entry_aliases
             WHERE sessionId = ? ORDER BY oldEntryId`,
@@ -1360,7 +1360,7 @@ describe("gateway chat history index certified append fast path", () => {
     expect(delta.resetRequired).toBe(false);
     expect(statsAfter.certifiedAppendHits).toBe(statsBefore.certifiedAppendHits + 1);
     expect(statsAfter.fallbackPrefixBytesHashed).toBe(statsBefore.fallbackPrefixBytesHashed);
-    const persisted = getEasyDb()
+    const persisted = getPlayerOneDb()
       .prepare(`SELECT prefixDigest FROM chat_history_index WHERE sessionId = ?`)
       .get(SESSION) as { prefixDigest: string };
     expect(persisted.prefixDigest).toBe(createHash("sha256").update(nodeFs.readFileSync(transcriptPath)).digest("hex"));
@@ -1489,7 +1489,7 @@ describe("gateway chat history index certified append fast path", () => {
       reason: "reset",
     });
     expect(
-      getEasyDb().prepare(`SELECT lineage FROM chat_history_index WHERE sessionId = ?`).get(SESSION),
+      getPlayerOneDb().prepare(`SELECT lineage FROM chat_history_index WHERE sessionId = ?`).get(SESSION),
     ).toBeUndefined();
 
     appendWithCertificate(msg("e3", "e2", "user", "three"), 2);
@@ -1650,7 +1650,7 @@ describe("gateway chat history index switch-marker rendering", () => {
     data: { timestamp: 1748772000000, thinkingLevel },
   });
   const kinds = (messages: unknown[]): (string | undefined)[] =>
-    messages.map((m) => (m as { __openclaw?: { kind?: string } }).__openclaw?.kind);
+    messages.map((m) => (m as { __playerOne?: { kind?: string } }).__playerOne?.kind);
 
   it("renders no divider for session-open overrides followed by same-value run snapshots", () => {
     writeTranscript([
@@ -1695,9 +1695,9 @@ describe("gateway chat history index switch-marker rendering", () => {
     expect(kinds(page.messages)).toEqual([undefined, undefined, "thinking_level_change", undefined]);
     const divider = page.messages[2] as {
       content: { text: string }[];
-      __openclaw?: { thinkingLevel?: string };
+      __playerOne?: { thinkingLevel?: string };
     };
-    expect(divider.__openclaw?.thinkingLevel).toBe("medium");
+    expect(divider.__playerOne?.thinkingLevel).toBe("medium");
     expect(divider.content[0].text).toBe("Effort → medium");
   });
 
@@ -1716,11 +1716,11 @@ describe("gateway chat history index switch-marker rendering", () => {
     expect(kinds(page.messages)).toEqual([undefined, undefined, "model_change", undefined, undefined]);
     const divider = page.messages[2] as {
       content: { text: string }[];
-      __openclaw?: { modelId?: string; credentialType?: string; thinkingLevel?: string };
+      __playerOne?: { modelId?: string; credentialType?: string; thinkingLevel?: string };
     };
-    expect(divider.__openclaw?.modelId).toBe("grok-4.3");
-    expect(divider.__openclaw?.credentialType).toBe("oauth");
-    expect(divider.__openclaw?.thinkingLevel).toBe("high");
+    expect(divider.__playerOne?.modelId).toBe("grok-4.3");
+    expect(divider.__playerOne?.credentialType).toBe("oauth");
+    expect(divider.__playerOne?.thinkingLevel).toBe("high");
     expect(divider.content[0].text).toBe("Switched to grok-4.3 · effort high");
   });
 
@@ -1743,7 +1743,7 @@ describe("gateway chat history index switch-marker rendering", () => {
     // from its adjacent absorbed partner.
     const mid = readHistoryPage(SESSION, transcriptPath, { limit: 2, before: 7 });
     expect(kinds(mid.messages)).toEqual(["model_change"]);
-    expect((mid.messages[0] as { __openclaw?: { thinkingLevel?: string } }).__openclaw?.thinkingLevel).toBe("high");
+    expect((mid.messages[0] as { __playerOne?: { thinkingLevel?: string } }).__playerOne?.thinkingLevel).toBe("high");
   });
 
   it("stamps a model-only switch with the level already in effect", () => {
@@ -1759,9 +1759,9 @@ describe("gateway chat history index switch-marker rendering", () => {
     expect(kinds(page.messages)).toEqual([undefined, undefined, "model_change", undefined]);
     const divider = page.messages[2] as {
       content: { text: string }[];
-      __openclaw?: { thinkingLevel?: string };
+      __playerOne?: { thinkingLevel?: string };
     };
-    expect(divider.__openclaw?.thinkingLevel).toBe("medium");
+    expect(divider.__playerOne?.thinkingLevel).toBe("medium");
     expect(divider.content[0].text).toBe("Switched to gpt-5.5 · effort medium");
   });
 
@@ -1780,9 +1780,9 @@ describe("gateway chat history index switch-marker rendering", () => {
     expect(kinds(page.messages)).toEqual([undefined, undefined, "model_change", undefined]);
     const divider = page.messages[2] as {
       content: { text: string }[];
-      __openclaw?: { initiatedBy?: string };
+      __playerOne?: { initiatedBy?: string };
     };
-    expect(divider.__openclaw?.initiatedBy).toBe("agent");
+    expect(divider.__playerOne?.initiatedBy).toBe("agent");
     expect(divider.content[0].text).toBe("Switched to deepseek-v4-flash · effort medium · by the agent");
   });
 
@@ -1798,9 +1798,9 @@ describe("gateway chat history index switch-marker rendering", () => {
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
     const divider = page.messages[2] as {
       content: { text: string }[];
-      __openclaw?: { initiatedBy?: string };
+      __playerOne?: { initiatedBy?: string };
     };
-    expect(divider.__openclaw?.initiatedBy).toBeUndefined();
+    expect(divider.__playerOne?.initiatedBy).toBeUndefined();
     expect(divider.content[0].text).toBe("Switched to gpt-5.5 · effort medium");
   });
 
@@ -1998,7 +1998,7 @@ describe("gateway chat history index", () => {
 
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, maxBytes: 1200 });
     expect(page.messages).toHaveLength(1);
-    expect(page.messages[0]).toMatchObject({ __openclaw: { seq: 3 } });
+    expect(page.messages[0]).toMatchObject({ __playerOne: { seq: 3 } });
     expect(page).toMatchObject({ hasMore: true, oldestSeq: 3, latestSeq: 3 });
     expect(Buffer.byteLength(JSON.stringify(page.messages), "utf8")).toBeLessThanOrEqual(1200);
   });
@@ -2010,7 +2010,7 @@ describe("gateway chat history index", () => {
     expect(page.messages).toHaveLength(1);
     expect(page.messages[0]).toMatchObject({
       role: "assistant",
-      __openclaw: { seq: 1, truncated: true, reason: "oversized" },
+      __playerOne: { seq: 1, truncated: true, reason: "oversized" },
     });
     expect(Buffer.byteLength(JSON.stringify(page.messages), "utf8")).toBeLessThan(
       CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES,
@@ -2058,7 +2058,7 @@ describe("gateway chat history index turn-aligned backward windows", () => {
       role: "user",
       content: [{ type: "text", text: "[system] Context for this turn." }],
       provenance: { kind: "internal_system" },
-      openclawSystem: { type: "agent-turn-context" },
+      playerOneSystem: { type: "agent-turn-context" },
       timestamp: TS,
     },
   });
@@ -2073,7 +2073,7 @@ describe("gateway chat history index turn-aligned backward windows", () => {
       role: "user",
       content: [{ type: "text", text: `[system] ${text}` }],
       provenance: { kind: "internal_system" },
-      openclawSystem: { type, severity: "info", forwardToModel: true },
+      playerOneSystem: { type, severity: "info", forwardToModel: true },
       timestamp: TS,
     },
   });
@@ -2139,10 +2139,10 @@ describe("gateway chat history index turn-aligned backward windows", () => {
         id: "s1",
         parentId: "e2",
         type: "custom_message",
-        customType: "openclaw.mid_turn_message",
+        customType: "player-one.mid_turn_message",
         display: false,
         content: "model-only envelope",
-        details: { source: "operator", displayText: "make it blue", openclawTurn: 2 },
+        details: { source: "operator", displayText: "make it blue", playerOneTurn: 2 },
         timestamp: TS,
       },
       toolResult("e3", "s1", "call-1", "the notes"),
@@ -2476,9 +2476,9 @@ describe("gateway chat history usage ledger", () => {
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
     const ledgers = page.messages
       .filter((message) => (message as { role?: string }).role === "assistant")
-      .map((message) => (message as { __openclaw?: { usageLedger?: unknown } }).__openclaw?.usageLedger);
+      .map((message) => (message as { __playerOne?: { usageLedger?: unknown } }).__playerOne?.usageLedger);
 
-    expect(page.easySessionVersion).toBe(1);
+    expect(page.playerOneSessionVersion).toBe(1);
     expect(ledgers).toEqual([
       {
         version: 1,
@@ -2510,15 +2510,15 @@ describe("gateway chat history usage ledger", () => {
     ]);
 
     const legacyRead = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
-    expect(legacyRead).not.toHaveProperty("easySessionVersion");
+    expect(legacyRead).not.toHaveProperty("playerOneSessionVersion");
 
     const supportedRead = readHistoryPage(SESSION, transcriptPath, {
       limit: 100,
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
-    expect(supportedRead.easySessionVersion).toBe(1);
+    expect(supportedRead.playerOneSessionVersion).toBe(1);
     expect(supportedRead.messages[0]).toMatchObject({
-      __openclaw: {
+      __playerOne: {
         usageLedger: {
           version: 1,
           epoch: 0,
@@ -2540,9 +2540,9 @@ describe("gateway chat history usage ledger", () => {
     ]);
 
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
-    const assistant = page.messages[0] as { __openclaw?: Record<string, unknown> };
-    expect(page).not.toHaveProperty("easySessionVersion");
-    expect(assistant.__openclaw).not.toHaveProperty("usageLedger");
+    const assistant = page.messages[0] as { __playerOne?: Record<string, unknown> };
+    expect(page).not.toHaveProperty("playerOneSessionVersion");
+    expect(assistant.__playerOne).not.toHaveProperty("usageLedger");
   });
 
   it("keeps OpenAI-compatible cached tokens exclusive from uncached input", () => {
@@ -2556,7 +2556,7 @@ describe("gateway chat history usage ledger", () => {
 
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
     expect(page.messages[0]).toMatchObject({
-      __openclaw: {
+      __playerOne: {
         usageLedger: {
           version: 1,
           epoch: 0,
@@ -2588,7 +2588,7 @@ describe("gateway chat history usage ledger", () => {
     );
 
     const appended = readHistoryPage(SESSION, transcriptPath, { limit: 1 });
-    const appendedLedger = (appended.messages[0] as { __openclaw?: { usageLedger?: unknown } }).__openclaw?.usageLedger;
+    const appendedLedger = (appended.messages[0] as { __playerOne?: { usageLedger?: unknown } }).__playerOne?.usageLedger;
     expect(appendedLedger).toEqual({
       version: 1,
       epoch: 0,
@@ -2614,8 +2614,8 @@ describe("gateway chat history usage ledger", () => {
     );
     const appendedAfterCompaction = readHistoryPage(SESSION, transcriptPath, { limit: 1 });
     const appendedAfterCompactionLedger = (
-      appendedAfterCompaction.messages[0] as { __openclaw?: { usageLedger?: unknown } }
-    ).__openclaw?.usageLedger;
+      appendedAfterCompaction.messages[0] as { __playerOne?: { usageLedger?: unknown } }
+    ).__playerOne?.usageLedger;
     expect(appendedAfterCompactionLedger).toEqual({
       version: 1,
       epoch: 1,
@@ -2624,7 +2624,7 @@ describe("gateway chat history usage ledger", () => {
 
     dropIndex(SESSION);
     const rebuilt = readHistoryPage(SESSION, transcriptPath, { limit: 1 });
-    expect((rebuilt.messages[0] as { __openclaw?: { usageLedger?: unknown } }).__openclaw?.usageLedger).toEqual(
+    expect((rebuilt.messages[0] as { __playerOne?: { usageLedger?: unknown } }).__playerOne?.usageLedger).toEqual(
       appendedAfterCompactionLedger,
     );
   });

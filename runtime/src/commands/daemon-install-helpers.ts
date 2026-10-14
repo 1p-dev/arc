@@ -1,7 +1,7 @@
 import { loadAuthProfileStoreForSecretsRuntime, type AuthProfileStore } from "../agents/auth-profiles.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { collectDurableServiceEnvVars } from "../config/state-dir-dotenv.js";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { resolveGatewayLaunchAgentLabel } from "../daemon/constants.js";
 import { resolveGatewayProgramArguments } from "../daemon/program-args.js";
 import { buildServiceEnvironment } from "../daemon/service-env.js";
@@ -46,7 +46,7 @@ function collectAuthProfileServiceEnvVars(params: {
 
 function buildGatewayInstallEnvironment(params: {
   env: Record<string, string | undefined>;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   authStore?: AuthProfileStore;
   serviceEnvironment: Record<string, string | undefined>;
 }): Record<string, string | undefined> {
@@ -72,7 +72,7 @@ export async function buildGatewayInstallPlan(params: {
   nodePath?: string;
   warn?: DaemonInstallWarnFn;
   /** Full config to extract env vars from (env vars + inline env keys). */
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   authStore?: AuthProfileStore;
 }): Promise<GatewayInstallPlan> {
   const { devMode, nodePath } = await resolveDaemonInstallRuntimeInputs({
@@ -97,17 +97,17 @@ export async function buildGatewayInstallPlan(params: {
   const serviceEnvironment = buildServiceEnvironment({
     env: params.env,
     port: params.port,
-    launchdLabel: process.platform === "darwin" ? resolveGatewayLaunchAgentLabel(params.env.EASY_PROFILE) : undefined,
+    launchdLabel: process.platform === "darwin" ? resolveGatewayLaunchAgentLabel(params.env.PLAYER_ONE_PROFILE) : undefined,
     // Keep npm/pnpm available to the service when the selected daemon node comes from
     // a version-manager bin directory that isn't covered by static PATH guesses.
     extraPathDirs: resolveDaemonNodeBinDir(nodePath),
   });
 
   // Merge env sources into the service environment in ascending priority:
-  //   1. ~/.openclaw/.env file vars  (lowest — user secrets / fallback keys)
-  //   2. Config env vars              (openclaw.json env.vars + inline keys)
+  //   1. ~/.1p/.env file vars  (lowest — user secrets / fallback keys)
+  //   2. Config env vars              (1p.json env.vars + inline keys)
   //   3. Auth-profile env refs        (credential store → env var lookups)
-  //   4. Service environment          (HOME, PATH, OPENCLAW_* — highest)
+  //   4. Service environment          (HOME, PATH, PLAYER_ONE_* — highest)
   return {
     programArguments,
     workingDirectory,
@@ -123,5 +123,5 @@ export async function buildGatewayInstallPlan(params: {
 export function gatewayInstallErrorHint(platform = process.platform): string {
   return platform === "win32"
     ? "Tip: native Windows now falls back to a per-user Startup-folder login item when Scheduled Task creation is denied; if install still fails, rerun from an elevated PowerShell or skip service install."
-    : `Tip: rerun \`${formatCliCommand("openclaw gateway install")}\` after fixing the error.`;
+    : `Tip: rerun \`${formatCliCommand("1p gateway install")}\` after fixing the error.`;
 }

@@ -23,7 +23,7 @@ export const systemHandlers: GatewayRequestHandlers = {
     );
   },
   /**
-   * Force a full runtime restart by touching `env.vars` in openclaw.json: an
+   * Force a full runtime restart by touching `env.vars` in 1p.json: an
    * env mutation matches no reload rule, so the config watcher falls through to
    * a restart instead of a hot reload.
    *
@@ -45,7 +45,7 @@ export const systemHandlers: GatewayRequestHandlers = {
             // env.vars changes match no reload rule, so they trigger a full runtime restart
             config.env ??= {};
             config.env.vars ??= {};
-            config.env.vars.EASY_RESTART_AT = new Date().toISOString();
+            config.env.vars.PLAYER_ONE_RESTART_AT = new Date().toISOString();
             return true;
           },
           { label: "gateway-restart-touch" },

@@ -39,7 +39,7 @@
 // 2 s at a time while the Backup tab was open (2026-10-02).
 
 import { relativeWithin } from "../canon/paths.js";
-import { getEasyBuildInfo } from "../platform/build-info.js";
+import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import type { FolderFileCounts } from "./entry-limit.js";
 import {
@@ -228,7 +228,7 @@ async function measureEntities(
   const master = await buildMasterManifest({
     exportId: "0".repeat(22),
     partCount: writer.openPartNumber,
-    platformVersion: getEasyBuildInfo().commit,
+    platformVersion: getPlayerOneBuildInfo().commit,
     actor: "estimate",
     options,
     projects,
@@ -387,10 +387,10 @@ export function setSizingLimitsForTests(limits: { queued?: number | null; timeLi
  */
 export const SIZING_PRIORITY = { estimate: 0, adminEstimate: 1, start: 2 } as const;
 
-/** Easy is already measuring as many backups as it queues: try again shortly. */
+/** Player One is already measuring as many backups as it queues: try again shortly. */
 export class SizingBusyError extends Error {
   constructor() {
-    super("Easy is already measuring other backups. Try again in a minute.");
+    super("Player One is already measuring other backups. Try again in a minute.");
     this.name = "SizingBusyError";
   }
 }

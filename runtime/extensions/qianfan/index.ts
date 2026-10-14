@@ -1,7 +1,7 @@
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
-import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
-import { buildSingleProviderApiKeyCatalog } from "easy/plugin-sdk/provider-catalog";
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
+import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
+import { buildSingleProviderApiKeyCatalog } from "player-one/plugin-sdk/provider-catalog";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
 import { applyQianfanConfig, applyQianfanTokenPlanConfig } from "./onboard.js";
 import {
   applyQianfanCompat,

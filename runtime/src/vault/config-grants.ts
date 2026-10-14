@@ -1,6 +1,6 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { coerceSecretRef } from "../config/types.secrets.js";
-import { isNativeEasyVaultRef } from "../secrets/runtime-shared.js";
+import { isNativePlayerOneVaultRef } from "../secrets/runtime-shared.js";
 import { discoverConfigSecretTargets } from "../secrets/target-registry.js";
 import { vaultConsumerForSecretPath } from "../secrets/vault-resolution.js";
 import type { VaultService } from "./service.js";
@@ -27,19 +27,19 @@ export type ConfigVaultGrantReconcileResult = {
 };
 
 /**
- * Find native Easy Vault refs that the runtime secret resolver can consume.
+ * Find native Player One Vault refs that the runtime secret resolver can consume.
  *
  * The target registry and consumer mapper are shared with runtime resolution so
  * account-scoped channels and plugin-specific consumers receive the exact
  * principal they later authorize as.
  */
-export function collectConfigVaultGrantTargets(config: EasyConfig): ConfigVaultGrantTarget[] {
+export function collectConfigVaultGrantTargets(config: PlayerOneConfig): ConfigVaultGrantTarget[] {
   const defaults = config.secrets?.defaults;
   const targets: ConfigVaultGrantTarget[] = [];
 
   for (const target of discoverConfigSecretTargets(config)) {
     const ref = coerceSecretRef(target.refValue, defaults) ?? coerceSecretRef(target.value, defaults);
-    if (!ref || !isNativeEasyVaultRef(ref)) {
+    if (!ref || !isNativePlayerOneVaultRef(ref)) {
       continue;
     }
     targets.push({
@@ -77,7 +77,7 @@ function authorizesProjectlessRuntimeUse(grant: VaultGrant, now: number): boolea
 export async function reconcileConfigVaultGrants(params: {
   getService: () => Promise<VaultService>;
   context: VaultAuthorizationContext;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   logger?: { info: (message: string) => void; warn: (message: string) => void };
 }): Promise<ConfigVaultGrantReconcileResult> {
   const targets = collectConfigVaultGrantTargets(params.config);

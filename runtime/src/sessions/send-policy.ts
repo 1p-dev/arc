@@ -1,5 +1,5 @@
 import { normalizeChatType } from "../channels/chat-type.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionChatType, SessionEntry } from "../config/sessions.js";
 import { deriveSessionChatType } from "./session-key-utils.js";
 
@@ -51,7 +51,7 @@ function deriveChatTypeFromKey(key?: string): SessionChatType | undefined {
 }
 
 export function resolveSendPolicy(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   entry?: SessionEntry;
   sessionKey?: string;
   channel?: string;

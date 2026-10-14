@@ -137,7 +137,7 @@ function answer(method: string, params: Record<string, unknown>, CHATS: ChatRow[
         identity: { contactId: "contact-ada", handle: "ada", displayName: "Ada Example", name: "Ada Example", description: "Operator" },
       };
     case "site.settings.get":
-      return { settings: { siteName: "Easy", siteDescription: "AI agent orchestration platform" } };
+      return { settings: { siteName: "Player One", siteDescription: "AI agent orchestration platform" } };
     case "usage.summary":
       return {
         totals: { input: 820_000, output: 380_000, cacheRead: 0, cacheWrite: 0, totalTokens: 1_200_000, totalCost: 4.2 },

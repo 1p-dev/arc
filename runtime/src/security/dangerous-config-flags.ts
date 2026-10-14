@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 /**
  * `gateway.controlUi.allowInsecureAuth` and
@@ -7,7 +7,7 @@ import type { EasyConfig } from "../config/config.js";
  * so an instance running them on is running the prescribed configuration and
  * has nothing to warn about. See config/gateway-control-ui-defaults.ts.
  */
-export function collectEnabledInsecureOrDangerousFlags(cfg: EasyConfig): string[] {
+export function collectEnabledInsecureOrDangerousFlags(cfg: PlayerOneConfig): string[] {
   const enabledFlags: string[] = [];
   if (cfg.gateway?.controlUi?.dangerouslyDisableDeviceAuth === true) {
     enabledFlags.push("gateway.controlUi.dangerouslyDisableDeviceAuth=true");

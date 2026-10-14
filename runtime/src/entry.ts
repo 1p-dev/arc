@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 1.2 env flip (2026-09-02): evaluate the canon env-alias mapping FIRST, so a
 // legacy-only environment (bare metal, an older daemon unit) reaches the
-// flipped EASY_* read sites before any import below can read one (cli/profile
+// flipped PLAYER_ONE_* read sites before any import below can read one (cli/profile
 // and the respawn plan read pair names at startup). Module evaluation order
 // follows import order; this line stays the first import.
 import "./canon/env-names.js";
@@ -17,17 +17,17 @@ import { normalizeWindowsArgv } from "./cli/windows-argv.js";
 import { buildCliRespawnPlan } from "./entry.respawn.js";
 import { installBootModuleTrace } from "./infra/boot-module-trace.js";
 import { recordCoreBootMark } from "./infra/core-boot-marks.js";
-import { ensureEasyExecMarkerOnProcess } from "./infra/easy-exec-env.js";
+import { ensurePlayerOneExecMarkerOnProcess } from "./infra/player-one-exec-env.js";
 import { isTruthyEnvValue, normalizeEnv } from "./infra/env.js";
 import { isMainModule } from "./infra/is-main.js";
 import { installProcessWarningFilter } from "./infra/warning-filter.js";
 import { attachChildProcessBridge } from "./process/child-process-bridge.js";
 
-// The boot marks' switch, read once: `EASY_BOOT_MARKS=1` (also true, yes, on)
+// The boot marks' switch, read once: `PLAYER_ONE_BOOT_MARKS=1` (also true, yes, on)
 // prints the `[core-boot]` marks; unset, a boot prints none of them. Its own
-// variable, not EASY_BOOT_TRACE (the per-module load firehose). Inline here
+// variable, not PLAYER_ONE_BOOT_TRACE (the per-module load firehose). Inline here
 // rather than imported from the tracer so the entry stays a small chunk.
-const BOOT_MARKS = /^(1|true|yes|on)$/i.test((process.env.EASY_BOOT_MARKS ?? "").trim());
+const BOOT_MARKS = /^(1|true|yes|on)$/i.test((process.env.PLAYER_ONE_BOOT_MARKS ?? "").trim());
 
 function shouldForceReadOnlyAuthStore(argv: string[]): boolean {
   const tokens = argv.slice(2).filter((token) => token.length > 0 && !token.startsWith("-"));
@@ -56,10 +56,10 @@ if (
 
   await installGaxiosFetchCompat();
   process.title = "openclaw";
-  ensureEasyExecMarkerOnProcess();
+  ensurePlayerOneExecMarkerOnProcess();
   installProcessWarningFilter();
   normalizeEnv();
-  // Loader-level boot module trace (EASY_BOOT_TRACE; off by default). Installed
+  // Loader-level boot module trace (PLAYER_ONE_BOOT_TRACE; off by default). Installed
   // here -- before the gateway runtime and team-orchestration plugin are
   // dynamically imported -- so it captures the whole boot graph from our loader.
   installBootModuleTrace();
@@ -68,7 +68,7 @@ if (
   // the bundle import below split it into node start, bundle load and the
   // rest, in the same `[core-boot]` shape. Inline on purpose: importing the
   // tracer here would pull its chunk into the entry. Behind the same switch as
-  // the tracer (`EASY_BOOT_MARKS=1`, read once at the top): off, none print.
+  // the tracer (`PLAYER_ONE_BOOT_MARKS=1`, read once at the top): off, none print.
   // Recorded on every boot for the boot timing summary; printed only with the switch.
   recordCoreBootMark("entry");
   if (BOOT_MARKS) {
@@ -83,7 +83,7 @@ if (
   }
 
   if (shouldForceReadOnlyAuthStore(process.argv)) {
-    process.env.EASY_AUTH_STORE_READONLY = "1";
+    process.env.PLAYER_ONE_AUTH_STORE_READONLY = "1";
   }
 
   if (process.argv.includes("--no-color")) {

@@ -2,7 +2,7 @@
 name: ttv-migration
 parent: ttv-core
 description: "Move a new customer's legacy data in safely — profile and back up the source, map fields, show a preview that flags bad formats and missing fields, get explicit UAT sign-off, then propose-first cutover with a tested rollback path."
-metadata: {"easy": {"emoji": "🗄️", "always": false}}
+metadata: {"player-one": {"emoji": "🗄️", "always": false}}
 disable-model-invocation: true
 ---
 

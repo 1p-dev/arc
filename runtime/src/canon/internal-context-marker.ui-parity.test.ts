@@ -36,8 +36,8 @@ describe("the internal-context marker, runtime and UI", () => {
   it("is the same three spellings on both sides, the neutral one emitted", () => {
     expect(INTERNAL_CONTEXT_MARKER).toBe("Runtime context (internal):");
     expect([...LEGACY_INTERNAL_CONTEXT_MARKERS]).toEqual([
-      "Easy runtime context (internal):",
-      "OpenClaw runtime context (internal):",
+      "Player One runtime context (internal):",
+      "Player One runtime context (internal):",
     ]);
     expect(ui.INTERNAL_CONTEXT_MARKER).toBe(INTERNAL_CONTEXT_MARKER);
     expect([...ui.LEGACY_INTERNAL_CONTEXT_MARKERS]).toEqual([...LEGACY_INTERNAL_CONTEXT_MARKERS]);

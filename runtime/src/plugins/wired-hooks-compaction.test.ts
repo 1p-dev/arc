@@ -154,14 +154,14 @@ describe("compaction hook wiring", () => {
     );
 
     expect(entries).toHaveLength(2);
-    const runningData = (entries[0]?.message.openclawSystem as { data?: { operationId?: string } } | undefined)?.data;
-    const completedData = (entries[1]?.message.openclawSystem as { data?: { operationId?: string } } | undefined)?.data;
+    const runningData = (entries[0]?.message.playerOneSystem as { data?: { operationId?: string } } | undefined)?.data;
+    const completedData = (entries[1]?.message.playerOneSystem as { data?: { operationId?: string } } | undefined)?.data;
     expect(runningData?.operationId).toMatch(/^run-durable:/);
     expect(completedData?.operationId).toBe(runningData?.operationId);
     expect(entries.map((entry) => entry.message)).toMatchObject([
       {
         content: "[system] Conversation compaction is in progress.",
-        openclawSystem: {
+        playerOneSystem: {
           type: "compaction",
           rollupKey: "compaction:status",
           modelContextLimit: 1,
@@ -176,7 +176,7 @@ describe("compaction hook wiring", () => {
         // The completed entry carries the model's instruction to continue
         // (ccc0d24aa, operator ruling 2026-09-16), not a bare status line.
         content: "[system] The conversation was compacted; continue where you left off.",
-        openclawSystem: {
+        playerOneSystem: {
           type: "compaction",
           data: {
             state: "completed",

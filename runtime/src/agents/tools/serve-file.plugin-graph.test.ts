@@ -1,5 +1,5 @@
 /**
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime `serve-file.ts` is
  * evaluated a SECOND time in a registry of its own.
  *
@@ -7,7 +7,7 @@
  * theoretical. The backup export mints a download token through
  * `serveFilePath`, and it does so in the PLUGIN's graph even though the backup
  * layer is runtime code: the plugin registers the backup RPCs through
- * `easy/plugin-sdk/easy-backup`, so `serve-file.ts` is reached along that
+ * `player-one/plugin-sdk/player-one-backup`, so `serve-file.ts` is reached along that
  * aliased path. Chunk 23's `/__files__` route serves the token from the other
  * side. If the two graphs held separate token stores,
  * every backup download would 404 with nothing in the logs to say why, and the
@@ -40,7 +40,7 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of the module in its graph.
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {

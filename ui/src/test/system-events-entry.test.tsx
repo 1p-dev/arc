@@ -31,7 +31,7 @@ type TimelineEntry = { id: string; content: unknown; createdAt?: Date; custom?: 
 const MODEL_CHANGE = {
   role: "system",
   content: "Switched model",
-  __openclaw: {
+  __playerOne: {
     id: "model-change-1",
     seq: 1,
     kind: "model_change",
@@ -51,26 +51,26 @@ const SYSTEM_EVENTS_ENTRY = {
     },
   ],
   provenance: { kind: "internal_system" },
-  openclawSystem: {
+  playerOneSystem: {
     type: "system-events",
     severity: "info",
     // What the runtime leaves the chat to show: not the model switch, which its divider shows.
     data: { events: [{ at: 1_790_000_005_000, text: "Slack reaction added: :+1: by Alice" }] },
   },
-  __openclaw: { id: "system-events-1", seq: 2 },
+  __playerOne: { id: "system-events-1", seq: 2 },
 };
 
 const userRow = (text: string, seq: number) => ({
   role: "user",
   timestamp: 1_790_000_010_000,
   content: [{ type: "text", text }],
-  __openclaw: { id: `user-${seq}`, seq },
+  __playerOne: { id: `user-${seq}`, seq },
 });
 
 const ASSISTANT = {
   role: "assistant",
   content: [{ type: "text", text: "Carrying on." }],
-  __openclaw: { id: "assistant-9", seq: 9 },
+  __playerOne: { id: "assistant-9", seq: 9 },
 };
 
 /** Every system row the thread draws, standalone or folded onto a message. */
@@ -148,7 +148,7 @@ describe("the model-switch divider and the queued system events", () => {
   it("draws nothing for an entry whose events are all shown by their own markers", () => {
     const entry = {
       ...SYSTEM_EVENTS_ENTRY,
-      openclawSystem: { ...SYSTEM_EVENTS_ENTRY.openclawSystem, data: { events: [] } },
+      playerOneSystem: { ...SYSTEM_EVENTS_ENTRY.playerOneSystem, data: { events: [] } },
     };
     const entries = timelineEntries([entry, userRow("hi", 3), ASSISTANT]).filter((item) => item.custom?.system);
     expect(entries).toHaveLength(1);

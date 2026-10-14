@@ -45,13 +45,13 @@ func releaseRegistration(now time.Time) contract.BrokerSessionRegistration {
 			ID: "session-release", BindingID: "binding-release", ItemID: "item-release",
 			ItemVersion: 1, PolicyEpoch: 1, BindingRevision: 1,
 			PrincipalID: "agent-release", RuntimeIdentity: "uid:22001",
-			Consumer: "easy-request", Purpose: "release test",
+			Consumer: "player-one-request", Purpose: "release test",
 			CreatedAt: created, LastUsedAt: created, IdleExpiresAt: created + 60_000, ExpiresAt: created + 120_000,
 		},
 		Binding: contract.UseBinding{
 			ID: "binding-release", ItemID: "item-release", CreatedItemVersion: 1,
 			PolicyEpoch: 1, Revision: 1, PrincipalType: "agent", PrincipalID: "agent-release",
-			Consumer: "easy-request", Purpose: "release test",
+			Consumer: "player-one-request", Purpose: "release test",
 			Policy: contract.HTTPPolicy{
 				Protocol: "http", Transport: "structured", Scheme: "https", Host: "api.example.com", Port: 443,
 				Methods: []string{"GET"}, PathPrefixes: []string{"/v1/"},

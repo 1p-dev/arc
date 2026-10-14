@@ -46,7 +46,7 @@ vi.mock("../../plugins/bundled-sources.js", () => ({
 }));
 
 vi.mock("../../plugins/loader.js", () => ({
-  loadEasyPlugins: vi.fn(),
+  loadPlayerOnePlugins: vi.fn(),
 }));
 
 const clearPluginManifestRegistryCache = vi.fn();
@@ -56,8 +56,8 @@ vi.mock("../../plugins/manifest-registry.js", () => ({
 
 import fs from "node:fs";
 import type { ChannelPluginCatalogEntry } from "../../channels/plugins/catalog.js";
-import type { EasyConfig } from "../../config/config.js";
-import { loadEasyPlugins } from "../../plugins/loader.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { loadPlayerOnePlugins } from "../../plugins/loader.js";
 import { createEmptyPluginRegistry } from "../../plugins/registry.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import type { WizardPrompter } from "../../wizard/prompts.js";
@@ -81,7 +81,7 @@ const baseEntry: ChannelPluginCatalogEntry = {
     blurb: "Test",
   },
   install: {
-    npmSpec: "@openclaw/zalo",
+    npmSpec: "@player-one/zalo",
     localPath: "extensions/zalo",
   },
 };
@@ -103,7 +103,7 @@ async function runInitialValueForChannel(channel: "dev" | "beta") {
   const runtime = makeRuntime();
   const select = vi.fn((async <T extends string>() => "skip" as T) as WizardPrompter["select"]);
   const prompter = makePrompter({ select: select as unknown as WizardPrompter["select"] });
-  const cfg: EasyConfig = { update: { channel } };
+  const cfg: PlayerOneConfig = { update: { channel } };
   mockRepoLocalPathExists();
 
   await ensureChannelSetupPluginInstalled({
@@ -129,7 +129,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
     const prompter = makePrompter({
       select: vi.fn(async () => "npm") as WizardPrompter["select"],
     });
-    const cfg: EasyConfig = { plugins: { allow: ["other"] } };
+    const cfg: PlayerOneConfig = { plugins: { allow: ["other"] } };
     vi.mocked(fs.existsSync).mockReturnValue(false);
     installPluginFromNpmSpec.mockResolvedValue({
       ok: true,
@@ -149,9 +149,9 @@ describe("ensureChannelSetupPluginInstalled", () => {
     expect(result.cfg.plugins?.entries?.zalo?.enabled).toBe(true);
     expect(result.cfg.plugins?.allow).toContain("zalo");
     expect(result.cfg.plugins?.installs?.zalo?.source).toBe("npm");
-    expect(result.cfg.plugins?.installs?.zalo?.spec).toBe("@openclaw/zalo");
+    expect(result.cfg.plugins?.installs?.zalo?.spec).toBe("@player-one/zalo");
     expect(result.cfg.plugins?.installs?.zalo?.installPath).toBe("/tmp/zalo");
-    expect(installPluginFromNpmSpec).toHaveBeenCalledWith(expect.objectContaining({ spec: "@openclaw/zalo" }));
+    expect(installPluginFromNpmSpec).toHaveBeenCalledWith(expect.objectContaining({ spec: "@player-one/zalo" }));
   });
 
   it("uses local path when selected", async () => {
@@ -159,7 +159,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
     const prompter = makePrompter({
       select: vi.fn(async () => "local") as WizardPrompter["select"],
     });
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     mockRepoLocalPathExists();
 
     const result = await ensureChannelSetupPluginInstalled({
@@ -178,7 +178,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
     const prompter = makePrompter({
       select: vi.fn(async () => "local") as WizardPrompter["select"],
     });
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     mockRepoLocalPathExists();
 
     const result = await ensureChannelSetupPluginInstalled({
@@ -186,15 +186,15 @@ describe("ensureChannelSetupPluginInstalled", () => {
       entry: {
         ...baseEntry,
         id: "teams",
-        pluginId: "@openclaw/msteams-plugin",
+        pluginId: "@player-one/msteams-plugin",
       },
       prompter,
       runtime,
     });
 
     expect(result.installed).toBe(true);
-    expect(result.pluginId).toBe("@openclaw/msteams-plugin");
-    expect(result.cfg.plugins?.entries?.["@openclaw/msteams-plugin"]?.enabled).toBe(true);
+    expect(result.pluginId).toBe("@player-one/msteams-plugin");
+    expect(result.cfg.plugins?.entries?.["@player-one/msteams-plugin"]?.enabled).toBe(true);
   });
 
   it("defaults to local on dev channel when local path exists", async () => {
@@ -209,7 +209,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
     const runtime = makeRuntime();
     const select = vi.fn((async <T extends string>() => "skip" as T) as WizardPrompter["select"]);
     const prompter = makePrompter({ select: select as unknown as WizardPrompter["select"] });
-    const cfg: EasyConfig = { update: { channel: "beta" } };
+    const cfg: PlayerOneConfig = { update: { channel: "beta" } };
     vi.mocked(fs.existsSync).mockReturnValue(false);
     resolveBundledPluginSources.mockReturnValue(
       new Map([
@@ -217,8 +217,8 @@ describe("ensureChannelSetupPluginInstalled", () => {
           "zalo",
           {
             pluginId: "zalo",
-            localPath: "/opt/openclaw/extensions/zalo",
-            npmSpec: "@openclaw/zalo",
+            localPath: "/opt/player-one/extensions/zalo",
+            npmSpec: "@player-one/zalo",
           },
         ],
       ]),
@@ -237,7 +237,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
         options: expect.arrayContaining([
           expect.objectContaining({
             value: "local",
-            hint: "/opt/openclaw/extensions/zalo",
+            hint: "/opt/player-one/extensions/zalo",
           }),
         ]),
       }),
@@ -248,7 +248,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
     const runtime = makeRuntime();
     const select = vi.fn((async <T extends string>() => "skip" as T) as WizardPrompter["select"]);
     const prompter = makePrompter({ select: select as unknown as WizardPrompter["select"] });
-    const cfg: EasyConfig = { update: { channel: "beta" } };
+    const cfg: PlayerOneConfig = { update: { channel: "beta" } };
     vi.mocked(fs.existsSync).mockReturnValue(false);
     resolveBundledPluginSources.mockReturnValue(
       new Map([
@@ -256,8 +256,8 @@ describe("ensureChannelSetupPluginInstalled", () => {
           "whatsapp",
           {
             pluginId: "whatsapp",
-            localPath: "/opt/openclaw/extensions/whatsapp",
-            npmSpec: "@openclaw/whatsapp",
+            localPath: "/opt/player-one/extensions/whatsapp",
+            npmSpec: "@player-one/whatsapp",
           },
         ],
       ]),
@@ -307,7 +307,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
       note,
       confirm,
     });
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     mockRepoLocalPathExists();
     installPluginFromNpmSpec.mockResolvedValue({
       ok: false,
@@ -328,43 +328,43 @@ describe("ensureChannelSetupPluginInstalled", () => {
 
   it("clears the manifest registry cache, and with it discovery, before reloading the setup plugin registry", () => {
     const runtime = makeRuntime();
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
 
     reloadChannelSetupPluginRegistry({
       cfg,
       runtime,
-      workspaceDir: "/tmp/openclaw-workspace",
+      workspaceDir: "/tmp/player-one-workspace",
     });
 
     expect(clearPluginManifestRegistryCache).toHaveBeenCalledTimes(1);
-    expect(loadEasyPlugins).toHaveBeenCalledWith(
+    expect(loadPlayerOnePlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         config: cfg,
-        workspaceDir: "/tmp/openclaw-workspace",
+        workspaceDir: "/tmp/player-one-workspace",
         cache: false,
         includeSetupOnlyChannelPlugins: true,
       }),
     );
     expect(clearPluginManifestRegistryCache.mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(loadEasyPlugins).mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+      vi.mocked(loadPlayerOnePlugins).mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
   });
 
   it("scopes channel reloads when setup starts from an empty registry", () => {
     const runtime = makeRuntime();
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
 
     reloadChannelSetupPluginRegistryForChannel({
       cfg,
       runtime,
       channel: "telegram",
-      workspaceDir: "/tmp/openclaw-workspace",
+      workspaceDir: "/tmp/player-one-workspace",
     });
 
-    expect(loadEasyPlugins).toHaveBeenCalledWith(
+    expect(loadPlayerOnePlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         config: cfg,
-        workspaceDir: "/tmp/openclaw-workspace",
+        workspaceDir: "/tmp/player-one-workspace",
         cache: false,
         onlyPluginIds: ["telegram"],
         includeSetupOnlyChannelPlugins: true,
@@ -374,7 +374,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
 
   it("keeps full reloads when the active plugin registry is already populated", () => {
     const runtime = makeRuntime();
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const registry = createEmptyPluginRegistry();
     registry.plugins.push({
       id: "loaded",
@@ -405,10 +405,10 @@ describe("ensureChannelSetupPluginInstalled", () => {
       cfg,
       runtime,
       channel: "telegram",
-      workspaceDir: "/tmp/openclaw-workspace",
+      workspaceDir: "/tmp/player-one-workspace",
     });
 
-    expect(loadEasyPlugins).toHaveBeenCalledWith(
+    expect(loadPlayerOnePlugins).toHaveBeenCalledWith(
       expect.not.objectContaining({
         onlyPluginIds: expect.anything(),
       }),
@@ -417,19 +417,19 @@ describe("ensureChannelSetupPluginInstalled", () => {
 
   it("can load a channel-scoped snapshot without activating the global registry", () => {
     const runtime = makeRuntime();
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
 
     loadChannelSetupPluginRegistrySnapshotForChannel({
       cfg,
       runtime,
       channel: "telegram",
-      workspaceDir: "/tmp/openclaw-workspace",
+      workspaceDir: "/tmp/player-one-workspace",
     });
 
-    expect(loadEasyPlugins).toHaveBeenCalledWith(
+    expect(loadPlayerOnePlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         config: cfg,
-        workspaceDir: "/tmp/openclaw-workspace",
+        workspaceDir: "/tmp/player-one-workspace",
         cache: false,
         onlyPluginIds: ["telegram"],
         includeSetupOnlyChannelPlugins: true,
@@ -440,22 +440,22 @@ describe("ensureChannelSetupPluginInstalled", () => {
 
   it("scopes snapshots by plugin id when channel and plugin ids differ", () => {
     const runtime = makeRuntime();
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
 
     loadChannelSetupPluginRegistrySnapshotForChannel({
       cfg,
       runtime,
       channel: "msteams",
-      pluginId: "@openclaw/msteams-plugin",
-      workspaceDir: "/tmp/openclaw-workspace",
+      pluginId: "@player-one/msteams-plugin",
+      workspaceDir: "/tmp/player-one-workspace",
     });
 
-    expect(loadEasyPlugins).toHaveBeenCalledWith(
+    expect(loadPlayerOnePlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         config: cfg,
-        workspaceDir: "/tmp/openclaw-workspace",
+        workspaceDir: "/tmp/player-one-workspace",
         cache: false,
-        onlyPluginIds: ["@openclaw/msteams-plugin"],
+        onlyPluginIds: ["@player-one/msteams-plugin"],
         includeSetupOnlyChannelPlugins: true,
         activate: false,
       }),

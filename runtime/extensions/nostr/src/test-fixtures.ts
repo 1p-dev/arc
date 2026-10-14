@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../api.js";
+import type { PlayerOneConfig } from "../api.js";
 import type { ResolvedNostrAccount } from "./types.js";
 
 export const TEST_HEX_PRIVATE_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

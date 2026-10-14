@@ -1,7 +1,7 @@
 ---
 name: cfo-core
 description: "The always-applies fractional-CFO operating method — the advisory and proposal-first gates, the runway-first order every engagement runs on, and the router to each branch."
-metadata: {"easy": {"emoji": "💼", "always": false}}
+metadata: {"player-one": {"emoji": "💼", "always": false}}
 disable-model-invocation: true
 ---
 

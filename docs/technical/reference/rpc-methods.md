@@ -13,7 +13,7 @@ A stock installation answers 599 of them in 82 families, where a family is the p
 | Origin | Count | Where |
 |---|---|---|
 | Core handler groups | 444 | Handler maps under `runtime/src/gateway/server-methods/` and a few beside the subsystem they belong to, composed into `coreGatewayHandlers` by `runtime/src/gateway/server-methods.ts` |
-| The platform registration | 149 | `installEasyRegistrations` in `runtime/src/gateway/easy-registrations/install.ts`, which registers into the same map at startup; the ordered census is `registration-order.json` beside it |
+| The platform registration | 149 | `installPlayerOneRegistrations` in `runtime/src/gateway/player-one-registrations/install.ts`, which registers into the same map at startup; the ordered census is `registration-order.json` beside it |
 | The WebSocket layer | 6 | Built with runtime dependencies in `runtime/src/gateway/server.impl.ts` and passed to the socket as `extraHandlers` |
 | Loaded plugins | varies | A plugin's own `registerGatewayMethod` calls, added after the list above is snapshotted |
 
@@ -187,22 +187,22 @@ Setting things up is normally done by asking the assistant rather than by callin
 
 | Method | Scope | Role | Registered by | Description |
 |---|---|---|---|---|
-| `contacts.channels.add` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.channels.delete` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.channels.update` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.create` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.delete` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.findByAddress` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.findProviderForAddress` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.get` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.list` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.lists.create` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.lists.delete` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.lists.get` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.lists.getByName` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.lists.list` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.lists.update` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
-| `contacts.update` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.channels.add` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.channels.delete` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.channels.update` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.create` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.delete` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.findByAddress` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.findProviderForAddress` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.get` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.list` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.lists.create` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.lists.delete` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.lists.get` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.lists.getByName` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.lists.list` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.lists.update` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
+| `contacts.update` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsGateway.ts` |  |
 
 ## `context_connections`
 
@@ -310,66 +310,66 @@ Setting things up is normally done by asking the assistant rather than by callin
 
 | Method | Scope | Role | Registered by | Description |
 |---|---|---|---|---|
-| `flow.build` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.builds.cleanup` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.builds.get` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.builds.list` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.conversation-locks.clear` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` | Force-release conversation locks. |
-| `flow.conversation-locks.list` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.events.emit` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.events.list` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providerState.delete` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providerState.get` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providerState.set` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providers.approval` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providers.events` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providers.get` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providers.killAll` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providers.list` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providers.register` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providers.restart` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providers.runs` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providers.sample` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providers.setState` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providers.start` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.providers.stop` | `operator.write` |  | `gateway/easy-registrations/flowProviderRuntime.ts` |  |
-| `flow.runs.clear` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runs.events` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runs.get` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runs.list` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runs.start` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runs.stop` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.askAgent` | `operator.write` |  | `gateway/easy-registrations/runtime/asks.ts` |  |
-| `flow.runtime.askFlow` | `operator.write` |  | `gateway/easy-registrations/runtime/asks.ts` |  |
-| `flow.runtime.askHuman` | `operator.write` |  | `gateway/easy-registrations/runtime/askHuman.ts` |  |
-| `flow.runtime.asks.list` | `operator.write` |  | `gateway/easy-registrations/runtime/asks.ts` |  |
-| `flow.runtime.awaitRegister` | `operator.write` |  | `gateway/easy-registrations/runtime/verbs.ts` |  |
-| `flow.runtime.callAgent` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.capabilities` | `operator.write` |  | `gateway/easy-registrations/install.ts` |  |
-| `flow.runtime.contacts.find` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsVerbs.ts` |  |
-| `flow.runtime.contacts.findByAddress` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsVerbs.ts` | Reverse lookup. |
-| `flow.runtime.contacts.get` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsVerbs.ts` |  |
-| `flow.runtime.contacts.primary` | `operator.write` |  | `gateway/easy-registrations/runtime/contactsVerbs.ts` |  |
-| `flow.runtime.credentials.release` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.credentials.request` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.credentials.use` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.doctor` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.emitEvent` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.heartbeat` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.injectIntoSession` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` | Inject a message into another agent session and wake it. |
-| `flow.runtime.log` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.notifyHuman` | `operator.write` |  | `gateway/easy-registrations/runtime/askHuman.ts` |  |
-| `flow.runtime.saveResult` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.setProgress` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.skills.resolve` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.state.delete` | `operator.write` |  | `gateway/easy-registrations/runtime/verbs.ts` |  |
-| `flow.runtime.state.get` | `operator.write` |  | `gateway/easy-registrations/runtime/verbs.ts` |  |
-| `flow.runtime.state.set` | `operator.write` |  | `gateway/easy-registrations/runtime/verbs.ts` |  |
-| `flow.runtime.tools.call` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.tools.describe` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.tools.list` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.tools.probe` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
-| `flow.runtime.updateStatus` | `operator.write` |  | `gateway/easy-registrations/flowRuntimeGateway.ts` |  |
+| `flow.build` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.builds.cleanup` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.builds.get` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.builds.list` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.conversation-locks.clear` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` | Force-release conversation locks. |
+| `flow.conversation-locks.list` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.events.emit` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.events.list` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providerState.delete` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providerState.get` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providerState.set` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providers.approval` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providers.events` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providers.get` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providers.killAll` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providers.list` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providers.register` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providers.restart` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providers.runs` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providers.sample` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providers.setState` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providers.start` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.providers.stop` | `operator.write` |  | `gateway/player-one-registrations/flowProviderRuntime.ts` |  |
+| `flow.runs.clear` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runs.events` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runs.get` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runs.list` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runs.start` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runs.stop` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.askAgent` | `operator.write` |  | `gateway/player-one-registrations/runtime/asks.ts` |  |
+| `flow.runtime.askFlow` | `operator.write` |  | `gateway/player-one-registrations/runtime/asks.ts` |  |
+| `flow.runtime.askHuman` | `operator.write` |  | `gateway/player-one-registrations/runtime/askHuman.ts` |  |
+| `flow.runtime.asks.list` | `operator.write` |  | `gateway/player-one-registrations/runtime/asks.ts` |  |
+| `flow.runtime.awaitRegister` | `operator.write` |  | `gateway/player-one-registrations/runtime/verbs.ts` |  |
+| `flow.runtime.callAgent` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.capabilities` | `operator.write` |  | `gateway/player-one-registrations/install.ts` |  |
+| `flow.runtime.contacts.find` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsVerbs.ts` |  |
+| `flow.runtime.contacts.findByAddress` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsVerbs.ts` | Reverse lookup. |
+| `flow.runtime.contacts.get` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsVerbs.ts` |  |
+| `flow.runtime.contacts.primary` | `operator.write` |  | `gateway/player-one-registrations/runtime/contactsVerbs.ts` |  |
+| `flow.runtime.credentials.release` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.credentials.request` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.credentials.use` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.doctor` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.emitEvent` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.heartbeat` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.injectIntoSession` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` | Inject a message into another agent session and wake it. |
+| `flow.runtime.log` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.notifyHuman` | `operator.write` |  | `gateway/player-one-registrations/runtime/askHuman.ts` |  |
+| `flow.runtime.saveResult` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.setProgress` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.skills.resolve` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.state.delete` | `operator.write` |  | `gateway/player-one-registrations/runtime/verbs.ts` |  |
+| `flow.runtime.state.get` | `operator.write` |  | `gateway/player-one-registrations/runtime/verbs.ts` |  |
+| `flow.runtime.state.set` | `operator.write` |  | `gateway/player-one-registrations/runtime/verbs.ts` |  |
+| `flow.runtime.tools.call` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.tools.describe` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.tools.list` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.tools.probe` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
+| `flow.runtime.updateStatus` | `operator.write` |  | `gateway/player-one-registrations/flowRuntimeGateway.ts` |  |
 
 ## `flowEditor`
 
@@ -382,24 +382,24 @@ Setting things up is normally done by asking the assistant rather than by callin
 | Method | Scope | Role | Registered by | Description |
 |---|---|---|---|---|
 | `flowdown.cancelRun` | `operator.write` |  | `flowdown/rpc.ts` |  |
-| `flowdown.checkCapabilities` | `operator.write` |  | `gateway/easy-registrations/install.ts` |  |
-| `flowdown.dispatch_channel_event` | `operator.write` |  | `gateway/easy-registrations/flowTriggerRuntime.ts` |  |
+| `flowdown.checkCapabilities` | `operator.write` |  | `gateway/player-one-registrations/install.ts` |  |
+| `flowdown.dispatch_channel_event` | `operator.write` |  | `gateway/player-one-registrations/flowTriggerRuntime.ts` |  |
 | `flowdown.getRun` | `operator.write` |  | `flowdown/rpc.ts` |  |
 | `flowdown.getRunEvents` | `operator.write` |  | `flowdown/rpc.ts` |  |
 | `flowdown.getRunTree` | `operator.write` |  | `flowdown/rpc.ts` |  |
 | `flowdown.invalidateFlowIndex` | `operator.write` |  | `flowdown/rpc.ts` | Drop the flow registry cache for a workspace (e.g. after the LLM writes a new flow file). |
-| `flowdown.lint` | `operator.write` |  | `gateway/easy-registrations/install.ts` |  |
+| `flowdown.lint` | `operator.write` |  | `gateway/player-one-registrations/install.ts` |  |
 | `flowdown.listFlows` | `operator.write` |  | `flowdown/rpc.ts` | Flow definitions (walks workspace flows/ dirs + joins triggers). |
 | `flowdown.listRuns` | `operator.write` |  | `flowdown/rpc.ts` |  |
 | `flowdown.resolveFlow` | `operator.write` |  | `flowdown/rpc.ts` | Resolve a flow name (or workspace-relative path) to a concrete file using the same registry the engine uses at runtime. |
 | `flowdown.respondToWait` | `operator.write` |  | `flowdown/rpc.ts` |  |
 | `flowdown.startRun` | `operator.write` |  | `flowdown/rpc.ts` |  |
-| `flowdown.triggers.killAll` | `operator.write` |  | `gateway/easy-registrations/flowTriggerRuntime.ts` |  |
-| `flowdown.triggers.list` | `operator.write` |  | `gateway/easy-registrations/flowTriggerRuntime.ts` |  |
-| `flowdown.triggers.reregisterFlow` | `operator.write` |  | `gateway/easy-registrations/flowTriggerRuntime.ts` |  |
-| `flowdown.triggers.setState` | `operator.write` |  | `gateway/easy-registrations/flowTriggerRuntime.ts` |  |
-| `flowdown.triggers.testFire` | `operator.write` |  | `gateway/easy-registrations/flowTriggerRuntime.ts` |  |
-| `flowdown.triggers.unregisterFlow` | `operator.write` |  | `gateway/easy-registrations/flowTriggerRuntime.ts` |  |
+| `flowdown.triggers.killAll` | `operator.write` |  | `gateway/player-one-registrations/flowTriggerRuntime.ts` |  |
+| `flowdown.triggers.list` | `operator.write` |  | `gateway/player-one-registrations/flowTriggerRuntime.ts` |  |
+| `flowdown.triggers.reregisterFlow` | `operator.write` |  | `gateway/player-one-registrations/flowTriggerRuntime.ts` |  |
+| `flowdown.triggers.setState` | `operator.write` |  | `gateway/player-one-registrations/flowTriggerRuntime.ts` |  |
+| `flowdown.triggers.testFire` | `operator.write` |  | `gateway/player-one-registrations/flowTriggerRuntime.ts` |  |
+| `flowdown.triggers.unregisterFlow` | `operator.write` |  | `gateway/player-one-registrations/flowTriggerRuntime.ts` |  |
 
 ## `fold`
 
@@ -1016,13 +1016,13 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 
 | Method | Scope | Role | Registered by | Description |
 |---|---|---|---|---|
-| `webhook.consumer.revoke` | `operator.write` |  | `gateway/easy-registrations/webhooks/webhookVerbs.ts` | Consumer (non-flow subscription) revoke. |
+| `webhook.consumer.revoke` | `operator.write` |  | `gateway/player-one-registrations/webhooks/webhookVerbs.ts` | Consumer (non-flow subscription) revoke. |
 | `webhook.create` | `operator.write` |  | `gateway/server-methods/webhooks.ts` |  |
-| `webhook.endpoint.revoke` | `operator.write` |  | `gateway/easy-registrations/webhooks/webhookVerbs.ts` |  |
-| `webhook.list` | `operator.write` |  | `gateway/easy-registrations/webhooks/webhookVerbs.ts` |  |
-| `webhook.register` | `operator.write` |  | `gateway/easy-registrations/webhooks/webhookVerbs.ts` |  |
-| `webhook.revoke` | `operator.write` |  | `gateway/easy-registrations/webhooks/webhookVerbs.ts` |  |
-| `webhook.setEnabled` | `operator.write` |  | `gateway/easy-registrations/webhooks/webhookVerbs.ts` |  |
+| `webhook.endpoint.revoke` | `operator.write` |  | `gateway/player-one-registrations/webhooks/webhookVerbs.ts` |  |
+| `webhook.list` | `operator.write` |  | `gateway/player-one-registrations/webhooks/webhookVerbs.ts` |  |
+| `webhook.register` | `operator.write` |  | `gateway/player-one-registrations/webhooks/webhookVerbs.ts` |  |
+| `webhook.revoke` | `operator.write` |  | `gateway/player-one-registrations/webhooks/webhookVerbs.ts` |  |
+| `webhook.setEnabled` | `operator.write` |  | `gateway/player-one-registrations/webhooks/webhookVerbs.ts` |  |
 
 ## `wizard`
 
@@ -1082,7 +1082,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 
 ## What else the platform registration contributes
 
-`registration-order.json` is a pinned census of everything `installEasyRegistrations` adds, in the order it adds it, so the ordering is a tested property rather than an accident. Besides the methods above it records:
+`registration-order.json` is a pinned census of everything `installPlayerOneRegistrations` adds, in the order it adds it, so the ordering is a tested property rather than an accident. Besides the methods above it records:
 
 | Kind | Count |
 |---|---|

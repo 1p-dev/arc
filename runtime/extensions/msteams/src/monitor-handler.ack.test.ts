@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig, RuntimeEnv } from "../runtime-api.js";
+import type { PlayerOneConfig, RuntimeEnv } from "../runtime-api.js";
 import { isRevokedProxyError } from "./errors.js";
 import type { MSTeamsActivityHandler, MSTeamsMessageHandlerDeps } from "./monitor-handler.js";
 import type { MSTeamsTurnContext } from "./sdk-types.js";
@@ -36,7 +36,7 @@ function captureOnMessage() {
     onReactionsRemoved: () => handler,
   };
   registerMSTeamsHandlers(handler, {
-    cfg: {} as EasyConfig,
+    cfg: {} as PlayerOneConfig,
     runtime: { error: vi.fn() } as unknown as RuntimeEnv,
     log: { info: vi.fn(), debug: vi.fn(), error: vi.fn() },
   } as unknown as MSTeamsMessageHandlerDeps);

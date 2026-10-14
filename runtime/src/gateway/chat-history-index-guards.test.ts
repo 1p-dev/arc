@@ -36,7 +36,7 @@ vi.mock("../logging/subsystem.js", () => ({
     fatal: vi.fn(),
   }),
 }));
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { dropIndex, pruneMissingChatHistoryIndexesForTests, readHistoryPage } from "./chat-history-index.js";
 import { archiveFileOnDisk as archiveSessionFile } from "./session-archive.fs.js";
 import { archiveFileOnDisk as archiveGatewaySessionFile } from "./session-utils.fs.js";
@@ -59,7 +59,7 @@ function writeTranscript(count: number, filePath = transcriptPath): void {
 }
 
 function indexedRowCount(table: "chat_history_index" | "chat_history_offsets", sessionId: string) {
-  const row = getEasyDb().prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE sessionId = ?`).get(sessionId) as {
+  const row = getPlayerOneDb().prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE sessionId = ?`).get(sessionId) as {
     count: number;
   };
   return row.count;
@@ -68,12 +68,12 @@ function indexedRowCount(table: "chat_history_index" | "chat_history_offsets", s
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "chat-history-guards-"));
   transcriptPath = path.join(tmpDir, "transcript.jsonl");
-  setEasyDbPathForTests(path.join(tmpDir, "easy.db"));
+  setPlayerOneDbPathForTests(path.join(tmpDir, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -86,13 +86,13 @@ describe("chat history index guards", () => {
     expect(page.messages).toHaveLength(1000);
     expect(page.hasMore).toBe(true);
     expect(page.oldestSeq).toBe(106);
-    expect((page.messages.at(-1) as { __openclaw?: { seq?: number } }).__openclaw?.seq).toBe(1105);
+    expect((page.messages.at(-1) as { __playerOne?: { seq?: number } }).__playerOne?.seq).toBe(1105);
   });
 
   it("rebuilds an exact-snapshot header when an offset row is missing", () => {
     writeTranscript(3);
     readHistoryPage("partial-index", transcriptPath, { limit: 50 });
-    getEasyDb().prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ? AND seq = ?`).run("partial-index", 2);
+    getPlayerOneDb().prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ? AND seq = ?`).run("partial-index", 2);
 
     const page = readHistoryPage("partial-index", transcriptPath, { limit: 50 });
 
@@ -103,7 +103,7 @@ describe("chat history index guards", () => {
   it("rolls back both cache deletes if the header delete fails", () => {
     writeTranscript(2);
     readHistoryPage("atomic-drop", transcriptPath, { limit: 50 });
-    getEasyDb().exec(`
+    getPlayerOneDb().exec(`
       CREATE TRIGGER fail_chat_history_header_delete
       BEFORE DELETE ON chat_history_index
       BEGIN
@@ -175,7 +175,7 @@ describe("chat history index guards", () => {
     // recorded on the issue rather than papered over here.
     writeTranscript(1);
     const gone = path.join(tmpDir, "gone.jsonl");
-    const insert = getEasyDb().prepare(
+    const insert = getPlayerOneDb().prepare(
       `INSERT INTO chat_history_index
          (sessionId, transcriptPath, schemaVersion, fileSize, mtimeMs, itemCount, updatedAt)
        VALUES (?, ?, 1, 3, 0, 0, ?)`,
@@ -191,8 +191,8 @@ describe("chat history index guards", () => {
     }
 
     const restart = () => {
-      delete (globalThis as { __easyGatewayMessageOffsetRuntimeCache?: unknown })
-        .__easyGatewayMessageOffsetRuntimeCache;
+      delete (globalThis as { __playerOneGatewayMessageOffsetRuntimeCache?: unknown })
+        .__playerOneGatewayMessageOffsetRuntimeCache;
     };
 
     // Three passes covers 40 rows at 16 a pass, with a restart before each.
@@ -206,7 +206,7 @@ describe("chat history index guards", () => {
       "a restart before every pass must not stop the walk reaching row 35",
     ).toBe(0);
     // And it removed only the orphan: the other 39 point at a file that exists.
-    const remaining = getEasyDb().prepare("SELECT COUNT(*) AS count FROM chat_history_index").get() as {
+    const remaining = getPlayerOneDb().prepare("SELECT COUNT(*) AS count FROM chat_history_index").get() as {
       count: number;
     };
     expect(remaining.count).toBe(39);

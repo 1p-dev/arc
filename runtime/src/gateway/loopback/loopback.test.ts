@@ -1,7 +1,7 @@
 // Tests for the loopback runtime client and the subagent backend fallback.
 //
 // The case this file exists for is the one that broke production: the client
-// must ALWAYS dial 127.0.0.1 and must never honour OPENCLAW_GATEWAY_URL. On k8s
+// must ALWAYS dial 127.0.0.1 and must never honour PLAYER_ONE_GATEWAY_LISTEN_URL. On k8s
 // tenants that variable holds the public URL for the UI and the auth client, so
 // a client that read it opened a WebSocket through Cloudflare, got an HTTP 200
 // instead of a 101 upgrade, and every RPC failed with "gateway_error: Unexpected
@@ -53,9 +53,9 @@ const { createLoopbackGatewaySubagentBackend, createPluginSubagentBackend, shoul
   await import("./subagent-backend.js");
 
 const ENV_KEYS = [
-  "EASY_GATEWAY_PORT",
-  "EASY_GATEWAY_TOKEN",
-  "OPENCLAW_GATEWAY_URL",
+  "PLAYER_ONE_GATEWAY_PORT",
+  "PLAYER_ONE_GATEWAY_TOKEN",
+  "PLAYER_ONE_GATEWAY_LISTEN_URL",
   "FLOWDOWN_AGENT_GATEWAY_TOKEN",
   "FLOWDOWN_AGENT_GATEWAY_WS_URL",
 ] as const;
@@ -82,38 +82,38 @@ afterEach(() => {
 });
 
 describe("withLoopbackGateway", () => {
-  it("always dials loopback, whatever OPENCLAW_GATEWAY_URL says", async () => {
-    process.env.EASY_GATEWAY_TOKEN = "t";
-    process.env.OPENCLAW_GATEWAY_URL = "https://ai.example.com";
+  it("always dials loopback, whatever PLAYER_ONE_GATEWAY_LISTEN_URL says", async () => {
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "t";
+    process.env.PLAYER_ONE_GATEWAY_LISTEN_URL = "https://ai.example.com";
     await withLoopbackGateway(async () => undefined);
     expect(constructed[0].url).toBe("ws://127.0.0.1:18789");
   });
 
   it("honours the port, since that is the one thing that does vary", async () => {
-    process.env.EASY_GATEWAY_TOKEN = "t";
-    process.env.EASY_GATEWAY_PORT = " 18999 ";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "t";
+    process.env.PLAYER_ONE_GATEWAY_PORT = " 18999 ";
     await withLoopbackGateway(async () => undefined);
     expect(constructed[0].url).toBe("ws://127.0.0.1:18999");
   });
 
   it("prefers the gateway token, then the flowdown one", async () => {
-    process.env.EASY_GATEWAY_TOKEN = "gateway";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "gateway";
     process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN = "flowdown";
     await withLoopbackGateway(async () => undefined);
     expect(constructed[0].token).toBe("gateway");
 
-    delete process.env.EASY_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
     await withLoopbackGateway(async () => undefined);
     expect(constructed[1].token).toBe("flowdown");
   });
 
   it("refuses to connect at all with no token, rather than dialling anonymously", async () => {
-    await expect(withLoopbackGateway(async () => undefined)).rejects.toThrow(/EASY_GATEWAY_TOKEN is not set/);
+    await expect(withLoopbackGateway(async () => undefined)).rejects.toThrow(/PLAYER_ONE_GATEWAY_TOKEN is not set/);
     expect(constructed).toHaveLength(0);
   });
 
   it("connects as an admin operator with the tool-events capability", async () => {
-    process.env.EASY_GATEWAY_TOKEN = "t";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "t";
     await withLoopbackGateway(async () => undefined);
     expect(constructed[0].role).toBe("operator");
     expect(constructed[0].mode).toBe("backend");
@@ -122,13 +122,13 @@ describe("withLoopbackGateway", () => {
   });
 
   it("returns the callback's value and closes the client", async () => {
-    process.env.EASY_GATEWAY_TOKEN = "t";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "t";
     await expect(withLoopbackGateway(async () => "value")).resolves.toBe("value");
     expect(stopped.count).toBe(1);
   });
 
   it("closes the client even when the callback throws", async () => {
-    process.env.EASY_GATEWAY_TOKEN = "t";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "t";
     await expect(
       withLoopbackGateway(async () => {
         throw new Error("tool failed");
@@ -138,7 +138,7 @@ describe("withLoopbackGateway", () => {
   });
 
   it("takes the default request timeout, and the caller's when given", async () => {
-    process.env.EASY_GATEWAY_TOKEN = "t";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "t";
     await withLoopbackGateway(async () => undefined);
     expect(constructed[0].requestTimeoutMs).toBe(30_000);
     await withLoopbackGateway(async () => undefined, { requestTimeoutMs: 5_000 });
@@ -146,7 +146,7 @@ describe("withLoopbackGateway", () => {
   });
 
   it("fails the connect rather than hanging when the gateway refuses", async () => {
-    process.env.EASY_GATEWAY_TOKEN = "t";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "t";
     behaviour.mode = "error";
     await expect(withLoopbackGateway(async () => undefined)).rejects.toThrow("refused");
   });
@@ -156,7 +156,7 @@ describe("createLoopbackGatewaySubagentBackend", () => {
   it("prefers the flowdown token, the opposite way round from withLoopbackGateway", async () => {
     // Deliberate: the flowdown agent has its own credential, and this backend is
     // its path. Pinned because a tenant with both set is where it would show.
-    process.env.EASY_GATEWAY_TOKEN = "gateway";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "gateway";
     process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN = "flowdown";
     await createLoopbackGatewaySubagentBackend();
     expect(constructed[0].token).toBe("flowdown");
@@ -171,7 +171,7 @@ describe("createLoopbackGatewaySubagentBackend", () => {
 
   it("falls back to loopback on the configured port", async () => {
     process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN = "t";
-    process.env.EASY_GATEWAY_PORT = "18999";
+    process.env.PLAYER_ONE_GATEWAY_PORT = "18999";
     await createLoopbackGatewaySubagentBackend();
     expect(constructed[0].url).toBe("ws://127.0.0.1:18999");
   });

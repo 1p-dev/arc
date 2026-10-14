@@ -1,13 +1,13 @@
-export const NOVNC_CLIPBOARD_BRIDGE_SUFFIX = "/app/easy-clipboard.js";
+export const NOVNC_CLIPBOARD_BRIDGE_SUFFIX = "/app/player-one-clipboard.js";
 
 const NOVNC_CLIPBOARD_BRIDGE_TAG =
-  '<script type="module" crossorigin="anonymous" src="app/easy-clipboard.js"></script>';
+  '<script type="module" crossorigin="anonymous" src="app/player-one-clipboard.js"></script>';
 
 const NOVNC_CLIPBOARD_BRIDGE_SOURCE_TEMPLATE = String.raw`
 import UI from "./ui.js";
 
-const CHANNEL = "easy.browser.clipboard.v1";
-let allowInput = __EASY_ALLOW_INPUT__;
+const CHANNEL = "player-one.browser.clipboard.v1";
+let allowInput = __PLAYER_ONE_ALLOW_INPUT__;
 const DOWNLOAD_STATUS_URL = new URL("status", window.location.href).toString();
 const DOWNLOAD_POLL_MS = 2000;
 const REMOTE_CLIPBOARD_SETTLE_MS = 75;
@@ -27,9 +27,9 @@ function send(action, detail = {}) {
 function installObserverPointerCue() {
   const style = document.createElement("style");
   style.textContent =
-    'html[data-easy-browser-view-only="true"] #noVNC_screen,' +
-    'html[data-easy-browser-view-only="true"] #noVNC_canvas,' +
-    'html[data-easy-browser-view-only="true"] #noVNC_canvas canvas {' +
+    'html[data-player-one-browser-view-only="true"] #noVNC_screen,' +
+    'html[data-player-one-browser-view-only="true"] #noVNC_canvas,' +
+    'html[data-player-one-browser-view-only="true"] #noVNC_canvas canvas {' +
     "cursor: not-allowed !important; }";
   document.head.appendChild(style);
   window.addEventListener(
@@ -49,7 +49,7 @@ function applyInputMode(nextAllowInput) {
     return;
   }
   allowInput = nextAllowInput;
-  document.documentElement.dataset.easyBrowserViewOnly = nextAllowInput ? "false" : "true";
+  document.documentElement.dataset.playerOneBrowserViewOnly = nextAllowInput ? "false" : "true";
   if (UI.rfb && UI.rfb.viewOnly !== !nextAllowInput) {
     UI.rfb.viewOnly = !nextAllowInput;
   }
@@ -121,14 +121,14 @@ function saveDownload(download) {
 }
 
 function updateDownloadTray(downloads) {
-  let tray = document.getElementById("easy_browser_downloads");
+  let tray = document.getElementById("player_one_browser_downloads");
   if (downloads.length === 0) {
     tray?.remove();
     return;
   }
   if (!tray) {
     tray = document.createElement("details");
-    tray.id = "easy_browser_downloads";
+    tray.id = "player_one_browser_downloads";
     tray.style.cssText =
       "position:fixed;right:12px;bottom:12px;z-index:2147483647;max-width:min(340px,calc(100vw - 24px));" +
       "border:1px solid rgba(255,255,255,.28);border-radius:12px;background:#111827;color:#fff;" +
@@ -138,7 +138,7 @@ function updateDownloadTray(downloads) {
       "cursor:pointer;list-style:none;padding:9px 12px;font-weight:600;white-space:nowrap";
     tray.appendChild(summary);
     const list = document.createElement("div");
-    list.dataset.easyBrowserDownloadList = "true";
+    list.dataset.playerOneBrowserDownloadList = "true";
     list.style.cssText = "display:grid;gap:3px;padding:0 6px 6px";
     tray.appendChild(list);
     document.body.appendChild(tray);
@@ -149,7 +149,7 @@ function updateDownloadTray(downloads) {
     summary.textContent =
       downloads.length === 1 ? "Save downloaded file" : "Save " + downloads.length + " files";
   }
-  const list = tray.querySelector("[data-easy-browser-download-list]");
+  const list = tray.querySelector("[data-player-one-browser-download-list]");
   if (!list) return;
   list.replaceChildren(
     ...downloads.map((download) => {
@@ -435,14 +435,14 @@ window.addEventListener(
   },
   { once: true },
 );
-document.documentElement.dataset.easyBrowserViewOnly = allowInput ? "false" : "true";
+document.documentElement.dataset.playerOneBrowserViewOnly = allowInput ? "false" : "true";
 attachClipboard();
 installObserverPointerCue();
 void pollDownloads();
 `;
 
 export function renderNoVncClipboardBridge(allowInput: boolean): string {
-  return NOVNC_CLIPBOARD_BRIDGE_SOURCE_TEMPLATE.replace("__EASY_ALLOW_INPUT__", allowInput ? "true" : "false");
+  return NOVNC_CLIPBOARD_BRIDGE_SOURCE_TEMPLATE.replace("__PLAYER_ONE_ALLOW_INPUT__", allowInput ? "true" : "false");
 }
 
 export function injectNoVncClipboardBridge(html: string): string {

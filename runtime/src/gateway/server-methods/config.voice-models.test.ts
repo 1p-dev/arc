@@ -18,7 +18,7 @@ vi.mock("../../agents/agent-scope.js", () => ({
 }));
 vi.mock("../../agents/reserved-agent-policy.js", () => ({ changesReservedEngramAgent: () => false }));
 vi.mock("../../channels/plugins/index.js", () => ({ listChannelPlugins: () => [] }));
-vi.mock("../../plugins/loader.js", () => ({ loadEasyPlugins: () => ({ plugins: [] }) }));
+vi.mock("../../plugins/loader.js", () => ({ loadPlayerOnePlugins: () => ({ plugins: [] }) }));
 vi.mock("../../infra/restart.js", () => ({ scheduleGatewaySigusr1Restart: vi.fn(() => ({ scheduled: false })) }));
 
 import {
@@ -30,7 +30,7 @@ import {
 import { clearConfigSnapshotCache } from "../../config/io.js";
 import { configHandlers } from "./config.js";
 
-const VOICE = "easy-fixture-am";
+const VOICE = "player-one-fixture-am";
 
 type Captured = { ok: boolean; error?: { message?: string } };
 
@@ -65,11 +65,11 @@ async function withConfig(initial: Record<string, unknown>, run: () => Promise<v
   await fs.writeFile(configPath, `${JSON.stringify(initial)}\n`, "utf-8");
   await withEnvAsync(
     {
-      EASY_AGENT_FILES: "0",
-      EASY_CONFIG_PATH: configPath,
-      EASY_DISABLE_CONFIG_CACHE: "1",
-      EASY_STATE_DIR: root,
-      EASY_TEST_FAST: "1",
+      PLAYER_ONE_AGENT_FILES: "0",
+      PLAYER_ONE_CONFIG_PATH: configPath,
+      PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
+      PLAYER_ONE_STATE_DIR: root,
+      PLAYER_ONE_TEST_FAST: "1",
     },
     async () => {
       clearRuntimeConfigSnapshot();
@@ -96,7 +96,7 @@ async function saved(): Promise<unknown> {
 beforeEach(async () => {
   restoreCatalogue = installFixtureCatalogue();
   root = await fs.mkdtemp(path.join(os.tmpdir(), "voice-models-config-"));
-  configPath = path.join(root, "openclaw.json");
+  configPath = path.join(root, "1p.json");
 });
 afterEach(async () => {
   restoreCatalogue?.();

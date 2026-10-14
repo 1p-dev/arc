@@ -1,6 +1,6 @@
 import type { ProviderPlugin, ProviderPluginWizardSetup } from "../plugins/types.js";
 import { definePluginEntry } from "./plugin-entry.js";
-import type { EasyPluginApi, EasyPluginConfigSchema, EasyPluginDefinition } from "./plugin-entry.js";
+import type { PlayerOnePluginApi, PlayerOnePluginConfigSchema, PlayerOnePluginDefinition } from "./plugin-entry.js";
 import { createProviderApiKeyAuthMethod } from "./provider-auth.js";
 import { buildSingleProviderApiKeyCatalog } from "./provider-catalog.js";
 
@@ -23,8 +23,8 @@ export type SingleProviderPluginOptions = {
   id: string;
   name: string;
   description: string;
-  kind?: EasyPluginDefinition["kind"];
-  configSchema?: EasyPluginConfigSchema | (() => EasyPluginConfigSchema);
+  kind?: PlayerOnePluginDefinition["kind"];
+  configSchema?: PlayerOnePluginConfigSchema | (() => PlayerOnePluginConfigSchema);
   provider?: {
     id?: string;
     label: string;
@@ -34,7 +34,7 @@ export type SingleProviderPluginOptions = {
     auth?: SingleProviderPluginApiKeyAuthOptions[];
     catalog: SingleProviderPluginCatalogOptions;
   } & Omit<ProviderPlugin, "id" | "label" | "docsPath" | "aliases" | "envVars" | "auth" | "catalog">;
-  register?: (api: EasyPluginApi) => void;
+  register?: (api: PlayerOnePluginApi) => void;
 };
 
 function resolveWizardSetup(params: {

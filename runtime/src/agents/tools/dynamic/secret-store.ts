@@ -16,7 +16,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { resolveEasyStateDir } from "../../../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../../../canon/paths.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { getVaultInstallationProfile } from "../../../vault/installation-profile.js";
 import { getVaultService } from "../../../vault/runtime.js";
@@ -50,7 +50,7 @@ interface LegacySecretEntry {
  */
 type SecretStoreState = { legacyMigration: Promise<void> | null };
 
-const STATE_KEY = Symbol.for("easy.dynamic-tools.secret-store.state");
+const STATE_KEY = Symbol.for("player-one.dynamic-tools.secret-store.state");
 const state = resolveGlobalSingleton<SecretStoreState>(STATE_KEY, () => ({ legacyMigration: null }));
 
 export function resetDynamicToolSecretStoreForTests(): void {
@@ -90,7 +90,7 @@ function integrationContext(purpose: string): VaultAuthorizationContext {
 }
 
 function legacyFilePath(): string {
-  return path.join(resolveEasyStateDir(), "tool-secrets.json");
+  return path.join(resolvePlayerOneStateDir(), "tool-secrets.json");
 }
 
 function slotAlias(name: string): string {
@@ -124,7 +124,7 @@ async function findSlotItems(
 
 function parseVaultRef(value: unknown): VaultRef {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("ref must be a native Easy VaultRef object");
+    throw new Error("ref must be a native Player One VaultRef object");
   }
   const candidate = value as Record<string, unknown>;
   const keys = Object.keys(candidate);
@@ -138,7 +138,7 @@ function parseVaultRef(value: unknown): VaultRef {
     // oxlint-disable-next-line no-control-regex -- a NUL or newline in a secret id is what this rejects.
     /[\r\n\0]/u.test(id)
   ) {
-    throw new Error("ref must be a native Easy VaultRef object");
+    throw new Error("ref must be a native Player One VaultRef object");
   }
   return { source: "vault", provider: "easy", id };
 }
@@ -333,7 +333,7 @@ async function migrateLegacyStore(): Promise<void> {
 async function readyService(): Promise<VaultService> {
   if (!state.legacyMigration) {
     state.legacyMigration = (
-      getVaultInstallationProfile({ stateDir: resolveEasyStateDir() }).profile === "legacy-compatible"
+      getVaultInstallationProfile({ stateDir: resolvePlayerOneStateDir() }).profile === "legacy-compatible"
         ? migrateLegacyStore()
         : Promise.resolve()
     ).catch((error) => {

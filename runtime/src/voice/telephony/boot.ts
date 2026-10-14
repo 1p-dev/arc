@@ -12,7 +12,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { EasyPluginApi } from "../../plugins/types.js";
+import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import {
   armVoiceSessionPreparationLease,
   getVoiceSession,
@@ -135,8 +135,8 @@ export function rehydrateTelephonyCalls(deps: Partial<TelephonyBootDeps> = {}): 
   return result;
 }
 
-/** Everything telephony re-arms at boot. Called once from easy-registrations/install.ts. */
-export function installTelephonyAtBoot(api: EasyPluginApi): void {
+/** Everything telephony re-arms at boot. Called once from player-one-registrations/install.ts. */
+export function installTelephonyAtBoot(api: PlayerOnePluginApi): void {
   // A row from before the secrets moved to the vault is refused, not
   // migrated: its webhook secret was shown in plain text, so a copy exists
   // wherever that receipt went, and moving a leaked value into the vault

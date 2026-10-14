@@ -49,8 +49,8 @@ async function call(method: string, params: unknown = {}) {
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-usage-"));
-  for (const key of ["EASY_STATE_DIR", "HOME"]) savedEnv.set(key, process.env[key]);
-  process.env.EASY_STATE_DIR = stateDir;
+  for (const key of ["PLAYER_ONE_STATE_DIR", "HOME"]) savedEnv.set(key, process.env[key]);
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   process.env.HOME = stateDir;
   // Core handlers since chunk 23's cutover: the map is the registration.
   handlers = new Map(Object.entries(agentUsageHandlers)) as Map<string, Handler>;

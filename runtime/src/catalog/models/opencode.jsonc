@@ -15,7 +15,7 @@
 // WIRE: Zen serves each model on its maker's API (the endpoint table). Chat Completions, Responses and the Gemini API
 // sit under https://opencode.ai/zen/v1; the Messages API is https://opencode.ai/zen/v1/messages, so Claude rows
 // dispatch at https://opencode.ai/zen (KNOWN_PROVIDERS baseUrlByApi). Claude rows set
-// `compat.anthropicAdaptiveThinking`, so Easy's effort wrapper sends adaptive thinking with output_config.effort.
+// `compat.anthropicAdaptiveThinking`, so Player One's effort wrapper sends adaptive thinking with output_config.effort.
 //
 // EFFORT: a row offers exactly the effort values models.dev lists for it on Zen, and the extension writes the level
 // as the model's own value (reasoning_effort on Chat Completions, reasoning.effort on Responses), because several

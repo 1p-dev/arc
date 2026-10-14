@@ -123,18 +123,18 @@ beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "lane13-capture-"));
   workspace = path.join(stateDir, "workspaces", AGENT);
   fs.mkdirSync(workspace, { recursive: true });
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
   process.env.HOME = stateDir;
   process.env.USERPROFILE = stateDir;
   // A real registration, so the real workspace resolver answers -- the capture
   // paths are resolved through the same authority the rest of the plugin uses,
   // and a test that stubbed it would not notice if that stopped being true.
   fs.writeFileSync(
-    process.env.EASY_CONFIG_PATH,
+    process.env.PLAYER_ONE_CONFIG_PATH,
     `${JSON.stringify({ agents: { list: [{ id: AGENT, name: "Ada", workspace }] } }, null, 2)}\n`,
     "utf-8",
   );
@@ -216,9 +216,9 @@ describe("captureCacheKey", () => {
 describe("the in-memory cache", () => {
   it("is one Map, on the documented globalThis key", () => {
     // The hook path (agent runner) and the RPC path (server context) are
-    // separate closures in Easy's plugin double-evaluation, so this Map has
+    // separate closures in Player One's plugin double-evaluation, so this Map has
     // to be reachable from both. The key is named in
-    // engram/concepts/problems/openclaw-plugin-double-evaluation.md.
+    // engram/concepts/problems/player-one-plugin-double-evaluation.md.
     expect(getLlmInputCache()).toBe(getLlmInputCache());
     expect((globalThis as Record<string, unknown>).__llmInputCache).toBe(getLlmInputCache());
   });

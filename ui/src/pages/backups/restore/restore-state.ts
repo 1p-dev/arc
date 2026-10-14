@@ -1,5 +1,5 @@
 // The Restore tab's one state machine, shared by both ways a backup arrives:
-// files dropped on the drop zone (DropZone.tsx) and a pull from another Easy
+// files dropped on the drop zone (DropZone.tsx) and a pull from another Player One
 // (lane 6's PullPanel, mounted through move-mount.tsx). Pure: no fetches, no
 // timers. The controller (useRestoreFlow.ts) turns RPC answers and browser
 // events into actions; the tab renders `state.phase`.
@@ -45,7 +45,7 @@ export type RestorePhase =
   | "twoBackups"
   | "damagedPart"
   | "uploading"
-  // Pull from another Easy
+  // Pull from another Player One
   | "pullChecking"
   | "pullRefused"
   | "pullOwnCode"
@@ -167,7 +167,7 @@ export interface RestoreState {
   pull: PullFacts | null;
   /** The runtime went away while restoring: the one restart. */
   connectionLost: boolean;
-  /** Go live's answer: what it enabled, what it could not switch on, and whether it restarts Easy. */
+  /** Go live's answer: what it enabled, what it could not switch on, and whether it restarts Player One. */
   goLive: { status: "idle" | "working" | "done"; enabled: HeldItem[]; failed: string[]; restarting: boolean };
   error: string | null;
 }
@@ -429,7 +429,7 @@ export function derivePhase(state: RestoreState): RestorePhase {
   }
 
   // The runtime cannot read the parts until the passphrase is entered again
-  // (Easy restarted, say): ask for it in place, against the parts already there.
+  // (Player One restarted, say): ask for it in place, against the parts already there.
   if (server?.errorCode === "passphrase_required" && unlockPending(state)) return "passphraseNeeded";
 
   // The runtime's word wins once it has one, except while parts are still
@@ -752,7 +752,7 @@ export function announcement(state: RestoreState): string {
     case "reading":
       return "Reading the files.";
     case "wrongFile":
-      return "That file isn't part of an Easy backup.";
+      return "That file isn't part of a Player One backup.";
     case "duplicate":
       return "That part is already here.";
     case "twoBackups":
@@ -803,7 +803,7 @@ export function announcement(state: RestoreState): string {
     case "restoring":
       return "Restoring.";
     case "restarting":
-      return "Easy is restarting once. This page reconnects by itself.";
+      return "Player One is restarting once. This page reconnects by itself.";
     case "done":
       return "Restore finished.";
     case "failed":

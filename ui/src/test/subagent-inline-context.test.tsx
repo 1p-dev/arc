@@ -7,7 +7,7 @@ import {
   useSubagentInline,
 } from "@/contexts/SubagentInlineContext";
 
-const STORAGE_KEY = "openclaw.ui.subagent-inline";
+const STORAGE_KEY = "player-one.ui.subagent-inline";
 
 function PreferenceProbe() {
   const { showInline, toggle } = useSubagentInline();

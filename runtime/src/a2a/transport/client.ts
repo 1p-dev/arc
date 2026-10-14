@@ -44,8 +44,8 @@
  *
  * REUSE. `createA2aSignedFetch` and `A2aGrantRevokedError` (01), the grant and
  * publication stores (01), `loadA2aInstanceIdentity` (01), `resolveA2aClientTarget`,
- * `classifyA2aCallFailure` and `refuseA2aWrongAnswer` beside this file, `writeEasyWireEnvelope` and
- * `readEasyWireEnvelope` (the wire module), `mapA2aSdkTaskStateName` and the
+ * `classifyA2aCallFailure` and `refuseA2aWrongAnswer` beside this file, `writePlayerOneWireEnvelope` and
+ * `readPlayerOneWireEnvelope` (the wire module), `mapA2aSdkTaskStateName` and the
  * part readers (`sdk-mapping.ts`). New mechanism count: zero.
  */
 
@@ -58,7 +58,7 @@ import { loadA2aInstanceIdentity } from "../identity.js";
 import { A2A_OUTBOUND_CAPS, type A2aOutboundCaps, type A2aOutboundDestination } from "../outbound-fetch.js";
 import { A2aGrantRevokedError, createA2aSignedFetch } from "../signed-fetch.js";
 import type { A2aWireChain } from "../wire/envelope.js";
-import { readEasyWireEnvelope, writeEasyWireEnvelope } from "../wire/envelope.js";
+import { readPlayerOneWireEnvelope, writePlayerOneWireEnvelope } from "../wire/envelope.js";
 import { a2aTransferOfferPartJson } from "../wire/transfer-offer.js";
 import { classifyA2aCallFailure, type A2aCallObservation } from "./failure.js";
 import { loadA2aSdk, type A2aSdk } from "./sdk-load.js";
@@ -142,7 +142,7 @@ function refusedResult(reason: A2aSendResult & { status: "refused" }): A2aSendRe
 }
 
 /**
- * The peer's wire vocabulary as Easy's inbound events.
+ * The peer's wire vocabulary as Player One's inbound events.
  *
  * Module-level and pure, not closed over a transport, so the closed-union rule
  * can be tested directly against frames the SDK itself built. `null` from
@@ -183,7 +183,7 @@ export function a2aInboundFromMessage(sdk: A2aSdk, value: Message, fallbackConte
     peerContextId,
     ...(value.taskId ? { peerTaskId: value.taskId } : {}),
     text: a2aSdkPartsText(value.parts),
-    envelope: readEasyWireEnvelope(value.metadata),
+    envelope: readPlayerOneWireEnvelope(value.metadata),
   };
 }
 
@@ -391,13 +391,13 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       role: "ROLE_USER",
       // A message that is files and no words carries no text part: an empty one is a part that says nothing.
       parts: [...(message.text ? [{ text: message.text }] : []), ...(message.files ?? []).map(a2aOutboundFilePartJson)],
-      metadata: writeEasyWireEnvelope({
+      metadata: writePlayerOneWireEnvelope({
         author: message.author,
         contextId: message.correlation.peerContextId,
         ...(chain ? { chain } : {}),
         // A DELIVERY FACT RIDING THE EXISTING EXCHANGE, which is the ruling's
         // whole point: no new route, and nothing inferred from an HTTP transfer
-        // finishing. `writeEasyWireEnvelope` is the one writer of this bag, so
+        // finishing. `writePlayerOneWireEnvelope` is the one writer of this bag, so
         // the receipt is a MEMBER of the envelope and is versioned with it.
         ...(message.receipt ? { receipt: message.receipt } : {}),
         // The same for an invitation to join a chat: a member of the envelope,
@@ -410,7 +410,7 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
   /**
    * The send's `configuration`, with the late-reply address when there is one.
    *
-   * THE STANDARD FIELD, so a host that is not Easy reads it as what it is and
+   * THE STANDARD FIELD, so a host that is not Player One reads it as what it is and
    * one that predates it ignores it. `taskId` stays empty, which is what the
    * SDK's own note asks of a configuration that rides a send.
    */

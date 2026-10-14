@@ -2,7 +2,7 @@ import { hasMeaningfulChannelConfig } from "../channels/config-presence.js";
 import { ensureChannelAuthPresenceBuiltinsRegistered } from "../channels/plugins/channel-auth-presence-builtins.js";
 import { hasChannelAuthPresence } from "../channels/plugins/channel-auth-presence.js";
 import { isRecord } from "../utils.js";
-import type { EasyConfig } from "./config.js";
+import type { PlayerOneConfig } from "./config.js";
 
 function hasNonEmptyString(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
@@ -25,7 +25,7 @@ function accountsHaveKeys(value: unknown, keys: readonly string[]): boolean {
   return false;
 }
 
-function resolveChannelConfig(cfg: EasyConfig, channelId: string): Record<string, unknown> | null {
+function resolveChannelConfig(cfg: PlayerOneConfig, channelId: string): Record<string, unknown> | null {
   const channels = cfg.channels as Record<string, unknown> | undefined;
   const entry = channels?.[channelId];
   return isRecord(entry) ? entry : null;
@@ -98,7 +98,7 @@ function hasAnyNumberKeys(entry: Record<string, unknown>, keys: readonly string[
 }
 
 function isStructuredChannelConfigured(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   channelId: string,
   env: NodeJS.ProcessEnv,
   spec: StructuredChannelConfigSpec,
@@ -125,7 +125,7 @@ function isStructuredChannelConfigured(
   return hasMeaningfulChannelConfig(entry);
 }
 
-function isWhatsAppConfigured(cfg: EasyConfig): boolean {
+function isWhatsAppConfigured(cfg: PlayerOneConfig): boolean {
   if (hasChannelAuthPresence(cfg, "whatsapp")) {
     return true;
   }
@@ -136,12 +136,12 @@ function isWhatsAppConfigured(cfg: EasyConfig): boolean {
   return hasMeaningfulChannelConfig(entry);
 }
 
-function isGenericChannelConfigured(cfg: EasyConfig, channelId: string): boolean {
+function isGenericChannelConfigured(cfg: PlayerOneConfig, channelId: string): boolean {
   const entry = resolveChannelConfig(cfg, channelId);
   return hasMeaningfulChannelConfig(entry);
 }
 
-export function isChannelConfigured(cfg: EasyConfig, channelId: string, env: NodeJS.ProcessEnv = process.env): boolean {
+export function isChannelConfigured(cfg: PlayerOneConfig, channelId: string, env: NodeJS.ProcessEnv = process.env): boolean {
   ensureChannelAuthPresenceBuiltinsRegistered();
   if (channelId === "whatsapp") {
     return isWhatsAppConfigured(cfg);

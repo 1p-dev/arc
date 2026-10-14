@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
 import { runSecretsApply, type SecretsApplyResult } from "../../secrets/apply.js";
 import type { SecretsApplyPlan, SecretsPlanTarget } from "../../secrets/plan.js";
@@ -12,7 +12,7 @@ import type { VaultMigrationCandidate, VaultMigrationImportResult, VaultMigratio
 export type ConfigMigrationRuntime = {
   service: VaultService;
   context: VaultAuthorizationContext;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   now?: () => number;
   generatedBy?: SecretsApplyPlan["generatedBy"];
@@ -76,7 +76,7 @@ function isEmptyOptionalValue(value: unknown): boolean {
 }
 
 function discoverConfigCandidates(
-  config: EasyConfig,
+  config: PlayerOneConfig,
   env: NodeJS.ProcessEnv,
 ): {
   candidates: ConfigCandidate[];
@@ -100,14 +100,14 @@ function discoverConfigCandidates(
         : undefined;
     const sourceValue = legacyMemoryEnvName ? env[legacyMemoryEnvName] : target.value;
     const material = materialForValue(sourceValue);
-    const sourceId = `openclaw-config:${target.path}`;
+    const sourceId = `player-one-config:${target.path}`;
     if (!material && !legacyMemoryEnvName && isEmptyOptionalValue(target.value)) {
       continue;
     }
     if (!material || material.length > MAX_CONFIG_MIGRATION_MATERIAL_BYTES) {
       unknown.push({
         sourceId,
-        sourceType: "openclaw-config",
+        sourceType: "player-one-config",
         sourceName: target.path,
         status: "review-required",
       });
@@ -117,7 +117,7 @@ function discoverConfigCandidates(
     const provider = target.providerId ?? consumer;
     const candidate: VaultMigrationCandidate = {
       sourceId,
-      sourceType: "openclaw-config",
+      sourceType: "player-one-config",
       sourceName: target.path,
       title: target.path,
       kind: inferKind(target.path, target.value),
@@ -153,7 +153,7 @@ function importSummary(records: VaultMigrationImportResult["records"]): VaultMig
   };
 }
 
-export async function scanEasyConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationScanResult> {
+export async function scanPlayerOneConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationScanResult> {
   const discovered = discoverConfigCandidates(runtime.config, runtime.env ?? process.env);
   for (const { candidate } of discovered.candidates) {
     if (await runtime.service.findImportedItem(runtime.context, candidate.sourceId)) {
@@ -182,7 +182,7 @@ export async function scanEasyConfigMigration(runtime: ConfigMigrationRuntime): 
   };
 }
 
-export async function importEasyConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationImportResult> {
+export async function importPlayerOneConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationImportResult> {
   const { candidates } = discoverConfigCandidates(runtime.config, runtime.env ?? process.env);
   const records: VaultMigrationImportResult["records"] = [];
   for (const { candidate } of candidates) {
@@ -191,7 +191,7 @@ export async function importEasyConfigMigration(runtime: ConfigMigrationRuntime)
   return { records, summary: importSummary(records) };
 }
 
-export async function cutoverEasyConfigMigration(
+export async function cutoverPlayerOneConfigMigration(
   runtime: ConfigMigrationRuntime,
 ): Promise<{ imported: VaultMigrationImportResult; applied: SecretsApplyResult | null }> {
   const { candidates } = discoverConfigCandidates(runtime.config, runtime.env ?? process.env);

@@ -2,7 +2,7 @@
 name: locale-conventions
 description: Format dates, numbers, units, currency, personal names, addresses, and sort order to the target locale's CLDR data — never English defaults, never a hand-built format string — keyed off the full BCP 47 tag.
 parent: localization-core
-metadata: {"easy":{"emoji":"📅","always":false}}
+metadata: {"player-one":{"emoji":"📅","always":false}}
 disable-model-invocation: true
 ---
 

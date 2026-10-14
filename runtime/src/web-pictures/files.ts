@@ -13,7 +13,7 @@
  * shared pictures and the project pictures do.
  */
 
-import { easyStatePath } from "../canon/paths.js";
+import { playerOneStatePath } from "../canon/paths.js";
 
 /** The URL path the read route answers under, on the avatar route. */
 export const WEB_PICTURE_URL_PREFIX = "/__avatars__/web";
@@ -53,7 +53,7 @@ export const WEB_PICTURE_NAME_MAX_CHARS = 48;
  * refills").
  */
 export function resolveWebPicturesDir(): string {
-  return easyStatePath("cache", "web-pictures");
+  return playerOneStatePath("cache", "web-pictures");
 }
 
 export function webPictureFileName(key: string, ext: WebPictureExt): string {

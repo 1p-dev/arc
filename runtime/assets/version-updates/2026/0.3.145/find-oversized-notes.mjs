@@ -19,7 +19,7 @@ function usage() {
   node find-oversized-notes.mjs --self-test
 
 Read-only options:
-  --openclaw-dir <path>           Instance .openclaw directory from the system prompt. Repeatable.
+  --player-one-dir <path>           Instance .1p directory from the system prompt. Repeatable.
   --state-dir <path>              State directory from the system prompt. Repeatable.
   --threshold-bytes <count>       Report files above this size. Default: 4096.
   --summarise-above-bytes <count> Mark files above this size for summarise_file. Default: 20480.
@@ -48,7 +48,7 @@ function requireValue(argv, index, option) {
 
 function parseArguments(argv) {
   const options = {
-    openclawDirs: [],
+    playerOneDirs: [],
     stateDirs: [],
     thresholdBytes: DEFAULT_THRESHOLD_BYTES,
     summariseAboveBytes: DEFAULT_SUMMARISE_ABOVE_BYTES,
@@ -58,8 +58,8 @@ function parseArguments(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
-    if (argument === "--openclaw-dir") {
-      options.openclawDirs.push(requireValue(argv, index, argument));
+    if (argument === "--player-one-dir") {
+      options.playerOneDirs.push(requireValue(argv, index, argument));
       index += 1;
     } else if (argument === "--state-dir") {
       options.stateDirs.push(requireValue(argv, index, argument));
@@ -79,16 +79,16 @@ function parseArguments(argv) {
     }
   }
 
-  options.openclawDirs = [...new Set(options.openclawDirs.map((entry) => path.resolve(entry)))];
+  options.playerOneDirs = [...new Set(options.playerOneDirs.map((entry) => path.resolve(entry)))];
   options.stateDirs = [...new Set(options.stateDirs.map((entry) => path.resolve(entry)))];
 
   if (
     !options.help &&
     !options.selfTest &&
-    (options.openclawDirs.length === 0 || options.stateDirs.length === 0)
+    (options.playerOneDirs.length === 0 || options.stateDirs.length === 0)
   ) {
     throw new Error(
-      "pass --openclaw-dir and --state-dir using the authoritative paths in the system prompt",
+      "pass --player-one-dir and --state-dir using the authoritative paths in the system prompt",
     );
   }
   if (options.summariseAboveBytes <= options.thresholdBytes) {
@@ -180,7 +180,7 @@ function discover(options, fsModule = fs, pathModule = path, cryptoModule = cryp
     }
   }
 
-  const roots = [...new Set([...options.openclawDirs, ...options.stateDirs])];
+  const roots = [...new Set([...options.playerOneDirs, ...options.stateDirs])];
   for (const root of roots) walk(root, root);
 
   notes.sort((left, right) => right.bytes - left.bytes || left.path.localeCompare(right.path));
@@ -219,20 +219,20 @@ function writeFixture(root, relativePath, bytes) {
 function runSelfTest() {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "notes-discovery-"));
   try {
-    const openclawDir = path.join(fixture, ".openclaw");
+    const playerOneDir = path.join(fixture, ".1p");
     const stateDir = path.join(fixture, "state");
-    writeFixture(openclawDir, "NOTES.md", 4096);
-    writeFixture(openclawDir, "custom-skills/shared/NOTES.md", 4097);
-    writeFixture(openclawDir, "workspaces/main/skills/note-only/NOTES.md", 20480);
-    writeFixture(openclawDir, "workspaces/main/unusual/deep/NOTES.md", 20481);
-    writeFixture(openclawDir, "exports/old-copy/NOTES.md", 5000);
+    writeFixture(playerOneDir, "NOTES.md", 4096);
+    writeFixture(playerOneDir, "custom-skills/shared/NOTES.md", 4097);
+    writeFixture(playerOneDir, "workspaces/main/skills/note-only/NOTES.md", 20480);
+    writeFixture(playerOneDir, "workspaces/main/unusual/deep/NOTES.md", 20481);
+    writeFixture(playerOneDir, "exports/old-copy/NOTES.md", 5000);
     writeFixture(stateDir, "projects/project-a/skill-data/project-note/NOTES.md", 6000);
     writeFixture(stateDir, "projects/project-a/skill-data/project-note/notes.md", 9000);
     writeFixture(stateDir, "runtime-principals/homes/isolated/NOTES.md", 30000);
 
     const result = discover({
-      openclawDirs: [openclawDir],
-      stateDirs: [stateDir, openclawDir],
+      playerOneDirs: [playerOneDir],
+      stateDirs: [stateDir, playerOneDir],
       thresholdBytes: 4096,
       summariseAboveBytes: 20480,
     });

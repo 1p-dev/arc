@@ -2,7 +2,7 @@
 name: cos-decisions
 parent: cos-core
 description: "Force a stalled call to closure: decide how to decide, name one decider, break bundled decisions apart, and log the rationale so it can't be relitigated."
-metadata: {"easy": {"emoji": "⚖️", "always": false}}
+metadata: {"player-one": {"emoji": "⚖️", "always": false}}
 disable-model-invocation: true
 ---
 

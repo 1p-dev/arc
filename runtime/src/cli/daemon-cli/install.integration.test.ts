@@ -43,16 +43,16 @@ describe("runDaemonInstall integration", () => {
   beforeAll(async () => {
     envSnapshot = captureEnv([
       "HOME",
-      "EASY_STATE_DIR",
-      "EASY_CONFIG_PATH",
-      "EASY_GATEWAY_TOKEN",
-      "EASY_GATEWAY_PASSWORD",
+      "PLAYER_ONE_STATE_DIR",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_GATEWAY_TOKEN",
+      "PLAYER_ONE_GATEWAY_PASSWORD",
     ]);
-    tempHome = await makeTempWorkspace("easy-daemon-install-int-");
-    configPath = path.join(tempHome, "openclaw.json");
+    tempHome = await makeTempWorkspace("player-one-daemon-install-int-");
+    configPath = path.join(tempHome, "1p.json");
     process.env.HOME = tempHome;
-    process.env.EASY_STATE_DIR = tempHome;
-    process.env.EASY_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_STATE_DIR = tempHome;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   });
 
   afterAll(async () => {
@@ -64,8 +64,8 @@ describe("runDaemonInstall integration", () => {
     vi.clearAllMocks();
     resetRuntimeCapture();
     // Keep these defined-but-empty so dotenv won't repopulate from local .env.
-    process.env.EASY_GATEWAY_TOKEN = "";
-    process.env.EASY_GATEWAY_PASSWORD = "";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "";
+    process.env.PLAYER_ONE_GATEWAY_PASSWORD = "";
     serviceMock.isLoaded.mockResolvedValue(false);
     await fs.writeFile(configPath, JSON.stringify({}, null, 2));
     clearConfigCache();
@@ -132,6 +132,6 @@ describe("runDaemonInstall integration", () => {
     expect((persistedToken ?? "").length).toBeGreaterThan(0);
 
     const installEnv = serviceMock.install.mock.calls[0]?.[0]?.environment;
-    expect(installEnv?.EASY_GATEWAY_TOKEN).toBeUndefined();
+    expect(installEnv?.PLAYER_ONE_GATEWAY_TOKEN).toBeUndefined();
   });
 });

@@ -1,6 +1,6 @@
 import { resolveConfiguredModelRef } from "../agents/model-selection.js";
 import type { SessionEntry } from "../config/sessions.js";
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { resolveSessionModelRef } from "../gateway/session-utils.js";
 import { formatTimeAgo } from "../infra/format-time/format-relative.ts";
 import { parseAgentSessionKey } from "../routing/session-key.js";
@@ -83,14 +83,14 @@ export function toSessionDisplayRows(store: Record<string, SessionEntry>): Sessi
   return sortSessionDisplayRows(Object.entries(store).map(([key, entry]) => toSessionDisplayRow(key, entry)));
 }
 
-export function resolveSessionDisplayDefaults(cfg: EasyConfig): SessionDisplayDefaults {
+export function resolveSessionDisplayDefaults(cfg: PlayerOneConfig): SessionDisplayDefaults {
   const resolved = resolveConfiguredModelRef({ cfg });
   return resolved ? { provider: resolved.provider, model: resolved.model } : {};
 }
 
 /** The provider and model a session row runs, for its window as well as its Model cell; no model when nothing names one. */
 export function resolveSessionDisplayModelRef(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   row: Pick<SessionDisplayRow, "key" | "model" | "modelProvider" | "modelOverride" | "providerOverride">,
   defaults: SessionDisplayDefaults,
 ): { provider?: string; model?: string } {
@@ -99,7 +99,7 @@ export function resolveSessionDisplayModelRef(
 }
 
 export function resolveSessionDisplayModel(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   row: Pick<SessionDisplayRow, "key" | "model" | "modelProvider" | "modelOverride" | "providerOverride">,
   defaults: SessionDisplayDefaults,
 ): string {

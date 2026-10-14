@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/nvidia-provider",
+  "name": "@player-one/nvidia-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy NVIDIA provider plugin",
+  "description": "Player One NVIDIA provider plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

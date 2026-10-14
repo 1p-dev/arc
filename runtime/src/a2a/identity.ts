@@ -32,7 +32,7 @@
  * on a k8s tenant only the state dir is on the volume.
  */
 
-import { easyStatePath } from "../canon/paths.js";
+import { playerOneStatePath } from "../canon/paths.js";
 // The one Ed25519 fingerprint and raw-key projection in this runtime. Named for
 // devices because devices got here first; the derivation is the key's, not the
 // device's, and a private copy here would be a second spelling of one id.
@@ -75,7 +75,7 @@ type StoredIdentity = {
 };
 
 export function resolveA2aIdentityPath(): string {
-  return easyStatePath(A2A_IDENTITY_DIRNAME, A2A_IDENTITY_FILENAME);
+  return playerOneStatePath(A2A_IDENTITY_DIRNAME, A2A_IDENTITY_FILENAME);
 }
 
 function validateStored(parsed: unknown): StoredIdentity | null {

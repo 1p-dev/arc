@@ -2,7 +2,7 @@
 name: support-knowledge-base
 parent: support-core
 description: "Self-serve that deflects without dead-ending: articles a retrieval bot can actually answer from, macros that don't rot, and the metric that catches inflated deflection."
-metadata: {"easy": {"emoji": "📚", "always": false}}
+metadata: {"player-one": {"emoji": "📚", "always": false}}
 disable-model-invocation: true
 ---
 

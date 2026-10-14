@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles.js";
 import type { ModelAvailabilityLookup } from "../../agents/availability-annotation.js";
 import { recommendedModelForProvider } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { appendDiscoveredRows } from "./list.rows.js";
 import type { ModelRow } from "./list.types.js";
 
@@ -10,7 +10,7 @@ import type { ModelRow } from "./list.types.js";
 // from the agent's models tool (#488): both render the same verdict, and both
 // would fail independently, so each carries its own pin. Here the row tag.
 describe("models list rows render the availability verdict (#488)", () => {
-  const cfg = {} as EasyConfig;
+  const cfg = {} as PlayerOneConfig;
   const authStore: AuthProfileStore = { version: 1, profiles: {} };
   // Both fixture ids must be CURATED. appendDiscoveredRows drops a built-in
   // provider's uncurated model, so an id the catalogue does not carry never

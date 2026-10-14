@@ -5,7 +5,7 @@ import {
   registerSessionBindingAdapter,
   resolveAgentRoute,
   setActivePluginRegistry,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "../../../../../test/helpers/extensions/matrix-monitor-route.js";
 import { matrixPlugin } from "../../channel.js";
 import { resolveMatrixInboundRoute } from "./route.js";
@@ -15,9 +15,9 @@ const baseCfg = {
   agents: {
     list: [{ id: "main" }, { id: "sender-agent" }, { id: "room-agent" }, { id: "acp-agent" }],
   },
-} satisfies EasyConfig;
+} satisfies PlayerOneConfig;
 
-function resolveDmRoute(cfg: EasyConfig) {
+function resolveDmRoute(cfg: PlayerOneConfig) {
   return resolveMatrixInboundRoute({
     cfg,
     accountId: "ops",
@@ -56,7 +56,7 @@ describe("resolveMatrixInboundRoute", () => {
           },
         },
       ],
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const { route, configuredBinding } = resolveDmRoute(cfg);
 
@@ -89,7 +89,7 @@ describe("resolveMatrixInboundRoute", () => {
           },
         },
       ],
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const { route, configuredBinding } = resolveDmRoute(cfg);
 
@@ -123,7 +123,7 @@ describe("resolveMatrixInboundRoute", () => {
           },
         },
       ],
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const { route, configuredBinding } = resolveDmRoute(cfg);
 
@@ -178,7 +178,7 @@ describe("resolveMatrixInboundRoute", () => {
           },
         },
       ],
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const { route, configuredBinding, runtimeBindingId } = resolveDmRoute(cfg);
 

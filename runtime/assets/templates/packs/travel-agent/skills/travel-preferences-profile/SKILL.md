@@ -2,7 +2,7 @@
 name: travel-preferences-profile
 parent: travel-core
 description: "Eliciting, storing, and applying the traveller's standing preference profile — must-haves block, nice-to-haves break ties — and feeding it into per-option scoring."
-metadata: {"easy": {"emoji": "🗂️", "always": false}}
+metadata: {"player-one": {"emoji": "🗂️", "always": false}}
 disable-model-invocation: true
 ---
 

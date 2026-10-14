@@ -1,4 +1,4 @@
-import type { EasyPluginConfigSchema } from "../api.js";
+import type { PlayerOnePluginConfigSchema } from "../api.js";
 import {
   DIFF_IMAGE_QUALITY_PRESETS,
   DIFF_INDICATORS,
@@ -194,7 +194,7 @@ const DIFFS_PLUGIN_CONFIG_JSON_SCHEMA = {
   },
 } as const;
 
-export const diffsPluginConfigSchema: EasyPluginConfigSchema = {
+export const diffsPluginConfigSchema: PlayerOnePluginConfigSchema = {
   safeParse(value: unknown) {
     if (value === undefined) {
       return { success: true, data: undefined };

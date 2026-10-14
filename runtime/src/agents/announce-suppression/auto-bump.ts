@@ -3,7 +3,7 @@
 // Background: `tools_load` schedules an auto-bump continuation by calling
 // `api.runtime.subagent.run` after the worker's current turn ends. The new
 // run keeps the worker session alive with the freshly-loaded tools attached.
-// But Easy's subagent registry treats EVERY run-end as "subagent task
+// But Player One's subagent registry treats EVERY run-end as "subagent task
 // completion" and posts an announce to the parent. The result: the parent
 // sees a false "task completed" event whose Result block is the tools_load
 // JSON. Coordinators correctly identify it as a continuation and ignore it,
@@ -19,7 +19,7 @@
 // not import from a plugin. The module is runtime code now: the announce flow
 // and the auto-continuation reader import it directly, and the plugin files
 // that still write it reach it through
-// `easy/plugin-sdk/easy-jobs-orchestration`.
+// `player-one/plugin-sdk/player-one-jobs-orchestration`.
 
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
@@ -47,7 +47,7 @@ type AutoBumpSharedState = {
 };
 
 const _autoBumpState: AutoBumpSharedState = resolveGlobalSingleton(
-  Symbol.for("easy.announce-suppression.auto-bump"),
+  Symbol.for("player-one.announce-suppression.auto-bump"),
   () => ({
     pending: new Map<string, PendingEntry>(),
     autoContinuationPending: new Map<string, AutoContinuationPending>(),

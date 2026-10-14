@@ -1,21 +1,21 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { GatewayClient } from "easy/plugin-sdk/gateway-runtime";
-import { createOperatorApprovalsGatewayClient } from "easy/plugin-sdk/gateway-runtime";
-import type { EventFrame } from "easy/plugin-sdk/gateway-runtime";
-import { resolveExecApprovalCommandDisplay } from "easy/plugin-sdk/infra-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { GatewayClient } from "player-one/plugin-sdk/gateway-runtime";
+import { createOperatorApprovalsGatewayClient } from "player-one/plugin-sdk/gateway-runtime";
+import type { EventFrame } from "player-one/plugin-sdk/gateway-runtime";
+import { resolveExecApprovalCommandDisplay } from "player-one/plugin-sdk/infra-runtime";
 import {
   buildExecApprovalPendingReplyPayload,
   describeExecApprovalRequestQuestion,
   execApprovalAllowedDecisions,
   resolveExecApprovalAgentName,
   type ExecApprovalPendingReplyParams,
-} from "easy/plugin-sdk/infra-runtime";
-import { resolveExecApprovalSessionTarget } from "easy/plugin-sdk/infra-runtime";
-import type { ExecApprovalRequest, ExecApprovalResolved } from "easy/plugin-sdk/infra-runtime";
-import { normalizeAccountId, parseAgentSessionKey } from "easy/plugin-sdk/routing";
-import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { compileSafeRegex, testRegexWithBoundedInput } from "easy/plugin-sdk/security-runtime";
+} from "player-one/plugin-sdk/infra-runtime";
+import { resolveExecApprovalSessionTarget } from "player-one/plugin-sdk/infra-runtime";
+import type { ExecApprovalRequest, ExecApprovalResolved } from "player-one/plugin-sdk/infra-runtime";
+import { normalizeAccountId, parseAgentSessionKey } from "player-one/plugin-sdk/routing";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { compileSafeRegex, testRegexWithBoundedInput } from "player-one/plugin-sdk/security-runtime";
 import { buildTelegramExecApprovalButtons } from "./approval-buttons.js";
 import {
   getTelegramExecApprovalApprovers,
@@ -44,7 +44,7 @@ type TelegramApprovalTarget = {
 export type TelegramExecApprovalHandlerOpts = {
   token: string;
   accountId: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   gatewayUrl?: string;
   runtime?: RuntimeEnv;
 };
@@ -56,7 +56,7 @@ export type TelegramExecApprovalHandlerDeps = {
   editReplyMarkup?: typeof editMessageReplyMarkupTelegram;
 };
 
-function matchesFilters(params: { cfg: EasyConfig; accountId: string; request: ExecApprovalRequest }): boolean {
+function matchesFilters(params: { cfg: PlayerOneConfig; accountId: string; request: ExecApprovalRequest }): boolean {
   const config = resolveTelegramExecApprovalConfig({
     cfg: params.cfg,
     accountId: params.accountId,
@@ -96,7 +96,7 @@ function matchesFilters(params: { cfg: EasyConfig; accountId: string; request: E
   return true;
 }
 
-function isHandlerConfigured(params: { cfg: EasyConfig; accountId: string }): boolean {
+function isHandlerConfigured(params: { cfg: PlayerOneConfig; accountId: string }): boolean {
   const config = resolveTelegramExecApprovalConfig({
     cfg: params.cfg,
     accountId: params.accountId,
@@ -113,7 +113,7 @@ function isHandlerConfigured(params: { cfg: EasyConfig; accountId: string }): bo
 }
 
 function resolveRequestSessionTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   request: ExecApprovalRequest;
 }): { to: string; accountId?: string; threadId?: number; channel?: string } | null {
   return resolveExecApprovalSessionTarget({
@@ -127,7 +127,7 @@ function resolveRequestSessionTarget(params: {
 }
 
 function resolveTelegramSourceTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   request: ExecApprovalRequest;
 }): TelegramApprovalTarget | null {

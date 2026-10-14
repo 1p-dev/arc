@@ -10,7 +10,7 @@ export type ChannelErrorBoundary = {
   onError: (reason: unknown, origin: ChannelErrorOrigin) => void;
 };
 
-const CHANNEL_ERROR_BOUNDARY_KEY: unique symbol = Symbol.for("openclaw.channelErrorBoundary");
+const CHANNEL_ERROR_BOUNDARY_KEY: unique symbol = Symbol.for("player-one.channelErrorBoundary");
 
 const channelErrorBoundary = resolveGlobalSingleton<AsyncLocalStorage<ChannelErrorBoundary>>(
   CHANNEL_ERROR_BOUNDARY_KEY,

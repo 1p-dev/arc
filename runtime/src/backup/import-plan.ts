@@ -5,7 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
-import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import { DEFAULT_PROJECT_ID, getProject, getProjectLink, listProjects } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";

@@ -1,5 +1,5 @@
 /**
- * A public link, used through Easy's own web SDK (`packages/web-sdk`).
+ * A public link, used through Player One's own web SDK (`packages/web-sdk`).
  *
  * The SDK is imported from its SOURCE, so this is the code a page would run,
  * against a real gateway in its own process: the real route, admission, reply
@@ -37,7 +37,7 @@ import {
 import { A2A_OPEN_ROUTE_PREFIX } from "../../src/a2a/open/types.js";
 import { CONNECTIONS_LIST_ID } from "../../src/flowdown/runtime/contacts.js";
 import { scaleTestTimeout } from "../helpers/timeout-scale.js";
-import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "./easy-instance.js";
+import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
 import {
   HARNESS_RESPONSES_MODEL,
   type HarnessProvider,
@@ -58,22 +58,22 @@ const JAILED_AGENT = {
   id: AGENT_ID,
   name: AGENT_NAME,
   model: HARNESS_RESPONSES_MODEL,
-  sandbox: { mode: "all", backend: "ssh", ssh: { target: "easy-jail@127.0.0.1:9" } },
+  sandbox: { mode: "all", backend: "ssh", ssh: { target: "player-one-jail@127.0.0.1:9" } },
 };
 
-describe("a public link, used through Easy's web SDK", () => {
-  let instance: EasyInstance;
+describe("a public link, used through Player One's web SDK", () => {
+  let instance: PlayerOneInstance;
   let harness: HarnessProvider;
   let publicationId: string;
   let address: string;
 
   beforeAll(async () => {
     harness = await reserveHarnessProvider();
-    instance = await startEasyInstance({
+    instance = await startPlayerOneInstance({
       name: "web-sdk",
       boot: "full",
       startTimeoutMs: BOOT_TIMEOUT_MS,
-      env: ({ httpUrl }) => ({ EASY_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
+      env: ({ httpUrl }) => ({ PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
       config: { agents: { list: [JAILED_AGENT] } },
     });
     await waitForProvisionedAgent(instance, { agentId: AGENT_ID });

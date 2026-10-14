@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import type { Job } from "../../../orchestration/types.js";
 import { createJobRequestInputTool } from "./job-operator-input.js";

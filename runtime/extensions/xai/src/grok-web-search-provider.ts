@@ -21,7 +21,7 @@ import {
   type WebSearchProviderPlugin,
   type WebSearchProviderToolDefinition,
   writeCachedSearchPayload,
-} from "easy/plugin-sdk/provider-web-search";
+} from "player-one/plugin-sdk/provider-web-search";
 import {
   buildXaiWebSearchPayload,
   extractXaiWebSearchContent,

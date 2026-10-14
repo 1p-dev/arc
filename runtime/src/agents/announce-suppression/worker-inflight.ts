@@ -1,7 +1,7 @@
 // In-flight worker tracker.
 //
 // Background: a job coordinator dispatches a task with `task_spawn_worker`
-// and then ends its current turn while the worker runs. Easy's legacy
+// and then ends its current turn while the worker runs. Player One's legacy
 // subagent registry treats every
 // run-end as "subagent task completed" and posts an announce to the
 // coordinator's parent (the operator chat). The result: a false "Task
@@ -35,7 +35,7 @@
 //     premature subagent announce loses nothing for the operator.
 //
 // The tools that write it are still plugin code and reach it through
-// `easy/plugin-sdk/easy-jobs-orchestration`; the announce flow imports it
+// `player-one/plugin-sdk/player-one-jobs-orchestration`; the announce flow imports it
 // directly. It used to publish `hasInFlightWorker` on globalThis instead,
 // because the runtime could not import from a plugin -- the last bridge in
 // that direction, and it went with the move. Mirrors auto-bump.ts beside it.
@@ -62,7 +62,7 @@ interface InFlightState {
   coordinatorWorkers: Map<string, Set<string>>;
 }
 
-const state: InFlightState = resolveGlobalSingleton(Symbol.for("easy.announce-suppression.worker-in-flight"), () => ({
+const state: InFlightState = resolveGlobalSingleton(Symbol.for("player-one.announce-suppression.worker-in-flight"), () => ({
   workerToCoordinator: new Map<string, InFlightEntry>(),
   coordinatorWorkers: new Map<string, Set<string>>(),
 }));

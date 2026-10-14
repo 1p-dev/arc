@@ -2,7 +2,7 @@
  * The container runtime boot ORDER, driven through the real CLI entry.
  *
  * tenant-1a2b3c4e crash-looped on 0.3.177 with a persisted config still naming the
- * retired `<image>/easy-models` and `<image>/email` load paths. The repair for
+ * retired `<image>/player-one-models` and `<image>/email` load paths. The repair for
  * exactly that config already existed -- `RETIRED_ROOT_BUNDLED_EXTENSION_IDS`
  * in config/container-bootstrap.ts, called from server.impl.ts before plugin
  * discovery -- and `container-bootstrap.test.ts` proved both the repair and its
@@ -69,18 +69,18 @@ import { __test__ as configGuardTestHooks } from "./program/config-guard.js";
 import { registerPreActionHooks } from "./program/preaction.js";
 
 /** Verbatim from ops/deploy/start.sh, which is what the container runs. */
-const CONTAINER_ARGV = ["node", "/app/easy.mjs", "gateway", "--bind", "lan", "--port", "18789"];
+const CONTAINER_ARGV = ["node", "/app/1p.mjs", "gateway", "--bind", "lan", "--port", "18789"];
 
 /**
- * The same command through the launcher's OpenClaw name. Plan step 1.3 renamed
- * the launcher and left `openclaw.mjs` as a shim, so this is what a host unit
+ * The same command through the launcher's Player One name. Plan step 1.3 renamed
+ * the launcher and left `1p.mjs` as a shim, so this is what a host unit
  * or a deploy script written before the rename still runs -- and it has to read
  * as the same command, or the guard that was fixed here comes back for the
  * installs that did not get updated.
  */
-const LEGACY_CONTAINER_ARGV = CONTAINER_ARGV.map((token) => (token === "/app/easy.mjs" ? "/app/openclaw.mjs" : token));
+const LEGACY_CONTAINER_ARGV = CONTAINER_ARGV.map((token) => (token === "/app/1p.mjs" ? "/app/1p.mjs" : token));
 
-const RETIRED_ROOT_IDS = ["easy-models", "email"] as const;
+const RETIRED_ROOT_IDS = ["player-one-models", "email"] as const;
 
 type Fixture = {
   root: string;
@@ -106,14 +106,14 @@ async function createContainerFixture(
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "container-boot-order-"));
   // The image as 0.3.177 ships it: the two extensions live under
   // `dist/extensions/<id>`, and the roots the persisted config still names are
-  // GONE. `EASY_BUNDLED_PLUGIN_ROOT` is the production knob for that root
+  // GONE. `PLAYER_ONE_BUNDLED_PLUGIN_ROOT` is the production knob for that root
   // (it defaults to `/app`, which a test cannot create).
   const imageRoot = path.join(root, "app");
   for (const id of RETIRED_ROOT_IDS) {
     const bundled = path.join(imageRoot, "dist", "extensions", id);
     await fsp.mkdir(bundled, { recursive: true });
     await fsp.writeFile(
-      path.join(bundled, "openclaw.plugin.json"),
+      path.join(bundled, "1p.plugin.json"),
       `${JSON.stringify({ id, name: id, version: "1.0.0" }, null, 2)}\n`,
       "utf-8",
     );
@@ -125,7 +125,7 @@ async function createContainerFixture(
 
   const stateDir = path.join(root, "state");
   await fsp.mkdir(stateDir, { recursive: true });
-  const configPath = path.join(stateDir, "openclaw.json");
+  const configPath = path.join(stateDir, "1p.json");
   await fsp.writeFile(
     configPath,
     `${JSON.stringify(
@@ -166,13 +166,13 @@ async function createContainerFixture(
     retiredRoots,
     env: {
       HOME: root,
-      EASY_BUNDLED_PLUGIN_ROOT: imageRoot,
-      EASY_CONFIG_PATH: configPath,
-      EASY_CONFIG_RECOVERY: "0",
-      EASY_DISABLE_CONFIG_CACHE: "1",
-      EASY_HIDE_BANNER: "1",
-      EASY_STATE_DIR: stateDir,
-      EASY_TEST_FAST: "1",
+      PLAYER_ONE_BUNDLED_PLUGIN_ROOT: imageRoot,
+      PLAYER_ONE_CONFIG_PATH: configPath,
+      PLAYER_ONE_CONFIG_RECOVERY: "0",
+      PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
+      PLAYER_ONE_HIDE_BANNER: "1",
+      PLAYER_ONE_STATE_DIR: stateDir,
+      PLAYER_ONE_TEST_FAST: "1",
     },
   };
 }
@@ -234,8 +234,8 @@ describe("container gateway boot order", () => {
     // be trusted to recognise the boot, and why the fix below does not key on it.
     expect(getCommandPathWithRootOptions(CONTAINER_ARGV, 2)).toEqual(["gateway", "lan"]);
     expect(getCommandPathWithRootOptions(LEGACY_CONTAINER_ARGV, 2)).toEqual(["gateway", "lan"]);
-    expect(getCommandPathWithRootOptions(["node", "easy", "gateway"], 2)).toEqual(["gateway"]);
-    expect(getCommandPathWithRootOptions(["node", "openclaw", "gateway"], 2)).toEqual(["gateway"]);
+    expect(getCommandPathWithRootOptions(["node", "1p", "gateway"], 2)).toEqual(["gateway"]);
+    expect(getCommandPathWithRootOptions(["node", "1p", "gateway"], 2)).toEqual(["gateway"]);
   });
 
   it("reaches the container reconcile and converges instead of exiting fail-closed", async () => {

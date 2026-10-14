@@ -23,7 +23,7 @@ function propertyNames(componentSchema: unknown): string[] {
 }
 
 describe("the engine catalogue is the canon's catalogue", () => {
-  const engine = new Engine({ catalogueId: "easy-chat", views: VIEWS, onAction: () => {} });
+  const engine = new Engine({ catalogueId: "player-one-chat", views: VIEWS, onAction: () => {} });
   const generated = engine.catalogue.catalogSchema.components as Record<string, unknown>;
 
   it("reads a real catalogue: thirty components, several props each", () => {

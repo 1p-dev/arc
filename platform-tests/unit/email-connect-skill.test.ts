@@ -28,8 +28,8 @@ describe("email-connect skill config.patch shape (#26)", () => {
   });
 
   it("does not hardcode an operator's home directory in a load path", () => {
-    // The prerequisite used to hardcode /home/operator/.openclaw/extensions/email,
+    // The prerequisite used to hardcode /home/operator/.1p/extensions/email,
     // which is wrong on every deployment except one bare-metal host.
-    expect(skill).not.toMatch(/\/home\/\w+\/\.openclaw\/extensions\/email/);
+    expect(skill).not.toMatch(/\/home\/\w+\/\.1p\/extensions\/email/);
   });
 });

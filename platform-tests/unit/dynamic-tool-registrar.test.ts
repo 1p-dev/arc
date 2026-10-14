@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
 import { listCatalogue, setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
 import {
@@ -78,11 +78,11 @@ function def(name: string, extra: Partial<DynamicToolDefinition> = {}): DynamicT
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "dyn-registrar-"));
-  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) savedEnv[k] = process.env[k];
-  process.env.EASY_STATE_DIR = dir;
-  delete process.env.EASY_CONFIG_PATH;
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) savedEnv[k] = process.env[k];
+  process.env.PLAYER_ONE_STATE_DIR = dir;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
   fs.writeFileSync(
-    path.join(dir, "openclaw.json"),
+    path.join(dir, "1p.json"),
     JSON.stringify({ agents: { list: [{ id: "jailbot", sandbox: { mode: "all" } }] } }),
   );
   invalidateSandboxCache();

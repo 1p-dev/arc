@@ -1,6 +1,6 @@
-import { type ChannelOutboundAdapter, createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
-import { resolveOutboundSendDep, type OutboundIdentity } from "easy/plugin-sdk/outbound-runtime";
-import { getGlobalHookRunner } from "easy/plugin-sdk/plugin-runtime";
+import { type ChannelOutboundAdapter, createAttachedChannelResultAdapter } from "player-one/plugin-sdk/channel-send-result";
+import { resolveOutboundSendDep, type OutboundIdentity } from "player-one/plugin-sdk/outbound-runtime";
+import { getGlobalHookRunner } from "player-one/plugin-sdk/plugin-runtime";
 import { SLACK_TEXT_LIMIT } from "./limits.js";
 import { sendSlackPayload } from "./payload-send.js";
 import { resolveSlackSendIdentity } from "./send-identity.js";

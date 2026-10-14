@@ -138,7 +138,7 @@ function entryText(data: VaultApprovalEntryData): string {
     return [
       `${verb} for ${data.recipientLabel} (${data.actions.join(", ")}).`,
       item,
-      "Approval is pending. End your turn cleanly. This chat resumes when it is decided, so do not poll and do not re-send this same request for this item. Do not tell the person where the request appears on screen -- you cannot see it, and outside Easy there is nothing rendered to point at.",
+      "Approval is pending. End your turn cleanly. This chat resumes when it is decided, so do not poll and do not re-send this same request for this item. Do not tell the person where the request appears on screen -- you cannot see it, and outside Player One there is nothing rendered to point at.",
     ].join("\n");
   }
   if (data.decision === "deny") {
@@ -216,7 +216,7 @@ export type VaultApprovalEntryEmitters = {
  * looking at an empty copy. Same reason as the exec bridges in
  * `agent-exec-use.ts` (issue #382).
  */
-const VAULT_APPROVAL_EMITTERS_KEY = Symbol.for("openclaw.vault.approvalEntryEmitters");
+const VAULT_APPROVAL_EMITTERS_KEY = Symbol.for("player-one.vault.approvalEntryEmitters");
 
 const registry = resolveGlobalSingleton<{ current?: VaultApprovalEntryEmitters }>(
   VAULT_APPROVAL_EMITTERS_KEY,

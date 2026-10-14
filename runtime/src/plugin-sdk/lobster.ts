@@ -7,4 +7,4 @@ export {
   materializeWindowsSpawnProgram,
   resolveWindowsSpawnProgramCandidate,
 } from "./windows-spawn.js";
-export type { AnyAgentTool, EasyPluginApi, EasyPluginToolContext, EasyPluginToolFactory } from "../plugins/types.js";
+export type { AnyAgentTool, PlayerOnePluginApi, PlayerOnePluginToolContext, PlayerOnePluginToolFactory } from "../plugins/types.js";

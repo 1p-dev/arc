@@ -95,7 +95,7 @@ const coreEntries: CoreCliEntry[] = [
     commands: [
       {
         name: "backup",
-        description: "Create and verify local backup archives for Easy state",
+        description: "Create and verify local backup archives for Player One state",
         hasSubcommands: true,
       },
     ],
@@ -218,7 +218,7 @@ const coreEntries: CoreCliEntry[] = [
     commands: [
       {
         name: "browser",
-        description: "Manage Easy's dedicated browser (Chrome/Chromium)",
+        description: "Manage Player One's dedicated browser (Chrome/Chromium)",
         hasSubcommands: true,
       },
     ],

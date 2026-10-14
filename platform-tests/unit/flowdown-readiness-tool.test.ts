@@ -3,14 +3,14 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   createProject,
   flowProjectEntityId,
   linkEntity,
   unlinkEntity,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import type { FlowProvider } from "../../runtime/src/flowdown/store/provider-registry.js";
 import type { FlowTriggerSubscription } from "../../runtime/src/flowdown/store/trigger-registry.js";
 import {
@@ -26,15 +26,15 @@ let dbRoot: string;
 
 beforeEach(() => {
   dbRoot = mkdtempSync(nodePath.join(tmpdir(), "flowdown-readiness-db-"));
-  setEasyDbPathForTests(nodePath.join(dbRoot, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(dbRoot, "1p.db"));
   setDbPathForTests(nodePath.join(dbRoot, "orchestration.db"));
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(dbRoot, { recursive: true, force: true });
 });
 

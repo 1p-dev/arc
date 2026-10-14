@@ -17,7 +17,7 @@
  * would crash-loop the tenant on the state it is trying to warn about.
  */
 
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveDefaultAgentId } from "../agent-scope.js";
 import {
   describeDefaultAgentSandboxRefusal,
@@ -36,7 +36,7 @@ export type SandboxConfigProblem = {
 
 type AgentEntryLike = { id?: string; sandbox?: SandboxBackendSettingsInput };
 
-function agentEntries(config: EasyConfig | undefined): AgentEntryLike[] {
+function agentEntries(config: PlayerOneConfig | undefined): AgentEntryLike[] {
   const list = config?.agents?.list;
   return Array.isArray(list) ? (list as AgentEntryLike[]) : [];
 }
@@ -48,9 +48,9 @@ function agentEntries(config: EasyConfig | undefined): AgentEntryLike[] {
  * problem in the defaults is reported once per agent it actually reaches,
  * which is also the only way to say whose turns would break.
  */
-function knownAgentIds(config: EasyConfig | undefined): string[] {
+function knownAgentIds(config: PlayerOneConfig | undefined): string[] {
   const ids = new Set<string>();
-  const defaultId = resolveDefaultAgentId(config as EasyConfig);
+  const defaultId = resolveDefaultAgentId(config as PlayerOneConfig);
   if (defaultId) {
     ids.add(defaultId);
   }
@@ -64,7 +64,7 @@ function knownAgentIds(config: EasyConfig | undefined): string[] {
 }
 
 /** The dotted path of the sandbox block that governs this agent. */
-export function sandboxConfigPathForAgent(config: EasyConfig | undefined, agentId: string): string {
+export function sandboxConfigPathForAgent(config: PlayerOneConfig | undefined, agentId: string): string {
   const index = agentEntries(config).findIndex((entry) => entry?.id === agentId);
   return index >= 0 && agentEntries(config)[index]?.sandbox
     ? `agents.list.${index}.sandbox`
@@ -78,7 +78,7 @@ export function sandboxConfigPathForAgent(config: EasyConfig | undefined, agentI
  * is read from the raw entries, because the resolver has by then substituted
  * the default and cannot answer it.
  */
-function resolvedSandboxFor(config: EasyConfig, agentId: string): SandboxBackendSettingsInput {
+function resolvedSandboxFor(config: PlayerOneConfig, agentId: string): SandboxBackendSettingsInput {
   const resolved = resolveSandboxConfigForAgent(config, agentId);
   const entry = agentEntries(config).find((candidate) => candidate?.id === agentId);
   const explicitBackend =
@@ -94,7 +94,7 @@ function resolvedSandboxFor(config: EasyConfig, agentId: string): SandboxBackend
 }
 
 /** Every unusable sandbox this config would run, one problem per agent. */
-export function listSandboxConfigProblems(config: EasyConfig | undefined): SandboxConfigProblem[] {
+export function listSandboxConfigProblems(config: PlayerOneConfig | undefined): SandboxConfigProblem[] {
   if (!config) {
     return [];
   }
@@ -135,8 +135,8 @@ export function listSandboxConfigProblems(config: EasyConfig | undefined): Sandb
  * refused, while leaving an untouched one exactly as it was must not be.
  */
 export function findIntroducedSandboxProblems(params: {
-  previous: EasyConfig | undefined;
-  next: EasyConfig | undefined;
+  previous: PlayerOneConfig | undefined;
+  next: PlayerOneConfig | undefined;
 }): SandboxConfigProblem[] {
   const before = new Set(
     listSandboxConfigProblems(params.previous).map((problem) => `${problem.agentId}::${problem.message}`),

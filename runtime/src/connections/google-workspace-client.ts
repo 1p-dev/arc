@@ -23,10 +23,10 @@ export function assertGoogleOAuthClientSource(item: VaultStoredItem): GoogleOAut
     );
   }
   if (item.metadata.provenance?.sourceType !== "user-prompt" && !item.metadata.tags.includes("user-prompt")) {
-    throw new Error("credentialRef must come from Easy secure browser capture");
+    throw new Error("credentialRef must come from Player One secure browser capture");
   }
   if (!item.metadata.tags.includes("user-supplied")) {
-    throw new Error("credentialRef must come from Easy secure browser capture");
+    throw new Error("credentialRef must come from Player One secure browser capture");
   }
   return "captured-client";
 }

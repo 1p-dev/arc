@@ -13,7 +13,7 @@
  *     live catalogue so the group resolver stops including it.
  *
  * Hot-register probe: whether `api.registerTool()` can be called after the
- * initial plugin init depends on Easy. v1 calls it and falls back to a
+ * initial plugin init depends on Player One. v1 calls it and falls back to a
  * warn log + SIGUSR1 suggestion if the attempt throws.
  */
 
@@ -122,7 +122,7 @@ export function registerOne(api: PluginApiShape, def: DynamicToolDefinition): bo
   }
 }
 
-/** Remove a tool from the live catalogue. Does not un-register with Easy. */
+/** Remove a tool from the live catalogue. Does not un-register with Player One. */
 export function unregisterOne(name: string): void {
   const current = listCatalogue().filter((d) => d.name !== name);
   setCatalogue(current);

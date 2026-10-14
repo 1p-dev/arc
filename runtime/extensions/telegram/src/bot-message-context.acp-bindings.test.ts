@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const ensureConfiguredBindingRouteReadyMock = vi.hoisted(() => vi.fn());
 const resolveConfiguredBindingRouteMock = vi.hoisted(() => vi.fn());
 
-vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/conversation-runtime")>();
+vi.mock("player-one/plugin-sdk/conversation-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/conversation-runtime")>();
   return {
     ...actual,
     ensureConfiguredBindingRouteReady: (...args: unknown[]) => ensureConfiguredBindingRouteReadyMock(...args),
@@ -139,7 +139,7 @@ describe("buildTelegramMessageContext ACP configured bindings", () => {
     const ctx = await buildTelegramMessageContextForTest({
       accountId: "work",
       message: {
-        chat: { id: -1001234567890, type: "supergroup", title: "OpenClaw", is_forum: true },
+        chat: { id: -1001234567890, type: "supergroup", title: "Player One", is_forum: true },
         message_thread_id: 42,
         text: "hello",
       },
@@ -156,7 +156,7 @@ describe("buildTelegramMessageContext ACP configured bindings", () => {
     const ctx = await buildTelegramMessageContextForTest({
       accountId: "work",
       message: {
-        chat: { id: -1001234567890, type: "supergroup", title: "OpenClaw", is_forum: true },
+        chat: { id: -1001234567890, type: "supergroup", title: "Player One", is_forum: true },
         message_thread_id: 42,
         text: "hello",
       },
@@ -175,7 +175,7 @@ describe("buildTelegramMessageContext ACP configured bindings", () => {
     const ctx = await buildTelegramMessageContextForTest({
       accountId: "work",
       message: {
-        chat: { id: -1001234567890, type: "supergroup", title: "OpenClaw", is_forum: true },
+        chat: { id: -1001234567890, type: "supergroup", title: "Player One", is_forum: true },
         message_thread_id: 42,
         text: "/compact",
       },
@@ -203,7 +203,7 @@ describe("buildTelegramMessageContext ACP configured bindings", () => {
     const ctx = await buildTelegramMessageContextForTest({
       accountId: "work",
       message: {
-        chat: { id: -1001234567890, type: "supergroup", title: "OpenClaw", is_forum: true },
+        chat: { id: -1001234567890, type: "supergroup", title: "Player One", is_forum: true },
         message_thread_id: 42,
         text: "hello",
       },

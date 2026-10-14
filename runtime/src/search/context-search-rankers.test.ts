@@ -49,7 +49,7 @@ const FILE = candidate(
   "file",
   "/d/channel.ts:292-677",
   "channel.ts:292-677 Telegram start-up: handles messages",
-  "fold:easy-docs",
+  "fold:player-one-docs",
 );
 const CHAT = candidate("chat", "chat:main/aa/u@e", '"can we setup telegram" (26 Jul 2026): user: paste the token');
 
@@ -821,7 +821,7 @@ describe("the drop log", () => {
       outputTokens: 40,
       candidates: [
         { kind: "skill", id: "telegram-connect", source: "skills", probability: 0.94, shown: true },
-        { kind: "file", id: "/d/channel.ts:292-677", source: "fold:easy-docs", probability: 0.2, shown: false },
+        { kind: "file", id: "/d/channel.ts:292-677", source: "fold:player-one-docs", probability: 0.2, shown: false },
         { kind: "chat", id: "chat:main/aa/u@e", source: "fts5", shown: false, dropped: "unanswered" },
         { kind: "tool", id: "extra_tool", source: "tools", shown: false, dropped: "budget" },
         { kind: "file", id: "ws:ws-1 a.md", source: "fts5", shown: false, dropped: "unjudgeable" },
@@ -840,7 +840,7 @@ describe("the drop log", () => {
       {
         kind: "file",
         id: "/d/channel.ts:292-677",
-        source: "fold:easy-docs",
+        source: "fold:player-one-docs",
         probability: null,
         below: 0.3,
         shown: true,
@@ -860,7 +860,7 @@ describe("the drop log", () => {
       {
         kind: "file",
         id: "/d/channel.ts:292-677",
-        source: "fold:easy-docs",
+        source: "fold:player-one-docs",
         probability: 0.37,
         shown: true,
         exact: true,
@@ -886,7 +886,7 @@ describe("the drop log", () => {
       {
         kind: "file",
         id: "/d/channel.ts:292-677",
-        source: "fold:easy-docs",
+        source: "fold:player-one-docs",
         probability: null,
         below: 0.3,
         shown: false,

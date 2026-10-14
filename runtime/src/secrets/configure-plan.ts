@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveSecretInputRef, type SecretProviderConfig, type SecretRef } from "../config/types.secrets.js";
 import type { SecretsApplyPlan } from "./plan.js";
 import { isRecord } from "./shared.js";
@@ -11,7 +11,7 @@ export type ConfigureCandidate = {
   path: string;
   pathSegments: string[];
   label: string;
-  configFile: "openclaw.json" | "auth-profiles.json";
+  configFile: "1p.json" | "auth-profiles.json";
   expectedResolvedValue: "string" | "string-or-object";
   existingRef?: SecretRef;
   isDerived?: boolean;
@@ -30,14 +30,14 @@ export type ConfigureProviderChanges = {
   deletes: string[];
 };
 
-function getSecretProviders(config: EasyConfig): Record<string, SecretProviderConfig> {
+function getSecretProviders(config: PlayerOneConfig): Record<string, SecretProviderConfig> {
   if (!isRecord(config.secrets?.providers)) {
     return {};
   }
   return config.secrets.providers;
 }
 
-export function buildConfigureCandidates(config: EasyConfig): ConfigureCandidate[] {
+export function buildConfigureCandidates(config: PlayerOneConfig): ConfigureCandidate[] {
   return buildConfigureCandidatesForScope({ config });
 }
 
@@ -63,18 +63,18 @@ function resolveAuthProfileProvider(store: AuthProfileStore, pathSegments: strin
 }
 
 export function buildConfigureCandidatesForScope(params: {
-  config: EasyConfig;
-  authoredEasyConfig?: EasyConfig;
+  config: PlayerOneConfig;
+  authoredPlayerOneConfig?: PlayerOneConfig;
   authProfiles?: {
     agentId: string;
     store: AuthProfileStore;
   };
 }): ConfigureCandidate[] {
-  const authoredConfig = params.authoredEasyConfig ?? params.config;
+  const authoredConfig = params.authoredPlayerOneConfig ?? params.config;
 
   const hasPathInAuthoredConfig = (pathSegments: string[]): boolean => hasPath(authoredConfig, pathSegments);
 
-  const easyCandidates = discoverConfigSecretTargets(params.config)
+  const playerOneCandidates = discoverConfigSecretTargets(params.config)
     .filter((entry) => entry.entry.includeInConfigure)
     .map((entry) => {
       const resolved = resolveSecretInputRef({
@@ -89,7 +89,7 @@ export function buildConfigureCandidatesForScope(params: {
         path: entry.path,
         pathSegments: [...entry.pathSegments],
         label: entry.path,
-        configFile: "openclaw.json" as const,
+        configFile: "1p.json" as const,
         expectedResolvedValue: entry.entry.expectedResolvedValue,
         ...(resolved.ref ? { existingRef: resolved.ref } : {}),
         ...(pathExists || refPathExists ? {} : { isDerived: true }),
@@ -127,7 +127,7 @@ export function buildConfigureCandidatesForScope(params: {
             };
           });
 
-  return [...easyCandidates, ...authCandidates].toSorted((a, b) =>
+  return [...playerOneCandidates, ...authCandidates].toSorted((a, b) =>
     configureCandidateSortKey(a).localeCompare(configureCandidateSortKey(b)),
   );
 }
@@ -168,8 +168,8 @@ function hasPath(root: unknown, segments: string[]): boolean {
 }
 
 export function collectConfigureProviderChanges(params: {
-  original: EasyConfig;
-  next: EasyConfig;
+  original: PlayerOneConfig;
+  next: PlayerOneConfig;
 }): ConfigureProviderChanges {
   const originalProviders = getSecretProviders(params.original);
   const nextProviders = getSecretProviders(params.next);
@@ -217,7 +217,7 @@ export function buildSecretsConfigurePlan(params: {
     version: 1,
     protocolVersion: 1,
     generatedAt: params.generatedAt ?? new Date().toISOString(),
-    generatedBy: "openclaw secrets configure",
+    generatedBy: "1p secrets configure",
     targets: [...params.selectedTargets.values()].map((entry) => ({
       type: entry.type,
       path: entry.path,

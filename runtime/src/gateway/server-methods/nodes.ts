@@ -407,8 +407,8 @@ export async function maybeSendNodeWakeNudge(nodeId: string): Promise<NodeWakeNu
       result = await sendApnsAlert({
         registration,
         nodeId,
-        title: "Easy needs a quick reopen",
-        body: "Tap to reopen Easy and restore the node connection.",
+        title: "Player One needs a quick reopen",
+        body: "Tap to reopen Player One and restore the node connection.",
         relayConfig: relay.relayConfig,
       });
     } else {
@@ -424,8 +424,8 @@ export async function maybeSendNodeWakeNudge(nodeId: string): Promise<NodeWakeNu
       result = await sendApnsAlert({
         registration,
         nodeId,
-        title: "Easy needs a quick reopen",
-        body: "Tap to reopen Easy and restore the node connection.",
+        title: "Player One needs a quick reopen",
+        body: "Tap to reopen Player One and restore the node connection.",
         auth: auth.auth,
       });
     }

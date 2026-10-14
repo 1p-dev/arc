@@ -55,7 +55,7 @@ function fts5Row(): UnifiedResult {
  *  the shape the `hasLineInfo` rescue of 2026-07-18 cannot save. */
 function foldRow(): UnifiedResult {
   return {
-    provider: "fold:easy-docs",
+    provider: "fold:player-one-docs",
     path: "library/docs/technical/reference/configuration.md",
     snippet: `${SHARED_OPENING} The Fold copy then states the rule the reader wants.`,
     score: 0.68,
@@ -67,7 +67,7 @@ describe("snippet dedup keeps two files as two results", () => {
     const out = deduplicateResults([fts5Row(), foldRow()]);
 
     expect(out).toHaveLength(2);
-    expect(out.map((r) => r.provider)).toEqual(["fts5", "fold:easy-docs"]);
+    expect(out.map((r) => r.provider)).toEqual(["fts5", "fold:player-one-docs"]);
     expect(out.map((r) => r.path)).toEqual([
       "workspaces/main/notes/build-log.md",
       "library/docs/technical/reference/configuration.md",
@@ -97,7 +97,7 @@ describe("snippet dedup keeps two files as two results", () => {
     // #676 fix gives a pinned source had nothing to place.
     const ordered = interleaveResults(deduplicateResults([fts5Row(), foldRow()]), new Set(["fold"]));
 
-    expect(ordered.map((r) => r.provider)).toEqual(["fold:easy-docs", "fts5"]);
+    expect(ordered.map((r) => r.provider)).toEqual(["fold:player-one-docs", "fts5"]);
   });
 
   it("still merges two rows of the SAME file, line facts preserved", () => {
@@ -107,12 +107,12 @@ describe("snippet dedup keeps two files as two results", () => {
     // path (#774), so both rows come from the one Fold project: a rangeless
     // whole-file hit and a ranged one.
     const rangeless: UnifiedResult = {
-      provider: "fold:easy-docs",
+      provider: "fold:player-one-docs",
       path: "library/docs/technical/reference/configuration.md",
       snippet: `${SHARED_OPENING} The whole-file summary of the same file.`,
     };
     const ranged: UnifiedResult = {
-      provider: "fold:easy-docs",
+      provider: "fold:player-one-docs",
       path: "library/docs/technical/reference/configuration.md:71-95",
       snippet: `${SHARED_OPENING} The Fold copy of the same file.`,
       score: 0.68,
@@ -126,7 +126,7 @@ describe("snippet dedup keeps two files as two results", () => {
 
     expect(out).toHaveLength(1);
     expect(out[0].path).toBe("library/docs/technical/reference/configuration.md:71-95");
-    expect(out[0].provider).toBe("fold:easy-docs");
+    expect(out[0].provider).toBe("fold:player-one-docs");
     expect(out[0].score).toBe(0.68);
     expect(out[0].lineStart).toBe(71);
     expect(out[0].sections).toEqual([{ range: "120-140", score: 0.6 }]);
@@ -141,7 +141,7 @@ describe("snippet dedup collapses genuinely identical content", () => {
   it("keeps one row, the higher-scored one, with the other's provider tag", () => {
     const weaker: UnifiedResult = { provider: "fts5", path: "workspaces/main/flows/a.md", snippet: BOILERPLATE };
     const stronger: UnifiedResult = {
-      provider: "fold:easy-docs",
+      provider: "fold:player-one-docs",
       path: "library/docs/flows/b.md",
       snippet: BOILERPLATE,
       score: 0.42,
@@ -156,13 +156,13 @@ describe("snippet dedup collapses genuinely identical content", () => {
     // ...and the strand that lost is still named on the row. #676's accounting
     // splits this tag on `+` to decide whether a source was displayed, so a
     // collapsed row is counted as shown-and-merged, never as trimmed away.
-    expect(out[0].provider).toBe("fold:easy-docs+fts5");
+    expect(out[0].provider).toBe("fold:player-one-docs+fts5");
     expect(out[0].provider.split("+")).toContain("fts5");
   });
 
   it("keeps the incumbent when it scores higher, and tags it", () => {
     const stronger: UnifiedResult = {
-      provider: "fold:easy-docs",
+      provider: "fold:player-one-docs",
       path: "library/docs/flows/b.md",
       snippet: BOILERPLATE,
       score: 0.42,
@@ -178,13 +178,13 @@ describe("snippet dedup collapses genuinely identical content", () => {
 
     expect(out).toHaveLength(1);
     expect(out[0].path).toBe("library/docs/flows/b.md");
-    expect(out[0].provider).toBe("fold:easy-docs+fts5");
+    expect(out[0].provider).toBe("fold:player-one-docs+fts5");
   });
 
   it("prefers the copy carrying line information when the scores tie", () => {
     const flat: UnifiedResult = { provider: "fts5", path: "workspaces/main/flows/a.md", snippet: BOILERPLATE };
     const ranged: UnifiedResult = {
-      provider: "fold:easy-docs",
+      provider: "fold:player-one-docs",
       path: "library/docs/flows/b.md:12-40",
       snippet: BOILERPLATE,
       lineStart: 12,
@@ -206,7 +206,7 @@ describe("snippet dedup collapses genuinely identical content", () => {
       queryMatches: [{ angle: 0, score: 0.3 }],
     };
     const stronger: UnifiedResult = {
-      provider: "fold:easy-docs",
+      provider: "fold:player-one-docs",
       path: "library/docs/flows/b.md",
       snippet: BOILERPLATE,
       score: 0.42,
@@ -228,7 +228,7 @@ describe("snippet dedup collapses genuinely identical content", () => {
     const short = "Generated file.";
     const out = deduplicateResults([
       { provider: "fts5", path: "a.md", snippet: short },
-      { provider: "fold:easy-docs", path: "b.md", snippet: short, score: 0.9 },
+      { provider: "fold:player-one-docs", path: "b.md", snippet: short, score: 0.9 },
     ]);
 
     expect(out).toHaveLength(2);

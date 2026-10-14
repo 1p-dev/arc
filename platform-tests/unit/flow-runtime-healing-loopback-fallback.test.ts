@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { createRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
 import { requestFlowRunHealing } from "../../runtime/src/flowdown/runtime/healing.js";
 import {
@@ -75,8 +75,8 @@ const SCOPELESS = {
 } as const;
 
 const ENV_KEYS = [
-  "EASY_GATEWAY_PORT",
-  "EASY_GATEWAY_TOKEN",
+  "PLAYER_ONE_GATEWAY_PORT",
+  "PLAYER_ONE_GATEWAY_TOKEN",
   "FLOWDOWN_AGENT_GATEWAY_TOKEN",
   "FLOWDOWN_AGENT_GATEWAY_WS_URL",
 ] as const;
@@ -115,16 +115,16 @@ beforeEach(() => {
   loopback.respond = defaultRespond();
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "healing-loopback-"));
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
-  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "1p.db"));
 });
 
 afterEach(() => {
   clearFlowRuntimeHealingHostForTests();
   clearFlowRuntimeHealingFallbackForTests();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   for (const key of ENV_KEYS) {
     if (savedEnv[key] === undefined) delete process.env[key];
     else process.env[key] = savedEnv[key];
@@ -217,7 +217,7 @@ describe("healing falls back to the loopback gateway when it has no request scop
     expect(submitted?.params).toMatchObject({
       sessionKey: `flow-healing:${run.id}`,
       // deliver:false survives the swap: the healing session key is synthetic
-      // and Easy's outbound resolver throws on a multi-channel install.
+      // and Player One's outbound resolver throws on a multi-channel install.
       deliver: false,
     });
     expect(String(submitted?.params.message)).toContain("Flowdown runtime healing analysis requested.");

@@ -12,7 +12,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { closeUsageDb, setUsageDbPathForTests } from "./usage-db/database.js";
 
 // Wire pins for the TRANSLATING Anthropic endpoint (/proxy/anthropic-any):
@@ -180,7 +180,7 @@ let directory = "";
 beforeEach(() => {
   vi.clearAllMocks();
   directory = mkdtempSync(join(tmpdir(), "anthropic-proxy-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setUsageDbPathForTests(join(directory, "usage.db"));
   inference.resolve.mockResolvedValue(resolved);
   inference.list.mockResolvedValue([resolved, claudeResolved]);
@@ -189,9 +189,9 @@ beforeEach(() => {
 
 afterEach(() => {
   closeUsageDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setUsageDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -355,7 +355,7 @@ describe("translating Anthropic endpoint: what the model's row refuses (fixture)
       messages: [{ role: "user", content: "hi" }],
     });
     expect(res.statusCode).toBe(200);
-    expect(res.getHeader("x-easy-proxy-unsupported")).toBe("temperature,tool-choice");
+    expect(res.getHeader("x-player-one-proxy-unsupported")).toBe("temperature,tool-choice");
     const sent = inference.run.mock.calls[0]?.[0] as {
       context: { tools?: Array<{ name: string }> };
       options: { toolChoice?: unknown };
@@ -375,7 +375,7 @@ describe("translating Anthropic endpoint: what the model's row refuses (fixture)
       tools,
       messages: [{ role: "user", content: "hi" }],
     });
-    expect(res.getHeader("x-easy-proxy-unsupported")).toBeUndefined();
+    expect(res.getHeader("x-player-one-proxy-unsupported")).toBeUndefined();
     const sent = inference.run.mock.calls[0]?.[0] as { context: { tools?: unknown[] } };
     expect(sent.context.tools).toHaveLength(2);
   });
@@ -391,14 +391,14 @@ describe("translating Anthropic endpoint: what it cannot carry", () => {
       messages: [{ role: "user", content: [{ type: "text", text: "hi", cache_control: { type: "ephemeral" } }] }],
     });
     expect(res.statusCode).toBe(200);
-    expect(res.getHeader("x-easy-proxy-unsupported")).toBe("cache-control,stop-sequences,top-p");
+    expect(res.getHeader("x-player-one-proxy-unsupported")).toBe("cache-control,stop-sequences,top-p");
     // The control: a request with nothing to drop carries no such header.
     const plain = await runMessages({
       model: resolved.id,
       max_tokens: 64,
       messages: [{ role: "user", content: "hi" }],
     });
-    expect(plain.res.getHeader("x-easy-proxy-unsupported")).toBeUndefined();
+    expect(plain.res.getHeader("x-player-one-proxy-unsupported")).toBeUndefined();
   });
 
   it("announces the drop on a streaming reply too, before the stream starts", async () => {
@@ -410,7 +410,7 @@ describe("translating Anthropic endpoint: what it cannot carry", () => {
       top_k: 40,
       messages: [{ role: "user", content: "hi" }],
     });
-    expect(res.getHeader("x-easy-proxy-unsupported")).toBe("top-k");
+    expect(res.getHeader("x-player-one-proxy-unsupported")).toBe("top-k");
   });
 
   it("refuses a server-side tool in the Anthropic error shape", async () => {
@@ -493,7 +493,7 @@ describe("a reply whose budget went on thinking", () => {
       stop_reason: "max_tokens",
       content: [{ type: "text", text: "" }],
     });
-    expect(res.getHeader("x-easy-proxy-unsupported")).toBe("reasoning-budget");
+    expect(res.getHeader("x-player-one-proxy-unsupported")).toBe("reasoning-budget");
   });
 
   it("keeps the name beside whatever else the request lost", async () => {
@@ -505,7 +505,7 @@ describe("a reply whose budget went on thinking", () => {
       top_p: 0.5,
       messages: [{ role: "user", content: "hi" }],
     });
-    expect(res.getHeader("x-easy-proxy-unsupported")).toBe("reasoning-budget,top-p");
+    expect(res.getHeader("x-player-one-proxy-unsupported")).toBe("reasoning-budget,top-p");
   });
 
   it("says nothing when the reply arrived, or when the model does not reason", async () => {
@@ -519,7 +519,7 @@ describe("a reply whose budget went on thinking", () => {
       max_tokens: 24,
       messages: [{ role: "user", content: "hi" }],
     });
-    expect(spoke.res.getHeader("x-easy-proxy-unsupported")).toBeUndefined();
+    expect(spoke.res.getHeader("x-player-one-proxy-unsupported")).toBeUndefined();
     // And a model that does no thinking simply ran out of tokens.
     inference.resolve.mockResolvedValue(resolved);
     inference.run.mockReturnValue(eventStream({ result: truncatedEmpty() }));
@@ -528,7 +528,7 @@ describe("a reply whose budget went on thinking", () => {
       max_tokens: 24,
       messages: [{ role: "user", content: "hi" }],
     });
-    expect(plain.res.getHeader("x-easy-proxy-unsupported")).toBeUndefined();
+    expect(plain.res.getHeader("x-player-one-proxy-unsupported")).toBeUndefined();
   });
 });
 

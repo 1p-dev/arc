@@ -6,7 +6,7 @@ import type { GatewayRequestContext } from "./types.js";
  * A coding harness's `chat.send`, through the REAL session-input queue.
  *
  * A harness calls through `/mcp` with its API key, and the method sees a client
- * whose `internal.apiKeyCaller` names the key (planning/easy-mcp/README.md).
+ * whose `internal.apiKeyCaller` names the key (planning/player-one-mcp/README.md).
  * Its words must never be the operator's: they go through the attributed-peer
  * door onto the durable queue as `remote_peer` with the harness named, never
  * through the direct run below it. This file pins that through the real
@@ -44,8 +44,8 @@ const { sessionIndexGet } = await import("../../chat-catalog/session-index.js");
 const { buildA2aHostedTurnContext } = await import("../../a2a/conversation/hosted-turn.js");
 const { countA2aOtherSides } = await import("../../a2a/conversation/participants.js");
 const { closeSessionsDb, setSessionsDbPathForTests } = await import("../../config/sessions/sessions-db.js");
-const { getEasyDb } = await import("../../easy-db/database.js");
-const { closeOrchestrationDb } = await import("../../easy-db/orchestration-store.js");
+const { getPlayerOneDb } = await import("../../player-one-db/database.js");
+const { closeOrchestrationDb } = await import("../../player-one-db/orchestration-store.js");
 const { addChannel, createContact } = await import("../../flowdown/runtime/contacts.js");
 const { createGatewayBoundSessionInputRuntime } = await import("../session-input-runtime.js");
 const { ensureSessionInputTarget } = await import("../session-input-target.js");
@@ -140,7 +140,7 @@ function runningTurn(): void {
 }
 
 function queueRows(): Array<{ idempotency_key: string }> {
-  return getEasyDb()
+  return getPlayerOneDb()
     .prepare(
       "SELECT idempotency_key FROM session_input_queue UNION ALL SELECT idempotency_key FROM session_input_receipts",
     )
@@ -158,7 +158,7 @@ beforeEach(async () => {
   doubles.steerIntoActiveRun.mockReset();
   doubles.steerIntoActiveRun.mockImplementation(() => false);
   const started = createGatewaySessionInputDeliveryService({
-    store: createSessionInputQueueStore(getEasyDb()),
+    store: createSessionInputQueueStore(getPlayerOneDb()),
     logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
     subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
     runFromStoredAuthority: (async (params: SubagentRunParams) => {
@@ -197,7 +197,7 @@ describe("a harness's message through chat.send", () => {
     expect(runs[0]?.inputProvenance).toEqual({
       kind: "remote_peer",
       sourceChannel: "mcp",
-      sourceTool: "easy-mcp",
+      sourceTool: "player-one-mcp",
       remoteAuthor: { kind: "agent", displayName: "Claude Code (laptop)", peerId: "mcp:ak_laptop" },
     });
   });

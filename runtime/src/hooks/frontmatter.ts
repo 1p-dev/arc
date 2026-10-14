@@ -1,17 +1,17 @@
 import { parseFrontmatterBlock } from "../markdown/frontmatter.js";
 import {
-  applyEasyManifestInstallCommonFields,
+  applyPlayerOneManifestInstallCommonFields,
   getFrontmatterString,
   normalizeStringList,
-  parseEasyManifestInstallBase,
+  parsePlayerOneManifestInstallBase,
   parseFrontmatterBool,
-  resolveEasyManifestBlock,
-  resolveEasyManifestInstall,
-  resolveEasyManifestOs,
-  resolveEasyManifestRequires,
+  resolvePlayerOneManifestBlock,
+  resolvePlayerOneManifestInstall,
+  resolvePlayerOneManifestOs,
+  resolvePlayerOneManifestRequires,
 } from "../shared/frontmatter.js";
 import type {
-  EasyHookMetadata,
+  PlayerOneHookMetadata,
   HookEntry,
   HookInstallSpec,
   HookInvocationPolicy,
@@ -23,12 +23,12 @@ export function parseFrontmatter(content: string): ParsedHookFrontmatter {
 }
 
 function parseInstallSpec(input: unknown): HookInstallSpec | undefined {
-  const parsed = parseEasyManifestInstallBase(input, ["bundled", "npm", "git"]);
+  const parsed = parsePlayerOneManifestInstallBase(input, ["bundled", "npm", "git"]);
   if (!parsed) {
     return undefined;
   }
   const { raw } = parsed;
-  const spec = applyEasyManifestInstallCommonFields<HookInstallSpec>(
+  const spec = applyPlayerOneManifestInstallCommonFields<HookInstallSpec>(
     {
       kind: parsed.kind as HookInstallSpec["kind"],
     },
@@ -44,14 +44,14 @@ function parseInstallSpec(input: unknown): HookInstallSpec | undefined {
   return spec;
 }
 
-export function resolveEasyMetadata(frontmatter: ParsedHookFrontmatter): EasyHookMetadata | undefined {
-  const metadataObj = resolveEasyManifestBlock({ frontmatter });
+export function resolvePlayerOneMetadata(frontmatter: ParsedHookFrontmatter): PlayerOneHookMetadata | undefined {
+  const metadataObj = resolvePlayerOneManifestBlock({ frontmatter });
   if (!metadataObj) {
     return undefined;
   }
-  const requires = resolveEasyManifestRequires(metadataObj);
-  const install = resolveEasyManifestInstall(metadataObj, parseInstallSpec);
-  const osRaw = resolveEasyManifestOs(metadataObj);
+  const requires = resolvePlayerOneManifestRequires(metadataObj);
+  const install = resolvePlayerOneManifestInstall(metadataObj, parseInstallSpec);
+  const osRaw = resolvePlayerOneManifestOs(metadataObj);
   const eventsRaw = normalizeStringList(metadataObj.events);
   return {
     always: typeof metadataObj.always === "boolean" ? metadataObj.always : undefined,

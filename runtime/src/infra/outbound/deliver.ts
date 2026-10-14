@@ -1,4 +1,4 @@
-import { resolveSendableOutboundReplyParts, sendMediaWithLeadingCaption } from "easy/plugin-sdk/reply-payload";
+import { resolveSendableOutboundReplyParts, sendMediaWithLeadingCaption } from "player-one/plugin-sdk/reply-payload";
 import {
   chunkByParagraph,
   chunkMarkdownTextWithMode,
@@ -8,7 +8,7 @@ import {
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { loadChannelOutboundAdapter } from "../../channels/plugins/outbound/load.js";
 import type { ChannelOutboundAdapter, ChannelOutboundContext } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { appendAssistantMessageToSessionTranscript, resolveMirroredTranscriptText } from "../../config/sessions.js";
 import { fireAndForgetHook } from "../../hooks/fire-and-forget.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
@@ -110,7 +110,7 @@ type ChannelHandler = {
 };
 
 type ChannelHandlerParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: Exclude<OutboundChannel, "none">;
   to: string;
   subject?: string;
@@ -262,7 +262,7 @@ function createChannelOutboundContextBase(
 const isAbortError = (err: unknown): boolean => err instanceof Error && err.name === "AbortError";
 
 type DeliverOutboundPayloadsCoreParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: Exclude<OutboundChannel, "none">;
   to: string;
   subject?: string;

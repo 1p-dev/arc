@@ -19,7 +19,7 @@ A job has **phases**, which run in order, and **tasks**, which run in parallel i
 | `MailboxMessage` | team traffic and operator alerts, with `inputNeeded` | `messages` |
 | `WorkerRun` | the restart-safe worker ledger | `job_worker_runs` |
 
-Types are in `runtime/src/orchestration/types.ts`, the store in `runtime/src/jobs/store/`. All of it is one SQLite database at `<state dir>/jobs/orchestration.db`, resolved by `resolveOrchestrationDbPath` through `easyStatePath`, never from the home directory: on a hosted installation the state directory is not under `$HOME`.
+Types are in `runtime/src/orchestration/types.ts`, the store in `runtime/src/jobs/store/`. All of it is one SQLite database at `<state dir>/jobs/orchestration.db`, resolved by `resolveOrchestrationDbPath` through `playerOneStatePath`, never from the home directory: on a hosted installation the state directory is not under `$HOME`.
 
 Stored status values, exactly as written:
 

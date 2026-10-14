@@ -26,7 +26,7 @@ import { setDetectZaiEndpointForTesting } from "../../extensions/zai/detect.js";
 import zaiPlugin from "../../extensions/zai/index.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { resolveAgentDir } from "../agents/agent-scope.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import { ZAI_CODING_CN_BASE_URL, ZAI_CODING_GLOBAL_BASE_URL } from "../plugins/provider-model-definitions.js";
@@ -44,7 +44,7 @@ import {
   createExitThrowingRuntime,
   createWizardPrompter,
   readAuthProfilesForAgent,
-  requireEasyCodingAgentDir,
+  requirePlayerOneCodingAgentDir,
   setupAuthTestEnv,
 } from "./test-wizard-helpers.js";
 
@@ -60,14 +60,14 @@ type DetectZaiEndpoint = typeof import("./zai-endpoint-detect.js").detectZaiEndp
 // (src/agents/auth-profiles/paths.ts), which would both hide the writes from
 // these assertions and leak profiles between cases in this file. Opt out at
 // module scope: the decision is memoised on first resolveAuthStorePath call.
-const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 afterAll(() => {
   if (previousSingleStore === undefined) {
-    delete process.env.EASY_AUTH_SINGLE_STORE;
+    delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
   } else {
-    process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = previousSingleStore;
   }
 });
 
@@ -127,7 +127,7 @@ async function resolveStoredApiKey(profile: StoredAuthProfile | undefined) {
   }
   const integrationId = `provider:${(profile.provider ?? "").trim().toLowerCase()}`;
   return await resolveSecretRefString(ref as SecretRef, {
-    config: {} as EasyConfig,
+    config: {} as PlayerOneConfig,
     env: process.env,
     vaultResolver: createVaultSecretRefResolver({
       principalType: "integration",
@@ -190,8 +190,8 @@ function createDefaultProviderPlugins() {
 
 describe("applyAuthChoice", () => {
   const lifecycle = createAuthTestLifecycle([
-    "EASY_STATE_DIR",
-    "EASY_AGENT_DIR",
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_AGENT_DIR",
     "PI_CODING_AGENT_DIR",
     "ANTHROPIC_API_KEY",
     "OPENROUTER_API_KEY",
@@ -218,7 +218,7 @@ describe("applyAuthChoice", () => {
     if (activeStateDir) {
       await fs.rm(activeStateDir, { recursive: true, force: true });
     }
-    const env = await setupAuthTestEnv("openclaw-auth-");
+    const env = await setupAuthTestEnv("player-one-auth-");
     activeStateDir = env.stateDir;
     lifecycle.setStateDir(env.stateDir);
   }
@@ -251,7 +251,7 @@ describe("applyAuthChoice", () => {
   async function readAuthProfiles() {
     return await readAuthProfilesForAgent<{
       profiles?: Record<string, StoredAuthProfile>;
-    }>(requireEasyCodingAgentDir());
+    }>(requirePlayerOneCodingAgentDir());
   }
   async function readAuthProfile(profileId: string) {
     return (await readAuthProfiles()).profiles?.[profileId];
@@ -975,7 +975,7 @@ describe("applyAuthChoice", () => {
           providers: {
             filemain: {
               source: "file",
-              path: "/tmp/openclaw-missing-secrets.json",
+              path: "/tmp/player-one-missing-secrets.json",
               mode: "json",
             },
           },
@@ -1204,7 +1204,7 @@ describe("applyAuthChoice", () => {
     await setupTempState();
     process.env.LITELLM_API_KEY = "sk-litellm-test"; // pragma: allowlist secret
 
-    const authProfilePath = authProfilePathForAgent(requireEasyCodingAgentDir());
+    const authProfilePath = authProfilePathForAgent(requirePlayerOneCodingAgentDir());
     await fs.writeFile(
       authProfilePath,
       JSON.stringify(

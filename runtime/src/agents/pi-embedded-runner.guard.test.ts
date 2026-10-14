@@ -200,7 +200,7 @@ describe("guardSessionManager integration", () => {
       message: {
         idempotencyKey: "delivery-1:team-chat-guidance",
         provenance: { kind: "internal_system" },
-        openclawSystem: { type: "team-chat-guidance" },
+        playerOneSystem: { type: "team-chat-guidance" },
       },
     });
     expect(persisted).not.toHaveProperty("message.clientMessageId");

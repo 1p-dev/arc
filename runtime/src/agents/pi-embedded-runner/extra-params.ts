@@ -3,7 +3,7 @@ import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { normalizeFastMode } from "../../auto-reply/thinking.shared.js";
 import { curatedModelParams } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   prepareProviderExtraParams as prepareProviderExtraParamsRuntime,
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
@@ -74,7 +74,7 @@ export const __testing = {
  * @internal Exported for testing only
  */
 export function resolveExtraParams(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   provider: string;
   modelId: string;
   agentId?: string;
@@ -207,7 +207,7 @@ function createParallelToolCallsWrapper(baseStreamFn: StreamFn | undefined, enab
  */
 export function applyExtraParamsToAgent(
   agent: { streamFn?: StreamFn },
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   provider: string,
   modelId: string,
   extraParamsOverride?: Record<string, unknown>,
@@ -261,7 +261,7 @@ export function applyExtraParamsToAgent(
     agent.streamFn = createAnthropicBetaHeadersWrapper(agent.streamFn, anthropicBetas);
   }
 
-  // Re-assert the system blocks for Anthropic OAuth requests, plus the Easy
+  // Re-assert the system blocks for Anthropic OAuth requests, plus the Player One
   // identity overlay (suppressed for passthrough and Engram). The wrapper self-gates on
   // api + OAuth token, so it is a no-op for API-key and non-Anthropic paths.
   agent.streamFn = createAnthropicOAuthPreambleWrapper(agent.streamFn, { agentId });

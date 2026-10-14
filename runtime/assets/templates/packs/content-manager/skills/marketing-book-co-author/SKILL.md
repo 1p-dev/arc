@@ -2,7 +2,7 @@
 name: marketing-book-co-author
 parent: content-core
 description: "Book-length work — narrative architecture, chapter logic, and holding one voice across a whole manuscript."
-metadata: {"easy": {"emoji": "📘", "always": false}}
+metadata: {"player-one": {"emoji": "📘", "always": false}}
 disable-model-invocation: true
 ---
 

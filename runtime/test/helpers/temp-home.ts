@@ -9,7 +9,7 @@ type EnvSnapshot = {
   userProfile: string | undefined;
   homeDrive: string | undefined;
   homePath: string | undefined;
-  easyHome: string | undefined;
+  playerOneHome: string | undefined;
   stateDir: string | undefined;
 };
 
@@ -26,8 +26,8 @@ function snapshotEnv(): EnvSnapshot {
     userProfile: process.env.USERPROFILE,
     homeDrive: process.env.HOMEDRIVE,
     homePath: process.env.HOMEPATH,
-    easyHome: process.env.EASY_HOME,
-    stateDir: process.env.EASY_STATE_DIR,
+    playerOneHome: process.env.PLAYER_ONE_HOME,
+    stateDir: process.env.PLAYER_ONE_STATE_DIR,
   };
 }
 
@@ -43,8 +43,8 @@ function restoreEnv(snapshot: EnvSnapshot) {
   restoreKey("USERPROFILE", snapshot.userProfile);
   restoreKey("HOMEDRIVE", snapshot.homeDrive);
   restoreKey("HOMEPATH", snapshot.homePath);
-  restoreKey("EASY_HOME", snapshot.easyHome);
-  restoreKey("EASY_STATE_DIR", snapshot.stateDir);
+  restoreKey("PLAYER_ONE_HOME", snapshot.playerOneHome);
+  restoreKey("PLAYER_ONE_STATE_DIR", snapshot.stateDir);
 }
 
 function snapshotExtraEnv(keys: string[]): Record<string, string | undefined> {
@@ -68,9 +68,9 @@ function restoreExtraEnv(snapshot: Record<string, string | undefined>) {
 function setTempHome(base: string) {
   process.env.HOME = base;
   process.env.USERPROFILE = base;
-  // Ensure tests using HOME isolation aren't affected by leaked EASY_HOME.
-  delete process.env.EASY_HOME;
-  process.env.EASY_STATE_DIR = path.join(base, ".openclaw");
+  // Ensure tests using HOME isolation aren't affected by leaked PLAYER_ONE_HOME.
+  delete process.env.PLAYER_ONE_HOME;
+  process.env.PLAYER_ONE_STATE_DIR = path.join(base, ".1p");
 
   if (process.platform !== "win32") {
     return;
@@ -103,7 +103,7 @@ async function allocateTempHomeBase(prefix: string): Promise<string> {
  *
  * `testTimeout` REJECTS a test's promise; it does not cancel the async function
  * behind it. So a timed-out `withTempHome` keeps running, and its `finally`
- * restores HOME and EASY_STATE_DIR whenever its body finally settles -- by
+ * restores HOME and PLAYER_ONE_STATE_DIR whenever its body finally settles -- by
  * which time vitest has started the next test, which installed its own temp
  * home and is midway through reading a fixture inside it. The next test then
  * reads the WRONG root, finds nothing, and reports its caller's fallback: a
@@ -124,7 +124,7 @@ export async function withTempHome<T>(
   fn: (home: string) => Promise<T>,
   opts: { env?: Record<string, EnvValue>; prefix?: string } = {},
 ): Promise<T> {
-  const prefix = opts.prefix ?? "openclaw-test-home-";
+  const prefix = opts.prefix ?? "player-one-test-home-";
   const base = await allocateTempHomeBase(prefix);
   const snapshot = snapshotEnv();
   const envKeys = Object.keys(opts.env ?? {});
@@ -140,7 +140,7 @@ export async function withTempHome<T>(
   }
   activeHomes.push(base);
   setTempHome(base);
-  await fs.mkdir(path.join(base, ".openclaw", "agents", "main", "sessions"), { recursive: true });
+  await fs.mkdir(path.join(base, ".1p", "agents", "main", "sessions"), { recursive: true });
   if (opts.env) {
     for (const [key, raw] of Object.entries(opts.env)) {
       const value = typeof raw === "function" ? raw(base) : raw;

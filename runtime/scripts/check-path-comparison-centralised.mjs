@@ -6,7 +6,7 @@
  * of about fifty hand-rolled "is this path inside that root" helpers compared
  * `/home/.../.openclaw/hooks/transforms` with `/home/.../.easy/hooks/transforms`
  * and called them different directories. They are the same directory: since
- * the 2026-09-02 resolver ruling the Easy name wins wherever it exists, and
+ * the 2026-09-02 resolver ruling the Player One name wins wherever it exists, and
  * `~/.openclaw` is a symlink onto `~/.easy` on every migrated host.
  *
  * The fix was one API in `src/canon/paths.ts` -- isSamePath, isWithin,
@@ -126,8 +126,8 @@ const ALLOWED_TRAVERSAL_GUARDS = new Set([
   "src/engram/mutation-policy.ts",
   "src/flowdown/lib/resolver.ts",
   "src/flowdown/runtime/artifact-runner.ts",
-  "src/gateway/easy-http/handler.ts",
-  "src/gateway/easy-http/routes.ts",
+  "src/gateway/player-one-http/handler.ts",
+  "src/gateway/player-one-http/routes.ts",
   "src/gateway/session-utils.ts",
   "src/hooks/loader.ts",
   "src/infra/git-commit.ts",
@@ -164,7 +164,7 @@ const ALLOWED_TRAVERSAL_GUARDS = new Set([
   //    lints forbid a relative import out of the package; the plugin SDK
   //    re-exports no path-comparison API today, so they CANNOT reach it.
   //    Each of these is a one-string-one-call guard in any case. If an
-  //    extension ever needs the API, export it through `easy/plugin-sdk/*`
+  //    extension ever needs the API, export it through `player-one/plugin-sdk/*`
   //    rather than deleting these lines.
   "extensions/diffs/src/store.ts",
   "extensions/lobster/src/lobster-tool.ts",
@@ -325,8 +325,8 @@ function isDotDotComparison(node) {
  * The first two shapes ask "is this path INSIDE that root". This one asks "are
  * these the SAME path", which is the same question `isSamePath` exists for,
  * and it is how an accepted build became impossible to activate on mai
- * (2026-09-14): the build row stored `~/.easy/.../FLOW.md`, the trigger row
- * stored `~/.openclaw/.../FLOW.md` for the same file, and two comparators of
+ * (2026-09-14): the build row stored `~/.1p/.../FLOW.md`, the trigger row
+ * stored `~/.1p/.../FLOW.md` for the same file, and two comparators of
  * this shape -- `sameFlow` in flowdown-check-readiness and `samePath` in
  * ingress/trigger-matching -- read one flow as two. The guard ran clean over
  * both of them, which is why this shape is now part of it.

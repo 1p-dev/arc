@@ -4,7 +4,7 @@
  * instance transfer component, while alpha hears each receipt.
  *
  * Author: lane 6 of the full backup round (`planning/backup-restore/`). The
- * two-instance fixture is the A2A harness's (`test/a2a/easy-instance.ts`) and
+ * two-instance fixture is the A2A harness's (`test/a2a/player-one-instance.ts`) and
  * nothing in it changes here.
  *
  * ## What it proves, between two processes that share nothing
@@ -31,8 +31,8 @@
  *
  * ## Full boot
  *
- * The backup RPCs are registered by the Easy registrations
- * (`installEasyRegistrations`), which the harness's default minimal boot skips
+ * The backup RPCs are registered by the Player One registrations
+ * (`installPlayerOneRegistrations`), which the harness's default minimal boot skips
  * (`gateway/server.impl.ts`, the `!minimalTestGateway` block): booted minimal,
  * every `backup.*` call answers "unknown method". So both instances boot
  * `full`, and the clients connect only once each instance has provisioned its
@@ -55,7 +55,7 @@ import type { GatewayClient } from "../../src/gateway/client.js";
 import { connectGatewayClient } from "../../src/gateway/test-helpers.e2e.js";
 import { loadOrCreateDeviceIdentity } from "../../src/infra/device-identity.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../../src/utils/message-channel.js";
-import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "../a2a/easy-instance.js";
+import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "../a2a/player-one-instance.js";
 import { TEST_MODE_ENV, until } from "../a2a/file-transfer-steps.js";
 import { waitForResponsiveInstance } from "../a2a/harness-provider.js";
 
@@ -67,7 +67,7 @@ const SEED_PASSWORD = "move-e2e-password-1"; // secret-scan-ok: a throwaway pass
 type PersonClient = { client: GatewayClient; rpc: <T>(method: string, params?: Record<string, unknown>) => Promise<T> };
 
 /** A browser-shaped client whose device is signed in as the seed user, so the password re-check can ask. */
-async function signedInPerson(instance: EasyInstance): Promise<PersonClient> {
+async function signedInPerson(instance: PlayerOneInstance): Promise<PersonClient> {
   const deviceIdentity = loadOrCreateDeviceIdentity(path.join(instance.homeDir, "client-mover.json"));
   const login = await fetch(`${instance.httpUrl}/api/auth/login`, {
     method: "POST",
@@ -97,12 +97,12 @@ async function signedInPerson(instance: EasyInstance): Promise<PersonClient> {
 const STDERR_TAIL_CHARS = 8_000;
 
 /** Run a step; if it fails, say so with the tail of each child gateway's stderr, where the cause usually is. */
-async function withGatewayLogs<T>(instances: Array<EasyInstance | undefined>, step: () => Promise<T>): Promise<T> {
+async function withGatewayLogs<T>(instances: Array<PlayerOneInstance | undefined>, step: () => Promise<T>): Promise<T> {
   try {
     return await step();
   } catch (error) {
     const tails = instances
-      .filter((instance): instance is EasyInstance => instance !== undefined)
+      .filter((instance): instance is PlayerOneInstance => instance !== undefined)
       .map(
         (instance) => `--- ${instance.name} stderr (tail) ---\n${instance.stderr.join("").slice(-STDERR_TAIL_CHARS)}`,
       );
@@ -123,8 +123,8 @@ async function refusedCode(call: Promise<unknown>): Promise<string> {
 }
 
 describe("move by code between two instances", () => {
-  let alpha: EasyInstance;
-  let beta: EasyInstance;
+  let alpha: PlayerOneInstance;
+  let beta: PlayerOneInstance;
   let alphaPerson: PersonClient;
   let betaPerson: PersonClient;
   const reauth = { password: SEED_PASSWORD }; // secret-scan-ok: the throwaway test password above
@@ -132,15 +132,15 @@ describe("move by code between two instances", () => {
   beforeAll(async () => {
     const env = ({ httpUrl }: { httpUrl: string }) => ({
       ...TEST_MODE_ENV,
-      EASY_TEST_HARNESS_PROVIDER: "1",
+      PLAYER_ONE_TEST_HARNESS_PROVIDER: "1",
       // Each instance's public address is its own loopback URL: what the code carries and the offers name.
-      EASY_GATEWAY_PUBLIC_URL: httpUrl,
-      EASY_SEED_USERNAME: SEED_USER,
-      EASY_SEED_PASSWORD: SEED_PASSWORD, // secret-scan-ok: the throwaway test password above
+      PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl,
+      PLAYER_ONE_SEED_USERNAME: SEED_USER,
+      PLAYER_ONE_SEED_PASSWORD: SEED_PASSWORD, // secret-scan-ok: the throwaway test password above
     });
     [alpha, beta] = await Promise.all([
-      startEasyInstance({ name: "move-alpha", boot: "full", env, startTimeoutMs: SUITE_TIMEOUT_MS }),
-      startEasyInstance({ name: "move-beta", boot: "full", env, startTimeoutMs: SUITE_TIMEOUT_MS }),
+      startPlayerOneInstance({ name: "move-alpha", boot: "full", env, startTimeoutMs: SUITE_TIMEOUT_MS }),
+      startPlayerOneInstance({ name: "move-beta", boot: "full", env, startTimeoutMs: SUITE_TIMEOUT_MS }),
     ]);
     await withGatewayLogs([alpha, beta], async () => {
       // Past the first full boot's restart and its skills-sync, before any long-lived client connects.
@@ -181,7 +181,7 @@ describe("move by code between two instances", () => {
           exportId,
           reauth,
         });
-        expect(issued.code.startsWith("easy-move-1.")).toBe(true);
+        expect(issued.code.startsWith("player-one-move-1.")).toBe(true);
         expect(
           await refusedCode(alphaPerson.rpc("backup.move.issue", { exportId, reauth: { password: "wrong" } })),
         ).toBe("reauth_failed");

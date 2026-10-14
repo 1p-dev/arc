@@ -65,6 +65,6 @@ describe("post-onboarding model routing offer", () => {
     expect(firstRunGuide).toContain("how Workspaces, memory and search give agents useful context");
     expect(firstRunGuide).toContain("When accepted routing is complete, move directly to Stage 4");
     expect(firstRunGuide).toContain("offer no more than three topics at once");
-    expect(firstRunGuide).toContain("Use `easy-system` as the platform map");
+    expect(firstRunGuide).toContain("Use `player-one-system` as the platform map");
   });
 });

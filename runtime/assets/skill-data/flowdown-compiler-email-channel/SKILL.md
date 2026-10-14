@@ -5,7 +5,7 @@ color: indigo
 emoji: "✉️"
 disable-model-invocation: true
 metadata:
-  easy:
+  player-one:
     emoji: "✉️"
 tier: core
 tags: [flowdown, compile, channel, email]
@@ -54,7 +54,7 @@ filters use the account id.
       "filter": {
         "source": "channel",
         "channel": "email",
-        "accountId": "acme",                  // Easy config key, not address
+        "accountId": "acme",                  // Player One config key, not address
         "from": ["alice@example.com"],         // exact expected sender set
         "messageType": "text"                  // only kind email channel emits
       },

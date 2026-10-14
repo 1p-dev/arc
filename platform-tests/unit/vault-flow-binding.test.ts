@@ -46,8 +46,8 @@ describe("oc_vault request: flow-only HTTP credential bindings (#731)", () => {
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-flow-binding-"));
-    previousConfigPath = process.env.EASY_CONFIG_PATH;
-    process.env.EASY_CONFIG_PATH = path.join(root, "openclaw.json");
+    previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_CONFIG_PATH = path.join(root, "1p.json");
     config = {
       agents: {
         list: [
@@ -56,7 +56,7 @@ describe("oc_vault request: flow-only HTTP credential bindings (#731)", () => {
         ],
       },
     };
-    fs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify(config));
+    fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, JSON.stringify(config));
     invalidateSandboxCache();
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(root, "vault.db"),
@@ -72,8 +72,8 @@ describe("oc_vault request: flow-only HTTP credential bindings (#731)", () => {
     closeVaultRuntimeForTests();
     vaultClear();
     invalidateSandboxCache();
-    if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-    else process.env.EASY_CONFIG_PATH = previousConfigPath;
+    if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+    else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
     fs.rmSync(root, { recursive: true, force: true });
   });
 

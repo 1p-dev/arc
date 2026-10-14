@@ -12,10 +12,10 @@ import {
 import { parseEnvPairs, parseTimeoutMs } from "../../cli/nodes-run.js";
 import { parseScreenRecordPayload, screenRecordTempPath, writeScreenRecordToFile } from "../../cli/nodes-screen.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { recordNodeUse } from "../../infra/node-usage.js";
-import { readRiderModeFromCaps, riderFileReachFromCaps, riderModeLabel } from "../../infra/rider-mode.js";
+import { readSidekickModeFromCaps, sidekickFileReachFromCaps, sidekickModeLabel } from "../../infra/sidekick-mode.js";
 import { parsePreparedSystemRunPayload } from "../../infra/system-run-approval-context.js";
 import { imageMimeFromFormat } from "../../media/mime.js";
 import { describeOfflineNodes } from "../../shared/node-offline-note.js";
@@ -27,10 +27,10 @@ import { sanitizeToolResultImages } from "../tool-images.js";
 import { type AnyAgentTool, jsonResult, readStringOrNumberParam, readStringParam, textResult } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
 import {
-  appendRiderNotes,
+  appendSidekickNotes,
   clickParams,
-  describeRiderStep,
-  describeRiderVerify,
+  describeSidekickStep,
+  describeSidekickVerify,
   describeUiSnapshot,
   dragParams,
   findElementMatches,
@@ -39,34 +39,34 @@ import {
   INPUT_KEY_COMMAND,
   INPUT_SCROLL_COMMAND,
   INPUT_TYPE_COMMAND,
-  isRiderStaleElementRefusal,
+  isSidekickStaleElementRefusal,
   isWindowId,
   keyParams,
-  parseRiderActionPayload,
-  parseRiderVerifyPayload,
+  parseSidekickActionPayload,
+  parseSidekickVerifyPayload,
   parseUiSnapshotPayload,
   pickFoundElement,
   readDragEnd,
   readDragPath,
   readElementFind,
   readVerifyMatch,
-  RIDER_CLICK_BUTTONS,
-  RIDER_CONTROL_CAPABILITY_LABEL,
-  RIDER_CONTROL_MODE_NEEDED,
-  RIDER_CONTROL_UNDECLARED_MESSAGE,
-  RIDER_FIND_MAX_ELEMENTS,
-  riderControlMessageFailure,
-  riderControlPayloadFailure,
-  type RiderElement,
-  type RiderElementFind,
-  riderFindNoMatchText,
-  riderFindSeveralText,
-  type RiderLegTiming,
-  riderLegTiming,
-  type RiderStep,
-  type RiderStepLeg,
-  riderUndeliveredActionText,
-  type RiderVerifyPredicate,
+  SIDEKICK_CLICK_BUTTONS,
+  SIDEKICK_CONTROL_CAPABILITY_LABEL,
+  SIDEKICK_CONTROL_MODE_NEEDED,
+  SIDEKICK_CONTROL_UNDECLARED_MESSAGE,
+  SIDEKICK_FIND_MAX_ELEMENTS,
+  sidekickControlMessageFailure,
+  sidekickControlPayloadFailure,
+  type SidekickElement,
+  type SidekickElementFind,
+  sidekickFindNoMatchText,
+  sidekickFindSeveralText,
+  type SidekickLegTiming,
+  sidekickLegTiming,
+  type SidekickStep,
+  type SidekickStepLeg,
+  sidekickUndeliveredActionText,
+  type SidekickVerifyPredicate,
   scrollParams,
   slowLegSentence,
   typeParams,
@@ -98,10 +98,10 @@ import {
   parseFsReadPayload,
   parseFsStatPayload,
   parseFsWritePayload,
-  RIDER_FILES_CAPABILITY_LABEL,
-  RIDER_FILES_MODE_NEEDED,
-  riderFilesMessageFailure,
-  riderFilesPayloadFailure,
+  SIDEKICK_FILES_CAPABILITY_LABEL,
+  SIDEKICK_FILES_MODE_NEEDED,
+  sidekickFilesMessageFailure,
+  sidekickFilesPayloadFailure,
   writeFsReadPayloadToFile,
 } from "./nodes-files.js";
 import {
@@ -110,11 +110,11 @@ import {
   describeScreenCapture,
   parseScreenCapturePayload,
   parseWindowsPayload,
-  pickRiderComputer,
-  RIDER_MODE_NEEDED,
+  pickSidekickComputer,
+  SIDEKICK_MODE_NEEDED,
   resolveWindowId,
-  riderMessageFailure,
-  riderPayloadFailure,
+  sidekickMessageFailure,
+  sidekickPayloadFailure,
   SCREEN_CAPTURE_COMMAND,
   SCREEN_DISPLAYS_COMMAND,
   SCREEN_RECORD_COMMAND,
@@ -228,10 +228,10 @@ async function invokeNodeCommandPayload(params: {
 }
 
 /**
- * An Easy Rider computer plus the access mode it is advertising, so a refusal
+ * A Sidekick computer plus the access mode it is advertising, so a refusal
  * can name the mode the owner has to raise instead of saying "some mode".
  */
-type RiderComputer = {
+type SidekickComputer = {
   node: NodeListNode;
   mode?: string;
   needs: string;
@@ -241,24 +241,24 @@ type RiderComputer = {
   roots: string;
 };
 
-async function resolveRiderComputer(
+async function resolveSidekickComputer(
   gatewayOpts: GatewayCallOptions,
   node: string | undefined,
   command: string,
-): Promise<RiderComputer> {
+): Promise<SidekickComputer> {
   const resolved = node
     ? await resolveNode(gatewayOpts, node)
-    : pickRiderComputer(await listNodes(gatewayOpts), command, riderUndeclaredMessage);
-  const mode = readRiderModeFromCaps(resolved.caps);
-  const control = RIDER_CONTROL_MODE_NEEDED[command];
-  const files = RIDER_FILES_MODE_NEEDED[command];
+    : pickSidekickComputer(await listNodes(gatewayOpts), command, sidekickUndeclaredMessage);
+  const mode = readSidekickModeFromCaps(resolved.caps);
+  const control = SIDEKICK_CONTROL_MODE_NEEDED[command];
+  const files = SIDEKICK_FILES_MODE_NEEDED[command];
   return {
     node: resolved,
-    mode: mode ? riderModeLabel(mode) : undefined,
-    needs: files ?? control ?? RIDER_MODE_NEEDED[command] ?? riderModeLabel("observe"),
-    // Which part of Rider answered decides which vocabulary a refusal reads in:
-    // `RIDER_STALE_ELEMENT` is meaningless from a screenshot,
-    // `RIDER_CAPTURE_FAILED` is meaningless from a click, and neither of them
+    mode: mode ? sidekickModeLabel(mode) : undefined,
+    needs: files ?? control ?? SIDEKICK_MODE_NEEDED[command] ?? sidekickModeLabel("observe"),
+    // Which part of Sidekick answered decides which vocabulary a refusal reads in:
+    // `SIDEKICK_STALE_ELEMENT` is meaningless from a screenshot,
+    // `SIDEKICK_CAPTURE_FAILED` is meaningless from a click, and neither of them
     // is what a path outside the granted folders needs to say.
     control: control !== undefined,
     files: files !== undefined,
@@ -266,7 +266,7 @@ async function resolveRiderComputer(
     // whole machine. Never the empty string in that case: a refusal that says
     // the granted folders are "none advertised" sends somebody to add a folder
     // on a connection page that offers no list to add it to.
-    roots: riderFileReachFromCaps(resolved.caps),
+    roots: sidekickFileReachFromCaps(resolved.caps),
   };
 }
 
@@ -274,37 +274,37 @@ async function resolveRiderComputer(
  * The one sentence for "that computer never advertised this verb".
  *
  * Two refusals say it: this one, about a computer the caller named, and
- * `pickRiderComputer`, about the only one attached. Two spellings of it is how
+ * `pickSidekickComputer`, about the only one attached. Two spellings of it is how
  * the picker ends up sending an owner to the mode switch while the named-node
  * path tells them their companion is old, so the picker is handed this
  * function rather than writing its own.
  */
-function riderUndeclaredMessage(node: NodeListNode, command: string): string | null {
-  const label = RIDER_CONTROL_CAPABILITY_LABEL[command] ?? RIDER_FILES_CAPABILITY_LABEL[command];
+function sidekickUndeclaredMessage(node: NodeListNode, command: string): string | null {
+  const label = SIDEKICK_CONTROL_CAPABILITY_LABEL[command] ?? SIDEKICK_FILES_CAPABILITY_LABEL[command];
   const generic = undeclaredCommandMessage(node, command, label);
   if (!generic) {
     return null;
   }
   // The gate above decided whether to say anything; a verb with a next move
   // worth naming only changes the words.
-  return RIDER_CONTROL_UNDECLARED_MESSAGE[command] ?? generic;
+  return SIDEKICK_CONTROL_UNDECLARED_MESSAGE[command] ?? generic;
 }
 
 /**
  * A computer that never advertised the verb, answered as a result rather than
  * an error: nothing failed, the capability is simply not there.
  */
-function unsupportedResult(computer: RiderComputer, command: string) {
-  const message = riderUndeclaredMessage(computer.node, command);
+function unsupportedResult(computer: SidekickComputer, command: string) {
+  const message = sidekickUndeclaredMessage(computer.node, command);
   if (!message) {
     return null;
   }
   return textResult(message, { status: "unsupported", nodeId: computer.node.nodeId, command });
 }
 
-async function invokeRiderCommand(params: {
+async function invokeSidekickCommand(params: {
   gatewayOpts: GatewayCallOptions;
-  computer: RiderComputer;
+  computer: SidekickComputer;
   command: string;
   commandParams?: Record<string, unknown>;
 }): Promise<unknown> {
@@ -321,10 +321,10 @@ async function invokeRiderCommand(params: {
   // general wording.
   const foreground = params.command !== INPUT_DRAG_COMMAND && params.commandParams?.background === false;
   const refusal = computer.files
-    ? riderFilesPayloadFailure(payload, computer.mode, computer.needs, computer.roots)
+    ? sidekickFilesPayloadFailure(payload, computer.mode, computer.needs, computer.roots)
     : computer.control
-      ? riderControlPayloadFailure(payload, computer.mode, computer.needs, foreground)
-      : riderPayloadFailure(payload, computer.mode, computer.needs);
+      ? sidekickControlPayloadFailure(payload, computer.mode, computer.needs, foreground)
+      : sidekickPayloadFailure(payload, computer.mode, computer.needs);
   if (refusal) {
     throw new Error(refusal);
   }
@@ -351,7 +351,7 @@ function parseInvokeParamsJson(raw: unknown): unknown {
  */
 async function screenCaptureResult(params: {
   gatewayOpts: GatewayCallOptions;
-  computer: RiderComputer;
+  computer: SidekickComputer;
   display?: string;
   window?: string;
   maxWidth?: number;
@@ -367,7 +367,7 @@ async function screenCaptureResult(params: {
   }
   let windowTarget: string | number | undefined;
   if (params.window) {
-    const listed = await invokeRiderCommand({
+    const listed = await invokeSidekickCommand({
       gatewayOpts: params.gatewayOpts,
       computer: params.computer,
       command: WINDOWS_LIST_COMMAND,
@@ -375,7 +375,7 @@ async function screenCaptureResult(params: {
     const id = resolveWindowId(parseWindowsPayload(listed), params.window);
     windowTarget = /^-?\d+$/.test(id) ? Number(id) : id;
   }
-  const raw = await invokeRiderCommand({
+  const raw = await invokeSidekickCommand({
     gatewayOpts: params.gatewayOpts,
     computer: params.computer,
     command: SCREEN_CAPTURE_COMMAND,
@@ -431,7 +431,7 @@ async function screenCaptureResult(params: {
  */
 async function fsReadResult(params: {
   gatewayOpts: GatewayCallOptions;
-  computer: RiderComputer;
+  computer: SidekickComputer;
   path: string;
   offset?: number;
   maxBytes?: number;
@@ -440,7 +440,7 @@ async function fsReadResult(params: {
   if (unsupported) {
     return unsupported;
   }
-  const raw = await invokeRiderCommand({
+  const raw = await invokeSidekickCommand({
     gatewayOpts: params.gatewayOpts,
     computer: params.computer,
     command: FS_READ_COMMAND,
@@ -513,14 +513,14 @@ async function fsReadResult(params: {
  */
 async function resolveControlWindow(params: {
   gatewayOpts: GatewayCallOptions;
-  computer: RiderComputer;
+  computer: SidekickComputer;
   window: string;
 }): Promise<string | number> {
   const wanted = params.window.trim();
   if (isWindowId(wanted)) {
     return windowParam(wanted);
   }
-  const listed = await invokeRiderCommand({
+  const listed = await invokeSidekickCommand({
     gatewayOpts: params.gatewayOpts,
     computer: params.computer,
     command: WINDOWS_LIST_COMMAND,
@@ -544,7 +544,7 @@ type InputAction = keyof typeof INPUT_ACTION_COMMANDS;
 function inputVerbParams(
   action: InputAction,
   params: Record<string, unknown>,
-  find?: RiderElementFind,
+  find?: SidekickElementFind,
 ): Record<string, unknown> {
   const foreground = params.foreground === true;
   const element = readStringParam(params, "element");
@@ -588,16 +588,16 @@ function inputVerbParams(
  * 7.9 s with no way to split it. Timing each leg here, beside the companion's
  * own `tookMs` when it sends one, is what separates them.
  */
-async function timedRiderCommand(params: {
+async function timedSidekickCommand(params: {
   gatewayOpts: GatewayCallOptions;
-  computer: RiderComputer;
+  computer: SidekickComputer;
   command: string;
   commandParams?: Record<string, unknown>;
-  leg: RiderStepLeg;
-}): Promise<{ payload: unknown; timing: RiderLegTiming }> {
+  leg: SidekickStepLeg;
+}): Promise<{ payload: unknown; timing: SidekickLegTiming }> {
   const startedAt = Date.now();
-  const payload = await invokeRiderCommand(params);
-  return { payload, timing: riderLegTiming(params.leg, Date.now() - startedAt, payload) };
+  const payload = await invokeSidekickCommand(params);
+  return { payload, timing: sidekickLegTiming(params.leg, Date.now() - startedAt, payload) };
 }
 
 /**
@@ -626,26 +626,26 @@ function refusalText(err: unknown): string {
  * presses a button nobody chose, and the two refusals carry what the lookup saw
  * so the next call can be right in one turn.
  */
-async function riderFindElement(params: {
+async function sidekickFindElement(params: {
   gatewayOpts: GatewayCallOptions;
-  computer: RiderComputer;
+  computer: SidekickComputer;
   window: string | number;
-  find: RiderElementFind;
-}): Promise<{ element: RiderElement; timing: RiderLegTiming }> {
+  find: SidekickElementFind;
+}): Promise<{ element: SidekickElement; timing: SidekickLegTiming }> {
   const { gatewayOpts, computer, find } = params;
-  const undeclared = riderUndeclaredMessage(computer.node, UI_SNAPSHOT_COMMAND);
+  const undeclared = sidekickUndeclaredMessage(computer.node, UI_SNAPSHOT_COMMAND);
   if (undeclared) {
     throw new Error(undeclared);
   }
-  const { payload, timing } = await timedRiderCommand({
+  const { payload, timing } = await timedSidekickCommand({
     gatewayOpts,
     // The snapshot's own mode, not the action's, as the check leg does: a
     // refusal here must name what reading a window needs.
-    computer: { ...computer, needs: RIDER_CONTROL_MODE_NEEDED[UI_SNAPSHOT_COMMAND] ?? computer.needs },
+    computer: { ...computer, needs: SIDEKICK_CONTROL_MODE_NEEDED[UI_SNAPSHOT_COMMAND] ?? computer.needs },
     command: UI_SNAPSHOT_COMMAND,
     commandParams: {
       window: params.window,
-      ...uiSnapshotParams({ query: find.label, maxElements: RIDER_FIND_MAX_ELEMENTS }),
+      ...uiSnapshotParams({ query: find.label, maxElements: SIDEKICK_FIND_MAX_ELEMENTS }),
     },
     leg: "find",
   });
@@ -654,14 +654,14 @@ async function riderFindElement(params: {
   const element = pickFoundElement(matches, find);
   if (!element) {
     throw new Error(
-      matches.length === 0 ? riderFindNoMatchText({ find, snapshot }) : riderFindSeveralText({ find, matches }),
+      matches.length === 0 ? sidekickFindNoMatchText({ find, snapshot }) : sidekickFindSeveralText({ find, matches }),
     );
   }
   return { element, timing };
 }
 
 /** One lookup and one action after it, retried once and only for a stale token. */
-const RIDER_FIND_ATTEMPTS = 2;
+const SIDEKICK_FIND_ATTEMPTS = 2;
 
 /**
  * The action, with its element found by name first.
@@ -669,25 +669,25 @@ const RIDER_FIND_ATTEMPTS = 2;
  * The race this retries is real and narrow: between the lookup and the action
  * the window can redraw, which invalidates every token of the snapshot the
  * lookup took. That is safe to retry because the companion checks a token for
- * staleness BEFORE it delivers anything, so `RIDER_STALE_ELEMENT` means nothing
+ * staleness BEFORE it delivers anything, so `SIDEKICK_STALE_ELEMENT` means nothing
  * happened and only the handle was wrong. No other refusal is retried -- a
  * takeover, a paused user or a mode are the computer's answer, and sending the
  * action again is how one click becomes two orders.
  */
-async function riderFoundAction(params: {
+async function sidekickFoundAction(params: {
   gatewayOpts: GatewayCallOptions;
-  computer: RiderComputer;
+  computer: SidekickComputer;
   command: string;
   window: string | number;
   verbParams: Record<string, unknown>;
-  find: RiderElementFind;
-}): Promise<{ found: RiderElement; legs: RiderLegTiming[]; payload: unknown }> {
-  const legs: RiderLegTiming[] = [];
+  find: SidekickElementFind;
+}): Promise<{ found: SidekickElement; legs: SidekickLegTiming[]; payload: unknown }> {
+  const legs: SidekickLegTiming[] = [];
   for (let attempt = 1; ; attempt += 1) {
-    const lookup = await riderFindElement(params);
+    const lookup = await sidekickFindElement(params);
     legs.push(lookup.timing);
     try {
-      const acted = await timedRiderCommand({
+      const acted = await timedSidekickCommand({
         gatewayOpts: params.gatewayOpts,
         computer: params.computer,
         command: params.command,
@@ -697,7 +697,7 @@ async function riderFoundAction(params: {
       legs.push(acted.timing);
       return { found: lookup.element, legs, payload: acted.payload };
     } catch (err) {
-      if (attempt >= RIDER_FIND_ATTEMPTS || !isRiderStaleElementRefusal(refusalText(err))) {
+      if (attempt >= SIDEKICK_FIND_ATTEMPTS || !isSidekickStaleElementRefusal(refusalText(err))) {
         throw err;
       }
     }
@@ -723,14 +723,14 @@ async function riderFoundAction(params: {
  * unknown. And a follow-up that fails does not fail the call: the window may
  * have closed because Save worked, and an error there invites a second press.
  */
-async function riderInputResult(params: {
+async function sidekickInputResult(params: {
   gatewayOpts: GatewayCallOptions;
-  computer: RiderComputer;
+  computer: SidekickComputer;
   command: string;
   window: string;
   verbParams: Record<string, unknown>;
-  find?: RiderElementFind;
-  check?: { predicate: RiderVerifyPredicate; timeoutMs?: number };
+  find?: SidekickElementFind;
+  check?: { predicate: SidekickVerifyPredicate; timeoutMs?: number };
   snapshot?: { query?: string; maxElements?: number };
 }): Promise<AgentToolResult<unknown>> {
   const unsupported = unsupportedResult(params.computer, params.command);
@@ -739,11 +739,11 @@ async function riderInputResult(params: {
   }
   const { gatewayOpts, computer } = params;
   const window = await resolveControlWindow({ gatewayOpts, computer, window: params.window });
-  const timings: RiderLegTiming[] = [];
-  let found: RiderElement | undefined;
+  const timings: SidekickLegTiming[] = [];
+  let found: SidekickElement | undefined;
   let payload: unknown;
   if (params.find) {
-    const acted = await riderFoundAction({
+    const acted = await sidekickFoundAction({
       gatewayOpts,
       computer,
       command: params.command,
@@ -755,7 +755,7 @@ async function riderInputResult(params: {
     payload = acted.payload;
     timings.push(...acted.legs);
   } else {
-    const acted = await timedRiderCommand({
+    const acted = await timedSidekickCommand({
       gatewayOpts,
       computer,
       command: params.command,
@@ -765,13 +765,13 @@ async function riderInputResult(params: {
     payload = acted.payload;
     timings.push(acted.timing);
   }
-  const action = parseRiderActionPayload(payload);
-  const undelivered = riderUndeliveredActionText(action);
+  const action = parseSidekickActionPayload(payload);
+  const undelivered = sidekickUndeliveredActionText(action);
   if (undelivered) {
     throw new Error(undelivered);
   }
   const notes: string[] = [];
-  const step: RiderStep = { action, ...(found ? { found } : {}) };
+  const step: SidekickStep = { action, ...(found ? { found } : {}) };
   for (const timing of timings) {
     const slow = slowLegSentence(timing, { action: action.action });
     if (slow) {
@@ -781,21 +781,21 @@ async function riderInputResult(params: {
   if (params.check) {
     const { predicate, timeoutMs } = params.check;
     try {
-      const undeclared = riderUndeclaredMessage(computer.node, UI_VERIFY_COMMAND);
+      const undeclared = sidekickUndeclaredMessage(computer.node, UI_VERIFY_COMMAND);
       if (undeclared) {
         throw new Error(undeclared);
       }
-      const checked = await timedRiderCommand({
+      const checked = await timedSidekickCommand({
         gatewayOpts,
         // The verb's own mode, not the action's: a refusal on this leg must
         // name what reading a window needs, not what clicking in it needs.
-        computer: { ...computer, needs: RIDER_CONTROL_MODE_NEEDED[UI_VERIFY_COMMAND] ?? computer.needs },
+        computer: { ...computer, needs: SIDEKICK_CONTROL_MODE_NEEDED[UI_VERIFY_COMMAND] ?? computer.needs },
         command: UI_VERIFY_COMMAND,
         commandParams: { window, ...verifyParams({ predicate, timeoutMs }) },
         leg: "check",
       });
       timings.push(checked.timing);
-      const result = parseRiderVerifyPayload(checked.payload);
+      const result = parseSidekickVerifyPayload(checked.payload);
       step.check = { result, predicate };
       const slowCheck = slowLegSentence(checked.timing, { checkSatisfied: result.status === "satisfied" });
       if (slowCheck) {
@@ -808,13 +808,13 @@ async function riderInputResult(params: {
   if (params.snapshot) {
     const { query, maxElements } = params.snapshot;
     try {
-      const undeclared = riderUndeclaredMessage(computer.node, UI_SNAPSHOT_COMMAND);
+      const undeclared = sidekickUndeclaredMessage(computer.node, UI_SNAPSHOT_COMMAND);
       if (undeclared) {
         throw new Error(undeclared);
       }
-      const shot = await timedRiderCommand({
+      const shot = await timedSidekickCommand({
         gatewayOpts,
-        computer: { ...computer, needs: RIDER_CONTROL_MODE_NEEDED[UI_SNAPSHOT_COMMAND] ?? computer.needs },
+        computer: { ...computer, needs: SIDEKICK_CONTROL_MODE_NEEDED[UI_SNAPSHOT_COMMAND] ?? computer.needs },
         command: UI_SNAPSHOT_COMMAND,
         commandParams: { window, ...uiSnapshotParams({ query, maxElements }) },
         leg: "snapshot",
@@ -830,7 +830,7 @@ async function riderInputResult(params: {
     }
   }
   step.notes = notes;
-  return textResult(describeRiderStep(step), {
+  return textResult(describeSidekickStep(step), {
     ...action,
     timings,
     ...(found ? { found } : {}),
@@ -854,7 +854,7 @@ const STEP_CHECK_PARAMS = ["exists", "valueEquals", "enabled", "selected"] as co
  */
 function readStepCheck(
   params: Record<string, unknown>,
-): { predicate: RiderVerifyPredicate; timeoutMs?: number } | undefined {
+): { predicate: SidekickVerifyPredicate; timeoutMs?: number } | undefined {
   if (!STEP_CHECK_PARAMS.some((key) => params[key] !== undefined && params[key] !== null)) {
     return undefined;
   }
@@ -948,7 +948,7 @@ const NodesToolSchema = Type.Object({
   fps: Type.Optional(Type.Number()),
   screenIndex: Type.Optional(Type.Number()),
   outPath: Type.Optional(Type.String()),
-  // screen_capture / displays / windows (Easy Rider computers)
+  // screen_capture / displays / windows (Sidekick computers)
   display: Type.Optional(
     Type.String({
       description: "screen_capture: display id from the displays action. Omit for the primary display.",
@@ -965,7 +965,7 @@ const NodesToolSchema = Type.Object({
       description: "displays/windows: return every field the computer sent, bounds included.",
     }),
   ),
-  // ui_snapshot / ui_verify / input_* (Easy Rider Control)
+  // ui_snapshot / ui_verify / input_* (Sidekick Control)
   query: Type.Optional(
     Type.String({
       description:
@@ -1000,7 +1000,7 @@ const NodesToolSchema = Type.Object({
   ),
   x: Type.Optional(Type.Number({ description: "input_click: window pixels from its top-left, with y." })),
   y: Type.Optional(Type.Number({ description: "input_click: window pixels from its top-left, with x." })),
-  button: optionalStringEnum(RIDER_CLICK_BUTTONS, { description: "input_click and input_drag: defaults to left." }),
+  button: optionalStringEnum(SIDEKICK_CLICK_BUTTONS, { description: "input_click and input_drag: defaults to left." }),
   from: Type.Optional(
     Type.Object(
       { x: Type.Number(), y: Type.Number() },
@@ -1031,7 +1031,7 @@ const NodesToolSchema = Type.Object({
   foreground: Type.Optional(
     Type.Boolean({
       description:
-        "input_click/type/key/scroll: take the real pointer and keyboard. Needs the user's Allow once in Easy Rider, or auto takeover. input_drag always takes it.",
+        "input_click/type/key/scroll: take the real pointer and keyboard. Needs the user's Allow once in Sidekick, or auto takeover. input_drag always takes it.",
     }),
   ),
   snapshotAfter: Type.Optional(
@@ -1058,7 +1058,7 @@ const NodesToolSchema = Type.Object({
   verifyTimeoutMs: Type.Optional(
     Type.Number({ description: "ui_verify and an input_* check: how long the computer waits for it to come true." }),
   ),
-  // fs_* (Easy Rider Files, inside the folders the user granted)
+  // fs_* (Sidekick Files, inside the folders the user granted)
   path: Type.Optional(
     Type.String({
       description: "fs_*: an absolute path on the computer, or one starting with ~. Inside a granted folder.",
@@ -1097,7 +1097,7 @@ export function createNodesTool(options?: {
   agentAccountId?: string;
   currentChannelId?: string;
   currentThreadTs?: string | number;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   modelHasVision?: boolean;
   allowMediaInvokeCommands?: boolean;
 }): AnyAgentTool {
@@ -1117,7 +1117,7 @@ export function createNodesTool(options?: {
     ownerOnly: true,
     description:
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
-      "On an Easy Rider computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
+      "On a Sidekick computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
       "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
       "input_click and input_type also take find ({label?, role?}) in place of element, which looks the element up by name and acts only on exactly one match. " +
       "input_drag draws and drags between two points or elements: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
@@ -1128,22 +1128,22 @@ export function createNodesTool(options?: {
       const params = args as Record<string, unknown>;
       const action = readStringParam(params, "action", { required: true });
       const gatewayOpts = readGatewayCallOptions(params);
-      // Remembered so a RIDER_* refusal thrown by the gateway can still name
+      // Remembered so a SIDEKICK_* refusal thrown by the gateway can still name
       // the mode the computer was advertising when the call went out.
-      let riderMode: string | undefined;
-      let riderNeeds: string | undefined;
-      let riderRoots: string | undefined;
-      let riderCall = false;
-      let riderControlCall = false;
-      let riderFilesCall = false;
-      const riderComputer = async (command: string, node?: string): Promise<RiderComputer> => {
-        const computer = await resolveRiderComputer(gatewayOpts, node ?? readStringParam(params, "node"), command);
-        riderMode = computer.mode;
-        riderNeeds = computer.needs;
-        riderRoots = computer.roots;
-        riderCall = true;
-        riderControlCall = computer.control;
-        riderFilesCall = computer.files;
+      let sidekickMode: string | undefined;
+      let sidekickNeeds: string | undefined;
+      let sidekickRoots: string | undefined;
+      let sidekickCall = false;
+      let sidekickControlCall = false;
+      let sidekickFilesCall = false;
+      const sidekickComputer = async (command: string, node?: string): Promise<SidekickComputer> => {
+        const computer = await resolveSidekickComputer(gatewayOpts, node ?? readStringParam(params, "node"), command);
+        sidekickMode = computer.mode;
+        sidekickNeeds = computer.needs;
+        sidekickRoots = computer.roots;
+        sidekickCall = true;
+        sidekickControlCall = computer.control;
+        sidekickFilesCall = computer.files;
         return computer;
       };
 
@@ -1500,7 +1500,7 @@ export function createNodesTool(options?: {
           }
           case "screen_record": {
             const node = readStringParam(params, "node", { required: true });
-            const computer = await riderComputer(SCREEN_RECORD_COMMAND, node);
+            const computer = await sidekickComputer(SCREEN_RECORD_COMMAND, node);
             const unsupported = unsupportedResult(computer, SCREEN_RECORD_COMMAND);
             if (unsupported) {
               return unsupported;
@@ -1531,7 +1531,7 @@ export function createNodesTool(options?: {
               },
               idempotencyKey: crypto.randomUUID(),
             });
-            const recordRefusal = riderPayloadFailure(raw?.payload, computer.mode, computer.needs);
+            const recordRefusal = sidekickPayloadFailure(raw?.payload, computer.mode, computer.needs);
             if (recordRefusal) {
               throw new Error(recordRefusal);
             }
@@ -1567,7 +1567,7 @@ export function createNodesTool(options?: {
           case "screen_capture": {
             return await screenCaptureResult({
               gatewayOpts,
-              computer: await riderComputer(SCREEN_CAPTURE_COMMAND),
+              computer: await sidekickComputer(SCREEN_CAPTURE_COMMAND),
               display: readStringParam(params, "display"),
               window: readStringOrNumberParam(params, "window"),
               maxWidth:
@@ -1579,19 +1579,19 @@ export function createNodesTool(options?: {
           case "displays":
           case "windows": {
             const command = action === "displays" ? SCREEN_DISPLAYS_COMMAND : WINDOWS_LIST_COMMAND;
-            const computer = await riderComputer(command);
+            const computer = await sidekickComputer(command);
             const unsupported = unsupportedResult(computer, command);
             if (unsupported) {
               return unsupported;
             }
-            const payload = await invokeRiderCommand({ gatewayOpts, computer, command });
+            const payload = await invokeSidekickCommand({ gatewayOpts, computer, command });
             const verbose = params.verbose === true;
             return jsonResult(
               action === "displays" ? compactDisplays(payload, verbose) : compactWindows(payload, verbose),
             );
           }
           case "ui_snapshot": {
-            const computer = await riderComputer(UI_SNAPSHOT_COMMAND);
+            const computer = await sidekickComputer(UI_SNAPSHOT_COMMAND);
             const unsupported = unsupportedResult(computer, UI_SNAPSHOT_COMMAND);
             if (unsupported) {
               return unsupported;
@@ -1602,7 +1602,7 @@ export function createNodesTool(options?: {
               window: readStringOrNumberParam(params, "window", { required: true }) ?? "",
             });
             const scope = readSnapshotScope(params);
-            const { payload, timing } = await timedRiderCommand({
+            const { payload, timing } = await timedSidekickCommand({
               gatewayOpts,
               computer,
               command: UI_SNAPSHOT_COMMAND,
@@ -1611,13 +1611,13 @@ export function createNodesTool(options?: {
             });
             const snapshot = parseUiSnapshotPayload(payload);
             const slow = slowLegSentence(timing, { hadQuery: scope.query !== undefined });
-            return textResult(appendRiderNotes(describeUiSnapshot(snapshot), slow ? [slow] : []), {
+            return textResult(appendSidekickNotes(describeUiSnapshot(snapshot), slow ? [slow] : []), {
               ...snapshot,
               timings: [timing],
             });
           }
           case "ui_verify": {
-            const computer = await riderComputer(UI_VERIFY_COMMAND);
+            const computer = await sidekickComputer(UI_VERIFY_COMMAND);
             const unsupported = unsupportedResult(computer, UI_VERIFY_COMMAND);
             if (unsupported) {
               return unsupported;
@@ -1633,7 +1633,7 @@ export function createNodesTool(options?: {
               computer,
               window: readStringOrNumberParam(params, "window", { required: true }) ?? "",
             });
-            const { payload, timing } = await timedRiderCommand({
+            const { payload, timing } = await timedSidekickCommand({
               gatewayOpts,
               computer,
               command: UI_VERIFY_COMMAND,
@@ -1649,9 +1649,9 @@ export function createNodesTool(options?: {
               },
               leg: "check",
             });
-            const verified = parseRiderVerifyPayload(payload);
+            const verified = parseSidekickVerifyPayload(payload);
             const slow = slowLegSentence(timing, { checkSatisfied: verified.status === "satisfied" });
-            return textResult(appendRiderNotes(describeRiderVerify(verified, predicate), slow ? [slow] : []), {
+            return textResult(appendSidekickNotes(describeSidekickVerify(verified, predicate), slow ? [slow] : []), {
               ...verified,
               predicate,
               timings: [timing],
@@ -1663,7 +1663,7 @@ export function createNodesTool(options?: {
           case "input_key":
           case "input_scroll": {
             const command = INPUT_ACTION_COMMANDS[action];
-            const computer = await riderComputer(command);
+            const computer = await sidekickComputer(command);
             // All three are read before the action is sent, so a malformed
             // check, or an element named two ways at once, is refused with
             // nothing delivered rather than leaving a click landed and
@@ -1671,7 +1671,7 @@ export function createNodesTool(options?: {
             const find = readElementFind(params, command);
             const check = readStepCheck(params);
             const snapshot = params.snapshotAfter === true ? readSnapshotScope(params) : undefined;
-            return await riderInputResult({
+            return await sidekickInputResult({
               gatewayOpts,
               computer,
               command,
@@ -1686,7 +1686,7 @@ export function createNodesTool(options?: {
           case "fs_stat":
           case "fs_write": {
             const command = FILES_ACTION_COMMANDS[action];
-            const computer = await riderComputer(command);
+            const computer = await sidekickComputer(command);
             const unsupported = unsupportedResult(computer, command);
             if (unsupported) {
               return unsupported;
@@ -1701,7 +1701,7 @@ export function createNodesTool(options?: {
               return typeof raw === "boolean" ? raw : undefined;
             };
             if (action === "fs_list") {
-              const payload = await invokeRiderCommand({
+              const payload = await invokeSidekickCommand({
                 gatewayOpts,
                 computer,
                 command,
@@ -1715,7 +1715,7 @@ export function createNodesTool(options?: {
               return textResult(describeFsListing(listing), listing);
             }
             if (action === "fs_stat") {
-              const payload = await invokeRiderCommand({
+              const payload = await invokeSidekickCommand({
                 gatewayOpts,
                 computer,
                 command,
@@ -1725,7 +1725,7 @@ export function createNodesTool(options?: {
               return textResult(describeFsStat(stat), stat);
             }
             const append = boolean("append");
-            const payload = await invokeRiderCommand({
+            const payload = await invokeSidekickCommand({
               gatewayOpts,
               computer,
               command,
@@ -1740,7 +1740,7 @@ export function createNodesTool(options?: {
             return textResult(describeFsWrite(written, append), written);
           }
           case "fs_read": {
-            const computer = await riderComputer(FS_READ_COMMAND);
+            const computer = await sidekickComputer(FS_READ_COMMAND);
             const number = (key: string) => {
               const raw = params[key];
               return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
@@ -1940,7 +1940,7 @@ export function createNodesTool(options?: {
                   : {};
               return await screenCaptureResult({
                 gatewayOpts,
-                computer: await riderComputer(SCREEN_CAPTURE_COMMAND),
+                computer: await sidekickComputer(SCREEN_CAPTURE_COMMAND),
                 display: readStringParam(invokeArgs, "display"),
                 window: readStringOrNumberParam(invokeArgs, "window"),
                 maxWidth:
@@ -1982,18 +1982,18 @@ export function createNodesTool(options?: {
         let message = err instanceof Error ? err.message : String(err);
         // A refusal the companion sent as a gateway error rather than a payload
         // reads the same as one that came back in the payload.
-        if (riderCall) {
-          // The same foreground rule as `invokeRiderCommand`: a refusal on a
+        if (sidekickCall) {
+          // The same foreground rule as `invokeSidekickCommand`: a refusal on a
           // request that already asked for the foreground must not offer it
           // again, and a drag is foreground by construction rather than by
           // choice. The live path arrives here, as a gateway error.
-          const riderForeground = params.foreground === true && action !== "input_drag";
+          const sidekickForeground = params.foreground === true && action !== "input_drag";
           message =
-            (riderFilesCall
-              ? riderFilesMessageFailure(message, riderMode, riderNeeds, riderRoots)
-              : riderControlCall
-                ? riderControlMessageFailure(message, riderMode, riderNeeds, riderForeground)
-                : riderMessageFailure(message, riderMode, riderNeeds)) ?? message;
+            (sidekickFilesCall
+              ? sidekickFilesMessageFailure(message, sidekickMode, sidekickNeeds, sidekickRoots)
+              : sidekickControlCall
+                ? sidekickControlMessageFailure(message, sidekickMode, sidekickNeeds, sidekickForeground)
+                : sidekickMessageFailure(message, sidekickMode, sidekickNeeds)) ?? message;
         }
         if (action === "invoke" && isPairingRequiredMessage(message)) {
           const requestId = extractPairingRequestId(message);

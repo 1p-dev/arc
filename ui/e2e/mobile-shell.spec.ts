@@ -5,8 +5,8 @@ import { SHELL_SIGN_IN_AVAILABLE, SHELL_SIGN_IN_SKIP_REASON, signInToShell, topb
 // Max). The goal: catch the patterns we keep hand-fixing -- elements
 // overflowing the right edge of the viewport, the shell's chrome going
 // missing, console errors on boot. The sign-in checks need no runtime; the one
-// that looks at the signed-in shell signs in and is skipped without EASY_USER
-// and EASY_PASS.
+// that looks at the signed-in shell signs in and is skipped without PLAYER_ONE_USER
+// and PLAYER_ONE_PASS.
 
 const MOBILE = { project: "mobile" } as const;
 

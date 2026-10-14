@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { hasPotentialConfiguredChannels } from "../channels/config-presence.js";
 import { resolveConfigPath, resolveStateDir } from "../config/paths.js";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { resolveOsSummary } from "../infra/os-summary.js";
 import { loggingState } from "../logging/state.js";
 import { runExec } from "../process/exec.js";
@@ -80,7 +80,7 @@ function resolveDefaultMemoryStorePath(agentId: string): string {
 }
 
 async function resolveMemoryStatusSnapshot(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentStatus: Awaited<ReturnType<typeof getAgentLocalStatuses>>;
   memoryPlugin: MemoryPluginStatus;
 }): Promise<MemoryStatusSnapshot | null> {
@@ -96,7 +96,7 @@ async function resolveMemoryStatusSnapshot(params: {
   });
 }
 
-async function readStatusSourceConfig(): Promise<EasyConfig> {
+async function readStatusSourceConfig(): Promise<PlayerOneConfig> {
   if (!shouldSkipMissingConfigFastPath() && !existsSync(resolveConfigPath(process.env))) {
     return {};
   }
@@ -105,9 +105,9 @@ async function readStatusSourceConfig(): Promise<EasyConfig> {
 }
 
 async function resolveStatusConfig(params: {
-  sourceConfig: EasyConfig;
+  sourceConfig: PlayerOneConfig;
   commandName: "status --json";
-}): Promise<{ resolvedConfig: EasyConfig; diagnostics: string[] }> {
+}): Promise<{ resolvedConfig: PlayerOneConfig; diagnostics: string[] }> {
   if (!shouldSkipMissingConfigFastPath() && !existsSync(resolveConfigPath(process.env))) {
     return { resolvedConfig: params.sourceConfig, diagnostics: [] };
   }

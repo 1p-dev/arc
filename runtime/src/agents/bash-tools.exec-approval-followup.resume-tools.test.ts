@@ -52,7 +52,7 @@ async function deliverFollowup(
   const { sendExecApprovalFollowup } = await import("./bash-tools.exec-approval-followup.js");
   await sendExecApprovalFollowup({
     approvalId: "approval-1",
-    command: "easy-vault import CRONPROBE",
+    command: "player-one-vault import CRONPROBE",
     host: "gateway",
     sessionKey: "agent:main:cron:2ae5bc7c",
     result,

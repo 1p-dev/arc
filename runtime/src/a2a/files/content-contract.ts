@@ -28,10 +28,10 @@ import {
 } from "../../canon/wire-headers.js";
 
 /**
- * The version of everything Easy-specific this transfer puts on the wire: the
+ * The version of everything Player One-specific this transfer puts on the wire: the
  * response headers below and the integrity metadata a file reference carries.
  *
- * Separate from `A2A_EASY_WIRE_VERSION`, which versions the conversation
+ * Separate from `A2A_PLAYER_ONE_WIRE_VERSION`, which versions the conversation
  * envelope. They move for different reasons -- a new part kind is not a new
  * chunk contract -- and one number covering both would force a peer to refuse
  * conversations because a file header gained a field.

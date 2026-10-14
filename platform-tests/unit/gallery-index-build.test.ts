@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EASY_HOME_ENV } from "../../runtime/src/canon/env-names.js";
+import { PLAYER_ONE_HOME_ENV } from "../../runtime/src/canon/env-names.js";
 
 /**
  * The shipped gallery index must be built from BUNDLED templates only, whatever
@@ -16,7 +16,7 @@ import { EASY_HOME_ENV } from "../../runtime/src/canon/env-names.js";
  * which ships inside the plugin. The registry loads four sources and a USER
  * template beats a bundled one of the same id -- that is the point at runtime,
  * and a hazard at build time. Two guards stand between a developer's
- * `~/.easy/agent-templates` and the artefact:
+ * `~/.1p/agent-templates` and the artefact:
  *
  * 1. the script replaces the config-home resolver with a stub pointing at a
  *    directory that does not exist, so the loader never reads the real home;
@@ -56,8 +56,8 @@ beforeEach(() => {
   writeTemplate(bundled, "shared-id", "Bundled Shared");
   // The developer's own templates: one new, and one that SHADOWS a bundled id.
   // `.easy` is created, so the canon prefers it over `.openclaw`.
-  writeTemplate(path.join(home, ".easy", "agent-templates"), "user-only", "User Only");
-  writeTemplate(path.join(home, ".easy", "agent-templates"), "shared-id", "User Shadow");
+  writeTemplate(path.join(home, ".1p", "agent-templates"), "user-only", "User Only");
+  writeTemplate(path.join(home, ".1p", "agent-templates"), "shared-id", "User Shadow");
 });
 
 afterEach(() => {
@@ -70,9 +70,9 @@ describe("the gallery index build", () => {
       cwd: path.join(repoRoot, "runtime"),
       env: {
         ...process.env,
-        EASY_HOME: home,
+        PLAYER_ONE_HOME: home,
         // The legacy twin, composed from the canon pair.
-        [EASY_HOME_ENV.legacy]: home,
+        [PLAYER_ONE_HOME_ENV.legacy]: home,
         AGENCY_BUNDLED_TEMPLATES_DIR: bundled,
         AGENCY_GALLERY_INDEX_OUT: indexOut,
       },
@@ -113,8 +113,8 @@ describe("the gallery index build", () => {
       "utf8",
     );
 
-    expect(script).toMatch(/namespace: "easy-paths-build-stub"/);
-    expect(script).toMatch(/easyConfigHomePath/);
+    expect(script).toMatch(/namespace: "player-one-paths-build-stub"/);
+    expect(script).toMatch(/playerOneConfigHomePath/);
     // The registry imports the canon directly since chunk 08 moved it, so the
     // stub matches that module by PATH. Matching only the old plugin-sdk
     // subpath would leave the stub in the file and silently unused.

@@ -25,7 +25,7 @@ describe("guardSessionManager transcript updates", () => {
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
 
     const sm = SessionManager.inMemory();
-    const sessionFile = "/tmp/openclaw-session-message-events.jsonl";
+    const sessionFile = "/tmp/player-one-session-message-events.jsonl";
     Object.assign(sm, {
       getSessionFile: () => sessionFile,
     });
@@ -59,7 +59,7 @@ describe("guardSessionManager transcript updates", () => {
 
     const sm = SessionManager.inMemory();
     Object.assign(sm, {
-      getSessionFile: () => "/tmp/openclaw-hidden-internal-turn.jsonl",
+      getSessionFile: () => "/tmp/player-one-hidden-internal-turn.jsonl",
     });
     const guarded = guardSessionManager(sm, {
       agentId: "main",
@@ -79,7 +79,7 @@ describe("guardSessionManager transcript updates", () => {
       type: "message",
       message: {
         role: "assistant",
-        openclawDisplay: {
+        playerOneDisplay: {
           hidden: true,
           reason: "internal-system-entry-turn",
         },
@@ -91,7 +91,7 @@ describe("guardSessionManager transcript updates", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-seq-gap-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-session-seq-gap-"));
     cleanupPaths.push(dir);
     const sm = SessionManager.create(dir, dir);
     sm.appendMessage({ role: "user", content: "seed", timestamp: 1 });
@@ -156,7 +156,7 @@ describe("guardSessionManager transcript updates", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-mid-turn-push-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-mid-turn-push-"));
     cleanupPaths.push(dir);
     const raw = SessionManager.create(dir, dir);
     raw.appendMessage({ role: "user", content: "initial turn", timestamp: 1 });
@@ -165,7 +165,7 @@ describe("guardSessionManager transcript updates", () => {
       sessionKey: "agent:main:main",
     });
 
-    const messageId = sm.appendCustomMessageEntry("openclaw.mid_turn_message", "private model-facing envelope", false, {
+    const messageId = sm.appendCustomMessageEntry("player-one.mid_turn_message", "private model-facing envelope", false, {
       source: "user",
       displayText: "clean user text",
     });
@@ -186,7 +186,7 @@ describe("guardSessionManager transcript updates", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-mid-turn-team-chat-push-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-mid-turn-team-chat-push-"));
     cleanupPaths.push(dir);
     const raw = SessionManager.create(dir, dir);
     raw.appendMessage({ role: "user", content: "initial turn", timestamp: 1 });
@@ -196,7 +196,7 @@ describe("guardSessionManager transcript updates", () => {
     });
 
     sm.appendCustomMessageEntry(
-      "openclaw.mid_turn_message",
+      "player-one.mid_turn_message",
       '[Team chat: message from agent "general", not the operator]',
       false,
       {
@@ -241,7 +241,7 @@ describe("guardSessionManager transcript updates", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-initial-flush-seq-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-initial-flush-seq-"));
     cleanupPaths.push(dir);
     const raw = SessionManager.create(dir, dir);
     raw.appendMessage({ role: "user", content: "initial turn", timestamp: 1 });
@@ -267,7 +267,7 @@ describe("guardSessionManager transcript updates", () => {
       stopReason: "stop",
       timestamp: 2,
     });
-    const messageId = sm.appendCustomMessageEntry("openclaw.mid_turn_message", "private model-facing envelope", false, {
+    const messageId = sm.appendCustomMessageEntry("player-one.mid_turn_message", "private model-facing envelope", false, {
       source: "user",
       displayText: "sequenced user text",
     });
@@ -285,7 +285,7 @@ describe("guardSessionManager transcript updates", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-hidden-custom-push-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-hidden-custom-push-"));
     cleanupPaths.push(dir);
     const raw = SessionManager.create(dir, dir);
     raw.appendMessage({ role: "user", content: "initial turn", timestamp: 1 });
@@ -293,7 +293,7 @@ describe("guardSessionManager transcript updates", () => {
       agentId: "main",
       sessionKey: "agent:main:main",
     });
-    sm.appendCustomMessageEntry("openclaw.mid_turn_message", "runtime-only event", false, {
+    sm.appendCustomMessageEntry("player-one.mid_turn_message", "runtime-only event", false, {
       source: "runtime",
     });
 

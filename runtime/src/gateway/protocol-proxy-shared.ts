@@ -13,7 +13,7 @@ import type {
   Usage,
 } from "@earendil-works/pi-ai";
 import { curatedRequestShape, curatedSupportsForcedToolChoice } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { estimateBase64DecodedBytes } from "../media/base64.js";
@@ -522,7 +522,7 @@ export function assertRequestOpen(signal: AbortSignal): void {
   }
 }
 
-export async function resolveRequestModel(body: unknown, cfg?: EasyConfig): Promise<ProtocolProxyModel> {
+export async function resolveRequestModel(body: unknown, cfg?: PlayerOneConfig): Promise<ProtocolProxyModel> {
   if (!isObject(body)) {
     throw new ProtocolRequestError(400, "Request body must be a JSON object.");
   }

@@ -40,7 +40,7 @@
  */
 
 import * as fs from "node:fs";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { configSourceCacheKey } from "../../config/config-source-key.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -110,7 +110,7 @@ export function createAgentEntryCache<TProjection>(params: {
 
   const read = (): AgentEntryCacheRead<TProjection> => {
     const state = slot();
-    const configPath = resolveEasyConfigPath();
+    const configPath = resolvePlayerOneConfigPath();
     const key = configSourceCacheKey(configPath);
     if (key === null) {
       return lastGood();

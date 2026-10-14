@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 
 const probeFeishuMock = vi.hoisted(() => vi.fn());
 const createFeishuClientMock = vi.hoisted(() => vi.fn());
@@ -55,7 +55,7 @@ vi.mock("./channel.runtime.js", () => ({
 
 import { feishuPlugin } from "./channel.js";
 
-function getDescribedActions(cfg: EasyConfig): string[] {
+function getDescribedActions(cfg: PlayerOneConfig): string[] {
   return [...(feishuPlugin.actions?.describeMessageTool?.({ cfg })?.actions ?? [])];
 }
 
@@ -74,7 +74,7 @@ describe("feishuPlugin.status.probeAccount", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const account = feishuPlugin.config.resolveAccount(cfg, "main");
     probeFeishuMock.mockResolvedValueOnce({ ok: true, appId: "cli_main" });
@@ -109,7 +109,7 @@ describe("feishuPlugin actions", () => {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -145,7 +145,7 @@ describe("feishuPlugin actions", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(getDescribedActions(disabledCfg)).toEqual([
       "send",

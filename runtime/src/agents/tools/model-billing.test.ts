@@ -13,7 +13,7 @@ import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from ".
  * The auth-store PATH is stubbed so each case can point at its own fixture.
  *
  * In the plugin this suite got that for free: it imported the path helper
- * through `easy/plugin-sdk/agent-runtime`, and the plugin harness aliases every
+ * through `player-one/plugin-sdk/agent-runtime`, and the plugin harness aliases every
  * seam subpath to a `vi.fn()` mock. In the runtime the module is real, so the
  * mock has to be stated -- otherwise `vi.mocked(...)` throws and, worse, a
  * version that merely stopped throwing would read the DEVELOPER'S OWN auth
@@ -281,7 +281,7 @@ describe("a provider on a plan unless declined, from the file and from the store
 describe("accountKindServed: the provider's account kind, the same answer as isSubscriptionServed", () => {
   useFixtureCatalogue();
   const DECLINABLE = () => fixtureModel("declinable-default").provider;
-  const INCLUDED = "easy-fixture-l18";
+  const INCLUDED = "player-one-fixture-l18";
   const declinable = (plan: "on" | "off" | undefined) => ({
     type: "api_key",
     provider: DECLINABLE(),

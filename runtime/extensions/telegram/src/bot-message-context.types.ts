@@ -1,11 +1,11 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import type {
   DmPolicy,
   TelegramDirectConfig,
   TelegramGroupConfig,
   TelegramTopicConfig,
-} from "easy/plugin-sdk/config-runtime";
-import type { HistoryEntry } from "easy/plugin-sdk/reply-history";
+} from "player-one/plugin-sdk/config-runtime";
+import type { HistoryEntry } from "player-one/plugin-sdk/reply-history";
 import type { Bot } from "grammy";
 import type { StickerMetadata, TelegramContext } from "./bot/types.js";
 
@@ -55,7 +55,7 @@ export type BuildTelegramMessageContextParams = {
   storeAllowFrom: string[];
   options?: TelegramMessageContextOptions;
   bot: Bot;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   account: { accountId: string };
   historyLimit: number;
   groupHistories: Map<string, HistoryEntry[]>;
@@ -67,8 +67,8 @@ export type BuildTelegramMessageContextParams = {
   resolveGroupActivation: ResolveGroupActivation;
   resolveGroupRequireMention: ResolveGroupRequireMention;
   resolveTelegramGroupConfig: ResolveTelegramGroupConfig;
-  loadFreshConfig?: () => EasyConfig;
-  upsertPairingRequest?: typeof import("easy/plugin-sdk/conversation-runtime").upsertChannelPairingRequest;
+  loadFreshConfig?: () => PlayerOneConfig;
+  upsertPairingRequest?: typeof import("player-one/plugin-sdk/conversation-runtime").upsertChannelPairingRequest;
   /** Global (per-account) handler for sendChatAction 401 backoff (#27092). */
   sendChatActionHandler: import("./sendchataction-401-backoff.js").TelegramSendChatActionHandler;
 };

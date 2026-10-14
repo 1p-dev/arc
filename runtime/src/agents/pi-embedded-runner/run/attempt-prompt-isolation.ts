@@ -2,7 +2,7 @@ import type { PromptOptions } from "@earendil-works/pi-coding-agent/core/agent-s
 import type { EngramPromptBuildResolution } from "../../../engram/prompt-boundary.js";
 import { isEngramAgentId } from "../../../engram/runtime-policy.js";
 import { appendSystemEntryToSessionManager } from "../../../gateway/system-entry.js";
-import { withoutOperatorDeviceEntries } from "../../../infra/rider-session-lines.js";
+import { withoutOperatorDeviceEntries } from "../../../infra/sidekick-session-lines.js";
 import type { PluginHookTranscriptSystemEntry } from "../../../plugins/types.js";
 import { inputProvenanceAllowsCommands, type InputProvenance } from "../../../sessions/input-provenance.js";
 import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../../../sessions/transcript-records.js";
@@ -125,20 +125,20 @@ export function dispatchAttemptPluginObservation(params: AttemptPluginObservatio
 
 /**
  * The history this turn's model starts from. For a turn that may not reach the
- * operator's paired devices (`riderEntriesHiddenFrom`, #810), without the
+ * operator's paired devices (`sidekickEntriesHiddenFrom`, #810), without the
  * entries about them, taken out here, on the transcript's own copy, because the
  * sanitiser next turns them into plain `[System message]` text with no type
  * left to recognise. Otherwise the same array.
  */
-export function resolveAttemptHistoryForTurn<T>(params: { messages: T[]; riderEntriesHidden: boolean }): T[] {
-  return params.riderEntriesHidden ? withoutOperatorDeviceEntries(params.messages) : params.messages;
+export function resolveAttemptHistoryForTurn<T>(params: { messages: T[]; sidekickEntriesHidden: boolean }): T[] {
+  return params.sidekickEntriesHidden ? withoutOperatorDeviceEntries(params.messages) : params.messages;
 }
 
 type TranscriptEntryWriterParams = Parameters<typeof appendSystemEntryToSessionManager>[0];
 
 /**
- * Write the typed system entries the prompt build asked for (the Easy Rider
- * lines, `agents/prompt/rider-lines.ts`) ahead of the turn's own input.
+ * Write the typed system entries the prompt build asked for (the Sidekick
+ * lines, `agents/prompt/sidekick-lines.ts`) ahead of the turn's own input.
  *
  * Through the LIVE session, like the request context below: `appendSystemEntry`
  * would open a second SessionManager and fork the parent chain mid-run. The
@@ -149,7 +149,7 @@ type TranscriptEntryWriterParams = Parameters<typeof appendSystemEntryToSessionM
  * attempt of the same run finds its own entry and writes nothing twice.
  *
  * Returns how many were written. A failed write is logged, never thrown: a
- * missing Rider line is no reason to fail the operator's turn.
+ * missing Sidekick line is no reason to fail the operator's turn.
  */
 export function persistAttemptTranscriptSystemEntries(params: {
   agentId: string | undefined;

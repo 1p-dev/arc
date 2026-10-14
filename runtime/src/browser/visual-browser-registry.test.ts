@@ -21,7 +21,7 @@ describe("visual browser registry", () => {
       mode: "local",
       noVncPort: 6080,
       cdpUrl: "http://127.0.0.1:9222",
-      downloadDir: "/tmp/easy-browser-downloads/first",
+      downloadDir: "/tmp/player-one-browser-downloads/first",
       onAutomationAttached: vi.fn(async () => {}),
       stop,
     };
@@ -38,7 +38,7 @@ describe("visual browser registry", () => {
       mode: "local",
       noVncPort: 6080,
       cdpUrl: "http://127.0.0.1:9222/",
-      downloadDir: "/tmp/easy-browser-downloads/first",
+      downloadDir: "/tmp/player-one-browser-downloads/first",
       onAutomationAttached: vi.fn(async () => {}),
       stop: vi.fn(async () => {}),
     };
@@ -53,11 +53,11 @@ describe("visual browser registry", () => {
       mode: "docker",
       noVncPort: 6080,
       cdpUrl: "http://127.0.0.1:9222",
-      downloadDir: "/data/browser/easy/downloads",
+      downloadDir: "/data/browser/player-one/downloads",
       processOwner: {
         rootPid: 4321,
         rootStartTimeTicks: "987654",
-        userDataDir: "/data/browser/easy/user-data",
+        userDataDir: "/data/browser/player-one/user-data",
       },
       onAutomationAttached: vi.fn(async () => {}),
       stop: vi.fn(async () => {}),
@@ -72,7 +72,7 @@ describe("visual browser registry", () => {
         owner: {
           rootPid: 4321,
           rootStartTimeTicks: "987654",
-          userDataDir: "/data/browser/easy/user-data",
+          userDataDir: "/data/browser/player-one/user-data",
         },
       },
     ]);
@@ -84,7 +84,7 @@ describe("visual browser registry", () => {
       mode: "local",
       noVncPort: 6080,
       cdpUrl: "http://127.0.0.1:9222",
-      downloadDir: "/tmp/easy-browser-downloads/first",
+      downloadDir: "/tmp/player-one-browser-downloads/first",
       onAutomationAttached: vi.fn(async () => {}),
       stop: vi.fn(
         () =>
@@ -97,7 +97,7 @@ describe("visual browser registry", () => {
       mode: "local",
       noVncPort: 6081,
       cdpUrl: "http://127.0.0.1:9222",
-      downloadDir: "/tmp/easy-browser-downloads/replacement",
+      downloadDir: "/tmp/player-one-browser-downloads/replacement",
       onAutomationAttached: vi.fn(async () => {}),
       stop: vi.fn(async () => {}),
     };

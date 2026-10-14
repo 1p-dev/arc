@@ -33,7 +33,7 @@ function createSessionHarness() {
 const tempDirs: string[] = [];
 
 function createFileBackedManager() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-turn-persistence-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-turn-persistence-"));
   tempDirs.push(dir);
   const sessionFile = path.join(dir, "session.jsonl");
   const sessionManager = guardSessionManager(SessionManager.open(sessionFile), {

@@ -13,8 +13,8 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getEasyDb } from "../../easy-db/database.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { createProject, linkEntity } from "../../projects/store.js";
 import { resolveJobProjectScope, validateJobAgentMembership } from "./project-scope.js";
 
@@ -106,7 +106,7 @@ describe("resolveJobProjectScope", () => {
     linkEntity("job", "job-1", b.id);
     // ...and the row itself cannot be forced in underneath the API.
     expect(() =>
-      getEasyDb()
+      getPlayerOneDb()
         .prepare(
           "INSERT INTO project_links (project_id, entity_type, entity_id, created_at) VALUES (?, 'job', 'job-1', ?)",
         )

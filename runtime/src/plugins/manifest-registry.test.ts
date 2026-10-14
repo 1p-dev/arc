@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { discoverEasyPlugins, type PluginCandidate } from "./discovery.js";
+import { discoverPlayerOnePlugins, type PluginCandidate } from "./discovery.js";
 import { clearPluginManifestRegistryCache, loadPluginManifestRegistry } from "./manifest-registry.js";
-import type { EasyPackageManifest } from "./manifest.js";
+import type { PlayerOnePackageManifest } from "./manifest.js";
 import { cleanupTrackedTempDirs, makeTrackedTempDir } from "./test-helpers/fs-fixtures.js";
 
 const tempDirs: string[] = [];
@@ -21,11 +21,11 @@ function mkdirSafe(dir: string) {
 }
 
 function makeTempDir() {
-  return makeTrackedTempDir("easy-manifest-registry", tempDirs);
+  return makeTrackedTempDir("player-one-manifest-registry", tempDirs);
 }
 
 function writeManifest(dir: string, manifest: Record<string, unknown>) {
-  fs.writeFileSync(path.join(dir, "openclaw.plugin.json"), JSON.stringify(manifest), "utf-8");
+  fs.writeFileSync(path.join(dir, "1p.plugin.json"), JSON.stringify(manifest), "utf-8");
 }
 
 function createPluginCandidate(params: {
@@ -35,7 +35,7 @@ function createPluginCandidate(params: {
   origin: "bundled" | "global" | "workspace" | "config";
   format?: "openclaw" | "bundle";
   bundleFormat?: "codex" | "claude" | "cursor";
-  packageManifest?: EasyPackageManifest;
+  packageManifest?: PlayerOnePackageManifest;
   packageDir?: string;
 }): PluginCandidate {
   return {
@@ -69,8 +69,8 @@ function prepareLinkedManifestFixture(params: { id: string; mode: "symlink" | "h
 } {
   const rootDir = makeTempDir();
   const outsideDir = makeTempDir();
-  const outsideManifest = path.join(outsideDir, "openclaw.plugin.json");
-  const linkedManifest = path.join(rootDir, "openclaw.plugin.json");
+  const outsideManifest = path.join(outsideDir, "1p.plugin.json");
+  const linkedManifest = path.join(rootDir, "1p.plugin.json");
   fs.writeFileSync(path.join(rootDir, "index.ts"), "export default function () {}", "utf-8");
   fs.writeFileSync(outsideManifest, JSON.stringify({ id: params.id, configSchema: { type: "object" } }), "utf-8");
 
@@ -645,14 +645,14 @@ describe("loadPluginManifestRegistry", () => {
       cache: true,
       env: {
         ...process.env,
-        EASY_BUNDLED_PLUGINS_DIR: bundledA,
+        PLAYER_ONE_BUNDLED_PLUGINS_DIR: bundledA,
       },
     });
     const second = loadPluginManifestRegistry({
       cache: true,
       env: {
         ...process.env,
-        EASY_BUNDLED_PLUGINS_DIR: bundledB,
+        PLAYER_ONE_BUNDLED_PLUGINS_DIR: bundledB,
       },
     });
 
@@ -698,8 +698,8 @@ describe("loadPluginManifestRegistry", () => {
       env: {
         ...process.env,
         HOME: homeA,
-        EASY_HOME: undefined,
-        EASY_STATE_DIR: path.join(homeA, ".state"),
+        PLAYER_ONE_HOME: undefined,
+        PLAYER_ONE_STATE_DIR: path.join(homeA, ".state"),
       },
     });
     const second = loadPluginManifestRegistry({
@@ -708,8 +708,8 @@ describe("loadPluginManifestRegistry", () => {
       env: {
         ...process.env,
         HOME: homeB,
-        EASY_HOME: undefined,
-        EASY_STATE_DIR: path.join(homeB, ".state"),
+        PLAYER_ONE_HOME: undefined,
+        PLAYER_ONE_STATE_DIR: path.join(homeB, ".state"),
       },
     });
 
@@ -730,18 +730,18 @@ describe("clearPluginManifestRegistryCache", () => {
     const pluginPath = path.join(globalExt, "cached.ts");
     fs.writeFileSync(pluginPath, "export default function () {}", "utf-8");
     const env: NodeJS.ProcessEnv = {
-      EASY_STATE_DIR: stateDir,
-      EASY_HOME: undefined,
-      EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
-      EASY_PLUGIN_DISCOVERY_CACHE_MS: "60000",
+      PLAYER_ONE_STATE_DIR: stateDir,
+      PLAYER_ONE_HOME: undefined,
+      PLAYER_ONE_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+      PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "60000",
     };
 
-    const first = discoverEasyPlugins({ env });
+    const first = discoverPlayerOnePlugins({ env });
     expect(first.candidates.some((candidate) => candidate.idHint === "cached")).toBe(true);
 
     fs.rmSync(pluginPath, { force: true });
     // Still cached: the long TTL alone must not surface the removal.
-    const second = discoverEasyPlugins({ env });
+    const second = discoverPlayerOnePlugins({ env });
     expect(second.candidates.some((candidate) => candidate.idHint === "cached")).toBe(true);
 
     // The install/uninstall flows call ONLY this clear; with the long
@@ -749,7 +749,7 @@ describe("clearPluginManifestRegistryCache", () => {
     // stale candidates for up to the TTL.
     clearPluginManifestRegistryCache();
 
-    const third = discoverEasyPlugins({ env });
+    const third = discoverPlayerOnePlugins({ env });
     expect(third.candidates.some((candidate) => candidate.idHint === "cached")).toBe(false);
   });
 });

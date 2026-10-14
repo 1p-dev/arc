@@ -1,6 +1,6 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import path from "node:path";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 
 export const COMPACTION_REPORT_MAX_REPORT_UTF8_BYTES = 240 * 1024;
 export const COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES = 4 * 1024;
@@ -13,7 +13,7 @@ const REPORT_REPAIR_SWEEP_CURSOR_META_KEY = "compaction_report_repair_sweep_curs
 // One background slice reads at most this many live sessions. The sweep used
 // to walk EVERY live session per slice once the install had converged (the
 // candidate query returned nothing and reset its cursor), which on a 6,900
-// session tenant is a 2.4 to 3.6 s synchronous read of a cold easy.db at every
+// session tenant is a 2.4 to 3.6 s synchronous read of a cold 1p.db at every
 // boot, and 50 ms warm on every idle tick after it. A page bounds the slice;
 // the lap still visits every session, one page per slice.
 const REPORT_SWEEP_PAGE_ROWS = 256;
@@ -235,7 +235,7 @@ function normalizeRecord(record: CompactionReportRecord): CompactionReportRecord
 /** Write (or overwrite) one report row keyed by (sessionKey, operationId). */
 export function upsertCompactionReport(recordValue: CompactionReportRecord): void {
   const record = normalizeRecord(recordValue);
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO compaction_reports (${reportColumns()})
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -346,7 +346,7 @@ export function getCompactionReport(sessionKeyValue: string, operationIdValue: s
     return null;
   }
   try {
-    const row = getEasyDb()
+    const row = getPlayerOneDb()
       .prepare(
         `SELECT ${reportColumns()} FROM compaction_reports
           WHERE sessionKey = ? AND operationId = ?
@@ -365,7 +365,7 @@ export function listSessionCompactionReports(sessionKeyValue: string): Compactio
     return [];
   }
   try {
-    const rows = getEasyDb()
+    const rows = getPlayerOneDb()
       .prepare(
         `SELECT ${reportColumns()} FROM compaction_reports
           WHERE sessionKey = ?
@@ -423,7 +423,7 @@ export function getReportRevsBySessionKeys(sessionKeys: readonly string[]): Map<
   }
 
   try {
-    const db = getEasyDb();
+    const db = getPlayerOneDb();
     for (let offset = 0; offset < deduplicated.length; offset += REPORT_REV_QUERY_CHUNK) {
       const chunk = deduplicated.slice(offset, offset + REPORT_REV_QUERY_CHUNK);
       const placeholders = chunk.map(() => "?").join(", ");
@@ -538,7 +538,7 @@ export function listCompactionReportsPage(
   try {
     const rows = (
       cursor
-        ? getEasyDb()
+        ? getPlayerOneDb()
             .prepare(
               `SELECT ${reportColumns()} FROM compaction_reports
               WHERE ${reportIsNotTrashedPredicate()}
@@ -557,7 +557,7 @@ export function listCompactionReportsPage(
               cursor.operationId,
               limit + 1,
             )
-        : getEasyDb()
+        : getPlayerOneDb()
             .prepare(
               `SELECT ${reportColumns()} FROM compaction_reports
               WHERE ${reportIsNotTrashedPredicate()}
@@ -603,7 +603,7 @@ export function getCoveredRangeForEntry(
     return null;
   }
   try {
-    const row = getEasyDb()
+    const row = getPlayerOneDb()
       .prepare(
         `SELECT operationId, compactionEntryId
           FROM compaction_reports
@@ -642,7 +642,7 @@ type CompactionOffsetRow = { byteStart: number; byteLen: number };
  *  lineage and must not be trusted. */
 function resolveSessionIdForReportsRepair(sessionKey: string, transcriptPath: string): string | null {
   try {
-    const row = getEasyDb()
+    const row = getPlayerOneDb()
       .prepare(
         `SELECT si.sessionId AS sessionId, hi.transcriptPath AS transcriptPath
            FROM session_index si
@@ -663,7 +663,7 @@ function resolveSessionIdForReportsRepair(sessionKey: string, transcriptPath: st
 
 function readCompactionOffsetRows(sessionId: string): CompactionOffsetRow[] {
   try {
-    const rows = getEasyDb()
+    const rows = getPlayerOneDb()
       .prepare(
         `SELECT byteStart, byteLen FROM chat_history_offsets
           WHERE sessionId = ? AND kind = 'compaction'
@@ -728,7 +728,7 @@ function readCompactionRecordsFromOffsets(
 }
 
 function replaceSessionCompactionReports(sessionKey: string, records: CompactionReportRecord[]): void {
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   db.exec("BEGIN IMMEDIATE");
   try {
     db.prepare("DELETE FROM compaction_reports WHERE sessionKey = ?").run(sessionKey);
@@ -794,8 +794,8 @@ export function repairSessionReports(sessionKeyValue: string, transcriptPathValu
 
 function readReportRepairSweepCursor(): string {
   try {
-    const row = getEasyDb()
-      .prepare("SELECT value FROM easy_meta WHERE key = ?")
+    const row = getPlayerOneDb()
+      .prepare("SELECT value FROM player_one_meta WHERE key = ?")
       .get(REPORT_REPAIR_SWEEP_CURSOR_META_KEY) as { value?: unknown } | undefined;
     return typeof row?.value === "string" ? row.value : "";
   } catch {
@@ -805,9 +805,9 @@ function readReportRepairSweepCursor(): string {
 
 function writeReportRepairSweepCursor(cursor: string): void {
   try {
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
-        `INSERT INTO easy_meta (key, value) VALUES (?, ?)
+        `INSERT INTO player_one_meta (key, value) VALUES (?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
       .run(REPORT_REPAIR_SWEEP_CURSOR_META_KEY, cursor);
@@ -821,7 +821,7 @@ type ReportSweepCandidate = { sessionKey: string; transcriptPath: string };
 /** The next page of live session keys after the cursor: its last key, and
  *  whether it was a full page (so another page may follow). */
 function readReportSweepPage(afterSessionKey: string): { lastKey: string | null; full: boolean } {
-  const row = getEasyDb()
+  const row = getPlayerOneDb()
     .prepare(
       `SELECT max(sessionKey) AS lastKey, count(*) AS rows
          FROM (SELECT sessionKey FROM session_index
@@ -837,7 +837,7 @@ function readReportSweepPage(afterSessionKey: string): { lastKey: string | null;
 
 function nextReportSweepCandidate(afterSessionKey: string, throughSessionKey: string): ReportSweepCandidate | null {
   const retryFailedBefore = new Date(Date.now() - REPORT_REPAIR_FAILED_RETRY_MS).toISOString();
-  const row = getEasyDb()
+  const row = getPlayerOneDb()
     .prepare(
       `SELECT si.sessionKey AS sessionKey, hi.transcriptPath AS transcriptPath
          FROM session_index si
@@ -913,7 +913,7 @@ function advanceReportSweepCursorIfNext(sessionKey: string): void {
 
 function markReportSweepState(sessionKey: string, state: "ready" | "failed", reason?: string): void {
   try {
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO session_locator_state
            (sessionKey, reportState, reportUpdatedAt, reportAttempts, reportLastError)
@@ -982,7 +982,7 @@ export const runSessionCompactionReportRepairSliceForTests = runSessionCompactio
 export function runSessionCompactionReportPruneSlice(): CompactionReportPruneSliceResult {
   let sessionKey = "";
   try {
-    const row = getEasyDb()
+    const row = getPlayerOneDb()
       .prepare(
         `SELECT sessionKey, COALESCE(reportPruneThroughRowId, 0) AS throughRowId
            FROM session_locator_state
@@ -998,7 +998,7 @@ export function runSessionCompactionReportPruneSlice(): CompactionReportPruneSli
     sessionKey = candidateKey;
     const throughRowId = typeof row?.throughRowId === "number" ? row.throughRowId : 0;
 
-    const db = getEasyDb();
+    const db = getPlayerOneDb();
     db.exec("BEGIN IMMEDIATE");
     try {
       const result = db

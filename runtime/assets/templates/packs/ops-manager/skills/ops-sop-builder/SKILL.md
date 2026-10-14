@@ -2,7 +2,7 @@
 name: ops-sop-builder
 parent: ops-core
 description: Write SOPs, runbooks, checklists, and handoffs that stay trusted and don't rot into liabilities.
-metadata: {"easy":{"emoji":"📄","always":false}}
+metadata: {"player-one":{"emoji":"📄","always":false}}
 disable-model-invocation: true
 ---
 

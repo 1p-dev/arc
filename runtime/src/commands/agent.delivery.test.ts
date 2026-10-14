@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import type { CliDeps } from "../cli/deps.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 
@@ -53,7 +53,7 @@ describe("deliverAgentCommandResult", () => {
     resultText?: string;
     payloads?: ReplyPayload[];
   }) {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     const deps = {} as CliDeps;
     const runtime = params.runtime ?? createRuntime();
     const result = params.payloads
@@ -267,7 +267,7 @@ describe("deliverAgentCommandResult", () => {
     const reply = "zz-logpriv reply 41c9: the figures are ready";
 
     async function captureProcessOutput(run: () => Promise<void>): Promise<string> {
-      vi.stubEnv("EASY_TEST_RUNTIME_LOG", "1");
+      vi.stubEnv("PLAYER_ONE_TEST_RUNTIME_LOG", "1");
       const written: string[] = [];
       const capture = ((chunk: unknown) => {
         written.push(String(chunk));
@@ -315,7 +315,7 @@ describe("deliverAgentCommandResult", () => {
       let returned: Awaited<ReturnType<typeof deliverAgentCommandResult>> | undefined;
       const output = await captureProcessOutput(async () => {
         returned = await deliverAgentCommandResult({
-          cfg: {} as EasyConfig,
+          cfg: {} as PlayerOneConfig,
           deps: {} as CliDeps,
           runtime: defaultRuntime,
           opts: { message: "zz-logpriv: summarise", ...opts } as never,
@@ -334,7 +334,7 @@ describe("deliverAgentCommandResult", () => {
     it("prints the reply for the CLI, which asked to see it", async () => {
       const output = await captureProcessOutput(async () => {
         await deliverAgentCommandResult({
-          cfg: {} as EasyConfig,
+          cfg: {} as PlayerOneConfig,
           deps: {} as CliDeps,
           runtime: defaultRuntime,
           opts: { message: "zz-logpriv: summarise", deliver: false, printReply: true } as never,

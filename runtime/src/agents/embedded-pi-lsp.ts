@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { BundleLspServerConfig } from "../plugins/bundle-lsp.js";
 import { loadEnabledBundleLspConfig } from "../plugins/bundle-lsp.js";
 
@@ -7,7 +7,7 @@ export type EmbeddedPiLspConfig = {
   diagnostics: Array<{ pluginId: string; message: string }>;
 };
 
-export function loadEmbeddedPiLspConfig(params: { workspaceDir: string; cfg?: EasyConfig }): EmbeddedPiLspConfig {
+export function loadEmbeddedPiLspConfig(params: { workspaceDir: string; cfg?: PlayerOneConfig }): EmbeddedPiLspConfig {
   const bundleLsp = loadEnabledBundleLspConfig({
     workspaceDir: params.workspaceDir,
     cfg: params.cfg,

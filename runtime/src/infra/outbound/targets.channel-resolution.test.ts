@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getChannelPlugin: vi.fn(),
-  loadEasyPlugins: vi.fn(),
+  loadPlayerOnePlugins: vi.fn(),
 }));
 
-const TEST_WORKSPACE_ROOT = "/tmp/openclaw-test-workspace";
+const TEST_WORKSPACE_ROOT = "/tmp/player-one-test-workspace";
 
 function normalizeChannel(value?: string) {
   return value?.trim().toLowerCase() ?? undefined;
@@ -37,7 +37,7 @@ vi.mock("../../agents/agent-scope.js", () => ({
 }));
 
 vi.mock("../../plugins/loader.js", () => ({
-  loadEasyPlugins: mocks.loadEasyPlugins,
+  loadPlayerOnePlugins: mocks.loadPlayerOnePlugins,
 }));
 
 vi.mock("../../config/plugin-auto-enable.js", () => ({
@@ -67,7 +67,7 @@ describe("resolveOutboundTarget channel resolution", () => {
     registrySeq += 1;
     setActivePluginRegistry(createTestRegistry([]), `targets-test-${registrySeq}`);
     mocks.getChannelPlugin.mockReset();
-    mocks.loadEasyPlugins.mockReset();
+    mocks.loadPlayerOnePlugins.mockReset();
   });
 
   it("recovers telegram plugin resolution so announce delivery does not fail with 'Channel telegram is not loaded'", () => {
@@ -80,7 +80,7 @@ describe("resolveOutboundTarget channel resolution", () => {
     const result = resolveTelegramTarget();
 
     expect(result).toEqual({ ok: true, to: "123456" });
-    expect(mocks.loadEasyPlugins).toHaveBeenCalledTimes(1);
+    expect(mocks.loadPlayerOnePlugins).toHaveBeenCalledTimes(1);
   });
 
   it("retries bootstrap on subsequent resolve when the first bootstrap attempt fails", () => {
@@ -91,7 +91,7 @@ describe("resolveOutboundTarget channel resolution", () => {
       .mockReturnValueOnce(undefined)
       .mockReturnValueOnce(telegramPlugin)
       .mockReturnValue(telegramPlugin);
-    mocks.loadEasyPlugins
+    mocks.loadPlayerOnePlugins
       .mockImplementationOnce(() => {
         throw new Error("bootstrap failed");
       })
@@ -102,6 +102,6 @@ describe("resolveOutboundTarget channel resolution", () => {
 
     expect(first.ok).toBe(false);
     expect(second).toEqual({ ok: true, to: "123456" });
-    expect(mocks.loadEasyPlugins).toHaveBeenCalledTimes(2);
+    expect(mocks.loadPlayerOnePlugins).toHaveBeenCalledTimes(2);
   });
 });

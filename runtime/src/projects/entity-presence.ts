@@ -19,7 +19,7 @@ export type ProjectEntityPresence = "present" | "absent" | "unknown";
 // the plugin registered, so the map lives in one global slot keyed by
 // `Symbol.for` -- a module-level `new Map()` would give each copy its own.
 const presenceChecks = resolveGlobalMap<ProjectEntityType, ProjectEntityPresenceCheck>(
-  Symbol.for("easy.projects.entityPresenceChecks"),
+  Symbol.for("player-one.projects.entityPresenceChecks"),
 );
 
 export function registerProjectEntityPresenceCheck(

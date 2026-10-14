@@ -1,7 +1,7 @@
-export { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
+export { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 export type {
-  EasyPluginApi,
-  EasyPluginCommandDefinition,
+  PlayerOnePluginApi,
+  PlayerOnePluginCommandDefinition,
   PluginCommandContext,
-  EasyPluginService,
-} from "easy/plugin-sdk/plugin-entry";
+  PlayerOnePluginService,
+} from "player-one/plugin-sdk/plugin-entry";

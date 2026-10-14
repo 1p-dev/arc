@@ -88,7 +88,7 @@ export type ImageDescriptionRequest = {
   profile?: string;
   preferredProfile?: string;
   agentDir: string;
-  cfg: import("../config/config.js").EasyConfig;
+  cfg: import("../config/config.js").PlayerOneConfig;
   model: string;
   provider: string;
 };
@@ -109,7 +109,7 @@ export type ImagesDescriptionRequest = {
   profile?: string;
   preferredProfile?: string;
   agentDir: string;
-  cfg: import("../config/config.js").EasyConfig;
+  cfg: import("../config/config.js").PlayerOneConfig;
 };
 
 export type ImageDescriptionResult = {

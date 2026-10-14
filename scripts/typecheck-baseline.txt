@@ -53,9 +53,9 @@ tc-web-sdk=0
 # more option alignments, all in platform-tests/tsconfig.json and none of them a
 # suppression:
 #
-#   * `paths` gained an entry for the BARE `openclaw/plugin-sdk`. `*` does not
+#   * `paths` gained an entry for the BARE `player-one/plugin-sdk`. `*` does not
 #     match the empty segment, so the bare specifier still fell through to an
-#     ambient shim in platform-tests/types/ whose `OpenClawPluginApi` was
+#     ambient shim in platform-tests/types/ whose `PlayerOnePluginApi` was
 #     `[key: string]: unknown`. Every `api.registerGatewayMethod(...)` in the
 #     plugin sources this lane reaches was TS18046 -- 227 of the 521. The shim
 #     is deleted; the lane now checks that code against the SDK type it is

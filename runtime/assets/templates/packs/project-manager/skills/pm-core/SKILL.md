@@ -1,7 +1,7 @@
 ---
 name: pm-core
 description: "The always-applies delivery method — the gates, invariants, and order every project runs on, plus the router to the branch PEKs."
-metadata: {"easy": {"emoji": "🐑", "always": false}}
+metadata: {"player-one": {"emoji": "🐑", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -35,7 +35,7 @@ import type { ReplyPayload } from "../../auto-reply/types.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
 import { mergeSessionEntry, updateSessionStoreKeys } from "../../config/sessions.js";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { getStuckTurnNotice } from "../../logging/diagnostic.js";
@@ -679,7 +679,7 @@ function findActiveChatRunId(context: GatewayRequestContext, sessionKey: string)
 function resolveQueuedRunPending(sessionKey: string, canonicalKey?: string): boolean {
   const keys = new Set([sessionKey, canonicalKey].filter((key): key is string => Boolean(key)));
   return [...keys].some(
-    (key) => getQueuedCommandCount(resolveSessionLane(key)) > 0 || hasQueuedSessionInput(getEasyDb(), key),
+    (key) => getQueuedCommandCount(resolveSessionLane(key)) > 0 || hasQueuedSessionInput(getPlayerOneDb(), key),
   );
 }
 
@@ -768,7 +768,7 @@ export async function isSessionWorkInFlight(sessionKey: string, context: Gateway
 
 export async function resolveChatActivitySnapshot(sessionKey: string, context: GatewayRequestContext) {
   const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
-  // A legacy chat opened here is upgraded to the current Easy session version
+  // A legacy chat opened here is upgraded to the current Player One session version
   // (sessions/legacy-session-version.ts), so its history gets the usage ledger.
   upgradeLegacySessionVersion({ entry, storePath, sessionKey: canonicalKey ?? sessionKey });
   // The page opening a chat reads its pin here (chat.activity, and the atomic
@@ -898,7 +898,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       sessionKey: string;
       limit?: number;
     };
-    const perfLog = process.env.EASY_CHAT_HISTORY_PERF === "1";
+    const perfLog = process.env.PLAYER_ONE_CHAT_HISTORY_PERF === "1";
     const perfStart = perfLog ? Date.now() : 0;
     const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
     // The same pin reconciliation as the activity read, for the clients that
@@ -921,7 +921,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         ? readHistoryPage(sessionId, transcriptPath, {
             limit: max,
             // The entry is the version's authority, not the transcript header.
-            ...(entry?.easySessionVersion !== undefined ? { easySessionVersion: entry.easySessionVersion } : {}),
+            ...(entry?.playerOneSessionVersion !== undefined ? { playerOneSessionVersion: entry.playerOneSessionVersion } : {}),
           })
         : undefined;
     const rawMessages = historyPage?.messages ?? [];
@@ -1843,7 +1843,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         CommandAuthorized: !uiPress,
         MessageSid: clientRunId,
         ClientMessageId: clientMessageId,
-        // The press, as the user entry records it (`__openclaw.uiResponse`).
+        // The press, as the user entry records it (`__playerOne.uiResponse`).
         ...(uiPress ? { UiResponse: uiPress.stamp } : {}),
         SenderId: clientInfo?.id,
         SenderName: clientInfo?.displayName,
@@ -1909,7 +1909,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           storePath: latestStorePath,
           sessionFile: latestEntry?.sessionFile ?? entry?.sessionFile,
           agentId,
-          easySessionVersion: latestEntry?.easySessionVersion ?? entry?.easySessionVersion,
+          playerOneSessionVersion: latestEntry?.playerOneSessionVersion ?? entry?.playerOneSessionVersion,
           idempotencyKey: clientRunId,
           clientMessageId,
           provenance: inputProvenance,
@@ -2142,7 +2142,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                   storePath: latestStorePath,
                   sessionFile: latestEntry?.sessionFile,
                   agentId,
-                  easySessionVersion: latestEntry?.easySessionVersion,
+                  playerOneSessionVersion: latestEntry?.playerOneSessionVersion,
                   createIfMissing: true,
                 });
                 if (appended.ok) {
@@ -2375,7 +2375,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         sessionKey: rawSessionKey,
         config: cfg,
       }),
-      easySessionVersion: entry?.easySessionVersion,
+      playerOneSessionVersion: entry?.playerOneSessionVersion,
       createIfMissing: true,
     });
     if (!appended.ok || !appended.messageId || !appended.message) {

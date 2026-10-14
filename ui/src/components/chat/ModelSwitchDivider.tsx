@@ -20,7 +20,7 @@ interface ModelSwitchDividerProps {
 /**
  * Wavy divider drawn where the session's model changed mid-conversation. The
  * runtime surfaces transcript `model_change` records (after conversation has
- * begun) as `__openclaw.kind:"model_change"` markers; this renders them as
+ * begun) as `__playerOne.kind:"model_change"` markers; this renders them as
  * `~~~ Switched to <model> · <effort> ~~~` in line with the timeline, so model
  * switches (picker, sessions.patch, sticky fallback promotion) are visible in
  * the replay.
@@ -93,7 +93,7 @@ const EFFORT_LABELS: Record<string, string> = {
  * the effort twin of ModelSwitchDivider. The runtime surfaces transcript
  * thinking markers (pi `thinking_level_change` records and the embedded
  * runner's `thinking-snapshot` custom records) as
- * `__openclaw.kind:"thinking_level_change"` after conversation has begun;
+ * `__playerOne.kind:"thinking_level_change"` after conversation has begun;
  * this renders them as `~~~ Effort → <level> ~~~` in line with the timeline.
  * The record is written when a run first executes with the new level, so the
  * divider marks the point the change took effect.

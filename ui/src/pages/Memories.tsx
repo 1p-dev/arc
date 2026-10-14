@@ -498,7 +498,7 @@ export default function Memories() {
           }
           titleAction={
             <AssistExplainButton
-              prompt="Explain what Memory Spaces are in Easy: what they store, how internal and public memories differ, and when I should make a new one."
+              prompt="Explain what Memory Spaces are in Player One: what they store, how internal and public memories differ, and when I should make a new one."
               title="Help with memories"
             />
           }

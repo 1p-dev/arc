@@ -42,7 +42,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Update gate and release notes](subsystems/update-gate.md)
 - [Resource awareness](subsystems/resources.md)
 - [Coding harness](subsystems/coding-harness.md)
-- [Player One MCP server](subsystems/easy-mcp.md)
+- [Player One MCP server](subsystems/player-one-mcp.md)
 - [Managed browser](subsystems/browser.md)
 - [UI cards](subsystems/ui-cards.md)
 
@@ -65,7 +65,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Engram](memory/engram.md)
 - [Web UI architecture](ui/README.md)
 - [Services](services/README.md)
-- [Sidekick](subsystems/easy-rider.md)
+- [Sidekick](subsystems/sidekick.md)
 
 ## Reference (Phase 3)
 

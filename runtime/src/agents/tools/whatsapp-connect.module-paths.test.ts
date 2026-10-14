@@ -17,20 +17,20 @@ import * as nodePath from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  easyStatePath: vi.fn(),
-  resolveEasyDistDir: vi.fn(),
+  playerOneStatePath: vi.fn(),
+  resolvePlayerOneDistDir: vi.fn(),
 }));
 
 // The two resolvers under test, and nothing else: importOriginal keeps the rest
 // of the canon and the rest of the tool's graph real.
 vi.mock("../../canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  easyStatePath: mocks.easyStatePath,
+  playerOneStatePath: mocks.playerOneStatePath,
 }));
 
 vi.mock("../../platform/dist-path.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyDistDir: mocks.resolveEasyDistDir,
+  resolvePlayerOneDistDir: mocks.resolvePlayerOneDistDir,
 }));
 
 import { whatsappModulePaths } from "./whatsapp-connect.js";
@@ -39,7 +39,7 @@ const LEGACY_TENANT = "/data/state/extensions/whatsapp/login-qr-api.js";
 
 /** The canon's real behaviour: join the parts onto the resolved state dir. */
 function stateDirIs(stateDir: string): void {
-  mocks.easyStatePath.mockImplementation((...parts: string[]) => nodePath.join(stateDir, ...parts));
+  mocks.playerOneStatePath.mockImplementation((...parts: string[]) => nodePath.join(stateDir, ...parts));
 }
 
 afterEach(() => {
@@ -48,29 +48,29 @@ afterEach(() => {
 
 describe("whatsappModulePaths", () => {
   it("puts the SHIPPED dist first, resolved rather than written down", () => {
-    mocks.resolveEasyDistDir.mockReturnValue("/opt/easy/dist");
-    stateDirIs("/var/lib/easy/state");
+    mocks.resolvePlayerOneDistDir.mockReturnValue("/opt/player-one/dist");
+    stateDirIs("/var/lib/player-one/state");
 
     const paths = whatsappModulePaths();
 
-    expect(paths[0]).toBe(nodePath.join("/opt/easy/dist", "extensions", "whatsapp", "login-qr-api.js"));
+    expect(paths[0]).toBe(nodePath.join("/opt/player-one/dist", "extensions", "whatsapp", "login-qr-api.js"));
     // The container's own layout appears only when the resolver answers it.
     expect(paths.some((p) => p.startsWith("/app/dist"))).toBe(false);
 
     // Control: it DOES appear when that is genuinely where the dist is, so the
     // assertion above measures the resolver and not a filtered-out prefix.
-    mocks.resolveEasyDistDir.mockReturnValue("/app/dist");
+    mocks.resolvePlayerOneDistDir.mockReturnValue("/app/dist");
     expect(whatsappModulePaths()[0]).toBe("/app/dist/extensions/whatsapp/login-qr-api.js");
   });
 
   it("asks the module system for the package, the way the boot warm-up does", () => {
-    mocks.resolveEasyDistDir.mockReturnValue("/opt/easy/dist");
-    stateDirIs("/var/lib/easy/state");
+    mocks.resolvePlayerOneDistDir.mockReturnValue("/opt/player-one/dist");
+    stateDirIs("/var/lib/player-one/state");
 
     whatsappModulePaths();
 
-    expect(mocks.resolveEasyDistDir).toHaveBeenCalledTimes(1);
-    const [resolvePackage, mainFilename] = mocks.resolveEasyDistDir.mock.calls[0] as [
+    expect(mocks.resolvePlayerOneDistDir).toHaveBeenCalledTimes(1);
+    const [resolvePackage, mainFilename] = mocks.resolvePlayerOneDistDir.mock.calls[0] as [
       (specifier: string) => string,
       string | undefined,
     ];
@@ -84,29 +84,29 @@ describe("whatsappModulePaths", () => {
 
   it("resolves the installed copy under the STATE directory on a split layout", () => {
     // Split: the state directory is not under the config home, which is the
-    // shape a literal `~/.openclaw/...` or `/data/state/...` gets wrong.
-    mocks.resolveEasyDistDir.mockReturnValue("/opt/easy/dist");
+    // shape a literal `~/.1p/...` or `/data/state/...` gets wrong.
+    mocks.resolvePlayerOneDistDir.mockReturnValue("/opt/player-one/dist");
     stateDirIs("/mnt/tenant-7/state");
 
     const paths = whatsappModulePaths();
 
     expect(paths[1]).toBe(nodePath.join("/mnt/tenant-7/state", "extensions", "whatsapp", "login-qr-api.js"));
     expect(paths[1].startsWith("/mnt/tenant-7/state" + nodePath.sep)).toBe(true);
-    expect(mocks.easyStatePath).toHaveBeenCalledWith("extensions", "whatsapp", "login-qr-api.js");
+    expect(mocks.playerOneStatePath).toHaveBeenCalledWith("extensions", "whatsapp", "login-qr-api.js");
   });
 
   it("answers exactly what it answered before on the unsplit tenant layout", () => {
     // The k8s shape this tool was written for: state dir IS /data/state. The
     // resolved candidate equals the old literal, and the dedupe leaves one.
-    mocks.resolveEasyDistDir.mockReturnValue("/app/dist");
+    mocks.resolvePlayerOneDistDir.mockReturnValue("/app/dist");
     stateDirIs("/data/state");
 
     expect(whatsappModulePaths()).toEqual(["/app/dist/extensions/whatsapp/login-qr-api.js", LEGACY_TENANT]);
   });
 
   it("keeps the tenant literal as a LAST resort, behind both resolvers", () => {
-    mocks.resolveEasyDistDir.mockReturnValue("/opt/easy/dist");
-    stateDirIs("/var/lib/easy/state");
+    mocks.resolvePlayerOneDistDir.mockReturnValue("/opt/player-one/dist");
+    stateDirIs("/var/lib/player-one/state");
 
     const paths = whatsappModulePaths();
 
@@ -116,7 +116,7 @@ describe("whatsappModulePaths", () => {
   });
 
   it("never repeats a candidate, whichever two resolvers agree", () => {
-    mocks.resolveEasyDistDir.mockReturnValue("/data/state");
+    mocks.resolvePlayerOneDistDir.mockReturnValue("/data/state");
     stateDirIs("/data/state");
 
     const paths = whatsappModulePaths();

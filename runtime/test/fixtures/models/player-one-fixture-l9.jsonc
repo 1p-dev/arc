@@ -1,0 +1,48 @@
+// A provider with a links block and a row that says where to read more, when it shuts down and what it knows (lane
+// {L9}, 2026-09-24): every link the schema takes, the subscription pair beside the plain one (a provider reached by an
+// API key and by a subscription sign-in), a models endpoint that needs a key, and one chat row with `docs`,
+// `retiresOn` and `knowledgeCutoff`. The links are on the reserved `.example` domain, so none of them resolves.
+//
+// Every id here is fake, like the rest of the fixture.
+{
+  "provider": "player-one-fixture-l9",
+  "links": {
+    "models": "https://docs.player-one-fixture-l9.example/models",
+    "pricing": "https://docs.player-one-fixture-l9.example/pricing",
+    "deprecations": "https://docs.player-one-fixture-l9.example/deprecations",
+    "changelog": "https://docs.player-one-fixture-l9.example/changelog",
+    "docs": "https://docs.player-one-fixture-l9.example/api",
+    "status": "https://status.player-one-fixture-l9.example/",
+    "keys": "https://console.player-one-fixture-l9.example/keys",
+    "terms": "https://player-one-fixture-l9.example/terms/api",
+    "dataUse": "https://docs.player-one-fixture-l9.example/your-data",
+    "subscriptionTerms": "https://player-one-fixture-l9.example/terms/consumer",
+    "subscriptionDataUse": "https://player-one-fixture-l9.example/privacy/consumer",
+    "modelsEndpoint": { "url": "https://api.player-one-fixture-l9.example/v1/models", "auth": "key" },
+  },
+  "models": [
+    {
+      "id": "links-default",
+      "name": "Fixture Links Default",
+      "recommended": true,
+      "api": "openai-completions",
+      "reasoning": false,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 8000,
+      "cost": { "input": 3, "output": 15, "cacheRead": 3, "cacheWrite": 0 },
+      "tokenizerFamily": "player-one-fixture-l9",
+      "capabilities": { "agentic": "native" },
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "releasedAt": "2026-03-01",
+      "tagline": "Fixture links default",
+      "description": "The fixture's provider with a links block, and a row with a page, a shutdown date and a knowledge cutoff.",
+      "docs": "https://docs.player-one-fixture-l9.example/models/links-default",
+      "retiresOn": "2030-06-30",
+      "knowledgeCutoff": "2025-11",
+    },
+  ],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+}

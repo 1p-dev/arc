@@ -9,7 +9,7 @@ import type { HealthSummary } from "./health.js";
  * Mocks go in through `doMock` inside `beforeEach`, are dropped again in
  * `afterEach`, and everything under test is imported dynamically in between.
  * The unit pool runs without isolation (`resolveVitestIsolation` in
- * vitest.scoped-config.ts returns false unless OPENCLAW_TEST_ISOLATE is set),
+ * vitest.scoped-config.ts returns false unless PLAYER_ONE_TEST_ISOLATE is set),
  * so files share one module registry per fork. A hoisted file-level `vi.mock`
  * of `../config/config.js` or `../config/sessions.js` would either miss,
  * because a sibling file already cached the real module, or leak into whichever
@@ -221,7 +221,7 @@ describe("getHealthSnapshot", () => {
   });
 
   it("treats telegram.tokenFile as configured", async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-health-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-health-"));
     const tokenFile = path.join(tmpDir, "telegram-token");
     fs.writeFileSync(tokenFile, "t-file\n", "utf-8");
     const { probeCalls, telegram } = await runTelegramHealthSnapshot(

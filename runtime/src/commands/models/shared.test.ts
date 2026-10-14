@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 const mocks = vi.hoisted(() => ({
   readConfigFileSnapshot: vi.fn(),
@@ -22,7 +22,7 @@ describe("models/shared", () => {
   });
 
   it("returns config when snapshot is valid", async () => {
-    const cfg = { providers: {} } as unknown as EasyConfig;
+    const cfg = { providers: {} } as unknown as PlayerOneConfig;
     mocks.readConfigFileSnapshot.mockResolvedValue({
       valid: true,
       config: cfg,
@@ -34,17 +34,17 @@ describe("models/shared", () => {
   it("throws formatted issues when snapshot is invalid", async () => {
     mocks.readConfigFileSnapshot.mockResolvedValue({
       valid: false,
-      path: "/tmp/openclaw.json",
+      path: "/tmp/1p.json",
       issues: [{ path: "providers.openai.apiKey", message: "Required" }],
     });
 
     await expect(loadValidConfigOrThrow()).rejects.toThrowError(
-      "Invalid config at /tmp/openclaw.json\n- providers.openai.apiKey: Required",
+      "Invalid config at /tmp/1p.json\n- providers.openai.apiKey: Required",
     );
   });
 
   it("updateConfig writes mutated config", async () => {
-    const cfg = { update: { channel: "stable" } } as unknown as EasyConfig;
+    const cfg = { update: { channel: "stable" } } as unknown as PlayerOneConfig;
     mocks.readConfigFileSnapshot.mockResolvedValue({
       valid: true,
       config: cfg,
@@ -65,7 +65,7 @@ describe("models/shared", () => {
 
   it("resolves a bare model the catalogue names once, and refuses one it names several times, listing each", () => {
     // Found by role: how many catalogue models answer to the bare id.
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     const unique = realCatalogue.where(
       "a row whose bare id names exactly one catalogue model",
       (row) => !row.id.includes("/") && curatedBareModelCandidates(row.id).length === 1,

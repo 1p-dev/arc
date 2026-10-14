@@ -5,8 +5,8 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmbeddedRunAttemptResult } from "./pi-embedded-runner/run/types.js";
 
-const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const runEmbeddedAttemptMock = vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
 const prepareNonCopilotRuntimeAuthMock = vi.fn(async (_params: unknown) => undefined);
@@ -61,7 +61,7 @@ function installRunEmbeddedMocks(): void {
     wrapProviderStreamFn: vi.fn(() => undefined),
   }));
   vi.doMock("./models-config.js", () => ({
-    ensureEasyModelsJson: vi.fn(async () => ({ wrote: false })),
+    ensurePlayerOneModelsJson: vi.fn(async () => ({ wrote: false })),
   }));
 }
 
@@ -104,9 +104,9 @@ afterEach(() => {
 
 afterAll(() => {
   if (previousSingleStore === undefined) {
-    delete process.env.EASY_AUTH_SINGLE_STORE;
+    delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
   } else {
-    process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = previousSingleStore;
   }
 });
 
@@ -259,8 +259,8 @@ async function refreshProfile(params: {
 
 describe("embedded OAuth credential live updates", () => {
   it("updates only the active profile while an attempt is in flight", async () => {
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-auth-agent-"));
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-auth-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-live-auth-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-live-auth-workspace-"));
     const attemptStarted = createDeferred();
     const releaseAttempt = createDeferred();
     let runPromise: ReturnType<typeof runEmbeddedPiAgentInline> | undefined;
@@ -310,8 +310,8 @@ describe("embedded OAuth credential live updates", () => {
   });
 
   it("does not overwrite a refresh that lands during initial auth preparation", async () => {
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-auth-agent-"));
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-auth-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-live-auth-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-live-auth-workspace-"));
     const preparationStarted = createDeferred();
     const releasePreparation = createDeferred();
     let runPromise: ReturnType<typeof runEmbeddedPiAgentInline> | undefined;
@@ -354,8 +354,8 @@ describe("embedded OAuth credential live updates", () => {
   });
 
   it("unsubscribes before a rejecting context-engine dispose", async () => {
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-auth-agent-"));
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-auth-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-live-auth-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-live-auth-workspace-"));
 
     try {
       await writeOAuthAuthStore(agentDir);

@@ -14,30 +14,30 @@ type CommandOptions = Record<string, unknown>;
 
 const SANDBOX_EXAMPLES = {
   main: [
-    ["openclaw sandbox list", "List all sandbox containers."],
-    ["openclaw sandbox list --browser", "List only browser containers."],
-    ["openclaw sandbox recreate --all", "Recreate all containers."],
-    ["openclaw sandbox recreate --session main", "Recreate a specific session."],
-    ["openclaw sandbox recreate --agent mybot", "Recreate agent containers."],
-    ["openclaw sandbox explain", "Explain effective sandbox config."],
+    ["1p sandbox list", "List all sandbox containers."],
+    ["1p sandbox list --browser", "List only browser containers."],
+    ["1p sandbox recreate --all", "Recreate all containers."],
+    ["1p sandbox recreate --session main", "Recreate a specific session."],
+    ["1p sandbox recreate --agent mybot", "Recreate agent containers."],
+    ["1p sandbox explain", "Explain effective sandbox config."],
   ],
   list: [
-    ["openclaw sandbox list", "List all sandbox containers."],
-    ["openclaw sandbox list --browser", "List only browser containers."],
-    ["openclaw sandbox list --json", "JSON output."],
+    ["1p sandbox list", "List all sandbox containers."],
+    ["1p sandbox list --browser", "List only browser containers."],
+    ["1p sandbox list --json", "JSON output."],
   ],
   recreate: [
-    ["openclaw sandbox recreate --all", "Recreate all containers."],
-    ["openclaw sandbox recreate --session main", "Recreate a specific session."],
-    ["openclaw sandbox recreate --agent mybot", "Recreate a specific agent (includes sub-agents)."],
-    ["openclaw sandbox recreate --browser --all", "Recreate only browser containers."],
-    ["openclaw sandbox recreate --all --force", "Skip confirmation."],
+    ["1p sandbox recreate --all", "Recreate all containers."],
+    ["1p sandbox recreate --session main", "Recreate a specific session."],
+    ["1p sandbox recreate --agent mybot", "Recreate a specific agent (includes sub-agents)."],
+    ["1p sandbox recreate --browser --all", "Recreate only browser containers."],
+    ["1p sandbox recreate --all --force", "Skip confirmation."],
   ],
   explain: [
-    ["openclaw sandbox explain", "Show effective sandbox config."],
-    ["openclaw sandbox explain --session agent:main:main", "Explain a specific session."],
-    ["openclaw sandbox explain --agent work", "Explain an agent sandbox."],
-    ["openclaw sandbox explain --json", "JSON output."],
+    ["1p sandbox explain", "Show effective sandbox config."],
+    ["1p sandbox explain --session agent:main:main", "Explain a specific session."],
+    ["1p sandbox explain --agent work", "Explain an agent sandbox."],
+    ["1p sandbox explain --json", "JSON output."],
   ],
 } as const;
 

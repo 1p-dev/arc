@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isRestoreHoldActive } from "../backup/restore-hold-marker.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type {
   ExecSecretProviderConfig,
   FileSecretProviderConfig,
@@ -48,7 +48,7 @@ export type SecretRefResolveCache = {
 export type VaultSecretRefResolver = (ref: SecretRef) => Promise<unknown>;
 
 type ResolveSecretRefOptions = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   cache?: SecretRefResolveCache;
   vaultResolver?: VaultSecretRefResolver;
@@ -224,7 +224,7 @@ function isAbsolutePathname(value: string): boolean {
   return path.isAbsolute(value) || WINDOWS_ABS_PATH_PATTERN.test(value) || WINDOWS_UNC_PATH_PATTERN.test(value);
 }
 
-function resolveResolutionLimits(config: EasyConfig): ResolutionLimits {
+function resolveResolutionLimits(config: PlayerOneConfig): ResolutionLimits {
   const resolution = config.secrets?.resolution;
   return {
     maxProviderConcurrency: normalizePositiveInt(resolution?.maxProviderConcurrency, DEFAULT_PROVIDER_CONCURRENCY),
@@ -237,7 +237,7 @@ function toProviderKey(source: SecretRefSource, provider: string): string {
   return `${source}:${provider}`;
 }
 
-function resolveConfiguredProvider(ref: SecretRef, config: EasyConfig): SecretProviderConfig | undefined {
+function resolveConfiguredProvider(ref: SecretRef, config: PlayerOneConfig): SecretProviderConfig | undefined {
   if (ref.source === "vault") {
     if (ref.provider !== "easy") {
       throw providerResolutionError({
@@ -738,7 +738,7 @@ async function resolveExecRefs(params: {
 
   // A restored instance waiting for Go live runs no provider's program: a
   // full restore can bring providers from another instance, and the
-  // settings that use them stay off until Go live restarts Easy
+  // settings that use them stay off until Go live restarts Player One
   // (backup/restore-hold.ts).
   if (isRestoreHoldActive()) {
     throw providerResolutionError({

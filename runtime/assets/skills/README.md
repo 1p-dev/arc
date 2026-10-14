@@ -10,26 +10,26 @@ There are several skill locations. Each has a clear owner and lifetime.
 
 | Location (source in this repo) | Synced to (runtime) | What it holds |
 |---|---|---|
-| `plugin/skills/` | `~/.openclaw/skills/` | Universal bundled skills, visible to every agent. Core ones sit in the prompt; deferred ones are found by search. (Forge-created pack skills do **not** land here — they install into the agent's own `<workspace>/skills/`.) |
-| `plugin/skill-data/` | `~/.openclaw/skill-data/` | **Child** skills. Excluded from search; a parent router skill points to them. Lives outside `skills/` so the harness scanner does not surface dozens of entries. |
-| `plugin/skills-agent/<role>/` | `~/.openclaw/skills-<role>/` | Role-scoped skills (`main`, `worker`, `sandbox`, `coordinator`). Only visible to agents of that role. |
+| `plugin/skills/` | `~/.1p/skills/` | Universal bundled skills, visible to every agent. Core ones sit in the prompt; deferred ones are found by search. (Forge-created pack skills do **not** land here — they install into the agent's own `<workspace>/skills/`.) |
+| `plugin/skill-data/` | `~/.1p/skill-data/` | **Child** skills. Excluded from search; a parent router skill points to them. Lives outside `skills/` so the harness scanner does not surface dozens of entries. |
+| `plugin/skills-agent/<role>/` | `~/.1p/skills-<role>/` | Role-scoped skills (`main`, `worker`, `sandbox`, `coordinator`). Only visible to agents of that role. |
 | `plugin/skills-lanonly/` | (not synced) | Holding area for skills that need the operator's local network (Hue, Sonos, cameras). Nothing scans, syncs, or indexes this dir. Move a folder into `plugin/skills/` to activate it. |
 
 Two runtime-only locations are never bundled in this repo:
 
 | Runtime location | What it holds |
 |---|---|
-| `~/.openclaw/custom-skills/` | Instance-shared skills authored by an agent or operator. Survives redeploys, shared across every agent on the instance. |
+| `~/.1p/custom-skills/` | Instance-shared skills authored by an agent or operator. Survives redeploys, shared across every agent on the instance. |
 | `<workspace>/skills/` | Per-agent, workspace-local skills. Only that agent sees them. |
 
-`~/.openclaw/skills/` is **mixed**: alongside the synced bundled skills it also holds any operator-authored skill from before `custom-skills` existed. (Forge no longer installs pack skills here — a created agent's template-pack skills go to its own `<workspace>/skills/` instead.) That is why cleanup never blanket-deletes it (see Pruning below).
+`~/.1p/skills/` is **mixed**: alongside the synced bundled skills it also holds any operator-authored skill from before `custom-skills` existed. (Forge no longer installs pack skills here — a created agent's template-pack skills go to its own `<workspace>/skills/` instead.) That is why cleanup never blanket-deletes it (see Pruning below).
 
 ### Resolution precedence
 
 When a skill is loaded by name, the first match wins, in this order:
 
 ```
-workspace (<workspace>/skills/) > role (~/.openclaw/skills-<role>/) > custom (~/.openclaw/custom-skills/) > global (~/.openclaw/skills/) > child (~/.openclaw/skill-data/)
+workspace (<workspace>/skills/) > role (~/.1p/skills-<role>/) > custom (~/.1p/custom-skills/) > global (~/.1p/skills/) > child (~/.1p/skill-data/)
 ```
 
 So a workspace-local skill shadows a custom one of the same name, which shadows a bundled one. (A stale bundled copy shadowing a renamed child is exactly the bug the prune fixes.)
@@ -61,7 +61,7 @@ name: literature-review
 description: "Conduct structured literature reviews with systematic source discovery. Activate when the user says: review the literature on X, find the research on Y. Produces a referenced markdown report."
 tier: deferred
 tags: [research, academic, writing]
-metadata: { "easy": { "emoji": "📚" } }
+metadata: { "player-one": { "emoji": "📚" } }
 ---
 ```
 
@@ -81,8 +81,8 @@ metadata: { "easy": { "emoji": "📚" } }
 
 `skills-sync` removes stale synced folders left behind by renames or removals on persisted volumes, using `skills-index.json` as the authoritative bundled set:
 
-- `~/.openclaw/skill-data/` and `~/.openclaw/skills-<role>/` are plugin-exclusive, so anything not in the index is deleted (full-set).
-- `~/.openclaw/skills/` is mixed (forge packs, operator skills), so only the names on the `retired` list are removed (surgical). Add a name to `RETIRED_UNIVERSAL` in `build-skills-index.mjs` when you rename or move one of our bundled universal skills.
+- `~/.1p/skill-data/` and `~/.1p/skills-<role>/` are plugin-exclusive, so anything not in the index is deleted (full-set).
+- `~/.1p/skills/` is mixed (forge packs, operator skills), so only the names on the `retired` list are removed (surgical). Add a name to `RETIRED_UNIVERSAL` in `build-skills-index.mjs` when you rename or move one of our bundled universal skills.
 
 The prune is skipped entirely if the index is missing or looks unhealthy, and never touches `custom-skills` or workspace dirs.
 

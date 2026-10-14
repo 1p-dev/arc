@@ -5,7 +5,7 @@ import { fixtureModel, fixtureProviderLinks } from "@/test/helpers/models";
 /**
  * A provider's page links (lib/provider-links.ts), read from the wire: the
  * catalogue file's links, which the gateway puts on `providers.available` and
- * `onboard.status` rows. The fixture provider easy-fixture-l9 declares every
+ * `onboard.status` rows. The fixture provider player-one-fixture-l9 declares every
  * link, on the reserved `.example` domain.
  */
 

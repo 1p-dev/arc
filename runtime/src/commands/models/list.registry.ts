@@ -1,12 +1,12 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
-import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles.js";
 import { hasUsableCustomProviderApiKey, resolveAwsSdkEnvVarName, resolveEnvApiKey } from "../../agents/model-auth.js";
 import { shouldSuppressBuiltInModel } from "../../agents/model-suppression.js";
 import { discoverAuthStorage, discoverModels } from "../../agents/pi-model-discovery.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   formatErrorWithStack,
   MODEL_AVAILABILITY_UNAVAILABLE_CODE,
@@ -15,7 +15,7 @@ import {
 import type { ModelRow } from "./list.types.js";
 import { isLocalBaseUrl, modelKey } from "./shared.js";
 
-const hasAuthForProvider = (provider: string, cfg?: EasyConfig, authStore?: AuthProfileStore) => {
+const hasAuthForProvider = (provider: string, cfg?: PlayerOneConfig, authStore?: AuthProfileStore) => {
   if (!cfg || !authStore) {
     return false;
   }
@@ -72,7 +72,7 @@ function validateAvailableModels(availableModels: unknown): Model<Api>[] {
   return availableModels as Model<Api>[];
 }
 
-function loadAvailableModels(registry: ModelRegistry, cfg?: EasyConfig): Model<Api>[] {
+function loadAvailableModels(registry: ModelRegistry, cfg?: PlayerOneConfig): Model<Api>[] {
   let availableModels: unknown;
   try {
     availableModels = registry.getAvailable();
@@ -93,8 +93,8 @@ function loadAvailableModels(registry: ModelRegistry, cfg?: EasyConfig): Model<A
   }
 }
 
-export async function loadModelRegistry(cfg: EasyConfig, _opts?: { sourceConfig?: EasyConfig }) {
-  const agentDir = resolveEasyCodingAgentDir();
+export async function loadModelRegistry(cfg: PlayerOneConfig, _opts?: { sourceConfig?: PlayerOneConfig }) {
+  const agentDir = resolvePlayerOneCodingAgentDir();
   const authStorage = discoverAuthStorage(agentDir);
   const registry = await discoverModels(authStorage, agentDir);
   const models = registry
@@ -127,7 +127,7 @@ export function toModelRow(params: {
   tags: string[];
   aliases?: string[];
   availableKeys?: Set<string>;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   authStore?: AuthProfileStore;
   allowProviderAvailabilityFallback?: boolean;
 }): ModelRow {

@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { resolveEasyStateDir } from "../../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import type { VoiceDetail } from "../../catalog/catalogue-format.js";
 import {
@@ -27,7 +27,7 @@ import {
  *
  * Two things the handlers no longer close over, and where they come from now:
  * the tunnel client is `getVoiceTunnelClient()`, one per process, created at
- * boot from the plugin's registrar; and `stateDir` is `resolveEasyStateDir()`,
+ * boot from the plugin's registrar; and `stateDir` is `resolvePlayerOneStateDir()`,
  * which is the very function the plugin passed in
  * (`api.runtime.state.resolveStateDir`, re-exported through `config/paths.ts`).
  *
@@ -294,7 +294,7 @@ function liveTranscriptionModel(provider: string, model: string | undefined): st
  *   - tunnel introspection: voice.tunnel.status / .ping
  *
  * The tunnel client lives on the process-wide slot `voice/tunnel-slot.ts`
- * holds (Symbol.for("easy.voice.tunnel-client")), because the plugin loader
+ * holds (Symbol.for("player-one.voice.tunnel-client")), because the plugin loader
  * evaluates its modules more than once; without the guard we'd open one
  * tunnel per evaluation. It was `globalThis.__voiceTunnelClient` before
  * chunk 12; a reader still on that key sees nothing (chunk 22's F1).
@@ -439,7 +439,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
   "voice.session.start": async ({ params, respond }) => {
     // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
-    const stateDir = resolveEasyStateDir();
+    const stateDir = resolvePlayerOneStateDir();
     try {
       // Load per-agent voice defaults (from voice_setup tool's set_voice action).
       const requestAgentId = (readVoiceParam(params, "agentId", "agent_id") as string | undefined) || "main";
@@ -951,7 +951,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
   "voice.credential.upsert": async ({ params, respond }) => {
     // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
-    const stateDir = resolveEasyStateDir();
+    const stateDir = resolvePlayerOneStateDir();
     try {
       if (
         params?.apiKey !== undefined ||
@@ -988,7 +988,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
   "voice.credential.list": async ({ respond }) => {
     // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
-    const stateDir = resolveEasyStateDir();
+    const stateDir = resolvePlayerOneStateDir();
     try {
       respond(true, {
         credentials: listVoiceCredentials(stateDir),
@@ -1004,7 +1004,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
   "voice.credential.remove": async ({ params, respond }) => {
     // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
-    const stateDir = resolveEasyStateDir();
+    const stateDir = resolvePlayerOneStateDir();
     try {
       const removed = await removeVoiceCredential(
         stateDir,
@@ -1031,7 +1031,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
   "voice.provider.listVoices": async ({ params, respond }) => {
     // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
-    const stateDir = resolveEasyStateDir();
+    const stateDir = resolvePlayerOneStateDir();
     try {
       const voices = await listProviderVoices({
         stateDir,
@@ -1054,7 +1054,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
   "voice.config.get": async ({ params, respond }) => {
     // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
-    const stateDir = resolveEasyStateDir();
+    const stateDir = resolvePlayerOneStateDir();
     const agentId = (params?.agentId ?? params?.agent_id ?? "main") as string;
     const config = getAgentVoiceConfig(agentId, stateDir) || {};
     // The Voice pages ask (`checkPlan`) whether the account's plan lets this
@@ -1101,7 +1101,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
   "voice.config.set": async ({ params, respond }) => {
     // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
-    const stateDir = resolveEasyStateDir();
+    const stateDir = resolvePlayerOneStateDir();
     try {
       const agentId = (params?.agentId ?? params?.agent_id ?? "main") as string;
       const patch = params?.config ?? params?.patch ?? {};

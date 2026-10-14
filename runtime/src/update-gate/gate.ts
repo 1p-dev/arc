@@ -5,7 +5,7 @@
  * the `main-update` skill and walk the user through the release notes.
  *
  * No marker files on disk. The only persistent state is
- * `<default-agent-workspace>/.openclaw/update-db.json`.
+ * `<default-agent-workspace>/.1p/update-db.json`.
  *
  * Terminal paths (all converge on `clearUpdateGate`, which is non-decreasing
  * -- see its docstring):
@@ -14,7 +14,7 @@
  *   - site_admin(action: "clear_update") (agent-internal terminal record)
  *   - update.skip (the operator explicitly defers the update from the UI)
  *   - update.clear (legacy operator exit from the reduced update site)
- *   - EASY_UPDATE_GATE=off|skip|disabled|false|0 (env var, admin disable)
+ *   - PLAYER_ONE_UPDATE_GATE=off|skip|disabled|false|0 (env var, admin disable)
  *
  * Follow-up work is durable in the update report and main AGENTS.md, never in
  * the gate. The update site must not trap the operator after a terminal run.
@@ -107,7 +107,7 @@ export async function checkUpdateGate(params: {
   const log: UpdateGateLogger = params.logger ?? console;
   const override = envOverride();
   if (override) {
-    log.warn(`[update-gate] disabled via EASY_UPDATE_GATE=${override}`);
+    log.warn(`[update-gate] disabled via PLAYER_ONE_UPDATE_GATE=${override}`);
     return { action: "disabled", reason: override };
   }
 

@@ -1,4 +1,4 @@
-import { normalizeProviderId, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import { normalizeProviderId, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 import { MOONSHOT_BASE_URL } from "./provider-catalog.js";
 
 export const MOONSHOT_PROVIDER_ID = "moonshot";

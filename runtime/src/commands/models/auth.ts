@@ -11,7 +11,7 @@ import { normalizeProviderId } from "../../agents/model-selection.js";
 import { resolveDefaultAgentWorkspaceDir } from "../../agents/workspace.js";
 import { formatCliCommand } from "../../cli/command-format.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { logConfigUpdated } from "../../config/logging.js";
 import { applyAuthProfileConfig, storeProviderAuthProfile } from "../../plugins/provider-auth-helpers.js";
 import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
@@ -63,7 +63,7 @@ function resolveDefaultTokenProfileId(provider: string): string {
 }
 
 type ResolvedModelsAuthContext = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   agentDir: string;
   workspaceDir: string;
   providers: ProviderPlugin[];
@@ -110,7 +110,7 @@ function resolveRequestedProviderOrThrow(providers: ProviderPlugin[], rawProvide
     .toSorted((a, b) => a.localeCompare(b));
   const availableText = available.length > 0 ? available.join(", ") : "(none)";
   throw new Error(
-    `Unknown provider "${requested}". Loaded providers: ${availableText}. Verify plugins via \`${formatCliCommand("openclaw plugins list --json")}\`.`,
+    `Unknown provider "${requested}". Loaded providers: ${availableText}. Verify plugins via \`${formatCliCommand("1p plugins list --json")}\`.`,
   );
 }
 
@@ -243,7 +243,7 @@ async function persistProviderAuthResult(params: {
 }
 
 async function runProviderAuthMethod(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   agentDir: string;
   workspaceDir: string;
   provider: ProviderPlugin;
@@ -288,7 +288,7 @@ export async function modelsAuthSetupTokenCommand(opts: { provider?: string; yes
   const tokenProviders = listProvidersWithTokenMethods(providers);
   if (tokenProviders.length === 0) {
     throw new Error(
-      `No provider token-auth plugins found. Install one via \`${formatCliCommand("openclaw plugins install")}\`.`,
+      `No provider token-auth plugins found. Install one via \`${formatCliCommand("1p plugins install")}\`.`,
     );
   }
 
@@ -518,7 +518,7 @@ export async function modelsAuthLoginCommand(opts: LoginOptions, runtime: Runtim
   const prompter = createClackPrompter();
   const authProviders = listProvidersWithAuthMethods(providers);
   if (authProviders.length === 0) {
-    throw new Error(`No provider plugins found. Install one via \`${formatCliCommand("openclaw plugins install")}\`.`);
+    throw new Error(`No provider plugins found. Install one via \`${formatCliCommand("1p plugins install")}\`.`);
   }
 
   const requestedProvider = resolveRequestedLoginProviderOrThrow(authProviders, opts.provider);

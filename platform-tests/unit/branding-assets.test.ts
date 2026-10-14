@@ -103,7 +103,7 @@ describe("branding/manifest", () => {
 
   it("falls back to the SVG initial + default theme when there are no icon assets", () => {
     const m = buildWebManifest({
-      siteName: "Easy",
+      siteName: "Player One",
       siteDescription: "d",
       version: 0,
       hasIconAssets: false,
@@ -628,8 +628,8 @@ describe("branding/defaults", () => {
 
 describe("branding/paths traversal guard", () => {
   it("collapses directory components in a requested filename", () => {
-    const resolved = brandingFile("/state", "../../openclaw.json");
-    expect(resolved.endsWith(path.join("/state", BRANDING_DIRNAME, "openclaw.json"))).toBe(true);
+    const resolved = brandingFile("/state", "../../1p.json");
+    expect(resolved.endsWith(path.join("/state", BRANDING_DIRNAME, "1p.json"))).toBe(true);
     expect(resolved).not.toContain("..");
   });
 });
@@ -851,8 +851,8 @@ describe("site-settings/toClientSettings helpUrl (HELP_URL env)", () => {
   });
 
   it("echoes a valid http(s) HELP_URL", () => {
-    process.env.HELP_URL = "https://support.example.com/easy/";
-    expect(toClientSettings(base, null).helpUrl).toBe("https://support.example.com/easy/");
+    process.env.HELP_URL = "https://support.example.com/player-one/";
+    expect(toClientSettings(base, null).helpUrl).toBe("https://support.example.com/player-one/");
   });
 
   it("trims surrounding whitespace", () => {
@@ -876,7 +876,7 @@ describe("site-settings/toClientSettings helpUrl (HELP_URL env)", () => {
   });
 
   it("omits helpUrl for the pre-auth echo even when the env var is set", () => {
-    process.env.HELP_URL = "https://support.example.com/easy/";
+    process.env.HELP_URL = "https://support.example.com/player-one/";
     const client = toClientSettings(base, null, { includeHelpUrl: false });
     expect(client.helpUrl).toBeUndefined();
     expect(client.siteName).toBe("Meadow");

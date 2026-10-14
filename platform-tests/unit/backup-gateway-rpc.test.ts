@@ -12,7 +12,7 @@
 // cases must hold after the module becomes runtime code.
 //
 // `serveFilePath` is doubled at its REAL module (`agents/tools/serve-file.ts`),
-// not at the `easy/plugin-sdk/easy-hosting` seam that re-exports it: the seam
+// not at the `player-one/plugin-sdk/player-one-hosting` seam that re-exports it: the seam
 // re-export is a live binding, so the double bites on both sides of the move,
 // whereas a double aimed at the seam would go inert the moment `gateway.ts`
 // imports the runtime module directly.
@@ -69,7 +69,7 @@ vi.mock("../../runtime/src/backup/gateway.runtime.js", async (importOriginal) =>
   return { ...original, planImport: vi.fn(original.planImport), applyImport: vi.fn(original.applyImport) };
 });
 
-const { setOrchestrationDbPathForTests: setDbPathForTests, closeOrchestrationDb: closeDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+const { setOrchestrationDbPathForTests: setDbPathForTests, closeOrchestrationDb: closeDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
 const { registerBackupGatewayMethods } = await import("../../runtime/src/backup/gateway.js");
 const { listAudit, writeAudit } = await import("../../runtime/src/backup/audit.js");
 const registry = await import("../../runtime/src/backup/registry.js");
@@ -81,13 +81,13 @@ const { configureScheduledTaskAdapter, getScheduledTaskAdapter, installBackupAda
   "../../runtime/src/backup/scheduled-task-adapter.js"
 );
 const { checkFresh } = await import("../../runtime/src/backup/fresh-check.js");
-const { setEasyDbPathForTests, closeEasyDb } = await import(
-  "../../runtime/src/easy-db/database.js"
+const { setPlayerOneDbPathForTests, closePlayerOneDb } = await import(
+  "../../runtime/src/player-one-db/database.js"
 );
 const backupRuntime = await import("../../runtime/src/backup/gateway.runtime.js");
 const importPlan = await import("../../runtime/src/backup/import-plan.js");
-const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
-const { DEFAULT_PROJECT_ID, linkEntity } = await import("easy/plugin-sdk/projects");
+const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
+const { DEFAULT_PROJECT_ID, linkEntity } = await import("player-one/plugin-sdk/projects");
 const { SELECTION_KEY_BY_TYPE } = await import("../../runtime/src/backup/manifest.js");
 const { TokenShapeError } = await import("../../runtime/src/backup/token-scan.js");
 
@@ -136,7 +136,7 @@ let tmpDir: string;
 let skillsDir: string;
 let handlers: Map<string, Handler>;
 // Counting every type reads the agent config and the state directory: point both into the case's own directory.
-const savedEnv = { EASY_STATE_DIR: process.env.EASY_STATE_DIR, EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH };
+const savedEnv = { PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR, PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH };
 
 const PLATFORM_VERSION = "test-commit-sha";
 
@@ -184,11 +184,11 @@ beforeEach(() => {
   serveFilePath.mockClear();
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-rpc-"));
   setDbPathForTests(nodePath.join(tmpDir, "nested", "test.db"));
-  setEasyDbPathForTests(nodePath.join(tmpDir, "nested", "easy.db"));
-  process.env.EASY_STATE_DIR = nodePath.join(tmpDir, "state");
-  nodeFs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
-  process.env.EASY_CONFIG_PATH = nodePath.join(tmpDir, "openclaw.json");
-  nodeFs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify({ agents: { list: [] } }));
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "nested", "1p.db"));
+  process.env.PLAYER_ONE_STATE_DIR = nodePath.join(tmpDir, "state");
+  nodeFs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
+  process.env.PLAYER_ONE_CONFIG_PATH = nodePath.join(tmpDir, "1p.json");
+  nodeFs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, JSON.stringify({ agents: { list: [] } }));
   // A shared skill on disk, so a global export has real content to pack and the
   // download-token pin below has a part to assert on rather than an empty loop.
   skillsDir = nodePath.join(tmpDir, "custom-skills");
@@ -214,9 +214,9 @@ afterEach(async () => {
     }
   }
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   for (const [name, value] of Object.entries(savedEnv)) {
     if (value === undefined) {
       delete process.env[name];
@@ -699,7 +699,7 @@ describe("what a caller without operator.admin reads of an export", () => {
       { kind: "skipped", type: "chat", id: "chat-1", reason: "chat chat-1 has no messages", group: "chat", secretName: false },
       { kind: "skipped", type: "file", id: "workspaces/ws-1/files/agents/voice/auth-profiles.json", reason: LEFT_OUT, group: "workspaces/ws-1", secretName: true },
       { kind: "tokenShape", archivePath: "workspaces/ws-1/files/flagged.md", group: "workspaces/ws-1" },
-      { kind: "masked", archivePath: "instance/rows/easy.db/engram_runs.jsonl", group: "table:easy.db:engram_runs" },
+      { kind: "masked", archivePath: "instance/rows/1p.db/engram_runs.jsonl", group: "table:1p.db:engram_runs" },
     ]);
     writeAudit("operator-1", "export.ready", "exp-rows", {
       skippedCount: 2,
@@ -707,7 +707,7 @@ describe("what a caller without operator.admin reads of an export", () => {
       leftOutForNameCount: 1,
       warnings: [
         { kind: "tokenShape", archivePath: "workspaces/ws-1/files/flagged.md", group: "workspaces/ws-1" },
-        { kind: "masked", archivePath: "instance/rows/easy.db/engram_runs.jsonl", group: "table:easy.db:engram_runs" },
+        { kind: "masked", archivePath: "instance/rows/1p.db/engram_runs.jsonl", group: "table:1p.db:engram_runs" },
       ],
       warningCount: 2,
     });
@@ -755,7 +755,7 @@ describe("what a caller without operator.admin reads of an export", () => {
     expect(failed.error).toMatch(/^backup: a file in \S+ \(an administrator can see which\) holds text shaped like a credential/);
     expect(failedOld.error).toContain("a file in path:state:telegram (an administrator can see which)");
     expect(rows.warnings).toEqual([
-      { kind: "masked", archivePath: "instance/rows/easy.db/engram_runs.jsonl", group: "table:easy.db:engram_runs" },
+      { kind: "masked", archivePath: "instance/rows/1p.db/engram_runs.jsonl", group: "table:1p.db:engram_runs" },
     ]);
     expect(rows.warningCount).toBe(2);
     const notes = forReader[6].payload as { items: Array<Record<string, unknown>>; total: number };
@@ -763,7 +763,7 @@ describe("what a caller without operator.admin reads of an export", () => {
       expect.objectContaining({ kind: "skipped", type: "secretFiles", id: "workspaces/ws-1" }),
       expect.objectContaining({ kind: "skipped", type: "flaggedFiles", id: "workspaces/ws-1" }),
       { kind: "skipped", type: "chat", id: "chat-1", reason: "chat chat-1 has no messages" },
-      { kind: "masked", archivePath: "instance/rows/easy.db/engram_runs.jsonl", group: "table:easy.db:engram_runs" },
+      { kind: "masked", archivePath: "instance/rows/1p.db/engram_runs.jsonl", group: "table:1p.db:engram_runs" },
     ]);
     expect(notes.total).toBe(4);
     const legacy = forReader[7].payload as { items: Array<Record<string, unknown>> };

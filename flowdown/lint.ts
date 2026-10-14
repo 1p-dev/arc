@@ -55,7 +55,7 @@ Options:
   --quiet               Only show errors and warnings, not passing rules
   --fix                 Show suggested fixes for errors and warnings
   --flows-dir <path>    Directory to resolve RUN FLOW references against
-  --gateway-url <url>   Easy gateway URL for Pass 2 (default: $EASY_URL or localhost:3000)`);
+  --gateway-url <url>   Player One gateway URL for Pass 2 (default: $PLAYER_ONE_URL or localhost:3000)`);
 }
 
 // ---------------------------------------------------------------------------

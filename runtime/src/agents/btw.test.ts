@@ -6,7 +6,7 @@ const buildSessionContextMock = vi.fn();
 const getLeafEntryMock = vi.fn();
 const branchMock = vi.fn();
 const resetLeafMock = vi.fn();
-const ensureEasyModelsJsonMock = vi.fn();
+const ensurePlayerOneModelsJsonMock = vi.fn();
 const discoverAuthStorageMock = vi.fn();
 const discoverModelsMock = vi.fn();
 const resolveModelWithRegistryMock = vi.fn();
@@ -34,7 +34,7 @@ vi.mock("@earendil-works/pi-coding-agent/core/session-manager", () => ({
 }));
 
 vi.mock("./models-config.js", () => ({
-  ensureEasyModelsJson: (...args: unknown[]) => ensureEasyModelsJsonMock(...args),
+  ensurePlayerOneModelsJson: (...args: unknown[]) => ensurePlayerOneModelsJsonMock(...args),
 }));
 
 vi.mock("./pi-model-discovery.js", () => ({
@@ -93,7 +93,7 @@ describe("runBtwSideQuestion", () => {
     getLeafEntryMock.mockReset();
     branchMock.mockReset();
     resetLeafMock.mockReset();
-    ensureEasyModelsJsonMock.mockReset();
+    ensurePlayerOneModelsJsonMock.mockReset();
     discoverAuthStorageMock.mockReset();
     discoverModelsMock.mockReset();
     resolveModelWithRegistryMock.mockReset();

@@ -105,7 +105,7 @@ describe("vault items through a full backup", () => {
       creator: { principalType: "agent", principalId: "builder", projectId: "project-a" },
     });
     const managed = await source.createItem(operator, {
-      metadata: managedMetadata("Easy Provider voice key"),
+      metadata: managedMetadata("Player One Provider voice key"),
       material: Buffer.from("source-platform-key"), // secret-scan-ok: test canary
       accessMode: "operator-managed",
       initialAccess: "none",
@@ -181,7 +181,7 @@ describe("vault items through a full backup", () => {
     const seeded = await seedSource();
     const target = await getVaultService();
     const targetManaged = await target.createItem(operator, {
-      metadata: managedMetadata("Easy Provider voice key"),
+      metadata: managedMetadata("Player One Provider voice key"),
       material: Buffer.from("target-platform-key"), // secret-scan-ok: test canary
       accessMode: "operator-managed",
       initialAccess: "none",
@@ -193,11 +193,11 @@ describe("vault items through a full backup", () => {
     expect(exported.data.includes(Buffer.from("source-platform-key"))).toBe(false);
 
     // Even a crafted line naming a managed credential is refused by the owner.
-    const crafted = { ...items[0], id: targetManaged.id, metadata: managedMetadata("Easy Provider voice key") };
+    const crafted = { ...items[0], id: targetManaged.id, metadata: managedMetadata("Player One Provider voice key") };
     const summary = await importVaultItems([...items, crafted], { service: target });
     expect(summary.imported).toBe(3);
     expect(summary.skippedItems).toEqual([
-      { id: targetManaged.id, title: "Easy Provider voice key", reason: "managed" },
+      { id: targetManaged.id, title: "Player One Provider voice key", reason: "managed" },
     ]);
 
     const after = (await target.listItems(operator)).find((item) => item.id === targetManaged.id);

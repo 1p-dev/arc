@@ -11,7 +11,7 @@ describe("log file size cap", () => {
   let logPath = "";
 
   beforeEach(() => {
-    logPath = path.join(os.tmpdir(), `easy-log-cap-${crypto.randomUUID()}.log`);
+    logPath = path.join(os.tmpdir(), `player-one-log-cap-${crypto.randomUUID()}.log`);
     resetLogger();
     setLoggerOverride(null);
   });

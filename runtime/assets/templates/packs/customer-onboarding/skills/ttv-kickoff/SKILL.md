@@ -2,7 +2,7 @@
 name: ttv-kickoff
 parent: ttv-core
 description: "Run the sales→onboarding handoff intake and the kickoff call — mine the signed scope, goal bought, stakeholders and risks before the customer sees you, then lock the single first-value outcome, its date, the critical path, owners, and the comms rhythm."
-metadata: {"easy": {"emoji": "🤝", "always": false}}
+metadata: {"player-one": {"emoji": "🤝", "always": false}}
 disable-model-invocation: true
 ---
 

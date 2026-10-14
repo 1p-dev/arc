@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../runtime-api.js";
+import type { PlayerOneConfig } from "../runtime-api.js";
 import { loadOutboundMediaFromUrl } from "../runtime-api.js";
 import { createMSTeamsConversationStoreFs } from "./conversation-store-fs.js";
 import { classifyMSTeamsSendError, formatMSTeamsSendErrorHint, formatUnknownError } from "./errors.js";
@@ -13,7 +13,7 @@ import { resolveMSTeamsSendContext, type MSTeamsProactiveContext } from "./send-
 
 export type SendMSTeamsMessageParams = {
   /** Full config (for credentials) */
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   /** Conversation ID or user ID to send to */
   to: string;
   /** Message text */
@@ -46,7 +46,7 @@ const MSTEAMS_MAX_MEDIA_BYTES = 100 * 1024 * 1024;
 
 export type SendMSTeamsPollParams = {
   /** Full config (for credentials) */
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   /** Conversation ID or user ID to send to */
   to: string;
   /** Poll question */
@@ -65,7 +65,7 @@ export type SendMSTeamsPollResult = {
 
 export type SendMSTeamsCardParams = {
   /** Full config (for credentials) */
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   /** Conversation ID or user ID to send to */
   to: string;
   /** Adaptive Card JSON object */
@@ -441,7 +441,7 @@ export async function sendAdaptiveCardMSTeams(params: SendMSTeamsCardParams): Pr
 }
 
 export type EditMSTeamsMessageParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   /** The conversation the message is in, as a send names it. */
   to: string;
   /** The id of the bot's own message to replace. */

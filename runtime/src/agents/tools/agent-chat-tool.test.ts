@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
-import { __testing, createEasyTools } from "../easy-tools.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { __testing, createPlayerOneTools } from "../player-one-tools.js";
 
 afterEach(() => {
   __testing.setDepsForTest();
@@ -8,7 +8,7 @@ afterEach(() => {
 
 describe("agent chat tool surface", () => {
   it("keeps the prefixed compatibility tool callable but marked deprecated", () => {
-    const tool = createEasyTools({ agentSessionKey: "agent:main:main" }).find(
+    const tool = createPlayerOneTools({ agentSessionKey: "agent:main:main" }).find(
       (candidate) => candidate.name === "oc_agent_chat",
     );
     expect(tool).toBeDefined();
@@ -34,7 +34,7 @@ describe("agent chat tool surface", () => {
           sessions: { visibility: "all" },
           agentToAgent: { enabled: true, allow: ["main"] },
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       loadConfig: () =>
         ({
           agents: { list: [{ id: "main" }, { id: "researcher" }] },
@@ -42,9 +42,9 @@ describe("agent chat tool surface", () => {
             sessions: { visibility: "all" },
             agentToAgent: { enabled: true, allow: ["*"] },
           },
-        }) as EasyConfig,
+        }) as PlayerOneConfig,
     });
-    const tool = createEasyTools({ agentSessionKey: "agent:main:main" }).find(
+    const tool = createPlayerOneTools({ agentSessionKey: "agent:main:main" }).find(
       (candidate) => candidate.name === "oc_agent_chat",
     );
     expect(tool).toBeDefined();

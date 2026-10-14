@@ -55,12 +55,12 @@ export function registerStatusHealthSessionsCommands(program: Command) {
       "after",
       () =>
         `\n${theme.heading("Examples:")}\n${formatHelpExamples([
-          ["openclaw status", "Show channel health + session summary."],
-          ["openclaw status --all", "Full diagnosis (read-only)."],
-          ["openclaw status --json", "Machine-readable output."],
-          ["openclaw status --usage", "Show model provider usage/quota snapshots."],
-          ["openclaw status --deep", "Run channel probes (WA + Telegram + Discord + Slack + Signal)."],
-          ["openclaw status --deep --timeout 5000", "Tighten probe timeout."],
+          ["1p status", "Show channel health + session summary."],
+          ["1p status --all", "Full diagnosis (read-only)."],
+          ["1p status --json", "Machine-readable output."],
+          ["1p status --usage", "Show model provider usage/quota snapshots."],
+          ["1p status --deep", "Run channel probes (WA + Telegram + Discord + Slack + Signal)."],
+          ["1p status --deep --timeout 5000", "Tighten probe timeout."],
         ])}`,
     )
     .addHelpText(
@@ -120,12 +120,12 @@ export function registerStatusHealthSessionsCommands(program: Command) {
       "after",
       () =>
         `\n${theme.heading("Examples:")}\n${formatHelpExamples([
-          ["openclaw sessions", "List all sessions."],
-          ["openclaw sessions --agent work", "List sessions for one agent."],
-          ["openclaw sessions --all-agents", "Aggregate sessions across agents."],
-          ["openclaw sessions --active 120", "Only last 2 hours."],
-          ["openclaw sessions --json", "Machine-readable output."],
-          ["openclaw sessions --store ./tmp/sessions.json", "Use a specific session store."],
+          ["1p sessions", "List all sessions."],
+          ["1p sessions --agent work", "List sessions for one agent."],
+          ["1p sessions --all-agents", "Aggregate sessions across agents."],
+          ["1p sessions --active 120", "Only last 2 hours."],
+          ["1p sessions --json", "Machine-readable output."],
+          ["1p sessions --store ./tmp/sessions.json", "Use a specific session store."],
         ])}\n\n${theme.muted(
           "Shows token usage per session when the agent reports it; set agents.defaults.contextTokens to cap the window and show %.",
         )}`,
@@ -164,14 +164,14 @@ export function registerStatusHealthSessionsCommands(program: Command) {
       "after",
       () =>
         `\n${theme.heading("Examples:")}\n${formatHelpExamples([
-          ["openclaw sessions cleanup --dry-run", "Preview stale/cap cleanup."],
+          ["1p sessions cleanup --dry-run", "Preview stale/cap cleanup."],
           [
-            "openclaw sessions cleanup --dry-run --fix-missing",
+            "1p sessions cleanup --dry-run --fix-missing",
             "Also preview pruning entries with missing transcript files.",
           ],
-          ["openclaw sessions cleanup --agent work --dry-run", "Preview one agent store."],
-          ["openclaw sessions cleanup --all-agents --dry-run", "Preview all agent stores."],
-          ["openclaw sessions cleanup --dry-run --store ./tmp/sessions.json", "Inspect a specific store."],
+          ["1p sessions cleanup --agent work --dry-run", "Preview one agent store."],
+          ["1p sessions cleanup --all-agents --dry-run", "Preview all agent stores."],
+          ["1p sessions cleanup --dry-run --store ./tmp/sessions.json", "Inspect a specific store."],
         ])}`,
     )
     .action(async (opts, command) => {

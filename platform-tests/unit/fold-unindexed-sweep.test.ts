@@ -561,7 +561,7 @@ describe("one notice per pass, not one per source", () => {
     const harness = multiSourceHarness();
     sweepTargets.mockResolvedValue([
       gapTarget("Suki", 1, calls),
-      gapTarget("Easy", 1_171, calls),
+      gapTarget("Player One", 1_171, calls),
       gapTarget("Wanda", 1, calls),
       gapTarget("Node-RED Automator", 7, calls),
       gapTarget("agent-test-1", 27, calls),
@@ -574,8 +574,8 @@ describe("one notice per pass, not one per source", () => {
     expect(result.noticed).toHaveLength(6);
     const lines = harness.delivered[0].text.split("\n");
     expect(lines[0]).toBe("Fold could not index files in 6 search indexes.");
-    // Biggest first, and each source named by the name Easy knows it by.
-    expect(lines[1]).toContain("1,171 files not indexed in Easy");
+    // Biggest first, and each source named by the name Player One knows it by.
+    expect(lines[1]).toContain("1,171 files not indexed in Player One");
     expect(lines[2]).toContain("27 files not indexed in agent-test-1");
     expect(lines[3]).toContain("7 files not indexed in Node-RED Automator");
     // A header, five named sources, the remainder counted, the invitation.
@@ -589,12 +589,12 @@ describe("one notice per pass, not one per source", () => {
   it("keeps the single-source notice as one plain sentence, with no header", async () => {
     const calls: Calls = [];
     const harness = multiSourceHarness();
-    sweepTargets.mockResolvedValue([gapTarget("Easy", 1_171, calls)]);
+    sweepTargets.mockResolvedValue([gapTarget("Player One", 1_171, calls)]);
 
     await runFoldUnindexedSweep(harness.deps);
 
     expect(harness.delivered[0].text).toBe(
-      '1,171 files not indexed in Easy: 1,171 Fold saw but did not index or report. ' +
+      '1,171 files not indexed in Player One: 1,171 Fold saw but did not index or report. ' +
         'Say "prepare them" and I will split, exclude or retry them.',
     );
   });
@@ -602,29 +602,29 @@ describe("one notice per pass, not one per source", () => {
   it("records every source the one notice covered, so the next pass is silent", async () => {
     const calls: Calls = [];
     const harness = multiSourceHarness();
-    sweepTargets.mockResolvedValue([gapTarget("Easy", 1_171, calls), gapTarget("Suki", 1, calls)]);
+    sweepTargets.mockResolvedValue([gapTarget("Player One", 1_171, calls), gapTarget("Suki", 1, calls)]);
 
     await runFoldUnindexedSweep(harness.deps);
     await runFoldUnindexedSweep(harness.deps);
 
     expect(harness.delivered).toHaveLength(1);
-    expect(harness.state().sources["rt-Easy"].count).toBe(1_171);
+    expect(harness.state().sources["rt-Player-One"].count).toBe(1_171);
     expect(harness.state().sources["rt-Suki"].count).toBe(1);
   });
 
   it("names only the sources that ROSE, leaving a steady one out of the notice", async () => {
     const calls: Calls = [];
     const harness = multiSourceHarness();
-    sweepTargets.mockResolvedValue([gapTarget("Easy", 5, calls), gapTarget("Suki", 1, calls)]);
+    sweepTargets.mockResolvedValue([gapTarget("Player One", 5, calls), gapTarget("Suki", 1, calls)]);
     await runFoldUnindexedSweep(harness.deps);
     expect(harness.delivered).toHaveLength(1);
 
-    // Easy climbs, Suki holds.
-    sweepTargets.mockResolvedValue([gapTarget("Easy", 9, calls), gapTarget("Suki", 1, calls)]);
+    // Player One climbs, Suki holds.
+    sweepTargets.mockResolvedValue([gapTarget("Player One", 9, calls), gapTarget("Suki", 1, calls)]);
     await runFoldUnindexedSweep(harness.deps);
 
     expect(harness.delivered).toHaveLength(2);
-    expect(harness.delivered[1].runtimeIds).toEqual(["rt-Easy"]);
+    expect(harness.delivered[1].runtimeIds).toEqual(["rt-Player-One"]);
     expect(harness.delivered[1].text).not.toContain("Suki");
   });
 
@@ -645,14 +645,14 @@ describe("one notice per pass, not one per source", () => {
         persisted = structuredClone(next);
       },
     };
-    sweepTargets.mockResolvedValue([gapTarget("Easy", 5, calls), gapTarget("Suki", 1, calls)]);
+    sweepTargets.mockResolvedValue([gapTarget("Player One", 5, calls), gapTarget("Suki", 1, calls)]);
 
     await runFoldUnindexedSweep(deps);
     expect(persisted.sources).toEqual({});
 
     fail = false;
     await runFoldUnindexedSweep(deps);
-    expect(delivered).toEqual([["rt-Easy", "rt-Suki"]]);
+    expect(delivered).toEqual([["rt-Player-One", "rt-Suki"]]);
   });
 });
 
@@ -731,27 +731,27 @@ describe("sweep helpers", () => {
 describe("the scheduler's skip rules", () => {
   beforeEach(() => {
     resetFoldUnindexedSchedulerForTests();
-    delete process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES;
+    delete process.env.PLAYER_ONE_FOLD_HEALTH_SWEEP_MINUTES;
   });
 
   afterEach(() => {
     resetFoldUnindexedSchedulerForTests();
-    delete process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES;
+    delete process.env.PLAYER_ONE_FOLD_HEALTH_SWEEP_MINUTES;
   });
 
   it("defaults to fifteen minutes and lets an operator lengthen or disable it", () => {
     expect(resolveFoldUnindexedSweepIntervalMs()).toBe(900_000);
-    process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES = "60";
+    process.env.PLAYER_ONE_FOLD_HEALTH_SWEEP_MINUTES = "60";
     expect(resolveFoldUnindexedSweepIntervalMs()).toBe(3_600_000);
-    process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES = "0";
+    process.env.PLAYER_ONE_FOLD_HEALTH_SWEEP_MINUTES = "0";
     expect(resolveFoldUnindexedSweepIntervalMs()).toBeNull();
     // A typo must not become a hot loop.
-    process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES = "0.01";
+    process.env.PLAYER_ONE_FOLD_HEALTH_SWEEP_MINUTES = "0.01";
     expect(resolveFoldUnindexedSweepIntervalMs()).toBe(60_000);
   });
 
   it("runs nothing at all when the operator has turned the sweep off", async () => {
-    process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES = "0";
+    process.env.PLAYER_ONE_FOLD_HEALTH_SWEEP_MINUTES = "0";
     const calls: Calls = [];
     sweepTargets.mockResolvedValue([target("a", clientWithReport(calls))]);
 

@@ -10,7 +10,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { isAllowedMediaUrl } from "../canon/a2ui-chat-catalogue.mjs";
-import { workspaceFileMime } from "../gateway/easy-http/handler.js";
+import { workspaceFileMime } from "../gateway/player-one-http/handler.js";
 import { parseWorkspaceMediaReference, workspaceFileUrl } from "../workspaces/media-reference-grammar.js";
 import {
   AVATAR_ROUTE,
@@ -411,7 +411,7 @@ describe("resolveMediaUrl", () => {
 function record(spec: CardSpec, data: Record<string, unknown>): CardRecord {
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId: "ui_abcdefghijklmnopqrst",
     sessionKey: "agent:main:main",
     projectId: null,

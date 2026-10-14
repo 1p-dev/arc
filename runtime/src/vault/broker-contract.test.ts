@@ -14,7 +14,7 @@ import type { VaultUseBinding, VaultUseSession } from "./types.js";
 /**
  * ── The pin ───────────────────────────────────────────────────────────────────
  *
- * The easy-vault broker is a Go process on the other side of a unix socket, and
+ * The player-one-vault broker is a Go process on the other side of a unix socket, and
  * it decodes every control frame with `json.NewDecoder(...).DisallowUnknownFields()`
  * (services/vault/internal/protocol/frame.go). A strict decoder makes every new
  * field a protocol change: a name the Go struct does not carry is not ignored,
@@ -183,7 +183,7 @@ const usedBinding: VaultUseBinding = {
   revokedReason: "expired_idle",
 };
 
-describe("easy-vault broker frame contract", () => {
+describe("player-one-vault broker frame contract", () => {
   it("finds the structs it pins against", () => {
     expect([...requireStruct("BrokerSessionRegistration").keys()]).toEqual(["session", "binding", "runtimeUid"]);
     expect(requireStruct("UseBinding").has("lastUsedAt")).toBe(false);
@@ -279,7 +279,7 @@ describe("easy-vault broker frame contract", () => {
  * over a real socket and reads the bytes, which is the only thing that would have
  * caught the live defect.
  */
-describe("easy-vault broker registration over the socket", () => {
+describe("player-one-vault broker registration over the socket", () => {
   const closers: Array<() => void> = [];
 
   afterEach(() => {
@@ -407,7 +407,7 @@ describe("easy-vault broker registration over the socket", () => {
     });
     await expect(client.register(opened, context)).rejects.toThrow("the vault use session registration is invalid");
     expect(error).toHaveBeenCalledWith(
-      "[vault] easy-vault broker refused the registerSession frame (registration_invalid: the vault use session registration is invalid)",
+      "[vault] player-one-vault broker refused the registerSession frame (registration_invalid: the vault use session registration is invalid)",
     );
   });
 });

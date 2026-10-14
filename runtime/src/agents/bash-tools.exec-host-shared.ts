@@ -263,7 +263,7 @@ export function resolveExecHostApprovalContext(params: {
     security: params.security,
     ask: params.ask,
   });
-  // A permission mode speaks for the gateway host alone: Easy Rider's own
+  // A permission mode speaks for the gateway host alone: Sidekick's own
   // access level governs the user's computer, and a node keeps its own list.
   const permission =
     params.host === "gateway" && approvals.permission
@@ -449,9 +449,9 @@ export const QUIET_APPROVAL_PENDING_TEXT =
 
 /**
  * What the agent reads when the chat it is in cannot answer the question.
- * The question still waits for the operator in Easy, so under a mode it is
+ * The question still waits for the operator in Player One, so under a mode it is
  * the same one line as any other waiting card; the chat itself is told only
- * in symbols (EXEC_APPROVAL_WAITING_IN_EASY_LINE). Nothing here suggests
+ * in symbols (EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE). Nothing here suggests
  * turning an approval client on: agents never change permissions.
  */
 function describeExecApprovalUnavailableForAgent(params: {
@@ -464,12 +464,12 @@ function describeExecApprovalUnavailableForAgent(params: {
   if (params.reason === "no-approval-route") {
     lines.push(
       "Approval is needed, but nobody can be asked right now, so the command did not run. " +
-        "The operator can allow the program on the agent's Permissions tab in Easy.",
+        "The operator can allow the program on the agent's Permissions tab in Player One.",
     );
   } else if (params.quiet) {
     return QUIET_APPROVAL_PENDING_TEXT;
   } else {
-    lines.push("Approval is needed. The question is waiting for the operator in Easy.");
+    lines.push("Approval is needed. The question is waiting for the operator in Player One.");
   }
   return lines.join("\n\n");
 }

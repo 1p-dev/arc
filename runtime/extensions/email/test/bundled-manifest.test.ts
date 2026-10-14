@@ -17,15 +17,15 @@ function readJson(filePath: string): Record<string, any> {
 }
 
 const packageJson = readJson(path.join(extensionRoot, "package.json"));
-// Easy-authored: the email channel started life in this repository as the
-// plugin-email-channel scaffold (2026-04-13), so it carries the Easy spelling.
-const manifest = readJson(path.join(extensionRoot, "easy.plugin.json"));
+// Player One-authored: the email channel started life in this repository as the
+// plugin-email-channel scaffold (2026-04-13), so it carries the Player One spelling.
+const manifest = readJson(path.join(extensionRoot, "1p.plugin.json"));
 
 describe("email bundled-extension declarations", () => {
   it("declares the email channel under its frozen id and leaves the entry to the generated metadata", () => {
     expect(manifest.id).toBe("email");
     expect(manifest.channels).toEqual(["email"]);
-    expect(packageJson.name).toBe("@openclaw/email");
+    expect(packageJson.name).toBe("@player-one/email");
     expect(packageJson.openclaw.extensions).toEqual(["./index.ts"]);
     expect(packageJson.openclaw.channel.id).toBe("email");
     // Siblings carry no `entry`: the generated bundled metadata owns the built

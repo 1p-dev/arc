@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentConfig } from "../agent-scope.js";
 import { isWithinJailFloor } from "./jail-floor.js";
 import { isToolAllowed } from "./tool-policy.js";
@@ -23,7 +23,7 @@ import { isToolAllowed } from "./tool-policy.js";
  * See planning/agent-forge-v2/sandboxed-agent-track.md.
  */
 export function isToolReachableBySandboxAgent(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   agentId: string | undefined,
   toolName: string,
 ): boolean {

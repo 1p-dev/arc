@@ -1,11 +1,11 @@
 import type { App } from "@slack/bolt";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import type { ResolvedSlackAccount } from "../../accounts.js";
 import { createSlackMonitorContext } from "../context.js";
 
 export function createInboundSlackTestContext(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   appClient?: App["client"];
   defaultRequireMention?: boolean;
   replyToMode?: "off" | "all" | "first";

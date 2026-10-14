@@ -8,7 +8,7 @@ import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
 import { resolveSessionProjectWorkspace } from "../../agents/session-project-workspace.js";
 import { isSamePath, isWithin } from "../../canon/paths.js";
-import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { getFlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
 import { getJob, getJobIdForSession } from "../../jobs/store/jobs.js";
 import type { Workspace, WorkspaceRef } from "../../orchestration/types.js";
@@ -196,7 +196,7 @@ export async function resolveAccessibleRef(
  * platform-tests/unit/workspace-file-lock-key.test.ts.
  *
  * Held on the process rather than in module scope. The plugin reaches these
- * tools through `easy/plugin-sdk/easy-workspaces`, which the plugin loader
+ * tools through `player-one/plugin-sdk/player-one-workspaces`, which the plugin loader
  * evaluates in its own module graph, so a module-scoped queue would be two
  * queues: two callers would each take "the" lock, both read the same bytes,
  * and the second write would discard the first. Nothing throws when that
@@ -204,7 +204,7 @@ export async function resolveAccessibleRef(
  * on the shared singleton rather than a comment asking people to be careful.
  */
 export const workspaceFileLock = resolveGlobalSingleton(
-  Symbol.for("easy.workspaces.file-lock"),
+  Symbol.for("player-one.workspaces.file-lock"),
   () => new KeyedAsyncQueue(),
 );
 
@@ -266,8 +266,8 @@ export async function flowdownCompilePlanLockMessage(
   const hitsPlan = targets.some((target) => {
     const resolved = path.resolve(target.ref.uri, target.relPath);
     // Two routes to one file. The job's workspace uri and the caller's ref can
-    // be different spellings of the same directory -- `~/.openclaw` is a
-    // symlink onto `~/.easy` on every migrated host -- and a `===` plus a
+    // be different spellings of the same directory -- `~/.1p` is a
+    // symlink onto `~/.1p` on every migrated host -- and a `===` plus a
     // `startsWith` calls them different files, which is the shape that stopped
     // the runtime booting on deploy 93. The canon API folds the spellings.
     // `isWithin` is true for the target itself as well, so the subtree arm only

@@ -1,9 +1,9 @@
 /**
- * The Easy Rider Files verbs as the `nodes` tool sees them: `fs.list`,
+ * The Sidekick Files verbs as the `nodes` tool sees them: `fs.list`,
  * `fs.stat`, `fs.read` and `fs.write`.
  *
  * The wire shapes belong to the companion and which access mode admits each
- * verb belongs to `infra/rider-contract.ts`. This module is the reading of what
+ * verb belongs to `infra/sidekick-contract.ts`. This module is the reading of what
  * comes back, the params that go out, and the words a refusal reaches the model
  * in -- the same split `nodes-screen-capture.ts` holds for the seeing verbs and
  * `nodes-control.ts` for the element ones, and it borrows the first one's
@@ -28,14 +28,14 @@ import fs from "node:fs/promises";
 import * as path from "node:path";
 import { resolveCliName } from "../../cli/cli-name.js";
 import { asBoolean, asNumber, asRecord, asString, resolveTempPathParts } from "../../cli/nodes-media-utils.js";
-import { RIDER_FILE_ACCESS, RIDER_VERBS_BY_TOOL, type RiderFileAccess } from "../../infra/rider-contract.js";
-import { riderModeNeededFor } from "../../infra/rider-mode.js";
+import { SIDEKICK_FILE_ACCESS, SIDEKICK_VERBS_BY_TOOL, type SidekickFileAccess } from "../../infra/sidekick-contract.js";
+import { sidekickModeNeededFor } from "../../infra/sidekick-mode.js";
 import { formatCount } from "../bash-tools.exec-node-output.js";
 import {
-  riderDetailInMessage,
-  riderRefusalDetails,
-  riderRefusalTool,
-  riderScreenFailureText,
+  sidekickDetailInMessage,
+  sidekickRefusalDetails,
+  sidekickRefusalTool,
+  sidekickScreenFailureText,
 } from "./nodes-screen-capture.js";
 
 /**
@@ -44,7 +44,7 @@ import {
  * verb renamed or dropped there is a compile error in this file rather than a
  * `node command not allowed` on somebody's computer.
  */
-type FilesVerb = (typeof RIDER_VERBS_BY_TOOL.files)[number];
+type FilesVerb = (typeof SIDEKICK_VERBS_BY_TOOL.files)[number];
 const filesVerb = <T extends FilesVerb>(verb: T): T => verb;
 
 export const FS_LIST_COMMAND = filesVerb("fs.list");
@@ -60,7 +60,7 @@ export const FS_WRITE_COMMAND = filesVerb("fs.write");
  * even offered under Observe only. Derived from the contract, so the two cannot
  * drift apart.
  */
-export const RIDER_FILES_MODE_NEEDED: Record<string, string> = riderModeNeededFor([
+export const SIDEKICK_FILES_MODE_NEEDED: Record<string, string> = sidekickModeNeededFor([
   FS_LIST_COMMAND,
   FS_STAT_COMMAND,
   FS_READ_COMMAND,
@@ -71,10 +71,10 @@ export const RIDER_FILES_MODE_NEEDED: Record<string, string> = riderModeNeededFo
  * What a verb is called when telling somebody their computer does not do it.
  *
  * A companion advertises every verb whatever mode it is in, so a missing one is
- * an Easy Rider from before the Files stage, for which the useful sentence
+ * a Sidekick from before the Files stage, for which the useful sentence
  * names the capability rather than the wire verb.
  */
-export const RIDER_FILES_CAPABILITY_LABEL: Record<string, string> = {
+export const SIDEKICK_FILES_CAPABILITY_LABEL: Record<string, string> = {
   [FS_LIST_COMMAND]: "reading and writing files",
   [FS_STAT_COMMAND]: "reading and writing files",
   [FS_READ_COMMAND]: "reading and writing files",
@@ -91,11 +91,11 @@ export const RIDER_FILES_CAPABILITY_LABEL: Record<string, string> = {
  */
 export const FS_READ_INLINE_CHARS = 20_000;
 
-export type RiderFsKind = "file" | "dir" | "symlink";
+export type SidekickFsKind = "file" | "dir" | "symlink";
 
-export type RiderFsEntry = {
+export type SidekickFsEntry = {
   name: string;
-  kind: RiderFsKind;
+  kind: SidekickFsKind;
   size?: number;
   modifiedAtMs?: number;
 };
@@ -110,27 +110,27 @@ export type RiderFsEntry = {
  * inside -- the one fact that tells the model whether a write will be refused
  * before it tries.
  */
-export type RiderFsRoot = {
+export type SidekickFsRoot = {
   label: string;
-  access?: RiderFileAccess;
+  access?: SidekickFileAccess;
 };
 
-export type RiderFsListing = {
+export type SidekickFsListing = {
   path: string;
-  root?: RiderFsRoot;
-  entries: RiderFsEntry[];
+  root?: SidekickFsRoot;
+  entries: SidekickFsEntry[];
   truncated?: boolean;
 };
 
-export type RiderFsStat = {
+export type SidekickFsStat = {
   path: string;
-  kind: RiderFsKind;
+  kind: SidekickFsKind;
   size?: number;
   modifiedAtMs?: number;
   readOnly?: boolean;
 };
 
-export type RiderFsRead = {
+export type SidekickFsRead = {
   path: string;
   encoding: "utf8" | "base64";
   content: string;
@@ -138,12 +138,12 @@ export type RiderFsRead = {
   truncated?: boolean;
 };
 
-export type RiderFsWrite = {
+export type SidekickFsWrite = {
   path: string;
   bytesWritten: number;
 };
 
-const FS_KINDS: readonly RiderFsKind[] = ["file", "dir", "symlink"];
+const FS_KINDS: readonly SidekickFsKind[] = ["file", "dir", "symlink"];
 
 /**
  * The root a result or a refusal names, in either spelling.
@@ -152,7 +152,7 @@ const FS_KINDS: readonly RiderFsKind[] = ["file", "dir", "symlink"];
  * writable when it is not is how the model plans a write the computer will
  * refuse, and the label alone is still worth saying.
  */
-export function parseFsRoot(value: unknown): RiderFsRoot | undefined {
+export function parseFsRoot(value: unknown): SidekickFsRoot | undefined {
   const bare = asString(value)?.trim();
   if (bare) {
     return { label: bare };
@@ -163,12 +163,12 @@ export function parseFsRoot(value: unknown): RiderFsRoot | undefined {
     return undefined;
   }
   const wanted = asString(obj.access)?.trim().toLowerCase();
-  const access = RIDER_FILE_ACCESS.find((candidate) => candidate === wanted);
+  const access = SIDEKICK_FILE_ACCESS.find((candidate) => candidate === wanted);
   return { label, ...(access ? { access } : {}) };
 }
 
 /** `Documents (rw)` -- the folder as a clause a result line can carry. */
-export function describeFsRoot(root: RiderFsRoot): string {
+export function describeFsRoot(root: SidekickFsRoot): string {
   return root.access ? `${root.label} (${root.access})` : root.label;
 }
 
@@ -176,18 +176,18 @@ export function describeFsRoot(root: RiderFsRoot): string {
  * An unknown kind is dropped rather than called a file: acting on a socket or a
  * device node as if it were a file is how a read hangs on somebody's computer.
  */
-function asKind(value: unknown): RiderFsKind | undefined {
+function asKind(value: unknown): SidekickFsKind | undefined {
   const kind = asString(value)?.trim().toLowerCase();
   return FS_KINDS.find((candidate) => candidate === kind);
 }
 
-export function parseFsListPayload(value: unknown): RiderFsListing {
+export function parseFsListPayload(value: unknown): SidekickFsListing {
   const obj = asRecord(value);
   const listedPath = asString(obj.path)?.trim();
   if (!listedPath || !Array.isArray(obj.entries)) {
     throw new Error("invalid fs.list payload");
   }
-  const entries: RiderFsEntry[] = [];
+  const entries: SidekickFsEntry[] = [];
   for (const row of obj.entries) {
     const entry = asRecord(row);
     const name = asString(entry.name)?.trim();
@@ -214,7 +214,7 @@ export function parseFsListPayload(value: unknown): RiderFsListing {
   };
 }
 
-export function parseFsStatPayload(value: unknown): RiderFsStat {
+export function parseFsStatPayload(value: unknown): SidekickFsStat {
   const obj = asRecord(value);
   const statPath = asString(obj.path)?.trim();
   const kind = asKind(obj.kind);
@@ -233,7 +233,7 @@ export function parseFsStatPayload(value: unknown): RiderFsStat {
   };
 }
 
-export function parseFsReadPayload(value: unknown): RiderFsRead {
+export function parseFsReadPayload(value: unknown): SidekickFsRead {
   const obj = asRecord(value);
   const readPath = asString(obj.path)?.trim();
   const encoding = asString(obj.encoding)?.trim().toLowerCase();
@@ -252,7 +252,7 @@ export function parseFsReadPayload(value: unknown): RiderFsRead {
   };
 }
 
-export function parseFsWritePayload(value: unknown): RiderFsWrite {
+export function parseFsWritePayload(value: unknown): SidekickFsWrite {
   const obj = asRecord(value);
   const writtenPath = asString(obj.path)?.trim();
   const bytesWritten = asNumber(obj.bytesWritten);
@@ -287,7 +287,7 @@ function renderTable(headers: readonly string[], rows: readonly (readonly string
  * A cut listing says so. The companion stops at its own cap, and a table that
  * simply ended would have the model conclude a file it cannot see is not there.
  */
-export function describeFsListing(listing: RiderFsListing): string {
+export function describeFsListing(listing: SidekickFsListing): string {
   const where = listing.root ? `${listing.path} (in ${describeFsRoot(listing.root)})` : listing.path;
   const count = listing.entries.length;
   const head = `${where}: ${formatCount(count)} ${count === 1 ? "entry" : "entries"}${
@@ -310,7 +310,7 @@ export function describeFsListing(listing: RiderFsListing): string {
 }
 
 /** One line: what it is, how big, when it changed and whether it can be written. */
-export function describeFsStat(stat: RiderFsStat): string {
+export function describeFsStat(stat: SidekickFsStat): string {
   const parts = [`${stat.path}: ${stat.kind}`];
   if (stat.size !== undefined) {
     parts.push(`${formatCount(stat.size)} bytes`);
@@ -324,7 +324,7 @@ export function describeFsStat(stat: RiderFsStat): string {
   return `${parts.join(", ")}.`;
 }
 
-export function describeFsWrite(write: RiderFsWrite, append?: boolean): string {
+export function describeFsWrite(write: SidekickFsWrite, append?: boolean): string {
   const verb = append ? "Appended" : "Wrote";
   return `${verb} ${formatCount(write.bytesWritten)} bytes to ${write.path}.`;
 }
@@ -364,21 +364,21 @@ export function buildFsReadTruncationMarker(params: {
 }
 
 /** The one line that says what was read, for a read that landed in a file. */
-export function describeFsReadFile(read: RiderFsRead, bytes: number): string {
+export function describeFsReadFile(read: SidekickFsRead, bytes: number): string {
   const total = read.size !== undefined && read.size > bytes ? ` of ${formatCount(read.size)}` : "";
   const kind = read.encoding === "base64" ? "binary" : "text";
   return `Read ${formatCount(bytes)}${total} bytes of ${kind} from ${read.path}.`;
 }
 
 /** Only an extension the gateway recognises reaches a filename it creates. */
-function safeExtension(sourcePath: string, encoding: RiderFsRead["encoding"]): string {
+function safeExtension(sourcePath: string, encoding: SidekickFsRead["encoding"]): string {
   const ext = path.posix.extname(sourcePath.replace(/\\/g, "/"));
   return /^\.[A-Za-z0-9]{1,8}$/.test(ext) ? ext.toLowerCase() : encoding === "base64" ? ".bin" : ".txt";
 }
 
 export function fsReadTempPath(opts: {
   sourcePath: string;
-  encoding: RiderFsRead["encoding"];
+  encoding: SidekickFsRead["encoding"];
   tmpDir?: string;
   id?: string;
 }): string {
@@ -391,11 +391,11 @@ export function fsReadTempPath(opts: {
 }
 
 /** The bytes a read actually carries, whichever encoding it arrived in. */
-export function fsReadBytes(read: RiderFsRead): Buffer {
+export function fsReadBytes(read: SidekickFsRead): Buffer {
   return Buffer.from(read.content, read.encoding === "base64" ? "base64" : "utf8");
 }
 
-export async function writeFsReadPayloadToFile(filePath: string, read: RiderFsRead) {
+export async function writeFsReadPayloadToFile(filePath: string, read: SidekickFsRead) {
   const buf = fsReadBytes(read);
   await fs.writeFile(filePath, buf);
   return { path: filePath, bytes: buf.length };
@@ -411,13 +411,13 @@ export async function writeFsReadPayloadToFile(filePath: string, read: RiderFsRe
  * not be read" is how an agent ends up asking somebody to raise their access
  * mode over a typo in a path.
  *
- * The codes every part of Rider shares fall through to the seeing wording:
- * `RIDER_MODE_REFUSED` when the mode itself is too low, and
- * `RIDER_TOOL_NOT_GRANTED` when the mode is right and the Files box is not
+ * The codes every part of Sidekick shares fall through to the seeing wording:
+ * `SIDEKICK_MODE_REFUSED` when the mode itself is too low, and
+ * `SIDEKICK_TOOL_NOT_GRANTED` when the mode is right and the Files box is not
  * ticked. Those two are not interchangeable and the companion sends whichever
  * one is true, which is why neither is read here.
  */
-export function riderFilesFailureText(params: {
+export function sidekickFilesFailureText(params: {
   code?: string;
   message?: string;
   mode?: string;
@@ -429,26 +429,26 @@ export function riderFilesFailureText(params: {
   root?: string;
 }): string | null {
   const code = params.code?.trim();
-  if (!code?.startsWith("RIDER_")) {
+  if (!code?.startsWith("SIDEKICK_")) {
     return null;
   }
   const said = params.message?.trim();
   const detail = said ? ` (${said})` : "";
   switch (code) {
-    case "RIDER_FS_OUTSIDE_ROOTS":
+    case "SIDEKICK_FS_OUTSIDE_ROOTS":
       return `that path is outside the folders the user granted (${
         params.roots || said || "none advertised"
       }); ask the user to add it on the connection page`;
-    case "RIDER_FS_READ_ONLY":
+    case "SIDEKICK_FS_READ_ONLY":
       return params.root
         ? `${params.root} is read-only; ask the user to change the grant`
         : `that folder is read-only${detail}; ask the user to change the grant`;
-    case "RIDER_FS_NOT_FOUND":
+    case "SIDEKICK_FS_NOT_FOUND":
       return `there is nothing at that path${detail}; list the folder it should be in and read the name from what comes back`;
-    case "RIDER_FS_TOO_LARGE":
+    case "SIDEKICK_FS_TOO_LARGE":
       return `that read is more than the computer will send in one call${detail}; read a smaller range with offset/maxBytes`;
     default:
-      return riderScreenFailureText(params);
+      return sidekickScreenFailureText(params);
   }
 }
 
@@ -468,11 +468,11 @@ export function readRefusalRoots(value: unknown): string | undefined {
 }
 
 /**
- * A `RIDER_*` refusal reaches the tool two ways: inside the payload, the way
+ * A `SIDEKICK_*` refusal reaches the tool two ways: inside the payload, the way
  * `shell.run` reports one, or as a thrown gateway error carrying the code in
  * its message. Both are the same refusal and must read the same.
  */
-export function riderFilesPayloadFailure(
+export function sidekickFilesPayloadFailure(
   payload: unknown,
   mode?: string,
   needs?: string,
@@ -490,39 +490,39 @@ export function riderFilesPayloadFailure(
   // `details` is where the contract puts the facts a sentence has to name; the
   // message beside them is prose, and reading it for a root is how a refusal
   // ends up saying `Projects is read-only is read-only`.
-  const details = riderRefusalDetails(error);
+  const details = sidekickRefusalDetails(error);
   // `details.root` is a label by the contract, read through the same reader as
   // a result's root so a companion that sends the object form here is
   // understood rather than answered with "that folder is read-only".
   const root = parseFsRoot(details.root)?.label;
   const advertised = readRefusalRoots(details.roots);
-  return riderFilesFailureText({
+  return sidekickFilesFailureText({
     code,
     ...(asString(error.message) === undefined ? {} : { message: asString(error.message) }),
     ...(mode === undefined ? {} : { mode }),
     ...(needs === undefined ? {} : { needs }),
-    ...(riderRefusalTool(error) === undefined ? {} : { tool: riderRefusalTool(error) }),
+    ...(sidekickRefusalTool(error) === undefined ? {} : { tool: sidekickRefusalTool(error) }),
     ...(advertised || roots ? { roots: advertised || roots } : {}),
     ...(root ? { root } : {}),
   });
 }
 
-export function riderFilesMessageFailure(
+export function sidekickFilesMessageFailure(
   message: string,
   mode?: string,
   needs?: string,
   roots?: string,
 ): string | null {
-  const match = message.match(/RIDER_[A-Z_]+/);
+  const match = message.match(/SIDEKICK_[A-Z_]+/);
   if (!match) {
     return null;
   }
   // The reason travels with the code, as it does on the payload path above.
-  // See `riderDetailInMessage`: the gateway flattens a node's refusal into one
+  // See `sidekickDetailInMessage`: the gateway flattens a node's refusal into one
   // string, and reading only the code out of it threw away what the computer
   // actually said.
-  const said = riderDetailInMessage(message, match);
-  return riderFilesFailureText({
+  const said = sidekickDetailInMessage(message, match);
+  return sidekickFilesFailureText({
     code: match[0],
     ...(said === undefined ? {} : { message: said }),
     ...(mode === undefined ? {} : { mode }),

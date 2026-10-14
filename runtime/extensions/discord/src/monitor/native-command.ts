@@ -11,12 +11,12 @@ import {
   type StringSelectMenuInteraction,
 } from "@buape/carbon";
 import { ApplicationCommandOptionType } from "discord-api-types/v10";
-import { resolveHumanDelayConfig } from "easy/plugin-sdk/agent-runtime";
-import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
+import { resolveHumanDelayConfig } from "player-one/plugin-sdk/agent-runtime";
+import { createChannelReplyPipeline } from "player-one/plugin-sdk/channel-reply-pipeline";
 import {
   resolveCommandAuthorizedFromAuthorizers,
   resolveNativeCommandSessionTargets,
-} from "easy/plugin-sdk/command-auth";
+} from "player-one/plugin-sdk/command-auth";
 import {
   buildCommandTextFromArgs,
   findCommandByNativeName,
@@ -30,21 +30,21 @@ import {
   type CommandArgValues,
   type CommandArgs,
   type NativeCommandSpec,
-} from "easy/plugin-sdk/command-auth";
-import type { EasyConfig, loadConfig } from "easy/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
-import { resolveOpenProviderRuntimeGroupPolicy } from "easy/plugin-sdk/config-runtime";
-import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "easy/plugin-sdk/conversation-runtime";
-import { buildPairingReply } from "easy/plugin-sdk/conversation-runtime";
-import { getAgentScopedMediaLocalRoots } from "easy/plugin-sdk/media-runtime";
-import { executePluginCommand, matchPluginCommand } from "easy/plugin-sdk/plugin-runtime";
-import { resolveSendableOutboundReplyParts, resolveTextChunksWithFallback } from "easy/plugin-sdk/reply-payload";
-import { resolveChunkMode, resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
-import { dispatchReplyWithDispatcher } from "easy/plugin-sdk/reply-runtime";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
-import { loadWebMedia } from "easy/plugin-sdk/web-media";
+} from "player-one/plugin-sdk/command-auth";
+import type { PlayerOneConfig, loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
+import { resolveOpenProviderRuntimeGroupPolicy } from "player-one/plugin-sdk/config-runtime";
+import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "player-one/plugin-sdk/conversation-runtime";
+import { buildPairingReply } from "player-one/plugin-sdk/conversation-runtime";
+import { getAgentScopedMediaLocalRoots } from "player-one/plugin-sdk/media-runtime";
+import { executePluginCommand, matchPluginCommand } from "player-one/plugin-sdk/plugin-runtime";
+import { resolveSendableOutboundReplyParts, resolveTextChunksWithFallback } from "player-one/plugin-sdk/reply-payload";
+import { resolveChunkMode, resolveTextChunkLimit } from "player-one/plugin-sdk/reply-runtime";
+import { dispatchReplyWithDispatcher } from "player-one/plugin-sdk/reply-runtime";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
+import { loadWebMedia } from "player-one/plugin-sdk/web-media";
 import { resolveDiscordMaxLinesPerMessage } from "../accounts.js";
 import { chunkDiscordTextWithMode } from "../chunk.js";
 import {
@@ -76,11 +76,11 @@ import { resolveDiscordSenderIdentity } from "./sender-identity.js";
 import type { ThreadBindingManager } from "./thread-bindings.js";
 import { resolveDiscordThreadParentInfo } from "./threading.js";
 
-type DiscordConfig = NonNullable<EasyConfig["channels"]>["discord"];
+type DiscordConfig = NonNullable<PlayerOneConfig["channels"]>["discord"];
 const log = createSubsystemLogger("discord/native-command");
 
 function resolveDiscordNativeCommandAllowlistAccess(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   sender: { id: string; name?: string; tag?: string };
   chatType: "direct" | "group" | "thread" | "channel";

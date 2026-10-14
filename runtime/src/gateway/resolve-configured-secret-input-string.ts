@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { secretRefKey } from "../secrets/ref-contract.js";
 import { describeSecretResolutionReason } from "../secrets/resolution-reason.js";
@@ -54,7 +54,7 @@ function buildUnresolvedReason(params: {
 }
 
 export async function resolveConfiguredSecretInputString(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   value: unknown;
   path: string;
@@ -113,7 +113,7 @@ export async function resolveConfiguredSecretInputString(params: {
 }
 
 export async function resolveConfiguredSecretInputWithFallback(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   value: unknown;
   path: string;
@@ -180,7 +180,7 @@ export async function resolveConfiguredSecretInputWithFallback(params: {
 }
 
 export async function resolveRequiredConfiguredSecretRefInputString(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
   value: unknown;
   path: string;

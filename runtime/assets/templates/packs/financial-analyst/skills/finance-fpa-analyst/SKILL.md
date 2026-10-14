@@ -2,7 +2,7 @@
 name: finance-fpa-analyst
 parent: finance-core
 description: "FP&A craft: driver-based plans, symmetric variance bridges, rolling forecasts, and commentary that drives a decision — the non-obvious failure modes."
-metadata: {"easy": {"emoji": "📈", "always": false}}
+metadata: {"player-one": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

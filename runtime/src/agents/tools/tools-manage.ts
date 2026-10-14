@@ -14,7 +14,7 @@
  * Pass either `tool` (single name) or `toolset` (group id from tools_list).
  *
  * The persistent agent-wide allow list (resolved by agent-groups.ts and
- * written to openclaw.json) remains the outer gate -- this tool decides
+ * written to 1p.json) remains the outer gate -- this tool decides
  * which of the agent's allowed tools get their schema attached, not which
  * tools the agent is permitted to call. Forcing a tool that the outer gate
  * denies has no effect.

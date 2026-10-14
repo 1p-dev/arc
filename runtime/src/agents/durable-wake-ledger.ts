@@ -155,7 +155,7 @@ type LedgerState = {
  */
 function ledgerState(): LedgerState {
   return resolveGlobalSingleton(
-    Symbol.for("easy.durable-wake-ledger.v1"),
+    Symbol.for("player-one.durable-wake-ledger.v1"),
     (): LedgerState => ({
       handlers: new Map(),
       retryTimers: new Map(),

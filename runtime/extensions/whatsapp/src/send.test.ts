@@ -3,7 +3,7 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../src/config/config.js";
 import { redactIdentifier } from "../../../src/logging/redact-identifier.js";
 
 const loadWebMediaMock = vi.fn();
@@ -14,8 +14,8 @@ let setActiveWebListener: typeof import("./active-listener.js").setActiveWebList
 let resetLogger: typeof import("../../../src/logging.js").resetLogger;
 let setLoggerOverride: typeof import("../../../src/logging.js").setLoggerOverride;
 
-vi.mock("easy/plugin-sdk/media-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/media-runtime")>();
+vi.mock("player-one/plugin-sdk/media-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/media-runtime")>();
   return {
     ...actual,
     loadWebMedia: (...args: unknown[]) => loadWebMediaMock(...args),
@@ -200,7 +200,7 @@ describe("web outbound", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await sendMessageWhatsApp("+1555", "pic", {
       verbose: false,
@@ -236,7 +236,7 @@ describe("web outbound", () => {
   });
 
   it("redacts recipients and poll text in outbound logs", async () => {
-    const logPath = path.join(os.tmpdir(), `openclaw-outbound-${crypto.randomUUID()}.log`);
+    const logPath = path.join(os.tmpdir(), `player-one-outbound-${crypto.randomUUID()}.log`);
     setLoggerOverride({ level: "trace", file: logPath });
 
     await sendPollWhatsApp(

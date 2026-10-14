@@ -1,6 +1,6 @@
 import "./test-helpers.js";
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../src/config/config.js";
 import { captureVerboseLogs } from "../../../test/helpers/extensions/log-capture.js";
 import { monitorWebChannelWithCapture } from "./auto-reply.broadcast-groups.test-harness.js";
 import {
@@ -20,7 +20,7 @@ describe("whatsapp logging never carries message content", () => {
   installWebAutoReplyUnitTestHooks();
 
   it("logs a direct message and its reply by ids and sizes only, with verbose logging on", async () => {
-    setLoadConfigMock({ channels: { whatsapp: { allowFrom: ["*"] } } } satisfies EasyConfig);
+    setLoadConfigMock({ channels: { whatsapp: { allowFrom: ["*"] } } } satisfies PlayerOneConfig);
     const resolver = vi.fn().mockResolvedValue({ text: `${SENTINEL} reply` });
     const capture = captureVerboseLogs();
     try {
@@ -50,7 +50,7 @@ describe("whatsapp logging never carries message content", () => {
   it("logs a group message kept for context without its text or the sender's name", async () => {
     setLoadConfigMock({
       channels: { whatsapp: { allowFrom: ["*"], groupPolicy: "open" } },
-    } satisfies EasyConfig);
+    } satisfies PlayerOneConfig);
     const resolver = vi.fn().mockResolvedValue({ text: "ok" });
     const capture = captureVerboseLogs();
     try {

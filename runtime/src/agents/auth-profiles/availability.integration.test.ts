@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { captureEnv } from "../../test-utils/env.js";
 
-const envSnapshot = captureEnv(["EASY_AUTH_SINGLE_STORE", "EASY_STATE_DIR", "EASY_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+const envSnapshot = captureEnv(["PLAYER_ONE_AUTH_SINGLE_STORE", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 // Imported through the PUBLIC plugin-sdk barrel, not the implementation module,
 // and with nothing mocked. The orchestrator's gate reaches these two functions
@@ -26,8 +26,8 @@ describe("provider capacity over a real auth-profiles.json", () => {
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "provider-capacity-"));
     agentDir = path.join(tempDir, "agents", "main", "agent");
     await fs.mkdir(agentDir, { recursive: true });
-    process.env.EASY_STATE_DIR = tempDir;
-    process.env.EASY_AGENT_DIR = agentDir;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    process.env.PLAYER_ONE_AGENT_DIR = agentDir;
     process.env.PI_CODING_AGENT_DIR = agentDir;
   });
 

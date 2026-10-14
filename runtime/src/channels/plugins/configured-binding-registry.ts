@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ConversationRef } from "../../infra/outbound/session-binding-service.js";
 import type { ConfiguredBindingRecordResolution, ConfiguredBindingResolution } from "./binding-types.js";
 import {
@@ -13,7 +13,7 @@ import {
 } from "./configured-binding-match.js";
 import { resolveConfiguredBindingRecordBySessionKeyFromRegistry } from "./configured-binding-session-lookup.js";
 
-export function primeConfiguredBindingRegistry(params: { cfg: EasyConfig }): {
+export function primeConfiguredBindingRegistry(params: { cfg: PlayerOneConfig }): {
   bindingCount: number;
   channelCount: number;
 } {
@@ -21,7 +21,7 @@ export function primeConfiguredBindingRegistry(params: { cfg: EasyConfig }): {
 }
 
 export function resolveConfiguredBindingRecord(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   accountId: string;
   conversationId: string;
@@ -43,7 +43,7 @@ export function resolveConfiguredBindingRecord(params: {
 }
 
 export function resolveConfiguredBindingRecordForConversation(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   conversation: ConversationRef;
 }): ConfiguredBindingRecordResolution | null {
   const conversation = toConfiguredBindingConversationRef(params.conversation);
@@ -70,7 +70,7 @@ export function resolveConfiguredBindingRecordForConversation(params: {
 }
 
 export function resolveConfiguredBinding(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   conversation: ConversationRef;
 }): ConfiguredBindingResolution | null {
   const conversation = toConfiguredBindingConversationRef(params.conversation);
@@ -103,7 +103,7 @@ export function resolveConfiguredBinding(params: {
 }
 
 export function resolveConfiguredBindingRecordBySessionKey(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
 }): ConfiguredBindingRecordResolution | null {
   return resolveConfiguredBindingRecordBySessionKeyFromRegistry({

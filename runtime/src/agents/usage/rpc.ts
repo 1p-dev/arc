@@ -18,7 +18,7 @@
  */
 import * as fsp from "fs/promises";
 import * as path from "path";
-import { resolveEasyStateDir } from "../../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 
 interface UsageEntry {
@@ -30,7 +30,7 @@ type UsageMap = Record<string, UsageEntry>;
 const KEY = "agentUsage";
 
 function pluginStatePath(): string {
-  return path.join(resolveEasyStateDir(), "plugin-state.json");
+  return path.join(resolvePlayerOneStateDir(), "plugin-state.json");
 }
 
 async function readPluginState(): Promise<Record<string, unknown>> {

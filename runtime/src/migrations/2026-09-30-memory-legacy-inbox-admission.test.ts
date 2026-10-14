@@ -2,13 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import type { MemorySystemRow } from "../knowledge/memory-systems.js";
 import {
   createMemoryLegacyInboxAdmissionMigration,
   MEMORY_LEGACY_INBOX_ADMISSION_ID,
 } from "./2026-09-30-memory-legacy-inbox-admission.js";
-import type { EasyMigrationLogger } from "./types.js";
+import type { PlayerOneMigrationLogger } from "./types.js";
 
 /**
  * agency-agent#900 on upgrade: every modern Space's stranded legacy inbox
@@ -16,16 +16,16 @@ import type { EasyMigrationLogger } from "./types.js";
  * consolidated under the same name -- the copy an operator made by hand before
  * the fix -- is held back instead of consolidated twice. The registry is read
  * through a seam, like the orphan-settings migration's; the run history is the
- * real `easy.db` table.
+ * real `1p.db` table.
  */
 let directory: string;
 let workspace: string;
 const lines: string[] = [];
-const log: EasyMigrationLogger = {
+const log: PlayerOneMigrationLogger = {
   info: (message) => lines.push(`info:${message}`),
   warn: (message) => lines.push(`warn:${message}`),
 };
-const context = () => ({ db: getEasyDb(), log });
+const context = () => ({ db: getPlayerOneDb(), log });
 
 function write(file: string, body: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -45,7 +45,7 @@ function primary(): MemorySystemRow {
 }
 
 function recordConsolidatedRun(slug: string, cleared: string[], finishedAt: number): void {
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO engram_runs
          (id, slug, trigger_kind, reason, status, queued_at, started_at, finished_at, session_key,
@@ -73,12 +73,12 @@ beforeEach(() => {
   workspace = path.join(directory, "workspaces", "lena");
   fs.mkdirSync(path.join(workspace, "memory", "memory", "inbox"), { recursive: true });
   fs.mkdirSync(path.join(workspace, "memory", "system"), { recursive: true });
-  setEasyDbPathForTests(path.join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(path.join(directory, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(directory, { recursive: true, force: true });
 });
 

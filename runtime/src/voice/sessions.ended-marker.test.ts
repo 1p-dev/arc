@@ -17,7 +17,7 @@ const {
 }));
 
 // Doubled at the modules `sessions.ts` imports, not at a seam: chunk 12 moved
-// this code into the runtime, so a double aimed at `easy/plugin-sdk/*` would
+// this code into the runtime, so a double aimed at `player-one/plugin-sdk/*` would
 // be inert and the suite would pass for the wrong reason.
 vi.mock("../agents/routing/voice-session.js", () => ({
   beginVoiceRoutingSession,
@@ -381,7 +381,7 @@ describe("a remote live voice call's prime (#822)", () => {
         sessionKey: session.sessionKey,
         sessionId: "fresh-session",
         agentId: "main",
-        easySessionVersion: undefined,
+        playerOneSessionVersion: undefined,
       });
       // A fresh chat has no entry until something makes one: the pin and every
       // line of the call need it, so it comes first.
@@ -545,7 +545,7 @@ describe("a failed call start in the chat", () => {
       sessionKey: session.sessionKey,
       sessionId: "fresh-session",
       agentId: "main",
-      easySessionVersion: undefined,
+      playerOneSessionVersion: undefined,
     });
     expect(appendSystemEntryInSessionLane).toHaveBeenNthCalledWith(1, {
       sessionKey: session.sessionKey,

@@ -6,7 +6,7 @@ import { describePromptShape, promptShapeLogEnabled, wrapStreamFnPromptShapeLog 
 
 const MODEL_ID = fixtureModel("api-flagship").id;
 const SECRET = "the operator's private words";
-const ON = { EASY_DEBUG_PROMPT_SHAPE: "1" } as NodeJS.ProcessEnv;
+const ON = { PLAYER_ONE_DEBUG_PROMPT_SHAPE: "1" } as NodeJS.ProcessEnv;
 
 function model(api: string): Model<"openai-completions"> {
   return { api, provider: "xai", id: MODEL_ID } as unknown as Model<"openai-completions">;
@@ -41,7 +41,7 @@ function context(systemPrompt: string): Context {
   } as unknown as Context;
 }
 
-describe("EASY_DEBUG_PROMPT_SHAPE", () => {
+describe("PLAYER_ONE_DEBUG_PROMPT_SHAPE", () => {
   it("is off unless set, and then leaves the transport untouched", () => {
     const { fn } = completionsTransport();
     expect(promptShapeLogEnabled({})).toBe(false);
@@ -97,7 +97,7 @@ describe("EASY_DEBUG_PROMPT_SHAPE", () => {
     const outer: StreamFn = (m, ctx, options) =>
       inner(m, ctx, {
         ...options,
-        headers: { ...options?.headers, "x-grok-conv-id": "easy-agent-key" },
+        headers: { ...options?.headers, "x-grok-conv-id": "player-one-agent-key" },
         onPayload: (payload) => {
           (payload as Record<string, unknown>).tool_stream = true;
           return options?.onPayload?.(payload, m);
@@ -110,7 +110,7 @@ describe("EASY_DEBUG_PROMPT_SHAPE", () => {
     expect(shape.bodyKeys).toContain("tool_stream");
     expect(Object.keys(shape.headers)).toEqual(["x-grok-conv-id"]);
     expect(shape.headers["x-grok-conv-id"]).toMatch(/^[0-9a-f]{10}$/);
-    expect(lines[0]).not.toContain("easy-agent-key");
+    expect(lines[0]).not.toContain("player-one-agent-key");
   });
 
   it("reads the Responses shape too, and ignores other APIs", async () => {

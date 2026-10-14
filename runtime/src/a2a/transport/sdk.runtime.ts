@@ -17,13 +17,13 @@
  * wire format.
  *
  * WHAT IS NOT HERE. `@a2a-js/sdk/server`'s `DefaultRequestHandler`,
- * `InMemoryTaskStore` and the `AgentExecutor`/event-bus machinery. Easy's
+ * `InMemoryTaskStore` and the `AgentExecutor`/event-bus machinery. Player One's
  * inbound model is a durable session-input queue whose answer arrives later
  * through a different path, not an executor that publishes on a bus inside the
  * request; and `docs/conversations.md` forbids relying on an in-memory SDK task
  * store. `JsonRpcTransportHandler` takes any `A2ARequestHandler`, so the SDK
  * keeps the JSON-RPC framing, the parameter parsing, the serialisation and the
- * error mapping, and Easy keeps the request handler.
+ * error mapping, and Player One keeps the request handler.
  */
 
 export {
@@ -49,7 +49,7 @@ export {
   // The OPEN endpoint's answer to the four push-config operations. A2A section
   // 3.3.4 names this error for a card that does not advertise push, and a stock
   // client is what that endpoint is for. The paired handler refuses the same
-  // four in Easy's own words, to a peer that reads them.
+  // four in Player One's own words, to a peer that reads them.
   PushNotificationNotSupportedError,
   RequestMalformedError,
   TaskNotFoundError,

@@ -16,11 +16,11 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
  * missing here fails the spawn with a resolution error rather than anything
  * that names the real cause.
  */
-const PREFLIGHT_SEAMS = ["easy-filesystem-migrations", "state-paths"] as const;
+const PREFLIGHT_SEAMS = ["player-one-filesystem-migrations", "state-paths"] as const;
 
 /**
  * Lay out a throwaway directory the pre-flight can be spawned from: a copy of
- * the script and its sibling, plus a `node_modules/easy` package whose exports
+ * the script and its sibling, plus a `node_modules/player-one` package whose exports
  * re-export the runtime's TypeScript source. Run the result under `tsx`.
  *
  * Returns the directory; the script itself is `<dir>/docker-setup.mjs`.

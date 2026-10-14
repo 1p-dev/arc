@@ -2,7 +2,7 @@
 name: mobile-cross-platform
 parent: mobile-core
 description: "Picking RN vs Flutter vs KMP from real 2025/26 signals, and surviving the JSI/TurboModule, platform-channel, and ObjC-interop seams a single codebase hides."
-metadata: {"easy": {"emoji": "🔀", "always": false}}
+metadata: {"player-one": {"emoji": "🔀", "always": false}}
 disable-model-invocation: true
 ---
 

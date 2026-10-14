@@ -2,7 +2,7 @@
 name: cron-scheduling
 description: "Rules and guardrails for creating and configuring cron jobs. Read this before using the cron tool or advising users on scheduled tasks."
 metadata:
-  easy:
+  player-one:
     emoji: "⏰"
     always: false
 disable-model-invocation: true
@@ -60,7 +60,7 @@ A `times` schedule holds up to 24 **rules**, and each rule has its own weekdays 
 - **Top-of-hour expressions are auto-staggered 0-5 min.** A recurring top-of-hour expression (`0 * * * *`, `0 */2 * * *` -- minute `0` with a wildcard hour) fires at a deterministic per-job offset of 0-5 minutes past, to spread load across jobs. So a `:00` job runs at `:00`-`:05`; that is not a broken scheduler. If you need an exact on-the-hour fire, set `schedule.staggerMs: 0`. Fixed-hour expressions like `0 9 * * *` are not staggered.
 - **Catch-up after downtime is one replay, not a backfill.** A task that missed runs during an outage fires at most *once* on restart -- it does not run once per slot it missed. On startup up to 5 missed jobs run immediately (each a full turn), so a deploy or crash can cause a small one-off burst. If every individual occurrence must happen, that is a flow with its own state, not a scheduled task.
 - **Disabling clears the next-run time.** `enabled: false` does not pause-in-place: it drops the stored next-run time, and re-enabling computes a fresh next slot with no catch-up for runs missed while off. Disable/re-enable resumes cleanly forward, it does not recover the gap.
-- **A saved task is not a running task.** If the scheduler is globally off (`cron.enabled: false` or `EASY_SKIP_CRON=1`), `add`/`update` still succeed and return a normal-looking job, but nothing ever fires -- with no hint in the tool response. Before relying on a new recurring task, check `oc_cron action:"status"` shows `enabled: true`.
+- **A saved task is not a running task.** If the scheduler is globally off (`cron.enabled: false` or `PLAYER_ONE_SKIP_CRON=1`), `add`/`update` still succeed and return a normal-looking job, but nothing ever fires -- with no hint in the tool response. Before relying on a new recurring task, check `oc_cron action:"status"` shows `enabled: true`.
 
 ## Delivery modes
 

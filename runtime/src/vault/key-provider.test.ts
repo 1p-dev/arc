@@ -89,7 +89,7 @@ describe("vault key providers", () => {
     );
 
     const provider = loadVaultKeyProviderFromEnvironment(
-      { EASY_VAULT_KEY_FILE: keyPath },
+      { PLAYER_ONE_VAULT_KEY_FILE: keyPath },
       { stateDir: root, vaultDbPath: path.join(root, "vault.db") },
     ) as VaultKeyProvider;
 
@@ -115,7 +115,7 @@ describe("vault key providers", () => {
     );
 
     // Loose permissions load anyway, and say so at ERROR level.
-    const provider = loadVaultKeyProviderFromEnvironment({ EASY_VAULT_KEY_FILE: keyPath });
+    const provider = loadVaultKeyProviderFromEnvironment({ PLAYER_ONE_VAULT_KEY_FILE: keyPath });
     expect(provider).toBeTruthy();
   });
 
@@ -177,7 +177,7 @@ describe("vault key providers", () => {
     const keyPath = path.join(root, "keys", "vault-key.json");
 
     const provider = loadVaultKeyProviderFromEnvironment({
-      EASY_VAULT_KEY_FILE: keyPath,
+      PLAYER_ONE_VAULT_KEY_FILE: keyPath,
     }) as VaultKeyProvider;
 
     expect(provider.protection).toBe("mounted-file");
@@ -193,13 +193,13 @@ describe("vault key providers", () => {
     const encoded = key(6).toString("base64url");
     const options = { stateDir: root, vaultDbPath: path.join(root, "vault.db") };
     expect(
-      loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_KEY: encoded, EASY_VAULT_AUTO_INIT: "0" }, options),
+      loadVaultKeyProviderFromEnvironment({ PLAYER_ONE_VAULT_KEY: encoded, PLAYER_ONE_VAULT_AUTO_INIT: "0" }, options),
     ).toBeUndefined();
     expect(
       loadVaultKeyProviderFromEnvironment(
         {
-          OPENCLAW_VAULT_KEY: encoded,
-          OPENCLAW_VAULT_ALLOW_ENV_KEY: "1",
+          PLAYER_ONE_VAULT_KEY: encoded,
+          PLAYER_ONE_VAULT_ALLOW_ENV_KEY: "1",
         },
         options,
       )?.protection,
@@ -220,11 +220,11 @@ describe("vault key providers", () => {
       return { root, options: { stateDir: root, vaultDbPath: path.join(root, "vault.db") } };
     }
 
-    it("takes the raw key and its gate under the EASY spelling", () => {
+    it("takes the raw key and its gate under the PLAYER_ONE spelling", () => {
       const { options } = envOptions();
       expect(
         loadVaultKeyProviderFromEnvironment(
-          { EASY_VAULT_KEY: key(7).toString("base64url"), EASY_VAULT_ALLOW_ENV_KEY: "1" },
+          { PLAYER_ONE_VAULT_KEY: key(7).toString("base64url"), PLAYER_ONE_VAULT_ALLOW_ENV_KEY: "1" },
           options,
         )?.protection,
       ).toBe("environment");
@@ -233,8 +233,8 @@ describe("vault key providers", () => {
     it("honours either spelling of the gate for either spelling of the key", () => {
       const encoded = key(8).toString("base64url");
       for (const env of [
-        { EASY_VAULT_KEY: encoded, OPENCLAW_VAULT_ALLOW_ENV_KEY: "1" },
-        { OPENCLAW_VAULT_KEY: encoded, EASY_VAULT_ALLOW_ENV_KEY: "1" },
+        { PLAYER_ONE_VAULT_KEY: encoded, PLAYER_ONE_VAULT_ALLOW_ENV_KEY: "1" },
+        { PLAYER_ONE_VAULT_KEY: encoded, PLAYER_ONE_VAULT_ALLOW_ENV_KEY: "1" },
       ]) {
         const { options } = envOptions();
         expect(loadVaultKeyProviderFromEnvironment(env, options)?.protection, Object.keys(env).join("+")).toBe(
@@ -243,31 +243,31 @@ describe("vault key providers", () => {
       }
     });
 
-    it("lets the Easy spelling win when both are set", async () => {
+    it("lets the Player One spelling win when both are set", async () => {
       const { options } = envOptions();
       const provider = loadVaultKeyProviderFromEnvironment(
         {
-          EASY_VAULT_KEY: key(9).toString("base64url"),
-          OPENCLAW_VAULT_KEY: key(10).toString("base64url"),
-          EASY_VAULT_ALLOW_ENV_KEY: "1",
-          EASY_VAULT_KEY_ID: "easy-wins",
-          OPENCLAW_VAULT_KEY_ID: "legacy-loses",
+          PLAYER_ONE_VAULT_KEY: key(9).toString("base64url"),
+          PLAYER_ONE_VAULT_KEY: key(10).toString("base64url"),
+          PLAYER_ONE_VAULT_ALLOW_ENV_KEY: "1",
+          PLAYER_ONE_VAULT_KEY_ID: "player-one-wins",
+          PLAYER_ONE_VAULT_KEY_ID: "legacy-loses",
         },
         options,
       ) as VaultKeyProvider;
       expect(provider.protection).toBe("environment");
       // The active key id is the observable half: it says WHICH spelling was
       // taken, which the protection tier alone cannot.
-      await expect(provider.getActiveKeyId()).resolves.toBe("easy-wins");
+      await expect(provider.getActiveKeyId()).resolves.toBe("player-one-wins");
     });
 
     it("still reads the key id under the legacy spelling alone (control)", async () => {
       const { options } = envOptions();
       const provider = loadVaultKeyProviderFromEnvironment(
         {
-          OPENCLAW_VAULT_KEY: key(12).toString("base64url"),
-          OPENCLAW_VAULT_ALLOW_ENV_KEY: "1",
-          OPENCLAW_VAULT_KEY_ID: "legacy-only",
+          PLAYER_ONE_VAULT_KEY: key(12).toString("base64url"),
+          PLAYER_ONE_VAULT_ALLOW_ENV_KEY: "1",
+          PLAYER_ONE_VAULT_KEY_ID: "legacy-only",
         },
         options,
       ) as VaultKeyProvider;
@@ -277,7 +277,7 @@ describe("vault key providers", () => {
     it("takes the key-file path under the legacy spelling", () => {
       const { root, options } = envOptions();
       const keyPath = path.join(root, "legacy-named", "vault-key.json");
-      expect(loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_KEY_FILE: keyPath }, options)?.protection).toBe(
+      expect(loadVaultKeyProviderFromEnvironment({ PLAYER_ONE_VAULT_KEY_FILE: keyPath }, options)?.protection).toBe(
         "mounted-file",
       );
       expect(fs.existsSync(keyPath)).toBe(true);
@@ -286,7 +286,7 @@ describe("vault key providers", () => {
     it("takes the auto-init switch under the legacy spelling", () => {
       const { root, options } = envOptions();
       const defaultKeyRing = path.join(root, "vault-keys", "keyring.json");
-      expect(loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_AUTO_INIT: "0" }, options)).toBeUndefined();
+      expect(loadVaultKeyProviderFromEnvironment({ PLAYER_ONE_VAULT_AUTO_INIT: "0" }, options)).toBeUndefined();
       expect(fs.existsSync(defaultKeyRing)).toBe(false);
       // The control on the same fixture: with the switch absent it does create
       // one, so "wrote nothing" above is a refusal and not an inert fixture.
@@ -314,7 +314,7 @@ describe("vault key providers", () => {
     );
     fs.symlinkSync(target, keyPath);
 
-    expect(() => loadVaultKeyProviderFromEnvironment({ EASY_VAULT_KEY_FILE: keyPath })).toThrow();
+    expect(() => loadVaultKeyProviderFromEnvironment({ PLAYER_ONE_VAULT_KEY_FILE: keyPath })).toThrow();
   });
 
   it("auto-initializes a durable default key ring without environment configuration", () => {
@@ -351,7 +351,7 @@ describe("vault key providers", () => {
 
     expect(
       loadVaultKeyProviderFromEnvironment(
-        { EASY_VAULT_AUTO_INIT: "0" },
+        { PLAYER_ONE_VAULT_AUTO_INIT: "0" },
         { stateDir: root, vaultDbPath: path.join(root, "vault.db") },
       ),
     ).toBeUndefined();

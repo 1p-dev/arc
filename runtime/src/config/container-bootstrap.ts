@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
+import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../canon/env-names.js";
 import { isWithin } from "../canon/paths.js";
 import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
-import { RIDER_EXTENSION_ORIGINS } from "../infra/rider-extension-ids.js";
+import { SIDEKICK_EXTENSION_ORIGINS } from "../infra/sidekick-extension-ids.js";
 import { ALWAYS_ALLOWED_BUNDLED_EXTENSION_IDS } from "../plugins/config-state.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
@@ -15,7 +15,7 @@ type MutableConfig = Record<string, any>;
 // Plugins the image owns at `<bundledRoot>/<id>` and loads through
 // `plugins.load.paths`. Empty since THE FLIP (plugin-migration chunk 23):
 // team-orchestration's registrations are the runtime's own, and its content
-// dir carries no manifest any more. The email channel and easy-models were
+// dir carries no manifest any more. The email channel and player-one-models were
 // never here either -- both are bundled runtime extensions, discovered from
 // the image's dist tree with origin `bundled` and never through a load path.
 const IMAGE_OWNED_PLUGIN_IDS = [] as const;
@@ -27,7 +27,7 @@ const IMAGE_OWNED_PLUGIN_IDS = [] as const;
 // bundled-extension list below there is no dist-tree presence to gate on;
 // this build itself is the proof of retirement. The loader's own
 // RETIRED_PLUGIN_IDS refusal backstops configs this scrub never sees
-// (bare metal, explicit EASY_CONFIG_PATH layouts).
+// (bare metal, explicit PLAYER_ONE_CONFIG_PATH layouts).
 const RETIRED_PLUGIN_IDS = ["team-orchestration"] as const;
 // Bundled runtime extensions whose OLD `<bundledRoot>/<id>` load-path root is
 // retired: when the image carries the extension under `dist/extensions/<id>`
@@ -36,9 +36,9 @@ const RETIRED_PLUGIN_IDS = ["team-orchestration"] as const;
 // entries record is seeded and the id joins the allowlist. Pinned per id --
 // whatsapp is deliberately NOT here, because its dist-tree root IS a canonical
 // load path. team-orchestration retired to RETIRED_PLUGIN_IDS above -- it has no dist-tree successor to gate on.
-const RETIRED_ROOT_BUNDLED_EXTENSION_IDS = ["email", "easy-models"] as const;
-// The extensions themselves are named in one place, infra/rider-extension-ids.ts.
-const EASY_RIDER_ORIGIN = RIDER_EXTENSION_ORIGINS[0];
+const RETIRED_ROOT_BUNDLED_EXTENSION_IDS = ["email", "player-one-models"] as const;
+// The extensions themselves are named in one place, infra/sidekick-extension-ids.ts.
+const SIDEKICK_ORIGIN = SIDEKICK_EXTENSION_ORIGINS[0];
 
 export interface ContainerConfigReconcileResult {
   changed: boolean;
@@ -139,10 +139,10 @@ function appendUnique(values: string[], value: string): boolean {
 /**
  * THE DIRECTORY RENAME (2026-09-02), deploy 93's second finding.
  *
- * The freeze commit renamed the source directory `easyclaw/` to `runtime/`,
+ * The freeze commit renamed the source directory `player-one/` to `runtime/`,
  * and a bare-metal host that loads a plugin out of its own checkout carries
  * that path in `plugins.load.paths`. mai's config named
- * `<checkout>/easyclaw/extensions/voice-call`, which stopped existing the
+ * `<checkout>/player-one/extensions/voice-call`, which stopped existing the
  * moment the husk was removed: discovery reports a missing load path at level
  * error, validation turns it into a config issue at `plugins.load.paths`, and
  * every boot from then on prints "Invalid config ... plugin path not found".
@@ -163,12 +163,12 @@ function appendUnique(values: string[], value: string): boolean {
 // Two constants rather than one: a `g` regex carries `lastIndex` between
 // calls, and a shared one used for both `test` and `replace` is a footgun for
 // the next reader.
-const EASYCLAW_SEGMENT = /(^|[\\/])easyclaw(?=[\\/])/;
-const EASYCLAW_SEGMENT_ALL = /(^|[\\/])easyclaw(?=[\\/])/g;
+const PLAYER_ONE_SEGMENT = /(^|[\\/])easyclaw(?=[\\/])/;
+const PLAYER_ONE_SEGMENT_ALL = /(^|[\\/])easyclaw(?=[\\/])/g;
 
 type LoadPathRewrite = { from: string; to: string };
 
-function planEasyclawLoadPathRewrites(plugins: unknown): LoadPathRewrite[] {
+function planPlayerOneLoadPathRewrites(plugins: unknown): LoadPathRewrite[] {
   if (!plugins || typeof plugins !== "object" || Array.isArray(plugins)) {
     return [];
   }
@@ -190,13 +190,13 @@ function planEasyclawLoadPathRewrites(plugins: unknown): LoadPathRewrite[] {
     if (!from) {
       continue;
     }
-    if (!EASYCLAW_SEGMENT.test(from)) {
+    if (!PLAYER_ONE_SEGMENT.test(from)) {
       continue;
     }
     if (existsQuietly(from)) {
       continue;
     }
-    const to = from.replace(EASYCLAW_SEGMENT_ALL, "$1runtime");
+    const to = from.replace(PLAYER_ONE_SEGMENT_ALL, "$1runtime");
     if (to === from || !isDirectoryQuietly(to)) {
       continue;
     }
@@ -221,21 +221,21 @@ function isDirectoryQuietly(candidate: string): boolean {
   }
 }
 
-const EASYCLAW_LOAD_PATH_NOTICE_SLOT = Symbol.for("easy.config.easyclaw-load-path-notices");
+const PLAYER_ONE_LOAD_PATH_NOTICE_SLOT = Symbol.for("player-one.config.player-one-load-path-notices");
 
-function easyclawLoadPathNoticeState(): {
+function playerOneLoadPathNoticeState(): {
   seen: Set<string>;
   emitter: ((line: string) => void) | null;
 } {
-  return resolveGlobalSingleton(EASYCLAW_LOAD_PATH_NOTICE_SLOT, () => ({
+  return resolveGlobalSingleton(PLAYER_ONE_LOAD_PATH_NOTICE_SLOT, () => ({
     seen: new Set<string>(),
     emitter: null as ((line: string) => void) | null,
   }));
 }
 
 /** Test seam for the loud line; the notice is otherwise quiet under vitest. */
-export function setEasyclawLoadPathNoticeEmitterForTests(emitter: ((line: string) => void) | null): void {
-  const state = easyclawLoadPathNoticeState();
+export function setPlayerOneLoadPathNoticeEmitterForTests(emitter: ((line: string) => void) | null): void {
+  const state = playerOneLoadPathNoticeState();
   state.emitter = emitter;
   state.seen.clear();
 }
@@ -243,18 +243,18 @@ export function setEasyclawLoadPathNoticeEmitterForTests(emitter: ((line: string
 /**
  * One line per rewritten path per boot, deduped on a `Symbol.for` slot so the
  * plugin loader's second module graph cannot double it (the same shape as
- * canon's `[easy-name-split]` and `[deprecated-env]` notices). The audit half
+ * canon's `[player-one-name-split]` and `[deprecated-env]` notices). The audit half
  * is the change line the reconcile writes to the journal; this is the half an
  * operator greps for.
  */
-function noteEasyclawLoadPathRewrite(rewrite: LoadPathRewrite): void {
-  const state = easyclawLoadPathNoticeState();
+function notePlayerOneLoadPathRewrite(rewrite: LoadPathRewrite): void {
+  const state = playerOneLoadPathNoticeState();
   const key = `${rewrite.from} -> ${rewrite.to}`;
   if (state.seen.has(key)) {
     return;
   }
   state.seen.add(key);
-  const line = `[easyclaw-load-path] ${rewrite.from} no longer exists; the directory rename moved it to ${rewrite.to}, and plugins.load.paths has been repointed there.`;
+  const line = `[player-one-load-path] ${rewrite.from} no longer exists; the directory rename moved it to ${rewrite.to}, and plugins.load.paths has been repointed there.`;
   if (state.emitter) {
     state.emitter(line);
     return;
@@ -265,7 +265,7 @@ function noteEasyclawLoadPathRewrite(rewrite: LoadPathRewrite): void {
   console.warn(line);
 }
 
-function applyEasyclawLoadPathRewrites(load: MutableConfig, rewrites: LoadPathRewrite[], changes: string[]): void {
+function applyPlayerOneLoadPathRewrites(load: MutableConfig, rewrites: LoadPathRewrite[], changes: string[]): void {
   if (rewrites.length === 0) {
     return;
   }
@@ -281,7 +281,7 @@ function applyEasyclawLoadPathRewrites(load: MutableConfig, rewrites: LoadPathRe
   load.paths = next;
   for (const rewrite of rewrites) {
     changes.push(`repointed renamed plugin path ${rewrite.from} -> ${rewrite.to}`);
-    noteEasyclawLoadPathRewrite(rewrite);
+    notePlayerOneLoadPathRewrite(rewrite);
   }
 }
 
@@ -289,7 +289,7 @@ export function applyContainerConfigBootstrap(
   input: MutableConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): { config: MutableConfig; changes: string[] } | null {
-  const bundledRoot = env.EASY_BUNDLED_PLUGIN_ROOT?.trim() || "/app";
+  const bundledRoot = env.PLAYER_ONE_BUNDLED_PLUGIN_ROOT?.trim() || "/app";
   const bundled = new Map<string, string>();
   for (const id of IMAGE_OWNED_PLUGIN_IDS) {
     const root = path.join(bundledRoot, id);
@@ -389,7 +389,7 @@ export function applyContainerConfigBootstrap(
   // The rename rewrite qualifies the pass ON ITS OWN: mai's config had been
   // through the retirement scrub already, so nothing above it would have run
   // and the dead load path would have stayed dead for every future boot.
-  const renameTwinRewrites = planEasyclawLoadPathRewrites(inputPlugins);
+  const renameTwinRewrites = planPlayerOneLoadPathRewrites(inputPlugins);
   const shapingQualifies =
     bundled.size > 0 ||
     whatsappPresent ||
@@ -415,12 +415,12 @@ export function applyContainerConfigBootstrap(
   const plugins = ensureObject(config, "plugins");
   const load = ensureObject(plugins, "load");
   const quarantinedDiscoveryRoots = new Set([path.join(stateDir, "extensions")]);
-  const explicitConfigPath = env.EASY_CONFIG_PATH?.trim();
+  const explicitConfigPath = env.PLAYER_ONE_CONFIG_PATH?.trim();
   if (explicitConfigPath) {
     quarantinedDiscoveryRoots.add(path.join(path.dirname(explicitConfigPath), "extensions"));
   }
 
-  applyEasyclawLoadPathRewrites(load, renameTwinRewrites, changes);
+  applyPlayerOneLoadPathRewrites(load, renameTwinRewrites, changes);
   if (!shapingQualifies) {
     // Qualified through the renamed load paths alone: rewrite them and stop.
     // Deploy 75 is the standing lesson about a pass that qualifies on one
@@ -465,8 +465,8 @@ export function applyContainerConfigBootstrap(
       controlUi.dangerouslyDisableDeviceAuth = false;
       changes.push("enabled device authentication");
     }
-    const desiredOrigins = [EASY_RIDER_ORIGIN];
-    const publicUrlRaw = env.EASY_GATEWAY_PUBLIC_URL || readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
+    const desiredOrigins = [SIDEKICK_ORIGIN];
+    const publicUrlRaw = env.PLAYER_ONE_GATEWAY_PUBLIC_URL || readPlayerOneEnv(env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
     if (publicUrlRaw) {
       try {
         const url = new URL(publicUrlRaw);
@@ -584,8 +584,8 @@ export function applyContainerConfigBootstrap(
 
     // Retired image roots. Each id in the pinned list was loaded through
     // `<bundledRoot>/<id>` before it became a bundled extension (email first;
-    // easy-models with plugin-migration chunk 11), and a tenant config written by
-    // an earlier boot -- or the pre-chunk-23 seed, for easy-models -- still names
+    // player-one-models with plugin-migration chunk 11), and a tenant config written by
+    // an earlier boot -- or the pre-chunk-23 seed, for player-one-models -- still names
     // that root (or a state-dir alias of it, or another copy carrying its
     // manifest id, all of which used to be canonicalised onto it). Discovery
     // reports a missing load path at level error and validation turns that into
@@ -634,8 +634,8 @@ export function applyContainerConfigBootstrap(
   for (const id of RETIRED_PLUGIN_IDS) {
     const retiredAliases = new Set([
       path.join(bundledRoot, id),
-      `/home/node/.openclaw/patches/${id}-plugin`,
-      `/home/node/.openclaw/patches/${id}`,
+      `/home/node/.1p/patches/${id}-plugin`,
+      `/home/node/.1p/patches/${id}`,
       ...[...quarantinedDiscoveryRoots].map((root) => path.join(root, id)),
     ]);
     const currentLoadPaths: unknown[] = Array.isArray(load.paths) ? load.paths : [];
@@ -676,8 +676,8 @@ export function applyContainerConfigBootstrap(
 
   if (isContainer) {
     const removedGooglePaths = new Set([
-      "/usr/lib/node_modules/@alfe.ai/openclaw-google",
-      "/usr/local/lib/node_modules/@alfe.ai/openclaw-google",
+      "/usr/lib/node_modules/@alfe.ai/player-one-google",
+      "/usr/local/lib/node_modules/@alfe.ai/player-one-google",
     ]);
     const filteredPaths = (load.paths as unknown[]).filter(
       (entry) => typeof entry !== "string" || !removedGooglePaths.has(entry) || fs.existsSync(entry),
@@ -707,12 +707,12 @@ export function applyContainerConfigBootstrap(
         changes.push(`removed image-owned install record ${id}`);
       }
     }
-    if (entries["@alfe.ai/openclaw-google"] !== undefined) {
+    if (entries["@alfe.ai/player-one-google"] !== undefined) {
       const stillReferenced = (load.paths as unknown[]).some(
-        (entry) => typeof entry === "string" && entry.endsWith("/@alfe.ai/openclaw-google"),
+        (entry) => typeof entry === "string" && entry.endsWith("/@alfe.ai/player-one-google"),
       );
       if (!stillReferenced) {
-        delete entries["@alfe.ai/openclaw-google"];
+        delete entries["@alfe.ai/player-one-google"];
         changes.push("removed orphaned Google plugin entry");
       }
     }
@@ -832,7 +832,7 @@ const MISSING_LOAD_PATH_ISSUE = /plugin path not found: (.+)$/;
  * The CLI's config guard runs inside the `gateway` process before the gateway
  * reconciles the config, so a tenant arriving from the 0.3.176 layout printed
  * a red "Config invalid" banner naming /app/team-orchestration, /app/email and
- * /app/easy-models on the very boot that removed them (three tenants,
+ * /app/player-one-models on the very boot that removed them (three tenants,
  * 2026-09-17). The guard asks this instead of guessing.
  *
  * Read-only by construction: the bootstrap works on a clone and nothing here

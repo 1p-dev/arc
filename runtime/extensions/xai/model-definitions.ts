@@ -1,9 +1,9 @@
-import { curatedCanonicalModelId, curatedProviderApi } from "easy/plugin-sdk/curated-models";
+import { curatedCanonicalModelId, curatedProviderApi } from "player-one/plugin-sdk/curated-models";
 import {
   curatedDefaultModelRef,
   curatedModelDefinitionsForProvider,
   type ModelDefinitionConfig,
-} from "easy/plugin-sdk/provider-models";
+} from "player-one/plugin-sdk/provider-models";
 
 // The curated catalogue is xAI's only model source: there is no list in code
 // and no fallback id. Every read below is made when it is asked, never at

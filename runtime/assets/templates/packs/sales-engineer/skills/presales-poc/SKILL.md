@@ -2,7 +2,7 @@
 name: presales-poc
 parent: presales-core
 description: "Run a POC/pilot that closes: buyer-drafted measurable criteria, a hard stop scored on the date, buyer skin-in-the-game, and an awarded technical win — not an open-ended trial."
-metadata: {"easy": {"emoji": "🧪", "always": false}}
+metadata: {"player-one": {"emoji": "🧪", "always": false}}
 disable-model-invocation: true
 ---
 

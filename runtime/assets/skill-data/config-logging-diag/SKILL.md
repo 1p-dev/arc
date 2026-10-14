@@ -3,7 +3,7 @@ name: config-logging-diag
 description: "Writing to `logging.*` and `diagnostics.*` -- log level, console style, redaction patterns, OpenTelemetry export, cache-trace JSONL, diagnostic flag enable, stuck-session warnings. Read before changing log verbosity, enabling OTel, or adding debug flags."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4DD"
 disable-model-invocation: true
 ---
@@ -44,7 +44,7 @@ diagnostics.otel.logs                     -- bool
 diagnostics.otel.sampleRate               -- 0..1 trace sampling
 diagnostics.otel.flushIntervalMs
 diagnostics.cacheTrace.enabled            -- default false
-diagnostics.cacheTrace.filePath           -- default $EASY_STATE_DIR/logs/cache-trace.jsonl
+diagnostics.cacheTrace.filePath           -- default $PLAYER_ONE_STATE_DIR/logs/cache-trace.jsonl
 diagnostics.cacheTrace.includeMessages    -- default true
 diagnostics.cacheTrace.includePrompt      -- default true
 diagnostics.cacheTrace.includeSystem      -- default true
@@ -94,7 +94,7 @@ site_admin({
       protocol: "http/protobuf",
       traces: true,
       metrics: false,
-      serviceName: "openclaw-prod",
+      serviceName: "player-one-prod",
       sampleRate: 0.1
     }
   }

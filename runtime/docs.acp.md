@@ -50,19 +50,19 @@ Quick steps:
 
 1. Run a Runtime (local or remote).
 2. Configure the Runtime target (`gateway.remote.url` + auth) or pass flags.
-3. Point the IDE to run `openclaw acp` over stdio.
+3. Point the IDE to run `1p acp` over stdio.
 
 Example config:
 
 ```bash
-openclaw config set gateway.remote.url wss://gateway-host:18789
-openclaw config set gateway.remote.token <token>
+1p config set gateway.remote.url wss://gateway-host:18789
+1p config set gateway.remote.token <token>
 ```
 
 Example run:
 
 ```bash
-openclaw acp --url wss://gateway-host:18789 --token <token>
+1p acp --url wss://gateway-host:18789 --token <token>
 ```
 
 ## Selecting agents
@@ -72,9 +72,9 @@ ACP does not pick agents directly. It routes by the Runtime session key.
 Use agent-scoped session keys to target a specific agent:
 
 ```bash
-openclaw acp --session agent:main:main
-openclaw acp --session agent:design:main
-openclaw acp --session agent:qa:bug-123
+1p acp --session agent:main:main
+1p acp --session agent:design:main
+1p acp --session agent:qa:bug-123
 ```
 
 Each ACP session maps to a single Runtime session key. One agent can have many sessions; ACP defaults to an isolated `acp-bridge:<uuid>` session of the default agent unless you override the key or label.
@@ -86,7 +86,7 @@ Add a custom ACP agent in `~/.config/zed/settings.json`:
 ```json
 {
   "agent_servers": {
-    "OpenClaw ACP": {
+    "Player One ACP": {
       "type": "custom",
       "command": "openclaw",
       "args": ["acp"],
@@ -101,7 +101,7 @@ To target a specific Runtime or agent:
 ```json
 {
   "agent_servers": {
-    "OpenClaw ACP": {
+    "Player One ACP": {
       "type": "custom",
       "command": "openclaw",
       "args": ["acp", "--url", "wss://gateway-host:18789", "--token", "<token>", "--session", "agent:design:main"],
@@ -111,11 +111,11 @@ To target a specific Runtime or agent:
 }
 ```
 
-In Zed, open the Agent panel and select “Easy ACP” to start a thread.
+In Zed, open the Agent panel and select “Player One ACP” to start a thread.
 
 ## Execution Model
 
-- ACP client spawns `openclaw acp` and speaks ACP messages over stdio.
+- ACP client spawns `1p acp` and speaks ACP messages over stdio.
 - The bridge connects to the Runtime using existing auth config (or CLI flags).
 - ACP `prompt` translates to Runtime `chat.send`.
 - Runtime streaming events are translated back into ACP streaming events.
@@ -134,9 +134,9 @@ You can override or reuse sessions in two ways:
 1. CLI defaults
 
 ```bash
-openclaw acp --session agent:main:main
-openclaw acp --session-label "support inbox"
-openclaw acp --reset-session
+1p acp --session agent:main:main
+1p acp --session-label "support inbox"
+1p acp --reset-session
 ```
 
 2. ACP metadata per session
@@ -179,11 +179,11 @@ Runtime streaming events are translated into ACP `message` and `tool_call` updat
 
 ## Auth + Runtime Discovery
 
-`openclaw acp` resolves the Runtime URL and auth from CLI flags or config:
+`1p acp` resolves the Runtime URL and auth from CLI flags or config:
 
 - `--url` / `--token` / `--password` take precedence.
 - Otherwise use configured `gateway.remote.*` settings.
-- `openclaw acp client` starts `openclaw acp` with the CLI's own environment, so the bridge finds the same config and reaches the Runtime with the same URL and credential as the CLI's other commands. A custom `--server` gets a clean environment with no Runtime credential.
+- `1p acp client` starts `1p acp` with the CLI's own environment, so the bridge finds the same config and reaches the Runtime with the same URL and credential as the CLI's other commands. A custom `--server` gets a clean environment with no Runtime credential.
 
 ## Operational Notes
 

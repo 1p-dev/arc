@@ -1,11 +1,11 @@
 import { Type } from "@sinclair/typebox";
-import { createUnionActionGate, listTokenSourcedAccounts } from "easy/plugin-sdk/channel-actions";
+import { createUnionActionGate, listTokenSourcedAccounts } from "player-one/plugin-sdk/channel-actions";
 import type {
   ChannelMessageActionAdapter,
   ChannelMessageActionName,
   ChannelMessageToolDiscovery,
-} from "easy/plugin-sdk/channel-contract";
-import type { DiscordActionConfig } from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/channel-contract";
+import type { DiscordActionConfig } from "player-one/plugin-sdk/config-runtime";
 import { createDiscordActionGate, listEnabledDiscordAccounts } from "./accounts.js";
 import { handleDiscordMessageAction } from "./actions/handle-action.js";
 import { createDiscordMessageToolComponentsSchema } from "./message-tool-schema.js";

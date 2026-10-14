@@ -1,10 +1,10 @@
-import type { ChannelGroupContext } from "easy/plugin-sdk/channel-contract";
+import type { ChannelGroupContext } from "player-one/plugin-sdk/channel-contract";
 import {
   resolveToolsBySender,
   type GroupToolPolicyBySenderConfig,
   type GroupToolPolicyConfig,
-} from "easy/plugin-sdk/channel-policy";
-import { normalizeAtHashSlug } from "easy/plugin-sdk/core";
+} from "player-one/plugin-sdk/channel-policy";
+import { normalizeAtHashSlug } from "player-one/plugin-sdk/core";
 import type { DiscordConfig } from "./runtime-api.js";
 
 function normalizeDiscordSlug(value?: string | null) {

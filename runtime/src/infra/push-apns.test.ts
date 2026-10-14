@@ -58,7 +58,7 @@ function createRelayApnsSendFixture(params: {
       tokenDebugSuffix: params.tokenDebugSuffix,
     },
     relayConfig: {
-      baseUrl: "https://relay.openclaw.test",
+      baseUrl: "https://relay.player-one.test",
       timeoutMs: 2_500,
     },
     gatewayIdentity: {

@@ -17,7 +17,7 @@ import {
 } from "../agents/prompt-config/capture.js";
 import { relativeWithin } from "../canon/paths.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
-import type { EasyPluginApi } from "../plugins/types.js";
+import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { workspaceList } from "../workspaces/manager.js";
 
@@ -26,7 +26,7 @@ import { workspaceList } from "../workspaces/manager.js";
  * series B, body verbatim. The runtime has no core-side typed-hook
  * registration -- chunk 22 decides that for every remaining hook -- so
  * `plugin/index.ts` still calls this installer, through
- * `easy/plugin-sdk/easy-session-index`, from the same line it always did. The
+ * `player-one/plugin-sdk/player-one-session-index`, from the same line it always did. The
  * three hooks keep their names, their registration order and their bytes.
  */
 
@@ -56,7 +56,7 @@ const FILE_WRITE_TOOLS = new Set(["write", "edit"]);
  * own closure; that's fine since the cache holds derived data that's
  * cheap to re-fetch every 30s.
  */
-export function installLlmCaptureHooks(api: EasyPluginApi): void {
+export function installLlmCaptureHooks(api: PlayerOnePluginApi): void {
   const llmInputCache = getLlmInputCache();
 
   // Workspace lookup cache for the `after_tool_call` hook so we don't
@@ -161,7 +161,7 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
 
   api.on("llm_input", async (event: any, ctx: any) => {
     const agentId = ctx?.agentId;
-    // Turn timing (EASY_TURN_TIMING=1): mark "request is about to hit the
+    // Turn timing (PLAYER_ONE_TURN_TIMING=1): mark "request is about to hit the
     // provider", before the capture guards below — timing must record even
     // when there is nothing to capture.
     recordLlmInput(agentId ?? "unknown", typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "");
@@ -198,7 +198,7 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
   });
 
   // Patch actual token usage onto the most recent capture for this agent.
-  // Fires after the provider response lands. Easy forwards usage as
+  // Fires after the provider response lands. Player One forwards usage as
   // `{ input, output, cacheRead, cacheWrite, totalTokens }`. For display
   // purposes we want the FULL input context the LLM processed, which with
   // prompt caching splits into three buckets:

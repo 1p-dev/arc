@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
  *
  *   - the DESTINATION's name is the canon's. `resolveContainerConfigFile()`
  *     asks `resolveConfigFilenameIn` and a genuinely fresh install is born on
- *     `easy.json` (pinned next door in `docker-setup-config-name.test.ts`).
+ *     `1p.json` (pinned next door in `docker-setup-config-name.test.ts`).
  *   - the SOURCE's name is only the name of a file inside the image, and the
  *     image copies the DIRECTORY (`COPY ops/deploy /app/deploy`), so nothing
  *     between the repository and the running container spells the basename.
@@ -80,7 +80,7 @@ describe("the container seed config", () => {
 
   it("keeps the legacy HOME config under the name a 171-era tenant has", () => {
     // Not a seed and not ours to rename: this is the file the state-tree merge
-    // finds in `~/.openclaw` on an existing install. The name is the tenant's.
+    // finds in `~/.1p` on an existing install. The name is the tenant's.
     expect(dockerSetup).toMatch(/const HOME_CONFIG_FILE = path\.join\(CONFIG_DIR, "openclaw\.json"\)/u);
   });
 

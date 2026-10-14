@@ -32,7 +32,7 @@ vi.mock("../../runtime/src/agents/tools/policy/session-loaded-tools.js", () => (
 vi.mock("../../runtime/src/agents/tools/policy/allowlist.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../runtime/src/agents/tools/policy/allowlist.js")>();
-  const { resolveTools } = await import("easy/plugin-sdk/tool-policy");
+  const { resolveTools } = await import("player-one/plugin-sdk/tool-policy");
   return {
     ...actual,
     readAgentToolAllowlist: async (agentId: string) =>

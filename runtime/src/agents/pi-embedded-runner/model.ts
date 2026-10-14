@@ -1,7 +1,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
-import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../../canon/easy-voice.js";
-import type { EasyConfig } from "../../config/config.js";
+import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../../canon/player-one-voice.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.js";
 import {
   clearProviderRuntimeHookCache,
@@ -9,7 +9,7 @@ import {
   runProviderDynamicModel,
   normalizeProviderResolvedModelWithPlugin,
 } from "../../plugins/provider-runtime.js";
-import { resolveEasyCodingAgentDir } from "../agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { buildModelAliasLines } from "../model-alias-lines.js";
 import { isSecretRefHeaderValueMarker } from "../model-auth-markers.js";
@@ -73,7 +73,7 @@ function sanitizeModelHeaders(
 function normalizeResolvedModel(params: {
   provider: string;
   model: Model<Api>;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir?: string;
   runtimeHooks?: ProviderRuntimeHooks;
 }): Model<Api> {
@@ -124,7 +124,7 @@ function findInlineModelMatch(params: {
 export { buildModelAliasLines };
 
 function resolveConfiguredProviderConfig(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   provider: string,
 ): InlineProviderConfig | undefined {
   const configuredProviders = cfg?.models?.providers;
@@ -228,7 +228,7 @@ function resolveExplicitModelWithRegistry(params: {
   provider: string;
   modelId: string;
   modelRegistry: ModelRegistry;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir?: string;
   runtimeHooks?: ProviderRuntimeHooks;
 }): { kind: "resolved"; model: Model<Api> } | { kind: "suppressed" } | undefined {
@@ -299,7 +299,7 @@ function resolvePluginDynamicModelWithRegistry(params: {
   provider: string;
   modelId: string;
   modelRegistry: ModelRegistry;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir?: string;
   runtimeHooks?: ProviderRuntimeHooks;
 }): Model<Api> | undefined {
@@ -338,7 +338,7 @@ function resolvePluginDynamicModelWithRegistry(params: {
 function resolveConfiguredFallbackModel(params: {
   provider: string;
   modelId: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir?: string;
   runtimeHooks?: ProviderRuntimeHooks;
 }): Model<Api> | undefined {
@@ -388,7 +388,7 @@ export function resolveModelWithRegistry(params: {
   provider: string;
   modelId: string;
   modelRegistry: ModelRegistry;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir?: string;
   runtimeHooks?: ProviderRuntimeHooks;
 }): Model<Api> | undefined {
@@ -415,7 +415,7 @@ export function resolveModel(
   provider: string,
   modelId: string,
   agentDir: string | undefined,
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   options: {
     authStorage?: AuthProfilesCredentialStore;
     modelRegistry: DiscoveredModelRegistry;
@@ -427,7 +427,7 @@ export function resolveModel(
   authStorage: AuthProfilesCredentialStore;
   modelRegistry: DiscoveredModelRegistry;
 } {
-  const resolvedAgentDir = agentDir ?? resolveEasyCodingAgentDir();
+  const resolvedAgentDir = agentDir ?? resolvePlayerOneCodingAgentDir();
   const authStorage = options.authStorage ?? discoverAuthStorage(resolvedAgentDir);
   const modelRegistry = options.modelRegistry;
   if (isVoiceOnlyProvider(provider)) {
@@ -456,7 +456,7 @@ export async function resolveModelAsync(
   provider: string,
   modelId: string,
   agentDir?: string,
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
   options?: {
     authStorage?: AuthProfilesCredentialStore;
     modelRegistry?: DiscoveredModelRegistry;
@@ -469,10 +469,10 @@ export async function resolveModelAsync(
   authStorage: AuthProfilesCredentialStore;
   modelRegistry: DiscoveredModelRegistry;
 }> {
-  const resolvedAgentDir = agentDir ?? resolveEasyCodingAgentDir();
+  const resolvedAgentDir = agentDir ?? resolvePlayerOneCodingAgentDir();
   const authStorage = options?.authStorage ?? discoverAuthStorage(resolvedAgentDir);
   const modelRegistry = options?.modelRegistry ?? (await discoverModels(authStorage, resolvedAgentDir));
-  // Easy Provider only transcribes voice: no chat turn, fallback or pick runs on it.
+  // Player One Provider only transcribes voice: no chat turn, fallback or pick runs on it.
   if (isVoiceOnlyProvider(provider)) {
     return { error: voiceOnlyProviderRefusal(provider), authStorage, modelRegistry };
   }
@@ -550,15 +550,15 @@ export async function resolveModelAsync(
 const LOCAL_PROVIDER_HINTS: Record<string, string> = {
   ollama:
     "Ollama requires authentication to be registered as a provider. " +
-    'Set OLLAMA_API_KEY="ollama-local" (any value works) or run "openclaw configure". ' +
+    'Set OLLAMA_API_KEY="ollama-local" (any value works) or run "1p configure". ' +
     "See: https://docs.openclaw.ai/providers/ollama",
   vllm:
     "vLLM requires authentication to be registered as a provider. " +
-    'Set VLLM_API_KEY (any value works) or run "openclaw configure". ' +
+    'Set VLLM_API_KEY (any value works) or run "1p configure". ' +
     "See: https://docs.openclaw.ai/providers/vllm",
 };
 
-function buildUnknownModelError(provider: string, modelId: string, cfg?: EasyConfig): string {
+function buildUnknownModelError(provider: string, modelId: string, cfg?: PlayerOneConfig): string {
   const suppressed = buildSuppressedBuiltInModelError({
     provider,
     id: modelId,

@@ -19,14 +19,14 @@
  */
 import { describe, it, expect } from "vitest";
 import { ENGRAM_NATIVE_TOOL_NAMES } from "../../runtime/src/engram/runtime-policy.js";
-import { resolveTools } from "easy/plugin-sdk/tool-policy";
+import { resolveTools } from "player-one/plugin-sdk/tool-policy";
 import {
   MAIN_EXTRA_TOOLS,
   COORDINATOR_TOOLS,
   WORKER_TOOLS,
   SUPPORT_TOOLS,
   SANDBOX_BUILTINS,
-} from "easy/plugin-sdk/tool-policy";
+} from "player-one/plugin-sdk/tool-policy";
 import {
   TOOLS_COMMUNICATION,
   TOOLS_ANY_ACTIVE,
@@ -45,7 +45,7 @@ import {
   TOOLS_FLOW_RUN_INSPECT,
   TOOLS_DYNAMIC_AUTHORING,
   TOOLS_MODELS_ROUTING,
-} from "easy/plugin-sdk/tool-policy";
+} from "player-one/plugin-sdk/tool-policy";
 import { getTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { getToolset } from "../../runtime/src/agents/tools/registry/toolsets.js";
 
@@ -474,7 +474,7 @@ describe("agent tool allowlists", () => {
   });
 
   describe("ACP coding harness", () => {
-    it("keeps ACP launch permission separate from Easy-agent messaging", () => {
+    it("keeps ACP launch permission separate from Player One-agent messaging", () => {
       expect(TOOLS_ACP_HARNESS).toEqual(["oc_sessions_spawn"]);
       expect(MAIN_EXTRA_TOOLS).toContain("oc_sessions_spawn");
       expect(COORDINATOR_TOOLS).toContain("oc_sessions_spawn");

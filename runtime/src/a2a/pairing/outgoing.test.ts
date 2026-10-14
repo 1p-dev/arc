@@ -91,7 +91,7 @@ beforeEach(() => {
 
 afterEach(() => {
   env.dispose();
-  delete process.env.EASY_GATEWAY_PUBLIC_URL;
+  delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
 });
 
 describe("what the requester does with a reply it cannot trust", () => {
@@ -219,7 +219,7 @@ describe("what the requester does with a reply it cannot trust", () => {
 
 describe("the secret this side mints", () => {
   it("never crosses: the request carries nothing of it, and the proof is a MAC and not the secret", async () => {
-    process.env.EASY_GATEWAY_PUBLIC_URL = "https://asking.example";
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://asking.example";
     const owner = honestOwner();
     const started = await start(owner.transport);
     const code = shownCode(started.request.requestId);
@@ -301,13 +301,13 @@ describe("the secret this side mints", () => {
   });
 
   it("proves over the return address it SENT, so a reconfigured public URL does not read as an attack", async () => {
-    process.env.EASY_GATEWAY_PUBLIC_URL = "https://asking.example";
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://asking.example";
     const owner = honestOwner();
     const started = await start(owner.transport);
     expect(owner.bodies.request[0].returnOrigin).toBe("https://asking.example");
     expect(owner.enter(shownCode(started.request.requestId))).toBe(true);
 
-    process.env.EASY_GATEWAY_PUBLIC_URL = "https://moved.example";
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://moved.example";
     const claimed = await claimOutgoingPairingRequest({
       requestId: started.request.requestId,
       caller: HUMAN,

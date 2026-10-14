@@ -1,4 +1,4 @@
-import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import type { DomainEvent, DomainEventSink } from "../infra/domain-events/types.js";
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import type { PluginLogger } from "../plugins/types.js";

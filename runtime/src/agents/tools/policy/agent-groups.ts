@@ -8,7 +8,7 @@ import {
 /**
  * Agent tool groups.
  *
- * Groups are named templates that resolve to an Easy tool config
+ * Groups are named templates that resolve to a Player One tool config
  * (`{ profile, allow, alsoAllow, deny }`). Assigning an agent to a group is the
  * primary way to scope its tools. Per-agent overrides (alsoAllow/deny on
  * top of the group) let operators add or remove individual tools without
@@ -18,7 +18,7 @@ import {
  * - Group definitions live in this file.
  * - Per-agent group + override assignment lives in plugin-state.json
  *   under `toolConfig[agentId]` (see agent-tool-config.ts).
- * - Resolved tool config is written to openclaw.json as
+ * - Resolved tool config is written to 1p.json as
  *   `agents.list[i].tools`.
  *
  * Adding a group: add an entry to GROUP_DEFINITIONS. Existing agents in
@@ -37,7 +37,7 @@ export type ToolGroup =
   | "support"
   | "passthrough";
 
-/** Resolved Easy tool config shape written to agents.list[i].tools. */
+/** Resolved Player One tool config shape written to agents.list[i].tools. */
 export type ResolvedToolConfig = {
   profile?: string;
   allow?: string[];
@@ -55,7 +55,7 @@ export type ResolvedToolConfig = {
 type GroupDefinition = {
   label: string;
   description: string;
-  /** Base Easy profile, if any. */
+  /** Base Player One profile, if any. */
   profile?: string;
   /** Exclusive allowlist. Use this when the group has no base profile. */
   allow?: string[];
@@ -116,7 +116,7 @@ const GROUP_DEFINITIONS: Record<ToolGroup, GroupDefinition> = {
   },
   engram: {
     label: "Engram",
-    description: "Reserved Memory Space sleep agent. Easy supplies and clamps its complete native tool surface.",
+    description: "Reserved Memory Space sleep agent. Player One supplies and clamps its complete native tool surface.",
     allow: [],
     alsoAllow: [],
     deny: [],
@@ -126,9 +126,9 @@ const GROUP_DEFINITIONS: Record<ToolGroup, GroupDefinition> = {
     label: "Support (public)",
     description:
       "Reduced toolset for customer-facing agents. No shell execution, file mutation, agent/job control or internal search. Non-sandboxed support agents retain caller-scoped exec recovery.",
-    // SUPPORT_TOOLS contains at least one core tool (`read`), so Easy
+    // SUPPORT_TOOLS contains at least one core tool (`read`), so Player One
     // treats this as an exclusive allowlist -- anything not listed is
-    // implicitly denied (see openclaw/src/agents/tool-policy.ts, the
+    // implicitly denied (see player-one/src/agents/tool-policy.ts, the
     // "strippedAllowlist" guard). No explicit deny list needed.
     allow: SUPPORT_TOOLS,
     alsoAllow: [],
@@ -186,7 +186,7 @@ export function isKnownGroup(group: string): group is ToolGroup {
 
 /**
  * Resolve a group + per-agent overrides to a concrete tool config ready to
- * persist to openclaw.json.
+ * persist to 1p.json.
  *
  * Rules:
  * - Start from the group's profile / allow / alsoAllow / deny.

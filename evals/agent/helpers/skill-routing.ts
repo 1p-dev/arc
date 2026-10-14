@@ -1,4 +1,4 @@
-import type { Trace, TraceCollector } from "easy-test";
+import type { Trace, TraceCollector } from "player-one-test";
 
 export function loadedSkillIndex(trace: Trace, skill: string): number {
   return trace.events.findIndex(

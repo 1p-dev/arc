@@ -1,8 +1,8 @@
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
-import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
-import { normalizeProviderId, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
-import { fetchKimiCodeUsage } from "easy/plugin-sdk/provider-usage";
-import { isRecord } from "easy/plugin-sdk/text-runtime";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
+import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
+import { normalizeProviderId, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
+import { fetchKimiCodeUsage } from "player-one/plugin-sdk/provider-usage";
+import { isRecord } from "player-one/plugin-sdk/text-runtime";
 import { applyKimiCodeConfig } from "./onboard.js";
 import { buildKimiCodingProvider, KIMI_BASE_URL, kimiCodingDefaultModelRef } from "./provider-catalog.js";
 

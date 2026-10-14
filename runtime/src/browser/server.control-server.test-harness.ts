@@ -55,10 +55,10 @@ export function getBrowserControlServerBaseUrl(): string {
 
 export function restoreGatewayPortEnv(prevGatewayPort: string | undefined): void {
   if (prevGatewayPort === undefined) {
-    delete process.env.EASY_GATEWAY_PORT;
+    delete process.env.PLAYER_ONE_GATEWAY_PORT;
     return;
   }
-  process.env.EASY_GATEWAY_PORT = prevGatewayPort;
+  process.env.PLAYER_ONE_GATEWAY_PORT = prevGatewayPort;
 }
 
 export function setBrowserControlServerCreateTargetId(targetId: string | null): void {
@@ -186,7 +186,7 @@ export function getChromeMcpMocks(): Record<string, MockFn> {
   return chromeMcpMocks as unknown as Record<string, MockFn>;
 }
 
-const chromeUserDataDir = vi.hoisted(() => ({ dir: "/tmp/openclaw" }));
+const chromeUserDataDir = vi.hoisted(() => ({ dir: "/tmp/player-one" }));
 installChromeUserDataDirHooks(chromeUserDataDir);
 
 type BrowserServerModule = typeof import("./server.js");
@@ -269,7 +269,7 @@ export function getLaunchCalls() {
 vi.mock("./chrome.js", () => ({
   isChromeCdpReady: vi.fn(async () => state.reachable),
   isChromeReachable: vi.fn(async () => state.reachable),
-  launchEasyChrome: vi.fn(async (_resolved: unknown, profile: { cdpPort: number }) => {
+  launchPlayerOneChrome: vi.fn(async (_resolved: unknown, profile: { cdpPort: number }) => {
     launchCalls.push({ port: profile.cdpPort });
     state.reachable = true;
     return {
@@ -283,10 +283,10 @@ vi.mock("./chrome.js", () => ({
   }),
   // A profile nothing has launched owns nothing: the launch path consults the
   // profile's durable owner before starting a browser (#847).
-  readDurableEasyChromeOwner: vi.fn(() => null),
-  resolveEasyUserDataDir: vi.fn(() => chromeUserDataDir.dir),
-  stopDurableEasyChromeOwner: vi.fn(async () => false),
-  stopEasyChrome: vi.fn(async () => {
+  readDurablePlayerOneChromeOwner: vi.fn(() => null),
+  resolvePlayerOneUserDataDir: vi.fn(() => chromeUserDataDir.dir),
+  stopDurablePlayerOneChromeOwner: vi.fn(async () => false),
+  stopPlayerOneChrome: vi.fn(async () => {
     state.reachable = false;
   }),
 }));
@@ -389,14 +389,14 @@ export async function resetBrowserControlServerTestContext(): Promise<void> {
   state.testPort = await getFreePort();
   state.cdpBaseUrl = `http://127.0.0.1:${state.testPort + 9}`;
   state.cfgProfiles = defaultProfilesForState(state.testPort);
-  state.prevGatewayPort = process.env.EASY_GATEWAY_PORT;
-  process.env.EASY_GATEWAY_PORT = String(state.testPort - 2);
+  state.prevGatewayPort = process.env.PLAYER_ONE_GATEWAY_PORT;
+  process.env.PLAYER_ONE_GATEWAY_PORT = String(state.testPort - 2);
   // Avoid flaky auth coupling: some suites temporarily set runtime env auth
   // which would make the browser control server require auth.
-  state.prevGatewayToken = process.env.EASY_GATEWAY_TOKEN;
-  state.prevGatewayPassword = process.env.EASY_GATEWAY_PASSWORD;
-  delete process.env.EASY_GATEWAY_TOKEN;
-  delete process.env.EASY_GATEWAY_PASSWORD;
+  state.prevGatewayToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
+  state.prevGatewayPassword = process.env.PLAYER_ONE_GATEWAY_PASSWORD;
+  delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
+  delete process.env.PLAYER_ONE_GATEWAY_PASSWORD;
 }
 
 export function restoreGatewayAuthEnv(
@@ -404,14 +404,14 @@ export function restoreGatewayAuthEnv(
   prevGatewayPassword: string | undefined,
 ): void {
   if (prevGatewayToken === undefined) {
-    delete process.env.EASY_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
   } else {
-    process.env.EASY_GATEWAY_TOKEN = prevGatewayToken;
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = prevGatewayToken;
   }
   if (prevGatewayPassword === undefined) {
-    delete process.env.EASY_GATEWAY_PASSWORD;
+    delete process.env.PLAYER_ONE_GATEWAY_PASSWORD;
   } else {
-    process.env.EASY_GATEWAY_PASSWORD = prevGatewayPassword;
+    process.env.PLAYER_ONE_GATEWAY_PASSWORD = prevGatewayPassword;
   }
 }
 

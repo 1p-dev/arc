@@ -6,7 +6,7 @@ import { ensureAuthProfileStore, type AuthProfileStore } from "../agents/auth-pr
 import {
   clearConfigCache,
   loadConfig,
-  type EasyConfig,
+  type PlayerOneConfig,
   readConfigFileSnapshotForWrite,
   writeConfigFile,
 } from "../config/config.js";
@@ -24,13 +24,13 @@ import {
 // Disable the HOME-canonical single-store collapse so resolveAuthStorePath honours
 // the per-test temp agentDir; the decision is cached per-process, so set it before
 // the first path resolution. Mirrors the sibling per-agent-store tests.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const OPENAI_ENV_KEY_REF = { source: "env", provider: "default", id: "OPENAI_API_KEY" } as const;
 const allowInsecureTempSecretFile = process.platform === "win32";
 
-function asConfig(value: unknown): EasyConfig {
-  return value as EasyConfig;
+function asConfig(value: unknown): PlayerOneConfig {
+  return value as PlayerOneConfig;
 }
 
 /**
@@ -42,7 +42,7 @@ function asConfig(value: unknown): EasyConfig {
  * fixtures therefore establish the same provenance a real caller has instead
  * of writing naked literals.
  */
-async function writeConfigAsCaller(next: EasyConfig): Promise<void> {
+async function writeConfigAsCaller(next: PlayerOneConfig): Promise<void> {
   const { writeOptions } = await readConfigFileSnapshotForWrite();
   await writeConfigFile(next, writeOptions);
 }
@@ -74,7 +74,7 @@ describe("secrets runtime snapshot integration", () => {
         },
       }),
       env: { OPENAI_API_KEY: "sk-runtime" },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () =>
         loadAuthStoreWithProfiles({
           "openai:default": {
@@ -88,7 +88,7 @@ describe("secrets runtime snapshot integration", () => {
     activateSecretsRuntimeSnapshot(prepared);
 
     expect(loadConfig().models?.providers?.openai?.apiKey).toBe("sk-runtime");
-    expect(ensureAuthProfileStore("/tmp/openclaw-agent-main").profiles["openai:default"]).toMatchObject({
+    expect(ensureAuthProfileStore("/tmp/player-one-agent-main").profiles["openai:default"]).toMatchObject({
       type: "api_key",
       key: "sk-runtime",
     });
@@ -98,8 +98,8 @@ describe("secrets runtime snapshot integration", () => {
     if (os.platform() === "win32") {
       return;
     }
-    await withTempHome("easy-secrets-runtime-write-", async (home) => {
-      const configDir = path.join(home, ".openclaw");
+    await withTempHome("player-one-secrets-runtime-write-", async (home) => {
+      const configDir = path.join(home, ".1p");
       const secretFile = path.join(configDir, "secrets.json");
       const agentDir = path.join(configDir, "agents", "main", "agent");
       const authStorePath = path.join(agentDir, "auth-profiles.json");
@@ -177,7 +177,7 @@ describe("secrets runtime snapshot integration", () => {
   });
 
   it("delegates every runtime config refresh to the installed gateway handler", async () => {
-    await withTempHome("easy-secrets-runtime-channel-write-", async () => {
+    await withTempHome("player-one-secrets-runtime-channel-write-", async () => {
       const initialConfig = asConfig({ channels: {} });
       const activate = async () => {
         activateSecretsRuntimeSnapshot(
@@ -189,13 +189,13 @@ describe("secrets runtime snapshot integration", () => {
         );
       };
       const configRefresh = vi.fn<
-        (params: { previousSourceConfig: EasyConfig; sourceConfig: EasyConfig }) => Promise<boolean>
+        (params: { previousSourceConfig: PlayerOneConfig; sourceConfig: PlayerOneConfig }) => Promise<boolean>
       >(async () => true);
       // The handler receives the config as committed, so it also carries the
       // writer's `meta` stamp and the defaults validation filled in. Assert the
       // caller's own change reached the handler rather than pinning the exact
       // document, which would just re-encode today's bookkeeping.
-      const expectRefreshedWith = (previous: EasyConfig, written: EasyConfig) => {
+      const expectRefreshedWith = (previous: PlayerOneConfig, written: PlayerOneConfig) => {
         expect(configRefresh).toHaveBeenCalledTimes(1);
         const call = configRefresh.mock.calls[0]?.[0];
         expect(call).toBeDefined();
@@ -249,8 +249,8 @@ describe("secrets runtime snapshot integration", () => {
     // the first write is a create, not a stale overwrite. Refusing it strands
     // the instance, because the reload the conflict message asks for reads the
     // same absent file and fails identically, so no retry can succeed (#450).
-    await withTempHome("easy-secrets-runtime-first-create-", async (home) => {
-      const configPath = path.join(home, ".openclaw", "openclaw.json");
+    await withTempHome("player-one-secrets-runtime-first-create-", async (home) => {
+      const configPath = path.join(home, ".1p", "1p.json");
       await fs.mkdir(path.dirname(configPath), { recursive: true });
       await expect(fs.stat(configPath)).rejects.toThrow();
 
@@ -280,11 +280,11 @@ describe("secrets runtime snapshot integration", () => {
     // path falls outside `channels.` and falls back to a full restart, so what
     // this handler receives decides restart-vs-hot-reload for every channel
     // edit an operator makes.
-    await withTempHome("easy-secrets-runtime-reload-diff-", async () => {
+    await withTempHome("player-one-secrets-runtime-reload-diff-", async () => {
       const seed = asConfig({ channels: { slack: { enabled: true } } });
       await writeConfigAsCaller(seed);
 
-      const activateFrom = async (config: EasyConfig) => {
+      const activateFrom = async (config: PlayerOneConfig) => {
         activateSecretsRuntimeSnapshot(
           await prepareSecretsRuntimeSnapshot({
             config,
@@ -302,7 +302,7 @@ describe("secrets runtime snapshot integration", () => {
       await writeConfigAsCaller({ ...loadConfig(), channels: { slack: { enabled: true } } });
       await activateFrom(getActiveSecretsRuntimeSnapshot()?.sourceConfig ?? loadConfig());
 
-      const seen: { previousSourceConfig: EasyConfig; sourceConfig: EasyConfig }[] = [];
+      const seen: { previousSourceConfig: PlayerOneConfig; sourceConfig: PlayerOneConfig }[] = [];
       setSecretsRuntimeConfigRefreshHandler(async (params) => {
         seen.push(params);
         return true;
@@ -324,8 +324,8 @@ describe("secrets runtime snapshot integration", () => {
     if (os.platform() === "win32") {
       return;
     }
-    await withTempHome("easy-secrets-runtime-refresh-fail-", async (home) => {
-      const configDir = path.join(home, ".openclaw");
+    await withTempHome("player-one-secrets-runtime-refresh-fail-", async (home) => {
+      const configDir = path.join(home, ".1p");
       const secretFile = path.join(configDir, "secrets.json");
       const agentDir = path.join(configDir, "agents", "main", "agent");
       const authStorePath = path.join(agentDir, "auth-profiles.json");
@@ -422,7 +422,7 @@ describe("secrets runtime snapshot integration", () => {
   });
 
   it("activates a degraded web runtime snapshot when reload introduces an unresolved web ref", async () => {
-    await withTempHome("easy-secrets-runtime-web-reload-lkg-", async (home) => {
+    await withTempHome("player-one-secrets-runtime-web-reload-lkg-", async (home) => {
       const prepared = await prepareSecretsRuntimeSnapshot({
         config: asConfig({
           tools: {
@@ -439,7 +439,7 @@ describe("secrets runtime snapshot integration", () => {
         env: {
           WEB_SEARCH_GEMINI_API_KEY: "web-search-gemini-runtime-key",
         },
-        agentDirs: ["/tmp/openclaw-agent-main"],
+        agentDirs: ["/tmp/player-one-agent-main"],
         loadAuthStore: () => ({ version: 1, profiles: {} }),
       });
 
@@ -495,8 +495,8 @@ describe("secrets runtime snapshot integration", () => {
       );
 
       const persistedConfig = JSON.parse(
-        await fs.readFile(path.join(home, ".openclaw", "openclaw.json"), "utf8"),
-      ) as EasyConfig;
+        await fs.readFile(path.join(home, ".1p", "1p.json"), "utf8"),
+      ) as PlayerOneConfig;
       const persistedGoogleWebSearchConfig = persistedConfig.plugins?.entries?.google?.config as
         | { webSearch?: { apiKey?: unknown } }
         | undefined;
@@ -509,9 +509,9 @@ describe("secrets runtime snapshot integration", () => {
   }, 180_000);
 
   it("recomputes config-derived agent dirs when refreshing active secrets runtime snapshots", async () => {
-    await withTempHome("easy-secrets-runtime-agent-dirs-", async (home) => {
-      const mainAgentDir = path.join(home, ".openclaw", "agents", "main", "agent");
-      const opsAgentDir = path.join(home, ".openclaw", "agents", "ops", "agent");
+    await withTempHome("player-one-secrets-runtime-agent-dirs-", async (home) => {
+      const mainAgentDir = path.join(home, ".1p", "agents", "main", "agent");
+      const opsAgentDir = path.join(home, ".1p", "agents", "ops", "agent");
       await fs.mkdir(mainAgentDir, { recursive: true });
       await fs.mkdir(opsAgentDir, { recursive: true });
       await fs.writeFile(

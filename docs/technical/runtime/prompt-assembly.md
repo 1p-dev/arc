@@ -29,7 +29,7 @@ The runtime fires `before_prompt_build` twice per turn, and one callback handles
 | Section | Block | Fed by |
 |---|---|---|
 | Force-loaded skill bodies, then `## Available Skills` | shared | skills common to every ordinary role |
-| `## System paths`, `## What survives a restart` | shared | state dir, config file, tools dir, `EASY_PUBLIC_URL` |
+| `## System paths`, `## What survives a restart` | shared | state dir, config file, tools dir, `PLAYER_ONE_PUBLIC_URL` |
 | `## Mid-turn messages` | runtime | `buildMidTurnSteeringPromptSection` |
 | Role force-loads, then `## Additional Skills` | terminal | role, project, channel and session skills |
 | Update directive | terminal | the update gate, default agent only |
@@ -48,7 +48,7 @@ The runtime fires `before_prompt_build` twice per turn, and one callback handles
 | Job context | model tail | the active job, orchestration agents |
 | Interrupts, in this order: open flow asks, open operator questions, recent large uploads, the low-disk safeguard directive and skill body, then the loop-break warning last | model tail (the asks, uploads and safeguard since v0.3.257, #867) | Flowdown pending asks, the operator channel's unanswered questions, the large-upload tracker, the cached safeguard state (default agent only), the failure-loop tracker |
 
-The per-computer Sidekick lines are not in the prompt at all. A chat reads them in its transcript, as typed `rider-mode-changed` system entries written only when a line changes for that chat: its first turn, a connect, a disconnect or a change of access (`runtime/src/agents/prompt/rider-lines.ts`, `runtime/src/infra/rider-session-lines.ts`, #810).
+The per-computer Sidekick lines are not in the prompt at all. A chat reads them in its transcript, as typed `sidekick-mode-changed` system entries written only when a line changes for that chat: its first turn, a connect, a disconnect or a change of access (`runtime/src/agents/prompt/sidekick-lines.ts`, `runtime/src/infra/sidekick-session-lines.ts`, #810).
 
 Two exceptions. A sandboxed agent's role skills move into the shared block, ahead of host guidance, so the sandbox kernel keeps its authority. And nothing on the model tail enters the system prompt at all: each part moves within a chat (job context whenever a task transitions, the surfaces on every attach and detach, the component versions with the voice tunnel, the safeguard with disk state), and anything moving inside the cached prefix invalidates everything behind it.
 
@@ -106,7 +106,7 @@ Two provider families are served by one order. One reuses exact token prefixes, 
 
 The message breakpoint follows two rules on the Anthropic wire. The copy of the model tail that a call introduces is marked ephemeral for that call only, so the final breakpoint sits on the operator's message on that call and on the last tool result after it; the tools and system breakpoints do not move. And a breakpoint never stays on a promoted system entry. For a model whose catalogue row sets `systemRoleMessages`, a run of typed entries that follows a user turn and precedes an assistant turn, or ends the request, goes out as `role: "system"` (`promoteTaggedAnthropicSystemRoleMessages` in `runtime/src/agents/pi-embedded-runner/anthropic-stream-wrappers.ts`). Since v0.3.275 a breakpoint on those messages moves, with its TTL, onto the last block of the user turn they follow. A promoted message's role is decided afresh on each request by what follows it, and a breakpoint on it wrote cache the next request never read; the user turn before it is sent the same way by every later request, so a run woken by a teammate's reply, a job completion or a timer caches through that turn and the next run reads it back.
 
-A temporary experiment switch, `OPENCLAW_HIDE_PROMPT_CATALOGUES`, renders every hint table empty and leaves force-loaded content untouched; everything the tables list stays reachable through search.
+A temporary experiment switch, `PLAYER_ONE_HIDE_PROMPT_CATALOGUES`, renders every hint table empty and leaves force-loaded content untouched; everything the tables list stays reachable through search.
 
 ## Reading a real prompt
 

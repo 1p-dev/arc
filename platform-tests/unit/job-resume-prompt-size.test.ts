@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { buildJobResumePrompt, buildJobSystemPrompt } from "../../runtime/src/jobs/model/prompt.js";
 import type { Job, Run, Task } from "../../runtime/src/orchestration/types.js";
 
@@ -66,14 +66,14 @@ function buildPendingTask(index: number): Task {
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "job-resume-prompt-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
+  closePlayerOneDb();
   closeDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });

@@ -1,11 +1,11 @@
-import { createAccountStatusSink } from "easy/plugin-sdk/channel-lifecycle";
+import { createAccountStatusSink } from "player-one/plugin-sdk/channel-lifecycle";
 import { probeZalo } from "./probe.js";
 import { resolveZaloProxyFetch } from "./proxy.js";
-import { PAIRING_APPROVED_MESSAGE, type ChannelPlugin, type EasyConfig } from "./runtime-api.js";
+import { PAIRING_APPROVED_MESSAGE, type ChannelPlugin, type PlayerOneConfig } from "./runtime-api.js";
 import { normalizeSecretInputString } from "./secret-input.js";
 import { sendMessageZalo } from "./send.js";
 
-export async function notifyZaloPairingApproval(params: { cfg: EasyConfig; id: string }) {
+export async function notifyZaloPairingApproval(params: { cfg: PlayerOneConfig; id: string }) {
   const { resolveZaloAccount } = await import("./accounts.js");
   const account = resolveZaloAccount({ cfg: params.cfg });
   if (!account.token) {

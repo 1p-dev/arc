@@ -1,4 +1,4 @@
-import type { ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import type { ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 
 export const OPENAI_CODEX_BASE_URL = "https://chatgpt.com/backend-api";
 

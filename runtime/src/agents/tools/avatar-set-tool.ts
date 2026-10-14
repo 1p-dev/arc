@@ -9,7 +9,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
-import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { normaliseAvatarImage } from "../avatar-upload.js";
@@ -38,7 +38,7 @@ const AvatarSetInput = {
 
 async function readConfig(): Promise<Record<string, any> | null> {
   try {
-    return composeAgentsIntoConfig(JSON.parse(await fs.readFile(resolveEasyConfigPath(), "utf-8")));
+    return composeAgentsIntoConfig(JSON.parse(await fs.readFile(resolvePlayerOneConfigPath(), "utf-8")));
   } catch {
     return null;
   }
@@ -53,7 +53,7 @@ function findAgent(config: Record<string, any>, agentId: string): Record<string,
 }
 
 function resolveWorkspace(agent: Record<string, any>, agentId: string): string {
-  return typeof agent.workspace === "string" ? agent.workspace : path.join(resolveEasyWorkspacesDir(), agentId);
+  return typeof agent.workspace === "string" ? agent.workspace : path.join(resolvePlayerOneWorkspacesDir(), agentId);
 }
 
 async function downloadImage(url: string): Promise<Buffer> {

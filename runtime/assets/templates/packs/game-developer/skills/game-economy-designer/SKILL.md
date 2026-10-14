@@ -2,7 +2,7 @@
 name: game-economy-designer
 parent: game-design-core
 description: "The economy as one resource graph: where the real faucet hides, power-matching sources to sinks, the destruction lever, and a tuning sheet that propagates."
-metadata: {"easy": {"emoji": "💰", "always": false}}
+metadata: {"player-one": {"emoji": "💰", "always": false}}
 disable-model-invocation: true
 ---
 

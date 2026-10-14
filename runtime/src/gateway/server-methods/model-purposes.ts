@@ -1,12 +1,12 @@
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
-import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import { getProvider } from "../../agents/providers/store.js";
 import { accountKindServed } from "../../agents/tools/model-billing.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
-import { EASY_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/easy-voice.js";
-import { resolveEasyStateDir } from "../../canon/paths.js";
+import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { type ModelKind, type SpeechRow, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
 import {
@@ -23,7 +23,7 @@ import {
   curatedRowsForProvider,
   isCuratedChatUnsupported,
 } from "../../catalog/curated-models.js";
-import { type EasyConfig, loadConfig } from "../../config/config.js";
+import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import type { VoiceModelsConfig } from "../../config/types.agent-defaults.js";
 import { type JudgementAccount, judgementAccountFor, judgementAdapterProviders } from "../../judge/service.js";
@@ -132,7 +132,7 @@ export type PurposeProvider = {
   provider: string;
   /** The id the setting uses for this provider, when it differs (memory calls Google `gemini`, web search calls xAI `grok`). */
   settingId?: string;
-  /** A display name, for a provider the catalogue has no file for (a web-search provider that runs no model), or Easy Provider's. */
+  /** A display name, for a provider the catalogue has no file for (a web-search provider that runs no model), or Player One Provider's. */
   label?: string;
   rows: PurposeRow[];
   /** The catalogue's default row for this purpose on this provider. */
@@ -167,12 +167,12 @@ export type ModelPurposesPayload = {
 
 /** What the answer reads besides the catalogue; tests replace these. */
 export type ModelPurposesDeps = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   hasProviderAuth: (provider: string) => boolean;
   isSwitchedOff: (provider: string) => boolean;
   voiceKeyProviders: () => ReadonlySet<string>;
   mediaProviders: () => MediaUnderstandingProvider[];
-  /** Providers holding a key the platform supplies: Easy Provider, when this instance has it. */
+  /** Providers holding a key the platform supplies: Player One Provider, when this instance has it. */
   platformProviders: () => readonly string[];
   voiceProviders: () => readonly string[];
   memoryEmbeddingProviders: () => readonly string[];
@@ -181,13 +181,13 @@ export type ModelPurposesDeps = {
   judgementAccount?: (provider: string) => JudgementAccount;
   /** The provider's account kind from its stored accounts (agents/tools/model-billing.ts). Absent: none is known. */
   accountKind?: (provider: string) => AccountKind | undefined;
-  webSearchProviders: (cfg: EasyConfig) => ReturnType<typeof listWebSearchProviders>;
-  activeWebSearchProvider: (cfg: EasyConfig) => string | undefined;
+  webSearchProviders: (cfg: PlayerOneConfig) => ReturnType<typeof listWebSearchProviders>;
+  activeWebSearchProvider: (cfg: PlayerOneConfig) => string | undefined;
 };
 
 function productionDeps(): ModelPurposesDeps {
   const cfg = loadConfig();
-  const agentDir = resolveEasyCodingAgentDir();
+  const agentDir = resolvePlayerOneCodingAgentDir();
   return {
     cfg,
     hasProviderAuth: (provider) => {
@@ -207,7 +207,7 @@ function productionDeps(): ModelPurposesDeps {
     },
     voiceKeyProviders: () => {
       try {
-        return new Set(listVoiceCredentials(resolveEasyStateDir()).map((credential) => credential.provider));
+        return new Set(listVoiceCredentials(resolvePlayerOneStateDir()).map((credential) => credential.provider));
       } catch {
         return new Set();
       }
@@ -460,8 +460,8 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const single = audioEntries.length === 1 && audioEntries[0]?.type !== "cli" ? audioEntries[0] : undefined;
   const audioProvider = single?.provider?.trim();
   const audioSaved = audioProvider ? single?.model?.trim() || defaultAudioModelFor(audioProvider) : undefined;
-  // Easy Provider (canon/easy-voice.ts), the provider holding the key the
-  // platform supplies, is listed FIRST, as "Easy Provider" with its "Included"
+  // Player One Provider (canon/player-one-voice.ts), the provider holding the key the
+  // platform supplies, is listed FIRST, as "Player One Provider" with its "Included"
   // label, and is the one in effect while the operator has chosen no provider:
   // it is what a recording then goes to (recording-transcriber.ts). It is never
   // an operator's account, so never "not connected"; without the platform's
@@ -486,10 +486,10 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const fileAnswer = (purpose: "transcription" | "audio-description"): PurposeAnswer => ({
     providers: transcribers
       .map((provider) =>
-        // Easy Provider's kind comes from the same rule as every other provider's: the platform supplying its key
+        // Player One Provider's kind comes from the same rule as every other provider's: the platform supplying its key
         // is the fact that makes it included, so its label reads "Included" through AccountKindLabel.
         isPlatform(provider)
-          ? entry(purpose, provider, { usable: true }, { label: EASY_VOICE_DISPLAY_NAME, ...platformKind })
+          ? entry(purpose, provider, { usable: true }, { label: PLAYER_ONE_VOICE_DISPLAY_NAME, ...platformKind })
           : onVoiceKey(provider)
             ? entry(purpose, provider, { usable: true }, ownKeyKind(provider))
             : entry(purpose, provider, accountFor(provider), accountsKind(provider)),
@@ -499,7 +499,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         if (audioProvider === provider.provider) {
           return withCurrent(purpose, provider, audioSaved);
         }
-        // No provider chosen: Easy Provider's default row is the one in effect.
+        // No provider chosen: Player One Provider's default row is the one in effect.
         if (!chosenProvider && isPlatform(provider.provider) && provider.default) {
           return withCurrent(purpose, provider, provider.default);
         }

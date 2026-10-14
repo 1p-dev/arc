@@ -31,7 +31,7 @@ describe("buildTelegramMessageContext implicitMention forum service messages", (
           ...(params.replyToMessageCaption != null ? { caption: params.replyToMessageCaption } : {}),
           from: {
             id: params.replyFromId ?? BOT_ID,
-            first_name: "OpenClaw",
+            first_name: "Player One",
             is_bot: params.replyFromIsBot ?? true,
           },
           ...params.replyToMessageExtra,

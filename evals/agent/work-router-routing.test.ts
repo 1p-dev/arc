@@ -6,7 +6,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestContext, teardownTestContext, type TestContext } from "easy-test";
+import { createTestContext, teardownTestContext, type TestContext } from "player-one-test";
 import { permanentlyDeleteTestChats } from "../../platform-tests/helpers/chat-trash.js";
 import { loadedSkillIndex, waitForSkillLoad } from "./helpers/skill-routing.js";
 
@@ -28,9 +28,9 @@ afterAll(async () => {
 
 describe("work-router recurring-work gate", () => {
   it("loads work-router before scheduling a daily email routine", async () => {
-    const projectId = process.env.EASY_TEST_PROJECT_ID?.trim();
+    const projectId = process.env.PLAYER_ONE_TEST_PROJECT_ID?.trim();
     if (!projectId) {
-      throw new Error("EASY_TEST_PROJECT_ID is required for live mai probes");
+      throw new Error("PLAYER_ONE_TEST_PROJECT_ID is required for live mai probes");
     }
 
     const sessionKey = `e2e:work-router-routing:${Date.now()}`;

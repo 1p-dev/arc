@@ -11,11 +11,11 @@
  *
  * The wiring -- the config reader, the outbound sender, the return adapters --
  * is still installed by `channels/operator/setup.ts` through the
- * `easy/plugin-sdk/easy-operator-channel` seam, because that file also drives
+ * `player-one/plugin-sdk/player-one-operator-channel` seam, because that file also drives
  * Flowdown's provider bus (chunk 17). This module stays pure and testable.
  *
  * Moved from the plugin in plugin-migration chunk 16 (`src/operatorChannel.ts`);
- * the bodies are the plugin's. `getDb` was the `easy-orchestration-db` seam's
+ * the bodies are the plugin's. `getDb` was the `player-one-orchestration-db` seam's
  * alias for `getOrchestrationDb`, kept as an alias here so the SQL below is
  * untouched.
  *
@@ -25,7 +25,7 @@
 
 import { randomBytes } from "node:crypto";
 import { getAgentProfile } from "../../agents/registry/profiles.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import type { InteractiveReply } from "../../interactive/payload.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -62,7 +62,7 @@ export type OperatorRequestSource =
   | { kind: "cron"; cronId: string }
   | { kind: "webhook"; webhookId: string }
   /**
-   * A coding harness the operator connected over MCP (planning/easy-mcp):
+   * A coding harness the operator connected over MCP (planning/player-one-mcp):
    * its contact in the directory and the name it goes by, both taken from the
    * API key the request arrived with and never from what it sent.
    */
@@ -89,7 +89,7 @@ export type OperatorAnswerSender = {
  * `open_chat`: clicking opens a fresh chat with `agentId` (defaults to the main
  * agent when omitted) and auto-sends `prompt` as the operator's first message.
  * `site_assist`: clicking opens the Help panel and auto-sends `prompt` in its
- * continual session. `open_path` navigates to an authenticated Easy page.
+ * continual session. `open_path` navigates to an authenticated Player One page.
  */
 export type OperatorRequestAction =
   | {
@@ -166,7 +166,7 @@ export type OperatorChannelTarget = Record<string, string>;
 export type OperatorChannelTargets = Record<string, OperatorChannelTarget[]>;
 
 /**
- * The address Easy reaches a configured operator target at, which is also the
+ * The address Player One reaches a configured operator target at, which is also the
  * name the channel's inbound messages give that conversation: the target's
  * first address field.
  *
@@ -237,7 +237,7 @@ function stringify(obj: Record<string, unknown>): OperatorChannelTarget {
 }
 
 /**
- * The outbound sender is injected so this module doesn't depend on Easy's
+ * The outbound sender is injected so this module doesn't depend on Player One's
  * gateway.send directly. plugin/index.ts wires it at init.
  */
 export type OperatorOutboundSender = (params: {
@@ -274,7 +274,7 @@ export type OperatorSourceCallback = (
 // ---------------------------------------------------------------------------
 //
 // Everything below is filled by one graph and read by another. The plugin
-// loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it with its own
+// loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it with its own
 // jiti instance, so outside a dist runtime this module is evaluated a second
 // time in a registry of its own -- and the split runs straight through the
 // operator channel: `channels/operator/setup.ts` installs the sender,
@@ -306,7 +306,7 @@ function defaultSourceCallbacks(): Map<string, OperatorSourceCallback> {
   return new Map<string, OperatorSourceCallback>([["agent", returnOperatorAnswerToChat]]);
 }
 
-const state = resolveGlobalSingleton<OperatorRegistryState>(Symbol.for("easy.operator-channel.registry"), () => ({
+const state = resolveGlobalSingleton<OperatorRegistryState>(Symbol.for("player-one.operator-channel.registry"), () => ({
   sender: null,
   configReader: null,
   sourceCallbacks: defaultSourceCallbacks(),
@@ -892,7 +892,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         // must NOT bind the conversation. A binding makes every future
         // plain message on that chat route into the plugin's
         // inbound_claim, which returns no-match for something that was
-        // never an operator_request -- surfacing Easy's fallback text
+        // never an operator_request -- surfacing Player One's fallback text
         // ("The bound plugin X did not handle this message") on every
         // unrelated reply the operator sends. Binding is only meaningful
         // when we are actively waiting for an operator to answer.
@@ -1518,7 +1518,7 @@ export type OperatorRequestCursor = { createdAt: string; id: string };
  * the order they were made, so a reader that polls sees each new request once.
  * The two orders differ on purpose: the bell and the Activity view read the
  * newest, and a harness catching up reads forward from its cursor
- * (planning/easy-mcp/README.md, `decisions_list`).
+ * (planning/player-one-mcp/README.md, `decisions_list`).
  */
 export function listOperatorRequests(
   params: {

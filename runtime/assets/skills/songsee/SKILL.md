@@ -6,7 +6,7 @@ tags: [audio, spectrogram, visualisation, analysis, sound]
 homepage: https://github.com/steipete/songsee
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "🌊",
         "requires": { "bins": ["songsee"] },

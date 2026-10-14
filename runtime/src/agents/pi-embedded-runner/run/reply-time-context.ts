@@ -1,11 +1,11 @@
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { areAgentTimeContextsInSameMinute, buildAgentRequestTimeContext } from "../../current-time.js";
 
-export const REPLY_TIME_CONTEXT_CUSTOM_TYPE = "openclaw.reply_time_context";
+export const REPLY_TIME_CONTEXT_CUSTOM_TYPE = "player-one.reply_time_context";
 
 const TIME_BEARING_CUSTOM_TYPES = new Set([
-  "openclaw.inbound_context",
-  "openclaw.mid_turn_message",
+  "player-one.inbound_context",
+  "player-one.mid_turn_message",
   REPLY_TIME_CONTEXT_CUSTOM_TYPE,
 ]);
 const AGENT_TIME_CONTEXT_PATTERN = /\[system\] time: [^\r\n]+? \[\/system\]/g;

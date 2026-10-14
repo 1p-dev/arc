@@ -5,7 +5,7 @@ color: emerald
 emoji: "🧷"
 vibe: Recover the proven transcript generation, preserve newer live generations, and never turn an uncertain probe into a deletion.
 metadata:
-  easy:
+  player-one:
     emoji: "🧷"
     always: false
 tier: core
@@ -21,10 +21,10 @@ disable-model-invocation: true
 | --- | --- | --- |
 | Transcript JSONLs | Message content and generation lineage | The session header `id` must match the filename generation ID. Reset, deleted and live variants can all belong to one chat lifetime. |
 | `sessions.db` through the runtime SessionStore | Current sessionKey to sessionId routing, runtime metadata and parent links | Use runtime session RPCs. Never read or edit a retired `sessions.json` file as current state. |
-| `$EASY_STATE_DIR/easy.db` | Active chat catalogue, project membership and immutable typed Trash records | `session_index`, `session_projects` and `trash_index` are runtime-owned. Use catalogue or Trash APIs and lifecycle RPCs. |
+| `$PLAYER_ONE_STATE_DIR/1p.db` | Active chat catalogue, project membership and immutable typed Trash records | `session_index`, `session_projects` and `trash_index` are runtime-owned. Use catalogue or Trash APIs and lifecycle RPCs. |
 | In-process binding cache | Current runtime transcript-path bindings | `oc_sessions_reload` clears it; `oc_sessions_repoint` clears it as part of an identity change. SIGUSR1 does not. |
 
-Search is a derived index rebuilt from transcripts and domain events. Chat-history paging offsets also live in `easy.db`, but remain a separate disposable cache. Restore leaves paging offsets intact; verified permanent purge removes offsets for every captured generation.
+Search is a derived index rebuilt from transcripts and domain events. Chat-history paging offsets also live in `1p.db`, but remain a separate disposable cache. Restore leaves paging offsets intact; verified permanent purge removes offsets for every captured generation.
 
 The old `session_index` and `trash_index` tables in `jobs/orchestration.db` are rollback evidence after migration, not live catalogue authority. The orchestration DB still owns unrelated job data. Do not repair a chat by writing its legacy catalogue rows.
 
@@ -49,7 +49,7 @@ If ordinary permanent deletion finds that the session key now belongs to a diffe
 - `oc_sessions_restore_from_archive({ key, archive, sessionId })` verifies an archived JSONL header, renames that exact generation into place and adopts it. It rolls the rename back if the runtime write fails.
 - `oc_sessions_restore_from_trash({ key })` restores the complete immutable Trash subtree, including child chats and parent links.
 - `oc_sessions_delete({ key })` moves the complete chat tree to Trash. `mode: "permanent"` is irreversible and requires verified deletion of every captured generation before Trash markers are removed. Use `mode: "force_permanent"` only after the operator explicitly approves deleting a broken Trash record; it preserves any different current generation at the same key.
-- `oc_session_index_repair({ apply: false })` repairs only an existing easy.db catalogue row whose sessionId is empty while `sessions.db` names a non-empty generation and its JSONL is proven present. Dry-run first.
+- `oc_session_index_repair({ apply: false })` repairs only an existing 1p.db catalogue row whose sessionId is empty while `sessions.db` names a non-empty generation and its JSONL is proven present. Dry-run first.
 - `oc_sessions_find_reset_stubs` finds runtime generations that are valid but contain only reset or model-switch directives and pairs them with a likely reset archive.
 - `oc_sessions_reload` clears the binding cache when disk and databases agree but messages still land in an old transcript.
 
@@ -71,7 +71,7 @@ Run `oc_sessions_find_reset_stubs`, inspect the proposed archive header and a fe
 
 ## Catalogue-only repair
 
-Use `oc_session_index_repair` when the easy.db catalogue row exists but its sessionId is empty. It compares against `sessions.db` through SessionStore, proves the target JSONL is a regular file and updates only the existing catalogue row. It leaves runtime routing, transcripts, Trash proofs and history paging offsets unchanged.
+Use `oc_session_index_repair` when the 1p.db catalogue row exists but its sessionId is empty. It compares against `sessions.db` through SessionStore, proves the target JSONL is a regular file and updates only the existing catalogue row. It leaves runtime routing, transcripts, Trash proofs and history paging offsets unchanged.
 
 Start with a narrow dry run:
 
@@ -105,7 +105,7 @@ When a tool printed one of the gateway's own credentials into a chat before the 
 
 ## Guardrails
 
-- Never hand-edit `sessions.db`, `easy.db`, the legacy catalogue copies or transcript files during active writes.
+- Never hand-edit `sessions.db`, `1p.db`, the legacy catalogue copies or transcript files during active writes.
 - Never remove Trash markers before every captured generation and child has been verified.
 - Never let an older Trash snapshot overwrite or delete a newer live generation.
 - Rename a recovery stub or archive aside instead of deleting it until the restored chat is verified.

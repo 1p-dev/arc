@@ -187,9 +187,9 @@ async function spawnWorker(params: { model?: string; routeRole?: string }): Prom
 
 describe("a job-spawned worker routes through the router, not a spawn-time pin", () => {
   beforeEach(() => {
-    previousStateDir = process.env.EASY_STATE_DIR;
+    previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "jobspawn-state-"));
-    process.env.EASY_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
     resetSubagentRegistryForTests();
     callGatewayMock.mockReset();
     updateSessionStoreMock.mockReset();
@@ -208,9 +208,9 @@ describe("a job-spawned worker routes through the router, not a spawn-time pin",
     setProvidersDbPathForTests(null);
     flushRouterCaches();
     if (previousStateDir === undefined) {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
-      process.env.EASY_STATE_DIR = previousStateDir;
+      process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
     }
     fs.rmSync(stateDir, { recursive: true, force: true });
   });

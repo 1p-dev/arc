@@ -2,14 +2,14 @@
  * Signal reactions via signal-cli JSON-RPC API
  */
 
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { resolveSignalAccount } from "./accounts.js";
 import { signalRpcRequest } from "./client.js";
 import { resolveSignalRpcContext } from "./rpc-context.js";
 
 export type SignalReactionOpts = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   baseUrl?: string;
   account?: string;
   accountId?: string;

@@ -3,7 +3,7 @@ import {
   type ChannelSetupAdapter,
   migrateBaseNameToDefaultAccount,
   normalizeAccountId,
-} from "easy/plugin-sdk/setup";
+} from "player-one/plugin-sdk/setup";
 
 const channel = "whatsapp" as const;
 

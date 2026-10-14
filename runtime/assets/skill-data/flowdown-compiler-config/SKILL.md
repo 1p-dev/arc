@@ -5,7 +5,7 @@ color: indigo
 emoji: "⚙️"
 disable-model-invocation: true
 metadata:
-  easy:
+  player-one:
     emoji: "⚙️"
 ---
 
@@ -69,7 +69,7 @@ operator might ever want to change without rebuilding, it's config.
 If the source FLOW.md has `## Entry Point`, those arguments
 (`meetingTitle`, `invitees`, `dateRange`, etc.) are PER-CALL inputs,
 not operator-tunable config. They flow through the runtime as
-`EASY_FLOW_INPUT_JSON` and are read via `rt.input` — validated
+`PLAYER_ONE_FLOW_INPUT_JSON` and are read via `rt.input` — validated
 against `manifest.entryPoint.inputSchema` by `flow_runs_start` and
 again by the artifact via `validateEntryPointInput`. Both run the
 same rule, so a value survives both or neither.
@@ -132,7 +132,7 @@ build chat); add new keys with their new defaults.
 
 Mini-apps accept JSON config without recompiling. Merge order: artifact
 defaults, `FLOWDOWN_FLOW_CONFIG_JSON`, `FLOWDOWN_FLOW_CONFIG_PATH`,
-`EASY_FLOW_INPUT_JSON.config`. Validate the merged config before doing
+`PLAYER_ONE_FLOW_INPUT_JSON.config`. Validate the merged config before doing
 work.
 
 Two state stores, different scopes:

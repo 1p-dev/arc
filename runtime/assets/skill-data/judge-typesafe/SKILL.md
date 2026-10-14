@@ -4,7 +4,7 @@ description: "TypeSafe as a judgement provider: private preview status, connecti
 parent: judge-router
 tier: deferred
 metadata:
-  easy:
+  player-one:
     emoji: "⚖️"
 disable-model-invocation: true
 ---

@@ -63,19 +63,19 @@ const notes = fixtureModel("notes-default").provider;
 const api = fixtureModel("api-flagship").provider;
 const linked = fixtureModel("links-default").provider;
 
-/** easy-fixture-l9's page links, as its catalogue file declares them (never the models endpoint). */
+/** player-one-fixture-l9's page links, as its catalogue file declares them (never the models endpoint). */
 const LINKED_PAGES = {
-  models: "https://docs.easy-fixture-l9.example/models",
-  pricing: "https://docs.easy-fixture-l9.example/pricing",
-  deprecations: "https://docs.easy-fixture-l9.example/deprecations",
-  changelog: "https://docs.easy-fixture-l9.example/changelog",
-  docs: "https://docs.easy-fixture-l9.example/api",
-  status: "https://status.easy-fixture-l9.example/",
-  keys: "https://console.easy-fixture-l9.example/keys",
-  terms: "https://easy-fixture-l9.example/terms/api",
-  dataUse: "https://docs.easy-fixture-l9.example/your-data",
-  subscriptionTerms: "https://easy-fixture-l9.example/terms/consumer",
-  subscriptionDataUse: "https://easy-fixture-l9.example/privacy/consumer",
+  models: "https://docs.player-one-fixture-l9.example/models",
+  pricing: "https://docs.player-one-fixture-l9.example/pricing",
+  deprecations: "https://docs.player-one-fixture-l9.example/deprecations",
+  changelog: "https://docs.player-one-fixture-l9.example/changelog",
+  docs: "https://docs.player-one-fixture-l9.example/api",
+  status: "https://status.player-one-fixture-l9.example/",
+  keys: "https://console.player-one-fixture-l9.example/keys",
+  terms: "https://player-one-fixture-l9.example/terms/api",
+  dataUse: "https://docs.player-one-fixture-l9.example/your-data",
+  subscriptionTerms: "https://player-one-fixture-l9.example/terms/consumer",
+  subscriptionDataUse: "https://player-one-fixture-l9.example/privacy/consumer",
 };
 
 const PLAN_BASE_URL = "https://plan.fixture.invalid/v1";
@@ -117,7 +117,7 @@ const FIXTURE_KNOWN: Record<string, KnownProvider> = {
         hint: "then paste it here.",
       },
       docsUrl: "https://notes.fixture.invalid/docs",
-      logo: "easy-fixture-l5.svg",
+      logo: "player-one-fixture-l5.svg",
     },
   },
   // Its card names a key page of its own; the catalogue's `links.keys` replaces it.

@@ -95,7 +95,7 @@ const LOBSTER_ASCII = [
   "██░███░██░▀▀░██░▄▄▄██░█░█░██░█████░████░▀▀░██░█░█░██",
   "██░▀▀▀░██░█████░▀▀▀██░██▄░██░▀▀▄██░▀▀░█░██░██▄▀▄▀▄██",
   "▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
-  "                  🦞 OPENCLAW 🦞                    ",
+  "                  🦞 PLAYER_ONE 🦞                    ",
   " ",
 ];
 
@@ -119,8 +119,8 @@ export function formatCliBannerArt(options: BannerOptions = {}): string {
   };
 
   const colored = LOBSTER_ASCII.map((line) => {
-    if (line.includes("OPENCLAW")) {
-      return theme.muted("              ") + theme.accent("🦞") + theme.info(" OPENCLAW ") + theme.accent("🦞");
+    if (line.includes("PLAYER_ONE")) {
+      return theme.muted("              ") + theme.accent("🦞") + theme.info(" PLAYER_ONE ") + theme.accent("🦞");
     }
     return splitGraphemes(line).map(colorChar).join("");
   });

@@ -2,7 +2,7 @@
 name: data-remediation
 parent: data-core
 description: "Repairing broken data at scale without halting the pipeline: throttle backfills on DB health, capture mid-copy drift, dark-compare before cutover, and the DLQ redrive traps pros learn the hard way."
-metadata: {"easy": {"emoji": "🩹", "always": false}}
+metadata: {"player-one": {"emoji": "🩹", "always": false}}
 disable-model-invocation: true
 ---
 

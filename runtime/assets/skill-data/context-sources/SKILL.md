@@ -3,7 +3,7 @@ name: context-sources
 parent: search-router
 description: Manage which agents, Memory Spaces, Workspaces and standalone Fold sources contribute to context_search in a Player One Project. Load when inspecting effective context, connecting project context, changing Memory Space search access, or diagnosing why a project can or cannot search a source.
 metadata:
-  easy:
+  player-one:
     emoji: "📚"
     always: false
 disable-model-invocation: true
@@ -107,7 +107,7 @@ Moving a chat changes its effective context. Re-run `context_search` and reload 
 
 ## Related skills
 
-- `easy-context-search` explains the brief, queries, raw mode and the result shape.
-- `easy-memory-search` explains Memory Space access and recall.
+- `player-one-context-search` explains the brief, queries, raw mode and the result shape.
+- `player-one-memory-search` explains Memory Space access and recall.
 - `projects` explains project membership and chat moves.
 - `fold-api` covers direct Fold administration when the target is already known.

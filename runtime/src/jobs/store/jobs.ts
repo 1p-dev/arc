@@ -13,8 +13,8 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { dropQueuedSessionInputsForJob } from "../../agents/session-input/store.js";
-import { getEasyDb } from "../../easy-db/database.js";
-import { getOrchestrationDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import {
   emitJobDeleted,
   emitJobUpdated,
@@ -578,7 +578,7 @@ function outstandingJobCallbacks(orchestrator: OrchestratorState | undefined, jo
  * Cancel the job's queued announcements, in the queue that actually holds them.
  *
  * `job-completion`, `job-cancelled` and the workers' `job-cancelled-stop`
- * interrupts are rows in `session_input_queue` (easy.db), not in this store, so
+ * interrupts are rows in `session_input_queue` (1p.db), not in this store, so
  * the delete reaches them through the queue's own by-job operation rather than
  * by reconstructing idempotency keys it can only guess the generation of.
  *
@@ -588,7 +588,7 @@ function outstandingJobCallbacks(orchestrator: OrchestratorState | undefined, jo
  */
 function dropJobSessionInputs(jobId: string): { dropped: number; leased: number } {
   try {
-    return dropQueuedSessionInputsForJob(getEasyDb(), jobId);
+    return dropQueuedSessionInputsForJob(getPlayerOneDb(), jobId);
   } catch (error) {
     logWarn(
       `jobs: deleted job ${jobId} but could not drain its queued announcements: ${(error as Error)?.message ?? String(error)}`,

@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CliDeps } from "../cli/deps.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
 
 const {
@@ -54,7 +54,7 @@ vi.mock("../cron/isolated-agent.js", () => ({
 import { configureScheduledTaskAdapter, getScheduledTaskAdapter } from "../backup/scheduled-task-adapter.js";
 import { buildGatewayCronService } from "./server-cron.js";
 
-function createCronConfig(name: string): EasyConfig {
+function createCronConfig(name: string): PlayerOneConfig {
   const tmpDir = path.join(os.tmpdir(), `${name}-${Date.now()}`);
   return {
     session: {
@@ -63,7 +63,7 @@ function createCronConfig(name: string): EasyConfig {
     cron: {
       store: path.join(tmpDir, "cron.json"),
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 describe("buildGatewayCronService", () => {
@@ -202,7 +202,7 @@ describe("buildGatewayCronService", () => {
       cron: {
         store: path.join(tmpDir, "cron.json"),
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     loadConfigMock.mockReturnValue(cfg);
 
     const state = buildGatewayCronService({
@@ -239,7 +239,7 @@ describe("buildGatewayCronService", () => {
       agents: {
         list: [{ id: "main", default: true }, { id: "scout" }],
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     loadConfigMock.mockReturnValue(cfg);
 
     const state = buildGatewayCronService({

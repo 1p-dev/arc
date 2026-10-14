@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import {
   createEndpoint,
   deriveEndpointId,

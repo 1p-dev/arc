@@ -225,11 +225,11 @@ export interface PreparedPartStatus {
 // The `instance` entity's bundle
 // ---------------------------------------------------------------------------
 
-/** The data root a carried store belongs to: `state` = `resolveEasyStateDir()`, `home` = `resolveEasyConfigHome()`, `cfg` = `resolveConfigDir()`. */
+/** The data root a carried store belongs to: `state` = `resolvePlayerOneStateDir()`, `home` = `resolvePlayerOneConfigHome()`, `cfg` = `resolveConfigDir()`. */
 export type InstanceRoot = "state" | "home" | "cfg";
 
 /** The two databases whose uncovered tables the `instance` packer dumps row by row. */
-export type RowDumpDatabase = "easy.db" | "orchestration.db";
+export type RowDumpDatabase = "1p.db" | "orchestration.db";
 
 /** Archive paths of the `instance` entity. Carried files keep their root-relative path under `files/<root>/`. */
 export const INSTANCE_ARCHIVE_PATHS = {
@@ -574,9 +574,9 @@ export type HeldItem =
   | { kind: "hooks"; flags: Array<"enabled" | "internal.enabled"> }
   /** A permanent hosted app that does not autostart until Go live. */
   | { kind: "hostedApp"; id: string }
-  /** An installed plugin (`cfg/extensions/<name>`), a plugin in a Workspace's own plugin folder (`<workspace>/.openclaw/extensions/<name>`, its Workspace named by `workspaceId`), or a hook (`cfg/hooks/<name>`), kept aside and put in place at Go live. */
+  /** An installed plugin (`cfg/extensions/<name>`), a plugin in a Workspace's own plugin folder (`<workspace>/.1p/extensions/<name>`, its Workspace named by `workspaceId`), or a hook (`cfg/hooks/<name>`), kept aside and put in place at Go live. */
   | { kind: "installedCode"; store: "plugins" | "hooks"; name: string; workspaceId?: string }
-  /** A secret provider that runs a program (`secrets.providers.<name>`, source `exec`): not run until Go live, which restarts Easy so its references resolve. */
+  /** A secret provider that runs a program (`secrets.providers.<name>`, source `exec`): not run until Go live, which restarts Player One so its references resolve. */
   | { kind: "secretProvider"; name: string }
   /** An A2A grant that was active at the source: it arrives pending, and Go live makes it active again. */
   | { kind: "a2aGrant"; grantId: string };
@@ -1337,7 +1337,7 @@ export interface ImportGoLiveResponse {
   enabled: HeldItem[];
   /** Held items Go live could not switch on, each with why; the hold is released all the same. */
   failed: string[];
-  /** True when Go live restarts Easy, so held plugins, hooks and hosted apps load and every channel starts. */
+  /** True when Go live restarts Player One, so held plugins, hooks and hosted apps load and every channel starts. */
   restarting: boolean;
 }
 
@@ -1346,7 +1346,7 @@ export interface ImportGoLiveResponse {
 // ---------------------------------------------------------------------------
 
 /** Prefix of every move code. */
-export const MOVE_CODE_PREFIX = "easy-move-1." as const;
+export const MOVE_CODE_PREFIX = "player-one-move-1." as const;
 
 /** How long a move code may wait to be claimed (ruled 2026-09-30, decision 7). */
 export const MOVE_CODE_TTL_MS = 60 * 60 * 1000;
@@ -1399,7 +1399,7 @@ export function isValidMoveOrigin(origin: string, allowLoopbackHttp = false): bo
   return allowLoopbackHttp && url.protocol === "http:" && (url.hostname === "127.0.0.1" || url.hostname === "[::1]");
 }
 
-/** Encodes a move code: `easy-move-1.` + base64url JSON `{ u, p, e, k }`. Throws on invalid fields. */
+/** Encodes a move code: `player-one-move-1.` + base64url JSON `{ u, p, e, k }`. Throws on invalid fields. */
 export function encodeMoveCode(fields: MoveCodeFields, options: { allowLoopbackHttp?: boolean } = {}): string {
   const checked = validateMoveCodeFields(fields, options.allowLoopbackHttp ?? false);
   if (checked) {

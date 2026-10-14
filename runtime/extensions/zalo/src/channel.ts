@@ -1,22 +1,22 @@
-import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
+import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
 import {
   adaptScopedAccountAccessor,
   createScopedChannelConfigAdapter,
   createScopedDmSecurityResolver,
   mapAllowFromEntries,
-} from "easy/plugin-sdk/channel-config-helpers";
+} from "player-one/plugin-sdk/channel-config-helpers";
 import {
   buildOpenGroupPolicyRestrictSendersWarning,
   buildOpenGroupPolicyWarning,
   createOpenProviderGroupPolicyWarningCollector,
-} from "easy/plugin-sdk/channel-policy";
-import { createEmptyChannelResult, createRawChannelSendResultAdapter } from "easy/plugin-sdk/channel-send-result";
-import { createStaticReplyToModeResolver } from "easy/plugin-sdk/conversation-runtime";
-import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import { createChannelDirectoryAdapter } from "easy/plugin-sdk/directory-runtime";
-import { listResolvedDirectoryUserEntriesFromAllowFrom } from "easy/plugin-sdk/directory-runtime";
-import { createLazyRuntimeModule } from "easy/plugin-sdk/lazy-runtime";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
+} from "player-one/plugin-sdk/channel-policy";
+import { createEmptyChannelResult, createRawChannelSendResultAdapter } from "player-one/plugin-sdk/channel-send-result";
+import { createStaticReplyToModeResolver } from "player-one/plugin-sdk/conversation-runtime";
+import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
+import { createChannelDirectoryAdapter } from "player-one/plugin-sdk/directory-runtime";
+import { listResolvedDirectoryUserEntriesFromAllowFrom } from "player-one/plugin-sdk/directory-runtime";
+import { createLazyRuntimeModule } from "player-one/plugin-sdk/lazy-runtime";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
 import {
   listZaloAccountIds,
   resolveDefaultZaloAccountId,
@@ -37,7 +37,7 @@ import {
   sendPayloadWithChunkedTextAndMedia,
   type ChannelAccountSnapshot,
   type ChannelPlugin,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "./runtime-api.js";
 import { resolveZaloOutboundSessionRoute } from "./session-route.js";
 import { zaloSetupAdapter } from "./setup-core.js";
@@ -109,7 +109,7 @@ const resolveZaloDmPolicy = createScopedDmSecurityResolver<ResolvedZaloAccount>(
 });
 
 const collectZaloSecurityWarnings = createOpenProviderGroupPolicyWarningCollector<{
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   account: ResolvedZaloAccount;
 }>({
   providerConfigPresent: (cfg) => cfg.channels?.zalo !== undefined,

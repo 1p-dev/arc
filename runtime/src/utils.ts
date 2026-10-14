@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { EASY_STATE_DIR_ENV, readEasyEnv } from "./canon/env-names.js";
-import { resolveEasyConfigHome } from "./canon/paths.js";
+import { PLAYER_ONE_STATE_DIR_ENV, readPlayerOneEnv } from "./canon/env-names.js";
+import { resolvePlayerOneConfigHome } from "./canon/paths.js";
 import { resolveCredentialLayout } from "./config/credential-paths.js";
 import { logVerbose, shouldLogVerbose } from "./globals.js";
 import { resolveEffectiveHomeDir, resolveHomeRelativePath } from "./infra/home-dir.js";
@@ -285,17 +285,17 @@ export function resolveUserPath(
  * The directory this process keeps its own trees in: the state dir override
  * when there is one, else the canon's config home.
  *
- * KNOWN DIVERGENCE from `resolveEasyStateDir`, pinned in
+ * KNOWN DIVERGENCE from `resolvePlayerOneStateDir`, pinned in
  * canon/home-importers.test.ts: this never answers a legacy `~/.clawdbot`, and
- * never did. The two agree on every Easy host; closing the gap is a behaviour
+ * never did. The two agree on every Player One host; closing the gap is a behaviour
  * change on a legacy install, not part of collapsing onto the canon.
  */
 export function resolveConfigDir(env: NodeJS.ProcessEnv = process.env, homedir: () => string = os.homedir): string {
-  const override = readEasyEnv(env, EASY_STATE_DIR_ENV);
+  const override = readPlayerOneEnv(env, PLAYER_ONE_STATE_DIR_ENV);
   if (override) {
     return resolveUserPath(override, env, homedir);
   }
-  return resolveEasyConfigHome(env, homedir);
+  return resolvePlayerOneConfigHome(env, homedir);
 }
 
 export function resolveHomeDir(): string | undefined {
@@ -307,9 +307,9 @@ function resolveHomeDisplayPrefix(): { home: string; prefix: string } | undefine
   if (!home) {
     return undefined;
   }
-  const explicitHome = process.env.EASY_HOME?.trim();
+  const explicitHome = process.env.PLAYER_ONE_HOME?.trim();
   if (explicitHome) {
-    return { home, prefix: "$EASY_HOME" };
+    return { home, prefix: "$PLAYER_ONE_HOME" };
   }
   return { home, prefix: "~" };
 }
@@ -362,5 +362,5 @@ export function formatTerminalLink(label: string, url: string, opts?: { fallback
   return `\u001b]8;;${safeUrl}\u0007${safeLabel}\u001b]8;;\u0007`;
 }
 
-// Configuration root; can be overridden via EASY_STATE_DIR.
+// Configuration root; can be overridden via PLAYER_ONE_STATE_DIR.
 export const CONFIG_DIR = resolveConfigDir();

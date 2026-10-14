@@ -9,8 +9,8 @@ describe("the voice-bot's HTTP address, from the tunnel's", () => {
   it("drops /tunnel and makes a Kubernetes service address plain HTTP", () => {
     // The shape the admin chart gives every tenant on a regional cluster.
     expect(
-      voiceBotHttpUrlFromTunnelUrl("ws://easy-cluster-agent-voice-bot.easy-system.svc.cluster.local:7860/tunnel"),
-    ).toBe("http://easy-cluster-agent-voice-bot.easy-system.svc.cluster.local:7860");
+      voiceBotHttpUrlFromTunnelUrl("ws://player-one-cluster-agent-voice-bot.player-one-system.svc.cluster.local:7860/tunnel"),
+    ).toBe("http://player-one-cluster-agent-voice-bot.player-one-system.svc.cluster.local:7860");
     // A bare-metal install on the same host.
     expect(voiceBotHttpUrlFromTunnelUrl("ws://127.0.0.1:7860/tunnel")).toBe("http://127.0.0.1:7860");
   });

@@ -8,7 +8,7 @@ const JITI_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".mtsx", ".ctsx", ".js",
 // Both package names the SDK answers to (R1 step 4): the canonical `easy` and,
 // for one release, `openclaw`. A source file may import either spelling, and
 // the alias table this helper builds carries every exported subpath under both.
-const PLUGIN_SDK_SPECIFIER_PREFIXES = ["easy/plugin-sdk/", "openclaw/plugin-sdk/"] as const;
+const PLUGIN_SDK_SPECIFIER_PREFIXES = ["player-one/plugin-sdk/", "player-one/plugin-sdk/"] as const;
 
 function pluginSdkSubpathOf(specifier: string): string | null {
   for (const prefix of PLUGIN_SDK_SPECIFIER_PREFIXES) {
@@ -200,7 +200,7 @@ import { createJiti } from "jiti";
 const modulePath = ${JSON.stringify(params.modulePath)};
 const exportNames = ${JSON.stringify(params.exportNames)};
 const alias = ${JSON.stringify(alias)};
-const jiti = createJiti(path.join(${JSON.stringify(root)}, "openclaw.mjs"), {
+const jiti = createJiti(path.join(${JSON.stringify(root)}, "1p.mjs"), {
   interopDefault: true,
   tryNative: false,
   fsCache: false,

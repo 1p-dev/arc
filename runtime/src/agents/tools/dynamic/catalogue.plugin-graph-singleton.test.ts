@@ -7,7 +7,7 @@ import { listCatalogue, listToolsForAgent, setCatalogue } from "./catalogue.js";
 import type { DynamicToolDefinition } from "./schema.js";
 
 /**
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles
  * it with its own jiti instance, so outside a dist runtime the catalogue module
  * is evaluated a second time in a registry of its own. The catalogue exists to
  * be ONE catalogue per process: the registrar fills it at boot from the
@@ -55,7 +55,7 @@ describe("dynamic-tool catalogue across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of the catalogue in its graph.
-    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {

@@ -882,7 +882,7 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
         // Everything else, through the same helper as the write, read, edit,
         // list and move paths. The 0.3.201 shakedown's N7 is this line: an
         // ordinary typo answered `ENOENT: no such file or directory, lstat
-        // '/home/node/.openclaw/workspaces/projects/<uuid>/missing.md'` --
+        // '/home/node/.1p/workspaces/projects/<uuid>/missing.md'` --
         // the absolute host path AND the project id, from the raw errno
         // string. 22832161c built the helper for exactly this and fda22d4df
         // closed the sibling edit tool's branches; this one was in neither.

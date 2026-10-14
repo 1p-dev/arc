@@ -2,7 +2,7 @@
  * The models tool says, in the words every surface shows, what kind of account
  * is behind each provider it lists: "API" (an API key, billed per token by the
  * provider), "Subscription" (a plan or sign-in, not a pay-per-token key) or
- * "Included" (provided with Easy). On mai (2026-09-25) an API key and a
+ * "Included" (provided with Player One). On mai (2026-09-25) an API key and a
  * subscription serving the same model looked alike, and the API key was spent
  * by accident; an agent reading this tool must be able to tell them apart.
  *
@@ -80,7 +80,7 @@ const { createModelsTool } = await import("./models.js");
 const SIGN_IN_PLAN = fixtureModel("oauth-priced");
 const ALWAYS = fixtureModel("always-default");
 const PER_TOKEN = fixtureModel("api-flagship"); // secret-scan-ok -- typed runtime value, not a literal secret
-const INCLUDED = "easy-fixture-l18";
+const INCLUDED = "player-one-fixture-l18";
 
 type ToolResult = Record<string, unknown>;
 type Group = { provider: string; account?: string; subscription?: boolean };
@@ -155,7 +155,7 @@ describe("models list: each provider's account", () => {
     const result = await run({ action: "list", search: "fixture" });
     expect(String(result.legend)).toContain(
       "account = the kind of account behind the provider: API (an API key, billed per token by the provider), " +
-        "Subscription (a plan or sign-in, not a pay-per-token key), Included (provided with Easy, at no cost to you).",
+        "Subscription (a plan or sign-in, not a pay-per-token key), Included (provided with Player One, at no cost to you).",
     );
   });
 
@@ -233,6 +233,6 @@ describe("models list kind=...: each provider's account", () => {
     expect(byProvider.get(INCLUDED)).toMatchObject({ account: "Included" });
     expect(byProvider.get(PER_TOKEN.provider)).toMatchObject({ account: "API" });
     expect(byProvider.get("self-hosted-endpoint")).not.toHaveProperty("account");
-    expect(String(result.legend)).toContain("Included (provided with Easy, at no cost to you)");
+    expect(String(result.legend)).toContain("Included (provided with Player One, at no cost to you)");
   });
 });

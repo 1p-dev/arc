@@ -31,7 +31,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { admitLegacyInboxContent, inspectLegacyInboxContent } from "../knowledge/memory-space-legacy-inbox.js";
 import { listMemorySystems, type MemorySystemRow } from "../knowledge/memory-systems.js";
-import type { EasyMigration, EasyMigrationLogger } from "./types.js";
+import type { PlayerOneMigration, PlayerOneMigrationLogger } from "./types.js";
 
 export const MEMORY_LEGACY_INBOX_ADMISSION_ID = "2026-09-30-memory-legacy-inbox-admission";
 
@@ -46,7 +46,7 @@ function readRegistry(): MemorySystemRow[] | null {
 
 /**
  * When this Space last consolidated an inbox note of this name, or null. Read
- * from the detailed run history in `easy.db`; the daily fold keeps counts, not
+ * from the detailed run history in `1p.db`; the daily fold keeps counts, not
  * names, so only the retained runs can answer.
  */
 function consolidatedBefore(db: DatabaseSync, slug: string, name: string): string | null {
@@ -70,10 +70,10 @@ function consolidatedBefore(db: DatabaseSync, slug: string, name: string): strin
 
 export function createMemoryLegacyInboxAdmissionMigration(
   deps: { registry?: () => MemorySystemRow[] | null } = {},
-): EasyMigration {
+): PlayerOneMigration {
   const registry = deps.registry ?? readRegistry;
 
-  const modernSpaces = (log?: EasyMigrationLogger): { rows: MemorySystemRow[]; modern: MemorySystemRow[] } | null => {
+  const modernSpaces = (log?: PlayerOneMigrationLogger): { rows: MemorySystemRow[]; modern: MemorySystemRow[] } | null => {
     const rows = registry();
     if (rows === null) {
       log?.warn("memory legacy inbox: the Memory Space registry could not be read, nothing admitted");
@@ -138,4 +138,4 @@ export function createMemoryLegacyInboxAdmissionMigration(
   };
 }
 
-export const migration: EasyMigration = createMemoryLegacyInboxAdmissionMigration();
+export const migration: PlayerOneMigration = createMemoryLegacyInboxAdmissionMigration();

@@ -55,9 +55,9 @@ const toolFile = (name: string) => path.join(dir, "dynamic-tools", name, "defini
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "dyn-storage-"));
-  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) savedEnv[k] = process.env[k];
-  process.env.EASY_STATE_DIR = dir;
-  delete process.env.EASY_CONFIG_PATH;
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) savedEnv[k] = process.env[k];
+  process.env.PLAYER_ONE_STATE_DIR = dir;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
   setCatalogue([]);
 });
 
@@ -79,12 +79,12 @@ describe("dynamic-tool storage layout", () => {
     // is the k8s-versus-mai guarantee: no path is baked into the module.
     const second = fs.mkdtempSync(path.join(os.tmpdir(), "dyn-storage-alt-"));
     try {
-      process.env.EASY_STATE_DIR = second;
+      process.env.PLAYER_ONE_STATE_DIR = second;
       expect(await readDefinition("sandbox_a_tool")).toBeNull();
       await writeDefinition(def("sandbox_a_tool"));
       expect(fs.existsSync(path.join(second, "dynamic-tools", "sandbox_a_tool", "definition.json"))).toBe(true);
     } finally {
-      process.env.EASY_STATE_DIR = dir;
+      process.env.PLAYER_ONE_STATE_DIR = dir;
       fs.rmSync(second, { recursive: true, force: true });
     }
   });

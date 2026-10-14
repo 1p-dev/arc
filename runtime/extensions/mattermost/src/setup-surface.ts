@@ -1,7 +1,7 @@
-import { createStandardChannelSetupStatus, formatDocsLink, type ChannelSetupWizard } from "easy/plugin-sdk/setup";
+import { createStandardChannelSetupStatus, formatDocsLink, type ChannelSetupWizard } from "player-one/plugin-sdk/setup";
 import { listMattermostAccountIds } from "./mattermost/accounts.js";
 import { normalizeMattermostBaseUrl } from "./mattermost/client.js";
-import { applySetupAccountConfigPatch, DEFAULT_ACCOUNT_ID, type EasyConfig } from "./runtime-api.js";
+import { applySetupAccountConfigPatch, DEFAULT_ACCOUNT_ID, type PlayerOneConfig } from "./runtime-api.js";
 import { hasConfiguredSecretInput } from "./secret-input.js";
 import { isMattermostConfigured, mattermostSetupAdapter, resolveMattermostAccountWithSecrets } from "./setup-core.js";
 
@@ -94,7 +94,7 @@ export const mattermostSetupWizard: ChannelSetupWizard = {
       normalizeValue: ({ value }) => normalizeMattermostBaseUrl(value) ?? value.trim(),
     },
   ],
-  disable: (cfg: EasyConfig) => ({
+  disable: (cfg: PlayerOneConfig) => ({
     ...cfg,
     channels: {
       ...cfg.channels,

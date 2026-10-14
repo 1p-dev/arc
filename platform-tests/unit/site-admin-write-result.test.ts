@@ -21,7 +21,7 @@ const runtime = vi.hoisted(() => ({
 // The doubles name the modules the code IMPORTS. site_admin is a runtime module
 // now: it takes the lock from `config/mutate.js` and reaches the reader and the
 // writer through dynamic imports of `config/io.js`. Doubles of the old
-// `easy-config` and `config-runtime` seams are inert against it, and the suite
+// `player-one-config` and `config-runtime` seams are inert against it, and the suite
 // would pass or fail for reasons unrelated to what it is testing.
 vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
@@ -72,29 +72,29 @@ beforeAll(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "site-admin-result-"));
   // The fixture deliberately models a legacy-pinned host (today's real
   // installs): the R1/D1 both-spellings test below depends on the LEGACY
-  // config-path pin being the ambient one, with the Easy spelling absent.
+  // config-path pin being the ambient one, with the Player One spelling absent.
   // This suite is tool-excluded (env-pair-authority) for exactly that reason.
   //
-  // The agent-files gate is the one key that must carry the EASY spelling
+  // The agent-files gate is the one key that must carry the PLAYER_ONE spelling
   // here, and the asymmetry is the canon's, not an oversight. Only the three
   // PATH pairs are `resolvedByCanon` -- `canon/config-path.ts` reads those
-  // through `readEasyEnv`, so a legacy pin reaches them with no boot mapping.
-  // Every other pair, `EASY_AGENT_FILES` included, reaches its read site
-  // because `applyEasyEnvAliases` maps it at module evaluation, and that
+  // through `readPlayerOneEnv`, so a legacy pin reaches them with no boot mapping.
+  // Every other pair, `PLAYER_ONE_AGENT_FILES` included, reaches its read site
+  // because `applyPlayerOneEnvAliases` maps it at module evaluation, and that
   // mapping is deliberately skipped under vitest so suites own their own
-  // environments. A legacy-only `OPENCLAW_AGENT_FILES` pin is therefore read
+  // environments. A legacy-only `PLAYER_ONE_AGENT_FILES` pin is therefore read
   // by nothing here: the mode falls back to the vitest default "off", the
   // per-agent files stop composing into `agents.list`, and every update_agent
   // assertion in this file reds with `agent_not_found`. See
   // `runtime/src/config/agent-files.env-spelling.test.ts` for the pin on both
   // halves of that.
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "EASY_AGENT_FILES"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.OPENCLAW_STATE_DIR = tempDir;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(tempDir, "openclaw.json");
-  process.env.EASY_AGENT_FILES = "only";
-  runtime.configPath = process.env.OPENCLAW_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = tempDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(tempDir, "1p.json");
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
+  runtime.configPath = process.env.PLAYER_ONE_CONFIG_PATH;
   runtime.stateDir = tempDir;
 });
 
@@ -107,7 +107,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  process.env.EASY_AGENT_FILES = "only";
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
   fs.rmSync(tempDir, { recursive: true, force: true });
   fs.mkdirSync(tempDir, { recursive: true });
   fs.writeFileSync(
@@ -136,7 +136,7 @@ beforeEach(() => {
   runtime.acquireConfigLock.mockResolvedValue(release);
   runtime.writeConfigFile.mockReset();
   runtime.writeConfigFile.mockImplementation(async (config) => {
-    if (runtime.mirrorAgents && process.env.EASY_AGENT_FILES !== "0") {
+    if (runtime.mirrorAgents && process.env.PLAYER_ONE_AGENT_FILES !== "0") {
       for (const agent of config.agents?.list ?? []) writeAgent(agent);
     }
     if (runtime.throwBeforeRoot) {
@@ -144,7 +144,7 @@ beforeEach(() => {
     }
     if (runtime.persistRoot) {
       const root = structuredClone(config);
-      if (root.agents && process.env.EASY_AGENT_FILES === "only") {
+      if (root.agents && process.env.PLAYER_ONE_AGENT_FILES === "only") {
         delete root.agents.list;
       }
       root.meta = {
@@ -268,7 +268,7 @@ describe("site_admin persisted write results", () => {
         kind: "added",
       }),
     );
-    expect(result.backupScope).toBe("openclaw.json");
+    expect(result.backupScope).toBe("1p.json");
     expect(result.message).not.toContain("no changes");
     expect(readAgent("main").name).toBe("Updated Main");
     expect(runtime.writeConfigFile).toHaveBeenCalledTimes(1);
@@ -294,7 +294,7 @@ describe("site_admin persisted write results", () => {
 
   for (const mode of ["0", "1"] as const) {
     it(`reports an exact agent path in ${mode === "0" ? "legacy" : "dual"} storage mode`, async () => {
-      process.env.EASY_AGENT_FILES = mode;
+      process.env.PLAYER_ONE_AGENT_FILES = mode;
       const root = JSON.parse(fs.readFileSync(runtime.configPath, "utf-8"));
       root.agents.list = [readAgent("main")];
       fs.writeFileSync(runtime.configPath, `${JSON.stringify(root, null, 2)}\n`);
@@ -460,17 +460,17 @@ describe("site_admin persisted write results", () => {
   it("pins the validation temp path under both spellings and restores both (R1/D1)", async () => {
     // The validator's env window pinned only the LEGACY spelling, so the
     // canon's own read fired a false [deprecated-env] notice and, on a host
-    // with EASY_CONFIG_PATH set, the temp pin silently LOST to it and the
+    // with PLAYER_ONE_CONFIG_PATH set, the temp pin silently LOST to it and the
     // validator judged the live file instead of the candidate. Both spellings
     // now carry the temp path for the window, and both are restored after.
-    const savedEasy = process.env.EASY_CONFIG_PATH;
-    delete process.env.EASY_CONFIG_PATH;
+    const savedPlayerOne = process.env.PLAYER_ONE_CONFIG_PATH;
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
     try {
-      let windowEasy: string | undefined;
+      let windowPlayerOne: string | undefined;
       let windowLegacy: string | undefined;
       runtime.onValidate = () => {
-        windowEasy = process.env.EASY_CONFIG_PATH;
-        windowLegacy = process.env.OPENCLAW_CONFIG_PATH;
+        windowPlayerOne = process.env.PLAYER_ONE_CONFIG_PATH;
+        windowLegacy = process.env.PLAYER_ONE_CONFIG_PATH;
       };
 
       const result = parse(
@@ -483,17 +483,17 @@ describe("site_admin persisted write results", () => {
 
       expect(result.error).toBeUndefined();
       const tmpPath = `${runtime.configPath}.validate-tmp`;
-      expect(windowEasy).toBe(tmpPath);
+      expect(windowPlayerOne).toBe(tmpPath);
       expect(windowLegacy).toBe(tmpPath);
       // Restored: the legacy spelling back to the fixture's pin, the Easy
       // spelling back to absent -- leaving it set would mask the host env.
-      expect(process.env.OPENCLAW_CONFIG_PATH).toBe(runtime.configPath);
-      expect(process.env.EASY_CONFIG_PATH).toBeUndefined();
+      expect(process.env.PLAYER_ONE_CONFIG_PATH).toBe(runtime.configPath);
+      expect(process.env.PLAYER_ONE_CONFIG_PATH).toBeUndefined();
     } finally {
-      if (savedEasy === undefined) {
-        delete process.env.EASY_CONFIG_PATH;
+      if (savedPlayerOne === undefined) {
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
       } else {
-        process.env.EASY_CONFIG_PATH = savedEasy;
+        process.env.PLAYER_ONE_CONFIG_PATH = savedPlayerOne;
       }
     }
   });
@@ -570,7 +570,7 @@ describe("site_admin persisted write results", () => {
 
     expect(result.configDiff.suspiciousShrink).toBe(true);
     expect(result.diff.suspiciousShrink).toBe(false);
-    expect(result.message).toContain("openclaw.json size dropped");
+    expect(result.message).toContain("1p.json size dropped");
     expect(result.message).toContain("possible data loss");
   });
 });

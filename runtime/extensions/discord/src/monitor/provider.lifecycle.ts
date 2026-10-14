@@ -1,9 +1,9 @@
 import type { Client } from "@buape/carbon";
 import type { GatewayPlugin } from "@buape/carbon/gateway";
-import { createArmableStallWatchdog } from "easy/plugin-sdk/channel-lifecycle";
-import { createConnectedChannelStatusPatch, startExecApprovalHandlerSafely } from "easy/plugin-sdk/gateway-runtime";
-import { danger } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import { createArmableStallWatchdog } from "player-one/plugin-sdk/channel-lifecycle";
+import { createConnectedChannelStatusPatch, startExecApprovalHandlerSafely } from "player-one/plugin-sdk/gateway-runtime";
+import { danger } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { attachDiscordGatewayLogging } from "../gateway-logging.js";
 import { getDiscordGatewayEmitter, waitForDiscordGatewayStop } from "../monitor.gateway.js";
 import type { DiscordVoiceManager } from "../voice/manager.js";
@@ -327,7 +327,7 @@ export async function runDiscordGatewayLifecycle(params: {
       return;
     }
 
-    // Carbon starts the gateway during client construction, before OpenClaw can
+    // Carbon starts the gateway during client construction, before Player One can
     // attach lifecycle listeners. Require a READY/RESUMED-connected gateway
     // before continuing so the monitor does not look healthy while silently
     // missing inbound events.

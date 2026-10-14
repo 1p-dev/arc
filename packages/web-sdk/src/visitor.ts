@@ -1,6 +1,6 @@
 /**
- * The stable visitor id: minted once per browser and Easy instance, sent on
- * every message as `message.metadata["easy.visitor"] = { id }`.
+ * The stable visitor id: minted once per browser and Player One instance, sent on
+ * every message as `message.metadata["player-one.visitor"] = { id }`.
  *
  * The server keys the visitor's contact on it and nothing else: it is a key,
  * never authority (`runtime/src/a2a/open/visitor-declaration.ts`, which reads
@@ -10,7 +10,7 @@
  */
 
 /** The key a stable visitor id rides under. */
-export const VISITOR_METADATA_KEY = "easy.visitor";
+export const VISITOR_METADATA_KEY = "player-one.visitor";
 
 /** 128 random bits, base64url, no padding: 22 characters. */
 export function mintVisitorId(): string {

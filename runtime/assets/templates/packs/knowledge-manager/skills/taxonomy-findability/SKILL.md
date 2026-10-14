@@ -2,7 +2,7 @@
 name: taxonomy-findability
 parent: knowledge-core
 description: "Making sourced answers retrievable — controlled vocabulary and aliases, retrieval-signal metadata, semantic chunking, and the unfindable-vs-missing diagnosis that decides whether to fix the index or log a gap."
-metadata: {"easy": {"emoji": "🗂️", "always": false}}
+metadata: {"player-one": {"emoji": "🗂️", "always": false}}
 disable-model-invocation: true
 ---
 

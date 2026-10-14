@@ -1,7 +1,7 @@
 ---
 name: china-core
 description: "The always-applies method for marketing INTO China — the walled-garden, seed-then-convert, and platform-fit invariants every brief runs on, plus the router for each platform branch."
-metadata: {"easy": {"emoji": "🇨🇳", "always": false}}
+metadata: {"player-one": {"emoji": "🇨🇳", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -61,7 +61,7 @@ function prepareLockDatabase(lockPath: string): void {
  * SQLite owns the operating-system lock and releases it when the connection or
  * process dies. There is no stale file to guess about, delete, or accidentally
  * steal from a live token exchange. The database is dedicated to this mutex;
- * it never blocks Easy's application database.
+ * it never blocks Player One's application database.
  */
 export async function acquireAuthStoreTransactionLock(
   canonicalAuthPath: string,

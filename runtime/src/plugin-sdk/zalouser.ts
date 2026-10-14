@@ -34,7 +34,7 @@ export type {
 } from "../channels/plugins/types.js";
 export type { ChannelPlugin } from "../channels/plugins/types.plugin.js";
 export { createChannelReplyPipeline } from "./channel-reply-pipeline.js";
-export type { EasyConfig } from "../config/config.js";
+export type { PlayerOneConfig } from "../config/config.js";
 export { isDangerousNameMatchingEnabled } from "../config/dangerous-name-matching.js";
 export {
   resolveDefaultGroupPolicy,
@@ -44,11 +44,11 @@ export {
 export type { GroupToolPolicyConfig, MarkdownTableMode } from "../config/types.js";
 export { ToolPolicySchema } from "../config/zod-schema.agent-runtime.js";
 export { MarkdownConfigSchema } from "../config/zod-schema.core.js";
-export { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
-export { resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
+export { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
+export { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
 export { emptyPluginConfigSchema } from "../plugins/config-schema.js";
 export type { PluginRuntime } from "../plugins/runtime/types.js";
-export type { AnyAgentTool, EasyPluginApi } from "../plugins/types.js";
+export type { AnyAgentTool, PlayerOnePluginApi } from "../plugins/types.js";
 export { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../routing/session-key.js";
 export type { RuntimeEnv } from "../runtime.js";
 export type { WizardPrompter } from "../wizard/prompts.js";
@@ -75,15 +75,15 @@ export { chunkTextForOutbound } from "./text-chunking.js";
 const zalouserSetup = createOptionalChannelSetupSurface({
   channel: "zalouser",
   label: "Zalo Personal",
-  npmSpec: "@openclaw/zalouser",
+  npmSpec: "@player-one/zalouser",
   docsPath: "/channels/zalouser",
 });
 
 export const zalouserSetupAdapter = zalouserSetup.setupAdapter;
 export const zalouserSetupWizard = zalouserSetup.setupWizard;
 
-// One-release aliases of the SDK-exported OpenClaw* names renamed by the
+// One-release aliases of the SDK-exported Player One* names renamed by the
 // identifier pass (operator ruling 2, 2026-09-02, PLAN §4). The measurement
 // found no out-of-repo consumer; belt-and-braces only. They die at the cut
-// with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
+// with the player-one/plugin-sdk specifier (R9). Marker lines are skipped by
 // the rename tool's identifier mode.

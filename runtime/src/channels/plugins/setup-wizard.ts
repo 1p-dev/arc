@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { DEFAULT_ACCOUNT_ID } from "../../routing/session-key.js";
 import type { WizardPrompter } from "../../wizard/prompts.js";
 import { configureChannelAccessWithAllowlist } from "./setup-group-access-configure.js";
@@ -26,14 +26,14 @@ export type ChannelSetupWizardStatus = {
   unconfiguredHint?: string;
   configuredScore?: number;
   unconfiguredScore?: number;
-  resolveConfigured: (params: { cfg: EasyConfig }) => boolean | Promise<boolean>;
-  resolveStatusLines?: (params: { cfg: EasyConfig; configured: boolean }) => string[] | Promise<string[]>;
+  resolveConfigured: (params: { cfg: PlayerOneConfig }) => boolean | Promise<boolean>;
+  resolveStatusLines?: (params: { cfg: PlayerOneConfig; configured: boolean }) => string[] | Promise<string[]>;
   resolveSelectionHint?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     configured: boolean;
   }) => string | undefined | Promise<string | undefined>;
   resolveQuickstartScore?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     configured: boolean;
   }) => number | undefined | Promise<number | undefined>;
 };
@@ -51,7 +51,7 @@ export type ChannelSetupWizardNote = {
   title: string;
   lines: string[];
   shouldShow?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     credentialValues: ChannelSetupWizardCredentialValues;
   }) => boolean | Promise<boolean>;
@@ -60,8 +60,8 @@ export type ChannelSetupWizardNote = {
 export type ChannelSetupWizardEnvShortcut = {
   prompt: string;
   preferredEnvVar?: string;
-  isAvailable: (params: { cfg: EasyConfig; accountId: string }) => boolean;
-  apply: (params: { cfg: EasyConfig; accountId: string }) => EasyConfig | Promise<EasyConfig>;
+  isAvailable: (params: { cfg: PlayerOneConfig; accountId: string }) => boolean;
+  apply: (params: { cfg: PlayerOneConfig; accountId: string }) => PlayerOneConfig | Promise<PlayerOneConfig>;
 };
 
 export type ChannelSetupWizardCredential = {
@@ -74,23 +74,23 @@ export type ChannelSetupWizardCredential = {
   envPrompt: string;
   keepPrompt: string;
   inputPrompt: string;
-  allowEnv?: (params: { cfg: EasyConfig; accountId: string }) => boolean;
-  inspect: (params: { cfg: EasyConfig; accountId: string }) => ChannelSetupWizardCredentialState;
+  allowEnv?: (params: { cfg: PlayerOneConfig; accountId: string }) => boolean;
+  inspect: (params: { cfg: PlayerOneConfig; accountId: string }) => ChannelSetupWizardCredentialState;
   shouldPrompt?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     credentialValues: ChannelSetupWizardCredentialValues;
     currentValue?: string;
     state: ChannelSetupWizardCredentialState;
   }) => boolean | Promise<boolean>;
-  applyUseEnv?: (params: { cfg: EasyConfig; accountId: string }) => EasyConfig | Promise<EasyConfig>;
+  applyUseEnv?: (params: { cfg: PlayerOneConfig; accountId: string }) => PlayerOneConfig | Promise<PlayerOneConfig>;
   applySet?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     credentialValues: ChannelSetupWizardCredentialValues;
     value: unknown;
     resolvedValue: string;
-  }) => EasyConfig | Promise<EasyConfig>;
+  }) => PlayerOneConfig | Promise<PlayerOneConfig>;
 };
 
 export type ChannelSetupWizardTextInput = {
@@ -104,17 +104,17 @@ export type ChannelSetupWizardTextInput = {
   confirmCurrentValue?: boolean;
   keepPrompt?: string | ((value: string) => string);
   currentValue?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     credentialValues: ChannelSetupWizardCredentialValues;
   }) => string | undefined | Promise<string | undefined>;
   initialValue?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     credentialValues: ChannelSetupWizardCredentialValues;
   }) => string | undefined | Promise<string | undefined>;
   shouldPrompt?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     credentialValues: ChannelSetupWizardCredentialValues;
     currentValue?: string;
@@ -122,17 +122,17 @@ export type ChannelSetupWizardTextInput = {
   applyCurrentValue?: boolean;
   validate?: (params: {
     value: string;
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     credentialValues: ChannelSetupWizardCredentialValues;
   }) => string | undefined;
   normalizeValue?: (params: {
     value: string;
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     credentialValues: ChannelSetupWizardCredentialValues;
   }) => string;
-  applySet?: (params: { cfg: EasyConfig; accountId: string; value: string }) => EasyConfig | Promise<EasyConfig>;
+  applySet?: (params: { cfg: PlayerOneConfig; accountId: string; value: string }) => PlayerOneConfig | Promise<PlayerOneConfig>;
 };
 
 export type ChannelSetupWizardAllowFromEntry = {
@@ -151,12 +151,12 @@ export type ChannelSetupWizardAllowFrom = {
   parseInputs?: (raw: string) => string[];
   parseId: (raw: string) => string | null;
   resolveEntries: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     credentialValues: ChannelSetupWizardCredentialValues;
     entries: string[];
   }) => Promise<ChannelSetupWizardAllowFromEntry[]>;
-  apply: (params: { cfg: EasyConfig; accountId: string; allowFrom: string[] }) => EasyConfig | Promise<EasyConfig>;
+  apply: (params: { cfg: PlayerOneConfig; accountId: string; allowFrom: string[] }) => PlayerOneConfig | Promise<PlayerOneConfig>;
 };
 
 export type ChannelSetupWizardGroupAccess = {
@@ -165,22 +165,22 @@ export type ChannelSetupWizardGroupAccess = {
   helpTitle?: string;
   helpLines?: string[];
   skipAllowlistEntries?: boolean;
-  currentPolicy: (params: { cfg: EasyConfig; accountId: string }) => ChannelAccessPolicy;
-  currentEntries: (params: { cfg: EasyConfig; accountId: string }) => string[];
-  updatePrompt: (params: { cfg: EasyConfig; accountId: string }) => boolean;
-  setPolicy: (params: { cfg: EasyConfig; accountId: string; policy: ChannelAccessPolicy }) => EasyConfig;
+  currentPolicy: (params: { cfg: PlayerOneConfig; accountId: string }) => ChannelAccessPolicy;
+  currentEntries: (params: { cfg: PlayerOneConfig; accountId: string }) => string[];
+  updatePrompt: (params: { cfg: PlayerOneConfig; accountId: string }) => boolean;
+  setPolicy: (params: { cfg: PlayerOneConfig; accountId: string; policy: ChannelAccessPolicy }) => PlayerOneConfig;
   resolveAllowlist?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     credentialValues: ChannelSetupWizardCredentialValues;
     entries: string[];
     prompter: Pick<WizardPrompter, "note">;
   }) => Promise<unknown>;
-  applyAllowlist?: (params: { cfg: EasyConfig; accountId: string; resolved: unknown }) => EasyConfig;
+  applyAllowlist?: (params: { cfg: PlayerOneConfig; accountId: string; resolved: unknown }) => PlayerOneConfig;
 };
 
 export type ChannelSetupWizardPrepare = (params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   credentialValues: ChannelSetupWizardCredentialValues;
   runtime: ChannelSetupConfigureContext["runtime"];
@@ -188,17 +188,17 @@ export type ChannelSetupWizardPrepare = (params: {
   options?: ChannelSetupConfigureContext["options"];
 }) =>
   | {
-      cfg?: EasyConfig;
+      cfg?: PlayerOneConfig;
       credentialValues?: ChannelSetupWizardCredentialValues;
     }
   | void
   | Promise<{
-      cfg?: EasyConfig;
+      cfg?: PlayerOneConfig;
       credentialValues?: ChannelSetupWizardCredentialValues;
     } | void>;
 
 export type ChannelSetupWizardFinalize = (params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   credentialValues: ChannelSetupWizardCredentialValues;
   runtime: ChannelSetupConfigureContext["runtime"];
@@ -207,12 +207,12 @@ export type ChannelSetupWizardFinalize = (params: {
   forceAllowFrom: boolean;
 }) =>
   | {
-      cfg?: EasyConfig;
+      cfg?: PlayerOneConfig;
       credentialValues?: ChannelSetupWizardCredentialValues;
     }
   | void
   | Promise<{
-      cfg?: EasyConfig;
+      cfg?: PlayerOneConfig;
       credentialValues?: ChannelSetupWizardCredentialValues;
     } | void>;
 
@@ -222,7 +222,7 @@ export type ChannelSetupWizard = {
   introNote?: ChannelSetupWizardNote;
   envShortcut?: ChannelSetupWizardEnvShortcut;
   resolveAccountIdForConfigure?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     prompter: WizardPrompter;
     options?: ChannelSetupConfigureContext["options"];
     accountOverride?: string;
@@ -231,7 +231,7 @@ export type ChannelSetupWizard = {
     defaultAccountId: string;
   }) => string | Promise<string>;
   resolveShouldPromptAccountIds?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     options?: ChannelSetupConfigureContext["options"];
     shouldPromptAccountIds: boolean;
   }) => boolean;
@@ -244,7 +244,7 @@ export type ChannelSetupWizard = {
   dmPolicy?: ChannelSetupDmPolicy;
   allowFrom?: ChannelSetupWizardAllowFrom;
   groupAccess?: ChannelSetupWizardGroupAccess;
-  disable?: (cfg: EasyConfig) => EasyConfig;
+  disable?: (cfg: PlayerOneConfig) => PlayerOneConfig;
   onAccountRecorded?: ChannelSetupWizardAdapter["onAccountRecorded"];
 };
 
@@ -281,7 +281,7 @@ async function buildStatus(
 
 function applySetupInput(params: {
   plugin: ChannelSetupWizardPlugin;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   input: ChannelSetupInput;
 }) {
@@ -328,7 +328,7 @@ function trimResolvedValue(value?: string): string | undefined {
 
 function collectCredentialValues(params: {
   wizard: ChannelSetupWizard;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
 }): ChannelSetupWizardCredentialValues {
   const values: ChannelSetupWizardCredentialValues = {};
@@ -349,7 +349,7 @@ function collectCredentialValues(params: {
 async function applyWizardTextInputValue(params: {
   plugin: ChannelSetupWizardPlugin;
   input: ChannelSetupWizardTextInput;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   value: string;
 }) {

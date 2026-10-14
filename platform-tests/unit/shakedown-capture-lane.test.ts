@@ -95,12 +95,12 @@ describe("shakedown: the team-chat lane captures the model's copy", () => {
 
 describe("shakedown: the deterministic receiver for the team-chat lane", () => {
   it("names the harness, the pin, the pause and the two read methods", () => {
-    expect(capture).toContain("`easy-test-harness`");
-    expect(capture).toContain("easy-test-harness/chat-128k");
+    expect(capture).toContain("`player-one-test-harness`");
+    expect(capture).toContain("player-one-test-harness/chat-128k");
     expect(capture).toContain("mid-turn pause");
     expect(capture).toContain("`sessions.harnessRequests.list { key }`");
     expect(capture).toContain("`sessions.harnessRequests.read { key, id }`");
-    expect(capture).toContain("EASY_TEST_HARNESS_PROVIDER=1");
+    expect(capture).toContain("PLAYER_ONE_TEST_HARNESS_PROVIDER=1");
     expect(capture).toContain("posted from the runtime host");
   });
 
@@ -118,7 +118,7 @@ describe("shakedown: the deterministic receiver for the team-chat lane", () => {
 
 /**
  * The concurrency burst is the one probe in the run whose INSTRUMENT can end
- * the instance. On 2026-09-06 six in-pod `easy gateway call` processes took
+ * the instance. On 2026-09-06 six in-pod `1p gateway call` processes took
  * tenant-1a2b3c4e from 1.5 GiB to 4.2 GiB inside forty-five seconds and the
  * kubelet evicted the pod for node memory pressure. Each of those processes
  * peaks at 400 to 430 MiB on its own and six at once at 2.6 GiB, measured, so

@@ -1,7 +1,7 @@
 ---
 name: presales-core
 description: "The always-applies pre-sales method — the gates, invariants, and order every technical evaluation runs on, and the router to the branch PEKs."
-metadata: {"easy": {"emoji": "🛠️", "always": false}}
+metadata: {"player-one": {"emoji": "🛠️", "always": false}}
 disable-model-invocation: true
 ---
 

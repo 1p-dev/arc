@@ -13,7 +13,7 @@ import {
   emitChatCompactionStart,
   emitSessionIndexUpdated,
 } from "../infra/domain-events/publishers.js";
-import type { EasyPluginApi } from "../plugins/types.js";
+import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { recordSessionCompactionPolicy } from "./context-usage.js";
 import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
@@ -56,7 +56,7 @@ async function selfHealUsageTracking(params: {
   if (authoritativeSessionId !== params.sessionId) {
     return;
   }
-  if (meta?.easySessionVersion !== SESSION_USAGE_SCHEMA_VERSION) {
+  if (meta?.playerOneSessionVersion !== SESSION_USAGE_SCHEMA_VERSION) {
     rememberUnsupportedUsage(params.sessionKey, params.sessionId);
     return;
   }
@@ -66,13 +66,13 @@ async function selfHealUsageTracking(params: {
     sessionKey: params.sessionKey,
     sessionId: params.sessionId,
     agentId: params.agentId,
-    easySessionVersion: SESSION_USAGE_SCHEMA_VERSION,
+    playerOneSessionVersion: SESSION_USAGE_SCHEMA_VERSION,
   });
 }
 
 /**
  * Install the hooks that keep the per-session SQLite index in sync
- * with the live Easy transcript events:
+ * with the live Player One transcript events:
  *
  *   - `session_start` — insert the row (sessionKey + sessionId + agentId)
  *   - `session_end` — record messageCount + durationMs
@@ -93,7 +93,7 @@ async function selfHealUsageTracking(params: {
  * Every handler is best-effort: a thrown error is logged and swallowed
  * so the hook chain never breaks on a session-index failure.
  */
-export function installSessionIndexHooks(api: EasyPluginApi): void {
+export function installSessionIndexHooks(api: PlayerOnePluginApi): void {
   api.on("session_start", async (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     const sessionId = typeof _event.sessionId === "string" ? _event.sessionId : "";
@@ -117,7 +117,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
         sessionKey,
         sessionId,
         agentId: ctx.agentId,
-        easySessionVersion: typeof _event.easySessionVersion === "number" ? _event.easySessionVersion : undefined,
+        playerOneSessionVersion: typeof _event.playerOneSessionVersion === "number" ? _event.playerOneSessionVersion : undefined,
         lineage,
       });
       const reconciled = await reconcileAuthoritativeSessionTitle(sessionKey, ctx.agentId);

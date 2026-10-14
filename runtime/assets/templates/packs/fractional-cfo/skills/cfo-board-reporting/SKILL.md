@@ -2,7 +2,7 @@
 name: cfo-board-reporting
 parent: cfo-core
 description: "Build the board deck, the monthly investor update, and the KPI package — same metrics every period, defined once, reconciled to the books, narrated so the numbers free the meeting for strategy."
-metadata: {"easy": {"emoji": "📊", "always": false}}
+metadata: {"player-one": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

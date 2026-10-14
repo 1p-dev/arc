@@ -19,7 +19,7 @@ import type { ToolVisibilityTurnInputs } from "../agents/tools/policy/turn-allow
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import type { ChannelId, ChannelPlugin, ChannelStructuredComponents } from "../channels/plugins/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.js";
 import type { GatewayRequestHandler } from "../gateway/server-methods/types.js";
 import type { InternalHookHandler } from "../hooks/internal-hooks.js";
@@ -84,7 +84,7 @@ export type PluginConfigValidation = { ok: true; value?: unknown } | { ok: false
  * function, or both. `uiHints` and `jsonSchema` are optional extras for docs,
  * forms, and config UIs.
  */
-export type EasyPluginConfigSchema = {
+export type PlayerOnePluginConfigSchema = {
   safeParse?: (value: unknown) => {
     success: boolean;
     data?: unknown;
@@ -99,8 +99,8 @@ export type EasyPluginConfigSchema = {
 };
 
 /** Trusted execution context passed to plugin-owned agent tool factories. */
-export type EasyPluginToolContext = {
-  config?: EasyConfig;
+export type PlayerOnePluginToolContext = {
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   agentDir?: string;
   agentId?: string;
@@ -135,15 +135,15 @@ export type EasyPluginToolContext = {
   sandboxed?: boolean;
 };
 
-export type EasyPluginToolFactory = (ctx: EasyPluginToolContext) => AnyAgentTool | AnyAgentTool[] | null | undefined;
+export type PlayerOnePluginToolFactory = (ctx: PlayerOnePluginToolContext) => AnyAgentTool | AnyAgentTool[] | null | undefined;
 
-export type EasyPluginToolOptions = {
+export type PlayerOnePluginToolOptions = {
   name?: string;
   names?: string[];
   optional?: boolean;
 };
 
-export type EasyPluginHookOptions = {
+export type PlayerOnePluginHookOptions = {
   entry?: HookEntry;
   name?: string;
   description?: string;
@@ -162,14 +162,14 @@ export type ProviderAuthResult = {
    * `models.providers.<id>` entries, default aliases, or agent model helpers.
    * The caller still persists auth-profile bindings separately.
    */
-  configPatch?: Partial<EasyConfig>;
+  configPatch?: Partial<PlayerOneConfig>;
   defaultModel?: string;
   notes?: string[];
 };
 
 /** Interactive auth context passed to provider login/setup methods. */
 export type ProviderAuthContext = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   prompter: WizardPrompter;
@@ -232,8 +232,8 @@ export type ProviderNonInteractiveApiKeyCredentialParams = {
 
 export type ProviderAuthMethodNonInteractiveContext = {
   authChoice: string;
-  config: EasyConfig;
-  baseConfig: EasyConfig;
+  config: PlayerOneConfig;
+  baseConfig: PlayerOneConfig;
   opts: ProviderAuthOptionBag;
   runtime: RuntimeEnv;
   agentDir?: string;
@@ -253,18 +253,18 @@ export type ProviderAuthMethod = {
    * Optional wizard/onboarding metadata for this specific auth method.
    *
    * Use this when one provider exposes multiple setup entries (for example API
-   * key + OAuth, or region-specific login flows). Easy uses this to expose
+   * key + OAuth, or region-specific login flows). Player One uses this to expose
    * method-specific auth choices while keeping the provider id stable.
    */
   wizard?: ProviderPluginWizardSetup;
   run: (ctx: ProviderAuthContext) => Promise<ProviderAuthResult>;
-  runNonInteractive?: (ctx: ProviderAuthMethodNonInteractiveContext) => Promise<EasyConfig | null>;
+  runNonInteractive?: (ctx: ProviderAuthMethodNonInteractiveContext) => Promise<PlayerOneConfig | null>;
 };
 
 export type ProviderCatalogOrder = "simple" | "profile" | "paired" | "late";
 
 export type ProviderCatalogContext = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
@@ -322,7 +322,7 @@ export type ProviderRuntimeProviderConfig = {
  * belong in `prepareDynamicModel`.
  */
 export type ProviderResolveDynamicModelContext = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   provider: string;
@@ -343,12 +343,12 @@ export type ProviderPrepareDynamicModelContext = ProviderResolveDynamicModelCont
 /**
  * Last-chance rewrite hook for provider-owned transport normalization.
  *
- * Runs after Easy resolves an explicit/discovered/dynamic model and before
+ * Runs after Player One resolves an explicit/discovered/dynamic model and before
  * the embedded runner uses it. Typical uses: swap API ids, fix base URLs, or
  * patch provider-specific compat bits.
  */
 export type ProviderNormalizeResolvedModelContext = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   provider: string;
@@ -363,7 +363,7 @@ export type ProviderNormalizeResolvedModelContext = {
  * for the request.
  */
 export type ProviderPrepareRuntimeAuthContext = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
@@ -396,7 +396,7 @@ export type ProviderPreparedRuntimeAuth = {
  * snapshots often need a different credential source than live inference
  * requests, and they run outside the embedded runner.
  *
- * The helper methods cover the common Easy auth resolution paths:
+ * The helper methods cover the common Player One auth resolution paths:
  *
  * - `resolveApiKeyFromConfigAndStore`: env/config/plain token/api_key profiles
  * - `resolveOAuthToken`: oauth/token profiles resolved through the auth store
@@ -405,7 +405,7 @@ export type ProviderPreparedRuntimeAuth = {
  * token blob, read a legacy credential file, or pick between aliases).
  */
 export type ProviderResolveUsageAuthContext = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
@@ -437,7 +437,7 @@ export type ProviderResolvedUsageAuth = {
  * owns the provider-specific HTTP request + response normalization.
  */
 export type ProviderFetchUsageSnapshotContext = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
@@ -451,26 +451,26 @@ export type ProviderFetchUsageSnapshotContext = {
 /**
  * Provider-owned auth-doctor hint input.
  *
- * Called when OAuth refresh fails and Easy wants a provider-specific repair
+ * Called when OAuth refresh fails and Player One wants a provider-specific repair
  * hint to append to the generic re-auth message. Use this for legacy profile-id
  * migrations or other provider-owned auth-store cleanup guidance.
  */
 export type ProviderAuthDoctorHintContext = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
   profileId?: string;
 };
 
 /**
- * Provider-owned extra-param normalization before Easy builds its generic
+ * Provider-owned extra-param normalization before Player One builds its generic
  * stream option wrapper.
  *
  * Use this to set provider defaults or rewrite provider-specific config keys
  * into the merged `extraParams` object. Return the full next extraParams object.
  */
 export type ProviderPrepareExtraParamsContext = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   provider: string;
@@ -480,7 +480,7 @@ export type ProviderPrepareExtraParamsContext = {
 };
 
 /**
- * Provider-owned stream wrapper hook after Easy applies its generic
+ * Provider-owned stream wrapper hook after Player One applies its generic
  * transport-independent wrappers.
  *
  * Use this for provider-specific payload/header/model mutations that still run
@@ -493,7 +493,7 @@ export type ProviderWrapStreamFnContext = ProviderPrepareExtraParamsContext & {
 /**
  * Provider-owned prompt-cache eligibility.
  *
- * Return `true` or `false` to override Easy's built-in provider cache TTL
+ * Return `true` or `false` to override Player One's built-in provider cache TTL
  * detection for this provider. Return `undefined` to fall back to core rules.
  */
 export type ProviderCacheTtlEligibilityContext = {
@@ -504,12 +504,12 @@ export type ProviderCacheTtlEligibilityContext = {
 /**
  * Provider-owned missing-auth message override.
  *
- * Runs only after Easy exhausts normal env/profile/config auth resolution
+ * Runs only after Player One exhausts normal env/profile/config auth resolution
  * for the requested provider. Return a custom message to replace the generic
  * "No API key found" error.
  */
 export type ProviderBuildMissingAuthMessageContext = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
@@ -525,7 +525,7 @@ export type ProviderBuildMissingAuthMessageContext = {
  * resolution, model listing, and catalog loading.
  */
 export type ProviderBuiltInModelSuppressionContext = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
@@ -575,13 +575,13 @@ export type ProviderModernModelPolicyContext = {
 /**
  * Final catalog augmentation hook.
  *
- * Runs after Easy loads the discovered model catalog and merges configured
+ * Runs after Player One loads the discovered model catalog and merges configured
  * opt-in providers. Use this for forward-compat rows or vendor-owned synthetic
  * entries that should appear in `models list` and model pickers even when the
  * upstream registry has not caught up yet.
  */
 export type ProviderAugmentModelCatalogContext = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
@@ -649,7 +649,7 @@ export type ProviderPluginWizard = {
 };
 
 export type ProviderModelSelectedContext = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   model: string;
   prompter: WizardPrompter;
   agentDir?: string;
@@ -697,7 +697,7 @@ export type ProviderPlugin = {
   /**
    * Optional async prefetch for dynamic model resolution.
    *
-   * Easy calls this only from async model resolution paths. After it
+   * Player One calls this only from async model resolution paths. After it
    * completes, `resolveDynamicModel` is called again.
    */
   prepareDynamicModel?: (ctx: ProviderPrepareDynamicModelContext) => Promise<void>;
@@ -727,7 +727,7 @@ export type ProviderPlugin = {
    */
   prepareExtraParams?: (ctx: ProviderPrepareExtraParamsContext) => Record<string, unknown> | null | undefined;
   /**
-   * Provider-owned stream wrapper applied after generic Easy wrappers.
+   * Provider-owned stream wrapper applied after generic Player One wrappers.
    *
    * Typical uses: provider attribution headers, request-body rewrites, or
    * provider-specific compat payload patches that do not justify a separate
@@ -737,7 +737,7 @@ export type ProviderPlugin = {
   /**
    * Runtime auth exchange hook.
    *
-   * Called after Easy resolves the raw configured credential but before the
+   * Called after Player One resolves the raw configured credential but before the
    * runner stores it in runtime auth storage. This lets plugins exchange a
    * source credential (for example a GitHub token) into a short-lived runtime
    * token plus optional base URL override.
@@ -777,14 +777,14 @@ export type ProviderPlugin = {
    * Provider-owned missing-auth message override.
    *
    * Return a custom message when the provider wants a more specific recovery
-   * hint than Easy's generic auth-store guidance.
+   * hint than Player One's generic auth-store guidance.
    */
   buildMissingAuthMessage?: (ctx: ProviderBuildMissingAuthMessageContext) => string | null | undefined;
   /**
    * Provider-owned built-in model suppression.
    *
    * Return `{ suppress: true }` to hide a stale upstream row. Include
-   * `errorMessage` when Easy should surface a provider-specific hint for
+   * `errorMessage` when Player One should surface a provider-specific hint for
    * direct model resolution failures.
    */
   suppressBuiltInModel?: (
@@ -794,7 +794,7 @@ export type ProviderPlugin = {
    * Provider-owned final catalog augmentation.
    *
    * Return extra rows to append to the final catalog after discovery/config
-   * merging. Easy deduplicates by `provider/id`, so plugins only need to
+   * merging. Player One deduplicates by `provider/id`, so plugins only need to
    * describe the desired supplemental rows.
    */
   augmentModelCatalog?: (
@@ -838,7 +838,7 @@ export type ProviderPlugin = {
   /**
    * Provider-owned auth-profile API-key formatter.
    *
-   * Easy uses this when a stored auth profile is already valid and needs to
+   * Player One uses this when a stored auth profile is already valid and needs to
    * be converted into the runtime `apiKey` string expected by the provider. Use
    * this for providers whose auth profile stores extra metadata alongside the
    * bearer token (for example Gemini CLI's `{ token, projectId }` payload).
@@ -855,7 +855,7 @@ export type ProviderPlugin = {
   /**
    * Provider-owned OAuth refresh.
    *
-   * Easy calls this before falling back to the shared `pi-ai` OAuth
+   * Player One calls this before falling back to the shared `pi-ai` OAuth
    * refreshers. Use it when the provider has a custom refresh endpoint, or when
    * the provider needs custom refresh-failure behavior that should stay out of
    * core auth-profile code.
@@ -866,7 +866,7 @@ export type ProviderPlugin = {
    *
    * Return a multiline repair hint when OAuth refresh fails and the provider
    * wants to steer users toward a specific auth-profile migration or recovery
-   * path. Return nothing to keep Easy's generic error text.
+   * path. Return nothing to keep Player One's generic error text.
    */
   buildAuthDoctorHint?: (
     ctx: ProviderAuthDoctorHintContext,
@@ -883,7 +883,7 @@ export type WebSearchProviderToolDefinition = {
 };
 
 export type WebSearchProviderContext = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   searchConfig?: Record<string, unknown>;
   runtimeMetadata?: RuntimeWebSearchMetadata;
 };
@@ -891,7 +891,7 @@ export type WebSearchProviderContext = {
 export type WebSearchCredentialResolutionSource = "config" | "secretRef" | "env" | "missing";
 
 export type WebSearchRuntimeMetadataContext = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   searchConfig?: Record<string, unknown>;
   runtimeMetadata?: RuntimeWebSearchMetadata;
   resolvedCredential?: {
@@ -916,8 +916,8 @@ export type WebSearchProviderPlugin = {
   inactiveSecretPaths?: string[];
   getCredentialValue: (searchConfig?: Record<string, unknown>) => unknown;
   setCredentialValue: (searchConfigTarget: Record<string, unknown>, value: unknown) => void;
-  getConfiguredCredentialValue?: (config?: EasyConfig) => unknown;
-  setConfiguredCredentialValue?: (configTarget: EasyConfig, value: unknown) => void;
+  getConfiguredCredentialValue?: (config?: PlayerOneConfig) => unknown;
+  setConfiguredCredentialValue?: (configTarget: PlayerOneConfig, value: unknown) => void;
   /**
    * Whether a connected provider account (Settings → Providers) gives this
    * provider a key to search with, the account its `createTool` searches with
@@ -926,8 +926,8 @@ export type WebSearchProviderPlugin = {
    * picks a provider on it: no silent switch to a paid search provider. Read
    * live; the account's key is read when a search runs, not here.
    */
-  hasConnectedAccount?: (config?: EasyConfig) => boolean;
-  applySelectionConfig?: (config: EasyConfig) => EasyConfig;
+  hasConnectedAccount?: (config?: PlayerOneConfig) => boolean;
+  applySelectionConfig?: (config: PlayerOneConfig) => PlayerOneConfig;
   resolveRuntimeMetadata?: (
     ctx: WebSearchRuntimeMetadataContext,
   ) => Partial<RuntimeWebSearchMetadata> | Promise<Partial<RuntimeWebSearchMetadata>>;
@@ -958,7 +958,7 @@ export type PluginSpeechProviderEntry = SpeechProviderPlugin & {
 export type MediaUnderstandingProviderPlugin = MediaUnderstandingProvider;
 export type ImageGenerationProviderPlugin = ImageGenerationProvider;
 
-export type OpenClawPluginGatewayMethod = {
+export type PlayerOnePluginGatewayMethod = {
   method: string;
   handler: GatewayRequestHandler;
 };
@@ -985,8 +985,8 @@ export type PluginCommandContext = {
   args?: string;
   /** The full normalized command body */
   commandBody: string;
-  /** Current Easy configuration */
-  config: EasyConfig;
+  /** Current Player One configuration */
+  config: PlayerOneConfig;
   /** Raw "From" value (channel-scoped id) */
   from?: string;
   /** Raw "To" value (channel-scoped id) */
@@ -1070,7 +1070,7 @@ export type PluginCommandHandler = (ctx: PluginCommandContext) => PluginCommandR
 /**
  * Definition for a plugin-registered command.
  */
-export type EasyPluginCommandDefinition = {
+export type PlayerOnePluginCommandDefinition = {
   /** Command name without leading slash (e.g., "tts") */
   name: string;
   /**
@@ -1254,68 +1254,68 @@ export type PluginInteractiveHandlerRegistration =
   | PluginInteractiveDiscordHandlerRegistration
   | PluginInteractiveSlackHandlerRegistration;
 
-export type EasyPluginHttpRouteAuth = "gateway" | "plugin";
-export type EasyPluginHttpRouteMatch = "exact" | "prefix";
+export type PlayerOnePluginHttpRouteAuth = "gateway" | "plugin";
+export type PlayerOnePluginHttpRouteMatch = "exact" | "prefix";
 
-export type EasyPluginHttpRouteHandler = (
+export type PlayerOnePluginHttpRouteHandler = (
   req: IncomingMessage,
   res: ServerResponse,
 ) => Promise<boolean | void> | boolean | void;
 
-export type EasyPluginHttpRouteParams = {
+export type PlayerOnePluginHttpRouteParams = {
   path: string;
-  handler: EasyPluginHttpRouteHandler;
-  auth: EasyPluginHttpRouteAuth;
-  match?: EasyPluginHttpRouteMatch;
+  handler: PlayerOnePluginHttpRouteHandler;
+  auth: PlayerOnePluginHttpRouteAuth;
+  match?: PlayerOnePluginHttpRouteMatch;
   replaceExisting?: boolean;
 };
 
-export type EasyPluginCliContext = {
+export type PlayerOnePluginCliContext = {
   program: Command;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   workspaceDir?: string;
   logger: PluginLogger;
 };
 
-export type EasyPluginCliRegistrar = (ctx: EasyPluginCliContext) => void | Promise<void>;
+export type PlayerOnePluginCliRegistrar = (ctx: PlayerOnePluginCliContext) => void | Promise<void>;
 
 /** Context passed to long-lived plugin services. */
-export type EasyPluginServiceContext = {
-  config: EasyConfig;
+export type PlayerOnePluginServiceContext = {
+  config: PlayerOneConfig;
   workspaceDir?: string;
   stateDir: string;
   logger: PluginLogger;
 };
 
 /** Background service registered by a plugin during `register(api)`. */
-export type EasyPluginService = {
+export type PlayerOnePluginService = {
   id: string;
-  start: (ctx: EasyPluginServiceContext) => void | Promise<void>;
-  stop?: (ctx: EasyPluginServiceContext) => void | Promise<void>;
+  start: (ctx: PlayerOnePluginServiceContext) => void | Promise<void>;
+  stop?: (ctx: PlayerOnePluginServiceContext) => void | Promise<void>;
 };
 
-export type EasyPluginChannelRegistration = {
+export type PlayerOnePluginChannelRegistration = {
   plugin: ChannelPlugin;
 };
 
 /** Module-level plugin definition loaded from a native plugin entry file. */
-export type EasyPluginDefinition = {
+export type PlayerOnePluginDefinition = {
   id?: string;
   name?: string;
   description?: string;
   version?: string;
   kind?: PluginKind;
-  configSchema?: EasyPluginConfigSchema;
-  register?: (api: EasyPluginApi) => void | Promise<void>;
-  activate?: (api: EasyPluginApi) => void | Promise<void>;
+  configSchema?: PlayerOnePluginConfigSchema;
+  register?: (api: PlayerOnePluginApi) => void | Promise<void>;
+  activate?: (api: PlayerOnePluginApi) => void | Promise<void>;
 };
 
-export type EasyPluginModule = EasyPluginDefinition | ((api: EasyPluginApi) => void | Promise<void>);
+export type PlayerOnePluginModule = PlayerOnePluginDefinition | ((api: PlayerOnePluginApi) => void | Promise<void>);
 
 export type PluginRegistrationMode = "full" | "setup-only" | "setup-runtime";
 
 /** Main registration API injected into native plugin entry files. */
-export type EasyPluginApi = {
+export type PlayerOnePluginApi = {
   id: string;
   name: string;
   version?: string;
@@ -1323,7 +1323,7 @@ export type EasyPluginApi = {
   source: string;
   rootDir?: string;
   registrationMode: PluginRegistrationMode;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   pluginConfig?: Record<string, unknown>;
   /**
    * In-process runtime helpers for trusted native plugins.
@@ -1333,14 +1333,14 @@ export type EasyPluginApi = {
    */
   runtime: PluginRuntime;
   logger: PluginLogger;
-  registerTool: (tool: AnyAgentTool | EasyPluginToolFactory, opts?: EasyPluginToolOptions) => void;
-  registerHook: (events: string | string[], handler: InternalHookHandler, opts?: EasyPluginHookOptions) => void;
-  registerHttpRoute: (params: EasyPluginHttpRouteParams) => void;
+  registerTool: (tool: AnyAgentTool | PlayerOnePluginToolFactory, opts?: PlayerOnePluginToolOptions) => void;
+  registerHook: (events: string | string[], handler: InternalHookHandler, opts?: PlayerOnePluginHookOptions) => void;
+  registerHttpRoute: (params: PlayerOnePluginHttpRouteParams) => void;
   /** Register a native messaging channel plugin (channel capability). */
-  registerChannel: (registration: EasyPluginChannelRegistration | ChannelPlugin) => void;
+  registerChannel: (registration: PlayerOnePluginChannelRegistration | ChannelPlugin) => void;
   registerGatewayMethod: (method: string, handler: GatewayRequestHandler) => void;
-  registerCli: (registrar: EasyPluginCliRegistrar, opts?: { commands?: string[] }) => void;
-  registerService: (service: EasyPluginService) => void;
+  registerCli: (registrar: PlayerOnePluginCliRegistrar, opts?: { commands?: string[] }) => void;
+  registerService: (service: PlayerOnePluginService) => void;
   /** Register a native model/provider plugin (text inference capability). */
   registerProvider: (provider: ProviderPlugin) => void;
   /** Register a speech synthesis provider (speech capability). */
@@ -1360,7 +1360,7 @@ export type EasyPluginApi = {
    * Plugin commands are processed before built-in commands and before agent invocation.
    * Use this for simple state-toggling or status commands that don't need AI reasoning.
    */
-  registerCommand: (command: EasyPluginCommandDefinition) => void;
+  registerCommand: (command: PlayerOnePluginCommandDefinition) => void;
   /** Register a context engine implementation (exclusive slot — only one active at a time). */
   registerContextEngine: (id: string, factory: import("../context-engine/registry.js").ContextEngineFactory) => void;
   /** Register the system prompt section builder for this memory plugin (exclusive slot). */
@@ -1508,7 +1508,7 @@ export type PluginHookBeforePromptBuildEvent = {
   messages: unknown[];
   /**
    * The same history as the transcript holds it, on the context phase only:
-   * post-compaction, with typed system metadata (`openclawSystem`) intact,
+   * post-compaction, with typed system metadata (`playerOneSystem`) intact,
    * which `messages` no longer has once typed entries are converted into model
    * text. For deciding what a chat has already been told. Read-only.
    */
@@ -1583,7 +1583,7 @@ export type PluginHookBeforePromptBuildResult = {
    * rather than on every call: persisted, so it sits in the cached history and
    * reads as the past, never as news after the newest message. Skipped when a
    * failed turn is resumed, since its first attempt already wrote them. The
-   * Easy Rider lines are the first user (`agents/prompt/rider-lines.ts`).
+   * Sidekick lines are the first user (`agents/prompt/sidekick-lines.ts`).
    */
   transcriptSystemEntries?: PluginHookTranscriptSystemEntry[];
   /**
@@ -1591,7 +1591,7 @@ export type PluginHookBeforePromptBuildResult = {
    * Applied after the existing per-agent allow/deny policy resolves but BEFORE
    * effectiveTools is built and handed to the SDK. Lets plugins subset the
    * surface area sent to the model on a given turn (e.g. session-scoped
-   * promotion of tool schemas) without rewriting openclaw.json.
+   * promotion of tool schemas) without rewriting 1p.json.
    *
    * - allow: if present, intersect with the resolved tool list (anything not
    *          named here is dropped from the API tools field this turn).
@@ -1677,7 +1677,7 @@ export type PluginHookLlmInputEvent = {
   imagesCount: number;
   /**
    * Tool definitions passed to the model for this call.
-   * Includes core Easy tools, bundled MCP tools, bundled LSP tools, and
+   * Includes core Player One tools, bundled MCP tools, bundled LSP tools, and
    * workspace plugin tools after provider-specific sanitisation (Google, etc.).
    * Shape matches the Pi SDK `Tool` union; typed as `unknown[]` to avoid
    * dragging the whole Pi type tree into the plugin contract.
@@ -1719,9 +1719,9 @@ export type PluginHookLlmOutputEvent = {
   lastCallPromptTokens?: number;
   /** Real uncapped provider-surface context window for the active model. */
   contextWindowTokens?: number;
-  /** Easy-owned warning threshold for the active provider/model. */
+  /** Player One-owned warning threshold for the active provider/model. */
   warningBoundaryTokens?: number;
-  /** Easy-owned proactive compaction threshold for the active provider/model. */
+  /** Player One-owned proactive compaction threshold for the active provider/model. */
   compactionTriggerTokens?: number;
   /** Present when the server owns compaction and suppresses the local warning/trigger. */
   suppression?: "openai_server";
@@ -1969,8 +1969,8 @@ export type PluginHookSessionStartEvent = {
   sessionId: string;
   sessionKey?: string;
   resumedFrom?: string;
-  /** Easy-owned session metadata version. Absent means a legacy session. */
-  easySessionVersion?: number;
+  /** Player One-owned session metadata version. Absent means a legacy session. */
+  playerOneSessionVersion?: number;
 };
 
 // session_end hook

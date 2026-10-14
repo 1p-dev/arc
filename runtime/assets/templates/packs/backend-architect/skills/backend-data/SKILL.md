@@ -2,7 +2,7 @@
 name: backend-data
 parent: backend-core
 description: "Schema, migrations, and index/query tuning gotchas the model gets wrong — lock queues, planner refusals, and PG18-era primitives."
-metadata: {"easy": {"emoji": "🗄️", "always": false}}
+metadata: {"player-one": {"emoji": "🗄️", "always": false}}
 disable-model-invocation: true
 ---
 

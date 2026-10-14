@@ -8,7 +8,7 @@ import { primeConfiguredBindingRegistry } from "../channels/plugins/binding-regi
 import type { loadConfig } from "../config/config.js";
 import { resolveGatewayStartupPluginIds } from "../plugins/channel-plugin-ids.js";
 import { normalizePluginsConfig } from "../plugins/config-state.js";
-import { loadEasyPlugins } from "../plugins/loader.js";
+import { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { setGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import type { PluginRuntime, SubagentRunParams, SubagentRunResult } from "../plugins/runtime/types.js";
@@ -35,7 +35,7 @@ import { loadSessionGroup } from "./session-utils.js";
 // through handleGatewayRequest. We store the runtime context at startup so
 // dispatchGatewayMethod can use it as a fallback.
 
-const FALLBACK_GATEWAY_CONTEXT_STATE_KEY: unique symbol = Symbol.for("openclaw.fallbackGatewayContextState");
+const FALLBACK_GATEWAY_CONTEXT_STATE_KEY: unique symbol = Symbol.for("player-one.fallbackGatewayContextState");
 
 type FallbackGatewayContextState = {
   context: GatewayRequestContext | undefined;
@@ -108,7 +108,7 @@ type PluginSubagentPolicyState = {
   policies: Record<string, PluginSubagentOverridePolicy>;
 };
 
-const PLUGIN_SUBAGENT_POLICY_STATE_KEY: unique symbol = Symbol.for("openclaw.pluginSubagentOverridePolicyState");
+const PLUGIN_SUBAGENT_POLICY_STATE_KEY: unique symbol = Symbol.for("player-one.pluginSubagentOverridePolicyState");
 
 const pluginSubagentPolicyState = resolveGlobalSingleton<PluginSubagentPolicyState>(
   PLUGIN_SUBAGENT_POLICY_STATE_KEY,
@@ -483,7 +483,7 @@ function createApiKeyCallerClient(caller: ApiKeyCaller): GatewayRequestOptions["
 export const __testing = { dispatchGatewayMethod };
 
 /**
- * Calls one gateway method as a coding harness (planning/easy-mcp/README.md,
+ * Calls one gateway method as a coding harness (planning/player-one-mcp/README.md,
  * "The caller identity"). Resolves with the payload, throws on refusal.
  *
  * Always on the fallback context: `/mcp` is an HTTP route, so there is no
@@ -893,7 +893,7 @@ export function loadGatewayPlugins(params: {
   const gatewaySubagent = createGatewaySubagentRuntime();
   setGatewaySubagentRuntime(gatewaySubagent);
 
-  const pluginRegistry = loadEasyPlugins({
+  const pluginRegistry = loadPlayerOnePlugins({
     config: params.cfg,
     workspaceDir: params.workspaceDir,
     onlyPluginIds: resolveGatewayStartupPluginIds({

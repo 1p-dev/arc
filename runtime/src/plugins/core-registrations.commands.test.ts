@@ -16,13 +16,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearPluginCommands, pluginCommands } from "./command-registry-state.js";
 import { clearCoreCommandsForTest, CORE_HOOK_PLUGIN_ID, registerCoreCommand } from "./core-registrations.js";
 import { resetGlobalHookRunner } from "./hook-runner-global.js";
-import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
+import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 import { resetPluginRuntimeStateForTest } from "./runtime.js";
 
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };
 
 let root: string;
-const previousBundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR;
+const previousBundledDir = process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
 
 function writeCommandPlugin(dir: string, id: string, commandName: string): { file: string } {
   fs.mkdirSync(dir, { recursive: true });
@@ -42,7 +42,7 @@ function writeCommandPlugin(dir: string, id: string, commandName: string): { fil
     "utf-8",
   );
   fs.writeFileSync(
-    path.join(dir, "openclaw.plugin.json"),
+    path.join(dir, "1p.plugin.json"),
     JSON.stringify({ id, configSchema: EMPTY_PLUGIN_SCHEMA }, null, 2),
     "utf-8",
   );
@@ -55,7 +55,7 @@ function specFor(name: string): { pluginId: string } | undefined {
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "core-commands-"));
-  process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+  process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
   clearPluginLoaderCache();
   clearPluginCommands();
   clearCoreCommandsForTest();
@@ -70,9 +70,9 @@ afterEach(() => {
   resetGlobalHookRunner();
   resetPluginRuntimeStateForTest();
   if (previousBundledDir === undefined) {
-    delete process.env.EASY_BUNDLED_PLUGINS_DIR;
+    delete process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
   } else {
-    process.env.EASY_BUNDLED_PLUGINS_DIR = previousBundledDir;
+    process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = previousBundledDir;
   }
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -89,12 +89,12 @@ describe("core commands across activating builds", () => {
     const { file } = writeCommandPlugin(path.join(root, "plain"), "plain", "unrelated");
     const config = { plugins: { load: { paths: [file] }, allow: ["plain"] } };
     // First activating build clears the table; activation replays the core list.
-    loadEasyPlugins({ config });
+    loadPlayerOnePlugins({ config });
     expect(specFor("core-probe")?.pluginId).toBe(CORE_HOOK_PLUGIN_ID);
     expect(specFor("unrelated")?.pluginId).toBe("plain");
 
     // A second generation (the deferred-channel reload's shape) clears again.
-    loadEasyPlugins({ config, preferSetupRuntimeForChannelPlugins: true });
+    loadPlayerOnePlugins({ config, preferSetupRuntimeForChannelPlugins: true });
     expect(specFor("core-probe")?.pluginId).toBe(CORE_HOOK_PLUGIN_ID);
   });
 
@@ -110,13 +110,13 @@ describe("core commands across activating builds", () => {
       handler: async () => ({ text: "core" }),
     });
 
-    loadEasyPlugins({ config });
+    loadPlayerOnePlugins({ config });
     expect(specFor("shared-name")?.pluginId).toBe("owner");
 
     // The plugin's copy retires (a new generation without that plugin):
     // the replay installs the core copy.
     const without = { plugins: { load: { paths: [] as string[] }, allow: [] as string[] } };
-    loadEasyPlugins({ config: without, cache: false });
+    loadPlayerOnePlugins({ config: without, cache: false });
     expect(specFor("shared-name")?.pluginId).toBe(CORE_HOOK_PLUGIN_ID);
   });
 });

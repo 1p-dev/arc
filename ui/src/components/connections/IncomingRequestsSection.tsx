@@ -48,7 +48,7 @@ import { NoticeTitle, noticeClassName } from "@/components/ui/notice";
  * a second opinion about what a valid code is.
  *
  * A refusal is shown exactly as the runtime worded it, beside the box and not
- * only in a toast. The page does not read the words to decide anything: Easy is
+ * only in a toast. The page does not read the words to decide anything: Player One is
  * used in every language, and a UI that branched on "expired" would work in one
  * of them (`AGENTS.md`, never gate behaviour on English).
  *

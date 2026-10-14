@@ -43,7 +43,7 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { waitForProvisionedAgent } from "./easy-instance.js";
+import { waitForProvisionedAgent } from "./player-one-instance.js";
 import { putHarnessScenario, waitForResponsiveInstance } from "./harness-provider.js";
 import {
   exchangeBySend,
@@ -345,7 +345,7 @@ describe("what the chat says when the other instance stops answering", () => {
       //
       // So the host is live before anything is asserted, and then the IMPORTER
       // is restarted, which is what puts a reconciliation on the wire at all:
-      // its boot sweep reads the non-terminal task off `easy.db` and chases it
+      // its boot sweep reads the non-terminal task off `1p.db` and chases it
       // against an instance that can answer (K6). A resend now reaches a live
       // socket and makes two rows.
       await paired.owner.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });

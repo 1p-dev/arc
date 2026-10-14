@@ -2,7 +2,7 @@
 name: meeting-scribe-transcript
 parent: meeting-scribe-core
 description: "Working from a recording/transcript — diarization cleanup, mapping speaker labels to real names, and flagging low-confidence spans (proper nouns, numbers, acronyms) for verification before the notes are trusted."
-metadata: {"easy": {"emoji": "🔎", "always": false}}
+metadata: {"player-one": {"emoji": "🔎", "always": false}}
 disable-model-invocation: true
 ---
 

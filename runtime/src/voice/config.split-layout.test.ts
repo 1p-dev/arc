@@ -3,12 +3,12 @@
  * exposed it: a state directory and a config home that are not the same place.
  *
  * That is not an exotic layout, it is every tenant. On k8s the state directory
- * is a mounted volume (`EASY_STATE_DIR=/data/state`) and the live config is
- * addressed by `EASY_CONFIG_PATH` elsewhere. The old code did neither of
+ * is a mounted volume (`PLAYER_ONE_STATE_DIR=/data/state`) and the live config is
+ * addressed by `PLAYER_ONE_CONFIG_PATH` elsewhere. The old code did neither of
  * these things through the right authority:
  *
- * 1. It read `path.join(stateDir, "openclaw.json")` instead of the canon's
- *    `resolveEasyConfigPath()`, so on such a host it read a file that is not
+ * 1. It read `path.join(stateDir, "1p.json")` instead of the canon's
+ *    `resolvePlayerOneConfigPath()`, so on such a host it read a file that is not
  *    the live config -- usually absent, so the read threw.
  * 2. It then fell back to `path.join(workspacesDir, agentId)`, a directory the
  *    rest of the platform does not consider that agent's workspace. The
@@ -27,8 +27,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
-import { resolveEasyWorkspacesDir } from "../canon/paths.js";
-import type { EasyConfig } from "../config/types.easy.js";
+import { resolvePlayerOneWorkspacesDir } from "../canon/paths.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
 
 let stateDir: string;
@@ -54,11 +54,11 @@ function writeConfigAt(file: string, config: unknown): void {
 const AGENT = "support";
 
 beforeEach(() => {
-  stateDir = mkdtempSync(path.join(tmpdir(), "easy-voice-state-"));
-  configHome = mkdtempSync(path.join(tmpdir(), "easy-voice-confighome-"));
+  stateDir = mkdtempSync(path.join(tmpdir(), "player-one-voice-state-"));
+  configHome = mkdtempSync(path.join(tmpdir(), "player-one-voice-confighome-"));
   // The k8s shape: state on a mounted volume, config addressed elsewhere.
-  setEnv("EASY_STATE_DIR", stateDir);
-  setEnv("EASY_CONFIG_PATH", path.join(configHome, "openclaw.json"));
+  setEnv("PLAYER_ONE_STATE_DIR", stateDir);
+  setEnv("PLAYER_ONE_CONFIG_PATH", path.join(configHome, "1p.json"));
 });
 
 afterEach(() => {
@@ -73,17 +73,17 @@ afterEach(() => {
   rmSync(configHome, { recursive: true, force: true });
 });
 
-describe("the config file is the canon's, not <stateDir>/openclaw.json", () => {
+describe("the config file is the canon's, not <stateDir>/1p.json", () => {
   it("reads the agent's workspace from the config the canon names", () => {
     const live = path.join(configHome, "ws-from-live-config");
     const decoy = path.join(stateDir, "ws-from-decoy");
-    // The live config, where EASY_CONFIG_PATH says it is.
-    writeConfigAt(path.join(configHome, "openclaw.json"), {
+    // The live config, where PLAYER_ONE_CONFIG_PATH says it is.
+    writeConfigAt(path.join(configHome, "1p.json"), {
       agents: { list: [{ id: AGENT, workspace: live }] },
     });
     // A decoy at the path the old code built by hand. If it is ever read, the
     // assertions below land on the wrong directory and say so.
-    writeConfigAt(path.join(stateDir, "openclaw.json"), {
+    writeConfigAt(path.join(stateDir, "1p.json"), {
       agents: { list: [{ id: AGENT, workspace: decoy }] },
     });
 
@@ -97,7 +97,7 @@ describe("the config file is the canon's, not <stateDir>/openclaw.json", () => {
 
   it("writes into the live config's workspace, so the settings page and the call agree", () => {
     const live = path.join(configHome, "ws-write");
-    writeConfigAt(path.join(configHome, "openclaw.json"), {
+    writeConfigAt(path.join(configHome, "1p.json"), {
       agents: { list: [{ id: AGENT, workspace: live }] },
     });
     setAgentVoiceConfig(AGENT, { ttsVoiceId: "alloy" });
@@ -114,11 +114,11 @@ describe("the config file is the canon's, not <stateDir>/openclaw.json", () => {
 
 describe("the workspace is the authority's, never workspaces/<agentId>", () => {
   it("uses resolveAgentWorkspaceDir when the agent has no configured workspace", () => {
-    const config = { agents: { list: [{ id: AGENT }] } } as EasyConfig;
-    writeConfigAt(path.join(configHome, "openclaw.json"), config);
+    const config = { agents: { list: [{ id: AGENT }] } } as PlayerOneConfig;
+    writeConfigAt(path.join(configHome, "1p.json"), config);
 
     const authority = resolveAgentWorkspaceDir(config, AGENT);
-    const localInvention = path.join(resolveEasyWorkspacesDir(), AGENT);
+    const localInvention = path.join(resolvePlayerOneWorkspacesDir(), AGENT);
     // The premise of the whole case: the two answers really do differ here, so
     // a pass cannot be an accident of them coinciding.
     expect(authority).not.toBe(localInvention);
@@ -134,8 +134,8 @@ describe("the workspace is the authority's, never workspaces/<agentId>", () => {
   it("falls back to the authority's answer even when no config can be read", () => {
     // No config file anywhere: the old code fell through to
     // `workspaces/<agentId>`; the authority's default decides now.
-    const authority = resolveAgentWorkspaceDir({} as EasyConfig, AGENT);
-    expect(authority).not.toBe(path.join(resolveEasyWorkspacesDir(), AGENT));
+    const authority = resolveAgentWorkspaceDir({} as PlayerOneConfig, AGENT);
+    expect(authority).not.toBe(path.join(resolvePlayerOneWorkspacesDir(), AGENT));
 
     setAgentVoiceConfig(AGENT, { sttLanguage: "en" });
     expect(getAgentVoiceConfig(AGENT)?.sttLanguage).toBe("en");
@@ -149,9 +149,9 @@ describe("the unsplit layout is unchanged", () => {
     // This is mai, and it is why the fix is invisible there: with no
     // EASY_CONFIG_PATH the canon resolves to <stateDir>/openclaw.json,
     // which is the path the old code built by hand.
-    setEnv("EASY_CONFIG_PATH", undefined);
+    setEnv("PLAYER_ONE_CONFIG_PATH", undefined);
     const ws = path.join(stateDir, "ws-plain");
-    writeConfigAt(path.join(stateDir, "openclaw.json"), {
+    writeConfigAt(path.join(stateDir, "1p.json"), {
       agents: { list: [{ id: AGENT, workspace: ws }] },
     });
     setAgentVoiceConfig(AGENT, { ttsModel: "gpt-4o-mini-tts" });

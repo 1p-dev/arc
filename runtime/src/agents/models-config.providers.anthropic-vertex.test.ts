@@ -1,17 +1,17 @@
 // The auth single-store auto-detects ON from the dev box's real
-// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
 // reads and writes the canonical HOME store: seeded profiles never resolve and
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { curatedRowsForProvider } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.models.js";
 import { captureEnv } from "../test-utils/env.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
@@ -27,7 +27,7 @@ function vertexRows(): Array<{ id: string; maxTokens?: number; contextWindow?: n
 
 describe("anthropic-vertex implicit provider", () => {
   it("offers Claude models when GOOGLE_CLOUD_PROJECT_ID is set", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["GOOGLE_CLOUD_PROJECT_ID"]);
     process.env.GOOGLE_CLOUD_PROJECT_ID = "vertex-project";
 
@@ -40,9 +40,9 @@ describe("anthropic-vertex implicit provider", () => {
   });
 
   it("accepts ADC credentials when the file includes a project_id", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION"]);
-    const adcDir = mkdtempSync(join(tmpdir(), "easy-adc-"));
+    const adcDir = mkdtempSync(join(tmpdir(), "player-one-adc-"));
     const credentialsPath = join(adcDir, "application_default_credentials.json");
     writeFileSync(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
     process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
@@ -61,9 +61,9 @@ describe("anthropic-vertex implicit provider", () => {
   });
 
   it("accepts ADC credentials when the file only includes a quota_project_id", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION"]);
-    const adcDir = mkdtempSync(join(tmpdir(), "easy-adc-"));
+    const adcDir = mkdtempSync(join(tmpdir(), "player-one-adc-"));
     const credentialsPath = join(adcDir, "application_default_credentials.json");
     writeFileSync(credentialsPath, JSON.stringify({ quota_project_id: "vertex-quota" }), "utf8");
     process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
@@ -79,9 +79,9 @@ describe("anthropic-vertex implicit provider", () => {
   });
 
   it("accepts ADC credentials when project_id is resolved at runtime", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION"]);
-    const adcDir = mkdtempSync(join(tmpdir(), "easy-adc-"));
+    const adcDir = mkdtempSync(join(tmpdir(), "player-one-adc-"));
     const credentialsPath = join(adcDir, "application_default_credentials.json");
     writeFileSync(credentialsPath, "{}", "utf8");
     process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
@@ -97,9 +97,9 @@ describe("anthropic-vertex implicit provider", () => {
   });
 
   it("falls back to the default region when GOOGLE_CLOUD_LOCATION is invalid", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION"]);
-    const adcDir = mkdtempSync(join(tmpdir(), "easy-adc-"));
+    const adcDir = mkdtempSync(join(tmpdir(), "player-one-adc-"));
     const credentialsPath = join(adcDir, "application_default_credentials.json");
     writeFileSync(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
     process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
@@ -115,9 +115,9 @@ describe("anthropic-vertex implicit provider", () => {
   });
 
   it("uses the Vertex global endpoint when GOOGLE_CLOUD_LOCATION=global", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION"]);
-    const adcDir = mkdtempSync(join(tmpdir(), "easy-adc-"));
+    const adcDir = mkdtempSync(join(tmpdir(), "player-one-adc-"));
     const credentialsPath = join(adcDir, "application_default_credentials.json");
     writeFileSync(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
     process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
@@ -133,7 +133,7 @@ describe("anthropic-vertex implicit provider", () => {
   });
 
   it("accepts explicit metadata auth opt-in without local credential files", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
 
     // ANTHROPIC_VERTEX_USE_GCP_METADATA is not on the harness's implicit env
     // allowlist (MODELS_CONFIG_IMPLICIT_ENV_VARS), so the snapshot inside
@@ -151,9 +151,9 @@ describe("anthropic-vertex implicit provider", () => {
   });
 
   it("merges the bundled catalog into explicit anthropic-vertex provider overrides", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION"]);
-    const adcDir = mkdtempSync(join(tmpdir(), "easy-adc-"));
+    const adcDir = mkdtempSync(join(tmpdir(), "player-one-adc-"));
     const credentialsPath = join(adcDir, "application_default_credentials.json");
     writeFileSync(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
     process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
@@ -179,7 +179,7 @@ describe("anthropic-vertex implicit provider", () => {
         agentDir,
         config: {
           models: { providers: explicitProviders },
-        } as unknown as EasyConfig,
+        } as unknown as PlayerOneConfig,
         explicitProviders,
       });
       const providers = mergeProviders({ implicit, explicit: explicitProviders });
@@ -196,7 +196,7 @@ describe("anthropic-vertex implicit provider", () => {
   });
 
   it("does not accept generic Kubernetes env without a GCP ADC signal", async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["KUBERNETES_SERVICE_HOST", "GOOGLE_CLOUD_LOCATION"]);
     process.env.KUBERNETES_SERVICE_HOST = "10.0.0.1";
     process.env.GOOGLE_CLOUD_LOCATION = "us-east5";

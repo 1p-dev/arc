@@ -1,17 +1,17 @@
 import { getChannelPlugin } from "../../channels/plugins/index.js";
 import type { ChannelId, ChannelPlugin, ChannelSetupInput } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeAccountId } from "../../routing/session-key.js";
 
 type ChatChannel = ChannelId;
 
 export function applyAccountName(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChatChannel;
   accountId: string;
   name?: string;
   plugin?: ChannelPlugin;
-}): EasyConfig {
+}): PlayerOneConfig {
   const accountId = normalizeAccountId(params.accountId);
   const plugin = params.plugin ?? getChannelPlugin(params.channel);
   const apply = plugin?.setup?.applyAccountName;
@@ -19,12 +19,12 @@ export function applyAccountName(params: {
 }
 
 export function applyChannelAccountConfig(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: ChatChannel;
   accountId: string;
   input: ChannelSetupInput;
   plugin?: ChannelPlugin;
-}): EasyConfig {
+}): PlayerOneConfig {
   const accountId = normalizeAccountId(params.accountId);
   const plugin = params.plugin ?? getChannelPlugin(params.channel);
   const apply = plugin?.setup?.applyAccountConfig;

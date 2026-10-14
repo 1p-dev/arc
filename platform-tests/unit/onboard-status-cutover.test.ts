@@ -70,14 +70,14 @@ beforeEach(() => {
   agentDir = path.join(stateDir, "agents", "default", "agent");
   authPath = path.join(agentDir, "auth-profiles.json");
   fs.mkdirSync(agentDir, { recursive: true });
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
   process.env.HOME = tmpDir;
   process.env.USERPROFILE = tmpDir;
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n", "utf-8");
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, "{}\n", "utf-8");
 });
 
 afterEach(() => {
@@ -140,7 +140,7 @@ describe("a status read must not write (ruling 1)", () => {
     // sync that persists them.
     //
     // So the mode is asserted at the source, the same way the retired
-    // easy-models trust hook's discovery candidates are. Together with the
+    // player-one-models trust hook's discovery candidates are. Together with the
     // byte pins this covers both halves: the mode is what is asked for, and
     // not writing is what happens.
     const source = fs.readFileSync(

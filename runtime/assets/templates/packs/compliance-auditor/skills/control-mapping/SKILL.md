@@ -2,7 +2,7 @@
 name: control-mapping
 parent: audit-core
 description: "Multi-framework crosswalk: test-once-satisfy-many across SOC 2/ISO/HIPAA/PCI, and the named places where label-match coverage silently breaks."
-metadata: {"easy": {"emoji": "🔗", "always": false}}
+metadata: {"player-one": {"emoji": "🔗", "always": false}}
 disable-model-invocation: true
 ---
 

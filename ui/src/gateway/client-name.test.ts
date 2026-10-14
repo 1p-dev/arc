@@ -18,7 +18,7 @@ describe("describeClientName", () => {
             ],
           },
         }),
-      ).toBe(`Easy Headless Chrome (on ${platform})`);
+      ).toBe(`Player One Headless Chrome (on ${platform})`);
     },
   );
 
@@ -28,7 +28,7 @@ describe("describeClientName", () => {
         platform: "Win32",
         userAgent: "Mozilla/5.0 HeadlessChrome/140.0.0.0 Safari/537.36",
       }),
-    ).toBe("Easy Headless Chrome (on Win32)");
+    ).toBe("Player One Headless Chrome (on Win32)");
   });
 
   it("keeps normal browser names unchanged", () => {

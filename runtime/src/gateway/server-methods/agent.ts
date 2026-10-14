@@ -164,7 +164,7 @@ function recordChatGeneration(params: {
   sessionKey: string;
   agentId: string;
   sessionId: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
   warn: (message: string) => void;
 }): void {
   try {
@@ -179,7 +179,7 @@ function recordChatGeneration(params: {
       sessionKey: params.sessionKey,
       sessionId: params.sessionId,
       agentId: params.agentId,
-      easySessionVersion: params.easySessionVersion,
+      playerOneSessionVersion: params.playerOneSessionVersion,
       lineage: lineageFromEntry(params.sessionKey, current, readLeadEntryFromStore),
     });
   } catch (err) {
@@ -523,7 +523,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     // peer, a public link's visitor, a file transfer's notice, a coding
     // harness) and an app's turn on /v1, owned by `inputProvenanceAllowsCommands`.
     const textMayCommand = inputProvenanceAllowsCommands(declaredInputProvenance);
-    // A CODING HARNESS'S TURN (planning/easy-mcp/README.md, "Harness
+    // A CODING HARNESS'S TURN (planning/player-one-mcp/README.md, "Harness
     // messages"): a `remote_peer` row the harness door wrote, dispatched by the
     // durable queue, whose channel is the harness's. The door, not the
     // declaration, as for every peer below: only the queue's own dispatch
@@ -1376,7 +1376,7 @@ export const agentHandlers: GatewayRequestHandlers = {
           sessionKey: canonicalSessionKey,
           agentId,
           sessionId: sessionEntry.sessionId,
-          easySessionVersion: sessionEntry.easySessionVersion,
+          playerOneSessionVersion: sessionEntry.playerOneSessionVersion,
           warn: (message) => context.logGateway.warn(message),
         });
       }
@@ -1514,7 +1514,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     // channel (the main chat a Telegram DM lands in): the delivery route above
     // stays the channel's, but the run is told it is on the web, so it loads
     // the web chat's skill, may speak with `audio_say` and write progress
-    // notes, and its reply is drawn where it was asked. The Easy chat page is
+    // notes, and its reply is drawn where it was asked. The Player One chat page is
     // a chat UI by its client id, not by the legacy webchat mode, so the check
     // is the same one the provenance above makes; without it every web turn
     // in such a chat ran as the channel's (mai, 2026-10-02).
@@ -1707,7 +1707,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         // Nor an inline directive: a remote peer's `/model x` is words too,
         // and so is anything inside a card press's values.
         ...(textMayCommand && !uiPress ? {} : { parseInlineDirectives: false }),
-        // The press, as the user entry records it (`__openclaw.uiResponse`).
+        // The press, as the user entry records it (`__playerOne.uiResponse`).
         ...(uiPress ? { uiResponse: uiPress.stamp } : {}),
         allowModelOverride,
         allowPassthroughSession: runtimeAgentId === FALLBACK_AGENT_ID,

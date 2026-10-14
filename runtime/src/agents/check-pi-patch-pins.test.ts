@@ -95,11 +95,11 @@ describe("check-pi-patch-pins verifyTargetHashes", () => {
   it("replays the 2026-08-14 incident: a payload edit with the pins left behind", () => {
     // The exact edit that caused it -- rewrite a documentation path inside the
     // dist/core/sdk.js hunk -- with the per-file pins kept at their old values.
-    const marker = "// Easy headless patch contract: planning/coding-harness/pi-headless-runtime-patch.md";
+    const marker = "// Player One headless patch contract: planning/coding-harness/pi-headless-runtime-patch.md";
     expect(patchText).toContain(marker);
     const editedPatch = patchText.replace(
       marker,
-      "// Easy headless patch contract: planning/somewhere-else/pi-headless-runtime-patch.md",
+      "// Player One headless patch contract: planning/somewhere-else/pi-headless-runtime-patch.md",
     );
     const result = verifyTargetHashes(editedPatch);
     expect(result.problems.length).toBeGreaterThanOrEqual(1);

@@ -2,7 +2,7 @@
 name: marketing-xiaohongshu-specialist
 parent: china-core
 description: "Xiaohongshu / RED: 种草 (KOC seeding) that ranks in in-app search and survives 2026 anti-fraud — the 蒲公英 / 报备 gate, the CES weights, and the traffic-pool gauntlet, not aesthetics."
-metadata: {"easy": {"emoji": "🌸", "always": false}}
+metadata: {"player-one": {"emoji": "🌸", "always": false}}
 disable-model-invocation: true
 ---
 

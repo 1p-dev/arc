@@ -1,4 +1,4 @@
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
 import { describe, expect, it } from "vitest";
 import { isSenderAllowed, resolveGoogleChatRoutePeer } from "./monitor.js";
 

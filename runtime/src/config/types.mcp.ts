@@ -9,6 +9,6 @@ export type McpServerConfig = {
 };
 
 export type McpConfig = {
-  /** Named MCP server definitions managed by Easy. */
+  /** Named MCP server definitions managed by Player One. */
   servers?: Record<string, McpServerConfig>;
 };

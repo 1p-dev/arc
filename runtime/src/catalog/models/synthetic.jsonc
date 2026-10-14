@@ -21,7 +21,7 @@
 // completions from the API without your explicit consent", and prompts and completions are never used to train,
 // fine-tune or benchmark a model. The same page says this covers the API only, not Synthetic's own chat UI.
 //
-// WIRE: Chat Completions, dispatched with Easy's catalogue effort wrapper, which writes each row's own level as
+// WIRE: Chat Completions, dispatched with Player One's catalogue effort wrapper, which writes each row's own level as
 // reasoning_effort. Synthetic's model list names the values each model takes, and they differ by model (Kimi K3 takes
 // low, high and max; Qwen 3.8 27B takes low, medium and xhigh), so a row offers exactly its own values. Synthetic also
 // lists "none" for some models; no row offers "off" yet, because the wrapper sends no control for off and what
@@ -140,7 +140,7 @@
       "description": "GLM-5.3 Flash on Synthetic: Z.ai's efficient GLM with vision and always-on reasoning, strong on coding and agentic work at a low price, served with a 512K-token context and 64K output. $0.15/$0.50 per 1M tokens, $0.04 cache reads.",
     },
     // A beta on Synthetic: https://synthetic.new/pricing marks it `beta: true`. Kept, not recommended, because it is
-    // the served successor of the DeepSeek ids in Easy's old list; if Synthetic withdraws it, it
+    // the served successor of the DeepSeek ids in Player One's old list; if Synthetic withdraws it, it
     // moves to `removed`. DeepSeek's own default effort is high (deepseek.jsonc).
     {
       "id": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
@@ -198,7 +198,7 @@
         "levels": ["low", "medium", "xhigh"],
         "native": "medium",
         "default": "xhigh",
-        "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Easy starts at xhigh.",
+        "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Player One starts at xhigh.",
       },
       "tagline": "Small Qwen for coding and vision, on Synthetic",
       "description": "Qwen 3.8 27B on Synthetic: a small, fast Qwen model with vision, capable at coding, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.45/$2.20 per 1M tokens, $0.09 cache reads.",
@@ -229,12 +229,12 @@
         "levels": ["low", "medium", "high"],
         "native": "medium",
         "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high.",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at high.",
       },
       "tagline": "Small, fast GLM, on Synthetic",
       "description": "GLM-4.7 Flash on Synthetic: the smaller, faster sibling of GLM-4.7, text only, balancing speed and quality, served with a 192K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.10/$0.50 per 1M tokens, $0.02 cache reads.",
     },
-    // OpenAI's largest open-weight model, text only; a limited agentic driver here. The same id was in Easy's old
+    // OpenAI's largest open-weight model, text only; a limited agentic driver here. The same id was in Player One's old
     // list, so its pins stay as they are. No default effort is documented on Synthetic, so it starts at the platform
     // floor, high. No release date: OpenAI's announcement could not be read from this box.
     {
@@ -260,7 +260,7 @@
         "levels": ["low", "medium", "high"],
         "native": "medium",
         "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high.",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at high.",
       },
       "tagline": "OpenAI's open-weight reasoning model, on Synthetic",
       "description": "GPT-OSS 120B on Synthetic: OpenAI's largest open-weight model, a text-only reasoning model with good support for agentic tasks, served with a 128K-token context and 64K output. $0.10/$0.10 per 1M tokens, $0.02 cache reads.",
@@ -291,7 +291,7 @@
         "levels": ["low", "medium", "high"],
         "native": "medium",
         "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Easy starts at high.",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at high.",
       },
       // Nemotron 3 Super's public release, as nvidia.jsonc records it.
       "releasedAt": "2026-03-11",
@@ -300,7 +300,7 @@
     },
   ],
   "superseded": {
-    // Ids from Easy's old hand-written Synthetic list, all gone from https://api.synthetic.new/openai/v1/models on
+    // Ids from Player One's old hand-written Synthetic list, all gone from https://api.synthetic.new/openai/v1/models on
     // 2026-09-24, each moved to its maker's named replacement served here. Synthetic no longer lists their prices, so
     // the move rests on the maker's naming, as it did for the same ids on Together and Venice.
     //
@@ -323,7 +323,7 @@
     "hf:deepseek-ai/DeepSeek-V3.2": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
   },
   "removed": [
-    // Ids from Easy's old hand-written Synthetic list that are gone from https://api.synthetic.new/openai/v1/models on
+    // Ids from Player One's old hand-written Synthetic list that are gone from https://api.synthetic.new/openai/v1/models on
     // 2026-09-24 with no replacement served here: the old onboarding default (MiniMax M2.5, no MiniMax model is
     // served), both Llamas, and the Qwen3 235B and 480B models (the only Qwen served, Qwen 3.8 27B, is a far smaller
     // class, and Qwen names no successor). Pins on them are dropped, not moved.

@@ -48,7 +48,7 @@ export type {
 export type { ChannelDirectoryEntry } from "../channels/plugins/types.core.js";
 export type { ChannelPlugin } from "../channels/plugins/types.plugin.js";
 export { createChannelReplyPipeline } from "./channel-reply-pipeline.js";
-export type { EasyConfig } from "../config/config.js";
+export type { PlayerOneConfig } from "../config/config.js";
 export { isDangerousNameMatchingEnabled } from "../config/dangerous-name-matching.js";
 export { loadSessionStore, resolveStorePath, SessionStore } from "../config/sessions.js";
 export {
@@ -71,7 +71,7 @@ export { isLoopbackHost, isTrustedProxyAddress, resolveClientIp } from "../gatew
 export { registerPluginHttpRoute } from "../plugins/http-registry.js";
 export { emptyPluginConfigSchema } from "../plugins/config-schema.js";
 export type { PluginRuntime } from "../plugins/runtime/types.js";
-export type { EasyPluginApi } from "../plugins/types.js";
+export type { PlayerOnePluginApi } from "../plugins/types.js";
 export { DEFAULT_ACCOUNT_ID, normalizeAccountId, resolveThreadSessionKeys } from "../routing/session-key.js";
 export type { RuntimeEnv } from "../runtime.js";
 export {

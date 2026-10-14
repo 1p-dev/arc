@@ -2,22 +2,22 @@ import { describe, expect, it } from "vitest";
 import {
   A2A_AVATAR_PATH_MAX_CHARS,
   A2A_DISPLAY_NAME_MAX_CHARS,
-  A2A_EASY_METADATA_KEY,
-  A2A_EASY_WIRE_MIN_READABLE_VERSION,
-  A2A_EASY_WIRE_VERSION,
+  A2A_PLAYER_ONE_METADATA_KEY,
+  A2A_PLAYER_ONE_WIRE_MIN_READABLE_VERSION,
+  A2A_PLAYER_ONE_WIRE_VERSION,
   A2A_SUBJECT_ID_MAX_CHARS,
   A2A_SUBJECT_ID_MIN_CHARS,
   readA2aWireSubjectId,
-  readEasyWireEnvelope,
-  requireReadableEasyWireEnvelope,
+  readPlayerOneWireEnvelope,
+  requireReadablePlayerOneWireEnvelope,
   resolveA2aWireAuthor,
-  writeEasyWireEnvelope,
+  writePlayerOneWireEnvelope,
 } from "./envelope.js";
 
 /**
  * The versioned envelope, and what happens when a build cannot read one.
  *
- * The case that BITES is `never invents a human`. Two Easy instances upgrade
+ * The case that BITES is `never invents a human`. Two Player One instances upgrade
  * independently, so a peer will one day send an envelope this build does not
  * understand, and the tempting reading of a half-parsed author block is a name
  * nobody vouched for rendered on the left of somebody's chat. Attribution
@@ -26,29 +26,29 @@ import {
  */
 
 const CURRENT = {
-  [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName: "Dana" } },
+  [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "human", displayName: "Dana" } },
 };
 
-describe("the Easy A2A wire envelope", () => {
+describe("the Player One A2A wire envelope", () => {
   // THE ONE THAT BITES.
   it("never invents a human", () => {
     const cases = [
       undefined,
       {},
-      { [A2A_EASY_METADATA_KEY]: "nonsense" },
-      { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION } },
-      { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "operator", displayName: "Dana" } } },
-      { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName: "  " } } },
-      { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION + 1, author: { kind: "human", displayName: "Dana" } } },
+      { [A2A_PLAYER_ONE_METADATA_KEY]: "nonsense" },
+      { [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION } },
+      { [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "operator", displayName: "Dana" } } },
+      { [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "human", displayName: "  " } } },
+      { [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION + 1, author: { kind: "human", displayName: "Dana" } } },
       {
-        [A2A_EASY_METADATA_KEY]: {
-          v: A2A_EASY_WIRE_MIN_READABLE_VERSION - 1,
+        [A2A_PLAYER_ONE_METADATA_KEY]: {
+          v: A2A_PLAYER_ONE_WIRE_MIN_READABLE_VERSION - 1,
           author: { kind: "human", displayName: "Dana" },
         },
       },
     ];
     for (const metadata of cases) {
-      expect(resolveA2aWireAuthor(readEasyWireEnvelope(metadata), "Rae")).toEqual({
+      expect(resolveA2aWireAuthor(readPlayerOneWireEnvelope(metadata), "Rae")).toEqual({
         kind: "agent",
         displayName: "Rae",
       });
@@ -56,47 +56,47 @@ describe("the Easy A2A wire envelope", () => {
   });
 
   it("round trips what this build emits", () => {
-    const bag = writeEasyWireEnvelope({ author: { kind: "human", displayName: "Dana" }, contextId: "ctx-1" });
-    const read = readEasyWireEnvelope(bag);
+    const bag = writePlayerOneWireEnvelope({ author: { kind: "human", displayName: "Dana" }, contextId: "ctx-1" });
+    const read = readPlayerOneWireEnvelope(bag);
     expect(read).toEqual({
       ok: true,
-      envelope: { version: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName: "Dana" }, contextId: "ctx-1" },
+      envelope: { version: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "human", displayName: "Dana" }, contextId: "ctx-1" },
     });
     expect(resolveA2aWireAuthor(read, "Rae")).toEqual({ kind: "human", displayName: "Dana" });
   });
 
   it("writes exactly one key, so the whole envelope is versioned together", () => {
-    expect(Object.keys(writeEasyWireEnvelope({ author: { kind: "agent", displayName: "Rae" } }))).toEqual([
-      A2A_EASY_METADATA_KEY,
+    expect(Object.keys(writePlayerOneWireEnvelope({ author: { kind: "agent", displayName: "Rae" } }))).toEqual([
+      A2A_PLAYER_ONE_METADATA_KEY,
     ]);
   });
 
   it("tells absent, malformed and too-new apart", () => {
-    expect(readEasyWireEnvelope({})).toEqual({ ok: false, reason: "absent" });
-    expect(readEasyWireEnvelope({ [A2A_EASY_METADATA_KEY]: { author: {} } })).toEqual({
+    expect(readPlayerOneWireEnvelope({})).toEqual({ ok: false, reason: "absent" });
+    expect(readPlayerOneWireEnvelope({ [A2A_PLAYER_ONE_METADATA_KEY]: { author: {} } })).toEqual({
       ok: false,
       reason: "malformed",
     });
     expect(
-      readEasyWireEnvelope({ [A2A_EASY_METADATA_KEY]: { v: 99, author: { kind: "agent", displayName: "Rae" } } }),
+      readPlayerOneWireEnvelope({ [A2A_PLAYER_ONE_METADATA_KEY]: { v: 99, author: { kind: "agent", displayName: "Rae" } } }),
     ).toEqual({ ok: false, reason: "unsupported_version", observedVersion: 99 });
   });
 
   it("refuses rather than degrades when understanding it is the point", () => {
-    const tooNew = requireReadableEasyWireEnvelope(
-      readEasyWireEnvelope({ [A2A_EASY_METADATA_KEY]: { v: 99, author: { kind: "agent", displayName: "Rae" } } }),
+    const tooNew = requireReadablePlayerOneWireEnvelope(
+      readPlayerOneWireEnvelope({ [A2A_PLAYER_ONE_METADATA_KEY]: { v: 99, author: { kind: "agent", displayName: "Rae" } } }),
     );
     expect(tooNew).toMatchObject({ ok: false, reason: "wire_version_unsupported" });
     expect(tooNew.ok ? "" : tooNew.detail).toContain("99");
-    expect(requireReadableEasyWireEnvelope(readEasyWireEnvelope(CURRENT)).ok).toBe(true);
+    expect(requireReadablePlayerOneWireEnvelope(readPlayerOneWireEnvelope(CURRENT)).ok).toBe(true);
   });
 
   it("gives each way of not understanding its own token", () => {
-    expect(requireReadableEasyWireEnvelope(readEasyWireEnvelope({}))).toMatchObject({
+    expect(requireReadablePlayerOneWireEnvelope(readPlayerOneWireEnvelope({}))).toMatchObject({
       reason: "wire_envelope_absent",
     });
     expect(
-      requireReadableEasyWireEnvelope(readEasyWireEnvelope({ [A2A_EASY_METADATA_KEY]: { author: {} } })),
+      requireReadablePlayerOneWireEnvelope(readPlayerOneWireEnvelope({ [A2A_PLAYER_ONE_METADATA_KEY]: { author: {} } })),
     ).toMatchObject({ reason: "wire_envelope_malformed" });
   });
 
@@ -109,8 +109,8 @@ describe("the Easy A2A wire envelope", () => {
    */
   it("refuses a label that is not a name rather than repairing it into one", () => {
     const withName = (displayName: unknown) =>
-      readEasyWireEnvelope({
-        [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName } },
+      readPlayerOneWireEnvelope({
+        [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "human", displayName } },
       });
 
     expect(withName("Dana").ok).toBe(true);
@@ -144,8 +144,8 @@ describe("the Easy A2A wire envelope", () => {
    */
   it("keeps a speaker's plain picture path and drops any path that could leave it", () => {
     const withPath = (avatarPath: unknown, kind = "agent") =>
-      readEasyWireEnvelope({
-        [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind, displayName: "Rae", avatarPath } },
+      readPlayerOneWireEnvelope({
+        [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind, displayName: "Rae", avatarPath } },
       });
 
     expect(withPath("/__avatars__/rae")).toMatchObject({
@@ -181,8 +181,8 @@ describe("the Easy A2A wire envelope", () => {
     const climbing = withPath("/__avatars__/../secrets", "human");
     expect(climbing.ok && climbing.envelope.author.avatarPath).toBeFalsy();
     // And the writer carries it as it was given.
-    const written = readEasyWireEnvelope(
-      writeEasyWireEnvelope({ author: { kind: "agent", displayName: "Rae", avatarPath: "/__avatars__/rae" } }),
+    const written = readPlayerOneWireEnvelope(
+      writePlayerOneWireEnvelope({ author: { kind: "agent", displayName: "Rae", avatarPath: "/__avatars__/rae" } }),
     );
     expect(written.ok && written.envelope.author.avatarPath).toBe("/__avatars__/rae");
   });
@@ -195,8 +195,8 @@ describe("the Easy A2A wire envelope", () => {
   it("carries a picture version beside a path, and drops one with no path or of the wrong shape", () => {
     const VERSION = "Ab_c-0123456789defGHIJk";
     const withAuthor = (author: Record<string, unknown>) =>
-      readEasyWireEnvelope({
-        [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "agent", displayName: "Rae", ...author } },
+      readPlayerOneWireEnvelope({
+        [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "agent", displayName: "Rae", ...author } },
       });
 
     expect(withAuthor({ avatarPath: "/__avatars__/rae", avatarVersion: VERSION })).toMatchObject({
@@ -212,8 +212,8 @@ describe("the Easy A2A wire envelope", () => {
       );
       expect(read.ok && read.envelope.author.avatarPath).toBe("/__avatars__/rae");
     }
-    const written = readEasyWireEnvelope(
-      writeEasyWireEnvelope({
+    const written = readPlayerOneWireEnvelope(
+      writePlayerOneWireEnvelope({
         author: { kind: "agent", displayName: "Rae", avatarPath: "/__avatars__/rae", avatarVersion: VERSION },
       }),
     );
@@ -228,8 +228,8 @@ describe("the Easy A2A wire envelope", () => {
   it("carries a speaker's subject id for a person or an agent and drops one that is not a key", () => {
     const subjectId = "a".repeat(10) + "B_c-9".repeat(4) + "z".repeat(13);
     const withSubject = (value: unknown, kind = "agent") =>
-      readEasyWireEnvelope({
-        [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind, displayName: "Rae", subjectId: value } },
+      readPlayerOneWireEnvelope({
+        [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind, displayName: "Rae", subjectId: value } },
       });
 
     expect(withSubject(subjectId)).toMatchObject({ ok: true, envelope: { author: { subjectId } } });
@@ -259,8 +259,8 @@ describe("the Easy A2A wire envelope", () => {
     }
 
     // What this build writes, it reads back.
-    const written = readEasyWireEnvelope(
-      writeEasyWireEnvelope({ author: { kind: "human", displayName: "Dana", subjectId } }),
+    const written = readPlayerOneWireEnvelope(
+      writePlayerOneWireEnvelope({ author: { kind: "human", displayName: "Dana", subjectId } }),
     );
     expect(written.ok && written.envelope.author.subjectId).toBe(subjectId);
   });

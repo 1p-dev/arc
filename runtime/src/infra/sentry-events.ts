@@ -39,7 +39,7 @@ type SentryEventState = {
   listeners: Set<(evt: SentryEventPayload) => void>;
 };
 
-const SENTRY_EVENT_STATE_KEY = Symbol.for("openclaw.sentryEvents.state");
+const SENTRY_EVENT_STATE_KEY = Symbol.for("player-one.sentryEvents.state");
 
 const state = resolveGlobalSingleton<SentryEventState>(SENTRY_EVENT_STATE_KEY, () => ({
   lastSentry: null,

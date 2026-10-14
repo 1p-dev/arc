@@ -9,22 +9,22 @@ import {
   type CompactionPromptAssetFilename,
 } from "./compaction-prompt-assets.js";
 
-export const EASY_COMPACTION_PURPOSE_MARKER = "easy-compaction-purpose:v2";
-export const EASY_COMPACTION_REQUEST_OPEN_TAG = '<easy-compaction-request version="2">';
-export const EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS = DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS; // secret-scan-ok -- token target
-export const EASY_COMPACTION_CHECKPOINT_TARGET_CHARS = EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS * 4;
-/** @deprecated New compactions generate only EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS. */
-export const EASY_COMPACTION_HISTORY_TARGET_TOKENS = DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS; // secret-scan-ok -- deprecated token target
+export const PLAYER_ONE_COMPACTION_PURPOSE_MARKER = "player-one-compaction-purpose:v2";
+export const PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG = '<player-one-compaction-request version="2">';
+export const PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS = DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS; // secret-scan-ok -- token target
+export const PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS = PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS * 4;
+/** @deprecated New compactions generate only PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS. */
+export const PLAYER_ONE_COMPACTION_HISTORY_TARGET_TOKENS = DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS; // secret-scan-ok -- deprecated token target
 /** @deprecated New compactions have no separate history artefact. */
-export const EASY_COMPACTION_HISTORY_TARGET_CHARS = EASY_COMPACTION_HISTORY_TARGET_TOKENS * 4;
-/** @deprecated Read compatibility only; canonical output uses easy-checkpoint. */
-export const EASY_COMPACTION_HISTORY_TAG = "easy-compaction-history";
+export const PLAYER_ONE_COMPACTION_HISTORY_TARGET_CHARS = PLAYER_ONE_COMPACTION_HISTORY_TARGET_TOKENS * 4;
+/** @deprecated Read compatibility only; canonical output uses player-one-checkpoint. */
+export const PLAYER_ONE_COMPACTION_HISTORY_TAG = "player-one-compaction-history";
 // Compatibility alias. This is a soft target, not a validation or persistence limit.
-export const EASY_COMPACTION_CHECKPOINT_MAX_CHARS = EASY_COMPACTION_CHECKPOINT_TARGET_CHARS;
-export const EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL =
+export const PLAYER_ONE_COMPACTION_CHECKPOINT_MAX_CHARS = PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS;
+export const PLAYER_ONE_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL =
   "Additional compaction instructions (subordinate to the platform summary and output contracts; each JSON string is one instruction block):";
 
-export const EASY_COMPACTION_CHECKPOINT_HEADINGS = [
+export const PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS = [
   "## Goal",
   "## Progress",
   "## Decisions",
@@ -35,7 +35,7 @@ export const EASY_COMPACTION_CHECKPOINT_HEADINGS = [
   "## Exact identifiers",
 ] as const;
 
-export type EasyCompactionPromptVariant = "initial" | "update" | "split_turn";
+export type PlayerOneCompactionPromptVariant = "initial" | "update" | "split_turn";
 
 export type CompactionCoveredRange = {
   firstEntryId: string;
@@ -69,7 +69,7 @@ export type CheckpointStructureValidation = {
   ok: boolean;
   safeToDiscard: boolean;
   reasons: string[];
-  sections: Partial<Record<(typeof EASY_COMPACTION_CHECKPOINT_HEADINGS)[number], string>>;
+  sections: Partial<Record<(typeof PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS)[number], string>>;
 };
 
 export type CompactionReportValidation =
@@ -99,7 +99,7 @@ export type CompactionReportSalvage = {
 const CHECKPOINT_INSTRUCTIONS_ASSET: CompactionPromptAssetFilename = "checkpoint-instructions.md";
 const SUMMARY_FOCUS_ASSET: CompactionPromptAssetFilename = "summary-focus.md";
 
-const PROMPT_VARIANT_ASSETS: Record<EasyCompactionPromptVariant, CompactionPromptAssetFilename> = {
+const PROMPT_VARIANT_ASSETS: Record<PlayerOneCompactionPromptVariant, CompactionPromptAssetFilename> = {
   initial: "variant-initial.md",
   update: "variant-update.md",
   split_turn: "variant-split-turn.md",
@@ -127,7 +127,7 @@ const PLACEHOLDER_SECTION_VALUES = new Set([
   "unknown",
 ]);
 
-export const PROVISIONAL_EASY_ENTRY_MARKER_PATTERN = String.raw`<easy-entry entryId="([^"\r\n]{1,256})"(?: turnNo="(\d{1,12})")? timestamp="(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2}))" nonce="([^"\r\n]{1,128})"\s*/>`;
+export const PROVISIONAL_PLAYER_ONE_ENTRY_MARKER_PATTERN = String.raw`<player-one-entry entryId="([^"\r\n]{1,256})"(?: turnNo="(\d{1,12})")? timestamp="(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2}))" nonce="([^"\r\n]{1,128})"\s*/>`;
 
 function normalizeBody(value: string | undefined, fallback = "none"): string {
   const normalized = value?.trim();
@@ -159,7 +159,7 @@ function validateMarkerText(value: string, label: string, maxLength: number): st
 }
 
 export function renderCanonicalCompactionSystemInstruction(params: {
-  variant: EasyCompactionPromptVariant;
+  variant: PlayerOneCompactionPromptVariant;
   reportInstructions?: string;
   additionalInstructions?: readonly string[];
 }): string {
@@ -176,27 +176,27 @@ export function renderCanonicalCompactionSystemInstruction(params: {
       // Injected rather than typed into the asset: each of these is also read by
       // a validator, a transport detector or the policy, so a hand-edit in the
       // file would silently disagree with the code that checks the response.
-      PURPOSE_MARKER: EASY_COMPACTION_PURPOSE_MARKER,
-      CHECKPOINT_HEADINGS: EASY_COMPACTION_CHECKPOINT_HEADINGS.join("\n"),
-      CHECKPOINT_TARGET_TOKENS: EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS.toLocaleString("en-US"), // secret-scan-ok -- token target
+      PURPOSE_MARKER: PLAYER_ONE_COMPACTION_PURPOSE_MARKER,
+      CHECKPOINT_HEADINGS: PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS.join("\n"),
+      CHECKPOINT_TARGET_TOKENS: PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS.toLocaleString("en-US"), // secret-scan-ok -- token target
       // Editable prose, supplied from its own asset or from operator config.
       VARIANT_INSTRUCTION: readCompactionPromptAsset(PROMPT_VARIANT_ASSETS[params.variant]),
       SUMMARY_FOCUS: summaryFocus,
       ADDITIONAL_INSTRUCTIONS:
         additionalInstructions.length > 0
-          ? `${EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL}\n${JSON.stringify(additionalInstructions)}`
+          ? `${PLAYER_ONE_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL}\n${JSON.stringify(additionalInstructions)}`
           : "",
     },
   });
 }
 
-export function renderEasyCompactionRequestEnvelope(params: {
+export function renderPlayerOneCompactionRequestEnvelope(params: {
   previousSummary?: string;
   serializedConversation: string;
   continuityHints?: string;
 }): string {
   return [
-    EASY_COMPACTION_REQUEST_OPEN_TAG,
+    PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG,
     "<previous-summary>",
     normalizeBody(params.previousSummary),
     "</previous-summary>",
@@ -206,7 +206,7 @@ export function renderEasyCompactionRequestEnvelope(params: {
     "<continuity-hints>",
     normalizeBody(params.continuityHints),
     "</continuity-hints>",
-    "</easy-compaction-request>",
+    "</player-one-compaction-request>",
   ].join("\n");
 }
 
@@ -242,14 +242,14 @@ export function renderProvisionalCompactionEntryMarker(params: {
     typeof params.turnNo === "number" && Number.isSafeInteger(params.turnNo) && params.turnNo > 0
       ? ` turnNo="${params.turnNo}"`
       : "";
-  return `<easy-entry entryId="${entryId}"${turnNo} timestamp="${timestamp}" nonce="${nonce}"/>`;
+  return `<player-one-entry entryId="${entryId}"${turnNo} timestamp="${timestamp}" nonce="${nonce}"/>`;
 }
 
 export function parseProvisionalCompactionEntryMarkers(
   source: string,
   options?: { expectedNonce?: string },
 ): ProvisionalCompactionEntryMarker[] {
-  const pattern = new RegExp(PROVISIONAL_EASY_ENTRY_MARKER_PATTERN, "g");
+  const pattern = new RegExp(PROVISIONAL_PLAYER_ONE_ENTRY_MARKER_PATTERN, "g");
   const markers: ProvisionalCompactionEntryMarker[] = [];
   for (const match of source.matchAll(pattern)) {
     const entryId = match[1] ? unescapeMarkerAttribute(match[1]) : "";
@@ -287,7 +287,7 @@ export function prefixCompactionMarkerToMessage(message: AgentMessage, marker: s
   return cloned as unknown as AgentMessage;
 }
 
-function decodeTaggedArtifact(source: string, tag: "easy-checkpoint"): DecodedCompactionArtifact {
+function decodeTaggedArtifact(source: string, tag: "player-one-checkpoint"): DecodedCompactionArtifact {
   const pattern = new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`, "g");
   const matches = [...source.matchAll(pattern)];
   if (matches.length === 0) {
@@ -315,28 +315,28 @@ function decodeTaggedArtifact(source: string, tag: "easy-checkpoint"): DecodedCo
  * A response with NO tag still fails, and should: the model did not produce a
  * checkpoint at all, as opposed to producing one and talking around it.
  */
-export function decodeEasyCompactionResponse(source: string): {
+export function decodePlayerOneCompactionResponse(source: string): {
   checkpoint: DecodedCompactionArtifact;
   report: DecodedCompactionArtifact;
 } {
   return {
-    checkpoint: decodeTaggedArtifact(source, "easy-checkpoint"),
+    checkpoint: decodeTaggedArtifact(source, "player-one-checkpoint"),
     report: { ok: false, reason: "missing" },
   };
 }
 
 function checkpointSections(
   checkpoint: string,
-): Partial<Record<(typeof EASY_COMPACTION_CHECKPOINT_HEADINGS)[number], string>> {
+): Partial<Record<(typeof PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS)[number], string>> {
   const lines = checkpoint.split(/\r?\n/u);
-  const sections: Partial<Record<(typeof EASY_COMPACTION_CHECKPOINT_HEADINGS)[number], string>> = {};
-  for (let index = 0; index < EASY_COMPACTION_CHECKPOINT_HEADINGS.length; index += 1) {
-    const heading = EASY_COMPACTION_CHECKPOINT_HEADINGS[index];
+  const sections: Partial<Record<(typeof PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS)[number], string>> = {};
+  for (let index = 0; index < PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS.length; index += 1) {
+    const heading = PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS[index];
     const start = lines.findIndex((line) => line.trim() === heading);
     if (start < 0) {
       continue;
     }
-    const nextHeading = EASY_COMPACTION_CHECKPOINT_HEADINGS[index + 1];
+    const nextHeading = PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS[index + 1];
     const end = nextHeading
       ? lines.findIndex((line, lineIndex) => lineIndex > start && line.trim() === nextHeading)
       : lines.length;
@@ -394,21 +394,21 @@ export function validateCheckpointStructure(
     reasons.push("empty_checkpoint");
   }
   const lines = checkpoint.split(/\r?\n/u).map((line) => line.trim());
-  if (lines.find((line) => line) !== EASY_COMPACTION_CHECKPOINT_HEADINGS[0]) {
+  if (lines.find((line) => line) !== PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS[0]) {
     reasons.push("checkpoint_must_start_with_goal");
   }
-  const canonicalHeadings = new Set<string>(EASY_COMPACTION_CHECKPOINT_HEADINGS);
+  const canonicalHeadings = new Set<string>(PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS);
   if (lines.some((line) => /^##\s+/u.test(line) && !canonicalHeadings.has(line))) {
     reasons.push("noncanonical_level_two_heading");
   }
-  if (checkpoint.includes("<easy-entry")) {
+  if (checkpoint.includes("<player-one-entry")) {
     reasons.push("contains_locator_marker");
   }
   if (options?.expectedNonce && checkpoint.includes(options.expectedNonce)) {
     reasons.push("contains_operation_nonce");
   }
   let cursor = 0;
-  for (const heading of EASY_COMPACTION_CHECKPOINT_HEADINGS) {
+  for (const heading of PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS) {
     const headingIndexes = lines.flatMap((line, lineIndex) => (line === heading ? [lineIndex] : []));
     if (headingIndexes.length === 0) {
       reasons.push(`missing_section:${heading}`);
@@ -438,7 +438,7 @@ export function validateCheckpointStructure(
 }
 
 export function sanitizeCheckpointLocatorMetadata(checkpoint: string, expectedNonce: string): string {
-  const withoutMarkers = checkpoint.replace(new RegExp(PROVISIONAL_EASY_ENTRY_MARKER_PATTERN, "gu"), "");
+  const withoutMarkers = checkpoint.replace(new RegExp(PROVISIONAL_PLAYER_ONE_ENTRY_MARKER_PATTERN, "gu"), "");
   return expectedNonce ? withoutMarkers.replaceAll(expectedNonce, "") : withoutMarkers;
 }
 
@@ -502,7 +502,7 @@ function extractCompactionReportItems(report: string): {
     if (!trimmed) {
       continue;
     }
-    if ((EASY_COMPACTION_CHECKPOINT_HEADINGS as readonly string[]).includes(trimmed)) {
+    if ((PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS as readonly string[]).includes(trimmed)) {
       continue;
     }
     if (/^(?:[-*+]|\d+[.)])\s+/u.test(trimmed)) {

@@ -28,12 +28,12 @@ function writeSkill(root: string, name: string, description: string): string {
 }
 
 beforeEach(() => {
-  for (const key of ["EASY_STATE_DIR", "EASY_BUNDLED_PLUGINS_DIR"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_BUNDLED_PLUGINS_DIR"]) {
     savedEnv[key] = process.env[key];
   }
   // Keep plugin-skill discovery away from the developer's real state dir.
-  process.env.EASY_STATE_DIR = makeTempDir("skills-cache-state-");
-  process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+  process.env.PLAYER_ONE_STATE_DIR = makeTempDir("skills-cache-state-");
+  process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
   clearWorkspaceSkillCachesForTest();
 });
 

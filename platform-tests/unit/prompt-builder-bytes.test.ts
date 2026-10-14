@@ -12,7 +12,7 @@
  * whole string, not with `toContain`.
  *
  * Doubles are aimed at the RUNTIME modules the builder binds (the
- * `easy/plugin-sdk/*` seams re-export them with live bindings), so the same
+ * `player-one/plugin-sdk/*` seams re-export them with live bindings), so the same
  * doubles bite before and after the move; the subject moved with them
  * (`runtime/src/agents/prompt/builder-hook.js`) and the pins did not change.
  * The component-versions cache is driven, not doubled; the disk safeguard is
@@ -34,7 +34,7 @@ type SkillsVisibility = {
 
 const state = vi.hoisted(() => ({
   stateDir: "/data/state",
-  configFile: "/data/state/openclaw.json",
+  configFile: "/data/state/1p.json",
   promptConfig: null as null | ((workspaceDir: string, role: string) => unknown),
   promptConfigCalls: [] as Array<[string, string]>,
   skillsVisibility: { forceLoaded: [], hinted: [], discoverable: [] } as SkillsVisibility,
@@ -132,20 +132,20 @@ vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => {
   const p = await import("node:path");
   return {
     ...(await importOriginal<typeof import("../../runtime/src/canon/paths.js")>()),
-    resolveEasyStateDir: () => state.stateDir,
-    easyStatePath: (...segments: string[]) => p.join(state.stateDir, ...segments),
-    resolveEasyConfigPath: () => state.configFile,
-    resolveEasyConfigHome: () => "/oc-home",
-    easyConfigHomePath: (...segments: string[]) => p.join("/oc-home", ...segments),
+    resolvePlayerOneStateDir: () => state.stateDir,
+    playerOneStatePath: (...segments: string[]) => p.join(state.stateDir, ...segments),
+    resolvePlayerOneConfigPath: () => state.configFile,
+    resolvePlayerOneConfigHome: () => "/oc-home",
+    playerOneConfigHomePath: (...segments: string[]) => p.join("/oc-home", ...segments),
     // Every path resolver the prompt can reach has to answer the fixture's
     // roots, not this machine's. An un-overridden export is the REAL function,
-    // and it calls the real module-internal `resolveEasyConfigHome` rather than
+    // and it calls the real module-internal `resolvePlayerOneConfigHome` rather than
     // the stub above, so it returns the developer's own home. That leaked
-    // `~/.openclaw/skills/...` into the assembled prompt and the platform-name
+    // `~/.1p/skills/...` into the assembled prompt and the platform-name
     // scan below caught it, which is the scan doing its job.
-    resolveEasyManagedSkillsDir: () => p.join("/oc-home", "skills"),
-    resolveEasyWorkspacesDir: () => "/workspaces",
-    easyWorkspaceDir: (agentId: string) => `/workspaces/${agentId}`,
+    resolvePlayerOneManagedSkillsDir: () => p.join("/oc-home", "skills"),
+    resolvePlayerOneWorkspacesDir: () => "/workspaces",
+    playerOneWorkspaceDir: (agentId: string) => `/workspaces/${agentId}`,
   };
 });
 
@@ -258,7 +258,7 @@ vi.mock("../../runtime/src/agents/registry/profiles.js", async (importOriginal) 
 vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   // A bare factory: the real module reaches the system-entry writer and,
   // through it, the channel extensions this lane cannot resolve.
-  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
+  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "sidekick", "forge"]),
   attachSurface: vi.fn(),
   refreshSurface: vi.fn(),
   detachSurface: vi.fn(),
@@ -296,7 +296,7 @@ vi.mock("../../runtime/src/infra/resource-monitor.js", async (importOriginal) =>
 
 vi.mock("../../runtime/src/platform/build-info.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/platform/build-info.js")>()),
-  getEasyBuildInfo: () => ({ version: "0.3.999", commit: "abcdef1" }),
+  getPlayerOneBuildInfo: () => ({ version: "0.3.999", commit: "abcdef1" }),
 }));
 vi.mock("../../runtime/src/knowledge/fold-manager.js", () => ({
   foldStatus: () => ({ configured: true }),
@@ -369,12 +369,12 @@ vi.mock("../../runtime/src/agents/sandbox/knowledge.js", async (importOriginal) 
 import { installPromptBuilderHook } from "../../runtime/src/agents/prompt/builder-hook.js";
 import { setUpdateGateTarget } from "../../runtime/src/infra/boot-state.js";
 import { registerComponentVersionsRpc } from "../../runtime/src/platform/component-versions.js";
-import { resolveEasyShippedUpdatesDir } from "../../runtime/src/update-gate/shipped-updates-dir.js";
+import { resolvePlayerOneShippedUpdatesDir } from "../../runtime/src/update-gate/shipped-updates-dir.js";
 import { getCacheSharedSkillNames, getEffectiveToolsConfig } from "../../runtime/src/agents/prompt-config/config.js";
 import { WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME } from "../../runtime/src/canon/paths.js";
 import { forgeActiveSessions } from "../../runtime/src/agents/session-directives/forge.js";
 import { flowEditorSessions } from "../../runtime/src/agents/session-directives/flow-editor.js";
-import { setRiderPromptNodeSource } from "../../runtime/src/infra/rider-node-prompt.js";
+import { setSidekickPromptNodeSource } from "../../runtime/src/infra/sidekick-node-prompt.js";
 import { voiceTunnelSlot } from "../../runtime/src/voice/tunnel-slot.js";
 import { buildSystemEntryMessage } from "../../runtime/src/sessions/system-entry.js";
 import {
@@ -386,7 +386,7 @@ import { resolveStorePath } from "../../runtime/src/config/sessions/paths.js";
 import { SessionStore } from "../../runtime/src/config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../runtime/src/config/sessions/sessions-db.js";
 import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { createProject, setSessionProjectId } from "../../runtime/src/projects/store.js";
 
 // ---------------------------------------------------------------------------
@@ -636,10 +636,10 @@ const DISK_DIRECTIVE = [
 const SYSTEM_PATHS_SHARED = [
   "## System paths",
   "",
-  "State dir (gateway runtime; read freely; do NOT write `openclaw.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
-  "  openclaw.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
+  "State dir (gateway runtime; read freely; do NOT write `1p.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
+  "  1p.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
   "",
-  "Config file (single source of truth, lives inside the state dir above): `/data/state/openclaw.json`",
+  "Config file (single source of truth, lives inside the state dir above): `/data/state/1p.json`",
   "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
   "",
   "## What survives a restart",
@@ -651,7 +651,7 @@ const SYSTEM_PATHS_SHARED = [
   "Everything else is temporary scratch space and is wiped on every restart: the home directory (including `~/.config`), app code, `/tmp`, the legacy `/data/tools`, and anything installed or saved outside the persistent locations above.",
   "Install durable tools into `/data/state/tools`, and keep files you need under the State or Workspace directory.",
   "Do not use `sudo` or `apt-get` to install software. You do not have sudo, and those changes land on the ephemeral image layer. Use the supplied package managers, which are already wired to the tools directory.",
-  "Public UI base URL: `https://easy.example` (prepend it to relative UI routes such as `/jobs/<id>` when linking from non-webchat channels)",
+  "Public UI base URL: `https://player-one.example` (prepend it to relative UI routes such as `/jobs/<id>` when linking from non-webchat channels)",
 ].join("\n");
 
 const agentWorkspaceSection = (workspaceDir: string) =>
@@ -659,7 +659,7 @@ const agentWorkspaceSection = (workspaceDir: string) =>
     "## Agent workspace",
     "",
     `Workspace dir (your own files; free to read and write with \`write\`/\`edit\`): \`${workspaceDir}\``,
-    "  ROLE.md (your identity), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace metadata)",
+    "  ROLE.md (your identity), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .1p/workspace-state.json (workspace metadata)",
   ].join("\n");
 
 const COMPONENT_VERSIONS = "## Component versions\n- Gateway: v0.3.999\n- Fold: v0.5.50\n- Search: v0.3.174";
@@ -839,14 +839,14 @@ beforeAll(async () => {
 
 beforeEach(() => {
   process.env.TZ = "UTC";
-  process.env.EASY_PUBLIC_URL = "https://easy.example/";
-  delete process.env.EASY_TOOLS;
-  delete process.env.EASY_HIDE_PERSISTENCE_NOTE;
-  delete process.env.EASY_HIDE_PROMPT_CATALOGUES;
-  delete process.env.EASY_TURN_TIMING;
-  delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.boot.state")];
+  process.env.PLAYER_ONE_PUBLIC_URL = "https://player-one.example/";
+  delete process.env.PLAYER_ONE_TOOLS;
+  delete process.env.PLAYER_ONE_HIDE_PERSISTENCE_NOTE;
+  delete process.env.PLAYER_ONE_HIDE_PROMPT_CATALOGUES;
+  delete process.env.PLAYER_ONE_TURN_TIMING;
+  delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("player-one.boot.state")];
   state.stateDir = "/data/state";
-  state.configFile = "/data/state/openclaw.json";
+  state.configFile = "/data/state/1p.json";
   state.promptConfig = null;
   state.promptConfigCalls = [];
   state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
@@ -953,8 +953,8 @@ describe("custom mode: every section, in order, byte for byte", () => {
     // invalidates every message token behind it, and these four change on an
     // attach, a detach, a mode flip, a sweep, or a failed tool call.
     fullFixture();
-    setRiderPromptNodeSource({
-      listConnected: () => [{ nodeId: "n-1", displayName: "Frank's PC", caps: ["rider.mode:full-access"] }],
+    setSidekickPromptNodeSource({
+      listConnected: () => [{ nodeId: "n-1", displayName: "Frank's PC", caps: ["sidekick.mode:full-access"] }],
     });
     try {
       const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
@@ -973,12 +973,12 @@ describe("custom mode: every section, in order, byte for byte", () => {
         expect(cached, volatileText).not.toContain(volatileText);
         expect(result.appendTrailingModelContext, volatileText).toContain(volatileText);
       }
-      // The Easy Rider lines left the tail on 2026-09-24: re-created after the
+      // The Sidekick lines left the tail on 2026-09-24: re-created after the
       // newest message on every call, they read as news (#810). They are
       // transcript entries now, written when they change.
-      expect(`${cached}\n\n${result.appendTrailingModelContext}`).not.toContain("Easy Rider");
+      expect(`${cached}\n\n${result.appendTrailingModelContext}`).not.toContain("Sidekick");
     } finally {
-      setRiderPromptNodeSource(null);
+      setSidekickPromptNodeSource(null);
     }
   });
 
@@ -1133,11 +1133,11 @@ describe("custom mode: every section, in order, byte for byte", () => {
       {
         mainWorkspace: ASSISTANT_WS,
         currentVersion: "0.3.999",
-        shippedUpdatesDir: resolveEasyShippedUpdatesDir(),
+        shippedUpdatesDir: resolvePlayerOneShippedUpdatesDir(),
         sessionKey: ASSISTANT_SESSION,
       },
     ]);
-    expect(resolveEasyShippedUpdatesDir().endsWith(`${nodePath.sep}version-updates`)).toBe(true);
+    expect(resolvePlayerOneShippedUpdatesDir().endsWith(`${nodePath.sep}version-updates`)).toBe(true);
   });
 
   it("prefers the boot-published update-gate workspace and version when set", async () => {
@@ -1196,9 +1196,9 @@ describe("custom mode: every section, in order, byte for byte", () => {
     expect(result.appendFinalSystemContext).not.toContain("## Forge session");
   });
 
-  it("drops every catalogue table behind EASY_HIDE_PROMPT_CATALOGUES and nothing else", async () => {
+  it("drops every catalogue table behind PLAYER_ONE_HIDE_PROMPT_CATALOGUES and nothing else", async () => {
     fullFixture();
-    process.env.EASY_HIDE_PROMPT_CATALOGUES = "1";
+    process.env.PLAYER_ONE_HIDE_PROMPT_CATALOGUES = "1";
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
     const whole = `${result.systemPrompt}\n\n${result.appendFinalSystemContext}`;
@@ -1218,21 +1218,21 @@ describe("custom mode: every section, in order, byte for byte", () => {
     );
   });
 
-  it("drops the persistence note off /data and behind EASY_HIDE_PERSISTENCE_NOTE, and the public URL line when unset", async () => {
+  it("drops the persistence note off /data and behind PLAYER_ONE_HIDE_PERSISTENCE_NOTE, and the public URL line when unset", async () => {
     fullFixture();
-    state.stateDir = "/home/x/.openclaw";
-    state.configFile = "/etc/easy/openclaw.json";
-    delete process.env.EASY_PUBLIC_URL;
+    state.stateDir = "/home/x/.1p";
+    state.configFile = "/etc/player-one/1p.json";
+    delete process.env.PLAYER_ONE_PUBLIC_URL;
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
     expect(result.systemPrompt).toContain(
       [
         "## System paths",
         "",
-        "State dir (gateway runtime; read freely; do NOT write `openclaw.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/home/x/.openclaw`",
-        "  openclaw.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
+        "State dir (gateway runtime; read freely; do NOT write `1p.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/home/x/.1p`",
+        "  1p.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
         "",
-        "Config file (single source of truth, explicit override via EASY_CONFIG_PATH): `/etc/easy/openclaw.json`",
+        "Config file (single source of truth, explicit override via PLAYER_ONE_CONFIG_PATH): `/etc/player-one/1p.json`",
         "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
       ].join("\n"),
     );
@@ -1242,14 +1242,14 @@ describe("custom mode: every section, in order, byte for byte", () => {
     expect(result.systemPrompt).not.toContain("Public UI base URL");
 
     state.stateDir = "/data/state";
-    process.env.EASY_HIDE_PERSISTENCE_NOTE = "yes";
+    process.env.PLAYER_ONE_HIDE_PERSISTENCE_NOTE = "yes";
     const hidden = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     expect(hidden.systemPrompt).not.toContain("## What survives a restart");
   });
 
-  it("uses EASY_TOOLS for the tools directory when set", async () => {
+  it("uses PLAYER_ONE_TOOLS for the tools directory when set", async () => {
     fullFixture();
-    process.env.EASY_TOOLS = "/mnt/tools";
+    process.env.PLAYER_ONE_TOOLS = "/mnt/tools";
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     expect(result.systemPrompt).toContain("Install durable tools into `/mnt/tools`,");
     expect(result.systemPrompt).toContain("a binary placed in `/mnt/tools/bin`;");
@@ -1791,16 +1791,16 @@ describe("job context for orchestration agents", () => {
     expect(result.appendSystemContext).not.toContain('[Job "Rollout"');
   });
 
-  it("shares the tail with the surfaces, with the Easy Rider lines out of it, in one block", async () => {
+  it("shares the tail with the surfaces, with the Sidekick lines out of it, in one block", async () => {
     // Where am I, then what am I doing: the surface facts first, the job
     // state after them. Both are per-turn, both are after the cache
-    // breakpoint, and neither is in the system prompt. The Easy Rider lines
+    // breakpoint, and neither is in the system prompt. The Sidekick lines
     // rode here until #810 and are transcript entries now.
     jobFixture();
     state.surfaceContext = "[Active surfaces: webchat]";
     state.conversationMode = "[Active conversation mode: Speak back]";
-    setRiderPromptNodeSource({
-      listConnected: () => [{ nodeId: "n-1", displayName: "Frank's PC", caps: ["rider.mode:full-access"] }],
+    setSidekickPromptNodeSource({
+      listConnected: () => [{ nodeId: "n-1", displayName: "Frank's PC", caps: ["sidekick.mode:full-access"] }],
     });
     try {
       const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
@@ -1820,7 +1820,7 @@ describe("job context for orchestration agents", () => {
       expect(result.systemPrompt).not.toContain("[Active surfaces");
       expect(result.appendFinalSystemContext).not.toContain("[Active surfaces");
     } finally {
-      setRiderPromptNodeSource(null);
+      setSidekickPromptNodeSource(null);
     }
   });
 });
@@ -1880,7 +1880,7 @@ describe("the tools phase", () => {
     expect(withGlobal.toolVisibilityInputs.sandboxFloor).toEqual({ persistedAllow: ["sandbox_search"], deny: [] });
 
     const tmp = fs.mkdtempSync(nodePath.join(os.tmpdir(), "lane22-jail-"));
-    const configOnDisk = nodePath.join(tmp, "openclaw.json");
+    const configOnDisk = nodePath.join(tmp, "1p.json");
     fs.writeFileSync(configOnDisk, JSON.stringify({ tools: { sandbox: { tools: { allow: ["read", "ui_show"] } } } }));
     state.configFile = configOnDisk;
     state.fsReadSync = [];
@@ -1893,7 +1893,7 @@ describe("the tools phase", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
 
-    state.configFile = "/nonexistent/openclaw.json";
+    state.configFile = "/nonexistent/1p.json";
     const unreadable = await handler(TOOLS_EVENT, { agentId: "jailbot-file", sessionKey: "agent:jailbot-file:aa:1" });
     expect(unreadable.toolVisibilityInputs.sandboxFloor).toEqual({ persistedAllow: [], deny: [] });
   });
@@ -1964,21 +1964,21 @@ describe("the per-turn read set", () => {
 // What the model is told the platform is called.
 //
 // The operator watched a main agent on the reference install say "I'm connected
-// to Claude, through OpenClaw" (2026-09-03). No prompt text says that, which is
+// to Claude, through Player One" (2026-09-03). No prompt text says that, which is
 // exactly why it needed a pin rather than a fix: the name reached the model
 // through several small surfaces at once, and any one of them can come back.
 //
-// The fixture is an Easy-named install (`easy.json` under the state dir), which
+// The fixture is a Player One-named install (`1p.json` under the state dir), which
 // is what makes this honest. Every path the builder prints is then resolved,
 // so an `openclaw` token left in the output is a LITERAL somebody wrote, not
 // the shape of the host it is running on.
 // ---------------------------------------------------------------------------
 
-const EASY_NAMED_STATE = "/data/state";
-const EASY_NAMED_CONFIG = "/data/state/easy.json";
+const PLAYER_ONE_NAMED_STATE = "/data/state";
+const PLAYER_ONE_NAMED_CONFIG = "/data/state/1p.json";
 
 /** Every `openclaw` occurrence with enough either side to say what it is. */
-function openclawSpans(text: string): string[] {
+function playerOneSpans(text: string): string[] {
   return [...text.matchAll(/.{0,30}openclaw.{0,30}/gi)].map((match) => match[0].replace(/\s+/g, " ").trim());
 }
 
@@ -2007,8 +2007,8 @@ async function buildWholePrompt(agentId: string, sessionKey: string): Promise<st
 
 describe("the platform's name in the assembled prompt", () => {
   beforeEach(() => {
-    state.stateDir = EASY_NAMED_STATE;
-    state.configFile = EASY_NAMED_CONFIG;
+    state.stateDir = PLAYER_ONE_NAMED_STATE;
+    state.configFile = PLAYER_ONE_NAMED_CONFIG;
   });
 
   it("the builder's own sections name no platform but this one", async () => {
@@ -2029,7 +2029,7 @@ describe("the platform's name in the assembled prompt", () => {
     expect(prompt).toContain("## Agent workspace");
     expect(prompt.length).toBeGreaterThan(1000);
 
-    const unexplained = openclawSpans(prompt).filter((span) => !EXPLAINED.some((allowed) => allowed.test(span)));
+    const unexplained = playerOneSpans(prompt).filter((span) => !EXPLAINED.some((allowed) => allowed.test(span)));
     expect(unexplained).toEqual([]);
   });
 
@@ -2040,10 +2040,10 @@ describe("the platform's name in the assembled prompt", () => {
 
     const prompt = await buildWholePrompt("assistant", ASSISTANT_SESSION);
 
-    expect(prompt).toContain("do NOT write `easy.json` directly");
-    expect(prompt).toContain("  easy.json (gateway config)");
-    expect(prompt).toContain("`/data/state/easy.json`");
-    expect(prompt).not.toContain("openclaw.json");
+    expect(prompt).toContain("do NOT write `1p.json` directly");
+    expect(prompt).toContain("  1p.json (gateway config)");
+    expect(prompt).toContain("`/data/state/1p.json`");
+    expect(prompt).not.toContain("1p.json");
   });
 
   it("the scan would catch a name reintroduced anywhere in the prompt", async () => {
@@ -2051,7 +2051,7 @@ describe("the platform's name in the assembled prompt", () => {
     fullFixture();
     state.skillsVisibility = {
       forceLoaded: [
-        { name: "probe", content: "# Probe\n\nYou are running on OpenClaw.", path: "/oc-home/skills/probe/SKILL.md" },
+        { name: "probe", content: "# Probe\n\nYou are running on Player One.", path: "/oc-home/skills/probe/SKILL.md" },
       ],
       hinted: [],
       discoverable: [],
@@ -2060,12 +2060,12 @@ describe("the platform's name in the assembled prompt", () => {
 
     const prompt = await buildWholePrompt("assistant", ASSISTANT_SESSION);
 
-    const unexplained = openclawSpans(prompt).filter((span) => !EXPLAINED.some((allowed) => allowed.test(span)));
-    expect(unexplained).toEqual(["You are running on OpenClaw."]);
+    const unexplained = playerOneSpans(prompt).filter((span) => !EXPLAINED.some((allowed) => allowed.test(span)));
+    expect(unexplained).toEqual(["You are running on Player One."]);
   });
 });
 
-describe("the Easy Rider standing line", () => {
+describe("the Sidekick standing line", () => {
   // PLAN.md section 6: the agent should know which computers this chat may act
   // on, and in what mode, before it plans, not from a refusal. Since #810
   // (operator, 2026-09-24) a chat reads the lines in its transcript, written
@@ -2073,26 +2073,26 @@ describe("the Easy Rider standing line", () => {
   // after the newest message on every call, they read as news and derailed a
   // helper. The builder decides which turns write which lines; the runner
   // writes them ahead of the turn (`transcriptSystemEntries`). What a chat was
-  // already told is pinned in runtime/src/infra/rider-session-lines.test.ts.
+  // already told is pinned in runtime/src/infra/sidekick-session-lines.test.ts.
 
-  const RIDER_NODES = [
-    { nodeId: "n-2", displayName: "Frank's PC", caps: ["vault.substitute", "rider.mode:full-access", "rider.shell:PowerShell 7"] },
-    { nodeId: "n-1", displayName: "Frank's MacBook", caps: ["rider.mode:observe"] },
+  const SIDEKICK_NODES = [
+    { nodeId: "n-2", displayName: "Frank's PC", caps: ["vault.substitute", "sidekick.mode:full-access", "sidekick.shell:PowerShell 7"] },
+    { nodeId: "n-1", displayName: "Frank's MacBook", caps: ["sidekick.mode:observe"] },
     // A headless node host declares no mode and gets no line.
     { nodeId: "n-3", displayName: "runner-host", caps: [] },
   ];
 
-  const MAC_LINE = "[Easy Rider on Frank's MacBook: Observe only]";
-  const PC_LINE = "[Easy Rider on Frank's PC: Full access, PowerShell 7]";
+  const MAC_LINE = "[Sidekick on Frank's MacBook: Observe only]";
+  const PC_LINE = "[Sidekick on Frank's PC: Full access, PowerShell 7]";
 
-  /** A turn of a chat whose transcript holds nothing about Rider yet. */
+  /** A turn of a chat whose transcript holds nothing about Sidekick yet. */
   const TOLD_NOTHING = { ...LATER_TURN, transcriptMessages: [{ role: "user", content: "Hello" }] };
 
   /** The fixture, with `exec` among the tools the agent may load: it can reach a computer. */
   function reachingFixture(): void {
     fullFixture();
     state.toolTiers.discoverable.push({ name: "exec", description: "Run a command" });
-    setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
+    setSidekickPromptNodeSource({ listConnected: () => SIDEKICK_NODES });
   }
 
   function entryTexts(result: { transcriptSystemEntries?: Array<{ text: string }> }): string[] {
@@ -2100,7 +2100,7 @@ describe("the Easy Rider standing line", () => {
   }
 
   afterEach(() => {
-    setRiderPromptNodeSource(null);
+    setSidekickPromptNodeSource(null);
   });
 
   it("writes one entry per computer that reports a mode, in a stable order, and none of it into the prompt", async () => {
@@ -2110,14 +2110,14 @@ describe("the Easy Rider standing line", () => {
 
     expect(entryTexts(result)).toEqual([MAC_LINE, PC_LINE]);
     expect(result.transcriptSystemEntries?.[1]).toMatchObject({
-      type: "rider-mode-changed",
-      rollupKey: "rider-mode:n-2",
+      type: "sidekick-mode-changed",
+      rollupKey: "sidekick-mode:n-2",
       modelContextLimit: 1,
       data: { nodeId: "n-2", line: PC_LINE },
     });
     // Neither cached half, and not the tail: the #789 / #810 placement is gone.
-    expect(`${result.systemPrompt}\n\n${result.appendFinalSystemContext}`).not.toContain("Easy Rider");
-    expect(result.appendTrailingModelContext).not.toContain("Easy Rider");
+    expect(`${result.systemPrompt}\n\n${result.appendFinalSystemContext}`).not.toContain("Sidekick");
+    expect(result.appendTrailingModelContext).not.toContain("Sidekick");
     expect(result.appendTrailingModelContext).toContain("[Active surfaces: webchat, site-assist]");
   });
 
@@ -2138,25 +2138,25 @@ describe("the Easy Rider standing line", () => {
 
   it("names the Mac's shell in its line, the way it names the PC's", async () => {
     reachingFixture();
-    setRiderPromptNodeSource({
+    setSidekickPromptNodeSource({
       listConnected: () => [
-        { nodeId: "n-1", displayName: "Frank's MacBook", caps: ["rider.mode:full-access", "rider.shell:zsh"] },
+        { nodeId: "n-1", displayName: "Frank's MacBook", caps: ["sidekick.mode:full-access", "sidekick.shell:zsh"] },
       ],
     });
 
     const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
 
-    expect(entryTexts(result)).toEqual(["[Easy Rider on Frank's MacBook: Full access, zsh]"]);
+    expect(entryTexts(result)).toEqual(["[Sidekick on Frank's MacBook: Full access, zsh]"]);
   });
 
   it("adds nothing at all when no computer is attached", async () => {
     reachingFixture();
-    setRiderPromptNodeSource(null);
+    setSidekickPromptNodeSource(null);
 
     const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
 
     expect(result.transcriptSystemEntries).toBeUndefined();
-    expect(result.appendTrailingModelContext).not.toContain("Easy Rider");
+    expect(result.appendTrailingModelContext).not.toContain("Sidekick");
   });
 
   it("rides the legacy builder's return and the orchestration agent's too, which are different arrays", async () => {
@@ -2164,13 +2164,13 @@ describe("the Easy Rider standing line", () => {
     state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
     const legacy = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
     expect(entryTexts(legacy)).toEqual([MAC_LINE, PC_LINE]);
-    expect(legacy.appendSystemContext).not.toContain("Easy Rider on");
+    expect(legacy.appendSystemContext).not.toContain("Sidekick on");
 
     state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" }, plugin: { jobContext: true, skillPreload: false } });
     const coordinator = await installHandler().handler(TOLD_NOTHING, ctxFor("coordinator", "agent:coordinator:aa:c1"));
     expect(entryTexts(coordinator)).toEqual([MAC_LINE, PC_LINE]);
     const cached = [coordinator.appendSystemContext, coordinator.appendFinalSystemContext].filter(Boolean).join("\n\n");
-    expect(`${cached}\n\n${coordinator.appendTrailingModelContext ?? ""}`).not.toContain("Easy Rider on");
+    expect(`${cached}\n\n${coordinator.appendTrailingModelContext ?? ""}`).not.toContain("Sidekick on");
   });
 
   it("reaches a chat's first turn", async () => {
@@ -2188,7 +2188,7 @@ describe("the Easy Rider standing line", () => {
     // A test agent with two tools, a support agent, a passthrough agent: the
     // operator's computers are nothing to them (dev-fake-error echoed the line).
     fullFixture();
-    setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
+    setSidekickPromptNodeSource({ listConnected: () => SIDEKICK_NODES });
 
     const result = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
 
@@ -2218,7 +2218,7 @@ describe("the Easy Rider standing line", () => {
 
   it("writes nothing on a voice turn: a live call on the chat, or speak back", async () => {
     // The operator's condition of 2026-09-24: no voice turn gets a spoken or a
-    // persisted Rider line. The chat's next typed turn writes what changed.
+    // persisted Sidekick line. The chat's next typed turn writes what changed.
     reachingFixture();
     state.voiceCalls.add(ASSISTANT_SESSION);
     const call = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
@@ -2265,7 +2265,7 @@ describe("the Easy Rider standing line", () => {
 
     const jailed = await installHandler().handler(TOLD_NOTHING, ctxFor("jailbot", "agent:jailbot:aa:j1"));
     expect(jailed.transcriptSystemEntries).toBeUndefined();
-    expect(jailed.appendTrailingModelContext ?? "").not.toContain("Easy Rider");
+    expect(jailed.appendTrailingModelContext ?? "").not.toContain("Sidekick");
 
     const HOSTED = "[Hosted chat: a fixture of the reminder]";
     state.hostedTurn = HOSTED;
@@ -2343,9 +2343,9 @@ describe("cards: the nano layer and the recipe names", () => {
     // The session store's path comes from the state dir: keep it off this
     // machine's real one, where a legacy sessions.json would be migrated.
     root = fs.mkdtempSync(nodePath.join(os.tmpdir(), "prompt-cards-"));
-    vi.stubEnv("EASY_STATE_DIR", root);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", root);
     setSessionsDbPathForTests(nodePath.join(root, "sessions.db"));
-    setEasyDbPathForTests(":memory:");
+    setPlayerOneDbPathForTests(":memory:");
     await seed("assistant", ASSISTANT_SESSION, "session-1");
     await seed("coordinator", COORD, "coord-1");
   });
@@ -2353,8 +2353,8 @@ describe("cards: the nano layer and the recipe names", () => {
   afterEach(() => {
     closeSessionsDb();
     setSessionsDbPathForTests(null);
-    closeEasyDb();
-    setEasyDbPathForTests(null);
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(null);
     vi.unstubAllEnvs();
     fs.rmSync(root, { recursive: true, force: true });
   });

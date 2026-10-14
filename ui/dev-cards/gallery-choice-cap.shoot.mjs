@@ -22,7 +22,7 @@ const widths = (process.argv[4] ?? "1280,320").split(",").map(Number);
 const themes = (process.argv[5] ?? "light,dark").split(",");
 const SECTIONS = ["strip", "choice", "deck", "ticks"];
 const CHROME = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
-const PICTURES = "/home/operator/git/g1/easy/.local/cards-shots/parity/pictures";
+const PICTURES = "/home/operator/git/g1/player-one/.local/cards-shots/parity/pictures";
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

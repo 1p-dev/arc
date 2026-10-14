@@ -1,7 +1,7 @@
-import type { BackoffPolicy } from "easy/plugin-sdk/infra-runtime";
-import { computeBackoff, sleepWithAbort } from "easy/plugin-sdk/infra-runtime";
-import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import type { BackoffPolicy } from "player-one/plugin-sdk/infra-runtime";
+import { computeBackoff, sleepWithAbort } from "player-one/plugin-sdk/infra-runtime";
+import { logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { type SignalSseEvent, streamSignalEvents } from "./client.js";
 
 const DEFAULT_RECONNECT_POLICY: BackoffPolicy = {

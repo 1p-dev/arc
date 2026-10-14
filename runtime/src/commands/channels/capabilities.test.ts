@@ -114,7 +114,7 @@ describe("channelsCapabilitiesCommand", () => {
     });
     plugin.status = {
       ...plugin.status,
-      formatCapabilitiesProbe: () => [{ text: "Bot: @openclaw" }, { text: "Team: team" }],
+      formatCapabilitiesProbe: () => [{ text: "Bot: @player-one" }, { text: "Team: team" }],
       buildCapabilitiesDiagnostics: async () => ({
         lines: [{ text: "Bot scopes (auth.scopes): chat:write" }, { text: "User scopes (auth.scopes): users:read" }],
         details: {

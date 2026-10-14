@@ -1,18 +1,18 @@
-import type { ChannelSetupAdapter, ChannelSetupInput } from "easy/plugin-sdk/channel-setup";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/routing";
-import { applyAccountNameToChannelSection, patchScopedAccountConfig } from "easy/plugin-sdk/setup";
+import type { ChannelSetupAdapter, ChannelSetupInput } from "player-one/plugin-sdk/channel-setup";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "player-one/plugin-sdk/routing";
+import { applyAccountNameToChannelSection, patchScopedAccountConfig } from "player-one/plugin-sdk/setup";
 import {
   mergeAllowFromEntries,
   createTopLevelChannelDmPolicy,
   promptParsedAllowFromForAccount,
   resolveSetupAccountId,
   setSetupChannelEnabled,
-} from "easy/plugin-sdk/setup";
-import type { ChannelSetupDmPolicy } from "easy/plugin-sdk/setup";
-import { type ChannelSetupWizard } from "easy/plugin-sdk/setup";
-import { formatDocsLink } from "easy/plugin-sdk/setup";
-import type { WizardPrompter } from "easy/plugin-sdk/setup";
+} from "player-one/plugin-sdk/setup";
+import type { ChannelSetupDmPolicy } from "player-one/plugin-sdk/setup";
+import { type ChannelSetupWizard } from "player-one/plugin-sdk/setup";
+import { formatDocsLink } from "player-one/plugin-sdk/setup";
+import type { WizardPrompter } from "player-one/plugin-sdk/setup";
 import {
   listNextcloudTalkAccountIds,
   resolveDefaultNextcloudTalkAccountId,
@@ -141,10 +141,10 @@ async function promptNextcloudTalkAllowFrom(params: {
 }
 
 async function promptNextcloudTalkAllowFromForAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: WizardPrompter;
   accountId?: string;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   const accountId = resolveSetupAccountId({
     accountId: params.accountId,
     defaultAccountId: resolveDefaultNextcloudTalkAccountId(params.cfg as CoreConfig),

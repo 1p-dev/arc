@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 /**
- * Keep the Easy wire header names in ONE place.
+ * Keep the Player One wire header names in ONE place.
  *
  * A header name is a string that has already left this process: a shared
  * voice-bot, a hook caller, a browser bridge and a push relay all put these on
  * a socket. So the OpenClaw-to-Easy rename is a PAIRING -- both spellings
- * accepted, the Easy one emitted -- and a pairing is only true where somebody
+ * accepted, the Player One one emitted -- and a pairing is only true where somebody
  * remembered to write it.
  *
  * Two defects of exactly that shape were live when this guard was written, and
  * both were invisible to the type checker:
  *   - `/v1/responses` scoped its `previous_response_id` reuse on the legacy
- *     session-key header alone, so two clients that had migrated to the Easy
+ *     session-key header alone, so two clients that had migrated to the Player One
  *     spelling shared one scope and either could reuse the other's response id;
- *   - the voice tunnel copied headers matching `x-openclaw-` and nothing else,
- *     so every Easy twin a caller sent was silently dropped on the floor.
+ *   - the voice tunnel copied headers matching `x-player-one-` and nothing else,
+ *     so every Player One twin a caller sent was silently dropped on the floor.
  *
  * The fix was one table -- `src/canon/wire-headers.ts` -- and this guard is
  * what stops the class growing back: a NEW raw header literal fails the build
@@ -25,7 +25,7 @@
  * Starting at the quote is the whole test: it catches the header names and
  * leaves alone the prose that mentions one mid-sentence (the security audit's
  * report text) and the unrelated names that merely contain the substring (the
- * UI's `application/x-easy-sidebar-folder` drag types, were this ever pointed
+ * UI's `application/x-player-one-sidebar-folder` drag types, were this ever pointed
  * at `ui/`).
  *
  * WHAT IT ALLOWS:
@@ -151,13 +151,13 @@ function main() {
     console.log("check-wire-header-names: OK");
     return;
   }
-  console.error("Raw Easy wire header literal found. Take the name from the canon table:");
+  console.error("Raw Player One wire header literal found. Take the name from the canon table:");
   console.error("");
   console.error('  import { SESSION_KEY_HEADER, readWireHeader } from "<...>/canon/wire-headers.js";');
   console.error("");
   console.error("A reader takes BOTH spellings through `readWireHeader` (Easy wins); an emitter");
   console.error("sends `pair.easy`; a filter over the whole family uses `isWireHeaderName`. A new");
-  console.error("header joins the table -- a pair, or `EASY_ONLY_WIRE_HEADERS` if it is born Easy.");
+  console.error("header joins the table -- a pair, or `PLAYER_ONE_ONLY_WIRE_HEADERS` if it is born Player One.");
   console.error("");
   for (const offender of offenders) {
     console.error(`  ${offender}`);

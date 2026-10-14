@@ -1,5 +1,5 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
-import { applyProviderConfigWithDefaultModelsPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
+import { applyProviderConfigWithDefaultModelsPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import {
   MODELSTUDIO_API_BASE_URL,
   MODELSTUDIO_API_PROVIDER_ID,
@@ -13,9 +13,9 @@ import {
 // default is the provider's recommended row, read when onboarding runs.
 
 function applyConnection(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: { providerId: string; baseUrl: string; primaryModelRef?: string },
-): EasyConfig {
+): PlayerOneConfig {
   return applyProviderConfigWithDefaultModelsPreset(cfg, {
     providerId: params.providerId,
     api: "openai-completions",
@@ -26,11 +26,11 @@ function applyConnection(
 }
 
 /** The Coding Plan, international endpoint. */
-export function applyModelStudioProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyModelStudioProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, { providerId: MODELSTUDIO_PROVIDER_ID, baseUrl: MODELSTUDIO_CODING_PLAN_BASE_URLS.intl });
 }
 
-export function applyModelStudioConfig(cfg: EasyConfig): EasyConfig {
+export function applyModelStudioConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, {
     providerId: MODELSTUDIO_PROVIDER_ID,
     baseUrl: MODELSTUDIO_CODING_PLAN_BASE_URLS.intl,
@@ -39,11 +39,11 @@ export function applyModelStudioConfig(cfg: EasyConfig): EasyConfig {
 }
 
 /** The Coding Plan, China endpoint. */
-export function applyModelStudioProviderConfigCn(cfg: EasyConfig): EasyConfig {
+export function applyModelStudioProviderConfigCn(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, { providerId: MODELSTUDIO_PROVIDER_ID, baseUrl: MODELSTUDIO_CODING_PLAN_BASE_URLS.cn });
 }
 
-export function applyModelStudioConfigCn(cfg: EasyConfig): EasyConfig {
+export function applyModelStudioConfigCn(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, {
     providerId: MODELSTUDIO_PROVIDER_ID,
     baseUrl: MODELSTUDIO_CODING_PLAN_BASE_URLS.cn,
@@ -52,11 +52,11 @@ export function applyModelStudioConfigCn(cfg: EasyConfig): EasyConfig {
 }
 
 /** Pay as you go, International (Singapore). */
-export function applyModelStudioApiProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyModelStudioApiProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, { providerId: MODELSTUDIO_API_PROVIDER_ID, baseUrl: MODELSTUDIO_API_BASE_URL });
 }
 
-export function applyModelStudioApiConfig(cfg: EasyConfig): EasyConfig {
+export function applyModelStudioApiConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, {
     providerId: MODELSTUDIO_API_PROVIDER_ID,
     baseUrl: MODELSTUDIO_API_BASE_URL,

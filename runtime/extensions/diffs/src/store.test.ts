@@ -10,7 +10,7 @@ describe("DiffArtifactStore", () => {
   let cleanupRootDir: () => Promise<void>;
 
   beforeEach(async () => {
-    ({ rootDir, store, cleanup: cleanupRootDir } = await createDiffStoreHarness("openclaw-diffs-store-"));
+    ({ rootDir, store, cleanup: cleanupRootDir } = await createDiffStoreHarness("player-one-diffs-store-"));
   });
 
   afterEach(async () => {

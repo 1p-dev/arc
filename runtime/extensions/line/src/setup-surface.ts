@@ -2,7 +2,7 @@ import {
   createAllowFromSection,
   createStandardChannelSetupStatus,
   createTopLevelChannelDmPolicy,
-} from "easy/plugin-sdk/setup";
+} from "player-one/plugin-sdk/setup";
 import { isLineConfigured, listLineAccountIds, parseLineAllowFromId, patchLineAccountConfig } from "./setup-core.js";
 import {
   DEFAULT_ACCOUNT_ID,

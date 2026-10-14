@@ -15,7 +15,7 @@ type PluginRecordIdentitySource = object & {
 };
 
 const PLUGIN_INSTANCE_IDENTITIES_KEY: unique symbol = Symbol.for(
-  "openclaw.pluginInstanceIdentities",
+  "player-one.pluginInstanceIdentities",
 ) as unknown as typeof PLUGIN_INSTANCE_IDENTITIES_KEY;
 
 const identities = resolveGlobalSingleton<WeakMap<object, PluginInstanceIdentity>>(
@@ -24,7 +24,7 @@ const identities = resolveGlobalSingleton<WeakMap<object, PluginInstanceIdentity
 );
 
 const CORE_REGISTRAR_IDENTITY_KEY: unique symbol = Symbol.for(
-  "openclaw.coreRegistrarIdentity",
+  "player-one.coreRegistrarIdentity",
 ) as unknown as typeof CORE_REGISTRAR_IDENTITY_KEY;
 
 /**
@@ -38,7 +38,7 @@ export function getCoreRegistrarIdentity(): PluginInstanceIdentity {
     CORE_REGISTRAR_IDENTITY_KEY,
     () =>
       Object.freeze({
-        pluginId: "easy-core",
+        pluginId: "player-one-core",
         source: "core",
       }) as PluginInstanceIdentity,
   );

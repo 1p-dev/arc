@@ -1,6 +1,6 @@
-import type { MarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import { chunkMarkdownIR, markdownToIR, type MarkdownLinkSpan } from "easy/plugin-sdk/text-runtime";
-import { renderMarkdownWithMarkers } from "easy/plugin-sdk/text-runtime";
+import type { MarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
+import { chunkMarkdownIR, markdownToIR, type MarkdownLinkSpan } from "player-one/plugin-sdk/text-runtime";
+import { renderMarkdownWithMarkers } from "player-one/plugin-sdk/text-runtime";
 
 // Escape special characters for Slack mrkdwn format.
 // Preserve Slack's angle-bracket tokens so mentions and links stay intact.

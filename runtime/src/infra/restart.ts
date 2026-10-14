@@ -346,7 +346,7 @@ function normalizeSystemdUnit(raw?: string, profile?: string): string {
   return unit.endsWith(".service") ? unit : `${unit}.service`;
 }
 
-export function triggerEasyRestart(): RestartAttempt {
+export function triggerPlayerOneRestart(): RestartAttempt {
   if (process.env.VITEST || process.env.NODE_ENV === "test") {
     return { ok: true, method: "supervisor", detail: "test mode" };
   }
@@ -355,7 +355,7 @@ export function triggerEasyRestart(): RestartAttempt {
 
   const tried: string[] = [];
   if (process.platform === "linux") {
-    const unit = normalizeSystemdUnit(process.env.EASY_SYSTEMD_UNIT, process.env.EASY_PROFILE);
+    const unit = normalizeSystemdUnit(process.env.PLAYER_ONE_SYSTEMD_UNIT, process.env.PLAYER_ONE_PROFILE);
     const userArgs = ["--user", "restart", unit];
     tried.push(`systemctl ${userArgs.join(" ")}`);
     const userRestart = spawnSync("systemctl", userArgs, {
@@ -392,7 +392,7 @@ export function triggerEasyRestart(): RestartAttempt {
     };
   }
 
-  const label = process.env.EASY_LAUNCHD_LABEL || resolveGatewayLaunchAgentLabel(process.env.EASY_PROFILE);
+  const label = process.env.PLAYER_ONE_LAUNCHD_LABEL || resolveGatewayLaunchAgentLabel(process.env.PLAYER_ONE_PROFILE);
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
   const domain = uid !== undefined ? `gui/${uid}` : "gui/501";
   const target = `${domain}/${label}`;

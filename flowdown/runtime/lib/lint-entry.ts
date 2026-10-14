@@ -2,7 +2,7 @@
 //
 // The flowdown CLI ships as a single .mjs file. Originally `flowdown lint`
 // wrapped the `flowdown.lint` runtime RPC, which required
-// FLOWDOWN_RUNTIME_ENDPOINT / EASY_GATEWAY_URL to be set. That env is
+// FLOWDOWN_RUNTIME_ENDPOINT / PLAYER_ONE_GATEWAY_URL to be set. That env is
 // present inside a running artifact, but NOT inside the agent's `exec`
 // tool or a plain dev shell — so an authoring agent couldn't lint a flow
 // it had just written.

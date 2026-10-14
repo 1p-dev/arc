@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { extractMediaUserText } from "../../media-understanding/format.js";
 import type { MsgContext } from "../templating.js";
@@ -39,7 +39,7 @@ type TranscribeAudioAttachments =
  */
 export async function transcribeInboundVoiceNotes(params: {
   ctx: MsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   sessionKey?: string;
   imported: ImportedInboundMedia;

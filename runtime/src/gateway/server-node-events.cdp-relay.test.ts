@@ -3,26 +3,26 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   deliverCdpRelayEventForNode: vi.fn(),
   failCdpRelayEndpointForNode: vi.fn(async () => {}),
-  announceRiderModeChange: vi.fn(),
+  announceSidekickModeChange: vi.fn(),
 }));
 
 vi.mock("../browser/cdp-relay/registry.js", () => ({
   deliverCdpRelayEventForNode: mocks.deliverCdpRelayEventForNode,
   failCdpRelayEndpointForNode: mocks.failCdpRelayEndpointForNode,
 }));
-vi.mock("./rider-mode-entry.js", () => ({
-  announceRiderModeChange: mocks.announceRiderModeChange,
-  announceRiderConnectionChange: vi.fn(),
+vi.mock("./sidekick-mode-entry.js", () => ({
+  announceSidekickModeChange: mocks.announceSidekickModeChange,
+  announceSidekickConnectionChange: vi.fn(),
 }));
 
 import type { CliDeps } from "../cli/deps.js";
 import type { HealthSummary } from "../commands/health.js";
-import { RIDER_CDP_EVENT } from "../infra/rider-contract.js";
+import { SIDEKICK_CDP_EVENT } from "../infra/sidekick-contract.js";
 import type { NodeEventContext } from "./server-node-events-types.js";
 import { handleNodeEvent } from "./server-node-events.js";
 
 /**
- * The gateway's half of the relay's event path: one `rider.cdp.event` carries
+ * The gateway's half of the relay's event path: one `sidekick.cdp.event` carries
  * one raw CDP frame to the endpoint serving that node, and the access dropping
  * to Off ends the endpoint rather than leaving it on a detached browser.
  */
@@ -55,7 +55,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("rider.cdp.event", () => {
+describe("sidekick.cdp.event", () => {
   it("hands the raw frame to the endpoint serving that node", async () => {
     const frame = {
       method: "Page.lifecycleEvent",
@@ -63,7 +63,7 @@ describe("rider.cdp.event", () => {
       params: { name: "load", frameId: "F1" },
     };
     await handleNodeEvent(buildCtx(), "node-1", {
-      event: RIDER_CDP_EVENT,
+      event: SIDEKICK_CDP_EVENT,
       payloadJSON: JSON.stringify({ payload: frame }),
     });
     expect(mocks.deliverCdpRelayEventForNode).toHaveBeenCalledWith("node-1", frame);
@@ -71,7 +71,7 @@ describe("rider.cdp.event", () => {
 
   it("drops an event with nothing in it rather than passing a half frame on", async () => {
     for (const payloadJSON of [null, "{}", '{"payload":null}', "not json"]) {
-      await handleNodeEvent(buildCtx(), "node-1", { event: RIDER_CDP_EVENT, payloadJSON });
+      await handleNodeEvent(buildCtx(), "node-1", { event: SIDEKICK_CDP_EVENT, payloadJSON });
     }
     expect(mocks.deliverCdpRelayEventForNode).not.toHaveBeenCalled();
   });
@@ -80,7 +80,7 @@ describe("rider.cdp.event", () => {
 describe("the access dropping to Off", () => {
   it("ends the relay endpoint, because the browser has already been detached", async () => {
     await handleNodeEvent(buildCtx({ updateNodeCaps: () => true }), "node-1", {
-      event: "rider.mode.changed",
+      event: "sidekick.mode.changed",
       payloadJSON: JSON.stringify({ mode: "off", previousMode: "control" }),
     });
     expect(mocks.failCdpRelayEndpointForNode).toHaveBeenCalledWith("node-1", "the person turned access off");
@@ -88,7 +88,7 @@ describe("the access dropping to Off", () => {
 
   it("leaves the endpoint alone for a change that still admits the browser", async () => {
     await handleNodeEvent(buildCtx({ updateNodeCaps: () => true }), "node-1", {
-      event: "rider.mode.changed",
+      event: "sidekick.mode.changed",
       payloadJSON: JSON.stringify({ mode: "observe", previousMode: "control" }),
     });
     expect(mocks.failCdpRelayEndpointForNode).not.toHaveBeenCalled();

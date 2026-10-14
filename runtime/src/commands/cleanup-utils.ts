@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveDefaultAgentWorkspaceDir } from "../agents/workspace.js";
 import { isWithin } from "../canon/paths.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { resolveHomeDir, resolveUserPath, shortenHomeInString } from "../utils.js";
 
@@ -20,7 +20,7 @@ export type CleanupResolvedPaths = {
   oauthInsideState: boolean;
 };
 
-export function collectWorkspaceDirs(cfg: EasyConfig | undefined): string[] {
+export function collectWorkspaceDirs(cfg: PlayerOneConfig | undefined): string[] {
   const dirs = new Set<string>();
   const defaults = cfg?.agents?.defaults;
   if (typeof defaults?.workspace === "string" && defaults.workspace.trim()) {
@@ -40,7 +40,7 @@ export function collectWorkspaceDirs(cfg: EasyConfig | undefined): string[] {
 }
 
 export function buildCleanupPlan(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   stateDir: string;
   configPath: string;
   oauthDir: string;
@@ -51,7 +51,7 @@ export function buildCleanupPlan(params: {
 } {
   // Spelling-aware, and ONLY here: both of these compare the resolver-derived
   // state dir against a path resolved through a DIFFERENT route --
-  // `resolveConfigPath` honours `EASY_CONFIG_PATH` and prefers an existing
+  // `resolveConfigPath` honours `PLAYER_ONE_CONFIG_PATH` and prefers an existing
   // candidate file, and the OAuth dir comes off the credential layout. Raw, a
   // config that IS inside the state dir under the other spelling read as
   // outside, and `uninstall --state` removed the state tree and then deleted

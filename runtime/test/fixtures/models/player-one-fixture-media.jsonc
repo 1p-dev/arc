@@ -1,0 +1,44 @@
+// A specialist-only provider: image generation and judgement, display-only (no chat api), never chat-dispatched.
+{
+  "provider": "player-one-fixture-media",
+  "models": [
+    {
+      "id": "media-image",
+      "name": "Fixture Media Image",
+      "reasoning": false,
+      "input": ["text"],
+      "tokenizerFamily": "player-one-fixture-media",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "tagline": "Fixture image generation",
+    },
+    {
+      "id": "media-judge",
+      "name": "Fixture Media Judge",
+      "reasoning": false,
+      "input": ["text"],
+      "contextWindow": 64000,
+      "cost": { "input": 0.05, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "player-one-fixture-media",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "judgement": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "tagline": "Fixture judgment model",
+    },
+  ],
+  // An older judgement id, for the judge's rule that a chosen model runs as its successor.
+  "superseded": { "fixture-judge-legacy": "media-judge" },
+  "removed": [],
+  "disabled": [],
+}

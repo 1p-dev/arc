@@ -27,8 +27,8 @@ const STATUS_TIMEOUT_MS = 15_000;
 /**
  * The voice-bot's HTTP address, from the tunnel's (`VOICE_BOT_URL`): the scheme
  * made HTTP and the `/tunnel` path dropped, so
- * `ws://voice-bot.easy-system.svc.cluster.local:7860/tunnel` becomes
- * `http://voice-bot.easy-system.svc.cluster.local:7860`. The tunnel client
+ * `ws://voice-bot.player-one-system.svc.cluster.local:7860/tunnel` becomes
+ * `http://voice-bot.player-one-system.svc.cluster.local:7860`. The tunnel client
  * appends `/tunnel` to a URL without it, so both spellings name one service.
  */
 export function voiceBotHttpUrlFromTunnelUrl(tunnelUrl: string): string | undefined {

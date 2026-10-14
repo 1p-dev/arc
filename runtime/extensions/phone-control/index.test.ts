@@ -4,14 +4,14 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createTestPluginApi } from "../../test/helpers/extensions/plugin-api.js";
 import registerPhoneControl from "./index.js";
-import type { EasyPluginApi, EasyPluginCommandDefinition, PluginCommandContext } from "./runtime-api.js";
+import type { PlayerOnePluginApi, PlayerOnePluginCommandDefinition, PluginCommandContext } from "./runtime-api.js";
 
 function createApi(params: {
   stateDir: string;
   getConfig: () => Record<string, unknown>;
   writeConfig: (next: Record<string, unknown>) => Promise<void>;
-  registerCommand: (command: EasyPluginCommandDefinition) => void;
-}): EasyPluginApi {
+  registerCommand: (command: PlayerOnePluginCommandDefinition) => void;
+}): PlayerOnePluginApi {
   return createTestPluginApi({
     id: "phone-control",
     name: "phone-control",
@@ -26,9 +26,9 @@ function createApi(params: {
         loadConfig: () => params.getConfig(),
         writeConfigFile: (next: Record<string, unknown>) => params.writeConfig(next),
       },
-    } as EasyPluginApi["runtime"],
+    } as PlayerOnePluginApi["runtime"],
     registerCommand: params.registerCommand,
-  }) as EasyPluginApi;
+  }) as PlayerOnePluginApi;
 }
 
 function createCommandContext(args: string): PluginCommandContext {
@@ -49,7 +49,7 @@ function createCommandContext(args: string): PluginCommandContext {
 
 describe("phone-control plugin", () => {
   it("arms sms.send as part of the writes group", async () => {
-    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-phone-control-test-"));
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-phone-control-test-"));
     try {
       let config: Record<string, unknown> = {
         gateway: {
@@ -63,7 +63,7 @@ describe("phone-control plugin", () => {
         config = next;
       });
 
-      let command: EasyPluginCommandDefinition | undefined;
+      let command: PlayerOnePluginCommandDefinition | undefined;
       registerPhoneControl.register(
         createApi({
           stateDir,
@@ -97,7 +97,7 @@ describe("phone-control plugin", () => {
   });
 
   it("blocks internal operator.write callers from mutating phone control", async () => {
-    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-phone-control-test-"));
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-phone-control-test-"));
     try {
       let config: Record<string, unknown> = {
         gateway: {
@@ -111,7 +111,7 @@ describe("phone-control plugin", () => {
         config = next;
       });
 
-      let command: EasyPluginCommandDefinition | undefined;
+      let command: PlayerOnePluginCommandDefinition | undefined;
       registerPhoneControl.register(
         createApi({
           stateDir,
@@ -141,7 +141,7 @@ describe("phone-control plugin", () => {
   });
 
   it("allows internal operator.admin callers to mutate phone control", async () => {
-    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-phone-control-test-"));
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-phone-control-test-"));
     try {
       let config: Record<string, unknown> = {
         gateway: {
@@ -155,7 +155,7 @@ describe("phone-control plugin", () => {
         config = next;
       });
 
-      let command: EasyPluginCommandDefinition | undefined;
+      let command: PlayerOnePluginCommandDefinition | undefined;
       registerPhoneControl.register(
         createApi({
           stateDir,

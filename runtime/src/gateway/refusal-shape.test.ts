@@ -31,7 +31,7 @@ vi.mock("./server-methods.js", () => ({
   },
 }));
 
-vi.mock("../easy-db/orchestration-store.js", async (importOriginal) => ({
+vi.mock("../player-one-db/orchestration-store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getOrchestrationDb: () => ({
     prepare: () => ({ get: () => db.row }),

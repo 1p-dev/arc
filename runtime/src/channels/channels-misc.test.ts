@@ -35,7 +35,7 @@ describe("WA_WEB_AUTH_DIR", () => {
   });
 
   it("resolves lazily and caches across the legacy and channels/web entrypoints", async () => {
-    const resolveWaWebAuthDir = vi.fn(() => "/tmp/openclaw-whatsapp-auth");
+    const resolveWaWebAuthDir = vi.fn(() => "/tmp/player-one-whatsapp-auth");
 
     vi.resetModules();
     vi.doMock("../plugins/runtime/runtime-whatsapp-boundary.js", () => ({
@@ -67,9 +67,9 @@ describe("WA_WEB_AUTH_DIR", () => {
     // but it is a lazy object with `toString`/`valueOf`/`Symbol.toPrimitive`. Coercing it is what
     // resolves it, which is the behaviour under test, so these two `String()` calls stay.
     // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- the declared type is a deliberate lie.
-    expect(String(channelWeb.WA_WEB_AUTH_DIR)).toBe("/tmp/openclaw-whatsapp-auth");
+    expect(String(channelWeb.WA_WEB_AUTH_DIR)).toBe("/tmp/player-one-whatsapp-auth");
     // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- the declared type is a deliberate lie.
-    expect(String(webEntry.WA_WEB_AUTH_DIR)).toBe("/tmp/openclaw-whatsapp-auth");
+    expect(String(webEntry.WA_WEB_AUTH_DIR)).toBe("/tmp/player-one-whatsapp-auth");
     expect(resolveWaWebAuthDir).toHaveBeenCalledTimes(1);
   });
 });

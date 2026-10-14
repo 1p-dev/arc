@@ -15,7 +15,7 @@
  */
 import * as nodePath from "node:path";
 import { sessionIndexGetProjectId } from "../chat-catalog/session-index.js";
-import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID, getProject } from "../projects/store.js";
 
 export type SessionProjectWorkspace = {

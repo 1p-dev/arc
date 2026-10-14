@@ -5,7 +5,7 @@ color: violet
 emoji: "🧭"
 vibe: The single front door for flow work — choose the shape, then hand off to that shape's router.
 metadata:
-  easy:
+  player-one:
     emoji: "🧭"
     always: false
 tier: core

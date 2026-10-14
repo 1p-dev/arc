@@ -75,15 +75,15 @@ describe("the fixture files", () => {
       for (const name of fs.readdirSync(FIXTURE_CATALOGUE_DIR)) {
         fs.copyFileSync(path.join(FIXTURE_CATALOGUE_DIR, name), path.join(dir, name));
       }
-      const media = parseJsonc(fs.readFileSync(path.join(dir, "easy-fixture-media.jsonc"), "utf8")) as {
+      const media = parseJsonc(fs.readFileSync(path.join(dir, "player-one-fixture-media.jsonc"), "utf8")) as {
         models: Array<{ id: string }>;
       };
       fs.writeFileSync(
-        path.join(dir, "easy-fixture-lane.jsonc"),
+        path.join(dir, "player-one-fixture-lane.jsonc"),
         // Its own rows only: the media file's superseded ids name rows this copy does not have.
         JSON.stringify({
           ...media,
-          provider: "easy-fixture-lane",
+          provider: "player-one-fixture-lane",
           models: [{ ...media.models[0], id: "lane-image" }],
           superseded: {},
         }),
@@ -94,7 +94,7 @@ describe("the fixture files", () => {
       expect(ids.slice(0, fixtureCatalogue().providers.length)).toEqual(
         fixtureCatalogue().providers.map((provider) => provider.id),
       );
-      expect(ids.at(-1)).toBe("easy-fixture-lane");
+      expect(ids.at(-1)).toBe("player-one-fixture-lane");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -133,7 +133,7 @@ export function createDebugSessionReadTool() {
       }
 
       // One shared mapper with the debug.session.read runtime RPC -- surfaces
-      // compaction summaries, system entries (openclawSystem), real per-message
+      // compaction summaries, system entries (playerOneSystem), real per-message
       // usage, and metadata. See mapTranscriptEntryForDebug in the runtime (sessions/transcript-read.ts).
       result.messages = entries.map((entry, idx) => mapTranscriptEntryForDebug(entry, (offset ?? 0) + idx));
 

@@ -74,7 +74,7 @@ export async function main() {
     findCallLines: findMessagingTmpdirCallLines,
     skipRelativePath: (relativePath) => allowedRelativePaths.has(relativePath),
     header: "Found os.tmpdir()/tmpdir() usage in messaging/channel runtime sources:",
-    footer: "Use resolvePreferredEasyTmpDir() or plugin-sdk temp helpers instead of host tmp defaults.",
+    footer: "Use resolvePreferredPlayerOneTmpDir() or plugin-sdk temp helpers instead of host tmp defaults.",
     sortViolations: false,
   });
 }

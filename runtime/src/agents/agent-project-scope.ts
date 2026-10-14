@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionProjectId, projectMembershipSet } from "../projects/store.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { listAgentIds } from "./agent-scope.js";
@@ -9,7 +9,7 @@ export type AgentProjectScopeDependencies = {
 };
 
 /**
- * Resolve the Easy agents that both exist and belong to the requester's Project.
+ * Resolve the Player One agents that both exist and belong to the requester's Project.
  *
  * Registration comes only from composed `agents.list`; Project links narrow that
  * roster but can never manufacture an agent. The requester remains available to
@@ -17,7 +17,7 @@ export type AgentProjectScopeDependencies = {
  */
 export function resolveAgentProjectScope(
   params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     requesterSessionKey: string;
     requesterAgentId: string;
   },

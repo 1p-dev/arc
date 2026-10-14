@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
-import { resolveByteRange, satisfiedContentRange, unsatisfiedContentRange } from "../gateway/easy-http/byte-range.js";
+import { resolveByteRange, satisfiedContentRange, unsatisfiedContentRange } from "../gateway/player-one-http/byte-range.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { LIMITS, ROUTE_PREFIX, TransferError, type TransferRefusalToken } from "./contract.js";
 import { logRefusal, observe } from "./observation.js";
@@ -16,7 +16,7 @@ type Bucket = { failures: number; expires: number };
 /** Every response streaming a file right now, per set, so revoking or cancelling that set can stop it mid-range. */
 function servingFor(db: DatabaseSync): Map<string, Set<AbortController>> {
   const all = resolveGlobalSingleton<WeakMap<DatabaseSync, Map<string, Set<AbortController>>>>(
-    Symbol.for("easy.instance-transfer.serving"),
+    Symbol.for("player-one.instance-transfer.serving"),
     () => new WeakMap(),
   );
   let serving = all.get(db);

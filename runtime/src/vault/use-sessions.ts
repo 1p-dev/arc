@@ -29,7 +29,7 @@ export interface VaultUseSessionOpenInput extends VaultUseSessionBinding {
    * stamped from the caller's reading lands past the binding whenever the
    * millisecond turns in between. The broker refuses exactly that registration
    * (`vault use session outlives its binding`,
-   * services/vault/internal/contract/types.go), which is how a first `easy-vault`
+   * services/vault/internal/contract/types.go), which is how a first `player-one-vault`
    * run could be denied and the identical one after it succeed.
    */
   bindingExpiresAt?: number;

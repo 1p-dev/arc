@@ -12,7 +12,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../easy-db/orchestration-store.js";
+} from "../player-one-db/orchestration-store.js";
 import {
   APPLIED_STAGING_SWEEP_JITTER_MS,
   APPLIED_STAGING_SWEEP_MIN_MS,

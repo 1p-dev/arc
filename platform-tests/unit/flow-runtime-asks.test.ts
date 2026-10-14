@@ -26,7 +26,7 @@ vi.mock("../../runtime/src/flowdown/builds/registry.js", () => ({
   getLatestSuccessfulFlowBuild: mocks.getLatestSuccessfulFlowBuild,
 }));
 
-vi.mock("../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js", () => ({
+vi.mock("../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js", () => ({
   callAgent: vi.fn(),
   validateJsonSchema: mocks.validateJsonSchema,
 }));
@@ -50,11 +50,11 @@ vi.mock("../../runtime/src/flowdown/runtime/event-bus.js", () => ({
   publishEvent: mocks.publishEvent,
 }));
 
-vi.mock("../../runtime/src/gateway/easy-registrations/runtime/registerRuntimeMethod.js", () => ({
+vi.mock("../../runtime/src/gateway/player-one-registrations/runtime/registerRuntimeMethod.js", () => ({
   registerRuntimeMethod: vi.fn(),
 }));
 
-vi.mock("../../runtime/src/gateway/easy-registrations/runtime/skills-injection.js", () => ({
+vi.mock("../../runtime/src/gateway/player-one-registrations/runtime/skills-injection.js", () => ({
   parseSkillNames: vi.fn(() => []),
 }));
 
@@ -73,7 +73,7 @@ vi.mock("../../runtime/src/flowdown/runtime/run-waits.js", () => ({
     : []),
 }));
 
-import { askFlow } from "../../runtime/src/gateway/easy-registrations/runtime/asks.js";
+import { askFlow } from "../../runtime/src/gateway/player-one-registrations/runtime/asks.js";
 import { buildAcceptanceAgentFixtureEnvironment } from "../../runtime/src/flowdown/builds/acceptance.js";
 
 const api = {} as never;

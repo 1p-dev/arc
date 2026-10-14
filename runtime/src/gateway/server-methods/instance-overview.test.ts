@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SlimHealthSummary } from "../../commands/health.js";
 import type { StatusSummary } from "../../commands/status.types.js";
-import type { EasyAuthService, EasyAuthUser } from "../easy-auth-service.js";
+import type { PlayerOneAuthService, PlayerOneAuthUser } from "../player-one-auth-service.js";
 import { isRoleAuthorizedForMethod } from "../role-policy.js";
 import {
   clearInstanceOverviewNodeWatcher,
@@ -21,8 +21,8 @@ const mocks = vi.hoisted(() => ({
   getStatusSummary: vi.fn(),
   readSiteSettings: vi.fn(),
   readBrandingIndex: vi.fn(),
-  getEasyBuildInfo: vi.fn(() => ({ commit: "abc1234", builtAt: "2026-09-06T00:00:00Z" })),
-  peekProcessEasyAuthService: vi.fn<() => EasyAuthService | undefined>(),
+  getPlayerOneBuildInfo: vi.fn(() => ({ commit: "abc1234", builtAt: "2026-09-06T00:00:00Z" })),
+  peekProcessPlayerOneAuthService: vi.fn<() => PlayerOneAuthService | undefined>(),
 }));
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
@@ -52,12 +52,12 @@ vi.mock("../../branding/materialise.js", async (importOriginal) => ({
 }));
 vi.mock("../../platform/build-info.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../platform/build-info.js")>()),
-  getEasyBuildInfo: mocks.getEasyBuildInfo,
+  getPlayerOneBuildInfo: mocks.getPlayerOneBuildInfo,
 }));
-vi.mock("../easy-auth-process.js", () => ({
-  peekProcessEasyAuthService: mocks.peekProcessEasyAuthService,
-  getProcessEasyAuthService: vi.fn(),
-  setProcessEasyAuthServiceForTest: vi.fn(),
+vi.mock("../player-one-auth-process.js", () => ({
+  peekProcessPlayerOneAuthService: mocks.peekProcessPlayerOneAuthService,
+  getProcessPlayerOneAuthService: vi.fn(),
+  setProcessPlayerOneAuthServiceForTest: vi.fn(),
 }));
 
 import {
@@ -110,7 +110,7 @@ function client(params: { role?: string; deviceId?: string; clientId?: string })
       minProtocol: 3,
       maxProtocol: 3,
       client: {
-        id: params.clientId ?? "easy-web",
+        id: params.clientId ?? "player-one-web",
         version: "1.0.0",
         platform: "linux",
         mode: params.role === "node" ? "node" : "ui",
@@ -123,8 +123,8 @@ function client(params: { role?: string; deviceId?: string; clientId?: string })
   };
 }
 
-function authServiceReturning(user: EasyAuthUser | null): EasyAuthService {
-  return { getUserByDeviceId: () => user } as unknown as EasyAuthService;
+function authServiceReturning(user: PlayerOneAuthUser | null): PlayerOneAuthService {
+  return { getUserByDeviceId: () => user } as unknown as PlayerOneAuthService;
 }
 
 async function callMethod(gatewayClient: GatewayClient): Promise<Record<string, unknown>> {
@@ -145,7 +145,7 @@ async function callMethod(gatewayClient: GatewayClient): Promise<Record<string, 
 beforeEach(() => {
   vi.clearAllMocks();
   resetInstanceOverviewEventsForTest();
-  process.env.EASY_VERSION = "9.9.9";
+  process.env.PLAYER_ONE_VERSION = "9.9.9";
   mocks.loadConfig.mockReturnValue({} as never);
   mocks.getSlimHealthCache.mockReturnValue(SLIM_HEALTH);
   mocks.getStatusSummary.mockResolvedValue(statusSummary());
@@ -175,12 +175,12 @@ beforeEach(() => {
     hasIconAssets: false,
     hasTopbarLogo: true,
   });
-  mocks.peekProcessEasyAuthService.mockReturnValue(undefined);
+  mocks.peekProcessPlayerOneAuthService.mockReturnValue(undefined);
 });
 
 afterEach(() => {
   resetInstanceOverviewEventsForTest();
-  delete process.env.EASY_VERSION;
+  delete process.env.PLAYER_ONE_VERSION;
 });
 
 describe("instance.overview payload", () => {
@@ -199,7 +199,7 @@ describe("instance.overview payload", () => {
     expect(overview.models).toEqual({ default: "anthropic/claude-sonnet" });
   });
 
-  it("sends no site accent colour: the field is omitted, which Easy Rider reads as None (B66)", async () => {
+  it("sends no site accent colour: the field is omitted, which Sidekick reads as None (B66)", async () => {
     const overview = await buildInstanceOverview(client({ role: "operator" }));
 
     expect(overview.site).not.toHaveProperty("accentColor");
@@ -322,7 +322,7 @@ describe("instance.overview payload", () => {
 
 describe("instance.overview roles", () => {
   it("lets an operator call it and names the signed-in user", async () => {
-    mocks.peekProcessEasyAuthService.mockReturnValue(
+    mocks.peekProcessPlayerOneAuthService.mockReturnValue(
       authServiceReturning({
         id: "user-1",
         username: "frank",
@@ -340,7 +340,7 @@ describe("instance.overview roles", () => {
 
   it("lets a node call it and never gives a node a user", async () => {
     // Even with a resolvable session behind the device, a node gets no user.
-    mocks.peekProcessEasyAuthService.mockReturnValue(
+    mocks.peekProcessPlayerOneAuthService.mockReturnValue(
       authServiceReturning({
         id: "user-1",
         username: "frank",
@@ -358,7 +358,7 @@ describe("instance.overview roles", () => {
   });
 
   it("omits user for an operator with no signed-in session behind the device", async () => {
-    mocks.peekProcessEasyAuthService.mockReturnValue(authServiceReturning(null));
+    mocks.peekProcessPlayerOneAuthService.mockReturnValue(authServiceReturning(null));
 
     const payload = await callMethod(client({ role: "operator", deviceId: "device-a" }));
 
@@ -393,7 +393,7 @@ describe("instance.overview.changed delivery", () => {
   });
 
   it("carries the same payload as the method, without the per-connection user", async () => {
-    mocks.peekProcessEasyAuthService.mockReturnValue(
+    mocks.peekProcessPlayerOneAuthService.mockReturnValue(
       authServiceReturning({
         id: "user-1",
         username: "frank",

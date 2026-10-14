@@ -23,7 +23,7 @@ export type ConfigDiff = {
   bytesDelta: number;
   /**
    * True when the new config is less than half the size of a non-trivial old
-   * one -- the same heuristic openclaw uses to flag a likely data-loss write.
+   * one -- the same heuristic Player One uses to flag a likely data-loss write.
    * Mirrors the #73 "size-drop" alert so the caller can refuse/double-check.
    */
   suspiciousShrink: boolean;
@@ -32,7 +32,7 @@ export type ConfigDiff = {
 export type PersistedConfigDiff = {
   /** Full logical state: root config plus file-backed agents keyed by id. */
   diff: ConfigDiff;
-  /** The physical openclaw.json projection, retained for size-loss checks. */
+  /** The physical 1p.json projection, retained for size-loss checks. */
   configDiff: ConfigDiff;
   /** Per-agent registrations only, keyed by id for stable, exact paths. */
   agentDiff: ConfigDiff;
@@ -161,7 +161,7 @@ function logicalPersistedState(
 /**
  * Diff the state that was actually persisted across both storage surfaces.
  *
- * `openclaw.json` does not contain `agents.list` in files-only mode, while the
+ * `1p.json` does not contain `agents.list` in files-only mode, while the
  * authoritative registrations live in `agents/<id>/agent.json`. A root-only
  * diff therefore hides real agent changes. The combined diff uses an id-keyed
  * logical roster so it reports exact paths without array-order noise or the

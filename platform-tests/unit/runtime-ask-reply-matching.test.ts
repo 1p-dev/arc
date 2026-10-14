@@ -10,7 +10,7 @@
  * at once.
  *
  * The subject is `runtime/src/flowdown/runtime/pending-asks.ts`; plugin
- * modules reach it through the `easy/plugin-sdk/easy-flowdown` seam.
+ * modules reach it through the `player-one/plugin-sdk/player-one-flowdown` seam.
  */
 
 import * as nodeFs from "node:fs";
@@ -19,7 +19,7 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   createAsk,
   findOpenAskAwaitingInboundFrom,

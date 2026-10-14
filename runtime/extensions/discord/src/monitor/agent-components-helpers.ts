@@ -10,16 +10,16 @@ import {
 } from "@buape/carbon";
 import type { APIStringSelectComponent } from "discord-api-types/v10";
 import { ChannelType } from "discord-api-types/v10";
-import { createChannelPairingChallengeIssuer } from "easy/plugin-sdk/channel-pairing";
-import { resolveCommandAuthorizedFromAuthorizers } from "easy/plugin-sdk/command-auth";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { DiscordAccountConfig } from "easy/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
-import { upsertChannelPairingRequest } from "easy/plugin-sdk/conversation-runtime";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { readStoreAllowFromForDmPolicy, resolvePinnedMainDmOwnerFromAllowlist } from "easy/plugin-sdk/security-runtime";
-import { logError } from "easy/plugin-sdk/text-runtime";
+import { createChannelPairingChallengeIssuer } from "player-one/plugin-sdk/channel-pairing";
+import { resolveCommandAuthorizedFromAuthorizers } from "player-one/plugin-sdk/command-auth";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { DiscordAccountConfig } from "player-one/plugin-sdk/config-runtime";
+import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
+import { upsertChannelPairingRequest } from "player-one/plugin-sdk/conversation-runtime";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { readStoreAllowFromForDmPolicy, resolvePinnedMainDmOwnerFromAllowlist } from "player-one/plugin-sdk/security-runtime";
+import { logError } from "player-one/plugin-sdk/text-runtime";
 import {
   createDiscordFormModal,
   parseDiscordComponentCustomId,
@@ -65,10 +65,10 @@ export type DiscordChannelContext = {
 };
 
 export type AgentComponentContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   discordConfig?: DiscordAccountConfig;
-  runtime?: import("easy/plugin-sdk/runtime-env").RuntimeEnv;
+  runtime?: import("player-one/plugin-sdk/runtime-env").RuntimeEnv;
   token?: string;
   guildEntries?: Record<string, DiscordGuildEntryResolved>;
   allowFrom?: string[];

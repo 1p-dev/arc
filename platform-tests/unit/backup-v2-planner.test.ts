@@ -260,7 +260,7 @@ describe("backup v2 immutable import planning", () => {
     }));
   });
 
-  it("blocks v4 Fold intent until its Easy project is mapped", () => {
+  it("blocks v4 Fold intent until its Player One project is mapped", () => {
     const value = manifest();
     value.schemaVersion = 4;
     value.foldSourceConnections = [{

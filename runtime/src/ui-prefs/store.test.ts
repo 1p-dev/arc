@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { onUiPrefsUpdated } from "./events.js";
 import { MAX_UI_PREFS_BYTES, patchUiPrefs, readUiPrefs, updateUiPref } from "./store.js";
@@ -14,13 +14,13 @@ let databasePath = "";
 
 function openDatabase(): DatabaseSync {
   const opened = new (requireNodeSqlite().DatabaseSync)(databasePath);
-  migrateEasyDb(opened);
+  migratePlayerOneDb(opened);
   return opened;
 }
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-ui-prefs-"));
-  databasePath = join(directory, "easy.db");
+  directory = mkdtempSync(join(tmpdir(), "player-one-ui-prefs-"));
+  databasePath = join(directory, "1p.db");
   db = openDatabase();
 });
 
@@ -29,7 +29,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-describe("easy.db UI preferences store", () => {
+describe("1p.db UI preferences store", () => {
   it("merges top-level keys and deletes only keys patched to null", () => {
     expect(readUiPrefs(db)).toEqual({});
 

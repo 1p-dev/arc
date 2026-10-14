@@ -511,7 +511,7 @@ export default function Contacts() {
           description="People your agents can reach over channels. Organise them into lists and link them to identities."
           titleAction={
             <AssistExplainButton
-              prompt="Explain what Contacts are in Easy: what a contact and a contact list are for, how agents reach people over channels, and how identities link to them."
+              prompt="Explain what Contacts are in Player One: what a contact and a contact list are for, how agents reach people over channels, and how identities link to them."
               title="Help with contacts"
             />
           }
@@ -532,7 +532,7 @@ export default function Contacts() {
           const isMissingMethod = /unknown method:/i.test(error);
           const title = isMissingMethod ? "Runtime plugin not loaded" : "Couldn't reach the runtime";
           const detail = isMissingMethod
-            ? "The Easy plugin (where Contacts lives) isn't loaded on your runtime. Restart the runtime from the Easy repo to enable this page."
+            ? "The Player One plugin (where Contacts lives) isn't loaded on your runtime. Restart the runtime from the Player One repo to enable this page."
             : error;
           return (
             <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3 flex items-start gap-3">

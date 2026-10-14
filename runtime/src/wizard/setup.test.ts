@@ -71,7 +71,7 @@ const ensureWorkspaceAndSessions = vi.hoisted(() => vi.fn(async () => {}));
 const writeConfigFile = vi.hoisted(() => vi.fn(async () => {}));
 const readConfigFileSnapshot = vi.hoisted(() =>
   vi.fn(async () => ({
-    path: "/tmp/.openclaw/openclaw.json",
+    path: "/tmp/.1p/1p.json",
     exists: false,
     raw: null as string | null,
     parsed: {},
@@ -141,7 +141,7 @@ vi.mock("../config/config.js", () => ({
 }));
 
 vi.mock("../commands/onboard-helpers.js", () => ({
-  DEFAULT_WORKSPACE: "/tmp/openclaw-workspace",
+  DEFAULT_WORKSPACE: "/tmp/player-one-workspace",
   applyWizardMetadata: (cfg: unknown) => cfg,
   summarizeExistingConfig: () => "summary",
   handleReset: async () => {},
@@ -225,7 +225,7 @@ describe("runSetupWizard", () => {
   let suiteCase = 0;
 
   beforeAll(async () => {
-    suiteRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-onboard-suite-"));
+    suiteRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-onboard-suite-"));
   });
 
   afterAll(async () => {
@@ -242,7 +242,7 @@ describe("runSetupWizard", () => {
 
   it("exits when config is invalid", async () => {
     readConfigFileSnapshot.mockResolvedValueOnce({
-      path: "/tmp/.openclaw/openclaw.json",
+      path: "/tmp/.1p/1p.json",
       exists: true,
       raw: "{}",
       parsed: {},
@@ -439,7 +439,7 @@ describe("runSetupWizard", () => {
       },
     ]);
     readConfigFileSnapshot.mockResolvedValueOnce({
-      path: "/tmp/.openclaw/openclaw.json",
+      path: "/tmp/.1p/1p.json",
       exists: true,
       raw: "{}",
       parsed: {},
@@ -490,11 +490,11 @@ describe("runSetupWizard", () => {
   });
 
   it("resolves gateway.auth.password SecretRef for local setup probe", async () => {
-    const previous = process.env.EASY_GATEWAY_PASSWORD;
-    process.env.EASY_GATEWAY_PASSWORD = "gateway-ref-password"; // pragma: allowlist secret
+    const previous = process.env.PLAYER_ONE_GATEWAY_PASSWORD;
+    process.env.PLAYER_ONE_GATEWAY_PASSWORD = "gateway-ref-password"; // pragma: allowlist secret
     probeGatewayReachable.mockClear();
     readConfigFileSnapshot.mockResolvedValueOnce({
-      path: "/tmp/.openclaw/openclaw.json",
+      path: "/tmp/.1p/1p.json",
       exists: true,
       raw: "{}",
       parsed: {},
@@ -507,7 +507,7 @@ describe("runSetupWizard", () => {
             password: {
               source: "env",
               provider: "default",
-              id: "EASY_GATEWAY_PASSWORD",
+              id: "PLAYER_ONE_GATEWAY_PASSWORD",
             },
           },
         },
@@ -544,9 +544,9 @@ describe("runSetupWizard", () => {
       );
     } finally {
       if (previous === undefined) {
-        delete process.env.EASY_GATEWAY_PASSWORD;
+        delete process.env.PLAYER_ONE_GATEWAY_PASSWORD;
       } else {
-        process.env.EASY_GATEWAY_PASSWORD = previous;
+        process.env.PLAYER_ONE_GATEWAY_PASSWORD = previous;
       }
     }
 

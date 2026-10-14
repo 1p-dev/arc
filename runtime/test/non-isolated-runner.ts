@@ -42,10 +42,10 @@ type RunnerInternals = {
   workerState: { evaluatedModules: EvaluatedModules };
 };
 
-export default class EasyNonIsolatedRunner extends TestRunner {
+export default class PlayerOneNonIsolatedRunner extends TestRunner {
   override onCollectStart(file: RunnerTestFile) {
     super.onCollectStart(file);
-    const orderLogPath = process.env.OPENCLAW_VITEST_FILE_ORDER_LOG?.trim();
+    const orderLogPath = process.env.PLAYER_ONE_VITEST_FILE_ORDER_LOG?.trim();
     if (orderLogPath) {
       fs.appendFileSync(orderLogPath, `START ${file.filepath}\n`);
     }
@@ -57,7 +57,7 @@ export default class EasyNonIsolatedRunner extends TestRunner {
       return;
     }
 
-    const orderLogPath = process.env.OPENCLAW_VITEST_FILE_ORDER_LOG?.trim();
+    const orderLogPath = process.env.PLAYER_ONE_VITEST_FILE_ORDER_LOG?.trim();
     if (orderLogPath) {
       fs.appendFileSync(orderLogPath, `END ${suite.filepath}\n`);
     }

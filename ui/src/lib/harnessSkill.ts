@@ -1,14 +1,14 @@
 /**
- * The Easy skill a coding harness saves, as the MCP page offers it for saving
+ * The Player One skill a coding harness saves, as the MCP page offers it for saving
  * by hand. The owner is runtime/assets/docs/mcp-harness/SKILL.md, which the
  * `setup` tool serves; this build cannot reach the runtime's files, so
- * `easy-harness-skill.md` beside this module is a byte-for-byte copy, and
+ * `player-one-harness-skill.md` beside this module is a byte-for-byte copy, and
  * runtime/src/mcp-server/harness.ui-parity.test.ts fails when they differ.
  *
  * The version is the file's own `metadata.version`, read here rather than
  * restated, so the page and `setup` always name the same one.
  */
-import text from "./easy-harness-skill.md?raw";
+import text from "./player-one-harness-skill.md?raw";
 
 export const HARNESS_SKILL_TEXT: string = text;
 

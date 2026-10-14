@@ -181,7 +181,7 @@ describe("formatUpdateAvailableHint", () => {
     });
 
     expect(formatUpdateAvailableHint(update)).toBe(
-      `Update available (git behind 2 · npm ${latestVersion}). Run: easy update`,
+      `Update available (git behind 2 · npm ${latestVersion}). Run: 1p update`,
     );
   });
 });

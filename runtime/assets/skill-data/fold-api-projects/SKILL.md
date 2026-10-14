@@ -3,7 +3,7 @@ name: fold-api-projects
 parent: fold-api
 description: "Inspect and manage Fold project records over HTTP: list or create projects, review and remove confirmed orphans, relocate local projects, sync remote projects, and inspect background jobs. Runtime health, usage, pause and indexing controls live in the fold-api-runtime skill."
 metadata:
-  easy:
+  player-one:
     emoji: "📚"
 tier: deferred
 tags: [fold, api, projects, reindex, sync, jobs]
@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 # Fold API: projects and jobs
 
-For every protected example below, prefix `curl` with `easy-vault` and replace `Bearer $FOLD_TOKEN` with the literal `Bearer vault:{item-id}` reference described by `fold-api`.
+For every protected example below, prefix `curl` with `player-one-vault` and replace `Bearer $FOLD_TOKEN` with the literal `Bearer vault:{item-id}` reference described by `fold-api`.
 
 A Fold project is a unit of indexed content: a local folder, or a GitHub/GitLab repo. Each carries a `provider` (`local`|`github`|`gitlab`), a `root_path`, and a stable `slug`. Most work needs only the slug, which you find by listing.
 

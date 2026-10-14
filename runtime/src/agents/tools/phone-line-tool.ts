@@ -271,7 +271,7 @@ export function createPhoneLineTool(
             webhookUrl: receipt.webhookUrl,
             key: { ref: receipt.key.ref, commandRef: receipt.key.commandRef, prefix: receipt.key.prefix },
             webhookSecret: { ref: receipt.webhookSecret.ref, commandRef: receipt.webhookSecret.commandRef },
-            next: `Both secrets are vault items owned by you in this project; no value is shown here or anywhere. Give the provider modelUrl as its custom-LLM base URL (providers append /chat/completions) and the line key as its bearer through easy-vault, for example easy-vault env LINE_KEY='${receipt.key.commandRef}' sh -c 'curl ... -d "{\\"apiKey\\": \\"$LINE_KEY\\"}"'. Point its end-of-call events at webhookUrl and give it the webhook secret the same way ('${receipt.webhookSecret.commandRef}'). Never printf, echo or paste a secret; references only. The phone-lines skill has the full recipe.`,
+            next: `Both secrets are vault items owned by you in this project; no value is shown here or anywhere. Give the provider modelUrl as its custom-LLM base URL (providers append /chat/completions) and the line key as its bearer through player-one-vault, for example player-one-vault env LINE_KEY='${receipt.key.commandRef}' sh -c 'curl ... -d "{\\"apiKey\\": \\"$LINE_KEY\\"}"'. Point its end-of-call events at webhookUrl and give it the webhook secret the same way ('${receipt.webhookSecret.commandRef}'). Never printf, echo or paste a secret; references only. The phone-lines skill has the full recipe.`,
           });
         }
 

@@ -18,7 +18,7 @@ import {
 const STATUS_POLL_MS = 2000;
 const SETTLED_POLL_MS = 10_000;
 
-const CHECKPOINT_STORE = "easy.backup-upload.";
+const CHECKPOINT_STORE = "player-one.backup-upload.";
 
 function checkpointKey(importId: string, partKey: string, bytes: number): string {
   return `${CHECKPOINT_STORE}${importId}:${partKey}:${bytes}`;

@@ -20,7 +20,7 @@ function writeSchemaModule(exports: Record<string, Record<string, unknown>>): {
   repoRoot: string;
   modulePath: string;
 } {
-  const repoRoot = makeTempRoot("easy-config-surface-");
+  const repoRoot = makeTempRoot("player-one-config-surface-");
   const packageRoot = path.join(repoRoot, "extensions", "demo");
   const modulePath = path.join(packageRoot, "src", "config-schema.js");
   fs.mkdirSync(path.join(packageRoot, "src"), { recursive: true });
@@ -45,14 +45,14 @@ afterEach(() => {
 
 describe("loadChannelConfigSurfaceModule", () => {
   it("retries from an isolated package copy when extension-local node_modules is broken", async () => {
-    const repoRoot = makeTempRoot("easy-config-surface-");
+    const repoRoot = makeTempRoot("player-one-config-surface-");
     const packageRoot = path.join(repoRoot, "extensions", "demo");
     const modulePath = path.join(packageRoot, "src", "config-schema.js");
 
     fs.mkdirSync(path.join(packageRoot, "src"), { recursive: true });
     fs.writeFileSync(
       path.join(packageRoot, "package.json"),
-      JSON.stringify({ name: "@openclaw/demo", type: "module" }, null, 2),
+      JSON.stringify({ name: "@player-one/demo", type: "module" }, null, 2),
       "utf8",
     );
     fs.writeFileSync(

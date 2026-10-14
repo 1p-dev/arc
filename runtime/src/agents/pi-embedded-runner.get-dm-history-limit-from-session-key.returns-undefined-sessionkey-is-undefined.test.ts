@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { getDmHistoryLimitFromSessionKey } from "./pi-embedded-runner.js";
 
 describe("getDmHistoryLimitFromSessionKey", () => {
@@ -12,25 +12,25 @@ describe("getDmHistoryLimitFromSessionKey", () => {
   it("returns dmHistoryLimit for telegram provider", () => {
     const config = {
       channels: { telegram: { dmHistoryLimit: 15 } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(getDmHistoryLimitFromSessionKey("telegram:dm:123", config)).toBe(15);
   });
   it("returns dmHistoryLimit for whatsapp provider", () => {
     const config = {
       channels: { whatsapp: { dmHistoryLimit: 20 } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(getDmHistoryLimitFromSessionKey("whatsapp:dm:123", config)).toBe(20);
   });
   it("returns dmHistoryLimit for agent-prefixed session keys", () => {
     const config = {
       channels: { telegram: { dmHistoryLimit: 10 } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(getDmHistoryLimitFromSessionKey("agent:main:telegram:dm:123", config)).toBe(10);
   });
   it("strips thread suffix from dm session keys", () => {
     const config = {
       channels: { telegram: { dmHistoryLimit: 10, dms: { "123": { historyLimit: 7 } } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(getDmHistoryLimitFromSessionKey("agent:main:telegram:dm:123:thread:999", config)).toBe(7);
     expect(getDmHistoryLimitFromSessionKey("agent:main:telegram:dm:123:topic:555", config)).toBe(7);
     expect(getDmHistoryLimitFromSessionKey("telegram:dm:123:thread:999", config)).toBe(7);
@@ -40,7 +40,7 @@ describe("getDmHistoryLimitFromSessionKey", () => {
       channels: {
         telegram: { dms: { "user:thread:abc": { historyLimit: 9 } } },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(getDmHistoryLimitFromSessionKey("agent:main:telegram:dm:user:thread:abc", config)).toBe(9);
   });
   it("returns historyLimit for channel session kinds when configured", () => {
@@ -49,7 +49,7 @@ describe("getDmHistoryLimitFromSessionKey", () => {
         slack: { historyLimit: 10, dmHistoryLimit: 15 },
         discord: { historyLimit: 8 },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(getDmHistoryLimitFromSessionKey("agent:beta:slack:channel:c1", config)).toBe(10);
     expect(getDmHistoryLimitFromSessionKey("discord:channel:123456", config)).toBe(8);
   });
@@ -58,18 +58,18 @@ describe("getDmHistoryLimitFromSessionKey", () => {
       channels: {
         telegram: { dmHistoryLimit: 15, historyLimit: 10 },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     // "slash" is not dm, channel, or group
     expect(getDmHistoryLimitFromSessionKey("telegram:slash:123", config)).toBeUndefined();
   });
   it("returns undefined for unknown provider", () => {
     const config = {
       channels: { telegram: { dmHistoryLimit: 15 } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(getDmHistoryLimitFromSessionKey("unknown:dm:123", config)).toBeUndefined();
   });
   it("returns undefined when provider config has no dmHistoryLimit", () => {
-    const config = { channels: { telegram: {} } } as EasyConfig;
+    const config = { channels: { telegram: {} } } as PlayerOneConfig;
     expect(getDmHistoryLimitFromSessionKey("telegram:dm:123", config)).toBeUndefined();
   });
   it("handles all supported providers", () => {
@@ -87,7 +87,7 @@ describe("getDmHistoryLimitFromSessionKey", () => {
     for (const provider of providers) {
       const config = {
         channels: { [provider]: { dmHistoryLimit: 5 } },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       expect(getDmHistoryLimitFromSessionKey(`${provider}:dm:123`, config)).toBe(5);
     }
   });
@@ -112,7 +112,7 @@ describe("getDmHistoryLimitFromSessionKey", () => {
             dms: { user123: { historyLimit: 7 } },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       expect(getDmHistoryLimitFromSessionKey(`${provider}:dm:user123`, configWithOverride)).toBe(7);
 
       // Test fallback to provider default when user not in dms
@@ -130,7 +130,7 @@ describe("getDmHistoryLimitFromSessionKey", () => {
           dms: { "123": { historyLimit: 5 } },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(getDmHistoryLimitFromSessionKey("telegram:dm:123", config)).toBe(5);
   });
   it("reads the recipient from an account-scoped direct key", () => {
@@ -141,14 +141,14 @@ describe("getDmHistoryLimitFromSessionKey", () => {
           dms: { "sender-1": { historyLimit: 4 } },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(getDmHistoryLimitFromSessionKey("agent:main:telegram:bot-a:direct:sender-1:thread:99", config)).toBe(4);
   });
   it("rejects unidentified direct peers", () => {
     const config = {
       channels: { telegram: { dmHistoryLimit: 15 } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(
       getDmHistoryLimitFromSessionKey("agent:main:telegram:bot-a:direct:unidentified-event-1", config),
@@ -172,7 +172,7 @@ describe("getDmHistoryLimitFromSessionKey", () => {
     for (const provider of providers) {
       const config = {
         channels: { [provider]: { historyLimit: 12 } },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       expect(getDmHistoryLimitFromSessionKey(`${provider}:channel:123`, config)).toBe(12);
       expect(getDmHistoryLimitFromSessionKey(`agent:main:${provider}:channel:456`, config)).toBe(12);
     }
@@ -183,7 +183,7 @@ describe("getDmHistoryLimitFromSessionKey", () => {
         discord: { historyLimit: 15 },
         slack: { historyLimit: 10 },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(getDmHistoryLimitFromSessionKey("discord:group:123", config)).toBe(15);
     expect(getDmHistoryLimitFromSessionKey("agent:main:slack:group:abc", config)).toBe(10);
   });
@@ -192,7 +192,7 @@ describe("getDmHistoryLimitFromSessionKey", () => {
       channels: {
         discord: { dmHistoryLimit: 10 }, // only dmHistoryLimit, no historyLimit
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(getDmHistoryLimitFromSessionKey("discord:channel:123", config)).toBeUndefined();
   });
 
@@ -200,7 +200,7 @@ describe("getDmHistoryLimitFromSessionKey", () => {
     it("accepts both legacy :dm: and new :direct: session keys", () => {
       const config = {
         channels: { telegram: { dmHistoryLimit: 10 } },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       // Legacy format with :dm:
       expect(getDmHistoryLimitFromSessionKey("telegram:dm:123", config)).toBe(10);
       expect(getDmHistoryLimitFromSessionKey("agent:main:telegram:dm:123", config)).toBe(10);

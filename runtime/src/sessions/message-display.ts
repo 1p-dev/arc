@@ -2,17 +2,17 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 
 export const INTERNAL_SYSTEM_TURN_DISPLAY_REASON = "internal-system-entry-turn";
 
-export type EasyDisplayMetadata = {
+export type PlayerOneDisplayMetadata = {
   hidden?: boolean;
   reason?: string;
 };
 
-function readDisplayMetadata(message: unknown): EasyDisplayMetadata | undefined {
+function readDisplayMetadata(message: unknown): PlayerOneDisplayMetadata | undefined {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return undefined;
   }
-  const value = (message as Record<string, unknown>).openclawDisplay;
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as EasyDisplayMetadata) : undefined;
+  const value = (message as Record<string, unknown>).playerOneDisplay;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as PlayerOneDisplayMetadata) : undefined;
 }
 
 /** Mark an assistant record as model-visible but hidden from user surfaces. */
@@ -23,7 +23,7 @@ export function hideAssistantMessageForInternalTurn(message: AgentMessage): Agen
   }
   return {
     ...raw,
-    openclawDisplay: {
+    playerOneDisplay: {
       ...readDisplayMetadata(message),
       hidden: true,
       reason: INTERNAL_SYSTEM_TURN_DISPLAY_REASON,
@@ -50,12 +50,12 @@ export function isHiddenInternalSystemTurnAssistant(message: unknown): boolean {
   );
 }
 
-/** Remove Easy-only display policy before an agent message reaches a provider. */
+/** Remove Player One-only display policy before an agent message reaches a provider. */
 export function stripMessageDisplayMetadata(message: AgentMessage): AgentMessage {
-  if (!message || typeof message !== "object" || !("openclawDisplay" in message)) {
+  if (!message || typeof message !== "object" || !("playerOneDisplay" in message)) {
     return message;
   }
   const next = { ...(message as unknown as Record<string, unknown>) };
-  delete next.openclawDisplay;
+  delete next.playerOneDisplay;
   return next as unknown as AgentMessage;
 }

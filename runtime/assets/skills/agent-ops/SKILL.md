@@ -2,7 +2,7 @@
 name: agent-ops
 description: Operational guidelines for file editing, config safety, workspace directories, delivering files, and platform formatting. Read when working with files, config, or delivering output.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4CB"
     always: false
 disable-model-invocation: true
@@ -22,7 +22,7 @@ Use the `edit` tool for targeted changes to existing files -- do not rewrite the
 
 1. **Use `edit`, not `write`**, for any change to an existing `.json`, `.yaml`, `.yml`, or `.toml` file. Replace only the specific lines that change.
 2. **Validate before writing.** If you must write a full JSON file (new file or unavoidable rewrite), validate first: `node -e "JSON.parse(require('fs').readFileSync('/path/to/file','utf8'))"` or equivalent.
-3. **`openclaw.json` is off-limits.** Never read or write `openclaw.json` directly. Use the `gateway` tool or `site_admin` tool. If neither supports the change, ask the operator.
+3. **`1p.json` is off-limits.** Never read or write `1p.json` directly. Use the `gateway` tool or `site_admin` tool. If neither supports the change, ask the operator.
 
 ### config.patch usage
 
@@ -55,7 +55,7 @@ Use `workspace_write_file` to save any file the operator should see (images, vid
 
 **Workspace IDs are UUIDs, not names.** Before writing to a workspace, call `workspace_list` or use a workspace ID returned by a workspace tool. Do not pass human-readable names like `"main"`, `"default"`, or `"my-project"` as `workspaceId`. If `workspace_write_file` returns `workspace_not_found`, first assume the ID is wrong: call `workspace_list`, find the real UUID, and retry. Do not tell the operator to repair permissions, reinitialise a workspace, run `chmod/chown`, or involve an admin unless you have confirmed the write used a real workspace UUID and still failed.
 
-For **binary files** (videos, screenshots, PDFs), use `source_path` instead of `content` -- it copies directly without encoding (e.g. `source_path: "/tmp/easy/managed/screenshot.png"`).
+For **binary files** (videos, screenshots, PDFs), use `source_path` instead of `content` -- it copies directly without encoding (e.g. `source_path: "/tmp/player-one/managed/screenshot.png"`).
 
 Inline HTML media tags also work: `<video controls src="URL">`, `<audio controls src="URL">`, `<iframe src="URL">`.
 

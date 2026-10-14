@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { workspaceMountActionHandlers } from "../../runtime/src/gateway/server-methods/workspace-mount-actions.js";
 
 /**
@@ -65,7 +65,7 @@ function seedRun(
 beforeEach(() => {
   handlers.clear();
   directory = mkdtempSync(join(tmpdir(), "mount-history-"));
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
   setDbPathForTests(":memory:");
   for (const [name, handler] of Object.entries(workspaceMountActionHandlers)) {
     handlers.set(name, handler as never);
@@ -75,9 +75,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

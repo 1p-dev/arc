@@ -48,12 +48,12 @@ export async function pollUntil(ms, fn, label, intervalMs = 2500) {
 }
 
 export async function openContext() {
-  const { createTestContext } = await import("easy-test");
+  const { createTestContext } = await import("player-one-test");
   return createTestContext({ connectSsh: true });
 }
 
 export async function closeContext(ctx) {
-  const { teardownTestContext } = await import("easy-test");
+  const { teardownTestContext } = await import("player-one-test");
   await teardownTestContext(ctx);
 }
 

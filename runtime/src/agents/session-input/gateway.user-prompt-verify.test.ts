@@ -52,7 +52,7 @@ type Steered = {
   content?: string;
   idempotencyKey?: string;
   details?: Record<string, unknown>;
-  openclawSystem?: { type?: string; data?: unknown };
+  playerOneSystem?: { type?: string; data?: unknown };
 };
 
 /** What the run was handed, in the shape the assertions read. */
@@ -123,7 +123,7 @@ describe("a user_prompt answer steered in from the session-input queue", () => {
       role: "user",
       idempotencyKey: "reply-1:user-prompt-answer-unverified",
       provenance: { kind: "internal_system" },
-      openclawSystem: {
+      playerOneSystem: {
         type: "user-prompt-answer-unverified",
         data: { reason: "door_not_operator", door: "a2a", path: "queue-steer", promptId: PROMPT_ID },
       },
@@ -151,7 +151,7 @@ describe("a user_prompt answer steered in from the session-input queue", () => {
 
     steer(queued({ text: formAnswer(), inputProvenance: { kind: "external_user", localAuthor: { kind: "owner" } } }));
 
-    expect(steered(steerMessage)?.openclawSystem?.data).toEqual({
+    expect(steered(steerMessage)?.playerOneSystem?.data).toEqual({
       reason: "sender_not_operator",
       door: "hosted-owner",
       path: "queue-steer",

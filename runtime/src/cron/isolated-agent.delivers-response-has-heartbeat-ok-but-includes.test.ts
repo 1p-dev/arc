@@ -11,7 +11,7 @@ import { makeCfg, makeJob, writeSessionStore } from "./isolated-agent.test-harne
 import { setupIsolatedAgentTurnMocks } from "./isolated-agent.test-setup.js";
 
 async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
-  return withTempHomeBase(fn, { prefix: "easy-cron-sentry-suite-" });
+  return withTempHomeBase(fn, { prefix: "player-one-cron-sentry-suite-" });
 }
 
 async function createTelegramDeliveryFixture(home: string): Promise<{

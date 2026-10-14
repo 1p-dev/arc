@@ -1,5 +1,5 @@
 /**
- * A real open publication, on a real temp `easy.db`, through the real lifecycle.
+ * A real open publication, on a real temp `1p.db`, through the real lifecycle.
  *
  * Written once because several test files need the same five things: a temp
  * state dir, an agents config with a jailed agent in it, this instance's

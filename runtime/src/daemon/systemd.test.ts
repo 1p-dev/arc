@@ -26,8 +26,8 @@ type ExecFileError = Error & {
 };
 
 const TEST_SERVICE_HOME = "/home/test";
-const TEST_MANAGED_HOME = "/tmp/openclaw-test-home";
-const GATEWAY_SERVICE = "openclaw-gateway.service";
+const TEST_MANAGED_HOME = "/tmp/player-one-test-home";
+const GATEWAY_SERVICE = "player-one-gateway.service";
 
 const createExecFileError = (
   message: string,
@@ -94,10 +94,10 @@ function mockReadGatewayServiceFile(unitLines: string[], extraFiles: Record<stri
 }
 
 async function expectExecStartWithoutEnvironment(envFileLine: string) {
-  mockReadGatewayServiceFile(["[Service]", "ExecStart=/usr/bin/openclaw gateway run", envFileLine]);
+  mockReadGatewayServiceFile(["[Service]", "ExecStart=/usr/bin/player-one gateway run", envFileLine]);
 
   const command = await readSystemdServiceExecStart({ HOME: TEST_SERVICE_HOME });
-  expect(command?.programArguments).toEqual(["/usr/bin/openclaw", "gateway", "run"]);
+  expect(command?.programArguments).toEqual(["/usr/bin/player-one", "gateway", "run"]);
   expect(command?.environment).toBeUndefined();
 }
 
@@ -182,7 +182,7 @@ describe("isSystemdServiceEnabled", () => {
     err.code = "ENOENT";
     vi.spyOn(fs, "access").mockRejectedValueOnce(err);
 
-    const result = await isSystemdServiceEnabled({ env: { HOME: "/tmp/openclaw-test-home" } });
+    const result = await isSystemdServiceEnabled({ env: { HOME: "/tmp/player-one-test-home" } });
 
     expect(result).toBe(false);
     expect(execFileMock).not.toHaveBeenCalled();
@@ -279,7 +279,7 @@ describe("isSystemdServiceEnabled", () => {
     vi.spyOn(fs, "access").mockResolvedValue(undefined);
     execFileMock
       .mockImplementationOnce((_cmd, args, _opts, cb) => {
-        expect(args).toEqual(["--user", "is-enabled", "openclaw-gateway.service"]);
+        expect(args).toEqual(["--user", "is-enabled", "player-one-gateway.service"]);
         const err = new Error("Failed to connect to bus") as Error & { code?: number };
         err.code = 1;
         cb(err, "", "Failed to connect to bus");
@@ -287,12 +287,12 @@ describe("isSystemdServiceEnabled", () => {
       .mockImplementationOnce((_cmd, args, _opts, cb) => {
         expect(args[0]).toBe("--machine");
         expect(String(args[1])).toMatch(/^[^@]+@$/);
-        expect(args.slice(2)).toEqual(["--user", "is-enabled", "openclaw-gateway.service"]);
+        expect(args.slice(2)).toEqual(["--user", "is-enabled", "player-one-gateway.service"]);
         const err = new Error("permission denied") as Error & { code?: number };
         err.code = 1;
         cb(err, "", "permission denied");
       });
-    await expect(isSystemdServiceEnabled({ env: { HOME: "/tmp/openclaw-test-home" } })).rejects.toThrow(
+    await expect(isSystemdServiceEnabled({ env: { HOME: "/tmp/player-one-test-home" } })).rejects.toThrow(
       "systemctl is-enabled unavailable: permission denied",
     );
   });
@@ -303,13 +303,13 @@ describe("isSystemdServiceEnabled", () => {
     execFileMock.mockImplementationOnce((_cmd, _args, _opts, cb) => {
       // On Ubuntu 24.04, `systemctl --user is-enabled <unit>` exits with
       // code 4 and prints "not-found" to stdout when the unit doesn't exist.
-      const err = new Error("Command failed: systemctl --user is-enabled openclaw-gateway.service") as Error & {
+      const err = new Error("Command failed: systemctl --user is-enabled player-one-gateway.service") as Error & {
         code?: number;
       };
       err.code = 4;
       cb(err, "not-found\n", "");
     });
-    const result = await isSystemdServiceEnabled({ env: { HOME: "/tmp/openclaw-test-home" } });
+    const result = await isSystemdServiceEnabled({ env: { HOME: "/tmp/player-one-test-home" } });
     expect(result).toBe(false);
   });
 });
@@ -318,7 +318,7 @@ describe("isNonFatalSystemdInstallProbeError", () => {
   it("matches wrapper-only WSL install probe failures", () => {
     expect(
       isNonFatalSystemdInstallProbeError(
-        new Error("Command failed: systemctl --user is-enabled openclaw-gateway.service"),
+        new Error("Command failed: systemctl --user is-enabled player-one-gateway.service"),
       ),
     ).toBe(true);
   });
@@ -372,37 +372,37 @@ describe("systemd runtime parsing", () => {
 describe("resolveSystemdUserUnitPath", () => {
   it.each([
     {
-      name: "uses default service name when EASY_PROFILE is unset",
+      name: "uses default service name when PLAYER_ONE_PROFILE is unset",
       env: { HOME: "/home/test" },
-      expected: "/home/test/.config/systemd/user/openclaw-gateway.service",
+      expected: "/home/test/.config/systemd/user/player-one-gateway.service",
     },
     {
-      name: "uses profile-specific service name when EASY_PROFILE is set to a custom value",
-      env: { HOME: "/home/test", EASY_PROFILE: "jbphoenix" },
-      expected: "/home/test/.config/systemd/user/openclaw-gateway-jbphoenix.service",
+      name: "uses profile-specific service name when PLAYER_ONE_PROFILE is set to a custom value",
+      env: { HOME: "/home/test", PLAYER_ONE_PROFILE: "jbphoenix" },
+      expected: "/home/test/.config/systemd/user/player-one-gateway-jbphoenix.service",
     },
     {
-      name: "prefers EASY_SYSTEMD_UNIT over EASY_PROFILE",
+      name: "prefers PLAYER_ONE_SYSTEMD_UNIT over PLAYER_ONE_PROFILE",
       env: {
         HOME: "/home/test",
-        EASY_PROFILE: "jbphoenix",
-        EASY_SYSTEMD_UNIT: "custom-unit",
+        PLAYER_ONE_PROFILE: "jbphoenix",
+        PLAYER_ONE_SYSTEMD_UNIT: "custom-unit",
       },
       expected: "/home/test/.config/systemd/user/custom-unit.service",
     },
     {
-      name: "handles EASY_SYSTEMD_UNIT with .service suffix",
+      name: "handles PLAYER_ONE_SYSTEMD_UNIT with .service suffix",
       env: {
         HOME: "/home/test",
-        EASY_SYSTEMD_UNIT: "custom-unit.service",
+        PLAYER_ONE_SYSTEMD_UNIT: "custom-unit.service",
       },
       expected: "/home/test/.config/systemd/user/custom-unit.service",
     },
     {
-      name: "trims whitespace from EASY_SYSTEMD_UNIT",
+      name: "trims whitespace from PLAYER_ONE_SYSTEMD_UNIT",
       env: {
         HOME: "/home/test",
-        EASY_SYSTEMD_UNIT: "  custom-unit  ",
+        PLAYER_ONE_SYSTEMD_UNIT: "  custom-unit  ",
       },
       expected: "/home/test/.config/systemd/user/custom-unit.service",
     },
@@ -413,8 +413,8 @@ describe("resolveSystemdUserUnitPath", () => {
 
 describe("splitArgsPreservingQuotes", () => {
   it("splits on whitespace outside quotes", () => {
-    expect(splitArgsPreservingQuotes('/usr/bin/openclaw gateway start --name "My Bot"')).toEqual([
-      "/usr/bin/openclaw",
+    expect(splitArgsPreservingQuotes('/usr/bin/player-one gateway start --name "My Bot"')).toEqual([
+      "/usr/bin/player-one",
       "gateway",
       "start",
       "--name",
@@ -432,10 +432,10 @@ describe("splitArgsPreservingQuotes", () => {
 
   it("supports schtasks-style escaped quotes while preserving other backslashes", () => {
     expect(
-      splitArgsPreservingQuotes('openclaw --path "C:\\\\Program Files\\\\OpenClaw"', {
+      splitArgsPreservingQuotes('openclaw --path "C:\\\\Program Files\\\\PlayerOne"', {
         escapeMode: "backslash-quote-only",
       }),
-    ).toEqual(["openclaw", "--path", "C:\\\\Program Files\\\\OpenClaw"]);
+    ).toEqual(["openclaw", "--path", "C:\\\\Program Files\\\\PlayerOne"]);
 
     expect(
       splitArgsPreservingQuotes('openclaw --label "My \\"Quoted\\" Name"', {
@@ -447,8 +447,8 @@ describe("splitArgsPreservingQuotes", () => {
 
 describe("parseSystemdExecStart", () => {
   it("preserves quoted arguments", () => {
-    const execStart = '/usr/bin/openclaw gateway start --name "My Bot"';
-    expect(parseSystemdExecStart(execStart)).toEqual(["/usr/bin/openclaw", "gateway", "start", "--name", "My Bot"]);
+    const execStart = '/usr/bin/player-one gateway start --name "My Bot"';
+    expect(parseSystemdExecStart(execStart)).toEqual(["/usr/bin/player-one", "gateway", "start", "--name", "My Bot"]);
   });
 });
 
@@ -457,14 +457,14 @@ describe("readSystemdServiceExecStart", () => {
     vi.restoreAllMocks();
   });
 
-  it("loads EASY_GATEWAY_TOKEN from EnvironmentFile", async () => {
+  it("loads PLAYER_ONE_GATEWAY_TOKEN from EnvironmentFile", async () => {
     const readFileSpy = mockReadGatewayServiceFile(
-      ["[Service]", "ExecStart=/usr/bin/openclaw gateway run", "EnvironmentFile=%h/.openclaw/.env"],
-      { [`${TEST_SERVICE_HOME}/.openclaw/.env`]: "EASY_GATEWAY_TOKEN=env-file-token\n" },
+      ["[Service]", "ExecStart=/usr/bin/player-one gateway run", "EnvironmentFile=%h/.1p/.env"],
+      { [`${TEST_SERVICE_HOME}/.1p/.env`]: "PLAYER_ONE_GATEWAY_TOKEN=env-file-token\n" },
     );
 
     const command = await readSystemdServiceExecStart({ HOME: TEST_SERVICE_HOME });
-    expect(command?.environment?.EASY_GATEWAY_TOKEN).toBe("env-file-token");
+    expect(command?.environment?.PLAYER_ONE_GATEWAY_TOKEN).toBe("env-file-token");
     expect(readFileSpy).toHaveBeenCalledTimes(2);
   });
 
@@ -472,97 +472,97 @@ describe("readSystemdServiceExecStart", () => {
     mockReadGatewayServiceFile(
       [
         "[Service]",
-        "ExecStart=/usr/bin/openclaw gateway run",
-        "EnvironmentFile=%h/.openclaw/.env",
-        'Environment="EASY_GATEWAY_TOKEN=inline-token"',
+        "ExecStart=/usr/bin/player-one gateway run",
+        "EnvironmentFile=%h/.1p/.env",
+        'Environment="PLAYER_ONE_GATEWAY_TOKEN=inline-token"',
       ],
-      { [`${TEST_SERVICE_HOME}/.openclaw/.env`]: "EASY_GATEWAY_TOKEN=env-file-token\n" },
+      { [`${TEST_SERVICE_HOME}/.1p/.env`]: "PLAYER_ONE_GATEWAY_TOKEN=env-file-token\n" },
     );
 
     const command = await readSystemdServiceExecStart({ HOME: TEST_SERVICE_HOME });
-    expect(command?.environment?.EASY_GATEWAY_TOKEN).toBe("env-file-token");
-    expect(command?.environmentValueSources?.EASY_GATEWAY_TOKEN).toBe("file");
+    expect(command?.environment?.PLAYER_ONE_GATEWAY_TOKEN).toBe("env-file-token");
+    expect(command?.environmentValueSources?.PLAYER_ONE_GATEWAY_TOKEN).toBe("file");
   });
 
   it("ignores missing optional EnvironmentFile entries", async () => {
-    await expectExecStartWithoutEnvironment("EnvironmentFile=-%h/.openclaw/missing.env");
+    await expectExecStartWithoutEnvironment("EnvironmentFile=-%h/.1p/missing.env");
   });
 
   it("keeps parsing when non-optional EnvironmentFile entries are missing", async () => {
-    await expectExecStartWithoutEnvironment("EnvironmentFile=%h/.openclaw/missing.env");
+    await expectExecStartWithoutEnvironment("EnvironmentFile=%h/.1p/missing.env");
   });
 
   it("supports multiple EnvironmentFile entries and quoted paths", async () => {
     vi.spyOn(fs, "readFile").mockImplementation(async (pathname) => {
       const pathValue = pathLikeToString(pathname);
-      if (pathValue.endsWith("/openclaw-gateway.service")) {
+      if (pathValue.endsWith("/player-one-gateway.service")) {
         return [
           "[Service]",
-          "ExecStart=/usr/bin/openclaw gateway run",
-          'EnvironmentFile=%h/.openclaw/first.env "%h/.openclaw/second env.env"',
+          "ExecStart=/usr/bin/player-one gateway run",
+          'EnvironmentFile=%h/.1p/first.env "%h/.1p/second env.env"',
         ].join("\n");
       }
-      if (pathValue === "/home/test/.openclaw/first.env") {
-        return "EASY_GATEWAY_TOKEN=first-token\n"; // pragma: allowlist secret
+      if (pathValue === "/home/test/.1p/first.env") {
+        return "PLAYER_ONE_GATEWAY_TOKEN=first-token\n"; // pragma: allowlist secret
       }
-      if (pathValue === "/home/test/.openclaw/second env.env") {
-        return 'EASY_GATEWAY_PASSWORD="second password"\n'; // pragma: allowlist secret
+      if (pathValue === "/home/test/.1p/second env.env") {
+        return 'PLAYER_ONE_GATEWAY_PASSWORD="second password"\n'; // pragma: allowlist secret
       }
       throw new Error(`unexpected readFile path: ${pathValue}`);
     });
 
     const command = await readSystemdServiceExecStart({ HOME: "/home/test" });
     expect(command?.environment).toEqual({
-      EASY_GATEWAY_TOKEN: "first-token",
-      EASY_GATEWAY_PASSWORD: "second password", // pragma: allowlist secret
+      PLAYER_ONE_GATEWAY_TOKEN: "first-token",
+      PLAYER_ONE_GATEWAY_PASSWORD: "second password", // pragma: allowlist secret
     });
   });
 
   it("resolves relative EnvironmentFile paths from the unit directory", async () => {
     vi.spyOn(fs, "readFile").mockImplementation(async (pathname) => {
       const pathValue = pathLikeToString(pathname);
-      if (pathValue.endsWith("/openclaw-gateway.service")) {
+      if (pathValue.endsWith("/player-one-gateway.service")) {
         return [
           "[Service]",
-          "ExecStart=/usr/bin/openclaw gateway run",
+          "ExecStart=/usr/bin/player-one gateway run",
           "EnvironmentFile=./gateway.env ./override.env",
         ].join("\n");
       }
       if (pathValue.endsWith("/.config/systemd/user/gateway.env")) {
         return [
-          "EASY_GATEWAY_TOKEN=relative-token", // pragma: allowlist secret
-          "EASY_GATEWAY_PASSWORD=relative-password", // pragma: allowlist secret
+          "PLAYER_ONE_GATEWAY_TOKEN=relative-token", // pragma: allowlist secret
+          "PLAYER_ONE_GATEWAY_PASSWORD=relative-password", // pragma: allowlist secret
         ].join("\n");
       }
       if (pathValue.endsWith("/.config/systemd/user/override.env")) {
-        return "EASY_GATEWAY_TOKEN=override-token\n"; // pragma: allowlist secret
+        return "PLAYER_ONE_GATEWAY_TOKEN=override-token\n"; // pragma: allowlist secret
       }
       throw new Error(`unexpected readFile path: ${pathValue}`);
     });
 
     const command = await readSystemdServiceExecStart({ HOME: "/home/test" });
     expect(command?.environment).toEqual({
-      EASY_GATEWAY_TOKEN: "override-token",
-      EASY_GATEWAY_PASSWORD: "relative-password", // pragma: allowlist secret
+      PLAYER_ONE_GATEWAY_TOKEN: "override-token",
+      PLAYER_ONE_GATEWAY_PASSWORD: "relative-password", // pragma: allowlist secret
     });
   });
 
   it("parses EnvironmentFile content with comments and quoted values", async () => {
     vi.spyOn(fs, "readFile").mockImplementation(async (pathname) => {
       const pathValue = pathLikeToString(pathname);
-      if (pathValue.endsWith("/openclaw-gateway.service")) {
+      if (pathValue.endsWith("/player-one-gateway.service")) {
         return [
           "[Service]",
-          "ExecStart=/usr/bin/openclaw gateway run",
-          "EnvironmentFile=%h/.openclaw/gateway.env",
+          "ExecStart=/usr/bin/player-one gateway run",
+          "EnvironmentFile=%h/.1p/gateway.env",
         ].join("\n");
       }
-      if (pathValue === "/home/test/.openclaw/gateway.env") {
+      if (pathValue === "/home/test/.1p/gateway.env") {
         return [
           "# comment",
           "; another comment",
-          'EASY_GATEWAY_TOKEN="quoted token"', // pragma: allowlist secret
-          "EASY_GATEWAY_PASSWORD=quoted-password", // pragma: allowlist secret
+          'PLAYER_ONE_GATEWAY_TOKEN="quoted token"', // pragma: allowlist secret
+          "PLAYER_ONE_GATEWAY_PASSWORD=quoted-password", // pragma: allowlist secret
         ].join("\n");
       }
       throw new Error(`unexpected readFile path: ${pathValue}`);
@@ -570,12 +570,12 @@ describe("readSystemdServiceExecStart", () => {
 
     const command = await readSystemdServiceExecStart({ HOME: "/home/test" });
     expect(command?.environment).toEqual({
-      EASY_GATEWAY_TOKEN: "quoted token",
-      EASY_GATEWAY_PASSWORD: "quoted-password", // pragma: allowlist secret
+      PLAYER_ONE_GATEWAY_TOKEN: "quoted token",
+      PLAYER_ONE_GATEWAY_PASSWORD: "quoted-password", // pragma: allowlist secret
     });
     expect(command?.environmentValueSources).toEqual({
-      EASY_GATEWAY_TOKEN: "file",
-      EASY_GATEWAY_PASSWORD: "file", // pragma: allowlist secret
+      PLAYER_ONE_GATEWAY_TOKEN: "file",
+      PLAYER_ONE_GATEWAY_PASSWORD: "file", // pragma: allowlist secret
     });
   });
 });
@@ -625,10 +625,10 @@ describe("systemd service control", () => {
     execFileMock
       .mockImplementationOnce((_cmd, _args, _opts, cb) => cb(null, "", ""))
       .mockImplementationOnce((_cmd, args, _opts, cb) => {
-        assertUserSystemctlArgs(args, "restart", "openclaw-gateway-work.service");
+        assertUserSystemctlArgs(args, "restart", "player-one-gateway-work.service");
         cb(null, "", "");
       });
-    await assertRestartSuccess({ EASY_PROFILE: "work" });
+    await assertRestartSuccess({ PLAYER_ONE_PROFILE: "work" });
   });
 
   it("surfaces stop failures with systemctl detail", async () => {

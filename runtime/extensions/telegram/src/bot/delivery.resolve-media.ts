@@ -1,9 +1,9 @@
 import path from "node:path";
-import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
-import { retryAsync } from "easy/plugin-sdk/infra-runtime";
-import { fetchRemoteMedia } from "easy/plugin-sdk/media-runtime";
-import { saveMediaBuffer } from "easy/plugin-sdk/media-runtime";
-import { logVerbose, warn } from "easy/plugin-sdk/runtime-env";
+import { formatErrorMessage } from "player-one/plugin-sdk/infra-runtime";
+import { retryAsync } from "player-one/plugin-sdk/infra-runtime";
+import { fetchRemoteMedia } from "player-one/plugin-sdk/media-runtime";
+import { saveMediaBuffer } from "player-one/plugin-sdk/media-runtime";
+import { logVerbose, warn } from "player-one/plugin-sdk/runtime-env";
 import { GrammyError } from "grammy";
 import { resolveTelegramApiBase, shouldRetryTelegramTransportFallback, type TelegramTransport } from "../fetch.js";
 import { cacheSticker, getCachedSticker } from "../sticker-cache.js";

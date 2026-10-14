@@ -115,9 +115,9 @@ export type ProcessGatewayAllowlistParams = {
     execCommand: string;
     env: Record<string, string>;
   }>;
-  /** Immutable refs were parsed from an explicit easy-vault command. */
+  /** Immutable refs were parsed from an explicit player-one-vault command. */
   vaultReferenceUse?: boolean;
-  /** The command will be wrapped by easy-vault and the binding must open before spawn. */
+  /** The command will be wrapped by player-one-vault and the binding must open before spawn. */
   vaultBindingUse?: boolean;
   /** A strict connected-tool command whose Vault item access is checked before spawn. */
   vaultConnectionUse?: boolean;
@@ -135,7 +135,7 @@ export type ProcessGatewayAllowlistParams = {
  * so the agent is told to ask for the grant instead.
  */
 export const PROCESS_INSPECTION_REFUSAL =
-  "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request for it is waiting for the operator in Easy, and this chat is not resumed when they decide, so tell the person and run the command again once it is granted";
+  "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request for it is waiting for the operator in Player One, and this chat is not resumed when they decide, so tell the person and run the command again once it is granted";
 
 export const PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED =
   "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; no request for it could be raised, so ask the operator to grant this agent Process inspection in the Vault";
@@ -197,11 +197,11 @@ export type ProcessGatewayAllowlistResult = {
   pendingResult?: AgentToolResult<ExecToolDetails>;
 };
 
-function isEasyVaultExecutable(executable: string | undefined): boolean {
-  return executable === "easy-vault" || executable === "/usr/local/bin/easy-vault";
+function isPlayerOneVaultExecutable(executable: string | undefined): boolean {
+  return executable === "player-one-vault" || executable === "/usr/local/bin/player-one-vault";
 }
 
-function isAnalyzableEasyVaultReferenceCommand(
+function isAnalyzablePlayerOneVaultReferenceCommand(
   params: ProcessGatewayAllowlistParams,
   segments: ReturnType<typeof analyzeShellCommand>["segments"],
 ): boolean {
@@ -219,7 +219,7 @@ function isAnalyzableEasyVaultReferenceCommand(
   }
   const mediatedReferenceCount = segments.reduce(
     (count, segment) =>
-      isEasyVaultExecutable(segment.argv[0]) ? count + findVaultReferenceOccurrences(segment.raw).length : count,
+      isPlayerOneVaultExecutable(segment.argv[0]) ? count + findVaultReferenceOccurrences(segment.raw).length : count,
     0,
   );
   return mediatedReferenceCount === commandReferenceCount;
@@ -232,11 +232,11 @@ function isAnalyzableEasyVaultReferenceCommand(
  * (`engram/inbox/2026-09-07-vault-approvals-incident-27d393f1.md`, section 2.A).
  *
  * The rule itself is right: a mediated command cannot take a detached approval,
- * so every reference has to sit inside a parsed `easy-vault` segment. What was
+ * so every reference has to sit inside a parsed `player-one-vault` segment. What was
  * missing is the split. The shell-shape analysis is already in hand at the
  * throw, so the refusal can name the construct that broke the parse and print
  * the two commands the agent should have run: the unmediated part as written,
- * then the `easy-vault` segment on its own.
+ * then the `player-one-vault` segment on its own.
  */
 
 /** The shell construct that stopped this command from being analysable. */
@@ -244,7 +244,7 @@ export type VaultShapeConstruct =
   | "heredoc"
   | "redirect"
   | "command-substitution"
-  | "reference-outside-easy-vault"
+  | "reference-outside-player-one-vault"
   | "parse-failure";
 
 export type VaultShapeRefusal = {
@@ -253,7 +253,7 @@ export type VaultShapeRefusal = {
   message: string;
   /** The part to run first, exactly as written. Absent when there is none. */
   unmediated?: string;
-  /** The `easy-vault` segment to run alone. Absent when no split exists. */
+  /** The `player-one-vault` segment to run alone. Absent when no split exists. */
   mediated?: string;
 };
 
@@ -573,7 +573,7 @@ function buildVaultShapeSplit(
   const mediatedPart = parts.findLast((part) => {
     const partMask = scan.mask.slice(part.start, part.start + part.text.length);
     return (
-      isEasyVaultExecutable(unquoteExecutable(tokenizePart(part.text, partMask)[0])) &&
+      isPlayerOneVaultExecutable(unquoteExecutable(tokenizePart(part.text, partMask)[0])) &&
       findVaultReferenceOccurrences(part.text).length > 0
     );
   });
@@ -613,13 +613,13 @@ export function describeVaultShapeRefusal(input: {
     return {
       construct: "heredoc",
       message:
-        "exec denied: the Vault reference is inside a heredoc body, which is never an easy-vault segment, so this command cannot be split. Write the file with workspace_edit_file, then run the command through easy-vault.",
+        "exec denied: the Vault reference is inside a heredoc body, which is never an player-one-vault segment, so this command cannot be split. Write the file with workspace_edit_file, then run the command through player-one-vault.",
     };
   }
   const unmediatedSegment =
     input.analysis?.ok === true
       ? input.segments.find(
-          (segment) => !isEasyVaultExecutable(segment.argv[0]) && findVaultReferenceOccurrences(segment.raw).length > 0,
+          (segment) => !isPlayerOneVaultExecutable(segment.argv[0]) && findVaultReferenceOccurrences(segment.raw).length > 0,
         )
       : undefined;
   const { construct, cause } = scan.hasHeredoc
@@ -633,8 +633,8 @@ export function describeVaultShapeRefusal(input: {
         ? ({ construct: "redirect", cause: "the Vault reference shares this command with a redirect" } as const)
         : unmediatedSegment
           ? ({
-              construct: "reference-outside-easy-vault",
-              cause: `the Vault reference in \`${maskSecretShapes(unmediatedSegment.raw)}\` sits outside an easy-vault segment`,
+              construct: "reference-outside-player-one-vault",
+              cause: `the Vault reference in \`${maskSecretShapes(unmediatedSegment.raw)}\` sits outside an player-one-vault segment`,
             } as const)
           : ({ construct: "parse-failure", cause: describeParseFailure(input.analysis?.reason) } as const);
   const split = buildVaultShapeSplit(input.command, scan);
@@ -643,19 +643,19 @@ export function describeVaultShapeRefusal(input: {
     return {
       construct,
       ...split,
-      message: `exec denied: ${cause}. Run ${label} first: \`${maskSecretShapes(split.unmediated)}\`, then run the easy-vault segment on its own: \`${maskSecretShapes(split.mediated)}\`.`,
+      message: `exec denied: ${cause}. Run ${label} first: \`${maskSecretShapes(split.unmediated)}\`, then run the player-one-vault segment on its own: \`${maskSecretShapes(split.mediated)}\`.`,
     };
   }
   if (split.mediated) {
     return {
       construct,
       ...split,
-      message: `exec denied: ${cause}. Run the easy-vault segment on its own: \`${maskSecretShapes(split.mediated)}\`.`,
+      message: `exec denied: ${cause}. Run the player-one-vault segment on its own: \`${maskSecretShapes(split.mediated)}\`.`,
     };
   }
   return {
     construct,
-    message: `exec denied: ${cause}. Every Vault reference must sit inside its own easy-vault command, and that command can carry no heredoc, redirect or $(...).`,
+    message: `exec denied: ${cause}. Every Vault reference must sit inside its own player-one-vault command, and that command can carry no heredoc, redirect or $(...).`,
   };
 }
 
@@ -758,7 +758,7 @@ export async function processGatewayAllowlist(
           command: params.command,
           cwd: params.workdir,
           env: params.env,
-          // easy-vault is a Linux/POSIX runtime boundary even when this source is
+          // player-one-vault is a Linux/POSIX runtime boundary even when this source is
           // exercised by the Windows development test runner.
           platform: params.vaultReferenceUse === true ? "linux" : platform,
         })
@@ -773,7 +773,7 @@ export async function processGatewayAllowlist(
         : shellShapeAnalysis?.ok
           ? shellShapeAnalysis.segments
           : [];
-  const vaultReferenceCommand = isAnalyzableEasyVaultReferenceCommand(params, securitySegments);
+  const vaultReferenceCommand = isAnalyzablePlayerOneVaultReferenceCommand(params, securitySegments);
   if (params.vaultReferenceUse === true && !vaultReferenceCommand) {
     throw new PlatformRefusalError(
       describeVaultShapeRefusal({
@@ -904,7 +904,7 @@ export async function processGatewayAllowlist(
     params.vaultReferenceUse === true || params.vaultBindingUse === true || params.vaultConnectionUse === true;
   if (requiresAsk && params.waitForApproval && vaultProtectedCommandRequested) {
     throw new PlatformRefusalError(
-      "exec denied: this Vault-backed command shape needs a separate command approval that is not available in this execution path. Avoid heredocs, strict inline evaluation and obfuscation; keep each Vault reference inside an easy-vault command.",
+      "exec denied: this Vault-backed command shape needs a separate command approval that is not available in this execution path. Avoid heredocs, strict inline evaluation and obfuscation; keep each Vault reference inside an player-one-vault command.",
     );
   }
 

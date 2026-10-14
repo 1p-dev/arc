@@ -4,7 +4,7 @@ import {
   issueLocalRuntimeGatewayCapability,
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
 } from "./local-runtime-capability.js";
-import { createEasyCompatibilityHttpServer } from "./server-http.js";
+import { createPlayerOneCompatibilityHttpServer } from "./server-http.js";
 import {
   AUTH_NONE,
   createRequest,
@@ -24,14 +24,14 @@ describe("local runtime HTTP capability route boundary", () => {
       agentId: "agent-1",
       allowedHttpOperations: [LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS],
     });
-    const easyHandler = vi.fn(async () => true);
+    const playerOneHandler = vi.fn(async () => true);
     const pluginHandler = vi.fn(async () => true);
 
     await withGatewayServer({
       prefix: "local-runtime-http-route-boundary-",
       resolvedAuth: AUTH_NONE,
       overrides: {
-        handleEasyRequest: easyHandler,
+        handlePlayerOneRequest: playerOneHandler,
         handlePluginRequest: pluginHandler,
         shouldEnforcePluginGatewayAuth: () => false,
       },
@@ -63,7 +63,7 @@ describe("local runtime HTTP capability route boundary", () => {
       },
     });
 
-    expect(easyHandler).not.toHaveBeenCalled();
+    expect(playerOneHandler).not.toHaveBeenCalled();
     expect(pluginHandler).not.toHaveBeenCalled();
   });
 
@@ -72,10 +72,10 @@ describe("local runtime HTTP capability route boundary", () => {
       agentId: "agent-1",
       allowedHttpOperations: [LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS],
     });
-    const easyHandler = vi.fn(async () => true);
+    const playerOneHandler = vi.fn(async () => true);
     const pluginHandler = vi.fn(async () => true);
-    const server = createEasyCompatibilityHttpServer({
-      handleEasyRequest: easyHandler,
+    const server = createPlayerOneCompatibilityHttpServer({
+      handlePlayerOneRequest: playerOneHandler,
       handlePluginRequest: pluginHandler,
     });
     const response = createResponse();
@@ -94,7 +94,7 @@ describe("local runtime HTTP capability route boundary", () => {
 
     expectUnauthorizedResponse(response);
     expect(response.getBody()).not.toContain(issued.token);
-    expect(easyHandler).not.toHaveBeenCalled();
+    expect(playerOneHandler).not.toHaveBeenCalled();
     expect(pluginHandler).not.toHaveBeenCalled();
   });
 });

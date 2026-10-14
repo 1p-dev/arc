@@ -54,8 +54,8 @@ vi.mock("./external-cli-sync.js", () => ({
   syncExternalCliCredentials: vi.fn(() => false),
 }));
 
-const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const { upsertOAuthAccountProfileVaultBacked } = await import("./profiles.js");
 const { authProfileDisplayName } = await import("./accounts.js");
@@ -88,9 +88,9 @@ describe("operator display name survives credential writes", () => {
 
   afterAll(() => {
     if (previousSingleStore === undefined) {
-      delete process.env.EASY_AUTH_SINGLE_STORE;
+      delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     } else {
-      process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = previousSingleStore;
     }
   });
 
@@ -162,7 +162,7 @@ describe("operator display name survives credential writes", () => {
 
     const after = readStore(agentDir);
     expect(after.profiles[first.profileId].metadata).toMatchObject({
-      vaultCutover: "easy-vault-v1",
+      vaultCutover: "player-one-vault-v1",
       vaultCutoverMode: "secure",
       vaultManaged: "auth-profile-write-v1",
     });

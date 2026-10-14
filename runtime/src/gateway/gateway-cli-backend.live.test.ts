@@ -15,9 +15,9 @@ import { startGatewayServer } from "./server.js";
 import { extractPayloadText } from "./test-helpers.agent-results.js";
 
 const LIVE = isLiveTestEnabled();
-const CLI_LIVE = isTruthyEnvValue(process.env.OPENCLAW_LIVE_CLI_BACKEND);
-const CLI_IMAGE = isTruthyEnvValue(process.env.OPENCLAW_LIVE_CLI_BACKEND_IMAGE_PROBE);
-const CLI_RESUME = isTruthyEnvValue(process.env.OPENCLAW_LIVE_CLI_BACKEND_RESUME_PROBE);
+const CLI_LIVE = isTruthyEnvValue(process.env.PLAYER_ONE_LIVE_CLI_BACKEND);
+const CLI_IMAGE = isTruthyEnvValue(process.env.PLAYER_ONE_LIVE_CLI_BACKEND_IMAGE_PROBE);
+const CLI_RESUME = isTruthyEnvValue(process.env.PLAYER_ONE_LIVE_CLI_BACKEND_RESUME_PROBE);
 const describeLive = LIVE && CLI_LIVE ? describe : describe.skip;
 
 const DEFAULT_MODEL = "claude-cli/claude-sonnet-4-6";
@@ -91,7 +91,7 @@ function parseImageMode(raw?: string): "list" | "repeat" | undefined {
   if (trimmed === "list" || trimmed === "repeat") {
     return trimmed;
   }
-  throw new Error("OPENCLAW_LIVE_CLI_BACKEND_IMAGE_MODE must be 'list' or 'repeat'.");
+  throw new Error("PLAYER_ONE_LIVE_CLI_BACKEND_IMAGE_MODE must be 'list' or 'repeat'.");
 }
 
 function withMcpConfigOverrides(args: string[], mcpConfigPath: string): string[] {
@@ -152,30 +152,30 @@ describeLive("gateway live (cli backend)", () => {
   it("runs the agent pipeline against the local CLI backend", async () => {
     clearRuntimeConfigSnapshot();
     const previous = {
-      configPath: process.env.EASY_CONFIG_PATH,
-      token: process.env.EASY_GATEWAY_TOKEN,
-      skipChannels: process.env.EASY_SKIP_CHANNELS,
-      skipGmail: process.env.EASY_SKIP_GMAIL_WATCHER,
-      skipCron: process.env.EASY_SKIP_CRON,
-      skipCanvas: process.env.EASY_SKIP_CANVAS_HOST,
+      configPath: process.env.PLAYER_ONE_CONFIG_PATH,
+      token: process.env.PLAYER_ONE_GATEWAY_TOKEN,
+      skipChannels: process.env.PLAYER_ONE_SKIP_CHANNELS,
+      skipGmail: process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER,
+      skipCron: process.env.PLAYER_ONE_SKIP_CRON,
+      skipCanvas: process.env.PLAYER_ONE_SKIP_CANVAS_HOST,
       anthropicApiKey: process.env.ANTHROPIC_API_KEY,
       anthropicApiKeyOld: process.env.ANTHROPIC_API_KEY_OLD,
     };
 
-    process.env.EASY_SKIP_CHANNELS = "1";
-    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
-    process.env.EASY_SKIP_CRON = "1";
-    process.env.EASY_SKIP_CANVAS_HOST = "1";
+    process.env.PLAYER_ONE_SKIP_CHANNELS = "1";
+    process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER = "1";
+    process.env.PLAYER_ONE_SKIP_CRON = "1";
+    process.env.PLAYER_ONE_SKIP_CANVAS_HOST = "1";
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.ANTHROPIC_API_KEY_OLD;
 
     const token = `test-${randomUUID()}`;
-    process.env.EASY_GATEWAY_TOKEN = token;
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = token;
 
-    const rawModel = process.env.OPENCLAW_LIVE_CLI_BACKEND_MODEL ?? DEFAULT_MODEL;
+    const rawModel = process.env.PLAYER_ONE_LIVE_CLI_BACKEND_MODEL ?? DEFAULT_MODEL;
     const parsed = parseModelRef(rawModel, "claude-cli");
     if (!parsed) {
-      throw new Error(`OPENCLAW_LIVE_CLI_BACKEND_MODEL must resolve to a CLI backend model. Got: ${rawModel}`);
+      throw new Error(`PLAYER_ONE_LIVE_CLI_BACKEND_MODEL must resolve to a CLI backend model. Got: ${rawModel}`);
     }
     const providerId = parsed.provider;
     const modelKey = `${providerId}/${parsed.model}`;
@@ -187,28 +187,28 @@ describeLive("gateway live (cli backend)", () => {
           ? { command: "codex", args: DEFAULT_CODEX_ARGS }
           : null;
 
-    const cliCommand = process.env.OPENCLAW_LIVE_CLI_BACKEND_COMMAND ?? providerDefaults?.command;
+    const cliCommand = process.env.PLAYER_ONE_LIVE_CLI_BACKEND_COMMAND ?? providerDefaults?.command;
     if (!cliCommand) {
-      throw new Error(`OPENCLAW_LIVE_CLI_BACKEND_COMMAND is required for provider "${providerId}".`);
+      throw new Error(`PLAYER_ONE_LIVE_CLI_BACKEND_COMMAND is required for provider "${providerId}".`);
     }
     const baseCliArgs =
-      parseJsonStringArray("OPENCLAW_LIVE_CLI_BACKEND_ARGS", process.env.OPENCLAW_LIVE_CLI_BACKEND_ARGS) ??
+      parseJsonStringArray("PLAYER_ONE_LIVE_CLI_BACKEND_ARGS", process.env.PLAYER_ONE_LIVE_CLI_BACKEND_ARGS) ??
       providerDefaults?.args;
     if (!baseCliArgs || baseCliArgs.length === 0) {
-      throw new Error(`OPENCLAW_LIVE_CLI_BACKEND_ARGS is required for provider "${providerId}".`);
+      throw new Error(`PLAYER_ONE_LIVE_CLI_BACKEND_ARGS is required for provider "${providerId}".`);
     }
     const cliClearEnv =
-      parseJsonStringArray("OPENCLAW_LIVE_CLI_BACKEND_CLEAR_ENV", process.env.OPENCLAW_LIVE_CLI_BACKEND_CLEAR_ENV) ??
+      parseJsonStringArray("PLAYER_ONE_LIVE_CLI_BACKEND_CLEAR_ENV", process.env.PLAYER_ONE_LIVE_CLI_BACKEND_CLEAR_ENV) ??
       (providerId === "claude-cli" ? DEFAULT_CLEAR_ENV : []);
-    const cliImageArg = process.env.OPENCLAW_LIVE_CLI_BACKEND_IMAGE_ARG?.trim() || undefined;
-    const cliImageMode = parseImageMode(process.env.OPENCLAW_LIVE_CLI_BACKEND_IMAGE_MODE);
+    const cliImageArg = process.env.PLAYER_ONE_LIVE_CLI_BACKEND_IMAGE_ARG?.trim() || undefined;
+    const cliImageMode = parseImageMode(process.env.PLAYER_ONE_LIVE_CLI_BACKEND_IMAGE_MODE);
 
     if (cliImageMode && !cliImageArg) {
-      throw new Error("OPENCLAW_LIVE_CLI_BACKEND_IMAGE_MODE requires OPENCLAW_LIVE_CLI_BACKEND_IMAGE_ARG.");
+      throw new Error("PLAYER_ONE_LIVE_CLI_BACKEND_IMAGE_MODE requires PLAYER_ONE_LIVE_CLI_BACKEND_IMAGE_ARG.");
     }
 
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-cli-"));
-    const disableMcpConfig = process.env.OPENCLAW_LIVE_CLI_BACKEND_DISABLE_MCP_CONFIG !== "0";
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-live-cli-"));
+    const disableMcpConfig = process.env.PLAYER_ONE_LIVE_CLI_BACKEND_DISABLE_MCP_CONFIG !== "0";
     let cliArgs = baseCliArgs;
     if (providerId === "claude-cli" && disableMcpConfig) {
       const mcpConfigPath = path.join(tempDir, "claude-mcp.json");
@@ -242,9 +242,9 @@ describeLive("gateway live (cli backend)", () => {
         },
       },
     };
-    const tempConfigPath = path.join(tempDir, "openclaw.json");
+    const tempConfigPath = path.join(tempDir, "1p.json");
     await fs.writeFile(tempConfigPath, `${JSON.stringify(nextCfg, null, 2)}\n`);
-    process.env.EASY_CONFIG_PATH = tempConfigPath;
+    process.env.PLAYER_ONE_CONFIG_PATH = tempConfigPath;
 
     const port = await getFreeGatewayPort();
     const server = await startGatewayServer(port, {
@@ -364,34 +364,34 @@ describeLive("gateway live (cli backend)", () => {
       await server.close();
       await fs.rm(tempDir, { recursive: true, force: true });
       if (previous.configPath === undefined) {
-        delete process.env.EASY_CONFIG_PATH;
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
       } else {
-        process.env.EASY_CONFIG_PATH = previous.configPath;
+        process.env.PLAYER_ONE_CONFIG_PATH = previous.configPath;
       }
       if (previous.token === undefined) {
-        delete process.env.EASY_GATEWAY_TOKEN;
+        delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
       } else {
-        process.env.EASY_GATEWAY_TOKEN = previous.token;
+        process.env.PLAYER_ONE_GATEWAY_TOKEN = previous.token;
       }
       if (previous.skipChannels === undefined) {
-        delete process.env.EASY_SKIP_CHANNELS;
+        delete process.env.PLAYER_ONE_SKIP_CHANNELS;
       } else {
-        process.env.EASY_SKIP_CHANNELS = previous.skipChannels;
+        process.env.PLAYER_ONE_SKIP_CHANNELS = previous.skipChannels;
       }
       if (previous.skipGmail === undefined) {
-        delete process.env.EASY_SKIP_GMAIL_WATCHER;
+        delete process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER;
       } else {
-        process.env.EASY_SKIP_GMAIL_WATCHER = previous.skipGmail;
+        process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER = previous.skipGmail;
       }
       if (previous.skipCron === undefined) {
-        delete process.env.EASY_SKIP_CRON;
+        delete process.env.PLAYER_ONE_SKIP_CRON;
       } else {
-        process.env.EASY_SKIP_CRON = previous.skipCron;
+        process.env.PLAYER_ONE_SKIP_CRON = previous.skipCron;
       }
       if (previous.skipCanvas === undefined) {
-        delete process.env.EASY_SKIP_CANVAS_HOST;
+        delete process.env.PLAYER_ONE_SKIP_CANVAS_HOST;
       } else {
-        process.env.EASY_SKIP_CANVAS_HOST = previous.skipCanvas;
+        process.env.PLAYER_ONE_SKIP_CANVAS_HOST = previous.skipCanvas;
       }
       if (previous.anthropicApiKey === undefined) {
         delete process.env.ANTHROPIC_API_KEY;

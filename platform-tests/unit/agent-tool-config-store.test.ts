@@ -50,13 +50,13 @@ const worker = { group: "worker", alsoAllow: ["oc_cron"], deny: [] };
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-tool-config-"));
   statePath = path.join(directory, "plugin-state.json");
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = directory;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
 });
 
 afterEach(() => {
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   fs.rmSync(directory, { recursive: true, force: true });
   vi.restoreAllMocks();
 });
@@ -403,7 +403,7 @@ describe("lazy first load", () => {
     // The cache is ONE per process (resolveGlobalSingleton), so a fresh module
     // evaluation alone would still see this file's earlier loads; drop the
     // slot to model a process that has not read the store yet.
-    delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.tool-registry.agent-tool-config")];
+    delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("player-one.tool-registry.agent-tool-config")];
     vi.resetModules();
     const fresh = await import("../../runtime/src/agents/tools/registry/agent-tool-config.js");
 

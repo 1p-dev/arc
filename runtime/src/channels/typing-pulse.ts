@@ -13,18 +13,18 @@
  *   outside a turn has neither.
  */
 
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 
 /** What this needs of `PluginRuntime["channel"]`, which satisfies it. */
 export type ChannelTypingRuntime = {
   telegram: {
     typing: {
-      pulse: (to: string, opts: { accountId?: string; cfg?: EasyConfig; messageThreadId?: number }) => Promise<unknown>;
+      pulse: (to: string, opts: { accountId?: string; cfg?: PlayerOneConfig; messageThreadId?: number }) => Promise<unknown>;
     };
   };
   discord: {
     typing: {
-      pulse: (channelId: string, opts: { accountId?: string; cfg?: EasyConfig }) => Promise<unknown>;
+      pulse: (channelId: string, opts: { accountId?: string; cfg?: PlayerOneConfig }) => Promise<unknown>;
     };
   };
 };
@@ -46,7 +46,7 @@ function telegramThreadId(threadId: string | number | undefined): number | undef
 
 /** The chat's typing pulse, or undefined where the channel has no typing call for it. */
 export function resolveChannelTypingPulse(
-  params: ChannelTypingTarget & { runtime: ChannelTypingRuntime; cfg: EasyConfig },
+  params: ChannelTypingTarget & { runtime: ChannelTypingRuntime; cfg: PlayerOneConfig },
 ): (() => Promise<void>) | undefined {
   const { runtime, cfg } = params;
   const to = params.to.trim();

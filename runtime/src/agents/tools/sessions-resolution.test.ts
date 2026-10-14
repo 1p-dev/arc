@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 const callGatewayMock = vi.fn();
 vi.mock("../../gateway/call.js", () => ({
   callGateway: (opts: unknown) => callGatewayMock(opts),
@@ -37,7 +37,7 @@ describe("resolveMainSessionAlias", () => {
   it("uses normalized main key and global alias for global scope", () => {
     const cfg = {
       session: { mainKey: " Primary ", scope: "global" },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(resolveMainSessionAlias(cfg)).toEqual({
       mainKey: "primary",
@@ -47,7 +47,7 @@ describe("resolveMainSessionAlias", () => {
   });
 
   it("falls back to per-sender defaults", () => {
-    expect(resolveMainSessionAlias({} as EasyConfig)).toEqual({
+    expect(resolveMainSessionAlias({} as PlayerOneConfig)).toEqual({
       mainKey: "main",
       alias: "main",
       scope: "per-sender",
@@ -58,7 +58,7 @@ describe("resolveMainSessionAlias", () => {
     const cfg = {
       session: { mainKey: "  work ", scope: "per-sender" },
       routing: { sessions: { mainKey: "legacy-main" } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(resolveMainSessionAlias(cfg)).toEqual({
       mainKey: "work",
@@ -182,27 +182,27 @@ describe("resolved session visibility checks", () => {
 
 describe("resolveMainAliasTargetKey", () => {
   it("resolves requester-relative: the requester agent's own main session", () => {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe("agent:ops:main");
     expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:main" })).toBe("agent:ops:main");
   });
 
   it("honors a custom session.mainKey", () => {
-    const cfg = { session: { mainKey: "work" } } as EasyConfig;
+    const cfg = { session: { mainKey: "work" } } as PlayerOneConfig;
     expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe("agent:ops:work");
   });
 
   it("falls back to the configured default agent's main (not the literal id 'main')", () => {
     const cfg = {
       agents: { list: [{ id: "first" }, { id: "primary", default: true }] },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(resolveMainAliasTargetKey({ cfg })).toBe("agent:primary:main");
     // Bare aliases carry no agent id, so they also use the config default.
     expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "main" })).toBe("agent:primary:main");
   });
 
   it("returns global under global session scope", () => {
-    const cfg = { session: { scope: "global" } } as EasyConfig;
+    const cfg = { session: { scope: "global" } } as PlayerOneConfig;
     expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe("global");
   });
 });

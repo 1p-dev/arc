@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { workspaceHandlers } from "./workspace.js";
 
 /**
@@ -38,7 +38,7 @@ async function ok<T>(method: keyof typeof workspaceHandlers, params: Record<stri
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "workspace-upload-instructions-"));
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
   setOrchestrationDbPathForTests(":memory:");
   previousBase = process.env.WORKSPACE_BASE_PATH;
   process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
@@ -46,9 +46,9 @@ beforeEach(() => {
 
 afterEach(() => {
   closeOrchestrationDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setOrchestrationDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   if (previousBase === undefined) {
     delete process.env.WORKSPACE_BASE_PATH;
   } else {

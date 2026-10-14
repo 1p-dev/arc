@@ -2,7 +2,7 @@
  * Why a turn produced no text.
  *
  * The OpenAI-compatible surfaces used to substitute the sentence "No response
- * from Easy." for empty content and send it with a 200 and a normal
+ * from Player One." for empty content and send it with a 200 and a normal
  * finish reason, so a caller could not tell "the turn produced nothing" from
  * "the assistant said that sentence". Automations stored it as the reply
  * (#545). Operator ruling, verbatim: **"never fabricate prose"**.
@@ -107,7 +107,7 @@ export function resolveEmptyTurnReason(params: { result: unknown; producedText: 
  * with different semantics.
  */
 export function emptyTurnField(reason: EmptyTurnReason | undefined): {
-  easy_empty_reason?: EmptyTurnReason;
+  player_one_empty_reason?: EmptyTurnReason;
 } {
-  return reason ? { easy_empty_reason: reason } : {};
+  return reason ? { player_one_empty_reason: reason } : {};
 }

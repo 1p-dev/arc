@@ -1,6 +1,6 @@
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { getChannelPlugin } from "../channels/plugins/index.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import type { ExecApprovalForwardingConfig, ExecApprovalForwardTarget } from "../config/types.approvals.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -43,11 +43,11 @@ export type ExecApprovalForwarder = {
 };
 
 export type ExecApprovalForwarderDeps = {
-  getConfig?: () => EasyConfig;
+  getConfig?: () => PlayerOneConfig;
   deliver?: typeof deliverOutboundPayloads;
   nowMs?: () => number;
   resolveSessionTarget?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     request: ExecApprovalRequest;
   }) => ExecApprovalForwardTarget | null;
 };
@@ -110,7 +110,7 @@ function buildTargetKey(target: ExecApprovalForwardTarget): string {
 
 function shouldSkipForwardingFallback(params: {
   target: ExecApprovalForwardTarget;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   request: ExecApprovalRequest;
 }): boolean {
   const channel = normalizeMessageChannel(params.target.channel) ?? params.target.channel;
@@ -144,7 +144,7 @@ function formatApprovalCommand(command: string): { inline: boolean; text: string
  * card asks, the command, and how to answer. Once, Always and No, with Always
  * left out where it would not be kept (a recursive forced delete).
  */
-function buildRequestMessage(cfg: EasyConfig, request: ExecApprovalRequest) {
+function buildRequestMessage(cfg: PlayerOneConfig, request: ExecApprovalRequest) {
   const question = describeExecApprovalRequestQuestion(
     request.request,
     resolveExecApprovalAgentName(cfg, request.request.agentId),
@@ -183,7 +183,7 @@ function normalizeTurnSourceChannel(value?: string | null): DeliverableMessageCh
 }
 
 function defaultResolveSessionTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   request: ExecApprovalRequest;
 }): ExecApprovalForwardTarget | null {
   const resolvedTarget = resolveExecApprovalSessionTarget({
@@ -210,7 +210,7 @@ function defaultResolveSessionTarget(params: {
 }
 
 async function deliverToTargets(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   targets: ForwardTarget[];
   buildPayload: (target: ForwardTarget) => ReplyPayload;
   deliver: typeof deliverOutboundPayloads;
@@ -244,7 +244,7 @@ async function deliverToTargets(params: {
 }
 
 function buildRequestPayloadForTarget(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   request: ExecApprovalRequest,
   nowMsValue: number,
   target: ForwardTarget,
@@ -265,7 +265,7 @@ function buildRequestPayloadForTarget(
 }
 
 function buildResolvedPayloadForTarget(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   resolved: ExecApprovalResolved,
   target: ForwardTarget,
 ): ReplyPayload {
@@ -284,10 +284,10 @@ function buildResolvedPayloadForTarget(
 }
 
 function resolveForwardTargets(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   config?: ExecApprovalForwardingConfig;
   request: ExecApprovalRequest;
-  resolveSessionTarget: (params: { cfg: EasyConfig; request: ExecApprovalRequest }) => ExecApprovalForwardTarget | null;
+  resolveSessionTarget: (params: { cfg: PlayerOneConfig; request: ExecApprovalRequest }) => ExecApprovalForwardTarget | null;
 }): ForwardTarget[] {
   const mode = normalizeMode(params.config?.mode);
   const targets: ForwardTarget[] = [];

@@ -16,7 +16,7 @@ import type { GatewayRequestHandlers } from "./types.js";
  * other method, `gateway.restart`, joined `systemHandlers` beside the other
  * `runtime.*` control verbs). The bodies are the plugin's; the five methods
  * keep their WRITE scope (`method-scopes.ts`). The plugin reached the store
- * through `easy/plugin-sdk/easy-projects-scope` with a per-handler
+ * through `player-one/plugin-sdk/player-one-projects-scope` with a per-handler
  * `await import(...)` to keep its static import surface small; on this side the
  * store is a plain static import, and `projects/store.ts` -- the heaviest thing
  * it pulls in -- is already in the boot graph through `projectsHandlers`.

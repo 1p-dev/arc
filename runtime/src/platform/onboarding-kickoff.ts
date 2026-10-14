@@ -57,14 +57,14 @@ export type OnboardingKickoffDecision =
   | { action: "skip"; reason: "pending" | "responded" };
 
 function readSystemType(message: Record<string, unknown>): string | null {
-  const direct = message.openclawSystem;
+  const direct = message.playerOneSystem;
   if (direct && typeof direct === "object" && !Array.isArray(direct)) {
     const type = (direct as Record<string, unknown>).type;
     if (typeof type === "string") {
       return type;
     }
   }
-  const envelope = message.__openclaw;
+  const envelope = message.__playerOne;
   if (envelope && typeof envelope === "object" && !Array.isArray(envelope)) {
     const system = (envelope as Record<string, unknown>).system;
     if (system && typeof system === "object" && !Array.isArray(system)) {
@@ -200,7 +200,7 @@ type EnsureSession = (sessionKey: string) => Promise<{
   sessionId: string;
   filePath: string;
   created: boolean;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
 }>;
 
 const defaultEnsureSession: EnsureSession = async (sessionKey) => ensureAppendableSession(sessionKey);

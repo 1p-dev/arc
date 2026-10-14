@@ -365,7 +365,7 @@ function ExistingKey({
   return (
     <div className="space-y-2.5 rounded-lg border border-border p-3" data-harness-key-existing={record.id}>
       <p className="text-xs text-muted-foreground">
-        {keySummary(record)}. Easy keeps only a fingerprint of a key, so it cannot show this one again: paste the key
+        {keySummary(record)}. Player One keeps only a fingerprint of a key, so it cannot show this one again: paste the key
         you saved, or reissue it.
       </p>
       <div className="space-y-1 text-xs">

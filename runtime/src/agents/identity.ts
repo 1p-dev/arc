@@ -1,14 +1,14 @@
-import type { EasyConfig, HumanDelayConfig, IdentityConfig } from "../config/config.js";
+import type { PlayerOneConfig, HumanDelayConfig, IdentityConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 
 const DEFAULT_ACK_REACTION = "👀";
 
-export function resolveAgentIdentity(cfg: EasyConfig, agentId: string): IdentityConfig | undefined {
+export function resolveAgentIdentity(cfg: PlayerOneConfig, agentId: string): IdentityConfig | undefined {
   return resolveAgentConfig(cfg, agentId)?.identity;
 }
 
 export function resolveAckReaction(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   agentId: string,
   opts?: { channel?: string; accountId?: string },
 ): string {
@@ -42,7 +42,7 @@ export function resolveAckReaction(
   return emoji || DEFAULT_ACK_REACTION;
 }
 
-export function resolveIdentityNamePrefix(cfg: EasyConfig, agentId: string): string | undefined {
+export function resolveIdentityNamePrefix(cfg: PlayerOneConfig, agentId: string): string | undefined {
   const name = resolveAgentIdentity(cfg, agentId)?.name?.trim();
   if (!name) {
     return undefined;
@@ -51,12 +51,12 @@ export function resolveIdentityNamePrefix(cfg: EasyConfig, agentId: string): str
 }
 
 /** Returns just the identity name (without brackets) for template context. */
-export function resolveIdentityName(cfg: EasyConfig, agentId: string): string | undefined {
+export function resolveIdentityName(cfg: PlayerOneConfig, agentId: string): string | undefined {
   return resolveAgentIdentity(cfg, agentId)?.name?.trim() || undefined;
 }
 
 export function resolveMessagePrefix(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   agentId: string,
   opts?: { configured?: string; hasAllowFrom?: boolean; fallback?: string },
 ): string {
@@ -74,14 +74,14 @@ export function resolveMessagePrefix(
 }
 
 /** Helper to extract a channel config value by dynamic key. */
-function getChannelConfig(cfg: EasyConfig, channel: string): Record<string, unknown> | undefined {
+function getChannelConfig(cfg: PlayerOneConfig, channel: string): Record<string, unknown> | undefined {
   const channels = cfg.channels as Record<string, unknown> | undefined;
   const value = channels?.[channel];
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
 }
 
 export function resolveResponsePrefix(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   agentId: string,
   opts?: { channel?: string; accountId?: string },
 ): string | undefined {
@@ -122,7 +122,7 @@ export function resolveResponsePrefix(
 }
 
 export function resolveEffectiveMessagesConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   agentId: string,
   opts?: {
     hasAllowFrom?: boolean;
@@ -143,7 +143,7 @@ export function resolveEffectiveMessagesConfig(
   };
 }
 
-export function resolveHumanDelayConfig(cfg: EasyConfig, agentId: string): HumanDelayConfig | undefined {
+export function resolveHumanDelayConfig(cfg: PlayerOneConfig, agentId: string): HumanDelayConfig | undefined {
   const defaults = cfg.agents?.defaults?.humanDelay;
   const overrides = resolveAgentConfig(cfg, agentId)?.humanDelay;
   if (!defaults && !overrides) {

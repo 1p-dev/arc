@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeResolvedSecretInputString } from "../../config/types.secrets.js";
 import { SsrFBlockedError } from "../../infra/net/ssrf.js";
 import { logDebug } from "../../logger.js";
@@ -69,7 +69,7 @@ const WebFetchSchema = Type.Object({
   ),
 });
 
-type WebFetchConfig = NonNullable<EasyConfig["tools"]>["web"] extends infer Web
+type WebFetchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
   ? Web extends { fetch?: infer Fetch }
     ? Fetch
     : undefined
@@ -86,7 +86,7 @@ type FirecrawlFetchConfig =
     }
   | undefined;
 
-function resolveFetchConfig(cfg?: EasyConfig): WebFetchConfig {
+function resolveFetchConfig(cfg?: PlayerOneConfig): WebFetchConfig {
   const fetch = cfg?.tools?.web?.fetch;
   if (!fetch || typeof fetch !== "object") {
     return undefined;
@@ -893,7 +893,7 @@ function resolveFirecrawlEndpoint(baseUrl: string): string {
 }
 
 export function createWebFetchTool(options?: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sandboxed?: boolean;
   runtimeFirecrawl?: RuntimeWebFetchFirecrawlMetadata;
   /** The turn's picture store, shared with web_search; one of its own otherwise. */

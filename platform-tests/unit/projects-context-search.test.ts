@@ -17,13 +17,13 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   }),
   shouldFallbackToLoopbackSubagent: () => false,
 }));
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   formatSearchableSkillLocation,
   publicSkillLocationFields,
 } from "../../runtime/src/agents/skills/output.js";
-import { createProject, linkEntity } from "easy/plugin-sdk/projects";
+import { createProject, linkEntity } from "player-one/plugin-sdk/projects";
 import { sessionIndexSetProjectId } from "../../runtime/src/chat-catalog/session-index.js";
 import {
   buildProjectContextSearchScope,
@@ -38,14 +38,14 @@ let directory: string;
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "projects-context-search-"));
   setDbPathForTests(join(directory, "orchestration.db"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

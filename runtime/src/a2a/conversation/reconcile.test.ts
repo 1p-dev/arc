@@ -38,7 +38,7 @@ import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { getA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import type { A2aInboundEvent, A2aTransport } from "../transport/types.js";
-import { readEasyWireEnvelope, writeEasyWireEnvelope } from "../wire/envelope.js";
+import { readPlayerOneWireEnvelope, writePlayerOneWireEnvelope } from "../wire/envelope.js";
 import { a2aTaskKey } from "./correlation.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
 import { sendA2aConversationMessage } from "./outbound.js";
@@ -70,8 +70,8 @@ const message = (entryId: string, text: string): A2aInboundEvent => ({
   peerContextId,
   peerTaskId: PEER_TASK,
   text,
-  envelope: readEasyWireEnvelope(
-    writeEasyWireEnvelope({ author: { kind: "agent", displayName: AGENT_NAME }, contextId: peerContextId }),
+  envelope: readPlayerOneWireEnvelope(
+    writePlayerOneWireEnvelope({ author: { kind: "agent", displayName: AGENT_NAME }, contextId: peerContextId }),
   ),
 });
 

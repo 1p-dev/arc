@@ -1,11 +1,11 @@
-import { definePluginEntry, type EasyConfig, type EasyPluginApi } from "./api.js";
+import { definePluginEntry, type PlayerOneConfig, type PlayerOnePluginApi } from "./api.js";
 
 type ThreadOwnershipConfig = {
   forwarderUrl?: string;
   abTestChannels?: string[];
 };
 
-type AgentEntry = NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number];
+type AgentEntry = NonNullable<NonNullable<PlayerOneConfig["agents"]>["list"]>[number];
 
 // In-memory set of {channel}:{thread} keys where this agent was @-mentioned.
 // Entries expire after 5 minutes.
@@ -21,7 +21,7 @@ function cleanExpiredMentions(): void {
   }
 }
 
-function resolveOwnershipAgent(config: EasyConfig): { id: string; name: string } {
+function resolveOwnershipAgent(config: PlayerOneConfig): { id: string; name: string } {
   const list = Array.isArray(config.agents?.list)
     ? config.agents.list.filter((entry): entry is AgentEntry => Boolean(entry && typeof entry === "object"))
     : [];
@@ -39,7 +39,7 @@ export default definePluginEntry({
   id: "thread-ownership",
   name: "Thread Ownership",
   description: "Slack thread claim coordination for multi-agent setups",
-  register(api: EasyPluginApi) {
+  register(api: PlayerOnePluginApi) {
     const pluginCfg = (api.pluginConfig ?? {}) as ThreadOwnershipConfig;
     const forwarderUrl = (
       pluginCfg.forwarderUrl ??

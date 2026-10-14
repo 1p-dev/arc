@@ -1,4 +1,4 @@
-import type { SlackAccountConfig } from "easy/plugin-sdk/config-runtime";
+import type { SlackAccountConfig } from "player-one/plugin-sdk/config-runtime";
 
 export type SlackAccountSurfaceFields = {
   groupPolicy?: SlackAccountConfig["groupPolicy"];

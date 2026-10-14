@@ -15,12 +15,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../easy-db/orchestration-store.js";
+} from "../player-one-db/orchestration-store.js";
 import { captureEnv } from "../test-utils/env.js";
 import {
   clearEstimateCacheForTests,
@@ -49,7 +49,7 @@ vi.mock("../flowdown/list.js", async (importOriginal) => {
   };
 });
 
-const ENV_KEYS = ["HOME", "EASY_HOME", "OPENCLAW_HOME", "EASY_STATE_DIR", "OPENCLAW_STATE_DIR", "EASY_CONFIG_PATH"];
+const ENV_KEYS = ["HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"];
 
 /** Flows across three Workspaces, among Workspaces with no flows folder: the shape that stalled mai. */
 const FLOWS = 40;
@@ -69,20 +69,20 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "estimate-loop-"));
   state = path.join(root, "state");
   const nodeHome = path.join(root, "node");
-  const home = path.join(nodeHome, ".openclaw");
+  const home = path.join(nodeHome, ".1p");
   fs.mkdirSync(path.join(state, "jobs"), { recursive: true });
   fs.mkdirSync(home, { recursive: true });
   for (const key of ENV_KEYS) {
     delete process.env[key];
   }
   process.env.HOME = nodeHome;
-  process.env.EASY_STATE_DIR = state;
-  process.env.EASY_CONFIG_PATH = path.join(root, "easy.json");
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify({ agents: { list: [] } }));
+  process.env.PLAYER_ONE_STATE_DIR = state;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(root, "1p.json");
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, JSON.stringify({ agents: { list: [] } }));
   setOrchestrationDbPathForTests(path.join(state, "jobs", "orchestration.db"));
-  setEasyDbPathForTests(path.join(state, "easy.db"));
+  setPlayerOneDbPathForTests(path.join(state, "1p.db"));
   getOrchestrationDb();
-  getEasyDb();
+  getPlayerOneDb();
   configureSkillRoots([path.join(home, "custom-skills")]);
   configureScheduledTaskAdapter({
     list: async () => [],
@@ -97,9 +97,9 @@ afterEach(() => {
   configureScheduledTaskAdapter(null);
   clearBackupSkillRootOverridesForTests();
   closeOrchestrationDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setOrchestrationDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   env.restore();
   fs.rmSync(root, { recursive: true, force: true });
 });

@@ -30,7 +30,7 @@ vi.mock("../agents/agent-scope.js", async (importOriginal) => ({
 
 // Sunday 18 October 2026, midday UTC; London is on summer time until the 25th.
 const { logger, makeStorePath } = setupCronServiceSuite({
-  prefix: "easy-cron-times-agent-",
+  prefix: "player-one-cron-times-agent-",
   baseTimeIso: "2026-10-18T12:00:00.000Z",
 });
 

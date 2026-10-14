@@ -1,5 +1,5 @@
 import { curatedImageModelIdsForProvider, recommendedModelForProvider } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { ensureModelAllowlistEntry } from "./provider-model-allowlist.js";
 import { applyAgentDefaultPrimaryModel } from "./provider-model-primary.js";
 
@@ -34,15 +34,15 @@ export function googleDefaultModelRef(): string | undefined {
 
 // The TTS model is the catalogue's: curatedDefaultFor("openai", "speech"). This is a voice, not a model.
 export const OPENAI_DEFAULT_TTS_VOICE = "alloy";
-export function applyGoogleGeminiModelDefault(cfg: EasyConfig): {
-  next: EasyConfig;
+export function applyGoogleGeminiModelDefault(cfg: PlayerOneConfig): {
+  next: PlayerOneConfig;
   changed: boolean;
 } {
   const model = googleDefaultModelRef();
   return model ? applyAgentDefaultPrimaryModel({ cfg, model }) : { next: cfg, changed: false };
 }
 
-export function applyOpenAIProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyOpenAIProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const modelRef = openaiDefaultModelRef();
   if (!modelRef) {
     return cfg;
@@ -69,7 +69,7 @@ export function applyOpenAIProviderConfig(cfg: EasyConfig): EasyConfig {
   };
 }
 
-export function applyOpenAIConfig(cfg: EasyConfig): EasyConfig {
+export function applyOpenAIConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const modelRef = openaiDefaultModelRef();
   if (!modelRef) {
     return cfg;

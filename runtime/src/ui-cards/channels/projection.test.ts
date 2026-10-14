@@ -181,11 +181,11 @@ describe("a choice", () => {
 
   it("goes to the web card when several may be picked", () => {
     const card = frozenCard("choice-cards", { title: "Which rooms?", options, multiple: true });
-    const projection = projectCard(card, { link: "https://easy.example/chat/agent/main/main" });
+    const projection = projectCard(card, { link: "https://player-one.example/chat/agent/main/main" });
     expect(projection).toEqual({
       kind: "link",
       reason: "form",
-      text: "**Which rooms?**\n\n• Harbour view\n• Garden room\n• The loft\n• Suite\n\n✍️ → https://easy.example/chat/agent/main/main",
+      text: "**Which rooms?**\n\n• Harbour view\n• Garden room\n• The loft\n• Suite\n\n✍️ → https://player-one.example/chat/agent/main/main",
     });
   });
 
@@ -223,7 +223,7 @@ describe("what a channel cannot answer", () => {
     expect(projectCard(card)).toEqual({
       kind: "link",
       reason: "secret",
-      text: "**Connect Stripe**\n\nPaste the secret key.\n\n🔐 → Easy",
+      text: "**Connect Stripe**\n\nPaste the secret key.\n\n🔐 → Player One",
     });
     expect(cardPressAt(card, 0)).toBeNull();
   });

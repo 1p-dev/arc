@@ -2,7 +2,7 @@
 name: seo-technical-auditor
 parent: seo-core
 description: "Technical SEO field notes: crawl/index diagnosis, JS rendering, Core Web Vitals thresholds, crawl-budget + canonical/redirect traps pros actually hit."
-metadata: {"easy": {"emoji": "🔧", "always": false}}
+metadata: {"player-one": {"emoji": "🔧", "always": false}}
 disable-model-invocation: true
 ---
 

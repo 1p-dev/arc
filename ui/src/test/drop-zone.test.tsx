@@ -149,9 +149,9 @@ describe("the Restore tab's drop zone", () => {
     renderRestore();
     drop([notABackup("holiday.jpg")]);
     await waitFor(() => expect(zone()).toHaveAttribute("data-phase", "wrongFile"));
-    const notice = filesSection().getByText(/isn't part of an Easy backup/).closest("div") as HTMLElement;
+    const notice = filesSection().getByText(/isn't part of a Player One backup/).closest("div") as HTMLElement;
     expect(screen.getByRole("button", { name: "Choose files" }).getAttribute("aria-describedby")).toContain(notice.id);
-    expect(liveRegion()).toHaveTextContent("That file isn't part of an Easy backup.");
+    expect(liveRegion()).toHaveTextContent("That file isn't part of a Player One backup.");
     expect(state.upload).not.toHaveBeenCalled();
   });
 

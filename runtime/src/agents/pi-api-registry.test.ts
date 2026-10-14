@@ -78,7 +78,7 @@ function testStream(message: AssistantMessage): AssistantMessageEventStream {
   } as AssistantMessageEventStream;
 }
 
-describe("Easy Pi API registry", () => {
+describe("Player One Pi API registry", () => {
   beforeEach(() => {
     resetApiProviders();
   });

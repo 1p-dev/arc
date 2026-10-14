@@ -3,7 +3,7 @@ name: gws-shared
 version: 1.2.12
 description: "gws CLI: on-demand installation, Player One-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
-  easy:
+  player-one:
     emoji: "🔗"
     category: "productivity"
 tier: deferred
@@ -20,7 +20,7 @@ command -v gws || npm install -g @googleworkspace/cli
 gws --version
 ```
 
-If the npm-installed binary is incompatible with the image, install the matching static musl release into `$EASY_TOOLS/bin`. Do not bake `gws` or `gcloud` into the tenant image.
+If the npm-installed binary is incompatible with the image, install the matching static musl release into `$PLAYER_ONE_TOOLS/bin`. Do not bake `gws` or `gcloud` into the tenant image.
 
 ## Connected OAuth
 
@@ -69,7 +69,7 @@ One command per `exec` means N items are N `exec` calls, so work over many items
 
 The durable Vault assignment is the only credential approval. Player One still enforces the selected Google service host, API path prefix and read-only or read/write HTTP methods internally. Google's public discovery documents (`/discovery/v1/` on `www.googleapis.com` and `discovery.googleapis.com`) are additionally allowed read-only with no credential attached, because `gws` compiles its commands from them. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.
 
-If the command output contains `easy-vault: the connection policy blocked N request(s)`, the tool reached a host or path outside the connection policy and the platform refused it. That diagnostic lists exactly what was blocked. Do not retry in a loop or reconnect OAuth for it; report the blocked destination once. A destination that `gws` legitimately needs but the policy lacks is a platform gap to report, not something to work around.
+If the command output contains `player-one-vault: the connection policy blocked N request(s)`, the tool reached a host or path outside the connection policy and the platform refused it. That diagnostic lists exactly what was blocked. Do not retry in a loop or reconnect OAuth for it; report the blocked destination once. A destination that `gws` legitimately needs but the policy lacks is a platform gap to report, not something to work around.
 
 If Google returns `SERVICE_DISABLED`, `accessNotConfigured`, or says an API is disabled in the Cloud project, the OAuth connection and Vault binding may already be healthy. Follow the selected-service enablement and verification flow in `google-workspace`; do not reconnect OAuth or replace the Vault item for this error.
 

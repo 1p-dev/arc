@@ -81,12 +81,12 @@ function safeAliases(values: readonly string[]): string[] {
         !DENIED_ALIASES.has(value) &&
         !value.startsWith("LD_") &&
         !value.startsWith("DYLD_") &&
-        !value.startsWith("EASY_VAULT_"),
+        !value.startsWith("PLAYER_ONE_VAULT_"),
     );
 }
 
 function resolveGatewayPort(override?: number): number {
-  const configured = process.env.EASY_GATEWAY_PORT?.trim() ?? "";
+  const configured = process.env.PLAYER_ONE_GATEWAY_PORT?.trim() ?? "";
   const value = override ?? (/^\d{1,5}$/u.test(configured) ? Number(configured) : Number.NaN);
   return Number.isSafeInteger(value) && value > 0 && value <= 65_535 ? value : DEFAULT_GATEWAY_PORT;
 }
@@ -115,8 +115,8 @@ export async function prepareVaultExecImport(
   });
   return {
     environment: {
-      EASY_VAULT_IMPORT_URL: `http://127.0.0.1:${resolveGatewayPort(dependencies.gatewayPort)}/__jobs__/vault/import`,
-      EASY_VAULT_IMPORT_CAPABILITY: opened.capability,
+      PLAYER_ONE_VAULT_IMPORT_URL: `http://127.0.0.1:${resolveGatewayPort(dependencies.gatewayPort)}/__jobs__/vault/import`,
+      PLAYER_ONE_VAULT_IMPORT_CAPABILITY: opened.capability,
     },
   };
 }
@@ -158,12 +158,12 @@ export async function prepareVaultExecUse(
     throw error;
   }
 
-  const marker = `easy-vault:${opened.session.id}`;
+  const marker = `player-one-vault:${opened.session.id}`;
   const environment: Record<string, string> = {
-    EASY_VAULT_CAPABILITY: opened.capability,
-    EASY_VAULT_SESSION_ID: opened.session.id,
-    EASY_VAULT_BINDING_ID: opened.binding.id,
-    EASY_VAULT_DATA_SOCKET: "/run/easy-vault/data.sock",
+    PLAYER_ONE_VAULT_CAPABILITY: opened.capability,
+    PLAYER_ONE_VAULT_SESSION_ID: opened.session.id,
+    PLAYER_ONE_VAULT_BINDING_ID: opened.binding.id,
+    PLAYER_ONE_VAULT_DATA_SOCKET: "/run/player-one-vault/data.sock",
   };
   for (const alias of safeAliases(openedPolicy.envAliases)) {
     environment[alias] = marker;
@@ -261,7 +261,7 @@ export function buildVaultCommandDenialMessage(params: {
   return (
     `Vault command use is not granted for ${ids}. ${caller}${mismatch}` +
     " Request durable access with oc_vault action=access_request, or ask Main to search all" +
-    " projects if the right item is not visible, then retry the same easy-vault command." +
+    " projects if the right item is not visible, then retry the same player-one-vault command." +
     " Load vault-router for help."
   );
 }
@@ -275,7 +275,7 @@ type VaultCommandUseContext = {
 function normalizeCommandRefIds(itemIds: readonly string[]): string[] {
   const normalized = [...new Set(itemIds.map((value) => value.trim()).filter(Boolean))];
   if (normalized.length === 0 || normalized.length > MAX_COMMAND_REFS) {
-    throw new Error("easy-vault command references are invalid");
+    throw new Error("player-one-vault command references are invalid");
   }
   return normalized;
 }
@@ -283,7 +283,7 @@ function normalizeCommandRefIds(itemIds: readonly string[]): string[] {
 /**
  * The one grant gate for command references, whatever runs the command.
  *
- * Both the launcher path and the Easy Rider path ask exactly this question --
+ * Both the launcher path and the Sidekick path ask exactly this question --
  * is every referenced item granted to this caller for use, and mint the command
  * binding for the ones that are -- so it lives once. A denial names every
  * refused id together, because a partial answer sends the agent round the loop
@@ -374,7 +374,7 @@ export async function prepareVaultExecReferenceUse(
   }
   const first = openedUses[0];
   if (!first) {
-    throw new Error("easy-vault command references could not be prepared");
+    throw new Error("player-one-vault command references could not be prepared");
   }
   const capabilities = Object.fromEntries(openedUses.map((opened) => [opened.itemId, opened.capability]));
   return {
@@ -383,7 +383,7 @@ export async function prepareVaultExecReferenceUse(
     bindingIds: openedUses.map((opened) => opened.bindingId),
     sessionIds: openedUses.map((opened) => opened.sessionId),
     environment: {
-      EASY_VAULT_REF_CAPABILITIES: JSON.stringify(capabilities),
+      PLAYER_ONE_VAULT_REF_CAPABILITIES: JSON.stringify(capabilities),
     },
   };
 }
@@ -403,7 +403,7 @@ export async function releaseVaultExecUse(
       workspaceDir: input.workspaceRoot,
     },
     {
-      consumer: "easy-vault",
+      consumer: "player-one-vault",
       purpose: "close completed command sessions",
       runtimeIdentity: input.runtimeIdentity,
     },
@@ -426,7 +426,7 @@ export async function releaseVaultExecUse(
  *
  * Same gate, same binding, same audit trail as the launcher path above; the
  * difference is only that the material comes back here instead of to a broker
- * socket, because an Easy Rider computer substitutes the values itself. The
+ * socket, because a Sidekick computer substitutes the values itself. The
  * sessions are returned open: the caller releases them through
  * `releaseVaultExecUse` when the run settles, so a revoked grant still ends the
  * session and the audit shows the same open/release pair a local command shows.

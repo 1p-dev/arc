@@ -39,7 +39,7 @@ import {
   withAgentWorkspace,
 } from "../test-helpers/embedded-rotation-harness.js";
 
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 beforeAll(async () => {
   await loadEmbeddedRunner();

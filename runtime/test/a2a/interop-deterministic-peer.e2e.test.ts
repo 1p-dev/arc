@@ -1,19 +1,19 @@
 /**
- * Easy's client transport against a real, independent A2A server.
+ * Player One's client transport against a real, independent A2A server.
  *
  * WHY THIS AND NOT ANOTHER UNIT TEST. Both halves of the protocol are written
  * here, so every test that puts our client in front of our server proves the
  * two agree with each other and nothing about whether either agrees with A2A.
  * `{07}`'s fixture is the SDK's own `DefaultRequestHandler` and `InMemoryTaskStore`
  * in a separate process, resolving `@a2a-js/sdk` from its own tree: it knows
- * nothing about Easy, so what it accepts is what the protocol accepts.
+ * nothing about Player One, so what it accepts is what the protocol accepts.
  *
  * THE CASE THAT BITES is `the peer's agreement about a context is not evidence`.
  * A peer restarted at the same address keeps its URL and loses every task. A
  * known task id then fails cleanly -- which is fine -- but continuing by
  * CONTEXT id silently succeeds on a brand new, empty task, and a client that
  * took that as continuity would carry a conversation forward on a peer that has
- * forgotten all of it. Easy's own grant-scoped row is what carries continuity,
+ * forgotten all of it. Player One's own grant-scoped row is what carries continuity,
  * and the last case here measures exactly that difference.
  *
  * Run: npx vitest run --config vitest.e2e.config.ts test/a2a/interop-deterministic-peer.e2e.test.ts
@@ -96,7 +96,7 @@ afterAll(async () => {
   env?.dispose();
 });
 
-describe("Easy talks to an independent A2A server", () => {
+describe("Player One talks to an independent A2A server", () => {
   let firstTaskId = "";
 
   it("asks a question, is told more input is required, and reads the peer's words", async () => {
@@ -122,7 +122,7 @@ describe("Easy talks to an independent A2A server", () => {
     });
     const received = await peer.received();
     expect(received).toHaveLength(2);
-    // One context, two turns: the peer saw both under the id Easy chose.
+    // One context, two turns: the peer saw both under the id Player One chose.
     expect(new Set(received.map((message) => message.contextId))).toEqual(new Set([CONTEXT_ID]));
   }, 60_000);
 
@@ -140,7 +140,7 @@ describe("Easy talks to an independent A2A server", () => {
     expect(snapshot).toEqual({ status: "absent" });
   }, 90_000);
 
-  it("shows that continuing by context id is NOT continuity, which is why Easy keeps its own mapping", async () => {
+  it("shows that continuing by context id is NOT continuity, which is why Player One keeps its own mapping", async () => {
     const { result, events } = await streamOnce({ messageId: "m-5", text: "Are you still with me?" });
     expect(result.status).toBe("accepted");
     const status = events.filter((event) => event.kind === "task_status").at(-1);
@@ -158,7 +158,7 @@ describe("Easy talks to an independent A2A server", () => {
     const result = await transport.send({
       correlation: correlation("m-6"),
       text: "anyone there",
-      author: { kind: "agent", displayName: "Easy" },
+      author: { kind: "agent", displayName: "Player One" },
     });
     expect(result).toMatchObject({ status: "refused", reason: "peer_unreachable" });
   }, 60_000);

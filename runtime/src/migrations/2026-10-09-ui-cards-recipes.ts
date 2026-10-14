@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { UI_INSTANCES_TABLE } from "../ui-cards/store.js";
-import type { EasyMigration } from "./types.js";
+import type { PlayerOneMigration } from "./types.js";
 
 /**
  * Cards are a2ui recipes now, not templates (planning/ui-cards DECISIONS 60).
@@ -66,7 +66,7 @@ function unfrozen(db: DatabaseSync): number {
   return row.n;
 }
 
-export const migration: EasyMigration = {
+export const migration: PlayerOneMigration = {
   id: "2026-10-09-ui-cards-recipes",
   introducedIn: "0.3.287",
   kind: "schema",

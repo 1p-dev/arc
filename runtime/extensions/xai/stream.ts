@@ -1,5 +1,5 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { streamSimple } from "easy/plugin-sdk/provider-stream";
+import { streamSimple } from "player-one/plugin-sdk/provider-stream";
 
 function stripUnsupportedStrictFlag(tool: unknown): unknown {
   if (!tool || typeof tool !== "object") {

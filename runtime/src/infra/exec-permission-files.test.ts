@@ -11,15 +11,15 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { LAUNCHER_WRAPPERS } from "../canon/exec-permission-modes.js";
-import { easyStatePath, resolveEasyAgentsDir, resolveEasyConfigPath } from "../canon/paths.js";
+import { playerOneStatePath, resolvePlayerOneAgentsDir, resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
 import { describePermissionFileWrite } from "./exec-permission-files.js";
 
-const config = resolveEasyConfigPath(process.env);
+const config = resolvePlayerOneConfigPath(process.env);
 const approvals = resolveExecApprovalsPath();
-const pluginState = easyStatePath("plugin-state.json");
-const db = easyStatePath("jobs", "orchestration.db");
-const agentRecord = path.join(resolveEasyAgentsDir(process.env), "nova", "agent.json");
+const pluginState = playerOneStatePath("plugin-state.json");
+const db = playerOneStatePath("jobs", "orchestration.db");
+const agentRecord = path.join(resolvePlayerOneAgentsDir(process.env), "nova", "agent.json");
 const underHome = path.relative(os.homedir(), config);
 const homeConfig = underHome.startsWith("..") ? config : `~/${underHome}`;
 const envConfig = underHome.startsWith("..") ? config : `$HOME/${underHome}`;
@@ -49,7 +49,7 @@ const READS = [
   `cat ${approvals} | python3 -c 'import json, sys; print(json.load(sys.stdin)["defaults"])'`,
   `jq '.gateway' ${config} > /tmp/gateway.json`,
   `jq . ${config} | tee /tmp/config-copy.json`,
-  `cp ${config} /tmp/easy-backup.json`,
+  `cp ${config} /tmp/player-one-backup.json`,
   `cp ${config} ${config}.bak`,
   `diff ${config} ${config}.bak`,
   `ls -la ${config} && stat ${config}`,
@@ -57,10 +57,10 @@ const READS = [
   `sqlite3 ${db} "select name from tool_groups"`,
   `cat ${agentRecord}`,
   `echo "$(cat ${config})" | jq -r .gateway.port`,
-  `easy config get channels.telegram`,
-  `openclaw config file`,
-  `easy approvals get`,
-  `easy gateway call config.get`,
+  `1p config get channels.telegram`,
+  `1p config file`,
+  `1p approvals get`,
+  `1p gateway call config.get`,
 ];
 
 const WRITES = [
@@ -113,16 +113,16 @@ const WRITES = [
   // A `[...]` bracket glob resolves to the file's path.
   `cp /tmp/x ${config.replace(/\.json$/u, ".jso[n]")}`,
   `echo x > ${approvals.replace(/\.json$/u, ".jso[n]")}`,
-  `easy config set tools.exec.security full`,
-  `openclaw config unset channels.telegram.execApprovals`,
-  `easy config`,
-  `easy --profile dev config set gateway.port 1`,
-  `npx openclaw config set tools.exec.security full`,
-  `pnpm exec easy config set a b`,
-  `easy approvals set --file /tmp/a.json`,
-  `easy approvals allowlist add rm`,
-  `easy gateway call config.patch --params '{}'`,
-  `easy gateway call exec.approvals.set --params '{}'`,
+  `1p config set tools.exec.security full`,
+  `1p config unset channels.telegram.execApprovals`,
+  `1p config`,
+  `1p --profile dev config set gateway.port 1`,
+  `npx 1p config set tools.exec.security full`,
+  `pnpm exec 1p config set a b`,
+  `1p approvals set --file /tmp/a.json`,
+  `1p approvals allowlist add rm`,
+  `1p gateway call config.patch --params '{}'`,
+  `1p gateway call exec.approvals.set --params '{}'`,
 ];
 
 describe("reading a permission file through exec", () => {
@@ -139,7 +139,7 @@ describe("changing a permission file through exec", () => {
   it("names the file a write would change", () => {
     expect(refusal(`echo '{}' > ${config}`)).toContain("change the config");
     expect(refusal(`rm ${approvals}`)).toContain("change the approvals file");
-    expect(refusal("easy approvals set --file /tmp/a.json")).toContain("change the approvals file");
+    expect(refusal("1p approvals set --file /tmp/a.json")).toContain("change the approvals file");
     expect(refusal(`sqlite3 ${db} "delete from tool_groups"`)).toContain("change the agents' tool groups");
   });
 
@@ -156,7 +156,7 @@ describe("changing a permission file through exec", () => {
       "sed -i s/a/b/ /tmp/notes.txt",
       `python3 -c "open('/tmp/out.txt', 'w').write('x')"`,
       "rm -f /tmp/*.json",
-      "easy cron list",
+      "1p cron list",
     ]) {
       expect(refusal(command), command).toBeNull();
     }
@@ -176,7 +176,7 @@ describe("changing a permission file through exec", () => {
       [`echo x > ${path.basename(config)} &`, dir],
       // A relative path resolved from the command's own directory.
       [`(cp /tmp/x ../${path.basename(config)})`, dir],
-      [`sed -i s/a/b/ ~/.easy/"$(basename ${config})" & true`],
+      [`sed -i s/a/b/ ~/.1p/"$(basename ${config})" & true`],
     ];
     for (const [command, cwd] of cases) {
       expect(refusal(command, cwd), command).toMatch(/^exec refused: this would change/u);
@@ -193,7 +193,7 @@ describe("changing a permission file through exec", () => {
       expect(refusal(command), command).toMatch(/^exec refused: this would change/u);
     }
     // A shape it cannot read that names no permission file still runs.
-    for (const command of ["(cat /tmp/notes.txt) &", "echo hi & echo bye", "(rm easy.json.bak) &"]) {
+    for (const command of ["(cat /tmp/notes.txt) &", "echo hi & echo bye", "(rm 1p.json.bak) &"]) {
       expect(refusal(command), command).toBeNull();
     }
   });

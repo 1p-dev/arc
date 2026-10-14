@@ -1,4 +1,4 @@
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import { createBraveWebSearchProvider } from "./src/brave-web-search-provider.js";
 
 export default definePluginEntry({

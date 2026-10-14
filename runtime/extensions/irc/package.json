@@ -1,12 +1,12 @@
 {
-  "name": "@openclaw/irc",
+  "name": "@player-one/irc",
   "version": "2026.3.22",
-  "description": "Easy IRC channel plugin",
+  "description": "Player One IRC channel plugin",
   "type": "module",
   "dependencies": {
     "zod": "^4.4.3"
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],

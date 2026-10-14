@@ -14,7 +14,7 @@ export function createWorkspaceCreateTool(context: WorkspaceCallerContext = {}) 
       properties: {
         name: {
           type: "string",
-          description: "Human-readable workspace name, e.g. 'agency-agent' or 'my-project'.",
+          description: "Human-readable workspace name, e.g. 'player-one' or 'my-project'.",
         },
         description: {
           type: "string",

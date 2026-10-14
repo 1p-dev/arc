@@ -6,7 +6,7 @@ import { getFreePort, installGatewayTestHooks, occupyPort, startGatewayServer } 
 
 installGatewayTestHooks();
 
-const ownershipKey = Symbol.for("openclaw.gatewayProcessOwnership");
+const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
 const ownershipStore = globalThis as Record<PropertyKey, unknown>;
 
 afterEach(() => {

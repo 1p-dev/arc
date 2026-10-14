@@ -96,11 +96,11 @@ function lastUserText(messages: ReadonlyArray<{ role?: string; content?: unknown
 /**
  * A session whose agent directory holds one skill and one prompt template, both
  * named `probe`: the user-level places the library discovers with no project
- * trust, as Easy's embedded resource loader leaves them on.
+ * trust, as Player One's embedded resource loader leaves them on.
  */
 async function sendThroughRealPi(text: string, inputProvenance: InputProvenance | undefined): Promise<string> {
-  const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-pi-slash-agent-"));
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "easy-pi-slash-cwd-"));
+  const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-pi-slash-agent-"));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-pi-slash-cwd-"));
   tempDirs.push(agentDir, cwd);
   fs.mkdirSync(path.join(agentDir, "skills", "probe"), { recursive: true });
   fs.writeFileSync(

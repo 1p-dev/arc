@@ -2,7 +2,7 @@
 name: call-reply
 description: "Replying on a live telephone call: call_say is what the caller hears, how spoken text differs from written, and how to end the call."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4DE"
     always: false
 disable-model-invocation: true

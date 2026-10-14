@@ -1,5 +1,5 @@
 /**
- * The `ui_instances` store over a real `:memory:` easy.db, migrated by the real
+ * The `ui_instances` store over a real `:memory:` 1p.db, migrated by the real
  * schema migrator and the real `ui_instances` migration.
  *
  * The case that matters is the double-answer race: two presses on one open
@@ -19,7 +19,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
 import { migration as recipesMigration } from "../migrations/2026-10-09-ui-cards-recipes.js";
 import { migration as recipeShapesMigration } from "../migrations/2026-10-10-ui-cards-recipe-shapes.js";
@@ -38,7 +38,7 @@ const columnsOf = (target: DatabaseSync): string[] =>
 function record(overrides: Partial<CardRecord> = {}): CardRecord {
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId: "ui_abcdefghijklmnopqrst",
     sessionKey: "agent:main:main",
     projectId: "proj-1",
@@ -69,7 +69,7 @@ let clock: number;
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   migration.run({ db, log: { info() {}, warn() {} } });
   clock = T0;
   store = createUiInstancesStore({ db, now: () => clock });
@@ -309,14 +309,14 @@ describe("both shapes of the table: with the old template_json column and withou
 
   /** A fresh install, and every database after the drop: the store's own DDL. */
   function withoutColumn(target = new DatabaseSync(":memory:")): DatabaseSync {
-    migrateEasyDb(target);
+    migratePlayerOneDb(target);
     migration.run({ db: target, log: quiet });
     return target;
   }
 
   /** mai and host.example.com today: the table 0.3.286 made, then every migration since, which leave the column where it is. */
   function withColumn(target = new DatabaseSync(":memory:")): DatabaseSync {
-    migrateEasyDb(target);
+    migratePlayerOneDb(target);
     target.exec(PREVIOUS_UI_INSTANCES);
     for (const step of [migration, recipesMigration, recipeShapesMigration]) {
       step.run({ db: target, log: quiet });
@@ -429,7 +429,7 @@ describe("both shapes of the table: with the old template_json column and withou
     legacy
       .prepare(
         `INSERT INTO ui_instances (ui_id, version, catalogue, session_key, title, spec_json, data_json, template_json, final_actions_json, wait, state, created_at, updated_at)
-         VALUES (?, 'v0.9.1', 'easy-chat@1', ?, 'Send the report?', '{"components":[]}', '{}', ?, '["confirm"]', 1, 'answered', 't0', 't0')`,
+         VALUES (?, 'v0.9.1', 'player-one-chat@1', ?, 'Send the report?', '{"components":[]}', '{}', ?, '["confirm"]', 1, 'answered', 't0', 't0')`,
       )
       .run(UI_ID, SESSION, '{"name":"confirm","version":1,"args":{}}');
     recipesMigration.run({ db: legacy, log: quiet });
@@ -461,7 +461,7 @@ describe("both shapes of the table: with the old template_json column and withou
       fs.rmSync(dir, { recursive: true, force: true });
     });
 
-    /** Open a connection the way the gateway opens easy.db (`easy-db/database.ts`). */
+    /** Open a connection the way the gateway opens 1p.db (`player-one-db/database.ts`). */
     function open(file: string): DatabaseSync {
       const connection = new DatabaseSync(file);
       connection.exec("PRAGMA journal_mode = WAL;");
@@ -471,7 +471,7 @@ describe("both shapes of the table: with the old template_json column and withou
     }
 
     it("finds the column named once, by its own table; drops it; and the open store reads, writes, updates and rebuilds after", () => {
-      const file = path.join(dir, "easy.db");
+      const file = path.join(dir, "1p.db");
       // The gateway's connection, its statements prepared, a card stored before the drop.
       const gateway = withColumn(open(file));
       const cards = createUiInstancesStore({ db: gateway, now: () => T0 });
@@ -503,7 +503,7 @@ describe("both shapes of the table: with the old template_json column and withou
     });
 
     it("shows an index, trigger or view that names the column, and SQLite refuses the drop while one does", () => {
-      const legacy = withColumn(open(path.join(dir, "easy.db")));
+      const legacy = withColumn(open(path.join(dir, "1p.db")));
       legacy.exec("CREATE INDEX idx_ui_instances_template ON ui_instances(template_json)");
       expect(legacy.prepare(CHECK_SQL).all()).toEqual([
         { type: "index", name: "idx_ui_instances_template", mentions: 1 },

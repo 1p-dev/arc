@@ -1,16 +1,16 @@
-import type { ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
-import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
+import type { ProviderRuntimeModel } from "player-one/plugin-sdk/plugin-entry";
+import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
 import {
   applyOpenAIConfig,
   normalizeProviderId,
   openaiCodexDefaultModelRef,
   openaiDefaultModelRef,
   type ProviderPlugin,
-} from "easy/plugin-sdk/provider-models";
+} from "player-one/plugin-sdk/provider-models";
 import {
   createOpenAIAttributionHeadersWrapper,
   createOpenAIDefaultTransportWrapper,
-} from "easy/plugin-sdk/provider-stream";
+} from "player-one/plugin-sdk/provider-stream";
 import { isOpenAIApiBaseUrl } from "./shared.js";
 
 const PROVIDER_ID = "openai";

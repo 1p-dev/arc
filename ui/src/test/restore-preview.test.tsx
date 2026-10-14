@@ -112,8 +112,8 @@ describe("the preview of a full restore", () => {
     const lines = within(brings).getAllByRole("listitem").map((item) => item.textContent);
     expect(lines).toEqual([
       "1 plugin: acme-toolsSwitched off until you press Go live.",
-      "4 MCP servers: search, files, mail, …Switched on as soon as Easy restarts.",
-      "Command permission mode: everythingSwitched on as soon as Easy restarts.",
+      "4 MCP servers: search, files, mail, …Switched on as soon as Player One restarts.",
+      "Command permission mode: everythingSwitched on as soon as Player One restarts.",
       "2 API keysThey arrive revoked. Issue new keys afterwards.",
       "1 A2A pairingThey stay behind, because this instance has another address. Pair again afterwards.",
     ]);
@@ -139,13 +139,13 @@ describe("the preview of a full restore", () => {
   it("says where a pulled backup comes from by the code's host, never by the name the archive gives itself, after a reload too", async () => {
     const labelled = preview({ summary: { ...preview().summary, sourceInstanceLabel: "Your Bank Ltd" } });
     renderAt(() => status({ source: "pull", sourceHost: "old.example.test:8443", preview: labelled }));
-    expect(await screen.findByText(/From old\.example\.test:8443 · Easy 0\.3\.280/)).toBeInTheDocument();
+    expect(await screen.findByText(/From old\.example\.test:8443 · Player One 0\.3\.280/)).toBeInTheDocument();
     expect(screen.queryByText(/Your Bank Ltd/)).not.toBeInTheDocument();
   });
 
   it("names dropped files' source by what the archive says, as before", async () => {
     renderAt(() => status());
-    expect(await screen.findByText(/From old · Easy 0\.3\.280/)).toBeInTheDocument();
+    expect(await screen.findByText(/From old · Player One 0\.3\.280/)).toBeInTheDocument();
   });
 
   it("refuses a backup that asks for writes a restore never makes, and offers Import chosen items", async () => {
@@ -264,12 +264,12 @@ describe("a check that stopped", () => {
   });
 });
 
-describe("a restore whose passphrase Easy forgot", () => {
+describe("a restore whose passphrase Player One forgot", () => {
   it("asks for it the first time in first-time words, even when the runtime says it wants one", async () => {
     // No earlier unlock: `passphrase_required` alone is a first ask, a restart did not forget anything.
     renderAt(() => status({ status: "uploading", phase: "receiving", preview: null, errorCode: "passphrase_required" }));
     expect(await screen.findByText("This backup is encrypted")).toBeInTheDocument();
-    expect(screen.getByText("Enter the passphrase it was made with. Easy checks it before any part is sent.")).toBeInTheDocument();
+    expect(screen.getByText("Enter the passphrase it was made with. Player One checks it before any part is sent.")).toBeInTheDocument();
     expect(screen.queryByText(/passphrase again/)).not.toBeInTheDocument();
   });
 
@@ -345,7 +345,7 @@ describe("the Done screen of a full restore", () => {
     ],
   };
 
-  it("lists the held items by kind, says Go live restarts Easy, and shows it restarting", async () => {
+  it("lists the held items by kind, says Go live restarts Player One, and shows it restarting", async () => {
     let released = false;
     renderAt(
       () =>
@@ -368,7 +368,7 @@ describe("the Done screen of a full restore", () => {
     ]);
     expect(screen.getByText(GO_LIVE_RESTART_WORDS)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go live" }));
-    await waitFor(() => expect(screen.getByText("Easy is restarting")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Player One is restarting")).toBeInTheDocument());
   });
 });
 

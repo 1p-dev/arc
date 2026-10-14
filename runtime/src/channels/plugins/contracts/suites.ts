@@ -1,6 +1,6 @@
 import { expect, it, type Mock } from "vitest";
 import type { MsgContext } from "../../../auto-reply/templating.js";
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import type {
   ResolveProviderRuntimeGroupPolicyParams,
   RuntimeGroupPolicyResolution,
@@ -28,7 +28,7 @@ function sortStrings(values: readonly string[]) {
   return [...values].toSorted((left, right) => left.localeCompare(right));
 }
 
-function resolveContractMessageDiscovery(params: { plugin: Pick<ChannelPlugin, "actions">; cfg: EasyConfig }) {
+function resolveContractMessageDiscovery(params: { plugin: Pick<ChannelPlugin, "actions">; cfg: PlayerOneConfig }) {
   const actions = params.plugin.actions;
   if (!actions) {
     return {
@@ -130,7 +130,7 @@ export function installChannelPluginContractSuite(params: {
 
 type ChannelActionsContractCase = {
   name: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   expectedActions: readonly ChannelMessageActionName[];
   expectedCapabilities?: readonly ChannelMessageCapability[];
   beforeTest?: () => void;
@@ -307,7 +307,7 @@ export function installChannelThreadingContractSuite(params: { plugin: Pick<Chan
       expect(
         ["off", "first", "all"].includes(
           threading.resolveReplyToMode({
-            cfg: {} as EasyConfig,
+            cfg: {} as PlayerOneConfig,
             accountId: "default",
             chatType: "group",
           }),
@@ -317,7 +317,7 @@ export function installChannelThreadingContractSuite(params: { plugin: Pick<Chan
 
     const repliedRef = { value: false };
     const toolContext = threading?.buildToolContext?.({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       accountId: "default",
       context: {
         Channel: "group:test",
@@ -341,7 +341,7 @@ export function installChannelThreadingContractSuite(params: { plugin: Pick<Chan
     }
 
     const autoThreadId = threading?.resolveAutoThreadId?.({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       accountId: "default",
       to: "group:test",
       toolContext,
@@ -353,7 +353,7 @@ export function installChannelThreadingContractSuite(params: { plugin: Pick<Chan
     }
 
     const replyTransport = threading?.resolveReplyTransport?.({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       accountId: "default",
       threadId: "thread-0",
       replyToId: "msg-0",
@@ -363,7 +363,7 @@ export function installChannelThreadingContractSuite(params: { plugin: Pick<Chan
     }
 
     const focusedBinding = threading?.resolveFocusedBinding?.({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       accountId: "default",
       context: {
         Channel: "group:test",
@@ -386,7 +386,7 @@ export function installChannelThreadingContractSuite(params: { plugin: Pick<Chan
 export function installChannelDirectoryContractSuite(params: {
   plugin: Pick<ChannelPlugin, "id" | "directory">;
   coverage?: "lookups" | "presence";
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   accountId?: string;
 }) {
   it("exposes the base directory contract", async () => {
@@ -397,7 +397,7 @@ export function installChannelDirectoryContractSuite(params: {
       return;
     }
     const self = await directory?.self?.({
-      cfg: params.cfg ?? ({} as EasyConfig),
+      cfg: params.cfg ?? ({} as PlayerOneConfig),
       accountId: params.accountId ?? "default",
       runtime: contractRuntime,
     });
@@ -407,7 +407,7 @@ export function installChannelDirectoryContractSuite(params: {
 
     const peers =
       (await directory?.listPeers?.({
-        cfg: params.cfg ?? ({} as EasyConfig),
+        cfg: params.cfg ?? ({} as PlayerOneConfig),
         accountId: params.accountId ?? "default",
         query: "",
         limit: 5,
@@ -420,7 +420,7 @@ export function installChannelDirectoryContractSuite(params: {
 
     const groups =
       (await directory?.listGroups?.({
-        cfg: params.cfg ?? ({} as EasyConfig),
+        cfg: params.cfg ?? ({} as PlayerOneConfig),
         accountId: params.accountId ?? "default",
         query: "",
         limit: 5,
@@ -433,7 +433,7 @@ export function installChannelDirectoryContractSuite(params: {
 
     if (directory?.listGroupMembers && groups[0]?.id) {
       const members = await directory.listGroupMembers({
-        cfg: params.cfg ?? ({} as EasyConfig),
+        cfg: params.cfg ?? ({} as PlayerOneConfig),
         accountId: params.accountId ?? "default",
         groupId: groups[0].id,
         limit: 5,
@@ -484,14 +484,14 @@ export function installSessionBindingContractSuite(params: {
 
 type ChannelSetupContractCase<ResolvedAccount> = {
   name: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string;
   input: ChannelSetupInput;
   expectedAccountId?: string;
   expectedValidation?: string | null;
   beforeTest?: () => void;
-  assertPatchedConfig?: (cfg: EasyConfig) => void;
-  assertResolvedAccount?: (account: ResolvedAccount, cfg: EasyConfig) => void;
+  assertPatchedConfig?: (cfg: PlayerOneConfig) => void;
+  assertResolvedAccount?: (account: ResolvedAccount, cfg: PlayerOneConfig) => void;
 };
 
 export function installChannelSetupContractSuite<ResolvedAccount>(params: {
@@ -542,7 +542,7 @@ export function installChannelSetupContractSuite<ResolvedAccount>(params: {
 
 type ChannelStatusContractCase<Probe> = {
   name: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string;
   runtime?: ChannelAccountSnapshot;
   probe?: Probe;

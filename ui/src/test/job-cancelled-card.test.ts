@@ -21,13 +21,13 @@ Stop work now. Do not call task_complete, task_fail, task_drop, or task_log for 
     // one part of this text anything parses, and the label has to survive it:
     // the capture is non-greedy up to the first full stop.
     const text = `[[oc:job-cancelled]]
-Job dcfb89e6-8873-4dba-8e91-488a5c9b7cfe has been cancelled by the operator (openclaw-control-ui).
+Job dcfb89e6-8873-4dba-8e91-488a5c9b7cfe has been cancelled by the operator (player-one-control-ui).
 Reason: Stopped from the job page by the operator
 Stop work now. Do not call task_complete, task_fail, task_drop, or task_log for cancelled tasks.`;
 
     expect(parseJobCancelledMarker(text)).toEqual({
       jobId: "dcfb89e6-8873-4dba-8e91-488a5c9b7cfe",
-      actor: "the operator (openclaw-control-ui)",
+      actor: "the operator (player-one-control-ui)",
       reason: "Stopped from the job page by the operator",
     });
   });

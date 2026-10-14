@@ -1,7 +1,7 @@
 /**
  * skills_load -- load one or more skills by exact name.
  *
- * Resolution order (see the easy/plugin-sdk/easy-skills seam, backed by
+ * Resolution order (see the player-one/plugin-sdk/player-one-skills seam, backed by
  *   runtime/src/agents/skills/resolution.ts):
  *   1. Active-project skill (searchable or routed)
  *   2. Workspace-local SKILL.md (agent workspace, depth 1-2 -- the catalog's
@@ -430,8 +430,8 @@ function formatSuggestions(name: string, suggestions: SearchableSkill[], lookedI
 function formatStrayWorkspaceNote(hit: ResolvedSkill, workspaceDir: string | undefined): string {
   if (hit.source !== "workspace" || !workspaceDir) return "";
   // Compare real paths: the catalogue reports a body under one name for the
-  // config home (~/.easy) while the workspace dir can arrive under the other
-  // (~/.openclaw), one directory on hosts that keep both names. A string
+  // config home (~/.1p) while the workspace dir can arrive under the other
+  // (~/.1p), one directory on hosts that keep both names. A string
   // compare flagged every catalogued workspace skill there as stray.
   const skillsRoot = path.join(realPathOrResolve(workspaceDir), "skills") + path.sep;
   if (realPathOrResolve(hit.skillFile).startsWith(skillsRoot)) return "";

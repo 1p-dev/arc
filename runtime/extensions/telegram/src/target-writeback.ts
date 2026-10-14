@@ -1,7 +1,7 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { readConfigFileSnapshotForWrite, writeConfigFile } from "easy/plugin-sdk/config-runtime";
-import { loadCronStore, resolveCronStorePath, saveCronStore } from "easy/plugin-sdk/config-runtime";
-import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { readConfigFileSnapshotForWrite, writeConfigFile } from "player-one/plugin-sdk/config-runtime";
+import { loadCronStore, resolveCronStorePath, saveCronStore } from "player-one/plugin-sdk/config-runtime";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
 import { normalizeTelegramChatId, normalizeTelegramLookupTarget, parseTelegramTarget } from "./targets.js";
 
 const writebackLogger = createSubsystemLogger("telegram/target-writeback");
@@ -83,7 +83,7 @@ function rewriteTargetIfMatch(params: { rawValue: unknown; matchKey: string; res
 }
 
 function replaceTelegramDefaultToTargets(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   matchKey: string;
   resolvedTarget: string;
 }): boolean {
@@ -122,7 +122,7 @@ function replaceTelegramDefaultToTargets(params: {
 }
 
 export async function maybePersistResolvedTelegramTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   rawTarget: string;
   resolvedChatId: string;
   verbose?: boolean;

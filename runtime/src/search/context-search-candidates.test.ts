@@ -25,7 +25,7 @@ import type { UnifiedResult } from "./context-search-shared.js";
 
 const ROOTS: CandidateRoots = {
   foldRoots: new Map([
-    ["easy-docs", "/data/workspaces/docs"],
+    ["player-one-docs", "/data/workspaces/docs"],
     ["team-notes", "/data/memory/team-notes"],
   ]),
   workspaceRoots: new Map([["ws-1", "/data/workspaces/docs"]]),
@@ -408,7 +408,7 @@ describe("one builder per kind", () => {
   it("Fold hit: path:lines, chunk title, summary and section titles; the id is absolute when the root is known", () => {
     const c = one(
       hit({
-        provider: "fold:easy-docs",
+        provider: "fold:player-one-docs",
         path: "runtime/extensions/telegram/src/channel.ts:292-677",
         filePath: "runtime/extensions/telegram/src/channel.ts",
         snippet: "raw snippet",
@@ -425,7 +425,7 @@ describe("one builder per kind", () => {
       label: "Telegram channel start-up",
       text: "runtime/extensions/telegram/src/channel.ts:292-677 Telegram channel start-up: Start-up and message handling. Sections: Voice note download; Bot token check",
       fileKey: "/data/workspaces/docs/runtime/extensions/telegram/src/channel.ts",
-      foldSlug: "easy-docs",
+      foldSlug: "player-one-docs",
     });
   });
 
@@ -446,7 +446,7 @@ describe("one builder per kind", () => {
   it("Fold note whose title is its id carries no label, so the row does not say it twice", () => {
     const c = one(
       hit({
-        provider: "fold:easy-docs",
+        provider: "fold:player-one-docs",
         path: "[98a44f0] runtime-v4: split the gateway",
         rank: { title: "[98a44f0] runtime-v4: split the gateway", description: "Commit splitting the gateway." },
       }),
@@ -461,7 +461,7 @@ describe("one builder per kind", () => {
       "The operator decided to host the model catalogue remotely as signed JSON, refreshed every thirty minutes, with the gateway migration following.";
     const c = one(
       hit({
-        provider: "fold:agency-agent",
+        provider: "fold:player-one",
         path: "planning/models/remote.md:1-112",
         filePath: "planning/models/remote.md",
         score: 0.8,
@@ -470,7 +470,7 @@ describe("one builder per kind", () => {
     );
     expect(c).toMatchObject({
       kind: "file",
-      id: "fold:agency-agent planning/models/remote.md:1-112",
+      id: "fold:player-one planning/models/remote.md:1-112",
       foldOnly: true,
       retrievalScore: 0.8,
     });
@@ -484,18 +484,18 @@ describe("one builder per kind", () => {
     const built = buildCandidates(
       [
         hit({
-          provider: "fold:agency-agent",
+          provider: "fold:player-one",
           path: "planning/models/remote.md:1-112",
           filePath: "planning/models/remote.md",
           rank: { title: "Remote catalogue", description: "Host the catalogue remotely as signed JSON." },
         }),
       ],
-      { ...ROOTS, foldRepos: new Map([["agency-agent", "agency-agent/agency-agent@main"]]) },
+      { ...ROOTS, foldRepos: new Map([["player-one", "player-one/player-one@main"]]) },
     );
     expect(built.candidates[0]).toMatchObject({
-      id: "fold:agency-agent planning/models/remote.md:1-112",
+      id: "fold:player-one planning/models/remote.md:1-112",
       label:
-        "agency-agent/agency-agent@main · planning/models/remote.md:1-112: Host the catalogue remotely as signed JSON.",
+        "player-one/player-one@main · planning/models/remote.md:1-112: Host the catalogue remotely as signed JSON.",
       foldOnly: true,
     });
   });
@@ -503,7 +503,7 @@ describe("one builder per kind", () => {
   it("drops a Memory Space's scaffold files at the space root, and keeps a file of that name deeper down", () => {
     const fold = (filePath: string) =>
       hit({
-        provider: "fold:easy-docs",
+        provider: "fold:player-one-docs",
         path: `${filePath}:1-5`,
         filePath,
         rank: { title: filePath, description: "Scaffold." },
@@ -538,7 +538,7 @@ describe("one builder per kind", () => {
   it("Fold hit from git history is a commit note", () => {
     const c = one(
       hit({
-        provider: "fold:easy-docs",
+        provider: "fold:player-one-docs",
         path: "[98a44f0] runtime-v4: split the gateway",
         rank: { title: "[98a44f0] runtime-v4: split the gateway", description: "Split the gateway.", origin: "git" },
       }),
@@ -551,7 +551,7 @@ describe("one builder per kind", () => {
     expect(
       one(
         hit({
-          provider: "fold:easy-docs",
+          provider: "fold:player-one-docs",
           path: "Voice memory",
           rank: { title: "Voice memory", description: "Voice notes are transcribed." },
         }),
@@ -559,7 +559,7 @@ describe("one builder per kind", () => {
     ).toBe("note");
     expect(
       dropped(
-        hit({ provider: "fold:easy-docs", path: "x.md", filePath: "x.md", snippet: "", rank: { description: "" } }),
+        hit({ provider: "fold:player-one-docs", path: "x.md", filePath: "x.md", snippet: "", rank: { description: "" } }),
       ).kind,
     ).toBe("file");
   });
@@ -974,7 +974,7 @@ describe("duplicate merging", () => {
     const foldFile = candidate({
       kind: "file",
       id: "/data/skills/telegram-connect/SKILL.md:1-40",
-      source: "fold:easy-docs",
+      source: "fold:player-one-docs",
       skillName: "telegram-connect",
       fileKey: "/data/skills/telegram-connect/SKILL.md",
     });
@@ -992,7 +992,7 @@ describe("duplicate merging", () => {
       ["skill", "telegram-connect", "skills"],
     ]);
     expect(merged[1].text).toBe("full");
-    expect(merged[1].sources).toEqual(["fts5", "fold:easy-docs", "skills"]);
+    expect(merged[1].sources).toEqual(["fts5", "fold:player-one-docs", "skills"]);
   });
 
   it("two SKILL.md files with the same folder name stay two files when no skill was found", () => {
@@ -1023,7 +1023,7 @@ describe("duplicate merging", () => {
     const fromFold = candidate({
       kind: "file",
       id: "/data/workspaces/docs/notes/telegram.md:1-40",
-      source: "fold:easy-docs",
+      source: "fold:player-one-docs",
       fileKey: "/data/workspaces/docs/notes/telegram.md",
     });
     const elsewhere = candidate({
@@ -1034,7 +1034,7 @@ describe("duplicate merging", () => {
     });
     const merged = mergeDuplicateCandidates([fromFts, elsewhere, fromFold]);
     expect(merged.map((c) => c.id)).toEqual(["ws:ws-1 other.md", "/data/workspaces/docs/notes/telegram.md:1-40"]);
-    expect(merged[1].sources).toEqual(["fts5", "fold:easy-docs"]);
+    expect(merged[1].sources).toEqual(["fts5", "fold:player-one-docs"]);
   });
 
   it("files without a resolved path are never merged", () => {
@@ -1063,7 +1063,7 @@ describe("query buckets", () => {
     const job = (id: string) =>
       hit({ provider: "fts5", type: "job", path: `job:${id}`, snippet: "Send the daily summary email of new tasks" });
     const fold = (lines: string) =>
-      hit({ provider: "fold:easy-docs", path: `a.md:${lines}`, filePath: "a.md", snippet: lines });
+      hit({ provider: "fold:player-one-docs", path: `a.md:${lines}`, filePath: "a.md", snippet: lines });
     const merged = mergeRankedBuckets([
       [job("1"), fold("1-9")],
       [job("2"), job("1"), fold("20-30")],

@@ -2,7 +2,7 @@
 name: sales-qualifier
 parent: sales-core
 description: "Score MEDDPICC on evidence, expose the gaps the deal hides, and qualify in or out with conviction."
-metadata: {"easy":{"emoji":"✅","always":false}}
+metadata: {"player-one":{"emoji":"✅","always":false}}
 disable-model-invocation: true
 ---
 

@@ -1,10 +1,10 @@
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import { resolveUserPath } from "../../../utils.js";
 import type { OnboardOptions } from "../../onboard-types.js";
 
 export function resolveNonInteractiveWorkspaceDir(params: {
   opts: OnboardOptions;
-  baseConfig: EasyConfig;
+  baseConfig: PlayerOneConfig;
   defaultWorkspaceDir: string;
 }) {
   const raw = (

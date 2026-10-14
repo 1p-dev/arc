@@ -2,7 +2,7 @@
 name: tax-controversy-defense
 parent: tax-core
 description: "When a notice or audit lands: control scope, exploit the privilege/timing gotchas, and choose the abatement or disclosure path before the door for it closes."
-metadata: {"easy": {"emoji": "🛡️", "always": false}}
+metadata: {"player-one": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

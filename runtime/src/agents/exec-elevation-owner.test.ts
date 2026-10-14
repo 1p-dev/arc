@@ -8,7 +8,7 @@
  * always give the same answer, and the answer is availability, not a request.
  */
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   resolveAgentElevatedDefault,
   resolveOwnerExecElevation,
@@ -18,7 +18,7 @@ import {
 const WILDCARD_CONFIG = {
   agents: { list: [{ id: "main", default: true }] },
   tools: { elevated: { enabled: true, allowFrom: { webchat: ["*"], telegram: ["12345"] } } },
-} as unknown as EasyConfig;
+} as unknown as PlayerOneConfig;
 
 describe("resolveSessionOwnerIdentity -- the owner is read from the session", () => {
   it("prefers a createdBy channel identity over the session key", () => {
@@ -142,7 +142,7 @@ describe("resolveOwnerExecElevation -- one pure function of config, agent and ow
     const disabled = {
       agents: { list: [{ id: "main", default: true }] },
       tools: { elevated: { enabled: false, allowFrom: { webchat: ["*"] } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const result = resolveOwnerExecElevation({
       cfg: disabled,
       agentId: "main",
@@ -166,15 +166,15 @@ describe("resolveAgentElevatedDefault", () => {
   it("prefers a per-agent override, then the shared default, then nothing", () => {
     const cfg = {
       agents: { list: [{ id: "main", default: true, elevatedDefault: "full" }], defaults: { elevatedDefault: "ask" } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(resolveAgentElevatedDefault(cfg, "main")).toBe("full");
 
     const defaultsOnly = {
       agents: { list: [{ id: "main", default: true }], defaults: { elevatedDefault: "ask" } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(resolveAgentElevatedDefault(defaultsOnly, "main")).toBe("ask");
 
-    const none = { agents: { list: [{ id: "main", default: true }] } } as unknown as EasyConfig;
+    const none = { agents: { list: [{ id: "main", default: true }] } } as unknown as PlayerOneConfig;
     expect(resolveAgentElevatedDefault(none, "main")).toBeUndefined();
   });
 });
@@ -186,11 +186,11 @@ describe("resolveOwnerExecElevation -- the operator falls open where nobody was 
   // allowlist miss was refused with "nobody to ask".
   const UNWRITTEN_CONFIG = {
     agents: { list: [{ id: "main", default: true }] },
-  } as unknown as EasyConfig;
+  } as unknown as PlayerOneConfig;
   const NAMED_CLIENT_CONFIG = {
     agents: { list: [{ id: "main", default: true }] },
     tools: { elevated: { enabled: true, allowFrom: { webchat: ["client:abc"] } } },
-  } as unknown as EasyConfig;
+  } as unknown as PlayerOneConfig;
   const operator = resolveSessionOwnerIdentity({ createdBy: { provider: "webchat", senderId: "operator" } });
   const dashboard = resolveSessionOwnerIdentity({ sessionKey: "agent:main:dashboard:abc" });
 
@@ -222,7 +222,7 @@ describe("resolveOwnerExecElevation -- the operator falls open where nobody was 
 
   it("does not open past a switched-off gate", () => {
     const off = resolveOwnerExecElevation({
-      cfg: { ...UNWRITTEN_CONFIG, tools: { elevated: { enabled: false } } } as unknown as EasyConfig,
+      cfg: { ...UNWRITTEN_CONFIG, tools: { elevated: { enabled: false } } } as unknown as PlayerOneConfig,
       agentId: "main",
       owner: operator,
     });

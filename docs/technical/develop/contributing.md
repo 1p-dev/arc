@@ -87,7 +87,7 @@ You are done when `pnpm check` is green from `runtime/`, the test files you touc
 | Spelling | British English across the repository, with one exception: code, comments and docs inside `runtime/` use American spelling, to match the half-million lines it was forked from. |
 | Toolchain | Node 22.19.0 or later (`.nvmrc` pins it, `runtime/package.json` sets the engine). pnpm is pinned by `packageManager` and activated through corepack. The UI uses npm. |
 | Formatter and linter | oxfmt and oxlint, per file. `npx oxfmt <path>` to format one file; `pnpm lint` runs oxlint with type-aware rules. |
-| Package and import names | The published package is `easy`. Extensions import `easy/plugin-sdk/<subpath>`. An older import spelling resolves onto the same files for one release. Do not add a third spelling. |
+| Package and import names | The published package is `easy`. Extensions import `player-one/plugin-sdk/<subpath>`. An older import spelling resolves onto the same files for one release. Do not add a third spelling. |
 | Environment names | New names are `EASY_*`. A legacy `OPENCLAW_*` twin is one row in `runtime/src/canon/env-names.ts` and is never restated at a read site. |
 | Paths | Every path to state, config, workspaces or skills resolves through `runtime/src/canon/paths.ts`, plus the skills store's `resolveProjectsRoot`. Never `os.homedir()`, never a hardcoded state directory. |
 | Shared facts | Vocabularies, policy tables and availability rules in the models, providers, accounts and auth domain have one owner under `runtime/src/canon/`. Import it rather than restating it; where importing is impossible, add a parity test beside the canon module that fails when the copy drifts. |

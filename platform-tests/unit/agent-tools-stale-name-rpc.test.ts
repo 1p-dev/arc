@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * through the writers that already own each store.
  *
  * The fixture keeps both stores honest -- plugin-state's operator override and
- * openclaw.json's resolved config -- because a purge that misses either is
+ * 1p.json's resolved config -- because a purge that misses either is
  * undone by the next provisioning sweep.
  */
 
@@ -51,7 +51,7 @@ vi.mock("../../runtime/src/agents/tools/registry/agent-tool-config.js", async (i
 });
 
 // The transaction is doubled at the file, not in memory: the scan reads
-// openclaw.json from disk, so an in-memory double would let the apply and the
+// 1p.json from disk, so an in-memory double would let the apply and the
 // preview disagree about what was written.
 vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -63,7 +63,7 @@ vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
       opts?: { label?: string },
     ) => {
       state.mutateLabels.push(opts?.label);
-      const configPath = process.env.EASY_CONFIG_PATH as string;
+      const configPath = process.env.PLAYER_ONE_CONFIG_PATH as string;
       const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
       const verdict = await mutator(config);
       if (verdict !== skip) {
@@ -101,13 +101,13 @@ describe("agent.tools.staleName.* (#658)", () => {
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-tools-stale-"));
-    configPath = path.join(directory, "openclaw.json");
-    for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_AGENT_FILES"]) {
+    configPath = path.join(directory, "1p.json");
+    for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES"]) {
       previousEnv[key] = process.env[key];
     }
-    process.env.EASY_STATE_DIR = directory;
-    process.env.EASY_CONFIG_PATH = configPath;
-    delete process.env.EASY_AGENT_FILES;
+    process.env.PLAYER_ONE_STATE_DIR = directory;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    delete process.env.PLAYER_ONE_AGENT_FILES;
 
     state.stored = {};
     state.failSetFor = new Set();

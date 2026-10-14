@@ -1,10 +1,10 @@
 // The auth single-store auto-detects ON from the dev box's real
-// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
 // reads and writes the canonical HOME store: seeded profiles never resolve and
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -12,16 +12,16 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { CURATED } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { validateConfigObject } from "../config/validation.js";
-import { resolveEasyCodingAgentDir } from "./agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import { NON_ENV_SECRETREF_MARKER } from "./model-auth-markers.js";
 import {
   CUSTOM_PROXY_MODELS_CONFIG,
   installModelsConfigTestHooks,
   withModelsTempHome as withTempHome,
 } from "./models-config.e2e-harness.js";
-import { ensureEasyModelsJson } from "./models-config.js";
+import { ensurePlayerOneModelsJson } from "./models-config.js";
 import { readGeneratedModelsJson } from "./models-config.test-utils.js";
 
 installModelsConfigTestHooks();
@@ -43,7 +43,7 @@ async function withEnvVar(name: string, value: string, run: () => Promise<void>)
 }
 
 async function writeAgentModelsJson(content: unknown): Promise<void> {
-  const agentDir = resolveEasyCodingAgentDir();
+  const agentDir = resolvePlayerOneCodingAgentDir();
   await fs.mkdir(agentDir, { recursive: true });
   await fs.writeFile(path.join(agentDir, MODELS_JSON_NAME), JSON.stringify(content, null, 2), "utf8");
 }
@@ -98,7 +98,7 @@ async function runCustomProviderMergeTest(params: {
   const existingProviderKey = params.existingProviderKey ?? "custom";
   const configProviderKey = params.configProviderKey ?? "custom";
   await writeAgentModelsJson({ providers: { [existingProviderKey]: params.seedProvider } });
-  await ensureEasyModelsJson({
+  await ensurePlayerOneModelsJson({
     models: {
       mode: "merge",
       providers: {
@@ -141,7 +141,7 @@ async function expectCustomProviderApiKeyRewrite(params: {
       },
     });
 
-    await ensureEasyModelsJson({
+    await ensurePlayerOneModelsJson({
       models: {
         mode: "merge",
         providers: {
@@ -183,7 +183,7 @@ const MOONSHOT_REFRESH_MODEL = (() => {
 // moonshot plugin builds from the curated row minus "document".
 const MOONSHOT_REFRESH_MODEL_INPUT = MOONSHOT_REFRESH_MODEL.input.filter((value) => value !== "document");
 
-function createMoonshotConfig(overrides: { contextWindow: number; maxTokens: number }): EasyConfig {
+function createMoonshotConfig(overrides: { contextWindow: number; maxTokens: number }): PlayerOneConfig {
   return {
     models: {
       providers: {
@@ -207,7 +207,7 @@ function createMoonshotConfig(overrides: { contextWindow: number; maxTokens: num
   };
 }
 
-function createOpenAiConfigWithResolvedApiKey(mergeMode = false): EasyConfig {
+function createOpenAiConfigWithResolvedApiKey(mergeMode = false): PlayerOneConfig {
   return {
     models: {
       ...(mergeMode ? { mode: "merge" as const } : {}),
@@ -249,7 +249,7 @@ async function expectOpenAiEnvMarkerApiKey(options?: { seedMergedProvider?: bool
         });
       }
 
-      await ensureEasyModelsJson(createOpenAiConfigWithResolvedApiKey(options?.seedMergedProvider));
+      await ensurePlayerOneModelsJson(createOpenAiConfigWithResolvedApiKey(options?.seedMergedProvider));
       const result = await readGeneratedModelsJson<{
         providers: Record<string, { apiKey?: string }>;
       }>();
@@ -266,7 +266,7 @@ async function expectMoonshotTokenLimits(params: {
 }) {
   await withTempHome(async () => {
     await withEnvVar("MOONSHOT_API_KEY", "sk-moonshot-test", async () => {
-      await ensureEasyModelsJson(
+      await ensurePlayerOneModelsJson(
         createMoonshotConfig({
           contextWindow: params.contextWindow,
           maxTokens: params.maxTokens,
@@ -310,7 +310,7 @@ describe("models-config", () => {
         throw new Error("expected config to validate");
       }
 
-      await ensureEasyModelsJson(validated.config);
+      await ensurePlayerOneModelsJson(validated.config);
 
       const parsed = await readGeneratedModelsJson<{
         providers: Record<string, { api?: string; models?: Array<{ id: string; api?: string }> }>;
@@ -324,7 +324,7 @@ describe("models-config", () => {
   it("fills missing provider.apiKey from env var name when models exist", async () => {
     await withTempHome(async () => {
       await withEnvVar("MINIMAX_API_KEY", "sk-minimax-test", async () => {
-        const cfg: EasyConfig = {
+        const cfg: PlayerOneConfig = {
           models: {
             providers: {
               minimax: {
@@ -346,7 +346,7 @@ describe("models-config", () => {
           },
         };
 
-        await ensureEasyModelsJson(cfg);
+        await ensurePlayerOneModelsJson(cfg);
 
         const parsed = await readGeneratedModelsJson<{
           providers: Record<string, { apiKey?: string; models?: Array<{ id: string }> }>;
@@ -360,7 +360,7 @@ describe("models-config", () => {
 
   it("fills anthropic-vertex apiKey with the ADC sentinel when models exist", async () => {
     await withTempHome(async () => {
-      const adcDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-adc-"));
+      const adcDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-adc-"));
       const credentialsPath = path.join(adcDir, "application_default_credentials.json");
       await fs.writeFile(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
       const previousCredentials = process.env.GOOGLE_APPLICATION_CREDENTIALS;
@@ -368,7 +368,7 @@ describe("models-config", () => {
       try {
         process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
 
-        await ensureEasyModelsJson({
+        await ensurePlayerOneModelsJson({
           models: {
             providers: {
               "anthropic-vertex": {
@@ -428,7 +428,7 @@ describe("models-config", () => {
         },
       });
 
-      await ensureEasyModelsJson(CUSTOM_PROXY_MODELS_CONFIG);
+      await ensurePlayerOneModelsJson(CUSTOM_PROXY_MODELS_CONFIG);
 
       const parsed = await readGeneratedModelsJson<{
         providers: Record<string, { baseUrl?: string }>;
@@ -499,7 +499,7 @@ describe("models-config", () => {
 
   it("replaces stale merged apiKey when provider is SecretRef-managed via auth-profiles", async () => {
     await withTempHome(async () => {
-      const agentDir = resolveEasyCodingAgentDir();
+      const agentDir = resolvePlayerOneCodingAgentDir();
       await fs.mkdir(agentDir, { recursive: true });
       await fs.writeFile(
         path.join(agentDir, "auth-profiles.json"),
@@ -530,7 +530,7 @@ describe("models-config", () => {
         },
       });
 
-      await ensureEasyModelsJson({
+      await ensurePlayerOneModelsJson({
         models: {
           mode: "merge",
           providers: {},
@@ -572,7 +572,7 @@ describe("models-config", () => {
       await withEnvVar("MOONSHOT_API_KEY", "sk-moonshot-test", async () => {
         const cfg = createMoonshotConfig({ contextWindow: 1024, maxTokens: 256 });
 
-        await ensureEasyModelsJson(cfg);
+        await ensurePlayerOneModelsJson(cfg);
 
         const parsed = await readGeneratedModelsJson<{
           providers: Record<

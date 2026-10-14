@@ -35,7 +35,7 @@ describe("Link", () => {
     }
   });
 
-  it("opens a page in Easy in the same tab, with no external icon", () => {
+  it("opens a page in Player One in the same tab, with no external icon", () => {
     render(<Link {...host()} href="/chat/agent/main/aa/0ec54be2" label="Open chat" />);
     const link = screen.getByRole("link", { name: "Open chat" });
     expect(link).toHaveAttribute("href", "/chat/agent/main/aa/0ec54be2");

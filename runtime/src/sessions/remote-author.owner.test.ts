@@ -95,11 +95,11 @@ describe("a remote speaker's tag", () => {
     expect(
       buildRemoteAuthorModelMarker(RAE, {
         handle: "c-7kq2",
-        displayName: "Easy (of example.test)",
+        displayName: "Player One (of example.test)",
         isAgent: true,
         verified: true,
       }),
-    ).toBe('[remote agent "Easy (of example.test)" ✓ c-7kq2]');
+    ).toBe('[remote agent "Player One (of example.test)" ✓ c-7kq2]');
     // The contact's column decides agent or person, not the wire kind.
     expect(
       buildRemoteAuthorModelMarker(

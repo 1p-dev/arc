@@ -1,5 +1,5 @@
-import { resolveCloudflareAiGatewayBaseUrl } from "easy/plugin-sdk/provider-models";
-import { applyProviderConfigWithModelCatalogPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { resolveCloudflareAiGatewayBaseUrl } from "player-one/plugin-sdk/provider-models";
+import { applyProviderConfigWithModelCatalogPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 
 const PROVIDER_ID = "cloudflare-ai-gateway";
 
@@ -14,8 +14,8 @@ const PROVIDER_ID = "cloudflare-ai-gateway";
 export function cloudflareAiGatewaySetupNotes(): string[] {
   return [
     "Cloudflare AI Gateway forwards your Anthropic API key to Anthropic, which serves and bills each request.",
-    `Easy adds no models for it. Add the Anthropic models you route through the gateway as rows under models.providers.${PROVIDER_ID}.models in your config, each with its id, price and context window.`,
-    "Cloudflare and Anthropic handle your data under their own terms, not Easy's. Check how they use your data, including whether they train on it.",
+    `Player One adds no models for it. Add the Anthropic models you route through the gateway as rows under models.providers.${PROVIDER_ID}.models in your config, each with its id, price and context window.`,
+    "Cloudflare and Anthropic handle your data under their own terms, not Player One's. Check how they use your data, including whether they train on it.",
   ];
 }
 
@@ -40,9 +40,9 @@ export function buildCloudflareAiGatewayConfigPatch(params: { accountId: string;
  * and gateway id, and no stored connection to keep, the config is unchanged.
  */
 export function applyCloudflareAiGatewayProviderConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params?: { accountId?: string; gatewayId?: string },
-): EasyConfig {
+): PlayerOneConfig {
   const existingProvider = cfg.models?.providers?.[PROVIDER_ID] as { baseUrl?: unknown } | undefined;
   const baseUrl =
     params?.accountId && params?.gatewayId
@@ -66,8 +66,8 @@ export function applyCloudflareAiGatewayProviderConfig(
 
 /** The same connection: the gateway has no default model to seed. */
 export function applyCloudflareAiGatewayConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params?: { accountId?: string; gatewayId?: string },
-): EasyConfig {
+): PlayerOneConfig {
   return applyCloudflareAiGatewayProviderConfig(cfg, params);
 }

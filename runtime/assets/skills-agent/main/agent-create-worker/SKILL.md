@@ -2,7 +2,7 @@
 name: agent-create-worker
 description: "Build path for a trusted INTERNAL agent -- worker or coordinator -- after agent-router picked that fork. Covers the build-method choice (pack, pack plus synthesised niche skills, roleBody, or a full synthesised PEK pack), channels, external-system tools and the credential boundary, project and access, Fold indexing, and team registration. Load from agent-router."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F477"
     always: false
 ---

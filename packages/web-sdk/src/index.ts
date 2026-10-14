@@ -4,20 +4,20 @@ export {
   type AgentInfo,
   type CallOptions,
   type ConnectOptions,
-  type EasyAgent,
+  type PlayerOneAgent,
   type Reply,
   type ReplyEvent,
 } from "./agent.js";
 export {
   ConversationNotFoundError,
   DOOR_REFUSAL_CODES,
-  EasyAgentError,
+  PlayerOneAgentError,
   LIMIT_REFUSAL_CODES,
   LimitReachedError,
   LinkUnavailableError,
   NetworkError,
   type DoorRefusalCode,
-  type EasyAgentErrorCode,
+  type PlayerOneAgentErrorCode,
   type LimitRefusalCode,
 } from "./errors.js";
 export { memoryStorage, type StorageAdapter } from "./storage.js";

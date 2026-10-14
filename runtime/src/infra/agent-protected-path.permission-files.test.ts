@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyPatch } from "../agents/apply-patch.js";
-import { resolveOrchestrationDbPath } from "../easy-db/orchestration-store-path.js";
+import { resolveOrchestrationDbPath } from "../player-one-db/orchestration-store-path.js";
 import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "./agent-protected-path.js";
 
 describe("the file tools and the permission files", () => {
@@ -24,15 +24,15 @@ describe("the file tools and the permission files", () => {
   let env: NodeJS.ProcessEnv;
 
   beforeEach(async () => {
-    root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "easy-permission-files-")));
+    root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "player-one-permission-files-")));
     homeDir = path.join(root, "home");
-    // A state directory apart from ~/.openclaw, as on a tenant: the approvals
+    // A state directory apart from ~/.1p, as on a tenant: the approvals
     // file stays under the home directory either way.
     stateDir = path.join(root, "state");
     workspaceDir = path.join(stateDir, "workspace");
-    await fs.mkdir(path.join(homeDir, ".openclaw"), { recursive: true });
+    await fs.mkdir(path.join(homeDir, ".1p"), { recursive: true });
     await fs.mkdir(workspaceDir, { recursive: true });
-    env = { HOME: homeDir, USERPROFILE: homeDir, EASY_STATE_DIR: stateDir, EASY_TEST_FAST: "1" };
+    env = { HOME: homeDir, USERPROFILE: homeDir, PLAYER_ONE_STATE_DIR: stateDir, PLAYER_ONE_TEST_FAST: "1" };
   });
 
   afterEach(async () => {
@@ -46,7 +46,7 @@ describe("the file tools and the permission files", () => {
   }
 
   function approvalsFile() {
-    return path.join(homeDir, ".openclaw", "exec-approvals.json");
+    return path.join(homeDir, ".1p", "exec-approvals.json");
   }
 
   it("refuses to write, edit or delete the approvals file and the tool settings, saying why", async () => {
@@ -107,7 +107,7 @@ describe("the file tools and the permission files", () => {
     const policy = createPolicy();
     for (const target of [
       path.join(workspaceDir, "exec-approvals-notes.md"),
-      path.join(homeDir, ".openclaw", "notes.txt"),
+      path.join(homeDir, ".1p", "notes.txt"),
       path.join(stateDir, "agents", "nova", "workspace", "agent.json"),
     ]) {
       await expect(policy.writeFile({ path: target, operation: "write", data: "ok", mkdir: true })).resolves.toBe(

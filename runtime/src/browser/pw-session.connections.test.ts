@@ -165,14 +165,14 @@ describe("pw-session connection scoping", () => {
     const onAutomationAttached = vi.fn(async (send) => {
       await send("Browser.setDownloadBehavior", {
         behavior: "allow",
-        downloadPath: "/home/sandbox/.chrome/Easy Downloads/session",
+        downloadPath: "/home/sandbox/.chrome/PlayerOne Downloads/session",
       });
     });
     registerVisualBrowserBackend("client-one", {
       mode: "docker",
       noVncPort: 6080,
       cdpUrl: "http://127.0.0.1:9222/",
-      downloadDir: "/host/profile/Easy Downloads/session",
+      downloadDir: "/host/profile/PlayerOne Downloads/session",
       onAutomationAttached,
       stop: vi.fn(async () => {}),
     });
@@ -193,7 +193,7 @@ describe("pw-session connection scoping", () => {
     expect(onAutomationAttached).toHaveBeenCalledTimes(2);
     expect(browser.browserSessionSend).toHaveBeenNthCalledWith(2, "Browser.setDownloadBehavior", {
       behavior: "allow",
-      downloadPath: "/home/sandbox/.chrome/Easy Downloads/session",
+      downloadPath: "/home/sandbox/.chrome/PlayerOne Downloads/session",
     });
     expect(browser.browserSessionDetach).not.toHaveBeenCalled();
   });
@@ -210,7 +210,7 @@ describe("pw-session connection scoping", () => {
       mode: "local",
       noVncPort: 6080,
       cdpUrl: "http://127.0.0.1:9222",
-      downloadDir: "/profile/Easy Downloads/session",
+      downloadDir: "/profile/PlayerOne Downloads/session",
       onAutomationAttached,
       stop: vi.fn(async () => {}),
     });

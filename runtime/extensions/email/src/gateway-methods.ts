@@ -5,7 +5,7 @@
 // runtime would be a second implementation to keep in step, and the first time
 // the two disagreed the dry run would start lying about the live filter.
 
-import type { EasyPluginApi } from "easy/plugin-sdk/core";
+import type { PlayerOnePluginApi } from "player-one/plugin-sdk/core";
 import { parseEmailChannelConfigLenient, resolveAccount } from "./accounts.js";
 import { dryRunFilters, type DryRunMessageInput } from "./inbound/dry-run.js";
 import type { EmailChannelConfig } from "./types.js";
@@ -50,7 +50,7 @@ function readEmailChannelConfig(cfg: unknown): EmailChannelConfig {
   return parseEmailChannelConfigLenient(email).config;
 }
 
-export function registerEmailGatewayMethods(api: EasyPluginApi): void {
+export function registerEmailGatewayMethods(api: PlayerOnePluginApi): void {
   api.registerGatewayMethod("channels.email.filters.test", async ({ params, respond }) => {
     try {
       const input = params ?? {};

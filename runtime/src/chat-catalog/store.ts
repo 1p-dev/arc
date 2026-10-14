@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { closeEasyDb, getEasyDb, runEasyDbWrite, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, runPlayerOneDbWrite, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
 import { DEFAULT_PROJECT_ID, ENGRAM_AGENT_ID } from "../projects/types.js";
 import { chatKindSqlCase } from "../sessions/session-kind.js";
@@ -466,19 +466,19 @@ function recordToImportEntry(record: ChatRecord): ChatImportEntry {
   return entry;
 }
 
-/** Shared easy.db handle for the in-tree plugin's proven session-index SQL. */
+/** Shared 1p.db handle for the in-tree plugin's proven session-index SQL. */
 export function getChatCatalogDb(): DatabaseSync {
-  return getEasyDb();
+  return getPlayerOneDb();
 }
 
-/** Test-only override shared with the runtime easy.db lifecycle. */
+/** Test-only override shared with the runtime 1p.db lifecycle. */
 export function setChatCatalogDbPathForTests(file: string | null): void {
-  setEasyDbPathForTests(file);
+  setPlayerOneDbPathForTests(file);
 }
 
 /** Test-only close used before removing a temporary SQLite database. */
 export function closeChatCatalogDbForTests(): void {
-  closeEasyDb();
+  closePlayerOneDb();
 }
 
 export function getChat(sessionKeyValue: string): ChatRecord | null {
@@ -836,7 +836,7 @@ export type ExternalUserActivityInput = {
 /**
  * Record a genuine external-user ingress on one exact canonical session.
  *
- * The unconditional per-turn write on `easy.db`: every inbound message from an
+ * The unconditional per-turn write on `1p.db`: every inbound message from an
  * external user -- webchat `chat.send`, the `agent` RPC, a telephony call's
  * first turn -- lands one upsert here before anything else happens. The 0.3.194
  * lane named it as one of the two per-turn writes still on the connection's
@@ -875,7 +875,7 @@ export function recordExternalUserActivity(input: ExternalUserActivityInput): Pr
     throw new Error("chat_external_user_activity_time_invalid");
   }
   const activityAt = new Date(activityAtMs).toISOString();
-  return runEasyDbWrite(() => {
+  return runPlayerOneDbWrite(() => {
     getChatCatalogDb()
       .prepare(
         `INSERT INTO session_index

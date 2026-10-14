@@ -2,7 +2,7 @@
 name: content-thought-leadership-writer
 parent: content-core
 description: Build a brand's defensible POV — executive bylines, original-data positions, and authority that gets cited, not just published.
-metadata: {"easy":{"emoji":"📚","always":false}}
+metadata: {"player-one":{"emoji":"📚","always":false}}
 disable-model-invocation: true
 ---
 

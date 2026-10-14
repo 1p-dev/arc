@@ -1,4 +1,4 @@
-import type { BaseProbeResult } from "easy/plugin-sdk/channel-contract";
+import type { BaseProbeResult } from "player-one/plugin-sdk/channel-contract";
 import { signalCheck, signalRpcRequest } from "./client.js";
 
 export type SignalProbe = BaseProbeResult & {

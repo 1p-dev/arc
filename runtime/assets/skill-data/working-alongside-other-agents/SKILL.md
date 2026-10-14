@@ -5,7 +5,7 @@ description: "How to work as one helper among several on a shared effort. Load w
 tier: core
 tags: [helper, worker, parallel, collaboration, collision, verification, reporting, delegation, teammate]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F91D"
 disable-model-invocation: true
 ---

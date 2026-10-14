@@ -1,4 +1,4 @@
-import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import { curatedModelDefinitionsForProvider, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 
 export const NVIDIA_PROVIDER_ID = "nvidia";
 export const NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";

@@ -488,7 +488,7 @@ export function foldRetryCandidatePaths(files: readonly FoldUnindexedFile[]): st
  * The sweep's output, held on the process rather than in module scope.
  *
  * Same reason as the Fold client's own state: plugin code reaches these modules
- * through `easy/plugin-sdk/*`, which the loader evaluates in a second graph, and
+ * through `player-one/plugin-sdk/*`, which the loader evaluates in a second graph, and
  * two module scopes would give the sweep one cache and a reader the other --
  * the reader would then answer "never checked" forever.
  */
@@ -499,7 +499,7 @@ type FoldUnindexedCacheState = {
 };
 
 const state = resolveGlobalSingleton<FoldUnindexedCacheState>(
-  Symbol.for("easy.knowledge.fold-unindexed.cache"),
+  Symbol.for("player-one.knowledge.fold-unindexed.cache"),
   () => ({
     entries: new Map(),
     lastSweepAt: null,

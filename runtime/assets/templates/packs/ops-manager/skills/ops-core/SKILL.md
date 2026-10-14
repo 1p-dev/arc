@@ -1,7 +1,7 @@
 ---
 name: ops-core
 description: "The always-applies operations method — the gates, invariants, and order every studio-ops engagement runs on, whatever the branch."
-metadata: {"easy": {"emoji": "🏭", "always": false}}
+metadata: {"player-one": {"emoji": "🏭", "always": false}}
 disable-model-invocation: true
 ---
 

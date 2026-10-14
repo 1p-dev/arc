@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createConfigIO } from "./io.js";
 import { REDACTED_SENTINEL } from "./redact-snapshot.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 import { isConfigWriteConflictError } from "./write-transaction.js";
 
 describe("config io write", () => {
@@ -22,7 +22,7 @@ describe("config io write", () => {
   }
 
   beforeAll(async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-config-io-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-config-io-"));
   });
 
   afterAll(async () => {
@@ -35,7 +35,7 @@ describe("config io write", () => {
     env?: NodeJS.ProcessEnv;
     logger?: { warn: (msg: string) => void; error: (msg: string) => void };
   }) {
-    const configPath = path.join(params.home, ".openclaw", "openclaw.json");
+    const configPath = path.join(params.home, ".1p", "1p.json");
     await fs.mkdir(path.dirname(configPath), { recursive: true });
     await fs.writeFile(configPath, JSON.stringify(params.initialConfig, null, 2), "utf-8");
 
@@ -195,7 +195,7 @@ describe("config io write", () => {
         error: vi.fn(),
       },
     });
-    const auditPath = path.join(params.home, ".openclaw", "logs", "config-audit.jsonl");
+    const auditPath = path.join(params.home, ".1p", "logs", "config-audit.jsonl");
     const next = structuredClone(snapshot.config);
     const gateway = next.gateway && typeof next.gateway === "object" ? (next.gateway as Record<string, unknown>) : {};
     next.gateway = {
@@ -263,7 +263,7 @@ describe("config io write", () => {
     "strips world access from a world-writable state dir on write without touching the group octet",
     async () => {
       await withSuiteHome(async (home) => {
-        const stateDir = path.join(home, ".openclaw");
+        const stateDir = path.join(home, ".1p");
         await fs.mkdir(stateDir, { recursive: true, mode: 0o777 });
         await fs.chmod(stateDir, 0o777);
 
@@ -292,20 +292,20 @@ describe("config io write", () => {
         logger: silentLogger,
       });
 
-      const invalidConfig: EasyConfig = {
+      const invalidConfig: PlayerOneConfig = {
         channels: {
           telegram: {
             dmPolicy: "open",
             allowFrom: [],
           },
         },
-      } satisfies EasyConfig;
+      } satisfies PlayerOneConfig;
 
       await expect(io.writeConfigFile(invalidConfig)).rejects.toThrow(
-        "openclaw config set channels.telegram.allowFrom '[\"*\"]'",
+        "1p config set channels.telegram.allowFrom '[\"*\"]'",
       );
       await expect(io.writeConfigFile(invalidConfig)).rejects.toThrow(
-        'openclaw config set channels.telegram.dmPolicy "pairing"',
+        '1p config set channels.telegram.dmPolicy "pairing"',
       );
     });
   });
@@ -343,14 +343,14 @@ describe("config io write", () => {
 
   // The only case in this file that is a genuine FIRST write: `withSuiteHome`
   // hands back a barren home, where every sibling case seeds
-  // `.openclaw/openclaw.json` through `writeConfigAndCreateIo` first. Since
-  // 03652c89d ("feat(canon): [BEHAVIOUR] fresh installs are born on the Easy
-  // names") a first write on a barren home creates `.easy/easy.json`; the
+  // `.1p/1p.json` through `writeConfigAndCreateIo` first. Since
+  // 03652c89d ("feat(canon): [BEHAVIOUR] fresh installs are born on the Player One
+  // names") a first write on a barren home creates `.1p/1p.json`; the
   // twenty seeded cases around it are the standing control that an existing
   // old-named install still resolves and is written on its old name.
   it("does not mutate caller config when unsetPaths is applied on first write", async () => {
     await withSuiteHome(async (home) => {
-      const configPath = path.join(home, ".easy", "easy.json");
+      const configPath = path.join(home, ".1p", "1p.json");
       const io = createConfigIO({
         env: {} as NodeJS.ProcessEnv,
         homedir: () => home,
@@ -526,7 +526,7 @@ describe("config io write", () => {
 
   it("keeps env refs in arrays when appending entries", async () => {
     await withSuiteHome(async (home) => {
-      const configPath = path.join(home, ".openclaw", "openclaw.json");
+      const configPath = path.join(home, ".1p", "1p.json");
       await fs.mkdir(path.dirname(configPath), { recursive: true });
       await fs.writeFile(
         configPath,
@@ -675,12 +675,12 @@ describe("config io write", () => {
         env: {
           HOME: "undefined",
           USERPROFILE: "null",
-          EASY_HOME: "undefined",
+          PLAYER_ONE_HOME: "undefined",
         } as NodeJS.ProcessEnv,
       });
       expect(lines.length).toBeGreaterThan(0);
-      await expect(fs.stat(path.join(home, ".openclaw", "logs", "config-audit.jsonl"))).resolves.toBeDefined();
-      await expect(fs.stat(path.resolve("undefined", ".openclaw", "logs", "config-audit.jsonl"))).rejects.toThrow();
+      await expect(fs.stat(path.join(home, ".1p", "logs", "config-audit.jsonl"))).resolves.toBeDefined();
+      await expect(fs.stat(path.resolve("undefined", ".1p", "logs", "config-audit.jsonl"))).rejects.toThrow();
     });
   });
 
@@ -691,9 +691,9 @@ describe("config io write", () => {
         initialConfig: { gateway: { mode: "local" } },
         gatewayPatch: { bind: "loopback" },
         env: {
-          EASY_WATCH_MODE: "1",
-          EASY_WATCH_SESSION: "watch-session-1",
-          EASY_WATCH_COMMAND: "gateway --force",
+          PLAYER_ONE_WATCH_MODE: "1",
+          PLAYER_ONE_WATCH_SESSION: "watch-session-1",
+          PLAYER_ONE_WATCH_COMMAND: "gateway --force",
         } as NodeJS.ProcessEnv,
       });
       expect(last.watchMode).toBe(true);

@@ -19,7 +19,7 @@ export interface ScheduledTaskAdapter {
  *
  * The gateway installs it when it builds its cron service
  * (`installBackupAdapters`), and the packer, applier and fresh check read it. The plugin registers those handlers through
- * `easy/plugin-sdk/easy-backup`, so handler and reader can land in different
+ * `player-one/plugin-sdk/player-one-backup`, so handler and reader can land in different
  * module graphs: split, the reader would find no adapter and a scheduled-task
  * export would refuse with "unavailable" while the boot log said the host had
  * wired one.
@@ -28,7 +28,7 @@ interface ScheduledTaskAdapterSlot {
   adapter: ScheduledTaskAdapter | null;
 }
 
-const ADAPTER_SLOT = Symbol.for("easy.backup.scheduled-task-adapter");
+const ADAPTER_SLOT = Symbol.for("player-one.backup.scheduled-task-adapter");
 
 function adapterState(): ScheduledTaskAdapterSlot {
   return resolveGlobalSingleton<ScheduledTaskAdapterSlot>(ADAPTER_SLOT, () => ({

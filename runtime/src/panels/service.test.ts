@@ -43,8 +43,8 @@ const agent = { actor: "agent" as const, workspace: { agentId: "main", sessionKe
 const operator = { actor: "operator" as const };
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-panels-"));
-  setChatCatalogDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-panels-"));
+  setChatCatalogDbPathForTests(join(directory, "1p.db"));
   sessionIndexOnStart({ sessionKey: KEY, sessionId: "sess-1", agentId: "main" });
   root = join(directory, "ws");
   outside = join(directory, "outside");

@@ -11,7 +11,7 @@ import type { ChannelAccountSnapshot } from "../../channels/plugins/types.js";
 import { resolveCommandSecretRefsViaGateway } from "../../cli/command-secret-gateway.js";
 import { getChannelsCommandSecretTargetIds } from "../../cli/command-secret-targets.js";
 import { withProgress } from "../../cli/progress.js";
-import { type EasyConfig, readConfigFileSnapshot } from "../../config/config.js";
+import { type PlayerOneConfig, readConfigFileSnapshot } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { collectChannelStatusIssues } from "../../infra/channels-status-issues.js";
 import { formatTimeAgo } from "../../infra/format-time/format-relative.ts";
@@ -193,9 +193,9 @@ export function formatGatewayChannelsStatusLines(payload: Record<string, unknown
 }
 
 export async function formatConfigChannelsStatusLines(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   meta: { path?: string; mode?: "local" | "remote" },
-  opts?: { sourceConfig?: EasyConfig },
+  opts?: { sourceConfig?: PlayerOneConfig },
 ): Promise<string[]> {
   const lines: string[] = [];
   lines.push(theme.warn("Gateway not reachable; showing config-only status."));

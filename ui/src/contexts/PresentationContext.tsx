@@ -27,8 +27,8 @@ const PresentationContext = createContext<Presentation>(NO_PRESENTATION);
  * chrome for a chat with no app shell in it. Re-deriving it made every URL the
  * chat rewrites for itself -- `/chat/main` -> `/chat`, then the first message's
  * move to the session path -- silently end the compact presentation: the shell
- * came back inside a frameless Rider window and the window's surface flipped
- * from `rider-desktop` back to `webchat`, detaching a viewer that had not gone
+ * came back inside a frameless Sidekick window and the window's surface flipped
+ * from `sidekick-desktop` back to `webchat`, detaching a viewer that had not gone
  * anywhere. Holding it also means a client-side move off the chat routes keeps
  * the compact shell, which is right for a window that has no way to navigate:
  * anything it opens is still that one window.
@@ -59,7 +59,7 @@ const PresentationSearchContext = createContext<string>("");
  * document. A navigation that dropped the presentation parameters (a site
  * component calling `navigate("/chat/...")` with no idea it is inside the side
  * panel) can be put back on the panel's route with them carried again, which
- * is what RiderRouteGuard does.
+ * is what SidekickRouteGuard does.
  */
 export function usePresentationSearch(): string {
   return useContext(PresentationSearchContext);

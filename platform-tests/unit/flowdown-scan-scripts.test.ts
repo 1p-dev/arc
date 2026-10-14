@@ -10,7 +10,7 @@
  * this before `flow_build` and refuse the build on any error-severity finding.
  * So `passed` is the contract, and each detector is the reason `passed` is ever
  * false. It exists because of one live incident (zendesk-draft-replies on mai,
- * 2026-05-16): helper scripts carried `/home/node/.openclaw/skills/zendesk/scripts/zd`
+ * 2026-05-16): helper scripts carried `/home/node/.1p/skills/zendesk/scripts/zd`
  * from another tenant's container, smoke short-circuited on fixtures, and the
  * first real run crashed. Each pin below is one half of that incident.
  *
@@ -205,7 +205,7 @@ describe("flowdown_scan_scripts: the four detectors", () => {
    * zendesk flow never got to make.
    */
   it("flags an external skill reference and names the skill in the suggestion", async () => {
-    const findings = await only('ZD="$HOME/.openclaw/skills/zendesk/scripts/zd"\n');
+    const findings = await only('ZD="$HOME/.1p/skills/zendesk/scripts/zd"\n');
     const skill = findings.find((f) => f.kind === "external_skill_ref");
     expect(skill).toBeDefined();
     expect(skill!.severity).toBe("error");

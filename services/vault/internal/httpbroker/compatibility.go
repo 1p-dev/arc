@@ -29,7 +29,7 @@ import (
 	"github.com/1p-dev/1p/services/vault/internal/opaque"
 )
 
-const proxyCredentialUser = "easy-vault"
+const proxyCredentialUser = "player-one-vault"
 
 type CertificateAuthority struct {
 	certificate *x509.Certificate
@@ -56,7 +56,7 @@ func NewCertificateAuthority(now time.Time, expiresAt time.Time) (*CertificateAu
 	if err != nil {
 		return nil, err
 	}
-	certificate := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Easy Vault Compatibility CA"},
+	certificate := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Player One Vault Compatibility CA"},
 		NotBefore: now.Add(-time.Minute), NotAfter: expiresAt, IsCA: true, BasicConstraintsValid: true,
 		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
 	der, err := x509.CreateCertificate(rand.Reader, certificate, certificate, &key.PublicKey, key)
@@ -174,7 +174,7 @@ func (p *CompatibilityProxy) Close() error {
 
 func (p *CompatibilityProxy) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 	if !p.authenticate(request) {
-		writer.Header().Set("Proxy-Authenticate", `Basic realm="easy-vault"`)
+		writer.Header().Set("Proxy-Authenticate", `Basic realm="player-one-vault"`)
 		http.Error(writer, "proxy authentication required", http.StatusProxyAuthRequired)
 		return
 	}

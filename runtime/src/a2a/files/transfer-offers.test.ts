@@ -17,8 +17,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
-import { getEasyDb } from "../../easy-db/database.js";
+import { resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { workspaceCreate } from "../../workspaces/manager.js";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { ensureA2aLocalChat } from "../conversation/local-chat.js";
@@ -53,7 +53,7 @@ import { encodeA2aTransferSourceRef } from "./transfer-storage.js";
 
 const HOST_AGENT = "transfer-offers-host";
 const PEERS = [createA2aTestKeys(), createA2aTestKeys()];
-const ENV_NAMES = ["EASY_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "EASY_TEST_HARNESS_PROVIDER"] as const;
+const ENV_NAMES = ["PLAYER_ONE_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "PLAYER_ONE_TEST_HARNESS_PROVIDER"] as const;
 
 let env: A2aTestEnvironment;
 let peerServer: Server;
@@ -67,10 +67,10 @@ const previousEnv = new Map<string, string | undefined>();
 beforeEach(async () => {
   env = createA2aTestEnvironment("a2a-transfer-offers-");
   env.writeAgentsConfig([{ id: "main", default: true }, { id: HOST_AGENT }]);
-  getEasyDb();
+  getPlayerOneDb();
   adapters = [];
   // A workspace is PROVISIONED below. Refuse unless it falls inside the throwaway home.
-  const workspaces = path.resolve(resolveEasyWorkspacesDir());
+  const workspaces = path.resolve(resolvePlayerOneWorkspacesDir());
   const tempRoots = [path.resolve(os.tmpdir()), fs.realpathSync.native(os.tmpdir())];
   if (!tempRoots.some((temp) => workspaces.startsWith(`${temp}${path.sep}`))) {
     throw new Error("the workspaces root is not under the temp directory; refusing to provision anything here");
@@ -91,9 +91,9 @@ beforeEach(async () => {
   for (const name of ENV_NAMES) {
     previousEnv.set(name, process.env[name]);
   }
-  process.env.EASY_GATEWAY_PUBLIC_URL = origin;
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = origin;
   process.env[A2A_TWO_INSTANCE_TEST_ENV] = "1000";
-  process.env.EASY_TEST_HARNESS_PROVIDER = "1";
+  process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
 });
 
 afterEach(async () => {
@@ -268,10 +268,10 @@ describe("offering a set out of a conversation", () => {
     expect(sets).toHaveLength(1);
     expect(sets[0].artifactId).toBe(made.offer.setId);
     expect(sets[0].part).toEqual({
-      filename: "easy-transfer-manifest.json",
+      filename: "player-one-transfer-manifest.json",
       mediaType: "application/json",
       url: made.offer.manifestUrl,
-      metadata: { "easy.a2a": { transfer: made.offer } },
+      metadata: { "player-one.a2a": { transfer: made.offer } },
     });
     // Asked again, it is offered again: a reconnect and the late pull are handed the same set.
     expect(transfer.unansweredOffers(conversation.contextKey)).toHaveLength(1);
@@ -284,7 +284,7 @@ describe("offering a set out of a conversation", () => {
     expect(part.content).toEqual({ $case: "url", value: made.offer.manifestUrl });
     expect(a2aSdkFileParts([part])).toEqual([
       {
-        name: "easy-transfer-manifest.json",
+        name: "player-one-transfer-manifest.json",
         mediaType: "application/json",
         uri: made.offer.manifestUrl,
         offer: made.offer,
@@ -313,7 +313,7 @@ describe("offering a set out of a conversation", () => {
     try {
       const routeOrigin = `http://127.0.0.1:${(route.address() as AddressInfo).port}`;
       // The origin a peer's signature is checked against is the one this route answers on.
-      process.env.EASY_GATEWAY_PUBLIC_URL = routeOrigin;
+      process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = routeOrigin;
       const made = await transfer.offer({ contextKey: conversation.contextKey, files: [shared("kb/a.txt", "a")] });
       if (!made.ok) {
         throw new Error(`refused: ${made.reason}`);
@@ -377,7 +377,7 @@ describe("offering a set out of a conversation", () => {
     const sets = after.unansweredOffers(conversation.contextKey);
     expect(sets.map((set) => set.artifactId)).toEqual([made.offer.setId]);
     expect(sets[0].part).toEqual(before.unansweredOffers(conversation.contextKey)[0].part);
-    expect(sets[0].part).toMatchObject({ metadata: { "easy.a2a": { transfer: made.offer } } });
+    expect(sets[0].part).toMatchObject({ metadata: { "player-one.a2a": { transfer: made.offer } } });
   });
 });
 

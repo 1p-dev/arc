@@ -2,7 +2,7 @@
 name: redline-boilerplate-governing
 parent: redline-core
 description: "The 'boilerplate' that decides who wins — governing law vs venue, arbitration & class-waiver (and the mass-arbitration backfire), force majeure, notices, severability, and entire-agreement vs anti-reliance. The deep traps the back-of-the-contract clauses hide."
-metadata: {"easy": {"emoji": "🧭", "always": false}}
+metadata: {"player-one": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

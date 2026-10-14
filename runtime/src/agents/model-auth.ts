@@ -1,7 +1,7 @@
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import { formatCliCommand } from "../cli/command-format.js";
-import { getRuntimeConfigSourceSnapshot, type EasyConfig } from "../config/config.js";
+import { getRuntimeConfigSourceSnapshot, type PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderAuthMode, ModelProviderConfig } from "../config/types.js";
 import { coerceSecretRef } from "../config/types.secrets.js";
 import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
@@ -52,7 +52,7 @@ function resolveEnvCredentialMode(source: string): "api-key" | "oauth" | "token"
   return upper.includes("TOKEN") ? "token" : "api-key";
 }
 
-function resolveProviderConfig(cfg: EasyConfig | undefined, provider: string): ModelProviderConfig | undefined {
+function resolveProviderConfig(cfg: PlayerOneConfig | undefined, provider: string): ModelProviderConfig | undefined {
   const providers = cfg?.models?.providers ?? {};
   const direct = providers[provider] as ModelProviderConfig | undefined;
   if (direct) {
@@ -69,7 +69,7 @@ function resolveProviderConfig(cfg: EasyConfig | undefined, provider: string): M
   );
 }
 
-function describeUnresolvedProviderApiKeyRef(cfg: EasyConfig | undefined, provider: string): string | undefined {
+function describeUnresolvedProviderApiKeyRef(cfg: PlayerOneConfig | undefined, provider: string): string | undefined {
   const runtimeSource = getRuntimeConfigSourceSnapshot();
   const sourceConfig = resolveProviderConfig(runtimeSource ?? undefined, provider) ? (runtimeSource ?? undefined) : cfg;
   const sourceProvider = resolveProviderConfig(sourceConfig, provider);
@@ -83,7 +83,7 @@ function describeUnresolvedProviderApiKeyRef(cfg: EasyConfig | undefined, provid
   return `Configured API key secret reference "${ref.source}:${ref.provider}:${ref.id}" is unresolved.`;
 }
 
-export function getCustomProviderApiKey(cfg: EasyConfig | undefined, provider: string): string | undefined {
+export function getCustomProviderApiKey(cfg: PlayerOneConfig | undefined, provider: string): string | undefined {
   const entry = resolveProviderConfig(cfg, provider);
   return normalizeOptionalSecretInput(entry?.apiKey);
 }
@@ -94,7 +94,7 @@ type ResolvedCustomProviderApiKey = {
 };
 
 export function resolveUsableCustomProviderApiKey(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   provider: string;
   env?: NodeJS.ProcessEnv;
 }): ResolvedCustomProviderApiKey | null {
@@ -126,7 +126,7 @@ export function resolveUsableCustomProviderApiKey(params: {
 }
 
 export function hasUsableCustomProviderApiKey(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   provider: string,
   env?: NodeJS.ProcessEnv,
 ): boolean {
@@ -145,7 +145,7 @@ export function hasUsableCustomProviderApiKey(
  * OAuth (stored under "openai-codex") correctly does NOT count as auth for
  * "openai".
  */
-export function hasStaticProviderAuth(params: { provider: string; cfg?: EasyConfig; agentDir?: string }): boolean {
+export function hasStaticProviderAuth(params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string }): boolean {
   if (params.provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
     return true;
   }
@@ -175,7 +175,7 @@ export function hasStaticProviderAuth(params: { provider: string; cfg?: EasyConf
   return listProfilesForProvider(store, params.provider).length > 0;
 }
 
-function resolveProviderAuthOverride(cfg: EasyConfig | undefined, provider: string): ModelProviderAuthMode | undefined {
+function resolveProviderAuthOverride(cfg: PlayerOneConfig | undefined, provider: string): ModelProviderAuthMode | undefined {
   const entry = resolveProviderConfig(cfg, provider);
   const auth = entry?.auth;
   if (auth === "api-key" || auth === "aws-sdk" || auth === "oauth" || auth === "token") {
@@ -218,7 +218,7 @@ function isCustomLocalProviderConfig(providerConfig: ModelProviderConfig): boole
 }
 
 function resolveSyntheticLocalProviderAuth(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   provider: string;
 }): ResolvedProviderAuth | null {
   const providerConfig = resolveProviderConfig(params.cfg, params.provider);
@@ -358,7 +358,7 @@ export function hasVaultCutoverForProvider(
 // A connection's credential lives in auth-profiles, never in curated-models.ts.
 export async function resolveApiKeyForProvider(params: {
   provider: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   profileId?: string;
   preferredProfile?: string;
   store?: AuthProfileStore;
@@ -372,7 +372,7 @@ export async function resolveApiKeyForProvider(params: {
   if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
     return {
       apiKey: TEST_HARNESS_API_KEY, // secret-scan-ok: inert loopback fixture
-      source: "env-gated Easy test harness",
+      source: "env-gated Player One test harness",
       mode: "api-key",
     };
   }
@@ -532,7 +532,7 @@ export async function resolveApiKeyForProvider(params: {
       `No API key found for provider "${provider}".`,
       ...(configuredRefProblem ? [configuredRefProblem] : []),
       `Auth store: ${authStorePath} (agentDir: ${resolvedAgentDir}).`,
-      `Configure auth for this agent (${formatCliCommand("openclaw agents add <id>")}) or copy auth-profiles.json from the main agentDir.`,
+      `Configure auth for this agent (${formatCliCommand("1p agents add <id>")}) or copy auth-profiles.json from the main agentDir.`,
     ].join(" "),
   );
 }
@@ -544,7 +544,7 @@ export type { EnvApiKeyResult } from "./model-auth-env.js";
 
 export function resolveModelAuthMode(
   provider?: string,
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
   store?: AuthProfileStore,
 ): ModelAuthMode | undefined {
   const resolved = provider?.trim();
@@ -602,7 +602,7 @@ export function resolveModelAuthMode(
 
 export async function hasAvailableAuthForProvider(params: {
   provider: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   preferredProfile?: string;
   store?: AuthProfileStore;
   agentDir?: string;
@@ -657,7 +657,7 @@ export async function hasAvailableAuthForProvider(params: {
 
 export async function getApiKeyForModel(params: {
   model: Model<Api>;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   profileId?: string;
   preferredProfile?: string;
   store?: AuthProfileStore;

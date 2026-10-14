@@ -22,9 +22,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { getRuntimeConfigSnapshot } from "../config/io.js";
-import { getEasyBuildInfo } from "../platform/build-info.js";
+import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { updateDbPath } from "../update-gate/db.js";
-import type { EasyMigration, EasyMigrationLogger } from "./types.js";
+import type { PlayerOneMigration, PlayerOneMigrationLogger } from "./types.js";
 
 export const UPDATE_DB_VERSION_NORMALISE_ID = "2026-08-28-update-db-version-normalise";
 
@@ -68,12 +68,12 @@ export function createUpdateDbVersionNormaliseMigration(
     now?: () => Date;
     resolveDbPath?: () => string | null;
   } = {},
-): EasyMigration {
-  const currentVersion = deps.currentVersion ?? (() => getEasyBuildInfo().version);
+): PlayerOneMigration {
+  const currentVersion = deps.currentVersion ?? (() => getPlayerOneBuildInfo().version);
   const now = deps.now ?? (() => new Date());
   const resolveDbPath = deps.resolveDbPath ?? resolveUpdateDbPath;
 
-  const inTargetShape = (log?: EasyMigrationLogger): boolean => {
+  const inTargetShape = (log?: PlayerOneMigrationLogger): boolean => {
     const dbPath = resolveDbPath();
     if (!dbPath) {
       log?.warn("no runtime config snapshot: the update db cannot be located, nothing to convert");
@@ -113,4 +113,4 @@ export function createUpdateDbVersionNormaliseMigration(
   };
 }
 
-export const migration: EasyMigration = createUpdateDbVersionNormaliseMigration();
+export const migration: PlayerOneMigration = createUpdateDbVersionNormaliseMigration();

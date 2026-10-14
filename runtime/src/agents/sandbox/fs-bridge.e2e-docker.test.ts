@@ -30,12 +30,12 @@ describe("sandbox fs bridge docker e2e", () => {
       return;
     }
 
-    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-fsbridge-e2e-"));
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-fsbridge-e2e-"));
     const workspaceDir = path.join(stateDir, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });
 
     const suffix = `${process.pid}-${Date.now()}`;
-    const containerName = `easy-fsbridge-${suffix}`.slice(0, 63);
+    const containerName = `player-one-fsbridge-${suffix}`.slice(0, 63);
 
     try {
       const sandbox = createSandboxTestContext({
@@ -47,7 +47,7 @@ describe("sandbox fs bridge docker e2e", () => {
         },
         dockerOverrides: {
           image: DEFAULT_SANDBOX_IMAGE,
-          containerPrefix: "easy-fsbridge-",
+          containerPrefix: "player-one-fsbridge-",
           user: "",
         },
       });

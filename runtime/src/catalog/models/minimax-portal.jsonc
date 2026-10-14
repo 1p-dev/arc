@@ -2,7 +2,7 @@
 // monthly Token Plan, so every row costs 0. The plan connects with a Subscription Key (`sk-cp-...`) or MiniMax's
 // browser sign-in. The key "Is used for Token Plan subscriptions and purchased Credits" and pay-as-you-go keys "cannot"
 // stand in for it (https://platform.minimax.io/docs/token-plan/faq). The sign-in is filed under the Token Plan
-// (https://platform.minimax.io/docs/token-plan/openclaw); that it draws the plan's quota is implied there, not stated.
+// (https://platform.minimax.io/docs/token-plan/player-one); that it draws the plan's quota is implied there, not stated.
 //
 // Hosts: the plan uses the same Anthropic-compatible base URLs as pay as you go, global https://api.minimax.io/anthropic
 // and China https://api.minimax.cn/anthropic (https://platform.minimax.io/docs/token-plan/claude-code).

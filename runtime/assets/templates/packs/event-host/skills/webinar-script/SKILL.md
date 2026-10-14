@@ -2,7 +2,7 @@
 name: webinar-script
 parent: webinar-core
 description: "Write the live presentation script: a stat-plus-promise hook, epiphany-bridge stories that withhold the how, and a permission-question transition the offer answers."
-metadata: {"easy": {"emoji": "🎤", "always": false}}
+metadata: {"player-one": {"emoji": "🎤", "always": false}}
 disable-model-invocation: true
 ---
 

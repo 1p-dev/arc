@@ -51,12 +51,12 @@ import { forgeContextBus } from "@/components/right-panel/forgeContextBus";
 import { appendSiteMarker } from "@/site-assist/site-marker";
 import { getWorkspaceToolPanelIntent } from "./workspace-tool-routing";
 import {
-  riderAgentPreview,
-  riderPreviewDestination,
-  riderWorkspaceFileUrl,
-  type RiderPreviewSource,
-} from "@/lib/rider-preview";
-import { buildRiderViewerUrl } from "@/lib/rider-viewer";
+  sidekickAgentPreview,
+  sidekickPreviewDestination,
+  sidekickWorkspaceFileUrl,
+  type SidekickPreviewSource,
+} from "@/lib/sidekick-preview";
+import { buildSidekickViewerUrl } from "@/lib/sidekick-viewer";
 // The chip's icon and the opener's choice of tab kind share one rule (a name with an extension is a file).
 import { isFlowFilePath, looksLikeFilePath } from "@/lib/workspace-link-kind";
 import { withPreviewCacheBuster } from "@/components/right-panel/preview-url";
@@ -130,8 +130,8 @@ interface ChatArtifactWorkspaceProps {
   /** Remove the right panel and its keyboard shortcut from this chat surface. */
   hideRightPanel?: boolean;
   /** Open file previews in a window of their own instead of in the right
-   *  panel. The Easy Rider side panel sets this: 460 px has no room for a pane
-   *  beside the chat, so a preview opens `/rider/view` with `window.open` --
+   *  panel. The Sidekick side panel sets this: 460 px has no room for a pane
+   *  beside the chat, so a preview opens `/sidekick/view` with `window.open` --
    *  which the companion turns into a native viewer window -- and a kind no
    *  viewer can show leaves for the default browser (SIDEBAR.md, "Previews"). */
   previewsInWindow?: boolean;
@@ -768,10 +768,10 @@ function ChatArtifactWorkspaceView({
     }
   }, [pushFlowdownSubflow, popFlowdownSubflow, navigate, onPageNavigate, nextWorkspaceRequestKey, setWorkspaceTarget, signalWorkspaceActivity, hasTabs]);
 
-  // ---- Easy Rider side panel previews (SIDEBAR.md, "Previews") -----------
+  // ---- Sidekick side panel previews (SIDEBAR.md, "Previews") -----------
   // A 460 px panel has no room for the chat's right-hand pane, and the operator
   // ruled that a preview there is its OWN window rather than anything drawn
-  // over the panel: the page opens `/rider/view?...` and the companion turns
+  // over the panel: the page opens `/sidekick/view?...` and the companion turns
   // that one path into a native window holding a web view of just that item, so
   // resize, maximise, full screen and close come from the operating system.
   //
@@ -780,15 +780,15 @@ function ChatArtifactWorkspaceView({
   // loaded, because an awaited round trip between a click and a `window.open`
   // is exactly what a popup blocker and the companion's new-window rule both
   // refuse.
-  const openRiderViewer = useCallback((source: RiderPreviewSource) => {
-    const url = buildRiderViewerUrl(source, window.location.search);
+  const openSidekickViewer = useCallback((source: SidekickPreviewSource) => {
+    const url = buildSidekickViewerUrl(source, window.location.search);
     if (!url) return;
     window.open(url, "_blank");
   }, []);
 
   const handleImagePreviewOpen = useCallback((target: { url: string; fileName?: string }) => {
-    openRiderViewer({ kind: "image", url: target.url, fileName: target.fileName });
-  }, [openRiderViewer]);
+    openSidekickViewer({ kind: "image", url: target.url, fileName: target.fileName });
+  }, [openSidekickViewer]);
 
   // The one case that cannot be synchronous: a kind no viewer can show leaves
   // for the default browser, and that window carries no token, so the file has
@@ -796,7 +796,7 @@ function ChatArtifactWorkspaceView({
   // than the network, and the panel's web view hands `window.open` to the
   // companion rather than to a popup blocker.
   const openWorkspaceFileInBrowser = useCallback((workspaceId: string, path: string) => {
-    const url = riderWorkspaceFileUrl(gw?.httpBaseUrl ?? "", workspaceId, path);
+    const url = sidekickWorkspaceFileUrl(gw?.httpBaseUrl ?? "", workspaceId, path);
     if (!url || !gw) return;
     void gw.signedUrl(url).then((signed) => {
       window.open(signed, "_blank");
@@ -804,19 +804,19 @@ function ChatArtifactWorkspaceView({
   }, [gw]);
 
   // Where one preview goes in the panel: the viewer window for anything it
-  // can show, the default browser for the rest (`riderPreviewDestination`
+  // can show, the default browser for the rest (`sidekickPreviewDestination`
   // owns the rule). Every way a preview opens in the panel comes through
   // here -- a click on a file, a `workspace://` or `preview-url://` link, a
   // tab the agent opened -- so the surface that draws it is decided once.
-  const openRiderPreview = useCallback((source: RiderPreviewSource) => {
-    if (riderPreviewDestination(source) === "viewer") {
-      openRiderViewer(source);
+  const openSidekickPreview = useCallback((source: SidekickPreviewSource) => {
+    if (sidekickPreviewDestination(source) === "viewer") {
+      openSidekickViewer(source);
     } else if (source.kind === "workspace") {
       openWorkspaceFileInBrowser(source.workspaceId, source.path);
     } else if (source.kind === "url") {
       window.open(source.url, "_blank");
     }
-  }, [openRiderViewer, openWorkspaceFileInBrowser]);
+  }, [openSidekickViewer, openWorkspaceFileInBrowser]);
 
   // A tab the agent opens has no click behind it, and the panel draws no tabs
   // because there is no room for them. So the panel watches the visible tab and
@@ -835,7 +835,7 @@ function ChatArtifactWorkspaceView({
     // The agent shows things in tabs now (planning/panels); the panel's
     // viewer window follows the visible tab.
     const tab = panels.activeTab;
-    const wanted = riderAgentPreview({
+    const wanted = sidekickAgentPreview({
       tool: tab?.kind === "file" ? "preview" : tab?.kind === "url" || tab?.kind === "browser" ? "url-preview" : null,
       previewTarget: tab?.kind === "file" && tab.source.workspaceId && tab.source.path ? { workspaceId: tab.source.workspaceId, path: tab.source.path } : null,
       previewUrl: (tab?.kind === "url" || tab?.kind === "browser") && tab.source.url ? tab.source.url : null,
@@ -846,8 +846,8 @@ function ChatArtifactWorkspaceView({
     if (key === agentPreviewRef.current) return;
     agentPreviewRef.current = key;
     if (firstLook || !wanted) return;
-    openRiderPreview(wanted.source);
-  }, [previewsInWindow, panels.activeTab, openRiderPreview]);
+    openSidekickPreview(wanted.source);
+  }, [previewsInWindow, panels.activeTab, openSidekickPreview]);
 
   // Workspace link click: the file, flow or folder opens as a tab.
   // Every way the person opens a tab brings the tabs into view: a collapsed
@@ -863,7 +863,7 @@ function ChatArtifactWorkspaceView({
   useEffect(() => onPanelsReveal(sessionKey, revealTabs), [sessionKey, revealTabs]);
 
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
-    // The Easy Rider side panel has no pane beside the chat, so a file opens in
+    // The Sidekick side panel has no pane beside the chat, so a file opens in
     // a window of its own instead. Every way in arrives here -- a
     // `workspace://...?preview=` link the agent emitted, an attachment card,
     // "Open in workspace viewer" -- so one branch covers them all and only the
@@ -874,7 +874,7 @@ function ChatArtifactWorkspaceView({
       // A file opens in the viewer window; a folder, or the workspace itself, has no viewer and opens on the
       // Workspaces page in a window of its own (the panel draws no tabs).
       if (target.path && (target.preview || looksLikeFilePath(target.path))) {
-        openRiderPreview({ kind: "workspace", workspaceId: target.workspaceId, path: target.path });
+        openSidekickPreview({ kind: "workspace", workspaceId: target.workspaceId, path: target.path });
       } else {
         const query = target.path ? `?path=${encodeURIComponent(target.path)}` : "";
         window.open(`/workspaces/${encodeURIComponent(target.workspaceId)}${query}`, "_blank");
@@ -911,7 +911,7 @@ function ChatArtifactWorkspaceView({
           if (!result.ok) toast.error(result.message ?? "The tab could not be opened.");
         });
     }
-  }, [previewsInWindow, openRiderPreview, sessionKey, panels, revealTabs]);
+  }, [previewsInWindow, openSidekickPreview, sessionKey, panels, revealTabs]);
 
   // preview-url:// markdown links: an external URL the operator clicks in
   // chat to open inside the wide/standard preview pane. The agent emits these
@@ -928,7 +928,7 @@ function ChatArtifactWorkspaceView({
       // Cache-busted the same way the pane would be, so a reopened noVNC view
       // is a fresh one rather than a stale frame.
       if (previewsInWindow) {
-        openRiderPreview({
+        openSidekickPreview({
           kind: "url",
           url: target.cacheBust ? withPreviewCacheBuster(target.url) : target.url,
           ...(target.title && !target.cacheBust ? { title: target.title } : {}),
@@ -950,7 +950,7 @@ function ChatArtifactWorkspaceView({
           if (!result.ok) toast.error(result.message ?? "The tab could not be opened.");
         });
     },
-    [previewsInWindow, openRiderPreview, sessionKey, panels, revealTabs],
+    [previewsInWindow, openSidekickPreview, sessionKey, panels, revealTabs],
   );
 
   const transformAssistantText = useMemo<TransformAssistantText>(() => {
@@ -1112,7 +1112,7 @@ function ChatArtifactWorkspaceView({
       // Debug: capture state snapshot AND every part so we can see
       // exactly what transformUserMessage sent to the LLM.
       try {
-        (window as unknown as { __lastRider?: unknown }).__lastRider = {
+        (window as unknown as { __lastSidekick?: unknown }).__lastSidekick = {
           fired: parts.length > 0 || !!forgeMarker,
           visibleTab: visibleTabKind,
           partsCount: parts.length,
@@ -1260,7 +1260,7 @@ function ChatArtifactWorkspaceView({
   // hide the tabs, bring collapsed ones back, or, in a chat with a workspace
   // and no tabs, open the Files tab. Not on the new-chat page, where there is
   // no chat yet to hold a tab (operator, 2026-10-13), nor on a phone (its Chat
-  // and Preview tabs) or in the Easy Rider panel.
+  // and Preview tabs) or in the Sidekick panel.
   const toggleMode: "hide" | "show" | "files" | null =
     isMobile || hideRightPanel
       ? null

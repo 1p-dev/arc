@@ -1,4 +1,4 @@
-import { createChannelInboundDebouncer, shouldDebounceTextInbound } from "easy/plugin-sdk/channel-inbound";
+import { createChannelInboundDebouncer, shouldDebounceTextInbound } from "player-one/plugin-sdk/channel-inbound";
 import type { ResolvedSlackAccount } from "../accounts.js";
 import type { SlackMessageEvent } from "../types.js";
 import { stripSlackMentionsForCommandDetection } from "./commands.js";

@@ -16,7 +16,7 @@
  * of blocks keeps the worst one when it overflows.
  *
  * The boot profiler's state lives on `globalThis`, so with file isolation
- * turned off (`OPENCLAW_TEST_NO_ISOLATE=1`) a suite that had already wound it
+ * turned off (`PLAYER_ONE_TEST_NO_ISOLATE=1`) a suite that had already wound it
  * down would leave this one testing a pass-through. The slot is therefore
  * cleared before this file runs, which is what makes the open-step case
  * independent of file order.
@@ -66,7 +66,7 @@ import { startEventLoopMonitor, stopEventLoopMonitor } from "./event-loop-monito
  * primary line charging self time to the nearest APPLICATION frame rather than
  * insisting on a leaf.
  */
-function easyBootLoopAttributionProbeSpin(durationMs: number, until = Date.now() + durationMs): number {
+function playerOneBootLoopAttributionProbeSpin(durationMs: number, until = Date.now() + durationMs): number {
   let accumulator = 0;
   const sliceEnd = Date.now() + 20;
   while (Date.now() < sliceEnd) {
@@ -77,7 +77,7 @@ function easyBootLoopAttributionProbeSpin(durationMs: number, until = Date.now()
     }
   }
   if (Date.now() < until) {
-    return accumulator + easyBootLoopAttributionProbeSpin(durationMs, until);
+    return accumulator + playerOneBootLoopAttributionProbeSpin(durationMs, until);
   }
   return accumulator;
 }
@@ -91,7 +91,7 @@ function easyBootLoopAttributionProbeSpin(durationMs: number, until = Date.now()
  * anonymous frame in THIS file is the same proof: nothing else in it holds the
  * loop for a second. Any other frame, or a line naming no frame, still fails.
  */
-const PROBE_FRAME = /easyBootLoopAttributionProbeSpin|\(anonymous\) src\/infra\/boot-cpu-profiler\.test\.ts:\d+/;
+const PROBE_FRAME = /playerOneBootLoopAttributionProbeSpin|\(anonymous\) src\/infra\/boot-cpu-profiler\.test\.ts:\d+/;
 function namesTheProbe(line: string | undefined): boolean {
   return line !== undefined && PROBE_FRAME.test(line);
 }
@@ -126,10 +126,10 @@ function seedBadPreviousBoot(maxBootBlockMs = 9073): void {
 }
 
 beforeAll(() => {
-  delete (globalThis as Record<string, unknown>).__easyBootProfiler;
+  delete (globalThis as Record<string, unknown>).__playerOneBootProfiler;
   setBootLogger({ info: () => {}, warn: () => {} });
-  setBootTimingReportPathForTests(`${process.env.TMPDIR ?? "/tmp"}/easy-boot-cpu-profiler-test.json`);
-  recordDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-boot-cpu-record-"));
+  setBootTimingReportPathForTests(`${process.env.TMPDIR ?? "/tmp"}/player-one-boot-cpu-profiler-test.json`);
+  recordDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-boot-cpu-record-"));
   setBootCpuRecordPathForTests(recordPath());
 });
 
@@ -442,7 +442,7 @@ describe("the boot profiler", () => {
 
   it("closes the window once the loop has been quiet, and reports what it found", () => {
     startBootCpuProfiler(log);
-    easyBootLoopAttributionProbeSpin(300);
+    playerOneBootLoopAttributionProbeSpin(300);
     observeBootLoopLag(1200, true);
 
     // The quiet detector reads the wall clock; move it past the quiet window
@@ -475,7 +475,7 @@ describe("the boot profiler", () => {
   it("names the function that held the loop, and its file", () => {
     startBootCpuProfiler(log);
     const before = Date.now();
-    easyBootLoopAttributionProbeSpin(1200);
+    playerOneBootLoopAttributionProbeSpin(1200);
     observeBootLoopLag(Date.now() - before, true);
     closeBootCpuWindow("test");
 
@@ -493,7 +493,7 @@ describe("the boot profiler", () => {
     ).toBe(true);
     expect(
       namesTheProbe(
-        "[event-loop] boot cpu block #1: blocked 1302ms, ended at +3.1s -- easyBootLoopAttributionProbeSpin src/infra/boot-cpu-profiler.test.ts:70 1251ms",
+        "[event-loop] boot cpu block #1: blocked 1302ms, ended at +3.1s -- playerOneBootLoopAttributionProbeSpin src/infra/boot-cpu-profiler.test.ts:70 1251ms",
       ),
     ).toBe(true);
     expect(
@@ -511,7 +511,7 @@ describe("the boot profiler", () => {
     // "Why did the boot maximum grow 4420 -> 6320 -> 9073 ms" is answered by
     // where the boot spent its time, not by any single block.
     startBootCpuProfiler(log);
-    easyBootLoopAttributionProbeSpin(1200);
+    playerOneBootLoopAttributionProbeSpin(1200);
     observeBootLoopLag(1200, true);
     closeBootCpuWindow("test");
 
@@ -538,7 +538,7 @@ describe("the lag monitor's boot lines", () => {
     const step = bootTime("boot-cpu-monitor-probe", () => held);
 
     await new Promise((resolve) => setTimeout(resolve, 250));
-    easyBootLoopAttributionProbeSpin(1400);
+    playerOneBootLoopAttributionProbeSpin(1400);
     await new Promise((resolve) => setTimeout(resolve, 500));
     release();
     await step;
@@ -561,7 +561,7 @@ describe("the lag monitor's boot lines", () => {
     startEventLoopMonitor(log);
 
     await new Promise((resolve) => setTimeout(resolve, 250));
-    easyBootLoopAttributionProbeSpin(1400);
+    playerOneBootLoopAttributionProbeSpin(1400);
     await new Promise((resolve) => setTimeout(resolve, 500));
 
     const blocked = warnings.find((line) => line.startsWith("[event-loop] blocked for"));
@@ -673,7 +673,7 @@ describe("deciding whether this boot pays for a profile", () => {
 describe("the record a boot leaves for the next one", () => {
   it("carries attributed: true after a boot that named its blocks", () => {
     startBootCpuProfiler(log);
-    easyBootLoopAttributionProbeSpin(1200);
+    playerOneBootLoopAttributionProbeSpin(1200);
     observeBootLoopLag(2456, true);
     closeBootCpuWindow("test");
 

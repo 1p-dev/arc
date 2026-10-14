@@ -4,8 +4,8 @@ let collectTelegramUnmentionedGroupIds: typeof import("./audit.js").collectTeleg
 let auditTelegramGroupMembership: typeof import("./audit.js").auditTelegramGroupMembership;
 const fetchWithTimeoutMock = vi.hoisted(() => vi.fn());
 
-vi.mock("easy/plugin-sdk/text-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/text-runtime")>();
+vi.mock("player-one/plugin-sdk/text-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/text-runtime")>();
   return {
     ...actual,
     fetchWithTimeout: fetchWithTimeoutMock,

@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
-import { createEasyCodingTools } from "./pi-tools.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { createPlayerOneCodingTools } from "./pi-tools.js";
 import { expectReadWriteEditTools, expectReadWriteTools, getTextContent } from "./test-helpers/pi-tools-fs-helpers.js";
 import { withUnsafeMountedSandboxHarness } from "./test-helpers/unsafe-mounted-sandbox.js";
 
@@ -14,7 +14,7 @@ vi.mock("../infra/shell-env.js", async (importOriginal) => {
 type ToolWithExecute = {
   execute: (toolCallId: string, args: unknown, signal?: AbortSignal) => Promise<unknown>;
 };
-type CodingToolsInput = NonNullable<Parameters<typeof createEasyCodingTools>[0]>;
+type CodingToolsInput = NonNullable<Parameters<typeof createPlayerOneCodingTools>[0]>;
 
 const APPLY_PATCH_PAYLOAD = `*** Begin Patch
 *** Add File: /agent/pwned.txt
@@ -22,9 +22,9 @@ const APPLY_PATCH_PAYLOAD = `*** Begin Patch
 *** End Patch`;
 
 function resolveApplyPatchTool(
-  params: Pick<CodingToolsInput, "sandbox" | "workspaceDir"> & { config: EasyConfig },
+  params: Pick<CodingToolsInput, "sandbox" | "workspaceDir"> & { config: PlayerOneConfig },
 ): ToolWithExecute {
-  const tools = createEasyCodingTools({
+  const tools = createPlayerOneCodingTools({
     sandbox: params.sandbox,
     workspaceDir: params.workspaceDir,
     config: params.config,
@@ -43,7 +43,7 @@ describe("tools.fs.workspaceOnly", () => {
     await withUnsafeMountedSandboxHarness(async ({ sandboxRoot, agentRoot, sandbox }) => {
       await fs.writeFile(path.join(agentRoot, "secret.txt"), "shh", "utf8");
 
-      const tools = createEasyCodingTools({ sandbox, workspaceDir: sandboxRoot });
+      const tools = createPlayerOneCodingTools({ sandbox, workspaceDir: sandboxRoot });
       const { readTool, writeTool } = expectReadWriteTools(tools);
 
       const readResult = await readTool?.execute("t1", { path: "/agent/secret.txt" });
@@ -58,8 +58,8 @@ describe("tools.fs.workspaceOnly", () => {
     await withUnsafeMountedSandboxHarness(async ({ sandboxRoot, agentRoot, sandbox }) => {
       await fs.writeFile(path.join(agentRoot, "secret.txt"), "shh", "utf8");
 
-      const cfg = { tools: { fs: { workspaceOnly: true } } } as unknown as EasyConfig;
-      const tools = createEasyCodingTools({ sandbox, workspaceDir: sandboxRoot, config: cfg });
+      const cfg = { tools: { fs: { workspaceOnly: true } } } as unknown as PlayerOneConfig;
+      const tools = createPlayerOneCodingTools({ sandbox, workspaceDir: sandboxRoot, config: cfg });
       const { readTool, writeTool, editTool } = expectReadWriteEditTools(tools);
 
       await expect(readTool?.execute("t1", { path: "/agent/secret.txt" })).rejects.toThrow(
@@ -90,7 +90,7 @@ describe("tools.fs.workspaceOnly", () => {
             allow: ["read", "exec"],
             exec: { applyPatch: { enabled: true } },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
       });
 
       await expect(applyPatchTool.execute("t1", { input: APPLY_PATCH_PAYLOAD })).rejects.toThrow(
@@ -112,7 +112,7 @@ describe("tools.fs.workspaceOnly", () => {
             allow: ["read", "exec"],
             exec: { applyPatch: { enabled: true, workspaceOnly: false } },
           },
-        } as EasyConfig,
+        } as PlayerOneConfig,
       });
 
       await applyPatchTool.execute("t2", { input: APPLY_PATCH_PAYLOAD });

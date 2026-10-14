@@ -6,7 +6,7 @@ import { withTempHomeConfig } from "./test-helpers.js";
 
 describe("multi-agent agentDir validation", () => {
   it("rejects shared agents.list agentDir", async () => {
-    const shared = path.join(tmpdir(), "easy-shared-agentdir");
+    const shared = path.join(tmpdir(), "player-one-shared-agentdir");
     const res = validateConfigObject({
       agents: {
         list: [
@@ -27,8 +27,8 @@ describe("multi-agent agentDir validation", () => {
       {
         agents: {
           list: [
-            { id: "a", agentDir: "~/.openclaw/agents/shared/agent" },
-            { id: "b", agentDir: "~/.openclaw/agents/shared/agent" },
+            { id: "a", agentDir: "~/.1p/agents/shared/agent" },
+            { id: "b", agentDir: "~/.1p/agents/shared/agent" },
           ],
         },
         bindings: [{ agentId: "a", match: { channel: "telegram" } }],
@@ -37,7 +37,7 @@ describe("multi-agent agentDir validation", () => {
         const spy = vi.spyOn(console, "error").mockImplementation(() => {});
         // The error goes out through the config/io subsystem logger, whose
         // console output is silent under vitest unless asked for.
-        vi.stubEnv("EASY_TEST_CONSOLE", "1");
+        vi.stubEnv("PLAYER_ONE_TEST_CONSOLE", "1");
         try {
           expect(() => loadConfig()).toThrow(/duplicate agentDir/i);
         } finally {

@@ -19,9 +19,9 @@
 
 import fs from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { easyWorkspaceDir, resolveEasyStateDir } from "../../src/canon/paths.js";
+import { playerOneWorkspaceDir, resolvePlayerOneStateDir } from "../../src/canon/paths.js";
 import { scaleTestTimeout } from "../helpers/timeout-scale.js";
-import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "./easy-instance.js";
+import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
 
 /**
  * `sessions-db.ts` keeps its filename private (`sessionsDbPath()` at line 114
@@ -36,17 +36,17 @@ const TEST_TIMEOUT_MS = scaleTestTimeout(600_000);
 type SessionsList = { total?: number; sessions?: Array<{ key?: string }> };
 
 describe("a full-boot instance", () => {
-  let instance: EasyInstance;
+  let instance: PlayerOneInstance;
   let bootPid: number | undefined;
 
   beforeAll(async () => {
-    instance = await startEasyInstance({
+    instance = await startPlayerOneInstance({
       name: "full-boot",
       boot: "full",
       startTimeoutMs: BOOT_TIMEOUT_MS,
       // The callback form, because the value is the instance's OWN address and
       // the address is not known until a port has been taken.
-      env: ({ httpUrl }) => ({ EASY_GATEWAY_PUBLIC_URL: httpUrl }),
+      env: ({ httpUrl }) => ({ PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl }),
     });
     bootPid = instance.child.pid;
   }, TEST_TIMEOUT_MS);
@@ -57,11 +57,11 @@ describe("a full-boot instance", () => {
 
   it("provisions its agents and survives its own restart on the same pid", { timeout: TEST_TIMEOUT_MS }, async () => {
     // A gateway restarts itself about a minute after a first full boot. With
-    // EASY_NO_RESPAWN the restart stays in process, so the pid the fixture
+    // PLAYER_ONE_NO_RESPAWN the restart stays in process, so the pid the fixture
     // holds is still the pid that is running -- without it the successor has
     // a new pid, the fixture kills a corpse, and the survivor keeps the port.
-    expect(instance.env.EASY_NO_RESPAWN).toBe("1");
-    expect(instance.env.EASY_GATEWAY_PUBLIC_URL).toBe(instance.httpUrl);
+    expect(instance.env.PLAYER_ONE_NO_RESPAWN).toBe("1");
+    expect(instance.env.PLAYER_ONE_GATEWAY_PUBLIC_URL).toBe(instance.httpUrl);
 
     const config = JSON.parse(await fs.readFile(instance.configPath, "utf8")) as {
       gateway?: { reload?: { mode?: string } };
@@ -94,17 +94,17 @@ describe("a full-boot instance", () => {
       // The one that actually cost a red run: `test/setup.ts` sets this for
       // every vitest process, the child inherits the runner's environment, and
       // `sessionsDbPath()` honours it exactly as it honours VITEST.
-      expect(instance.env.EASY_TEST_FAST).toBeUndefined();
-      expect(instance.env.EASY_TEST_MINIMAL_GATEWAY).toBe("0");
+      expect(instance.env.PLAYER_ONE_TEST_FAST).toBeUndefined();
+      expect(instance.env.PLAYER_ONE_TEST_MINIMAL_GATEWAY).toBe("0");
 
       const agentId = `a2a-full-${Date.now().toString(36)}`;
-      await instance.rpc("agents.create", { name: agentId, workspace: easyWorkspaceDir(agentId, instance.env) });
+      await instance.rpc("agents.create", { name: agentId, workspace: playerOneWorkspaceDir(agentId, instance.env) });
       const created = await instance.rpc<{ key: string }>("sessions.create", { agentId });
       expect(created.key).toContain(agentId);
 
       // Assert on the directory listing rather than one `stat`, so a failure
       // says what IS in the state dir instead of only that one name was not.
-      const stateDir = resolveEasyStateDir(instance.env);
+      const stateDir = resolvePlayerOneStateDir(instance.env);
       expect(await fs.readdir(stateDir)).toContain(SESSIONS_DB_FILENAME);
 
       const before = await instance.rpc<SessionsList>("sessions.list", {});

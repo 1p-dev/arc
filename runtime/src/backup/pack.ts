@@ -67,7 +67,7 @@ export type { ChatBundle, ChatBundleAttachment } from "./pack-chats.js";
 
 const packers: Record<EntityType, EntityPacker | null> = {
   agent: agentPacker,
-  skill: skillPacker, // shared custom skills (~/.openclaw/custom-skills)
+  skill: skillPacker, // shared custom skills (~/.1p/custom-skills)
   projectSkill: projectSkillPacker,
   systemNote: systemNotePacker,
   workspace: workspacePacker,

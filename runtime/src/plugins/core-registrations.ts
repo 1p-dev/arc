@@ -36,15 +36,15 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { registerPluginCommand } from "./command-registration.js";
 import type { PluginHttpRouteRegistration } from "./registry.js";
 import type {
-  EasyPluginApi,
-  EasyPluginCommandDefinition,
-  EasyPluginHttpRouteParams,
-  EasyPluginToolContext,
+  PlayerOnePluginApi,
+  PlayerOnePluginCommandDefinition,
+  PlayerOnePluginHttpRouteParams,
+  PlayerOnePluginToolContext,
   PluginHookRegistration,
 } from "./types.js";
 
 /** The plugin id core registrations carry; never a loaded plugin's. */
-export const CORE_HOOK_PLUGIN_ID = "easy-core";
+export const CORE_HOOK_PLUGIN_ID = "player-one-core";
 
 /**
  * Plugin ids whose surface the core registrar TOOK OVER at the flip (chunk
@@ -60,16 +60,16 @@ export function coreOwnsPluginId(pluginId: string): boolean {
 }
 export const CORE_HOOK_SOURCE = "core";
 
-export type CoreHookInstaller = (api: EasyPluginApi) => void;
+export type CoreHookInstaller = (api: PlayerOnePluginApi) => void;
 
 type LegacyRegistration = { events: string[]; handler: InternalHookHandler; name: string };
 
 type CoreRegistrationsState = {
-  config: EasyPluginApi["config"] | undefined;
+  config: PlayerOnePluginApi["config"] | undefined;
   installers: CoreHookInstaller[];
   /** Commands the runtime registers itself; replayed after every activating
    *  build, because each one clears the process-wide command table. */
-  commands: EasyPluginCommandDefinition[];
+  commands: PlayerOnePluginCommandDefinition[];
   /** HTTP routes the runtime registers itself; the plugins-http dispatcher
    *  appends them AFTER the active registry's routes at match time. */
   httpRoutes: PluginHttpRouteRegistration[];
@@ -89,7 +89,7 @@ type CoreRegistrationsState = {
   registeredLegacy: Array<{ event: string; handler: InternalHookHandler }>;
 };
 
-const state = resolveGlobalSingleton<CoreRegistrationsState>(Symbol.for("easy.plugins.core-registrations"), () => ({
+const state = resolveGlobalSingleton<CoreRegistrationsState>(Symbol.for("player-one.plugins.core-registrations"), () => ({
   config: undefined,
   installers: [],
   commands: [],
@@ -131,7 +131,7 @@ function build(): void {
       const list = (Array.isArray(events) ? events : [events]).map((e) => e.trim()).filter(Boolean);
       legacy.push({ events: list, handler: handler as InternalHookHandler, name: opts?.name?.trim() ?? "" });
     },
-  } as unknown as EasyPluginApi;
+  } as unknown as PlayerOnePluginApi;
   for (const install of state.installers) {
     install(api);
   }
@@ -231,7 +231,7 @@ export function coreLegacyHooks(): ReadonlyArray<{ events: string[]; name: strin
  * did: through `registerInternalHook`, once per hook, and only when the
  * config enables the internal hook system.
  */
-export function installCoreInternalHooks(config: EasyPluginApi["config"] | undefined): void {
+export function installCoreInternalHooks(config: PlayerOnePluginApi["config"] | undefined): void {
   if (config) {
     state.config = config;
   }
@@ -257,7 +257,7 @@ export function resetCoreRegistrationsForTests(): void {
  * plugin-registered copy of the same name wins exactly as it did before the
  * cutover.
  */
-export function registerCoreCommand(command: EasyPluginCommandDefinition): void {
+export function registerCoreCommand(command: PlayerOnePluginCommandDefinition): void {
   if (!state.commands.some((existing) => existing.name === command.name)) {
     state.commands.push(command);
   }
@@ -289,7 +289,7 @@ export function clearCoreCommandsForTest(): void {
  * cutover. Routes live per-generation on the registry; the core list lives
  * here precisely because it must survive every rebuild without replay.
  */
-export function registerCoreHttpRoute(route: EasyPluginHttpRouteParams): void {
+export function registerCoreHttpRoute(route: PlayerOnePluginHttpRouteParams): void {
   if (state.httpRoutes.some((existing) => existing.path === route.path)) {
     return;
   }
@@ -326,7 +326,7 @@ export type CoreTool = {
   execute: (toolCallId: string, params: any, ...rest: any[]) => unknown;
 };
 
-export type CoreToolFactory = (ctx: EasyPluginToolContext) => CoreTool | CoreTool[] | null | undefined;
+export type CoreToolFactory = (ctx: PlayerOnePluginToolContext) => CoreTool | CoreTool[] | null | undefined;
 
 export type CoreService = {
   id: string;

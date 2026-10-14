@@ -2,7 +2,7 @@
 name: seo-local-pro
 parent: seo-core
 description: "Hard-won local-pack mechanics: GBP fields that actually rank, proximity vs prominence, review recency, address/SAB traps, and suspension triggers."
-metadata: {"easy": {"emoji": "📍", "always": false}}
+metadata: {"player-one": {"emoji": "📍", "always": false}}
 disable-model-invocation: true
 ---
 

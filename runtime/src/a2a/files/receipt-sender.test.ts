@@ -1,5 +1,5 @@
 /**
- * The receiver saying it has the file, exactly once, against the real easy.db.
+ * The receiver saying it has the file, exactly once, against the real 1p.db.
  *
  * WHAT THESE CASES ARE FOR. The receipt is the only thing on either side that
  * turns "HTTP finished" into "the other instance has it", so the properties
@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { markA2aContextDeleted, openA2aContext } from "../store/contexts.js";
@@ -103,7 +103,7 @@ async function offerTransfer(direction: A2aFileTransferDirection = "inbound"): P
 
 beforeEach(() => {
   env = createA2aTestEnvironment("a2a-receipt-sender-");
-  getEasyDb();
+  getPlayerOneDb();
 });
 
 afterEach(() => {
@@ -185,7 +185,7 @@ describe("the receipt a receiver sends", () => {
     await sendA2aFileReceipt({ transferKey, transport: recordingTransport(), now: () => 3_000 });
 
     env.restart();
-    getEasyDb();
+    getPlayerOneDb();
     const afterRestart = recordingTransport();
     const result = await sendA2aFileReceipt({ transferKey, transport: afterRestart, now: () => 5_000 });
 

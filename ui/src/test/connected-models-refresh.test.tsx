@@ -86,7 +86,7 @@ describe("useConnectedModels", () => {
             models: [
               {
                 id: "responses-128k",
-                provider: "easy-test-harness",
+                provider: "player-one-test-harness",
                 connected: true,
               },
             ],

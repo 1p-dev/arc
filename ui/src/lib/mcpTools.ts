@@ -6,7 +6,7 @@
  * (runtime/src/mcp-server/tools/*.ts, gathered as `MCP_TOOLS`), and
  * runtime/src/mcp-server/harness.ui-parity.test.ts fails when a tool's name
  * or scope here drifts from it. Tools from lanes that have not landed yet are
- * listed with their final names and scopes (planning/easy-mcp/README.md,
+ * listed with their final names and scopes (planning/player-one-mcp/README.md,
  * "Scopes"); the parity test names them until they arrive.
  *
  * No `@/` imports: the runtime's parity test loads this file by path.
@@ -32,7 +32,7 @@ export const MCP_TOOL_SUMMARIES: readonly McpToolSummary[] = [
   {
     name: MCP_SETUP_TOOL,
     scope: MCP_ANY_SCOPE,
-    what: "Tells the harness who it is here and what its key allows, and gives it the Easy skill.",
+    what: "Tells the harness who it is here and what its key allows, and gives it the Player One skill.",
   },
   { name: "agents_list", scope: "mcp.read", what: "Lists your agents." },
   { name: "chats_list", scope: "mcp.read", what: "Lists recent chats." },
@@ -43,6 +43,6 @@ export const MCP_TOOL_SUMMARIES: readonly McpToolSummary[] = [
   { name: "chat_send", scope: "mcp.chat", what: "Adds a message to a chat." },
   { name: "decision_answer", scope: "mcp.decide", what: "Answers a decision, recorded as the harness's answer." },
   { name: "notify_operator", scope: "mcp.notify", what: "Sends you a notification." },
-  { name: "memory_search", scope: "mcp.memory", what: "Searches what Easy knows." },
+  { name: "memory_search", scope: "mcp.memory", what: "Searches what Player One knows." },
   { name: "memory_read", scope: "mcp.memory", what: "Reads what a search found." },
 ];

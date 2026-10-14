@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { INVALID_EXEC_SECRET_REF_IDS } from "../test-utils/secret-ref-test-vectors.js";
 import { resolveSecretRefString, resolveSecretRefValue, resolveSecretRefValues } from "./resolve.js";
 
@@ -87,7 +87,7 @@ describe("secret ref resolver", () => {
   }
 
   beforeAll(async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-secrets-resolve-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-secrets-resolve-"));
     const sharedExecDir = path.join(fixtureRoot, "shared-exec");
     await fs.mkdir(sharedExecDir, { recursive: true });
 
@@ -130,7 +130,7 @@ describe("secret ref resolver", () => {
   });
 
   it("resolves env refs via implicit default env provider", async () => {
-    const config: EasyConfig = {};
+    const config: PlayerOneConfig = {};
     const value = await resolveSecretRefString(
       { source: "env", provider: "default", id: "OPENAI_API_KEY" },
       {
@@ -178,10 +178,10 @@ describe("secret ref resolver", () => {
       JSON.stringify({ apiKey: "legacy-value" }), // secret-scan-ok: synthetic fixture
       0o640,
     );
-    const previousStateDir = process.env.EASY_STATE_DIR;
-    const previousProfile = process.env.EASY_VAULT_INSTALLATION_PROFILE;
-    process.env.EASY_STATE_DIR = stateDir;
-    process.env.EASY_VAULT_INSTALLATION_PROFILE = "legacy-compatible";
+    const previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const previousProfile = process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "legacy-compatible";
     try {
       const value = await resolveSecretRefString(
         { source: "file", provider: "filemain", id: "/apiKey" },
@@ -194,14 +194,14 @@ describe("secret ref resolver", () => {
       expect(value).toBe("legacy-value");
     } finally {
       if (previousStateDir === undefined) {
-        delete process.env.EASY_STATE_DIR;
+        delete process.env.PLAYER_ONE_STATE_DIR;
       } else {
-        process.env.EASY_STATE_DIR = previousStateDir;
+        process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
       }
       if (previousProfile === undefined) {
-        delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
+        delete process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE;
       } else {
-        process.env.EASY_VAULT_INSTALLATION_PROFILE = previousProfile;
+        process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = previousProfile;
       }
     }
   });
@@ -210,18 +210,18 @@ describe("secret ref resolver", () => {
     const root = await createCaseDir("legacy-home");
     const homeDir = path.join(root, "home");
     const stateDir = path.join(root, "state");
-    const filePath = path.join(homeDir, ".openclaw", "credentials", "user-prompt", "brave");
+    const filePath = path.join(homeDir, ".1p", "credentials", "user-prompt", "brave");
     await writeSecureFile(
       filePath,
       JSON.stringify({ apiKey: "legacy-value" }), // secret-scan-ok: synthetic fixture
       0o640,
     );
     const previousHome = process.env.HOME;
-    const previousStateDir = process.env.EASY_STATE_DIR;
-    const previousProfile = process.env.EASY_VAULT_INSTALLATION_PROFILE;
+    const previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const previousProfile = process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE;
     process.env.HOME = homeDir;
-    process.env.EASY_STATE_DIR = stateDir;
-    process.env.EASY_VAULT_INSTALLATION_PROFILE = "legacy-compatible";
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "legacy-compatible";
     try {
       const value = await resolveSecretRefString(
         { source: "file", provider: "filemain", id: "/apiKey" },
@@ -239,14 +239,14 @@ describe("secret ref resolver", () => {
         process.env.HOME = previousHome;
       }
       if (previousStateDir === undefined) {
-        delete process.env.EASY_STATE_DIR;
+        delete process.env.PLAYER_ONE_STATE_DIR;
       } else {
-        process.env.EASY_STATE_DIR = previousStateDir;
+        process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
       }
       if (previousProfile === undefined) {
-        delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
+        delete process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE;
       } else {
-        process.env.EASY_VAULT_INSTALLATION_PROFILE = previousProfile;
+        process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = previousProfile;
       }
     }
   });
@@ -288,8 +288,8 @@ describe("secret ref resolver", () => {
     );
     await fs.mkdir(path.join(stateDir, ".restore"));
     await fs.writeFile(path.join(stateDir, ".restore", "hold.json"), "{}\n");
-    const previousStateDir = process.env.EASY_STATE_DIR;
-    process.env.EASY_STATE_DIR = stateDir;
+    const previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
     try {
       await expect(resolveExecSecret(script)).rejects.toThrow("does not run until the restored instance goes live");
       await expect(fs.access(ran)).rejects.toThrow();
@@ -299,9 +299,9 @@ describe("secret ref resolver", () => {
       await expect(fs.access(ran)).resolves.toBeUndefined();
     } finally {
       if (previousStateDir === undefined) {
-        delete process.env.EASY_STATE_DIR;
+        delete process.env.PLAYER_ONE_STATE_DIR;
       } else {
-        process.env.EASY_STATE_DIR = previousStateDir;
+        process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
       }
     }
   });

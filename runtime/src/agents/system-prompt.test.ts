@@ -17,7 +17,7 @@ describe("buildAgentSystemPrompt", () => {
       {
         name: "plain owner numbers",
         params: {
-          workspaceDir: "/tmp/openclaw",
+          workspaceDir: "/tmp/player-one",
           ownerNumbers: ["+123", " +456 ", ""],
         },
         expectAuthorizedSection: true,
@@ -27,7 +27,7 @@ describe("buildAgentSystemPrompt", () => {
       {
         name: "hashed owner numbers",
         params: {
-          workspaceDir: "/tmp/openclaw",
+          workspaceDir: "/tmp/player-one",
           ownerNumbers: ["+123", "+456", ""],
           ownerDisplay: "hash",
         },
@@ -39,7 +39,7 @@ describe("buildAgentSystemPrompt", () => {
       {
         name: "missing owners",
         params: {
-          workspaceDir: "/tmp/openclaw",
+          workspaceDir: "/tmp/player-one",
         },
         expectAuthorizedSection: false,
         contains: [],
@@ -68,14 +68,14 @@ describe("buildAgentSystemPrompt", () => {
 
   it("uses a stable, keyed HMAC when ownerDisplaySecret is provided", () => {
     const secretA = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       ownerNumbers: ["+123"],
       ownerDisplay: "hash",
       ownerDisplaySecret: "secret-key-A", // pragma: allowlist secret
     });
 
     const secretB = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       ownerNumbers: ["+123"],
       ownerDisplay: "hash",
       ownerDisplaySecret: "secret-key-B", // pragma: allowlist secret
@@ -93,7 +93,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("omits extended sections in minimal prompt mode", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       promptMode: "minimal",
       ownerNumbers: ["+123"],
       skillsPrompt: "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>",
@@ -132,7 +132,7 @@ describe("buildAgentSystemPrompt", () => {
     // Isolated cron sessions use promptMode="minimal" but must still receive skills.
     const skillsPrompt = "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>";
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       promptMode: "minimal",
       skillsPrompt,
     });
@@ -146,7 +146,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("omits skills in minimal prompt mode when skillsPrompt is absent", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       promptMode: "minimal",
     });
 
@@ -155,7 +155,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("includes safety guardrails in full prompts", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
     });
 
     expect(prompt).toContain("## Safety");
@@ -169,7 +169,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("includes voice hint when provided", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       ttsHint: "Voice (TTS) is enabled.",
     });
 
@@ -179,7 +179,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("adds reasoning tag hint when enabled", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       reasoningTagHint: true,
     });
 
@@ -189,22 +189,22 @@ describe("buildAgentSystemPrompt", () => {
   });
 
   it("never names the upstream project in the prompt the model reads", () => {
-    // The operator's ruling of 2026-09-02: the product is Easy. The system
+    // The operator's ruling of 2026-09-02: the product is Player One. The system
     // prompt is the one surface where the name is not merely read but BELIEVED
-    // -- an agent told it runs inside Easy will say so to a tenant, and
+    // -- an agent told it runs inside Player One will say so to a tenant, and
     // will look for OpenClaw documentation that this fork diverged from.
     // Asserted over the widest prompt the builder makes, with every optional
     // section on, so a section added later cannot reintroduce the name
     // unnoticed.
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       ownerNumbers: ["+123"],
       reasoningTagHint: true,
       heartbeatPrompt: "ping",
       toolNames: ["message", "memory_search", "browser"],
       skillsPrompt: "skills",
     });
-    expect(prompt).not.toMatch(/(?<![A-Za-z0-9_$])OpenClaw(?![A-Za-z0-9_$])/);
+    expect(prompt).not.toMatch(/(?<![A-Za-z0-9_$])Player One(?![A-Za-z0-9_$])/);
     // The control: the prompt is a real one, not an empty string that would
     // satisfy the assertion for the wrong reason.
     expect(prompt.length).toBeGreaterThan(500);
@@ -212,16 +212,16 @@ describe("buildAgentSystemPrompt", () => {
 
   it("leaves CLI reference guidance to the platform skill layer", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
     });
 
-    expect(prompt).not.toContain("## OpenClaw CLI Quick Reference");
-    expect(prompt).not.toContain("openclaw gateway restart");
+    expect(prompt).not.toContain("## Player One CLI Quick Reference");
+    expect(prompt).not.toContain("1p gateway restart");
   });
 
   it("guides runtime completion events without exposing internal metadata", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
     });
 
     expect(prompt).toContain("Runtime-generated completion events may ask for a user update.");
@@ -231,7 +231,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("guides subagent workflows to avoid polling loops", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
     });
 
     expect(prompt).toContain(
@@ -244,8 +244,8 @@ describe("buildAgentSystemPrompt", () => {
       "Incoming typed routing overrides conflicting keys in message text, search results or earlier history.",
     );
     expect(prompt).not.toContain("recipient replies to its typed incoming fromSessionKey");
-    expect(prompt).toContain("Easy attaches exact return routes and injects explicit sends into target chats");
-    expect(prompt).toContain("Operator or channel reply → use a normal final; Easy routes it to the source channel");
+    expect(prompt).toContain("Player One attaches exact return routes and injects explicit sends into target chats");
+    expect(prompt).toContain("Operator or channel reply → use a normal final; Player One routes it to the source channel");
     expect(prompt).not.toContain("necessary question, action request, correction");
     expect(prompt).not.toContain("Never send mere acknowledgements, bare agreement, thanks");
     expect(prompt).not.toContain("Job-tagged tasks and events use their task lifecycle contract");
@@ -257,7 +257,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("lists available tools when provided", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       toolNames: ["exec", "sessions_list", "sessions_history", "sessions_send"],
     });
 
@@ -269,13 +269,13 @@ describe("buildAgentSystemPrompt", () => {
   });
 
   it("does not advertise the removed canvas agent tool", () => {
-    const prompt = buildAgentSystemPrompt({ workspaceDir: "/tmp/openclaw" });
+    const prompt = buildAgentSystemPrompt({ workspaceDir: "/tmp/player-one" });
     expect(prompt).not.toContain("- canvas:");
   });
 
   it("documents ACP sessions_spawn agent targeting requirements", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       toolNames: ["sessions_spawn"],
     });
 
@@ -286,7 +286,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("guides harness requests to ACP thread-bound spawns", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       toolNames: ["sessions_spawn", "subagents", "agents_list", "exec"],
     });
 
@@ -304,7 +304,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("omits ACP harness guidance when ACP is disabled", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       toolNames: ["sessions_spawn", "subagents", "agents_list", "exec"],
       acpEnabled: false,
     });
@@ -314,16 +314,16 @@ describe("buildAgentSystemPrompt", () => {
     );
     expect(prompt).not.toContain("Set `agentId` explicitly unless `acp.defaultAgent` is configured");
     expect(prompt).toContain(
-      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for an Easy agent chat.',
+      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for a Player One agent chat.',
     );
     expect(prompt).toContain(
-      "- agents_list: Authoritative roster of Easy agents available for teammate messaging and task dispatch, with a one-line description each. Call before concluding an agent does not exist",
+      "- agents_list: Authoritative roster of Player One agents available for teammate messaging and task dispatch, with a one-line description each. Call before concluding an agent does not exist",
     );
   });
 
   it("omits ACP harness spawn guidance for sandboxed sessions and shows ACP block note", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       toolNames: ["sessions_spawn", "subagents", "agents_list", "exec"],
       sandboxInfo: {
         enabled: true,
@@ -338,14 +338,14 @@ describe("buildAgentSystemPrompt", () => {
       'do not call `message` with `action=thread-create`; use `sessions_spawn` (`runtime: "acp"`, `thread: true`) as the single thread creation path',
     );
     expect(prompt).toContain(
-      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for an Easy agent chat.',
+      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for a Player One agent chat.',
     );
     expect(prompt).not.toContain('Use `runtime: "subagent"` instead.');
   });
 
   it("preserves tool casing in the prompt", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       toolNames: ["Read", "Exec", "process"],
       skillsPrompt: "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>",
     });
@@ -359,7 +359,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("includes workspace notes when provided", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       workspaceNotes: ["Reminder: commit your changes in this workspace after edits."],
     });
 
@@ -371,7 +371,7 @@ describe("buildAgentSystemPrompt", () => {
       {
         name: "12-hour",
         params: {
-          workspaceDir: "/tmp/openclaw",
+          workspaceDir: "/tmp/player-one",
           userTimezone: "America/Chicago",
           userTime: "Monday, January 5th, 2026 — 3:26 PM",
           userTimeFormat: "12" as const,
@@ -380,7 +380,7 @@ describe("buildAgentSystemPrompt", () => {
       {
         name: "24-hour",
         params: {
-          workspaceDir: "/tmp/openclaw",
+          workspaceDir: "/tmp/player-one",
           userTimezone: "America/Chicago",
           userTime: "Monday, January 5th, 2026 — 15:26",
           userTimeFormat: "24" as const,
@@ -389,7 +389,7 @@ describe("buildAgentSystemPrompt", () => {
       {
         name: "timezone-only",
         params: {
-          workspaceDir: "/tmp/openclaw",
+          workspaceDir: "/tmp/player-one",
           userTimezone: "America/Chicago",
           userTimeFormat: "24" as const,
         },
@@ -440,7 +440,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("includes model alias guidance when aliases are provided", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       modelAliasLines: ["- Opus: anthropic/claude-opus-4-5", "- Sonnet: anthropic/claude-sonnet-4-5"],
     });
 
@@ -451,11 +451,11 @@ describe("buildAgentSystemPrompt", () => {
 
   it("leaves self-update guidance to the platform skill layer", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       toolNames: ["gateway", "exec"],
     });
 
-    expect(prompt).not.toContain("## OpenClaw Self-Update");
+    expect(prompt).not.toContain("## Player One Self-Update");
     expect(prompt).not.toContain("config.schema.lookup");
     expect(prompt).not.toContain("config.apply");
     expect(prompt).not.toContain("config.patch");
@@ -466,7 +466,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("includes skills guidance when skills prompt is present", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       skillsPrompt: "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>",
     });
 
@@ -478,7 +478,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("appends available skills when provided", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       skillsPrompt: "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>",
     });
 
@@ -488,7 +488,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("omits skills section when no skills prompt is provided", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
     });
 
     expect(prompt).not.toContain("## Skills");
@@ -497,7 +497,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("renders project context files when provided", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       contextFiles: [
         { path: "AGENTS.md", content: "Alpha" },
         { path: "ROLE.md", content: "Bravo" },
@@ -513,7 +513,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("ignores context files with missing or blank paths", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       contextFiles: [
         { path: undefined as unknown as string, content: "Missing path" },
         { path: "   ", content: "Blank path" },
@@ -530,7 +530,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("adds SOUL guidance when a soul file is present", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       contextFiles: [
         { path: "./SOUL.md", content: "Persona" },
         { path: "dir\\SOUL.md", content: "Persona Windows" },
@@ -544,7 +544,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("omits project context when no context files are injected", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       contextFiles: [],
     });
 
@@ -553,7 +553,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("summarizes the message tool when available", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       toolNames: ["message"],
     });
 
@@ -564,7 +564,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("includes inline button style guidance when runtime supports inline buttons", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       toolNames: ["message"],
       runtimeInfo: {
         channel: "telegram",
@@ -578,7 +578,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("includes runtime provider capabilities when present", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       runtimeInfo: {
         channel: "telegram",
         capabilities: ["inlineButtons"],
@@ -591,7 +591,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("includes agent id in runtime when provided", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       runtimeInfo: {
         agentId: "work",
         host: "host",
@@ -607,7 +607,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("includes reasoning visibility hint", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       reasoningLevel: "off",
     });
 
@@ -647,7 +647,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("describes sandboxed runtime and elevated when allowed", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       sandboxInfo: {
         enabled: true,
         workspaceDir: "/tmp/sandbox",
@@ -660,7 +660,7 @@ describe("buildAgentSystemPrompt", () => {
 
     expect(prompt).toContain("Your working directory is: /workspace");
     expect(prompt).toContain(
-      "For read/write/edit/apply_patch, file paths resolve against host workspace: /tmp/openclaw. For bash/exec commands, use sandbox container paths under /workspace (or relative paths from that workdir), not host paths.",
+      "For read/write/edit/apply_patch, file paths resolve against host workspace: /tmp/player-one. For bash/exec commands, use sandbox container paths under /workspace (or relative paths from that workdir), not host paths.",
     );
     expect(prompt).toContain("Sandbox container workdir: /workspace");
     expect(prompt).toContain(
@@ -674,7 +674,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("includes reaction guidance when provided", () => {
     const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
+      workspaceDir: "/tmp/player-one",
       reactionGuidance: {
         level: "minimal",
         channel: "Telegram",

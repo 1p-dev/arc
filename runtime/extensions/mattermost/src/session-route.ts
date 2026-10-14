@@ -4,8 +4,8 @@ import {
   stripChannelTargetPrefix,
   stripTargetKindPrefix,
   type ChannelOutboundSessionRouteParams,
-} from "easy/plugin-sdk/core";
-import { normalizeOutboundThreadId } from "easy/plugin-sdk/routing";
+} from "player-one/plugin-sdk/core";
+import { normalizeOutboundThreadId } from "player-one/plugin-sdk/routing";
 
 export function resolveMattermostOutboundSessionRoute(params: ChannelOutboundSessionRouteParams) {
   let trimmed = stripChannelTargetPrefix(params.target, "mattermost");

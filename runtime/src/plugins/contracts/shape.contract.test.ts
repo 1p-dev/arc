@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createPluginRegistry, type PluginRecord } from "../registry.js";
 import type { PluginRuntime } from "../runtime/types.js";
 import { buildAllPluginInspectReports } from "../status.js";
-import type { EasyPluginApi } from "../types.js";
+import type { PlayerOnePluginApi } from "../types.js";
 
 function createPluginRecord(id: string, name: string): PluginRecord {
   return {
@@ -33,9 +33,9 @@ function createPluginRecord(id: string, name: string): PluginRecord {
 
 function registerTestPlugin(params: {
   registry: ReturnType<typeof createPluginRegistry>;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   record: PluginRecord;
-  register(api: EasyPluginApi): void;
+  register(api: PlayerOnePluginApi): void;
 }) {
   params.registry.registry.plugins.push(params.record);
   params.register(
@@ -47,7 +47,7 @@ function registerTestPlugin(params: {
 
 describe("plugin shape compatibility matrix", () => {
   it("keeps legacy hook-only, plain capability, and hybrid capability shapes explicit", () => {
-    const config = {} as EasyConfig;
+    const config = {} as PlayerOneConfig;
     const registry = createPluginRegistry({
       logger: {
         info() {},

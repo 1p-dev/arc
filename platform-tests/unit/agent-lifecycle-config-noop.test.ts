@@ -4,8 +4,8 @@ import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * CHUNK 13 PIN -- an agent create or delete must not rewrite openclaw.json when
- * it has not changed openclaw.json.
+ * CHUNK 13 PIN -- an agent create or delete must not rewrite 1p.json when
+ * it has not changed 1p.json.
  *
  * On mai the runtime runs files-only: an agent's registration lives in
  * `agents/<id>/agent.json`, and the root document has no `agents.list` to edit.
@@ -49,7 +49,7 @@ vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
   ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-noop", isDefault: true })),
 }));
-vi.mock("../../runtime/src/easy-db/orchestration-store.js", () => ({
+vi.mock("../../runtime/src/player-one-db/orchestration-store.js", () => ({
   getOrchestrationDb: () => ({ prepare: () => ({ run: vi.fn(), all: () => [], get: () => undefined }) }),
 }));
 vi.mock("../../runtime/src/projects/store.js", async (importOriginal) => ({
@@ -70,7 +70,7 @@ let stateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 function configPath() {
-  return path.join(stateDir, "openclaw.json");
+  return path.join(stateDir, "1p.json");
 }
 
 /** mtime AND sha: a rewrite of identical bytes still moves the mtime. */
@@ -108,12 +108,12 @@ function seedConfig(withList: boolean) {
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-lifecycle-noop-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_AGENT_FILES", "HOME"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES", "HOME"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.EASY_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   process.env.HOME = stateDir;
-  delete process.env.EASY_CONFIG_PATH;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
 });
 
 afterAll(() => {
@@ -141,8 +141,8 @@ async function createAgent(id: string) {
 }
 
 describe("agent create and delete against an unchanged root document", () => {
-  it("files-only: a create writes agent.json and leaves openclaw.json untouched", async () => {
-    process.env.EASY_AGENT_FILES = "only";
+  it("files-only: a create writes agent.json and leaves 1p.json untouched", async () => {
+    process.env.PLAYER_ONE_AGENT_FILES = "only";
     seedConfig(false);
     const before = fingerprint();
     await new Promise((resolve) => setTimeout(resolve, 12));
@@ -160,8 +160,8 @@ describe("agent create and delete against an unchanged root document", () => {
     expect(backupFingerprint()).toBeNull();
   });
 
-  it("files-only: a delete removes agent.json and leaves openclaw.json untouched", async () => {
-    process.env.EASY_AGENT_FILES = "only";
+  it("files-only: a delete removes agent.json and leaves 1p.json untouched", async () => {
+    process.env.PLAYER_ONE_AGENT_FILES = "only";
     seedConfig(false);
     await createAgent("noop-delete");
     const agentFile = path.join(stateDir, "agents", "noop-delete", "agent.json");
@@ -192,7 +192,7 @@ describe("agent create and delete against an unchanged root document", () => {
     // but assert it directly, because a future change could suppress the write
     // while still stamping, and then the NEXT real write would carry a
     // revision that never corresponded to anything on disk.
-    process.env.EASY_AGENT_FILES = "only";
+    process.env.PLAYER_ONE_AGENT_FILES = "only";
     seedConfig(false);
     await createAgent("noop-stamp");
     const meta = JSON.parse(fs.readFileSync(configPath(), "utf8")).meta;
@@ -202,7 +202,7 @@ describe("agent create and delete against an unchanged root document", () => {
   it("files-only: a root document that really changes is still written", async () => {
     // CONTROL for the files-only path itself: the skip must key on content, not
     // on the mode. A config with no `agents` key gains one on the first create.
-    process.env.EASY_AGENT_FILES = "only";
+    process.env.PLAYER_ONE_AGENT_FILES = "only";
     fs.writeFileSync(
       configPath(),
       `${JSON.stringify({ meta: { lastTouchedVersion: "0.0.0", lastTouchedAt: "2026-01-01T00:00:00.000Z" } }, null, 2)}\n`,
@@ -217,10 +217,10 @@ describe("agent create and delete against an unchanged root document", () => {
     expect(JSON.parse(fs.readFileSync(configPath(), "utf8")).agents).toEqual({});
   });
 
-  it("CONTROL -- list mode: the same create DOES write openclaw.json", async () => {
+  it("CONTROL -- list mode: the same create DOES write 1p.json", async () => {
     // Without this the pins above would pass just as well against a config
     // layer that had stopped writing altogether.
-    process.env.EASY_AGENT_FILES = "";
+    process.env.PLAYER_ONE_AGENT_FILES = "";
     seedConfig(true);
     const before = fingerprint();
     await new Promise((resolve) => setTimeout(resolve, 12));

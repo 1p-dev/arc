@@ -1,4 +1,4 @@
-import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { listAgentIds, resolveAgentDir } from "../agents/agent-scope.js";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import {
@@ -12,7 +12,7 @@ import {
   inheritConfigSourceLineage,
   setRuntimeConfigSnapshotRefreshHandler,
   setRuntimeConfigSnapshot,
-  type EasyConfig,
+  type PlayerOneConfig,
 } from "../config/config.js";
 import { configLogger } from "../config/io.js";
 import { coreBootMark } from "../gateway/core-boot-trace.js";
@@ -23,7 +23,7 @@ import { collectAuthStoreAssignments } from "./runtime-auth-collectors.js";
 import { collectConfigAssignments } from "./runtime-config-collectors.js";
 import {
   createResolverContext,
-  isNativeEasyVaultRef,
+  isNativePlayerOneVaultRef,
   pushWarning,
   type SecretResolverWarning,
 } from "./runtime-shared.js";
@@ -34,16 +34,16 @@ import { createVaultResolverForSecretPath, vaultConsumerForSecretPath } from "./
 export type { SecretResolverWarning } from "./runtime-shared.js";
 
 export type PreparedSecretsRuntimeSnapshot = {
-  sourceConfig: EasyConfig;
-  config: EasyConfig;
+  sourceConfig: PlayerOneConfig;
+  config: PlayerOneConfig;
   authStores: Array<{ agentDir: string; store: AuthProfileStore }>;
   warnings: SecretResolverWarning[];
   webTools: RuntimeWebToolsMetadata;
 };
 
 export type SecretsRuntimeConfigRefreshParams = {
-  previousSourceConfig: EasyConfig;
-  sourceConfig: EasyConfig;
+  previousSourceConfig: PlayerOneConfig;
+  sourceConfig: PlayerOneConfig;
 };
 
 export type SecretsRuntimeConfigRefreshHandler = (
@@ -61,12 +61,12 @@ const RUNTIME_PATH_ENV_KEYS = [
   "USERPROFILE",
   "HOMEDRIVE",
   "HOMEPATH",
-  "EASY_HOME",
-  "EASY_STATE_DIR",
-  "EASY_CONFIG_PATH",
-  "EASY_AGENT_DIR",
+  "PLAYER_ONE_HOME",
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_CONFIG_PATH",
+  "PLAYER_ONE_AGENT_DIR",
   "PI_CODING_AGENT_DIR",
-  "EASY_TEST_FAST",
+  "PLAYER_ONE_TEST_FAST",
 ] as const;
 
 let activeSnapshot: PreparedSecretsRuntimeSnapshot | null = null;
@@ -106,16 +106,16 @@ function clearActiveSecretsRuntimeState(): void {
   clearRuntimeAuthProfileStoreSnapshots();
 }
 
-function collectCandidateAgentDirs(config: EasyConfig, env: NodeJS.ProcessEnv = process.env): string[] {
+function collectCandidateAgentDirs(config: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): string[] {
   const dirs = new Set<string>();
-  dirs.add(resolveUserPath(resolveEasyCodingAgentDir(env), env));
+  dirs.add(resolveUserPath(resolvePlayerOneCodingAgentDir(env), env));
   for (const agentId of listAgentIds(config)) {
     dirs.add(resolveUserPath(resolveAgentDir(config, agentId, env), env));
   }
   return [...dirs];
 }
 
-function resolveRefreshAgentDirs(config: EasyConfig, context: SecretsRuntimeRefreshContext): string[] {
+function resolveRefreshAgentDirs(config: PlayerOneConfig, context: SecretsRuntimeRefreshContext): string[] {
   const configDerived = collectCandidateAgentDirs(config, context.env);
   if (!context.explicitAgentDirs || context.explicitAgentDirs.length === 0) {
     return configDerived;
@@ -176,7 +176,7 @@ function vaultResolverForAssignment(
 
 async function resolveAssignmentOrDisable(params: {
   assignment: import("./runtime-shared.js").SecretAssignment;
-  sourceConfig: EasyConfig;
+  sourceConfig: PlayerOneConfig;
   context: ReturnType<typeof createResolverContext>;
 }): Promise<void> {
   const { assignment, sourceConfig, context } = params;
@@ -202,7 +202,7 @@ async function resolveAssignmentOrDisable(params: {
     if (!assignment.disable) {
       assignment.apply(undefined);
     }
-    const nativeVaultRef = isNativeEasyVaultRef(assignment.ref);
+    const nativeVaultRef = isNativePlayerOneVaultRef(assignment.ref);
     const modelProvider = assignment.path.startsWith("models.providers.");
     const channel = assignment.path.startsWith("channels.");
     const code = nativeVaultRef
@@ -218,7 +218,7 @@ async function resolveAssignmentOrDisable(params: {
       code,
       path: warningPath,
       message: nativeVaultRef
-        ? `${warningPath}: native Easy Vault item is unavailable; this runtime consumer is disabled until the item is restored.`
+        ? `${warningPath}: native Player One Vault item is unavailable; this runtime consumer is disabled until the item is restored.`
         : `${warningPath}: credential is unavailable; this ${consumer} is disabled until the credential is restored.${safeDetail ? ` ${safeDetail}` : ""}`,
     });
   }
@@ -230,7 +230,7 @@ async function resolveAssignmentOrDisable(params: {
 let firstPreflightMarked = false;
 
 export async function prepareSecretsRuntimeSnapshot(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   agentDirs?: string[];
   loadAuthStore?: (agentDir?: string) => AuthProfileStore;
@@ -247,7 +247,7 @@ export async function prepareSecretsRuntimeSnapshot(params: {
   // Compose per-agent files into the RESOLVED side before anything derives
   // from it (agent-dir enumeration for auth stores, the runtime snapshot).
   // The SOURCE side stays at the on-disk shape -- write merge-patches project
-  // against it. No-op when EASY_AGENT_FILES is off or no files exist.
+  // against it. No-op when PLAYER_ONE_AGENT_FILES is off or no files exist.
   const resolvedConfig = composeAgentsListFromFiles(structuredClone(params.config), {
     logger: configLogger,
   });

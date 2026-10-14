@@ -1,4 +1,4 @@
 // Private runtime barrel for the bundled Voice Call extension.
 // Keep this barrel thin and aligned with the local extension surface.
 
-export * from "easy/plugin-sdk/voice-call";
+export * from "player-one/plugin-sdk/voice-call";

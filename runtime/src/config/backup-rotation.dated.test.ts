@@ -36,35 +36,35 @@ function fakeFs(files: string[]) {
   return { ioFs, copied, unlinked, chmodded };
 }
 
-const CONFIG = "/state/openclaw.json";
+const CONFIG = "/state/1p.json";
 const at = (iso: string) => new Date(`${iso}T04:00:00.000Z`);
 
 describe("retainDatedConfigBackup", () => {
   it("takes today's copy when there is not one yet", async () => {
-    const { ioFs, copied, chmodded } = fakeFs(["openclaw.json"]);
+    const { ioFs, copied, chmodded } = fakeFs(["1p.json"]);
     await retainDatedConfigBackup({ configPath: CONFIG, ioFs, now: at("2026-08-19") });
-    expect(copied).toEqual(["/state/openclaw.json.good.2026-08-19"]);
+    expect(copied).toEqual(["/state/1p.json.good.2026-08-19"]);
     // Config backups carry secret references; keep them owner-only.
-    expect(chmodded).toEqual(["/state/openclaw.json.good.2026-08-19"]);
+    expect(chmodded).toEqual(["/state/1p.json.good.2026-08-19"]);
   });
 
   it("does not re-copy on later writes the same day", async () => {
     // The whole point: a busy day must not consume the history.
-    const { ioFs, copied } = fakeFs(["openclaw.json", "openclaw.json.good.2026-08-19"]);
+    const { ioFs, copied } = fakeFs(["1p.json", "1p.json.good.2026-08-19"]);
     await retainDatedConfigBackup({ configPath: CONFIG, ioFs, now: at("2026-08-19") });
     expect(copied).toEqual([]);
   });
 
   it("keeps a dense recent week without pruning it", async () => {
     const { ioFs, copied, unlinked } = fakeFs([
-      "openclaw.json",
-      "openclaw.json.good.2026-08-15",
-      "openclaw.json.good.2026-08-16",
-      "openclaw.json.good.2026-08-17",
-      "openclaw.json.good.2026-08-18",
+      "1p.json",
+      "1p.json.good.2026-08-15",
+      "1p.json.good.2026-08-16",
+      "1p.json.good.2026-08-17",
+      "1p.json.good.2026-08-18",
     ]);
     await retainDatedConfigBackup({ configPath: CONFIG, ioFs, now: at("2026-08-19") });
-    expect(copied).toEqual(["/state/openclaw.json.good.2026-08-19"]);
+    expect(copied).toEqual(["/state/1p.json.good.2026-08-19"]);
     // All five are inside the daily tier, so nothing is dropped yet.
     expect(unlinked).toEqual([]);
     expect(CONFIG_GOOD_BACKUP_TIERS.days).toBe(5);
@@ -76,8 +76,8 @@ describe("retainDatedConfigBackup", () => {
     const monthly = ["2026-05-02", "2026-03-11"];
     const stale = ["2026-08-04", "2026-08-03", "2026-07-27"];
     const { ioFs, unlinked } = fakeFs([
-      "openclaw.json",
-      ...[...daily, ...weekly, ...monthly, ...stale].map((d) => `openclaw.json.good.${d}`),
+      "1p.json",
+      ...[...daily, ...weekly, ...monthly, ...stale].map((d) => `1p.json.good.${d}`),
     ]);
     await retainDatedConfigBackup({ configPath: CONFIG, ioFs, now: at("2026-08-19") });
     const dropped = unlinked.map((p) => p.slice(p.lastIndexOf(".") + 1));
@@ -91,13 +91,13 @@ describe("retainDatedConfigBackup", () => {
   it("survives the incident it was written for", async () => {
     // A night of restarts. Under the ring alone every slot would hold the
     // damage; the dated copy from the day before is untouched.
-    const { ioFs, copied, unlinked } = fakeFs(["openclaw.json", "openclaw.json.good.2026-08-18"]);
+    const { ioFs, copied, unlinked } = fakeFs(["1p.json", "1p.json.good.2026-08-18"]);
     for (let write = 0; write < 25; write += 1) {
       await retainDatedConfigBackup({ configPath: CONFIG, ioFs, now: at("2026-08-19") });
     }
-    expect(copied).toEqual(["/state/openclaw.json.good.2026-08-19"]);
+    expect(copied).toEqual(["/state/1p.json.good.2026-08-19"]);
     expect(unlinked).toEqual([]);
-    expect(await ioFs.readdir!("/state")).toContain("openclaw.json.good.2026-08-18");
+    expect(await ioFs.readdir!("/state")).toContain("1p.json.good.2026-08-18");
   });
 
   it("never lets a retention failure block the config write", async () => {
@@ -107,7 +107,7 @@ describe("retainDatedConfigBackup", () => {
       copyFile: async () => {
         throw new Error("disk full");
       },
-      readdir: async () => ["openclaw.json"],
+      readdir: async () => ["1p.json"],
     };
     await expect(retainDatedConfigBackup({ configPath: CONFIG, ioFs, now: at("2026-08-19") })).resolves.toBeUndefined();
   });
@@ -122,7 +122,7 @@ describe("retainDatedConfigBackup", () => {
       },
     };
     await retainDatedConfigBackup({ configPath: CONFIG, ioFs, now: at("2026-08-19") });
-    expect(copied).toEqual(["/state/openclaw.json.good.2026-08-19"]);
+    expect(copied).toEqual(["/state/1p.json.good.2026-08-19"]);
   });
 });
 

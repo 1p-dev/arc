@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 const mocks = vi.hoisted(() => ({
   clackIntro: vi.fn(),
@@ -34,7 +34,7 @@ vi.mock("@clack/prompts", () => ({
 }));
 
 vi.mock("../config/config.js", () => ({
-  CONFIG_PATH: "~/.openclaw/openclaw.json",
+  CONFIG_PATH: "~/.1p/1p.json",
   readConfigFileSnapshot: mocks.readConfigFileSnapshot,
   writeConfigFile: mocks.writeConfigFile,
   resolveGatewayPort: mocks.resolveGatewayPort,
@@ -49,8 +49,8 @@ vi.mock("../terminal/note.js", () => ({
 }));
 
 vi.mock("./onboard-helpers.js", () => ({
-  DEFAULT_WORKSPACE: "~/.openclaw/workspace",
-  applyWizardMetadata: (cfg: EasyConfig) => cfg,
+  DEFAULT_WORKSPACE: "~/.1p/workspace",
+  applyWizardMetadata: (cfg: PlayerOneConfig) => cfg,
   ensureWorkspaceAndSessions: vi.fn(),
   guardCancel: <T>(value: T) => value,
   printWizardHeader: mocks.printWizardHeader,
@@ -140,7 +140,7 @@ describe("runConfigureWizard", () => {
     ]);
     mocks.applySearchKey.mockReset();
     mocks.applySearchProviderSelection.mockReset();
-    mocks.applySearchProviderSelection.mockImplementation((cfg: EasyConfig) => cfg);
+    mocks.applySearchProviderSelection.mockImplementation((cfg: PlayerOneConfig) => cfg);
   });
 
   it("persists gateway.mode=local when only the run mode is selected", async () => {
@@ -222,7 +222,7 @@ describe("runConfigureWizard", () => {
     mocks.resolveExistingKey.mockReturnValue(undefined);
     mocks.hasExistingKey.mockReturnValue(false);
     mocks.hasKeyInEnv.mockReturnValue(false);
-    mocks.applySearchKey.mockImplementation((cfg: EasyConfig, provider: string, key: string) => ({
+    mocks.applySearchKey.mockImplementation((cfg: PlayerOneConfig, provider: string, key: string) => ({
       ...cfg,
       tools: {
         ...cfg.tools,
@@ -310,7 +310,7 @@ describe("runConfigureWizard", () => {
     mocks.resolveExistingKey.mockReturnValue(undefined);
     mocks.hasExistingKey.mockReturnValue(true);
     mocks.hasKeyInEnv.mockReturnValue(false);
-    mocks.applySearchProviderSelection.mockImplementation((cfg: EasyConfig, provider: string) => ({
+    mocks.applySearchProviderSelection.mockImplementation((cfg: PlayerOneConfig, provider: string) => ({
       ...cfg,
       tools: {
         ...cfg.tools,
@@ -512,7 +512,7 @@ describe("runConfigureWizard", () => {
         credentialPath: "",
       },
     ]);
-    mocks.applySearchProviderSelection.mockImplementation((cfg: EasyConfig, provider: string) => ({
+    mocks.applySearchProviderSelection.mockImplementation((cfg: PlayerOneConfig, provider: string) => ({
       ...cfg,
       tools: {
         ...cfg.tools,

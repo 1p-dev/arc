@@ -1,25 +1,25 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveResponsePrefix, resolveEffectiveMessagesConfig } from "./identity.js";
 
-const makeConfig = <T extends EasyConfig>(cfg: T) => cfg;
+const makeConfig = <T extends PlayerOneConfig>(cfg: T) => cfg;
 
 describe("resolveResponsePrefix with per-channel override", () => {
   // ─── Backward compatibility ─────────────────────────────────────────
 
   describe("backward compatibility (no channel param)", () => {
     it("returns undefined when no prefix configured anywhere", () => {
-      const cfg: EasyConfig = {};
+      const cfg: PlayerOneConfig = {};
       expect(resolveResponsePrefix(cfg, "main")).toBeUndefined();
     });
 
     it("returns global prefix when set", () => {
-      const cfg: EasyConfig = { messages: { responsePrefix: "[Bot] " } };
+      const cfg: PlayerOneConfig = { messages: { responsePrefix: "[Bot] " } };
       expect(resolveResponsePrefix(cfg, "main")).toBe("[Bot] ");
     });
 
     it("resolves 'auto' to identity name at global level", () => {
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           list: [{ id: "main", identity: { name: "TestBot" } }],
         },
@@ -29,7 +29,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
     });
 
     it("returns empty string when global prefix is explicitly empty", () => {
-      const cfg: EasyConfig = { messages: { responsePrefix: "" } };
+      const cfg: PlayerOneConfig = { messages: { responsePrefix: "" } };
       expect(resolveResponsePrefix(cfg, "main")).toBe("");
     });
   });
@@ -43,7 +43,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
         channels: {
           whatsapp: { responsePrefix: "[WA] " },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "whatsapp" })).toBe("[WA] ");
     });
 
@@ -53,7 +53,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
         channels: {
           whatsapp: {},
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "whatsapp" })).toBe("[Global] ");
     });
 
@@ -63,7 +63,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
         channels: {
           telegram: { responsePrefix: "" },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "telegram" })).toBe("");
     });
 
@@ -75,7 +75,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
         channels: {
           whatsapp: { responsePrefix: "auto" },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "whatsapp" })).toBe("[MyBot]");
     });
 
@@ -86,7 +86,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
           telegram: { responsePrefix: "" },
           discord: { responsePrefix: "🤖 " },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "whatsapp" })).toBe("[WA Bot] ");
       expect(resolveResponsePrefix(cfg, "main", { channel: "telegram" })).toBe("");
       expect(resolveResponsePrefix(cfg, "main", { channel: "discord" })).toBe("🤖 ");
@@ -97,7 +97,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
         channels: {
           whatsapp: { responsePrefix: "[WA] " },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "telegram" })).toBeUndefined();
     });
   });
@@ -116,7 +116,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
             },
           },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "whatsapp", accountId: "business" })).toBe("[Biz] ");
     });
 
@@ -130,7 +130,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
             },
           },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "whatsapp", accountId: "business" })).toBe("[WA] ");
     });
 
@@ -144,7 +144,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
             },
           },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "whatsapp", accountId: "business" })).toBe("[Global] ");
     });
 
@@ -159,7 +159,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
             },
           },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "whatsapp", accountId: "business" })).toBe("");
     });
 
@@ -175,7 +175,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
             },
           },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "whatsapp", accountId: "business" })).toBe("[BizBot]");
     });
 
@@ -190,7 +190,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
             },
           },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "whatsapp", accountId: "business" })).toBe("[Biz] ");
       expect(resolveResponsePrefix(cfg, "main", { channel: "whatsapp", accountId: "personal" })).toBe("[Personal] ");
     });
@@ -205,7 +205,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
             },
           },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "whatsapp", accountId: "unknown" })).toBe("[WA] ");
     });
   });
@@ -228,7 +228,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
         },
         telegram: {},
       },
-    } satisfies EasyConfig);
+    } satisfies PlayerOneConfig);
 
     it("L1: account prefix wins when all levels set", () => {
       expect(resolveResponsePrefix(fullCfg, "main", { channel: "whatsapp", accountId: "business" })).toBe(
@@ -249,7 +249,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
     it("undefined: no prefix at any level", () => {
       const cfg = makeConfig({
         channels: { telegram: {} },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       expect(resolveResponsePrefix(cfg, "main", { channel: "telegram" })).toBeUndefined();
     });
   });
@@ -263,7 +263,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
         channels: {
           whatsapp: { responsePrefix: "[WA] " },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       const result = resolveEffectiveMessagesConfig(cfg, "main", {
         channel: "whatsapp",
       });
@@ -276,7 +276,7 @@ describe("resolveResponsePrefix with per-channel override", () => {
         channels: {
           whatsapp: { responsePrefix: "[WA] " },
         },
-      } satisfies EasyConfig);
+      } satisfies PlayerOneConfig);
       const result = resolveEffectiveMessagesConfig(cfg, "main");
       expect(result.responsePrefix).toBe("[Global] ");
     });

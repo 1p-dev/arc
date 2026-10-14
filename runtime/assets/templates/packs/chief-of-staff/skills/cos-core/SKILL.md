@@ -1,7 +1,7 @@
 ---
 name: cos-core
 description: "The always-applies chief-of-staff operating method — mandate, borrowed authority, the gate, decision discipline, and the order every piece of work runs on — and the router to the branch PEKs."
-metadata: {"easy": {"emoji": "🧭", "always": false}}
+metadata: {"player-one": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

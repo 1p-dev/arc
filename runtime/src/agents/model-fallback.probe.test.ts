@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 
 // Mock auth-profiles module — must be before importing model-fallback
@@ -129,7 +129,7 @@ async function expectProbeFailureFallsBack({
         },
       },
     },
-  } as Partial<EasyConfig>);
+  } as Partial<PlayerOneConfig>);
 
   mockedIsProfileInCooldown.mockReturnValue(true);
   mockedGetSoonestCooldownExpiry.mockReturnValue(1_700_000_000_000 + 30 * 1000);
@@ -158,7 +158,7 @@ describe("runWithModelFallback – probe logic", () => {
   let realDateNow: () => number;
   const NOW = 1_700_000_000_000;
 
-  const runPrimaryCandidate = (cfg: EasyConfig, run: (provider: string, model: string) => Promise<unknown>) =>
+  const runPrimaryCandidate = (cfg: PlayerOneConfig, run: (provider: string, model: string) => Promise<unknown>) =>
     runWithModelFallback({
       cfg,
       provider: "openai",
@@ -255,7 +255,7 @@ describe("runWithModelFallback – probe logic", () => {
     setLoggerOverride({
       level: "trace",
       consoleLevel: "silent",
-      file: path.join(os.tmpdir(), `easy-model-fallback-probe-${Date.now()}.log`),
+      file: path.join(os.tmpdir(), `player-one-model-fallback-probe-${Date.now()}.log`),
     });
     unregisterLogTransport = registerLogTransport((record) => {
       records.push(record);
@@ -278,7 +278,7 @@ describe("runWithModelFallback – probe logic", () => {
           },
         },
       },
-    } as Partial<EasyConfig>);
+    } as Partial<PlayerOneConfig>);
     mockedGetSoonestCooldownExpiry.mockReturnValue(NOW + 60 * 1000);
     const fallbackRun = vi
       .fn()
@@ -372,7 +372,7 @@ describe("runWithModelFallback – probe logic", () => {
           },
         },
       },
-    } as Partial<EasyConfig>);
+    } as Partial<PlayerOneConfig>);
 
     mockedResolveAuthProfileOrder.mockImplementation(({ provider }: { provider: string }) => {
       if (provider === "google") {
@@ -529,7 +529,7 @@ describe("runWithModelFallback – probe logic", () => {
           },
         },
       },
-    } as Partial<EasyConfig>);
+    } as Partial<PlayerOneConfig>);
 
     const almostExpired = NOW + 30 * 1000;
     mockedGetSoonestCooldownExpiry.mockReturnValue(almostExpired);
@@ -590,7 +590,7 @@ describe("runWithModelFallback – probe logic", () => {
           },
         },
       },
-    } as Partial<EasyConfig>);
+    } as Partial<PlayerOneConfig>);
 
     // Single-provider setups need periodic probes even when the billing
     // cooldown is far from expiry, otherwise topping up credits never recovers

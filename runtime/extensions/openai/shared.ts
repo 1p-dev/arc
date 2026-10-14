@@ -1,5 +1,5 @@
-import { findCatalogTemplate } from "easy/plugin-sdk/provider-catalog";
-import { cloneFirstTemplateModel } from "easy/plugin-sdk/provider-models";
+import { findCatalogTemplate } from "player-one/plugin-sdk/provider-catalog";
+import { cloneFirstTemplateModel } from "player-one/plugin-sdk/provider-models";
 
 export const OPENAI_API_BASE_URL = "https://api.openai.com/v1";
 

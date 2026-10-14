@@ -2,7 +2,7 @@ import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { parseModelRef, resolveConfiguredModelRef } from "../agents/model-selection.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 
 /**
  * A status model ref: `provider/model`, or a bare model read against the
@@ -12,7 +12,7 @@ import type { EasyConfig } from "../config/types.js";
 function parseStatusModelRef(
   raw: string,
   defaultProvider: string | undefined,
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
 ): { provider: string; model: string } | null {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -31,7 +31,7 @@ function parseStatusModelRef(
 }
 
 function resolveStatusModelRefFromRaw(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   rawModel: string;
 }): { provider: string; model: string } | null {
   const trimmed = params.rawModel.trim();
@@ -57,7 +57,7 @@ function resolveStatusModelRefFromRaw(params: {
 }
 
 function resolveConfiguredStatusModelRef(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId?: string;
 }): { provider: string; model: string } | undefined {
   const agentRawModel = params.agentId
@@ -93,7 +93,7 @@ function resolveConfiguredStatusModelRef(params: {
 }
 
 function resolveConfiguredProviderContextWindow(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   provider: string,
   model: string,
 ): number | undefined {
@@ -137,7 +137,7 @@ function classifySessionKey(key: string, entry?: SessionEntry) {
 }
 
 function resolveSessionModelRef(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
   agentId?: string,
 ): { provider?: string; model?: string } {
@@ -180,7 +180,7 @@ function resolveSessionModelRef(
 }
 
 function resolveContextTokensForModel(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   provider?: string;
   model?: string;
   /** A window already recorded for this session. It IS a window, so it wins. */
@@ -206,7 +206,7 @@ function resolveContextTokensForModel(params: {
 }
 
 /** The router's default model; undefined with no provider connected. */
-function resolveRoutedDefaultModelRef(cfg: EasyConfig): { provider: string; model: string } | undefined {
+function resolveRoutedDefaultModelRef(cfg: PlayerOneConfig): { provider: string; model: string } | undefined {
   return resolveConfiguredModelRef({ cfg });
 }
 

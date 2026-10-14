@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installFixtureCatalogue } from "../../../test/helpers/models.js";
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import type { PluginWebSearchProviderEntry } from "../../plugins/types.js";
 import { modelPurposesPayload } from "./model-purposes.js";
@@ -22,11 +22,11 @@ const UI_FIXTURE = path.resolve(
 );
 
 // The fixture's providers, by the part each plays on the pages.
-const IMAGE = "easy-fixture-l2"; // connected, two image rows, one marked for image description
-const API = "easy-fixture-api"; // image rows, but no account: greyed out
-const KINDS = "easy-fixture-l6"; // connected, with a voice key; speech, transcription, realtime and embedding rows
-const SEARCH = "easy-fixture-l3"; // connected, a row marked for web search, and a search key
-const JUDGE = "easy-fixture-media"; // connected, a judgment row
+const IMAGE = "player-one-fixture-l2"; // connected, two image rows, one marked for image description
+const API = "player-one-fixture-api"; // image rows, but no account: greyed out
+const KINDS = "player-one-fixture-l6"; // connected, with a voice key; speech, transcription, realtime and embedding rows
+const SEARCH = "player-one-fixture-l3"; // connected, a row marked for web search, and a search key
+const JUDGE = "player-one-fixture-media"; // connected, a judgment row
 
 function media(id: string, can: "image" | "audio"): MediaUnderstandingProvider {
   return {
@@ -48,7 +48,7 @@ function search(id: string, pluginId: string, opts: { keyless?: boolean; key?: s
   } as unknown as PluginWebSearchProviderEntry;
 }
 
-const cfg: EasyConfig = {
+const cfg: PlayerOneConfig = {
   agents: {
     defaults: {
       imageModel: `${IMAGE}/l2-flagship`,

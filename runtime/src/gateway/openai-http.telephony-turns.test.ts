@@ -44,10 +44,10 @@ beforeAll(async () => {
     controlUiEnabled: false,
     openAiChatCompletionsEnabled: true,
   });
-  previousPublicUrl = process.env.EASY_PUBLIC_URL;
-  process.env.EASY_PUBLIC_URL = "https://tenant.example.test";
+  previousPublicUrl = process.env.PLAYER_ONE_PUBLIC_URL;
+  process.env.PLAYER_ONE_PUBLIC_URL = "https://tenant.example.test";
   setVaultRuntimeOptionsForTests({
-    dbPath: `${process.env.EASY_STATE_DIR ?? "."}/telephony-turns-vault-${Date.now()}.db`,
+    dbPath: `${process.env.PLAYER_ONE_STATE_DIR ?? "."}/telephony-turns-vault-${Date.now()}.db`,
     keyProvider: new StaticVaultKeyProvider({
       activeKeyId: "telephony-turns-key",
       keys: { "telephony-turns-key": Buffer.alloc(32, 12) },
@@ -67,9 +67,9 @@ beforeAll(async () => {
 afterAll(async () => {
   closeVaultRuntimeForTests();
   if (previousPublicUrl === undefined) {
-    delete process.env.EASY_PUBLIC_URL;
+    delete process.env.PLAYER_ONE_PUBLIC_URL;
   } else {
-    process.env.EASY_PUBLIC_URL = previousPublicUrl;
+    process.env.PLAYER_ONE_PUBLIC_URL = previousPublicUrl;
   }
   await server.close({ reason: "telephony turns suite done" });
 });

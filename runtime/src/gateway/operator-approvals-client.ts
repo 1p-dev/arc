@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
 import { buildGatewayConnectionDetails } from "./call.js";
 import { GatewayClient, type GatewayClientOptions } from "./client.js";
@@ -9,7 +9,7 @@ const LOCAL_LOOPBACK_URL_SOURCE = "local loopback";
 
 export async function createOperatorApprovalsGatewayClient(
   params: Pick<GatewayClientOptions, "clientDisplayName" | "onClose" | "onConnectError" | "onEvent" | "onHelloOk"> & {
-    config: EasyConfig;
+    config: PlayerOneConfig;
     gatewayUrl?: string;
   },
 ): Promise<GatewayClient> {
@@ -22,7 +22,7 @@ export async function createOperatorApprovalsGatewayClient(
   // (in-process-credential.ts says why). Any other target resolves as before.
   const inProcess = urlSource === LOCAL_LOOPBACK_URL_SOURCE ? readInProcessGatewayCredential() : undefined;
   const gatewayUrlOverrideSource =
-    urlSource === "cli --url" ? "cli" : urlSource === "env OPENCLAW_GATEWAY_URL" ? "env" : undefined;
+    urlSource === "cli --url" ? "cli" : urlSource === "env PLAYER_ONE_GATEWAY_LISTEN_URL" ? "env" : undefined;
   const auth =
     inProcess ??
     (await resolveGatewayConnectionAuth({

@@ -25,7 +25,7 @@ import {
   readNumberParam,
   readReactionParams,
   readStringParam,
-  type EasyConfig,
+  type PlayerOneConfig,
   withNormalizedTimestamp,
 } from "./runtime-api.js";
 import { recordSlackThreadParticipation } from "./sent-thread-cache.js";
@@ -119,7 +119,7 @@ function readSlackBlocksParam(params: Record<string, unknown>) {
 
 export async function handleSlackAction(
   params: Record<string, unknown>,
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   context?: SlackActionContext,
 ): Promise<AgentToolResult<unknown>> {
   const action = readStringParam(params, "action", { required: true });

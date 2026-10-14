@@ -63,7 +63,7 @@ afterAll(async () => {
 });
 
 async function post(path: string): Promise<A2aSignatureVerification> {
-  return await withEnvAsync({ EASY_GATEWAY_PUBLIC_URL: origin }, async () => {
+  return await withEnvAsync({ PLAYER_ONE_GATEWAY_PUBLIC_URL: origin }, async () => {
     const signedFetch = createA2aSignedFetch({
       identity: keys,
       destination: { origin, personApprovedOrigin: true },
@@ -98,7 +98,7 @@ describe("a signed A2A request over a socket", () => {
       keyId: keys.keyId,
       privateKeyPem: keys.privateKeyPem,
     });
-    const refused = await withEnvAsync({ EASY_GATEWAY_PUBLIC_URL: origin }, async () => {
+    const refused = await withEnvAsync({ PLAYER_ONE_GATEWAY_PUBLIC_URL: origin }, async () => {
       const response = await fetch(`${origin}/__a2a__/pair/status`, { method: "POST", headers, body });
       return (await response.json()) as A2aSignatureVerification;
     });
@@ -106,7 +106,7 @@ describe("a signed A2A request over a socket", () => {
   });
 
   it("refuses when the instance answers for a different origin", async () => {
-    const wrong = await withEnvAsync({ EASY_GATEWAY_PUBLIC_URL: "https://elsewhere.test" }, async () => {
+    const wrong = await withEnvAsync({ PLAYER_ONE_GATEWAY_PUBLIC_URL: "https://elsewhere.test" }, async () => {
       const signedFetch = createA2aSignedFetch({
         identity: keys,
         destination: { origin, personApprovedOrigin: true },

@@ -1,4 +1,4 @@
-import { requireChannelOpenAllowFrom } from "easy/plugin-sdk/extension-shared";
+import { requireChannelOpenAllowFrom } from "player-one/plugin-sdk/extension-shared";
 import { z } from "zod";
 import {
   BlockStreamingCoalesceSchema,

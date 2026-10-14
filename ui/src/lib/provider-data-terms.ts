@@ -1,6 +1,6 @@
 /**
  * The customer's confirmation that a model provider handles their data under
- * the PROVIDER'S terms, not Easy's.
+ * the PROVIDER'S terms, not Player One's.
  *
  * Asked at every connect (API key, subscription sign-in, custom endpoint) and
  * remembered in this browser, once per provider AND per kind of connection:
@@ -15,7 +15,7 @@
  */
 
 /** Bump the suffix when the wording changes materially: everyone is asked again. */
-export const PROVIDER_DATA_TERMS_STORAGE_KEY = "easy.providerDataTerms.v1";
+export const PROVIDER_DATA_TERMS_STORAGE_KEY = "player-one.providerDataTerms.v1";
 
 export type ProviderConnectionKind = "subscription" | "api_key" | "custom_endpoint";
 
@@ -85,7 +85,7 @@ export function setProviderDataTermsConfirmed(id: string | null, confirmed: bool
 export interface ProviderDataTermsCopy {
   /** The sentence the customer ticks. */
   label: string;
-  /** What leaves Easy, and why the kind of account matters. */
+  /** What leaves Player One, and why the kind of account matters. */
   detail: string;
   /** The words of the box's two links, to the provider's own terms and data-use pages; none for a custom endpoint. */
   links?: { terms: string; dataUse: string };
@@ -93,25 +93,25 @@ export interface ProviderDataTermsCopy {
 
 /**
  * The words. General on purpose ("often", "may"): provider terms change, and
- * Easy does not state another company's terms as fact. The models-providers
+ * Player One does not state another company's terms as fact. The models-providers
  * skill carries the same statement for an agent that connects a provider in chat.
  */
 export function providerDataTermsCopy(providerName: string, kind: ProviderConnectionKind): ProviderDataTermsCopy {
   if (kind === "custom_endpoint") {
     return {
       label:
-        "I understand that whoever runs this endpoint handles my data under their terms, not Easy's. " +
+        "I understand that whoever runs this endpoint handles my data under their terms, not Player One's. " +
         "I have checked how they use my data, including whether they train on it, and I accept that.",
       detail:
-        "Everything sent to this endpoint (messages, files, tool results) leaves your Easy and is processed " +
+        "Everything sent to this endpoint (messages, files, tool results) leaves your Player One and is processed " +
         "by whoever hosts it.",
     };
   }
   const name = providerName.trim() || "this provider";
   const label =
-    `I understand that ${name} handles my data under its own terms, not Easy's. ` +
+    `I understand that ${name} handles my data under its own terms, not Player One's. ` +
     `I have checked how ${name} uses my data, including whether it trains on it, and I accept that.`;
-  const shared = `Everything sent to this provider (messages, files, tool results) leaves your Easy and is processed by ${name}. `;
+  const shared = `Everything sent to this provider (messages, files, tool results) leaves your Player One and is processed by ${name}. `;
   return {
     label,
     links: { terms: `Read ${name}'s terms`, dataUse: `How ${name} uses your data` },

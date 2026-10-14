@@ -2,7 +2,7 @@
 name: travel-hotel-search
 parent: travel-core
 description: "Read-only lodging search — picking the right source, decoding rate plans and fare rules, and surfacing the true total price including fees taxes hide."
-metadata: {"easy": {"emoji": "🏨", "always": false}}
+metadata: {"player-one": {"emoji": "🏨", "always": false}}
 disable-model-invocation: true
 ---
 

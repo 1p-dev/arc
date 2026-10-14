@@ -1,4 +1,4 @@
-import type { ChannelDirectoryAdapter } from "easy/plugin-sdk/channel-runtime";
+import type { ChannelDirectoryAdapter } from "player-one/plugin-sdk/channel-runtime";
 
 export function createDirectoryTestRuntime() {
   return {

@@ -4,7 +4,7 @@
 // strict allowlist, so the profile must be pinned: getVaultInstallationProfile
 // reads the process env when no marker file exists. Same pattern as
 // runtime/src/agents/mcp-stdio.test.ts.
-process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
+process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
 
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -101,7 +101,7 @@ describe("host-app supervisor", () => {
   });
 
   it("launches the exact argv as the gateway user with a clean environment", async () => {
-    vi.stubEnv("EASY_GATEWAY_TOKEN", "broad-gateway-secret");
+    vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", "broad-gateway-secret");
     vi.stubEnv("OPENAI_API_KEY", "provider-secret");
     const child = new FakeChild();
     const h = harness([child]);
@@ -143,7 +143,7 @@ describe("host-app supervisor", () => {
     );
     const preparedEnv = prepareLaunch.mock.calls[0]?.[0].env;
     expect(preparedEnv.APP_MODE).toBe("production");
-    expect(preparedEnv.EASY_GATEWAY_TOKEN).toBeUndefined();
+    expect(preparedEnv.PLAYER_ONE_GATEWAY_TOKEN).toBeUndefined();
     expect(preparedEnv.OPENAI_API_KEY).toBeUndefined();
     expect(spawn).toHaveBeenCalledWith(
       ["node", "server.js", "--port", "5173"],
@@ -156,7 +156,7 @@ describe("host-app supervisor", () => {
       }),
     );
     const spawnedEnv = spawn.mock.calls[0]?.[1].env;
-    expect(spawnedEnv?.EASY_GATEWAY_TOKEN).toBeUndefined();
+    expect(spawnedEnv?.PLAYER_ONE_GATEWAY_TOKEN).toBeUndefined();
     expect(spawnedEnv?.OPENAI_API_KEY).toBeUndefined();
   });
 
@@ -165,7 +165,7 @@ describe("host-app supervisor", () => {
     const mount = appMount({
       app: {
         argv: ["node", "server.js"],
-        env: { EASY_GATEWAY_TOKEN: "requested-secret" },
+        env: { PLAYER_ONE_GATEWAY_TOKEN: "requested-secret" },
         port: 5173,
         autostart: true,
         respawn: { maxRetries: 3, windowMs: 600_000 },
@@ -173,7 +173,7 @@ describe("host-app supervisor", () => {
     });
 
     await expect(launchApp(mount, h.deps)).resolves.toEqual({
-      error: expect.stringContaining("EASY_GATEWAY_TOKEN"),
+      error: expect.stringContaining("PLAYER_ONE_GATEWAY_TOKEN"),
     });
     expect(h.spawnCount()).toBe(0);
     expect(h.states.at(-1)?.status).toBe("failed");

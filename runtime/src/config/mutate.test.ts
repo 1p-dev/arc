@@ -20,7 +20,7 @@ let dir: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 function configPath(): string {
-  return path.join(dir, "openclaw.json");
+  return path.join(dir, "1p.json");
 }
 
 function lockFile(): string {
@@ -70,11 +70,11 @@ function resetConfigRuntime(): void {
 beforeEach(() => {
   resetConfigRuntime();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "config-write-lock-"));
-  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) {
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) {
     savedEnv[k] = process.env[k];
   }
-  process.env.EASY_STATE_DIR = dir;
-  delete process.env.EASY_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = dir;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
   fs.writeFileSync(configPath(), "{}\n", "utf-8");
 });
 

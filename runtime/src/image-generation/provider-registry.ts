@@ -1,7 +1,7 @@
 import { normalizeProviderId } from "../agents/model-selection.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { isBlockedObjectKey } from "../infra/prototype-keys.js";
-import { loadEasyPlugins } from "../plugins/loader.js";
+import { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey } from "../plugins/runtime.js";
 import type { ImageGenerationProviderPlugin } from "../plugins/types.js";
 import { BUNDLED_IMAGE_GENERATION_PROVIDER_BUILDERS, gatedImageGenerationProviders } from "./bundled-providers.js";
@@ -24,16 +24,16 @@ function isSafeImageGenerationProviderId(id: string | undefined): id is string {
   return Boolean(id && !UNSAFE_PROVIDER_IDS.has(id));
 }
 
-function resolvePluginImageGenerationProviders(cfg?: EasyConfig): ImageGenerationProviderPlugin[] {
+function resolvePluginImageGenerationProviders(cfg?: PlayerOneConfig): ImageGenerationProviderPlugin[] {
   const active = getActivePluginRegistry();
   const registry =
     (active?.imageGenerationProviders?.length ?? 0) > 0 || getActivePluginRegistryKey() || !cfg
       ? active
-      : loadEasyPlugins({ config: cfg });
+      : loadPlayerOnePlugins({ config: cfg });
   return registry?.imageGenerationProviders?.map((entry) => entry.provider) ?? [];
 }
 
-function buildProviderMaps(cfg?: EasyConfig): {
+function buildProviderMaps(cfg?: PlayerOneConfig): {
   canonical: Map<string, ImageGenerationProviderPlugin>;
   aliases: Map<string, ImageGenerationProviderPlugin>;
 } {
@@ -67,13 +67,13 @@ function buildProviderMaps(cfg?: EasyConfig): {
   return { canonical, aliases };
 }
 
-export function listImageGenerationProviders(cfg?: EasyConfig): ImageGenerationProviderPlugin[] {
+export function listImageGenerationProviders(cfg?: PlayerOneConfig): ImageGenerationProviderPlugin[] {
   return [...buildProviderMaps(cfg).canonical.values()];
 }
 
 export function getImageGenerationProvider(
   providerId: string | undefined,
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
 ): ImageGenerationProviderPlugin | undefined {
   const normalized = normalizeImageGenerationProviderId(providerId);
   if (!normalized) {

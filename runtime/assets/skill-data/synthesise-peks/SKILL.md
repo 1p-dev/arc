@@ -5,7 +5,7 @@ description: "Synthesise PEKs (Process Experience Knowledge skills): forge one s
 tier: deferred
 tags: [skill, synthesise, pek, generate, forge, distil, research, first-principles, marketplace, author]
 metadata:
-  easy:
+  player-one:
     emoji: "⚗️"
     always: false
 disable-model-invocation: true
@@ -69,7 +69,7 @@ Everything else — the `<craft>-core` router + branch shape, the distil-don't-r
 
 5. **Synthesise the pack.** Write the **core** (always-applies method + the branch routing table) and each **branch** (deep on its territory, `parent: <craft>-core`, deferring the basics to the core). Sharp `description`s; tight bodies (~30–45 lines each); branches end with `Go deeper:` naming 1–2 real sources. Set `skills.yaml` to `forceLoaded: [<craft>-core]` (no hinted). **Synthesise — never paste a source in.** Weight the sources operator > seed packs > researched > marketplace (seed packs are already distilled, so they rank just under the operator's own input). Then write the pack-root context files: `welcome-pek.md` (when the craft needs standing operator context) and — for any chat-home craft — **`example-prompts.md` with 5–10 starters** (see *the shape*), derived from the role + the territories you just wrote so the suggestions actually exercise the agent's range.
 
-6. **Read back, verify, test, install.** Render the draft to the operator ("does this capture it?"); **verify the bar** — zero persona/boilerplate, concrete + current (real numbers/sources, corrects stale claims), every branch `parent:<core>` and deferring basics to it, the core slug unique; trigger-test (`skill-learning`); security-scan (`scan_skill.py` from `skill-marketplace`); install into the agent's `<workspace>/skills/` — or `custom-skills/` to share — **never the global `~/.openclaw/skills/`**; `skills_refresh`. Tag the pack **`synthesised`** in `template.yaml` until a human verifies it (then `verified`). Record a one-line engram note.
+6. **Read back, verify, test, install.** Render the draft to the operator ("does this capture it?"); **verify the bar** — zero persona/boilerplate, concrete + current (real numbers/sources, corrects stale claims), every branch `parent:<core>` and deferring basics to it, the core slug unique; trigger-test (`skill-learning`); security-scan (`scan_skill.py` from `skill-marketplace`); install into the agent's `<workspace>/skills/` — or `custom-skills/` to share — **never the global `~/.1p/skills/`**; `skills_refresh`. Tag the pack **`synthesised`** in `template.yaml` until a human verifies it (then `verified`). Record a one-line engram note.
 
 A freshly synthesised pack ships **no avatar**, so when it's forged (`agent_forge synthesisedDir`), give the new agent a fitting face from the spare pool — **load the `avatar-pool` skill** (browse with previews → `avatar_set` a `pool:<slug>`, matching the persona name to the avatar's gender).
 

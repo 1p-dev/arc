@@ -17,9 +17,9 @@ import {
 describe("parseMissingFilePath", () => {
   it("takes the path out of a Node ENOENT message", () => {
     const message =
-      "ENOENT: no such file or directory, stat '/home/node/.openclaw/workspaces/projects/d8109a7a/flows/shakedown-e2e-t0823-0548/FLOW.md'";
+      "ENOENT: no such file or directory, stat '/home/node/.1p/workspaces/projects/d8109a7a/flows/shakedown-e2e-t0823-0548/FLOW.md'";
     expect(parseMissingFilePath(message)).toBe(
-      "/home/node/.openclaw/workspaces/projects/d8109a7a/flows/shakedown-e2e-t0823-0548/FLOW.md",
+      "/home/node/.1p/workspaces/projects/d8109a7a/flows/shakedown-e2e-t0823-0548/FLOW.md",
     );
   });
 

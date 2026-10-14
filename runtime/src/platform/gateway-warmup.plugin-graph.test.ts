@@ -1,9 +1,9 @@
 /**
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime `platform/gateway-warmup.ts`
  * is evaluated a SECOND time in a registry of its own. The warm-up's starter
- * and reader are both the runtime's now (`easy-boot.ts` starts it,
- * `platform-status.ts` reads it; the easy-gateway-warmup seam died with
+ * and reader are both the runtime's now (`player-one-boot.ts` starts it,
+ * `platform-status.ts` reads it; the player-one-gateway-warmup seam died with
  * `boot/init.ts`, chunk 23), but the process-global-state concern outlives the
  * seam route: any future seam that rides into this module would compile a
  * second copy, so the proof loads the module by path in the loader's jiti.
@@ -17,7 +17,7 @@
  * about the two graphs. This is the evidence.
  *
  * The readiness files are written for real. They are the contract
- * `runtime/src/gateway/easy-auth-http.ts` and the Dockerfile health probe
+ * `runtime/src/gateway/player-one-auth-http.ts` and the Dockerfile health probe
  * read, the paths are module constants by design, and a spy is not available
  * here anyway (an ESM namespace export cannot be redefined, and the jiti graph
  * would not see a `vi.mock` of `node:fs` in this one). Whatever was at those
@@ -67,8 +67,8 @@ beforeAll(async () => {
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of this module in its graph.
   // The premise guard rides on a LIVE subpath: the warmup seam is dead, but
-  // the alias map itself must still be the loader's (easy-skills is alive).
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  // the alias map itself must still be the loader's (player-one-skills is alive).
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {

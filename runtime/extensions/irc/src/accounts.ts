@@ -1,9 +1,9 @@
-import { createAccountListHelpers } from "easy/plugin-sdk/account-helpers";
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
-import { resolveMergedAccountConfig } from "easy/plugin-sdk/account-resolution";
-import { parseOptionalDelimitedEntries } from "easy/plugin-sdk/core";
-import { tryReadSecretFileSync } from "easy/plugin-sdk/infra-runtime";
-import { normalizeResolvedSecretInputString } from "easy/plugin-sdk/secret-input";
+import { createAccountListHelpers } from "player-one/plugin-sdk/account-helpers";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "player-one/plugin-sdk/account-id";
+import { resolveMergedAccountConfig } from "player-one/plugin-sdk/account-resolution";
+import { parseOptionalDelimitedEntries } from "player-one/plugin-sdk/core";
+import { tryReadSecretFileSync } from "player-one/plugin-sdk/infra-runtime";
+import { normalizeResolvedSecretInputString } from "player-one/plugin-sdk/secret-input";
 import type { CoreConfig, IrcAccountConfig, IrcNickServConfig } from "./types.js";
 
 const TRUTHY_ENV = new Set(["true", "1", "yes", "on"]);
@@ -166,7 +166,7 @@ export function resolveIrcAccount(params: { cfg: CoreConfig; accountId?: string 
     const realname = (
       merged.realname?.trim() ||
       (accountId === DEFAULT_ACCOUNT_ID ? process.env.IRC_REALNAME?.trim() : "") ||
-      "OpenClaw"
+      "Player One"
     ).trim();
 
     const passwordResolution = resolvePassword(accountId, merged, enabled);

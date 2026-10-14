@@ -66,7 +66,7 @@ const cardDeps: CardBuildDeps = {
     maxLabelChars: 80,
     maxFieldLabelChars: 400,
   },
-  catalogue: "easy-chat@1",
+  catalogue: "player-one-chat@1",
 };
 
 type Handler = (event: unknown, ctx: unknown) => unknown;

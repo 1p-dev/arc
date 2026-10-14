@@ -58,11 +58,11 @@ let previousVaultProfile: string | undefined;
 let previousStateDir: string | undefined;
 
 beforeEach(async () => {
-  previousVaultProfile = process.env.EASY_VAULT_INSTALLATION_PROFILE;
-  process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
-  stateDir = await mkdtemp(path.join(os.tmpdir(), "easy-fold-source-guards-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
+  previousVaultProfile = process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE;
+  process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
+  stateDir = await mkdtemp(path.join(os.tmpdir(), "player-one-fold-source-guards-"));
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   resetFoldSourceCredentialStoreForTests();
   setVaultRuntimeOptionsForTests({
     dbPath: path.join(stateDir, "vault.db"),
@@ -75,10 +75,10 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
-  if (previousVaultProfile === undefined) delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
-  else process.env.EASY_VAULT_INSTALLATION_PROFILE = previousVaultProfile;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  if (previousVaultProfile === undefined) delete process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE;
+  else process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = previousVaultProfile;
   resetFoldSourceCredentialStoreForTests();
   closeVaultRuntimeForTests();
   await rm(stateDir, { recursive: true, force: true });

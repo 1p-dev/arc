@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
+import { playerOneConfigHomePath, resolvePlayerOneCustomSkillsDir } from "../../canon/paths.js";
 import { resolveAgentSkillRole } from "./agent-skill-role.js";
 import { catalogWorkspaceSkillFileByDir, resetSkillCatalogForTest } from "./catalog/wiring.js";
 import {
@@ -42,14 +42,14 @@ function place(dir: string, marker: string): string {
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "skill-rescue-"));
-  for (const key of ["EASY_HOME", "EASY_STATE_DIR", "EASY_WORKSPACE_DIR"]) {
+  for (const key of ["PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_WORKSPACE_DIR"]) {
     saved[key] = process.env[key];
   }
-  process.env.EASY_HOME = home;
-  process.env.EASY_STATE_DIR = join(home, "state");
-  delete process.env.EASY_WORKSPACE_DIR;
-  mkdirSync(join(home, ".openclaw"), { recursive: true });
-  workspace = join(home, ".openclaw", "workspaces", AGENT);
+  process.env.PLAYER_ONE_HOME = home;
+  process.env.PLAYER_ONE_STATE_DIR = join(home, "state");
+  delete process.env.PLAYER_ONE_WORKSPACE_DIR;
+  mkdirSync(join(home, ".1p"), { recursive: true });
+  workspace = join(home, ".1p", "workspaces", AGENT);
   mkdirSync(join(workspace, "skills"), { recursive: true });
   resetSkillCatalogForTest();
   clearWorkspaceSkillScanCache();
@@ -95,7 +95,7 @@ describe("a workspace skill newer than the catalog sweep", () => {
 
   it("keeps workspace precedence over a shared body of the same name", async () => {
     await expect(resolveSkillWithContext("nothing-yet", ctx())).resolves.toBeNull(); // registers the workspace
-    place(easyConfigHomePath("skills", "shadowed"), "Global");
+    place(playerOneConfigHomePath("skills", "shadowed"), "Global");
     const local = place(join(workspace, "skills", "shadowed"), "Local");
 
     // Control: without the rescue the stale catalog lets the global body win.
@@ -141,7 +141,7 @@ describe("a workspace skill outside <workspace>/skills/", () => {
   });
 
   it("falls through to the shared rungs when the walk has nothing either", async () => {
-    place(easyConfigHomePath("skills", "shared-only"), "Shared");
+    place(playerOneConfigHomePath("skills", "shared-only"), "Shared");
     const walkCalls: string[] = [];
     const walk: WorkspaceSkillWalk = async (dir) => {
       walkCalls.push(dir);
@@ -164,10 +164,10 @@ describe("the miss report", () => {
     // (no config in the temp home), and it reads before the shared rungs.
     const role = resolveAgentSkillRole(AGENT);
     expect(lines.slice(1)).toEqual([
-      ...(role ? [`${easyConfigHomePath(`skills-${role}`, "nope", "SKILL.md")} (global/${role})`] : []),
-      `${join(resolveEasyCustomSkillsDir(), "nope", "SKILL.md")} (custom)`,
-      `${easyConfigHomePath("skills", "nope", "SKILL.md")} (global)`,
-      `${easyConfigHomePath("skill-data", "nope", "SKILL.md")} (child)`,
+      ...(role ? [`${playerOneConfigHomePath(`skills-${role}`, "nope", "SKILL.md")} (global/${role})`] : []),
+      `${join(resolvePlayerOneCustomSkillsDir(), "nope", "SKILL.md")} (custom)`,
+      `${playerOneConfigHomePath("skills", "nope", "SKILL.md")} (global)`,
+      `${playerOneConfigHomePath("skill-data", "nope", "SKILL.md")} (child)`,
     ]);
   });
 

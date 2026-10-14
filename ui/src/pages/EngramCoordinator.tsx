@@ -8,7 +8,7 @@ import { EngramHistory } from "@/components/engram/EngramHistory";
 import { EngramOverview } from "@/components/engram/EngramOverview";
 import { EngramSettings } from "@/components/engram/EngramSettings";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
-import { EasyLoader } from "@/components/EasyLoader";
+import { PlayerOneLoader } from "@/components/PlayerOneLoader";
 import { Button } from "@/components/ui/button";
 import { useEngramCoordinator } from "@/hooks/useEngramCoordinator";
 import { defineAssist } from "@/site-assist/schema";
@@ -115,7 +115,7 @@ export default function EngramCoordinator() {
     return (
       <PageShell stickyHeader={stickyHeader} fullBleedHeader>
         <div className="flex min-h-64 items-center justify-center">
-          <EasyLoader size="2.5rem" label="Loading Engram" />
+          <PlayerOneLoader size="2.5rem" label="Loading Engram" />
         </div>
       </PageShell>
     );

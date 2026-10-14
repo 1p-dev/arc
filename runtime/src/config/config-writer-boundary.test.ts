@@ -9,7 +9,7 @@ const REPO_ROOT = path.resolve(RUNTIME_ROOT, "..");
 const NON_PRODUCTION_CODE_FILES = new Set([
   path.join(RUNTIME_ROOT, "scripts", "zai-fallback-repro.ts"),
   path.join(RUNTIME_ROOT, "src", "config", "test-helpers.ts"),
-  // Seeds a temp-directory `openclaw.json` for suites that need a booted
+  // Seeds a temp-directory `1p.json` for suites that need a booted
   // gateway's runtime snapshot (#664). It writes the file the way a tenant's
   // installer does, on purpose: the point of the fixture is that the writer
   // under test finds a real, unstamped file there. Only reachable from tests --
@@ -105,9 +105,9 @@ function collectCanonicalBindingNames(name: ts.BindingName, target: Set<string>)
   }
 }
 
-function isOpenClawConfigLiteral(expression: ts.Expression): boolean {
+function isPlayerOneConfigLiteral(expression: ts.Expression): boolean {
   const current = unwrapExpression(expression);
-  return ts.isStringLiteralLike(current) && current.text === "openclaw.json";
+  return ts.isStringLiteralLike(current) && current.text === "1p.json";
 }
 
 function unwrapExpression(expression: ts.Expression): ts.Expression {
@@ -154,7 +154,7 @@ function expressionCanResolveToCanonicalConfig(
     return /(?:^|[/\\])openclaw\.json$/u.test(current.text);
   }
   if (ts.isTemplateExpression(current) || ts.isNoSubstitutionTemplateLiteral(current)) {
-    return current.getText().includes("openclaw.json");
+    return current.getText().includes("1p.json");
   }
   if (
     ts.isPropertyAccessExpression(current) &&
@@ -162,14 +162,14 @@ function expressionCanResolveToCanonicalConfig(
   ) {
     return true;
   }
-  if (ts.isPropertyAccessExpression(current) && current.name.text === "EASY_CONFIG_PATH") {
+  if (ts.isPropertyAccessExpression(current) && current.name.text === "PLAYER_ONE_CONFIG_PATH") {
     return true;
   }
   if (
     ts.isElementAccessExpression(current) &&
     current.argumentExpression &&
     ts.isStringLiteralLike(current.argumentExpression) &&
-    current.argumentExpression.text === "EASY_CONFIG_PATH"
+    current.argumentExpression.text === "PLAYER_ONE_CONFIG_PATH"
   ) {
     return true;
   }
@@ -183,7 +183,7 @@ function expressionCanResolveToCanonicalConfig(
     }
     if (
       (name === "join" || name === "resolve") &&
-      current.arguments.some((argument) => isOpenClawConfigLiteral(argument))
+      current.arguments.some((argument) => isPlayerOneConfigLiteral(argument))
     ) {
       return true;
     }
@@ -449,7 +449,7 @@ describe("production config writer boundary", () => {
 
   it("has no direct agent-file tombstone mutation outside config internals", async () => {
     // plugin/src retired with THE FLIP (chunk 23): the moved wiring lives
-    // under runtime/src/gateway/easy-registrations and is scanned there.
+    // under runtime/src/gateway/player-one-registrations and is scanned there.
     const roots = [path.join(RUNTIME_ROOT, "src"), path.join(RUNTIME_ROOT, "extensions")];
     const offenders: string[] = [];
     for (const root of roots) {
@@ -577,7 +577,7 @@ describe("production config writer boundary", () => {
     // below hold it. What this case still pins is the flipped tree
     // specifically -- the files that were the plugin -- so a raw writer
     // cannot ride back in through a future edit there.
-    const pluginRoot = path.join(RUNTIME_ROOT, "src", "gateway", "easy-registrations");
+    const pluginRoot = path.join(RUNTIME_ROOT, "src", "gateway", "player-one-registrations");
     const rawWriterCallers: string[] = [];
     for (const filePath of await listProductionCodeFiles(pluginRoot)) {
       const source = await fs.readFile(filePath, "utf8");
@@ -651,7 +651,7 @@ describe("production config writer boundary", () => {
       "runtime/src/gateway/server-methods/system.ts",
       // The boot chain's pluginData migration, formerly plugin/src/boot/init.ts,
       // moved into the runtime's boot sequence in plugin-migration chunk 23.
-      "runtime/src/gateway/easy-boot.ts",
+      "runtime/src/gateway/player-one-boot.ts",
       // Runtime-owned since chunk 11; a pin by path follows the file it pins.
       "runtime/src/dev-fake/index.ts",
     ]) {
@@ -682,7 +682,7 @@ describe("production config writer boundary", () => {
         `
         import fs from "node:fs";
         function renamedWriter(target, body) { fs.writeFileSync(target, body); }
-        const livePath = path.join(process.env.EASY_STATE_DIR, "openclaw.json");
+        const livePath = path.join(process.env.PLAYER_ONE_STATE_DIR, "1p.json");
         renamedWriter(livePath, "{}");
       `,
         { assumeConfigNamesCanonical: true, traceLocalWrappers: true },
@@ -712,7 +712,7 @@ describe("production config writer boundary", () => {
     const helper = await readRepoSource("runtime/src/migrations/filesystem-migrations.ts");
 
     expect(dockerSetup).toMatch(
-      /import\s*\{[\s\S]*?copyFileAtomicMissingOnly[\s\S]*?\}\s*from\s*"easy\/plugin-sdk\/easy-filesystem-migrations"/u,
+      /import\s*\{[\s\S]*?copyFileAtomicMissingOnly[\s\S]*?\}\s*from\s*"easy\/plugin-sdk\/player-one-filesystem-migrations"/u,
     );
     expect(
       findRawCanonicalConfigWrites(dockerSetup, {
@@ -730,7 +730,7 @@ describe("production config writer boundary", () => {
     expect(helper).not.toMatch(/fs\.(?:rmSync|unlinkSync)\(\s*target\b/u);
   });
 
-  it("has no raw canonical filesystem writer outside the central Easy store", async () => {
+  it("has no raw canonical filesystem writer outside the central Player One store", async () => {
     // plugin/ retired entirely (PLAN phase 2.3). The container pre-flight it
     // used to hold now lives beside start.sh in ops/deploy and stays in the
     // sweep from there.
@@ -774,14 +774,14 @@ describe("production config writer boundary", () => {
     const pinBundled = await readRepoSource("ops/deploy/pin-bundled-plugins.mjs");
     const sandboxAgent = await readRepoSource("runtime/scripts/sandbox-agent.sh");
     const podmanSetup = await readRepoSource("runtime/scripts/podman/setup.sh");
-    const podmanRun = await readRepoSource("runtime/scripts/run-openclaw-podman.sh");
+    const podmanRun = await readRepoSource("runtime/scripts/run-player-one-podman.sh");
 
     const offenders: string[] = [];
     for (const [label, source, pattern] of [
       ["ops/deploy/docker-setup.mjs: raw canonical writer", dockerSetup, /\bwriteConfigFileAtomic\(CONFIG_FILE\b/u],
       ["ops/deploy/docker-setup.mjs: non-exclusive seed", dockerSetup, /\bcopyFileSync\(SEED_CONFIG,\s*CONFIG_FILE\b/u],
       ["ops/deploy/pin-bundled-plugins.mjs: raw canonical writer", pinBundled, /\bfs\.writeFileSync\(configFile\b/u],
-      ["runtime/scripts/sandbox-agent.sh: root create mutation", sandboxAgent, /\bwrite_openclaw_entry\s*\(\)/u],
+      ["runtime/scripts/sandbox-agent.sh: root create mutation", sandboxAgent, /\bwrite_player_one_entry\s*\(\)/u],
       ["runtime/scripts/sandbox-agent.sh: Python root write", sandboxAgent, /\bp\.write_text\(/u],
       ["runtime/scripts/sandbox-agent.sh: Python root replacement", sandboxAgent, /\bos\.replace\(tmp,\s*p\)/u],
       ["runtime/scripts/sandbox-agent.sh: direct agent-file unlink", sandboxAgent, /\baf\.unlink\(\)/u],
@@ -789,10 +789,10 @@ describe("production config writer boundary", () => {
       [
         "runtime/scripts/podman/setup.sh: non-exclusive first create",
         podmanSetup,
-        /if \[\[ ! -f "\$OPENCLAW_CONFIG\/openclaw\.json" \]\]; then[\s\S]*?cat > '\$OPENCLAW_CONFIG\/openclaw\.json'/u,
+        /if \[\[ ! -f "\$PLAYER_ONE_CONFIG\/player-one\.json" \]\]; then[\s\S]*?cat > '\$PLAYER_ONE_CONFIG\/player-one\.json'/u,
       ],
       [
-        "runtime/scripts/run-openclaw-podman.sh: non-exclusive first create",
+        "runtime/scripts/run-player-one-podman.sh: non-exclusive first create",
         podmanRun,
         /if \[\[ ! -f "\$CONFIG_JSON" \]\]; then[\s\S]*?>"\$CONFIG_JSON"/u,
       ],
@@ -805,7 +805,7 @@ describe("production config writer boundary", () => {
   });
 
   it("publishes missing-only podman configs with complete durable bytes and hard-link exclusivity", async () => {
-    for (const caller of ["runtime/scripts/podman/setup.sh", "runtime/scripts/run-openclaw-podman.sh"]) {
+    for (const caller of ["runtime/scripts/podman/setup.sh", "runtime/scripts/run-player-one-podman.sh"]) {
       const source = await readRepoSource(caller);
       expect(source, caller).toMatch(/mktemp ["']?\$\{?target\}?\.candidate\./u);
       expect(source, caller).toMatch(/sync -f ["']?\$candidate["']?/u);
@@ -830,7 +830,7 @@ describe("production config writer boundary", () => {
    * line, so an unlabelled call leaves `writer=unlabelled` on the trail and the
    * reader has to guess from the neighbouring log lines. Nine of twenty-three
    * call sites were unlabelled, which is how an auth-profile registration wrote
-   * openclaw.json twice on mai (13:48Z and 16:37Z, 2026-08-31) with nothing
+   * 1p.json twice on mai (13:48Z and 16:37Z, 2026-08-31) with nothing
    * saying who did it. The label is the whole mechanism, so the guard is on the
    * call rather than on the output.
    */
@@ -877,7 +877,7 @@ describe("production config writer boundary", () => {
     expect(source).toMatch(/--no-register\)\s+shift/u);
     expect(source).toMatch(/--no-unregister\)\s+shift/u);
     expect(source).not.toMatch(/--name\|--emoji\|--tool-profile\)/u);
-    expect(source).not.toMatch(/\b(?:write_openclaw_entry|remove_openclaw_entry|clearAgentDeletionTombstone)\b/u);
+    expect(source).not.toMatch(/\b(?:write_player_one_entry|remove_player_one_entry|clearAgentDeletionTombstone)\b/u);
     expect(source).toMatch(/owned-by-runtime/u);
   });
 });

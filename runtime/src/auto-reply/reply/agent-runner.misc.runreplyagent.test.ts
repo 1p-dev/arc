@@ -598,7 +598,7 @@ describe("runReplyAgent auto-compaction token update", () => {
   }
 
   it("updates totalTokens after auto-compaction using lastCallUsage", async () => {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-compact-tokens-"));
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-compact-tokens-"));
     const storePath = path.join(tmp, "sessions.json");
     const sessionKey = "main";
     const sessionEntry = {
@@ -679,11 +679,11 @@ describe("runReplyAgent auto-compaction token update", () => {
     process.env.TZ = "America/Chicago";
     registerOperatorCardFacts(() => ({ timezone: "Pacific/Auckland" }));
     // The refresh reads AGENTS.md from the working directory.
-    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "easy-compact-refresh-"));
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-compact-refresh-"));
     await fs.writeFile(path.join(workspace, "AGENTS.md"), "## Session Startup\n\nRead WORKFLOW.md.\n", "utf-8");
     const cwd = vi.spyOn(process, "cwd").mockReturnValue(workspace);
     const refreshAfterCompaction = async (agentId: string, sessionKey: string): Promise<string> => {
-      const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-compact-refresh-store-"));
+      const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-compact-refresh-store-"));
       const storePath = path.join(tmp, "sessions.json");
       const sessionEntry = { sessionId: "session", updatedAt: Date.now(), compactionCount: 0 };
       await seedSessionStore({ storePath, sessionKey, entry: sessionEntry });
@@ -742,7 +742,7 @@ describe("runReplyAgent auto-compaction token update", () => {
   });
 
   it("tracks auto-compaction from embedded result metadata even when no compaction event is emitted", async () => {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-compact-meta-"));
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-compact-meta-"));
     const storePath = path.join(tmp, "sessions.json");
     const sessionKey = "main";
     const sessionEntry = {
@@ -806,7 +806,7 @@ describe("runReplyAgent auto-compaction token update", () => {
   });
 
   it("accumulates compactions across fallback attempts without double-counting a single attempt", async () => {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-compact-fallback-"));
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-compact-fallback-"));
     const storePath = path.join(tmp, "sessions.json");
     const sessionKey = "main";
     const sessionEntry = {
@@ -887,7 +887,7 @@ describe("runReplyAgent auto-compaction token update", () => {
   });
 
   it("does not count failed compaction end events from earlier fallback attempts", async () => {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-compact-fallback-failed-"));
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-compact-fallback-failed-"));
     const storePath = path.join(tmp, "sessions.json");
     const sessionKey = "main";
     const sessionEntry = {
@@ -967,7 +967,7 @@ describe("runReplyAgent auto-compaction token update", () => {
     expect(stored[sessionKey].compactionCount).toBe(2);
   });
   it("updates totalTokens from lastCallUsage even without compaction", async () => {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-usage-last-"));
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-usage-last-"));
     const storePath = path.join(tmp, "sessions.json");
     const sessionKey = "main";
     const sessionEntry = {
@@ -1025,7 +1025,7 @@ describe("runReplyAgent auto-compaction token update", () => {
   });
 
   it("does not enqueue legacy post-compaction audit warnings", async () => {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-no-audit-warning-"));
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-no-audit-warning-"));
     const workspaceDir = path.join(tmp, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });
     const sessionFile = path.join(tmp, "session.jsonl");
@@ -1515,7 +1515,7 @@ describe("runReplyAgent messaging tool suppression", () => {
   });
 
   it("persists usage fields even when replies are suppressed", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")), "sessions.json");
+    const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-store-")), "sessions.json");
     const sessionKey = "main";
     const entry: SessionEntry = { sessionId: "session", updatedAt: Date.now() };
     await saveSessionStore(storePath, { [sessionKey]: entry });
@@ -1546,7 +1546,7 @@ describe("runReplyAgent messaging tool suppression", () => {
 
   it("remembers on the session that an account on a plan served the run", async () => {
     const run = async (accountPlan: true | undefined) => {
-      const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")), "sessions.json");
+      const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-store-")), "sessions.json");
       const sessionKey = "main";
       await saveSessionStore(storePath, { [sessionKey]: { sessionId: "session", updatedAt: Date.now() } });
       runEmbeddedPiAgentMock.mockResolvedValueOnce({
@@ -1555,7 +1555,7 @@ describe("runReplyAgent messaging tool suppression", () => {
           agentMeta: {
             usage: { input: 10, output: 5 },
             model: "plan-priced",
-            provider: "easy-fixture-l5-plan",
+            provider: "player-one-fixture-l5-plan",
             accountPlan,
           },
         },
@@ -1569,7 +1569,7 @@ describe("runReplyAgent messaging tool suppression", () => {
   });
 
   it("persists totalTokens from promptTokens when snapshot is available", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")), "sessions.json");
+    const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-store-")), "sessions.json");
     const sessionKey = "main";
     const entry: SessionEntry = { sessionId: "session", updatedAt: Date.now() };
     await saveSessionStore(storePath, { [sessionKey]: entry });
@@ -1598,7 +1598,7 @@ describe("runReplyAgent messaging tool suppression", () => {
   });
 
   it("blocks admission instead of persisting totalTokens when provider omits usage", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")), "sessions.json");
+    const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-store-")), "sessions.json");
     const sessionKey = "main";
     const entry: SessionEntry = {
       sessionId: "session",
@@ -2035,7 +2035,7 @@ describe("runReplyAgent response usage footer", () => {
     const config = {
       models: {
         providers: {
-          "easy-fixture-l5-plan": {
+          "player-one-fixture-l5-plan": {
             apiKey: "test-key", // secret-scan-ok: test fixture
             baseUrl: "https://fixture.invalid/v1",
             models: [{ id: "plan-priced", cost: { input: 3, output: 15, cacheRead: 0, cacheWrite: 0 } }],
@@ -2048,7 +2048,7 @@ describe("runReplyAgent response usage footer", () => {
         payloads: [{ text: "ok" }],
         meta: {
           agentMeta: {
-            provider: "easy-fixture-l5-plan",
+            provider: "player-one-fixture-l5-plan",
             model: "plan-priced",
             usage: { input: 100_000, output: 10_000 },
             accountPlan,
@@ -2059,7 +2059,7 @@ describe("runReplyAgent response usage footer", () => {
         responseUsage: "tokens",
         sessionKey: "agent:main:whatsapp:dm:+1000",
         config,
-        provider: "easy-fixture-l5-plan",
+        provider: "player-one-fixture-l5-plan",
         model: "plan-priced",
       });
       const payload = Array.isArray(res) ? res[0] : res;
@@ -2351,7 +2351,7 @@ describe("runReplyAgent terminal provider failure copy", () => {
     // changed, and nobody could have noticed: the case failed on wording
     // while the property it exists to protect went unchecked.
     expect(payload?.text).not.toContain(raw);
-    expect(payload?.text).not.toContain("openclaw logs");
+    expect(payload?.text).not.toContain("1p logs");
     for (const text of expected) {
       expect(payload?.text).toContain(text);
     }

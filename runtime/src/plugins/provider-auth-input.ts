@@ -1,5 +1,5 @@
 import { resolveEnvApiKey } from "../agents/model-auth-env.js";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import type { SecretInput } from "../config/types.secrets.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { resolveSecretInputModeForEnvSelection } from "./provider-auth-mode.js";
@@ -95,7 +95,7 @@ export async function ensureApiKeyFromOptionEnvOrPrompt(params: {
   token: string | undefined;
   tokenProvider: string | undefined;
   secretInputMode?: SecretInputMode;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   expectedProviders: string[];
   provider: string;
   envLabel: string;
@@ -137,7 +137,7 @@ export async function ensureApiKeyFromOptionEnvOrPrompt(params: {
 }
 
 export async function ensureApiKeyFromEnvOrPrompt(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   provider: string;
   envLabel: string;
   promptMessage: string;

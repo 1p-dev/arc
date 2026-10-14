@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { INTERNAL_CONTEXT_MARKER } from "../canon/internal-context-marker.js";
-import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type EasyConfig } from "../config/config.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneConfig } from "../config/config.js";
 import * as configSessions from "../config/sessions.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import * as gatewayCall from "../gateway/call.js";
@@ -123,7 +123,7 @@ const chatHistoryMock = vi.fn(async (_sessionKey?: string) => ({
   messages: [] as Array<unknown>,
 }));
 let sessionStore: SessionStoreFixture = {};
-let configOverride: EasyConfig = {
+let configOverride: PlayerOneConfig = {
   session: {
     mainKey: "main",
     scope: "per-sender",
@@ -145,7 +145,7 @@ async function getSingleAgentCallParams() {
   return call?.params ?? {};
 }
 
-function setConfigOverride(next: EasyConfig): void {
+function setConfigOverride(next: PlayerOneConfig): void {
   configOverride = next;
   setRuntimeConfigSnapshot(configOverride);
 }
@@ -192,8 +192,8 @@ describe("subagent announce formatting", () => {
     // constant picks it up. This fixes flaky Windows CI failures where the test
     // timeout budget is too tight without fast mode enabled.
     // See: https://github.com/openclaw/openclaw/issues/31298
-    previousFastTestEnv = process.env.EASY_TEST_FAST;
-    process.env.EASY_TEST_FAST = "1";
+    previousFastTestEnv = process.env.PLAYER_ONE_TEST_FAST;
+    process.env.PLAYER_ONE_TEST_FAST = "1";
     ({ matrixPlugin } = await import("../../extensions/matrix/src/channel.js"));
     ({ runSubagentAnnounceFlow } = await import("./subagent-announce.js"));
   });
@@ -201,14 +201,14 @@ describe("subagent announce formatting", () => {
   afterAll(() => {
     clearRuntimeConfigSnapshot();
     if (previousFastTestEnv === undefined) {
-      delete process.env.EASY_TEST_FAST;
+      delete process.env.PLAYER_ONE_TEST_FAST;
       return;
     }
-    process.env.EASY_TEST_FAST = previousFastTestEnv;
+    process.env.PLAYER_ONE_TEST_FAST = previousFastTestEnv;
   });
 
   beforeEach(() => {
-    // EASY_TEST_FAST is set in beforeAll before module import
+    // PLAYER_ONE_TEST_FAST is set in beforeAll before module import
     // to ensure the module-level constant picks it up.
     agentSpy.mockClear().mockImplementation(async (_req: AgentCallRequest) => ({ runId: "run-main", status: "ok" }));
     sendSpy.mockClear().mockImplementation(async (_req: AgentCallRequest) => ({ runId: "send-main", status: "ok" }));
@@ -343,8 +343,8 @@ describe("subagent announce formatting", () => {
     // but are no longer emitted.
     expect(msg).toContain(INTERNAL_CONTEXT_MARKER);
     expect(msg).toContain("Runtime context (internal):");
-    expect(msg).not.toContain("Easy runtime context (internal):");
-    expect(msg).not.toContain("OpenClaw runtime context (internal):");
+    expect(msg).not.toContain("Player One runtime context (internal):");
+    expect(msg).not.toContain("Player One runtime context (internal):");
     expect(msg).toContain("[Internal task completion event]");
     expect(msg).toContain("session_id: child-session-123");
     expect(msg).toContain("subagent task");

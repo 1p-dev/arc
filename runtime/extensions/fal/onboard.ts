@@ -1,5 +1,5 @@
-import { curatedImageModelIdsForProvider } from "easy/plugin-sdk/curated-models";
-import type { EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedImageModelIdsForProvider } from "player-one/plugin-sdk/curated-models";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 
 /** `fal/<id>` of the catalogue's first fal image row, read when asked; undefined when the catalogue has none. */
 export function falDefaultImageModelRef(): string | undefined {
@@ -8,7 +8,7 @@ export function falDefaultImageModelRef(): string | undefined {
 }
 
 /** Makes the catalogue's fal image row the image-generation default, unless one is already set. */
-export function applyFalConfig(cfg: EasyConfig): EasyConfig {
+export function applyFalConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   if (cfg.agents?.defaults?.imageGenerationModel) {
     return cfg;
   }

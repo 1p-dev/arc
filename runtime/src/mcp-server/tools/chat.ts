@@ -3,7 +3,7 @@ import { z } from "zod";
 import { defineMcpTool, type McpToolDefinition, type McpToolResult } from "../tool-definition.js";
 
 /**
- * Lane 2 of planning/easy-mcp/README.md: the harness talks and acts.
+ * Lane 2 of planning/player-one-mcp/README.md: the harness talks and acts.
  *
  * Each tool is one call onto a gateway RPC, made as the harness; the RPCs do
  * the work and decide who is speaking from the caller, never from these
@@ -34,7 +34,7 @@ function sentResult(chat: string, payload: ChatSendPayload, lead: string): McpTo
 const chatStart = defineMcpTool({
   name: "chat_start",
   description:
-    "Start a new chat with an Easy agent and send it your first message. The chat appears in Easy under the " +
+    "Start a new chat with a Player One agent and send it your first message. The chat appears in Player One under the " +
     "project you name, with your messages shown as yours, not the operator's. Returns the chat and a cursor; " +
     "read the reply with chat_read after that cursor.",
   scope: "mcp.chat",
@@ -71,7 +71,7 @@ const chatStart = defineMcpTool({
 const chatSend = defineMcpTool({
   name: "chat_send",
   description:
-    "Send a message into an existing Easy chat: one you started, one from chats_list, or one an agent opened " +
+    "Send a message into an existing Player One chat: one you started, one from chats_list, or one an agent opened " +
     "with you from your inbox. It is shown as from you, not the operator. Pass the same id to retry safely. " +
     "Returns a cursor; read the reply with chat_read after it.",
   scope: "mcp.chat",
@@ -95,7 +95,7 @@ const chatSend = defineMcpTool({
 const decisionAnswer = defineMcpTool({
   name: "decision_answer",
   description:
-    "Answer a decision waiting for the operator, by its id from decisions_list. Easy records the answer as " +
+    "Answer a decision waiting for the operator, by its id from decisions_list. Player One records the answer as " +
     "given by you on the operator's behalf, and passes it to whoever asked.",
   scope: "mcp.decide",
   methods: ["operator.respondToRequest"],
@@ -118,7 +118,7 @@ const decisionAnswer = defineMcpTool({
 const notifyOperator = defineMcpTool({
   name: "notify_operator",
   description:
-    "Tell the operator something on their notification channels (the Easy bell, and Telegram, Slack or email " +
+    "Tell the operator something on their notification channels (the Player One bell, and Telegram, Slack or email " +
     "if they set them up), marked as from you. One-way: nothing waits for a reply.",
   scope: "mcp.notify",
   methods: ["operator.notify"],
@@ -143,5 +143,5 @@ const notifyOperator = defineMcpTool({
   },
 });
 
-/** Owned by lane 2 (chat, decisions, notify, owner switch) of planning/easy-mcp/README.md. */
+/** Owned by lane 2 (chat, decisions, notify, owner switch) of planning/player-one-mcp/README.md. */
 export const CHAT_TOOLS: readonly McpToolDefinition[] = [chatStart, chatSend, decisionAnswer, notifyOperator];

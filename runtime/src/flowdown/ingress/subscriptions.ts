@@ -13,7 +13,7 @@
 // concerns and remain easy to unit-test.
 
 import { randomBytes } from "node:crypto";
-import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { type Consumer, consumerKey, parseConsumer } from "./subscription-consumers.js";
 
 export type SubscriptionFilter = Record<string, unknown>;

@@ -53,8 +53,8 @@ const RESTORE_ASSIST_DEF = defineAssist({
       "The assistant explains, reads the state with the read-only backup_status tool and links to the exact tab or import.",
   },
   summary:
-    "Backups › Restore: pull a backup from another Easy by code, or drop the backup files here. A full backup " +
-    "restores only into a new, empty instance, restarts Easy once and arrives paused until Go live; a backup " +
+    "Backups › Restore: pull a backup from another Player One by code, or drop the backup files here. A full backup " +
+    "restores only into a new, empty instance, restarts Player One once and arrives paused until Go live; a backup " +
     "dropped on an instance in use goes to Import chosen items, the merge review.",
   skills: ["ui-backups"],
   prompts: [
@@ -135,7 +135,7 @@ function BringsAndLeftBehind({ preview }: { preview: ImportPreviewSummary }) {
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Left behind at the old instance</h3>
           <p className="text-xs text-muted-foreground">
-            The old instance had these, and Easy didn't know whether they were safe to move, so the backup left them out.
+            The old instance had these, and Player One didn't know whether they were safe to move, so the backup left them out.
           </p>
           <ul className="list-inside list-disc text-xs text-muted-foreground" aria-label="Left behind at the old instance">
             {leftBehind.map((item) => (
@@ -218,8 +218,8 @@ function PassphrasePrompt({ state, onUnlock }: { state: RestoreState; onUnlock: 
       </div>
       <p className="text-xs text-muted-foreground">
         {passphraseAskedAgain(state)
-          ? "Enter its passphrase again to carry on. Easy keeps it only in memory, so a restart forgets it; the parts already here stay."
-          : "Enter the passphrase it was made with. Easy checks it before any part is sent."}
+          ? "Enter its passphrase again to carry on. Player One keeps it only in memory, so a restart forgets it; the parts already here stay."
+          : "Enter the passphrase it was made with. Player One checks it before any part is sent."}
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-56 flex-1 space-y-1.5">
@@ -255,7 +255,7 @@ function numberFrom(detail: Record<string, unknown> | null, key: string): number
 }
 
 /**
- * The Restore tab: Pull from another Easy first (lane 6's panel), Restore from
+ * The Restore tab: Pull from another Player One first (lane 6's panel), Restore from
  * files second, then everything after the parts arrive, whichever way they
  * came. `intent="chosen"` is Import chosen items: the same arrival, then the
  * merge review, and never a full restore.
@@ -295,8 +295,8 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
     const password = await askReauth({
       title: "Restore everything",
       description: replacesBuiltIns
-        ? "Easy restores the backup into this instance, puts the backup's versions in place of the built-in items listed, and restarts once. Enter your password to go ahead."
-        : "Easy restores the backup into this instance and restarts once. Enter your password to go ahead.",
+        ? "Player One restores the backup into this instance, puts the backup's versions in place of the built-in items listed, and restarts once. Enter your password to go ahead."
+        : "Player One restores the backup into this instance and restarts once. Enter your password to go ahead.",
       confirmLabel: "Restore",
     });
     if (!password) return;
@@ -333,9 +333,9 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
       {showPull ? (
         <section aria-labelledby="restore-pull-heading" className="space-y-3">
           <div>
-            <h2 id="restore-pull-heading" className="text-lg font-semibold">Pull from another Easy</h2>
+            <h2 id="restore-pull-heading" className="text-lg font-semibold">Pull from another Player One</h2>
             <p className="text-xs text-muted-foreground">
-              Paste the code from Move to another Easy on the old instance. The backup comes straight across; nothing goes through this computer.
+              Paste the code from Move to another Player One on the old instance. The backup comes straight across; nothing goes through this computer.
             </p>
           </div>
           <PullMount
@@ -393,14 +393,14 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
       ) : null}
 
       {phase === "tooNew" ? (
-        <RestoreNotice tone="error" title="This backup is from a newer version of Easy">
+        <RestoreNotice tone="error" title="This backup is from a newer version of Player One">
           <p className="text-muted-foreground">Update this instance first, then restore it.</p>
           <StartOver onClick={() => void flow.reset()} />
         </RestoreNotice>
       ) : null}
 
       {phase === "tooOld" ? (
-        <RestoreNotice tone="error" title="This backup is too old for this version of Easy">
+        <RestoreNotice tone="error" title="This backup is too old for this version of Player One">
           <p className="text-muted-foreground">Its instance settings need a migration this version no longer has. Import chosen items can still bring its chats, agents and other items.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" onClick={() => dispatch({ type: "merge/open" })}>Import chosen items</Button>
@@ -461,7 +461,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
           <div>
             <h2 id="restore-preview-heading" className="text-lg font-semibold">Ready to restore</h2>
             <p className="text-xs text-muted-foreground">
-              {from ? `From ${from} · ` : ""}Easy {summary.sourceRuntimeVersion} · {formatDecimalBytes(summary.restoredBytes)} once restored
+              {from ? `From ${from} · ` : ""}Player One {summary.sourceRuntimeVersion} · {formatDecimalBytes(summary.restoredBytes)} once restored
               {summary.encrypted ? " · encrypted" : ""}
               {summary.includesSecrets ? " · with secrets" : " · without secrets"}
             </p>
@@ -476,7 +476,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
           {server?.preview ? <BringsAndLeftBehind preview={server.preview} /> : null}
           <BuiltInsReplaced replaces={server?.preview?.replacesBuiltIns} />
           <p className="text-xs text-muted-foreground">
-            Easy restarts once. Channels, scheduled tasks, flow triggers, webhooks, phone lines, hooks, plugins and hosted apps arrive switched off until you press Go live.
+            Player One restarts once. Channels, scheduled tasks, flow triggers, webhooks, phone lines, hooks, plugins and hosted apps arrive switched off until you press Go live.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => void restoreEverything()} disabled={restoring}>
@@ -511,10 +511,10 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
       ) : null}
 
       {phase === "restarting" ? (
-        <RestoreNotice tone="info" title="Easy is restarting">
+        <RestoreNotice tone="info" title="Player One is restarting">
           <p className="flex items-center gap-2 text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            Easy restarts once to put the restored settings in place. This page reconnects by itself.
+            Player One restarts once to put the restored settings in place. This page reconnects by itself.
           </p>
         </RestoreNotice>
       ) : null}
@@ -569,10 +569,10 @@ function HoldPanel({ state, onGoLive }: { state: RestoreState; onGoLive: () => v
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">Live: everything that was on at the old instance is switched back on here.</p>
         {state.goLive.restarting ? (
-          <RestoreNotice tone="info" title="Easy is restarting">
+          <RestoreNotice tone="info" title="Player One is restarting">
             <p className="flex items-center gap-2 text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              Easy restarts once so the restored plugins and hooks load. This page reconnects by itself.
+              Player One restarts once so the restored plugins and hooks load. This page reconnects by itself.
             </p>
           </RestoreNotice>
         ) : null}

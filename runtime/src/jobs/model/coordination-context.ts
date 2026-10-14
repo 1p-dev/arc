@@ -16,9 +16,9 @@
 import { statSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { easyStatePath, isSamePath, resolveEasyStateDir } from "../../canon/paths.js";
+import { playerOneStatePath, isSamePath, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { SessionStore } from "../../config/sessions.js";
-import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { buildSandboxConstraints } from "../../orchestration/sandbox-constraints.js";
 import type { Job, Run, Task, WorkspaceRef } from "../../orchestration/types.js";
@@ -93,11 +93,11 @@ export function resolveTranscriptPathForSession(sessionKey: string): string | nu
   const { agentId, entry } = found;
   const sessionFile =
     entry.sessionFile ??
-    (entry.sessionId ? easyStatePath("agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
+    (entry.sessionId ? playerOneStatePath("agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
   if (!sessionFile) {
     return null;
   }
-  return sessionFile.startsWith("/") ? sessionFile : path.join(resolveEasyStateDir(), sessionFile);
+  return sessionFile.startsWith("/") ? sessionFile : path.join(resolvePlayerOneStateDir(), sessionFile);
 }
 
 type StoredSessionEntry = {
@@ -115,7 +115,7 @@ function readSessionStoreEntry(sessionKey: string): { agentId: string; entry: St
   if (!agentId) {
     return null;
   }
-  const storePath = easyStatePath("agents", agentId, "sessions", "sessions.json");
+  const storePath = playerOneStatePath("agents", agentId, "sessions", "sessions.json");
   try {
     const entry = SessionStore.get(storePath, sessionKey) as StoredSessionEntry | undefined;
     return entry ? { agentId, entry } : null;

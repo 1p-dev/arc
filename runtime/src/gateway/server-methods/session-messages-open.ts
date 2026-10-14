@@ -132,7 +132,7 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
           totalCount: history.totalCount,
           throughSeq: history.throughSeq,
           rev: history.rev,
-          ...(history.easySessionVersion !== undefined ? { easySessionVersion: history.easySessionVersion } : {}),
+          ...(history.playerOneSessionVersion !== undefined ? { playerOneSessionVersion: history.playerOneSessionVersion } : {}),
         },
       },
       undefined,

@@ -454,7 +454,7 @@
     },
   ],
   "superseded": {
-    // Not a model: the model the operator chose in Ark's console ("Auto" by default, 1925114). It was Easy's old
+    // Not a model: the model the operator chose in Ark's console ("Auto" by default, 1925114). It was Player One's old
     // Volcengine default (volcengine-plan/ark-code-latest). A pin on it now runs the plan's recommended row, a fixed
     // model, instead of the console's choice.
     "ark-code-latest": "doubao-seed-2.1-pro",

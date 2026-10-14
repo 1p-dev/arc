@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { getChatCatalogDb } from "easy/plugin-sdk/chat-catalog";
+import { getChatCatalogDb } from "player-one/plugin-sdk/chat-catalog";
 
 const sessionStoreState = vi.hoisted(() => ({ sessionFile: "" }));
 
@@ -22,7 +22,7 @@ vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => {
   };
 });
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   lastAbortMs,
   lastOperatorMessageMs,

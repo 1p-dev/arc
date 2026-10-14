@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NODE_BROWSER_CDP_COMMAND } from "../../infra/node-commands.js";
-import { riderChatToken } from "../../infra/rider-chat-token.js";
+import { sidekickChatToken } from "../../infra/sidekick-chat-token.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { cdpRelayProfileName, closeCdpRelayProfile, openCdpRelayProfile } from "../relay-profiles.js";
 import {
@@ -76,7 +76,7 @@ function readInvokePayload(res: Awaited<ReturnType<CdpRelayNodeInvoke>>): unknow
 /**
  * One `browser.cdp` call, with the node's own refusal kept intact.
  *
- * A `RIDER_` code from the extension's consent, never-capture or access gates
+ * A `SIDEKICK_` code from the extension's consent, never-capture or access gates
  * is not translated into a protocol error here: it is carried up as itself so
  * the caller can say what the person needs to do.
  */
@@ -205,7 +205,7 @@ export async function ensureCdpRelayEndpointForNode(params: {
       invoke: params.invoke,
     }),
     ...(params.tabId === undefined ? {} : { tabId: params.tabId }),
-    ...(owner ? { chat: riderChatToken(owner) } : {}),
+    ...(owner ? { chat: sidekickChatToken(owner) } : {}),
   })
     .then((endpoint) => {
       attachmentsByNodeId.set(params.nodeId, {
@@ -259,7 +259,7 @@ export function cdpRelayConnectOptionsForUrl(cdpUrl: string): { noDefaults: true
 /**
  * One event frame from a node, handed to its endpoint.
  *
- * A frame for a node with no endpoint is dropped: that is what a `rider.cdp.
+ * A frame for a node with no endpoint is dropped: that is what a `sidekick.cdp.
  * event` arriving after the relay closed looks like, and it is ordinary.
  */
 export function deliverCdpRelayEventForNode(nodeId: string, frame: CdpServerFrame): void {

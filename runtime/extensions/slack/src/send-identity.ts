@@ -1,12 +1,12 @@
-import type { OutboundIdentity } from "easy/plugin-sdk/outbound-runtime";
+import type { OutboundIdentity } from "player-one/plugin-sdk/outbound-runtime";
 import type { SlackSendIdentity } from "./send.js";
 
 /**
- * Who a Slack message is posted as, and whether Slack lets Easy say so.
+ * Who a Slack message is posted as, and whether Slack lets Player One say so.
  *
- * Easy posts as the agent (its name and avatar) where it knows the agent, which
+ * Player One posts as the agent (its name and avatar) where it knows the agent, which
  * needs the app's `chat:write.customize` scope. Without the scope Slack refuses
- * the custom name and the message goes out as the app ("Easy"), which until now
+ * the custom name and the message goes out as the app ("Player One"), which until now
  * only a verbose log said. The refusal is recorded per account here, and the
  * channel's status carries `SLACK_AGENT_NAMES_NOTICE` until a later message is
  * posted under the agent's name (the scope was added and the app reinstalled).
@@ -17,7 +17,7 @@ import type { SlackSendIdentity } from "./send.js";
 export const SLACK_AGENT_NAMES_NOTICE =
   "Slack shows every message as the app, not the agent that wrote it: add the chat:write.customize permission to the Slack app, then reinstall the app.";
 
-const UNAVAILABLE_KEY = Symbol.for("easy.slack.agentNamesUnavailable");
+const UNAVAILABLE_KEY = Symbol.for("player-one.slack.agentNamesUnavailable");
 
 function unavailableAccounts(): Set<string> {
   const holder = globalThis as unknown as Record<symbol, Set<string> | undefined>;

@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixtureCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   isExhaustedAccountFailure,
   RECORDING_TRANSCRIBER_REFUSAL,
@@ -19,8 +19,8 @@ import {
 import type { MediaUnderstandingProvider } from "./types.js";
 
 // Two fixture providers with a file transcription default.
-const FIRST = "easy-fixture-am";
-const SECOND = "easy-fixture-l6";
+const FIRST = "player-one-fixture-am";
+const SECOND = "player-one-fixture-l6";
 
 function transcriber(id: string): MediaUnderstandingProvider {
   return { id, transcribeAudio: async () => ({ text: "" }) } as unknown as MediaUnderstandingProvider;
@@ -48,14 +48,14 @@ describe("resolveRecordingTranscriber", () => {
   it("takes the provider and model the audio models name first", () => {
     const cfg = {
       tools: { media: { audio: { models: [{ provider: SECOND, model: "transcribe-file" }] } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(resolveRecordingTranscriber(cfg, deps())).toEqual({ provider: SECOND, model: "transcribe-file" });
   });
 
   it("skips a CLI entry and takes the first provider entry, with no model when it names none", () => {
     const cfg = {
       tools: { media: { audio: { models: [{ type: "cli", command: "transcribe" }, { provider: FIRST }] } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(resolveRecordingTranscriber(cfg, deps())).toEqual({ provider: FIRST });
   });
 
@@ -81,15 +81,15 @@ describe("resolveRecordingTranscriber", () => {
   it("skips a choice naming a provider with no key, and takes the platform's transcriber (local-ai #2)", () => {
     // Before v0.3.259 the platform's Groq key was stored as a `groq` account
     // and the Files list wrote `groq` as the choice. The upgrade moved the key
-    // to Easy Provider; the stale choice then named a provider with no key,
+    // to Player One Provider; the stale choice then named a provider with no key,
     // and every voice note failed on it instead of falling through.
-    const cfg = { tools: { media: { audio: { models: [{ provider: FIRST, model: "stale" }] } } } } as EasyConfig;
+    const cfg = { tools: { media: { audio: { models: [{ provider: FIRST, model: "stale" }] } } } } as PlayerOneConfig;
     const staleChoice = deps({ managedProviders: () => [SECOND], connectedProviders: () => [] });
     expect(resolveRecordingTranscribers(cfg, staleChoice)).toEqual([{ provider: SECOND }]);
   });
 
   it("honours a choice naming the platform's own transcriber, with its model", () => {
-    const cfg = { tools: { media: { audio: { models: [{ provider: SECOND, model: "fast" }] } } } } as EasyConfig;
+    const cfg = { tools: { media: { audio: { models: [{ provider: SECOND, model: "fast" }] } } } } as PlayerOneConfig;
     const platformChosen = deps({ managedProviders: () => [SECOND], connectedProviders: () => [] });
     expect(resolveRecordingTranscriber(cfg, platformChosen)).toEqual({ provider: SECOND, model: "fast" });
   });
@@ -101,7 +101,7 @@ describe("resolveRecordingTranscriber", () => {
       providerOrder: () => [FIRST],
     });
     expect(resolveRecordingTranscriber({}, alsoConnected)).toEqual({ provider: SECOND });
-    const picked = { tools: { media: { audio: { models: [{ provider: FIRST }] } } } } as EasyConfig;
+    const picked = { tools: { media: { audio: { models: [{ provider: FIRST }] } } } } as PlayerOneConfig;
     expect(resolveRecordingTranscriber(picked, alsoConnected)).toEqual({ provider: FIRST });
   });
 
@@ -168,10 +168,10 @@ describe("resolveRecordingTranscriber: a transcriber that runs on its voice key"
 });
 
 describe("resolveRecordingTranscribers: the order a recording is tried in", () => {
-  // SECOND stands in for easy-voice, the provider holding the platform's key.
+  // SECOND stands in for player-one-voice, the provider holding the platform's key.
   const platform = { managedProviders: () => [SECOND] };
 
-  it("with no choice: Easy Provider first, then the operator's providers in their order", () => {
+  it("with no choice: Player One Provider first, then the operator's providers in their order", () => {
     const chain = resolveRecordingTranscribers(
       {},
       deps({ ...platform, connectedProviders: () => [FIRST], providerOrder: () => [FIRST] }),
@@ -179,10 +179,10 @@ describe("resolveRecordingTranscribers: the order a recording is tried in", () =
     expect(chain).toEqual([{ provider: SECOND }, { provider: FIRST }]);
   });
 
-  it("an explicit choice leads, then Easy Provider, then the operator's providers, each once", () => {
+  it("an explicit choice leads, then Player One Provider, then the operator's providers, each once", () => {
     const picked = {
       tools: { media: { audio: { models: [{ provider: FIRST, model: "transcribe-file" }] } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const chain = resolveRecordingTranscribers(
       picked,
       deps({ ...platform, connectedProviders: () => [FIRST, SECOND] }),
@@ -197,13 +197,13 @@ describe("resolveRecordingTranscribers: the order a recording is tried in", () =
 });
 
 describe("transcribeWithRecordingChain: the next provider only on billing or quota", () => {
-  const chain: RecordingTranscriber[] = [{ provider: "easy-voice" }, { provider: "openai" }, { provider: "groq" }];
+  const chain: RecordingTranscriber[] = [{ provider: "player-one-voice" }, { provider: "openai" }, { provider: "groq" }];
 
   it("moves on when a provider is out of quota or billing", async () => {
     const seen: Array<{ provider: string }> = [];
     const attempt = vi.fn(async (transcriber: RecordingTranscriber) => {
       seen.push({ provider: transcriber.provider });
-      if (transcriber.provider === "easy-voice") {
+      if (transcriber.provider === "player-one-voice") {
         throw new Error(
           "Audio transcription failed (HTTP 429): You exceeded your current quota, please check your plan and billing details.",
         );
@@ -218,10 +218,10 @@ describe("transcribeWithRecordingChain: the next provider only on billing or quo
       text: "ok",
       provider: "groq",
     });
-    expect(seen.map((entry) => entry.provider)).toEqual(["easy-voice", "openai", "groq"]);
+    expect(seen.map((entry) => entry.provider)).toEqual(["player-one-voice", "openai", "groq"]);
     expect(warn).toHaveBeenCalledTimes(2);
     // Metadata only in the log: providers, never the audio or a transcript.
-    expect(warn.mock.calls[0]?.[0]).toMatch(/easy-voice cannot transcribe \(billing or quota\); trying openai/);
+    expect(warn.mock.calls[0]?.[0]).toMatch(/player-one-voice cannot transcribe \(billing or quota\); trying openai/);
   });
 
   it("stops at any other failure, which the operator should see", async () => {

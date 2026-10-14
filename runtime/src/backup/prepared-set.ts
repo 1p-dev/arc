@@ -52,7 +52,7 @@ import {
   getOrchestrationDb as getDb,
   orchestrationDataDir as dataDir,
   sqlParams,
-} from "../easy-db/orchestration-store.js";
+} from "../player-one-db/orchestration-store.js";
 import { resolveOperatorTimeZone } from "../infra/operator-time-zone.js";
 import { sampleDiskMounts, type StatfsFn } from "../infra/resource-disk.js";
 import { reserveStorage, type StorageReservation } from "../infra/storage-admission.js";
@@ -291,7 +291,7 @@ export type PreparedSetEvent =
 type Listener = (event: PreparedSetEvent) => void;
 
 function listeners(): Set<Listener> {
-  return resolveGlobalSingleton(Symbol.for("easy.backup.prepared-set.listeners"), () => new Set<Listener>());
+  return resolveGlobalSingleton(Symbol.for("player-one.backup.prepared-set.listeners"), () => new Set<Listener>());
 }
 
 /** Hear every prepared-set event in this process. Returns the unsubscribe. Events do not survive a restart: read `preparedSetStatus` for what exists now. */
@@ -330,7 +330,7 @@ interface PreparedSetRun {
 }
 
 function runs(): Map<string, PreparedSetRun> {
-  return resolveGlobalMap<string, PreparedSetRun>(Symbol.for("easy.backup.prepared-set.runs"));
+  return resolveGlobalMap<string, PreparedSetRun>(Symbol.for("player-one.backup.prepared-set.runs"));
 }
 
 interface PreparedSetSettings {
@@ -339,7 +339,7 @@ interface PreparedSetSettings {
 }
 
 function settings(): PreparedSetSettings {
-  return resolveGlobalSingleton<PreparedSetSettings>(Symbol.for("easy.backup.prepared-set.settings"), () => ({
+  return resolveGlobalSingleton<PreparedSetSettings>(Symbol.for("player-one.backup.prepared-set.settings"), () => ({
     deliveryGraceMs: DEFAULT_DELIVERY_GRACE_MS,
     downloadGraceMs: DEFAULT_DOWNLOAD_GRACE_MS,
   }));
@@ -366,7 +366,7 @@ interface RollingDownloads {
 }
 
 function rollingDownloads(exportId: string): RollingDownloads {
-  const all = resolveGlobalMap<string, RollingDownloads>(Symbol.for("easy.backup.prepared-set.rolling-downloads"));
+  const all = resolveGlobalMap<string, RollingDownloads>(Symbol.for("player-one.backup.prepared-set.rolling-downloads"));
   let state = all.get(exportId);
   if (!state) {
     state = { requested: new Set(), manifestRequested: false, waiting: new Map() };
@@ -376,7 +376,7 @@ function rollingDownloads(exportId: string): RollingDownloads {
 }
 
 function forgetRollingDownloads(exportId: string): void {
-  const all = resolveGlobalMap<string, RollingDownloads>(Symbol.for("easy.backup.prepared-set.rolling-downloads"));
+  const all = resolveGlobalMap<string, RollingDownloads>(Symbol.for("player-one.backup.prepared-set.rolling-downloads"));
   for (const waiting of all.get(exportId)?.waiting.values() ?? []) {
     if (waiting.timer) {
       clearTimeout(waiting.timer);

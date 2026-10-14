@@ -1,24 +1,24 @@
 {
-  "name": "@openclaw/zalo",
+  "name": "@player-one/zalo",
   "version": "2026.3.22",
-  "description": "Easy Zalo channel plugin",
+  "description": "Player One Zalo channel plugin",
   "type": "module",
   "dependencies": {
     "undici": "7.24.5",
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "easy": "workspace:*"
+    "player-one": "workspace:*"
   },
   "peerDependencies": {
-    "easy": ">=2026.3.22"
+    "player-one": ">=2026.3.22"
   },
   "peerDependenciesMeta": {
-    "easy": {
+    "player-one": {
       "optional": true
     }
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],
@@ -40,7 +40,7 @@
       "quickstartAllowFrom": true
     },
     "install": {
-      "npmSpec": "@openclaw/zalo",
+      "npmSpec": "@player-one/zalo",
       "localPath": "extensions/zalo",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

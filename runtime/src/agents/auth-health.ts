@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   type AuthCredentialReasonCode,
   type AuthProfileCredential,
@@ -96,7 +96,7 @@ function buildProfileHealth(params: {
   profileId: string;
   credential: AuthProfileCredential;
   store: AuthProfileStore;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   now: number;
   warnAfterMs: number;
 }): AuthProfileHealth {
@@ -179,7 +179,7 @@ function buildProfileHealth(params: {
 
 export function buildAuthHealthSummary(params: {
   store: AuthProfileStore;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   warnAfterMs?: number;
   providers?: string[];
 }): AuthHealthSummary {

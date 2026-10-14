@@ -2,7 +2,7 @@
 name: webdev-landing-page-builder
 parent: frontend-core
 description: "Conversion landing pages — fast first-paint hero/CTA and A/B variants that survive contact with statistics."
-metadata: {"easy": {"emoji": "📄", "always": false}}
+metadata: {"player-one": {"emoji": "📄", "always": false}}
 disable-model-invocation: true
 ---
 

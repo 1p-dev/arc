@@ -1,4 +1,4 @@
-# @openclaw/nostr
+# @player-one/nostr
 
 Nostr DM channel plugin for Player One using NIP-04 encrypted direct messages.
 
@@ -13,7 +13,7 @@ This extension adds Nostr as a messaging channel to Player One. It enables your 
 ## Installation
 
 ```bash
-openclaw plugins install @openclaw/nostr
+1p plugins install @player-one/nostr
 ```
 
 ## Quick Setup

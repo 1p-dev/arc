@@ -4,8 +4,8 @@ import { ConnectParamsSchema } from "./frames.js";
 
 /**
  * [BEHAVIOUR, 2026-09-11] A newer companion must connect to an older instance.
- * Easy Rider alpha.12 added `client.hardware`; instances on 0.3.225 and earlier
- * refused the whole connect frame ("invalid connect params"), and the Rider
+ * Sidekick alpha.12 added `client.hardware`; instances on 0.3.225 and earlier
+ * refused the whole connect frame ("invalid connect params"), and the Sidekick
  * treated that as a bad device token and signed itself out. The `client`
  * object now admits fields this gateway does not know; the frame's other
  * objects stay closed, and the known fields keep their shapes.
@@ -13,7 +13,7 @@ import { ConnectParamsSchema } from "./frames.js";
 const base = {
   minProtocol: 1,
   maxProtocol: 1,
-  client: { id: "easy-control-ui", version: "0.2.0-alpha.12", platform: "windows", mode: "webchat" },
+  client: { id: "player-one-control-ui", version: "0.2.0-alpha.12", platform: "windows", mode: "webchat" },
 };
 
 describe("connect params: the client object tolerates fields a newer companion sends", () => {

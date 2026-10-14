@@ -49,7 +49,7 @@ describe("a teammate message carrying a secret-shaped string", () => {
     ["an openai-shaped key", "here you go: sk-abcd1234efgh5678"],
     ["a bearer header", "Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345"],
     ["an env assignment", 'API_TOKEN="hunter2-hunter2-hunter2"'],
-    ["an Easy telephony line key", "the line key is ek_abcd1234efgh"],
+    ["a Player One telephony line key", "the line key is ek_abcd1234efgh"],
   ])("masks %s", (_label, message) => {
     const { text, redacted } = redactTeamChatMessage(message);
 

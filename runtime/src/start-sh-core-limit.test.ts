@@ -19,7 +19,7 @@ async function readStartSh(): Promise<string> {
  * describes cannot drift apart: the fragment below is executed, not retyped.
  */
 function coreLimitGuard(startSh: string): string {
-  const open = startSh.indexOf('if [ "${EASY_ALLOW_CORE_DUMPS:-0}" = "1" ]; then');
+  const open = startSh.indexOf('if [ "${PLAYER_ONE_ALLOW_CORE_DUMPS:-0}" = "1" ]; then');
   if (open === -1) {
     throw new Error("the core-limit guard is gone from start.sh");
   }
@@ -81,14 +81,14 @@ describe("ops/deploy/start.sh core limit", () => {
     // Needs a host that can hold the container's starting state; without it the
     // assertion would read 0 either way and prove nothing.
     skip(!(await canStartUnlimited()), "this host cannot raise its own core limit");
-    expect(await limitSeenByGrandchild({ EASY_ALLOW_CORE_DUMPS: "1" })).toBe("unlimited");
+    expect(await limitSeenByGrandchild({ PLAYER_ONE_ALLOW_CORE_DUMPS: "1" })).toBe("unlimited");
   });
 
   it("sets the limit before anything is spawned", async () => {
     // rlimits are inherited at fork, so a guard placed after the first spawn
     // would leave that subtree dumping. Assert the order, not just the presence.
     const startSh = await readStartSh();
-    const guard = startSh.indexOf('if [ "${EASY_ALLOW_CORE_DUMPS:-0}" = "1" ]; then');
+    const guard = startSh.indexOf('if [ "${PLAYER_ONE_ALLOW_CORE_DUMPS:-0}" = "1" ]; then');
     const firstSpawn = startSh.search(/^\s*(su -s|setpriv|node |exec )/m);
     expect(guard).toBeGreaterThan(-1);
     expect(firstSpawn).toBeGreaterThan(-1);

@@ -4,7 +4,7 @@
  * The module that moved out of the plugin was 1,228 lines carrying four
  * unrelated jobs, so it was split by responsibility (operator ruling
  * 2026-08-30). Bodies are verbatim; this file re-exports the pieces so that no
- * consumer, and no entry on `easy/plugin-sdk/easy-workspaces`, changed:
+ * consumer, and no entry on `player-one/plugin-sdk/player-one-workspaces`, changed:
  *
  *   tools/shared.ts          the access resolver, the per-file lock and its key,
  *                            and the Flowdown plan-lock message

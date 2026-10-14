@@ -16,7 +16,7 @@
  * So this card is a PROTOCOL card, not a profile. It carries what a client has
  * to know to speak to the endpoint -- the interface URL, the binding, the
  * protocol version, the capabilities actually implemented and the versioned
- * Easy extension -- and nothing that varies with whether the id names anything.
+ * Player One extension -- and nothing that varies with whether the id names anything.
  * `name` is the id the CALLER asked for, echoed exactly as 01's decoy echoes
  * `hostAgentId`; `description` is one fixed sentence. The card therefore needs
  * no store read at all, which is also what makes it free of a timing tell.
@@ -41,14 +41,14 @@
  * it. The fix cannot be a real skill list -- that is precisely the per-agent
  * fact the paragraphs above keep off this surface, and one card per publication
  * is the enumeration oracle 01 closed, rebuilt. So the entry describes the
- * ENDPOINT rather than the agent: every Easy publication offers the same one
+ * ENDPOINT rather than the agent: every Player One publication offers the same one
  * thing over A2A, which is a conversation, and it says so in bytes that do not
  * vary with the id. A caller learns what it may send; it learns nothing about
  * what is behind the door.
  */
 
 import type { AgentCard, AgentSkill } from "@a2a-js/sdk";
-import { A2A_EASY_CARD_EXTENSION_URI, A2A_EASY_WIRE_VERSION } from "../wire/envelope.js";
+import { A2A_PLAYER_ONE_CARD_EXTENSION_URI, A2A_PLAYER_ONE_WIRE_VERSION } from "../wire/envelope.js";
 
 /**
  * The A2A protocol version this endpoint speaks.
@@ -69,18 +69,18 @@ export const A2A_CARD_PROTOCOL_BINDING = "JSONRPC";
  * unauthenticated surface, and a build stamp is the single most useful thing a
  * stranger can learn about a machine they are deciding whether to attack.
  */
-export const A2A_CARD_SURFACE_VERSION = `1.${A2A_EASY_WIRE_VERSION}.0`;
+export const A2A_CARD_SURFACE_VERSION = `1.${A2A_PLAYER_ONE_WIRE_VERSION}.0`;
 
 /** One sentence, identical for every id, published or not. */
 export const A2A_CARD_DESCRIPTION =
-  "An Easy agent reached over A2A. Access is granted by human pairing; an unpaired caller is refused.";
+  "A Player One agent reached over A2A. Access is granted by human pairing; an unpaired caller is refused.";
 
 /** What a message may be made of, in either direction. */
 export const A2A_CARD_INPUT_MODES = ["text/plain"] as const;
 export const A2A_CARD_OUTPUT_MODES = ["text/plain"] as const;
 
 /**
- * The one skill every Easy publication advertises.
+ * The one skill every Player One publication advertises.
  *
  * A FIXED ENTRY, NOT A DESCRIPTION OF THE AGENT. `id`, `name`, `description`
  * and `tags` are constants of this module, so two ids produce identical bytes
@@ -137,9 +137,9 @@ export function buildA2aAgentCard(params: A2aAgentCardParams): AgentCard {
       pushNotifications: true,
       extensions: [
         {
-          uri: A2A_EASY_CARD_EXTENSION_URI,
+          uri: A2A_PLAYER_ONE_CARD_EXTENSION_URI,
           description:
-            "Easy's conversation envelope: message authorship, the peer's context echo and the causal-chain bound, under one versioned metadata key.",
+            "Player One's conversation envelope: message authorship, the peer's context echo and the causal-chain bound, under one versioned metadata key.",
           required: false,
           params: undefined,
         },

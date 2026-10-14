@@ -1,10 +1,10 @@
 /**
- * The four things Easy needs from an A2A transport, and nothing the SDK knows.
+ * The four things Player One needs from an A2A transport, and nothing the SDK knows.
  *
  * WHY AN INTERFACE OF OUR OWN. `@a2a-js/sdk` is chunk B's, and every type it
  * exports would otherwise reach the store, the dispatch branch, the projection
  * and eventually a tool or the UI. `docs/architecture.md` forbids that
- * explicitly ("the UI consumes Easy's normal format; no A2A parsers in UI
+ * explicitly ("the UI consumes Player One's normal format; no A2A parsers in UI
  * components"), and the practical half of it is that chunk A can be proven
  * against a deterministic in-process transport today, with no network, no
  * dependency and no SDK version pinned into a unit test.
@@ -49,7 +49,7 @@ import type { A2aWireReceipt } from "../wire/receipt.js";
  *
  * ONE KIND, THE SET. The first implementation also sent one part per file with
  * a length, a digest and a content version in its metadata; that path is gone,
- * and a reader meeting such a part from an older peer ignores its Easy half
+ * and a reader meeting such a part from an older peer ignores its Player One half
  * (`sdk-mapping.ts`).
  */
 export type A2aOutboundFilePart = A2aOutboundTransferOffer;
@@ -104,7 +104,7 @@ export type A2aOutboundMessage = {
    *
    * A DELIVERY FACT, NOT CONTENT, and that is the whole of its shape. The
    * ruling (`{a80}`, 2026-09-21) is that receipt rides the EXISTING conversation
-   * exchange in the Easy envelope rather than a route of its own, and that it
+   * exchange in the Player One envelope rather than a route of its own, and that it
    * is never inferred from an HTTP transfer finishing: the receiver sends one
    * only after the whole file hashed to what was pinned and was published.
    *
@@ -130,7 +130,7 @@ export type A2aOutboundMessage = {
   /**
    * Where the host may say "a reply is ready" once this send's stream has
    * ended (`conversation/reply-poke.ts`). Rides A2A's own
-   * `configuration.taskPushNotificationConfig`, not the Easy envelope, and
+   * `configuration.taskPushNotificationConfig`, not the Player One envelope, and
    * carries no token: the address is the credential. Never logged.
    */
   replyPokeUrl?: string;
@@ -196,7 +196,7 @@ export type A2aInboundEvent =
       peerContextId: string;
       peerTaskId?: string;
       text: string;
-      /** The Easy envelope as read, degraded or refused. Never a guess. */
+      /** The Player One envelope as read, degraded or refused. Never a guess. */
       envelope: A2aWireEnvelopeRead;
       seq?: number;
     }
@@ -220,8 +220,8 @@ export type A2aInboundEvent =
  * What the peer says one of its artifacts is.
  *
  * ALL OPTIONAL BUT THE ID, because a general A2A client may offer an artifact
- * with nothing Easy needs -- a data part, an inline blob, a name and no
- * location. What Easy takes is a set's `offer`; an artifact without one is
+ * with nothing Player One needs -- a data part, an inline blob, a name and no
+ * location. What Player One takes is a set's `offer`; an artifact without one is
  * reported and fetched by nobody. Absent is absent, never a default.
  */
 export type A2aTaskArtifact = {

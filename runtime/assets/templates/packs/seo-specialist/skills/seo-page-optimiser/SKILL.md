@@ -2,7 +2,7 @@
 name: seo-page-optimiser
 parent: seo-core
 description: "On-page moves to lift a target query: title/H1/heading structure, entity coverage, internal links and anchors — the page-2→page-1 specifics and what testing actually shows."
-metadata: {"easy": {"emoji": "📝", "always": false}}
+metadata: {"player-one": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

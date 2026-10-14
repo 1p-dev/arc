@@ -3,7 +3,7 @@ name: gws-modelarmor-sanitize-response
 version: 1.0.0
 description: "Google Model Armor: Sanitize a model response through a Model Armor template."
 metadata:
-  easy:
+  player-one:
     emoji: "🛡️"
     category: "security"
     requires:

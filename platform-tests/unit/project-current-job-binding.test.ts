@@ -8,24 +8,24 @@ const mocks = vi.hoisted(() => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "project-change-notice" })),
 }));
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({
+vi.mock("player-one/plugin-sdk/system-entry", () => ({
   appendSystemEntry: mocks.appendSystemEntry,
 }));
 
-vi.mock("easy/plugin-sdk/config-runtime", () => ({
+vi.mock("player-one/plugin-sdk/config-runtime", () => ({
   SessionStore: {
     mutate: vi.fn(async () => undefined),
   },
 }));
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   createProject,
   getSessionProjectId,
   linkEntity,
   setSessionProjectId,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import { insertRun } from "../../runtime/src/jobs/store/runs.js";
 import { saveJob } from "../../runtime/src/jobs/store/jobs.js";
 import { createProjectCurrentTool } from "../../runtime/src/agents/tools/project-current.js";
@@ -79,15 +79,15 @@ async function createBoundCoordinator(
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "project-current-job-binding-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   mocks.appendSystemEntry.mockClear();
 });
 
 afterEach(() => {
-  closeEasyDb();
+  closePlayerOneDb();
   closeDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });

@@ -263,7 +263,7 @@ export function RequestAccessSection({
   return (
     <ConnectionsSection
       title="Agents you have asked for"
-      description="Paste a link someone sent you. Easy gives you a code to copy and send to them, in a message only they will read. They paste it in on their side, and the agent arrives here by itself. A link that leads anywhere but their installation cannot finish, because only the person you sent the code to can enter it."
+      description="Paste a link someone sent you. Player One gives you a code to copy and send to them, in a message only they will read. They paste it in on their side, and the agent arrives here by itself. A link that leads anywhere but their installation cannot finish, because only the person you sent the code to can enter it."
     >
       <AskForAccessForm
         url={url}

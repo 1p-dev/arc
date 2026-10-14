@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentConfig } from "../agent-scope.js";
 import { compileGlobPatterns, matchesAnyGlobPattern } from "../glob-pattern.js";
 import { expandToolGroups } from "../tool-policy.js";
@@ -28,7 +28,7 @@ export function isToolAllowed(policy: SandboxToolPolicy, name: string) {
   return matchesAnyGlobPattern(normalized, allow);
 }
 
-export function resolveSandboxToolPolicyForAgent(cfg?: EasyConfig, agentId?: string): SandboxToolPolicyResolved {
+export function resolveSandboxToolPolicyForAgent(cfg?: PlayerOneConfig, agentId?: string): SandboxToolPolicyResolved {
   const agentConfig = cfg && agentId ? resolveAgentConfig(cfg, agentId) : undefined;
   const agentAllow = agentConfig?.tools?.sandbox?.tools?.allow;
   const agentDeny = agentConfig?.tools?.sandbox?.tools?.deny;

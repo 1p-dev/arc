@@ -12,7 +12,7 @@ import {
 import { generatePairingToken, verifyPairingToken } from "./pairing-token.js";
 
 /**
- * One-time authorisation codes for the browser sign-in Easy Rider uses, on the
+ * One-time authorisation codes for the browser sign-in Sidekick uses, on the
  * desktop and in the browser extension alike. The companion opens the
  * instance's `/connect-device` page in the user's own browser; on approval the
  * page asks the auth API for a code bound to the PKCE challenge, the redirect

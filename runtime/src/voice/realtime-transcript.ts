@@ -101,7 +101,7 @@ export function appendRealtimeVoiceTranscript(line: RealtimeTranscriptLine): Rea
     storePath,
     sessionFile: entry?.sessionFile,
     agentId,
-    easySessionVersion: entry?.easySessionVersion,
+    playerOneSessionVersion: entry?.playerOneSessionVersion,
     createIfMissing: true,
     idempotencyKey,
     remoteLiveVoice: record,

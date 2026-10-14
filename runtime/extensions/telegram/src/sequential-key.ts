@@ -1,6 +1,6 @@
 import { type Message, type UserFromGetMe } from "@grammyjs/types";
-import { isAbortRequestText } from "easy/plugin-sdk/reply-runtime";
-import { isBtwRequestText } from "easy/plugin-sdk/reply-runtime";
+import { isAbortRequestText } from "player-one/plugin-sdk/reply-runtime";
+import { isBtwRequestText } from "player-one/plugin-sdk/reply-runtime";
 import { resolveTelegramForumThreadId } from "./bot/helpers.js";
 
 export type TelegramSequentialKeyContext = {

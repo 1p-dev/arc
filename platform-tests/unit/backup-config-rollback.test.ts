@@ -17,21 +17,21 @@ const savedEnv: Record<string, string | undefined> = {};
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "backup-config-rollback-"));
-  configPath = path.join(root, "openclaw.json");
+  configPath = path.join(root, "1p.json");
   agentPath = path.join(root, "agents", "work", "agent.json");
   stagingDir = path.join(root, "staging");
   for (const key of [
-    "EASY_AGENT_FILES",
-    "EASY_CONFIG_PATH",
-    "EASY_DISABLE_CONFIG_CACHE",
-    "EASY_STATE_DIR",
+    "PLAYER_ONE_AGENT_FILES",
+    "PLAYER_ONE_CONFIG_PATH",
+    "PLAYER_ONE_DISABLE_CONFIG_CACHE",
+    "PLAYER_ONE_STATE_DIR",
   ]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.EASY_AGENT_FILES = "only";
-  process.env.EASY_CONFIG_PATH = configPath;
-  process.env.EASY_DISABLE_CONFIG_CACHE = "1";
-  process.env.EASY_STATE_DIR = root;
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  process.env.PLAYER_ONE_DISABLE_CONFIG_CACHE = "1";
+  process.env.PLAYER_ONE_STATE_DIR = root;
   fs.mkdirSync(path.dirname(agentPath), { recursive: true });
   fs.mkdirSync(path.join(stagingDir, "agents", "work"), { recursive: true });
   fs.writeFileSync(configPath, '{"logging":{"level":"info"}}\n', "utf8");

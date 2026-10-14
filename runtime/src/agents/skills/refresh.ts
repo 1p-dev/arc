@@ -2,8 +2,8 @@ import type { Stats } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
-import { relativeWithin, resolveEasyManagedSkillsDir } from "../../canon/paths.js";
-import type { EasyConfig } from "../../config/config.js";
+import { relativeWithin, resolvePlayerOneManagedSkillsDir } from "../../canon/paths.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveUserPath } from "../../utils.js";
 import { bumpSkillsInvalidationEpoch } from "./invalidation-epoch.js";
@@ -65,13 +65,13 @@ function emit(event: SkillsChangeEvent) {
   }
 }
 
-function resolveWatchPaths(workspaceDir: string, config?: EasyConfig): string[] {
+function resolveWatchPaths(workspaceDir: string, config?: PlayerOneConfig): string[] {
   const paths: string[] = [];
   if (workspaceDir.trim()) {
     paths.push(path.join(workspaceDir, "skills"));
     paths.push(path.join(workspaceDir, ".agents", "skills"));
   }
-  paths.push(resolveEasyManagedSkillsDir());
+  paths.push(resolvePlayerOneManagedSkillsDir());
   paths.push(path.join(os.homedir(), ".agents", "skills"));
   const extraDirsRaw = config?.skills?.load?.extraDirs ?? [];
   const extraDirs = extraDirsRaw
@@ -102,7 +102,7 @@ function resolveWatchPaths(workspaceDir: string, config?: EasyConfig): string[] 
  * buried below, which on a tenant's 160+ skill directories is the difference
  * that matters.
  */
-function resolveWatchTargets(workspaceDir: string, config?: EasyConfig): string[] {
+function resolveWatchTargets(workspaceDir: string, config?: PlayerOneConfig): string[] {
   const roots = resolveWatchPaths(workspaceDir, config).map((root) => path.resolve(root));
   return Array.from(new Set(roots)).toSorted();
 }
@@ -215,7 +215,7 @@ export function getSkillsSnapshotVersion(workspaceDir?: string, projectId?: stri
   return Math.max(globalVersion, local, project);
 }
 
-export function ensureSkillsWatcher(params: { workspaceDir: string; config?: EasyConfig }) {
+export function ensureSkillsWatcher(params: { workspaceDir: string; config?: PlayerOneConfig }) {
   const workspaceDir = params.workspaceDir.trim();
   if (!workspaceDir) {
     return;

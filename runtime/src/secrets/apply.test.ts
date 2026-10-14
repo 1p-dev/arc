@@ -9,11 +9,11 @@ import type { SecretsApplyPlan } from "./plan.js";
 import { clearSecretsRuntimeSnapshot } from "./runtime.js";
 
 // The auth single-store resolver auto-detects ON from the dev machine's real
-// ~/.openclaw state and redirects every auth-profiles read/write to the canonical
+// ~/.1p state and redirects every auth-profiles read/write to the canonical
 // store instead of this test's temp fixture. Force per-agent resolution before the
 // first path resolution (the decision is cached per-process). Mirrors
 // src/infra/provider-usage.auth.normalizes-keys.test.ts.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const OPENAI_API_KEY_ENV_REF = {
   source: "env",
@@ -60,11 +60,11 @@ function createOpenAiProviderConfig(apiKey: unknown = "sk-openai-plaintext") {
 }
 
 function buildFixturePaths(rootDir: string) {
-  const stateDir = path.join(rootDir, ".openclaw");
+  const stateDir = path.join(rootDir, ".1p");
   return {
     rootDir,
     stateDir,
-    configPath: path.join(stateDir, "openclaw.json"),
+    configPath: path.join(stateDir, "1p.json"),
     authStorePath: path.join(stateDir, "agents", "main", "agent", "auth-profiles.json"),
     authJsonPath: path.join(stateDir, "agents", "main", "agent", "auth.json"),
     envPath: path.join(stateDir, ".env"),
@@ -72,15 +72,15 @@ function buildFixturePaths(rootDir: string) {
 }
 
 async function createApplyFixture(): Promise<ApplyFixture> {
-  const paths = buildFixturePaths(await fs.mkdtemp(path.join(os.tmpdir(), "easy-secrets-apply-")));
+  const paths = buildFixturePaths(await fs.mkdtemp(path.join(os.tmpdir(), "player-one-secrets-apply-")));
   await fs.mkdir(path.dirname(paths.configPath), { recursive: true });
   await fs.mkdir(path.dirname(paths.authStorePath), { recursive: true });
   return {
     ...paths,
     env: {
-      EASY_STATE_DIR: paths.stateDir,
-      EASY_CONFIG_PATH: paths.configPath,
-      EASY_AGENT_FILES: "0",
+      PLAYER_ONE_STATE_DIR: paths.stateDir,
+      PLAYER_ONE_CONFIG_PATH: paths.configPath,
+      PLAYER_ONE_AGENT_FILES: "0",
       OPENAI_API_KEY: "sk-live-env", // pragma: allowlist secret
     },
   };

@@ -1,10 +1,10 @@
 import type { ChannelType, Client, Message } from "@buape/carbon";
 import { StickerFormatType, type APIAttachment, type APIStickerItem } from "discord-api-types/v10";
-import type { SsrFPolicy } from "easy/plugin-sdk/infra-runtime";
-import { fetchRemoteMedia, type FetchLike } from "easy/plugin-sdk/media-runtime";
-import { saveMediaBuffer } from "easy/plugin-sdk/media-runtime";
-import { buildMediaPayload } from "easy/plugin-sdk/reply-payload";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import type { SsrFPolicy } from "player-one/plugin-sdk/infra-runtime";
+import { fetchRemoteMedia, type FetchLike } from "player-one/plugin-sdk/media-runtime";
+import { saveMediaBuffer } from "player-one/plugin-sdk/media-runtime";
+import { buildMediaPayload } from "player-one/plugin-sdk/reply-payload";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 
 const DISCORD_CDN_HOSTNAMES = ["cdn.discordapp.com", "media.discordapp.net", "*.discordapp.com", "*.discordapp.net"];
 

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   ackDelivery,
   failDelivery,
@@ -17,7 +17,7 @@ export type RecoverySummary = {
 
 export type DeliverFn = (
   params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
   } & QueuedDeliveryPayload & {
       skipQueue?: boolean;
     },
@@ -63,7 +63,7 @@ function createEmptyRecoverySummary(): RecoverySummary {
   };
 }
 
-function buildRecoveryDeliverParams(entry: QueuedDelivery, cfg: EasyConfig) {
+function buildRecoveryDeliverParams(entry: QueuedDelivery, cfg: PlayerOneConfig) {
   return {
     cfg,
     channel: entry.channel,
@@ -139,7 +139,7 @@ export function isPermanentDeliveryError(error: string): boolean {
 export async function recoverPendingDeliveries(opts: {
   deliver: DeliverFn;
   log: RecoveryLogger;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   stateDir?: string;
   /** Maximum wall-clock time for recovery in ms. Remaining entries are deferred to next startup. Default: 60 000. */
   maxRecoveryMs?: number;

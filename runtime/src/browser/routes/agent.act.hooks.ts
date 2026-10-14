@@ -122,7 +122,7 @@ export function registerBrowserAgentActHookRoutes(app: BrowserRouteRegistrar, ct
             userDataDir: profileCtx.profile.userDataDir,
             targetId: tab.targetId,
             fn: `() => {
-              const state = (window.__easyDialogHook ??= {});
+              const state = (window.__playerOneDialogHook ??= {});
               if (!state.originals) {
                 state.originals = {
                   alert: window.alert.bind(window),
@@ -135,7 +135,7 @@ export function registerBrowserAgentActHookRoutes(app: BrowserRouteRegistrar, ct
                 window.alert = originals.alert;
                 window.confirm = originals.confirm;
                 window.prompt = originals.prompt;
-                delete window.__easyDialogHook;
+                delete window.__playerOneDialogHook;
               };
               window.alert = (...args) => {
                 try {

@@ -9,7 +9,7 @@ import { DEFAULT_CLI_NAME, replaceCliName, resolveCliName } from "./cli-name.js"
  * and rewritten at render time through this module. So this is the one file
  * that decides what the product calls itself in its own output, and the default
  * is the answer for every invocation whose `argv[1]` is not one of the two bin
- * names: `node easy.mjs`, a dist entry, a test runner, a daemon unit.
+ * names: `node 1p.mjs`, a dist entry, a test runner, a daemon unit.
  *
  * Both spellings stay RECOGNISED, though, and that is the point of the pair: a
  * user who typed `openclaw` gets examples they can paste back, not examples for
@@ -24,17 +24,17 @@ describe("resolveCliName", () => {
   });
 
   it("echoes back whichever bin name was invoked", () => {
-    expect(resolveCliName(["node", "/usr/local/bin/easy", "status"])).toBe("easy");
-    expect(resolveCliName(["node", "/usr/local/bin/openclaw", "status"])).toBe("openclaw");
-    expect(resolveCliName(["node", "/repo/node_modules/.bin/openclaw"])).toBe("openclaw");
+    expect(resolveCliName(["node", "/usr/local/bin/player-one", "status"])).toBe("easy");
+    expect(resolveCliName(["node", "/usr/local/bin/player-one", "status"])).toBe("openclaw");
+    expect(resolveCliName(["node", "/repo/node_modules/.bin/player-one"])).toBe("openclaw");
   });
 
   it("falls back to `easy` for a launcher file or any other entry", () => {
     // The launchers are not bin names: `node easy.mjs` and `node openclaw.mjs`
     // are the container CMD and the host units, and both are our own product
     // speaking, so both say `easy`.
-    expect(resolveCliName(["node", "/app/easy.mjs", "gateway"])).toBe("easy");
-    expect(resolveCliName(["node", "/app/openclaw.mjs", "gateway"])).toBe("easy");
+    expect(resolveCliName(["node", "/app/1p.mjs", "gateway"])).toBe("easy");
+    expect(resolveCliName(["node", "/app/1p.mjs", "gateway"])).toBe("easy");
     expect(resolveCliName(["node", "/app/dist/entry.js", "gateway"])).toBe("easy");
     expect(resolveCliName(["node", "/repo/node_modules/.bin/vitest"])).toBe("easy");
   });
@@ -46,14 +46,14 @@ describe("resolveCliName", () => {
 
 describe("replaceCliName", () => {
   it("rewrites a stored example into the name the user invoked", () => {
-    expect(replaceCliName("openclaw doctor --fix", "easy")).toBe("easy doctor --fix");
-    expect(replaceCliName("easy doctor --fix", "openclaw")).toBe("openclaw doctor --fix");
+    expect(replaceCliName("1p doctor --fix", "easy")).toBe("1p doctor --fix");
+    expect(replaceCliName("1p doctor --fix", "openclaw")).toBe("1p doctor --fix");
   });
 
   it("rewrites both spellings behind a package runner", () => {
-    expect(replaceCliName("pnpm openclaw doctor", "easy")).toBe("pnpm easy doctor");
-    expect(replaceCliName("npx easy status", "openclaw")).toBe("npx openclaw status");
-    expect(replaceCliName("bunx openclaw status", "easy")).toBe("bunx easy status");
+    expect(replaceCliName("pnpm 1p doctor", "easy")).toBe("pnpm 1p doctor");
+    expect(replaceCliName("npx 1p status", "openclaw")).toBe("npx 1p status");
+    expect(replaceCliName("bunx 1p status", "easy")).toBe("bunx 1p status");
   });
 
   it("leaves a bare command name alone", () => {
@@ -64,14 +64,14 @@ describe("replaceCliName", () => {
   it("does not touch a command that is not ours, or a longer word that starts the same", () => {
     expect(replaceCliName("git status", "easy")).toBe("git status");
     expect(replaceCliName("openclawesque --help", "easy")).toBe("openclawesque --help");
-    expect(replaceCliName("easyclaw --help", "openclaw")).toBe("easyclaw --help");
+    expect(replaceCliName("1p --help", "openclaw")).toBe("1p --help");
     expect(replaceCliName("   ", "easy")).toBe("   ");
   });
 
   it("rewrites only the leading token", () => {
     // `--message "ask openclaw"` is content, not a command name.
-    expect(replaceCliName('openclaw message send --message "ask openclaw"', "easy")).toBe(
-      'easy message send --message "ask openclaw"',
+    expect(replaceCliName('1p message send --message "ask openclaw"', "easy")).toBe(
+      '1p message send --message "ask openclaw"',
     );
   });
 });

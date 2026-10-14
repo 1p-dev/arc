@@ -1,5 +1,5 @@
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
-import { loadConfig, type EasyConfig } from "../../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
 import { formatProviderAuthProfileApiKeyWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveSecretRefString, type SecretRefResolveCache } from "../../secrets/resolve.js";
@@ -106,7 +106,7 @@ const isCompatibleModeType = (mode: string | undefined, type: string | undefined
 };
 
 function isProfileConfigCompatible(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   profileId: string;
   provider: string;
   mode: "api_key" | "token" | "oauth";
@@ -254,7 +254,7 @@ function transientOAuthRefreshError(params: {
 }
 
 type ResolveApiKeyForProfileParams = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   profileId: string;
   agentDir?: string;
@@ -263,7 +263,7 @@ type ResolveApiKeyForProfileParams = {
   force?: boolean;
 };
 
-type SecretDefaults = NonNullable<EasyConfig["secrets"]>["defaults"];
+type SecretDefaults = NonNullable<PlayerOneConfig["secrets"]>["defaults"];
 
 async function adoptNewerMainOAuthCredential(params: {
   store: AuthProfileStore;
@@ -875,7 +875,7 @@ async function resolveProfileSecretString(params: {
   value: string | undefined;
   valueRef: unknown;
   refDefaults: SecretDefaults | undefined;
-  configForRefResolution: EasyConfig;
+  configForRefResolution: PlayerOneConfig;
   cache: SecretRefResolveCache;
   inlineFailureMessage: string;
   refFailureMessage: string;

@@ -132,7 +132,7 @@ export function callNounForTransport(transport: string): string {
   return CALL_NOUN_BY_TRANSPORT[transport] ?? "Voice call";
 }
 
-// The plugin loader builds a second module graph over `easy/plugin-sdk/*`, so a
+// The plugin loader builds a second module graph over `player-one/plugin-sdk/*`, so a
 // module reachable from both it and the runtime is evaluated twice and
 // module-local state is invisible across the two: the voice.session.start RPC
 // would register a session in one map instance while the before_prompt_build /
@@ -162,7 +162,7 @@ type VoiceSessionState = {
   primesInFlight: Map<string, { instanceId: string; controller: AbortController }>;
 };
 
-const voiceState = resolveGlobalSingleton<VoiceSessionState>(Symbol.for("easy.voice.session-state"), () => ({
+const voiceState = resolveGlobalSingleton<VoiceSessionState>(Symbol.for("player-one.voice.session-state"), () => ({
   sessionsBySessionKey: new Map<string, VoiceSessionRecord>(),
   sessionKeyByCallId: new Map<string, string>(),
   primeRuns: [],
@@ -211,7 +211,7 @@ export type VoiceCallSystemEntry = {
 /**
  * Register a trusted gateway runtime that can issue the invisible prime.
  *
- * Easy can evaluate this plugin in both gateway-bound and hook-only
+ * Player One can evaluate this plugin in both gateway-bound and hook-only
  * contexts. Keep every candidate until one works instead of allowing a later
  * hook-only evaluation to replace the usable runtime runner.
  */
@@ -842,7 +842,7 @@ async function openRemoteLiveVoiceCall(session: VoiceSessionRecord, startedEntry
     sessionKey: session.sessionKey,
     sessionId: chat.sessionId,
     agentId: chat.agentId,
-    easySessionVersion: chat.easySessionVersion,
+    playerOneSessionVersion: chat.playerOneSessionVersion,
   });
   activateEntrySkills(session, startedEntry.data);
   const appended = await appendSystemEntryInSessionLane({ sessionKey: session.sessionKey, ...startedEntry });
@@ -872,7 +872,7 @@ export async function recordVoiceCallStartFailed(session: VoiceSessionRecord, re
       sessionKey: session.sessionKey,
       sessionId: chat.sessionId,
       agentId: chat.agentId,
-      easySessionVersion: chat.easySessionVersion,
+      playerOneSessionVersion: chat.playerOneSessionVersion,
     });
   } catch (error) {
     logVoice.warn(

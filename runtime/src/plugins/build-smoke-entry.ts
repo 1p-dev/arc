@@ -1,2 +1,2 @@
 export { clearPluginCommands, executePluginCommand, getPluginCommandSpecs, matchPluginCommand } from "./commands.js";
-export { loadEasyPlugins } from "./loader.js";
+export { loadPlayerOnePlugins } from "./loader.js";

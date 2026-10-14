@@ -60,7 +60,7 @@ export function isToolResultError(result: unknown): boolean {
 }
 
 /**
- * Pi derives ToolResultMessage.isError from whether execute() throws. Easy preserves
+ * Pi derives ToolResultMessage.isError from whether execute() throws. Player One preserves
  * structured failure results instead, so align the flag before extension result hooks
  * and again before Pi emits or serializes the final tool result.
  */

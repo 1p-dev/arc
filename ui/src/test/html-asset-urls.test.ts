@@ -4,9 +4,9 @@ import { rewriteHtmlAssets } from "@/components/workspace/html-asset-urls";
 
 // An HTML file previewed in a tab loads its own stylesheets, scripts and
 // pictures from its workspace folder (operator, 2026-10-13: the demo site
-// showed bare because style.css and main.js resolved against Easy's page).
+// showed bare because style.css and main.js resolved against Player One's page).
 
-const sign = async (path: string) => `https://easy.test/__jobs__/workspace-file?path=${encodeURIComponent(path)}&sig=x`;
+const sign = async (path: string) => `https://player-one.test/__jobs__/workspace-file?path=${encodeURIComponent(path)}&sig=x`;
 
 describe("rewriteHtmlAssets", () => {
   it("points relative stylesheets, scripts, pictures and sources at the workspace, and leaves the rest alone", async () => {

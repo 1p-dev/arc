@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import { resolveGatewayAuth } from "../gateway/auth.js";
 import { ensureGatewayStartupAuth } from "../gateway/startup-auth.js";
@@ -9,7 +9,7 @@ export type BrowserControlAuth = {
 };
 
 export function resolveBrowserControlAuth(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): BrowserControlAuth {
   const auth = resolveGatewayAuth({
@@ -37,7 +37,7 @@ function shouldAutoGenerateBrowserAuth(env: NodeJS.ProcessEnv): boolean {
   return true;
 }
 
-export async function ensureBrowserControlAuth(params: { cfg: EasyConfig; env?: NodeJS.ProcessEnv }): Promise<{
+export async function ensureBrowserControlAuth(params: { cfg: PlayerOneConfig; env?: NodeJS.ProcessEnv }): Promise<{
   auth: BrowserControlAuth;
   generatedToken?: string;
 }> {

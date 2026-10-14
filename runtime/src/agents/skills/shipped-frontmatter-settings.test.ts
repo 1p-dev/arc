@@ -4,12 +4,12 @@
  *
  * Each one's front matter was not valid YAML (one unquoted scalar carrying
  * `": "`), so `parseFrontmatterBlock` fell back to the line reader, `metadata:`
- * came back as raw text, and `resolveEasyMetadata` -- which JSON5-parses that
+ * came back as raw text, and `resolvePlayerOneMetadata` -- which JSON5-parses that
  * text -- answered `undefined` for every one of them. The repair quotes the one
  * scalar; nothing else in any of the ten changed.
  *
  * The chain pinned here is the one the `skills.status` RPC and `skills list`
- * walk: file bytes -> `parseFrontmatter` -> `resolveEasyMetadata` ->
+ * walk: file bytes -> `parseFrontmatter` -> `resolvePlayerOneMetadata` ->
  * `resolveEmojiAndHomepage`, which is what puts the glyph on the wire
  * (`shared/entry-status.ts`). `resolveSkillEntryParts` in `skills/workspace.ts`
  * composes the first two exactly as written here.
@@ -24,14 +24,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { resolveEmojiAndHomepage } from "../../shared/entry-metadata.js";
-import { parseFrontmatter, resolveEasyMetadata } from "./frontmatter.js";
+import { parseFrontmatter, resolvePlayerOneMetadata } from "./frontmatter.js";
 
 const ASSETS = fileURLToPath(new URL("../../../assets/", import.meta.url));
 
 type Expected = {
-  /** `metadata.easy.emoji`, the value the block has always declared. */
+  /** `metadata.player-one.emoji`, the value the block has always declared. */
   emoji: string;
-  /** `metadata.easy.always`, or absent where the file declares none. */
+  /** `metadata.player-one.always`, or absent where the file declares none. */
   always?: boolean;
   /** Whether a top-level `emoji:` was standing in while the block was unread. */
   topLevelEmoji?: string;
@@ -71,8 +71,8 @@ describe("the ten repaired skills (#689)", () => {
     expect(REPAIRED.size).toBe(10);
   });
 
-  it("resolve their Easy block through the real loader", () => {
-    const unresolved = [...REPAIRED.keys()].filter((rel) => !resolveEasyMetadata(parseFrontmatter(read(rel))));
+  it("resolve their Player One block through the real loader", () => {
+    const unresolved = [...REPAIRED.keys()].filter((rel) => !resolvePlayerOneMetadata(parseFrontmatter(read(rel))));
     expect(unresolved).toEqual([]);
   });
 
@@ -80,7 +80,7 @@ describe("the ten repaired skills (#689)", () => {
     const actual: Record<string, string> = {};
     const wanted: Record<string, string> = {};
     for (const [rel, expected] of REPAIRED) {
-      const metadata = resolveEasyMetadata(parseFrontmatter(read(rel)));
+      const metadata = resolvePlayerOneMetadata(parseFrontmatter(read(rel)));
       actual[rel] = `${metadata?.emoji} / always=${metadata?.always}`;
       wanted[rel] = `${expected.emoji} / always=${expected.always}`;
     }
@@ -90,7 +90,7 @@ describe("the ten repaired skills (#689)", () => {
   it("put that emoji on the wire, and for seven of them nothing else could have", () => {
     for (const [rel, expected] of REPAIRED) {
       const frontmatter = parseFrontmatter(read(rel));
-      const metadata = resolveEasyMetadata(frontmatter);
+      const metadata = resolvePlayerOneMetadata(frontmatter);
       // The status path's own call, verbatim (shared/entry-status.ts).
       const resolved = resolveEmojiAndHomepage({ metadata, frontmatter });
       expect(`${rel}: ${resolved.emoji}`).toBe(`${rel}: ${expected.emoji}`);

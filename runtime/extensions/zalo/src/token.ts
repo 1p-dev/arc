@@ -1,6 +1,6 @@
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
-import { tryReadSecretFileSync } from "easy/plugin-sdk/infra-runtime";
-import { resolveAccountEntry } from "easy/plugin-sdk/routing";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "player-one/plugin-sdk/account-id";
+import { tryReadSecretFileSync } from "player-one/plugin-sdk/infra-runtime";
+import { resolveAccountEntry } from "player-one/plugin-sdk/routing";
 import type { BaseTokenResolution } from "./runtime-api.js";
 import { normalizeResolvedSecretInputString, normalizeSecretInputString } from "./secret-input.js";
 import type { ZaloConfig } from "./types.js";

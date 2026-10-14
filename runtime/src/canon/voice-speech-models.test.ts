@@ -146,12 +146,12 @@ describe("the voice settings a speech request sends", () => {
 });
 
 describe("what the provider states about its live-call voices", () => {
-  // The fixture's easy-fixture-l8 provider states facts about two of its three
-  // realtime voices; easy-fixture-l6's realtime row states none.
+  // The fixture's player-one-fixture-l8 provider states facts about two of its three
+  // realtime voices; player-one-fixture-l6's realtime row states none.
   useFixtureCatalogue();
 
   it("reads the realtime default's voiceDetails, keyed by voice, and nothing for a voice it states nothing about", () => {
-    const details = realtimeVoiceDetailsFor("easy-fixture-l8");
+    const details = realtimeVoiceDetailsFor("player-one-fixture-l8");
     expect(Object.keys(details ?? {}).toSorted()).toEqual(["voice-one", "voice-two"]);
     expect(details?.["voice-one"]).toEqual({
       gender: "female",
@@ -160,18 +160,18 @@ describe("what the provider states about its live-call voices", () => {
       useCases: ["Support", "Narration"],
     });
     expect(details?.["voice-three"]).toBeUndefined();
-    expect(realtimeVoicesFor("easy-fixture-l8")).toContain("voice-three");
+    expect(realtimeVoicesFor("player-one-fixture-l8")).toContain("voice-three");
   });
 
   it("answers empty for a row that states nothing, and undefined for a provider with no realtime model", () => {
-    expect(realtimeVoiceDetailsFor("easy-fixture-l6")).toEqual({});
-    expect(realtimeVoiceDetailsFor("easy-fixture-api")).toBeUndefined();
+    expect(realtimeVoiceDetailsFor("player-one-fixture-l6")).toEqual({});
+    expect(realtimeVoiceDetailsFor("player-one-fixture-api")).toBeUndefined();
   });
 
   it("hands out a copy, so a caller cannot change the catalogue's", () => {
-    const first = realtimeVoiceDetailsFor("easy-fixture-l8");
+    const first = realtimeVoiceDetailsFor("player-one-fixture-l8");
     first?.["voice-one"]?.useCases?.push("Changed");
-    expect(realtimeVoiceDetailsFor("easy-fixture-l8")?.["voice-one"]?.useCases).toEqual(["Support", "Narration"]);
+    expect(realtimeVoiceDetailsFor("player-one-fixture-l8")?.["voice-one"]?.useCases).toEqual(["Support", "Narration"]);
   });
 });
 

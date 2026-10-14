@@ -1,8 +1,8 @@
 import {
-  EASY_TEST_SERVICE_BROKER_CONSUMER,
-  isEasyTestServiceOAuthBundle,
-  projectEasyTestServiceBrokerMaterial,
-} from "./easy-test-service-oauth.js";
+  PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER,
+  isPlayerOneTestServiceOAuthBundle,
+  projectPlayerOneTestServiceBrokerMaterial,
+} from "./player-one-test-service-oauth.js";
 import {
   GOOGLE_WORKSPACE_BROKER_CONSUMER,
   parseGoogleWorkspaceOAuthBundle,
@@ -26,8 +26,8 @@ export async function projectConnectionBrokerMaterial(input: ConnectionBrokerMat
   if (isGoogleWorkspaceOAuthBundle(input.material) && input.binding.consumer !== GOOGLE_WORKSPACE_BROKER_CONSUMER) {
     throw new Error("Google Workspace OAuth material requires the Google Workspace consumer");
   }
-  if (isEasyTestServiceOAuthBundle(input.material) && input.binding.consumer !== EASY_TEST_SERVICE_BROKER_CONSUMER) {
-    throw new Error("Easy test service OAuth material requires the easy test service consumer");
+  if (isPlayerOneTestServiceOAuthBundle(input.material) && input.binding.consumer !== PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER) {
+    throw new Error("Player One test service OAuth material requires the easy test service consumer");
   }
   if (isMicrosoft365OAuthBundle(input.material)) {
     // A mailbox bundle is drawn on by the email channel through the connection
@@ -39,8 +39,8 @@ export async function projectConnectionBrokerMaterial(input: ConnectionBrokerMat
   if (input.binding.consumer === GOOGLE_WORKSPACE_BROKER_CONSUMER) {
     return await projectGoogleWorkspaceBrokerMaterial(input);
   }
-  if (input.binding.consumer === EASY_TEST_SERVICE_BROKER_CONSUMER) {
-    return await projectEasyTestServiceBrokerMaterial(input);
+  if (input.binding.consumer === PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER) {
+    return await projectPlayerOneTestServiceBrokerMaterial(input);
   }
   return input.material;
 }

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { AgentModelConfig } from "../../config/types.agents-shared.js";
 import type { ModelRoutingConfig, RoutingRule } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -51,7 +51,7 @@ const LEGACY_IMPLICIT_SAFE_PROVIDERS = new Set(["anthropic", "openai-codex"]);
  * when there is none; the migration then carries only the fallbacks and
  * invents no primary, and the router's implicit chain supplies the lead.
  */
-function legacyImplicitPrimary(cfg: EasyConfig): string | undefined {
+function legacyImplicitPrimary(cfg: PlayerOneConfig): string | undefined {
   const providers = cfg.models?.providers;
   if (!providers || typeof providers !== "object") {
     return undefined;
@@ -67,14 +67,14 @@ function legacyImplicitPrimary(cfg: EasyConfig): string | undefined {
 }
 
 /** True when the config still carries any legacy model keys worth migrating. */
-export function hasLegacyModelConfig(cfg: EasyConfig): boolean {
+export function hasLegacyModelConfig(cfg: PlayerOneConfig): boolean {
   if (legacyPrimary(cfg.agents?.defaults?.model) || hasLegacyFallbackOverride(cfg.agents?.defaults?.model)) {
     return true;
   }
   return (cfg.agents?.list ?? []).some((entry) => legacyPrimary(entry.model) || hasLegacyFallbackOverride(entry.model));
 }
 
-export function buildMigratedRoutingTable(cfg: EasyConfig): ModelRoutingConfig {
+export function buildMigratedRoutingTable(cfg: PlayerOneConfig): ModelRoutingConfig {
   const defaults = cfg.agents?.defaults?.model;
   const carriesLegacyConfig = hasLegacyModelConfig(cfg);
   const effectiveDefaultPrimary = carriesLegacyConfig
@@ -127,7 +127,7 @@ export function buildMigratedRoutingTable(cfg: EasyConfig): ModelRoutingConfig {
  * Returns true when a migration was performed (store revision bumped).
  * Never throws.
  */
-export function migrateLegacyRoutingIntoStore(cfg: EasyConfig): boolean {
+export function migrateLegacyRoutingIntoStore(cfg: PlayerOneConfig): boolean {
   try {
     const table = readRoutingTable();
     if (table.migratedFrom) {

@@ -1,5 +1,5 @@
 import type * as Lark from "@larksuiteoapi/node-sdk";
-import { requireExtensionDependency } from "easy/plugin-sdk/infra-runtime";
+import { requireExtensionDependency } from "player-one/plugin-sdk/infra-runtime";
 
 export type LarkSdk = typeof Lark;
 

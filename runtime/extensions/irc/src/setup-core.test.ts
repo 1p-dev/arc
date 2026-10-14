@@ -65,7 +65,7 @@ describe("irc setup core", () => {
     expect(
       updateIrcAccountConfig(cfg, "work", {
         host: "irc.libera.chat",
-        nick: "openclaw-work",
+        nick: "player-one-work",
       }),
     ).toMatchObject({
       channels: {
@@ -73,7 +73,7 @@ describe("irc setup core", () => {
           accounts: {
             work: {
               host: "irc.libera.chat",
-              nick: "openclaw-work",
+              nick: "player-one-work",
             },
           },
         },
@@ -154,7 +154,7 @@ describe("irc setup core", () => {
           tls: true,
           nick: " openclaw ",
           username: " claw ",
-          realname: " OpenClaw Bot ",
+          realname: " Player One Bot ",
           password: " secret ",
           channels: ["#openclaw"],
         },
@@ -169,7 +169,7 @@ describe("irc setup core", () => {
           tls: true,
           nick: "openclaw",
           username: "claw",
-          realname: "OpenClaw Bot",
+          realname: "Player One Bot",
           password: "secret",
           channels: ["#openclaw"],
         },

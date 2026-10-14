@@ -9,7 +9,7 @@
  * only for genuine bulk writes (job creation, run start).
  */
 
-import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { emitTasksUpdated } from "../../infra/domain-events/publishers.js";
 import type { Task } from "../../orchestration/types.js";
 import { rowToTask, sql } from "./rows.js";

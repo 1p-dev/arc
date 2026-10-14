@@ -1,5 +1,5 @@
-import type { BaseProbeResult } from "easy/plugin-sdk/channel-contract";
-import { fetchWithTimeout } from "easy/plugin-sdk/text-runtime";
+import type { BaseProbeResult } from "player-one/plugin-sdk/channel-contract";
+import { fetchWithTimeout } from "player-one/plugin-sdk/text-runtime";
 import type { TelegramNetworkConfig } from "../runtime-api.js";
 import { resolveTelegramApiBase, resolveTelegramFetch } from "./fetch.js";
 import { makeProxyFetch } from "./proxy.js";

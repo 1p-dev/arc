@@ -67,7 +67,7 @@ function runningChrome(pid: number): RunningChrome & { proc: FakeProc } {
   return {
     pid,
     exe: { kind: "chromium", path: "/usr/bin/chromium" },
-    userDataDir: "/tmp/openclaw-test",
+    userDataDir: "/tmp/player-one-test",
     cdpPort: 18800,
     startedAt: Date.now(),
     proc,
@@ -80,8 +80,8 @@ function probeCalls(): number[] {
 
 async function launchedHarness(pid = 123) {
   // Fresh queues: a once-value left over from an earlier test must not leak in.
-  vi.mocked(chromeModule.launchEasyChrome).mockReset();
-  vi.mocked(chromeModule.stopEasyChrome).mockReset().mockResolvedValue(undefined);
+  vi.mocked(chromeModule.launchPlayerOneChrome).mockReset();
+  vi.mocked(chromeModule.stopPlayerOneChrome).mockReset().mockResolvedValue(undefined);
   const isChromeReachable = vi.mocked(chromeModule.isChromeReachable);
   isChromeReachable.mockReset();
   isChromeReachable.mockResolvedValue(false);
@@ -89,7 +89,7 @@ async function launchedHarness(pid = 123) {
   vi.mocked(chromeModule.isOwnedChromeByCdp).mockResolvedValue(true);
   const running = runningChrome(pid);
   const replacement = runningChrome(pid + 1);
-  vi.mocked(chromeModule.launchEasyChrome).mockResolvedValueOnce(running).mockResolvedValueOnce(replacement);
+  vi.mocked(chromeModule.launchPlayerOneChrome).mockResolvedValueOnce(running).mockResolvedValueOnce(replacement);
 
   const state = makeBrowserState();
   const ctx = createBrowserRouteContext({ getState: () => state });
@@ -104,7 +104,7 @@ async function launchedHarness(pid = 123) {
     running,
     replacement,
     runtime: () => state.profiles.get("openclaw"),
-    launches: () => vi.mocked(chromeModule.launchEasyChrome).mock.calls.length,
+    launches: () => vi.mocked(chromeModule.launchPlayerOneChrome).mock.calls.length,
   };
 }
 
@@ -121,7 +121,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
 
     await profile.ensureBrowserAvailable();
 
-    expect(chromeModule.stopEasyChrome).not.toHaveBeenCalled();
+    expect(chromeModule.stopPlayerOneChrome).not.toHaveBeenCalled();
     expect(launches()).toBe(1);
     expect(runtime()?.running?.pid).toBe(123);
     expect(runtime()?.lastReplacedRunning ?? null).toBeNull();
@@ -134,7 +134,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
 
     await profile.ensureBrowserAvailable();
 
-    expect(chromeModule.stopEasyChrome).toHaveBeenCalledWith(running);
+    expect(chromeModule.stopPlayerOneChrome).toHaveBeenCalledWith(running);
     expect(launches()).toBe(2);
     expect(runtime()?.running?.pid).toBe(124);
     expect(runtime()?.lastReplacedRunning).toEqual({
@@ -159,7 +159,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
   });
 
   it("leaves the untracked path as it was: a short miss, then the attach-retry window", async () => {
-    vi.mocked(chromeModule.launchEasyChrome).mockReset();
+    vi.mocked(chromeModule.launchPlayerOneChrome).mockReset();
     vi.mocked(chromeModule.isChromeReachable).mockReset().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     vi.mocked(chromeModule.isChromeCdpReady).mockResolvedValue(true);
     vi.mocked(chromeModule.isOwnedChromeByCdp).mockResolvedValue(true);
@@ -168,7 +168,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
 
     await ctx.forProfile("openclaw").ensureBrowserAvailable();
 
-    expect(chromeModule.launchEasyChrome).not.toHaveBeenCalled();
+    expect(chromeModule.launchPlayerOneChrome).not.toHaveBeenCalled();
     expect(probeCalls()).toEqual([PROFILE_HTTP_REACHABILITY_TIMEOUT_MS, PROFILE_ATTACH_RETRY_TIMEOUT_MS]);
   });
 });
@@ -206,6 +206,6 @@ describe("what a vanished targetId is told (#625)", () => {
     await expect(refused).rejects.toThrow(/^tab not found: "NOPE" is not an open tab/);
     await expect(refused).rejects.toThrow(/Open tabs: NEW1 https:\/\/example\.test\/new\./);
     await expect(refused).rejects.not.toThrow(/restarted/);
-    expect(chromeModule.stopEasyChrome).not.toHaveBeenCalled();
+    expect(chromeModule.stopPlayerOneChrome).not.toHaveBeenCalled();
   });
 });

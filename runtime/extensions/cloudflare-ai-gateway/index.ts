@@ -1,4 +1,4 @@
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import {
   applyAuthProfileConfig,
   buildApiKeyCredential,
@@ -12,8 +12,8 @@ import {
   type SecretInput,
   upsertAuthProfileVaultBacked,
   validateApiKeyInput,
-} from "easy/plugin-sdk/provider-auth";
-import { resolveCloudflareAiGatewayBaseUrl } from "easy/plugin-sdk/provider-models";
+} from "player-one/plugin-sdk/provider-auth";
+import { resolveCloudflareAiGatewayBaseUrl } from "player-one/plugin-sdk/provider-models";
 import {
   applyCloudflareAiGatewayConfig,
   buildCloudflareAiGatewayConfigPatch,

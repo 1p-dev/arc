@@ -363,7 +363,7 @@ describe("the request shaper, field by field (fixture)", () => {
   });
 
   it("protects a custom provider's model through a curated row naming the same model", () => {
-    const custom = { provider: "easy-custom-anthropic-proxy", id: always().id };
+    const custom = { provider: "player-one-custom-anthropic-proxy", id: always().id };
     const { payload, headers } = send(custom, "high", {
       thinking: { type: "enabled", budget_tokens: 1024 },
       temperature: 0.2,
@@ -373,9 +373,9 @@ describe("the request shaper, field by field (fixture)", () => {
     });
     expect(betas(headers)).toEqual(["interleaved-thinking-2025-05-14", BINDING_BETA]);
     // A gateway's spelling names the same model; a row that does not bind answers nothing.
-    expect(curatedThinkingBindingForModelId(`easy/${always().id}-20260301`)).toBe("prefix");
+    expect(curatedThinkingBindingForModelId(`player-one/${always().id}-20260301`)).toBe("prefix");
     expect(curatedThinkingBindingForModelId(disabled().id)).toBeUndefined();
-    const other = send({ provider: "easy-custom-anthropic-proxy", id: disabled().id }, "high", { temperature: 0.2 });
+    const other = send({ provider: "player-one-custom-anthropic-proxy", id: disabled().id }, "high", { temperature: 0.2 });
     expect(other).toEqual({ payload: { temperature: 0.2 }, headers: undefined });
   });
 
@@ -407,7 +407,7 @@ describe("the off plan for a row from a catalogue published before thinkingOff",
   it("drops sampling with a thinking mode when the row declares no refused parameters", () => {
     const payload: Payload = { temperature: 0.3 };
     shapeAnthropicPayload(payload, {
-      ref: "easy-fixture/pre-field",
+      ref: "player-one-fixture/pre-field",
       plan: { kind: "adaptive", effort: "low" },
       shape: { refusedParams: [], refusedToolTypes: [], forcedToolChoice: true },
       binds: false,
@@ -415,7 +415,7 @@ describe("the off plan for a row from a catalogue published before thinkingOff",
     expect(payload.temperature).toBeUndefined();
     const omitted: Payload = { temperature: 0.3 };
     shapeAnthropicPayload(omitted, {
-      ref: "easy-fixture/pre-field",
+      ref: "player-one-fixture/pre-field",
       plan: { kind: "omit" },
       shape: { refusedParams: [], refusedToolTypes: [], forcedToolChoice: true },
       binds: false,

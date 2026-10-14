@@ -82,10 +82,10 @@ export class VoiceTunnelClient {
     this.gatewayToken = opts.gatewayToken;
     this.credential = deriveVoiceBotCredential(opts.gatewayToken); // secret-scan-ok: derived at runtime
     this.gatewayId = deriveGatewayIdFromCredential(this.credential);
-    // Runtime sets EASY_GATEWAY_PORT at startup so the plugin can target
+    // Runtime sets PLAYER_ONE_GATEWAY_PORT at startup so the plugin can target
     // its parent's HTTP listener (default 18789, but the macOS menubar app
     // assigns a different port per profile).
-    const envPort = Number.parseInt(process.env.EASY_GATEWAY_PORT ?? "", 10);
+    const envPort = Number.parseInt(process.env.PLAYER_ONE_GATEWAY_PORT ?? "", 10);
     this.gatewayPort = opts.gatewayPort ?? (Number.isFinite(envPort) && envPort > 0 ? envPort : 18789);
     this.stateDir = opts.stateDir;
     this.logger = opts.logger;
@@ -302,7 +302,7 @@ export class VoiceTunnelClient {
   }
 
   /**
-   * Proxy an LLM request to the local Easy runtime and stream SSE chunks back.
+   * Proxy an LLM request to the local Player One runtime and stream SSE chunks back.
    */
   private async proxyLLMRequest(
     correlationId: string,
@@ -312,10 +312,10 @@ export class VoiceTunnelClient {
     const url = `http://127.0.0.1:${this.gatewayPort}/v1/chat/completions`;
     const isStreaming = reqBody?.stream === true;
 
-    // Forward the caller's Easy wire headers, in BOTH spellings. The shared
+    // Forward the caller's Player One wire headers, in BOTH spellings. The shared
     // voice-bot serves a whole cluster at once, so one process talks to old and
     // new gateways and sends both twins of every header; a filter keyed on the
-    // legacy prefix alone would silently drop the Easy half.
+    // legacy prefix alone would silently drop the Player One half.
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(reqHeaders)) {
       if (isWireHeaderName(k)) {

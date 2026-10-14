@@ -15,10 +15,10 @@
  *   4  the body, under the cap, answered before anything closes
  *   5  `resolveA2aRequestUrl`  -- the reconstruction, against the configured origin
  *   6  `authorizeA2aRequest`   -- the signature, the peer, the publication, the grant
- *   7  the Easy envelope's version
+ *   7  the Player One envelope's version
  *   8  the hop bound
  *   9  the message's own size
- *  10  the SDK's JSON-RPC handler, over Easy's request handler, over the ingress
+ *  10  the SDK's JSON-RPC handler, over Player One's request handler, over the ingress
  *
  * WHY 5 AND 6 ARE CALLED AND NEVER COPIED. `@authority`, `@scheme` and `@path`
  * are signed, so the verifier has to reconstruct exactly what the peer signed,
@@ -85,13 +85,13 @@ import { peekA2aRpcRequest } from "../transport/rpc-peek.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import {
   A2A_CALL_STATE_KEY,
-  createEasyA2aRequestHandler,
+  createPlayerOneA2aRequestHandler,
   readA2aReceiptEffect,
   type A2aAuthorizedCall,
   type A2aReceiptEffect,
   type A2aServerHandlerDeps,
 } from "../transport/server-handler.js";
-import { readEasyWireEnvelope, requireReadableEasyWireEnvelope } from "../wire/envelope.js";
+import { readPlayerOneWireEnvelope, requireReadablePlayerOneWireEnvelope } from "../wire/envelope.js";
 import { a2aPeerRateLimitKey, resolveA2aClientAddress } from "./client-address.js";
 import { readA2aRequestBody } from "./request-body.js";
 import { resolveA2aRequestUrl } from "./request-url.js";
@@ -171,16 +171,16 @@ export function parseA2aAgentPath(rawUrl: string | undefined): string | null {
 }
 
 /**
- * The Easy token an SDK error carries, when it is one of ours.
+ * The Player One token an SDK error carries, when it is one of ours.
  *
  * `A2AError` puts `ErrorInfo.metadata` straight on the error object, and every
- * refusal this instance raises inside the request handler writes `easyReason`
+ * refusal this instance raises inside the request handler writes `playerOneReason`
  * into it (`transport/refusals.ts`). Anything else -- a genuine fault -- has
  * none, and is reported as a stream failure.
  */
-function readEasyRefusalToken(error: unknown): string | undefined {
+function readPlayerOneRefusalToken(error: unknown): string | undefined {
   const metadata = (error as { metadata?: Record<string, string> } | null | undefined)?.metadata;
-  const reason = metadata?.easyReason;
+  const reason = metadata?.playerOneReason;
   return typeof reason === "string" && reason ? reason : undefined;
 }
 
@@ -228,7 +228,7 @@ export type A2aPeerLimiterVerdict = "charge" | "clear" | "leave";
  * Decide it, as a pure function, so the table is testable without a socket.
  *
  * A REFUSAL IS ANY ERROR THE PEER IS ANSWERED WITH, not only one carrying an
- * Easy token. `TaskNotFoundError` is the SDK's own and carries none, and it is
+ * Player One token. `TaskNotFoundError` is the SDK's own and carries none, and it is
  * exactly the answer a peer gets for naming a task that is not its to name --
  * the probe B1 made indistinguishable from an id that never existed. Keying on
  * the token alone would have made that probe the one free reset.
@@ -362,7 +362,7 @@ async function vetRequest(
 
   const grantId = authorization.authorized.grant.grantId;
   if (peek.carriesMessage) {
-    const envelope = requireReadableEasyWireEnvelope(readEasyWireEnvelope(peek.metadata));
+    const envelope = requireReadablePlayerOneWireEnvelope(readPlayerOneWireEnvelope(peek.metadata));
     if (!envelope.ok) {
       spend();
       refuseA2aRequest(res, {
@@ -463,7 +463,7 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, agentId: str
     return;
   }
   const sdk = await loadA2aSdk();
-  const handler = createEasyA2aRequestHandler({
+  const handler = createPlayerOneA2aRequestHandler({
     ...handlerDeps,
     sdk,
     card: () => buildA2aAgentCard({ endpointUrl: vetted.endpointUrl, requestedAgentId: agentId }),
@@ -513,11 +513,11 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, agentId: str
     // AND IT IS TOLD THE TOKEN WHEN THERE IS ONE. A refusal decided inside the
     // generator -- the grant's streaming budget, an id a key cannot be built
     // from, an ingress refusal -- is a deliberate `A2AError` carrying
-    // `metadata.easyReason`, and flattening every one of them to
+    // `metadata.playerOneReason`, and flattening every one of them to
     // `stream_failed` told a peer that something went wrong and nothing about
     // what. It is the same token the non-streaming channel returns, so no
     // caller learns anything a `SendMessage` would not have told it.
-    const token = readEasyRefusalToken(error);
+    const token = readPlayerOneRefusalToken(error);
     refused = token !== undefined;
     faulted = token === undefined;
     const reason = token ?? "stream_failed";

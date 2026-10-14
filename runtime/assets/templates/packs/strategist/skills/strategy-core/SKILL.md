@@ -1,7 +1,7 @@
 ---
 name: strategy-core
 description: "The always-applies strategy operating method — the kernel, the gates, and the order every market-intelligence or strategy engagement runs on, whatever the branch."
-metadata: {"easy": {"emoji": "🧭", "always": false}}
+metadata: {"player-one": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

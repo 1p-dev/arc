@@ -1,7 +1,7 @@
 {
-  "name": "@openclaw/tlon",
+  "name": "@player-one/tlon",
   "version": "2026.3.22",
-  "description": "Easy Tlon/Urbit channel plugin",
+  "description": "Player One Tlon/Urbit channel plugin",
   "type": "module",
   "dependencies": {
     "@aws-sdk/client-s3": "3.1014.0",
@@ -11,17 +11,17 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "easy": "workspace:*"
+    "player-one": "workspace:*"
   },
   "peerDependencies": {
-    "easy": ">=2026.3.22"
+    "player-one": ">=2026.3.22"
   },
   "peerDependenciesMeta": {
-    "easy": {
+    "player-one": {
       "optional": true
     }
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],
@@ -40,7 +40,7 @@
       "quickstartAllowFrom": true
     },
     "install": {
-      "npmSpec": "@openclaw/tlon",
+      "npmSpec": "@player-one/tlon",
       "localPath": "extensions/tlon",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

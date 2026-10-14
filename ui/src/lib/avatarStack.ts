@@ -3,8 +3,8 @@
  * lift on hover, on keyboard focus and while their popup is open.
  *
  * It started as the jobs page header stack, became the agent strip above the
- * chat composer (`components/chat/AgentSlider.tsx`), and the Easy Rider side
- * panel's header now wears it too (`components/rider/RiderHeader.tsx`), on the
+ * chat composer (`components/chat/AgentSlider.tsx`), and the Sidekick side
+ * panel's header now wears it too (`components/sidekick/SidekickHeader.tsx`), on the
  * operator's ask of 2026-09-13: "we have a new feature on the ui for chat
  * input, where avatars are listed as just icons, and there's a + for more of
  * them ... can we do that for our panel too?". One string, so a third copy of

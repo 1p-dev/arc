@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
  * The boot-matrix harness builds its runtime image from the production
  * `runtime-assets` stage but mirrors the final stage's COPY list by hand, and
  * that list drifted twice on 2026-09-03 (the sandbox-agent helper, then
- * `easy.mjs`): each time the rehearsal failed for a reason the product did not
+ * `1p.mjs`): each time the rehearsal failed for a reason the product did not
  * have. This pin keeps the two lists together: every application file the
  * production final stage copies out of `runtime-assets` must be copied by the
  * harness as well.
@@ -34,7 +34,7 @@ describe("boot-matrix harness image parity", () => {
 
   it("copies both CLI entry files", () => {
     const harness = copiedFromRuntimeAssets("scripts/boot-matrix/Dockerfile");
-    expect(harness).toContain("/app/easy.mjs");
-    expect(harness).toContain("/app/openclaw.mjs");
+    expect(harness).toContain("/app/1p.mjs");
+    expect(harness).toContain("/app/1p.mjs");
   });
 });

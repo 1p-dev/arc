@@ -11,7 +11,7 @@
  * proved, and a wrong "blocked" is a build that cannot start at all.
  *
  * The subject is `runtime/src/flowdown/ingress/readiness.ts`; plugin modules
- * reach the assessors through the `easy/plugin-sdk/easy-flowdown` seam, but
+ * reach the assessors through the `player-one/plugin-sdk/player-one-flowdown` seam, but
  * not this reduction -- it stays runtime-only.
  */
 

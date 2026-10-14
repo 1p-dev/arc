@@ -21,7 +21,7 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { startEasyInstance, waitForProvisionedAgent, type EasyInstance } from "./easy-instance.js";
+import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance } from "./player-one-instance.js";
 import {
   putHarnessScenario,
   readHarnessRequests,
@@ -43,7 +43,7 @@ const CASE_TIMEOUT_MS = 20 * 60 * 1000;
 
 /** The first importer is the fixture's requester; the second is booted here. */
 let paired: PairedConversation;
-let second: EasyInstance | undefined;
+let second: PlayerOneInstance | undefined;
 let secondPairing: PairedAgents;
 
 async function eventually(label: string, check: () => Promise<boolean>, deadlineMs = 4 * 60 * 1000): Promise<void> {
@@ -57,7 +57,7 @@ async function eventually(label: string, check: () => Promise<boolean>, deadline
   throw new Error(`team room step "${label}" did not happen within ${deadlineMs}ms`);
 }
 
-async function chatText(instance: EasyInstance, sessionKey: string): Promise<string> {
+async function chatText(instance: PlayerOneInstance, sessionKey: string): Promise<string> {
   const history = await instance.rpc<{ messages?: unknown[] }>("chat.history", { sessionKey, limit: 200 });
   return JSON.stringify(history.messages ?? []);
 }
@@ -67,11 +67,11 @@ type Participant = { peerId: string; contact?: { handle?: string } };
 beforeAll(async () => {
   paired = await startPairedConversation({ timeoutMs: SUITE_TIMEOUT_MS, names: ["team-host", "team-a"] });
   const harness = await reserveHarnessProvider();
-  const booted = await startEasyInstance({
+  const booted = await startPlayerOneInstance({
     name: "team-b",
     boot: "full",
     startTimeoutMs: SUITE_TIMEOUT_MS,
-    env: ({ httpUrl }) => ({ EASY_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
+    env: ({ httpUrl }) => ({ PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
   });
   second = booted;
   await waitForProvisionedAgent(booted, { agentId: PROVISIONED_AGENT_ID });

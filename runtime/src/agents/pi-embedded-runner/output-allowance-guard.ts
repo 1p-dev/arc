@@ -2,12 +2,12 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { clampMaxTokensToContext } from "@earendil-works/pi-ai/api/simple-options";
 import type { CompactionBoundaries } from "../compaction-boundaries.js";
 import {
-  pauseForPendingEasyCompaction,
-  type EasyCompactionSafeSeamPause,
-  type EasyCompactionScheduler,
+  pauseForPendingPlayerOneCompaction,
+  type PlayerOneCompactionSafeSeamPause,
+  type PlayerOneCompactionScheduler,
 } from "../compaction-scheduler.js";
 
-// Pi reserves this amount before every provider call. Easy treats a real
+// Pi reserves this amount before every provider call. Player One treats a real
 // provider overflow as the compaction control signal, so expose the physical
 // model window to Pi by cancelling that fixed reserve locally.
 const PI_CONTEXT_SAFETY_TOKENS = 4_096;
@@ -48,9 +48,9 @@ function withoutPiContextSafetyReserve<T extends Parameters<StreamFn>[0]>(model:
 export function wrapStreamFnOutputAllowanceGuard(
   baseFn: StreamFn,
   params: {
-    getScheduler: () => EasyCompactionScheduler | undefined;
+    getScheduler: () => PlayerOneCompactionScheduler | undefined;
     getBoundaries: () => CompactionBoundaries | undefined;
-    onPause?: (pause: EasyCompactionSafeSeamPause) => void;
+    onPause?: (pause: PlayerOneCompactionSafeSeamPause) => void;
   },
 ): StreamFn {
   return (model, context, options) => {
@@ -69,7 +69,7 @@ export function wrapStreamFnOutputAllowanceGuard(
       const scheduler = params.getScheduler();
       const boundaries = params.getBoundaries();
       if (scheduler && boundaries && scheduler.requestImmediateCompaction("output_allowance_exhausted", boundaries)) {
-        pauseForPendingEasyCompaction(scheduler, params.onPause);
+        pauseForPendingPlayerOneCompaction(scheduler, params.onPause);
       }
     }
     return baseFn(physicalWindowModel, context, options);

@@ -5,7 +5,7 @@ color: indigo
 emoji: "🌐"
 vibe: "A permanent site is four surfaces: a registry entry, a live process, a listening port and a public URL binding. When one disagrees, the operator sees a dead link. Make them agree."
 metadata:
-  easy:
+  player-one:
     emoji: "🌐"
     always: false
 tier: core
@@ -44,7 +44,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 4. **The runtime URL binding** -- the public URL is `https://<app.urlBinding.domain>/`.
    The domain is persisted; on boot the reconcile re-points the Player One Admin binding
    to the current port so the link survives the restart. This needs
-   `EASY_ADMIN_API_URL` + `EASY_ADMIN_INSTANCE_TOKEN` in the environment.
+   `PLAYER_ONE_ADMIN_API_URL` + `PLAYER_ONE_ADMIN_INSTANCE_TOKEN` in the environment.
    Re-pointing is a delete plus a create, because a binding's port cannot be
    changed in place. If the re-bind is rejected the reconcile falls back to a
    fresh allocated URL (the domain changes) and logs it; a **custom** operator
@@ -73,7 +73,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
    that, `hosting restart` re-runs the reconcile that re-points it. If the
    entry shows a `publicUrl` and no routing problem, this surface agrees and the
    fault is elsewhere. (Also worth confirming the Player One Admin client is
-   configured at all -- `EASY_ADMIN_API_URL` + `EASY_ADMIN_INSTANCE_TOKEN`.)
+   configured at all -- `PLAYER_ONE_ADMIN_API_URL` + `PLAYER_ONE_ADMIN_INSTANCE_TOKEN`.)
 
 ## Recover -- restore agreement (with `hosting`, not by hand)
 
@@ -105,7 +105,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 
 - **Never hand-edit `site-mounts.json`.** It races the runtime's atomic writes
   and can corrupt unrelated entries. Drive everything through `hosting`.
-- **Never touch `openclaw.json`** for a hosting fault (a bad config change takes
+- **Never touch `1p.json`** for a hosting fault (a bad config change takes
   the whole platform down -- see the `heal-troubleshooting` skill's config rule).
 - **One fault at a time.** Read logs before restarting blindly; preserve evidence
   (don't unmount a site you might need to inspect). Record what you found and did
@@ -117,7 +117,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 | --- | --- | --- |
 | "My site went down after a restart" | app was `failed` (capped) so it didn't autostart, or autostart errored | `hosting list` -> if `failed`, `hosting logs` then fix + `hosting restart`; else `hosting restart` and check logs |
 | "The public link 404s / nothing loads" | process not running or not listening on `app.port` | `hosting logs` for the exit cause; `hosting restart`; verify something now listens on the port |
-| "The link loads Easy's waking-up page instead of my app" | surface 4: registered, addressable, routing nothing | `hosting list` -> `publicUrlRouting: false` names the cause; `hosting restart` re-runs the bind |
+| "The link loads Player One's waking-up page instead of my app" | surface 4: registered, addressable, routing nothing | `hosting list` -> `publicUrlRouting: false` names the cause; `hosting restart` re-runs the bind |
 | "The URL changed after a restart" | allocated-subdomain re-bind fell back to a new domain | confirm via logs; for a stable link, have the operator add a custom domain |
 | "It keeps crashing / won't stay up" | crash loop hit the respawn cap -> `failed` | `hosting logs` to find the cause; fix it; `hosting restart` to re-enable |
 | "I stopped it, why is it still listed?" | `stopped` entries stay in the list so they can be restarted | expected; `hosting restart` to bring it back, or `hosting unmount` to remove it |

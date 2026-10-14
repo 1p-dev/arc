@@ -5,7 +5,7 @@ color: slate
 emoji: "🧱"
 vibe: A compact mental model. Stage procedures live in focused skills.
 metadata:
-  easy:
+  player-one:
     emoji: "🧱"
 disable-model-invocation: true
 ---

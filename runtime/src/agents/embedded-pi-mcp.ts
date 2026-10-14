@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeConfiguredMcpServers } from "../config/mcp-config.js";
 import type { BundleMcpDiagnostic, BundleMcpServerConfig } from "../plugins/bundle-mcp.js";
 import { loadEnabledBundleMcpConfig } from "../plugins/bundle-mcp.js";
@@ -8,7 +8,7 @@ export type EmbeddedPiMcpConfig = {
   diagnostics: BundleMcpDiagnostic[];
 };
 
-export function loadEmbeddedPiMcpConfig(params: { workspaceDir: string; cfg?: EasyConfig }): EmbeddedPiMcpConfig {
+export function loadEmbeddedPiMcpConfig(params: { workspaceDir: string; cfg?: PlayerOneConfig }): EmbeddedPiMcpConfig {
   const bundleMcp = loadEnabledBundleMcpConfig({
     workspaceDir: params.workspaceDir,
     cfg: params.cfg,
@@ -16,7 +16,7 @@ export function loadEmbeddedPiMcpConfig(params: { workspaceDir: string; cfg?: Ea
   const configuredMcp = normalizeConfiguredMcpServers(params.cfg?.mcp?.servers);
 
   return {
-    // Easy config is the owner-managed layer, so it overrides bundle defaults.
+    // Player One config is the owner-managed layer, so it overrides bundle defaults.
     mcpServers: {
       ...bundleMcp.config.mcpServers,
       ...configuredMcp,

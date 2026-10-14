@@ -3,8 +3,8 @@
  *
  * Root cause of GFrenk (issue #76): a failed upgrade left an OLD copy of a
  * first-party plugin on the PVC plus a reference to it, and the runtime loaded
- * that instead of the current image copy. Easy resolves duplicate plugin ids
- * by ORIGIN precedence -- config > workspace > global > bundled (see openclaw
+ * that instead of the current image copy. Player One resolves duplicate plugin ids
+ * by ORIGIN precedence -- config > workspace > global > bundled (see Player One
  * src/plugins/manifest-registry.ts PLUGIN_ORIGIN_RANK). So a stale copy that is
  * auto-discovered under an extensions root (global origin) can OVERRIDE the
  * /app copy baked into the image. The pod is on the latest image, yet runs last month's plugin:
@@ -24,13 +24,13 @@ import * as path from "path";
  * The manifest filename pair, in preference order. Owned by the canon
  * (runtime/src/canon/plugin-manifest-filename.ts) and copied here because this
  * script runs at container boot, before any TypeScript exists; the canon's own
- * test pins this copy by source. Easy-authored extensions carry
- * "easy.plugin.json", the ones inherited from the upstream fork keep
- * "openclaw.plugin.json", and BOTH have to be read here: an id whose manifest
+ * test pins this copy by source. Player One-authored extensions carry
+ * "1p.plugin.json", the ones inherited from the upstream fork keep
+ * "1p.plugin.json", and BOTH have to be read here: an id whose manifest
  * this cannot find drops out of the bundled-wins map silently, which is issue
  * #76's shape all over again.
  */
-const PLUGIN_MANIFEST_FILENAMES = ["easy.plugin.json", "openclaw.plugin.json"];
+const PLUGIN_MANIFEST_FILENAMES = ["1p.plugin.json", "1p.plugin.json"];
 
 export function readManifestId(dir) {
   for (const filename of PLUGIN_MANIFEST_FILENAMES) {
@@ -69,7 +69,7 @@ export function pinBundledPlugins({ bundledRoots, discoveryRoots }) {
   //    config reference. This step is only ever reached on a CONTAINER topology
   //    (bundled.size > 0 means /app/<id> exists); there the discovery roots are
   //    container paths (e.g. /data/state/extensions), never a bare-metal host's
-  //    ~/.openclaw/extensions where these ids legitimately live -- bare-metal has
+  //    ~/.1p/extensions where these ids legitimately live -- bare-metal has
   //    no /app, so the early return above protects it. We still verify each dir
   //    actually contains a MATCHING plugin manifest, skip symlinks (a link to the
   //    canonical /app copy is fine), and MOVE rather than delete, so a

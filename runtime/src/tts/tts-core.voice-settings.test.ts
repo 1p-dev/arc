@@ -3,7 +3,7 @@
  * `voice_settings` hold only the settings the model's catalogue row lists in
  * `voiceSettings`, and every setting where the row lists none, byte for byte
  * the body this request sent before rows could say. On the fixture's socket and
- * settings rows served as ElevenLabs' (easy-fixture-l21), and on the real
+ * settings rows served as ElevenLabs' (player-one-fixture-l21), and on the real
  * catalogue's current ElevenLabs rows by what they list.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,7 +58,7 @@ afterEach(() => {
 describe("elevenLabsTTS on rows that say which settings they take", () => {
   let restore: (() => void) | undefined;
   beforeEach(() => {
-    restore = installFixtureVoiceProviderAs("elevenlabs", "easy-fixture-l21");
+    restore = installFixtureVoiceProviderAs("elevenlabs", "player-one-fixture-l21");
   });
   afterEach(() => {
     restore?.();

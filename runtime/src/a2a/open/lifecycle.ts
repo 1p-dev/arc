@@ -265,7 +265,7 @@ export async function createOpenPublication(input: {
   if (!origin) {
     return refuse("no_origin", {
       detail:
-        "this instance has no configured public URL (EASY_GATEWAY_PUBLIC_URL), so there is no address a visitor could reach",
+        "this instance has no configured public URL (PLAYER_ONE_GATEWAY_PUBLIC_URL), so there is no address a visitor could reach",
     });
   }
 

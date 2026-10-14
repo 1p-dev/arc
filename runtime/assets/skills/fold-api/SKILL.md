@@ -2,7 +2,7 @@
 name: fold-api
 description: "Router for using a Fold instance over its HTTP API. Use when an agent needs to search or read indexed content, write a memory, inspect a project, control indexing, check health or token usage, manage authentication, or diagnose a failure. Routes to the focused fold-api-* child skills and the Player One-specific fold-tools skill."
 metadata:
-  easy:
+  player-one:
     emoji: "🪺"
     always: false
 tier: core
@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 Fold indexes source files, notes and git history so they can be found by meaning. A search returns relevant summaries with file paths; read the original files before using their content.
 
-These are the skills for driving Fold **directly over its HTTP API**. Protected calls use the Fold item's immutable command reference through `easy-vault`, so the token stays out of model context and shell text. Pick one child and stop reading; each is self-contained.
+These are the skills for driving Fold **directly over its HTTP API**. Protected calls use the Fold item's immutable command reference through `player-one-vault`, so the token stays out of model context and shell text. Pick one child and stop reading; each is self-contained.
 
 ## First, decide: the context_search tool or the HTTP API?
 
@@ -27,7 +27,7 @@ On Player One, the `context_search` tool is the normal first stop for "where is 
 - managing a Player One workspace binding with the `fold-tools` skill;
 - diagnosing a fault with the `fold-api-troubleshooting` skill.
 
-For how the `context_search` tool works and which Fold items feed it, see the `easy-context-search` skill and the `context-sources` skill.
+For how the `context_search` tool works and which Fold items feed it, see the `player-one-context-search` skill and the `context-sources` skill.
 
 ## Dispatch table
 
@@ -53,9 +53,9 @@ These skills need two non-secret values and one vault item:
 
 ### Where the values come from on Player One
 
-Read the Fold URL from the configured integration metadata or `fold-tools`. Search vault metadata for the existing Fold item. Never inspect runtime ENV, `openclaw.json` or a process environment for the bearer value.
+Read the Fold URL from the configured integration metadata or `fold-tools`. Search vault metadata for the existing Fold item. Never inspect runtime ENV, `1p.json` or a process environment for the bearer value.
 
-Child examples use `$FOLD_TOKEN` as a visual placeholder. Execute them by prefixing `curl` with `easy-vault` and replacing the whole bearer value with the literal `vault:{item-id}` reference. If Fold is not configured, say so rather than trying to mint or recover a token.
+Child examples use `$FOLD_TOKEN` as a visual placeholder. Execute them by prefixing `curl` with `player-one-vault` and replacing the whole bearer value with the literal `vault:{item-id}` reference. If Fold is not configured, say so rather than trying to mint or recover a token.
 
 ## Quirks that bite, stated once
 

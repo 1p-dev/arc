@@ -20,7 +20,7 @@ const FLOW = "support-triage";
 const FIXTURE = nodePath.join(nodePath.dirname(fileURLToPath(import.meta.url)), "fixtures", `${FLOW}.FLOW.md`);
 
 async function shipFixture(ctx) {
-  const dir = "~/.openclaw/workspaces/main/flows/" + FLOW;
+  const dir = "~/.1p/workspaces/main/flows/" + FLOW;
   const b64 = Buffer.from(nodeFs.readFileSync(FIXTURE, "utf-8"), "utf-8").toString("base64");
   await ctx.ssh.exec(`mkdir -p ${dir} && printf %s '${b64}' | base64 -d > ${dir}/FLOW.md`);
   log("shipped fixture", `${dir}/FLOW.md`);
@@ -89,7 +89,7 @@ async function main() {
 
     banner(`OUTCOME: ${failed === 0 ? "PASS" : "FAIL"} (${passed} passed, ${failed} failed)`);
   } finally {
-    try { await ctx.ssh.exec(`rm -rf ~/.openclaw/workspaces/main/flows/${FLOW}`); } catch { /* best effort */ }
+    try { await ctx.ssh.exec(`rm -rf ~/.1p/workspaces/main/flows/${FLOW}`); } catch { /* best effort */ }
     await closeContext(ctx);
   }
   process.exit(failed === 0 ? 0 : 1);

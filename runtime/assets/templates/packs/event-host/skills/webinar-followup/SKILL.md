@@ -2,7 +2,7 @@
 name: webinar-followup
 parent: webinar-core
 description: "Convert after the room empties: a 72h replay window, watch-minute-segmented follow-up that escalates on intent signals, and clip selection by analytics rather than taste."
-metadata: {"easy": {"emoji": "📨", "always": false}}
+metadata: {"player-one": {"emoji": "📨", "always": false}}
 disable-model-invocation: true
 ---
 

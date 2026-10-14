@@ -43,7 +43,7 @@ try {
   log("ask open + run suspended; campaign persisted");
 
   log("restarting gateway...");
-  const restart = await ctx.ssh.exec(`systemctl --user restart openclaw-gateway && sleep 5 && systemctl --user is-active openclaw-gateway`);
+  const restart = await ctx.ssh.exec(`systemctl --user restart player-one-gateway && sleep 5 && systemctl --user is-active player-one-gateway`);
   log("gateway after restart", restart.trim());
   const survived = await pollUntil(40000, async () => {
     const rows = await ctx.ssh.queryDb(`SELECT status FROM pending_asks WHERE ownerRunId='${runId}' AND status='open'`).catch(() => []);

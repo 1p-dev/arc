@@ -1,14 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type ApiKeyScope, isApiKeyScope, isMcpScope } from "../canon/api-key-scopes.js";
 import { MCP_CHANNEL_ID } from "../canon/channel-ids.js";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 
 // Scoped runtime API keys for service HTTP endpoints. Tokens are
 // shown in plaintext exactly once at creation; only the sha256/base64url hash
-// persists in easy.db (api_keys table, easy-db/schema.ts).
+// persists in 1p.db (api_keys table, player-one-db/schema.ts).
 //
-// Tests point the store at a temp database via setEasyDbPathForTests
-// (easy-db/database.ts). The easy.db handle is shared, so a separate
+// Tests point the store at a temp database via setPlayerOneDbPathForTests
+// (player-one-db/database.ts). The 1p.db handle is shared, so a separate
 // store-path override would be redundant and is deliberately not exported.
 
 // The scope vocabulary is the canon's (`canon/api-key-scopes.ts`). Of the
@@ -17,7 +17,7 @@ import { getEasyDb } from "../easy-db/database.js";
 // direct endpoint, which refuses every other scoped key, accepts this scope as
 // a line and nothing else; the line row, not the key, says which agent
 // answers. The MCP scopes open `/mcp` for a coding harness, which speaks as its
-// own contact (planning/easy-mcp/README.md).
+// own contact (planning/player-one-mcp/README.md).
 
 export type ApiKeyRecord = {
   id: string;
@@ -43,7 +43,7 @@ export const HISTORY_READ_SERVICE_KEY_NAME = "search-indexer history reader";
 
 /**
  * The contact channel a harness key's contact is filed under. Its address is
- * the key id, which is also how an Easy agent addresses the harness: the one
+ * the key id, which is also how a Player One agent addresses the harness: the one
  * `mcp` channel id (`canon/channel-ids.ts`).
  */
 export const MCP_KEY_CONTACT_CHANNEL = MCP_CHANNEL_ID;
@@ -184,7 +184,7 @@ export function createApiKey(input: {
 
   const { token, keyPrefix, keyHash } = generateApiKey();
   const createdAt = Date.now();
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO api_keys
          (id, name, key_prefix, key_hash, scopes_json, created_at, expires_at, revoked_at, last_used_at, use_count,
@@ -269,7 +269,7 @@ export function ensureHistoryReadServiceApiKey(
 
 /** All keys, including revoked ones, newest first. Never exposes key_hash. */
 export function listApiKeys(): ApiKeyRecord[] {
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(
       `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
               use_count, store_preview, contact_id
@@ -290,7 +290,7 @@ export function listApiKeys(): ApiKeyRecord[] {
  */
 export function reissueApiKey(id: string, nowMs: number = Date.now()): { record: ApiKeyRecord; token: string } | null {
   const { token, keyPrefix, keyHash } = generateApiKey();
-  const result = getEasyDb()
+  const result = getPlayerOneDb()
     .prepare(
       `UPDATE api_keys
           SET key_hash = ?, key_prefix = ?
@@ -306,7 +306,7 @@ export function reissueApiKey(id: string, nowMs: number = Date.now()): { record:
 
 /** Sets revoked_at. Returns false when the id is unknown or already revoked. */
 export function revokeApiKey(id: string): boolean {
-  const result = getEasyDb()
+  const result = getPlayerOneDb()
     .prepare("UPDATE api_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
     .run(Date.now(), id);
   return Number(result.changes) > 0;
@@ -322,7 +322,7 @@ export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
     return null;
   }
   try {
-    const row = getEasyDb()
+    const row = getPlayerOneDb()
       .prepare(
         `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
               use_count, store_preview, contact_id
@@ -353,7 +353,7 @@ export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
  * excerpts; existing rows age out with the retention window.
  */
 export function setApiKeyStorePreview(id: string, storePreview: boolean): boolean {
-  const result = getEasyDb()
+  const result = getPlayerOneDb()
     .prepare("UPDATE api_keys SET store_preview = ? WHERE id = ?")
     .run(storePreview ? 1 : 0, id);
   return Number(result.changes) > 0;
@@ -366,7 +366,7 @@ export function setApiKeyStorePreview(id: string, storePreview: boolean): boolea
  * this as fire-and-forget — a metering failure must not fail a request.
  */
 export function touchApiKeyUsage(id: string, nowMs: number = Date.now()): void {
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `UPDATE api_keys
           SET use_count = use_count + 1,
@@ -389,7 +389,7 @@ export function touchApiKeyUsage(id: string, nowMs: number = Date.now()): void {
  */
 export function resolveLiveApiKeyById(id: string, nowMs: number = Date.now()): ApiKeyRecord | null {
   try {
-    const row = getEasyDb()
+    const row = getPlayerOneDb()
       .prepare(
         `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
               use_count, store_preview, contact_id

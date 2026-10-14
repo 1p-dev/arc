@@ -9,7 +9,7 @@ import {
   isRequestBodyLimitError,
   readRequestBodyWithLimit,
   requestBodyErrorToText,
-} from "easy/plugin-sdk/webhook-ingress";
+} from "player-one/plugin-sdk/webhook-ingress";
 import { sendMessage, resolveLegacyWebhookNameToChatUserId } from "./client.js";
 import { validateToken, authorizeUserForDm, sanitizeInput, RateLimiter } from "./security.js";
 import type { SynologyWebhookPayload, ResolvedSynologyChatAccount } from "./types.js";
@@ -131,7 +131,7 @@ function headerValue(header: string | string[] | undefined): string | undefined 
  *
  * wire-header-allow: no import path from an extension to the canon table.
  */
-const HOOK_TOKEN_HEADERS = ["x-easy-token", "x-openclaw-token"] as const;
+const HOOK_TOKEN_HEADERS = ["x-player-one-token", "x-player-one-token"] as const;
 
 function extractTokenFromHeaders(req: IncomingMessage): string | undefined {
   const explicit =

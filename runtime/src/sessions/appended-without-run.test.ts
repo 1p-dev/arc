@@ -12,7 +12,7 @@ describe("isAppendedWithoutRunMessage", () => {
     expect(isAppendedWithoutRunMessage({ role: "user", [APPENDED_WITHOUT_RUN_FIELD]: "true" })).toBe(false);
     expect(isAppendedWithoutRunMessage(undefined)).toBe(false);
     expect(isAppendedWithoutRunMessage(null)).toBe(false);
-    expect(isAppendedWithoutRunMessage("openclawAppendedWithoutRun")).toBe(false);
+    expect(isAppendedWithoutRunMessage("playerOneAppendedWithoutRun")).toBe(false);
     expect(isAppendedWithoutRunMessage([{ [APPENDED_WITHOUT_RUN_FIELD]: true }])).toBe(false);
   });
 });

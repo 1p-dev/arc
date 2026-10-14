@@ -287,7 +287,7 @@ export function validateGeminiTurns(messages: AgentMessage[]): AgentMessage[] {
 /**
  * Metadata rule, unchanged by the content fix and pinned by its own case: the
  * survivor is the LATER message. It keeps `current`'s own fields -- its
- * `openclawSystem`, `provenance`, attachments and everything else it carries --
+ * `playerOneSystem`, `provenance`, attachments and everything else it carries --
  * and takes the earlier timestamp only when it has none of its own. That holds
  * when both sides are typed system entries too: the survivor is described by
  * the entry that arrived last, and the merged content reads oldest first.
@@ -315,7 +315,7 @@ function isTeamChatGuidanceBoundary(message: AgentMessage): boolean {
   if (raw[TEAM_CHAT_GUIDANCE_WIRE_STAMP] === true) {
     return true;
   }
-  const system = raw.openclawSystem;
+  const system = raw.playerOneSystem;
   return (
     !!system &&
     typeof system === "object" &&

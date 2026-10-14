@@ -1,8 +1,8 @@
-import type { EasyConfig } from "../api.js";
+import type { PlayerOneConfig } from "../api.js";
 
 const DEFAULT_GATEWAY_PORT = 18789;
 
-export function buildViewerUrl(params: { config: EasyConfig; viewerPath: string; baseUrl?: string }): string {
+export function buildViewerUrl(params: { config: PlayerOneConfig; viewerPath: string; baseUrl?: string }): string {
   const baseUrl = params.baseUrl?.trim() || resolveGatewayBaseUrl(params.config);
   const normalizedBase = normalizeViewerBaseUrl(baseUrl);
   const viewerPath = params.viewerPath.startsWith("/") ? params.viewerPath : `/${params.viewerPath}`;
@@ -34,7 +34,7 @@ export function normalizeViewerBaseUrl(raw: string): string {
   return withoutTrailingSlash;
 }
 
-function resolveGatewayBaseUrl(config: EasyConfig): string {
+function resolveGatewayBaseUrl(config: PlayerOneConfig): string {
   const scheme = config.gateway?.tls?.enabled ? "https" : "http";
   const port = typeof config.gateway?.port === "number" ? config.gateway.port : DEFAULT_GATEWAY_PORT;
   const customHost = config.gateway?.customBindHost?.trim();

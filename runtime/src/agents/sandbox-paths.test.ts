@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
+import { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
 import { resolveSandboxedMediaSource, resolveSandboxPath } from "./sandbox-paths.js";
 
 async function withSandboxRoot<T>(run: (sandboxDir: string) => Promise<T>) {
@@ -28,9 +28,9 @@ function makeTmpProbePath(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}.txt`;
 }
 
-async function withOutsideHardlinkInEasyTmp<T>(
+async function withOutsideHardlinkInPlayerOneTmp<T>(
   params: {
-    easyTmpDir: string;
+    playerOneTmpDir: string;
     hardlinkPrefix: string;
     symlinkPrefix?: string;
   },
@@ -38,16 +38,16 @@ async function withOutsideHardlinkInEasyTmp<T>(
 ): Promise<void> {
   const outsideDir = await fs.mkdtemp(path.join(process.cwd(), "sandbox-media-hardlink-outside-"));
   const outsideFile = path.join(outsideDir, "outside-secret.txt");
-  const hardlinkPath = path.join(params.easyTmpDir, makeTmpProbePath(params.hardlinkPrefix));
+  const hardlinkPath = path.join(params.playerOneTmpDir, makeTmpProbePath(params.hardlinkPrefix));
   const symlinkPath = params.symlinkPrefix
-    ? path.join(params.easyTmpDir, makeTmpProbePath(params.symlinkPrefix))
+    ? path.join(params.playerOneTmpDir, makeTmpProbePath(params.symlinkPrefix))
     : undefined;
   try {
-    if (isPathInside(params.easyTmpDir, outsideFile)) {
+    if (isPathInside(params.playerOneTmpDir, outsideFile)) {
       return;
     }
     await fs.writeFile(outsideFile, "secret", "utf8");
-    await fs.mkdir(params.easyTmpDir, { recursive: true });
+    await fs.mkdir(params.playerOneTmpDir, { recursive: true });
     try {
       await fs.link(outsideFile, hardlinkPath);
     } catch (err) {
@@ -70,24 +70,24 @@ async function withOutsideHardlinkInEasyTmp<T>(
 }
 
 describe("resolveSandboxedMediaSource", () => {
-  const easyTmpDir = resolvePreferredEasyTmpDir();
+  const playerOneTmpDir = resolvePreferredPlayerOneTmpDir();
 
   // Group 1: /tmp paths (the bug fix)
   it.each([
     {
-      name: "absolute paths under preferred Easy tmp root",
-      media: path.join(easyTmpDir, "image.png"),
-      expected: path.join(easyTmpDir, "image.png"),
+      name: "absolute paths under preferred Player One tmp root",
+      media: path.join(playerOneTmpDir, "image.png"),
+      expected: path.join(playerOneTmpDir, "image.png"),
     },
     {
-      name: "file:// URLs pointing to preferred Easy tmp root",
-      media: pathToFileURL(path.join(easyTmpDir, "photo.png")).href,
-      expected: path.join(easyTmpDir, "photo.png"),
+      name: "file:// URLs pointing to preferred Player One tmp root",
+      media: pathToFileURL(path.join(playerOneTmpDir, "photo.png")).href,
+      expected: path.join(playerOneTmpDir, "photo.png"),
     },
     {
-      name: "nested paths under preferred Easy tmp root",
-      media: path.join(easyTmpDir, "subdir", "deep", "file.png"),
-      expected: path.join(easyTmpDir, "subdir", "deep", "file.png"),
+      name: "nested paths under preferred Player One tmp root",
+      media: path.join(playerOneTmpDir, "subdir", "deep", "file.png"),
+      expected: path.join(playerOneTmpDir, "subdir", "deep", "file.png"),
     },
   ])("allows $name", async ({ media, expected }) => {
     await withSandboxRoot(async (sandboxDir) => {
@@ -144,12 +144,12 @@ describe("resolveSandboxedMediaSource", () => {
     },
     {
       name: "path traversal through tmpdir",
-      media: path.join(easyTmpDir, "..", "etc", "passwd"),
+      media: path.join(playerOneTmpDir, "..", "etc", "passwd"),
       expected: /sandbox/i,
     },
     {
       name: "absolute paths under host tmp outside openclaw tmp root",
-      media: path.join(os.tmpdir(), "outside-openclaw", "passwd"),
+      media: path.join(os.tmpdir(), "outside-player-one", "passwd"),
       expected: /sandbox/i,
     },
     {
@@ -178,19 +178,19 @@ describe("resolveSandboxedMediaSource", () => {
     });
   });
 
-  it("rejects symlinked Easy tmp paths escaping tmp root", async () => {
+  it("rejects symlinked Player One tmp paths escaping tmp root", async () => {
     if (process.platform === "win32") {
       return;
     }
     const outsideTmpTarget = path.resolve(process.cwd(), "package.json");
-    if (isPathInside(easyTmpDir, outsideTmpTarget)) {
+    if (isPathInside(playerOneTmpDir, outsideTmpTarget)) {
       return;
     }
 
     await withSandboxRoot(async (sandboxDir) => {
       await fs.access(outsideTmpTarget);
-      await fs.mkdir(easyTmpDir, { recursive: true });
-      const symlinkPath = path.join(easyTmpDir, `tmp-link-escape-${process.pid}`);
+      await fs.mkdir(playerOneTmpDir, { recursive: true });
+      const symlinkPath = path.join(playerOneTmpDir, `tmp-link-escape-${process.pid}`);
       await fs.symlink(outsideTmpTarget, symlinkPath);
       try {
         await expectSandboxRejection(symlinkPath, sandboxDir, /symlink|sandbox/i);
@@ -218,13 +218,13 @@ describe("resolveSandboxedMediaSource", () => {
     });
   });
 
-  it("rejects hardlinked Easy tmp paths to outside files", async () => {
+  it("rejects hardlinked Player One tmp paths to outside files", async () => {
     if (process.platform === "win32") {
       return;
     }
-    await withOutsideHardlinkInEasyTmp(
+    await withOutsideHardlinkInPlayerOneTmp(
       {
-        easyTmpDir,
+        playerOneTmpDir,
         hardlinkPrefix: "sandbox-media-hardlink",
       },
       async ({ hardlinkPath }) => {
@@ -235,13 +235,13 @@ describe("resolveSandboxedMediaSource", () => {
     );
   });
 
-  it("rejects symlinked Easy tmp paths to hardlinked outside files", async () => {
+  it("rejects symlinked Player One tmp paths to hardlinked outside files", async () => {
     if (process.platform === "win32") {
       return;
     }
-    await withOutsideHardlinkInEasyTmp(
+    await withOutsideHardlinkInPlayerOneTmp(
       {
-        easyTmpDir,
+        playerOneTmpDir,
         hardlinkPrefix: "sandbox-media-hardlink-target",
         symlinkPrefix: "sandbox-media-hardlink-symlink",
       },
@@ -298,7 +298,7 @@ describe("resolveSandboxedMediaSource", () => {
 });
 
 describe("resolveSandboxPath workspace-id hint", () => {
-  const root = "/home/agent/.openclaw/workspaces/main";
+  const root = "/home/agent/.1p/workspaces/main";
 
   it("names the mistake when a path was built from a workspace id", () => {
     // The observed failure: given a reference carrying both a workspaceId and

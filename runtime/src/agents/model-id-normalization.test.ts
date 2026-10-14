@@ -23,6 +23,6 @@ describe.each(Object.entries(normalisers))("normalise %s model ids from the cata
   it("leaves a superseded id and an unknown id as written", () => {
     const superseded = realCatalogue.superseded(provider);
     expect(normalise(superseded.id)).toBe(superseded.id);
-    expect(normalise("easy-unlisted-model")).toBe("easy-unlisted-model");
+    expect(normalise("player-one-unlisted-model")).toBe("player-one-unlisted-model");
   });
 });

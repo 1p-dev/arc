@@ -39,7 +39,7 @@ export async function pickSaveFolder(scope: typeof globalThis = globalThis): Pro
   const picker = (scope as PickerWindow).showDirectoryPicker;
   if (!picker) return null;
   try {
-    return await picker({ id: "easy-backup", mode: "readwrite" });
+    return await picker({ id: "player-one-backup", mode: "readwrite" });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") return null;
     throw error;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { setupCronServiceSuite, withCronServiceForTest } from "./service.test-harness.js";
 
 const { logger, makeStorePath } = setupCronServiceSuite({
-  prefix: "easy-cron-backup-restore-",
+  prefix: "player-one-cron-backup-restore-",
   baseTimeIso: "2026-07-12T08:00:00.000Z",
 });
 describe("CronService portable backup restore", () => {

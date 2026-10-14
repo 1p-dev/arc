@@ -37,7 +37,7 @@ export function createWizardPrompter(
 }
 
 export async function setupAuthTestEnv(
-  prefix = "openclaw-auth-",
+  prefix = "player-one-auth-",
   options?: { agentSubdir?: string },
 ): Promise<{
   stateDir: string;
@@ -45,8 +45,8 @@ export async function setupAuthTestEnv(
 }> {
   const stateDir = await makeTempWorkspace(prefix);
   const agentDir = path.join(stateDir, options?.agentSubdir ?? "agent");
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_AGENT_DIR = agentDir;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_AGENT_DIR = agentDir;
   process.env.PI_CODING_AGENT_DIR = agentDir;
   await fs.mkdir(agentDir, { recursive: true });
   return { stateDir, agentDir };
@@ -74,10 +74,10 @@ export function createAuthTestLifecycle(envKeys: string[]): AuthTestLifecycle {
   };
 }
 
-export function requireEasyCodingAgentDir(): string {
-  const agentDir = process.env.EASY_AGENT_DIR;
+export function requirePlayerOneCodingAgentDir(): string {
+  const agentDir = process.env.PLAYER_ONE_AGENT_DIR;
   if (!agentDir) {
-    throw new Error("EASY_AGENT_DIR not set");
+    throw new Error("PLAYER_ONE_AGENT_DIR not set");
   }
   return agentDir;
 }

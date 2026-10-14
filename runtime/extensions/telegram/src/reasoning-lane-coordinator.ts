@@ -1,7 +1,7 @@
-import { formatReasoningMessage } from "easy/plugin-sdk/agent-runtime";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
-import { findCodeRegions, isInsideCode } from "easy/plugin-sdk/text-runtime";
-import { stripReasoningTagsFromText } from "easy/plugin-sdk/text-runtime";
+import { formatReasoningMessage } from "player-one/plugin-sdk/agent-runtime";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
+import { findCodeRegions, isInsideCode } from "player-one/plugin-sdk/text-runtime";
+import { stripReasoningTagsFromText } from "player-one/plugin-sdk/text-runtime";
 
 const REASONING_MESSAGE_PREFIX = "Reasoning:\n";
 const REASONING_TAG_PREFIXES = [

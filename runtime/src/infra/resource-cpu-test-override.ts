@@ -42,7 +42,7 @@ export interface CpuTestOverrideStatus {
   updatedAtMs: number | null;
 }
 
-const CPU_TEST_OVERRIDE_STATE_KEY = Symbol.for("openclaw.cpuTestOverrideState");
+const CPU_TEST_OVERRIDE_STATE_KEY = Symbol.for("player-one.cpuTestOverrideState");
 const sharedState = resolveGlobalSingleton<{ value: PersistedCpuTestOverride | null }>(
   CPU_TEST_OVERRIDE_STATE_KEY,
   () => ({ value: null }),

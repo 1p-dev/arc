@@ -1,4 +1,4 @@
-import { getOrchestrationDb, runOrchestrationWrite, sqlParams } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb, runOrchestrationWrite, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { DomainEvent, DomainEventQuery, DomainEventRecord, DomainEventSink } from "./types.js";
 
@@ -137,7 +137,7 @@ function resolveCap(override?: number): number {
   if (typeof override === "number" && Number.isFinite(override) && override > 0) {
     return Math.floor(override);
   }
-  const raw = process.env.EASY_DOMAIN_EVENT_CAP;
+  const raw = process.env.PLAYER_ONE_DOMAIN_EVENT_CAP;
   const parsed = raw ? Number(raw) : NaN;
   if (Number.isFinite(parsed) && parsed > 0) {
     return Math.floor(parsed);

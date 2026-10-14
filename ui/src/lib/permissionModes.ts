@@ -190,10 +190,10 @@ export const EVERYDAY_PROGRAMS: readonly string[] = [
   "rsvg-convert",
   "soffice",
   "libreoffice",
-  // Easy's own document tools and the rest of the PDF pipeline (the
-  // operator's ruling, 2026-10-02). The runtime counts `easy-docs pptx build`
+  // Player One's own document tools and the rest of the PDF pipeline (the
+  // operator's ruling, 2026-10-02). The runtime counts `player-one-docs pptx build`
   // only when it names its deck script, and `ocrmypdf` only without `--plugin`.
-  "easy-docs",
+  "player-one-docs",
   "markitdown",
   "ocrmypdf",
   "img2pdf",

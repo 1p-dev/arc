@@ -2,7 +2,7 @@
 #
 # The boot rehearsal matrix: prove in Docker that an existing tenant updates
 # to this commit seamlessly, that a fresh install -- a k8s tenant or a
-# home-default box -- is born on the Easy names, and that a migrated bare-metal
+# home-default box -- is born on the Player One names, and that a migrated bare-metal
 # host keeps working through both spellings.
 #
 #   bash scripts/boot-matrix/run.sh
@@ -50,7 +50,7 @@ done
 SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
 STAMP="$(date -u '+%Y%m%dT%H%M%SZ')"
 [ -n "$OUT_DIR" ] || OUT_DIR="$REPO_ROOT/.local/boot-matrix/$STAMP-$SHA"
-[ -n "$IMAGE" ] || IMAGE="easy-boot-matrix:$SHA"
+[ -n "$IMAGE" ] || IMAGE="player-one-boot-matrix:$SHA"
 FIXTURES_ROOT="$OUT_DIR/fixtures"
 
 mkdir -p "$OUT_DIR"
@@ -89,24 +89,24 @@ shape_setup() {
     tenant171)
       # The k8s tenant layout: the PVC home and the chart-pinned state dir are
       # two mounts, and the state dir is env-pinned by the image itself
-      # (ENV EASY_STATE_DIR=/data/state), so the Easy-name step is refused on
+      # (ENV PLAYER_ONE_STATE_DIR=/data/state), so the Player One-name step is refused on
       # BOTH of its independent conditions.
-      MOUNTS=(-v "$fx/state:/data/state" -v "$fx/home:/home/node/.openclaw")
-      ENVS=(-e "OPENCLAW_CONFIG_DIR=/home/node/.openclaw")
+      MOUNTS=(-v "$fx/state:/data/state" -v "$fx/home:/home/node/.1p")
+      ENVS=(-e "PLAYER_ONE_CONFIG_DIR=/home/node/.1p")
       ENTRY=()  # the shipped CMD: sh /app/deploy/start.sh
-      ROOTS=(/data/state /home/node/.openclaw)
+      ROOTS=(/data/state /home/node/.1p)
       ;;
     tenant-fresh)
       # A brand-new k8s tenant: tenant171's layout exactly, with both roots
       # empty. The container pre-flight seeds the config here before the runtime
       # runs, so this is the shape that proves which NAME a fresh tenant is born
       # with. The state dir is env-pinned by the image and the home is a
-      # mountpoint, so the Easy-name alias step is refused on both of its
+      # mountpoint, so the Player One-name alias step is refused on both of its
       # independent conditions -- as it is on a real tenant.
-      MOUNTS=(-v "$fx/state:/data/state" -v "$fx/home:/home/node/.openclaw")
-      ENVS=(-e "OPENCLAW_CONFIG_DIR=/home/node/.openclaw")
+      MOUNTS=(-v "$fx/state:/data/state" -v "$fx/home:/home/node/.1p")
+      ENVS=(-e "PLAYER_ONE_CONFIG_DIR=/home/node/.1p")
       ENTRY=()  # the shipped CMD: sh /app/deploy/start.sh
-      ROOTS=(/data/state /home/node/.openclaw)
+      ROOTS=(/data/state /home/node/.1p)
       ;;
     fresh)
       # A home-default install with nothing on disk. Same environment as the
@@ -117,15 +117,15 @@ shape_setup() {
       # fresh-install default.
       MOUNTS=(-v "$fx/home:/home/node")
       ENVS=(
-        -e "EASY_STATE_DIR=" -e "OPENCLAW_STATE_DIR="
-        -e "EASY_CONFIG_DIR=" -e "OPENCLAW_CONFIG_DIR="
-        -e "EASY_CONFIG_PATH=" -e "OPENCLAW_CONFIG_PATH="
-        -e "EASY_HOME=" -e "OPENCLAW_HOME="
+        -e "PLAYER_ONE_STATE_DIR=" -e "PLAYER_ONE_STATE_DIR="
+        -e "PLAYER_ONE_CONFIG_DIR=" -e "PLAYER_ONE_CONFIG_DIR="
+        -e "PLAYER_ONE_CONFIG_PATH=" -e "PLAYER_ONE_CONFIG_PATH="
+        -e "PLAYER_ONE_HOME=" -e "PLAYER_ONE_HOME="
         -e "NODE_COMPILE_CACHE=/tmp/node-compile-cache"
-        -e "OPENCLAW_BUNDLED_PLUGIN_ROOT=/opt/empty-app"
+        -e "PLAYER_ONE_BUNDLED_PLUGIN_ROOT=/opt/empty-app"
       )
       ENTRY=(--entrypoint sh)
-      ENTRY_ARGS=(-c 'exec su -s /bin/sh node -c "exec env EASY_NO_RESPAWN=1 EASY_SUPERVISED=1 node /app/openclaw.mjs gateway --bind loopback --port 18789 --allow-unconfigured"')
+      ENTRY_ARGS=(-c 'exec su -s /bin/sh node -c "exec env PLAYER_ONE_NO_RESPAWN=1 PLAYER_ONE_SUPERVISED=1 node /app/1p.mjs gateway --bind loopback --port 18789 --allow-unconfigured"')
       ROOTS=(/home/node)
       ;;
     baremetal)
@@ -135,12 +135,12 @@ shape_setup() {
       # shipped unit spec uses for its bare-metal case.
       MOUNTS=(-v "$fx/home:/home/node")
       ENVS=(
-        -e "EASY_STATE_DIR=" -e "OPENCLAW_STATE_DIR="
-        -e "EASY_CONFIG_DIR=" -e "OPENCLAW_CONFIG_DIR="
-        -e "EASY_CONFIG_PATH=" -e "OPENCLAW_CONFIG_PATH="
-        -e "EASY_HOME=" -e "OPENCLAW_HOME="
+        -e "PLAYER_ONE_STATE_DIR=" -e "PLAYER_ONE_STATE_DIR="
+        -e "PLAYER_ONE_CONFIG_DIR=" -e "PLAYER_ONE_CONFIG_DIR="
+        -e "PLAYER_ONE_CONFIG_PATH=" -e "PLAYER_ONE_CONFIG_PATH="
+        -e "PLAYER_ONE_HOME=" -e "PLAYER_ONE_HOME="
         -e "NODE_COMPILE_CACHE=/tmp/node-compile-cache"
-        -e "OPENCLAW_BUNDLED_PLUGIN_ROOT=/opt/empty-app"
+        -e "PLAYER_ONE_BUNDLED_PLUGIN_ROOT=/opt/empty-app"
       )
       # The systemd-unit entry, not the container start script: a bare-metal
       # host has no start.sh and no container pre-flight in front of it.
@@ -149,7 +149,7 @@ shape_setup() {
       # the runtime working as designed and nothing to do with a boot rehearsal
       # (the tenant seed carries those origins, so the tenant shape binds lan).
       ENTRY=(--entrypoint sh)
-      ENTRY_ARGS=(-c 'exec su -s /bin/sh node -c "exec env EASY_NO_RESPAWN=1 EASY_SUPERVISED=1 node /app/openclaw.mjs gateway --bind loopback --port 18789"')
+      ENTRY_ARGS=(-c 'exec su -s /bin/sh node -c "exec env PLAYER_ONE_NO_RESPAWN=1 PLAYER_ONE_SUPERVISED=1 node /app/1p.mjs gateway --bind loopback --port 18789"')
       ROOTS=(/home/node)
       ;;
     *) echo "unknown shape: $shape" >&2; exit 2 ;;
@@ -232,7 +232,7 @@ snapshot_into() {
 # with no start.sh in front to take ownership of the home, so the fixture must
 # already belong to node, as a real host's home belongs to its service user.
 # Built by the runner's own user, it did not on a hosted runner (uid 1001 there,
-# node is 1000), and every boot died on `EACCES: mkdir /home/node/.easy`
+# node is 1000), and every boot died on `EACCES: mkdir /home/node/.1p`
 # (#857: the first real rehearsal since 2026-09-03). The dev box never showed
 # it because its user is uid 1000. The tenant shapes need nothing: start.sh
 # runs as root and takes ownership itself.

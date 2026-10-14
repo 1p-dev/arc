@@ -5,7 +5,7 @@ import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { SetupForm } from "./SetupForm";
 
 /**
- * Pairing-required fallback. The web UI authenticates through the Easy auth API, which
+ * Pairing-required fallback. The web UI authenticates through the Player One auth API, which
  * mints bootstrap tokens that the runtime auto-approves -- there is no manual
  * pairing step for a browser. If we land in pairing-required anyway (stale
  * credentials or an expired bootstrap token), drop the stale gateway/device

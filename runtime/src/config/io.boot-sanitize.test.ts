@@ -10,9 +10,9 @@ import {
   readGatewayBootConfigSnapshot,
   setRuntimeConfigSnapshot,
 } from "./io.js";
-import { withTempHomeConfig, writeEasyConfig } from "./test-helpers.js";
+import { withTempHomeConfig, writePlayerOneConfig } from "./test-helpers.js";
 
-// A realistic, schema-valid config resembling a tenant openclaw.json: agents,
+// A realistic, schema-valid config resembling a tenant 1p.json: agents,
 // multiple channels, runtime auth, models, session.
 const REAL_CONFIG = {
   agents: {
@@ -44,8 +44,8 @@ const REAL_CONFIG = {
 // .local/ when present (it carries operator PII) and skipped otherwise.
 function loadIncidentConfig(): Record<string, unknown> | null {
   const candidates = [
-    path.resolve(process.cwd(), "..", ".local", "openclaw-3c4d5e60-failed-telegram.json"),
-    path.resolve(process.cwd(), ".local", "openclaw-3c4d5e60-failed-telegram.json"),
+    path.resolve(process.cwd(), "..", ".local", "player-one-3c4d5e60-failed-telegram.json"),
+    path.resolve(process.cwd(), ".local", "player-one-3c4d5e60-failed-telegram.json"),
   ];
   for (const candidate of candidates) {
     try {
@@ -70,7 +70,7 @@ describe("readGatewayBootConfigSnapshot", () => {
   });
 
   afterEach(() => {
-    delete process.env.EASY_DISABLE_BOOT_CONFIG_SANITIZE;
+    delete process.env.PLAYER_ONE_DISABLE_BOOT_CONFIG_SANITIZE;
     clearRuntimeConfigSnapshot();
   });
 
@@ -93,7 +93,7 @@ describe("readGatewayBootConfigSnapshot", () => {
     const corrupted = {
       ...REAL_CONFIG,
       identity: { name: "Samantha", emoji: "🦥" },
-      agent: { workspace: "~/.openclaw/workspace" },
+      agent: { workspace: "~/.1p/workspace" },
       staleFeatureFlagFromOldVersion: true,
       channels: {
         ...REAL_CONFIG.channels,
@@ -213,7 +213,7 @@ describe("readGatewayBootConfigSnapshot", () => {
   });
 
   it("honors the kill switch and stays fatal when sanitize is disabled", async () => {
-    process.env.EASY_DISABLE_BOOT_CONFIG_SANITIZE = "1";
+    process.env.PLAYER_ONE_DISABLE_BOOT_CONFIG_SANITIZE = "1";
     const corrupted = { ...REAL_CONFIG, brokenKey: true };
     await withTempHomeConfig(corrupted, async () => {
       const snapshot = await readGatewayBootConfigSnapshot();
@@ -264,6 +264,6 @@ describe("readGatewayBootConfigSnapshot", () => {
 });
 
 async function writeMalformed(home: string): Promise<void> {
-  const path = await writeEasyConfig(home, {});
+  const path = await writePlayerOneConfig(home, {});
   await fs.writeFile(path, "{ this is : not valid json5 ,,, ", "utf-8");
 }

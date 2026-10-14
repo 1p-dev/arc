@@ -3,7 +3,7 @@ name: config-browser
 description: "Writing to `browser.*`, `nodeHost.browserProxy.*`, and `media.*` -- browser launch/CDP attachment, profile routing, SSRF policy for browser-tool fetches, snapshot defaults, remote/headless options, and inbound media filename/retention settings."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F310"
 disable-model-invocation: true
 ---

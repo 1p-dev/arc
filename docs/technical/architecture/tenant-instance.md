@@ -8,11 +8,11 @@ One installation is one customer's whole copy of Player One: a runtime process, 
 
 Player One keeps state in two roots. They are the same directory on bare metal and different mounts in a container, which is why a path that behaves correctly on a laptop proves nothing about a hosted deployment.
 
-**The state directory** holds mutable runtime state: the live config file, the databases, per-agent registration and transcripts. `EASY_STATE_DIR` names it, and the container image sets it to `/data/state`. With no override, a fresh install resolves it to `~/.easy`.
+**The state directory** holds mutable runtime state: the live config file, the databases, per-agent registration and transcripts. `PLAYER_ONE_STATE_DIR` names it, and the container image sets it to `/data/state`. With no override, a fresh install resolves it to `~/.1p`.
 
-**The config home** holds the trees that belong beside a user's home directory: workspaces, the skill trees, the canonical auth store. It sits under the effective home (`EASY_HOME`, else `HOME`), and on a fresh install it is `~/.easy` as well.
+**The config home** holds the trees that belong beside a user's home directory: workspaces, the skill trees, the canonical auth store. It sits under the effective home (`PLAYER_ONE_HOME`, else `HOME`), and on a fresh install it is `~/.1p` as well.
 
-Every path into either root comes from one module, `runtime/src/canon/paths.ts`, which delegates the two roots themselves to `runtime/src/canon/config-path.ts`. Nothing else derives a state path from `os.homedir()` or from a literal such as `/data/state`. The rule is enforced because breaking it fails silently: a component that once resolved its database from the home directory, while the runtime read `EASY_STATE_DIR`, wrote that database into a different tree on the container deployment, and nothing errored. Extension code reaches the same resolvers through the plugin SDK export `easy/plugin-sdk/state-paths`.
+Every path into either root comes from one module, `runtime/src/canon/paths.ts`, which delegates the two roots themselves to `runtime/src/canon/config-path.ts`. Nothing else derives a state path from `os.homedir()` or from a literal such as `/data/state`. The rule is enforced because breaking it fails silently: a component that once resolved its database from the home directory, while the runtime read `PLAYER_ONE_STATE_DIR`, wrote that database into a different tree on the container deployment, and nothing errored. Extension code reaches the same resolvers through the plugin SDK export `player-one/plugin-sdk/state-paths`.
 
 ## What is in the state directory
 
@@ -20,40 +20,40 @@ Paths below are relative to the state directory. The third column names the func
 
 | Path | What it holds | Resolved by |
 |---|---|---|
-| `easy.json` | The live configuration | `resolveEasyConfigPath` |
-| `easy.db` | The runtime's own data store: projects, chat folders, connections, queues, migration bookkeeping | `resolveEasyDbPath` |
+| `1p.json` | The live configuration | `resolvePlayerOneConfigPath` |
+| `1p.db` | The runtime's own data store: projects, chat folders, connections, queues, migration bookkeeping | `resolvePlayerOneDbPath` |
 | `sessions.db` | Session metadata: the authority that maps a session key to its transcript file | `runtime/src/config/sessions/sessions-db.ts` |
 | `jobs/orchestration.db` | Jobs, runs, tasks, activities and the session index | `resolveOrchestrationDbPath` |
 | `usage.db` | Token and spend accounting, including permanent rollups | `resolveUsageDbPath` |
-| `vault.db`, `vault-keys/keyring.json` | Encrypted secrets and the key ring that opens them | `runtime/src/vault/store.ts`, `EASY_VAULT_KEY_FILE` |
+| `vault.db`, `vault-keys/keyring.json` | Encrypted secrets and the key ring that opens them | `runtime/src/vault/store.ts`, `PLAYER_ONE_VAULT_KEY_FILE` |
 | `providers.db` | Connected provider accounts and their operator state | `runtime/src/agents/providers/store.ts` |
 | `routing.db` | The model routing order | `runtime/src/agents/routing/store.ts` |
 | `team-chat.db` | Team chat threads | `runtime/src/agents/team-chat/thread-store.ts` |
 | `resource-monitor/history.db` | The machine readings behind Admin > Resources (`/admin/resources`) | `runtime/src/infra/resource-store.ts` |
-| `agents/<agentId>/` | Per-agent registration, auth profiles, transcripts and per-agent indexes | `resolveEasyAgentDir` |
+| `agents/<agentId>/` | Per-agent registration, auth profiles, transcripts and per-agent indexes | `resolvePlayerOneAgentDir` |
 | `credentials/` | Channel credentials and the OAuth store | `resolveCredentialLayout`, `resolveOAuthDir` |
 | `identity/device.json` | The runtime's own device identity | `runtime/src/infra/canonical-gateway-device.ts` |
-| `cron/jobs.json` | Scheduled tasks: schedule, bound agent, session target, payload, delivery | `easyStatePath` |
+| `cron/jobs.json` | Scheduled tasks: schedule, bound agent, session target, payload, delivery | `playerOneStatePath` |
 | `operator.json` | Which channel and address reach the operator | `runtime/src/channels/operator/store.ts` |
 | `site-mounts.json` | Published directories and supervised applications | `runtime/src/agents/tools/host-site.ts` |
 | `config-backups/` | The rolling backup ring for the config file | `runtime/src/agents/tools/site-admin.ts` |
-| `logs/` | Rolling JSONL logs, including `config-audit.jsonl` | `easyStatePath` |
-| `migrations/` | One-off migration markers, the skills-sync hash and the custom-skills cache | `easyStatePath` |
+| `logs/` | Rolling JSONL logs, including `config-audit.jsonl` | `playerOneStatePath` |
+| `migrations/` | One-off migration markers, the skills-sync hash and the custom-skills cache | `playerOneStatePath` |
 | `runtime-principals/keys/` | Legacy: SSH identities for the per-agent Linux users of the removed identity-separation model; unused since 0.3.206 and swept by a later release | `runtime/scripts/runtime-principal.sh` |
-| `flowdown-app-data/` | Data written by applications a flow hosts | `FLOWDOWN_APP_DATA_ROOT`, else `easyStatePath` |
-| `tools/` | Persistently installed tools, package prefixes and their caches (`$EASY_TOOLS`) | Image environment |
+| `flowdown-app-data/` | Data written by applications a flow hosts | `FLOWDOWN_APP_DATA_ROOT`, else `playerOneStatePath` |
+| `tools/` | Persistently installed tools, package prefixes and their caches (`$PLAYER_ONE_TOOLS`) | Image environment |
 | `.env` | Environment variables the service unit loads at start | `runtime/src/config/state-dir-dotenv.ts` |
-| `.trash/` | Data kept aside when an agent is deleted | `easyStatePath` |
-| `extensions/`, `gateway/tls/` | Installed extensions and runtime TLS material | `resolveConfigDir`, which is the state directory when `EASY_STATE_DIR` is set and the config home otherwise |
+| `.trash/` | Data kept aside when an agent is deleted | `playerOneStatePath` |
+| `extensions/`, `gateway/tls/` | Installed extensions and runtime TLS material | `resolveConfigDir`, which is the state directory when `PLAYER_ONE_STATE_DIR` is set and the config home otherwise |
 
 ## What is in the config home
 
 | Path | What it holds | Resolved by |
 |---|---|---|
-| `workspaces/<agentId>/` | The conventional workspace root. An existing agent may have registered a custom or shared path, so read an agent's workspace from its registration rather than deriving it | `resolveEasyWorkspacesDir`, `easyWorkspaceDir` |
-| `custom-skills/` | Skills this installation's agents wrote. Never overwritten by a deploy | `resolveEasyCustomSkillsDir` |
-| `skills/`, `skill-data/`, `skills-<role>/` | The bundled skill trees, rewritten from the shipped assets at every boot | `easyConfigHomePath` |
-| `agents/default/agent/` | The canonical auth store, home-relative whatever the state directory is | `resolveEasyCanonicalAuthDir` |
+| `workspaces/<agentId>/` | The conventional workspace root. An existing agent may have registered a custom or shared path, so read an agent's workspace from its registration rather than deriving it | `resolvePlayerOneWorkspacesDir`, `playerOneWorkspaceDir` |
+| `custom-skills/` | Skills this installation's agents wrote. Never overwritten by a deploy | `resolvePlayerOneCustomSkillsDir` |
+| `skills/`, `skill-data/`, `skills-<role>/` | The bundled skill trees, rewritten from the shipped assets at every boot | `playerOneConfigHomePath` |
+| `agents/default/agent/` | The canonical auth store, home-relative whatever the state directory is | `resolvePlayerOneCanonicalAuthDir` |
 
 One agent makes the split concrete. Its registration (`agent.json`), its persona and role (`profile.json`), its auth profiles (`agent/auth-profiles.json`), its transcripts (`sessions/<sessionId>.jsonl`, with `.reset.<timestamp>` and `.deleted.<timestamp>` archives beside them) and its private search index (`qmd/xdg-cache/qmd/index.sqlite`) all sit under the state directory. Its working files sit in a workspace under the config home, and so do its Memory Spaces, which are ordinary folders of Markdown inside that workspace. Memory travels with the workspace; the search index over it does not.
 
@@ -80,15 +80,15 @@ The runtime reports ready only when its boot is done. `/health`, which the image
 | Cache | The package-manager caches under `tools/`, browser caches inside a managed profile | Refetched on next use. |
 | Retention-managed | `config-backups/`, rotated logs, `.trash/` | Already superseded or already deleted. Keep the newest few backups regardless of age. |
 
-Two traps sit in that table. Most of `tools/` is installed software rather than cache: the package prefixes, the installed runtimes and the binaries on `PATH` are how the machine keeps what its user installed across restarts, and removing them uninstalls working software. And `usage.db` looks disposable because accounting is best-effort, but its rollups are permanent spend history, so it belongs in backups beside `easy.db`.
+Two traps sit in that table. Most of `tools/` is installed software rather than cache: the package prefixes, the installed runtimes and the binaries on `PATH` are how the machine keeps what its user installed across restarts, and removing them uninstalls working software. And `usage.db` looks disposable because accounting is best-effort, but its rollups are permanent spend history, so it belongs in backups beside `1p.db`.
 
 ## Backing up, moving and deleting
 
-`easy backup create` writes one timestamped archive covering the state directory, the active config file, every credential root and the workspaces. `--dry-run` prints the plan without writing, `--only-config` narrows it to the config file, `--no-include-workspace` leaves the workspaces out, and `--verify` validates the archive it just wrote.
+`1p backup create` writes one timestamped archive covering the state directory, the active config file, every credential root and the workspaces. `--dry-run` prints the plan without writing, `--only-config` narrows it to the config file, `--no-include-workspace` leaves the workspaces out, and `--verify` validates the archive it just wrote.
 
 That is a machine-level copy. Admin > Backups (`/admin/backups`) is the other kind: it exports a project's agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contacts as a portable archive for import elsewhere. Chat history does not travel that way, and connected accounts never do.
 
-Three practical rules follow from the layout. Copy each `.db` with its `-wal` and `-shm` sidecars, or stop the runtime first, because a database copied without its write-ahead log is a database missing its most recent writes. Move both roots or neither, since external systems hold absolute paths into an existing tree. And check for files sitting where the layout says nothing should be before you conclude a tree is complete: `easy doctor` is otherwise disabled, but it still lists stray state files, and the usual finding is a database written into the wrong root by something that resolved its own path.
+Three practical rules follow from the layout. Copy each `.db` with its `-wal` and `-shm` sidecars, or stop the runtime first, because a database copied without its write-ahead log is a database missing its most recent writes. Move both roots or neither, since external systems hold absolute paths into an existing tree. And check for files sitting where the layout says nothing should be before you conclude a tree is complete: `1p doctor` is otherwise disabled, but it still lists stray state files, and the usual finding is a database written into the wrong root by something that resolved its own path.
 
 Agents cannot damage any of this by accident. The protected-path policy in `runtime/src/infra/agent-protected-path.ts` refuses every agent read, write, move and delete against the databases and their sidecars, the agent tree, the credential roots, the vault key material, the identity store, the config backups and the config file itself, whatever the request looks like. Workspace files stay writable, which is the point of the split.
 

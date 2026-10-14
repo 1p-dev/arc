@@ -98,7 +98,7 @@ interface DirFlowIndex {
  * ONE index cache per process, on a global symbol rather than a module `const`.
  *
  * `plugin/src/tools/context-search.ts` reaches this module through the
- * `easy-flowdown-tools` seam, which the plugin loader compiles in a graph of
+ * `player-one-flowdown-tools` seam, which the plugin loader compiles in a graph of
  * its own. (`files_search` joined it in the runtime on 2026-08-30 and imports
  * this file directly; the seam still carries the cache for context_search.) Two caches would not fail loudly: `invalidateFlowSearchIndex`
  * called in one graph leaves the other's entry standing, so a flow edited on
@@ -106,7 +106,7 @@ interface DirFlowIndex {
  * a search that quietly returns the previous version of a flow, which reads as
  * a slow index rather than as a bug.
  */
-const INDEX_CACHE_KEY = Symbol.for("easy.flowdown.search.dir-index");
+const INDEX_CACHE_KEY = Symbol.for("player-one.flowdown.search.dir-index");
 const INDEX_TTL_MS = 60_000;
 
 function indexCache(): Map<string, DirFlowIndex> {

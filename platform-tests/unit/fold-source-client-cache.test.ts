@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   createOrPromoteManualFoldSource,
 } from "../../runtime/src/context-sources/store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { StaticVaultKeyProvider } from "../../runtime/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
@@ -20,22 +20,22 @@ import {
   getSource,
   listSources,
 } from "../../runtime/src/context-sources/service.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   linkFoldSourceCredential,
   resetFoldSourceCredentialStoreForTests,
 } from "../../runtime/src/knowledge/fold-source-credentials.js";
 import { getFoldSourcesService } from "../../runtime/src/knowledge/fold-sources/default-service.js";
-import { createProject } from "easy/plugin-sdk/projects";
+import { createProject } from "player-one/plugin-sdk/projects";
 
 let directory: string;
 let savedStateDir: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "fold-source-client-cache-"));
-  savedStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = directory;
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   resetFoldSourceCredentialStoreForTests();
   setVaultRuntimeOptionsForTests({
@@ -49,15 +49,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (savedStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = savedStateDir;
+  if (savedStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
   clearFoldSourceClientCache("manual-fold:cache-test");
   resetFoldSourceCredentialStoreForTests();
   closeVaultRuntimeForTests();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

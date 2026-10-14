@@ -2,7 +2,7 @@
 name: social-community
 parent: social-core
 description: "Listening, triage, and crisis early-warning by velocity not volume: what predicts a storm in the first 10 comments, which replies are worth answering, and when silence beats a statement."
-metadata: {"easy": {"emoji": "👂", "always": false}}
+metadata: {"player-one": {"emoji": "👂", "always": false}}
 disable-model-invocation: true
 ---
 

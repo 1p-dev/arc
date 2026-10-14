@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createChatFoldersTool, type ChatFoldersToolDependencies } from "./chat-folders-tool.js";
 
 function readJsonResult(result: unknown): Record<string, unknown> {
@@ -13,7 +13,7 @@ function readJsonResult(result: unknown): Record<string, unknown> {
 
 function dependencies(overrides: Partial<ChatFoldersToolDependencies> = {}): ChatFoldersToolDependencies {
   return {
-    loadConfig: () => ({}) as EasyConfig,
+    loadConfig: () => ({}) as PlayerOneConfig,
     getSessionProjectId: vi.fn(() => "project-a"),
     listChatFolders: vi.fn(() => ({ projectId: "project-a", folders: [] })),
     listChatFolderChats: vi.fn(() => ({

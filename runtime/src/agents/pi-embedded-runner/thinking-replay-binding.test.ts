@@ -2,7 +2,7 @@ import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { __testing as providerCapabilitiesTesting } from "../provider-capabilities.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
@@ -83,7 +83,7 @@ let lastBetas: string[] = [];
  * One request of the run: the strip `run/attempt.ts` applies when the policy
  * says so, over the provider stack `applyExtraParamsToAgent` builds.
  */
-async function send(config: EasyConfig | undefined): Promise<Sent> {
+async function send(config: PlayerOneConfig | undefined): Promise<Sent> {
   const policy = resolveTranscriptPolicy({
     modelApi: model.api,
     provider: model.provider,
@@ -152,7 +152,7 @@ function bindingValues(payload: Record<string, unknown>): unknown[] {
   return found;
 }
 
-const REPLAY_ON = { models: { thinkingReplayByProvider: { [ROW.provider]: true } } } as EasyConfig;
+const REPLAY_ON = { models: { thinkingReplayByProvider: { [ROW.provider]: true } } } as PlayerOneConfig;
 
 describe("thinking replay and the one owner of the binding field (#888)", () => {
   let realFetch: typeof globalThis.fetch;
@@ -214,7 +214,7 @@ describe("thinking replay and the one owner of the binding field (#888)", () => 
   });
 
   it("asks for a refusal instead, once, when the process says error", async () => {
-    vi.stubEnv("EASY_THINKING_BINDING_MISMATCH", "error");
+    vi.stubEnv("PLAYER_ONE_THINKING_BINDING_MISMATCH", "error");
     const { payload, betas } = await send(REPLAY_ON);
 
     expect(thinkingBlocksSent(payload)).toHaveLength(1);
@@ -225,7 +225,7 @@ describe("thinking replay and the one owner of the binding field (#888)", () => 
   it("keeps stripping when the config turns replay on for another provider", async () => {
     const { payload } = await send({
       models: { thinkingReplayByProvider: { "anthropic-vertex": true } },
-    } as EasyConfig);
+    } as PlayerOneConfig);
 
     expect(thinkingBlocksSent(payload)).toEqual([]);
   });
@@ -248,16 +248,16 @@ describe("thinking replay and the one owner of the binding field (#888)", () => 
     };
 
     expect(sendCustom()).toEqual([{ prefix_mismatch_behavior: "drop_block" }]);
-    vi.stubEnv("EASY_THINKING_BINDING_MISMATCH", "error");
+    vi.stubEnv("PLAYER_ONE_THINKING_BINDING_MISMATCH", "error");
     expect(sendCustom()).toEqual([{ prefix_mismatch_behavior: "error" }]);
   });
 
   it("says drop_block unless the process asks for error", () => {
     expect(thinkingBlockBinding({} as NodeJS.ProcessEnv)).toEqual({ prefix_mismatch_behavior: "drop_block" });
-    expect(thinkingBlockBinding({ EASY_THINKING_BINDING_MISMATCH: "error" } as NodeJS.ProcessEnv)).toEqual({
+    expect(thinkingBlockBinding({ PLAYER_ONE_THINKING_BINDING_MISMATCH: "error" } as NodeJS.ProcessEnv)).toEqual({
       prefix_mismatch_behavior: "error",
     });
-    expect(thinkingBlockBinding({ EASY_THINKING_BINDING_MISMATCH: "anything else" } as NodeJS.ProcessEnv)).toEqual({
+    expect(thinkingBlockBinding({ PLAYER_ONE_THINKING_BINDING_MISMATCH: "anything else" } as NodeJS.ProcessEnv)).toEqual({
       prefix_mismatch_behavior: "drop_block",
     });
   });

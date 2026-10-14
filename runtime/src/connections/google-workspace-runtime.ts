@@ -54,7 +54,7 @@ export function parseGoogleWorkspaceSchemaCommand(command: string): GoogleWorksp
   return { target, resolveRefs: match[2] === "--resolve-refs" };
 }
 
-/** Resolve a direct GWS API command to the connection capability Easy owns. */
+/** Resolve a direct GWS API command to the connection capability Player One owns. */
 export function parseGoogleWorkspaceApiCommand(command: string): GoogleWorkspaceApiCommand | undefined {
   const analysis = analyzeShellCommand({ command, platform: "linux" });
   if (!analysis.ok || analysis.chains || analysis.segments.length !== 1) {

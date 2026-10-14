@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createBundleMcpTempHarness, createBundleProbePlugin } from "../../plugins/bundle-mcp.test-support.js";
 import { captureEnv } from "../../test-utils/env.js";
 import { prepareCliBundleMcpConfig } from "./bundle-mcp.js";
@@ -15,13 +15,13 @@ describe("prepareCliBundleMcpConfig", () => {
   it("injects a merged --mcp-config overlay for claude-cli", async () => {
     const env = captureEnv(["HOME"]);
     try {
-      const homeDir = await tempHarness.createTempDir("easy-cli-bundle-mcp-home-");
-      const workspaceDir = await tempHarness.createTempDir("easy-cli-bundle-mcp-workspace-");
+      const homeDir = await tempHarness.createTempDir("player-one-cli-bundle-mcp-home-");
+      const workspaceDir = await tempHarness.createTempDir("player-one-cli-bundle-mcp-workspace-");
       process.env.HOME = homeDir;
 
       const { serverPath } = await createBundleProbePlugin(homeDir);
 
-      const config: EasyConfig = {
+      const config: PlayerOneConfig = {
         plugins: {
           entries: {
             "bundle-probe": { enabled: true },

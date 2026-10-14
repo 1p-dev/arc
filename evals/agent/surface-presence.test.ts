@@ -19,7 +19,7 @@ import {
   teardownTestContext,
   type TestContext,
   TraceCollector,
-} from "easy-test";
+} from "player-one-test";
 
 let ctx: TestContext;
 

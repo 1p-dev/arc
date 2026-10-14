@@ -13,7 +13,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+} from "../../player-one-db/orchestration-store.js";
 import { saveJob } from "./jobs.js";
 import { insertRun } from "./runs.js";
 import { dropTempStore, makeTempStoreDir, mkJob, mkRun, mkTask } from "./store-test-support.js";

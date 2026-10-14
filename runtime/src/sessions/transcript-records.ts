@@ -7,8 +7,8 @@ import { normalizeUiResponseStamp, type UiResponseStamp } from "../ui-cards/stam
 /** Transcript record kinds that occupy one positional chat-history sequence slot. */
 export type TranscriptSeqEntryKind = "message" | "compaction" | "model_change" | "thinking_change";
 
-export const INBOUND_CONTEXT_CUSTOM_TYPE = "openclaw.inbound_context";
-export const MID_TURN_MESSAGE_CUSTOM_TYPE = "openclaw.mid_turn_message";
+export const INBOUND_CONTEXT_CUSTOM_TYPE = "player-one.inbound_context";
+export const MID_TURN_MESSAGE_CUSTOM_TYPE = "player-one.mid_turn_message";
 const MODEL_SNAPSHOT_CUSTOM_TYPE = "model-snapshot";
 const THINKING_SNAPSHOT_CUSTOM_TYPE = "thinking-snapshot";
 

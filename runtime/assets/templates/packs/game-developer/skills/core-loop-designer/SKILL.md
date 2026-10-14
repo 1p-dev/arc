@@ -2,7 +2,7 @@
 name: core-loop-designer
 parent: game-design-core
 description: "Prove the central verb is fun in a grey box before any meta — and diagnose loops by feedback, burnout, and cadence the way shipping designers actually do."
-metadata: {"easy": {"emoji": "🔁", "always": false}}
+metadata: {"player-one": {"emoji": "🔁", "always": false}}
 disable-model-invocation: true
 ---
 

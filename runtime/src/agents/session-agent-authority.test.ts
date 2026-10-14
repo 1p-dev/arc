@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 
-const cfg = { agents: { list: [{ id: "main" }, { id: "scout" }] } } as EasyConfig;
+const cfg = { agents: { list: [{ id: "main" }, { id: "scout" }] } } as PlayerOneConfig;
 
 function acpEntry(agent: string): SessionEntry {
   return {

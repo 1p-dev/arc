@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ sandboxed: false, agentsFileEnabled: true }));
 
 vi.mock("../../runtime/src/agents/prompt-config/config.js", async (importOriginal) => ({
-  // Spread the real module: the `easy/plugin-sdk/easy-prompt-config` seam
+  // Spread the real module: the `player-one/plugin-sdk/player-one-prompt-config` seam
   // re-exports thirty-odd names from here, so a bare-object factory blanks
   // the seam for every other importer and the module fails to evaluate.
   ...(await importOriginal<typeof import("../../runtime/src/agents/prompt-config/config.js")>()),
@@ -37,7 +37,7 @@ import {
   INSTRUCTION_RENDER_MAX_CHARS,
   rendersInstructionHierarchy,
 } from "../../runtime/src/agents/prompt-config/instruction-files.js";
-import { INSTRUCTION_FILE_MAX_BYTES } from "easy/plugin-sdk/projects";
+import { INSTRUCTION_FILE_MAX_BYTES } from "player-one/plugin-sdk/projects";
 
 type BootstrapFile = { name: string; path: string; content?: string; missing?: boolean };
 

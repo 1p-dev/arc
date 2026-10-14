@@ -2,7 +2,7 @@ import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential
 import { normalizeProviderId } from "./model-selection.js";
 
 const KEY_SPLIT_RE = /[\s,;]+/g;
-const GOOGLE_LIVE_SINGLE_KEY = "EASY_LIVE_GEMINI_KEY";
+const GOOGLE_LIVE_SINGLE_KEY = "PLAYER_ONE_LIVE_GEMINI_KEY";
 
 const PROVIDER_PREFIX_OVERRIDES: Record<string, string> = {
   google: "GEMINI",
@@ -11,7 +11,7 @@ const PROVIDER_PREFIX_OVERRIDES: Record<string, string> = {
 
 type ProviderApiKeyConfig = {
   liveSingle?: string;
-  /** The legacy OpenClaw spelling of liveSingle; accepted for the compat window (1.2 flip). */
+  /** The legacy Player One spelling of liveSingle; accepted for the compat window (1.2 flip). */
   liveSingleLegacy?: string;
   listVar?: string;
   primaryVar?: string;
@@ -21,8 +21,8 @@ type ProviderApiKeyConfig = {
 
 const PROVIDER_API_KEY_CONFIG: Record<string, Omit<ProviderApiKeyConfig, "fallbackVars">> = {
   anthropic: {
-    liveSingle: "EASY_LIVE_ANTHROPIC_KEY",
-    listVar: "EASY_LIVE_ANTHROPIC_KEYS",
+    liveSingle: "PLAYER_ONE_LIVE_ANTHROPIC_KEY",
+    listVar: "PLAYER_ONE_LIVE_ANTHROPIC_KEYS",
     primaryVar: "ANTHROPIC_API_KEY",
     prefixedVar: "ANTHROPIC_API_KEY_",
   },
@@ -39,7 +39,7 @@ const PROVIDER_API_KEY_CONFIG: Record<string, Omit<ProviderApiKeyConfig, "fallba
     prefixedVar: "GEMINI_API_KEY_",
   },
   openai: {
-    liveSingle: "EASY_LIVE_OPENAI_KEY",
+    liveSingle: "PLAYER_ONE_LIVE_OPENAI_KEY",
     listVar: "OPENAI_API_KEYS",
     primaryVar: "OPENAI_API_KEY",
     prefixedVar: "OPENAI_API_KEY_",
@@ -58,7 +58,7 @@ function parseKeyList(raw?: string | null): string[] {
 
 /**
  * A provider key from the environment, never a platform credential's: those
- * belong to the platform (GROQ_API_KEY to Easy Provider, GOOGLE_API_KEY to
+ * belong to the platform (GROQ_API_KEY to Player One Provider, GOOGLE_API_KEY to
  * Fold's embeddings), so no operator request may rotate onto them.
  */
 function readOperatorEnvKey(name: string | undefined): string | undefined {
@@ -88,12 +88,12 @@ function resolveProviderApiKeyConfig(provider: string): ProviderApiKeyConfig {
   const custom = PROVIDER_API_KEY_CONFIG[normalized];
   const base = PROVIDER_PREFIX_OVERRIDES[normalized] ?? normalized.toUpperCase().replace(/-/g, "_");
 
-  // Dual-probe (1.2 flip): the Easy spelling is canonical and wins; the
-  // composed legacy OPENCLAW_LIVE_* spelling stays accepted for the compat
+  // Dual-probe (1.2 flip): the Player One spelling is canonical and wins; the
+  // composed legacy PLAYER_ONE_LIVE_* spelling stays accepted for the compat
   // window -- a daemon .env or shell profile loads after the boot alias
   // mapping, so the probe itself must know both spellings.
-  const liveSingle = custom?.liveSingle ?? `EASY_LIVE_${base}_KEY`;
-  const liveSingleLegacy = `OPENCLAW_LIVE_${base}_KEY`;
+  const liveSingle = custom?.liveSingle ?? `PLAYER_ONE_LIVE_${base}_KEY`;
+  const liveSingleLegacy = `PLAYER_ONE_LIVE_${base}_KEY`;
   const listVar = custom?.listVar ?? `${base}_API_KEYS`;
   const primaryVar = custom?.primaryVar ?? `${base}_API_KEY`;
   const prefixedVar = custom?.prefixedVar ?? `${base}_API_KEY_`;

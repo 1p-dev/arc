@@ -3,4 +3,4 @@ export {
   resolveThreadBindingIntroText,
   resolveThreadBindingThreadName,
   formatThreadBindingDurationLabel,
-} from "easy/plugin-sdk/conversation-runtime";
+} from "player-one/plugin-sdk/conversation-runtime";

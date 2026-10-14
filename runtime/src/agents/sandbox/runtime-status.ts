@@ -1,5 +1,5 @@
 import { formatCliCommand } from "../../cli/command-format.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { canonicalizeMainSessionAlias, resolveAgentMainSessionKey } from "../../config/sessions/main-session.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { expandToolGroups } from "../tool-policy.js";
@@ -17,7 +17,7 @@ function shouldSandboxSession(cfg: SandboxConfig, sessionKey: string, mainSessio
   return sessionKey.trim() !== mainSessionKey.trim();
 }
 
-function resolveMainSessionKeyForSandbox(params: { cfg?: EasyConfig; agentId: string }): string {
+function resolveMainSessionKeyForSandbox(params: { cfg?: PlayerOneConfig; agentId: string }): string {
   if (params.cfg?.session?.scope === "global") {
     return "global";
   }
@@ -28,7 +28,7 @@ function resolveMainSessionKeyForSandbox(params: { cfg?: EasyConfig; agentId: st
 }
 
 function resolveComparableSessionKeyForSandbox(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentId: string;
   sessionKey: string;
 }): string {
@@ -39,7 +39,7 @@ function resolveComparableSessionKeyForSandbox(params: {
   });
 }
 
-export function resolveSandboxRuntimeStatus(params: { cfg?: EasyConfig; sessionKey?: string }): {
+export function resolveSandboxRuntimeStatus(params: { cfg?: PlayerOneConfig; sessionKey?: string }): {
   agentId: string;
   sessionKey: string;
   mainSessionKey: string;
@@ -73,7 +73,7 @@ export function resolveSandboxRuntimeStatus(params: { cfg?: EasyConfig; sessionK
 }
 
 export function formatSandboxToolPolicyBlockedMessage(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   sessionKey?: string;
   toolName: string;
 }): string | undefined {
@@ -122,7 +122,7 @@ export function formatSandboxToolPolicyBlockedMessage(params: {
   if (runtime.mode === "non-main") {
     lines.push(`- Use main session key (direct): ${runtime.mainSessionKey}`);
   }
-  lines.push(`- See: ${formatCliCommand(`openclaw sandbox explain --session ${runtime.sessionKey}`)}`);
+  lines.push(`- See: ${formatCliCommand(`1p sandbox explain --session ${runtime.sessionKey}`)}`);
 
   return lines.join("\n");
 }

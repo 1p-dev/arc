@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelPlugin } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createTestRegistry } from "../../test-utils/channel-plugins.js";
 
@@ -15,7 +15,7 @@ const telegramConfig = {
       botToken: "telegram-test",
     },
   },
-} as EasyConfig;
+} as PlayerOneConfig;
 
 const telegramPollTestPlugin: ChannelPlugin = {
   id: "telegram",
@@ -62,7 +62,7 @@ const telegramPollTestPlugin: ChannelPlugin = {
 };
 
 async function runPollAction(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   actionParams: Record<string, unknown>;
   toolContext?: Record<string, unknown>;
 }) {

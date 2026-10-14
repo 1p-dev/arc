@@ -4,12 +4,12 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  closeEasyDb,
-  getEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
+  closePlayerOneDb,
+  getPlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   assertProjectEntityType,
   bulkMembership,
@@ -28,10 +28,10 @@ import {
   setGlobalLink,
   unlinkEntity,
   updateProject,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import { ensureProjectEntityLinked, reconcileOrphanProjectLinks, reconcileProjectEntityLinks, registerOrchestrationEntityPresenceChecks } from "../../runtime/src/projects/entity-links.js";
 import { reconcileAgentProjectLinks } from "../../runtime/src/projects/entity-links.js";
-import { DEFAULT_PROJECT_ID, clearProjectEntityPresenceChecks } from "easy/plugin-sdk/projects";
+import { DEFAULT_PROJECT_ID, clearProjectEntityPresenceChecks } from "player-one/plugin-sdk/projects";
 import {
   sessionIndexBulkUpsert,
   sessionIndexCount,
@@ -44,7 +44,7 @@ import {
 import { clearJobs, deleteJob, listJobsPaged } from "../../runtime/src/jobs/store/jobs.js";
 import { listJobsView } from "../../runtime/src/jobs/store/job-views.js";
 import { filterSearchHitsForProject } from "../../runtime/src/search/project-membership.js";
-import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
+import { resolveCreationProjectIds } from "player-one/plugin-sdk/projects";
 import { createProjectListTool } from "../../runtime/src/agents/tools/project-list.js";
 import { ensureNamedWorkspaceForLocalPath } from "../../runtime/src/workspaces/manager.js";
 
@@ -52,17 +52,17 @@ let directory: string;
 let databasePath: string;
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-projects-"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-projects-"));
   databasePath = join(directory, "test.db");
   setDbPathForTests(databasePath);
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   // Presence checks are process-wide and capture getDb(), so a registration
   // would otherwise outlive this test's database.
   clearProjectEntityPresenceChecks();
@@ -79,7 +79,7 @@ function insertJob(id: string, status = "active"): void {
 }
 
 describe("project schema and data layer", () => {
-  it("seeds Default Project in easy.db and idempotently reconciles plugin entities", () => {
+  it("seeds Default Project in 1p.db and idempotently reconciles plugin entities", () => {
     const db = getDb();
     expect(listProjects().map((project) => project.id)).toEqual([DEFAULT_PROJECT_ID]);
 
@@ -474,10 +474,10 @@ describe("project-scoped sessions", () => {
 
   it("combines project, agent, pinned, deleted, and search filters without count drift", () => {
     const project = createProject({ name: "Combined" });
-    // session_index is owned by easy.db: the plugin database carries a table of
+    // session_index is owned by 1p.db: the plugin database carries a table of
     // the same name that nothing reads, so seeding through getDb() here writes
     // rows the session-index readers never see.
-    const db = getEasyDb();
+    const db = getPlayerOneDb();
     const now = "2026-07-10T10:00:00.000Z";
     for (const [key, agentId, pinned, deletedAt, title] of [
       ["agent:main:aa:keep", "main", 1, null, "Project needle"],

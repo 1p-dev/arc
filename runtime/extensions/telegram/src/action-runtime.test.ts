@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../src/config/config.js";
 import { captureEnv } from "../../../test/helpers/extensions/env.js";
 import { handleTelegramAction, readTelegramButtons, telegramActionRuntime } from "./action-runtime.js";
 
@@ -45,13 +45,13 @@ describe("handleTelegramAction", () => {
     emoji: "✅",
   } as const;
 
-  function reactionConfig(reactionLevel: "minimal" | "extensive" | "off" | "ack"): EasyConfig {
+  function reactionConfig(reactionLevel: "minimal" | "extensive" | "off" | "ack"): PlayerOneConfig {
     return {
       channels: { telegram: { botToken: "tok", reactionLevel } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
-  function telegramConfig(overrides?: Record<string, unknown>): EasyConfig {
+  function telegramConfig(overrides?: Record<string, unknown>): PlayerOneConfig {
     return {
       channels: {
         telegram: {
@@ -59,7 +59,7 @@ describe("handleTelegramAction", () => {
           ...overrides,
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
   async function sendInlineButtonsMessage(params: {
@@ -164,7 +164,7 @@ describe("handleTelegramAction", () => {
   it("soft-fails when messageId is missing", async () => {
     const cfg = {
       channels: { telegram: { botToken: "tok", reactionLevel: "minimal" } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const result = await handleTelegramAction(
       {
         action: "react",
@@ -199,7 +199,7 @@ describe("handleTelegramAction", () => {
   });
 
   it("rejects sticker actions when disabled by default", async () => {
-    const cfg = { channels: { telegram: { botToken: "tok" } } } as EasyConfig;
+    const cfg = { channels: { telegram: { botToken: "tok" } } } as PlayerOneConfig;
     await expect(
       handleTelegramAction(
         {
@@ -216,7 +216,7 @@ describe("handleTelegramAction", () => {
   it("sends stickers when enabled", async () => {
     const cfg = {
       channels: { telegram: { botToken: "tok", actions: { sticker: true } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     await handleTelegramAction(
       {
         action: "sendSticker",
@@ -231,7 +231,7 @@ describe("handleTelegramAction", () => {
   it("accepts shared sticker action aliases", async () => {
     const cfg = {
       channels: { telegram: { botToken: "tok", actions: { sticker: true } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     await handleTelegramAction(
       {
         action: "sticker",
@@ -298,7 +298,7 @@ describe("handleTelegramAction", () => {
           actions: { reactions: false },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const result = await handleTelegramAction(
       {
         action: "react",
@@ -618,7 +618,7 @@ describe("handleTelegramAction", () => {
       channels: {
         telegram: { botToken: "tok", actions: { sendMessage: false } },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     await expect(
       handleTelegramAction(
         {
@@ -636,7 +636,7 @@ describe("handleTelegramAction", () => {
       channels: {
         telegram: { botToken: "tok", actions: { poll: false } },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     await expect(
       handleTelegramAction(
         {
@@ -653,7 +653,7 @@ describe("handleTelegramAction", () => {
   it("deletes a message", async () => {
     const cfg = {
       channels: { telegram: { botToken: "tok" } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     await handleTelegramAction(
       {
         action: "deleteMessage",
@@ -670,7 +670,7 @@ describe("handleTelegramAction", () => {
       channels: {
         telegram: { botToken: "tok", actions: { deleteMessage: false } },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     await expect(
       handleTelegramAction(
         {
@@ -685,7 +685,7 @@ describe("handleTelegramAction", () => {
 
   it("throws on missing bot token for sendMessage", async () => {
     delete process.env.TELEGRAM_BOT_TOKEN;
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     await expect(
       handleTelegramAction(
         {
@@ -701,7 +701,7 @@ describe("handleTelegramAction", () => {
   it("allows inline buttons by default (allowlist)", async () => {
     const cfg = {
       channels: { telegram: { botToken: "tok" } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     await handleTelegramAction(
       {
         action: "sendMessage",
@@ -851,7 +851,7 @@ describe("handleTelegramAction per-account gating", () => {
     accounts: Record<string, { botToken: string; actions?: { sticker?: boolean; reactions?: boolean } }>;
     topLevelBotToken?: string;
     topLevelActions?: { reactions?: boolean };
-  }): EasyConfig {
+  }): PlayerOneConfig {
     return {
       channels: {
         telegram: {
@@ -860,10 +860,10 @@ describe("handleTelegramAction per-account gating", () => {
           accounts: params.accounts,
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
-  async function expectAccountStickerSend(cfg: EasyConfig, accountId = "media") {
+  async function expectAccountStickerSend(cfg: PlayerOneConfig, accountId = "media") {
     await handleTelegramAction({ action: "sendSticker", to: "123", fileId: "sticker-id", accountId }, cfg);
     expect(sendStickerTelegram).toHaveBeenCalledWith(
       "123",
@@ -890,7 +890,7 @@ describe("handleTelegramAction per-account gating", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await expect(
       handleTelegramAction({ action: "sendSticker", to: "123", fileId: "sticker-id", accountId: "chat" }, cfg),

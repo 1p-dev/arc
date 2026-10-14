@@ -18,8 +18,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveEasyManagedSkillsDir } from "../../canon/paths.js";
-import { captureEnv, easyEnvNamesToClear } from "../../test-utils/env.js";
+import { resolvePlayerOneManagedSkillsDir } from "../../canon/paths.js";
+import { captureEnv, playerOneEnvNamesToClear } from "../../test-utils/env.js";
 
 const configWrites = vi.hoisted(() => ({
   entries: [] as Array<Record<string, unknown>>,
@@ -43,7 +43,7 @@ vi.mock("../../workspaces/manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
   ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-test", isDefault: true })),
 }));
-vi.mock("../../easy-db/orchestration-store.js", () => ({
+vi.mock("../../player-one-db/orchestration-store.js", () => ({
   getOrchestrationDb: () => ({ prepare: () => ({ run: vi.fn() }) }),
 }));
 vi.mock("../../projects/store.js", async (importOriginal) => ({
@@ -62,11 +62,11 @@ const { listPackSkillSlugs } = await import("../forge/apply-pack.js");
 
 const envKeys = [
   "HOME",
-  "EASY_STATE_DIR",
-  "EASY_CONFIG_PATH",
-  ...easyEnvNamesToClear("EASY_HOME"),
-  ...easyEnvNamesToClear("EASY_CONFIG_DIR"),
-  ...easyEnvNamesToClear("EASY_AGENT_FILES"),
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_CONFIG_PATH",
+  ...playerOneEnvNamesToClear("PLAYER_ONE_HOME"),
+  ...playerOneEnvNamesToClear("PLAYER_ONE_CONFIG_DIR"),
+  ...playerOneEnvNamesToClear("PLAYER_ONE_AGENT_FILES"),
 ];
 
 let envSnapshot: ReturnType<typeof captureEnv>;
@@ -112,12 +112,12 @@ beforeEach(() => {
   stateDir = path.join(root, "state");
   fs.mkdirSync(stateDir, { recursive: true });
   process.env.HOME = path.join(root, "home");
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
-  fs.writeFileSync(process.env.EASY_CONFIG_PATH, `${JSON.stringify({ agents: { list: [] } })}\n`);
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
+  fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, `${JSON.stringify({ agents: { list: [] } })}\n`);
   // The managed tree as skills-sync leaves it: the base contract and the one
   // specialised variant this fixture ships.
-  const managed = resolveEasyManagedSkillsDir();
+  const managed = resolvePlayerOneManagedSkillsDir();
   writeSkill(managed, "job-worker");
   writeSkill(managed, "job-worker-code");
   writeSkill(managed, "web-tools");

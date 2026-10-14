@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { listTelegramAccountIds } from "../../extensions/telegram/api.js";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveLegacyStateDirs, resolveNewStateDir, resolveOAuthDir, resolveStateDir } from "../config/paths.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { saveSessionStore } from "../config/sessions.js";
@@ -452,7 +452,7 @@ export async function autoMigrateLegacyStateDir(params: {
   autoMigrateStateDirChecked = true;
 
   const env = params.env ?? process.env;
-  if (env.EASY_STATE_DIR?.trim()) {
+  if (env.PLAYER_ONE_STATE_DIR?.trim()) {
     return { migrated: false, skipped: true, changes: [], warnings: [] };
   }
 
@@ -569,7 +569,7 @@ export async function autoMigrateLegacyStateDir(params: {
         warnings.push(
           `State dir moved but failed to link legacy path (${legacyDir ?? "unknown"} → ${targetDir}): ${String(fallbackErr)}`,
         );
-        warnings.push(`Rollback failed; set EASY_STATE_DIR=${targetDir} to avoid split state: ${String(rollbackErr)}`);
+        warnings.push(`Rollback failed; set PLAYER_ONE_STATE_DIR=${targetDir} to avoid split state: ${String(rollbackErr)}`);
         changes.push(`State dir: ${legacyDir ?? "unknown"} → ${targetDir}`);
       }
     }
@@ -579,7 +579,7 @@ export async function autoMigrateLegacyStateDir(params: {
 }
 
 export async function detectLegacyStateMigrations(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   homedir?: () => string;
 }): Promise<LegacyStateDetection> {
@@ -913,13 +913,13 @@ export async function runLegacyStateMigrations(params: {
 }): Promise<{ changes: string[]; warnings: string[] }> {
   const env = params.env ?? process.env;
   // Refuse to write state unless the target directory was chosen deliberately. Without
-  // the override this falls back to $HOME/.openclaw, which in a managed container is not
+  // the override this falls back to $HOME/.1p, which in a managed container is not
   // where state lives -- migrating there silently builds a second, empty state tree
   // beside the real one. Failing loudly beats writing to the wrong disk.
-  if (!env.EASY_STATE_DIR?.trim()) {
+  if (!env.PLAYER_ONE_STATE_DIR?.trim()) {
     throw new Error(
-      "Refusing to migrate legacy state: EASY_STATE_DIR is not set, so the target " +
-        "would default to $HOME/.openclaw. Set EASY_STATE_DIR to the intended state " +
+      "Refusing to migrate legacy state: PLAYER_ONE_STATE_DIR is not set, so the target " +
+        "would default to $HOME/.player-one. Set PLAYER_ONE_STATE_DIR to the intended state " +
         "directory and re-run.",
     );
   }
@@ -941,7 +941,7 @@ export async function runLegacyStateMigrations(params: {
 }
 
 export async function autoMigrateLegacyAgentDir(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   homedir?: () => string;
   log?: MigrationLogger;
@@ -956,7 +956,7 @@ export async function autoMigrateLegacyAgentDir(params: {
 }
 
 export async function autoMigrateLegacyState(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   homedir?: () => string;
   log?: MigrationLogger;
@@ -978,7 +978,7 @@ export async function autoMigrateLegacyState(params: {
     homedir: params.homedir,
     log: params.log,
   });
-  if (env.EASY_AGENT_DIR?.trim() || env.PI_CODING_AGENT_DIR?.trim()) {
+  if (env.PLAYER_ONE_AGENT_DIR?.trim() || env.PI_CODING_AGENT_DIR?.trim()) {
     return {
       migrated: stateDirResult.migrated,
       skipped: true,

@@ -32,7 +32,7 @@ const NO_LOGO: Record<string, string> = {
   // other use of the AWS Marks.
   "amazon-bedrock": "AWS's terms do not cover its marks in a product interface",
   "copilot-proxy": "the operator's own local proxy, with no brand of its own",
-  "easy-dev-fake": "a development fixture",
+  "player-one-dev-fake": "a development fixture",
 };
 
 function curatedProviders(): string[] {
@@ -45,7 +45,7 @@ function curatedProviders(): string[] {
 function pluginProviders(): string[] {
   const extensions = join(REPO_ROOT, "runtime/extensions");
   return readdirSync(extensions).flatMap((name) => {
-    const manifest = join(extensions, name, "openclaw.plugin.json");
+    const manifest = join(extensions, name, "1p.plugin.json");
     if (!existsSync(manifest)) return [];
     const { providers } = JSON.parse(readFileSync(manifest, "utf8")) as { providers?: string[] };
     return providers ?? [];

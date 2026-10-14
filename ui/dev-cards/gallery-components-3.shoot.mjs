@@ -1,6 +1,6 @@
 /**
  * Shots and measurements of the components-3 gallery (gallery-components-3.tsx) beside the demo it is measured
- * against (planning/ui-cards/demo/easy-cards-v2.html): the flight leg (`.leg` against Route) and the stays rating
+ * against (planning/ui-cards/demo/player-one-cards-v2.html): the flight leg (`.leg` against Route) and the stays rating
  * (`.stars` against Rating), at 1280 and 390 wide, light and dark. Run vite from `ui/` on a free port first
  * (`VITE_NO_HTTPS=1 npx vite --port 3317 --strictPort --host 127.0.0.1`), then, under the browser lock:
  *
@@ -24,7 +24,7 @@ const BASE = process.argv[2] ?? "http://127.0.0.1:3317";
 const OUT = path.resolve(process.argv[3] ?? ".local/cards-shots/components-3");
 const WIDTHS = (process.argv[4] ?? "1280,390").split(",").map(Number);
 const THEMES = (process.argv[5] ?? "light,dark").split(",");
-const DEMO = `file://${path.resolve(here, "../../planning/ui-cards/demo/easy-cards-v2.html")}`;
+const DEMO = `file://${path.resolve(here, "../../planning/ui-cards/demo/player-one-cards-v2.html")}`;
 const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
 mkdirSync(OUT, { recursive: true });
 

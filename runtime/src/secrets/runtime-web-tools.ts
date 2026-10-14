@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { listBundledWebSearchPluginIds } from "../plugins/bundled-web-search-ids.js";
 import { resolveBundledWebSearchPluginId } from "../plugins/bundled-web-search-provider-ids.js";
@@ -37,7 +37,7 @@ export type {
   RuntimeWebToolsMetadata,
 };
 
-type FetchConfig = NonNullable<EasyConfig["tools"]>["web"] extends infer Web
+type FetchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
   ? Web extends { fetch?: infer Fetch }
     ? Fetch
     : undefined
@@ -71,7 +71,7 @@ function normalizeProvider(
   return undefined;
 }
 
-function hasCustomWebSearchPluginRisk(config: EasyConfig): boolean {
+function hasCustomWebSearchPluginRisk(config: PlayerOneConfig): boolean {
   const plugins = config.plugins;
   if (!plugins) {
     return false;
@@ -125,7 +125,7 @@ function buildUnresolvedReason(params: {
 }
 
 async function resolveSecretInputWithEnvFallback(params: {
-  sourceConfig: EasyConfig;
+  sourceConfig: PlayerOneConfig;
   context: ResolverContext;
   defaults: SecretDefaults | undefined;
   value: unknown;
@@ -245,7 +245,7 @@ function ensureObject(target: Record<string, unknown>, key: string): Record<stri
 }
 
 function setResolvedWebSearchApiKey(params: {
-  resolvedConfig: EasyConfig;
+  resolvedConfig: PlayerOneConfig;
   provider: PluginWebSearchProviderEntry;
   value: unknown;
 }): void {
@@ -258,7 +258,7 @@ function setResolvedWebSearchApiKey(params: {
   params.provider.setCredentialValue(search, params.value);
 }
 
-function setResolvedFirecrawlApiKey(params: { resolvedConfig: EasyConfig; value: unknown }): void {
+function setResolvedFirecrawlApiKey(params: { resolvedConfig: PlayerOneConfig; value: unknown }): void {
   const tools = ensureObject(params.resolvedConfig as Record<string, unknown>, "tools");
   const web = ensureObject(tools, "web");
   const fetch = ensureObject(web, "fetch");
@@ -286,7 +286,7 @@ function hasConfiguredSecretRef(value: unknown, defaults: SecretDefaults | undef
   );
 }
 
-function hasConfiguredPluginWebSearchSecretRef(config: EasyConfig, defaults: SecretDefaults | undefined): boolean {
+function hasConfiguredPluginWebSearchSecretRef(config: PlayerOneConfig, defaults: SecretDefaults | undefined): boolean {
   const entries = config.plugins?.entries;
   if (!isRecord(entries)) {
     return false;
@@ -302,8 +302,8 @@ function hasConfiguredPluginWebSearchSecretRef(config: EasyConfig, defaults: Sec
 }
 
 export async function resolveRuntimeWebTools(params: {
-  sourceConfig: EasyConfig;
-  resolvedConfig: EasyConfig;
+  sourceConfig: PlayerOneConfig;
+  resolvedConfig: PlayerOneConfig;
   context: ResolverContext;
 }): Promise<RuntimeWebToolsMetadata> {
   const defaults = params.sourceConfig.secrets?.defaults;

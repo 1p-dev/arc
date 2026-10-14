@@ -60,9 +60,9 @@ async function main() {
       SEARCH_INDEXER_PORT: String(PROFILE_PORT),
       SEARCH_INDEXER_API_KEY: PROFILE_API_KEY,
       SEARCH_INDEXER_DB_PATH: copiedDbPath,
-      SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: fixture.configPath,
-      SEARCH_INDEXER_OPENCLAW_STATE_DIR: fixture.stateDir,
-      SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: fixture.configHome,
+      SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH: fixture.configPath,
+      SEARCH_INDEXER_PLAYER_ONE_STATE_DIR: fixture.stateDir,
+      SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: fixture.configHome,
       SEARCH_INDEXER_PLUGIN_DB_PATH: fixture.pluginDbPath,
       SEARCH_INDEXER_WORKSPACE_BASE_PATH: fixture.workspaceBasePath,
       SEARCH_INDEXER_HOME_DIR: fixture.homeDir,
@@ -273,13 +273,13 @@ function toFtsQuery(raw) {
 }
 
 async function createRuntimeFixture(tempRoot) {
-  const configPath = path.join(tempRoot, "openclaw.json");
+  const configPath = path.join(tempRoot, "1p.json");
   const stateDir = path.join(tempRoot, "state");
   const workspaceBasePath = path.join(tempRoot, "workspaces");
   const homeDir = path.join(tempRoot, "home");
   // A config home that is NOT the state dir, so the profile run has the shape a
   // container deploy has rather than the one a dev box happens to have.
-  const configHome = path.join(homeDir, ".openclaw");
+  const configHome = path.join(homeDir, ".1p");
   const pluginDbPath = path.join(tempRoot, "orchestration.db");
 
   await mkdir(stateDir, { recursive: true });

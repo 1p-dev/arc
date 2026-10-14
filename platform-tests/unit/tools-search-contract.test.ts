@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 
-import { SessionStore, resolveStorePath } from "easy/plugin-sdk/config-runtime";
+import { SessionStore, resolveStorePath } from "player-one/plugin-sdk/config-runtime";
 import { listToolsets } from "../../runtime/src/agents/tools/registry/toolsets.js";
 import { recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { __clearAllowlistCache } from "../../runtime/src/agents/tools/policy/allowlist.js";
@@ -31,7 +31,7 @@ let previousConfigPath: string | undefined;
 
 function writePolicy(tools: Record<string, unknown> | undefined): void {
   fs.writeFileSync(
-    process.env.EASY_CONFIG_PATH!,
+    process.env.PLAYER_ONE_CONFIG_PATH!,
     JSON.stringify({ agents: { list: [{ id: AGENT, ...(tools ? { tools } : {}) }] } }),
   );
   __clearAllowlistCache();
@@ -44,10 +44,10 @@ function attachedByRole(): string[] {
 
 beforeEach(async () => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "tools-search-contract-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(directory, "1p.json");
   recordPluginTool({
     name: "zz_tsc_loadable",
     description: "zzsearch loadable fixture",
@@ -70,10 +70,10 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
-  if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-  else process.env.EASY_CONFIG_PATH = previousConfigPath;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+  else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
   __clearAllowlistCache();
   fs.rmSync(directory, { recursive: true, force: true });
 });

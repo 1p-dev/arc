@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { accountPlanMetadata } from "../canon/account-plan.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   buildAssistant,
   harnessModelCost,
@@ -17,7 +17,7 @@ import {
   ZERO_MODEL_COST,
 } from "./test-helpers/embedded-rotation-harness.js";
 
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 /**
  * The account-plan cost seam, through the embedded runner: each attempt is
@@ -26,7 +26,7 @@ process.env.EASY_AUTH_SINGLE_STORE = "0";
  * provider is priced as the second, and the other way round.
  *
  * The provider is the fixture's priced provider with the plan switch
- * (runtime/test/fixtures/models/easy-fixture-l5-plan.jsonc). The fixture is
+ * (runtime/test/fixtures/models/player-one-fixture-l5-plan.jsonc). The fixture is
  * installed from the runner's own module registry, after the harness resets
  * it, or the runner would read the bundled catalogue instead.
  */
@@ -61,10 +61,10 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-function config(): EasyConfig {
+function config(): PlayerOneConfig {
   return seedLegacyModelRouting({
     agents: { defaults: { model: { primary: `${provider}/${modelId}`, fallbacks: [] } } },
-  } satisfies EasyConfig);
+  } satisfies PlayerOneConfig);
 }
 
 async function writeStore(agentDir: string, accounts: Record<string, "on" | "off">) {

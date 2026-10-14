@@ -27,23 +27,23 @@ import {
 const PLACEHOLDER = "not-a-real-secret-0000";
 
 let home: string;
-let previousEasyHome: string | undefined;
+let previousPlayerOneHome: string | undefined;
 
 beforeEach(async () => {
   // The env flip (1.2) collapsed this suite's two env names (the canonical
   // spelling it deleted and the legacy spelling it pointed at the tmpdir)
-  // onto EASY_HOME, leaving a set-then-DELETE: every case then resolved the
+  // onto PLAYER_ONE_HOME, leaving a set-then-DELETE: every case then resolved the
   // REAL home and leaked state across cases (6 red on 5667c29ac). Post-flip
   // intent is one canonical saver and the tmpdir set; a whole-tree census of
   // the set-then-delete / duplicate-saver pattern found only this instance.
-  previousEasyHome = process.env.EASY_HOME;
-  home = await mkdtemp(path.join(os.tmpdir(), "easy-user-prompt-credentials-"));
-  process.env.EASY_HOME = home;
+  previousPlayerOneHome = process.env.PLAYER_ONE_HOME;
+  home = await mkdtemp(path.join(os.tmpdir(), "player-one-user-prompt-credentials-"));
+  process.env.PLAYER_ONE_HOME = home;
 });
 
 afterEach(async () => {
-  if (previousEasyHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousEasyHome;
+  if (previousPlayerOneHome === undefined) delete process.env.PLAYER_ONE_HOME;
+  else process.env.PLAYER_ONE_HOME = previousPlayerOneHome;
   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
 });
 
@@ -94,15 +94,15 @@ describe("user_prompt credential root", () => {
     // Control: the expectation is not a constant. Move the home the canon reads
     // and the root must follow it, which is what proves the assertion above is
     // reading the resolver rather than a path this test happens to agree with.
-    const otherHome = await mkdtemp(path.join(os.tmpdir(), "easy-user-prompt-credentials-alt-"));
+    const otherHome = await mkdtemp(path.join(os.tmpdir(), "player-one-user-prompt-credentials-alt-"));
     try {
-      process.env.EASY_HOME = otherHome;
+      process.env.PLAYER_ONE_HOME = otherHome;
       const moved = credentialsRoot();
       expect(moved).not.toBe(expected);
       expect(moved).toBe(resolveCredentialLayout().legacyUserPromptCredentialsDir);
       expect(moved.startsWith(path.resolve(otherHome))).toBe(true);
     } finally {
-      process.env.EASY_HOME = home;
+      process.env.PLAYER_ONE_HOME = home;
       await rm(otherHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
     }
   });

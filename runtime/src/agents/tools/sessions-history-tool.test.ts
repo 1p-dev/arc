@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createSessionsHistoryTool } from "./sessions-history-tool.js";
 
 function parseResult(result: { content: Array<{ type: string; text?: string }> }) {
@@ -13,7 +13,7 @@ function parseResult(result: { content: Array<{ type: string; text?: string }> }
 function historyTool(params: { found: boolean; messages?: unknown[] }) {
   return createSessionsHistoryTool({
     agentSessionKey: "agent:ops:subagent:abc",
-    config: {} as EasyConfig,
+    config: {} as PlayerOneConfig,
     callGateway: (async () => ({
       messages: params.messages ?? [],
       found: params.found,
@@ -67,7 +67,7 @@ describe("sessions_history found flag", () => {
   it("keeps legacy behavior when the gateway does not report found", async () => {
     const tool = createSessionsHistoryTool({
       agentSessionKey: "agent:ops:subagent:abc",
-      config: {} as EasyConfig,
+      config: {} as PlayerOneConfig,
       callGateway: (async () => ({ messages: [] })) as never,
     });
     const result = await tool.execute("call-4", { sessionKey: "agent:ops:subagent:gone" });
@@ -165,7 +165,7 @@ describe("sessions_history locator modes", () => {
       gatewayCall,
       tool: createSessionsHistoryTool({
         agentSessionKey: "agent:ops:subagent:abc",
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         callGateway: gatewayCall as never,
       }),
     };
@@ -177,7 +177,7 @@ describe("sessions_history locator modes", () => {
         {
           role: "assistant",
           content: "answer",
-          __openclaw: { id: "entry-7", seq: 12, ts: 1_786_000_000_000, turnNo: 4 },
+          __playerOne: { id: "entry-7", seq: 12, ts: 1_786_000_000_000, turnNo: 4 },
         },
       ],
       oldestSeq: 12,
@@ -205,7 +205,7 @@ describe("sessions_history locator modes", () => {
     expect(payload.messages).toEqual([
       expect.objectContaining({
         turnLabel: "Turn 4",
-        __openclaw: { id: "entry-7", seq: 12, ts: 1_786_000_000_000, turnNo: 4 },
+        __playerOne: { id: "entry-7", seq: 12, ts: 1_786_000_000_000, turnNo: 4 },
       }),
     ]);
     expect(payload.page).toMatchObject({
@@ -224,27 +224,27 @@ describe("sessions_history locator modes", () => {
         {
           role: "user",
           content: "[system] Gateway restarted",
-          openclawSystem: {
+          playerOneSystem: {
             type: "gateway-restart",
             severity: "info",
             forwardToModel: true,
           },
-          __openclaw: { id: "entry-system", seq: 11, ts: 1011, kind: "system" },
+          __playerOne: { id: "entry-system", seq: 11, ts: 1011, kind: "system" },
         },
         {
           role: "user",
           content: "Where is the export?",
-          __openclaw: { id: "entry-user", seq: 12, ts: 1012, turnNo: 4 },
+          __playerOne: { id: "entry-user", seq: 12, ts: 1012, turnNo: 4 },
         },
         {
           role: "assistant",
           content: [{ type: "text", text: "It is ready." }],
-          __openclaw: { id: "entry-agent", seq: 13, ts: 1013, turnNo: 4 },
+          __playerOne: { id: "entry-agent", seq: 13, ts: 1013, turnNo: 4 },
         },
         {
           role: "system",
           content: [{ type: "text", text: "Compaction" }],
-          __openclaw: { id: "entry-compaction", seq: 14, ts: 1014, kind: "compaction" },
+          __playerOne: { id: "entry-compaction", seq: 14, ts: 1014, kind: "compaction" },
         },
       ],
       oldestSeq: 11,
@@ -293,22 +293,22 @@ describe("sessions_history locator modes", () => {
         {
           role: "user",
           content: longUserText,
-          __openclaw: { id: "entry-user", seq: 11, ts: 1011, turnNo: 4 },
+          __playerOne: { id: "entry-user", seq: 11, ts: 1011, turnNo: 4 },
         },
         {
           role: "user",
           content: "Conversation compaction completed.",
-          openclawSystem: {
+          playerOneSystem: {
             type: "compaction",
             severity: "info",
             data: { state: "completed", operationId: "operation-1" },
           },
-          __openclaw: { id: "entry-compaction", seq: 12, ts: 1012, kind: "compaction" },
+          __playerOne: { id: "entry-compaction", seq: 12, ts: 1012, kind: "compaction" },
         },
         {
           role: "assistant",
           content: [{ text: "[chat.history omitted: message too large]" }],
-          __openclaw: {
+          __playerOne: {
             id: "entry-oversized",
             seq: 13,
             ts: 1013,
@@ -320,12 +320,12 @@ describe("sessions_history locator modes", () => {
         {
           role: "toolResult",
           content: [{ type: "text", text: "tool-body-must-not-appear" }],
-          __openclaw: { id: "entry-tool", seq: 14, ts: 1014 },
+          __playerOne: { id: "entry-tool", seq: 14, ts: 1014 },
         },
         {
           role: "assistant",
           content: [{ type: "thinking", thinking: "reasoning-must-not-appear" }],
-          __openclaw: { id: "entry-reasoning", seq: 15, ts: 1015 },
+          __playerOne: { id: "entry-reasoning", seq: 15, ts: 1015 },
         },
       ],
       oldestSeq: 11,
@@ -429,7 +429,7 @@ describe("sessions_history locator modes", () => {
       return {
         role: index % 2 === 0 ? "user" : "assistant",
         content: `${seq}:${"x".repeat(1200)}`,
-        __openclaw: { id: `entry-${seq}`, seq, ts: seq, turnNo: index + 1 },
+        __playerOne: { id: `entry-${seq}`, seq, ts: seq, turnNo: index + 1 },
       };
     });
     const maxBytes = 1800;
@@ -509,7 +509,7 @@ describe("sessions_history locator modes", () => {
         {
           role: "assistant",
           content: "latest",
-          __openclaw: { id: "entry-8", seq: 8, ts: 1008, turnNo: 4 },
+          __playerOne: { id: "entry-8", seq: 8, ts: 1008, turnNo: 4 },
         },
       ],
       oldestSeq: 8,
@@ -647,11 +647,11 @@ describe("sessions_history locator modes", () => {
   it("reads an inclusive sequence range and returns an exact continuation", async () => {
     const { gatewayCall, tool } = locatorTool({
       messages: [
-        { role: "user", content: "a", __openclaw: { id: "entry-100", seq: 100, ts: 100 } },
+        { role: "user", content: "a", __playerOne: { id: "entry-100", seq: 100, ts: 100 } },
         {
           role: "assistant",
           content: "b",
-          __openclaw: { id: "entry-101", seq: 101, ts: 101 },
+          __playerOne: { id: "entry-101", seq: 101, ts: 101 },
         },
       ],
       oldestSeq: 100,
@@ -728,7 +728,7 @@ describe("sessions_history locator modes", () => {
       messages: Array.from({ length: 4 }, (_, index) => ({
         role: "assistant",
         content: `${index + 1}:${"x".repeat(1800)}`,
-        __openclaw: { id: `entry-${index + 1}`, seq: index + 1, ts: index + 1 },
+        __playerOne: { id: `entry-${index + 1}`, seq: index + 1, ts: index + 1 },
       })),
       oldestSeq: 1,
       throughSeq: 4,
@@ -741,8 +741,8 @@ describe("sessions_history locator modes", () => {
       maxBytes: 3000,
     });
     const payload = parseResult(result as never);
-    const messages = payload.messages as Array<{ __openclaw: { seq: number } }>;
-    expect(messages.at(-1)?.__openclaw.seq).toBe(4);
+    const messages = payload.messages as Array<{ __playerOne: { seq: number } }>;
+    expect(messages.at(-1)?.__playerOne.seq).toBe(4);
     expect(payload.page).toMatchObject({
       lastSeq: 4,
       lastMarker: { seq: 4 },
@@ -754,7 +754,7 @@ describe("sessions_history locator modes", () => {
       messages: Array.from({ length: 4 }, (_, index) => ({
         role: "assistant",
         content: `${index + 10}:${"x".repeat(1800)}`,
-        __openclaw: { id: `entry-${index + 10}`, seq: index + 10, ts: index + 10 },
+        __playerOne: { id: `entry-${index + 10}`, seq: index + 10, ts: index + 10 },
       })),
       oldestSeq: 10,
       throughSeq: 13,
@@ -767,9 +767,9 @@ describe("sessions_history locator modes", () => {
       maxBytes: 3000,
     });
     const payload = parseResult(result as never);
-    const messages = payload.messages as Array<{ __openclaw: { seq: number } }>;
-    const lastReturned = messages.at(-1)?.__openclaw.seq;
-    expect(messages[0]?.__openclaw.seq).toBe(10);
+    const messages = payload.messages as Array<{ __playerOne: { seq: number } }>;
+    const lastReturned = messages.at(-1)?.__playerOne.seq;
+    expect(messages[0]?.__playerOne.seq).toBe(10);
     expect(payload.page).toMatchObject({
       lastSeq: lastReturned,
       rangeContinuation: {
@@ -840,7 +840,7 @@ describe("sessions_history locator modes", () => {
       messages: Array.from({ length: 4 }, (_, index) => ({
         role: "assistant",
         content: `${"x".repeat(40_000)} OPENAI_API_KEY=sk-1234567890abcdef ${index}`, // secret-scan-ok: redaction fixture
-        __openclaw: { id: `entry-${index}`, seq: index + 1, ts: index + 1, turnNo: 1 },
+        __playerOne: { id: `entry-${index}`, seq: index + 1, ts: index + 1, turnNo: 1 },
       })),
     });
     const result = await tool.execute("call-cap", {
@@ -852,14 +852,14 @@ describe("sessions_history locator modes", () => {
     expect(payload.truncated).toBe(true);
     expect(payload.contentRedacted).toBe(true);
     expect(JSON.stringify(payload)).not.toContain("sk-1234567890abcdef");
-    expect((payload.messages as Array<Record<string, unknown>>).every((item) => item.__openclaw)).toBe(true);
+    expect((payload.messages as Array<Record<string, unknown>>).every((item) => item.__playerOne)).toBe(true);
   });
 });
 
 // Issue #299: a separate agent inspecting a completed ACP coding-harness child
 // session. ACP child transcripts are shaped unlike model-backed ones -- the
 // runtime writes a synthetic `model: "acp-runtime"` assistant turn whose
-// `__openclaw` marker carries no `turnNo`, and whose usage counters are all
+// `__playerOne` marker carries no `turnNo`, and whose usage counters are all
 // zero with a nested `cost` object. Both fixtures below are the verbatim entry
 // shapes read off a real completed child session on the mai runtime, so this
 // suite fails if that shape ever stops surviving the turn-info path.
@@ -870,8 +870,8 @@ describe("sessions_history on ACP coding-harness child sessions", () => {
     content: "Write a simple Hello, World! program.",
     timestamp: 1_786_269_016_949,
     provenance: { kind: "external_user", sourceChannel: "webchat" },
-    openclawTurn: 1,
-    __openclaw: { id: "1f80b42b", seq: 1, ts: 1_786_269_016_956, turnNo: 1 },
+    playerOneTurn: 1,
+    __playerOne: { id: "1f80b42b", seq: 1, ts: 1_786_269_016_956, turnNo: 1 },
   };
   const acpAssistantTurn = {
     role: "assistant",
@@ -890,7 +890,7 @@ describe("sessions_history on ACP coding-harness child sessions", () => {
     stopReason: "stop",
     timestamp: 1_786_269_016_957,
     // No turnNo: the ACP relay stamps one on the user entry only.
-    __openclaw: { id: "e380619b", seq: 2, ts: 1_786_269_016_960 },
+    __playerOne: { id: "e380619b", seq: 2, ts: 1_786_269_016_960 },
   };
 
   function acpTool(result: Record<string, unknown>) {
@@ -901,7 +901,7 @@ describe("sessions_history on ACP coding-harness child sessions", () => {
         // A DIFFERENT agent to the one that owns the child session, which is
         // how the issue was reported ("from a separate agent or worker").
         agentSessionKey: "agent:ops:subagent:abc",
-        config: {} as EasyConfig,
+        config: {} as PlayerOneConfig,
         callGateway: gatewayCall as never,
       }),
     };

@@ -3,15 +3,15 @@
  * drives: fork seeding, pin and archive upserts, project reassignment on a
  * deleted project, model and prompt-size setters, the engagement stamp, the
  * batch count lookup, the dashboard stats and the two windowed usage readers
- * (plugin-migration chunk 09). Real easy.db, no doubles.
+ * (plugin-migration chunk 09). Real 1p.db, no doubles.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { getChatCatalogDb } from "easy/plugin-sdk/chat-catalog";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { createProject, DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { getChatCatalogDb } from "player-one/plugin-sdk/chat-catalog";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { createProject, DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import {
   sessionIndexCountsByKeys,
   sessionIndexGet,

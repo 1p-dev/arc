@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig, PluginRuntime } from "../api.js";
+import type { PlayerOneConfig, PluginRuntime } from "../api.js";
 import { linePlugin } from "./channel.js";
 import { setLineRuntime } from "./runtime.js";
 
@@ -33,7 +33,7 @@ function createRuntime(): { runtime: PluginRuntime; mocks: LineRuntimeMocks } {
   const sendMessageLine = vi.fn(async () => ({ messageId: "m-media", chatId: "c1" }));
   const chunkMarkdownText = vi.fn((text: string) => [text]);
   const resolveTextChunkLimit = vi.fn(() => 123);
-  const resolveLineAccount = vi.fn(({ cfg, accountId }: { cfg: EasyConfig; accountId?: string }) => {
+  const resolveLineAccount = vi.fn(({ cfg, accountId }: { cfg: PlayerOneConfig; accountId?: string }) => {
     const resolved = accountId ?? "default";
     const lineConfig = (cfg.channels?.line ?? {}) as {
       accounts?: Record<string, Record<string, unknown>>;
@@ -89,7 +89,7 @@ describe("linePlugin outbound.sendPayload", () => {
   it("sends flex message without dropping text", async () => {
     const { runtime, mocks } = createRuntime();
     setLineRuntime(runtime);
-    const cfg = { channels: { line: {} } } as EasyConfig;
+    const cfg = { channels: { line: {} } } as PlayerOneConfig;
 
     const payload = {
       text: "Now playing:",
@@ -122,7 +122,7 @@ describe("linePlugin outbound.sendPayload", () => {
   it("sends template message without dropping text", async () => {
     const { runtime, mocks } = createRuntime();
     setLineRuntime(runtime);
-    const cfg = { channels: { line: {} } } as EasyConfig;
+    const cfg = { channels: { line: {} } } as PlayerOneConfig;
 
     const payload = {
       text: "Choose one:",
@@ -160,7 +160,7 @@ describe("linePlugin outbound.sendPayload", () => {
   it("attaches quick replies when no text chunks are present", async () => {
     const { runtime, mocks } = createRuntime();
     setLineRuntime(runtime);
-    const cfg = { channels: { line: {} } } as EasyConfig;
+    const cfg = { channels: { line: {} } } as PlayerOneConfig;
 
     const payload = {
       channelData: {
@@ -201,7 +201,7 @@ describe("linePlugin outbound.sendPayload", () => {
   it("sends media before quick-reply text so buttons stay visible", async () => {
     const { runtime, mocks } = createRuntime();
     setLineRuntime(runtime);
-    const cfg = { channels: { line: {} } } as EasyConfig;
+    const cfg = { channels: { line: {} } } as PlayerOneConfig;
 
     const payload = {
       text: "Hello",
@@ -240,7 +240,7 @@ describe("linePlugin outbound.sendPayload", () => {
   it("uses configured text chunk limit for payloads", async () => {
     const { runtime, mocks } = createRuntime();
     setLineRuntime(runtime);
-    const cfg = { channels: { line: { textChunkLimit: 123 } } } as EasyConfig;
+    const cfg = { channels: { line: { textChunkLimit: 123 } } } as PlayerOneConfig;
 
     const payload = {
       text: "Hello world",
@@ -272,7 +272,7 @@ describe("linePlugin outbound.sendPayload", () => {
 describe("linePlugin config.formatAllowFrom", () => {
   it("strips line:user: prefixes without lowercasing", () => {
     const formatted = linePlugin.config.formatAllowFrom!({
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
       allowFrom: ["line:user:UABC", "line:UDEF"],
     });
     expect(formatted).toEqual(["UABC", "UDEF"]);
@@ -299,7 +299,7 @@ describe("linePlugin groups.resolveRequireMention", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const requireMention = linePlugin.groups!.resolveRequireMention!({
       cfg,

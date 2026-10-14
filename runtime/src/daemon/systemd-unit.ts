@@ -20,12 +20,12 @@ const SYSTEMD_LINE_BREAKS = /[\r\n]/;
  *
  * `MemoryHigh` sits below the hard limit so the kernel reclaims and throttles
  * before it has to OOM-kill. 75/80 is 0.9375 of the limit, above every line
- * Easy steers by (the pressure tracker's `critical` at 0.92 of the limit, and
+ * Player One steers by (the pressure tracker's `critical` at 0.92 of the limit, and
  * the exec budget's reserve, which keeps admitted commands under 0.75 of it),
- * so the kernel only steps in once Easy's own response has not held.
+ * so the kernel only steps in once Player One's own response has not held.
  * `systemd-unit.memory.test.ts` pins that ordering.
  *
- * Override: systemd's own drop-in, never an Easy setting. `systemctl --user
+ * Override: systemd's own drop-in, never a Player One setting. `systemctl --user
  * set-property <unit> MemoryMax=... MemoryHigh=...` writes a drop-in that wins
  * over this file and survives a regenerated unit. The bare-metal deploy
  * (`scripts/deploy/remote/build-on-host.sh`) applies these same two values to
@@ -73,7 +73,7 @@ export function buildSystemdUnit({
   environment,
 }: GatewayServiceRenderArgs): string {
   const execStart = programArguments.map(systemdEscapeArg).join(" ");
-  const descriptionValue = description?.trim() || "Easy Gateway";
+  const descriptionValue = description?.trim() || "Player One Gateway";
   assertNoSystemdLineBreaks(descriptionValue, "Systemd Description");
   const descriptionLine = `Description=${descriptionValue}`;
   const workingDirLine = workingDirectory ? `WorkingDirectory=${systemdEscapeArg(workingDirectory)}` : null;

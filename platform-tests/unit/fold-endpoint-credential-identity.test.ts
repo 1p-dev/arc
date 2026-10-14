@@ -9,7 +9,7 @@ const configRuntime = vi.hoisted(() => ({
 }));
 
 // The runtime module the credential migration now calls directly. Mocking the
-// `easy/plugin-sdk/config-runtime` subpath here would be an inert double: it is
+// `player-one/plugin-sdk/config-runtime` subpath here would be an inert double: it is
 // a different module id, and nothing in this graph imports it any more.
 vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/config/io.js")>()),
@@ -108,21 +108,21 @@ describe("resolution and the migration report", () => {
   let configPath: string;
   const savedEnv: Record<string, string | undefined> = {};
   const ENV_NAMES = [
-    "EASY_STATE_DIR",
-    "EASY_CONFIG_PATH",
-    "EASY_VAULT_INSTALLATION_PROFILE",
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_CONFIG_PATH",
+    "PLAYER_ONE_VAULT_INSTALLATION_PROFILE",
     "FOLD_URL",
     "FOLD_TOKEN",
     "FOLD_ENDPOINTS",
   ] as const;
 
   beforeEach(async () => {
-    stateDir = await mkdtemp(path.join(os.tmpdir(), "easy-fold-endpoint-identity-"));
-    configPath = path.join(stateDir, "openclaw.json");
+    stateDir = await mkdtemp(path.join(os.tmpdir(), "player-one-fold-endpoint-identity-"));
+    configPath = path.join(stateDir, "1p.json");
     for (const name of ENV_NAMES) savedEnv[name] = process.env[name];
-    process.env.EASY_STATE_DIR = stateDir;
-    process.env.EASY_CONFIG_PATH = configPath;
-    process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
     delete process.env.FOLD_URL;
     delete process.env.FOLD_TOKEN;
     delete process.env.FOLD_ENDPOINTS;

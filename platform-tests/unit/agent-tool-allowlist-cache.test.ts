@@ -26,15 +26,15 @@ function writePolicy(alsoAllow: string[], mtime?: Date): void {
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "allowlist-cache-"));
-  configPath = path.join(directory, "openclaw.json");
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  process.env.EASY_CONFIG_PATH = configPath;
+  configPath = path.join(directory, "1p.json");
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   __clearAllowlistCache();
 });
 
 afterEach(() => {
-  if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-  else process.env.EASY_CONFIG_PATH = previousConfigPath;
+  if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+  else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
   __clearAllowlistCache();
   fs.rmSync(directory, { recursive: true, force: true });
 });

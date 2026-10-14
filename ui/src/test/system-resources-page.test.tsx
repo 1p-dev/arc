@@ -79,7 +79,7 @@ function snapshot(): ResourceSnapshot {
       {
         pid: 101,
         ppid: 1,
-        name: "openclaw-gatewa",
+        name: "player-one-gatewa",
         rssBytes: 500_000_000,
         owner: {
           runId: "run-101",
@@ -311,7 +311,7 @@ describe("SystemResources page", () => {
       /^[\d.]+\s[KMGT]?B\+$/.test(element?.textContent ?? ""),
     );
     expect(truncatedSizes.length).toBeGreaterThan(0);
-    // A folder Easy may not read must still be named, not silently absorbed
+    // A folder Player One may not read must still be named, not silently absorbed
     // into System where it reads as the machine's own files.
     expect(screen.getByText("Sandbox homes")).toBeInTheDocument();
     expect(screen.getByText("not measurable")).toBeInTheDocument();
@@ -343,8 +343,8 @@ describe("SystemResources page", () => {
     expect(screen.getByText(/pages closed, sign-in kept/)).toBeInTheDocument();
     // The runtime's own footprint reads as a line of the section description
     // rather than its own heading.
-    expect(screen.getByText(/Easy itself is using/)).toHaveTextContent(
-      "Easy itself is using 476.8 MB resident memory.",
+    expect(screen.getByText(/PlayerOne itself is using/)).toHaveTextContent(
+      "Player One itself is using 476.8 MB resident memory.",
     );
     expect(screen.getByText("Managed command")).toBeInTheDocument();
     expect(screen.getByText(/1 active command reservation protects/)).toBeInTheDocument();

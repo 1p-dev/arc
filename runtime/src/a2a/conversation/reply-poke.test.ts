@@ -18,7 +18,7 @@
 
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { __testing as consumerTesting, fireConsumer } from "../../flowdown/ingress/subscription-consumers.js";
 import { listSubscriptions } from "../../flowdown/ingress/subscriptions.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
@@ -180,10 +180,10 @@ beforeEach(() => {
   pulled = [];
   owed = [];
   clock = 1_800_000_000_000;
-  previousPublicUrl = process.env.EASY_GATEWAY_PUBLIC_URL;
-  process.env.EASY_GATEWAY_PUBLIC_URL = PUBLIC_ORIGIN;
+  previousPublicUrl = process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = PUBLIC_ORIGIN;
   env = createA2aTestEnvironment("a2a-reply-poke-");
-  // Routes easy.db beside it as well, so it comes before any row is written.
+  // Routes 1p.db beside it as well, so it comes before any row is written.
   setOrchestrationDbPathForTests(join(env.directory, "orchestration.db"));
   consumerTesting.clear();
   resetA2aReplyPokesForTests();
@@ -195,9 +195,9 @@ afterEach(() => {
   setOrchestrationDbPathForTests(null);
   env.dispose();
   if (previousPublicUrl === undefined) {
-    delete process.env.EASY_GATEWAY_PUBLIC_URL;
+    delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
   } else {
-    process.env.EASY_GATEWAY_PUBLIC_URL = previousPublicUrl;
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = previousPublicUrl;
   }
 });
 
@@ -215,7 +215,7 @@ describe("what a send offers the host", () => {
   });
 
   it("offers nothing when this instance has no public address, and still sends", async () => {
-    delete process.env.EASY_GATEWAY_PUBLIC_URL;
+    delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
     const target = await setUpImport();
     await sendAndLeaveUnfinished(target);
 

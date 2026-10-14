@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimGatewayProcessOwnership, isGatewayProcess } from "./gateway-process-context.js";
 
-const ownershipKey = Symbol.for("openclaw.gatewayProcessOwnership");
+const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
 const ownershipStore = globalThis as Record<PropertyKey, unknown>;
 
 function clearOwnershipState(): void {
@@ -15,25 +15,25 @@ describe("gateway process context", () => {
 
   it("defaults to unowned regardless of argv or inherited environment hints", () => {
     const originalArgv = process.argv;
-    const originalShell = process.env.EASY_SHELL;
-    const originalNoRespawn = process.env.EASY_NO_RESPAWN;
+    const originalShell = process.env.PLAYER_ONE_SHELL;
+    const originalNoRespawn = process.env.PLAYER_ONE_NO_RESPAWN;
     try {
       process.argv = [...originalArgv, "gateway"];
-      process.env.EASY_SHELL = "exec";
-      process.env.EASY_NO_RESPAWN = "1";
+      process.env.PLAYER_ONE_SHELL = "exec";
+      process.env.PLAYER_ONE_NO_RESPAWN = "1";
 
       expect(isGatewayProcess()).toBe(false);
     } finally {
       process.argv = originalArgv;
       if (originalShell === undefined) {
-        delete process.env.EASY_SHELL;
+        delete process.env.PLAYER_ONE_SHELL;
       } else {
-        process.env.EASY_SHELL = originalShell;
+        process.env.PLAYER_ONE_SHELL = originalShell;
       }
       if (originalNoRespawn === undefined) {
-        delete process.env.EASY_NO_RESPAWN;
+        delete process.env.PLAYER_ONE_NO_RESPAWN;
       } else {
-        process.env.EASY_NO_RESPAWN = originalNoRespawn;
+        process.env.PLAYER_ONE_NO_RESPAWN = originalNoRespawn;
       }
     }
   });
@@ -55,7 +55,7 @@ describe("gateway process context", () => {
     const claim = claimGatewayProcessOwnership();
     const child = spawnSync(
       process.execPath,
-      ["-e", 'process.stdout.write(String(Boolean(globalThis[Symbol.for("openclaw.gatewayProcessOwnership")])))'],
+      ["-e", 'process.stdout.write(String(Boolean(globalThis[Symbol.for("player-one.gatewayProcessOwnership")])))'],
       { encoding: "utf8" },
     );
 

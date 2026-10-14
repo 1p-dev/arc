@@ -52,8 +52,8 @@ describe("secure vault agent tools", () => {
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-tools-"));
-    previousConfigPath = process.env.EASY_CONFIG_PATH;
-    process.env.EASY_CONFIG_PATH = path.join(root, "openclaw.json");
+    previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_CONFIG_PATH = path.join(root, "1p.json");
     config = {
       agents: {
         list: [
@@ -81,7 +81,7 @@ describe("secure vault agent tools", () => {
       ["project-b", "project-b"],
       ["Project B", "project-b"],
     ]);
-    fs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify(config));
+    fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, JSON.stringify(config));
     invalidateSandboxCache();
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(root, "vault.db"),
@@ -97,8 +97,8 @@ describe("secure vault agent tools", () => {
     closeVaultRuntimeForTests();
     vaultClear();
     invalidateSandboxCache();
-    if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-    else process.env.EASY_CONFIG_PATH = previousConfigPath;
+    if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+    else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
     fs.rmSync(root, { recursive: true, force: true });
   });
 
@@ -756,7 +756,7 @@ describe("secure vault agent tools", () => {
     expect(notifyOperator).toHaveBeenCalledWith(
       expect.objectContaining({
         question: expect.stringMatching(
-          /^Ada is asking to use “OpenAI production key” in project project-a for chat completion\. Please approve or deny this request in Easy: (?:https?:\/\/[^/]+)?\/manage\/vault\?request=/u,
+          /^Ada is asking to use “OpenAI production key” in project project-a for chat completion\. Please approve or deny this request in Player One: (?:https?:\/\/[^/]+)?\/manage\/vault\?request=/u,
         ),
         source: expect.objectContaining({ agentId: "worker-a" }),
         action: expect.objectContaining({
@@ -855,7 +855,7 @@ describe("secure vault agent tools", () => {
     expect(notifyOperator.mock.calls[1]?.[0]).toEqual(
       expect.objectContaining({
         question: expect.stringMatching(
-          /^Alice is asking to let Bob in project project-a use “OpenAI production key” for support automation\. Please approve or deny this request in Easy: (?:https?:\/\/[^/]+)?\/manage\/vault\?request=/u,
+          /^Alice is asking to let Bob in project project-a use “OpenAI production key” for support automation\. Please approve or deny this request in Player One: (?:https?:\/\/[^/]+)?\/manage\/vault\?request=/u,
         ),
       }),
     );

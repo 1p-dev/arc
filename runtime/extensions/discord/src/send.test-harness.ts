@@ -1,4 +1,4 @@
-import type { MockFn } from "easy/plugin-sdk/testing";
+import type { MockFn } from "player-one/plugin-sdk/testing";
 import { vi } from "vitest";
 
 type DiscordWebMediaMockFactoryResult = {

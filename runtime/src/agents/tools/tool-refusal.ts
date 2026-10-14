@@ -177,7 +177,7 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // tree, with `save_memory` named in its own remedy sentence. They now mark
   // their results as well; the codes are here so a copy of the same envelope
   // arriving unmarked -- the plugin's module graph reaches these tools through
-  // `easy/plugin-sdk/easy-workspaces` -- reads the same way.
+  // `player-one/plugin-sdk/player-one-workspaces` -- reads the same way.
   "protected_path",
   "flowdown_compile_plan_locked",
   "workspace_delete_confirm_required",

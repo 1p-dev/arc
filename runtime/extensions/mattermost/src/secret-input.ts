@@ -1,7 +1,7 @@
-export type { SecretInput } from "easy/plugin-sdk/secret-input";
+export type { SecretInput } from "player-one/plugin-sdk/secret-input";
 export {
   buildSecretInputSchema,
   hasConfiguredSecretInput,
   normalizeResolvedSecretInputString,
   normalizeSecretInputString,
-} from "easy/plugin-sdk/secret-input";
+} from "player-one/plugin-sdk/secret-input";

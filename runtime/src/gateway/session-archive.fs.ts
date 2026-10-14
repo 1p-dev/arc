@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { relativeWithin } from "../canon/paths.js";
-import { resolveEasyConfigHome } from "../canon/paths.js";
+import { resolvePlayerOneConfigHome } from "../canon/paths.js";
 import {
   formatSessionArchiveTimestamp,
   parseSessionArchiveTimestamp,
@@ -61,7 +61,7 @@ function resolveSessionTranscriptCandidates(
     pushCandidate(() => resolveSessionTranscriptPath(sessionId, agentId));
   }
 
-  const legacyDir = path.join(resolveEasyConfigHome(), "sessions");
+  const legacyDir = path.join(resolvePlayerOneConfigHome(), "sessions");
   pushCandidate(() => resolveSessionTranscriptPathInDir(sessionId, legacyDir));
 
   return Array.from(new Set(candidates));

@@ -13,7 +13,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { isNarrationModelAlias, realtimeVoicesFor } from "../canon/voice-speech-models.js";
 import { loadConfig } from "../config/config.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
@@ -116,7 +116,7 @@ function parseVoiceCredentialRef(value: unknown): VaultRef {
   }
   const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
   if (candidate.source !== "vault" || candidate.provider !== "easy" || !id || id.length > 200) {
-    throw new VoiceCredentialRefInputError("credentialRef must be a native Easy VaultRef object");
+    throw new VoiceCredentialRefInputError("credentialRef must be a native Player One VaultRef object");
   }
   return { source: "vault", provider: "easy", id };
 }
@@ -313,7 +313,7 @@ export async function linkVoiceCredentialRef(
       await service.updateItemMetadata(context, item.id, metadata);
     }
 
-    const stateDir = dependencies.stateDir ?? resolveEasyStateDir();
+    const stateDir = dependencies.stateDir ?? resolvePlayerOneStateDir();
     const bindings = readVoiceBindings(stateDir);
     const previous = bindings.credentials[credentialId];
     bindings.credentials[credentialId] = {

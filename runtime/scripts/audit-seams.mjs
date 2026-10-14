@@ -387,7 +387,7 @@ function packageClusterMeta(relativePackagePath) {
   if (relativePackagePath === "ui/package.json") {
     return {
       cluster: "ui",
-      packageName: "openclaw-control-ui",
+      packageName: "player-one-control-ui",
       packagePath: relativePackagePath,
       reachability: "workspace-ui",
     };

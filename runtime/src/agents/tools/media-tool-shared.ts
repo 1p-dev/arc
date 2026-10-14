@@ -1,7 +1,7 @@
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import { curatedDispatchModelId } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { SafeOpenError } from "../../infra/fs-safe.js";
 import { ensureMediaLocalRoots, filterPresentMediaLocalRoots, getMediaScratchRoot } from "../../media/local-roots.js";
@@ -33,24 +33,24 @@ type TextToolResult = {
 };
 
 export function applyImageModelConfigDefaults(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   imageModelConfig: ImageModelConfig,
-): EasyConfig | undefined {
+): PlayerOneConfig | undefined {
   return applyAgentDefaultModelConfig(cfg, "imageModel", imageModelConfig);
 }
 
 export function applyImageGenerationModelConfigDefaults(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   imageGenerationModelConfig: ToolModelConfig,
-): EasyConfig | undefined {
+): PlayerOneConfig | undefined {
   return applyAgentDefaultModelConfig(cfg, "imageGenerationModel", imageGenerationModelConfig);
 }
 
 function applyAgentDefaultModelConfig(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   key: "imageModel" | "imageGenerationModel",
   modelConfig: ToolModelConfig,
-): EasyConfig | undefined {
+): PlayerOneConfig | undefined {
   if (!cfg) {
     return undefined;
   }
@@ -92,7 +92,7 @@ function applyAgentDefaultModelConfig(
  */
 function resolveSessionGeneratedMediaRoot(
   workspaceDirRaw: string | undefined,
-  options?: { sessionKey?: string; agentId?: string; config?: EasyConfig; sandboxed?: boolean },
+  options?: { sessionKey?: string; agentId?: string; config?: PlayerOneConfig; sandboxed?: boolean },
 ): string | undefined {
   const sessionKey = options?.sessionKey?.trim();
   if (!sessionKey || options?.sandboxed) {
@@ -138,7 +138,7 @@ export function resolveMediaToolLocalRoots(
     /** The session whose generated media the tools have to agree about. */
     sessionKey?: string;
     agentId?: string;
-    config?: EasyConfig;
+    config?: PlayerOneConfig;
     sandboxed?: boolean;
   },
 ): string[] {
@@ -210,9 +210,9 @@ function isInsideRoot(root: string, candidate: string): boolean {
  * Describe the media roots this tool will actually accept, for an agent to read.
  *
  * Every path here is resolved, never a literal. The scratch root falls back to
- * `os.tmpdir()/easy-<uid>` when the preferred one is unusable, and the remaining
+ * `os.tmpdir()/player-one-<uid>` when the preferred one is unusable, and the remaining
  * roots hang off `resolveStateDir()`, which differs between bare metal and k8s --
- * so a hardcoded `/tmp/easy` names a directory that need not exist on the
+ * so a hardcoded `/tmp/player-one` names a directory that need not exist on the
  * instance reading it. Both the tool description and the path-not-allowed error
  * render through here, so the guidance an agent reads up front and the remedy it
  * gets on failure cannot drift apart.
@@ -353,7 +353,7 @@ export function resolveModelFromRegistry(params: {
 
 export async function resolveModelRuntimeApiKey(params: {
   model: Model<Api>;
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   agentDir: string;
   authStorage: {
     setRuntimeApiKey: (provider: string, apiKey: string) => void;

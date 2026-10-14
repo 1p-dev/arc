@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { ROUTE_PREFIX } from "./contract.js";
 type Handler = (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
-const slot = () => resolveGlobalSingleton<{ handler?: Handler }>(Symbol.for("easy.instance-transfer.http"), () => ({}));
+const slot = () => resolveGlobalSingleton<{ handler?: Handler }>(Symbol.for("player-one.instance-transfer.http"), () => ({}));
 export function registerInstanceTransferHandler(handler: Handler): () => void {
   const state = slot();
   if (state.handler && state.handler !== handler) {

@@ -2,7 +2,7 @@
 name: intel-signal-spotter
 parent: intel-core
 description: "Read strategic direction from leading signals — hiring velocity, exec moves, filings, ITU trademarks, WARN notices — 6-18 months before the product ships."
-metadata: {"easy": {"emoji": "🕵️", "always": false}}
+metadata: {"player-one": {"emoji": "🕵️", "always": false}}
 disable-model-invocation: true
 ---
 

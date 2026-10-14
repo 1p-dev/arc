@@ -2,7 +2,7 @@
 name: osint-data-correlator
 parent: dd-core
 description: "Fuse messy multi-source evidence into one entity without over-merging: weighted matching, two-axis confidence, surfaced contradictions, and time-bounded links."
-metadata: {"easy": {"emoji": "🧩", "always": false}}
+metadata: {"player-one": {"emoji": "🧩", "always": false}}
 disable-model-invocation: true
 ---
 

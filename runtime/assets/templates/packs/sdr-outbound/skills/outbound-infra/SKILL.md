@@ -2,7 +2,7 @@
 name: outbound-infra
 parent: outbound-core
 description: "Build and keep alive the sending machine — burner domains, real-engagement warmup, provider mix, and the 2025/26 enforcement shifts that quietly broke the old playbook."
-metadata: {"easy": {"emoji": "🛠️", "always": false}}
+metadata: {"player-one": {"emoji": "🛠️", "always": false}}
 disable-model-invocation: true
 ---
 

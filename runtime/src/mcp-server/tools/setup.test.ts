@@ -4,7 +4,7 @@ import path, { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { McpScope } from "../../canon/api-key-scopes.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import type { ApiKeyCaller } from "../../gateway/api-key-caller.js";
 import { createApiKey, hashApiKey, mintApiKeyId } from "../../gateway/api-keys-store.js";
 import { VERSION } from "../../version.js";
@@ -16,7 +16,7 @@ import { MCP_SETUP_TOOL_NAME } from "./setup.js";
 
 /**
  * `setup`: who the harness is, what its key lets it do, the instance, and the
- * Easy skill with where to save it. Open to every key; it calls nothing.
+ * Player One skill with where to save it. Open to every key; it calls nothing.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -35,7 +35,7 @@ type SetupAnswer = {
   can: string[];
   cannot: string[];
   tools: string[];
-  instance: { url: string | null; mcpUrl: string | null; easyVersion: string };
+  instance: { url: string | null; mcpUrl: string | null; playerOneVersion: string };
   skill: { name: string; version: string; sha256: string; saveTo: unknown[]; otherwise: string; text: string };
 };
 
@@ -50,7 +50,7 @@ function callerWith(scopes: McpScope[]): ApiKeyCaller {
 }
 
 const CONNECTION: McpConnection = {
-  origin: "https://easy.example.test",
+  origin: "https://player-one.example.test",
   contactHandle: async () => "c-7kq2",
 };
 
@@ -97,21 +97,21 @@ describe("what setup tells a harness", () => {
     const { answer, result, methodsCalled } = await runSetup(callerWith(["mcp.read"]));
     expect(answer.you).toEqual({ name: "Claude Code (laptop)", contact: "c-7kq2", scopes: ["mcp.read"], owner: false });
     expect(answer.instance).toEqual({
-      url: "https://easy.example.test",
-      mcpUrl: "https://easy.example.test/mcp",
-      easyVersion: VERSION,
+      url: "https://player-one.example.test",
+      mcpUrl: "https://player-one.example.test/mcp",
+      playerOneVersion: VERSION,
     });
-    expect(result.text).toContain('You are "Claude Code (laptop)", contact c-7kq2, on this Easy instance.');
+    expect(result.text).toContain('You are "Claude Code (laptop)", contact c-7kq2, on this Player One instance.');
     expect(result.text).toContain(
-      `Instance: https://easy.example.test (MCP at https://easy.example.test/mcp), Easy ${VERSION}.`,
+      `Instance: https://player-one.example.test (MCP at https://player-one.example.test/mcp), Player One ${VERSION}.`,
     );
     expect(methodsCalled).toEqual([]);
   });
 
   it("gives each scope set its own capabilities and tools, and nothing it was not given", async () => {
     const cases: Array<{ scopes: McpScope[]; can: RegExp[]; cannotMention: RegExp[] }> = [
-      { scopes: ["mcp.read"], can: [/^Read Easy's agents/], cannotMention: [/^Start chats/, /^Search and read/] },
-      { scopes: ["mcp.memory"], can: [/^Search and read what Easy knows/], cannotMention: [/^Read Easy's agents/] },
+      { scopes: ["mcp.read"], can: [/^Read Player One's agents/], cannotMention: [/^Start chats/, /^Search and read/] },
+      { scopes: ["mcp.memory"], can: [/^Search and read what Player One knows/], cannotMention: [/^Read Player One's agents/] },
       {
         scopes: ["mcp.chat", "mcp.owner"],
         can: [/^Start chats/, /carry the operator's authority/],
@@ -164,7 +164,7 @@ describe("what setup tells a harness", () => {
     expect(answer.skill.sha256).toBe(readHarnessSkill().sha256);
     expect(answer.skill.saveTo).toEqual(HARNESS_SKILL_LOCATIONS);
     expect(result.text).toContain(
-      "Claude Code: ~/.claude/skills/easy/SKILL.md (every project) or .claude/skills/easy/SKILL.md",
+      "Claude Code: ~/.claude/skills/player-one/SKILL.md (every project) or .claude/skills/player-one/SKILL.md",
     );
   });
 
@@ -172,7 +172,7 @@ describe("what setup tells a harness", () => {
     const { answer, result } = await runSetup(callerWith(["mcp.read"]), null);
     expect(answer.instance.url).toBeNull();
     expect(answer.you.contact).toBeNull();
-    expect(result.text).toContain('You are "Claude Code (laptop)" on this Easy instance.');
+    expect(result.text).toContain('You are "Claude Code (laptop)" on this Player One instance.');
   });
 });
 
@@ -181,12 +181,12 @@ describe("setup never carries a secret", () => {
 
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "mcp-setup-"));
-    setEasyDbPathForTests(join(directory, "easy.db"));
+    setPlayerOneDbPathForTests(join(directory, "1p.db"));
   });
 
   afterEach(() => {
-    closeEasyDb();
-    setEasyDbPathForTests(null);
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(null);
     rmSync(directory, { recursive: true, force: true });
   });
 

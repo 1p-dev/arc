@@ -255,7 +255,7 @@
   },
   "record": {
     "version": "v0.9.1",
-    "catalogue": "easy-chat@1",
+    "catalogue": "player-one-chat@1",
     "uiId": "ui_retiredfannedcardsaa",
     "sessionKey": "agent:main:main",
     "projectId": null,

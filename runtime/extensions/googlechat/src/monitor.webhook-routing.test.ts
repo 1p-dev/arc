@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEmptyPluginRegistry } from "../../../src/plugins/registry.js";
 import { setActivePluginRegistry } from "../../../src/plugins/runtime.js";
 import { createMockServerResponse } from "../../../test/helpers/extensions/mock-http-response.js";
-import type { EasyConfig, PluginRuntime } from "../runtime-api.js";
+import type { PlayerOneConfig, PluginRuntime } from "../runtime-api.js";
 import type { ResolvedGoogleChatAccount } from "./accounts.js";
 import { verifyGoogleChatRequest } from "./auth.js";
 import { handleGoogleChatWebhookRequest, registerGoogleChatWebhookTarget } from "./monitor.js";
@@ -79,7 +79,7 @@ function registerTwoTargets() {
   const sinkA = vi.fn();
   const sinkB = vi.fn();
   const core = {} as PluginRuntime;
-  const config = {} as EasyConfig;
+  const config = {} as PlayerOneConfig;
 
   const unregisterA = registerGoogleChatWebhookTarget({
     account: baseAccount("A"),
@@ -147,7 +147,7 @@ describe("Google Chat webhook routing", () => {
     setActivePluginRegistry(registry);
     const unregisterA = registerGoogleChatWebhookTarget({
       account: baseAccount("A"),
-      config: {} as EasyConfig,
+      config: {} as PlayerOneConfig,
       runtime: {},
       core: {} as PluginRuntime,
       path: "/googlechat",
@@ -156,7 +156,7 @@ describe("Google Chat webhook routing", () => {
     });
     const unregisterB = registerGoogleChatWebhookTarget({
       account: baseAccount("B"),
-      config: {} as EasyConfig,
+      config: {} as PlayerOneConfig,
       runtime: {},
       core: {} as PluginRuntime,
       path: "/googlechat",

@@ -14,9 +14,9 @@ import {
   WORKSPACE_CONTENT_VERSION_CURSOR,
 } from "./sources/workspace-content.js";
 import {
-  readEasyAgentDocuments,
-  readEasySkillDocuments,
-} from "./sources/easy.js";
+  readPlayerOneAgentDocuments,
+  readPlayerOneSkillDocuments,
+} from "./sources/player-one.js";
 import type { SearchIndexerConfig } from "./config.js";
 import {
   createGatewayHistoryReader,
@@ -209,7 +209,7 @@ function parseSingleFilter(filter: string): ParsedFilter {
 /**
  * The id sets that make up one project's membership, as the runtime knows them.
  *
- * Membership lives in the runtime's `easy.db`, changes whenever a chat moves
+ * Membership lives in the runtime's `1p.db`, changes whenever a chat moves
  * project, and is deliberately NOT a column on the indexed documents: baking it
  * into a document would mean reindexing every affected row on each move.
  */
@@ -528,17 +528,17 @@ export function createServer(params: {
         await applyScope(scopeKey, documents, counters, live, force, reportProgress);
       }
       // Agents + skills: bounded, grouped by scope_key.
-      const agentDocs = readEasyAgentDocuments({
-        configPath: params.config.easyConfigPath,
-        stateDir: params.config.easyStateDir,
+      const agentDocs = readPlayerOneAgentDocuments({
+        configPath: params.config.playerOneConfigPath,
+        stateDir: params.config.playerOneStateDir,
       });
       for (const [scopeKey, docs] of groupByScope(agentDocs)) {
         await applyScope(scopeKey, docs, counters, live, force, reportProgress);
       }
-      const skillDocs = readEasySkillDocuments({
-        configPath: params.config.easyConfigPath,
-        stateDir: params.config.easyStateDir,
-        configHome: params.config.easyConfigHome,
+      const skillDocs = readPlayerOneSkillDocuments({
+        configPath: params.config.playerOneConfigPath,
+        stateDir: params.config.playerOneStateDir,
+        configHome: params.config.playerOneConfigHome,
         homeDir: params.config.homeDir,
       });
       for (const [scopeKey, docs] of groupByScope(skillDocs)) {
@@ -978,9 +978,9 @@ export function createServer(params: {
           }
           case "agents": {
             beginRun({ db: params.db, runId, runType: "scope", source: "agents" });
-            documents = readEasyAgentDocuments({
-              configPath: params.config.easyConfigPath,
-              stateDir: params.config.easyStateDir,
+            documents = readPlayerOneAgentDocuments({
+              configPath: params.config.playerOneConfigPath,
+              stateDir: params.config.playerOneStateDir,
             });
             normalizeDocumentsInPlace(documents);
             deleted = await deleteDocumentsByType({ db: params.db, types: ["agent"] });
@@ -994,10 +994,10 @@ export function createServer(params: {
           }
           case "skills": {
             beginRun({ db: params.db, runId, runType: "scope", source: "skills" });
-            documents = readEasySkillDocuments({
-              configPath: params.config.easyConfigPath,
-              stateDir: params.config.easyStateDir,
-              configHome: params.config.easyConfigHome,
+            documents = readPlayerOneSkillDocuments({
+              configPath: params.config.playerOneConfigPath,
+              stateDir: params.config.playerOneStateDir,
+              configHome: params.config.playerOneConfigHome,
               homeDir: params.config.homeDir,
             });
             normalizeDocumentsInPlace(documents);

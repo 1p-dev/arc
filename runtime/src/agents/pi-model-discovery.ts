@@ -123,14 +123,14 @@ export type DiscoverModelsOptions = {
   refreshProviderDiscovery?: boolean;
 };
 
-const DEFER_MODEL_RUNTIME_BOOTSTRAP_ENV = "EASY_PI_DEFER_MODEL_RUNTIME_BOOTSTRAP";
+const DEFER_MODEL_RUNTIME_BOOTSTRAP_ENV = "PLAYER_ONE_PI_DEFER_MODEL_RUNTIME_BOOTSTRAP";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function scrubLegacyStaticAuthJsonEntries(pathname: string): void {
-  if (process.env.EASY_AUTH_STORE_READONLY === "1") {
+  if (process.env.PLAYER_ONE_AUTH_STORE_READONLY === "1") {
     return;
   }
   if (!fs.existsSync(pathname)) {
@@ -181,7 +181,7 @@ const CLOUD_OLLAMA_API_KEY_FILE = "cloud-ollama-api-key";
 
 // The operator's cloud-ollama key, read from the credentials file the retired
 // boot scrub migrated it into (<state>/credentials/cloud-ollama-api-key) -- NOT
-// from openclaw.json. Returns the trimmed key, or undefined when absent (the
+// from 1p.json. Returns the trimmed key, or undefined when absent (the
 // common case: most instances never configured cloud-ollama). Fail-open.
 function readCloudOllamaApiKey(): string | undefined {
   try {
@@ -194,7 +194,7 @@ function readCloudOllamaApiKey(): string | undefined {
   }
 }
 
-// The operator's cloud-ollama key as it sits in openclaw.json, read LAST --
+// The operator's cloud-ollama key as it sits in 1p.json, read LAST --
 // behind the auth profile and behind the credentials file. The boot scrub that
 // mirrored it into that file is gone, so on a legacy-compatible install this is
 // where the key actually lives; without this source cloud-ollama would silently
@@ -232,7 +232,7 @@ function readCloudOllamaConfigApiKey(agentDir: string): string | undefined {
 }
 
 // An env key counts as the operator's credential unless it is a platform
-// credential (GOOGLE_API_KEY is Fold's embedding key, GROQ_API_KEY Easy
+// credential (GOOGLE_API_KEY is Fold's embedding key, GROQ_API_KEY Player One
 // Provider's): a provider that has only one of those is not connected.
 function hasOperatorEnvKey(envVar: string): boolean {
   return !isPlatformCredentialEnvironmentKey(envVar) && (process.env[envVar] ?? "").trim().length > 0;
@@ -376,7 +376,7 @@ export function discoverAuthStorage(agentDir: string): AuthProfilesCredentialSto
 // step 6). Like the curated registration, real dispatch auth flows through
 // auth-profiles; this only satisfies validateProviderConfig (which requires a
 // key for a non-empty models[]). authHeader is never set, so it is not sent.
-const DISCOVERED_REGISTRATION_API_KEY = "easy-discovered-registration"; // pragma: allowlist secret
+const DISCOVERED_REGISTRATION_API_KEY = "player-one-discovered-registration"; // pragma: allowlist secret
 
 type DiscoveredProviderConfigInput = Parameters<ModelRegistry["registerProvider"]>[1];
 
@@ -443,7 +443,7 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
 //               which is why custom-discovered providers were invisible.)
 // Production models therefore come from exactly two registrations below --
 // curated (curated-models.ts) + custom-URL discovered (providers store +
-// discovery cache). The explicitly gated easy-test-harness registration is a
+// discovery cache). The explicitly gated player-one-test-harness registration is a
 // dev-only fixture on this same registry path. Do NOT add a display-only
 // registry or per-provider catalog hook; that fragmentation is what the
 // model-system v2 unification removed.
@@ -454,7 +454,7 @@ export async function discoverModels(
 ): Promise<DiscoveredModelRegistry> {
   const deferInitialRefresh =
     options.deferInitialRefresh ?? (process.env[DEFER_MODEL_RUNTIME_BOOTSTRAP_ENV] ?? "").trim() === "1";
-  // Easy owns the catalogue and API registry. The fixed native set preserves
+  // Player One owns the catalogue and API registry. The fixed native set preserves
   // provider auth behavior only; it is not a second source of picker rows.
   // Omitting either injection activates Pi's lazy stock providers/all fallback.
   // Network model refresh stays off, matching the old models.json-only path.
@@ -469,13 +469,13 @@ export async function discoverModels(
   });
   const registry = new DiscoveredModelRegistry(runtime, credentials);
   // Register the curated providers from the runtime catalogue so curated model
-  // ids resolve via registry.find() with no openclaw.json row (model-system v2
+  // ids resolve via registry.find() with no 1p.json row (model-system v2
   // stage 2). Behaviour-neutral while the boot injector still runs -- inline
   // config rows win resolution first. Fail-open inside the helper. google and
   // cloud-ollama register only when a real credential exists (stage 5 gate).
   registerCuratedProviders(registry, resolveCuratedProviderGates(agentDir));
   // Dev-only protocol harness. It is a runtime-owned registration rather than
-  // an openclaw.json row, and is absent unless its explicit environment gate is
+  // an 1p.json row, and is absent unless its explicit environment gate is
   // enabled. All three shipped wire adapters share one loopback server.
   try {
     registerTestHarnessProvider(registry);
@@ -502,7 +502,7 @@ export async function discoverModels(
  * pi 0.8x gates AgentSession.prompt on the model's provider being known to the
  * ModelRuntime (hasConfiguredAuth/checkAuth); a stored credential alone is not
  * enough for a provider the runtime has never heard of. Models resolved from
- * inline openclaw.json rows or plugin dynamic hooks are exactly that case, so
+ * inline 1p.json rows or plugin dynamic hooks are exactly that case, so
  * register a minimal provider row before a session runs. Real request auth
  * still flows through auth-profiles into stream options; the inert key only
  * satisfies provider-config validation, mirroring the discovered-provider

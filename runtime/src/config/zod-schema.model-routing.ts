@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CHAIN_ENTRY_THINKING_LEVELS, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
-import { isVoiceOnlyProvider, providerOfModelRef, voiceOnlyProviderRefusal } from "../canon/easy-voice.js";
+import { isVoiceOnlyProvider, providerOfModelRef, voiceOnlyProviderRefusal } from "../canon/player-one-voice.js";
 
 // Write-boundary validators for the Model Router. Routing data lives in the
 // runtime-owned SQLite store (src/agents/routing/store.ts), NOT in config --
@@ -32,7 +32,7 @@ export const ChainEntrySchema = z
         message: `"${value}": a thinking level needs a model in front of it.`,
       });
     } else {
-      // Easy Provider only transcribes voice: no chain, pick or route may name it.
+      // Player One Provider only transcribes voice: no chain, pick or route may name it.
       const provider = providerOfModelRef(ref);
       if (provider && isVoiceOnlyProvider(provider)) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: `"${value}": ${voiceOnlyProviderRefusal(provider)}` });

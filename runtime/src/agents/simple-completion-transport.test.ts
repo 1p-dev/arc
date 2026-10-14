@@ -1,6 +1,6 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 const createAnthropicVertexStreamFnForModel = vi.hoisted(() => vi.fn());
 const ensureCustomApiRegistered = vi.hoisted(() => vi.fn());
@@ -45,7 +45,7 @@ describe("prepareModelForSimpleCompletion", () => {
   };
 
   it("registers the configured Ollama transport under its own api for the provider, URL and level", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       models: {
         providers: {
           ollama: {
@@ -61,7 +61,7 @@ describe("prepareModelForSimpleCompletion", () => {
       cfg,
     });
 
-    const api = "openclaw-ollama-simple:ollama:http%3A%2F%2Fremote-ollama%3A11434:default";
+    const api = "player-one-ollama-simple:ollama:http%3A%2F%2Fremote-ollama%3A11434:default";
     expect(createConfiguredOllamaStreamFn).toHaveBeenCalledWith({
       model: ollamaModel,
       providerBaseUrl: "http://remote-ollama:11434",
@@ -89,9 +89,9 @@ describe("prepareModelForSimpleCompletion", () => {
       thinkingLevel: "max",
     });
     expect([off.api, max.api, elsewhere.api]).toEqual([
-      "openclaw-ollama-simple:ollama:http%3A%2F%2Flocalhost%3A11434:off",
-      "openclaw-ollama-simple:ollama:http%3A%2F%2Flocalhost%3A11434:max",
-      "openclaw-ollama-simple:ollama:https%3A%2F%2Follama.com:off",
+      "player-one-ollama-simple:ollama:http%3A%2F%2Flocalhost%3A11434:off",
+      "player-one-ollama-simple:ollama:http%3A%2F%2Flocalhost%3A11434:max",
+      "player-one-ollama-simple:ollama:https%3A%2F%2Follama.com:off",
     ]);
     expect(ensureCustomApiRegistered.mock.calls.map(([registered]) => registered)).toEqual([
       off.api,
@@ -118,12 +118,12 @@ describe("prepareModelForSimpleCompletion", () => {
 
     expect(createAnthropicVertexStreamFnForModel).toHaveBeenCalledWith(model);
     expect(ensureCustomApiRegistered).toHaveBeenCalledWith(
-      "openclaw-anthropic-vertex-simple:https%3A%2F%2Fus-central1-aiplatform.googleapis.com",
+      "player-one-anthropic-vertex-simple:https%3A%2F%2Fus-central1-aiplatform.googleapis.com",
       "vertex-stream",
     );
     expect(result).toEqual({
       ...model,
-      api: "openclaw-anthropic-vertex-simple:https%3A%2F%2Fus-central1-aiplatform.googleapis.com",
+      api: "player-one-anthropic-vertex-simple:https%3A%2F%2Fus-central1-aiplatform.googleapis.com",
     });
   });
 });

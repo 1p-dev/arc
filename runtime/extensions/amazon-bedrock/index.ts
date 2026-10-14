@@ -1,10 +1,10 @@
-import { curatedHostedAnthropicEffortDefault } from "easy/plugin-sdk/curated-models";
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
+import { curatedHostedAnthropicEffortDefault } from "player-one/plugin-sdk/curated-models";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import {
   createAnthropicToolsCacheWrapper,
   createBedrockNoCacheWrapper,
   isAnthropicBedrockModel,
-} from "easy/plugin-sdk/provider-stream";
+} from "player-one/plugin-sdk/provider-stream";
 
 const PROVIDER_ID = "amazon-bedrock";
 

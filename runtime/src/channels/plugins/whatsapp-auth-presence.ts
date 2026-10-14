@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveOAuthDir } from "../../config/paths.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../../routing/session-key.js";
 import { isRecord, resolveUserPath } from "../../utils.js";
@@ -26,7 +26,7 @@ function hasWebCredsSync(authDir: string): boolean {
  * account dir, each configured account's dir (honouring an `authDir` override), and
  * any account dir left on disk that config no longer mentions.
  */
-function listWhatsAppAuthDirs(cfg: EasyConfig): string[] {
+function listWhatsAppAuthDirs(cfg: PlayerOneConfig): string[] {
   const oauthDir = resolveOAuthDir();
   const whatsappDir = path.join(oauthDir, "whatsapp");
   // The legacy layout kept creds directly in the OAuth root.

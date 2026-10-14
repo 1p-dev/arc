@@ -1,5 +1,5 @@
 import { listDeliveryBindings } from "../../config/bindings.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   type DeliverableMessageChannel,
   isDeliverableMessageChannel,
@@ -30,7 +30,7 @@ export type BoundDeliveryDestination = {
  * guess, so the caller falls back to its existing behaviour.
  */
 export function resolveBoundDeliveryDestination(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey?: string | null;
 }): BoundDeliveryDestination | undefined {
   const sessionKey = (params.sessionKey ?? "").trim().toLowerCase();

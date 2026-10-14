@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { isAgentTurnContextMessage } from "../system-message-context.js";
 
 const THREAD_SUFFIX_REGEX = /^(.*)(?::(?:thread|topic):\d+)$/i;
@@ -45,7 +45,7 @@ export function limitHistoryTurns(messages: AgentMessage[], limit: number | unde
  */
 export function getHistoryLimitFromSessionKey(
   sessionKey: string | undefined,
-  config: EasyConfig | undefined,
+  config: PlayerOneConfig | undefined,
 ): number | undefined {
   if (!sessionKey || !config) {
     return undefined;
@@ -71,7 +71,7 @@ export function getHistoryLimitFromSessionKey(
   }
 
   const resolveProviderConfig = (
-    cfg: EasyConfig | undefined,
+    cfg: PlayerOneConfig | undefined,
     providerId: string,
   ):
     | {

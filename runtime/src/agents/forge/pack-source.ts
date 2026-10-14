@@ -1,7 +1,7 @@
 import { spawn } from "child_process";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { easyConfigHomePath } from "../../canon/paths.js";
+import { playerOneConfigHomePath } from "../../canon/paths.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { AgentSpec, PackSourceHandle } from "./agent-spec.js";
 
@@ -21,11 +21,11 @@ export class PackVerifyError extends Error {
 
 /**
  * Resolve the platform's security scanner (`scan_skill.py`). HOME-relative on
- * purpose: skill-data is synced to `~/.openclaw/skill-data` regardless of the
+ * purpose: skill-data is synced to `~/.1p/skill-data` regardless of the
  * state dir (which differs on k8s) -- the same exception workspaces use.
  */
 function resolveScanSkillScript(): string {
-  return easyConfigHomePath("skill-data", "skill-marketplace", "scripts", "scan_skill.py");
+  return playerOneConfigHomePath("skill-data", "skill-marketplace", "scripts", "scan_skill.py");
 }
 
 /**

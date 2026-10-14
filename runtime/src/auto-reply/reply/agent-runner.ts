@@ -8,7 +8,7 @@ import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js
 import { steerIntoActiveRun } from "../../agents/steering.js";
 import { hasNonzeroUsage } from "../../agents/usage.js";
 import {
-  CURRENT_EASY_SESSION_VERSION,
+  CURRENT_PLAYER_ONE_SESSION_VERSION,
   resolveAgentIdFromSessionKey,
   resolveSessionFilePath,
   resolveSessionFilePathOptions,
@@ -464,7 +464,7 @@ export async function runReplyAgent(params: {
     const nextEntry: SessionEntry = {
       ...resetSessionConversationAccounting(prevEntry),
       sessionId: nextSessionId,
-      easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+      playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       updatedAt: Date.now(),
       systemSent: false,
       abortedLastRun: false,

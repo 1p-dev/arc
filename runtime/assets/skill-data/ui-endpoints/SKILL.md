@@ -4,7 +4,7 @@ description: "Three Admin pages for external apps: LLM Endpoints (/admin/endpoin
 tags: [endpoints, llm-endpoint, mcp, harness, harness-keys, mcp-tab, llm-endpoints-tab, coding-harness, claude-code, codex, cursor, openai-compatible, anthropic-compatible, base-url, raw-paths, model-names, quickstart, copy, api, api-key, keys, authenticate, one-time, expiry, revocation, reissue, lost-key, call-log, calls, usage, prompt, tokens, cost, outcome, external-app, security, informational, harness-key, new-harness-key, owner, connect-a-harness, vs-code, vscode, key-picker, never-used]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "🔑"
 disable-model-invocation: true
 ---
@@ -25,7 +25,7 @@ Each endpoint has its own card with the base URL its clients expect, the route t
 | An Anthropic-wire client to a model from another family | **Anthropic-compatible (any model)**, `provider/model` ids |
 | An OpenAI SDK, Codex CLI, Aider, Roo Code, Cline | **OpenAI-compatible**, `provider/model` ids |
 
-The Claude-models endpoint sends the request to the provider untouched, so thinking, prompt caching, tool schemas and beta headers all keep working. The any-model one translates, which costs whatever the chosen family does not have: those losses come back in an `x-easy-proxy-unsupported` response header rather than silently, and it has no token-counting route because only Claude models can be counted exactly. The same header carries `reasoning-budget` when a `max_tokens` too small for the model's thinking would otherwise return an empty answer.
+The Claude-models endpoint sends the request to the provider untouched, so thinking, prompt caching, tool schemas and beta headers all keep working. The any-model one translates, which costs whatever the chosen family does not have: those losses come back in an `x-player-one-proxy-unsupported` response header rather than silently, and it has no token-counting route because only Claude models can be counted exactly. The same header carries `reasoning-budget` when a `max_tokens` too small for the model's thinking would otherwise return an empty answer.
 
 Claude Code on the any-model endpoint needs one thing on its own side: a `behavesAs` row in its settings mapping the qualified `provider/model` ID to a model that Claude Code release knows, because it drives only IDs its release describes. The endpoint card's quickstart shows the block. Without it the client warns, assumes a 200k context window, and sends instruction in a `system`-role message that the Anthropic wire has no room for.
 

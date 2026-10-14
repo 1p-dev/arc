@@ -8,7 +8,7 @@ import {
 
 /**
  * The notice these tests cover exists because the boot config scrubs were
- * deleted (2026-08-29): nothing rewrites `openclaw.json` to retire a provider
+ * deleted (2026-08-29): nothing rewrites `1p.json` to retire a provider
  * key or an injector-written model row any more, so the runtime has to say what
  * it sees instead. Two things are load-bearing and both are pinned below:
  *

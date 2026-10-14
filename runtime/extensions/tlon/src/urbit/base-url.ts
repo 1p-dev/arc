@@ -1,4 +1,4 @@
-import { isBlockedHostnameOrIp } from "easy/plugin-sdk/infra-runtime";
+import { isBlockedHostnameOrIp } from "player-one/plugin-sdk/infra-runtime";
 
 export type UrbitBaseUrlValidation = { ok: true; baseUrl: string; hostname: string } | { ok: false; error: string };
 

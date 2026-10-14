@@ -10,7 +10,7 @@ import {
   resolveDefaultGroupPolicy,
   warnMissingProviderGroupPolicyFallbackOnce,
   type OutboundReplyPayload,
-  type EasyConfig,
+  type PlayerOneConfig,
   type RuntimeEnv,
 } from "../runtime-api.js";
 import type { ResolvedNextcloudTalkAccount } from "./accounts.js";
@@ -82,7 +82,7 @@ export async function handleNextcloudTalkInbound(params: {
   statusSink?.({ lastInboundAt: message.timestamp });
 
   const dmPolicy = account.config.dmPolicy ?? "pairing";
-  const defaultGroupPolicy = resolveDefaultGroupPolicy(config as EasyConfig);
+  const defaultGroupPolicy = resolveDefaultGroupPolicy(config as PlayerOneConfig);
   const { groupPolicy, providerMissingFallbackApplied } = resolveAllowlistProviderRuntimeGroupPolicy({
     providerConfigPresent:
       ((config.channels as Record<string, unknown> | undefined)?.["nextcloud-talk"] ?? undefined) !== undefined,
@@ -124,11 +124,11 @@ export async function handleNextcloudTalkInbound(params: {
   const roomAllowFrom = normalizeNextcloudTalkAllowlist(roomConfig?.allowFrom);
 
   const allowTextCommands = core.channel.commands.shouldHandleTextCommands({
-    cfg: config as EasyConfig,
+    cfg: config as PlayerOneConfig,
     surface: CHANNEL_ID,
   });
   const useAccessGroups = (config.commands as Record<string, unknown> | undefined)?.useAccessGroups !== false;
-  const hasControlCommand = core.channel.text.hasControlCommand(rawBody, config as EasyConfig);
+  const hasControlCommand = core.channel.text.hasControlCommand(rawBody, config as PlayerOneConfig);
   const access = resolveDmGroupAccessWithCommandGate({
     isGroup,
     dmPolicy,
@@ -196,7 +196,7 @@ export async function handleNextcloudTalkInbound(params: {
     return;
   }
 
-  const mentionRegexes = core.channel.mentions.buildMentionRegexes(config as EasyConfig);
+  const mentionRegexes = core.channel.mentions.buildMentionRegexes(config as PlayerOneConfig);
   const wasMentioned = mentionRegexes.length
     ? core.channel.mentions.matchesMentionPatterns(rawBody, mentionRegexes)
     : false;
@@ -220,7 +220,7 @@ export async function handleNextcloudTalkInbound(params: {
   }
 
   const route = core.channel.routing.resolveAgentRoute({
-    cfg: config as EasyConfig,
+    cfg: config as PlayerOneConfig,
     channel: CHANNEL_ID,
     accountId: account.accountId,
     peer: {
@@ -236,7 +236,7 @@ export async function handleNextcloudTalkInbound(params: {
       agentId: route.agentId,
     },
   );
-  const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(config as EasyConfig, {
+  const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(config as PlayerOneConfig, {
     agentId: route.agentId,
     sessionKey: route.sessionKey,
   });
@@ -281,7 +281,7 @@ export async function handleNextcloudTalkInbound(params: {
   });
 
   await dispatchInboundReplyWithBase({
-    cfg: config as EasyConfig,
+    cfg: config as PlayerOneConfig,
     channel: CHANNEL_ID,
     accountId: account.accountId,
     route,

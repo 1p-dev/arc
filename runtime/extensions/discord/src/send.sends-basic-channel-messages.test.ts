@@ -2,7 +2,7 @@ import { ChannelType, PermissionFlagsBits, Routes } from "discord-api-types/v10"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeDiscordRest } from "./send.test-harness.js";
 
-vi.mock("easy/plugin-sdk/web-media", async () => {
+vi.mock("player-one/plugin-sdk/web-media", async () => {
   const { discordWebMediaMockFactory } = await import("./send.test-harness.js");
   return discordWebMediaMockFactory();
 });
@@ -19,7 +19,7 @@ let removeReactionDiscord: typeof import("./send.js").removeReactionDiscord;
 let searchMessagesDiscord: typeof import("./send.js").searchMessagesDiscord;
 let sendMessageDiscord: typeof import("./send.js").sendMessageDiscord;
 let unpinMessageDiscord: typeof import("./send.js").unpinMessageDiscord;
-let loadWebMedia: typeof import("easy/plugin-sdk/web-media").loadWebMedia;
+let loadWebMedia: typeof import("player-one/plugin-sdk/web-media").loadWebMedia;
 let __resetDiscordDirectoryCacheForTest: typeof import("./directory-cache.js").__resetDiscordDirectoryCacheForTest;
 let rememberDiscordDirectoryUser: typeof import("./directory-cache.js").rememberDiscordDirectoryUser;
 
@@ -39,7 +39,7 @@ beforeEach(async () => {
     sendMessageDiscord,
     unpinMessageDiscord,
   } = await import("./send.js"));
-  ({ loadWebMedia } = await import("easy/plugin-sdk/web-media"));
+  ({ loadWebMedia } = await import("player-one/plugin-sdk/web-media"));
   ({ __resetDiscordDirectoryCacheForTest, rememberDiscordDirectoryUser } = await import("./directory-cache.js"));
   vi.clearAllMocks();
   __resetDiscordDirectoryCacheForTest();

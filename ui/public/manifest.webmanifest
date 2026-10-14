@@ -1,6 +1,6 @@
 {
-  "name": "Easy",
-  "short_name": "Easy",
+  "name": "Player One",
+  "short_name": "Player One",
   "description": "AI agent orchestration platform",
   "start_url": "/",
   "display": "standalone",

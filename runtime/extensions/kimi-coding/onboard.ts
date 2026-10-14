@@ -2,8 +2,8 @@ import {
   applyAgentDefaultModelPrimary,
   applyProviderConfigWithDefaultModels,
   withAgentModelAliases,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-onboard";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 import { KIMI_CODING_BASE_URL, kimiCodingDefaultModelRef } from "./provider-catalog.js";
 
 // "Kimi Code", not "Kimi": the Kimi API (moonshot) extension labels its own
@@ -13,7 +13,7 @@ const KIMI_CODING_ALIAS = "Kimi Code";
 // The connection only, never a copy of a catalogue row: an inline config row
 // wins resolution over the catalogue and would freeze its price and window
 // against every refresh (the boot routing check drops such copies).
-export function applyKimiCodeProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyKimiCodeProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const modelRef = kimiCodingDefaultModelRef();
   return applyProviderConfigWithDefaultModels(cfg, {
     agentModels: modelRef
@@ -27,7 +27,7 @@ export function applyKimiCodeProviderConfig(cfg: EasyConfig): EasyConfig {
 }
 
 /** The connection, plus the catalogue's recommended Kimi Code model as the agent default. */
-export function applyKimiCodeConfig(cfg: EasyConfig): EasyConfig {
+export function applyKimiCodeConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const next = applyKimiCodeProviderConfig(cfg);
   const modelRef = kimiCodingDefaultModelRef();
   return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;

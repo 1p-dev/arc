@@ -1,14 +1,14 @@
-import { loadConfig, type EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import { generateSecureUuid } from "easy/plugin-sdk/infra-runtime";
-import { normalizePollInput, type PollInput } from "easy/plugin-sdk/media-runtime";
-import { loadWebMedia } from "easy/plugin-sdk/media-runtime";
-import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
-import { getChildLogger } from "easy/plugin-sdk/text-runtime";
-import { redactIdentifier } from "easy/plugin-sdk/text-runtime";
-import { convertMarkdownTables } from "easy/plugin-sdk/text-runtime";
-import { markdownToWhatsApp } from "easy/plugin-sdk/text-runtime";
-import { toWhatsappJid } from "easy/plugin-sdk/text-runtime";
+import { loadConfig, type PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { resolveMarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
+import { generateSecureUuid } from "player-one/plugin-sdk/infra-runtime";
+import { normalizePollInput, type PollInput } from "player-one/plugin-sdk/media-runtime";
+import { loadWebMedia } from "player-one/plugin-sdk/media-runtime";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
+import { getChildLogger } from "player-one/plugin-sdk/text-runtime";
+import { redactIdentifier } from "player-one/plugin-sdk/text-runtime";
+import { convertMarkdownTables } from "player-one/plugin-sdk/text-runtime";
+import { markdownToWhatsApp } from "player-one/plugin-sdk/text-runtime";
+import { toWhatsappJid } from "player-one/plugin-sdk/text-runtime";
 import { resolveWhatsAppAccount, resolveWhatsAppMediaMaxBytes } from "./accounts.js";
 import { type ActiveWebSendOptions, requireActiveWebListener } from "./active-listener.js";
 
@@ -19,7 +19,7 @@ export async function sendMessageWhatsApp(
   body: string,
   options: {
     verbose: boolean;
-    cfg?: EasyConfig;
+    cfg?: PlayerOneConfig;
     mediaUrl?: string;
     mediaLocalRoots?: readonly string[];
     gifPlayback?: boolean;
@@ -152,7 +152,7 @@ export async function sendReactionWhatsApp(
 export async function sendPollWhatsApp(
   to: string,
   poll: PollInput,
-  options: { verbose: boolean; accountId?: string; cfg?: EasyConfig },
+  options: { verbose: boolean; accountId?: string; cfg?: PlayerOneConfig },
 ): Promise<{ messageId: string; toJid: string }> {
   const correlationId = generateSecureUuid();
   const startedAt = Date.now();

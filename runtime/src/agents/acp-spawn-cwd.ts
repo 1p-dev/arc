@@ -57,7 +57,7 @@ async function mkdirBounded(target: string): Promise<void> {
 
 /**
  * Ensure the requested ACP spawn working directory exists BEFORE any session
- * state is created. Easy instances are the user's own computer, so a missing
+ * state is created. Player One instances are the user's own computer, so a missing
  * directory is created (recursively) rather than rejected. A directory that
  * cannot be created returns a plain, actionable error; previously the missing
  * path leaked into runtime-principal provisioning and surfaced as a misleading

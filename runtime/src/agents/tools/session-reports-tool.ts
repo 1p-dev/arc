@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import { type EasyConfig, loadConfig } from "../../config/config.js";
+import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { jsonUtf8Bytes } from "../../infra/json-utf8-bytes.js";
 import { redactSensitiveText } from "../../logging/redact.js";
@@ -83,7 +83,7 @@ function capReports(reports: SessionReport[]): {
 export function createSessionReportsTool(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   callGateway?: GatewayCaller;
 }): AnyAgentTool {
   return {

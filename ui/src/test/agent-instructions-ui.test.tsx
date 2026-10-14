@@ -99,7 +99,7 @@ describe("InstructionsEditor", () => {
         <InstructionsEditor
           target={{ scope: "site" }}
           surfaceLabel="Agents › All agents"
-          description="Instructions in ALL-AGENTS.md are loaded for every agent on this Easy site, on every turn."
+          description="Instructions in ALL-AGENTS.md are loaded for every agent on this Player One site, on every turn."
         />
       </MemoryRouter>,
     );
@@ -274,7 +274,7 @@ describe("InstructionsEditor", () => {
           <InstructionsEditor
             target={{ scope: "site" }}
             surfaceLabel="Agents › All agents"
-            description="Instructions in ALL-AGENTS.md are loaded for every agent on this Easy site, on every turn."
+            description="Instructions in ALL-AGENTS.md are loaded for every agent on this Player One site, on every turn."
           />
         </MemoryRouter>,
       );

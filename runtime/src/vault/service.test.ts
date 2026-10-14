@@ -435,7 +435,7 @@ describe("vault service", () => {
       projectId: "project-a",
       principalType: "agent",
       principalId: "worker-a",
-      consumer: "easy-use",
+      consumer: "player-one-use",
       purpose: "read charges",
       policy: httpUsePolicy,
     });
@@ -444,8 +444,8 @@ describe("vault service", () => {
         workerContext({ consumer: "exec", purpose: "select approved binding" }),
         binding.id,
       ),
-    ).resolves.toMatchObject({ id: binding.id, consumer: "easy-use", purpose: "read charges" });
-    const context = workerContext({ consumer: "easy-use", purpose: "read charges" });
+    ).resolves.toMatchObject({ id: binding.id, consumer: "player-one-use", purpose: "read charges" });
+    const context = workerContext({ consumer: "player-one-use", purpose: "read charges" });
     const opened = await service.openUseSession(context, { bindingId: binding.id });
     expect(JSON.stringify(opened)).not.toContain("broker-only-value");
 
@@ -488,11 +488,11 @@ describe("vault service", () => {
       projectId: "project-a",
       principalType: "agent",
       principalId: "worker-a",
-      consumer: "easy-use",
+      consumer: "player-one-use",
       purpose: "read charges",
       policy: httpUsePolicy,
     });
-    const context = workerContext({ consumer: "easy-use", purpose: "read charges" });
+    const context = workerContext({ consumer: "player-one-use", purpose: "read charges" });
     const opened = await service.openUseSession(context, { bindingId: binding.id });
 
     await expect(
@@ -523,7 +523,7 @@ describe("vault service", () => {
       principalId: "worker-a",
       actions: ["discover", "use"],
     });
-    const context = workerContext({ consumer: "easy-use", purpose: "read charges" });
+    const context = workerContext({ consumer: "player-one-use", purpose: "read charges" });
     const first = await service.requestUse(context, {
       itemId: item.id,
       policy: httpUsePolicy,

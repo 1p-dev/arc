@@ -18,10 +18,10 @@ interface GlobalHarnessState {
 
 function globalHarnessState(): GlobalHarnessState {
   const globals = globalThis as typeof globalThis & {
-    __easyTestHarnessProvider?: GlobalHarnessState;
+    __playerOneTestHarnessProvider?: GlobalHarnessState;
   };
-  globals.__easyTestHarnessProvider ??= {};
-  return globals.__easyTestHarnessProvider;
+  globals.__playerOneTestHarnessProvider ??= {};
+  return globals.__playerOneTestHarnessProvider;
 }
 
 export function ensureTestHarnessServerStarted(): TestHarnessServerHandle | undefined {
@@ -87,7 +87,7 @@ export function buildTestHarnessProviderConfig(port: number = resolveTestHarness
     compat: model.compat,
   })) as NonNullable<ProviderConfigInput["models"]>;
   return {
-    name: "Easy Test Harness",
+    name: "Player One Test Harness",
     baseUrl: testHarnessBaseUrl("openai-completions", port),
     api: "openai-completions",
     apiKey: TEST_HARNESS_API_KEY, // secret-scan-ok: inert loopback fixture

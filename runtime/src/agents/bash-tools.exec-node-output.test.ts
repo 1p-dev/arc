@@ -1,4 +1,4 @@
-// The three limits an Easy Rider run has to keep apart: what the computer is
+// The three limits a Sidekick run has to keep apart: what the computer is
 // told to cap the run at, what the result shows, and what stays pageable.
 // Conflating the first two is the defect this module was written to end -- a
 // small `maxOutput` used to make the computer discard the rest at the source,
@@ -17,7 +17,7 @@ import {
   splitShownBudget,
 } from "./bash-tools.exec-node-output.js";
 
-const ENV_KEYS = ["EASY_NODE_OUTPUT_CHARS", "EASY_NODE_RETAIN_CHARS", "EASY_NODE_RETAIN_MS"] as const;
+const ENV_KEYS = ["PLAYER_ONE_NODE_OUTPUT_CHARS", "PLAYER_ONE_NODE_RETAIN_CHARS", "PLAYER_ONE_NODE_RETAIN_MS"] as const;
 
 afterEach(() => {
   for (const key of ENV_KEYS) {
@@ -34,8 +34,8 @@ describe("resolveNodeOutputLimits", () => {
   });
 
   it("takes config over environment, and environment over the defaults", () => {
-    process.env.EASY_NODE_OUTPUT_CHARS = "4000";
-    process.env.EASY_NODE_RETAIN_MS = "120000";
+    process.env.PLAYER_ONE_NODE_OUTPUT_CHARS = "4000";
+    process.env.PLAYER_ONE_NODE_RETAIN_MS = "120000";
     expect(resolveNodeOutputLimits().shownChars).toBe(4_000);
     expect(resolveNodeOutputLimits().retainMs).toBe(120_000);
     expect(resolveNodeOutputLimits({ defaultOutputChars: 9_000 }).shownChars).toBe(9_000);

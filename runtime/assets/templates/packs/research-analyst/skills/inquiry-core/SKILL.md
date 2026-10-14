@@ -1,7 +1,7 @@
 ---
 name: inquiry-core
 description: "The always-applies research operating method — the evidence gates, fact/inference discipline, confidence calibration, and order every brief runs on, plus the router to the branch PEKs."
-metadata: {"easy": {"emoji": "🔬", "always": false}}
+metadata: {"player-one": {"emoji": "🔬", "always": false}}
 disable-model-invocation: true
 ---
 

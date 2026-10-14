@@ -245,7 +245,7 @@ describe("sanitizeSessionHistory", () => {
         content: "[system] Superseded voice start",
         timestamp: nextTimestamp(),
         provenance: { kind: "internal_system" },
-        openclawSystem: {
+        playerOneSystem: {
           type: "mode-change",
           severity: "info",
           rollupKey: "voice:call-state",
@@ -254,7 +254,7 @@ describe("sanitizeSessionHistory", () => {
       },
       {
         ...makeAssistantMessage([{ type: "text", text: "Superseded hidden prime reply" }]),
-        openclawDisplay: {
+        playerOneDisplay: {
           hidden: true,
           reason: "internal-system-entry-turn",
         },
@@ -264,7 +264,7 @@ describe("sanitizeSessionHistory", () => {
         content: "[system] Current voice end",
         timestamp: nextTimestamp(),
         provenance: { kind: "internal_system" },
-        openclawSystem: {
+        playerOneSystem: {
           type: "mode-change",
           severity: "info",
           rollupKey: "voice:call-state",
@@ -279,7 +279,7 @@ describe("sanitizeSessionHistory", () => {
     expect(result[0]?.role).toBe("user");
     // Stripping display metadata is unchanged -- that is transport hygiene, not
     // a history mutation.
-    expect(result).not.toContainEqual(expect.objectContaining({ openclawDisplay: expect.anything() }));
+    expect(result).not.toContainEqual(expect.objectContaining({ playerOneDisplay: expect.anything() }));
     // ...but the earlier state and its hidden reply are both still present.
     expect(JSON.stringify(result)).toContain("Superseded voice start");
     expect(JSON.stringify(result)).toContain("Superseded hidden prime reply");

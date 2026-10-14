@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { isSamePath } from "../../canon/paths.js";
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import type { FlowdownPrebuildReadinessRecord } from "../../orchestration/types.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { verifyFlowdownPrebuildReadinessRecord } from "./operator-preflight.js";

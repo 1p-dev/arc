@@ -97,7 +97,7 @@ describe("email webhook handler", () => {
   it("refuses a request with no token, and one with the wrong token", async () => {
     process.env.EMAIL_HOOK_SECRET = "s3cret-value"; // secret-scan-ok -- test fixture
     const route = handler({ type: "env", name: "EMAIL_HOOK_SECRET" });
-    const cases: Record<string, string>[] = [{}, { "x-easy-email-token": "wrong" }];
+    const cases: Record<string, string>[] = [{}, { "x-player-one-email-token": "wrong" }];
     for (const headers of cases) {
       const res = response();
       await route(request({ body: RAW, headers }), res);
@@ -111,7 +111,7 @@ describe("email webhook handler", () => {
     const route = handler({ type: "env", name: "EMAIL_HOOK_SECRET" });
 
     const headerRes = response();
-    await route(request({ body: RAW, headers: { "x-easy-email-token": "s3cret-value" } }), headerRes);
+    await route(request({ body: RAW, headers: { "x-player-one-email-token": "s3cret-value" } }), headerRes);
     expect(headerRes.statusCode).toBe(200);
     expect(JSON.parse(headerRes.body)).toMatchObject({ accountId: "support", outcome: "accept" });
 
@@ -133,7 +133,7 @@ describe("email webhook handler", () => {
     } as unknown as InboundOutcome);
     const res = response();
     await handler({ type: "env", name: "EMAIL_HOOK_SECRET" })(
-      request({ body: RAW, headers: { "x-easy-email-token": "s3cret-value" } }),
+      request({ body: RAW, headers: { "x-player-one-email-token": "s3cret-value" } }),
       res,
     );
     expect(res.statusCode).toBe(200);
@@ -156,7 +156,7 @@ describe("email webhook handler", () => {
       log,
     });
     const res = response();
-    await route(request({ body: RAW, headers: { "x-easy-email-token": "s3cret-value" } }), res);
+    await route(request({ body: RAW, headers: { "x-player-one-email-token": "s3cret-value" } }), res);
     // The caller that signed the request still gets the whole reason back.
     expect(JSON.parse(res.body).reason).toContain("eve@example.net");
     const logged = log.mock.calls.map((call) => call[0]).join("\n");
@@ -165,7 +165,7 @@ describe("email webhook handler", () => {
     expect(logged).not.toMatch(/(?:eve|mallory)@/);
 
     ingest.mockRejectedValue(new Error("route refused for bob@example.net"));
-    await route(request({ body: RAW, headers: { "x-easy-email-token": "s3cret-value" } }), response());
+    await route(request({ body: RAW, headers: { "x-player-one-email-token": "s3cret-value" } }), response());
     expect(log.mock.calls.at(-1)?.[0]).toContain("ingest failed account=support: route refused for *@example.net");
   });
 
@@ -178,7 +178,7 @@ describe("email webhook handler", () => {
     expect(getRes.statusCode).toBe(405);
 
     const emptyRes = response();
-    await route(request({ body: "", headers: { "x-easy-email-token": "s3cret-value" } }), emptyRes);
+    await route(request({ body: "", headers: { "x-player-one-email-token": "s3cret-value" } }), emptyRes);
     expect(emptyRes.statusCode).toBe(400);
     expect(ingest).not.toHaveBeenCalled();
   });

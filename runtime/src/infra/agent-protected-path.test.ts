@@ -7,7 +7,7 @@ import {
   createAgentProtectedPathPolicy,
   registerAgentProtectedPath,
 } from "./agent-protected-path.js";
-import { resolveManagedEasyTmpDir } from "./managed-temp.js";
+import { resolveManagedPlayerOneTmpDir } from "./managed-temp.js";
 
 describe("agent protected path policy", () => {
   let root = "";
@@ -18,7 +18,7 @@ describe("agent protected path policy", () => {
   let env: NodeJS.ProcessEnv;
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-agent-protected-path-"));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-protected-path-"));
     homeDir = path.join(root, "home");
     stateDir = path.join(root, "state");
     workspaceDir = path.join(stateDir, "workspace");
@@ -31,11 +31,11 @@ describe("agent protected path policy", () => {
     env = {
       HOME: homeDir,
       USERPROFILE: homeDir,
-      EASY_STATE_DIR: stateDir,
-      EASY_CONFIG_PATH: path.join(externalDir, "gateway.json"),
-      EASY_OAUTH_DIR: path.join(externalDir, "oauth"),
-      EASY_VAULT_KEY_FILE: path.join(externalDir, "vault-key.json"),
-      EASY_TEST_FAST: "1",
+      PLAYER_ONE_STATE_DIR: stateDir,
+      PLAYER_ONE_CONFIG_PATH: path.join(externalDir, "gateway.json"),
+      PLAYER_ONE_OAUTH_DIR: path.join(externalDir, "oauth"),
+      PLAYER_ONE_VAULT_KEY_FILE: path.join(externalDir, "vault-key.json"),
+      PLAYER_ONE_TEST_FAST: "1",
     };
   });
 
@@ -77,11 +77,11 @@ describe("agent protected path policy", () => {
   });
 
   it.each([
-    ["gateway config", () => path.join(stateDir, "openclaw.json")],
+    ["gateway config", () => path.join(stateDir, "1p.json")],
     ["vault database", () => path.join(stateDir, "vault.db")],
     ["provider store", () => path.join(stateDir, "providers.db")],
     ["session store", () => path.join(stateDir, "sessions.db")],
-    ["gateway data store", () => path.join(stateDir, "easy.db")],
+    ["gateway data store", () => path.join(stateDir, "1p.db")],
     ["model routing store", () => path.join(stateDir, "routing.db")],
     ["team chat store", () => path.join(stateDir, "team-chat.db")],
     ["orchestration store", () => path.join(stateDir, "jobs", "orchestration.db")],
@@ -89,10 +89,10 @@ describe("agent protected path policy", () => {
     ["OAuth store", () => path.join(externalDir, "oauth", "oauth.json")],
     ["explicit config", () => path.join(externalDir, "gateway.json")],
     ["explicit vault key", () => path.join(externalDir, "vault-key.json")],
-    ["canonical auth store", () => path.join(homeDir, ".openclaw", "agents", "default", "agent", "auth-profiles.json")],
+    ["canonical auth store", () => path.join(homeDir, ".1p", "agents", "default", "agent", "auth-profiles.json")],
     [
-      "canonical auth store under ~/.easy",
-      () => path.join(homeDir, ".easy", "agents", "default", "agent", "auth-profiles.json"),
+      "canonical auth store under ~/.1p",
+      () => path.join(homeDir, ".1p", "agents", "default", "agent", "auth-profiles.json"),
     ],
     ["paired devices", () => path.join(stateDir, "devices", "paired.json")],
     ["pending device pairings", () => path.join(stateDir, "devices", "pending.json")],
@@ -102,19 +102,19 @@ describe("agent protected path policy", () => {
     ["paired nodes", () => path.join(stateDir, "nodes", "paired.json")],
     ["hosting registry", () => path.join(stateDir, "site-mounts.json")],
     ["state environment file", () => path.join(stateDir, ".env")],
-    ["config home environment file", () => path.join(homeDir, ".easy", ".env")],
+    ["config home environment file", () => path.join(homeDir, ".1p", ".env")],
     ["workspace sync credentials", () => path.join(stateDir, "rclone", "rclone.conf")],
     ["backup parts", () => path.join(stateDir, "jobs", "backups", "exports", "e1", "export-e1-part-001.zip")],
     ["restore uploads", () => path.join(stateDir, "jobs", "backups", "imports", "i1", ".incoming", "u1.part")],
-    ["backup working copies", () => path.join(stateDir, "jobs", "backups", "tmp", "instance-1", "rows-easy.db")],
-    ["restore staging in the state dir", () => path.join(stateDir, ".restore", "i1", "state", "easy.db")],
+    ["backup working copies", () => path.join(stateDir, "jobs", "backups", "tmp", "instance-1", "rows-1p.db")],
+    ["restore staging in the state dir", () => path.join(stateDir, ".restore", "i1", "state", "1p.db")],
     ["restore journal", () => path.join(stateDir, ".restore", "pending.json")],
-    ["restore staging in ~/.easy", () => path.join(homeDir, ".easy", ".restore", "i1", "home", "x.json")],
-    ["restore staging in ~/.openclaw", () => path.join(homeDir, ".openclaw", ".restore", "i1", "home", "x.json")],
+    ["restore staging in ~/.1p", () => path.join(homeDir, ".1p", ".restore", "i1", "home", "x.json")],
+    ["restore staging in ~/.1p", () => path.join(homeDir, ".1p", ".restore", "i1", "home", "x.json")],
     // The real managed temp root: a name of this test's own, so nothing another run left can answer for it.
     [
       "upload sessions",
-      () => path.join(resolveManagedEasyTmpDir(), "workspace-uploads", `${path.basename(root)}.json`),
+      () => path.join(resolveManagedPlayerOneTmpDir(), "workspace-uploads", `${path.basename(root)}.json`),
     ],
   ])("blocks missing and existing %s paths", async (_label, resolveTarget) => {
     const policy = createPolicy();
@@ -228,7 +228,7 @@ describe("agent protected path policy", () => {
 
   it("applies broker and future store registrations to existing policy instances", async () => {
     const policy = createPolicy();
-    const brokerRoot = path.join(root, "run", "easy-vault");
+    const brokerRoot = path.join(root, "run", "player-one-vault");
     const unregister = registerAgentProtectedPath({
       path: brokerRoot,
       kind: "tree",

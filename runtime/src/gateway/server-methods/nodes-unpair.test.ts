@@ -17,7 +17,7 @@ vi.mock("../node-connection-teardown.js", () => ({
 
 import { nodeUnpairHandlers } from "./nodes-unpair.js";
 
-const DEVICE_ID = "rider-device-1";
+const DEVICE_ID = "sidekick-device-1";
 
 function createContext() {
   return {
@@ -42,7 +42,7 @@ async function callUnpairSelf(params: Record<string, unknown>, client: unknown) 
   return { context, respond };
 }
 
-function riderClient() {
+function sidekickClient() {
   return { connId: "conn-1", connect: { device: { id: DEVICE_ID }, role: "node" } };
 }
 
@@ -62,14 +62,14 @@ describe("node.unpair.self", () => {
   });
 
   it("removes the calling connection's own device without revoking it", async () => {
-    const { respond } = await callUnpairSelf({}, riderClient());
+    const { respond } = await callUnpairSelf({}, sidekickClient());
 
     expect(mocks.removePairedDevice).toHaveBeenCalledWith(DEVICE_ID, undefined, { revoke: false });
     expect(respond).toHaveBeenCalledWith(true, { deviceId: DEVICE_ID, removed: true, revoked: false }, undefined);
   });
 
   it("drops the node registry entry and closes the socket normally after replying", async () => {
-    const { context, respond } = await callUnpairSelf({}, riderClient());
+    const { context, respond } = await callUnpairSelf({}, sidekickClient());
 
     expect(mocks.teardownNodeConnection).toHaveBeenCalledWith(
       expect.objectContaining({ connId: "conn-1", nodeRegistry: context.nodeRegistry }),
@@ -85,14 +85,14 @@ describe("node.unpair.self", () => {
   it("still answers and closes when the pairing was already gone", async () => {
     mocks.removePairedDevice.mockResolvedValue(null);
 
-    const { context, respond } = await callUnpairSelf({}, riderClient());
+    const { context, respond } = await callUnpairSelf({}, sidekickClient());
 
     expect(respond).toHaveBeenCalledWith(true, { deviceId: DEVICE_ID, removed: false, revoked: false }, undefined);
     expect(context.closeDeviceConnections).toHaveBeenCalledWith(DEVICE_ID, 1000, "device unpaired");
   });
 
   it("takes no parameters, so it can never name another computer", async () => {
-    const { context, respond } = await callUnpairSelf({ deviceId: "someone-elses-device" }, riderClient());
+    const { context, respond } = await callUnpairSelf({ deviceId: "someone-elses-device" }, sidekickClient());
 
     expect(mocks.removePairedDevice).not.toHaveBeenCalled();
     expect(context.closeDeviceConnections).not.toHaveBeenCalled();

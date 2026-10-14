@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ConversationRef } from "../../infra/outbound/session-binding-service.js";
 import type { ResolvedAgentRoute } from "../../routing/resolve-route.js";
 import { deriveLastRoutePolicy } from "../../routing/resolve-route.js";
@@ -39,7 +39,7 @@ function resolveConfiguredBindingConversationRef(params: ConfiguredBindingRouteC
 
 export function resolveConfiguredBindingRoute(
   params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     route: ResolvedAgentRoute;
   } & ConfiguredBindingRouteConversationInput,
 ): ConfiguredBindingRouteResult {
@@ -104,7 +104,7 @@ function rebindDirectMessageSessionKey(sessionKey: string, agentId: string): str
 }
 
 export async function ensureConfiguredBindingRouteReady(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   bindingResolution: ConfiguredBindingResolution | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   return await ensureConfiguredBindingTargetReady(params);

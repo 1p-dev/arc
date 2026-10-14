@@ -16,7 +16,7 @@ import {
   resolveControlUiLinks,
 } from "../commands/onboard-helpers.js";
 import type { OnboardOptions } from "../commands/onboard-types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { describeGatewayServiceRestart, resolveGatewayService } from "../daemon/service.js";
 import { isSystemdUserServiceAvailable } from "../daemon/systemd.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -32,8 +32,8 @@ import type { GatewayWizardSettings, WizardFlow } from "./setup.types.js";
 type FinalizeOnboardingOptions = {
   flow: WizardFlow;
   opts: OnboardOptions;
-  baseConfig: EasyConfig;
-  nextConfig: EasyConfig;
+  baseConfig: PlayerOneConfig;
+  nextConfig: PlayerOneConfig;
   workspaceDir: string;
   settings: GatewayWizardSettings;
   prompter: WizardPrompter;
@@ -317,10 +317,10 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
     await prompter.note(
       [
         "Gateway token: shared auth for the Gateway + Control UI.",
-        "Stored in: ~/.openclaw/openclaw.json (gateway.auth.token) or EASY_GATEWAY_TOKEN.",
-        `View token: ${formatCliCommand("openclaw config get gateway.auth.token")}`,
+        "Stored in: ~/.1p/1p.json (gateway.auth.token) or PLAYER_ONE_GATEWAY_TOKEN.",
+        `View token: ${formatCliCommand("1p config get gateway.auth.token")}`,
         "Web UI keeps dashboard URL tokens in memory for the current tab and strips them from the URL after load.",
-        `Open the dashboard anytime: ${formatCliCommand("openclaw dashboard --no-open")}`,
+        `Open the dashboard anytime: ${formatCliCommand("1p dashboard --no-open")}`,
         "If prompted: paste the token into Control UI settings (or use the tokenized dashboard URL).",
       ].join("\n"),
       "Token",
@@ -369,8 +369,8 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
         [
           `Dashboard link (with token): ${authedUrl}`,
           controlUiOpened
-            ? "Opened in your browser. Keep that tab to control Easy."
-            : "Copy/paste this URL in a browser on this machine to control Easy.",
+            ? "Opened in your browser. Keep that tab to control Player One."
+            : "Copy/paste this URL in a browser on this machine to control Player One.",
           controlUiOpenHint,
         ]
           .filter(Boolean)
@@ -378,7 +378,7 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
         "Dashboard ready",
       );
     } else {
-      await prompter.note(`When you're ready: ${formatCliCommand("openclaw dashboard --no-open")}`, "Later");
+      await prompter.note(`When you're ready: ${formatCliCommand("1p dashboard --no-open")}`, "Later");
     }
   } else if (opts.skipUi) {
     await prompter.note("Skipping Control UI/TUI prompts.", "Control UI");
@@ -421,8 +421,8 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
       [
         `Dashboard link (with token): ${authedUrl}`,
         controlUiOpened
-          ? "Opened in your browser. Keep that tab to control Easy."
-          : "Copy/paste this URL in a browser on this machine to control Easy.",
+          ? "Opened in your browser. Keep that tab to control Player One."
+          : "Copy/paste this URL in a browser on this machine to control Player One.",
         controlUiOpenHint,
       ]
         .filter(Boolean)
@@ -454,7 +454,7 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
         [
           `Web search provider ${label} is selected but unavailable under the current plugin policy.`,
           "web_search will not work until the provider is re-enabled or a different provider is selected.",
-          `  ${formatCliCommand("openclaw configure --section web")}`,
+          `  ${formatCliCommand("1p configure --section web")}`,
           "",
           "Docs: https://docs.openclaw.ai/tools/web",
         ].join("\n"),
@@ -476,7 +476,7 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
         [
           `Provider ${label} is selected but no API key was found.`,
           "web_search will not work until a key is added.",
-          `  ${formatCliCommand("openclaw configure --section web")}`,
+          `  ${formatCliCommand("1p configure --section web")}`,
           "",
           `Get your key at: ${entry?.signupUrl ?? "https://docs.openclaw.ai/tools/web"}`,
           "Docs: https://docs.openclaw.ai/tools/web",
@@ -487,7 +487,7 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
       await prompter.note(
         [
           `Web search (${label}) is configured but disabled.`,
-          `Re-enable: ${formatCliCommand("openclaw configure --section web")}`,
+          `Re-enable: ${formatCliCommand("1p configure --section web")}`,
           "",
           "Docs: https://docs.openclaw.ai/tools/web",
         ].join("\n"),
@@ -511,7 +511,7 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
       await prompter.note(
         [
           "Web search was skipped. You can enable it later:",
-          `  ${formatCliCommand("openclaw configure --section web")}`,
+          `  ${formatCliCommand("1p configure --section web")}`,
           "",
           "Docs: https://docs.openclaw.ai/tools/web",
         ].join("\n"),
@@ -524,10 +524,10 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
 
   await prompter.outro(
     controlUiOpened
-      ? "Onboarding complete. Dashboard opened; keep that tab to control Easy."
+      ? "Onboarding complete. Dashboard opened; keep that tab to control Player One."
       : seededInBackground
         ? "Onboarding complete. Web UI seeded in the background; open it anytime with the dashboard link above."
-        : "Onboarding complete. Use the dashboard link above to control Easy.",
+        : "Onboarding complete. Use the dashboard link above to control Player One.",
   );
 
   return { launchedTui };

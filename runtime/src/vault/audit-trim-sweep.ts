@@ -214,7 +214,7 @@ interface SweepSlot {
   conversion: WeakMap<object, { failed?: boolean; skipLogged?: boolean }>;
 }
 
-const SLOT = Symbol.for("easy.vault.audit-trim-sweep");
+const SLOT = Symbol.for("player-one.vault.audit-trim-sweep");
 
 function slot(): SweepSlot {
   return resolveGlobalSingleton<SweepSlot>(SLOT, () => ({

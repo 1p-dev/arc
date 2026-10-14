@@ -1,7 +1,7 @@
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
-import { listCombinedAccountIds } from "easy/plugin-sdk/account-resolution";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { hasConfiguredSecretInput, normalizeSecretInputString } from "easy/plugin-sdk/secret-input";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "player-one/plugin-sdk/account-id";
+import { listCombinedAccountIds } from "player-one/plugin-sdk/account-resolution";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { hasConfiguredSecretInput, normalizeSecretInputString } from "player-one/plugin-sdk/secret-input";
 import { mergeDiscordAccountConfig, resolveDiscordAccountConfig } from "./accounts.js";
 import type { DiscordAccountConfig } from "./runtime-api.js";
 import { resolveDiscordToken } from "./token.js";
@@ -39,7 +39,7 @@ function inspectConfiguredToken(value: unknown): {
   return null;
 }
 
-export function listDiscordSetupAccountIds(cfg: EasyConfig): string[] {
+export function listDiscordSetupAccountIds(cfg: PlayerOneConfig): string[] {
   const accounts = cfg.channels?.discord?.accounts;
   return listCombinedAccountIds({
     configuredAccountIds:
@@ -50,11 +50,11 @@ export function listDiscordSetupAccountIds(cfg: EasyConfig): string[] {
   });
 }
 
-export function resolveDefaultDiscordSetupAccountId(cfg: EasyConfig): string {
+export function resolveDefaultDiscordSetupAccountId(cfg: PlayerOneConfig): string {
   return listDiscordSetupAccountIds(cfg)[0] ?? DEFAULT_ACCOUNT_ID;
 }
 
-export function resolveDiscordSetupAccountConfig(params: { cfg: EasyConfig; accountId?: string | null }): {
+export function resolveDiscordSetupAccountConfig(params: { cfg: PlayerOneConfig; accountId?: string | null }): {
   accountId: string;
   config: DiscordAccountConfig;
 } {
@@ -66,7 +66,7 @@ export function resolveDiscordSetupAccountConfig(params: { cfg: EasyConfig; acco
 }
 
 export function inspectDiscordSetupAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }): InspectedDiscordSetupAccount {
   const { accountId, config } = resolveDiscordSetupAccountConfig(params);

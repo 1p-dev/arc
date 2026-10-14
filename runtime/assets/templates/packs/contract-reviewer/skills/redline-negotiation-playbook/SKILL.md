@@ -2,7 +2,7 @@
 name: redline-negotiation-playbook
 description: "Turns a flag into a move — the standard/fallback/walk-away ladder per clause, give-get concession trading, Track-Changes etiquette, rationale-in-comment, and blackline version compare. Load when the review shifts from spotting risk to proposing and exchanging redlines."
 parent: redline-core
-metadata: {"easy": {"emoji": "✍️", "always": false}}
+metadata: {"player-one": {"emoji": "✍️", "always": false}}
 disable-model-invocation: true
 ---
 

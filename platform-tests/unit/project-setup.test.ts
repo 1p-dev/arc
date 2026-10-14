@@ -13,11 +13,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  closeEasyDb,
-  getEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+  closePlayerOneDb,
+  getPlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   DEFAULT_PROJECT_ID,
   createProject,
@@ -26,7 +26,7 @@ import {
   listProjects,
   setProjectLink,
   setProjectDefaultWorkspace,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import {
   canonicalProjectWorkspacePath,
   createProvisionedProject,
@@ -53,14 +53,14 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "project-setup-"));
   previousWorkspaceBase = process.env.WORKSPACE_BASE_PATH;
   process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
+  closePlayerOneDb();
   closeDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setDbPathForTests(null);
   if (previousWorkspaceBase === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = previousWorkspaceBase;
@@ -267,7 +267,7 @@ describe("Project default Workspace provisioning", () => {
         compatibilityFailures.push(error);
       },
     });
-    getEasyDb().exec(`
+    getPlayerOneDb().exec(`
       CREATE TRIGGER reject_project_workspace_link
       BEFORE INSERT ON project_links
       WHEN NEW.entity_type = 'workspace'
@@ -298,7 +298,7 @@ describe("Project default Workspace provisioning", () => {
     const localPath = join(directory, "workspaces", "projects", retained!.id);
     expect(await workspaceFindByLocalPath(localPath)).not.toBeNull();
 
-    getEasyDb().exec("DROP TRIGGER reject_project_workspace_link");
+    getPlayerOneDb().exec("DROP TRIGGER reject_project_workspace_link");
     getDb().exec("DROP TRIGGER reject_project_workspace_cleanup");
 
     const reconciled = await ensureProjectDefaults();
@@ -313,7 +313,7 @@ describe("Project default Workspace provisioning", () => {
     const markerPath = join(localPath, "operator-file.txt");
     mkdirSync(localPath, { recursive: true });
     writeFileSync(markerPath, "keep me");
-    getEasyDb().exec(`
+    getPlayerOneDb().exec(`
       CREATE TRIGGER reject_project_workspace_link
       BEFORE INSERT ON project_links
       WHEN NEW.entity_type = 'workspace'
@@ -383,7 +383,7 @@ describe("Project default Workspace provisioning", () => {
   it("reports invalid non-null defaults without replacing them on repeated reconciliation", async () => {
     const stale = createProject({ name: "Broken stale" });
     const seedLegacyDefault = (projectId: string, workspaceId: string) => {
-      getEasyDb()
+      getPlayerOneDb()
         .prepare("UPDATE projects SET default_workspace_id = ? WHERE id = ?")
         .run(workspaceId, projectId);
     };

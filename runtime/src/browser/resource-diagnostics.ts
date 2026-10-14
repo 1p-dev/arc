@@ -13,7 +13,7 @@ import {
 } from "./chrome-mcp-orphans.js";
 import { listRecentBrowserSessionReleases, type BrowserSessionRelease } from "./chrome-mcp-sweeper.js";
 import { listChromeMcpSessions, type ChromeMcpSessionInfo } from "./chrome-mcp.js";
-import { resolveEasyUserDataDir } from "./chrome.js";
+import { resolvePlayerOneUserDataDir } from "./chrome.js";
 import { resolveBrowserConfig, resolveProfile } from "./config.js";
 import { getVisualBrowserBackendsRevision, listVisualBrowserProcessOwners } from "./visual-browser-registry.js";
 
@@ -30,7 +30,7 @@ export type BrowserResourceSession = {
 export type BrowserProcessResources = {
   /** Whether the host exposed a trustworthy full process inventory. */
   available: boolean;
-  /** Ownership-proved Easy-managed Chrome and transport processes. */
+  /** Ownership-proved Player One-managed Chrome and transport processes. */
   count: number | null;
   /** Sum of RssAnon when every counted process supplied it; otherwise unknown. */
   privateBytes: number | null;
@@ -344,7 +344,7 @@ export function readBrowserResourceDiagnostics(
       if (!profile || profile.driver !== "openclaw" || !profile.cdpIsLoopback) {
         continue;
       }
-      const resolvedUserDataDir = path.resolve(resolveEasyUserDataDir(profile.name, profile.userDataDir));
+      const resolvedUserDataDir = path.resolve(resolvePlayerOneUserDataDir(profile.name, profile.userDataDir));
       if (!isInsideDirectory(managedRoot, resolvedUserDataDir)) {
         continue;
       }

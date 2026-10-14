@@ -30,7 +30,7 @@ const OLD_OPUS = "anthropic/claude-opus-5";
 const NEW_OPUS = `anthropic/${curatedSuccessor("anthropic", "claude-opus-5")}`;
 const OLD_GPT = "openai-codex/gpt-5.5";
 const NEW_GPT = `openai-codex/${curatedSuccessor("openai-codex", "gpt-5.5")}`;
-const CURRENT = "easy-dev-fake/echo-32k";
+const CURRENT = "player-one-dev-fake/echo-32k";
 
 function freshStore(): void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-superseded-"));

@@ -1,7 +1,7 @@
 /**
  * The press as the user entry records it (planning/ui-cards, seam S5):
  * `uiResponse = { uiId, round, revision, action }` on the persisted message,
- * read on the wire as `__openclaw.uiResponse`, exactly as `clientMessageId`
+ * read on the wire as `__playerOne.uiResponse`, exactly as `clientMessageId`
  * travels. The renderer derives the answered state from this and from
  * `ui.cards.get`, and the two must agree: both come from the same accepted
  * press. No imports, so the runner, the steer path and the wire projections
@@ -33,7 +33,7 @@ export function normalizeUiResponseStamp(value: unknown): UiResponseStamp | unde
   return { uiId: uiId.trim(), round: round as number, revision: revision as number, action: action.trim() };
 }
 
-/** The stamp on a persisted user message (top level) or on a wire message (`__openclaw.uiResponse`). */
+/** The stamp on a persisted user message (top level) or on a wire message (`__playerOne.uiResponse`). */
 export function readUiResponseStamp(record: unknown): UiResponseStamp | undefined {
   if (!isPlainObject(record)) {
     return undefined;
@@ -42,7 +42,7 @@ export function readUiResponseStamp(record: unknown): UiResponseStamp | undefine
   if (direct) {
     return direct;
   }
-  const wire = record.__openclaw;
+  const wire = record.__playerOne;
   return isPlainObject(wire) ? normalizeUiResponseStamp(wire.uiResponse) : undefined;
 }
 

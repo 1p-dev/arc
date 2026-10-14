@@ -15,18 +15,18 @@
  * the bodies are the plugin's and both methods keep their WRITE scope
  * (`method-scopes.ts`). The registrar took the state dir as an argument, which
  * `plugin/index.ts` filled from `api.runtime.state.resolveStateDir` -- that is
- * `config/paths.ts`'s `resolveStateDir`, and `resolveEasyStateDir` is literally
+ * `config/paths.ts`'s `resolveStateDir`, and `resolvePlayerOneStateDir` is literally
  * a call to it, so resolving through the canon here is the same directory and
  * not a behaviour change.
  */
 import { readBrandingIndex } from "../../branding/materialise.js";
-import { resolveEasyStateDir } from "../../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { readSiteSettings, toClientSettings, writeSiteSettings } from "../../platform/site-settings.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export const siteSettingsHandlers: GatewayRequestHandlers = {
   "site.settings.get": async ({ respond }) => {
-    const stateDir = resolveEasyStateDir();
+    const stateDir = resolvePlayerOneStateDir();
     try {
       const settings = await readSiteSettings(stateDir);
       respond(true, { settings: toClientSettings(settings, await readBrandingIndex(stateDir)) });
@@ -39,7 +39,7 @@ export const siteSettingsHandlers: GatewayRequestHandlers = {
   },
 
   "site.settings.set": async ({ params, respond }) => {
-    const stateDir = resolveEasyStateDir();
+    const stateDir = resolvePlayerOneStateDir();
     try {
       const next = await writeSiteSettings(stateDir, (params?.settings ?? params ?? {}) as never);
       const settings = toClientSettings(next, await readBrandingIndex(stateDir));

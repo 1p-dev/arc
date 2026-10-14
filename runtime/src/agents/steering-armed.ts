@@ -54,7 +54,7 @@ export type ArmedSteer = {
   armedAt: number;
 };
 
-const ARMED_STEER_STATE_KEY = Symbol.for("openclaw.armedMidTurnSteers");
+const ARMED_STEER_STATE_KEY = Symbol.for("player-one.armedMidTurnSteers");
 
 const state = resolveGlobalSingleton(ARMED_STEER_STATE_KEY, () => ({
   bySession: new Map<string, ArmedSteer[]>(),

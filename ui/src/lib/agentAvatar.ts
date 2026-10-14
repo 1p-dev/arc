@@ -1,6 +1,6 @@
 import type React from "react";
 import { acpHarnessAvatarUrl } from "@/lib/acp-harness";
-import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
+import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 import { generatedFacePath } from "@/lib/generated-face";
 import { PERSON_AVATAR_DATA_URI } from "@/lib/person-avatar";
 
@@ -24,12 +24,12 @@ type AgentLike = {
  */
 export const PERSON_AVATAR_URL = PERSON_AVATAR_DATA_URI;
 
-// The lead "Easy" agent (id "main") shows the brand mark rather than a
-// generated avatar. It's a transparent square SVG (src/lib/easy-mark.ts)
+// The lead "Player One" agent (id "main") shows the brand mark rather than a
+// generated avatar. It's a transparent square SVG (src/lib/player-one-mark.ts)
 // so it sits in the round avatar container and picks up whatever surface is
 // behind it. Identified by stable agent id, so a rename never loses it.
-const EASY_AGENT_ID = "main";
-const EASY_MARK_AVATAR = EASY_MARK_DATA_URI;
+const PLAYER_ONE_AGENT_ID = "main";
+const PLAYER_ONE_MARK_AVATAR = PLAYER_ONE_MARK_DATA_URI;
 
 // Module-level cache: the GatewayProvider calls `setGatewayBaseUrl(client.httpBaseUrl)`
 // once it knows where the runtime HTTP endpoint lives. Without this, relative URLs
@@ -51,10 +51,10 @@ export function setGatewayBaseUrl(url: string): void {
  */
 export function getAgentAvatarFallback(agent: AgentLike): string {
   if (agent.person) return PERSON_AVATAR_URL;
-  // The lead agent gets the Easy brand mark, not a generated face. Putting it
+  // The lead agent gets the Player One brand mark, not a generated face. Putting it
   // here (rather than only in getAgentAvatarUrl) means the onError swap lands
   // on the mark too, so a transient load hiccup never reveals a generated face.
-  if (agent.id === EASY_AGENT_ID) return EASY_MARK_AVATAR;
+  if (agent.id === PLAYER_ONE_AGENT_ID) return PLAYER_ONE_MARK_AVATAR;
   // ACP coding-harness identities (message avatars carry the harness id from
   // the session key, e.g. "claude"/"codex") show the provider's bundled brand
   // mark. Static local map, zero RPC; an uploaded custom avatar on a real
@@ -70,7 +70,7 @@ export function getAgentAvatarFallback(agent: AgentLike): string {
  * THE ONE PLACE A PICTURE REFERENCE BECOMES A URL. Data carries a bare
  * `/__avatars__/...` path (agents, imported agents, a peer's author, projects);
  * this adds the gateway's address when the page is not on the runtime's origin
- * (the dev server, the Rider panel). Nothing upstream should do it earlier: a
+ * (the dev server, the Sidekick panel). Nothing upstream should do it earlier: a
  * URL made at load time fails every check that expects a path.
  */
 export function resolveAvatarRef(ref: string | undefined | null): string | undefined {

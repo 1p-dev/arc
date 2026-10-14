@@ -8,7 +8,7 @@
 import * as fs from "node:fs";
 import * as path from "path";
 import { isSamePath, isWithin } from "../canon/paths.js";
-import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import {
   getFoldBaseUrl,
   getFoldClient,
@@ -222,7 +222,7 @@ export async function foldAttach(params: {
  * Verify-and-heal, not a blind no-op: an existing binding is CHECKED against
  * the system's current root before being trusted. A binding goes stale two
  * ways — the project was deleted externally, or the system's root moved while
- * the project kept indexing the abandoned dir (live incident: easy-support-kb,
+ * the project kept indexing the abandoned dir (live incident: player-one-support-kb,
  * re-created after its agent existed so its home changed). Stale roots are
  * relocated, dead bindings are cleared and re-attached, half-bindings (slug or
  * id missing on the row) are repaired. Throws on real Fold failures (create /
@@ -874,7 +874,7 @@ export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySys
  * binding through in one step — a plain `registerMemorySystem` would null the
  * binding, so we re-assert `fold_project_id` (and slug/url/token-var) here.
  *
- * No pause/resume of the Easy watcher is needed. Memory-system projects bind on
+ * No pause/resume of the Player One watcher is needed. Memory-system projects bind on
  * the `memory_systems` row, never `workspaces.foldProjectId`, and the
  * workspace-watcher only notifies Fold for workspace-level fold attachments
  * (and only inside the attached `foldSubdir`). So moving a memory-system

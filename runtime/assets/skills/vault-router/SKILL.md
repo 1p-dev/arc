@@ -4,7 +4,7 @@ description: "Search or load this for the Player One Vault: storing, finding or 
 tier: core
 tags: [vault, credentials, secrets, api-key, secure-note, connection, oauth, projects, legacy, migration, grants, bindings]
 metadata:
-  easy:
+  player-one:
     emoji: "🔐"
 ---
 
@@ -12,7 +12,7 @@ metadata:
 
 Vault is Player One's encrypted store for API keys, private keys, passwords, secure notes and other secret data. Values stay outside model context. Agents work with safe metadata and stable references; a usable agent/project assignment is granted once and remains valid until revoked. The agent that creates an item can use it immediately in that project.
 
-Use the path owned by the consumer. Trusted runtime integrations and connection tools keep a native reference and resolve it server-side. Agent-controlled commands use an immutable `vault:{item-id}` reference through `easy-vault`, which replaces it only for the launched child and scrubs exact secret values from output; a reference in the `exec` `env` parameter is refused rather than resolved. Ordinary use does not manually request or release a binding. A fresh random secret nobody holds yet comes from `oc_vault` `generate`, which mints it server-side with length and format requirements and returns the reference, revealing the value once at creation only when asked. Command-generated secrets enter through `exec.vaultImport`, which returns only the new reference.
+Use the path owned by the consumer. Trusted runtime integrations and connection tools keep a native reference and resolve it server-side. Agent-controlled commands use an immutable `vault:{item-id}` reference through `player-one-vault`, which replaces it only for the launched child and scrubs exact secret values from output; a reference in the `exec` `env` parameter is refused rather than resolved. Ordinary use does not manually request or release a binding. A fresh random secret nobody holds yet comes from `oc_vault` `generate`, which mints it server-side with length and format requirements and returns the reference, revealing the value once at creation only when asked. Command-generated secrets enter through `exec.vaultImport`, which returns only the new reference.
 
 | Need | Load |
 | --- | --- |

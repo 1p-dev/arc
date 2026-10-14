@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolveMatrixLegacyFlatStoragePaths } from "../../extensions/matrix/runtime-api.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { resolveLegacyMatrixFlatStoreTarget } from "./matrix-migration-config.js";
 
@@ -32,7 +32,7 @@ function resolveLegacyMatrixPaths(env: NodeJS.ProcessEnv): {
 }
 
 function resolveMatrixMigrationPlan(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
 }): MatrixLegacyStatePlan | { warning: string } | null {
   const legacy = resolveLegacyMatrixPaths(params.env);
@@ -62,7 +62,7 @@ function resolveMatrixMigrationPlan(params: {
 }
 
 export function detectLegacyMatrixState(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
 }): MatrixLegacyStatePlan | { warning: string } | null {
   return resolveMatrixMigrationPlan({
@@ -99,7 +99,7 @@ function moveLegacyPath(params: {
 }
 
 export async function autoMigrateLegacyMatrixState(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   log?: { info?: (message: string) => void; warn?: (message: string) => void };
 }): Promise<MatrixLegacyStateMigrationResult> {

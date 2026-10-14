@@ -2,7 +2,7 @@
 name: pr-ghostwriter
 parent: content-core
 description: "Writing in another person's voice — exec ghosting, op-eds, speeches, LinkedIn — so they'd attribute it publicly without a caveat."
-metadata: {"easy":{"emoji":"🖋️","always":false}}
+metadata: {"player-one":{"emoji":"🖋️","always":false}}
 disable-model-invocation: true
 ---
 

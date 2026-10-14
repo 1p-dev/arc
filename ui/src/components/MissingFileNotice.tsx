@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  * artefact whose build output was cleaned up -- and until now every one of
  * them surfaced the raw Node error:
  *
- *   ENOENT: no such file or directory, stat '/home/node/.openclaw/workspaces/…'
+ *   ENOENT: no such file or directory, stat '/home/node/.1p/workspaces/…'
  *
  * That is a stack-trace string wearing a UI. It leads with an errno nobody
  * outside systems programming reads, buries the one useful fact (which file)

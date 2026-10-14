@@ -2,7 +2,7 @@
 name: ai-integration
 parent: ai-core
 description: "Wiring models into production: streaming, retries/idempotency, structured output, RAG pipelines, and the failure modes that bite at scale."
-metadata: {"easy": {"emoji": "🔗", "always": false}}
+metadata: {"player-one": {"emoji": "🔗", "always": false}}
 disable-model-invocation: true
 ---
 

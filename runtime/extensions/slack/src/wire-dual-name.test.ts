@@ -27,14 +27,14 @@ import {
  * spellings exist. The external-arg-menu block id carries a lookup TOKEN after
  * its prefix, and the store's reader takes either prefix and the same token.
  *
- * The `openclaw_reply_buttons_N` / `openclaw_reply_select_N` block ids are the
+ * The `player_one_reply_buttons_N` / `player_one_reply_select_N` block ids are the
  * one case with no reader to widen: the confirmation rewrite matches the
  * inbound `block_id` against the blocks of the SAME inbound message, so both
  * sides always come off one wire payload and a message posted under the old
  * prefix keeps working untouched. Pinned below so that stays true.
  */
 describe("slack reply action ids", () => {
-  it("emits the Easy spelling and accepts the OpenClaw one", () => {
+  it("emits the Player One spelling and accepts the Player One one", () => {
     expect(SLACK_REPLY_BUTTON_ACTION_ID).toBe("easy:reply_button");
     expect(SLACK_REPLY_SELECT_ACTION_ID).toBe("easy:reply_select");
     expect(LEGACY_SLACK_REPLY_BUTTON_ACTION_ID).toBe("openclaw:reply_button");
@@ -47,7 +47,7 @@ describe("slack reply action ids", () => {
     }
     // Controls: a plugin's own action id is not a reply id, and neither is a
     // near miss on the prefix.
-    expect(isSlackReplyActionId("easy_cmdarg")).toBe(false);
+    expect(isSlackReplyActionId("player_one_cmdarg")).toBe(false);
     expect(isSlackReplyActionId("easy:reply_buttons")).toBe(false);
     expect(isSlackReplyActionId("")).toBe(false);
   });
@@ -79,28 +79,28 @@ describe("slack reply action ids", () => {
     expect(isSlackReplyActionId("codex:1")).toBe(false);
   });
 
-  it("renders new messages under the Easy action ids and block ids", () => {
+  it("renders new messages under the Player One action ids and block ids", () => {
     const blocks = buildSlackInteractiveBlocks({
       blocks: [
         { type: "buttons", buttons: [{ label: "Yes", value: "yes" }] },
         { type: "select", options: [{ label: "One", value: "1" }] },
       ],
     }) as Array<{ block_id?: string; elements?: Array<{ action_id?: string }> }>;
-    const buttonBlock = blocks.find((b) => b.block_id?.startsWith("easy_reply_buttons_"));
-    const selectBlock = blocks.find((b) => b.block_id?.startsWith("easy_reply_select_"));
-    expect(buttonBlock?.block_id).toBe("easy_reply_buttons_1");
-    expect(selectBlock?.block_id).toBe("easy_reply_select_1");
+    const buttonBlock = blocks.find((b) => b.block_id?.startsWith("player_one_reply_buttons_"));
+    const selectBlock = blocks.find((b) => b.block_id?.startsWith("player_one_reply_select_"));
+    expect(buttonBlock?.block_id).toBe("player_one_reply_buttons_1");
+    expect(selectBlock?.block_id).toBe("player_one_reply_select_1");
     expect(buttonBlock?.elements?.[0]?.action_id).toBe("easy:reply_button:0");
     expect(selectBlock?.elements?.[0]?.action_id).toBe("easy:reply_select");
     // Control: nothing renders the old prefix any more.
-    expect(blocks.some((b) => b.block_id?.startsWith("openclaw_"))).toBe(false);
+    expect(blocks.some((b) => b.block_id?.startsWith("player_one_"))).toBe(false);
   });
 });
 
 describe("slack external arg menu block id", () => {
-  it("emits the Easy prefix and accepts the OpenClaw one", () => {
-    expect(SLACK_EXTERNAL_ARG_MENU_PREFIX).toBe("easy_cmdarg_ext:");
-    expect(LEGACY_SLACK_EXTERNAL_ARG_MENU_PREFIX).toBe("openclaw_cmdarg_ext:");
+  it("emits the Player One prefix and accepts the Player One one", () => {
+    expect(SLACK_EXTERNAL_ARG_MENU_PREFIX).toBe("player_one_cmdarg_ext:");
+    expect(LEGACY_SLACK_EXTERNAL_ARG_MENU_PREFIX).toBe("player_one_cmdarg_ext:");
   });
 
   it("reads the same token back under either prefix", () => {
@@ -113,6 +113,6 @@ describe("slack external arg menu block id", () => {
     // which is what stops the menu becoming a lookup oracle.
     expect(store.readToken(token)).toBeUndefined();
     expect(store.readToken(`${SLACK_EXTERNAL_ARG_MENU_PREFIX}short`)).toBeUndefined();
-    expect(store.readToken(`easy_cmdarg_extra:${token}`)).toBeUndefined();
+    expect(store.readToken(`player_one_cmdarg_extra:${token}`)).toBeUndefined();
   });
 });

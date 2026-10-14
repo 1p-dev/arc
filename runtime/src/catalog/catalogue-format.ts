@@ -68,7 +68,7 @@ export type CuratedModelApi = (typeof CURATED_MODEL_APIS)[number];
  *   - `borrowed`: nothing measures this endpoint, so the row takes its model's
  *     timing on the maker's own API;
  *   - `estimate`: nothing measures the model anywhere.
- * A speed label ("Fast") or an SLA floor for a tier Easy does not use is none
+ * A speed label ("Fast") or an SLA floor for a tier Player One does not use is none
  * of these, and gives no figure.
  */
 export const SPEED_BASES = ["measured", "claim", "borrowed", "estimate"] as const;
@@ -230,7 +230,7 @@ export interface ProviderBilling {
  * The blended price the cost grade reads, in USD per 1M tokens: Artificial
  * Analysis's own blend of 7 parts cached input, 2 parts input and 1 part
  * output. It is the figure AA's pages publish, so the grade and AA agree, and
- * it fits Easy's traffic: agent turns resend a long, mostly cached prefix.
+ * it fits Player One's traffic: agent turns resend a long, mostly cached prefix.
  */
 export function blendedPricePerMillion(cost: { input: number; output: number; cacheRead: number }): number {
   return (7 * cost.cacheRead + 2 * cost.input + cost.output) / 10;
@@ -333,7 +333,7 @@ export type EmbeddingInputKind = (typeof EMBEDDING_INPUT_KINDS)[number];
  * The rates a kind row's `price` can carry, all USD. The token rates are per
  * 1M tokens of what they name; `perMinute` and `perHour` are per minute or hour
  * of audio; `perMillionCharacters` is per 1M characters of text. A row carries
- * the rates its provider publishes for the surface Easy calls, in the unit the
+ * the rates its provider publishes for the surface Player One calls, in the unit the
  * provider publishes them in.
  */
 export const PRICE_FIELDS = [
@@ -745,7 +745,7 @@ export interface CuratedModel extends CuratedModelMeta {
    *
    * Anthropic split at Opus 4.7. Everything from 4.7 onward counts the same
    * text roughly 30% higher than the 4.6/4.5 line (vendor-documented range
-   * 1.0x-1.35x; one Easy thread measured 1.44x). Anthropic's own migration
+   * 1.0x-1.35x; one Player One thread measured 1.44x). Anthropic's own migration
    * guidance says counts from a pre-4.7 model must not be reused to estimate
    * cost or context-window fit.
    *
@@ -1041,8 +1041,8 @@ export interface ProviderSignIn {
 export interface ProviderFile {
   provider: string;
   /**
-   * Easy's own provider, on an account the platform provides at no cost to the
-   * customer (Easy Provider, labelled "Included"). Only `true`, and only on a
+   * Player One's own provider, on an account the platform provides at no cost to the
+   * customer (Player One Provider, labelled "Included"). Only `true`, and only on a
    * provider with no chat rows, so an included account never serves chat.
    */
   included?: true;
@@ -2707,7 +2707,7 @@ export function readProviderFile(
       (Array.isArray(raw.models) && raw.models.length > 0) ||
       (Array.isArray(raw.disabled) && raw.disabled.length > 0)
     ) {
-      errors.push(`${provider} is included with Easy, so it serves no chat rows: its models and disabled stay empty`);
+      errors.push(`${provider} is included with Player One, so it serves no chat rows: its models and disabled stay empty`);
     }
   }
   if (raw.links !== undefined) {

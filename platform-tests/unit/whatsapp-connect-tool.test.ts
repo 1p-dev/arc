@@ -43,7 +43,7 @@ const fixture = vi.hoisted(() => {
   return {
     root: dir,
     stateDir: pathMod.join(dir, "state"),
-    configPath: pathMod.join(dir, "openclaw.json"),
+    configPath: pathMod.join(dir, "1p.json"),
     qrDir: pathMod.join(dir, "managed-tmp"),
     controlPath: pathMod.join(dir, "control.json"),
   };
@@ -61,14 +61,14 @@ const mocks = vi.hoisted(() => ({
 // has to be a mock rather than an env var set in beforeEach.
 vi.mock("../../runtime/src/infra/managed-temp.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveManagedEasyTmpDir: () => fixture.qrDir,
+  resolveManagedPlayerOneTmpDir: () => fixture.qrDir,
 }));
 
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyConfigPath: () => fixture.configPath,
-  resolveEasyStateDir: () => fixture.stateDir,
-  easyStatePath: (...parts: string[]) => nodePath.join(fixture.stateDir, ...parts),
+  resolvePlayerOneConfigPath: () => fixture.configPath,
+  resolvePlayerOneStateDir: () => fixture.stateDir,
+  playerOneStatePath: (...parts: string[]) => nodePath.join(fixture.stateDir, ...parts),
 }));
 
 vi.mock("../../runtime/src/config/credential-paths.js", async (importOriginal) => ({
@@ -92,7 +92,7 @@ vi.mock("../../runtime/src/agents/tools/serve-file.js", async (importOriginal) =
 // is where the resolution itself is pinned.
 vi.mock("../../runtime/src/platform/dist-path.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyDistDir: () => nodePath.join(fixture.root, "no-such-dist"),
+  resolvePlayerOneDistDir: () => nodePath.join(fixture.root, "no-such-dist"),
 }));
 
 import { createWhatsAppConnectTool } from "../../runtime/src/agents/tools/whatsapp-connect.js";

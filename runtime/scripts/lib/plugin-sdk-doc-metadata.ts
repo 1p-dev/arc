@@ -81,5 +81,5 @@ export const pluginSdkDocCategories = [
 export const pluginSdkDocEntrypoints = Object.keys(pluginSdkDocMetadata) as PluginSdkDocEntrypoint[];
 
 export function resolvePluginSdkDocImportSpecifier(entrypoint: PluginSdkDocEntrypoint): string {
-  return entrypoint === "index" ? "easy/plugin-sdk" : `easy/plugin-sdk/${entrypoint}`;
+  return entrypoint === "index" ? "player-one/plugin-sdk" : `player-one/plugin-sdk/${entrypoint}`;
 }

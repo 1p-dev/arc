@@ -8,7 +8,7 @@ import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plug
 import { renderPowerPointPreviewPdf } from "./pptx-preview.js";
 
 /**
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so this module is evaluated a SECOND time in a
  * registry of its own. The default preview service carries the in-flight map
  * that turns two concurrent requests for one deck into one LibreOffice run,
@@ -16,10 +16,10 @@ import { renderPowerPointPreviewPdf } from "./pptx-preview.js";
  * module-scoped instances would run the converter twice for the same deck and
  * sweep twice as often -- not a crash, a cost nobody would attribute. The
  * default service is held on
- * `resolveGlobalSingleton(Symbol.for("easy.workspaces.pptx-preview"))` for
+ * `resolveGlobalSingleton(Symbol.for("player-one.workspaces.pptx-preview"))` for
  * exactly that reason, and this file is the evidence.
  *
- * The converter is a fake `soffice` reached through EASY_SOFFICE_PATH, set
+ * The converter is a fake `soffice` reached through PLAYER_ONE_SOFFICE_PATH, set
  * before either graph evaluates the module (the executable is read when the
  * default service is created). It writes the PDF the real one would, after a
  * pause long enough for the second graph's request to join the first, and
@@ -50,7 +50,7 @@ const fixture = vi.hoisted(() => {
     ].join("\n"),
   );
   fs.chmodSync(fakeSoffice, 0o755);
-  process.env.EASY_SOFFICE_PATH = fakeSoffice;
+  process.env.PLAYER_ONE_SOFFICE_PATH = fakeSoffice;
   process.env.PPTX_TWO_GRAPH_COUNTER = counter;
   return { root, counter };
 });
@@ -66,14 +66,14 @@ describe("the PowerPoint preview service across plugin loader module graphs", ()
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of this module in its graph.
-    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    // The pptx pair left the easy-workspaces seam with chunk 23's http move;
+    // The pptx pair left the player-one-workspaces seam with chunk 23's http move;
     // the proof compiles the module by path in the loader's jiti -- the same
     // second evaluation any transitive plugin-graph import gets.
     pluginGraph = (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "pptx-preview.ts"))) as PptxModule;
@@ -84,7 +84,7 @@ describe("the PowerPoint preview service across plugin loader module graphs", ()
       rmSync(pdf, { force: true });
     }
     rmSync(fixture.root, { recursive: true, force: true });
-    delete process.env.EASY_SOFFICE_PATH;
+    delete process.env.PLAYER_ONE_SOFFICE_PATH;
     delete process.env.PPTX_TWO_GRAPH_COUNTER;
   });
 

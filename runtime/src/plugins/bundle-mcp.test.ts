@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { captureEnv } from "../test-utils/env.js";
 import { isRecord } from "../utils.js";
 import { loadEnabledBundleMcpConfig } from "./bundle-mcp.js";
@@ -36,18 +36,18 @@ afterEach(async () => {
 
 describe("loadEnabledBundleMcpConfig", () => {
   it("loads enabled Claude bundle MCP config and absolutizes relative args", async () => {
-    const env = captureEnv(["HOME", "USERPROFILE", "EASY_HOME", "EASY_STATE_DIR"]);
+    const env = captureEnv(["HOME", "USERPROFILE", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR"]);
     try {
-      const homeDir = await tempHarness.createTempDir("easy-bundle-mcp-home-");
-      const workspaceDir = await tempHarness.createTempDir("easy-bundle-mcp-workspace-");
+      const homeDir = await tempHarness.createTempDir("player-one-bundle-mcp-home-");
+      const workspaceDir = await tempHarness.createTempDir("player-one-bundle-mcp-workspace-");
       process.env.HOME = homeDir;
       process.env.USERPROFILE = homeDir;
-      delete process.env.EASY_HOME;
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_HOME;
+      delete process.env.PLAYER_ONE_STATE_DIR;
 
       const { pluginRoot, serverPath } = await createBundleProbePlugin(homeDir);
 
-      const config: EasyConfig = {
+      const config: PlayerOneConfig = {
         plugins: {
           entries: {
             "bundle-probe": { enabled: true },
@@ -82,17 +82,17 @@ describe("loadEnabledBundleMcpConfig", () => {
   });
 
   it("merges inline bundle MCP servers and skips disabled bundles", async () => {
-    const env = captureEnv(["HOME", "USERPROFILE", "EASY_HOME", "EASY_STATE_DIR"]);
+    const env = captureEnv(["HOME", "USERPROFILE", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR"]);
     try {
-      const homeDir = await tempHarness.createTempDir("easy-bundle-inline-home-");
-      const workspaceDir = await tempHarness.createTempDir("easy-bundle-inline-workspace-");
+      const homeDir = await tempHarness.createTempDir("player-one-bundle-inline-home-");
+      const workspaceDir = await tempHarness.createTempDir("player-one-bundle-inline-workspace-");
       process.env.HOME = homeDir;
       process.env.USERPROFILE = homeDir;
-      delete process.env.EASY_HOME;
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_HOME;
+      delete process.env.PLAYER_ONE_STATE_DIR;
 
-      const enabledRoot = path.join(homeDir, ".openclaw", "extensions", "inline-enabled");
-      const disabledRoot = path.join(homeDir, ".openclaw", "extensions", "inline-disabled");
+      const enabledRoot = path.join(homeDir, ".1p", "extensions", "inline-enabled");
+      const disabledRoot = path.join(homeDir, ".1p", "extensions", "inline-disabled");
       await fs.mkdir(path.join(enabledRoot, ".claude-plugin"), { recursive: true });
       await fs.mkdir(path.join(disabledRoot, ".claude-plugin"), { recursive: true });
       await fs.writeFile(
@@ -130,7 +130,7 @@ describe("loadEnabledBundleMcpConfig", () => {
         "utf-8",
       );
 
-      const config: EasyConfig = {
+      const config: PlayerOneConfig = {
         plugins: {
           entries: {
             "inline-enabled": { enabled: true },
@@ -152,16 +152,16 @@ describe("loadEnabledBundleMcpConfig", () => {
   });
 
   it("resolves inline Claude MCP paths from the plugin root and expands CLAUDE_PLUGIN_ROOT", async () => {
-    const env = captureEnv(["HOME", "USERPROFILE", "EASY_HOME", "EASY_STATE_DIR"]);
+    const env = captureEnv(["HOME", "USERPROFILE", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR"]);
     try {
-      const homeDir = await tempHarness.createTempDir("easy-bundle-inline-placeholder-home-");
-      const workspaceDir = await tempHarness.createTempDir("easy-bundle-inline-placeholder-workspace-");
+      const homeDir = await tempHarness.createTempDir("player-one-bundle-inline-placeholder-home-");
+      const workspaceDir = await tempHarness.createTempDir("player-one-bundle-inline-placeholder-workspace-");
       process.env.HOME = homeDir;
       process.env.USERPROFILE = homeDir;
-      delete process.env.EASY_HOME;
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_HOME;
+      delete process.env.PLAYER_ONE_STATE_DIR;
 
-      const pluginRoot = path.join(homeDir, ".openclaw", "extensions", "inline-claude");
+      const pluginRoot = path.join(homeDir, ".1p", "extensions", "inline-claude");
       await fs.mkdir(path.join(pluginRoot, ".claude-plugin"), { recursive: true });
       await fs.writeFile(
         path.join(pluginRoot, ".claude-plugin", "plugin.json"),

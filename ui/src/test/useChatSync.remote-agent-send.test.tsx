@@ -113,7 +113,7 @@ class RemoteChatGateway {
       role: "user",
       content: text,
       timestamp: Date.now(),
-      __openclaw: { id: `row-${seq}`, seq, clientMessageId },
+      __playerOne: { id: `row-${seq}`, seq, clientMessageId },
     };
     this.rows = [...this.rows, message];
     this.emit("session.message", { sessionKey, messageId: `row-${seq}`, messageSeq: seq, message });
@@ -244,7 +244,7 @@ describe("sending to an agent on another installation", () => {
     // The tab closed between the request and its answer: the outbox still holds
     // the row, and the gateway had already written the person's message.
     window.localStorage.setItem(
-      `agency-agent:chat-queue:${sessionKey}`,
+      `player-one:chat-queue:${sessionKey}`,
       JSON.stringify({
         version: 1,
         paused: false,
@@ -255,7 +255,7 @@ describe("sending to an agent on another installation", () => {
       role: "user",
       content: "sent once",
       timestamp: Date.now(),
-      __openclaw: { id: "row-1", seq: 1, clientMessageId: "row-before-reload" },
+      __playerOne: { id: "row-1", seq: 1, clientMessageId: "row-before-reload" },
     }];
 
     const { result } = mount(gateway, sessionKey, true);

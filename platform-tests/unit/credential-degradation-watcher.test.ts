@@ -13,8 +13,8 @@ vi.mock("../../runtime/src/channels/operator/registry.js", () => ({
 import {
   formatCredentialDegradationAlert,
   handleCredentialDegradation,
-} from "../../runtime/src/gateway/easy-registrations/credential-degradation-watcher.js";
-import type { CredentialDegradationEvent } from "easy/plugin-sdk/vault";
+} from "../../runtime/src/gateway/player-one-registrations/credential-degradation-watcher.js";
+import type { CredentialDegradationEvent } from "player-one/plugin-sdk/vault";
 
 const api = { logger: { warn: vi.fn() } } as never;
 
@@ -28,7 +28,7 @@ const event: CredentialDegradationEvent = {
     {
       path: "channels.telegram.accounts.main.botToken",
       code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
-      message: "native Easy Vault item is unavailable",
+      message: "native Player One Vault item is unavailable",
     },
     {
       path: "channels.slack.botToken",
@@ -81,12 +81,12 @@ describe("credential degradation watcher (#442)", () => {
         {
           path: "channels.slack.botToken",
           code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
-          message: "channels.slack.botToken: native Easy Vault item is unavailable",
+          message: "channels.slack.botToken: native Player One Vault item is unavailable",
         },
       ],
     });
     expect(text.split("channels.slack.botToken")).toHaveLength(2);
-    expect(text).toContain("- channels.slack.botToken: native Easy Vault item is unavailable");
+    expect(text).toContain("- channels.slack.botToken: native Player One Vault item is unavailable");
   });
 
   it("words single and multiple consumers differently and names the phase", () => {

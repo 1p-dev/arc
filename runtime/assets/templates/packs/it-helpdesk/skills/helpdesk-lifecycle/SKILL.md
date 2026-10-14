@@ -2,7 +2,7 @@
 name: helpdesk-lifecycle
 parent: helpdesk-core
 description: "Joiner/leaver runbook — birthright provisioning, deprovisioning order, session + token revocation that actually sticks, licence reclamation, and the post-departure access certification."
-metadata: {"easy": {"emoji": "🔄", "always": false}}
+metadata: {"player-one": {"emoji": "🔄", "always": false}}
 disable-model-invocation: true
 ---
 

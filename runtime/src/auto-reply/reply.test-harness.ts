@@ -11,10 +11,10 @@ type HomeEnvSnapshot = {
   USERPROFILE: string | undefined;
   HOMEDRIVE: string | undefined;
   HOMEPATH: string | undefined;
-  EASY_STATE_DIR: string | undefined;
-  EASY_AGENT_DIR: string | undefined;
+  PLAYER_ONE_STATE_DIR: string | undefined;
+  PLAYER_ONE_AGENT_DIR: string | undefined;
   PI_CODING_AGENT_DIR: string | undefined;
-  EASY_TEST_ROUTING_DB: string | undefined;
+  PLAYER_ONE_TEST_ROUTING_DB: string | undefined;
 };
 
 function snapshotHomeEnv(): HomeEnvSnapshot {
@@ -23,10 +23,10 @@ function snapshotHomeEnv(): HomeEnvSnapshot {
     USERPROFILE: process.env.USERPROFILE,
     HOMEDRIVE: process.env.HOMEDRIVE,
     HOMEPATH: process.env.HOMEPATH,
-    EASY_STATE_DIR: process.env.EASY_STATE_DIR,
-    EASY_AGENT_DIR: process.env.EASY_AGENT_DIR,
+    PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+    PLAYER_ONE_AGENT_DIR: process.env.PLAYER_ONE_AGENT_DIR,
     PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
-    EASY_TEST_ROUTING_DB: process.env.EASY_TEST_ROUTING_DB,
+    PLAYER_ONE_TEST_ROUTING_DB: process.env.PLAYER_ONE_TEST_ROUTING_DB,
   };
 }
 
@@ -57,15 +57,15 @@ export function createTempHomeHarness(options: { prefix: string; beforeEachCase?
 
   async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
     const home = path.join(fixtureRoot, `case-${++caseId}`);
-    await fs.mkdir(path.join(home, ".openclaw", "agents", "main", "sessions"), { recursive: true });
+    await fs.mkdir(path.join(home, ".1p", "agents", "main", "sessions"), { recursive: true });
     const envSnapshot = snapshotHomeEnv();
     process.env.HOME = home;
     process.env.USERPROFILE = home;
-    process.env.EASY_STATE_DIR = path.join(home, ".openclaw");
-    process.env.EASY_AGENT_DIR = path.join(home, ".openclaw", "agent");
-    process.env.PI_CODING_AGENT_DIR = path.join(home, ".openclaw", "agent");
+    process.env.PLAYER_ONE_STATE_DIR = path.join(home, ".1p");
+    process.env.PLAYER_ONE_AGENT_DIR = path.join(home, ".1p", "agent");
+    process.env.PI_CODING_AGENT_DIR = path.join(home, ".1p", "agent");
     // The routing store makeReplyConfig seeds, one per case.
-    process.env.EASY_TEST_ROUTING_DB = path.join(home, "routing.db");
+    process.env.PLAYER_ONE_TEST_ROUTING_DB = path.join(home, "routing.db");
 
     if (process.platform === "win32") {
       const match = home.match(/^([A-Za-z]:)(.*)$/);
@@ -94,11 +94,11 @@ export const REPLY_TEST_MODEL = realCatalogue.recommended("anthropic");
  * default the reply test model). The model a reply runs on comes from the
  * Model Router: the legacy agents.defaults.model key is migrated only at
  * gateway boot, and there is no platform default model to fall back on. The
- * store is reached through EASY_TEST_ROUTING_DB because these suites run
+ * store is reached through PLAYER_ONE_TEST_ROUTING_DB because these suites run
  * behind mock graphs that instantiate the store module more than once.
  */
 export function seedReplyRouting(home: string, models: string[] = [REPLY_TEST_MODEL.ref]): void {
-  process.env.EASY_TEST_ROUTING_DB = path.join(home, "routing.db");
+  process.env.PLAYER_ONE_TEST_ROUTING_DB = path.join(home, "routing.db");
   closeRoutingStore();
   flushRouterCaches();
   writeRoutingTable({ default: { models } });

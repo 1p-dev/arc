@@ -312,7 +312,7 @@ interface ThreadProps {
    *  opens the given external URL in the wide/standard preview pane. */
   onPreviewUrlOpen?: (target: PreviewUrlOpenTarget) => void;
   /** Called when the user clicks a picture the chat already has a URL for.
-   *  Set by the Easy Rider side panel, which shows it in its own overlay;
+   *  Set by the Sidekick side panel, which shows it in its own overlay;
    *  undefined everywhere else, where the picture is not clickable. */
   onImagePreviewOpen?: (target: { url: string; fileName?: string }) => void;
   onNewChat?: () => void;
@@ -690,7 +690,7 @@ const Thread = ({
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
   const isMobile = useIsMobile();
-  const { riderPanel } = useSurface();
+  const { sidekickPanel } = useSurface();
   // This is the same focus signal Layout uses to slide the mobile tab bar out.
   // Share it with the composer below so this thread adds no duplicate listener.
   const keyboardOpen = useKeyboardOpen();
@@ -1517,14 +1517,14 @@ const Thread = ({
   // of the one sidebar icon (12px in, 30px wide, an 8px gap: the mock's 50px)
   // once the sidebar is hidden or peeking (`hidden` covers both) or a wide
   // preview has its room, because that icon then stands at the page's top
-  // left. The Rider panel has its own header and no icon.
+  // left. The Sidekick panel has its own header and no icon.
   // Beside tabs (squeezed) the chat is a narrow column, too narrow for floating controls to clear its content: the
   // controls stand centred in a band of their own in flow, as tall as the tabs band (the pages' header strip,
   // --subtab-height plus its 1px border), so the transcript starts under them and both sides line up, as on a phone
   // (planning/panels ruling 24; the 2026-10-13 shell live check, S6, found them over a card at rest).
-  const squeezedBand = !!squeezed && !isMobile && !riderPanel && !centered && (topLeft != null || topRight != null);
-  const floatingCorners = !isMobile && !riderPanel && !centered && !squeezedBand && (topLeft != null || topRight != null);
-  const topLeftClearsSidebarIcon = !isMobile && !riderPanel && (sidebarOff || sidebarHidden);
+  const squeezedBand = !!squeezed && !isMobile && !sidekickPanel && !centered && (topLeft != null || topRight != null);
+  const floatingCorners = !isMobile && !sidekickPanel && !centered && !squeezedBand && (topLeft != null || topRight != null);
+  const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && (sidebarOff || sidebarHidden);
 
   return (
     <MessageCallbacksContext.Provider value={callbacks}>
@@ -1662,15 +1662,15 @@ const Thread = ({
             // (operator, 2026-09-13: "the spacing on the chat stream is a bit
             // wide" ... "make the scrollbar intelligent - fade in/out etc, not
             // taking up space"). The padding is the list rows' 12 px.
-            isMobile || hideScrollbar || riderPanel ? "scrollbar-none overflow-y-auto" : "scrollbar-thin",
+            isMobile || hideScrollbar || sidekickPanel ? "scrollbar-none overflow-y-auto" : "scrollbar-thin",
             centered
-              ? cn("p-0", !isMobile && !hideScrollbar && !riderPanel && "[scrollbar-gutter:stable_both-edges]")
+              ? cn("p-0", !isMobile && !hideScrollbar && !sidekickPanel && "[scrollbar-gutter:stable_both-edges]")
               : isMobile
                 // The bottom keeps the pill row's room (THREAD_PILL_ROOM_CLASS):
                 // at rest at its end the last footer sits above the "Start of
                 // reply" and jump pills, never under them (DECISIONS 97).
                 ? cn("px-[10px] pt-4", THREAD_PILL_ROOM_CLASS)
-                : riderPanel
+                : sidekickPanel
                 ? "px-3 py-4"
                 : squeezed
                 // The narrow column keeps the pill row's room too: its last footer sat under the centred
@@ -1700,7 +1700,7 @@ const Thread = ({
           <EmptyStateTracker onChange={handleEmptyChange} />
           {/* During a voice call the orb is the surface. An opened session
               stays blank while its history is unconfirmed. Its overlay shows
-              the Easy loader only after one second; the empty hint waits for
+              the Player One loader only after one second; the empty hint waits for
               useChatSync to confirm that the message count is zero. */}
           {navigationOwnsEmptyState ? null : !readOnly && voiceMode ? null : readOnly ? (
             emptyStatePending ? null : readOnlyEmptySessionHint
@@ -1750,7 +1750,7 @@ const Thread = ({
         {/* The phone's overlay scrollbar, always on show there; the side
             panel's fades in while scrolling and out after, a desktop's
             width so it can be grabbed (the sidebar's own does the same). */}
-        {(isMobile || riderPanel) && (
+        {(isMobile || sidekickPanel) && (
           <OverlayScrollbar
             scrollRef={viewportRef}
             size="wide"
@@ -1788,7 +1788,7 @@ const Thread = ({
               // higher still on hover), and a stacking context here would cap
               // that lift.
               // The side panel is flat once the chat has started (composer.tsx, `flat`).
-              sidebarHidden || squeezed || isMobile || (riderPanel && messageCount > 0)
+              sidebarHidden || squeezed || isMobile || (sidekickPanel && messageCount > 0)
                 ? "px-0 w-full"
                 : compact
                   ? "px-1 w-full"

@@ -19,7 +19,7 @@ describe("harnessModelIdFor", () => {
   });
 
   describe("claude: the adapter's names are catalogue data (harnessNames)", () => {
-    // On the fixture: easy-fixture-l3's rows carry claude harness names, and two
+    // On the fixture: player-one-fixture-l3's rows carry claude harness names, and two
     // superseded keys (a dropped id and its old spelling) point at one of them.
     useFixtureCatalogue();
     const named = () => fixtureModel("named-flagship");
@@ -55,7 +55,7 @@ describe("harnessModelIdFor", () => {
     it("passes a row with no name, or an id the catalogue cannot resolve, through bare", () => {
       const plain = fixtureModel("api-flagship");
       expect(harnessModelIdFor("claude", plain.ref)).toBe(plain.id);
-      expect(harnessModelIdFor("claude", "some-provider/easy-unresolvable-model")).toBe("easy-unresolvable-model");
+      expect(harnessModelIdFor("claude", "some-provider/player-one-unresolvable-model")).toBe("player-one-unresolvable-model");
     });
   });
 });

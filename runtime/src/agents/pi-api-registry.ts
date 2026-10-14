@@ -142,7 +142,7 @@ const BUILTIN_APIS: ReadonlyArray<readonly [Api, ProviderStreams]> = [
 const BUILTIN_API_MAP = new Map<Api, ProviderStreams>(BUILTIN_APIS);
 
 /**
- * Resolve only Easy's fixed Pi API adapters.
+ * Resolve only Player One's fixed Pi API adapters.
  *
  * The compatibility registry below is intentionally mutable so installed
  * extensions can replace or add APIs for agent runs. Public raw inference must
@@ -243,8 +243,8 @@ export function getEnvApiKey(provider: string, env?: Record<string, string>): st
   const candidates = API_KEY_ENV_VARS[provider];
   if (candidates) {
     for (const envVar of candidates) {
-      // A platform credential (GROQ_API_KEY, Easy Provider's voice key) never
-      // authenticates a model request (canon/easy-voice.ts).
+      // A platform credential (GROQ_API_KEY, Player One Provider's voice key) never
+      // authenticates a model request (canon/player-one-voice.ts).
       if (isPlatformCredentialEnvironmentKey(envVar)) {
         continue;
       }

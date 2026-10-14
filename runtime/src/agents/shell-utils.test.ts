@@ -8,7 +8,7 @@ import { getShellConfig, resolvePowerShellPath, resolveShellFromPath } from "./s
 const isWin = process.platform === "win32";
 
 function createTempCommandDir(tempDirs: string[], files: Array<{ name: string; executable?: boolean }>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-shell-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-shell-"));
   tempDirs.push(dir);
   for (const file of files) {
     const filePath = path.join(dir, file.name);
@@ -105,7 +105,7 @@ describe("resolveShellFromPath", () => {
   });
 
   it("returns undefined when command does not exist", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-shell-empty-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-shell-empty-"));
     tempDirs.push(dir);
     process.env.PATH = dir;
     expect(resolveShellFromPath("bash")).toBeUndefined();
@@ -128,7 +128,7 @@ describe("resolvePowerShellPath", () => {
   });
 
   it("prefers PowerShell 7 in ProgramFiles", () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), "easy-pfiles-"));
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-pfiles-"));
     tempDirs.push(base);
     const pwsh7Dir = path.join(base, "PowerShell", "7");
     fs.mkdirSync(pwsh7Dir, { recursive: true });
@@ -145,8 +145,8 @@ describe("resolvePowerShellPath", () => {
   });
 
   it("prefers ProgramW6432 PowerShell 7 when ProgramFiles lacks pwsh", () => {
-    const programFiles = fs.mkdtempSync(path.join(os.tmpdir(), "easy-pfiles-"));
-    const programW6432 = fs.mkdtempSync(path.join(os.tmpdir(), "easy-pw6432-"));
+    const programFiles = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-pfiles-"));
+    const programW6432 = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-pw6432-"));
     tempDirs.push(programFiles, programW6432);
     const pwsh7Dir = path.join(programW6432, "PowerShell", "7");
     fs.mkdirSync(pwsh7Dir, { recursive: true });
@@ -163,8 +163,8 @@ describe("resolvePowerShellPath", () => {
   });
 
   it("finds pwsh on PATH when not in standard install locations", () => {
-    const programFiles = fs.mkdtempSync(path.join(os.tmpdir(), "easy-pfiles-"));
-    const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-bin-"));
+    const programFiles = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-pfiles-"));
+    const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-bin-"));
     tempDirs.push(programFiles, binDir);
     const pwshPath = path.join(binDir, "pwsh");
     fs.writeFileSync(pwshPath, "");
@@ -180,8 +180,8 @@ describe("resolvePowerShellPath", () => {
   });
 
   it("falls back to Windows PowerShell 5.1 path when pwsh is unavailable", () => {
-    const programFiles = fs.mkdtempSync(path.join(os.tmpdir(), "easy-pfiles-"));
-    const sysRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-sysroot-"));
+    const programFiles = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-pfiles-"));
+    const sysRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-sysroot-"));
     tempDirs.push(programFiles, sysRoot);
     const ps51Dir = path.join(sysRoot, "System32", "WindowsPowerShell", "v1.0");
     fs.mkdirSync(ps51Dir, { recursive: true });

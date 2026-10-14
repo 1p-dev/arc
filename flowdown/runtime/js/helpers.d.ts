@@ -45,7 +45,7 @@ export function interpolate(template: string, values?: Record<string, unknown>):
 
 /**
  * Validate (and apply defaults to) the input object an artifact received
- * via `EASY_FLOW_INPUT_JSON` against the entry-point schema the compiler
+ * via `PLAYER_ONE_FLOW_INPUT_JSON` against the entry-point schema the compiler
  * embedded at the top of the artifact. Throws if validation fails.
  * Returns a normalised input object with `default <value>` fields filled
  * in for any optional arg the caller omitted. See `flowdown` skill

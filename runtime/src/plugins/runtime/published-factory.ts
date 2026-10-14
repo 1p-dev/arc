@@ -20,7 +20,7 @@ import type { PluginRuntime } from "./types.js";
 
 export type PluginRuntimeFactory = (options?: CreatePluginRuntimeOptions) => PluginRuntime;
 
-const PUBLISHED_FACTORY_SYMBOL = Symbol.for("easy.plugins.runtime.published-factory");
+const PUBLISHED_FACTORY_SYMBOL = Symbol.for("player-one.plugins.runtime.published-factory");
 
 const slot = resolveGlobalSingleton<{ factory: PluginRuntimeFactory | null }>(PUBLISHED_FACTORY_SYMBOL, () => ({
   factory: null,

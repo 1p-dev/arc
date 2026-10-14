@@ -11,8 +11,8 @@ CONVERT_SINGLE="$SCRIPT_DIR/convert-session-single.sh"
 # Auto-detect sessions directory
 if [ -n "${1:-}" ]; then
     SESSIONS_DIR="$1"
-elif [ -d "$HOME/.openclaw/agents/main/sessions" ]; then
-    SESSIONS_DIR="$HOME/.openclaw/agents/main/sessions"
+elif [ -d "$HOME/.1p/agents/main/sessions" ]; then
+    SESSIONS_DIR="$HOME/.1p/agents/main/sessions"
 else
     echo "❌ Sessions directory not found. Pass it as argument."
     exit 1

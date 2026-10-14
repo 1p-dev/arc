@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NODE_OBSERVE_COMMANDS } from "../infra/node-commands.js";
 import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "./node-command-policy.js";
 
-// The Easy Rider companion's seeing verbs (screen.displays, screen.capture,
+// The Sidekick companion's seeing verbs (screen.displays, screen.capture,
 // windows.list, ui.snapshot, ui.verify) are read-only views of the user's own
 // screen. A desktop platform may be sent them; whether they run is the
 // companion's own gate, which refuses below Observe only and when See the
@@ -19,7 +19,7 @@ const NOT_DESKTOP = [
   { platform: "totally-unheard-of", deviceFamily: "" },
 ] as const;
 
-describe("Easy Rider observe commands", () => {
+describe("Sidekick observe commands", () => {
   it("are allowlisted on desktop platforms when the node declares them", () => {
     for (const node of DESKTOP) {
       const allowlist = resolveNodeCommandAllowlist({}, node);

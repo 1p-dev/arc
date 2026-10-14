@@ -419,7 +419,7 @@ describe("phoneLine.update", () => {
 
 describe("phoneLine.test", () => {
   it("runs the tool's checklist on the named line", async () => {
-    const failing = [{ check: "public URL", ok: false, detail: "EASY_PUBLIC_URL is not configured" }];
+    const failing = [{ check: "public URL", ok: false, detail: "PLAYER_ONE_PUBLIC_URL is not configured" }];
     const checkPhoneLine = vi.fn(() => ({ ok: false, checks: failing }));
     const { ok, payload } = await drive(createPhoneLineTestHandler({ phoneLineUrls: urls, checkPhoneLine }))(
       { lineId: "line_bbbbbbbbbbbb" },

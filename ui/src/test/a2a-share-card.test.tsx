@@ -141,7 +141,7 @@ describe("whose face the share card draws", () => {
     expect(face()).toBe(getAgentAvatarUrl(agent));
   });
 
-  it("draws our agent's picture when the page is not on the gateway's origin (dev server, Rider panel)", () => {
+  it("draws our agent's picture when the page is not on the gateway's origin (dev server, Sidekick panel)", () => {
     // The roster row carries the runtime's bare path; the one resolver adds the
     // gateway address. The agents monitor used to add it at load time, and the
     // card's same-origin check then threw every picture away (2026-09-23).

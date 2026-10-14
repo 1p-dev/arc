@@ -2,7 +2,7 @@
 //
 // `isSecretPath` (in pack.ts) only filters whole files by name. That misses
 // secrets embedded INSIDE structured payloads we dump verbatim — model/provider
-// API keys and MCP tokens in an agent's openclaw.json entry, credential fields
+// API keys and MCP tokens in an agent's 1p.json entry, credential fields
 // on DB rows, env maps on a compiled flow build. When an export runs with
 // includeSecrets=false we replace the VALUES of secret-named keys with a
 // sentinel; on import without secrets we restore the live value where one

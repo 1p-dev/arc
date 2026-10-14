@@ -1,4 +1,4 @@
-// "Pull from another Easy" on the Restore tab: paste the code from the old
+// "Pull from another Player One" on the Restore tab: paste the code from the old
 // instance, see what is coming, confirm, and watch the parts arrive. The
 // panel reports its half to lane 5's restore reducer (`pull/*`); once the parts
 // are here the import's own phases are the tab's. Mounted by `move-mount.tsx`,
@@ -74,7 +74,7 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
     }
     setInputError(null);
     const password = await askReauth({
-      title: "Pull from another Easy",
+      title: "Pull from another Player One",
       description:
         "The backup comes straight from the old instance into this one. Enter your password to continue.",
       confirmLabel: "Pull",
@@ -147,7 +147,7 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
             setCode(event.target.value);
             setInputError(null);
           }}
-          placeholder="easy-move-1.…"
+          placeholder="player-one-move-1.…"
           rows={2}
           spellCheck={false}
           autoComplete="off"
@@ -220,7 +220,7 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
       <div className="space-y-3">
         {/* The code's own origin, where the parts come from; the summary's label is only what the old instance calls itself. */}
         <p className="text-sm">
-          {sourceHost ? `From ${sourceHost} · ` : ""}Easy{" "}
+          {sourceHost ? `From ${sourceHost} · ` : ""}Player One{" "}
           {summary.sourceRuntimeVersion} · {formatDecimalBytes(summary.restoredBytes)} once restored
           {pull.encrypted || summary.encrypted ? " · encrypted" : ""}
           {summary.hasInstanceEntity ? " · the whole instance" : ""}

@@ -1,7 +1,7 @@
-import type { ProviderRuntimeModel } from "easy/plugin-sdk/core";
-import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
-import { applyXaiModelCompat } from "easy/plugin-sdk/provider-models";
-import { createToolStreamWrapper } from "easy/plugin-sdk/provider-stream";
+import type { ProviderRuntimeModel } from "player-one/plugin-sdk/core";
+import { defineSingleProviderPluginEntry } from "player-one/plugin-sdk/provider-entry";
+import { applyXaiModelCompat } from "player-one/plugin-sdk/provider-models";
+import { createToolStreamWrapper } from "player-one/plugin-sdk/provider-stream";
 import { xaiDefaultModelRef } from "./model-definitions.js";
 import { applyXaiConfig } from "./onboard.js";
 import { buildXaiProvider } from "./provider-catalog.js";
@@ -62,12 +62,12 @@ export default defineSingleProviderPluginEntry({
     normalizeResolvedModel: ({ model }) => applyXaiModelCompat(model as XaiCompatModel),
     // A catalogue row the registry does not hold yet; any other id resolves to nothing.
     resolveDynamicModel: (ctx) => resolveXaiCatalogueModel({ providerId: PROVIDER_ID, ctx }),
-    // Renew an expired xAI OAuth access token from its refresh token. The Easy
+    // Renew an expired xAI OAuth access token from its refresh token. The Player One
     // UI obtains the initial token via the plugin's onboard.oauth flow; core
     // auth-profile code calls this when the stored access token has expired.
     refreshOAuth: refreshXaiOAuthCredential,
   },
-  // No register() hook: Easy intentionally does not expose xAI's metered
+  // No register() hook: Player One intentionally does not expose xAI's metered
   // server-side tools (Grok web search, x_search, code_execution). Chat runs on
   // the user's X Premium / SuperGrok subscription with no per-call API charges.
 });

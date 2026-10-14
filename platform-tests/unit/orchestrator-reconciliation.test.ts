@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import type { TaggedLogger } from "../../runtime/src/logging/tagged-log.js";
 import { checkJob, resumeJob, type SubagentRun } from "../../runtime/src/jobs/orchestrator/orchestrator.js";
 import { getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";

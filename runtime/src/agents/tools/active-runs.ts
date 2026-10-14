@@ -1,6 +1,6 @@
 // oc_active_runs -- read-only agent tool exposing the runtime's in-flight run
 // set (the same set used for gateway-restart detection; see
-// openclaw/src/gateway/active-runs.ts). Lets an agent diagnose a hung chat or
+// player-one/src/gateway/active-runs.ts). Lets an agent diagnose a hung chat or
 // confirm whether a runtime restart left a run abandoned.
 //
 // The set lives in a small JSON file in the state dir, written on run start and
@@ -11,7 +11,7 @@
 // next turn.
 
 import * as fs from "node:fs";
-import { easyStatePath as statePath } from "../../canon/paths.js";
+import { playerOneStatePath as statePath } from "../../canon/paths.js";
 
 const ActiveRunsInput = {
   type: "object",

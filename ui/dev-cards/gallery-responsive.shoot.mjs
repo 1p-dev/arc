@@ -22,7 +22,7 @@ const { chromium } = require("playwright-core");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const shared = "/home/operator/git/g1/easy/.local/cards-shots";
+const shared = "/home/operator/git/g1/player-one/.local/cards-shots";
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(name);
   return i > 0 ? process.argv[i + 1] : fallback;
@@ -45,7 +45,7 @@ function record(spec, data, extra = {}) {
   serial += 1;
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId: `ui_responsive${String(serial).padStart(7, "0")}`,
     sessionKey: "agent:main:aa:gallery-responsive",
     projectId: null,

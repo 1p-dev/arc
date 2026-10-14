@@ -3,7 +3,7 @@ import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai";
 import { anthropicOAuthUserAgent } from "../agents/anthropic-oauth.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { isRequestBodyLimitError, readRequestBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { anthropicErrorBody } from "./anthropic-wire.js";
@@ -55,7 +55,7 @@ const log = createSubsystemLogger("gateway/protocol-proxy-anthropic-strict");
  */
 
 type StrictProxyOptions = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   maxBodyBytes?: number;
   apiKey?: ProxyUsageKey;
 };
@@ -115,7 +115,7 @@ function isAnthropicWire(entry: ProtocolProxyModel): boolean {
  */
 export async function resolveStrictAnthropicModel(params: {
   requested: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }): Promise<StrictAnthropicTarget> {
   const models = (await listProtocolProxyModels(params.cfg)).filter(isAnthropicWire);
   if (models.length === 0) {
@@ -179,7 +179,7 @@ export async function resolveStrictAnthropicModel(params: {
  * UNIONED into whatever the caller declared -- unioned, not replaced, because
  * dropping the caller's betas would disable a feature whose body field is still
  * on the wire, and dropping ours would fail the gate. That is pi-ai's own
- * shaping, read from the same constants pi-ai's Easy-side mirror holds, so this
+ * shaping, read from the same constants pi-ai's Player One-side mirror holds, so this
  * hand-built request presents itself exactly as a chat turn does.
  */
 export function upstreamHeadersFor(params: {
@@ -398,7 +398,7 @@ async function attemptAccounts(params: {
   raw: string;
   edited: Record<string, unknown>;
   rewritten: boolean;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
 }): Promise<{ response?: Response; refusal?: UpstreamRefusal }> {
   const walk = createAnthropicAccountWalk({ provider: params.model.provider, cfg: params.cfg });
   let refusal: UpstreamRefusal | undefined;

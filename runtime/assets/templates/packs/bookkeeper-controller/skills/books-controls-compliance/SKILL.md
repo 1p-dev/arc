@@ -2,7 +2,7 @@
 name: books-controls-compliance
 parent: books-core
 description: "Controls that actually move fraud loss/duration, the audit-trail signals auditors hunt, and the deadlines whose miss is personal liability — not a variance."
-metadata: {"easy": {"emoji": "🛡️", "always": false}}
+metadata: {"player-one": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

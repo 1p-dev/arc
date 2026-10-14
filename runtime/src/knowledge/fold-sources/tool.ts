@@ -62,14 +62,14 @@ export function createFoldSourcesTool(
     name: "fold_sources",
     label: "Fold Sources",
     description:
-      "List and manage explicitly added custom Fold sources for an Easy project. Lists exclude discovered catalogue sources and Fold bindings derived from Memory Spaces and Workspaces. An explicit create may register a non-derived catalogue identity as custom; update, delete and project-link mutations reject non-custom or resource-derived sources. A Fold endpoint this instance registers opens with the instance's own credential, so credential_ref is only for another server's Fold, and is then a permanent native credential_ref returned by direct secure browser capture. Raw credentials and legacy vault: tokens are rejected. The current chat project is used by default.",
+      "List and manage explicitly added custom Fold sources for a Player One project. Lists exclude discovered catalogue sources and Fold bindings derived from Memory Spaces and Workspaces. An explicit create may register a non-derived catalogue identity as custom; update, delete and project-link mutations reject non-custom or resource-derived sources. A Fold endpoint this instance registers opens with the instance's own credential, so credential_ref is only for another server's Fold, and is then a permanent native credential_ref returned by direct secure browser capture. Raw credentials and legacy vault: tokens are rejected. The current chat project is used by default.",
     parameters: {
       type: "object",
       properties: {
         action: { type: "string", enum: ["list", "create", "update", "delete"] },
         project: {
           type: "string",
-          description: "Easy project id or exact name. Defaults to the current chat project.",
+          description: "Player One project id or exact name. Defaults to the current chat project.",
         },
         query: {
           type: "string",
@@ -78,7 +78,7 @@ export function createFoldSourcesTool(
         },
         cursor: { type: "string" },
         limit: { type: "integer", minimum: 1, maximum: 100 },
-        id: { type: "string", description: "Easy Fold Source id. Required for update and delete." },
+        id: { type: "string", description: "Player One Fold Source id. Required for update and delete." },
         display_name: { type: "string", description: "Human-readable name. Required for create." },
         endpoint_url: { type: "string", description: "Fold endpoint URL. HTTPS is required except for localhost." },
         fold_project_id: {
@@ -89,17 +89,17 @@ export function createFoldSourcesTool(
         credential_ref: {
           ...NativeVaultRefSchema,
           description:
-            "Optional permanent native Easy VaultRef returned by direct secure browser capture. Raw strings and legacy vault: tokens are invalid.",
+            "Optional permanent native Player One VaultRef returned by direct secure browser capture. Raw strings and legacy vault: tokens are invalid.",
         },
         link_to_project: {
           type: "boolean",
           description:
-            "Create/update only. Whether this standalone source applies to the selected Easy project. Defaults true on create.",
+            "Create/update only. Whether this standalone source applies to the selected Player One project. Defaults true on create.",
         },
         confirm: {
           type: "string",
           description:
-            "Delete only. Exact Fold Source id. Deletion removes its Easy project links and saved API key, but never deletes the Fold project.",
+            "Delete only. Exact Fold Source id. Deletion removes its Player One project links and saved API key, but never deletes the Fold project.",
         },
       },
       required: ["action"],

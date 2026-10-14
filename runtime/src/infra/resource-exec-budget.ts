@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { getProcessSupervisor, type RunRecord } from "../process/supervisor/index.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
@@ -99,7 +99,7 @@ export type ExecMemoryAdmission =
     };
 
 export interface ExecMemoryAdmissionInput {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   /**
    * The effective memory ceiling to apply the (unchanged) fractions to: the
    * cgroup limit wherever the node can honour it, and the smaller figure the
@@ -126,7 +126,7 @@ function optionalMiB(value: unknown): number | null {
   return Math.floor(Math.min(65_536, Math.max(128, value)));
 }
 
-export function resolveExecMemoryConfig(cfg?: EasyConfig): ResolvedExecMemoryConfig {
+export function resolveExecMemoryConfig(cfg?: PlayerOneConfig): ResolvedExecMemoryConfig {
   const resources = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
   const raw = (resources.exec ?? {}) as Record<string, unknown>;
   return {
@@ -207,7 +207,7 @@ function admissionConstraintNote(params: {
     return (
       "Measured cgroup memory leaves insufficient protected headroom " +
       `(working set ${mib(params.containerWorkingSetBytes)} MiB of the ${mib(params.containerLimitBytes)} MiB ` +
-      `this instance can use, with ${mib(params.reserveBytes)} MiB kept back for Easy itself).`
+      `this instance can use, with ${mib(params.reserveBytes)} MiB kept back for Player One itself).`
     );
   }
   if (params.constraint === "policy") {
@@ -218,7 +218,7 @@ function admissionConstraintNote(params: {
       "Both measured cgroup memory and active protected-exec reservations consume the budget " +
       `(${mib(params.activeReservedBytes)} MiB reserved of the ${mib(params.aggregatePoolBytes)} MiB pool; ` +
       `working set ${mib(params.containerWorkingSetBytes)} MiB of ${mib(params.containerLimitBytes)} MiB with ` +
-      `${mib(params.reserveBytes)} MiB kept back for Easy itself).`
+      `${mib(params.reserveBytes)} MiB kept back for Player One itself).`
     );
   }
   if (reservationsConstrain) {
@@ -280,7 +280,7 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
       activeReservedBytes: Math.max(0, params.activeReservedBytes),
       constraint,
       reason:
-        `Command not started: ${mib(availableBytes)} MiB remains in Easy's protected exec ` +
+        `Command not started: ${mib(availableBytes)} MiB remains in Player One's protected exec ` +
         `budget, below the ${mib(minimumBytes)} MiB command minimum. ` +
         `${admissionConstraintNote({
           constraint,
@@ -340,7 +340,7 @@ function admissionNextStep(constraint: Exclude<ExecMemoryAdmissionConstraint, "c
   return "Check resources.exec in the configuration if this command genuinely needs more than the policy allows.";
 }
 
-const EXEC_MEMORY_RESERVATIONS_KEY = Symbol.for("openclaw.execMemoryReservations");
+const EXEC_MEMORY_RESERVATIONS_KEY = Symbol.for("player-one.execMemoryReservations");
 
 type ExecMemoryReservation = {
   reservedBytes: number;
@@ -660,7 +660,7 @@ function timedOutExecMemoryAdmission(
     ...admission,
     waitedMs,
     reason:
-      `Easy waited up to ${waitLabel} for active protected-exec reservations to release, ` +
+      `Player One waited up to ${waitLabel} for active protected-exec reservations to release, ` +
       `but capacity did not become available. ${admission.reason} ` +
       "The command was never started. A later resource status can show fewer reservations " +
       "because it reports the current snapshot, not this earlier admission attempt. " +

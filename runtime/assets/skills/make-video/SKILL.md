@@ -3,7 +3,7 @@ name: make-video
 description: "Make a video as an MP4 rendered from code: an animated explainer, promo, social ad, title sequence, lyric or beat-synced clip, or any motion graphic, with its own soundtrack and voiceover. Activate when the user says: make a video, create an animation, animate this, make a promo or explainer, add a voiceover, restyle this video, it looks cheap, dated or AI-made. Produces an MP4 in the workspace."
 tier: deferred
 tags: [video, mp4, animation, motion-graphics, promo, explainer, social-ad, style, typography, soundtrack, music, voiceover, narration, render, pillow, numpy, ffmpeg]
-metadata: { "easy": { "emoji": "🎥", "requires": { "bins": ["ffmpeg", "python3"] } } }
+metadata: { "player-one": { "emoji": "🎥", "requires": { "bins": ["ffmpeg", "python3"] } } }
 ---
 
 # Make a video

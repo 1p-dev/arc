@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 
@@ -72,7 +72,7 @@ describe("image-generation runtime helpers", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = await generateImage({
       cfg,
@@ -184,13 +184,13 @@ describe("image-generation runtime helpers", () => {
 
     // Sample provider is whatever lists first (the fal built-in now), so assert
     // the stable prefix rather than a specific provider/model.
-    await expect(generateImage({ cfg: {} as EasyConfig, prompt: "draw a cat" })).rejects.toThrow(
+    await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
       "Set agents.defaults.imageGenerationModel.primary to a provider/model like",
     );
-    await expect(generateImage({ cfg: {} as EasyConfig, prompt: "draw a cat" })).rejects.toThrow(
+    await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
       "google: GEMINI_API_KEY / GOOGLE_API_KEY",
     );
-    await expect(generateImage({ cfg: {} as EasyConfig, prompt: "draw a cat" })).rejects.toThrow(
+    await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
       "openai: OPENAI_API_KEY",
     );
   });
@@ -215,7 +215,7 @@ describe("image-generation runtime helpers", () => {
     });
     setActivePluginRegistry(pluginRegistry);
 
-    await expect(generateImage({ cfg: {} as EasyConfig, prompt: "draw a cat" })).rejects.toThrow(
+    await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
       "No image-generation model configured.",
     );
   });
@@ -241,7 +241,7 @@ describe("image-generation runtime helpers", () => {
       agents: {
         defaults: { imageGenerationModel: { primary: "google/gemini-3-pro-image" } },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     // Pinned to an unavailable provider with no opt-in: the failure is reported,
     // NOT silently swapped for the configured google default.
@@ -299,7 +299,7 @@ describe("image-generation runtime helpers", () => {
     // request must still succeed instead of dying on openai's missing key.
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = await generateImage({ cfg, prompt: "draw a cat" });
     expect(result.provider).toBe("google");
@@ -357,7 +357,7 @@ describe("image-generation runtime helpers", () => {
 
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     // openai ignores aspectRatio, so attempting it would have produced a square
     // image silently -- it must not be called at all. But google must not be
@@ -426,7 +426,7 @@ describe("image-generation runtime helpers", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = await generateImage({ cfg, prompt: "draw a cat", aspectRatio: "3:2" });
     expect(result.provider).toBe("google");
@@ -455,7 +455,7 @@ describe("image-generation runtime helpers", () => {
 
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     // aspectRatio is unsupported by openai AND openai has no key. The key
     // problem must lead; the caller should never have to fix a parameter to
@@ -502,7 +502,7 @@ describe("image-generation runtime helpers", () => {
 
     await expect(
       generateImage({
-        cfg: {} as EasyConfig,
+        cfg: {} as PlayerOneConfig,
         prompt: "draw a cat",
         modelOverride: "openai/gpt-image-1",
       }),
@@ -535,7 +535,7 @@ describe("image-generation runtime helpers", () => {
 
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = await generateImage({ cfg, prompt: "draw a cat", size: "1536x1024" });
     expect(result.provider).toBe("openai");
@@ -583,7 +583,7 @@ describe("image-generation runtime helpers", () => {
 
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "google/gemini-test-1" } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     await expect(generateImage({ cfg, prompt: "draw a cat" })).rejects.toThrow(
       "google refused this prompt (content policy)",
@@ -605,7 +605,7 @@ describe("image-generation runtime helpers", () => {
         },
       },
       agents: { defaults: { imageGenerationModel: { primary: "myhost/img-x" } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     // The custom connection IS keyed; only the parameter is wrong. The error
     // must lead with the capability issue, never "no provider has a key".
@@ -643,7 +643,7 @@ describe("image-generation runtime helpers", () => {
         },
       },
       agents: { defaults: { imageGenerationModel: { primary: "plugin-img/img-v1" } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const inputImages = [{ buffer: Buffer.from("ref"), mimeType: "image/png" }];
 
     const result = await generateImage({
@@ -697,7 +697,7 @@ describe("image-generation runtime helpers", () => {
         },
       },
       agents: { defaults: { imageGenerationModel: { primary: "plugin-img/img-lite" } } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const inputImages = [{ buffer: Buffer.from("ref"), mimeType: "image/png" }];
 
     await generateImage({

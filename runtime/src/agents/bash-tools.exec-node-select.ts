@@ -1,5 +1,5 @@
 import { NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
-import { readRiderModeFromCaps, riderCapsAdmitShell, riderModeLabel } from "../infra/rider-mode.js";
+import { readSidekickModeFromCaps, sidekickCapsAdmitShell, sidekickModeLabel } from "../infra/sidekick-mode.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { describeOfflineNodes } from "../shared/node-offline-note.js";
 
@@ -8,15 +8,15 @@ import { describeOfflineNodes } from "../shared/node-offline-note.js";
  *
  * The rule this replaces picked the first node in the list, which on a two-node
  * account silently ran the command on whichever one the registry happened to
- * sort first (`planning/easy-rider/FULL-ACCESS.md`, gateway item 1). A command
+ * sort first (`planning/sidekick/FULL-ACCESS.md`, gateway item 1). A command
  * that runs on the wrong person's computer is not a defect a later message can
  * undo, so an ambiguous choice is an error naming the candidates, never a pick.
  *
  * Ownership is deliberately absent from this decision. The plan asks for the
- * Rider node attached to the session's own profile, and nothing in the runtime
+ * Sidekick node attached to the session's own profile, and nothing in the runtime
  * can answer that today: no paired-node record, paired-device record, node
  * session or bootstrap-token record carries the user who redeemed it, and no
- * resolver turns a chat session key into an Easy user id (checked 2026-09-06).
+ * resolver turns a chat session key into a Player One user id (checked 2026-09-06).
  * Adding the user id at bootstrap redemption alone would not close it, because
  * the requesting side of the comparison would still be missing. The ordering
  * below therefore stops at "the only one", and the error carries the ids the
@@ -31,15 +31,15 @@ function declares(node: NodeListNode, command: string): boolean {
   return Array.isArray(node.commands) && node.commands.includes(command);
 }
 
-export function isRiderShellNode(node: NodeListNode | undefined): boolean {
+export function isSidekickShellNode(node: NodeListNode | undefined): boolean {
   return node ? declares(node, NODE_SHELL_RUN_COMMAND) : false;
 }
 
 function describe(node: NodeListNode): string {
   const name = node.displayName?.trim();
   const label = name ? `${name} (${node.nodeId})` : node.nodeId;
-  const mode = readRiderModeFromCaps(node.caps);
-  return mode ? `${label} in ${riderModeLabel(mode)}` : label;
+  const mode = readSidekickModeFromCaps(node.caps);
+  return mode ? `${label} in ${sidekickModeLabel(mode)}` : label;
 }
 
 function ambiguous(kind: string, candidates: NodeListNode[]): ExecNodeSelection {
@@ -81,22 +81,22 @@ export function selectExecNode(params: { nodes: NodeListNode[]; query?: string }
     };
   }
 
-  const riderNodes = params.nodes.filter((node) => declares(node, NODE_SHELL_RUN_COMMAND));
-  if (riderNodes.length === 1) {
-    return { ok: true, node: riderNodes[0] };
+  const sidekickNodes = params.nodes.filter((node) => declares(node, NODE_SHELL_RUN_COMMAND));
+  if (sidekickNodes.length === 1) {
+    return { ok: true, node: sidekickNodes[0] };
   }
-  if (riderNodes.length > 1) {
+  if (sidekickNodes.length > 1) {
     // A computer that has told us it will not run a shell -- below Change
     // things, or in Change things without Run commands ticked -- is not a
     // candidate to be ambiguous about. One that has said nothing still is: an
     // older companion reports no mode, and its own gate answers.
-    const eligible = riderNodes.filter((node) => riderCapsAdmitShell(node.caps));
+    const eligible = sidekickNodes.filter((node) => sidekickCapsAdmitShell(node.caps));
     if (eligible.length === 1) {
       return { ok: true, node: eligible[0] };
     }
     // None eligible: hand the single-computer case on so the caller answers in
     // the computer's own words, and name every mode when there are several.
-    return ambiguous("attached computers", eligible.length > 1 ? eligible : riderNodes);
+    return ambiguous("attached computers", eligible.length > 1 ? eligible : sidekickNodes);
   }
 
   const execNodes = params.nodes.filter((node) => declares(node, SYSTEM_RUN_COMMAND));
@@ -119,7 +119,7 @@ export function selectExecNode(params: { nodes: NodeListNode[]; query?: string }
             .map(describe)
             .join(
               ", ",
-            )}. A computer must be connected and running Easy Rider with Run commands ticked or in Full access, or be a node host that supports system.run.` +
+            )}. A computer must be connected and running Sidekick with Run commands ticked or in Full access, or be a node host that supports system.run.` +
           (offline ? ` ${offline}` : "")
         : "exec host=node requires a paired node (none available). This requires a companion app or node host.",
   };

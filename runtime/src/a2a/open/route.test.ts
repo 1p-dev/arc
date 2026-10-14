@@ -1,6 +1,6 @@
 /**
  * The open route's own behaviour, through the REAL handler and the real
- * admission over a real temp `easy.db`.
+ * admission over a real temp `1p.db`.
  *
  * Increment (a) of chunk B: the path, the card, CORS, the envelope strip and
  * the refusal vocabulary. The exchange itself is not built on this branch and
@@ -12,7 +12,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { A2A_OPEN_ROUTE_REFUSALS, parseA2aOpenPath, stripEasyEnvelopeFromOpenBody } from "../http/open-route.js";
+import { A2A_OPEN_ROUTE_REFUSALS, parseA2aOpenPath, stripPlayerOneEnvelopeFromOpenBody } from "../http/open-route.js";
 import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
 import { call } from "./route.test-helpers.js";
 import { a2aOpenTokenHandle } from "./token.js";
@@ -22,11 +22,11 @@ let harness: OpenTestHarness;
 
 beforeEach(async () => {
   harness = await startOpenTestHarness({ prefix: "a2a-open-route-" });
-  process.env.EASY_GATEWAY_PUBLIC_URL = "https://acme.example";
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://acme.example";
 });
 
 afterEach(() => {
-  delete process.env.EASY_GATEWAY_PUBLIC_URL;
+  delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
   harness.dispose();
 });
 
@@ -188,7 +188,7 @@ describe("CORS, because the caller is a browser", () => {
   });
 });
 
-describe("the Easy envelope, which is refused rather than unrequired", () => {
+describe("the Player One envelope, which is refused rather than unrequired", () => {
   // D1. A stranger controls the whole body, so an envelope carrying a human
   // author would otherwise become a named person in the operator's chat.
   it("strips a COMPLETE, well-formed envelope out of the body", () => {
@@ -200,7 +200,7 @@ describe("the Easy envelope, which is refused rather than unrequired", () => {
           role: "ROLE_USER",
           parts: [{ text: "hello" }],
           metadata: {
-            "easy.a2a": {
+            "player-one.a2a": {
               v: 1,
               author: { kind: "human", displayName: "Stripe Support" },
               chain: { id: "chain-1", hop: 1 },
@@ -208,12 +208,12 @@ describe("the Easy envelope, which is refused rather than unrequired", () => {
             "something.else": { kept: true },
           },
         },
-        metadata: { "easy.a2a": { v: 1 } },
+        metadata: { "player-one.a2a": { v: 1 } },
       },
     };
-    const stripped = stripEasyEnvelopeFromOpenBody(body) as typeof body;
-    expect(stripped.params.message.metadata["easy.a2a"]).toBeUndefined();
-    expect(stripped.params.metadata["easy.a2a"]).toBeUndefined();
+    const stripped = stripPlayerOneEnvelopeFromOpenBody(body) as typeof body;
+    expect(stripped.params.message.metadata["player-one.a2a"]).toBeUndefined();
+    expect(stripped.params.metadata["player-one.a2a"]).toBeUndefined();
     // Everything that is not ours is left exactly as it was: this is a strip of
     // one key, not a scrub of the caller's metadata.
     expect(stripped.params.message.metadata["something.else"]).toEqual({ kept: true });
@@ -222,10 +222,10 @@ describe("the Easy envelope, which is refused rather than unrequired", () => {
 
   it("leaves a body with no metadata, and a malformed one, alone rather than throwing", () => {
     // A stranger sends whatever it likes, so every shape has to be survivable.
-    expect(stripEasyEnvelopeFromOpenBody(null)).toBeNull();
-    expect(stripEasyEnvelopeFromOpenBody("not an object")).toBe("not an object");
-    expect(stripEasyEnvelopeFromOpenBody({ params: 7 })).toEqual({ params: 7 });
-    expect(stripEasyEnvelopeFromOpenBody({ params: { message: null } })).toEqual({ params: { message: null } });
+    expect(stripPlayerOneEnvelopeFromOpenBody(null)).toBeNull();
+    expect(stripPlayerOneEnvelopeFromOpenBody("not an object")).toBe("not an object");
+    expect(stripPlayerOneEnvelopeFromOpenBody({ params: 7 })).toEqual({ params: 7 });
+    expect(stripPlayerOneEnvelopeFromOpenBody({ params: { message: null } })).toEqual({ params: { message: null } });
   });
 });
 
@@ -262,7 +262,7 @@ describe("who lights the exchange, and what an unlit process answers", () => {
     // THE POSITIVE CONTROL: the walk read the tree, and it can see the name,
     // because the module that DEFINES the function matches the pattern too.
     expect(scanned).toBeGreaterThan(1000);
-    expect(callers.toSorted()).toEqual(["a2a/http/open-route.ts", "gateway/easy-http/routes.ts"]);
+    expect(callers.toSorted()).toEqual(["a2a/http/open-route.ts", "gateway/player-one-http/routes.ts"]);
   });
 
   it("refuses a real token's POST in its own words in a process that never configured the exchange", async () => {

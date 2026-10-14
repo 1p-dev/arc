@@ -25,7 +25,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  managedRoot: `${process.env.TEMP ?? process.env.TMP ?? process.cwd()}/easy-workspace-upload-http-${process.pid}`,
+  managedRoot: `${process.env.TEMP ?? process.env.TMP ?? process.cwd()}/player-one-workspace-upload-http-${process.pid}`,
   workspacePath: "",
   committedBytes: Buffer.alloc(0),
 }));
@@ -37,7 +37,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../runtime/src/infra/managed-temp.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveManagedEasyTmpDir: () => state.managedRoot,
+  resolveManagedPlayerOneTmpDir: () => state.managedRoot,
 }));
 
 vi.mock("../../runtime/src/workspaces/manager.js", () => ({
@@ -53,9 +53,9 @@ vi.mock("../../runtime/src/workspaces/files.js", () => ({
 // handler's alias now genuinely resolves the managed root).
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyStateDir: () => state.managedRoot,
-  resolveEasyConfigPath: () => nodePath.join(state.managedRoot, "openclaw.json"),
-  easyStatePath: (...parts: string[]) => nodePath.join(state.managedRoot, ...parts),
+  resolvePlayerOneStateDir: () => state.managedRoot,
+  resolvePlayerOneConfigPath: () => nodePath.join(state.managedRoot, "1p.json"),
+  playerOneStatePath: (...parts: string[]) => nodePath.join(state.managedRoot, ...parts),
 }));
 
 // The seam double split into the four runtime modules the moved handler
@@ -146,7 +146,7 @@ vi.mock("../../runtime/src/vault/import-http.js", () => ({
   isDirectLoopbackVaultImport: vi.fn(),
 }));
 
-import { jobsHttpHandler } from "../../runtime/src/gateway/easy-http/handler.js";
+import { jobsHttpHandler } from "../../runtime/src/gateway/player-one-http/handler.js";
 
 class CaptureResponse {
   statusCode = 0;
@@ -227,7 +227,7 @@ describe("the /__jobs__ handler and the paths it does not own", () => {
 
   it("carries no static-UI branch any more", () => {
     const source = nodeFsSync.readFileSync(
-      nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), "../../runtime/src/gateway/easy-http/handler.ts"),
+      nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), "../../runtime/src/gateway/player-one-http/handler.ts"),
       "utf8",
     );
     for (const marker of ["ui/dist", "sendIndexHtml", "index.html"]) {

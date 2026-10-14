@@ -1,5 +1,5 @@
 /**
- * Loader-level boot module trace (EASY_BOOT_TRACE).
+ * Loader-level boot module trace (PLAYER_ONE_BOOT_TRACE).
  *
  * Marks every module the runtime pulls in during boot, live, from INSIDE the
  * module loader -- so "what is loading / initialising right now" is visible in
@@ -28,7 +28,7 @@
 import * as nodeModule from "node:module";
 
 function traceEnabled(): boolean {
-  return /^(1|true|yes|on)$/i.test((process.env.EASY_BOOT_TRACE ?? "").trim());
+  return /^(1|true|yes|on)$/i.test((process.env.PLAYER_ONE_BOOT_TRACE ?? "").trim());
 }
 
 // Strip the bundler content hash so chunks read as "telegram-core.js" /
@@ -48,7 +48,7 @@ export function installBootModuleTrace(): void {
   const register = (nodeModule as { registerHooks?: (hooks: unknown) => unknown }).registerHooks;
   if (typeof register !== "function") {
     console.error(
-      "[boot-trace] EASY_BOOT_TRACE set but module.registerHooks is unavailable " +
+      "[boot-trace] PLAYER_ONE_BOOT_TRACE set but module.registerHooks is unavailable " +
         "(needs Node >=22.15) -- trace is a no-op",
     );
     return;
@@ -86,5 +86,5 @@ export function installBootModuleTrace(): void {
     console.error(`[boot-trace] ${count} modules loaded in the first 20s of boot`);
   }, 20_000);
   tally.unref?.();
-  console.error("[boot-trace] ON -- tracing module loads from the gateway entry (EASY_BOOT_TRACE)");
+  console.error("[boot-trace] ON -- tracing module loads from the gateway entry (PLAYER_ONE_BOOT_TRACE)");
 }

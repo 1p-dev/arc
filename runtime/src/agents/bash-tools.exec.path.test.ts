@@ -96,14 +96,14 @@ describe("exec PATH login shell merge", () => {
     expect(shellPathMock).toHaveBeenCalledTimes(1);
   });
 
-  it("sets EASY_SHELL for host=gateway commands", async () => {
+  it("sets PLAYER_ONE_SHELL for host=gateway commands", async () => {
     if (isWin) {
       return;
     }
 
     const tool = createExecTool({ host: "gateway", security: "full", ask: "off" });
-    const result = await tool.execute("call-easy-shell", {
-      command: 'printf "%s" "${EASY_SHELL:-}"',
+    const result = await tool.execute("call-player-one-shell", {
+      command: 'printf "%s" "${PLAYER_ONE_SHELL:-}"',
     });
     const value = normalizeText(result.content.find((c) => c.type === "text")?.text);
 
@@ -150,7 +150,7 @@ describe("exec PATH login shell merge", () => {
       return;
     }
     process.env.PATH = "/usr/bin";
-    const shellDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-shell-env-"));
+    const shellDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-shell-env-"));
     const unregisteredShellPath = path.join(shellDir, "unregistered-shell");
     fs.writeFileSync(unregisteredShellPath, '#!/bin/sh\nexec /bin/sh "$@"\n', {
       encoding: "utf8",
@@ -206,7 +206,7 @@ describe("exec host env validation", () => {
         env: { SMOKE: "vault:{11111111-2222-3333-4444-555555555555}" },
       }),
     ).rejects.toThrow(
-      /exec denied: the env parameter does not resolve Vault references, so 'SMOKE'[\s\S]*easy-vault env SMOKE=vault:\{11111111-2222-3333-4444-555555555555\} -- <command>/,
+      /exec denied: the env parameter does not resolve Vault references, so 'SMOKE'[\s\S]*player-one-vault env SMOKE=vault:\{11111111-2222-3333-4444-555555555555\} -- <command>/,
     );
   });
 
@@ -240,7 +240,7 @@ describe("exec host env validation", () => {
       return;
     }
     const original = process.env.SSLKEYLOGFILE;
-    process.env.SSLKEYLOGFILE = "/tmp/openclaw-ssl-keys.log";
+    process.env.SSLKEYLOGFILE = "/tmp/player-one-ssl-keys.log";
     try {
       const { createExecTool } = await import("./bash-tools.exec.js");
       const tool = createExecTool({ host: "gateway", security: "full", ask: "off" });
@@ -248,7 +248,7 @@ describe("exec host env validation", () => {
         command: "printf '%s' \"${SSLKEYLOGFILE:-}\"",
       });
       const output = normalizeText(result.content.find((c) => c.type === "text")?.text);
-      expect(output).not.toContain("/tmp/openclaw-ssl-keys.log");
+      expect(output).not.toContain("/tmp/player-one-ssl-keys.log");
     } finally {
       if (original === undefined) {
         delete process.env.SSLKEYLOGFILE;

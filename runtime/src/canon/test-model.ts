@@ -5,7 +5,7 @@
  * set for each testing - it should be lowest cost, quickest, text able - no
  * hardcoding." Before this fact the UI kept a hand-written provider->model
  * map plus a local "cheapest" heuristic, and the heuristic chose
- * `easy-dev-fake/echo-error` -- the failure-injection fixture -- so dev-fake
+ * `player-one-dev-fake/echo-error` -- the failure-injection fixture -- so dev-fake
  * Tests failed sporadically by design of the PICK, not the credential.
  *
  * Two exports own the whole fact:

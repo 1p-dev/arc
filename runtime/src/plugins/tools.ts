@@ -3,11 +3,11 @@ import type { AnyAgentTool } from "../agents/tools/common.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { applyTestPluginDefaults, normalizePluginsConfig } from "./config-state.js";
 import { coreToolFactories } from "./core-registrations.js";
-import { loadEasyPlugins } from "./loader.js";
+import { loadPlayerOnePlugins } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey, getGatewayPluginToolRegistry } from "./runtime.js";
 import { setPluginToolMeta } from "./tool-provenance.js";
-import type { EasyPluginToolContext } from "./types.js";
+import type { PlayerOnePluginToolContext } from "./types.js";
 
 export { getPluginToolMeta } from "./tool-provenance.js";
 
@@ -33,7 +33,7 @@ function isOptionalToolAllowed(params: { toolName: string; pluginId: string; all
 }
 
 export function resolvePluginTools(params: {
-  context: EasyPluginToolContext;
+  context: PlayerOnePluginToolContext;
   existingToolNames?: Set<string>;
   toolAllowlist?: string[];
   suppressNameConflicts?: boolean;
@@ -55,7 +55,7 @@ export function resolvePluginTools(params: {
     ? gatewayRegistry
     : !params.allowGatewaySubagentBinding && getActivePluginRegistryKey() && activeRegistry
       ? activeRegistry
-      : loadEasyPlugins({
+      : loadPlayerOnePlugins({
           config: effectiveConfig,
           workspaceDir: params.context.workspaceDir,
           runtimeOptions: params.allowGatewaySubagentBinding
@@ -81,7 +81,7 @@ export function resolvePluginTools(params: {
   // (core-registrations.ts); across the two lists the append makes no
   // collision rule, and the name check below keeps the first.
   const coreEntries = coreToolFactories().map((factory) => ({
-    pluginId: "easy-core",
+    pluginId: "player-one-core",
     source: "core",
     names: [] as string[],
     optional: false,

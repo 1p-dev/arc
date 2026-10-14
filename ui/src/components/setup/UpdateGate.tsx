@@ -167,14 +167,14 @@ export function UpdateGate({ children }: { children: ReactNode }) {
       if (!res.ok) {
         const message = (res as { error?: { message?: string }; payload?: { message?: string } }).error?.message
           ?? (res as { payload?: { message?: string } }).payload?.message
-          ?? "Easy could not save the update reminder. Please try again.";
+          ?? "Player One could not save the update reminder. Please try again.";
         setSkipError(message);
         return;
       }
       setSkipDialogOpen(false);
       setDismissed(true);
     } catch {
-      setSkipError("Easy could not save the update reminder. Please try again.");
+      setSkipError("Player One could not save the update reminder. Please try again.");
     } finally {
       setReleasing(false);
     }
@@ -466,7 +466,7 @@ function UpdateChat({
                   Let&apos;s get you up to date
                 </h2>
                 <p className="text-sm text-muted-foreground mt-1 flex items-center justify-center gap-2 flex-wrap">
-                  <span>A new version of Easy is ready.</span>
+                  <span>A new version of Player One is ready.</span>
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
                     {from} <span aria-hidden="true">→</span> {to}
                   </span>
@@ -501,7 +501,7 @@ function UpdateSessionPreparation({
         {failed ? (
           <>
             <p className="text-sm font-medium text-foreground">
-              Easy could not prepare the update conversation in Default Project.
+              Player One could not prepare the update conversation in Default Project.
             </p>
             <button
               type="button"
@@ -672,7 +672,7 @@ function UpdateCompleteScreen({
             <h2 className="text-lg font-semibold text-foreground">
               {/* A plain apostrophe: this is a JS string, not JSX text, so an
                   HTML entity here would render verbatim rather than decode. */}
-              {needsFollowUp ? "Easy is ready to use" : "You're up to date"}
+              {needsFollowUp ? "Player One is ready to use" : "You're up to date"}
             </h2>
             {needsFollowUp ? (
               <p className="text-sm text-muted-foreground mt-2">
@@ -680,7 +680,7 @@ function UpdateCompleteScreen({
               </p>
             ) : (
               <p className="text-sm text-muted-foreground mt-2 flex items-center justify-center gap-2 flex-wrap">
-                <span>Easy is now on</span>
+                <span>Player One is now on</span>
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
                   {to}
                 </span>
@@ -741,7 +741,7 @@ function SkipUpdateDialog({
             <div className="min-w-0 space-y-1">
               <AlertDialogTitle>Skip this update?</AlertDialogTitle>
               <AlertDialogDescription>
-                Skipping may leave Easy partly updated and cause serious system problems.
+                Skipping may leave Player One partly updated and cause serious system problems.
               </AlertDialogDescription>
             </div>
           </div>

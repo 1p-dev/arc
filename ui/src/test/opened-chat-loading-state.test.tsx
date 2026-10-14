@@ -28,7 +28,7 @@ describe("opened chat loading state", () => {
     expect(screen.queryByRole("status", { name: "Loading chat" })).not.toBeInTheDocument();
   });
 
-  it("waits one second before showing the large Easy loader", () => {
+  it("waits one second before showing the large Player One loader", () => {
     const startedAt = Date.now();
     const { container } = render(
       <ChatPageLoadingState openedChat startedAt={startedAt} />,
@@ -38,7 +38,7 @@ describe("opened chat loading state", () => {
       "data-loader-visible",
       "false",
     );
-    expect(container.querySelector(".easy-loader")).toBeInTheDocument();
+    expect(container.querySelector(".player-one-loader")).toBeInTheDocument();
     expect(container.querySelector("[data-opened-chat-loader-visual]")).toHaveAttribute(
       "aria-hidden",
       "true",

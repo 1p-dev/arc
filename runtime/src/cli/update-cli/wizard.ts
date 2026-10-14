@@ -23,7 +23,7 @@ import { updateCommand } from "./update-command.js";
 
 export async function updateWizardCommand(opts: UpdateWizardOptions = {}): Promise<void> {
   if (!process.stdin.isTTY) {
-    defaultRuntime.error("Update wizard requires a TTY. Use `openclaw update --channel <stable|beta|dev>` instead.");
+    defaultRuntime.error("Update wizard requires a TTY. Use `1p update --channel <stable|beta|dev>` instead.");
     defaultRuntime.exit(1);
     return;
   }
@@ -101,7 +101,7 @@ export async function updateWizardCommand(opts: UpdateWizardOptions = {}): Promi
         const empty = await isEmptyDir(gitDir);
         if (!empty) {
           defaultRuntime.error(
-            `EASY_GIT_DIR points at a non-git directory: ${gitDir}. Set EASY_GIT_DIR to an empty folder or an openclaw checkout.`,
+            `PLAYER_ONE_GIT_DIR points at a non-git directory: ${gitDir}. Set PLAYER_ONE_GIT_DIR to an empty folder or an openclaw checkout.`,
           );
           defaultRuntime.exit(1);
           return;
@@ -109,7 +109,7 @@ export async function updateWizardCommand(opts: UpdateWizardOptions = {}): Promi
       }
 
       const ok = await confirm({
-        message: stylePromptMessage(`Create a git checkout at ${gitDir}? (override via EASY_GIT_DIR)`),
+        message: stylePromptMessage(`Create a git checkout at ${gitDir}? (override via PLAYER_ONE_GIT_DIR)`),
         initialValue: true,
       });
       if (isCancel(ok) || !ok) {

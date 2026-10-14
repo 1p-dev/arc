@@ -89,7 +89,7 @@ export function anthropicErrorBody(status: number, message: string): JsonObject 
  * Every request feature this wire drops, plus the one budget it warns about,
  * and the name each is reported under.
  *
- * The names go on the response's `x-easy-proxy-unsupported` header and into
+ * The names go on the response's `x-player-one-proxy-unsupported` header and into
  * the log line, so a caller whose prompt caching silently stopped working can
  * see that it did. The header already carries more than losses on the strict
  * endpoint, which announces `model-id-rewritten` there; `reasoning-budget`

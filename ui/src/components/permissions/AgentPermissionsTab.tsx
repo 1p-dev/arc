@@ -291,7 +291,7 @@ function ModePermissions({ agent, permissions, agents }: Omit<Props, "onOpenTool
 
         {view.mode === "most-things" ? <EverydayTools /> : null}
         <p className="text-xs text-muted-foreground">
-          Commands on a paired computer (Easy Rider) follow that computer&apos;s access level instead.
+          Commands on a paired computer (Sidekick) follow that computer&apos;s access level instead.
         </p>
       </section>
 

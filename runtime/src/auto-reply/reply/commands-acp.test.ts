@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AcpRuntimeError } from "../../acp/runtime/errors.js";
 import { setDefaultChannelPluginRegistryForTests } from "../../commands/channel-test-helpers.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
@@ -185,9 +185,9 @@ const baseCfg = {
       },
     },
   },
-} satisfies EasyConfig;
+} satisfies PlayerOneConfig;
 
-function createDiscordParams(commandBody: string, cfg: EasyConfig = baseCfg) {
+function createDiscordParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   const params = buildCommandTestParams(commandBody, cfg, {
     Provider: "discord",
     Surface: "discord",
@@ -330,13 +330,13 @@ function mockBoundThreadSession(options?: {
   );
 }
 
-function createThreadParams(commandBody: string, cfg: EasyConfig = baseCfg) {
+function createThreadParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   const params = createDiscordParams(commandBody, cfg);
   params.ctx.MessageThreadId = defaultThreadId;
   return params;
 }
 
-function createTelegramTopicParams(commandBody: string, cfg: EasyConfig = baseCfg) {
+function createTelegramTopicParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   const params = buildCommandTestParams(commandBody, cfg, {
     Provider: "telegram",
     Surface: "telegram",
@@ -349,7 +349,7 @@ function createTelegramTopicParams(commandBody: string, cfg: EasyConfig = baseCf
   return params;
 }
 
-function createTelegramDmParams(commandBody: string, cfg: EasyConfig = baseCfg) {
+function createTelegramDmParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   const params = buildCommandTestParams(commandBody, cfg, {
     Provider: "telegram",
     Surface: "telegram",
@@ -361,23 +361,23 @@ function createTelegramDmParams(commandBody: string, cfg: EasyConfig = baseCfg) 
   return params;
 }
 
-async function runDiscordAcpCommand(commandBody: string, cfg: EasyConfig = baseCfg) {
+async function runDiscordAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   return handleAcpCommand(createDiscordParams(commandBody, cfg), true);
 }
 
-async function runThreadAcpCommand(commandBody: string, cfg: EasyConfig = baseCfg) {
+async function runThreadAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   return handleAcpCommand(createThreadParams(commandBody, cfg), true);
 }
 
-async function runTelegramAcpCommand(commandBody: string, cfg: EasyConfig = baseCfg) {
+async function runTelegramAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   return handleAcpCommand(createTelegramTopicParams(commandBody, cfg), true);
 }
 
-async function runTelegramDmAcpCommand(commandBody: string, cfg: EasyConfig = baseCfg) {
+async function runTelegramDmAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   return handleAcpCommand(createTelegramDmParams(commandBody, cfg), true);
 }
 
-function createMatrixRoomParams(commandBody: string, cfg: EasyConfig = baseCfg) {
+function createMatrixRoomParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   const params = buildCommandTestParams(commandBody, cfg, {
     Provider: "matrix",
     Surface: "matrix",
@@ -389,21 +389,21 @@ function createMatrixRoomParams(commandBody: string, cfg: EasyConfig = baseCfg) 
   return params;
 }
 
-function createMatrixThreadParams(commandBody: string, cfg: EasyConfig = baseCfg) {
+function createMatrixThreadParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   const params = createMatrixRoomParams(commandBody, cfg);
   params.ctx.MessageThreadId = "$thread-root";
   return params;
 }
 
-async function runMatrixAcpCommand(commandBody: string, cfg: EasyConfig = baseCfg) {
+async function runMatrixAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   return handleAcpCommand(createMatrixRoomParams(commandBody, cfg), true);
 }
 
-async function runMatrixThreadAcpCommand(commandBody: string, cfg: EasyConfig = baseCfg) {
+async function runMatrixThreadAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   return handleAcpCommand(createMatrixThreadParams(commandBody, cfg), true);
 }
 
-function createFeishuDmParams(commandBody: string, cfg: EasyConfig = baseCfg) {
+function createFeishuDmParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   const params = buildCommandTestParams(commandBody, cfg, {
     Provider: "feishu",
     Surface: "feishu",
@@ -416,11 +416,11 @@ function createFeishuDmParams(commandBody: string, cfg: EasyConfig = baseCfg) {
   return params;
 }
 
-async function runFeishuDmAcpCommand(commandBody: string, cfg: EasyConfig = baseCfg) {
+async function runFeishuDmAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   return handleAcpCommand(createFeishuDmParams(commandBody, cfg), true);
 }
 
-async function runInternalAcpCommand(params: { commandBody: string; scopes: string[]; cfg?: EasyConfig }) {
+async function runInternalAcpCommand(params: { commandBody: string; scopes: string[]; cfg?: PlayerOneConfig }) {
   const commandParams = buildCommandTestParams(params.commandBody, params.cfg ?? baseCfg, {
     Provider: INTERNAL_MESSAGE_CHANNEL,
     Surface: INTERNAL_MESSAGE_CHANNEL,
@@ -785,7 +785,7 @@ describe("/acp command", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const result = await runMatrixAcpCommand("/acp spawn codex", cfg);
 
@@ -813,7 +813,7 @@ describe("/acp command", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const result = await runMatrixThreadAcpCommand("/acp spawn codex --thread here", cfg);
 
@@ -866,7 +866,7 @@ describe("/acp command", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const result = await runDiscordAcpCommand("/acp spawn codex", cfg);
 
@@ -895,7 +895,7 @@ describe("/acp command", () => {
           },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const result = await runMatrixAcpCommand("/acp spawn codex", cfg);
 
@@ -911,7 +911,7 @@ describe("/acp command", () => {
           sandbox: { mode: "all" },
         },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
 
     const result = await runDiscordAcpCommand("/acp spawn codex", cfg);
 
@@ -997,7 +997,7 @@ describe("/acp command", () => {
         ...baseCfg.acp,
         dispatch: { enabled: false },
       },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
     const result = await runDiscordAcpCommand("/acp steer tighten logging", cfg);
     expect(result?.reply?.text).toContain("ACP dispatch is disabled by policy");
     expect(hoisted.runTurnMock).not.toHaveBeenCalled();

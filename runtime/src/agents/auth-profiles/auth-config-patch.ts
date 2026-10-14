@@ -14,7 +14,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { resolveEasyConfigPath as getConfigPath } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath as getConfigPath } from "../../canon/paths.js";
 import { writeLegacyConfigCopySync } from "../../config/legacy-config-copy.js";
 import { SKIP_WRITE, mutateConfigFile } from "../../config/mutate.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -139,7 +139,7 @@ export async function patchGatewayConfig(
 /**
  * Flush the runtime model/provider caches so the just-written auth profile is
  * picked up on the next request. Sends SIGUSR2 -- the lightweight in-process
- * cache flush handled in openclaw run-loop.ts -- NOT SIGUSR1, which re-execs
+ * cache flush handled in Player One run-loop.ts -- NOT SIGUSR1, which re-execs
  * the whole runtime (warm-up, dropped in-flight work). Every caller here is an
  * auth-write path (connect / re-auth / refresh / remove) that only needs the
  * auth snapshot cache cleared, so a flush is sufficient and far less

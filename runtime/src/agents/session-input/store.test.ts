@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { migrateEasyDb } from "../../easy-db/schema.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { createSessionInputQueueStore, dropQueuedSessionInputsForJob, hasQueuedSessionInput } from "./store.js";
 
 function createStore() {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   return { db, store: createSessionInputQueueStore(db) };
 }
 

@@ -2,7 +2,7 @@
 name: realty-listing
 parent: realty-core
 description: "Listing copy + photo-shot briefs: win the truncated first line, caption every photo, brief the camera, stay misrepresentation-proof."
-metadata: {"easy": {"emoji": "📝", "always": false}}
+metadata: {"player-one": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

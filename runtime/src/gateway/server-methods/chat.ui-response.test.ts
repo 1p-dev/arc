@@ -69,7 +69,7 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
 }));
 
 const { chatHandlers } = await import("./chat.js");
-const { closeEasyDb, setEasyDbPathForTests } = await import("../../easy-db/database.js");
+const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js");
 const { mutateSessionStoreEntry } = await import("../../config/sessions/store.js");
 const { installUiCards } = await import("../../ui-cards/index.js");
 const { buildUiResponseMarker } = await import("../../ui-cards/compose.js");
@@ -156,7 +156,7 @@ function uiResponse(overrides: Record<string, unknown> = {}) {
 beforeEach(async () => {
   state.fail = null;
   state.contexts = [];
-  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-chat-ui-response-"));
+  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-chat-ui-response-"));
   state.transcriptPath = path.join(fixtureDir, `${state.sessionId}.jsonl`);
   state.storePath = path.join(fixtureDir, "sessions.json");
   fs.writeFileSync(
@@ -170,15 +170,15 @@ beforeEach(async () => {
     sessionKey: SESSION,
     mutate: () => ({ sessionId: state.sessionId, sessionFile: state.transcriptPath, updatedAt: 1 }),
   });
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
   runtime = installUiCards({
     validate: (input) => ({ ok: true, card: { ...(input as CardSpecShape), version: "v0.9.1" } }),
     limits: LIMITS,
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
   });
   runtime.store.create({
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId: UI_ID,
     sessionKey: SESSION,
     projectId: null,
@@ -202,8 +202,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   runtime.dispose();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(fixtureDir, { recursive: true, force: true });
 });
 

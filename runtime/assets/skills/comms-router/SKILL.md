@@ -4,7 +4,7 @@ description: "Routes any reach a person request to the one skill that does it. U
 tier: core
 tags: [communication, routing, map, send, email, message, notify, contact, reach, dm, text, telegram, slack, whatsapp, inbox, gmail, alerts, channels]
 metadata:
-  easy:
+  player-one:
     emoji: "📤"
     always: false
 ---

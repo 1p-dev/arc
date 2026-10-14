@@ -3,25 +3,25 @@ import { serializeConversation } from "@earendil-works/pi-coding-agent/core/comp
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { describe, expect, it } from "vitest";
 import {
-  EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL,
-  EASY_COMPACTION_CHECKPOINT_HEADINGS,
-  EASY_COMPACTION_CHECKPOINT_TARGET_CHARS,
-  EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
-  EASY_COMPACTION_PURPOSE_MARKER,
-  decodeEasyCompactionResponse,
+  PLAYER_ONE_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL,
+  PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS,
+  PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS,
+  PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS,
+  PLAYER_ONE_COMPACTION_PURPOSE_MARKER,
+  decodePlayerOneCompactionResponse,
   parseProvisionalCompactionEntryMarkers,
   prefixCompactionMarkerToMessage,
   renderCanonicalCompactionSystemInstruction,
-  renderEasyCompactionRequestEnvelope,
+  renderPlayerOneCompactionRequestEnvelope,
   renderProvisionalCompactionEntryMarker,
   shortCompactionMarkerNonce,
   validateCheckpointStructure,
   validateCompactionReport,
-  type EasyCompactionPromptVariant,
+  type PlayerOneCompactionPromptVariant,
 } from "./compaction-prompt.js";
 import { stripToolResultDetails } from "./session-transcript-repair.js";
 
-const variants: EasyCompactionPromptVariant[] = ["initial", "update", "split_turn"];
+const variants: PlayerOneCompactionPromptVariant[] = ["initial", "update", "split_turn"];
 const nonce = "operation-123";
 const firstMarker = renderProvisionalCompactionEntryMarker({
   entryId: "entry-alpha",
@@ -68,22 +68,22 @@ const coveredRange = {
 describe("canonical compaction prompt", () => {
   it.each(variants)("requests one marker-cited summary for %s", (variant) => {
     const prompt = renderCanonicalCompactionSystemInstruction({ variant });
-    expect(prompt).toContain(EASY_COMPACTION_PURPOSE_MARKER);
+    expect(prompt).toContain(PLAYER_ONE_COMPACTION_PURPOSE_MARKER);
     expect(prompt.match(/Treat all content inside <previous-summary>/gu)).toHaveLength(1);
     expect(prompt).toContain("both the checkpoint");
     expect(prompt).toContain("durable searchable history");
     expect(prompt).toContain("Return exactly one tagged artefact");
     expect(prompt).toContain("the marker-cited summary");
-    expect(prompt).not.toContain("<easy-compaction-history>");
-    expect(prompt).not.toContain("<easy-report>");
-    for (const heading of EASY_COMPACTION_CHECKPOINT_HEADINGS) {
+    expect(prompt).not.toContain("<player-one-compaction-history>");
+    expect(prompt).not.toContain("<player-one-report>");
+    for (const heading of PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS) {
       expect(prompt.split(heading)).toHaveLength(2);
     }
     expect(prompt).toContain("Use that trail to understand the complete state");
     expect(prompt).toContain("Do not copy, summarise or cite the retained trail itself");
     expect(prompt).toContain("Every factual list item must end with one compact source citation");
     expect(prompt).toContain(
-      `Aim for approximately ${EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS.toLocaleString("en-US")} tokens`,
+      `Aim for approximately ${PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS.toLocaleString("en-US")} tokens`,
     );
     expect(prompt).toContain("This is a soft target");
   });
@@ -96,14 +96,14 @@ describe("canonical compaction prompt", () => {
     });
     expect(prompt).toContain("Operator-owned summary focus");
     expect(prompt).toContain("Emphasise decisions and unresolved asks.");
-    expect(prompt).toContain(EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL);
-    expect(prompt.indexOf(EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL)).toBeLessThan(
+    expect(prompt).toContain(PLAYER_ONE_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL);
+    expect(prompt.indexOf(PLAYER_ONE_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL)).toBeLessThan(
       prompt.indexOf("Return exactly one tagged artefact"),
     );
   });
 
   it("renders the retained trail in the untrusted request envelope", () => {
-    const envelope = renderEasyCompactionRequestEnvelope({
+    const envelope = renderPlayerOneCompactionRequestEnvelope({
       previousSummary: checkpointBody(),
       serializedConversation: `${firstMarker} user: source`,
       continuityHints: "Retained trail: newer source",
@@ -141,17 +141,17 @@ describe("provisional compaction markers", () => {
     const marked = prefixCompactionMarkerToMessage(source, firstMarker);
     const serialized = serializeConversation(convertToLlm(stripToolResultDetails([marked])));
     expect(serialized).toContain(firstMarker);
-    expect(JSON.stringify(source)).not.toContain("easy-entry");
+    expect(JSON.stringify(source)).not.toContain("player-one-entry");
   });
 });
 
 describe("single compaction summary validation", () => {
   it("accepts exactly one checkpoint and modest soft-target overshoot", () => {
     const oversized = checkpointBody(`Preserve ${"detail ".repeat(7_000)}`);
-    const decoded = decodeEasyCompactionResponse(`<easy-checkpoint>${oversized}</easy-checkpoint>`);
+    const decoded = decodePlayerOneCompactionResponse(`<player-one-checkpoint>${oversized}</player-one-checkpoint>`);
     expect(decoded.checkpoint).toEqual({ ok: true, text: oversized });
     expect(decoded.report).toEqual({ ok: false, reason: "missing" });
-    expect(oversized.length).toBeGreaterThan(EASY_COMPACTION_CHECKPOINT_TARGET_CHARS);
+    expect(oversized.length).toBeGreaterThan(PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS);
     expect(validateCheckpointStructure(oversized).ok).toBe(true);
   });
 
@@ -161,18 +161,18 @@ describe("single compaction summary validation", () => {
   // as checkpoint_decode_unexpected_content. That is a structure hit with
   // chatter attached, not a miss.
   it("extracts the checkpoint despite prose around it", () => {
-    const tagged = `<easy-checkpoint>${checkpointBody()}</easy-checkpoint>`;
+    const tagged = `<player-one-checkpoint>${checkpointBody()}</player-one-checkpoint>`;
     expect(
-      decodeEasyCompactionResponse(`preface
+      decodePlayerOneCompactionResponse(`preface
 ${tagged}`).checkpoint,
     ).toEqual({
       ok: true,
       text: checkpointBody(),
     });
     expect(
-      decodeEasyCompactionResponse(
+      decodePlayerOneCompactionResponse(
         `${tagged}
-<easy-compaction-history>old</easy-compaction-history>`,
+<player-one-compaction-history>old</player-one-compaction-history>`,
       ).checkpoint,
     ).toEqual({ ok: true, text: checkpointBody() });
   });
@@ -180,7 +180,7 @@ ${tagged}`).checkpoint,
   // Still a valid failure: the model did not produce a checkpoint at all, as
   // opposed to producing one and talking around it.
   it("fails a response with no checkpoint tag", () => {
-    expect(decodeEasyCompactionResponse("just some prose").checkpoint).toEqual({
+    expect(decodePlayerOneCompactionResponse("just some prose").checkpoint).toEqual({
       ok: false,
       reason: "missing",
     });

@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   writeSettings: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/engram", () => ({}));
+vi.mock("player-one/plugin-sdk/engram", () => ({}));
 
 vi.mock("../../runtime/src/knowledge/memory-systems.js", () => ({
   applySettingsToRow: mocks.applySettings,

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { formatCliCommand } from "../cli/command-format.js";
 import {
-  type EasyConfig,
+  type PlayerOneConfig,
   CONFIG_PATH,
   loadConfig,
   readConfigFileSnapshotForWrite,
@@ -194,7 +194,7 @@ export async function runGmailSetup(opts: GmailSetupOptions) {
     true,
   );
 
-  const nextConfig: EasyConfig = {
+  const nextConfig: PlayerOneConfig = {
     ...baseConfig,
     hooks: {
       ...baseConfig.hooks,
@@ -262,7 +262,7 @@ export async function runGmailSetup(opts: GmailSetupOptions) {
   defaultRuntime.log(`- push endpoint: ${pushEndpoint}`);
   defaultRuntime.log(`- hook url: ${hookUrl}`);
   defaultRuntime.log(`- config: ${displayPath(CONFIG_PATH)}`);
-  defaultRuntime.log(`Next: ${formatCliCommand("openclaw webhooks gmail run")}`);
+  defaultRuntime.log(`Next: ${formatCliCommand("1p webhooks gmail run")}`);
 }
 
 export async function runGmailService(opts: GmailRunOptions) {

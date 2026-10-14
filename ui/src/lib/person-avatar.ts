@@ -8,7 +8,7 @@
  * recipient of a send to the other side). `lib/agentAvatar.ts` exports it as
  * the fallback for a person; nothing should import this file directly.
  *
- * A data URI for the reasons `easy-mark.ts` gives: it needs no request, so it
+ * A data URI for the reasons `player-one-mark.ts` gives: it needs no request, so it
  * cannot fail, and it feeds the same `<img>` fallback chain as a URL. The
  * square fills the round avatar container, which clips it to a circle.
  */

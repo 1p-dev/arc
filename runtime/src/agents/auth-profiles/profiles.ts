@@ -204,7 +204,7 @@ export async function upsertAuthProfileVaultBacked(params: {
         profileId: params.profileId,
         credential,
         metadata: {
-          vaultCutover: "easy-vault-v1",
+          vaultCutover: "player-one-vault-v1",
           vaultCutoverMode: "secure",
           vaultManaged: "auth-profile-write-v1",
         },
@@ -223,7 +223,7 @@ export async function upsertAuthProfileVaultBacked(params: {
       keyRef: stored.ref,
       metadata: {
         ...credential.metadata,
-        vaultCutover: "easy-vault-v1",
+        vaultCutover: "player-one-vault-v1",
         vaultCutoverMode: "secure",
         vaultMigrationSource: stored.sourceId,
         vaultManaged: "auth-profile-write-v1",
@@ -242,7 +242,7 @@ export async function upsertAuthProfileVaultBacked(params: {
       tokenRef: stored.ref,
       metadata: {
         ...credential.metadata,
-        vaultCutover: "easy-vault-v1",
+        vaultCutover: "player-one-vault-v1",
         vaultCutoverMode: "secure",
         vaultMigrationSource: stored.sourceId,
         vaultManaged: "auth-profile-write-v1",
@@ -365,7 +365,7 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
             profileId: selectedProfileId,
             credential: persistedCredential, // secret-scan-ok: runtime value
             metadata: {
-              vaultCutover: "easy-vault-v1",
+              vaultCutover: "player-one-vault-v1",
               vaultCutoverMode: "secure",
               vaultManaged: "auth-profile-write-v1",
             },

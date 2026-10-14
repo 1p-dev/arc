@@ -6,14 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const canon = vi.hoisted(() => ({ statePath: vi.fn(), configHomePath: vi.fn() }));
 
 // The double follows the code: the store reaches the canon resolvers
-// directly now, not through the `easy-paths` seam, and a mock of the seam
+// directly now, not through the `player-one-paths` seam, and a mock of the seam
 // would be inert. importOriginal keeps the rest of the canon real. Every case
 // below except the path-resolution block passes its paths explicitly, so the
 // double is inert for them by design -- the block that uses it says so.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  easyStatePath: canon.statePath,
-  easyConfigHomePath: canon.configHomePath,
+  playerOneStatePath: canon.statePath,
+  playerOneConfigHomePath: canon.configHomePath,
 }));
 
 import {
@@ -30,7 +30,7 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "operator-config-store-"));
   paths = {
     canonical: path.join(root, "state", "operator.json"),
-    legacy: path.join(root, "home", ".openclaw", "operator.json"),
+    legacy: path.join(root, "home", ".1p", "operator.json"),
   };
 });
 

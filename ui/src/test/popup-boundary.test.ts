@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { popupCollisionBoundary } from "@/lib/popup-boundary";
 
 /**
- * Where a portalled popup must stay (lib/popup-boundary.ts): inside the Easy
- * Rider side panel's column when the document is the panel, and wherever
+ * Where a portalled popup must stay (lib/popup-boundary.ts): inside the Player One
+ * Sidekick side panel's column when the document is the panel, and wherever
  * Radix would keep it otherwise.
  */
 afterEach(() => {

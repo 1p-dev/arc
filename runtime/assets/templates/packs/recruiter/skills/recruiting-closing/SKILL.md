@@ -2,7 +2,7 @@
 name: recruiting-closing
 parent: recruiting-core
 description: "Close the chosen candidate — invisible pre-close, motivation-led negotiation, counter-offer inoculation, and warming through to a confirmed day-one."
-metadata: {"easy": {"emoji": "🤝", "always": false}}
+metadata: {"player-one": {"emoji": "🤝", "always": false}}
 disable-model-invocation: true
 ---
 

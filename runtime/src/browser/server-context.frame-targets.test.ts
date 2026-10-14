@@ -59,7 +59,7 @@ function runningChrome(pid: number): RunningChrome {
   return {
     pid,
     exe: { kind: "chromium", path: "/usr/bin/chromium" },
-    userDataDir: "/tmp/openclaw-test",
+    userDataDir: "/tmp/player-one-test",
     cdpPort: 18800,
     startedAt: Date.now(),
     proc,

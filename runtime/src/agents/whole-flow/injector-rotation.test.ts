@@ -31,7 +31,7 @@ import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
 import { __testing as rescueTesting } from "../auth-profiles/oauth-refresh-rescue.js";
 import { resolveAuthStorePath } from "../auth-profiles/paths.js";
 
-const PROVIDER = "easy-test-harness";
+const PROVIDER = "player-one-test-harness";
 
 function arrangeStore(
   agentDir: string,

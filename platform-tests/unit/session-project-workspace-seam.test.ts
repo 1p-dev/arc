@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
  * other default-write paths live there.
  *
  * This file used to hold the parity guard between that module and the plugin's
- * hand-written ambient mirror (plugin/src/types/openclaw-plugin-sdk.d.ts).
+ * hand-written ambient mirror (plugin/src/types/player-one-plugin-sdk.d.ts).
  * The mirror retired with the plugin: there is one implementation, compiled
  * from runtime source everywhere, so the drift the guard watched for cannot
  * happen any more. What survives is the shape pin the mirror cases leaned on.

@@ -2,7 +2,7 @@
 name: inquiry-triangulation
 parent: inquiry-core
 description: "Corroborate load-bearing claims across genuinely independent sources, unmask false corroboration (shared wire/press-release/citogenesis origin), weight contradictions instead of averaging them, and stress-test the conclusion with Analysis of Competing Hypotheses."
-metadata: {"easy": {"emoji": "🔗", "always": false}}
+metadata: {"player-one": {"emoji": "🔗", "always": false}}
 disable-model-invocation: true
 ---
 

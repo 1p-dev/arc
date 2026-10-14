@@ -53,7 +53,7 @@ describe("agents_list", () => {
     const { ctx, call } = fakeContext({
       "agents.list": {
         defaultId: "main",
-        agents: [{ id: "main", name: "Easy" }, { id: "research", identity: { name: "Researcher" } }, { id: "bare" }],
+        agents: [{ id: "main", name: "Player One" }, { id: "research", identity: { name: "Researcher" } }, { id: "bare" }],
       },
       "agents.profiles": {
         profiles: [
@@ -68,7 +68,7 @@ describe("agents_list", () => {
     const agents = (result.structured as { agents: Array<Record<string, unknown>> }).agents;
     expect(agents[0]).toEqual({
       id: "main",
-      name: "Easy",
+      name: "Player One",
       role: "Chief of staff",
       about: "Runs the day",
       default: true,
@@ -76,7 +76,7 @@ describe("agents_list", () => {
     expect(agents[1]).toMatchObject({ id: "research", name: "Researcher", role: "Research", default: false });
     expect(String(agents[1].about)).toContain("is truncated at");
     expect(agents[2]).toEqual({ id: "bare", name: "bare", default: false });
-    expect(result.text).toContain("- main: Easy (default), Chief of staff");
+    expect(result.text).toContain("- main: Player One (default), Chief of staff");
   });
 });
 
@@ -151,7 +151,7 @@ describe("chat_read", () => {
     role,
     content,
     ...extra,
-    __openclaw: { id: `e${seq}`, seq, ts: 1_000 + seq },
+    __playerOne: { id: `e${seq}`, seq, ts: 1_000 + seq },
   });
 
   it("reads the latest page without a cursor, in the compact form, and hands back throughSeq", async () => {

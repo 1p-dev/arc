@@ -40,7 +40,7 @@ let configPath: string;
 beforeEach(() => {
   hoisted.lines.length = 0;
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "config-write-lock-lines-"));
-  configPath = path.join(dir, "openclaw.json");
+  configPath = path.join(dir, "1p.json");
   fs.writeFileSync(configPath, "{}\n");
 });
 
@@ -118,7 +118,7 @@ describe("the config write lock's lines", () => {
     expect(hoisted.lines).toContainEqual({
       level: "info",
       message:
-        "removed a dead owner's config lock candidate: openclaw.json.write-lock.candidate-1171edcb (owner tenant-1a2b3c4e-978d66b46-kfw4z, pid 142)",
+        "removed a dead owner's config lock candidate: 1p.json.write-lock.candidate-1171edcb (owner tenant-1a2b3c4e-978d66b46-kfw4z, pid 142)",
     });
   });
 });

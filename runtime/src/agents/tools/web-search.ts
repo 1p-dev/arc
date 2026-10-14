@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveBundledWebSearchPluginId } from "../../plugins/bundled-web-search-provider-ids.js";
 import type { RuntimeWebSearchMetadata } from "../../secrets/runtime-web-tools.types.js";
 import { createWebPictures, mapLimited, WEB_PICTURE_LIMITS, type WebPictures } from "../../web-pictures/store.js";
@@ -68,7 +68,7 @@ export async function keepSearchPictures(
 }
 
 export function createWebSearchTool(options?: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sandboxed?: boolean;
   runtimeWebSearch?: RuntimeWebSearchMetadata;
   /** The turn's picture store, shared with web_fetch; one of its own otherwise. */

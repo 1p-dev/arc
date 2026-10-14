@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { setDefaultChannelPluginRegistryForTests } from "../../commands/channel-test-helpers.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { getSessionEntry, resolveStorePath, saveSessionStore } from "../../config/sessions.js";
 import { resolveAgentRoute } from "../../routing/resolve-route.js";
 import { buildAgentPeerSessionKey } from "../../routing/session-key.js";
@@ -24,10 +24,10 @@ describe("resolveOutboundSessionRoute", () => {
     setDefaultChannelPluginRegistryForTests();
   });
 
-  const baseConfig = {} as EasyConfig;
+  const baseConfig = {} as PlayerOneConfig;
 
   it("resolves provider-specific session routes", async () => {
-    const perChannelPeerCfg = { session: { dmScope: "per-channel-peer" } } as EasyConfig;
+    const perChannelPeerCfg = { session: { dmScope: "per-channel-peer" } } as PlayerOneConfig;
     const identityLinksCfg = {
       session: {
         dmScope: "per-peer",
@@ -35,7 +35,7 @@ describe("resolveOutboundSessionRoute", () => {
           alice: ["discord:123"],
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const slackMpimCfg = {
       channels: {
         slack: {
@@ -44,10 +44,10 @@ describe("resolveOutboundSessionRoute", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const cases: Array<{
       name: string;
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       channel: string;
       target: string;
       replyToId?: string;
@@ -177,7 +177,7 @@ describe("resolveOutboundSessionRoute", () => {
               destination: { channel: "telegram", to: "555000123" },
             },
           ],
-        } as EasyConfig,
+        } as PlayerOneConfig,
         channel: "telegram",
         target: "555000123",
         expected: {
@@ -352,7 +352,7 @@ describe("resolveOutboundSessionRoute", () => {
 
   it("uses resolved Discord user targets to route bare numeric ids as DMs", async () => {
     const route = await resolveOutboundSessionRoute({
-      cfg: { session: { dmScope: "per-channel-peer" } } as EasyConfig,
+      cfg: { session: { dmScope: "per-channel-peer" } } as PlayerOneConfig,
       channel: "discord",
       agentId: "main",
       target: "123",
@@ -373,12 +373,12 @@ describe("resolveOutboundSessionRoute", () => {
 
   // The operator's Discord alert address is a bare user id. A Discord id does
   // not say whether it is a person or a channel, and a bare one is read as a
-  // channel (`channel:<id>`), so the copy of what Easy sent the operator was
+  // channel (`channel:<id>`), so the copy of what Player One sent the operator was
   // filed in a channel session apart from the direct one they write in. The
   // operator channel addresses it `user:<id>` (`operatorTargetAddress`), which
   // lands in their DM's session.
   it("routes the operator's Discord DM, addressed by their user, into the session their own DM messages run in", async () => {
-    const cfg = { session: { dmScope: "per-account-channel-peer" } } as EasyConfig;
+    const cfg = { session: { dmScope: "per-account-channel-peer" } } as PlayerOneConfig;
     const userId = "1100000000000000001";
     const inbound = resolveAgentRoute({
       cfg,
@@ -411,7 +411,7 @@ describe("resolveOutboundSessionRoute", () => {
   it("uses resolved Mattermost user targets to route bare ids as DMs", async () => {
     const userId = "dthcxgoxhifn3pwh65cut3ud3w";
     const route = await resolveOutboundSessionRoute({
-      cfg: { session: { dmScope: "per-channel-peer" } } as EasyConfig,
+      cfg: { session: { dmScope: "per-channel-peer" } } as PlayerOneConfig,
       channel: "mattermost",
       agentId: "main",
       target: userId,
@@ -430,12 +430,12 @@ describe("resolveOutboundSessionRoute", () => {
     });
   });
 
-  // mai, 2026-10-02: Easy's operator alerts reach the operator's Slack user id
+  // mai, 2026-10-02: Player One's operator alerts reach the operator's Slack user id
   // bare (their alert address is a `user_id`). Read as a channel, the copy of
-  // what Easy sent was filed under `slack:channel:<id>`, while the operator's
+  // what Player One sent was filed under `slack:channel:<id>`, while the operator's
   // own messages in that DM run in the direct session: one DM, two chats.
   it("routes a bare Slack user id into the session that user's own DM messages run in", async () => {
-    const cfg = { session: { dmScope: "per-account-channel-peer" } } as EasyConfig;
+    const cfg = { session: { dmScope: "per-account-channel-peer" } } as PlayerOneConfig;
     const userId = "U0123OPERAT";
     const inbound = resolveAgentRoute({
       cfg,
@@ -466,8 +466,8 @@ describe("resolveOutboundSessionRoute", () => {
   });
 
   it.each([
-    ["unset dmScope", {} as EasyConfig],
-    ["explicit main dmScope", { session: { dmScope: "main" } } as EasyConfig],
+    ["unset dmScope", {} as PlayerOneConfig],
+    ["explicit main dmScope", { session: { dmScope: "main" } } as PlayerOneConfig],
   ])("aligns account-scoped proactive DMs with canonical inbound routing (%s)", async (_name, cfg) => {
     const first = await resolveOutboundSessionRoute({
       cfg,
@@ -511,7 +511,7 @@ describe("resolveOutboundSessionRoute", () => {
   it("gives a project-assignment placeholder a transcript identity", async () => {
     const sessionKey = `agent:main:telegram:main:direct:${crypto.randomUUID()}`;
     const store = path.join(os.tmpdir(), "outbound-session-placeholder", "agents", "main", "sessions", "sessions.json");
-    const cfg = { session: { store } } as EasyConfig;
+    const cfg = { session: { store } } as PlayerOneConfig;
     const storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
     await saveSessionStore(storePath, {
       [sessionKey]: {
@@ -547,7 +547,7 @@ describe("resolveOutboundSessionRoute", () => {
     const cfg = {
       agents: { list: [{ id: "main", default: true }, { id: "ops" }] },
       bindings: [{ agentId: "main", match: { channel: "mcp" } }],
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     it("keeps the chat with the agent that sent, as its direct chat with the key", async () => {
       const route = await resolveOutboundSessionRoute({
@@ -588,7 +588,7 @@ describe("resolveOutboundSessionRoute", () => {
   it("rejects bare numeric Discord targets when the caller has no kind hint", async () => {
     await expect(
       resolveOutboundSessionRoute({
-        cfg: { session: { dmScope: "per-channel-peer" } } as EasyConfig,
+        cfg: { session: { dmScope: "per-channel-peer" } } as PlayerOneConfig,
         channel: "discord",
         agentId: "main",
         target: "123",

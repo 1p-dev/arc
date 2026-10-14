@@ -61,7 +61,7 @@ describe("chat abort persistence", () => {
       role: "assistant",
       content: [{ type: "text", text: "Partial reply" }],
       idempotencyKey: "run-1:assistant",
-      openclawAbort: {
+      playerOneAbort: {
         aborted: true,
         origin: "rpc",
         runId: "run-1",
@@ -71,7 +71,7 @@ describe("chat abort persistence", () => {
       role: "assistant",
       content: [{ type: "text", text: "[Response interrupted by user]" }],
       idempotencyKey: "run-1:abort-notice",
-      openclawSystem: {
+      playerOneSystem: {
         type: "abort",
         data: { reason: "user_stop" },
       },

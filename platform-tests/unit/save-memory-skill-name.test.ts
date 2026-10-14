@@ -28,7 +28,7 @@ vi.mock("../../runtime/src/agents/skills/catalog/wiring.js", async (importOrigin
 
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyCustomSkillsDir: () => testPaths.customSkillsDir,
+  resolvePlayerOneCustomSkillsDir: () => testPaths.customSkillsDir,
 }));
 
 import { createSaveMemoryTool } from "../../runtime/src/agents/memory/save-memory.js";

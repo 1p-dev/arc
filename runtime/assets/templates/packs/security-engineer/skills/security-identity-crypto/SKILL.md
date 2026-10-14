@@ -2,7 +2,7 @@
 name: security-identity-crypto
 parent: security-core
 description: "Hard-won identity & crypto traps: JWT/OAuth/OIDC validation, session/token rotation, password & MFA storage, secrets/key lifecycle, and the crypto-misuse one-liners that cause silent total breaks."
-metadata: {"easy": {"emoji": "🔑", "always": false}}
+metadata: {"player-one": {"emoji": "🔑", "always": false}}
 disable-model-invocation: true
 ---
 

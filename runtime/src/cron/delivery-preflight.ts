@@ -10,7 +10,7 @@
 // of what is deliverable. gateway/webhook-create.ts guards agent-created
 // webhooks the same way.
 
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveCronDeliveryPlan } from "./delivery.js";
 import { resolveDeliveryTarget } from "./isolated-agent/delivery-target.js";
 import type { CronJob } from "./types.js";
@@ -30,7 +30,7 @@ function namesATarget(plan: { channel?: string; to?: string }): boolean {
 }
 
 export async function checkCronDeliveryResolvable(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   job: CronDeliveryPreflightJob;
   resolveTarget?: typeof resolveDeliveryTarget;

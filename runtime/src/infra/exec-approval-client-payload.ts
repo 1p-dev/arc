@@ -2,7 +2,7 @@
  * The copy of an approval request that may leave the gateway (#687).
  *
  * Deliberately NOT in `exec-approval-command-display.ts`: that module is
- * re-exported wholesale by the `easy/plugin-sdk/infra-runtime` seam, and this
+ * re-exported wholesale by the `player-one/plugin-sdk/infra-runtime` seam, and this
  * is the gateway's own rule about what it publishes, not something a plugin
  * calls. Keeping it here leaves the seam surface and its budget alone.
  */

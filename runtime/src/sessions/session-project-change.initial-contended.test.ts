@@ -4,20 +4,20 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sessionIndexSetProjectIds } from "../chat-catalog/session-index.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { createProject, getSessionProjectId } from "../projects/store.js";
 import { assignInitialSessionProject } from "./session-project-change.js";
 
 // The initial Project stamp, measured against a real competing writer.
 //
-// `easy.db` opens with `PRAGMA busy_timeout = 5000`. That is not a hint: it is
+// `1p.db` opens with `PRAGMA busy_timeout = 5000`. That is not a hint: it is
 // a sleep-retry loop inside the C call, on the thread that runs the event loop.
 // The 193 lane took the REASSIGNMENT path off that wait because the shakedown
 // log named it, and left the initial stamp on it because the evidence did not.
 // The stamp is the same connection and the same lock: every new chat, every
 // forge welcome meeting and every Drive connect walks it, and on this platform
 // another PROCESS can hold the WAL single-writer lock -- a CLI invocation, a
-// sandboxed runtime principal, an `easy-vault` wrapper.
+// sandboxed runtime principal, an `player-one-vault` wrapper.
 //
 // Measured on this box against a 1500 ms cross-process holder:
 //
@@ -82,8 +82,8 @@ describe("the initial Project stamp under cross-process contention", () => {
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "assign-initial-project-"));
-    dbFile = path.join(root, "easy.db");
-    setEasyDbPathForTests(dbFile);
+    dbFile = path.join(root, "1p.db");
+    setPlayerOneDbPathForTests(dbFile);
     // Open and migrate before the holder exists: a first open is itself a
     // series of writes, and this is about the steady-state stamp.
     projectId = createProject({ name: "Contended" }).id;
@@ -92,8 +92,8 @@ describe("the initial Project stamp under cross-process contention", () => {
   afterEach(() => {
     holder?.kill();
     holder = null;
-    closeEasyDb();
-    setEasyDbPathForTests(null);
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(null);
     try {
       fs.rmSync(root, { recursive: true, force: true });
     } catch {

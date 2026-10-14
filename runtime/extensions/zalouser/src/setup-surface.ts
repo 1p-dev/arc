@@ -11,8 +11,8 @@ import {
   type ChannelSetupDmPolicy,
   type ChannelSetupWizard,
   type DmPolicy,
-  type EasyConfig,
-} from "easy/plugin-sdk/setup";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/setup";
 import {
   listZalouserAccountIds,
   resolveDefaultZalouserAccountId,
@@ -47,39 +47,39 @@ function parseZalouserEntries(raw: string): string[] {
 }
 
 function setZalouserAccountScopedConfig(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   accountId: string,
   defaultPatch: Record<string, unknown>,
   accountPatch: Record<string, unknown> = defaultPatch,
-): EasyConfig {
+): PlayerOneConfig {
   return patchScopedAccountConfig({
     cfg,
     channelKey: channel,
     accountId,
     patch: defaultPatch,
     accountPatch,
-  }) as EasyConfig;
+  }) as PlayerOneConfig;
 }
 
 function setZalouserGroupPolicy(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   accountId: string,
   groupPolicy: "open" | "allowlist" | "disabled",
-): EasyConfig {
+): PlayerOneConfig {
   return setZalouserAccountScopedConfig(cfg, accountId, {
     groupPolicy,
   });
 }
 
-function setZalouserGroupAllowlist(cfg: EasyConfig, accountId: string, groupKeys: string[]): EasyConfig {
+function setZalouserGroupAllowlist(cfg: PlayerOneConfig, accountId: string, groupKeys: string[]): PlayerOneConfig {
   const groups = Object.fromEntries(groupKeys.map((key) => [key, { allow: true, requireMention: true }]));
   return setZalouserAccountScopedConfig(cfg, accountId, {
     groups,
   });
 }
 
-function ensureZalouserPluginEnabled(cfg: EasyConfig): EasyConfig {
-  const next: EasyConfig = {
+function ensureZalouserPluginEnabled(cfg: PlayerOneConfig): PlayerOneConfig {
+  const next: PlayerOneConfig = {
     ...cfg,
     plugins: {
       ...cfg.plugins,
@@ -121,10 +121,10 @@ async function noteZalouserHelp(
 }
 
 async function promptZalouserAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: Parameters<NonNullable<ChannelSetupDmPolicy["promptAllowFrom"]>>[0]["prompter"];
   accountId: string;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   const { cfg, prompter, accountId } = params;
   const resolved = resolveZalouserAccountSync({ cfg, accountId });
   const existingAllowFrom = resolved.config.allowFrom ?? [];
@@ -141,7 +141,7 @@ async function promptZalouserAllowFrom(params: {
         [
           "No DM allowlist entries added yet.",
           "Direct chats will stay blocked until you add people later.",
-          `Tip: use \`${formatCliCommand("openclaw directory peers list --channel zalouser")}\` to look up people after onboarding.`,
+          `Tip: use \`${formatCliCommand("1p directory peers list --channel zalouser")}\` to look up people after onboarding.`,
         ].join("\n"),
         ZALOUSER_ALLOWLIST_TITLE,
       );
@@ -191,9 +191,9 @@ const zalouserDmPolicy: ChannelSetupDmPolicy = createTopLevelChannelDmPolicy({
     const id =
       accountId && normalizeAccountId(accountId)
         ? (normalizeAccountId(accountId) ?? DEFAULT_ACCOUNT_ID)
-        : resolveDefaultZalouserAccountId(cfg as EasyConfig);
+        : resolveDefaultZalouserAccountId(cfg as PlayerOneConfig);
     return await promptZalouserAllowFrom({
-      cfg: cfg as EasyConfig,
+      cfg: cfg as PlayerOneConfig,
       prompter,
       accountId: id,
     });
@@ -201,10 +201,10 @@ const zalouserDmPolicy: ChannelSetupDmPolicy = createTopLevelChannelDmPolicy({
 });
 
 async function promptZalouserQuickstartDmPolicy(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: Parameters<NonNullable<ChannelSetupWizard["prepare"]>>[0]["prompter"];
   accountId: string;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   const { cfg, prompter, accountId } = params;
   const resolved = resolveZalouserAccountSync({ cfg, accountId });
   const existingPolicy = (cfg.channels?.zalouser?.dmPolicy ?? "pairing") as DmPolicy;
@@ -363,21 +363,21 @@ export const zalouserSetupWizard: ChannelSetupWizard = {
     currentEntries: ({ cfg, accountId }) =>
       Object.keys(resolveZalouserAccountSync({ cfg, accountId }).config.groups ?? {}),
     updatePrompt: ({ cfg, accountId }) => Boolean(resolveZalouserAccountSync({ cfg, accountId }).config.groups),
-    setPolicy: ({ cfg, accountId, policy }) => setZalouserGroupPolicy(cfg as EasyConfig, accountId, policy),
+    setPolicy: ({ cfg, accountId, policy }) => setZalouserGroupPolicy(cfg as PlayerOneConfig, accountId, policy),
     resolveAllowlist: async ({ cfg, accountId, entries, prompter }) => {
       if (entries.length === 0) {
         await prompter.note(
           [
             "No group allowlist entries added yet.",
             "Group chats will stay blocked until you add groups later.",
-            `Tip: use \`${formatCliCommand("openclaw directory groups list --channel zalouser")}\` after onboarding to find group IDs.`,
+            `Tip: use \`${formatCliCommand("1p directory groups list --channel zalouser")}\` after onboarding to find group IDs.`,
             "Mention requirement stays on by default for groups you allow later.",
           ].join("\n"),
           ZALOUSER_GROUPS_TITLE,
         );
         return [];
       }
-      const updatedAccount = resolveZalouserAccountSync({ cfg: cfg as EasyConfig, accountId });
+      const updatedAccount = resolveZalouserAccountSync({ cfg: cfg as PlayerOneConfig, accountId });
       try {
         const resolved = await resolveZaloGroupsByEntries({
           profile: updatedAccount.profile,
@@ -400,7 +400,7 @@ export const zalouserSetupWizard: ChannelSetupWizard = {
       }
     },
     applyAllowlist: ({ cfg, accountId, resolved }) =>
-      setZalouserGroupAllowlist(cfg as EasyConfig, accountId, resolved as string[]),
+      setZalouserGroupAllowlist(cfg as PlayerOneConfig, accountId, resolved as string[]),
   },
   finalize: async ({ cfg, accountId, forceAllowFrom, options, prompter }) => {
     let next = cfg;

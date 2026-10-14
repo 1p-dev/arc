@@ -2,7 +2,7 @@
 name: security-detection-response
 parent: security-core
 description: "Field notes for blue-team runtime work: passive attack-surface/OSINT mapping, evasion-resistant detection engineering (ATT&CK, Sigma, alert tuning), and incident triage that doesn't burn evidence."
-metadata: {"easy": {"emoji": "📡", "always": false}}
+metadata: {"player-one": {"emoji": "📡", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -154,9 +154,9 @@ describe("gateway server models + voicewake", () => {
   };
 
   const withModelsConfig = async <T>(config: unknown, run: () => Promise<T>): Promise<T> => {
-    const configPath = process.env.EASY_CONFIG_PATH;
+    const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
     if (!configPath) {
-      throw new Error("Missing EASY_CONFIG_PATH");
+      throw new Error("Missing PLAYER_ONE_CONFIG_PATH");
     }
     let previousConfig: string | undefined;
     try {
@@ -184,7 +184,7 @@ describe("gateway server models + voicewake", () => {
   };
 
   const withTempHome = async <T>(fn: (homeDir: string) => Promise<T>): Promise<T> => {
-    const tempHome = await createTempHomeEnv("openclaw-home-");
+    const tempHome = await createTempHomeEnv("player-one-home-");
     try {
       return await fn(tempHome.home);
     } finally {
@@ -236,7 +236,7 @@ describe("gateway server models + voicewake", () => {
       expect(after.payload?.triggers).toEqual(["hi", "there"]);
 
       const onDisk = JSON.parse(
-        await fs.readFile(path.join(homeDir, ".openclaw", "settings", "voicewake.json"), "utf8"),
+        await fs.readFile(path.join(homeDir, ".1p", "settings", "voicewake.json"), "utf8"),
       ) as { triggers?: unknown; updatedAtMs?: unknown };
       expect(onDisk.triggers).toEqual(["hi", "there"]);
       expect(typeof onDisk.updatedAtMs).toBe("number");
@@ -302,13 +302,13 @@ describe("gateway server models + voicewake", () => {
   });
 
   test("models.list marks the enabled test harness provider as connected", async () => {
-    await withEnvAsync({ EASY_TEST_HARNESS_PROVIDER: "1" }, async () => {
+    await withEnvAsync({ PLAYER_ONE_TEST_HARNESS_PROVIDER: "1" }, async () => {
       piSdkMock.enabled = true;
       piSdkMock.models = [
         {
           id: "responses-128k",
           name: "Test Harness responses 128k",
-          provider: "easy-test-harness",
+          provider: "player-one-test-harness",
           contextWindow: 128_000,
         },
       ];
@@ -319,7 +319,7 @@ describe("gateway server models + voicewake", () => {
       expect(res.payload?.models).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            provider: "easy-test-harness",
+            provider: "player-one-test-harness",
             id: "responses-128k",
             connected: true,
           }),
@@ -329,7 +329,7 @@ describe("gateway server models + voicewake", () => {
   });
 
   test("the enabled harness declares what its models do: only its avatar model is on the Image generation list", async () => {
-    await withEnvAsync({ EASY_TEST_HARNESS_PROVIDER: "1" }, async () => {
+    await withEnvAsync({ PLAYER_ONE_TEST_HARNESS_PROVIDER: "1" }, async () => {
       piSdkMock.enabled = true;
       // The chat registry's harness rows, as registerTestHarnessProvider puts them there.
       piSdkMock.models = [
@@ -367,7 +367,7 @@ describe("gateway server models + voicewake", () => {
     });
   });
 
-  test("easy-dev-fake's rows declare what they do, so none is on the Image generation list", async () => {
+  test("player-one-dev-fake's rows declare what they do, so none is on the Image generation list", async () => {
     const models = await withModelsConfig(
       { models: { providers: { [DEV_FAKE_PROVIDER_ID]: buildProviderEntry() } } },
       async () => {
@@ -387,7 +387,7 @@ describe("gateway server models + voicewake", () => {
   });
 
   test("with the harness off, models.list has nothing from it", async () => {
-    await withEnvAsync({ EASY_TEST_HARNESS_PROVIDER: undefined }, async () => {
+    await withEnvAsync({ PLAYER_ONE_TEST_HARNESS_PROVIDER: undefined }, async () => {
       seedPiCatalog();
       const models = (await listModels()).payload?.models ?? [];
       expect(models.length).toBeGreaterThan(0);
@@ -457,12 +457,12 @@ describe("gateway server models + voicewake", () => {
 
 describe("gateway server misc", () => {
   test("hello-ok advertises the gateway port for canvas host", async () => {
-    await withEnvAsync({ EASY_GATEWAY_TOKEN: "secret" }, async () => {
+    await withEnvAsync({ PLAYER_ONE_GATEWAY_TOKEN: "secret" }, async () => {
       testTailnetIPv4.value = "100.64.0.1";
       testState.gatewayBind = "lan";
       const canvasPort = await getFreePort();
       testState.canvasHostPort = canvasPort;
-      await withEnvAsync({ OPENCLAW_CANVAS_HOST_PORT: String(canvasPort) }, async () => {
+      await withEnvAsync({ PLAYER_ONE_CANVAS_HOST_PORT: String(canvasPort) }, async () => {
         const testPort = await getFreePort();
         const canvasHostUrl = resolveCanvasHostUrl({
           canvasPort,
@@ -511,9 +511,9 @@ describe("gateway server misc", () => {
   });
 
   test("auto-enables configured channel plugins on startup", async () => {
-    const configPath = process.env.EASY_CONFIG_PATH;
+    const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
     if (!configPath) {
-      throw new Error("Missing EASY_CONFIG_PATH");
+      throw new Error("Missing PLAYER_ONE_CONFIG_PATH");
     }
     await fs.mkdir(path.dirname(configPath), { recursive: true });
     await fs.writeFile(

@@ -2,7 +2,7 @@
 name: ai-rag-chat
 parent: ai-core
 description: "RAG and knowledge assistants done right: contextual retrieval, the query-rewrite step everyone skips, lost-in-the-middle, and confidence-based human handoff."
-metadata: {"easy": {"emoji": "💬", "always": false}}
+metadata: {"player-one": {"emoji": "💬", "always": false}}
 disable-model-invocation: true
 ---
 

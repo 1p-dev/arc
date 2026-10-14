@@ -40,7 +40,7 @@ describe("PDF and presentation skill graph", () => {
     const design = readFileSync(join(root, "runtime/assets/skill-data/document-design/SKILL.md"), "utf8");
     const pdf = readFileSync(join(root, "runtime/assets/skills/pdf/SKILL.md"), "utf8");
     const presentations = readFileSync(join(root, "runtime/assets/skills/presentations/SKILL.md"), "utf8");
-    expect(design).toContain("EasyOne and Easy UI styling are not defaults");
+    expect(design).toContain("PlayerOneOne and Player One UI styling are not defaults");
     expect(design).toContain(
       "Supplied template, brand guide, existing file, assets, and reference examples",
     );
@@ -55,7 +55,7 @@ describe("PDF and presentation skill graph", () => {
       "libreoffice-impress libreoffice-draw pandoc weasyprint imagemagick",
     );
     expect(dockerfile).toContain("poppler-utils qpdf ocrmypdf tesseract-ocr");
-    expect(dockerfile).toContain("COPY services/easy-docs /opt/easy-docs");
-    expect(dockerfile).toContain("node /opt/easy-docs/test/smoke.mjs");
+    expect(dockerfile).toContain("COPY services/player-one-docs /opt/player-one-docs");
+    expect(dockerfile).toContain("node /opt/player-one-docs/test/smoke.mjs");
   });
 });

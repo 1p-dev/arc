@@ -11,10 +11,10 @@ import type { EmbeddingProvider } from "./embeddings.js";
 import { supportsMemoryMultimodalEmbeddings } from "./multimodal.js";
 
 // Memory search's embedding models are the catalogue's. Behaviour runs on the
-// fixture (the easy-fixture-l6 provider's embedding block); the gemini-to-google
+// fixture (the player-one-fixture-l6 provider's embedding block); the gemini-to-google
 // mapping and the real providers' defaults run on the real catalogue, by role.
 
-const FIXTURE = "easy-fixture-l6";
+const FIXTURE = "player-one-fixture-l6";
 
 function onFixture(run: () => void): void {
   const restore = installFixtureCatalogue();

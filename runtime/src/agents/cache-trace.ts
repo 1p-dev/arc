@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { resolveUserPath } from "../utils.js";
 import { parseBooleanValue } from "../utils/boolean.js";
@@ -67,7 +67,7 @@ export type CacheTrace = {
 };
 
 type CacheTraceInit = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   runId?: string;
   sessionId?: string;
@@ -94,16 +94,16 @@ const writers = new Map<string, CacheTraceWriter>();
 function resolveCacheTraceConfig(params: CacheTraceInit): CacheTraceConfig {
   const env = params.env ?? process.env;
   const config = params.cfg?.diagnostics?.cacheTrace;
-  const envEnabled = parseBooleanValue(env.EASY_CACHE_TRACE);
+  const envEnabled = parseBooleanValue(env.PLAYER_ONE_CACHE_TRACE);
   const enabled = envEnabled ?? config?.enabled ?? false;
-  const fileOverride = config?.filePath?.trim() || env.EASY_CACHE_TRACE_FILE?.trim();
+  const fileOverride = config?.filePath?.trim() || env.PLAYER_ONE_CACHE_TRACE_FILE?.trim();
   const filePath = fileOverride
     ? resolveUserPath(fileOverride)
     : path.join(resolveStateDir(env), "logs", "cache-trace.jsonl");
 
-  const includeMessages = parseBooleanValue(env.EASY_CACHE_TRACE_MESSAGES) ?? config?.includeMessages;
-  const includePrompt = parseBooleanValue(env.EASY_CACHE_TRACE_PROMPT) ?? config?.includePrompt;
-  const includeSystem = parseBooleanValue(env.EASY_CACHE_TRACE_SYSTEM) ?? config?.includeSystem;
+  const includeMessages = parseBooleanValue(env.PLAYER_ONE_CACHE_TRACE_MESSAGES) ?? config?.includeMessages;
+  const includePrompt = parseBooleanValue(env.PLAYER_ONE_CACHE_TRACE_PROMPT) ?? config?.includePrompt;
+  const includeSystem = parseBooleanValue(env.PLAYER_ONE_CACHE_TRACE_SYSTEM) ?? config?.includeSystem;
 
   return {
     enabled,
@@ -192,7 +192,7 @@ function summarizeMessages(messages: AgentMessage[]): {
 function hasTrailingConversationModeTransition(messages: AgentMessage[]): boolean {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const raw = messages[index] as unknown as Record<string, unknown>;
-    const meta = raw.openclawSystem;
+    const meta = raw.playerOneSystem;
     if (meta && typeof meta === "object" && !Array.isArray(meta)) {
       const entry = meta as { type?: unknown; data?: unknown };
       const data =

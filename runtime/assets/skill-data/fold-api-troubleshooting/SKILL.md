@@ -3,7 +3,7 @@ name: fold-api-troubleshooting
 parent: fold-api
 description: "Diagnose Fold API problems: reachability, safe HTTP status meanings, empty or stale search results, unavailable services and stalled jobs. Health, token usage, pause and indexing controls live in the fold-api-runtime skill."
 metadata:
-  easy:
+  player-one:
     emoji: "🩺"
 tier: deferred
 tags: [fold, api, troubleshooting, errors, debugging, tokens, pause]
@@ -54,7 +54,7 @@ Before reporting a stall, rule out the illusions:
 
 1. **The job's `processed` count sits at 0** -- a job still cloning, pulling, or scanning hasn't reached its first batch; the counter only ticks once files start completing. Check `GET /status/jobs/$JOB_ID/logs` for movement.
 2. **The project's file count isn't growing** -- during a format rebuild the indexer re-processes *existing* files (same paths), so distinct-file counters barely move at full throughput. Job progress and logs are the truth; the file counter only grows on genuinely new files.
-3. **Progress is crawling, not frozen** -- Fold slows or waits when its language service is struggling. The job may be healthy even when progress is slow. Check the plain health status with the `fold_status` tool and use the `easy-gateway-usage` skill to explain the wider service gauge.
+3. **Progress is crawling, not frozen** -- Fold slows or waits when its language service is struggling. The job may be healthy even when progress is slow. Check the plain health status with the `fold_status` tool and use the `player-one-gateway-usage` skill to explain the wider service gauge.
 
 A real stall is: live progress frozen AND job logs silent for many minutes. Then report it (the support copy-box below is what to hand over).
 
@@ -64,7 +64,7 @@ These are normal runtime controls, not troubleshooting. Use the `fold-api-runtim
 
 A durable pause is the safe way to stop background indexing. It preserves queue position and completed work, combines incoming changes and can resume automatically at a chosen time. Do not cancel a job or detach a Fold source as a substitute for pausing. Cancellation is terminal job control; detaching removes the index and its search source.
 
-Search and recall still work while background indexing is paused and may still spend tokens. The `easy-gateway-usage` skill explains the live Background services gauge; the Fold page and the `fold_status` tool carry persisted per-item usage.
+Search and recall still work while background indexing is paused and may still spend tokens. The `player-one-gateway-usage` skill explains the live Background services gauge; the Fold page and the `fold_status` tool carry persisted per-item usage.
 
 ## When it's genuinely not your end
 
@@ -88,4 +88,4 @@ Fill the fields you have, leave blank the ones you don't. Keep the box to facts 
 
 ## Telling a user
 
-Translate, don't dump. "I can't reach your knowledge base right now, it looks like the server's down" or "that project hasn't been indexed yet, I've started it and it'll be ready shortly", not the status code and the curl line. For anything that needs the server fixed, point them at support with the copy box above rather than walking them through the internals. For cost questions, lead with the plain version from the `easy-gateway-usage` skill.
+Translate, don't dump. "I can't reach your knowledge base right now, it looks like the server's down" or "that project hasn't been indexed yet, I've started it and it'll be ready shortly", not the status code and the curl line. For anything that needs the server fixed, point them at support with the copy box above rather than walking them through the internals. For cost questions, lead with the plain version from the `player-one-gateway-usage` skill.

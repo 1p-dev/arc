@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "../../agents/test-helpers/fast-coding-tools.js";
-import { createEasyCodingTools } from "../../agents/pi-tools.js";
+import { createPlayerOneCodingTools } from "../../agents/pi-tools.js";
 import {
   clearFastTestEnv,
   ensureAgentWorkspaceMock,
@@ -67,7 +67,7 @@ describe("runCronIsolatedAgentTurn owner auth", () => {
     const senderIsOwner = runEmbeddedPiAgentMock.mock.calls[0]?.[0]?.senderIsOwner;
     expect(senderIsOwner).toBe(true);
 
-    const toolNames = createEasyCodingTools({ senderIsOwner }).map((tool) => tool.name);
+    const toolNames = createPlayerOneCodingTools({ senderIsOwner }).map((tool) => tool.name);
     expect(toolNames).toContain("oc_cron");
     expect(toolNames).toContain("gateway");
   });

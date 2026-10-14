@@ -27,7 +27,7 @@ export const CORE_CLI_COMMAND_DESCRIPTORS = [
   },
   {
     name: "backup",
-    description: "Create and verify local backup archives for Easy state",
+    description: "Create and verify local backup archives for Player One state",
     hasSubcommands: true,
   },
   {
@@ -87,7 +87,7 @@ export const CORE_CLI_COMMAND_DESCRIPTORS = [
   },
   {
     name: "browser",
-    description: "Manage Easy's dedicated browser (Chrome/Chromium)",
+    description: "Manage Player One's dedicated browser (Chrome/Chromium)",
     hasSubcommands: true,
   },
 ] as const satisfies ReadonlyArray<CoreCliCommandDescriptor>;

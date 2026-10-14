@@ -1,13 +1,13 @@
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { resolveDefaultAgentWorkspaceDir } from "../agents/workspace.js";
 import { loadConfig } from "../config/config.js";
-import { normalizeEasyVersionBase } from "../config/version.js";
+import { normalizePlayerOneVersionBase } from "../config/version.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { inspectBundleLspRuntimeSupport } from "./bundle-lsp.js";
 import { inspectBundleMcpRuntimeSupport } from "./bundle-mcp.js";
 import { normalizePluginsConfig } from "./config-state.js";
-import { loadEasyPlugins } from "./loader.js";
+import { loadPlayerOnePlugins } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
 import type { PluginRegistry } from "./registry.js";
 import type { PluginDiagnostic, PluginHookName } from "./types.js";
@@ -120,8 +120,8 @@ function resolveReportedPluginVersion(
     return plugin.version;
   }
   return (
-    normalizeEasyVersionBase(resolveRuntimeServiceVersion(env)) ??
-    normalizeEasyVersionBase(plugin.version) ??
+    normalizePlayerOneVersionBase(resolveRuntimeServiceVersion(env)) ??
+    normalizePlayerOneVersionBase(plugin.version) ??
     plugin.version
   );
 }
@@ -137,7 +137,7 @@ export function buildPluginStatusReport(params?: {
     ? params.workspaceDir
     : (resolveAgentWorkspaceDir(config, resolveDefaultAgentId(config)) ?? resolveDefaultAgentWorkspaceDir());
 
-  const registry = loadEasyPlugins({
+  const registry = loadPlayerOnePlugins({
     config,
     workspaceDir,
     env: params?.env,

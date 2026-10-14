@@ -22,7 +22,7 @@ Example call:
 
 ## What This Process Needs
 
-- One connected Easy test scheduling service with read-only scheduler access.
+- One connected Player One test scheduling service with read-only scheduler access.
 
 ## Healing
 

@@ -1,4 +1,4 @@
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 
 /**
  * The chats whose first message, as the catalogue stored it, matches a
@@ -27,7 +27,7 @@ export function sessionKeysMatchingFirstText(search: string, options: { regex?: 
   if (!needle) {
     return [];
   }
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   if (options.regex === true) {
     let pattern: RegExp;
     try {

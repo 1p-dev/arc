@@ -1,7 +1,7 @@
 import { expect, vi } from "vitest";
-import type { EasyConfig } from "../../runtime-api.js";
+import type { PlayerOneConfig } from "../../runtime-api.js";
 
-export function createMattermostTestConfig(): EasyConfig {
+export function createMattermostTestConfig(): PlayerOneConfig {
   return {
     channels: {
       mattermost: {

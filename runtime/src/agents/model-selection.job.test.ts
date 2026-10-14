@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { modelKey } from "./model-key.js";
 import { resetModelPicksForTests } from "./model-picks.js";
@@ -24,7 +24,7 @@ const FLAGSHIP = fixtureModel("l7-flagship");
 const API = FLAGSHIP.provider;
 const PLAN = fixtureModel("plan-strong").provider;
 const JUDGE = fixtureModel("media-judge");
-const NO_CONFIG = {} as EasyConfig;
+const NO_CONFIG = {} as PlayerOneConfig;
 
 function prime(): void {
   const rows = [API, PLAN].flatMap((provider) =>
@@ -115,7 +115,7 @@ describe("resolveModelForJob", () => {
     connect(API, PLAN);
     const elsewhere = {
       agents: { defaults: { modelPicks: { fast: `${PLAN}/plan-strong` } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const job = resolveModelForJob({
       cfg: elsewhere,
       need: "fast",
@@ -152,7 +152,7 @@ describe("resolveModelForJob", () => {
       resolveModelForJob({
         cfg: NO_CONFIG,
         need: "fast",
-        account: { provider: "easy-fixture-uncatalogued" },
+        account: { provider: "player-one-fixture-uncatalogued" },
         attended: true,
         pickOnly: true,
       })?.ref,

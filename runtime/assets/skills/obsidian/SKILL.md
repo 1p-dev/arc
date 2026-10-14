@@ -6,7 +6,7 @@ tags: [obsidian, notes, markdown, vault, knowledge, pkm]
 homepage: https://help.obsidian.md
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "💎",
         "requires": { "bins": ["obsidian-cli"] },

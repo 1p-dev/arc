@@ -1,5 +1,5 @@
-import { createChannelPairingChallengeIssuer } from "easy/plugin-sdk/channel-pairing";
-import { upsertChannelPairingRequest } from "easy/plugin-sdk/conversation-runtime";
+import { createChannelPairingChallengeIssuer } from "player-one/plugin-sdk/channel-pairing";
+import { upsertChannelPairingRequest } from "player-one/plugin-sdk/conversation-runtime";
 import type { DiscordDmCommandAccess } from "./dm-command-auth.js";
 
 export async function handleDiscordDmCommandDecision(params: {

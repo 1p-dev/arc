@@ -36,7 +36,7 @@ export const AGENT_ROSTER_PROFILE_KEYS = [
   "emoji",
 ] as const satisfies readonly (keyof AgentRosterProfile)[];
 
-/** Per-agent tool policy as stored on the agent entry in openclaw.json. */
+/** Per-agent tool policy as stored on the agent entry in 1p.json. */
 export type AgentToolsConfig = {
   profile?: string;
   allow?: string[];

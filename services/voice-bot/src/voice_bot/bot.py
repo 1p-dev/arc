@@ -51,10 +51,10 @@ from pipecat.transports.websocket.fastapi import (
     FastAPIWebsocketParams,
 )
 
-from voice_bot.chat.easy import build_llm_service
+from voice_bot.chat.player_one import build_llm_service
 from voice_bot.config import AppConfig
-from voice_bot.control.easy import (
-    EasyControlError,
+from voice_bot.control.player_one import (
+    PlayerOneControlError,
     end_voice_session,
     record_voice_transcript,
     start_voice_session,
@@ -84,7 +84,7 @@ from voice_bot.realtime_transcript import (
     follow_realtime_conversation,
 )
 from voice_bot.speech_models import openai_realtime_model
-from voice_bot.wire import TUNNEL_API_KEY, gateway_headers, is_easy_target
+from voice_bot.wire import TUNNEL_API_KEY, gateway_headers, is_player_one_target
 
 
 logger = logging.getLogger(__name__)
@@ -598,7 +598,7 @@ class TranscriptFlushProcessor(FrameProcessor):
             )
 
             await client.chat.completions.create(
-                # Same rule as the spoken turn (see chat/easy.py): the agent
+                # Same rule as the spoken turn (see chat/player_one.py): the agent
                 # form leaves the model to the router, a provider-qualified id
                 # would override it.
                 model=(
@@ -702,7 +702,7 @@ class SessionPhaseProcessor(FrameProcessor):
 class ContextResetProcessor(FrameProcessor):
     """Resets LLMContext to the system message after each assistant turn.
 
-    Easy manages conversation history server-side via the session key.
+    Player One manages conversation history server-side via the session key.
     Pipecat must send only the system context + current user message each
     turn, not the accumulated history.  This processor resets the shared
     LLMContext once the assistant aggregator has finished processing the
@@ -1824,7 +1824,7 @@ async def _run_voice_session_pipeline(
         flush_state, session, config, system_message,
     )
 
-    # Easy owns conversation history via the session key.  Reset the
+    # Player One owns conversation history via the session key.  Reset the
     # local LLMContext after each turn so only the current user message is
     # sent to /v1/chat/completions on the next request.
     context_reset = ContextResetProcessor(
@@ -1849,7 +1849,7 @@ async def _run_voice_session_pipeline(
 
     # Speed control: LLM can emit [speed:X.X] tags to change TTS speed mid-call.
     def _persist_speed(new_speed: float) -> None:
-        if is_easy_target(config.chat.target) and session.gateway_id:
+        if is_player_one_target(config.chat.target) and session.gateway_id:
             logger.info("persisting speed %.2f for agent %s", new_speed, session.agent_id)
             asyncio.ensure_future(
                 update_voice_config(session, {"ttsSpeed": new_speed})
@@ -1990,7 +1990,7 @@ async def _run_voice_session_pipeline(
         # so re-asserting on every connect keeps voice mode reliably on.
         try:
             await start_voice_session(session, config)
-        except EasyControlError as exc:
+        except PlayerOneControlError as exc:
             logger.warning("voice live-assert failed (non-fatal): %s", exc)
 
     @transport.event_handler("on_client_disconnected")
@@ -2081,7 +2081,7 @@ async def _run_realtime_session(
         await record_voice_transcript(session, role=role, text=text, seq=seq, at=at)
 
     transcript = RealtimeTranscriptRecorder(_send_transcript_line)
-    records_transcript = is_easy_target(config.chat.target) and bool(session.gateway_id)
+    records_transcript = is_player_one_target(config.chat.target) and bool(session.gateway_id)
     transcript_taps = (
         [RealtimeCallerTranscriptTap(transcript)],
         [RealtimeReplyTranscriptTap(transcript)],
@@ -2164,7 +2164,7 @@ def _consume_gateway_end_task(task: asyncio.Task) -> None:
     except asyncio.CancelledError:
         pass
     except Exception:
-        logger.exception("background Easy voice-session cleanup failed")
+        logger.exception("background Player One voice-session cleanup failed")
 
 
 async def _end_gateway_session_safely(session: SessionDescriptor) -> None:
@@ -2180,14 +2180,14 @@ async def _end_gateway_session_safely(session: SessionDescriptor) -> None:
                 await asyncio.sleep(0.15)
                 continue
             logger.warning(
-                "timed out ending Easy voice session agent=%s session_key=%s",
+                "timed out ending Player One voice session agent=%s session_key=%s",
                 session.agent_id,
                 session.session_key,
             )
-        except EasyControlError as exc:
+        except PlayerOneControlError as exc:
             if exc.status_code == 404:
                 logger.debug(
-                    "Easy voice session already absent agent=%s session_key=%s",
+                    "Player One voice session already absent agent=%s session_key=%s",
                     session.agent_id,
                     session.session_key,
                 )
@@ -2196,7 +2196,7 @@ async def _end_gateway_session_safely(session: SessionDescriptor) -> None:
                 await asyncio.sleep(0.15)
                 continue
             logger.error(
-                "failed to end Easy voice session agent=%s session_key=%s status=%s",
+                "failed to end Player One voice session agent=%s session_key=%s status=%s",
                 session.agent_id,
                 session.session_key,
                 exc.status_code,
@@ -2213,7 +2213,7 @@ async def _end_gateway_session_safely(session: SessionDescriptor) -> None:
                 await asyncio.sleep(0.15)
                 continue
             logger.error(
-                "unexpected failure ending Easy voice session agent=%s "
+                "unexpected failure ending Player One voice session agent=%s "
                 "session_key=%s type=%s",
                 session.agent_id,
                 session.session_key,
@@ -2254,7 +2254,7 @@ async def run_voice_session(
 
         end_gateway = _read_end_gateway_policy()
         if (
-            is_easy_target(config.chat.target)
+            is_player_one_target(config.chat.target)
             and end_gateway
             and should_end_gateway_session is not None
         ):
@@ -2267,11 +2267,11 @@ async def run_voice_session(
             await asyncio.sleep(12.0)
             end_gateway = _read_end_gateway_policy()
 
-        if is_easy_target(config.chat.target) and end_gateway:
+        if is_player_one_target(config.chat.target) and end_gateway:
             await _end_gateway_session_safely(session)
-        elif is_easy_target(config.chat.target):
+        elif is_player_one_target(config.chat.target):
             logger.info(
-                "preserving Easy voice session for local cleanup session_key=%s",
+                "preserving Player One voice session for local cleanup session_key=%s",
                 session.session_key,
             )
 

@@ -1,11 +1,11 @@
 ---
 name: pptx-files
-description: "Create, inspect and patch editable local PowerPoint (.pptx) files with the image-baked easy-docs and PptxGenJS toolchain. Supports script-built decks, controlled text replacement, package inspection, conversion and render-led iteration."
+description: "Create, inspect and patch editable local PowerPoint (.pptx) files with the image-baked player-one-docs and PptxGenJS toolchain. Supports script-built decks, controlled text replacement, package inspection, conversion and render-led iteration."
 parent: presentations
 tier: deferred
 tags: [pptx, powerpoint, slides, create, edit, inspect, render]
 metadata:
-  easy:
+  player-one:
     emoji: "🖥️"
 disable-model-invocation: true
 ---
@@ -30,8 +30,8 @@ export default async ({ PptxGenJS }) => {
 ```
 
 ```bash
-easy-docs pptx build deck.mjs output.pptx
-easy-docs pptx inspect output.pptx --json
+player-one-docs pptx build deck.mjs output.pptx
+player-one-docs pptx inspect output.pptx --json
 ```
 
 Use inches consistently and define reusable helpers for typography, grids, footers, images and charts. Set author, subject, title and language metadata. Add speaker notes where the meaning should not be forced onto the slide.
@@ -39,7 +39,7 @@ Use inches consistently and define reusable helpers for typography, grids, foote
 For an existing deck:
 
 - Preserve it and work on a copy.
-- Use `easy-docs pptx replace-text input.pptx replacements.json output.pptx` for exact text substitutions that fit the existing geometry.
+- Use `player-one-docs pptx replace-text input.pptx replacements.json output.pptx` for exact text substitutions that fit the existing geometry.
 - Use Python `python-pptx` for shape-level scripted edits when necessary.
 - A supplied template is the authority. Controlled substitutions preserve it best; major structural changes may need a deliberate reconstruction of its masters, grid, typography and components.
 

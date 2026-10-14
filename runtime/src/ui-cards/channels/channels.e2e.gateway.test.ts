@@ -1,7 +1,7 @@
 /**
  * Cards on Telegram, end to end through the gateway (planning/ui-cards slice
  * 6): the real `ui_show`, the real store and acceptor (`installUiCardsAtBoot`
- * over `:memory:` easy.db), the real `crd` handler reached through the real
+ * over `:memory:` 1p.db), the real `crd` handler reached through the real
  * core interactive dispatch, the real gateway host's press connection and
  * parameters, and the real `agent` door. Stubbed: the model run (it appends
  * the user turn through the real session manager and guard, as the doors
@@ -68,7 +68,7 @@ vi.mock("../../commands/agent.js", async () => {
 });
 
 const { agentHandlers } = await import("../../gateway/server-methods/agent.js");
-const { closeEasyDb, setEasyDbPathForTests } = await import("../../easy-db/database.js");
+const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js");
 const { installUiCardsAtBoot } = await import("../boot.js");
 type UiCardsRuntime = import("../index.js").UiCardsRuntime;
 const { buildUiResponseMarker } = await import("../compose.js");
@@ -195,7 +195,7 @@ function installHost(): void {
       return true;
     },
     isOperatorSender: ({ senderId }) => senderId === OPERATOR_ID,
-    webLink: () => "https://easy.example/chat/agent/main/main",
+    webLink: () => "https://player-one.example/chat/agent/main/main",
   });
 }
 
@@ -269,14 +269,14 @@ beforeEach(() => {
   transport = { sent: [], edits: [], nextMessageId: 100 };
   env = createA2aTestEnvironment("ui-cards-channels-e2e-");
   env.writeAgentsConfig([{ id: "main", default: true }]);
-  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-ui-cards-channels-"));
+  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-ui-cards-channels-"));
   session.storePath = path.join(fixtureDir, "sessions.json");
   session.transcriptPath = path.join(fixtureDir, `${session.sessionId}.jsonl`);
   fs.writeFileSync(
     session.transcriptPath,
     `${JSON.stringify({ type: "session", version: CURRENT_SESSION_VERSION, id: session.sessionId, timestamp: new Date(0).toISOString(), cwd: fixtureDir })}\n`,
   );
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
   runtime = installUiCardsAtBoot();
   clearCoreInteractiveHandlersForTests();
   registerCardChoiceHandlers("ui-cards-test");
@@ -292,8 +292,8 @@ afterEach(() => {
   configureCardChannelHost(null);
   clearCoreInteractiveHandlersForTests();
   runtime.dispose();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(fixtureDir, { recursive: true, force: true });
   env.dispose();
 });

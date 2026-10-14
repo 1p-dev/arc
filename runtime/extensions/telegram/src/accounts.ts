@@ -8,13 +8,13 @@ import {
   resolveAccountEntry,
   resolveListedDefaultAccountId,
   resolveAccountWithDefaultFallback,
-  type EasyConfig,
-} from "easy/plugin-sdk/account-resolution";
-import { isTruthyEnvValue } from "easy/plugin-sdk/infra-runtime";
-import { listBoundAccountIds, resolveDefaultAgentBoundAccountId } from "easy/plugin-sdk/routing";
-import { formatSetExplicitDefaultInstruction } from "easy/plugin-sdk/routing";
-import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
-import { normalizeSecretInputString } from "easy/plugin-sdk/secret-input";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/account-resolution";
+import { isTruthyEnvValue } from "player-one/plugin-sdk/infra-runtime";
+import { listBoundAccountIds, resolveDefaultAgentBoundAccountId } from "player-one/plugin-sdk/routing";
+import { formatSetExplicitDefaultInstruction } from "player-one/plugin-sdk/routing";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
+import { normalizeSecretInputString } from "player-one/plugin-sdk/secret-input";
 import type { TelegramAccountConfig, TelegramActionConfig } from "../runtime-api.js";
 import { resolveTelegramToken } from "./token.js";
 
@@ -38,7 +38,7 @@ function formatDebugArg(value: unknown): string {
 }
 
 const debugAccounts = (...args: unknown[]) => {
-  if (isTruthyEnvValue(process.env.OPENCLAW_DEBUG_TELEGRAM_ACCOUNTS)) {
+  if (isTruthyEnvValue(process.env.PLAYER_ONE_DEBUG_TELEGRAM_ACCOUNTS)) {
     const parts = args.map((arg) => formatDebugArg(arg));
     getLog().warn(parts.join(" ").trim());
   }
@@ -53,7 +53,7 @@ export type ResolvedTelegramAccount = {
   config: TelegramAccountConfig;
 };
 
-function listConfiguredAccountIds(cfg: EasyConfig): string[] {
+function listConfiguredAccountIds(cfg: PlayerOneConfig): string[] {
   const ids = new Set<string>();
   for (const key of Object.keys(cfg.channels?.telegram?.accounts ?? {})) {
     if (key) {
@@ -71,7 +71,7 @@ function listConfiguredAccountIds(cfg: EasyConfig): string[] {
  * top-level-token default bot silently never started polling (#18). Mirrors
  * the implicitAccountId pattern other channels use (synology-chat, twitch).
  */
-function resolveImplicitTelegramAccountId(cfg: EasyConfig): string | undefined {
+function resolveImplicitTelegramAccountId(cfg: PlayerOneConfig): string | undefined {
   const tg = cfg.channels?.telegram;
   const hasTopLevelToken =
     Boolean(normalizeSecretInputString(tg?.botToken)) ||
@@ -80,7 +80,7 @@ function resolveImplicitTelegramAccountId(cfg: EasyConfig): string | undefined {
   return hasTopLevelToken ? DEFAULT_ACCOUNT_ID : undefined;
 }
 
-export function listTelegramAccountIds(cfg: EasyConfig): string[] {
+export function listTelegramAccountIds(cfg: PlayerOneConfig): string[] {
   const ids = listCombinedAccountIds({
     configuredAccountIds: listConfiguredAccountIds(cfg),
     additionalAccountIds: listBoundAccountIds(cfg, "telegram"),
@@ -98,7 +98,7 @@ export function resetMissingDefaultWarnFlag(): void {
   emittedMissingDefaultWarn = false;
 }
 
-export function resolveDefaultTelegramAccountId(cfg: EasyConfig): string {
+export function resolveDefaultTelegramAccountId(cfg: PlayerOneConfig): string {
   const boundDefault = resolveDefaultAgentBoundAccountId(cfg, "telegram");
   if (boundDefault) {
     return boundDefault;
@@ -121,12 +121,12 @@ export function resolveDefaultTelegramAccountId(cfg: EasyConfig): string {
   return resolved;
 }
 
-export function resolveTelegramAccountConfig(cfg: EasyConfig, accountId: string): TelegramAccountConfig | undefined {
+export function resolveTelegramAccountConfig(cfg: PlayerOneConfig, accountId: string): TelegramAccountConfig | undefined {
   const normalized = normalizeAccountId(accountId);
   return resolveAccountEntry(cfg.channels?.telegram?.accounts, normalized);
 }
 
-export function mergeTelegramAccountConfig(cfg: EasyConfig, accountId: string): TelegramAccountConfig {
+export function mergeTelegramAccountConfig(cfg: PlayerOneConfig, accountId: string): TelegramAccountConfig {
   const {
     accounts: _ignored,
     defaultAccount: _ignoredDefaultAccount,
@@ -153,7 +153,7 @@ export function mergeTelegramAccountConfig(cfg: EasyConfig, accountId: string): 
 }
 
 export function createTelegramActionGate(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }): (key: keyof TelegramActionConfig, defaultValue?: boolean) => boolean {
   const accountId = normalizeAccountId(params.accountId);
@@ -182,7 +182,7 @@ export function resolveTelegramPollActionGateState(
 }
 
 export function resolveTelegramAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }): ResolvedTelegramAccount {
   const baseEnabled = params.cfg.channels?.telegram?.enabled !== false;
@@ -221,7 +221,7 @@ export function resolveTelegramAccount(params: {
   });
 }
 
-export function listEnabledTelegramAccounts(cfg: EasyConfig): ResolvedTelegramAccount[] {
+export function listEnabledTelegramAccounts(cfg: PlayerOneConfig): ResolvedTelegramAccount[] {
   return listTelegramAccountIds(cfg)
     .map((accountId) => resolveTelegramAccount({ cfg, accountId }))
     .filter((account) => account.enabled);

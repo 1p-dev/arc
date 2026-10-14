@@ -11,7 +11,7 @@ const flow = process.argv[2];
 if (!flow) { console.error("usage: node evals/drivers/_camp-stage.mjs <flowName>"); process.exit(2); }
 const local = join(__dirname, "_camp-flows", flow, "FLOW.md");
 const src = readFileSync(local, "utf8");
-const DIR = `/home/operator/.openclaw/workspaces/main/flows/${flow}`;
+const DIR = `/home/operator/.1p/workspaces/main/flows/${flow}`;
 
 const ctx = await openContext();
 try {

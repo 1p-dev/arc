@@ -11,8 +11,8 @@ function missingCustomizeScope(): Error {
   });
 }
 
-// #904: on mai every message showed as the app ("Easy"), never the agent. A
-// Slack app without chat:write.customize refuses the agent's name, and Easy
+// #904: on mai every message showed as the app ("Player One"), never the agent. A
+// Slack app without chat:write.customize refuses the agent's name, and Player One
 // posted again as the app with only a verbose log to say why.
 describe("posting as the agent", () => {
   it("records that Slack refused the agent's name, and posts as the app", async () => {

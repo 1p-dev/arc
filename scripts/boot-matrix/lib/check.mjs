@@ -63,7 +63,7 @@ function countLines(text, needle) {
 /** The config the resolver landed on after a boot, as text and as JSON. */
 function convergedConfig(probe) {
   if (!probe?.resolvedStateDir) return { file: null, text: null, json: null };
-  for (const name of ["easy.json", "openclaw.json"]) {
+  for (const name of ["1p.json", "1p.json"]) {
     const file = path.posix.join(probe.resolvedStateDir, name);
     const entry = probe.entries?.[file];
     if (!entry || entry.kind === "absent") continue;
@@ -94,7 +94,7 @@ const VOLATILE = [
   /\.log$/,
   /(^|\/)jobs(\/|$)/,
   /(^|\/)cache(\/|$)/,
-  /(^|\/)\.easy-volume-ownership-v\d+$/,
+  /(^|\/)\.player-one-volume-ownership-v\d+$/,
   /(^|\/)identity(\/|$)/,
   /(^|\/)sessions(\/|$)/,
   /(^|\/)media(\/|$)/,
@@ -131,14 +131,14 @@ function newSymlinks(diff) {
 }
 
 /**
- * An Easy-named entry APPEARING. Only additions, and only where the final path
- * component is exactly `.easy` or `easy.json`: on a fresh install `.easy` IS
+ * A Player One-named entry APPEARING. Only additions, and only where the final path
+ * component is exactly `.1p` or `1p.json`: on a fresh install `.1p` IS
  * the home, so every row lives under it and a prefix match would flag the whole
  * tree. What matters is a new alias turning up on a later boot.
  */
-function easyNamed(diff) {
+function playerOneNamed(diff) {
   return diff.filter(
-    (row) => row.from === null && /(^|\/)(\.easy|easy\.json)$/.test(row.rel),
+    (row) => row.from === null && /(^|\/)(\.1p|easy\.json)$/.test(row.rel),
   );
 }
 
@@ -159,8 +159,8 @@ function checkBoot(shape, n) {
 
 function checkNoticeCounts(shape) {
   const logs = `${readText(shape, "boot1.log") ?? ""}\n${readText(shape, "boot2.log") ?? ""}`;
-  const split = countLines(logs, "[easy-name-split]");
-  const loadPath = countLines(logs, "[easyclaw-load-path]");
+  const split = countLines(logs, "[player-one-name-split]");
+  const loadPath = countLines(logs, "[player-one-load-path]");
   return { logs, split, loadPath };
 }
 
@@ -255,12 +255,12 @@ function checkConvergence(shape, probes, expectConfigFile) {
   writeDiff(shape, 1, 2);
   const diff = writeDiff(shape, 2, 3);
   const links = newSymlinks(diff);
-  const easy = easyNamed(diff);
+  const easy = playerOneNamed(diff);
   record(
     shape,
-    "settled.no-new-links-or-easy-names",
-    links.length === 0 && easy.length === 0 ? "PASS" : "FAIL",
-    `boot 2 -> boot 3: new links ${links.length}, Easy-named entries ${easy.length}, non-volatile rows changed ${diff.length}`,
+    "settled.no-new-links-or-player-one-names",
+    links.length === 0 && player-one.length === 0 ? "PASS" : "FAIL",
+    `boot 2 -> boot 3: new links ${links.length}, Player One-named entries ${player-one.length}, non-volatile rows changed ${diff.length}`,
     `${shape}/diff-boot2-boot3.json`,
   );
   return diff;
@@ -298,7 +298,7 @@ function checkTenant171() {
   const plugins = converged.json?.plugins ?? {};
   const paths = Array.isArray(plugins?.load?.paths) ? plugins.load.paths : [];
   const retiredPaths = paths.filter((entry) =>
-    ["/app/team-orchestration", "/app/easy-models", "/app/email"].includes(entry),
+    ["/app/team-orchestration", "/app/player-one-models", "/app/email"].includes(entry),
   );
   record(
     shape,
@@ -340,37 +340,37 @@ function checkTenant171() {
     `${shape}/snapshot-after-boot1.json`,
   );
 
-  // The Easy-name step is a STRUCTURAL NO-OP here: nothing moved, nothing
-  // linked, no path in the persisted config learned an Easy spelling.
-  const easyHome = probe1?.entries?.["/home/node/.easy"];
-  const easyConfig = probe1?.entries?.["/data/state/easy.json"];
-  const noEasyEntries = easyHome?.kind === "absent" && easyConfig?.kind === "absent";
-  const configMentionsEasyName = /\.easy\b|easy\.json/.test(converged.text ?? "");
+  // The Player One-name step is a STRUCTURAL NO-OP here: nothing moved, nothing
+  // linked, no path in the persisted config learned a Player One spelling.
+  const playerOneHome = probe1?.entries?.["/home/node/.1p"];
+  const playerOneConfig = probe1?.entries?.["/data/state/1p.json"];
+  const noPlayerOneEntries = playerOneHome?.kind === "absent" && playerOneConfig?.kind === "absent";
+  const configMentionsPlayerOneName = /\.1p\b|easy\.json/.test(converged.text ?? "");
   const bootDiff = snapshotDiff(
     readJson(shape, "snapshot-before.json"),
     readJson(shape, "snapshot-after-boot1.json"),
   );
   // Other first-boot steps legitimately create links (the pre-flight's auth
-  // centralisation does). What the Easy-name step must create is NOTHING, so
-  // the criterion is Easy-named links, and every link boot 1 made is reported
+  // centralisation does). What the Player One-name step must create is NOTHING, so
+  // the criterion is Player One-named links, and every link boot 1 made is reported
   // beside it rather than left out.
   const allLinks = newSymlinks(bootDiff).map((row) => `${row.root}/${row.rel} ${row.to}`);
-  const easyLinks = allLinks.filter((line) => /\.easy(\/| |$)|easy\.json/.test(line));
+  const playerOneLinks = allLinks.filter((line) => /\.1p(\/| |$)|easy\.json/.test(line));
   record(
     shape,
-    "easy-step.structural-noop",
-    noEasyEntries && !configMentionsEasyName && easyLinks.length === 0 ? "PASS" : "FAIL",
-    `/home/node/.easy: ${easyHome?.kind}; /data/state/easy.json: ${easyConfig?.kind}; config mentions an Easy name: ${configMentionsEasyName}; Easy-named links created by boot 1: ${JSON.stringify(easyLinks)}; all links created by boot 1 (other steps): ${JSON.stringify(allLinks)}`,
+    "player-one-step.structural-noop",
+    noPlayerOneEntries && !configMentionsPlayerOneName && playerOneLinks.length === 0 ? "PASS" : "FAIL",
+    `/home/node/.1p: ${playerOneHome?.kind}; /data/state/1p.json: ${playerOneConfig?.kind}; config mentions a Player One name: ${configMentionsPlayerOneName}; Player One-named links created by boot 1: ${JSON.stringify(playerOneLinks)}; all links created by boot 1 (other steps): ${JSON.stringify(allLinks)}`,
     `${shape}/probe-after-boot1.json`,
   );
 
   // Nothing the tenant owns moved: the indexer's own config tree and the
   // workspace artefacts (including the Fold-spelled row) are byte-identical.
   const snapBefore = readJson(shape, "snapshot-before.json") ?? {};
-  const homeBefore = snapBefore["/home/node/.openclaw"] ?? {};
-  const homeAfter = (readJson(shape, "snapshot-after-boot3.json") ?? {})["/home/node/.openclaw"] ?? {};
+  const homeBefore = snapBefore["/home/node/.1p"] ?? {};
+  const homeAfter = (readJson(shape, "snapshot-after-boot3.json") ?? {})["/home/node/.1p"] ?? {};
   const owned = [
-    "openclaw.json",
+    "1p.json",
     "workspaces/main/SOUL.md",
     "workspaces/main/notes/brief.md",
     "workspaces/bay/README.md",
@@ -392,26 +392,26 @@ function checkTenant171() {
     shape,
     "notices.zero-split-and-load-path",
     notices.split === 0 && notices.loadPath === 0 ? "PASS" : "FAIL",
-    `[easy-name-split]: ${notices.split}, [easyclaw-load-path]: ${notices.loadPath}`,
+    `[player-one-name-split]: ${notices.split}, [player-one-load-path]: ${notices.loadPath}`,
     `${shape}/boot1.log, ${shape}/boot2.log`,
   );
 
-  checkConvergence(shape, [probe1, probe2, probe3], "/data/state/openclaw.json");
+  checkConvergence(shape, [probe1, probe2, probe3], "/data/state/1p.json");
 }
 
 // ── fresh ───────────────────────────────────────────────────────────
 /** Names a fresh install must never create. */
-const LEGACY_NAME = /(^|\/)(\.openclaw|openclaw\.json|openclaw\.db(-wal|-shm)?|openclaw\.json\.bak.*)$/;
+const LEGACY_NAME = /(^|\/)(\.1p|openclaw\.json|openclaw\.db(-wal|-shm)?|openclaw\.json\.bak.*)$/;
 /**
  * The one recorded exception, open since the 1.1 matrix (F5, 2026-09-02): the
- * PER-WORKSPACE state directory is still named `.openclaw`
+ * PER-WORKSPACE state directory is still named `.1p`
  * (`WORKSPACE_STATE_DIRNAME`, runtime/src/canon/paths.ts), so a fresh install
  * creates one inside its default workspace and one inside each named
- * workspace. Scoped to exactly those two roots -- a `.openclaw` anywhere else
+ * workspace. Scoped to exactly those two roots -- a `.1p` anywhere else
  * in a fresh tree is a real failure, not this. It belongs to the
  * workspace-naming work, not to this harness: reported as KNOWN, never hidden.
  */
-const F5_EXCEPTION = /(^|\/)(workspace|workspaces\/[^/]+)\/\.openclaw(\/|$)/;
+const F5_EXCEPTION = /(^|\/)(workspace|workspaces\/[^/]+)\/\.1p(\/|$)/;
 
 function checkFresh() {
   const shape = "fresh";
@@ -422,26 +422,26 @@ function checkFresh() {
   const probe1 = readJson(shape, "probe-after-boot1.json");
   const probe2 = readJson(shape, "probe-after-boot2.json");
   const probe3 = readJson(shape, "probe-after-boot3.json");
-  const easyHome = probe1?.entries?.["/home/node/.easy"];
-  const easyConfig = probe1?.entries?.["/home/node/.easy/easy.json"];
-  const legacyHome = probe1?.entries?.["/home/node/.openclaw"];
-  const legacyConfig = probe1?.entries?.["/home/node/.easy/openclaw.json"];
+  const playerOneHome = probe1?.entries?.["/home/node/.1p"];
+  const playerOneConfig = probe1?.entries?.["/home/node/.1p/1p.json"];
+  const legacyHome = probe1?.entries?.["/home/node/.1p"];
+  const legacyConfig = probe1?.entries?.["/home/node/.1p/1p.json"];
   record(
     shape,
-    "born-on-the-easy-name",
-    easyHome?.kind === "dir" &&
-      easyConfig?.kind === "file" &&
+    "born-on-the-player-one-name",
+    playerOneHome?.kind === "dir" &&
+      playerOneConfig?.kind === "file" &&
       legacyHome?.kind === "absent" &&
       legacyConfig?.kind === "absent"
       ? "PASS"
       : "FAIL",
-    `~/.easy: ${easyHome?.kind ?? "?"} (real dir, not a link); ~/.easy/easy.json: ${easyConfig?.kind ?? "?"}; ~/.openclaw: ${legacyHome?.kind ?? "?"}; ~/.easy/openclaw.json: ${legacyConfig?.kind ?? "?"}`,
+    `~/.1p: ${playerOneHome?.kind ?? "?"} (real dir, not a link); ~/.1p/1p.json: ${playerOneConfig?.kind ?? "?"}; ~/.1p: ${legacyHome?.kind ?? "?"}; ~/.1p/1p.json: ${legacyConfig?.kind ?? "?"}`,
     `${shape}/probe-after-boot1.json`,
   );
   record(
     shape,
-    "resolver.fresh-default-is-easy",
-    probe1?.resolvedStateDir === "/home/node/.easy" ? "PASS" : "FAIL",
+    "resolver.fresh-default-is-player-one",
+    probe1?.resolvedStateDir === "/home/node/.1p" ? "PASS" : "FAIL",
     `resolveStateDir() after boot 1: ${probe1?.resolvedStateDir ?? "?"} (before any boot: ${readJson(shape, "probe-before.json")?.resolvedStateDir ?? "?"})`,
     `${shape}/probe-after-boot1.json`,
   );
@@ -468,14 +468,14 @@ function checkFresh() {
   if (knownF5.length > 0) {
     record(
       shape,
-      "known.F5-workspace-dot-openclaw",
+      "known.F5-workspace-dot-player-one",
       "KNOWN",
       `open since 2026-09-02, owned by the workspace-naming work: ${JSON.stringify(knownF5)}`,
       `${shape}/snapshot-after-boot3.json`,
     );
   }
 
-  checkConvergence(shape, [probe1, probe2, probe3], "/home/node/.easy/easy.json");
+  checkConvergence(shape, [probe1, probe2, probe3], "/home/node/.1p/1p.json");
 }
 
 // ── tenant-fresh ────────────────────────────────────────────────────
@@ -490,7 +490,7 @@ function checkFresh() {
  * are about the CONFIG FILE in the state dir, plus "nothing new appeared beside
  * the mount".
  */
-const COMPAT_CONFIG_LINK = "/home/node/.openclaw/openclaw.json";
+const COMPAT_CONFIG_LINK = "/home/node/.1p/1p.json";
 
 /**
  * The backup census's view of a freshly booted tenant. `census.test.ts` gives
@@ -541,7 +541,7 @@ function checkCensusFreshTree(shape, file) {
       agentsDir: listing.stateAgentsDir,
       agentEntries: listing.stateAgentEntries,
     },
-    "/home/node/.openclaw": {
+    "/home/node/.1p": {
       top: listing.home,
       agentsDir: [],
       agentEntries: listing.homeAgentEntries,
@@ -590,13 +590,13 @@ function checkTenantFresh() {
 
   checkCensusFreshTree(shape, "snapshot-after-boot2.json");
 
-  const easyConfig = probe1?.entries?.["/data/state/easy.json"];
-  const legacyConfig = probe1?.entries?.["/data/state/openclaw.json"];
+  const playerOneConfig = probe1?.entries?.["/data/state/1p.json"];
+  const legacyConfig = probe1?.entries?.["/data/state/1p.json"];
   record(
     shape,
-    "born-on-the-easy-name",
-    easyConfig?.kind === "file" && legacyConfig?.kind === "absent" ? "PASS" : "FAIL",
-    `/data/state/easy.json: ${easyConfig?.kind ?? "?"}; /data/state/openclaw.json: ${legacyConfig?.kind ?? "?"}`,
+    "born-on-the-player-one-name",
+    playerOneConfig?.kind === "file" && legacyConfig?.kind === "absent" ? "PASS" : "FAIL",
+    `/data/state/1p.json: ${playerOneConfig?.kind ?? "?"}; /data/state/1p.json: ${legacyConfig?.kind ?? "?"}`,
     `${shape}/probe-after-boot1.json`,
   );
 
@@ -615,7 +615,7 @@ function checkTenantFresh() {
   record(
     shape,
     "boot1.seed-converged",
-    scrubbed && converged.file === "/data/state/easy.json" ? "PASS" : "FAIL",
+    scrubbed && converged.file === "/data/state/1p.json" ? "PASS" : "FAIL",
     `live config ${converged.file ?? "<none>"}; load.paths = ${JSON.stringify(paths)}; team-orchestration records: ${JSON.stringify(
       {
         entry: plugins?.entries?.["team-orchestration"],
@@ -626,37 +626,37 @@ function checkTenantFresh() {
     `${shape}/probe-after-boot1.json`,
   );
 
-  // The chart's mountpoint is untouched and nothing Easy-named appeared beside
+  // The chart's mountpoint is untouched and nothing Player One-named appeared beside
   // it: on a tenant the alias step is refused on both of its conditions, so a
-  // `~/.easy` here would be a real regression.
-  const chartHome = probe1?.entries?.["/home/node/.openclaw"];
-  const easyHome = probe1?.entries?.["/home/node/.easy"];
+  // `~/.1p` here would be a real regression.
+  const chartHome = probe1?.entries?.["/home/node/.1p"];
+  const playerOneHome = probe1?.entries?.["/home/node/.1p"];
   record(
     shape,
     "chart-mount.untouched",
-    chartHome?.kind === "dir" && easyHome?.kind === "absent" ? "PASS" : "FAIL",
-    `/home/node/.openclaw: ${chartHome?.kind ?? "?"} (the chart owns this name); /home/node/.easy: ${easyHome?.kind ?? "?"}`,
+    chartHome?.kind === "dir" && playerOneHome?.kind === "absent" ? "PASS" : "FAIL",
+    `/home/node/.1p: ${chartHome?.kind ?? "?"} (the chart owns this name); /home/node/.1p: ${playerOneHome?.kind ?? "?"}`,
     `${shape}/probe-after-boot1.json`,
   );
 
   // The chart-owned compatibility path still resolves. `mergeStateTreesOnce`
-  // links `~/.openclaw/openclaw.json` at the state config once the seed exists
+  // links `~/.1p/1p.json` at the state config once the seed exists
   // (`decision=linked-missing-source`), which is the file-level form of the
   // compat the 1.1 ruling requires on k8s: the chart hardcodes that path for
   // the search-indexer, and it must keep opening the live config after the
-  // rename. Asserted POSITIVELY -- a link onto the Easy-named file, same inode
+  // rename. Asserted POSITIVELY -- a link onto the Player One-named file, same inode
   // -- so the exception carved out of the stray scan below is earned, not
   // assumed.
   const compatLink = probe1?.entries?.[COMPAT_CONFIG_LINK];
-  const liveConfig = probe1?.entries?.["/data/state/easy.json"];
+  const liveConfig = probe1?.entries?.["/data/state/1p.json"];
   const compatOk =
     compatLink?.kind === "symlink" &&
-    compatLink?.realpath === "/data/state/easy.json" &&
+    compatLink?.realpath === "/data/state/1p.json" &&
     Boolean(liveConfig?.inode) &&
     compatLink?.inode === liveConfig?.inode;
   record(
     shape,
-    "chart-compat-link.points-at-the-easy-config",
+    "chart-compat-link.points-at-the-player-one-config",
     compatOk ? "PASS" : "FAIL",
     `${COMPAT_CONFIG_LINK}: ${compatLink?.kind ?? "?"} -> ${compatLink?.linkTarget ?? "-"} (realpath ${compatLink?.realpath ?? "-"}, inode ${compatLink?.inode ?? "-"} vs the live config's ${liveConfig?.inode ?? "-"})`,
     `${shape}/probe-after-boot1.json`,
@@ -665,7 +665,7 @@ function checkTenantFresh() {
   // No legacy-named entry was CREATED anywhere in either root -- the same
   // criterion the home-default `fresh` shape applies, with the same recorded
   // F5 workspace exception plus the compatibility link above. The link is
-  // excused only while it IS a link onto the Easy config: a REAL file there is
+  // excused only while it IS a link onto the Player One config: a REAL file there is
   // a tenant born on the legacy name in the home tree, and still fails.
   const snap = readJson(shape, "snapshot-after-boot3.json") ?? {};
   const strays = [];
@@ -673,7 +673,7 @@ function checkTenantFresh() {
   for (const [root, entries] of Object.entries(snap)) {
     for (const [rel, value] of Object.entries(entries)) {
       if (!LEGACY_NAME.test(rel)) continue;
-      if (`${root}/${rel}` === COMPAT_CONFIG_LINK && value === "link:/data/state/easy.json") {
+      if (`${root}/${rel}` === COMPAT_CONFIG_LINK && value === "link:/data/state/1p.json") {
         continue;
       }
       if (F5_EXCEPTION.test(rel)) knownF5.push(`${root}/${rel}`);
@@ -692,7 +692,7 @@ function checkTenantFresh() {
   if (knownF5.length > 0) {
     record(
       shape,
-      "known.F5-workspace-dot-openclaw",
+      "known.F5-workspace-dot-player-one",
       "KNOWN",
       `open since 2026-09-02, owned by the workspace-naming work: ${JSON.stringify(knownF5)}`,
       `${shape}/snapshot-after-boot3.json`,
@@ -704,11 +704,11 @@ function checkTenantFresh() {
     shape,
     "notices.zero-split-and-load-path",
     notices.split === 0 && notices.loadPath === 0 ? "PASS" : "FAIL",
-    `[easy-name-split]: ${notices.split}, [easyclaw-load-path]: ${notices.loadPath}`,
+    `[player-one-name-split]: ${notices.split}, [player-one-load-path]: ${notices.loadPath}`,
     `${shape}/boot1.log, ${shape}/boot2.log`,
   );
 
-  checkConvergence(shape, [probe1, probe2, probe3], "/data/state/easy.json");
+  checkConvergence(shape, [probe1, probe2, probe3], "/data/state/1p.json");
 }
 
 // ── baremetal ───────────────────────────────────────────────────────
@@ -723,29 +723,29 @@ function checkBaremetal() {
   const probe2 = readJson(shape, "probe-after-boot2.json");
   const probe3 = readJson(shape, "probe-after-boot3.json");
 
-  const homeLink = probe1?.entries?.["/home/node/.easy"];
-  const fileLink = probe1?.entries?.["/home/node/.openclaw/easy.json"];
+  const homeLink = probe1?.entries?.["/home/node/.1p"];
+  const fileLink = probe1?.entries?.["/home/node/.1p/1p.json"];
   const linksOk =
     homeLink?.kind === "symlink" &&
-    homeLink?.linkTarget === ".openclaw" &&
+    homeLink?.linkTarget === ".1p" &&
     homeLink?.linkTargetIsRelative === true &&
     fileLink?.kind === "symlink" &&
-    fileLink?.linkTarget === "openclaw.json" &&
+    fileLink?.linkTarget === "1p.json" &&
     fileLink?.linkTargetIsRelative === true;
   record(
     shape,
     "alias-links.created-relative",
     linksOk ? "PASS" : "FAIL",
-    `~/.easy -> ${homeLink?.linkTarget ?? homeLink?.kind}; ~/.openclaw/easy.json -> ${fileLink?.linkTarget ?? fileLink?.kind}`,
+    `~/.1p -> ${homeLink?.linkTarget ?? homeLink?.kind}; ~/.1p/1p.json -> ${fileLink?.linkTarget ?? fileLink?.kind}`,
     `${shape}/probe-after-boot1.json`,
   );
 
   // The resolver's own answer, with the pre-boot answer as the control.
   record(
     shape,
-    "resolver.answers-easy-spelling",
-    probe1?.resolvedStateDir === "/home/node/.easy" &&
-      probeBefore?.resolvedStateDir === "/home/node/.openclaw"
+    "resolver.answers-player-one-spelling",
+    probe1?.resolvedStateDir === "/home/node/.1p" &&
+      probeBefore?.resolvedStateDir === "/home/node/.1p"
       ? "PASS"
       : "FAIL",
     `resolveStateDir() before: ${probeBefore?.resolvedStateDir ?? "?"} -> after boot 1: ${probe1?.resolvedStateDir ?? "?"}`,
@@ -753,10 +753,10 @@ function checkBaremetal() {
   );
 
   const spellings = [
-    "/home/node/.openclaw/openclaw.json",
-    "/home/node/.easy/openclaw.json",
-    "/home/node/.openclaw/easy.json",
-    "/home/node/.easy/easy.json",
+    "/home/node/.1p/1p.json",
+    "/home/node/.1p/1p.json",
+    "/home/node/.1p/1p.json",
+    "/home/node/.1p/1p.json",
   ];
   const inodes = spellings.map((target) => probe1?.entries?.[target]?.inode ?? null);
   const sameInode = inodes.every((value) => value !== null && value === inodes[0]);
@@ -786,10 +786,10 @@ function checkBaremetal() {
     `${shape}/probe-after-boot1.json`,
   );
 
-  // After the alias, the canonical config path IS the Easy spelling: the
-  // resolver prefers `<stateDir>/easy.json` once that name is present, and the
-  // link makes it the same file as `openclaw.json` (proven by inode above).
-  checkConvergence(shape, [probe1, probe2, probe3], "/home/node/.easy/easy.json");
+  // After the alias, the canonical config path IS the Player One spelling: the
+  // resolver prefers `<stateDir>/1p.json` once that name is present, and the
+  // link makes it the same file as `1p.json` (proven by inode above).
+  checkConvergence(shape, [probe1, probe2, probe3], "/home/node/.1p/1p.json");
 }
 
 const runners = {

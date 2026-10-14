@@ -14,7 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { buildOpenAICompatibleImageGenerationProvider } from "../image-generation/openai-compatible-provider.js";
 import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 import { collectProviderApiKeysForExecution } from "./api-key-rotation.js";
@@ -72,7 +72,7 @@ describe("no model request authenticates with the platform's Google key", () => 
     // Media understanding and memory embeddings rotate through exactly this list.
     const operatorPrimary = { provider: "google", primaryApiKey: OPERATOR_KEY }; // secret-scan-ok: inert fixture
     expect(collectProviderApiKeysForExecution(operatorPrimary)).toEqual([OPERATOR_KEY]);
-    // The platform's Groq key, Easy Provider's, is refused the same way.
+    // The platform's Groq key, Player One Provider's, is refused the same way.
     vi.stubEnv("GROQ_API_KEY", PLATFORM_KEY);
     expect(collectProviderApiKeys("groq")).toEqual([]);
   });
@@ -84,10 +84,10 @@ describe("no model request authenticates with the platform's Google key", () => 
   });
 
   it("a models.json marker naming it reads nothing, and one naming GEMINI_API_KEY still reads the operator's", () => {
-    const withMarker = (marker: string): EasyConfig =>
+    const withMarker = (marker: string): PlayerOneConfig =>
       ({
         models: { providers: { google: { baseUrl: "https://example.invalid", apiKey: marker, models: [] } } },
-      }) as unknown as EasyConfig;
+      }) as unknown as PlayerOneConfig;
     expect(
       resolveUsableCustomProviderApiKey({
         cfg: withMarker("GOOGLE_API_KEY"),
@@ -112,7 +112,7 @@ describe("a custom image provider never derives the platform's key", () => {
       models: {
         providers: { google: { baseUrl: "https://images.example.invalid/v1", api: "openai-completions", models: [] } },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const provider = buildOpenAICompatibleImageGenerationProvider("google");
     await expect(
       provider.generateImage({
@@ -134,10 +134,10 @@ describe("the operator's provider list never shows the platform's Google key", (
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "platform-google-key-"));
     stateDir = path.join(tmpDir, "state");
     fs.mkdirSync(path.join(stateDir, "agents", "default", "agent"), { recursive: true });
-    const configPath = path.join(stateDir, "openclaw.json");
+    const configPath = path.join(stateDir, "1p.json");
     fs.writeFileSync(configPath, "{}\n", "utf-8");
-    vi.stubEnv("EASY_STATE_DIR", stateDir);
-    vi.stubEnv("EASY_CONFIG_PATH", configPath);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+    vi.stubEnv("PLAYER_ONE_CONFIG_PATH", configPath);
     vi.stubEnv("HOME", tmpDir);
     vi.stubEnv("USERPROFILE", tmpDir);
     for (const name of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "XAI_API_KEY"]) {

@@ -2,7 +2,7 @@
 //
 // The gateway reconciles some credentials from the platform's own environment
 // at every boot (`managed-infrastructure-credentials.ts`): today the Groq key
-// Easy Provider transcribes voice with. Those items belong to the instance, not
+// Player One Provider transcribes voice with. Those items belong to the instance, not
 // to the customer, so a backup never carries them, a restore never overwrites
 // the target's own, and the fresh check does not count them as the operator's
 // data. This module is the one owner of that fact; it is kept free of the auth
@@ -13,7 +13,7 @@ import type { VaultItemMetadata } from "./types.js";
 /** Provenance source type of a credential the gateway reconciles from the platform's environment at boot. */
 export const MANAGED_INFRASTRUCTURE_SOURCE_TYPE = "managed-infrastructure-env" as const;
 
-/** The platform's Groq key, reconciled into the vault for Easy Provider's voice transcription. */
+/** The platform's Groq key, reconciled into the vault for Player One Provider's voice transcription. */
 export const MANAGED_GROQ_ENV_NAME = "GROQ_API_KEY";
 
 /** Every environment variable whose value the platform owns and reconciles into the vault. */

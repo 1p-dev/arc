@@ -1,6 +1,6 @@
 /**
  * A recipe used as it is (DECISIONS 68), end to end through the boot's own
- * install: the real store on a real easy.db, the canon validator, the
+ * install: the real store on a real 1p.db, the canon validator, the
  * vendored schemas, the bundled recipes, the read RPC and the agent door.
  *
  *   ui_show { recipe, data } for the three asks of the fluency harness:
@@ -62,7 +62,7 @@ vi.mock("../../commands/agent.js", async () => {
 });
 
 const { agentHandlers } = await import("../../gateway/server-methods/agent.js");
-const { closeEasyDb, setEasyDbPathForTests } = await import("../../easy-db/database.js");
+const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js");
 const { installUiCardsAtBoot } = await import("../boot.js");
 const { uiCardsHandlers } = await import("../index.js");
 type UiCardsRuntime = import("../index.js").UiCardsRuntime;
@@ -82,7 +82,7 @@ const ASKS = {
     data: {
       flights: [
         { value: "k", title: "06:20 EDI → AMS · £96", from: { label: "06:20" }, to: { label: "09:05" }, duration: "1h 45m", stops: "Direct", fare: "EDI → AMS · KLM · Light · cabin bag only", price: "£96", priceNote: "return £181", rules: [{ label: "Changes", value: "Not permitted" }], href: "https://www.example.com/fares/kl1276" },
-        { value: "e", title: "10:55 EDI → AMS · £74", from: { label: "10:55" }, to: { label: "13:45" }, duration: "1h 50m", stops: "Direct", fare: "EDI → AMS · easyJet · Standard · one small bag", price: "£74", priceNote: "return £139", rules: [{ label: "Changes", value: "For a fee" }], href: "https://www.example.com/fares/ezy6861" },
+        { value: "e", title: "10:55 EDI → AMS · £74", from: { label: "10:55" }, to: { label: "13:45" }, duration: "1h 50m", stops: "Direct", fare: "EDI → AMS · playerOneJet · Standard · one small bag", price: "£74", priceNote: "return £139", rules: [{ label: "Changes", value: "For a fee" }], href: "https://www.example.com/fares/ezy6861" },
         { value: "l", title: "07:00 EDI → AMS · £152", from: { label: "07:00" }, to: { label: "12:10" }, duration: "4h 10m", stops: "1 stop", fare: "EDI → AMS · Lufthansa via Frankfurt · Classic · 23 kg bag", price: "£152", priceNote: "return £288", href: "https://www.example.com/fares/lh965" },
       ],
     },
@@ -210,21 +210,21 @@ beforeEach(() => {
   run.dispatched = [];
   env = createA2aTestEnvironment("ui-cards-fill-e2e-");
   env.writeAgentsConfig([{ id: "main", default: true }]);
-  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-ui-cards-fill-e2e-"));
+  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-ui-cards-fill-e2e-"));
   session.storePath = path.join(fixtureDir, "sessions.json");
   session.transcriptPath = path.join(fixtureDir, `${session.sessionId}.jsonl`);
   fs.writeFileSync(
     session.transcriptPath,
     `${JSON.stringify({ type: "session", version: CURRENT_SESSION_VERSION, id: session.sessionId, timestamp: new Date(0).toISOString(), cwd: fixtureDir })}\n`,
   );
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
   runtime = installUiCardsAtBoot();
 });
 
 afterEach(() => {
   runtime.dispose();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(fixtureDir, { recursive: true, force: true });
   env.dispose();
 });

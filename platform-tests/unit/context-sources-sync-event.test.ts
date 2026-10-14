@@ -9,7 +9,7 @@ const events = vi.hoisted(() => ({
 }));
 
 // The runtime module the service calls directly since chunk 08 moved it.
-// Mocking the `easy/plugin-sdk/easy-domain-events` subpath here would be an
+// Mocking the `player-one/plugin-sdk/player-one-domain-events` subpath here would be an
 // inert double: a different module id, which nothing in this graph imports.
 // importOriginal plus overrides, because the publishers module carries more
 // than this file stubs and a factory naming only these would blank the rest.
@@ -18,16 +18,16 @@ vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOrig
   ...events,
 }));
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { listSources, syncSources } from "../../runtime/src/context-sources/service.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 
 let directory: string;
 let projectName: string;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "context-sources-sync-event-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   vi.stubEnv("FOLD_URL", "https://fold.invalid");
   vi.stubEnv("FOLD_TOKEN", "test-token");
@@ -58,9 +58,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

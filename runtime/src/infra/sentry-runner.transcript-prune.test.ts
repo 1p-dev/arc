@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { runSentryOnce } from "./sentry-runner.js";
 import {
@@ -64,7 +64,7 @@ describe("heartbeat transcript pruning", () => {
           agent: { workspace: tmpDir },
           sessionStore: storePath,
           channels: { telegram: {} },
-        } as unknown as EasyConfig;
+        } as unknown as PlayerOneConfig;
 
         await runSentryOnce({
           agentId: undefined,
@@ -82,7 +82,7 @@ describe("heartbeat transcript pruning", () => {
         }
         expect(finalSize).toBeGreaterThanOrEqual(originalSize);
       },
-      { prefix: "easy-hb-prune-" },
+      { prefix: "player-one-hb-prune-" },
     );
   }
 

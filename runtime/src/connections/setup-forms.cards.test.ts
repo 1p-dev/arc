@@ -13,7 +13,7 @@ import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validat
 import { createConnectionsTool } from "../agents/tools/connections-tool.js";
 import { createCardBuilder } from "../ui-cards/build.js";
 import { formCard } from "../ui-cards/form-card.js";
-import { EASY_TEST_SERVICE_CONNECTION_MANIFEST } from "./easy-test-service.js";
+import { PLAYER_ONE_TEST_SERVICE_CONNECTION_MANIFEST } from "./player-one-test-service.js";
 import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "./google-workspace.js";
 import { MICROSOFT_365_CONNECTION_MANIFEST } from "./microsoft-365.js";
 import type { ConnectionManifest } from "./types.js";
@@ -21,7 +21,7 @@ import type { ConnectionManifest } from "./types.js";
 const MANIFESTS: ConnectionManifest[] = [
   GOOGLE_WORKSPACE_CONNECTION_MANIFEST,
   MICROSOFT_365_CONNECTION_MANIFEST,
-  EASY_TEST_SERVICE_CONNECTION_MANIFEST,
+  PLAYER_ONE_TEST_SERVICE_CONNECTION_MANIFEST,
 ];
 
 const STEPS = MANIFESTS.flatMap((manifest) =>

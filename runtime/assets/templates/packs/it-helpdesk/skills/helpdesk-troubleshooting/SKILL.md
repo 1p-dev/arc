@@ -2,7 +2,7 @@
 name: helpdesk-troubleshooting
 description: "Structured step-by-step diagnosis of device, network, SaaS and access faults — reproduce, isolate the layer, change one variable at a time, verify. Load when a ticket is a fault to be diagnosed, not an access/lifecycle action."
 parent: helpdesk-core
-metadata: {"easy": {"emoji": "🔍", "always": false}}
+metadata: {"player-one": {"emoji": "🔍", "always": false}}
 disable-model-invocation: true
 ---
 

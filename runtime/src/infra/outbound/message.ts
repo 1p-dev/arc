@@ -1,5 +1,5 @@
-import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
-import type { EasyConfig } from "../../config/config.js";
+import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import { callGatewayLeastPrivilege, randomIdempotencyKey } from "../../gateway/call.js";
 import type { InteractiveReply } from "../../interactive/payload.js";
@@ -51,7 +51,7 @@ export type MessageSendParams = {
   dryRun?: boolean;
   bestEffort?: boolean;
   deps?: OutboundSendDeps;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   gateway?: MessageGatewayOptions;
   idempotencyKey?: string;
   mirror?: OutboundMirror;
@@ -85,7 +85,7 @@ type MessagePollParams = {
   silent?: boolean;
   isAnonymous?: boolean;
   dryRun?: boolean;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   gateway?: MessageGatewayOptions;
   idempotencyKey?: string;
 };
@@ -135,7 +135,7 @@ function buildMessagePollResult(params: {
   };
 }
 
-async function resolveRequiredChannel(params: { cfg: EasyConfig; channel?: string }): Promise<string> {
+async function resolveRequiredChannel(params: { cfg: PlayerOneConfig; channel?: string }): Promise<string> {
   return (
     await resolveMessageChannelSelection({
       cfg: params.cfg,
@@ -144,7 +144,7 @@ async function resolveRequiredChannel(params: { cfg: EasyConfig; channel?: strin
   ).channel;
 }
 
-function resolveRequiredPlugin(channel: string, cfg: EasyConfig) {
+function resolveRequiredPlugin(channel: string, cfg: PlayerOneConfig) {
   const plugin = resolveOutboundChannelPlugin({ channel, cfg });
   if (!plugin) {
     // The channel name resolved fine; the outbound plugin for it just isn't

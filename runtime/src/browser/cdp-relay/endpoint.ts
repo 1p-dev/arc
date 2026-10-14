@@ -42,7 +42,7 @@ export type CdpRelayTransport = {
  * An error the node answered with, carrying its own code.
  *
  * A refusal from the extension's consent, never-capture or access gates is a
- * `RIDER_` code, and it is surfaced as itself: the caller gets the code and the
+ * `SIDEKICK_` code, and it is surfaced as itself: the caller gets the code and the
  * node's own sentence rather than "CDP attach failed".
  */
 export class CdpRelayNodeError extends Error {
@@ -55,9 +55,9 @@ export class CdpRelayNodeError extends Error {
   }
 }
 
-/** A `RIDER_` code is the extension refusing, not the protocol failing. */
-export function isRiderRefusalCode(code: string | undefined): boolean {
-  return typeof code === "string" && code.startsWith("RIDER_");
+/** A `SIDEKICK_` code is the extension refusing, not the protocol failing. */
+export function isSidekickRefusalCode(code: string | undefined): boolean {
+  return typeof code === "string" && code.startsWith("SIDEKICK_");
 }
 
 /**
@@ -105,7 +105,7 @@ export type CdpRelayEndpoint = {
    * relay without it.
    */
   readonly playwrightConnectOptions: { noDefaults: true };
-  /** One `rider.cdp.event` frame, written out in the order it arrived. */
+  /** One `sidekick.cdp.event` frame, written out in the order it arrived. */
   deliverEvent(frame: CdpServerFrame): void;
   /** End it, detaching the browser. Safe to call twice. */
   close(reason: string): Promise<void>;
@@ -122,7 +122,7 @@ export type StartCdpRelayEndpointOptions = {
   transport: CdpRelayTransport;
   /** Which tab to attach, when the caller knows. The node picks when absent. */
   tabId?: number;
-  /** Which chat is asking, as the token the node is told (`riderChatToken`).
+  /** Which chat is asking, as the token the node is told (`sidekickChatToken`).
    *  It is how the node picks: the tab that chat was last in, else the tab in
    *  front of the person, rather than whatever tab another chat had. */
   chat?: string;
@@ -157,7 +157,7 @@ function frameSizeBytes(raw: string): number {
  * Attaching happens BEFORE the socket exists, on purpose. Attaching is what
  * puts Chrome's debugging banner up and what passes the extension's consent,
  * never-capture and access gates, so a refusal has to reach whoever asked for
- * the browser -- as its own `RIDER_` code -- and not arrive later as a socket
+ * the browser -- as its own `SIDEKICK_` code -- and not arrive later as a socket
  * that closes for no stated reason. It also means `/json/version` can answer
  * with the browser's real identity, because by then the relay has it.
  */
@@ -170,11 +170,11 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
   const attach = parseCdpRelayAttachResult(attachRaw);
 
   const token = randomBytes(16).toString("hex");
-  const browserTargetId = `easy-relay-${randomUUID()}`;
+  const browserTargetId = `player-one-relay-${randomUUID()}`;
   const shimState: CdpShimState = {
     attach,
     browserTargetId,
-    browserContextId: `easy-relay-context-${randomUUID()}`,
+    browserContextId: `player-one-relay-context-${randomUUID()}`,
     announced: false,
   };
 
@@ -249,7 +249,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
     // Settle every command still waiting on the node before the socket goes,
     // so the caller reads the reason instead of waiting out its own timeout.
     for (const id of outstanding) {
-      writeError(id, undefined, CDP_SERVER_ERROR, `Easy Rider browser relay closed: ${reason}`);
+      writeError(id, undefined, CDP_SERVER_ERROR, `Sidekick browser relay closed: ${reason}`);
     }
     outstanding.clear();
 
@@ -328,7 +328,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
         const code = err instanceof CdpRelayNodeError ? err.code : "";
         const message = err instanceof Error ? err.message : String(err);
         writeError(frame.id, sessionId, CDP_SERVER_ERROR, code ? `${code}: ${message}` : message);
-        if (isRiderRefusalCode(code)) {
+        if (isSidekickRefusalCode(code)) {
           // The gates were passed at attach, so a refusal now means they moved
           // underneath the connection: the person pressed Stop, took control,
           // or dropped the access. Every later command would be refused the
@@ -450,7 +450,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
           type: "page",
           title: attach.title,
           url: attach.url,
-          description: `Easy Rider relay (${transport.label})`,
+          description: `Sidekick relay (${transport.label})`,
         },
       ]);
       return;

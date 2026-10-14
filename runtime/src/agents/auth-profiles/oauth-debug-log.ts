@@ -139,7 +139,7 @@ const FAILURE_STAGES = new Set(["exchange", "persist"]);
 export const __failureCodeAllowlist = FAILURE_CODES as ReadonlySet<string>;
 
 const log = createSubsystemLogger("oauth-diagnostics");
-const runtimeState = resolveGlobalSingleton(Symbol.for("openclaw.oauth-diagnostic-log-state.v1"), () => ({
+const runtimeState = resolveGlobalSingleton(Symbol.for("player-one.oauth-diagnostic-log-state.v1"), () => ({
   lastWriteWarningAt: Number.NEGATIVE_INFINITY,
 }));
 

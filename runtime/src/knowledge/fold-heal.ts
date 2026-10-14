@@ -5,7 +5,7 @@
  * collapse them:
  *
  * 1. `runFoldBindingHealSweep` — once per instance EVER, gated by a persisted
- *    heal-version marker (`<mainWorkspace>/.openclaw/heal-db.json`, the
+ *    heal-version marker (`<mainWorkspace>/.1p/heal-db.json`, the
  *    update-gate `update-db.json` pattern). Walks every memory-system row
  *    through the verify-and-heal attach (stale roots relocated, dead projects
  *    replaced, half-bindings repaired, shared 0.2.2 bindings adopted) and
@@ -49,7 +49,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { FoldApiError, isFoldConfigured, getFoldClient } from "./fold-client.js";
 import { foldPathEquals } from "./fold-manager.js";
 
@@ -77,7 +77,7 @@ export interface HealDb {
 }
 
 export function healDbPath(mainWorkspace: string): string {
-  return path.join(mainWorkspace, ".openclaw", HEAL_DB_FILENAME);
+  return path.join(mainWorkspace, ".1p", HEAL_DB_FILENAME);
 }
 
 export function readHealDb(mainWorkspace: string): HealDb | null {
@@ -271,8 +271,8 @@ export async function runFoldBindingHealSweep(opts: { mainWorkspace: string; log
   // A fold project no registry row claims is reported; it is DELETED only in
   // the provably-safe duplicate-slug case: its root equals a registered
   // system's indexed root while that system is bound to a DIFFERENT project
-  // whose slug is a suffix-variant (easy-support-kb orphan `2ccc57dc` vs the
-  // live `easy-support-kb-mem`). Everything else is operator's call.
+  // whose slug is a suffix-variant (player-one-support-kb orphan `2ccc57dc` vs the
+  // live `player-one-support-kb-mem`). Everything else is operator's call.
   try {
     const db = getDb();
     const { projects } = await client.listProjects();

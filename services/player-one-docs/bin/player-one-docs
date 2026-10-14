@@ -1,0 +1,2 @@
+#!/bin/sh
+exec node /opt/player-one-docs/cli.mjs "$@"

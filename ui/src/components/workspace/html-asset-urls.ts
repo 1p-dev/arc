@@ -3,11 +3,11 @@ import { classifyMarkdownLink } from "./resolveMarkdownLink";
 /**
  * An HTML file previewed in a tab is drawn from its text (a sandboxed srcdoc
  * frame), so its own stylesheets, scripts and pictures (`style.css`,
- * `main.js`, `img/a.png`) resolved against Easy's page address and failed, and
+ * `main.js`, `img/a.png`) resolved against Player One's page address and failed, and
  * the page showed bare (operator, 2026-10-13). This points each relative
  * reference at the workspace file it names, through the same signed links a
  * Markdown file's images use, before the page is drawn. The frame stays
- * sandboxed: the page's scripts run with no access to Easy.
+ * sandboxed: the page's scripts run with no access to Player One.
  *
  * What it does not reach: references made at run time (a script's `fetch`, a
  * module's `import`) and those inside a stylesheet (`url()`, `@import`), which

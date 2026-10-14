@@ -6,13 +6,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ChannelPlugin } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createChannelTestPluginBase, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import { runMessageAction } from "./message-action-runner.js";
 import { resolveOutboundSessionRoute } from "./outbound-session.js";
 
-const cfg = { channels: { email: {} } } as unknown as EasyConfig;
+const cfg = { channels: { email: {} } } as unknown as PlayerOneConfig;
 
 function resolve(input: string) {
   const raw = input.trim();
@@ -91,7 +91,7 @@ describe("the transcript a reply to an unverified conversation is mirrored into"
         destination: { channel: "email", accountId: "inbox", to: "owner@example.com" },
       },
     ],
-  } as unknown as EasyConfig;
+  } as unknown as PlayerOneConfig;
   const mirror = (target: string) =>
     resolveOutboundSessionRoute({ cfg: routed, channel: "email", agentId: "assistant", accountId: "inbox", target });
 

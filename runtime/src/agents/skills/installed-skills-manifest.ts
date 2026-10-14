@@ -26,7 +26,7 @@
  */
 
 import * as fs from "node:fs/promises";
-import { easyConfigHomePath } from "../../canon/paths.js";
+import { playerOneConfigHomePath } from "../../canon/paths.js";
 import { writeJsonAtomic } from "../../infra/json-files.js";
 
 export const INSTALLED_SKILLS_MANIFEST_BASENAME = "skills-installed.json";
@@ -57,7 +57,7 @@ export function isInstalledSkillKey(key: string): boolean {
 }
 
 export function installedSkillsManifestPath(): string {
-  return easyConfigHomePath(INSTALLED_SKILLS_MANIFEST_BASENAME);
+  return playerOneConfigHomePath(INSTALLED_SKILLS_MANIFEST_BASENAME);
 }
 
 export async function readInstalledSkillsManifest(

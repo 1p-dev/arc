@@ -16,7 +16,7 @@ describe("config io's own logger", () => {
   let capture: VerboseLogCapture;
 
   beforeEach(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "easy-config-log-"));
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-config-log-"));
     capture = captureVerboseLogs();
   });
 
@@ -44,7 +44,7 @@ describe("config io's own logger", () => {
   }
 
   it("tags a write's notices [config/io], one line each", async () => {
-    const configPath = path.join(home, ".openclaw", "openclaw.json");
+    const configPath = path.join(home, ".1p", "1p.json");
     await fs.mkdir(path.dirname(configPath), { recursive: true });
     // An entry for a plugin that does not exist validates with a warning.
     await fs.writeFile(

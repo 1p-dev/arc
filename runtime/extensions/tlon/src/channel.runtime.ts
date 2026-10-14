@@ -1,9 +1,9 @@
 import crypto from "node:crypto";
-import type { ChannelAccountSnapshot } from "easy/plugin-sdk/channel-contract";
-import type { ChannelOutboundAdapter } from "easy/plugin-sdk/channel-send-result";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { ChannelPlugin } from "easy/plugin-sdk/core";
-import { createLoggerBackedRuntime } from "easy/plugin-sdk/runtime";
+import type { ChannelAccountSnapshot } from "player-one/plugin-sdk/channel-contract";
+import type { ChannelOutboundAdapter } from "player-one/plugin-sdk/channel-send-result";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { ChannelPlugin } from "player-one/plugin-sdk/core";
+import { createLoggerBackedRuntime } from "player-one/plugin-sdk/runtime";
 import { monitorTlonProvider } from "./monitor/index.js";
 import { tlonSetupWizard } from "./setup-surface.js";
 import { formatTargetHint, normalizeShip, parseTlonTarget, resolveTlonOutboundTarget } from "./targets.js";
@@ -73,7 +73,7 @@ async function createHttpPokeApi(params: { url: string; code: string; ship: stri
   };
 }
 
-function resolveOutboundContext(params: { cfg: EasyConfig; accountId?: string | null; to: string }) {
+function resolveOutboundContext(params: { cfg: PlayerOneConfig; accountId?: string | null; to: string }) {
   const account = resolveTlonAccount(params.cfg, params.accountId ?? undefined);
   if (!account.configured || !account.ship || !account.url || !account.code) {
     throw new Error("Tlon account not configured");

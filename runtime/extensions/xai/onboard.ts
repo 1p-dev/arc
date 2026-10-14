@@ -2,8 +2,8 @@ import {
   applyAgentDefaultModelPrimary,
   applyProviderConfigWithDefaultModels,
   withAgentModelAliases,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-onboard";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 import { XAI_BASE_URL, type XaiApi, xaiDefaultModelRef } from "./model-definitions.js";
 
 // The connection only, never a copy of a catalogue row: an inline config row
@@ -11,7 +11,7 @@ import { XAI_BASE_URL, type XaiApi, xaiDefaultModelRef } from "./model-definitio
 // against every refresh (the boot routing check drops such copies). Without an
 // `api` it names none (or keeps the one it had), so dispatch reads the
 // catalogue's and a later change of default reaches it with no migration.
-function applyXaiConnection(cfg: EasyConfig, api?: XaiApi): EasyConfig {
+function applyXaiConnection(cfg: PlayerOneConfig, api?: XaiApi): PlayerOneConfig {
   const modelRef = xaiDefaultModelRef();
   return applyProviderConfigWithDefaultModels(cfg, {
     agentModels: modelRef
@@ -24,11 +24,11 @@ function applyXaiConnection(cfg: EasyConfig, api?: XaiApi): EasyConfig {
   });
 }
 
-export function applyXaiProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyXaiProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyXaiConnection(cfg, "openai-completions");
 }
 
-export function applyXaiResponsesApiConfig(cfg: EasyConfig): EasyConfig {
+export function applyXaiResponsesApiConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyXaiConnection(cfg, "openai-responses");
 }
 
@@ -36,7 +36,7 @@ export function applyXaiResponsesApiConfig(cfg: EasyConfig): EasyConfig {
  * The connection, on the catalogue's API without writing it down (#867), plus
  * the catalogue's recommended xAI model as the agent default.
  */
-export function applyXaiConfig(cfg: EasyConfig): EasyConfig {
+export function applyXaiConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const next = applyXaiConnection(cfg);
   const modelRef = xaiDefaultModelRef();
   return modelRef ? applyAgentDefaultModelPrimary(next, modelRef) : next;

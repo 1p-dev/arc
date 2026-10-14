@@ -82,7 +82,7 @@ describe("modal portal layering", () => {
     render(renderModal());
 
     const content = screen.getByRole(contentRole, { name: title });
-    const layer = content.closest("[data-easy-modal-layer]");
+    const layer = content.closest("[data-player-one-modal-layer]");
 
     expect(layer).not.toBeNull();
     expect(layer).toHaveClass("pointer-events-none", "fixed", "inset-0", "z-50", "isolate");

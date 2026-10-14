@@ -3,7 +3,7 @@ name: attachment
 tags: [upload, uploads, file, files, zip, archive, attachment, export, documents, media-dump, large-file, import]
 description: "What to do when someone uploads files: a zip or archive, a media dump, an export, a pile of documents, or one large file. Work out whether they want a memory space or knowledge base built from it, it organised, processed or analysed, or simply stored, and ask first when that is not obvious. Use for most archive and zip uploads and any large file."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4E6"
     always: false
 ---

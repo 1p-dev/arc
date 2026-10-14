@@ -21,9 +21,9 @@ const { resolveTelegramFetch } = vi.hoisted(() => ({
   resolveTelegramFetch: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/config-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/config-runtime")>(
-    "easy/plugin-sdk/config-runtime",
+vi.mock("player-one/plugin-sdk/config-runtime", async () => {
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/config-runtime")>(
+    "player-one/plugin-sdk/config-runtime",
   );
   return {
     ...actual,

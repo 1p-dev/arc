@@ -3,7 +3,7 @@ name: fold-api-runtime
 parent: fold-api
 description: "Read Fold health and token usage, pause or resume background indexing, and start an incremental or confirmed full re-index. Prefer the `fold_status` tool and the `fold_indexing` tool on Player One; use the direct HTTP routes only when working with Fold itself."
 metadata:
-  easy:
+  player-one:
     emoji: "⏯️"
 tier: deferred
 tags: [fold, api, health, pause, indexing, token-usage]

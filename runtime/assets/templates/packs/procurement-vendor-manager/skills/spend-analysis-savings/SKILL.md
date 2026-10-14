@@ -2,7 +2,7 @@
 name: spend-analysis-savings
 parent: procurement-core
 description: "Seeing the spend before sourcing it: a clean taxonomy, tail- and maverick-spend detection, hard-vs-avoidance savings that survive Finance, and the KPIs that prove it."
-metadata: {"easy": {"emoji": "📈", "always": false}}
+metadata: {"player-one": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

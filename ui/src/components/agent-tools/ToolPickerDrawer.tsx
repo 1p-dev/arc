@@ -22,7 +22,7 @@ type Props = {
   /** Tools currently in the group template (checked but can't be individually removed -- they're the baseline). */
   groupTools: Set<string>;
   /**
-   * Tools the agent's Easy profile grants (#729). A template names many of
+   * Tools the agent's Player One profile grants (#729). A template names many of
    * them (`exec` and the rest of TOOLS_CODING reach a worker through
    * TOOLS_ANY_ACTIVE) but not all: `memory_search`, `cron`, `webhook`, `image`
    * and the sessions family appear in no template at all, on any group.

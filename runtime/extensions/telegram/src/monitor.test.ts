@@ -241,8 +241,8 @@ async function monitorWithAutoAbort(opts: Omit<MonitorTelegramOpts, "abortSignal
   });
 }
 
-vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>();
+vi.mock("player-one/plugin-sdk/config-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/config-runtime")>();
   return {
     ...actual,
     loadConfig,
@@ -286,8 +286,8 @@ vi.mock("@grammyjs/runner", () => ({
   run: runSpy,
 }));
 
-vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/infra-runtime")>();
+vi.mock("player-one/plugin-sdk/infra-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/infra-runtime")>();
   return {
     ...actual,
     computeBackoff,
@@ -295,8 +295,8 @@ vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/runtime-env", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/runtime-env")>();
+vi.mock("player-one/plugin-sdk/runtime-env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/runtime-env")>();
   return {
     ...actual,
     registerUnhandledRejectionHandler: registerUnhandledRejectionHandlerMock,
@@ -323,8 +323,8 @@ vi.mock("./update-offset-store.js", () => ({
   writeTelegramUpdateOffset: vi.fn(async () => undefined),
 }));
 
-vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/reply-runtime")>();
+vi.mock("player-one/plugin-sdk/reply-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/reply-runtime")>();
   return {
     ...actual,
     getReplyFromConfig: async (ctx: { Body?: string }) => ({

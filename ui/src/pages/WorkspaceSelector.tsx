@@ -900,7 +900,7 @@ export default function WorkspaceSelector() {
           description="Workspaces are the file systems your agents use to put their work in, along with your files and anything else you keep there. You can make as many as you want. Agents have their own, which you can use too, and there's a shared one."
           titleAction={(
             <AssistExplainButton
-              prompt="Explain what workspaces are in Easy: what they are for, how an agent's own workspace differs from the shared one, and when I should make a new one."
+              prompt="Explain what workspaces are in Player One: what they are for, how an agent's own workspace differs from the shared one, and when I should make a new one."
               title="Help with workspaces"
             />
           )}

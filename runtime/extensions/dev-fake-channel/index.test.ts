@@ -25,7 +25,7 @@ function recordingApi(registrationMode: "full" | "setup-only" = "full") {
 }
 
 function devBox(): void {
-  vi.stubEnv("EASY_DEV_FAKE_PROVIDER", "1");
+  vi.stubEnv("PLAYER_ONE_DEV_FAKE_PROVIDER", "1");
   vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
 }
 
@@ -35,7 +35,7 @@ afterEach(() => {
 
 describe("the dev fake channel's registration", () => {
   it("registers nothing, no channel and no method, where the dev-fake variable is not set", async () => {
-    vi.stubEnv("EASY_DEV_FAKE_PROVIDER", "");
+    vi.stubEnv("PLAYER_ONE_DEV_FAKE_PROVIDER", "");
     vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
     const { api, channels, methods } = recordingApi();
     await entry.register(api as never);
@@ -44,7 +44,7 @@ describe("the dev fake channel's registration", () => {
   });
 
   it("registers nothing in a Kubernetes pod, even with the dev-fake variable set", async () => {
-    vi.stubEnv("EASY_DEV_FAKE_PROVIDER", "1");
+    vi.stubEnv("PLAYER_ONE_DEV_FAKE_PROVIDER", "1");
     vi.stubEnv("KUBERNETES_SERVICE_HOST", "10.96.0.1");
     const { api, channels, methods } = recordingApi();
     await entry.register(api as never);

@@ -797,7 +797,7 @@ const FOLD_REQUEST_BACKSTOP_MS = 30_000;
  * FoldClient instances pointing at the same baseUrl share one gate). Tenant
  * fold containers run with ~0.2 CPU; a handful of concurrent semantic
  * searches is all they can serve inside a per-source deadline.
- * EASY_FOLD_SEARCH_CONCURRENCY overrides; 0 = unbounded.
+ * PLAYER_ONE_FOLD_SEARCH_CONCURRENCY overrides; 0 = unbounded.
  */
 const FOLD_SEARCH_CONCURRENCY_DEFAULT = 3;
 
@@ -1090,8 +1090,8 @@ export class FoldClient {
   /**
    * Tell Fold about files this runtime saw and did NOT send (fold#44).
    *
-   * The other half of the report: where Easy uploads content instead of
-   * pointing Fold at a directory, only Easy knows what it left out, and an
+   * The other half of the report: where Player One uploads content instead of
+   * pointing Fold at a directory, only Player One knows what it left out, and an
    * unreported skip is invisible on both sides. Reported rows join the
    * indexer's own markers in the health report with `origin: "client"`, and are
    * idempotent per path, so the honest use is to resend the WHOLE skip list
@@ -1302,7 +1302,7 @@ export class FoldClient {
   ): Promise<{ query: string; results: FoldSearchResult[] }> {
     const gate = getGate(
       `fold-search:${this.baseUrl}`,
-      gateWidthFromEnv("EASY_FOLD_SEARCH_CONCURRENCY", FOLD_SEARCH_CONCURRENCY_DEFAULT),
+      gateWidthFromEnv("PLAYER_ONE_FOLD_SEARCH_CONCURRENCY", FOLD_SEARCH_CONCURRENCY_DEFAULT),
     );
     return this.asEmbeddingOutage(
       gate.run(opts ?? {}, (signal) =>
@@ -1343,7 +1343,7 @@ export class FoldClient {
   ): Promise<FoldContextResponse> {
     const gate = getGate(
       `fold-search:${this.baseUrl}`,
-      gateWidthFromEnv("EASY_FOLD_SEARCH_CONCURRENCY", FOLD_SEARCH_CONCURRENCY_DEFAULT),
+      gateWidthFromEnv("PLAYER_ONE_FOLD_SEARCH_CONCURRENCY", FOLD_SEARCH_CONCURRENCY_DEFAULT),
     );
     return this.asEmbeddingOutage(
       gate.run(opts ?? {}, (signal) =>
@@ -1445,7 +1445,7 @@ export class FoldClient {
 /**
  * The cached client, held on the process rather than in module scope.
  *
- * Plugin code reaches this module through `easy/plugin-sdk/easy-fold`, which
+ * Plugin code reaches this module through `player-one/plugin-sdk/player-one-fold`, which
  * the plugin loader evaluates in its own graph. The per-endpoint search gate is
  * already process-wide (`getGate` keeps its registry on the global), so a split
  * would not double the concurrency bound -- that was checked rather than
@@ -1456,7 +1456,7 @@ type FoldClientState = {
   client: { credentialId: string; client: FoldClient } | null;
 };
 
-const state = resolveGlobalSingleton<FoldClientState>(Symbol.for("easy.knowledge.fold-client.state"), () => ({
+const state = resolveGlobalSingleton<FoldClientState>(Symbol.for("player-one.knowledge.fold-client.state"), () => ({
   client: null,
 }));
 

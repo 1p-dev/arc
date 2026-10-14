@@ -42,7 +42,7 @@ export function defaultStorage(): StorageAdapter {
   try {
     const local = (globalThis as { localStorage?: StorageAdapter }).localStorage;
     if (local) {
-      const probe = "easy-web-sdk/probe";
+      const probe = "player-one-web-sdk/probe";
       local.setItem(probe, "1");
       local.removeItem(probe);
       return local;
@@ -53,14 +53,14 @@ export function defaultStorage(): StorageAdapter {
   return processMemory;
 }
 
-const PREFIX = "easy-web-sdk/v1";
+const PREFIX = "player-one-web-sdk/v1";
 
 /** The key one conversation on one link is remembered under. */
 export function conversationStorageKey(linkUrl: string, conversationKey: string | undefined): string {
   return `${PREFIX}/conversation/${encodeURIComponent(conversationKey ?? "")}/${linkUrl}`;
 }
 
-/** The key this browser's visitor id is remembered under: one per Easy instance. */
+/** The key this browser's visitor id is remembered under: one per Player One instance. */
 export function visitorStorageKey(linkOrigin: string): string {
   return `${PREFIX}/visitor/${linkOrigin}`;
 }

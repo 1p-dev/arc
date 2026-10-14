@@ -1,4 +1,4 @@
-import type { EasyPluginApi } from "easy/plugin-sdk/core";
+import type { PlayerOnePluginApi } from "player-one/plugin-sdk/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getRequiredHookHandler,
@@ -57,7 +57,7 @@ function registerHandlersForTest(
     },
   },
 ) {
-  return registerHookHandlersForTest<EasyPluginApi>({
+  return registerHookHandlersForTest<PlayerOnePluginApi>({
     config,
     register: registerDiscordSubagentHooks,
   });

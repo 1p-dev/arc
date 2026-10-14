@@ -1,7 +1,7 @@
 ---
 name: ea-core
 description: "The always-applies executive-assistant operating method — the propose-first gate, the gatekeeping calibration, discretion, and the order every task runs on — and the router to the branch PEKs."
-metadata: {"easy": {"emoji": "🗂️", "always": false}}
+metadata: {"player-one": {"emoji": "🗂️", "always": false}}
 disable-model-invocation: true
 ---
 

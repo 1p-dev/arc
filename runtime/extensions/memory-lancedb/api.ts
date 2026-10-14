@@ -1,1 +1,1 @@
-export * from "easy/plugin-sdk/memory-lancedb";
+export * from "player-one/plugin-sdk/memory-lancedb";

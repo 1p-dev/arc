@@ -23,7 +23,7 @@
  *     backoff are normal up to a point).
  *
  * Counter lifecycle (a streak, NOT a capped log — so it can climb past the
- * STOP threshold to the openclaw abort backstop):
+ * STOP threshold to the Player One abort backstop):
  *   - increments on a failure whose fingerprint matches the last one
  *   - resets to 1 on a failure with a DIFFERENT fingerprint
  *   - resets to 0 (entry deleted) on any SUCCESS, on a USER message, or on
@@ -36,7 +36,7 @@
  *
  * Runtime-owned since chunk 07 stage two; the plugin's hooks (the tool-result
  * writer and the prompt builder) reach it through
- * `easy/plugin-sdk/easy-tool-visibility`.
+ * `player-one/plugin-sdk/player-one-tool-visibility`.
  */
 
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
@@ -77,7 +77,7 @@ interface FailureLoopStore {
 // is the same guarantee with a name that cannot collide;
 // failure-loop-tracker.plugin-graph-singleton.test.ts proves the two graphs
 // share it.
-const store: FailureLoopStore = resolveGlobalSingleton(Symbol.for("easy.tool-policy.failure-loop-tracker"), () => ({
+const store: FailureLoopStore = resolveGlobalSingleton(Symbol.for("player-one.tool-policy.failure-loop-tracker"), () => ({
   map: new Map<string, FailureLoopEntry>(),
 }));
 
@@ -211,7 +211,7 @@ export function recordToolCallOutcome(params: {
  * is not (yet) in a loop. Rides the tool result so the model sees it on the
  * very next iteration of the SAME run. Non-consuming: keeps returning while the
  * streak stays over threshold, so the model is told every iteration until it
- * stops or the openclaw abort backstop fires.
+ * stops or the Player One abort backstop fires.
  */
 export function getInlineLoopStop(sessionKey: string): string | null {
   if (!sessionKey) {
@@ -259,7 +259,7 @@ export function getInlineLoopStop(sessionKey: string): string | null {
     }
 
     // OWNER-ONLY: registered + in your role, but dispatchable only in an OWNER
-    // (admin) session. Easy strips it for a non-owner sender (e.g. a spawned
+    // (admin) session. Player One strips it for a non-owner sender (e.g. a spawned
     // subagent), so it returns "not found" and tools_load CANNOT attach it for
     // you -- that is exactly the load->call->not-found loop this breaks.
     if (entry.notFoundCase === "owner_only") {

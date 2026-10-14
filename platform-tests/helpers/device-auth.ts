@@ -1,14 +1,14 @@
 /**
  * Low-level device-auth WebSocket connect for tests.
  *
- * The easy-test `GatewayTestClient` always presents `auth.token` (the shared
+ * The player-one-test `GatewayTestClient` always presents `auth.token` (the shared
  * master runtime token). To exercise the per-device flow we need to connect
  * presenting a `bootstrapToken` or `deviceToken` instead. This helper mirrors
  * the runtime's v3 device-auth handshake (Ed25519-signed connect challenge) and
  * lets a test choose which credential field to send.
  *
  * Uses Node's global WebSocket (Node 22+) so it needs no extra dependency.
- * See platform-tests/easy-test/dist/gateway-client.js for the reference handshake and
+ * See platform-tests/player-one-test/dist/gateway-client.js for the reference handshake and
  * ui/src/gateway/client.ts for the production client.
  */
 import {

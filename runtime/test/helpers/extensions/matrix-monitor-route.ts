@@ -1,4 +1,4 @@
-export type { EasyConfig } from "../../../src/config/config.js";
+export type { PlayerOneConfig } from "../../../src/config/config.js";
 export { __testing, registerSessionBindingAdapter } from "../../../src/infra/outbound/session-binding-service.js";
 export { setActivePluginRegistry } from "../../../src/plugins/runtime.js";
 export { resolveAgentRoute } from "../../../src/routing/resolve-route.js";

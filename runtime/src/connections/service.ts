@@ -1,9 +1,9 @@
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext } from "../vault/types.js";
-import { resolveEasyTestServiceReceiverUrl } from "./easy-test-service-oauth.js";
-import { createEasyTestServiceConnectionAdapter } from "./easy-test-service.js";
-import type { EasyTestServiceConnectionAdapterDependencies } from "./easy-test-service.js";
+import { resolvePlayerOneTestServiceReceiverUrl } from "./player-one-test-service-oauth.js";
+import { createPlayerOneTestServiceConnectionAdapter } from "./player-one-test-service.js";
+import type { PlayerOneTestServiceConnectionAdapterDependencies } from "./player-one-test-service.js";
 import { createGoogleWorkspaceConnectionAdapter } from "./google-workspace.js";
 import type { GoogleWorkspaceConnectionAdapterDependencies } from "./google-workspace.js";
 import { createMicrosoft365ConnectionAdapter } from "./microsoft-365.js";
@@ -19,7 +19,7 @@ import type {
 
 export type ConnectionService = ReturnType<typeof createConnectionService>;
 export type ConnectionServiceDependencies = GoogleWorkspaceConnectionAdapterDependencies &
-  EasyTestServiceConnectionAdapterDependencies &
+  PlayerOneTestServiceConnectionAdapterDependencies &
   Microsoft365ConnectionAdapterDependencies & {
     additionalAdapters?: readonly ConnectionAdapter[];
   };
@@ -165,8 +165,8 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
   const googleWorkspace = createGoogleWorkspaceConnectionAdapter(dependencies);
   register(googleWorkspace);
   register(createMicrosoft365ConnectionAdapter(dependencies));
-  if (resolveEasyTestServiceReceiverUrl(dependencies.env ?? process.env)) {
-    register(createEasyTestServiceConnectionAdapter(dependencies));
+  if (resolvePlayerOneTestServiceReceiverUrl(dependencies.env ?? process.env)) {
+    register(createPlayerOneTestServiceConnectionAdapter(dependencies));
   }
   for (const adapter of dependencies.additionalAdapters ?? []) {
     register(adapter);

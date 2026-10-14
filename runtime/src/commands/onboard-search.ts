@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   DEFAULT_SECRET_PROVIDER_ALIAS,
   type SecretInput,
@@ -16,9 +16,9 @@ import type { WizardPrompter } from "../wizard/prompts.js";
 import type { SecretInputMode } from "./onboard-types.js";
 
 export type SearchProvider = NonNullable<
-  NonNullable<NonNullable<NonNullable<EasyConfig["tools"]>["web"]>["search"]>["provider"]
+  NonNullable<NonNullable<NonNullable<PlayerOneConfig["tools"]>["web"]>["search"]>["provider"]
 >;
-type SearchConfig = NonNullable<NonNullable<NonNullable<EasyConfig["tools"]>["web"]>["search"]>;
+type SearchConfig = NonNullable<NonNullable<NonNullable<PlayerOneConfig["tools"]>["web"]>["search"]>;
 type MutableSearchConfig = SearchConfig & Record<string, unknown>;
 
 function resolveSearchProviderCredentialLabel(
@@ -35,7 +35,7 @@ export const SEARCH_PROVIDER_OPTIONS: readonly PluginWebSearchProviderEntry[] = 
 });
 
 function canRepairBundledProviderSelection(
-  config: EasyConfig,
+  config: PlayerOneConfig,
   provider: Pick<PluginWebSearchProviderEntry, "id" | "pluginId">,
 ): boolean {
   const pluginId = provider.pluginId ?? resolveBundledWebSearchPluginId(provider.id);
@@ -48,7 +48,7 @@ function canRepairBundledProviderSelection(
   return !config.plugins?.deny?.includes(pluginId);
 }
 
-export function resolveSearchProviderOptions(config?: EasyConfig): readonly PluginWebSearchProviderEntry[] {
+export function resolveSearchProviderOptions(config?: PlayerOneConfig): readonly PluginWebSearchProviderEntry[] {
   if (!config) {
     return SEARCH_PROVIDER_OPTIONS;
   }
@@ -72,7 +72,7 @@ export function resolveSearchProviderOptions(config?: EasyConfig): readonly Plug
 }
 
 function resolveSearchProviderEntry(
-  config: EasyConfig,
+  config: PlayerOneConfig,
   provider: SearchProvider,
 ): PluginWebSearchProviderEntry | undefined {
   return resolveSearchProviderOptions(config).find((entry) => entry.id === provider);
@@ -87,7 +87,7 @@ function providerNeedsCredential(entry: Pick<PluginWebSearchProviderEntry, "requ
 }
 
 function providerIsReady(
-  config: EasyConfig,
+  config: PlayerOneConfig,
   entry: Pick<PluginWebSearchProviderEntry, "id" | "envVars" | "requiresCredential">,
 ): boolean {
   if (!providerNeedsCredential(entry)) {
@@ -96,7 +96,7 @@ function providerIsReady(
   return hasExistingKey(config, entry.id) || hasKeyInEnv(entry);
 }
 
-function rawKeyValue(config: EasyConfig, provider: SearchProvider): unknown {
+function rawKeyValue(config: PlayerOneConfig, provider: SearchProvider): unknown {
   const search = config.tools?.web?.search;
   const entry = resolveSearchProviderEntry(config, provider);
   return (
@@ -106,17 +106,17 @@ function rawKeyValue(config: EasyConfig, provider: SearchProvider): unknown {
 }
 
 /** Returns the plaintext key string, or undefined for SecretRefs/missing. */
-export function resolveExistingKey(config: EasyConfig, provider: SearchProvider): string | undefined {
+export function resolveExistingKey(config: PlayerOneConfig, provider: SearchProvider): string | undefined {
   return normalizeSecretInputString(rawKeyValue(config, provider));
 }
 
 /** Returns true if a key is configured (plaintext string or SecretRef). */
-export function hasExistingKey(config: EasyConfig, provider: SearchProvider): boolean {
+export function hasExistingKey(config: PlayerOneConfig, provider: SearchProvider): boolean {
   return hasConfiguredSecretInput(rawKeyValue(config, provider));
 }
 
 /** Build an env-backed SecretRef for a search provider. */
-function buildSearchEnvRef(config: EasyConfig, provider: SearchProvider): SecretRef {
+function buildSearchEnvRef(config: PlayerOneConfig, provider: SearchProvider): SecretRef {
   const entry =
     resolveSearchProviderEntry(config, provider) ??
     SEARCH_PROVIDER_OPTIONS.find((candidate) => candidate.id === provider) ??
@@ -132,7 +132,7 @@ function buildSearchEnvRef(config: EasyConfig, provider: SearchProvider): Secret
 
 /** Resolve a plaintext key into the appropriate SecretInput based on mode. */
 function resolveSearchSecretInput(
-  config: EasyConfig,
+  config: PlayerOneConfig,
   provider: SearchProvider,
   key: string,
   secretInputMode?: SecretInputMode,
@@ -144,7 +144,7 @@ function resolveSearchSecretInput(
   return key;
 }
 
-export function applySearchKey(config: EasyConfig, provider: SearchProvider, key: SecretInput): EasyConfig {
+export function applySearchKey(config: PlayerOneConfig, provider: SearchProvider, key: SecretInput): PlayerOneConfig {
   const providerEntry = resolveSearchProviderEntry(config, provider);
   if (!providerEntry) {
     return config;
@@ -153,7 +153,7 @@ export function applySearchKey(config: EasyConfig, provider: SearchProvider, key
   if (!providerEntry.setConfiguredCredentialValue) {
     providerEntry.setCredentialValue(search, key);
   }
-  const nextBase: EasyConfig = {
+  const nextBase: PlayerOneConfig = {
     ...config,
     tools: {
       ...config.tools,
@@ -166,9 +166,9 @@ export function applySearchKey(config: EasyConfig, provider: SearchProvider, key
 }
 
 function applySearchProviderSelectionConfig(
-  config: EasyConfig,
+  config: PlayerOneConfig,
   providerEntry: Pick<PluginWebSearchProviderEntry, "pluginId" | "applySelectionConfig">,
-): EasyConfig {
+): PlayerOneConfig {
   if (providerEntry.applySelectionConfig) {
     return providerEntry.applySelectionConfig(config);
   }
@@ -178,7 +178,7 @@ function applySearchProviderSelectionConfig(
   return config;
 }
 
-export function applySearchProviderSelection(config: EasyConfig, provider: SearchProvider): EasyConfig {
+export function applySearchProviderSelection(config: PlayerOneConfig, provider: SearchProvider): PlayerOneConfig {
   const providerEntry = resolveSearchProviderEntry(config, provider);
   if (!providerEntry) {
     return config;
@@ -188,7 +188,7 @@ export function applySearchProviderSelection(config: EasyConfig, provider: Searc
     provider,
     enabled: true,
   };
-  const nextBase: EasyConfig = {
+  const nextBase: PlayerOneConfig = {
     ...config,
     tools: {
       ...config.tools,
@@ -201,12 +201,12 @@ export function applySearchProviderSelection(config: EasyConfig, provider: Searc
   return applySearchProviderSelectionConfig(nextBase, providerEntry);
 }
 
-function preserveDisabledState(original: EasyConfig, result: EasyConfig): EasyConfig {
+function preserveDisabledState(original: PlayerOneConfig, result: PlayerOneConfig): PlayerOneConfig {
   if (original.tools?.web?.search?.enabled !== false) {
     return result;
   }
 
-  const next: EasyConfig = {
+  const next: PlayerOneConfig = {
     ...result,
     tools: {
       ...result.tools,
@@ -253,7 +253,7 @@ function preserveDisabledState(original: EasyConfig, result: EasyConfig): EasyCo
 
   return {
     ...next,
-    plugins: nextPlugins as EasyConfig["plugins"],
+    plugins: nextPlugins as PlayerOneConfig["plugins"],
   };
 }
 
@@ -263,11 +263,11 @@ export type SetupSearchOptions = {
 };
 
 export async function setupSearch(
-  config: EasyConfig,
+  config: PlayerOneConfig,
   _runtime: RuntimeEnv,
   prompter: WizardPrompter,
   opts?: SetupSearchOptions,
-): Promise<EasyConfig> {
+): Promise<PlayerOneConfig> {
   const providerOptions = resolveSearchProviderOptions(config);
   if (providerOptions.length === 0) {
     await prompter.note(
@@ -320,7 +320,7 @@ export async function setupSearch(
       {
         value: "__skip__" as const,
         label: "Skip for now",
-        hint: "Configure later with openclaw configure --section web",
+        hint: "Configure later with 1p configure --section web",
       },
     ],
     initialValue: defaultProvider,
@@ -351,7 +351,7 @@ export async function setupSearch(
     await prompter.note(
       [
         `${entry.label} works without an API key.`,
-        "Easy will enable the plugin and use it as your web_search provider.",
+        "Player One will enable the plugin and use it as your web_search provider.",
         `Docs: ${entry.docsUrl ?? "https://docs.openclaw.ai/tools/web"}`,
       ].join("\n"),
       "Web search",
@@ -367,7 +367,7 @@ export async function setupSearch(
     const ref = buildSearchEnvRef(config, choice);
     await prompter.note(
       [
-        "Secret references enabled — Easy will store a reference instead of the API key.",
+        "Secret references enabled — Player One will store a reference instead of the API key.",
         `Env var: ${ref.id}${envAvailable ? " (detected)" : ""}.`,
         ...(envAvailable ? [] : [`Set ${ref.id} in the Gateway environment.`]),
         "Docs: https://docs.openclaw.ai/tools/web",

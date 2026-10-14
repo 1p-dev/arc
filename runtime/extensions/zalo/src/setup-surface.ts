@@ -11,9 +11,9 @@ import {
   runSingleChannelSecretStep,
   type ChannelSetupDmPolicy,
   type ChannelSetupWizard,
-  type EasyConfig,
+  type PlayerOneConfig,
   type SecretInput,
-} from "easy/plugin-sdk/setup";
+} from "player-one/plugin-sdk/setup";
 import { listZaloAccountIds, resolveDefaultZaloAccountId, resolveZaloAccount } from "./accounts.js";
 import { zaloSetupAdapter } from "./setup-core.js";
 
@@ -22,13 +22,13 @@ const channel = "zalo" as const;
 type UpdateMode = "polling" | "webhook";
 
 function setZaloUpdateMode(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   accountId: string,
   mode: UpdateMode,
   webhookUrl?: string,
   webhookSecret?: SecretInput,
   webhookPath?: string,
-): EasyConfig {
+): PlayerOneConfig {
   const isDefault = accountId === DEFAULT_ACCOUNT_ID;
   if (mode === "polling") {
     if (isDefault) {
@@ -39,7 +39,7 @@ function setZaloUpdateMode(
           ...cfg.channels,
           zalo: rest,
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
     }
     const accounts = { ...cfg.channels?.zalo?.accounts } as Record<string, Record<string, unknown>>;
     const existing = accounts[accountId] ?? {};
@@ -54,7 +54,7 @@ function setZaloUpdateMode(
           accounts,
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
   if (isDefault) {
@@ -69,7 +69,7 @@ function setZaloUpdateMode(
           webhookPath,
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
   const accounts = { ...cfg.channels?.zalo?.accounts } as Record<string, Record<string, unknown>>;
@@ -88,7 +88,7 @@ function setZaloUpdateMode(
         accounts,
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 async function noteZaloTokenHelp(
@@ -107,10 +107,10 @@ async function noteZaloTokenHelp(
 }
 
 async function promptZaloAllowFrom(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: Parameters<NonNullable<ChannelSetupDmPolicy["promptAllowFrom"]>>[0]["prompter"];
   accountId: string;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   const { cfg, prompter, accountId } = params;
   const resolved = resolveZaloAccount({ cfg, accountId });
   const existingAllowFrom = resolved.config.allowFrom ?? [];
@@ -144,7 +144,7 @@ async function promptZaloAllowFrom(params: {
           allowFrom: unique,
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
   return {
@@ -165,7 +165,7 @@ async function promptZaloAllowFrom(params: {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 const zaloDmPolicy: ChannelSetupDmPolicy = createTopLevelChannelDmPolicy({
@@ -178,9 +178,9 @@ const zaloDmPolicy: ChannelSetupDmPolicy = createTopLevelChannelDmPolicy({
     const id =
       accountId && normalizeAccountId(accountId)
         ? (normalizeAccountId(accountId) ?? DEFAULT_ACCOUNT_ID)
-        : resolveDefaultZaloAccountId(cfg as EasyConfig);
+        : resolveDefaultZaloAccountId(cfg as PlayerOneConfig);
     return await promptZaloAllowFrom({
-      cfg: cfg as EasyConfig,
+      cfg: cfg as PlayerOneConfig,
       prompter,
       accountId: id,
     });
@@ -253,7 +253,7 @@ export const zaloSetupWizard: ChannelSetupWizard = {
                   enabled: true,
                 },
               },
-            } as EasyConfig)
+            } as PlayerOneConfig)
           : currentCfg,
       applySet: async (currentCfg, value) =>
         accountId === DEFAULT_ACCOUNT_ID
@@ -267,7 +267,7 @@ export const zaloSetupWizard: ChannelSetupWizard = {
                   botToken: value,
                 },
               },
-            } as EasyConfig)
+            } as PlayerOneConfig)
           : ({
               ...currentCfg,
               channels: {
@@ -285,7 +285,7 @@ export const zaloSetupWizard: ChannelSetupWizard = {
                   },
                 },
               },
-            } as EasyConfig),
+            } as PlayerOneConfig),
     });
     next = tokenStep.cfg;
 

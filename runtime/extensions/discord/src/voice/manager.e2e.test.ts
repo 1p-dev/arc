@@ -87,23 +87,23 @@ vi.mock("./sdk-runtime.js", () => ({
   }),
 }));
 
-vi.mock("easy/plugin-sdk/routing", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/routing")>();
+vi.mock("player-one/plugin-sdk/routing", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/routing")>();
   return {
     ...actual,
     resolveAgentRoute: resolveAgentRouteMock,
   };
 });
 
-vi.mock("easy/plugin-sdk/agent-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/agent-runtime")>();
+vi.mock("player-one/plugin-sdk/agent-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/agent-runtime")>();
   return {
     ...actual,
     agentCommandFromIngress: agentCommandMock,
   };
 });
 
-vi.mock("easy/plugin-sdk/media-understanding-runtime", () => ({
+vi.mock("player-one/plugin-sdk/media-understanding-runtime", () => ({
   transcribeAudioFile: transcribeAudioFileMock,
 }));
 

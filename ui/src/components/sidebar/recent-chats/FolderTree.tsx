@@ -66,7 +66,7 @@ type FolderDraft =
   | { mode: "rename"; id: string; value: string };
 
 const SETTLE_MS = 250;
-const FOLDER_DRAG_TYPE = "application/x-easy-sidebar-folder";
+const FOLDER_DRAG_TYPE = "application/x-player-one-sidebar-folder";
 type FolderDropPosition = "before" | "inside" | "after";
 
 function getFolderDropPosition(clientY: number, rect: DOMRect): FolderDropPosition {

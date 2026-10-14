@@ -5,10 +5,10 @@ import {
   TURN_BUDGET_STATIC_SUM,
   resolveMaxConcurrentTurns,
 } from "./agent-limits.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 
-function cfgWith(maxConcurrentTurns?: number): EasyConfig {
-  return { agents: { defaults: { maxConcurrentTurns } } } as EasyConfig;
+function cfgWith(maxConcurrentTurns?: number): PlayerOneConfig {
+  return { agents: { defaults: { maxConcurrentTurns } } } as PlayerOneConfig;
 }
 
 describe("resolveMaxConcurrentTurns", () => {

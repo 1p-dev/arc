@@ -1,10 +1,10 @@
 ---
 name: ui-mcp
 parent: ui-admin
-description: "The MCP page (/admin/mcp): connecting a coding harness such as Claude Code, Codex, Cursor or VS Code to Easy over MCP, in three steps with a key picker. Load when the operator asks how to connect a harness, which key to use, what a lost key means, what the prompts do, or what a harness can do here."
-tags: [mcp, harness, coding-harness, claude-code, codex, cursor, vs-code, vscode, claude-desktop, mcp-remote, stdio, local-only, other, server-address, key, key-picker, create-new-key, existing-key, paste, reissue, lost-key, owner, permissions, show, copy, your-key, agent-prompt, let-the-agent-do-it, do-it-myself, setup, setup-prompt, easy-skill, skill-md, download, watch, inbox, connect-and-watch, what-can-a-harness-do, tools, scopes, read, chat, decide, notify, memory, unsaved-key, not-copied, leave-anyway]
+description: "The MCP page (/admin/mcp): connecting a coding harness such as Claude Code, Codex, Cursor or VS Code to Player One over MCP, in three steps with a key picker. Load when the operator asks how to connect a harness, which key to use, what a lost key means, what the prompts do, or what a harness can do here."
+tags: [mcp, harness, coding-harness, claude-code, codex, cursor, vs-code, vscode, claude-desktop, mcp-remote, stdio, local-only, other, server-address, key, key-picker, create-new-key, existing-key, paste, reissue, lost-key, owner, permissions, show, copy, your-key, agent-prompt, let-the-agent-do-it, do-it-myself, setup, setup-prompt, player-one-skill, skill-md, download, watch, inbox, connect-and-watch, what-can-a-harness-do, tools, scopes, read, chat, decide, notify, memory, unsaved-key, not-copied, leave-anyway]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9F0"
 disable-model-invocation: true
 ---
@@ -13,21 +13,21 @@ disable-model-invocation: true
 
 In the sidebar: Admin → Communications → MCP. The page where a coding harness is connected to this installation, in three steps, with the detail in closed panels below. At the top is the **Server** address, the installation's own address followed by `/mcp`, with a copy button; **Manage keys** goes to API keys → MCP.
 
-1. **Key**: one dropdown. **Create new key** asks for a name, what the key may do as toggles (Read, Chat, Decide, Notify and Memory on, **Owner** off, with a one-line warning), and an expiry. Or choose one of the existing MCP keys, shown with its permissions and last use. Easy keeps only a fingerprint of a key, so an existing key's secret can never be shown again, and the page offers two ways on:
+1. **Key**: one dropdown. **Create new key** asks for a name, what the key may do as toggles (Read, Chat, Decide, Notify and Memory on, **Owner** off, with a one-line warning), and an expiry. Or choose one of the existing MCP keys, shown with its permissions and last use. Player One keeps only a fingerprint of a key, so an existing key's secret can never be shown again, and the page offers two ways on:
    - **Paste the key** the operator saved. The page checks it starts with that key's stored prefix and keeps it in its own memory only.
    - **Reissue key**, behind a confirm: the same key (same id, contact, permissions and history) gets a new secret, and the old one stops working at once, wherever it is used.
    Once the page holds a key it shows it masked, with **Show** and **Copy**, fills it into everything below, and forgets it when the operator leaves the page. A key just created or reissued that has not been copied anywhere (the key itself, or a prompt or command carrying it) makes the page, and the harness-key dialog on API keys, ask before they are left, because its secret cannot be shown again: "Your new key has not been copied anywhere. Leave now and it cannot be shown again (you could only reissue it). Leave anyway?" A pasted key never asks.
 2. **Harness**: tabs for **Claude Code** (the default), **Codex**, **Cursor**, **VS Code** and **Other**. Each has two tabs:
-   - **Let the agent do it** (the default): one prompt to paste into the harness. The harness adds Easy's server to its own user settings with the key, tells the operator what to do for the new server to load (a restart, or checking `/mcp`), then calls the `setup` MCP tool, saves the Easy skill where it says, and says what it can do.
+   - **Let the agent do it** (the default): one prompt to paste into the harness. The harness adds Player One's server to its own user settings with the key, tells the operator what to do for the new server to load (a restart, or checking `/mcp`), then calls the `setup` MCP tool, saves the Player One skill where it says, and says what it can do.
    - **Do it myself**: the command or config for that harness (Claude Code a terminal command; Codex a table in `~/.codex/config.toml`; Cursor `~/.cursor/mcp.json`; VS Code the user `mcp.json`; Other the common HTTP JSON and an `npx mcp-remote` line), then a short setup prompt that holds no key.
    With no key held, everything says `<your key>`, the agent prompt has the harness ask for the key first, and a **Choose a key** button goes back to step 1.
-3. **Watch** (optional): the line to paste when the harness should take up work Easy's agents leave for it: "Connect to Easy and watch your inbox; take up what arrives and answer in the same chat."
+3. **Watch** (optional): the line to paste when the harness should take up work Player One's agents leave for it: "Connect to Player One and watch your inbox; take up what arrives and answer in the same chat."
 
 Closed panels:
 
 - **What a harness can do**: the MCP tools grouped by the permission that opens each, with `setup` open to every key. With **Owner** on, agents treat the harness's messages with the operator's authority, owner-only tools included; it needs Chat.
-- **The Easy skill**: the file `setup` hands over, with its version, to download or copy, and where each harness keeps it.
-- **Stdio-only clients**: the config for a client that runs only local servers, such as Claude Desktop, which bridges to Easy through `mcp-remote` and needs Node.js.
+- **The Player One skill**: the file `setup` hands over, with its version, to download or copy, and where each harness keeps it.
+- **Stdio-only clients**: the config for a client that runs only local servers, such as Claude Desktop, which bridges to Player One through `mcp-remote` and needs Node.js.
 
 ## Your half
 
@@ -42,6 +42,6 @@ Common destinations from here, with the routes to build links from. The route is
 
 - Harness keys (API keys → MCP), to see and revoke them -- `/admin/api-keys/mcp`
 - Contacts, where each harness appears as an agent -- `/manage/contacts`
-- Agent Sharing, for another Easy installation rather than a harness -- `/admin/agent-sharing`
+- Agent Sharing, for another Player One installation rather than a harness -- `/admin/agent-sharing`
 
 The `web-ui-pages` skill is the authority for any route not listed here.

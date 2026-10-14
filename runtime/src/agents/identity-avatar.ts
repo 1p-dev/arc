@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   AVATAR_MAX_BYTES,
   isAvatarDataUrl,
@@ -26,7 +26,7 @@ function normalizeAvatarValue(value: string | undefined | null): string | null {
   return trimmed ? trimmed : null;
 }
 
-function resolveAvatarSource(cfg: EasyConfig, agentId: string): string | null {
+function resolveAvatarSource(cfg: PlayerOneConfig, agentId: string): string | null {
   return normalizeAvatarValue(resolveAgentIdentity(cfg, agentId)?.avatar);
 }
 
@@ -67,7 +67,7 @@ function resolveLocalAvatarPath(params: {
   return { ok: true, filePath: realPath };
 }
 
-export function resolveAgentAvatar(cfg: EasyConfig, agentId: string): AgentAvatarResolution {
+export function resolveAgentAvatar(cfg: PlayerOneConfig, agentId: string): AgentAvatarResolution {
   const source = resolveAvatarSource(cfg, agentId);
   if (!source) {
     return { kind: "none", reason: "missing" };
@@ -93,7 +93,7 @@ export function resolveAgentAvatar(cfg: EasyConfig, agentId: string): AgentAvata
  * there is not one -- which is most agents, because a provisioned agent's face
  * is `avatar.webp` in its workspace and nothing writes `identity.avatar` for
  * it. Two places already knew that default and re-derived it
- * (`gateway/easy-http/routes.ts`'s handler and `gateway/session-utils.ts`'s URL
+ * (`gateway/player-one-http/routes.ts`'s handler and `gateway/session-utils.ts`'s URL
  * builder); this is the third caller, so the default lives here now and the
  * question has one answer.
  *
@@ -101,7 +101,7 @@ export function resolveAgentAvatar(cfg: EasyConfig, agentId: string): AgentAvata
  * function is for a caller that needs BYTES ON DISK, and the two non-file kinds
  * are a different question with a different answer.
  */
-export function resolveAgentAvatarFile(cfg: EasyConfig, agentId: string): string | null {
+export function resolveAgentAvatarFile(cfg: PlayerOneConfig, agentId: string): string | null {
   const resolved = resolveAgentAvatar(cfg, agentId);
   if (resolved.kind === "local") {
     return resolved.filePath;

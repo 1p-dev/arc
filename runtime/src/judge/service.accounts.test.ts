@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   judge,
   judgementAccountFor,
@@ -20,8 +20,8 @@ import {
 } from "./service.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
 
-const LEAD = "easy-fixture-judge-a";
-const OTHER = "easy-fixture-judge-b";
+const LEAD = "player-one-fixture-judge-a";
+const OTHER = "player-one-fixture-judge-b";
 
 describe("the account a judgement call uses (the chat dispatch rule, on the real store)", () => {
   let root: string;
@@ -34,8 +34,8 @@ describe("the account a judgement call uses (the chat dispatch rule, on the real
   }
 
   beforeEach(() => {
-    previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
-    process.env.EASY_AUTH_SINGLE_STORE = "0";
+    previousSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
     root = fs.mkdtempSync(path.join(os.tmpdir(), "judge-accounts-"));
     agentDir = path.join(root, "agent");
     fs.mkdirSync(agentDir, { recursive: true });
@@ -44,9 +44,9 @@ describe("the account a judgement call uses (the chat dispatch rule, on the real
   afterEach(() => {
     clearRuntimeAuthProfileStoreSnapshots();
     if (previousSingleStore === undefined) {
-      delete process.env.EASY_AUTH_SINGLE_STORE;
+      delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     } else {
-      process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = previousSingleStore;
     }
     fs.rmSync(root, { recursive: true, force: true });
   });
@@ -134,7 +134,7 @@ describe("the judge with an account switched off", () => {
     };
   }
   const off: JudgementAccount = { usable: false, reason: "accounts-off" };
-  const chosen = (ref: string): EasyConfig => ({ agents: { defaults: { judgementModel: ref } } });
+  const chosen = (ref: string): PlayerOneConfig => ({ agents: { defaults: { judgementModel: ref } } });
 
   it("passes over a provider whose only account is off, and the chain moves on", () => {
     expect(resolveJudgementTarget({}, deps({ [LEAD]: off }))).toEqual({ provider: OTHER, model: "judge-b-lead" });

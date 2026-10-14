@@ -24,7 +24,7 @@ function channelExtensionDirs(): string[] {
     if (!entry.isDirectory()) {
       continue;
     }
-    for (const manifest of ["openclaw.plugin.json", "easy.plugin.json"]) {
+    for (const manifest of ["1p.plugin.json", "1p.plugin.json"]) {
       const file = path.join(extensionsRoot, entry.name, manifest);
       if (!fs.existsSync(file)) {
         continue;

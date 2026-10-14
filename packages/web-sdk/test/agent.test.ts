@@ -3,7 +3,7 @@ import {
   connectAgent,
   ConversationNotFoundError,
   DOOR_REFUSAL_CODES,
-  EasyAgentError,
+  PlayerOneAgentError,
   LIMIT_REFUSAL_CODES,
   LimitReachedError,
   LinkUnavailableError,
@@ -35,11 +35,11 @@ async function drain(events: AsyncIterable<ReplyEvent>): Promise<ReplyEvent[]> {
   return out;
 }
 
-async function refusalOf(attempt: () => Promise<unknown>): Promise<EasyAgentError> {
+async function refusalOf(attempt: () => Promise<unknown>): Promise<PlayerOneAgentError> {
   try {
     await attempt();
   } catch (error) {
-    if (error instanceof EasyAgentError) return error;
+    if (error instanceof PlayerOneAgentError) return error;
     throw error;
   }
   throw new Error("expected a refusal and the call was answered");
@@ -133,11 +133,11 @@ describe("send", () => {
     expect(message.taskId).toBeUndefined();
     expect(message.parts).toEqual([{ text: "Do you ship to Spain?" }]);
     expect(message.metadata).toEqual({
-      "easy.caller": { kind: "person" },
-      "easy.visitor": { id: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) },
+      "player-one.caller": { kind: "person" },
+      "player-one.visitor": { id: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) },
     });
     // Nothing of the paired wire, and no blocking-off switch: the server waits.
-    expect(JSON.stringify(call.params)).not.toContain("easy.a2a");
+    expect(JSON.stringify(call.params)).not.toContain("player-one.a2a");
     expect(call.params.configuration).toBeUndefined();
     expect(Object.keys(call.headers).sort()).toEqual(["accept", "content-type"]);
     expect(await agent.conversationId()).toBe(CONTEXT);
@@ -159,7 +159,7 @@ describe("send", () => {
     const link = fakeLink([(call) => jsonRpc(call.id, agentMessage("Hello, agent."))]);
     const agent = await connectAgent(LINK, { fetch: link.fetch, storage: memoryStorage(), caller: "agent" });
     await agent.send("Hello");
-    expect(sentMessage(link.calls[0]!).metadata?.["easy.caller"]).toEqual({ kind: "agent" });
+    expect(sentMessage(link.calls[0]!).metadata?.["player-one.caller"]).toEqual({ kind: "agent" });
   });
 
   it("reads the rest of an answer that outlasted the request on the task", async () => {
@@ -303,7 +303,7 @@ describe("continuity", () => {
     const link = fakeLink([(call) => jsonRpc(call.id, agentMessage("Hello."))]);
     const agent = await connectAgent(LINK, { fetch: link.fetch, storage, conversationKey: "k" });
     await agent.send("Hi");
-    const key = "easy-web-sdk/v1/conversation/k/" + LINK;
+    const key = "player-one-web-sdk/v1/conversation/k/" + LINK;
     expect(JSON.parse(String(await storage.getItem(key)))).toEqual({ contextId: CONTEXT });
     await storage.setItem(key, "{not json");
     expect(await agent.conversationId()).toBeUndefined();
@@ -329,9 +329,9 @@ describe("the visitor id", () => {
     const link = fakeLink([(call) => jsonRpc(call.id, agentMessage("Hello."))]);
     const agent = await connectAgent(LINK, { fetch: link.fetch, storage });
     await agent.send("Hi");
-    const sent = sentMessage(link.calls[0]!).metadata?.["easy.visitor"] as { id: string } | undefined;
+    const sent = sentMessage(link.calls[0]!).metadata?.["player-one.visitor"] as { id: string } | undefined;
     expect(sent?.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
-    expect(await storage.getItem("easy-web-sdk/v1/visitor/https://agents.example.com")).toBe(sent?.id);
+    expect(await storage.getItem("player-one-web-sdk/v1/visitor/https://agents.example.com")).toBe(sent?.id);
   });
 
   it("is neither minted nor sent when turned off", async () => {
@@ -339,11 +339,11 @@ describe("the visitor id", () => {
     const link = fakeLink([(call) => jsonRpc(call.id, agentMessage("Hello."))]);
     const agent = await connectAgent(LINK, { fetch: link.fetch, storage, visitorId: false });
     await agent.send("Hi");
-    expect(sentMessage(link.calls[0]!).metadata?.["easy.visitor"]).toBeUndefined();
-    expect(await storage.getItem("easy-web-sdk/v1/visitor/https://agents.example.com")).toBeNull();
+    expect(sentMessage(link.calls[0]!).metadata?.["player-one.visitor"]).toBeUndefined();
+    expect(await storage.getItem("player-one-web-sdk/v1/visitor/https://agents.example.com")).toBeNull();
   });
 
-  it("is minted once, kept per Easy instance, and sent on every message", async () => {
+  it("is minted once, kept per Player One instance, and sent on every message", async () => {
     const storage = memoryStorage();
     const link = fakeLink([
       (call) => jsonRpc(call.id, agentMessage("Hello.")),
@@ -353,9 +353,9 @@ describe("the visitor id", () => {
     ]);
     const agent = await connectAgent(LINK, { fetch: link.fetch, storage, visitorId: true });
     await agent.send("Hi");
-    const id = (sentMessage(link.calls[0]!).metadata?.["easy.visitor"] as { id: string }).id;
+    const id = (sentMessage(link.calls[0]!).metadata?.["player-one.visitor"] as { id: string }).id;
     expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/);
-    expect(await storage.getItem("easy-web-sdk/v1/visitor/https://agents.example.com")).toBe(id);
+    expect(await storage.getItem("player-one-web-sdk/v1/visitor/https://agents.example.com")).toBe(id);
 
     // After a reload, and in another conversation on the same instance: the same id.
     const reloaded = await connectAgent(LINK, { fetch: link.fetch, storage, visitorId: true });
@@ -363,8 +363,8 @@ describe("the visitor id", () => {
     const other = await connectAgent(LINK, { fetch: link.fetch, storage, visitorId: true, conversationKey: "b" });
     await drain(other.stream("Hi"));
     for (const call of link.calls.slice(0, 3)) {
-      expect(sentMessage(call).metadata?.["easy.visitor"]).toEqual({ id });
-      expect(sentMessage(call).metadata?.["easy.caller"]).toEqual({ kind: "person" });
+      expect(sentMessage(call).metadata?.["player-one.visitor"]).toEqual({ id });
+      expect(sentMessage(call).metadata?.["player-one.caller"]).toEqual({ kind: "person" });
     }
 
     // Another link on the same instance shares it; the key is the origin.
@@ -374,16 +374,16 @@ describe("the visitor id", () => {
       visitorId: true,
     });
     await sibling.send("Hello");
-    expect(sentMessage(link.calls[3]!).metadata?.["easy.visitor"]).toEqual({ id });
+    expect(sentMessage(link.calls[3]!).metadata?.["player-one.visitor"]).toEqual({ id });
   });
 
   it("replaces a stored value that is not an id it could have minted", async () => {
     const storage = memoryStorage();
-    await storage.setItem("easy-web-sdk/v1/visitor/https://agents.example.com", "../../etc");
+    await storage.setItem("player-one-web-sdk/v1/visitor/https://agents.example.com", "../../etc");
     const link = fakeLink([(call) => jsonRpc(call.id, agentMessage("Hello."))]);
     const agent = await connectAgent(LINK, { fetch: link.fetch, storage, visitorId: true });
     await agent.send("Hi");
-    const id = (sentMessage(link.calls[0]!).metadata?.["easy.visitor"] as { id: string }).id;
+    const id = (sentMessage(link.calls[0]!).metadata?.["player-one.visitor"] as { id: string }).id;
     expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/);
   });
 
@@ -393,7 +393,7 @@ describe("the visitor id", () => {
       const link = fakeLink([(call) => jsonRpc(call.id, agentMessage("Hello."))]);
       const agent = await connectAgent(LINK, { fetch: link.fetch, storage: memoryStorage(), visitorId: true });
       await agent.send("Hi");
-      ids.add((sentMessage(link.calls[0]!).metadata?.["easy.visitor"] as { id: string }).id);
+      ids.add((sentMessage(link.calls[0]!).metadata?.["player-one.visitor"] as { id: string }).id);
     }
     expect(ids.size).toBe(20);
   });

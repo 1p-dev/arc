@@ -1,6 +1,6 @@
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import type { ConfiguredBindingRule } from "../../config/bindings.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { GroupToolPolicyConfig } from "../../config/types.tools.js";
 import type { ExecApprovalRequest, ExecApprovalResolved } from "../../infra/exec-approvals.js";
 import type { OutboundDeliveryResult, OutboundSendDeps } from "../../infra/outbound/deliver.js";
@@ -56,39 +56,39 @@ type BivariantCallback<T extends (...args: never[]) => unknown> = {
 }["bivarianceHack"];
 
 export type ChannelSetupAdapter = {
-  resolveAccountId?: (params: { cfg: EasyConfig; accountId?: string; input?: ChannelSetupInput }) => string;
-  resolveBindingAccountId?: (params: { cfg: EasyConfig; agentId: string; accountId?: string }) => string | undefined;
-  applyAccountName?: (params: { cfg: EasyConfig; accountId: string; name?: string }) => EasyConfig;
-  applyAccountConfig: (params: { cfg: EasyConfig; accountId: string; input: ChannelSetupInput }) => EasyConfig;
+  resolveAccountId?: (params: { cfg: PlayerOneConfig; accountId?: string; input?: ChannelSetupInput }) => string;
+  resolveBindingAccountId?: (params: { cfg: PlayerOneConfig; agentId: string; accountId?: string }) => string | undefined;
+  applyAccountName?: (params: { cfg: PlayerOneConfig; accountId: string; name?: string }) => PlayerOneConfig;
+  applyAccountConfig: (params: { cfg: PlayerOneConfig; accountId: string; input: ChannelSetupInput }) => PlayerOneConfig;
   afterAccountConfigWritten?: (params: {
-    previousCfg: EasyConfig;
-    cfg: EasyConfig;
+    previousCfg: PlayerOneConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     input: ChannelSetupInput;
     runtime: RuntimeEnv;
   }) => Promise<void> | void;
-  validateInput?: (params: { cfg: EasyConfig; accountId: string; input: ChannelSetupInput }) => string | null;
+  validateInput?: (params: { cfg: PlayerOneConfig; accountId: string; input: ChannelSetupInput }) => string | null;
 };
 
 export type ChannelConfigAdapter<ResolvedAccount> = {
-  listAccountIds: (cfg: EasyConfig) => string[];
-  resolveAccount: (cfg: EasyConfig, accountId?: string | null) => ResolvedAccount;
-  inspectAccount?: (cfg: EasyConfig, accountId?: string | null) => unknown;
-  defaultAccountId?: (cfg: EasyConfig) => string;
-  setAccountEnabled?: (params: { cfg: EasyConfig; accountId: string; enabled: boolean }) => EasyConfig;
-  deleteAccount?: (params: { cfg: EasyConfig; accountId: string }) => EasyConfig;
-  isEnabled?: (account: ResolvedAccount, cfg: EasyConfig) => boolean;
-  disabledReason?: (account: ResolvedAccount, cfg: EasyConfig) => string;
-  isConfigured?: (account: ResolvedAccount, cfg: EasyConfig) => boolean | Promise<boolean>;
-  unconfiguredReason?: (account: ResolvedAccount, cfg: EasyConfig) => string;
-  describeAccount?: (account: ResolvedAccount, cfg: EasyConfig) => ChannelAccountSnapshot;
-  resolveAllowFrom?: (params: { cfg: EasyConfig; accountId?: string | null }) => Array<string | number> | undefined;
+  listAccountIds: (cfg: PlayerOneConfig) => string[];
+  resolveAccount: (cfg: PlayerOneConfig, accountId?: string | null) => ResolvedAccount;
+  inspectAccount?: (cfg: PlayerOneConfig, accountId?: string | null) => unknown;
+  defaultAccountId?: (cfg: PlayerOneConfig) => string;
+  setAccountEnabled?: (params: { cfg: PlayerOneConfig; accountId: string; enabled: boolean }) => PlayerOneConfig;
+  deleteAccount?: (params: { cfg: PlayerOneConfig; accountId: string }) => PlayerOneConfig;
+  isEnabled?: (account: ResolvedAccount, cfg: PlayerOneConfig) => boolean;
+  disabledReason?: (account: ResolvedAccount, cfg: PlayerOneConfig) => string;
+  isConfigured?: (account: ResolvedAccount, cfg: PlayerOneConfig) => boolean | Promise<boolean>;
+  unconfiguredReason?: (account: ResolvedAccount, cfg: PlayerOneConfig) => string;
+  describeAccount?: (account: ResolvedAccount, cfg: PlayerOneConfig) => ChannelAccountSnapshot;
+  resolveAllowFrom?: (params: { cfg: PlayerOneConfig; accountId?: string | null }) => Array<string | number> | undefined;
   formatAllowFrom?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     allowFrom: Array<string | number>;
   }) => string[];
-  resolveDefaultTo?: (params: { cfg: EasyConfig; accountId?: string | null }) => string | undefined;
+  resolveDefaultTo?: (params: { cfg: PlayerOneConfig; accountId?: string | null }) => string | undefined;
 };
 
 export type ChannelGroupAdapter = {
@@ -98,7 +98,7 @@ export type ChannelGroupAdapter = {
 };
 
 export type ChannelOutboundContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   to: string;
   /** Email subject line. Only the email channel acts on it. */
   subject?: string;
@@ -137,12 +137,12 @@ export type ChannelOutboundAdapter = {
   normalizePayload?: (params: { payload: ReplyPayload }) => ReplyPayload | null;
   shouldSkipPlainTextSanitization?: (params: { payload: ReplyPayload }) => boolean;
   resolveEffectiveTextChunkLimit?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     fallbackLimit?: number;
   }) => number | undefined;
   resolveTarget?: (params: {
-    cfg?: EasyConfig;
+    cfg?: PlayerOneConfig;
     to?: string;
     allowFrom?: string[];
     accountId?: string | null;
@@ -160,23 +160,23 @@ export type ChannelStatusAdapter<ResolvedAccount, Probe = unknown, Audit = unkno
   defaultRuntime?: ChannelAccountSnapshot;
   buildChannelSummary?: (params: {
     account: ResolvedAccount;
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     defaultAccountId: string;
     snapshot: ChannelAccountSnapshot;
   }) => Record<string, unknown> | Promise<Record<string, unknown>>;
-  probeAccount?: (params: { account: ResolvedAccount; timeoutMs: number; cfg: EasyConfig }) => Promise<Probe>;
+  probeAccount?: (params: { account: ResolvedAccount; timeoutMs: number; cfg: PlayerOneConfig }) => Promise<Probe>;
   formatCapabilitiesProbe?: BivariantCallback<(params: { probe: Probe }) => ChannelCapabilitiesDisplayLine[]>;
   auditAccount?: (params: {
     account: ResolvedAccount;
     timeoutMs: number;
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     probe?: Probe;
   }) => Promise<Audit>;
   buildCapabilitiesDiagnostics?: BivariantCallback<
     (params: {
       account: ResolvedAccount;
       timeoutMs: number;
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       probe?: Probe;
       audit?: Audit;
       target?: string;
@@ -184,20 +184,20 @@ export type ChannelStatusAdapter<ResolvedAccount, Probe = unknown, Audit = unkno
   >;
   buildAccountSnapshot?: (params: {
     account: ResolvedAccount;
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     runtime?: ChannelAccountSnapshot;
     probe?: Probe;
     audit?: Audit;
   }) => ChannelAccountSnapshot | Promise<ChannelAccountSnapshot>;
   logSelfId?: (params: {
     account: ResolvedAccount;
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     runtime: RuntimeEnv;
     includeChannelPrefix?: boolean;
   }) => void;
   resolveAccountState?: (params: {
     account: ResolvedAccount;
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     configured: boolean;
     enabled: boolean;
   }) => ChannelAccountState;
@@ -205,7 +205,7 @@ export type ChannelStatusAdapter<ResolvedAccount, Probe = unknown, Audit = unkno
 };
 
 export type ChannelGatewayContext<ResolvedAccount = unknown> = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   account: ResolvedAccount;
   runtime: RuntimeEnv;
@@ -294,7 +294,7 @@ export type ChannelLoginWithQrWaitResult = {
 };
 
 export type ChannelLogoutContext<ResolvedAccount = unknown> = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId: string;
   account: ResolvedAccount;
   runtime: RuntimeEnv;
@@ -304,7 +304,7 @@ export type ChannelLogoutContext<ResolvedAccount = unknown> = {
 export type ChannelPairingAdapter = {
   idLabel: string;
   normalizeAllowEntry?: (entry: string) => string;
-  notifyApproval?: (params: { cfg: EasyConfig; id: string; accountId?: string; runtime?: RuntimeEnv }) => Promise<void>;
+  notifyApproval?: (params: { cfg: PlayerOneConfig; id: string; accountId?: string; runtime?: RuntimeEnv }) => Promise<void>;
 };
 
 export type ChannelGatewayAdapter<ResolvedAccount = unknown> = {
@@ -333,7 +333,7 @@ export type ChannelGatewayAdapter<ResolvedAccount = unknown> = {
    * delivered must never keep an account from being marked.
    */
   notifyRestartExhausted?: (ctx: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     account: ResolvedAccount;
     diagnostic: string;
@@ -342,7 +342,7 @@ export type ChannelGatewayAdapter<ResolvedAccount = unknown> = {
 
 export type ChannelAuthAdapter = {
   login?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     runtime: RuntimeEnv;
     verbose?: boolean;
@@ -352,24 +352,24 @@ export type ChannelAuthAdapter = {
 
 export type ChannelHeartbeatAdapter = {
   checkReady?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     deps?: ChannelHeartbeatDeps;
   }) => Promise<{ ok: boolean; reason: string }>;
-  resolveRecipients?: (params: { cfg: EasyConfig; opts?: { to?: string; all?: boolean } }) => {
+  resolveRecipients?: (params: { cfg: PlayerOneConfig; opts?: { to?: string; all?: boolean } }) => {
     recipients: string[];
     source: string;
   };
 };
 
 type ChannelDirectorySelfParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   runtime: RuntimeEnv;
 };
 
 type ChannelDirectoryListParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   query?: string | null;
   limit?: number | null;
@@ -377,7 +377,7 @@ type ChannelDirectoryListParams = {
 };
 
 type ChannelDirectoryListGroupMembersParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   groupId: string;
   limit?: number | null;
@@ -405,7 +405,7 @@ export type ChannelResolveResult = {
 
 export type ChannelResolverAdapter = {
   resolveTargets: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     inputs: string[];
     kind: ChannelResolveKind;
@@ -414,7 +414,7 @@ export type ChannelResolverAdapter = {
 };
 
 export type ChannelElevatedAdapter = {
-  allowFromFallback?: (params: { cfg: EasyConfig; accountId?: string | null }) => Array<string | number> | undefined;
+  allowFromFallback?: (params: { cfg: PlayerOneConfig; accountId?: string | null }) => Array<string | number> | undefined;
 };
 
 export type ChannelCommandAdapter = {
@@ -424,43 +424,43 @@ export type ChannelCommandAdapter = {
 
 export type ChannelLifecycleAdapter = {
   onAccountConfigChanged?: (params: {
-    prevCfg: EasyConfig;
-    nextCfg: EasyConfig;
+    prevCfg: PlayerOneConfig;
+    nextCfg: PlayerOneConfig;
     accountId: string;
     runtime: RuntimeEnv;
   }) => Promise<void> | void;
-  onAccountRemoved?: (params: { prevCfg: EasyConfig; accountId: string; runtime: RuntimeEnv }) => Promise<void> | void;
+  onAccountRemoved?: (params: { prevCfg: PlayerOneConfig; accountId: string; runtime: RuntimeEnv }) => Promise<void> | void;
 };
 
 export type ChannelExecApprovalAdapter = {
   getInitiatingSurfaceState?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
   }) => ChannelExecApprovalInitiatingSurfaceState;
   shouldSuppressLocalPrompt?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     payload: ReplyPayload;
   }) => boolean;
-  hasConfiguredDmRoute?: (params: { cfg: EasyConfig }) => boolean;
+  hasConfiguredDmRoute?: (params: { cfg: PlayerOneConfig }) => boolean;
   shouldSuppressForwardingFallback?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     target: ChannelExecApprovalForwardTarget;
     request: ExecApprovalRequest;
   }) => boolean;
   buildPendingPayload?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     request: ExecApprovalRequest;
     target: ChannelExecApprovalForwardTarget;
     nowMs: number;
   }) => ReplyPayload | null;
   buildResolvedPayload?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     resolved: ExecApprovalResolved;
     target: ChannelExecApprovalForwardTarget;
   }) => ReplyPayload | null;
   beforeDeliverPending?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     target: ChannelExecApprovalForwardTarget;
     payload: ReplyPayload;
   }) => Promise<void> | void;
@@ -468,7 +468,7 @@ export type ChannelExecApprovalAdapter = {
 
 export type ChannelAllowlistAdapter = {
   applyConfigEdit?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     parsedConfig: Record<string, unknown>;
     accountId?: string | null;
     scope: "dm" | "group";
@@ -496,7 +496,7 @@ export type ChannelAllowlistAdapter = {
           }
       >
     | null;
-  readConfig?: (params: { cfg: EasyConfig; accountId?: string | null }) =>
+  readConfig?: (params: { cfg: PlayerOneConfig; accountId?: string | null }) =>
     | {
         dmAllowFrom?: Array<string | number>;
         groupAllowFrom?: Array<string | number>;
@@ -512,7 +512,7 @@ export type ChannelAllowlistAdapter = {
         groupOverrides?: Array<{ label: string; entries: Array<string | number> }>;
       }>;
   resolveNames?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     scope: "dm" | "group";
     entries: string[];

@@ -100,8 +100,8 @@ function resolveWith(entries: AliasEntry[], id: string): string | null {
 function pluginSdkSpecifiers(): string[] {
   return pluginSdkEntrypoints.flatMap((entry) =>
     entry === "index"
-      ? ["easy/plugin-sdk", "openclaw/plugin-sdk"]
-      : [`easy/plugin-sdk/${entry}`, `openclaw/plugin-sdk/${entry}`],
+      ? ["player-one/plugin-sdk", "player-one/plugin-sdk"]
+      : [`player-one/plugin-sdk/${entry}`, `player-one/plugin-sdk/${entry}`],
   );
 }
 
@@ -111,8 +111,8 @@ describe("platform-tests/vitest.config.ts plugin-sdk aliases", () => {
     const unresolved: string[] = [];
     const disagreeing: string[] = [];
     for (const entry of pluginSdkEntrypoints) {
-      const easy = entry === "index" ? "easy/plugin-sdk" : `easy/plugin-sdk/${entry}`;
-      const openclaw = entry === "index" ? "openclaw/plugin-sdk" : `openclaw/plugin-sdk/${entry}`;
+      const easy = entry === "index" ? "player-one/plugin-sdk" : `player-one/plugin-sdk/${entry}`;
+      const openclaw = entry === "index" ? "player-one/plugin-sdk" : `player-one/plugin-sdk/${entry}`;
       const left = resolveWith(entries, easy);
       const right = resolveWith(entries, openclaw);
       if (left === null) {
@@ -131,7 +131,7 @@ describe("platform-tests/vitest.config.ts plugin-sdk aliases", () => {
     // The regression this exists to stop. `add-seam` used to write an explicit
     // entry for every migration seam, immediately before the catch-all, and the
     // entry it wrote was byte-for-byte what the catch-all already yields:
-    // `easy/plugin-sdk/<name>` -> `../runtime/src/plugin-sdk/<name>.ts`. Fifty
+    // `player-one/plugin-sdk/<name>` -> `../runtime/src/plugin-sdk/<name>.ts`. Fifty
     // had accumulated, every one of them a line in the file two lanes had to
     // insert into on the same afternoon.
     //
@@ -163,10 +163,10 @@ describe("platform-tests/vitest.config.ts plugin-sdk aliases", () => {
   it("resolves every migration seam to the gateway source the suites drive", () => {
     const entries = parseAliasEntries();
     const wrong = pluginSdkEntrypoints
-      .filter((entry) => entry.startsWith("easy-"))
+      .filter((entry) => entry.startsWith("player-one-"))
       .map((entry) => ({
         entry,
-        resolved: resolveWith(entries, `easy/plugin-sdk/${entry}`),
+        resolved: resolveWith(entries, `player-one/plugin-sdk/${entry}`),
       }))
       .filter(({ entry, resolved }) => resolved !== `../runtime/src/plugin-sdk/${entry}.ts`);
     expect(wrong).toEqual([]);
@@ -233,11 +233,11 @@ describe("package.json plugin-sdk exports", () => {
         2,
       )}\n`,
     );
-    fs.writeFileSync(path.join(pkg, "dist/plugin-sdk/easy-todos.js"), "module.exports = {};\n");
+    fs.writeFileSync(path.join(pkg, "dist/plugin-sdk/player-one-todos.js"), "module.exports = {};\n");
     fs.writeFileSync(path.join(home, "consumer.js"), "\n");
 
     const require = createRequire(path.join(home, "consumer.js"));
-    expect(require.resolve("easy/plugin-sdk/easy-todos")).toBe(path.join(pkg, "dist/plugin-sdk/easy-todos.js"));
+    expect(require.resolve("player-one/plugin-sdk/player-one-todos")).toBe(path.join(pkg, "dist/plugin-sdk/player-one-todos.js"));
   });
 
   it("is ENUMERATED by the plugin loader, so a wildcard yields no usable alias", () => {
@@ -250,14 +250,14 @@ describe("package.json plugin-sdk exports", () => {
     // dropping them.
     const wildcardRoot = fixturePackage({
       exports: { ...TRUSTED_ROOT_EXPORTS, "./plugin-sdk/*": { default: "./dist/plugin-sdk/*.js" } },
-      subpaths: ["easy-todos"],
+      subpaths: ["player-one-todos"],
     });
     const explicitRoot = fixturePackage({
       exports: {
         ...TRUSTED_ROOT_EXPORTS,
-        "./plugin-sdk/easy-todos": { default: "./dist/plugin-sdk/easy-todos.js" },
+        "./plugin-sdk/player-one-todos": { default: "./dist/plugin-sdk/player-one-todos.js" },
       },
-      subpaths: ["easy-todos"],
+      subpaths: ["player-one-todos"],
     });
 
     // Distinct roots on purpose: sdk-alias caches its answer per package root.
@@ -271,7 +271,7 @@ describe("package.json plugin-sdk exports", () => {
     // The control: with an explicit entry the loader DOES alias the subpath, so
     // an empty answer from the wildcard is the wildcard's fault and not a
     // fixture that never worked.
-    expect(Object.keys(fromExplicit)).toContain("easy/plugin-sdk/easy-todos");
-    expect(Object.keys(fromWildcard)).not.toContain("easy/plugin-sdk/easy-todos");
+    expect(Object.keys(fromExplicit)).toContain("player-one/plugin-sdk/player-one-todos");
+    expect(Object.keys(fromWildcard)).not.toContain("player-one/plugin-sdk/player-one-todos");
   });
 });

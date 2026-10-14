@@ -2,7 +2,7 @@
 name: ai-prompt-context
 parent: ai-core
 description: "Hard-won prompt/context engineering: context rot thresholds, the format tax, field ordering, when few-shot and CoT backfire."
-metadata: {"easy": {"emoji": "📝", "always": false}}
+metadata: {"player-one": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

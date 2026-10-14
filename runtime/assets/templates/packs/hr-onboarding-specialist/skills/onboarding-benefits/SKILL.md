@@ -2,7 +2,7 @@
 name: onboarding-benefits
 parent: onboarding-core
 description: "Benefits enrollment as a clocked decision — the windows that lock a hire out for a year, the HSA/FSA tax traps that bite mid-year and across employers, and the elections that silently fail to reach payroll."
-metadata: {"easy": {"emoji": "🛡️", "always": false}}
+metadata: {"player-one": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -50,7 +50,7 @@ function makeEntry(params: {
       name: params.name,
       description: `desc:${params.name}`,
       sourceInfo: createSyntheticSourceInfo(`/tmp/${params.name}/SKILL.md`, {
-        source: params.source ?? "openclaw-workspace",
+        source: params.source ?? "player-one-workspace",
       }),
       filePath: `/tmp/${params.name}/SKILL.md`,
       baseDir: `/tmp/${params.name}`,
@@ -122,18 +122,18 @@ describe("buildWorkspaceSkillStatus", () => {
   it("marks bundled skills blocked by allowlist", async () => {
     const entry = makeEntry({
       name: "peekaboo",
-      source: "openclaw-bundled",
+      source: "player-one-bundled",
     });
 
     // `bundled` comes from the NAMES in the shipped tree when that tree
     // resolves, and only falls back to the source label when it does not. The
     // name set is the authoritative answer -- a managed copy of a shipped skill
-    // carries `openclaw-managed` and is still bundled -- and it is why the
+    // carries `player-one-managed` and is still bundled -- and it is why the
     // branch exists. Until #751 the resolver missed on every layout, so the set
     // was always empty, the fallback was the only live path, and this case
     // passed on the label alone. Name the tree the fixture belongs to instead
     // of leaving the answer to whichever skills this repo happens to ship.
-    const report = withEnv({ EASY_BUNDLED_SKILLS_DIR: makeBundledSkillsDir(["peekaboo"]) }, () =>
+    const report = withEnv({ PLAYER_ONE_BUNDLED_SKILLS_DIR: makeBundledSkillsDir(["peekaboo"]) }, () =>
       buildWorkspaceSkillStatus("/tmp/ws", {
         entries: [entry],
         config: { skills: { allowBundled: ["other-skill"] } },
@@ -152,9 +152,9 @@ describe("buildWorkspaceSkillStatus", () => {
     // having: a skill whose label claims the bundle but whose name is not in
     // the shipped tree is not bundled. Without this the case above passes
     // against a build where the name set is ignored entirely.
-    const entry = makeEntry({ name: "not-shipped", source: "openclaw-bundled" });
+    const entry = makeEntry({ name: "not-shipped", source: "player-one-bundled" });
 
-    const report = withEnv({ EASY_BUNDLED_SKILLS_DIR: makeBundledSkillsDir(["something-else"]) }, () =>
+    const report = withEnv({ PLAYER_ONE_BUNDLED_SKILLS_DIR: makeBundledSkillsDir(["something-else"]) }, () =>
       buildWorkspaceSkillStatus("/tmp/ws", { entries: [entry] }),
     );
 

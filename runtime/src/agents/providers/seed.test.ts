@@ -2,12 +2,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { classifyProvider, planProviderSeed, seedProvidersStore } from "./seed.js";
 import { closeProvidersStore, readProviders, setProvidersDbPathForTests } from "./store.js";
 
-const cfgWith = (providers: Record<string, unknown>): EasyConfig =>
-  ({ models: { providers } }) as unknown as EasyConfig;
+const cfgWith = (providers: Record<string, unknown>): PlayerOneConfig =>
+  ({ models: { providers } }) as unknown as PlayerOneConfig;
 
 describe("classifyProvider", () => {
   it("treats curated/cloud providers as static (never discovers)", () => {
@@ -61,9 +61,9 @@ describe("classifyProvider", () => {
 
 describe("planProviderSeed", () => {
   it("returns [] for an empty / malformed config", () => {
-    expect(planProviderSeed({} as EasyConfig)).toEqual([]);
+    expect(planProviderSeed({} as PlayerOneConfig)).toEqual([]);
     expect(planProviderSeed(cfgWith({}))).toEqual([]);
-    expect(planProviderSeed({ models: { providers: null } } as unknown as EasyConfig)).toEqual([]);
+    expect(planProviderSeed({ models: { providers: null } } as unknown as PlayerOneConfig)).toEqual([]);
   });
 
   it("projects connection only -- never credentials or model rows", () => {

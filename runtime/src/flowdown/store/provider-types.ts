@@ -16,11 +16,11 @@ export type FlowProviderState = "draft" | "active" | "disabled";
  * - `compiled-artifact` — written by the Flowdown compiler, supervised by
  *   `flowProviderSupervisor`. Standard provider lifecycle (draft →
  *   approval → active). Default for legacy rows.
- * - `channel-adapter` — reflects an Easy channel adapter from
- *   `openclaw.json`. Reconciled from config by
+ * - `channel-adapter` — reflects a Player One channel adapter from
+ *   `1p.json`. Reconciled from config by
  *   `channelProviderReconciler`. State follows the adapter's enabled
  *   flag. Cannot be started/stopped/sampled by the platform — the
- *   channel adapter is supervised by Easy core.
+ *   channel adapter is supervised by Player One core.
  */
 export type FlowProviderManagedBy = "compiled-artifact" | "channel-adapter";
 

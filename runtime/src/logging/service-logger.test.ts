@@ -3,7 +3,7 @@
  *
  * The 0.3.206 integration-4 probe found `cron: disabling job whose schedule has
  * no future run` in `/tmp/easy/openclaw-<date>.log` with `logLevelName WARN`
- * and absent from `journalctl --user -u openclaw-gateway`, while `cron: job
+ * and absent from `journalctl --user -u player-one-gateway`, while `cron: job
  * created <id>` was in both, and read that as a level filter dropping warnings
  * (abnormality 4). The cause is which logger each line came from: the cron
  * service was handed a `getChildLogger` tslog child, whose base logger is built
@@ -40,7 +40,7 @@ describe("createServiceLogger", () => {
   it("renders a warn line to the console sink, naming the subsystem and the fields", () => {
     setLoggerOverride({ level: "silent", consoleLevel: "info", consoleStyle: "compact" });
     const sink = installRawConsole();
-    const log = createServiceLogger({ module: "cron", storePath: "/home/user/.easy/cron/jobs.json" });
+    const log = createServiceLogger({ module: "cron", storePath: "/home/user/.1p/cron/jobs.json" });
 
     // The probe's own line, argument order and all.
     log.warn(

@@ -18,7 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { clearSessionStoreCacheForTest, upsertSessionStoreEntry } from "../config/sessions.js";
 import * as sessionsDb from "../config/sessions/sessions-db.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
@@ -26,7 +26,7 @@ import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
 describe("subagent capabilities resolve without materialising the store", () => {
   let tmpDir = "";
   let storePath = "";
-  let cfg: EasyConfig;
+  let cfg: PlayerOneConfig;
 
   const childKey = "agent:main:subagent:worker:child-one";
   const childSessionId = "11111111-1111-4111-8111-111111111111";
@@ -38,7 +38,7 @@ describe("subagent capabilities resolve without materialising the store", () => 
       recursive: true,
     });
     clearSessionStoreCacheForTest();
-    cfg = { session: { store: storePath } } as unknown as EasyConfig;
+    cfg = { session: { store: storePath } } as unknown as PlayerOneConfig;
 
     const resolved = path.join(tmpDir, "agents", "main", "sessions", "sessions.json");
     await upsertSessionStoreEntry({

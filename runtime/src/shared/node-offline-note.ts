@@ -54,5 +54,5 @@ export function describeOfflineNodes(nodes: readonly NodeListNode[]): string {
     const right = b.disconnectedAtMs ?? b.lastSeenMs ?? 0;
     return right - left || (a.displayName ?? a.nodeId).localeCompare(b.displayName ?? b.nodeId);
   });
-  return `${ordered.map(describeOfflineNode).join("; ")}. Ask the user to open Easy Rider on it rather than retrying.`;
+  return `${ordered.map(describeOfflineNode).join("; ")}. Ask the user to open Sidekick on it rather than retrying.`;
 }

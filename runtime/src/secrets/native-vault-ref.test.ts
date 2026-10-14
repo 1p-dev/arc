@@ -7,7 +7,7 @@ import { resolveSecretRefString, resolveSecretRefValues } from "./resolve.js";
 
 const ref = { source: "vault" as const, provider: "easy", id: "opaque-item-id" };
 
-describe("native Easy vault references", () => {
+describe("native Player One vault references", () => {
   it("uses one strict shape across runtime, config and protocol schemas", () => {
     const Ajv = AjvPkg as unknown as new (opts?: object) => import("ajv").default;
     const validateProtocol = new Ajv({ allErrors: true, strict: false }).compile(ProtocolSecretRefSchema);

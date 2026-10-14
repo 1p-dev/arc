@@ -28,7 +28,7 @@ const CLEANER_INTERVAL_MS = 5 * 60 * 1000;
  *
  * `startBackupTtlCleaner` is idempotent, but held in module scope it is only
  * idempotent WITHIN a graph, and the plugin starts it through
- * `easy/plugin-sdk/easy-backup`. Split, a second reaper would sweep the same
+ * `player-one/plugin-sdk/player-one-backup`. Split, a second reaper would sweep the same
  * expired exports on its own five-minute clock: two `export.expired` audit
  * entries per expiry, and two processes racing the same `rmSync`. The plugin's
  * boot used to guard that with a `globalThis.__backupTtlStarted` flag of its
@@ -38,7 +38,7 @@ interface TtlCleanerSlot {
   timer: NodeJS.Timeout | null;
 }
 
-const CLEANER_SLOT = Symbol.for("easy.backup.ttl-cleaner");
+const CLEANER_SLOT = Symbol.for("player-one.backup.ttl-cleaner");
 
 function cleanerState(): TtlCleanerSlot {
   return resolveGlobalSingleton<TtlCleanerSlot>(CLEANER_SLOT, () => ({ timer: null }));

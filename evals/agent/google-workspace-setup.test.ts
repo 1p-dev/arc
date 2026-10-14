@@ -14,7 +14,7 @@ import {
   TraceCollector,
   type Trace,
   type TestContext,
-} from "easy-test";
+} from "player-one-test";
 import { permanentlyDeleteTestChats } from "../../platform-tests/helpers/chat-trash.js";
 
 let ctx: TestContext;
@@ -110,7 +110,7 @@ describe("Google Workspace guided setup", () => {
     createdSessionKeys.push(canonicalSessionKey);
     ctx.collector.collect(canonicalSessionKey);
 
-    const testProjectId = process.env.EASY_TEST_PROJECT_ID?.trim();
+    const testProjectId = process.env.PLAYER_ONE_TEST_PROJECT_ID?.trim();
     if (testProjectId) {
       await ctx.client.request("session_index.assignInitial", {
         sessionKey: canonicalSessionKey,
@@ -121,7 +121,7 @@ describe("Google Workspace guided setup", () => {
     await ctx.client.sendMessage(
       sessionKey,
       "[TEST MODE: this test's expected natural pause is the required setup question.] " +
-        "I want to connect Google Workspace to this Easy instance. Start the default guided setup. " +
+        "I want to connect Google Workspace to this Player One instance. Start the default guided setup. " +
         "I have not decided which Google services or access level it should have. " +
         "Ask me the required choices together, then stop. Do not choose for me and do not start the connection.",
     );

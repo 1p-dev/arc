@@ -4,7 +4,7 @@ description: "Reduce memory pressure before the container is OOM-killed: read re
 tags: [resources, memory, disk, operations, safety]
 tier: deferred
 metadata:
-  easy:
+  player-one:
     emoji: "🛡"
 ---
 

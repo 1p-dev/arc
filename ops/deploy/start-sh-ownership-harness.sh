@@ -70,15 +70,15 @@ build_fixture() {
     chown -R 0:0 "$WORK/tree/npm/_cacache"        # must never be walked or touched
 }
 
-# Runs the suite with EASY_VAULT_UID set (arg 1) or unset (empty arg).
+# Runs the suite with PLAYER_ONE_VAULT_UID set (arg 1) or unset (empty arg).
 run_suite() {
     vault="$1"
     echo
-    echo "== EASY_VAULT_UID=${vault:-<unset>} =="
+    echo "== PLAYER_ONE_VAULT_UID=${vault:-<unset>} =="
     build_fixture
     (
         RUNTIME_PRINCIPAL_STATE="$WORK/runtime-principals"
-        EASY_VAULT_UID="$vault"
+        PLAYER_ONE_VAULT_UID="$vault"
         . "$WORK/under-test.sh"
         reclaim_npm_global_packages "$NM"
     )
@@ -101,7 +101,7 @@ run_suite() {
     before="$(find "$NM" -printf '%p:%U\n' | sort)"
     (
         RUNTIME_PRINCIPAL_STATE="$WORK/runtime-principals"
-        EASY_VAULT_UID="$vault"
+        PLAYER_ONE_VAULT_UID="$vault"
         . "$WORK/under-test.sh"
         reclaim_npm_global_packages "$NM"
     )
@@ -119,7 +119,7 @@ echo
 echo "== missing directory is a clean no-op =="
 (
     RUNTIME_PRINCIPAL_STATE="$WORK/runtime-principals"
-    EASY_VAULT_UID=""
+    PLAYER_ONE_VAULT_UID=""
     . "$WORK/under-test.sh"
     reclaim_npm_global_packages "$WORK/does-not-exist"
 ) && echo "    PASS  returns 0" || { echo "    FAIL  returned nonzero"; FAILED=1; }
@@ -142,7 +142,7 @@ group_suite_cleanup() {
     groupdel "$PRINCIPAL_USER" 2>/dev/null || true
     userdel "$OUTSIDER_USER" 2>/dev/null || true
     groupdel "$OUTSIDER_USER" 2>/dev/null || true
-    [ "${GROUP_PREEXISTED:-no}" = yes ] || groupdel easy-tools 2>/dev/null || true
+    [ "${GROUP_PREEXISTED:-no}" = yes ] || groupdel player-one-tools 2>/dev/null || true
     rm -rf "$WORK/tools" "$WORK/phome" "$WORK/ohome"
 }
 
@@ -152,13 +152,13 @@ if ! command -v setfacl >/dev/null 2>&1; then
     echo "    SKIP  setfacl unavailable on this host"
 else
     trap 'group_suite_cleanup; rm -rf "$WORK"' EXIT INT TERM
-    if getent group easy-tools >/dev/null 2>&1; then GROUP_PREEXISTED=yes; else
-        GROUP_PREEXISTED=no; groupadd -g "$TOOLS_GROUP_GID" easy-tools
+    if getent group player-one-tools >/dev/null 2>&1; then GROUP_PREEXISTED=yes; else
+        GROUP_PREEXISTED=no; groupadd -g "$TOOLS_GROUP_GID" player-one-tools
     fi
-    TOOLS_GID="$(getent group easy-tools | cut -d: -f3)"
+    TOOLS_GID="$(getent group player-one-tools | cut -d: -f3)"
 
     # A principal (in the group) and an outsider in the sandbox range (NOT in it).
-    for spec in "$PRINCIPAL_USER:$PRINCIPAL_UID:easy-tools:$WORK/phome" \
+    for spec in "$PRINCIPAL_USER:$PRINCIPAL_UID:player-one-tools:$WORK/phome" \
                 "$OUTSIDER_USER:$OUTSIDER_UID::$WORK/ohome"; do
         u=${spec%%:*}; rest=${spec#*:}; uu=${rest%%:*}; rest=${rest#*:}
         g=${rest%%:*}; hm=${rest#*:}
@@ -173,7 +173,7 @@ else
     observed="$(id -G "$PRINCIPAL_USER" | tr ' ' '\n' | sort -n | tr '\n' ' ')"
     expected="$(printf '%s\n%s\n' "$PRINCIPAL_UID" "$TOOLS_GID" | sort -n | tr '\n' ' ')"
     if [ "$observed" = "$expected" ]; then
-        echo "    PASS  principal groups are exactly {own, easy-tools}"
+        echo "    PASS  principal groups are exactly {own, player-one-tools}"
     else
         echo "    FAIL  groups observed=[$observed] expected=[$expected]"; FAILED=1
     fi
@@ -183,7 +183,7 @@ else
     mkdir -p "$TOOLS_ROOT/bin" "$TOOLS_ROOT/npm/lib/node_modules" "$TOOLS_ROOT/npm/bin"
     chown -R 1000:1000 "$TOOLS_ROOT" 2>/dev/null || true
     sed -n '/^    for tools_dir in/,/^    done$/p' "$START_SH" > "$WORK/grant.sh"
-    grep -q "chgrp easy-tools" "$WORK/grant.sh" || {
+    grep -q "chgrp player-one-tools" "$WORK/grant.sh" || {
         echo "FATAL: could not extract the group grant loop from start.sh" >&2; exit 1; }
     . "$WORK/grant.sh"
 
@@ -200,7 +200,7 @@ else
         ?rwxrw[sx]*) echo "    PASS  new content is group-writable ($mode $grp)" ;;
         *) echo "    FAIL  new content not group-writable ($mode $grp) -- default ACL missing?"; FAILED=1 ;;
     esac
-    [ "$grp" = easy-tools ] && echo "    PASS  new content inherits easy-tools" \
+    [ "$grp" = player-one-tools ] && echo "    PASS  new content inherits player-one-tools" \
         || { echo "    FAIL  new content group is $grp"; FAILED=1; }
 
     GW_USER="$(id -nu 1000 2>/dev/null || echo node)"

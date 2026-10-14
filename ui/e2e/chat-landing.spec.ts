@@ -8,13 +8,13 @@
  * 1,250 px above the end, in two of seven cold loads at 1440 by 900 and half of them on a phone. The fix is the
  * landing in ui/src/components/assistant-ui/thread/thread-landing.ts; its unit and Thread tests sit beside it.
  *
- * Live: the shell mounts only once the runtime is connected, so this signs in (EASY_USER and EASY_PASS, skipped
+ * Live: the shell mounts only once the runtime is connected, so this signs in (PLAYER_ONE_USER and PLAYER_ONE_PASS, skipped
  * without them) against the https dev server, which reaches the instance:
  *
  *   PLAYWRIGHT_BASE_URL=https://localhost:3248 PLAYWRIGHT_NO_WEB_SERVER=1 npx playwright test chat-landing.spec.ts
  *
  * The chats are the first rows of the sidebar, opened by a click, then each by a cold load of its URL. Point it at
- * chats that carry cards in their latest turn, which is where the fault showed, with EASY_LANDING_CHATS: chat paths
+ * chats that carry cards in their latest turn, which is where the fault showed, with PLAYER_ONE_LANDING_CHATS: chat paths
  * separated by commas (on mai, the live-test project's card chats). Reading chats only: nothing is sent.
  */
 import { devices, expect, test, type Browser, type Page } from "@playwright/test";
@@ -27,7 +27,7 @@ const SIDEBAR_ROWS = 6;
 /** Rounding: the end is on screen when less than this is left below it. */
 const AT_END_PX = 2;
 
-const NAMED = (process.env.EASY_LANDING_CHATS ?? "")
+const NAMED = (process.env.PLAYER_ONE_LANDING_CHATS ?? "")
   .split(",")
   .map((path) => path.trim())
   .filter((path) => path.startsWith("/chat/"));

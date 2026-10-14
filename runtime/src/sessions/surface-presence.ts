@@ -65,12 +65,12 @@ export type SurfaceAttachment = {
   label?: string;
   /**
    * One identifier the descriptor folds into its own label (the computer a
-   * Rider window runs on, the page the extension has attached). Capped and
+   * Sidekick window runs on, the page the extension has attached). Capped and
    * trimmed by whoever accepts it; static for the attachment's life.
    */
   meta?: string;
   /**
-   * Which tab the person is looking at, for a browser the Easy Rider extension
+   * Which tab the person is looking at, for a browser the Sidekick extension
    * has paired. Unlike `meta` this CHANGES while the attachment lives: the
    * extension reports it when they switch tabs, throttled, and the panel
    * carries it on its next refresh.
@@ -81,7 +81,7 @@ export type SurfaceAttachment = {
    * to say, which a pause, an Off connection, a tab on the never-capture list
    * and a browser without the extension all amount to.
    *
-   * `planning/easy-rider/EXTENSION.md`, "Design: the surface says which tab
+   * `planning/sidekick/EXTENSION.md`, "Design: the surface says which tab
    * the person is on", is where the rules are.
    */
   frontTab?: { host: string; title: string; at: string };
@@ -124,18 +124,18 @@ type SurfaceDescriptor = {
 };
 
 /**
- * The surface the Easy Rider extension's side panel reports itself under.
+ * The surface the Sidekick extension's side panel reports itself under.
  *
  * Named here, where the descriptor lives, because it is no longer only a label:
  * a live record of this surface is what tells the browser tool that the chat is
  * open in the panel of somebody's own browser, and page work may go there
- * (`browser/rider-browser-choice.ts`). Two readers of one string is exactly how
+ * (`browser/sidekick-browser-choice.ts`). Two readers of one string is exactly how
  * a routing rule ends up keyed on a typo.
  */
-export const RIDER_BROWSER_SURFACE = "rider-browser";
+export const SIDEKICK_BROWSER_SURFACE = "sidekick-browser";
 
 const SURFACE_DESCRIPTORS: Record<string, SurfaceDescriptor> = {
-  webchat: { label: "webchat (Easy web app, replies render as markdown)", entryWorthy: false },
+  webchat: { label: "webchat (Player One web app, replies render as markdown)", entryWorthy: false },
   voice: { label: "live voice call (replies are spoken aloud)", entryWorthy: false },
   "site-assist": {
     // Registry-only (NOT entry-worthy): the panel is a passive viewer that adds
@@ -145,24 +145,24 @@ const SURFACE_DESCRIPTORS: Record<string, SurfaceDescriptor> = {
     // (observed: 200+ in one session), which the chat UI then reads as endless
     // incoming activity -- a permanently "loading" thread. The standing
     // [Active surfaces: ...] line still reflects the panel via the registry.
-    label: "site-assist panel (operator is browsing the Easy app with this chat alongside)",
+    label: "site-assist panel (operator is browsing the Player One app with this chat alongside)",
     entryWorthy: false,
   },
-  "rider-desktop": {
+  "sidekick-desktop": {
     // Entry-worthy: a native companion window is a real arrival, and one
     // window is one long-lived viewer -- nothing like the site-assist remount
     // storm. The meta is the computer, so the model reads which machine the
-    // person is sitting at (planning/easy-rider/PLAN.md section 6).
-    label: "rider-desktop (native chat window in the Easy Rider companion)",
+    // person is sitting at (planning/sidekick/PLAN.md section 6).
+    label: "sidekick-desktop (native chat window in the Sidekick companion)",
     entryWorthy: true,
-    withMeta: (meta) => `rider-desktop (native chat window on ${meta})`,
+    withMeta: (meta) => `sidekick-desktop (native chat window on ${meta})`,
   },
-  [RIDER_BROWSER_SURFACE]: {
-    // Entry-worthy, same reasoning; replaces the never-called `easy-rider` id.
+  [SIDEKICK_BROWSER_SURFACE]: {
+    // Entry-worthy, same reasoning; replaces the never-called `sidekick` id.
     // The meta is the origin of the tab the operator attached, when they have.
-    label: "rider-browser (Easy Rider extension, operator's live browser session)",
+    label: "sidekick-browser (Sidekick extension, operator's live browser session)",
     entryWorthy: true,
-    withMeta: (meta) => `rider-browser (Easy Rider extension, attached to ${meta})`,
+    withMeta: (meta) => `sidekick-browser (Sidekick extension, attached to ${meta})`,
   },
   forge: {
     // Registry-only (NOT entry-worthy): the forge catalogue is a passive
@@ -180,14 +180,14 @@ const SURFACE_DESCRIPTORS: Record<string, SurfaceDescriptor> = {
 export const RPC_ATTACHABLE_SURFACES = new Set([
   "webchat",
   "site-assist",
-  "rider-desktop",
-  RIDER_BROWSER_SURFACE,
+  "sidekick-desktop",
+  SIDEKICK_BROWSER_SURFACE,
   "forge",
 ]);
 
 /**
  * The environment identifiers an attachment may report, rendered as ONE extra
- * line under the surface fragment (planning/easy-rider/PLAN.md section 6).
+ * line under the surface fragment (planning/sidekick/PLAN.md section 6).
  * Allowlisted by name and capped by length: these are identifiers a client
  * knows about itself -- never credentials, never free text.
  *
@@ -256,15 +256,15 @@ function withVersion(name: string | undefined, version: string | undefined): str
 
 /**
  * The one environment line, e.g.
- * `[Easy Rider desktop 1.2.0 on Windows 11, host.example.com]` or
- * `[Easy Rider extension 0.4 in Chrome 140 on Windows 11]`. Static for the
+ * `[Sidekick desktop 1.2.0 on Windows 11, host.example.com]` or
+ * `[Sidekick extension 0.4 in Chrome 140 on Windows 11]`. Static for the
  * attachment's life, so it costs one prefix rebuild per transition and no
  * per-turn churn.
  *
  * The machine closes the line, because it is the one part that is about the
  * computer rather than about the software running on it: the name first and the
  * hardware in brackets after it, as
- * `[Easy Rider desktop 1.2.0 on macOS 15.6, Frank's MacBook Air (MacBook Air
+ * `[Sidekick desktop 1.2.0 on macOS 15.6, Frank's MacBook Air (MacBook Air
  * (Mac15,12), Apple M3, 16 GB)]`. Either half alone stands on its own, so a
  * host that knows the hardware but not the name still says what it is.
  */
@@ -308,7 +308,7 @@ const presenceState: SurfacePresenceState = (_gs.__g1_surfacePresenceState as Su
 _gs.__g1_surfacePresenceState = presenceState;
 
 const attachmentsBySession = presenceState.attachmentsBySession;
-const locatorSurfacePriorityBridge = Symbol.for("easy.session-locator.surface-priority");
+const locatorSurfacePriorityBridge = Symbol.for("player-one.session-locator.surface-priority");
 
 function prioritizeSurfaceSession(sessionKey: string): void {
   const root = globalThis as unknown as Record<PropertyKey, unknown>;
@@ -541,8 +541,8 @@ export function hasDynamicSurface(sessionKey: string, surface: string): boolean 
  * prefix byte-stable. Voice owns its transition entries separately.
  *
  * The attach text carries the window's environment line when it reported one:
- * `Surface attached: rider-desktop (native chat window on host.example.com)
- * [Easy Rider desktop 0.2.0-alpha.12 on Windows 10.0.22621, host.example.com
+ * `Surface attached: sidekick-desktop (native chat window on host.example.com)
+ * [Sidekick desktop 0.2.0-alpha.12 on Windows 10.0.22621, host.example.com
  * (Intel(R) Core(TM) i5-8600 CPU @ 3.10GHz, 32 GB)].` That is the durable half
  * of the 2026-09-11 ruling: which machine arrived is a fact of the
  * conversation, said once in the transcript, where it costs one entry and is

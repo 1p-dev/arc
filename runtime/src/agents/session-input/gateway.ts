@@ -3,7 +3,7 @@ import path from "node:path";
 import { createRemoteSpeakerResolver } from "../../a2a/conversation/speaker-label.js";
 import { resolveA2aOpenTurn } from "../../a2a/open/turn.js";
 import { resolveSessionFilePath } from "../../config/sessions.js";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import {
   preflightEngramRunAdmission,
   releaseReservedEngramSessionInputAdmission,
@@ -189,14 +189,14 @@ async function hasOrRepairPersistedSessionInput(params: {
   }
   const repaired = await (params.appendGuidance ?? appendSystemEntryInSessionLane)({
     sessionKey: params.item.sessionKey,
-    type: guidance.openclawSystem.type,
+    type: guidance.playerOneSystem.type,
     text: guidance.content,
-    severity: guidance.openclawSystem.severity,
-    ...(guidance.openclawSystem.rollupKey ? { rollupKey: guidance.openclawSystem.rollupKey } : {}),
-    ...(guidance.openclawSystem.modelContextLimit !== undefined
-      ? { modelContextLimit: guidance.openclawSystem.modelContextLimit }
+    severity: guidance.playerOneSystem.severity,
+    ...(guidance.playerOneSystem.rollupKey ? { rollupKey: guidance.playerOneSystem.rollupKey } : {}),
+    ...(guidance.playerOneSystem.modelContextLimit !== undefined
+      ? { modelContextLimit: guidance.playerOneSystem.modelContextLimit }
       : {}),
-    ...(guidance.openclawSystem.data ? { data: guidance.openclawSystem.data } : {}),
+    ...(guidance.playerOneSystem.data ? { data: guidance.playerOneSystem.data } : {}),
     idempotencyKey: guidanceKey,
     now: guidance.timestamp,
   });
@@ -354,7 +354,7 @@ export function createGatewaySessionInputDeliveryService(params: {
   completeAttachmentPreparation?: typeof completeWorkspaceAttachmentPreparation;
   failAttachmentPreparation?: typeof failWorkspaceAttachmentPreparation;
 }) {
-  const store = params.store ?? createSessionInputQueueStore(getEasyDb());
+  const store = params.store ?? createSessionInputQueueStore(getPlayerOneDb());
   const engramAdmissions = new Map<string, object>();
   // Last refusal reason logged per delivery, so the retry's every-two-seconds
   // refusals during one long model turn do not each cost an info line.

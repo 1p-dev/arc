@@ -29,7 +29,7 @@ describe("the request", () => {
       role: "ROLE_USER",
       contextId: "abc",
       parts: [{ text: "Hi" }],
-      metadata: { "easy.caller": { kind: "person" }, "easy.visitor": { id: "v".repeat(22) } },
+      metadata: { "player-one.caller": { kind: "person" }, "player-one.visitor": { id: "v".repeat(22) } },
     });
     expect(json.message.taskId).toBeUndefined();
   });

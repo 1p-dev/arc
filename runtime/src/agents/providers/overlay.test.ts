@@ -2,12 +2,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { applyProvidersOverlay } from "./overlay.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "./store.js";
 
-const cfgWith = (providers: Record<string, unknown>): EasyConfig =>
-  ({ models: { providers } }) as unknown as EasyConfig;
+const cfgWith = (providers: Record<string, unknown>): PlayerOneConfig =>
+  ({ models: { providers } }) as unknown as PlayerOneConfig;
 
 describe("applyProvidersOverlay", () => {
   let root: string;

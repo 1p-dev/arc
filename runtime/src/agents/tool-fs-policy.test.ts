@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveEffectiveToolFsWorkspaceOnly } from "./tool-fs-policy.js";
 
 describe("resolveEffectiveToolFsWorkspaceOnly", () => {
@@ -8,14 +8,14 @@ describe("resolveEffectiveToolFsWorkspaceOnly", () => {
   });
 
   it("uses global tools.fs.workspaceOnly when no agent override exists", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: { fs: { workspaceOnly: true } },
     };
     expect(resolveEffectiveToolFsWorkspaceOnly({ cfg, agentId: "main" })).toBe(true);
   });
 
   it("prefers agent-specific tools.fs.workspaceOnly override over global setting", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: { fs: { workspaceOnly: true } },
       agents: {
         list: [
@@ -32,7 +32,7 @@ describe("resolveEffectiveToolFsWorkspaceOnly", () => {
   });
 
   it("supports agent-specific enablement when global workspaceOnly is off", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       tools: { fs: { workspaceOnly: false } },
       agents: {
         list: [

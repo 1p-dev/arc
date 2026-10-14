@@ -60,14 +60,14 @@ function fixture(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "add-seam-"));
   created.push(root);
 
-  put(root, "runtime/src/plugin-sdk/easy-old.ts", `export const old = 1;\n`);
+  put(root, "runtime/src/plugin-sdk/player-one-old.ts", `export const old = 1;\n`);
   put(root, "runtime/src/plugin-sdk/leaf.ts", `export const leaf = 2;\n`);
   put(
     root,
-    "runtime/src/plugin-sdk/easy-fixture.ts",
+    "runtime/src/plugin-sdk/player-one-fixture.ts",
     `import { leaf } from "./leaf";\nexport const fixtureValue = leaf;\nexport function fixtureFn() {\n  return fixtureValue;\n}\n`,
   );
-  for (const entry of ["index", "easy-old"]) {
+  for (const entry of ["index", "player-one-old"]) {
     put(
       root,
       `runtime/scripts/lib/plugin-sdk-entrypoints/${entry}.json`,
@@ -83,9 +83,9 @@ function fixture(): string {
         exports: {
           ".": { default: "./dist/index.js" },
           "./plugin-sdk": { types: "./dist/plugin-sdk/index.d.ts", default: "./dist/plugin-sdk/index.js" },
-          "./plugin-sdk/easy-old": {
-            types: "./dist/plugin-sdk/easy-old.d.ts",
-            default: "./dist/plugin-sdk/easy-old.js",
+          "./plugin-sdk/player-one-old": {
+            types: "./dist/plugin-sdk/player-one-old.d.ts",
+            default: "./dist/plugin-sdk/player-one-old.js",
           },
           "./package.json": "./package.json",
         },
@@ -96,8 +96,8 @@ function fixture(): string {
   );
   put(
     root,
-    "runtime/src/plugin-sdk/budgets/easy-old.json",
-    `${JSON.stringify({ subpath: "easy-old", modules: 1 }, null, 2)}\n`,
+    "runtime/src/plugin-sdk/budgets/player-one-old.json",
+    `${JSON.stringify({ subpath: "player-one-old", modules: 1 }, null, 2)}\n`,
   );
   put(
     root,
@@ -125,30 +125,30 @@ describe("add-seam.mjs", () => {
     const root = fixture();
 
     // Before: the seam module exists and nothing else knows about it.
-    const before = run(root, ["--check", "easy-fixture"]);
+    const before = run(root, ["--check", "player-one-fixture"]);
     expect(before.status).toBe(1);
     expect(before.stdout).toContain("no entrypoint file");
     expect(before.stdout).toContain("no budget file");
 
-    const added = run(root, ["easy-fixture"]);
+    const added = run(root, ["player-one-fixture"]);
     expect(added.stderr).toBe("");
     expect(added.status).toBe(0);
 
     // 1. entrypoint
-    expect(readJson(root, "runtime/scripts/lib/plugin-sdk-entrypoints/easy-fixture.json")).toEqual({
-      subpath: "easy-fixture",
+    expect(readJson(root, "runtime/scripts/lib/plugin-sdk-entrypoints/player-one-fixture.json")).toEqual({
+      subpath: "player-one-fixture",
     });
     // 2. package export, in the shape the exports sync writes
-    expect(readJson(root, "runtime/package.json").exports["./plugin-sdk/easy-fixture"]).toEqual({
-      types: "./dist/plugin-sdk/easy-fixture.d.ts",
-      default: "./dist/plugin-sdk/easy-fixture.js",
+    expect(readJson(root, "runtime/package.json").exports["./plugin-sdk/player-one-fixture"]).toEqual({
+      types: "./dist/plugin-sdk/player-one-fixture.d.ts",
+      default: "./dist/plugin-sdk/player-one-fixture.js",
     });
     // ... the block is sorted, and the keys that are not plugin-sdk keep their place
     expect(Object.keys(readJson(root, "runtime/package.json").exports)).toEqual([
       ".",
       "./plugin-sdk",
-      "./plugin-sdk/easy-fixture",
-      "./plugin-sdk/easy-old",
+      "./plugin-sdk/player-one-fixture",
+      "./plugin-sdk/player-one-old",
       "./package.json",
     ]);
     // 3. NO tests alias. The catch-all already maps every subpath to its runtime
@@ -157,14 +157,14 @@ describe("add-seam.mjs", () => {
     // change in resolution. (The ambient d.ts and harness-mock registrations
     // retired with the plugin -- THE FLIP.)
     const vitestConfig = readText(root, "platform-tests/vitest.config.ts");
-    expect(vitestConfig).not.toContain("easy-fixture");
+    expect(vitestConfig).not.toContain("player-one-fixture");
     // 4. a MEASURED budget file: the seam module plus its one leaf
-    const budget = readJson(root, "runtime/src/plugin-sdk/budgets/easy-fixture.json");
-    expect(budget.subpath).toBe("easy-fixture");
+    const budget = readJson(root, "runtime/src/plugin-sdk/budgets/player-one-fixture.json");
+    expect(budget.subpath).toBe("player-one-fixture");
     expect(budget.modules).toBe(2);
 
     // And the check the coordinator runs agrees.
-    const after = run(root, ["--check", "easy-fixture"]);
+    const after = run(root, ["--check", "player-one-fixture"]);
     expect(after.stdout).toContain("all registrations consistent");
     expect(after.status).toBe(0);
   });
@@ -186,14 +186,14 @@ describe("add-seam.mjs", () => {
     // Deliberately out of order, and with a non-plugin-sdk key on each side.
     pkg.exports = {
       ".": pkg.exports["."],
-      "./plugin-sdk/easy-old": pkg.exports["./plugin-sdk/easy-old"],
+      "./plugin-sdk/player-one-old": pkg.exports["./plugin-sdk/player-one-old"],
       "./plugin-sdk": pkg.exports["./plugin-sdk"],
       "./package.json": pkg.exports["./package.json"],
     };
     fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
     const beforeExports = JSON.parse(readText(root, "runtime/package.json")).exports;
 
-    const added = run(root, ["easy-fixture"]);
+    const added = run(root, ["player-one-fixture"]);
     expect(added.stderr).toBe("");
     expect(added.status).toBe(0);
 
@@ -201,13 +201,13 @@ describe("add-seam.mjs", () => {
     expect(Object.keys(after)).toEqual([
       ".",
       "./plugin-sdk",
-      "./plugin-sdk/easy-fixture",
-      "./plugin-sdk/easy-old",
+      "./plugin-sdk/player-one-fixture",
+      "./plugin-sdk/player-one-old",
       "./package.json",
     ]);
-    expect(after["./plugin-sdk/easy-fixture"]).toEqual({
-      types: "./dist/plugin-sdk/easy-fixture.d.ts",
-      default: "./dist/plugin-sdk/easy-fixture.js",
+    expect(after["./plugin-sdk/player-one-fixture"]).toEqual({
+      types: "./dist/plugin-sdk/player-one-fixture.d.ts",
+      default: "./dist/plugin-sdk/player-one-fixture.js",
     });
     // Every pre-existing entry keeps its VALUE; only the block's order moved.
     for (const key of Object.keys(beforeExports)) {
@@ -220,16 +220,16 @@ describe("add-seam.mjs", () => {
 
   it("is idempotent: a second run changes nothing", () => {
     const root = fixture();
-    run(root, ["easy-fixture"]);
+    run(root, ["player-one-fixture"]);
     const files = [
-      "runtime/scripts/lib/plugin-sdk-entrypoints/easy-fixture.json",
+      "runtime/scripts/lib/plugin-sdk-entrypoints/player-one-fixture.json",
       "runtime/package.json",
       "platform-tests/vitest.config.ts",
-      "runtime/src/plugin-sdk/budgets/easy-fixture.json",
+      "runtime/src/plugin-sdk/budgets/player-one-fixture.json",
     ];
     const snapshot = files.map((file) => readText(root, file));
 
-    const second = run(root, ["easy-fixture"]);
+    const second = run(root, ["player-one-fixture"]);
     expect(second.status).toBe(0);
     expect(second.stdout).toContain("nothing to do");
     expect(files.map((file) => readText(root, file))).toEqual(snapshot);
@@ -239,22 +239,22 @@ describe("add-seam.mjs", () => {
     put(root, "runtime/extensions/discord/index.ts", `export const discord = 1;\n`);
     put(
       root,
-      "runtime/src/plugin-sdk/easy-leaky.ts",
+      "runtime/src/plugin-sdk/player-one-leaky.ts",
       `import { discord } from "../../extensions/discord/index";\nexport const leaky = discord;\n`,
     );
-    const result = run(root, ["easy-leaky"]);
+    const result = run(root, ["player-one-leaky"]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("reaches a channel extension");
     expect(result.stderr).toContain("extensions/discord/index.ts");
-    expect(fs.existsSync(path.join(root, "runtime/src/plugin-sdk/budgets/easy-leaky.json"))).toBe(false);
+    expect(fs.existsSync(path.join(root, "runtime/src/plugin-sdk/budgets/player-one-leaky.json"))).toBe(false);
   });
 
   it("refuses to register a seam whose module does not exist", () => {
     const root = fixture();
-    const result = run(root, ["easy-imaginary"]);
+    const result = run(root, ["player-one-imaginary"]);
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain("write runtime/src/plugin-sdk/easy-imaginary.ts first");
-    expect(fs.existsSync(path.join(root, "runtime/scripts/lib/plugin-sdk-entrypoints/easy-imaginary.json"))).toBe(
+    expect(result.stderr).toContain("write runtime/src/plugin-sdk/player-one-imaginary.ts first");
+    expect(fs.existsSync(path.join(root, "runtime/scripts/lib/plugin-sdk-entrypoints/player-one-imaginary.json"))).toBe(
       false,
     );
   });
@@ -270,13 +270,13 @@ describe("add-seam.mjs", () => {
 
     const pkgPath = path.join(root, "runtime/package.json");
     const pkg = JSON.parse(readText(root, "runtime/package.json"));
-    delete pkg.exports["./plugin-sdk/easy-old"];
+    delete pkg.exports["./plugin-sdk/player-one-old"];
     fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
 
     const result = run(root, ["--check-all"]);
     expect(result.status).toBe(1);
-    expect(result.stdout).toContain("easy-old");
-    expect(result.stdout).toContain('no "./plugin-sdk/easy-old" export');
+    expect(result.stdout).toContain("player-one-old");
+    expect(result.stdout).toContain('no "./plugin-sdk/player-one-old" export');
     expect(result.stdout).toContain("1 seams checked");
   });
 
@@ -290,13 +290,13 @@ describe("add-seam.mjs", () => {
     const root = fixture();
     put(
       root,
-      "runtime/src/plugin-sdk/budgets/easy-orphan.json",
-      `${JSON.stringify({ subpath: "easy-orphan", modules: 1 }, null, 2)}\n`,
+      "runtime/src/plugin-sdk/budgets/player-one-orphan.json",
+      `${JSON.stringify({ subpath: "player-one-orphan", modules: 1 }, null, 2)}\n`,
     );
 
     const result = run(root, ["--check-all"]);
     expect(result.status).toBe(1);
-    expect(result.stdout).toContain("easy-orphan");
+    expect(result.stdout).toContain("player-one-orphan");
     expect(result.stdout).toContain("no entrypoint file");
   });
   it("flags an explicit tests alias that only restates the catch-all", () => {
@@ -304,8 +304,8 @@ describe("add-seam.mjs", () => {
     // alias" is a clean zero from a finder aimed one level off. Fifty such
     // entries were deleted on 2026-08-29 and this is what stops them returning.
     const root = fixture();
-    run(root, ["easy-fixture"]);
-    expect(run(root, ["--check", "easy-fixture"]).status).toBe(0);
+    run(root, ["player-one-fixture"]);
+    expect(run(root, ["--check", "player-one-fixture"]).status).toBe(0);
 
     const config = readText(root, "platform-tests/vitest.config.ts");
     put(
@@ -315,8 +315,8 @@ describe("add-seam.mjs", () => {
         "      {\n        // LAST RESORT",
         [
           "      {",
-          "        find: /^(?:easy|openclaw)\\/plugin-sdk\\/easy-fixture$/,",
-          '        replacement: resolve(__dirname, "../runtime/src/plugin-sdk/easy-fixture.ts"),',
+          "        find: /^(?:easy|openclaw)\\/plugin-sdk\\/player-one-fixture$/,",
+          '        replacement: resolve(__dirname, "../runtime/src/plugin-sdk/player-one-fixture.ts"),',
           "      },",
           "      {",
           "        // LAST RESORT",
@@ -324,7 +324,7 @@ describe("add-seam.mjs", () => {
       ),
     );
 
-    const flagged = run(root, ["--check", "easy-fixture"]);
+    const flagged = run(root, ["--check", "player-one-fixture"]);
     expect(flagged.status).toBe(1);
     expect(flagged.stdout).toContain("only restates the catch-all");
   });

@@ -1,12 +1,12 @@
-import { curatedImageModelIdsForProvider } from "easy/plugin-sdk/curated-models";
+import { curatedImageModelIdsForProvider } from "player-one/plugin-sdk/curated-models";
 import type {
   GeneratedImageAsset,
   ImageGenerationProvider,
   ImageGenerationRequest,
   ImageGenerationResult,
   ImageGenerationSourceImage,
-} from "easy/plugin-sdk/image-generation";
-import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
+} from "player-one/plugin-sdk/image-generation";
+import { resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
 
 // OpenRouter generates images via the chat-completions endpoint with
 // `modalities: ["image", "text"]` (NOT an /images/generations endpoint), so the
@@ -196,7 +196,7 @@ export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvide
           Authorization: `Bearer ${auth.apiKey}`,
           "Content-Type": "application/json",
           "HTTP-Referer": "https://openclaw.ai",
-          "X-OpenRouter-Title": "OpenClaw",
+          "X-OpenRouter-Title": "Player One",
         },
         body: JSON.stringify({
           model,

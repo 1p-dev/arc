@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import { forEachSessionEntry, resolveSessionEntryByKey } from "../config/sessions/store.js";
 import { getSubagentDepth, parseAgentSessionKey } from "../sessions/session-key-utils.js";
@@ -65,7 +65,7 @@ function findEntryBySessionIdInStore(
   return found;
 }
 
-function buildKeyCandidates(rawKey: string, cfg?: EasyConfig): string[] {
+function buildKeyCandidates(rawKey: string, cfg?: PlayerOneConfig): string[] {
   if (!cfg) {
     return [rawKey];
   }
@@ -99,7 +99,7 @@ function findEntryBySessionId(
 
 function resolveEntryForSessionKey(params: {
   sessionKey: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   store?: Record<string, SessionDepthEntry>;
   cache: Map<string, SessionDepthEntry | null>;
 }): SessionDepthEntry | undefined {
@@ -160,7 +160,7 @@ function resolveEntryForSessionKey(params: {
 export function getSubagentDepthFromSessionStore(
   sessionKey: string | undefined | null,
   opts?: {
-    cfg?: EasyConfig;
+    cfg?: PlayerOneConfig;
     store?: Record<string, SessionDepthEntry>;
   },
 ): number {

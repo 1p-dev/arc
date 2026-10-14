@@ -1,5 +1,5 @@
-import type { PluginRuntime } from "easy/plugin-sdk/plugin-runtime";
-import { createPluginRuntimeStore } from "easy/plugin-sdk/runtime-store";
+import type { PluginRuntime } from "player-one/plugin-sdk/plugin-runtime";
+import { createPluginRuntimeStore } from "player-one/plugin-sdk/runtime-store";
 
 const { setRuntime: setTlonRuntime, getRuntime: getTlonRuntime } =
   createPluginRuntimeStore<PluginRuntime>("Tlon runtime not initialized");

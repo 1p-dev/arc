@@ -101,9 +101,9 @@
      * step of the same red. The names are the old swoosh's until the rename's
      * identifier phase. The pre-bundle copy in index.html must keep these exact
      * colours inline because it cannot use the app stylesheet. */
-    --easy-swoosh-amber: #f2301b;
-    --easy-swoosh-magenta: #ff6a4d;
-    --easy-swoosh-purple: #c4210f;
+    --player-one-swoosh-amber: #f2301b;
+    --player-one-swoosh-magenta: #ff6a4d;
+    --player-one-swoosh-purple: #c4210f;
 
     --card: 0 0% 100%;                         /* #FFFFFF surface          */
     --card-foreground: 60 3% 6%;               /* #111110                  */
@@ -368,7 +368,7 @@
 /*
  * The notice surface (planning/ui-cards/DECISIONS.md 65): every notice,
  * warning, error and status message in the chat and around the site, drawn as
- * the cards' quiet rows are (planning/ui-cards/demo/easy-cards-v2.html, `.row`):
+ * the cards' quiet rows are (planning/ui-cards/demo/player-one-cards-v2.html, `.row`):
  * the surface tier's contact shadow and glow instead of a ring, a 12 px radius,
  * 12 by 14 px of padding, 13 px type. A tone colours an optional accent bar at
  * the left and the icon, never a fill. The one rule for every notice; a widget
@@ -2144,9 +2144,9 @@
 
 /* Brand loader — the logo's three bars, stacked, in the brand red, each
    stretching from the left in a wave. Reusable drop-in for spinners; size via
-   the --eh custom property (overall height). See components/EasyLoader.tsx.
+   the --eh custom property (overall height). See components/PlayerOneLoader.tsx.
    Mirrors the boot splash in index.html. */
-.easy-loader {
+.player-one-loader {
   --eh: 1.5rem;   /* overall height */
   --ew: 0.2;      /* bar thickness as a fraction of height */
   display: inline-flex;
@@ -2158,23 +2158,23 @@
   flex: none;
 }
 /* Chunkier bars (e.g. the chat thinking indicator). */
-.easy-loader--thick { --ew: 0.26; }
-.easy-loader__bar {
+.player-one-loader--thick { --ew: 0.26; }
+.player-one-loader__bar {
   width: 100%;
   height: calc(var(--eh) * var(--ew));
   border-radius: calc(var(--eh) * 0.03);
   transform-origin: left;
-  animation: easy-loader-wave 1.1s ease-in-out infinite;
+  animation: player-one-loader-wave 1.1s ease-in-out infinite;
 }
-.easy-loader__bar:nth-child(1) { background: var(--easy-swoosh-amber); animation-delay: 0s; }
-.easy-loader__bar:nth-child(2) { background: var(--easy-swoosh-magenta); animation-delay: 0.14s; }
-.easy-loader__bar:nth-child(3) { background: var(--easy-swoosh-purple); animation-delay: 0.28s; }
-@keyframes easy-loader-wave {
+.player-one-loader__bar:nth-child(1) { background: var(--player-one-swoosh-amber); animation-delay: 0s; }
+.player-one-loader__bar:nth-child(2) { background: var(--player-one-swoosh-magenta); animation-delay: 0.14s; }
+.player-one-loader__bar:nth-child(3) { background: var(--player-one-swoosh-purple); animation-delay: 0.28s; }
+@keyframes player-one-loader-wave {
   0%, 100% { transform: scaleX(0.4); opacity: 0.45; }
   50%      { transform: scaleX(1);   opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .easy-loader__bar { animation: none; transform: scaleX(0.85); opacity: 0.85; }
+  .player-one-loader__bar { animation: none; transform: scaleX(0.85); opacity: 0.85; }
 }
 /* The page backdrop: two brand-tinted radial washes, top-right and
    bottom-left. Lives here rather than in PageShell's inline style because the
@@ -2225,20 +2225,20 @@
    Each bar wipes in from the left under a clip, so it grows at its true shape
    rather than being scaled into it. The stagger is shorter than the duration,
    so the three overlap and read as one gesture. */
-@keyframes easy-swoosh-grow {
+@keyframes player-one-swoosh-grow {
   from { clip-path: inset(0 100% 0 0); }
   to   { clip-path: inset(0 0 0 0); }
 }
-.easy-swoosh__line {
-  animation: easy-swoosh-grow 240ms cubic-bezier(0.33, 1.02, 0.58, 1) both;
+.player-one-swoosh__line {
+  animation: player-one-swoosh-grow 240ms cubic-bezier(0.33, 1.02, 0.58, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
-  .easy-swoosh__line { animation: none; }
+  .player-one-swoosh__line { animation: none; }
 }
 
 /* In dark mode the mark's navy square vanishes into the page, so it gets a 1px
-   ring in --brand-mark-ring. The inline mark (EasySwoosh) strokes its own
-   square; an <img> of the padded data URI (lib/easy-mark.ts, tagged
+   ring in --brand-mark-ring. The inline mark (PlayerOneSwoosh) strokes its own
+   square; an <img> of the padded data URI (lib/player-one-mark.ts, tagged
    brand-mark) cannot see the theme, so it is ringed from outside: four 1px
    shadows with no blur trace the square's edge, since everything around it is
    transparent. */
@@ -2377,8 +2377,8 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
 }
 
 /* ---------------------------------------------------------------------------
- * The Easy Rider side panel's type scale
- * (planning/easy-rider/SIDEBAR.md, "Fonts")
+ * The Sidekick side panel's type scale
+ * (planning/sidekick/SIDEBAR.md, "Fonts")
  *
  * The panel is a desktop surface, 460 px wide in a native window wearing the
  * operating system's own face, so its text reads at the size that system sets
@@ -2387,13 +2387,13 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
  * app's 16 px body (operator, 2026-09-11: "the font size you used on the chat
  * history is good, the text chat session is however too big").
  *
- * ONE number decides it: `--rider-text-body`. Every other size here is derived
+ * ONE number decides it: `--sidekick-text-body`. Every other size here is derived
  * from it, so a per-OS or per-person adjustment later -- a text-size control
  * beside the font toggle in the panel's header -- sets that one property on the
  * panel's root and the whole conversation follows it down or up.
  *
- * Scope: the conversation, and nothing else. `[data-rider-chat]` marks the
- * panel's surface while a chat is open (pages/RiderPanel.tsx), so the header,
+ * Scope: the conversation, and nothing else. `[data-sidekick-chat]` marks the
+ * panel's surface while a chat is open (pages/SidekickPanel.tsx), so the header,
  * the chat list and the footer -- already drawn at 13 / 12 / 11 px in their own
  * components, and already right -- are untouched, and the ordinary web app and
  * the viewer window never see any of it.
@@ -2407,15 +2407,15 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
  * ------------------------------------------------------------------------- */
 [data-presentation="sidebar"] {
   /* The panel's body text. This is the number. */
-  --rider-text-body: 13px;
+  --sidekick-text-body: 13px;
   /* Secondary labels, and code, which a monospace face draws a size larger. */
-  --rider-text-small: calc(var(--rider-text-body) - 1px);  /* 12px */
-  --rider-text-code: calc(var(--rider-text-body) - 1px);   /* 12px */
+  --sidekick-text-small: calc(var(--sidekick-text-body) - 1px);  /* 12px */
+  --sidekick-text-code: calc(var(--sidekick-text-body) - 1px);   /* 12px */
   /* Captions and metadata: author names, timestamps, tool-card labels. */
-  --rider-text-meta: calc(var(--rider-text-body) - 2px);   /* 11px */
+  --sidekick-text-meta: calc(var(--sidekick-text-body) - 2px);   /* 11px */
   /* Comfortable at 13 px in a 460 px column, and unitless so it tracks the
      size instead of pinning a pixel height to it. */
-  --rider-leading-body: 1.55;
+  --sidekick-leading-body: 1.55;
 }
 
 /* The composer's action buttons: attach, voice message, voice call, speak
@@ -2425,7 +2425,7 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
    the voice icons etc, and icons on the right of the chat-input can be a bit
    smaller now"). Two selectors and no per-button classes: the row is marked
    once, in composer.tsx, and every round button in it follows. */
-[data-presentation="sidebar"] [data-rider-chat] [data-composer-actions] button.rounded-full {
+[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-actions] button.rounded-full {
   height: 2rem;
   width: 2rem;
   /* The speak-back button keeps a 36 px thumb minimum below the tablet
@@ -2436,8 +2436,8 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   min-width: 2rem;
 }
 
-[data-presentation="sidebar"] [data-rider-chat] [data-composer-actions] button.rounded-full > svg,
-[data-presentation="sidebar"] [data-rider-chat] [data-composer-actions] button.rounded-full > span > svg {
+[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-actions] button.rounded-full > svg,
+[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-actions] button.rounded-full > span > svg {
   height: 1rem;
   width: 1rem;
 }
@@ -2445,11 +2445,11 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
 /* The chat list on the panel is the sidebar's own list (SidebarRecentChats,
    `rider` scope), at the panel's type size rather than the sidebar's 14 px,
    and without the sidebar's touch-height rows: the panel is a desktop. */
-[data-presentation="sidebar"] [data-rider-list] .text-sm {
-  font-size: var(--rider-text-body, 13px);
+[data-presentation="sidebar"] [data-sidekick-list] .text-sm {
+  font-size: var(--sidekick-text-body, 13px);
 }
 
-[data-presentation="sidebar"] [data-rider-list] .min-h-\[44px\] {
+[data-presentation="sidebar"] [data-sidekick-list] .min-h-\[44px\] {
   min-height: 2.25rem;
 }
 
@@ -2459,23 +2459,23 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
    body wrapper on both sides; here the body's inset goes, each section header
    and each row starts 12 px in, and a row is a pill on both sides with 4 px
    of air at either edge. */
-[data-presentation="sidebar"] [data-rider-list] [data-sidebar-chat-body] {
+[data-presentation="sidebar"] [data-sidekick-list] [data-sidebar-chat-body] {
   padding-left: 0;
   padding-right: 0;
 }
 
-[data-presentation="sidebar"] [data-rider-list] [data-push-header] {
+[data-presentation="sidebar"] [data-sidekick-list] [data-push-header] {
   padding-left: 0.75rem;
   padding-right: 0.75rem;
 }
 
-[data-presentation="sidebar"] [data-rider-list] [data-sidebar-chat-row] {
+[data-presentation="sidebar"] [data-sidekick-list] [data-sidebar-chat-row] {
   margin-left: 0.25rem;
   margin-right: 0.25rem;
   border-radius: 0.5rem;
 }
 
-[data-presentation="sidebar"] [data-rider-list] [data-sidebar-chat-row] > button {
+[data-presentation="sidebar"] [data-sidekick-list] [data-sidebar-chat-row] > button {
   padding-left: 0.5rem;
 }
 
@@ -2484,7 +2484,7 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
    on its own compositor layer, and Chromium draws text on such a layer with
    greyscale antialiasing rather than the ClearType the page around it gets,
    so the sheet read as softer and blurrier than the chat behind it in the
-   Rider panel on Windows (operator, 2026-09-13: "why is the slide up so much
+   Sidekick panel on Windows (operator, 2026-09-13: "why is the slide up so much
    blurrier"). Off once open, back to the browser's own judgement for the
    slide in and out, which still animate. */
 [data-vaul-drawer][data-state="open"] {
@@ -2501,7 +2501,7 @@ html[data-presentation="sidebar"] [role="dialog"][data-vaul-drawer] {
 }
 
 /* Everything the panel portals to the body: dialogs, menus, popovers,
-   tooltips. RiderPanel stamps the same [data-presentation] on the document
+   tooltips. SidekickPanel stamps the same [data-presentation] on the document
    root while it is the page, so one block reaches them all (operator,
    2026-09-13: "the modals also appear to be huge fonts, we need an override
    for them"). The panel's own scale, no larger. */
@@ -2509,24 +2509,24 @@ html[data-presentation="sidebar"] [role="dialog"],
 html[data-presentation="sidebar"] [role="alertdialog"],
 html[data-presentation="sidebar"] [role="menu"],
 html[data-presentation="sidebar"] [data-radix-popper-content-wrapper] {
-  font-size: var(--rider-text-body, 13px);
-  /* And the panel's own face (RiderPanel stamps `--rider-font` on the
+  font-size: var(--sidekick-text-body, 13px);
+  /* And the panel's own face (SidekickPanel stamps `--sidekick-font` on the
      root): the OS face, or the site's on the header's toggle, the same as
      the page behind. */
-  font-family: var(--rider-font, inherit);
+  font-family: var(--sidekick-font, inherit);
 }
 
 html[data-presentation="sidebar"] :is([role="dialog"], [role="alertdialog"]) .text-lg {
-  font-size: calc(var(--rider-text-body, 13px) + 2px);
+  font-size: calc(var(--sidekick-text-body, 13px) + 2px);
   line-height: 1.3;
 }
 
 html[data-presentation="sidebar"] :is([role="dialog"], [role="alertdialog"], [role="menu"], [data-radix-popper-content-wrapper]) :is(.text-base, .text-sm) {
-  font-size: var(--rider-text-body, 13px);
+  font-size: var(--sidekick-text-body, 13px);
 }
 
 html[data-presentation="sidebar"] :is([role="dialog"], [role="alertdialog"], [role="menu"], [data-radix-popper-content-wrapper]) .text-xs {
-  font-size: var(--rider-text-meta, 11px);
+  font-size: var(--sidekick-text-meta, 11px);
 }
 
 /* Text buttons only: a checkbox, switch or radio is a square or a pill
@@ -2539,21 +2539,21 @@ html[data-presentation="sidebar"] :is([role="dialog"], [role="alertdialog"]) but
 /* The token block sits on the panel's root; the root element needs it too
    for the portals above. */
 html[data-presentation="sidebar"] {
-  --rider-text-body: 13px;
-  --rider-text-small: 12px;
-  --rider-text-code: 12px;
-  --rider-text-meta: 11px;
+  --sidekick-text-body: 13px;
+  --sidekick-text-small: 12px;
+  --sidekick-text-code: 12px;
+  --sidekick-text-meta: 11px;
 }
 
 /* The composer's model controls in the side panel: the avatar and the model
    chip on the left, sized like the action buttons on the right (operator,
    2026-09-13: "the avatar and model selector are now too big, they should be
    same height as the icons on the right"). */
-[data-presentation="sidebar"] [data-rider-chat] [data-composer-model] {
-  font-size: var(--rider-text-body, 13px);
+[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-model] {
+  font-size: var(--sidekick-text-body, 13px);
 }
 
-[data-presentation="sidebar"] [data-rider-chat] [data-composer-model] button {
+[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-model] button {
   height: 2rem;
   min-height: 2rem;
   padding-top: 0;
@@ -2565,12 +2565,12 @@ html[data-presentation="sidebar"] {
    8 px so the text starts where the messages do, and the bottom row pulls in
    to 8 px so the avatar's face (a 4 px padded button) and the action icons
    land on the same line. */
-[data-presentation="sidebar"] [data-rider-chat] .composer-root textarea {
+[data-presentation="sidebar"] [data-sidekick-chat] .composer-root textarea {
   padding-left: 0;
   padding-right: 0;
 }
 
-[data-presentation="sidebar"] [data-rider-chat] [data-composer-row] {
+[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-row] {
   padding-left: 0.5rem;
   padding-right: 0.5rem;
 }
@@ -2579,20 +2579,20 @@ html[data-presentation="sidebar"] {
    gauge than the desktop draws them (operator, 2026-09-13: "reduce their
    horizontal padding a little, and no gap between the compaction button and
    the model/effort selectors"). */
-[data-presentation="sidebar"] [data-rider-chat] [data-composer-model] button {
+[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-model] button {
   margin-left: 0;
   padding-left: 0.375rem;
   padding-right: 0.375rem;
 }
 
-[data-presentation="sidebar"] [data-rider-chat] [data-composer-model-controls] {
+[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-model-controls] {
   gap: 0;
 }
 
 /* The context gauge (the compaction button) is a thumb target below the
    tablet breakpoint (`min-w-[44px] min-h-[44px] sm:min-w-0`), which the
    panel always is: the same 2rem as every other round button here. */
-[data-presentation="sidebar"] [data-rider-chat] [data-composer-gauge] button {
+[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-gauge] button {
   height: 2rem;
   width: 2rem;
   min-height: 2rem;
@@ -2603,7 +2603,7 @@ html[data-presentation="sidebar"] {
    composer's `extra` slot): a 24 px face in a 32 px button, level with the
    action buttons, with its chevron kept. It was 36 px with the chevron hidden
    while the panel counted as a phone. */
-[data-presentation="sidebar"] [data-rider-chat] [data-composer-controls] img[data-agent-avatar-target] {
+[data-presentation="sidebar"] [data-sidekick-chat] [data-composer-controls] img[data-agent-avatar-target] {
   height: 1.5rem;
   width: 1.5rem;
 }
@@ -2615,66 +2615,66 @@ html[data-presentation="sidebar"] {
    phone sheet (operator, 2026-09-13: "it's still set for mobile, it's too big,
    too much text"). Desktop density: 13 px, 36 px rows, 16 px glyphs, the
    secondary line at 11 px. */
-[data-rider-dense] {
-  font-size: var(--rider-text-body, 13px);
+[data-sidekick-dense] {
+  font-size: var(--sidekick-text-body, 13px);
 }
 
-[data-rider-dense] [role="menuitem"],
-[data-rider-dense] [role="menuitemcheckbox"],
-[data-rider-dense] [role="menuitemradio"] {
+[data-sidekick-dense] [role="menuitem"],
+[data-sidekick-dense] [role="menuitemcheckbox"],
+[data-sidekick-dense] [role="menuitemradio"] {
   min-height: 2.25rem;
-  font-size: var(--rider-text-body, 13px);
+  font-size: var(--sidekick-text-body, 13px);
   padding-top: 0.25rem;
   padding-bottom: 0.25rem;
 }
 
-[data-rider-dense] [role="menuitem"] svg,
-[data-rider-dense] [role="menuitemcheckbox"] svg,
-[data-rider-dense] [role="menuitemradio"] svg {
+[data-sidekick-dense] [role="menuitem"] svg,
+[data-sidekick-dense] [role="menuitemcheckbox"] svg,
+[data-sidekick-dense] [role="menuitemradio"] svg {
   height: 1rem;
   width: 1rem;
 }
 
-[data-rider-dense] .text-xs {
-  font-size: var(--rider-text-meta, 11px);
+[data-sidekick-dense] .text-xs {
+  font-size: var(--sidekick-text-meta, 11px);
   line-height: 1.3;
 }
 
-[data-rider-dense] .text-sm,
-[data-rider-dense] .text-base {
-  font-size: var(--rider-text-body, 13px);
+[data-sidekick-dense] .text-sm,
+[data-sidekick-dense] .text-base {
+  font-size: var(--sidekick-text-body, 13px);
 }
 
 /* Message bodies and the composer's input. */
-[data-presentation="sidebar"] [data-rider-chat] .text-base {
-  font-size: var(--rider-text-body);
-  line-height: var(--rider-leading-body);
+[data-presentation="sidebar"] [data-sidekick-chat] .text-base {
+  font-size: var(--sidekick-text-body);
+  line-height: var(--sidekick-leading-body);
 }
 
 /* The spoken-line quote on a telephone call (thread/smart-text.tsx) is the one
    body-sized literal in the thread. It reads as message text, so it follows
    message text. */
-[data-presentation="sidebar"] [data-rider-chat] .text-\[15px\] {
-  font-size: var(--rider-text-body);
+[data-presentation="sidebar"] [data-sidekick-chat] .text-\[15px\] {
+  font-size: var(--sidekick-text-body);
 }
 
 /* Secondary labels: file chips, link cards, the quiet line under a card title. */
-[data-presentation="sidebar"] [data-rider-chat] .text-sm {
-  font-size: var(--rider-text-small);
+[data-presentation="sidebar"] [data-sidekick-chat] .text-sm {
+  font-size: var(--sidekick-text-small);
 }
 
 /* Captions and metadata: the name above a message, timestamps, badge labels,
    the status lines around the composer. */
-[data-presentation="sidebar"] [data-rider-chat] .text-xs {
-  font-size: var(--rider-text-meta);
+[data-presentation="sidebar"] [data-sidekick-chat] .text-xs {
+  font-size: var(--sidekick-text-meta);
 }
 
 /* The markdown body. The typography plugin sizes everything inside a prose
    container in `em`, so paragraphs, lists, quotes and tables follow the
    container down without a rule of their own. */
-[data-presentation="sidebar"] [data-rider-chat] .prose {
-  font-size: var(--rider-text-body);
-  line-height: var(--rider-leading-body);
+[data-presentation="sidebar"] [data-sidekick-chat] .prose {
+  font-size: var(--sidekick-text-body);
+  line-height: var(--sidekick-leading-body);
 }
 
 /* The exceptions are the sizes the thread pins in `rem` on that container --
@@ -2682,46 +2682,46 @@ html[data-presentation="sidebar"] {
    `prose-code:text-sm` -- which a smaller body has to restate as ratios. The
    `:where(...):not(...)` shape is the typography plugin's own, so these keep
    its `not-prose` escape hatch and its zero specificity for the element part. */
-[data-presentation="sidebar"] [data-rider-chat] .prose :where(h1, h2, h3, h4, h5, h6):not(:where(.not-prose, .not-prose *)) {
+[data-presentation="sidebar"] [data-sidekick-chat] .prose :where(h1, h2, h3, h4, h5, h6):not(:where(.not-prose, .not-prose *)) {
   /* Those `text-*` classes pair a fixed pixel line-height with their size, so
      a heading left alone here keeps the 16 px scale's leading on 13 px text
      and reads as a gap rather than a heading. */
   line-height: 1.3;
 }
-[data-presentation="sidebar"] [data-rider-chat] .prose :where(h1):not(:where(.not-prose, .not-prose *)) {
+[data-presentation="sidebar"] [data-sidekick-chat] .prose :where(h1):not(:where(.not-prose, .not-prose *)) {
   font-size: 1.25em;
 }
-[data-presentation="sidebar"] [data-rider-chat] .prose :where(h2):not(:where(.not-prose, .not-prose *)) {
+[data-presentation="sidebar"] [data-sidekick-chat] .prose :where(h2):not(:where(.not-prose, .not-prose *)) {
   font-size: 1.125em;
 }
-[data-presentation="sidebar"] [data-rider-chat] .prose :where(h3, h4, h5, h6):not(:where(.not-prose, .not-prose *)) {
+[data-presentation="sidebar"] [data-sidekick-chat] .prose :where(h3, h4, h5, h6):not(:where(.not-prose, .not-prose *)) {
   font-size: 1em;
 }
 
 /* Code, inline and block, in the one size: a monospace face at the body size
    reads larger than the text around it, so it sits a step down. */
-[data-presentation="sidebar"] [data-rider-chat] .prose :where(code, pre):not(:where(.not-prose, .not-prose *)) {
-  font-size: var(--rider-text-code);
+[data-presentation="sidebar"] [data-sidekick-chat] .prose :where(code, pre):not(:where(.not-prose, .not-prose *)) {
+  font-size: var(--sidekick-text-code);
 }
 
 /* ---------------------------------------------------------------------------
  * The side panel's header is the window's title bar
- * (planning/easy-rider/SIDEBAR.md, "Moving it to another display")
+ * (planning/sidekick/SIDEBAR.md, "Moving it to another display")
  *
  * A page cannot start a window drag, so the web view has to be told which part
  * of the page IS the title bar: `app-region: drag` on the header, `no-drag` on
  * everything in it that can be clicked. WebView2 reads the `-webkit-` spelling,
  * and the unprefixed property is written beside it for the day it stops.
  *
- * Only where a shell owns the window: `data-rider-drag` is marked in the
- * sidebar presentation alone (components/rider/RiderHeader.tsx), because in an
+ * Only where a shell owns the window: `data-sidekick-drag` is marked in the
+ * sidebar presentation alone (components/sidekick/SidekickHeader.tsx), because in an
  * ordinary browser tab there is no window to move and the move cursor would be
  * a lie.
  *
- * The Easy mark is deliberately inside the drag region and not marked
+ * The Player One mark is deliberately inside the drag region and not marked
  * `no-drag`: it is the bar's grab handle, not a control.
  * ------------------------------------------------------------------------- */
-[data-presentation="sidebar"] [data-rider-drag] {
+[data-presentation="sidebar"] [data-sidekick-drag] {
   -webkit-app-region: drag;
   app-region: drag;
   /* Says what the bar is before it is dragged: the mark, the gaps between the
@@ -2732,7 +2732,7 @@ html[data-presentation="sidebar"] {
 /* The controls stay controls: they click, and they say so. Marked on each
    control rather than on the rows around them, so the space between two chips
    drags the window. */
-[data-presentation="sidebar"] [data-rider-drag] [data-rider-no-drag] {
+[data-presentation="sidebar"] [data-sidekick-drag] [data-sidekick-no-drag] {
   -webkit-app-region: no-drag;
   app-region: no-drag;
   cursor: pointer;

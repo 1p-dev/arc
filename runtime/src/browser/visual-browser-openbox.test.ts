@@ -97,11 +97,11 @@ function runEntrypointWithStubs(root: string): { callLog: string; home: string }
     env: {
       PATH: `${bin}:${process.env.PATH ?? ""}`,
       HOME: home,
-      EASY_BROWSER_HOME: home,
-      EASY_BROWSER_EXECUTABLE_PATH: path.join(bin, "chromium"),
-      EASY_BROWSER_SCREEN_WIDTH: "1440",
-      EASY_BROWSER_SCREEN_HEIGHT: "900",
-      EASY_BROWSER_NOVNC_PASSWORD: "stub", // secret-scan-ok: test stub, never a real credential
+      PLAYER_ONE_BROWSER_HOME: home,
+      PLAYER_ONE_BROWSER_EXECUTABLE_PATH: path.join(bin, "chromium"),
+      PLAYER_ONE_BROWSER_SCREEN_WIDTH: "1440",
+      PLAYER_ONE_BROWSER_SCREEN_HEIGHT: "900",
+      PLAYER_ONE_BROWSER_NOVNC_PASSWORD: "stub", // secret-scan-ok: test stub, never a real credential
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

@@ -13,7 +13,7 @@ const coreAuth = vi.hoisted(() => ({
 }));
 
 // The runtime module imports these from the auth-profile modules DIRECTLY, not
-// through `easy/plugin-sdk/provider-auth`. Doubled against the seam this would
+// through `player-one/plugin-sdk/provider-auth`. Doubled against the seam this would
 // be inert and the real store writers would run.
 vi.mock("../../runtime/src/agents/auth-profiles/integrity.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -98,16 +98,16 @@ describe("backfillAccountProfiles", () => {
     previousEnv = {
       HOME: process.env.HOME,
       USERPROFILE: process.env.USERPROFILE,
-      EASY_STATE_DIR: process.env.EASY_STATE_DIR,
-      EASY_AUTH_SINGLE_STORE: process.env.EASY_AUTH_SINGLE_STORE,
+      PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+      PLAYER_ONE_AUTH_SINGLE_STORE: process.env.PLAYER_ONE_AUTH_SINGLE_STORE,
     };
     process.env.HOME = root;
     process.env.USERPROFILE = root;
-    process.env.EASY_STATE_DIR = root;
-    process.env.EASY_AUTH_SINGLE_STORE = "1";
+    process.env.PLAYER_ONE_STATE_DIR = root;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "1";
     delete (globalThis as Record<string, unknown>).__g1_accountBackfillAttempts;
 
-    const authDir = path.join(root, ".openclaw", "agents", "default", "agent");
+    const authDir = path.join(root, ".1p", "agents", "default", "agent");
     fs.mkdirSync(authDir, { recursive: true });
     fs.writeFileSync(
       path.join(authDir, "auth-profiles.json"),
@@ -184,7 +184,7 @@ describe("backfillAccountProfiles", () => {
         credentialExpiresAt: CURRENT_EXPIRES,
         tokenFingerprint: createHash("sha256").update("current-access").digest("hex").slice(0, 16),
       }),
-      agentDir: path.join(root, ".openclaw", "agents", "default", "agent"),
+      agentDir: path.join(root, ".1p", "agents", "default", "agent"),
     });
     expect(current.providers[0]?.account).toMatchObject({
       planLabel: "Claude Max 20x",

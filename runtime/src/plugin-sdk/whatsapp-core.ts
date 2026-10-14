@@ -1,5 +1,5 @@
 export type { ChannelPlugin } from "./channel-plugin-common.js";
-export type { EasyConfig } from "../config/config.js";
+export type { PlayerOneConfig } from "../config/config.js";
 export { DEFAULT_ACCOUNT_ID, buildChannelConfigSchema, getChatChannelMeta } from "./channel-plugin-common.js";
 export {
   formatWhatsAppConfigAllowFromEntries,

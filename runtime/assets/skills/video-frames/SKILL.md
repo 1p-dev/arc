@@ -6,7 +6,7 @@ tags: [video, frames, ffmpeg, extract, clip, thumbnail]
 homepage: https://ffmpeg.org
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "🎬",
         "requires": { "bins": ["ffmpeg"] },
@@ -33,13 +33,13 @@ Extract a single frame from a video, or create quick thumbnails for inspection.
 First frame:
 
 ```bash
-{baseDir}/scripts/frame.sh /path/to/video.mp4 --out /tmp/easy/managed/frame.jpg
+{baseDir}/scripts/frame.sh /path/to/video.mp4 --out /tmp/player-one/managed/frame.jpg
 ```
 
 At a timestamp:
 
 ```bash
-{baseDir}/scripts/frame.sh /path/to/video.mp4 --time 00:00:10 --out /tmp/easy/managed/frame-10s.jpg
+{baseDir}/scripts/frame.sh /path/to/video.mp4 --time 00:00:10 --out /tmp/player-one/managed/frame-10s.jpg
 ```
 
 ## Notes

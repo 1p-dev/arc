@@ -25,7 +25,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 
 const workspaceList = vi.hoisted(() => vi.fn(async () => [] as unknown[]));
 vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
@@ -387,7 +387,7 @@ describe("channel-adapter rows are owned by the adapter, not the lifecycle", () 
     workspaceId: "*",
     name: "telegram",
     description: "telegram adapter",
-    path: "config:openclaw.json",
+    path: "config:1p.json",
     kind: "channel-message",
     state,
     manifestHash: "cfg-1",
@@ -759,7 +759,7 @@ describe("a converged reconcile writes nothing", () => {
       workspaceId: "*",
       name: "telegram",
       description: "telegram adapter",
-      path: "config:openclaw.json",
+      path: "config:1p.json",
       kind: "channel-message",
       state: "active",
       manifestHash: "cfg-1",
@@ -810,7 +810,7 @@ describe("a converged reconcile writes nothing", () => {
           workspaceId: "*",
           name: "control",
           description: null,
-          path: "config:openclaw.json",
+          path: "config:1p.json",
           kind: "channel-message",
           state: "active",
           manifestHash: "cfg-control",

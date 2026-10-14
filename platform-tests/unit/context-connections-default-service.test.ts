@@ -20,7 +20,7 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
 
 /**
  * The wiring reaches the domain-event publisher through
- * `easy/plugin-sdk/easy-domain-events`, which re-exports this module with live
+ * `player-one/plugin-sdk/player-one-domain-events`, which re-exports this module with live
  * bindings -- so doubling the REAL module bites on both sides of the move,
  * where doubling the seam would go inert the moment the wiring becomes runtime
  * code that imports the publisher directly.
@@ -35,14 +35,14 @@ import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandbox
 import { emitContextConnectionsUpdated } from "../../runtime/src/infra/domain-events/publishers.js";
 import { createManualFoldSource } from "../../runtime/src/context-sources/store.js";
 import { DEFAULT_PROJECT_ID, PASSTHROUGH_AGENT_ID } from "../../runtime/src/projects/types.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { upsertFoldSource } from "../../runtime/src/context-sources/store.js";
 import {
   clearContextConnectionsServiceForTests,
   getContextConnectionsService,
 } from "../../runtime/src/context-connections/default-service.js";
 import { listSources } from "../../runtime/src/context-sources/service.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { setGlobalMemoryAccess, setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
 import {
   createProject,
@@ -50,7 +50,7 @@ import {
   listProjectsForEntity,
   setGlobalLink,
   setProjectLink,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 
 let directory: string;
 let previousStateDir: string | undefined;
@@ -58,22 +58,22 @@ let previousConfigPath: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "context-connections-default-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   // The agent roster comes from the registration authority, and an unreadable
   // one deliberately yields reserved system agents only, so main would not
   // exist. Without an explicit state dir this resolved against the developer's
   // own machine and passed or failed by accident of what was installed there.
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = join(directory, "openclaw.json");
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = join(directory, "1p.json");
   mkdirSync(join(directory, "agents", "main"), { recursive: true });
   writeFileSync(
     join(directory, "agents", "main", "agent.json"),
     `${JSON.stringify({ schemaVersion: 1, agent: { id: "main" } })}\n`,
   );
-  writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n");
+  writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, "{}\n");
   clearAgentProfileCache();
   // The wiring is a global singleton now, so a service built against an earlier
   // case's temp state dir would otherwise be handed to this one.
@@ -82,14 +82,14 @@ beforeEach(() => {
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   clearAgentProfileCache();
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
-  if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-  else process.env.EASY_CONFIG_PATH = previousConfigPath;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+  else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -139,7 +139,7 @@ function registerAgentFixture(
  *  notice a rewrite inside the same millisecond. */
 function writeConfig(): void {
   writeFileSync(
-    process.env.EASY_CONFIG_PATH!,
+    process.env.PLAYER_ONE_CONFIG_PATH!,
     `${JSON.stringify({
       agents: { list: [{ id: "main", name: "main" }, ...registeredAgents.values()] },
     })}\n`,
@@ -375,7 +375,7 @@ describe("context connections default adapter", () => {
  * The 24 cases in `context-connections.test.ts` drive the SERVICE against a
  * fixture, which proves the service and says nothing about the adapters that
  * bind it to the real stores. These cases drive `getContextConnectionsService()`
- * -- the default wiring -- against real `easy.db` / `orchestration.db` fixtures,
+ * -- the default wiring -- against real `1p.db` / `orchestration.db` fixtures,
  * so every translation the wiring performs is observable at the service surface
  * it feeds. They must read the same before and after the wiring moves into the
  * runtime.

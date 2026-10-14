@@ -21,7 +21,7 @@ All four are served by the runtime process on its own port, 18789 by default. `/
 
 `/ready` returns the full result (`ready`, `failing`, `uptimeMs`) only to a request that arrives directly from the loopback address or carries a valid bearer token. Anything else gets `{"ready":…}` and no detail. The check ignores four cases deliberately, because none of them should remove a healthy runtime from service: an unmanaged channel, a stale socket, a channel already in a terminal state, and a channel that is not running but has a restart pending. The result is cached for one second.
 
-The three probe-stage routes accept `GET` and `HEAD` only and answer anything else with 405 and an `Allow` header; `/health` accepts `GET`, answers `OPTIONS` with a 204 preflight, and rejects `HEAD` with 405. The route table is in `runtime/src/gateway/server-http.ts`; the warm-up handler is in `runtime/src/gateway/easy-auth-http.ts`.
+The three probe-stage routes accept `GET` and `HEAD` only and answer anything else with 405 and an `Allow` header; `/health` accepts `GET`, answers `OPTIONS` with a 204 preflight, and rejects `HEAD` with 405. The route table is in `runtime/src/gateway/server-http.ts`; the warm-up handler is in `runtime/src/gateway/player-one-auth-http.ts`.
 
 Over the WebSocket protocol there are three more. `health.ready` kicks warm-up if it is still idle and reports `ready`, `status`, `error`, `elapsedMs`, `uptime` and `memoryMB`. `health` returns the full channel and session snapshot, cached for a short interval unless you pass `probe: true` to force a live probe. `status` returns the summary, with sensitive detail only for a caller holding `operator.admin`.
 
@@ -34,7 +34,7 @@ If you are wiring a container platform, the three probes ask three different que
 
 The shipped image already carries a health check on `/health` with a 120 second start period, three retries and a 30 second interval. `docker inspect --format='{{.State.Health.Status}}' <container>` reads the result: `starting`, `healthy` or `unhealthy`. In Compose, a dependent service waits with `condition: service_healthy`.
 
-Two optional compatibility listeners exist for deployments that have not yet moved off their old ports, set by `EASY_COMPAT_PUBLIC_PORT` and `EASY_COMPAT_INTERNAL_PORT` (with `EASY_COMPAT_PUBLIC_HOST` defaulting to `0.0.0.0` and `EASY_COMPAT_INTERNAL_HOST` to `127.0.0.1`). They are extra listeners in the same process, not separate processes, and they serve only the Player One auth and health routes plus plugin `/internal/` routes. They never carry the WebSocket endpoint or the Control UI. The internal port must differ from the runtime port. New configuration should target 18789 directly.
+Two optional compatibility listeners exist for deployments that have not yet moved off their old ports, set by `PLAYER_ONE_COMPAT_PUBLIC_PORT` and `PLAYER_ONE_COMPAT_INTERNAL_PORT` (with `PLAYER_ONE_COMPAT_PUBLIC_HOST` defaulting to `0.0.0.0` and `PLAYER_ONE_COMPAT_INTERNAL_HOST` to `127.0.0.1`). They are extra listeners in the same process, not separate processes, and they serve only the Player One auth and health routes plus plugin `/internal/` routes. They never carry the WebSocket endpoint or the Control UI. The internal port must differ from the runtime port. New configuration should target 18789 directly.
 
 ## First checks
 
@@ -43,13 +43,13 @@ Work down this list. Each step tells you whether to stop or continue, and most f
 1. **Is the process alive?** `curl -fsS http://127.0.0.1:18789/healthz`. No answer means the process is not running or not listening, which is a service-manager question, not a runtime one. Check the unit or the container's restart history before anything else.
 2. **Has it finished warm-up?** `curl -sS http://127.0.0.1:18789/health` and read `status`. `starting` on a machine that has been up for minutes means warm-up is wedged; `unhealthy` carries the reason in `error`. Either way the `[warm-up]` lines in the log say what it was loading and how long it took, and `[warm-up] readiness held` names the boot steps readiness waited for. [Reading a boot](#reading-a-boot) below says where the rest of the time went.
 3. **Is it ready for channel traffic?** `curl -sS http://127.0.0.1:18789/ready` from the machine itself, so you get the `failing` array. A named channel is a channel fault, not a runtime fault: go to Admin > Communications (`/admin/channels`) and use that connection's **Test** and **Repair**.
-4. **Can a client connect?** `easy health` fetches the snapshot from the running runtime over the protocol, and `easy status --all` prints a read-only diagnosis you can paste into a report. If the endpoints answer but these do not, the fault is in the protocol path or its auth, not in the process. If the web UI is the thing that cannot connect, rule out the browser first: hard refresh, then a private window, then another device. A fault that follows the device is on the device.
+4. **Can a client connect?** `1p health` fetches the snapshot from the running runtime over the protocol, and `1p status --all` prints a read-only diagnosis you can paste into a report. If the endpoints answer but these do not, the fault is in the protocol path or its auth, not in the process. If the web UI is the thing that cannot connect, rule out the browser first: hard refresh, then a private window, then another device. A fault that follows the device is on the device.
 5. **Are the provider accounts healthy?** Chat failures classify themselves, and the class decides the fix. A rate limit or an exhausted quota is the provider answering, not a fault here: wait or move to a model on another provider. An expired sign-in needs a person on Admin > Providers (`/admin/providers`), where **Test** forces one real check. If every model on one provider fails at once, check that provider's status page before changing anything.
 6. **Is the machine under pressure?** Admin > Resources (`/admin/resources`) shows memory against the limit, CPU, and a per-disk storage breakdown, with a pressure pill reading ok, elevated, high or critical. The same reading is available to the assistant as `oc_resource_status`, and over the protocol as `system.resources.status`.
 7. **Are the services it depends on reachable?** Fold answers `/health` on port 3030 and the vector store sits behind it; the search indexer reads the runtime's own `/health` before its first reconcile, so a runtime that never goes healthy stalls indexing without any indexer fault. [Search deployment](search.md) covers the stack.
 8. **Read the log for the window.** See [Logs](#logs) below. Do it while the fault is fresh: the rolling files are pruned after roughly a day, and replacing a container loses them.
 
-`easy doctor` is disabled and will tell you so. Its checks and repairs assumed a single-tenant self-hosted machine and rewrote config, service units and state layout on that assumption, which damages an installation rather than repairing it. The one thing it still does is read-only: it lists files sitting where the layout says nothing should be.
+`1p doctor` is disabled and will tell you so. Its checks and repairs assumed a single-tenant self-hosted machine and rewrote config, service units and state layout on that assumption, which damages an installation rather than repairing it. The one thing it still does is read-only: it lists files sitting where the layout says nothing should be.
 
 ## Repair paths
 
@@ -74,9 +74,9 @@ Work down this list. Each step tells you whether to stop or continue, and most f
 
 **Vault key ring permissions.** If the key file is group or world readable, is owned by a different user than the runtime, or its directory is group or world writable, the runtime logs one error per problem naming the observed mode and the exact remedy, and then loads the key anyway so the installation keeps serving. The remedies are `chmod 600` on the file, `chown` to the runtime's user, and `chmod 700` on the directory; if `ls -l` shows a trailing `+`, an ACL is granting the extra access and `setfacl -b` clears it. Integrity problems are different and stay fatal: a symlink, extra hard links, a bad format or a bad size all refuse the key.
 
-Config is the one repair to treat as dangerous. A bad value can leave the runtime unable to start, and the web UI cannot fix it because the UI needs the runtime. Recovery then needs shell access to edit the file by hand. [Configuration](../runtime/configuration.md) covers `easy.json` and what validates.
+Config is the one repair to treat as dangerous. A bad value can leave the runtime unable to start, and the web UI cannot fix it because the UI needs the runtime. Recovery then needs shell access to edit the file by hand. [Configuration](../runtime/configuration.md) covers `1p.json` and what validates.
 
-`easy reset` and `easy uninstall` both remove data. Both take `--dry-run`, and both should be run that way first.
+`1p reset` and `1p uninstall` both remove data. Both take `--dry-run`, and both should be run that way first.
 
 ## Logs
 
@@ -112,7 +112,7 @@ The boot timing summary follows, once the boot settles and again when readiness 
 | `warm-up` | `catalogue-loaded` | The model catalogue loading; 0 when it had loaded before the listeners were up |
 | `boot-steps` | `ready` | Readiness waiting for the boot's own steps to close, capped at 60 s |
 
-All seven always print, in that order, and they add up to `ready`, the milliseconds from process start to the readiness marker; a phase not reached prints `-`. The next line, `[boot] boot-steps held by (top-level steps, ms inside the phase): ...`, names up to three top-level steps that kept `boot-steps` open, by their time inside it. Then `[core-boot] marks` lists every mark, and the span tables follow. Spans overlap, because the boot runs its steps side by side, so their walls add up to nothing: compare boots by the phases line. The full dataset, spans with their parents, marks and phases, is written as JSON to `easy-boot-timing.json` in the system temporary directory and overwritten on every boot. `EASY_BOOT_MARKS=1` also prints one `[core-boot]` line per mark as it is recorded.
+All seven always print, in that order, and they add up to `ready`, the milliseconds from process start to the readiness marker; a phase not reached prints `-`. The next line, `[boot] boot-steps held by (top-level steps, ms inside the phase): ...`, names up to three top-level steps that kept `boot-steps` open, by their time inside it. Then `[core-boot] marks` lists every mark, and the span tables follow. Spans overlap, because the boot runs its steps side by side, so their walls add up to nothing: compare boots by the phases line. The full dataset, spans with their parents, marks and phases, is written as JSON to `player-one-boot-timing.json` in the system temporary directory and overwritten on every boot. `PLAYER_ONE_BOOT_MARKS=1` also prints one `[core-boot]` line per mark as it is recorded.
 
 Where some work runs is deliberate. Superseded models leave the config pins and routing chains at the start of `plugins`, before the boot sequence, so no route resolves to one while the boot runs (v0.3.275); that work is on the critical path by design. Other work is kept out of the boot. The workspace and skill watchers walk their trees only after readiness is published and the event loop has gone quiet, each wait capped at 60 s and 15 s, because that walk competed with the steps readiness waits for (v0.3.268). The gateway's module graph, the `modules` phase, leaves out the WhatsApp client, the LINE and Slack web clients, the MCP client, the backup export and import code, JSZip and the sandbox browser bridge until first use, and compiles its protocol validators on their first call (v0.3.271); an installation that runs WhatsApp, LINE or Slack still loads that client when the channel starts.
 
@@ -127,7 +127,7 @@ Between the two, do not treat a severe symptom as proof of a platform fault. Fin
 ## Related
 
 - [Operating Player One](README.md), the index for this section.
-- [Configuration](../runtime/configuration.md), for `easy.json` and the environment.
+- [Configuration](../runtime/configuration.md), for `1p.json` and the environment.
 - [Health endpoints](../reference/health.md) and [Environment variables](../reference/environment.md), the reference pages.
 - [Anatomy of a tenant installation](../architecture/tenant-instance.md), for what lives on disk.
 - [Runtime overview](../runtime/README.md) and [Protocol and connection](../runtime/protocol.md), for the process and its RPC surface.

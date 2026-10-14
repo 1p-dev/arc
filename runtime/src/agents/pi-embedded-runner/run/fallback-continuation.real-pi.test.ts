@@ -273,12 +273,12 @@ describe("fallback continuation with the real Pi agent loop", () => {
       .map((candidate) => candidate.message);
     expect(messages).toHaveLength(3);
     expect(messages[0]).toMatchObject({ role: "user" });
-    expect(messages[0]).not.toHaveProperty("openclawSystem");
+    expect(messages[0]).not.toHaveProperty("playerOneSystem");
     expect(messages[1]).toBe(entry);
     expect(messages[1]).toMatchObject({
       role: "user",
       provenance: { kind: "internal_system" },
-      openclawSystem: { type: "model-fallback" },
+      playerOneSystem: { type: "model-fallback" },
     });
     expect(messages[2]).toMatchObject({ role: "assistant", stopReason: "stop" });
     expect(
@@ -469,7 +469,7 @@ describe("fallback continuation with the real Pi agent loop", () => {
     });
   });
 
-  it("hands a first-content stall to Easy fallback without Pi auto-retrying", async () => {
+  it("hands a first-content stall to Player One fallback without Pi auto-retrying", async () => {
     const baseStreamFn = vi.fn<StreamFn>((_model, _context, options) => {
       const stream = createAssistantMessageEventStream();
       stream.push({ type: "start", partial: stopMessage("") });
@@ -544,7 +544,7 @@ describe("fallback continuation with the real Pi agent loop", () => {
     expect(retryEvents).toEqual([]);
   });
 
-  it("hands a stream that goes silent after its first chunk to Easy fallback at five minutes (#778)", async () => {
+  it("hands a stream that goes silent after its first chunk to Player One fallback at five minutes (#778)", async () => {
     // Only the timers: the Pi session reads its resources through real I/O,
     // which a real setImmediate lets through while the clock stands still.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

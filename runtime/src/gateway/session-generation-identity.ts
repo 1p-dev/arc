@@ -21,7 +21,7 @@ export type SessionGenerationIdentity = {
   agentId: string;
   storePath: string;
   sessionFile?: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
   transcriptPath: string;
 };
 
@@ -31,7 +31,7 @@ export function resolveSessionGenerationIdentity(params: {
   agentId: string;
   storePath: string;
   sessionFile?: string;
-  easySessionVersion?: number;
+  playerOneSessionVersion?: number;
 }): SessionGenerationIdentity {
   const transcriptPath = resolveSessionFilePath(
     params.sessionId,
@@ -162,7 +162,7 @@ export function ensureSessionTranscriptIdentityFile(
       fs.mkdirSync(path.dirname(identity.transcriptPath), { recursive: true });
       const header = createSessionTranscriptHeader({
         sessionId: identity.sessionId,
-        easySessionVersion: identity.easySessionVersion,
+        playerOneSessionVersion: identity.playerOneSessionVersion,
       });
       fs.writeFileSync(identity.transcriptPath, `${JSON.stringify(header)}\n`, {
         encoding: "utf-8",

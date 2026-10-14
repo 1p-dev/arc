@@ -135,7 +135,7 @@ function durableRow(seq: number): Row {
   return {
     role: "assistant",
     content: `row ${seq}`,
-    __openclaw: { id: `row-${seq}`, seq },
+    __playerOne: { id: `row-${seq}`, seq },
   };
 }
 
@@ -226,7 +226,7 @@ describe("a non-empty thread is unaffected", () => {
         message: {
           role: "assistant",
           content: "row 2",
-          __openclaw: { id: "row-2", seq: 2 },
+          __playerOne: { id: "row-2", seq: 2 },
         },
       });
       await Promise.resolve();

@@ -155,16 +155,16 @@ describe("resource status gateway memory attribution", () => {
     expect(readGatewayMemoryPayload()).toBeUndefined();
   });
 
-  it("tells the caller that shedding agent work cannot reclaim Easy's own memory", () => {
+  it("tells the caller that shedding agent work cannot reclaim Player One's own memory", () => {
     const base = withGateway();
     setResourceMonitorSnapshotForTests({
       ...base,
       state: "high",
-      topProcesses: [{ pid: process.pid, ppid: 1, name: "easy-gateway", rssBytes: 2210 * MIB }],
+      topProcesses: [{ pid: process.pid, ppid: 1, name: "player-one-gateway", rssBytes: 2210 * MIB }],
     });
 
     const recommendation = (buildResourceStatusPayload(Date.now()) as { recommendation: string }).recommendation;
-    expect(recommendation).toContain("Easy itself");
+    expect(recommendation).toContain("Player One itself");
     expect(recommendation).toContain("will not reclaim it");
   });
 
@@ -177,7 +177,7 @@ describe("resource status gateway memory attribution", () => {
 
     const recommendation = (buildResourceStatusPayload(Date.now()) as { recommendation: string }).recommendation;
     expect(recommendation).toContain("chrome");
-    expect(recommendation).not.toContain("Easy itself");
+    expect(recommendation).not.toContain("Player One itself");
   });
 });
 
@@ -223,7 +223,7 @@ describe("resource status browser ownership", () => {
     const managedRoot = path.join(CONFIG_DIR, "browser");
     const liveDir = path.join(managedRoot, "client-one", "user-data");
     const orphanDir = path.join(managedRoot, "orphaned", "user-data");
-    const easyDir = path.join(managedRoot, "openclaw", "user-data");
+    const playerOneDir = path.join(managedRoot, "openclaw", "user-data");
     const unconfiguredDir = path.join(managedRoot, "unconfigured", "user-data");
     const externalDir = path.resolve(CONFIG_DIR, "..", "external-browser", "user-data");
     resourceStatusTesting.setBrowserDepsForTest({
@@ -285,7 +285,7 @@ describe("resource status browser ownership", () => {
       readBrowserProcessTable: (() => [
         { pid: 102, cmdline: ["chromium", `--user-data-dir=${liveDir}`] },
         { pid: 103, cmdline: ["chromium", `--user-data-dir=${orphanDir}`] },
-        { pid: 104, cmdline: ["chromium", `--user-data-dir=${easyDir}`] },
+        { pid: 104, cmdline: ["chromium", `--user-data-dir=${playerOneDir}`] },
         { pid: 105, cmdline: ["chromium", `--user-data-dir=${externalDir}`] },
         { pid: 106, cmdline: ["chromium", `--user-data-dir=${unconfiguredDir}`] },
         { pid: 108, cmdline: ["node", "helper.js", `--user-data-dir=${orphanDir}`] },
@@ -544,10 +544,10 @@ describe("resource status disk attribution (#918)", () => {
         {
           mounts: [
             diskMount("/data/state", "state", 50 * 1024, 30 * 1024),
-            diskMount("/home/node/.openclaw/workspace", "workspace", 100 * 1024, 40 * 1024),
+            diskMount("/home/node/.1p/workspace", "workspace", 100 * 1024, 40 * 1024),
           ],
           attribution: [
-            diskRow("workspace", "/home/node/.openclaw/workspace", 25 * 1024, { truncated: true }),
+            diskRow("workspace", "/home/node/.1p/workspace", 25 * 1024, { truncated: true }),
             diskRow("sessions", "/data/state/agents", 15 * 1024),
           ],
           attributionAtMs: nowMs - 1_000,
@@ -576,12 +576,12 @@ describe("resource status disk attribution (#918)", () => {
         {
           mounts: [
             diskMount("/data/state", "state", 20 * 1024, 10 * 1024),
-            diskMount("/home/node/.openclaw/workspace", "workspace", 10 * 1024, 8 * 1024),
+            diskMount("/home/node/.1p/workspace", "workspace", 10 * 1024, 8 * 1024),
           ],
           attribution: [
             diskRow("media", "/data/state/media", 4096),
             diskRow("other", "", 5120),
-            diskRow("workspace", "/home/node/.openclaw/workspace", 1536),
+            diskRow("workspace", "/home/node/.1p/workspace", 1536),
           ],
           attributionAtMs: nowMs - 1_000,
         },

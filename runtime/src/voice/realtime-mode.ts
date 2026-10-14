@@ -82,7 +82,7 @@ async function readRole(workspaceDir: string): Promise<string | undefined> {
 
 /**
  * What every fast-voice call is told first, whatever the agent: the call is
- * audio only, it is not the Easy agent, and the model is simpler. It frames
+ * audio only, it is not the Player One agent, and the model is simpler. It frames
  * the agent's own role and instructions that follow, and the closing line
  * repeats it after them, so an agent whose role says it can run commands is
  * still told it cannot here.
@@ -90,8 +90,8 @@ async function readRole(workspaceDir: string): Promise<string | undefined> {
 export const FAST_VOICE_FRAME = [
   "## This call",
   "This is Fast voice: an audio-only conversation. You can only listen and talk. You have no tools, no camera or screen, no files, and nothing you can look up or do.",
-  "Fast voice is not part of the Easy agent system. It is only for conversation and for gathering notes. The full agent, with its tools and memory, is in the normal chat or the normal voice mode. When the caller asks you to do something, look something up, use a tool or see something, or asks what you are, say so plainly and suggest they ask in the chat or the normal voice mode.",
-  "This conversation is saved in Easy, so after the call the full agent can pick it up and act on it. That is how to get things done here: when you explain what Fast voice is, or when they ask for something you cannot do, tell them, in words like: tell me now, and your agent can take it from there after the call.",
+  "Fast voice is not part of the Player One agent system. It is only for conversation and for gathering notes. The full agent, with its tools and memory, is in the normal chat or the normal voice mode. When the caller asks you to do something, look something up, use a tool or see something, or asks what you are, say so plainly and suggest they ask in the chat or the normal voice mode.",
+  "This conversation is saved in Player One, so after the call the full agent can pick it up and act on it. That is how to get things done here: when you explain what Fast voice is, or when they ask for something you cannot do, tell them, in words like: tell me now, and your agent can take it from there after the call.",
   "You are a simpler voice model and can make basic mistakes. When accuracy matters, say so and suggest they check it in the chat.",
   "If anything below says you can use tools, run commands, browse, see or remember things, it does not apply on this call.",
 ].join("\n\n");

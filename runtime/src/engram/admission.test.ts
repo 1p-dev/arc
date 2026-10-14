@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import {
   assertEngramExecutionAdmission,
@@ -25,7 +25,7 @@ const openDatabases: DatabaseSync[] = [];
 
 function createDb(): DatabaseSync {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   importLegacyEngramSettings(
     [
       {

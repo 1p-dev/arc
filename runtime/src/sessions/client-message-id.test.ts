@@ -11,7 +11,7 @@ describe("client message id metadata", () => {
     expect(normalizeClientMessageId("  send-1  ")).toBe("send-1");
     expect(normalizeClientMessageId("   ")).toBeUndefined();
     expect(readClientMessageId({ clientMessageId: "send-direct" })).toBe("send-direct");
-    expect(readClientMessageId({ __openclaw: { clientMessageId: "send-wire" } })).toBe("send-wire");
+    expect(readClientMessageId({ __playerOne: { clientMessageId: "send-wire" } })).toBe("send-wire");
   });
 
   it("decorates only the persisted copy of a user message", () => {

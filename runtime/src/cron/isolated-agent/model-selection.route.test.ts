@@ -11,11 +11,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveCronModelSelection } from "./model-selection.js";
 
-const A = "easy-dev-fake/echo-32k";
-const B = "easy-dev-fake/echo-64k";
+const A = "player-one-dev-fake/echo-32k";
+const B = "player-one-dev-fake/echo-64k";
 
 afterEach(() => {
   setRoutingDbPathForTests(null);
@@ -35,8 +35,8 @@ describe("resolveCronModelSelection carries the route", () => {
     freshStore();
     writeRoutingTable({ default: { models: [`${A}[low]`, `${B}[medium]`] } });
     const result = await resolveCronModelSelection({
-      cfg: {} as EasyConfig,
-      cfgWithAgentDefaults: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
+      cfgWithAgentDefaults: {} as PlayerOneConfig,
       sessionEntry: {},
       payload: { kind: "agentTurn", message: "digest" } as never,
       isGmailHook: false,
@@ -54,8 +54,8 @@ describe("resolveCronModelSelection carries the route", () => {
     freshStore();
     writeRoutingTable({ default: { models: [A] } });
     const result = await resolveCronModelSelection({
-      cfg: {} as EasyConfig,
-      cfgWithAgentDefaults: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
+      cfgWithAgentDefaults: {} as PlayerOneConfig,
       sessionEntry: {},
       payload: { kind: "agentTurn", message: "digest" } as never,
       isGmailHook: false,

@@ -5,8 +5,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { captureEnv } from "../test-utils/env.js";
 import type { UpdateCheckResult } from "./update-check.js";
 
-vi.mock("./easy-root.js", () => ({
-  resolveEasyPackageRoot: vi.fn(),
+vi.mock("./player-one-root.js", () => ({
+  resolvePlayerOnePackageRoot: vi.fn(),
 }));
 
 vi.mock("./update-check.js", async () => {
@@ -45,7 +45,7 @@ describe("update-startup", () => {
   let tempDir: string;
   let envSnapshot: ReturnType<typeof captureEnv>;
 
-  let resolveEasyPackageRoot: (typeof import("./easy-root.js"))["resolveEasyPackageRoot"];
+  let resolvePlayerOnePackageRoot: (typeof import("./player-one-root.js"))["resolvePlayerOnePackageRoot"];
   let checkUpdateStatus: (typeof import("./update-check.js"))["checkUpdateStatus"];
   let resolveNpmChannelTag: (typeof import("./update-check.js"))["resolveNpmChannelTag"];
   let runCommandWithTimeout: (typeof import("../process/exec.js"))["runCommandWithTimeout"];
@@ -56,7 +56,7 @@ describe("update-startup", () => {
   let loaded = false;
 
   beforeAll(async () => {
-    suiteRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-update-check-suite-"));
+    suiteRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-update-check-suite-"));
   });
 
   beforeEach(async () => {
@@ -64,8 +64,8 @@ describe("update-startup", () => {
     vi.setSystemTime(new Date("2026-01-17T10:00:00Z"));
     tempDir = path.join(suiteRoot, `case-${++suiteCase}`);
     await fs.mkdir(tempDir);
-    envSnapshot = captureEnv(["EASY_STATE_DIR", "NODE_ENV", "VITEST"]);
-    process.env.EASY_STATE_DIR = tempDir;
+    envSnapshot = captureEnv(["PLAYER_ONE_STATE_DIR", "NODE_ENV", "VITEST"]);
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
 
     process.env.NODE_ENV = "test";
 
@@ -74,14 +74,14 @@ describe("update-startup", () => {
 
     // Perf: load mocked modules once (after timers/env are set up).
     if (!loaded) {
-      ({ resolveEasyPackageRoot } = await import("./easy-root.js"));
+      ({ resolvePlayerOnePackageRoot } = await import("./player-one-root.js"));
       ({ checkUpdateStatus, resolveNpmChannelTag } = await import("./update-check.js"));
       ({ runCommandWithTimeout } = await import("../process/exec.js"));
       ({ runGatewayUpdateCheck, scheduleGatewayUpdateCheck, getUpdateAvailable, resetUpdateAvailableStateForTest } =
         await import("./update-startup.js"));
       loaded = true;
     }
-    vi.mocked(resolveEasyPackageRoot).mockClear();
+    vi.mocked(resolvePlayerOnePackageRoot).mockClear();
     vi.mocked(checkUpdateStatus).mockClear();
     vi.mocked(resolveNpmChannelTag).mockClear();
     vi.mocked(runCommandWithTimeout).mockClear();
@@ -108,9 +108,9 @@ describe("update-startup", () => {
   }
 
   function mockPackageInstallStatus() {
-    vi.mocked(resolveEasyPackageRoot).mockResolvedValue("/opt/openclaw");
+    vi.mocked(resolvePlayerOnePackageRoot).mockResolvedValue("/opt/player-one");
     vi.mocked(checkUpdateStatus).mockResolvedValue({
-      root: "/opt/openclaw",
+      root: "/opt/player-one",
       installKind: "package",
       packageManager: "npm",
     } satisfies UpdateCheckResult);
@@ -325,7 +325,7 @@ describe("update-startup", () => {
     expect(runAutoUpdate).toHaveBeenCalledWith({
       channel: "stable",
       timeoutMs: 45 * 60 * 1000,
-      root: "/opt/openclaw",
+      root: "/opt/player-one",
     });
   });
 
@@ -342,7 +342,7 @@ describe("update-startup", () => {
     expect(runAutoUpdate).toHaveBeenCalledWith({
       channel: "beta",
       timeoutMs: 45 * 60 * 1000,
-      root: "/opt/openclaw",
+      root: "/opt/player-one",
     });
   });
 
@@ -371,7 +371,7 @@ describe("update-startup", () => {
     });
 
     const originalArgv = process.argv.slice();
-    process.argv = [process.execPath, "/opt/openclaw/dist/entry.js"];
+    process.argv = [process.execPath, "/opt/player-one/dist/entry.js"];
     try {
       await runAutoUpdateCheckWithDefaults({
         cfg: createBetaAutoUpdateConfig(),
@@ -381,7 +381,7 @@ describe("update-startup", () => {
     }
 
     expect(runCommandWithTimeout).toHaveBeenCalledWith(
-      [process.execPath, "/opt/openclaw/dist/entry.js", "update", "--yes", "--channel", "beta", "--json"],
+      [process.execPath, "/opt/player-one/dist/entry.js", "update", "--yes", "--channel", "beta", "--json"],
       expect.objectContaining({
         timeoutMs: 45 * 60 * 1000,
       }),

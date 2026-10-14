@@ -1,8 +1,8 @@
 import { GatewayIntents, GatewayPlugin } from "@buape/carbon/gateway";
 import type { APIGatewayBotInfo } from "discord-api-types/v10";
-import type { DiscordAccountConfig } from "easy/plugin-sdk/config-runtime";
-import { danger } from "easy/plugin-sdk/runtime-env";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import type { DiscordAccountConfig } from "player-one/plugin-sdk/config-runtime";
+import { danger } from "player-one/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { HttpsProxyAgent } from "https-proxy-agent";
 import { ProxyAgent, fetch as undiciFetch } from "undici";
 import WebSocket from "ws";
@@ -20,7 +20,7 @@ type DiscordGatewayFetch = (input: string, init?: DiscordGatewayFetchInit) => Pr
 type DiscordGatewayMetadataError = Error & { transient?: boolean };
 
 export function resolveDiscordGatewayIntents(
-  intentsConfig?: import("easy/plugin-sdk/config-runtime").DiscordIntentsConfig,
+  intentsConfig?: import("player-one/plugin-sdk/config-runtime").DiscordIntentsConfig,
 ): number {
   let intents =
     GatewayIntents.Guilds |

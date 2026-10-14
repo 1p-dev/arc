@@ -1,5 +1,5 @@
 /**
- * The peer's stream frames read into Easy's inbound events.
+ * The peer's stream frames read into Player One's inbound events.
  *
  * THE CASE THAT BITES is `a payload case this build does not know is a
  * refusal`: put a `default:` in that switch that falls through to the message

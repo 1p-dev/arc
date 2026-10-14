@@ -1,10 +1,10 @@
 // The auth single-store auto-detects ON from the dev box's real
-// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
 // reads and writes the canonical HOME store: seeded profiles never resolve and
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -62,14 +62,14 @@ async function expectBedrockAuthSource(params: { env: Record<string, string | un
 
 describe("getApiKeyForModel", () => {
   it("migrates legacy oauth.json and persists it on the first locked mutation", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-oauth-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-oauth-"));
 
     try {
       const agentDir = path.join(tempDir, "agent");
       await withEnvAsync(
         {
-          EASY_STATE_DIR: tempDir,
-          EASY_AGENT_DIR: agentDir,
+          PLAYER_ONE_STATE_DIR: tempDir,
+          PLAYER_ONE_AGENT_DIR: agentDir,
           PI_CODING_AGENT_DIR: agentDir,
         },
         async () => {
@@ -87,7 +87,7 @@ describe("getApiKeyForModel", () => {
             api: "openai-codex-responses",
           } as Model<Api>;
 
-          const store = ensureAuthProfileStore(process.env.EASY_AGENT_DIR, {
+          const store = ensureAuthProfileStore(process.env.PLAYER_ONE_AGENT_DIR, {
             allowKeychainPrompt: false,
           });
           const apiKey = await getApiKeyForModel({
@@ -103,7 +103,7 @@ describe("getApiKeyForModel", () => {
               },
             },
             store,
-            agentDir: process.env.EASY_AGENT_DIR,
+            agentDir: process.env.PLAYER_ONE_AGENT_DIR,
           });
           expect(apiKey.apiKey).toBe(oauthFixture.access);
 
@@ -115,7 +115,7 @@ describe("getApiKeyForModel", () => {
             store,
             provider: "openai-codex",
             profileId: "openai-codex:default",
-            agentDir: process.env.EASY_AGENT_DIR,
+            agentDir: process.env.PLAYER_ONE_AGENT_DIR,
           });
 
           const authProfiles = await fs.readFile(path.join(tempDir, "agent", "auth-profiles.json"), "utf8");
@@ -136,15 +136,15 @@ describe("getApiKeyForModel", () => {
   });
 
   it("suggests openai-codex when only Codex OAuth is configured", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-auth-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-auth-"));
 
     try {
       const agentDir = path.join(tempDir, "agent");
       await withEnvAsync(
         {
           OPENAI_API_KEY: undefined,
-          EASY_STATE_DIR: tempDir,
-          EASY_AGENT_DIR: agentDir,
+          PLAYER_ONE_STATE_DIR: tempDir,
+          PLAYER_ONE_AGENT_DIR: agentDir,
           PI_CODING_AGENT_DIR: agentDir,
         },
         async () => {
@@ -536,7 +536,7 @@ describe("getApiKeyForModel", () => {
   });
 
   it("resolveEnvApiKey('anthropic-vertex') accepts GOOGLE_APPLICATION_CREDENTIALS with project_id", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-adc-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-adc-"));
     const credentialsPath = path.join(tempDir, "adc.json");
     await fs.writeFile(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
 
@@ -553,7 +553,7 @@ describe("getApiKeyForModel", () => {
   });
 
   it("resolveEnvApiKey('anthropic-vertex') accepts GOOGLE_APPLICATION_CREDENTIALS without a local project field", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-adc-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-adc-"));
     const credentialsPath = path.join(tempDir, "adc.json");
     await fs.writeFile(credentialsPath, "{}", "utf8");
 

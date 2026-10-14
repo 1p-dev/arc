@@ -58,8 +58,8 @@ function capture(overrides: Partial<TestHarnessCapture> & { id: string }): TestH
     protocol: "openai-chat",
     method: "POST",
     path: "/v1/chat/completions",
-    headers: { authorization: "Bearer easy-test-harness-local", "x-easy-harness-session": KEY },
-    rawHeaders: ["authorization", "Bearer easy-test-harness-local"],
+    headers: { authorization: "Bearer player-one-test-harness-local", "x-player-one-harness-session": KEY },
+    rawHeaders: ["authorization", "Bearer player-one-test-harness-local"],
     rawBody: JSON.stringify(body),
     estimatedInputTokens: 12,
     ...overrides,
@@ -181,9 +181,9 @@ describe("sessions.harnessRequests.read", () => {
 
     // The control: the harness correlation header IS returned, so an empty
     // header map would not be what proves the redaction ran.
-    expect(request.headers["x-easy-harness-session"]).toBe(KEY);
+    expect(request.headers["x-player-one-harness-session"]).toBe(KEY);
     expect(request.headers.authorization).toBeUndefined();
-    expect(JSON.stringify(request)).not.toContain("easy-test-harness-local");
+    expect(JSON.stringify(request)).not.toContain("player-one-test-harness-local");
   });
 
   it("reads Responses input_text blocks as text rather than as nameless parts", async () => {

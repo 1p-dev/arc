@@ -4,7 +4,7 @@ description: "The Jobs area (/jobs and a job's detail): background multi-agent w
 tags: [jobs, job, background, multi-agent, coordinator, workers, team, tasks, plan, files, messages, activity, follow, stop, resume, close, archive, stalled, needs-input, paused, job-list, inspect]
 parent: ui-assistant
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9F0"
 disable-model-invocation: true
 ---

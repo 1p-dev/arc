@@ -3,7 +3,7 @@ name: shakedown-jobs
 parent: shakedown
 description: Deep-dive shakedown probes for jobs, coordinators, workers and team chat. Load when the shakedown's Jobs or Team chat lane came back red or unclear, or when recent change landed in orchestration.
 metadata:
-  easy:
+  player-one:
     emoji: "🎯"
     always: false
 disable-model-invocation: true

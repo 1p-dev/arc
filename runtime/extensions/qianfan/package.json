@@ -1,10 +1,10 @@
 {
-  "name": "@openclaw/qianfan-provider",
+  "name": "@player-one/qianfan-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Easy Qianfan provider plugin",
+  "description": "Player One Qianfan provider plugin",
   "type": "module",
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ]

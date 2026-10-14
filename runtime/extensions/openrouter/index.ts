@@ -1,12 +1,12 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { definePluginEntry, type ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
-import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth-api-key";
-import { applyXaiModelCompat } from "easy/plugin-sdk/provider-models";
+import { definePluginEntry, type ProviderRuntimeModel } from "player-one/plugin-sdk/plugin-entry";
+import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth-api-key";
+import { applyXaiModelCompat } from "player-one/plugin-sdk/provider-models";
 import {
   createOpenRouterSystemCacheWrapper,
   createOpenRouterWrapper,
   isProxyReasoningUnsupported,
-} from "easy/plugin-sdk/provider-stream";
+} from "player-one/plugin-sdk/provider-stream";
 import { applyOpenrouterConfig, openrouterDefaultModelRef } from "./onboard.js";
 import { buildOpenrouterProvider, OPENROUTER_PROVIDER_ID } from "./provider-catalog.js";
 

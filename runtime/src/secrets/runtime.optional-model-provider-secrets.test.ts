@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 vi.mock("../plugins/web-search-providers.js", () => ({
   resolveBundledPluginWebSearchProviders: () => [],
@@ -11,7 +11,7 @@ vi.mock("../plugins/web-search-providers.runtime.js", () => ({
 
 import { clearSecretsRuntimeSnapshot, prepareSecretsRuntimeSnapshot } from "./runtime.js";
 
-const asConfig = (value: unknown): EasyConfig => value as EasyConfig;
+const asConfig = (value: unknown): PlayerOneConfig => value as PlayerOneConfig;
 const emptyAuthStore = (): AuthProfileStore => ({ version: 1, profiles: {} });
 const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
 const MODEL_PROVIDER_DEGRADED = "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED";

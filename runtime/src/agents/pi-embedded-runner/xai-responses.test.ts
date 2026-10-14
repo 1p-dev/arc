@@ -33,7 +33,7 @@ describe("prompt-cache fields on a Responses request", () => {
   function patchedPayload(target: Model<Api>): Record<string, unknown> {
     const payload: Record<string, unknown> = {
       input: [],
-      prompt_cache_key: "easy-agent-key",
+      prompt_cache_key: "player-one-agent-key",
       prompt_cache_retention: "24h",
     };
     const base: StreamFn = (m, _context, options) => {
@@ -46,7 +46,7 @@ describe("prompt-cache fields on a Responses request", () => {
 
   it("keeps the key for xAI and drops the retention it does not document", () => {
     const payload = patchedPayload(model("xai", "openai-responses", "https://api.x.ai/v1"));
-    expect(payload.prompt_cache_key).toBe("easy-agent-key");
+    expect(payload.prompt_cache_key).toBe("player-one-agent-key");
     expect(payload).not.toHaveProperty("prompt_cache_retention");
   });
 
@@ -56,7 +56,7 @@ describe("prompt-cache fields on a Responses request", () => {
     expect(other).not.toHaveProperty("prompt_cache_retention");
 
     const openai = patchedPayload(model("openai", "openai-responses", "https://api.openai.com/v1"));
-    expect(openai.prompt_cache_key).toBe("easy-agent-key");
+    expect(openai.prompt_cache_key).toBe("player-one-agent-key");
     expect(openai.prompt_cache_retention).toBe("24h");
   });
 });

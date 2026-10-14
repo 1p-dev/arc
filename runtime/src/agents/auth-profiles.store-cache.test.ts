@@ -1,10 +1,10 @@
 // The auth single-store auto-detects ON from the dev box's real
-// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
 // reads and writes the canonical HOME store: seeded profiles never resolve and
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import fs from "node:fs";
 import os from "node:os";
@@ -31,11 +31,11 @@ describe("auth profile store cache", () => {
   });
 
   it("reuses the synced auth store while auth-profiles.json is unchanged", () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-store-cache-"));
-    const previousAgentDir = process.env.EASY_AGENT_DIR;
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-auth-store-cache-"));
+    const previousAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
     try {
-      process.env.EASY_AGENT_DIR = agentDir;
+      process.env.PLAYER_ONE_AGENT_DIR = agentDir;
       process.env.PI_CODING_AGENT_DIR = agentDir;
       fs.writeFileSync(
         path.join(agentDir, "auth-profiles.json"),
@@ -62,9 +62,9 @@ describe("auth profile store cache", () => {
       expect(mocks.syncExternalCliCredentials).toHaveBeenCalledTimes(1);
     } finally {
       if (previousAgentDir === undefined) {
-        delete process.env.EASY_AGENT_DIR;
+        delete process.env.PLAYER_ONE_AGENT_DIR;
       } else {
-        process.env.EASY_AGENT_DIR = previousAgentDir;
+        process.env.PLAYER_ONE_AGENT_DIR = previousAgentDir;
       }
       if (previousPiAgentDir === undefined) {
         delete process.env.PI_CODING_AGENT_DIR;
@@ -76,11 +76,11 @@ describe("auth profile store cache", () => {
   });
 
   it("refreshes the cached auth store after auth-profiles.json changes", async () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-store-refresh-"));
-    const previousAgentDir = process.env.EASY_AGENT_DIR;
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-auth-store-refresh-"));
+    const previousAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
     try {
-      process.env.EASY_AGENT_DIR = agentDir;
+      process.env.PLAYER_ONE_AGENT_DIR = agentDir;
       process.env.PI_CODING_AGENT_DIR = agentDir;
       const authPath = path.join(agentDir, "auth-profiles.json");
       fs.writeFileSync(
@@ -133,9 +133,9 @@ describe("auth profile store cache", () => {
       });
     } finally {
       if (previousAgentDir === undefined) {
-        delete process.env.EASY_AGENT_DIR;
+        delete process.env.PLAYER_ONE_AGENT_DIR;
       } else {
-        process.env.EASY_AGENT_DIR = previousAgentDir;
+        process.env.PLAYER_ONE_AGENT_DIR = previousAgentDir;
       }
       if (previousPiAgentDir === undefined) {
         delete process.env.PI_CODING_AGENT_DIR;
@@ -147,8 +147,8 @@ describe("auth profile store cache", () => {
   });
 
   it("re-syncs external CLI credentials after the cache ttl when auth-profiles.json is absent", () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-store-missing-"));
-    const previousAgentDir = process.env.EASY_AGENT_DIR;
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-auth-store-missing-"));
+    const previousAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-03-21T15:00:00.000Z"));
@@ -165,7 +165,7 @@ describe("auth profile store cache", () => {
       return true;
     });
     try {
-      process.env.EASY_AGENT_DIR = agentDir;
+      process.env.PLAYER_ONE_AGENT_DIR = agentDir;
       process.env.PI_CODING_AGENT_DIR = agentDir;
 
       const first = ensureAuthProfileStore(agentDir);
@@ -183,9 +183,9 @@ describe("auth profile store cache", () => {
       expect(third.profiles["openai-codex:default"]).toMatchObject({ access: "access-2" });
     } finally {
       if (previousAgentDir === undefined) {
-        delete process.env.EASY_AGENT_DIR;
+        delete process.env.PLAYER_ONE_AGENT_DIR;
       } else {
-        process.env.EASY_AGENT_DIR = previousAgentDir;
+        process.env.PLAYER_ONE_AGENT_DIR = previousAgentDir;
       }
       if (previousPiAgentDir === undefined) {
         delete process.env.PI_CODING_AGENT_DIR;

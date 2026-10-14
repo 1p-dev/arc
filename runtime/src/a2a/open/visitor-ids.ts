@@ -15,7 +15,7 @@
  *
  * THE DISCRIMINANT IS IN THE KEY, and it is 256 bits. The design rejected a
  * per-conversation secret the client presents, by name, because it is an
- * Easy-specific requirement on the caller and a client built from the published
+ * Player One-specific requirement on the caller and a client built from the published
  * specification alone would not know to send it. A second 256-bit secret beside
  * a 256-bit id would also double the bits and not the security: both ride the
  * same request through the same proxy and leak through the same holes. A2A
@@ -27,7 +27,7 @@
  * holds `peer_context_id` in the clear, correctly, because on the paired route
  * it is not a secret: it is a name the peer chose and sends every time. Here it
  * is the whole capability, so storing it in the clear would make a backup, a
- * support dump or easy.db on the PVC a hijack kit for every live conversation on
+ * support dump or 1p.db on the PVC a hijack kit for every live conversation on
  * the link. So for an OPEN row the column holds the SHA-256 of the id and the
  * plaintext exists only in the request being served and its answer.
  *
@@ -136,7 +136,7 @@ const TASK_ID_SEPARATOR = ".";
  * of this design, that "a leaked task id alone does not admit", is WITHDRAWN
  * (`{a80}`, 2026-09-21): on this endpoint both ids are BEARER CAPABILITIES, and
  * whoever holds a visitor's task id is that visitor. That is what "no
- * Easy-specific requirement on the caller" costs.
+ * Player One-specific requirement on the caller" costs.
  *
  * AND NO STORAGE TRICK BUYS IT BACK, which an earlier draft of this comment got
  * wrong. It said a stronger property was available and unbuilt: encrypt the

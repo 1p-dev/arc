@@ -13,7 +13,7 @@ describe("persistFailedUserTurn", () => {
   });
 
   it("writes an idempotent user turn into a new or empty transcript", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-failed-turn-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-failed-turn-"));
     tempDirs.push(dir);
     const sessionFile = path.join(dir, "session.jsonl");
     await fs.writeFile(sessionFile, "", "utf8");
@@ -49,7 +49,7 @@ describe("persistFailedUserTurn", () => {
         content: unknown;
         provenance?: { kind?: string };
         idempotencyKey?: string;
-        openclawSystem?: Record<string, unknown>;
+        playerOneSystem?: Record<string, unknown>;
       };
     }>;
 
@@ -70,7 +70,7 @@ describe("persistFailedUserTurn", () => {
       role: "user",
       provenance: { kind: "internal_system" },
       idempotencyKey: "run-1:system-error",
-      openclawSystem: {
+      playerOneSystem: {
         type: "run-incomplete",
         severity: "warn",
         data: { runId: "run-1" },
@@ -79,7 +79,7 @@ describe("persistFailedUserTurn", () => {
   });
 
   it("re-proves the generation under the transcript lock before recreating a reset file", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-failed-turn-reset-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-failed-turn-reset-"));
     tempDirs.push(dir);
     const sessionFile = path.join(dir, "generation-a.jsonl");
     const archivedFile = path.join(dir, "generation-a.archived.jsonl");

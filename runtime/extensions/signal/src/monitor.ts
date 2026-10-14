@@ -1,21 +1,21 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { SignalReactionNotificationMode } from "easy/plugin-sdk/config-runtime";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { SignalReactionNotificationMode } from "player-one/plugin-sdk/config-runtime";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   resolveAllowlistProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
   warnMissingProviderGroupPolicyFallbackOnce,
-} from "easy/plugin-sdk/config-runtime";
-import type { BackoffPolicy } from "easy/plugin-sdk/infra-runtime";
-import { waitForTransportReady } from "easy/plugin-sdk/infra-runtime";
-import { saveMediaBuffer } from "easy/plugin-sdk/media-runtime";
-import { DEFAULT_GROUP_HISTORY_LIMIT, type HistoryEntry } from "easy/plugin-sdk/reply-history";
-import { deliverTextOrMediaReply, resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
-import { chunkTextWithMode, resolveChunkMode, resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
-import { createNonExitingRuntime, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
-import { normalizeStringEntries } from "easy/plugin-sdk/text-runtime";
-import { normalizeE164 } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/config-runtime";
+import type { BackoffPolicy } from "player-one/plugin-sdk/infra-runtime";
+import { waitForTransportReady } from "player-one/plugin-sdk/infra-runtime";
+import { saveMediaBuffer } from "player-one/plugin-sdk/media-runtime";
+import { DEFAULT_GROUP_HISTORY_LIMIT, type HistoryEntry } from "player-one/plugin-sdk/reply-history";
+import { deliverTextOrMediaReply, resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
+import { chunkTextWithMode, resolveChunkMode, resolveTextChunkLimit } from "player-one/plugin-sdk/reply-runtime";
+import { createNonExitingRuntime, type RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { normalizeStringEntries } from "player-one/plugin-sdk/text-runtime";
+import { normalizeE164 } from "player-one/plugin-sdk/text-runtime";
 import { resolveSignalAccount } from "./accounts.js";
 import { signalCheck, signalRpcRequest } from "./client.js";
 import { formatSignalDaemonExit, spawnSignalDaemon, type SignalDaemonHandle } from "./daemon.js";
@@ -30,7 +30,7 @@ export type MonitorSignalOpts = {
   abortSignal?: AbortSignal;
   account?: string;
   accountId?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   baseUrl?: string;
   autoStart?: boolean;
   startupTimeoutMs?: number;

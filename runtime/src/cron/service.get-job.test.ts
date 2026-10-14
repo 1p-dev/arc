@@ -3,7 +3,7 @@ import { CronService } from "./service.js";
 import { createCronStoreHarness, createNoopLogger, installCronTestHooks } from "./service.test-harness.js";
 
 const logger = createNoopLogger();
-const { makeStorePath } = createCronStoreHarness({ prefix: "easy-cron-get-job-" });
+const { makeStorePath } = createCronStoreHarness({ prefix: "player-one-cron-get-job-" });
 installCronTestHooks({ logger });
 
 function createCronService(storePath: string) {

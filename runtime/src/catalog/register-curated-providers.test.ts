@@ -5,7 +5,7 @@
 // a sibling's credential makes the "no credential present" cases register
 // providers they should not. Pin the opt-out before the first path
 // resolution -- module scope, above the imports.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -28,7 +28,7 @@ import { isHandWiredCuratedProvider, registerCuratedProviders } from "./register
 import { isRemovedModel } from "./removed-models.js";
 
 // Stage 2 acceptance: curated model ids resolve via the per-run ModelRegistry
-// with NO openclaw.json / models.json row (an empty tmp agent dir => pi-ai
+// with NO 1p.json / models.json row (an empty tmp agent dir => pi-ai
 // built-ins only + our curated registration). This is the dispatch path that
 // takes over once the boot injector is removed.
 describe("registerCuratedProviders (wired through discoverModels)", () => {
@@ -225,7 +225,7 @@ describe("registerCuratedProviders generic gated providers", () => {
     const call = registry.calls.find((entry) => entry.id === flagship.provider);
     expect(call?.config.baseUrl).toBe("https://fixture.invalid/v1");
     expect(call?.config.api).toBe("openai-completions");
-    expect(call?.config.apiKey).toBe("easy-curated-registration"); // pragma: allowlist secret
+    expect(call?.config.apiKey).toBe("player-one-curated-registration"); // pragma: allowlist secret
     const dispatchable = curatedRowsForProvider(flagship.provider).filter((row) => row.api && row.cost);
     expect(call?.config.models).toHaveLength(dispatchable.length);
   });

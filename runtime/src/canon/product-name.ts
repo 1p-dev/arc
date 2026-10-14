@@ -1,8 +1,8 @@
 /**
  * Canon fact: what the product calls itself when it prints its own name.
  *
- * The product is **Player One** (operator rulings of 2026-10-14; it was Easy
- * from 2026-09-02, and OpenClaw before that). No other spelling of it survives
+ * The product is **Player One** (operator rulings of 2026-10-14; it was Player One
+ * from 2026-09-02, and Player One before that). No other spelling of it survives
  * where a person reads it. Before this module the
  * name was a literal in four places that all print the same line -- the root
  * `--version` fast path in `entry.ts`, the Commander `--version` handler in
@@ -12,7 +12,7 @@
  *
  * The name is not decoration. Three things read the printed line back:
  *
- *   - `scripts/install.sh` (`resolve_easy_version`) runs the installed CLI's
+ *   - `scripts/install.sh` (`resolve_player_one_version`) runs the installed CLI's
  *     `--version` and extracts a semver from whatever it prints. It parses by
  *     regex rather than by position, so the leading word is free -- but the
  *     fixture that proves it lives in `install-sh-version.test.ts` and must

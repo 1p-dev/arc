@@ -1,7 +1,7 @@
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
-import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
-import { applyGoogleGeminiModelDefault, googleDefaultModelRef } from "easy/plugin-sdk/provider-models";
-import { createGoogleThinkingPayloadWrapper } from "easy/plugin-sdk/provider-stream";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
+import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
+import { applyGoogleGeminiModelDefault, googleDefaultModelRef } from "player-one/plugin-sdk/provider-models";
+import { createGoogleThinkingPayloadWrapper } from "player-one/plugin-sdk/provider-stream";
 import { registerGoogleGeminiCliProvider } from "./gemini-cli-provider.js";
 import { buildGoogleImageGenerationProvider } from "./image-generation-provider.js";
 import { googleMediaUnderstandingProvider } from "./media-understanding-provider.js";

@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   DEFAULT_PROJECT_ID,
   bulkMembership,
@@ -14,7 +14,7 @@ import {
   listProjects,
   setEntityProjects,
   setSessionProjectId,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import { startExport } from "../../runtime/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.
 import type { ExportRecord } from "../../runtime/src/backup/registry.js";
@@ -31,14 +31,14 @@ let directory: string;
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "backup-projects-"));
   setDbPathForTests(join(directory, "data", "orchestration.db"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

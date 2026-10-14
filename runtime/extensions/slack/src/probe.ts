@@ -1,5 +1,5 @@
-import type { BaseProbeResult } from "easy/plugin-sdk/channel-contract";
-import { withTimeout } from "easy/plugin-sdk/text-runtime";
+import type { BaseProbeResult } from "player-one/plugin-sdk/channel-contract";
+import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 import { createSlackWebClient } from "./client.js";
 
 export type SlackProbe = BaseProbeResult & {

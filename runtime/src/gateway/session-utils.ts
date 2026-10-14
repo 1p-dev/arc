@@ -38,7 +38,7 @@ import {
 } from "../canon/agent-execution-kind.js";
 import type { ThinkingSource } from "../canon/thinking-precedence.js";
 import { sessionKeysMatchingFirstText } from "../chat-catalog/first-text-search.js";
-import { type EasyConfig, loadConfig } from "../config/config.js";
+import { type PlayerOneConfig, loadConfig } from "../config/config.js";
 import {
   buildGroupDisplayName,
   canListCombinedSessionEntries,
@@ -107,7 +107,7 @@ export {
   listSessionTranscriptVariants,
   purgeSessionTranscripts,
   restoreDeletedSessionTranscript,
-  attachEasyTranscriptMeta,
+  attachPlayerOneTranscriptMeta,
   capArrayByJsonBytes,
   readFirstUserMessageFromTranscript,
   readLastMessagePreviewFromTranscript,
@@ -138,7 +138,7 @@ function tryResolveExistingPath(value: string): string | null {
   }
 }
 
-function _resolveIdentityAvatarUrl(cfg: EasyConfig, agentId: string, avatar: string | undefined): string | undefined {
+function _resolveIdentityAvatarUrl(cfg: PlayerOneConfig, agentId: string, avatar: string | undefined): string | undefined {
   if (!avatar) {
     return undefined;
   }
@@ -252,7 +252,7 @@ function resolveNonNegativeNumber(value: number | null | undefined): number | un
 }
 
 function resolveEstimatedSessionCostUsd(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   provider?: string;
   model?: string;
   entry?: Pick<
@@ -387,7 +387,7 @@ function resolveChildSessionKeys(
 }
 
 function resolveTranscriptUsageFallback(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   key: string;
   entry?: SessionEntry;
   storePath: string;
@@ -487,7 +487,7 @@ export function parseGroupKey(key: string): { channel?: string; kind?: "group" |
  * workspace, so an escape advertises no URL at all. A merely MISSING file still
  * returns the base URL, because the route falls back to avatar.webp there.
  */
-function buildAgentAvatarUrl(cfg: EasyConfig, agentId: string, avatarFile?: string): string | undefined {
+function buildAgentAvatarUrl(cfg: PlayerOneConfig, agentId: string, avatarFile?: string): string | undefined {
   const base = `/__avatars__/${encodeURIComponent(agentId)}`;
   try {
     const workspace = path.resolve(resolveAgentWorkspaceDir(cfg, agentId));
@@ -514,7 +514,7 @@ function buildAgentAvatarUrl(cfg: EasyConfig, agentId: string, avatarFile?: stri
   }
 }
 
-export function listAgentsForGateway(cfg: EasyConfig): {
+export function listAgentsForGateway(cfg: PlayerOneConfig): {
   defaultId: string;
   mainKey: string;
   scope: SessionScope;
@@ -585,7 +585,7 @@ export function listAgentsForGateway(cfg: EasyConfig): {
 
 // Merge with existing entry based on latest timestamp to ensure data consistency and avoid overwriting with less complete data.
 function mergeSessionEntryIntoCombined(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   combined: Record<string, SessionEntry>;
   entry: SessionEntry;
   agentId: string;
@@ -640,7 +640,7 @@ function mergeSessionEntryIntoCombined(params: {
  * for relationships, and `listCombinedSessionEntriesPage` for a page.
  */
 export function loadCombinedSessionStoreForGateway(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   caller: string,
 ): {
   storePath: string;
@@ -693,7 +693,7 @@ export function loadCombinedSessionStoreForGateway(
   return { storePath, store: combined };
 }
 
-export function getSessionDefaults(cfg: EasyConfig): GatewaySessionsDefaults {
+export function getSessionDefaults(cfg: PlayerOneConfig): GatewaySessionsDefaults {
   // No default model (no provider connected): the defaults say so with nulls.
   const resolved = resolveConfiguredModelRef({ cfg });
   const contextTokens =
@@ -710,7 +710,7 @@ export function getSessionDefaults(cfg: EasyConfig): GatewaySessionsDefaults {
 }
 
 export function resolveSessionModelRef(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
   agentId?: string,
   /**
@@ -799,7 +799,7 @@ export type SessionThinkingState = {
  * default while the transcript ran at the per-model one (GitHub #721).
  */
 export function resolveSessionThinkingState(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   entry?: SessionEntry;
   agentId?: string;
   catalog?: ModelCatalogEntry[];
@@ -842,7 +842,7 @@ export function resolveSessionThinkingState(params: {
 }
 
 export function resolveSessionModelIdentityRef(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
   agentId?: string,
   fallbackModelRef?: string,
@@ -889,7 +889,7 @@ export function resolveSessionModelIdentityRef(
 }
 
 export function buildGatewaySessionRow(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   storePath: string;
   store: Record<string, SessionEntry>;
   key: string;
@@ -1019,7 +1019,7 @@ export function buildGatewaySessionRow(params: {
     origin,
     updatedAt,
     sessionId: entry?.sessionId,
-    easySessionVersion: entry?.easySessionVersion,
+    playerOneSessionVersion: entry?.playerOneSessionVersion,
     systemSent: entry?.systemSent,
     abortedLastRun: entry?.abortedLastRun,
     thinkingLevel: entry?.thinkingLevel,
@@ -1149,7 +1149,7 @@ function resolveGroupParentKey(key: string, store: Record<string, SessionEntry>)
  * Every agent store a combined gateway read spans: the one configured store
  * when `session.store` names a file, otherwise every discovered agent store.
  */
-export function resolveGatewaySessionStoreTargets(cfg: EasyConfig): SessionStoreTarget[] {
+export function resolveGatewaySessionStoreTargets(cfg: PlayerOneConfig): SessionStoreTarget[] {
   const storeConfig = cfg.session?.store;
   if (storeConfig && !isStorePathTemplate(storeConfig)) {
     return [
@@ -1165,7 +1165,7 @@ export function resolveGatewaySessionStoreTargets(cfg: EasyConfig): SessionStore
 const resolveSessionGroupStoreTargets = resolveGatewaySessionStoreTargets;
 
 function loadSessionGroupEntry(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   key: string;
   store: Record<string, SessionEntry>;
   misses: Set<string>;
@@ -1216,7 +1216,7 @@ function loadSessionGroupEntry(params: {
  * about to answer with: a team's lead chain plus one page of helpers, or one
  * page of catalogue rows.
  */
-export function loadSessionEntriesForKeys(keys: readonly string[], cfg: EasyConfig): Record<string, SessionEntry> {
+export function loadSessionEntriesForKeys(keys: readonly string[], cfg: PlayerOneConfig): Record<string, SessionEntry> {
   const byAgent = new Map<string, string[]>();
   for (const key of keys) {
     const agentId = parseAgentSessionKey(key)?.agentId;
@@ -1261,7 +1261,7 @@ export function loadSessionEntriesForKeys(keys: readonly string[], cfg: EasyConf
  * A key with no description is absent from the map rather than present and
  * empty, so a caller can attach the field only where there is one.
  */
-export function readChatDescriptions(keys: readonly string[], cfg?: EasyConfig): Map<string, string> {
+export function readChatDescriptions(keys: readonly string[], cfg?: PlayerOneConfig): Map<string, string> {
   const out = new Map<string, string>();
   if (keys.length === 0) {
     return out;
@@ -1291,7 +1291,7 @@ export function buildSessionGroupMember(params: {
   parentKey: string | undefined;
   childKeys: string[];
   store: Record<string, SessionEntry>;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
 }): SessionGroupMember {
   const { key, depth, parentKey, childKeys, store, cfg } = params;
   const entry = store[key];
@@ -1489,7 +1489,7 @@ export async function loadSessionGroupCooperatively(
 }
 
 type ListSessionsFromStoreParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   storePath: string;
   store: Record<string, SessionEntry>;
   opts: import("./protocol/index.js").SessionsListParams;
@@ -1697,7 +1697,7 @@ export async function listSessionsFromStoreCooperatively(
 /**
  * The catalogue keys whose stored first message matches `search` (#734).
  *
- * The catalogue is a projection: if easy.db cannot answer, the listing still
+ * The catalogue is a projection: if 1p.db cannot answer, the listing still
  * answers on the session store's own fields, as it did before this was added,
  * and logs the failure rather than failing the RPC.
  */
@@ -1740,7 +1740,7 @@ function firstTextSearchKeys(search: string, regex: boolean): string[] | undefin
  *     first message (#734), rather than the JavaScript-built `displayName` and
  *     the transcript-derived `derivedTitle`. Matching a derived title meant
  *     reading every session's transcript from disk on a path an agent hits
- *     mid-turn; the first message comes from easy.db, never a transcript.
+ *     mid-turn; the first message comes from 1p.db, never a transcript.
  *
  * Cost shape: the page is counted once in SQL, then materialised in chunks with
  * a yield between them, and the relationship index is built ONCE for the page.
@@ -1748,7 +1748,7 @@ function firstTextSearchKeys(search: string, regex: boolean): string[] | undefin
  * `buildPageRelationshipIndex`.
  */
 export async function listSessionsPageCooperatively(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   opts: import("./protocol/index.js").SessionsListParams;
 }): Promise<SessionsListResult> {
   const { cfg, opts } = params;
@@ -1841,7 +1841,7 @@ export async function listSessionsPageCooperatively(params: {
     search,
     regex: opts.regex === true,
     // A chat is also found by its first message, as the catalogue stored it
-    // (#734): read from easy.db once here, matched in the same statement below.
+    // (#734): read from 1p.db once here, matched in the same statement below.
     searchKeys: search ? firstTextSearchKeys(search, opts.regex === true) : undefined,
   };
 
@@ -1949,7 +1949,7 @@ export async function listSessionsPageCooperatively(params: {
  * Without this a listing filtered by a controller's canonical main key would
  * miss every child that recorded its parent as `agent:<id>:main`.
  */
-function resolveSpawnedByCandidates(cfg: EasyConfig, spawnedBy: unknown): string[] | undefined {
+function resolveSpawnedByCandidates(cfg: PlayerOneConfig, spawnedBy: unknown): string[] | undefined {
   const requested = typeof spawnedBy === "string" ? spawnedBy.trim() : "";
   if (!requested) {
     return undefined;
@@ -2037,7 +2037,7 @@ export function findSessionEntriesByCanonicalKey(
  *    tie-break, and a test pins it.
  */
 async function buildPageRelationshipIndex(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   targets: readonly SessionStoreTarget[],
   keys: readonly string[],
 ): Promise<SessionRelationshipIndex> {

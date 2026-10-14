@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { runCliAgent } from "../../agents/cli-runner.js";
 import { getCliSessionId } from "../../agents/cli-session.js";
@@ -217,7 +217,7 @@ async function runAgentTurnWithFallbackUnchecked(
         workspaceDir: params.followupRun.run.workspaceDir,
         tokenBudget: candidate.contextWindowTokens,
         force: true,
-        trigger: "local_easy",
+        trigger: "local_playerOne",
         abortSignal: params.opts?.abortSignal,
         extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
       });
@@ -791,7 +791,7 @@ async function runAgentTurnWithFallbackUnchecked(
           ? BILLING_ERROR_USER_MESSAGE
           : isRoleOrderingError
             ? "⚠️ Message ordering conflict - please try again. If this persists, start a new chat."
-            : `⚠️ Agent failed before reply: ${trimmedMessage}.\nLogs: openclaw logs --follow`;
+            : `⚠️ Agent failed before reply: ${trimmedMessage}.\nLogs: 1p logs --follow`;
 
       releaseTerminalFailure(err);
       return {

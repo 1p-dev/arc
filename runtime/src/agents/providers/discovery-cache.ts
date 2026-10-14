@@ -1,7 +1,7 @@
-import { loadConfig, type EasyConfig } from "../../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { resolveEasyCodingAgentDir } from "../agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { ensureAuthProfileStore, resolveAuthProfileOrder, type AuthProfileStore } from "../auth-profiles.js";
 import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
@@ -205,7 +205,7 @@ const realDiscover: DiscoverFns = {
  *  Fail-open to {} (keyless discovery) on any error. */
 export async function resolveStoredProviderApiKey(params: {
   provider: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   store: AuthProfileStore;
   agentDir: string;
   /** Told which profile supplied the key, so a caller can name the account when
@@ -250,7 +250,7 @@ async function realResolveApiKeys(providers: ProviderRecord[]): Promise<Record<s
     return {};
   }
   try {
-    const agentDir = resolveEasyCodingAgentDir();
+    const agentDir = resolvePlayerOneCodingAgentDir();
     const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
     const cfg = loadConfig();
     const keys: Record<string, ResolvedProviderKey> = {};
@@ -293,7 +293,7 @@ export async function resolveProviderApiKeyFromAuthStore(providerId: string): Pr
   if (process.env.VITEST || process.env.NODE_ENV === "test") {
     return undefined;
   }
-  const agentDir = resolveEasyCodingAgentDir();
+  const agentDir = resolvePlayerOneCodingAgentDir();
   const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
   return await resolveStoredProviderApiKey({
     provider: normalizeProviderId(providerId),

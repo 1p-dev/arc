@@ -15,7 +15,7 @@ import { __testing as providerCapabilitiesTesting } from "./provider-capabilitie
 const resolveProviderCapabilitiesWithPluginMock = vi.fn(
   (params: {
     provider: string;
-    config?: import("../config/config.js").EasyConfig;
+    config?: import("../config/config.js").PlayerOneConfig;
     workspaceDir?: string;
     env?: NodeJS.ProcessEnv;
   }): Partial<ProviderCapabilities> | undefined => {
@@ -1276,12 +1276,12 @@ describe("applyExtraParamsToAgent", () => {
 
     // An operator's own model on a Google-compatible proxy: the id is never read
     // for a family (the old Gemini 3.1 rule went on 2026-09-24).
-    applyExtraParamsToAgent(agent, undefined, "atproxy", "easy-operator-model", undefined, "high");
+    applyExtraParamsToAgent(agent, undefined, "atproxy", "player-one-operator-model", undefined, "high");
 
     const model = {
       api: "google-generative-ai",
       provider: "atproxy",
-      id: "easy-operator-model",
+      id: "player-one-operator-model",
     } as Model<"google-generative-ai">;
     const context: Context = { messages: [] };
     void agent.streamFn?.(model, context, {});
@@ -1354,7 +1354,7 @@ describe("applyExtraParamsToAgent", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.headers).toEqual({
       "HTTP-Referer": "https://openclaw.ai",
-      "X-OpenRouter-Title": "OpenClaw",
+      "X-OpenRouter-Title": "Player One",
       "X-OpenRouter-Categories": "cli-agent",
       "X-Custom": "1",
     });

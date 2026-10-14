@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *
  * WHY THIS IS ITS OWN FILE AND NOT A STYLE NOTE. React's duplicate-sibling-key
  * warning is DEVELOPMENT-only. In a production build the undefined behaviour it
- * warns about is not a warning at all: on 2026-09-20 an Easy Rider session left
+ * warns about is not a warning at all: on 2026-09-20 a Sidekick session left
  * a panel painted with its fiber gone -- every control dead, nothing logged,
  * the handler firing correctly and changing nothing on screen. So the honest
  * check is a test that fails loudly in development for a defect that is silent

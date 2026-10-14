@@ -1,5 +1,5 @@
-import { isRecord } from "easy/plugin-sdk/text-runtime";
-import { fetchWithTimeout } from "easy/plugin-sdk/text-runtime";
+import { isRecord } from "player-one/plugin-sdk/text-runtime";
+import { fetchWithTimeout } from "player-one/plugin-sdk/text-runtime";
 import type {
   AuditTelegramGroupMembershipParams,
   TelegramGroupMembershipAudit,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   applyExecNodeHeap,
   bindExecMemoryReservation,
@@ -86,7 +86,7 @@ describe("exec memory admission", () => {
     const policy = decide({
       cfg: {
         resources: { exec: { aggregateMemoryFraction: 0.1 } },
-      } as unknown as EasyConfig,
+      } as unknown as PlayerOneConfig,
       containerLimitBytes: 2 * GIB,
       containerWorkingSetBytes: 0,
     });
@@ -114,7 +114,7 @@ describe("exec memory admission", () => {
     expect(memory.allowed).toBe(false);
     if (!memory.allowed) {
       expect(memory.reason).toContain("working set 5632 MiB of the 6144 MiB this instance can use");
-      expect(memory.reason).toContain("1536 MiB kept back for Easy itself");
+      expect(memory.reason).toContain("1536 MiB kept back for Player One itself");
       expect(memory.reason).toContain("real memory in use, not a reservation");
       expect(memory.reason).toContain("resource-guard");
       expect(memory.reason).not.toContain("heal-exec-reservation");
@@ -200,7 +200,7 @@ describe("exec memory admission", () => {
     expect(!admission.allowed && admission.reason).not.toContain("384 MiB command minimum");
   });
 
-  it("reserves 25% or 1 GiB for Easy and never inflates unsafe headroom to the floor", () => {
+  it("reserves 25% or 1 GiB for Player One and never inflates unsafe headroom to the floor", () => {
     const exactFloor = decide({ containerWorkingSetBytes: 4 * GIB });
     expect(exactFloor.allowed && exactFloor.budget?.memoryLimitBytes).toBe(512 * MIB);
 
@@ -217,7 +217,7 @@ describe("exec memory admission", () => {
   it("fails open without real cgroup readings and supports a kill switch", () => {
     expect(decide({ containerLimitBytes: null })).toEqual({ allowed: true, budget: null });
     expect(decide({ containerWorkingSetBytes: null })).toEqual({ allowed: true, budget: null });
-    const cfg = { resources: { exec: { enabled: false } } } as unknown as EasyConfig;
+    const cfg = { resources: { exec: { enabled: false } } } as unknown as PlayerOneConfig;
     expect(decide({ cfg })).toEqual({ allowed: true, budget: null });
   });
 
@@ -235,7 +235,7 @@ describe("exec memory admission", () => {
           sampleMilliseconds: 250,
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     expect(resolveExecMemoryConfig(cfg)).toMatchObject({
       memoryFraction: 0.45,
       aggregateMemoryFraction: 0.6,
@@ -466,7 +466,7 @@ describe("exec memory admission", () => {
 
   it("reconciles settled, orphaned and expired-unbound reservations deterministically", () => {
     const params = {
-      cfg: { resources: { exec: { memoryFraction: 0.1 } } } as unknown as EasyConfig,
+      cfg: { resources: { exec: { memoryFraction: 0.1 } } } as unknown as PlayerOneConfig,
       containerLimitBytes: 6 * GIB,
       containerWorkingSetBytes: 0.8 * GIB,
     };

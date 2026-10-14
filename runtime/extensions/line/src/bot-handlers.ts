@@ -11,30 +11,30 @@ import {
   buildMentionRegexes,
   matchesMentionPatterns,
   resolveMentionGatingWithBypass,
-} from "easy/plugin-sdk/channel-inbound";
-import { createChannelPairingChallengeIssuer } from "easy/plugin-sdk/channel-pairing";
-import { hasControlCommand, resolveControlCommandGate } from "easy/plugin-sdk/command-auth";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/channel-inbound";
+import { createChannelPairingChallengeIssuer } from "player-one/plugin-sdk/channel-pairing";
+import { hasControlCommand, resolveControlCommandGate } from "player-one/plugin-sdk/command-auth";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   resolveAllowlistProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
   warnMissingProviderGroupPolicyFallbackOnce,
-} from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/config-runtime";
 import {
   readChannelAllowFromStore,
   resolvePairingIdLabel,
   upsertChannelPairingRequest,
-} from "easy/plugin-sdk/conversation-runtime";
-import { evaluateMatchedGroupAccessForPolicy } from "easy/plugin-sdk/group-access";
+} from "player-one/plugin-sdk/conversation-runtime";
+import { evaluateMatchedGroupAccessForPolicy } from "player-one/plugin-sdk/group-access";
 import {
   DEFAULT_GROUP_HISTORY_LIMIT,
   clearHistoryEntriesIfEnabled,
   recordPendingHistoryEntryIfEnabled,
   type HistoryEntry,
-} from "easy/plugin-sdk/reply-history";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime";
-import { danger, logVerbose } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/reply-history";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime";
+import { danger, logVerbose } from "player-one/plugin-sdk/runtime-env";
 import {
   firstDefined,
   isSenderAllowed,
@@ -67,7 +67,7 @@ function isDownloadableLineMessageType(
 }
 
 export interface LineHandlerContext {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   account: ResolvedLineAccount;
   runtime: RuntimeEnv;
   mediaMaxBytes: number;
@@ -430,7 +430,7 @@ function resolveEventRawText(event: MessageEvent | PostbackEvent): string {
 }
 
 function resolveLineCommandAuthorized(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   event: MessageEvent | PostbackEvent;
   senderId?: string;
   allow: NormalizedAllowFrom;

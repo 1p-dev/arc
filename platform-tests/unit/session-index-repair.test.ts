@@ -14,7 +14,7 @@ const fixture = vi.hoisted(() => ({
 
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyStateDir: () => fixture.stateDir,
+  resolvePlayerOneStateDir: () => fixture.stateDir,
 }));
 vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -57,7 +57,7 @@ function transcriptPath() {
 
 describe("oc_session_index_repair catalogue authority", () => {
   beforeEach(() => {
-    fixture.stateDir = mkdtempSync(join(tmpdir(), "easy-session-repair-"));
+    fixture.stateDir = mkdtempSync(join(tmpdir(), "player-one-session-repair-"));
     fixture.store = { [SESSION_KEY]: { sessionId: SESSION_ID } };
     fixture.rows = [catalogueRow()];
     fixture.repair.mockReset();
@@ -129,7 +129,7 @@ describe("oc_session_index_repair catalogue authority", () => {
     expect(fixture.repair).not.toHaveBeenCalled();
   });
 
-  it("repairs only easy.db catalogue rows and emits one bounded refresh event", async () => {
+  it("repairs only 1p.db catalogue rows and emits one bounded refresh event", async () => {
     const pathname = transcriptPath();
     mkdirSync(join(pathname, ".."), { recursive: true });
     writeFileSync(pathname, '{"type":"session","id":"session-repair"}\n');

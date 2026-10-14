@@ -1,4 +1,4 @@
-import { markEasyExecEnv } from "./easy-exec-env.js";
+import { markPlayerOneExecEnv } from "./player-one-exec-env.js";
 import HOST_ENV_SECURITY_POLICY_JSON from "./host-env-security-policy.json" with { type: "json" };
 
 const PORTABLE_ENV_VAR_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -217,7 +217,7 @@ export function sanitizeHostExecEnvWithDiagnostics(params?: {
   }
 
   return {
-    env: markEasyExecEnv(merged),
+    env: markPlayerOneExecEnv(merged),
     rejectedOverrideBlockedKeys: overrideResult.rejectedOverrideBlockedKeys,
     rejectedOverrideInvalidKeys: overrideResult.rejectedOverrideInvalidKeys,
   };

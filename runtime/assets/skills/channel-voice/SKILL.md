@@ -3,7 +3,7 @@ name: channel-voice
 tags: [voice, call, speech, spoken, tts, interruption, no-markdown, live-call]
 description: "Strict speech-style rules for a live voice call: no markdown, stop means stop, background-noise handling, response speed, the speed-control tag and interruption resume. The call lifecycle pins this skill into the prompt, so it is already loaded for every spoken reply between the call-started and call-ended notices."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4DE"
     always: false
 disable-model-invocation: true

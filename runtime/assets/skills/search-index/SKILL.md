@@ -2,7 +2,7 @@
 name: search-index
 description: "Full-text search across jobs, tasks, sessions, chat messages, workspace files, agents, skills, and configuration. Tools for querying, checking status, and triggering reindexes."
 metadata:
-  {"easy": {"emoji": "🔍", "always": true}}
+  {"player-one": {"emoji": "🔍", "always": true}}
 disable-model-invocation: true
 ---
 
@@ -44,8 +44,8 @@ Full-text search across all indexed content. Returns ranked results with highlig
 | `session_message` | Individual chat messages (user and assistant turns) |
 | `workspace_file` | Files in workspaces (text content indexed) |
 | `agent` | Agent definitions and configuration |
-| `openclaw_skill` | Skill definitions |
-| `openclaw_config` | Runtime configuration files (`openclaw.json`) |
+| `player_one_skill` | Skill definitions |
+| `player_one_config` | Runtime configuration files (`1p.json`) |
 
 **Filter examples:**
 - `type = "job"` -- only jobs

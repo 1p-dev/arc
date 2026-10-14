@@ -22,7 +22,7 @@ import type { CronJob } from "./types.js";
  */
 
 const noopLogger = createNoopLogger();
-const { makeStorePath } = createCronStoreHarness({ prefix: "easy-cron-impossible-" });
+const { makeStorePath } = createCronStoreHarness({ prefix: "player-one-cron-impossible-" });
 installCronTestHooks({ logger: noopLogger });
 
 const IMPOSSIBLE_EXPR = "0 0 31 2 *";

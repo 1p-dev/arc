@@ -69,12 +69,12 @@ export function readA2aTransferNotices(sessionKey: string): A2aTransferNoticeRow
     const message = (
       parsed as {
         message?: {
-          openclawSystem?: { type?: string; severity?: string; data?: { a2aTransfer?: Record<string, unknown> } };
+          playerOneSystem?: { type?: string; severity?: string; data?: { a2aTransfer?: Record<string, unknown> } };
           content?: unknown;
         };
       }
     )?.message;
-    const system = message?.openclawSystem;
+    const system = message?.playerOneSystem;
     if (system?.type !== "a2a-transfer") {
       continue;
     }
@@ -141,15 +141,15 @@ export function readA2aTransferChatOrder(sessionKey: string): string[] {
   const order: string[] = [];
   for (const line of fs.readFileSync(transcriptPath, "utf8").split("\n")) {
     let message:
-      | { clientMessageId?: unknown; openclawSystem?: { type?: string; data?: { a2aTransfer?: { state?: unknown } } } }
+      | { clientMessageId?: unknown; playerOneSystem?: { type?: string; data?: { a2aTransfer?: { state?: unknown } } } }
       | undefined;
     try {
       message = (JSON.parse(line) as { message?: typeof message })?.message;
     } catch {
       continue;
     }
-    if (message?.openclawSystem?.type === "a2a-transfer") {
-      const state = message.openclawSystem.data?.a2aTransfer?.state;
+    if (message?.playerOneSystem?.type === "a2a-transfer") {
+      const state = message.playerOneSystem.data?.a2aTransfer?.state;
       order.push(typeof state === "string" ? state : "");
     } else if (typeof message?.clientMessageId === "string") {
       order.push(`message:${message.clientMessageId}`);

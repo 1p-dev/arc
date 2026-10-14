@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, "..");
-const verbose = process.env.OPENCLAW_BUILD_VERBOSE === "1";
+const verbose = process.env.PLAYER_ONE_BUILD_VERBOSE === "1";
 
 const srcDir = path.join(projectRoot, "src", "agents", "bootstrap-templates");
 const distDir = path.join(projectRoot, "dist", "bootstrap-templates");

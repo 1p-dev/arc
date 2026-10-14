@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
  * icon at the top left. They sit on opposite sides of the router outlet, the
  * boundary `panels-open-store.ts` bridges too. Null while a press could do
  * nothing (the new-chat page, a chat with no tabs and no workspace), on a phone
- * and in the Easy Rider panel.
+ * and in the Sidekick panel.
  */
 
 export type PanelsToggle = {

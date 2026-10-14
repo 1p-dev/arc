@@ -95,7 +95,7 @@ function team(direction: "incoming" | "outgoing", seq: number) {
       deliveryMode: "wake",
       direction,
     },
-    __openclaw: { seq },
+    __playerOne: { seq },
   };
 }
 
@@ -108,7 +108,7 @@ function teammateExchange() {
       model: "gpt-6-sol",
       provider: "openai",
       usage: usage(400, 30),
-      __openclaw: { seq: 1, usageLedger: ledger(400, 30) },
+      __playerOne: { seq: 1, usageLedger: ledger(400, 30) },
     },
     team("incoming", 2),
     {
@@ -125,14 +125,14 @@ function teammateExchange() {
       model: "gpt-6-sol",
       provider: "openai",
       usage: usage(519, 116),
-      __openclaw: { seq: 3, usageLedger: ledger(919, 146) },
+      __playerOne: { seq: 3, usageLedger: ledger(919, 146) },
     },
     {
       role: "toolResult",
       toolCallId: "call-send",
       toolName: "teammate",
       content: [{ type: "text", text: '{"status":"accepted"}' }],
-      __openclaw: { seq: 4 },
+      __playerOne: { seq: 4 },
     },
     team("outgoing", 5),
   ];

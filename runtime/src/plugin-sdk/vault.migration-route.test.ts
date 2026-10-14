@@ -15,7 +15,7 @@ describe("the vault seam's migration route", () => {
   it("re-exports the registry's four entry points, not private wrappers", () => {
     expect(seam.scanProviderEnvironmentMigration).toBe(registry.scanProviderEnvironmentMigration);
     expect(seam.importProviderEnvironmentMigration).toBe(registry.importProviderEnvironmentMigration);
-    expect(seam.scanEasyConfigMigration).toBe(registry.scanEasyConfigMigration);
-    expect(seam.importEasyConfigMigration).toBe(registry.importEasyConfigMigration);
+    expect(seam.scanPlayerOneConfigMigration).toBe(registry.scanPlayerOneConfigMigration);
+    expect(seam.importPlayerOneConfigMigration).toBe(registry.importPlayerOneConfigMigration);
   });
 });

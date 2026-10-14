@@ -5,7 +5,7 @@ import path from "node:path";
 import { AGENT_FILE_SCHEMA_VERSION } from "../config/agent-files.js";
 import { clearConfigCache, clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../config/config.js";
 import { clearConfigSnapshotCache, setRuntimeConfigSnapshotRefreshHandler } from "../config/io.js";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 // The fixture that reproduces the #664 class: a config writer running inside a
 // BOOTED gateway, where `loadConfig()` returns the runtime snapshot rather than
 // a tracked disk read.
@@ -59,12 +59,12 @@ export function writeBootedGatewayAgentFile(root: string, agent: Record<string, 
 export type BootedGatewayFixture = {
   /** The state dir, the config home and the workspace root for this run. */
   root: string;
-  /** `<root>/openclaw.json`, the live config file. */
+  /** `<root>/1p.json`, the live config file. */
   configPath: string;
 };
 
 /**
- * A files-only install as a converged tenant has it: `openclaw.json` carries an
+ * A files-only install as a converged tenant has it: `1p.json` carries an
  * `agents` block with defaults and NO list, plus the `meta` stamp every written
  * config ends up with. Each run gets its own `lastTouchedAt` as well as its own
  * directory, so the process-wide lineage registry cannot bridge one run's
@@ -78,7 +78,7 @@ export async function withBootedGateway(
   } = {},
 ): Promise<void> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "booted-gateway-config-"));
-  const configPath = path.join(root, "openclaw.json");
+  const configPath = path.join(root, "1p.json");
   const rootDocument = {
     agents: { defaults: {} },
     logging: { level: "info" },
@@ -95,11 +95,11 @@ export async function withBootedGateway(
   try {
     await withEnvAsync(
       {
-        EASY_AGENT_FILES: "only",
-        EASY_CONFIG_PATH: configPath,
-        EASY_DISABLE_CONFIG_CACHE: "1",
-        EASY_STATE_DIR: root,
-        EASY_TEST_FAST: "1",
+        PLAYER_ONE_AGENT_FILES: "only",
+        PLAYER_ONE_CONFIG_PATH: configPath,
+        PLAYER_ONE_DISABLE_CONFIG_CACHE: "1",
+        PLAYER_ONE_STATE_DIR: root,
+        PLAYER_ONE_TEST_FAST: "1",
       },
       async () => {
         clearRuntimeConfigSnapshot();
@@ -111,7 +111,7 @@ export async function withBootedGateway(
         // revision bridge can trace it back to the file. This is the same call
         // the boot path makes (`server.impl.ts`, `gateway-cli/run.ts`), with
         // the same two arguments.
-        const bootConfig = JSON.parse(await fs.readFile(configPath, "utf-8")) as EasyConfig;
+        const bootConfig = JSON.parse(await fs.readFile(configPath, "utf-8")) as PlayerOneConfig;
         setRuntimeConfigSnapshot(bootConfig, bootConfig);
         try {
           await run({ root, configPath });

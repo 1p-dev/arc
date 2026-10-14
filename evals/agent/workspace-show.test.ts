@@ -16,8 +16,8 @@ import {
   expectToolCalled,
   expectToolCalledBefore,
   expectTraceCompleted,
-} from "easy-test";
-import type { Trace } from "easy-test";
+} from "player-one-test";
+import type { Trace } from "player-one-test";
 import { testPrompt } from "../../platform-tests/helpers/test-prompt.js";
 
 let ctx: TestContext;

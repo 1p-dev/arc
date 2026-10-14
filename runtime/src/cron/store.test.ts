@@ -6,7 +6,7 @@ import { createCronStoreHarness } from "./service.test-harness.js";
 import { loadCronStore, resolveCronStorePath, saveCronStore } from "./store.js";
 import type { CronStoreFile } from "./types.js";
 
-const { makeStorePath } = createCronStoreHarness({ prefix: "easy-cron-store-" });
+const { makeStorePath } = createCronStoreHarness({ prefix: "player-one-cron-store-" });
 
 function makeStore(jobId: string, enabled: boolean): CronStoreFile {
   const now = Date.now();
@@ -34,12 +34,12 @@ describe("resolveCronStorePath", () => {
     vi.unstubAllEnvs();
   });
 
-  it("uses EASY_HOME for tilde expansion", () => {
-    vi.stubEnv("EASY_HOME", "/srv/openclaw-home");
+  it("uses PLAYER_ONE_HOME for tilde expansion", () => {
+    vi.stubEnv("PLAYER_ONE_HOME", "/srv/player-one-home");
     vi.stubEnv("HOME", "/home/other");
 
     const result = resolveCronStorePath("~/cron/jobs.json");
-    expect(result).toBe(path.resolve("/srv/openclaw-home", "cron", "jobs.json"));
+    expect(result).toBe(path.resolve("/srv/player-one-home", "cron", "jobs.json"));
   });
 });
 

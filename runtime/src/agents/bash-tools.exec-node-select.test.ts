@@ -5,21 +5,21 @@
 
 import { describe, expect, it } from "vitest";
 import type { NodeListNode } from "../shared/node-list-types.js";
-import { isRiderShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
+import { isSidekickShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
 
 function node(overrides: Partial<NodeListNode> & { nodeId: string }): NodeListNode {
   return { connected: true, ...overrides };
 }
 
 const rider = node({
-  nodeId: "rider-1",
+  nodeId: "sidekick-1",
   displayName: "Frank's PC",
   platform: "windows",
   commands: ["shell.run", "shell.close"],
   caps: ["vault.substitute"],
 });
-const secondRider = node({
-  nodeId: "rider-2",
+const secondSidekick = node({
+  nodeId: "sidekick-2",
   displayName: "Frank's Mac",
   platform: "macos",
   commands: ["shell.run", "shell.close"],
@@ -28,24 +28,24 @@ const headless = node({ nodeId: "mac-host", displayName: "Studio", commands: ["s
 const phone = node({ nodeId: "ios-1", displayName: "Phone", commands: ["camera.list"] });
 
 describe("selectExecNode", () => {
-  it("picks the only Easy Rider computer when no node is named", () => {
+  it("picks the only Sidekick computer when no node is named", () => {
     const selection = selectExecNode({ nodes: [rider, phone] });
     expect(selection).toEqual({ ok: true, node: rider });
   });
 
-  it("prefers an Easy Rider computer over a headless node host", () => {
+  it("prefers a Sidekick computer over a headless node host", () => {
     const selection = selectExecNode({ nodes: [headless, rider] });
-    expect(selection.ok && selection.node.nodeId).toBe("rider-1");
+    expect(selection.ok && selection.node.nodeId).toBe("sidekick-1");
   });
 
   it("refuses rather than choosing between two attached computers", () => {
-    const selection = selectExecNode({ nodes: [rider, secondRider] });
+    const selection = selectExecNode({ nodes: [rider, secondSidekick] });
     expect(selection.ok).toBe(false);
     if (selection.ok) {
       return;
     }
-    expect(selection.message).toContain("Frank's PC (rider-1)");
-    expect(selection.message).toContain("Frank's Mac (rider-2)");
+    expect(selection.message).toContain("Frank's PC (sidekick-1)");
+    expect(selection.message).toContain("Frank's Mac (sidekick-2)");
     expect(selection.message).toContain("nothing was run");
   });
 
@@ -67,35 +67,35 @@ describe("selectExecNode", () => {
   });
 
   it("resolves a named node by id or display name", () => {
-    expect(selectExecNode({ nodes: [rider, secondRider], query: "rider-2" }).ok).toBe(true);
-    expect(selectExecNode({ nodes: [rider, secondRider], query: "frank's mac" }).ok).toBe(true);
+    expect(selectExecNode({ nodes: [rider, secondSidekick], query: "sidekick-2" }).ok).toBe(true);
+    expect(selectExecNode({ nodes: [rider, secondSidekick], query: "frank's mac" }).ok).toBe(true);
   });
 
   it("names the known nodes when the query matches none", () => {
     const selection = selectExecNode({ nodes: [rider], query: "laptop" });
     expect(selection.ok).toBe(false);
-    expect(!selection.ok && selection.message).toContain("Frank's PC (rider-1)");
+    expect(!selection.ok && selection.message).toContain("Frank's PC (sidekick-1)");
   });
 
   it("passes over a computer that has said it will not run a shell", () => {
-    const observing = { ...secondRider, caps: ["rider.mode:observe"] };
-    const working = { ...rider, caps: ["vault.substitute", "rider.mode:full-access"] };
+    const observing = { ...secondSidekick, caps: ["sidekick.mode:observe"] };
+    const working = { ...rider, caps: ["vault.substitute", "sidekick.mode:full-access"] };
     const selection = selectExecNode({ nodes: [observing, working] });
-    expect(selection.ok && selection.node.nodeId).toBe("rider-1");
+    expect(selection.ok && selection.node.nodeId).toBe("sidekick-1");
   });
 
   it("takes a Change things computer with Run commands ticked", () => {
     // A shell no longer means Full access: Change things admits it when the
     // person has ticked the box (operator ruling 2026-09-07).
-    const ticked = { ...rider, caps: ["rider.mode:control", "rider.tool:shell"] };
-    const unticked = { ...secondRider, caps: ["rider.mode:control", "rider.tool:screen"] };
+    const ticked = { ...rider, caps: ["sidekick.mode:control", "sidekick.tool:shell"] };
+    const unticked = { ...secondSidekick, caps: ["sidekick.mode:control", "sidekick.tool:screen"] };
     const selection = selectExecNode({ nodes: [unticked, ticked] });
-    expect(selection.ok && selection.node.nodeId).toBe("rider-1");
+    expect(selection.ok && selection.node.nodeId).toBe("sidekick-1");
   });
 
   it("names the modes when every attached computer is unusable", () => {
-    const observing = { ...rider, caps: ["rider.mode:observe"] };
-    const controlling = { ...secondRider, caps: ["rider.mode:control", "rider.tool:act"] };
+    const observing = { ...rider, caps: ["sidekick.mode:observe"] };
+    const controlling = { ...secondSidekick, caps: ["sidekick.mode:control", "sidekick.tool:act"] };
     const selection = selectExecNode({ nodes: [observing, controlling] });
     expect(selection.ok).toBe(false);
     expect(!selection.ok && selection.message).toContain("in Observe only");
@@ -103,15 +103,15 @@ describe("selectExecNode", () => {
   });
 
   it("still treats a computer that reports no mode as a candidate", () => {
-    const selection = selectExecNode({ nodes: [rider, { ...secondRider, caps: ["rider.mode:off"] }] });
-    expect(selection.ok && selection.node.nodeId).toBe("rider-1");
+    const selection = selectExecNode({ nodes: [rider, { ...secondSidekick, caps: ["sidekick.mode:off"] }] });
+    expect(selection.ok && selection.node.nodeId).toBe("sidekick-1");
   });
 
-  it("recognises a Rider node only by the command it declares", () => {
-    expect(isRiderShellNode(rider)).toBe(true);
-    expect(isRiderShellNode(headless)).toBe(false);
-    expect(isRiderShellNode(node({ nodeId: "x" }))).toBe(false);
-    expect(isRiderShellNode(undefined)).toBe(false);
+  it("recognises a Sidekick node only by the command it declares", () => {
+    expect(isSidekickShellNode(rider)).toBe(true);
+    expect(isSidekickShellNode(headless)).toBe(false);
+    expect(isSidekickShellNode(node({ nodeId: "x" }))).toBe(false);
+    expect(isSidekickShellNode(undefined)).toBe(false);
   });
 });
 
@@ -135,7 +135,7 @@ describe("the refusal when the computer has just gone", () => {
     expect(!selection.ok && selection.message).toContain(
       "host.example.com is paired but disconnected since 2026-09-07T00:31Z",
     );
-    expect(!selection.ok && selection.message).toContain("Ask the user to open Easy Rider on it rather than retrying");
+    expect(!selection.ok && selection.message).toContain("Ask the user to open Sidekick on it rather than retrying");
   });
 
   it("adds nothing when every paired computer is connected", () => {

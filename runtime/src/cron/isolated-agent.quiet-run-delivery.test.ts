@@ -15,7 +15,7 @@ import type { CronDelivery } from "./types.js";
 const QUIET_NOTICE = buildQuietCronRunNotice(buildCronJobLabel({ id: "job-1", name: "job-1" }));
 
 async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
-  return withTempHomeBase(fn, { prefix: "easy-cron-quiet-run-" });
+  return withTempHomeBase(fn, { prefix: "player-one-cron-quiet-run-" });
 }
 
 async function createTelegramFixture(home: string): Promise<{

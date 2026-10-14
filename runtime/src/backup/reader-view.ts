@@ -15,7 +15,7 @@ import type { ExportNote, ExportStatusResponse, ExportWarning } from "./full-con
  * The store an archive path belongs to, told without the census: the archive's
  * first two folders (`workspaces/<id>`, `memorySystems/<segment>`), or for the
  * instance its root and first folder (`path:state:canvas`), or the table a
- * row dump is (`table:easy.db:engram_runs`). Used where no group was recorded.
+ * row dump is (`table:1p.db:engram_runs`). Used where no group was recorded.
  */
 export function roughStoreOf(archivePath: string): string {
   const segments = archivePath.split("/");

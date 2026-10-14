@@ -22,11 +22,11 @@ describe("startGmailWatcherWithLogs", () => {
     log.info.mockClear();
     log.warn.mockClear();
     log.error.mockClear();
-    delete process.env.EASY_SKIP_GMAIL_WATCHER;
+    delete process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER;
   });
 
   afterEach(() => {
-    delete process.env.EASY_SKIP_GMAIL_WATCHER;
+    delete process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER;
   });
 
   it("logs startup success", async () => {
@@ -68,7 +68,7 @@ describe("startGmailWatcherWithLogs", () => {
   });
 
   it("supports skip callback when watcher is disabled", async () => {
-    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
+    process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER = "1";
     const onSkipped = vi.fn();
 
     await startGmailWatcherWithLogs({

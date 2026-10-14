@@ -4,7 +4,7 @@ parent: tool-author
 tier: deferred
 description: The HTTP kind of dynamic tool -- fixed URL template, vault-referenced auth, origin pinning, idempotency. Load from tool-author when the capability is a genuinely external API. Holds the HTTP definition shape, the HTTP red-team checklist, the localhost-shim discipline, and a worked example.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F310"
     always: false
 ---

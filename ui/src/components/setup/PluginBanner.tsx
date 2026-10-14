@@ -55,7 +55,7 @@ export function PluginBanner() {
               <div className="mt-3 space-y-2 text-xs text-muted-foreground">
                 <p>On the runtime host, run:</p>
                 <code className="block bg-muted rounded px-3 py-2 font-mono text-foreground text-xs">
-                  openclaw plugins install team-orchestration
+                  1p plugins install team-orchestration
                 </code>
                 <p>
                   Then restart the runtime. The UI will detect the plugin automatically.

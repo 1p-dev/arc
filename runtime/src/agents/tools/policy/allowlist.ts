@@ -6,11 +6,11 @@
  * `unavailable_for_agent` check) and the dispatch-time failure classifier
  * (`not-found.ts`, via the before_message_write hook), so the two paths can
  * never disagree about whether a tool is policy-denied. Plugin code that has
- * not moved yet reaches it through `easy/plugin-sdk/easy-tool-visibility`.
+ * not moved yet reaches it through `player-one/plugin-sdk/player-one-tool-visibility`.
  *
  * The allowlist is the agent's resolved `tools.allow` + `tools.alsoAllow`
- * (minus `deny`) from openclaw.json, plus the permanent runtime-tool floor for
- * ordinary agents. This does NOT otherwise expand the Easy `profile`: a
+ * (minus `deny`) from 1p.json, plus the permanent runtime-tool floor for
+ * ordinary agents. This does NOT otherwise expand the Player One `profile`: a
  * profile-only tool is not seen here. That matches what progressive disclosure
  * can load: a tool must be in allow/alsoAllow (a tool group) to be loadable, not
  * merely in a profile.
@@ -22,7 +22,7 @@
  */
 
 import { promises as fsp, readFileSync, statSync } from "node:fs";
-import { resolveEasyConfigPath } from "../../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
@@ -172,7 +172,7 @@ export type AgentToolAllowlistRead = {
  */
 export async function readAgentToolAllowlistDetailed(agentId: string): Promise<AgentToolAllowlistRead> {
   try {
-    const raw = await fsp.readFile(resolveEasyConfigPath(), "utf-8");
+    const raw = await fsp.readFile(resolvePlayerOneConfigPath(), "utf-8");
     return {
       allowlist: allowlistFromConfig(composeAgentsIntoConfig(JSON.parse(raw)) as ConfigShape, agentId),
       policyAvailable: true,
@@ -196,11 +196,11 @@ export async function readAgentToolAllowlistDetailed(agentId: string): Promise<A
 
 const cacheState = resolveGlobalSingleton<{
   configCache: { mtimeMs: number; config: ConfigShape } | null;
-}>(Symbol.for("easy.tool-policy.allowlist-config-cache"), () => ({ configCache: null }));
+}>(Symbol.for("player-one.tool-policy.allowlist-config-cache"), () => ({ configCache: null }));
 
 function loadComposedConfigSync(): ConfigShape | null {
   try {
-    const p = resolveEasyConfigPath();
+    const p = resolvePlayerOneConfigPath();
     const mtimeMs = statSync(p).mtimeMs;
     if (!cacheState.configCache || cacheState.configCache.mtimeMs !== mtimeMs) {
       const raw = readFileSync(p, "utf-8");

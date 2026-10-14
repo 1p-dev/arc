@@ -1,7 +1,7 @@
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { resolveSentryPrompt } from "../auto-reply/sentry.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { shouldLogVerbose } from "../globals.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { isTruthyEnvValue } from "../infra/env.js";
@@ -82,7 +82,7 @@ export async function runCliAgent(params: {
   trigger?: string;
   sessionFile: string;
   workspaceDir: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   prompt: string;
   provider: string;
   model?: string;
@@ -307,7 +307,7 @@ export async function runCliAgent(params: {
           log.info(
             `cli exec: provider=${params.provider} model=${normalizedModel} promptChars=${params.prompt.length}`,
           );
-          const logOutputText = isTruthyEnvValue(process.env.EASY_CLAUDE_CLI_LOG_OUTPUT);
+          const logOutputText = isTruthyEnvValue(process.env.PLAYER_ONE_CLAUDE_CLI_LOG_OUTPUT);
           if (logOutputText) {
             const logArgs: string[] = [];
             for (let i = 0; i < args.length; i += 1) {
@@ -590,7 +590,7 @@ export async function runClaudeCliAgent(params: {
   trigger?: string;
   sessionFile: string;
   workspaceDir: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   prompt: string;
   provider?: string;
   model?: string;

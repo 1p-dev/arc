@@ -26,7 +26,7 @@
  */
 
 import * as fsSync from "node:fs";
-import { resolveEasyConfigPath as getConfigPath } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath as getConfigPath } from "../../canon/paths.js";
 import { listOperatorChannelAdapters } from "../../channels/operator/registry.js";
 import { mutateConfigFile } from "../../config/mutate.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -44,13 +44,13 @@ const RECONCILE_INTERVAL_MS = 60_000;
 /**
  * ONE reconciler per process, and both fields have to travel together.
  *
- * The plugin loader compiles `easy/plugin-sdk/*` in a graph of its own, so as
+ * The plugin loader compiles `player-one/plugin-sdk/*` in a graph of its own, so as
  * module `let`s these split: `flowProviderRuntime.ts` calls
  * `startChannelProviderReconciler()` through the seam while the runtime's own
  * callers reach it directly, and each graph would get its OWN `_timer`. The
  * `if (_timer) return` guard that makes start idempotent is per-graph, so it
  * cannot see the other one -- the result is TWO 60-second intervals reading
- * `openclaw.json` and writing the same `flow_providers` rows for ever, with
+ * `1p.json` and writing the same `flow_providers` rows for ever, with
  * `_running` (also per-graph) unable to stop them overlapping.
  *
  * Nothing throws in that world; it just reconciles twice as often, doubles the
@@ -58,7 +58,7 @@ const RECONCILE_INTERVAL_MS = 60_000;
  * global symbol, proved from both graphs by
  * `channel-provider-reconciler.plugin-graph-singleton.test.ts`.
  */
-const RECONCILER_KEY = Symbol.for("easy.flowdown.ingress.channel-provider-reconciler");
+const RECONCILER_KEY = Symbol.for("player-one.flowdown.ingress.channel-provider-reconciler");
 
 type ReconcilerState = { timer: NodeJS.Timeout | null; running: boolean };
 
@@ -69,7 +69,7 @@ function reconcilerState(): ReconcilerState {
   }));
 }
 
-function readEasyConfig(): Record<string, unknown> | null {
+function readPlayerOneConfig(): Record<string, unknown> | null {
   try {
     const raw = fsSync.readFileSync(getConfigPath(), "utf-8");
     if (!raw.trim()) {
@@ -113,7 +113,7 @@ export function parseChannelAdapterProviderId(providerId: string): ChannelAdapte
 }
 
 /**
- * Flip the `enabled` flag for a channel adapter in openclaw.json, then
+ * Flip the `enabled` flag for a channel adapter in 1p.json, then
  * trigger an immediate reconcile so the `flow_providers` row reflects the
  * change without waiting for the 60-second tick.
  *
@@ -137,7 +137,7 @@ export async function setChannelAdapterEnabled(target: ChannelAdapterTarget, ena
       const channelValueRaw = channels[target.channelId];
       const channelValue: Record<string, unknown> | null = isPlainObject(channelValueRaw) ? channelValueRaw : null;
       if (!channelValue) {
-        throw new Error(`channel "${target.channelId}" not found in openclaw.json`);
+        throw new Error(`channel "${target.channelId}" not found in 1p.json`);
       }
       const accountsRaw = channelValue.accounts;
       const accounts: Record<string, unknown> | null = isPlainObject(accountsRaw) ? accountsRaw : null;
@@ -146,7 +146,7 @@ export async function setChannelAdapterEnabled(target: ChannelAdapterTarget, ena
       } else if (target.accountId === "default") {
         channelValue.enabled = enabled;
       } else {
-        throw new Error(`channel account "${target.channelId}/${target.accountId}" not found in openclaw.json`);
+        throw new Error(`channel account "${target.channelId}/${target.accountId}" not found in 1p.json`);
       }
       return true;
     },
@@ -167,7 +167,7 @@ interface ChannelAccountSpec {
 
 /**
  * Walk the `channels.<channelId>.accounts.<accountId>` tree in
- * openclaw.json. Falls back to a single synthetic account when a
+ * 1p.json. Falls back to a single synthetic account when a
  * channel has no `accounts` block.
  */
 function enumerateChannelAccounts(config: Record<string, unknown>): ChannelAccountSpec[] {
@@ -214,7 +214,7 @@ function buildProviderRow(spec: ChannelAccountSpec, adapterEnabled: boolean): Fl
   const name =
     spec.accountId === "default" ? `${spec.channelId}-channel` : `${spec.channelId}-${spec.accountId}-channel`;
   // Single source of truth = the spec.enabled flag (channels.<id>.enabled
-  // and channels.<id>.accounts.<accountId>.enabled in openclaw.json).
+  // and channels.<id>.accounts.<accountId>.enabled in 1p.json).
   // The operator-channel adapter's enabled() is for OUTBOUND notification
   // (notify_operator), a separate concern. Channels like email have NO
   // operator-channel adapter registered yet are valid inbound sources;
@@ -242,7 +242,7 @@ function buildProviderRow(spec: ChannelAccountSpec, adapterEnabled: boolean): Fl
     id,
     workspaceId: CHANNEL_PROVIDER_WORKSPACE_ID,
     name,
-    description: `Easy ${spec.channelId} channel adapter (account: ${spec.accountId}). Emits channel.message events for inbound messages.`,
+    description: `Player One ${spec.channelId} channel adapter (account: ${spec.accountId}). Emits channel.message events for inbound messages.`,
     path: `(channel-adapter: ${spec.channelId}/${spec.accountId})`,
     kind: "channel-message",
     state: live ? "active" : "disabled",
@@ -344,7 +344,7 @@ export function reconcileChannelProvidersOnce(): void {
   }
   state.running = true;
   try {
-    const config = readEasyConfig();
+    const config = readPlayerOneConfig();
     const adapters = listOperatorChannelAdapters();
     const adapterEnabled = new Map<string, boolean>();
     for (const a of adapters) {
@@ -376,7 +376,7 @@ export function reconcileChannelProvidersOnce(): void {
           providerId: row.id,
           state: "disabled",
           approvedBy: "channel-adapter",
-          lastError: "Channel adapter no longer present in openclaw.json",
+          lastError: "Channel adapter no longer present in 1p.json",
         });
       }
     }

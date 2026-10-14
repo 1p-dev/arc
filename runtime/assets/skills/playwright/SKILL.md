@@ -3,13 +3,13 @@ name: playwright
 description: "Managed browser profiles and visible or headless Chromium via Playwright. Use for authenticated business tools, observable browser work, human-assisted login, screenshots, scraping, PDF generation, screen recording, video capture, web search fallback, and any task that needs a real browser. Always available -- no API key required."
 tags: [browser, screenshot, scraping, video, screen-recording, video-recording, capture, pdf, visible, headless, chromium, playwright]
 metadata:
-  {"easy": {"emoji": "🎭", "always": true}}
+  {"player-one": {"emoji": "🎭", "always": true}}
 disable-model-invocation: true
 ---
 
 # Browser Profiles and Playwright
 
-**A standing `[Easy Rider in ...]` line? That page belongs there first.** It is the person's own signed-in browser: when they are chatting with you from it, an ordinary `oc_browser` call goes there by itself, and otherwise `node` with the browser's name reaches it. `easy-rider-use` has its rules. The managed profiles below are for work that runs unattended and for a person with nothing paired.
+**A standing `[Sidekick in ...]` line? That page belongs there first.** It is the person's own signed-in browser: when they are chatting with you from it, an ordinary `oc_browser` call goes there by itself, and otherwise `node` with the browser's name reaches it. `sidekick-use` has its rules. The managed profiles below are for work that runs unattended and for a person with nothing paired.
 
 **Quick look at a page? `web_fetch`, not a browser.** Whether a page loads, what it says, or whether a thing is on it is one `web_fetch` call: clean text, a fraction of the tokens of raw HTML, and around 170 ms. A browser costs a Chromium process of roughly 200 MB, and its snapshot is shaped for acting, not reading: every link is wrapped in ref scaffolding and a long page comes back truncated. Open one when the page needs JS to render, a login, a click, a screenshot or a PDF. Headers, status codes or raw markup: see `web-tools`.
 
@@ -72,7 +72,7 @@ const browser = await chromium.launch({
 const page = await browser.newPage();
 await page.goto("https://example.com");
 const title = await page.title();
-const screenshot = await page.screenshot({ path: "/tmp/easy/managed/screenshot.png" });
+const screenshot = await page.screenshot({ path: "/tmp/player-one/managed/screenshot.png" });
 await browser.close();
 ```
 
@@ -159,7 +159,7 @@ const browser = await chromium.launch({
 });
 const context = await browser.newContext({
   recordVideo: {
-    dir: "/tmp/easy/managed/playwright-videos/",
+    dir: "/tmp/player-one/managed/playwright-videos/",
     size: { width: 1280, height: 720 },
   },
 });
@@ -174,7 +174,7 @@ await page.waitForTimeout(2000);
 await context.close();
 await browser.close();
 
-// The video is saved in /tmp/easy/managed/playwright-videos/ as a .webm file
+// The video is saved in /tmp/player-one/managed/playwright-videos/ as a .webm file
 ```
 
 **Tips:**
@@ -190,7 +190,7 @@ Save output files to a workspace (via `workspace_write_file`) so the operator ca
 For **binary files** (videos, screenshots, PDFs), use `source_path` instead of `content` -- it copies the file directly without encoding:
 
 ```
-workspace_write_file(workspaceId: "...", path: "demo.webm", source_path: "/tmp/easy/managed/playwright-videos/output.webm")
+workspace_write_file(workspaceId: "...", path: "demo.webm", source_path: "/tmp/player-one/managed/playwright-videos/output.webm")
 ```
 
 Do **not** pass binary file contents as the `content` parameter -- use `source_path` for anything that is not plain text.

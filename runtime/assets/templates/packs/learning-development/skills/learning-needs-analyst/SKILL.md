@@ -2,7 +2,7 @@
 name: learning-needs-analyst
 parent: learning-core
 description: "Diagnose the performance gap before designing anything — root-cause it, action-map the target behaviour, and prove whether training can even move the metric."
-metadata: {"easy": {"emoji": "🔍", "always": false}}
+metadata: {"player-one": {"emoji": "🔍", "always": false}}
 disable-model-invocation: true
 ---
 

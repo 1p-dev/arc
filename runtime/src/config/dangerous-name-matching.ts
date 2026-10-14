@@ -1,4 +1,4 @@
-import type { EasyConfig } from "./config.js";
+import type { PlayerOneConfig } from "./config.js";
 
 export type DangerousNameMatchingConfig = {
   dangerouslyAllowNameMatching?: boolean;
@@ -39,7 +39,7 @@ export function resolveDangerousNameMatchingEnabled(input: DangerousNameMatching
 }
 
 export function collectProviderDangerousNameMatchingScopes(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   provider: string,
 ): ProviderDangerousNameMatchingScope[] {
   const scopes: ProviderDangerousNameMatchingScope[] = [];

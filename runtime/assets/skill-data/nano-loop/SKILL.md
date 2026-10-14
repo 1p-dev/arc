@@ -2,7 +2,7 @@
 name: nano-loop
 description: The 1-2-3 operating loop every active agent runs at every context boundary (new conversation, new task, or a change in direction) -- Search first (context_search; read skill matches; never guess), Work (use what you found), Save (trigger-driven -- follow the Saving memory section; during a live failure, stabilise, notify and repair or escalate before recording). Per-agent specifics live in separate skills.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F501"
     always: false
 disable-model-invocation: true

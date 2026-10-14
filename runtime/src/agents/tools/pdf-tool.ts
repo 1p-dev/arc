@@ -1,7 +1,7 @@
 import type { Context } from "@earendil-works/pi-ai";
 import { Type } from "@sinclair/typebox";
 import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { extractPdfContent, type PdfExtractedContent } from "../../media/pdf-extract.js";
 import { loadWebMediaRaw } from "../../media/web-media.js";
 import { resolveUserPath } from "../../utils.js";
@@ -35,7 +35,7 @@ import {
 import {
   discoverAuthStorage,
   discoverModels,
-  ensureEasyModelsJson,
+  ensurePlayerOneModelsJson,
   resolveSandboxedBridgeMediaPath,
   runWithImageModelFallback,
   type AnyAgentTool,
@@ -73,7 +73,7 @@ const PDF_MAX_PIXELS = 4_000_000;
  * Resolve the effective PDF model config.
  * Falls back to the image model config, then to provider-specific defaults.
  */
-export function resolvePdfModelConfigForTool(params: { cfg?: EasyConfig; agentDir: string }): ImageModelConfig | null {
+export function resolvePdfModelConfigForTool(params: { cfg?: PlayerOneConfig; agentDir: string }): ImageModelConfig | null {
   // Check for explicit PDF model config first
   const explicitPdf = coercePdfModelConfig(params.cfg);
   if (explicitPdf.primary?.trim() || (explicitPdf.fallbacks?.length ?? 0) > 0) {
@@ -145,7 +145,7 @@ type PdfSandboxConfig = {
 };
 
 async function runPdfPrompt(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir: string;
   pdfModelConfig: ImageModelConfig;
   modelOverride?: string;
@@ -162,7 +162,7 @@ async function runPdfPrompt(params: {
 }> {
   const effectiveCfg = applyImageModelConfigDefaults(params.cfg, params.pdfModelConfig);
 
-  await ensureEasyModelsJson(effectiveCfg, params.agentDir);
+  await ensurePlayerOneModelsJson(effectiveCfg, params.agentDir);
   const authStorage = discoverAuthStorage(params.agentDir);
   const modelRegistry = await discoverModels(authStorage, params.agentDir);
 
@@ -271,7 +271,7 @@ async function runPdfPrompt(params: {
 // ---------------------------------------------------------------------------
 
 export function createPdfTool(options?: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentDir?: string;
   workspaceDir?: string;
   sandbox?: PdfSandboxConfig;

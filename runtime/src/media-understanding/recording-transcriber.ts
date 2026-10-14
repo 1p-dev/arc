@@ -5,7 +5,7 @@ import { normalizeProviderId } from "../agents/model-selection.js";
 import { resolveProviderConnectivity } from "../agents/routing/router.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import { curatedDefaultsFor } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { voiceKeyProviders } from "../voice/transcription-key.js";
 import { buildMediaUnderstandingRegistry, normalizeMediaProviderId } from "./provider-registry.js";
 import { RECORDING_TRANSCRIBER_REFUSAL } from "./recording-transcription-messages.js";
@@ -25,12 +25,12 @@ import type { MediaUnderstandingProvider } from "./types.js";
  *    with no key is skipped, so the chain goes on to the platform's
  *    transcriber. Before v0.3.259 the platform's Groq key sat in the store
  *    as a `groq` account, and the Files list wrote `groq` as the choice; the
- *    upgrade that linked the key to Easy Provider left that choice naming a
+ *    upgrade that linked the key to Player One Provider left that choice naming a
  *    provider with no key, and every voice note failed with "No API key
  *    found for provider groq" (local-ai #2).
  * 2. The platform's own transcriber: the provider holding a managed
  *    infrastructure credential (the vault's managed-credential marker), which
- *    is Easy Provider (`easy-voice`, canon/easy-voice.ts). With no choice it
+ *    is Player One Provider (`player-one-voice`, canon/player-one-voice.ts). With no choice it
  *    is the default, ahead of the operator's own providers (operator,
  *    2026-09-26: the platform's transcriber is the default).
  * 3. The operator's connected providers, in the operator's own provider order
@@ -59,13 +59,13 @@ export type RecordingTranscriberDeps = {
   mediaProviders: () => MediaUnderstandingProvider[];
   /** Providers holding a managed infrastructure credential. */
   managedProviders: () => string[];
-  connectedProviders: (cfg: EasyConfig) => string[];
+  connectedProviders: (cfg: PlayerOneConfig) => string[];
   providerOrder: () => string[];
   /** Providers holding a voice key. Absent: none. */
   voiceKeyProviders?: () => string[];
 };
 
-/** The providers holding a key the platform supplies (Easy Provider, when present). */
+/** The providers holding a key the platform supplies (Player One Provider, when present). */
 export function listManagedInfrastructureProviders(): string[] {
   try {
     return Object.values(loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles)
@@ -94,7 +94,7 @@ const productionDeps: RecordingTranscriberDeps = {
 
 /** The providers that may transcribe a recording, in the order they are tried (see above). */
 export function resolveRecordingTranscribers(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   deps: RecordingTranscriberDeps = productionDeps,
 ): RecordingTranscriber[] {
   const media = deps.mediaProviders();
@@ -151,7 +151,7 @@ export function resolveRecordingTranscribers(
 
 /** The first provider a recording goes to, or undefined when nobody can transcribe. */
 export function resolveRecordingTranscriber(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   deps: RecordingTranscriberDeps = productionDeps,
 ): RecordingTranscriber | undefined {
   return resolveRecordingTranscribers(cfg, deps)[0];

@@ -40,7 +40,7 @@ import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 type Response = { ok: boolean; payload: unknown };
 
@@ -126,8 +126,8 @@ describe("gateway.restart", () => {
     // watcher falls through to a full restart rather than a hot reload.
     const config: Record<string, any> = {};
     expect(mutate(config)).toBe(true);
-    expect(Object.keys(config.env.vars)).toEqual(["EASY_RESTART_AT"]);
-    expect(Date.parse(config.env.vars.EASY_RESTART_AT)).not.toBeNaN();
+    expect(Object.keys(config.env.vars)).toEqual(["PLAYER_ONE_RESTART_AT"]);
+    expect(Date.parse(config.env.vars.PLAYER_ONE_RESTART_AT)).not.toBeNaN();
   });
 
   it("keeps an existing env block and only adds the stamp", async () => {
@@ -140,7 +140,7 @@ describe("gateway.restart", () => {
     const config: Record<string, any> = { env: { vars: { EXISTING: "keep" } } };
     mutate(config);
     expect(config.env.vars.EXISTING).toBe("keep");
-    expect(config.env.vars.EASY_RESTART_AT).toBeTypeOf("string");
+    expect(config.env.vars.PLAYER_ONE_RESTART_AT).toBeTypeOf("string");
   });
 
   it("warns instead of throwing when the config touch fails", async () => {

@@ -2,7 +2,7 @@
 name: books-reconciliations
 parent: books-core
 description: "The reconciliation craft: substantiation vs roll-forward, the high-risk order, reconciling-item aging, and a rec a controller will actually sign."
-metadata: {"easy": {"emoji": "🧮", "always": false}}
+metadata: {"player-one": {"emoji": "🧮", "always": false}}
 disable-model-invocation: true
 ---
 

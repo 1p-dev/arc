@@ -209,7 +209,7 @@ describe("launchctl list detection", () => {
   it("detects the resolved label in launchctl list", async () => {
     state.listOutput = "123 0 ai.openclaw.gateway\n";
     const listed = await isLaunchAgentListed({
-      env: { HOME: "/Users/test", EASY_PROFILE: "default" },
+      env: { HOME: "/Users/test", PLAYER_ONE_PROFILE: "default" },
     });
     expect(listed).toBe(true);
   });
@@ -217,7 +217,7 @@ describe("launchctl list detection", () => {
   it("returns false when the label is missing", async () => {
     state.listOutput = "123 0 com.other.service\n";
     const listed = await isLaunchAgentListed({
-      env: { HOME: "/Users/test", EASY_PROFILE: "default" },
+      env: { HOME: "/Users/test", PLAYER_ONE_PROFILE: "default" },
     });
     expect(listed).toBe(false);
   });
@@ -227,7 +227,7 @@ describe("launchd bootstrap repair", () => {
   it("enables, bootstraps, and kickstarts the resolved label", async () => {
     const env: Record<string, string | undefined> = {
       HOME: "/Users/test",
-      EASY_PROFILE: "default",
+      PLAYER_ONE_PROFILE: "default",
     };
     const repair = await repairLaunchAgentBootstrap({ env });
     expect(repair.ok).toBe(true);
@@ -246,7 +246,7 @@ describe("launchd install", () => {
   function createDefaultLaunchdEnv(): Record<string, string | undefined> {
     return {
       HOME: "/Users/test",
-      EASY_PROFILE: "default",
+      PLAYER_ONE_PROFILE: "default",
     };
   }
 
@@ -322,7 +322,7 @@ describe("launchd install", () => {
   it("restarts LaunchAgent with kickstart and no bootout", async () => {
     const env = {
       ...createDefaultLaunchdEnv(),
-      EASY_GATEWAY_PORT: "18789",
+      PLAYER_ONE_GATEWAY_PORT: "18789",
     };
     const result = await restartLaunchAgent({
       env,
@@ -342,7 +342,7 @@ describe("launchd install", () => {
   it("uses the configured gateway port for stale cleanup", async () => {
     const env = {
       ...createDefaultLaunchdEnv(),
-      EASY_GATEWAY_PORT: "19001",
+      PLAYER_ONE_GATEWAY_PORT: "19001",
     };
 
     await restartLaunchAgent({
@@ -454,38 +454,38 @@ describe("launchd install", () => {
 describe("resolveLaunchAgentPlistPath", () => {
   it.each([
     {
-      name: "uses default label when EASY_PROFILE is unset",
+      name: "uses default label when PLAYER_ONE_PROFILE is unset",
       env: { HOME: "/Users/test" },
       expected: "/Users/test/Library/LaunchAgents/ai.openclaw.gateway.plist",
     },
     {
-      name: "uses profile-specific label when EASY_PROFILE is set to a custom value",
-      env: { HOME: "/Users/test", EASY_PROFILE: "jbphoenix" },
+      name: "uses profile-specific label when PLAYER_ONE_PROFILE is set to a custom value",
+      env: { HOME: "/Users/test", PLAYER_ONE_PROFILE: "jbphoenix" },
       expected: "/Users/test/Library/LaunchAgents/ai.openclaw.jbphoenix.plist",
     },
     {
-      name: "prefers EASY_LAUNCHD_LABEL over EASY_PROFILE",
+      name: "prefers PLAYER_ONE_LAUNCHD_LABEL over PLAYER_ONE_PROFILE",
       env: {
         HOME: "/Users/test",
-        EASY_PROFILE: "jbphoenix",
-        EASY_LAUNCHD_LABEL: "com.custom.label",
+        PLAYER_ONE_PROFILE: "jbphoenix",
+        PLAYER_ONE_LAUNCHD_LABEL: "com.custom.label",
       },
       expected: "/Users/test/Library/LaunchAgents/com.custom.label.plist",
     },
     {
-      name: "trims whitespace from EASY_LAUNCHD_LABEL",
+      name: "trims whitespace from PLAYER_ONE_LAUNCHD_LABEL",
       env: {
         HOME: "/Users/test",
-        EASY_LAUNCHD_LABEL: "  com.custom.label  ",
+        PLAYER_ONE_LAUNCHD_LABEL: "  com.custom.label  ",
       },
       expected: "/Users/test/Library/LaunchAgents/com.custom.label.plist",
     },
     {
-      name: "ignores empty EASY_LAUNCHD_LABEL and falls back to profile",
+      name: "ignores empty PLAYER_ONE_LAUNCHD_LABEL and falls back to profile",
       env: {
         HOME: "/Users/test",
-        EASY_PROFILE: "myprofile",
-        EASY_LAUNCHD_LABEL: "   ",
+        PLAYER_ONE_PROFILE: "myprofile",
+        PLAYER_ONE_LAUNCHD_LABEL: "   ",
       },
       expected: "/Users/test/Library/LaunchAgents/ai.openclaw.myprofile.plist",
     },

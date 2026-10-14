@@ -1,5 +1,5 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveManifestProviderAuthChoices } from "../plugins/provider-auth-choices.js";
 import { resolveProviderWizardOptions } from "../plugins/provider-wizard.js";
 import {
@@ -28,7 +28,7 @@ function compareGroupLabels(a: AuthChoiceGroup, b: AuthChoiceGroup): number {
 }
 
 function resolveManifestProviderChoiceOptions(params?: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): AuthChoiceOption[] {
@@ -45,7 +45,7 @@ function resolveManifestProviderChoiceOptions(params?: {
 }
 
 function resolveRuntimeFallbackProviderChoiceOptions(params?: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): AuthChoiceOption[] {
@@ -64,7 +64,7 @@ function resolveRuntimeFallbackProviderChoiceOptions(params?: {
 export function formatAuthChoiceChoicesForCli(params?: {
   includeSkip?: boolean;
   includeLegacyAliases?: boolean;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): string {
@@ -79,7 +79,7 @@ export function formatAuthChoiceChoicesForCli(params?: {
 export function buildAuthChoiceOptions(params: {
   store: AuthProfileStore;
   includeSkip: boolean;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): AuthChoiceOption[] {
@@ -117,7 +117,7 @@ export function buildAuthChoiceOptions(params: {
 export function buildAuthChoiceGroups(params: {
   store: AuthProfileStore;
   includeSkip: boolean;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): {

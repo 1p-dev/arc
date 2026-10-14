@@ -5,7 +5,7 @@ import {
   curatedKindModel,
   curatedKindModels,
 } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { VoiceModelsConfig } from "../config/types.agent-defaults.js";
 
 /**
@@ -61,7 +61,7 @@ export function offeredVoiceModel(purpose: VoiceModelPurpose, provider: string, 
  * Read when asked, so a catalogue refresh or a config change applies at once.
  */
 export function defaultVoiceModelFor(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   purpose: VoiceModelPurpose,
   provider: string,
 ): string | undefined {
@@ -84,7 +84,7 @@ export function defaultVoiceModelFor(
  * no speech row of the provider can speak on a live call.
  */
 export function liveCallSpeechModel(
-  cfg: EasyConfig | undefined,
+  cfg: PlayerOneConfig | undefined,
   provider: string,
   named: string | undefined,
 ): { model?: string; unfit?: string } {
@@ -119,7 +119,7 @@ export function liveCallSpeechModel(
  * provider whose pick changed and names no model that streams. An unchanged
  * pick is left alone, so a catalogue change never blocks an unrelated write.
  */
-export function liveTranscriptionRefusals(previous: EasyConfig | undefined, next: EasyConfig | undefined): string[] {
+export function liveTranscriptionRefusals(previous: PlayerOneConfig | undefined, next: PlayerOneConfig | undefined): string[] {
   const before = previous?.agents?.defaults?.voiceModels?.realtimeTranscription ?? {};
   const after = next?.agents?.defaults?.voiceModels?.realtimeTranscription ?? {};
   return Object.entries(after).flatMap(([provider, id]) => {

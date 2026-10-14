@@ -2,7 +2,7 @@
 name: seo-ecommerce-pro
 parent: seo-core
 description: "Ecommerce SEO at scale: faceted-nav/parameter handling, category vs product indexation, crawl budget on large catalogues, out-of-stock and internal-search decisions."
-metadata: {"easy": {"emoji": "🛒", "always": false}}
+metadata: {"player-one": {"emoji": "🛒", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -82,16 +82,16 @@ describe("isPathWithinWorkspace", () => {
 
 describe("isPathWithinWorkspace across the two spellings of the config home", () => {
   const HOME = "/home/probe";
-  const easyRoot = `${HOME}/.easy/workspaces/bay`;
-  const oldRoot = `${HOME}/.openclaw/workspaces/bay`;
+  const playerOneRoot = `${HOME}/.1p/workspaces/bay`;
+  const oldRoot = `${HOME}/.1p/workspaces/bay`;
 
   function underHome<T>(fn: () => T): T {
     const previousHome = process.env.HOME;
     const previousUserProfile = process.env.USERPROFILE;
-    const previousEasyHome = process.env.EASY_HOME;
+    const previousPlayerOneHome = process.env.PLAYER_ONE_HOME;
     process.env.HOME = HOME;
     process.env.USERPROFILE = HOME;
-    delete process.env.EASY_HOME;
+    delete process.env.PLAYER_ONE_HOME;
     try {
       return fn();
     } finally {
@@ -99,8 +99,8 @@ describe("isPathWithinWorkspace across the two spellings of the config home", ()
       else process.env.HOME = previousHome;
       if (previousUserProfile === undefined) delete process.env.USERPROFILE;
       else process.env.USERPROFILE = previousUserProfile;
-      if (previousEasyHome === undefined) delete process.env.EASY_HOME;
-      else process.env.EASY_HOME = previousEasyHome;
+      if (previousPlayerOneHome === undefined) delete process.env.PLAYER_ONE_HOME;
+      else process.env.PLAYER_ONE_HOME = previousPlayerOneHome;
     }
   }
 
@@ -109,9 +109,9 @@ describe("isPathWithinWorkspace across the two spellings of the config home", ()
     // derived after it. Raw, every file tool answered "not inside any
     // Workspace" and the agent surface failed closed.
     underHome(() => {
-      expect(isPathWithinWorkspace(oldRoot, `${easyRoot}/notes.txt`)).toBe(true);
-      expect(isPathWithinWorkspace(easyRoot, `${oldRoot}/notes.txt`)).toBe(true);
-      expect(isPathWithinWorkspace(oldRoot, easyRoot)).toBe(true);
+      expect(isPathWithinWorkspace(oldRoot, `${playerOneRoot}/notes.txt`)).toBe(true);
+      expect(isPathWithinWorkspace(playerOneRoot, `${oldRoot}/notes.txt`)).toBe(true);
+      expect(isPathWithinWorkspace(oldRoot, playerOneRoot)).toBe(true);
     });
   });
 
@@ -119,13 +119,13 @@ describe("isPathWithinWorkspace across the two spellings of the config home", ()
     underHome(() => {
       // The sibling-prefix rule survives the widening: a separator boundary is
       // still required, in every spelling.
-      expect(isPathWithinWorkspace(oldRoot, `${HOME}/.easy/workspaces/bay-archive`)).toBe(false);
-      expect(isPathWithinWorkspace(oldRoot, `${HOME}/.easy/workspaces/bayx/notes.txt`)).toBe(false);
+      expect(isPathWithinWorkspace(oldRoot, `${HOME}/.1p/workspaces/bay-archive`)).toBe(false);
+      expect(isPathWithinWorkspace(oldRoot, `${HOME}/.1p/workspaces/bayx/notes.txt`)).toBe(false);
       // A sibling Workspace under the other name is not this Workspace.
-      expect(isPathWithinWorkspace(oldRoot, `${HOME}/.easy/workspaces/other/notes.txt`)).toBe(false);
+      expect(isPathWithinWorkspace(oldRoot, `${HOME}/.1p/workspaces/other/notes.txt`)).toBe(false);
       // The parent, and an escape out through `..`.
-      expect(isPathWithinWorkspace(oldRoot, `${HOME}/.easy/workspaces`)).toBe(false);
-      expect(isPathWithinWorkspace(oldRoot, `${easyRoot}/../../../.ssh/id_rsa`)).toBe(false);
+      expect(isPathWithinWorkspace(oldRoot, `${HOME}/.1p/workspaces`)).toBe(false);
+      expect(isPathWithinWorkspace(oldRoot, `${playerOneRoot}/../../../.ssh/id_rsa`)).toBe(false);
       // Somewhere else entirely.
       expect(isPathWithinWorkspace(oldRoot, "/etc/passwd")).toBe(false);
     });
@@ -149,7 +149,7 @@ describe("isPathWithinWorkspace across the two spellings of the config home", ()
     const previousHome = process.env.HOME;
     process.env.HOME = "/home/someone-else";
     try {
-      expect(isPathWithinWorkspace(oldRoot, `${easyRoot}/notes.txt`)).toBe(false);
+      expect(isPathWithinWorkspace(oldRoot, `${playerOneRoot}/notes.txt`)).toBe(false);
     } finally {
       if (previousHome === undefined) delete process.env.HOME;
       else process.env.HOME = previousHome;

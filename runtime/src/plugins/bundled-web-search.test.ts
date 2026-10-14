@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bundledWebSearchPluginRegistrations } from "../bundled-web-search-registry.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { BUNDLED_WEB_SEARCH_PLUGIN_IDS } from "./bundled-web-search-ids.js";
 import { resolveBundledWebSearchPluginId } from "./bundled-web-search-provider-ids.js";
 import { listBundledWebSearchProviders, resolveBundledWebSearchPluginIds } from "./bundled-web-search.js";
@@ -136,8 +136,8 @@ describe("bundled web search metadata", () => {
         contractProvider.getCredentialValue(contractSearchConfig),
       );
 
-      const fastConfig = {} as EasyConfig;
-      const contractConfig = {} as EasyConfig;
+      const fastConfig = {} as PlayerOneConfig;
+      const contractConfig = {} as PlayerOneConfig;
       fastPathProvider.setConfiguredCredentialValue?.(fastConfig, "test-key");
       contractProvider.setConfiguredCredentialValue?.(contractConfig, "test-key");
       expect(fastConfig).toEqual(contractConfig);
@@ -146,8 +146,8 @@ describe("bundled web search metadata", () => {
       );
 
       if (fastPathProvider.applySelectionConfig || contractProvider.applySelectionConfig) {
-        expect(fastPathProvider.applySelectionConfig?.({} as EasyConfig)).toEqual(
-          contractProvider.applySelectionConfig?.({} as EasyConfig),
+        expect(fastPathProvider.applySelectionConfig?.({} as PlayerOneConfig)).toEqual(
+          contractProvider.applySelectionConfig?.({} as PlayerOneConfig),
         );
       }
 

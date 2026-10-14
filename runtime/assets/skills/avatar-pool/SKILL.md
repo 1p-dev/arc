@@ -3,7 +3,7 @@ name: avatar-pool
 description: "Browse and assign a face from the spare avatar pool (avatar_browse, avatar_set): for a newly forged CRAFT or synthesised agent that ships no avatar, to swap an agent's look, or to change your own avatar. Match the persona name to the avatar's apparent gender."
 tags: [avatar, face, pool, avatar_browse, avatar_set, forge, persona, look, portrait]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F5BC"
     always: false
 disable-model-invocation: true
@@ -79,7 +79,7 @@ image. **The pool's own FirstName labels are NOT reliable** -- always trust the
   reads this index; it never walks the image dir. Neither build line runs the
   builder, so regenerate and commit the index when the pool changes.
 - At run time the runtime serves each image at **`/__avatar-pool__/<slug>`**
-  (`runtime/src/gateway/easy-http/routes.ts`, `image/webp`, kebab-slug
+  (`runtime/src/gateway/player-one-http/routes.ts`, `image/webp`, kebab-slug
   whitelist + path-traversal guard), which is what `imageUrl` points to. To add
   avatars: drop new `<slug>.webp` files in and rebuild the index.
 

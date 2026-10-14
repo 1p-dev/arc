@@ -1,4 +1,4 @@
-import { RIDER_VAULT_SUBSTITUTE_CAP } from "../infra/rider-contract.js";
+import { SIDEKICK_VAULT_SUBSTITUTE_CAP } from "../infra/sidekick-contract.js";
 import { logInfo } from "../logger.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import {
@@ -14,10 +14,10 @@ import { PlatformRefusalError } from "./tools/tool-refusal.js";
  *
  * The gateway keeps every gate it already had -- the grant check, the use
  * binding, the audit record, the session that closes when the run settles. The
- * one thing that changes is where substitution happens: there is no `easy-vault`
+ * one thing that changes is where substitution happens: there is no `player-one-vault`
  * launcher on the computer, so the resolved values travel with the command and
  * the companion substitutes them immediately before spawn (ruling 3 of
- * `planning/easy-rider/FULL-ACCESS.md`).
+ * `planning/sidekick/FULL-ACCESS.md`).
  *
  * That is only allowed for a node that declares `vault.substitute`. A node that
  * does not is refused exactly as before, because a placeholder sent to a
@@ -25,7 +25,7 @@ import { PlatformRefusalError } from "./tools/tool-refusal.js";
  * string that is not a credential.
  */
 
-export const VAULT_SUBSTITUTE_CAP = RIDER_VAULT_SUBSTITUTE_CAP;
+export const VAULT_SUBSTITUTE_CAP = SIDEKICK_VAULT_SUBSTITUTE_CAP;
 
 export type NodeShellSecrets = {
   /** Item ids resolved, for the result text. Never values. */
@@ -70,7 +70,7 @@ export async function prepareNodeShellSecrets(params: {
   if (!declaresVaultSubstitute(params.node)) {
     throw new PlatformRefusalError(
       `exec denied: ${computer} does not offer Vault substitution, so the reference would reach the command as literal text. ` +
-        "Remote node commands need a separately trusted runtime; run the command on the gateway host with easy-vault, or update Easy Rider on that computer.",
+        "Remote node commands need a separately trusted runtime; run the command on the gateway host with player-one-vault, or update Sidekick on that computer.",
     );
   }
   const agentId = params.agentId;
@@ -81,7 +81,7 @@ export async function prepareNodeShellSecrets(params: {
   // The identity the session is bound to. There is no isolated OS principal on
   // this path -- the computer is the runtime -- so it names the node, which is
   // what the audit record should show and what the release below must repeat.
-  const runtimeIdentity = `rider-node:${params.node.nodeId}`;
+  const runtimeIdentity = `sidekick-node:${params.node.nodeId}`;
   const prepared = await prepareAgentExecVaultReferenceSecrets({
     itemIds,
     agentId,

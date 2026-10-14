@@ -33,7 +33,7 @@ export function expectSingleNpmInstallIgnoreScriptsCall(params: {
   const cwd = String(opts?.cwd);
   const expectedTargetDir = params.expectedTargetDir;
   expect(canonicalizeComparableDir(path.dirname(cwd))).toBe(canonicalizeComparableDir(path.dirname(expectedTargetDir)));
-  expect(path.basename(cwd)).toMatch(/^\.openclaw-install-stage-/);
+  expect(path.basename(cwd)).toMatch(/^\.player-one-install-stage-/);
 }
 
 export function expectSingleNpmPackIgnoreScriptsCall(params: {

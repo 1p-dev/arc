@@ -26,7 +26,7 @@ describe("auth store transaction lock", () => {
   });
 
   async function createAuthPath(): Promise<string> {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-auth-lock-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-auth-lock-"));
     tempDirs.push(dir);
     const authPath = path.join(dir, "auth-profiles.json");
     await fs.writeFile(authPath, "{}\n", "utf8");

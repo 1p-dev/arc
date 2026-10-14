@@ -1,4 +1,4 @@
-import { DEFAULT_EMOJIS, type StatusReactionEmojis } from "easy/plugin-sdk/channel-feedback";
+import { DEFAULT_EMOJIS, type StatusReactionEmojis } from "player-one/plugin-sdk/channel-feedback";
 
 type StatusReactionEmojiKey = keyof Required<StatusReactionEmojis>;
 

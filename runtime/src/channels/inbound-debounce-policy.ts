@@ -5,11 +5,11 @@ import {
   resolveInboundDebounceMs,
   type InboundDebounceCreateParams,
 } from "../auto-reply/inbound-debounce.js";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 
 export function shouldDebounceTextInbound(params: {
   text: string | null | undefined;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   hasMedia?: boolean;
   commandOptions?: CommandNormalizeOptions;
   allowDebounce?: boolean;
@@ -29,7 +29,7 @@ export function shouldDebounceTextInbound(params: {
 
 export function createChannelInboundDebouncer<T>(
   params: Omit<InboundDebounceCreateParams<T>, "debounceMs"> & {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     channel: string;
     debounceMsOverride?: number;
   },

@@ -10,10 +10,10 @@
  * never a curated id).
  */
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createMockFollowupRun, createMockTypingController } from "./test-helpers.js";
 
-const PROVIDER = "easy-dev-fake";
+const PROVIDER = "player-one-dev-fake";
 const REQUESTED_MODEL = "echo-32k";
 const SERVED_MODEL = "echo-64k";
 
@@ -50,7 +50,7 @@ describe("createFollowupRunner thinking level across a fallback", () => {
 
     const config = {
       agents: { defaults: { models: { [`${PROVIDER}/${SERVED_MODEL}`]: { params: { thinking: "high" } } } } },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const runner = createFollowupRunner({
       opts: { onBlockReply: vi.fn(async () => {}) },
@@ -96,7 +96,7 @@ describe("createFollowupRunner thinking level across a fallback", () => {
 
     await runner(
       createMockFollowupRun({
-        run: { config: {} as EasyConfig, provider: PROVIDER, model: REQUESTED_MODEL, thinkLevel: "medium" },
+        run: { config: {} as PlayerOneConfig, provider: PROVIDER, model: REQUESTED_MODEL, thinkLevel: "medium" },
       }),
     );
 

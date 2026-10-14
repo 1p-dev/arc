@@ -13,7 +13,7 @@ import { normalizeControlUiBasePath } from "../gateway/control-ui-shared.js";
 import { resolveGatewayProbeAuthSafeWithSecretInputs } from "../gateway/probe-auth.js";
 import { probeGateway } from "../gateway/probe.js";
 import { collectChannelStatusIssues } from "../infra/channels-status-issues.js";
-import { resolveEasyPackageRoot } from "../infra/easy-root.js";
+import { resolvePlayerOnePackageRoot } from "../infra/player-one-root.js";
 import { resolveOsSummary } from "../infra/os-summary.js";
 import { inspectPortUsage } from "../infra/ports.js";
 import { readRestartSentinel } from "../infra/restart-sentinel.js";
@@ -84,7 +84,7 @@ export async function statusAllCommand(runtime: RuntimeEnv, opts?: { timeoutMs?:
     progress.tick();
 
     progress.setLabel("Checking for updates…");
-    const root = await resolveEasyPackageRoot({
+    const root = await resolvePlayerOnePackageRoot({
       moduleUrl: import.meta.url,
       argv1: process.argv[1],
       cwd: process.cwd(),
@@ -136,7 +136,7 @@ export async function statusAllCommand(runtime: RuntimeEnv, opts?: { timeoutMs?:
         return {
           label: summary.label,
           installed: summary.installed,
-          managedByOpenClaw: summary.managedByOpenClaw,
+          managedByPlayerOne: summary.managedByPlayerOne,
           loaded: summary.loaded,
           loadedText: summary.loadedText,
           runtime: summary.runtime,
@@ -293,14 +293,14 @@ export async function statusAllCommand(runtime: RuntimeEnv, opts?: { timeoutMs?:
         Value: `${gatewayMode}${remoteUrlMissing ? " (remote.url missing)" : ""} · ${gatewayTarget} (${connection.urlSource}) · ${gatewayStatus}${gatewayAuth}`,
       },
       ...(probeAuthResolution.warning ? [{ Item: "Gateway auth warning", Value: probeAuthResolution.warning }] : []),
-      { Item: "Security", Value: `Run: ${formatCliCommand("openclaw security audit --deep")}` },
+      { Item: "Security", Value: `Run: ${formatCliCommand("1p security audit --deep")}` },
       gatewaySelfLine ? { Item: "Gateway self", Value: gatewaySelfLine } : { Item: "Gateway self", Value: "unknown" },
       daemon
         ? {
             Item: "Gateway service",
             Value: !daemon.installed
               ? `${daemon.label} not installed`
-              : `${daemon.label} ${daemon.managedByOpenClaw ? "installed · " : ""}${daemon.loadedText}${daemon.runtime?.status ? ` · ${daemon.runtime.status}` : ""}${daemon.runtime?.pid ? ` (pid ${daemon.runtime.pid})` : ""}`,
+              : `${daemon.label} ${daemon.managedByPlayerOne ? "installed · " : ""}${daemon.loadedText}${daemon.runtime?.status ? ` · ${daemon.runtime.status}` : ""}${daemon.runtime?.pid ? ` (pid ${daemon.runtime.pid})` : ""}`,
           }
         : { Item: "Gateway service", Value: "unknown" },
       nodeService
@@ -308,7 +308,7 @@ export async function statusAllCommand(runtime: RuntimeEnv, opts?: { timeoutMs?:
             Item: "Node service",
             Value: !nodeService.installed
               ? `${nodeService.label} not installed`
-              : `${nodeService.label} ${nodeService.managedByOpenClaw ? "installed · " : ""}${nodeService.loadedText}${nodeService.runtime?.status ? ` · ${nodeService.runtime.status}` : ""}${nodeService.runtime?.pid ? ` (pid ${nodeService.runtime.pid})` : ""}`,
+              : `${nodeService.label} ${nodeService.managedByPlayerOne ? "installed · " : ""}${nodeService.loadedText}${nodeService.runtime?.status ? ` · ${nodeService.runtime.status}` : ""}${nodeService.runtime?.pid ? ` (pid ${nodeService.runtime.pid})` : ""}`,
           }
         : { Item: "Node service", Value: "unknown" },
       {

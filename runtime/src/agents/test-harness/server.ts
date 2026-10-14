@@ -6,9 +6,9 @@ import {
   HARNESS_SESSION_HEADER,
 } from "../../canon/wire-headers.js";
 import {
-  EASY_COMPACTION_CHECKPOINT_HEADINGS,
-  EASY_COMPACTION_PURPOSE_MARKER,
-  EASY_COMPACTION_REQUEST_OPEN_TAG,
+  PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS,
+  PLAYER_ONE_COMPACTION_PURPOSE_MARKER,
+  PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG,
   parseProvisionalCompactionEntryMarkers,
 } from "../compaction-prompt.js";
 import { SYSTEM_MESSAGE_MODEL_PREFIX } from "../system-message-context.js";
@@ -501,7 +501,7 @@ export function parseTestHarnessCommand(text: string): TestHarnessStep | undefin
 }
 
 /**
- * An Easy-managed compaction request, on any wire.
+ * A Player One-managed compaction request, on any wire.
  *
  * Both halves are required: the purpose marker sits in the system instruction
  * and the envelope in the user text, so quoted user content alone cannot make
@@ -509,7 +509,7 @@ export function parseTestHarnessCommand(text: string): TestHarnessStep | undefin
  */
 function isCompactionRequest(wire: WireRequest): boolean {
   return (
-    wire.systemText.includes(EASY_COMPACTION_PURPOSE_MARKER) && wire.userText.includes(EASY_COMPACTION_REQUEST_OPEN_TAG)
+    wire.systemText.includes(PLAYER_ONE_COMPACTION_PURPOSE_MARKER) && wire.userText.includes(PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG)
   );
 }
 
@@ -535,8 +535,8 @@ function estimateTokens(value: unknown): number {
   return Math.ceil(JSON.stringify(value ?? []).length / CHARS_PER_TOKEN);
 }
 
-const CHECKPOINT_OPEN_TAG = "<easy-checkpoint>";
-const CHECKPOINT_CLOSE_TAG = "</easy-checkpoint>";
+const CHECKPOINT_OPEN_TAG = "<player-one-checkpoint>";
+const CHECKPOINT_CLOSE_TAG = "</player-one-checkpoint>";
 const CHECKPOINT_PAD_LINE =
   "- Harness filler retained so the checkpoint reaches the requested size; it carries no state.";
 
@@ -558,8 +558,8 @@ function buildCheckpoint(wire: WireRequest, step: Extract<TestHarnessStep, { typ
   // One bullet per canonical heading, in the runtime's own order. The filler,
   // when asked for, sits under "## Critical context" so the cap cuts INSIDE a
   // finished artefact rather than before its structure is complete.
-  const bullets: Record<(typeof EASY_COMPACTION_CHECKPOINT_HEADINGS)[number], string> = {
-    "## Goal": "Prove the Easy-managed compaction path against the test harness provider.",
+  const bullets: Record<(typeof PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS)[number], string> = {
+    "## Goal": "Prove the Player One-managed compaction path against the test harness provider.",
     "## Progress": "The harness recognised an internal compactor request and answered it with this checkpoint.",
     "## Decisions": "This output is a mechanics fixture, not a semantic summary of the source conversation.",
     "## Constraints/Rules": "Do not use this output to assess handoff quality.",
@@ -574,7 +574,7 @@ function buildCheckpoint(wire: WireRequest, step: Extract<TestHarnessStep, { typ
       ? Math.ceil(padTokens / Math.ceil((CHECKPOINT_PAD_LINE.length + cite.length + 1) / CHARS_PER_TOKEN))
       : 0;
   const lines: string[] = [];
-  for (const heading of EASY_COMPACTION_CHECKPOINT_HEADINGS) {
+  for (const heading of PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS) {
     if (lines.length > 0) {
       lines.push("");
     }
@@ -1374,7 +1374,7 @@ async function handleControl(
 ): Promise<boolean> {
   if (url.pathname === "/control" && req.method === "GET") {
     responseJson(res, 200, {
-      provider: "easy-test-harness",
+      provider: "player-one-test-harness",
       endpoints: ["/v1/chat/completions", "/v1/responses", "/v1/messages"],
       commands: [
         "FAIL 401",
@@ -1567,7 +1567,7 @@ export function createTestHarnessServer(params?: {
     void (async () => {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
       if (url.pathname === "/health" && req.method === "GET") {
-        responseJson(res, 200, { ok: true, provider: "easy-test-harness" });
+        responseJson(res, 200, { ok: true, provider: "player-one-test-harness" });
         return;
       }
       if (url.pathname.startsWith("/control")) {

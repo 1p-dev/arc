@@ -36,21 +36,21 @@ describe("system-presence version fallback", () => {
     });
   }
 
-  it.skipIf(!STAMPED_BUILD)("uses runtime VERSION when EASY_VERSION is not set", async () => {
+  it.skipIf(!STAMPED_BUILD)("uses runtime VERSION when PLAYER_ONE_VERSION is not set", async () => {
     await expectSelfVersion(
       {
-        EASY_SERVICE_VERSION: "2.4.6-service",
+        PLAYER_ONE_SERVICE_VERSION: "2.4.6-service",
         npm_package_version: "1.0.0-package",
       },
       async () => (await import("../version.js")).VERSION,
     );
   });
 
-  it("prefers EASY_VERSION over runtime VERSION", async () => {
+  it("prefers PLAYER_ONE_VERSION over runtime VERSION", async () => {
     await expectSelfVersion(
       {
-        EASY_VERSION: "9.9.9-cli",
-        EASY_SERVICE_VERSION: "2.4.6-service",
+        PLAYER_ONE_VERSION: "9.9.9-cli",
+        PLAYER_ONE_SERVICE_VERSION: "2.4.6-service",
         npm_package_version: "1.0.0-package",
       },
       "9.9.9-cli",
@@ -58,12 +58,12 @@ describe("system-presence version fallback", () => {
   });
 
   it.skipIf(!STAMPED_BUILD)(
-    "still prefers runtime VERSION over EASY_SERVICE_VERSION when EASY_VERSION is blank",
+    "still prefers runtime VERSION over PLAYER_ONE_SERVICE_VERSION when PLAYER_ONE_VERSION is blank",
     async () => {
       await expectSelfVersion(
         {
-          EASY_VERSION: " ",
-          EASY_SERVICE_VERSION: "2.4.6-service",
+          PLAYER_ONE_VERSION: " ",
+          PLAYER_ONE_SERVICE_VERSION: "2.4.6-service",
           npm_package_version: "1.0.0-package",
         },
         async () => (await import("../version.js")).VERSION,
@@ -76,8 +76,8 @@ describe("system-presence version fallback", () => {
     async () => {
       await expectSelfVersion(
         {
-          EASY_VERSION: " ",
-          EASY_SERVICE_VERSION: "\t",
+          PLAYER_ONE_VERSION: " ",
+          PLAYER_ONE_SERVICE_VERSION: "\t",
           npm_package_version: "1.0.0-package",
         },
         async () => (await import("../version.js")).VERSION,
@@ -85,11 +85,11 @@ describe("system-presence version fallback", () => {
     },
   );
 
-  it.skipIf(!STAMPED_BUILD)("uses runtime VERSION when EASY_VERSION and EASY_SERVICE_VERSION are blank", async () => {
+  it.skipIf(!STAMPED_BUILD)("uses runtime VERSION when PLAYER_ONE_VERSION and PLAYER_ONE_SERVICE_VERSION are blank", async () => {
     await expectSelfVersion(
       {
-        EASY_VERSION: " ",
-        EASY_SERVICE_VERSION: "\t",
+        PLAYER_ONE_VERSION: " ",
+        PLAYER_ONE_SERVICE_VERSION: "\t",
         npm_package_version: "1.0.0-package",
       },
       async () => (await import("../version.js")).VERSION,

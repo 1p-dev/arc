@@ -1,17 +1,17 @@
-# @openclaw/zalo
+# @player-one/zalo
 
 Zalo channel plugin for Player One (Bot API).
 
 ## Install (local checkout)
 
 ```bash
-openclaw plugins install ./extensions/zalo
+1p plugins install ./extensions/zalo
 ```
 
 ## Install (npm)
 
 ```bash
-openclaw plugins install @openclaw/zalo
+1p plugins install @player-one/zalo
 ```
 
 Onboarding: select Zalo and confirm the install prompt to fetch the plugin automatically.

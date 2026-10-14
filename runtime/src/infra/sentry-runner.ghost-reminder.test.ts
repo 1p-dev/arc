@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as replyModule from "../auto-reply/reply.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { runSentryOnce } from "./sentry-runner.js";
 import {
   seedMainSessionStore,
@@ -33,8 +33,8 @@ describe("Ghost reminder bug (issue #13317)", () => {
     tmpDir: string;
     storePath: string;
     target?: "telegram" | "none";
-  }): Promise<{ cfg: EasyConfig; sessionKey: string }> => {
-    const cfg: EasyConfig = {
+  }): Promise<{ cfg: PlayerOneConfig; sessionKey: string }> => {
+    const cfg: PlayerOneConfig = {
       agents: {
         defaults: {
           workspace: params.tmpDir,
@@ -133,7 +133,7 @@ describe("Ghost reminder bug (issue #13317)", () => {
 
   it("does not use CRON_EVENT_PROMPT when only a HEARTBEAT_OK event is present", async () => {
     const { result, sendTelegram, calledCtx, replyCallCount } = await runHeartbeatCase({
-      tmpPrefix: "openclaw-ghost-",
+      tmpPrefix: "player-one-ghost-",
       replyText: "Heartbeat check-in",
       reason: "cron:test-job",
       enqueue: (sessionKey) => {
@@ -149,7 +149,7 @@ describe("Ghost reminder bug (issue #13317)", () => {
   });
 
   it("uses CRON_EVENT_PROMPT when an actionable cron event exists", async () => {
-    const { result, sendTelegram, calledCtx } = await runCronReminderCase("openclaw-cron-", (sessionKey) => {
+    const { result, sendTelegram, calledCtx } = await runCronReminderCase("player-one-cron-", (sessionKey) => {
       enqueueSystemEvent("Reminder: Check Base Scout results", { sessionKey });
     });
     expect(result.status).toBe("ran");
@@ -158,7 +158,7 @@ describe("Ghost reminder bug (issue #13317)", () => {
   });
 
   it("uses CRON_EVENT_PROMPT when cron events are mixed with sentry noise", async () => {
-    const { result, sendTelegram, calledCtx } = await runCronReminderCase("easy-cron-mixed-", (sessionKey) => {
+    const { result, sendTelegram, calledCtx } = await runCronReminderCase("player-one-cron-mixed-", (sessionKey) => {
       enqueueSystemEvent("HEARTBEAT_OK", { sessionKey });
       enqueueSystemEvent("Reminder: Check Base Scout results", { sessionKey });
     });
@@ -169,7 +169,7 @@ describe("Ghost reminder bug (issue #13317)", () => {
 
   it("uses CRON_EVENT_PROMPT for tagged cron events on interval wake", async () => {
     const { result, sendTelegram, calledCtx, replyCallCount } = await runHeartbeatCase({
-      tmpPrefix: "easy-cron-interval-",
+      tmpPrefix: "player-one-cron-interval-",
       replyText: "Relay this cron update now",
       reason: "interval",
       enqueue: (sessionKey) => {
@@ -190,7 +190,7 @@ describe("Ghost reminder bug (issue #13317)", () => {
 
   it("uses an internal-only cron prompt when delivery target is none", async () => {
     const { result, sendTelegram, calledCtx } = await runHeartbeatCase({
-      tmpPrefix: "easy-cron-internal-",
+      tmpPrefix: "player-one-cron-internal-",
       replyText: "Handled internally",
       reason: "cron:reminder-job",
       target: "none",
@@ -207,7 +207,7 @@ describe("Ghost reminder bug (issue #13317)", () => {
 
   it("uses an internal-only exec prompt when delivery target is none", async () => {
     const { result, sendTelegram, calledCtx } = await runHeartbeatCase({
-      tmpPrefix: "easy-exec-internal-",
+      tmpPrefix: "player-one-exec-internal-",
       replyText: "Handled internally",
       reason: "exec-event",
       target: "none",

@@ -1,15 +1,15 @@
 ---
 name: projects
-description: "Understand, inspect, switch, create, update, delete and organise Easy Projects, including Project Knowledge connections. Load when the operator asks what a project contains, which project a chat or entity belongs to, which agents can use its memories or Fold sources, to move work between projects, to create or rename one, or to change the current chat's project."
+description: "Understand, inspect, switch, create, update, delete and organise Player One Projects, including Project Knowledge connections. Load when the operator asks what a project contains, which project a chat or entity belongs to, which agents can use its memories or Fold sources, to move work between projects, to create or rename one, or to change the current chat's project."
 metadata:
-  easy:
+  player-one:
     emoji: "📁"
     always: false
 ---
 
 # Projects
 
-A Project is Easy's context boundary for one initiative. It groups chats, skills and durable entities so lists, search, Activity, the Dashboard, Automations and skill resolution show the relevant work instead of the whole instance.
+A Project is Player One's context boundary for one initiative. It groups chats, skills and durable entities so lists, search, Activity, the Dashboard, Automations and skill resolution show the relevant work instead of the whole instance.
 
 Projects are the normal context and shared-resource access scope. Agent ownership, explicit Global links, legacy compatibility and sandbox/operator policy still add their own boundaries.
 

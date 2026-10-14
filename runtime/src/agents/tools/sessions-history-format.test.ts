@@ -19,7 +19,7 @@ describe("historyMessageLabel", () => {
     };
 
     expect(historyMessageLabel(row)).toBe('agent "Claude Code (laptop)" via MCP, not the operator');
-    expect(formatHistoryMessageHeader({ ...row, __openclaw: { seq: 3 } })).toBe(
+    expect(formatHistoryMessageHeader({ ...row, __playerOne: { seq: 3 } })).toBe(
       '[agent "Claude Code (laptop)" via MCP, not the operator | seq=3]',
     );
   });
@@ -40,12 +40,12 @@ describe("historyMessageLabel", () => {
       provenance: {
         kind: "remote_peer",
         sourceChannel: "a2a",
-        remoteAuthor: { kind: "agent", displayName: "Easy (example.test)", peerId: "peer-2" },
+        remoteAuthor: { kind: "agent", displayName: "Player One (example.test)", peerId: "peer-2" },
       },
     };
 
     expect(historyMessageLabel(person)).toBe('remote person "Dana"');
-    expect(historyMessageLabel(agent)).toBe('remote agent "Easy (example.test)"');
+    expect(historyMessageLabel(agent)).toBe('remote agent "Player One (example.test)"');
   });
 
   it("says remote, and nothing more, for a peer's row that carried no author", () => {
@@ -80,7 +80,7 @@ describe("historyMessageLabel", () => {
       expect(historyMessageLabel(speaker.message), speaker.text).toBe(speaker.label);
     }
     const reply = OTHER_SPEAKERS[0].message;
-    expect(formatHistoryMessageHeader({ ...reply, __openclaw: { seq: 7 } })).toBe(
+    expect(formatHistoryMessageHeader({ ...reply, __playerOne: { seq: 7 } })).toBe(
       '[Team chat: message from agent "general", not the operator | seq=7]',
     );
   });

@@ -1,12 +1,12 @@
 /**
- * Types for the Easy chat card catalogue. The implementation is plain `.mjs`
+ * Types for the Player One chat card catalogue. The implementation is plain `.mjs`
  * because the UI bundles it, the runtime imports it and the skill generator
  * runs it under node; this declaration is what lets each of them consume the
  * same file with types, the way `flowdown/entry-point-schema.d.mts` does.
  */
 
 export const A2UI_VERSION: "v0.9.1";
-export const CATALOGUE_ID: "easy-chat";
+export const CATALOGUE_ID: "player-one-chat";
 export const CATALOGUE_VERSION: 1;
 
 export interface Limits {
@@ -29,7 +29,7 @@ export const TONES: readonly Tone[];
 
 /** The 49 lucide icon names a card may draw. */
 export const ICONS: readonly string[];
-/** Lucide names kept for Easy's own chrome; a card naming one is refused. */
+/** Lucide names kept for Player One's own chrome; a card naming one is refused. */
 export const RESERVED_ICONS: readonly string[];
 /** The pure functions the engine registers. */
 export const FUNCTIONS: readonly string[];

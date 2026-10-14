@@ -20,7 +20,7 @@ const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 
 // Recursive watching with the kernel inotify API consumes one watch per
 // subdirectory. Every tenant pod's workspaces include full git checkouts of
-// the agency-agent / agency-agent-admin repos (~5K dirs each), and the host's
+// the player-one / player-one-admin repos (~5K dirs each), and the host's
 // `fs.inotify.max_user_watches` is shared across all containers running as the
 // same uid. Without filtering, a handful of tenants on one node exhaust the
 // quota and the workspace-watcher emits ENOSPC. `.git/objects/`, `node_modules/`
@@ -29,8 +29,8 @@ const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 //
 // The exclusion MUST be evaluated against the path RELATIVE to the watch
 // root, never the absolute path: the standard workspace base lives inside a
-// dot directory (`~/.openclaw/workspaces`), so an absolute-path dot test
-// matches `/.openclaw/` and chokidar ignores THE ROOT ITSELF — zero dirs
+// dot directory (`~/.1p/workspaces`), so an absolute-path dot test
+// matches `/.1p/` and chokidar ignores THE ROOT ITSELF — zero dirs
 // watched, zero events, silently. That was live from the chokidar switch
 // (9431326) until 2026-07-04 on every standard install; only custom-path
 // workspaces outside dot dirs (e.g. a GoogleDrive default on bare metal)
@@ -211,7 +211,7 @@ function isSkipped(resolved: string): boolean {
  * resolver's answer emits `~/.easy/...` against rows that say `~/.openclaw`.
  * Raw, nothing matched and every event was silently dropped. Matching over
  * both spellings while measuring the remainder against the row's own spelling
- * would be worse still: the remainder would climb out as `../../.easy/...`
+ * would be worse still: the remainder would climb out as `../../.1p/...`
  * and be emitted, sent to Fold and used as a plan.md basePath. So the callers
  * take the remainder from here rather than computing their own.
  */

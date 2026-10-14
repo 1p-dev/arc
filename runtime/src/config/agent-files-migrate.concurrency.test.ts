@@ -26,7 +26,7 @@ vi.mock("node:fs", async (importOriginal) => {
 
 import fs from "node:fs";
 import { migrateAgentsListToFiles } from "./agent-files-migrate.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 
 let root: string | undefined;
 
@@ -44,7 +44,7 @@ afterEach(() => {
 describe("agent-files boot migration concurrency", () => {
   it("does not overwrite an offline config mutation that lands after its raw read", async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "agent-files-migrate-race-"));
-    const configPath = path.join(root, "openclaw.json");
+    const configPath = path.join(root, "1p.json");
     const config = {
       agents: {
         defaults: { model: { primary: "fixture/model" } },
@@ -54,7 +54,7 @@ describe("agent-files boot migration concurrency", () => {
         ],
       },
       logging: { level: "info" },
-    } satisfies EasyConfig;
+    } satisfies PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
     const winner = {
       ...config,
@@ -75,7 +75,7 @@ describe("agent-files boot migration concurrency", () => {
     const result = await migrateAgentsListToFiles({
       config,
       configPath,
-      env: { EASY_AGENT_FILES: "only", EASY_STATE_DIR: root },
+      env: { PLAYER_ONE_AGENT_FILES: "only", PLAYER_ONE_STATE_DIR: root },
       logger,
     });
 

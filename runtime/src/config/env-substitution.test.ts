@@ -369,8 +369,8 @@ describe("resolveConfigEnvVars", () => {
         },
         {
           name: "gateway auth token",
-          config: { gateway: { auth: { token: "${EASY_GATEWAY_TOKEN}" } } },
-          env: { EASY_GATEWAY_TOKEN: "secret-token" },
+          config: { gateway: { auth: { token: "${PLAYER_ONE_GATEWAY_TOKEN}" } } },
+          env: { PLAYER_ONE_GATEWAY_TOKEN: "secret-token" },
           expected: { gateway: { auth: { token: "secret-token" } } },
         },
         {

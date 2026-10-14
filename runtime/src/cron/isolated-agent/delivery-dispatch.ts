@@ -2,7 +2,7 @@ import { countActiveDescendantRunsSince } from "../../agents/subagent-registry.j
 import { SILENT_REPLY_TOKEN } from "../../auto-reply/tokens.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { createOutboundSendDeps, type CliDeps } from "../../cli/outbound-send-deps.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { sleepWithAbort } from "../../infra/backoff.js";
 import { deliverOutboundPayloads, type OutboundDeliveryResult } from "../../infra/outbound/deliver.js";
@@ -89,8 +89,8 @@ export function resolveCronDeliverWhenQuiet(job: CronJob, deliveryContract: Isol
 export type SuccessfulDeliveryTarget = Extract<DeliveryTargetResolution, { ok: true }>;
 
 type DispatchCronDeliveryParams = {
-  cfg: EasyConfig;
-  cfgWithAgentDefaults: EasyConfig;
+  cfg: PlayerOneConfig;
+  cfgWithAgentDefaults: PlayerOneConfig;
   deps: CliDeps;
   job: CronJob;
   agentId: string;
@@ -167,7 +167,7 @@ function cloneDeliveryResults(results: readonly OutboundDeliveryResult[]): Outbo
 }
 
 function pruneCompletedDirectCronDeliveries(now: number) {
-  const ttlMs = process.env.EASY_TEST_FAST === "1" ? 60_000 : 24 * 60 * 60 * 1000;
+  const ttlMs = process.env.PLAYER_ONE_TEST_FAST === "1" ? 60_000 : 24 * 60 * 60 * 1000;
   for (const [key, entry] of COMPLETED_DIRECT_CRON_DELIVERIES) {
     if (now - entry.ts >= ttlMs) {
       COMPLETED_DIRECT_CRON_DELIVERIES.delete(key);
@@ -265,7 +265,7 @@ function isTransientDirectCronDeliveryError(error: unknown): boolean {
 }
 
 function resolveDirectCronRetryDelaysMs(): readonly number[] {
-  return process.env.NODE_ENV === "test" && process.env.EASY_TEST_FAST === "1" ? [8, 16, 32] : [5_000, 10_000, 20_000];
+  return process.env.NODE_ENV === "test" && process.env.PLAYER_ONE_TEST_FAST === "1" ? [8, 16, 32] : [5_000, 10_000, 20_000];
 }
 
 async function retryTransientDirectCronDelivery<T>(params: {

@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
-import { migrateEasyDb } from "../../easy-db/schema.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./database.js";
 import {
   listUsageEvents,
@@ -26,15 +26,15 @@ let directory = "";
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "usage-db-store-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setUsageDbPathForTests(join(directory, "usage.db"));
-  migrateEasyDb(getEasyDb());
+  migratePlayerOneDb(getPlayerOneDb());
 });
 
 afterEach(() => {
-  closeEasyDb();
+  closePlayerOneDb();
   closeUsageDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setUsageDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
@@ -259,7 +259,7 @@ describe("prepared-statement cache", () => {
 
 describe("legacy ledger import", () => {
   it("moves #427 api_key_usage rows into rollups exactly once", () => {
-    const easy = getEasyDb();
+    const easy = getPlayerOneDb();
     easy
       .prepare(
         `INSERT INTO api_key_usage

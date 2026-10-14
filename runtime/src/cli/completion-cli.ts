@@ -57,7 +57,7 @@ export function resolveCompletionCachePath(shell: CompletionShell, binName: stri
 }
 
 /** Check if the completion cache file exists for the given shell. */
-export async function completionCacheExists(shell: CompletionShell, binName = "openclaw"): Promise<boolean> {
+export async function completionCacheExists(shell: CompletionShell, binName = "1p"): Promise<boolean> {
   const cachePath = resolveCompletionCachePath(shell, binName);
   return pathExists(cachePath);
 }
@@ -97,7 +97,7 @@ function formatCompletionSourceLine(shell: CompletionShell, binName: string, cac
 }
 
 function isCompletionProfileHeader(line: string): boolean {
-  return line.trim() === "# OpenClaw Completion";
+  return line.trim() === "# Player One Completion";
 }
 
 function isCompletionProfileLine(line: string, binName: string, cachePath: string | null): boolean {
@@ -112,7 +112,7 @@ function isCompletionProfileLine(line: string, binName: string, cachePath: strin
 
 /** Check if a line uses the slow dynamic completion pattern (source <(...)) */
 function isSlowDynamicCompletionLine(line: string, binName: string): boolean {
-  // Matches patterns like: source <(openclaw completion --shell zsh)
+  // Matches patterns like: source <(1p completion --shell zsh)
   return (
     line.includes(`<(${binName} completion`) || (line.includes(`${binName} completion`) && line.includes("| source"))
   );
@@ -143,7 +143,7 @@ function updateCompletionProfile(
   }
 
   const trimmed = filtered.join("\n").trimEnd();
-  const block = `# OpenClaw Completion\n${sourceLine}`;
+  const block = `# Player One Completion\n${sourceLine}`;
   const next = trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
   return { next, changed: next !== content, hadExisting };
 }
@@ -166,7 +166,7 @@ function getShellProfilePath(shell: CompletionShell): string {
   return path.join(home, ".config", "powershell", "Microsoft.PowerShell_profile.ps1");
 }
 
-export async function isCompletionInstalled(shell: CompletionShell, binName = "openclaw"): Promise<boolean> {
+export async function isCompletionInstalled(shell: CompletionShell, binName = "1p"): Promise<boolean> {
   const profilePath = getShellProfilePath(shell);
 
   if (!(await pathExists(profilePath))) {
@@ -181,9 +181,9 @@ export async function isCompletionInstalled(shell: CompletionShell, binName = "o
 
 /**
  * Check if the profile uses the slow dynamic completion pattern.
- * Returns true if profile has `source <(openclaw completion ...)` instead of cached file.
+ * Returns true if profile has `source <(1p completion ...)` instead of cached file.
  */
-export async function usesSlowDynamicCompletion(shell: CompletionShell, binName = "openclaw"): Promise<boolean> {
+export async function usesSlowDynamicCompletion(shell: CompletionShell, binName = "1p"): Promise<boolean> {
   const profilePath = getShellProfilePath(shell);
 
   if (!(await pathExists(profilePath))) {
@@ -215,7 +215,7 @@ export function registerCompletionCli(program: Command) {
       new Option("-s, --shell <shell>", "Shell to generate completion for (default: zsh)").choices(COMPLETION_SHELLS),
     )
     .option("-i, --install", "Install completion script to shell profile")
-    .option("--write-state", "Write completion scripts to $EASY_STATE_DIR/completions (no stdout)")
+    .option("--write-state", "Write completion scripts to $PLAYER_ONE_STATE_DIR/completions (no stdout)")
     .option("-y, --yes", "Skip confirmation (non-interactive)", false)
     .action(async (options) => {
       // Route logs to stderr so plugin loading messages do not corrupt
@@ -269,7 +269,7 @@ export function registerCompletionCli(program: Command) {
     });
 }
 
-export async function installCompletion(shell: string, yes: boolean, binName = "openclaw") {
+export async function installCompletion(shell: string, yes: boolean, binName = "1p") {
   const home = process.env.HOME || os.homedir();
   let profilePath = "";
   let sourceLine = "";

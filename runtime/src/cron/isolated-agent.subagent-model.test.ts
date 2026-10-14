@@ -12,7 +12,7 @@ import { flushRouterCaches } from "../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
 import { CURATED } from "../catalog/curated-models.js";
 import type { CliDeps } from "../cli/deps.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { type SessionEntry, SessionStore } from "../config/sessions.js";
 import { runCronIsolatedAgentTurn } from "./isolated-agent.js";
 import type { CronJob } from "./types.js";
@@ -25,11 +25,11 @@ const MAIN_MODEL_REF = MAIN_MODEL.ref;
 const OPENAI_OVERRIDE_REF = `openai/${CURATED.openai[0].id}`;
 
 async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
-  return withTempHomeHelper(fn, { prefix: "easy-cron-submodel-" });
+  return withTempHomeHelper(fn, { prefix: "player-one-cron-submodel-" });
 }
 
 async function writeSessionStore(home: string) {
-  const dir = path.join(home, ".openclaw", "sessions");
+  const dir = path.join(home, ".1p", "sessions");
   await fs.mkdir(dir, { recursive: true });
   const storePath = path.join(dir, "sessions.json");
   await SessionStore.upsert(storePath, "agent:main:main", {
@@ -41,8 +41,8 @@ async function writeSessionStore(home: string) {
   return storePath;
 }
 
-function makeCfg(home: string, storePath: string, overrides: Partial<EasyConfig> = {}): EasyConfig {
-  const base: EasyConfig = {
+function makeCfg(home: string, storePath: string, overrides: Partial<PlayerOneConfig> = {}): PlayerOneConfig {
+  const base: PlayerOneConfig = {
     agents: {
       defaults: {
         model: MAIN_MODEL_REF,
@@ -50,7 +50,7 @@ function makeCfg(home: string, storePath: string, overrides: Partial<EasyConfig>
       },
     },
     session: { store: storePath, mainKey: "main" },
-  } as EasyConfig;
+  } as PlayerOneConfig;
   return { ...base, ...overrides };
 }
 
@@ -93,7 +93,7 @@ function mockEmbeddedAgent() {
 
 async function runSubagentModelCase(params: {
   home: string;
-  cfgOverrides?: Partial<EasyConfig>;
+  cfgOverrides?: Partial<PlayerOneConfig>;
   jobModelOverride?: string;
 }) {
   const storePath = await writeSessionStore(params.home);
@@ -142,7 +142,7 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
             subagents: { model: "ollama/llama3.2:3b" },
           },
         },
-      } satisfies Partial<EasyConfig>,
+      } satisfies Partial<PlayerOneConfig>,
       expectedProvider: "ollama",
       expectedModel: "llama3.2:3b",
     },
@@ -161,7 +161,7 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
             subagents: { model: { primary: "google/gemini-2.5-flash" } },
           },
         },
-      } satisfies Partial<EasyConfig>,
+      } satisfies Partial<PlayerOneConfig>,
       expectedProvider: "google",
       expectedModel: "gemini-2.5-flash",
     },
@@ -177,7 +177,7 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
                   workspace: path.join(home, "openclaw"),
                 },
               },
-            } satisfies Partial<EasyConfig>);
+            } satisfies Partial<PlayerOneConfig>);
       const call = await runSubagentModelCase({ home, cfgOverrides: resolvedCfg });
       expect(call?.provider).toBe(expectedProvider);
       expect(call?.model).toBe(expectedModel);

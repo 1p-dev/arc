@@ -34,7 +34,7 @@ vi.mock("../workspaces/manager.js", async (importOriginal) => ({
 
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { curatedEffortSpec, pickEffort } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { JudgementError } from "../judge/types.js";
 import type { Candidate } from "./context-search-candidates.js";
 import { HEADER_EXPLANATION, resetExplanationsForTests } from "./context-search-explained.js";
@@ -43,7 +43,7 @@ import { assignCandidateKeys } from "./context-search-rankers.js";
 
 useFixtureCatalogue();
 
-const CONFIG = {} as EasyConfig;
+const CONFIG = {} as PlayerOneConfig;
 /** A fixed clock: the ranker's deadline and latency read only this, so no
  *  test depends on how long the machine takes. A double moves it on. */
 const clock = { now: 0 };

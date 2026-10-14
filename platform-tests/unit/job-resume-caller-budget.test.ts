@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
 import { createJobResumeTool } from "../../runtime/src/agents/tools/jobs/job-resume.js";
 import { resumeBudgetExhausted } from "../../runtime/src/jobs/model/safety.js";
@@ -76,14 +76,14 @@ async function resumeAs(sessionKey: string | undefined) {
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "job-resume-caller-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
+  closePlayerOneDb();
   closeDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });

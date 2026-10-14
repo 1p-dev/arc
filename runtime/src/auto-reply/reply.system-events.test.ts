@@ -2,7 +2,7 @@ import "./reply.directive.directive-behavior.e2e-mocks.js";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { enqueueSystemEvent, peekSystemEvents, resetSystemEventsForTest } from "../infra/system-events.js";
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
 import { DEFAULT_TEST_MODEL_CATALOG, loadModelCatalog } from "./reply.directive.directive-behavior.e2e-harness.js";
@@ -32,7 +32,7 @@ async function captureRun(body: string, beforeRun: () => void): Promise<SeenRun>
         agents: { defaults: { workspace: path.join(home, "openclaw") } },
         channels: { whatsapp: { allowFrom: ["*"] } },
         session: { store: path.join(home, "sessions.json") },
-      } as unknown as EasyConfig;
+      } as unknown as PlayerOneConfig;
       let seen: SeenRun = {};
       runEmbeddedPiAgentMock.mockImplementation(async (params: SeenRun) => {
         seen = { prompt: params.prompt, inboundSystemEntries: params.inboundSystemEntries };
@@ -50,7 +50,7 @@ async function captureRun(body: string, beforeRun: () => void): Promise<SeenRun>
       expect(Array.isArray(res) ? res[0]?.text : res?.text).toBe("ok");
       return seen;
     },
-    { env: { EASY_BUNDLED_SKILLS_DIR: (home) => path.join(home, "bundled-skills") }, prefix: "easy-sysevents-" },
+    { env: { PLAYER_ONE_BUNDLED_SKILLS_DIR: (home) => path.join(home, "bundled-skills") }, prefix: "player-one-sysevents-" },
   );
 }
 

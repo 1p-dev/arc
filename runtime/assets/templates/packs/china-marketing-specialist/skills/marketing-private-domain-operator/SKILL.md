@@ -2,7 +2,7 @@
 name: marketing-private-domain-operator
 parent: china-core
 description: "WeChat private domain (OA/WeCom/Mini Program/Channels) as one re-contactable retention pipeline — run it inside Tencent's hard risk-control and broadcast caps, not against them."
-metadata: {"easy": {"emoji": "🔒", "always": false}}
+metadata: {"player-one": {"emoji": "🔒", "always": false}}
 disable-model-invocation: true
 ---
 

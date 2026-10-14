@@ -28,7 +28,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "action=send in a chat another Easy instance started: whom it is for, by the handle in their tag (like c-7kq2). Needed only when the chat has more than one other side. There, sessionKey is not needed: absent means this chat.",
+        "action=send in a chat another Player One instance started: whom it is for, by the handle in their tag (like c-7kq2). Needed only when the chat has more than one other side. There, sessionKey is not needed: absent means this chat.",
     }),
   ),
   label: Type.Optional(

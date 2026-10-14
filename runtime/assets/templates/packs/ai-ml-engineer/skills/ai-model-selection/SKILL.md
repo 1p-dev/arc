@@ -2,7 +2,7 @@
 name: ai-model-selection
 parent: ai-core
 description: "Picking, routing, and swapping models, plus build-vs-buy and TCO — the choices that bite months later, not the benchmark table."
-metadata: {"easy": {"emoji": "🔭", "always": false}}
+metadata: {"player-one": {"emoji": "🔭", "always": false}}
 disable-model-invocation: true
 ---
 

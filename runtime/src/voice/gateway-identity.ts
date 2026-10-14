@@ -18,8 +18,8 @@
  */
 import { createHash, createHmac } from "node:crypto";
 
-const VOICE_BOT_CREDENTIAL_LABEL = "easy-voice-bot-credential-v1";
-const VOICE_START_PROOF_LABEL = "easy-voice-start-v1";
+const VOICE_BOT_CREDENTIAL_LABEL = "player-one-voice-bot-credential-v1";
+const VOICE_START_PROOF_LABEL = "player-one-voice-start-v1";
 
 /** Hex characters in a gateway id derived from the credential. */
 export const VOICE_GATEWAY_ID_LENGTH = 32;

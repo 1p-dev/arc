@@ -3,7 +3,7 @@ import {
   normalizeAccountId,
   prepareScopedSetupConfig,
   type ChannelSetupAdapter,
-} from "easy/plugin-sdk/setup";
+} from "player-one/plugin-sdk/setup";
 import { updateMatrixAccountConfig } from "./matrix/config-update.js";
 import { runMatrixSetupBootstrapAfterConfigWrite } from "./setup-bootstrap.js";
 import { applyMatrixSetupAccountConfig, validateMatrixSetupInput } from "./setup-config.js";

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { migrateEasyDb } from "../../easy-db/schema.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { createSessionInputDeliveryService, type SessionInputSteerCallbacks } from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
@@ -15,7 +15,7 @@ import { createSessionInputQueueStore } from "./store.js";
 
 function createHarness(overrides: Partial<Parameters<typeof createSessionInputDeliveryService>[0]> = {}) {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   const store = createSessionInputQueueStore(db);
   let clock = 1_000;
   const deps: Parameters<typeof createSessionInputDeliveryService>[0] = {

@@ -2,7 +2,7 @@
 name: helpdesk-triage
 parent: helpdesk-core
 description: "Ticket intake, categorisation, impact×urgency priority against SLA, queue order, and major-incident / security-event flagging — the front door's depth."
-metadata: {"easy": {"emoji": "🗂️", "always": false}}
+metadata: {"player-one": {"emoji": "🗂️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -16,7 +16,7 @@ vi.mock("../../a2a/conversation/hosted-turn.js", () => ({
     sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
 }));
 
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import {
   agentNotesRevision,
   getContact,

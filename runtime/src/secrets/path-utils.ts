@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { isRecord } from "./shared.js";
 
 function isArrayIndexSegment(segment: string): boolean {
@@ -76,7 +76,7 @@ export function getPath(root: unknown, segments: string[]): unknown {
   return cursor;
 }
 
-export function setPathCreateStrict(root: EasyConfig, segments: string[], value: unknown): boolean {
+export function setPathCreateStrict(root: PlayerOneConfig, segments: string[], value: unknown): boolean {
   if (segments.length === 0) {
     throw new Error("Target path is empty.");
   }
@@ -136,7 +136,7 @@ export function setPathCreateStrict(root: EasyConfig, segments: string[], value:
   return changed;
 }
 
-export function setPathExistingStrict(root: EasyConfig, segments: string[], value: unknown): boolean {
+export function setPathExistingStrict(root: PlayerOneConfig, segments: string[], value: unknown): boolean {
   const cursor = traverseToLeafParent({ root, segments, requireExistingSegment: true });
 
   const leaf = segments[segments.length - 1] ?? "";
@@ -164,7 +164,7 @@ export function setPathExistingStrict(root: EasyConfig, segments: string[], valu
   return false;
 }
 
-export function deletePathStrict(root: EasyConfig, segments: string[]): boolean {
+export function deletePathStrict(root: PlayerOneConfig, segments: string[]): boolean {
   const cursor = traverseToLeafParent({ root, segments, requireExistingSegment: false });
 
   const leaf = segments[segments.length - 1] ?? "";

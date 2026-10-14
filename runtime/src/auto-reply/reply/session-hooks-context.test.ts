@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import type { HookRunner } from "../../plugins/hooks.js";
 
@@ -54,9 +54,9 @@ describe("session hook context wiring", () => {
 
   it("passes sessionKey to session_start hook context", async () => {
     const sessionKey = "agent:main:telegram:direct:123";
-    const storePath = await createStorePath("easy-session-hook-start");
+    const storePath = await createStorePath("player-one-session-hook-start");
     await writeStore(storePath, {});
-    const cfg = { session: { store: storePath } } as EasyConfig;
+    const cfg = { session: { store: storePath } } as PlayerOneConfig;
 
     await initSessionState({
       ctx: { Body: "hello", SessionKey: sessionKey },
@@ -75,14 +75,14 @@ describe("session hook context wiring", () => {
     // A stale, empty session rotates under an idle policy. (No message text
     // rotates a chat: there is no `/new` or `/reset`.)
     const sessionKey = "agent:main:telegram:direct:123";
-    const storePath = await createStorePath("easy-session-hook-end");
+    const storePath = await createStorePath("player-one-session-hook-end");
     await writeStore(storePath, {
       [sessionKey]: {
         sessionId: "old-session",
         updatedAt: Date.now() - 10 * 60_000,
       },
     });
-    const cfg = { session: { store: storePath, reset: { mode: "idle", idleMinutes: 1 } } } as EasyConfig;
+    const cfg = { session: { store: storePath, reset: { mode: "idle", idleMinutes: 1 } } } as PlayerOneConfig;
 
     await initSessionState({
       ctx: { Body: "hello", SessionKey: sessionKey },

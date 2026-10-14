@@ -19,7 +19,7 @@ const ALL_AGENTS_ASSIST_DEF = defineAssist({
       "every agent prompt carries its resolved path.",
   },
   summary:
-    "Site-wide instructions. ALL-AGENTS.md is loaded into every agent's prompt on this Easy site, ahead " +
+    "Site-wide instructions. ALL-AGENTS.md is loaded into every agent's prompt on this Player One site, ahead " +
     "of the project file and the agent's own AGENTS.md. Every line costs recurring prompt tokens on " +
     "every turn of every agent, so the file stays short and is consolidated rather than appended to.",
   skills: ["ui-agents"],
@@ -64,7 +64,7 @@ export default function AllAgentsInstructions() {
             className="min-w-0 flex-1"
             icon={Globe}
             title="All agents"
-            description="Instructions in ALL-AGENTS.md are loaded for every agent on this Easy site. Keep them short: every line adds recurring prompt tokens."
+            description="Instructions in ALL-AGENTS.md are loaded for every agent on this Player One site. Keep them short: every line adds recurring prompt tokens."
             actions={(
               <Button variant="outline" size="sm" asChild>
                 <Link to={AGENTS_ROUTE}>
@@ -80,7 +80,7 @@ export default function AllAgentsInstructions() {
       <InstructionsEditor
         target={{ scope: "site" }}
         surfaceLabel="Agents › All agents"
-        description="Instructions in ALL-AGENTS.md are loaded for every agent on this Easy site, on every turn."
+        description="Instructions in ALL-AGENTS.md are loaded for every agent on this Player One site, on every turn."
       />
     </PageShell>
   );

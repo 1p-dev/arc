@@ -31,7 +31,7 @@ const RUNNING_MOUNT = {
   id: "mount-1",
   workspaceId: "workspace-1",
   remoteId: "remote-1",
-  remotePath: "Easy",
+  remotePath: "Player One",
   localSubPath: "Google Drive",
   direction: "bisync" as const,
   createdAt: "2026-07-20T16:50:41.000Z",

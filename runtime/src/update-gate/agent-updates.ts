@@ -23,8 +23,8 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
-import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { resolvePlayerOneBundledContentDir } from "../canon/bundled-content-dir.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 
@@ -61,7 +61,7 @@ type AgentUpdatesState = {
  * `agent-updates.plugin-graph-singleton.test.ts`.
  */
 const AGENT_UPDATES_STATE_KEY: unique symbol = Symbol.for(
-  "easy.update-gate.agent-updates",
+  "player-one.update-gate.agent-updates",
 ) as unknown as typeof AGENT_UPDATES_STATE_KEY;
 
 const state = resolveGlobalSingleton<AgentUpdatesState>(AGENT_UPDATES_STATE_KEY, () => ({
@@ -85,7 +85,7 @@ export const AGENT_UPDATES_DIRNAME = "updates";
  * tenant has once the module lives in the runtime.
  */
 function defaultUpdatesDir(): string {
-  return resolveEasyBundledContentDir(AGENT_UPDATES_DIRNAME);
+  return resolvePlayerOneBundledContentDir(AGENT_UPDATES_DIRNAME);
 }
 
 function updatesDir(): string {

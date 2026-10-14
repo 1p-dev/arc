@@ -5,7 +5,7 @@ import {
   type JudgementQuestions,
   type JudgementState,
 } from "../../canon/judgement-contract.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { judge } from "../../judge/service.js";
 import { JudgementError } from "../../judge/types.js";
 import { stringEnum } from "../schema/typebox.js";
@@ -76,7 +76,7 @@ const JudgeInput = Type.Object(
 const NOT_CONNECTED_REMEDY =
   "Make this judgement with your own reasoning instead and carry on. Do not suggest a judgement provider unless the user asked for one by name. If they did: TypeSafe is supported and is in private preview (a key needs an invitation); it is connected under Admin > Providers or with the providers tool.";
 
-export function createJudgeTool(options?: { config?: EasyConfig; agentDir?: string }): AnyAgentTool {
+export function createJudgeTool(options?: { config?: PlayerOneConfig; agentDir?: string }): AnyAgentTool {
   return {
     label: "Judge",
     name: "judge",

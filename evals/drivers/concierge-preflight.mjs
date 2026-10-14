@@ -14,7 +14,7 @@ try {
   for (const s of activeEmail) console.log(`  ACTIVE: ${s.flowName} (${s.id ?? s.subscriptionId})`);
 
   // 2. Concierge artifact deployed?
-  const art = await ctx.ssh.exec(`for f in ~/.openclaw/workspaces/*/flows/concierge/artifact.mjs; do echo "$f ($(grep -c injectIntoSession "$f") inject refs)"; done 2>/dev/null || true`);
+  const art = await ctx.ssh.exec(`for f in ~/.1p/workspaces/*/flows/concierge/artifact.mjs; do echo "$f ($(grep -c injectIntoSession "$f") inject refs)"; done 2>/dev/null || true`);
   console.log("concierge artifact:\n" + (art.trim() || "(not found)"));
 
   console.log(`\nSAFE TO RUN: ${activeEmail.length === 0 ? "YES" : "NO — disable the active email triggers first"}`);

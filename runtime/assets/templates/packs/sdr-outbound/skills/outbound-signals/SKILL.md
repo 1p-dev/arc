@@ -2,7 +2,7 @@
 name: outbound-signals
 parent: outbound-core
 description: "Find why-now: rank signals by strength × fit × recency, act inside the decay window, and prefer person-level over account-level noise."
-metadata: {"easy": {"emoji": "🕵️", "always": false}}
+metadata: {"player-one": {"emoji": "🕵️", "always": false}}
 disable-model-invocation: true
 ---
 

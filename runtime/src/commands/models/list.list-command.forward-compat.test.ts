@@ -55,7 +55,7 @@ const mocks = vi.hoisted(() => {
     resolvedConfig,
     loadConfig: vi.fn(),
     loadModelsConfigWithSource: vi.fn(),
-    ensureEasyModelsJson: vi.fn(),
+    ensurePlayerOneModelsJson: vi.fn(),
     shouldSuppressBuiltInModel: vi.fn(),
     ensureAuthProfileStore: vi.fn(),
     loadModelRegistry: vi.fn(),
@@ -77,7 +77,7 @@ function resetMocks() {
     resolvedConfig: mocks.resolvedConfig,
     diagnostics: [],
   });
-  mocks.ensureEasyModelsJson.mockResolvedValue({ agentDir: "/tmp/easy-agent", wrote: false });
+  mocks.ensurePlayerOneModelsJson.mockResolvedValue({ agentDir: "/tmp/player-one-agent", wrote: false });
   mocks.shouldSuppressBuiltInModel.mockReturnValue(false);
   mocks.ensureAuthProfileStore.mockReturnValue({ version: 1, profiles: {}, order: {} });
   mocks.loadModelRegistry.mockResolvedValue({
@@ -155,7 +155,7 @@ vi.mock("../../agents/models-config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../agents/models-config.js")>();
   return {
     ...actual,
-    ensureEasyModelsJson: mocks.ensureEasyModelsJson,
+    ensurePlayerOneModelsJson: mocks.ensurePlayerOneModelsJson,
   };
 });
 
@@ -231,7 +231,7 @@ describe("modelsListCommand forward-compat", () => {
 
       await modelsListCommand({ json: true }, runtime as never);
 
-      expect(mocks.ensureEasyModelsJson).toHaveBeenCalledWith(mocks.sourceConfig);
+      expect(mocks.ensurePlayerOneModelsJson).toHaveBeenCalledWith(mocks.sourceConfig);
       expect(mocks.loadModelRegistry).toHaveBeenCalledWith(mocks.resolvedConfig, {
         sourceConfig: mocks.sourceConfig,
       });

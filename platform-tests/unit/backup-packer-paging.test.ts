@@ -12,13 +12,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
   sqlParams,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   clearBackupSkillRootOverridesForTests,
   configureSkillRoots,
@@ -30,12 +30,12 @@ import { SELECTION_KEY_BY_TYPE, type EntityType } from "../../runtime/src/backup
 import { configureScheduledTaskAdapter } from "../../runtime/src/backup/scheduled-task-adapter.js";
 import { importChats } from "../../runtime/src/chat-catalog/store.js";
 import { createContactList } from "../../runtime/src/flowdown/runtime/contacts.js";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 
 let directory = "";
 const savedEnv = {
-  EASY_STATE_DIR: process.env.EASY_STATE_DIR,
-  EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH,
+  PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+  PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH,
   WORKSPACE_BASE_PATH: process.env.WORKSPACE_BASE_PATH,
 };
 
@@ -56,15 +56,15 @@ const FLOW_MD = (title: string) => `# Flow: ${title}\n\n> Seeded for paging.\n\n
 
 beforeEach(() => {
   directory = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-packer-paging-"));
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = nodePath.join(directory, "openclaw.json");
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = nodePath.join(directory, "1p.json");
   process.env.WORKSPACE_BASE_PATH = nodePath.join(directory, "workspaces");
   setOrchestrationDbPathForTests(nodePath.join(directory, "data", "orchestration.db"));
-  setEasyDbPathForTests(nodePath.join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(directory, "1p.db"));
 
   // Agents: mixed case and a shared name, so the order needs its id tie-break.
   nodeFs.writeFileSync(
-    process.env.EASY_CONFIG_PATH,
+    process.env.PLAYER_ONE_CONFIG_PATH,
     JSON.stringify({
       agents: {
         list: [
@@ -151,9 +151,9 @@ afterEach(() => {
   configureScheduledTaskAdapter(null);
   clearBackupSkillRootOverridesForTests();
   closeOrchestrationDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setOrchestrationDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   for (const [name, value] of Object.entries(savedEnv)) {
     if (value === undefined) {
       delete process.env[name];

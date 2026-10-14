@@ -27,7 +27,7 @@ const { createCronStoreHarness, createFinishedBarrier, createNoopLogger, install
   await import("./service.test-harness.js");
 
 const logger = createNoopLogger();
-const { makeStorePath } = createCronStoreHarness({ prefix: "easy-cron-project-unlink-" });
+const { makeStorePath } = createCronStoreHarness({ prefix: "player-one-cron-project-unlink-" });
 installCronTestHooks({ logger });
 
 function createCronService(storePath: string, onEvent?: (evt: { jobId: string; action: string }) => void) {
@@ -114,7 +114,7 @@ describe("a removed cron job leaves no scheduled_task membership", () => {
   it("does not fail a removal when the project store cannot answer", async () => {
     deleteLinksForEntityMock.mockClear();
     deleteLinksForEntityMock.mockImplementationOnce(() => {
-      throw new Error("easy.db unavailable");
+      throw new Error("1p.db unavailable");
     });
     const { storePath } = await makeStorePath();
     const cron = createCronService(storePath);

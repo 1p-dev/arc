@@ -456,7 +456,7 @@ function arrayOfRecords(value: unknown): Record<string, unknown>[] {
 
 function normaliseAssociations(value: unknown): FoldRuntimeAssociations {
   const row = isRecord(value) ? value : {};
-  const projects = arrayOfRecords(row.projects ?? row.easy_projects).flatMap((project) =>
+  const projects = arrayOfRecords(row.projects ?? row.player_one_projects).flatMap((project) =>
     typeof project.id === "string"
       ? [{ id: project.id, name: typeof project.name === "string" ? project.name : "Project" }]
       : [],
@@ -570,7 +570,7 @@ export function foldSkipReasonLabel(reason: string): string {
  * How one unindexed file reads.
  *
  * A file this instance never sent is not a file Fold skipped, and saying
- * otherwise sends an operator to look at Fold for something only Easy can fix.
+ * otherwise sends an operator to look at Fold for something only Player One can fix.
  */
 export function foldUnindexedFileLabel(file: Pick<FoldUnindexedFile, "reason" | "origin">): string {
   const reason = foldSkipReasonLabel(file.reason);

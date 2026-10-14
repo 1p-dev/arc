@@ -54,10 +54,10 @@ interface GatewayModelsResponse {
 
 /**
  * Convert per-token price (as returned by the runtime) to per-1M-token price
- * (as stored in Easy's ModelDefinitionConfig.cost).
+ * (as stored in Player One's ModelDefinitionConfig.cost).
  *
  * Gateway/OpenRouter prices are per-token strings like "0.000005".
- * Easy costs are per-1M-token numbers like 5.0.
+ * Player One costs are per-1M-token numbers like 5.0.
  */
 function toPricePerMillion(perToken: string | undefined): number {
   if (!perToken) {

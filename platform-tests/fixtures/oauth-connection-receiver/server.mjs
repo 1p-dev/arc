@@ -52,7 +52,7 @@ function configuredRedirectUri() {
 const configuration = Object.freeze({
   host: process.env.HOST?.trim() || DEFAULT_HOST,
   port: integerEnvironment("PORT", DEFAULT_PORT, 1, 65_535),
-  clientId: process.env.OAUTH_CLIENT_ID?.trim() || "easy-e2e-client",
+  clientId: process.env.OAUTH_CLIENT_ID?.trim() || "player-one-e2e-client",
   clientSecret: requiredEnvironment("OAUTH_CLIENT_SECRET"), // secret-scan-ok: runtime environment
   redirectUri: configuredRedirectUri(),
   accessTokenTtlSeconds: integerEnvironment(
@@ -398,7 +398,7 @@ function hasScope(record, scope) {
 }
 
 function safeCorrelation(request, url) {
-  const header = request.headers["x-easy-test-correlation"];
+  const header = request.headers["x-player-one-test-correlation"];
   const value =
     (typeof header === "string" ? header : undefined) ??
     url.searchParams.get("correlation") ??

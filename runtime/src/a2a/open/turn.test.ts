@@ -17,7 +17,7 @@ import {
   type ToolVisibilityTurnInputs,
 } from "../../agents/tools/policy/turn-allow-list.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { getEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { a2aHostedSessionKey } from "../conversation/admission.js";
 import { a2aContextKey } from "../conversation/correlation.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
@@ -97,8 +97,8 @@ describe("which chats are a public link's", () => {
   it("fails towards the public when the store will not read", async () => {
     const chat = await hostedChat(link.grantId);
     // A directory is not a database: every read throws from here on.
-    setEasyDbPathForTests(harness.env.directory);
-    expect(() => getEasyDb().prepare("SELECT 1").get()).toThrow();
+    setPlayerOneDbPathForTests(harness.env.directory);
+    expect(() => getPlayerOneDb().prepare("SELECT 1").get()).toThrow();
     expect(resolveA2aOpenTurn(chat)).toEqual({ restoreWithheldTools: false });
     // And a chat that is not shaped like a hosted one never asked the store.
     expect(resolveA2aOpenTurn(`agent:${harness.agentId}:main`)).toBeNull();

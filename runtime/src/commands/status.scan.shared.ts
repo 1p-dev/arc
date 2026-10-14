@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { buildGatewayConnectionDetails } from "../gateway/call.js";
 import { normalizeControlUiBasePath } from "../gateway/control-ui-shared.js";
 import { probeGateway } from "../gateway/probe.js";
@@ -28,7 +28,7 @@ export type GatewayProbeSnapshot = {
   gatewayProbe: Awaited<ReturnType<typeof probeGateway>> | null;
 };
 
-export function hasExplicitMemorySearchConfig(cfg: EasyConfig, agentId: string): boolean {
+export function hasExplicitMemorySearchConfig(cfg: PlayerOneConfig, agentId: string): boolean {
   if (cfg.agents?.defaults && Object.prototype.hasOwnProperty.call(cfg.agents.defaults, "memorySearch")) {
     return true;
   }
@@ -36,7 +36,7 @@ export function hasExplicitMemorySearchConfig(cfg: EasyConfig, agentId: string):
   return agents.some((agent) => agent?.id === agentId && Object.prototype.hasOwnProperty.call(agent, "memorySearch"));
 }
 
-export function resolveMemoryPluginStatus(cfg: EasyConfig): MemoryPluginStatus {
+export function resolveMemoryPluginStatus(cfg: PlayerOneConfig): MemoryPluginStatus {
   const pluginsEnabled = cfg.plugins?.enabled !== false;
   if (!pluginsEnabled) {
     return { enabled: false, slot: null, reason: "plugins disabled" };
@@ -49,7 +49,7 @@ export function resolveMemoryPluginStatus(cfg: EasyConfig): MemoryPluginStatus {
 }
 
 export async function resolveGatewayProbeSnapshot(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   opts: { timeoutMs?: number; all?: boolean; skipProbe?: boolean };
 }): Promise<GatewayProbeSnapshot> {
   const gatewayConnection = buildGatewayConnectionDetails({ config: params.cfg });
@@ -96,11 +96,11 @@ export function buildTailscaleHttpsUrl(params: {
 }
 
 export async function resolveSharedMemoryStatusSnapshot(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentStatus: { defaultId?: string | null };
   memoryPlugin: MemoryPluginStatus;
-  resolveMemoryConfig: (cfg: EasyConfig, agentId: string) => { store: { path: string } } | null;
-  getMemorySearchManager: (params: { cfg: EasyConfig; agentId: string; purpose: "status" }) => Promise<{
+  resolveMemoryConfig: (cfg: PlayerOneConfig, agentId: string) => { store: { path: string } } | null;
+  getMemorySearchManager: (params: { cfg: PlayerOneConfig; agentId: string; purpose: "status" }) => Promise<{
     manager: {
       probeVectorAvailability(): Promise<boolean>;
       status(): MemoryProviderStatus;

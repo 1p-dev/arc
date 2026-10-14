@@ -1,7 +1,7 @@
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import { getApiKeyForModel, requireApiKey } from "../agents/model-auth.js";
 import { normalizeModelRef } from "../agents/model-selection.js";
-import { ensureEasyModelsJson } from "../agents/models-config.js";
+import { ensurePlayerOneModelsJson } from "../agents/models-config.js";
 import { complete } from "../agents/pi-api-registry.js";
 import { coerceImageAssistantText } from "../agents/tools/image-tool.helpers.js";
 import type {
@@ -33,7 +33,7 @@ async function resolveImageRuntime(params: {
   profile?: string;
   preferredProfile?: string;
 }): Promise<{ apiKey: string; model: Model<Api> }> {
-  await ensureEasyModelsJson(params.cfg, params.agentDir);
+  await ensurePlayerOneModelsJson(params.cfg, params.agentDir);
   const { discoverAuthStorage, discoverModels } = await loadPiModelDiscoveryRuntime();
   const authStorage = discoverAuthStorage(params.agentDir);
   const modelRegistry = await discoverModels(authStorage, params.agentDir);

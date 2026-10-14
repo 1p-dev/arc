@@ -61,7 +61,7 @@ describe("buildControlUiCspHeader", () => {
 
 describe("frame ancestors", () => {
   // Default stays 'none'. An operator opens one origin for the compact
-  // presentation only (planning/easy-rider/EXTENSION.md); control-ui.ts is what
+  // presentation only (planning/sidekick/EXTENSION.md); control-ui.ts is what
   // decides that a given request is that route.
   it("keeps 'none' when nothing is configured", () => {
     expect(buildControlUiCspHeader({ frameAncestors: [] })).toContain("frame-ancestors 'none'");
@@ -70,10 +70,10 @@ describe("frame ancestors", () => {
 
   it("lists the configured origins instead of 'none'", () => {
     const csp = buildControlUiCspHeader({
-      frameAncestors: ["chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb", "https://rider.example.com"],
+      frameAncestors: ["chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb", "https://sidekick.example.com"],
     });
     expect(csp).toContain(
-      "frame-ancestors chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb https://rider.example.com",
+      "frame-ancestors chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb https://sidekick.example.com",
     );
     expect(csp).not.toContain("frame-ancestors 'none'");
   });

@@ -14,7 +14,7 @@ describe("hermetic network guard", () => {
   it("names the remedy in the failure", async () => {
     const error = await fetch("https://api.example.test/x").catch((cause: unknown) => cause);
     expect(String(error)).toContain("Mock the module or inject fetchFn");
-    expect(String(error)).toContain("OPENCLAW_TEST_ALLOW_NETWORK=1");
+    expect(String(error)).toContain("PLAYER_ONE_TEST_ALLOW_NETWORK=1");
   });
 
   it("lets loopback traffic through to the network layer", async () => {

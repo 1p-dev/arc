@@ -12,7 +12,7 @@ import { createCronStoreHarness, createNoopLogger } from "./service.test-harness
  * createdBy still null in the store).
  */
 const noopLogger = createNoopLogger();
-const { makeStorePath } = createCronStoreHarness({ prefix: "easy-cron-owner-stamp-" });
+const { makeStorePath } = createCronStoreHarness({ prefix: "player-one-cron-owner-stamp-" });
 const OPERATOR = { provider: "webchat", senderId: "operator" };
 
 async function withService(

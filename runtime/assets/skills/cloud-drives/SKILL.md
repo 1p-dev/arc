@@ -2,7 +2,7 @@
 name: cloud-drives
 description: "Connect and manage cloud drive sync for a workspace with Google Drive, Dropbox, OneDrive or Box through the workspace_cloud tools: the browser OAuth connect flow, creating a cloud folder, folder attach conventions, where to write files so they actually sync, sync monitoring and reading sync errors. Triggers: connect a cloud drive or cloud account, sync a folder with Google Drive or Dropbox, attach or detach a cloud folder, my files are not syncing."
 metadata:
-  easy:
+  player-one:
     emoji: "☁️"
     always: false
 tags: [sharepoint, document library, microsoft 365]

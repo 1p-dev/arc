@@ -166,13 +166,13 @@ function foldSource(id: string, slug: string, extra: Record<string, unknown> = {
 }
 
 const SOURCES = [
-  foldSource("fold:easy-docs", "easy-docs", { rootPath: "/data/workspaces/docs" }),
+  foldSource("fold:player-one-docs", "player-one-docs", { rootPath: "/data/workspaces/docs" }),
   // Fold's own clone of a GitHub project: no copy on this host.
-  foldSource("fold:agency-agent", "agency-agent", {
+  foldSource("fold:player-one", "player-one", {
     provider: "github",
-    rootPath: "/data/repos/agency-agent/agency-agent-agency-agent",
-    remoteOwner: "agency-agent",
-    remoteRepo: "agency-agent",
+    rootPath: "/data/repos/player-one/player-one-player-one",
+    remoteOwner: "player-one",
+    remoteRepo: "player-one",
     remoteBranch: "main",
   }),
   foldSource("fold:team-notes", "team-notes"),
@@ -205,7 +205,7 @@ function foldAnswer(project: string) {
   if (project === "project-broken") {
     throw new Error("Fold API POST /projects/project-broken/search failed (500)");
   }
-  if (project === "project-agency-agent") {
+  if (project === "project-player-one") {
     return [
       foldHit({
         title: "Remote catalogue",
@@ -428,7 +428,7 @@ const SCORES: Record<string, number> = {
   "/data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677": 0.77,
   "chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3": 0.72,
   telegram_send: 0.71,
-  "fold:agency-agent planning/models/remote.md:1-112": 0.93,
+  "fold:player-one planning/models/remote.md:1-112": 0.93,
   "/data/memory/team-notes/decisions/telegram.md:1-30": 0.66,
   transcribe: 0.6,
   "job:job-17": 0.55,
@@ -746,7 +746,7 @@ describe("a ranked search", () => {
         // and a named item comes first.
         "0.52  skill, exact name       voice-notes                   Transcribe inbound voice notes.",
         "0.94  skill                   telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
-        "0.93  file, via read          fold:agency-agent planning/models/remote.md:1-112  agency-agent/agency-agent@main · planning/models/remote.md:1-112: The model catalogue is hosted remotely as signed JSON.",
+        "0.93  file, via read          fold:player-one planning/models/remote.md:1-112  player-one/player-one@main · planning/models/remote.md:1-112: The model catalogue is hosted remotely as signed JSON.",
         "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up",
         '0.72  chat                    chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3  "Telegram setup" (26 Jul 2026): "can we setup telegram so voice notes get transcribed"',
         "0.71  tool, needs tools_load  telegram_send                 Send a message through the Telegram bot.",
@@ -757,7 +757,7 @@ describe("a ranked search", () => {
         // Every source searched, with the rows shown from it (operator ruling);
         // the one that failed is on the next line and nowhere else.
         // telegram-connect came from full text, the catalogue and Fold at once.
-        "Searched: fold:easy-docs 2, fold:agency-agent 1, fold:team-notes 1, full-text 3, catalogues 4.",
+        "Searched: fold:player-one-docs 2, fold:player-one 1, fold:team-notes 1, full-text 3, catalogues 4.",
         "",
         "Not searched: [fold:broken] error: Fold API POST /projects/project-broken/search failed (500)",
         "",
@@ -782,7 +782,7 @@ describe("a ranked search", () => {
       "c03 tool telegram_send",
       "c04 skill telegram-connect",
       "c05 template support-desk",
-      "c06 file fold:agency-agent planning/models/remote.md:1-112",
+      "c06 file fold:player-one planning/models/remote.md:1-112",
       "c07 chat chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3",
       "c08 toolset channels",
       "c09 skill voice-notes",
@@ -798,7 +798,7 @@ describe("a ranked search", () => {
     expect(
       recorded.keyed!.find(({ candidate }) => candidate.id === "/data/workspaces/docs/notes/telegram.md:1-12")
         ?.candidate.sources,
-    ).toEqual(["fts5", "fold:easy-docs"]);
+    ).toEqual(["fts5", "fold:player-one-docs"]);
 
     // Ranked caps reached the providers: 15 per source, Forge and agents on.
     expect(stubs.searchSkills.mock.calls[0]?.[1]).toBe(10);
@@ -856,15 +856,15 @@ describe("a ranked search", () => {
           },
           {
             kind: "file",
-            id: "fold:agency-agent planning/models/remote.md:1-112",
-            source: "fold:agency-agent",
+            id: "fold:player-one planning/models/remote.md:1-112",
+            source: "fold:player-one",
             probability: 0.93,
             shown: true,
           },
           {
             kind: "file",
             id: "/data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677",
-            source: "fold:easy-docs",
+            source: "fold:player-one-docs",
             probability: 0.77,
             shown: true,
           },
@@ -927,7 +927,7 @@ describe("a ranked search", () => {
           {
             kind: "file",
             id: "/data/workspaces/docs/notes/telegram.md:1-12",
-            source: "fold:easy-docs",
+            source: "fold:player-one-docs",
             probability: 0.1,
             shown: false,
           },
@@ -959,24 +959,24 @@ describe("a ranked search", () => {
 
   it("maps a Fold root under the workspace prefix to the host path, and leaves a repository to the read action", async () => {
     vi.stubEnv("FOLD_WORKSPACE_PREFIX", "/data/workspaces");
-    vi.stubEnv("WORKSPACE_BASE_PATH", "/home/node/.openclaw/workspaces");
+    vi.stubEnv("WORKSPACE_BASE_PATH", "/home/node/.1p/workspaces");
     const { recorded } = fakeDeps({
       workspaces: async (ids) =>
         new Map(
           ids
             .filter((id) => id === "ws-1")
-            .map((id) => [id, { root: "/home/node/.openclaw/workspaces/docs", header: ["Team space"] }]),
+            .map((id) => [id, { root: "/home/node/.1p/workspaces/docs", header: ["Team space"] }]),
         ),
     });
     const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
     const ids = recorded.keyed!.map(({ candidate }) => candidate.id);
-    expect(ids).toContain("/home/node/.openclaw/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677");
+    expect(ids).toContain("/home/node/.1p/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677");
     // The full-text copy of the same file merged into Fold's row on the host path.
-    expect(ids).toContain("/home/node/.openclaw/workspaces/docs/notes/telegram.md:1-12");
+    expect(ids).toContain("/home/node/.1p/workspaces/docs/notes/telegram.md:1-12");
     expect(ids.filter((id) => id.includes("notes/telegram.md"))).toHaveLength(1);
-    expect(ids).toContain("fold:agency-agent planning/models/remote.md:1-112");
+    expect(ids).toContain("fold:player-one planning/models/remote.md:1-112");
     expect(ids.some((id) => id.includes("/data/workspaces/") || id.includes("/data/repos/"))).toBe(false);
-    expect(out).toContain("file, via read          fold:agency-agent planning/models/remote.md:1-112");
+    expect(out).toContain("file, via read          fold:player-one planning/models/remote.md:1-112");
   });
 
   it("says ranking failed and returns nothing ranked when the ranker fails (decision 13)", async () => {
@@ -1013,7 +1013,7 @@ describe("a ranked search", () => {
 
   it("names why when the deps know more than that nothing is connected", async () => {
     const reason =
-      "the account this agent runs on (easy-fixture-l7-trial) has terms that don't allow background use, so search ranking has no model. Add a routing rule for search ranking to choose one";
+      "the account this agent runs on (player-one-fixture-l7-trial) has terms that don't allow background use, so search ranking has no model. Add a routing rule for search ranking to choose one";
     const { recorded } = fakeDeps({ chooseRanker: () => null, noRankerReason: () => reason });
     expect(await search({ brief: BRIEF, keywords: "telegram" })).toBe(
       [
@@ -1405,7 +1405,7 @@ describe("a ranked search", () => {
       const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
       const searched = out.split("\n").find((line) => line.startsWith("Searched:"));
       expect(searched).toBe(
-        "Searched: fold:easy-docs 2, fold:agency-agent 1, fold:team-notes 0, full-text 3, catalogues 4.",
+        "Searched: fold:player-one-docs 2, fold:player-one 1, fold:team-notes 0, full-text 3, catalogues 4.",
       );
       expect(searched).not.toContain("fold:broken");
       expect(out).toContain("Not searched: [fold:broken] error:");
@@ -1437,7 +1437,7 @@ describe("a ranked search", () => {
     const out = await search({ brief: BRIEF, keywords: "telegram voice" });
     const note = out.split("\n").find((line) => line.startsWith("Not searched:"));
     expect(note).toBe(
-      "Not searched: fold:easy-docs, fold:agency-agent, fold:team-notes, fold:broken (no natural-language query -- semantic sources need `query`)",
+      "Not searched: fold:player-one-docs, fold:player-one, fold:team-notes, fold:broken (no natural-language query -- semantic sources need `query`)",
     );
   });
 
@@ -1599,7 +1599,7 @@ describe("a ranked search", () => {
 
   describe("a pinned source this chat cannot search (operator ruling)", () => {
     const NOTE =
-      "Not searchable from this chat: fold:engram (backing Workspace is outside the current project). Searchable here: fold:easy-docs, fold:agency-agent, fold:team-notes, fold:broken.";
+      "Not searchable from this chat: fold:engram (backing Workspace is outside the current project). Searchable here: fold:player-one-docs, fold:player-one, fold:team-notes, fold:broken.";
     const foldProjectsAsked = () =>
       stubs.getClientForSource.mock.calls.map(
         (call) => (call[0] as { config: { projectId: string } }).config.projectId,
@@ -1686,7 +1686,7 @@ describe("`limit` in a ranked search (2026-09-29)", () => {
     expect(rowIds(capped)).toEqual([
       "voice-notes",
       "telegram-connect",
-      "fold:agency-agent planning/models/remote.md:1-112",
+      "fold:player-one planning/models/remote.md:1-112",
     ]);
     expect(capped).not.toContain("raw-only");
     // The ranker still read every candidate: the cap comes after ranking.

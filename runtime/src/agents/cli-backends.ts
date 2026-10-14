@@ -4,7 +4,7 @@ import {
   type HarnessNameKey,
   listSupersededModels,
 } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { CliBackendConfig } from "../config/types.js";
 import { CLI_FRESH_WATCHDOG_DEFAULTS, CLI_RESUME_WATCHDOG_DEFAULTS } from "./cli-watchdog-defaults.js";
 import { normalizeProviderId } from "./model-selection.js";
@@ -196,7 +196,7 @@ function normalizeClaudeBackendConfig(config: CliBackendConfig): CliBackendConfi
   };
 }
 
-export function resolveCliBackendIds(cfg?: EasyConfig): Set<string> {
+export function resolveCliBackendIds(cfg?: PlayerOneConfig): Set<string> {
   const ids = new Set<string>([normalizeBackendKey("claude-cli"), normalizeBackendKey("codex-cli")]);
   const configured = cfg?.agents?.defaults?.cliBackends ?? {};
   for (const key of Object.keys(configured)) {
@@ -205,7 +205,7 @@ export function resolveCliBackendIds(cfg?: EasyConfig): Set<string> {
   return ids;
 }
 
-export function resolveCliBackendConfig(provider: string, cfg?: EasyConfig): ResolvedCliBackend | null {
+export function resolveCliBackendConfig(provider: string, cfg?: PlayerOneConfig): ResolvedCliBackend | null {
   const normalized = normalizeBackendKey(provider);
   const configured = cfg?.agents?.defaults?.cliBackends ?? {};
   const override = pickBackendConfig(configured, normalized);

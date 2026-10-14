@@ -1,11 +1,11 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeSecretInputString, resolveSecretInputRef, type SecretRef } from "../config/types.secrets.js";
 import { resolveSecretRefString } from "./resolve.js";
 
-type SecretDefaults = NonNullable<EasyConfig["secrets"]>["defaults"];
+type SecretDefaults = NonNullable<PlayerOneConfig["secrets"]>["defaults"];
 
 export async function resolveSecretInputString(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   value: unknown;
   env: NodeJS.ProcessEnv;
   defaults?: SecretDefaults;

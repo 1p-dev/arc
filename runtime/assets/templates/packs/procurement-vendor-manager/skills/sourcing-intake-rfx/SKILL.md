@@ -2,7 +2,7 @@
 name: sourcing-intake-rfx
 parent: procurement-core
 description: "Turning a request into a fair, comparable competitive event — intake that channels demand and stops shadow spend, category segmentation, and RFI/RFP/RFQ design where criteria, weights, and a locked pricing schedule are fixed before bids open. Real methods, numbers, named standards."
-metadata: {"easy": {"emoji": "📝", "always": false}}
+metadata: {"player-one": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

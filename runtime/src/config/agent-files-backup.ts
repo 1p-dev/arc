@@ -1,9 +1,9 @@
 import path from "node:path";
 import { hashConfigSourceRaw } from "./write-transaction.js";
 
-export const AGENTS_BACKUP_BASENAME = "openclaw-agents-backup.json";
+export const AGENTS_BACKUP_BASENAME = "player-one-agents-backup.json";
 export const AGENTS_BACKUP_PENDING_BASENAME = `${AGENTS_BACKUP_BASENAME}.pending`;
-export const AGENTS_BACKUP_FORMAT = "openclaw-agents-backup-v2";
+export const AGENTS_BACKUP_FORMAT = "player-one-agents-backup-v2";
 
 export type AgentsListStandingBackupArtifact = {
   targetPath: string;
@@ -49,7 +49,7 @@ export function createAgentsListStandingBackupArtifact(params: {
         savedAt: new Date().toISOString(),
         sourceRootHash: hashConfigSourceRaw(params.sourceRaw),
         committedRootHash: hashConfigSourceRaw(params.committedRaw),
-        note: "agents.list pruned from openclaw.json by agent-files migration (EASY_AGENT_FILES=only). Authoritative copies live in <state>/agents/<id>/agent.json.",
+        note: "agents.list pruned from 1p.json by agent-files migration (PLAYER_ONE_AGENT_FILES=only). Authoritative copies live in <state>/agents/<id>/agent.json.",
         agents: sourceAgents,
       },
       null,

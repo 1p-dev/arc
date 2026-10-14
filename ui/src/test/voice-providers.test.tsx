@@ -12,7 +12,7 @@ import { fixtureVoiceModels } from "@/test/helpers/models";
  * OpenAI, whose texts stay as they were.
  */
 
-const THIRD = "easy-fixture-voice";
+const THIRD = "player-one-fixture-voice";
 
 const state = vi.hoisted(() => ({
   request: vi.fn(),
@@ -150,7 +150,7 @@ describe("the voice providers' facts", () => {
     expect(voiceProviderLabel("elevenlabs")).toBe("ElevenLabs");
     expect(voiceProviderLabel("openai")).toBe("OpenAI");
     expect(voiceProviderLabel("xai")).toBe("xAI");
-    expect(voiceProviderLabel(THIRD)).toBe("Easy Fixture Voice");
+    expect(voiceProviderLabel(THIRD)).toBe("Player One Fixture Voice");
   });
 
   it("says where xAI's key is made, and gives a provider it knows nothing about a plain line", () => {
@@ -160,9 +160,9 @@ describe("the voice providers' facts", () => {
     });
     expect(voiceKeyHelp("xai").tail).toContain("SuperGrok sign-in");
     expect(voiceKeyHelp(THIRD)).toEqual({
-      lead: "Copy your Easy Fixture Voice API key and paste it below.",
+      lead: "Copy your Player One Fixture Voice API key and paste it below.",
       tail: "",
-      placeholder: "Paste your Easy Fixture Voice API key",
+      placeholder: "Paste your Player One Fixture Voice API key",
     });
   });
 
@@ -189,7 +189,7 @@ describe("the voice settings form's providers", () => {
         <Form />
       </VoiceSettingsProvider>,
     );
-    const expected = ["ElevenLabs", "OpenAI", "Easy Fixture Voice"];
+    const expected = ["ElevenLabs", "OpenAI", "Player One Fixture Voice"];
     expect(await optionsOf(document.getElementById("stt-provider")!)).toEqual(expected);
     expect(await optionsOf(document.getElementById("tts-provider")!)).toEqual(expected);
   });
@@ -252,7 +252,7 @@ describe("the voice harness's key form", () => {
     setVoiceModelsForTest(catalogue);
     renderSetup();
     const trigger = screen.getByRole("combobox", { name: "Voice provider" });
-    expect(await optionsOf(trigger)).toEqual(["ElevenLabs", "OpenAI", "Easy Fixture Voice"]);
+    expect(await optionsOf(trigger)).toEqual(["ElevenLabs", "OpenAI", "Player One Fixture Voice"]);
 
     expect(screen.getByRole("link", { name: "ElevenLabs" }).getAttribute("href")).toBe("https://elevenlabs.io");
     expect(screen.getByText(/account, copy your API key from the dashboard, and paste it below\./)).toBeTruthy();
@@ -271,10 +271,10 @@ describe("the voice harness's key form", () => {
     renderSetup();
     const trigger = screen.getByRole("combobox", { name: "Voice provider" });
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    fireEvent.click(await screen.findByRole("option", { name: "Easy Fixture Voice" }));
-    expect(screen.getByText(/Copy your Easy Fixture Voice API key and paste it below\./)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("option", { name: "Player One Fixture Voice" }));
+    expect(screen.getByText(/Copy your Player One Fixture Voice API key and paste it below\./)).toBeTruthy();
 
-    fireEvent.change(screen.getByPlaceholderText("Paste your Easy Fixture Voice API key"), {
+    fireEvent.change(screen.getByPlaceholderText("Paste your Player One Fixture Voice API key"), {
       target: { value: "fixture-key" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Save/ }));
@@ -282,7 +282,7 @@ describe("the voice harness's key form", () => {
       expect(state.upsertCredential).toHaveBeenCalledWith({ provider: THIRD, credentialRef: "vault:fixture-ref" }),
     );
     expect(state.vaultCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Easy Fixture Voice voice credential", tags: ["voice", THIRD, "shared"] }),
+      expect.objectContaining({ title: "Player One Fixture Voice voice credential", tags: ["voice", THIRD, "shared"] }),
       "fixture-key",
     );
   });
@@ -303,7 +303,7 @@ describe("an agent's voice list", () => {
     render(<AgentVoiceEditor agentId="fixture-agent" />);
     expect(await screen.findByText("Fixture Voice A")).toBeTruthy();
     expect(screen.queryByText("Fixture Library Voice")).toBeNull();
-    expect(screen.getByPlaceholderText("Search 1 Easy Fixture Voice voices...")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Search 1 Player One Fixture Voice voices...")).toBeTruthy();
   });
 
   it("with no provider set, uses the first voice provider with a key in voice.models' order, and saves it with the voice", async () => {
@@ -359,6 +359,6 @@ describe("an agent's voice list", () => {
     state.config = { ttsProvider: THIRD };
     state.credentials = [{ credentialId: "fixture-elevenlabs", provider: "elevenlabs" }];
     render(<AgentVoiceEditor agentId="fixture-agent" />);
-    expect(await screen.findByText(/No Easy Fixture Voice credential found\./)).toBeTruthy();
+    expect(await screen.findByText(/No Player One Fixture Voice credential found\./)).toBeTruthy();
   });
 });

@@ -2,7 +2,7 @@
 name: tax-entity-architect
 parent: tax-core
 description: "Entity form, accounting method, and timing levers — plus the basis, built-in-gain, and QSBS traps that decide whether a restructuring earns or costs tax."
-metadata: {"easy": {"emoji": "🏗️", "always": false}}
+metadata: {"player-one": {"emoji": "🏗️", "always": false}}
 disable-model-invocation: true
 ---
 

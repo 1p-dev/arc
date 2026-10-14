@@ -43,13 +43,13 @@ function tool() {
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "skills-load-miss-log-"));
-  for (const key of ["EASY_HOME", "EASY_STATE_DIR", "EASY_WORKSPACE_DIR"]) {
+  for (const key of ["PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_WORKSPACE_DIR"]) {
     saved[key] = process.env[key];
   }
-  process.env.EASY_HOME = home;
-  process.env.EASY_STATE_DIR = join(home, "state");
-  delete process.env.EASY_WORKSPACE_DIR;
-  workspace = join(home, ".openclaw", "workspaces", "analyst");
+  process.env.PLAYER_ONE_HOME = home;
+  process.env.PLAYER_ONE_STATE_DIR = join(home, "state");
+  delete process.env.PLAYER_ONE_WORKSPACE_DIR;
+  workspace = join(home, ".1p", "workspaces", "analyst");
   const skill = join(workspace, "skills", "job-worker");
   mkdirSync(skill, { recursive: true });
   writeFileSync(join(skill, "SKILL.md"), "---\nname: job-worker\ndescription: The contract\n---\n\n# body\n");

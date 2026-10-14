@@ -13,9 +13,9 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  closeEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
+  closePlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
 import {
   createProjectSkill,
   deleteProjectSkillPermanently,
@@ -34,9 +34,9 @@ import {
   replaceProjectFoldSources,
   upsertFoldSource,
 } from "../../runtime/src/plugin-sdk/context-sources.js";
-import { closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests, sqlParams } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests, sqlParams } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { listSources } from "../../runtime/src/context-sources/service.js";
-import { createProject, deleteProject, getProject, linkEntity } from "easy/plugin-sdk/projects";
+import { createProject, deleteProject, getProject, linkEntity } from "player-one/plugin-sdk/projects";
 import { resolveSelection } from "../../runtime/src/backup/deps.js";
 import {
   registerMemorySystem,
@@ -61,20 +61,20 @@ let previousStateDir: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "backup-project-skills-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = join(directory, "state");
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = join(directory, "state");
   setDbPathForTests(join(directory, "data", "orchestration.db"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   listSources();
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  setPlayerOneDbPathForTests(null);
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   rmSync(directory, { recursive: true, force: true });
 });
 

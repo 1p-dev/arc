@@ -1,9 +1,9 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
 import {
   applyAgentDefaultModelPrimary,
   applyProviderConfigWithModelCatalogPreset,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-onboard";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 import { CHUTES_BASE_URL, CHUTES_PROVIDER_ID } from "./provider-catalog.js";
 
 /** `chutes/<id>` of Chutes' recommended catalogue row, read when onboarding runs; undefined seeds no model. */
@@ -19,7 +19,7 @@ export function chutesDefaultModelRef(): string | undefined {
  * after the catalogue moves on. Rows an older onboarding wrote are kept as they
  * are.
  */
-export function applyChutesProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyChutesProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const defaultModelRef = chutesDefaultModelRef();
   return applyProviderConfigWithModelCatalogPreset(cfg, {
     providerId: CHUTES_PROVIDER_ID,
@@ -32,7 +32,7 @@ export function applyChutesProviderConfig(cfg: EasyConfig): EasyConfig {
 }
 
 /** The connection, with Chutes' recommended row as the default model. */
-export function applyChutesApiKeyConfig(cfg: EasyConfig): EasyConfig {
+export function applyChutesApiKeyConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   const next = applyChutesProviderConfig(cfg);
   const primary = chutesDefaultModelRef();
   return primary ? applyAgentDefaultModelPrimary(next, primary) : next;

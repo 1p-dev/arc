@@ -5,13 +5,13 @@ import { createTempHomeEnv } from "../test-utils/temp-home.js";
 
 export function setTempStateDir(workspaceDir: string): string {
   const stateDir = path.join(workspaceDir, "state");
-  process.env.EASY_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   return stateDir;
 }
 
 export async function withTempWorkspace(run: (params: { workspaceDir: string; stateDir: string }) => Promise<void>) {
-  const tempHome = await createTempHomeEnv("easy-skills-install-home-");
-  const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-skills-install-"));
+  const tempHome = await createTempHomeEnv("player-one-skills-install-home-");
+  const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-skills-install-"));
   try {
     const stateDir = setTempStateDir(workspaceDir);
     await run({ workspaceDir, stateDir });

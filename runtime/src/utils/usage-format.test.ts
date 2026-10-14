@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CURATED } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   __resetGatewayModelPricingCacheForTest,
   __setGatewayModelPricingForTest,
@@ -17,21 +17,21 @@ import {
 } from "./usage-format.js";
 
 describe("usage-format", () => {
-  const originalAgentDir = process.env.EASY_AGENT_DIR;
+  const originalAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
   let agentDir: string;
 
   beforeEach(async () => {
-    agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-usage-format-"));
-    process.env.EASY_AGENT_DIR = agentDir;
+    agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-usage-format-"));
+    process.env.PLAYER_ONE_AGENT_DIR = agentDir;
     __resetUsageFormatCachesForTest();
     __resetGatewayModelPricingCacheForTest();
   });
 
   afterEach(async () => {
     if (originalAgentDir === undefined) {
-      delete process.env.EASY_AGENT_DIR;
+      delete process.env.PLAYER_ONE_AGENT_DIR;
     } else {
-      process.env.EASY_AGENT_DIR = originalAgentDir;
+      process.env.PLAYER_ONE_AGENT_DIR = originalAgentDir;
     }
     __resetUsageFormatCachesForTest();
     __resetGatewayModelPricingCacheForTest();
@@ -67,7 +67,7 @@ describe("usage-format", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const cost = resolveModelCostConfig({
       provider: "test",
@@ -109,7 +109,7 @@ describe("usage-format", () => {
     ).toBeUndefined();
   });
 
-  it("prefers models.json pricing over openclaw config and cached pricing", async () => {
+  it("prefers models.json pricing over 1p config and cached pricing", async () => {
     const config = {
       models: {
         providers: {
@@ -123,7 +123,7 @@ describe("usage-format", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     await fs.writeFile(
       path.join(agentDir, "models.json"),
@@ -168,7 +168,7 @@ describe("usage-format", () => {
     });
   });
 
-  it("falls back to openclaw config pricing when models.json is absent", () => {
+  it("falls back to 1p config pricing when models.json is absent", () => {
     const config = {
       models: {
         providers: {
@@ -182,7 +182,7 @@ describe("usage-format", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     __setGatewayModelPricingForTest([
       {
@@ -232,7 +232,7 @@ describe("usage-format", () => {
 
   it("resolves curated-catalogue cost when no models.json / config row exists", () => {
     // The model-system v2 fallback: after the scrub removes curated rows from
-    // openclaw.json / models.json, usage cost display still resolves from the
+    // 1p.json / models.json, usage cost display still resolves from the
     // runtime catalogue, and it wins over runtime (OpenRouter) pricing for a
     // curated model.
     // The expected price comes from the catalogue row itself, not a literal:
@@ -259,7 +259,7 @@ describe("resolveModelCostConfig for a run served by an account on a plan", () =
   const config = {
     models: {
       providers: {
-        "easy-fixture-l5-plan": {
+        "player-one-fixture-l5-plan": {
           baseUrl: "https://fixture.invalid/v1",
           models: [
             {
@@ -275,19 +275,19 @@ describe("resolveModelCostConfig for a run served by an account on a plan", () =
         },
       },
     },
-  } satisfies EasyConfig;
+  } satisfies PlayerOneConfig;
 
   it("prices the run at zero, as its messages were", () => {
     expect(
-      resolveModelCostConfig({ provider: "easy-fixture-l5-plan", model: "plan-priced", config, accountPlan: true }),
+      resolveModelCostConfig({ provider: "player-one-fixture-l5-plan", model: "plan-priced", config, accountPlan: true }),
     ).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
   });
 
   it("keeps the listed price when the account is not on a plan", () => {
     const listed = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
-    expect(resolveModelCostConfig({ provider: "easy-fixture-l5-plan", model: "plan-priced", config })).toEqual(listed);
+    expect(resolveModelCostConfig({ provider: "player-one-fixture-l5-plan", model: "plan-priced", config })).toEqual(listed);
     expect(
-      resolveModelCostConfig({ provider: "easy-fixture-l5-plan", model: "plan-priced", config, accountPlan: false }),
+      resolveModelCostConfig({ provider: "player-one-fixture-l5-plan", model: "plan-priced", config, accountPlan: false }),
     ).toEqual(listed);
   });
 });

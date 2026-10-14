@@ -1,6 +1,6 @@
 import { listDeliveryBindings } from "../config/bindings.js";
 import {
-  type EasyConfig,
+  type PlayerOneConfig,
   isConfigWriteConflictError,
   readConfigFileSnapshotForWrite,
   writeConfigFile,
@@ -39,7 +39,7 @@ function normalizeSessionKey(value: string): string {
   return value.trim().toLowerCase();
 }
 
-function readMainChatRecordLink(cfg: EasyConfig, sessionKey: string): MainChatLink | null {
+function readMainChatRecordLink(cfg: PlayerOneConfig, sessionKey: string): MainChatLink | null {
   const agentId = parseAgentSessionKey(sessionKey)?.agentId;
   if (!agentId) {
     return null;
@@ -56,7 +56,7 @@ function readMainChatRecordLink(cfg: EasyConfig, sessionKey: string): MainChatLi
  * store only for a main chat that has no binding.
  */
 export function planDeliveryUnpin(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   rawSessionKey: string,
 ): { remaining: AgentBinding[]; removed: AgentDeliveryBinding[]; unlinks: MainChatLink[] } {
   const sessionKey = normalizeSessionKey(rawSessionKey);
@@ -82,7 +82,7 @@ export function planDeliveryUnpin(
  * unlinked, and the newly pinned sender is linked again.
  */
 export function planDeliveryRepin(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   binding: AgentDeliveryBinding,
 ): { unlinks: MainChatLink[]; relinks: MainChatLink[] } {
   const next = mainChatLinkFromBinding(cfg, binding);
@@ -108,7 +108,7 @@ export function planDeliveryRepin(
 export async function unpinDelivery(params: {
   sessionKey: string;
   now?: number;
-  afterUnlink?: (cfg: EasyConfig, unlinked: MainChatLink[]) => Promise<void>;
+  afterUnlink?: (cfg: PlayerOneConfig, unlinked: MainChatLink[]) => Promise<void>;
 }): Promise<DeliveryUnpinOutcome> {
   const sessionKey = normalizeSessionKey(params.sessionKey);
   const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();

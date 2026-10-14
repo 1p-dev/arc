@@ -69,7 +69,7 @@ const CATALOG = [
 /**
  * ONE fake runtime behind TWO modules. The tool is a RUNTIME module since
  * chunk 11 released it, so it imports `gateway/loopback/client.js` DIRECTLY --
- * mocking only the `easy-gateway` seam leaves `models.list` unanswered, the
+ * mocking only the `player-one-gateway` seam leaves `models.list` unanswered, the
  * payload undefined, and every case failing on `.find` of undefined. That is
  * how this suite failed when the tool moved.
  */
@@ -106,12 +106,12 @@ vi.mock("../../runtime/src/agents/auth-profiles/onboard-status.js", () => ({
 
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyStateDir: () => "/tmp/state",
+  resolvePlayerOneStateDir: () => "/tmp/state",
 }));
 
 /**
  * The tool is a RUNTIME module since chunk 11's unit 1 released it, so it
- * imports these four directly and a mock of the `easy-model-tool-support` seam
+ * imports these four directly and a mock of the `player-one-model-tool-support` seam
  * would be INERT. Each mock follows its import.
  */
 vi.mock("../../runtime/src/agents/providers/provider-display.js", () => ({

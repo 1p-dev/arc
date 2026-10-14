@@ -4,13 +4,13 @@
  *
  * And the part this build no longer sends: the per-file reference of the first
  * implementation, a url part with a length, a digest and a content version in
- * its Easy metadata. An older peer may still send one. It is read as the plain
- * A2A file part it also is, and its Easy half is ignored rather than refused.
+ * its Player One metadata. An older peer may still send one. It is read as the plain
+ * A2A file part it also is, and its Player One half is ignored rather than refused.
  */
 
 import type { Artifact, Part } from "@a2a-js/sdk";
 import { describe, expect, it, vi } from "vitest";
-import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
+import { A2A_PLAYER_ONE_METADATA_KEY } from "../wire/metadata-key.js";
 import { A2A_TRANSFER_OFFER_FILENAME, A2A_TRANSFER_OFFER_MEDIA_TYPE } from "../wire/transfer-offer.js";
 import { a2aOutboundFilePartJson } from "./client.js";
 import { loadA2aSdk } from "./sdk-load.js";
@@ -32,13 +32,13 @@ const SET: A2aOutboundFilePart = { offer: OFFER };
 
 /**
  * The per-file part an older peer sends, exactly as that build wrote it: the
- * url content case, and `{ file: { cv, length, sha256 } }` under Easy's key.
+ * url content case, and `{ file: { cv, length, sha256 } }` under Player One's key.
  */
 const OLDER_PEER_PART: Part = {
   content: { $case: "url", value: "https://older.example/__files__/a2a_abc/q3.csv" },
   filename: "q3.csv",
   mediaType: "text/csv",
-  metadata: { [A2A_EASY_METADATA_KEY]: { file: { cv: 1, length: 4096, sha256: SHA } } },
+  metadata: { [A2A_PLAYER_ONE_METADATA_KEY]: { file: { cv: 1, length: 4096, sha256: SHA } } },
 };
 
 function transport(carriesFiles?: true): Pick<A2aTransport, "carriesFiles"> {
@@ -128,7 +128,7 @@ describe("an offered set on the wire", () => {
 });
 
 describe("an older peer's per-file part", () => {
-  it("is read as a plain file part: its Easy half is ignored, and it offers nothing", () => {
+  it("is read as a plain file part: its Player One half is ignored, and it offers nothing", () => {
     expect(a2aSdkFileParts([OLDER_PEER_PART])).toEqual([
       { name: "q3.csv", mediaType: "text/csv", uri: "https://older.example/__files__/a2a_abc/q3.csv" },
     ]);
@@ -137,9 +137,9 @@ describe("an older peer's per-file part", () => {
   it("is ignored the same way whatever content version it names, rather than refused for a new one", () => {
     const newer: Part = {
       ...OLDER_PEER_PART,
-      metadata: { [A2A_EASY_METADATA_KEY]: { file: { cv: 99, length: 4096, sha256: SHA } } },
+      metadata: { [A2A_PLAYER_ONE_METADATA_KEY]: { file: { cv: 99, length: 4096, sha256: SHA } } },
     };
-    const malformed: Part = { ...OLDER_PEER_PART, metadata: { [A2A_EASY_METADATA_KEY]: { file: "not a bag" } } };
+    const malformed: Part = { ...OLDER_PEER_PART, metadata: { [A2A_PLAYER_ONE_METADATA_KEY]: { file: "not a bag" } } };
     expect(a2aSdkFileParts([newer])).toEqual(a2aSdkFileParts([OLDER_PEER_PART]));
     expect(a2aSdkFileParts([malformed])).toEqual(a2aSdkFileParts([OLDER_PEER_PART]));
   });
@@ -153,7 +153,7 @@ describe("reading an artifact back", () => {
     content: { $case: "url", value: OFFER.manifestUrl },
     filename: A2A_TRANSFER_OFFER_FILENAME,
     mediaType: A2A_TRANSFER_OFFER_MEDIA_TYPE,
-    metadata: { [A2A_EASY_METADATA_KEY]: { transfer: OFFER } },
+    metadata: { [A2A_PLAYER_ONE_METADATA_KEY]: { transfer: OFFER } },
   };
 
   it("gives an artifact the same reading whether it was streamed or polled", () => {
@@ -197,7 +197,7 @@ describe("reading an artifact back", () => {
     });
   });
 
-  it("reports an artifact a general client offered without any of Easy's facts", () => {
+  it("reports an artifact a general client offered without any of Player One's facts", () => {
     expect(a2aSdkArtifact({ artifactId: "art-2", name: "", parts: [] })).toEqual({ artifactId: "art-2" });
   });
 });

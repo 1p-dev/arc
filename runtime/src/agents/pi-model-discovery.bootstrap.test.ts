@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthProfilesCredentialStore, discoverModels, type DiscoveredModelRegistry } from "./pi-model-discovery.js";
 
-const DEFER_BOOTSTRAP_ENV = "EASY_PI_DEFER_MODEL_RUNTIME_BOOTSTRAP";
+const DEFER_BOOTSTRAP_ENV = "PLAYER_ONE_PI_DEFER_MODEL_RUNTIME_BOOTSTRAP";
 
 describe("discoverModels deferred Pi bootstrap", () => {
   let agentDir: string | undefined;

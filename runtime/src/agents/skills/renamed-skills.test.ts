@@ -9,11 +9,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
+import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { AGENT_SKILL_ROLES } from "./agent-skill-role.js";
 import { GENERATED_SKILLS, RENAMED_SKILLS, RETIRED_SKILL_CATALOGUES, SKILL_CATALOGUE } from "./renamed-skills.js";
 
-const bundle = resolveEasyBundledContentDir("");
+const bundle = resolvePlayerOneBundledContentDir("");
 const shipped = (name: string) =>
   [
     path.join(bundle, "skills", name),

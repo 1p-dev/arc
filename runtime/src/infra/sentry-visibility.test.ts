@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveSentryVisibility } from "./sentry-visibility.js";
 
 describe("resolveSentryVisibility", () => {
@@ -7,17 +7,17 @@ describe("resolveSentryVisibility", () => {
     showOk?: boolean;
     showAlerts?: boolean;
     useIndicator?: boolean;
-  }): EasyConfig {
+  }): PlayerOneConfig {
     return {
       channels: {
         defaults: {
           sentry,
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
-  function createTelegramAccountHeartbeatConfig(): EasyConfig {
+  function createTelegramAccountHeartbeatConfig(): PlayerOneConfig {
     return {
       channels: {
         telegram: {
@@ -33,11 +33,11 @@ describe("resolveSentryVisibility", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
   it("returns default values when no config is provided", () => {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
     const result = resolveSentryVisibility({ cfg, channel: "telegram" });
 
     expect(result).toEqual({
@@ -79,7 +79,7 @@ describe("resolveSentryVisibility", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveSentryVisibility({ cfg, channel: "telegram" });
 
@@ -115,7 +115,7 @@ describe("resolveSentryVisibility", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveSentryVisibility({
       cfg,
@@ -147,7 +147,7 @@ describe("resolveSentryVisibility", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveSentryVisibility({
       cfg,
@@ -190,7 +190,7 @@ describe("resolveSentryVisibility", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveSentryVisibility({ cfg, channel: "whatsapp" });
 
@@ -210,7 +210,7 @@ describe("resolveSentryVisibility", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveSentryVisibility({ cfg, channel: "discord" });
 
@@ -232,7 +232,7 @@ describe("resolveSentryVisibility", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveSentryVisibility({ cfg, channel: "slack" });
 
@@ -260,7 +260,7 @@ describe("resolveSentryVisibility", () => {
   });
 
   it("webchat returns defaults when no channel defaults configured", () => {
-    const cfg = {} as EasyConfig;
+    const cfg = {} as PlayerOneConfig;
 
     const result = resolveSentryVisibility({ cfg, channel: "webchat" });
 
@@ -280,7 +280,7 @@ describe("resolveSentryVisibility", () => {
           },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     const result = resolveSentryVisibility({
       cfg,

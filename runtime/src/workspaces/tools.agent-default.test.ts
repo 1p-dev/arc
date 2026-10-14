@@ -23,7 +23,7 @@ vi.mock("../agents/session-project-workspace.js", async (importOriginal) => ({
     sessionKey === PROJECT_SESSION ? { workspaceDir: workspaceRoot, workspaceId: PROJECT_WS, workspaceName: "Project" } : null,
 }));
 
-vi.mock("../easy-db/orchestration-store.js", async (importOriginal) => ({
+vi.mock("../player-one-db/orchestration-store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   // Only the agent-workspace lookup answers; every other read finds nothing, as an empty store would.
   getOrchestrationDb: () => ({

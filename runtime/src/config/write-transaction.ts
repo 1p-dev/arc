@@ -64,20 +64,20 @@ type LineageBucket = {
   ambiguous: boolean;
 };
 
-const CONFIG_WRITE_QUEUES = resolveProcessScopedMap<ConfigWriteQueueState>(Symbol.for("openclaw.configWriteQueues"));
+const CONFIG_WRITE_QUEUES = resolveProcessScopedMap<ConfigWriteQueueState>(Symbol.for("player-one.configWriteQueues"));
 /** Per config path, the tail of the work that runs after a lease is released, in commit order. */
 const CONFIG_AFTER_RELEASE_TAILS = resolveProcessScopedMap<Promise<void>>(
-  Symbol.for("openclaw.configAfterReleaseTails"),
+  Symbol.for("player-one.configAfterReleaseTails"),
 );
 /** The config path whose released work is running on this async path, if any. */
 const RELEASED_WORK_CONTEXT = resolveGlobalSingleton(
-  Symbol.for("openclaw.configAfterReleaseContext"),
+  Symbol.for("player-one.configAfterReleaseContext"),
   () => new AsyncLocalStorage<string>(),
 );
 const log = createSubsystemLogger("config/write-lock");
-const CONFIG_SOURCE_LINEAGE = resolveProcessScopedMap<LineageBucket>(Symbol.for("openclaw.configSourceLineage"));
-const CONFIG_SOURCE_IDENTITY = Symbol.for("openclaw.configSourceIdentity");
-const CONFIG_SOURCE_TOKENS_KEY = Symbol.for("openclaw.configSourceIdentityTokens");
+const CONFIG_SOURCE_LINEAGE = resolveProcessScopedMap<LineageBucket>(Symbol.for("player-one.configSourceLineage"));
+const CONFIG_SOURCE_IDENTITY = Symbol.for("player-one.configSourceIdentity");
+const CONFIG_SOURCE_TOKENS_KEY = Symbol.for("player-one.configSourceIdentityTokens");
 const MAX_LINEAGE_BUCKETS = 512;
 // Fifteen seconds, up from five: the boot and any burst block the event loop
 // for five to eight seconds at a time, and a writer that gives up inside one

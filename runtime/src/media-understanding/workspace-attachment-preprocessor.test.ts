@@ -28,7 +28,7 @@ let workspaceRoot: string;
 const databases: DatabaseSync[] = [];
 
 beforeEach(async () => {
-  testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-audio-reference-test-"));
+  testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-audio-reference-test-"));
   workspaceRoot = path.join(testRoot, "workspace");
   await fs.mkdir(workspaceRoot);
 });

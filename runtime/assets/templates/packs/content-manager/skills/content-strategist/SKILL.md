@@ -2,7 +2,7 @@
 name: content-strategist
 parent: content-core
 description: "Editorial strategy under the 2026 traffic/visibility split: pillars, audience mapping, and topical-authority architecture that earns AI citations, not just rankings."
-metadata: {"easy": {"emoji": "🧠", "always": false}}
+metadata: {"player-one": {"emoji": "🧠", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { discoverAuthStorage, discoverModels } from "./pi-model-discovery.js";
 import { PI_OAUTH_PROVIDER_IDS, loadPiNativeRuntimeProviders } from "./pi-native-providers.js";
 
-describe("Easy Pi native provider set", () => {
+describe("Player One Pi native provider set", () => {
   let agentDir: string | undefined;
 
   afterEach(() => {

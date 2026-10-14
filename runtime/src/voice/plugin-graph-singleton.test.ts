@@ -19,7 +19,7 @@ import {
  * plugin loader's second graph.
  *
  * This is the hazard the whole module was built around and the one it must not
- * lose in the move. The loader aliases `easy/plugin-sdk/*` onto `src/**` and
+ * lose in the move. The loader aliases `player-one/plugin-sdk/*` onto `src/**` and
  * compiles it with a jiti instance of its own, so outside a dist runtime these
  * modules are evaluated twice. `voice.session.start` registers a call in one
  * evaluation while `before_prompt_build` asks `hasActiveVoiceCall` in the
@@ -29,7 +29,7 @@ import {
  *
  * The prime-runtime case is the same defect with a recorded incident behind it
  * (2026-07-15, the class documented in
- * `engram/concepts/problems/openclaw-plugin-double-evaluation.md`): a
+ * `engram/concepts/problems/player-one-plugin-double-evaluation.md`): a
  * hook-only evaluation registering its runner LAST must not displace the
  * gateway-bound runner that can actually issue the invisible prime.
  */
@@ -46,17 +46,17 @@ beforeAll(async () => {
   // The speak-back cases reach the real session store through the canon. Point
   // it at a scratch directory so the proof cannot read or write this machine's
   // own state.
-  previousStateDir = process.env.EASY_STATE_DIR;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
   stateDir = mkdtempSync(join(tmpdir(), "voice-two-graph-"));
-  process.env.EASY_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
 
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of these modules in its graph.
-  // The premise guard names a LIVE subpath: easy-voice died with chunk 23's
+  // The premise guard names a LIVE subpath: player-one-voice died with chunk 23's
   // cutover, and the aliasing fact it proved is per-loader, not per-seam.
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
 
@@ -65,7 +65,7 @@ beforeAll(async () => {
     tryNative: false,
   });
   pluginGraph = (await jiti.import(join(dirname(modulePath), "conversation-modes.ts"))) as SpeakBackModule;
-  // The easy-voice seam died with chunk 23's tool cutover; the speak-back
+  // The player-one-voice seam died with chunk 23's tool cutover; the speak-back
   // proof compiles the module by path -- the same second evaluation any
   // transitive plugin-graph import gets.
   // The call/session surface left the seam with chunk 23's series (the
@@ -78,9 +78,9 @@ beforeAll(async () => {
 
 afterAll(() => {
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   rmSync(stateDir, { recursive: true, force: true });
 });

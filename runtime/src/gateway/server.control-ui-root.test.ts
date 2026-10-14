@@ -7,7 +7,7 @@ import { installGatewayTestHooks, testState, withGatewayServer } from "./test-he
 installGatewayTestHooks({ scope: "suite" });
 
 async function withGlobalControlUiHardlinkFixture<T>(run: (rootPath: string) => Promise<T>) {
-  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-gateway-ui-hardlink-"));
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-gateway-ui-hardlink-"));
   try {
     const packageRoot = path.join(tmp, "pnpm-global", "5", "node_modules", "openclaw");
     const controlUiRoot = path.join(packageRoot, "dist", "control-ui");
@@ -27,7 +27,7 @@ async function withGlobalControlUiHardlinkFixture<T>(run: (rootPath: string) => 
 }
 
 describe("gateway.controlUi.root", () => {
-  test("rejects hardlinked index.html when configured root points at global Easy package control-ui", async () => {
+  test("rejects hardlinked index.html when configured root points at global Player One package control-ui", async () => {
     await withGlobalControlUiHardlinkFixture(async (rootPath) => {
       testState.gatewayControlUi = { root: rootPath };
       await withGatewayServer(

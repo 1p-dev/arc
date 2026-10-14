@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createConfigIO } from "../config/config.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { collectIncludePathsRecursive } from "../config/includes-scan.js";
@@ -186,7 +186,7 @@ async function safeAclReset(params: {
 }
 
 function setGroupPolicyAllowlist(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel: string;
   changes: string[];
   policyFlips: Set<string>;
@@ -194,7 +194,7 @@ function setGroupPolicyAllowlist(params: {
   if (!params.cfg.channels) {
     return;
   }
-  const section = params.cfg.channels[params.channel as keyof EasyConfig["channels"]] as
+  const section = params.cfg.channels[params.channel as keyof PlayerOneConfig["channels"]] as
     | Record<string, unknown>
     | undefined;
   if (!section || typeof section !== "object") {
@@ -229,7 +229,7 @@ function setGroupPolicyAllowlist(params: {
 }
 
 function setWhatsAppGroupAllowFromFromStore(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   storeAllowFrom: string[];
   changes: string[];
   policyFlips: Set<string>;
@@ -273,8 +273,8 @@ function setWhatsAppGroupAllowFromFromStore(params: {
   }
 }
 
-function applyConfigFixes(params: { cfg: EasyConfig; env: NodeJS.ProcessEnv }): {
-  cfg: EasyConfig;
+function applyConfigFixes(params: { cfg: PlayerOneConfig; env: NodeJS.ProcessEnv }): {
+  cfg: PlayerOneConfig;
   changes: string[];
   policyFlips: Set<string>;
 } {
@@ -297,7 +297,7 @@ function applyConfigFixes(params: { cfg: EasyConfig; env: NodeJS.ProcessEnv }): 
 async function chmodCredentialsAndAgentState(params: {
   env: NodeJS.ProcessEnv;
   stateDir: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   actions: SecurityFixAction[];
   applyPerms: (params: { path: string; mode: number; require: "dir" | "file" }) => Promise<SecurityFixAction>;
 }): Promise<void> {

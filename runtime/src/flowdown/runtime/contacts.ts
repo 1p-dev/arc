@@ -2,7 +2,7 @@
 //
 // Backs target resolution for `ask_human` / `notify_human` and the
 // agent-facing contact_* tools. The schema lives in the runtime's
-// easy-db/orchestration-schema.ts (tables `contacts` + `contact_channels`);
+// player-one-db/orchestration-schema.ts (tables `contacts` + `contact_channels`);
 // this module is the only
 // place that writes or reads those tables outside of the schema
 // migration itself. See planning/runtime/CONTACTS.md § 2.
@@ -24,7 +24,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { removeA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
-import { getOrchestrationDb as getDb, runOrchestrationWrite, sqlParams } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, runOrchestrationWrite, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { checkSpeechLanguage } from "../../infra/speech-language.js";
 import { checkTeamChatDisplayMode, isTeamChatDisplayMode } from "../../infra/team-chat-display.js";
@@ -1554,7 +1554,7 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
   );
   if (listCreated) {
     // The same project membership a list made on the Contacts page gets. Not
-    // in the transaction: it lives in easy.db, and the boot reconcile backfills
+    // in the transaction: it lives in 1p.db, and the boot reconcile backfills
     // it if this is lost.
     try {
       ensureProjectEntityLinked("contact_list", CONNECTIONS_LIST_ID);

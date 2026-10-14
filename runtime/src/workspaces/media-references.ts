@@ -3,13 +3,13 @@
  * staging of a Workspace file into the managed temp root for the analyser, and
  * the before/after tool-call hooks that rewrite the reference and clean the
  * staged copy. Moved verbatim from the plugin by plugin-migration chunk 23; the
- * plugin's boot still installs the hooks through the `easy-workspaces` seam
+ * plugin's boot still installs the hooks through the `player-one-workspaces` seam
  * until the runtime registers its own hooks (chunk 22's mechanism).
  */
 import { constants } from "node:fs";
 import { copyFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
+import { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
 import { buildRandomTempFilePath } from "../plugin-sdk/temp-path.js";
 import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "./access.js";
 import { resolveWorkspaceFileForTransfer } from "./files.js";
@@ -38,14 +38,14 @@ const MEDIA_TOOL_FIELDS: Readonly<Record<string, MediaToolFields>> = {
 /**
  * Name the scratch root the runtime actually resolved, never a literal.
  *
- * This remedy used to hardcode "/tmp/easy/managed/<job>", which is wrong on any
+ * This remedy used to hardcode "/tmp/player-one/managed/<job>", which is wrong on any
  * instance whose temp or state roots sit elsewhere -- k8s and bare metal do not
  * agree on either -- and invited a literal "<job>" segment. Resolution can fail
  * against an older runtime, so the advice is dropped rather than guessed (#423).
  */
 function stagingFallbackAdvice(): string {
   try {
-    return ` If it still fails, copy the media under ${resolveManagedEasyTmpDir()} and pass that path.`;
+    return ` If it still fails, copy the media under ${resolveManagedPlayerOneTmpDir()} and pass that path.`;
   } catch {
     return "";
   }
@@ -89,7 +89,7 @@ const defaultDeps: WorkspaceMediaReferenceDeps = {
   },
   async stage(file) {
     const stagedPath = buildRandomTempFilePath({
-      prefix: "easy-workspace-media",
+      prefix: "player-one-workspace-media",
       extension: path.extname(file.fileName),
     });
     try {

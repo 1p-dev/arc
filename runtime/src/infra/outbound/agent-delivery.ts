@@ -1,5 +1,5 @@
 import type { ChannelOutboundTargetMode } from "../../channels/plugins/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { normalizeAccountId } from "../../utils/account-id.js";
 import {
@@ -25,7 +25,7 @@ export type AgentDeliveryPlan = {
 export function resolveAgentDeliveryPlan(params: {
   sessionEntry?: SessionEntry;
   /** Config and session key are read only to look up a `delivery` binding. */
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   sessionKey?: string;
   requestedChannel?: string;
   explicitTo?: string;
@@ -125,7 +125,7 @@ export function resolveAgentDeliveryPlan(params: {
 }
 
 export function resolveAgentOutboundTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   plan: AgentDeliveryPlan;
   targetMode?: ChannelOutboundTargetMode;
   validateExplicitTarget?: boolean;

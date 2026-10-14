@@ -358,15 +358,15 @@ export function describeLLMError(
 
 /**
  * True when the failure is unambiguously on the model/LLM-provider side while
- * the Easy runtime itself is operational -- i.e. the runtime ran the turn and
- * the upstream model/provider rejected or failed it. Drives the "Easy runtime
+ * the Player One runtime itself is operational -- i.e. the runtime ran the turn and
+ * the upstream model/provider rejected or failed it. Drives the "Player One runtime
  * is operational; this is a problem with your intelligence provider"
  * reassurance shown on the chat error card.
  *
  * Deliberately conservative: only the categories we can confidently attribute
  * to the provider qualify. Excluded:
  * - transcript_corrupt: the stored session is internally inconsistent. That is
- *   Easy/session-side data, not the provider.
+ *   PlayerOne/session-side data, not the provider.
  * - aborted: an intentional stop (user/superseded/timeout), not a failure.
  * - run_incomplete: a detail-less failure we cannot attribute -- often a
  *   transient gateway/lifecycle gap, so we must not blame the provider.

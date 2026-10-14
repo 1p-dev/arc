@@ -23,7 +23,7 @@ export function openLinkEligibility(
   if (!agent) {
     return {
       allowed: false,
-      reason: "This agent is not in the roster here, so Easy cannot say whether it is safe to open.",
+      reason: "This agent is not in the roster here, so Player One cannot say whether it is safe to open.",
     };
   }
   if (!agentRunsLocally(agent)) {

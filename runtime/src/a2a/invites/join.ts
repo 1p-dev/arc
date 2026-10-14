@@ -3,7 +3,7 @@
  *
  * A join opens a NEW conversation with an agent this installation imported and
  * asks the host to place it in the chat the invite names. The first message
- * carries the invite's token in the Easy envelope and no words (`join` on the
+ * carries the invite's token in the Player One envelope and no words (`join` on the
  * wire envelope): joining is not speaking, so the host wakes nobody and answers
  * at once, with an acknowledgement or a refusal the person can act on.
  *

@@ -1,7 +1,7 @@
 /**
  * A research card's pictures, end to end, with the production defaults of the
- * picture store (the folder under `EASY_STATE_DIR`, the origin from
- * `EASY_PUBLIC_URL`) and the boot's own cards install:
+ * picture store (the folder under `PLAYER_ONE_STATE_DIR`, the origin from
+ * `PLAYER_ONE_PUBLIC_URL`) and the boot's own cards install:
  *
  *   web_search (Brave answered by a stub) -> each thumbnail and icon fetched
  *     from a fake picture host and handed back as this instance's address;
@@ -33,7 +33,7 @@ type UiCardsRuntime = import("../ui-cards/index.js").UiCardsRuntime;
 const { GATEWAY_CLIENT_NAMES } = await import("../gateway/protocol/client-info.js");
 const { isAllowedMediaUrl } = await import("../canon/a2ui-chat-catalogue.mjs");
 const { checkMediaSource, resolveMediaUrl } = await import("../ui-cards/media.js");
-const { createAgentAvatarHttpHandler } = await import("../gateway/easy-http/routes.js");
+const { createAgentAvatarHttpHandler } = await import("../gateway/player-one-http/routes.js");
 const { createWebFetchTool, createWebSearchTool } = await import("../agents/tools/web-tools.js");
 const { __testing: webSearchTesting } = await import("../agents/tools/web-search.js");
 const ssrf = await import("../infra/net/ssrf.js");
@@ -44,7 +44,7 @@ const { jpeg, png, startUpstream, upstreamFetcher } = await import("./web-pictur
 type Upstream = import("./web-pictures.test-helpers.js").Upstream;
 
 const SESSION = "agent:main:main";
-const ORIGIN = "https://easy.example.org";
+const ORIGIN = "https://player-one.example.org";
 const OPERATOR = {
   connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } },
 };
@@ -138,8 +138,8 @@ beforeEach(async () => {
   webSearchTesting.SEARCH_CACHE.clear();
   env = createA2aTestEnvironment("web-pictures-e2e-");
   env.writeAgentsConfig([{ id: "main", default: true }]);
-  vi.stubEnv("EASY_PUBLIC_URL", ORIGIN);
-  vi.stubEnv("EASY_GATEWAY_PUBLIC_URL", "");
+  vi.stubEnv("PLAYER_ONE_PUBLIC_URL", ORIGIN);
+  vi.stubEnv("PLAYER_ONE_GATEWAY_PUBLIC_URL", "");
   vi.stubEnv("BRAVE_API_KEY", "brave-e2e-test"); // pragma: allowlist secret
   runtime = installUiCardsAtBoot();
 
@@ -184,7 +184,7 @@ afterEach(async () => {
 
 describe("a research card's pictures, end to end", () => {
   it("are fetched once, handed to the agent as this instance's addresses, stored on the card and served", async () => {
-    // One store for the turn, as createEasyTools makes it: the production
+    // One store for the turn, as createPlayerOneTools makes it: the production
     // folder and origin, only the transport pointed at the picture host.
     const pictures = createWebPictures({ deps: { fetchPicture: upstreamFetcher(upstream) } });
     const config = {

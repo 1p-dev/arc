@@ -22,7 +22,7 @@ export function useSidebarSessions(
   /**
    * Fetch the pinned rows even with folder organisation off. The site's
    * sidebar shows pins as part of its organisation, so it never needed the
-   * two apart; the Easy Rider side panel has no folder tree yet and still
+   * two apart; the Sidekick side panel has no folder tree yet and still
    * has a Pinned section, which stayed empty until this (operator,
    * 2026-09-13: "i cant see my pinned chats in web panel").
    */

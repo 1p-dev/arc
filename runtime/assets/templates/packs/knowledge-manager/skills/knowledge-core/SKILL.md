@@ -1,7 +1,7 @@
 ---
 name: knowledge-core
 description: "The always-applies knowledge-base method — retrieve-then-answer, cite the exact passage, abstain when the docs don't support it, and never reach past the asker's access. Routes the maintenance and findability branches."
-metadata: {"easy": {"emoji": "📚", "always": false}}
+metadata: {"player-one": {"emoji": "📚", "always": false}}
 disable-model-invocation: true
 ---
 

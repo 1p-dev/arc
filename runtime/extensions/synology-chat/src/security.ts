@@ -3,7 +3,7 @@
  */
 
 import * as crypto from "node:crypto";
-import { createFixedWindowRateLimiter, type FixedWindowRateLimiter } from "easy/plugin-sdk/webhook-ingress";
+import { createFixedWindowRateLimiter, type FixedWindowRateLimiter } from "player-one/plugin-sdk/webhook-ingress";
 
 export type DmAuthorizationResult =
   | { allowed: true }
@@ -18,7 +18,7 @@ export function validateToken(received: string, expected: string): boolean {
 
   // Use HMAC to normalize lengths before comparison,
   // preventing timing side-channel on token length.
-  const key = "openclaw-token-cmp";
+  const key = "player-one-token-cmp";
   const a = crypto.createHmac("sha256", key).update(received).digest();
   const b = crypto.createHmac("sha256", key).update(expected).digest();
 

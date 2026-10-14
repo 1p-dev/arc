@@ -3,11 +3,11 @@
 /**
  * Strip config keys the schema no longer recognises.
  *
- * A version bump can rename or drop config keys. The old keys stay in openclaw.json and
+ * A version bump can rename or drop config keys. The old keys stay in 1p.json and
  * fail validation, which blocks runtime startup. This removes exactly those keys and
  * nothing else.
  *
- * This used to run automatically inside `openclaw doctor --fix` during updates. Doctor is
+ * This used to run automatically inside `1p doctor --fix` during updates. Doctor is
  * disabled -- its other repairs assume a self-hosted single-tenant layout and damaged
  * managed instances -- so this one narrow behaviour lives here instead, as an explicit
  * step an operator chooses to run.

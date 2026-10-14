@@ -2,7 +2,7 @@
 name: ttv-success-plan
 description: "Build the mutual success plan backward from go-live — milestones each with one named owner and a date on both sides, last milestone is value realised, shared and revisited so the same artifact doubles as the implementation plan."
 parent: ttv-core
-metadata: {"easy": {"emoji": "🗓️", "always": false}}
+metadata: {"player-one": {"emoji": "🗓️", "always": false}}
 disable-model-invocation: true
 ---
 

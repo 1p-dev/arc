@@ -34,7 +34,7 @@ const runtime = {
 function mockSnapshot(params?: { token?: string; bind?: GatewayBindMode; customBindHost?: string }) {
   const token = params?.token ?? "abc123";
   mocks.readConfigFileSnapshot.mockResolvedValue({
-    path: "/tmp/openclaw.json",
+    path: "/tmp/1p.json",
     exists: true,
     raw: "{}",
     parsed: {},

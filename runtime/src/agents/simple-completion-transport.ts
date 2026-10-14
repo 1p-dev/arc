@@ -2,7 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { curatedAnthropicAdaptiveThinking } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import {
   ANTHROPIC_OAUTH_CLIENT_VERSION_FLOOR,
   anthropicOAuthClientVersion,
@@ -16,7 +16,7 @@ import { createAnthropicEffortWrapper } from "./pi-embedded-runner/anthropic-str
 
 function resolveAnthropicVertexSimpleApi(baseUrl?: string): Api {
   const suffix = baseUrl?.trim() ? encodeURIComponent(baseUrl.trim()) : "default";
-  return `openclaw-anthropic-vertex-simple:${suffix}`;
+  return `player-one-anthropic-vertex-simple:${suffix}`;
 }
 
 /**
@@ -28,7 +28,7 @@ function resolveAnthropicVertexSimpleApi(baseUrl?: string): Api {
  * reached the model (#841).
  */
 function resolveOllamaSimpleApi(provider: string, baseUrl: string, thinking: ThinkLevel | undefined): Api {
-  return `openclaw-ollama-simple:${encodeURIComponent(provider)}:${encodeURIComponent(baseUrl)}:${thinking ?? "default"}`;
+  return `player-one-ollama-simple:${encodeURIComponent(provider)}:${encodeURIComponent(baseUrl)}:${thinking ?? "default"}`;
 }
 
 /**
@@ -43,12 +43,12 @@ function resolveOllamaSimpleApi(provider: string, baseUrl: string, thinking: Thi
  */
 function resolveAnthropicShapedApi(provider: string, baseUrl: string | undefined, level: string): Api {
   const url = baseUrl?.trim() ? encodeURIComponent(baseUrl.trim()) : "default";
-  return `openclaw-anthropic-shaped:${encodeURIComponent(provider)}:${url}:${level}`;
+  return `player-one-anthropic-shaped:${encodeURIComponent(provider)}:${url}:${level}`;
 }
 
 export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
   model: Model<TApi>;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   /**
    * The effort to run at. On Ollama it becomes the request's `think` (off
    * sends `false`); absent, no `think` is sent and the model thinks at its own

@@ -102,7 +102,7 @@ function focusTabStop(container: HTMLElement | null): boolean {
  * providers, Follow routing naming the routed model, the provider column and
  * the chosen provider's models, and the effort area for the model in use.
  * `columns` lays the providers and the models side by side; `stacked` (a
- * phone, the Easy Rider panel) turns the providers into a row of pills over
+ * phone, the Sidekick panel) turns the providers into a row of pills over
  * the list, as the mock does under 700px. Both sit in the same floating panel.
  *
  * Every line inherits the mock's 1.45 line height from the root; an 11px line

@@ -205,7 +205,7 @@ function FollowColumn({ record }: { record: CardRecord }) {
 /** A form in two steps with no submit label: Continue on the first, the submit on the last. */
 const TWO_STEPS = (sessionKey: string): CardRecord => ({
   version: "v0.9.1",
-  catalogue: "easy-chat@1",
+  catalogue: "player-one-chat@1",
   uiId: "ui_twostepstwostepstwo",
   sessionKey,
   projectId: null,

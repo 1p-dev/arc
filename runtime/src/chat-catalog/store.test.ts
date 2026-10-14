@@ -35,8 +35,8 @@ import {
 let directory = "";
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "easy-chat-catalog-"));
-  setChatCatalogDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-chat-catalog-"));
+  setChatCatalogDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {

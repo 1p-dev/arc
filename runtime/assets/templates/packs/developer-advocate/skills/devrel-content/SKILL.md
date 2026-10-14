@@ -2,7 +2,7 @@
 name: devrel-content
 parent: devrel-core
 description: "Blog posts and talks that teach one transferable thing, name the trade-off, and use the product only as the example — the non-obvious craft, not the basics."
-metadata: {"easy": {"emoji": "✍️", "always": false}}
+metadata: {"player-one": {"emoji": "✍️", "always": false}}
 disable-model-invocation: true
 ---
 

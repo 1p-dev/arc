@@ -1,6 +1,6 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { DiscordGuildChannelConfig, DiscordGuildEntry } from "easy/plugin-sdk/config-runtime";
-import { isRecord } from "easy/plugin-sdk/text-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { DiscordGuildChannelConfig, DiscordGuildEntry } from "player-one/plugin-sdk/config-runtime";
+import { isRecord } from "player-one/plugin-sdk/text-runtime";
 import { inspectDiscordAccount } from "./account-inspect.js";
 import { fetchChannelPermissionsDiscord } from "./send.js";
 
@@ -68,7 +68,7 @@ function listConfiguredGuildChannelKeys(guilds: Record<string, DiscordGuildEntry
   return [...ids].toSorted((a, b) => a.localeCompare(b));
 }
 
-export function collectDiscordAuditChannelIds(params: { cfg: EasyConfig; accountId?: string | null }) {
+export function collectDiscordAuditChannelIds(params: { cfg: PlayerOneConfig; accountId?: string | null }) {
   const account = inspectDiscordAccount({
     cfg: params.cfg,
     accountId: params.accountId,

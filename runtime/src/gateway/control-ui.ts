@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isWithinDir } from "../infra/path-safety.js";
 import { openVerifiedFileSync } from "../infra/safe-open-sync.js";
@@ -32,7 +32,7 @@ import {
   REVALIDATE_CACHE_CONTROL,
   type StaticContentEncoding,
 } from "./control-ui-static.js";
-import { RIDER_EXTENSION_ORIGINS } from "./rider-extension-origins.js";
+import { SIDEKICK_EXTENSION_ORIGINS } from "./sidekick-extension-origins.js";
 
 const ROOT_PREFIX = "/";
 const CONTROL_UI_ASSETS_MISSING_MESSAGE =
@@ -40,7 +40,7 @@ const CONTROL_UI_ASSETS_MISSING_MESSAGE =
 
 export type ControlUiRequestOptions = {
   basePath?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   agentId?: string;
   root?: ControlUiRootState;
 };
@@ -128,18 +128,18 @@ function applyControlUiSecurityHeaders(res: ServerResponse, frameAncestors: read
 }
 
 /**
- * Who may frame a Rider presentation (`?presentation=compact|sidebar|viewer`
- * on its own route): the Easy Rider extensions, built in, plus whatever
+ * Who may frame a Sidekick presentation (`?presentation=compact|sidebar|viewer`
+ * on its own route): the Sidekick extensions, built in, plus whatever
  * `ui.frameAncestors` adds. Empty everywhere else, so the rest of the Control
  * UI keeps `frame-ancestors 'none'` whatever an operator configures
- * (planning/easy-rider/EXTENSION.md).
+ * (planning/sidekick/EXTENSION.md).
  */
-function resolveControlUiFrameAncestors(params: { config: EasyConfig | undefined; compact: boolean }): string[] {
+function resolveControlUiFrameAncestors(params: { config: PlayerOneConfig | undefined; compact: boolean }): string[] {
   if (!params.compact) {
     return [];
   }
   const configured = sanitizeFrameAncestors(params.config?.ui?.frameAncestors);
-  return [...new Set([...RIDER_EXTENSION_ORIGINS, ...configured])];
+  return [...new Set([...SIDEKICK_EXTENSION_ORIGINS, ...configured])];
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown) {

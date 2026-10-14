@@ -10,7 +10,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  * second graph.
  *
  * `register-agent-tools.ts` builds these fifteen tools from
- * `easy/plugin-sdk/easy-workspaces`, which the loader evaluates in its own
+ * `player-one/plugin-sdk/player-one-workspaces`, which the loader evaluates in its own
  * module graph, while the runtime imports the module directly. A module-scoped
  * lock would therefore be two locks: a write and an edit arriving on one file
  * from the two sides would each take "the" lock, both read the same bytes, and
@@ -25,14 +25,14 @@ type PluginSdkWorkspaces = typeof import("../workspaces/tools.js");
 type CoreTools = typeof import("./tools.js");
 type KeyedQueue = import("../plugin-sdk/keyed-async-queue.js").KeyedAsyncQueue;
 
-const LOCK_SLOT = Symbol.for("easy.workspaces.file-lock");
+const LOCK_SLOT = Symbol.for("player-one.workspaces.file-lock");
 let pluginGraph: PluginSdkWorkspaces;
 let core: CoreTools;
 
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {

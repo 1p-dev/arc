@@ -23,7 +23,7 @@
 
 import { createHash } from "node:crypto";
 import { resolveAgentConfig, resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import { loadConfig, type EasyConfig } from "../../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { buildAgentMainSessionKey } from "../../routing/session-key.js";
 import {
@@ -78,7 +78,7 @@ import type { A2aPublishedAgent } from "../store/types.js";
  * three was the ruling broken. Taking the publication instead of a rendered
  * label is what makes a seventh site impossible to get wrong.
  */
-export function a2aPairingNoticeAgentLabel(notice: A2aPairingNotice, cfg?: EasyConfig): string {
+export function a2aPairingNoticeAgentLabel(notice: A2aPairingNotice, cfg?: PlayerOneConfig): string {
   const named = notice.publication?.displayName?.trim();
   if (notice.direction === "export" && notice.publication) {
     return (
@@ -91,7 +91,7 @@ export function a2aPairingNoticeAgentLabel(notice: A2aPairingNotice, cfg?: EasyC
 }
 
 /** The name the agent list shows for one of our agents, or undefined when it has none. */
-function configuredAgentName(cfg: EasyConfig, agentId: string): string | undefined {
+function configuredAgentName(cfg: PlayerOneConfig, agentId: string): string | undefined {
   const agent = resolveAgentConfig(cfg, agentId);
   return agent?.identity?.name?.trim() || agent?.name?.trim() || undefined;
 }
@@ -152,7 +152,7 @@ export type A2aPairingNotice =
     });
 
 /** The card's profile, or undefined when there is nothing to draw with. */
-function noticeProfile(notice: A2aPairingNotice, cfg?: EasyConfig): A2aPairCardProfile | undefined {
+function noticeProfile(notice: A2aPairingNotice, cfg?: PlayerOneConfig): A2aPairCardProfile | undefined {
   const displayName = a2aPairingNoticeAgentLabel(notice, cfg).trim();
   if (!displayName) {
     return undefined;
@@ -161,12 +161,12 @@ function noticeProfile(notice: A2aPairingNotice, cfg?: EasyConfig): A2aPairCardP
   return { displayName, ...(avatarPath ? { avatarPath } : {}) };
 }
 
-function noticeText(notice: A2aPairingNotice, cfg?: EasyConfig): string {
+function noticeText(notice: A2aPairingNotice, cfg?: PlayerOneConfig): string {
   const agentLabel = a2aPairingNoticeAgentLabel(notice, cfg);
   if (notice.kind === "requested") {
     return notice.direction === "export"
       ? `${notice.peerLabel} asked to use ${agentLabel}. Open ${a2aConnectionsTabName("requests")} to review it and enter the code they give you. If you were not expecting it, enter nothing.`
-      : `Access to ${agentLabel} on ${notice.peerLabel} has been requested. The code to give them is under ${a2aConnectionsTabName("sharedWithYou")}, and your agent can show it. They enter it on their own Easy, under ${a2aConnectionsTabName("requests")}.`;
+      : `Access to ${agentLabel} on ${notice.peerLabel} has been requested. The code to give them is under ${a2aConnectionsTabName("sharedWithYou")}, and your agent can show it. They enter it on their own Player One, under ${a2aConnectionsTabName("requests")}.`;
   }
   if (notice.kind === "approved") {
     if (notice.grantee === "open") {
@@ -189,7 +189,7 @@ function noticeText(notice: A2aPairingNotice, cfg?: EasyConfig): string {
 }
 
 /** The sentence a notice would carry, for the test that pins where it sends a person. */
-export function a2aPairingNoticeTextForTests(notice: A2aPairingNotice, cfg?: EasyConfig): string {
+export function a2aPairingNoticeTextForTests(notice: A2aPairingNotice, cfg?: PlayerOneConfig): string {
   return noticeText(notice, cfg);
 }
 

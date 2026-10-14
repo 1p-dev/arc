@@ -41,7 +41,7 @@ Providers are `draft`, `active` or `disabled`, and new ones start in draft. A dr
 
 Approval is the operator's: `provider-setup` requires an explicit yes before calling `setState`, and the UI routes the same switch through a review pane.
 
-Channel adapters are the exception. Each enabled channel account is reconciled into `flow_providers` as a `channel-message` row with `managedBy: "channel-adapter"`. Being in the channel configuration in `easy.json` on a fresh install is the approval, and enabling one edits that configuration, not the row.
+Channel adapters are the exception. Each enabled channel account is reconciled into `flow_providers` as a `channel-message` row with `managedBy: "channel-adapter"`. Being in the channel configuration in `1p.json` on a fresh install is the approval, and enabling one edits that configuration, not the row.
 
 ## From an event to a run
 
@@ -75,7 +75,7 @@ One route serves the `/webhooks/` prefix and looks up three tables in order. The
 
 A one-shot URL is minted inside a running artefact with `rt.webhook.register({expiryMs})`; the 22 character name is the secret and expiry is capped at 24 hours. A persistent one is compiled from the flow's `## Trigger` section and pasted into the outside service. The runtime verifies simple HMAC where a `signingSecretRef` is configured and otherwise delivers raw body and headers unverified, so provider-specific schemes are the artefact's job.
 
-Two switches gate all of it (`runtime/src/flowdown/runtime/capabilities.ts`). `EASY_PUBLIC_URL` must name the externally reachable base URL, or no URL can be minted and `flow.runtime.capabilities` reports `webhooks.available: false` with the reason. `hooks.enabled` must be true in configuration, or nothing answers on the path. The compiler checks both before picking a webhook template.
+Two switches gate all of it (`runtime/src/flowdown/runtime/capabilities.ts`). `PLAYER_ONE_PUBLIC_URL` must name the externally reachable base URL, or no URL can be minted and `flow.runtime.capabilities` reports `webhooks.available: false` with the reason. `hooks.enabled` must be true in configuration, or nothing answers on the path. The compiler checks both before picking a webhook template.
 
 Player One's persistent agent hooks are a separate feature sharing the path. They are served at `hooks.path`, `/hooks` by default, and on the public `/webhooks` prefix too, which is what tenant ingress routes; names the runtime owns resolve first and anything else falls through untouched. They run an agent turn rather than starting a flow run: see [Scheduling and webhooks](../subsystems/scheduling.md).
 

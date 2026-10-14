@@ -2,7 +2,7 @@
 name: claudeish
 description: "Work a coding task the way Claude Code works, with Player One's tools: plan before non-trivial edits, search Fold before reading, read before you write, keep diffs surgical, verify by running, fan read-heavy work out to sub-agents, and report honestly. Triggers: work like Claude Code, code this properly, be careful or surgical with this change, do a proper engineering pass, plan then implement."
 metadata:
-  easy:
+  player-one:
     emoji: "🧠"
 tier: deferred
 tags: [coding, engineering, claude-code, craft, editing, verification, planning]

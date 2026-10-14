@@ -4,7 +4,7 @@ import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import type { FallbackAttempt } from "../agents/model-fallback.types.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { curatedImageGenerationChain } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getProviderEnvVars } from "../secrets/provider-env-vars.js";
@@ -24,7 +24,7 @@ import type {
 const log = createSubsystemLogger("image-generation");
 
 export type GenerateImageParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompt: string;
   agentDir?: string;
   authStore?: AuthProfileStore;
@@ -137,7 +137,7 @@ export type ImageGenerationSelectionPlan = {
  * of being silently swapped. allowFallback re-enables the chain.
  */
 export function resolveImageGenerationSelectionPlan(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir?: string;
   modelOverride?: string;
   allowFallback?: boolean;
@@ -309,7 +309,7 @@ function throwImageGenerationFailure(params: { attempts: FallbackAttempt[]; last
   });
 }
 
-function buildNoImageGenerationModelConfiguredMessage(cfg: EasyConfig): string {
+function buildNoImageGenerationModelConfiguredMessage(cfg: PlayerOneConfig): string {
   const providers = listImageGenerationProviders(cfg);
   const registered = providers.find((provider) => provider.defaultModel);
   // The example is a real ref: a registered provider's own default, else the
@@ -334,7 +334,7 @@ function buildNoImageGenerationModelConfiguredMessage(cfg: EasyConfig): string {
   ].join(" ");
 }
 
-export function listRuntimeImageGenerationProviders(params?: { config?: EasyConfig }) {
+export function listRuntimeImageGenerationProviders(params?: { config?: PlayerOneConfig }) {
   return listImageGenerationProviders(params?.config);
 }
 
@@ -343,7 +343,7 @@ export function listRuntimeImageGenerationProviders(params?: { config?: EasyConf
  * never have to fix a parameter to discover a missing key, so the parameter
  * angle is only raised when at least one provider is actually connected.
  */
-function buildEmptySelectionPlanMessage(params: { cfg: EasyConfig; plan: ImageGenerationSelectionPlan }): string {
+function buildEmptySelectionPlanMessage(params: { cfg: PlayerOneConfig; plan: ImageGenerationSelectionPlan }): string {
   const { plan } = params;
   if (plan.excluded.length === 0) {
     return buildNoImageGenerationModelConfiguredMessage(params.cfg);

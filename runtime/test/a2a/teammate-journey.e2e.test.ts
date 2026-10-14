@@ -196,7 +196,7 @@ function textOf(rows: HistoryRow[]): string {
 }
 
 /**
- * One instance's `easy.db`, read straight off the file.
+ * One instance's `1p.db`, read straight off the file.
  *
  * Raw and read-only, the way `conversation-round-trip.e2e.test.ts` reads the
  * host's task states: opening the shared handle would migrate a file this
@@ -206,7 +206,7 @@ function textOf(rows: HistoryRow[]): string {
 function readRows<T>(instance: "requester" | "owner", sql: string, ...params: unknown[]): T[] {
   const { DatabaseSync } = requireNodeSqlite();
   const stateDir = (instance === "requester" ? paired.requester : paired.owner).stateDir;
-  const db = new DatabaseSync(path.join(stateDir, "easy.db"), { readOnly: true });
+  const db = new DatabaseSync(path.join(stateDir, "1p.db"), { readOnly: true });
   try {
     return db.prepare(sql).all(...(params as never[])) as T[];
   } finally {
@@ -226,7 +226,7 @@ function readRows<T>(instance: "requester" | "owner", sql: string, ...params: un
  */
 function writeRequesterRow(sql: string, ...params: unknown[]): number {
   const { DatabaseSync } = requireNodeSqlite();
-  const db = new DatabaseSync(path.join(paired.requester.stateDir, "easy.db"));
+  const db = new DatabaseSync(path.join(paired.requester.stateDir, "1p.db"));
   try {
     return db.prepare(sql).run(...(params as never[])).changes as number;
   } finally {
@@ -428,7 +428,7 @@ beforeAll(async () => {
 
   // NOTHING IS SET ON THE HOST'S AGENT, and the first run of this file proved
   // it needs nothing: the second hosted chat resolved a harness model of its
-  // own accord (`easy-test-harness/anthropic-128k`, read out of the chat's
+  // own accord (`player-one-test-harness/anthropic-128k`, read out of the chat's
   // `model_change` entry) and served its turn in 55 ms. An `agents.update`
   // here bought nothing and cost a hot reload, which `paired-conversation.ts`
   // warns about for good reason. What the host answers is scripted instead,

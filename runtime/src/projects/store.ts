@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { prepareProjectInstructionsForDeleteSync } from "../instructions/store.js";
 import { DEFAULT_AGENT_ID, parseAgentSessionKey } from "../routing/session-key.js";
 import {
@@ -100,9 +100,9 @@ type ProjectRow = {
 
 const SINGLE_PROJECT_ENTITY_TYPES = new Set<ProjectEntityType>(["job", "scheduled_task"]);
 const systemAgentState = globalThis as typeof globalThis & {
-  __easyProjectSystemAgentIds?: Set<string>;
+  __playerOneProjectSystemAgentIds?: Set<string>;
 };
-const systemAgentIds = (systemAgentState.__easyProjectSystemAgentIds ??= new Set<string>());
+const systemAgentIds = (systemAgentState.__playerOneProjectSystemAgentIds ??= new Set<string>());
 const DEFAULT_ONLY_SYSTEM_AGENT_IDS = new Set([ENGRAM_AGENT_ID]);
 // Reserved System agents keep fixed derived membership independent of tag sync:
 // engram stays in Default Project only, passthrough is a member of every project.
@@ -406,7 +406,7 @@ export function setSystemAgentIds(agentIds: string[]): void {
   for (const agentId of next) {
     systemAgentIds.add(agentId);
   }
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const remove = db.prepare("DELETE FROM project_links WHERE entity_type = 'agent' AND entity_id = ?");
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -433,7 +433,7 @@ export function reconcilePrimaryAgentProjectLinks(agentIdValue: string = DEFAULT
   if (isDerivedAgent("agent", agentId)) {
     return 0;
   }
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   db.exec("BEGIN IMMEDIATE");
   let changed = 0;
   try {
@@ -457,7 +457,7 @@ export function reconcileRequiredAgentProjectLinks(
   input: RequiredAgentProjectReconcileInput = {},
 ): RequiredAgentProjectReconcileResult {
   const primaryAgentId = nonEmpty(input.primaryAgentId ?? DEFAULT_AGENT_ID, "project_entity_id_required");
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const countMissingPrimaryLinks = () => {
     const linked = new Set(
       (
@@ -482,7 +482,7 @@ export function reconcileRequiredAgentProjectLinks(
 }
 
 export function listProjects(): Project[] {
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(`${selectProjectsSql()} ORDER BY CASE WHEN p.id = ? THEN 0 ELSE 1 END, p.name COLLATE NOCASE, p.id`)
     .all(DEFAULT_PROJECT_ID) as unknown as ProjectRow[];
   return rows.map(rowToProject);
@@ -490,7 +490,7 @@ export function listProjects(): Project[] {
 
 export function listPinnedProjectIds(): string[] {
   return (
-    getEasyDb().prepare("SELECT id FROM projects WHERE is_pinned = 1 ORDER BY created_at, id").all() as Array<{
+    getPlayerOneDb().prepare("SELECT id FROM projects WHERE is_pinned = 1 ORDER BY created_at, id").all() as Array<{
       id: string;
     }>
   ).map((row) => row.id);
@@ -498,13 +498,13 @@ export function listPinnedProjectIds(): string[] {
 
 export function getProject(projectIdValue: string): Project | null {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
-  const row = getEasyDb().prepare(selectProjectsSql("WHERE p.id = ?")).get(projectId) as ProjectRow | undefined;
+  const row = getPlayerOneDb().prepare(selectProjectsSql("WHERE p.id = ?")).get(projectId) as ProjectRow | undefined;
   return row ? rowToProject(row) : null;
 }
 
 export function resolveProjectIdByIdOrName(value: string): string {
   const query = nonEmpty(value, "project_id_required");
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const byId = db.prepare("SELECT id FROM projects WHERE id = ?").get(query) as { id: string } | undefined;
   if (byId) {
     return byId.id;
@@ -527,7 +527,7 @@ export function createProject(input: { name: string; description?: string | null
   const avatar = normalizeProjectAvatar(input.avatar);
   const id = randomUUID();
   const now = new Date().toISOString();
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   assertProjectNameAvailable(db, name);
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -566,7 +566,7 @@ export function updateProject(
   const description = input.description === undefined ? current.description : input.description?.trim() || null;
   const avatar = input.avatar === undefined ? current.avatar : normalizeProjectAvatar(input.avatar);
   const now = new Date().toISOString();
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   if (input.name !== undefined) {
     assertProjectNameAvailable(db, name, projectId);
   }
@@ -583,7 +583,7 @@ export function updateProject(
 export function setProjectDefaultWorkspace(projectIdValue: string, workspaceIdValue: string | null): Project {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
   const defaultWorkspaceId = normalizeProjectDefaultWorkspaceId(workspaceIdValue);
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   requireProject(db, projectId);
   if (defaultWorkspaceId) {
     const link = db
@@ -613,7 +613,7 @@ export function setProjectDefaultWorkspace(projectIdValue: string, workspaceIdVa
 export function setProjectDefaultWorkspaceIfMissing(projectIdValue: string, workspaceIdValue: string): Project {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
   const defaultWorkspaceId = nonEmpty(workspaceIdValue, "project_default_workspace_id_required");
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   requireProject(db, projectId);
   const link = db
     .prepare(
@@ -639,7 +639,7 @@ export function setProjectDefaultWorkspaceIfMissing(projectIdValue: string, work
 
 export function setProjectPinned(projectIdValue: string, pinned: boolean): boolean {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   requireProject(db, projectId);
   const next = pinned ? 1 : 0;
   const result = db
@@ -657,7 +657,7 @@ export function deleteProject(projectIdValue: string): void {
   if (projectId === DEFAULT_PROJECT_ID) {
     throw new Error("cannot_delete_default_project");
   }
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   requireProject(db, projectId);
   // The Project's own instruction file lives in the same content root as its
   // skills. Deletion is already confirmed and itemised by the time we get here,
@@ -718,7 +718,7 @@ export function linkEntity(
     setEntityProjects(entityType, entityId, projectIds);
     return;
   }
-  const changed = insertLinks(getEasyDb(), entityType, entityId, projectIds, new Date().toISOString());
+  const changed = insertLinks(getPlayerOneDb(), entityType, entityId, projectIds, new Date().toISOString());
   if (changed > 0) {
     emitProjectsChanged({ action: "link", entityType, entityId, projectIds });
   }
@@ -732,7 +732,7 @@ export function getProjectLink(
   const projectId = nonEmpty(projectIdValue, "project_id_required");
   const entityType = assertProjectEntityType(entityTypeValue);
   const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   requireProject(db, projectId);
   const row = db
     .prepare(
@@ -751,7 +751,7 @@ export function setProjectLink(input: SetProjectLinkInput): ProjectLink {
   const access = assertResourceAccessPolicy(input.access ?? "use");
   assertMutableEntity(entityType, entityId);
   assertProjectEntityPresent(entityType, entityId);
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   requireProject(db, projectId);
   assertProjectDefaultWorkspaceLinkChange(db, projectId, entityType, entityId, access);
   const current = getProjectLink(projectId, entityType, entityId);
@@ -791,7 +791,7 @@ export function deleteProjectLink(
   const entityType = assertProjectEntityType(entityTypeValue);
   const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
   assertMutableEntity(entityType, entityId);
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   requireProject(db, projectId);
   assertProjectDefaultWorkspaceLinkChange(db, projectId, entityType, entityId, null);
   const changed =
@@ -812,7 +812,7 @@ export function deleteProjectLink(
 export function getGlobalLink(entityTypeValue: GlobalLinkEntityType, entityIdValue: string): GlobalLink | null {
   const entityType = assertGlobalLinkEntityType(entityTypeValue);
   const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
-  const row = getEasyDb()
+  const row = getPlayerOneDb()
     .prepare(
       `SELECT entity_type, entity_id, access, created_at, updated_at
        FROM global_links WHERE entity_type = ? AND entity_id = ?`,
@@ -825,13 +825,13 @@ export function listGlobalLinks(entityTypeValue?: GlobalLinkEntityType): GlobalL
   const entityType = entityTypeValue === undefined ? undefined : assertGlobalLinkEntityType(entityTypeValue);
   const rows = (
     entityType
-      ? getEasyDb()
+      ? getPlayerOneDb()
           .prepare(
             `SELECT entity_type, entity_id, access, created_at, updated_at
            FROM global_links WHERE entity_type = ? ORDER BY created_at, entity_id`,
           )
           .all(entityType)
-      : getEasyDb()
+      : getPlayerOneDb()
           .prepare(
             `SELECT entity_type, entity_id, access, created_at, updated_at
            FROM global_links
@@ -853,7 +853,7 @@ export function setGlobalLink(input: SetGlobalLinkInput): GlobalLink {
     return current;
   }
   const now = new Date().toISOString();
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       `INSERT INTO global_links (entity_type, entity_id, access, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?)
@@ -884,7 +884,7 @@ export type UnmanageableResource = {
  * do that should treat the result as candidates rather than as findings.
  */
 export function listUnmanageableResources(): UnmanageableResource[] {
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(
       `SELECT link.entity_type, link.entity_id, GROUP_CONCAT(link.project_id) AS project_ids
          FROM project_links link
@@ -912,7 +912,7 @@ export function deleteGlobalLink(entityTypeValue: GlobalLinkEntityType, entityId
   assertMutableEntity(entityType, entityId);
   const changed =
     Number(
-      getEasyDb().prepare("DELETE FROM global_links WHERE entity_type = ? AND entity_id = ?").run(entityType, entityId)
+      getPlayerOneDb().prepare("DELETE FROM global_links WHERE entity_type = ? AND entity_id = ?").run(entityType, entityId)
         .changes ?? 0,
     ) > 0;
   if (changed) {
@@ -978,11 +978,11 @@ export function unlinkEntity(entityTypeValue: ProjectEntityType, entityIdValue: 
   const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
   const projectId = nonEmpty(projectIdValue, "project_id_required");
   assertMutableEntity(entityType, entityId);
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   requireProject(db, projectId);
   assertProjectDefaultWorkspaceLinkChange(db, projectId, entityType, entityId, null);
   // Resolved before the transaction: the answer comes from another subsystem's
-  // database, which has no business running inside an easy.db write lock.
+  // database, which has no business running inside an 1p.db write lock.
   const absent = isProjectEntityAbsent(entityType, entityId);
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -1041,7 +1041,7 @@ export function setEntityProjects(
   if (projectIds.length > 0 && isSingleProjectEntityType(entityType) && projectIds.length !== 1) {
     throw new Error("project_single_assignment_required");
   }
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const defaultWorkspaceProjects = defaultWorkspaceProjectsForEntity(db, entityType, entityId);
   for (const project of defaultWorkspaceProjects) {
     if (!projectIds.includes(project.id)) {
@@ -1093,7 +1093,7 @@ export function ensureEntityLinked(
     return;
   }
   assertProjectEntityPresent(entityType, entityId);
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   if (
     (projectIdValues === undefined || isSingleProjectEntityType(entityType)) &&
     db.prepare("SELECT 1 FROM project_links WHERE entity_type = ? AND entity_id = ? LIMIT 1").get(entityType, entityId)
@@ -1112,7 +1112,7 @@ export function deleteLinksForEntity(entityTypeValue: ProjectEntityType, entityI
   const entityType = assertProjectEntityType(entityTypeValue);
   const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
   assertMutableEntity(entityType, entityId);
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const defaultWorkspaceProjects = defaultWorkspaceProjectsForEntity(db, entityType, entityId);
   if (defaultWorkspaceProjects.length > 0) {
     throw new Error(
@@ -1144,12 +1144,12 @@ export function deleteLinksForEntity(entityTypeValue: ProjectEntityType, entityI
 export function listProjectsForEntity(entityTypeValue: ProjectEntityType, entityIdValue: string): Project[] {
   const entityType = assertProjectEntityType(entityTypeValue);
   const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
-  const derived = entityType === "agent" ? derivedAgentProjectIds(getEasyDb(), entityId) : null;
+  const derived = entityType === "agent" ? derivedAgentProjectIds(getPlayerOneDb(), entityId) : null;
   if (derived) {
     const wanted = new Set(derived);
     return listProjects().filter((project) => wanted.has(project.id));
   }
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(
       `${selectProjectsSql(`WHERE EXISTS (
       SELECT 1 FROM project_links member
@@ -1162,7 +1162,7 @@ export function listProjectsForEntity(entityTypeValue: ProjectEntityType, entity
 
 export function listLinksForProject(projectIdValue: string, entityTypeValue?: ProjectEntityType): ProjectLink[] {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   requireProject(db, projectId);
   const entityType = entityTypeValue === undefined ? undefined : assertProjectEntityType(entityTypeValue);
   const rows = (
@@ -1244,7 +1244,7 @@ export function listLinksForProject(projectIdValue: string, entityTypeValue?: Pr
  */
 export function bulkMembership(entityTypeValue: ProjectEntityType): Record<string, string[]> {
   const entityType = assertProjectEntityType(entityTypeValue);
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(
       `SELECT l.entity_id AS entity_id, l.project_id AS project_id
          FROM project_links l
@@ -1261,7 +1261,7 @@ export function bulkMembership(entityTypeValue: ProjectEntityType): Record<strin
     (result[row.entity_id] ??= []).push(row.project_id);
   }
   if (entityType === "agent") {
-    const projectIds = allProjectIds(getEasyDb());
+    const projectIds = allProjectIds(getPlayerOneDb());
     for (const agentId of systemAgentIds) {
       result[agentId] = [...projectIds];
     }
@@ -1273,7 +1273,7 @@ export function bulkMembership(entityTypeValue: ProjectEntityType): Record<strin
 
 export function listLinkedProjectEntityIds(entityTypeValue: ProjectEntityType): string[] {
   const entityType = assertProjectEntityType(entityTypeValue);
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(
       `SELECT DISTINCT entity_id FROM project_links
        WHERE entity_type = ? ORDER BY entity_id`,
@@ -1293,7 +1293,7 @@ export function listLinkedProjectEntityIds(entityTypeValue: ProjectEntityType): 
 export function projectMembershipSet(projectIdValue: string, entityTypeValue: ProjectEntityType): Set<string> {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
   const entityType = assertProjectEntityType(entityTypeValue);
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare("SELECT entity_id FROM project_links WHERE project_id = ? AND entity_type = ?")
     .all(projectId, entityType) as Array<{ entity_id: string }>;
   const result = new Set(rows.map((row) => row.entity_id));
@@ -1312,7 +1312,7 @@ export function projectMembershipSet(projectIdValue: string, entityTypeValue: Pr
 export function reconcileProjectEntityIds(entityTypeValue: ProjectEntityType, entityIds: string[]): number {
   const entityType = assertProjectEntityType(entityTypeValue);
   const cleanIds = [...new Set(entityIds.map((id) => id.trim()).filter(Boolean))];
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const hasLink = db.prepare("SELECT 1 FROM project_links WHERE entity_type = ? AND entity_id = ? LIMIT 1");
   const workspaceProjects = db.prepare(
     "SELECT project_id FROM project_links WHERE entity_type = 'workspace' AND entity_id = ? ORDER BY project_id",
@@ -1377,7 +1377,7 @@ export function purgeAbsentProjectEntityLinks(): number {
   if (entityTypes.length === 0) {
     return 0;
   }
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const absent: Array<{ entityType: ProjectEntityType; entityId: string }> = [];
   for (const entityType of entityTypes) {
     const rows = db
@@ -1426,7 +1426,7 @@ export function setSessionProjectIds(sessionKeyValues: string[], projectIdValue:
   if (projectId !== DEFAULT_PROJECT_ID && sessionKeys.some(isEngramSessionKey)) {
     throw new Error("engram_session_project_immutable");
   }
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const upsert = db.prepare(
     `INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)
      ON CONFLICT(session_key) DO UPDATE SET project_id = excluded.project_id, updated_at = excluded.updated_at
@@ -1460,7 +1460,7 @@ export function deleteSessionProjectIds(sessionKeyValues: string[]): number {
   if (sessionKeys.length === 0) {
     return 0;
   }
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const remove = db.prepare("DELETE FROM session_projects WHERE session_key = ?");
   const find = db.prepare("SELECT 1 AS present FROM session_projects WHERE session_key = ?");
   let changed = 0;
@@ -1494,7 +1494,7 @@ export function hasSessionProjectAssignment(sessionKeyValue: string): boolean {
   if (!sessionKey) {
     return false;
   }
-  const row = getEasyDb().prepare("SELECT 1 AS present FROM session_projects WHERE session_key = ?").get(sessionKey) as
+  const row = getPlayerOneDb().prepare("SELECT 1 AS present FROM session_projects WHERE session_key = ?").get(sessionKey) as
     | { present: number }
     | undefined;
   return row !== undefined;
@@ -1508,7 +1508,7 @@ export function getSessionProjectId(sessionKeyValue: string): string {
   if (isEngramSessionKey(sessionKey)) {
     return DEFAULT_PROJECT_ID;
   }
-  const row = getEasyDb().prepare("SELECT project_id FROM session_projects WHERE session_key = ?").get(sessionKey) as
+  const row = getPlayerOneDb().prepare("SELECT project_id FROM session_projects WHERE session_key = ?").get(sessionKey) as
     | { project_id: string }
     | undefined;
   return row?.project_id ?? DEFAULT_PROJECT_ID;
@@ -1533,7 +1533,7 @@ export function getSessionProjectIds(sessionKeyValues: string[]): Map<string, st
     return result;
   }
 
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   for (let offset = 0; offset < sessionKeys.length; offset += 500) {
     const batch = sessionKeys.slice(offset, offset + 500);
     const placeholders = batch.map(() => "?").join(",");
@@ -1584,7 +1584,7 @@ export function flowProjectEntityId(workspaceId: string, flowName: string): stri
  * Derived System agents and passthrough are deliberately absent: they are
  * reconstructed from the target instance's own agent rules. */
 export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnapshot {
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const projectIds = scope.kind === "project" ? [assertProjectId(scope.projectId)] : allProjectIds(db);
   if (scope.kind === "project") {
     requireProject(db, projectIds[0]);
@@ -1657,9 +1657,9 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
 }
 
 /** Create mapped projects and apply successful resource memberships in one
- * final easy.db transaction. Callers must omit skipped or failed resources. */
+ * final 1p.db transaction. Callers must omit skipped or failed resources. */
 export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphApplyResult {
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const projects = input.projects.map((project) => ({
     targetId: assertProjectId(project.targetId),
     name: nonEmpty(project.name, "project_name_required"),
@@ -1813,7 +1813,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
 /** Export the Projects-owned tables plus direct Fold source edges that would be
  * cascaded by a project restore. Fold source configuration does not travel. */
 export function exportProjectsBackupState(): ProjectsBackupState {
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const projects = db
     .prepare(
       `SELECT id, name, description, avatar_kind, avatar_value, is_pinned,
@@ -1998,7 +1998,7 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     nonEmpty(session?.updatedAt, "session_project_updated_at_required");
   }
 
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const findFoldSource = db.prepare("SELECT 1 FROM fold_sources WHERE id = ? AND is_manual = 1");
   for (const edge of projectFoldSources) {
     if (!projectIds.has(assertProjectId(edge?.projectId))) {

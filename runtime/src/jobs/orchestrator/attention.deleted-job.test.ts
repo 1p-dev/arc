@@ -14,8 +14,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeEasyDb } from "../../easy-db/database.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { createTaggedLogger } from "../../logging/tagged-log.js";
 import { deleteJob, saveJob } from "../store/jobs.js";
 import { mkJob } from "../store/store-test-support.js";
@@ -40,7 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
-  closeEasyDb();
+  closePlayerOneDb();
 });
 
 describe("bubbleAttentionToCaller", () => {

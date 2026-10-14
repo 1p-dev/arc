@@ -57,7 +57,7 @@ type Args = {
   mentionUserId?: string;
   instruction?: string;
   threadBindingsPath: string;
-  easyBin: string;
+  playerOneBin: string;
   json: boolean;
 };
 
@@ -121,12 +121,12 @@ function parseNumber(value: string | undefined, fallback: number): number {
 }
 
 function resolveStateDir(): string {
-  const override = process.env.EASY_STATE_DIR?.trim();
+  const override = process.env.PLAYER_ONE_STATE_DIR?.trim();
   if (override) {
     return override.startsWith("~") ? path.resolve(process.env.HOME || "", override.slice(1)) : path.resolve(override);
   }
-  const home = process.env.EASY_HOME?.trim() || process.env.HOME || "";
-  return path.join(home, ".openclaw");
+  const home = process.env.PLAYER_ONE_HOME?.trim() || process.env.HOME || "";
+  return path.join(home, ".1p");
 }
 
 function resolveArg(flag: string): string | undefined {
@@ -151,7 +151,7 @@ function usage(): string {
     "Usage: bun scripts/dev/discord-acp-plain-language-smoke.ts " +
     "--channel <discord-channel-id> [--token <driver-token> | --driver webhook --bot-token <bot-token> | --driver openclaw] [options]\n\n" +
     "Manual live smoke only (not CI). Sends a plain-language instruction in Discord and verifies:\n" +
-    "1) Easy spawned an ACP thread binding\n" +
+    "1) Player One spawned an ACP thread binding\n" +
     "2) agent replied in that bound thread with the expected ACK token\n\n" +
     "Options:\n" +
     "  --channel <id>               Parent Discord channel id (required)\n" +
@@ -166,28 +166,28 @@ function usage(): string {
     "  --timeout-ms <n>             Total timeout in ms (default: 240000)\n" +
     "  --poll-ms <n>                Poll interval in ms (default: 1500)\n" +
     "  --thread-bindings-path <p>   Override thread-bindings json path\n" +
-    "  --openclaw-bin <path>        Easy CLI binary for driver=openclaw (default: openclaw)\n" +
+    "  --player-one-bin <path>        Player One CLI binary for driver=openclaw (default: openclaw)\n" +
     "  --json                       Emit JSON output\n" +
     "\n" +
     "Environment fallbacks:\n" +
-    "  OPENCLAW_DISCORD_SMOKE_CHANNEL_ID\n" +
-    "  OPENCLAW_DISCORD_SMOKE_DRIVER\n" +
-    "  OPENCLAW_DISCORD_SMOKE_DRIVER_TOKEN\n" +
-    "  OPENCLAW_DISCORD_SMOKE_DRIVER_TOKEN_PREFIX\n" +
-    "  OPENCLAW_DISCORD_SMOKE_BOT_TOKEN\n" +
-    "  OPENCLAW_DISCORD_SMOKE_BOT_TOKEN_PREFIX\n" +
-    "  OPENCLAW_DISCORD_SMOKE_AGENT\n" +
-    "  OPENCLAW_DISCORD_SMOKE_MENTION_USER_ID\n" +
-    "  OPENCLAW_DISCORD_SMOKE_TIMEOUT_MS\n" +
-    "  OPENCLAW_DISCORD_SMOKE_POLL_MS\n" +
-    "  OPENCLAW_DISCORD_SMOKE_THREAD_BINDINGS_PATH\n" +
-    "  OPENCLAW_DISCORD_SMOKE_OPENCLAW_BIN"
+    "  PLAYER_ONE_DISCORD_SMOKE_CHANNEL_ID\n" +
+    "  PLAYER_ONE_DISCORD_SMOKE_DRIVER\n" +
+    "  PLAYER_ONE_DISCORD_SMOKE_DRIVER_TOKEN\n" +
+    "  PLAYER_ONE_DISCORD_SMOKE_DRIVER_TOKEN_PREFIX\n" +
+    "  PLAYER_ONE_DISCORD_SMOKE_BOT_TOKEN\n" +
+    "  PLAYER_ONE_DISCORD_SMOKE_BOT_TOKEN_PREFIX\n" +
+    "  PLAYER_ONE_DISCORD_SMOKE_AGENT\n" +
+    "  PLAYER_ONE_DISCORD_SMOKE_MENTION_USER_ID\n" +
+    "  PLAYER_ONE_DISCORD_SMOKE_TIMEOUT_MS\n" +
+    "  PLAYER_ONE_DISCORD_SMOKE_POLL_MS\n" +
+    "  PLAYER_ONE_DISCORD_SMOKE_THREAD_BINDINGS_PATH\n" +
+    "  PLAYER_ONE_DISCORD_SMOKE_PLAYER_ONE_BIN"
   );
 }
 
 function parseArgs(): Args {
-  const channelId = resolveArg("--channel") || process.env.OPENCLAW_DISCORD_SMOKE_CHANNEL_ID || "";
-  const driverModeRaw = resolveArg("--driver") || process.env.OPENCLAW_DISCORD_SMOKE_DRIVER || "token";
+  const channelId = resolveArg("--channel") || process.env.PLAYER_ONE_DISCORD_SMOKE_CHANNEL_ID || "";
+  const driverModeRaw = resolveArg("--driver") || process.env.PLAYER_ONE_DISCORD_SMOKE_DRIVER || "token";
   const normalizedDriverMode = driverModeRaw.trim().toLowerCase();
   const driverMode: DriverMode =
     normalizedDriverMode === "webhook"
@@ -197,24 +197,24 @@ function parseArgs(): Args {
         : normalizedDriverMode === "token"
           ? "token"
           : "token";
-  const driverToken = resolveArg("--token") || process.env.OPENCLAW_DISCORD_SMOKE_DRIVER_TOKEN || "";
+  const driverToken = resolveArg("--token") || process.env.PLAYER_ONE_DISCORD_SMOKE_DRIVER_TOKEN || "";
   const driverTokenPrefix =
-    resolveArg("--token-prefix") || process.env.OPENCLAW_DISCORD_SMOKE_DRIVER_TOKEN_PREFIX || "Bot";
+    resolveArg("--token-prefix") || process.env.PLAYER_ONE_DISCORD_SMOKE_DRIVER_TOKEN_PREFIX || "Bot";
   const botToken =
-    resolveArg("--bot-token") || process.env.OPENCLAW_DISCORD_SMOKE_BOT_TOKEN || process.env.DISCORD_BOT_TOKEN || "";
+    resolveArg("--bot-token") || process.env.PLAYER_ONE_DISCORD_SMOKE_BOT_TOKEN || process.env.DISCORD_BOT_TOKEN || "";
   const botTokenPrefix =
-    resolveArg("--bot-token-prefix") || process.env.OPENCLAW_DISCORD_SMOKE_BOT_TOKEN_PREFIX || "Bot";
-  const targetAgent = resolveArg("--agent") || process.env.OPENCLAW_DISCORD_SMOKE_AGENT || "codex";
-  const mentionUserId = resolveArg("--mention") || process.env.OPENCLAW_DISCORD_SMOKE_MENTION_USER_ID || undefined;
-  const instruction = resolveArg("--instruction") || process.env.OPENCLAW_DISCORD_SMOKE_INSTRUCTION || undefined;
-  const timeoutMs = parseNumber(resolveArg("--timeout-ms") || process.env.OPENCLAW_DISCORD_SMOKE_TIMEOUT_MS, 240_000);
-  const pollMs = parseNumber(resolveArg("--poll-ms") || process.env.OPENCLAW_DISCORD_SMOKE_POLL_MS, 1_500);
+    resolveArg("--bot-token-prefix") || process.env.PLAYER_ONE_DISCORD_SMOKE_BOT_TOKEN_PREFIX || "Bot";
+  const targetAgent = resolveArg("--agent") || process.env.PLAYER_ONE_DISCORD_SMOKE_AGENT || "codex";
+  const mentionUserId = resolveArg("--mention") || process.env.PLAYER_ONE_DISCORD_SMOKE_MENTION_USER_ID || undefined;
+  const instruction = resolveArg("--instruction") || process.env.PLAYER_ONE_DISCORD_SMOKE_INSTRUCTION || undefined;
+  const timeoutMs = parseNumber(resolveArg("--timeout-ms") || process.env.PLAYER_ONE_DISCORD_SMOKE_TIMEOUT_MS, 240_000);
+  const pollMs = parseNumber(resolveArg("--poll-ms") || process.env.PLAYER_ONE_DISCORD_SMOKE_POLL_MS, 1_500);
   const defaultBindingsPath = path.join(resolveStateDir(), "discord", "thread-bindings.json");
   const threadBindingsPath =
     resolveArg("--thread-bindings-path") ||
-    process.env.OPENCLAW_DISCORD_SMOKE_THREAD_BINDINGS_PATH ||
+    process.env.PLAYER_ONE_DISCORD_SMOKE_THREAD_BINDINGS_PATH ||
     defaultBindingsPath;
-  const easyBin = resolveArg("--openclaw-bin") || process.env.OPENCLAW_DISCORD_SMOKE_OPENCLAW_BIN || "openclaw";
+  const playerOneBin = resolveArg("--player-one-bin") || process.env.PLAYER_ONE_DISCORD_SMOKE_PLAYER_ONE_BIN || "openclaw";
   const json = hasFlag("--json");
 
   if (!channelId) {
@@ -240,13 +240,13 @@ function parseArgs(): Args {
     mentionUserId,
     instruction,
     threadBindingsPath,
-    easyBin,
+    playerOneBin,
     json,
   };
 }
 
-async function easyCliJson<T>(params: { easyBin: string; args: string[] }): Promise<T> {
-  const result = await execFileAsync(params.easyBin, params.args, {
+async function playerOneCliJson<T>(params: { playerOneBin: string; args: string[] }): Promise<T> {
+  const result = await execFileAsync(params.playerOneBin, params.args, {
     maxBuffer: 8 * 1024 * 1024,
     env: process.env,
   });
@@ -257,17 +257,17 @@ async function easyCliJson<T>(params: { easyBin: string; args: string[] }): Prom
   return JSON.parse(stdout) as T;
 }
 
-async function readMessagesWithEasy(params: {
-  easyBin: string;
+async function readMessagesWithPlayerOne(params: {
+  playerOneBin: string;
   target: string;
   limit: number;
 }): Promise<DiscordMessage[]> {
-  const response = await easyCliJson<{
+  const response = await playerOneCliJson<{
     payload?: {
       messages?: DiscordMessage[];
     };
   }>({
-    easyBin: params.easyBin,
+    playerOneBin: params.playerOneBin,
     args: [
       "message",
       "read",
@@ -442,8 +442,8 @@ function toRecentMessageRow(message: DiscordMessage) {
 
 async function loadParentRecentMessages(params: { args: Args; readAuthHeader: string }): Promise<DiscordMessage[]> {
   if (params.args.driverMode === "openclaw") {
-    return await readMessagesWithEasy({
-      easyBin: params.args.easyBin,
+    return await readMessagesWithPlayerOne({
+      playerOneBin: params.args.playerOneBin,
       target: params.args.channelId,
       limit: 20,
     });
@@ -587,7 +587,7 @@ async function run(): Promise<SuccessResult | FailureResult> {
         path: `/channels/${encodeURIComponent(args.channelId)}/webhooks`,
         authHeader: botAuthHeader,
         body: {
-          name: `openclaw-acp-smoke-${smokeId.slice(-8)}`,
+          name: `player-one-acp-smoke-${smokeId.slice(-8)}`,
         },
       });
       if (!webhook.id || !webhook.token) {
@@ -614,14 +614,14 @@ async function run(): Promise<SuccessResult | FailureResult> {
       senderAuthorId = sent.author?.id;
     } else {
       setupStage = "send-message";
-      const sent = await easyCliJson<{
+      const sent = await playerOneCliJson<{
         payload?: {
           result?: {
             messageId?: string;
           };
         };
       }>({
-        easyBin: args.easyBin,
+        playerOneBin: args.playerOneBin,
         args: [
           "message",
           "send",
@@ -636,7 +636,7 @@ async function run(): Promise<SuccessResult | FailureResult> {
       });
       sentMessageId = sent.payload?.result?.messageId || "";
       if (!sentMessageId) {
-        throw new Error("openclaw message send did not return payload.result.messageId");
+        throw new Error("1p message send did not return payload.result.messageId");
       }
     }
   } catch (err) {
@@ -703,8 +703,8 @@ async function run(): Promise<SuccessResult | FailureResult> {
       try {
         const threadMessages =
           args.driverMode === "openclaw"
-            ? await readMessagesWithEasy({
-                easyBin: args.easyBin,
+            ? await readMessagesWithPlayerOne({
+                playerOneBin: args.playerOneBin,
                 target: threadId,
                 limit: 50,
               })
@@ -741,7 +741,7 @@ async function run(): Promise<SuccessResult | FailureResult> {
         ok: false,
         stage: "wait-ack",
         smokeId,
-        error: `Thread bound (${threadId}) but timed out waiting for ACK token "${ackToken}" from Easy.`,
+        error: `Thread bound (${threadId}) but timed out waiting for ACK token "${ackToken}" from Player One.`,
         diagnostics: {
           bindingCandidates: [
             {

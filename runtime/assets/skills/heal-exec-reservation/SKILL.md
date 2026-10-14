@@ -4,7 +4,7 @@ description: "Restore exec admission when protected exec-memory reservations sur
 tags: [heal, exec, resources, processes, recovery, reservations]
 tier: deferred
 metadata:
-  easy:
+  player-one:
     emoji: "🧹"
 ---
 

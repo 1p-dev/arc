@@ -423,14 +423,14 @@ describe("the scheduled vault read-audit trim", () => {
 
   it("is started by the gateway's registrations as a timer, never run there", () => {
     // The wiring pin: every pin above passes while nothing starts the sweep.
-    const install = fs.readFileSync(new URL("../gateway/easy-registrations/install.ts", import.meta.url), "utf8");
+    const install = fs.readFileSync(new URL("../gateway/player-one-registrations/install.ts", import.meta.url), "utf8");
     expect(install).toContain("startVaultAuditTrimSweep()");
     expect(install).not.toMatch(/runVaultAuditTrimSweep|trimVaultReadAudit/);
   });
 
   it("opens no vault the gateway has not opened", async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-audit-trim-runtime-"));
-    setVaultRuntimeOptionsForTests({ dbPath: path.join(root, "vault.db"), env: { EASY_VAULT_AUTO_INIT: "0" } });
+    setVaultRuntimeOptionsForTests({ dbPath: path.join(root, "vault.db"), env: { PLAYER_ONE_VAULT_AUTO_INIT: "0" } });
     await expect(runVaultAuditTrimSweep()).resolves.toBeUndefined();
     expect(fs.existsSync(path.join(root, "vault.db"))).toBe(false);
   });
@@ -438,7 +438,7 @@ describe("the scheduled vault read-audit trim", () => {
   it("trims the open vault, and its next pass starts where this one stopped", async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-audit-trim-runtime-"));
     const dbPath = path.join(root, "vault.db");
-    setVaultRuntimeOptionsForTests({ dbPath, env: { EASY_VAULT_AUTO_INIT: "0" } });
+    setVaultRuntimeOptionsForTests({ dbPath, env: { PLAYER_ONE_VAULT_AUTO_INIT: "0" } });
     await getVaultRuntimeStatus();
     const store = getOpenVaultStoreForMaintenance();
     expect(store).toBeDefined();

@@ -28,14 +28,14 @@ describe("sessions", () => {
   };
 
   beforeAll(async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-sessions-suite-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-sessions-suite-"));
   });
 
   afterAll(async () => {
     await fs.rm(fixtureRoot, { recursive: true, force: true });
   });
 
-  const withStateDir = <T>(stateDir: string, fn: () => T): T => withEnv({ EASY_STATE_DIR: stateDir }, fn);
+  const withStateDir = <T>(stateDir: string, fn: () => T): T => withEnv({ PLAYER_ONE_STATE_DIR: stateDir }, fn);
 
   async function createSessionStoreFixture(params: {
     prefix: string;
@@ -140,11 +140,11 @@ describe("sessions", () => {
       buildGroupDisplayName({
         provider: "discord",
         groupChannel: "#general",
-        space: "friends-of-openclaw",
+        space: "friends-of-player-one",
         id: "123",
         key: "discord:group:123",
       }),
-    ).toBe("discord:friends-of-openclaw#general");
+    ).toBe("discord:friends-of-player-one#general");
   });
 
   const resolveSessionKeyCases = [
@@ -540,9 +540,9 @@ describe("sessions", () => {
     expect(entry.lastProvider).toBeUndefined();
   });
 
-  it("derives session transcripts dir from EASY_STATE_DIR", () => {
+  it("derives session transcripts dir from PLAYER_ONE_STATE_DIR", () => {
     const dir = resolveSessionTranscriptsDir(
-      { EASY_STATE_DIR: "/custom/state" } as NodeJS.ProcessEnv,
+      { PLAYER_ONE_STATE_DIR: "/custom/state" } as NodeJS.ProcessEnv,
       () => "/home/ignored",
     );
     expect(dir).toBe(path.join(path.resolve("/custom/state"), "agents", "main", "sessions"));
@@ -575,7 +575,7 @@ describe("sessions", () => {
     expect(await normalizePathForComparison(sessionFile)).toBe(await normalizePathForComparison(bot2SessionPath));
   });
 
-  it("resolves cross-agent paths when EASY_STATE_DIR differs from stored paths", () => {
+  it("resolves cross-agent paths when PLAYER_ONE_STATE_DIR differs from stored paths", () => {
     withStateDir(path.resolve("/different/state"), () => {
       const originalBase = path.resolve("/original/state");
       const bot2Session = path.join(originalBase, "agents", "bot2", "sessions", "sess-1.jsonl");
@@ -608,7 +608,7 @@ describe("sessions", () => {
   });
 
   it("resolveSessionFilePathOptions keeps explicit agentId alongside absolute store path", () => {
-    const storePath = "/tmp/openclaw/agents/main/sessions/sessions.json";
+    const storePath = "/tmp/player-one/agents/main/sessions/sessions.json";
     const resolved = resolveSessionFilePathOptions({
       agentId: "bot2",
       storePath,

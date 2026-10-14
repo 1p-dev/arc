@@ -3,7 +3,7 @@ name: config-channels
 description: "Writing to `channels.*` -- per-provider messaging config (telegram, discord, slack, whatsapp, signal, imessage, msteams, irc, googlechat, bluebubbles + extension channels like matrix, zalo, nostr). Read before adding a channel, rotating a token, or changing group/DM policy."
 parent: config-safety
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4E1"
 disable-model-invocation: true
 ---
@@ -164,7 +164,7 @@ channels.slack.thread.historyScope         -- "thread" | "channel"
 channels.slack.thread.inheritParent        -- if true, thread session inherits parent transcript (default: false)
 channels.slack.thread.initialHistoryLimit (default: 20, 0 to disable)
 channels.slack.actions                     -- gate message, reaction, pin, member and emoji actions
-channels.slack.slashCommand.enabled        -- dedicated /openclaw handler; default false
+channels.slack.slashCommand.enabled        -- dedicated /player-one handler; default false
 ```
 
 For Socket Mode setup, use the guided Slack connection in `/admin/channels`. Choose Slack's **From a manifest** option and paste Player One's generated JSON. Do not choose the AI agent or Starter app templates. Keep Slack-issued token rotation off: Player One stores static `xapp-` and `xoxb-` credentials and does not exchange refresh tokens. After changing the manifest or scopes, reinstall the app in the workspace before copying the current bot token.
@@ -293,7 +293,7 @@ The operator supplies the link, because nothing records that a new account id is
 "the same bot" as an old one:
 
 ```
-easy agents pin-delivery --session <old session key> --channel <channel> --to <peer> --account <new account id>
+1p agents pin-delivery --session <old session key> --channel <channel> --to <peer> --account <new account id>
 ```
 
 Ask them which conversation belongs to the new account rather than inferring it.

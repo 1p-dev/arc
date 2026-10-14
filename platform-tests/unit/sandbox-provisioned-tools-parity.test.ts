@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SANDBOX_BUILTINS } from "easy/plugin-sdk/tool-policy";
+import { SANDBOX_BUILTINS } from "player-one/plugin-sdk/tool-policy";
 import { resolveAgentTools } from "../../runtime/src/agents/registry/provision.js";
 
 /**

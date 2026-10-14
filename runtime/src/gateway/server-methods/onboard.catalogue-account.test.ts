@@ -19,8 +19,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock("../../canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../canon/paths.js")>()),
-  resolveEasyStateDir: () => state.root,
-  resolveEasyCanonicalAuthDir: () => path.join(state.root, "auth"),
+  resolvePlayerOneStateDir: () => state.root,
+  resolvePlayerOneCanonicalAuthDir: () => path.join(state.root, "auth"),
 }));
 vi.mock("../../agents/auth-profiles/symlinks.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles/symlinks.js")>()),
@@ -113,8 +113,8 @@ describe("onboard.status rows, for the provider panel", () => {
     };
     const rows = new Map((await status()).map((row) => [row.id, row]));
     const links = rows.get(`${linked}:default`)?.catalogueLinks;
-    expect(links?.status).toBe("https://status.easy-fixture-l9.example/");
-    expect(links?.terms).toBe("https://easy-fixture-l9.example/terms/api");
+    expect(links?.status).toBe("https://status.player-one-fixture-l9.example/");
+    expect(links?.terms).toBe("https://player-one-fixture-l9.example/terms/api");
     expect(links).not.toHaveProperty("modelsEndpoint");
     // A provider with links and no account block carries only the links.
     expect(rows.get(`${linked}:default`)).not.toHaveProperty("catalogueAccount");
@@ -142,7 +142,7 @@ describe("onboard.status rows, for the provider panel", () => {
       [`${api}:default`]: apiKey(api),
       [`${declinable}:default`]: apiKey(declinable),
       [`${plan}:default`]: apiKey(plan),
-      ["easy-fixture-l18:default"]: apiKey("easy-fixture-l18"),
+      ["player-one-fixture-l18:default"]: apiKey("player-one-fixture-l18"),
       ["self-hosted-endpoint:default"]: apiKey("self-hosted-endpoint"),
     };
     const rows = new Map((await status()).map((row) => [row.id, row]));
@@ -152,7 +152,7 @@ describe("onboard.status rows, for the provider panel", () => {
     expect(rows.get(`${plan}:default`)?.catalogueBilling).toEqual({ perToken: true, plan: true });
     expect(rows.get(`${api}:default`)).not.toHaveProperty("catalogueIncluded");
     // The platform's own provider says so.
-    expect(rows.get("easy-fixture-l18:default")).toMatchObject({ catalogueIncluded: true });
+    expect(rows.get("player-one-fixture-l18:default")).toMatchObject({ catalogueIncluded: true });
     // A provider the catalogue has no file for carries neither, so it shows no kind.
     expect(rows.get("self-hosted-endpoint:default")).not.toHaveProperty("catalogueBilling");
     expect(rows.get("self-hosted-endpoint:default")).not.toHaveProperty("catalogueIncluded");

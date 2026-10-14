@@ -2,7 +2,7 @@
 name: tax-compliance-calendar
 parent: tax-core
 description: "The non-obvious mechanics of the obligation clock — per-period penalties, the withholding loophole, irrevocable elections, and registration traps that planning can't undo."
-metadata: {"easy": {"emoji": "📅", "always": false}}
+metadata: {"player-one": {"emoji": "📅", "always": false}}
 disable-model-invocation: true
 ---
 

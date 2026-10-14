@@ -1,6 +1,6 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { loadEasyPlugins } from "./loader.js";
+import { loadPlayerOnePlugins } from "./loader.js";
 import type { PluginLoadOptions } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
 import { getActivePluginRegistry } from "./runtime.js";
@@ -13,7 +13,7 @@ type WebSearchProviderSnapshotCacheEntry = {
   providers: PluginWebSearchProviderEntry[];
 };
 const webSearchProviderSnapshotCache = new WeakMap<
-  EasyConfig,
+  PlayerOneConfig,
   WeakMap<NodeJS.ProcessEnv, Map<string, WebSearchProviderSnapshotCacheEntry>>
 >();
 
@@ -21,17 +21,17 @@ const DEFAULT_DISCOVERY_CACHE_MS = 1000;
 const DEFAULT_MANIFEST_CACHE_MS = 1000;
 
 function shouldUseWebSearchProviderSnapshotCache(env: NodeJS.ProcessEnv): boolean {
-  if (env.EASY_DISABLE_PLUGIN_DISCOVERY_CACHE?.trim()) {
+  if (env.PLAYER_ONE_DISABLE_PLUGIN_DISCOVERY_CACHE?.trim()) {
     return false;
   }
-  if (env.EASY_DISABLE_PLUGIN_MANIFEST_CACHE?.trim()) {
+  if (env.PLAYER_ONE_DISABLE_PLUGIN_MANIFEST_CACHE?.trim()) {
     return false;
   }
-  const discoveryCacheMs = env.EASY_PLUGIN_DISCOVERY_CACHE_MS?.trim();
+  const discoveryCacheMs = env.PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS?.trim();
   if (discoveryCacheMs === "0") {
     return false;
   }
-  const manifestCacheMs = env.EASY_PLUGIN_MANIFEST_CACHE_MS?.trim();
+  const manifestCacheMs = env.PLAYER_ONE_PLUGIN_MANIFEST_CACHE_MS?.trim();
   if (manifestCacheMs === "0") {
     return false;
   }
@@ -39,8 +39,8 @@ function shouldUseWebSearchProviderSnapshotCache(env: NodeJS.ProcessEnv): boolea
 }
 
 function resolveWebSearchProviderSnapshotCacheTtlMs(env: NodeJS.ProcessEnv): number {
-  const discoveryCacheMs = resolveCacheMs(env.EASY_PLUGIN_DISCOVERY_CACHE_MS, DEFAULT_DISCOVERY_CACHE_MS);
-  const manifestCacheMs = resolveCacheMs(env.EASY_PLUGIN_MANIFEST_CACHE_MS, DEFAULT_MANIFEST_CACHE_MS);
+  const discoveryCacheMs = resolveCacheMs(env.PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS, DEFAULT_DISCOVERY_CACHE_MS);
+  const manifestCacheMs = resolveCacheMs(env.PLAYER_ONE_PLUGIN_MANIFEST_CACHE_MS, DEFAULT_MANIFEST_CACHE_MS);
   return Math.min(discoveryCacheMs, manifestCacheMs);
 }
 
@@ -60,7 +60,7 @@ function resolveCacheMs(rawValue: string | undefined, defaultMs: number): number
 }
 
 function buildWebSearchSnapshotCacheKey(params: {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   bundledAllowlistCompat?: boolean;
   env: NodeJS.ProcessEnv;
@@ -71,14 +71,14 @@ function buildWebSearchSnapshotCacheKey(params: {
     bundledAllowlistCompat: params.bundledAllowlistCompat === true,
     config: params.config ?? null,
     env: {
-      EASY_BUNDLED_PLUGINS_DIR: params.env.EASY_BUNDLED_PLUGINS_DIR ?? "",
-      EASY_DISABLE_PLUGIN_DISCOVERY_CACHE: params.env.EASY_DISABLE_PLUGIN_DISCOVERY_CACHE ?? "",
-      EASY_DISABLE_PLUGIN_MANIFEST_CACHE: params.env.EASY_DISABLE_PLUGIN_MANIFEST_CACHE ?? "",
-      EASY_PLUGIN_DISCOVERY_CACHE_MS: params.env.EASY_PLUGIN_DISCOVERY_CACHE_MS ?? "",
-      EASY_PLUGIN_MANIFEST_CACHE_MS: params.env.EASY_PLUGIN_MANIFEST_CACHE_MS ?? "",
-      EASY_HOME: params.env.EASY_HOME ?? "",
-      EASY_STATE_DIR: params.env.EASY_STATE_DIR ?? "",
-      EASY_CONFIG_PATH: params.env.EASY_CONFIG_PATH ?? "",
+      PLAYER_ONE_BUNDLED_PLUGINS_DIR: params.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR ?? "",
+      PLAYER_ONE_DISABLE_PLUGIN_DISCOVERY_CACHE: params.env.PLAYER_ONE_DISABLE_PLUGIN_DISCOVERY_CACHE ?? "",
+      PLAYER_ONE_DISABLE_PLUGIN_MANIFEST_CACHE: params.env.PLAYER_ONE_DISABLE_PLUGIN_MANIFEST_CACHE ?? "",
+      PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: params.env.PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS ?? "",
+      PLAYER_ONE_PLUGIN_MANIFEST_CACHE_MS: params.env.PLAYER_ONE_PLUGIN_MANIFEST_CACHE_MS ?? "",
+      PLAYER_ONE_HOME: params.env.PLAYER_ONE_HOME ?? "",
+      PLAYER_ONE_STATE_DIR: params.env.PLAYER_ONE_STATE_DIR ?? "",
+      PLAYER_ONE_CONFIG_PATH: params.env.PLAYER_ONE_CONFIG_PATH ?? "",
       HOME: params.env.HOME ?? "",
       USERPROFILE: params.env.USERPROFILE ?? "",
       VITEST: effectiveVitest,
@@ -116,7 +116,7 @@ export function resolvePluginWebSearchProviders(params: {
     ...params,
     env,
   });
-  const registry = loadEasyPlugins({
+  const registry = loadPlayerOnePlugins({
     config,
     workspaceDir: params.workspaceDir,
     env,

@@ -1,6 +1,6 @@
 import "./reply.directive.directive-behavior.e2e-mocks.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { DEFAULT_TEST_MODEL_CATALOG, loadModelCatalog } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 import { createTempHomeHarness, makeReplyConfig } from "./reply.test-harness.js";
@@ -19,7 +19,7 @@ vi.mock("../../extensions/whatsapp/src/session.js", () => ({
 
 import { getReplyFromConfig } from "./reply.js";
 
-const { withTempHome } = createTempHomeHarness({ prefix: "easy-no-reset-commands-" });
+const { withTempHome } = createTempHomeHarness({ prefix: "player-one-no-reset-commands-" });
 
 /**
  * There is no `/new` or `/reset` (operator ruling, 2026-09-24: "i dont want
@@ -33,7 +33,7 @@ const { withTempHome } = createTempHomeHarness({ prefix: "easy-no-reset-commands
  */
 describe("the operator's /new and /reset reach the model as text", () => {
   beforeEach(() => {
-    vi.stubEnv("EASY_TEST_FAST", "1");
+    vi.stubEnv("PLAYER_ONE_TEST_FAST", "1");
     runEmbeddedPiAgentMock.mockReset();
     runEmbeddedPiAgentMock.mockResolvedValue({
       payloads: [{ text: "ok" }],
@@ -86,7 +86,7 @@ describe("the operator's /new and /reset reach the model as text", () => {
     ["whatsapp", "/NEW keep going"],
   ] as const)("%s: %j runs the model with those words, in the same session", async (surface, text) => {
     await withTempHome(async (home) => {
-      const cfg = makeReplyConfig(home) as EasyConfig;
+      const cfg = makeReplyConfig(home) as PlayerOneConfig;
 
       await getReplyFromConfig(operatorTurn("hello", surface), {}, cfg);
       expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);

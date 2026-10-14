@@ -13,17 +13,17 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getProvider, setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { clearConfigCache, clearConfigSnapshotCache, clearRuntimeConfigSnapshot } from "../config/io.js";
-import { closeEasyDb, getEasyDb } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
-import { captureEnv, easyEnvNamesToClear } from "../test-utils/env.js";
+import { captureEnv, playerOneEnvNamesToClear } from "../test-utils/env.js";
 import {
   XAI_SETUP_DEFAULT_API_MIGRATION_ID,
   clearXaiSetupDefaultApiFromConfig,
   isXaiSetupDefaultApi,
   migration,
 } from "./2026-09-25-xai-setup-default-api.js";
-import { EASY_MIGRATIONS, easyMigrationMarkerKey, prepareEasyMigrations, runEasyMigrations } from "./index.js";
-import type { EasyMigrationLogger } from "./types.js";
+import { PLAYER_ONE_MIGRATIONS, playerOneMigrationMarkerKey, preparePlayerOneMigrations, runPlayerOneMigrations } from "./index.js";
+import type { PlayerOneMigrationLogger } from "./types.js";
 
 describe("the setup default", () => {
   it("is Chat Completions and nothing else", () => {
@@ -35,22 +35,22 @@ describe("the setup default", () => {
 });
 
 describe("at boot", () => {
-  const ownershipKey = Symbol.for("openclaw.gatewayProcessOwnership");
+  const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
   const envKeys = [
     "HOME",
-    "EASY_STATE_DIR",
-    "EASY_CONFIG_PATH",
-    "EASY_DISABLE_CONFIG_CACHE",
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_CONFIG_PATH",
+    "PLAYER_ONE_DISABLE_CONFIG_CACHE",
     "XAI_TEST_HEADER",
-    ...easyEnvNamesToClear("EASY_HOME"),
-    ...easyEnvNamesToClear("EASY_CONFIG_DIR"),
-    ...easyEnvNamesToClear("EASY_TEST_FAST"),
+    ...playerOneEnvNamesToClear("PLAYER_ONE_HOME"),
+    ...playerOneEnvNamesToClear("PLAYER_ONE_CONFIG_DIR"),
+    ...playerOneEnvNamesToClear("PLAYER_ONE_TEST_FAST"),
   ];
   let envSnapshot: ReturnType<typeof captureEnv>;
   let root: string;
   let configPath: string;
   let lines: string[];
-  const log: EasyMigrationLogger = {
+  const log: PlayerOneMigrationLogger = {
     info: (line) => lines.push(line),
     warn: (line) => lines.push(`warn: ${line}`),
   };
@@ -64,9 +64,9 @@ describe("at boot", () => {
   type XaiRoot = { models: { providers: { xai: Record<string, unknown> } } };
   const readConfig = () => JSON.parse(fs.readFileSync(configPath, "utf8")) as XaiRoot;
   const marked = () =>
-    getEasyDb()
-      .prepare("SELECT 1 FROM easy_meta WHERE key = ?")
-      .get(easyMigrationMarkerKey(XAI_SETUP_DEFAULT_API_MIGRATION_ID)) !== undefined;
+    getPlayerOneDb()
+      .prepare("SELECT 1 FROM player_one_meta WHERE key = ?")
+      .get(playerOneMigrationMarkerKey(XAI_SETUP_DEFAULT_API_MIGRATION_ID)) !== undefined;
   const connectXaiInStore = (api: string | undefined) =>
     upsertProvider(
       {
@@ -86,8 +86,8 @@ describe("at boot", () => {
     const bootRoot = JSON.parse(fs.readFileSync(configPath, "utf8")) as unknown;
     const config = await clearXaiSetupDefaultApiFromConfig({ configPath, bootRoot, logger: log });
     clearConfigSnapshotCache();
-    const prepared = await prepareEasyMigrations({ migrations: [migration], log });
-    const summary = runEasyMigrations({ migrations: [migration], log, prepared });
+    const prepared = await preparePlayerOneMigrations({ migrations: [migration], log });
+    const summary = runPlayerOneMigrations({ migrations: [migration], log, prepared });
     return { config, outcome: summary.results[0]?.outcome };
   }
 
@@ -99,25 +99,25 @@ describe("at boot", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "xai-setup-default-api-"));
     const home = path.join(root, "home");
     const stateDir = path.join(root, "state");
-    configPath = path.join(stateDir, "openclaw.json");
+    configPath = path.join(stateDir, "1p.json");
     fs.mkdirSync(home, { recursive: true });
     fs.mkdirSync(stateDir, { recursive: true });
     process.env.HOME = home;
-    process.env.EASY_STATE_DIR = stateDir;
-    process.env.EASY_CONFIG_PATH = configPath;
-    process.env.EASY_DISABLE_CONFIG_CACHE = "1";
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_DISABLE_CONFIG_CACHE = "1";
     setProvidersDbPathForTests(path.join(stateDir, "providers.db"));
     clearRuntimeConfigSnapshot();
     clearConfigCache();
     clearConfigSnapshotCache();
-    closeEasyDb();
+    closePlayerOneDb();
     claimGatewayProcessOwnership();
     lines = [];
   });
 
   afterEach(() => {
     delete (globalThis as Record<PropertyKey, unknown>)[ownershipKey];
-    closeEasyDb();
+    closePlayerOneDb();
     setProvidersDbPathForTests(null);
     clearRuntimeConfigSnapshot();
     clearConfigCache();
@@ -127,7 +127,7 @@ describe("at boot", () => {
   });
 
   it("is registered with the common runner", () => {
-    expect(EASY_MIGRATIONS.map((entry) => entry.id)).toContain(XAI_SETUP_DEFAULT_API_MIGRATION_ID);
+    expect(PLAYER_ONE_MIGRATIONS.map((entry) => entry.id)).toContain(XAI_SETUP_DEFAULT_API_MIGRATION_ID);
   });
 
   it("clears the default from the config and the store, keeps everything else, and marks both done", async () => {
@@ -201,8 +201,8 @@ describe("at boot", () => {
     writeConfig({ models: { providers: { xai: xaiBlock({ api: "openai-completions" }) } } });
     connectXaiInStore("openai-completions");
     // The boot step did not get to the file on this boot (a write conflict, say).
-    const prepared = await prepareEasyMigrations({ migrations: [migration], log });
-    const summary = runEasyMigrations({ migrations: [migration], log, prepared });
+    const prepared = await preparePlayerOneMigrations({ migrations: [migration], log });
+    const summary = runPlayerOneMigrations({ migrations: [migration], log, prepared });
 
     expect(summary.results[0]?.outcome).toBe("failed");
     expect(marked()).toBe(false);

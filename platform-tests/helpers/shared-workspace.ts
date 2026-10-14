@@ -1,6 +1,6 @@
-import type { GatewayTestClient } from "easy-test";
+import type { GatewayTestClient } from "player-one-test";
 
-export const SHARED_SMOKE_WORKSPACE_NAME = "easy-smoke-tests";
+export const SHARED_SMOKE_WORKSPACE_NAME = "player-one-smoke-tests";
 
 type WorkspaceSummary = {
   id?: string;
@@ -18,7 +18,7 @@ export async function getOrCreateSharedSmokeWorkspace(
 ): Promise<{ workspaceId: string; name: string }> {
   const name = options.name ?? SHARED_SMOKE_WORKSPACE_NAME;
   const description =
-    options.description ?? "Reusable workspace for Easy smoke and live tests";
+    options.description ?? "Reusable workspace for Player One smoke and live tests";
 
   const existing = (await listWorkspaces(client)).find(
     (workspace) => workspace.name === name || workspace.slug === name,

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 vi.mock("../plugins/web-search-providers.js", () => ({
   resolveBundledPluginWebSearchProviders: () => [],
@@ -27,7 +27,7 @@ vi.mock("./vault-resolution.js", () => ({
 
 import { clearSecretsRuntimeSnapshot, prepareSecretsRuntimeSnapshot } from "./runtime.js";
 
-const asConfig = (value: unknown): EasyConfig => value as EasyConfig;
+const asConfig = (value: unknown): PlayerOneConfig => value as PlayerOneConfig;
 const vaultRef = (id: string) => ({ source: "vault", provider: "easy", id }) as const;
 
 // On mai one config refresh resolved 17 vault items 285 times: each of 39
@@ -95,9 +95,9 @@ describe("prepareSecretsRuntimeSnapshot - agent-file notices", () => {
     try {
       fs.mkdirSync(path.join(stateDir, "agents", "zz-broken"), { recursive: true });
       fs.writeFileSync(path.join(stateDir, "agents", "zz-broken", "agent.json"), "{ not json");
-      vi.stubEnv("EASY_AGENT_FILES", "only");
-      vi.stubEnv("EASY_STATE_DIR", stateDir);
-      vi.stubEnv("EASY_TEST_CONSOLE", "1");
+      vi.stubEnv("PLAYER_ONE_AGENT_FILES", "only");
+      vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+      vi.stubEnv("PLAYER_ONE_TEST_CONSOLE", "1");
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       let lines: string[];
       try {

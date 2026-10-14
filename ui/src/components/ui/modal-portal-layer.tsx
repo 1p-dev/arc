@@ -6,7 +6,7 @@ export const ModalPortalLayer = React.forwardRef<HTMLDivElement, React.HTMLAttri
   ({ className, children, ...props }, ref) => (
     <div
       ref={ref}
-      data-easy-modal-layer
+      data-player-one-modal-layer
       className={cn("pointer-events-none fixed inset-0 z-50 isolate", className)}
       {...props}
     >

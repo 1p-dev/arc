@@ -25,11 +25,11 @@ type AuthSyncFixture = {
 };
 
 async function withAuthSyncFixture(run: (fixture: AuthSyncFixture) => Promise<void>) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-models-list-auth-sync-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-models-list-auth-sync-"));
   try {
     const stateDir = path.join(root, "state");
     const agentDir = path.join(stateDir, "agents", "main", "agent");
-    const configPath = path.join(stateDir, "openclaw.json");
+    const configPath = path.join(stateDir, "1p.json");
     const authPath = path.join(agentDir, "auth.json");
 
     await fs.mkdir(agentDir, { recursive: true });
@@ -37,10 +37,10 @@ async function withAuthSyncFixture(run: (fixture: AuthSyncFixture) => Promise<vo
 
     await withEnvAsync(
       {
-        EASY_STATE_DIR: stateDir,
-        EASY_AGENT_DIR: agentDir,
+        PLAYER_ONE_STATE_DIR: stateDir,
+        PLAYER_ONE_AGENT_DIR: agentDir,
         PI_CODING_AGENT_DIR: agentDir,
-        EASY_CONFIG_PATH: configPath,
+        PLAYER_ONE_CONFIG_PATH: configPath,
         OPENROUTER_API_KEY: undefined,
       },
       async () => {

@@ -1,7 +1,7 @@
 /**
  * Gravatar helpers.
  *
- * The operator has no first-class email: the Easy auth user model stores only
+ * The operator has no first-class email: the Player One auth user model stores only
  * username and role, and their display name is on their contact card.
  * The product decision is to treat that name as the Gravatar seed: if the
  * operator happens to use their email as the username (the common case),

@@ -4,7 +4,7 @@ import { createExecTool } from "../../agents/bash-tools.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox.js";
 import { killProcessTree } from "../../agents/shell-utils.js";
 import { isCommandFlagEnabled } from "../../config/commands.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { clampInt } from "../../utils.js";
 import type { MsgContext } from "../templating.js";
@@ -35,7 +35,7 @@ type ActiveBashJob =
 
 let activeJob: ActiveBashJob | null = null;
 
-function resolveForegroundMs(cfg: EasyConfig): number {
+function resolveForegroundMs(cfg: PlayerOneConfig): number {
   const raw = cfg.commands?.bashForegroundMs;
   if (typeof raw !== "number" || Number.isNaN(raw)) {
     return DEFAULT_FOREGROUND_MS;
@@ -97,7 +97,7 @@ function parseBashRequest(raw: string): BashRequest | null {
   return { action: "run", command: rest };
 }
 
-function resolveRawCommandBody(params: { ctx: MsgContext; cfg: EasyConfig; agentId?: string; isGroup: boolean }) {
+function resolveRawCommandBody(params: { ctx: MsgContext; cfg: PlayerOneConfig; agentId?: string; isGroup: boolean }) {
   const source = params.ctx.CommandBody ?? params.ctx.RawBody ?? params.ctx.Body ?? "";
   const stripped = stripStructuralPrefixes(source);
   return params.isGroup ? stripMentions(stripped, params.ctx, params.cfg, params.agentId) : stripped;
@@ -171,7 +171,7 @@ function buildUsageReply(): ReplyPayload {
 
 export async function handleBashChatCommand(params: {
   ctx: MsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId?: string;
   sessionKey: string;
   isGroup: boolean;

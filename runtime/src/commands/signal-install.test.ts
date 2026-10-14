@@ -134,7 +134,7 @@ describe("pickAsset", () => {
 
 describe("extractSignalCliArchive", () => {
   async function withArchiveWorkspace(run: (workDir: string) => Promise<void>) {
-    const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-signal-install-"));
+    const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-signal-install-"));
     try {
       await run(workDir);
     } finally {

@@ -1,8 +1,8 @@
 import type { Client } from "@buape/carbon";
-import { createChannelInboundDebouncer, shouldDebounceTextInbound } from "easy/plugin-sdk/channel-inbound";
-import { resolveOpenProviderRuntimeGroupPolicy } from "easy/plugin-sdk/config-runtime";
-import { createDedupeCache } from "easy/plugin-sdk/infra-runtime";
-import { danger } from "easy/plugin-sdk/runtime-env";
+import { createChannelInboundDebouncer, shouldDebounceTextInbound } from "player-one/plugin-sdk/channel-inbound";
+import { resolveOpenProviderRuntimeGroupPolicy } from "player-one/plugin-sdk/config-runtime";
+import { createDedupeCache } from "player-one/plugin-sdk/infra-runtime";
+import { danger } from "player-one/plugin-sdk/runtime-env";
 import { buildDiscordInboundJob } from "./inbound-job.js";
 import { createDiscordInboundWorker } from "./inbound-worker.js";
 import type { DiscordMessageEvent, DiscordMessageHandler } from "./listeners.js";

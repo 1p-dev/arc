@@ -29,7 +29,7 @@
     // no-useless-default-assignment removed `prev: string[] = []` from a
     // commander option collector. The declared type says the default is
     // unreachable; commander calls it with undefined on the first occurrence,
-    // so `easy nodes run --env K=V` threw "prev is not iterable"
+    // so `1p nodes run --env K=V` threw "prev is not iterable"
     // (cli/nodes-cli/register.invoke.ts). Any callback whose caller is not
     // type-checked against us is the same hazard.
     "typescript/no-useless-default-assignment": "off",

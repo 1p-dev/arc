@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelRoutingConfig } from "../config/types.model-routing.js";
 import {
   hasConfiguredModelFallbacks,
@@ -42,7 +42,7 @@ describe("resolveAgentConfig", () => {
   it("does not let malformed or noncanonical legacy ids establish agents", () => {
     const cfg = {
       agents: { list: [{ id: "Scout" }, { id: "sc out" }, { id: "researcher" }] },
-    } as EasyConfig;
+    } as PlayerOneConfig;
 
     expect(listAgentIds(cfg)).toEqual(["researcher"]);
     expect(resolveDefaultAgentId(cfg)).toBe("researcher");
@@ -57,21 +57,21 @@ describe("resolveAgentConfig", () => {
 
     const malformed = {
       agents: { list: [{ id: "Scout" }, { id: "sc out" }] },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     expect(listAgentIds(malformed)).toEqual([]);
     expect(isRegisteredAgentId(malformed, "main")).toBe(false);
   });
 
   it("should return undefined when no agents config exists", () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const result = resolveAgentConfig(cfg, "main");
     expect(result).toBeUndefined();
   });
 
   it("should return undefined when agent id does not exist", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
-        list: [{ id: "main", workspace: "~/openclaw" }],
+        list: [{ id: "main", workspace: "~/player-one" }],
       },
     };
     const result = resolveAgentConfig(cfg, "nonexistent");
@@ -79,14 +79,14 @@ describe("resolveAgentConfig", () => {
   });
 
   it("should return basic agent config", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [
           {
             id: "main",
             name: "Main Agent",
-            workspace: "~/openclaw",
-            agentDir: "~/.openclaw/agents/main",
+            workspace: "~/player-one",
+            agentDir: "~/.1p/agents/main",
             model: "anthropic/claude-sonnet-4-6",
           },
         ],
@@ -95,8 +95,8 @@ describe("resolveAgentConfig", () => {
     const result = resolveAgentConfig(cfg, "main");
     expect(result).toEqual({
       name: "Main Agent",
-      workspace: "~/openclaw",
-      agentDir: "~/.openclaw/agents/main",
+      workspace: "~/player-one",
+      agentDir: "~/.1p/agents/main",
       model: "anthropic/claude-sonnet-4-6",
       identity: undefined,
       groupChat: undefined,
@@ -107,7 +107,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves explicit and effective model primary from the routing store", () => {
-    const cfg: EasyConfig = { agents: { list: [{ id: "main" }] } };
+    const cfg: PlayerOneConfig = { agents: { list: [{ id: "main" }] } };
 
     // Default chain only: effective resolves, explicit (rule-scoped) does not.
     seedRoutingStore({ default: { models: ["anthropic/claude-sonnet-4-6"] } });
@@ -121,7 +121,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("supports per-agent rules with primary+fallback chains", () => {
-    const cfg: EasyConfig = { agents: { list: [{ id: "linus" }] } };
+    const cfg: PlayerOneConfig = { agents: { list: [{ id: "linus" }] } };
     seedRoutingStore({
       rules: [
         {
@@ -174,7 +174,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves run fallback overrides via shared helper", () => {
-    const cfg: EasyConfig = { agents: { list: [{ id: "support" }] } };
+    const cfg: PlayerOneConfig = { agents: { list: [{ id: "support" }] } };
     seedRoutingStore({
       rules: [
         {
@@ -204,7 +204,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves a task=job rule's fallbacks for a job-worker key (derives taskKind from the key)", () => {
-    const cfg: EasyConfig = { agents: { list: [{ id: "general" }] } };
+    const cfg: PlayerOneConfig = { agents: { list: [{ id: "general" }] } };
     seedRoutingStore({
       rules: [
         {
@@ -244,7 +244,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("computes whether any model fallbacks are configured via shared helper", () => {
-    const cfg: EasyConfig = { agents: { list: [{ id: "main" }, { id: "support" }] } };
+    const cfg: PlayerOneConfig = { agents: { list: [{ id: "main" }, { id: "support" }] } };
 
     seedRoutingStore({
       rules: [
@@ -274,12 +274,12 @@ describe("resolveAgentConfig", () => {
   });
 
   it("should return agent-specific sandbox config", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [
           {
             id: "work",
-            workspace: "~/openclaw-work",
+            workspace: "~/player-one-work",
             sandbox: {
               mode: "all",
               scope: "agent",
@@ -302,12 +302,12 @@ describe("resolveAgentConfig", () => {
   });
 
   it("should return agent-specific tools config", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [
           {
             id: "restricted",
-            workspace: "~/openclaw-restricted",
+            workspace: "~/player-one-restricted",
             tools: {
               allow: ["read"],
               deny: ["exec", "write", "edit"],
@@ -332,12 +332,12 @@ describe("resolveAgentConfig", () => {
   });
 
   it("should return both sandbox and tools config", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [
           {
             id: "family",
-            workspace: "~/openclaw-family",
+            workspace: "~/player-one-family",
             sandbox: {
               mode: "all",
               scope: "agent",
@@ -356,41 +356,41 @@ describe("resolveAgentConfig", () => {
   });
 
   it("should normalize agent id", () => {
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
-        list: [{ id: "main", workspace: "~/openclaw" }],
+        list: [{ id: "main", workspace: "~/player-one" }],
       },
     };
     // Should normalize to "main" (default)
     const result = resolveAgentConfig(cfg, "");
     expect(result).toBeDefined();
-    expect(result?.workspace).toBe("~/openclaw");
+    expect(result?.workspace).toBe("~/player-one");
   });
 
-  it("uses EASY_HOME for default agent workspace", () => {
-    const home = path.join(path.sep, "srv", "openclaw-home");
-    vi.stubEnv("EASY_HOME", home);
+  it("uses PLAYER_ONE_HOME for default agent workspace", () => {
+    const home = path.join(path.sep, "srv", "player-one-home");
+    vi.stubEnv("PLAYER_ONE_HOME", home);
 
-    const workspace = resolveAgentWorkspaceDir({} as EasyConfig, "main");
-    expect(workspace).toBe(path.join(path.resolve(home), ".openclaw", "workspace"));
+    const workspace = resolveAgentWorkspaceDir({} as PlayerOneConfig, "main");
+    expect(workspace).toBe(path.join(path.resolve(home), ".1p", "workspace"));
   });
 
-  it("uses EASY_HOME for default agentDir", () => {
-    const home = path.join(path.sep, "srv", "openclaw-home");
-    vi.stubEnv("EASY_HOME", home);
-    // Clear state dir so it falls back to EASY_HOME
-    vi.stubEnv("EASY_STATE_DIR", "");
+  it("uses PLAYER_ONE_HOME for default agentDir", () => {
+    const home = path.join(path.sep, "srv", "player-one-home");
+    vi.stubEnv("PLAYER_ONE_HOME", home);
+    // Clear state dir so it falls back to PLAYER_ONE_HOME
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", "");
 
-    const agentDir = resolveAgentDir({} as EasyConfig, "main");
-    expect(agentDir).toBe(path.join(path.resolve(home), ".openclaw", "agents", "main", "agent"));
+    const agentDir = resolveAgentDir({} as PlayerOneConfig, "main");
+    expect(agentDir).toBe(path.join(path.resolve(home), ".1p", "agents", "main", "agent"));
   });
 });
 
 describe("resolveAgentIdByWorkspacePath", () => {
   it("returns the most specific workspace match for a directory", () => {
-    const workspaceRoot = `/tmp/openclaw-agent-scope-${Date.now()}-root`;
+    const workspaceRoot = `/tmp/player-one-agent-scope-${Date.now()}-root`;
     const opsWorkspace = `${workspaceRoot}/projects/ops`;
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [
           { id: "main", workspace: workspaceRoot },
@@ -403,8 +403,8 @@ describe("resolveAgentIdByWorkspacePath", () => {
   });
 
   it("returns undefined when directory has no matching workspace", () => {
-    const workspaceRoot = `/tmp/openclaw-agent-scope-${Date.now()}-root`;
-    const cfg: EasyConfig = {
+    const workspaceRoot = `/tmp/player-one-agent-scope-${Date.now()}-root`;
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [
           { id: "main", workspace: workspaceRoot },
@@ -413,11 +413,11 @@ describe("resolveAgentIdByWorkspacePath", () => {
       },
     };
 
-    expect(resolveAgentIdByWorkspacePath(cfg, `/tmp/openclaw-agent-scope-${Date.now()}-unrelated`)).toBeUndefined();
+    expect(resolveAgentIdByWorkspacePath(cfg, `/tmp/player-one-agent-scope-${Date.now()}-unrelated`)).toBeUndefined();
   });
 
   it("matches workspace paths through symlink aliases", () => {
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-agent-scope-"));
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-agent-scope-"));
     const realWorkspaceRoot = path.join(tempRoot, "real-root");
     const realOpsWorkspace = path.join(realWorkspaceRoot, "projects", "ops");
     const aliasWorkspaceRoot = path.join(tempRoot, "alias-root");
@@ -425,7 +425,7 @@ describe("resolveAgentIdByWorkspacePath", () => {
       fs.mkdirSync(path.join(realOpsWorkspace, "src"), { recursive: true });
       fs.symlinkSync(realWorkspaceRoot, aliasWorkspaceRoot, process.platform === "win32" ? "junction" : "dir");
 
-      const cfg: EasyConfig = {
+      const cfg: PlayerOneConfig = {
         agents: {
           list: [
             { id: "main", workspace: realWorkspaceRoot },
@@ -444,10 +444,10 @@ describe("resolveAgentIdByWorkspacePath", () => {
 
 describe("resolveAgentIdsByWorkspacePath", () => {
   it("returns matching workspaces ordered by specificity", () => {
-    const workspaceRoot = `/tmp/openclaw-agent-scope-${Date.now()}-root`;
+    const workspaceRoot = `/tmp/player-one-agent-scope-${Date.now()}-root`;
     const opsWorkspace = `${workspaceRoot}/projects/ops`;
     const opsDevWorkspace = `${opsWorkspace}/dev`;
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: {
         list: [
           { id: "main", workspace: workspaceRoot },

@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import { clearBootstrapSnapshotOnSessionRollover } from "../../agents/bootstrap-cache.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
-  CURRENT_EASY_SESSION_VERSION,
+  CURRENT_PLAYER_ONE_SESSION_VERSION,
   evaluateSessionFreshness,
   getSessionEntry,
   resolveSessionResetPolicy,
@@ -12,7 +12,7 @@ import {
 } from "../../config/sessions.js";
 
 export function resolveCronSession(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   nowMs: number;
   agentId: string;
@@ -73,7 +73,7 @@ export function resolveCronSession(params: {
     ...entry,
     // Always update these core fields
     sessionId,
-    easySessionVersion: isNewSession ? CURRENT_EASY_SESSION_VERSION : entry?.easySessionVersion,
+    playerOneSessionVersion: isNewSession ? CURRENT_PLAYER_ONE_SESSION_VERSION : entry?.playerOneSessionVersion,
     updatedAt: params.nowMs,
     systemSent,
     // When starting a fresh session (forceNew / isolated), clear delivery routing

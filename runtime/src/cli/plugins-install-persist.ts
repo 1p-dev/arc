@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { writeConfigFile } from "../config/config.js";
 import { type HookInstallUpdate, recordHookInstall } from "../hooks/installs.js";
 import { enablePluginInConfig } from "../plugins/enable.js";
@@ -14,10 +14,10 @@ import {
 
 /** What installing a plugin changes in a config: enabled, recorded, and its slot chosen. */
 export function applyPluginInstall(
-  config: EasyConfig,
+  config: PlayerOneConfig,
   pluginId: string,
   install: Omit<PluginInstallUpdate, "pluginId">,
-): { config: EasyConfig; warnings: string[] } {
+): { config: PlayerOneConfig; warnings: string[] } {
   let next = enablePluginInConfig(config, pluginId).config;
   next = recordPluginInstall(next, { pluginId, ...install });
   const slotResult = applySlotSelectionForPlugin(next, pluginId);
@@ -37,12 +37,12 @@ export function logPluginInstalled(params: {
 }
 
 export async function persistPluginInstall(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   pluginId: string;
   install: Omit<PluginInstallUpdate, "pluginId">;
   successMessage?: string;
   warningMessage?: string;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   const applied = applyPluginInstall(params.config, params.pluginId, params.install);
   await writeConfigFile(applied.config);
   logSlotWarnings(applied.warnings);
@@ -51,12 +51,12 @@ export async function persistPluginInstall(params: {
 }
 
 export async function persistHookPackInstall(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   hookPackId: string;
   hooks: string[];
   install: Omit<HookInstallUpdate, "hookId" | "hooks">;
   successMessage?: string;
-}): Promise<EasyConfig> {
+}): Promise<PlayerOneConfig> {
   let next = enableInternalHookEntries(params.config, params.hooks);
   next = recordHookInstall(next, {
     hookId: params.hookPackId,

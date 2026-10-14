@@ -10,8 +10,8 @@ import {
   splitSetupEntries,
   type ChannelSetupDmPolicy,
   type ChannelSetupWizard,
-  type EasyConfig,
-} from "easy/plugin-sdk/setup";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/setup";
 import { listGoogleChatAccountIds, resolveDefaultGoogleChatAccountId, resolveGoogleChatAccount } from "./accounts.js";
 import { googlechatSetupAdapter } from "./setup-core.js";
 

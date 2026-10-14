@@ -449,7 +449,7 @@ function buildChatCommands(): ChatCommandDefinition[] {
     defineChatCommand({
       key: "mcp",
       nativeName: "mcp",
-      description: "Show or set Easy MCP servers.",
+      description: "Show or set Player One MCP servers.",
       textAlias: "/mcp",
       category: "management",
       args: [
@@ -550,7 +550,7 @@ function buildChatCommands(): ChatCommandDefinition[] {
     defineChatCommand({
       key: "restart",
       nativeName: "restart",
-      description: "Restart Easy.",
+      description: "Restart Player One.",
       textAlias: "/restart",
       category: "tools",
     }),

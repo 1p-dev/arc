@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { flushRouterCaches } from "../routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
 
@@ -16,7 +16,7 @@ import { setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js
  * Tests using this fixture should call `resetModelFallbackFixture()` in
  * afterEach (or rely on a fresh seed per makeModelFallbackCfg call).
  */
-export function makeModelFallbackCfg(overrides: Partial<EasyConfig> = {}): EasyConfig {
+export function makeModelFallbackCfg(overrides: Partial<PlayerOneConfig> = {}): PlayerOneConfig {
   type LegacyModel = string | { primary?: string; fallbacks?: string[] };
   const agents = overrides.agents as { defaults?: { model?: LegacyModel } & Record<string, unknown> } | undefined;
   const legacy = agents?.defaults?.model;
@@ -33,12 +33,12 @@ export function makeModelFallbackCfg(overrides: Partial<EasyConfig> = {}): EasyC
   seedRoutingDefaultChain(chain);
 
   // Strip the legacy key from the returned cfg -- nothing reads it.
-  const cfg: Partial<EasyConfig> = { ...overrides };
+  const cfg: Partial<PlayerOneConfig> = { ...overrides };
   if (agents?.defaults) {
     const { model: _legacy, ...defaults } = agents.defaults;
-    cfg.agents = { ...agents, defaults } as EasyConfig["agents"];
+    cfg.agents = { ...agents, defaults } as PlayerOneConfig["agents"];
   }
-  return cfg as EasyConfig;
+  return cfg as PlayerOneConfig;
 }
 
 /** Seed a fresh throwaway routing store whose default chain is `models`. */

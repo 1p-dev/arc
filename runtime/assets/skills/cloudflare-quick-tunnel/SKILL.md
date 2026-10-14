@@ -4,7 +4,7 @@ description: "Temporary public tunnel to a private port with Cloudflare quick tu
 tier: deferred
 tags: [cloudflare, cloudflared, trycloudflare, tunnel, quick-tunnel, ssh, scp, tcp, rdp, database, ollama, lm-studio, local-model, local-llm, localhost, expose, port, port-forward, nat, firewall, webhook, callback, demo, ngrok, my-computer, home-server]
 metadata:
-  {"easy": {"emoji": "🚇"}}
+  {"player-one": {"emoji": "🚇"}}
 disable-model-invocation: true
 ---
 
@@ -29,7 +29,7 @@ Reach for it when something on a machine with no public address is needed now, f
 Either end can be any of these:
 
 - **This instance**, through `exec`. Take the release binary from the `cloudflare/cloudflared` GitHub releases into the tools directory's `bin` (`toolbox`); it is statically linked, so an image roll does not break it. A tunnel that should outlive the task is a portless `hosting host-app` (`background-services`), and its URL is in `hosting logs`. A short one is `exec` with `background: true`, and its URL is in `process log`.
-- **A paired computer**, through `exec` with `host: "node"`, which needs `shell` in its standing line (`rider-router`). `winget install Cloudflare.cloudflared` on Windows, `brew install cloudflared` on a Mac. Start it detached from the chat's shell with its output sent to a log file (`Start-Process` with `-RedirectStandardError`, `nohup ... &`) and keep the PID: that shell closes after 30 idle minutes, and `process kill` closes the whole shell, either of which would take the tunnel with it. Read the URL from the log file.
+- **A paired computer**, through `exec` with `host: "node"`, which needs `shell` in its standing line (`sidekick-router`). `winget install Cloudflare.cloudflared` on Windows, `brew install cloudflared` on a Mac. Start it detached from the chat's shell with its output sent to a log file (`Start-Process` with `-RedirectStandardError`, `nohup ... &`) and keep the PID: that shell closes after 30 idle minutes, and `process kill` closes the whole shell, either of which would take the tunnel with it. Read the URL from the log file.
 - **A machine with neither** (their Linux server, a NAS, a colleague's laptop): give the person the one command to run there and ask for the URL it prints.
 
 ## What bites

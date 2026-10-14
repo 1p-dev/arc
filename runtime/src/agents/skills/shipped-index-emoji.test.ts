@@ -11,7 +11,7 @@
  * The repair is that there is one reader, `resolveSkillEmoji`. This guard is
  * what keeps it one: the index side calls it, the runtime side is spelled out
  * from the primitives an ordinary skill entry goes through
- * (`agents/skills/workspace.ts` -> `resolveEasyMetadata` ->
+ * (`agents/skills/workspace.ts` -> `resolvePlayerOneMetadata` ->
  * `resolveEmojiAndHomepage`), so a change to the shared function's precedence
  * or its key handling shows up here, and a second reader re-appearing in the
  * build script shows up in the source case below.
@@ -25,7 +25,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { resolveEmojiAndHomepage } from "../../shared/entry-metadata.js";
-import { parseFrontmatter, resolveEasyMetadata, resolveSkillEmoji } from "./frontmatter.js";
+import { parseFrontmatter, resolvePlayerOneMetadata, resolveSkillEmoji } from "./frontmatter.js";
 
 const ASSETS = fileURLToPath(new URL("../../../assets/", import.meta.url));
 const BUILD_SCRIPT = fileURLToPath(new URL("../../../scripts/build-skills-index.mjs", import.meta.url));
@@ -65,7 +65,7 @@ const files = [
 /** The emoji an ordinary skill entry resolves to, written out rather than delegated. */
 function runtimeEmoji(content: string): string | undefined {
   const frontmatter = parseFrontmatter(content);
-  return resolveEmojiAndHomepage({ metadata: resolveEasyMetadata(frontmatter), frontmatter }).emoji;
+  return resolveEmojiAndHomepage({ metadata: resolvePlayerOneMetadata(frontmatter), frontmatter }).emoji;
 }
 
 /**

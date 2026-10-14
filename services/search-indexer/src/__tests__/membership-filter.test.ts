@@ -311,7 +311,7 @@ function createFixture() {
   // Skills live under the CONFIG HOME, not the state dir (#751).
   const configHome = path.join(root, "config-home");
   fs.mkdirSync(path.join(configHome, "skills"), { recursive: true });
-  const configPath = path.join(root, "openclaw.json");
+  const configPath = path.join(root, "1p.json");
   fs.writeFileSync(configPath, "{}");
   const db = openDatabase(path.join(root, "search.db"));
   ensureSchema(db);
@@ -323,9 +323,9 @@ function createFixture() {
     gatewayApiKeyFile: path.join(root, "history-read.token"),
     gatewayRequestTimeoutMs: 1_000,
     sessionPaceMs: 0,
-    easyConfigPath: configPath,
-    easyStateDir: stateDir,
-    easyConfigHome: configHome,
+    playerOneConfigPath: configPath,
+    playerOneStateDir: stateDir,
+    playerOneConfigHome: configHome,
     pluginDbPath: path.join(root, "missing-plugin.db"),
     workspaceBasePath: path.join(root, "workspaces"),
     homeDir: path.join(root, "home"),

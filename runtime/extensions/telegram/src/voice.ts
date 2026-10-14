@@ -1,4 +1,4 @@
-import { isTelegramVoiceCompatibleAudio } from "easy/plugin-sdk/media-runtime";
+import { isTelegramVoiceCompatibleAudio } from "player-one/plugin-sdk/media-runtime";
 
 export function resolveTelegramVoiceDecision(opts: {
   wantsVoice: boolean;

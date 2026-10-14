@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ProviderStreamOptions } from "@earendil-works/pi-ai";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   ANTHROPIC_DROPPED_FEATURES,
@@ -55,7 +55,7 @@ const log = createSubsystemLogger("gateway/protocol-proxy-anthropic");
  */
 
 type AnthropicProxyOptions = {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   maxBodyBytes?: number;
   /** The scoped key that authorised the call, for usage attribution (#427). */
   apiKey?: ProxyUsageKey;
@@ -150,7 +150,7 @@ function announceReasoningBudget(
  */
 export async function handleProtocolProxyAnthropicModelsRequest(
   res: ServerResponse,
-  opts: { cfg?: EasyConfig; endpoint: ProtocolProxyEndpoint },
+  opts: { cfg?: PlayerOneConfig; endpoint: ProtocolProxyEndpoint },
 ): Promise<void> {
   const models = await listProtocolProxyModels(opts.cfg);
   const data = anthropicModelRows(models, opts.endpoint);

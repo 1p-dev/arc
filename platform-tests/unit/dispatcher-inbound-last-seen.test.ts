@@ -27,7 +27,7 @@ vi.mock("../../runtime/src/flowdown/runtime/run-waits.js", async (importOriginal
   listOpenWaits: vi.fn(() => []),
 }));
 
-import { startDispatcher, stopDispatcher } from "../../runtime/src/gateway/easy-registrations/runtime/dispatcher.js";
+import { startDispatcher, stopDispatcher } from "../../runtime/src/gateway/player-one-registrations/runtime/dispatcher.js";
 
 type Hook = (event: unknown, ctx: unknown) => unknown;
 

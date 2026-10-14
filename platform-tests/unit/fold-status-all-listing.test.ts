@@ -107,7 +107,7 @@ function maiInventory(): { items: FoldRuntimeItem[]; entries: FoldUnindexedEntry
   const entries: FoldUnindexedEntry[] = [];
   for (let index = 0; index < 87; index++) {
     const runtimeId = `fold_${index.toString(16).padStart(24, "0")}`;
-    const name = index === 0 ? "Easy" : `Search index number ${index}`;
+    const name = index === 0 ? "Player One" : `Search index number ${index}`;
     const row = item({ runtime_id: runtimeId, name });
     items.push(row);
     entries.push({
@@ -128,8 +128,8 @@ function maiInventory(): { items: FoldRuntimeItem[]; entries: FoldUnindexedEntry
 describe("foldStatusListingLine", () => {
   it("says what an index is, whether it answers, and whether anything needs doing", () => {
     expect(
-      foldStatusListingLine(item({ runtime_id: "fold_a", name: "Easy" }), block({ verdict: "degraded", actionable: 1168 })),
-    ).toBe("fold_a | Easy | available | degraded | 1168 actionable");
+      foldStatusListingLine(item({ runtime_id: "fold_a", name: "Player One" }), block({ verdict: "degraded", actionable: 1168 })),
+    ).toBe("fold_a | Player One | available | degraded | 1168 actionable");
   });
 
   it("leaves out the counters that are zero", () => {
@@ -192,7 +192,7 @@ describe("fold_status scope all", () => {
     expect(body.ok).toBe(true);
     expect(body.indexes).toHaveLength(3);
     expect((body.indexes as string[])[0]).toBe(
-      "fold_000000000000000000000000 | Easy | available | degraded | 1168 actionable",
+      "fold_000000000000000000000000 | Player One | available | degraded | 1168 actionable",
     );
     expect(body.totals).toEqual({
       sources: 3,

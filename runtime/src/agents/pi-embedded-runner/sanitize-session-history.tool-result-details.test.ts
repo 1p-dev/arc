@@ -78,7 +78,7 @@ describe("sanitizeSessionHistory system messages", () => {
       content: "[system] Background platform context",
       timestamp: 1,
       provenance: { kind: "internal_system" },
-      openclawSystem: {
+      playerOneSystem: {
         type: "system-notice",
         severity: "info",
         forwardToModel: false,
@@ -96,13 +96,13 @@ describe("sanitizeSessionHistory system messages", () => {
 
     expect(sanitized).toHaveLength(1);
     expect(sanitized[0]?.role).toBe("user");
-    expect(sanitized[0]).not.toHaveProperty("openclawSystem");
+    expect(sanitized[0]).not.toHaveProperty("playerOneSystem");
     expect(messageText(sanitized[0])).toBe(
       `${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\nBackground platform context`,
     );
   });
 
-  it("keeps hidden assistant content but strips Easy display metadata before transport", async () => {
+  it("keeps hidden assistant content but strips Player One display metadata before transport", async () => {
     const entry = {
       ...makeAgentAssistantMessage({
         content: [{ type: "text", text: "Ready." }],
@@ -110,7 +110,7 @@ describe("sanitizeSessionHistory system messages", () => {
         stopReason: "stop",
         timestamp: 1,
       }),
-      openclawDisplay: {
+      playerOneDisplay: {
         hidden: true,
         reason: "internal-system-entry-turn",
       },
@@ -126,7 +126,7 @@ describe("sanitizeSessionHistory system messages", () => {
     });
 
     expect(sanitized).toHaveLength(1);
-    expect(sanitized[0]).not.toHaveProperty("openclawDisplay");
+    expect(sanitized[0]).not.toHaveProperty("playerOneDisplay");
     expect(messageText(sanitized[0])).toBe("Ready.");
   });
 });

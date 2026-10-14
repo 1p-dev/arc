@@ -6,7 +6,7 @@ import type { GatewayRequestContext } from "./types.js";
  * `sessions.create` files the new chat under a project before its first
  * message, through the one path a new chat is filed by
  * (`assignInitialSessionProject`). A coding harness's `chat_start` uses it
- * (planning/easy-mcp/README.md, Tools), so the chat appears in Easy under its
+ * (planning/player-one-mcp/README.md, Tools), so the chat appears in Player One under its
  * project and its first turn already runs in that project's context.
  *
  * Real session, catalogue and project stores; `chat.send` is doubled so the

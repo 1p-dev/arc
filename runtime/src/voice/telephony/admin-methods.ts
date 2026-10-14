@@ -17,7 +17,7 @@
  */
 import { ADMIN_SCOPE } from "../../gateway/method-scopes.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { EasyPluginApi } from "../../plugins/types.js";
+import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { getVoiceSession } from "../sessions.js";
 import { describePhoneLine } from "./describe.js";
 import {
@@ -390,7 +390,7 @@ export function createPhoneLineRemoveHandler(deps: Partial<PhoneLineAdminDeps> =
   };
 }
 
-export function registerPhoneLineAdminMethods(api: EasyPluginApi, deps: Partial<PhoneLineAdminDeps> = {}): void {
+export function registerPhoneLineAdminMethods(api: PlayerOnePluginApi, deps: Partial<PhoneLineAdminDeps> = {}): void {
   api.registerGatewayMethod("phoneLine.list", createPhoneLineListHandler(deps) as never);
   api.registerGatewayMethod("phoneLine.calls", createPhoneLineCallsHandler(deps) as never);
   api.registerGatewayMethod("phoneLine.update", createPhoneLineUpdateHandler(deps) as never);

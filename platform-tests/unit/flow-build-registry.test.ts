@@ -3,7 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { createHash } from "node:crypto";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   createFlowBuild,
   getFlowBuild,
@@ -14,7 +14,7 @@ import {
 // flowBuildArtifacts.ts, which has not moved.
 import { cleanupFlowBuildArtifacts } from "../../runtime/src/flowdown/builds/artifact-cleanup.js";
 import { createRun } from "../../runtime/src/flowdown/store/runs.js";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import {
   getFlowTriggerState,
   registerFlowTriggerStatesForFlow,

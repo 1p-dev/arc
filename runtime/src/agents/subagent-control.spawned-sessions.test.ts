@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import {
@@ -24,7 +24,7 @@ const HELPER = "agent:writer:subagent:a2a-11111111-2222-3333-4444-555555555555";
 const HELPER_SESSION_ID = "session-helper-1";
 const REGISTERED_CHILD = "agent:coder:subagent:spawned-1";
 
-const cfg = { session: { mainKey: "main", scope: "per-sender" } } as EasyConfig;
+const cfg = { session: { mainKey: "main", scope: "per-sender" } } as PlayerOneConfig;
 
 let sessionsModule: typeof import("../config/sessions.js");
 let store: Record<string, SessionEntry>;

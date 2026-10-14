@@ -7,9 +7,9 @@
 //                     (dispatchable + visible in models.list) and provisions a
 //                     dedicated dev-fake agent preconfigured to the fake models.
 //
-// IMPORTANT -- the 16k floor. openclaw blocks any model whose context window is
+// IMPORTANT -- the 16k floor. Player One blocks any model whose context window is
 // below CONTEXT_WINDOW_HARD_MIN_TOKENS (16_000, see
-// openclaw/src/agents/context-window-guard.ts). A blocked model is never
+// player-one/src/agents/context-window-guard.ts). A blocked model is never
 // dispatched; the runner falls back to a real model instead. So every fake
 // window MUST be >= 16_000 to be selectable. (A 4_000-token "echo-tiny" was the
 // original plan, but it is unusable: it is always blocked and falls back to
@@ -20,18 +20,18 @@
 
 import { FAULT_INJECTION_MODEL_FLAG } from "../canon/test-model.js";
 
-export const DEV_FAKE_PROVIDER_ID = "easy-dev-fake";
-// NOT 18790: that is Easy's own internal bridge port (runtime uses
+export const DEV_FAKE_PROVIDER_ID = "player-one-dev-fake";
+// NOT 18790: that is Player One's own internal bridge port (runtime uses
 // 18789 main + 18790 bridge, see dev-skills/setup/SKILL.md), so defaulting there collides with
-// the runtime. Override with EASY_DEV_FAKE_PROVIDER_PORT if 19790 is taken.
+// the runtime. Override with PLAYER_ONE_DEV_FAKE_PROVIDER_PORT if 19790 is taken.
 export const DEV_FAKE_DEFAULT_PORT = 19790;
 
 // Literal placeholder credential. The loopback server ignores Authorization,
-// but the openclaw model resolver still wants an apiKey to attach as the
+// but the 1p model resolver still wants an apiKey to attach as the
 // Bearer token. It MUST be a literal string (not a SecretRef pointing at an
 // env var) -- a missing-env SecretRef crashes the runtime at boot. See the
 // note in plugin/src/inject-curated-models.ts.
-export const DEV_FAKE_API_KEY = "sk-easy-dev-fake-local";
+export const DEV_FAKE_API_KEY = "sk-player-one-dev-fake-local";
 export const DEV_FAKE_TOOL_MODEL_ID = "tool-128k";
 
 /**
@@ -100,7 +100,7 @@ export function devFakeAgentToolProfile(model: DevFakeModel): "minimal" | "codin
   return model.id === "echo-16k" || isDevFakeToolModel(model.id) ? "coding" : "minimal";
 }
 
-/** Full model ref for a fake model, e.g. "easy-dev-fake/echo-16k". */
+/** Full model ref for a fake model, e.g. "player-one-dev-fake/echo-16k". */
 export function devFakeModelRef(model: DevFakeModel): string {
   return `${DEV_FAKE_PROVIDER_ID}/${model.id}`;
 }
@@ -110,9 +110,9 @@ export function isDevFakeAgentId(id: string): boolean {
   return id === DEV_FAKE_AGENT_PREFIX || id.startsWith(`${DEV_FAKE_AGENT_PREFIX}-`);
 }
 
-/** Resolve the listener port from EASY_DEV_FAKE_PROVIDER_PORT, else the default. */
+/** Resolve the listener port from PLAYER_ONE_DEV_FAKE_PROVIDER_PORT, else the default. */
 export function resolveDevFakePort(): number {
-  const raw = (process.env.EASY_DEV_FAKE_PROVIDER_PORT ?? "").trim();
+  const raw = (process.env.PLAYER_ONE_DEV_FAKE_PROVIDER_PORT ?? "").trim();
   const n = raw ? Number.parseInt(raw, 10) : Number.NaN;
   return Number.isInteger(n) && n > 0 && n < 65_536 ? n : DEV_FAKE_DEFAULT_PORT;
 }
@@ -127,8 +127,8 @@ export function contextWindowFor(modelId: string): number | undefined {
   return DEV_FAKE_MODELS.find((m) => m.id === modelId.trim())?.contextWindow;
 }
 
-// Shape mirrors openclaw's ModelDefinitionConfig (see
-// openclaw/src/config/types.models.ts) for the entries written into
+// Shape mirrors Player One's ModelDefinitionConfig (see
+// player-one/src/config/types.models.ts) for the entries written into
 // models.providers.<id>.models[].
 export interface DevFakeModelDef {
   id: string;
@@ -151,7 +151,7 @@ export interface DevFakeModelDef {
   faultInjection?: boolean;
 }
 
-/** Build the openclaw.json model definitions for all fake models. */
+/** Build the 1p.json model definitions for all fake models. */
 export function buildProviderModelDefs(): DevFakeModelDef[] {
   return DEV_FAKE_MODELS.map((m) => ({
     id: m.id,
@@ -167,7 +167,7 @@ export function buildProviderModelDefs(): DevFakeModelDef[] {
   }));
 }
 
-/** Build the models.providers.easy-dev-fake entry. */
+/** Build the models.providers.player-one-dev-fake entry. */
 export function buildProviderEntry() {
   return {
     baseUrl: devFakeBaseUrl(),

@@ -8,15 +8,15 @@
  *   - acquireConversationLock — called when a flow's artifact sends an
  *     outbound, or when a flow processes an inbound. Sets/extends the
  *     lock for the chat.
- *   - setConversationLockBindingId — paired with the Easy
+ *   - setConversationLockBindingId — paired with the Player One
  *     session-binding the runtime creates alongside the lock, so we
- *     can later unbind precisely instead of waiting for Easy's
+ *     can later unbind precisely instead of waiting for Player One's
  *     own binding TTL.
  *   - isConversationLocked — called from inbound_claim to decide
  *     whether to swallow the inbound on behalf of the flow.
  *   - releaseConversationLock / releaseConversationLocksByRunId /
  *     clearAllConversationLocks — async variants that unbind the
- *     paired Easy binding before deleting the row. Use these in
+ *     paired Player One binding before deleting the row. Use these in
  *     preference to the sync variants when the caller can await.
  *   - listConversationLocks — operator visibility.
  *
@@ -34,9 +34,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createConversationBindingRecord, unbindConversationBindingRecord } from "../bindings/records.js";
-// `getDb` is the name the plugin's `easy-orchestration-db` seam gave
+// `getDb` is the name the plugin's `player-one-orchestration-db` seam gave
 // `getOrchestrationDb`; kept as an alias so the bodies below are untouched.
-import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { resolvePluginSourceRoots } from "../plugins/roots.js";
 
 export interface ConversationLock {
@@ -64,16 +64,16 @@ const ORCHESTRATION_PLUGIN_ID = "team-orchestration";
  * field on a binding's metadata.
  *
  * Resolved, never assembled. This used to be
- * `$HOME/.openclaw/extensions/team-orchestration`, which is right only on a
+ * `$HOME/.1p/extensions/team-orchestration`, which is right only on a
  * host whose config home is under `$HOME` -- not on a tenant whose state
  * directory is split from it, and not on an image where the plugin ships
  * bundled. `resolvePluginSourceRoots` is the loader's own answer for where
  * plugins live: `global` is `<config dir>/extensions` through the canon
- * (`resolveConfigDir` honours `EASY_STATE_DIR` and otherwise defers to
- * `resolveEasyConfigHome`), and `stock` is the bundled extensions directory the
+ * (`resolveConfigDir` honours `PLAYER_ONE_STATE_DIR` and otherwise defers to
+ * `resolvePlayerOneConfigHome`), and `stock` is the bundled extensions directory the
  * build ships.
  *
- * `EASY_PLUGIN_ROOT` stays first: it is the explicit override, and a
+ * `PLAYER_ONE_PLUGIN_ROOT` stays first: it is the explicit override, and a
  * process told where the plugin is should not be second-guessed.
  *
  * Global before stock, and the first that EXISTS wins, because the value this
@@ -82,7 +82,7 @@ const ORCHESTRATION_PLUGIN_ID = "team-orchestration";
  * so the field is always resolver-derived and never hand-built from `$HOME`.
  */
 function resolveOrchestrationPluginRoot(): string {
-  const override = process.env.EASY_PLUGIN_ROOT?.trim();
+  const override = process.env.PLAYER_ONE_PLUGIN_ROOT?.trim();
   if (override) {
     return override;
   }
@@ -148,7 +148,7 @@ function gcExpired(now: number): void {
 
 function fireUnbind(bindingId: string, reason: string): void {
   // Fire-and-forget. We log on failure but never throw — a failed
-  // unbind isn't worth derailing the caller. Easy's binding TTL
+  // unbind isn't worth derailing the caller. Player One's binding TTL
   // is the eventual safety net.
   void (async () => {
     try {
@@ -215,7 +215,7 @@ export function acquireConversationLock(
 
 /**
  * Claim a chat for a flow run: acquire the conversation lock AND create the
- * paired Easy session-binding so `inbound_claim` swallows the partner's
+ * paired Player One session-binding so `inbound_claim` swallows the partner's
  * reply on behalf of the flow (the muzzle — keeps the main agent silent on
  * that chat while the flow awaits). The binding id is persisted on the lock so
  * release/clear can unbind precisely.
@@ -224,7 +224,7 @@ export function acquireConversationLock(
  * (outbound on a held chat) and `askHuman` (the agent shape's non-email asks,
  * `lock:true`) both call it. Best-effort throughout: a failed lock or bind is
  * logged, never thrown — the worst case is the main agent also sees the reply,
- * not a crashed flow. The Easy binding TTL is the eventual safety net.
+ * not a crashed flow. The Player One binding TTL is the eventual safety net.
  */
 export async function claimConversationForRun(params: {
   channel: string;
@@ -256,9 +256,9 @@ export async function claimConversationForRun(params: {
     );
   }
   try {
-    // Easy's session-binding adapter is keyed per (channel, accountId);
+    // Player One's session-binding adapter is keyed per (channel, accountId);
     // fall back to "main" when none was supplied. The conversation id must be
-    // the bare form (no `<channel>:` prefix) — Easy's inbound dispatcher
+    // the bare form (no `<channel>:` prefix) — Player One's inbound dispatcher
     // looks bindings up that way. The metadata MUST mark the binding
     // plugin-owned (isPluginOwnedBindingMetadata) or inbound_claim won't fire.
     const bindAccountId = (typeof params.accountId === "string" && params.accountId.trim()) || "main";
@@ -339,7 +339,7 @@ export function isConversationLocked(key: ConversationLockKey): ConversationLock
   return row ? rowToLock(row) : null;
 }
 
-// Async: unbinds any paired Easy binding, then deletes the row.
+// Async: unbinds any paired Player One binding, then deletes the row.
 // Returns true if a row was deleted.
 export async function releaseConversationLock(key: ConversationLockKey, reason = "lock_released"): Promise<boolean> {
   const k = normaliseKey(key);

@@ -8,7 +8,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../../canon/a2ui-chat-catalogue.mjs";
-import { migrateEasyDb } from "../../easy-db/schema.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { migration as instancesMigration } from "../../migrations/2026-10-07-ui-instances.js";
 import { migration } from "../../migrations/2026-10-08-ui-card-deliveries.js";
 import { createUiResponseAcceptor } from "../accept.js";
@@ -83,7 +83,7 @@ describe("where a card shown in a turn goes", () => {
 describe("the delivery rows", () => {
   function store() {
     const db = new DatabaseSync(":memory:");
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     migration.run({ db, log: { info() {}, warn() {} } });
     return createUiCardDeliveriesStore({ db, now: () => Date.UTC(2026, 9, 8) });
   }
@@ -138,7 +138,7 @@ describe("a question settled on a channel (DECISIONS 88)", () => {
 
   function setup() {
     const db = new DatabaseSync(":memory:");
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     migration.run({ db, log: { info() {}, warn() {} } });
     instancesMigration.run({ db, log: { info() {}, warn() {} } });
     const store = createUiInstancesStore({ db, now: () => 0 });

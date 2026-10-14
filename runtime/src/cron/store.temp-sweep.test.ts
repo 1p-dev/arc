@@ -17,7 +17,7 @@ import { __testingCronStoreSweep, loadCronStore, sweepOrphanedCronStoreTempFiles
 const dirs: string[] = [];
 
 async function makeStoreDir() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-cron-sweep-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-cron-sweep-"));
   dirs.push(dir);
   const storePath = path.join(dir, "jobs.json");
   await fs.writeFile(storePath, JSON.stringify({ version: 1, jobs: [] }, null, 2), "utf-8");

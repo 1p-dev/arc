@@ -38,7 +38,7 @@ async function prepareRoutedCommand(params: {
 }
 
 export async function tryRouteCli(argv: string[]): Promise<boolean> {
-  if (isTruthyEnvValue(process.env.EASY_DISABLE_ROUTE_FIRST)) {
+  if (isTruthyEnvValue(process.env.PLAYER_ONE_DISABLE_ROUTE_FIRST)) {
     return false;
   }
   if (hasHelpOrVersion(argv)) {

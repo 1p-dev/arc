@@ -25,7 +25,7 @@ const log = createSubsystemLogger("commands/agent");
 
 // G1 patch: prepare-phase timing — the dark span BEFORE the embedded-run
 // turn-timing window (turn-timing.ts only measures lane-wait onward). Gated by
-// the same EASY_TURN_TIMING flag. Attributes the per-turn whole-store reads
+// the same PLAYER_ONE_TURN_TIMING flag. Attributes the per-turn whole-store reads
 // (resolveSession) and read-modify-writes (persistSessionEntry) that scale with
 // session count and dominate first-turn latency on big tenants.
 function ttTag(key: string | undefined): string {
@@ -401,7 +401,7 @@ async function persistExternalTurnTranscript(params: {
     hadSessionFile,
     sessionId: params.sessionId,
     cwd: params.sessionCwd,
-    easySessionVersion: sessionEntry?.easySessionVersion,
+    playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
   });
 
   if (promptText) {
@@ -852,7 +852,7 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
     const knownAgents = listAgentIds(cfg);
     if (!knownAgents.includes(agentIdOverride)) {
       throw new Error(
-        `Unknown agent id "${agentIdOverrideRaw}". Use "${formatCliCommand("openclaw agents list")}" to see configured agents.`,
+        `Unknown agent id "${agentIdOverrideRaw}". Use "${formatCliCommand("1p agents list")}" to see configured agents.`,
       );
     }
   }
@@ -1368,7 +1368,7 @@ async function agentCommandInternalAdmitted(
             sessionId,
             sessionKey,
             sessionAgentId,
-            easySessionVersion: sessionEntry?.easySessionVersion,
+            playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
             message: opts.message ?? body,
             images: opts.images,
             clientMessageId: opts.clientMessageId,
@@ -1635,7 +1635,7 @@ async function agentCommandInternalAdmitted(
     // A pin on a per-token key then moves to a subscription serving the same
     // model when the operator's provider order puts that subscription first.
     reconcileSessionModelPin({ entry: sessionEntry, cfg, storePath, sessionKey });
-    // A legacy chat starting a turn is upgraded to the current Easy session
+    // A legacy chat starting a turn is upgraded to the current Player One session
     // version, so this turn and its history carry the usage ledger.
     upgradeLegacySessionVersion({ entry: sessionEntry, storePath, sessionKey });
     const hasStoredOverride = Boolean(sessionEntry?.modelOverride || sessionEntry?.providerOverride);
@@ -2119,7 +2119,7 @@ async function agentCommandInternalAdmitted(
         sessionId,
         sessionKey: sessionKey ?? sessionId,
         sessionAgentId,
-        easySessionVersion: sessionEntry?.easySessionVersion,
+        playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
         message: body,
         images: opts.images,
         clientMessageId: opts.clientMessageId,
@@ -2185,7 +2185,7 @@ async function agentCommandInternalAdmitted(
             thinkLevel: thinkingFor(candidate.provider, candidate.model).level,
             tokenBudget: candidate.contextWindowTokens,
             force: true,
-            trigger: "local_easy",
+            trigger: "local_playerOne",
             lane: opts.lane,
             extraSystemPrompt: opts.extraSystemPrompt,
             abortSignal: opts.abortSignal,

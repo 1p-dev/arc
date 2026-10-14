@@ -41,7 +41,7 @@ useFixtureCatalogue();
 const { applyModelDefaultChange, applyResolvedModelDefault, modelDefaultPatch, resolveModelDefault } =
   await import("./model-defaults.js");
 
-const VOICE = "easy-fixture-am";
+const VOICE = "player-one-fixture-am";
 const MINI = fixtureModel("l7-mini");
 const IMAGE = fixtureModel("media-image");
 const JUDGE = fixtureModel("media-judge");
@@ -78,7 +78,7 @@ beforeEach(() => {
     embedding: {
       providers: [
         {
-          provider: "easy-fixture-embed",
+          provider: "player-one-fixture-embed",
           settingId: "fixture-memory",
           rows: [{ id: "embed-small", name: "Fixture Embed Small", dimensions: 512, dimensionOptions: [256, 512] }],
           usable: true,
@@ -121,7 +121,7 @@ describe("resolving a model default", () => {
   it("refuses a model the provider does not offer for the job, a provider that does not do it, and a bad setting", async () => {
     for (const [input, words] of [
       [{ setting: "speech", model: `${VOICE}/am-speech-story-of-nothing` }, "not one of"],
-      [{ setting: "speech", model: "easy-fixture-nobody/x" }, "does not offer"],
+      [{ setting: "speech", model: "player-one-fixture-nobody/x" }, "does not offer"],
       [{ setting: "video", model: `${VOICE}/x` }, "setting is one of"],
       [{ setting: "speech", model: `${VOICE}/am-speech-fast`, effort: "low" }, "only the cheap and fast picks"],
     ] as const) {
@@ -193,7 +193,7 @@ describe("writing a model default", () => {
       agents: { defaults: { memorySearch: { provider: "fixture-memory", model: "embed-small" } } },
     });
     expect(
-      await patch("embedding", "easy-fixture-embed/embed-small", {
+      await patch("embedding", "player-one-fixture-embed/embed-small", {
         agents: { defaults: { memorySearch: { outputDimensionality: 1024 } } },
       }),
     ).toEqual({

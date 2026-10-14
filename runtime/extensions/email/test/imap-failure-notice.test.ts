@@ -10,7 +10,7 @@ const appendSystemEntryInSessionLane = vi.fn(
   }),
 );
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({ appendSystemEntryInSessionLane }));
+vi.mock("player-one/plugin-sdk/system-entry", () => ({ appendSystemEntryInSessionLane }));
 
 const {
   IMAP_COOLDOWN_NOTICE_MS,

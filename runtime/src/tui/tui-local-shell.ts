@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { Component, SelectItem } from "@earendil-works/pi-tui";
-import { requireEasyEnvAlias } from "../canon/env-names.js";
+import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { createSearchableSelectList } from "./components/selectors.js";
 
 type LocalShellDeps = {
@@ -115,8 +115,8 @@ export function createLocalShellRunner(deps: LocalShellDeps) {
         env: {
           ...env,
           // Both spellings (R2): the marker is read by tenant shell startup files.
-          EASY_SHELL: "tui-local",
-          [requireEasyEnvAlias("EASY_SHELL").legacy]: "tui-local",
+          PLAYER_ONE_SHELL: "tui-local",
+          [requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy]: "tui-local",
         },
       });
 

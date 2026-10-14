@@ -2,7 +2,7 @@
 name: learning-facilitator
 parent: learning-core
 description: "Designing and running live/virtual sessions where the room does the work — the facilitation craft that doesn't transfer from slide-building."
-metadata: {"easy": {"emoji": "🎤", "always": false}}
+metadata: {"player-one": {"emoji": "🎤", "always": false}}
 disable-model-invocation: true
 ---
 

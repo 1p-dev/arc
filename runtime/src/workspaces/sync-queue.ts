@@ -37,7 +37,7 @@ type SyncQueueState = {
 /**
  * The queue is ONE per process, held on the global rather than in module scope.
  *
- * Plugin code reaches this module through `easy/plugin-sdk/easy-workspaces`,
+ * Plugin code reaches this module through `player-one/plugin-sdk/player-one-workspaces`,
  * which the plugin loader evaluates in its own graph, so the module object the
  * plugin binds is not the one the runtime's own importers bind. Module-scoped
  * arrays would give each graph its own queue: the instance-wide cap would
@@ -46,7 +46,7 @@ type SyncQueueState = {
  * pair that this file exists to prevent. `sync-queue.plugin-graph-singleton.test.ts`
  * proves the two graphs share it, in both directions.
  */
-const state = resolveGlobalSingleton<SyncQueueState>(Symbol.for("easy.workspaces.sync-queue.state"), () => ({
+const state = resolveGlobalSingleton<SyncQueueState>(Symbol.for("player-one.workspaces.sync-queue.state"), () => ({
   pending: [],
   pendingByKey: new Map<string, QueueItem>(),
   runningKeys: new Set<string>(),

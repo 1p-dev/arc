@@ -19,20 +19,20 @@ export function signInNoAnswerMessage(stage: SignInStage, error: unknown): strin
   const seconds = Math.round(REQUEST_TIMEOUT_MS / 1000);
   const silence =
     reason === "not_connected"
-      ? "Easy is not connected"
+      ? "Player One is not connected"
       : reason === "timeout"
-        ? `Easy did not answer within ${seconds} seconds`
+        ? `Player One did not answer within ${seconds} seconds`
         : reason === "connection_lost"
-          ? "The connection to Easy dropped before it answered"
-          : `Easy did not answer (${error instanceof Error ? error.message : String(error)})`;
+          ? "The connection to Player One dropped before it answered"
+          : `Player One did not answer (${error instanceof Error ? error.message : String(error)})`;
   switch (stage) {
     case "start":
-      return `${silence}, so the sign-in could not start. Wait until Easy is connected, then try again.`;
+      return `${silence}, so the sign-in could not start. Wait until Player One is connected, then try again.`;
     case "refresh":
-      return `${silence}, so the refresh did not finish. Wait until Easy is connected, then try again.`;
+      return `${silence}, so the refresh did not finish. Wait until Player One is connected, then try again.`;
     default:
       return reason === "not_connected"
-        ? `${silence}, so the code was not sent. Wait until Easy is connected, then start the sign-in again.`
+        ? `${silence}, so the code was not sent. Wait until Player One is connected, then start the sign-in again.`
         : `${silence}, so this sign-in may or may not have finished. Check this account's card: if it still needs signing in, start the sign-in again.`;
   }
 }

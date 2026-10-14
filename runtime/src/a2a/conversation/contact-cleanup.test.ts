@@ -7,7 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import {
   createContact,
   getContact,

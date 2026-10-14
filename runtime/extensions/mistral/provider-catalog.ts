@@ -1,4 +1,4 @@
-import type { ModelProviderConfig } from "easy/plugin-sdk/provider-models";
+import type { ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
 import { buildMistralCatalogModels, MISTRAL_BASE_URL } from "./model-definitions.js";
 
 export function buildMistralProvider(): ModelProviderConfig {

@@ -1,1 +1,1 @@
-export type { EasyPluginCommandDefinition } from "easy/plugin-sdk/core";
+export type { PlayerOnePluginCommandDefinition } from "player-one/plugin-sdk/core";

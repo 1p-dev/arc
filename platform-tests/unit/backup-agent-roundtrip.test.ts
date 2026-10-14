@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, orchestrationDataDir as dataDir, sqlParams } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, orchestrationDataDir as dataDir, sqlParams } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { configureSkillApplyRoot } from "../../runtime/src/backup/apply.js";
 import { agentApplier } from "../../runtime/src/backup/apply-entities.js";
 import { entityPackContext, startExport } from "../../runtime/src/backup/export.js";
@@ -20,15 +20,15 @@ import {
 } from "../../runtime/src/backup/import.js";
 import { extractStagedArchive } from "../helpers/backup-archive.js";
 import type { Selection } from "../../runtime/src/backup/manifest.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { DEFAULT_PROJECT_ID, linkEntity } from "easy/plugin-sdk/projects";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { DEFAULT_PROJECT_ID, linkEntity } from "player-one/plugin-sdk/projects";
 
 let tmpDir: string;
 let configPath: string;
 let agentWs: string;
-const prevConfigEnv = process.env.EASY_CONFIG_PATH;
+const prevConfigEnv = process.env.PLAYER_ONE_CONFIG_PATH;
 const prevWorkspaceBaseEnv = process.env.WORKSPACE_BASE_PATH;
-const prevStateDirEnv = process.env.EASY_STATE_DIR;
+const prevStateDirEnv = process.env.PLAYER_ONE_STATE_DIR;
 
 function writeConfig(agents: Record<string, unknown>[]): void {
   nodeFs.writeFileSync(configPath, JSON.stringify({ agents: { list: agents } }, null, 2), "utf-8");
@@ -47,11 +47,11 @@ function seedWorkspaceRow(): void {
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-agent-"));
   setDbPathForTests(nodePath.join(tmpDir, "data", "test.db"));
-  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
-  configPath = nodePath.join(tmpDir, "openclaw.json");
-  process.env.EASY_CONFIG_PATH = configPath;
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "1p.db"));
+  configPath = nodePath.join(tmpDir, "1p.json");
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   // The profile lives under the state dir's agents folder; never the developer's own.
-  process.env.EASY_STATE_DIR = nodePath.join(tmpDir, "state");
+  process.env.PLAYER_ONE_STATE_DIR = nodePath.join(tmpDir, "state");
   agentWs = nodePath.join(tmpDir, "agent-ws");
   process.env.WORKSPACE_BASE_PATH = nodePath.join(tmpDir, "target-workspaces");
 
@@ -59,12 +59,12 @@ beforeEach(() => {
   // a pack's knowledge corpus, a per-agent skill under skills/, and working
   // files in a folder of their own.
   nodeFs.mkdirSync(nodePath.join(agentWs, "skills", "alice-skill"), { recursive: true });
-  nodeFs.mkdirSync(nodePath.join(agentWs, ".openclaw"), { recursive: true });
+  nodeFs.mkdirSync(nodePath.join(agentWs, ".1p"), { recursive: true });
   nodeFs.mkdirSync(nodePath.join(agentWs, "KNOWLEDGE"), { recursive: true });
   nodeFs.mkdirSync(nodePath.join(agentWs, "work", "repo"), { recursive: true });
   nodeFs.writeFileSync(nodePath.join(agentWs, "ROLE.md"), "# Alice\nrole body\n");
   nodeFs.writeFileSync(nodePath.join(agentWs, "notes.txt"), "scratch\n");
-  nodeFs.writeFileSync(nodePath.join(agentWs, ".openclaw", "workspace-state.json"), '{"version":1,"setupCompletedAt":"2026-01-01T00:00:00.000Z"}\n');
+  nodeFs.writeFileSync(nodePath.join(agentWs, ".1p", "workspace-state.json"), '{"version":1,"setupCompletedAt":"2026-01-01T00:00:00.000Z"}\n');
   nodeFs.writeFileSync(nodePath.join(agentWs, "KNOWLEDGE", "guide.md"), "# Guide\nseed corpus\n");
   nodeFs.writeFileSync(nodePath.join(agentWs, "work", "repo", "big.bin"), "working bytes\n");
   nodeFs.writeFileSync(
@@ -95,15 +95,15 @@ beforeEach(() => {
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
-  if (prevConfigEnv === undefined) delete process.env.EASY_CONFIG_PATH;
-  else process.env.EASY_CONFIG_PATH = prevConfigEnv;
+  setPlayerOneDbPathForTests(null);
+  if (prevConfigEnv === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+  else process.env.PLAYER_ONE_CONFIG_PATH = prevConfigEnv;
   if (prevWorkspaceBaseEnv === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = prevWorkspaceBaseEnv;
-  if (prevStateDirEnv === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = prevStateDirEnv;
+  if (prevStateDirEnv === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = prevStateDirEnv;
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -182,7 +182,7 @@ describe("agent export -> import round trip", () => {
     const result = await applyImport(imp.id, { perEntity: {}, missingDeps: "abort" });
     expect(result.applied).toBeGreaterThanOrEqual(1);
 
-    // openclaw.json entry restored; the redacted secret was dropped, not written.
+    // 1p.json entry restored; the redacted secret was dropped, not written.
     const restored = JSON.parse(nodeFs.readFileSync(configPath, "utf-8")) as {
       agents: { list: Array<{ id: string; workspace?: string; apiKey?: string }> };
     };
@@ -231,7 +231,7 @@ describe("agent export -> import round trip", () => {
     });
     expect(archived("workspace/ROLE.md")).toBe(true);
     expect(archived("workspace/notes.txt")).toBe(true);
-    expect(archived("workspace/.openclaw/workspace-state.json")).toBe(true);
+    expect(archived("workspace/.1p/workspace-state.json")).toBe(true);
     expect(archived("workspace/KNOWLEDGE/guide.md")).toBe(true);
     expect(archived("workspace/work/repo/big.bin")).toBe(false);
     expect(archived("skills")).toBe(false);
@@ -251,7 +251,7 @@ describe("agent export -> import round trip", () => {
     expect(workspace).toBeTruthy();
     expect(nodeFs.statSync(workspace!).isDirectory()).toBe(true);
     expect(nodeFs.readFileSync(nodePath.join(workspace!, "ROLE.md"), "utf-8")).toContain("role body");
-    expect(nodeFs.existsSync(nodePath.join(workspace!, ".openclaw", "workspace-state.json"))).toBe(true);
+    expect(nodeFs.existsSync(nodePath.join(workspace!, ".1p", "workspace-state.json"))).toBe(true);
     expect(nodeFs.existsSync(nodePath.join(workspace!, "KNOWLEDGE", "guide.md"))).toBe(true);
     expect(nodeFs.existsSync(nodePath.join(workspace!, "work"))).toBe(false);
     expect(nodeFs.existsSync(nodePath.join(workspace!, "skills"))).toBe(false);
@@ -297,9 +297,9 @@ describe("agent export -> import round trip", () => {
     for (const file of ["ROLE.md", "AGENTS.md", "prompt-config.json", "avatar.webp", "example-prompts.md", "notes.txt"]) {
       expect(isAgentDefinitionFile(file), file).toBe(true);
     }
-    expect(isAgentDefinitionFile(".openclaw/workspace-state.json")).toBe(true);
+    expect(isAgentDefinitionFile(".1p/workspace-state.json")).toBe(true);
     expect(isAgentDefinitionFile("KNOWLEDGE/deep/guide.md")).toBe(true);
-    for (const file of [".openclaw/cache.json", "skills/x/SKILL.md", "work/repo/big.bin", "uploads/a.png"]) {
+    for (const file of [".1p/cache.json", "skills/x/SKILL.md", "work/repo/big.bin", "uploads/a.png"]) {
       expect(isAgentDefinitionFile(file), file).toBe(false);
     }
   });

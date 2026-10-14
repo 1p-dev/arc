@@ -49,7 +49,7 @@ import { createHash } from "node:crypto";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { agentHasLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
 import { resolveSessionProjectWorkspace } from "../../agents/session-project-workspace.js";
-import { loadConfig, type EasyConfig } from "../../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { getAgentWorkspaceIdSync } from "../../workspaces/manager.js";
 
@@ -95,7 +95,7 @@ export function a2aTransferInboxFolder(setId: string): string {
 export function resolveA2aTransferDestination(params: {
   sessionKey: string;
   setId: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
 }): A2aTransferDestination | null {
   const sessionKey = params.sessionKey.trim();
   if (!sessionKey) {

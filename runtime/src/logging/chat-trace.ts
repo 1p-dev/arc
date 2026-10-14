@@ -7,7 +7,7 @@ const CLIENT_ID_MARKER = /<!--\s*clientId:([A-Za-z0-9_-]+)\s*-->/i;
 export type ChatTraceFields = Record<string, string | number | boolean | null | undefined>;
 
 export function isChatTraceEnabled(): boolean {
-  return process.env.EASY_CHAT_TRACE === "1";
+  return process.env.PLAYER_ONE_CHAT_TRACE === "1";
 }
 
 export function readChatTraceClientId(value: unknown): string | undefined {
@@ -52,7 +52,7 @@ export function buildChatTraceRecord(stage: string, fields: ChatTraceFields = {}
 
 /**
  * Emit a single searchable JSON line for chat delivery timing. Message bodies
- * are deliberately excluded. Enable with EASY_CHAT_TRACE=1.
+ * are deliberately excluded. Enable with PLAYER_ONE_CHAT_TRACE=1.
  */
 export function traceChat(stage: string, fields: ChatTraceFields = {}): void {
   if (!isChatTraceEnabled()) {

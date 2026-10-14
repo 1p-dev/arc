@@ -1,11 +1,11 @@
 ---
 name: document-design
-description: "Shared visual-design contract for customer-facing PDFs and presentations. Load when choosing or applying layout, typography, colour, imagery, charts, density, hierarchy, or a supplied brand/template. It is deliberately style-neutral: customer references win and Easy has no default document aesthetic."
+description: "Shared visual-design contract for customer-facing PDFs and presentations. Load when choosing or applying layout, typography, colour, imagery, charts, density, hierarchy, or a supplied brand/template. It is deliberately style-neutral: customer references win and Player One has no default document aesthetic."
 parent: presentations
 tier: deferred
 tags: [document-design, presentation-design, pdf-design, typography, layout, brand, template]
 metadata:
-  easy:
+  player-one:
     emoji: "🎨"
 disable-model-invocation: true
 ---
@@ -19,7 +19,7 @@ disable-model-invocation: true
 3. Audience, purpose, medium, and content.
 4. A deliberate design direction created for this document.
 
-EasyOne and Easy UI styling are not defaults. Treat either as an optional customer-selected reference only.
+PlayerOneOne and Player One UI styling are not defaults. Treat either as an optional customer-selected reference only.
 
 ## Establish the system before laying out pages
 

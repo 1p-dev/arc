@@ -488,7 +488,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         code: "hold_unreleased",
         message:
           rec.status === "awaiting_restart"
-            ? "The restore finishes when Easy restarts; wait for it, then press Go live."
+            ? "The restore finishes when Player One restarts; wait for it, then press Go live."
             : "This restore keeps channels, schedules and other items switched off until Go live. Press Go live first.",
       });
       return;

@@ -3,14 +3,14 @@ import { captureFullEnv } from "../test-utils/env.js";
 import { SUPERVISOR_HINT_ENV_VARS } from "./supervisor-markers.js";
 
 const spawnMock = vi.hoisted(() => vi.fn());
-const triggerEasyRestartMock = vi.hoisted(() => vi.fn());
+const triggerPlayerOneRestartMock = vi.hoisted(() => vi.fn());
 const scheduleDetachedLaunchdRestartHandoffMock = vi.hoisted(() => vi.fn());
 
 vi.mock("node:child_process", () => ({
   spawn: (...args: unknown[]) => spawnMock(...args),
 }));
 vi.mock("./restart.js", () => ({
-  triggerEasyRestart: (...args: unknown[]) => triggerEasyRestartMock(...args),
+  triggerPlayerOneRestart: (...args: unknown[]) => triggerPlayerOneRestartMock(...args),
 }));
 vi.mock("../daemon/launchd-restart-handoff.js", () => ({
   scheduleDetachedLaunchdRestartHandoff: (...args: unknown[]) => scheduleDetachedLaunchdRestartHandoffMock(...args),
@@ -43,7 +43,7 @@ afterEach(() => {
   process.argv = [...originalArgv];
   process.execArgv = [...originalExecArgv];
   spawnMock.mockClear();
-  triggerEasyRestartMock.mockClear();
+  triggerPlayerOneRestartMock.mockClear();
   scheduleDetachedLaunchdRestartHandoffMock.mockReset();
   scheduleDetachedLaunchdRestartHandoffMock.mockReturnValue({ ok: true, pid: 8123 });
   if (originalPlatformDescriptor) {
@@ -62,7 +62,7 @@ function expectLaunchdSupervisedWithoutKickstart(params?: { launchJobLabel?: str
   if (params?.launchJobLabel) {
     process.env.LAUNCH_JOB_LABEL = params.launchJobLabel;
   }
-  process.env.EASY_LAUNCHD_LABEL = "ai.openclaw.gateway";
+  process.env.PLAYER_ONE_LAUNCHD_LABEL = "ai.openclaw.gateway";
   const result = restartGatewayProcessWithFreshPid();
   expect(result.mode).toBe("supervised");
   if (params?.detailContains) {
@@ -73,13 +73,13 @@ function expectLaunchdSupervisedWithoutKickstart(params?: { launchJobLabel?: str
     mode: "start-after-exit",
     waitForPid: process.pid,
   });
-  expect(triggerEasyRestartMock).not.toHaveBeenCalled();
+  expect(triggerPlayerOneRestartMock).not.toHaveBeenCalled();
   expect(spawnMock).not.toHaveBeenCalled();
 }
 
 describe("restartGatewayProcessWithFreshPid", () => {
-  it("returns disabled when EASY_NO_RESPAWN is set", () => {
-    process.env.EASY_NO_RESPAWN = "1";
+  it("returns disabled when PLAYER_ONE_NO_RESPAWN is set", () => {
+    process.env.PLAYER_ONE_NO_RESPAWN = "1";
     const result = restartGatewayProcessWithFreshPid();
     expect(result.mode).toBe("disabled");
     expect(spawnMock).not.toHaveBeenCalled();
@@ -97,12 +97,12 @@ describe("restartGatewayProcessWithFreshPid", () => {
     expectLaunchdSupervisedWithoutKickstart({ launchJobLabel: "ai.openclaw.gateway" });
   });
 
-  it("launchd supervisor never returns failed regardless of triggerEasyRestart outcome", () => {
+  it("launchd supervisor never returns failed regardless of triggerPlayerOneRestart outcome", () => {
     clearSupervisorHints();
     setPlatform("darwin");
-    process.env.EASY_LAUNCHD_LABEL = "ai.openclaw.gateway";
-    // Even if triggerEasyRestart *would* fail, launchd path must not call it.
-    triggerEasyRestartMock.mockReturnValue({
+    process.env.PLAYER_ONE_LAUNCHD_LABEL = "ai.openclaw.gateway";
+    // Even if triggerPlayerOneRestart *would* fail, launchd path must not call it.
+    triggerPlayerOneRestartMock.mockReturnValue({
       ok: false,
       method: "launchctl",
       detail: "Bootstrap failed: 5: Input/output error",
@@ -110,7 +110,7 @@ describe("restartGatewayProcessWithFreshPid", () => {
     const result = restartGatewayProcessWithFreshPid();
     expect(result.mode).toBe("supervised");
     expect(result.mode).not.toBe("failed");
-    expect(triggerEasyRestartMock).not.toHaveBeenCalled();
+    expect(triggerPlayerOneRestartMock).not.toHaveBeenCalled();
   });
 
   it("falls back to plain supervised exit when launchd handoff scheduling fails", () => {
@@ -128,19 +128,19 @@ describe("restartGatewayProcessWithFreshPid", () => {
       mode: "supervised",
       detail: "launchd exit fallback (spawn failed)",
     });
-    expect(triggerEasyRestartMock).not.toHaveBeenCalled();
+    expect(triggerPlayerOneRestartMock).not.toHaveBeenCalled();
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
   it("does not schedule kickstart on non-darwin platforms", () => {
     setPlatform("linux");
     process.env.INVOCATION_ID = "abc123";
-    process.env.EASY_LAUNCHD_LABEL = "ai.openclaw.gateway";
+    process.env.PLAYER_ONE_LAUNCHD_LABEL = "ai.openclaw.gateway";
 
     const result = restartGatewayProcessWithFreshPid();
 
     expect(result.mode).toBe("supervised");
-    expect(triggerEasyRestartMock).not.toHaveBeenCalled();
+    expect(triggerPlayerOneRestartMock).not.toHaveBeenCalled();
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
@@ -150,12 +150,12 @@ describe("restartGatewayProcessWithFreshPid", () => {
     process.env.XPC_SERVICE_NAME = "ai.openclaw.gateway";
     const result = restartGatewayProcessWithFreshPid();
     expect(result.mode).toBe("supervised");
-    expect(triggerEasyRestartMock).not.toHaveBeenCalled();
+    expect(triggerPlayerOneRestartMock).not.toHaveBeenCalled();
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
   it("spawns detached child with current exec argv", () => {
-    delete process.env.EASY_NO_RESPAWN;
+    delete process.env.PLAYER_ONE_NO_RESPAWN;
     clearSupervisorHints();
     setPlatform("linux");
     process.execArgv = ["--import", "tsx"];
@@ -175,43 +175,43 @@ describe("restartGatewayProcessWithFreshPid", () => {
     );
   });
 
-  it("returns supervised when EASY_LAUNCHD_LABEL is set (stock launchd plist)", () => {
+  it("returns supervised when PLAYER_ONE_LAUNCHD_LABEL is set (stock launchd plist)", () => {
     clearSupervisorHints();
     expectLaunchdSupervisedWithoutKickstart();
   });
 
-  it("returns supervised when EASY_SYSTEMD_UNIT is set", () => {
+  it("returns supervised when PLAYER_ONE_SYSTEMD_UNIT is set", () => {
     clearSupervisorHints();
     setPlatform("linux");
-    process.env.EASY_SYSTEMD_UNIT = "openclaw-gateway.service";
+    process.env.PLAYER_ONE_SYSTEMD_UNIT = "player-one-gateway.service";
     const result = restartGatewayProcessWithFreshPid();
     expect(result.mode).toBe("supervised");
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
-  it("returns supervised when Easy runtime task markers are set on Windows", () => {
+  it("returns supervised when Player One runtime task markers are set on Windows", () => {
     clearSupervisorHints();
     setPlatform("win32");
-    process.env.EASY_SERVICE_MARKER = "openclaw";
-    process.env.EASY_SERVICE_KIND = "gateway";
-    triggerEasyRestartMock.mockReturnValue({ ok: true, method: "schtasks" });
+    process.env.PLAYER_ONE_SERVICE_MARKER = "openclaw";
+    process.env.PLAYER_ONE_SERVICE_KIND = "gateway";
+    triggerPlayerOneRestartMock.mockReturnValue({ ok: true, method: "schtasks" });
     const result = restartGatewayProcessWithFreshPid();
     expect(result.mode).toBe("supervised");
-    expect(triggerEasyRestartMock).toHaveBeenCalledOnce();
+    expect(triggerPlayerOneRestartMock).toHaveBeenCalledOnce();
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
   it("keeps generic service markers out of non-Windows supervisor detection", () => {
     clearSupervisorHints();
     setPlatform("linux");
-    process.env.EASY_SERVICE_MARKER = "openclaw";
-    process.env.EASY_SERVICE_KIND = "gateway";
+    process.env.PLAYER_ONE_SERVICE_MARKER = "openclaw";
+    process.env.PLAYER_ONE_SERVICE_KIND = "gateway";
     spawnMock.mockReturnValue({ pid: 4242, unref: vi.fn() });
 
     const result = restartGatewayProcessWithFreshPid();
 
     expect(result).toEqual({ mode: "spawned", pid: 4242 });
-    expect(triggerEasyRestartMock).not.toHaveBeenCalled();
+    expect(triggerPlayerOneRestartMock).not.toHaveBeenCalled();
   });
 
   it("returns disabled on Windows without Scheduled Task markers", () => {
@@ -228,20 +228,20 @@ describe("restartGatewayProcessWithFreshPid", () => {
   it("ignores node task script hints for gateway restart detection on Windows", () => {
     clearSupervisorHints();
     setPlatform("win32");
-    process.env.EASY_TASK_SCRIPT = "C:\\openclaw\\node.cmd";
-    process.env.EASY_TASK_SCRIPT_NAME = "node.cmd";
-    process.env.EASY_SERVICE_MARKER = "openclaw";
-    process.env.EASY_SERVICE_KIND = "node";
+    process.env.PLAYER_ONE_TASK_SCRIPT = "C:\\openclaw\\node.cmd";
+    process.env.PLAYER_ONE_TASK_SCRIPT_NAME = "node.cmd";
+    process.env.PLAYER_ONE_SERVICE_MARKER = "openclaw";
+    process.env.PLAYER_ONE_SERVICE_KIND = "node";
 
     const result = restartGatewayProcessWithFreshPid();
 
     expect(result.mode).toBe("disabled");
-    expect(triggerEasyRestartMock).not.toHaveBeenCalled();
+    expect(triggerPlayerOneRestartMock).not.toHaveBeenCalled();
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
   it("returns failed when spawn throws", () => {
-    delete process.env.EASY_NO_RESPAWN;
+    delete process.env.PLAYER_ONE_NO_RESPAWN;
     clearSupervisorHints();
     setPlatform("linux");
 
@@ -262,7 +262,7 @@ describe("a restart that must be a fresh process (a full backup restore)", () =>
   it("ends the process in a supervised container, where the container restart brings the fresh one", () => {
     clearSupervisorHints();
     setPlatform("linux");
-    process.env.EASY_NO_RESPAWN = "1";
+    process.env.PLAYER_ONE_NO_RESPAWN = "1";
     process.env.KUBERNETES_SERVICE_HOST = "10.0.0.1";
     // Control: without the requirement a container restart stays in-process.
     expect(restartGatewayProcessWithFreshPid().mode).toBe("disabled");
@@ -274,12 +274,12 @@ describe("a restart that must be a fresh process (a full backup restore)", () =>
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
-  it("honours the tenant wrapper's EASY_SUPERVISED the same way", () => {
+  it("honours the tenant wrapper's PLAYER_ONE_SUPERVISED the same way", () => {
     clearSupervisorHints();
     setPlatform("linux");
-    process.env.EASY_NO_RESPAWN = "1";
+    process.env.PLAYER_ONE_NO_RESPAWN = "1";
     delete process.env.KUBERNETES_SERVICE_HOST;
-    process.env.EASY_SUPERVISED = "1";
+    process.env.PLAYER_ONE_SUPERVISED = "1";
     requireFreshProcessOnRestart("backup restore imp1");
     expect(restartGatewayProcessWithFreshPid().mode).toBe("supervised");
   });
@@ -287,9 +287,9 @@ describe("a restart that must be a fresh process (a full backup restore)", () =>
   it("cannot get a fresh process for an unsupervised run with respawn disabled, and says so", () => {
     clearSupervisorHints();
     setPlatform("linux");
-    process.env.EASY_NO_RESPAWN = "1";
+    process.env.PLAYER_ONE_NO_RESPAWN = "1";
     delete process.env.KUBERNETES_SERVICE_HOST;
-    delete process.env.EASY_SUPERVISED;
+    delete process.env.PLAYER_ONE_SUPERVISED;
     requireFreshProcessOnRestart("backup restore imp1");
     expect(restartGatewayProcessWithFreshPid().mode).toBe("disabled");
     expect(canRestartWithFreshProcess()).toBe(false);
@@ -298,9 +298,9 @@ describe("a restart that must be a fresh process (a full backup restore)", () =>
   it("can when respawn is allowed or a container supervises the process", () => {
     clearSupervisorHints();
     setPlatform("linux");
-    delete process.env.EASY_NO_RESPAWN;
+    delete process.env.PLAYER_ONE_NO_RESPAWN;
     expect(canRestartWithFreshProcess()).toBe(true);
-    process.env.EASY_NO_RESPAWN = "1";
+    process.env.PLAYER_ONE_NO_RESPAWN = "1";
     process.env.KUBERNETES_SERVICE_HOST = "10.0.0.1";
     expect(canRestartWithFreshProcess()).toBe(true);
   });

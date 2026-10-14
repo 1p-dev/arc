@@ -36,10 +36,10 @@ vi.mock("./host-app/supervisor.js", () => ({
   restartApp: vi.fn(),
   stopApp: vi.fn(),
 }));
-vi.mock("../../platform/easy-admin/client.js", () => ({
-  createEasyAdminClientFromEnv: () => null,
+vi.mock("../../platform/player-one-admin/client.js", () => ({
+  createPlayerOneAdminClientFromEnv: () => null,
 }));
-vi.mock("./host-app/easy-admin-binding.js", () => ({
+vi.mock("./host-app/player-one-admin-binding.js", () => ({
   ensureStableBinding: vi.fn(),
   releasePublicAllocation: vi.fn(),
 }));
@@ -57,7 +57,7 @@ vi.mock("../../gateway/loopback/subagent-backend.js", () => ({
   createLoopbackGatewaySubagentBackend: vi.fn(async () => {
     backends.loopbackOpened += 1;
     if (backends.loopbackFails) {
-      throw new Error("EASY_GATEWAY_TOKEN is not set in the plugin environment");
+      throw new Error("PLAYER_ONE_GATEWAY_TOKEN is not set in the plugin environment");
     }
     return {
       kind: "loopback",
@@ -144,7 +144,7 @@ afterEach(async () => {
 });
 
 describe("the interactive-page post bridge", () => {
-  it("lands Easy.message() in the owner session through the loopback when the api carries no runtime", async () => {
+  it("lands PlayerOne.message() in the owner session through the loopback when the api carries no runtime", async () => {
     const { status, body } = await post({ kind: "message", text: "test" });
 
     expect(status).toBe(200);
@@ -178,7 +178,7 @@ describe("the interactive-page post bridge", () => {
 
     expect(status).toBe(502);
     expect(body.error).toBe("inject_failed");
-    expect(body.message).toContain("EASY_GATEWAY_TOKEN");
+    expect(body.message).toContain("PLAYER_ONE_GATEWAY_TOKEN");
   });
 
   it("still refuses a wrong token and a cross-origin post before touching any backend", async () => {

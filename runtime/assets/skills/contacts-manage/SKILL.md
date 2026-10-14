@@ -3,7 +3,7 @@ name: contacts-manage
 tags: [contacts, contact, lists, crud, create, edit, move, tag, query, channels, address-book, merge, handle, last-seen, batch-add, paste, operator-card]
 description: "The contacts directory's tools: lists with contact_lists_manage, and contacts, channels, tags and merges with contacts_manage. Load when the operator asks to add, find, edit, tag, move or merge a contact, pastes in a block of contacts, or wants a contact list built."
 metadata:
-  easy:
+  player-one:
     emoji: "📇"
 disable-model-invocation: true
 ---

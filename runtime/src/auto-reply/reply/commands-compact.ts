@@ -8,7 +8,7 @@ import {
   isEmbeddedPiRunActive,
   waitForEmbeddedPiRunEnd,
 } from "../../agents/pi-embedded.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import type { CommandHandler } from "./commands-types.js";
@@ -31,7 +31,7 @@ function isBenignCompactionSkip(reason?: string): boolean {
 function extractCompactInstructions(params: {
   rawBody?: string;
   ctx: import("../templating.js").MsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId?: string;
   isGroup: boolean;
 }): string | undefined {

@@ -7,7 +7,7 @@ import type { VaultSecretRefResolver } from "../secrets/resolve.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { loadVaultKeyProviderFromEnvironment, type VaultKeyProvider } from "./key-provider.js";
 import {
-  findNativeEasyVaultReferencePaths,
+  findNativePlayerOneVaultReferencePaths,
   listRegisteredVaultItemReferences,
   VaultReferenceCheckError,
   type VaultItemReference,
@@ -34,7 +34,7 @@ type VaultRuntimeGlobalState = {
 };
 
 /**
- * The plugin loader compiles `easy/plugin-sdk/*` into its own module
+ * The plugin loader compiles `player-one/plugin-sdk/*` into its own module
  * registry, so this file is evaluated once per module graph and a module-level
  * `runtime` would exist once per graph too. Park it on `globalThis` under a
  * registry symbol instead: every graph then shares one VaultStore, so one sqlite
@@ -42,13 +42,13 @@ type VaultRuntimeGlobalState = {
  * copies merely duplicated work; with `:memory:` they diverged outright and a
  * plugin-written credential was unreadable from core.
  */
-const VAULT_RUNTIME_STATE_KEY = Symbol.for("openclaw.vault.runtimeState");
+const VAULT_RUNTIME_STATE_KEY = Symbol.for("player-one.vault.runtimeState");
 
 const state = resolveGlobalSingleton<VaultRuntimeGlobalState>(VAULT_RUNTIME_STATE_KEY, () => ({}));
 
 function nativeReferences(source: string, consumer: string, root: unknown, itemId: string): VaultItemReference[] {
   try {
-    return findNativeEasyVaultReferencePaths(root, itemId).map((location) => ({
+    return findNativePlayerOneVaultReferencePaths(root, itemId).map((location) => ({
       referenceId: `${source}:${location}`,
       kind: "native-ref",
       source,

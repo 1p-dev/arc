@@ -39,8 +39,8 @@ export type ExportScope =
 
 export type EntityType =
   | "agent"
-  // "skill" = a SHARED custom skill (~/.openclaw/custom-skills). Bundled system
-  // skills (~/.openclaw/skills, skill-data, skills-<role>) are NEVER exported;
+  // "skill" = a SHARED custom skill (~/.1p/custom-skills). Bundled system
+  // skills (~/.1p/skills, skill-data, skills-<role>) are NEVER exported;
   // only their operator refinements travel, as the "systemNote" type below.
   | "skill"
   // "projectSkill" = a project-owned skill or routed skill-data entry. The
@@ -125,7 +125,7 @@ export interface ExportFlags {
   includeAgentSkills?: boolean;
   /**
    * When true, entities that fail to pack (e.g. an agent referenced by a
-   * job is no longer present in openclaw.json) are skipped with a warning
+   * job is no longer present in 1p.json) are skipped with a warning
    * instead of failing the whole export.
    */
   skipOnError?: boolean;

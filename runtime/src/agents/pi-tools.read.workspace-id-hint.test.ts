@@ -13,7 +13,7 @@ describe("workspaceIdPathHint", () => {
     // never sees it and the file is simply missing.
     expect(
       workspaceIdPathHint(
-        "/home/operator/.openclaw/workspaces/e8151e04-a27f-4abb-aa7f-a253b0e27170/attachments/x.pdf",
+        "/home/operator/.1p/workspaces/e8151e04-a27f-4abb-aa7f-a253b0e27170/attachments/x.pdf",
       ),
     ).toMatch(/workspace id is not a directory name/);
   });
@@ -29,7 +29,7 @@ describe("workspaceIdPathHint", () => {
   it("leaves a real agent workspace alone", () => {
     // `workspaces/main` is a legitimate directory. A missing file under it is
     // an ordinary miss and must not collect advice about ids.
-    expect(workspaceIdPathHint("/home/operator/.openclaw/workspaces/main/notes.md")).toBeUndefined();
+    expect(workspaceIdPathHint("/home/operator/.1p/workspaces/main/notes.md")).toBeUndefined();
   });
 
   it("leaves an ordinary path alone", () => {

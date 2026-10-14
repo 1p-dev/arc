@@ -30,7 +30,7 @@ describe("workspaceFailureMessage", () => {
     ["ENOTDIR", "a parent of that path is a file, not a directory"],
   ])("names the reason for %s", (code, reason) => {
     const message = workspaceFailureMessage(
-      errno(code, `${code}: something, open '/home/node/.openclaw/x'`),
+      errno(code, `${code}: something, open '/home/node/.1p/x'`),
       "a/b.txt",
     );
 
@@ -57,8 +57,8 @@ describe("workspaceFailureMessage", () => {
 
 describe("stripHostPaths", () => {
   it.each([
-    ["a posix path", "open '/data/state/openclaw.json' failed"],
-    ["a home path", "cannot read /home/node/.openclaw/workspaces/x/y.md"],
+    ["a posix path", "open '/data/state/1p.json' failed"],
+    ["a home path", "cannot read /home/node/.1p/workspaces/x/y.md"],
     ["a windows path", "cannot read C:\\Users\\node\\workspaces\\x.md"],
     ["a file url", "fetch file:///data/workspaces/6288bb42/report.md refused"],
   ])("removes %s", (_label, text) => {

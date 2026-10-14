@@ -35,7 +35,7 @@ import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js"
 // via env for emergency tuning without a deploy; deliberately NOT a config
 // field -- the model-system v2 work removes this reload path entirely.
 const CATALOG_RESET_DEBOUNCE_MS = (() => {
-  const raw = Number(process.env.EASY_CATALOG_RESET_DEBOUNCE_MS);
+  const raw = Number(process.env.PLAYER_ONE_CATALOG_RESET_DEBOUNCE_MS);
   return Number.isFinite(raw) && raw >= 0 ? raw : 1000;
 })();
 
@@ -75,7 +75,7 @@ export function createGatewayReloadHandlers(params: {
   // Debounced model-catalogue reset + router re-prime (the expensive pair: the
   // next request lazily rebuilds the catalogue, re-running every provider's
   // curation hooks). A boot right after a config change makes several
-  // independent openclaw.json writes (inject-curated-models, model-routing-check,
+  // independent 1p.json writes (inject-curated-models, model-routing-check,
   // ...), each landing its own hot reload; coalescing the resets into one keeps
   // the event loop from paying N rebuilds during e.g. a voice call's
   // models.list. See planning/models/boot-config-writes-model-catalogue-reprime-storm.md.
@@ -205,13 +205,13 @@ export function createGatewayReloadHandlers(params: {
       await startGmailWatcherWithLogs({
         cfg: nextConfig,
         log: params.logHooks,
-        onSkipped: () => params.logHooks.info("skipping gmail watcher restart (EASY_SKIP_GMAIL_WATCHER=1)"),
+        onSkipped: () => params.logHooks.info("skipping gmail watcher restart (PLAYER_ONE_SKIP_GMAIL_WATCHER=1)"),
       });
     }
 
     if (plan.restartChannels.size > 0) {
-      if (isTruthyEnvValue(process.env.EASY_SKIP_CHANNELS) || isTruthyEnvValue(process.env.EASY_SKIP_PROVIDERS)) {
-        params.logChannels.info("skipping channel reload (EASY_SKIP_CHANNELS=1 or EASY_SKIP_PROVIDERS=1)");
+      if (isTruthyEnvValue(process.env.PLAYER_ONE_SKIP_CHANNELS) || isTruthyEnvValue(process.env.PLAYER_ONE_SKIP_PROVIDERS)) {
+        params.logChannels.info("skipping channel reload (PLAYER_ONE_SKIP_CHANNELS=1 or PLAYER_ONE_SKIP_PROVIDERS=1)");
       } else {
         const restartChannel = async (name: ChannelKind) => {
           params.logChannels.info(`restarting ${name} channel`);

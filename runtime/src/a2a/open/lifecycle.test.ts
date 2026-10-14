@@ -1,7 +1,7 @@
 /**
  * An agent opens a link in one call, and then manages it.
  *
- * Every case here runs through the real store on a real temp `easy.db`, the real
+ * Every case here runs through the real store on a real temp `1p.db`, the real
  * authorization the pairing family already uses, and the real principal resolver
  * over real registrations. The only things supplied are the caller kind, which
  * is what a gateway connection or a tool call supplies in production, and an

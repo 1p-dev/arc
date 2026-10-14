@@ -17,7 +17,7 @@ import { mapThinkingLevel } from "../agents/pi-embedded-runner/utils.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
 import { speechVoiceSettingsToSend } from "../canon/voice-speech-models.js";
 import { curatedKindDispatchId, curatedKindModel, curatedKindModels } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type {
   ResolvedTtsConfig,
   ResolvedTtsModelOverrides,
@@ -442,7 +442,7 @@ export type TtsSummarySession = {
 };
 
 function resolveSummaryModelRef(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   config: ResolvedTtsConfig,
   session?: TtsSummarySession,
 ): SummaryModelSelection | undefined {
@@ -498,7 +498,7 @@ function isTextContentBlock(block: { type: string }): block is TextContent {
 export async function summarizeText(params: {
   text: string;
   targetLength: number;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   config: ResolvedTtsConfig;
   timeoutMs: number;
   /** The chat the spoken reply answers: its summary stays on that chat's account. */

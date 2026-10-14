@@ -4,7 +4,7 @@ description: "The Admin Agent Models page (/admin/models): the Default chain, Ef
 tags: [models, agent-models, model-router, routing, route, default-chain, fallback, effort, thinking, advanced-routing, default-rules, override, cheap-pick, fast-pick, simulate, decided-by, web-search, search-model, model-information, power, cost, speed, draft, live-update, rules, precedence, predicates, capability-grades, recipes]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F500"
 disable-model-invocation: true
 ---

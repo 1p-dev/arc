@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { clearSecretsRuntimeSnapshot, prepareSecretsRuntimeSnapshot } from "./runtime.js";
 
 const emptyAuthStore = (): AuthProfileStore => ({ version: 1, profiles: {} });
-const asConfig = (value: unknown): EasyConfig => value as EasyConfig;
+const asConfig = (value: unknown): PlayerOneConfig => value as PlayerOneConfig;
 const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
 
 describe("extension channel secret runtime", () => {
@@ -48,7 +48,7 @@ describe("extension channel secret runtime", () => {
         MIGRATED_TWITCH_TOKEN: "twitch-token", // secret-scan-ok
         MIGRATED_TWILIO_TOKEN: "twilio-token", // secret-scan-ok
       },
-      agentDirs: ["/tmp/openclaw-agent-main"],
+      agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: emptyAuthStore,
     });
 

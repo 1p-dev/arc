@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bisyncSessionName } from "../../runtime/src/workspaces/mounts.js";
 import { rcloneHasBisyncBaseline, workspaceSync, workspaceSyncMount } from "../../runtime/src/workspaces/sync.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { recordSyncBaseline } from "../../runtime/src/workspaces/sync-baselines.js";
 
 // #556. Our own answer to "has this pair baselined?" is "is there a `done` row",
@@ -27,8 +27,8 @@ import { recordSyncBaseline } from "../../runtime/src/workspaces/sync-baselines.
 
 describe("bisyncSessionName (#556)", () => {
   it("names a local/remote pair the way rclone does", () => {
-    expect(bisyncSessionName("/openclaw/workspaces/main/knowledge", "gdrive:Knowledge"))
-      .toBe("openclaw_workspaces_main_knowledge..gdrive_Knowledge");
+    expect(bisyncSessionName("/player-one/workspaces/main/knowledge", "gdrive:Knowledge"))
+      .toBe("player_one_workspaces_main_knowledge..gdrive_Knowledge");
   });
 
   it("does not care whether the caller passed a trailing slash", () => {
@@ -137,7 +137,7 @@ describe("the probe only ever removes a needless re-baseline (#556)", () => {
   const NOW = "2026-08-22T10:00:00.000Z";
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "easy-baseline-probe-"));
+    root = await mkdtemp(path.join(tmpdir(), "player-one-baseline-probe-"));
     setDbPathForTests(path.join(root, "orchestration.db"));
     getDb().prepare(
       `INSERT INTO workspace_remotes (id, remoteName, provider, connectionRefId, connectionProjectId, createdAt)
@@ -197,7 +197,7 @@ describe("the job path asks the same question (#559)", () => {
   const NOW = "2026-08-22T10:00:00.000Z";
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "easy-jobpath-probe-"));
+    root = await mkdtemp(path.join(tmpdir(), "player-one-jobpath-probe-"));
     setDbPathForTests(path.join(root, "orchestration.db"));
     const db = getDb();
     db.prepare(

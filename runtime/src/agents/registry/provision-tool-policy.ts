@@ -209,7 +209,7 @@ export function ensureOrdinaryAgentRuntimeTools(
 
 /**
  * Provisioning view over `BUILTIN_PROFILES` — the subset that needs an
- * on-disk workspace + openclaw.json entry spun up at plugin boot.
+ * on-disk workspace + 1p.json entry spun up at plugin boot.
  *
  * Source of truth for the agent data is the runtime's
  * `agents/registry/builtin-profiles.ts` — provisioning
@@ -219,7 +219,7 @@ export function ensureOrdinaryAgentRuntimeTools(
  * to what `ensureCoreAgents` needs and filters to profiles that carry
  * an `avatarAsset` (the marker that means "please provision this").
  *
- * The `main` agent is provisioned by Easy itself via its
+ * The `main` agent is provisioned by Player One itself via its
  * `default: true` slot and so does not carry an avatarAsset in the
  * registry — that's why it falls out of this list naturally.
  *

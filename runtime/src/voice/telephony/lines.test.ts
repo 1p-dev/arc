@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import {
   __testing as consumerTesting,
   fireConsumer,
@@ -41,15 +41,15 @@ beforeEach(() => {
     }),
   });
   consumerTesting.clear();
-  previousPublicUrl = process.env.EASY_PUBLIC_URL;
-  process.env.EASY_PUBLIC_URL = "https://tenant.example.test/";
+  previousPublicUrl = process.env.PLAYER_ONE_PUBLIC_URL;
+  process.env.PLAYER_ONE_PUBLIC_URL = "https://tenant.example.test/";
 });
 
 afterEach(() => {
   if (previousPublicUrl === undefined) {
-    delete process.env.EASY_PUBLIC_URL;
+    delete process.env.PLAYER_ONE_PUBLIC_URL;
   } else {
-    process.env.EASY_PUBLIC_URL = previousPublicUrl;
+    process.env.PLAYER_ONE_PUBLIC_URL = previousPublicUrl;
   }
   consumerTesting.clear();
   closeVaultRuntimeForTests();
@@ -250,7 +250,7 @@ describe("registerPhoneLine", () => {
   });
 
   it("fails closed without a public URL, before anything is written", async () => {
-    delete process.env.EASY_PUBLIC_URL;
+    delete process.env.PLAYER_ONE_PUBLIC_URL;
     await expect(registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi" })).rejects.toThrow(
       NO_PUBLIC_URL_MESSAGE,
     );
@@ -331,7 +331,7 @@ describe("checkPhoneLine", () => {
     expect(byName["control recipe"]?.ok).toBe(false);
     expect(byName["control recipe"]?.detail).toContain("no recipe stored");
 
-    delete process.env.EASY_PUBLIC_URL;
+    delete process.env.PLAYER_ONE_PUBLIC_URL;
     expect(checkPhoneLine(bare.line).checks[0]).toEqual({
       check: "public URL",
       ok: false,

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { configureChannelAccessWithAllowlist } from "./setup-group-access-configure.js";
 import type { ChannelAccessPolicy } from "./setup-group-access.js";
 
@@ -13,13 +13,13 @@ function createPrompter(params: { confirm: boolean; policy?: ChannelAccessPolicy
 }
 
 async function runConfigureChannelAccess<TResolved>(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prompter: ReturnType<typeof createPrompter>;
   label?: string;
   placeholder?: string;
-  setPolicy: (cfg: EasyConfig, policy: ChannelAccessPolicy) => EasyConfig;
-  resolveAllowlist: (params: { cfg: EasyConfig; entries: string[] }) => Promise<TResolved>;
-  applyAllowlist: (params: { cfg: EasyConfig; resolved: TResolved }) => EasyConfig;
+  setPolicy: (cfg: PlayerOneConfig, policy: ChannelAccessPolicy) => PlayerOneConfig;
+  resolveAllowlist: (params: { cfg: PlayerOneConfig; entries: string[] }) => Promise<TResolved>;
+  applyAllowlist: (params: { cfg: PlayerOneConfig; resolved: TResolved }) => PlayerOneConfig;
 }) {
   return await configureChannelAccessWithAllowlist({
     cfg: params.cfg,
@@ -38,11 +38,11 @@ async function runConfigureChannelAccess<TResolved>(params: {
 
 describe("configureChannelAccessWithAllowlist", () => {
   it("returns input config when user skips access configuration", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const prompter = createPrompter({ confirm: false });
-    const setPolicy = vi.fn((next: EasyConfig) => next);
+    const setPolicy = vi.fn((next: PlayerOneConfig) => next);
     const resolveAllowlist = vi.fn(async () => [] as string[]);
-    const applyAllowlist = vi.fn((params: { cfg: EasyConfig }) => params.cfg);
+    const applyAllowlist = vi.fn((params: { cfg: PlayerOneConfig }) => params.cfg);
 
     const next = await runConfigureChannelAccess({
       cfg,
@@ -59,19 +59,19 @@ describe("configureChannelAccessWithAllowlist", () => {
   });
 
   it("applies non-allowlist policy directly", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const prompter = createPrompter({
       confirm: true,
       policy: "open",
     });
     const setPolicy = vi.fn(
-      (next: EasyConfig, policy: ChannelAccessPolicy): EasyConfig => ({
+      (next: PlayerOneConfig, policy: ChannelAccessPolicy): PlayerOneConfig => ({
         ...next,
         channels: { discord: { groupPolicy: policy } },
       }),
     );
     const resolveAllowlist = vi.fn(async () => ["ignored"]);
-    const applyAllowlist = vi.fn((params: { cfg: EasyConfig }) => params.cfg);
+    const applyAllowlist = vi.fn((params: { cfg: PlayerOneConfig }) => params.cfg);
 
     const next = await runConfigureChannelAccess({
       cfg,
@@ -90,19 +90,19 @@ describe("configureChannelAccessWithAllowlist", () => {
   });
 
   it("supports allowlist policies without prompting for entries", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const prompter = createPrompter({
       confirm: true,
       policy: "allowlist",
     });
     const setPolicy = vi.fn(
-      (next: EasyConfig, policy: ChannelAccessPolicy): EasyConfig => ({
+      (next: PlayerOneConfig, policy: ChannelAccessPolicy): PlayerOneConfig => ({
         ...next,
         channels: { twitch: { groupPolicy: policy } },
       }),
     );
     const resolveAllowlist = vi.fn(async () => ["ignored"]);
-    const applyAllowlist = vi.fn((params: { cfg: EasyConfig }) => params.cfg);
+    const applyAllowlist = vi.fn((params: { cfg: PlayerOneConfig }) => params.cfg);
 
     const next = await configureChannelAccessWithAllowlist({
       cfg,
@@ -125,27 +125,27 @@ describe("configureChannelAccessWithAllowlist", () => {
   });
 
   it("resolves allowlist entries and applies them after forcing allowlist policy", async () => {
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const prompter = createPrompter({
       confirm: true,
       policy: "allowlist",
       text: "#general, #support",
     });
     const calls: string[] = [];
-    const setPolicy = vi.fn((next: EasyConfig, policy: ChannelAccessPolicy): EasyConfig => {
+    const setPolicy = vi.fn((next: PlayerOneConfig, policy: ChannelAccessPolicy): PlayerOneConfig => {
       calls.push("setPolicy");
       return {
         ...next,
         channels: { slack: { groupPolicy: policy } },
       };
     });
-    const resolveAllowlist = vi.fn(async (params: { cfg: EasyConfig; entries: string[] }) => {
+    const resolveAllowlist = vi.fn(async (params: { cfg: PlayerOneConfig; entries: string[] }) => {
       calls.push("resolve");
       expect(params.cfg).toBe(cfg);
       expect(params.entries).toEqual(["#general", "#support"]);
       return ["C1", "C2"];
     });
-    const applyAllowlist = vi.fn((params: { cfg: EasyConfig; resolved: string[] }) => {
+    const applyAllowlist = vi.fn((params: { cfg: PlayerOneConfig; resolved: string[] }) => {
       calls.push("apply");
       expect(params.cfg.channels?.slack?.groupPolicy).toBe("allowlist");
       return {

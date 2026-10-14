@@ -4,17 +4,17 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({
+vi.mock("player-one/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   createProject,
   createProjectSkill,
   setSessionProjectId,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import {
   createFlowdownLintTool,
   handleFlowdownLint,
@@ -86,19 +86,19 @@ beforeEach(() => {
   workspace = join(directory, "workspace");
   flowFile = join(workspace, "flows", "project-skill-lint", "FLOW.md");
   mkdirSync(join(workspace, "flows", "project-skill-lint"), { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = join(directory, "state");
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = join(directory, "state");
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "plugin.db"));
 });
 
 afterEach(() => {
   closeDb();
   setDbPathForTests(null);
-  closeEasyDb();
-  setEasyDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   rmSync(directory, { recursive: true, force: true });
 });
 describe("project-aware Flowdown skill linting", () => {

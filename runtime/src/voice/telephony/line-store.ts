@@ -14,7 +14,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { resolveEasyStateDir } from "../../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { normalizeControlRecipe, type PhoneLineControlRecipe } from "./control.js";
@@ -142,10 +142,10 @@ function phoneLinesDbPath(): string {
   }
   // Hermetic tests that do not point the store anywhere get an empty
   // in-memory db, never a developer's real registry.
-  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
+  if (process.env.VITEST || process.env.PLAYER_ONE_TEST_FAST === "1") {
     return ":memory:";
   }
-  return path.join(resolveEasyStateDir(), "phone-lines.db");
+  return path.join(resolvePlayerOneStateDir(), "phone-lines.db");
 }
 
 function migrate(db: DatabaseSync): void {

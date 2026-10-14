@@ -1,5 +1,5 @@
 import type { FinalizedMsgContext } from "../auto-reply/templating.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type {
   PluginHookInboundClaimContext,
   PluginHookInboundClaimEvent,
@@ -357,8 +357,8 @@ export function toInternalMessageReceivedContext(
 
 export function toInternalMessageTranscribedContext(
   canonical: CanonicalInboundMessageHookContext,
-  cfg: EasyConfig,
-): MessageTranscribedHookContext & { cfg: EasyConfig } {
+  cfg: PlayerOneConfig,
+): MessageTranscribedHookContext & { cfg: PlayerOneConfig } {
   const shared = toInternalInboundMessageHookContextBase(canonical);
   return {
     ...shared,
@@ -369,8 +369,8 @@ export function toInternalMessageTranscribedContext(
 
 export function toInternalMessagePreprocessedContext(
   canonical: CanonicalInboundMessageHookContext,
-  cfg: EasyConfig,
-): MessagePreprocessedHookContext & { cfg: EasyConfig } {
+  cfg: PlayerOneConfig,
+): MessagePreprocessedHookContext & { cfg: PlayerOneConfig } {
   const shared = toInternalInboundMessageHookContextBase(canonical);
   return {
     ...shared,

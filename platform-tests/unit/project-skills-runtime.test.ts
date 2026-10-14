@@ -4,15 +4,15 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("easy/plugin-sdk/system-entry", () => ({
+vi.mock("player-one/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   createProjectSkill,
   setProjectSkillVisibility,
 } from "../../runtime/src/plugin-sdk/projects.js";
-import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
+import { createProject, setSessionProjectId } from "player-one/plugin-sdk/projects";
 import { resolveSkillWithContext } from "../../runtime/src/agents/skills/resolution.js";
 import { searchSkills } from "../../runtime/src/agents/skills/sync.js";
 import { resolveSkillVisibility } from "../../runtime/src/agents/skills/visibility-resolve.js";
@@ -27,16 +27,16 @@ function body(name: string, marker: string): string {
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "project-skills-runtime-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = join(directory, "state");
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = join(directory, "state");
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   rmSync(directory, { recursive: true, force: true });
 });
 

@@ -8,7 +8,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { READ_SCOPE, resolveRequiredOperatorScopeForMethod } from "../gateway/method-scopes.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
 import { PENDING_PRESS_TTL_MS } from "./accept.js";
@@ -22,7 +22,7 @@ const UI_ID = "ui_abcdefghijklmnopqrst";
 function card(overrides: Partial<CardRecord> = {}): CardRecord {
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId: UI_ID,
     sessionKey: SESSION,
     projectId: null,
@@ -52,7 +52,7 @@ let clock: number;
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   migration.run({ db, log: { info() {}, warn() {} } });
   clock = 0;
   store = createUiInstancesStore({ db, now: () => clock });

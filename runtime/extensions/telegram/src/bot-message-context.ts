@@ -1,17 +1,17 @@
-import { resolveAckReaction } from "easy/plugin-sdk/agent-runtime";
+import { resolveAckReaction } from "player-one/plugin-sdk/agent-runtime";
 import {
   createStatusReactionController,
   shouldAckReaction as shouldAckReactionGate,
   type StatusReactionController,
-} from "easy/plugin-sdk/channel-feedback";
-import { logInboundDrop } from "easy/plugin-sdk/channel-inbound";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import type { TelegramDirectConfig, TelegramGroupConfig } from "easy/plugin-sdk/config-runtime";
-import { ensureConfiguredBindingRouteReady } from "easy/plugin-sdk/conversation-runtime";
-import { recordChannelActivity } from "easy/plugin-sdk/infra-runtime";
-import { deriveLastRoutePolicy } from "easy/plugin-sdk/routing";
-import { DEFAULT_ACCOUNT_ID, resolveThreadSessionKeys } from "easy/plugin-sdk/routing";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/channel-feedback";
+import { logInboundDrop } from "player-one/plugin-sdk/channel-inbound";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import type { TelegramDirectConfig, TelegramGroupConfig } from "player-one/plugin-sdk/config-runtime";
+import { ensureConfiguredBindingRouteReady } from "player-one/plugin-sdk/conversation-runtime";
+import { recordChannelActivity } from "player-one/plugin-sdk/infra-runtime";
+import { deriveLastRoutePolicy } from "player-one/plugin-sdk/routing";
+import { DEFAULT_ACCOUNT_ID, resolveThreadSessionKeys } from "player-one/plugin-sdk/routing";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 import { firstDefined, normalizeAllowFrom, normalizeDmAllowFromWithStore } from "./bot-access.js";
 import { resolveTelegramInboundBody } from "./bot-message-context.body.js";

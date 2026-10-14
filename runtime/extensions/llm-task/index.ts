@@ -1,11 +1,11 @@
-import { definePluginEntry, type AnyAgentTool, type EasyPluginApi } from "./api.js";
+import { definePluginEntry, type AnyAgentTool, type PlayerOnePluginApi } from "./api.js";
 import { createLlmTaskTool } from "./src/llm-task-tool.js";
 
 export default definePluginEntry({
   id: "llm-task",
   name: "LLM Task",
   description: "Optional tool for structured subtask execution",
-  register(api: EasyPluginApi) {
+  register(api: PlayerOnePluginApi) {
     api.registerTool(createLlmTaskTool(api) as unknown as AnyAgentTool, { optional: true });
   },
 });

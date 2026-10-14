@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig, PluginRuntime, RuntimeEnv } from "../../runtime-api.js";
+import type { PlayerOneConfig, PluginRuntime, RuntimeEnv } from "../../runtime-api.js";
 import type { MSTeamsMessageHandlerDeps } from "../monitor-handler.js";
 import { setMSTeamsRuntime } from "../runtime.js";
 import { createMSTeamsMessageHandler } from "./message-handler.js";
@@ -49,7 +49,7 @@ vi.mock("../reply-dispatcher.js", () => ({
   ),
 }));
 
-function createDeps(cfg: EasyConfig) {
+function createDeps(cfg: PlayerOneConfig) {
   const enqueueSystemEvent = vi.fn();
   setMSTeamsRuntime({
     logging: { shouldLogVerbose: () => false },
@@ -119,7 +119,7 @@ function dmActivity(text: string, extra: Record<string, unknown> = {}) {
   };
 }
 
-const OPEN_DMS = { channels: { msteams: { dmPolicy: "open", allowFrom: ["*"] } } } as EasyConfig;
+const OPEN_DMS = { channels: { msteams: { dmPolicy: "open", allowFrom: ["*"] } } } as PlayerOneConfig;
 
 describe("an allowed Teams message on its way to the agent", () => {
   beforeEach(() => {
@@ -149,7 +149,7 @@ describe("an allowed Teams message on its way to the agent", () => {
           requireMention: true,
         },
       },
-    } as EasyConfig);
+    } as PlayerOneConfig);
     const handler = createMSTeamsMessageHandler(deps);
 
     await handler(
@@ -207,7 +207,7 @@ describe("an allowed Teams message on its way to the agent", () => {
   });
 
   describe("in a channel", () => {
-    const CHANNEL_CFG = { channels: { msteams: { groupPolicy: "open", requireMention: false } } } as EasyConfig;
+    const CHANNEL_CFG = { channels: { msteams: { groupPolicy: "open", requireMention: false } } } as PlayerOneConfig;
     const channelActivity = (conversationId: string, id: string) =>
       dmActivity("status?", {
         id,
@@ -229,7 +229,7 @@ describe("an allowed Teams message on its way to the agent", () => {
     it("threads a reply under a top-level post when the reply style is thread, without claiming the post replies to anything", async () => {
       const { deps } = createDeps({
         channels: { msteams: { groupPolicy: "open", requireMention: false, replyStyle: "thread" } },
-      } as EasyConfig);
+      } as PlayerOneConfig);
       const handler = createMSTeamsMessageHandler(deps);
 
       await handler(channelActivity("19:room@thread.tacv2", "1700000000002"));
@@ -258,7 +258,7 @@ describe("an allowed Teams message on its way to the agent", () => {
       const { deps } = createDeps(OPEN_DMS);
       const handler = createMSTeamsMessageHandler(deps);
 
-      await handler(press({ easyButton: "opr:req-1:0" }));
+      await handler(press({ playerOneButton: "opr:req-1:0" }));
 
       expect(dispatched.calls).toHaveLength(1);
       const ctx = dispatched.calls[0]?.ctxPayload ?? {};
@@ -270,7 +270,7 @@ describe("an allowed Teams message on its way to the agent", () => {
     it("reaches the agent in a channel that requires a mention, the card being the bot's own", async () => {
       const { deps } = createDeps({
         channels: { msteams: { groupPolicy: "open", requireMention: true } },
-      } as EasyConfig);
+      } as PlayerOneConfig);
       const handler = createMSTeamsMessageHandler(deps);
 
       await handler(
@@ -291,11 +291,11 @@ describe("an allowed Teams message on its way to the agent", () => {
       const { deps } = createDeps(OPEN_DMS);
       const handler = createMSTeamsMessageHandler(deps);
 
-      await handler(dmActivity("hello", { value: { easyButton: "opr:req-1:0" } }) as never);
+      await handler(dmActivity("hello", { value: { playerOneButton: "opr:req-1:0" } }) as never);
       expect(dispatched.calls[0]?.ctxPayload.RawBody).toBe("hello");
       expect(dispatched.calls[0]?.ctxPayload.PressedMessageId).toBeUndefined();
 
-      await handler(press({ easyPollId: "poll-1", choices: "0" }));
+      await handler(press({ playerOnePollId: "poll-1", choices: "0" }));
       expect(dispatched.calls).toHaveLength(1);
     });
   });

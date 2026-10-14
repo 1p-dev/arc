@@ -1,9 +1,9 @@
-// The headless node host is untouched by the Easy Rider work.
+// The headless node host is untouched by the Sidekick work.
 //
 // A node that declares `system.run` and not `shell.run` still goes through
 // `system.run.prepare` and then `system.run` with an argv, and never sends the
 // new shell fields. This is the pin for that promise (gateway item 1 of
-// planning/easy-rider/FULL-ACCESS.md: "The headless node host path is
+// planning/sidekick/FULL-ACCESS.md: "The headless node host path is
 // unchanged"), because the two paths now start from the same call.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -93,7 +93,7 @@ describe("host=node against a headless node host", () => {
     expect(result.content[0].type === "text" && result.content[0].text).toBe("ok\n");
   });
 
-  it("refuses a Vault reference in env, which only an Easy Rider computer may take", async () => {
+  it("refuses a Vault reference in env, which only a Sidekick computer may take", async () => {
     mocks.listNodes.mockResolvedValue([HEADLESS]);
     await expect(
       executeNodeHostCommand(
@@ -113,11 +113,11 @@ describe("host=node against a headless node host", () => {
   });
 });
 
-describe("host=node against an Easy Rider computer", () => {
+describe("host=node against a Sidekick computer", () => {
   it("takes the shell path instead, with no prepare step", async () => {
     mocks.listNodes.mockResolvedValue([
       {
-        nodeId: "rider-1",
+        nodeId: "sidekick-1",
         displayName: "Frank's PC",
         platform: "windows",
         connected: true,
@@ -149,13 +149,13 @@ describe("host=node against an Easy Rider computer", () => {
 
 describe("a Vault reference in env, through the exec tool", () => {
   // The guard that owns this message (#422) used to run before the host was
-  // known. It now runs after, so that an Easy Rider computer -- the one host
+  // known. It now runs after, so that a Sidekick computer -- the one host
   // that substitutes environment values itself -- can take a reference. Every
   // other host, node hosts included, must still get the same refusal, word for
   // word, and must never dispatch.
   const EXPECTED =
     "exec denied: the env parameter does not resolve Vault references, so 'TOKEN' would reach the command as literal text. " +
-    "Pass it through the command instead: easy-vault env TOKEN=vault:{11111111-2222-3333-4444-555555555555} -- <command>.";
+    "Pass it through the command instead: player-one-vault env TOKEN=vault:{11111111-2222-3333-4444-555555555555} -- <command>.";
 
   it("refuses verbatim for a headless node host", async () => {
     mocks.listNodes.mockResolvedValue([HEADLESS]);

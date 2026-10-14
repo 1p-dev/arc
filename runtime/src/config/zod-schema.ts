@@ -218,7 +218,7 @@ const McpConfigSchema = z
   .strict()
   .optional();
 
-export const EasySchema = z
+export const PlayerOneSchema = z
   .object({
     $schema: z.string().optional(),
     meta: z

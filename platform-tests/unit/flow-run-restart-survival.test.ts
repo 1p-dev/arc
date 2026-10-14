@@ -34,7 +34,7 @@ import * as nodeOs from "node:os";
 // run is what the real artifact's exit does (settleArtifactExit0 -> completed
 // when no waits remain), so the pin can assert on the run rather than on a spy.
 const spawned = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>> }));
-vi.mock("../../runtime/src/gateway/easy-registrations/runtime/resumeRunner.js", () => ({
+vi.mock("../../runtime/src/gateway/player-one-registrations/runtime/resumeRunner.js", () => ({
   resumeArtifactRun: vi.fn(async (params: Record<string, unknown>) => {
     spawned.calls.push(params);
     const { applyTransition } = await import("../../runtime/src/flowdown/store/runs.js");
@@ -56,8 +56,8 @@ vi.mock("../../runtime/src/gateway/easy-registrations/runtime/resumeRunner.js", 
 import {
   setOrchestrationDbPathForTests as setDbPathForTests,
   closeOrchestrationDb as closeDb,
-} from "../../runtime/src/easy-db/orchestration-store.js";
-import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
 import { createRun, applyTransition, getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
 import { createWait, getWait, markMatched, listOpenWaits } from "../../runtime/src/flowdown/runtime/run-waits.js";
 import { createAsk, markCompleted as markAskCompleted } from "../../runtime/src/flowdown/runtime/pending-asks.js";
@@ -65,7 +65,7 @@ import { getInternalBus, publishEvent } from "../../runtime/src/flowdown/runtime
 import {
   startDispatcher,
   stopDispatcher,
-} from "../../runtime/src/gateway/easy-registrations/runtime/dispatcher.js";
+} from "../../runtime/src/gateway/player-one-registrations/runtime/dispatcher.js";
 import {
   scheduleFlowRunRehydrationAfterBoot,
   resetFlowRunRehydrationGateForTests,

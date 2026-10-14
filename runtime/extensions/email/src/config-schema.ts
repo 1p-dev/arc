@@ -253,7 +253,7 @@ export const EmailChannelShellSchema = z.object({
   accounts: z.record(z.string().min(1), z.unknown()),
 });
 
-export const OpenClawConfigSliceSchema = z.object({
+export const PlayerOneConfigSliceSchema = z.object({
   channels: z
     .object({
       email: EmailChannelConfigSchema.optional(),

@@ -1962,7 +1962,7 @@ async function persistResolvedSessionEntry(params: {
     // every one of them stopped the readiness probe too. The upsert is a single
     // `INSERT ... ON CONFLICT DO UPDATE`, so it takes the lock as its first act
     // and has written nothing when it fails busy -- the retry contract in
-    // `easy-db/write-slot.ts` holds. Every caller of this chokepoint is already
+    // `player-one-db/write-slot.ts` holds. Every caller of this chokepoint is already
     // inside the session-store lock and already awaits, so the wait costs
     // nothing it was not already paying.
     await runSessionsDbWrite(() => dbUpsertEntry(params.storePath, params.resolved.normalizedKey, normalized));
@@ -2098,7 +2098,7 @@ export type SetSessionStoreTitleParams = {
 
 /**
  * Provenance-guarded title authority write. The sessions.db row is written
- * first under the store lock, then mirrored to easy.db. A mirror failure
+ * first under the store lock, then mirrored to 1p.db. A mirror failure
  * restores the exact authority snapshot before the error is returned.
  */
 export async function setSessionStoreTitle(params: SetSessionStoreTitleParams): Promise<SessionTitleWriteResult> {

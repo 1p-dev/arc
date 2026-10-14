@@ -19,17 +19,17 @@ describe("captureSubagentCompletionReply", () => {
   let captureSubagentCompletionReply: (typeof import("./subagent-announce.js"))["captureSubagentCompletionReply"];
 
   beforeAll(async () => {
-    previousFastTestEnv = process.env.EASY_TEST_FAST;
-    process.env.EASY_TEST_FAST = "1";
+    previousFastTestEnv = process.env.PLAYER_ONE_TEST_FAST;
+    process.env.PLAYER_ONE_TEST_FAST = "1";
     ({ captureSubagentCompletionReply } = await import("./subagent-announce.js"));
   });
 
   afterAll(() => {
     if (previousFastTestEnv === undefined) {
-      delete process.env.EASY_TEST_FAST;
+      delete process.env.PLAYER_ONE_TEST_FAST;
       return;
     }
-    process.env.EASY_TEST_FAST = previousFastTestEnv;
+    process.env.PLAYER_ONE_TEST_FAST = previousFastTestEnv;
   });
 
   beforeEach(() => {

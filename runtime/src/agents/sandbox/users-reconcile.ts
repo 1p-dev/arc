@@ -3,7 +3,7 @@
  *
  * On k8s tenants the container's writable overlay is wiped on EVERY pod roll:
  * the oc-<agentId> Unix users, their homes, /etc/ssh drop-ins and
- * authorized_keys all vanish while the agents' config entries (openclaw.json,
+ * authorized_keys all vanish while the agents' config entries (1p.json,
  * on the PVC) survive -- so every sandboxed agent's SSH jail is broken until
  * someone re-provisions it (hardening audit HIGH #1). This sweep closes that
  * gap: every boot, for each sandboxed agent in agents.list, re-run the
@@ -12,8 +12,8 @@
  * Category 1 gating (reconciliation of EPHEMERAL state): runs every boot,
  * singleton-gated so the ~6 plugin register() contexts fire it once per
  * process. Cheap no-op when the user already exists (bare metal): useradd is
- * skipped, the identity key in ~/.openclaw/sandbox-keys (PVC) is REUSED --
- * never regenerated -- so the identityFile configured in openclaw.json stays
+ * skipped, the identity key in ~/.1p/sandbox-keys (PVC) is REUSED --
+ * never regenerated -- so the identityFile configured in 1p.json stays
  * valid across re-provisions. Since #669 the CLI short-circuits that converged
  * case outright, on an OVERLAY-side artefact check, and this sweep waits for
  * the boot window to clear before it starts: it is every-boot work, but it is
@@ -28,7 +28,7 @@
 import { execFile as execFileCb } from "child_process";
 import * as fs from "fs/promises";
 import { promisify } from "util";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { waitForBootWindowToClear, type BootWindowOptions, type BootWindowWait } from "../../infra/boot-window.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -45,7 +45,7 @@ type AgentEntry = {
 
 /** Sandboxed agent ids from agents.list, by the shared classifier. */
 async function listSandboxedAgentIds(): Promise<string[]> {
-  const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
+  const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
   const config = composeAgentsIntoConfig(JSON.parse(raw));
   const list: AgentEntry[] = Array.isArray(config?.agents?.list) ? config.agents.list : [];
   return (
@@ -66,7 +66,7 @@ async function listSandboxedAgentIds(): Promise<string[]> {
  * agent for nothing. Idempotent, so the cost is boot latency rather than
  * damage, which is exactly why it would never be noticed.
  */
-const gate = resolveGlobalSingleton(Symbol.for("easy.agents.sandbox-users-reconciled"), () => ({
+const gate = resolveGlobalSingleton(Symbol.for("player-one.agents.sandbox-users-reconciled"), () => ({
   done: false,
   scheduled: false,
 })) as { done: boolean; scheduled?: boolean };
@@ -118,7 +118,7 @@ export async function scheduleSandboxUsersReconcileAfterBoot(
 /** The shipped `agent create` call: one sudo per sandboxed agent. */
 async function ensureAgentViaCli(agentId: string): Promise<void> {
   // Idempotent: existing user/home/keys are kept, missing artifacts are
-  // recreated. --no-register leaves openclaw.json alone (it is already
+  // recreated. --no-register leaves 1p.json alone (it is already
   // the source we read the agent from).
   await execFile("sudo", ["-n", SANDBOX_AGENT_CLI, "agent", "create", agentId, "--no-register"], { timeout: 60_000 });
 }

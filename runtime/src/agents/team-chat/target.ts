@@ -1,5 +1,5 @@
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import {
@@ -34,7 +34,7 @@ export type AgentChatTarget = {
 };
 
 export type AgentChatToolContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   requesterAgentId: string;
   requesterSessionKey: string;
   a2aPolicy: ReturnType<typeof createAgentToAgentPolicy>;
@@ -51,8 +51,8 @@ type GatewayCaller = typeof callGateway;
 export function resolveAgentChatToolContext(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
-  config?: EasyConfig;
-  loadConfig?: () => EasyConfig;
+  config?: PlayerOneConfig;
+  loadConfig?: () => PlayerOneConfig;
   loadSessionEntry?: typeof loadSessionEntry;
 }): AgentChatToolContext {
   const sessionContext = resolveSessionToolContext({
@@ -108,7 +108,7 @@ export function checkAgentChatRequesterAccess(
  * is a loop (v0.3.280 shakedown). It is named as listed, with the roster's own
  * reason.
  */
-function describeUnreachableTarget(cfg: EasyConfig, targetAgentId: string): string {
+function describeUnreachableTarget(cfg: PlayerOneConfig, targetAgentId: string): string {
   const systemReason = systemAgentDispatchBlock(targetAgentId);
   if (!systemReason && !isRegisteredAgentId(cfg, targetAgentId)) {
     return `Unknown agent "${targetAgentId}". Use oc_agents_list to discover valid targets.`;
@@ -338,8 +338,8 @@ export type AgentChatRuntimeOptions = {
    */
   operatorDeviceTurn?: OperatorDeviceTurn;
   sandboxed?: boolean;
-  config?: EasyConfig;
-  loadConfig?: () => EasyConfig;
+  config?: PlayerOneConfig;
+  loadConfig?: () => PlayerOneConfig;
   loadSessionEntry?: typeof loadSessionEntry;
   callGateway?: GatewayCaller;
 };

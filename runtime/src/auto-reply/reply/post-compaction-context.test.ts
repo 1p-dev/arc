@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { readPostCompactionContext } from "./post-compaction-context.js";
 
 describe("readPostCompactionContext", () => {
@@ -24,7 +24,7 @@ describe("readPostCompactionContext", () => {
           compaction: { postCompactionSections },
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     const result = await readPostCompactionContext(tmpDir, cfg);
     expect(result).not.toBeNull();
     expect(result).toContain("Do startup things");
@@ -217,7 +217,7 @@ Never modify memory/YYYY-MM-DD.md destructively.
     fs.writeFileSync(path.join(tmpDir, "AGENTS.md"), content);
     const cfg = {
       agents: { defaults: { timeFormat: "12" } },
-    } as EasyConfig;
+    } as PlayerOneConfig;
     // 2026-03-03 14:00 UTC = 2026-03-03 09:00 EST
     const nowMs = Date.UTC(2026, 2, 3, 14, 0, 0);
     const result = await readPostCompactionContext(tmpDir, cfg, nowMs, "America/New_York");
@@ -248,7 +248,7 @@ Read WORKFLOW.md on startup.
     const previousTz = process.env.TZ;
     // 2026-03-03T14:00Z: Wed 4 Mar 03:00 in Auckland, Tue 3 Mar 08:00 in Chicago.
     const nowMs = Date.UTC(2026, 2, 3, 14, 0, 0);
-    const cfg = { agents: { defaults: { userTimezone: "America/New_York", timeFormat: "12" } } } as EasyConfig;
+    const cfg = { agents: { defaults: { userTimezone: "America/New_York", timeFormat: "12" } } } as PlayerOneConfig;
 
     beforeEach(() => {
       process.env.TZ = "America/Chicago";
@@ -302,7 +302,7 @@ Read WORKFLOW.md on startup.
             compaction: { postCompactionSections: ["Critical Rules"] },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       const result = await readPostCompactionContext(tmpDir, cfg);
       expect(result).not.toBeNull();
       expect(result).toContain("Critical Rules");
@@ -321,7 +321,7 @@ Read WORKFLOW.md on startup.
             compaction: { postCompactionSections: ["Onboarding", "Safety"] },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       const result = await readPostCompactionContext(tmpDir, cfg);
       expect(result).not.toBeNull();
       expect(result).toContain("Onboard things");
@@ -338,7 +338,7 @@ Read WORKFLOW.md on startup.
             compaction: { postCompactionSections: [] },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       const result = await readPostCompactionContext(tmpDir, cfg);
       // Empty array = opt-out: no post-compaction context injection
       expect(result).toBeNull();
@@ -353,7 +353,7 @@ Read WORKFLOW.md on startup.
             compaction: { postCompactionSections: ["Nonexistent Section"] },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       const result = await readPostCompactionContext(tmpDir, cfg);
       expect(result).toBeNull();
     });
@@ -370,7 +370,7 @@ Read WORKFLOW.md on startup.
             compaction: { postCompactionSections: ["Boot Sequence"] },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       const result = await readPostCompactionContext(tmpDir, cfg);
       expect(result).not.toBeNull();
       // Must not reference the hardcoded default section name
@@ -407,7 +407,7 @@ Read WORKFLOW.md on startup.
             compaction: { postCompactionSections: ["workflow init"] },
           },
         },
-      } as EasyConfig;
+      } as PlayerOneConfig;
       const result = await readPostCompactionContext(tmpDir, cfg);
       expect(result).not.toBeNull();
       expect(result).toContain("Init things");

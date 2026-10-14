@@ -8,7 +8,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { MAX_ARCHIVE_ENTRIES } from "./manifest.js";
 
 const limit = () =>
-  resolveGlobalSingleton<{ maxEntries: number }>(Symbol.for("easy.backup.import-archive.limits"), () => ({
+  resolveGlobalSingleton<{ maxEntries: number }>(Symbol.for("player-one.backup.import-archive.limits"), () => ({
     maxEntries: MAX_ARCHIVE_ENTRIES,
   }));
 

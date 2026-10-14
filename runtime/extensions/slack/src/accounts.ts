@@ -4,8 +4,8 @@ import {
   normalizeAccountId,
   normalizeChatType,
   resolveMergedAccountConfig,
-  type EasyConfig,
-} from "easy/plugin-sdk/account-resolution";
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/account-resolution";
 import type { SlackAccountSurfaceFields } from "./account-surface-fields.js";
 import type { SlackAccountConfig } from "./runtime-api.js";
 import { resolveSlackAppToken, resolveSlackBotToken, resolveSlackUserToken } from "./token.js";
@@ -29,7 +29,7 @@ const { listAccountIds, resolveDefaultAccountId } = createAccountListHelpers("sl
 export const listSlackAccountIds = listAccountIds;
 export const resolveDefaultSlackAccountId = resolveDefaultAccountId;
 
-export function mergeSlackAccountConfig(cfg: EasyConfig, accountId: string): SlackAccountConfig {
+export function mergeSlackAccountConfig(cfg: PlayerOneConfig, accountId: string): SlackAccountConfig {
   return resolveMergedAccountConfig<SlackAccountConfig>({
     channelConfig: cfg.channels?.slack as SlackAccountConfig | undefined,
     accounts: cfg.channels?.slack?.accounts as Record<string, Partial<SlackAccountConfig>> | undefined,
@@ -37,7 +37,7 @@ export function mergeSlackAccountConfig(cfg: EasyConfig, accountId: string): Sla
   });
 }
 
-export function resolveSlackAccount(params: { cfg: EasyConfig; accountId?: string | null }): ResolvedSlackAccount {
+export function resolveSlackAccount(params: { cfg: PlayerOneConfig; accountId?: string | null }): ResolvedSlackAccount {
   const accountId = normalizeAccountId(params.accountId);
   const baseEnabled = params.cfg.channels?.slack?.enabled !== false;
   const merged = mergeSlackAccountConfig(params.cfg, accountId);
@@ -90,7 +90,7 @@ export function resolveSlackAccount(params: { cfg: EasyConfig; accountId?: strin
   };
 }
 
-export function listEnabledSlackAccounts(cfg: EasyConfig): ResolvedSlackAccount[] {
+export function listEnabledSlackAccounts(cfg: PlayerOneConfig): ResolvedSlackAccount[] {
   return listSlackAccountIds(cfg)
     .map((accountId) => resolveSlackAccount({ cfg, accountId }))
     .filter((account) => account.enabled);

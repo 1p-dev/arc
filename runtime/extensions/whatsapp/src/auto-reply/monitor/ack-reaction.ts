@@ -1,6 +1,6 @@
-import { shouldAckReactionForWhatsApp } from "easy/plugin-sdk/channel-feedback";
-import type { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+import { shouldAckReactionForWhatsApp } from "player-one/plugin-sdk/channel-feedback";
+import type { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { sendReactionWhatsApp } from "../../send.js";
 import { formatError } from "../../session.js";
 import type { WebInboundMsg } from "../types.js";

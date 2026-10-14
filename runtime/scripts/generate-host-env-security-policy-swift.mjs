@@ -15,7 +15,7 @@ if (checkOnly && args.has("--write")) {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
 const policyPath = path.join(repoRoot, "src", "infra", "host-env-security-policy.json");
-const outputPath = path.join(repoRoot, "apps", "macos", "Sources", "OpenClaw", "HostEnvSecurityPolicy.generated.swift");
+const outputPath = path.join(repoRoot, "apps", "macos", "Sources", "Player One", "HostEnvSecurityPolicy.generated.swift");
 
 /** @type {{blockedKeys: string[]; blockedOverrideKeys?: string[]; blockedOverridePrefixes?: string[]; blockedPrefixes: string[]}} */
 const policy = JSON.parse(fs.readFileSync(policyPath, "utf8"));

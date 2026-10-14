@@ -38,17 +38,17 @@ describe("appendBootSystemEntry", () => {
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "oc-boot-notice-"));
-    previousConfigPath = process.env.EASY_CONFIG_PATH;
-    process.env.EASY_CONFIG_PATH = path.join(dir, "openclaw.json");
-    fs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify({ agents: { list: [] } }));
+    previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_CONFIG_PATH = path.join(dir, "1p.json");
+    fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, JSON.stringify({ agents: { list: [] } }));
     mocks.mainSessionKey = "agent:main:main";
   });
 
   afterEach(() => {
     if (previousConfigPath === undefined) {
-      delete process.env.EASY_CONFIG_PATH;
+      delete process.env.PLAYER_ONE_CONFIG_PATH;
     } else {
-      process.env.EASY_CONFIG_PATH = previousConfigPath;
+      process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
     }
     fs.rmSync(dir, { recursive: true, force: true });
   });

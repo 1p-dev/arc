@@ -32,8 +32,8 @@ vi.mock("../../config/sessions.js", () => ({
   },
 }));
 
-vi.mock("../../infra/easy-root.js", () => ({
-  resolveEasyPackageRoot: async () => "/tmp/openclaw",
+vi.mock("../../infra/player-one-root.js", () => ({
+  resolvePlayerOnePackageRoot: async () => "/tmp/player-one",
 }));
 
 vi.mock("../../infra/restart-sentinel.js", async (importOriginal) => {

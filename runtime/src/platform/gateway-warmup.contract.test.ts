@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveEasyDistDir } from "./dist-path.js";
+import { resolvePlayerOneDistDir } from "./dist-path.js";
 import {
   diffJitiCache,
   ensureGatewayWarmup,
@@ -23,7 +23,7 @@ import {
  *
  * What is deliberately NOT exercised here: the ready branch. It writes
  * `/tmp/gateway-ready` and `/tmp/gateway-ready.json`, which are a contract with
- * `easy-auth-http.ts` and the Dockerfile health probe and are deliberately NOT
+ * `player-one-auth-http.ts` and the Dockerfile health probe and are deliberately NOT
  * state-dir paths -- so a test that reached that branch would clobber the real
  * marker on whatever machine ran it. The OWNERSHIP GUARD that stands in front
  * of it is pinned instead, on both functions, which is the assertion that keeps
@@ -37,49 +37,49 @@ function fakeApi(isGateway: boolean | undefined) {
   } as never;
 }
 
-describe("resolveEasyDistDir", () => {
+describe("resolvePlayerOneDistDir", () => {
   it("prefers the `easy` package and never asks for `openclaw` when it resolves", () => {
     const asked: string[] = [];
-    const dir = resolveEasyDistDir((name) => {
+    const dir = resolvePlayerOneDistDir((name) => {
       asked.push(name);
-      return "/srv/app/node_modules/easy/dist/index.js";
+      return "/srv/app/node_modules/player-one/dist/index.js";
     });
     expect(asked).toEqual(["easy"]);
-    expect(dir).toBe("/srv/app/node_modules/easy/dist");
+    expect(dir).toBe("/srv/app/node_modules/player-one/dist");
   });
 
   it("falls back to `openclaw` for an image built before the rename", () => {
     const asked: string[] = [];
-    const dir = resolveEasyDistDir((name) => {
+    const dir = resolvePlayerOneDistDir((name) => {
       asked.push(name);
       if (name === "easy") {
         throw new Error("not found");
       }
-      return "/srv/app/node_modules/openclaw/dist/index.js";
+      return "/srv/app/node_modules/player-one/dist/index.js";
     });
     expect(asked).toEqual(["easy", "openclaw"]);
-    expect(dir).toBe("/srv/app/node_modules/openclaw/dist");
+    expect(dir).toBe("/srv/app/node_modules/player-one/dist");
   });
 
   it("falls back to the process entry point when no package name resolves", () => {
-    const dir = resolveEasyDistDir(() => {
+    const dir = resolvePlayerOneDistDir(() => {
       throw new Error("not found");
-    }, "/opt/easy/dist/openclaw.mjs");
-    expect(dir).toBe("/opt/easy/dist");
+    }, "/opt/player-one/dist/1p.mjs");
+    expect(dir).toBe("/opt/player-one/dist");
   });
 
   it("appends dist/ when the entry does not already sit in one", () => {
     // The rule that makes a native install work: an entry beside the package
     // root means dist is a child, not the directory itself.
-    const dir = resolveEasyDistDir(() => {
+    const dir = resolvePlayerOneDistDir(() => {
       throw new Error("not found");
-    }, "/opt/easy/openclaw.mjs");
-    expect(dir).toBe("/opt/easy/dist");
+    }, "/opt/player-one/1p.mjs");
+    expect(dir).toBe("/opt/player-one/dist");
   });
 
   it("falls back to the Docker path when there is no entry point either", () => {
     expect(
-      resolveEasyDistDir(() => {
+      resolvePlayerOneDistDir(() => {
         throw new Error("not found");
       }),
     ).toBe("/app/dist");
@@ -87,15 +87,15 @@ describe("resolveEasyDistDir", () => {
 
   it("uses win32 path semantics for a Windows entry, and posix for everything else", () => {
     expect(
-      resolveEasyDistDir(() => {
+      resolvePlayerOneDistDir(() => {
         throw new Error("no");
-      }, "C:\\easy\\dist\\openclaw.mjs"),
+      }, "C:\\easy\\dist\\1p.mjs"),
     ).toBe("C:\\easy\\dist");
     expect(
-      resolveEasyDistDir(() => {
+      resolvePlayerOneDistDir(() => {
         throw new Error("no");
-      }, "/opt/easy/dist/openclaw.mjs"),
-    ).toBe("/opt/easy/dist");
+      }, "/opt/player-one/dist/1p.mjs"),
+    ).toBe("/opt/player-one/dist");
   });
 });
 

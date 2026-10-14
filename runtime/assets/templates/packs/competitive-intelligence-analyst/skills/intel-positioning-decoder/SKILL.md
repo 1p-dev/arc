@@ -2,7 +2,7 @@
 name: intel-positioning-decoder
 parent: intel-core
 description: "Reverse-engineer a rival's real ICP, GTM motion, and strategic bet from their marketing surfaces — and read the silences, not just the claims."
-metadata: {"easy": {"emoji": "🎯", "always": false}}
+metadata: {"player-one": {"emoji": "🎯", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -9,7 +9,7 @@ import { uniqueSortedStrings } from "./testkit.js";
 
 // The provider CONTRACT registry holds plugins that own a connectable provider
 // type. A bundled plugin whose manifest declares only curated-catalogue
-// suppression hooks (easy-models) is force-added by the loader on the
+// suppression hooks (player-one-models) is force-added by the loader on the
 // "declares providers" fact and belongs in the compat allow-list below, but it
 // owns no provider to hold to the contract -- see catalogue-hook-providers.ts.
 function resolveBundledManifestProviderPluginIds() {
@@ -21,7 +21,7 @@ function resolveBundledManifestProviderPluginIds() {
 }
 
 // The loader's own selection keys on the other fact: a BUNDLED plugin whose
-// manifest DECLARES providers is force-added, which is what lets easy-models'
+// manifest DECLARES providers is force-added, which is what lets player-one-models'
 // curated catalogues prune with no plugins.allow entry.
 function resolveBundledManifestProviderDeclaringPluginIds() {
   return uniqueSortedStrings(

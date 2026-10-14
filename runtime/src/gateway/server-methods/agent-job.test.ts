@@ -43,11 +43,11 @@ describe("agent run lifecycle registry", () => {
   it("reports a terminal error immediately, inside its retry grace", () => {
     const runId = freshRunId("error");
     lifecycle(runId, { phase: "start", startedAt: 10 });
-    lifecycle(runId, { phase: "error", endedAt: 20, error: 'No API key found for provider "easy-dev-fake".' });
+    lifecycle(runId, { phase: "error", endedAt: 20, error: 'No API key found for provider "player-one-dev-fake".' });
 
     const outcome = readAgentRunTerminalOutcome(runId);
     expect(outcome?.status).toBe("error");
-    expect(outcome?.error).toContain("easy-dev-fake");
+    expect(outcome?.error).toContain("player-one-dev-fake");
 
     // ...and it is still there once the grace has elapsed and the snapshot has
     // moved from the parked map into the cache. A reader must not see the

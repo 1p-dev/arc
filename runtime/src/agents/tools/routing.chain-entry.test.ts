@@ -8,8 +8,8 @@
 import { describe, expect, it } from "vitest";
 import { chainEffortWarnings, normalizeChainEntries } from "./routing.js";
 
-const A = "easy-dev-fake/echo-32k";
-const B = "easy-dev-fake/echo-64k";
+const A = "player-one-dev-fake/echo-32k";
+const B = "player-one-dev-fake/echo-64k";
 
 describe("normalizeChainEntries", () => {
   it("writes each entry the way the editor does", () => {
@@ -25,8 +25,8 @@ describe("normalizeChainEntries", () => {
   // chain coming back would read as a write that had succeeded.
   it("renders a non-string entry rather than dropping it", () => {
     expect(normalizeChainEntries([{ model: A }, [A], 7, true, undefined, A])).toEqual([
-      '{"model":"easy-dev-fake/echo-32k"}',
-      '["easy-dev-fake/echo-32k"]',
+      '{"model":"player-one-dev-fake/echo-32k"}',
+      '["player-one-dev-fake/echo-32k"]',
       "7",
       "true",
       A,

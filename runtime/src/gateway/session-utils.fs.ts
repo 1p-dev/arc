@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { deriveSessionTotalTokens, hasNonzeroUsage, normalizeUsage } from "../agents/usage.js";
 import { relativeWithin } from "../canon/paths.js";
-import { resolveEasyConfigHome } from "../canon/paths.js";
+import { resolvePlayerOneConfigHome } from "../canon/paths.js";
 import {
   formatSessionArchiveTimestamp,
   parseSessionArchiveTimestamp,
@@ -84,14 +84,14 @@ function setCachedSessionTitleFields(cacheKey: string, stat: fs.Stats, value: Se
   }
 }
 
-export function attachEasyTranscriptMeta(message: unknown, meta: Record<string, unknown>): unknown {
+export function attachPlayerOneTranscriptMeta(message: unknown, meta: Record<string, unknown>): unknown {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return message;
   }
   const record = message as Record<string, unknown>;
   const existing =
-    record.__openclaw && typeof record.__openclaw === "object" && !Array.isArray(record.__openclaw)
-      ? (record.__openclaw as Record<string, unknown>)
+    record.__playerOne && typeof record.__playerOne === "object" && !Array.isArray(record.__playerOne)
+      ? (record.__playerOne as Record<string, unknown>)
       : {};
   const clientMessageId = readClientMessageId(record);
   const replyToMessage = readReplyToMessageFlag(record);
@@ -102,7 +102,7 @@ export function attachEasyTranscriptMeta(message: unknown, meta: Record<string, 
   delete projected.uiResponse;
   return {
     ...projected,
-    __openclaw: {
+    __playerOne: {
       ...existing,
       ...(clientMessageId ? { clientMessageId } : {}),
       ...(replyToMessage ? { replyToMessage: true } : {}),
@@ -233,11 +233,11 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
     st.sawConversation = true;
     st.messageSeq += 1;
     // Surface a system entry (errors, limits, restarts, notices) under
-    // __openclaw.kind so the UI can render it as a system notice rather than
+    // __playerOne.kind so the UI can render it as a system notice rather than
     // a normal user bubble. See sessions/system-entry.ts.
-    const systemMeta = normalizeSystemEntryMeta((parsed.message as Record<string, unknown>).openclawSystem);
+    const systemMeta = normalizeSystemEntryMeta((parsed.message as Record<string, unknown>).playerOneSystem);
     st.messages.push(
-      attachEasyTranscriptMeta(parsed.message, {
+      attachPlayerOneTranscriptMeta(parsed.message, {
         ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
         seq: st.messageSeq,
         ...(systemMeta ? { kind: "system", system: systemMeta } : {}),
@@ -268,7 +268,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
       timestamp,
       ...(inputProvenance ? { provenance: inputProvenance } : {}),
       ...(teamChat ? { teamChat } : {}),
-      __openclaw: {
+      __playerOne: {
         id: typeof parsed.id === "string" ? parsed.id : undefined,
         seq: st.messageSeq,
         ...(clientMessageId ? { clientMessageId } : {}),
@@ -289,7 +289,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
       role: "system",
       content: [{ type: "text", text: "Compaction" }],
       timestamp,
-      __openclaw: {
+      __playerOne: {
         kind: "compaction",
         id: typeof parsed.id === "string" ? parsed.id : undefined,
         seq: st.messageSeq,
@@ -335,9 +335,9 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
       // second squiggle would just duplicate it. Display-only: the folded
       // divider's record keeps its seq slot.
       const prev = st.messages[st.messages.length - 1] as
-        | { __openclaw?: { kind?: string; thinkingLevel?: string } }
+        | { __playerOne?: { kind?: string; thinkingLevel?: string } }
         | undefined;
-      if (prev?.__openclaw?.kind === "thinking_level_change") {
+      if (prev?.__playerOne?.kind === "thinking_level_change") {
         st.messages.pop();
       }
       st.messages.push({
@@ -349,7 +349,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
           },
         ],
         timestamp,
-        __openclaw: {
+        __playerOne: {
           kind: "model_change",
           id: typeof parsed.id === "string" ? parsed.id : undefined,
           seq: st.messageSeq,
@@ -393,12 +393,12 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
       const prev = st.messages[st.messages.length - 1] as
         | {
             content?: Array<{ type?: string; text?: string }>;
-            __openclaw?: { kind?: string; provider?: string; modelId?: string } & Record<string, unknown>;
+            __playerOne?: { kind?: string; provider?: string; modelId?: string } & Record<string, unknown>;
           }
         | undefined;
-      if (prev?.__openclaw?.kind === "model_change") {
-        prev.__openclaw.thinkingLevel = thinkingMarker;
-        const label = prev.__openclaw.modelId ?? prev.__openclaw.provider;
+      if (prev?.__playerOne?.kind === "model_change") {
+        prev.__playerOne.thinkingLevel = thinkingMarker;
+        const label = prev.__playerOne.modelId ?? prev.__playerOne.provider;
         if (prev.content?.[0]?.type === "text") {
           prev.content[0].text = modelSwitchText(label, thinkingMarker);
         }
@@ -410,7 +410,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
         role: "system",
         content: [{ type: "text", text: `Effort → ${thinkingMarker}` }],
         timestamp,
-        __openclaw: {
+        __playerOne: {
           kind: "thinking_level_change",
           id: typeof parsed.id === "string" ? parsed.id : undefined,
           seq: st.messageSeq,
@@ -526,7 +526,7 @@ export function resolveSessionTranscriptCandidates(
     }
   }
 
-  const legacyDir = path.join(resolveEasyConfigHome(), "sessions");
+  const legacyDir = path.join(resolvePlayerOneConfigHome(), "sessions");
   pushCandidate(() => resolveSessionTranscriptPathInDir(sessionId, legacyDir));
 
   return Array.from(new Set(candidates));

@@ -216,7 +216,7 @@ describe("the catalogue refresh", () => {
   });
 
   it("takes a newer revision holding a field this runtime does not know, and logs what it set aside once for that revision", async () => {
-    delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.model-catalogue.ignored-reported")];
+    delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("player-one.model-catalogue.ignored-reported")];
     const revision = bundledCatalogue().revision + 1;
     const newer = sourcesAt(revision);
     // The first provider with chat rows: the index's first may carry only a kind block.

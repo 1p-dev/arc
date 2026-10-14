@@ -4,13 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatTerminalModelFailureForUser, noConnectedProviderFailure } from "../agents/model-fallback-failure.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { closeRoutingStore } from "../agents/routing/store.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { DEFAULT_TEST_MODEL_CATALOG, loadModelCatalog } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 import { getReplyFromConfig } from "./reply.js";
 import { createTempHomeHarness } from "./reply.test-harness.js";
 
-const { withTempHome } = createTempHomeHarness({ prefix: "easy-no-provider-reply-" });
+const { withTempHome } = createTempHomeHarness({ prefix: "player-one-no-provider-reply-" });
 
 /**
  * A channel message on an instance with no provider connected: nothing is
@@ -20,7 +20,7 @@ const { withTempHome } = createTempHomeHarness({ prefix: "easy-no-provider-reply
  */
 describe("a reply with no provider connected", () => {
   beforeEach(() => {
-    vi.stubEnv("EASY_TEST_FAST", "1");
+    vi.stubEnv("PLAYER_ONE_TEST_FAST", "1");
     runEmbeddedPiAgentMock.mockReset();
     vi.mocked(loadModelCatalog).mockReset();
     vi.mocked(loadModelCatalog).mockResolvedValue(DEFAULT_TEST_MODEL_CATALOG);
@@ -40,7 +40,7 @@ describe("a reply with no provider connected", () => {
         agents: { defaults: { workspace: path.join(home, "openclaw") } },
         channels: { whatsapp: { allowFrom: ["*"] } },
         session: { store: path.join(home, "sessions.json") },
-      } as EasyConfig;
+      } as PlayerOneConfig;
 
       const res = await getReplyFromConfig(
         {

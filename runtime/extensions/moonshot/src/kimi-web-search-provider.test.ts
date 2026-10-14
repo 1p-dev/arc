@@ -1,5 +1,5 @@
-import * as providerAuth from "easy/plugin-sdk/provider-auth";
-import type { AuthProfileStore, EasyConfig } from "easy/plugin-sdk/provider-auth";
+import * as providerAuth from "player-one/plugin-sdk/provider-auth";
+import type { AuthProfileStore, PlayerOneConfig } from "player-one/plugin-sdk/provider-auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withFetchPreconnect } from "../../../test/helpers/extensions/fetch-mock.js";
 import { __testing, createKimiWebSearchProvider } from "./kimi-web-search-provider.js";
@@ -134,11 +134,11 @@ function connectMoonshotAccount(key: string): void {
 }
 
 /** The account's connection, as the providers store overlays it onto `models.providers`. */
-function moonshotConnection(baseUrl: string): EasyConfig {
+function moonshotConnection(baseUrl: string): PlayerOneConfig {
   return { models: { providers: { moonshot: { baseUrl, api: "openai-completions", models: [] } } } };
 }
 
-function toolFor(params: { config?: EasyConfig; kimi?: Record<string, unknown> }) {
+function toolFor(params: { config?: PlayerOneConfig; kimi?: Record<string, unknown> }) {
   const tool = createKimiWebSearchProvider().createTool({
     config: params.config,
     searchConfig: { provider: "kimi", ...(params.kimi ? { kimi: params.kimi } : {}) },

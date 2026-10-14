@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import path from "node:path";
-import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
 import type { ChannelId } from "../channels/plugins/types.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeResolvedSecretInputString } from "../config/types.secrets.js";
 import type { TtsConfig, TtsAutoMode, TtsMode, TtsProvider, TtsModelOverrideConfig } from "../config/types.tts.js";
 import { logVerbose } from "../globals.js";
@@ -251,7 +251,7 @@ function resolveModelOverridePolicy(overrides: TtsModelOverrideConfig | undefine
   };
 }
 
-export function resolveTtsConfig(cfg: EasyConfig): ResolvedTtsConfig {
+export function resolveTtsConfig(cfg: PlayerOneConfig): ResolvedTtsConfig {
   const raw: TtsConfig = cfg.messages?.tts ?? {};
   const providerSource = raw.provider ? "config" : "default";
   const rawMicrosoft = { ...raw.edge, ...raw.microsoft };
@@ -326,7 +326,7 @@ export function resolveTtsPrefsPath(config: ResolvedTtsConfig): string {
   if (config.prefsPath?.trim()) {
     return resolveUserPath(config.prefsPath.trim());
   }
-  const envPath = process.env.EASY_TTS_PREFS?.trim();
+  const envPath = process.env.PLAYER_ONE_TTS_PREFS?.trim();
   if (envPath) {
     return resolveUserPath(envPath);
   }
@@ -360,7 +360,7 @@ export function resolveTtsAutoMode(params: {
   return params.config.auto;
 }
 
-export function buildTtsSystemPromptHint(cfg: EasyConfig): string | undefined {
+export function buildTtsSystemPromptHint(cfg: PlayerOneConfig): string | undefined {
   const config = resolveTtsConfig(cfg);
   const prefsPath = resolveTtsPrefsPath(config);
   const autoMode = resolveTtsAutoMode({ config, prefsPath });
@@ -521,7 +521,7 @@ export function resolveTtsApiKey(config: ResolvedTtsConfig, provider: TtsProvide
 
 export const TTS_PROVIDERS = ["openai", "elevenlabs", "microsoft"] as const;
 
-export function resolveTtsProviderOrder(primary: TtsProvider, cfg?: EasyConfig): TtsProvider[] {
+export function resolveTtsProviderOrder(primary: TtsProvider, cfg?: PlayerOneConfig): TtsProvider[] {
   const normalizedPrimary = normalizeSpeechProviderId(primary) ?? primary;
   const ordered = new Set<TtsProvider>([normalizedPrimary]);
   for (const provider of TTS_PROVIDERS) {
@@ -538,7 +538,7 @@ export function resolveTtsProviderOrder(primary: TtsProvider, cfg?: EasyConfig):
   return [...ordered];
 }
 
-export function isTtsProviderConfigured(config: ResolvedTtsConfig, provider: TtsProvider, cfg?: EasyConfig): boolean {
+export function isTtsProviderConfigured(config: ResolvedTtsConfig, provider: TtsProvider, cfg?: PlayerOneConfig): boolean {
   const resolvedProvider = getSpeechProvider(provider, cfg);
   return resolvedProvider?.isConfigured({ cfg, config }) ?? false;
 }
@@ -560,7 +560,7 @@ function buildTtsFailureResult(errors: string[]): { success: false; error: strin
 
 function resolveReadySpeechProvider(params: {
   provider: TtsProvider;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   config: ResolvedTtsConfig;
   errors: string[];
   requireTelephony?: boolean;
@@ -583,7 +583,7 @@ function resolveReadySpeechProvider(params: {
 
 function resolveTtsRequestSetup(params: {
   text: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prefsPath?: string;
   providerOverride?: TtsProvider;
   disableFallback?: boolean;
@@ -613,7 +613,7 @@ function resolveTtsRequestSetup(params: {
 
 export async function textToSpeech(params: {
   text: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prefsPath?: string;
   channel?: string;
   overrides?: TtsDirectiveOverrides;
@@ -641,7 +641,7 @@ export async function textToSpeech(params: {
 
 export async function synthesizeSpeech(params: {
   text: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prefsPath?: string;
   channel?: string;
   overrides?: TtsDirectiveOverrides;
@@ -702,7 +702,7 @@ export async function synthesizeSpeech(params: {
 
 export async function textToSpeechTelephony(params: {
   text: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   prefsPath?: string;
 }): Promise<TtsTelephonyResult> {
   const setup = resolveTtsRequestSetup({
@@ -755,7 +755,7 @@ export async function textToSpeechTelephony(params: {
 
 export async function listSpeechVoices(params: {
   provider: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   config?: ResolvedTtsConfig;
   apiKey?: string;
   baseUrl?: string;
@@ -785,7 +785,7 @@ export async function listSpeechVoices(params: {
 
 export async function maybeApplyTtsToPayload(params: {
   payload: ReplyPayload;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   channel?: string;
   kind?: "tool" | "block" | "final";
   inboundAudio?: boolean;

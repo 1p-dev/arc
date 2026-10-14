@@ -12,12 +12,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
-  closeEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+  closePlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
-import { createProject } from "easy/plugin-sdk/projects";
+import { createProject } from "player-one/plugin-sdk/projects";
 import { createSaveMemoryTool } from "../../runtime/src/agents/memory/save-memory.js";
 import { createWorkspaceWriteFileTool } from "../../runtime/src/workspaces/tools.js";
 import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
@@ -98,15 +98,15 @@ function createDirectoryLink(target: string, link: string): boolean {
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "save-memory-workspace-target-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

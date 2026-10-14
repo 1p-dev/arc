@@ -17,7 +17,7 @@ vi.mock("../runtime.js", () => ({
 const tempDirs: string[] = [];
 
 async function createWorkspace(): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-cli-mcp-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-cli-mcp-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -48,7 +48,7 @@ describe("mcp cli", () => {
   });
 
   it("sets and shows a configured MCP server", async () => {
-    await withTempHome("easy-cli-mcp-home-", async () => {
+    await withTempHome("player-one-cli-mcp-home-", async () => {
       const workspaceDir = await createWorkspace();
       vi.spyOn(process, "cwd").mockReturnValue(workspaceDir);
 
@@ -62,7 +62,7 @@ describe("mcp cli", () => {
   });
 
   it("fails when removing an unknown MCP server", async () => {
-    await withTempHome("easy-cli-mcp-home-", async () => {
+    await withTempHome("player-one-cli-mcp-home-", async () => {
       const workspaceDir = await createWorkspace();
       vi.spyOn(process, "cwd").mockReturnValue(workspaceDir);
 

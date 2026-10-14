@@ -2,7 +2,7 @@
 // does not mention from the agent's own file.
 //
 // In files-only mode `readConfigFileSnapshot` / `readConfigFileSnapshotForWrite`
-// return an UNCOMPOSED config: openclaw.json holds no `agents.list`, and these
+// return an UNCOMPOSED config: 1p.json holds no `agents.list`, and these
 // readers do not merge the per-agent files in. Any writer that builds a list
 // against that base -- a merge patch with `mergeObjectArraysById` over an empty
 // array, `applyAgentConfig`'s empty-list branch, a legacy migration's
@@ -13,14 +13,14 @@
 // The only guard WAS a presence check (`canonicalAgentEntries` returns null for
 // a missing array, and the stage is skipped). A list that was present but
 // partial had no guard at all, and the write was silent: `stripAgentsListForDisk`
-// removes the list from the bytes destined for openclaw.json, so the root
+// removes the list from the bytes destined for 1p.json, so the root
 // document does not change and no `.bak` rotates.
 //
 // This is the mai incident of 2026-08-31/09-01: `agents/main/agent.json` went
 // from a nine-key registration (default, name, workspace, agentDir, skills,
 // identity, subagents, tools) to a two-key `{id, tools}` stub, taking the
 // operator's default-agent flag, the workspace pointer and a hundred tools with
-// it, with nothing in the journal and openclaw.json byte-stable.
+// it, with nothing in the journal and 1p.json byte-stable.
 //
 // The guard (#663) keys on the ROSTER rather than the entry: a candidate that
 // covers every file-backed agent is authoritative for the entries it names and
@@ -36,7 +36,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AGENT_FILE_SCHEMA_VERSION, agentFilePath } from "./agent-files.js";
 import { createConfigIO } from "./io.js";
-import type { EasyConfig } from "./types.js";
+import type { PlayerOneConfig } from "./types.js";
 
 let tmpDir: string;
 let env: NodeJS.ProcessEnv;
@@ -98,8 +98,8 @@ function makeIO() {
 beforeEach(() => {
   warnings = [];
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-files-partial-"));
-  env = { EASY_AGENT_FILES: "only", EASY_STATE_DIR: tmpDir };
-  configPath = path.join(tmpDir, "openclaw.json");
+  env = { PLAYER_ONE_AGENT_FILES: "only", PLAYER_ONE_STATE_DIR: tmpDir };
+  configPath = path.join(tmpDir, "1p.json");
   // Files-only, in the shape a converged install has it: an `agents` block that
   // carries defaults and NO list, plus the version stamp every written config
   // ends up with. Both matter for the silence test below -- the root is only
@@ -140,9 +140,9 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
     const read = await makeIO().readConfigFileSnapshotForWrite();
     // `config set`/`unset`, env-ref restoration and the root byte comparison
     // all read these. Composing into them would write agents.list back into
-    // openclaw.json, which files-only mode exists to prevent.
-    expect((read.snapshot.parsed as EasyConfig | null)?.agents?.list).toBeUndefined();
-    expect((read.snapshot.resolved as EasyConfig | null)?.agents?.list).toBeUndefined();
+    // 1p.json, which files-only mode exists to prevent.
+    expect((read.snapshot.parsed as PlayerOneConfig | null)?.agents?.list).toBeUndefined();
+    expect((read.snapshot.resolved as PlayerOneConfig | null)?.agents?.list).toBeUndefined();
     expect(read.snapshot.raw).not.toContain("list");
   });
 
@@ -168,7 +168,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
           ...read.snapshot.config.agents,
           list: [{ id: "main", tools: { profile: "coding", alsoAllow: ["web_search"], deny: [] } }],
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       read.writeOptions,
     );
 
@@ -206,7 +206,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
             entry.id === "main" ? { ...entry, tools: nextTools } : entry,
           ),
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       read.writeOptions,
     );
 
@@ -225,7 +225,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
       {
         ...read.snapshot.config,
         agents: { ...read.snapshot.config.agents, list: [{ id: "main", tools: { deny: [] } }] },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       read.writeOptions,
     );
 
@@ -244,7 +244,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
       {
         ...read.snapshot.config,
         agents: { ...read.snapshot.config.agents, list: [{ id: "main", tools: { deny: [] } }] },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       read.writeOptions,
     );
 
@@ -268,7 +268,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
       {
         ...read.snapshot.config,
         agents: { ...read.snapshot.config.agents, list: [{ id: "main", tools: { deny: [] } }] },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       { ...read.writeOptions, writerLabel: "unit-probe" },
     );
 
@@ -291,7 +291,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
       {
         ...read.snapshot.config,
         agents: { ...read.snapshot.config.agents, list: [{ id: "main", tools: { deny: [] } }] },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       read.writeOptions,
     );
 
@@ -333,7 +333,7 @@ describe("a roster that covers every file-backed agent", () => {
           ...read.snapshot.config.agents,
           list: [{ id: "main", default: true, name: "Mai", tools: { profile: "full" } }, bystanderEntry()],
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       read.writeOptions,
     );
 
@@ -357,7 +357,7 @@ describe("a roster that covers every file-backed agent", () => {
           ...read.snapshot.config.agents,
           list: [richMainEntry(tmpDir), bystanderEntry()],
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       read.writeOptions,
     );
 
@@ -384,7 +384,7 @@ describe("a writer that declares itself authoritative", () => {
           ...read.snapshot.config.agents,
           list: [{ id: "main", name: "Mai", tools: { profile: "full" } }],
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       { ...read.writeOptions, agentFileAuthoritativeIds: ["main"] },
     );
 
@@ -402,7 +402,7 @@ describe("a writer that declares itself authoritative", () => {
           ...read.snapshot.config.agents,
           list: [{ id: "helper", tools: { profile: "full" } }],
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       { ...read.writeOptions, agentFileAuthoritativeIds: ["main"] },
     );
 
@@ -426,7 +426,7 @@ describe("an agent the files do not carry yet", () => {
           ...read.snapshot.config.agents,
           list: [{ id: "fresh", name: "Fresh", tools: { profile: "coding" } }],
         },
-      } as EasyConfig,
+      } as PlayerOneConfig,
       read.writeOptions,
     );
 

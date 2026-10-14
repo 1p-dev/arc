@@ -1,6 +1,6 @@
 let cacheBustSequence = 0;
 
-const CACHE_BUST_PARAM = "__easy_preview";
+const CACHE_BUST_PARAM = "__player_one_preview";
 
 export function withPreviewCacheBuster(url: string): string {
   const hashIndex = url.indexOf("#");

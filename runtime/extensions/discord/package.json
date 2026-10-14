@@ -1,7 +1,7 @@
 {
-  "name": "@openclaw/discord",
+  "name": "@player-one/discord",
   "version": "2026.3.22",
-  "description": "Easy Discord channel plugin",
+  "description": "Player One Discord channel plugin",
   "type": "module",
   "dependencies": {
     "@buape/carbon": "0.0.0-beta-20260317045421",
@@ -11,17 +11,17 @@
     "opusscript": "^0.1.1"
   },
   "devDependencies": {
-    "easy": "workspace:*"
+    "player-one": "workspace:*"
   },
   "peerDependencies": {
-    "easy": ">=2026.3.22"
+    "player-one": ">=2026.3.22"
   },
   "peerDependenciesMeta": {
-    "easy": {
+    "player-one": {
       "optional": true
     }
   },
-  "openclaw": {
+  "player-one": {
     "extensions": [
       "./index.ts"
     ],
@@ -37,7 +37,7 @@
       "systemImage": "bubble.left.and.bubble.right"
     },
     "install": {
-      "npmSpec": "@openclaw/discord",
+      "npmSpec": "@player-one/discord",
       "localPath": "extensions/discord",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

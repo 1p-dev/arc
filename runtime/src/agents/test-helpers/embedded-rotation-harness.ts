@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { AuthProfileFailureReason } from "../auth-profiles.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
 import type { buildMigratedRoutingTable as BuildMigratedRoutingTable } from "../routing/migrate.js";
@@ -27,7 +27,7 @@ import type {
 } from "../routing/store.js";
 
 // The rotation suites exercise the per-agent store file, not the single store.
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 // The router resolves through a routing STORE, and a hermetic suite gets an
 // empty in-memory one unless it says otherwise -- so every fixture chain these
@@ -43,9 +43,9 @@ process.env.EASY_AUTH_SINGLE_STORE = "0";
 // went red). mkdtemp gives uniqueness the guard is satisfied by, and it is what
 // the reply-directive harness was already doing, so the sentence above becomes
 // true rather than needing a rewrite.
-const ROTATION_TEST_DIR = mkdtempSync(path.join(os.tmpdir(), "easy-rotation-routing-"));
+const ROTATION_TEST_DIR = mkdtempSync(path.join(os.tmpdir(), "player-one-rotation-routing-"));
 export const ROTATION_TEST_ROUTING_DB = path.join(ROTATION_TEST_DIR, "routing.db");
-process.env.EASY_TEST_ROUTING_DB = ROTATION_TEST_ROUTING_DB;
+process.env.PLAYER_ONE_TEST_ROUTING_DB = ROTATION_TEST_ROUTING_DB;
 
 /**
  * Replay the boot-time legacy-to-store migration for one fixture config.
@@ -60,7 +60,7 @@ process.env.EASY_TEST_ROUTING_DB = ROTATION_TEST_ROUTING_DB;
  * `loadEmbeddedRunner` calls `vi.resetModules()`, so a static import at the top
  * of this file is a DIFFERENT module instance from the one the runner gets --
  * same file, same exported names, different objects and different caches. The
- * sqlite file is shared through EASY_TEST_ROUTING_DB so the seeded rows do
+ * sqlite file is shared through PLAYER_ONE_TEST_ROUTING_DB so the seeded rows do
  * cross, but `flushRouterCaches()` and `closeRoutingStore()` reach only the
  * instance that called them. Seeding through the pre-reset copy therefore wrote
  * the rows and left the runner's compiled route cache untouched, which is why
@@ -80,7 +80,7 @@ let runnerRouting: {
   buildMigratedRoutingTable: typeof BuildMigratedRoutingTable;
 } | null = null;
 
-export function seedLegacyModelRouting(cfg: EasyConfig): EasyConfig {
+export function seedLegacyModelRouting(cfg: PlayerOneConfig): PlayerOneConfig {
   if (!runnerRouting) {
     // Deliberately fatal rather than falling back to the static import: seeding
     // through the wrong instance is silent and produces exactly the #504
@@ -184,7 +184,7 @@ export const installRunEmbeddedMocks = () => {
     const mod = await importOriginal<typeof import("../models-config.js")>();
     return {
       ...mod,
-      ensureEasyModelsJson: vi.fn(async () => ({ wrote: false })),
+      ensurePlayerOneModelsJson: vi.fn(async () => ({ wrote: false })),
     };
   });
 };
@@ -307,7 +307,7 @@ export const makeAttempt = (overrides: Partial<EmbeddedRunAttemptResult>): Embed
  * define (#504). Seeds the migrated chain into the store as a side effect, so
  * every existing call site keeps working unchanged.
  */
-export const makeConfig = (opts?: { fallbacks?: string[]; apiKey?: string }): EasyConfig =>
+export const makeConfig = (opts?: { fallbacks?: string[]; apiKey?: string }): PlayerOneConfig =>
   seedLegacyModelRouting({
     agents: {
       defaults: {
@@ -337,7 +337,7 @@ export const makeConfig = (opts?: { fallbacks?: string[]; apiKey?: string }): Ea
         },
       },
     },
-  } satisfies EasyConfig);
+  } satisfies PlayerOneConfig);
 
 export type HarnessUsageStats = Record<
   string,
@@ -379,8 +379,8 @@ export const writeAuthStore = async (
 };
 
 export async function withAgentWorkspace<T>(run: (ctx: { agentDir: string; workspaceDir: string }) => Promise<T>) {
-  const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-agent-"));
-  const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-workspace-"));
+  const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-"));
+  const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-"));
   try {
     return await run({ agentDir, workspaceDir });
   } finally {

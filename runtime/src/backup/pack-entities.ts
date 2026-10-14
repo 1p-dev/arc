@@ -7,13 +7,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readAgentProfile } from "../agents/agent-registry.js";
 import {
-  resolveEasyConfigPath as getConfigPath,
+  resolvePlayerOneConfigPath as getConfigPath,
   isSamePath,
   WORKSPACE_STATE_DIRNAME,
   WORKSPACE_STATE_FILENAME,
 } from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { depId } from "./manifest.js";
 import { leftOutAsSecret, walkFilesAsync } from "./pack-files.js";
@@ -304,7 +304,7 @@ const AGENT_DEFINITION_FOLDERS = ["KNOWLEDGE", WORKSPACE_STATE_DIRNAME] as const
  * AGENTS.md and SENTRY.md as the bootstrap seeds them, `prompt-config.json`,
  * `avatar.webp`, `example-prompts.md`, and whatever a pack put beside them.
  * Two places below the root are definition too: the born-configured marker
- * (`.openclaw/workspace-state.json`; without it the next turn seeds a
+ * (`.1p/workspace-state.json`; without it the next turn seeds a
  * BOOTSTRAP.md self-gate into the restored workspace) and the `KNOWLEDGE/`
  * corpus a pack ships for its role to read. Everything else in the tree is
  * the agent's working files, which can be anything and any size, and travels
@@ -362,7 +362,7 @@ async function* walkAgentDefinitionFiles(workspace: string): AsyncGenerator<{ ab
   }
 }
 
-export interface EasyAgentEntry {
+export interface PlayerOneAgentEntry {
   id: string;
   name: string;
   workspace?: string;
@@ -372,32 +372,32 @@ export interface EasyAgentEntry {
 }
 
 // Read agents EXACTLY as the gateway/applier does: resolve the config path via
-// getConfigPath() (honours EASY_CONFIG_PATH / EASY_STATE_DIR on k8s
+// getConfigPath() (honours PLAYER_ONE_CONFIG_PATH / PLAYER_ONE_STATE_DIR on k8s
 // tenants) and compose the per-agent mirror files in. In the default "only"
-// mode openclaw.json carries no agents.list — the agents live in
+// mode 1p.json carries no agents.list — the agents live in
 // <state>/agents/<id>/agent.json, and only composeAgentsIntoConfig surfaces
-// them. Reading ~/.openclaw/openclaw.json raw (the old behaviour) returned an
+// them. Reading ~/.1p/1p.json raw (the old behaviour) returned an
 // empty list in production and the wrong file on k8s, breaking agent export.
-export function readEasyAgents(): EasyAgentEntry[] {
+export function readPlayerOneAgents(): PlayerOneAgentEntry[] {
   try {
     const raw = readFileSync(getConfigPath(), "utf-8");
     const config = composeAgentsIntoConfig(JSON.parse(raw) as Record<string, unknown>);
     const agents = (config.agents as Record<string, unknown> | undefined) ?? {};
-    const list = (agents.list as EasyAgentEntry[] | undefined) ?? [];
+    const list = (agents.list as PlayerOneAgentEntry[] | undefined) ?? [];
     return Array.isArray(list) ? list : [];
   } catch {
     return [];
   }
 }
 
-export function findEasyAgent(id: string): EasyAgentEntry | null {
-  return readEasyAgents().find((a) => a.id === id) ?? null;
+export function findPlayerOneAgent(id: string): PlayerOneAgentEntry | null {
+  return readPlayerOneAgents().find((a) => a.id === id) ?? null;
 }
 
 export const agentPacker: EntityPacker = {
   type: "agent",
   list(selection) {
-    const all = readEasyAgents();
+    const all = readPlayerOneAgents();
     if (selection === "all") {
       return all.map((a) => ({ id: a.id, name: a.name ?? a.id }));
     }
@@ -417,9 +417,9 @@ export const agentPacker: EntityPacker = {
     return [];
   },
   async pack(id, ctx) {
-    const agent = findEasyAgent(id);
+    const agent = findPlayerOneAgent(id);
     if (!agent) {
-      throw new Error(`agent not found in openclaw.json: ${id}`);
+      throw new Error(`agent not found in 1p.json: ${id}`);
     }
     const base = `agents/${id}`;
 

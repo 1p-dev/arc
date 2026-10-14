@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { A2A_EASY_METADATA_KEY, readEasyWireEnvelope, writeEasyWireEnvelope } from "../wire/envelope.js";
+import { A2A_PLAYER_ONE_METADATA_KEY, readPlayerOneWireEnvelope, writePlayerOneWireEnvelope } from "../wire/envelope.js";
 import { peekA2aRpcRequest } from "./rpc-peek.js";
 import { loadA2aSdk } from "./sdk-load.js";
 
@@ -23,7 +23,7 @@ describe("peeking at a JSON-RPC body", () => {
       taskId: "task-1",
       role: "ROLE_USER",
       parts: [{ text: "hello there" }],
-      metadata: writeEasyWireEnvelope({ author: { kind: "human", displayName: "Ada" } }),
+      metadata: writePlayerOneWireEnvelope({ author: { kind: "human", displayName: "Ada" } }),
     });
     const body = JSON.stringify({
       jsonrpc: "2.0",
@@ -39,8 +39,8 @@ describe("peeking at a JSON-RPC body", () => {
     expect(peek.contextId).toBe("ctx-1");
     expect(peek.taskId).toBe("task-1");
     expect(peek.textBytes).toBe(Buffer.byteLength("hello there"));
-    expect((peek.metadata as Record<string, unknown>)[A2A_EASY_METADATA_KEY]).toBeTruthy();
-    expect(readEasyWireEnvelope(peek.metadata).ok).toBe(true);
+    expect((peek.metadata as Record<string, unknown>)[A2A_PLAYER_ONE_METADATA_KEY]).toBeTruthy();
+    expect(readPlayerOneWireEnvelope(peek.metadata).ok).toBe(true);
   });
 
   it("reports a method that carries no message as carrying none", () => {

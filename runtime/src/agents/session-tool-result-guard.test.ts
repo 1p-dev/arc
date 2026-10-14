@@ -4,7 +4,7 @@ import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
 import { castAgentMessage } from "./test-helpers/agent-message-fixtures.js";
 
@@ -565,11 +565,11 @@ describe("installSessionToolResultGuard", () => {
 
 describe("session turn stamping", () => {
   beforeEach(() => {
-    setEasyDbPathForTests(":memory:");
+    setPlayerOneDbPathForTests(":memory:");
   });
 
   afterEach(() => {
-    setEasyDbPathForTests(null);
+    setPlayerOneDbPathForTests(null);
   });
 
   it("stamps only genuine external user conversational records", () => {
@@ -589,7 +589,7 @@ describe("session turn stamping", () => {
       asAppendMessage({
         role: "user",
         content: "typed system entry",
-        openclawSystem: { type: "gateway-restart" },
+        playerOneSystem: { type: "gateway-restart" },
         timestamp: Date.now(),
       }),
     );
@@ -628,7 +628,7 @@ describe("session turn stamping", () => {
     );
 
     expect(
-      getPersistedMessages(sm).map((message) => (message as unknown as { openclawTurn?: number }).openclawTurn),
+      getPersistedMessages(sm).map((message) => (message as unknown as { playerOneTurn?: number }).playerOneTurn),
     ).toEqual([1, undefined, undefined, undefined, undefined, 2, 3, 4]);
   });
 
@@ -661,7 +661,7 @@ describe("session turn stamping", () => {
     );
 
     expect(
-      getPersistedMessages(first).map((message) => (message as unknown as { openclawTurn?: number }).openclawTurn),
+      getPersistedMessages(first).map((message) => (message as unknown as { playerOneTurn?: number }).playerOneTurn),
     ).toEqual([1, 1, 2]);
 
     const rewound = SessionManager.inMemory();
@@ -674,7 +674,7 @@ describe("session turn stamping", () => {
         timestamp: Date.now(),
       }),
     );
-    expect((getPersistedMessages(rewound)[0] as unknown as { openclawTurn?: number }).openclawTurn).toBe(3);
+    expect((getPersistedMessages(rewound)[0] as unknown as { playerOneTurn?: number }).playerOneTurn).toBe(3);
   });
 
   it("recovers a missing latch from a bounded stamped tail", () => {
@@ -683,18 +683,18 @@ describe("session turn stamping", () => {
       asAppendMessage({
         role: "user",
         content: "existing",
-        openclawTurn: 7,
+        playerOneTurn: 7,
         timestamp: Date.now(),
       }),
     );
     installSessionToolResultGuard(sm, { sessionKey: "agent:main:turn-tail" });
     sm.appendMessage(asAppendMessage({ role: "user", content: "next", timestamp: Date.now() }));
 
-    expect((getPersistedMessages(sm)[1] as unknown as { openclawTurn?: number }).openclawTurn).toBe(8);
+    expect((getPersistedMessages(sm)[1] as unknown as { playerOneTurn?: number }).playerOneTurn).toBe(8);
   });
 
   it("conservatively seeds above legacy user-role rows and stamps new input once", () => {
-    const db = getEasyDb();
+    const db = getPlayerOneDb();
     const now = new Date().toISOString();
     db.prepare(
       `INSERT INTO session_index (sessionKey, sessionId, createdAt, updatedAt)
@@ -715,7 +715,7 @@ describe("session turn stamping", () => {
     installSessionToolResultGuard(sm, { sessionKey: "agent:main:turn-legacy" });
     sm.appendMessage(asAppendMessage({ role: "user", content: "new input", timestamp: Date.now() }));
 
-    expect((getPersistedMessages(sm)[0] as unknown as { openclawTurn?: number }).openclawTurn).toBe(4);
+    expect((getPersistedMessages(sm)[0] as unknown as { playerOneTurn?: number }).playerOneTurn).toBe(4);
     expect(getPersistedMessages(sm)).toHaveLength(1);
   });
 
@@ -723,22 +723,22 @@ describe("session turn stamping", () => {
     const sm = SessionManager.inMemory();
     installSessionToolResultGuard(sm, { sessionKey: "agent:main:turn-custom" });
 
-    sm.appendCustomMessageEntry("openclaw.mid_turn_message", "model text", false, {
+    sm.appendCustomMessageEntry("player-one.mid_turn_message", "model text", false, {
       source: "user",
       displayText: "first steer",
       clientMessageId: "steer-1",
     });
-    sm.appendCustomMessageEntry("openclaw.mid_turn_message", "model text", false, {
+    sm.appendCustomMessageEntry("player-one.mid_turn_message", "model text", false, {
       source: "user",
       displayText: "retried steer",
       clientMessageId: "steer-1",
     });
-    sm.appendCustomMessageEntry("openclaw.mid_turn_message", "runtime", false, {
+    sm.appendCustomMessageEntry("player-one.mid_turn_message", "runtime", false, {
       source: "runtime",
       displayText: "runtime notice",
       clientMessageId: "runtime-1",
     });
-    sm.appendCustomMessageEntry("openclaw.mid_turn_message", "model text", false, {
+    sm.appendCustomMessageEntry("player-one.mid_turn_message", "model text", false, {
       source: "inter_session",
       displayText: "teammate steer",
       clientMessageId: "steer-2",
@@ -748,14 +748,14 @@ describe("session turn stamping", () => {
       sm
         .getEntries()
         .filter((entry) => entry.type === "custom_message")
-        .map((entry) => (entry.details as { openclawTurn?: number }).openclawTurn),
+        .map((entry) => (entry.details as { playerOneTurn?: number }).playerOneTurn),
     ).toEqual([1, 1, undefined, 2]);
   });
 
-  it("appends an unstamped user message when easy.db is unavailable", () => {
-    const blockedPath = mkdtempSync(path.join(tmpdir(), "easy-turn-db-failure-"));
+  it("appends an unstamped user message when 1p.db is unavailable", () => {
+    const blockedPath = mkdtempSync(path.join(tmpdir(), "player-one-turn-db-failure-"));
     try {
-      setEasyDbPathForTests(blockedPath);
+      setPlayerOneDbPathForTests(blockedPath);
       const sm = SessionManager.inMemory();
       installSessionToolResultGuard(sm, { sessionKey: "agent:main:turn-fail-open" });
       expect(() =>
@@ -768,7 +768,7 @@ describe("session turn stamping", () => {
           }),
         ),
       ).not.toThrow();
-      setEasyDbPathForTests(":memory:");
+      setPlayerOneDbPathForTests(":memory:");
       sm.appendMessage(
         asAppendMessage({
           role: "user",
@@ -786,10 +786,10 @@ describe("session turn stamping", () => {
         }),
       );
       expect(
-        getPersistedMessages(sm).map((message) => (message as unknown as { openclawTurn?: number }).openclawTurn),
+        getPersistedMessages(sm).map((message) => (message as unknown as { playerOneTurn?: number }).playerOneTurn),
       ).toEqual([undefined, undefined, 1]);
     } finally {
-      setEasyDbPathForTests(null);
+      setPlayerOneDbPathForTests(null);
       rmSync(blockedPath, { recursive: true, force: true });
     }
   });

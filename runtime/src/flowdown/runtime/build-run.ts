@@ -13,7 +13,7 @@
  * verbatim under rule 10's two controls (coverage: every non-blank line lands
  * in exactly one module; identity: each body re-derived from the original's
  * line ranges and compared). What stayed is the 31 that reach
- * `EasyPluginApi` -- `registerFlowRuntimeGateway`, the handler map it
+ * `PlayerOnePluginApi` -- `registerFlowRuntimeGateway`, the handler map it
  * installs, `injectMessageIntoSession`, `callAgent` -- which wait on the boot
  * wiring's retirement.
  *
@@ -32,7 +32,7 @@
 import { randomUUID } from "crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import {
   type AcceptanceSmokeCase,
   type AcceptanceSmokeResult,
@@ -109,8 +109,8 @@ export function resolveWorkspaceId(input: string): string {
  * candidate is allowed to live.
  *
  * The row is PERSISTED, so it carries whichever spelling of the config home
- * was current when the Workspace was registered -- `~/.openclaw/workspaces/...`
- * on an install registered before the 2026-09-02 resolver flip, `~/.easy/...`
+ * was current when the Workspace was registered -- `~/.1p/workspaces/...`
+ * on an install registered before the 2026-09-02 resolver flip, `~/.1p/...`
  * after it, for one and the same directory. It is handed on as it is stored
  * and compared through the canon API, never rewritten: the comparison knows
  * about the two spellings, and a stored row that is quietly renormalised is

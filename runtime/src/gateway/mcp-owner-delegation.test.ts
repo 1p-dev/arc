@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
 import { createApiKey, MCP_KEY_CONTACT_CHANNEL, resolveLiveApiKeyById, revokeApiKey } from "./api-keys-store.js";
 import { isMcpOwnerDelegationLive } from "./mcp-owner-delegation.js";
@@ -10,7 +10,7 @@ import { isMcpOwnerDelegationLive } from "./mcp-owner-delegation.js";
 /**
  * Whether a harness acts for the operator is read from its key at the moment
  * it matters, never from what it queued: a live key with `mcp.owner` does, a
- * revoked or expired one does not (planning/easy-mcp/README.md, "Owner
+ * revoked or expired one does not (planning/player-one-mcp/README.md, "Owner
  * switch"). Against the real key store.
  */
 
@@ -18,12 +18,12 @@ let directory = "";
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "mcp-owner-delegation-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

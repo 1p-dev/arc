@@ -18,7 +18,7 @@ describe("buildSlackInteractiveBlocks", () => {
     ).toEqual([
       expect.objectContaining({
         type: "actions",
-        block_id: "easy_reply_select_1",
+        block_id: "player_one_reply_select_1",
       }),
       expect.objectContaining({
         type: "section",
@@ -26,7 +26,7 @@ describe("buildSlackInteractiveBlocks", () => {
       }),
       expect.objectContaining({
         type: "actions",
-        block_id: "easy_reply_buttons_1",
+        block_id: "player_one_reply_buttons_1",
       }),
     ]);
   });

@@ -26,7 +26,7 @@ afterEach(() => {
 
 describe("a relay's browser profile", () => {
   it("resolves as an attach-only profile on the relay's own endpoint", () => {
-    const name = cdpRelayProfileName("rider-browser-1");
+    const name = cdpRelayProfileName("sidekick-browser-1");
     openCdpRelayProfile({ name, cdpUrl: "http://127.0.0.1:41234/deadbeef" });
 
     const resolved = resolveBrowserConfig(CONFIG, {});
@@ -57,7 +57,7 @@ describe("a relay's browser profile", () => {
   });
 
   it("survives the route layer's reload, which resolves the whole table again", () => {
-    const name = cdpRelayProfileName("rider-browser-1");
+    const name = cdpRelayProfileName("sidekick-browser-1");
     openCdpRelayProfile({ name, cdpUrl: "http://127.0.0.1:41234/deadbeef" });
 
     // `refreshResolvedBrowserConfigFromDisk` rebuilds `state.resolved` from the
@@ -72,13 +72,13 @@ describe("a relay's browser profile", () => {
   });
 
   it("never joins the configuration it was resolved from", () => {
-    const name = cdpRelayProfileName("rider-browser-1");
+    const name = cdpRelayProfileName("sidekick-browser-1");
     openCdpRelayProfile({ name, cdpUrl: "http://127.0.0.1:41234/deadbeef" });
     resolveBrowserConfig(CONFIG, {});
 
     expect(
       Object.keys(CONFIG.profiles),
-      "an attachment that dies with a port has no business in openclaw.json",
+      "an attachment that dies with a port has no business in 1p.json",
     ).toEqual(["work"]);
   });
 
@@ -96,7 +96,7 @@ describe("a relay's browser profile", () => {
   });
 
   it("stops resolving the moment the attachment ends", () => {
-    const name = cdpRelayProfileName("rider-browser-1");
+    const name = cdpRelayProfileName("sidekick-browser-1");
     openCdpRelayProfile({ name, cdpUrl: "http://127.0.0.1:41234/deadbeef" });
     expect(isCdpRelayProfileName(name)).toBe(true);
 
@@ -109,15 +109,15 @@ describe("a relay's browser profile", () => {
 
 describe("the name a relay's profile takes", () => {
   it("is a valid profile name whatever the node called itself", () => {
-    for (const nodeId of ["rider-browser-1", "BRAVE ON WINDOWS", "device:9f2c/44", "----", "a".repeat(120), "7"]) {
+    for (const nodeId of ["sidekick-browser-1", "BRAVE ON WINDOWS", "device:9f2c/44", "----", "a".repeat(120), "7"]) {
       const name = cdpRelayProfileName(nodeId);
       expect(isValidProfileName(name), `${nodeId} -> ${name}`).toBe(true);
-      expect(name.startsWith("rider-")).toBe(true);
+      expect(name.startsWith("sidekick-")).toBe(true);
     }
   });
 
   it("is the same every time, so both halves can derive it instead of passing it", () => {
-    expect(cdpRelayProfileName("rider-browser-1")).toBe(cdpRelayProfileName("rider-browser-1"));
+    expect(cdpRelayProfileName("sidekick-browser-1")).toBe(cdpRelayProfileName("sidekick-browser-1"));
   });
 
   it("separates two nodes whose ids slug alike", () => {

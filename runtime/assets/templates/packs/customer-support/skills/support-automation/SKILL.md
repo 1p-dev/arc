@@ -2,7 +2,7 @@
 name: support-automation
 parent: support-core
 description: "Designing the support bot's brain: intent mapping, the confidence and sentiment thresholds that decide answer-vs-handoff, and why the bot's own confidence lies."
-metadata: {"easy": {"emoji": "🤖", "always": false}}
+metadata: {"player-one": {"emoji": "🤖", "always": false}}
 disable-model-invocation: true
 ---
 

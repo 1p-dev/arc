@@ -24,7 +24,7 @@ import {
   resolveMessageActionDiscoveryForPlugin,
 } from "../../../src/channels/plugins/message-action-discovery.js";
 import { dispatchChannelMessageAction } from "../../../src/channels/plugins/message-action-dispatch.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../src/player-one-db/orchestration-store.js";
 import { initializeGlobalHookRunner, resetGlobalHookRunner } from "../../../src/plugins/hook-runner-global.js";
 import { createEmptyPluginRegistry } from "../../../src/plugins/registry-empty.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../../../src/plugins/runtime.js";

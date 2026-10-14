@@ -1,7 +1,7 @@
 ---
 name: nano-todo
 description: Universal conversation TODO discipline. Force-loaded for every active agent.
-metadata: {"easy": {"emoji": "☑️"}}
+metadata: {"player-one": {"emoji": "☑️"}}
 disable-model-invocation: true
 ---
 

@@ -35,7 +35,7 @@ import { SIDE_TOGGLE_CLASS } from "@/components/nav/side-toggle";
 import { appendSiteMarker, buildSiteMarker } from "./site-marker";
 import { takeSiteAssistTurn, useSiteAssist } from "./SiteAssistContext";
 import { MOBILE_ASSIST_TABS_HEIGHT_PX, useMobileAssistTabsVisible } from "./SiteAssistMobileTabs";
-import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
+import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 
 /** Append the site-context marker to the outgoing text at send time (the
  *  operator's bubble shows displayText, without it). Module scope keeps the
@@ -130,7 +130,7 @@ function GreeterBody() {
   const intro =
     autoOpenDefinition?.panel?.intro ??
     activeDefinition.panel?.greeting ??
-    "Easy can help you with this page, just ask here.";
+    "Player One can help you with this page, just ask here.";
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -143,7 +143,7 @@ function GreeterBody() {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 px-6 pb-10 text-center">
       <img
-        src={EASY_MARK_DATA_URI}
+        src={PLAYER_ONE_MARK_DATA_URI}
         alt=""
         aria-hidden
         draggable={false}
@@ -336,7 +336,7 @@ export default function SiteAssistPanel() {
       style={{ width: isMobile ? undefined : widthPx, top }}
     >
       {/* Drag handle: the panel's left border, draggable left/right. The
-          chosen width persists (easy.siteAssist.v1). */}
+          chosen width persists (player-one.siteAssist.v1). */}
       <div
         onPointerDown={onResizePointerDown}
         onPointerMove={onResizePointerMove}

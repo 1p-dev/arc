@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeAccountId } from "../../routing/session-key.js";
 import {
   createAccountListHelpers,
@@ -12,16 +12,16 @@ import {
 
 const { listConfiguredAccountIds, listAccountIds, resolveDefaultAccountId } = createAccountListHelpers("testchannel");
 
-function cfg(accounts?: Record<string, unknown> | null, defaultAccount?: string): EasyConfig {
+function cfg(accounts?: Record<string, unknown> | null, defaultAccount?: string): PlayerOneConfig {
   if (accounts === null) {
     return {
       channels: {
         testchannel: defaultAccount ? { defaultAccount } : {},
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
   }
   if (accounts === undefined && !defaultAccount) {
-    return {} as unknown as EasyConfig;
+    return {} as unknown as PlayerOneConfig;
   }
   return {
     channels: {
@@ -30,13 +30,13 @@ function cfg(accounts?: Record<string, unknown> | null, defaultAccount?: string)
         ...(defaultAccount ? { defaultAccount } : {}),
       },
     },
-  } as unknown as EasyConfig;
+  } as unknown as PlayerOneConfig;
 }
 
 describe("createAccountListHelpers", () => {
   describe("listConfiguredAccountIds", () => {
     it("returns empty for missing config", () => {
-      expect(listConfiguredAccountIds({} as EasyConfig)).toEqual([]);
+      expect(listConfiguredAccountIds({} as PlayerOneConfig)).toEqual([]);
     });
 
     it("returns empty when no accounts key", () => {
@@ -74,7 +74,7 @@ describe("createAccountListHelpers", () => {
 
   describe("listAccountIds", () => {
     it('returns ["default"] for empty config', () => {
-      expect(listAccountIds({} as EasyConfig)).toEqual(["default"]);
+      expect(listAccountIds({} as PlayerOneConfig)).toEqual(["default"]);
     });
 
     it('returns ["default"] for empty accounts', () => {
@@ -108,7 +108,7 @@ describe("createAccountListHelpers", () => {
     });
 
     it('returns "default" for empty config', () => {
-      expect(resolveDefaultAccountId({} as EasyConfig)).toBe("default");
+      expect(resolveDefaultAccountId({} as PlayerOneConfig)).toBe("default");
     });
 
     it("can preserve configured defaults that are not present in accounts", () => {

@@ -10,7 +10,7 @@ The word covers three unrelated subsystems.
 
 | Name | Where | What it is |
 |---|---|---|
-| Agent sandbox (the jail) | the per-agent `sandbox` block in `easy.json`, code under `runtime/src/agents/sandbox/` | Isolation for a customer-facing agent. The subject of this page. |
+| Agent sandbox (the jail) | the per-agent `sandbox` block in `1p.json`, code under `runtime/src/agents/sandbox/` | Isolation for a customer-facing agent. The subject of this page. |
 | Exec sandbox | the same config block's `backend`, `docker` and `browser` settings | Where a trusted agent's shell commands run: a Docker container from `runtime/Dockerfile.sandbox`, a shared image from `Dockerfile.sandbox-common`, or the browser image from `Dockerfile.sandbox-browser`. |
 | Job sandbox | `runtime/src/orchestration/sandbox-constraints.ts` | The `team.config.sandbox` block on a job: the uid a task worker's commands run as, and the prompt text describing its cage. |
 
@@ -67,7 +67,7 @@ The former security-group feature shared a credential document into an agent's w
 
 ## How a customer reaches one
 
-Through a connected channel. A route binding in the `bindings` array of `easy.json` maps inbound traffic on a channel account to an `agentId`; the channel itself is set up on Manage > Communications (`/admin/channels`). Telegram, WhatsApp, email, Slack, Discord and others are the supported inbound channels.
+Through a connected channel. A route binding in the `bindings` array of `1p.json` maps inbound traffic on a channel account to an `agentId`; the channel itself is set up on Manage > Communications (`/admin/channels`). Telegram, WhatsApp, email, Slack, Discord and others are the supported inbound channels.
 
 The agent's own chat, at `/chat/<agentId>` in the web UI, is behind the operator's login and is for testing. There is no public web chat surface: no embeddable widget ships, and an agent is not reachable by a stranger until a channel binding exists. Some shipped skills still describe web chat as a customer route; treat that as stale.
 
@@ -77,7 +77,7 @@ Setup is agent-first. On Manage > Agents (`/agents`), New agent opens a forge ch
 
 The pack's `sandbox: true` tag decides the track and cannot be crossed: `runtime/src/agents/forge/create-agent-from-spec.ts` answers `sandbox_tag_conflict` when a sandbox pack is forged unjailed and `worker_pack_not_sandboxable` the other way. A bespoke agent is forged with `sandbox: true` and a written role instead of a pack.
 
-Afterwards the owner edits through `sandbox_agent_edit` and shares workspaces through `sandbox_workspace_share`. The UI marks every sandboxed agent with an amber lock on its avatar, driven by the `agent.sandbox.list` method. `easy sandbox explain --agent <id>` prints the effective policy.
+Afterwards the owner edits through `sandbox_agent_edit` and shares workspaces through `sandbox_workspace_share`. The UI marks every sandboxed agent with an amber lock on its avatar, driven by the `agent.sandbox.list` method. `1p sandbox explain --agent <id>` prints the effective policy.
 
 ## Related
 

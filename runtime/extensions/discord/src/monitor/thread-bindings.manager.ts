@@ -1,5 +1,5 @@
 import { Routes } from "discord-api-types/v10";
-import { getRuntimeConfigSnapshot, type EasyConfig } from "easy/plugin-sdk/config-runtime";
+import { getRuntimeConfigSnapshot, type PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   registerSessionBindingAdapter,
   resolveThreadBindingConversationIdFromBindingId,
@@ -7,9 +7,9 @@ import {
   type BindingTargetKind,
   type SessionBindingAdapter,
   type SessionBindingRecord,
-} from "easy/plugin-sdk/conversation-runtime";
-import { normalizeAccountId, resolveAgentIdFromSessionKey } from "easy/plugin-sdk/routing";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/conversation-runtime";
+import { normalizeAccountId, resolveAgentIdFromSessionKey } from "player-one/plugin-sdk/routing";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { createDiscordRestClient } from "../client.js";
 import {
   createThreadForBinding,
@@ -169,7 +169,7 @@ export function createThreadBindingManager(
   params: {
     accountId?: string;
     token?: string;
-    cfg?: EasyConfig;
+    cfg?: PlayerOneConfig;
     persist?: boolean;
     enableSweeper?: boolean;
     idleTimeoutMs?: number;

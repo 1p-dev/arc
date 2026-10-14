@@ -7,7 +7,7 @@
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { listManualFoldSources } from "../context-sources/store.js";
-import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { getMemorySystem } from "../knowledge/memory-systems.js";
 import { assertProjectId, getProjectLink } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";

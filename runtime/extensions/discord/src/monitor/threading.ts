@@ -1,10 +1,10 @@
 import { ChannelType, type Client } from "@buape/carbon";
 import { Routes } from "discord-api-types/v10";
-import type { ReplyToMode } from "easy/plugin-sdk/config-runtime";
-import { createReplyReferencePlanner } from "easy/plugin-sdk/reply-runtime";
-import { buildAgentSessionKey } from "easy/plugin-sdk/routing";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { truncateUtf16Safe } from "easy/plugin-sdk/text-runtime";
+import type { ReplyToMode } from "player-one/plugin-sdk/config-runtime";
+import { createReplyReferencePlanner } from "player-one/plugin-sdk/reply-runtime";
+import { buildAgentSessionKey } from "player-one/plugin-sdk/routing";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { truncateUtf16Safe } from "player-one/plugin-sdk/text-runtime";
 import type { DiscordChannelConfigResolved } from "./allow-list.js";
 import type { DiscordMessageEvent } from "./listeners.js";
 import { resolveDiscordChannelInfo, resolveDiscordEmbedText, resolveDiscordMessageChannelId } from "./message-utils.js";

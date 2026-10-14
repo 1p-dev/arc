@@ -26,7 +26,7 @@ from voice_bot.auth import (
     sign_start,
     tunnel_credential_from_token,
 )
-from voice_bot.control.easy import EasyControlError, end_voice_session, start_voice_session
+from voice_bot.control.player_one import PlayerOneControlError, end_voice_session, start_voice_session
 from voice_bot.models import SessionDescriptor
 from voice_bot.tunnel.connection import TunnelConnection
 from voice_bot.tunnel.endpoint import tunnel_endpoint
@@ -380,7 +380,7 @@ class TunnelAuthTests(FreshRegistryMixin, unittest.IsolatedAsyncioTestCase):
         conn = self.registry.get(credential_gateway_id_for(RUNTIME_TOKEN))
         session = make_session(gateway_id=old_id)
 
-        with self.assertRaises(EasyControlError):
+        with self.assertRaises(PlayerOneControlError):
             await start_voice_session(session, app_module.config)
         self.assertEqual([m for m in after.sent if m.get("type") == "request"], [])
 
@@ -600,7 +600,7 @@ class StartAuthTests(FreshRegistryMixin, unittest.IsolatedAsyncioTestCase):
         return replace(
             app_module.config,
             runtime=replace(app_module.config.runtime, boot_mode="live", auth_secret=secret, auth_mode=mode),
-            chat=replace(app_module.config.chat, target="easy"),
+            chat=replace(app_module.config.chat, target="player_one"),
         )
 
     def connect(self, capabilities=()):
@@ -828,7 +828,7 @@ class EndAndCallsAuthTests(unittest.IsolatedAsyncioTestCase):
         return replace(
             app_module.config,
             runtime=replace(app_module.config.runtime, auth_mode=mode),
-            chat=replace(app_module.config.chat, target="easy"),
+            chat=replace(app_module.config.chat, target="player_one"),
         )
 
     async def end(self, payload, mode):
@@ -953,7 +953,7 @@ class CallSlotTests(unittest.IsolatedAsyncioTestCase):
         config = replace(
             app_module.config,
             runtime=replace(app_module.config.runtime, boot_mode="live", auth_mode="off"),
-            chat=replace(app_module.config.chat, target="easy"),
+            chat=replace(app_module.config.chat, target="player_one"),
         )
         with (
             patch.object(app_module, "config", config),

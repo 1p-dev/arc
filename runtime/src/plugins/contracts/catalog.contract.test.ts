@@ -93,8 +93,8 @@ describe("provider catalog contract", { timeout: 600_000 }, () => {
     );
   });
 
-  // Catalogue curation moved to the agency-agent plugin (inject-curated-models
-  // + the easy-models extension): bundled extensions deliberately ship NO
+  // Catalogue curation moved to the player-one plugin (inject-curated-models
+  // + the player-one-models extension): bundled extensions deliberately ship NO
   // suppressBuiltInModel or augmentModelCatalog hooks. If either assertion
   // below starts failing, someone re-added catalogue hooks to a bundled
   // extension and is re-duplicating plugin-owned curation.

@@ -107,7 +107,7 @@ describe("the runtime candidate ladder", () => {
    */
   it("probes the bare-metal extension directory under $HOME", () => {
     expect(flowdownRuntimeJsCandidates(ctx)).toContain(
-      "/home/op/.openclaw/extensions/team-orchestration/flowdown/runtime/js",
+      "/home/op/.1p/extensions/team-orchestration/flowdown/runtime/js",
     );
   });
 
@@ -115,7 +115,7 @@ describe("the runtime candidate ladder", () => {
     const rungs = flowdownRuntimeJsCandidates(ctx);
     const image = rungs.indexOf("/app/team-orchestration/flowdown/runtime/js");
     const home = rungs.indexOf(
-      "/home/op/.openclaw/extensions/team-orchestration/flowdown/runtime/js",
+      "/home/op/.1p/extensions/team-orchestration/flowdown/runtime/js",
     );
     const cwd = rungs.indexOf("/srv/flowdown/runtime/js");
     expect(image).toBeGreaterThanOrEqual(0);
@@ -143,7 +143,7 @@ describe("the runtime candidate ladder", () => {
     const home = nodePath.join(tmpDir, "home");
     const installed = nodePath.join(
       home,
-      ".openclaw",
+      ".1p",
       "extensions",
       "team-orchestration",
       "flowdown",

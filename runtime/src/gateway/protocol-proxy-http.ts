@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isWireHeaderName } from "../canon/wire-headers.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { GatewayHttpProxyConfig } from "../config/types.gateway.js";
 import { anthropicErrorBody } from "./anthropic-wire.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
@@ -28,13 +28,13 @@ import {
 } from "./protocol-proxy-openai.js";
 
 // Public raw-inference boundary. Scoped authentication stays here; model
-// transport is handled directly by immutable Pi adapters, never by an Easy
+// transport is handled directly by immutable Pi adapters, never by a Player One
 // agent, session, workspace, plugin, router, or server-side tool loop.
 
 type ProtocolProxyHttpOptions = {
   auth: ResolvedGatewayAuth;
   config?: GatewayHttpProxyConfig;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   trustedProxies?: string[];
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
@@ -183,11 +183,11 @@ export async function handleProtocolProxyHttpRequest(
   if (!authorization) {
     return true;
   }
-  // Both spellings, from `canon/wire-headers`: an Easy twin that slipped past
+  // Both spellings, from `canon/wire-headers`: a Player One twin that slipped past
   // this refusal would be a way to inject internal routing from outside.
   const internalHeader = Object.keys(req.headers).find((name) => isWireHeaderName(name));
   if (internalHeader) {
-    sendProtocolError(res, 400, "Internal Easy routing headers are not accepted.", { wire });
+    sendProtocolError(res, 400, "Internal Player One routing headers are not accepted.", { wire });
     return true;
   }
 

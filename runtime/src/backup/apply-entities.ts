@@ -8,9 +8,9 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { agentProfilePath, readAgentProfile } from "../agents/agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
-import { resolveEasyConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
+import { resolvePlayerOneConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import {
   ensureEmptyDirWithUndo,
   mappedId,
@@ -253,19 +253,19 @@ function holdRestoredWorkspacePlugins(ctx: ApplyContext, workspaceId: string, fi
 // Agent applier
 // ---------------------------------------------------------------------------
 
-export interface EasyAgentEntry {
+export interface PlayerOneAgentEntry {
   id: string;
   [k: string]: unknown;
 }
 
-export function readEasyConfig(): Record<string, unknown> {
+export function readPlayerOneConfig(): Record<string, unknown> {
   const raw = readFileSync(getConfigPath(), "utf-8");
   return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>) as Record<string, unknown>;
 }
 
-export function findAgentIndex(config: Record<string, unknown>, id: string): { list: EasyAgentEntry[]; index: number } {
+export function findAgentIndex(config: Record<string, unknown>, id: string): { list: PlayerOneAgentEntry[]; index: number } {
   const agents = (config.agents as Record<string, unknown> | undefined) ?? {};
-  const list = (agents.list as EasyAgentEntry[] | undefined) ?? [];
+  const list = (agents.list as PlayerOneAgentEntry[] | undefined) ?? [];
   const index = Array.isArray(list) ? list.findIndex((a) => a.id === id) : -1;
   return { list: Array.isArray(list) ? list : [], index };
 }
@@ -274,7 +274,7 @@ export const agentApplier: EntityApplier = {
   type: "agent",
   exists(id) {
     try {
-      const config = readEasyConfig();
+      const config = readPlayerOneConfig();
       const { index } = findAgentIndex(config, id);
       return index >= 0;
     } catch {
@@ -290,7 +290,7 @@ export const agentApplier: EntityApplier = {
       return false;
     }
 
-    const rawIncoming = readJsonFromStaging<EasyAgentEntry>(ctx.stagingDir, `agents/${entity.id}/config.json`);
+    const rawIncoming = readJsonFromStaging<PlayerOneAgentEntry>(ctx.stagingDir, `agents/${entity.id}/config.json`);
     const wsRowPath = join(ctx.stagingDir, "agents", entity.id, "workspace-row.json");
     const rawWsRow = existsSync(wsRowPath)
       ? (JSON.parse(readFileSync(wsRowPath, "utf-8")) as Record<string, unknown>)
@@ -309,14 +309,14 @@ export const agentApplier: EntityApplier = {
         ? portableWorkspacePath(rawWsRow, targetWorkspaceId)
         : portableWorkspacePath({ slug: targetId, name: entity.name }, targetId);
 
-    // 1. Upsert openclaw.json entry -- under the shared config lock with a
+    // 1. Upsert 1p.json entry -- under the shared config lock with a
     //    fresh in-lock read and a runtime snapshot refresh (#139). The raw
     //    write this replaces was invisible to the running runtime, whose next
     //    own write mirror-upserted its STALE agents list back over the freshly
     //    restored agent (restore silently reverted until restart).
-    let incoming: EasyAgentEntry = { ...rawIncoming, id: targetId };
-    let previousEntry: EasyAgentEntry | null = null;
-    let appliedEntry: EasyAgentEntry | null = null;
+    let incoming: PlayerOneAgentEntry = { ...rawIncoming, id: targetId };
+    let previousEntry: PlayerOneAgentEntry | null = null;
+    let appliedEntry: PlayerOneAgentEntry | null = null;
     const registerConfigUndo = () => {
       if (!ctx.fsUndo || !appliedEntry) {
         return;
@@ -334,7 +334,7 @@ export const agentApplier: EntityApplier = {
               if (!Array.isArray(agents.list)) {
                 agents.list = [];
               }
-              const list = agents.list as EasyAgentEntry[];
+              const list = agents.list as PlayerOneAgentEntry[];
               const currentIdx = list.findIndex((agent) => agent.id === targetId);
               const current = currentIdx >= 0 ? list[currentIdx] : null;
               if (!isDeepStrictEqual(current, expectedApplied)) {
@@ -374,7 +374,7 @@ export const agentApplier: EntityApplier = {
           if (!Array.isArray(agents.list)) {
             agents.list = [];
           }
-          const list = agents.list as EasyAgentEntry[];
+          const list = agents.list as PlayerOneAgentEntry[];
           const existingIdx = list.findIndex((agent) => agent.id === targetId);
           previousEntry = existingIdx >= 0 ? structuredClone(list[existingIdx]) : null;
 
@@ -386,7 +386,7 @@ export const agentApplier: EntityApplier = {
             : (restoreRedacted(
                 { ...rawIncoming, id: targetId },
                 existingIdx >= 0 ? list[existingIdx] : null,
-              ) as EasyAgentEntry);
+              ) as PlayerOneAgentEntry);
           const liveWorkspace =
             existingIdx >= 0 && typeof list[existingIdx]?.workspace === "string" ? list[existingIdx].workspace : null;
           incoming.workspace =

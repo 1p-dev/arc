@@ -2,7 +2,7 @@ import {
   curatedBareModelCandidates,
   curatedDispatchModelId,
   curatedRowsForProvider,
-} from "easy/plugin-sdk/curated-models";
+} from "player-one/plugin-sdk/curated-models";
 import { normalizeShip } from "../targets.js";
 
 // Cite types for message references

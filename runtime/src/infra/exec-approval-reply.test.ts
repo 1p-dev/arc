@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ReplyPayload } from "../auto-reply/types.js";
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import {
   buildExecApprovalPendingReplyPayload,
   buildExecApprovalUnavailableReplyPayload,
-  EXEC_APPROVAL_WAITING_IN_EASY_LINE,
+  EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE,
   describeExecApprovalQuestion,
   describeExecApprovalRequestQuestion,
   execApprovalAllowedDecisions,
@@ -127,7 +127,7 @@ describe("exec approval reply helpers", () => {
     });
 
     // Whatever the reason, the chat reads one line with no words, pointing to
-    // Easy: never an English sentence, never "enable Telegram approvals"
+    // Player One: never an English sentence, never "enable Telegram approvals"
     // (agents never change permissions; mai, 2026-09-27).
     for (const reason of [
       "initiating-platform-disabled",
@@ -139,9 +139,9 @@ describe("exec approval reply helpers", () => {
         reason,
         channelLabel: "Slack",
       }).text;
-      expect(text, reason).toBe(EXEC_APPROVAL_WAITING_IN_EASY_LINE);
+      expect(text, reason).toBe(EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE);
     }
-    expect(EXEC_APPROVAL_WAITING_IN_EASY_LINE.replace("Easy", "")).not.toMatch(/[A-Za-z]/);
+    expect(EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE.replace("Player One", "")).not.toMatch(/[A-Za-z]/);
   });
 });
 
@@ -174,7 +174,7 @@ describe("the approval question", () => {
   });
 
   it("reads an older request by the program it resolved to, and the agent by its name", () => {
-    const cfg = { agents: { list: [{ id: "nova", name: "nova-agent", identity: { name: "Nova" } }] } } as EasyConfig;
+    const cfg = { agents: { list: [{ id: "nova", name: "nova-agent", identity: { name: "Nova" } }] } } as PlayerOneConfig;
     expect(resolveExecApprovalAgentName(cfg, "nova")).toBe("Nova");
     expect(resolveExecApprovalAgentName(cfg, "helper")).toBe("helper");
     expect(resolveExecApprovalAgentName(cfg, null)).toBeUndefined();

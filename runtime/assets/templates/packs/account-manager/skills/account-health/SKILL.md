@@ -2,7 +2,7 @@
 name: account-health
 parent: account-core
 description: "A churn model that fires before revenue moves: backtested leading signals over lagging usage, why composite scores hide the at-risk one, and the save play that doesn't paper over the cause."
-metadata: {"easy": {"emoji": "🩺", "always": false}}
+metadata: {"player-one": {"emoji": "🩺", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -5,7 +5,7 @@ import {
   sessionIndexSetParticipantCountAsync,
 } from "../chat-catalog/session-index.js";
 import { importChats } from "../chat-catalog/store.js";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { patchUiPrefs } from "../ui-prefs/store.js";
 import { listSidebarChats } from "./store.js";
@@ -19,10 +19,10 @@ function folder(projectId: string, folderId: string) {
 
 function stampProject(sessionKey: string, projectId: string) {
   const now = new Date().toISOString();
-  getEasyDb()
+  getPlayerOneDb()
     .prepare("INSERT OR IGNORE INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)")
     .run(projectId, `project-${projectId.slice(0, 8)}`, now, now);
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(
       "INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)" +
         " ON CONFLICT(session_key) DO UPDATE SET project_id = excluded.project_id",
@@ -56,17 +56,17 @@ function chat(
     },
   ]);
   if (options.archived) {
-    getEasyDb().prepare("UPDATE session_index SET isArchived = 1 WHERE sessionKey = ?").run(sessionKey);
+    getPlayerOneDb().prepare("UPDATE session_index SET isArchived = 1 WHERE sessionKey = ?").run(sessionKey);
   }
 }
 
 beforeEach(() => {
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
 });
 
 describe("Project and agent are independent scopes", () => {
@@ -344,7 +344,7 @@ describe("sidebar chat pages", () => {
     chat(lead, 5);
     chat(cron, 4);
     chat(helper, 3, { agentId: "writer" });
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("UPDATE session_index SET leadKey = ?, rootKey = ?, depth = 1, chatKind = 'helper' WHERE sessionKey = ?")
       .run(lead, lead, helper);
     sessionIndexSetKind(lead, "flow-editor");
@@ -567,7 +567,7 @@ describe("sidebar chat pages", () => {
 
     stampProject("agent:main:aa:moved", PROJECT_ID);
     stampProject("agent:main:aa:deleted-project", PROJECT_ID);
-    getEasyDb().prepare("DELETE FROM projects WHERE id = ?").run(deletedProject);
+    getPlayerOneDb().prepare("DELETE FROM projects WHERE id = ?").run(deletedProject);
 
     const recent = listSidebarChats({
       projectId: PROJECT_ID,

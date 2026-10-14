@@ -12,12 +12,12 @@
  * them, and it is not an internal detail: `skills_load` returns the WHOLE
  * SKILL.md, front matter included (`agents/skills/tools/load.ts`), so the key
  * is read by the model every time it loads a skill. The operator watched a main
- * agent introduce itself as running "through OpenClaw" on 2026-09-03, and this
+ * agent introduce itself as running "through Player One" on 2026-09-03, and this
  * was one of the places the name came from.
  *
  * The dual-name rule applies exactly as it does to the wire headers: accept
- * both, emit Easy, never rewrite a persisted row. Files we SHIP are ours to
- * rewrite, so they carry the Easy key; a custom or imported skill sitting on an
+ * both, emit Player One, never rewrite a persisted row. Files we SHIP are ours to
+ * rewrite, so they carry the Player One key; a custom or imported skill sitting on an
  * install, or one authored against the upstream project, keeps working through
  * the alias for good.
  *

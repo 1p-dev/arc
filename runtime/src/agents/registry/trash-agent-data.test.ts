@@ -2,8 +2,8 @@
  * What `agents.delete {deleteFiles: true}` leaves behind.
  *
  * The reading that produced this file (mai, 0.3.244-dev...884cca9b1): after the
- * call the workspace was gone from `~/.openclaw/workspaces` and was in no trash
- * anywhere, while the agent's directory under `~/.easy/agents` was still
+ * call the workspace was gone from `~/.1p/workspaces` and was in no trash
+ * anywhere, while the agent's directory under `~/.1p/agents` was still
  * standing with one file in it, `.deleted`. Two directories, neither of them
  * where the operator was told to look.
  */
@@ -11,7 +11,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { easyStatePath } from "../../canon/paths.js";
+import { playerOneStatePath } from "../../canon/paths.js";
 import { __testing, trashAgentData } from "./trash-agent-data.js";
 
 const AGENT_ID = "throwaway";
@@ -27,21 +27,21 @@ async function makeFile(...segments: string[]): Promise<string> {
 }
 
 async function listTrash(): Promise<string[]> {
-  return (await fs.readdir(easyStatePath(".trash")).catch(() => [])).toSorted((a, b) => a.localeCompare(b));
+  return (await fs.readdir(playerOneStatePath(".trash")).catch(() => [])).toSorted((a, b) => a.localeCompare(b));
 }
 
 beforeEach(async () => {
   scratch = await fs.mkdtemp(nodePath.join(process.env.TMPDIR ?? "/tmp", "trash-agent-data-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = nodePath.join(scratch, "state");
-  await fs.mkdir(process.env.EASY_STATE_DIR, { recursive: true });
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = nodePath.join(scratch, "state");
+  await fs.mkdir(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 });
 
 afterEach(async () => {
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   await fs.rm(scratch, { recursive: true, force: true });
 });
@@ -50,7 +50,7 @@ describe("trashAgentData", () => {
   it("moves the workspace and the agent directory into <state>/.trash and leaves nothing in place", async () => {
     const workspaceDir = nodePath.join(scratch, "workspaces", AGENT_ID);
     await makeFile(workspaceDir, "notes.md");
-    const agentStateDir = easyStatePath("agents", AGENT_ID);
+    const agentStateDir = playerOneStatePath("agents", AGENT_ID);
     await makeFile(agentStateDir, "agent", "AGENTS.md");
     await makeFile(agentStateDir, "memory.db");
     const sessionsDir = nodePath.join(scratch, "sessions", AGENT_ID);
@@ -75,19 +75,19 @@ describe("trashAgentData", () => {
     expect(entries.some((name) => name.startsWith(`${AGENT_ID}-`))).toBe(true);
 
     const agentTrashDir = nodePath.join(
-      easyStatePath(".trash"),
+      playerOneStatePath(".trash"),
       entries.find((name) => name.startsWith(`agent-${AGENT_ID}-`))!,
     );
     expect((await fs.readdir(agentTrashDir)).toSorted((a, b) => a.localeCompare(b))).toEqual(["agent", "memory.db"]);
     const workspaceTrashDir = nodePath.join(
-      easyStatePath(".trash"),
+      playerOneStatePath(".trash"),
       entries.find((name) => name.startsWith(`ws-${AGENT_ID}-`))!,
     );
     expect(await fs.readdir(workspaceTrashDir)).toEqual(["notes.md"]);
   });
 
   it("leaves the deletion tombstone in place while moving everything beside it", async () => {
-    const agentStateDir = easyStatePath("agents", AGENT_ID);
+    const agentStateDir = playerOneStatePath("agents", AGENT_ID);
     await makeFile(agentStateDir, ".deleted");
     await makeFile(agentStateDir, "agent.json");
 
@@ -98,15 +98,15 @@ describe("trashAgentData", () => {
     expect(await fs.readdir(agentStateDir)).toEqual([".deleted"]);
     const entries = await listTrash();
     const agentTrashDir = nodePath.join(
-      easyStatePath(".trash"),
+      playerOneStatePath(".trash"),
       entries.find((name) => name.startsWith(`agent-${AGENT_ID}-`))!,
     );
     expect(await fs.readdir(agentTrashDir)).toEqual(["agent.json"]);
   });
 
   it("does not move a workspace that contains the agent's state directory", async () => {
-    const workspaceDir = nodePath.dirname(nodePath.dirname(easyStatePath("agents", AGENT_ID)));
-    await makeFile(easyStatePath("agents", AGENT_ID), "agent.json");
+    const workspaceDir = nodePath.dirname(nodePath.dirname(playerOneStatePath("agents", AGENT_ID)));
+    await makeFile(playerOneStatePath("agents", AGENT_ID), "agent.json");
 
     const report = await trashAgentData({ agentId: AGENT_ID, workspaceDir });
 
@@ -118,7 +118,7 @@ describe("trashAgentData", () => {
 
   it("gives a second delete of the same id its own destination", async () => {
     const workspaceDir = nodePath.join(scratch, "workspaces", AGENT_ID);
-    const taken = nodePath.join(easyStatePath(".trash"), `ws-${AGENT_ID}-${Date.now()}`);
+    const taken = nodePath.join(playerOneStatePath(".trash"), `ws-${AGENT_ID}-${Date.now()}`);
     await makeFile(taken, "first.md");
     await makeFile(workspaceDir, "second.md");
 

@@ -4,7 +4,7 @@ const resolveDefaultAgentIdMock = vi.hoisted(() => vi.fn());
 const resolveAgentWorkspaceDirMock = vi.hoisted(() => vi.fn());
 const getChannelPluginMock = vi.hoisted(() => vi.fn());
 const applyPluginAutoEnableMock = vi.hoisted(() => vi.fn());
-const loadEasyPluginsMock = vi.hoisted(() => vi.fn());
+const loadPlayerOnePluginsMock = vi.hoisted(() => vi.fn());
 const getActivePluginRegistryMock = vi.hoisted(() => vi.fn());
 const getActivePluginRegistryKeyMock = vi.hoisted(() => vi.fn());
 const normalizeMessageChannelMock = vi.hoisted(() => vi.fn());
@@ -24,7 +24,7 @@ vi.mock("../../config/plugin-auto-enable.js", () => ({
 }));
 
 vi.mock("../../plugins/loader.js", () => ({
-  loadEasyPlugins: (...args: unknown[]) => loadEasyPluginsMock(...args),
+  loadPlayerOnePlugins: (...args: unknown[]) => loadPlayerOnePluginsMock(...args),
 }));
 
 vi.mock("../../plugins/runtime.js", () => ({
@@ -52,7 +52,7 @@ describe("outbound channel resolution", () => {
     resolveAgentWorkspaceDirMock.mockReset();
     getChannelPluginMock.mockReset();
     applyPluginAutoEnableMock.mockReset();
-    loadEasyPluginsMock.mockReset();
+    loadPlayerOnePluginsMock.mockReset();
     getActivePluginRegistryMock.mockReset();
     getActivePluginRegistryKeyMock.mockReset();
     normalizeMessageChannelMock.mockReset();
@@ -90,7 +90,7 @@ describe("outbound channel resolution", () => {
         cfg: {} as never,
       }),
     ).toBe(plugin);
-    expect(loadEasyPluginsMock).not.toHaveBeenCalled();
+    expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
   });
 
   it("falls back to the active registry when getChannelPlugin misses", async () => {
@@ -120,7 +120,7 @@ describe("outbound channel resolution", () => {
         cfg: { channels: {} } as never,
       }),
     ).toBe(plugin);
-    expect(loadEasyPluginsMock).toHaveBeenCalledWith({
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledWith({
       config: { autoEnabled: true },
       workspaceDir: "/tmp/workspace",
       runtimeOptions: {
@@ -133,8 +133,8 @@ describe("outbound channel resolution", () => {
       channel: "telegram",
       cfg: { channels: {} } as never,
     });
-    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(1);
-    expect(loadEasyPluginsMock).toHaveBeenLastCalledWith({
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(1);
+    expect(loadPlayerOnePluginsMock).toHaveBeenLastCalledWith({
       config: { autoEnabled: true },
       workspaceDir: "/tmp/workspace",
       runtimeOptions: {
@@ -157,12 +157,12 @@ describe("outbound channel resolution", () => {
         cfg: { channels: {} } as never,
       }),
     ).toBe(plugin);
-    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(1);
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(1);
   });
 
   it("retries bootstrap after a transient load failure", async () => {
     getChannelPluginMock.mockReturnValue(undefined);
-    loadEasyPluginsMock.mockImplementationOnce(() => {
+    loadPlayerOnePluginsMock.mockImplementationOnce(() => {
       throw new Error("transient");
     });
     const channelResolution = await importChannelResolution("bootstrap-retry");
@@ -178,6 +178,6 @@ describe("outbound channel resolution", () => {
       channel: "telegram",
       cfg: { channels: {} } as never,
     });
-    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledTimes(2);
   });
 });

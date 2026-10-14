@@ -13,7 +13,7 @@
  *
  * The emitted spelling names no product (2026-10-14, the rename to Player One):
  * this line sits in the model's own context, and a product name there is how a
- * main agent once introduced itself as running "through OpenClaw" (operator
+ * main agent once introduced itself as running "through Player One" (operator
  * finding, 2026-09-03). A neutral marker never needs renaming again.
  *
  * The two legacy spellings are still READ: stored transcripts on mai and host.example.com
@@ -28,8 +28,8 @@ export const INTERNAL_CONTEXT_MARKER = "Runtime context (internal):";
 
 /** Spellings earlier builds emitted, read until the legacy conversion rewrites stored transcripts. */
 export const LEGACY_INTERNAL_CONTEXT_MARKERS = [
-  "Easy runtime context (internal):",
-  "OpenClaw runtime context (internal):",
+  "Player One runtime context (internal):",
+  "Player One runtime context (internal):",
 ] as const;
 
 /** Every spelling a reader must accept, the emitted one first. */

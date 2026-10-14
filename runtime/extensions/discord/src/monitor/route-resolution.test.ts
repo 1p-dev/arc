@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../../src/config/config.js";
 import type { ResolvedAgentRoute } from "../../../../src/routing/resolve-route.js";
 import {
   buildDiscordRoutePeer,
@@ -8,7 +8,7 @@ import {
   resolveDiscordEffectiveRoute,
 } from "./route-resolution.js";
 
-function buildWorkerBindingConfig(peer: { kind: "channel" | "direct"; id: string }): EasyConfig {
+function buildWorkerBindingConfig(peer: { kind: "channel" | "direct"; id: string }): PlayerOneConfig {
   return {
     agents: {
       list: [{ id: "worker" }],

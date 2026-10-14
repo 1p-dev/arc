@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
 import { redactIdentifier } from "../logging/redact-identifier.js";
 import {
@@ -22,7 +22,7 @@ export type ResolveRunWorkspaceResult = {
   agentIdSource: AgentIdSource;
 };
 
-function resolveRunAgentId(params: { sessionKey?: string; agentId?: string; config?: EasyConfig }): {
+function resolveRunAgentId(params: { sessionKey?: string; agentId?: string; config?: PlayerOneConfig }): {
   agentId: string;
   agentIdSource: AgentIdSource;
 } {
@@ -69,7 +69,7 @@ export function resolveRunWorkspaceDir(params: {
   workspaceDir: unknown;
   sessionKey?: string;
   agentId?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
 }): ResolveRunWorkspaceResult {
   const requested = params.workspaceDir;
   const { agentId, agentIdSource } = resolveRunAgentId({

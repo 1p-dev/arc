@@ -113,17 +113,17 @@ describe("session_index.setProject on a no-transcript session, with a competing 
 
   beforeAll(async () => {
     homeBefore = process.env.HOME;
-    stateDirBefore = process.env.EASY_STATE_DIR;
+    stateDirBefore = process.env.PLAYER_ONE_STATE_DIR;
     root = fs.mkdtempSync(path.join(os.tmpdir(), "setproject-contended-"));
-    stateDir = path.join(root, ".openclaw");
+    stateDir = path.join(root, ".1p");
     fs.mkdirSync(path.join(stateDir, "jobs"), { recursive: true });
     process.env.HOME = root;
-    process.env.EASY_STATE_DIR = stateDir;
-    delete process.env.EASY_CONFIG_PATH;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
     orchestrationDb = path.join(stateDir, "jobs", "orchestration.db");
 
     const { getOrchestrationDb, setOrchestrationDbPathForTests, closeOrchestrationDb } =
-      await import("../easy-db/orchestration-store.js");
+      await import("../player-one-db/orchestration-store.js");
     const { registerDomainEventSink, resetDomainEventBusForTests } = await import("../infra/domain-events/bus.js");
     const { createDomainEventStoreSink } = await import("../infra/domain-events/store.js");
     setOrchestrationDbPathForTests(orchestrationDb);
@@ -202,9 +202,9 @@ describe("session_index.setProject on a no-transcript session, with a competing 
       process.env.HOME = homeBefore;
     }
     if (stateDirBefore === undefined) {
-      delete process.env.EASY_STATE_DIR;
+      delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
-      process.env.EASY_STATE_DIR = stateDirBefore;
+      process.env.PLAYER_ONE_STATE_DIR = stateDirBefore;
     }
     try {
       fs.rmSync(root, { recursive: true, force: true });

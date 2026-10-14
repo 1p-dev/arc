@@ -7,7 +7,7 @@ import { isSecretRefShape } from "./redact-snapshot.secret-ref.js";
  * cross the wire. That view is safe to read and fatal to persist -- writing it
  * back replaces each pointer with a string that resolves to nothing, and every
  * consumer of that secret is disabled at the next boot with
- * `native Easy Vault item is unavailable`.
+ * `native Player One Vault item is unavailable`.
  *
  * It happened on 2026-08-19: a `config.get` was followed 200ms later by a
  * config write, which cost both Telegram bot tokens, both Slack tokens and the

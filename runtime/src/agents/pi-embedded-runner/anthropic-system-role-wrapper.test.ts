@@ -243,7 +243,7 @@ describe("anthropic system-role messages wrapper", () => {
         role: "user",
         content: "[system] terse mode enabled",
         provenance: { kind: "internal_system" },
-        openclawSystem: { type: "mode-change", severity: "info", forwardToModel: true },
+        playerOneSystem: { type: "mode-change", severity: "info", forwardToModel: true },
       } as never,
       assistant("ok"),
     ] as never[]);

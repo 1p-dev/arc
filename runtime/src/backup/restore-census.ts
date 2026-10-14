@@ -84,7 +84,7 @@ function pathCandidates(path: string, roots: readonly InstanceRoot[]): CensusPat
 /**
  * True when `entry` is a store left out of a store the `instance` part carries:
  * the folder above it travels, and it does not (a browser profile's caches).
- * Easy carried such a store before the census named it, so an archive that
+ * Player One carried such a store before the census named it, so an archive that
  * holds one was made by an earlier version, and its refusal says so.
  */
 function leftOutOfCarriedStore(entry: CensusEntry, path: string, roots: readonly InstanceRoot[]): boolean {
@@ -140,7 +140,7 @@ export function resolveRestorableFile(
 export function bundleCensusProblems(bundle: InstanceBundle, roots: RestoreRootDirs): string[] {
   const problems: string[] = [];
   const includesSecrets = bundle.includesSecrets === true; // secret-scan-ok: a flag field, not a credential
-  // Files of a store Easy now leaves out (a browser's caches): one line per
+  // Files of a store Player One now leaves out (a browser's caches): one line per
   // store, however many files, so the reason is what the operator reads.
   const leftOut = new Map<string, { entry: CensusEntry; files: number; example: string }>();
   for (const file of Array.isArray(bundle.files) ? bundle.files : []) {
@@ -171,7 +171,7 @@ export function bundleCensusProblems(bundle: InstanceBundle, roots: RestoreRootD
   problems.unshift(
     ...[...leftOut.values()].map(({ entry, files, example }) => {
       const store = entry.store.kind === "path" ? `${entry.store.root}:${entry.store.path}` : censusKey(entry.store);
-      return `file: this backup holds ${files === 1 ? "a file" : `${files} files`} under ${store} (${example}), which Easy no longer backs up or restores: ${entry.reason} The backup was made by an earlier version of Easy; make a new backup on the old instance and restore that one.`;
+      return `file: this backup holds ${files === 1 ? "a file" : `${files} files`} under ${store} (${example}), which Player One no longer backs up or restores: ${entry.reason} The backup was made by an earlier version of Player One; make a new backup on the old instance and restore that one.`;
     }),
   );
   for (const database of Array.isArray(bundle.databases) ? bundle.databases : []) {

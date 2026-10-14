@@ -2,7 +2,7 @@
 name: pm-status
 parent: pm-core
 description: "Anchor RAG to numeric thresholds and leading signals, price every change before absorbing it, and escalate with a dated ask — status as an instrument, not reassurance."
-metadata: {"easy": {"emoji": "🚦", "always": false}}
+metadata: {"player-one": {"emoji": "🚦", "always": false}}
 disable-model-invocation: true
 ---
 

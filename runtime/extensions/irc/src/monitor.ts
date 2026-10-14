@@ -1,4 +1,4 @@
-import { resolveLoggerBackedRuntime } from "easy/plugin-sdk/extension-shared";
+import { resolveLoggerBackedRuntime } from "player-one/plugin-sdk/extension-shared";
 import { resolveIrcAccount } from "./accounts.js";
 import { connectIrcClient, type IrcClient } from "./client.js";
 import { buildIrcConnectOptions } from "./connect-options.js";

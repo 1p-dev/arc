@@ -5,7 +5,7 @@
  * a restart or a config write. `.prompt-capture.json` records `systemPrompt`,
  * `userPrompt` and a history COUNT and drops the message array
  * (`agents/prompt-config/capture.ts`, `sessions/llm-capture-hooks.ts`);
- * `EASY_ANTHROPIC_PAYLOAD_LOG` and `EASY_TELEPHONY_MODEL_CAPTURE` are
+ * `PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG` and `PLAYER_ONE_TELEPHONY_MODEL_CAPTURE` are
  * environment variables, so they cost a restart; `diagnostics.cacheTrace` is a
  * config write. A shakedown that judges what the model received has to capture
  * the provider copy, and on 2026-09-06 the mai reading lane stopped on exactly
@@ -34,7 +34,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { sanitizeDiagnosticPayload } from "../agents/payload-redaction.js";
-import { resolveEasyAgentDir } from "../canon/paths.js";
+import { resolvePlayerOneAgentDir } from "../canon/paths.js";
 
 /** Directory under the agent's own state directory holding the captures. */
 export const MODEL_COPY_CAPTURE_DIR = "model-copy";
@@ -72,7 +72,7 @@ export type ModelCopyMessage = {
   timestamp?: string;
   chars: number;
   text: string;
-  /** The runtime's own typed-entry marker (`openclawSystem.type`), when present. */
+  /** The runtime's own typed-entry marker (`playerOneSystem.type`), when present. */
   entry?: string;
   /** A custom record's declared type, when it survived to the provider. */
   customType?: string;
@@ -117,7 +117,7 @@ export function modelCopyCaptureEnabled(entry: { captureModelCopy?: unknown } | 
 
 /** `<agents>/<agentId>/model-copy/<sessionId>` through the canon resolver. */
 export function resolveModelCopyDir(params: { agentId: string; sessionId: string }): string {
-  return path.join(resolveEasyAgentDir(params.agentId), MODEL_COPY_CAPTURE_DIR, sanitizeSegment(params.sessionId));
+  return path.join(resolvePlayerOneAgentDir(params.agentId), MODEL_COPY_CAPTURE_DIR, sanitizeSegment(params.sessionId));
 }
 
 function sanitizeSegment(value: string): string {
@@ -211,7 +211,7 @@ export function projectModelCopyMessage(message: unknown, index: number): ModelC
     timestamp?: unknown;
     customType?: unknown;
     details?: unknown;
-    openclawSystem?: { type?: unknown };
+    playerOneSystem?: { type?: unknown };
   };
   const content = raw.content;
   let text = "";
@@ -248,8 +248,8 @@ export function projectModelCopyMessage(message: unknown, index: number): ModelC
   } else if (typeof raw.timestamp === "string" && raw.timestamp) {
     projected.timestamp = raw.timestamp;
   }
-  if (typeof raw.openclawSystem?.type === "string") {
-    projected.entry = raw.openclawSystem.type;
+  if (typeof raw.playerOneSystem?.type === "string") {
+    projected.entry = raw.playerOneSystem.type;
   }
   if (typeof raw.customType === "string") {
     projected.customType = raw.customType;

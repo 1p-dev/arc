@@ -18,8 +18,8 @@ import {
   cleanupJob,
   createTestJob,
   saveTestPlan,
-} from "easy-test";
-import type { Trace } from "easy-test";
+} from "player-one-test";
+import type { Trace } from "player-one-test";
 import { testSuggestedTask } from "../../platform-tests/helpers/test-prompt.js";
 
 let ctx: TestContext;

@@ -1,4 +1,4 @@
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { emitProjectsChanged } from "./events.js";
 import type { ProjectBrowserProfile } from "./types.js";
 
@@ -24,7 +24,7 @@ function normalizeProfileName(value: string): string {
 
 function assertProject(projectId: string): string {
   const normalized = nonEmpty(projectId, "project_id_required");
-  const found = getEasyDb().prepare("SELECT 1 FROM projects WHERE id = ?").get(normalized);
+  const found = getPlayerOneDb().prepare("SELECT 1 FROM projects WHERE id = ?").get(normalized);
   if (!found) {
     throw new Error("project_not_found");
   }
@@ -43,7 +43,7 @@ function fromRow(row: BrowserProfileRow): ProjectBrowserProfile {
 
 export function listProjectBrowserProfiles(projectIdValue: string): ProjectBrowserProfile[] {
   const projectId = assertProject(projectIdValue);
-  const rows = getEasyDb()
+  const rows = getPlayerOneDb()
     .prepare(
       `SELECT project_id, profile_name, is_default, created_at, updated_at
          FROM project_browser_profiles
@@ -56,7 +56,7 @@ export function listProjectBrowserProfiles(projectIdValue: string): ProjectBrows
 
 export function getProjectDefaultBrowserProfile(projectIdValue: string): string | null {
   const projectId = assertProject(projectIdValue);
-  const row = getEasyDb()
+  const row = getPlayerOneDb()
     .prepare(
       `SELECT profile_name
          FROM project_browser_profiles
@@ -73,7 +73,7 @@ export function linkProjectBrowserProfile(input: {
 }): ProjectBrowserProfile {
   const projectId = assertProject(input.projectId);
   const profileName = normalizeProfileName(input.profileName);
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   const now = new Date().toISOString();
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -113,7 +113,7 @@ export function unlinkProjectBrowserProfile(projectIdValue: string, profileNameV
   const projectId = assertProject(projectIdValue);
   const profileName = normalizeProfileName(profileNameValue);
   const changed = Number(
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("DELETE FROM project_browser_profiles WHERE project_id = ? AND profile_name = ?")
       .run(projectId, profileName).changes ?? 0,
   );
@@ -126,7 +126,7 @@ export function unlinkProjectBrowserProfile(projectIdValue: string, profileNameV
 export function removeBrowserProfileBindings(profileNameValue: string): number {
   const profileName = normalizeProfileName(profileNameValue);
   const changed = Number(
-    getEasyDb().prepare("DELETE FROM project_browser_profiles WHERE profile_name = ?").run(profileName).changes ?? 0,
+    getPlayerOneDb().prepare("DELETE FROM project_browser_profiles WHERE profile_name = ?").run(profileName).changes ?? 0,
   );
   if (changed > 0) {
     emitProjectsChanged({ action: "browser_profile_delete" });

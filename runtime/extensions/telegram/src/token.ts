@@ -1,9 +1,9 @@
-import { resolveNormalizedAccountEntry } from "easy/plugin-sdk/account-resolution";
-import type { BaseTokenResolution } from "easy/plugin-sdk/channel-contract";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { tryReadSecretFileSync } from "easy/plugin-sdk/infra-runtime";
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/routing";
-import { normalizeResolvedSecretInputString } from "easy/plugin-sdk/secret-input";
+import { resolveNormalizedAccountEntry } from "player-one/plugin-sdk/account-resolution";
+import type { BaseTokenResolution } from "player-one/plugin-sdk/channel-contract";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { tryReadSecretFileSync } from "player-one/plugin-sdk/infra-runtime";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "player-one/plugin-sdk/routing";
+import { normalizeResolvedSecretInputString } from "player-one/plugin-sdk/secret-input";
 import type { TelegramAccountConfig } from "../runtime-api.js";
 
 export type TelegramTokenSource = "env" | "tokenFile" | "config" | "none";
@@ -27,7 +27,7 @@ export function formatTelegramTokenMissingMessage(accountId: string): string {
   );
 }
 
-export function resolveTelegramToken(cfg?: EasyConfig, opts: ResolveTelegramTokenOpts = {}): TelegramTokenResolution {
+export function resolveTelegramToken(cfg?: PlayerOneConfig, opts: ResolveTelegramTokenOpts = {}): TelegramTokenResolution {
   const accountId = normalizeAccountId(opts.accountId);
   const telegramCfg = cfg?.channels?.telegram;
 

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { buildNpmResolutionFields, type NpmSpecResolution } from "../infra/install-source-utils.js";
 
@@ -13,7 +13,7 @@ export function buildNpmResolutionInstallFields(
   return buildNpmResolutionFields(resolution);
 }
 
-export function recordPluginInstall(cfg: EasyConfig, update: PluginInstallUpdate): EasyConfig {
+export function recordPluginInstall(cfg: PlayerOneConfig, update: PluginInstallUpdate): PlayerOneConfig {
   const { pluginId, ...record } = update;
   const installs = {
     ...cfg.plugins?.installs,

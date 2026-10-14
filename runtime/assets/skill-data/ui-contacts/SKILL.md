@@ -4,7 +4,7 @@ description: "The Contacts page (/manage/contacts): the address book of people a
 tags: [contact, address-book, people, agents, lists, add-contact, merge, merge-into, picture, avatar, face, remove-picture, your-card, own-name, timezone, notes-for-agents, handle, verified, verify, unverify, channels, connected-instance, public-link, they-call-themselves, language, last-seen, by-name]
 parent: ui-manage
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F4C7"
 disable-model-invocation: true
 ---

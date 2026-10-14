@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { migrateEasyDb } from "../../easy-db/schema.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { createSessionInputQueueStore } from "./store.js";
@@ -62,7 +62,7 @@ describe("trusted session input run authority", () => {
   it("rejects delivery to an existing session whose agent is no longer registered", () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     mocks.loadSessionEntry.mockReturnValueOnce({
       cfg: { agents: { list: [{ id: "main", default: true }] } },
       entry: { sessionId: "ghost-session" },
@@ -99,7 +99,7 @@ describe("trusted session input run authority", () => {
   it("rejects generic delivery to the reserved passthrough runtime", () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     mocks.loadSessionEntry.mockReturnValueOnce({
       cfg: {
         agents: {
@@ -135,7 +135,7 @@ describe("trusted session input run authority", () => {
   it("rejects oversized user text before SQLite enqueue and queues only the warning", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     const service = createGatewaySessionInputDeliveryService({
       store: createSessionInputQueueStore(db),
       logger: { warn: vi.fn() },
@@ -174,7 +174,7 @@ describe("trusted session input run authority", () => {
   it("does not count a validated pasted-text attachment manifest as inline text", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     const service = createGatewaySessionInputDeliveryService({
       store: createSessionInputQueueStore(db),
       logger: { warn: vi.fn() },
@@ -206,7 +206,7 @@ describe("trusted session input run authority", () => {
   it("uses the trusted pre-transformation byte count for attachment-derived text", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     const service = createGatewaySessionInputDeliveryService({
       store: createSessionInputQueueStore(db),
       logger: { warn: vi.fn() },
@@ -236,7 +236,7 @@ describe("trusted session input run authority", () => {
   it("prepares workspace media before dispatch and preserves run options", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     const prepareAttachments = vi.fn(async () => ({
       agentId: "main",
       message: "Prepared transcript\n\nOriginal request",
@@ -319,7 +319,7 @@ describe("trusted session input run authority", () => {
   it("dispatches a prepared large audio transcript as a typed system turn", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     const prepareAttachments = vi.fn(async () => ({
       agentId: "main",
       message: "",
@@ -395,7 +395,7 @@ describe("trusted session input run authority", () => {
   it("cleans attachment checkpoints when a queued delivery is cancelled", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     const failAttachmentPreparation = vi.fn(async () => undefined);
     const service = createGatewaySessionInputDeliveryService({
       store: createSessionInputQueueStore(db),
@@ -445,7 +445,7 @@ describe("trusted session input run authority", () => {
   it("keeps accepted system-input delivery synchronous", () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     const service = createGatewaySessionInputDeliveryService({
       store: createSessionInputQueueStore(db),
       logger: { warn: vi.fn() },
@@ -472,7 +472,7 @@ describe("trusted session input run authority", () => {
   it("reconciles aliases against the canonical queued chat and scopes missing results", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     const store = createSessionInputQueueStore(db);
     const service = createGatewaySessionInputDeliveryService({
       store,
@@ -526,7 +526,7 @@ describe("trusted session input run authority", () => {
   it("survives the durable queue and uses only the owner-authorised runner", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     const ordinaryRun = vi.fn(async (_params: SubagentRunParams) => ({ runId: "ordinary-run" }));
     const ownerRun = vi.fn(async (_params: SubagentRunParams) => ({ runId: "owner-run" }));
     const service = createGatewaySessionInputDeliveryService({
@@ -589,7 +589,7 @@ describe("trusted session input run authority", () => {
   it("keeps the semantic agent run identity for a legacy queued row", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     const ordinaryRun = vi.fn(async (params: SubagentRunParams) => ({
       runId: params.idempotencyKey ?? "missing-run-id",
     }));
@@ -636,7 +636,7 @@ describe("trusted session input run authority", () => {
   it("preserves an authorised session model override across durable queue recovery", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
-    migrateEasyDb(db);
+    migratePlayerOneDb(db);
     const run = vi.fn(async (_params: SubagentRunParams) => ({ runId: "model-run" }));
     const storedAuthorization = vi.fn(
       async (params: SubagentRunParams, _runAuthority?: "owner", modelOverrideAuthorized?: true) => {

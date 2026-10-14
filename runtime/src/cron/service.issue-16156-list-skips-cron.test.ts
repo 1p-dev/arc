@@ -5,7 +5,7 @@ import { CronService } from "./service.js";
 import { createStartedCronServiceWithFinishedBarrier, setupCronServiceSuite } from "./service.test-harness.js";
 
 const { logger: noopLogger, makeStorePath } = setupCronServiceSuite({
-  prefix: "easy-cron-16156-",
+  prefix: "player-one-cron-16156-",
   baseTimeIso: "2025-12-13T00:00:00.000Z",
 });
 

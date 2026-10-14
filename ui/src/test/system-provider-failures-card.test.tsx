@@ -58,7 +58,7 @@ describe("SystemNoticeCard provider failures", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Easy is working")).toBeInTheDocument();
+    expect(screen.getByText("Player One is working")).toBeInTheDocument();
     expect(screen.getByText("Your model providers need attention. See below.")).toBeInTheDocument();
     expect(screen.getByText("Anthropic connection expired")).toBeInTheDocument();
     expect(screen.getByText("Reconnect Anthropic under Settings → Providers.")).toBeInTheDocument();

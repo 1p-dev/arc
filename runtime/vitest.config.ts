@@ -49,7 +49,7 @@ export default defineConfig({
     ]),
   },
   test: {
-    // Scaled by EASY_TEST_TIMEOUT_SCALE, which is 1 (unchanged) unless the
+    // Scaled by PLAYER_ONE_TEST_TIMEOUT_SCALE, which is 1 (unchanged) unless the
     // environment sets it. The CI battery sets it per lane because the hosted
     // 4-vCPU runners measure 2.5x the dev box on the same sha, and a family of
     // tests was going red there for no reason but the clock (#692). Every
@@ -107,7 +107,7 @@ export default defineConfig({
       "apps/macos/.build/**",
       "**/node_modules/**",
       "**/vendor/**",
-      "dist/OpenClaw.app/**",
+      "dist/PlayerOne.app/**",
       "**/*.live.test.ts",
       "**/*.e2e.test.ts",
     ],

@@ -117,7 +117,7 @@ describe("memory retention regression", () => {
     async () => {
       // Stubbed HERE, not in beforeAll: the runtime config sets unstubEnvs, so
       // a stub made in a hook is gone again before the test body runs.
-      vi.stubEnv("EASY_TEST_HARNESS_PROVIDER", "1");
+      vi.stubEnv("PLAYER_ONE_TEST_HARNESS_PROVIDER", "1");
       const { runEmbeddedPiAgent } = await import("./pi-embedded-runner.js");
       const cfg = {};
 

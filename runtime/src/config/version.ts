@@ -1,4 +1,4 @@
-export type EasyVersion = {
+export type PlayerOneVersion = {
   major: number;
   minor: number;
   patch: number;
@@ -8,7 +8,7 @@ export type EasyVersion = {
 
 const VERSION_RE = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 
-export function parseEasyVersion(raw: string | null | undefined): EasyVersion | null {
+export function parsePlayerOneVersion(raw: string | null | undefined): PlayerOneVersion | null {
   if (!raw) {
     return null;
   }
@@ -28,17 +28,17 @@ export function parseEasyVersion(raw: string | null | undefined): EasyVersion | 
   };
 }
 
-export function normalizeEasyVersionBase(raw: string | null | undefined): string | null {
-  const parsed = parseEasyVersion(raw);
+export function normalizePlayerOneVersionBase(raw: string | null | undefined): string | null {
+  const parsed = parsePlayerOneVersion(raw);
   if (!parsed) {
     return null;
   }
   return `${parsed.major}.${parsed.minor}.${parsed.patch}`;
 }
 
-export function isSameEasyStableFamily(a: string | null | undefined, b: string | null | undefined): boolean {
-  const parsedA = parseEasyVersion(a);
-  const parsedB = parseEasyVersion(b);
+export function isSamePlayerOneStableFamily(a: string | null | undefined, b: string | null | undefined): boolean {
+  const parsedA = parsePlayerOneVersion(a);
+  const parsedB = parsePlayerOneVersion(b);
   if (!parsedA || !parsedB) {
     return false;
   }
@@ -48,9 +48,9 @@ export function isSameEasyStableFamily(a: string | null | undefined, b: string |
   return parsedA.major === parsedB.major && parsedA.minor === parsedB.minor && parsedA.patch === parsedB.patch;
 }
 
-export function compareEasyVersions(a: string | null | undefined, b: string | null | undefined): number | null {
-  const parsedA = parseEasyVersion(a);
-  const parsedB = parseEasyVersion(b);
+export function comparePlayerOneVersions(a: string | null | undefined, b: string | null | undefined): number | null {
+  const parsedA = parsePlayerOneVersion(a);
+  const parsedB = parsePlayerOneVersion(b);
   if (!parsedA || !parsedB) {
     return null;
   }
@@ -85,10 +85,10 @@ export function shouldWarnOnTouchedVersion(
   current: string | null | undefined,
   touched: string | null | undefined,
 ): boolean {
-  if (isSameEasyStableFamily(current, touched)) {
+  if (isSamePlayerOneStableFamily(current, touched)) {
     return false;
   }
-  const cmp = compareEasyVersions(current, touched);
+  const cmp = comparePlayerOneVersions(current, touched);
   return cmp !== null && cmp < 0;
 }
 function normalizeLegacyDotBetaVersion(version: string): string {
@@ -101,7 +101,7 @@ function normalizeLegacyDotBetaVersion(version: string): string {
   return suffix ? `${base}-beta.${suffix}` : `${base}-beta`;
 }
 
-function releaseRank(version: EasyVersion): number {
+function releaseRank(version: PlayerOneVersion): number {
   if (version.prerelease?.length) {
     return 0;
   }

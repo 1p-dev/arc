@@ -1,20 +1,20 @@
 import { readConfigFileSnapshot } from "./io.js";
 import { mutateConfigFile, SKIP_WRITE } from "./mutate.js";
-import type { EasyConfig } from "./types.easy.js";
+import type { PlayerOneConfig } from "./types.player-one.js";
 import { validateConfigObjectWithPlugins } from "./validation.js";
 import { isConfigWriteConflictError } from "./write-transaction.js";
 
 export type ConfigMcpServers = Record<string, Record<string, unknown>>;
 
 type ConfigMcpReadResult =
-  | { ok: true; path: string; config: EasyConfig; mcpServers: ConfigMcpServers }
+  | { ok: true; path: string; config: PlayerOneConfig; mcpServers: ConfigMcpServers }
   | { ok: false; path: string; error: string };
 
 type ConfigMcpWriteResult =
   | {
       ok: true;
       path: string;
-      config: EasyConfig;
+      config: PlayerOneConfig;
       mcpServers: ConfigMcpServers;
       removed?: boolean;
     }
@@ -62,7 +62,7 @@ async function mutateMcpServers(
   label: "set" | "unset",
   change: (servers: ConfigMcpServers) => boolean,
 ): Promise<
-  | { ok: true; path: string; config: EasyConfig; mcpServers: ConfigMcpServers; changed: boolean }
+  | { ok: true; path: string; config: PlayerOneConfig; mcpServers: ConfigMcpServers; changed: boolean }
   | {
       ok: false;
       path: string;
@@ -78,7 +78,7 @@ async function mutateMcpServers(
     };
   }
   const path = snapshot.path;
-  const decided: { config: EasyConfig; servers: ConfigMcpServers; changed: boolean; error: string | null } = {
+  const decided: { config: PlayerOneConfig; servers: ConfigMcpServers; changed: boolean; error: string | null } = {
     config: snapshot.resolved,
     servers: {},
     changed: false,
@@ -87,7 +87,7 @@ async function mutateMcpServers(
   try {
     await mutateConfigFile(
       (fresh) => {
-        const next = fresh as EasyConfig;
+        const next = fresh as PlayerOneConfig;
         const servers = normalizeConfiguredMcpServers(next.mcp?.servers);
         decided.config = next;
         decided.servers = servers;

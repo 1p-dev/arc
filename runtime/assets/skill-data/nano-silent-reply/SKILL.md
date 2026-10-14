@@ -2,7 +2,7 @@
 name: nano-silent-reply
 description: How to say nothing -- when there is nothing to add in a group, channel, automatic turn, or system-marked team chat, respond with ONLY `NO_REPLY`. The entire message, no preamble, no reasoning, no markdown, no quotes.
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F910"
     always: false
 disable-model-invocation: true

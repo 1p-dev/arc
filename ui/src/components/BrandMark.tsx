@@ -15,7 +15,7 @@ export function BrandMark({
   textClassName,
   roundedClassName = "rounded-lg",
 }: BrandMarkProps) {
-  const fallback = (name || "Easy").charAt(0).toUpperCase();
+  const fallback = (name || "Player One").charAt(0).toUpperCase();
 
   return (
     <div

@@ -37,13 +37,13 @@ function writeConfig(config: Record<string, unknown>): void {
 
 beforeAll(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "site-admin-read-"));
-  configPath = path.join(tempDir, "openclaw.json");
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_AGENT_FILES"]) {
+  configPath = path.join(tempDir, "1p.json");
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.EASY_STATE_DIR = tempDir;
-  process.env.EASY_CONFIG_PATH = configPath;
-  delete process.env.EASY_AGENT_FILES;
+  process.env.PLAYER_ONE_STATE_DIR = tempDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  delete process.env.PLAYER_ONE_AGENT_FILES;
 });
 
 afterAll(() => {

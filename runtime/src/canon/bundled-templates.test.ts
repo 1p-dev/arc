@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { easyBundledTemplatesDirCandidates, resolveEasyBundledTemplatesDir } from "./bundled-templates.js";
+import { playerOneBundledTemplatesDirCandidates, resolvePlayerOneBundledTemplatesDir } from "./bundled-templates.js";
 
 /**
  * The gallery used to live in three different places depending on how the
@@ -37,14 +37,14 @@ describe("where the bundled template gallery is", () => {
     // copy in an unconverged deploy must never shadow the shipped gallery.
     make("plugin", "templates");
     make("pkg", "team-orchestration", "templates");
-    make("home", ".openclaw", "extensions", "team-orchestration", "templates");
+    make("home", ".1p", "extensions", "team-orchestration", "templates");
 
-    expect(easyBundledTemplatesDirCandidates(packageRoot)).toEqual([path.resolve(assetsTemplates)]);
+    expect(playerOneBundledTemplatesDirCandidates(packageRoot)).toEqual([path.resolve(assetsTemplates)]);
   });
 
   it("is pure over the filesystem: the same shape whether or not it exists", () => {
     const packageRoot = path.join(root, "not-created");
-    expect(easyBundledTemplatesDirCandidates(packageRoot)).toEqual([
+    expect(playerOneBundledTemplatesDirCandidates(packageRoot)).toEqual([
       path.resolve(path.join(packageRoot, "assets", "templates")),
     ]);
   });
@@ -53,7 +53,7 @@ describe("where the bundled template gallery is", () => {
     // The no-parameter entry point, exercised for real rather than steered:
     // running the tests IS the source-checkout layout, and a developer must get
     // the repo's committed gallery.
-    const resolved = resolveEasyBundledTemplatesDir();
+    const resolved = resolvePlayerOneBundledTemplatesDir();
 
     expect(resolved.endsWith(path.join("assets", "templates"))).toBe(true);
     expect(fs.existsSync(path.join(resolved, "packs"))).toBe(true);
@@ -61,7 +61,7 @@ describe("where the bundled template gallery is", () => {
 
   it("never returns a relative path, whatever the candidates were built from", () => {
     const packageRoot = make("app");
-    for (const candidate of easyBundledTemplatesDirCandidates(packageRoot)) {
+    for (const candidate of playerOneBundledTemplatesDirCandidates(packageRoot)) {
       expect(path.isAbsolute(candidate), candidate).toBe(true);
     }
   });

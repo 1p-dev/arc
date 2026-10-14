@@ -1,5 +1,5 @@
-import type { FinalizedMsgContext } from "easy/plugin-sdk/reply-runtime";
-import type { ResolvedAgentRoute } from "easy/plugin-sdk/routing";
+import type { FinalizedMsgContext } from "player-one/plugin-sdk/reply-runtime";
+import type { ResolvedAgentRoute } from "player-one/plugin-sdk/routing";
 import type { ResolvedSlackAccount } from "../../accounts.js";
 import type { SlackMessageEvent } from "../../types.js";
 import type { SlackChannelConfigResolved } from "../channel-config.js";

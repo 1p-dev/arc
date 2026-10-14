@@ -21,7 +21,7 @@ import { parseOffer } from "./validation.js";
 type Running = { controller: AbortController; done: Promise<void> };
 function runningFor(db: DatabaseSync): Map<string, Running> {
   const all = resolveGlobalSingleton<WeakMap<DatabaseSync, Map<string, Running>>>(
-    Symbol.for("easy.instance-transfer.running"),
+    Symbol.for("player-one.instance-transfer.running"),
     () => new WeakMap(),
   );
   let running = all.get(db);
@@ -44,7 +44,7 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
   const receiver = new Receiver(ports, store, partials);
   const running = runningFor(store.db);
   const passes = resolveGlobalSingleton<WeakMap<DatabaseSync, Promise<void>>>(
-    Symbol.for("easy.instance-transfer.touch"),
+    Symbol.for("player-one.instance-transfer.touch"),
     () => new WeakMap(),
   );
   let lastReap = -Infinity;

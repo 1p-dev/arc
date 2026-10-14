@@ -237,13 +237,13 @@ describe("raw Roots block prints what the agent can open (#827)", () => {
   });
 
   it("a GitHub or GitLab source is its repository and branch, with the read action", () => {
-    const out = render([foldRow("agency-agent")], {
-      foldRoots: new Map([["agency-agent", { kind: "repo", repo: "agency-agent/agency-agent@main" }]]),
+    const out = render([foldRow("player-one")], {
+      foldRoots: new Map([["player-one", { kind: "repo", repo: "player-one/player-one@main" }]]),
     });
     expect(rootsOf(out)).toBe(
       [
         "Roots (Fold file paths above are relative):",
-        '  [fold:agency-agent] agency-agent/agency-agent@main: files open with context_search({ action: "read", source: "fold:agency-agent", path, lines })',
+        '  [fold:player-one] player-one/player-one@main: files open with context_search({ action: "read", source: "fold:player-one", path, lines })',
       ].join("\n"),
     );
   });
@@ -263,17 +263,17 @@ describe("raw Roots block prints what the agent can open (#827)", () => {
 describe("foldRootLocations", () => {
   it("maps a root under the workspace prefix to the host path, a repository to repo@branch, and the rest to Fold alone", () => {
     vi.stubEnv("FOLD_WORKSPACE_PREFIX", "/data/workspaces");
-    vi.stubEnv("WORKSPACE_BASE_PATH", "/home/node/.openclaw/workspaces");
+    vi.stubEnv("WORKSPACE_BASE_PATH", "/home/node/.1p/workspaces");
     const roots = foldRootLocations(
       [
         { slug: "docs", config: { rootPath: "/data/workspaces/docs" } },
         {
-          slug: "agency-agent",
+          slug: "player-one",
           config: {
             provider: "github",
-            rootPath: "/data/repos/agency-agent",
-            remoteOwner: "agency-agent",
-            remoteRepo: "agency-agent",
+            rootPath: "/data/repos/player-one",
+            remoteOwner: "player-one",
+            remoteRepo: "player-one",
             remoteBranch: "main",
           },
         },
@@ -282,15 +282,15 @@ describe("foldRootLocations", () => {
         { slug: "no-root", config: {} },
         { slug: "team-notes", config: { rootPath: "/data/memory/team-notes" } },
       ],
-      new Map([["team-notes", { indexedRoot: "/home/node/.openclaw/memory/team-notes" }]]),
+      new Map([["team-notes", { indexedRoot: "/home/node/.1p/memory/team-notes" }]]),
     );
     expect(Object.fromEntries(roots)).toEqual({
-      docs: { kind: "local", path: "/home/node/.openclaw/workspaces/docs" },
-      "agency-agent": { kind: "repo", repo: "agency-agent/agency-agent@main" },
+      docs: { kind: "local", path: "/home/node/.1p/workspaces/docs" },
+      "player-one": { kind: "repo", repo: "player-one/player-one@main" },
       "bare-repo": { kind: "fold-only" },
       elsewhere: { kind: "fold-only" },
       "no-root": { kind: "fold-only" },
-      "team-notes": { kind: "local", path: "/home/node/.openclaw/memory/team-notes" },
+      "team-notes": { kind: "local", path: "/home/node/.1p/memory/team-notes" },
     });
   });
 });

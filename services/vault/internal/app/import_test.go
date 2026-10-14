@@ -43,10 +43,10 @@ func TestAgentVaultImportStoresExactOutputAndReturnsOnlyReceipt(t *testing.T) {
 		if request.Method != http.MethodPut || request.URL.Path != vaultImportPath {
 			t.Errorf("unexpected request %s %s", request.Method, request.URL.Path)
 		}
-		if request.Header.Get("X-Easy-Vault-Import-Capability") != syntheticImportCapability {
+		if request.Header.Get("X-Player-One-Vault-Import-Capability") != syntheticImportCapability {
 			t.Error("missing import capability")
 		}
-		if request.Header.Get("X-Easy-Vault-Runtime-Identity") != "uid:22001" {
+		if request.Header.Get("X-Player-One-Vault-Runtime-Identity") != "uid:22001" {
 			t.Error("missing runtime identity")
 		}
 		body, err := io.ReadAll(request.Body)

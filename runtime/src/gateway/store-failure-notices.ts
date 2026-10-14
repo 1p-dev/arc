@@ -38,7 +38,7 @@ export function formatStoreFailureNotice(event: StoreOpenFailureEvent): string {
   if (event.store === "providers") {
     return (
       "Provider connections are not being read from the provider store: it could not be opened " +
-      `(${event.error}). Until then they are served from openclaw.json, so the provider list and ` +
+      `(${event.error}). Until then they are served from 1p.json, so the provider list and ` +
       `its switches may not be the ones you set. ${recovery}`
     );
   }
@@ -122,7 +122,7 @@ export function installStoreFailureNotices(deps?: {
         data: {
           source: "store-open",
           store: event.store,
-          servingFrom: event.store === "providers" ? "openclaw.json" : "platform-default-chain",
+          servingFrom: event.store === "providers" ? "1p.json" : "platform-default-chain",
           retries: event.retries,
           error: event.error,
         },

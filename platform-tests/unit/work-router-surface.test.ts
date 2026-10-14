@@ -45,7 +45,7 @@ describe("work router surface", () => {
   it("keeps general job creation outcome-first and adaptive", () => {
     const router = readFileSync(join(root, "runtime/assets/skill-data/work-router/SKILL.md"), "utf8");
     const orchestration = readFileSync(
-      join(root, "runtime/assets/skill-data/easy-orchestration/SKILL.md"),
+      join(root, "runtime/assets/skill-data/player-one-orchestration/SKILL.md"),
       "utf8",
     );
     const coordinator = readFileSync(

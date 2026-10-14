@@ -6,7 +6,7 @@ import { loadModelCatalog } from "../agents/model-catalog.js";
 import { buildMigratedRoutingTable } from "../agents/routing/migrate.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { closeRoutingStore, writeRoutingTable } from "../agents/routing/store.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 
@@ -73,14 +73,14 @@ export function mockEmbeddedTextResult(text = "done") {
  * config under test -- without it the router ignores the fixture's model and
  * resolves the implicit platform default instead.
  *
- * The store is pointed at a per-temp-home file through EASY_TEST_ROUTING_DB
+ * The store is pointed at a per-temp-home file through PLAYER_ONE_TEST_ROUTING_DB
  * (see `withTempHome` below), because `setRoutingDbPathForTests` only reaches
  * one module instance and these suites run behind a mock graph.
  */
 export function seedLegacyModelRouting<T>(cfg: T): T {
   closeRoutingStore();
   flushRouterCaches();
-  const table = buildMigratedRoutingTable(cfg as EasyConfig);
+  const table = buildMigratedRoutingTable(cfg as PlayerOneConfig);
   // A fixture that names no model routes to the test model, standing in for
   // the connected provider's recommended row the implicit chain would pick.
   writeRoutingTable(table.default ? table : { ...table, default: { models: [TEST_MODEL_REF] } });
@@ -94,11 +94,11 @@ export async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise
     },
     {
       env: {
-        EASY_AGENT_DIR: (home) => path.join(home, ".openclaw", "agent"),
-        PI_CODING_AGENT_DIR: (home) => path.join(home, ".openclaw", "agent"),
-        EASY_TEST_ROUTING_DB: (home) => path.join(home, "routing.db"),
+        PLAYER_ONE_AGENT_DIR: (home) => path.join(home, ".1p", "agent"),
+        PI_CODING_AGENT_DIR: (home) => path.join(home, ".1p", "agent"),
+        PLAYER_ONE_TEST_ROUTING_DB: (home) => path.join(home, "routing.db"),
       },
-      prefix: "easy-reply-",
+      prefix: "player-one-reply-",
     },
   );
 }

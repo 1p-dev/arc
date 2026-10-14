@@ -10,7 +10,7 @@ import { useIsNarrowViewport } from "@/hooks/use-viewport";
 
 /**
  * Which of the three surfaces a document is (hooks/use-surface.ts). The
- * regression this guards: the Easy Rider side panel is narrower than a phone
+ * regression this guards: the Sidekick side panel is narrower than a phone
  * breakpoint and must never count as a phone, on any hook that asks.
  */
 const originalWidth = window.innerWidth;
@@ -21,7 +21,7 @@ function setWidth(width: number) {
 
 function inPanel({ children }: { children: ReactNode }) {
   return (
-    <MemoryRouter initialEntries={["/rider/main?presentation=sidebar&surface=rider-desktop"]}>
+    <MemoryRouter initialEntries={["/sidekick/main?presentation=sidebar&surface=sidekick-desktop"]}>
       <PresentationProvider>{children}</PresentationProvider>
     </MemoryRouter>
   );
@@ -41,20 +41,20 @@ describe("useSurface", () => {
   it("is the desktop at tablet width and wider", () => {
     setWidth(1200);
     const { result } = renderHook(() => useSurface(), { wrapper: inApp });
-    expect(result.current).toEqual({ surface: "desktop", desktop: true, mobile: false, riderPanel: false });
+    expect(result.current).toEqual({ surface: "desktop", desktop: true, mobile: false, sidekickPanel: false });
   });
 
   it("is a phone below the breakpoint in the ordinary app", () => {
     setWidth(400);
     const { result } = renderHook(() => useSurface(), { wrapper: inApp });
-    expect(result.current).toEqual({ surface: "mobile", desktop: false, mobile: true, riderPanel: false });
+    expect(result.current).toEqual({ surface: "mobile", desktop: false, mobile: true, sidekickPanel: false });
     expect(renderHook(() => useIsMobile(), { wrapper: inApp }).result.current).toBe(true);
   });
 
   it("is the side panel, and not a phone, at the same width inside the panel", () => {
     setWidth(400);
     const { result } = renderHook(() => useSurface(), { wrapper: inPanel });
-    expect(result.current).toEqual({ surface: "rider-panel", desktop: false, mobile: false, riderPanel: true });
+    expect(result.current).toEqual({ surface: "sidekick-panel", desktop: false, mobile: false, sidekickPanel: true });
     // The width alone still reads narrow: that is the fact the two hooks
     // above turn into a verdict, and the one nothing else should read.
     expect(renderHook(() => useIsNarrowViewport(), { wrapper: inPanel }).result.current).toBe(true);

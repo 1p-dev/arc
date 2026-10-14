@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
+import { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
 import { buildRandomTempFilePath, withTempDownloadPath } from "./temp-path.js";
 
 describe("buildRandomTempFilePath", () => {
@@ -17,7 +17,7 @@ describe("buildRandomTempFilePath", () => {
   });
 
   it("sanitizes prefix and extension to avoid path traversal segments", () => {
-    const tmpRoot = path.resolve(resolveManagedEasyTmpDir());
+    const tmpRoot = path.resolve(resolveManagedPlayerOneTmpDir());
     const result = buildRandomTempFilePath({
       prefix: "../../channels/../media",
       extension: "/../.jpg",
@@ -45,12 +45,12 @@ describe("withTempDownloadPath", () => {
       },
     );
 
-    expect(capturedPath).toContain(path.join(resolveManagedEasyTmpDir(), "line-media-"));
+    expect(capturedPath).toContain(path.join(resolveManagedPlayerOneTmpDir(), "line-media-"));
     await expect(fs.stat(capturedPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("sanitizes prefix and fileName", async () => {
-    const tmpRoot = path.resolve(resolveManagedEasyTmpDir());
+    const tmpRoot = path.resolve(resolveManagedPlayerOneTmpDir());
     let capturedPath = "";
     await withTempDownloadPath(
       {

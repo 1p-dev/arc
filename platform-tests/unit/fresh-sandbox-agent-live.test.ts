@@ -11,13 +11,13 @@
  *
  *  A. `agent_create` built the jailed tool config by hand -- the `support`
  *     ceiling WITHOUT the jail union -- so the persisted exclusive `allow` had
- *     14 names and none of `call_say` or `sandbox_*`. Easy INTERSECTS that
+ *     14 names and none of `call_say` or `sandbox_*`. Player One INTERSECTS that
  *     allow with the jail policy at construction, so the agent's own tools were
  *     stripped before the model ever saw them.
  *  B. `isAgentJailed` and `resolveAgentSkillRole` cached on the root config
  *     file's mtime. Under files-only agent storage (the default, and what mai
  *     runs) a create writes `<state>/agents/<id>/agent.json` and leaves
- *     openclaw.json byte-identical, so neither cache could see the new agent
+ *     1p.json byte-identical, so neither cache could see the new agent
  *     and every sandbox-aware decision on its first turn was made on "no".
  *
  * So NOTHING here drops a cache by hand. That is the whole point: the existing
@@ -33,7 +33,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { SANDBOX_BUILTINS } from "easy/plugin-sdk/tool-policy";
+import { SANDBOX_BUILTINS } from "player-one/plugin-sdk/tool-policy";
 
 const { SANDBOX_CLI_REPLY } = vi.hoisted(() => ({
   SANDBOX_CLI_REPLY: JSON.stringify({
@@ -51,7 +51,7 @@ const configWrite = vi.hoisted(() => ({
 }));
 
 // The real central write is not what is under test -- the files-only SHAPE of
-// it is: the agent lands in `<state>/agents/<id>/agent.json` and openclaw.json
+// it is: the agent lands in `<state>/agents/<id>/agent.json` and 1p.json
 // is left exactly as it was. This double reproduces that shape and nothing
 // else, and in particular it never calls clearConfigSnapshotCache(), so the
 // caches below have no in-process write signal to lean on either.
@@ -83,7 +83,7 @@ vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
   ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-test", isDefault: true })),
 }));
-vi.mock("../../runtime/src/easy-db/orchestration-store.js", () => ({
+vi.mock("../../runtime/src/player-one-db/orchestration-store.js", () => ({
   getOrchestrationDb: () => ({ prepare: () => ({ run: vi.fn() }) }),
 }));
 vi.mock("../../runtime/src/projects/store.js", async (importOriginal) => ({
@@ -130,7 +130,7 @@ let homeDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 function configPath() {
-  return path.join(stateDir, "openclaw.json");
+  return path.join(stateDir, "1p.json");
 }
 
 function agentFilePath(agentId: string) {
@@ -150,14 +150,14 @@ function parse(result: { content: Array<{ text: string }> }) {
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "fresh-sandbox-agent-live-"));
   homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "fresh-sandbox-agent-home-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_AGENT_FILES", "EASY_HOME", "OPENCLAW_HOME"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES", "PLAYER_ONE_HOME", "PLAYER_ONE_HOME"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.EASY_STATE_DIR = stateDir;
-  process.env.EASY_AGENT_FILES = "only";
-  process.env.EASY_HOME = homeDir;
-  process.env.OPENCLAW_HOME = homeDir;
-  delete process.env.EASY_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_AGENT_FILES = "only";
+  process.env.PLAYER_ONE_HOME = homeDir;
+  process.env.PLAYER_ONE_HOME = homeDir;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
 });
 
 afterAll(() => {
@@ -233,7 +233,7 @@ describe("a sandboxed agent forged on a running gateway", () => {
     expect(listSandboxedAgents()).toContain("nova");
     expect(resolveAgentSkillRole("nova")).toBe("sandbox");
 
-    // --- the persisted surface Easy intersects the constructed tools with ---
+    // --- the persisted surface Player One intersects the constructed tools with ---
     const entry = JSON.parse(fs.readFileSync(agentFilePath("nova"), "utf8")).agent;
     for (const name of SANDBOX_ONLY_TOOLS) {
       expect(entry.tools.allow, `${name} must survive construction`).toContain(name);

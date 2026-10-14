@@ -1,7 +1,7 @@
 /**
  * The one capability completing a human ask needs from the plugin: turning a
  * prose reply into the ask's structured schema, which is an LLM hop and so
- * reaches `EasyPluginApi`.
+ * reaches `PlayerOnePluginApi`.
  *
  * Held on a process-wide slot for the reason the healing host is: threading the
  * api meant `completeAskWithReply` took it, so the acceptance smoke path took
@@ -38,7 +38,7 @@ export interface FlowRuntimeAskReplyHost {
   warn: (message: string) => void;
 }
 
-const HOST_KEY = Symbol.for("easy.flowdown.runtime.ask-reply-host");
+const HOST_KEY = Symbol.for("player-one.flowdown.runtime.ask-reply-host");
 
 interface HostSlot {
   host?: FlowRuntimeAskReplyHost;

@@ -157,7 +157,7 @@ describe("mobile sidebar drawer", () => {
       "data-presentation",
       "drawer",
     );
-    const layer = drawer.closest("[data-easy-modal-layer]");
+    const layer = drawer.closest("[data-player-one-modal-layer]");
     const backdrop = layer?.firstElementChild;
     expect(backdrop).toHaveClass("bg-transparent", "cursor-pointer");
     expect(backdrop).not.toHaveClass("bg-black/80");
@@ -412,7 +412,7 @@ describe("mobile sidebar drawer", () => {
     const menuButton = screen.getByRole("button", { name: "Menu" });
     fireEvent.click(menuButton);
     const drawer = await screen.findByRole("dialog", { name: "Navigation menu" });
-    const layer = drawer.closest("[data-easy-modal-layer]");
+    const layer = drawer.closest("[data-player-one-modal-layer]");
     const backdrop = layer?.firstElementChild;
     expect(backdrop).not.toBeNull();
 

@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { SessionStore } from "../config/sessions.js";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
-import { closeEasyDb, getEasyDb } from "../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { createApiKey } from "./api-keys-store.js";
 import { readHistoryPage } from "./chat-history-index.js";
@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 async function createSessionStoreFile(): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-history-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-history-"));
   cleanupDirs.push(dir);
   const storePath = path.join(dir, "sessions.json");
   testState.sessionStorePath = storePath;
@@ -125,9 +125,9 @@ describe("session history HTTP endpoints", () => {
       expect(
         (
           body.messages?.[0] as {
-            __openclaw?: { id?: string; seq?: number };
+            __playerOne?: { id?: string; seq?: number };
           }
-        )?.__openclaw,
+        )?.__playerOne,
       ).toMatchObject({
         seq: 1,
       });
@@ -242,8 +242,8 @@ describe("session history HTTP endpoints", () => {
       expect(firstPage.status).toBe(200);
       const firstBody = (await firstPage.json()) as {
         sessionKey?: string;
-        items?: Array<{ content?: Array<{ text?: string }>; __openclaw?: { seq?: number } }>;
-        messages?: Array<{ content?: Array<{ text?: string }>; __openclaw?: { seq?: number } }>;
+        items?: Array<{ content?: Array<{ text?: string }>; __playerOne?: { seq?: number } }>;
+        messages?: Array<{ content?: Array<{ text?: string }>; __playerOne?: { seq?: number } }>;
         nextCursor?: string;
         hasMore?: boolean;
       };
@@ -252,7 +252,7 @@ describe("session history HTTP endpoints", () => {
         "second message",
         "third message",
       ]);
-      expect(firstBody.messages?.map((message) => message.__openclaw?.seq)).toEqual([2, 3]);
+      expect(firstBody.messages?.map((message) => message.__playerOne?.seq)).toEqual([2, 3]);
       expect(firstBody.hasMore).toBe(true);
       expect(firstBody.nextCursor).toBe("2");
 
@@ -264,13 +264,13 @@ describe("session history HTTP endpoints", () => {
       );
       expect(secondPage.status).toBe(200);
       const secondBody = (await secondPage.json()) as {
-        items?: Array<{ content?: Array<{ text?: string }>; __openclaw?: { seq?: number } }>;
-        messages?: Array<{ __openclaw?: { seq?: number } }>;
+        items?: Array<{ content?: Array<{ text?: string }>; __playerOne?: { seq?: number } }>;
+        messages?: Array<{ __playerOne?: { seq?: number } }>;
         nextCursor?: string;
         hasMore?: boolean;
       };
       expect(secondBody.items?.map((message) => message.content?.[0]?.text)).toEqual(["first message"]);
-      expect(secondBody.messages?.map((message) => message.__openclaw?.seq)).toEqual([1]);
+      expect(secondBody.messages?.map((message) => message.__playerOne?.seq)).toEqual([1]);
       expect(secondBody.hasMore).toBe(false);
       expect(secondBody.nextCursor).toBeUndefined();
     } finally {
@@ -298,14 +298,14 @@ describe("session history HTTP endpoints", () => {
       );
       expect(response.status).toBe(200);
       const body = (await response.json()) as {
-        items: Array<{ content?: Array<{ text?: string }>; __openclaw?: { seq?: number } }>;
+        items: Array<{ content?: Array<{ text?: string }>; __playerOne?: { seq?: number } }>;
         hasMore: boolean;
         nextCursor?: string;
         totalCount: number;
         latestSeq: number;
       };
       expect(body.items.map((item) => item.content?.[0]?.text)).toEqual(["second message"]);
-      expect(body.items[0]?.__openclaw?.seq).toBe(2);
+      expect(body.items[0]?.__playerOne?.seq).toBe(2);
       expect(body.hasMore).toBe(true);
       expect(body.nextCursor).toBeUndefined();
       expect(body.totalCount).toBe(3);
@@ -391,7 +391,7 @@ describe("session history HTTP endpoints", () => {
       state: "changed",
     });
     const indexed = readHistoryPage(sessionId, sessionFile!, { limit: 1 });
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO trash_index
           (entityType, entityKey, parentKey, parentRelation, projectId, title,
@@ -503,13 +503,13 @@ describe("session history HTTP endpoints", () => {
 
   test("serves derived compaction reports without scanning the transcript", async () => {
     await seedSession({ text: "report source" });
-    // The harness reset unlinks the state dir between tests, so a getEasyDb()
+    // The harness reset unlinks the state dir between tests, so a getPlayerOneDb()
     // handle cached by an earlier test still points at the deleted inode and
     // this row would be invisible to the server. Drop the cached handle, then
     // start the runtime so both sides open the same live database file.
-    closeEasyDb();
+    closePlayerOneDb();
     const harness = await createGatewaySuiteHarness();
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(
         `INSERT INTO compaction_reports
           (sessionKey, operationId, reportEntryId, compactionEntryId, firstEntryId,
@@ -590,8 +590,8 @@ describe("session history HTTP endpoints", () => {
       );
       expect(res.status).toBe(200);
       const body = (await res.json()) as {
-        items?: Array<{ content?: Array<{ text?: string }>; __openclaw?: { seq?: number } }>;
-        messages?: Array<{ __openclaw?: { seq?: number } }>;
+        items?: Array<{ content?: Array<{ text?: string }>; __playerOne?: { seq?: number } }>;
+        messages?: Array<{ __playerOne?: { seq?: number } }>;
         nextCursor?: string;
         hasMore?: boolean;
         rev?: string;
@@ -602,7 +602,7 @@ describe("session history HTTP endpoints", () => {
       expect(body.items).toHaveLength(1000);
       expect(body.messages).toHaveLength(1000);
       expect(body.items?.[0]?.content?.[0]?.text).toBe("message 2");
-      expect(body.messages?.at(-1)?.__openclaw?.seq).toBe(1001);
+      expect(body.messages?.at(-1)?.__playerOne?.seq).toBe(1001);
       expect(body.hasMore).toBe(true);
       expect(body.nextCursor).toBe("2");
       expect(body.totalCount).toBe(1001);
@@ -614,14 +614,14 @@ describe("session history HTTP endpoints", () => {
       );
       expect(finalPage.status).toBe(200);
       const finalBody = (await finalPage.json()) as {
-        items: Array<{ __openclaw?: { seq?: number } }>;
+        items: Array<{ __playerOne?: { seq?: number } }>;
         hasMore: boolean;
         rev: string;
         lineage: string | null;
         totalCount: number;
         latestSeq: number;
       };
-      expect(finalBody.items.map((item) => item.__openclaw?.seq)).toEqual([1]);
+      expect(finalBody.items.map((item) => item.__playerOne?.seq)).toEqual([1]);
       expect(finalBody.hasMore).toBe(false);
       expect(finalBody.rev).toBe(body.rev);
       expect(finalBody.lineage).toBe(body.lineage);
@@ -782,9 +782,9 @@ describe("session history HTTP endpoints", () => {
       expect(
         (
           messageEvent.data as {
-            message?: { __openclaw?: { id?: string; seq?: number } };
+            message?: { __playerOne?: { id?: string; seq?: number } };
           }
-        ).message?.__openclaw,
+        ).message?.__playerOne,
       ).toMatchObject({
         id: appended.ok ? appended.messageId : undefined,
         seq: 2,
@@ -889,9 +889,9 @@ describe("session history HTTP endpoints", () => {
       expect(messageEvent.data).not.toHaveProperty("messageSeq");
       const meta = (
         messageEvent.data as {
-          message?: { __openclaw?: { id?: string; seq?: number } };
+          message?: { __playerOne?: { id?: string; seq?: number } };
         }
-      ).message?.__openclaw;
+      ).message?.__playerOne;
       expect(meta).toMatchObject({ id: "unproven-message" });
       expect(meta).not.toHaveProperty("seq");
 

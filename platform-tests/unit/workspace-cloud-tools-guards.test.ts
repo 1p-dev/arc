@@ -4,14 +4,14 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
   setProjectLink,
   setSessionProjectId,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
 import {
   createWorkspaceCloudDetachTool,
@@ -71,7 +71,7 @@ async function workspaceWithMount(input: {
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "cloud-guards-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   setSessionProjectId(CONTEXT.sessionKey, DEFAULT_PROJECT_ID);
 });
@@ -79,9 +79,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

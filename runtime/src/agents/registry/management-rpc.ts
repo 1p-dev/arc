@@ -1,21 +1,21 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { listAgentIds } from "../agent-scope.js";
 import { decodeAvatarUploadDataUrl, normaliseAvatarImage } from "../avatar-upload.js";
 
 /**
- * `registeredAgentIdsFromConfig` lived in the `easy-config` seam itself rather
+ * `registeredAgentIdsFromConfig` lived in the `player-one-config` seam itself rather
  * than in a runtime module -- it is `listAgentIds` made tolerant of the null
  * config a hook context can hand over. Kept here so the call sites below stay
  * byte-identical; it dies with the seam.
  */
 const registeredAgentIdsFromConfig = (config: Record<string, any> | null): string[] =>
-  listAgentIds((config ?? {}) as EasyConfig);
+  listAgentIds((config ?? {}) as PlayerOneConfig);
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
-import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
+import { resolvePlayerOneConfigPath, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { sessionIndexEnsureRow, sessionIndexGet, sessionIndexSetKind } from "../../chat-catalog/session-index.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { profilesReadyGate } from "../../infra/boot-state.js";
@@ -92,13 +92,13 @@ export type AgentManagementHost = {
  *     + avatar overwrite. Returns pending tool defs for main to walk later.
  *   - `agent.delete` — full teardown: workspace files → trash, remotes
  *     disconnected, security group unassigned, DB rows pruned, in-memory
- *     unregistered, openclaw.json entry removed (last, triggers restart).
+ *     unregistered, 1p.json entry removed (last, triggers restart).
  *
  * `registerAgentToolsRpc(api)` also runs here — it owns the per-agent
  * tool-configuration RPCs (`agent.tools.*`) that sit alongside this surface.
  *
  * Awaits boot-state's `profilesReadyGate()` (armed and resolved by the
- * runtime's boot sequence, `src/gateway/easy-boot.ts`) before responding to
+ * runtime's boot sequence, `src/gateway/player-one-boot.ts`) before responding to
  * `agents.profiles` so the hydration pass has finished seeding builtins +
  * config-only agents. A process whose boot never armed the gate (minimal or
  * test runtimes) answers immediately, as the old missing-gate read did.
@@ -138,7 +138,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     const { getAllAgentProfiles } = await import("./profiles.js");
     let profiles = getAllAgentProfiles();
 
-    // openclaw.json is the registration authority: only registered agents are
+    // 1p.json is the registration authority: only registered agents are
     // listed. Its agent entries also carry the provision skills and the
     // per-agent tools config, which only the detail record ships -- the tools
     // config alone was three quarters of a 236 KB roster frame on a
@@ -147,7 +147,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     const toolsConfig = new Map<string, AgentToolsConfig>();
     let globalToolsConfig: AgentToolsConfig = {};
     try {
-      const configPath = resolveEasyConfigPath();
+      const configPath = resolvePlayerOneConfigPath();
       const raw = await fs.readFile(configPath, "utf-8");
       const config = composeAgentsIntoConfig(JSON.parse(raw));
       const registeredAgentIds = new Set(registeredAgentIdsFromConfig(config));
@@ -238,8 +238,8 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       preloadSkills: preloadSkills ?? existing.preloadSkills ?? [],
     };
 
-    // Persist profile.json -- WITHOUT `model`: boot (easy-boot.ts) applies the
-    // openclaw.json model.primary override in-memory only ("runtime only,
+    // Persist profile.json -- WITHOUT `model`: boot (player-one-boot.ts) applies the
+    // 1p.json model.primary override in-memory only ("runtime only,
     // not persisted"), so writing it here would leave a stale pin in
     // profile.json that outlives the config override being changed/removed.
     const { model: _runtimeOnlyModel, ...persistable } = merged;
@@ -290,8 +290,8 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     }
     const buffer = image.webp;
 
-    // Resolve the agent's workspace directory from openclaw.json
-    const configPath = resolveEasyConfigPath();
+    // Resolve the agent's workspace directory from 1p.json
+    const configPath = resolvePlayerOneConfigPath();
     let config: any;
     try {
       config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
@@ -306,7 +306,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       return;
     }
 
-    const workspace = agentEntry.workspace ?? nodePath.join(resolveEasyWorkspacesDir(), agentId);
+    const workspace = agentEntry.workspace ?? nodePath.join(resolvePlayerOneWorkspacesDir(), agentId);
     const avatarPath = nodePath.join(workspace, "avatar.webp");
 
     try {
@@ -350,7 +350,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
   registerAgentToolsRpc(api as any);
 
   // Lightweight RPC: list sandbox agent ids so the UI can mark them with
-  // a lock overlay. Cheap (mtime-cached read of openclaw.json).
+  // a lock overlay. Cheap (mtime-cached read of 1p.json).
   api.registerGatewayMethod("agent.sandbox.list", ({ respond }: any) => {
     try {
       const { listSandboxedAgents } = require("../sandbox/sandboxed-agents.js");
@@ -716,7 +716,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     }
 
     // Prevent deleting the default/main agent
-    const configPath = resolveEasyConfigPath();
+    const configPath = resolvePlayerOneConfigPath();
     let config: any;
     try {
       config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
@@ -736,7 +736,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     }
 
     // The full teardown lives in the shared core (the runtime's
-    // agents/registry/delete.ts, via easy-agent-lifecycle) —
+    // agents/registry/delete.ts, via player-one-agent-lifecycle) —
     // one implementation for this RPC (trashes data, the UI contract) and the
     // confirm-locked agent_delete tool (keeps data). The core also writes the
     // deletion tombstone that stops the upsert-only agent-files mirror from
@@ -783,7 +783,7 @@ export function buildAgentManagementHandlers(
       ((spec, ctx) =>
         createAgentFromSpec(spec, {
           ...ctx,
-          refreshSkillIndex: (log) => refreshSkillIndex(log, [resolveEasyBundledContentDir("")]),
+          refreshSkillIndex: (log) => refreshSkillIndex(log, [resolvePlayerOneBundledContentDir("")]),
         })),
   });
   return handlers as GatewayRequestHandlers;

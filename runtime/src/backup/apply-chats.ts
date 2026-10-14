@@ -45,7 +45,7 @@ export type ChatBundle = {
   projectId: string;
   title: string | null;
   titleSource?: "user" | "auto" | "derived" | "system" | null;
-  header?: { version?: number; easySessionVersion?: number; timestamp?: string };
+  header?: { version?: number; playerOneSessionVersion?: number; timestamp?: string };
   catalogue?: Record<string, unknown>;
   runtime?: Record<string, unknown>;
   links?: {

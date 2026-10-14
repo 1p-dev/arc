@@ -12,7 +12,7 @@ import {
   readConfigFileSnapshot,
   validateConfigObjectWithPlugins,
 } from "../../config/config.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import type { PluginInstallRecord } from "../../config/types.plugins.js";
 import { resolveArchiveKind } from "../../infra/archive.js";
@@ -44,7 +44,7 @@ function renderJsonBlock(label: string, value: unknown): string {
   return `${label}\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\``;
 }
 
-function buildPluginInspectJson(params: { id: string; config: EasyConfig; report: PluginStatusReport }): {
+function buildPluginInspectJson(params: { id: string; config: PlayerOneConfig; report: PluginStatusReport }): {
   inspect: NonNullable<ReturnType<typeof buildPluginInspectReport>>;
   compatibilityWarnings: Array<{
     code: string;
@@ -72,7 +72,7 @@ function buildPluginInspectJson(params: { id: string; config: EasyConfig; report
   };
 }
 
-function buildAllPluginInspectJson(params: { config: EasyConfig; report: PluginStatusReport }): Array<{
+function buildAllPluginInspectJson(params: { config: PlayerOneConfig; report: PluginStatusReport }): Array<{
   inspect: ReturnType<typeof buildAllPluginInspectReports>[number];
   compatibilityWarnings: Array<{
     code: string;
@@ -263,7 +263,7 @@ async function loadPluginCommandState(workspaceDir: string): Promise<
   | {
       ok: true;
       path: string;
-      config: EasyConfig;
+      config: PlayerOneConfig;
       report: PluginStatusReport;
     }
   | { ok: false; path: string; error: string }
@@ -430,7 +430,7 @@ export const handlePluginsCommand: CommandHandler = async (params, allowTextComm
     await mutateConfigFile(
       (fresh) => {
         decided.invalid = null;
-        const next = setPluginEnabledInConfig(fresh as EasyConfig, plugin.id, enabled);
+        const next = setPluginEnabledInConfig(fresh as PlayerOneConfig, plugin.id, enabled);
         const validated = validateConfigObjectWithPlugins(next);
         if (!validated.ok) {
           const issue = validated.issues[0];

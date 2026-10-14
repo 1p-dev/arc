@@ -199,7 +199,7 @@ async function fetchVoiceEnabled(gateway: GatewayClient): Promise<boolean> {
   return response.payload.voiceEnabled ?? false;
 }
 
-/** Returns whether voice mode is available (OPENCLAW_GATEWAY_URL is configured). */
+/** Returns whether voice mode is available (PLAYER_ONE_GATEWAY_LISTEN_URL is configured). */
 export function useVoiceEnabled(): boolean {
   const gw = useGateway();
   const [enabled, setEnabled] = useState<boolean>(_voiceEnabledCache ?? false);

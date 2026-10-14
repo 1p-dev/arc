@@ -1,6 +1,6 @@
 import type { Block, KnownBlock } from "@slack/web-api";
-import { reduceInteractiveReply } from "easy/plugin-sdk/interactive-runtime";
-import type { InteractiveReply } from "easy/plugin-sdk/interactive-runtime";
+import { reduceInteractiveReply } from "player-one/plugin-sdk/interactive-runtime";
+import type { InteractiveReply } from "player-one/plugin-sdk/interactive-runtime";
 import { truncateSlackText } from "./truncate.js";
 
 /**
@@ -9,7 +9,7 @@ import { truncateSlackText } from "./truncate.js";
  * An `action_id` and a `block_id` are written into a posted message and sit in
  * the channel for as long as the message does; the click that returns them can
  * arrive long after the build that wrote them is gone. So these are dual-named:
- * new messages carry the Easy spelling, and a click on any message ever posted
+ * new messages carry the Player One spelling, and a click on any message ever posted
  * is still recognised, through `isSlackReplyActionId` rather than an equality
  * test at the call site.
  */
@@ -54,8 +54,8 @@ export function isSlackReplyActionId(actionId: string): boolean {
  * one payload and a message posted under the old prefix keeps working with no
  * compatibility code at all.
  */
-export const SLACK_REPLY_BUTTONS_BLOCK_ID_PREFIX = "easy_reply_buttons_";
-export const SLACK_REPLY_SELECT_BLOCK_ID_PREFIX = "easy_reply_select_";
+export const SLACK_REPLY_BUTTONS_BLOCK_ID_PREFIX = "player_one_reply_buttons_";
+export const SLACK_REPLY_SELECT_BLOCK_ID_PREFIX = "player_one_reply_select_";
 const SLACK_SECTION_TEXT_MAX = 3000;
 const SLACK_PLAIN_TEXT_MAX = 75;
 

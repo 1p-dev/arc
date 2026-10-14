@@ -37,7 +37,7 @@ const nodesCameraMocks = vi.hoisted(() => ({
 }));
 
 const screenCaptureMocks = vi.hoisted(() => ({
-  screenCaptureTempPath: vi.fn(() => "/tmp/easy-screen-capture-1.png"),
+  screenCaptureTempPath: vi.fn(() => "/tmp/player-one-screen-capture-1.png"),
   writeScreenCapturePayloadToFile: vi.fn(async (filePath: string) => ({ path: filePath, bytes: 70 })),
 }));
 
@@ -146,10 +146,10 @@ describe("createNodesTool screen_record duration guardrails", () => {
 
   it("writes a recording to a path the agent names, but never over a gateway store", async () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nodes-screen-record-")));
-    const previous = { EASY_STATE_DIR: process.env.EASY_STATE_DIR, EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH };
-    const config = path.join(dir, "state", "openclaw.json");
-    process.env.EASY_STATE_DIR = path.join(dir, "state");
-    process.env.EASY_CONFIG_PATH = config;
+    const previous = { PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR, PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH };
+    const config = path.join(dir, "state", "1p.json");
+    process.env.PLAYER_ONE_STATE_DIR = path.join(dir, "state");
+    process.env.PLAYER_ONE_CONFIG_PATH = config;
     fs.mkdirSync(path.dirname(config), { recursive: true });
     fs.writeFileSync(config, "{}");
     try {
@@ -322,23 +322,23 @@ const CAPTURE_PAYLOAD = {
   downscaledFrom: { width: 3840, height: 2160 },
 };
 
-function riderPc(mode = "observe") {
+function sidekickPc(mode = "observe") {
   return {
     nodeId: "pc-1",
     displayName: "Frank's PC",
     connected: true,
     commands: ["screen.capture", "screen.displays", "windows.list"],
-    caps: [`rider.mode:${mode}`],
+    caps: [`sidekick.mode:${mode}`],
   };
 }
 
-describe("createNodesTool Easy Rider observe actions", () => {
+describe("createNodesTool Sidekick observe actions", () => {
   beforeEach(() => {
     gatewayMocks.callGatewayTool.mockReset();
     gatewayMocks.readGatewayCallOptions.mockReset();
     gatewayMocks.readGatewayCallOptions.mockReturnValue({});
     nodeUtilsMocks.listNodes.mockReset();
-    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc()]);
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc()]);
     nodeUtilsMocks.resolveNode.mockReset();
     nodeUtilsMocks.resolveNode.mockResolvedValue({ nodeId: "node-1", remoteIp: "127.0.0.1" });
     screenCaptureMocks.screenCaptureTempPath.mockClear();
@@ -361,23 +361,23 @@ describe("createNodesTool Easy Rider observe actions", () => {
       }),
     );
     expect(screenCaptureMocks.writeScreenCapturePayloadToFile).toHaveBeenCalledWith(
-      "/tmp/easy-screen-capture-1.png",
+      "/tmp/player-one-screen-capture-1.png",
       ONE_PIXEL_PNG,
     );
     expect(result?.content).toEqual([
       { type: "text", text: "Captured display 1 at 1920x1080, scale 2, downscaled from 3840x2160." },
-      { type: "text", text: "MEDIA:/tmp/easy-screen-capture-1.png" },
+      { type: "text", text: "MEDIA:/tmp/player-one-screen-capture-1.png" },
       { type: "image", data: ONE_PIXEL_PNG, mimeType: "image/png" },
     ]);
     expect(result?.details).toEqual({
-      path: "/tmp/easy-screen-capture-1.png",
+      path: "/tmp/player-one-screen-capture-1.png",
       width: 1920,
       height: 1080,
       scale: 2,
       target: { kind: "display", id: "1" },
       capturedAtMs: 1_757_000_000_000,
       downscaledFrom: { width: 3840, height: 2160 },
-      media: { mediaUrls: ["/tmp/easy-screen-capture-1.png"] },
+      media: { mediaUrls: ["/tmp/player-one-screen-capture-1.png"] },
     });
   });
 
@@ -389,7 +389,7 @@ describe("createNodesTool Easy Rider observe actions", () => {
 
     expect(result?.content).toEqual([
       { type: "text", text: "Captured display 1 at 1920x1080, scale 2, downscaled from 3840x2160." },
-      { type: "text", text: "MEDIA:/tmp/easy-screen-capture-1.png" },
+      { type: "text", text: "MEDIA:/tmp/player-one-screen-capture-1.png" },
     ]);
   });
 
@@ -413,7 +413,7 @@ describe("createNodesTool Easy Rider observe actions", () => {
     );
     expect(screenCaptureMocks.writeScreenCapturePayloadToFile).toHaveBeenCalledOnce();
     const texts = (result?.content ?? []).map((block) => ("text" in block ? block.text : ""));
-    expect(texts).toContain("MEDIA:/tmp/easy-screen-capture-1.png");
+    expect(texts).toContain("MEDIA:/tmp/player-one-screen-capture-1.png");
     for (const text of texts) {
       expect(text).not.toContain(ONE_PIXEL_PNG);
     }
@@ -505,25 +505,25 @@ describe("createNodesTool Easy Rider observe actions", () => {
   });
 
   it("turns a mode refusal in the payload into an instruction, naming the mode", async () => {
-    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc("off")]);
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc("off")]);
     gatewayMocks.callGatewayTool.mockResolvedValue({
-      payload: { ok: false, error: { code: "RIDER_MODE_REFUSED", message: "mode is Off" } },
+      payload: { ok: false, error: { code: "SIDEKICK_MODE_REFUSED", message: "mode is Off" } },
     });
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "screen_capture" })).rejects.toThrow(
-      "the user's Easy Rider is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
+      "the user's Sidekick is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
     );
     expect(screenCaptureMocks.writeScreenCapturePayloadToFile).not.toHaveBeenCalled();
   });
 
   it("reads the same refusal out of a thrown gateway error", async () => {
-    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc("control")]);
-    gatewayMocks.callGatewayTool.mockRejectedValue(new Error("node.invoke failed: RIDER_MODE_REFUSED"));
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc("control")]);
+    gatewayMocks.callGatewayTool.mockRejectedValue(new Error("node.invoke failed: SIDEKICK_MODE_REFUSED"));
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "displays" })).rejects.toThrow(
-      "the user's Easy Rider is in Change things; this needs Observe only or higher",
+      "the user's Sidekick is in Change things; this needs Observe only or higher",
     );
   });
 
@@ -536,7 +536,7 @@ describe("createNodesTool Easy Rider observe actions", () => {
     expect(result?.content).toEqual([
       {
         type: "text",
-        text: "this computer does not offer screen capture; it may be an older Easy Rider or a headless node",
+        text: "this computer does not offer screen capture; it may be an older Sidekick or a headless node",
       },
     ]);
     expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
@@ -551,7 +551,7 @@ describe("createNodesTool Easy Rider observe actions", () => {
     expect(result?.content).toEqual([
       {
         type: "text",
-        text: "this computer does not offer screen recording; it may be an older Easy Rider or a headless node",
+        text: "this computer does not offer screen recording; it may be an older Sidekick or a headless node",
       },
     ]);
     expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
@@ -561,15 +561,15 @@ describe("createNodesTool Easy Rider observe actions", () => {
     nodeUtilsMocks.resolveNode.mockResolvedValue({
       nodeId: "pc-1",
       commands: ["screen.record"],
-      caps: ["rider.mode:observe"],
+      caps: ["sidekick.mode:observe"],
     });
     gatewayMocks.callGatewayTool.mockResolvedValue({
-      payload: { ok: false, error: { code: "RIDER_MODE_REFUSED" } },
+      payload: { ok: false, error: { code: "SIDEKICK_MODE_REFUSED" } },
     });
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "screen_record", node: "pc-1" })).rejects.toThrow(
-      "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
+      "the user's Sidekick is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
     expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
       "node.invoke",
@@ -580,8 +580,8 @@ describe("createNodesTool Easy Rider observe actions", () => {
 
   it("refuses to guess which computer to photograph", async () => {
     nodeUtilsMocks.listNodes.mockResolvedValue([
-      riderPc(),
-      { ...riderPc(), nodeId: "mac-1", displayName: "Ada's Mac" },
+      sidekickPc(),
+      { ...sidekickPc(), nodeId: "mac-1", displayName: "Ada's Mac" },
     ]);
     const tool = createNodesTool();
 

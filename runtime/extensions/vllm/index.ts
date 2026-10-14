@@ -3,24 +3,24 @@ import {
   VLLM_DEFAULT_BASE_URL,
   VLLM_MODEL_PLACEHOLDER,
   VLLM_PROVIDER_LABEL,
-} from "easy/plugin-sdk/agent-runtime";
+} from "player-one/plugin-sdk/agent-runtime";
 import {
   definePluginEntry,
-  type EasyPluginApi,
+  type PlayerOnePluginApi,
   type ProviderAuthMethodNonInteractiveContext,
-} from "easy/plugin-sdk/plugin-entry";
+} from "player-one/plugin-sdk/plugin-entry";
 
 const PROVIDER_ID = "vllm";
 
 async function loadProviderSetup() {
-  return await import("easy/plugin-sdk/self-hosted-provider-setup");
+  return await import("player-one/plugin-sdk/self-hosted-provider-setup");
 }
 
 export default definePluginEntry({
   id: "vllm",
   name: "vLLM Provider",
   description: "Bundled vLLM provider plugin",
-  register(api: EasyPluginApi) {
+  register(api: PlayerOnePluginApi) {
     api.registerProvider({
       id: PROVIDER_ID,
       label: "vLLM",

@@ -2,7 +2,7 @@
 name: podcast-show-notes
 parent: podcast-core
 description: "Show notes and chapters that beat the platform's auto-generated defaults — hook-led, scannable, with creator chapters that override the AI."
-metadata: {"easy": {"emoji": "📝", "always": false}}
+metadata: {"player-one": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

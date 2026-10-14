@@ -82,9 +82,9 @@ describe("dynamic-tool secret scoping", () => {
   }
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "easy-dyn-secret-scope-"));
-    savedStateDir = process.env.EASY_STATE_DIR;
-    process.env.EASY_STATE_DIR = root;
+    root = await mkdtemp(path.join(os.tmpdir(), "player-one-dyn-secret-scope-"));
+    savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = root;
     resetDynamicToolSecretStoreForTests();
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(root, "vault.db"),
@@ -97,8 +97,8 @@ describe("dynamic-tool secret scoping", () => {
   });
 
   afterEach(async () => {
-    if (savedStateDir === undefined) delete process.env.EASY_STATE_DIR;
-    else process.env.EASY_STATE_DIR = savedStateDir;
+    if (savedStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+    else process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
     resetDynamicToolSecretStoreForTests();
     closeVaultRuntimeForTests();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });

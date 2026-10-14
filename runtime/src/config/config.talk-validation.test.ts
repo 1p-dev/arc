@@ -13,7 +13,7 @@ describe("talk config validation fail-closed behavior", () => {
       const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       // The error goes out through the config/io subsystem logger, whose
       // console output is silent under vitest unless asked for.
-      vi.stubEnv("EASY_TEST_CONSOLE", "1");
+      vi.stubEnv("PLAYER_ONE_TEST_CONSOLE", "1");
 
       let thrown: unknown;
       try {

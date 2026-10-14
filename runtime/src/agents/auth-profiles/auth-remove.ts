@@ -17,8 +17,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import {
-  resolveEasyCanonicalAuthDir as getCanonicalAuthDir,
-  resolveEasyConfigPath as getConfigPath,
+  resolvePlayerOneCanonicalAuthDir as getCanonicalAuthDir,
+  resolvePlayerOneConfigPath as getConfigPath,
 } from "../../canon/paths.js";
 import { writeLegacyConfigCopySync } from "../../config/legacy-config-copy.js";
 import { SKIP_WRITE, mutateConfigFile } from "../../config/mutate.js";

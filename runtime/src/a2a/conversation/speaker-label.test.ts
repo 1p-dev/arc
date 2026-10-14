@@ -10,7 +10,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { annotateIncomingTeamChatMessagesForModel } from "../../agents/pi-embedded-runner/team-chat-model-context.js";
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
-import { closeOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { addChannel, createContact, updateChannel, updateContact } from "../../flowdown/runtime/contacts.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/remote-author.js";

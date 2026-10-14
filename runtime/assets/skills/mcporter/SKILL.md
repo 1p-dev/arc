@@ -6,7 +6,7 @@ tags: [mcp, mcporter, tools, server, integration, protocol]
 homepage: https://mcporter.dev
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "📦",
         "requires": { "bins": ["mcporter"] },

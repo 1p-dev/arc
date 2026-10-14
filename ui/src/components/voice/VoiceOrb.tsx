@@ -445,7 +445,7 @@ export interface VoiceOrbProps {
   statusRight?: boolean;
   /** Place call controls beside the orb instead of below it. */
   controlsBeside?: boolean;
-  /** Chat session key -- when provided, voice uses the same Easy session as the chat. */
+  /** Chat session key -- when provided, voice uses the same Player One session as the chat. */
   sessionKey?: string;
   /** Override the agent ID from voice settings. Used by inline chat to route voice through the current agent. */
   agentId?: string;

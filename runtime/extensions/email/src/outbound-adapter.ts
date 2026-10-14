@@ -13,10 +13,10 @@
 // AND any sending service's SMTP relay (Brevo/SendGrid/Mailgun/Postmark/SES)
 // with no per-provider code.
 
-import type { ChannelOutboundAdapter } from "easy/plugin-sdk/channel-send-result";
-import { createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
-import { claimedPeerId } from "easy/plugin-sdk/routing";
-import { loadWebMedia } from "easy/plugin-sdk/web-media";
+import type { ChannelOutboundAdapter } from "player-one/plugin-sdk/channel-send-result";
+import { createAttachedChannelResultAdapter } from "player-one/plugin-sdk/channel-send-result";
+import { claimedPeerId } from "player-one/plugin-sdk/routing";
+import { loadWebMedia } from "player-one/plugin-sdk/web-media";
 import { getEmailChannelRuntime } from "./channel.js";
 
 type Recipient = { address: string; name?: string; conversation?: string };
@@ -58,7 +58,7 @@ function deriveFilename(mediaUrl: string): string {
 
 // to/text/accountId are part of the pinned ChannelOutboundContext shape. The
 // host also populates subject/cc/bcc at runtime, but the plugin compiles against
-// the pinned openclaw dist which predates them, so they are read as optional.
+// the pinned Player One dist which predates them, so they are read as optional.
 type CommonCtx = {
   to: string;
   text: string;
@@ -128,7 +128,7 @@ export const emailOutbound: ChannelOutboundAdapter = {
     // Resolve the host media URL/path into bytes and send it as an SMTP
     // attachment. loadWebMedia enforces localRoots, so an agent can only attach
     // files under its own scoped roots -- never arbitrary host files (e.g.
-    // openclaw.json). The caption (ctx.text) becomes the body. We import the
+    // 1p.json). The caption (ctx.text) becomes the body. We import the
     // exposed `web-media` subpath, not `outbound-media`, because only subpaths
     // listed in the host package's exports resolve for an external plugin.
     sendMedia: async (ctx) => {

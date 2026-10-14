@@ -3,7 +3,7 @@ name: gws-sheets-append
 version: 1.0.0
 description: "Google Sheets: Append a row to a spreadsheet."
 metadata:
-  easy:
+  player-one:
     emoji: "📊"
     category: "productivity"
     requires:

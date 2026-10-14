@@ -2,7 +2,7 @@
 name: support-conversation
 parent: support-core
 description: Writing the reply itself — triage read, the one diagnosing question, and resolving at first contact without sounding like a macro.
-metadata: {"easy": {"emoji": "💬", "always": false}}
+metadata: {"player-one": {"emoji": "💬", "always": false}}
 disable-model-invocation: true
 ---
 

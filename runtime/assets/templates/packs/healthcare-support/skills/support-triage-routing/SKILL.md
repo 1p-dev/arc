@@ -2,7 +2,7 @@
 name: support-triage-routing
 parent: patient-support-core
 description: "Non-clinical symptom-call routing — pattern-match to a disposition (911 / nurse / next slot), never to an acuity; capture verbatim, escalate the calm caller."
-metadata: {"easy": {"emoji": "🚑", "always": false}}
+metadata: {"player-one": {"emoji": "🚑", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -50,8 +50,8 @@ describe("the loaded skills", () => {
     expect(delegate).toContain("When the data is already in the chat, show it yourself; do not hand it to a helper.");
   });
 
-  it("easy-ui describes the three modes and where the operator sets them", () => {
-    const ui = read("runtime/assets/skill-data/easy-ui/SKILL.md");
+  it("player-one-ui describes the three modes and where the operator sets them", () => {
+    const ui = read("runtime/assets/skill-data/player-one-ui/SKILL.md");
     expect(ui).toContain("**Team messages, all chats** (**Show**, **Compact**, **Hide**)");
     expect(ui).toContain("**Messages between agents**");
     expect(ui).toContain("main ↔ researcher · 6 messages");

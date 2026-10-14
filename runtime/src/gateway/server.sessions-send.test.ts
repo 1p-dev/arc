@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, type Mock, vi } from "vitest
 import { captureEnv } from "../test-utils/env.js";
 import { agentCommand, getFreePort, installGatewayTestHooks, startGatewayServer, testState } from "./test-helpers.js";
 
-const { createEasyTools } = await import("../agents/easy-tools.js");
+const { createPlayerOneTools } = await import("../agents/player-one-tools.js");
 
 // Full boot: sessions_send delivers through the gateway session-input
 // service, which the minimal boot leaves null.
@@ -15,7 +15,7 @@ let gatewayPort: number;
 const gatewayToken = "test-token";
 let envSnapshot: ReturnType<typeof captureEnv>;
 
-type SessionSendTool = ReturnType<typeof createEasyTools>[number];
+type SessionSendTool = ReturnType<typeof createPlayerOneTools>[number];
 const SESSION_SEND_E2E_TIMEOUT_MS = 10_000;
 let cachedSessionsSendTool: SessionSendTool | null = null;
 
@@ -23,7 +23,7 @@ function getSessionsSendTool(): SessionSendTool {
   if (cachedSessionsSendTool) {
     return cachedSessionsSendTool;
   }
-  const tool = createEasyTools().find((candidate) => candidate.name === "oc_sessions_send");
+  const tool = createPlayerOneTools().find((candidate) => candidate.name === "oc_sessions_send");
   if (!tool) {
     throw new Error("missing sessions_send tool");
   }
@@ -32,19 +32,19 @@ function getSessionsSendTool(): SessionSendTool {
 }
 
 beforeAll(async () => {
-  envSnapshot = captureEnv(["EASY_GATEWAY_PORT", "EASY_GATEWAY_TOKEN", "OPENCLAW_GATEWAY_URL"]);
-  delete process.env.OPENCLAW_GATEWAY_URL;
+  envSnapshot = captureEnv(["PLAYER_ONE_GATEWAY_PORT", "PLAYER_ONE_GATEWAY_TOKEN", "PLAYER_ONE_GATEWAY_LISTEN_URL"]);
+  delete process.env.PLAYER_ONE_GATEWAY_LISTEN_URL;
   gatewayPort = await getFreePort();
   testState.gatewayAuth = { mode: "token", token: gatewayToken };
-  process.env.EASY_GATEWAY_PORT = String(gatewayPort);
-  process.env.EASY_GATEWAY_TOKEN = gatewayToken;
+  process.env.PLAYER_ONE_GATEWAY_PORT = String(gatewayPort);
+  process.env.PLAYER_ONE_GATEWAY_TOKEN = gatewayToken;
   const { approveDevicePairing, requestDevicePairing } = await import("../infra/device-pairing.js");
   const { loadOrCreateDeviceIdentity, publicKeyRawBase64UrlFromPem } = await import("../infra/device-identity.js");
   const identity = loadOrCreateDeviceIdentity();
   const pending = await requestDevicePairing({
     deviceId: identity.deviceId,
     publicKey: publicKeyRawBase64UrlFromPem(identity.publicKeyPem),
-    clientId: "openclaw-cli",
+    clientId: "player-one-cli",
     clientMode: "cli",
     role: "operator",
     scopes: ["operator.admin", "operator.read", "operator.write", "operator.approvals"],
@@ -115,9 +115,9 @@ describe("sessions_send gateway loopback", () => {
 describe("sessions_send label lookup", () => {
   it("finds a session by label and accepts the message", { timeout: SESSION_SEND_E2E_TIMEOUT_MS }, async () => {
     // This is an operator feature; enable broader session tool targeting for this test.
-    const configPath = process.env.EASY_CONFIG_PATH;
+    const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
     if (!configPath) {
-      throw new Error("EASY_CONFIG_PATH missing in gateway test environment");
+      throw new Error("PLAYER_ONE_CONFIG_PATH missing in gateway test environment");
     }
     await fs.mkdir(path.dirname(configPath), { recursive: true });
     await fs.writeFile(
@@ -137,7 +137,7 @@ describe("sessions_send label lookup", () => {
       timeoutMs: 5000,
     });
 
-    const tool = createEasyTools({
+    const tool = createPlayerOneTools({
       config: {
         tools: {
           sessions: {

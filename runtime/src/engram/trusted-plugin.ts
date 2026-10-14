@@ -4,17 +4,17 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 /**
  * THE FLIP (chunk 23, deploy-76 fix): the trusted identity is the runtime's
  * OWN registrar, not a loaded plugin. The engram surface registers from
- * `gateway/easy-registrations/install.ts` with the core identity; a loaded
+ * `gateway/player-one-registrations/install.ts` with the core identity; a loaded
  * plugin id can no longer be the key because no plugin carries this surface.
  */
-export const TRUSTED_ENGRAM_PLUGIN_ID = "easy-core";
+export const TRUSTED_ENGRAM_PLUGIN_ID = "player-one-core";
 
 type TrustedEngramPluginState = {
   active?: PluginInstanceIdentity;
 };
 
 const TRUSTED_ENGRAM_PLUGIN_STATE_KEY: unique symbol = Symbol.for(
-  "openclaw.engram.trustedPluginInstance",
+  "player-one.engram.trustedPluginInstance",
 ) as unknown as typeof TRUSTED_ENGRAM_PLUGIN_STATE_KEY;
 
 const state = resolveGlobalSingleton<TrustedEngramPluginState>(

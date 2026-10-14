@@ -3,33 +3,33 @@ set -euo pipefail
 
 cd /repo
 
-export EASY_STATE_DIR="/tmp/openclaw-test"
-export EASY_CONFIG_PATH="${EASY_STATE_DIR}/openclaw.json"
+export PLAYER_ONE_STATE_DIR="/tmp/player-one-test"
+export PLAYER_ONE_CONFIG_PATH="${PLAYER_ONE_STATE_DIR}/1p.json"
 
 echo "==> Build"
 pnpm build
 
 echo "==> Seed state"
-mkdir -p "${EASY_STATE_DIR}/credentials"
-mkdir -p "${EASY_STATE_DIR}/agents/main/sessions"
-echo '{}' >"${EASY_CONFIG_PATH}"
-echo 'creds' >"${EASY_STATE_DIR}/credentials/marker.txt"
-echo 'session' >"${EASY_STATE_DIR}/agents/main/sessions/sessions.json"
+mkdir -p "${PLAYER_ONE_STATE_DIR}/credentials"
+mkdir -p "${PLAYER_ONE_STATE_DIR}/agents/main/sessions"
+echo '{}' >"${PLAYER_ONE_CONFIG_PATH}"
+echo 'creds' >"${PLAYER_ONE_STATE_DIR}/credentials/marker.txt"
+echo 'session' >"${PLAYER_ONE_STATE_DIR}/agents/main/sessions/sessions.json"
 
 echo "==> Reset (config+creds+sessions)"
-pnpm openclaw reset --scope config+creds+sessions --yes --non-interactive
+pnpm 1p reset --scope config+creds+sessions --yes --non-interactive
 
-test ! -f "${EASY_CONFIG_PATH}"
-test ! -d "${EASY_STATE_DIR}/credentials"
-test ! -d "${EASY_STATE_DIR}/agents/main/sessions"
+test ! -f "${PLAYER_ONE_CONFIG_PATH}"
+test ! -d "${PLAYER_ONE_STATE_DIR}/credentials"
+test ! -d "${PLAYER_ONE_STATE_DIR}/agents/main/sessions"
 
 echo "==> Recreate minimal config"
-mkdir -p "${EASY_STATE_DIR}/credentials"
-echo '{}' >"${EASY_CONFIG_PATH}"
+mkdir -p "${PLAYER_ONE_STATE_DIR}/credentials"
+echo '{}' >"${PLAYER_ONE_CONFIG_PATH}"
 
 echo "==> Uninstall (state only)"
-pnpm openclaw uninstall --state --yes --non-interactive
+pnpm 1p uninstall --state --yes --non-interactive
 
-test ! -d "${EASY_STATE_DIR}"
+test ! -d "${PLAYER_ONE_STATE_DIR}"
 
 echo "OK"

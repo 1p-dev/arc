@@ -1,4 +1,4 @@
-import type { MediaUnderstandingProvider } from "easy/plugin-sdk/media-understanding";
+import type { MediaUnderstandingProvider } from "player-one/plugin-sdk/media-understanding";
 import { transcribeDeepgramAudio } from "./audio.js";
 
 export const deepgramMediaUnderstandingProvider: MediaUnderstandingProvider = {

@@ -5,14 +5,14 @@
  * One file rather than scattering them, because each of these is a REGRESSION
  * pin first and a feature test second: the behaviour they describe was wrong at
  * `f96c446bc` and the reason it was wrong is in the comment beside each one.
- * Everything runs through the real store on a real temp `easy.db`.
+ * Everything runs through the real store on a real temp `1p.db`.
  */
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { createA2aTestKeys } from "../a2a.test-helpers.js";
 import { createA2aGrant, getA2aGrant, listA2aGrants } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
@@ -63,7 +63,7 @@ describe("A1 -- the per-conversation turn count is durable", () => {
     // mutation run proved, by rewriting the accessor to a Map and watching this
     // case stay green. The durable claim is that the count is IN THE TABLE, so
     // that is what is read.
-    const stored = getEasyDb()
+    const stored = getPlayerOneDb()
       .prepare("SELECT turns_used FROM a2a_open_conversations WHERE context_key = ?")
       .get(contextKey) as { turns_used?: number } | undefined;
     expect(stored?.turns_used).toBe(3);
@@ -76,7 +76,7 @@ describe("A1 -- the per-conversation turn count is durable", () => {
       accepted: true,
       conversationTurnsUsed: 4,
     });
-    const afterRestart = getEasyDb()
+    const afterRestart = getPlayerOneDb()
       .prepare("SELECT turns_used FROM a2a_open_conversations WHERE context_key = ?")
       .get(contextKey) as { turns_used?: number } | undefined;
     expect(afterRestart?.turns_used).toBe(4);
@@ -224,7 +224,7 @@ describe("A6 -- opening twice at once is idempotent, not a raw SQLite error", ()
     // every later open then threw on the unique index for ever. The trigger
     // makes the move match nothing, exactly as a concurrent close would, and
     // deterministically.
-    getEasyDb().exec(`CREATE TEMP TRIGGER a2a_open_move_matches_nothing
+    getPlayerOneDb().exec(`CREATE TEMP TRIGGER a2a_open_move_matches_nothing
       BEFORE UPDATE OF state ON a2a_open_publications WHEN NEW.state = 'open'
       BEGIN SELECT RAISE(IGNORE); END`);
     try {
@@ -235,7 +235,7 @@ describe("A6 -- opening twice at once is idempotent, not a raw SQLite error", ()
       });
       expect(refused).toMatchObject({ ok: false, reason: "not_open" });
     } finally {
-      getEasyDb().exec("DROP TRIGGER IF EXISTS a2a_open_move_matches_nothing");
+      getPlayerOneDb().exec("DROP TRIGGER IF EXISTS a2a_open_move_matches_nothing");
     }
     const live = listA2aGrants({ granteePeerId: A2A_OPEN_GRANTEE_PEER_ID }).filter(
       (grant) => grant.state !== "revoked",
@@ -304,7 +304,7 @@ describe("A9 -- the open arm wears the belt the paired arm wears", () => {
     // Nothing should ever put a paired grant's id on an open row. If anything
     // did, admission would hand chunk B an `admitted` saying `@open` while its
     // grant belongs to an approval somebody gave a named peer.
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("UPDATE a2a_open_publications SET grant_id = ? WHERE publication_id = ?")
       .run(paired.grantId, harness.publicationId);
 
@@ -321,7 +321,7 @@ describe("A13 -- an allowlist that will not read admits nobody", () => {
     const { token } = await openTheLink(harness);
     expect((await admitOpenA2aRequest({ token })).ok).toBe(true);
 
-    getEasyDb()
+    getPlayerOneDb()
       .prepare("UPDATE a2a_open_publications SET origin_allowlist_json = ? WHERE publication_id = ?")
       .run("{not json at all", harness.publicationId);
 

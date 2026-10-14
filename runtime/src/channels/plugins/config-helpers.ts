@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { DEFAULT_ACCOUNT_ID } from "../../routing/session-key.js";
 
 type ChannelSection = {
@@ -14,12 +14,12 @@ function isConfiguredSecretValue(value: unknown): boolean {
 }
 
 export function setAccountEnabledInConfigSection(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sectionKey: string;
   accountId: string;
   enabled: boolean;
   allowTopLevel?: boolean;
-}): EasyConfig {
+}): PlayerOneConfig {
   const accountKey = params.accountId || DEFAULT_ACCOUNT_ID;
   const channels = params.cfg.channels as Record<string, unknown> | undefined;
   const base = channels?.[params.sectionKey] as ChannelSection | undefined;
@@ -34,7 +34,7 @@ export function setAccountEnabledInConfigSection(params: {
           enabled: params.enabled,
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
   const baseAccounts = base?.accounts ?? {};
@@ -54,15 +54,15 @@ export function setAccountEnabledInConfigSection(params: {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 export function deleteAccountFromConfigSection(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sectionKey: string;
   accountId: string;
   clearBaseFields?: string[];
-}): EasyConfig {
+}): PlayerOneConfig {
   const accountKey = params.accountId || DEFAULT_ACCOUNT_ID;
   const channels = params.cfg.channels as Record<string, unknown> | undefined;
   const base = channels?.[params.sectionKey] as ChannelSection | undefined;
@@ -84,7 +84,7 @@ export function deleteAccountFromConfigSection(params: {
           accounts: Object.keys(accounts).length ? accounts : undefined,
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
   if (baseAccounts && Object.keys(baseAccounts).length > 0) {
@@ -104,14 +104,14 @@ export function deleteAccountFromConfigSection(params: {
           accounts: Object.keys(baseAccounts).length ? baseAccounts : undefined,
         },
       },
-    } as EasyConfig;
+    } as PlayerOneConfig;
   }
 
   const nextChannels = { ...params.cfg.channels } as Record<string, unknown>;
   delete nextChannels[params.sectionKey];
-  const nextCfg = { ...params.cfg } as EasyConfig;
+  const nextCfg = { ...params.cfg } as PlayerOneConfig;
   if (Object.keys(nextChannels).length > 0) {
-    nextCfg.channels = nextChannels as EasyConfig["channels"];
+    nextCfg.channels = nextChannels as PlayerOneConfig["channels"];
   } else {
     delete nextCfg.channels;
   }

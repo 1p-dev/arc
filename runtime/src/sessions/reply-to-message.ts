@@ -8,7 +8,7 @@ export function readReplyToMessageFlag(value: unknown): boolean {
   if (record.replyToMessage === true) {
     return true;
   }
-  const wireMeta = record["__openclaw"];
+  const wireMeta = record["__playerOne"];
   return Boolean(
     wireMeta &&
     typeof wireMeta === "object" &&

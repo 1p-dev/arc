@@ -30,14 +30,14 @@ function transportTimeoutFor(base, method, params) {
 
 export class FlowdownRuntime {
   constructor(options = {}) {
-    this.runId = requiredString(options.runId ?? env("EASY_RUN_ID"), "runId");
-    this.runToken = optionalString(options.runToken ?? env("EASY_RUN_TOKEN"));
-    this.workspaceId = optionalString(options.workspaceId ?? env("EASY_WORKSPACE_ID"));
+    this.runId = requiredString(options.runId ?? env("PLAYER_ONE_RUN_ID"), "runId");
+    this.runToken = optionalString(options.runToken ?? env("PLAYER_ONE_RUN_TOKEN"));
+    this.workspaceId = optionalString(options.workspaceId ?? env("PLAYER_ONE_WORKSPACE_ID"));
     this.flowName = optionalString(
-      options.flowName ?? env("EASY_FLOW_NAME") ?? env("EASY_FLOW_ID"),
+      options.flowName ?? env("PLAYER_ONE_FLOW_NAME") ?? env("PLAYER_ONE_FLOW_ID"),
     );
-    this.agentId = optionalString(options.agentId ?? env("EASY_AGENT_ID"));
-    this.input = options.input ?? parseJsonEnvOrPath("EASY_FLOW_INPUT_JSON", {});
+    this.agentId = optionalString(options.agentId ?? env("PLAYER_ONE_AGENT_ID"));
+    this.input = options.input ?? parseJsonEnvOrPath("PLAYER_ONE_FLOW_INPUT_JSON", {});
     this.transport = options.transport ?? createDefaultTransport(options);
     this.vault =
       options.vault ??
@@ -393,7 +393,7 @@ export class FlowdownRuntime {
   /** WEBHOOK — register a one-shot URL the artifact can hand to an external
    *  service. Resolves with `{ok:true, name, url, correlationId, expiresAt}`
    *  on success, or `{ok:false, error, reason, feature?}` on failure (e.g.
-   *  EASY_PUBLIC_URL not configured on this runtime).
+   *  PLAYER_ONE_PUBLIC_URL not configured on this runtime).
    *
    *  Caller-supplied `correlationId` is what the matching `await({kind:"webhook",
    *  correlationId})` registers against. The runtime publishes a
@@ -433,7 +433,7 @@ export class FlowdownRuntime {
   /** Suspend the run until the matcher fires (or own timeout elapses).
    *  Note: this call returns shortly after the wait is registered;
    *  the artifact process is expected to exit 0 right after. The
-   *  resume event arrives in a fresh invocation via EASY_RESUME_EVENT_JSON. */
+   *  resume event arrives in a fresh invocation via PLAYER_ONE_RESUME_EVENT_JSON. */
   async awaitMatch(options) {
     if (!isPlainObject(options)) throw new Error("await options are required");
     if (!options.match) throw new Error("await match is required");
@@ -525,10 +525,10 @@ export class FlowdownRuntime {
    * separate RPCs — see SURFACE.md § 3 "SDK ergonomics note".
    */
   get reason() {
-    return env("EASY_INVOCATION_REASON") ?? "trigger";
+    return env("PLAYER_ONE_INVOCATION_REASON") ?? "trigger";
   }
   get resumeEvent() {
-    return parseJsonEnvOrPath("EASY_RESUME_EVENT_JSON", null);
+    return parseJsonEnvOrPath("PLAYER_ONE_RESUME_EVENT_JSON", null);
   }
 
   withRun(params) {
@@ -585,8 +585,8 @@ function callerErrorCode(status, body) {
 
 export class HttpJsonGatewayTransport {
   constructor(options = {}) {
-    this.url = requiredString(options.url ?? env("EASY_GATEWAY_URL"), "gateway URL");
-    this.token = optionalString(options.token ?? env("EASY_GATEWAY_TOKEN"));
+    this.url = requiredString(options.url ?? env("PLAYER_ONE_GATEWAY_URL"), "gateway URL");
+    this.token = optionalString(options.token ?? env("PLAYER_ONE_GATEWAY_TOKEN"));
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     if (typeof this.fetchImpl !== "function") {
@@ -692,9 +692,9 @@ export class CliGatewayTransport {
 
 export class WebSocketGatewayTransport {
   constructor(options = {}) {
-    this.url = requiredString(options.url ?? env("EASY_GATEWAY_URL"), "gateway URL");
+    this.url = requiredString(options.url ?? env("PLAYER_ONE_GATEWAY_URL"), "gateway URL");
     this.token = optionalString(
-      options.token ?? env("EASY_GATEWAY_TOKEN") ?? env("EASY_RUN_TOKEN"),
+      options.token ?? env("PLAYER_ONE_GATEWAY_TOKEN") ?? env("PLAYER_ONE_RUN_TOKEN"),
     );
     this.WebSocketImpl = options.WebSocketImpl ?? globalThis.WebSocket;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -758,7 +758,7 @@ export class WebSocketGatewayTransport {
               caps: [],
               auth: this.token ? { token: this.token } : {},
               runtime: {
-                runToken: env("EASY_RUN_TOKEN") ?? undefined,
+                runToken: env("PLAYER_ONE_RUN_TOKEN") ?? undefined,
                 nonce,
               },
             },
@@ -849,7 +849,7 @@ export function createDefaultTransport(options = {}) {
   const transport =
     options.transportType ??
     env("FLOWDOWN_RUNTIME_TRANSPORT") ??
-    env("EASY_RUNTIME_TRANSPORT") ??
+    env("PLAYER_ONE_RUNTIME_TRANSPORT") ??
     "cli";
   if (transport === "cli") return new CliGatewayTransport(options);
   if (transport === "http") return new HttpJsonGatewayTransport(options);

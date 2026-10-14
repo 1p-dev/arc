@@ -1,5 +1,5 @@
 /**
- * What exec tells the agent when Easy, not the command, ended a run and there
+ * What exec tells the agent when Player One, not the command, ended a run and there
  * is nothing about the command to learn from it.
  *
  * Two readers need the exact sentences: exec, which writes them
@@ -11,7 +11,7 @@
 
 /** The disk safeguard stopped every agent-owned command to protect the remaining space. */
 export const EXEC_DISK_SAFEGUARD_STOP_TEXT =
-  "Command stopped by Easy's disk safeguard, which stops agent-owned work when disk space is critically low. " +
+  "Command stopped by Player One's disk safeguard, which stops agent-owned work when disk space is critically low. " +
   "The command did not fail on its own; do not run it again until the safeguard has cleared.";
 
 /**

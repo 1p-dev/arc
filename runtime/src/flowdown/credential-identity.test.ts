@@ -116,7 +116,7 @@ describe("#604 credential identity in the sealed workflow", () => {
 
     it("refuses a catalogue-backed credential sealed as a bindingId, and says why", () => {
       const result = checkFlowdownCredentialIdentities([WHAT_GOT_ACCEPTED_AND_DENIED], {
-        catalogueAdapters: ["google-workspace", "easy-test-service"],
+        catalogueAdapters: ["google-workspace", "player-one-test-service"],
       });
 
       expect(result.ok).toBe(false);

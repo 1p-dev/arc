@@ -5,7 +5,7 @@
 // Message-ID (so the operator can find the thread), and — when derivable —
 // the task ID to mark as failed.
 //
-// In step 5 we wire a concrete implementation against the agency-agent
+// In step 5 we wire a concrete implementation against the player-one
 // operator-inbox pattern (engram/concepts/decisions/operator-inbox.md and
 // the existing MailboxMessage infra). Keeping the interface here lets the
 // inbound pipeline be tested against a simple in-memory collector.

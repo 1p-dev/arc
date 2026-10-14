@@ -14,8 +14,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import {
-  resolveEasyCanonicalAuthDir as getCanonicalAuthDir,
-  resolveEasyStateDir as getStateDir,
+  resolvePlayerOneCanonicalAuthDir as getCanonicalAuthDir,
+  resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";

@@ -36,7 +36,7 @@ async function writePluginFixture(params: {
   if (params.channels) {
     manifest.channels = params.channels;
   }
-  await fs.writeFile(path.join(params.dir, "openclaw.plugin.json"), JSON.stringify(manifest, null, 2), "utf-8");
+  await fs.writeFile(path.join(params.dir, "1p.plugin.json"), JSON.stringify(manifest, null, 2), "utf-8");
 }
 
 async function writeBundleFixture(params: { dir: string; format: "codex" | "claude"; name: string }) {
@@ -67,15 +67,15 @@ describe("config plugin validation", () => {
     ({
       ...process.env,
       HOME: suiteHome,
-      EASY_HOME: undefined,
-      EASY_STATE_DIR: path.join(suiteHome, ".openclaw"),
-      EASY_PLUGIN_MANIFEST_CACHE_MS: "10000",
+      PLAYER_ONE_HOME: undefined,
+      PLAYER_ONE_STATE_DIR: path.join(suiteHome, ".1p"),
+      PLAYER_ONE_PLUGIN_MANIFEST_CACHE_MS: "10000",
     }) satisfies NodeJS.ProcessEnv;
 
   const validateInSuite = (raw: unknown) => validateConfigObjectWithPlugins(raw, { env: suiteEnv() });
 
   beforeAll(async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-config-plugin-validation-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-config-plugin-validation-"));
     await chmodSafeDir(fixtureRoot);
     suiteHome = path.join(fixtureRoot, "home");
     await mkdirSafe(suiteHome);
@@ -136,7 +136,7 @@ describe("config plugin validation", () => {
       dir: manifestlessClaudeBundleDir,
     });
     voiceCallSchemaPluginDir = path.join(suiteHome, "voice-call-schema-plugin");
-    const voiceCallManifestPath = path.join(process.cwd(), "extensions", "voice-call", "openclaw.plugin.json");
+    const voiceCallManifestPath = path.join(process.cwd(), "extensions", "voice-call", "1p.plugin.json");
     const voiceCallManifest = JSON.parse(await fs.readFile(voiceCallManifestPath, "utf-8")) as {
       configSchema?: Record<string, unknown>;
     };
@@ -220,7 +220,7 @@ describe("config plugin validation", () => {
       {
         env: {
           ...suiteEnv(),
-          EASY_BUNDLED_PLUGINS_DIR: path.join(suiteHome, "missing-bundled-plugins"),
+          PLAYER_ONE_BUNDLED_PLUGINS_DIR: path.join(suiteHome, "missing-bundled-plugins"),
         },
       },
     );
@@ -475,7 +475,7 @@ describe("config plugin validation", () => {
   });
 
   it("accepts the legacy heartbeat key so pre-Sentry-rename configs still load", async () => {
-    // Regression: a tenant openclaw.json carrying agents.defaults.heartbeat must
+    // Regression: a tenant 1p.json carrying agents.defaults.heartbeat must
     // not fail strict validation (which would trigger config-recovery on boot).
     const res = validateInSuite({
       agents: {

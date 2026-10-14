@@ -1,4 +1,4 @@
-import { normalizeE164 } from "easy/plugin-sdk/account-resolution";
+import { normalizeE164 } from "player-one/plugin-sdk/account-resolution";
 
 const WHATSAPP_USER_JID_RE = /^(\d+)(?::\d+)?@s\.whatsapp\.net$/i;
 const WHATSAPP_LID_RE = /^(\d+)@lid$/i;

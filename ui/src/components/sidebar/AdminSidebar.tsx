@@ -18,7 +18,7 @@ import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentM
 import { useProject } from "@/contexts/ProjectContext";
 import { SIDEBAR_RAIL_WIDTH } from "@/components/nav/sidebar-tab";
 import { SidebarResizeSeam } from "./SidebarResizeSeam";
-import { EasySwoosh } from "@/components/EasySwoosh";
+import { PlayerOneSwoosh } from "@/components/PlayerOneSwoosh";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 
 const ADMIN_OPEN_MENU_KEY = "aa:openMenu:admin";
@@ -170,7 +170,7 @@ export default function AdminSidebar({
             {/* The three swooshes alone, no bracket (operator ruling). Drawn a
                 size up from the row icons and pulled in by the difference, so
                 it centres on the icon column without widening it. */}
-            <EasySwoosh className="h-6 w-6 -m-0.5 shrink-0" />
+            <PlayerOneSwoosh className="h-6 w-6 -m-0.5 shrink-0" />
             {!railed && (
               <span className="flex flex-1 items-center gap-1">
                 <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -197,7 +197,7 @@ export default function AdminSidebar({
               {/* The three swooshes alone, no bracket (operator ruling). Drawn a
                   size up from the row icons and pulled in by the difference, so
                   it centres on the icon column without widening it. */}
-              <EasySwoosh className="h-6 w-6 -m-0.5 shrink-0" />
+              <PlayerOneSwoosh className="h-6 w-6 -m-0.5 shrink-0" />
               {!railed && (
                 <span className="flex flex-1 items-center gap-1">
                   <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />

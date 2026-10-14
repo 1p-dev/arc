@@ -43,7 +43,7 @@ const panelConfigSchema = z
      *  chat mounted until the operator engages. Closing it suppresses
      *  re-opening until they leave the surface and come back. */
     autoOpen: z.boolean().optional(),
-    /** The greeter line, e.g. "Easy can help you with settings, just ask
+    /** The greeter line, e.g. "Player One can help you with settings, just ask
      *  here". Shown only in the auto-opened greeter state. */
     intro: z.string().min(1).optional(),
   })
@@ -117,13 +117,13 @@ export function defineAssist(def: SiteAssistDefinition): SiteAssistDefinition {
  */
 export const GENERIC_ASSIST_DEFINITION: SiteAssistDefinition = defineAssist({
   id: "generic",
-  title: "Easy",
+  title: "Player One",
   coverage: {
     level: "generic",
     notes: "This page has no dedicated assist coverage yet.",
   },
   summary:
-    "The operator is viewing a page of the Easy web UI that has no dedicated assistant coverage yet. " +
+    "The operator is viewing a page of the Player One web UI that has no dedicated assistant coverage yet. " +
     "Help with general platform questions, point them at the right page or setting, and use your tools " +
     "to look up anything page-specific they ask about.",
   panel: {

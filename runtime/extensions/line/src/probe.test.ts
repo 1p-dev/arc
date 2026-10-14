@@ -43,9 +43,9 @@ describe("probeLineBot", () => {
 
   it("returns bot info when available", async () => {
     getBotInfoMock.mockResolvedValue({
-      displayName: "OpenClaw",
+      displayName: "Player One",
       userId: "U123",
-      basicId: "@openclaw",
+      basicId: "@player-one",
       pictureUrl: "https://example.com/bot.png",
     });
 

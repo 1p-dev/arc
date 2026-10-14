@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveGatewayCredentialsWithSecretInputs } from "./call.js";
 import {
   type ExplicitGatewayAuth,
@@ -7,7 +7,7 @@ import {
 } from "./credentials.js";
 
 function buildGatewayProbeCredentialPolicy(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   mode: "local" | "remote";
   env?: NodeJS.ProcessEnv;
   explicitAuth?: ExplicitGatewayAuth;
@@ -24,7 +24,7 @@ function buildGatewayProbeCredentialPolicy(params: {
 }
 
 export function resolveGatewayProbeAuth(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   mode: "local" | "remote";
   env?: NodeJS.ProcessEnv;
 }): { token?: string; password?: string } {
@@ -33,7 +33,7 @@ export function resolveGatewayProbeAuth(params: {
 }
 
 export async function resolveGatewayProbeAuthWithSecretInputs(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   mode: "local" | "remote";
   env?: NodeJS.ProcessEnv;
   explicitAuth?: ExplicitGatewayAuth;
@@ -49,7 +49,7 @@ export async function resolveGatewayProbeAuthWithSecretInputs(params: {
 }
 
 export async function resolveGatewayProbeAuthSafeWithSecretInputs(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   mode: "local" | "remote";
   env?: NodeJS.ProcessEnv;
   explicitAuth?: ExplicitGatewayAuth;
@@ -83,7 +83,7 @@ export async function resolveGatewayProbeAuthSafeWithSecretInputs(params: {
 }
 
 export function resolveGatewayProbeAuthSafe(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   mode: "local" | "remote";
   env?: NodeJS.ProcessEnv;
   explicitAuth?: ExplicitGatewayAuth;

@@ -20,7 +20,7 @@
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "../open/types.js";
@@ -38,11 +38,11 @@ import { admitA2aGrantTurn, A2A_GRANT_BUDGET, resetA2aGrantBudgetForTests } from
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import {
   A2A_CALL_STATE_KEY,
-  createEasyA2aRequestHandler,
+  createPlayerOneA2aRequestHandler,
   readA2aReceiptEffect,
   type A2aAuthorizedCall,
 } from "../transport/server-handler.js";
-import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION } from "../wire/envelope.js";
+import { A2A_PLAYER_ONE_METADATA_KEY, A2A_PLAYER_ONE_WIRE_VERSION } from "../wire/envelope.js";
 import { A2A_CONTENT_VERSION } from "./content-contract.js";
 import { A2A_TRANSFER_REFUSALS } from "./transfer-contract.js";
 import { ensureA2aTransferTestChat, readA2aTransferNotices } from "./transfer-notice.test-helpers.js";
@@ -80,8 +80,8 @@ function receiptMetadata(
   envelopeOverrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
   return {
-    [A2A_EASY_METADATA_KEY]: {
-      v: A2A_EASY_WIRE_VERSION,
+    [A2A_PLAYER_ONE_METADATA_KEY]: {
+      v: A2A_PLAYER_ONE_WIRE_VERSION,
       author: { kind: "agent", displayName: "Peer" },
       contextId: PEER_CONTEXT,
       receipt: {
@@ -102,7 +102,7 @@ function handlerWith(): Built {
   const ingress = vi.fn(async () => {
     throw new Error("the ingress must never see a delivery fact");
   });
-  const handler = createEasyA2aRequestHandler({
+  const handler = createPlayerOneA2aRequestHandler({
     sdk,
     card: (id) => buildA2aAgentCard({ endpointUrl: "http://127.0.0.1/x", requestedAgentId: id }),
     markLeaf: () => "entry-0",
@@ -144,7 +144,7 @@ async function offerOutbound(overrides: { grantId?: string; contextKey?: string 
 
 beforeEach(async () => {
   env = createA2aTestEnvironment("a2a-receipt-inbound-");
-  getEasyDb();
+  getPlayerOneDb();
   resetA2aGrantBudgetForTests();
   sdk = await loadA2aSdk();
   const grant = await createA2aGrant({
@@ -339,8 +339,8 @@ describe("a receipt that is not this peer's to send", () => {
         parts: [{ text: "" }],
         // The envelope has to echo the same id or the two disagree.
         metadata: {
-          [A2A_EASY_METADATA_KEY]: {
-            ...(receiptMetadata()[A2A_EASY_METADATA_KEY] as object),
+          [A2A_PLAYER_ONE_METADATA_KEY]: {
+            ...(receiptMetadata()[A2A_PLAYER_ONE_METADATA_KEY] as object),
             contextId: "ctx-nobody-has",
           },
         },
@@ -372,13 +372,13 @@ describe("what is not a delivery fact", () => {
   });
 
   it("leaves a message whose envelope cannot be read to the ordinary path", async () => {
-    // The trap this closes: `readEasyWireReceipt` answers `malformed` both for a
+    // The trap this closes: `readPlayerOneWireReceipt` answers `malformed` both for a
     // broken receipt and for a broken ENVELOPE, so a branch that asked only the
     // first would swallow every message from a peer whose envelope broke.
     const { handler, ingress } = handlerWith();
     await expect(
       handler.sendMessage(
-        sendParams({ [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION } }, "hello"),
+        sendParams({ [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION } }, "hello"),
         contextFor(callFor(grantId)),
       ),
     ).rejects.toThrow("the ingress must never see a delivery fact");

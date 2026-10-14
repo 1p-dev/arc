@@ -301,7 +301,7 @@ export async function createBackupArchive(opts: BackupCreateOptions = {}): Promi
 
   if (plan.included.length === 0) {
     throw new Error(
-      onlyConfig ? "No Easy config file was found to back up." : "No local Easy state was found to back up.",
+      onlyConfig ? "No Player One config file was found to back up." : "No local Player One state was found to back up.",
     );
   }
 
@@ -356,7 +356,7 @@ export async function createBackupArchive(opts: BackupCreateOptions = {}): Promi
       excludedSourcePaths.add(canonicalizePathForArchiveFilter(candidate));
     }
   }
-  const configuredKeyPath = process.env.EASY_VAULT_KEY_FILE?.trim();
+  const configuredKeyPath = process.env.PLAYER_ONE_VAULT_KEY_FILE?.trim();
   excludedSourcePaths.add(canonicalizePathForArchiveFilter(resolveDefaultVaultKeyRingPath(plan.stateDir)));
   if (configuredKeyPath) {
     excludedSourcePaths.add(canonicalizePathForArchiveFilter(configuredKeyPath));

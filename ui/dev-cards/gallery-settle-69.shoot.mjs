@@ -1,6 +1,6 @@
 /**
  * Shots, measurements and frame recordings of the settle-69 gallery (gallery-settle-69.tsx) beside the demo it is
- * measured against (planning/ui-cards/demo/easy-cards-v2.html), for rulings 69 and 70:
+ * measured against (planning/ui-cards/demo/player-one-cards-v2.html), for rulings 69 and 70:
  *
  * - The status card's turning phase: the demo's `.status-list li.run .spin-wrap` against the gallery's current mark
  *   (`.uc-steplist-mark .uc-spin`): the wrapper's size and place in its ring, the arc's geometry and stroke, its
@@ -34,10 +34,10 @@ const BASE = process.argv[2] ?? "http://127.0.0.1:3469";
 const OUT = path.resolve(process.argv[3] ?? ".local/cards-shots/settle-69/gallery");
 const WIDTHS = (process.argv[4] ?? "1280,390").split(",").map(Number);
 const THEMES = (process.argv[5] ?? "light,dark").split(",");
-const DEMO = `file://${path.resolve(here, "../../planning/ui-cards/demo/easy-cards-v2.html")}`;
+const DEMO = `file://${path.resolve(here, "../../planning/ui-cards/demo/player-one-cards-v2.html")}`;
 const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
 /** The parity lane's drawings of the demo's own pictures, which the places recipe names on images.example.com. */
-const PICTURES = "/home/operator/git/g1/easy/.local/cards-shots/parity/pictures";
+const PICTURES = "/home/operator/git/g1/player-one/.local/cards-shots/parity/pictures";
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

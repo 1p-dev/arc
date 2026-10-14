@@ -65,7 +65,7 @@ function completed(message: AssistantMessage) {
 }
 
 function isContextCopy(message: unknown): boolean {
-  return (message as { openclawSystem?: { type?: unknown } }).openclawSystem?.type === "agent-turn-context";
+  return (message as { playerOneSystem?: { type?: unknown } }).playerOneSystem?.type === "agent-turn-context";
 }
 
 /** The trailing context one model call reads: the newest copy in front of it. */

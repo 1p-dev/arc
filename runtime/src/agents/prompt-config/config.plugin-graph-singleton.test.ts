@@ -18,7 +18,7 @@ import {
  * The prompt-config read cache is ONE per process across the plugin loader's
  * second graph.
  *
- * The easy-prompt-config seam died with `boot/init.ts` (chunk 23), but the
+ * The player-one-prompt-config seam died with `boot/init.ts` (chunk 23), but the
  * process-global concern outlives the seam route (the proof loads the module
  * by path in the loader's jiti). A module-scoped
  * `new Map()` would therefore be two maps, and the failure would not be loud:

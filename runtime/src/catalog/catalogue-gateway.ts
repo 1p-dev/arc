@@ -9,13 +9,13 @@
 //   - flushRouterCaches() + primeRouterCatalog(config): the router re-primes
 //     against the new catalogue; a changed catalogue signature runs the
 //     superseded-model migration of the routing store's chains.
-//   - checkAndFixModelRouting(): config pins in openclaw.json (and the keys of
+//   - checkAndFixModelRouting(): config pins in 1p.json (and the keys of
 //     the model allowlists) move to their successors, as they do at boot.
 // A chat's own pinned model moves when its next turn reads it, as always.
 
 import { flushModelProviderCaches } from "../agents/model-provider-cache.js";
 import { flushRouterCaches, primeRouterCatalog } from "../agents/routing/router.js";
-import { resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig } from "../config/config.js";
 import { type ModelCatalogueChange, type RefreshLog, startModelCatalogueRefreshOnce } from "./catalogue-refresh.js";
 import { checkAndFixModelRouting } from "./model-routing-check.js";
@@ -32,7 +32,7 @@ export function reloadAfterModelCatalogueChange(change: ModelCatalogueChange, lo
   void (async () => {
     try {
       await primeRouterCatalog(loadConfig());
-      await checkAndFixModelRouting({ stateDir: resolveEasyStateDir(), logger: log, apply: true });
+      await checkAndFixModelRouting({ stateDir: resolvePlayerOneStateDir(), logger: log, apply: true });
     } catch (err) {
       log.warn(
         `[model-catalogue] revision ${change.revision}: reload after the change failed: ${err instanceof Error ? err.message : String(err)}`,

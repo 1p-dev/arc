@@ -4,7 +4,7 @@ import { hasPotentialConfiguredChannels } from "../channels/config-presence.js";
 import { resolveCommandSecretRefsViaGateway } from "../cli/command-secret-gateway.js";
 import { getStatusCommandSecretTargetIds } from "../cli/command-secret-targets.js";
 import { withProgress } from "../cli/progress.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { readBestEffortConfig } from "../config/config.js";
 import { resolveConfigPath } from "../config/paths.js";
 import { callGateway } from "../gateway/call.js";
@@ -77,7 +77,7 @@ function buildColdStartUpdateResult(): Awaited<ReturnType<typeof getUpdateCheckR
 }
 
 async function resolveChannelsStatus(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   gatewayReachable: boolean;
   opts: { timeoutMs?: number; all?: boolean };
 }) {
@@ -96,8 +96,8 @@ async function resolveChannelsStatus(params: {
 }
 
 export type StatusScanResult = {
-  cfg: EasyConfig;
-  sourceConfig: EasyConfig;
+  cfg: PlayerOneConfig;
+  sourceConfig: PlayerOneConfig;
   secretDiagnostics: string[];
   osSummary: ReturnType<typeof resolveOsSummary>;
   tailscaleMode: string;
@@ -125,7 +125,7 @@ export type StatusScanResult = {
 };
 
 async function resolveMemoryStatusSnapshot(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentStatus: Awaited<ReturnType<typeof getAgentLocalStatuses>>;
   memoryPlugin: MemoryPluginStatus;
 }): Promise<MemoryStatusSnapshot | null> {
@@ -340,8 +340,8 @@ export async function scanStatus(
       progress.setLabel("Summarizing channels…");
       const channels = await buildChannelsTable(cfg, {
         // Show token previews in regular status; keep `status --all` redacted.
-        // Set `EASY_SHOW_SECRETS=0` to force redaction.
-        showSecrets: process.env.EASY_SHOW_SECRETS?.trim() !== "0",
+        // Set `PLAYER_ONE_SHOW_SECRETS=0` to force redaction.
+        showSecrets: process.env.PLAYER_ONE_SHOW_SECRETS?.trim() !== "0",
         sourceConfig: loadedRaw,
       });
       progress.tick();

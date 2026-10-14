@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadSessionStore } from "../config/sessions/store.js";
 import {
   autoMigrateLegacyStateDir,
@@ -16,14 +16,14 @@ import {
 let tempRoot: string | null = null;
 
 async function makeTempRoot() {
-  const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "openclaw-doctor-"));
+  const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "player-one-doctor-"));
   tempRoot = root;
   return root;
 }
 
 async function makeRootWithEmptyCfg() {
   const root = await makeTempRoot();
-  const cfg: EasyConfig = {};
+  const cfg: PlayerOneConfig = {};
   return { root, cfg };
 }
 
@@ -42,17 +42,17 @@ function writeLegacyTelegramAllowFromStore(oauthDir: string) {
   );
 }
 
-async function runTelegramAllowFromMigration(params: { root: string; cfg: EasyConfig }) {
+async function runTelegramAllowFromMigration(params: { root: string; cfg: PlayerOneConfig }) {
   const oauthDir = ensureCredentialsDir(params.root);
   writeLegacyTelegramAllowFromStore(oauthDir);
   const detected = await detectLegacyStateMigrations({
     cfg: params.cfg,
-    env: { EASY_STATE_DIR: params.root } as NodeJS.ProcessEnv,
+    env: { PLAYER_ONE_STATE_DIR: params.root } as NodeJS.ProcessEnv,
   });
   const result = await runLegacyStateMigrations({
     detected,
     now: () => 123,
-    env: { EASY_STATE_DIR: params.root } as NodeJS.ProcessEnv,
+    env: { PLAYER_ONE_STATE_DIR: params.root } as NodeJS.ProcessEnv,
   });
   return { oauthDir, detected, result };
 }
@@ -86,15 +86,15 @@ function writeLegacySessionsFixture(params: {
   return legacySessionsDir;
 }
 
-async function detectAndRunMigrations(params: { root: string; cfg: EasyConfig; now?: () => number }) {
+async function detectAndRunMigrations(params: { root: string; cfg: PlayerOneConfig; now?: () => number }) {
   const detected = await detectLegacyStateMigrations({
     cfg: params.cfg,
-    env: { EASY_STATE_DIR: params.root } as NodeJS.ProcessEnv,
+    env: { PLAYER_ONE_STATE_DIR: params.root } as NodeJS.ProcessEnv,
   });
   await runLegacyStateMigrations({
     detected,
     now: params.now,
-    env: { EASY_STATE_DIR: params.root } as NodeJS.ProcessEnv,
+    env: { PLAYER_ONE_STATE_DIR: params.root } as NodeJS.ProcessEnv,
   });
 }
 
@@ -108,7 +108,7 @@ function readSessionsStore(targetDir: string) {
 
 async function runAndReadSessionsStore(params: {
   root: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   targetDir: string;
   now?: () => number;
 }) {
@@ -126,7 +126,7 @@ const DIR_LINK_TYPE = process.platform === "win32" ? "junction" : "dir";
 
 function getStateDirMigrationPaths(root: string) {
   return {
-    targetDir: path.join(root, ".openclaw"),
+    targetDir: path.join(root, ".1p"),
     legacyDir: path.join(root, ".clawdbot"),
   };
 }
@@ -145,11 +145,11 @@ async function runStateDirMigration(root: string, env = {} as NodeJS.ProcessEnv)
   });
 }
 
-async function runAutoMigrateLegacyStateWithLog(params: { root: string; cfg: EasyConfig; now?: () => number }) {
+async function runAutoMigrateLegacyStateWithLog(params: { root: string; cfg: PlayerOneConfig; now?: () => number }) {
   const log = { info: vi.fn(), warn: vi.fn() };
   const result = await autoMigrateLegacyState({
     cfg: params.cfg,
-    env: { EASY_STATE_DIR: params.root } as NodeJS.ProcessEnv,
+    env: { PLAYER_ONE_STATE_DIR: params.root } as NodeJS.ProcessEnv,
     log,
     now: params.now,
   });
@@ -186,7 +186,7 @@ function ensureCredentialsDir(root: string) {
 describe("doctor legacy state migrations", () => {
   it("migrates legacy sessions into agents/<id>/sessions", async () => {
     const root = await makeTempRoot();
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const legacySessionsDir = writeLegacySessionsFixture({
       root,
       sessions: {
@@ -204,12 +204,12 @@ describe("doctor legacy state migrations", () => {
 
     const detected = await detectLegacyStateMigrations({
       cfg,
-      env: { EASY_STATE_DIR: root } as NodeJS.ProcessEnv,
+      env: { PLAYER_ONE_STATE_DIR: root } as NodeJS.ProcessEnv,
     });
     const result = await runLegacyStateMigrations({
       detected,
       now: () => 123,
-      env: { EASY_STATE_DIR: root } as NodeJS.ProcessEnv,
+      env: { PLAYER_ONE_STATE_DIR: root } as NodeJS.ProcessEnv,
     });
 
     expect(result.warnings).toEqual([]);
@@ -328,7 +328,7 @@ describe("doctor legacy state migrations", () => {
 
   it("fans out legacy Telegram pairing allowFrom store to configured named accounts", async () => {
     const root = await makeTempRoot();
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       channels: {
         telegram: {
           accounts: {
@@ -364,39 +364,39 @@ describe("doctor legacy state migrations", () => {
     });
   });
 
-  it("refuses to migrate when EASY_STATE_DIR is not set", async () => {
-    // Without the override the target defaults to $HOME/.openclaw. In a managed
+  it("refuses to migrate when PLAYER_ONE_STATE_DIR is not set", async () => {
+    // Without the override the target defaults to $HOME/.player-one. In a managed
     // container that is not where state lives, so migrating there would build a
     // second, empty state tree beside the real one. Fail instead of guessing.
     const root = await makeTempRoot();
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const detected = await detectLegacyStateMigrations({
       cfg,
-      env: { EASY_STATE_DIR: root } as NodeJS.ProcessEnv,
+      env: { PLAYER_ONE_STATE_DIR: root } as NodeJS.ProcessEnv,
     });
 
     await expect(runLegacyStateMigrations({ detected, env: {} as NodeJS.ProcessEnv })).rejects.toThrow(
-      /EASY_STATE_DIR is not set/,
+      /PLAYER_ONE_STATE_DIR is not set/,
     );
   });
 
   it("no-ops when nothing detected", async () => {
     const root = await makeTempRoot();
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const detected = await detectLegacyStateMigrations({
       cfg,
-      env: { EASY_STATE_DIR: root } as NodeJS.ProcessEnv,
+      env: { PLAYER_ONE_STATE_DIR: root } as NodeJS.ProcessEnv,
     });
     const result = await runLegacyStateMigrations({
       detected,
-      env: { EASY_STATE_DIR: root } as NodeJS.ProcessEnv,
+      env: { PLAYER_ONE_STATE_DIR: root } as NodeJS.ProcessEnv,
     });
     expect(result.changes).toEqual([]);
   });
 
   it("routes legacy state to the default agent entry", async () => {
     const root = await makeTempRoot();
-    const cfg: EasyConfig = {
+    const cfg: PlayerOneConfig = {
       agents: { list: [{ id: "alpha", default: true }] },
     };
     writeLegacySessionsFixture({
@@ -418,7 +418,7 @@ describe("doctor legacy state migrations", () => {
 
   it("honors session.mainKey when seeding the direct-chat bucket", async () => {
     const root = await makeTempRoot();
-    const cfg: EasyConfig = { session: { mainKey: "work" } };
+    const cfg: PlayerOneConfig = { session: { mainKey: "work" } };
     writeLegacySessionsFixture({
       root,
       sessions: {
@@ -458,7 +458,7 @@ describe("doctor legacy state migrations", () => {
 
   it("prefers the newest entry when collapsing main aliases", async () => {
     const root = await makeTempRoot();
-    const cfg: EasyConfig = { session: { mainKey: "work" } };
+    const cfg: PlayerOneConfig = { session: { mainKey: "work" } };
     const targetDir = path.join(root, "agents", "main", "sessions");
     writeJson5(path.join(targetDir, "sessions.json"), {
       "agent:main:main": { sessionId: "legacy", updatedAt: 50 },
@@ -477,7 +477,7 @@ describe("doctor legacy state migrations", () => {
 
   it("lowercases agent session keys during canonicalization", async () => {
     const root = await makeTempRoot();
-    const cfg: EasyConfig = {};
+    const cfg: PlayerOneConfig = {};
     const targetDir = path.join(root, "agents", "main", "sessions");
     writeJson5(path.join(targetDir, "sessions.json"), {
       "agent:main:slack:channel:C123": { sessionId: "legacy", updatedAt: 10 },
@@ -527,7 +527,7 @@ describe("doctor legacy state migrations", () => {
     fs.mkdirSync(legacyDir, { recursive: true });
 
     const result = await runStateDirMigration(root, {
-      EASY_STATE_DIR: "/custom/state",
+      PLAYER_ONE_STATE_DIR: "/custom/state",
     } as NodeJS.ProcessEnv);
 
     expect(result.skipped).toBe(true);

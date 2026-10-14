@@ -2,13 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { BUNDLED_PLUGIN_METADATA, type GeneratedBundledPluginMetadata } from "./bundled-plugin-metadata.js";
-import { clearPluginDiscoveryCache, discoverEasyPlugins } from "./discovery.js";
+import { clearPluginDiscoveryCache, discoverPlayerOnePlugins } from "./discovery.js";
 import { cleanupTrackedTempDirs, makeTrackedTempDir, mkdirSafeDir } from "./test-helpers/fs-fixtures.js";
 
 const tempDirs: string[] = [];
 
 function makeTempDir() {
-  return makeTrackedTempDir("openclaw-plugins", tempDirs);
+  return makeTrackedTempDir("player-one-plugins", tempDirs);
 }
 
 const mkdirSafe = mkdirSafeDir;
@@ -27,14 +27,14 @@ function hasDiagnosticSourceSuffix(diagnostics: Array<{ source?: string }>, suff
 
 function buildDiscoveryEnv(stateDir: string): NodeJS.ProcessEnv {
   return {
-    EASY_STATE_DIR: stateDir,
-    EASY_HOME: undefined,
-    EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+    PLAYER_ONE_STATE_DIR: stateDir,
+    PLAYER_ONE_HOME: undefined,
+    PLAYER_ONE_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
   };
 }
 
-async function discoverWithStateDir(stateDir: string, params: Parameters<typeof discoverEasyPlugins>[0]) {
-  return discoverEasyPlugins({ ...params, env: buildDiscoveryEnv(stateDir) });
+async function discoverWithStateDir(stateDir: string, params: Parameters<typeof discoverPlayerOnePlugins>[0]) {
+  return discoverPlayerOnePlugins({ ...params, env: buildDiscoveryEnv(stateDir) });
 }
 
 function writePluginPackageManifest(params: { packageDir: string; packageName: string; extensions: string[] }) {
@@ -57,7 +57,7 @@ afterEach(() => {
   cleanupTrackedTempDirs(tempDirs);
 });
 
-describe("discoverEasyPlugins", () => {
+describe("discoverPlayerOnePlugins", () => {
   it("discovers global and workspace extensions", async () => {
     const stateDir = makeTempDir();
     const workspaceDir = path.join(stateDir, "workspace");
@@ -66,7 +66,7 @@ describe("discoverEasyPlugins", () => {
     mkdirSafe(globalExt);
     fs.writeFileSync(path.join(globalExt, "alpha.ts"), "export default function () {}", "utf-8");
 
-    const workspaceExt = path.join(workspaceDir, ".openclaw", "extensions");
+    const workspaceExt = path.join(workspaceDir, ".1p", "extensions");
     mkdirSafe(workspaceExt);
     fs.writeFileSync(path.join(workspaceExt, "beta.ts"), "export default function () {}", "utf-8");
 
@@ -81,11 +81,11 @@ describe("discoverEasyPlugins", () => {
     const stateDir = makeTempDir();
     const homeDir = makeTempDir();
     const workspaceRoot = path.join(homeDir, "workspace");
-    const workspaceExt = path.join(workspaceRoot, ".openclaw", "extensions");
+    const workspaceExt = path.join(workspaceRoot, ".1p", "extensions");
     mkdirSafe(workspaceExt);
     fs.writeFileSync(path.join(workspaceExt, "tilde-workspace.ts"), "export default {}", "utf-8");
 
-    const result = discoverEasyPlugins({
+    const result = discoverPlayerOnePlugins({
       workspaceDir: "~/workspace",
       env: {
         ...buildDiscoveryEnv(stateDir),
@@ -153,7 +153,7 @@ describe("discoverEasyPlugins", () => {
 
     writePluginPackageManifest({
       packageDir: globalExt,
-      packageName: "@openclaw/voice-call",
+      packageName: "@player-one/voice-call",
       extensions: ["./src/index.ts"],
     });
     fs.writeFileSync(path.join(globalExt, "src", "index.ts"), "export default function () {}", "utf-8");
@@ -171,7 +171,7 @@ describe("discoverEasyPlugins", () => {
 
     writePluginPackageManifest({
       packageDir: globalExt,
-      packageName: "@openclaw/ollama-provider",
+      packageName: "@player-one/ollama-provider",
       extensions: ["./src/index.ts"],
     });
     fs.writeFileSync(path.join(globalExt, "src", "index.ts"), "export default function () {}", "utf-8");
@@ -194,12 +194,12 @@ describe("discoverEasyPlugins", () => {
 
     writePluginPackageManifest({
       packageDir: elevenlabsDir,
-      packageName: "@openclaw/elevenlabs-speech",
+      packageName: "@player-one/elevenlabs-speech",
       extensions: ["./src/index.ts"],
     });
     writePluginPackageManifest({
       packageDir: microsoftDir,
-      packageName: "@openclaw/microsoft-speech",
+      packageName: "@player-one/microsoft-speech",
       extensions: ["./src/index.ts"],
     });
 
@@ -222,7 +222,7 @@ describe("discoverEasyPlugins", () => {
 
     writePluginPackageManifest({
       packageDir: packDir,
-      packageName: "@openclaw/demo-plugin-dir",
+      packageName: "@player-one/demo-plugin-dir",
       extensions: ["./index.js"],
     });
     fs.writeFileSync(path.join(packDir, "index.js"), "module.exports = {}", "utf-8");
@@ -335,7 +335,7 @@ describe("discoverEasyPlugins", () => {
 
     writePluginPackageManifest({
       packageDir: globalExt,
-      packageName: "@openclaw/escape-pack",
+      packageName: "@player-one/escape-pack",
       extensions: ["../../outside.js"],
     });
     fs.writeFileSync(outside, "export default function () {}", "utf-8");
@@ -353,7 +353,7 @@ describe("discoverEasyPlugins", () => {
 
     writePluginPackageManifest({
       packageDir: globalExt,
-      packageName: "@openclaw/missing-entry-pack",
+      packageName: "@player-one/missing-entry-pack",
       extensions: ["./missing.ts"],
     });
 
@@ -379,7 +379,7 @@ describe("discoverEasyPlugins", () => {
 
     writePluginPackageManifest({
       packageDir: globalExt,
-      packageName: "@openclaw/pack",
+      packageName: "@player-one/pack",
       extensions: ["./linked/escape.ts"],
     });
 
@@ -412,7 +412,7 @@ describe("discoverEasyPlugins", () => {
 
     writePluginPackageManifest({
       packageDir: globalExt,
-      packageName: "@openclaw/pack",
+      packageName: "@player-one/pack",
       extensions: ["./escape.ts"],
     });
 
@@ -437,7 +437,7 @@ describe("discoverEasyPlugins", () => {
     fs.writeFileSync(
       outsideManifest,
       JSON.stringify({
-        name: "@openclaw/pack",
+        name: "@player-one/pack",
         openclaw: { extensions: ["./entry.ts"] },
       }),
       "utf-8",
@@ -478,11 +478,11 @@ describe("discoverEasyPlugins", () => {
     fs.writeFileSync(path.join(packDir, "index.ts"), "export default function () {}", "utf-8");
     fs.chmodSync(packDir, 0o777);
 
-    const result = discoverEasyPlugins({
+    const result = discoverPlayerOnePlugins({
       env: {
         ...process.env,
-        EASY_STATE_DIR: stateDir,
-        EASY_BUNDLED_PLUGINS_DIR: bundledDir,
+        PLAYER_ONE_STATE_DIR: stateDir,
+        PLAYER_ONE_BUNDLED_PLUGINS_DIR: bundledDir,
       },
     });
 
@@ -518,30 +518,30 @@ describe("discoverEasyPlugins", () => {
     const pluginPath = path.join(globalExt, "cached.ts");
     fs.writeFileSync(pluginPath, "export default function () {}", "utf-8");
 
-    const first = discoverEasyPlugins({
+    const first = discoverPlayerOnePlugins({
       env: {
         ...buildDiscoveryEnv(stateDir),
-        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
     expect(first.candidates.some((candidate) => candidate.idHint === "cached")).toBe(true);
 
     fs.rmSync(pluginPath, { force: true });
 
-    const second = discoverEasyPlugins({
+    const second = discoverPlayerOnePlugins({
       env: {
         ...buildDiscoveryEnv(stateDir),
-        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
     expect(second.candidates.some((candidate) => candidate.idHint === "cached")).toBe(true);
 
     clearPluginDiscoveryCache();
 
-    const third = discoverEasyPlugins({
+    const third = discoverPlayerOnePlugins({
       env: {
         ...buildDiscoveryEnv(stateDir),
-        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
     expect(third.candidates.some((candidate) => candidate.idHint === "cached")).toBe(false);
@@ -559,12 +559,12 @@ describe("discoverEasyPlugins", () => {
 
     const env = {
       ...buildDiscoveryEnv(stateDir),
-      EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+      PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "5000",
     };
-    const first = discoverEasyPlugins({ workspaceDir: workspaceA, env });
-    const second = discoverEasyPlugins({ workspaceDir: workspaceB, env });
+    const first = discoverPlayerOnePlugins({ workspaceDir: workspaceA, env });
+    const second = discoverPlayerOnePlugins({ workspaceDir: workspaceB, env });
 
-    // Neither workspace has .openclaw/extensions, so the discovery result is
+    // Neither workspace has .1p/extensions, so the discovery result is
     // workspace-independent: both calls must resolve to the SAME cache entry
     // (the boot-time per-agent skill/watcher train previously missed once per
     // workspace and paid a full plugin scan each time).
@@ -582,16 +582,16 @@ describe("discoverEasyPlugins", () => {
     const plainWorkspace = path.join(stateDir, "workspace-plain");
     mkdirSafe(plainWorkspace);
     const pluginWorkspace = path.join(stateDir, "workspace-plugins");
-    const pluginWorkspaceExt = path.join(pluginWorkspace, ".openclaw", "extensions");
+    const pluginWorkspaceExt = path.join(pluginWorkspace, ".1p", "extensions");
     mkdirSafe(pluginWorkspaceExt);
     fs.writeFileSync(path.join(pluginWorkspaceExt, "gamma.ts"), "export default function () {}", "utf-8");
 
     const env = {
       ...buildDiscoveryEnv(stateDir),
-      EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+      PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "5000",
     };
-    const plain = discoverEasyPlugins({ workspaceDir: plainWorkspace, env });
-    const withPlugins = discoverEasyPlugins({ workspaceDir: pluginWorkspace, env });
+    const plain = discoverPlayerOnePlugins({ workspaceDir: plainWorkspace, env });
+    const withPlugins = discoverPlayerOnePlugins({ workspaceDir: pluginWorkspace, env });
 
     expect(withPlugins).not.toBe(plain);
     expect(plain.candidates.some((candidate) => candidate.idHint === "gamma")).toBe(false);
@@ -610,16 +610,16 @@ describe("discoverEasyPlugins", () => {
     fs.writeFileSync(path.join(globalExtA, "alpha.ts"), "export default function () {}", "utf-8");
     fs.writeFileSync(path.join(globalExtB, "beta.ts"), "export default function () {}", "utf-8");
 
-    const first = discoverEasyPlugins({
+    const first = discoverPlayerOnePlugins({
       env: {
         ...buildDiscoveryEnv(stateDirA),
-        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
-    const second = discoverEasyPlugins({
+    const second = discoverPlayerOnePlugins({
       env: {
         ...buildDiscoveryEnv(stateDirB),
-        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
 
@@ -640,20 +640,20 @@ describe("discoverEasyPlugins", () => {
     fs.writeFileSync(pluginA, "export default {}", "utf-8");
     fs.writeFileSync(pluginB, "export default {}", "utf-8");
 
-    const first = discoverEasyPlugins({
+    const first = discoverPlayerOnePlugins({
       extraPaths: ["~/plugins/demo.ts"],
       env: {
         ...buildDiscoveryEnv(stateDir),
         HOME: homeA,
-        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
-    const second = discoverEasyPlugins({
+    const second = discoverPlayerOnePlugins({
       extraPaths: ["~/plugins/demo.ts"],
       env: {
         ...buildDiscoveryEnv(stateDir),
         HOME: homeB,
-        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
 
@@ -671,14 +671,14 @@ describe("discoverEasyPlugins", () => {
 
     const env = {
       ...buildDiscoveryEnv(stateDir),
-      EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+      PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS: "5000",
     };
 
-    const first = discoverEasyPlugins({
+    const first = discoverPlayerOnePlugins({
       extraPaths: [pluginA, pluginB],
       env,
     });
-    const second = discoverEasyPlugins({
+    const second = discoverPlayerOnePlugins({
       extraPaths: [pluginB, pluginA],
       env,
     });
@@ -691,7 +691,7 @@ describe("discoverEasyPlugins", () => {
 // A bundled plugin root that is missing some of the known bundled plugins used
 // to answer with a smaller plugin list and NO diagnostics, which is
 // indistinguishable from a healthy root (the observed case: a dev checkout's
-// dist-runtime/ holding 78 of 80, easy-models and email absent, diagnostics
+// dist-runtime/ holding 78 of 80, player-one-models and email absent, diagnostics
 // empty). The first and fourth cases below are the pins -- both fail against
 // the unfixed discovery walk. The second and third are controls: they pass with
 // the fix reverted, and they are what stops the fix from shouting at every
@@ -707,12 +707,12 @@ describe("bundled plugin root completeness diagnostics", () => {
   }
 
   function discoverWithBundledRoot(bundledRoot: string, stateDir: string) {
-    return discoverEasyPlugins({
+    return discoverPlayerOnePlugins({
       cache: false,
       env: {
-        EASY_STATE_DIR: stateDir,
-        EASY_HOME: undefined,
-        EASY_BUNDLED_PLUGINS_DIR: bundledRoot,
+        PLAYER_ONE_STATE_DIR: stateDir,
+        PLAYER_ONE_HOME: undefined,
+        PLAYER_ONE_BUNDLED_PLUGINS_DIR: bundledRoot,
       },
     });
   }

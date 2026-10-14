@@ -84,7 +84,7 @@ describe("provider redirect warning dialog", () => {
 
     const warningDialog = screen.getByRole("dialog", { name: "Before You Sign In" });
     expect(providerDialog).not.toContainElement(warningDialog);
-    expect(warningDialog.closest("[data-easy-modal-layer]")).not.toBeNull();
+    expect(warningDialog.closest("[data-player-one-modal-layer]")).not.toBeNull();
     expect(warningDialog).toHaveClass(
       "max-h-[calc(100dvh-2rem)]",
       "overflow-y-auto",

@@ -9,7 +9,7 @@ import { resolveModelRefFromString } from "../../agents/model-selection.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../../agents/workspace.js";
 import { resolveChannelModelOverride } from "../../channels/model-overrides.js";
-import { type EasyConfig, loadConfig } from "../../config/config.js";
+import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { announceInboundAccepted, settleInboundAccepted } from "../../gateway/accept-pending.js";
 import { defaultRuntime } from "../../runtime.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
@@ -76,7 +76,7 @@ function hasLinkCandidate(ctx: MsgContext): boolean {
 
 async function applyMediaUnderstandingIfNeeded(params: {
   ctx: MsgContext;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentDir?: string;
   activeModel: { provider: string; model?: string };
   inboundTurn: true;
@@ -89,7 +89,7 @@ async function applyMediaUnderstandingIfNeeded(params: {
   return true;
 }
 
-async function applyLinkUnderstandingIfNeeded(params: { ctx: MsgContext; cfg: EasyConfig }): Promise<boolean> {
+async function applyLinkUnderstandingIfNeeded(params: { ctx: MsgContext; cfg: PlayerOneConfig }): Promise<boolean> {
   if (!hasLinkCandidate(params.ctx)) {
     return false;
   }
@@ -114,7 +114,7 @@ async function applyLinkUnderstandingIfNeeded(params: { ctx: MsgContext; cfg: Ea
 export async function getReplyFromConfig(
   ctx: MsgContext,
   opts?: GetReplyOptions,
-  configOverride?: EasyConfig,
+  configOverride?: PlayerOneConfig,
 ): Promise<ReplyPayload | ReplyPayload[] | undefined> {
   const cfg = configOverride ?? loadConfig();
   if (opts?.isSentry) {
@@ -133,9 +133,9 @@ export async function getReplyFromConfig(
 async function replyToAcceptedMessage(
   ctx: MsgContext,
   opts: GetReplyOptions | undefined,
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
 ): Promise<ReplyPayload | ReplyPayload[] | undefined> {
-  const isFastTestEnv = process.env.EASY_TEST_FAST === "1";
+  const isFastTestEnv = process.env.PLAYER_ONE_TEST_FAST === "1";
   const targetSessionKey = ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
   const agentSessionKey = targetSessionKey || ctx.SessionKey;
   const agentId = resolveSessionAgentId({

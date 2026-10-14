@@ -25,7 +25,7 @@ import {
   listWhatsAppDirectoryPeersFromConfig,
 } from "../../../extensions/whatsapp/src/directory-config.js";
 import type { IMessageProbe } from "../../channels/imessage/runtime-stubs.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { LineProbeResult } from "../../plugin-sdk/line.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import {
@@ -118,7 +118,7 @@ describe("channel plugin registry", () => {
 describe("channel plugin catalog", () => {
   it("includes Microsoft Teams", () => {
     const entry = getChannelPluginCatalogEntry("msteams");
-    expect(entry?.install.npmSpec).toBe("@openclaw/msteams");
+    expect(entry?.install.npmSpec).toBe("@player-one/msteams");
     expect(entry?.meta.aliases).toContain("teams");
   });
 
@@ -128,14 +128,14 @@ describe("channel plugin catalog", () => {
   });
 
   it("includes external catalog entries", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-catalog-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-catalog-"));
     const catalogPath = path.join(dir, "catalog.json");
     fs.writeFileSync(
       catalogPath,
       JSON.stringify({
         entries: [
           {
-            name: "@openclaw/demo-channel",
+            name: "@player-one/demo-channel",
             openclaw: {
               channel: {
                 id: "demo-channel",
@@ -146,7 +146,7 @@ describe("channel plugin catalog", () => {
                 order: 999,
               },
               install: {
-                npmSpec: "@openclaw/demo-channel",
+                npmSpec: "@player-one/demo-channel",
               },
             },
           },
@@ -159,7 +159,7 @@ describe("channel plugin catalog", () => {
   });
 
   it("preserves plugin ids when they differ from channel ids", () => {
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-channel-catalog-state-"));
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-channel-catalog-state-"));
     const pluginDir = path.join(stateDir, "extensions", "demo-channel-plugin");
     fs.mkdirSync(pluginDir, { recursive: true });
     fs.writeFileSync(
@@ -182,7 +182,7 @@ describe("channel plugin catalog", () => {
       }),
     );
     fs.writeFileSync(
-      path.join(pluginDir, "openclaw.plugin.json"),
+      path.join(pluginDir, "1p.plugin.json"),
       JSON.stringify({
         id: "@vendor/demo-runtime",
         configSchema: {},
@@ -193,8 +193,8 @@ describe("channel plugin catalog", () => {
     const entry = listChannelPluginCatalogEntries({
       env: {
         ...process.env,
-        EASY_STATE_DIR: stateDir,
-        EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+        PLAYER_ONE_STATE_DIR: stateDir,
+        PLAYER_ONE_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
       },
     }).find((item) => item.id === "demo-channel");
 
@@ -202,14 +202,14 @@ describe("channel plugin catalog", () => {
   });
 
   it("uses the provided env for external catalog path resolution", () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), "easy-catalog-home-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-catalog-home-"));
     const catalogPath = path.join(home, "catalog.json");
     fs.writeFileSync(
       catalogPath,
       JSON.stringify({
         entries: [
           {
-            name: "@openclaw/env-demo-channel",
+            name: "@player-one/env-demo-channel",
             openclaw: {
               channel: {
                 id: "env-demo-channel",
@@ -220,7 +220,7 @@ describe("channel plugin catalog", () => {
                 order: 1000,
               },
               install: {
-                npmSpec: "@openclaw/env-demo-channel",
+                npmSpec: "@player-one/env-demo-channel",
               },
             },
           },
@@ -231,8 +231,8 @@ describe("channel plugin catalog", () => {
     const ids = listChannelPluginCatalogEntries({
       env: {
         ...process.env,
-        EASY_PLUGIN_CATALOG_PATHS: "~/catalog.json",
-        EASY_HOME: home,
+        PLAYER_ONE_PLUGIN_CATALOG_PATHS: "~/catalog.json",
+        PLAYER_ONE_HOME: home,
         HOME: home,
       },
     }).map((entry) => entry.id);
@@ -241,7 +241,7 @@ describe("channel plugin catalog", () => {
   });
 
   it("uses the provided env for default catalog paths", () => {
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-catalog-state-"));
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-catalog-state-"));
     const catalogPath = path.join(stateDir, "plugins", "catalog.json");
     fs.mkdirSync(path.dirname(catalogPath), { recursive: true });
     fs.writeFileSync(
@@ -249,7 +249,7 @@ describe("channel plugin catalog", () => {
       JSON.stringify({
         entries: [
           {
-            name: "@openclaw/default-env-demo",
+            name: "@player-one/default-env-demo",
             openclaw: {
               channel: {
                 id: "default-env-demo",
@@ -259,7 +259,7 @@ describe("channel plugin catalog", () => {
                 blurb: "Default env demo entry",
               },
               install: {
-                npmSpec: "@openclaw/default-env-demo",
+                npmSpec: "@player-one/default-env-demo",
               },
             },
           },
@@ -270,7 +270,7 @@ describe("channel plugin catalog", () => {
     const ids = listChannelPluginCatalogEntries({
       env: {
         ...process.env,
-        EASY_STATE_DIR: stateDir,
+        PLAYER_ONE_STATE_DIR: stateDir,
       },
     }).map((entry) => entry.id);
 
@@ -278,14 +278,14 @@ describe("channel plugin catalog", () => {
   });
 
   it("includes bundled metadata-only channel entries even when the runtime entrypoint is omitted", () => {
-    const packageRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-bundled-catalog-"));
+    const packageRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-bundled-catalog-"));
     const bundledDir = path.join(packageRoot, "dist", "extensions", "whatsapp");
     fs.mkdirSync(bundledDir, { recursive: true });
     fs.writeFileSync(path.join(packageRoot, "package.json"), JSON.stringify({ name: "openclaw" }), "utf8");
     fs.writeFileSync(
       path.join(bundledDir, "package.json"),
       JSON.stringify({
-        name: "@openclaw/whatsapp",
+        name: "@player-one/whatsapp",
         openclaw: {
           extensions: ["./index.js"],
           channel: {
@@ -298,7 +298,7 @@ describe("channel plugin catalog", () => {
               "WhatsApp is extremely unreliable, as Meta are actively removing this functionality - we do not recommend using it.",
           },
           install: {
-            npmSpec: "@openclaw/whatsapp",
+            npmSpec: "@player-one/whatsapp",
             defaultChoice: "npm",
           },
         },
@@ -306,7 +306,7 @@ describe("channel plugin catalog", () => {
       "utf8",
     );
     fs.writeFileSync(
-      path.join(bundledDir, "openclaw.plugin.json"),
+      path.join(bundledDir, "1p.plugin.json"),
       JSON.stringify({ id: "whatsapp", channels: ["whatsapp"], configSchema: {} }),
       "utf8",
     );
@@ -314,23 +314,23 @@ describe("channel plugin catalog", () => {
     const entry = listChannelPluginCatalogEntries({
       env: {
         ...process.env,
-        EASY_BUNDLED_PLUGINS_DIR: path.join(packageRoot, "dist", "extensions"),
+        PLAYER_ONE_BUNDLED_PLUGINS_DIR: path.join(packageRoot, "dist", "extensions"),
       },
     }).find((item) => item.id === "whatsapp");
 
-    expect(entry?.install.npmSpec).toBe("@openclaw/whatsapp");
+    expect(entry?.install.npmSpec).toBe("@player-one/whatsapp");
     expect(entry?.pluginId).toBe("whatsapp");
   });
 
   it("includes shipped official channel catalog entries when bundled metadata is omitted", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-official-catalog-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-official-catalog-"));
     const catalogPath = path.join(dir, "channel-catalog.json");
     fs.writeFileSync(
       catalogPath,
       JSON.stringify({
         entries: [
           {
-            name: "@openclaw/whatsapp",
+            name: "@player-one/whatsapp",
             openclaw: {
               channel: {
                 id: "whatsapp",
@@ -342,7 +342,7 @@ describe("channel plugin catalog", () => {
                   "WhatsApp is extremely unreliable, as Meta are actively removing this functionality - we do not recommend using it.",
               },
               install: {
-                npmSpec: "@openclaw/whatsapp",
+                npmSpec: "@player-one/whatsapp",
                 defaultChoice: "npm",
               },
             },
@@ -354,17 +354,17 @@ describe("channel plugin catalog", () => {
     const entry = listChannelPluginCatalogEntries({
       env: {
         ...process.env,
-        EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+        PLAYER_ONE_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
       },
       officialCatalogPaths: [catalogPath],
     }).find((item) => item.id === "whatsapp");
 
-    expect(entry?.install.npmSpec).toBe("@openclaw/whatsapp");
+    expect(entry?.install.npmSpec).toBe("@player-one/whatsapp");
     expect(entry?.pluginId).toBeUndefined();
   });
 
   it("lets external catalogs override shipped fallback channel metadata", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-fallback-catalog-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-fallback-catalog-"));
     const bundledDir = path.join(dir, "dist", "extensions", "whatsapp");
     const officialCatalogPath = path.join(dir, "channel-catalog.json");
     const externalCatalogPath = path.join(dir, "catalog.json");
@@ -372,7 +372,7 @@ describe("channel plugin catalog", () => {
     fs.writeFileSync(
       path.join(bundledDir, "package.json"),
       JSON.stringify({
-        name: "@openclaw/whatsapp",
+        name: "@player-one/whatsapp",
         openclaw: {
           channel: {
             id: "whatsapp",
@@ -382,7 +382,7 @@ describe("channel plugin catalog", () => {
             blurb: "bundled fallback",
           },
           install: {
-            npmSpec: "@openclaw/whatsapp",
+            npmSpec: "@player-one/whatsapp",
           },
         },
       }),
@@ -393,7 +393,7 @@ describe("channel plugin catalog", () => {
       JSON.stringify({
         entries: [
           {
-            name: "@openclaw/whatsapp",
+            name: "@player-one/whatsapp",
             openclaw: {
               channel: {
                 id: "whatsapp",
@@ -403,7 +403,7 @@ describe("channel plugin catalog", () => {
                 blurb: "official fallback",
               },
               install: {
-                npmSpec: "@openclaw/whatsapp",
+                npmSpec: "@player-one/whatsapp",
               },
             },
           },
@@ -440,7 +440,7 @@ describe("channel plugin catalog", () => {
       officialCatalogPaths: [officialCatalogPath],
       env: {
         ...process.env,
-        EASY_BUNDLED_PLUGINS_DIR: path.join(dir, "dist", "extensions"),
+        PLAYER_ONE_BUNDLED_PLUGINS_DIR: path.join(dir, "dist", "extensions"),
       },
     }).find((item) => item.id === "whatsapp");
 
@@ -450,7 +450,7 @@ describe("channel plugin catalog", () => {
   });
 
   it("keeps discovered plugins ahead of external catalog overrides", () => {
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-catalog-state-"));
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-catalog-state-"));
     const pluginDir = path.join(stateDir, "extensions", "demo-channel-plugin");
     const catalogPath = path.join(stateDir, "catalog.json");
     fs.mkdirSync(pluginDir, { recursive: true });
@@ -475,7 +475,7 @@ describe("channel plugin catalog", () => {
       "utf8",
     );
     fs.writeFileSync(
-      path.join(pluginDir, "openclaw.plugin.json"),
+      path.join(pluginDir, "1p.plugin.json"),
       JSON.stringify({
         id: "@vendor/demo-channel-runtime",
         configSchema: {},
@@ -511,9 +511,9 @@ describe("channel plugin catalog", () => {
       catalogPaths: [catalogPath],
       env: {
         ...process.env,
-        EASY_STATE_DIR: stateDir,
+        PLAYER_ONE_STATE_DIR: stateDir,
         CLAWDBOT_STATE_DIR: undefined,
-        EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+        PLAYER_ONE_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
       },
     }).find((item) => item.id === "demo-channel");
 
@@ -575,13 +575,13 @@ function makeSlackConfigWritesCfg(accountIdKey: string) {
 }
 
 type DirectoryListFn = (params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   query?: string | null;
   limit?: number | null;
 }) => Promise<ChannelDirectoryEntry[]>;
 
-async function listDirectoryEntriesWithDefaults(listFn: DirectoryListFn, cfg: EasyConfig) {
+async function listDirectoryEntriesWithDefaults(listFn: DirectoryListFn, cfg: PlayerOneConfig) {
   return await listFn({
     cfg,
     accountId: "default",
@@ -592,7 +592,7 @@ async function listDirectoryEntriesWithDefaults(listFn: DirectoryListFn, cfg: Ea
 
 async function expectDirectoryIds(
   listFn: DirectoryListFn,
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   expected: string[],
   options?: { sorted?: boolean },
 ) {

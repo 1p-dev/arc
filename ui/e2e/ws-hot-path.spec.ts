@@ -42,7 +42,7 @@ import {
  *
  * The local Vite on :3248 talks to the dev box, so that is the instance the
  * baseline is shaped by; record and assert against the same one. Sign-in, if
- * the form appears: EASY_USER + EASY_PASS. A specific chat: PLAYWRIGHT_WS_CHAT_PATH.
+ * the form appears: PLAYER_ONE_USER + PLAYER_ONE_PASS. A specific chat: PLAYWRIGHT_WS_CHAT_PATH.
  *
  * To re-record after a deliberate change to the hot path:
  *
@@ -147,9 +147,9 @@ test.describe("websocket hot path", () => {
 
     const password = page.locator('input[type="password"]').first();
     if (await password.isVisible({ timeout: 8_000 }).catch(() => false)) {
-      const user = process.env.EASY_USER;
-      const pass = process.env.EASY_PASS;
-      test.skip(!user || !pass, "sign-in form shown: set EASY_USER and EASY_PASS");
+      const user = process.env.PLAYER_ONE_USER;
+      const pass = process.env.PLAYER_ONE_PASS;
+      test.skip(!user || !pass, "sign-in form shown: set PLAYER_ONE_USER and PLAYER_ONE_PASS");
       await page.locator('input:not([type="password"])').first().fill(user!);
       await password.fill(pass!);
       await page.keyboard.press("Enter");

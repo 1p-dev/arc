@@ -214,7 +214,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     } catch {
       throw new FoldSourcesError(
         "fold_project_unavailable",
-        "Easy could not open that Fold project. Check the endpoint, project ID and API key.",
+        "Player One could not open that Fold project. Check the endpoint, project ID and API key.",
       );
     }
     if (foldProject.id !== input.foldProjectId) {
@@ -238,7 +238,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     } catch {
       throw new FoldSourcesError(
         "fold_project_unavailable",
-        "Easy could not open that Fold project. Check the endpoint, project ID and API key.",
+        "Player One could not open that Fold project. Check the endpoint, project ID and API key.",
       );
     }
     if (!foldProject) {

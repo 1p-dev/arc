@@ -63,7 +63,7 @@ const FLOWS_ASSIST_DEF = defineAssist({
     "its accepted build and acceptance tests, lint and requirements, and Run, Edit and Show in Files. Disable all " +
     "triggers is in the list's ... menu. To act on flows beyond that -- start one with inputs, inspect a run, manage " +
     "triggers -- the `flow-router` skill routes to the flow tools and the deeper flowdown skills. For what flows are " +
-    "and how they help, the `easy-flows` skill has it.",
+    "and how they help, the `player-one-flows` skill has it.",
   panel: {
     title: "Flows",
     placeholder: "Ask about your flows…",
@@ -133,7 +133,7 @@ export default function FlowRuns() {
           title="Flows"
           titleAction={(
             <AssistExplainButton
-              prompt="Explain what flows are in Easy: what a flow describes, how it differs from a job, and when I should build one."
+              prompt="Explain what flows are in Player One: what a flow describes, how it differs from a job, and when I should build one."
               title="Help with flows"
             />
           )}

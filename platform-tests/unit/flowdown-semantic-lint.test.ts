@@ -4,8 +4,8 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   completeFlowdownSemanticLint,
   inspectCurrentFlowdownSemanticLint,
@@ -106,15 +106,15 @@ beforeEach(() => {
   flowPath = join(workspace, "flows", "semantic-lint-test", "FLOW.md");
   mkdirSync(join(workspace, "flows", "semantic-lint-test"), { recursive: true });
   writeFileSync(flowPath, SOURCE, "utf8");
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "plugin.db"));
 });
 
 afterEach(() => {
   closeDb();
   setDbPathForTests(null);
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -190,7 +190,7 @@ describe("Flowdown semantic lint", () => {
   /**
    * mai, and the reason pass-2 lint was dead there (verify-66 D2). The
    * compiler library moved into the runtime package, so `__dirname` became
-   * `.../openclaw/dist/plugin-sdk`, and the ladder must reach the package's
+   * `.../player-one/dist/plugin-sdk`, and the ladder must reach the package's
    * own shipped skill from that anchor -- since ruling R4 that is
    * `<package root>/assets/skill-data/flowdown-lint/SKILL.md`, the two-up
    * rung. Pinned from an anchor two levels inside dist with nothing else

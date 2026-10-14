@@ -6,29 +6,29 @@ import {
   mergeAllowlist,
   patchAllowlistUsersInConfigEntries,
   summarizeMapping,
-} from "easy/plugin-sdk/allow-from";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
+} from "player-one/plugin-sdk/allow-from";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
 import {
   resolveOpenProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
   warnMissingProviderGroupPolicyFallbackOnce,
-} from "easy/plugin-sdk/config-runtime";
-import type { SessionScope } from "easy/plugin-sdk/config-runtime";
-import { createConnectedChannelStatusPatch } from "easy/plugin-sdk/gateway-runtime";
-import { computeBackoff, sleepWithAbort } from "easy/plugin-sdk/infra-runtime";
-import { installRequestBodyLimitGuard } from "easy/plugin-sdk/infra-runtime";
-import { DEFAULT_GROUP_HISTORY_LIMIT } from "easy/plugin-sdk/reply-history";
-import { resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
-import { normalizeMainKey } from "easy/plugin-sdk/routing";
+} from "player-one/plugin-sdk/config-runtime";
+import type { SessionScope } from "player-one/plugin-sdk/config-runtime";
+import { createConnectedChannelStatusPatch } from "player-one/plugin-sdk/gateway-runtime";
+import { computeBackoff, sleepWithAbort } from "player-one/plugin-sdk/infra-runtime";
+import { installRequestBodyLimitGuard } from "player-one/plugin-sdk/infra-runtime";
+import { DEFAULT_GROUP_HISTORY_LIMIT } from "player-one/plugin-sdk/reply-history";
+import { resolveTextChunkLimit } from "player-one/plugin-sdk/reply-runtime";
+import { normalizeMainKey } from "player-one/plugin-sdk/routing";
 import {
   createNonExitingRuntime,
   registerUnhandledRejectionHandler,
   type RuntimeEnv,
   warn,
-} from "easy/plugin-sdk/runtime-env";
-import { normalizeResolvedSecretInputString } from "easy/plugin-sdk/secret-input";
-import { normalizeStringEntries } from "easy/plugin-sdk/text-runtime";
+} from "player-one/plugin-sdk/runtime-env";
+import { normalizeResolvedSecretInputString } from "player-one/plugin-sdk/secret-input";
+import { normalizeStringEntries } from "player-one/plugin-sdk/text-runtime";
 import { resolveSlackAccount } from "../accounts.js";
 import { resolveSlackWebClientOptions } from "../client.js";
 import { normalizeSlackWebhookPath, registerSlackHttpHandler } from "../http/index.js";

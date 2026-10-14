@@ -62,7 +62,7 @@ import {
 } from "./auth-profiles/oauth-refresh-failure.js";
 import { __testing, refreshPiOAuthCredential } from "./pi-native-providers.js";
 
-const PI_OAUTH_REFRESH_FAILURE = Symbol.for("openclaw.pi-oauth-refresh-failure.v1");
+const PI_OAUTH_REFRESH_FAILURE = Symbol.for("player-one.pi-oauth-refresh-failure.v1");
 
 function stagedRefreshError(params: {
   stage: "pre_exchange" | "credential_exchange" | "post_exchange";

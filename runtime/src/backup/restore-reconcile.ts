@@ -18,7 +18,7 @@
 // Plan: planning/backup-restore/full-export-import.md ("Restore", step 7).
 
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { writeAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, type PendingRestoreOutcome } from "./boot-restore.js";
@@ -181,7 +181,7 @@ export function settleHoldMarker(roots: RestoreRootDirs = resolveRestoreRoots())
   let rec = importId ? getImport(importId) : null;
   if (rec?.status === "awaiting_restart" && unreleasedHold(rec)) {
     updateImportStatus(rec.id, "needs_attention", {
-      error: "Easy restarted, but the restore's outcome was not recorded. Check what came across, then go live.",
+      error: "Player One restarted, but the restore's outcome was not recorded. Check what came across, then go live.",
     });
     patchRestoreState(rec.id, { phase: "done" });
     writeAudit("system", "import.needs_attention", rec.id, { stage: "boot", error: "outcome not recorded" });

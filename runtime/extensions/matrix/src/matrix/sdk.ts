@@ -1,7 +1,7 @@
 // Polyfill IndexedDB for WASM crypto in Node.js
 import "fake-indexeddb/auto";
 import { EventEmitter } from "node:events";
-import { KeyedAsyncQueue } from "easy/plugin-sdk/core";
+import { KeyedAsyncQueue } from "player-one/plugin-sdk/core";
 import {
   ClientEvent,
   MatrixEventEvent,

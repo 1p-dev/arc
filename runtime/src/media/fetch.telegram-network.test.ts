@@ -16,7 +16,7 @@ const undiciMocks = vi.hoisted(() => {
 });
 
 const mockedModuleIds = [
-  "easy/plugin-sdk/infra-runtime",
+  "player-one/plugin-sdk/infra-runtime",
   "../../extensions/telegram/src/fetch.js",
   "../../extensions/telegram/src/proxy.js",
   "./fetch.js",

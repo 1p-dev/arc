@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
-import type { EasyConfig } from "../types.easy.js";
+import type { PlayerOneConfig } from "../types.player-one.js";
 import { inspectSessionStoreNamespacesSync } from "./inspection.js";
 import { resolveStorePath } from "./paths.js";
 import {
@@ -19,7 +19,7 @@ import { clearSessionStoreCacheForTest } from "./store.js";
 describe("inspectSessionStoreNamespacesSync", () => {
   let root: string;
   let dbFile: string;
-  let cfg: EasyConfig;
+  let cfg: PlayerOneConfig;
   let env: NodeJS.ProcessEnv;
 
   const storePath = (agentId: string): string => resolveStorePath(cfg.session?.store, { agentId, env });
@@ -72,7 +72,7 @@ describe("inspectSessionStoreNamespacesSync", () => {
     dbFile = path.join(root, "sessions.db");
     clearSessionStoreCacheForTest();
     setSessionsDbPathForTests(dbFile);
-    env = { ...process.env, EASY_STATE_DIR: root };
+    env = { ...process.env, PLAYER_ONE_STATE_DIR: root };
     cfg = {
       session: { store: path.join(root, "agents", "{agentId}", "sessions", "sessions.json") },
       agents: { list: [{ id: "main", default: true }] },
@@ -159,8 +159,8 @@ describe("inspectSessionStoreNamespacesSync", () => {
     const otherRoot = fs.mkdtempSync(path.join(os.tmpdir(), "session-inspection-other-"));
     try {
       const otherDbFile = path.join(otherRoot, "sessions.db");
-      const otherEnv = { ...process.env, EASY_STATE_DIR: otherRoot };
-      const otherCfg: EasyConfig = {
+      const otherEnv = { ...process.env, PLAYER_ONE_STATE_DIR: otherRoot };
+      const otherCfg: PlayerOneConfig = {
         session: {
           store: path.join(otherRoot, "agents", "{agentId}", "sessions", "sessions.json"),
         },
@@ -415,7 +415,7 @@ describe("inspectSessionStoreNamespacesSync", () => {
     cfg.session = {
       store: path.join(invalidState, "agents", "{agentId}", "sessions", "sessions.json"),
     };
-    env = { ...env, EASY_STATE_DIR: path.join(root, "separate-state") };
+    env = { ...env, PLAYER_ONE_STATE_DIR: path.join(root, "separate-state") };
 
     const result = target("main");
     expect(result.report.complete).toBe(false);

@@ -2,7 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { normalizeGroupActivation } from "../../auto-reply/group-activation.js";
 import { getFollowupQueueDepth, resolveQueueSettings } from "../../auto-reply/reply/queue.js";
 import { buildStatusMessage } from "../../auto-reply/status.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import { getManySessionEntries, resolveStorePath, type SessionEntry } from "../../config/sessions.js";
 import { findSessionEntriesBySessionId } from "../../config/sessions.js";
@@ -113,7 +113,7 @@ function resolveSessionEntry(params: {
 }
 
 function resolveSessionKeyFromSessionId(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionId: string;
   agentId?: string;
 }): string | null {
@@ -142,7 +142,7 @@ function resolveStoreScopedRequesterKey(params: { requesterKey: string; agentId:
 
 export function createSessionStatusTool(opts?: {
   agentSessionKey?: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   sandboxed?: boolean;
 }): AnyAgentTool {
   return {

@@ -21,7 +21,7 @@ type CoreToolDefinition = {
   description: string;
   sectionId: string;
   profiles: ToolProfileId[];
-  includeInOpenClawGroup?: boolean;
+  includeInPlayerOneGroup?: boolean;
 };
 
 const CORE_TOOL_SECTION_ORDER: Array<{ id: string; label: string }> = [
@@ -53,7 +53,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
       "Summarise large readable files from their original path using disk-backed document conversion and bounded reads",
     sectionId: "fs",
     profiles: ["minimal", "coding", "messaging"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "write",
@@ -96,7 +96,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Search the web",
     sectionId: "web",
     profiles: ["coding"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "web_fetch",
@@ -104,7 +104,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Fetch web content",
     sectionId: "web",
     profiles: ["coding"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "memory_search",
@@ -112,7 +112,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Semantic search",
     sectionId: "memory",
     profiles: ["coding"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "memory_get",
@@ -120,7 +120,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Read memory files",
     sectionId: "memory",
     profiles: ["coding"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "sessions_list",
@@ -128,7 +128,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "List sessions",
     sectionId: "sessions",
     profiles: ["coding", "messaging"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "sessions_history",
@@ -136,7 +136,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Session history",
     sectionId: "sessions",
     profiles: ["coding", "messaging"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "session_reports",
@@ -144,7 +144,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Compaction reports for a session",
     sectionId: "sessions",
     profiles: ["coding", "messaging"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "sessions_send",
@@ -152,7 +152,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Send to session",
     sectionId: "sessions",
     profiles: ["coding", "messaging"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "agent_chat",
@@ -160,7 +160,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Persistent typed agent chat",
     sectionId: "sessions",
     profiles: ["coding", "messaging"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "sessions_spawn",
@@ -168,7 +168,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Spawn sub-agent",
     sectionId: "sessions",
     profiles: ["coding"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "sessions_yield",
@@ -176,7 +176,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "End turn to receive sub-agent results",
     sectionId: "sessions",
     profiles: ["coding"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "subagents",
@@ -184,7 +184,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Manage sub-agents",
     sectionId: "sessions",
     profiles: ["coding"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "session_status",
@@ -192,7 +192,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Session status",
     sectionId: "sessions",
     profiles: ["minimal", "coding", "messaging"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "browser",
@@ -200,7 +200,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Control web browser",
     sectionId: "ui",
     profiles: [],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "chat_folders",
@@ -208,7 +208,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Organise Project chats into nested sidebar folders",
     sectionId: "ui",
     profiles: [],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "phone_line",
@@ -216,7 +216,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Register phone lines and control live telephone calls",
     sectionId: "messaging",
     profiles: [],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "message",
@@ -224,7 +224,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Send messages",
     sectionId: "messaging",
     profiles: ["messaging"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "cron",
@@ -232,7 +232,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Schedule tasks",
     sectionId: "automation",
     profiles: ["coding"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "timer",
@@ -240,7 +240,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Schedule a callback into the current chat",
     sectionId: "automation",
     profiles: ["minimal", "coding", "messaging"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "webhook",
@@ -248,7 +248,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Create + manage inbound webhooks (Plan 04)",
     sectionId: "automation",
     profiles: ["coding"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "gateway",
@@ -256,7 +256,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Gateway control",
     sectionId: "automation",
     profiles: [],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "nodes",
@@ -264,7 +264,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Nodes + devices",
     sectionId: "nodes",
     profiles: [],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "agents_list",
@@ -272,7 +272,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "List agents",
     sectionId: "agents",
     profiles: [],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "image",
@@ -280,7 +280,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Image understanding",
     sectionId: "media",
     profiles: ["coding"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "image_generate",
@@ -288,7 +288,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Image generation",
     sectionId: "media",
     profiles: ["coding"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "judge",
@@ -296,7 +296,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Typed judgments with probabilities from a judgment model",
     sectionId: "automation",
     profiles: ["coding", "messaging"],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
   {
     id: "tts",
@@ -304,7 +304,7 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     description: "Text-to-speech conversion",
     sectionId: "media",
     profiles: [],
-    includeInOpenClawGroup: true,
+    includeInPlayerOneGroup: true,
   },
 ];
 
@@ -345,9 +345,9 @@ function buildCoreToolGroupMap() {
     list.push(tool.id);
     sectionToolMap.set(groupId, list);
   }
-  const openclawTools = CORE_TOOL_DEFINITIONS.filter((tool) => tool.includeInOpenClawGroup).map((tool) => tool.id);
+  const playerOneTools = CORE_TOOL_DEFINITIONS.filter((tool) => tool.includeInPlayerOneGroup).map((tool) => tool.id);
   return {
-    "group:openclaw": openclawTools,
+    "group:openclaw": playerOneTools,
     ...Object.fromEntries(sectionToolMap.entries()),
   };
 }

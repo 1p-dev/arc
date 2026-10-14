@@ -1,16 +1,16 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import { resolveChannelAllowFromPath } from "../pairing/pairing-store.js";
 import { createTrackedTempDirs } from "../test-utils/tracked-temp-dirs.js";
 import { detectLegacyStateMigrations, runLegacyStateMigrations } from "./state-migrations.js";
 
 const tempDirs = createTrackedTempDirs();
-const createTempDir = () => tempDirs.make("easy-state-migrations-test-");
+const createTempDir = () => tempDirs.make("player-one-state-migrations-test-");
 
-function createConfig(): EasyConfig {
+function createConfig(): PlayerOneConfig {
   return {
     agents: {
       list: [{ id: "worker-1", default: true }],
@@ -26,13 +26,13 @@ function createConfig(): EasyConfig {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 function createEnv(stateDir: string): NodeJS.ProcessEnv {
   return {
     ...process.env,
-    EASY_STATE_DIR: stateDir,
+    PLAYER_ONE_STATE_DIR: stateDir,
   };
 }
 
@@ -43,7 +43,7 @@ afterEach(async () => {
 describe("state migrations", () => {
   it("detects legacy sessions, agent files, whatsapp auth, and telegram allowFrom copies", async () => {
     const root = await createTempDir();
-    const stateDir = path.join(root, ".openclaw");
+    const stateDir = path.join(root, ".1p");
     const env = createEnv(stateDir);
     const cfg = createConfig();
 
@@ -99,7 +99,7 @@ describe("state migrations", () => {
 
   it("runs legacy state migrations and canonicalizes the merged session store", async () => {
     const root = await createTempDir();
-    const stateDir = path.join(root, ".openclaw");
+    const stateDir = path.join(root, ".1p");
     const env = createEnv(stateDir);
     const cfg = createConfig();
 
@@ -132,8 +132,8 @@ describe("state migrations", () => {
       env,
       homedir: () => root,
     });
-    // runLegacyStateMigrations refuses to run unless EASY_STATE_DIR is set, so the
-    // migration target is chosen deliberately rather than defaulting to $HOME/.openclaw.
+    // runLegacyStateMigrations refuses to run unless PLAYER_ONE_STATE_DIR is set, so the
+    // migration target is chosen deliberately rather than defaulting to $HOME/.player-one.
     const result = await runLegacyStateMigrations({
       detected,
       env,

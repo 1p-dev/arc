@@ -2,22 +2,22 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 type TestSnapshotRead = {
-  snapshot: { valid: boolean; resolved: EasyConfig };
+  snapshot: { valid: boolean; resolved: PlayerOneConfig };
   writeOptions: { baseline: string };
 };
 
 const writeConfigFileMock = vi.hoisted(() => vi.fn<(cfg: unknown, options?: unknown) => Promise<void>>(async () => {}));
 const readForWriteMock = vi.hoisted(() =>
   vi.fn<() => Promise<TestSnapshotRead>>(async () => ({
-    snapshot: { valid: true, resolved: {} as EasyConfig },
+    snapshot: { valid: true, resolved: {} as PlayerOneConfig },
     writeOptions: { baseline: "test" },
   })),
 );
 const readSnapshotMock = vi.hoisted(() =>
-  vi.fn<() => Promise<{ valid: boolean; sanitized?: boolean; config: EasyConfig }>>(),
+  vi.fn<() => Promise<{ valid: boolean; sanitized?: boolean; config: PlayerOneConfig }>>(),
 );
 
 vi.mock("../config/config.js", async (importOriginal) => ({
@@ -75,12 +75,12 @@ describe("main-chat links", () => {
   let dir: string;
   let storePath: string;
 
-  const configWith = (bindings: unknown[] = []): EasyConfig =>
+  const configWith = (bindings: unknown[] = []): PlayerOneConfig =>
     ({
       session: { store: storePath },
       agents: { list: [{ id: "main" }] },
       bindings,
-    }) as EasyConfig;
+    }) as PlayerOneConfig;
 
   const pin = (to = "555000123", sessionKey = MAIN_KEY) => ({
     type: "delivery",
@@ -92,7 +92,7 @@ describe("main-chat links", () => {
     await fs.writeFile(storePath, JSON.stringify(store), "utf-8");
   }
 
-  const routeTelegram = (cfg: EasyConfig) =>
+  const routeTelegram = (cfg: PlayerOneConfig) =>
     resolveAgentRoute({
       cfg,
       channel: "telegram",
@@ -101,7 +101,7 @@ describe("main-chat links", () => {
     }).sessionKey;
 
   /** The config file on disk, as the explicit unlink reads it for its write. */
-  const onDisk = (cfg: EasyConfig) =>
+  const onDisk = (cfg: PlayerOneConfig) =>
     readForWriteMock.mockResolvedValue({
       snapshot: { valid: true, resolved: cfg },
       writeOptions: { baseline: "test" },
@@ -110,7 +110,7 @@ describe("main-chat links", () => {
   beforeEach(async () => {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), "main-chat-links-"));
     storePath = path.join(dir, "sessions.json");
-    vi.stubEnv("EASY_STATE_DIR", path.join(dir, "state"));
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(dir, "state"));
     writeConfigFileMock.mockReset();
     writeConfigFileMock.mockResolvedValue(undefined);
     readForWriteMock.mockReset();
@@ -135,7 +135,7 @@ describe("main-chat links", () => {
       onDisk(linked);
       const outcome = await unpinDelivery({ sessionKey: MAIN_KEY });
       expect(outcome).toMatchObject({ status: "unpinned", unlinked: [SENDER] });
-      expect((writeConfigFileMock.mock.calls[0]?.[0] as EasyConfig | undefined)?.bindings).toEqual([]);
+      expect((writeConfigFileMock.mock.calls[0]?.[0] as PlayerOneConfig | undefined)?.bindings).toEqual([]);
 
       const unlinked = configWith();
       expect(routeTelegram(unlinked)).toBe(OWN_CHAT_KEY);
@@ -225,7 +225,7 @@ describe("main-chat links", () => {
       expect(routeTelegram(dropped)).toBe(MAIN_KEY);
       expect(SessionStore.get(storePath, MAIN_KEY)?.lastTo).toBe(MARKER.lastTo);
       readForWriteMock.mockResolvedValue({
-        snapshot: { valid: true, resolved: {} as EasyConfig },
+        snapshot: { valid: true, resolved: {} as PlayerOneConfig },
         writeOptions: { baseline: "test" },
       });
       const sweep = await runLegacyDeliveryLinkSweep({ cfg: dropped });
@@ -238,7 +238,7 @@ describe("main-chat links", () => {
       ({
         ...configWith([pin("telegram:555000123")]),
         meta: { lastTouchedAt: new Date(ms).toISOString() },
-      }) as EasyConfig;
+      }) as PlayerOneConfig;
 
     it("forgets an unlink once a config written after it pins the sender again", async () => {
       recordMainChatUnlinks([SENDER], 1_000_000);

@@ -8,7 +8,7 @@ import {
 } from "../../agents/session-dirs.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveStateDir } from "../paths.js";
-import type { EasyConfig } from "../types.easy.js";
+import type { PlayerOneConfig } from "../types.player-one.js";
 import { resolveAgentsDirFromSessionStorePath, resolveStorePath } from "./paths.js";
 
 export type SessionStoreSelectionOptions = {
@@ -158,7 +158,7 @@ async function resolveLogicalStorePathWithinRoot(params: {
 }
 
 function resolveSessionStoreDiscoveryState(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   env: NodeJS.ProcessEnv,
 ): {
   configuredTargets: SessionStoreTarget[];
@@ -194,7 +194,7 @@ function toDiscoveredSessionStoreTarget(sessionsDir: string, storePath: string):
 }
 
 export function resolveAllAgentSessionStoreTargetsSync(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: { env?: NodeJS.ProcessEnv } = {},
 ): SessionStoreTarget[] {
   const env = params.env ?? process.env;
@@ -262,7 +262,7 @@ export function resolveAllAgentSessionStoreTargetsSync(
  * and reports filesystem failures instead of silently dropping them.
  */
 export function resolveAllAgentSessionStoreTargetsSyncWithDiagnostics(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: { env?: NodeJS.ProcessEnv } = {},
 ): SessionStoreTargetDiscoveryResult {
   const env = params.env ?? process.env;
@@ -385,7 +385,7 @@ export function resolveAllAgentSessionStoreTargetsSyncWithDiagnostics(
 }
 
 export async function resolveAllAgentSessionStoreTargets(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: { env?: NodeJS.ProcessEnv } = {},
 ): Promise<SessionStoreTarget[]> {
   const env = params.env ?? process.env;
@@ -463,7 +463,7 @@ export async function resolveAllAgentSessionStoreTargets(
 }
 
 export function resolveSessionStoreTargets(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   opts: SessionStoreSelectionOptions,
   params: { env?: NodeJS.ProcessEnv } = {},
 ): SessionStoreTarget[] {
@@ -499,7 +499,7 @@ export function resolveSessionStoreTargets(
     const knownAgents = listAgentIds(cfg);
     const requested = normalizeAgentId(opts.agent ?? "");
     if (!knownAgents.includes(requested)) {
-      throw new Error(`Unknown agent id "${opts.agent}". Use "openclaw agents list" to see configured agents.`);
+      throw new Error(`Unknown agent id "${opts.agent}". Use "1p agents list" to see configured agents.`);
     }
     return [
       {

@@ -25,7 +25,7 @@ export function resolveBundledSkillsContext(opts: BundledSkillsResolveOptions = 
   if (cachedBundledContext?.dir === dir) {
     return { dir, names: new Set(cachedBundledContext.names) };
   }
-  const result = loadSkillsFromDir({ dir, source: "openclaw-bundled" });
+  const result = loadSkillsFromDir({ dir, source: "player-one-bundled" });
   for (const skill of result.skills) {
     if (skill.name.trim()) {
       names.add(skill.name);

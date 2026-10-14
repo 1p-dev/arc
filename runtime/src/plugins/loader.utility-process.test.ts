@@ -2,11 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
+import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };
-const previousBundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR;
-const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-utility-loader-"));
+const previousBundledDir = process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
+const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-utility-loader-"));
 let fixtureIndex = 0;
 
 type TempPlugin = { id: string; file: string };
@@ -17,7 +17,7 @@ function writePlugin(params: { id: string; body: string }): TempPlugin {
   const file = path.join(dir, `${params.id}.cjs`);
   fs.writeFileSync(file, params.body, "utf8");
   fs.writeFileSync(
-    path.join(dir, "openclaw.plugin.json"),
+    path.join(dir, "1p.plugin.json"),
     JSON.stringify({ id: params.id, configSchema: EMPTY_PLUGIN_SCHEMA }),
     "utf8",
   );
@@ -25,8 +25,8 @@ function writePlugin(params: { id: string; body: string }): TempPlugin {
 }
 
 function loadRegistry(plugins: TempPlugin[], options: { onlyPluginIds?: string[]; throwOnLoadError?: boolean } = {}) {
-  process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
-  return loadEasyPlugins({
+  process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+  return loadPlayerOnePlugins({
     cache: false,
     onlyPluginIds: options.onlyPluginIds,
     throwOnLoadError: options.throwOnLoadError,
@@ -46,9 +46,9 @@ afterEach(() => {
 afterAll(() => {
   fs.rmSync(fixtureRoot, { recursive: true, force: true });
   if (previousBundledDir === undefined) {
-    delete process.env.EASY_BUNDLED_PLUGINS_DIR;
+    delete process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR;
   } else {
-    process.env.EASY_BUNDLED_PLUGINS_DIR = previousBundledDir;
+    process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = previousBundledDir;
   }
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { redactTeamChatMessage } from "./team-chat/runtime-thread.js";
 import { createSessionsHistoryTool } from "./tools/sessions-history-tool.js";
 
@@ -51,14 +51,14 @@ const CONTROLS: { name: string; text: string; secret: string }[] = [
 async function readBack(stored: string): Promise<string> {
   const tool = createSessionsHistoryTool({
     agentSessionKey: "agent:ops:subagent:redaction-surfaces",
-    config: {} as EasyConfig,
+    config: {} as PlayerOneConfig,
     callGateway: vi.fn(async () => ({
       found: true,
       messages: [
         {
           role: "user",
           content: stored,
-          __openclaw: { id: "entry-1", seq: 1, ts: 1_786_000_000_000, turnNo: 1 },
+          __playerOne: { id: "entry-1", seq: 1, ts: 1_786_000_000_000, turnNo: 1 },
         },
       ],
     })) as never,

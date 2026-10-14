@@ -6,7 +6,7 @@
  * THE PRESS TAKES THE `agent` DOOR, as the web card's press does when the
  * chat is idle: the same acceptor and lock (`acceptUiResponseAtDoor`), the
  * text and marker composed by the runtime, directive parsing off, the
- * `__openclaw.uiResponse` stamp on the user row and the press key as its
+ * `__playerOne.uiResponse` stamp on the user row and the press key as its
  * client message id, so the append watcher answers the card from the row. It
  * runs in-process on a connection of its own (`cardPressClient`): role
  * operator with the write scope, which is every backend caller's and never
@@ -24,7 +24,7 @@
 import { type ChannelId, getChannelPlugin } from "../../channels/plugins/index.js";
 import { resolveMessageActionDiscoveryForPlugin } from "../../channels/plugins/message-action-discovery.js";
 import { dispatchChannelMessageAction } from "../../channels/plugins/message-action-dispatch.js";
-import type { EasyConfig } from "../../config/types.easy.js";
+import type { PlayerOneConfig } from "../../config/types.player-one.js";
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
 import { isExecApprovalChatOperatorSender } from "../../infra/exec-approval-chat-approver.js";
 import type { CardChannelHost, CardPressTurn } from "../../ui-cards/channels/channels.js";
@@ -91,7 +91,7 @@ export type GatewayDispatchResult = {
 };
 
 export function createCardChannelGatewayHost(params: {
-  getConfig: () => EasyConfig;
+  getConfig: () => PlayerOneConfig;
   channelHasButtons: (channel: string, accountId?: string | null) => boolean;
   /** Runs one gateway method on this connection as a WebSocket request runs; resolves with its first answer. */
   dispatch: (method: string, params: Record<string, unknown>, client: GatewayClient) => Promise<GatewayDispatchResult>;

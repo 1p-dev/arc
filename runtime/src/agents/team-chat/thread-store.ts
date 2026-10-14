@@ -170,7 +170,7 @@ function threadDbPath(): string {
   if (dbPathOverride) {
     return dbPathOverride;
   }
-  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
+  if (process.env.VITEST || process.env.PLAYER_ONE_TEST_FAST === "1") {
     return ":memory:";
   }
   return path.join(resolveStateDir(), "team-chat.db");

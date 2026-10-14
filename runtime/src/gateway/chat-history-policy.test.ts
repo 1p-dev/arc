@@ -92,7 +92,7 @@ describe("chat history policy", () => {
       {
         role: "assistant",
         content: [{ type: "text", text: "hidden warm-up reply" }],
-        openclawDisplay: {
+        playerOneDisplay: {
           hidden: true,
           reason: "internal-system-entry-turn",
         },
@@ -111,7 +111,7 @@ describe("chat history policy", () => {
         toolName: "skills_load",
         isError: false,
         timestamp: 123,
-        __openclaw: { id: "message-id", seq: 7, unsafe: "x".repeat(1_000) },
+        __playerOne: { id: "message-id", seq: 7, unsafe: "x".repeat(1_000) },
       },
       seq: 8,
       bytes: 999_999,
@@ -124,7 +124,7 @@ describe("chat history policy", () => {
       isError: false,
       timestamp: 123,
       content: [{ type: "text", text: CHAT_HISTORY_OVERSIZED_PLACEHOLDER }],
-      __openclaw: {
+      __playerOne: {
         id: "message-id",
         seq: 8,
         truncated: true,

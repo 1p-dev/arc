@@ -2,13 +2,13 @@ import { resolveZaloAccount } from "./accounts.js";
 import type { ZaloFetch } from "./api.js";
 import { sendMessage, sendPhoto } from "./api.js";
 import { resolveZaloProxyFetch } from "./proxy.js";
-import type { EasyConfig } from "./runtime-api.js";
+import type { PlayerOneConfig } from "./runtime-api.js";
 import { resolveZaloToken } from "./token.js";
 
 export type ZaloSendOptions = {
   token?: string;
   accountId?: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   mediaUrl?: string;
   caption?: string;
   verbose?: boolean;

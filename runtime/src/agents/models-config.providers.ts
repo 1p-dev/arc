@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { coerceSecretRef, resolveSecretInputRef } from "../config/types.secrets.js";
 import { buildAnthropicVertexProvider } from "../plugin-sdk/provider-catalog.js";
 import { isRecord } from "../utils.js";
@@ -33,7 +33,7 @@ import { resolveAwsSdkEnvVarName, resolveEnvApiKey } from "./model-auth.js";
 export { resolveOllamaApiBase } from "./models-config.providers.discovery.js";
 export { normalizeGoogleModelId, normalizeXaiModelId };
 
-type ModelsConfig = NonNullable<EasyConfig["models"]>;
+type ModelsConfig = NonNullable<PlayerOneConfig["models"]>;
 export type ProviderConfig = NonNullable<ModelsConfig["providers"]>[string];
 type SecretDefaults = {
   env?: string;
@@ -556,7 +556,7 @@ export function normalizeProviders(params: {
 
 type ImplicitProviderParams = {
   agentDir: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   workspaceDir?: string;
   explicitProviders?: Record<string, ProviderConfig> | null;
@@ -611,7 +611,7 @@ type DiscoveryProvidersByOrder = ReturnType<typeof groupPluginDiscoveryProviders
  * `catalog-without-auth.contract.test.ts` pins the premise for every bundled
  * hook. Including a plugin whose hook then returns nothing costs only its load.
  */
-function resolveCatalogPluginScope(ctx: ImplicitProviderContext, catalogConfig: EasyConfig): string[] {
+function resolveCatalogPluginScope(ctx: ImplicitProviderContext, catalogConfig: PlayerOneConfig): string[] {
   const configured = new Set(
     Object.keys(catalogConfig.models?.providers ?? {}).map((key) => normalizeProviderIdForAuth(key)),
   );
@@ -629,7 +629,7 @@ function resolveCatalogPluginScope(ctx: ImplicitProviderContext, catalogConfig: 
     .map((plugin) => plugin.id);
 }
 
-function resolveCatalogConfig(ctx: ImplicitProviderContext): EasyConfig {
+function resolveCatalogConfig(ctx: ImplicitProviderContext): PlayerOneConfig {
   return ctx.explicitProviders && Object.keys(ctx.explicitProviders).length > 0
     ? {
         ...ctx.config,
@@ -826,7 +826,7 @@ export function resolveImplicitAnthropicVertexProvider(params: { env?: NodeJS.Pr
 }
 export async function resolveImplicitBedrockProvider(params: {
   agentDir: string;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
 }): Promise<ProviderConfig | null> {
   const env = params.env ?? process.env;

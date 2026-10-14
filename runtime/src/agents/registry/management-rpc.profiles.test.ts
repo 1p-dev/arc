@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 /**
  * `agents.profiles` through the plugin harness: the registered handler, a
- * real openclaw.json on disk, the real wire builder. Only the registry and the
+ * real 1p.json on disk, the real wire builder. Only the registry and the
  * modules the handler's siblings drag in are faked.
  *
  * This is the test that fails on the handler as it stood before the split:
@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 
 const tmp = mkdtempSync(join(tmpdir(), "agents-profiles-"));
-const configPath = join(tmp, "openclaw.json");
+const configPath = join(tmp, "1p.json");
 
 const AGENTS = ["alpha", "beta", "gamma"];
 
@@ -23,8 +23,8 @@ const AGENTS = ["alpha", "beta", "gamma"];
 // uses is inert: the stub is never the thing the handler calls.
 vi.mock("../../canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyConfigPath: () => configPath,
-  resolveEasyWorkspacesDir: () => tmp,
+  resolvePlayerOneConfigPath: () => configPath,
+  resolvePlayerOneWorkspacesDir: () => tmp,
 }));
 
 vi.mock("../../config/mutate.js", async (importOriginal) => ({

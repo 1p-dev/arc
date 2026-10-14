@@ -86,14 +86,14 @@ describe("classifyControlUiRequest", () => {
     it.each([
       {
         name: "redirects the basePath entrypoint",
-        pathname: "/openclaw",
+        pathname: "/player-one",
         search: "?foo=1",
         method: "GET",
-        expected: { kind: "redirect" as const, location: "/openclaw/?foo=1" },
+        expected: { kind: "redirect" as const, location: "/player-one/?foo=1" },
       },
       {
         name: "serves nested read-only routes",
-        pathname: "/openclaw/chat",
+        pathname: "/player-one/chat",
         search: "",
         method: "HEAD",
         expected: { kind: "serve" as const },
@@ -107,14 +107,14 @@ describe("classifyControlUiRequest", () => {
       },
       {
         name: "falls through write requests to the basePath entrypoint",
-        pathname: "/openclaw",
+        pathname: "/player-one",
         search: "",
         method: "POST",
         expected: { kind: "not-control-ui" as const },
       },
       ...["PUT", "DELETE", "PATCH", "OPTIONS"].map((method) => ({
         name: `falls through ${method} subroute requests`,
-        pathname: "/openclaw/webhook",
+        pathname: "/player-one/webhook",
         search: "",
         method,
         expected: { kind: "not-control-ui" as const },
@@ -122,7 +122,7 @@ describe("classifyControlUiRequest", () => {
     ])("$name", ({ pathname, search, method, expected }) => {
       expect(
         classifyControlUiRequest({
-          basePath: "/openclaw",
+          basePath: "/player-one",
           pathname,
           search,
           method,
@@ -141,7 +141,7 @@ describe("isCompactPresentationRequest", () => {
     {
       name: "an exact conversation",
       pathname: "/chat/agent/main/aa/1f2e",
-      search: "?presentation=compact&surface=rider-desktop&os=Windows",
+      search: "?presentation=compact&surface=sidekick-desktop&os=Windows",
       expected: true,
     },
     { name: "the bare chat route", pathname: "/chat", search: "?presentation=compact", expected: true },
@@ -163,15 +163,15 @@ describe("isCompactPresentationRequest", () => {
       expected: false,
     },
     // The side panel's own page carries the sidebar flag, and only there.
-    { name: "the panel on an agent", pathname: "/rider/main", search: "?presentation=sidebar", expected: true },
+    { name: "the panel on an agent", pathname: "/sidekick/main", search: "?presentation=sidebar", expected: true },
     {
       name: "the panel on a chat",
-      pathname: "/rider/main/1f2e",
-      search: "?presentation=sidebar&surface=rider-desktop&os=macOS",
+      pathname: "/sidekick/main/1f2e",
+      search: "?presentation=sidebar&surface=sidekick-desktop&os=macOS",
       expected: true,
     },
-    { name: "the bare panel route", pathname: "/rider", search: "?presentation=sidebar", expected: true },
-    { name: "the panel route without the flag", pathname: "/rider/main", search: "", expected: false },
+    { name: "the bare panel route", pathname: "/sidekick", search: "?presentation=sidebar", expected: true },
+    { name: "the panel route without the flag", pathname: "/sidekick/main", search: "", expected: false },
     {
       name: "the sidebar flag on a chat route",
       pathname: "/chat/main",
@@ -180,7 +180,7 @@ describe("isCompactPresentationRequest", () => {
     },
     {
       name: "the compact flag on the panel route",
-      pathname: "/rider/main",
+      pathname: "/sidekick/main",
       search: "?presentation=compact",
       expected: false,
     },
@@ -191,16 +191,16 @@ describe("isCompactPresentationRequest", () => {
       expected: false,
     },
     // The viewer window's page carries the viewer flag, and only there.
-    { name: "the viewer route", pathname: "/rider/view", search: "?presentation=viewer&kind=image", expected: true },
+    { name: "the viewer route", pathname: "/sidekick/view", search: "?presentation=viewer&kind=image", expected: true },
     {
       name: "the viewer flag on the panel route",
-      pathname: "/rider/main",
+      pathname: "/sidekick/main",
       search: "?presentation=viewer",
       expected: false,
     },
     {
       name: "the sidebar flag on the viewer route",
-      pathname: "/rider/view",
+      pathname: "/sidekick/view",
       search: "?presentation=sidebar",
       expected: true,
     },
@@ -211,15 +211,15 @@ describe("isCompactPresentationRequest", () => {
   it("reads the route under a mounted base path", () => {
     expect(
       isCompactPresentationRequest({
-        basePath: "/openclaw",
-        pathname: "/openclaw/chat/main",
+        basePath: "/player-one",
+        pathname: "/player-one/chat/main",
         search: "?presentation=compact",
       }),
     ).toBe(true);
     expect(
       isCompactPresentationRequest({
-        basePath: "/openclaw",
-        pathname: "/openclaw/admin",
+        basePath: "/player-one",
+        pathname: "/player-one/admin",
         search: "?presentation=compact",
       }),
     ).toBe(false);

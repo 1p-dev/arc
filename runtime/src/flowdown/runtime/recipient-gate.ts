@@ -18,7 +18,7 @@
 //     entryPoint.inputSchema, else the build is accepted-but-not_direct_callable.
 //
 // Kept in its own module (depends only on fs/path + the contacts directory) so
-// it is unit-testable without pulling in the runtime's openclaw plugin-sdk
+// it is unit-testable without pulling in the runtime's Player One plugin-sdk
 // imports. See planning/flowdown-v6/catalogue-testing.md "Headline finding" +
 // engram/inbox/2026-05-24-contact-list-recipient-nondeterminism-paging.md.
 

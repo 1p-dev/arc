@@ -52,7 +52,7 @@ vi.mock("../../agents/steering.js", async (importOriginal) => ({
 import { createGatewaySessionInputDeliveryService } from "../../agents/session-input/gateway.js";
 import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer } from "../service.js";
@@ -61,7 +61,7 @@ import { createA2aGrant, registerA2aImportedAgent } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import type { A2aInboundEvent } from "../transport/types.js";
-import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION, readEasyWireEnvelope } from "../wire/envelope.js";
+import { A2A_PLAYER_ONE_METADATA_KEY, A2A_PLAYER_ONE_WIRE_VERSION, readPlayerOneWireEnvelope } from "../wire/envelope.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
 import { clearA2aConversationObservers } from "./native-state.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
@@ -102,7 +102,7 @@ function startService(): Harness {
     return true;
   });
   const started = createGatewaySessionInputDeliveryService({
-    store: createSessionInputQueueStore(getEasyDb()),
+    store: createSessionInputQueueStore(getPlayerOneDb()),
     logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
     subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
     runFromStoredAuthority: runTurn as never,
@@ -131,16 +131,16 @@ function peerMessage(overrides: Partial<Extract<A2aInboundEvent, { kind: "messag
     peerMessageId: "msg-1",
     peerContextId: "ctx-1",
     text: "the quarterly numbers are ready",
-    envelope: readEasyWireEnvelope({
-      [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "agent", displayName: "Rae" } },
+    envelope: readPlayerOneWireEnvelope({
+      [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "agent", displayName: "Rae" } },
     }),
     ...overrides,
   };
 }
 
 function fromHuman(name: string) {
-  return readEasyWireEnvelope({
-    [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName: name } },
+  return readPlayerOneWireEnvelope({
+    [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "human", displayName: name } },
   });
 }
 
@@ -320,7 +320,7 @@ describe("a peer's message through the real session-input queue", () => {
     expect(outcome.state).toMatchObject({ status: "refused", reason: "message_too_large" });
     expect(harness.steers).toEqual([]);
     expect(harness.runs).toEqual([]);
-    expect(getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
+    expect(getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
       { state: "active" },
     );
   });
@@ -342,6 +342,6 @@ describe("a peer's message through the real session-input queue", () => {
     expect(outcome.disposition).toBe("projection");
     expect(harness.steers).toEqual([]);
     expect(harness.runs).toEqual([]);
-    expect(getEasyDb().prepare("SELECT count(*) AS n FROM session_input_queue").get()).toEqual({ n: 0 });
+    expect(getPlayerOneDb().prepare("SELECT count(*) AS n FROM session_input_queue").get()).toEqual({ n: 0 });
   });
 });

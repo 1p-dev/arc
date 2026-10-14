@@ -1,5 +1,5 @@
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
-import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
+import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
 import { applyOpencodeZenConfig, OPENCODE_ZEN_PROVIDER_ID, opencodeZenDefaultModelRef } from "./onboard.js";
 import { wrapOpencodeStream } from "./stream.js";
 

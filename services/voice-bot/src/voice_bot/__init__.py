@@ -1,1 +1,1 @@
-"""Easy voice bot package."""
+"""Player One voice bot package."""

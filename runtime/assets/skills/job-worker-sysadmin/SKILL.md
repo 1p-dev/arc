@@ -2,7 +2,7 @@
 name: job-worker-sysadmin
 description: "Domain expertise for systems administration tasks: server management, deployments, DNS, networking, CI/CD, compilation, monitoring, containers, and infrastructure security."
 metadata:
-  {"easy": {"emoji": "🛠️", "always": true}}
+  {"player-one": {"emoji": "🛠️", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

@@ -1,7 +1,7 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 export function buildEmbeddedMessageActionDiscoveryInput(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   channel: string;
   currentChannelId?: string | null;
   currentThreadTs?: string | null;

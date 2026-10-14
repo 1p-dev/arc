@@ -56,7 +56,7 @@ type HeldLock = {
   compromisedError: Error | null;
 };
 
-const HELD_LOCKS_KEY = Symbol.for("openclaw.fileLockHeldLocks.v3");
+const HELD_LOCKS_KEY = Symbol.for("player-one.fileLockHeldLocks.v3");
 const HELD_LOCKS = resolveProcessScopedMap<HeldLock>(HELD_LOCKS_KEY);
 const LOCK_OWNER_VERSION = 2 as const;
 

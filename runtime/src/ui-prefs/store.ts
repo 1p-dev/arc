@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { emitUiPrefsUpdated } from "./events.js";
 
 export type UiPrefs = Record<string, unknown>;
@@ -39,7 +39,7 @@ function writeUiPref(key: string, value: unknown, updatedAt: string, db: Databas
   ).run(key, valueJson, updatedAt);
 }
 
-export function readUiPrefs(db: DatabaseSync = getEasyDb()): UiPrefs {
+export function readUiPrefs(db: DatabaseSync = getPlayerOneDb()): UiPrefs {
   const rows = db.prepare("SELECT key, value_json FROM ui_preferences ORDER BY key").all() as UiPreferenceRow[];
   const prefs: UiPrefs = {};
   for (const row of rows) {
@@ -50,7 +50,7 @@ export function readUiPrefs(db: DatabaseSync = getEasyDb()): UiPrefs {
 
 export function patchUiPrefs(
   patch: UiPrefs,
-  db: DatabaseSync = getEasyDb(),
+  db: DatabaseSync = getPlayerOneDb(),
   options: UiPrefsWriteOptions = {},
 ): UiPrefs {
   let next: UiPrefs;
@@ -87,7 +87,7 @@ export function patchUiPrefs(
   return next;
 }
 
-export function updateUiPref<T>(keyValue: string, update: (current: unknown) => T, db: DatabaseSync = getEasyDb()): T {
+export function updateUiPref<T>(keyValue: string, update: (current: unknown) => T, db: DatabaseSync = getPlayerOneDb()): T {
   const key = keyValue.trim();
   if (!key) {
     throw new Error("ui prefs key must not be empty");

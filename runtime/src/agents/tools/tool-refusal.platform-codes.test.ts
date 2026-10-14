@@ -208,7 +208,7 @@ describe("guard B: the producers are found by reading the tree", () => {
     "claim.error": "agents/tools/jobs/task-claim.ts",
     "writeResult.error": "agents/tools/acpx-setup.ts",
     "permitted.code": "knowledge/memory-system-access.ts",
-    "invocation.code": "gateway/easy-registrations/runtime/flowRunsTool.ts",
+    "invocation.code": "gateway/player-one-registrations/runtime/flowRunsTool.ts",
     // `OperatorCardProtectedError`: `operator_card_protected`, registered in
     // `tool-refusal.ts`.
     "e.code": "flowdown/runtime/contacts.ts",
@@ -231,7 +231,7 @@ describe("guard B: the producers are found by reading the tree", () => {
     // `err` stopped hiding behind its own comment. Both are descriptors built
     // in the same module and forwarded to `err` at the tool boundary: the
     // listing's, and `readFileUnderRoot`'s, which carries the path boundary's
-    // and the byte window's codes as well as its own (Easy MCP lane 3 lifted
+    // and the byte window's codes as well as its own (Player One MCP lane 3 lifted
     // the read out of the tool so `memory_systems.read_file` shares it).
     "listing.error": "knowledge/sandbox-memory-search.ts",
     "read.error": "knowledge/sandbox-memory-search.ts",

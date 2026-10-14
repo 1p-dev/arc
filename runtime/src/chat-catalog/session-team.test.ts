@@ -9,7 +9,7 @@ import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTe
 /**
  * The session entries the team rows are built from, keyed by session key.
  *
- * The catalogue rows are seeded into a temporary easy.db below; the entry side
+ * The catalogue rows are seeded into a temporary 1p.db below; the entry side
  * is a map here so a test can say what the store holds without writing one.
  * Empty by default, which is what these tests saw before it existed.
  */
@@ -33,8 +33,8 @@ const HELPER_B = "agent:main:subagent:b";
 
 beforeEach(() => {
   entries.clear();
-  directory = mkdtempSync(join(tmpdir(), "easy-session-team-"));
-  setChatCatalogDbPathForTests(join(directory, "easy.db"));
+  directory = mkdtempSync(join(tmpdir(), "player-one-session-team-"));
+  setChatCatalogDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {

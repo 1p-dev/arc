@@ -1,5 +1,5 @@
 /**
- * #776: the synchronous stretch of an automatic compaction, from Easy's exact
+ * #776: the synchronous stretch of an automatic compaction, from Player One's exact
  * turn cut to the compactor's provider call, over a transcript shaped like the
  * one that crash-looped a tenant: an older section behind a previous
  * compaction, ~370 compacted messages, a retained suffix, all near a 1M
@@ -30,7 +30,7 @@ type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
 const tempDirs: string[] = [];
 
 afterEach(() => {
-  compactionTesting.setRunEasyCompactorCallForTest();
+  compactionTesting.setRunPlayerOneCompactorCallForTest();
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -195,7 +195,7 @@ async function runCompactionWindow(params: { dottedRunChars: number; qualityGuar
     qualityGuardEnabled: params.qualityGuardEnabled ?? false,
   });
   let request: string | undefined;
-  compactionTesting.setRunEasyCompactorCallForTest(async ({ request: sent }) => {
+  compactionTesting.setRunPlayerOneCompactorCallForTest(async ({ request: sent }) => {
     request = sent.userMessage;
     throw new Error("stop at the provider call");
   });

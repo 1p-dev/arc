@@ -1,5 +1,5 @@
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
-import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { parseReplyDirectives } from "../auto-reply/reply/reply-directives.js";
 import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
@@ -35,7 +35,7 @@ const stripTrailingDirective = (text: string): string => {
   return text.slice(0, openIndex);
 };
 
-function isTranscriptOnlyEasyAssistantMessage(message: AgentMessage | undefined): boolean {
+function isTranscriptOnlyPlayerOneAssistantMessage(message: AgentMessage | undefined): boolean {
   if (!message || message.role !== "assistant") {
     return false;
   }
@@ -130,7 +130,7 @@ export function buildAssistantStreamData(params: {
 
 export function handleMessageStart(ctx: EmbeddedPiSubscribeContext, evt: AgentEvent & { message: AgentMessage }) {
   const msg = evt.message;
-  if (msg?.role !== "assistant" || isTranscriptOnlyEasyAssistantMessage(msg)) {
+  if (msg?.role !== "assistant" || isTranscriptOnlyPlayerOneAssistantMessage(msg)) {
     return;
   }
 
@@ -149,7 +149,7 @@ export function handleMessageUpdate(
   evt: AgentEvent & { message: AgentMessage; assistantMessageEvent?: unknown },
 ) {
   const msg = evt.message;
-  if (msg?.role !== "assistant" || isTranscriptOnlyEasyAssistantMessage(msg)) {
+  if (msg?.role !== "assistant" || isTranscriptOnlyPlayerOneAssistantMessage(msg)) {
     return;
   }
 
@@ -319,7 +319,7 @@ export function handleMessageEnd(ctx: EmbeddedPiSubscribeContext, evt: AgentEven
   if (msg?.role === "custom" || isTeamChatGuidanceSystemEntry(msg)) {
     queueMicrotask(() => notifyMidTurnSteerDrained(msg));
   }
-  if (msg?.role !== "assistant" || isTranscriptOnlyEasyAssistantMessage(msg)) {
+  if (msg?.role !== "assistant" || isTranscriptOnlyPlayerOneAssistantMessage(msg)) {
     return;
   }
 

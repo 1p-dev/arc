@@ -54,11 +54,11 @@ function writeAgents(): void {
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-entry-cache-"));
-  configPath = path.join(directory, "easy.json");
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = configPath;
+  configPath = path.join(directory, "1p.json");
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   writeAgents();
 });
 
@@ -67,14 +67,14 @@ afterEach(() => {
   invalidateSandboxCache();
   invalidateAgentRoleCache();
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   if (previousConfigPath === undefined) {
-    delete process.env.EASY_CONFIG_PATH;
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
   } else {
-    process.env.EASY_CONFIG_PATH = previousConfigPath;
+    process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
   }
   fs.rmSync(directory, { recursive: true, force: true });
 });
@@ -116,7 +116,7 @@ describe("the three registration readers", () => {
 
   it("answers empty only when it has never had a good read", () => {
     const cache = createAgentIdSetCache({
-      stateKey: Symbol.for("easy.test.agent-entry-cache.never-read"),
+      stateKey: Symbol.for("player-one.test.agent-entry-cache.never-read"),
       matches: () => true,
     });
     fs.writeFileSync(configPath, "{");
@@ -126,7 +126,7 @@ describe("the three registration readers", () => {
 
   it("reports a frozen answer as stale so a caller can tell", () => {
     const cache = createAgentIdSetCache({
-      stateKey: Symbol.for("easy.test.agent-entry-cache.staleness"),
+      stateKey: Symbol.for("player-one.test.agent-entry-cache.staleness"),
       matches: () => true,
     });
     expect(cache.list()).toContain(IMPORTED);

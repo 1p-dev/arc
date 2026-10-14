@@ -2,7 +2,7 @@
 name: osint-people-finder
 parent: dd-core
 description: "Resolve a real individual across public sources by pivoting from stable selectors, corroborating sameness through convergence, and refusing identity on resemblance alone."
-metadata: {"easy": {"emoji": "👤", "always": false}}
+metadata: {"player-one": {"emoji": "👤", "always": false}}
 disable-model-invocation: true
 ---
 

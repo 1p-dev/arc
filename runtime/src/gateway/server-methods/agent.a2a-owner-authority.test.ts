@@ -609,7 +609,7 @@ describe("a remote peer's text is words, never a command (#773)", () => {
     const turn = peerTurn("/model other/model hello", remoteAuthor, "agent:general:aa:harness-chat");
 
     await invokeAgent(
-      { ...turn, inputProvenance: { ...turn.inputProvenance, sourceChannel: "mcp", sourceTool: "easy-mcp" } },
+      { ...turn, inputProvenance: { ...turn.inputProvenance, sourceChannel: "mcp", sourceTool: "player-one-mcp" } },
       QUEUE_DISPATCH,
     );
 

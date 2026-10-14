@@ -10,7 +10,7 @@ import {
 } from "./registry.js";
 
 /**
- * The plugin loader compiles `easy/plugin-sdk/*` with a jiti instance of its
+ * The plugin loader compiles `player-one/plugin-sdk/*` with a jiti instance of its
  * own, so this module is evaluated a second time in a registry the core graph
  * cannot see. The runtime's boot registers the entry points in ONE of those
  * graphs and `oc_vault_manage` reads them from the other. Held at module scope
@@ -49,8 +49,8 @@ describe("the migration entry-point registry across plugin loader module graphs"
     registerVaultMigrationEntryPoints({
       scanProviderEnvironment,
       importProviderEnvironment: vi.fn() as never,
-      scanEasyConfig: vi.fn() as never,
-      importEasyConfig: vi.fn() as never,
+      scanPlayerOneConfig: vi.fn() as never,
+      importPlayerOneConfig: vi.fn() as never,
     });
 
     expect(pluginGraph.vaultMigrationEntryPointsRegistered()).toBe(true);
@@ -63,8 +63,8 @@ describe("the migration entry-point registry across plugin loader module graphs"
     pluginGraph.registerVaultMigrationEntryPoints({
       scanProviderEnvironment,
       importProviderEnvironment: vi.fn() as never,
-      scanEasyConfig: vi.fn() as never,
-      importEasyConfig: vi.fn() as never,
+      scanPlayerOneConfig: vi.fn() as never,
+      importPlayerOneConfig: vi.fn() as never,
     });
 
     expect(vaultMigrationEntryPointsRegistered()).toBe(true);
@@ -76,8 +76,8 @@ describe("the migration entry-point registry across plugin loader module graphs"
     registerVaultMigrationEntryPoints({
       scanProviderEnvironment: vi.fn() as never,
       importProviderEnvironment: vi.fn() as never,
-      scanEasyConfig: vi.fn() as never,
-      importEasyConfig: vi.fn() as never,
+      scanPlayerOneConfig: vi.fn() as never,
+      importPlayerOneConfig: vi.fn() as never,
     });
     pluginGraph.clearVaultMigrationEntryPointsForTests();
     expect(vaultMigrationEntryPointsRegistered()).toBe(false);

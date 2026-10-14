@@ -3,12 +3,12 @@ import { MCP_SETUP_TOOL_NAME } from "./tools/setup.js";
 /**
  * What a harness is told when it connects (the MCP server's `instructions`).
  *
- * A few plain lines: what Easy is, what each tool family is for, that Easy may
+ * A few plain lines: what Player One is, what each tool family is for, that Player One may
  * leave work for the harness, and how to answer. How often to look is left to
- * the harness (planning/easy-mcp/README.md, decisions 9 and 11). Only the tools
+ * the harness (planning/player-one-mcp/README.md, decisions 9 and 11). Only the tools
  * the key allows are listed, so this names families, not a promise of tools.
  *
- * The last lines carry the current version of the Easy skill (`metadata.version`
+ * The last lines carry the current version of the Player One skill (`metadata.version`
  * of the shipped file, `harness-skill.ts`), so a harness can tell on connect
  * whether its saved copy is behind without calling anything. Checking is the
  * harness's choice: no tool refuses or degrades a harness with an older copy
@@ -17,12 +17,12 @@ import { MCP_SETUP_TOOL_NAME } from "./tools/setup.js";
  */
 export function mcpServerInstructions(skillVersion: string): string {
   return [
-    "Easy is the operator's own AI workspace: agents that work in chats, filed under projects, and a queue of decisions that wait for the operator.",
+    "Player One is the operator's own AI workspace: agents that work in chats, filed under projects, and a queue of decisions that wait for the operator.",
     "Read with agents_list, chats_list and chat_read (pass the cursor it returns as `after` to read only what is new), and decisions_list for what is waiting for the operator.",
-    "Talk to an agent with chat_start and chat_send; your messages appear as yours, never as the operator's. Answer a decision with decision_answer, tell the operator something with notify_operator, and search what Easy knows with memory_search and memory_read.",
-    "Easy may leave work for you: its agents message you, and inbox shows those messages. Answer in the same chat with chat_send.",
+    "Talk to an agent with chat_start and chat_send; your messages appear as yours, never as the operator's. Answer a decision with decision_answer, tell the operator something with notify_operator, and search what Player One knows with memory_search and memory_read.",
+    "Player One may leave work for you: its agents message you, and inbox shows those messages. Answer in the same chat with chat_send.",
     "You see only the tools your key allows.",
-    `The Easy skill is at version ${skillVersion}. If this is the first time you connect, or your saved Easy skill's version differs from ${skillVersion}, call ${MCP_SETUP_TOOL_NAME} and follow it: it says who you are here and where to save the skill.`,
+    `The Player One skill is at version ${skillVersion}. If this is the first time you connect, or your saved Player One skill's version differs from ${skillVersion}, call ${MCP_SETUP_TOOL_NAME} and follow it: it says who you are here and where to save the skill.`,
     "Checking is optional. Once in a while, for example at the start of a session, compare your saved copy's version with this one and replace it if this one is newer.",
   ].join("\n");
 }

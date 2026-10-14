@@ -1,6 +1,6 @@
 // Dev fake-provider activation (ENV-gated test fixture).
 //
-// When EASY_DEV_FAKE_PROVIDER=1 this module:
+// When PLAYER_ONE_DEV_FAKE_PROVIDER=1 this module:
 //   1. Starts a loopback OpenAI-compatible test server (see server.ts).
 //   2. Injects models.providers.easy-dev-fake into openclaw.json so the fake
 //      model ids are dispatchable and surface in models.list.
@@ -17,9 +17,9 @@
 import * as path from "node:path";
 import { ensureAuthProfileSymlink } from "../agents/auth-profiles/symlinks.js";
 import { bootstrapAgentWorkspace } from "../agents/registry/agent-workspace-bootstrap.js";
-import { easyStatePath as statePath, easyWorkspaceDir as workspaceDirFor } from "../canon/paths.js";
+import { playerOneStatePath as statePath, playerOneWorkspaceDir as workspaceDirFor } from "../canon/paths.js";
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
-import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   DEV_FAKE_MODELS,
@@ -45,14 +45,14 @@ type Logger = { info: (m: string) => void; warn: (m: string) => void };
 const SYSTEM_TAG = "System";
 
 // Path helpers: config + agent dir come from the runtime canon state-dir
-// helper (so EASY_STATE_DIR / EASY_CONFIG_PATH overrides are honoured),
-// while workspaces stay HOME-relative to match openclaw's default workspace
-// resolver (see openclaw/src/agents/workspace.ts).
+// helper (so PLAYER_ONE_STATE_DIR / PLAYER_ONE_CONFIG_PATH overrides are honoured),
+// while workspaces stay HOME-relative to match Player One's default workspace
+// resolver (see player-one/src/agents/workspace.ts).
 function agentDirFor(agentId: string): string {
   return statePath("agents", agentId);
 }
 
-interface EasyConfig {
+interface PlayerOneConfig {
   models?: { providers?: Record<string, unknown>; [k: string]: unknown };
   agents?: { list?: Array<Record<string, unknown>>; [k: string]: unknown };
   [k: string]: unknown;
@@ -68,7 +68,7 @@ interface EasyConfig {
  *
  * Until 2026-08-29 the reconcile spread its bare `{ profile }` back over the
  * entry on every boot, discarding the resolution, and the sweep resolved it
- * again on the next one: two writers rewriting `openclaw.json` for ever over
+ * again on the next one: two writers rewriting `1p.json` for ever over
  * the same four entries -- the ones `devFakeAgentToolProfile` gives `coding`,
  * i.e. `dev-fake-16k` and the three `dev-fake-tool-*`. Deploy 29 named it:
  * `writer=dev-fake-provider-reconcile ... [changed: $.agents.list]`.
@@ -112,10 +112,10 @@ function buildAgentEntry(model: DevFakeModel, existing?: Record<string, unknown>
 }
 
 /**
- * Apply the easy-dev-fake provider + per-window dev-fake-* agent mutations to a
+ * Apply the player-one-dev-fake provider + per-window dev-fake-* agent mutations to a
  * config object. Returns true if anything changed. Touches ONLY our keys.
  */
-export function applyDevFakeMutations(config: EasyConfig, enabled: boolean): boolean {
+export function applyDevFakeMutations(config: PlayerOneConfig, enabled: boolean): boolean {
   let changed = false;
 
   if (!config.models) {
@@ -190,7 +190,7 @@ export function applyDevFakeMutations(config: EasyConfig, enabled: boolean): boo
  * freshly built literal, which is order-SENSITIVE: it answers true for a
  * provider block whose content is already exactly right but whose keys reached
  * the file in another order (any write that passes the whole config through the
- * zod schema emits schema order, not ours). openclaw.json is a JSON document,
+ * zod schema emits schema order, not ours). 1p.json is a JSON document,
  * so key order carries no meaning and rewriting the operator's config to change
  * it is the defect, not the repair.
  */
@@ -246,7 +246,7 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): 
   try {
     const outcome = await mutateConfigFile(
       (freshConfig) => {
-        const config = freshConfig as EasyConfig;
+        const config = freshConfig as PlayerOneConfig;
         const beforeIds = new Set(
           (config.agents?.list ?? []).map((entry) => textFromUnknown(entry?.id ?? "")).filter(isDevFakeAgentId),
         );
@@ -302,7 +302,7 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): 
   }
 }
 
-/** Seed each dev-fake agent workspace (files only -- no openclaw.json touch). */
+/** Seed each dev-fake agent workspace (files only -- no 1p.json touch). */
 async function bootstrapDevFakeWorkspaces(logger: Logger): Promise<void> {
   for (const model of DEV_FAKE_MODELS) {
     const id = devFakeAgentId(model);
@@ -381,10 +381,10 @@ function reconcileDevFakeAgentTags(enabled: boolean, logger: Logger): void {
 /** Start the loopback test server once per process (globalThis-guarded). */
 export function startDevFakeServer(logger: Logger): void {
   const g = globalThis as Record<string, unknown>;
-  if (g.__easyDevFakeServerStarted) {
+  if (g.__playerOneDevFakeServerStarted) {
     return;
   }
-  g.__easyDevFakeServerStarted = true;
+  g.__playerOneDevFakeServerStarted = true;
 
   const port = resolveDevFakePort();
   const server = createDevFakeServer(logger);
@@ -399,7 +399,7 @@ export function startDevFakeServer(logger: Logger): void {
 
 /**
  * Single entry point called from the boot sequence. Gated on
- * EASY_DEV_FAKE_PROVIDER; safe to call unconditionally. Config writes are
+ * PLAYER_ONE_DEV_FAKE_PROVIDER; safe to call unconditionally. Config writes are
  * sequenced after the other boot writers by the caller.
  */
 export async function reconcileDevFakeProvider(logger: Logger): Promise<void> {

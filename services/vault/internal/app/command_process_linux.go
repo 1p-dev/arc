@@ -30,13 +30,13 @@ func runCommandWithPTY(ctx context.Context, command *exec.Cmd, stdout io.Writer,
 
 	previousState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
-		return errors.New("easy-vault could not prepare the terminal")
+		return errors.New("player-one-vault could not prepare the terminal")
 	}
 	defer term.Restore(int(os.Stdin.Fd()), previousState)
 
 	terminal, err := pty.Start(command)
 	if err != nil {
-		return errors.New("easy-vault could not start the command")
+		return errors.New("player-one-vault could not start the command")
 	}
 	defer terminal.Close()
 	_ = pty.InheritSize(os.Stdin, terminal)

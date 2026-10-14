@@ -3,7 +3,7 @@ name: unreal-mcp
 description: "Drive a running Unreal Engine 5.5+ editor: spawn and transform actors, author and compile Blueprints, edit node graphs, control the viewport. Wraps the chongdashu/unreal-mcp server, which needs a live editor with the UnrealMCP plugin on the same host, so it cannot work on a stock cloud tenant. Triggers: control Unreal Engine, drive UE5 from chat, create an actor or blueprint in Unreal, connect Unreal to the agent, unreal mcp, ue5 mcp."
 tier: deferred
 tags: [unreal, unreal-engine, ue5, mcp, gamedev, game-dev, blueprint, actors, viewport, 3d]
-metadata: { "easy": { "emoji": "🎮" } }
+metadata: { "player-one": { "emoji": "🎮" } }
 ---
 
 # unreal-mcp
@@ -50,7 +50,7 @@ Use an **absolute** path to the repo's `Python/` dir. To stop repeating `--stdio
 /mcp set unrealMCP {"command":"uv","args":["--directory","/ABS/PATH/TO/unreal-mcp/Python","run","unreal_mcp_server.py"]}
 ```
 
-Use `/mcp set` (it writes config atomically) — never hand-edit `openclaw.json`; a truncated or invalid config crash-loops the runtime (see `config-safety`).
+Use `/mcp set` (it writes config atomically) — never hand-edit `1p.json`; a truncated or invalid config crash-loops the runtime (see `config-safety`).
 
 ## The tool surface
 

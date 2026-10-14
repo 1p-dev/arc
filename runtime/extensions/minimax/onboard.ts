@@ -1,5 +1,5 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
-import { applyProviderConfigWithDefaultModelsPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
+import { applyProviderConfigWithDefaultModelsPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import {
   MINIMAX_BASE_URL,
   MINIMAX_CN_BASE_URL,
@@ -17,9 +17,9 @@ import {
 export type MinimaxRegion = "global" | "cn";
 
 function applyConnection(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: { providerId: string; baseUrl: string; primaryModelRef?: string; alias?: string },
-): EasyConfig {
+): PlayerOneConfig {
   const defaultRef = curatedDefaultModelRef(params.providerId);
   const next = applyProviderConfigWithDefaultModelsPreset(cfg, {
     providerId: params.providerId,
@@ -43,11 +43,11 @@ function applyConnection(
 }
 
 /** Pay as you go, on MiniMax's global platform. */
-export function applyMinimaxApiProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyMinimaxApiProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, { providerId: MINIMAX_PROVIDER_ID, baseUrl: MINIMAX_BASE_URL, alias: "Minimax" });
 }
 
-export function applyMinimaxApiConfig(cfg: EasyConfig): EasyConfig {
+export function applyMinimaxApiConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, {
     providerId: MINIMAX_PROVIDER_ID,
     baseUrl: MINIMAX_BASE_URL,
@@ -61,11 +61,11 @@ function tokenPlanBaseUrl(region: MinimaxRegion): string {
 }
 
 /** The Token Plan with a Subscription Key, on the global or China host. */
-export function applyMinimaxTokenPlanProviderConfig(cfg: EasyConfig, region: MinimaxRegion = "global"): EasyConfig {
+export function applyMinimaxTokenPlanProviderConfig(cfg: PlayerOneConfig, region: MinimaxRegion = "global"): PlayerOneConfig {
   return applyConnection(cfg, { providerId: MINIMAX_PORTAL_PROVIDER_ID, baseUrl: tokenPlanBaseUrl(region) });
 }
 
-export function applyMinimaxTokenPlanConfig(cfg: EasyConfig, region: MinimaxRegion = "global"): EasyConfig {
+export function applyMinimaxTokenPlanConfig(cfg: PlayerOneConfig, region: MinimaxRegion = "global"): PlayerOneConfig {
   return applyConnection(cfg, {
     providerId: MINIMAX_PORTAL_PROVIDER_ID,
     baseUrl: tokenPlanBaseUrl(region),

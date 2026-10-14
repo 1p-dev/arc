@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 
 export type AudioTranscriptCheckpointKey = {
   deliveryId: string;
@@ -34,7 +34,7 @@ type CheckpointRow = {
 };
 
 export class SqliteAudioTranscriptCheckpointStore implements AudioTranscriptCheckpointStore {
-  constructor(private readonly db: DatabaseSync = getEasyDb()) {
+  constructor(private readonly db: DatabaseSync = getPlayerOneDb()) {
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS media_audio_transcript_checkpoints (
         delivery_id       TEXT NOT NULL,

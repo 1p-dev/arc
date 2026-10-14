@@ -54,7 +54,7 @@ export const sshSandboxBackendManager: SandboxBackendManager = {
           "/bin/sh",
           "-c",
           'if [ -d "$1" ]; then printf "1\\n"; else printf "0\\n"; fi',
-          "openclaw-sandbox-check",
+          "player-one-sandbox-check",
           runtimePaths.runtimeRootDir,
         ]),
       });
@@ -84,7 +84,7 @@ export const sshSandboxBackendManager: SandboxBackendManager = {
           "/bin/sh",
           "-c",
           'rm -rf -- "$1"',
-          "openclaw-sandbox-remove",
+          "player-one-sandbox-remove",
           runtimePaths.runtimeRootDir,
         ]),
         allowFailure: true,
@@ -224,7 +224,7 @@ class SshSandboxBackendImpl {
           "/bin/sh",
           "-c",
           'if [ -d "$1" ]; then printf "1\\n"; else printf "0\\n"; fi',
-          "openclaw-sandbox-check",
+          "player-one-sandbox-check",
           this.params.runtimePaths.runtimeRootDir,
         ]),
       });
@@ -242,7 +242,7 @@ class SshSandboxBackendImpl {
             "/bin/sh",
             "-c",
             'cat -- "$1" 2>/dev/null || true',
-            "openclaw-sandbox-sig-read",
+            "player-one-sandbox-sig-read",
             markerPath,
           ]),
           allowFailure: true,
@@ -262,7 +262,7 @@ class SshSandboxBackendImpl {
           "/bin/sh",
           "-c",
           'printf %s "$2" > "$1"',
-          "openclaw-sandbox-sig-write",
+          "player-one-sandbox-sig-write",
           markerPath,
           signature,
         ]),
@@ -284,7 +284,7 @@ class SshSandboxBackendImpl {
         "/bin/sh",
         "-c",
         'mkdir -p -- "$1" && find "$1" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +',
-        "openclaw-sandbox-clear",
+        "player-one-sandbox-clear",
         remoteDir,
       ]),
     });
@@ -305,7 +305,7 @@ class SshSandboxBackendImpl {
           "/bin/sh",
           "-c",
           params.script,
-          "openclaw-sandbox-fs",
+          "player-one-sandbox-fs",
           ...(params.args ?? []),
         ]),
         stdin: params.stdin,
@@ -322,7 +322,7 @@ class SshSandboxBackendImpl {
  *  last upload. The jailed user can write to it, but that only ever forces an
  *  extra re-sync or keeps content stale at the level the agent already saw --
  *  data still only flows host -> jail. */
-const CONTENT_SIGNATURE_FILE = ".openclaw-content-signature";
+const CONTENT_SIGNATURE_FILE = ".player-one-content-signature";
 
 /**
  * Cheap change detector for the mirrored local directories: sha256 over the
@@ -385,5 +385,5 @@ function buildSshSandboxRuntimeId(scopeKey: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 32);
   const hash = Array.from(trimmed).reduce((acc, char) => ((acc * 33) ^ char.charCodeAt(0)) >>> 0, 5381);
-  return `openclaw-ssh-${safe || "session"}-${hash.toString(16).slice(0, 8)}`;
+  return `player-one-ssh-${safe || "session"}-${hash.toString(16).slice(0, 8)}`;
 }

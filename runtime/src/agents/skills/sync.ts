@@ -1,10 +1,10 @@
 /**
- * Skills sync -- ensures orchestration skill files exist in ~/.openclaw/skills/
+ * Skills sync -- ensures orchestration skill files exist in ~/.1p/skills/
  * and are enabled in the runtime config.
  *
  * On plugin startup, call `ensureOrchestrationSkills(logger)`.
  * This writes SKILL.md files if missing or outdated (content hash comparison)
- * and ensures `skills.entries.<name>.enabled: true` in openclaw.json.
+ * and ensures `skills.entries.<name>.enabled: true` in 1p.json.
  *
  * Skills are discovered automatically: any directory under the bundled assets/skills/
  * containing a SKILL.md file is synced. No need to register new skills
@@ -39,11 +39,11 @@ import * as path from "node:path";
 import { newStemmer } from "snowball-stemmers";
 import { FRONTMATTER_METADATA_KEY } from "../../canon/frontmatter-metadata-key.js";
 import {
-  easyConfigHomePath,
-  easyStatePath,
-  resolveEasyCustomSkillsDir,
-  resolveEasyManagedSkillsDir,
-  resolveEasyWorkspacesDir,
+  playerOneConfigHomePath,
+  playerOneStatePath,
+  resolvePlayerOneCustomSkillsDir,
+  resolvePlayerOneManagedSkillsDir,
+  resolvePlayerOneWorkspacesDir,
 } from "../../canon/paths.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { bootTime, bootTimeSync } from "../../infra/boot-profiler.js";
@@ -76,7 +76,7 @@ export type BundledRoots = readonly string[];
 
 /**
  * Role-specific skill source subdirectories under the bundled assets/skills-agent/.
- * Each one syncs to ~/.openclaw/skills-<role>/ and is only visible to
+ * Each one syncs to ~/.1p/skills-<role>/ and is only visible to
  * agents of the matching role. Sandbox IS included here -- sandboxed
  * agents load their kernel (`sandbox-agent-core`) + notebook
  * (`sandbox-remember`) through the same tiered force-load path as every
@@ -192,7 +192,7 @@ function parseArrayField(content: string, field: string): string[] {
  *
  * The bundled roots come from the canon content fact (`assets/` in the
  * runtime package since ruling R4); the old bare-metal rung
- * (`~/.openclaw/extensions/team-orchestration/skills`) is deliberately gone --
+ * (`~/.1p/extensions/team-orchestration/skills`) is deliberately gone --
  * an unconverged deploy keeps husks there, and a reader that still found them
  * would resurrect stale content silently.
  */
@@ -206,7 +206,7 @@ export function resolveSkillsDirCandidates(bundledRoots: BundledRoots): string[]
     // candidate, discoverSkills never sees them, the search index misses
     // them, and prompt builders render the "Available Skills" table with
     // em-dash descriptions even though the skill files exist on disk.
-    resolveEasyManagedSkillsDir(),
+    resolvePlayerOneManagedSkillsDir(),
   ];
 }
 
@@ -237,7 +237,7 @@ export interface DiscoveredSkill {
 
 /**
  * Fallback list of bundled skills the plugin RENAMED or MOVED out of the
- * universal `~/.openclaw/skills/` dir. The AUTHORITATIVE list lives in
+ * universal `~/.1p/skills/` dir. The AUTHORITATIVE list lives in
  * `scripts/build-skills-index.mjs` and is emitted into `skills-index.json` as
  * `retired` (so `node build` owns it); the prune reads `index.retired` and only
  * uses this constant when an older index lacks the field. Persisted tenants keep
@@ -270,7 +270,7 @@ const RETIRED_UNIVERSAL_SKILLS = [
 
 /**
  * CONFIRMED previous OUR-platform skills (renamed or removed across versions)
- * that linger in `~/.openclaw/skills` on older tenants. Treated like the retired
+ * that linger in `~/.1p/skills` on older tenants. Treated like the retired
  * set: the prune DELETES them from main (they are our stale junk, not user
  * content, so they are neither kept nor moved to custom-skills). The migration
  * also skips them so they are never copied to custom. Everything NOT in this
@@ -295,7 +295,7 @@ const LEGACY_OURS = new Set([
   "memory-style-personal-notebook",
   "memory-style-support-kb",
   "memory-style-wiki",
-  "agency-system", // -> easy-system
+  "agency-system", // -> player-one-system
   "job-planner",
   "job-triage",
   "job-worker-fullstack",
@@ -319,7 +319,7 @@ const LEGACY_OURS = new Set([
 /**
  * Retired ROLE skills the plugin USED to bundle under skills-agent/<role>/ and
  * has since renamed or removed. The boot prune deletes ONLY these exact names
- * from the per-role dirs (`~/.openclaw/skills-<role>/`) -- a NARROW, list-based
+ * from the per-role dirs (`~/.1p/skills-<role>/`) -- a NARROW, list-based
  * prune, never a full-set sweep. The AUTHORITATIVE list lives in
  * scripts/build-skills-index.mjs (`RETIRED_ROLE`, emitted as `retiredRole`); this
  * constant is only a fallback for an older index. Add the OLD name when you
@@ -331,9 +331,9 @@ const RETIRED_ROLE_SKILLS: string[] = ["nano-main-flow", "nano-main-silent-reply
 /** Shape of the bundled skills-index.json (emitted by runtime/scripts/build-skills-index.mjs). */
 interface BundledSkillIndex {
   version: number;
-  /** Retired universal skill names to prune from ~/.openclaw/skills (emitted by build-skills-index.mjs). */
+  /** Retired universal skill names to prune from ~/.1p/skills (emitted by build-skills-index.mjs). */
   retired?: string[];
-  /** Retired role skill names to prune from ~/.openclaw/skills-<role> (emitted by build-skills-index.mjs). */
+  /** Retired role skill names to prune from ~/.1p/skills-<role> (emitted by build-skills-index.mjs). */
   retiredRole?: string[];
   skills: Array<{
     name: string;
@@ -353,7 +353,7 @@ interface BundledSkillIndex {
  * Candidate plugin-root dirs that hold the bundled `skills-index.json` plus the
  * `skills/`, `skill-data/`, `skills-agent/` source trees. Mirrors
  * `resolveSkillsDirCandidates` but at the parent level, and DELIBERATELY
- * excludes `~/.openclaw/skills` -- that is the synced *destination*, never an
+ * excludes `~/.1p/skills` -- that is the synced *destination*, never an
  * authoritative source.
  */
 function bundledRootCandidates(bundledRoots: BundledRoots): string[] {
@@ -449,14 +449,14 @@ async function isSkillDir(dir: string): Promise<boolean> {
  * authoritative bundled set. Deliberately narrow -- we would far rather leave a
  * stale folder than delete a skill a user authored. Only two dirs are touched:
  *
- *   - `~/.openclaw/skills` (MIXED: also holds forge packs + operator skills):
+ *   - `~/.1p/skills` (MIXED: also holds forge packs + operator skills):
  *     delete ONLY names that are definitely ours and wrong to keep -- the
  *     RETIRED_UNIVERSAL_SKILLS (renamed/removed) and any current CHILD name (a
  *     child sitting in main is a stale shadow that resolves before the real
  *     child, e.g. `flowdown-executor`, `skill-learning`). Never a full sweep.
- *   - `~/.openclaw/skill-data` (plugin-EXCLUSIVE children): full-set prune --
+ *   - `~/.1p/skill-data` (plugin-EXCLUSIVE children): full-set prune --
  *     anything not a current child is a stale rename (e.g. the old `agency-*`).
- *   - `~/.openclaw/skills-<role>` (plugin-EXCLUSIVE role skills): NARROW prune --
+ *   - `~/.1p/skills-<role>` (plugin-EXCLUSIVE role skills): NARROW prune --
  *     delete only the confirmed `retiredRole` names (e.g. a renamed role skill),
  *     list-based rather than full-set so it can never surprise.
  *
@@ -478,7 +478,7 @@ async function pruneStaleSkills(
     return;
   }
 
-  // Main (~/.openclaw/skills): delete names that are confirmed OURS and wrong to
+  // Main (~/.1p/skills): delete names that are confirmed OURS and wrong to
   // keep -- the retired renames, the confirmed-legacy stale set, and any current
   // child name (a child here is a stale shadow). The index's `retired` list is
   // authoritative (owned by build-skills-index.mjs); the in-code constant is a
@@ -488,10 +488,10 @@ async function pruneStaleSkills(
   // is preserved (moved to custom-skills by the migration), never deleted here.
   const retired = index.retired?.length ? index.retired : RETIRED_UNIVERSAL_SKILLS;
   const mainKill = new Set<string>([...retired, ...LEGACY_OURS, ...childrenSet]);
-  const skillsDir = resolveEasyManagedSkillsDir();
+  const skillsDir = resolvePlayerOneManagedSkillsDir();
   // Plugin-exclusive child-data dir: full-set prune against the index.
-  const childDataDir = easyConfigHomePath("skill-data");
-  // Role dirs (~/.openclaw/skills-<role>): NARROW, list-based prune -- delete ONLY
+  const childDataDir = playerOneConfigHomePath("skill-data");
+  // Role dirs (~/.1p/skills-<role>): NARROW, list-based prune -- delete ONLY
   // the confirmed retired-role names (e.g. a renamed role skill like a future
   // nano-main-flow -> nano-main-router). These dirs are plugin-exclusive, but we
   // keep this list-based rather than full-set so it can never surprise. The
@@ -541,10 +541,10 @@ function resolveAgentSkillsDirCandidates(role: AgentSkillRole, bundledRoots: Bun
 }
 
 /**
- * Return the ~/.openclaw/skills-<role>/ destination directory for a given role.
+ * Return the ~/.1p/skills-<role>/ destination directory for a given role.
  */
 function roleSkillsDestDir(role: AgentSkillRole): string {
-  return easyConfigHomePath(`skills-${role}`);
+  return playerOneConfigHomePath(`skills-${role}`);
 }
 
 /**
@@ -569,7 +569,7 @@ async function discoverSkills(
 
   // Scan EVERY candidate directory and merge results. Earlier candidates
   // (the bundled `skills/`) take precedence via `skills.has(entry)
-  // continue` below, so a user-installed skill at `~/.openclaw/skills/<slug>/`
+  // continue` below, so a user-installed skill at `~/.1p/skills/<slug>/`
   // only wins when no plugin-bundled version exists. The previous behaviour
   // broke out of the loop after the first populated dir, which meant the
   // runtime user-skills dir was never scanned -- pack skills installed
@@ -607,7 +607,7 @@ async function discoverSkills(
     {
       const skillsDir = firstPopulatedDir;
       // Discover child skills from the skill-data/ sibling directory.
-      // Children live outside skills/ to avoid Easy's recursive scanner.
+      // Children live outside skills/ to avoid Player One's recursive scanner.
       const skillDataCandidates = [
         path.join(skillsDir, "..", "skill-data"),
         path.join(skillsDir, "..", "..", "skill-data"),
@@ -648,7 +648,7 @@ async function discoverSkills(
 
   // Discover role-specific skills from the bundled skills-agent/<role>/.
   // Each one gets tagged with `role` so the sync writes it to
-  // ~/.openclaw/skills-<role>/ and search can filter by audience.
+  // ~/.1p/skills-<role>/ and search can filter by audience.
   for (const role of ROLE_SKILL_DIRS) {
     for (const roleDir of resolveAgentSkillsDirCandidates(role, bundledRoots)) {
       let roleEntries: string[];
@@ -733,7 +733,7 @@ If the search returns no results, or the user specifically asks to find or insta
 }
 
 /**
- * Write skill files to ~/.openclaw/skills/<name>/SKILL.md if they are
+ * Write skill files to ~/.1p/skills/<name>/SKILL.md if they are
  * missing or their content has changed.
  *
  * All skills (core + deferred) are written to disk so the agent can read
@@ -827,7 +827,7 @@ async function removeDroppedSkill(
   record: InstalledSkillRecord,
   log: { info: (msg: string) => void; warn: (msg: string) => void },
 ): Promise<"removed" | "kept" | "gone" | "failed"> {
-  const dir = easyConfigHomePath(key);
+  const dir = playerOneConfigHomePath(key);
   const skillMd = await readFileOrNull(path.join(dir, "SKILL.md"));
   if (skillMd === null) {
     try {
@@ -875,10 +875,10 @@ async function syncSkillFiles(
   log: { info: (msg: string) => void; warn: (msg: string) => void },
   opts: { removeDropped: boolean },
 ): Promise<void> {
-  const skillsDir = resolveEasyManagedSkillsDir();
+  const skillsDir = resolvePlayerOneManagedSkillsDir();
 
-  // Child skills go to a separate directory that Easy does NOT scan.
-  const childSkillsDir = easyConfigHomePath("skill-data");
+  // Child skills go to a separate directory that Player One does NOT scan.
+  const childSkillsDir = playerOneConfigHomePath("skill-data");
 
   // Copy only what changed (see `installed-skills-manifest.ts`). A skill is
   // left alone when the bundle's digest of its folder is the one recorded when
@@ -919,7 +919,7 @@ async function syncSkillFiles(
   let failed = 0;
   for (const [skillName, skill] of skills) {
     const isChild = !!skill.parent;
-    // Role-tagged skills land in ~/.openclaw/skills-<role>/ so the runtime
+    // Role-tagged skills land in ~/.1p/skills-<role>/ so the runtime
     // can filter them per agent; children stay in skill-data/; everything
     // else lands in the universal skills/ dir.
     const baseDir = isChild ? childSkillsDir : skill.role ? roleSkillsDestDir(skill.role) : skillsDir;
@@ -1005,7 +1005,7 @@ async function syncSkillFiles(
 const SILENT_LOG = { info: () => {}, warn: () => {} };
 
 /**
- * Keep the platform's skill settings in openclaw.json: the native prompt list
+ * Keep the platform's skill settings in 1p.json: the native prompt list
  * off, the memory-core slot off, the custom-skills directory loaded, and a
  * `skills.entries.<name>.enabled: false` for each deferred skill (and the
  * replaced `clawhub`) the config has no entry for, so they stay off the prompt
@@ -1080,7 +1080,7 @@ export function applySkillsConfigMutations(
 
   let changed = false;
 
-  // Suppress Easy's native <available_skills> prompt injection entirely.
+  // Suppress Player One's native <available_skills> prompt injection entirely.
   // The plugin exclusively manages skill visibility via before_prompt_build
   // (force-loaded, hinted, discoverable). Without this, any user-installed or
   // bundled skill lacking `disable-model-invocation: true` leaks into the prompt.
@@ -1092,7 +1092,7 @@ export function applySkillsConfigMutations(
     changed = true;
   }
 
-  // Disable the runtime's built-in memory plugin (memory-core). Easy uses
+  // Disable the runtime's built-in memory plugin (memory-core). Player One uses
   // Engram for memory, not the runtime's memory_search/memory_get tools. The
   // memory-core plugin injects a "## Memory Recall" section into the system
   // prompt that conflicts with our engram/memory.md bootstrap injection.
@@ -1105,7 +1105,7 @@ export function applySkillsConfigMutations(
   if (config.plugins.slots.memory !== "none") {
     config.plugins.slots.memory = "none";
     changed = true;
-    log.info("skills-sync: disabled memory-core plugin (Easy uses Engram)");
+    log.info("skills-sync: disabled memory-core plugin (Player One uses Engram)");
   }
 
   // Core skills + catalogue (children excluded -- the parent routes to them)
@@ -1141,7 +1141,7 @@ export function applySkillsConfigMutations(
   if (!Array.isArray(config.skills.load.extraDirs)) {
     config.skills.load.extraDirs = [];
   }
-  const customSkillsDir = resolveEasyCustomSkillsDir();
+  const customSkillsDir = resolvePlayerOneCustomSkillsDir();
   if (!config.skills.load.extraDirs.includes(customSkillsDir)) {
     config.skills.load.extraDirs.push(customSkillsDir);
     changed = true;
@@ -1203,7 +1203,7 @@ export interface SearchableSkill {
   projectLibrary?: "skills" | "skill-data";
   projectVisibility?: "force" | "hint" | "search" | "routed";
   /** Role audience. `undefined` = universal, visible to all agents.
-   *  Set for skills living under ~/.openclaw/skills-<role>/. */
+   *  Set for skills living under ~/.1p/skills-<role>/. */
   role?: AgentSkillRole;
 }
 
@@ -1254,7 +1254,7 @@ interface IndexedSkill {
  * answering nothing and every hinted row rendering blank, with no error
  * anywhere.
  */
-const SEARCH_INDEX_STATE_KEY = Symbol.for("easy.agents.skills.search-index");
+const SEARCH_INDEX_STATE_KEY = Symbol.for("player-one.agents.skills.search-index");
 
 const indexState = resolveGlobalSingleton<{
   searchIndex: SearchableSkill[];
@@ -1278,8 +1278,8 @@ function rebuildStemIndex(): void {
 
 /** Build the search index from discovered skills. */
 function buildSearchIndex(skills: Map<string, DiscoveredSkill>): void {
-  const skillsDir = resolveEasyManagedSkillsDir();
-  const childSkillsDir = easyConfigHomePath("skill-data");
+  const skillsDir = resolvePlayerOneManagedSkillsDir();
+  const childSkillsDir = playerOneConfigHomePath("skill-data");
 
   indexState.searchIndex = [];
   for (const [, skill] of skills) {
@@ -1287,8 +1287,8 @@ function buildSearchIndex(skills: Map<string, DiscoveredSkill>): void {
     if (skill.parent) continue;
     if (skill.name === "skill-catalogue" || skill.name.startsWith("skill-catalogue-")) continue;
 
-    // Role-tagged skills point at ~/.openclaw/skills-<role>/; universal
-    // skills point at ~/.openclaw/skills/. Children stay in skill-data.
+    // Role-tagged skills point at ~/.1p/skills-<role>/; universal
+    // skills point at ~/.1p/skills/. Children stay in skill-data.
     const baseDir = skill.parent ? childSkillsDir : skill.role ? roleSkillsDestDir(skill.role) : skillsDir;
     indexState.searchIndex.push({
       name: skill.name,
@@ -1304,7 +1304,7 @@ function buildSearchIndex(skills: Map<string, DiscoveredSkill>): void {
 }
 
 /**
- * Scan the instance custom-skills dir (`~/.openclaw/custom-skills/<name>/SKILL.md`)
+ * Scan the instance custom-skills dir (`~/.1p/custom-skills/<name>/SKILL.md`)
  * and merge entries into the search index. Custom skills OVERRIDE bundled skills
  * of the same name (precedence: workspace-local > custom > bundled; the
  * workspace-local override happens per-search in `searchSkills`). The dir is
@@ -1324,7 +1324,7 @@ function buildSearchIndex(skills: Map<string, DiscoveredSkill>): void {
 const CUSTOM_SKILL_ROW_READER = 2;
 
 async function mergeCustomSkillsIntoIndex(): Promise<number> {
-  const dir = resolveEasyCustomSkillsDir();
+  const dir = resolvePlayerOneCustomSkillsDir();
   await fs.mkdir(dir, { recursive: true }).catch(() => {});
   let dirents: { name: string; isDirectory: () => boolean }[];
   try {
@@ -1348,7 +1348,7 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
   // on a boot the other steps were holding: with the orphan merge below, 11 s
   // of the 0.3.269 upgrade boot's 16 s skills-sync, which copied nothing. The
   // cache is read beside them.
-  const cachePath = easyStatePath("migrations", "custom-skills-cache.json");
+  const cachePath = playerOneStatePath("migrations", "custom-skills-cache.json");
   const [mtimes, cachedRaw] = await Promise.all([
     Promise.all(
       names.map(async (name) => {
@@ -1411,7 +1411,7 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
 }
 
 /**
- * Scan `~/.openclaw/skills/` for NON-bundled skill folders and merge them into
+ * Scan `~/.1p/skills/` for NON-bundled skill folders and merge them into
  * the search index. These are forge-installed pack skills (`agent-management.ts`
  * copies a pack's skills here so they are visible) and operator/agent skills
  * written here before `custom-skills/` existed. The discovery fast-path only
@@ -1423,7 +1423,7 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
  * count merged; the caller rebuilds the stem index.
  */
 async function mergeOrphanMainSkillsIntoIndex(retired: string[]): Promise<number> {
-  const dir = resolveEasyManagedSkillsDir();
+  const dir = resolvePlayerOneManagedSkillsDir();
   let entries: string[];
   try {
     entries = await fs.readdir(dir);
@@ -1553,7 +1553,7 @@ type WorkspaceScanCacheEntry = {
  * compiles this module in a registry of its own, and two module-scoped Maps
  * would mean each graph pays its own first walk of every workspace.
  */
-const WORKSPACE_SCAN_CACHE_KEY = Symbol.for("easy.agents.skills.workspace-scan-cache");
+const WORKSPACE_SCAN_CACHE_KEY = Symbol.for("player-one.agents.skills.workspace-scan-cache");
 const WORKSPACE_SCAN_TTL_MS = 30_000;
 
 const workspaceScanCache = resolveGlobalSingleton(
@@ -1803,7 +1803,7 @@ export async function ensureOrchestrationSkills(
   await bootTime("skills:sync-files", () => syncSkillFiles(skills, log, { removeDropped: true }));
   await bootTime("skills:ensure-enabled", () => ensureSkillsEnabled(skills, log));
   bootTimeSync("skills:build-index", () => buildSearchIndex(skills));
-  // Re-index non-bundled skills that live in ~/.openclaw/skills (forge packs +
+  // Re-index non-bundled skills that live in ~/.1p/skills (forge packs +
   // pre-custom-skills operator skills) so they stay searchable under the index
   // fast-path. Then merge custom-skills LAST so a custom skill overrides a
   // same-named orphan. Its own span: untimed, this tail was 11 of skills-sync's
@@ -1817,9 +1817,9 @@ export async function ensureOrchestrationSkills(
     }
     return { orphanCount: orphans, customCount: customs };
   });
-  if (orphanCount > 0) log.info(`skills-sync: indexed ${orphanCount} non-bundled skill(s) from ~/.openclaw/skills`);
+  if (orphanCount > 0) log.info(`skills-sync: indexed ${orphanCount} non-bundled skill(s) from ~/.1p/skills`);
   if (customCount > 0) {
-    log.info(`skills-sync: merged ${customCount} custom skill(s) from ${resolveEasyCustomSkillsDir()}`);
+    log.info(`skills-sync: merged ${customCount} custom skill(s) from ${resolvePlayerOneCustomSkillsDir()}`);
   }
   log.info(`skills-sync: search index built with ${indexState.searchIndex.length} skills`);
 }

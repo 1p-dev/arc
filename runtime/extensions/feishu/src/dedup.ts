@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { resolveStateDir } from "easy/plugin-sdk/state-paths";
+import { resolveStateDir } from "player-one/plugin-sdk/state-paths";
 import { createDedupeCache, createPersistentDedupe, readJsonFileWithFallback } from "../runtime-api.js";
 
 // Persistent TTL: 24 hours — survives restarts & WebSocket reconnects.
@@ -19,7 +19,7 @@ const processingClaims = createDedupeCache({
 
 function resolveStateDirFromEnv(env: NodeJS.ProcessEnv = process.env): string {
   if (env.VITEST || env.NODE_ENV === "test") {
-    return path.join(os.tmpdir(), ["openclaw-vitest", String(process.pid)].join("-"));
+    return path.join(os.tmpdir(), ["player-one-vitest", String(process.pid)].join("-"));
   }
   return resolveStateDir(env);
 }

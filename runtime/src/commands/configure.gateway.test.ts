@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
 
 const mocks = vi.hoisted(() => ({
@@ -61,7 +61,7 @@ function makeRuntime(): RuntimeEnv {
 async function runGatewayPrompt(params: {
   selectQueue: string[];
   textQueue: Array<string | undefined>;
-  baseConfig?: EasyConfig;
+  baseConfig?: PlayerOneConfig;
   randomToken?: string;
   confirmResult?: boolean;
   authConfigFactory?: (input: Record<string, unknown>) => Record<string, unknown>;
@@ -232,26 +232,26 @@ describe("promptGatewayConfig", () => {
   });
 
   it("stores gateway token as SecretRef when token source is ref", async () => {
-    const previous = process.env.EASY_GATEWAY_TOKEN;
-    process.env.EASY_GATEWAY_TOKEN = "env-gateway-token";
+    const previous = process.env.PLAYER_ONE_GATEWAY_TOKEN;
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "env-gateway-token";
     try {
       const { call, result } = await runGatewayPrompt({
         selectQueue: ["loopback", "token", "off", "ref"],
-        textQueue: ["18789", "EASY_GATEWAY_TOKEN"],
+        textQueue: ["18789", "PLAYER_ONE_GATEWAY_TOKEN"],
         authConfigFactory: ({ mode, token }) => ({ mode, token }),
       });
 
       expect(call?.token).toEqual({
         source: "env",
         provider: "default",
-        id: "EASY_GATEWAY_TOKEN",
+        id: "PLAYER_ONE_GATEWAY_TOKEN",
       });
       expect(result.token).toBeUndefined();
     } finally {
       if (previous === undefined) {
-        delete process.env.EASY_GATEWAY_TOKEN;
+        delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
       } else {
-        process.env.EASY_GATEWAY_TOKEN = previous;
+        process.env.PLAYER_ONE_GATEWAY_TOKEN = previous;
       }
     }
   });

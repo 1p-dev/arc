@@ -3,8 +3,8 @@ import { fixtureCatalogue, fixtureModel, useFixtureCatalogue } from "../../test/
 import { chooseHarnessModel } from "./harness-model.js";
 
 // agency-agent#852: a harness CLI runs only the models its own build knows, so
-// the model Easy asks for is checked against the list the ACP agent advertises.
-// The fixture's coding provider (easy-fixture-l17) has a recommended row, two
+// the model Player One asks for is checked against the list the ACP agent advertises.
+// The fixture's coding provider (player-one-fixture-l17) has a recommended row, two
 // older dated rows, an undated one, harness names on two rows and a superseded
 // id. The codex harness takes bare ids; the claude harness takes the rows'
 // harness names.
@@ -183,10 +183,10 @@ describe("chooseHarnessModel", () => {
 
   // agency-agent#852 follow-up: the notice names what the operator can change.
   describe("the notice names how the agent is launched", () => {
-    const bundled = { kind: "bundled" as const, package: "@easy-fixture/l17-adapter" };
+    const bundled = { kind: "bundled" as const, package: "@player-one-fixture/l17-adapter" };
     const onPath = { kind: "path" as const, command: "l17-cli" };
 
-    it("says an adapter Easy runs doesn't offer the model yet, when it is behind the catalogue, and gives no update advice", () => {
+    it("says an adapter Player One runs doesn't offer the model yet, when it is behind the catalogue, and gives no update advice", () => {
       const choice = chooseHarnessModel({
         harness: "codex",
         request: catalogue(),
@@ -195,7 +195,7 @@ describe("chooseHarnessModel", () => {
         agentSource: bundled,
       });
       expect(choice.notice).toBe(
-        `Easy's bundled codex adapter (@easy-fixture/l17-adapter) doesn't offer ${top().id} yet; used its own default, ${supersededTop()}.`,
+        `Player One's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top().id} yet; used its own default, ${supersededTop()}.`,
       );
       expect(choice.notice).not.toMatch(/[Uu]pdate/);
     });
@@ -208,7 +208,7 @@ describe("chooseHarnessModel", () => {
         agentSource: bundled,
       });
       expect(choice.notice).toBe(
-        `Easy's bundled codex adapter (@easy-fixture/l17-adapter) doesn't offer ${top().id}; used its own default.`,
+        `Player One's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top().id}; used its own default.`,
       );
     });
 
@@ -243,7 +243,7 @@ describe("chooseHarnessModel", () => {
         agentSource: bundled,
       });
       expect(choice.notice).toBe(
-        `Easy's bundled codex adapter (@easy-fixture/l17-adapter) doesn't offer ${low().id} yet, the model pinned for it; used its own default.`,
+        `Player One's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${low().id} yet, the model pinned for it; used its own default.`,
       );
     });
 
@@ -256,7 +256,7 @@ describe("chooseHarnessModel", () => {
       });
       expect(choice.model).toBe(mid().id);
       expect(choice.notice).toBe(
-        `Easy's bundled codex adapter (@easy-fixture/l17-adapter) doesn't offer ${top().id} yet; used ${mid().id}.`,
+        `Player One's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top().id} yet; used ${mid().id}.`,
       );
     });
   });

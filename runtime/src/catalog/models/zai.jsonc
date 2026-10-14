@@ -2,7 +2,7 @@
 // (runtime/extensions/zai) owns DISPATCH: endpoint selection (Global / CN / Coding-Plan), API-key auth (zai:default),
 // and tool-stream wrapping. These curated rows are the DISPLAY + grading layer:
 // they give the picker Z.AI's CURATED model list and register the ids for registry.find() resolution -- gated on a
-// real zai credential (see register-curated-providers.ts / resolveCuratedProviderGates). easy-models' zai SUPPRESS
+// real zai credential (see register-curated-providers.ts / resolveCuratedProviderGates). player-one-models' zai SUPPRESS
 // hook prunes any non-curated id down to exactly this set, the same way xai/google are pruned to their curated
 // subset. Onboarding writes the connection only and copies no row into config; endpoint detection probes the
 // recommended row, then the others in file order.

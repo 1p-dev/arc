@@ -4,7 +4,7 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
-import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../canon/easy-voice.js";
+import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../canon/player-one-voice.js";
 import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 import {
   CURATED,
@@ -17,7 +17,7 @@ import {
   isCuratedProvider,
   type RankedModelNeed,
 } from "../catalog/curated-models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import { modelKey } from "./model-key.js";
@@ -69,7 +69,7 @@ export function legacyModelKey(provider: string, model: string): string | null {
 
 export { findNormalizedProviderKey, findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth };
 
-export function isCliProvider(provider: string, cfg?: EasyConfig): boolean {
+export function isCliProvider(provider: string, cfg?: PlayerOneConfig): boolean {
   const normalized = normalizeProviderId(provider);
   if (normalized === "claude-cli") {
     return true;
@@ -142,7 +142,7 @@ export type BareModelResolution =
  * settle is ambiguous, and the caller names each full ref. Without `cfg` only
  * the single-candidate rule applies.
  */
-export function resolveBareModelRef(name: string, cfg?: EasyConfig): BareModelResolution {
+export function resolveBareModelRef(name: string, cfg?: PlayerOneConfig): BareModelResolution {
   const bare = name.trim();
   if (!bare || bare.includes("/")) {
     return { kind: "unknown" };
@@ -183,7 +183,7 @@ export function resolveBareModelRef(name: string, cfg?: EasyConfig): BareModelRe
  * them, or undefined when `raw` is not a bare id read through the catalogue
  * (it has a provider, the caller gave a context provider, or it resolves).
  */
-export function bareModelRefError(raw: string, defaultProvider?: string, cfg?: EasyConfig): string | undefined {
+export function bareModelRefError(raw: string, defaultProvider?: string, cfg?: PlayerOneConfig): string | undefined {
   const bare = raw.trim();
   if (!bare || bare.includes("/") || defaultProvider?.trim()) {
     return undefined;
@@ -231,7 +231,7 @@ function firstInOperatorProviderOrder<T extends { provider: string }>(candidates
  * Cheap when it cannot apply: a model that only one catalogue provider serves
  * returns before any store or credential is read.
  */
-export function subscriptionAlternativeFor(ref: ModelRef, cfg: EasyConfig | undefined): ModelRef | undefined {
+export function subscriptionAlternativeFor(ref: ModelRef, cfg: PlayerOneConfig | undefined): ModelRef | undefined {
   if (!cfg) {
     return undefined;
   }
@@ -286,7 +286,7 @@ export function subscriptionAlternativeFor(ref: ModelRef, cfg: EasyConfig | unde
  * provider, a route's primary); otherwise it resolves through the catalogue
  * (resolveBareModelRef), and null when it names no single model.
  */
-export function parseModelRef(raw: string, defaultProvider?: string, cfg?: EasyConfig): ModelRef | null {
+export function parseModelRef(raw: string, defaultProvider?: string, cfg?: PlayerOneConfig): ModelRef | null {
   const trimmed = raw.trim();
   if (!trimmed) {
     return null;
@@ -313,13 +313,13 @@ export function parseModelRef(raw: string, defaultProvider?: string, cfg?: EasyC
  * or, when the provider is missing, the bare model read through the catalogue
  * (resolveBareModelRef). Null when a provider-less model names no single model.
  */
-export function modelRefFor(provider: string | undefined, model: string, cfg?: EasyConfig): ModelRef | null {
+export function modelRefFor(provider: string | undefined, model: string, cfg?: PlayerOneConfig): ModelRef | null {
   const providerId = provider?.trim();
   return providerId ? normalizeModelRef(providerId, model) : parseModelRef(model, undefined, cfg);
 }
 
 export function inferUniqueProviderFromConfiguredModels(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   model: string;
 }): string | undefined {
   const model = params.model.trim();
@@ -354,7 +354,7 @@ export function inferUniqueProviderFromConfiguredModels(params: {
   return providers.values().next().value;
 }
 
-export function resolveAllowlistModelKey(raw: string, defaultProvider?: string, cfg?: EasyConfig): string | null {
+export function resolveAllowlistModelKey(raw: string, defaultProvider?: string, cfg?: PlayerOneConfig): string | null {
   const parsed = parseModelRef(raw, defaultProvider, cfg);
   if (!parsed) {
     return null;
@@ -363,7 +363,7 @@ export function resolveAllowlistModelKey(raw: string, defaultProvider?: string, 
 }
 
 export function buildConfiguredAllowlistKeys(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   /** The provider a bare key is read against; without one it resolves through the catalogue. */
   defaultProvider?: string;
 }): Set<string> | null {
@@ -383,7 +383,7 @@ export function buildConfiguredAllowlistKeys(params: {
 }
 
 export function buildModelAliasIndex(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   /** The provider a bare key is read against; without one it resolves through the catalogue. */
   defaultProvider?: string;
 }): ModelAliasIndex {
@@ -416,7 +416,7 @@ export function resolveModelRefFromString(params: {
   /** The provider a bare id is read against; without one it resolves through the catalogue. */
   defaultProvider?: string;
   /** For a bare id with no default provider: which providers are connected, and the operator's own models. */
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   aliasIndex?: ModelAliasIndex;
 }): { ref: ModelRef; alias?: string } | null {
   const { model } = splitTrailingAuthProfile(params.raw);
@@ -445,7 +445,7 @@ export function resolveModelRefFromString(params: {
  * is an instance with no provider connected: there is no model to name, and a
  * caller that needs one to run a turn refuses rather than inventing one.
  */
-export function resolveConfiguredModelRef(params: { cfg: EasyConfig }): ModelRef | undefined {
+export function resolveConfiguredModelRef(params: { cfg: PlayerOneConfig }): ModelRef | undefined {
   return resolveRoute({ cfg: params.cfg, context: {} }).primary;
 }
 
@@ -456,7 +456,7 @@ export function resolveConfiguredModelRef(params: { cfg: EasyConfig }): ModelRef
  * connected -- so the run refuses instead of dispatching a model written here.
  */
 export function resolveRunModelRef(params: {
-  cfg: EasyConfig | undefined;
+  cfg: PlayerOneConfig | undefined;
   provider?: string;
   model?: string;
 }): ModelRef | undefined {
@@ -472,7 +472,7 @@ export function resolveRunModelRef(params: {
 }
 
 /** The default model of one agent, as the router resolves it; undefined with no provider connected. */
-export function resolveDefaultModelForAgent(params: { cfg: EasyConfig; agentId?: string }): ModelRef | undefined {
+export function resolveDefaultModelForAgent(params: { cfg: PlayerOneConfig; agentId?: string }): ModelRef | undefined {
   return resolveRoute({
     cfg: params.cfg,
     context: { agentId: params.agentId },
@@ -533,7 +533,7 @@ export type JobAccount = {
 };
 
 export function jobAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId?: string;
   turn?: { provider: string; model: string; thinking?: ThinkLevel; profileId?: string };
   session?: { modelProvider?: string; model?: string; authProfileOverride?: string };
@@ -599,7 +599,7 @@ export function jobAccount(params: {
  * (nothing connected).
  */
 export function resolveModelForJob(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId?: string;
   scope?: string;
   need?: RankedModelNeed;
@@ -661,7 +661,7 @@ function splitProviderModel(raw: string): ModelRef | null {
  * to models the routing store has not flagged or the operator ignored.
  */
 function needPickOnAccount(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   need: RankedModelNeed;
   account: JobAccount["account"];
   attended: boolean;
@@ -713,12 +713,12 @@ function needPickOnAccount(params: {
   };
 }
 
-function resolveAllowedFallbacks(params: { cfg: EasyConfig; agentId?: string }): string[] {
+function resolveAllowedFallbacks(params: { cfg: PlayerOneConfig; agentId?: string }): string[] {
   return resolveRoute({ cfg: params.cfg, context: { agentId: params.agentId } }).fallbacks;
 }
 
 export function resolveSubagentConfiguredModelSelection(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
 }): string | undefined {
   // subagents.model stays config-side: it is an input to the spawned
@@ -738,7 +738,7 @@ export function resolveSubagentConfiguredModelSelection(params: {
  * check belongs to whoever is about to refuse by name.
  */
 export function resolveSubagentConfiguredEffortSelection(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
 }): string | undefined {
   // `subagents.thinking` is not on the typed shape (the config schema carries
@@ -799,7 +799,7 @@ function admitConfiguredRef(
 }
 
 export function buildAllowedModelSet(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   catalog: ModelCatalogEntry[];
   /** The provider a bare id is read against; without one it resolves through the catalogue. */
   defaultProvider?: string;
@@ -1020,7 +1020,7 @@ export type RunPrimaryRefusal =
  * carve-outs exactly as before. Returns null when admitted.
  */
 export function resolveRunPrimaryRefusal(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   provider: string;
   model: string;
   disabledProviders: ReadonlySet<string>;
@@ -1055,7 +1055,7 @@ export function resolveRunPrimaryRefusal(params: {
   return params.inCatalog ? "not_allowed" : "not_in_catalog";
 }
 
-export function buildConfiguredModelCatalog(params: { cfg: EasyConfig }): ModelCatalogEntry[] {
+export function buildConfiguredModelCatalog(params: { cfg: PlayerOneConfig }): ModelCatalogEntry[] {
   const providers = params.cfg.models?.providers;
   // No providers block at all => no configured catalogue. Return empty so the
   // callers' "configured catalogue is empty" signal still fires and they fall
@@ -1134,7 +1134,7 @@ export type ModelRefStatus = {
 };
 
 export function getModelRefStatus(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   catalog: ModelCatalogEntry[];
   ref: ModelRef;
   defaultProvider?: string;
@@ -1156,7 +1156,7 @@ export function getModelRefStatus(params: {
 }
 
 export function resolveAllowedModelRef(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   catalog: ModelCatalogEntry[];
   raw: string;
   /** The provider a bare id is read against; without one it resolves through the catalogue. */
@@ -1185,7 +1185,7 @@ export function resolveAllowedModelRef(params: {
   if (!resolved) {
     return { error: bareModelRefError(trimmed, params.defaultProvider, params.cfg) ?? `invalid model: ${trimmed}` };
   }
-  // Easy Provider only transcribes voice: never a chat pick (canon/easy-voice.ts).
+  // Player One Provider only transcribes voice: never a chat pick (canon/player-one-voice.ts).
   if (isVoiceOnlyProvider(resolved.ref.provider)) {
     return { error: voiceOnlyProviderRefusal(resolved.ref.provider) };
   }
@@ -1211,7 +1211,7 @@ export function resolveAllowedModelRef(params: {
  * and the per-attempt resolver (`thinking-resolution.ts`) both read it here.
  */
 export function configuredThinkingDefaultForModel(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   provider: string,
   model: string,
 ): ThinkLevel | undefined {
@@ -1237,7 +1237,7 @@ export function configuredThinkingDefaultForModel(
 }
 
 export function resolveThinkingDefault(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   provider: string;
   model: string;
   catalog?: ModelCatalogEntry[];
@@ -1276,7 +1276,7 @@ export function resolveReasoningDefault(params: {
  * Resolve the model configured for Gmail hook processing.
  * Returns null if hooks.gmail.model is not set.
  */
-export function resolveHooksGmailModel(params: { cfg: EasyConfig; defaultProvider?: string }): ModelRef | null {
+export function resolveHooksGmailModel(params: { cfg: PlayerOneConfig; defaultProvider?: string }): ModelRef | null {
   const hooksModel = params.cfg.hooks?.gmail?.model;
   if (!hooksModel?.trim()) {
     return null;

@@ -27,14 +27,14 @@ import { feishuPlugin } from "./channel.js";
 describe("feishu setAccountEnabled override preserves write provenance", () => {
   it("an unthreaded write of its result still lands", async () => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), "feishu-provenance-"));
-    const configPath = path.join(home, "openclaw.json");
+    const configPath = path.join(home, "1p.json");
     await fs.writeFile(
       configPath,
       `${JSON.stringify({ channels: { feishu: { enabled: true, appId: "cli_probe" } } }, null, 2)}\n`,
       "utf8",
     );
 
-    await withEnvAsync({ OPENCLAW_CONFIG_PATH: configPath }, async () => {
+    await withEnvAsync({ PLAYER_ONE_CONFIG_PATH: configPath }, async () => {
       clearConfigCache();
       clearConfigSnapshotCache();
 

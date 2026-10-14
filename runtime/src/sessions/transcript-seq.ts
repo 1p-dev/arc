@@ -15,7 +15,7 @@ import {
 } from "./transcript-mutations.js";
 import { isTranscriptSeqEntry } from "./transcript-records.js";
 
-const TRACKER_INSTALLED = Symbol("openclaw.session.transcriptSeqTracker");
+const TRACKER_INSTALLED = Symbol("player-one.session.transcriptSeqTracker");
 const APPEND_ENTRY_METHOD = "_appendEntry" as const;
 const UTF8 = "utf8";
 const NEWLINE = 0x0a;

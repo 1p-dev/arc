@@ -36,7 +36,7 @@ describe("refreshSkillIndex", () => {
     const root = makeTempRoot("refresh-invalidates-");
     const home = path.join(root, "home");
     const stateDir = path.join(root, "data", "state");
-    const managedDir = path.join(home, ".openclaw", "skills");
+    const managedDir = path.join(home, ".1p", "skills");
     for (const dir of [managedDir, path.join(stateDir, "agents")]) {
       fs.mkdirSync(dir, { recursive: true });
     }
@@ -48,10 +48,10 @@ describe("refreshSkillIndex", () => {
       "utf-8",
     );
     vi.stubEnv("HOME", home);
-    vi.stubEnv("EASY_HOME", "");
-    vi.stubEnv("OPENCLAW_HOME", "");
-    vi.stubEnv("EASY_STATE_DIR", stateDir);
-    vi.stubEnv("OPENCLAW_STATE_DIR", "");
+    vi.stubEnv("PLAYER_ONE_HOME", "");
+    vi.stubEnv("PLAYER_ONE_HOME", "");
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", "");
 
     const before = getSkillsInvalidationEpoch();
     // No bundled roots: discovery falls back to the tree walk over the managed

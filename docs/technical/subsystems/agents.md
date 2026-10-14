@@ -6,7 +6,7 @@ An agent is three things held apart on purpose: a registration record, a workspa
 
 ## Registration is the only authority
 
-An agent exists when a valid `<state>/agents/<id>/agent.json` composes into `agents.list`. Each file holds one entry wrapped in `{ schemaVersion, agent }`, and `composeAgentsIntoConfig` merges the files into the runtime view at read time, file winning by id. Per-agent files are the storage model: on a fresh installation `easy.json` carries no `agents.list`. The reason, recorded in `runtime/src/config/agent-files.ts`: one array mutated by many writers loses entries, and one malformed row fails the whole config.
+An agent exists when a valid `<state>/agents/<id>/agent.json` composes into `agents.list`. Each file holds one entry wrapped in `{ schemaVersion, agent }`, and `composeAgentsIntoConfig` merges the files into the runtime view at read time, file winning by id. Per-agent files are the storage model: on a fresh installation `1p.json` carries no `agents.list`. The reason, recorded in `runtime/src/config/agent-files.ts`: one array mutated by many writers loses entries, and one malformed row fails the whole config.
 
 An entry may carry only the keys in `ALLOWED_AGENT_KEYS` (`runtime/src/agents/registry/agent-entry-canon.ts`), among them `workspace`, `agentDir`, `model`, `skills`, `identity`, `subagents`, `sandbox` and `tools`. The boot sweep strips anything else: the schema is strict, so an entry carrying a stray key cannot be written at all.
 

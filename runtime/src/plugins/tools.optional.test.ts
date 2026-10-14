@@ -8,10 +8,10 @@ type MockRegistryToolEntry = {
   factory: (ctx: unknown) => unknown;
 };
 
-const loadEasyPluginsMock = vi.fn();
+const loadPlayerOnePluginsMock = vi.fn();
 
 vi.mock("./loader.js", () => ({
-  loadEasyPlugins: (params: unknown) => loadEasyPluginsMock(params),
+  loadPlayerOnePlugins: (params: unknown) => loadPlayerOnePluginsMock(params),
 }));
 
 let resolvePluginTools: typeof import("./tools.js").resolvePluginTools;
@@ -50,7 +50,7 @@ function setRegistry(entries: MockRegistryToolEntry[]) {
       message: string;
     }>,
   };
-  loadEasyPluginsMock.mockReturnValue(registry);
+  loadPlayerOnePluginsMock.mockReturnValue(registry);
   return registry;
 }
 
@@ -95,7 +95,7 @@ describe("resolvePluginTools optional tools", () => {
   beforeEach(async () => {
     resetPluginRuntimeStateForTest();
     vi.resetModules();
-    loadEasyPluginsMock.mockClear();
+    loadPlayerOnePluginsMock.mockClear();
     ({ resolvePluginTools } = await import("./tools.js"));
   });
 
@@ -161,7 +161,7 @@ describe("resolvePluginTools optional tools", () => {
 
   it("forwards an explicit env to plugin loading", () => {
     setOptionalDemoRegistry();
-    const env = { EASY_HOME: "/srv/openclaw-home" } as NodeJS.ProcessEnv;
+    const env = { PLAYER_ONE_HOME: "/srv/player-one-home" } as NodeJS.ProcessEnv;
 
     resolvePluginTools({
       context: createContext() as never,
@@ -169,7 +169,7 @@ describe("resolvePluginTools optional tools", () => {
       toolAllowlist: ["optional_tool"],
     });
 
-    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         env,
       }),
@@ -185,7 +185,7 @@ describe("resolvePluginTools optional tools", () => {
       toolAllowlist: ["optional_tool"],
     });
 
-    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         runtimeOptions: {
           allowGatewaySubagentBinding: true,
@@ -238,6 +238,6 @@ describe("resolvePluginTools optional tools", () => {
     expect(output).toEqual({ content: [{ type: "text", text: "gateway-bound" }] });
     expect(gatewayExecute).toHaveBeenCalledOnce();
     expect(hookExecute).not.toHaveBeenCalled();
-    expect(loadEasyPluginsMock).not.toHaveBeenCalled();
+    expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
   });
 });

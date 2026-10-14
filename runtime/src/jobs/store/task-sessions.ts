@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { getOrchestrationDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import type { Task } from "../../orchestration/types.js";
 import { getJob } from "./jobs.js";
 import { rowToTask } from "./rows.js";

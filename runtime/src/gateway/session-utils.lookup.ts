@@ -1,5 +1,5 @@
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
-import { type EasyConfig, loadConfig } from "../config/config.js";
+import { type PlayerOneConfig, loadConfig } from "../config/config.js";
 import {
   canonicalizeMainSessionAlias,
   getSessionEntriesIgnoringCase,
@@ -21,7 +21,7 @@ import { normalizeSessionKey } from "../sessions/session-key-utils.js";
  * `loadSessionEntry` (the system-entry writer above all) do not carry the hub's
  * listing and group machinery, which imports the subagent registry and, through
  * it, the whole agent runner and every channel extension. Measured 2026-08-29:
- * that one import made `easy/plugin-sdk/easy-sessions` an 8,684-module graph.
+ * that one import made `player-one/plugin-sdk/player-one-sessions` an 8,684-module graph.
  *
  * `loadSessionEntry` is the per-turn hot path (2026-06-14: whole-store reads cost
  * 250 ms per call at 22k sessions); its point-query semantics are pinned in
@@ -192,11 +192,11 @@ export function canonicalizeSessionKeyForAgent(agentId: string, key: string): st
   return `agent:${normalizeAgentId(agentId)}:${lowered}`;
 }
 
-export function resolveDefaultStoreAgentId(cfg: EasyConfig): string {
+export function resolveDefaultStoreAgentId(cfg: PlayerOneConfig): string {
   return normalizeAgentId(resolveDefaultAgentId(cfg));
 }
 
-export function resolveSessionStoreKey(params: { cfg: EasyConfig; sessionKey: string }): string {
+export function resolveSessionStoreKey(params: { cfg: PlayerOneConfig; sessionKey: string }): string {
   const raw = (params.sessionKey ?? "").trim();
   if (!raw) {
     return raw;
@@ -230,7 +230,7 @@ export function resolveSessionStoreKey(params: { cfg: EasyConfig; sessionKey: st
   return canonicalizeSessionKeyForAgent(agentId, lowered);
 }
 
-export function resolveSessionStoreAgentId(cfg: EasyConfig, canonicalKey: string): string {
+export function resolveSessionStoreAgentId(cfg: PlayerOneConfig, canonicalKey: string): string {
   if (canonicalKey === "global" || canonicalKey === "unknown") {
     return resolveDefaultStoreAgentId(cfg);
   }
@@ -242,7 +242,7 @@ export function resolveSessionStoreAgentId(cfg: EasyConfig, canonicalKey: string
 }
 
 export function canonicalizeSpawnedByForAgent(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   agentId: string,
   spawnedBy?: string,
 ): string | undefined {
@@ -271,7 +271,7 @@ export function canonicalizeSpawnedByForAgent(
 }
 
 function buildGatewaySessionStoreScanTargets(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   key: string;
   canonicalKey: string;
   agentId: string;
@@ -296,7 +296,7 @@ function buildGatewaySessionStoreScanTargets(params: {
   return [...targets];
 }
 
-function resolveGatewaySessionStoreCandidates(cfg: EasyConfig, agentId: string): SessionStoreTarget[] {
+function resolveGatewaySessionStoreCandidates(cfg: PlayerOneConfig, agentId: string): SessionStoreTarget[] {
   const storeConfig = cfg.session?.store;
   const defaultTarget = {
     agentId,
@@ -347,7 +347,7 @@ function candidateStore(storePath: string, scanTargets: readonly string[]): Reco
 }
 
 export function resolveGatewaySessionStoreLookup(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   key: string;
   canonicalKey: string;
   agentId: string;
@@ -456,7 +456,7 @@ export function resolveGatewaySessionStoreLookup(params: {
 }
 
 export function resolveGatewaySessionStoreTarget(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   key: string;
   scanLegacyKeys?: boolean;
   store?: Record<string, SessionEntry>;

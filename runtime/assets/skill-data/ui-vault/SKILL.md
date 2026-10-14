@@ -4,7 +4,7 @@ description: "The Vault page (/admin/vault): the secure-item inventory (Items), 
 tags: [vault, secrets, secret, credentials, password, api-key, items, inventory, tabbed, requests, approve, deny, activity, history, audit, sharing, share, global-scopes, creation, value-replacement, deletion, lock, locked, unlock, legacy, migration, import, capability-grant, capabilities, process-inspection, item-access, review-approval, approve-capability, revoke]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "🔐"
 disable-model-invocation: true
 ---

@@ -1,10 +1,10 @@
-import { attachChannelToResult, type ChannelOutboundAdapter } from "easy/plugin-sdk/channel-send-result";
-import { resolveInteractiveTextFallback, type InteractiveReply } from "easy/plugin-sdk/interactive-runtime";
+import { attachChannelToResult, type ChannelOutboundAdapter } from "player-one/plugin-sdk/channel-send-result";
+import { resolveInteractiveTextFallback, type InteractiveReply } from "player-one/plugin-sdk/interactive-runtime";
 import {
   resolvePayloadMediaUrls,
   sendPayloadMediaSequence,
   sendPayloadMediaSequenceAndFinalize,
-} from "easy/plugin-sdk/reply-payload";
+} from "player-one/plugin-sdk/reply-payload";
 import { parseSlackBlocksInput } from "./blocks-input.js";
 import { buildSlackInteractiveBlocks, type SlackBlock } from "./blocks-render.js";
 import { markdownToSlackMrkdwn } from "./format.js";

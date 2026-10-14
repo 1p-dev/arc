@@ -1,5 +1,5 @@
-import { curatedDefaultModelRef } from "easy/plugin-sdk/provider-models";
-import { applyProviderConfigWithDefaultModelsPreset, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
+import { applyProviderConfigWithDefaultModelsPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import {
   QIANFAN_BASE_URL,
   QIANFAN_PROVIDER_ID,
@@ -14,9 +14,9 @@ import {
 // none until its CNY rows come, so it seeds no model.
 
 function applyConnection(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   params: { providerId: string; baseUrl: string; primaryModelRef?: string },
-): EasyConfig {
+): PlayerOneConfig {
   return applyProviderConfigWithDefaultModelsPreset(cfg, {
     providerId: params.providerId,
     api: "openai-completions",
@@ -26,11 +26,11 @@ function applyConnection(
   });
 }
 
-export function applyQianfanProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyQianfanProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, { providerId: QIANFAN_PROVIDER_ID, baseUrl: QIANFAN_BASE_URL });
 }
 
-export function applyQianfanConfig(cfg: EasyConfig): EasyConfig {
+export function applyQianfanConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, {
     providerId: QIANFAN_PROVIDER_ID,
     baseUrl: QIANFAN_BASE_URL,
@@ -38,11 +38,11 @@ export function applyQianfanConfig(cfg: EasyConfig): EasyConfig {
   });
 }
 
-export function applyQianfanTokenPlanProviderConfig(cfg: EasyConfig): EasyConfig {
+export function applyQianfanTokenPlanProviderConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, { providerId: QIANFAN_TOKEN_PLAN_PROVIDER_ID, baseUrl: QIANFAN_TOKEN_PLAN_BASE_URL });
 }
 
-export function applyQianfanTokenPlanConfig(cfg: EasyConfig): EasyConfig {
+export function applyQianfanTokenPlanConfig(cfg: PlayerOneConfig): PlayerOneConfig {
   return applyConnection(cfg, {
     providerId: QIANFAN_TOKEN_PLAN_PROVIDER_ID,
     baseUrl: QIANFAN_TOKEN_PLAN_BASE_URL,

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveProviderCapabilitiesWithPlugin as resolveProviderCapabilitiesWithPluginRuntime } from "../plugins/provider-runtime.js";
 import { normalizeProviderId } from "./model-selection.js";
 
@@ -31,7 +31,7 @@ export type ProviderCapabilities = {
 };
 
 export type ProviderCapabilityLookupOptions = {
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 };
@@ -188,7 +188,7 @@ export function resolveProviderCapabilities(
  * the config sets one (#888, step 2). Keys are normalised like provider ids,
  * so an alias turns on its canonical provider.
  */
-function configuredThinkingReplay(config: EasyConfig | undefined, provider: string): boolean | undefined {
+function configuredThinkingReplay(config: PlayerOneConfig | undefined, provider: string): boolean | undefined {
   const byProvider = config?.models?.thinkingReplayByProvider;
   if (!provider || !byProvider || typeof byProvider !== "object") {
     return undefined;
@@ -270,7 +270,7 @@ export function isAnthropicProviderFamily(
 export function shouldDropThinkingBlocksForModel(params: {
   provider?: string | null;
   modelId?: string | null;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): boolean {
@@ -284,7 +284,7 @@ export function shouldDropThinkingBlocksForModel(params: {
 export function shouldSanitizeGeminiThoughtSignaturesForModel(params: {
   provider?: string | null;
   modelId?: string | null;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): boolean {

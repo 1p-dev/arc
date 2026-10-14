@@ -2,7 +2,7 @@ import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "@sinclair/typebox";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { PollInput } from "../../polls.js";
 import type { GatewayClientMode, GatewayClientName } from "../../utils/message-channel.js";
 import type { ChatType } from "../chat-type.js";
@@ -20,7 +20,7 @@ export type ChannelAgentTool = AgentTool<TSchema, unknown> & {
 };
 
 /** Lazy agent-tool factory used when tool availability depends on config. */
-export type ChannelAgentToolFactory = (params: { cfg?: EasyConfig }) => ChannelAgentTool[];
+export type ChannelAgentToolFactory = (params: { cfg?: PlayerOneConfig }) => ChannelAgentTool[];
 
 /**
  * Discovery-time inputs passed to channel action adapters when the core is
@@ -29,7 +29,7 @@ export type ChannelAgentToolFactory = (params: { cfg?: EasyConfig }) => ChannelA
  * tool params or runtime handles.
  */
 export type ChannelMessageActionDiscoveryContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   currentChannelId?: string | null;
   currentChannelProvider?: string | null;
   currentThreadTs?: string | null;
@@ -231,7 +231,7 @@ export type ChannelLogSink = {
 };
 
 export type ChannelGroupContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   groupId?: string | null;
   /** Human label for channel-like group conversations (e.g. #general). */
   groupChannel?: string | null;
@@ -269,7 +269,7 @@ export type ChannelSecurityDmPolicy = {
 };
 
 export type ChannelSecurityContext<ResolvedAccount = unknown> = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
   account: ResolvedAccount;
 };
@@ -299,9 +299,9 @@ export type ChannelIngressAdmissionResult = {
 };
 
 export type ChannelMentionAdapter = {
-  stripRegexes?: (params: { ctx: MsgContext; cfg: EasyConfig | undefined; agentId?: string }) => RegExp[];
-  stripPatterns?: (params: { ctx: MsgContext; cfg: EasyConfig | undefined; agentId?: string }) => string[];
-  stripMentions?: (params: { text: string; ctx: MsgContext; cfg: EasyConfig | undefined; agentId?: string }) => string;
+  stripRegexes?: (params: { ctx: MsgContext; cfg: PlayerOneConfig | undefined; agentId?: string }) => RegExp[];
+  stripPatterns?: (params: { ctx: MsgContext; cfg: PlayerOneConfig | undefined; agentId?: string }) => string[];
+  stripMentions?: (params: { text: string; ctx: MsgContext; cfg: PlayerOneConfig | undefined; agentId?: string }) => string;
 };
 
 export type ChannelStreamingAdapter = {
@@ -318,7 +318,7 @@ export type ChannelStructuredComponents = unknown[];
 export type ChannelCrossContextComponentsFactory = (params: {
   originLabel: string;
   message: string;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   accountId?: string | null;
 }) => ChannelStructuredComponents;
 
@@ -349,7 +349,7 @@ export type ChannelOutboundSessionRoute = {
 
 export type ChannelThreadingAdapter = {
   resolveReplyToMode?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     chatType?: string | null;
   }) => "off" | "first" | "all";
@@ -365,26 +365,26 @@ export type ChannelThreadingAdapter = {
    */
   allowTagsWhenOff?: boolean;
   buildToolContext?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     context: ChannelThreadingContext;
     hasRepliedRef?: { value: boolean };
   }) => ChannelThreadingToolContext | undefined;
   resolveAutoThreadId?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     to: string;
     toolContext?: ChannelThreadingToolContext;
     replyToId?: string | null;
   }) => string | undefined;
   resolveReplyTransport?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     threadId?: string | number | null;
     replyToId?: string | null;
   }) => ChannelReplyTransport | null;
   resolveFocusedBinding?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId?: string | null;
     context: ChannelThreadingContext;
   }) => ChannelFocusedBindingContext | null;
@@ -438,7 +438,7 @@ export type ChannelMessagingAdapter = {
    */
   inferTargetChatType?: (params: { to: string }) => ChatType | undefined;
   buildCrossContextComponents?: ChannelCrossContextComponentsFactory;
-  enableInteractiveReplies?: (params: { cfg: EasyConfig; accountId?: string | null }) => boolean;
+  enableInteractiveReplies?: (params: { cfg: PlayerOneConfig; accountId?: string | null }) => boolean;
   hasStructuredReplyPayload?: (params: { payload: ReplyPayload }) => boolean;
   targetResolver?: {
     looksLikeId?: (raw: string, normalized?: string) => boolean;
@@ -448,7 +448,7 @@ export type ChannelMessagingAdapter = {
      * resolution. This should complement directory lookup, not duplicate it.
      */
     resolveTarget?: (params: {
-      cfg: EasyConfig;
+      cfg: PlayerOneConfig;
       accountId?: string | null;
       input: string;
       normalized: string;
@@ -466,7 +466,7 @@ export type ChannelMessagingAdapter = {
    * Keep session-key orchestration in core and channel-native routing rules here.
    */
   resolveOutboundSessionRoute?: (params: {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     agentId: string;
     accountId?: string | null;
     target: string;
@@ -482,7 +482,7 @@ export type ChannelMessagingAdapter = {
 };
 
 export type ChannelAgentPromptAdapter = {
-  messageToolHints?: (params: { cfg: EasyConfig; accountId?: string | null }) => string[];
+  messageToolHints?: (params: { cfg: PlayerOneConfig; accountId?: string | null }) => string[];
 };
 
 export type ChannelDirectoryEntryKind = "user" | "group" | "channel";
@@ -503,7 +503,7 @@ export type ChannelMessageActionName = ChannelMessageActionNameFromList;
 export type ChannelMessageActionContext = {
   channel: ChannelId;
   action: ChannelMessageActionName;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   params: Record<string, unknown>;
   mediaLocalRoots?: readonly string[];
   accountId?: string | null;
@@ -564,7 +564,7 @@ export type ChannelPollResult = {
 
 /** Shared poll input after core has normalized the common poll model. */
 export type ChannelPollContext = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   to: string;
   poll: PollInput;
   accountId?: string | null;

@@ -2,7 +2,7 @@
 name: channel-signal
 description: Formatting and turn-behaviour rules for replying through Signal. Auto-force-loaded when the inbound sessionKey is bound to the `signal` runtime channel. Covers how Markdown becomes Signal's text styles, message length, no buttons (operator questions as numbered choices, approvals waiting in Player One), files and reactions, which DMs and groups share a Player One chat, and progress lines.
 metadata:
-  easy:
+  player-one:
     emoji: "🔵"
     always: false
 disable-model-invocation: true
@@ -23,7 +23,7 @@ You are replying to the user through Signal. Signal has no Markdown and no butto
 
 Signal shows no buttons. `operator_ask` with `options` arrives as a numbered list, and a reply of the number or of the choice's text picks it. With one question open, the operator's next message answers it; a quote of Player One's message reads as a plain message, so with several open the channel conversation lists them and you pass an answer on with `operator_answer` only when it is clear which one it is.
 
-A command approval raised by a turn on Signal is not asked here: the chat gets `🔐 ⏳ → Easy`, and the operator answers it in Player One.
+A command approval raised by a turn on Signal is not asked here: the chat gets `🔐 ⏳ → Player One`, and the operator answers it in Player One.
 
 Cards (`ui_show`) are not shown in Signal. For a form or a secret, ask the operator to answer in Player One, where you show a `form` card. Never collect a secret in Signal.
 

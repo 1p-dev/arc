@@ -143,7 +143,7 @@ describe("rendered prompt still matches the validated contract", () => {
   // every response then failed validation.
   it("injects the headings, marker and target the validators depend on", () => {
     const prompt = renderCanonicalCompactionSystemInstruction({ variant: "initial" });
-    expect(prompt.startsWith("easy-compaction-purpose:v2")).toBe(true);
+    expect(prompt.startsWith("player-one-compaction-purpose:v2")).toBe(true);
     expect(prompt).toContain("## Goal\n## Progress\n## Decisions");
     expect(prompt).toContain("Aim for approximately 10,000 tokens");
     expect(prompt).toContain("Create a new checkpoint from the covered source region.");

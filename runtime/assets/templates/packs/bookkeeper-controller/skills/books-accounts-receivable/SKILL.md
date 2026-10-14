@@ -2,7 +2,7 @@
 name: books-accounts-receivable
 parent: books-core
 description: "AR/collections craft: separate slow-collections from long-terms, kill disputes at the invoice, keep cash applied, and watch concentration before it bites."
-metadata: {"easy": {"emoji": "🧾", "always": false}}
+metadata: {"player-one": {"emoji": "🧾", "always": false}}
 disable-model-invocation: true
 ---
 

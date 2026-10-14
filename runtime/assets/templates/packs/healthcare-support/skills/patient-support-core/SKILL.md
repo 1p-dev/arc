@@ -1,7 +1,7 @@
 ---
 name: patient-support-core
 description: "The always-applies method for tier-1 patient-facing support — the scope, verification, and escalation gates every call runs through, and the router to the depth branches."
-metadata: {"easy": {"emoji": "🏥", "always": false}}
+metadata: {"player-one": {"emoji": "🏥", "always": false}}
 disable-model-invocation: true
 ---
 

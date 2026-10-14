@@ -15,17 +15,17 @@
  * A message carrying this mark is therefore never a dangling turn: nothing
  * ever promised to answer it. It is pending user content that the NEXT run
  * reads as context. The closer walks past it the same way it walks past
- * forwarded system entries (`openclawSystem`), and for the same reason -- both
+ * forwarded system entries (`playerOneSystem`), and for the same reason -- both
  * are user-role rows that legitimately sit on the chain between turns.
  *
  * The `openclaw` prefix is the on-disk transcript-metadata vocabulary
- * (`openclawSystem`, `openclawTurn`, `openclawDisplay`, `openclawAbort`);
+ * (`playerOneSystem`, `playerOneTurn`, `playerOneDisplay`, `playerOneAbort`);
  * a sibling field on the same row follows it rather than the newer `easy`
  * spelling used for module paths.
  */
 
 /** Field name on the persisted transcript message. */
-export const APPENDED_WITHOUT_RUN_FIELD = "openclawAppendedWithoutRun";
+export const APPENDED_WITHOUT_RUN_FIELD = "playerOneAppendedWithoutRun";
 
 /**
  * True when `message` is a transcript row appended without starting a run.

@@ -2,7 +2,7 @@
 name: docs-infra
 parent: docs-core
 description: "The docs-as-code pipeline's hard parts — making Vale, link-check, tested samples, and versioning survive a real repo instead of flaking the build."
-metadata: {"easy": {"emoji": "⚙️", "always": false}}
+metadata: {"player-one": {"emoji": "⚙️", "always": false}}
 disable-model-invocation: true
 ---
 

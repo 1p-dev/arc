@@ -1,7 +1,7 @@
 import fsp from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { LIMITS } from "./contract.js";
 import { observe } from "./observation.js";
 import { Partials } from "./partials.js";
@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 function fixture() {
   const db = new DatabaseSync(":memory:");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   cleanups.push(() => db.close());
   let now = Date.now();
   const store = new TransferStore(db, () => now);

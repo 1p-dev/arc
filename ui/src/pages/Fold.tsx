@@ -78,7 +78,7 @@ const FOLD_ASSIST_DEF = defineAssist({
       "The assistant can check Fold status and token usage, pause or resume indexing, and request an incremental or guarded full re-index.",
   },
   summary:
-    "Fold keeps memories and workspace knowledge searchable. This page shows every search index Easy can access, its health, indexing progress and recent token usage. Pausing stops background indexing while search remains available.",
+    "Fold keeps memories and workspace knowledge searchable. This page shows every search index Player One can access, its health, indexing progress and recent token usage. Pausing stops background indexing while search remains available.",
   skills: ["ui-fold"],
   panel: {
     autoOpen: true,
@@ -188,7 +188,7 @@ function RuntimeAssociations({ item }: { item: FoldRuntimeItem }) {
     0;
 
   if (!hasAssociations) {
-    return <span className="text-xs text-muted-foreground">No Easy resource is linked.</span>;
+    return <span className="text-xs text-muted-foreground">No Player One resource is linked.</span>;
   }
 
   return (

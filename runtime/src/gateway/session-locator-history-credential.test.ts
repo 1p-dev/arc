@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { HISTORY_READ_SERVICE_KEY_NAME, listApiKeys, resolveApiKeyByToken } from "./api-keys-store.js";
 import { provisionHistoryReadServiceCredential } from "./session-locator-history-credential.js";
 
@@ -12,12 +12,12 @@ let credentialPath = "";
 beforeEach(() => {
   directory = mkdtempSync(path.join(tmpdir(), "session-locator-credential-"));
   credentialPath = path.join(directory, "state", "service-credentials", "reader.token");
-  setEasyDbPathForTests(path.join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(path.join(directory, "1p.db"));
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 

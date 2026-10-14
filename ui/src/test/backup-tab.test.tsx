@@ -2,7 +2,7 @@
 
 /**
  * The Backup tab: Back up now with two choices, Download a backup or Move to
- * another Easy, each opening only its own area, Change going back, and Past
+ * another Player One, each opening only its own area, Change going back, and Past
  * backups folded below. In each area: Include secrets and Protect with a
  * passphrase, the estimate, the password re-check, one prepared backup of the
  * whole instance, and its download view in both modes, with what the backup
@@ -78,7 +78,7 @@ function notesPage(params: Record<string, unknown>): Page<ExportNote> {
   return { items, nextCursor: next < notes.length ? String(next) : null, total: notes.length };
 }
 
-const CODE = `easy-move-1.${"A".repeat(120)}`;
+const CODE = `player-one-move-1.${"A".repeat(120)}`;
 
 /** An expiry the links have not reached yet. */
 const FUTURE = new Date(Date.now() + 20 * 60 * 60 * 1000).toISOString();
@@ -207,7 +207,7 @@ async function enterPassword(value = "hunter2", confirm = "Prepare backup") {
   fireEvent.click(within(dialog).getByRole("button", { name: confirm }));
 }
 
-function choice(name: "Download a backup" | "Move to another Easy") {
+function choice(name: "Download a backup" | "Move to another Player One") {
   return screen.getByRole("button", { name: new RegExp(`^${name}`) });
 }
 
@@ -217,9 +217,9 @@ async function openDownload() {
   return screen.findByRole("button", { name: "Download backup" });
 }
 
-/** Back up now, then Move to another Easy. */
+/** Back up now, then Move to another Player One. */
 async function openMove() {
-  fireEvent.click(await screen.findByRole("button", { name: /^Move to another Easy/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Move to another PlayerOne/ }));
   return screen.findByRole("button", { name: /Get a move code/ });
 }
 
@@ -228,9 +228,9 @@ describe("Back up now", () => {
     renderTab();
     expect(screen.getByRole("heading", { name: "Back up now" })).toBeInTheDocument();
     const download = choice("Download a backup");
-    const moveCard = choice("Move to another Easy");
+    const moveCard = choice("Move to another Player One");
     expect(download).toHaveTextContent("Save the whole instance as files on this computer.");
-    expect(moveCard).toHaveTextContent("Copy everything straight to another Easy, using a move code.");
+    expect(moveCard).toHaveTextContent("Copy everything straight to another Player One, using a move code.");
     expect(download.compareDocumentPosition(moveCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await waitFor(() => expect(moveCard).toBeEnabled());
     // Neither way's controls show until one is chosen.
@@ -257,15 +257,15 @@ describe("Back up now", () => {
     expect(screen.getByRole("checkbox", { name: /Include secrets/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/Download size: about 4\.20 GB in 9 parts\./)).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: /Get a move code/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Pull from another Easy/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Move to another Easy/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pull from another PlayerOne/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Move to another PlayerOne/ })).not.toBeInTheDocument();
   });
 
   it("choosing Move shows only the move controls: how to use the code, the options, the size and Get a move code", async () => {
     renderTab();
     const get = await openMove();
-    expect(screen.getByRole("heading", { name: "Move to another Easy" })).toHaveFocus();
-    expect(screen.getByText(/open Backups, then Restore, and paste the code under Pull from another Easy/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Move to another Player One" })).toHaveFocus();
+    expect(screen.getByText(/open Backups, then Restore, and paste the code under Pull from another PlayerOne/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Include secrets/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/Size to send: about 4\.20 GB in 9 parts\./)).toBeInTheDocument());
     await waitFor(() => expect(get).toBeEnabled());
@@ -284,7 +284,7 @@ describe("Back up now", () => {
 
     await openMove();
     fireEvent.click(screen.getByRole("button", { name: /Change/ }));
-    expect(choice("Move to another Easy")).toHaveFocus();
+    expect(choice("Move to another Player One")).toHaveFocus();
     expect(screen.queryByRole("button", { name: /Get a move code/ })).not.toBeInTheDocument();
   });
 
@@ -309,7 +309,7 @@ describe("Back up now", () => {
     expect(screen.queryByRole("button", { name: /Revoke code/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Change/ }));
-    fireEvent.click(choice("Move to another Easy"));
+    fireEvent.click(choice("Move to another Player One"));
     expect(await screen.findByRole("textbox", { name: /Your move code/ })).toHaveValue(CODE);
     expect(screen.queryByRole("button", { name: "Download backup" })).not.toBeInTheDocument();
   });
@@ -317,8 +317,8 @@ describe("Back up now", () => {
   it("shows Move off, with the reason and the download instead, when this instance has no public address", async () => {
     install({ moveAvailable: false });
     renderTab();
-    await waitFor(() => expect(choice("Move to another Easy")).toBeDisabled());
-    expect(choice("Move to another Easy")).toHaveTextContent(/has no public address.*Download a backup instead/);
+    await waitFor(() => expect(choice("Move to another Player One")).toBeDisabled());
+    expect(choice("Move to another Player One")).toHaveTextContent(/has no public address.*Download a backup instead/);
     expect(choice("Download a backup")).toBeEnabled();
   });
 
@@ -357,7 +357,7 @@ describe("Back up now", () => {
     install({ latest: fullBackup({ exportId: "e1", status: "ready", expiresAt: FUTURE }), move: moveStatus() });
     renderTab();
     expect(await screen.findByText(/^Waiting for the new instance\./)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Move to another Easy" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Move to another Player One" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Backup parts" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Download all" })).not.toBeInTheDocument();
     // The move's backup stays folded away under Past backups.
@@ -1020,11 +1020,11 @@ describe("the prepared download", () => {
     expect(screen.queryByRole("link", { name: /Download as one file/ })).not.toBeInTheDocument();
   });
 
-  it("says once that encrypted parts open with the passphrase, in Easy or with the free age tool", async () => {
+  it("says once that encrypted parts open with the passphrase, in Player One or with the free age tool", async () => {
     current = status({ parts: status().parts.map((part) => ({ ...part, filename: `${part.filename}.age` })) });
     renderPrepared();
     expect(
-      await screen.findByText("Encrypted with your passphrase (.age files). Easy opens them on restore; they also open with the free age tool."),
+      await screen.findByText("Encrypted with your passphrase (.age files). Player One opens them on restore; they also open with the free age tool."),
     ).toBeInTheDocument();
   });
 
@@ -1237,7 +1237,7 @@ describe("what a backup left out or flagged", () => {
       { kind: "tokenShape", archivePath: "agents/main/workspace/notes.md", group: "agents/main" },
       { kind: "tokenShape", archivePath: "instance/files/state/canvas/site/app.js", group: "path:state:canvas" },
       { kind: "tokenShape", archivePath: "instance/files/state/canvas/site/vendor.js", group: "path:state:canvas" },
-      { kind: "masked", archivePath: "instance/rows/easy.db/engram_runs.jsonl", group: "table:easy.db:engram_runs" },
+      { kind: "masked", archivePath: "instance/rows/1p.db/engram_runs.jsonl", group: "table:1p.db:engram_runs" },
     ];
     current = status({ skippedCount: 1, warningCount: 4 });
     renderPrepared();
@@ -1252,7 +1252,7 @@ describe("what a backup left out or flagged", () => {
     expect(rows[2]).toHaveTextContent("path:state:canvas");
     expect(rows[3]).not.toHaveTextContent("path:state:canvas");
     expect(rows[3]).toHaveTextContent("instance/files/state/canvas/site/vendor.js");
-    expect(rows[4]).toHaveTextContent("table:easy.db:engram_runs");
+    expect(rows[4]).toHaveTextContent("table:1p.db:engram_runs");
     expect(rows[4]).toHaveTextContent("Values that looked like a password or key were masked.");
   });
 

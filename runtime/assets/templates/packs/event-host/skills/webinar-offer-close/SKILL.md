@@ -2,7 +2,7 @@
 name: webinar-offer-close
 parent: webinar-core
 description: "Close mechanics: build the Stack so price lands as a fraction, run the 'if all' yes-ladder, stack TRUE scarcity, and beat 'no decision' — the real competitor."
-metadata: {"easy": {"emoji": "🎯", "always": false}}
+metadata: {"player-one": {"emoji": "🎯", "always": false}}
 disable-model-invocation: true
 ---
 

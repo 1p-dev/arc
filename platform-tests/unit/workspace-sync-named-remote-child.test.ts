@@ -8,7 +8,7 @@ import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { resetRcloneChildStateForTests } from "../../runtime/src/workspaces/rclone-child.js";
 import {
   parseRcloneConfig,
@@ -133,7 +133,7 @@ async function connectBox(): Promise<{ remoteId: string; remoteName: string }> {
 }
 
 beforeEach(async () => {
-  root = await mkdtemp(path.join(tmpdir(), "easy-rclone-named-"));
+  root = await mkdtemp(path.join(tmpdir(), "player-one-rclone-named-"));
   argvFile = path.join(root, "argv.jsonl");
   configPath = path.join(root, "rclone", "rclone.conf");
   setDbPathForTests(path.join(root, "orchestration.db"));

@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { EasyPluginApi } from "./api.js";
+import type { PlayerOnePluginApi } from "./api.js";
 import { listDevicePairing } from "./api.js";
 
 const NOTIFY_STATE_FILE = "device-pair-notify.json";
@@ -285,7 +285,7 @@ function shouldNotifySubscriberForRequest(subscriber: NotifySubscription, reques
 }
 
 async function notifySubscriber(params: {
-  api: EasyPluginApi;
+  api: PlayerOnePluginApi;
   subscriber: NotifySubscription;
   text: string;
 }): Promise<boolean> {
@@ -313,7 +313,7 @@ async function notifySubscriber(params: {
   }
 }
 
-async function notifyPendingPairingRequests(params: { api: EasyPluginApi; statePath: string }): Promise<void> {
+async function notifyPendingPairingRequests(params: { api: PlayerOnePluginApi; statePath: string }): Promise<void> {
   const state = await readNotifyState(params.statePath);
   const pairing = await listDevicePairing();
   const pending = pairing.pending as PendingPairingRequest[];
@@ -374,7 +374,7 @@ async function notifyPendingPairingRequests(params: { api: EasyPluginApi; stateP
 }
 
 export async function armPairNotifyOnce(params: {
-  api: EasyPluginApi;
+  api: PlayerOnePluginApi;
   ctx: {
     channel: string;
     senderId?: string;
@@ -408,7 +408,7 @@ export async function armPairNotifyOnce(params: {
 }
 
 export async function handleNotifyCommand(params: {
-  api: EasyPluginApi;
+  api: PlayerOnePluginApi;
   ctx: {
     channel: string;
     senderId?: string;
@@ -485,7 +485,7 @@ export async function handleNotifyCommand(params: {
   return { text: "Usage: /pair notify on|off|once|status" };
 }
 
-export function registerPairingNotifierService(api: EasyPluginApi): void {
+export function registerPairingNotifierService(api: PlayerOnePluginApi): void {
   let notifyInterval: ReturnType<typeof setInterval> | null = null;
 
   api.registerService({

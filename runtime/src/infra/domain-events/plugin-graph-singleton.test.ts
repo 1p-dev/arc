@@ -12,7 +12,7 @@ import {
 import type { DomainEvent } from "./types.js";
 
 /**
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles
  * it with its own jiti instance, so outside a dist runtime the bus module is
  * evaluated a second time in a registry of its own. The bus exists to be ONE
  * bus per process: the sinks are registered once at boot from the plugin's
@@ -42,7 +42,7 @@ describe("domain event bus across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of the bus in its graph.
-    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {

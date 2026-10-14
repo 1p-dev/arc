@@ -16,7 +16,7 @@ export type BundlePluginManifest = {
   version?: string;
   skills: string[];
   settingsFiles?: string[];
-  // Only include hook roots that Easy can execute via HOOK.md + handler files.
+  // Only include hook roots that Player One can execute via HOOK.md + handler files.
   hooks: string[];
   bundleFormat: PluginBundleFormat;
   capabilities: string[];
@@ -404,7 +404,7 @@ export function detectBundleManifestFormat(rootDir: string): PluginBundleFormat 
   if (fs.existsSync(path.join(rootDir, CLAUDE_BUNDLE_MANIFEST_RELATIVE_PATH))) {
     return "claude";
   }
-  // Either spelling of the manifest pair means this is an Easy-format plugin,
+  // Either spelling of the manifest pair means this is a Player One-format plugin,
   // not one of the third-party bundle formats.
   if (hasPluginManifestIn(rootDir)) {
     return null;

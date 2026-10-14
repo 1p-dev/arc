@@ -54,7 +54,7 @@ import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
 import { recordA2aTaskState, touchA2aTask } from "../../a2a/store/tasks.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
-import { closeOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { createContact, mergeContacts } from "../../flowdown/runtime/contacts.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";

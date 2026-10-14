@@ -28,7 +28,7 @@ describe("Icon", () => {
     warn.mockRestore();
   });
 
-  it("refuses the reserved names kept for Easy's chrome", () => {
+  it("refuses the reserved names kept for Player One's chrome", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const name of ["lock", "key", "shield", "credit-card", "wallet"]) {
       expect(iconFor(name)).toBeNull();

@@ -71,12 +71,12 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
 }));
 
 import { upsertSource } from "../../runtime/src/context-sources/service.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { FoldClient } from "../../runtime/src/knowledge/fold-client.js";
 import {
   allocateGroupedSessionResults,
@@ -85,10 +85,10 @@ import {
 import { type UnifiedResult } from "../../runtime/src/search/context-search-shared.js";
 import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
 import { handleSearchWithHits } from "../../runtime/src/search/context-search.js";
-import { createProject } from "easy/plugin-sdk/projects";
+import { createProject } from "player-one/plugin-sdk/projects";
 
 const FOLD_PROJECT_ID = "c93e60a1-d579-4235-9e12-dd193b96d06d";
-const SOURCE_ID = "fold:easy-docs";
+const SOURCE_ID = "fold:player-one-docs";
 
 let directory: string;
 let server: Server;
@@ -123,7 +123,7 @@ function oneHit(): { query: string; results: unknown[] } {
 
 function seedMemorySpace(config: Record<string, unknown>): string {
   const projectId = createProject({ name: "Docs project" }).id;
-  const systemRoot = join(directory, "easy-docs");
+  const systemRoot = join(directory, "player-one-docs");
   mkdirSync(join(systemRoot, "memory", "inbox"), { recursive: true });
   const now = new Date().toISOString();
   getDb()
@@ -132,31 +132,31 @@ function seedMemorySpace(config: Record<string, unknown>): string {
       fold_project, fold_project_id, is_legacy_engram, created_at, updated_at
     ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, ?, ?, 0, ?, ?)`)
     .run(
-      "easy-docs",
+      "player-one-docs",
       join(directory, "docs-workspace"),
       systemRoot,
       JSON.stringify({ audience: "internal", owners: [], agents: { "*": { r: true, w: true, s: true } } }),
-      "easy-docs",
+      "player-one-docs",
       FOLD_PROJECT_ID,
       now,
       now,
     );
-  setProjectMemoryAccess({ projectId, memoryId: "easy-docs", linkPolicy: "use" });
+  setProjectMemoryAccess({ projectId, memoryId: "player-one-docs", linkPolicy: "use" });
   // The name is the fallback slug when the config carries none, so the result
-  // tag reads `fold:easy-docs` in every case here.
-  upsertSource({ id: SOURCE_ID, type: "fold", name: "easy-docs", config });
+  // tag reads `fold:player-one-docs` in every case here.
+  upsertSource({ id: SOURCE_ID, type: "fold", name: "player-one-docs", config });
   return projectId;
 }
 
 /** The ordinary seeding: the source names the same Fold project the fixture
  *  server answers for. */
 function seedHealthySource(): string {
-  return seedMemorySpace({ slug: "easy-docs", projectId: FOLD_PROJECT_ID });
+  return seedMemorySpace({ slug: "player-one-docs", projectId: FOLD_PROJECT_ID });
 }
 
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "context-search-accounting-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   requests = [];
   respond = () => ({ status: 200, body: oneHit() });
@@ -193,9 +193,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -212,7 +212,7 @@ describe("context_search accounts for every source it was asked for", () => {
 
     expect(requests).toHaveLength(1);
     expect(requests[0].project).toBe(FOLD_PROJECT_ID);
-    expect(result.text).toContain("[fold:easy-docs memory-space:easy-docs]");
+    expect(result.text).toContain("[fold:player-one-docs memory-space:player-one-docs]");
     expect(result.text).toContain("library/docs/technical/reference/configuration.md:12-40");
     // The structured twin of the text's accounting: a source that answered is
     // not in it, so a caller keeping only the hits can trust an empty list.
@@ -235,9 +235,9 @@ describe("context_search accounts for every source it was asked for", () => {
     // ...and the answer says so, naming the source and the Fold project that
     // was actually queried -- the fact that turns "the space is empty" into
     // "compare this project id with the one you think it is".
-    expect(result.text).toMatch(/^No matches: .*fold:easy-docs/m);
+    expect(result.text).toMatch(/^No matches: .*fold:player-one-docs/m);
     expect(result.text).toContain(FOLD_PROJECT_ID);
-    expect(result.text).not.toMatch(/^Skipped: .*fold:easy-docs/m);
+    expect(result.text).not.toMatch(/^Skipped: .*fold:player-one-docs/m);
     // Matched nothing is an answer, so the source is not "unsearched".
     expect(result.unsearchedSourceIds).toEqual([]);
   });
@@ -254,10 +254,10 @@ describe("context_search accounts for every source it was asked for", () => {
     );
 
     expect(requests).toHaveLength(0);
-    expect(result.text).toMatch(/^Skipped: .*fold:easy-docs/m);
-    expect(result.text).toMatch(/fold:easy-docs \([^)]*query[^)]*\)/);
+    expect(result.text).toMatch(/^Skipped: .*fold:player-one-docs/m);
+    expect(result.text).toMatch(/fold:player-one-docs \([^)]*query[^)]*\)/);
     // The two classes never collapse into one another.
-    expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
+    expect(result.text).not.toMatch(/^No matches: .*fold:player-one-docs/m);
     expect(result.unsearchedSourceIds).toEqual([SOURCE_ID]);
   });
 
@@ -273,9 +273,9 @@ describe("context_search accounts for every source it was asked for", () => {
     );
 
     expect(requests).toHaveLength(0);
-    expect(result.text).toContain("[fold:easy-docs]");
-    expect(result.text).toMatch(/\[fold:easy-docs\] not searched: .*client/);
-    expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
+    expect(result.text).toContain("[fold:player-one-docs]");
+    expect(result.text).toMatch(/\[fold:player-one-docs\] not searched: .*client/);
+    expect(result.text).not.toMatch(/^No matches: .*fold:player-one-docs/m);
     expect(result.unsearchedSourceIds).toEqual([SOURCE_ID]);
   });
 
@@ -284,7 +284,7 @@ describe("context_search accounts for every source it was asked for", () => {
     // strand used to return an empty array without having asked Fold anything.
     // The Memory Space still resolves to it by the legacy `fold:<slug>` id.
     const projectId = seedMemorySpace({});
-    getDb().prepare("UPDATE memory_systems SET fold_project_id = NULL WHERE slug = 'easy-docs'").run();
+    getDb().prepare("UPDATE memory_systems SET fold_project_id = NULL WHERE slug = 'player-one-docs'").run();
 
     const result = await handleSearchWithHits(
       "main",
@@ -294,7 +294,7 @@ describe("context_search accounts for every source it was asked for", () => {
     );
 
     expect(requests).toHaveLength(0);
-    expect(result.text).toMatch(/\[fold:easy-docs\] not searched: .*project/);
+    expect(result.text).toMatch(/\[fold:player-one-docs\] not searched: .*project/);
   });
 
   it("keeps surfacing a Fold failure through the existing error line", async () => {
@@ -308,9 +308,9 @@ describe("context_search accounts for every source it was asked for", () => {
       projectId,
     );
 
-    expect(result.text).toMatch(/\[fold:easy-docs\] error: /);
+    expect(result.text).toMatch(/\[fold:player-one-docs\] error: /);
     expect(result.text).toContain("embedding provider unavailable");
-    expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
+    expect(result.text).not.toMatch(/^No matches: .*fold:player-one-docs/m);
     // A failure empties the Fold hits exactly as "no matches" does; this is
     // the field that tells the two apart once the text is dropped.
     expect(result.hits.filter((hit) => hit.provider.startsWith("fold:"))).toEqual([]);
@@ -320,7 +320,7 @@ describe("context_search accounts for every source it was asked for", () => {
   it("names an embedding outage as its own condition, not as an HTTP failure", async () => {
     // Fold 0.5.52 answers a search during a provider outage with a typed
     // `503 EMBEDDING_UNAVAILABLE` (its issue #39) so that a caller can say
-    // "retry later". Rendered as `[fold:easy-docs] error: Fold API POST ...
+    // "retry later". Rendered as `[fold:player-one-docs] error: Fold API POST ...
     // failed (503)` the agent cannot tell a quota outage that clears itself
     // from a broken index, which is the #676 collapse in a new place.
     const projectId = seedHealthySource();
@@ -337,12 +337,12 @@ describe("context_search accounts for every source it was asked for", () => {
     );
 
     expect(requests).toHaveLength(1);
-    expect(result.text).toContain("[fold:easy-docs] Fold's embedding provider is unavailable; retry later");
-    expect(result.text).not.toMatch(/\[fold:easy-docs\] error: /);
+    expect(result.text).toContain("[fold:player-one-docs] Fold's embedding provider is unavailable; retry later");
+    expect(result.text).not.toMatch(/\[fold:player-one-docs\] error: /);
     // It is an error, not an empty answer: the strand must not read as
     // "searched and matched nothing".
     expect(result.text).toContain("1 error(s)");
-    expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
+    expect(result.text).not.toMatch(/^No matches: .*fold:player-one-docs/m);
   });
 
   it("names every built-in strand that ran and matched nothing, not just Fold", async () => {
@@ -369,11 +369,11 @@ describe("context_search accounts for every source it was asked for", () => {
     // Forge templates are opt-in (default 0) since 2026-09-16: the strand did
     // not run, so it is not "searched and matched nothing".
     expect(line).not.toContain("forge_templates");
-    expect(line).toContain("fold:easy-docs");
+    expect(line).toContain("fold:player-one-docs");
   });
 
   it("keeps the pinned source's hit when unpinned strands fill the limit", async () => {
-    // The measured cause on the tenant (2026-09-03): `sources: ["fold:easy-docs"]`
+    // The measured cause on the tenant (2026-09-03): `sources: ["fold:player-one-docs"]`
     // with `limit: 5`, five non-empty unpinned strands and one Fold hit. The
     // round-robin hands one slot per provider group in PUSH order and Fold is
     // pushed last, so the only source the call named was the one that fell
@@ -403,8 +403,8 @@ describe("context_search accounts for every source it was asked for", () => {
       projectId,
     );
 
-    expect(result.hits.some((hit) => hit.provider.includes("fold:easy-docs"))).toBe(true);
-    expect(result.text).toContain("[fold:easy-docs memory-space:easy-docs]");
+    expect(result.hits.some((hit) => hit.provider.includes("fold:player-one-docs"))).toBe(true);
+    expect(result.text).toContain("[fold:player-one-docs memory-space:player-one-docs]");
   });
 
   it("names a strand whose rows were dropped by the result cap", async () => {
@@ -426,7 +426,7 @@ describe("context_search accounts for every source it was asked for", () => {
     // the shape that hides a requested source -- the residual case the
     // priority rule above cannot fix, when even the pinned rows exceed the cap.
     expect(result.hits).toHaveLength(1);
-    expect(result.hits[0].provider).toContain("fold:easy-docs");
+    expect(result.hits[0].provider).toContain("fold:player-one-docs");
     expect(result.text).toMatch(/^Not shown \(result cap\): tools/m);
   });
 
@@ -435,7 +435,7 @@ describe("context_search accounts for every source it was asked for", () => {
     // on the first 60 snippet characters, so a skills row (pushed before Fold)
     // whose description opened with the same sentence absorbed the Fold hit:
     // the Fold result object was discarded and only its provider name stayed,
-    // as `skills+fold:easy-docs`. The accounting below reads exactly that tag
+    // as `skills+fold:player-one-docs`. The accounting below reads exactly that tag
     // to decide a strand was displayed, so the loss showed up in no line at
     // all -- not `No matches`, not `Not shown (result cap)`.
     const projectId = seedHealthySource();
@@ -478,16 +478,16 @@ describe("context_search accounts for every source it was asked for", () => {
 
     // Two files, two results. The Fold row is its own row -- not a tag on the
     // skills row -- and it still carries the path and score Fold gave it.
-    const foldHits = result.hits.filter((hit) => hit.provider.split("+").includes("fold:easy-docs"));
+    const foldHits = result.hits.filter((hit) => hit.provider.split("+").includes("fold:player-one-docs"));
     expect(foldHits).toHaveLength(1);
-    expect(foldHits[0].provider).toBe("fold:easy-docs");
+    expect(foldHits[0].provider).toBe("fold:player-one-docs");
     expect(foldHits[0].path).toBe("library/docs/technical/reference/configuration.md");
     expect(foldHits[0].score).toBeCloseTo(0.681, 5);
     expect(result.hits.some((hit) => hit.provider === "skills")).toBe(true);
     // ...and the three accounting classes stay truthful: the strand was
     // displayed, so it is neither empty nor trimmed.
-    expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
-    expect(result.text).not.toMatch(/^Not shown \(result cap\):.*fold:easy-docs/m);
+    expect(result.text).not.toMatch(/^No matches: .*fold:player-one-docs/m);
+    expect(result.text).not.toMatch(/^Not shown \(result cap\):.*fold:player-one-docs/m);
   });
 
   it("says the flows strand did not run when the session has no workspace", async () => {
@@ -508,7 +508,7 @@ describe("context_search accounts for every source it was asked for", () => {
 describe("the interleave gives a pinned source the first slot", () => {
   /** One row per provider, in the order the fan-out pushes its strands. */
   function tenantShape(): UnifiedResult[] {
-    return ["fts5", "skills", "tools", "flows", "triggers", "fold:easy-docs"].map((provider, index) => ({
+    return ["fts5", "skills", "tools", "flows", "triggers", "fold:player-one-docs"].map((provider, index) => ({
       provider,
       path: `${provider}-hit`,
       snippet: `${provider} hit`,
@@ -526,9 +526,9 @@ describe("the interleave gives a pinned source the first slot", () => {
 
   it("keeps it when the caller pinned that source", () => {
     const kept = allocateGroupedSessionResults(interleaveResults(tenantShape(), new Set(["fold"])), 5);
-    expect(kept.map((result) => result.provider)).toContain("fold:easy-docs");
+    expect(kept.map((result) => result.provider)).toContain("fold:player-one-docs");
     // The unpinned strands keep their own order behind it; only the group the
     // caller asked for moves.
-    expect(kept.map((result) => result.provider)).toEqual(["fold:easy-docs", "fts5", "skills", "tools", "flows"]);
+    expect(kept.map((result) => result.provider)).toEqual(["fold:player-one-docs", "fts5", "skills", "tools", "flows"]);
   });
 });

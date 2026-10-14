@@ -3,8 +3,8 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests, sqlParams } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests, sqlParams } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { startExport } from "../../runtime/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.
 import type { ExportRecord } from "../../runtime/src/backup/registry.js";
@@ -39,7 +39,7 @@ import {
   linkEntity,
   setGlobalLink,
   setProjectLink,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import {
   configureScheduledTaskAdapter,
   type PortableScheduledTask,
@@ -62,7 +62,7 @@ let scheduledTasks: Map<string, PortableScheduledTask>;
 beforeEach(() => {
   directory = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-memory-contact-"));
   setDbPathForTests(nodePath.join(directory, "data", "orchestration.db"));
-  setEasyDbPathForTests(nodePath.join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(nodePath.join(directory, "1p.db"));
   configureProjectAvatarStorage(directory);
   scheduledTasks = new Map([
     ["task-research", {
@@ -165,9 +165,9 @@ beforeEach(() => {
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   configureScheduledTaskAdapter(null);
   nodeFs.rmSync(directory, { recursive: true, force: true });
 });

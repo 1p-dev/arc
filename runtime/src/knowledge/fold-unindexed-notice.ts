@@ -15,7 +15,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { easyStatePath } from "../canon/paths.js";
+import { playerOneStatePath } from "../canon/paths.js";
 
 const NOTICE_STATE_VERSION = 1;
 
@@ -32,7 +32,7 @@ export type FoldUnindexedNoticeState = {
 
 /** The state dir, never a literal: k8s and bare metal put it in different places. */
 export function foldUnindexedNoticeStatePath(): string {
-  return easyStatePath("fold-unindexed-notices.json");
+  return playerOneStatePath("fold-unindexed-notices.json");
 }
 
 export function readFoldUnindexedNoticeState(filePath = foldUnindexedNoticeStatePath()): FoldUnindexedNoticeState {

@@ -1,4 +1,4 @@
-// Boot-time scan that rewrites stale model-routing pins in openclaw.json
+// Boot-time scan that rewrites stale model-routing pins in 1p.json
 // to the provider's current flagship.
 //
 // The curated rows of the catalogue in hand (curated-models.ts, THE single
@@ -37,7 +37,7 @@
 //  - models.providers.<curated provider>.models: ONLY whole entries the
 //    catalogue defines (copies the retired injector or an onboarding flow
 //    wrote) are DROPPED, after a dated copy of each is written to
-//    <state dir>/openclaw.removed-model-rows.<date>.json. Any other entry is the
+//    <state dir>/player-one.removed-model-rows.<date>.json. Any other entry is the
 //    operator's own and stays. Nothing else under models.providers is read.
 //  - Withdrawn models (the remove list in removed-models.ts -- ids a provider
 //    has retired entirely) are always DROPPED, never replaced: there is no
@@ -67,7 +67,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { resolveEasyConfigPath } from "../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import {
   curatedRowIdForSpelling,
@@ -334,7 +334,7 @@ function dropCatalogueCopies(
 
 /** The dated sidecar the removed rows are copied into before the config is written. */
 export function removedModelRowsSidecarPath(stateDir: string, now: Date = new Date()): string {
-  return path.join(stateDir, `openclaw.removed-model-rows.${now.toISOString().slice(0, 10)}.json`);
+  return path.join(stateDir, `player-one.removed-model-rows.${now.toISOString().slice(0, 10)}.json`);
 }
 
 /**
@@ -354,7 +354,7 @@ function keepRemovedModelRows(stateDir: string, rows: readonly RemovedModelRow[]
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const body = {
-    note: "Model rows the boot routing check removed from openclaw.json because the catalogue defines them.",
+    note: "Model rows the boot routing check removed from 1p.json because the catalogue defines them.",
     rows: [...earlier, ...rows],
   };
   fs.writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`, { encoding: "utf-8", mode: 0o600 });
@@ -498,7 +498,7 @@ export async function checkAndFixModelRouting(params: {
   let sidecar: string | undefined;
   try {
     const basis = composeAgentsIntoConfig(
-      JSON.parse(await fs.promises.readFile(resolveEasyConfigPath(), "utf-8")) as Record<string, any>,
+      JSON.parse(await fs.promises.readFile(resolvePlayerOneConfigPath(), "utf-8")) as Record<string, any>,
     );
     const planned = structuredClone(basis);
     ({ edits, kept, removedRows } = planModelRoutingEdits(planned));

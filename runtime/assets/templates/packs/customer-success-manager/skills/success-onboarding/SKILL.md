@@ -2,7 +2,7 @@
 name: success-onboarding
 parent: success-core
 description: "Onboarding-to-first-value — sales→CS handoff, kickoff, the mutual success plan, and time-to-first-value milestones that decide the renewal before it's signed."
-metadata: {"easy": {"emoji": "🚀", "always": false}}
+metadata: {"player-one": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

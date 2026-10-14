@@ -1,4 +1,4 @@
-// Ruling 4 of planning/easy-rider/FULL-ACCESS.md: the result tells the truth
+// Ruling 4 of planning/sidekick/FULL-ACCESS.md: the result tells the truth
 // about what ran and what was dropped. These pin the parts a model would
 // otherwise have to guess: an empty stream says it is empty rather than being
 // omitted, a cut stream says how much was cut and where the rest is, and a

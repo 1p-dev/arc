@@ -1,7 +1,7 @@
 /**
- * The browser half of Easy Rider's sign-in.
+ * The browser half of Sidekick's sign-in.
  *
- * Rider opens `/connect-device` in the user's own browser with the state
+ * Sidekick opens `/connect-device` in the user's own browser with the state
  * nonce, the PKCE challenge and the address it will collect the answer at:
  * the loopback port a desktop companion is listening on, or the
  * `chromiumapp.org` address the browser reserves for the extension's own id.
@@ -9,7 +9,7 @@
  * sent to the address it names.
  *
  * The runtime validates all of this again on `POST /api/auth/device-code`
- * (`parseDeviceCodeRequest` in `runtime/src/gateway/easy-auth-http.ts`), and
+ * (`parseDeviceCodeRequest` in `runtime/src/gateway/player-one-auth-http.ts`), and
  * that check is the authoritative one -- nothing here can widen it. The point
  * of repeating it is the redirect: the page navigates the browser itself, so
  * an unchecked `redirect_uri` would be an open redirect regardless of what the
@@ -121,7 +121,7 @@ export const DEVICE_CONNECT_RETURN_PATH = "/connect-device";
  * origin that issued it and never leaves the instance, and the extension reads
  * it from the tab it opened.
  *
- * The runtime is the authority (`isSelfReturnUri` in `easy-auth-http.ts`); this
+ * The runtime is the authority (`isSelfReturnUri` in `player-one-auth-http.ts`); this
  * is the page's own guard on the address it is about to navigate to.
  */
 export function parseSelfReturnRedirect(raw: string, ownOrigin: string): URL | null {
@@ -156,7 +156,7 @@ export function extensionIdFromRedirect(raw: string): string | null {
 }
 
 /**
- * The URL Rider is sent back to, with the outcome attached. Returns null for a
+ * The URL Sidekick is sent back to, with the outcome attached. Returns null for a
  * redirect the guards above refuse, so a caller cannot navigate to one by
  * forgetting to check.
  */
@@ -196,7 +196,7 @@ export function parseDeviceConnectQuery(
     return { reason: "This request does not name what is asking to connect." };
   }
   if (!(DEVICE_CONNECT_PLATFORMS as readonly string[]).includes(platform)) {
-    return { reason: "This request names a platform Easy Rider does not run on." };
+    return { reason: "This request names a platform Sidekick does not run on." };
   }
   return {
     request: { state, codeChallenge, redirectUri, deviceName, platform: platform as DeviceConnectPlatform },
@@ -204,7 +204,7 @@ export function parseDeviceConnectQuery(
 }
 
 /**
- * Leaving the single-page app for Rider, on its loopback port or at the
+ * Leaving the single-page app for Sidekick, on its loopback port or at the
  * address its browser holds for it. Its own function so a test can watch the
  * hand-off without a real navigation.
  */

@@ -32,9 +32,9 @@ describe("google-antigravity provider normalization", () => {
   // included). Nothing rewrites them (the bare-Pro "-low" table went on
   // 2026-09-24).
   it("leaves google-antigravity model ids exactly as the operator wrote them", () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const providers = {
-      "google-antigravity": buildProvider(["easy-operator-model", "easy-operator-model-low"]),
+      "google-antigravity": buildProvider(["player-one-operator-model", "player-one-operator-model-low"]),
     };
 
     const normalized = normalizeProviders({ providers, agentDir });
@@ -53,21 +53,21 @@ describe("google-vertex provider normalization", () => {
   const otherId = spelled.row.otherIds?.[0] ?? "";
 
   it("rewrites a Google row's other id to the row id for google-vertex providers", () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const providers = {
       "google-vertex": buildProvider([otherId, spelled.id]),
-      "easy-operator-proxy": buildProvider([otherId]),
+      "player-one-operator-proxy": buildProvider([otherId]),
     };
 
     const normalized = normalizeProviders({ providers, agentDir });
 
     expect(normalized).not.toBe(providers);
     expect(normalized?.["google-vertex"]?.models.map((model) => model.id)).toEqual([spelled.id, spelled.id]);
-    expect(normalized?.["easy-operator-proxy"]).toBe(providers["easy-operator-proxy"]);
+    expect(normalized?.["player-one-operator-proxy"]).toBe(providers["player-one-operator-proxy"]);
   });
 
   it("returns original providers object when no google-vertex IDs need normalization", () => {
-    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const providers = { "google-vertex": buildProvider([spelled.id]) };
 
     const normalized = normalizeProviders({ providers, agentDir });

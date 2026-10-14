@@ -43,7 +43,7 @@ let cronSuiteCaseId = 0;
 
 async function getCronSuiteTempRoot(): Promise<string> {
   if (!cronSuiteTempRootPromise) {
-    cronSuiteTempRootPromise = fs.mkdtemp(path.join(os.tmpdir(), "easy-gw-cron-suite-"));
+    cronSuiteTempRootPromise = fs.mkdtemp(path.join(os.tmpdir(), "player-one-gw-cron-suite-"));
   }
   return await cronSuiteTempRootPromise;
 }
@@ -110,10 +110,10 @@ async function cleanupCronTestRun(params: {
   }
   testState.cronEnabled = undefined;
   if (params.prevSkipCron === undefined) {
-    delete process.env.EASY_SKIP_CRON;
+    delete process.env.PLAYER_ONE_SKIP_CRON;
     return;
   }
-  process.env.EASY_SKIP_CRON = params.prevSkipCron;
+  process.env.PLAYER_ONE_SKIP_CRON = params.prevSkipCron;
 }
 
 async function setupCronTestRun(params: {
@@ -122,8 +122,8 @@ async function setupCronTestRun(params: {
   sessionConfig?: { mainKey: string };
   jobs?: unknown[];
 }): Promise<{ prevSkipCron: string | undefined; dir: string }> {
-  const prevSkipCron = process.env.EASY_SKIP_CRON;
-  process.env.EASY_SKIP_CRON = "0";
+  const prevSkipCron = process.env.PLAYER_ONE_SKIP_CRON;
+  process.env.PLAYER_ONE_SKIP_CRON = "0";
   const { dir, storePath } = await createCronCasePaths(params.tempPrefix);
   testState.cronStorePath = storePath;
   testState.sessionConfig = params.sessionConfig;
@@ -180,7 +180,7 @@ async function addWebhookCronJob(params: {
 }
 
 async function writeCronConfig(config: unknown) {
-  const configPath = process.env.EASY_CONFIG_PATH;
+  const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
   expect(typeof configPath).toBe("string");
   // Register the default agent ("main") explicitly. Since the boot
   // provisioning sweep became the runtime's (6b8977a1c, the chunk-23 flip),
@@ -249,7 +249,7 @@ describe("gateway server cron", () => {
 
   test("handles cron CRUD, normalization, and patch semantics", { timeout: 20_000 }, async () => {
     const { prevSkipCron } = await setupCronTestRun({
-      tempPrefix: "easy-gw-cron-",
+      tempPrefix: "player-one-gw-cron-",
       sessionConfig: { mainKey: "primary" },
       cronEnabled: false,
     });
@@ -505,7 +505,7 @@ describe("gateway server cron", () => {
 
   test("writes cron run history and auto-runs due jobs", async () => {
     const { prevSkipCron } = await setupCronTestRun({
-      tempPrefix: "easy-gw-cron-log-",
+      tempPrefix: "player-one-gw-cron-log-",
     });
 
     const { server, ws } = await startServerWithClient();
@@ -590,7 +590,7 @@ describe("gateway server cron", () => {
 
   test("returns from cron.run immediately while isolated work continues in background", async () => {
     const { prevSkipCron } = await setupCronTestRun({
-      tempPrefix: "easy-gw-cron-run-detached-",
+      tempPrefix: "player-one-gw-cron-run-detached-",
     });
 
     const { server, ws } = await startServerWithClient();
@@ -651,7 +651,7 @@ describe("gateway server cron", () => {
     );
 
     const { prevSkipCron } = await setupCronTestRun({
-      tempPrefix: "easy-gw-cron-run-busy-",
+      tempPrefix: "player-one-gw-cron-run-busy-",
       jobs: [
         {
           id: "busy-job",
@@ -704,7 +704,7 @@ describe("gateway server cron", () => {
   test("returns not-due without starting background work", async () => {
     const now = Date.now();
     const { prevSkipCron } = await setupCronTestRun({
-      tempPrefix: "easy-gw-cron-run-not-due-",
+      tempPrefix: "player-one-gw-cron-run-not-due-",
       jobs: [
         {
           id: "future-job",
@@ -753,7 +753,7 @@ describe("gateway server cron", () => {
       state: {},
     };
     const { prevSkipCron } = await setupCronTestRun({
-      tempPrefix: "easy-gw-cron-webhook-",
+      tempPrefix: "player-one-gw-cron-webhook-",
       cronEnabled: false,
       jobs: [legacyNotifyJob],
     });
@@ -909,7 +909,7 @@ describe("gateway server cron", () => {
 
   test("ignores non-string cron.webhookToken values without crashing webhook delivery", async () => {
     const { prevSkipCron } = await setupCronTestRun({
-      tempPrefix: "easy-gw-cron-webhook-secretinput-",
+      tempPrefix: "player-one-gw-cron-webhook-secretinput-",
       cronEnabled: false,
     });
 

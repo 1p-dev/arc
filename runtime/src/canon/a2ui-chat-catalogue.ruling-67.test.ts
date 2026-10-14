@@ -334,7 +334,7 @@ describe("Link: a call (tel:), the places' Call", () => {
     ]) {
       expect(isAllowedLinkHref(href), href).toBe(false);
       // A control character is refused before the scheme is read, at the same pointer.
-      const message = href.includes("\u0000") ? "control characters are not allowed" : "a link opens https:, mailto:, tel: or a page in Easy (a path starting with /)";
+      const message = href.includes("\u0000") ? "control characters are not allowed" : "a link opens https:, mailto:, tel: or a page in Player One (a path starting with /)";
       expect(refusal(link(href)), href).toMatchObject({ path: "/components/0/href", message });
     }
   });

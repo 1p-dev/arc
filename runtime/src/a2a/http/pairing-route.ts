@@ -176,7 +176,7 @@ type VerifiedPeerRequest<TBody> = {
 /**
  * The longest signature nonce this route will write down.
  *
- * Every Easy signer sends 16 random bytes, 22 characters of base64url
+ * Every Player One signer sends 16 random bytes, 22 characters of base64url
  * (`generateA2aNonce`). The nonce is the caller's own string, inside a header
  * Node lets grow to 16 KiB, and on this route the caller is anybody with a key
  * it minted a moment ago, so the row it buys is bounded here. A longer one is

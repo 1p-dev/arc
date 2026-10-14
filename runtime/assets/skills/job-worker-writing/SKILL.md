@@ -2,7 +2,7 @@
 name: job-worker-writing
 description: "Domain expertise for writing tasks: technical writing, documentation, articles, reports, editing, proofreading, and structured content production."
 metadata:
-  {"easy": {"emoji": "✍️", "always": true}}
+  {"player-one": {"emoji": "✍️", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

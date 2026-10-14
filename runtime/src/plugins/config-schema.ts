@@ -1,4 +1,4 @@
-import type { EasyPluginConfigSchema } from "./types.js";
+import type { PlayerOnePluginConfigSchema } from "./types.js";
 
 type Issue = { path: Array<string | number>; message: string };
 
@@ -8,7 +8,7 @@ function error(message: string): SafeParseResult {
   return { success: false, error: { issues: [{ path: [], message }] } };
 }
 
-export function emptyPluginConfigSchema(): EasyPluginConfigSchema {
+export function emptyPluginConfigSchema(): PlayerOnePluginConfigSchema {
   return {
     safeParse(value: unknown): SafeParseResult {
       if (value === undefined) {

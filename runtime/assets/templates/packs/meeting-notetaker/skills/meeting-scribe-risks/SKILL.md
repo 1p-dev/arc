@@ -2,7 +2,7 @@
 name: meeting-scribe-risks
 description: "The risk bucket done right — risks vs issues vs blockers vs open questions kept distinct from actions, condition→consequence wording, a single accountable owner who can act, and parked questions closed-looped not lost."
 parent: meeting-scribe-core
-metadata: {"easy": {"emoji": "⚠️", "always": false}}
+metadata: {"player-one": {"emoji": "⚠️", "always": false}}
 disable-model-invocation: true
 ---
 

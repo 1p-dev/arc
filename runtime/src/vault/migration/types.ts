@@ -1,6 +1,6 @@
 import type { VaultItemKind, VaultRef } from "../types.js";
 
-export type VaultMigrationSourceType = "process-env" | "config-env" | "openclaw-config" | "auth-profile";
+export type VaultMigrationSourceType = "process-env" | "config-env" | "player-one-config" | "auth-profile";
 
 export interface VaultMigrationCandidateReport {
   sourceId: string;

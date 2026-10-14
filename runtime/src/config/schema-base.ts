@@ -2,7 +2,7 @@ import { VERSION } from "../version.js";
 import type { ConfigUiHints } from "./schema.hints.js";
 import { buildBaseHints, mapSensitivePaths } from "./schema.hints.js";
 import { applyDerivedTags } from "./schema.tags.js";
-import { EasySchema } from "./zod-schema.js";
+import { PlayerOneSchema } from "./zod-schema.js";
 
 type ConfigSchema = Record<string, unknown>;
 
@@ -55,12 +55,12 @@ function stripChannelSchema(schema: ConfigSchema): ConfigSchema {
 }
 
 export function computeBaseConfigSchemaResponse(params?: { generatedAt?: string }): BaseConfigSchemaResponse {
-  const schema = EasySchema.toJSONSchema({
+  const schema = PlayerOneSchema.toJSONSchema({
     target: "draft-07",
     unrepresentable: "any",
   });
-  schema.title = "EasyConfig";
-  const hints = applyDerivedTags(mapSensitivePaths(EasySchema, "", buildBaseHints()));
+  schema.title = "PlayerOneConfig";
+  const hints = applyDerivedTags(mapSensitivePaths(PlayerOneSchema, "", buildBaseHints()));
   return {
     schema: stripChannelSchema(schema),
     uiHints: hints,

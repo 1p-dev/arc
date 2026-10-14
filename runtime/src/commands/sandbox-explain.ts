@@ -1,7 +1,7 @@
 import { resolveAgentConfig } from "../agents/agent-scope.js";
 import { resolveSandboxConfigForAgent, resolveSandboxToolPolicyForAgent } from "../agents/sandbox.js";
 import { normalizeAnyChannelId } from "../channels/registry.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import {
   resolveAgentMainSessionKey,
@@ -29,7 +29,7 @@ type SandboxExplainOptions = {
 
 const SANDBOX_DOCS_URL = "https://docs.openclaw.ai/sandbox";
 
-function normalizeExplainSessionKey(params: { cfg: EasyConfig; agentId: string; session?: string }): string {
+function normalizeExplainSessionKey(params: { cfg: PlayerOneConfig; agentId: string; session?: string }): string {
   const raw = (params.session ?? "").trim();
   if (!raw) {
     return resolveAgentMainSessionKey({
@@ -49,7 +49,7 @@ function normalizeExplainSessionKey(params: { cfg: EasyConfig; agentId: string; 
   });
 }
 
-function inferProviderFromSessionKey(params: { cfg: EasyConfig; sessionKey: string }): string | undefined {
+function inferProviderFromSessionKey(params: { cfg: PlayerOneConfig; sessionKey: string }): string | undefined {
   const parsed = parseAgentSessionKey(params.sessionKey);
   if (!parsed) {
     return undefined;
@@ -76,7 +76,7 @@ function inferProviderFromSessionKey(params: { cfg: EasyConfig; sessionKey: stri
   return normalizeAnyChannelId(candidate) ?? undefined;
 }
 
-function resolveActiveChannel(params: { cfg: EasyConfig; agentId: string; sessionKey: string }): string | undefined {
+function resolveActiveChannel(params: { cfg: PlayerOneConfig; agentId: string; sessionKey: string }): string | undefined {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.agentId,
   });

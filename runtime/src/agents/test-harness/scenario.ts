@@ -86,7 +86,7 @@ export type TestHarnessStep =
   | (TimedStep & { type: "stall"; durationMs: number; text?: string })
   | (TimedStep & {
       /**
-       * Answer an Easy compaction request with a checkpoint built from the
+       * Answer a Player One compaction request with a checkpoint built from the
        * request itself: the canonical headings, every bullet citing the first
        * and last entry markers the source carries. It is also what an
        * unscripted compaction request gets, so any harness model is a working
@@ -134,7 +134,7 @@ export interface TestHarnessCapture {
   contextWindow?: number;
   /** The caller's output cap, when the request carried one. */
   outputCap?: number;
-  /** Whether the harness recognised an Easy-managed compaction request. */
+  /** Whether the harness recognised a Player One-managed compaction request. */
   compactionRequest?: boolean;
   /** HTTP status written by the harness after the response path completed. */
   responseStatus?: number;

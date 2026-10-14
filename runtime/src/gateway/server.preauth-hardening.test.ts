@@ -12,13 +12,13 @@ afterEach(async () => {
 
 describe("gateway pre-auth hardening", () => {
   it("closes idle unauthenticated sockets after the handshake timeout", async () => {
-    const previous = process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS;
-    process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS = "200";
+    const previous = process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS;
+    process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = "200";
     cleanupEnv.push(() => {
       if (previous === undefined) {
-        delete process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS;
+        delete process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS;
       } else {
-        process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS = previous;
+        process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = previous;
       }
     });
 

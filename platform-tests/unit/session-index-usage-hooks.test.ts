@@ -72,7 +72,7 @@ vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   hasDynamicSurface: vi.fn(() => false),
   recordSurfaceChange: vi.fn(),
   buildSurfaceContext: vi.fn(() => undefined),
-  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
+  RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "sidekick", "forge"]),
 }));
 
 vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
@@ -130,11 +130,11 @@ describe("session-index usage hooks", () => {
     });
   });
 
-  it("passes the explicit Easy session version and invalidates cached usage", async () => {
+  it("passes the explicit Player One session version and invalidates cached usage", async () => {
     const handlers = installHooks();
 
     await handlers.session_start(
-      { sessionId: "session-1", easySessionVersion: 1 },
+      { sessionId: "session-1", playerOneSessionVersion: 1 },
       { sessionKey: "agent:main:aa:versioned", agentId: "main" },
     );
 
@@ -142,7 +142,7 @@ describe("session-index usage hooks", () => {
       sessionKey: "agent:main:aa:versioned",
       sessionId: "session-1",
       agentId: "main",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
       lineage: { leadKey: null, rootKey: "agent:main:aa:versioned", depth: 0, isHelper: false },
     });
     expect(mocks.invalidateContextUsageCache).toHaveBeenCalledWith("agent:main:aa:versioned");
@@ -161,7 +161,7 @@ describe("session-index usage hooks", () => {
     });
 
     await handlers.session_start(
-      { sessionId: "session-1", easySessionVersion: 1 },
+      { sessionId: "session-1", playerOneSessionVersion: 1 },
       { sessionKey: "agent:main:telegram:123", agentId: "main" },
     );
 
@@ -177,7 +177,7 @@ describe("session-index usage hooks", () => {
     mocks.loadSessionMetaPoint.mockReturnValue({ sessionId: "session-2" });
 
     await handlers.session_start(
-      { sessionId: "session-1", easySessionVersion: 1 },
+      { sessionId: "session-1", playerOneSessionVersion: 1 },
       { sessionKey: "agent:main:aa:reset", agentId: "main" },
     );
 
@@ -246,7 +246,7 @@ describe("session-index usage hooks", () => {
     mocks.sessionIndexGetUsage.mockReturnValue(null);
     mocks.loadSessionMeta.mockResolvedValue({
       sessionId: "current-session",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
 
     await handlers.llm_output(
@@ -266,7 +266,7 @@ describe("session-index usage hooks", () => {
       sessionKey: "agent:main:aa:self-heal",
       sessionId: "current-session",
       agentId: "main",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(mocks.sessionIndexAddTokens).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -284,7 +284,7 @@ describe("session-index usage hooks", () => {
     });
     mocks.loadSessionMeta.mockResolvedValue({
       sessionId: "current-session",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
 
     await handlers.llm_output(
@@ -303,7 +303,7 @@ describe("session-index usage hooks", () => {
       sessionKey: "agent:main:aa:old-index",
       sessionId: "current-session",
       agentId: "main",
-      easySessionVersion: 1,
+      playerOneSessionVersion: 1,
     });
     expect(mocks.sessionIndexAddTokens).toHaveBeenCalled();
   });

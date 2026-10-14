@@ -1,4 +1,4 @@
-import { curatedEffortSpec } from "easy/plugin-sdk/curated-models";
+import { curatedEffortSpec } from "player-one/plugin-sdk/curated-models";
 import { describe, expect, it } from "vitest";
 import { registerSingleProviderPlugin } from "../../test/helpers/extensions/plugin-registration.js";
 import { realCatalogue } from "../../test/helpers/models.js";
@@ -44,14 +44,14 @@ describe("amazon-bedrock provider plugin", () => {
     expect(
       provider.resolveDefaultThinkingLevel?.({
         provider: "amazon-bedrock",
-        modelId: "easy-fixture.non-anthropic-model-v1:0",
+        modelId: "player-one-fixture.non-anthropic-model-v1:0",
       } as never),
     ).toBeUndefined();
   });
 
   it("disables prompt caching for non-Anthropic Bedrock models", () => {
     const provider = registerSingleProviderPlugin(amazonBedrockPlugin);
-    const modelId = "easy-fixture-non-anthropic-model";
+    const modelId = "player-one-fixture-non-anthropic-model";
     const wrapped = provider.wrapStreamFn?.({
       provider: "amazon-bedrock",
       modelId,

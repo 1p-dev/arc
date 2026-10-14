@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
-import { easyStatePath, resolveEasyConfigPath } from "../canon/paths.js";
+import { playerOneStatePath, resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "../config/io.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getVaultInstallationProfile } from "../vault/installation-profile.js";
@@ -47,7 +47,7 @@ type MigrationState = {
 /**
  * The narrow view this module needs of a config snapshot.
  *
- * It stays structural rather than binding `EasyConfig` because `fold` is
+ * It stays structural rather than binding `PlayerOneConfig` because `fold` is
  * not a declared key on that type: this module reads and unsets `fold.token`,
  * which the config layer carries as free-form structure. Reading it as a record
  * is what the plugin copy did too; only the two casts below are new, and they
@@ -65,7 +65,7 @@ type ConfigSnapshotForWrite = {
  * The one-shot endpoint migration and the report it leaves behind, held on the
  * process rather than in module scope.
  *
- * Plugin code reaches this module through `easy/plugin-sdk/easy-fold`, which
+ * Plugin code reaches this module through `player-one/plugin-sdk/player-one-fold`, which
  * the plugin loader evaluates in its own graph. Two module scopes would mean
  * two migrations and two reports: the second migration would scrub an already
  * scrubbed config and `.env`, and the report an operator is shown would depend
@@ -80,7 +80,7 @@ type FoldEndpointCredentialState = {
 };
 
 const state = resolveGlobalSingleton<FoldEndpointCredentialState>(
-  Symbol.for("easy.knowledge.fold-endpoint-credentials.state"),
+  Symbol.for("player-one.knowledge.fold-endpoint-credentials.state"),
   () => ({ migrationPromise: null, latestReport: null }),
 );
 
@@ -163,7 +163,7 @@ async function readFoldConfig(): Promise<{
 }> {
   let rawFold: Record<string, unknown> = {};
   try {
-    const parsed = JSON.parse(await readFile(resolveEasyConfigPath(), "utf8")) as Record<string, unknown>;
+    const parsed = JSON.parse(await readFile(resolvePlayerOneConfigPath(), "utf8")) as Record<string, unknown>;
     const value = parsed.fold;
     if (value && typeof value === "object" && !Array.isArray(value)) {
       rawFold = value as Record<string, unknown>;
@@ -285,7 +285,7 @@ async function scrubDotenv(valuesByName: Map<string, Set<string>>): Promise<numb
   if (valuesByName.size === 0) {
     return 0;
   }
-  const pathname = easyStatePath(".env");
+  const pathname = playerOneStatePath(".env");
   let raw: string;
   try {
     raw = await readFile(pathname, "utf8");
@@ -377,7 +377,7 @@ async function migrateConfiguredEndpoints(): Promise<MigrationState> {
   }
 
   const preserveLegacySources =
-    getVaultInstallationProfile({ stateDir: easyStatePath() }).profile === "legacy-compatible";
+    getVaultInstallationProfile({ stateDir: playerOneStatePath() }).profile === "legacy-compatible";
   if (!preserveLegacySources && read.fold.token && defaultUrl) {
     const configId = foldEndpointCredentialId({
       url: defaultUrl,
@@ -457,7 +457,7 @@ export async function resolveFoldEndpointCredential(params: {
   if (resolved) {
     migration.endpoints.set(key, resolved);
   }
-  if (getVaultInstallationProfile({ stateDir: easyStatePath() }).profile !== "legacy-compatible") {
+  if (getVaultInstallationProfile({ stateDir: playerOneStatePath() }).profile !== "legacy-compatible") {
     if (read.fold.token && includeConfigToken) {
       report.configValuesRemoved += await scrubConfigToken({
         config: read.fold,

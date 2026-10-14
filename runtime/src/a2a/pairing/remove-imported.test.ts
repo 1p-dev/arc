@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 function readAgentIds(): string[] {
-  const raw = JSON.parse(fs.readFileSync(path.join(env.directory, "easy.json"), "utf8")) as {
+  const raw = JSON.parse(fs.readFileSync(path.join(env.directory, "1p.json"), "utf8")) as {
     agents?: { list?: Array<{ id?: string }> };
   };
   return (raw.agents?.list ?? []).map((entry) => String(entry.id));
@@ -103,15 +103,15 @@ describe("removeImportedAgent", () => {
    * has to revive it.
    */
   async function withAgentFiles(run: () => Promise<void>): Promise<void> {
-    const previous = process.env.EASY_AGENT_FILES;
-    process.env.EASY_AGENT_FILES = "only";
+    const previous = process.env.PLAYER_ONE_AGENT_FILES;
+    process.env.PLAYER_ONE_AGENT_FILES = "only";
     try {
       await run();
     } finally {
       if (previous === undefined) {
-        delete process.env.EASY_AGENT_FILES;
+        delete process.env.PLAYER_ONE_AGENT_FILES;
       } else {
-        process.env.EASY_AGENT_FILES = previous;
+        process.env.PLAYER_ONE_AGENT_FILES = previous;
       }
     }
   }

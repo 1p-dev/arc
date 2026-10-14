@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
 export type DiagnosticSessionState = "idle" | "processing" | "waiting";
 
@@ -189,19 +189,19 @@ type DiagnosticEventsGlobalState = {
 
 function getDiagnosticEventsState(): DiagnosticEventsGlobalState {
   const globalStore = globalThis as typeof globalThis & {
-    __easyDiagnosticEventsState?: DiagnosticEventsGlobalState;
+    __playerOneDiagnosticEventsState?: DiagnosticEventsGlobalState;
   };
-  if (!globalStore.__easyDiagnosticEventsState) {
-    globalStore.__easyDiagnosticEventsState = {
+  if (!globalStore.__playerOneDiagnosticEventsState) {
+    globalStore.__playerOneDiagnosticEventsState = {
       seq: 0,
       listeners: new Set<(evt: DiagnosticEventPayload) => void>(),
       dispatchDepth: 0,
     };
   }
-  return globalStore.__easyDiagnosticEventsState;
+  return globalStore.__playerOneDiagnosticEventsState;
 }
 
-export function isDiagnosticsEnabled(config?: EasyConfig): boolean {
+export function isDiagnosticsEnabled(config?: PlayerOneConfig): boolean {
   return config?.diagnostics?.enabled === true;
 }
 

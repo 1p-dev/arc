@@ -225,7 +225,7 @@ describe("retryGatewayAuthPersist through the real config transaction", () => {
   const savedEnv: Record<string, string | undefined> = {};
 
   function configPath(): string {
-    return path.join(dir, "openclaw.json");
+    return path.join(dir, "1p.json");
   }
 
   function readConfig(): ConfigDocument {
@@ -242,11 +242,11 @@ describe("retryGatewayAuthPersist through the real config transaction", () => {
   beforeEach(() => {
     resetConfigRuntime();
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "startup-auth-persist-"));
-    for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) {
+    for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) {
       savedEnv[key] = process.env[key];
     }
-    process.env.EASY_STATE_DIR = dir;
-    delete process.env.EASY_CONFIG_PATH;
+    process.env.PLAYER_ONE_STATE_DIR = dir;
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
     fs.writeFileSync(configPath(), `${JSON.stringify({ gateway: { port: 18789 } }, null, 2)}\n`, "utf-8");
   });
 

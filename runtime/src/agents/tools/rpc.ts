@@ -1,11 +1,11 @@
 import * as fs from "fs/promises";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 /**
  * Runtime RPC handlers for per-agent tool configuration.
  *
  * Exposes five methods used by the UI Tools tab on AgentDetail:
  * - `agent.tools.get` -- read stored group + overrides + resolved config
- * - `agent.tools.set` -- write group + overrides, resolve, patch openclaw.json
+ * - `agent.tools.set` -- write group + overrides, resolve, patch 1p.json
  * - `agent.tools.catalogue` -- list groups, profiles and every known tool for
  *   the pickers
  * - `agent.tools.staleName.preview` -- every agent and list carrying one tool
@@ -278,7 +278,7 @@ export function isKnownToolName(name: string): boolean {
  * Groups, profiles and every known tool name, for the Tools tab's pickers.
  *
  * `profiles` was added for #729. The Tools tab's deny picker offered the group
- * template and nothing else, so the core tools an agent gets from its Easy
+ * template and nothing else, so the core tools an agent gets from its Player One
  * profile but from no template -- `memory_search`, the `sessions_*` family,
  * `cron`, `webhook`, `image`; thirteen of them on the coding profile -- were
  * rendered disabled with no message, and could not be blocked at all. The tab
@@ -303,7 +303,7 @@ function handleCatalogue(ctx: GatewayMethodContext): void {
 
 /** One place a tool name was found: which store, and which list in it. */
 type StaleNameOccurrence = {
-  /** `override` is plugin-state.json's toolConfig; `config` is openclaw.json. */
+  /** `override` is plugin-state.json's toolConfig; `config` is 1p.json. */
   store: "override" | "config";
   list: ResolvedPolicyList | StoredPolicyList;
 };
@@ -598,7 +598,7 @@ function sanitiseList(value: unknown): string[] {
 
 async function readAgentEntries(): Promise<Array<Record<string, any>>> {
   try {
-    const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
+    const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
     const config = composeAgentsIntoConfig(JSON.parse(raw));
     const list = config?.agents?.list;
     return Array.isArray(list) ? list : [];
@@ -691,7 +691,7 @@ async function reconcileAgentTools(agentId: string, logger: Logger): Promise<Res
       { label: "agent-tools-reconcile" },
     );
     if (result === SKIP_WRITE && !found) {
-      logger.warn(`agent.tools.set: agent ${agentId} not found in openclaw.json`);
+      logger.warn(`agent.tools.set: agent ${agentId} not found in 1p.json`);
       return {};
     }
     if (unchanged) {
@@ -704,7 +704,7 @@ async function reconcileAgentTools(agentId: string, logger: Logger): Promise<Res
       `agent.tools.set: wrote ${agentId} (${target.profile ?? "no-profile"}, ${(target.allow ?? target.alsoAllow ?? []).length} allow, ${(target.deny ?? []).length} deny)`,
     );
   } catch (err) {
-    logger.warn(`agent.tools.set: failed to write openclaw.json: ${String(err)}`);
+    logger.warn(`agent.tools.set: failed to write 1p.json: ${String(err)}`);
   }
   return target;
 }

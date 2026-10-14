@@ -6,7 +6,7 @@ import {
 import { resolveConfiguredAcpBindingSpecBySessionKey } from "../../acp/persistent-bindings.resolve.js";
 import { resolveConfiguredAcpBindingSpecFromRecord } from "../../acp/persistent-bindings.types.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { ConfiguredBindingResolution, StatefulBindingTargetDescriptor } from "./binding-types.js";
 import type {
   StatefulBindingTargetDriver,
@@ -16,7 +16,7 @@ import type {
 } from "./stateful-target-drivers.js";
 
 function toAcpStatefulBindingTargetDescriptor(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
 }): StatefulBindingTargetDescriptor | null {
   const meta = readAcpSessionEntry(params)?.acp;
@@ -43,7 +43,7 @@ function toAcpStatefulBindingTargetDescriptor(params: {
 }
 
 async function ensureAcpTargetReady(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   bindingResolution: ConfiguredBindingResolution;
 }): Promise<StatefulBindingTargetReadyResult> {
   const configuredBinding = resolveConfiguredAcpBindingSpecFromRecord(params.bindingResolution.record);
@@ -63,7 +63,7 @@ async function ensureAcpTargetReady(params: {
 }
 
 async function ensureAcpTargetSession(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   bindingResolution: ConfiguredBindingResolution;
 }): Promise<StatefulBindingTargetSessionResult> {
   const spec = resolveConfiguredAcpBindingSpecFromRecord(params.bindingResolution.record);
@@ -81,7 +81,7 @@ async function ensureAcpTargetSession(params: {
 }
 
 async function resetAcpTargetInPlace(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   sessionKey: string;
   reason: "new" | "reset";
 }): Promise<StatefulBindingTargetResetResult> {

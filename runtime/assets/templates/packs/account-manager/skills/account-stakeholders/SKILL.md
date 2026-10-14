@@ -2,7 +2,7 @@
 name: account-stakeholders
 parent: account-core
 description: "The craft behind multi-threading: power-mapping past the org chart, what real coverage looks like, and the 48-hour re-thread when a sponsor walks."
-metadata: {"easy": {"emoji": "🕸️", "always": false}}
+metadata: {"player-one": {"emoji": "🕸️", "always": false}}
 disable-model-invocation: true
 ---
 

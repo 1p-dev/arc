@@ -11,14 +11,14 @@ vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceSyncAll: vi.fn(),
 }));
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { workspaceMountActionHandlers } from "../../runtime/src/gateway/server-methods/workspace-mount-actions.js";
 
 describe("workspace mount progress", () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "easy-mount-progress-"));
+    root = await mkdtemp(path.join(tmpdir(), "player-one-mount-progress-"));
     setDbPathForTests(path.join(root, "orchestration.db"));
     mocks.fetch.mockReset();
     vi.stubGlobal("fetch", mocks.fetch);
@@ -54,7 +54,7 @@ describe("workspace mount progress", () => {
       `INSERT INTO workspace_mount_points
        (id, workspaceId, remoteId, remotePath, localSubPath, direction, createdAt)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run("mount-1", "workspace-1", "remote-1", "Easy", "Google Drive", "bisync", now);
+    ).run("mount-1", "workspace-1", "remote-1", "Player One", "Google Drive", "bisync", now);
     db.prepare(
       `INSERT INTO sync_operations
        (id, jobId, remoteId, mountId, direction, status, startedAt, rcloneJobId)

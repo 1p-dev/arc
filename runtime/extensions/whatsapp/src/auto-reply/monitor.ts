@@ -1,17 +1,17 @@
-import { resolveInboundDebounceMs } from "easy/plugin-sdk/channel-inbound";
-import { formatCliCommand } from "easy/plugin-sdk/cli-runtime";
-import { waitForever } from "easy/plugin-sdk/cli-runtime";
-import { hasControlCommand } from "easy/plugin-sdk/command-auth";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import { formatDurationPrecise } from "easy/plugin-sdk/infra-runtime";
-import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
-import { DEFAULT_GROUP_HISTORY_LIMIT } from "easy/plugin-sdk/reply-history";
-import { getReplyFromConfig } from "easy/plugin-sdk/reply-runtime";
-import { resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import { registerUnhandledRejectionHandler } from "easy/plugin-sdk/runtime-env";
-import { getChildLogger } from "easy/plugin-sdk/runtime-env";
-import { defaultRuntime, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import { resolveInboundDebounceMs } from "player-one/plugin-sdk/channel-inbound";
+import { formatCliCommand } from "player-one/plugin-sdk/cli-runtime";
+import { waitForever } from "player-one/plugin-sdk/cli-runtime";
+import { hasControlCommand } from "player-one/plugin-sdk/command-auth";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import { formatDurationPrecise } from "player-one/plugin-sdk/infra-runtime";
+import { enqueueSystemEvent } from "player-one/plugin-sdk/infra-runtime";
+import { DEFAULT_GROUP_HISTORY_LIMIT } from "player-one/plugin-sdk/reply-history";
+import { getReplyFromConfig } from "player-one/plugin-sdk/reply-runtime";
+import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
+import { logVerbose } from "player-one/plugin-sdk/runtime-env";
+import { registerUnhandledRejectionHandler } from "player-one/plugin-sdk/runtime-env";
+import { getChildLogger } from "player-one/plugin-sdk/runtime-env";
+import { defaultRuntime, type RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { resolveWhatsAppAccount, resolveWhatsAppMediaMaxBytes } from "../accounts.js";
 import { setActiveWebListener } from "../active-listener.js";
 import { monitorWebInbox } from "../inbound.js";
@@ -384,7 +384,7 @@ export async function monitorWebChannel(
         healthState: "logged-out",
       });
       runtime.error(
-        `WhatsApp session logged out. Run \`${formatCliCommand("openclaw channels login --channel web")}\` to relink.`,
+        `WhatsApp session logged out. Run \`${formatCliCommand("1p channels login --channel web")}\` to relink.`,
       );
       await closeListener();
       break;
@@ -406,7 +406,7 @@ export async function monitorWebChannel(
         "web reconnect: non-retryable close status; stopping monitor",
       );
       runtime.error(
-        `WhatsApp Web connection closed (status ${statusCode}: session conflict). Resolve conflicting WhatsApp Web sessions, then relink with \`${formatCliCommand("openclaw channels login --channel web")}\`. Stopping web monitoring.`,
+        `WhatsApp Web connection closed (status ${statusCode}: session conflict). Resolve conflicting WhatsApp Web sessions, then relink with \`${formatCliCommand("1p channels login --channel web")}\`. Stopping web monitoring.`,
       );
       await closeListener();
       break;

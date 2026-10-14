@@ -29,7 +29,7 @@
 import { reconcileThinkLevel, resolveThinkingDefaultForModel } from "../auto-reply/thinking.js";
 import { isChainEntryThinkingLevel } from "../canon/chain-entry.js";
 import { resolveThinkingPrecedence, type ThinkingSource } from "../canon/thinking-precedence.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import { modelKey } from "./model-key.js";
 import { configuredThinkingDefaultForModel, type ThinkLevel } from "./model-selection.js";
@@ -45,7 +45,7 @@ export type AttemptThinkingRoute = {
 };
 
 export type AttemptThinkingParams = {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   provider: string;
   model: string;
   catalog?: ModelCatalogEntry[];
@@ -102,7 +102,7 @@ export type AttemptThinking = {
   displacedFromRequested?: true;
 };
 
-function agentThinkingDefault(cfg: EasyConfig, agentId: string | undefined): ThinkLevel | undefined {
+function agentThinkingDefault(cfg: PlayerOneConfig, agentId: string | undefined): ThinkLevel | undefined {
   if (!agentId) {
     return undefined;
   }
@@ -115,7 +115,7 @@ function agentThinkingDefault(cfg: EasyConfig, agentId: string | undefined): Thi
   return typeof level === "string" && isChainEntryThinkingLevel(level) ? level : undefined;
 }
 
-function globalThinkingDefault(cfg: EasyConfig): ThinkLevel | undefined {
+function globalThinkingDefault(cfg: PlayerOneConfig): ThinkLevel | undefined {
   const level = cfg.agents?.defaults?.thinkingDefault;
   return typeof level === "string" && isChainEntryThinkingLevel(level) ? level : undefined;
 }

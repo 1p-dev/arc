@@ -436,8 +436,8 @@ function resolveContainedPath(baseDir: string, target: string, label: string): s
   }
   const resolved = resolvePath(base, trimmed);
   // Spelling-aware, not raw: `base` is derived from the resolver
-  // (`path.dirname(CONFIG_PATH)`, which since 2026-09-02 answers `~/.easy`)
-  // while `target` is PERSISTED and may still carry `~/.openclaw` for the
+  // (`path.dirname(CONFIG_PATH)`, which since 2026-09-02 answers `~/.1p`)
+  // while `target` is PERSISTED and may still carry `~/.1p` for the
   // very same directory. A raw `path.relative` reads that as an escape and
   // the runtime refuses to start -- deploy 93, mai, 2026-09-02. For a base
   // that is not under the config home (a tenant's `/data/state`, an explicit

@@ -212,9 +212,9 @@ describe("hosting tool actions", () => {
     expect(sup.stopApp).toHaveBeenCalledWith(id, expect.anything());
   });
 
-  it("uses Easy Admin directly for public binding, boot reconciliation and teardown", async () => {
-    vi.stubEnv("EASY_ADMIN_API_URL", "https://admin.example");
-    vi.stubEnv("EASY_ADMIN_INSTANCE_TOKEN", "instance-token");
+  it("uses Player One Admin directly for public binding, boot reconciliation and teardown", async () => {
+    vi.stubEnv("PLAYER_ONE_ADMIN_API_URL", "https://admin.example");
+    vi.stubEnv("PLAYER_ONE_ADMIN_INSTANCE_TOKEN", "instance-token");
     let phase: "create" | "reconcile" | "teardown" = "create";
     const calls: Array<{ method: string; path: string; authorization: string | null }> = [];
     const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -269,7 +269,7 @@ describe("hosting tool actions", () => {
       "POST /api/sidecar/bindings",
       // Teardown stops the SITE rather than deleting its binding. Plan quota
       // counts sites, the system binding minted with the site is not deletable
-      // (Easy Admin answers 400 "Stop the site instead"), and the old
+      // (Player One Admin answers 400 "Stop the site instead"), and the old
       // delete-only teardown freed nothing, so every hosted app leaked a site
       // until the tenant hit its plan limit (#188, fixed in 48948409a).
       "POST /api/sidecar/sites/5173/stop",
@@ -277,11 +277,11 @@ describe("hosting tool actions", () => {
     expect(calls.every((call) => call.authorization === "Bearer instance-token")).toBe(true);
   });
 
-  it("never touches Easy Admin for a portless background service, even with it configured", async () => {
-    vi.stubEnv("EASY_ADMIN_API_URL", "https://admin.example");
-    vi.stubEnv("EASY_ADMIN_INSTANCE_TOKEN", "instance-token");
+  it("never touches Player One Admin for a portless background service, even with it configured", async () => {
+    vi.stubEnv("PLAYER_ONE_ADMIN_API_URL", "https://admin.example");
+    vi.stubEnv("PLAYER_ONE_ADMIN_INSTANCE_TOKEN", "instance-token");
     const fetchImpl = vi.fn(async () => {
-      throw new Error("Easy Admin must not be called for a portless service");
+      throw new Error("Player One Admin must not be called for a portless service");
     });
     vi.stubGlobal("fetch", fetchImpl);
     await freshState();

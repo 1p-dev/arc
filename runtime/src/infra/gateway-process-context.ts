@@ -1,4 +1,4 @@
-const GATEWAY_PROCESS_OWNERSHIP_KEY = Symbol.for("openclaw.gatewayProcessOwnership");
+const GATEWAY_PROCESS_OWNERSHIP_KEY = Symbol.for("player-one.gatewayProcessOwnership");
 
 type GatewayProcessOwnershipState = {
   pid: number;

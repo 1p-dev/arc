@@ -3,9 +3,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { SessionStore, resolveStorePath } from "easy/plugin-sdk/config-runtime";
-import { resolveEasyStateDir as getStateDir } from "../../runtime/src/canon/paths.js";
-// The easy-tool-visibility seam died with chunk 23's tool move (23n); the
+import { SessionStore, resolveStorePath } from "player-one/plugin-sdk/config-runtime";
+import { resolvePlayerOneStateDir as getStateDir } from "../../runtime/src/canon/paths.js";
+// The player-one-tool-visibility seam died with chunk 23's tool move (23n); the
 // store under test is the runtime's own module.
 import { getLoadedTools, loadTools } from "../../runtime/src/agents/tools/policy/session-loaded-tools.js";
 
@@ -35,13 +35,13 @@ async function seedSession(agentId: string, sessionKey: string): Promise<void> {
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "session-loaded-tools-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = directory;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
 });
 
 afterEach(() => {
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   fs.rmSync(directory, { recursive: true, force: true });
 });
 

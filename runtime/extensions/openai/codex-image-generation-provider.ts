@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { curatedImageModelIdsForProvider } from "easy/plugin-sdk/curated-models";
+import { curatedImageModelIdsForProvider } from "player-one/plugin-sdk/curated-models";
 import type {
   GeneratedImageAsset,
   ImageGenerationProvider,
   ImageGenerationResult,
-} from "easy/plugin-sdk/image-generation";
-import { deriveCodexAccountId, resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
-import { openaiCodexDefaultModelRef } from "easy/plugin-sdk/provider-models";
+} from "player-one/plugin-sdk/image-generation";
+import { deriveCodexAccountId, resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
+import { openaiCodexDefaultModelRef } from "player-one/plugin-sdk/provider-models";
 
 // Image generation on the ChatGPT subscription, not the paid Images API.
 //

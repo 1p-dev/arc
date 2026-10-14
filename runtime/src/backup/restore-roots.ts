@@ -1,8 +1,8 @@
 // Where a full restore stages and where its files land.
 //
 // The `instance` part carries files under three roots: `state` is
-// `resolveEasyStateDir()`, `home` is `resolveEasyConfigHome()`, and `cfg` is
-// `resolveConfigDir()`, which is the state dir when `EASY_STATE_DIR` is set
+// `resolvePlayerOneStateDir()`, `home` is `resolvePlayerOneConfigHome()`, and `cfg` is
+// `resolveConfigDir()`, which is the state dir when `PLAYER_ONE_STATE_DIR` is set
 // and the config home otherwise. On a Kubernetes tenant the state dir and the
 // config home are two mounts of one volume, and `rename` across mounts fails
 // with EXDEV, so each root stages on itself (`<root>/.restore/<importId>/`) and
@@ -12,7 +12,7 @@
 
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { relativeWithin, resolveEasyConfigHome, resolveEasyStateDir } from "../canon/paths.js";
+import { relativeWithin, resolvePlayerOneConfigHome, resolvePlayerOneStateDir } from "../canon/paths.js";
 import { resolveConfigDir } from "../utils.js";
 import { isSafeRelativePath, type InstanceRoot, type RestoreRoot } from "./full-contracts.js";
 import { RESTORE_DIRNAME } from "./restore-hold-marker.js";
@@ -27,8 +27,8 @@ export interface RestoreRootDirs {
 
 /** The target's roots, from the canon resolvers. */
 export function resolveRestoreRoots(): RestoreRootDirs {
-  const state = resolve(resolveEasyStateDir());
-  const home = resolve(resolveEasyConfigHome());
+  const state = resolve(resolvePlayerOneStateDir());
+  const home = resolve(resolvePlayerOneConfigHome());
   const cfg = resolve(resolveConfigDir()) === state ? "state" : "home";
   return { state, home, cfg };
 }

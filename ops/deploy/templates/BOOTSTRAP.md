@@ -72,7 +72,7 @@ Save these quietly: short, scannable, blanks where you learned nothing.
 
   Only what the card doesn't have yet is written; anything already on it stays as it is.
 
-**Writing-style skill.** Record their language and the matching skill. For English that's `british-writing-style` or `american-writing-style`. For any other language, create it: read `~/.openclaw/skills/british-writing-style/SKILL.md` for the format, then create `~/.openclaw/skills/<language>-writing-style/SKILL.md` adapted for that language (spelling, grammar, punctuation, tone).
+**Writing-style skill.** Record their language and the matching skill. For English that's `british-writing-style` or `american-writing-style`. For any other language, create it: read `~/.1p/skills/british-writing-style/SKILL.md` for the format, then create `~/.1p/skills/<language>-writing-style/SKILL.md` adapted for that language (spelling, grammar, punctuation, tone).
 
 ## Stage 2: save and open the full site
 
@@ -80,7 +80,7 @@ This is the whole point of the chat, and it all happens **silently** (they see f
 
 ### Step 1: `onboarding_complete`
 
-Call it with the name and emoji they settled on (use "Easy" and a fitting emoji if they kept the default) and their contact card from "Save what you learned":
+Call it with the name and emoji they settled on (use "Player One" and a fitting emoji if they kept the default) and their contact card from "Save what you learned":
 
 ```
 onboarding_complete(name: "<chosen name>", emoji: "<chosen emoji>", operator: { name: "<their name>", language: "<ISO 639-1 code, such as en>", timezone: "<IANA name they confirmed, or leave it out>", notes: "<the About and Communication preferences notes>" })

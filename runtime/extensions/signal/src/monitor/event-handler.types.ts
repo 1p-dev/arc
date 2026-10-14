@@ -1,8 +1,8 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { DmPolicy, GroupPolicy, SignalReactionNotificationMode } from "easy/plugin-sdk/config-runtime";
-import type { HistoryEntry } from "easy/plugin-sdk/reply-history";
-import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { DmPolicy, GroupPolicy, SignalReactionNotificationMode } from "player-one/plugin-sdk/config-runtime";
+import type { HistoryEntry } from "player-one/plugin-sdk/reply-history";
+import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import type { SignalSender } from "../identity.js";
 
 export type SignalEnvelope = {
@@ -69,7 +69,7 @@ export type SignalReceivePayload = {
 
 export type SignalEventHandlerDeps = {
   runtime: RuntimeEnv;
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   baseUrl: string;
   account?: string;
   accountUuid?: string;

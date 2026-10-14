@@ -1,8 +1,8 @@
-import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
+import type { PlayerOnePluginApi } from "player-one/plugin-sdk/plugin-runtime";
 
-type TestPluginApiInput = Partial<EasyPluginApi> & Pick<EasyPluginApi, "id" | "name" | "source" | "config" | "runtime">;
+type TestPluginApiInput = Partial<PlayerOnePluginApi> & Pick<PlayerOnePluginApi, "id" | "name" | "source" | "config" | "runtime">;
 
-export function createTestPluginApi(api: TestPluginApiInput): EasyPluginApi {
+export function createTestPluginApi(api: TestPluginApiInput): PlayerOnePluginApi {
   return {
     registrationMode: "full",
     logger: { info() {}, warn() {}, error() {}, debug() {} },

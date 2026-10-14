@@ -4,7 +4,7 @@ import path from "node:path";
 import { getResolvedLoggerSettings } from "./logger.js";
 import { parseLogLine } from "./parse-log-line.js";
 
-const ROLLING_LOG_RE = /^openclaw-\d{4}-\d{2}-\d{2}\.log$/;
+const ROLLING_LOG_RE = /^player-one-\d{4}-\d{2}-\d{2}\.log$/;
 const DEFAULT_MAX_BYTES = 1_000_000;
 const MAX_BYTES = 200_000_000;
 const DEFAULT_MAX_LINES = 500;
@@ -216,7 +216,7 @@ async function probeTimestampAtOrAfter(
 
 /**
  * Locate the end of the half-open range without reading every newer record.
- * Easy JSONL files are append-ordered by timestamp, so a sparse binary
+ * Player One JSONL files are append-ordered by timestamp, so a sparse binary
  * probe followed by a short forward scan can seek a historical upper bound.
  */
 async function findHistoricalReadEnd(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { collectCommandSecretAssignmentsFromSnapshot } from "./command-config.js";
 
 describe("collectCommandSecretAssignmentsFromSnapshot", () => {
@@ -8,12 +8,12 @@ describe("collectCommandSecretAssignmentsFromSnapshot", () => {
       talk: {
         apiKey: { source: "env", provider: "default", id: "TALK_API_KEY" },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const resolvedConfig = {
       talk: {
         apiKey: "talk-key", // pragma: allowlist secret
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const result = collectCommandSecretAssignmentsFromSnapshot({
       sourceConfig,
@@ -36,10 +36,10 @@ describe("collectCommandSecretAssignmentsFromSnapshot", () => {
       talk: {
         apiKey: { source: "env", provider: "default", id: "TALK_API_KEY" },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const resolvedConfig = {
       talk: {},
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     expect(() =>
       collectCommandSecretAssignmentsFromSnapshot({
@@ -62,7 +62,7 @@ describe("collectCommandSecretAssignmentsFromSnapshot", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
     const resolvedConfig = {
       agents: {
         defaults: {
@@ -73,7 +73,7 @@ describe("collectCommandSecretAssignmentsFromSnapshot", () => {
           },
         },
       },
-    } as unknown as EasyConfig;
+    } as unknown as PlayerOneConfig;
 
     const result = collectCommandSecretAssignmentsFromSnapshot({
       sourceConfig,

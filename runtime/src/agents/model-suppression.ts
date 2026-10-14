@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveProviderBuiltInModelSuppression } from "../plugins/provider-runtime.js";
 import { normalizeProviderId } from "./provider-id.js";
 
@@ -9,12 +9,12 @@ import { normalizeProviderId } from "./provider-id.js";
 // to find zero plugins and silently skip every non-bundled provider's
 // suppressBuiltInModel hook. Symptom on k8s tenants: the picker shows
 // pi-ai's full bundled anthropic catalogue (~25 entries) even though
-// easy-models's hooks are registered and ready to suppress. Augment
+// player-one-models's hooks are registered and ready to suppress. Augment
 // already passes config via its caller so it was unaffected.
 function resolveBuiltInModelSuppression(params: {
   provider?: string | null;
   id?: string | null;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }) {
@@ -39,7 +39,7 @@ function resolveBuiltInModelSuppression(params: {
 export function shouldSuppressBuiltInModel(params: {
   provider?: string | null;
   id?: string | null;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }) {
@@ -49,7 +49,7 @@ export function shouldSuppressBuiltInModel(params: {
 export function buildSuppressedBuiltInModelError(params: {
   provider?: string | null;
   id?: string | null;
-  config?: EasyConfig;
+  config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): string | undefined {

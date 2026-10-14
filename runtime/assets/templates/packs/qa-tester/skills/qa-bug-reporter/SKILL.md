@@ -2,7 +2,7 @@
 name: qa-bug-reporter
 parent: qa-core
 description: "Writing the bug that gets fixed — reducing to the essential repro, scoring severity apart from priority, and handing the developer the artifact that locates the fault."
-metadata: {"easy": {"emoji": "🐛", "always": false}}
+metadata: {"player-one": {"emoji": "🐛", "always": false}}
 disable-model-invocation: true
 ---
 

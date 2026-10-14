@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
-import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
-import { resolveCredentialLayout } from "easy/plugin-sdk/state-paths";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "player-one/plugin-sdk/account-id";
+import { resolveCredentialLayout } from "player-one/plugin-sdk/state-paths";
 
 export function sanitizeMatrixPathSegment(value: string): string {
   const cleaned = value

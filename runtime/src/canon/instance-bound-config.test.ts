@@ -21,7 +21,7 @@ import {
 // someone decides whose it is.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SHIPPED_SEED = path.resolve(here, "..", "..", "..", "ops", "deploy", "easy.json");
+const SHIPPED_SEED = path.resolve(here, "..", "..", "..", "ops", "deploy", "1p.json");
 
 type Json = Record<string, unknown>;
 
@@ -54,7 +54,7 @@ let containerEnv: NodeJS.ProcessEnv;
 
 function writeManifest(pluginRoot: string, id: string): void {
   fs.mkdirSync(pluginRoot, { recursive: true });
-  fs.writeFileSync(path.join(pluginRoot, "openclaw.plugin.json"), JSON.stringify({ id }), "utf-8");
+  fs.writeFileSync(path.join(pluginRoot, "1p.plugin.json"), JSON.stringify({ id }), "utf-8");
 }
 
 beforeEach(() => {
@@ -62,7 +62,7 @@ beforeEach(() => {
   // A container image: the managed WhatsApp extension, the bundled extensions
   // whose old roots retired, and the always-allowed ones, all under dist.
   const bundledRoot = path.join(root, "app");
-  for (const id of ["whatsapp", "email", "easy-models", ...ALWAYS_ALLOWED_BUNDLED_EXTENSION_IDS]) {
+  for (const id of ["whatsapp", "email", "player-one-models", ...ALWAYS_ALLOWED_BUNDLED_EXTENSION_IDS]) {
     writeManifest(path.join(bundledRoot, "dist", "extensions", id), id);
   }
   const transforms = path.join(root, "home", "node", "hook-transforms");
@@ -70,9 +70,9 @@ beforeEach(() => {
   fs.writeFileSync(path.join(transforms, "shape.mjs"), "export default (x) => x;\n");
   containerEnv = {
     HOME: path.join(root, "home", "node"),
-    EASY_BUNDLED_PLUGIN_ROOT: bundledRoot,
-    EASY_STATE_DIR: path.join(root, "state"),
-    EASY_GATEWAY_PUBLIC_URL: "https://tenant.example.test",
+    PLAYER_ONE_BUNDLED_PLUGIN_ROOT: bundledRoot,
+    PLAYER_ONE_STATE_DIR: path.join(root, "state"),
+    PLAYER_ONE_GATEWAY_PUBLIC_URL: "https://tenant.example.test",
   };
 });
 
@@ -120,7 +120,7 @@ describe("the instance-bound config canon agrees with the boot seeder", () => {
       plugins: {
         allow: ["team-orchestration", "telegram"],
         load: { paths: ["/app/team-orchestration", "/app/email"] },
-        entries: { "team-orchestration": { enabled: true }, "@alfe.ai/openclaw-google": { enabled: true } },
+        entries: { "team-orchestration": { enabled: true }, "@alfe.ai/player-one-google": { enabled: true } },
         installs: { "team-orchestration": { source: "path", installPath: "/app/team-orchestration" } },
       },
     };
@@ -136,7 +136,7 @@ describe("the instance-bound config canon agrees with the boot seeder", () => {
       tools: { elevated: { enabled: true, allowFrom: { webchat: ["*"] } } },
       plugins: { allow: [], entries: { "team-orchestration": { enabled: true } } },
     };
-    const paths = seededPaths(input, { ...containerEnv, EASY_BUNDLED_PLUGIN_ROOT: bare });
+    const paths = seededPaths(input, { ...containerEnv, PLAYER_ONE_BUNDLED_PLUGIN_ROOT: bare });
     expect(paths).toContain("tools.elevated.enabled");
     expect(unclassified(paths)).toEqual([]);
   });

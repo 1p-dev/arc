@@ -1,9 +1,9 @@
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import type { SpeechProviderPlugin } from "easy/plugin-sdk/core";
-import { createManagedTempDirSync } from "easy/plugin-sdk/infra-runtime";
-import { isVoiceCompatibleAudio } from "easy/plugin-sdk/media-runtime";
-import { edgeTTS, inferEdgeExtension, type SpeechVoiceOption } from "easy/plugin-sdk/speech";
+import type { SpeechProviderPlugin } from "player-one/plugin-sdk/core";
+import { createManagedTempDirSync } from "player-one/plugin-sdk/infra-runtime";
+import { isVoiceCompatibleAudio } from "player-one/plugin-sdk/media-runtime";
+import { edgeTTS, inferEdgeExtension, type SpeechVoiceOption } from "player-one/plugin-sdk/speech";
 import { CHROMIUM_FULL_VERSION, TRUSTED_CLIENT_TOKEN, generateSecMsGecToken } from "node-edge-tts/dist/drm.js";
 
 const DEFAULT_EDGE_OUTPUT_FORMAT = "audio-24khz-48kbitrate-mono-mp3";

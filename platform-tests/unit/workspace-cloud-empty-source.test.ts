@@ -19,7 +19,7 @@ describe("empty cloud-sync source", () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "easy-empty-source-"));
+    root = await mkdtemp(path.join(tmpdir(), "player-one-empty-source-"));
   });
 
   afterEach(async () => {
@@ -55,7 +55,7 @@ describe("empty cloud-sync source", () => {
   });
 
   describe("emptySourceNote", () => {
-    const localFullPath = "/home/node/.openclaw/workspaces/projects/p1/Google Drive/Backlog";
+    const localFullPath = "/home/node/.1p/workspaces/projects/p1/Google Drive/Backlog";
 
     it("warns on a push that had nothing to upload, naming the absolute path", () => {
       const note = emptySourceNote({ direction: "push", localFullPath, hasFiles: false });

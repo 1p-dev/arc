@@ -3,9 +3,9 @@ import path from "node:path";
 import { resolveStateDir } from "../config/paths.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 
-const RAW_STREAM_ENABLED = isTruthyEnvValue(process.env.EASY_RAW_STREAM);
+const RAW_STREAM_ENABLED = isTruthyEnvValue(process.env.PLAYER_ONE_RAW_STREAM);
 const RAW_STREAM_PATH =
-  process.env.EASY_RAW_STREAM_PATH?.trim() || path.join(resolveStateDir(), "logs", "raw-stream.jsonl");
+  process.env.PLAYER_ONE_RAW_STREAM_PATH?.trim() || path.join(resolveStateDir(), "logs", "raw-stream.jsonl");
 
 let rawStreamReady = false;
 

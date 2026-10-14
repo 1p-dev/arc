@@ -19,7 +19,7 @@ export function registerVaultMigrationEntryPointsFromBoot(): () => void {
       await (await import("./import.js")).scanProviderEnvironmentMigration(runtime),
     importProviderEnvironment: async (runtime) =>
       await (await import("./import.js")).importProviderEnvironmentMigration(runtime),
-    scanEasyConfig: async (runtime) => await (await import("./config.js")).scanEasyConfigMigration(runtime),
-    importEasyConfig: async (runtime) => await (await import("./config.js")).importEasyConfigMigration(runtime),
+    scanPlayerOneConfig: async (runtime) => await (await import("./config.js")).scanPlayerOneConfigMigration(runtime),
+    importPlayerOneConfig: async (runtime) => await (await import("./config.js")).importPlayerOneConfigMigration(runtime),
   });
 }

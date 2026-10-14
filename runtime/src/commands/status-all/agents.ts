@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveStorePath, SessionStore } from "../../config/sessions.js";
 import { listGatewayAgentsBasic } from "../../gateway/agent-list.js";
 
@@ -14,7 +14,7 @@ async function fileExists(p: string): Promise<boolean> {
   }
 }
 
-export async function getAgentLocalStatuses(cfg: EasyConfig) {
+export async function getAgentLocalStatuses(cfg: PlayerOneConfig) {
   const agentList = listGatewayAgentsBasic(cfg);
   const now = Date.now();
 

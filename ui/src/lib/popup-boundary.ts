@@ -1,8 +1,8 @@
 /**
  * The box a portalled popup must stay inside, for Radix's `collisionBoundary`.
  *
- * Radix keeps a menu, a submenu or a popover inside the viewport. In the Easy
- * Rider side panel that is not enough: the panel is a 460 px column, and when
+ * Radix keeps a menu, a submenu or a popover inside the viewport. In the Player One
+ * Sidekick side panel that is not enough: the panel is a 460 px column, and when
  * its page is shown inside a wider window (the panel's route in an ordinary
  * browser, the local dev server) a submenu that flips off a menu at the
  * panel's right edge is pushed out past the panel's LEFT edge, over whatever

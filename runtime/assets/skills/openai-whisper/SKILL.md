@@ -6,7 +6,7 @@ tags: [whisper, transcription, stt, speech, audio, offline, local]
 homepage: https://openai.com/research/whisper
 metadata:
   {
-    "easy":
+    "player-one":
       {
         "emoji": "🎤",
         "requires": { "bins": ["whisper"] },

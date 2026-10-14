@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { sessionIndexOnMessage } from "../chat-catalog/session-index.js";
 import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { clearConfigCache } from "../config/config.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
@@ -23,7 +23,7 @@ import { listSessionsPageCooperatively, resolveGatewaySessionStoreTargets } from
  * ends, so an ordinary chat lost it within a turn; a chat with no stored title
  * never had it. The chat catalogue keeps the first message's opening lines
  * (`session_index.firstText`), and the search now reads that column too, in
- * easy.db, with no transcript read.
+ * 1p.db, with no transcript read.
  *
  * Real here: the session store and the chat catalogue (each in a temp state
  * directory), the catalogue's own first-message writer, the title authority and
@@ -37,7 +37,7 @@ const OTHER = "agent:main:aa:other-734";
 
 let tempRoot = "";
 let previousStateDir: string | undefined;
-let cfg: EasyConfig;
+let cfg: PlayerOneConfig;
 
 async function seedChat(params: {
   sessionKey: string;
@@ -90,12 +90,12 @@ beforeEach(() => {
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-list-first-text-"));
   const stateDir = path.join(tempRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
-  setChatCatalogDbPathForTests(path.join(stateDir, "easy.db"));
+  setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
   clearConfigCache();
-  cfg = { session: { mainKey: "main" }, agents: { list: [{ id: AGENT_ID, default: true }] } } as EasyConfig;
+  cfg = { session: { mainKey: "main" }, agents: { list: [{ id: AGENT_ID, default: true }] } } as PlayerOneConfig;
 });
 
 afterEach(() => {
@@ -105,9 +105,9 @@ afterEach(() => {
   closeChatCatalogDbForTests();
   setChatCatalogDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   clearConfigCache();
   fs.rmSync(tempRoot, { recursive: true, force: true });

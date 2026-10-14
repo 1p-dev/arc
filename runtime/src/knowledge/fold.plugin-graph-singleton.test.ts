@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { EASY_CONFIG_PATH_ENV } from "../canon/env-names.js";
+import { PLAYER_ONE_CONFIG_PATH_ENV } from "../canon/env-names.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { FoldClient, getFoldBaseUrl, isFoldConfigured } from "./fold-client.js";
@@ -15,7 +15,7 @@ import { resetFoldSourceCredentialStoreForTests } from "./fold-source-credential
  * across the plugin loader's second graph.
  *
  * The last plugin caller left with `boot/init.ts` (chunk 23) and the
- * easy-fold seam died with it, but the process-global concern outlives the
+ * player-one-fold seam died with it, but the process-global concern outlives the
  * seam route: any future seam that rides into these modules would compile a
  * second copy, so the proof loads the module by path in the loader's jiti.
  * Held in module scope each graph would get its own:
@@ -43,7 +43,7 @@ let pluginGraph: PluginSdkFold;
 let stateDir: string;
 let configPath: string;
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["FOLD_URL", EASY_CONFIG_PATH_ENV.easy, EASY_CONFIG_PATH_ENV.legacy] as const;
+const ENV_KEYS = ["FOLD_URL", PLAYER_ONE_CONFIG_PATH_ENV.easy, PLAYER_ONE_CONFIG_PATH_ENV.legacy] as const;
 
 beforeAll(async () => {
   for (const key of ENV_KEYS) {
@@ -51,13 +51,13 @@ beforeAll(async () => {
     delete process.env[key];
   }
   stateDir = await mkdtemp(path.join(os.tmpdir(), "fold-two-graph-"));
-  configPath = path.join(stateDir, "easy.json");
-  process.env.EASY_CONFIG_PATH = configPath;
+  configPath = path.join(stateDir, "1p.json");
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   await writeFile(configPath, JSON.stringify({ fold: { url: "https://first.example/fold" } }), "utf8");
 
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
@@ -111,7 +111,7 @@ describe("the Fold layer across the plugin loader's second graph", () => {
     // The plugin graph has evaluated the module, so the record exists. Asking
     // for it again must hand back that record rather than build the sentinel.
     const sentinel = { migrationPromise: null, mutationQueue: Promise.resolve(), sentinel: true };
-    const record = resolveGlobalSingleton(Symbol.for("easy.knowledge.fold-source-credentials.state"), () => sentinel);
+    const record = resolveGlobalSingleton(Symbol.for("player-one.knowledge.fold-source-credentials.state"), () => sentinel);
 
     expect(record, "a second graph built its own credential-store state").not.toBe(sentinel);
 
@@ -124,14 +124,14 @@ describe("the Fold layer across the plugin loader's second graph", () => {
 
   it("holds the endpoint migration guard and its report in one record", () => {
     const sentinel = { migrationPromise: null, latestReport: null, sentinel: true };
-    const record = resolveGlobalSingleton(Symbol.for("easy.knowledge.fold-endpoint-credentials.state"), () => sentinel);
+    const record = resolveGlobalSingleton(Symbol.for("player-one.knowledge.fold-endpoint-credentials.state"), () => sentinel);
 
     expect(record, "a second graph built its own endpoint-migration state").not.toBe(sentinel);
   });
 
   it("holds the cached client in one record", () => {
     const sentinel = { client: null, sentinel: true };
-    const record = resolveGlobalSingleton(Symbol.for("easy.knowledge.fold-client.state"), () => sentinel);
+    const record = resolveGlobalSingleton(Symbol.for("player-one.knowledge.fold-client.state"), () => sentinel);
 
     expect(record, "a second graph built its own client cache").not.toBe(sentinel);
   });
@@ -142,7 +142,7 @@ describe("the Fold layer across the plugin loader's second graph", () => {
     // request gate and the credential graph. Its cache is the record the case
     // above reads through both graphs, and it is one per process.
     const sentinel = { configCache: undefined, sentinel: true };
-    const record = resolveGlobalSingleton(Symbol.for("easy.knowledge.fold-endpoint-url.state"), () => sentinel);
+    const record = resolveGlobalSingleton(Symbol.for("player-one.knowledge.fold-endpoint-url.state"), () => sentinel);
 
     expect(record, "a second graph built its own endpoint config cache").not.toBe(sentinel);
     // The URL is what identity is decided on; the sweep interval rides the same

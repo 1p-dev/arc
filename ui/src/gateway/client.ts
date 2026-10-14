@@ -100,7 +100,7 @@ const RESUME_GRACE_MS = 3_000;
  * allow-list by `runtime/src/gateway/server-methods/a2a.person-mode-parity.test.ts`,
  * because the UI cannot import across the wire.
  *
- * Nothing else in the runtime branches on this for client id `easy-control-ui`:
+ * Nothing else in the runtime branches on this for client id `player-one-control-ui`:
  * the two `backend`-specific server paths (backend self-pairing, the gateway
  * runtime session mutations) both also require client id `gateway-client`, and
  * the chat-UI predicate matches this page by ID rather than by mode.
@@ -143,7 +143,7 @@ export class GatewayClient {
   /**
    * HTTP base URL derived from the WebSocket URL — origin only.
    *
-   * Easy auth returns the WS URL with a path (e.g. `wss://host/ws`) because
+   * Player One auth returns the WS URL with a path (e.g. `wss://host/ws`) because
    * Traefik / Ingress route the WebSocket through `/ws` with a stripPrefix
    * middleware. Plugin HTTP routes (`/__avatars__`, `/__jobs__`, `/__files__`,
    * `/__branding__`, `/oauth/*`) are mounted at the origin root, NOT under
@@ -498,7 +498,7 @@ export class GatewayClient {
     let payload: string;
     // The single credential we present this connect, in priority order:
     //   1. a stored per-device token (already paired),
-    //   2. the bootstrap token from Easy login/refresh (first pairing).
+    //   2. the bootstrap token from Player One login/refresh (first pairing).
     // The shared master runtime token is no longer handed to browsers, so there
     // is NO shared fallback. We send exactly ONE field and sign the payload with
     // that same value: the runtime reconstructs the signature from
@@ -526,10 +526,10 @@ export class GatewayClient {
         }
         payload = buildDeviceAuthPayload({
           deviceId: identity.deviceId,
-          // R2: the Easy spelling is what we emit. The runtime accepts the
-          // Easy one indefinitely (protocol/client-info.ts), so a tab still
+          // R2: the Player One spelling is what we emit. The runtime accepts the
+          // Player One one indefinitely (protocol/client-info.ts), so a tab still
           // running the old bundle connects and signs exactly as it did.
-          clientId: "easy-control-ui",
+          clientId: "player-one-control-ui",
           // SIGNED, so it has to be the same literal the connect frame below
           // sends: the runtime rebuilds this payload from the mode it was just
           // handed and verifies the signature against that. The two move
@@ -573,7 +573,7 @@ export class GatewayClient {
       minProtocol: 3,
       maxProtocol: 3,
       client: {
-        id: "easy-control-ui",
+        id: "player-one-control-ui",
         displayName: describeClientName(),
         version: "0.1.0",
         platform: "web",
@@ -603,7 +603,7 @@ export class GatewayClient {
   /**
    * This device was revoked by an operator. Boot it fully: drop the device
    * identity (so a re-login mints a new, un-denylisted deviceId), all device
-   * tokens, and the Easy auth session credentials (so the browser cannot silently
+   * tokens, and the Player One auth session credentials (so the browser cannot silently
    * refresh() back in -- it MUST re-enter its password). Then hand off to the
    * login screen. Triggered both by a DEVICE_REVOKED connect response and by a
    * "device revoked/removed" socket close (the runtime's immediate force-close).
@@ -625,7 +625,7 @@ export class GatewayClient {
 
   /**
    * The browser has no usable credential left and cannot reconnect: either the
-   * Easy auth session was wiped by a restart (the user's "session has expired"),
+   * Player One auth session was wiped by a restart (the user's "session has expired"),
    * or the bootstrap token expired with no valid device token to fall back on
    * (the shared runtime token is retired, so there is no last resort). Stop the
    * reconnect/auto-retry loop and route to login.
@@ -633,7 +633,7 @@ export class GatewayClient {
    * Unlike a revoke, the device was NOT booted out -- it may still be paired
    * server-side -- so we KEEP the device identity + tokens. A re-login mints a
    * fresh bootstrap and the existing pairing is reused rather than orphaned.
-   * Clearing the runtime and Easy auth credentials flips isConfigured() to false, which is
+   * Clearing the runtime and Player One auth credentials flips isConfigured() to false, which is
    * what moves SetupGate off the retrying ConnectingScreen and onto SetupForm.
    */
   private forceLoginNoCredential(): void {
@@ -716,7 +716,7 @@ export class GatewayClient {
       // The device token (if any) was already cleared/degraded above, so the
       // credential in play here is the bootstrap token (last resort -- the
       // shared token is retired). A non-pairing rejection of it means it was
-      // refused: expired, or the Easy auth session was wiped. There is nothing
+      // refused: expired, or the Player One auth session was wiped. There is nothing
       // left to try, so route to login rather than spin in the error/auto-retry
       // loop. A schema-level "invalid connect params" is transient, not a
       // credential failure, so let that one keep retrying.

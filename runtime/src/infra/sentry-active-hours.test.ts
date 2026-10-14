@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { isWithinActiveHours } from "./sentry-active-hours.js";
 
-function cfgWithUserTimezone(userTimezone = "UTC"): EasyConfig {
+function cfgWithUserTimezone(userTimezone = "UTC"): PlayerOneConfig {
   return {
     agents: {
       defaults: {

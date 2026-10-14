@@ -14,9 +14,9 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseFrontmatter as parseSkillFrontmatter, resolveEasyMetadata } from "../agents/skills/frontmatter.js";
+import { parseFrontmatter as parseSkillFrontmatter, resolvePlayerOneMetadata } from "../agents/skills/frontmatter.js";
 import {
-  resolveEasyMetadata as resolveHookMetadata,
+  resolvePlayerOneMetadata as resolveHookMetadata,
   parseFrontmatter as parseHookFrontmatter,
 } from "../hooks/frontmatter.js";
 import {
@@ -55,13 +55,13 @@ const inline = (key: string) =>
   ].join("\n");
 
 describe("the metadata key the canon owns", () => {
-  it("emits Easy and accepts the legacy spelling, in that order", () => {
+  it("emits Player One and accepts the legacy spelling, in that order", () => {
     expect(FRONTMATTER_METADATA_KEY).toBe("easy");
     expect([...LEGACY_FRONTMATTER_METADATA_KEYS]).toEqual(["openclaw"]);
     expect([...FRONTMATTER_METADATA_KEYS]).toEqual(["easy", "openclaw"]);
   });
 
-  it("prefers the Easy block when a file carries both, and answers for neither", () => {
+  it("prefers the Player One block when a file carries both, and answers for neither", () => {
     expect(readFrontmatterMetadataBlock({ easy: { emoji: "A" }, openclaw: { emoji: "B" } })?.emoji).toBe("A");
     expect(readFrontmatterMetadataBlock({ openclaw: { emoji: "B" } })?.emoji).toBe("B");
     // The controls: nothing to read, and a value that is not a block.
@@ -76,18 +76,18 @@ describe("the skill reader, over both shapes the shipped tree uses", () => {
   // would iterate one name twice if a reader lost the other, and pass.
   for (const key of ["easy", "openclaw"]) {
     it(`reads a nested \`${key}:\` block`, () => {
-      const meta = resolveEasyMetadata(parseSkillFrontmatter(nested(key)));
+      const meta = resolvePlayerOneMetadata(parseSkillFrontmatter(nested(key)));
       expect(`${key}: ${meta?.emoji} ${meta?.always}`).toBe(`${key}: 🔍 true`);
     });
 
     it(`reads an inline {"${key}": ...} block`, () => {
-      const meta = resolveEasyMetadata(parseSkillFrontmatter(inline(key)));
+      const meta = resolvePlayerOneMetadata(parseSkillFrontmatter(inline(key)));
       expect(`${key}: ${meta?.emoji} ${meta?.always}`).toBe(`${key}: ⚖️ true`);
     });
   }
 
   it("control: a block under some other key is not ours to read", () => {
-    expect(resolveEasyMetadata(parseSkillFrontmatter(nested("someoneelse")))).toBeUndefined();
+    expect(resolvePlayerOneMetadata(parseSkillFrontmatter(nested("someoneelse")))).toBeUndefined();
   });
 });
 

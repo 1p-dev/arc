@@ -1,6 +1,6 @@
 // The evals live in ../evals and run with this package's vitest, but Node
 // resolves a bare specifier from the IMPORTING file's directory, so a suite in
-// ../evals cannot see `vitest`, `easy-test` or `typescript` at all.
+// ../evals cannot see `vitest`, `player-one-test` or `typescript` at all.
 // Aliasing them one at a time in the config fixes whichever import failed most
 // recently and nothing else; one link fixes the whole class.
 //

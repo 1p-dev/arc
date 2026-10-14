@@ -1,7 +1,7 @@
 import type { ButtonInteraction, ComponentData, StringSelectMenuInteraction } from "@buape/carbon";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { DiscordAccountConfig } from "easy/plugin-sdk/config-runtime";
-import { buildAgentSessionKey } from "easy/plugin-sdk/routing";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { DiscordAccountConfig } from "player-one/plugin-sdk/config-runtime";
+import { buildAgentSessionKey } from "player-one/plugin-sdk/routing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../../../src/infra/system-events.ts";
 import { createAgentComponentButton, createAgentSelectMenu } from "./agent-components.js";
@@ -9,8 +9,8 @@ import { createAgentComponentButton, createAgentSelectMenu } from "./agent-compo
 const readAllowFromStoreMock = vi.hoisted(() => vi.fn());
 const upsertPairingRequestMock = vi.hoisted(() => vi.fn());
 
-vi.mock("easy/plugin-sdk/security-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/security-runtime")>();
+vi.mock("player-one/plugin-sdk/security-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/security-runtime")>();
   return {
     ...actual,
     readStoreAllowFromForDmPolicy: async (params: {
@@ -27,15 +27,15 @@ vi.mock("easy/plugin-sdk/security-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/conversation-runtime")>();
+vi.mock("player-one/plugin-sdk/conversation-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/conversation-runtime")>();
   return {
     ...actual,
     upsertChannelPairingRequest: (...args: unknown[]) => upsertPairingRequestMock(...args),
   };
 });
-vi.mock("easy/plugin-sdk/conversation-runtime.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/conversation-runtime")>();
+vi.mock("player-one/plugin-sdk/conversation-runtime.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("player-one/plugin-sdk/conversation-runtime")>();
   return {
     ...actual,
     upsertChannelPairingRequest: (...args: unknown[]) => upsertPairingRequestMock(...args),
@@ -50,7 +50,7 @@ describe("agent components", () => {
     peer: { kind: "direct", id: "123456789" },
   });
 
-  const createCfg = (): EasyConfig => ({}) as EasyConfig;
+  const createCfg = (): PlayerOneConfig => ({}) as PlayerOneConfig;
 
   const createBaseDmInteraction = (overrides: Record<string, unknown> = {}) => {
     const reply = vi.fn().mockResolvedValue(undefined);
@@ -109,10 +109,10 @@ describe("agent components", () => {
     const code = pairingText.match(/Pairing code:\s*([A-Z2-9]{8})/)?.[1];
     expect(code).toBeDefined();
     // The pairing reply no longer prints a CLI approve command (458edbffa):
-    // approval happens in Easy, so the reply just hands over the code.
+    // approval happens in Player One, so the reply just hands over the code.
     expect(code).toMatch(/^[A-Z2-9]{8}$/);
-    expect(pairingText).toContain("Give this code to the Easy owner");
-    expect(pairingText).not.toContain("openclaw pairing approve");
+    expect(pairingText).toContain("Give this code to the Player One owner");
+    expect(pairingText).not.toContain("1p pairing approve");
     expect(peekSystemEvents(defaultDmSessionKey)).toEqual([]);
     expect(readAllowFromStoreMock).toHaveBeenCalledWith("discord", "default");
   });

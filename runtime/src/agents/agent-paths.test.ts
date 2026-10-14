@@ -3,11 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { withEnv } from "../test-utils/env.js";
-import { resolveEasyCodingAgentDir } from "./agent-paths.js";
+import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 
-describe("resolveEasyCodingAgentDir", () => {
+describe("resolvePlayerOneCodingAgentDir", () => {
   const withTempStateDir = async (run: (stateDir: string) => void) => {
-    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-agent-"));
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-"));
     try {
       run(stateDir);
     } finally {
@@ -19,64 +19,64 @@ describe("resolveEasyCodingAgentDir", () => {
     await withTempStateDir((stateDir) => {
       withEnv(
         {
-          EASY_STATE_DIR: stateDir,
-          EASY_AGENT_DIR: undefined,
+          PLAYER_ONE_STATE_DIR: stateDir,
+          PLAYER_ONE_AGENT_DIR: undefined,
           PI_CODING_AGENT_DIR: undefined,
         },
         () => {
-          const resolved = resolveEasyCodingAgentDir();
+          const resolved = resolvePlayerOneCodingAgentDir();
           expect(resolved).toBe(path.join(stateDir, "agents", "main", "agent"));
         },
       );
     });
   });
 
-  it("honors EASY_AGENT_DIR overrides", async () => {
+  it("honors PLAYER_ONE_AGENT_DIR overrides", async () => {
     await withTempStateDir((stateDir) => {
       const override = path.join(stateDir, "agent");
       withEnv(
         {
-          EASY_STATE_DIR: undefined,
-          EASY_AGENT_DIR: override,
+          PLAYER_ONE_STATE_DIR: undefined,
+          PLAYER_ONE_AGENT_DIR: override,
           PI_CODING_AGENT_DIR: undefined,
         },
         () => {
-          const resolved = resolveEasyCodingAgentDir();
+          const resolved = resolvePlayerOneCodingAgentDir();
           expect(resolved).toBe(path.resolve(override));
         },
       );
     });
   });
 
-  it("honors PI_CODING_AGENT_DIR when EASY_AGENT_DIR is unset", async () => {
+  it("honors PI_CODING_AGENT_DIR when PLAYER_ONE_AGENT_DIR is unset", async () => {
     await withTempStateDir((stateDir) => {
       const override = path.join(stateDir, "pi-agent");
       withEnv(
         {
-          EASY_STATE_DIR: undefined,
-          EASY_AGENT_DIR: undefined,
+          PLAYER_ONE_STATE_DIR: undefined,
+          PLAYER_ONE_AGENT_DIR: undefined,
           PI_CODING_AGENT_DIR: override,
         },
         () => {
-          const resolved = resolveEasyCodingAgentDir();
+          const resolved = resolvePlayerOneCodingAgentDir();
           expect(resolved).toBe(path.resolve(override));
         },
       );
     });
   });
 
-  it("prefers EASY_AGENT_DIR over PI_CODING_AGENT_DIR when both are set", async () => {
+  it("prefers PLAYER_ONE_AGENT_DIR over PI_CODING_AGENT_DIR when both are set", async () => {
     await withTempStateDir((stateDir) => {
       const primaryOverride = path.join(stateDir, "primary-agent");
       const fallbackOverride = path.join(stateDir, "fallback-agent");
       withEnv(
         {
-          EASY_STATE_DIR: undefined,
-          EASY_AGENT_DIR: primaryOverride,
+          PLAYER_ONE_STATE_DIR: undefined,
+          PLAYER_ONE_AGENT_DIR: primaryOverride,
           PI_CODING_AGENT_DIR: fallbackOverride,
         },
         () => {
-          const resolved = resolveEasyCodingAgentDir();
+          const resolved = resolvePlayerOneCodingAgentDir();
           expect(resolved).toBe(path.resolve(primaryOverride));
         },
       );

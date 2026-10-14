@@ -1,11 +1,11 @@
 /**
  * The vault broker control client must be ONE client per process.
  *
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime `broker-control.ts` is
  * evaluated a second time in a graph of its own. That second graph is the
  * production arrangement: boot (`plugin/src/boot/init.ts`) calls
- * `startVaultBrokerControl` through the `easy-flowdown-tools` seam, and so do
+ * `startVaultBrokerControl` through the `player-one-flowdown-tools` seam, and so do
  * the artifact runner, the provider vault runtime, `vault-exec-use` and the two
  * vault tools when they call `getVaultBrokerControl()`.
  *
@@ -25,7 +25,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { getVaultBrokerControl, resetVaultBrokerControlForTests } from "./broker-control.js";
 
-// startVaultBrokerControl left the easy-flowdown-tools seam with chunk 23's
+// startVaultBrokerControl left the player-one-flowdown-tools seam with chunk 23's
 // boot move (runtime boot calls vault/broker-control.ts directly); the proof
 // loads the module by path in the loader's jiti.
 type PluginSdkFlowdownTools = typeof import("./broker-control.js");
@@ -40,7 +40,7 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of the module in its graph.
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
@@ -105,7 +105,7 @@ describe("the vault broker control client is one client per process", () => {
     expect(Object.keys(pluginGraph)).toContain("startVaultBrokerControl");
     expect(Object.keys(pluginGraph)).toContain("resetVaultBrokerControlForTests");
     // The seam itself is GONE (the terminal sweep deleted
-    // easy-flowdown-tools): nothing can reach either through a plugin
+    // player-one-flowdown-tools): nothing can reach either through a plugin
     // surface any more, which is the strongest form of "off the seam".
   });
 });

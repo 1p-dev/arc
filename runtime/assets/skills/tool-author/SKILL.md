@@ -4,7 +4,7 @@ description: "Design, validate and red-team a dynamic tool (alias or HTTP) befor
 tier: core
 tags: [tools, dynamic, author, alias, http, sandbox, custom, wrap, api]
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F6E0️"
     always: false
 ---

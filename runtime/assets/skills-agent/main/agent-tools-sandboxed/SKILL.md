@@ -2,7 +2,7 @@
 name: agent-tools-sandboxed
 description: "Give a SANDBOXED (customer-facing, jailed) agent its external-action tools and keep that toolset healthy over time: register the secret, author, test, target, introduce, VERIFY the jailed agent can actually reach it, then update or retire. Read when an operator says give the support bot a tool to X, the bot cannot call its tool, swap the API key, add or change or remove a tool on this agent, or did that tool actually land for the bot."
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F510"
     always: false
 ---

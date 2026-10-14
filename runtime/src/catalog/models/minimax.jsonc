@@ -178,7 +178,7 @@
     "MiniMax-M2.1-highspeed": "MiniMax-M2.7-highspeed",
     // MiniMax-VL-01 is not served on this endpoint: its supported models are the M3 and M2.x rows
     // (https://platform.minimax.io/docs/api-reference/text-anthropic-api, "Supported Models"). It was the model of
-    // MiniMax's separate image endpoint (API-vlm), which Easy no longer calls, so an image model pinned to it now
+    // MiniMax's separate image endpoint (API-vlm), which Player One no longer calls, so an image model pinned to it now
     // describes images with M3.
     "MiniMax-VL-01": "MiniMax-M3",
   },

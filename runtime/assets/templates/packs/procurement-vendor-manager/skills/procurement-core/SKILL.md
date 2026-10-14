@@ -1,7 +1,7 @@
 ---
 name: procurement-core
 description: "The always-applies sourcing/vendor-management method — propose-first gates, requirements-before-suppliers, weighted apples-to-apples evaluation, TCO discipline, and the router to every branch."
-metadata: {"easy": {"emoji": "📦", "always": false}}
+metadata: {"player-one": {"emoji": "📦", "always": false}}
 disable-model-invocation: true
 ---
 

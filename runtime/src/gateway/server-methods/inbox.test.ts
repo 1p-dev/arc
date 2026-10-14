@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewayRequestContext } from "./types.js";
 
 /**
- * Easy to the harness, end to end in-process (planning/easy-mcp/README.md).
+ * Easy to the harness, end to end in-process (planning/player-one-mcp/README.md).
  *
  * An agent sends with the real outbound pipeline (`runMessageAction`, the
  * `message` tool's own core) through the real `mcp` channel extension, whose
@@ -35,8 +35,8 @@ const { loadConfig } = await import("../../config/config.js");
 const { closeSessionsDb, setSessionsDbPathForTests } = await import("../../config/sessions/sessions-db.js");
 const { resolveAndPersistSessionFile } = await import("../../config/sessions/session-file.js");
 const { ensureSessionTranscriptHeader } = await import("../../config/sessions/transcript.js");
-const { getEasyDb } = await import("../../easy-db/database.js");
-const { closeOrchestrationDb } = await import("../../easy-db/orchestration-store.js");
+const { getPlayerOneDb } = await import("../../player-one-db/database.js");
+const { closeOrchestrationDb } = await import("../../player-one-db/orchestration-store.js");
 const { addChannel, createContact } = await import("../../flowdown/runtime/contacts.js");
 const { runMessageAction } = await import("../../infra/outbound/message-action-runner.js");
 const { buildApiKeyCaller } = await import("../../mcp-server/caller.js");
@@ -216,7 +216,7 @@ beforeEach(async () => {
   );
   setFallbackGatewayContext(createContext());
   const started = createGatewaySessionInputDeliveryService({
-    store: createSessionInputQueueStore(getEasyDb()),
+    store: createSessionInputQueueStore(getPlayerOneDb()),
     logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
     subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
     runFromStoredAuthority: runGatewaySubagentFromSessionInput,

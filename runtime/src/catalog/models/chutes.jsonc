@@ -272,7 +272,7 @@
     "zai-org/GLM-5-TEE": "zai-org/GLM-5.2-TEE",
     "moonshotai/Kimi-K2.5-TEE": "moonshotai/Kimi-K3-TEE",
   },
-  // Easy's old hand-written list named about forty other ids that Chutes has since withdrawn. None has a named
+  // Player One's old hand-written list named about forty other ids that Chutes has since withdrawn. None has a named
   // successor here, and a curated provider's catalogue is its only model source, so pins on them are dropped.
   "removed": [],
   "disabled": [],

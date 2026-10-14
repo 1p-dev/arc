@@ -18,12 +18,12 @@ import type {
 } from "../channels/plugins/types.core.js";
 import type { ChannelPlugin } from "../channels/plugins/types.plugin.js";
 import { getChatChannelMeta } from "../channels/registry.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ReplyToMode } from "../config/types.base.js";
 import { buildOutboundBaseSessionKey } from "../infra/outbound/base-session-key.js";
 import { emptyPluginConfigSchema } from "../plugins/config-schema.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
-import type { EasyPluginApi, EasyPluginConfigSchema } from "../plugins/types.js";
+import type { PlayerOnePluginApi, PlayerOnePluginConfigSchema } from "../plugins/types.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../routing/session-key.js";
 import { readStoreAllowFromForDmPolicy, resolveDmGroupAccessWithLists } from "../security/dm-policy-shared.js";
 import { resolveAllowlistMatchSimple } from "./allow-from.js";
@@ -35,7 +35,7 @@ import { definePluginEntry } from "./plugin-entry.js";
 export type {
   AnyAgentTool,
   MediaUnderstandingProviderPlugin,
-  EasyPluginConfigSchema,
+  PlayerOnePluginConfigSchema,
   ProviderDiscoveryContext,
   ProviderCatalogContext,
   ProviderCatalogResult,
@@ -59,29 +59,29 @@ export type {
   SpeechProviderPlugin,
   ProviderThinkingPolicyContext,
   ProviderWrapStreamFnContext,
-  EasyPluginService,
-  EasyPluginServiceContext,
+  PlayerOnePluginService,
+  PlayerOnePluginServiceContext,
   ProviderAuthContext,
   ProviderAuthDoctorHintContext,
   ProviderAuthMethodNonInteractiveContext,
   ProviderAuthMethod,
   ProviderAuthResult,
-  EasyPluginToolContext,
-  EasyPluginToolFactory,
-  EasyPluginCommandDefinition,
-  EasyPluginDefinition,
+  PlayerOnePluginToolContext,
+  PlayerOnePluginToolFactory,
+  PlayerOnePluginCommandDefinition,
+  PlayerOnePluginDefinition,
   PluginCommandContext,
   PluginLogger,
   PluginInteractiveTelegramHandlerContext,
 } from "../plugins/types.js";
-export type { EasyConfig } from "../config/config.js";
+export type { PlayerOneConfig } from "../config/config.js";
 export { isSecretRef } from "../config/types.secrets.js";
 export type { GatewayRequestHandlerOptions } from "../gateway/server-methods/types.js";
 export type { ChannelOutboundSessionRoute, ChannelMessagingAdapter } from "../channels/plugins/types.core.js";
 export type { ProviderUsageSnapshot, UsageProviderId, UsageWindow } from "../infra/provider-usage.types.js";
 export type { ChannelMessageActionContext } from "../channels/plugins/types.js";
 export type { ChannelPlugin } from "../channels/plugins/types.plugin.js";
-export type { EasyPluginApi } from "../plugins/types.js";
+export type { PlayerOnePluginApi } from "../plugins/types.js";
 export type { PluginRuntime } from "../plugins/runtime/types.js";
 
 export { emptyPluginConfigSchema } from "../plugins/config-schema.js";
@@ -145,7 +145,7 @@ export function stripTargetKindPrefix(raw: string): string {
  * message adapters.
  */
 export function buildChannelOutboundSessionRoute(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   agentId: string;
   channel: string;
   accountId?: string | null;
@@ -179,9 +179,9 @@ type DefineChannelPluginEntryOptions<TPlugin = ChannelPlugin> = {
   name: string;
   description: string;
   plugin: TPlugin;
-  configSchema?: EasyPluginConfigSchema | (() => EasyPluginConfigSchema);
+  configSchema?: PlayerOnePluginConfigSchema | (() => PlayerOnePluginConfigSchema);
   setRuntime?: (runtime: PluginRuntime) => void;
-  registerFull?: (api: EasyPluginApi) => void;
+  registerFull?: (api: PlayerOnePluginApi) => void;
 };
 
 type CreateChannelPluginBaseOptions<TResolvedAccount> = {
@@ -238,7 +238,7 @@ export function defineChannelPluginEntry<TPlugin>({
     name,
     description,
     configSchema,
-    register(api: EasyPluginApi) {
+    register(api: PlayerOnePluginApi) {
       setRuntime?.(api.runtime);
       api.registerChannel({ plugin: plugin as ChannelPlugin });
       if (api.registrationMode !== "full") {
@@ -298,7 +298,7 @@ type ChatChannelThreadingReplyModeOptions<TResolvedAccount> =
   | { topLevelReplyToMode: string }
   | {
       scopedAccountReplyToMode: {
-        resolveAccount: (cfg: EasyConfig, accountId?: string | null) => TResolvedAccount;
+        resolveAccount: (cfg: PlayerOneConfig, accountId?: string | null) => TResolvedAccount;
         resolveReplyToMode: (account: TResolvedAccount, chatType?: string | null) => ReplyToMode | null | undefined;
         fallback?: ReplyToMode;
       };
@@ -517,8 +517,8 @@ export function createChannelPluginBase<TResolvedAccount>(
   } as CreatedChannelPluginBase<TResolvedAccount>;
 }
 
-// One-release aliases of the SDK-exported OpenClaw* names renamed by the
+// One-release aliases of the SDK-exported Player One* names renamed by the
 // identifier pass (operator ruling 2, 2026-09-02, PLAN §4). The measurement
 // found no out-of-repo consumer; belt-and-braces only. They die at the cut
-// with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
+// with the player-one/plugin-sdk specifier (R9). Marker lines are skipped by
 // the rename tool's identifier mode.

@@ -64,7 +64,7 @@ describe("a proof of knowledge of the copied secret", () => {
     const version = Buffer.alloc(4);
     version.writeUInt32BE(4, 0);
     const bytes = Buffer.concat([
-      lp("easy-a2a-pair-proof-transcript"),
+      lp("player-one-a2a-pair-proof-transcript"),
       lp("owner"),
       lp(version),
       lp(Buffer.from(REQUESTER_KEY, "base64url")),
@@ -76,7 +76,7 @@ describe("a proof of knowledge of the copied secret", () => {
     ]);
     expect(a2aPairingProofTranscriptBytes(t).equals(bytes)).toBe(true);
     const k = Buffer.from(
-      crypto.hkdfSync("sha256", Buffer.from(SECRET, "utf8"), Buffer.alloc(0), "easy-a2a-pair-proof-key", 32),
+      crypto.hkdfSync("sha256", Buffer.from(SECRET, "utf8"), Buffer.alloc(0), "player-one-a2a-pair-proof-key", 32),
     );
     const expected = crypto.createHmac("sha256", k).update(bytes).digest("base64url");
     expect(a2aPairingProof({ secret: SECRET, transcript: t })).toBe(expected);
@@ -180,7 +180,7 @@ describe("what a proof cannot be made from, or made of", () => {
     expect(() => a2aPairingProof({ secret: short, transcript: transcript() })).toThrow("a2a_pairing_proof_bad_secret");
     // Even a proof some other build DID make under it is refused here.
     const k = Buffer.from(
-      crypto.hkdfSync("sha256", Buffer.from(short, "utf8"), Buffer.alloc(0), "easy-a2a-pair-proof-key", 32),
+      crypto.hkdfSync("sha256", Buffer.from(short, "utf8"), Buffer.alloc(0), "player-one-a2a-pair-proof-key", 32),
     );
     const forged = crypto
       .createHmac("sha256", k)

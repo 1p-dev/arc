@@ -10,12 +10,12 @@ import { useSiteAssist } from "./SiteAssistContext";
 import { isAdminPath } from "@/lib/admin-routes";
 
 /** Only the dedicated chat surfaces hide the assist button: the homepage
- *  (the main chat), resumed-session routes, and the Easy Rider side panel,
+ *  (the main chat), resumed-session routes, and the Sidekick side panel,
  *  which is a chat with its own header and footer in a 460 px web view.
  *  Everything else shows it -- a page that wants no assist can opt out via
  *  `hidden` on its definition. */
 export function hasInlineChat(pathname: string): boolean {
-  return pathname === "/" || pathname.startsWith("/chat/") || pathname.startsWith("/rider");
+  return pathname === "/" || pathname.startsWith("/chat/") || pathname.startsWith("/sidekick");
 }
 
 export default function SiteAssistButton() {
@@ -79,7 +79,7 @@ export default function SiteAssistButton() {
           launcher is on every page. */}
       {covered && <span aria-hidden className="spin-glow-ring" />}
       {/* The face is a chat bubble wearing Admin's cog: the side chat is the site's own helper, there to set
-          things up (operator, 2026-10-13, in place of the Easy mark). The two icons are the phone tab bar's Chat
+          things up (operator, 2026-10-13, in place of the Player One mark). The two icons are the phone tab bar's Chat
           and Admin, so the launcher says what it opens in the site's own words. The cog sits in a disc of the
           button's colour, which cuts it out of the bubble's corner. z-[1] lifts the face above the ring (z-0):
           in some browsers a masked gradient paints over in-flow content and swallows the button (the composer

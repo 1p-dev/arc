@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import {
   resolveAgentWorkspaceDir as resolveGatewayAgentWorkspaceDir,
@@ -29,7 +29,7 @@ import {
  * keep the distinction visible at every use.
  *
  * Moved out of `plugin/src/agent-workspace.ts` by chunk 13; plugin code
- * reaches it through `easy/plugin-sdk/easy-agent-workspace`.
+ * reaches it through `player-one/plugin-sdk/player-one-agent-workspace`.
  */
 import { assertAgentHasLocalResourcePrincipal } from "../policy/local-resource-principal.js";
 
@@ -40,7 +40,7 @@ type AgentEntry = {
 };
 
 type WorkspaceResolutionOptions = {
-  /** Workspace already resolved by Easy for the current run. */
+  /** Workspace already resolved by Player One for the current run. */
   runtimeWorkspaceDir?: unknown;
   /** Composed runtime config, when the caller already holds it. */
   config?: unknown;
@@ -80,7 +80,7 @@ function composeDiskConfig(raw: string): Record<string, any> {
  *
  * A runtime-resolved workspace is strongest. Otherwise the agent registration
  * is authoritative, including custom and shared paths. The final fallback is
- * delegated to Easy's own resolver so the plugin cannot invent a second
+ * delegated to Player One's own resolver so the plugin cannot invent a second
  * workspace when a registration is missing or incomplete.
  */
 export function resolveAgentWorkspaceDirSync(agentId: string, options: WorkspaceResolutionOptions = {}): string {
@@ -101,14 +101,14 @@ export function resolveAgentWorkspaceDirSync(agentId: string, options: Workspace
 
   let fallbackConfig = asConfig(options.config) ?? {};
   try {
-    const config = composeDiskConfig(fs.readFileSync(resolveEasyConfigPath(), "utf-8"));
+    const config = composeDiskConfig(fs.readFileSync(resolvePlayerOneConfigPath(), "utf-8"));
     fallbackConfig = config;
     const registeredWorkspace = workspaceFromConfig(config, agentId);
     if (registeredWorkspace) {
       return registeredWorkspace;
     }
   } catch {
-    /* fall through to Easy's canonical fallback */
+    /* fall through to Player One's canonical fallback */
   }
 
   return resolveGatewayAgentWorkspaceDir(fallbackConfig as any, agentId);
@@ -131,14 +131,14 @@ export async function resolveAgentWorkspaceDir(
 
   let fallbackConfig = asConfig(options.config) ?? {};
   try {
-    const config = composeDiskConfig(await fsp.readFile(resolveEasyConfigPath(), "utf-8"));
+    const config = composeDiskConfig(await fsp.readFile(resolvePlayerOneConfigPath(), "utf-8"));
     fallbackConfig = config;
     const registeredWorkspace = workspaceFromConfig(config, agentId);
     if (registeredWorkspace) {
       return registeredWorkspace;
     }
   } catch {
-    /* fall through to Easy's canonical fallback */
+    /* fall through to Player One's canonical fallback */
   }
 
   return resolveGatewayAgentWorkspaceDir(fallbackConfig as any, agentId);
@@ -154,9 +154,9 @@ export function resolveDefaultAgentWorkspaceDirSync(config?: unknown): string {
   let resolvedConfig = asConfig(config);
   if (!Array.isArray(resolvedConfig?.agents?.list)) {
     try {
-      resolvedConfig = composeDiskConfig(fs.readFileSync(resolveEasyConfigPath(), "utf-8"));
+      resolvedConfig = composeDiskConfig(fs.readFileSync(resolvePlayerOneConfigPath(), "utf-8"));
     } catch {
-      /* resolve from the supplied config or Easy defaults below */
+      /* resolve from the supplied config or Player One defaults below */
     }
   }
   const agentId = resolveDefaultAgentId(resolvedConfig);
@@ -166,7 +166,7 @@ export function resolveDefaultAgentWorkspaceDirSync(config?: unknown): string {
 /** Read the current composed registration roster and its workspace paths. */
 export async function listConfiguredAgentWorkspaces(): Promise<Array<{ agentId: string; workspaceDir: string }>> {
   try {
-    const config = composeDiskConfig(await fsp.readFile(resolveEasyConfigPath(), "utf-8"));
+    const config = composeDiskConfig(await fsp.readFile(resolvePlayerOneConfigPath(), "utf-8"));
     const list = config?.agents?.list;
     if (!Array.isArray(list)) {
       return [];

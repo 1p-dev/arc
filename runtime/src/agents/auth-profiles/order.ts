@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
@@ -17,7 +17,7 @@ export type AuthProfileEligibility = {
 };
 
 export function resolveAuthProfileEligibility(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
   profileId: string;
@@ -54,7 +54,7 @@ export function resolveAuthProfileEligibility(params: {
 }
 
 export function resolveAuthProfileOrder(params: {
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
   preferredProfile?: string;

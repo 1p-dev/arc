@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import "./test-helpers/fast-coding-tools.js";
-import { createEasyCodingTools } from "./pi-tools.js";
+import { createPlayerOneCodingTools } from "./pi-tools.js";
 
 vi.mock("./channel-tools.js", () => {
   const stubTool = (name: string) => ({
@@ -16,7 +16,7 @@ vi.mock("./channel-tools.js", () => {
 
 describe("owner-only tool gating", () => {
   it("removes owner-only tools for unauthorized senders", () => {
-    const tools = createEasyCodingTools({ senderIsOwner: false });
+    const tools = createPlayerOneCodingTools({ senderIsOwner: false });
     const toolNames = tools.map((tool) => tool.name);
     expect(toolNames).not.toContain("whatsapp_login");
     expect(toolNames).not.toContain("oc_cron");
@@ -25,7 +25,7 @@ describe("owner-only tool gating", () => {
   });
 
   it("keeps owner-only tools for authorized senders", () => {
-    const tools = createEasyCodingTools({ senderIsOwner: true });
+    const tools = createPlayerOneCodingTools({ senderIsOwner: true });
     const toolNames = tools.map((tool) => tool.name);
     expect(toolNames).toContain("whatsapp_login");
     expect(toolNames).toContain("oc_cron");
@@ -34,7 +34,7 @@ describe("owner-only tool gating", () => {
   });
 
   it("defaults to removing owner-only tools when owner status is unknown", () => {
-    const tools = createEasyCodingTools();
+    const tools = createPlayerOneCodingTools();
     const toolNames = tools.map((tool) => tool.name);
     expect(toolNames).not.toContain("whatsapp_login");
     expect(toolNames).not.toContain("oc_cron");

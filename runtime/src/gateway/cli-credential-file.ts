@@ -4,7 +4,7 @@
  * On a bare-metal tenant the config stores `gateway.auth.token` as a vault
  * reference, and a vault reference resolves only through the gateway's own
  * broker session. A CLI started from a plain host shell has neither that nor
- * `EASY_GATEWAY_TOKEN` (the unit's environment is not the login shell's), so
+ * `PLAYER_ONE_GATEWAY_TOKEN` (the unit's environment is not the login shell's), so
  * every gateway command stopped and asked for `--token`.
  *
  * The operator chose (option A) a CLI-readable credential for the service user
@@ -38,8 +38,8 @@
  * local `gateway.auth.token` reference the CLI could not resolve, not for an
  * environment variable. That is what it is (the value the gateway resolved
  * that reference to), and it holds under either precedence: a command
- * resolving with the unit's environment, as `easy gateway status` does, gets
- * EASY_SERVICE_KIND=gateway and so config-first, where an environment token
+ * resolving with the unit's environment, as `1p gateway status` does, gets
+ * PLAYER_ONE_SERVICE_KIND=gateway and so config-first, where an environment token
  * is refused while the configured reference stays unresolved.
  */
 
@@ -103,7 +103,7 @@ export function readCliGatewayCredential(env: NodeJS.ProcessEnv = process.env): 
 /**
  * The environment a CLI client resolves LOCAL gateway credentials from: the
  * given one, with the credential file's token standing in for an unset
- * `EASY_GATEWAY_TOKEN`. Unchanged when the environment already carries a token
+ * `PLAYER_ONE_GATEWAY_TOKEN`. Unchanged when the environment already carries a token
  * or password, inside the gateway process, or when there is no usable file.
  * Never mutates the argument.
  */
@@ -112,7 +112,7 @@ export function withCliGatewayCredential(env: NodeJS.ProcessEnv): NodeJS.Process
     return env;
   }
   const token = readClientCliGatewayCredential(env); // secret-scan-ok: reads the file, not a literal
-  return token ? { ...env, EASY_GATEWAY_TOKEN: token } : env;
+  return token ? { ...env, PLAYER_ONE_GATEWAY_TOKEN: token } : env;
 }
 
 /**

@@ -3,7 +3,7 @@ import { engramToolResult } from "./control-tools.js";
 import { getEngramCoordinator } from "./coordinator.js";
 
 /** Read-only native coordinator diagnostics. Role/tool visibility remains in
- * the general plugin catalogue until Easy owns that catalogue too. */
+ * the general plugin catalogue until Player One owns that catalogue too. */
 export function createEngramStatusTool(): AnyAgentTool {
   return {
     name: "engram_status",

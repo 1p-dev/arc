@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 function createWhatsAppAccountFixture() {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-whatsapp-channel-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-whatsapp-channel-"));
   tempDirs.push(authDir);
   const cfg = {
     channels: {

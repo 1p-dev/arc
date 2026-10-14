@@ -1,5 +1,5 @@
 /**
- * `easy acp` speaks the Agent Client Protocol on stdout, one JSON-RPC frame per
+ * `1p acp` speaks the Agent Client Protocol on stdout, one JSON-RPC frame per
  * line, so anything else the CLI prints there is a corrupt frame (#780): the
  * built-in client logs each such line as a parse error and skips it, and a
  * stricter client could drop the connection. The startup config preflight
@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const snapshot = vi.hoisted(() => ({
   exists: true,
   valid: true,
-  path: "/tmp/easy-acp-stdout-test/openclaw.json",
+  path: "/tmp/player-one-acp-stdout-test/1p.json",
   issues: [],
   legacyIssues: [],
   warnings: [{ path: "plugins.entries.demo", message: "plugin disabled (disabled) but config is present" }],
@@ -38,7 +38,7 @@ vi.mock("../../config/sessions/orphaned-account-scan.js", () => ({
 // vitest. This one prints unconditionally, as the real one does in a terminal.
 vi.mock("../banner.js", () => ({
   emitCliBanner: () => {
-    process.stdout.write("Easy 9.9.9-test (banner)\n");
+    process.stdout.write("Player One 9.9.9-test (banner)\n");
   },
 }));
 
@@ -76,7 +76,7 @@ afterEach(() => {
 
 /** Parse `argv` through a program with the preAction hooks, capturing both streams. */
 async function runCli(argv: string[], build: (program: Command) => void) {
-  const program = new Command().name("easy");
+  const program = new Command().name("1p");
   program.exitOverride();
   build(program);
   registerPreActionHooks(program, "9.9.9-test");
@@ -90,7 +90,7 @@ async function runCli(argv: string[], build: (program: Command) => void) {
     stderr.push(String(chunk));
     return true;
   }) as typeof process.stderr.write);
-  process.argv = ["node", "easy", ...argv];
+  process.argv = ["node", "1p", ...argv];
   try {
     await program.parseAsync(argv, { from: "user" });
   } finally {
@@ -114,7 +114,7 @@ function withAcpBridge(program: Command) {
   client?.action(() => {});
 }
 
-describe("easy acp keeps stdout for protocol frames", () => {
+describe("1p acp keeps stdout for protocol frames", () => {
   it("carries only protocol frames on stdout when a config warning exists", async () => {
     const { stdout, stderr } = await runCli(["acp"], withAcpBridge);
 
@@ -151,7 +151,7 @@ describe("other commands print exactly what they did before", () => {
         .action(() => {});
     });
 
-    expect(stdout).toContain("Easy 9.9.9-test (banner)");
+    expect(stdout).toContain("Player One 9.9.9-test (banner)");
     expect(stdout).toContain("Config warnings");
     expect(stdout).toContain("Channel accounts");
     expect(loggingState.forceConsoleToStderr).toBe(false);

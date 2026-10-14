@@ -1,14 +1,14 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher as ChokidarWatcher } from "chokidar";
-import { resolveEasyBundledSkillsDir } from "../canon/bundled-content-dir.js";
-import { resolveEasyConfigPath, resolveEasyManagedSkillsDir } from "../canon/paths.js";
+import { resolvePlayerOneBundledSkillsDir } from "../canon/bundled-content-dir.js";
+import { resolvePlayerOneConfigPath, resolvePlayerOneManagedSkillsDir } from "../canon/paths.js";
 import { bootTimeSync } from "../infra/boot-profiler.js";
 import { waitForPublishedBootWindowToClear } from "../infra/boot-window.js";
 import { initializeDomainEventBus, registerDomainEventSink } from "../infra/domain-events/bus.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "../infra/domain-events/publishers.js";
 import { createDomainEventStoreSink } from "../infra/domain-events/store.js";
-import type { EasyPluginApi } from "../plugins/types.js";
+import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { createSearchIndexerSink } from "../search/search-indexer.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
@@ -25,7 +25,7 @@ const WATCH_IGNORED: RegExp[] = [/(^|[/\\])\../, /(^|[/\\])node_modules([/\\]|$)
  * Boot state, on a `resolveGlobalSingleton` slot rather than in module scope.
  *
  * The plugin's boot calls `initializePluginEvents` through
- * `easy/plugin-sdk/easy-search`, which the plugin loader compiles in a registry
+ * `player-one/plugin-sdk/player-one-search`, which the plugin loader compiles in a registry
  * of its own: this module is evaluated TWICE, and a module-scoped `initialized`
  * would let the second graph run the whole wiring again -- a second event bus
  * initialisation, a second copy of every sink, every domain event indexed
@@ -51,7 +51,7 @@ type EventsBootState = {
   skillWatchGeneration?: number;
 };
 
-const EVENTS_BOOT_STATE_KEY = Symbol.for("easy.events.plugin-boot");
+const EVENTS_BOOT_STATE_KEY = Symbol.for("player-one.events.plugin-boot");
 
 const state = resolveGlobalSingleton<EventsBootState>(EVENTS_BOOT_STATE_KEY, () => ({
   initialized: false,
@@ -86,7 +86,7 @@ export function resetPluginEventsForTests(): void {
   state.agentConfigWatcher = null;
 }
 
-export function initializePluginEvents(api: Pick<EasyPluginApi, "logger">): void {
+export function initializePluginEvents(api: Pick<PlayerOnePluginApi, "logger">): void {
   if (state.initialized) {
     return;
   }
@@ -141,7 +141,7 @@ function resolveSkillRoots(): string[] {
   const homeDir = process.env.HOME || process.env.USERPROFILE || "";
 
   // Global skills directory
-  roots.add(resolveEasyManagedSkillsDir());
+  roots.add(resolvePlayerOneManagedSkillsDir());
   if (homeDir) {
     roots.add(nodePath.join(homeDir, ".agents", "skills"));
   }
@@ -150,7 +150,7 @@ function resolveSkillRoots(): string[] {
   // this file lived inside the plugin bundle; from the runtime that resolves
   // `runtime/src/skills`, which exists nowhere, and the miss is silent. The
   // canon answers for all three install layouts instead.
-  const extensionDir = resolveEasyBundledSkillsDir();
+  const extensionDir = resolvePlayerOneBundledSkillsDir();
   if (fs.existsSync(extensionDir)) {
     roots.add(extensionDir);
   }
@@ -167,7 +167,7 @@ function resolveSkillRoots(): string[] {
  * then fired change events at it. `deps.wait` is for tests.
  */
 export function scheduleSkillWatchers(
-  logger?: EasyPluginApi["logger"],
+  logger?: PlayerOnePluginApi["logger"],
   deps: { wait?: () => Promise<unknown> } = {},
 ): Promise<void> {
   const generation = (state.skillWatchGeneration ?? 0) + 1;
@@ -183,7 +183,7 @@ export function scheduleSkillWatchers(
   );
 }
 
-function startSkillWatchers(logger?: EasyPluginApi["logger"]): void {
+function startSkillWatchers(logger?: PlayerOnePluginApi["logger"]): void {
   const roots = resolveSkillRoots();
   for (const root of roots) {
     try {
@@ -232,8 +232,8 @@ function startSkillWatchers(logger?: EasyPluginApi["logger"]): void {
 
 const AGENT_CONFIG_DEBOUNCE_MS = 10_000;
 
-function startAgentConfigWatcher(logger?: EasyPluginApi["logger"]): void {
-  const configPath = resolveEasyConfigPath();
+function startAgentConfigWatcher(logger?: PlayerOnePluginApi["logger"]): void {
+  const configPath = resolvePlayerOneConfigPath();
   if (!fs.existsSync(configPath)) {
     return;
   }
@@ -248,7 +248,7 @@ function startAgentConfigWatcher(logger?: EasyPluginApi["logger"]): void {
       }
       state.agentConfigDebounceTimer = setTimeout(() => {
         state.agentConfigDebounceTimer = null;
-        logger?.info?.("[events] openclaw.json changed, emitting agents.updated");
+        logger?.info?.("[events] 1p.json changed, emitting agents.updated");
         emitAgentsUpdated({ action: "config_change" });
       }, AGENT_CONFIG_DEBOUNCE_MS);
     });

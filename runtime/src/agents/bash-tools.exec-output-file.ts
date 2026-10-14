@@ -12,7 +12,7 @@ import { sanitizeBinaryOutput } from "./shell-utils.js";
  * that, such as a Gmail attachment (JSON with base64url `data`), had no way to
  * reach a file. The runtime now writes the stdout it receives from the child
  * to the file, byte for byte. That is the same stream the result would have
- * shown: for a Vault-backed command it is what the `easy-vault` launcher
+ * shown: for a Vault-backed command it is what the `player-one-vault` launcher
  * emits, so it has passed through the launcher exactly as inline output
  * does, and nothing inside the launcher writes the file itself.
  */

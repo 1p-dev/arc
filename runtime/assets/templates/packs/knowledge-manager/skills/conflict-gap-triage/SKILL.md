@@ -2,7 +2,7 @@
 name: conflict-gap-triage
 parent: knowledge-core
 description: "When docs disagree or the answer isn't there: surfacing the conflict against a named source of truth instead of silently breaking the tie, and turning every unanswerable query into a classified, logged gap."
-metadata: {"easy": {"emoji": "⚖️", "always": false}}
+metadata: {"player-one": {"emoji": "⚖️", "always": false}}
 disable-model-invocation: true
 ---
 

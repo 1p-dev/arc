@@ -7,6 +7,6 @@ export {
   KILOCODE_DEFAULT_MODEL_NAME,
   KILOCODE_DEFAULT_MODEL_REF,
   KILOCODE_MODEL_CATALOG,
-} from "easy/plugin-sdk/provider-models";
+} from "player-one/plugin-sdk/provider-models";
 
-export type { KilocodeModelCatalogEntry } from "easy/plugin-sdk/provider-models";
+export type { KilocodeModelCatalogEntry } from "player-one/plugin-sdk/provider-models";

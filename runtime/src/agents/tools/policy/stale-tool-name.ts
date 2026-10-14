@@ -14,7 +14,7 @@
  *
  * The two stores are deliberately separate here. `plugin-state.json` holds the
  * operator override (`toolConfig[agentId]`, group + alsoAllow + deny) and
- * `openclaw.json` holds the RESOLVED config the provisioning sweep writes.
+ * `1p.json` holds the RESOLVED config the provisioning sweep writes.
  * `resolveAgentTools` rebuilds the resolved config from the group template plus
  * the override, so removing a name from the resolved config alone is undone by
  * the next sweep: a caller has to clear both, which is why the find and remove

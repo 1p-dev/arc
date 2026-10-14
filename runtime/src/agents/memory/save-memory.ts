@@ -25,7 +25,7 @@
  *    empty string clears it). Notes follow the resolved skill by
  *    default and may be directed with `scope`:
  *      - "project": next to a project-owned skill's SKILL.md.
- *      - "shared": ~/.openclaw/custom-skills/<skill>/NOTES.md --
+ *      - "shared": ~/.1p/custom-skills/<skill>/NOTES.md --
  *        instance-shared, every agent's loads surface it.
  *      - "agent": <workspace>/skills/<skill>/NOTES.md -- private to the
  *        calling agent's workspace.
@@ -406,7 +406,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         target_slug: {
           type: "string",
           description:
-            "Optional. Memory system slug (for example 'engram' or 'easy-support-kb'). The tool requires effective primary, project, global or retained legacy write access, then returns READ.md, WRITE.md and the root path.",
+            "Optional. Memory system slug (for example 'engram' or 'player-one-support-kb'). The tool requires effective primary, project, global or retained legacy write access, then returns READ.md, WRITE.md and the root path.",
         },
         skill: {
           type: "string",

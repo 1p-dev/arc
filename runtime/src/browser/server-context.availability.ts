@@ -20,13 +20,13 @@ import {
   isChromeCdpReady,
   isChromeReachable,
   isOwnedChromeByCdp,
-  launchEasyChrome,
-  readDurableEasyChromeOwner,
-  resolveEasyUserDataDir,
-  stopDurableEasyChromeOwner,
-  stopEasyChrome,
-  stopUntrackedEasyChrome,
-  type DurableEasyChromeOwner,
+  launchPlayerOneChrome,
+  readDurablePlayerOneChromeOwner,
+  resolvePlayerOneUserDataDir,
+  stopDurablePlayerOneChromeOwner,
+  stopPlayerOneChrome,
+  stopUntrackedPlayerOneChrome,
+  type DurablePlayerOneChromeOwner,
 } from "./chrome.js";
 import type { ResolvedBrowserProfile } from "./config.js";
 import { BrowserProfileUnavailableError, describeManagedUnhealthyBrowser } from "./errors.js";
@@ -118,7 +118,7 @@ export function createProfileAvailability({
     if (existing) {
       return existing;
     }
-    const stopping = stopEasyChrome(running).finally(() => {
+    const stopping = stopPlayerOneChrome(running).finally(() => {
       if (stoppingByRunning.get(running) === stopping) {
         stoppingByRunning.delete(running);
       }
@@ -153,7 +153,7 @@ export function createProfileAvailability({
    * silent. Refuses, naming the pid, when it will not die.
    */
   const stopSilentDurableOwner = async (params: {
-    owner: DurableEasyChromeOwner;
+    owner: DurablePlayerOneChromeOwner;
     userDataDir: string;
     reason: "cdp-ws-unreachable" | "cdp-http-unreachable";
   }): Promise<void> => {
@@ -168,7 +168,7 @@ export function createProfileAvailability({
         `cmdlineVerified=${owner.commandLineVerified} reason=${reason} note=${note}`,
     );
     if (
-      !(await stopDurableEasyChromeOwner({
+      !(await stopDurablePlayerOneChromeOwner({
         owner,
         cdpUrl: profile.cdpUrl,
         userDataDir,
@@ -252,7 +252,7 @@ export function createProfileAvailability({
   };
 
   const waitForCdpReadyAfterLaunch = async (): Promise<void> => {
-    // launchEasyChrome() can return before Chrome is fully ready to serve /json/version + CDP WS.
+    // launchPlayerOneChrome() can return before Chrome is fully ready to serve /json/version + CDP WS.
     // If a follow-up call races ahead, we can hit PortInUseError trying to launch again on the same port.
     const deadlineMs = Date.now() + CDP_READY_AFTER_LAUNCH_WINDOW_MS;
     while (Date.now() < deadlineMs) {
@@ -340,7 +340,7 @@ export function createProfileAvailability({
           return;
         }
       }
-      // Browser control service can restart while a loopback Easy browser is still
+      // Browser control service can restart while a loopback Player One browser is still
       // alive. Give that pre-existing browser one longer probe window before falling
       // back to local executable resolution.
       if (!attachOnly && !remoteCdp && profile.cdpIsLoopback && !profileState.running) {
@@ -351,7 +351,7 @@ export function createProfileAvailability({
             (await isOwnedChromeByCdp({
               cdpUrl: profile.cdpUrl,
               cdpPort: profile.cdpPort,
-              userDataDir: resolveEasyUserDataDir(profile.name, profile.userDataDir),
+              userDataDir: resolvePlayerOneUserDataDir(profile.name, profile.userDataDir),
               timeoutMs: PROFILE_ATTACH_RETRY_TIMEOUT_MS,
               ssrfPolicy: current.resolved.ssrfPolicy,
             })))
@@ -385,8 +385,8 @@ export function createProfileAvailability({
       // the profile over, and every launch then failed with "Failed to start
       // Chrome CDP" for as long as it lived (#847). Before stopping it, the same
       // bounded second look a tracked browser gets (#625).
-      const userDataDir = resolveEasyUserDataDir(profile.name, profile.userDataDir);
-      const durableOwner = readDurableEasyChromeOwner({ cdpPort: profile.cdpPort, userDataDir });
+      const userDataDir = resolvePlayerOneUserDataDir(profile.name, profile.userDataDir);
+      const durableOwner = readDurablePlayerOneChromeOwner({ cdpPort: profile.cdpPort, userDataDir });
       if (durableOwner) {
         if (
           (await isHttpReachable(PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS)) &&
@@ -407,7 +407,7 @@ export function createProfileAvailability({
         `evt=browser.launch profile="${profile.name}" reason=cdp-http-unreachable ` +
           `replacedRunning=${Boolean(previousRunning) || Boolean(durableOwner)}`,
       );
-      const launched = await launchEasyChrome(current.resolved, profile);
+      const launched = await launchPlayerOneChrome(current.resolved, profile);
       attachRunning(launched);
       try {
         await waitForCdpReadyAfterLaunch();
@@ -431,14 +431,14 @@ export function createProfileAvailability({
         await isOwnedChromeByCdp({
           cdpUrl: profile.cdpUrl,
           cdpPort: profile.cdpPort,
-          userDataDir: resolveEasyUserDataDir(profile.name, profile.userDataDir),
+          userDataDir: resolvePlayerOneUserDataDir(profile.name, profile.userDataDir),
           ssrfPolicy: current.resolved.ssrfPolicy,
         })
       ) {
         return;
       }
       throw new BrowserProfileUnavailableError(
-        `Port ${profile.cdpPort} is serving a browser for profile "${profile.name}", but it is not using Easy's managed profile directory. Stop the conflicting browser and retry.`,
+        `Port ${profile.cdpPort} is serving a browser for profile "${profile.name}", but it is not using Player One's managed profile directory. Stop the conflicting browser and retry.`,
       );
     }
 
@@ -473,11 +473,11 @@ export function createProfileAvailability({
       }
       recordReplacedRunning(previousRunning, "cdp-ws-unreachable");
     } else {
-      const userDataDir = resolveEasyUserDataDir(profile.name, profile.userDataDir);
-      const durableOwner = readDurableEasyChromeOwner({ cdpPort: profile.cdpPort, userDataDir });
+      const userDataDir = resolvePlayerOneUserDataDir(profile.name, profile.userDataDir);
+      const durableOwner = readDurablePlayerOneChromeOwner({ cdpPort: profile.cdpPort, userDataDir });
       if (!durableOwner) {
         throw new BrowserProfileUnavailableError(
-          `Port ${profile.cdpPort} is in use for profile "${profile.name}" but not by Easy. ` +
+          `Port ${profile.cdpPort} is in use for profile "${profile.name}" but not by Player One. ` +
             `Run action=reset-profile profile=${profile.name} to kill the process.`,
         );
       }
@@ -492,7 +492,7 @@ export function createProfileAvailability({
     }
 
     log.info(`evt=browser.launch profile="${profile.name}" reason=cdp-ws-unreachable replacedRunning=true`);
-    const relaunched = await launchEasyChrome(current.resolved, profile);
+    const relaunched = await launchPlayerOneChrome(current.resolved, profile);
     attachRunning(relaunched);
 
     if (!(await isReachable(PROFILE_POST_RESTART_WS_TIMEOUT_MS))) {
@@ -525,7 +525,7 @@ export function createProfileAvailability({
     }
     const profileState = getProfileState();
     if (!profileState.running) {
-      return { stopped: await stopUntrackedEasyChrome(state().resolved, profile) };
+      return { stopped: await stopUntrackedPlayerOneChrome(state().resolved, profile) };
     }
     const previousRunning = profileState.running;
     await stopOwnedRunning(previousRunning);

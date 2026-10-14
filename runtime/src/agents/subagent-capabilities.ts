@@ -1,5 +1,5 @@
 import { DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { findSessionEntriesBySessionId, resolveSessionEntryByKey, resolveStorePath } from "../config/sessions.js";
 import { isSubagentSessionKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { getSubagentDepthFromSessionStore } from "./subagent-depth.js";
@@ -93,7 +93,7 @@ function findEntryBySessionId(
 
 function resolveSessionCapabilityEntry(params: {
   sessionKey: string;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   store?: Record<string, SessionCapabilityEntry>;
 }): SessionCapabilityEntry | undefined {
   if (params.store) {
@@ -143,7 +143,7 @@ export function resolveSubagentCapabilities(params: { depth: number; maxSpawnDep
 export function resolveStoredSubagentCapabilities(
   sessionKey: string | undefined | null,
   opts?: {
-    cfg?: EasyConfig;
+    cfg?: PlayerOneConfig;
     store?: Record<string, SessionCapabilityEntry>;
   },
 ) {

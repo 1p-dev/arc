@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { __testing, configureExecApprovalChat } from "../infra/exec-approval-chat.js";
 import { resolveExecApprovalInitiatingSurfaceState } from "../infra/exec-approval-surface.js";
 import { buildExecApprovalPendingToolResult, QUIET_APPROVAL_PENDING_TEXT } from "./bash-tools.exec-host-shared.js";
@@ -9,7 +9,7 @@ import { buildExecApprovalPendingToolResult, QUIET_APPROVAL_PENDING_TEXT } from 
 // the chat was told "Exec approval is required, but chat exec approvals are
 // not enabled on Telegram", and the agent tried to turn them on itself.
 
-function installChatHost(cfg: EasyConfig = {} as EasyConfig): void {
+function installChatHost(cfg: PlayerOneConfig = {} as PlayerOneConfig): void {
   configureExecApprovalChat({
     getConfig: () => cfg,
     channelHasButtons: () => true,
@@ -51,7 +51,7 @@ describe("an approval raised by the operator's own turn on a channel with button
       channel: "telegram",
       accountId: "default",
       senderIsOwner: true,
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
     });
     expect(surface).toMatchObject({ kind: "enabled", chatButtons: true });
 
@@ -66,13 +66,13 @@ describe("an approval raised by the operator's own turn on a channel with button
       channel: "telegram",
       accountId: "default",
       senderIsOwner: false,
-      cfg: {} as EasyConfig,
+      cfg: {} as PlayerOneConfig,
     });
     expect(surface.kind).not.toBe("enabled");
   });
 
   it("is not asked there when execApprovals is turned off", () => {
-    const cfg = { channels: { telegram: { execApprovals: { enabled: false } } } } as unknown as EasyConfig;
+    const cfg = { channels: { telegram: { execApprovals: { enabled: false } } } } as unknown as PlayerOneConfig;
     installChatHost(cfg);
     const surface = resolveExecApprovalInitiatingSurfaceState({
       channel: "telegram",

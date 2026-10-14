@@ -101,15 +101,15 @@ beforeEach(() => {
   resetA2aPairingRateLimitForTests();
   resetA2aPairingDecoysForTests();
   env = createA2aTestEnvironment("a2a-pairing-log-");
-  previousPublicUrl = process.env.EASY_GATEWAY_PUBLIC_URL;
-  process.env.EASY_GATEWAY_PUBLIC_URL = origin;
+  previousPublicUrl = process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = origin;
 });
 
 afterEach(() => {
   if (previousPublicUrl === undefined) {
-    delete process.env.EASY_GATEWAY_PUBLIC_URL;
+    delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
   } else {
-    process.env.EASY_GATEWAY_PUBLIC_URL = previousPublicUrl;
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = previousPublicUrl;
   }
   env.dispose();
 });

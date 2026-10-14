@@ -2,7 +2,7 @@
 name: codex-setup
 description: "Install and set up OpenAI Codex on this instance as a coding harness, in chat through acpx and as the codex CLI: install it, enable the ACP runtime, connect the user's OpenAI or Codex account with their permission, and verify. Triggers: set up or install Codex, use Codex here, connect Codex, enable the Codex coding agent."
 metadata:
-  easy:
+  player-one:
     emoji: "⌁"
 tier: deferred
 tags: [coding, codex, openai, setup, install, acp, acpx, onboarding, harness]
@@ -53,7 +53,7 @@ oc_acpx_setup({ agent: "codex" })
 ```
 
 Idempotently turns on the acpx runtime + `acp` config via the sanctioned writer (never
-hand-edit `openclaw.json`). **Read its `nextStep`** — it says exactly what's left.
+hand-edit `1p.json`). **Read its `nextStep`** — it says exactly what's left.
 A first-time enable needs a runtime restart, which the runtime schedules itself and
 defers while runs are in flight (up to 5 minutes): `backendRegistered: false` means
 "written, waiting for that restart", and ACP spawns fail until it lands. Wait for it
@@ -107,7 +107,7 @@ Drive Codex non-interactively with `codex exec` (the runtime's own backend uses
 - **Default to LIVE STREAMING** for builds/multi-file/long work via **`cli_mirror`**:
 
 ```
-cli_mirror({ command: "cd $HOME/.openclaw/workspaces/main/<app> && codex exec --sandbox workspace-write --skip-git-repo-check --model '<best-openai-coding-model>' 'Build a ... app'" })
+cli_mirror({ command: "cd $HOME/.1p/workspaces/main/<app> && codex exec --sandbox workspace-write --skip-git-repo-check --model '<best-openai-coding-model>' 'Build a ... app'" })
 ```
 
 Or run it through the ACP runtime (`coding-router` → `acp-router`, `agentId: "codex"`),
@@ -119,7 +119,7 @@ with high reasoning applied through a separate ACP session option; operator-over
 
 ## Do not
 
-- **Don't hand-edit `openclaw.json`** — use `oc_acpx_setup`.
+- **Don't hand-edit `1p.json`** — use `oc_acpx_setup`.
 - **Don't connect their account without an explicit yes** this turn.
 - **Don't install acpx** — it's baked. Only the `codex` CLI installs on demand.
 - **Don't expect a non-OpenAI model** — Codex uses its own provider only.

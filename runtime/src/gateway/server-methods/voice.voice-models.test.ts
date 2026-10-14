@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixtureCatalogue } from "../../../test/helpers/models.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 const { getAgentVoiceConfig, listVoiceCredentials, resolveVoiceCredentials, startVoiceSession, state } = vi.hoisted(
   () => ({
@@ -67,7 +67,7 @@ vi.mock("../../voice/tunnel-runtime.js", () => ({
 const { voiceHandlers } = await import("./voice.js");
 
 // The fixture's voice provider, speaking and listening on the same call.
-const VOICE = "easy-fixture-am";
+const VOICE = "player-one-fixture-am";
 
 async function startCall(): Promise<Record<string, unknown>> {
   let ok = false;
@@ -84,7 +84,7 @@ async function startCall(): Promise<Record<string, unknown>> {
   return startVoiceSession.mock.calls.at(-1)?.[0] as Record<string, unknown>;
 }
 
-function withVoiceModels(voiceModels: NonNullable<NonNullable<EasyConfig["agents"]>["defaults"]>["voiceModels"]) {
+function withVoiceModels(voiceModels: NonNullable<NonNullable<PlayerOneConfig["agents"]>["defaults"]>["voiceModels"]) {
   state.cfg = { agents: { defaults: { voiceModels } } };
 }
 

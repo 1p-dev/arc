@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../agents/agent-paths.js", () => ({
-  resolveEasyCodingAgentDir: () => "/test/agent",
+  resolvePlayerOneCodingAgentDir: () => "/test/agent",
 }));
 
 vi.mock("../agents/model-auth.js", () => ({

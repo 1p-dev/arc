@@ -1,9 +1,9 @@
 import type { WebClient as SlackWebClient } from "@slack/web-api";
-import { normalizeHostname } from "easy/plugin-sdk/infra-runtime";
-import type { FetchLike } from "easy/plugin-sdk/media-runtime";
-import { fetchRemoteMedia } from "easy/plugin-sdk/media-runtime";
-import { saveMediaBuffer } from "easy/plugin-sdk/media-runtime";
-import { resolveRequestUrl } from "easy/plugin-sdk/request-url";
+import { normalizeHostname } from "player-one/plugin-sdk/infra-runtime";
+import type { FetchLike } from "player-one/plugin-sdk/media-runtime";
+import { fetchRemoteMedia } from "player-one/plugin-sdk/media-runtime";
+import { saveMediaBuffer } from "player-one/plugin-sdk/media-runtime";
+import { resolveRequestUrl } from "player-one/plugin-sdk/request-url";
 import type { SlackAttachment, SlackFile } from "../types.js";
 
 function isSlackHostname(hostname: string): boolean {

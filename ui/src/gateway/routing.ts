@@ -9,7 +9,7 @@ export {
 } from "./routingDisplay";
 
 // Model Router client API. Routing data lives in the runtime's SQLite store
-// (not openclaw.json), so reads/writes go through the routing.* RPCs -- no
+// (not 1p.json), so reads/writes go through the routing.* RPCs -- no
 // config.patch, no runtime restart, changes apply on the next message.
 
 export type RoutingPredicate = {

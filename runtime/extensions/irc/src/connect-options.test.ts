@@ -9,7 +9,7 @@ describe("buildIrcConnectOptions", () => {
       tls: true,
       nick: "openclaw",
       username: "openclaw",
-      realname: "OpenClaw Bot",
+      realname: "Player One Bot",
       password: "server-pass",
       config: {
         nickserv: {
@@ -32,7 +32,7 @@ describe("buildIrcConnectOptions", () => {
       tls: true,
       nick: "openclaw",
       username: "openclaw",
-      realname: "OpenClaw Bot",
+      realname: "Player One Bot",
       password: "server-pass",
       nickserv: {
         enabled: true,

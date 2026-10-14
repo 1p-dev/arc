@@ -2,11 +2,11 @@
  * The runtime-context block the model reads, and the marker that opens it.
  *
  * The operator's finding of 2026-09-03 was a main agent introducing itself as
- * "connected to Claude, through OpenClaw". The block below is prepended to the
+ * "connected to Claude, through Player One". The block below is prepended to the
  * parent's own turn, so its opening line is one of the few places in a session
- * where the model is told a platform name at all. It now says Easy.
+ * where the model is told a platform name at all. It now says Player One.
  *
- * The pair, not the flip, is what these cases hold: the Easy spelling is the
+ * The pair, not the flip, is what these cases hold: the Player One spelling is the
  * one emitted, and BOTH spellings are still recognised, because a transcript
  * already on disk carries whatever the build of the day emitted and a peer on
  * an older build still emits the old one. A reader taught only the new name
@@ -66,8 +66,8 @@ describe("the marker readers accept the emitted and the legacy spellings", () =>
       expect(`${legacy}: ${hasInternalContextMarker(`${legacy}\nbody`)}`).toBe(`${legacy}: true`);
     }
     // The control: an ordinary turn is not mistaken for a runtime block.
-    expect(hasInternalContextMarker("Easy runtime context")).toBe(false);
-    expect(hasInternalContextMarker("Please summarise the OpenClaw docs")).toBe(false);
+    expect(hasInternalContextMarker("Player One runtime context")).toBe(false);
+    expect(hasInternalContextMarker("Please summarise the Player One docs")).toBe(false);
   });
 
   it("names the legacy spellings the transcripts actually carry", () => {
@@ -75,8 +75,8 @@ describe("the marker readers accept the emitted and the legacy spellings", () =>
     // rather than silently orphaning every stored transcript before the legacy
     // conversion has rewritten them.
     expect([...LEGACY_INTERNAL_CONTEXT_MARKERS]).toEqual([
-      "Easy runtime context (internal):",
-      "OpenClaw runtime context (internal):",
+      "Player One runtime context (internal):",
+      "Player One runtime context (internal):",
     ]);
   });
 });

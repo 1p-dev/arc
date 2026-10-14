@@ -26,8 +26,8 @@ const buildGatewayInstallPlan = vi.fn(async (params: { port: number; token?: str
   programArguments: ["/bin/node", "cli", "gateway", "--port", String(params.port)],
   workingDirectory: process.cwd(),
   environment: {
-    EASY_GATEWAY_PORT: String(params.port),
-    ...(params.token ? { EASY_GATEWAY_TOKEN: params.token } : {}),
+    PLAYER_ONE_GATEWAY_PORT: String(params.port),
+    ...(params.token ? { PLAYER_ONE_GATEWAY_TOKEN: params.token } : {}),
   },
 }));
 
@@ -120,11 +120,11 @@ describe("daemon-cli coverage", () => {
 
   beforeEach(() => {
     daemonProgram = createDaemonProgram();
-    envSnapshot = captureEnv(["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_GATEWAY_PORT", "EASY_PROFILE"]);
-    process.env.EASY_STATE_DIR = "/tmp/openclaw-cli-state";
-    process.env.EASY_CONFIG_PATH = "/tmp/openclaw-cli-state/openclaw.json";
-    delete process.env.EASY_GATEWAY_PORT;
-    delete process.env.EASY_PROFILE;
+    envSnapshot = captureEnv(["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_GATEWAY_PORT", "PLAYER_ONE_PROFILE"]);
+    process.env.PLAYER_ONE_STATE_DIR = "/tmp/player-one-cli-state";
+    process.env.PLAYER_ONE_CONFIG_PATH = "/tmp/player-one-cli-state/1p.json";
+    delete process.env.PLAYER_ONE_GATEWAY_PORT;
+    delete process.env.PLAYER_ONE_PROFILE;
     serviceReadCommand.mockResolvedValue(null);
     resolveGatewayProbeAuthWithSecretInputs.mockClear();
     buildGatewayInstallPlan.mockClear();
@@ -154,10 +154,10 @@ describe("daemon-cli coverage", () => {
     serviceReadCommand.mockResolvedValueOnce({
       programArguments: ["/bin/node", "cli", "gateway", "--port", "19001"],
       environment: {
-        EASY_PROFILE: "dev",
-        EASY_STATE_DIR: "/tmp/openclaw-daemon-state",
-        EASY_CONFIG_PATH: "/tmp/openclaw-daemon-state/openclaw.json",
-        EASY_GATEWAY_PORT: "19001",
+        PLAYER_ONE_PROFILE: "dev",
+        PLAYER_ONE_STATE_DIR: "/tmp/player-one-daemon-state",
+        PLAYER_ONE_CONFIG_PATH: "/tmp/player-one-daemon-state/1p.json",
+        PLAYER_ONE_GATEWAY_PORT: "19001",
       },
       sourcePath: "/tmp/ai.openclaw.gateway.plist",
     });

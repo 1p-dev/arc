@@ -2,7 +2,7 @@
 name: outbound-list
 parent: outbound-core
 description: "Source contacts cross-source, verify to <1% bounce per inbox/day, defang catch-alls with a probe + engagement gate, and dedupe against CRM by email+domain+LinkedIn before send."
-metadata: {"easy": {"emoji": "📋", "always": false}}
+metadata: {"player-one": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,8 +1,8 @@
 import { RequestClient } from "@buape/carbon";
-import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import type { RetryConfig } from "easy/plugin-sdk/infra-runtime";
-import type { RetryRunner } from "easy/plugin-sdk/infra-runtime";
-import { normalizeAccountId } from "easy/plugin-sdk/routing";
+import { loadConfig } from "player-one/plugin-sdk/config-runtime";
+import type { RetryConfig } from "player-one/plugin-sdk/infra-runtime";
+import type { RetryRunner } from "player-one/plugin-sdk/infra-runtime";
+import { normalizeAccountId } from "player-one/plugin-sdk/routing";
 import { mergeDiscordAccountConfig, resolveDiscordAccount, type ResolvedDiscordAccount } from "./accounts.js";
 import { createDiscordRetryRunner } from "./retry.js";
 import { normalizeDiscordToken } from "./token.js";

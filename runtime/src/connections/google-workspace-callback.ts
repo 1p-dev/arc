@@ -266,7 +266,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Google Workspace connected",
-        "The connection is ready in Easy. You can close this tab and return to the chat.",
+        "The connection is ready in Player One. You can close this tab and return to the chat.",
       ),
     };
   }
@@ -276,7 +276,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Connection not completed",
-        "Return to Easy and restart Google Workspace setup from the chat.",
+        "Return to Player One and restart Google Workspace setup from the chat.",
       ),
     };
   }
@@ -295,7 +295,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Connection link expired",
-        "Return to Easy and restart Google Workspace setup from the chat.",
+        "Return to Player One and restart Google Workspace setup from the chat.",
       ),
     };
   }
@@ -305,7 +305,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
       statusCode: 409,
       html: oauthCompletionHtml(
         "Connection is being completed",
-        "Easy is already processing this response. Wait a moment, then return to the chat.",
+        "Player One is already processing this response. Wait a moment, then return to the chat.",
       ),
     };
   }
@@ -324,7 +324,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Connection not completed",
-        "Google Workspace access was not granted. You can close this tab and return to Easy.",
+        "Google Workspace access was not granted. You can close this tab and return to Player One.",
       ),
     };
   }
@@ -344,7 +344,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
       statusCode: 400,
       html: oauthCompletionHtml(
         "Connection not completed",
-        "Google did not return an authorisation code. You can close this tab and retry from Easy.",
+        "Google did not return an authorisation code. You can close this tab and retry from Player One.",
       ),
     };
   }
@@ -378,7 +378,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Google Workspace connected",
-        "The connection is ready in Easy. You can close this tab and return to the chat.",
+        "The connection is ready in Player One. You can close this tab and return to the chat.",
       ),
     };
   } catch (error) {
@@ -399,7 +399,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
           statusCode: 200,
           html: oauthCompletionHtml(
             "Google Workspace connected",
-            "The connection is ready in Easy. You can close this tab and return to the chat.",
+            "The connection is ready in Player One. You can close this tab and return to the chat.",
           ),
         };
       }
@@ -422,7 +422,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Connection not completed",
-        "Return to Easy and restart Google Workspace setup from the chat.",
+        "Return to Player One and restart Google Workspace setup from the chat.",
       ),
     };
   }

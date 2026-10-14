@@ -1,7 +1,7 @@
 /**
  * Upload an image from a URL to Tlon storage.
  */
-import { fetchWithSsrFGuard } from "easy/plugin-sdk/infra-runtime";
+import { fetchWithSsrFGuard } from "player-one/plugin-sdk/infra-runtime";
 import { uploadFile } from "../tlon-api.js";
 import { getDefaultSsrFPolicy } from "./context.js";
 

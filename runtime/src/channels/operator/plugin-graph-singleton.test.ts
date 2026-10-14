@@ -1,13 +1,13 @@
 /**
  * The operator channel's injected state must be ONE set per process.
  *
- * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
+ * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime this registry is
  * evaluated a second time in a graph of its own. That second graph is not
  * hypothetical here -- it is the production arrangement:
  * `channels/operator/setup.ts` installs the config reader, the
  * outbound sender and the three return adapters through the
- * `easy-operator-channel` seam, in the PLUGIN's graph, while the eleven
+ * `player-one-operator-channel` seam, in the PLUGIN's graph, while the eleven
  * `operator.*` core handlers call `askOperator`, `listOperatorRequests` and the
  * action-claim verbs in the runtime's.
  *
@@ -37,7 +37,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
 import { inAppAdapter } from "./adapters/in-app.js";
@@ -56,7 +56,7 @@ import {
 
 type PluginSdkOperatorChannel = typeof import("../../channels/operator/adapters/in-app.js") &
   typeof import("../../channels/operator/registry.js");
-type OrchestrationDbModule = typeof import("../../easy-db/orchestration-store.js");
+type OrchestrationDbModule = typeof import("../../player-one-db/orchestration-store.js");
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -81,7 +81,7 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of the registry in its graph.
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
@@ -102,7 +102,7 @@ beforeAll(async () => {
   // Point both graphs at one file, the way one runtime process has one
   // orchestration.db.
   pluginOrchestrationDb = (await jiti.import(
-    path.join(HERE, "..", "..", "easy-db", "orchestration-store.ts"),
+    path.join(HERE, "..", "..", "player-one-db", "orchestration-store.ts"),
   )) as OrchestrationDbModule;
   const dbPath = path.join(root, "orchestration.db");
   setOrchestrationDbPathForTests(dbPath);

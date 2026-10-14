@@ -14,7 +14,7 @@
  * plugin's answer in a source checkout.
  */
 
-import { easyBundledContentDirCandidates, resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
+import { playerOneBundledContentDirCandidates, resolvePlayerOneBundledContentDir } from "../canon/bundled-content-dir.js";
 import { VERSION_UPDATES_DIRNAME } from "./shipped-notes.js";
 
 type Env = NodeJS.ProcessEnv;
@@ -26,8 +26,8 @@ type Env = NodeJS.ProcessEnv;
  * as a runtime asset). Exported so the layout can be pinned without a real
  * install.
  */
-export function easyShippedUpdatesDirCandidates(packageRoot: string | null, env: Env = process.env): string[] {
-  return easyBundledContentDirCandidates(packageRoot, VERSION_UPDATES_DIRNAME, env);
+export function playerOneShippedUpdatesDirCandidates(packageRoot: string | null, env: Env = process.env): string[] {
+  return playerOneBundledContentDirCandidates(packageRoot, VERSION_UPDATES_DIRNAME, env);
 }
 
 /**
@@ -35,6 +35,6 @@ export function easyShippedUpdatesDirCandidates(packageRoot: string | null, env:
  * directory keeps the shape `listPendingUpdateVersions` already handles (and
  * logs) rather than becoming an exception at a new layer.
  */
-export function resolveEasyShippedUpdatesDir(env: Env = process.env): string {
-  return resolveEasyBundledContentDir(VERSION_UPDATES_DIRNAME, env);
+export function resolvePlayerOneShippedUpdatesDir(env: Env = process.env): string {
+  return resolvePlayerOneBundledContentDir(VERSION_UPDATES_DIRNAME, env);
 }

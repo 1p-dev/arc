@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { clearJobs, getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
 import { listJobsView } from "../../runtime/src/jobs/store/job-views.js";
 import { listMessages } from "../../runtime/src/jobs/store/mailbox.js";
@@ -20,7 +20,7 @@ import type { Job, Run, Task } from "../../runtime/src/orchestration/types.js";
 let dir: string;
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), "easy-job-attention-"));
+  dir = mkdtempSync(join(tmpdir(), "player-one-job-attention-"));
   setDbPathForTests(join(dir, "orchestration.db"));
   await clearJobs();
 });

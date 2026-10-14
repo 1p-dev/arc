@@ -71,7 +71,7 @@ async function openManagedTabWithRunningProfile(params: { fetchMock: ReturnType<
   seedRunningProfileState(state);
   const ctx = createBrowserRouteContext({ getState: () => state });
   const openclaw = ctx.forProfile("openclaw");
-  return await openclaw.openTab(params.url ?? "http://127.0.0.1:3009");
+  return await player-one.openTab(params.url ?? "http://127.0.0.1:3009");
 }
 
 describe("browser server-context tab selection state", () => {
@@ -102,7 +102,7 @@ describe("browser server-context tab selection state", () => {
     const ctx = createBrowserRouteContext({ getState: () => state });
     const openclaw = ctx.forProfile("openclaw");
 
-    const opened = await openclaw.openTab("http://127.0.0.1:8080");
+    const opened = await player-one.openTab("http://127.0.0.1:8080");
     expect(opened.targetId).toBe("CREATED");
     expect(state.profiles.get("openclaw")?.lastTargetId).toBe("CREATED");
     expect(createTargetViaCdp).toHaveBeenCalledWith({
@@ -166,7 +166,7 @@ describe("browser server-context tab selection state", () => {
     const ctx = createBrowserRouteContext({ getState: () => state });
     const openclaw = ctx.forProfile("openclaw");
 
-    const opened = await openclaw.openTab("http://127.0.0.1:3009");
+    const opened = await player-one.openTab("http://127.0.0.1:3009");
     expect(opened.targetId).toBe("NEW");
   });
 
@@ -186,7 +186,7 @@ describe("browser server-context tab selection state", () => {
     const ctx = createBrowserRouteContext({ getState: () => state });
     const openclaw = ctx.forProfile("openclaw");
 
-    const opened = await openclaw.openTab("http://127.0.0.1:3009");
+    const opened = await player-one.openTab("http://127.0.0.1:3009");
     expect(opened.targetId).toBe("NEW");
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/json/close/"), expect.anything());
   });
@@ -224,7 +224,7 @@ describe("browser server-context tab selection state", () => {
     const ctx = createBrowserRouteContext({ getState: () => state });
     const openclaw = ctx.forProfile("openclaw");
 
-    await expect(openclaw.openTab("file:///etc/passwd")).rejects.toBeInstanceOf(InvalidBrowserNavigationUrlError);
+    await expect(player-one.openTab("file:///etc/passwd")).rejects.toBeInstanceOf(InvalidBrowserNavigationUrlError);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

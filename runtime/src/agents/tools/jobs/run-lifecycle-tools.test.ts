@@ -27,7 +27,7 @@ import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../../easy-db/orchestration-store.js";
+} from "../../../player-one-db/orchestration-store.js";
 import { getJob } from "../../../jobs/store/jobs.js";
 import { listRuns } from "../../../jobs/store/runs.js";
 import { createJobListTool } from "./job-list.js";

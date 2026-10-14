@@ -14,7 +14,7 @@
 # the same `ops/deploy/start.sh` entry.
 #
 # Deliberately absent, and why each is irrelevant to a boot rehearsal:
-#   - claw-bin / easy-vault (private, prebuilt binaries): start.sh degrades to a
+#   - claw-bin / player-one-vault (private, prebuilt binaries): start.sh degrades to a
 #     warning when the broker is missing and the runtime boots without it.
 #   - chromium / chrome-headless-shell / playwright, acpx, mcporter, uv: agent
 #     runtime tooling, reached long after readiness.
@@ -28,16 +28,16 @@
 ARG RUNTIME_NODE_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
 ARG BUILD_COMMIT=unknown
 ARG BUILD_VERSION=0.0.0
-ARG EASY_EXTENSIONS=""
+ARG PLAYER_ONE_EXTENSIONS=""
 
 # ============================================
-# Stage 1: Easy extension deps (opt-in) -- verbatim from Dockerfile
+# Stage 1: Player One extension deps (opt-in) -- verbatim from Dockerfile
 # ============================================
 FROM ${RUNTIME_NODE_IMAGE} AS ext-deps
-ARG EASY_EXTENSIONS
+ARG PLAYER_ONE_EXTENSIONS
 COPY runtime/extensions /tmp/extensions
 RUN mkdir -p /out && \
-    for ext in $EASY_EXTENSIONS; do \
+    for ext in $PLAYER_ONE_EXTENSIONS; do \
       if [ -f "/tmp/extensions/$ext/package.json" ]; then \
         mkdir -p "/out/$ext" && \
         cp "/tmp/extensions/$ext/package.json" "/out/$ext/package.json"; \
@@ -45,7 +45,7 @@ RUN mkdir -p /out && \
     done
 
 # ============================================
-# Stage 2: Build Easy from source -- verbatim from Dockerfile, minus typecheck
+# Stage 2: Build Player One from source -- verbatim from Dockerfile, minus typecheck
 # ============================================
 FROM ${RUNTIME_NODE_IMAGE} AS runtime-build
 
@@ -127,23 +127,23 @@ RUN apt-get update && \
       acl procps hostname curl git lsof openssl util-linux passwd \
     && rm -rf /var/lib/apt/lists/*
 
-# Easy runtime assets (compiled gateway + production node_modules).
+# Player One runtime assets (compiled gateway + production node_modules).
 COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
 COPY --from=runtime-assets --chown=node:node /app/dist ./dist
 COPY --from=runtime-assets --chown=node:node /app/package.json .
-COPY --from=runtime-assets --chown=node:node /app/easy.mjs .
-COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .
+COPY --from=runtime-assets --chown=node:node /app/1p.mjs .
+COPY --from=runtime-assets --chown=node:node /app/1p.mjs .
 COPY --from=runtime-assets --chown=node:node /app/assets ./assets
 RUN ln -s /app/dist/extensions /app/extensions \
-    && ln -sf /app/easy.mjs /usr/local/bin/easy \
-    && ln -sf /app/easy.mjs /usr/local/bin/openclaw \
-    && chmod 755 /app/easy.mjs /app/openclaw.mjs
+    && ln -sf /app/1p.mjs /usr/local/bin/player-one \
+    && ln -sf /app/1p.mjs /usr/local/bin/player-one \
+    && chmod 755 /app/1p.mjs /app/1p.mjs
 
-ENV EASY_BUNDLED_PLUGINS_DIR=/app/dist/extensions
+ENV PLAYER_ONE_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
 # The flowdown runtime CLI. (No /app/team-orchestration: the plugin directory
 # is retired. The pre-flight ships with the deploy files below and resolves
-# `easy/plugin-sdk/...` by self-reference through /app/package.json.)
+# `player-one/plugin-sdk/...` by self-reference through /app/package.json.)
 COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
 
 # Deploy files (the real start script).
@@ -151,13 +151,13 @@ COPY --chown=node:node ops/deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
 
 # An empty bundled-plugin root, so the BARE-METAL shape can point
-# OPENCLAW_BUNDLED_PLUGIN_ROOT at a directory carrying no manifests. That is
+# PLAYER_ONE_BUNDLED_PLUGIN_ROOT at a directory carrying no manifests. That is
 # what a bare-metal host actually has (no /app at all), and it is the same
 # fixture the shipped unit spec uses for its bare-metal case
-# (runtime/src/gateway/easy-rename-171-jump.test.ts).
+# (runtime/src/gateway/player-one-rename-171-jump.test.ts).
 RUN mkdir -p /opt/empty-app && chown node:node /opt/empty-app
 
-ENV EASY_STATE_DIR=/data/state
+ENV PLAYER_ONE_STATE_DIR=/data/state
 # NODE_COMPILE_CACHE is deliberately NOT set, matching the production
 # Dockerfile: pointing the V8 compile cache at the state volume cost ~9s of
 # every boot reading it back over a network-backed disk, which is exactly the
@@ -172,12 +172,12 @@ ENV MALLOC_MMAP_THRESHOLD_=131072
 ENV DO_NOT_TRACK=1
 ENV DISABLE_TELEMETRY=1
 ENV DISABLE_ERROR_REPORTING=1
-ENV EASY_TOOLS=/data/state/tools
-ENV TOOLBOX_DIR=${EASY_TOOLS}
-ENV NPM_CONFIG_PREFIX=${EASY_TOOLS}/npm
-ENV NPM_CONFIG_CACHE=${EASY_TOOLS}/npm-cache
-ENV PNPM_HOME=${EASY_TOOLS}/pnpm
-ENV PATH="${EASY_TOOLS}/bin:${EASY_TOOLS}/npm/bin:${PNPM_HOME}/bin:${PNPM_HOME}:${PATH}"
+ENV PLAYER_ONE_TOOLS=/data/state/tools
+ENV TOOLBOX_DIR=${PLAYER_ONE_TOOLS}
+ENV NPM_CONFIG_PREFIX=${PLAYER_ONE_TOOLS}/npm
+ENV NPM_CONFIG_CACHE=${PLAYER_ONE_TOOLS}/npm-cache
+ENV PNPM_HOME=${PLAYER_ONE_TOOLS}/pnpm
+ENV PATH="${PLAYER_ONE_TOOLS}/bin:${PLAYER_ONE_TOOLS}/npm/bin:${PNPM_HOME}/bin:${PNPM_HOME}:${PATH}"
 ENV FLOWDOWN_CLI_PATH=/app/flowdown/runtime/cli/flowdown.mjs
 
 RUN mkdir -p /app/node_modules/.cache/jiti \

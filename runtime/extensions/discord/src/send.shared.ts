@@ -9,14 +9,14 @@ import {
 import { PollLayoutType } from "discord-api-types/payloads/v10";
 import type { RESTAPIPoll } from "discord-api-types/rest/v10";
 import { Routes, type APIChannel, type APIEmbed } from "discord-api-types/v10";
-import { loadConfig, type EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type { RetryRunner } from "easy/plugin-sdk/infra-runtime";
-import { buildOutboundMediaLoadOptions } from "easy/plugin-sdk/media-runtime";
-import { extensionForMime } from "easy/plugin-sdk/media-runtime";
-import { normalizePollDurationHours, normalizePollInput, type PollInput } from "easy/plugin-sdk/media-runtime";
-import { resolveTextChunksWithFallback } from "easy/plugin-sdk/reply-payload";
-import type { ChunkMode } from "easy/plugin-sdk/reply-runtime";
-import { loadWebMedia } from "easy/plugin-sdk/web-media";
+import { loadConfig, type PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import type { RetryRunner } from "player-one/plugin-sdk/infra-runtime";
+import { buildOutboundMediaLoadOptions } from "player-one/plugin-sdk/media-runtime";
+import { extensionForMime } from "player-one/plugin-sdk/media-runtime";
+import { normalizePollDurationHours, normalizePollInput, type PollInput } from "player-one/plugin-sdk/media-runtime";
+import { resolveTextChunksWithFallback } from "player-one/plugin-sdk/reply-payload";
+import type { ChunkMode } from "player-one/plugin-sdk/reply-runtime";
+import { loadWebMedia } from "player-one/plugin-sdk/web-media";
 import { resolveDiscordAccount } from "./accounts.js";
 import { chunkDiscordTextWithMode } from "./chunk.js";
 import { createDiscordClient, resolveDiscordRest } from "./client.js";
@@ -80,7 +80,7 @@ function parseRecipient(raw: string): DiscordRecipient {
 export async function parseAndResolveRecipient(
   raw: string,
   accountId?: string,
-  cfg?: EasyConfig,
+  cfg?: PlayerOneConfig,
 ): Promise<DiscordRecipient> {
   const resolvedCfg = cfg ?? loadConfig();
   const accountInfo = resolveDiscordAccount({ cfg: resolvedCfg, accountId });

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 
 export const DEFAULT_DDG_SAFE_SEARCH = "moderate";
 
@@ -11,7 +11,7 @@ type DdgPluginConfig = {
   };
 };
 
-export function resolveDdgWebSearchConfig(config?: EasyConfig): DdgPluginConfig["webSearch"] | undefined {
+export function resolveDdgWebSearchConfig(config?: PlayerOneConfig): DdgPluginConfig["webSearch"] | undefined {
   const pluginConfig = config?.plugins?.entries?.duckduckgo?.config as DdgPluginConfig | undefined;
   const webSearch = pluginConfig?.webSearch;
   if (webSearch && typeof webSearch === "object" && !Array.isArray(webSearch)) {
@@ -20,7 +20,7 @@ export function resolveDdgWebSearchConfig(config?: EasyConfig): DdgPluginConfig[
   return undefined;
 }
 
-export function resolveDdgRegion(config?: EasyConfig): string | undefined {
+export function resolveDdgRegion(config?: PlayerOneConfig): string | undefined {
   const region = resolveDdgWebSearchConfig(config)?.region;
   if (typeof region !== "string") {
     return undefined;
@@ -29,7 +29,7 @@ export function resolveDdgRegion(config?: EasyConfig): string | undefined {
   return trimmed || undefined;
 }
 
-export function resolveDdgSafeSearch(config?: EasyConfig): DdgSafeSearch {
+export function resolveDdgSafeSearch(config?: PlayerOneConfig): DdgSafeSearch {
   const safeSearch = resolveDdgWebSearchConfig(config)?.safeSearch;
   const normalized = typeof safeSearch === "string" ? safeSearch.trim().toLowerCase() : "";
   if (normalized === "strict" || normalized === "off") {

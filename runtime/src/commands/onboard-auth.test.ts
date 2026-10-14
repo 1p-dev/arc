@@ -14,7 +14,7 @@ import { applySyntheticConfig } from "../../extensions/synthetic/onboard.js";
 import { applyXaiConfig, applyXaiProviderConfig } from "../../extensions/xai/onboard.js";
 import { applyZaiConfig, applyZaiProviderConfig } from "../../extensions/zai/onboard.js";
 import { realCatalogue } from "../../test/helpers/models.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { ModelApi } from "../config/types.models.js";
 import { applyAuthProfileConfig } from "../plugins/provider-auth-helpers.js";
@@ -29,14 +29,14 @@ type StoredOAuthCredentials = OAuthCredentials & {
   oauthRef?: { source: string; provider: string; id: string };
 };
 
-const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
-process.env.EASY_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 afterAll(() => {
   if (previousSingleStore === undefined) {
-    delete process.env.EASY_AUTH_SINGLE_STORE;
+    delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
   } else {
-    process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = previousSingleStore;
   }
 });
 
@@ -47,7 +47,7 @@ function createLegacyProviderConfig(params: {
   modelName?: string;
   baseUrl?: string;
   apiKey?: string;
-}): EasyConfig {
+}): PlayerOneConfig {
   return {
     models: {
       providers: {
@@ -69,7 +69,7 @@ function createLegacyProviderConfig(params: {
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 const EXPECTED_FALLBACKS = ["anthropic/claude-opus-4-5"] as const;
@@ -103,10 +103,10 @@ function expectAliasPreserved(cfg: ReturnType<typeof applyOpenrouterProviderConf
 
 describe("writeOAuthCredentials", () => {
   const lifecycle = createAuthTestLifecycle([
-    "EASY_STATE_DIR",
-    "EASY_AGENT_DIR",
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_AGENT_DIR",
     "PI_CODING_AGENT_DIR",
-    "EASY_OAUTH_DIR",
+    "PLAYER_ONE_OAUTH_DIR",
   ]);
 
   let tempStateDir: string;
@@ -116,8 +116,8 @@ describe("writeOAuthCredentials", () => {
     await lifecycle.cleanup();
   });
 
-  it("writes auth-profiles.json under EASY_AGENT_DIR when set", async () => {
-    const env = await setupAuthTestEnv("easy-oauth-");
+  it("writes auth-profiles.json under PLAYER_ONE_AGENT_DIR when set", async () => {
+    const env = await setupAuthTestEnv("player-one-oauth-");
     lifecycle.setStateDir(env.stateDir);
 
     const creds = {
@@ -143,8 +143,8 @@ describe("writeOAuthCredentials", () => {
   });
 
   it("writes OAuth credentials to all sibling agent dirs when syncSiblingAgents=true", async () => {
-    tempStateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-oauth-sync-"));
-    process.env.EASY_STATE_DIR = tempStateDir;
+    tempStateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-oauth-sync-"));
+    process.env.PLAYER_ONE_STATE_DIR = tempStateDir;
 
     const mainAgentDir = path.join(tempStateDir, "agents", "main", "agent");
     const kidAgentDir = path.join(tempStateDir, "agents", "kid", "agent");
@@ -153,7 +153,7 @@ describe("writeOAuthCredentials", () => {
     await fs.mkdir(kidAgentDir, { recursive: true });
     await fs.mkdir(workerAgentDir, { recursive: true });
 
-    process.env.EASY_AGENT_DIR = kidAgentDir;
+    process.env.PLAYER_ONE_AGENT_DIR = kidAgentDir;
     process.env.PI_CODING_AGENT_DIR = kidAgentDir;
 
     const creds = {
@@ -180,15 +180,15 @@ describe("writeOAuthCredentials", () => {
   });
 
   it("writes OAuth credentials only to target dir by default", async () => {
-    tempStateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-oauth-nosync-"));
-    process.env.EASY_STATE_DIR = tempStateDir;
+    tempStateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-oauth-nosync-"));
+    process.env.PLAYER_ONE_STATE_DIR = tempStateDir;
 
     const mainAgentDir = path.join(tempStateDir, "agents", "main", "agent");
     const kidAgentDir = path.join(tempStateDir, "agents", "kid", "agent");
     await fs.mkdir(mainAgentDir, { recursive: true });
     await fs.mkdir(kidAgentDir, { recursive: true });
 
-    process.env.EASY_AGENT_DIR = kidAgentDir;
+    process.env.PLAYER_ONE_AGENT_DIR = kidAgentDir;
     process.env.PI_CODING_AGENT_DIR = kidAgentDir;
 
     const creds = {
@@ -212,11 +212,11 @@ describe("writeOAuthCredentials", () => {
     await expect(fs.readFile(authProfilePathFor(mainAgentDir), "utf8")).rejects.toThrow();
   });
 
-  it("syncs siblings from explicit agentDir outside EASY_STATE_DIR", async () => {
-    tempStateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-oauth-external-"));
-    process.env.EASY_STATE_DIR = tempStateDir;
+  it("syncs siblings from explicit agentDir outside PLAYER_ONE_STATE_DIR", async () => {
+    tempStateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-oauth-external-"));
+    process.env.PLAYER_ONE_STATE_DIR = tempStateDir;
 
-    // Create standard-layout agents tree *outside* EASY_STATE_DIR
+    // Create standard-layout agents tree *outside* PLAYER_ONE_STATE_DIR
     const externalRoot = path.join(tempStateDir, "external", "agents");
     const extMain = path.join(externalRoot, "main", "agent");
     const extKid = path.join(externalRoot, "kid", "agent");
@@ -255,14 +255,14 @@ describe("writeOAuthCredentials", () => {
 });
 
 describe("setMinimaxApiKey", () => {
-  const lifecycle = createAuthTestLifecycle(["EASY_STATE_DIR", "EASY_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
+  const lifecycle = createAuthTestLifecycle(["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
 
   afterEach(async () => {
     await lifecycle.cleanup();
   });
 
-  it("writes to EASY_AGENT_DIR when set", async () => {
-    const env = await setupAuthTestEnv("easy-minimax-", { agentSubdir: "custom-agent" });
+  it("writes to PLAYER_ONE_AGENT_DIR when set", async () => {
+    const env = await setupAuthTestEnv("player-one-minimax-", { agentSubdir: "custom-agent" });
     lifecycle.setStateDir(env.stateDir);
 
     await setMinimaxApiKey("sk-minimax-test");

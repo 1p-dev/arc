@@ -4,32 +4,32 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  closeEasyDb,
-  getEasyDb,
-  setEasyDbPathForTests,
-} from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+  closePlayerOneDb,
+  getPlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
   getSessionProjectIds,
   setSessionProjectId,
-} from "easy/plugin-sdk/projects";
+} from "player-one/plugin-sdk/projects";
 import { sessionIndexReconcileProjectMirror } from "../../runtime/src/chat-catalog/session-index.js";
 
 let directory: string;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "session-project-mirror-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 });
 
 afterEach(() => {
   closeDb();
   setDbPathForTests(null);
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -38,7 +38,7 @@ function insertIndexRow(
   projectId: string,
   updatedAt = "2026-07-01T12:00:00.000Z",
 ) {
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   db.prepare(
     `INSERT INTO session_index
          (sessionKey, sessionId, agentId, projectId, createdAt, updatedAt)
@@ -53,7 +53,7 @@ function insertIndexRow(
 }
 
 function readIndexRow(sessionKey: string): { projectId: string; updatedAt: string } | undefined {
-  return getEasyDb()
+  return getPlayerOneDb()
     .prepare("SELECT projectId, updatedAt FROM session_index WHERE sessionKey = ?")
     .get(sessionKey) as { projectId: string; updatedAt: string } | undefined;
 }

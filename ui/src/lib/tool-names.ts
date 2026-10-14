@@ -6,16 +6,16 @@ import type { ProgressHintKind } from "./progress-hints";
 
 /** Map raw runtime tool names to human-friendly labels. */
 export const TOOL_DISPLAY_NAMES: Record<string, string> = {
-  // Easy core -- filesystem
+  // Player One core -- filesystem
   read: "Read file",
   write: "Write file",
   edit: "Edit file",
   apply_patch: "Apply patch",
-  // Easy core -- runtime
+  // Player One core -- runtime
   exec: "Run command",
   bash: "Run command",
   process: "Manage process",
-  // Easy core -- sessions (G1 fork prefixes most core tools with oc_)
+  // Player One core -- sessions (G1 fork prefixes most core tools with oc_)
   oc_sessions_list: "List sessions",
   oc_sessions_history: "Session history",
   oc_sessions_send: "Send to session",
@@ -24,15 +24,15 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   oc_session_status: "Session status",
   oc_agents_list: "List agents",
   oc_subagents: "Subagents",
-  // Easy core -- web (not prefixed in G1 fork)
+  // Player One core -- web (not prefixed in G1 fork)
   web_search: "Search the web",
   web_fetch: "Fetch webpage",
-  // Easy core -- browser
+  // Player One core -- browser
   browser: "Browser",
-  // Easy core -- canvas & nodes
+  // Player One core -- canvas & nodes
   oc_canvas: "Canvas",
   oc_nodes: "Nodes",
-  // Easy core -- other
+  // Player One core -- other
   oc_image: "Analyse image",
   oc_pdf: "Read PDF",
   oc_message: "Send message",
@@ -361,8 +361,8 @@ function sentenceCase(text: string): string {
 }
 
 /**
- * An identifier as words: "easy-workspaces" and "my_custom_skill" become
- * "Easy workspaces" and "My custom skill". Generic on purpose, because skills
+ * An identifier as words: "player-one-workspaces" and "my_custom_skill" become
+ * "Player One workspaces" and "My custom skill". Generic on purpose, because skills
  * and toolsets are often operator-made and follow no fixed naming.
  */
 export function humaniseName(raw: string): string {

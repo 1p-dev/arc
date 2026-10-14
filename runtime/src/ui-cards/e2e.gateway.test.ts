@@ -69,13 +69,13 @@ vi.mock("../commands/agent.js", async () => {
 });
 
 const { agentHandlers } = await import("../gateway/server-methods/agent.js");
-const { closeEasyDb, setEasyDbPathForTests } = await import("../easy-db/database.js");
+const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../player-one-db/database.js");
 const { installUiCardsAtBoot } = await import("./boot.js");
 const { readTranscriptEntries, uiCardsHandlers } = await import("./index.js");
 type UiCardsRuntime = import("./index.js").UiCardsRuntime;
 const { buildUiResponseMarker, parseUiResponseMarkers } = await import("./compose.js");
 const { readUiResponseStamp } = await import("./stamp.js");
-const { attachEasyTranscriptMeta } = await import("../gateway/session-utils.fs.js");
+const { attachPlayerOneTranscriptMeta } = await import("../gateway/session-utils.fs.js");
 const { sanitizeSessionHistory } = await import("../agents/pi-embedded-runner/google.js");
 const { createA2aTestEnvironment } = await import("../a2a/a2a.test-helpers.js");
 const { GATEWAY_CLIENT_NAMES } = await import("../gateway/protocol/client-info.js");
@@ -142,21 +142,21 @@ beforeEach(() => {
   run.manager = null;
   env = createA2aTestEnvironment("ui-cards-e2e-");
   env.writeAgentsConfig([{ id: "main", default: true }]);
-  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-ui-cards-e2e-"));
+  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-ui-cards-e2e-"));
   session.storePath = path.join(fixtureDir, "sessions.json");
   session.transcriptPath = path.join(fixtureDir, `${session.sessionId}.jsonl`);
   fs.writeFileSync(
     session.transcriptPath,
     `${JSON.stringify({ type: "session", version: CURRENT_SESSION_VERSION, id: session.sessionId, timestamp: new Date(0).toISOString(), cwd: fixtureDir })}\n`,
   );
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
   runtime = installUiCardsAtBoot();
 });
 
 afterEach(() => {
   runtime.dispose();
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(fixtureDir, { recursive: true, force: true });
   env.dispose();
 });
@@ -189,9 +189,9 @@ describe("a card, end to end, through the gateway", () => {
     expect(row).toBeTruthy();
     const stamp = { uiId, round: 1, revision: 1, action };
     expect(readUiResponseStamp(row?.message)).toEqual(stamp);
-    const wire = attachEasyTranscriptMeta(row?.message, { id: row?.id, seq: 1 }) as { __openclaw?: Record<string, unknown> };
-    expect(wire.__openclaw?.uiResponse).toEqual(stamp);
-    expect(wire.__openclaw?.clientMessageId).toBe("press-1");
+    const wire = attachPlayerOneTranscriptMeta(row?.message, { id: row?.id, seq: 1 }) as { __playerOne?: Record<string, unknown> };
+    expect(wire.__playerOne?.uiResponse).toEqual(stamp);
+    expect(wire.__playerOne?.clientMessageId).toBe("press-1");
 
     const answered = await getCard(uiId);
     expect(answered).toMatchObject({ state: "answered", answeredEntryId: row?.id, round: 1, revision: 1 });

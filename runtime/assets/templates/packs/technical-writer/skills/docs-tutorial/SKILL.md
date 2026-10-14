@@ -2,7 +2,7 @@
 name: docs-tutorial
 parent: docs-core
 description: "Writing the learning quadrant — a hand-held lesson the beginner runs start to finish, where the teacher owns the goal and guarantees the result."
-metadata: {"easy": {"emoji": "🎓", "always": false}}
+metadata: {"player-one": {"emoji": "🎓", "always": false}}
 disable-model-invocation: true
 ---
 

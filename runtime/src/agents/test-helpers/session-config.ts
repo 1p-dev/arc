@@ -1,8 +1,8 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 
 export function createPerSenderSessionConfig(
-  overrides: Partial<NonNullable<EasyConfig["session"]>> = {},
-): NonNullable<EasyConfig["session"]> {
+  overrides: Partial<NonNullable<PlayerOneConfig["session"]>> = {},
+): NonNullable<PlayerOneConfig["session"]> {
   return {
     mainKey: "main",
     scope: "per-sender",

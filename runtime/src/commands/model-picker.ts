@@ -9,7 +9,7 @@ import {
   resolveConfiguredModelRef,
 } from "../agents/model-selection.js";
 import { setRuntimeConfigSnapshot } from "../config/config.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { ProviderPlugin } from "../plugins/types.js";
 import { createLazyRuntimeSurface } from "../shared/lazy-runtime.js";
@@ -28,7 +28,7 @@ const PROVIDER_FILTER_THRESHOLD = 30;
 const HIDDEN_ROUTER_MODELS = new Set(["openrouter/auto"]);
 
 type PromptDefaultModelParams = {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   prompter: WizardPrompter;
   allowKeep?: boolean;
   includeManual?: boolean;
@@ -42,7 +42,7 @@ type PromptDefaultModelParams = {
   message?: string;
 };
 
-type PromptDefaultModelResult = { model?: string; config?: EasyConfig };
+type PromptDefaultModelResult = { model?: string; config?: PlayerOneConfig };
 type PromptModelAllowlistResult = { models?: string[] };
 
 async function loadModelPickerRuntime() {
@@ -54,7 +54,7 @@ const loadResolvedModelPickerRuntime = createLazyRuntimeSurface(
   ({ modelPickerRuntime }) => modelPickerRuntime,
 );
 
-function hasAuthForProvider(provider: string, cfg: EasyConfig, store: ReturnType<typeof ensureAuthProfileStore>) {
+function hasAuthForProvider(provider: string, cfg: PlayerOneConfig, store: ReturnType<typeof ensureAuthProfileStore>) {
   if (listProfilesForProvider(store, provider).length > 0) {
     return true;
   }
@@ -67,7 +67,7 @@ function hasAuthForProvider(provider: string, cfg: EasyConfig, store: ReturnType
   return false;
 }
 
-function createProviderAuthChecker(params: { cfg: EasyConfig; agentDir?: string }): (provider: string) => boolean {
+function createProviderAuthChecker(params: { cfg: PlayerOneConfig; agentDir?: string }): (provider: string) => boolean {
   const authStore = ensureAuthProfileStore(params.agentDir, {
     allowKeychainPrompt: false,
   });
@@ -83,11 +83,11 @@ function createProviderAuthChecker(params: { cfg: EasyConfig; agentDir?: string 
   };
 }
 
-function resolveConfiguredModelRaw(cfg: EasyConfig): string {
+function resolveConfiguredModelRaw(cfg: PlayerOneConfig): string {
   return resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model) ?? "";
 }
 
-function resolveConfiguredModelKeys(cfg: EasyConfig): string[] {
+function resolveConfiguredModelKeys(cfg: PlayerOneConfig): string[] {
   const models = cfg.agents?.defaults?.models ?? {};
   return Object.keys(models)
     .map((key) => (key ?? "").trim())
@@ -400,7 +400,7 @@ export async function promptDefaultModel(params: PromptDefaultModelParams): Prom
 }
 
 export async function promptModelAllowlist(params: {
-  config: EasyConfig;
+  config: PlayerOneConfig;
   prompter: WizardPrompter;
   message?: string;
   agentDir?: string;
@@ -504,7 +504,7 @@ export async function promptModelAllowlist(params: {
   return { models: [] };
 }
 
-export function applyModelAllowlist(cfg: EasyConfig, models: string[]): EasyConfig {
+export function applyModelAllowlist(cfg: PlayerOneConfig, models: string[]): PlayerOneConfig {
   const defaults = cfg.agents?.defaults;
   const normalized = normalizeModelKeys(models);
   if (normalized.length === 0) {
@@ -539,7 +539,7 @@ export function applyModelAllowlist(cfg: EasyConfig, models: string[]): EasyConf
   };
 }
 
-export function applyModelFallbacksFromSelection(cfg: EasyConfig, selection: string[]): EasyConfig {
+export function applyModelFallbacksFromSelection(cfg: PlayerOneConfig, selection: string[]): PlayerOneConfig {
   const normalized = normalizeModelKeys(selection);
   if (normalized.length <= 1) {
     return cfg;

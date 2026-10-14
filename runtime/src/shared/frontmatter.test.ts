@@ -1,14 +1,14 @@
 import { describe, expect, it, test } from "vitest";
 import {
-  applyEasyManifestInstallCommonFields,
+  applyPlayerOneManifestInstallCommonFields,
   getFrontmatterString,
   normalizeStringList,
   parseFrontmatterBool,
-  parseEasyManifestInstallBase,
-  resolveEasyManifestBlock,
-  resolveEasyManifestInstall,
-  resolveEasyManifestOs,
-  resolveEasyManifestRequires,
+  parsePlayerOneManifestInstallBase,
+  resolvePlayerOneManifestBlock,
+  resolvePlayerOneManifestInstall,
+  resolvePlayerOneManifestOs,
+  resolvePlayerOneManifestRequires,
 } from "./frontmatter.js";
 
 describe("shared/frontmatter", () => {
@@ -30,9 +30,9 @@ describe("shared/frontmatter", () => {
     expect(parseFrontmatterBool("maybe", false)).toBe(false);
   });
 
-  test("resolveEasyManifestBlock reads current manifest keys and custom metadata fields", () => {
+  test("resolvePlayerOneManifestBlock reads current manifest keys and custom metadata fields", () => {
     expect(
-      resolveEasyManifestBlock({
+      resolvePlayerOneManifestBlock({
         frontmatter: {
           metadata: "{ openclaw: { foo: 1, bar: 'baz' } }",
         },
@@ -40,7 +40,7 @@ describe("shared/frontmatter", () => {
     ).toEqual({ foo: 1, bar: "baz" });
 
     expect(
-      resolveEasyManifestBlock({
+      resolvePlayerOneManifestBlock({
         frontmatter: {
           pluginMeta: "{ openclaw: { foo: 2 } }",
         },
@@ -49,36 +49,36 @@ describe("shared/frontmatter", () => {
     ).toEqual({ foo: 2 });
   });
 
-  test("resolveEasyManifestBlock returns undefined for invalid input", () => {
-    expect(resolveEasyManifestBlock({ frontmatter: {} })).toBeUndefined();
-    expect(resolveEasyManifestBlock({ frontmatter: { metadata: "not-json5" } })).toBeUndefined();
-    expect(resolveEasyManifestBlock({ frontmatter: { metadata: "123" } })).toBeUndefined();
-    expect(resolveEasyManifestBlock({ frontmatter: { metadata: "[]" } })).toBeUndefined();
-    expect(resolveEasyManifestBlock({ frontmatter: { metadata: "{ nope: { a: 1 } }" } })).toBeUndefined();
+  test("resolvePlayerOneManifestBlock returns undefined for invalid input", () => {
+    expect(resolvePlayerOneManifestBlock({ frontmatter: {} })).toBeUndefined();
+    expect(resolvePlayerOneManifestBlock({ frontmatter: { metadata: "not-json5" } })).toBeUndefined();
+    expect(resolvePlayerOneManifestBlock({ frontmatter: { metadata: "123" } })).toBeUndefined();
+    expect(resolvePlayerOneManifestBlock({ frontmatter: { metadata: "[]" } })).toBeUndefined();
+    expect(resolvePlayerOneManifestBlock({ frontmatter: { metadata: "{ nope: { a: 1 } }" } })).toBeUndefined();
   });
 
   it("normalizes manifest requirement and os lists", () => {
     expect(
-      resolveEasyManifestRequires({
+      resolvePlayerOneManifestRequires({
         requires: {
           bins: "bun, node",
           anyBins: [" ffmpeg ", ""],
-          env: ["EASY_TOKEN", " EASY_URL "],
+          env: ["PLAYER_ONE_TOKEN", " PLAYER_ONE_URL "],
           config: null,
         },
       }),
     ).toEqual({
       bins: ["bun", "node"],
       anyBins: ["ffmpeg"],
-      env: ["EASY_TOKEN", "EASY_URL"],
+      env: ["PLAYER_ONE_TOKEN", "PLAYER_ONE_URL"],
       config: [],
     });
-    expect(resolveEasyManifestRequires({})).toBeUndefined();
-    expect(resolveEasyManifestOs({ os: [" darwin ", "linux", ""] })).toEqual(["darwin", "linux"]);
+    expect(resolvePlayerOneManifestRequires({})).toBeUndefined();
+    expect(resolvePlayerOneManifestOs({ os: [" darwin ", "linux", ""] })).toEqual(["darwin", "linux"]);
   });
 
   it("parses and applies install common fields", () => {
-    const parsed = parseEasyManifestInstallBase(
+    const parsed = parsePlayerOneManifestInstallBase(
       {
         type: " Brew ",
         id: "brew.git",
@@ -100,9 +100,9 @@ describe("shared/frontmatter", () => {
       label: "Git",
       bins: ["git", "git"],
     });
-    expect(parseEasyManifestInstallBase({ kind: "bad" }, ["brew"])).toBeUndefined();
+    expect(parsePlayerOneManifestInstallBase({ kind: "bad" }, ["brew"])).toBeUndefined();
     expect(
-      applyEasyManifestInstallCommonFields<{
+      applyPlayerOneManifestInstallCommonFields<{
         extra: boolean;
         id?: string;
         label?: string;
@@ -117,7 +117,7 @@ describe("shared/frontmatter", () => {
   });
 
   it("prefers explicit kind, ignores invalid common fields, and leaves missing ones untouched", () => {
-    const parsed = parseEasyManifestInstallBase(
+    const parsed = parsePlayerOneManifestInstallBase(
       {
         kind: " npm ",
         type: "brew",
@@ -138,7 +138,7 @@ describe("shared/frontmatter", () => {
       },
       kind: "npm",
     });
-    expect(applyEasyManifestInstallCommonFields({ id: "keep", label: "Keep", bins: ["bun"] }, parsed!)).toEqual({
+    expect(applyPlayerOneManifestInstallCommonFields({ id: "keep", label: "Keep", bins: ["bun"] }, parsed!)).toEqual({
       id: "keep",
       label: "Keep",
       bins: ["bun"],
@@ -147,7 +147,7 @@ describe("shared/frontmatter", () => {
 
   it("maps install entries through the parser and filters rejected specs", () => {
     expect(
-      resolveEasyManifestInstall(
+      resolvePlayerOneManifestInstall(
         {
           install: [{ id: "keep" }, { id: "drop" }, "bad"],
         },

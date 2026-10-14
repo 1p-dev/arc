@@ -2,7 +2,7 @@
 name: pr-reputation-manager
 parent: pr-core
 description: "Ongoing reputation, reviews, and brand perception — now refereed by review-velocity signals, an FTC rule with teeth, and the model that summarises you before anyone reads a star."
-metadata: {"easy":{"emoji":"🌟","always":false}}
+metadata: {"player-one":{"emoji":"🌟","always":false}}
 disable-model-invocation: true
 ---
 

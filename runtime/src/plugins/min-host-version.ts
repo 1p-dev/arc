@@ -1,6 +1,6 @@
 import { parseSemver } from "../infra/runtime-guard.js";
 
-export const MIN_HOST_VERSION_FORMAT = 'openclaw.install.minHostVersion must use a semver floor in the form ">=x.y.z"';
+export const MIN_HOST_VERSION_FORMAT = 'player-one.install.minHostVersion must use a semver floor in the form ">=x.y.z"';
 const MIN_HOST_VERSION_RE = /^>=(\d+)\.(\d+)\.(\d+)$/;
 
 export type MinHostVersionRequirement = {
@@ -52,7 +52,7 @@ export function checkMinHostVersion(params: {
   currentVersion: string | undefined;
   minHostVersion: unknown;
 }): MinHostVersionCheckResult {
-  // Easy fork: host-version gating is disabled. The runtime version is the
+  // Player One fork: host-version gating is disabled. The runtime version is the
   // platform release tag (e.g. 0.2.91) or a dev/date stamp -- it no longer
   // follows the upstream calendar scheme that minHostVersion floors (">=2026.x")
   // were written against, so enforcing them would reject every plugin. Bundled

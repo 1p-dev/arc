@@ -13,8 +13,8 @@ import type { SessionEntry } from "../../config/sessions.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
-import { CURRENT_EASY_SESSION_VERSION } from "../../config/sessions/types.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { CURRENT_PLAYER_ONE_SESSION_VERSION } from "../../config/sessions/types.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { trashHandlers } from "../../gateway/server-methods/trash.js";
 import { ensureAppendableSession } from "../../sessions/chat-append-session.js";
 import { getTrashItem } from "../../trash/store.js";
@@ -44,13 +44,13 @@ let tempRoot = "";
 let previousStateDir: string | undefined;
 
 beforeEach(() => {
-  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-cron-generation-"));
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-cron-generation-"));
   const stateDir = path.join(tempRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
-  setChatCatalogDbPathForTests(path.join(stateDir, "easy.db"));
+  setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
   setOrchestrationDbPathForTests(path.join(stateDir, "orchestration.db"));
   clearConfigCache();
 });
@@ -63,9 +63,9 @@ afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   clearConfigCache();
   fs.rmSync(tempRoot, { recursive: true, force: true });
@@ -85,7 +85,7 @@ async function persistRunSession(sessionId: string): Promise<void> {
   await SessionStore.upsert(storePath, JOB_KEY, {
     sessionId,
     updatedAt: Date.now(),
-    easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+    playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
   } as SessionEntry);
   await ensureAppendableSession(JOB_KEY);
 }
@@ -115,7 +115,7 @@ describe("an isolated cron run's session in the catalogue (#863)", () => {
       sessionKeys: [JOB_KEY, JOB_KEY],
       agentId: AGENT_ID,
       sessionId: RUNNING,
-      easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+      playerOneSessionVersion: CURRENT_PLAYER_ONE_SESSION_VERSION,
       onError: (error) => errors.push(error),
     });
     expect(errors).toEqual([]);

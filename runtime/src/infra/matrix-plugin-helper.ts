@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { loadPluginManifestRegistry, type PluginManifestRecord } from "../plugins/manifest-registry.js";
 import { shouldPreferNativeJiti } from "../plugins/sdk-alias.js";
 import { openBoundaryFileSync } from "./boundary-file-read.js";
@@ -15,7 +15,7 @@ const MATRIX_HELPER_CANDIDATES = [
 ] as const;
 
 export const MATRIX_LEGACY_CRYPTO_INSPECTOR_UNAVAILABLE_MESSAGE =
-  "Legacy Matrix encrypted state was detected, but the Matrix plugin helper is unavailable. Install or repair @openclaw/matrix so Easy can inspect the old rust crypto store before upgrading.";
+  "Legacy Matrix encrypted state was detected, but the Matrix plugin helper is unavailable. Install or repair @player-one/matrix so Player One can inspect the old rust crypto store before upgrading.";
 
 type MatrixLegacyCryptoInspectorParams = {
   cryptoRootDir: string;
@@ -39,7 +39,7 @@ export type MatrixLegacyCryptoInspector = (
 ) => Promise<MatrixLegacyCryptoInspectorResult>;
 
 function resolveMatrixPluginRecord(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   workspaceDir?: string;
 }): PluginManifestRecord | null {
@@ -57,7 +57,7 @@ type MatrixLegacyCryptoInspectorPathResolution =
   | { status: "unsafe"; candidatePath: string };
 
 function resolveMatrixLegacyCryptoInspectorPath(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   workspaceDir?: string;
 }): MatrixLegacyCryptoInspectorPathResolution {
@@ -86,7 +86,7 @@ function resolveMatrixLegacyCryptoInspectorPath(params: {
 }
 
 export function isMatrixLegacyCryptoInspectorAvailable(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   workspaceDir?: string;
 }): boolean {
@@ -141,7 +141,7 @@ function resolveInspectorExport(loaded: unknown): MatrixLegacyCryptoInspector | 
 }
 
 export async function loadMatrixLegacyCryptoInspector(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
   workspaceDir?: string;
 }): Promise<MatrixLegacyCryptoInspector> {
@@ -151,7 +151,7 @@ export async function loadMatrixLegacyCryptoInspector(params: {
   }
   if (resolution.status === "unsafe") {
     throw new Error(
-      `Matrix plugin helper path is unsafe: ${resolution.candidatePath}. Reinstall @openclaw/matrix and try again.`,
+      `Matrix plugin helper path is unsafe: ${resolution.candidatePath}. Reinstall @player-one/matrix and try again.`,
     );
   }
   const helperPath = resolution.helperPath;
@@ -178,7 +178,7 @@ export async function loadMatrixLegacyCryptoInspector(params: {
     const inspectLegacyMatrixCryptoStore = resolveInspectorExport(loaded);
     if (!inspectLegacyMatrixCryptoStore) {
       throw new Error(
-        `Matrix plugin helper at ${helperPath} does not export inspectLegacyMatrixCryptoStore(). Reinstall @openclaw/matrix and try again.`,
+        `Matrix plugin helper at ${helperPath} does not export inspectLegacyMatrixCryptoStore(). Reinstall @player-one/matrix and try again.`,
       );
     }
     return inspectLegacyMatrixCryptoStore;

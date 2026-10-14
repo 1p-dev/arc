@@ -70,7 +70,7 @@ describe("resolveEmptyTurnReason", () => {
 describe("emptyTurnField", () => {
   it("is absent for a turn with content, and present otherwise", () => {
     expect(emptyTurnField(undefined)).toEqual({});
-    expect("easy_empty_reason" in emptyTurnField(undefined)).toBe(false);
-    expect(emptyTurnField("no_output")).toEqual({ easy_empty_reason: "no_output" });
+    expect("player_one_empty_reason" in emptyTurnField(undefined)).toBe(false);
+    expect(emptyTurnField("no_output")).toEqual({ player_one_empty_reason: "no_output" });
   });
 });

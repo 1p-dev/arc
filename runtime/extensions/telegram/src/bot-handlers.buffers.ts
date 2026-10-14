@@ -3,9 +3,9 @@ import {
   createInboundDebouncer,
   resolveInboundDebounceMs,
   shouldDebounceTextInbound,
-} from "easy/plugin-sdk/channel-inbound";
-import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { danger, logVerbose, warn } from "easy/plugin-sdk/runtime-env";
+} from "player-one/plugin-sdk/channel-inbound";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
+import { danger, logVerbose, warn } from "player-one/plugin-sdk/runtime-env";
 import { hasInboundMedia, isRecoverableMediaGroupError, resolveInboundMediaFileId } from "./bot-handlers.media.js";
 import type { TelegramMediaRef } from "./bot-message-context.js";
 import { MEDIA_GROUP_TIMEOUT_MS, type MediaGroupEntry } from "./bot-updates.js";
@@ -41,7 +41,7 @@ type TelegramBotApi = {
 export function createTelegramInboundBufferRuntime(params: {
   accountId?: string | null;
   bot: { api: TelegramBotApi };
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   logger: { warn: (...args: unknown[]) => void };
   mediaMaxBytes: number;
   opts: {

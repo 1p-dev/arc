@@ -6,7 +6,7 @@
  */
 
 import { parseExplicitTargetForChannel } from "../channels/plugins/target-parsing.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import {
   clearPluginCommands,
@@ -27,7 +27,7 @@ import {
   getCurrentPluginConversationBinding,
   requestPluginConversationBinding,
 } from "./conversation-binding.js";
-import type { EasyPluginCommandDefinition, PluginCommandContext, PluginCommandResult } from "./types.js";
+import type { PlayerOnePluginCommandDefinition, PluginCommandContext, PluginCommandResult } from "./types.js";
 
 // Maximum allowed length for command arguments (defense in depth)
 const MAX_ARGS_LENGTH = 4096;
@@ -178,7 +178,7 @@ export async function executePluginCommand(params: {
   isAuthorizedSender: boolean;
   gatewayClientScopes?: PluginCommandContext["gatewayClientScopes"];
   commandBody: string;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   from?: PluginCommandContext["from"];
   to?: PluginCommandContext["to"];
   accountId?: PluginCommandContext["accountId"];
@@ -284,7 +284,7 @@ export function listPluginCommands(): Array<{
   }));
 }
 
-function listPluginInvocationNames(command: EasyPluginCommandDefinition): string[] {
+function listPluginInvocationNames(command: PlayerOnePluginCommandDefinition): string[] {
   return listPluginInvocationKeys(command);
 }
 

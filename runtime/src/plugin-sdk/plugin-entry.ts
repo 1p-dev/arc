@@ -1,12 +1,12 @@
 import { emptyPluginConfigSchema } from "../plugins/config-schema.js";
-import type { EasyPluginApi, EasyPluginConfigSchema, EasyPluginDefinition } from "../plugins/types.js";
+import type { PlayerOnePluginApi, PlayerOnePluginConfigSchema, PlayerOnePluginDefinition } from "../plugins/types.js";
 
 export type {
   AnyAgentTool,
   MediaUnderstandingProviderPlugin,
-  EasyPluginApi,
+  PlayerOnePluginApi,
   PluginCommandContext,
-  EasyPluginConfigSchema,
+  PlayerOnePluginConfigSchema,
   ProviderDiscoveryContext,
   ProviderCatalogContext,
   ProviderCatalogResult,
@@ -30,19 +30,19 @@ export type {
   SpeechProviderPlugin,
   ProviderThinkingPolicyContext,
   ProviderWrapStreamFnContext,
-  EasyPluginService,
-  EasyPluginServiceContext,
+  PlayerOnePluginService,
+  PlayerOnePluginServiceContext,
   ProviderAuthContext,
   ProviderAuthDoctorHintContext,
   ProviderAuthMethodNonInteractiveContext,
   ProviderAuthMethod,
   ProviderAuthResult,
-  EasyPluginCommandDefinition,
-  EasyPluginDefinition,
+  PlayerOnePluginCommandDefinition,
+  PlayerOnePluginDefinition,
   PluginLogger,
   PluginInteractiveTelegramHandlerContext,
 } from "../plugins/types.js";
-export type { EasyConfig } from "../config/config.js";
+export type { PlayerOneConfig } from "../config/config.js";
 
 export { emptyPluginConfigSchema } from "../plugins/config-schema.js";
 
@@ -51,24 +51,24 @@ type DefinePluginEntryOptions = {
   id: string;
   name: string;
   description: string;
-  kind?: EasyPluginDefinition["kind"];
-  configSchema?: EasyPluginConfigSchema | (() => EasyPluginConfigSchema);
-  register: (api: EasyPluginApi) => void;
+  kind?: PlayerOnePluginDefinition["kind"];
+  configSchema?: PlayerOnePluginConfigSchema | (() => PlayerOnePluginConfigSchema);
+  register: (api: PlayerOnePluginApi) => void;
 };
 
-/** Normalized object shape that Easy loads from a plugin entry module. */
+/** Normalized object shape that Player One loads from a plugin entry module. */
 type DefinedPluginEntry = {
   id: string;
   name: string;
   description: string;
-  configSchema: EasyPluginConfigSchema;
-  register: NonNullable<EasyPluginDefinition["register"]>;
-} & Pick<EasyPluginDefinition, "kind">;
+  configSchema: PlayerOnePluginConfigSchema;
+  register: NonNullable<PlayerOnePluginDefinition["register"]>;
+} & Pick<PlayerOnePluginDefinition, "kind">;
 
 /** Resolve either a concrete config schema or a lazy schema factory. */
 function resolvePluginConfigSchema(
   configSchema: DefinePluginEntryOptions["configSchema"] = emptyPluginConfigSchema,
-): EasyPluginConfigSchema {
+): PlayerOnePluginConfigSchema {
   return typeof configSchema === "function" ? configSchema() : configSchema;
 }
 
@@ -77,7 +77,7 @@ function resolvePluginConfigSchema(
  *
  * Use this for provider, tool, command, service, memory, and context-engine
  * plugins. Channel plugins should use `defineChannelPluginEntry(...)` from
- * `easy/plugin-sdk/core` so they inherit the channel capability wiring.
+ * `player-one/plugin-sdk/core` so they inherit the channel capability wiring.
  */
 export function definePluginEntry({
   id,
@@ -97,8 +97,8 @@ export function definePluginEntry({
   };
 }
 
-// One-release aliases of the SDK-exported OpenClaw* names renamed by the
+// One-release aliases of the SDK-exported Player One* names renamed by the
 // identifier pass (operator ruling 2, 2026-09-02, PLAN §4). The measurement
 // found no out-of-repo consumer; belt-and-braces only. They die at the cut
-// with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
+// with the player-one/plugin-sdk specifier (R9). Marker lines are skipped by
 // the rename tool's identifier mode.

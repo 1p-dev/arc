@@ -155,7 +155,7 @@ describe("the call's rows through the converter", () => {
         role: "user",
         content: "What do you know about me?",
         remoteLiveVoice: { speaker: "operator", provider: "openai", model: "gpt-realtime" },
-        __openclaw: { id: "r1", seq: 1 },
+        __playerOne: { id: "r1", seq: 1 },
       },
       {
         role: "assistant",
@@ -163,7 +163,7 @@ describe("the call's rows through the converter", () => {
         provider: "openclaw",
         model: "gateway-injected",
         remoteLiveVoice: VOICE_MODEL,
-        __openclaw: { id: "r2", seq: 2 },
+        __playerOne: { id: "r2", seq: 2 },
       },
       {
         role: "assistant",
@@ -171,7 +171,7 @@ describe("the call's rows through the converter", () => {
         provider: "openclaw",
         model: "gateway-injected",
         remoteLiveVoice: VOICE_MODEL,
-        __openclaw: { id: "r3", seq: 3 },
+        __playerOne: { id: "r3", seq: 3 },
       },
       {
         role: "assistant",
@@ -183,7 +183,7 @@ describe("the call's rows through the converter", () => {
         ],
         provider: "anthropic",
         model: "claude-opus-5-5",
-        __openclaw: { id: "r4", seq: 4 },
+        __playerOne: { id: "r4", seq: 4 },
       },
     ]);
     const thread = convertToThreadMessages(mapped);

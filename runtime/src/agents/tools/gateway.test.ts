@@ -17,22 +17,22 @@ vi.mock("../../gateway/call.js", () => ({
 
 describe("gateway tool defaults", () => {
   const envSnapshot = {
-    openclaw: process.env.EASY_GATEWAY_TOKEN,
+    openclaw: process.env.PLAYER_ONE_GATEWAY_TOKEN,
   };
 
   beforeEach(async () => {
     vi.resetModules();
     callGatewayMock.mockReset();
     configState.value = {};
-    delete process.env.EASY_GATEWAY_TOKEN;
+    delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
     ({ callGatewayTool, resolveGatewayOptions } = await import("./gateway.js"));
   });
 
   afterAll(() => {
     if (envSnapshot.openclaw === undefined) {
-      delete process.env.EASY_GATEWAY_TOKEN;
+      delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
     } else {
-      process.env.EASY_GATEWAY_TOKEN = envSnapshot.openclaw;
+      process.env.PLAYER_ONE_GATEWAY_TOKEN = envSnapshot.openclaw;
     }
   });
 
@@ -54,8 +54,8 @@ describe("gateway tool defaults", () => {
     );
   });
 
-  it("uses EASY_GATEWAY_TOKEN for allowlisted local overrides", () => {
-    process.env.EASY_GATEWAY_TOKEN = "env-token";
+  it("uses PLAYER_ONE_GATEWAY_TOKEN for allowlisted local overrides", () => {
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "env-token";
     const opts = resolveGatewayOptions({ gatewayUrl: "ws://127.0.0.1:18789" });
     expect(opts.url).toBe("ws://127.0.0.1:18789");
     expect(opts.token).toBe("env-token");
@@ -86,7 +86,7 @@ describe("gateway tool defaults", () => {
   });
 
   it("does not leak local env/config tokens to remote overrides", () => {
-    process.env.EASY_GATEWAY_TOKEN = "local-env-token";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "local-env-token";
     configState.value = {
       gateway: {
         auth: { token: "local-config-token" },
@@ -121,7 +121,7 @@ describe("gateway tool defaults", () => {
   });
 
   it("explicit gatewayToken overrides fallback token resolution", () => {
-    process.env.EASY_GATEWAY_TOKEN = "local-env-token";
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "local-env-token";
     configState.value = {
       gateway: {
         remote: {

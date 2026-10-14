@@ -17,13 +17,13 @@ func registration(now time.Time) contract.BrokerSessionRegistration {
 			ID: "session-1", BindingID: "binding-1", ItemID: "item-1",
 			ItemVersion: 3, PolicyEpoch: 4, BindingRevision: 2,
 			PrincipalID: "agent-1", RuntimeIdentity: "uid:22001", AgentID: "agent-1",
-			ProjectID: "project-1", Consumer: "easy-request", Purpose: "read billing data",
+			ProjectID: "project-1", Consumer: "player-one-request", Purpose: "read billing data",
 			CreatedAt: created, LastUsedAt: created, IdleExpiresAt: created + 120_000, ExpiresAt: created + 600_000,
 		},
 		Binding: contract.UseBinding{
 			ID: "binding-1", ItemID: "item-1", CreatedItemVersion: 3,
 			PolicyEpoch: 4, Revision: 2, ProjectID: "project-1",
-			PrincipalType: "agent", PrincipalID: "agent-1", Consumer: "easy-request", Purpose: "read billing data",
+			PrincipalType: "agent", PrincipalID: "agent-1", Consumer: "player-one-request", Purpose: "read billing data",
 			Policy: contract.HTTPPolicy{
 				Protocol: "http", Transport: "structured", Scheme: "https", Host: "api.example.com", Port: 443,
 				Methods: []string{"GET"}, PathPrefixes: []string{"/v1/"},

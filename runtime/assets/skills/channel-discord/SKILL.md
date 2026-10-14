@@ -2,7 +2,7 @@
 name: channel-discord
 description: Formatting, button, file and turn-behaviour rules for replying through Discord. Auto-force-loaded when the inbound sessionKey is bound to the `discord` runtime channel. Covers what Discord renders and how long a message can be, buttons and how a press comes back, operator questions and approvals as buttons, files, which DMs, channels and threads share a Player One chat, and progress lines.
 metadata:
-  easy:
+  player-one:
     emoji: "🎮"
     always: false
 disable-model-invocation: true

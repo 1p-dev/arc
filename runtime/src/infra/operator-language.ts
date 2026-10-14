@@ -20,7 +20,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { easyStatePath } from "../canon/paths.js";
+import { playerOneStatePath } from "../canon/paths.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { readOperatorCardFacts } from "./operator-card-facts.js";
 import { checkSpeechLanguage, type SpeechLanguageCheck } from "./speech-language.js";
@@ -33,13 +33,13 @@ export type OperatorLanguage = {
 
 type OperatorLanguageState = { hint?: string };
 
-const state = resolveGlobalSingleton<OperatorLanguageState>(Symbol.for("easy.operatorLanguage"), () => ({}));
+const state = resolveGlobalSingleton<OperatorLanguageState>(Symbol.for("player-one.operatorLanguage"), () => ({}));
 
 /** The file the hint survives a restart in, under the state directory. */
 export const OPERATOR_LANGUAGE_HINT_FILENAME = "operator-language-hint.json";
 
 function hintPath(): string {
-  return easyStatePath(OPERATOR_LANGUAGE_HINT_FILENAME);
+  return playerOneStatePath(OPERATOR_LANGUAGE_HINT_FILENAME);
 }
 
 /**

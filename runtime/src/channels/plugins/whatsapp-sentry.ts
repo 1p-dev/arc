@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
 import { loadSessionStoreSummary } from "../../config/sessions/store-summary.js";
 import { readChannelAllowFromStoreSync } from "../../pairing/pairing-store.js";
@@ -9,7 +9,7 @@ import { normalizeChatChannelId } from "../registry.js";
 type SentryRecipientsResult = { recipients: string[]; source: string };
 type SentryRecipientsOpts = { to?: string; all?: boolean };
 
-function getSessionRecipients(cfg: EasyConfig) {
+function getSessionRecipients(cfg: PlayerOneConfig) {
   const sessionCfg = cfg.session;
   const scope = sessionCfg?.scope ?? "per-sender";
   if (scope === "global") {
@@ -46,7 +46,7 @@ function getSessionRecipients(cfg: EasyConfig) {
 }
 
 export function resolveWhatsAppSentryRecipients(
-  cfg: EasyConfig,
+  cfg: PlayerOneConfig,
   opts: SentryRecipientsOpts = {},
 ): SentryRecipientsResult {
   if (opts.to) {

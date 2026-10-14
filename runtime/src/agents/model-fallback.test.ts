@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isBenchableFailureReason } from "../canon/reason-policy.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { onAgentEvent, resetAgentEventsForTest } from "../infra/agent-events.js";
 import type { AgentEventPayload } from "../infra/agent-events.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
@@ -76,9 +76,9 @@ describe("shouldPromoteFallback", () => {
 
 describe("shouldFlagRouteCandidateUnavailable", () => {
   it("does not quarantine a route candidate when a hook dispatched a different model", () => {
-    const error = new FailoverError("Model not found: easy-test-harness/anthropic-64k", {
+    const error = new FailoverError("Model not found: player-one-test-harness/anthropic-64k", {
       reason: "model_not_found",
-      provider: "easy-test-harness",
+      provider: "player-one-test-harness",
       model: "anthropic-64k",
     });
 
@@ -456,7 +456,7 @@ describe("run-level fallback failure event", () => {
 
   it("never names the platform's managed Groq transcription account as a connected provider (#764)", async () => {
     const data = await outsideChainHintFor({
-      profileId: "groq:easy-infrastructure",
+      profileId: "groq:player-one-infrastructure",
       metadata: { vaultManaged: MANAGED_GROQ_PROFILE_MARKER },
     });
 
@@ -466,26 +466,26 @@ describe("run-level fallback failure event", () => {
     expect(String(data?.error)).not.toMatch(/groq/i);
   });
 
-  it("never names Easy Provider, where the platform's key now lives, as a connected provider", async () => {
+  it("never names Player One Provider, where the platform's key now lives, as a connected provider", async () => {
     const data = await outsideChainHintFor({
       profileId: MANAGED_GROQ_PROFILE_ID,
-      provider: "easy-voice",
+      provider: "player-one-voice",
       metadata: { vaultManaged: MANAGED_GROQ_PROFILE_MARKER },
     });
 
     const failure = data?.modelFailure as { availableProviders?: unknown[] } | undefined;
     expect(failure?.availableProviders ?? []).toEqual([]);
-    expect(String(data?.error)).not.toMatch(/easy-voice|easy provider/i);
+    expect(String(data?.error)).not.toMatch(/player-one-voice|easy provider/i);
   });
 
-  it("never falls back to Easy Provider, even when a chain names it", async () => {
+  it("never falls back to Player One Provider, even when a chain names it", async () => {
     const run = vi.fn().mockRejectedValueOnce(new Error("bad request")).mockResolvedValueOnce("ok");
 
     await runWithModelFallback({
       cfg: makeCfg(),
       provider: "openai",
       model: "gpt-4.1-mini",
-      fallbacksOverride: ["easy-voice/whisper-large-v3-turbo", "anthropic/claude-haiku-3-5"],
+      fallbacksOverride: ["player-one-voice/whisper-large-v3-turbo", "anthropic/claude-haiku-3-5"],
       run,
     });
 
@@ -508,12 +508,12 @@ describe("run-level fallback failure event", () => {
  * "fallbacks without a primary" shape -- the first chain entry IS the
  * primary, and runs on another model fall back into the chain.
  */
-function makeFallbacksOnlyCfg(): EasyConfig {
+function makeFallbacksOnlyCfg(): PlayerOneConfig {
   seedRoutingDefaultChain(["openai/gpt-5.2"]);
-  return {} as EasyConfig;
+  return {} as PlayerOneConfig;
 }
 
-function makeProviderFallbackCfg(provider: string): EasyConfig {
+function makeProviderFallbackCfg(provider: string): PlayerOneConfig {
   return makeCfg({
     agents: {
       defaults: {
@@ -527,7 +527,7 @@ function makeProviderFallbackCfg(provider: string): EasyConfig {
 }
 
 async function withTempAuthStore<T>(store: AuthProfileStore, run: (tempDir: string) => Promise<T>): Promise<T> {
-  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-auth-"));
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-auth-"));
   saveAuthProfileStore(store, tempDir);
   try {
     return await run(tempDir);
@@ -537,7 +537,7 @@ async function withTempAuthStore<T>(store: AuthProfileStore, run: (tempDir: stri
 }
 
 async function runWithStoredAuth(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
   run: (provider: string, model: string) => Promise<string>;
@@ -664,7 +664,7 @@ const ANTHROPIC_OVERLOADED_PAYLOAD =
 // https://github.com/openclaw/openclaw/issues/23440
 const INSUFFICIENT_QUOTA_PAYLOAD =
   '{"type":"error","error":{"type":"insufficient_quota","message":"Your account has insufficient quota balance to run this request."}}';
-// Internal Easy compatibility marker, not a provider API contract.
+// Internal Player One compatibility marker, not a provider API contract.
 const MODEL_COOLDOWN_MESSAGE = "model_cooldown: All credentials for model gpt-5 are cooling down";
 // SDK/transport compatibility marker, not a provider API contract.
 const CONNECTION_ERROR_MESSAGE = "Connection error.";
@@ -1705,7 +1705,7 @@ describe("runWithModelFallback", () => {
       provider: string,
       reason: "rate_limit" | "overloaded" | "auth" | "billing",
     ): Promise<{ store: AuthProfileStore; dir: string }> {
-      const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-test-"));
+      const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-test-"));
       const now = Date.now();
       const store: AuthProfileStore = {
         version: AUTH_STORE_VERSION,
@@ -1850,7 +1850,7 @@ describe("runWithModelFallback", () => {
 
     it("tries cross-provider fallbacks when same provider has rate limit", async () => {
       // Anthropic in rate limit cooldown, Groq available
-      const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-test-"));
+      const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-test-"));
       const store: AuthProfileStore = {
         version: AUTH_STORE_VERSION,
         profiles: {

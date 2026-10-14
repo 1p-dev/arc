@@ -1,6 +1,6 @@
-import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
+import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { vi } from "vitest";
-import type { EasyConfig, TelegramAccountConfig } from "../runtime-api.js";
+import type { PlayerOneConfig, TelegramAccountConfig } from "../runtime-api.js";
 import type { RegisterTelegramNativeCommandsParams } from "./bot-native-commands.js";
 
 export type NativeCommandTestParams = RegisterTelegramNativeCommandsParams;
@@ -25,7 +25,7 @@ export function createNativeCommandTestParams(params: Partial<NativeCommandTestP
         },
         command: vi.fn(),
       } as unknown as NativeCommandTestParams["bot"]),
-    cfg: params.cfg ?? ({} as EasyConfig),
+    cfg: params.cfg ?? ({} as PlayerOneConfig),
     runtime:
       params.runtime ??
       ({
@@ -96,7 +96,7 @@ export function createTelegramTopicCommandContext(params?: {
       chat: {
         id: params?.chatId ?? -1001234567890,
         type: "supergroup" as const,
-        title: params?.title ?? "OpenClaw",
+        title: params?.title ?? "Player One",
         is_forum: true,
       },
       message_thread_id: params?.threadId ?? 42,

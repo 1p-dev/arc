@@ -43,7 +43,7 @@ const SESSION_KEY = "agent:main:aa:settle-gallery";
 function record(uiId: string, title: string, summary: string, spec: CardSpec, data: Record<string, unknown>, finalActions: string[]): CardRecord {
   return {
     version: "v0.9.1",
-    catalogue: "easy-chat@1",
+    catalogue: "player-one-chat@1",
     uiId,
     sessionKey: SESSION_KEY,
     projectId: null,

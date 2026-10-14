@@ -62,7 +62,7 @@ describe("runServiceRestart token drift", () => {
     resetLifecycleServiceMocks();
     service.readCommand.mockResolvedValue({
       programArguments: [],
-      environment: { EASY_GATEWAY_TOKEN: "service-token" },
+      environment: { PLAYER_ONE_GATEWAY_TOKEN: "service-token" },
     });
     stubEmptyGatewayEnv();
   });
@@ -85,9 +85,9 @@ describe("runServiceRestart token drift", () => {
     });
     service.readCommand.mockResolvedValue({
       programArguments: [],
-      environment: { EASY_GATEWAY_TOKEN: "env-token" },
+      environment: { PLAYER_ONE_GATEWAY_TOKEN: "env-token" },
     });
-    vi.stubEnv("EASY_GATEWAY_TOKEN", "env-token");
+    vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", "env-token");
 
     await runServiceRestart(createServiceRunArgs(true));
 

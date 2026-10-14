@@ -36,7 +36,7 @@ describe("host edit post-write recovery", () => {
   });
 
   it("returns success when upstream throws but file has newText and no longer has oldText", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-edit-recovery-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-edit-recovery-"));
     const filePath = path.join(tmpDir, "MEMORY.md");
     const oldText = "# Memory";
     const newText = "Blog Writing";
@@ -56,7 +56,7 @@ describe("host edit post-write recovery", () => {
   });
 
   it("rethrows when file on disk does not contain newText", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-edit-recovery-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-edit-recovery-"));
     const filePath = path.join(tmpDir, "other.md");
     await fs.writeFile(filePath, "unchanged content", "utf-8");
 
@@ -67,7 +67,7 @@ describe("host edit post-write recovery", () => {
   });
 
   it("rethrows when file still contains oldText (pre-write failure; avoid false success)", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-edit-recovery-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-edit-recovery-"));
     const filePath = path.join(tmpDir, "pre-write-fail.md");
     const oldText = "replace me";
     const newText = "new content";
@@ -80,7 +80,7 @@ describe("host edit post-write recovery", () => {
   });
 
   it("rethrows when oldText was absent and newText already existed before execution", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-edit-recovery-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-edit-recovery-"));
     const filePath = path.join(tmpDir, "already-final.md");
     await fs.writeFile(filePath, "new content", "utf-8");
 
@@ -91,7 +91,7 @@ describe("host edit post-write recovery", () => {
   });
 
   it("rethrows when a post-write failure also changed CRLF line endings", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-edit-recovery-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-edit-recovery-"));
     const filePath = path.join(tmpDir, "line-endings.md");
     await fs.writeFile(filePath, "old heading\r\nfooter\r\n", "utf-8");
 
@@ -104,7 +104,7 @@ describe("host edit post-write recovery", () => {
   });
 
   it("recovers a completed batched edit", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-edit-recovery-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-edit-recovery-"));
     const filePath = path.join(tmpDir, "batch.md");
     await fs.writeFile(filePath, "old heading\nold footer\n", "utf-8");
 

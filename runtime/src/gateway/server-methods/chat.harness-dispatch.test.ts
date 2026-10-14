@@ -44,8 +44,8 @@ const { createSessionInputQueueStore } = await import("../../agents/session-inpu
 const { closeChatCatalogDbForTests, recordExternalUserActivity, setChatCatalogDbPathForTests } =
   await import("../../chat-catalog/store.js");
 const { closeSessionsDb, setSessionsDbPathForTests } = await import("../../config/sessions/sessions-db.js");
-const { getEasyDb } = await import("../../easy-db/database.js");
-const { closeOrchestrationDb } = await import("../../easy-db/orchestration-store.js");
+const { getPlayerOneDb } = await import("../../player-one-db/database.js");
+const { closeOrchestrationDb } = await import("../../player-one-db/orchestration-store.js");
 const { addChannel, createContact } = await import("../../flowdown/runtime/contacts.js");
 const { buildApiKeyCaller } = await import("../../mcp-server/caller.js");
 const { runMcpTool } = await import("../../mcp-server/tool-runner.js");
@@ -115,7 +115,7 @@ beforeEach(async () => {
   doubles.agentCommand.mockResolvedValue({ payloads: [] });
   setFallbackGatewayContext(createContext());
   const started = createGatewaySessionInputDeliveryService({
-    store: createSessionInputQueueStore(getEasyDb()),
+    store: createSessionInputQueueStore(getPlayerOneDb()),
     logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
     subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
     runFromStoredAuthority: runGatewaySubagentFromSessionInput,
@@ -162,7 +162,7 @@ describe("a harness's chat_send, dispatched as its key", () => {
       inputProvenance: {
         kind: "remote_peer",
         sourceChannel: "mcp",
-        sourceTool: "easy-mcp",
+        sourceTool: "player-one-mcp",
         remoteAuthor: { kind: "agent", displayName: "Claude Code (laptop)", peerId: `mcp:${caller.keyId}` },
       },
     });

@@ -2,7 +2,7 @@
 // policy; the rationale lives on the table's rotationWorthy column.
 import { noteModelRefusedByAccount } from "../../canon/model-account-refusal.js";
 import { ROTATE_WORTHY_REASONS, rotatesWithoutBenching } from "../../canon/reason-policy.js";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   type AuthProfileFailureReason,
   type AuthProfileStore,
@@ -33,7 +33,7 @@ export type ProviderAccountFailureReporterParams = {
    * per-model refusal memo (#732); every other write is model-agnostic. */
   modelId?: string;
   store: AuthProfileStore;
-  cfg?: EasyConfig;
+  cfg?: PlayerOneConfig;
   agentDir?: string;
   runId?: string;
   now?: () => number;

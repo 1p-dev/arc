@@ -112,7 +112,7 @@ async function waitForLocalCallback(params: {
             "<!doctype html>",
             "<html><head><meta charset='utf-8' /></head>",
             "<body><h2>Chutes OAuth complete</h2>",
-            "<p>You can close this window and return to Easy.</p></body></html>",
+            "<p>You can close this window and return to Player One.</p></body></html>",
           ].join(""),
         );
         if (timeout) {

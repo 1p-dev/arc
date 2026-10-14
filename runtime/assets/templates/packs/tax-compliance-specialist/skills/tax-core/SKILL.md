@@ -1,7 +1,7 @@
 ---
 name: tax-core
 description: "The always-applies tax operating method — the gates, invariants, and order every tax engagement runs on, and the router to the branch PEKs."
-metadata: {"easy": {"emoji": "🏛️", "always": false}}
+metadata: {"player-one": {"emoji": "🏛️", "always": false}}
 disable-model-invocation: true
 ---
 

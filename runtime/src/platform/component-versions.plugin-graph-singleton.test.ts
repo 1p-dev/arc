@@ -16,7 +16,7 @@ import {
  * The component-versions cache has its WRITER and its READER on opposite
  * sides of the plugin loader's second module graph: `plugin/src/boot/init.ts`
  * starts the refresh (and registers `platform.versions`) through the
- * `easy-component-versions` seam, which the loader evaluates in its own
+ * `player-one-component-versions` seam, which the loader evaluates in its own
  * graph, while the prompt builder renders `## Component versions` from the
  * runtime's graph.
  *
@@ -43,7 +43,7 @@ vi.mock("../search/search-indexer.js", () => ({
 // proof loads the module by path in the loader's jiti.
 type PluginSdkVersions = typeof import("./component-versions.js");
 
-const SLOT = Symbol.for("easy.platform.component-versions");
+const SLOT = Symbol.for("player-one.platform.component-versions");
 type Slot = { foldVersion: string | undefined; searchVersion: string | undefined; refreshTimer: unknown };
 
 function slot(): Slot {
@@ -84,7 +84,7 @@ describe("the component-versions cache across plugin loader module graphs", () =
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of this module in its graph.
-    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
       /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, { ...buildPluginLoaderJitiOptions(aliasMap), tryNative: false });

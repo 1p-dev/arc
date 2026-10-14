@@ -180,7 +180,7 @@ export function formatOrphanedAccountSessionsNote(orphaned: readonly OrphanedAcc
     "to a new key, so the sender sees an agent that has forgotten them. If the account",
     "was renamed and continuity matters, relink each one:",
     "",
-    "  openclaw agents pin-delivery --session <session key> --channel <channel> --to <peer> --account <new account id>",
+    "  1p agents pin-delivery --session <session key> --channel <channel> --to <peer> --account <new account id>",
     "",
     "This only works while the old session exists. If the agent was deleted and rebuilt,",
     "`agents delete` has already moved its sessions to Trash and they must be recovered",

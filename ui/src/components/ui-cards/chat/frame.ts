@@ -1,6 +1,6 @@
 /**
  * Which cards the chat draws in a frame (DECISIONS 46, 47 and 50, the demo's
- * v3: planning/ui-cards/demo/easy-cards-v2.html and DEMO-LOG "v3").
+ * v3: planning/ui-cards/demo/player-one-cards-v2.html and DEMO-LOG "v3").
  *
  * A card is part of the agent's reply. A frame, the card's own surface
  * around it, is kept for the question, the confirm, the form

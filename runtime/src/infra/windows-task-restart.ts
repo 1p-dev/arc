@@ -5,17 +5,17 @@ import path from "node:path";
 import { quoteCmdScriptArg } from "../daemon/cmd-argv.js";
 import { resolveGatewayWindowsTaskName } from "../daemon/constants.js";
 import type { RestartAttempt } from "./restart.js";
-import { resolvePreferredEasyTmpDir } from "./tmp-easy-dir.js";
+import { resolvePreferredPlayerOneTmpDir } from "./tmp-player-one-dir.js";
 
 const TASK_RESTART_RETRY_LIMIT = 12;
 const TASK_RESTART_RETRY_DELAY_SEC = 1;
 
 function resolveWindowsTaskName(env: NodeJS.ProcessEnv): string {
-  const override = env.EASY_WINDOWS_TASK_NAME?.trim();
+  const override = env.PLAYER_ONE_WINDOWS_TASK_NAME?.trim();
   if (override) {
     return override;
   }
-  return resolveGatewayWindowsTaskName(env.EASY_PROFILE);
+  return resolveGatewayWindowsTaskName(env.PLAYER_ONE_PROFILE);
 }
 
 function buildScheduledTaskRestartScript(taskName: string): string {
@@ -38,7 +38,7 @@ function buildScheduledTaskRestartScript(taskName: string): string {
 
 export function relaunchGatewayScheduledTask(env: NodeJS.ProcessEnv = process.env): RestartAttempt {
   const taskName = resolveWindowsTaskName(env);
-  const scriptPath = path.join(resolvePreferredEasyTmpDir(), `openclaw-schtasks-restart-${randomUUID()}.cmd`);
+  const scriptPath = path.join(resolvePreferredPlayerOneTmpDir(), `player-one-schtasks-restart-${randomUUID()}.cmd`);
   const quotedScriptPath = quoteCmdScriptArg(scriptPath);
   try {
     fs.writeFileSync(scriptPath, `${buildScheduledTaskRestartScript(taskName)}\r\n`, "utf8");

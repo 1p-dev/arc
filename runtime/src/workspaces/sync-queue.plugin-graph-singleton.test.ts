@@ -10,7 +10,7 @@ import { enqueueSync, syncQueueStats } from "./sync-queue.js";
  *
  * Every sync trigger that still lives in the plugin (the event sink, "sync now",
  * an attach-time initial pass) reaches this module through
- * `easy/plugin-sdk/easy-workspaces`, which the loader evaluates in its own
+ * `player-one/plugin-sdk/player-one-workspaces`, which the loader evaluates in its own
  * graph, while the runtime's own callers import the module directly. With the
  * state in module scope each graph would hold its own queue: the cap would
  * become one transfer PER GRAPH, and two passes over the same pair could run at
@@ -40,7 +40,7 @@ let pluginGraph: PluginSdkWorkspaces;
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {

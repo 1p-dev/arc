@@ -16,7 +16,7 @@ const BLOCKED_ENV_VAR_PATTERNS: ReadonlyArray<RegExp> = [
   // naming a single spelling lets the same credential through under the other.
   // The trailing catch-all below also matches these, which is exactly why the
   // rule text is the only witness that the canonical spelling is still covered.
-  /^(?:EASY|OPENCLAW)_GATEWAY_(TOKEN|PASSWORD)$/i,
+  /^(?:PLAYER_ONE|PLAYER_ONE)_GATEWAY_(TOKEN|PASSWORD)$/i,
   /^AWS_(SECRET_ACCESS_KEY|SECRET_KEY|SESSION_TOKEN)$/i,
   /^(GH|GITHUB)_TOKEN$/i,
   /^(AZURE|AZURE_OPENAI|COHERE|AI_GATEWAY|OPENROUTER)_API_KEY$/i,

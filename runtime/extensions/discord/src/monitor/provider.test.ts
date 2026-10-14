@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AcpRuntimeError } from "../../../../src/acp/runtime/errors.js";
-import type { EasyConfig } from "../../../../src/config/config.js";
+import type { PlayerOneConfig } from "../../../../src/config/config.js";
 import {
   baseConfig,
   baseRuntime,
@@ -41,7 +41,7 @@ const {
   voiceRuntimeModuleLoadedMock,
 } = getProviderMonitorTestMocks();
 
-function createConfigWithDiscordAccount(overrides: Record<string, unknown> = {}): EasyConfig {
+function createConfigWithDiscordAccount(overrides: Record<string, unknown> = {}): PlayerOneConfig {
   return {
     channels: {
       discord: {
@@ -53,12 +53,12 @@ function createConfigWithDiscordAccount(overrides: Record<string, unknown> = {})
         },
       },
     },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
-vi.mock("easy/plugin-sdk/plugin-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/plugin-runtime")>(
-    "easy/plugin-sdk/plugin-runtime",
+vi.mock("player-one/plugin-sdk/plugin-runtime", async () => {
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/plugin-runtime")>(
+    "player-one/plugin-sdk/plugin-runtime",
   );
   return {
     ...actual,
@@ -76,7 +76,7 @@ vi.mock("../voice/manager.runtime.js", () => {
 
 describe("monitorDiscordProvider", () => {
   type ReconcileHealthProbeParams = {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     accountId: string;
     sessionKey: string;
     binding: unknown;
@@ -84,7 +84,7 @@ describe("monitorDiscordProvider", () => {
   };
 
   type ReconcileStartupParams = {
-    cfg: EasyConfig;
+    cfg: PlayerOneConfig;
     healthProbe?: (params: ReconcileHealthProbeParams) => Promise<{ status: string; reason?: string }>;
   };
 
@@ -378,7 +378,7 @@ describe("monitorDiscordProvider", () => {
   });
 
   it("registers only the exact Carbon 520 error without adding a process listener", async () => {
-    const runtimeEnv = await import("easy/plugin-sdk/runtime-env");
+    const runtimeEnv = await import("player-one/plugin-sdk/runtime-env");
     const registerHandler = vi
       .spyOn(runtimeEnv, "registerUnhandledRejectionHandler")
       .mockImplementation(() => () => {});
@@ -670,7 +670,7 @@ describe("Discord skill commands are decided off the start path (#882)", () => {
   // set the last boot decided and never reads the skills.
   let stateDir: string;
   const saved: Record<string, string | undefined> = {};
-  const STATE_KEYS = ["EASY_STATE_DIR", "OPENCLAW_STATE_DIR"] as const;
+  const STATE_KEYS = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_STATE_DIR"] as const;
   const alpha = { name: "alpha", skillName: "alpha", description: "Alpha skill" };
 
   function skillsOn() {

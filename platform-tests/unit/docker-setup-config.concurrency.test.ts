@@ -19,7 +19,7 @@ describe("docker setup config concurrency", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "docker-setup-config-race-"));
     const stateDir = path.join(root, "state");
     const homeDir = path.join(root, "home");
-    const configPath = path.join(stateDir, "openclaw.json");
+    const configPath = path.join(stateDir, "1p.json");
     fs.mkdirSync(stateDir, { recursive: true });
     fs.mkdirSync(homeDir, { recursive: true });
     for (const marker of [
@@ -42,7 +42,7 @@ describe("docker setup config concurrency", () => {
     const before = fs.statSync(configPath, { bigint: true });
 
     // The child has to resolve the pre-flight's plugin-SDK seams the way the
-    // image does (node_modules/easy -> /app, dist built). A source checkout has
+    // image does (node_modules/player-one -> /app, dist built). A source checkout has
     // neither link nor dist since the plugin's package.json lost its
     // dependencies at the flip, so the spawn gets a temp shim package whose
     // exports re-export the runtime's TS source, run under tsx.
@@ -52,9 +52,9 @@ describe("docker setup config concurrency", () => {
       env: {
         ...process.env,
         HOME: homeDir,
-        EASY_CONFIG_PATH: configPath,
-        EASY_STATE_DIR: stateDir,
-        EASY_BUNDLED_PLUGIN_ROOT: path.join(root, "bundled"),
+        PLAYER_ONE_CONFIG_PATH: configPath,
+        PLAYER_ONE_STATE_DIR: stateDir,
+        PLAYER_ONE_BUNDLED_PLUGIN_ROOT: path.join(root, "bundled"),
       },
       encoding: "utf8",
     });

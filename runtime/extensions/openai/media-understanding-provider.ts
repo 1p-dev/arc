@@ -1,11 +1,11 @@
-import { curatedDefaultFor } from "easy/plugin-sdk/curated-models";
+import { curatedDefaultFor } from "player-one/plugin-sdk/curated-models";
 import {
   describeImageWithModel,
   describeImagesWithModel,
   transcribeOpenAiCompatibleAudio,
   type AudioTranscriptionRequest,
   type MediaUnderstandingProvider,
-} from "easy/plugin-sdk/media-understanding";
+} from "player-one/plugin-sdk/media-understanding";
 
 export const DEFAULT_OPENAI_AUDIO_BASE_URL = "https://api.openai.com/v1";
 

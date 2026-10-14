@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 
 const KNOWN = "anthropic/claude-known-4";
@@ -28,12 +28,12 @@ afterEach(() => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-function config(): EasyConfig {
+function config(): PlayerOneConfig {
   return {
     agents: { list: [{ id: "main" }, { id: "researcher" }] },
     tools: { sessions: { visibility: "all" } },
     session: { agentToAgent: { maxPingPongTurns: 7 } },
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 function harness(options?: { refuseModel?: string }) {

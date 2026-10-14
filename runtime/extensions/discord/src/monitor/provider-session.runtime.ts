@@ -1,9 +1,9 @@
-export { getAcpSessionManager, isAcpRuntimeError } from "easy/plugin-sdk/acp-runtime";
+export { getAcpSessionManager, isAcpRuntimeError } from "player-one/plugin-sdk/acp-runtime";
 export {
   resolveThreadBindingIdleTimeoutMs,
   resolveThreadBindingMaxAgeMs,
   resolveThreadBindingsEnabled,
-} from "easy/plugin-sdk/conversation-runtime";
+} from "player-one/plugin-sdk/conversation-runtime";
 export { createDiscordMessageHandler } from "./message-handler.js";
 export {
   createNoopThreadBindingManager,

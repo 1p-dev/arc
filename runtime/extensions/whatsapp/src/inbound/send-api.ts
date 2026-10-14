@@ -1,6 +1,6 @@
 import type { AnyMessageContent, WAPresence } from "@whiskeysockets/baileys";
-import { recordChannelActivity } from "easy/plugin-sdk/infra-runtime";
-import { toWhatsappJid } from "easy/plugin-sdk/text-runtime";
+import { recordChannelActivity } from "player-one/plugin-sdk/infra-runtime";
+import { toWhatsappJid } from "player-one/plugin-sdk/text-runtime";
 import type { ActiveWebSendOptions } from "../active-listener.js";
 
 function recordWhatsAppOutbound(accountId: string) {

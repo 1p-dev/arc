@@ -40,7 +40,7 @@ import {
 } from "../../chat-catalog/store.js";
 import { clearConfigCache } from "../../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { ensureAppendableSession } from "../../sessions/chat-append-session.js";
 import { getTrashItem } from "../../trash/store.js";
@@ -53,13 +53,13 @@ let tempRoot = "";
 let previousStateDir: string | undefined;
 
 beforeEach(() => {
-  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-new-chat-trash-"));
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-new-chat-trash-"));
   const stateDir = path.join(tempRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
-  setChatCatalogDbPathForTests(path.join(stateDir, "easy.db"));
+  setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
   setOrchestrationDbPathForTests(path.join(stateDir, "orchestration.db"));
   clearConfigCache();
   mocks.agentCommand.mockClear();
@@ -73,9 +73,9 @@ afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   clearConfigCache();
   fs.rmSync(tempRoot, { recursive: true, force: true });

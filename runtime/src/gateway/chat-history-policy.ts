@@ -248,7 +248,7 @@ export function buildOversizedChatHistoryPlaceholder(
             ? "toolResult"
             : "assistant";
   const sourceMetadata =
-    source?.__openclaw && typeof source.__openclaw === "object" ? (source.__openclaw as Record<string, unknown>) : {};
+    source?.__playerOne && typeof source.__playerOne === "object" ? (source.__playerOne as Record<string, unknown>) : {};
   return {
     role,
     ...(typeof source?.timestamp === "number" ? { timestamp: source.timestamp } : {}),
@@ -260,7 +260,7 @@ export function buildOversizedChatHistoryPlaceholder(
         }
       : {}),
     content: [{ type: "text", text: CHAT_HISTORY_OVERSIZED_PLACEHOLDER }],
-    __openclaw: {
+    __playerOne: {
       ...(typeof sourceMetadata.id === "string" ? { id: sourceMetadata.id } : {}),
       ...(typeof sourceMetadata.seq === "number" ? { seq: sourceMetadata.seq } : {}),
       ...(typeof params.seq === "number" ? { seq: params.seq } : {}),

@@ -2,7 +2,7 @@
 name: podcast-audience
 parent: podcast-core
 description: "Read retention curves and listener feedback honestly, correct for their biases, and convert both into one concrete change for the next episode."
-metadata: {"easy": {"emoji": "📊", "always": false}}
+metadata: {"player-one": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

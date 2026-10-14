@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DOOR_REFUSAL_CODES, LIMIT_REFUSAL_CODES } from "../src/errors.js";
 import { VISITOR_METADATA_KEY } from "../src/visitor.js";
-import { CALLER_METADATA_KEY, EASY_METADATA_KEY, REFUSAL_METADATA_KEY } from "../src/wire.js";
+import { CALLER_METADATA_KEY, PLAYER_ONE_METADATA_KEY, REFUSAL_METADATA_KEY } from "../src/wire.js";
 
 const runtime = (path: string) =>
   readFileSync(fileURLToPath(new URL(`../../../runtime/src/a2a/${path}`, import.meta.url)), "utf8");
@@ -64,7 +64,7 @@ describe("the metadata keys match the runtime's owners", () => {
   });
 
     it("reads who answered under the key the route writes (wire/metadata-key.ts)", () => {
-    expect(EASY_METADATA_KEY).toBe(stringConst(runtime("wire/metadata-key.ts"), "A2A_EASY_METADATA_KEY"));
+    expect(PLAYER_ONE_METADATA_KEY).toBe(stringConst(runtime("wire/metadata-key.ts"), "A2A_PLAYER_ONE_METADATA_KEY"));
     const author = runtime("wire/reply-author.ts");
     expect(author).toContain('author: { kind: "agent", displayName: publishedAgentName }');
   });

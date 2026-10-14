@@ -1,4 +1,4 @@
-import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/routing";
+import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/routing";
 import { describe, expect, it } from "vitest";
 import {
   clearNextcloudTalkAccountFields,

@@ -2,7 +2,7 @@
 name: ap-vendor-master
 parent: ap-core
 description: "Vendor onboarding, bank-detail-change verification, and vendor-master data hygiene — the controls that decide who can get paid where, before any run touches them."
-metadata: {"easy": {"emoji": "🗃️", "always": false}}
+metadata: {"player-one": {"emoji": "🗃️", "always": false}}
 disable-model-invocation: true
 ---
 

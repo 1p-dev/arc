@@ -39,7 +39,7 @@ function acpMeta() {
 
 describe("updateSessionStoreAfterAgentRun", () => {
   it("persists final-call output separately from accumulated tool-loop output", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-usage-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-usage-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:main:aa:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -78,7 +78,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
   });
 
   it("records owner authority for an owner run so later platform turns inherit it", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-owner-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-owner-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:main:aa:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -113,7 +113,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
     // Scoped external `ek_` API-key runs come through the same post-run write with
     // senderIsOwner false. They must neither set the stamp nor clear one the
     // operator's own turns established.
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-owner-keep-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-owner-keep-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:main:aa:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -147,7 +147,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
   });
 
   it("does not stamp owner authority for a run that never had it", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-owner-none-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-owner-none-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:main:aa:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -175,7 +175,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
   });
 
   it("increments the memory reminder reply count from the live session row", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-store-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:main:aa:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -218,7 +218,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
   });
 
   it("preserves ACP metadata when caller has a stale session snapshot", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-store-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:codex:acp:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -264,7 +264,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
   }, 480_000);
 
   it("preserves mid-run loadedTools/loadedSkills against a stale run-start snapshot (clobber regression)", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-store-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:general:subagent:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -317,7 +317,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
   }, 240_000);
 
   it("persists latest systemPromptReport for downstream warning dedupe", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-store-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:codex:report:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -374,7 +374,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
   });
 
   it("updates run accounting without restoring stale lifecycle state", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-store-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -461,7 +461,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
   });
 
   it("does not overwrite a replacement session or recreate a deleted session", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-generation-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-generation-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const oldSession: SessionEntry = {
@@ -539,7 +539,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
       },
     },
   ])("keeps selection-derived runtime fields cleared after a concurrent $name", async (testCase) => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-selection-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-selection-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const runStart: SessionEntry = {
@@ -615,7 +615,7 @@ describe("promoteSessionFallbackModel", () => {
   // The ruling: the pin is a wish and the run is a fact. A failover leaves
   // modelOverride, providerOverride and modelInitiatedBy untouched.
   it("leaves an explicit pin, its provider and its actor stamp untouched after a failover", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-pin-survives-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-pin-survives-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const pinned: SessionEntry = {
@@ -655,7 +655,7 @@ describe("promoteSessionFallbackModel", () => {
     // The discriminator is the presence of an explicit override, never the
     // value of `modelInitiatedBy` -- an operator's pin from the dashboard
     // carries no stamp at all, and is no less explicit for it.
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-pin-operator-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-pin-operator-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const pinned: SessionEntry = {
@@ -687,7 +687,7 @@ describe("promoteSessionFallbackModel", () => {
     // the chat left, and providers do not share an effort vocabulary. Ruling
     // O3 (2026-09-04, "the effort level follows the default") already says so
     // for the picker's switch; the automatic move is the same event.
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promote-effort-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-promote-effort-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const unpinned: SessionEntry = { sessionId: randomUUID(), updatedAt: 100, thinkingLevel: "medium" };
@@ -715,7 +715,7 @@ describe("promoteSessionFallbackModel", () => {
     // same sessions.patch that set the pin, so it reads back with source
     // "session" and used to survive the promotion untouched. Only a level
     // typed on THIS turn is a live instruction and travels.
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promote-turn-effort-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-promote-turn-effort-"));
     const storePath = path.join(dir, "sessions.json");
     const droppedKey = `agent:legal:main:${randomUUID()}`;
     const keptKey = `agent:legal:main:${randomUUID()}`;
@@ -754,7 +754,7 @@ describe("promoteSessionFallbackModel", () => {
   it("still promotes a session nobody pinned", async () => {
     // The case automatic promotion was built for: the chain's own head is not
     // a choice anyone made, so moving off a durably dead model is a service.
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-pin-absent-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-pin-absent-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const unpinned: SessionEntry = { sessionId: randomUUID(), updatedAt: 100 };
@@ -780,7 +780,7 @@ describe("promoteSessionFallbackModel", () => {
   it("treats a blank pin as no pin", async () => {
     // Same reading as the resolver's (`resolveSessionModelChoice` trims), so
     // the writer and the resolver cannot disagree about what a pin is.
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-pin-blank-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-pin-blank-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const blank: SessionEntry = {
@@ -805,7 +805,7 @@ describe("promoteSessionFallbackModel", () => {
   });
 
   it("promotes from the fresh row without restoring stale lifecycle state", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promotion-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-promotion-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -868,7 +868,7 @@ describe("promoteSessionFallbackModel", () => {
   });
 
   it("does not overwrite a model or account changed while the run was active", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promotion-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-promotion-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -908,7 +908,7 @@ describe("promoteSessionFallbackModel", () => {
   });
 
   it("does not promote a replacement session or recreate a deleted session", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promotion-generation-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-promotion-generation-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const oldSession: SessionEntry = {
@@ -948,7 +948,7 @@ describe("promoteSessionFallbackModel", () => {
   });
 
   it("lets accounting record the model selected by a successful automatic promotion", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promoted-accounting-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-promoted-accounting-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     // Unpinned, for the same reason as above: this test's subject is the

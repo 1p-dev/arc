@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { resolveCommitHash } from "../infra/git-commit.js";
 import { VERSION } from "../version.js";
 
-export type EasyBuildInfo = {
+export type PlayerOneBuildInfo = {
   /** The platform version: a release tag, or a dev stamp, or the `0.0.0` sentinel. */
   version: string;
   /** The commit the running build was made from, as the build stamped it; `dev` when unknown. */
@@ -32,7 +32,7 @@ export type EasyBuildInfo = {
   builtAt: string;
 };
 
-export type EasyBuildStamp = {
+export type PlayerOneBuildStamp = {
   version?: unknown;
   commit?: unknown;
   builtAt?: unknown;
@@ -57,7 +57,7 @@ function nonEmpty(value: unknown): string | undefined {
 }
 
 /** The first parseable build stamp on the candidate walk, or null. */
-export function readEasyBuildStamp(moduleUrl: string): EasyBuildStamp | null {
+export function readPlayerOneBuildStamp(moduleUrl: string): PlayerOneBuildStamp | null {
   let moduleDir: string;
   try {
     moduleDir = path.dirname(fileURLToPath(moduleUrl));
@@ -69,7 +69,7 @@ export function readEasyBuildStamp(moduleUrl: string): EasyBuildStamp | null {
       const raw = fs.readFileSync(path.resolve(moduleDir, candidate), "utf-8");
       const parsed = JSON.parse(raw) as unknown;
       if (parsed && typeof parsed === "object") {
-        return parsed as EasyBuildStamp;
+        return parsed as PlayerOneBuildStamp;
       }
     } catch {
       // missing or unreadable candidate: try the next
@@ -91,15 +91,15 @@ function commitFromCheckout(moduleUrl: string): string | null {
  * derivation is testable against a fixture tree; the defaults are the running
  * runtime's own.
  */
-export function resolveEasyBuildInfo(
+export function resolvePlayerOneBuildInfo(
   options: {
     moduleUrl?: string;
     version?: string;
     commitFallback?: (moduleUrl: string) => string | null;
   } = {},
-): EasyBuildInfo {
+): PlayerOneBuildInfo {
   const moduleUrl = options.moduleUrl ?? import.meta.url;
-  const stamp = readEasyBuildStamp(moduleUrl);
+  const stamp = readPlayerOneBuildStamp(moduleUrl);
   const commitFallback = options.commitFallback ?? commitFromCheckout;
   return {
     version: nonEmpty(options.version) ?? VERSION,
@@ -108,15 +108,15 @@ export function resolveEasyBuildInfo(
   };
 }
 
-let cached: EasyBuildInfo | null = null;
+let cached: PlayerOneBuildInfo | null = null;
 
 /** The running runtime's build identity, resolved once per process. */
-export function getEasyBuildInfo(): EasyBuildInfo {
-  cached ??= resolveEasyBuildInfo();
+export function getPlayerOneBuildInfo(): PlayerOneBuildInfo {
+  cached ??= resolvePlayerOneBuildInfo();
   return cached;
 }
 
 /** Test seam: forget the cached identity. */
-export function resetEasyBuildInfoForTests(): void {
+export function resetPlayerOneBuildInfoForTests(): void {
   cached = null;
 }

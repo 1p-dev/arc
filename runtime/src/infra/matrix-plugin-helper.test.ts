@@ -2,13 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { withTempHome } from "../../test/helpers/temp-home.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { isMatrixLegacyCryptoInspectorAvailable, loadMatrixLegacyCryptoInspector } from "./matrix-plugin-helper.js";
 
 function writeMatrixPluginFixture(rootDir: string, helperBody: string): void {
   fs.mkdirSync(rootDir, { recursive: true });
   fs.writeFileSync(
-    path.join(rootDir, "openclaw.plugin.json"),
+    path.join(rootDir, "1p.plugin.json"),
     JSON.stringify({
       id: "matrix",
       configSchema: {
@@ -25,7 +25,7 @@ function writeMatrixPluginFixture(rootDir: string, helperBody: string): void {
 function writeMatrixPluginManifest(rootDir: string): void {
   fs.mkdirSync(rootDir, { recursive: true });
   fs.writeFileSync(
-    path.join(rootDir, "openclaw.plugin.json"),
+    path.join(rootDir, "1p.plugin.json"),
     JSON.stringify({
       id: "matrix",
       configSchema: {
@@ -75,7 +75,7 @@ describe("matrix plugin helper resolution", () => {
       },
       {
         env: {
-          EASY_BUNDLED_PLUGINS_DIR: (home) => path.join(home, "bundled"),
+          PLAYER_ONE_BUNDLED_PLUGINS_DIR: (home) => path.join(home, "bundled"),
         },
       },
     );
@@ -103,7 +103,7 @@ describe("matrix plugin helper resolution", () => {
           ].join("\n"),
         );
 
-        const cfg: EasyConfig = {
+        const cfg: PlayerOneConfig = {
           plugins: {
             load: {
               paths: [customRoot],
@@ -132,7 +132,7 @@ describe("matrix plugin helper resolution", () => {
       },
       {
         env: {
-          EASY_BUNDLED_PLUGINS_DIR: (home) => path.join(home, "bundled"),
+          PLAYER_ONE_BUNDLED_PLUGINS_DIR: (home) => path.join(home, "bundled"),
         },
       },
     );
@@ -159,7 +159,7 @@ describe("matrix plugin helper resolution", () => {
           "utf8",
         );
 
-        const cfg: EasyConfig = {
+        const cfg: PlayerOneConfig = {
           plugins: {
             load: {
               paths: [customRoot],
@@ -188,7 +188,7 @@ describe("matrix plugin helper resolution", () => {
       },
       {
         env: {
-          EASY_BUNDLED_PLUGINS_DIR: (home) => path.join(home, "empty-bundled"),
+          PLAYER_ONE_BUNDLED_PLUGINS_DIR: (home) => path.join(home, "empty-bundled"),
         },
       },
     );
@@ -202,7 +202,7 @@ describe("matrix plugin helper resolution", () => {
         fs.mkdirSync(customRoot, { recursive: true });
         fs.mkdirSync(outsideRoot, { recursive: true });
         fs.writeFileSync(
-          path.join(customRoot, "openclaw.plugin.json"),
+          path.join(customRoot, "1p.plugin.json"),
           JSON.stringify({
             id: "matrix",
             configSchema: {
@@ -230,7 +230,7 @@ describe("matrix plugin helper resolution", () => {
           return;
         }
 
-        const cfg: EasyConfig = {
+        const cfg: PlayerOneConfig = {
           plugins: {
             load: {
               paths: [customRoot],
@@ -248,7 +248,7 @@ describe("matrix plugin helper resolution", () => {
       },
       {
         env: {
-          EASY_BUNDLED_PLUGINS_DIR: (home) => path.join(home, "empty-bundled"),
+          PLAYER_ONE_BUNDLED_PLUGINS_DIR: (home) => path.join(home, "empty-bundled"),
         },
       },
     );

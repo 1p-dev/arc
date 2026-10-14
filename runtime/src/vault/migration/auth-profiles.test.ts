@@ -103,7 +103,7 @@ describe("provider auth-profile vault cutover", () => {
     expect(authStore.profiles[created.profileId!]).toMatchObject({
       type: "api_key",
       keyRef: imported.ref,
-      metadata: { vaultCutover: "easy-vault-v1" },
+      metadata: { vaultCutover: "player-one-vault-v1" },
     });
     expect(authStore.profiles[created.profileId!]).not.toHaveProperty("key");
     expect(
@@ -341,7 +341,7 @@ describe("provider auth-profile vault cutover", () => {
         provider: "openai",
         email: "operator@example.test", // pii-ok
         keyRef: ref,
-        metadata: expect.objectContaining({ vaultCutover: "easy-vault-v1" }),
+        metadata: expect.objectContaining({ vaultCutover: "player-one-vault-v1" }),
       }),
     );
     expect(authStore.profiles["openai:work"]).not.toHaveProperty("key");
@@ -398,7 +398,7 @@ describe("provider auth-profile vault cutover", () => {
       expires: expect.any(Number),
       email: "operator@example.test", // pii-ok
       accountId: "account-one",
-      metadata: expect.objectContaining({ vaultCutover: "easy-vault-v1" }),
+      metadata: expect.objectContaining({ vaultCutover: "player-one-vault-v1" }),
     });
     expect(authStore.profiles["openai-codex:work"]).not.toHaveProperty("access");
     expect(authStore.profiles["openai-codex:work"]).not.toHaveProperty("refresh");

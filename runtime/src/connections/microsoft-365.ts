@@ -1,4 +1,4 @@
-import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
+import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../canon/env-names.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
@@ -113,7 +113,7 @@ export const MICROSOFT_365_CONNECTION_MANIFEST: ConnectionManifest = {
         form: {
           title: "Connect Microsoft 365",
           description:
-            "Easy signs in to the mailbox through an app registration in your Microsoft Entra tenant. Enter the registration's details.",
+            "Player One signs in to the mailbox through an app registration in your Microsoft Entra tenant. Enter the registration's details.",
           fields: [
             {
               type: "text",
@@ -156,7 +156,7 @@ export const MICROSOFT_365_CONNECTION_MANIFEST: ConnectionManifest = {
                 label: "Save securely for this connection",
                 default: true,
                 title: "Microsoft 365 app registration secret",
-                description: "Tenant-owned Microsoft Entra app registration used by Easy for email.",
+                description: "Tenant-owned Microsoft Entra app registration used by Player One for email.",
                 kind: "credential-bundle",
                 tags: [MICROSOFT_365_ADAPTER_ID, "oauth-client"],
                 aliases: ["microsoft 365 client", "outlook oauth client"],
@@ -202,9 +202,9 @@ function canonicalHttpsUrl(value: string, label: string): string {
 
 export function resolveMicrosoft365CallbackUrl(env: NodeJS.ProcessEnv = process.env): string {
   const raw =
-    env.EASY_GATEWAY_PUBLIC_URL?.trim() || env.EASY_PUBLIC_URL?.trim() || readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
+    env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() || env.PLAYER_ONE_PUBLIC_URL?.trim() || readPlayerOneEnv(env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
   if (!raw) {
-    throw new Error("This Easy instance has no public gateway URL configured for OAuth callbacks");
+    throw new Error("This Player One instance has no public gateway URL configured for OAuth callbacks");
   }
   const base = canonicalHttpsUrl(raw.replace(/\/+$/u, ""), "public gateway URL");
   return new URL(MICROSOFT_365_CALLBACK_PATH, base).toString();
@@ -364,7 +364,7 @@ export function connectedMicrosoft365Metadata(
     kind: "oauth-bundle",
     exposure: "secure-only",
     title: accountEmail ? `${PROVIDER_LABEL} mailbox (${accountEmail})` : `${PROVIDER_LABEL} mailbox`,
-    description: "Tenant-owned Microsoft 365 mailbox connection used by Easy's email channel.",
+    description: "Tenant-owned Microsoft 365 mailbox connection used by Player One's email channel.",
     tags: uniqueStrings([...previous.tags, MICROSOFT_365_ADAPTER_ID, "oauth", "email"]),
     aliases: uniqueStrings([...previous.aliases, "microsoft 365", "outlook", accountEmail]),
     provenance: {
@@ -440,10 +440,10 @@ function assertClientSource(item: VaultStoredItem): ClientSource {
     );
   }
   if (item.metadata.provenance?.sourceType !== "user-prompt" && !item.metadata.tags.includes("user-prompt")) {
-    throw new Error("credentialRef must come from Easy secure browser capture");
+    throw new Error("credentialRef must come from Player One secure browser capture");
   }
   if (!item.metadata.tags.includes("user-supplied")) {
-    throw new Error("credentialRef must come from Easy secure browser capture");
+    throw new Error("credentialRef must come from Player One secure browser capture");
   }
   return "captured-secret";
 }
@@ -851,14 +851,14 @@ async function handleOAuthCallback(
     statusCode: 200,
     html: oauthCompletionHtml(
       "Microsoft 365 mailbox connected",
-      "The connection is ready in Easy. You can close this tab and return to the chat.",
+      "The connection is ready in Player One. You can close this tab and return to the chat.",
     ),
   };
   const notCompletedPage = {
     statusCode: 200,
     html: oauthCompletionHtml(
       "Connection not completed",
-      "Return to Easy and restart Microsoft 365 setup from the chat.",
+      "Return to Player One and restart Microsoft 365 setup from the chat.",
     ),
   };
   if (existing.status === "complete") {
@@ -875,7 +875,7 @@ async function handleOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Connection link expired",
-        "Return to Easy and restart Microsoft 365 setup from the chat.",
+        "Return to Player One and restart Microsoft 365 setup from the chat.",
       ),
     };
   }
@@ -885,7 +885,7 @@ async function handleOAuthCallback(
       statusCode: 409,
       html: oauthCompletionHtml(
         "Connection is being completed",
-        "Easy is already processing this response. Wait a moment, then return to the chat.",
+        "Player One is already processing this response. Wait a moment, then return to the chat.",
       ),
     };
   }
@@ -897,7 +897,7 @@ async function handleOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Connection not completed",
-        "Microsoft 365 access was not granted. You can close this tab and return to Easy.",
+        "Microsoft 365 access was not granted. You can close this tab and return to Player One.",
       ),
     };
   }
@@ -908,7 +908,7 @@ async function handleOAuthCallback(
       statusCode: 400,
       html: oauthCompletionHtml(
         "Connection not completed",
-        "Microsoft did not return an authorisation code. You can close this tab and retry from Easy.",
+        "Microsoft did not return an authorisation code. You can close this tab and retry from Player One.",
       ),
     };
   }

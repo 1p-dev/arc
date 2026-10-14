@@ -43,13 +43,13 @@ import {
   resolveTurnAllowList,
   resolveTurnToolPlan,
   type ToolVisibilityTurnInputs,
-} from "easy/plugin-sdk/tool-policy";
+} from "player-one/plugin-sdk/tool-policy";
 import {
   INERT_RUN_TOOL_PLAN,
   isRunToolPlanActive,
 } from "../../runtime/src/agents/pi-embedded-runner/run-tool-plan.js";
 import { __clearAllowlistCache } from "../../runtime/src/agents/tools/policy/allowlist.js";
-import { listGroups, resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
+import { listGroups, resolveTools, type ToolGroup } from "player-one/plugin-sdk/tool-policy";
 import { getDefaultConfig, type AgentRoleHint } from "../../runtime/src/agents/prompt-config/config.js";
 import {
   gatherToolVisibilityTurnInputs,
@@ -71,9 +71,9 @@ describe("the turn allow-list decider equals the resolver the hook used to call"
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "turn-allow-list-parity-"));
-    previousConfigPath = process.env.EASY_CONFIG_PATH;
-    configPath = path.join(directory, "openclaw.json");
-    process.env.EASY_CONFIG_PATH = configPath;
+    previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    configPath = path.join(directory, "1p.json");
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
     speakBackEnabled = false;
     injectedLoadedTools = [];
     __clearAllowlistCache();
@@ -81,8 +81,8 @@ describe("the turn allow-list decider equals the resolver the hook used to call"
 
   afterEach(() => {
     __clearAllowlistCache();
-    if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-    else process.env.EASY_CONFIG_PATH = previousConfigPath;
+    if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
+    else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
     fs.rmSync(directory, { recursive: true, force: true });
   });
 

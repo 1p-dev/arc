@@ -17,7 +17,7 @@
  *
  * A connection with no identity of its own has nothing to restate, and the first
  * cut of this guard let it through: `if (clientIdentity)` meant a backend client
- * -- `easy gateway call` on the loopback -- had its wire `createdBy` stored
+ * -- `1p gateway call` on the loopback -- had its wire `createdBy` stored
  * unchecked, and that is the identity the elevation ladder later resolves
  * `allowFrom` against (0.3.206 tenant-1a2b3c4e shakedown, abnormality 1). It is
  * refused now, except from the one caller that genuinely vouches for an identity
@@ -26,7 +26,7 @@
  * the handshake marked `internal.allowCronCreatedBy`.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveCronRunElevation } from "../../cron/isolated-agent/elevation.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 
@@ -68,7 +68,7 @@ function chatUiClient() {
 
 /**
  * A backend client with no channel identity and nothing to vouch with: what
- * `easy gateway call` on the loopback is, and what any holder of the shared
+ * `1p gateway call` on the loopback is, and what any holder of the shared
  * token can present.
  */
 function backendClient() {
@@ -237,7 +237,7 @@ describe("the run the stamped job produces", () => {
   const TENANT_CONFIG = {
     agents: { list: [{ id: "main", default: true }] },
     tools: { elevated: { enabled: true, allowFrom: { webchat: ["*"] } } },
-  } as unknown as EasyConfig;
+  } as unknown as PlayerOneConfig;
 
   it("names createdBy in the decision the cron start line logs", async () => {
     await callAdd(addParams(), chatUiClient());

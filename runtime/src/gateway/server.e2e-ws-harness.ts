@@ -15,8 +15,8 @@ export type GatewayServerHarness = {
 };
 
 export async function startGatewayServerHarness(): Promise<GatewayServerHarness> {
-  const envSnapshot = captureEnv(["EASY_GATEWAY_TOKEN"]);
-  delete process.env.EASY_GATEWAY_TOKEN;
+  const envSnapshot = captureEnv(["PLAYER_ONE_GATEWAY_TOKEN"]);
+  delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
   const port = await getFreePort();
   const server = await startGatewayServer(port);
 

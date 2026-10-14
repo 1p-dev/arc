@@ -13,7 +13,7 @@ afterEach(() => {
   // magic env proxy with a plain object for the REST OF THE SHARED FORK: later
   // files' env writes then never reach getenv(), so os.homedir() and every
   // native env reader ignore their planted HOME. That poisoned whole-lane runs
-  // (easy-models-auth-state read the dev box's real auth store and flaked by
+  // (player-one-models-auth-state read the dev box's real auth store and flaked by
   // execution-order lottery).
   for (const key of Object.keys(process.env)) {
     if (!(key in ORIGINAL_ENV)) delete process.env[key];
@@ -218,10 +218,10 @@ describe("FlowdownRuntime JavaScript SDK", () => {
   });
 
   it("loads run context and input from environment", () => {
-    process.env.EASY_RUN_ID = "run_env";
-    process.env.EASY_RUN_TOKEN = "token_env";
-    process.env.EASY_WORKSPACE_ID = "ws_env";
-    process.env.EASY_FLOW_INPUT_JSON = JSON.stringify({ inbox: "support" });
+    process.env.PLAYER_ONE_RUN_ID = "run_env";
+    process.env.PLAYER_ONE_RUN_TOKEN = "token_env";
+    process.env.PLAYER_ONE_WORKSPACE_ID = "ws_env";
+    process.env.PLAYER_ONE_FLOW_INPUT_JSON = JSON.stringify({ inbox: "support" });
 
     const flow = FlowdownRuntime.fromEnv({ transport: makeTransport() });
 

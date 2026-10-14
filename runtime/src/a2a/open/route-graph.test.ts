@@ -142,7 +142,7 @@ const TYPE_ONLY_EDGES: ReadonlyArray<Edge & { why: string }> = [
   {
     from: "a2a/open/request-handler.ts",
     to: "a2a/transport/sdk-mapping.ts",
-    why: "the ONE vocabulary between SDK parts and states and Easy's; it reaches the envelope's TYPES and nothing that runs",
+    why: "the ONE vocabulary between SDK parts and states and Player One's; it reaches the envelope's TYPES and nothing that runs",
   },
 ];
 

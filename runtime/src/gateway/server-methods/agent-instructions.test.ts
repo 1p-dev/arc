@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { INSTRUCTION_FILE_MAX_BYTES, readInstructionFile } from "../../instructions/store.js";
 import { createProject } from "../../projects/store.js";
 import { agentInstructionsHandlers } from "./agent-instructions.js";
@@ -42,18 +42,18 @@ beforeEach(async () => {
   fixtureRoot = await mkdtemp(path.join(os.tmpdir(), "instruction-rpc-"));
   const stateDir = path.join(fixtureRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = stateDir;
-  setEasyDbPathForTests(path.join(fixtureRoot, "easy.db"));
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  setPlayerOneDbPathForTests(path.join(fixtureRoot, "1p.db"));
 });
 
 afterEach(async () => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
   await rm(fixtureRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 10 });
 });

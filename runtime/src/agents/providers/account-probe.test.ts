@@ -5,7 +5,7 @@ import { FailoverError } from "../failover-error.js";
 import { accountProbeDeps, probeProviderAccount } from "./account-probe.js";
 
 vi.mock("../agent-paths.js", () => ({
-  resolveEasyCodingAgentDir: () => path.join("/tmp", "probe-test-agent"),
+  resolvePlayerOneCodingAgentDir: () => path.join("/tmp", "probe-test-agent"),
 }));
 
 const originalDeps = { ...accountProbeDeps };
@@ -123,7 +123,7 @@ describe("probeProviderAccount (slim, #500)", () => {
   });
 
   it("dispatches the transport-prepared model, not the raw row", async () => {
-    const swapped = { ...MODEL, api: "openclaw-custom:probe" };
+    const swapped = { ...MODEL, api: "player-one-custom:probe" };
     Object.assign(accountProbeDeps, {
       prepareModelForSimpleCompletion: vi.fn(() => swapped),
     });

@@ -44,7 +44,7 @@ describe("ports helpers", () => {
     expect(runtime.exit).toHaveBeenCalledWith(1);
   });
 
-  it("prints an Easy-specific hint when port details look like another Easy instance", async () => {
+  it("prints a Player One-specific hint when port details look like another Player One instance", async () => {
     const runtime = {
       error: vi.fn(),
       log: vi.fn(),
@@ -52,14 +52,14 @@ describe("ports helpers", () => {
     };
 
     await handlePortError(
-      new PortInUseError(18789, "node dist/index.js openclaw gateway"),
+      new PortInUseError(18789, "node dist/index.js 1p gateway"),
       18789,
       "gateway start",
       runtime,
     ).catch(() => {});
 
     const messages = runtime.error.mock.calls.map((call) => stripAnsi(String(call[0] ?? "")));
-    expect(messages.join("\n")).toContain("another Easy instance is already running");
+    expect(messages.join("\n")).toContain("another Player One instance is already running");
   });
 });
 
@@ -107,7 +107,7 @@ describeUnix("inspectPortUsage", () => {
       if (command === "ps") {
         if (argv.includes("command=")) {
           return {
-            stdout: "node /tmp/openclaw/dist/index.js gateway --port 18789\n",
+            stdout: "node /tmp/player-one/dist/index.js gateway --port 18789\n",
             stderr: "",
             code: 0,
           };

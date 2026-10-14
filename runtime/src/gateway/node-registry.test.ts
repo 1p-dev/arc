@@ -15,7 +15,7 @@ function nodeClient(params: { connId: string; deviceId: string; caps?: string[] 
       role: "node",
       device: { id: params.deviceId },
       client: { id: "node-host", displayName: "host.example.com", platform: "windows" },
-      caps: params.caps ?? ["rider.mode:full"],
+      caps: params.caps ?? ["sidekick.mode:full"],
     } as never,
   };
 }
@@ -89,7 +89,7 @@ describe("NodeRegistry reconnect window", () => {
     };
 
     expect(row.connected).toBe(true);
-    expect(row.caps).toContain("rider.mode:full");
+    expect(row.caps).toContain("sidekick.mode:full");
   });
 });
 

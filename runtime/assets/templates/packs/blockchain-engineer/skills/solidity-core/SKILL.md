@@ -1,7 +1,7 @@
 ---
 name: solidity-core
 description: "The always-applies Solidity/EVM engineering method — the invariants, gates, and order every smart-contract change runs on, plus the router to the branch PEKs."
-metadata: {"easy": {"emoji": "⛓️", "always": false}}
+metadata: {"player-one": {"emoji": "⛓️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: analytics-kpi-strategist
 parent: pipeline-core
 description: "Pick metrics that predict revenue, set targets from capacity not hope, and harden definitions against gaming."
-metadata: {"easy": {"emoji": "📋", "always": false}}
+metadata: {"player-one": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

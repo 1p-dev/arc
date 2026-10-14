@@ -21,7 +21,7 @@ const MTIME = new Date(Date.UTC(2026, 8, 25, 6, 0, 0));
 let root: string;
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-ui-cache-"));
+  root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-ui-cache-"));
   await fs.mkdir(path.join(root, "assets"), { recursive: true });
   await write("index.html", "<html><script>boot()</script></html>\n");
   await write("sw.js", "self.addEventListener('fetch', () => {});\n");
@@ -200,7 +200,7 @@ describe("control UI pre-compressed encodings", () => {
   });
 
   it("refuses a sibling that is a symlink leaving the root, and serves the original", async () => {
-    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "easy-ui-cache-outside-"));
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-ui-cache-outside-"));
     try {
       await fs.writeFile(path.join(outside, "secret"), "outside-secret");
       await write("assets/app-Zz9_Yy8x.js", "inside");

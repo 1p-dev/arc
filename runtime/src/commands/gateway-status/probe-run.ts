@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../../config/types.js";
+import type { PlayerOneConfig } from "../../config/types.js";
 import { probeGateway } from "../../gateway/probe.js";
 import { discoverGatewayBeacons, type GatewayBonjourBeacon } from "../../infra/bonjour-discovery.js";
 import { pickAutoSshTargetFromDiscovery } from "./discovery.js";
@@ -20,7 +20,7 @@ export type GatewayStatusProbedTarget = {
 };
 
 export async function runGatewayStatusProbePass(params: {
-  cfg: EasyConfig;
+  cfg: PlayerOneConfig;
   opts: {
     token?: string;
     password?: string;

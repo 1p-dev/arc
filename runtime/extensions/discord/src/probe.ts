@@ -1,6 +1,6 @@
-import type { BaseProbeResult } from "easy/plugin-sdk/channel-contract";
-import { resolveFetch } from "easy/plugin-sdk/infra-runtime";
-import { fetchWithTimeout } from "easy/plugin-sdk/text-runtime";
+import type { BaseProbeResult } from "player-one/plugin-sdk/channel-contract";
+import { resolveFetch } from "player-one/plugin-sdk/infra-runtime";
+import { fetchWithTimeout } from "player-one/plugin-sdk/text-runtime";
 import { normalizeDiscordToken } from "./token.js";
 
 const DISCORD_API_BASE = "https://discord.com/api/v10";

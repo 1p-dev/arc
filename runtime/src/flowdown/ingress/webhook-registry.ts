@@ -18,7 +18,7 @@
 // `webhook-then-approve` template.
 
 import { randomBytes } from "node:crypto";
-import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { getPublicBaseUrl } from "../runtime/capabilities.js";
 
 const WEBHOOK_PATH_PREFIX = "/webhooks/";
@@ -89,7 +89,7 @@ export function registerWebhook(input: RegisterWebhookInput): RegisterWebhookSuc
       error: "feature_unavailable",
       feature: "webhooks",
       reason:
-        "EASY_PUBLIC_URL is not configured on this gateway. " +
+        "PLAYER_ONE_PUBLIC_URL is not configured on this gateway. " +
         "Set it to the gateway's externally-reachable base URL " +
         "to enable webhook registration. See dev-skills/operations/SKILL.md.",
     };

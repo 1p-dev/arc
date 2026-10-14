@@ -9,8 +9,8 @@ import { captureEnv } from "../test-utils/env.js";
 let envSnapshot: ReturnType<typeof captureEnv>;
 
 beforeAll(() => {
-  envSnapshot = captureEnv(["EASY_PROFILE"]);
-  process.env.EASY_PROFILE = "isolated";
+  envSnapshot = captureEnv(["PLAYER_ONE_PROFILE"]);
+  process.env.PLAYER_ONE_PROFILE = "isolated";
 });
 
 afterAll(() => {
@@ -228,7 +228,7 @@ vi.mock("../memory/index.js", () => ({
         files: 2,
         chunks: 3,
         dirty: false,
-        workspaceDir: "/tmp/openclaw",
+        workspaceDir: "/tmp/player-one",
         dbPath: "/tmp/memory.sqlite",
         provider: "openai",
         model: "text-embedding-3-small",
@@ -331,8 +331,8 @@ vi.mock("../gateway/session-utils.js", async (importOriginal) => {
     ...actual,
   };
 });
-vi.mock("../infra/easy-root.js", () => ({
-  resolveEasyPackageRoot: vi.fn().mockResolvedValue("/tmp/openclaw"),
+vi.mock("../infra/player-one-root.js", () => ({
+  resolvePlayerOnePackageRoot: vi.fn().mockResolvedValue("/tmp/player-one"),
 }));
 vi.mock("../infra/os-summary.js", () => ({
   resolveOsSummary: () => ({
@@ -344,11 +344,11 @@ vi.mock("../infra/os-summary.js", () => ({
 }));
 vi.mock("../infra/update-check.js", () => ({
   checkUpdateStatus: vi.fn().mockResolvedValue({
-    root: "/tmp/openclaw",
+    root: "/tmp/player-one",
     installKind: "git",
     packageManager: "pnpm",
     git: {
-      root: "/tmp/openclaw",
+      root: "/tmp/player-one",
       branch: "main",
       upstream: "origin/main",
       dirty: false,
@@ -359,8 +359,8 @@ vi.mock("../infra/update-check.js", () => ({
     deps: {
       manager: "pnpm",
       status: "ok",
-      lockfilePath: "/tmp/openclaw/pnpm-lock.yaml",
-      markerPath: "/tmp/openclaw/node_modules/.modules.yaml",
+      lockfilePath: "/tmp/player-one/pnpm-lock.yaml",
+      markerPath: "/tmp/player-one/node_modules/.modules.yaml",
     },
     registry: { latestVersion: "0.0.0" },
   }),
@@ -577,7 +577,7 @@ describe("statusCommand", () => {
     ]);
     const logs = await runStatusAndGetLogs();
     for (const token of [
-      "Easy status",
+      "Player One status",
       "Overview",
       "Security audit",
       "Summary:",
@@ -602,7 +602,7 @@ describe("statusCommand", () => {
     }
     expect(logs.some((line) => line.includes("legacy-plugin still uses legacy before_agent_start"))).toBe(true);
     expect(
-      logs.some((line) => line.includes("easy status --all") || line.includes("easy --profile isolated status --all")),
+      logs.some((line) => line.includes("1p status --all") || line.includes("1p --profile isolated status --all")),
     ).toBe(true);
   });
 
@@ -611,7 +611,7 @@ describe("statusCommand", () => {
       session: {},
       channels: { whatsapp: { allowFrom: ["*"] } },
     });
-    await withEnvVar("EASY_GATEWAY_TOKEN", "abcd1234", async () => {
+    await withEnvVar("PLAYER_ONE_GATEWAY_TOKEN", "abcd1234", async () => {
       mockProbeGatewayResult({
         ok: true,
         connectLatencyMs: 123,

@@ -2,7 +2,7 @@
 name: codexish
 description: "Work a coding task the way OpenAI Codex works, with Player One's tools: scope it tightly, decompose into verifiable steps, lean on durable repo guidance rather than re-prompting, set measurable done-criteria, verify with platform-tests and lint, and turn repeated work into a skill. Triggers: work like Codex, do this Codex-style, decompose and verify this change, automate this repeated coding chore."
 metadata:
-  easy:
+  player-one:
     emoji: "⌁"
 tier: deferred
 tags: [coding, engineering, codex, craft, verification, decomposition, skills]

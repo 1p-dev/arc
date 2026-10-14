@@ -7,9 +7,9 @@ describe("SUPERVISOR_HINT_ENV_VARS", () => {
       expect.arrayContaining([
         "LAUNCH_JOB_LABEL",
         "INVOCATION_ID",
-        "EASY_WINDOWS_TASK_NAME",
-        "EASY_SERVICE_MARKER",
-        "EASY_SERVICE_KIND",
+        "PLAYER_ONE_WINDOWS_TASK_NAME",
+        "PLAYER_ONE_SERVICE_MARKER",
+        "PLAYER_ONE_SERVICE_KIND",
       ]),
     );
   });
@@ -25,12 +25,12 @@ describe("detectRespawnSupervisor", () => {
   });
 
   it("detects scheduled-task supervision on Windows from either hint family", () => {
-    expect(detectRespawnSupervisor({ EASY_WINDOWS_TASK_NAME: "OpenClaw Gateway" }, "win32")).toBe("schtasks");
+    expect(detectRespawnSupervisor({ PLAYER_ONE_WINDOWS_TASK_NAME: "Player One Gateway" }, "win32")).toBe("schtasks");
     expect(
       detectRespawnSupervisor(
         {
-          EASY_SERVICE_MARKER: "openclaw",
-          EASY_SERVICE_KIND: "gateway",
+          PLAYER_ONE_SERVICE_MARKER: "openclaw",
+          PLAYER_ONE_SERVICE_KIND: "gateway",
         },
         "win32",
       ),
@@ -38,8 +38,8 @@ describe("detectRespawnSupervisor", () => {
     expect(
       detectRespawnSupervisor(
         {
-          EASY_SERVICE_MARKER: "openclaw",
-          EASY_SERVICE_KIND: "worker",
+          PLAYER_ONE_SERVICE_MARKER: "openclaw",
+          PLAYER_ONE_SERVICE_KIND: "worker",
         },
         "win32",
       ),
@@ -50,8 +50,8 @@ describe("detectRespawnSupervisor", () => {
     expect(
       detectRespawnSupervisor(
         {
-          EASY_SERVICE_MARKER: "openclaw",
-          EASY_SERVICE_KIND: "gateway",
+          PLAYER_ONE_SERVICE_MARKER: "openclaw",
+          PLAYER_ONE_SERVICE_KIND: "gateway",
         },
         "linux",
       ),

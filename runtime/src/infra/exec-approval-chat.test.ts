@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/types.easy.js";
+import type { PlayerOneConfig } from "../config/types.player-one.js";
 import {
   __testing,
   answerExecApprovalChoice,
   configureExecApprovalChat,
   EXEC_APPROVAL_CHAT_MARKS,
-  EXEC_APPROVAL_WAITING_IN_EASY_LINE,
+  EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE,
   execApprovalChatWouldPresent,
   isExecApprovalInChat,
   parseExecApprovalChoiceValue,
@@ -44,7 +44,7 @@ function request(overrides: Partial<ExecApprovalRequestPayload> = {}, id = APPRO
   };
 }
 
-function makeHost(cfg: EasyConfig = {} as EasyConfig, options: { buttons?: boolean } = {}) {
+function makeHost(cfg: PlayerOneConfig = {} as PlayerOneConfig, options: { buttons?: boolean } = {}) {
   const host = {
     getConfig: vi.fn(() => cfg),
     channelHasButtons: vi.fn(() => options.buttons !== false),
@@ -129,7 +129,7 @@ describe("the question in the operator's own chat", () => {
   });
 
   it("stays out of a channel that shows no buttons, and out of the web chat", () => {
-    const host = makeHost({} as EasyConfig, { buttons: false });
+    const host = makeHost({} as PlayerOneConfig, { buttons: false });
     expect(presentExecApprovalInChat(request())).toBe(false);
     makeHost();
     expect(presentExecApprovalInChat(request({ turnSourceChannel: "webchat" }, "web-1"))).toBe(false);
@@ -142,7 +142,7 @@ describe("the question in the operator's own chat", () => {
       { channels: { telegram: { accounts: { default: { execApprovals: { enabled: false } } } } } },
     ]) {
       __testing.reset();
-      const host = makeHost(cfg as unknown as EasyConfig);
+      const host = makeHost(cfg as unknown as PlayerOneConfig);
       expect(presentExecApprovalInChat(request())).toBe(false);
       expect(host.deliver).not.toHaveBeenCalled();
     }
@@ -151,7 +151,7 @@ describe("the question in the operator's own chat", () => {
   it("leaves an explicitly enabled channel to its own approval client", () => {
     const host = makeHost({
       channels: { telegram: { execApprovals: { enabled: true, approvers: [OWNER] } } },
-    } as unknown as EasyConfig);
+    } as unknown as PlayerOneConfig);
     expect(presentExecApprovalInChat(request())).toBe(false);
     expect(host.deliver).not.toHaveBeenCalled();
   });
@@ -373,11 +373,11 @@ describe("settling the question's message", () => {
 
 describe("what the chat reads besides the question", () => {
   // The operator's rule (2026-09-16): the runtime puts no words of its own on
-  // a channel. Easy is the product's name, the same in every language.
+  // a channel. Player One is the product's name, the same in every language.
   it("has no words: the marks, and the line for a chat that gets no buttons", () => {
     for (const mark of Object.values(EXEC_APPROVAL_CHAT_MARKS)) {
       expect(mark).not.toMatch(/[A-Za-z]/);
     }
-    expect(EXEC_APPROVAL_WAITING_IN_EASY_LINE.replace("Easy", "")).not.toMatch(/[A-Za-z]/);
+    expect(EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE.replace("Player One", "")).not.toMatch(/[A-Za-z]/);
   });
 });

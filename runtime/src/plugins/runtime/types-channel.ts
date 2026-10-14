@@ -3,7 +3,7 @@
  *
  * This surface exposes core and channel-specific helpers used by bundled
  * plugins. Prefer hooks unless you need tight in-process coupling with the
- * Easy messaging/runtime stack.
+ * Player One messaging/runtime stack.
  */
 type ReadChannelAllowFromStore = typeof import("../../pairing/pairing-store.js").readChannelAllowFromStore;
 type UpsertChannelPairingRequest = typeof import("../../pairing/pairing-store.js").upsertChannelPairingRequest;

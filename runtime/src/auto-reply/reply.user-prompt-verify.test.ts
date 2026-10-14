@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
 import { DEFAULT_TEST_MODEL_CATALOG, loadModelCatalog } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
@@ -67,7 +67,7 @@ async function withHome(
       const cfg = {
         agents: { defaults: { workspace: path.join(home, "openclaw") } },
         session: { store: path.join(home, "sessions.json"), mainKey: "main" },
-      } as unknown as EasyConfig;
+      } as unknown as PlayerOneConfig;
       const send = async (ctx: Record<string, unknown>): Promise<SeenRun> => {
         let seen: SeenRun = {};
         runEmbeddedPiAgentMock.mockImplementation(async (params: SeenRun) => {
@@ -88,8 +88,8 @@ async function withHome(
       await fn(send);
     },
     {
-      env: { EASY_BUNDLED_SKILLS_DIR: (home) => path.join(home, "bundled-skills") },
-      prefix: "easy-user-prompt-verify-",
+      env: { PLAYER_ONE_BUNDLED_SKILLS_DIR: (home) => path.join(home, "bundled-skills") },
+      prefix: "player-one-user-prompt-verify-",
     },
   );
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isLiveTestEnabled } from "../agents/live-test-helpers.js";
 
 const LIVE = isLiveTestEnabled();
-const CDP_URL = process.env.OPENCLAW_LIVE_BROWSER_CDP_URL?.trim() || "";
+const CDP_URL = process.env.PLAYER_ONE_LIVE_BROWSER_CDP_URL?.trim() || "";
 const describeLive = LIVE && CDP_URL ? describe : describe.skip;
 
 async function waitFor(fn: () => Promise<boolean>, opts: { timeoutMs: number; intervalMs: number }): Promise<void> {

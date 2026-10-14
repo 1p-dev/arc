@@ -4,7 +4,7 @@ description: "The Memories page (/manage/memories) and one Memory Space's Readme
 tags: [memories, memory-space, memory-spaces, remember, readme, read, write, files, access, sleep, project-connections, semantic-search, search, fold-health, usage, pause, resume, index-changes, re-index, rescan, trash, create]
 parent: ui-manage
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F9E0"
 disable-model-invocation: true
 ---
@@ -62,7 +62,7 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 
 ## Deep material
 
-- The `easy-memory-search` skill -- the memory model: the search-then-work-then-save loop, how recall works (through the `context_search` tool), and when a lesson is worth saving. Start here before reasoning about what should be remembered or why a recall missed.
+- The `player-one-memory-search` skill -- the memory model: the search-then-work-then-save loop, how recall works (through the `context_search` tool), and when a lesson is worth saving. Start here before reasoning about what should be remembered or why a recall missed.
 - The `memory-system` skill -- the create/manage router, for when the operator wants a whole new memory system (a new memory for an agent), not just a single entry.
 - The `modernise-memory-space` skill -- converting one older Space to the current layout without disturbing what it remembers.
 

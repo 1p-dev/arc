@@ -81,7 +81,7 @@ export type AcpRuntimeStatus = {
 /**
  * How an ACP backend launches an agent, as the backend itself resolves it.
  * `bundled`: an adapter package the backend installs or fetches for itself, so
- * Easy decides its version. `path`: a CLI on the gateway's PATH, which the
+ * Player One decides its version. `path`: a CLI on the gateway's PATH, which the
  * operator installs and updates.
  */
 export type AcpAgentSource = { kind: "bundled"; package: string } | { kind: "path"; command: string };
@@ -144,7 +144,7 @@ export interface AcpRuntime {
   describeAgent?(input: { agent: string; cwd?: string }): Promise<AcpAgentSource | undefined>;
 
   /**
-   * The command the backend hands its CLI for `agent` (an adapter version Easy
+   * The command the backend hands its CLI for `agent` (an adapter version Player One
    * pins, or an operator's override), for a caller that drives the CLI itself
    * and must run what a session runs; undefined when the CLI resolves the
    * agent by name.

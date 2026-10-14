@@ -89,7 +89,7 @@ import { dispatchRegistryEndpoint } from "./webhook-dispatch.js";
 
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
 
-export type EasyHttpRequestHandler = (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
+export type PlayerOneHttpRequestHandler = (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
 
 const HOOK_AUTH_FAILURE_LIMIT = 20;
 const HOOK_AUTH_FAILURE_WINDOW_MS = 60_000;
@@ -991,7 +991,7 @@ export function createGatewayHttpServer(opts: {
   protocolProxyEnabled?: boolean;
   protocolProxyConfig?: import("../config/types.gateway.js").GatewayHttpProxyConfig;
   strictTransportSecurityHeader?: string;
-  handleEasyRequest?: EasyHttpRequestHandler;
+  handlePlayerOneRequest?: PlayerOneHttpRequestHandler;
   handleConnectionRequest?: ConnectionRequestHandler;
   handleHooksRequest: HooksRequestHandler;
   handlePluginRequest?: PluginHttpRequestHandler;
@@ -1015,7 +1015,7 @@ export function createGatewayHttpServer(opts: {
     protocolProxyEnabled = true,
     protocolProxyConfig,
     strictTransportSecurityHeader,
-    handleEasyRequest,
+    handlePlayerOneRequest,
     handleConnectionRequest,
     handleHooksRequest,
     handlePluginRequest,
@@ -1063,10 +1063,10 @@ export function createGatewayHttpServer(opts: {
         return;
       }
 
-      // Easy authentication and warm-up health are core routes. Handle them
+      // Player One authentication and warm-up health are core routes. Handle them
       // before loading runtime config so /health can still explain a failed
       // warm-up, and before plugins or the Control UI can claim /api paths.
-      if (handleEasyRequest && (await handleEasyRequest(req, res))) {
+      if (handlePlayerOneRequest && (await handlePlayerOneRequest(req, res))) {
         return;
       }
       const configSnapshot = loadConfig();
@@ -1312,12 +1312,12 @@ export function createGatewayHttpServer(opts: {
 
 /**
  * Narrow HTTP listener used while deployments move the former sidecar ports
- * to the Node process. It intentionally exposes only Easy auth/health routes
+ * to the Node process. It intentionally exposes only Player One auth/health routes
  * plus plugin-owned /internal compatibility routes, never the Control UI or
  * WebSocket endpoint.
  */
-export function createEasyCompatibilityHttpServer(opts: {
-  handleEasyRequest: EasyHttpRequestHandler;
+export function createPlayerOneCompatibilityHttpServer(opts: {
+  handlePlayerOneRequest: PlayerOneHttpRequestHandler;
   handlePluginRequest?: PluginHttpRequestHandler;
   strictTransportSecurityHeader?: string;
 }): HttpServer {
@@ -1334,7 +1334,7 @@ export function createEasyCompatibilityHttpServer(opts: {
         sendGatewayAuthFailure(res, { ok: false, reason: "unauthorized" });
         return;
       }
-      if (await opts.handleEasyRequest(req, res)) {
+      if (await opts.handlePlayerOneRequest(req, res)) {
         return;
       }
       const requestPath = new URL(req.url ?? "/", "http://localhost").pathname;

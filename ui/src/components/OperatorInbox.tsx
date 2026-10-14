@@ -107,7 +107,7 @@ function isOpenPathNudge(req: OperatorRequest): boolean {
   return req.action?.kind === "open_path";
 }
 
-const SOUND_SETTING_KEY = "agency-agent:operator-inbox-sound";
+const SOUND_SETTING_KEY = "player-one:operator-inbox-sound";
 const SESSION_KEY_REGEX = /\bagent:[^\s)\],;]+/;
 const UUID_IN_PARENS_REGEX = /\(([0-9a-fA-F-]{36})\)/g;
 
@@ -186,7 +186,7 @@ type AudioWindow = Window & { webkitAudioContext?: typeof AudioContext };
  *
  * Both stay quiet (peak gain 0.06) so they don't dominate the room and
  * both share the same one-shot 2-note shape so the cadence still feels
- * like the same "Easy" sound family.
+ * like the same "Player One" sound family.
  */
 type AlertTone = "positive" | "negative";
 
@@ -865,7 +865,7 @@ export default function OperatorInbox() {
         }
         // Consume the notification only after the target session is ready, but
         // before navigation lets this browser proceed. The leased token makes
-        // this the single winning client across every open Easy window.
+        // this the single winning client across every open Player One window.
         await finaliseAction(req.id, claimToken);
         finalised = true;
         setOpen(false);
@@ -894,7 +894,7 @@ export default function OperatorInbox() {
     ],
   );
 
-  // Site Assist actions use the same server lease, so two open Easy windows
+  // Site Assist actions use the same server lease, so two open Player One windows
   // cannot both send the same repair prompt.
   const openSiteAssistNudge = useCallback(
     async (req: OperatorRequest) => {
@@ -1362,7 +1362,7 @@ export default function OperatorInbox() {
                                   title="Open Help and send this repair request"
                                 >
                                   <MessageSquarePlus className="h-3 w-3" />
-                                  {action.label || "Fix with Easy"}
+                                  {action.label || "Fix with Player One"}
                                 </button>
                               </div>
                               <button

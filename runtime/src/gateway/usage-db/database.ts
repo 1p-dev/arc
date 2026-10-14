@@ -5,19 +5,19 @@ import { resolveStateDir } from "../../config/paths.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { migrateUsageDb } from "./schema.js";
 
-// Usage accounting lives in its own SQLite file, deliberately not in easy.db.
+// Usage accounting lives in its own SQLite file, deliberately not in 1p.db.
 //
 // usage_events is the only unbounded append table the runtime owns: a busy
 // proxy key writes orders of magnitude more rows than anything in the authority
 // store, SQLite files never shrink without VACUUM, and retention pruning holds
 // the write lock in batches. In its own file that churn contends with nothing;
-// in easy.db it would queue behind key auth, projects, engram and the queues,
+// in 1p.db it would queue behind key auth, projects, engram and the queues,
 // all of which are synchronous. Accounting is also best-effort by contract, so
 // a corrupt or oversized usage.db must be capped or rebuilt without ever
 // putting authority data at risk.
 //
 // The file is NOT disposable: usage_rollups is permanent spend history, so
-// usage.db belongs in site backups alongside easy.db.
+// usage.db belongs in site backups alongside 1p.db.
 
 let database: DatabaseSync | null = null;
 let databasePathOverride: string | null = null;
@@ -27,7 +27,7 @@ export function resolveUsageDbPath(): string {
   if (databasePathOverride) {
     return databasePathOverride;
   }
-  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
+  if (process.env.VITEST || process.env.PLAYER_ONE_TEST_FAST === "1") {
     return ":memory:";
   }
   return path.join(resolveStateDir(), "usage.db");
@@ -52,7 +52,7 @@ export function getUsageDb(): DatabaseSync {
   // whose whole contract is best-effort accounting, and the same call
   // sessions-db.ts makes for its own per-message writes.
   database.exec("PRAGMA synchronous = NORMAL;");
-  // No foreign keys in this schema, so the pragma easy.db sets is not needed.
+  // No foreign keys in this schema, so the pragma 1p.db sets is not needed.
   migrateUsageDb(database);
   return database;
 }

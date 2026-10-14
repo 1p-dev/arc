@@ -2,7 +2,7 @@
  * A real socket, the real route and the real authorization, in one process.
  *
  * Every denial-table case and the client/server round trip need the same six
- * things: a temp state dir with `easy.db`, this instance's identity, a peer
+ * things: a temp state dir with `1p.db`, this instance's identity, a peer
  * whose key we hold, a publication, a grant, and an HTTP server whose listener
  * IS `a2aProtocolHttpHandler`. Written once, because six copies of a fixture
  * drift and the one that drifts is where a test quietly stops exercising the
@@ -89,7 +89,7 @@ export async function startA2aRouteHarness(options?: {
   // The per-grant budget is module state like the limiter, and a case that
   // inherited a spent one would pass for the wrong reason.
   resetA2aGrantBudgetForTests();
-  const previousPublicUrl = process.env.EASY_GATEWAY_PUBLIC_URL;
+  const previousPublicUrl = process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
 
   const server = createServer((req, res) => {
     void a2aProtocolHttpHandler(req, res).then((handled) => {
@@ -101,7 +101,7 @@ export async function startA2aRouteHarness(options?: {
   });
   const port = await listen(server);
   const origin = `http://127.0.0.1:${port}`;
-  process.env.EASY_GATEWAY_PUBLIC_URL = origin;
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = origin;
 
   const selfResult = await ensureSelfA2aPeer();
   if (!selfResult.ok) {
@@ -187,9 +187,9 @@ export async function startA2aRouteHarness(options?: {
       resetA2aProtocolRateLimitForTests();
       resetA2aGrantBudgetForTests();
       if (previousPublicUrl === undefined) {
-        delete process.env.EASY_GATEWAY_PUBLIC_URL;
+        delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
       } else {
-        process.env.EASY_GATEWAY_PUBLIC_URL = previousPublicUrl;
+        process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = previousPublicUrl;
       }
       env.dispose();
     },
@@ -223,14 +223,14 @@ export function a2aRpcBody(params: {
   });
 }
 
-/** The Easy envelope a well-behaved peer sends. */
+/** The Player One envelope a well-behaved peer sends. */
 export function a2aTestEnvelope(overrides?: {
   v?: number;
   chain?: { id: string; hop: number };
   displayName?: string;
 }): Record<string, unknown> {
   return {
-    "easy.a2a": {
+    "player-one.a2a": {
       v: overrides?.v ?? 1,
       author: { kind: "human", displayName: overrides?.displayName ?? "Ada" },
       ...(overrides?.chain ? { chain: overrides.chain } : {}),

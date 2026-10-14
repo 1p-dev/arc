@@ -20,7 +20,7 @@ export async function createHeadlessAgentSession(
 ): Promise<CreateAgentSessionResult> {
   const { createHeadlessAgentSession: createPiHeadlessAgentSession } = await loadPiSessionSdk();
   // The stock SDK installs a lazy compat fallback when its module evaluates.
-  // Easy owns the live API registry, including low-level Agents created by extensions.
+  // Player One owns the live API registry, including low-level Agents created by extensions.
   setDefaultStreamFn(streamSimple);
   return createPiHeadlessAgentSession({ ...options, apiProviderReset: resetApiProviders });
 }

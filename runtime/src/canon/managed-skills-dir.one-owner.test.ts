@@ -3,17 +3,17 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MANAGED_SKILLS_DIRNAME, resolveEasyManagedSkillsDir } from "./paths.js";
+import { MANAGED_SKILLS_DIRNAME, resolvePlayerOneManagedSkillsDir } from "./paths.js";
 
 /**
- * One owner for "where the managed skills root is": `resolveEasyManagedSkillsDir`.
+ * One owner for "where the managed skills root is": `resolvePlayerOneManagedSkillsDir`.
  *
  * The defect this exists to prevent is a fourth resolver, and the cost is not a
  * crash. Before #751 the fact was stated at seven sites under two different
  * ROOTS, and the split was invisible on every dev box: the catalogue resolved
  * the config home and worked, while the old workspace loader, the
  * `skills.status` listing and the change watcher joined `"skills"` onto the
- * runtime's `CONFIG_DIR` -- the STATE dir wherever `EASY_STATE_DIR` is set,
+ * runtime's `CONFIG_DIR` -- the STATE dir wherever `PLAYER_ONE_STATE_DIR` is set,
  * which is every container deploy. Those three read `/data/state/skills`, a
  * directory that is not there, and each answered "no skills" rather than
  * failing, so the admin pages rendered empty for as long as the split existed.
@@ -57,8 +57,8 @@ const CONSUMERS = [
  * resolver to copy instead.
  *
  * Each resolver is matched through any local spelling, not just its exported
- * one. An import alias (`easyConfigHomePath as configHomePath`) or a plain
- * re-binding (`const configHomePath = easyConfigHomePath`) is a rename, not a
+ * one. An import alias (`playerOneConfigHomePath as configHomePath`) or a plain
+ * re-binding (`const configHomePath = playerOneConfigHomePath`) is a rename, not a
  * different fact, and three live modules were already written that way. Point
  * the same alias at the state dir and a guard keyed to the exported name would
  * have nothing to say -- which is the scenario this file exists for.
@@ -93,7 +93,7 @@ const FORBIDDEN = [
  * written in exactly this shape.
  */
 const ROOT_ASSIGNMENT =
-  /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:CONFIG_DIR\b|resolveConfigDir|resolveEasyStateDir|resolveStateDir|resolveEasyConfigHome|easyConfigHomeUnder)/g;
+  /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:CONFIG_DIR\b|resolveConfigDir|resolvePlayerOneStateDir|resolveStateDir|resolvePlayerOneConfigHome|playerOneConfigHomeUnder)/g;
 
 /** The offending lines in one file's source, for the assigned-root shape. */
 function localRootOffences(source: string): string[] {
@@ -160,8 +160,8 @@ describe("the managed skills root has one owner", () => {
     // consistent with four patterns that match nothing at all.
     const decoys = [
       '  const managedSkillsDir = opts?.managedSkillsDir ?? path.join(CONFIG_DIR, "skills");',
-      '  const dir = easyStatePath("skills");',
-      '  const skillsDir = easyConfigHomePath("skills");',
+      '  const dir = playerOneStatePath("skills");',
+      '  const skillsDir = playerOneConfigHomePath("skills");',
       '    { ref: { kind: "bundled" }, rootDir: path.join(skillsHome(), "skills") },',
     ];
     for (const [index, rule] of FORBIDDEN.entries()) {
@@ -190,8 +190,8 @@ describe("the managed skills root has one owner", () => {
     // rule exists at all.
     const rightRoot = [
       "export function buildFlowEditorDirective(sessionKey: string): string {",
-      "  const easyHome = resolveEasyConfigHome();",
-      '  const flowRouterSkillPath = nodePath.join(easyHome, "skills", "flow-router", "SKILL.md");',
+      "  const playerOneHome = resolvePlayerOneConfigHome();",
+      '  const flowRouterSkillPath = nodePath.join(playerOneHome, "skills", "flow-router", "SKILL.md");',
       "}",
     ].join("\n");
     const wrongRoot = [
@@ -217,8 +217,8 @@ describe("the managed skills root has one owner", () => {
       '  const workspaceSkillsDir = path.resolve(workspaceDir, "skills");',
       '  rootDir: path.join(root, agentId, "skills"),',
       '  const projectsRoot = path.join(resolveStateDir(), "projects");',
-      '  const childSkillsDir = easyConfigHomePath("skill-data");',
-      "  return easyConfigHomePath(`skills-${role}`);",
+      '  const childSkillsDir = playerOneConfigHomePath("skill-data");',
+      "  return playerOneConfigHomePath(`skills-${role}`);",
       '  paths.push(path.join(os.homedir(), ".agents", "skills"));',
     ]) {
       for (const rule of FORBIDDEN) {
@@ -258,14 +258,14 @@ describe("the managed skills root has one owner", () => {
   });
 
   it("keeps every listed consumer importing the canon resolver", () => {
-    const missing = CONSUMERS.filter((relative) => !readConsumer(relative).includes("resolveEasyManagedSkillsDir"));
+    const missing = CONSUMERS.filter((relative) => !readConsumer(relative).includes("resolvePlayerOneManagedSkillsDir"));
     expect(missing).toEqual([]);
   });
 });
 
 describe("what the resolver answers", () => {
   const savedEnv: Record<string, string | undefined> = {};
-  const envKeys = ["EASY_STATE_DIR", "OPENCLAW_STATE_DIR", "EASY_HOME", "OPENCLAW_HOME", "HOME"];
+  const envKeys = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_HOME", "PLAYER_ONE_HOME", "HOME"];
   const tempDirs: string[] = [];
 
   function makeTempDir(prefix: string): string {
@@ -300,27 +300,27 @@ describe("what the resolver answers", () => {
     // whole of #751.
     const home = makeTempDir("managed-skills-home-");
     const stateDir = makeTempDir("managed-skills-state-");
-    fs.mkdirSync(path.join(home, ".openclaw", MANAGED_SKILLS_DIRNAME), { recursive: true });
+    fs.mkdirSync(path.join(home, ".1p", MANAGED_SKILLS_DIRNAME), { recursive: true });
     process.env.HOME = home;
-    delete process.env.EASY_HOME;
-    delete process.env.OPENCLAW_HOME;
-    process.env.EASY_STATE_DIR = stateDir;
+    delete process.env.PLAYER_ONE_HOME;
+    delete process.env.PLAYER_ONE_HOME;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
 
-    const resolved = resolveEasyManagedSkillsDir();
-    expect(resolved).toBe(path.join(home, ".openclaw", MANAGED_SKILLS_DIRNAME));
+    const resolved = resolvePlayerOneManagedSkillsDir();
+    expect(resolved).toBe(path.join(home, ".1p", MANAGED_SKILLS_DIRNAME));
     expect(resolved.startsWith(stateDir)).toBe(false);
   });
 
   it("answers the same directory on bare metal, where there is no state dir override", () => {
     const home = makeTempDir("managed-skills-home-");
-    fs.mkdirSync(path.join(home, ".openclaw", MANAGED_SKILLS_DIRNAME), { recursive: true });
+    fs.mkdirSync(path.join(home, ".1p", MANAGED_SKILLS_DIRNAME), { recursive: true });
     process.env.HOME = home;
-    delete process.env.EASY_HOME;
-    delete process.env.OPENCLAW_HOME;
-    delete process.env.EASY_STATE_DIR;
-    delete process.env.OPENCLAW_STATE_DIR;
+    delete process.env.PLAYER_ONE_HOME;
+    delete process.env.PLAYER_ONE_HOME;
+    delete process.env.PLAYER_ONE_STATE_DIR;
+    delete process.env.PLAYER_ONE_STATE_DIR;
 
-    expect(resolveEasyManagedSkillsDir()).toBe(path.join(home, ".openclaw", MANAGED_SKILLS_DIRNAME));
+    expect(resolvePlayerOneManagedSkillsDir()).toBe(path.join(home, ".1p", MANAGED_SKILLS_DIRNAME));
   });
 
   it("resolves at call time, so a moved root is seen without a restart", () => {
@@ -328,20 +328,20 @@ describe("what the resolver answers", () => {
     // pinned about it, and why the live fix needed a process restart.
     const first = makeTempDir("managed-skills-home-a-");
     const second = makeTempDir("managed-skills-home-b-");
-    delete process.env.EASY_HOME;
-    delete process.env.OPENCLAW_HOME;
+    delete process.env.PLAYER_ONE_HOME;
+    delete process.env.PLAYER_ONE_HOME;
     process.env.HOME = first;
-    const a = resolveEasyManagedSkillsDir();
+    const a = resolvePlayerOneManagedSkillsDir();
     process.env.HOME = second;
-    const b = resolveEasyManagedSkillsDir();
+    const b = resolvePlayerOneManagedSkillsDir();
     expect(a).not.toBe(b);
     expect(b.startsWith(second)).toBe(true);
   });
 
   it("takes an explicit env rather than the ambient one", () => {
     const home = makeTempDir("managed-skills-home-");
-    expect(resolveEasyManagedSkillsDir({ HOME: home } as NodeJS.ProcessEnv)).toBe(
-      path.join(home, ".easy", MANAGED_SKILLS_DIRNAME),
+    expect(resolvePlayerOneManagedSkillsDir({ HOME: home } as NodeJS.ProcessEnv)).toBe(
+      path.join(home, ".1p", MANAGED_SKILLS_DIRNAME),
     );
   });
 });
@@ -362,7 +362,7 @@ describe("what the resolver answers", () => {
  */
 describe("the search indexer is told its roots rather than resolving them", () => {
   const configSourcePath = "../../../services/search-indexer/src/config.ts";
-  const skillSourcePath = "../../../services/search-indexer/src/sources/easy.ts";
+  const skillSourcePath = "../../../services/search-indexer/src/sources/player-one.ts";
   const source = fs.readFileSync(fileURLToPath(new URL(configSourcePath, import.meta.url)), "utf8");
   const skills = fs.readFileSync(fileURLToPath(new URL(skillSourcePath, import.meta.url)), "utf8");
 
@@ -375,10 +375,10 @@ describe("the search indexer is told its roots rather than resolving them", () =
     // The positive control. Without it a clean sweep below would be equally
     // consistent with two patterns that match nothing at all.
     expect(OWN_HOME_LOOKUP.test("  const home = homeDir?.trim() || os.homedir();")).toBe(true);
-    expect(CONFIG_HOME_SPELLING.test('  const easy = path.join(home, ".easy");')).toBe(true);
+    expect(CONFIG_HOME_SPELLING.test('  const easy = path.join(home, ".1p");')).toBe(true);
     // And the shapes that are not this fact: the variable NAMES carry the old
     // brand, and the personal agents tree is a different directory entirely.
-    expect(CONFIG_HOME_SPELLING.test('  requiredPath(env, "SEARCH_INDEXER_OPENCLAW_CONFIG_HOME")')).toBe(false);
+    expect(CONFIG_HOME_SPELLING.test('  requiredPath(env, "SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME")')).toBe(false);
     expect(CONFIG_HOME_SPELLING.test('  roots.add(path.join(params.homeDir, ".agents", "skills"));')).toBe(false);
   });
 
@@ -406,8 +406,8 @@ describe("the search indexer is told its roots rather than resolving them", () =
   });
 
   it("requires the config home as a path the launcher supplies", () => {
-    expect(source).toContain('requiredPath(env, "SEARCH_INDEXER_OPENCLAW_CONFIG_HOME")');
-    expect(source).toContain("easyConfigHome");
+    expect(source).toContain('requiredPath(env, "SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME")');
+    expect(source).toContain("playerOneConfigHome");
   });
 
   it("takes the MANAGED skills root from the config home, never the state dir", () => {
@@ -421,7 +421,7 @@ describe("the search indexer is told its roots rather than resolving them", () =
       fileURLToPath(new URL("../../../ops/deploy/docker-compose.yml", import.meta.url)),
       "utf8",
     );
-    expect(compose).toContain("SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: /openclaw");
+    expect(compose).toContain("SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: /player-one");
     // The mount that used to prop up the wrong root, and was empty on a tenant.
     expect(compose).not.toContain("/state/skills:ro");
   });

@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { mutateConfigFile } from "../config/mutate.js";
 import type { PluginInstallUpdate } from "../plugins/installs.js";
 import { logSlotWarnings } from "./plugins-command-helpers.js";
@@ -19,7 +19,7 @@ export async function persistPluginInstallToLiveConfig(params: {
   let warnings: string[] = [];
   await mutateConfigFile(
     (fresh) => {
-      const applied = applyPluginInstall(fresh as EasyConfig, params.pluginId, params.install);
+      const applied = applyPluginInstall(fresh as PlayerOneConfig, params.pluginId, params.install);
       warnings = applied.warnings;
       // `applyPluginInstall` returns every key of the config it was given.
       Object.assign(fresh, applied.config);

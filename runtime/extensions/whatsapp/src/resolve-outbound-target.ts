@@ -1,4 +1,4 @@
-import { missingTargetError } from "easy/plugin-sdk/channel-feedback";
+import { missingTargetError } from "player-one/plugin-sdk/channel-feedback";
 import { isWhatsAppGroupJid, normalizeWhatsAppTarget } from "./normalize-target.js";
 
 export type WhatsAppOutboundTargetResolution = { ok: true; to: string } | { ok: false; error: Error };

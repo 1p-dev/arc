@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { resolveEasyManagedSkillsDir } from "../../../canon/paths.js";
+import { resolvePlayerOneManagedSkillsDir } from "../../../canon/paths.js";
 import { getSkillsInvalidationEpoch } from "../invalidation-epoch.js";
 import { getSkillsSnapshotVersion } from "../refresh.js";
 import { catalogWorkspaceSkillFileByDir, ensureSkillCatalog, resetSkillCatalogForTest } from "./wiring.js";
@@ -26,7 +26,7 @@ import { catalogWorkspaceSkillFileByDir, ensureSkillCatalog, resetSkillCatalogFo
 
 let home: string;
 let workspaceDir: string;
-const previous = { EASY_HOME: process.env.EASY_HOME, EASY_STATE_DIR: process.env.EASY_STATE_DIR };
+const previous = { PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME, PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR };
 
 function writeSkill(root: string, name: string): string {
   const dir = path.join(root, name);
@@ -46,9 +46,9 @@ async function nextMillisecond(): Promise<void> {
 
 beforeAll(async () => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "catalog-invalidation-scope-"));
-  process.env.EASY_HOME = home;
-  process.env.EASY_STATE_DIR = path.join(home, "state");
-  fs.mkdirSync(path.join(home, ".openclaw"), { recursive: true });
+  process.env.PLAYER_ONE_HOME = home;
+  process.env.PLAYER_ONE_STATE_DIR = path.join(home, "state");
+  fs.mkdirSync(path.join(home, ".1p"), { recursive: true });
   workspaceDir = path.join(home, "workspaces", "scope-probe");
   fs.mkdirSync(workspaceDir, { recursive: true });
   resetSkillCatalogForTest();
@@ -99,7 +99,7 @@ describe("what a skill catalog change invalidates", () => {
 
   it("a change in a shared root still invalidates every shared list (the control)", async () => {
     const catalog = await ensureSkillCatalog();
-    writeSkill(resolveEasyManagedSkillsDir(), "scope-probe-shared");
+    writeSkill(resolvePlayerOneManagedSkillsDir(), "scope-probe-shared");
     const epochBefore = getSkillsInvalidationEpoch();
     const globalBefore = getSkillsSnapshotVersion();
     await nextMillisecond();

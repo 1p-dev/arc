@@ -28,12 +28,12 @@ vi.mock("../../runtime/src/gateway/system-entry.js", () => ({
   appendSystemEntryWarm: mocks.appendSystemEntry,
 }));
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
-import { createProject, getSessionProjectId } from "easy/plugin-sdk/projects";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
+import { createProject, getSessionProjectId } from "player-one/plugin-sdk/projects";
 import { resolveStorePath, SessionStore } from "../../runtime/src/config/sessions.js";
 import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
 import { changeSessionProject } from "../../runtime/src/sessions/session-project-change.js";
@@ -60,20 +60,20 @@ function read(agentId: string, sessionKey: string): Record<string, unknown> | un
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "session-project-change-wiring-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  process.env.EASY_STATE_DIR = directory;
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = directory;
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
   mocks.appendSystemEntry.mockClear();
 });
 
 afterEach(() => {
-  closeEasyDb();
+  closePlayerOneDb();
   closeOrchestrationDb();
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   setOrchestrationDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
+  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   rmSync(directory, { recursive: true, force: true });
 });
 

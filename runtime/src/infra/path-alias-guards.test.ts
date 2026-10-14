@@ -6,7 +6,7 @@ import { assertNoPathAliasEscape } from "./path-alias-guards.js";
 
 describe("assertNoPathAliasEscape", () => {
   it.runIf(process.platform !== "win32")("rejects broken final symlink targets outside root", async () => {
-    await withTempDir({ prefix: "easy-path-alias-", parentDir: process.cwd(), subdir: "root" }, async (root) => {
+    await withTempDir({ prefix: "player-one-path-alias-", parentDir: process.cwd(), subdir: "root" }, async (root) => {
       const outside = path.join(path.dirname(root), "outside");
       await fs.mkdir(outside, { recursive: true });
       const linkPath = path.join(root, "jump");
@@ -23,7 +23,7 @@ describe("assertNoPathAliasEscape", () => {
   });
 
   it.runIf(process.platform !== "win32")("allows broken final symlink targets that remain inside root", async () => {
-    await withTempDir({ prefix: "easy-path-alias-", parentDir: process.cwd(), subdir: "root" }, async (root) => {
+    await withTempDir({ prefix: "player-one-path-alias-", parentDir: process.cwd(), subdir: "root" }, async (root) => {
       const linkPath = path.join(root, "jump");
       await fs.symlink(path.join(root, "missing", "owned.txt"), linkPath);
 
@@ -40,7 +40,7 @@ describe("assertNoPathAliasEscape", () => {
   it.runIf(process.platform !== "win32")(
     "rejects broken targets that traverse via an in-root symlink alias",
     async () => {
-      await withTempDir({ prefix: "easy-path-alias-", parentDir: process.cwd(), subdir: "root" }, async (root) => {
+      await withTempDir({ prefix: "player-one-path-alias-", parentDir: process.cwd(), subdir: "root" }, async (root) => {
         const outside = path.join(path.dirname(root), "outside");
         await fs.mkdir(outside, { recursive: true });
         await fs.symlink(outside, path.join(root, "hop"));

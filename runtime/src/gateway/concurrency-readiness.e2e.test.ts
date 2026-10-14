@@ -29,16 +29,16 @@
  * WHAT IS REAL HERE. The gateway is the real one (`startGatewayServer`, full
  * boot: the resource monitor, the governor, the notice subscribers and the
  * event-loop monitor all start). The turns are real turns over real HTTP to a
- * real model server: the env-gated `easy-test-harness` provider, whose loopback
+ * real model server: the env-gated `player-one-test-harness` provider, whose loopback
  * server the runtime starts and registers itself. The loop-block numbers are
  * the gateway's own, read from its log the way the shakedown read the tenant's.
  * The readiness probe runs on a WORKER THREAD, so a blocked main loop delays
  * its answer exactly as it delays a kubelet's.
  *
  * NOT the dev-fake provider, which was the first choice and cannot serve a turn
- * in process: its credential is the inline `models.providers.easy-dev-fake.apiKey`,
+ * in process: its credential is the inline `models.providers.player-one-dev-fake.apiKey`,
  * and the runner reaches `resolveApiKeyForProvider` without a config carrying
- * it, so every turn dies at `No API key found for provider "easy-dev-fake"` and
+ * it, so every turn dies at `No API key found for provider "player-one-dev-fake"` and
  * settles anyway. The harness provider has a first-class case in that same
  * resolver (`model-auth.ts`, TEST_HARNESS_PROVIDER_ID) and needs no credential
  * wiring at all. The `modelCalls` assertion below exists because of that hour:
@@ -70,7 +70,7 @@ import { isMinimalTestGateway, MINIMAL_TEST_GATEWAY_ENV } from "../canon/test-ga
 import { importChats } from "../chat-catalog/store.js";
 import type { ChatImportEntry } from "../chat-catalog/types.js";
 import { resolveSessionTranscriptsDirForAgent } from "../config/sessions.js";
-import { resolveOrchestrationDbPath } from "../easy-db/orchestration-store.js";
+import { resolveOrchestrationDbPath } from "../player-one-db/orchestration-store.js";
 import type { CgroupReader } from "../infra/resource-cgroup.js";
 import { startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
 import { resetLogger } from "../logging/logger.js";
@@ -570,29 +570,29 @@ describe("gateway under a concurrent-turn burst", () => {
   beforeAll(async () => {
     envSnapshot = captureEnv([
       "HOME",
-      "EASY_STATE_DIR",
-      "EASY_CONFIG_PATH",
-      "EASY_GATEWAY_TOKEN",
-      "EASY_SKIP_CHANNELS",
-      "EASY_SKIP_GMAIL_WATCHER",
-      "EASY_SKIP_CRON",
-      "EASY_SKIP_CANVAS_HOST",
-      "EASY_SKIP_BROWSER_CONTROL_SERVER",
-      "EASY_TEST_HARNESS_PROVIDER",
-      "EASY_TEST_HARNESS_PROVIDER_PORT",
-      "EASY_TEST_FILE_LOG",
+      "PLAYER_ONE_STATE_DIR",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_GATEWAY_TOKEN",
+      "PLAYER_ONE_SKIP_CHANNELS",
+      "PLAYER_ONE_SKIP_GMAIL_WATCHER",
+      "PLAYER_ONE_SKIP_CRON",
+      "PLAYER_ONE_SKIP_CANVAS_HOST",
+      "PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER",
+      "PLAYER_ONE_TEST_HARNESS_PROVIDER",
+      "PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT",
+      "PLAYER_ONE_TEST_FILE_LOG",
       MINIMAL_TEST_GATEWAY_ENV,
     ]);
 
-    tempHome = await fsp.mkdtemp(path.join(os.tmpdir(), "easy-concurrency-home-"));
+    tempHome = await fsp.mkdtemp(path.join(os.tmpdir(), "player-one-concurrency-home-"));
     process.env.HOME = tempHome;
-    process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
-    delete process.env.EASY_CONFIG_PATH;
-    process.env.EASY_SKIP_CHANNELS = "1";
-    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
-    process.env.EASY_SKIP_CRON = "1";
-    process.env.EASY_SKIP_CANVAS_HOST = "1";
-    process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
+    process.env.PLAYER_ONE_STATE_DIR = path.join(tempHome, ".1p");
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_SKIP_CHANNELS = "1";
+    process.env.PLAYER_ONE_SKIP_GMAIL_WATCHER = "1";
+    process.env.PLAYER_ONE_SKIP_CRON = "1";
+    process.env.PLAYER_ONE_SKIP_CANVAS_HOST = "1";
+    process.env.PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER = "1";
     // The whole point is the systems the minimal boot skips -- the resource
     // monitor, the governor, the notice subscribers, the lag monitor. An
     // explicit off, and asserted below, because a silently minimal boot would
@@ -600,13 +600,13 @@ describe("gateway under a concurrent-turn burst", () => {
     process.env[MINIMAL_TEST_GATEWAY_ENV] = "0";
     // Under vitest the file log defaults to silent, and the log is where the
     // gateway's own block lines are.
-    process.env.EASY_TEST_FILE_LOG = "1";
+    process.env.PLAYER_ONE_TEST_FILE_LOG = "1";
 
     // The harness provider registers itself into the model registry and starts
     // its own loopback server; nothing about it goes in the config, and its
     // credential is the inert one `model-auth.ts` hands out by name.
-    process.env.EASY_TEST_HARNESS_PROVIDER = "1";
-    process.env.EASY_TEST_HARNESS_PROVIDER_PORT = String(await pickFreePort());
+    process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
+    process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT = String(await pickFreePort());
     const harness = ensureTestHarnessServerStarted();
     if (!harness) {
       throw new Error("the test harness provider did not start");
@@ -617,14 +617,14 @@ describe("gateway under a concurrent-turn burst", () => {
     await waitUntilListening(harness.server);
 
     const token = `concurrency-${process.pid}`;
-    process.env.EASY_GATEWAY_TOKEN = token;
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = token;
 
     const workspaceDir = path.join(tempHome, "openclaw");
     await fsp.mkdir(workspaceDir, { recursive: true });
-    const configDir = path.join(tempHome, ".openclaw");
+    const configDir = path.join(tempHome, ".1p");
     await fsp.mkdir(configDir, { recursive: true });
     logFile = path.join(tempHome, "gateway.log");
-    const configPath = path.join(configDir, "openclaw.json");
+    const configPath = path.join(configDir, "1p.json");
 
     const cfg = {
       agents: {
@@ -649,7 +649,7 @@ describe("gateway under a concurrent-turn burst", () => {
     // the config where it will be read, then drop the cache, so the first line
     // the boot writes resolves against the settings above.
     await fsp.writeFile(configPath, `${JSON.stringify(cfg, null, 2)}\n`);
-    process.env.EASY_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
     resetLogger();
 
     const started = await startGatewayWithClient({
@@ -1116,7 +1116,7 @@ async function waitForPressureNotice(file: string, budgetMs: number): Promise<vo
 /**
  * Script the harness provider for one session key.
  *
- * The runtime stamps `x-easy-harness-session` with the session KEY
+ * The runtime stamps `x-player-one-harness-session` with the session KEY
  * (`test-harness/stream-wrapper.ts`), so a scenario posted under that key is
  * claimed step by step by that session's turns, in order.
  */

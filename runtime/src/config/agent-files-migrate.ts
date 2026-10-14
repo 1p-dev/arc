@@ -17,7 +17,7 @@ import {
 } from "./agent-files-backup.js";
 import { type AgentEntry, type AgentEntryFileReadResult, agentFilesMode, listAgentEntryFiles } from "./agent-files.js";
 import { configLogger, writeRawConfigStructuralTransaction } from "./io.js";
-import type { EasyConfig, ConfigFileSnapshot } from "./types.js";
+import type { PlayerOneConfig, ConfigFileSnapshot } from "./types.js";
 import { hashConfigSourceRaw, isConfigWriteConflictError, type ConfigSourceIdentity } from "./write-transaction.js";
 
 export { AGENTS_BACKUP_BASENAME, AGENTS_BACKUP_PENDING_BASENAME };
@@ -39,7 +39,7 @@ type MigrationPlanState = {
   rematerialized: number;
 };
 
-function configuredEntries(config: EasyConfig): AgentEntry[] {
+function configuredEntries(config: PlayerOneConfig): AgentEntry[] {
   return Array.isArray(config.agents?.list)
     ? config.agents.list.filter((entry): entry is AgentEntry => Boolean(entry?.id))
     : [];
@@ -59,7 +59,7 @@ function rawAgentsRecord(rawRoot: Record<string, unknown>): Record<string, unkno
     : null;
 }
 
-function configWithAgentList(config: EasyConfig, entries: AgentEntry[]): EasyConfig {
+function configWithAgentList(config: PlayerOneConfig, entries: AgentEntry[]): PlayerOneConfig {
   return {
     ...config,
     agents: {
@@ -306,7 +306,7 @@ function recoverPendingAgentsBackup(params: {
 
 export async function migrateAgentsListToFiles(params: {
   /** Retained for source compatibility; the transaction always rereads under its lease. */
-  config: EasyConfig;
+  config: PlayerOneConfig;
   configPath: string;
   env?: NodeJS.ProcessEnv;
   logger?: MigrationLogger;
@@ -444,7 +444,7 @@ export async function migrateAgentsListToFiles(params: {
       failureReason = String(error);
       logger.warn(
         `agent-files-migration: REFUSED, and a retry cannot clear it on its own: ${String(error)} ` +
-          "-- agents.list stays in openclaw.json and no standing agents backup is written until this is resolved.",
+          "-- agents.list stays in 1p.json and no standing agents backup is written until this is resolved.",
       );
     }
   }
@@ -465,9 +465,9 @@ export async function migrateAgentsListToFiles(params: {
       (failureReason === null ? "" : ` (TRANSACTION DID NOT COMMIT: ${failureReason})`) +
       `, ${written} written, ${sourceEntries.length} config entries` +
       (prunedFromConfig > 0
-        ? `, pruned ${prunedFromConfig} from openclaw.json (standing backup: ${AGENTS_BACKUP_BASENAME})`
+        ? `, pruned ${prunedFromConfig} from 1p.json (standing backup: ${AGENTS_BACKUP_BASENAME})`
         : "") +
-      (rematerialized > 0 ? `, rematerialized ${rematerialized} into openclaw.json` : "") +
+      (rematerialized > 0 ? `, rematerialized ${rematerialized} into 1p.json` : "") +
       `, divergence: ${divergence.length > 0 ? divergence.join("; ") : "none"}`,
   );
   return {

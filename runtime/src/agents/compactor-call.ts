@@ -40,20 +40,20 @@ export function resolveCompactorReasoningLevel(model: Model<Api>): string {
   return clampEffortLevel("minimal", spec);
 }
 
-export type EasyCompactorRequest = {
+export type PlayerOneCompactorRequest = {
   systemPrompt: string;
   userMessage: string;
   estimatedFixedInputTokens: number;
   estimatedSourceInputTokens: number;
 };
 
-export function buildEasyCompactorRequest(params: {
+export function buildPlayerOneCompactorRequest(params: {
   systemInstruction: string;
   instructionBlocks?: readonly string[];
   userEnvelope: string;
   estimatedFixedInputTokens: number;
   estimatedSourceInputTokens: number;
-}): EasyCompactorRequest {
+}): PlayerOneCompactorRequest {
   const systemPrompt = [params.systemInstruction, ...(params.instructionBlocks ?? [])]
     .map((block) => block.trim())
     .filter(Boolean)
@@ -107,7 +107,7 @@ export const CHECKPOINT_HARD_CAP_MULTIPLIER = 10;
  */
 export const CHECKPOINT_HEADROOM_MARGIN_TOKENS = 5_000;
 
-export type EasyCompactorCallResult = {
+export type PlayerOneCompactorCallResult = {
   text: string;
   inputTokens: number;
   outputTokens: number;
@@ -130,8 +130,8 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
-export async function runEasyCompactorCall(params: {
-  request: EasyCompactorRequest;
+export async function runPlayerOneCompactorCall(params: {
+  request: PlayerOneCompactorRequest;
   model: Model<Api>;
   apiKey?: string;
   headers?: ProviderHeaders;
@@ -155,7 +155,7 @@ export async function runEasyCompactorCall(params: {
    */
   enforceSourcePreflight?: boolean;
   complete?: CompleteSimpleLike;
-}): Promise<EasyCompactorCallResult> {
+}): Promise<PlayerOneCompactorCallResult> {
   const budget = resolveCompactorInputBudget({
     contextWindowTokens: params.contextWindowTokens,
     providerInputAllowanceTokens: params.providerInputAllowanceTokens,

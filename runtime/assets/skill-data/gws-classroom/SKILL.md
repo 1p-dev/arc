@@ -3,7 +3,7 @@ name: gws-classroom
 version: 1.0.0
 description: "Google Classroom: Manage classes, rosters, and coursework."
 metadata:
-  easy:
+  player-one:
     emoji: "🏫"
     category: "productivity"
     requires:

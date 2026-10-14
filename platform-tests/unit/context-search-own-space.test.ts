@@ -90,17 +90,17 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
 }));
 
 import { upsertSource } from "../../runtime/src/context-sources/service.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { FoldClient } from "../../runtime/src/knowledge/fold-client.js";
 import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
 import { MAX_SEARCH_SOURCES } from "../../runtime/src/search/context-search-scope.js";
 import { handleSearchWithHits } from "../../runtime/src/search/context-search.js";
-import { createProject } from "easy/plugin-sdk/projects";
+import { createProject } from "player-one/plugin-sdk/projects";
 
 const QUERY = "where did we record the payment methods";
 
@@ -209,7 +209,7 @@ function searched(): string[] {
 
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "context-search-own-space-"));
-  setEasyDbPathForTests(join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   searchedProjects = [];
   hitPathFor = (project) => `concepts/${project}.md`;
@@ -246,9 +246,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -289,11 +289,11 @@ describe("the caller's own Memory Space is always searched", () => {
     const projectId = createProject({ name: "Workshop" }).id;
     const own = seedSpace({ slug: "rex-mem", primaryOwner: "rex" });
     const kb = seedSpace({ slug: "support-kb", projectId });
-    const docs = seedSpace({ slug: "easy-docs", projectId });
+    const docs = seedSpace({ slug: "player-one-docs", projectId });
 
     const result = await handleSearchWithHits(
       "rex",
-      { query: QUERY, sources: ["fold:support-kb", "fold:easy-docs"] },
+      { query: QUERY, sources: ["fold:support-kb", "fold:player-one-docs"] },
       undefined,
       projectId,
     );
@@ -380,7 +380,7 @@ describe("automatic search follows ownership, not project membership", () => {
     const projectId = createProject({ name: "Workshop" }).id;
     const rex = seedSpace({ slug: "rex-mem", legacyOwner: "rex", projectId });
     const blake = seedSpace({ slug: "blake-mem", legacyOwner: "blake", projectId });
-    const docs = seedSpace({ slug: "easy-docs", projectId });
+    const docs = seedSpace({ slug: "player-one-docs", projectId });
 
     await handleSearchWithHits("rex", { query: QUERY }, undefined, projectId);
 
@@ -393,7 +393,7 @@ describe("automatic search follows ownership, not project membership", () => {
     const projectId = createProject({ name: "Workshop" }).id;
     const rex = seedSpace({ slug: "rex-mem", primaryOwner: "rex" });
     const blake = seedSpace({ slug: "blake-mem", primaryOwner: "blake" });
-    const docs = seedSpace({ slug: "easy-docs", projectId });
+    const docs = seedSpace({ slug: "player-one-docs", projectId });
 
     await handleSearchWithHits("rex", { query: QUERY }, undefined, projectId);
 
@@ -405,7 +405,7 @@ describe("automatic search follows ownership, not project membership", () => {
   it("still reaches the owner of that legacy engram", async () => {
     const projectId = createProject({ name: "Workshop" }).id;
     const blake = seedSpace({ slug: "blake-mem", legacyOwner: "blake", projectId });
-    seedSpace({ slug: "easy-docs", projectId });
+    seedSpace({ slug: "player-one-docs", projectId });
 
     await handleSearchWithHits("blake", { query: QUERY }, undefined, projectId);
 

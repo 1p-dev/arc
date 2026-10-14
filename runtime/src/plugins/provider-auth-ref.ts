@@ -1,4 +1,4 @@
-import type { EasyConfig } from "../config/types.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { isValidEnvSecretRefId, type SecretRef } from "../config/types.secrets.js";
 import { encodeJsonPointerToken } from "../secrets/json-pointer.js";
 import { getProviderEnvVars } from "../secrets/provider-env-vars.js";
@@ -53,7 +53,7 @@ function resolveDefaultFilePointerId(provider: string): string {
   return `/providers/${encodeJsonPointerToken(provider)}/apiKey`;
 }
 
-export function resolveRefFallbackInput(params: { config: EasyConfig; provider: string; preferredEnvVar?: string }): {
+export function resolveRefFallbackInput(params: { config: PlayerOneConfig; provider: string; preferredEnvVar?: string }): {
   ref: SecretRef;
   resolvedValue: string;
 } {
@@ -83,7 +83,7 @@ export function resolveRefFallbackInput(params: { config: EasyConfig; provider: 
 
 async function promptEnvSecretRefForSetup(params: {
   provider: string;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   prompter: WizardPrompter;
   defaultEnvVar: string;
   copy?: SecretRefSetupPromptCopy;
@@ -127,7 +127,7 @@ async function promptEnvSecretRefForSetup(params: {
   };
   await params.prompter.note(
     params.copy?.envValidatedMessage?.(envVar) ??
-      `Validated environment variable ${envVar}. Easy will store a reference, not the key value.`,
+      `Validated environment variable ${envVar}. Player One will store a reference, not the key value.`,
     "Reference validated",
   );
   return { ref, resolvedValue };
@@ -135,7 +135,7 @@ async function promptEnvSecretRefForSetup(params: {
 
 async function promptProviderSecretRefForSetup(params: {
   provider: string;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   prompter: WizardPrompter;
   defaultFilePointer: string;
   copy?: SecretRefSetupPromptCopy;
@@ -221,7 +221,7 @@ async function promptProviderSecretRefForSetup(params: {
     });
     await params.prompter.note(
       params.copy?.providerValidatedMessage?.(selectedProvider, id, providerEntry.source) ??
-        `Validated ${providerEntry.source} reference ${selectedProvider}:${id}. Easy will store a reference, not the key value.`,
+        `Validated ${providerEntry.source} reference ${selectedProvider}:${id}. Player One will store a reference, not the key value.`,
       "Reference validated",
     );
     return { ref, resolvedValue };
@@ -240,7 +240,7 @@ async function promptProviderSecretRefForSetup(params: {
 
 export async function promptSecretRefForSetup(params: {
   provider: string;
-  config: EasyConfig;
+  config: PlayerOneConfig;
   prompter: WizardPrompter;
   preferredEnvVar?: string;
   copy?: SecretRefSetupPromptCopy;

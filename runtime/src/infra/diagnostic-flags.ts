@@ -1,6 +1,6 @@
-import type { EasyConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 
-const DIAGNOSTICS_ENV = "EASY_DIAGNOSTICS";
+const DIAGNOSTICS_ENV = "PLAYER_ONE_DIAGNOSTICS";
 
 function normalizeFlag(value: string): string {
   return value.trim().toLowerCase();
@@ -41,7 +41,7 @@ function uniqueFlags(flags: string[]): string[] {
   return out;
 }
 
-export function resolveDiagnosticFlags(cfg?: EasyConfig, env: NodeJS.ProcessEnv = process.env): string[] {
+export function resolveDiagnosticFlags(cfg?: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): string[] {
   const configFlags = Array.isArray(cfg?.diagnostics?.flags) ? cfg?.diagnostics?.flags : [];
   const envFlags = parseEnvFlags(env[DIAGNOSTICS_ENV]);
   return uniqueFlags([...configFlags, ...envFlags]);
@@ -79,7 +79,7 @@ export function matchesDiagnosticFlag(flag: string, enabledFlags: string[]): boo
   return false;
 }
 
-export function isDiagnosticFlagEnabled(flag: string, cfg?: EasyConfig, env: NodeJS.ProcessEnv = process.env): boolean {
+export function isDiagnosticFlagEnabled(flag: string, cfg?: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): boolean {
   const flags = resolveDiagnosticFlags(cfg, env);
   return matchesDiagnosticFlag(flag, flags);
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import EasyLoader from "@/components/EasyLoader";
+import PlayerOneLoader from "@/components/PlayerOneLoader";
 import { NewChatPageSkeleton } from "@/components/chat-home/NewChatPageSkeleton";
 import { cn } from "@/lib/utils";
 
@@ -62,7 +62,7 @@ export function OpenedChatLoadingState({
           ? "animate-[fade-in-soft_150ms_ease-out_both]"
           : "opacity-0"}
       >
-        <EasyLoader
+        <PlayerOneLoader
           size="clamp(3.5rem, 11vw, 6rem)"
           label="Loading chat"
         />

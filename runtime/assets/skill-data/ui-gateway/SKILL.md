@@ -4,7 +4,7 @@ description: "The Admin Runtime page (/admin/gateway): the running runtime's con
 tags: [runtime, gateway, restart, versions, version, advanced, development, toggles, prompt-capture, flush, caches, connection, session-key, language, status, read-only]
 parent: ui-admin
 metadata:
-  easy:
+  player-one:
     emoji: "\U0001F527"
 disable-model-invocation: true
 ---

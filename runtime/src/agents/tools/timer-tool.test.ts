@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { createTimerTool } from "./timer-tool.js";
 
 const CONFIG = {
   agents: { list: [{ id: "main", default: true }] },
-} as EasyConfig;
+} as PlayerOneConfig;
 const SESSION_KEY = "agent:main:aa:project-chat";
 const NOW = Date.parse("2026-07-23T12:00:00.000Z");
 

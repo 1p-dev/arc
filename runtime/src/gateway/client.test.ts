@@ -156,7 +156,7 @@ function expectSecurityConnectError(
   // doctor was disabled (002d343cf) and its hints reworded away (d3c7a1d31);
   // the error must still carry actionable remediation, just not via doctor.
   expect(error.message).toContain("Check the gateway config for the reported issue");
-  expect(error.message).not.toContain("openclaw doctor");
+  expect(error.message).not.toContain("1p doctor");
   if (params?.expectTailscaleHint) {
     expect(error.message).toContain("Tailscale Serve/Funnel");
   }
@@ -167,17 +167,17 @@ beforeEach(async () => {
 });
 
 describe("GatewayClient security checks", () => {
-  const envSnapshot = captureEnv(["EASY_ALLOW_INSECURE_PRIVATE_WS"]);
+  const envSnapshot = captureEnv(["PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS"]);
 
   beforeEach(() => {
     envSnapshot.restore();
-    delete process.env.EASY_ALLOW_INSECURE_PRIVATE_WS;
+    delete process.env.PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS;
     wsInstances.length = 0;
   });
 
   afterEach(() => {
     envSnapshot.restore();
-    delete process.env.EASY_ALLOW_INSECURE_PRIVATE_WS;
+    delete process.env.PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS;
   });
 
   it("blocks ws:// to non-loopback addresses (CWE-319)", () => {
@@ -237,8 +237,8 @@ describe("GatewayClient security checks", () => {
     client.stop();
   });
 
-  it("allows ws:// to private addresses only with EASY_ALLOW_INSECURE_PRIVATE_WS=1", () => {
-    process.env.EASY_ALLOW_INSECURE_PRIVATE_WS = "1";
+  it("allows ws:// to private addresses only with PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS=1", () => {
+    process.env.PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS = "1";
     const onConnectError = vi.fn();
     const client = new GatewayClient({
       url: "ws://192.168.1.100:18789",
@@ -252,11 +252,11 @@ describe("GatewayClient security checks", () => {
     client.stop();
   });
 
-  it("allows ws:// hostnames with EASY_ALLOW_INSECURE_PRIVATE_WS=1", () => {
-    process.env.EASY_ALLOW_INSECURE_PRIVATE_WS = "1";
+  it("allows ws:// hostnames with PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS=1", () => {
+    process.env.PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS = "1";
     const onConnectError = vi.fn();
     const client = new GatewayClient({
-      url: "ws://openclaw-gateway.ai:18789",
+      url: "ws://player-one-gateway.ai:18789",
       onConnectError,
     });
 

@@ -38,7 +38,7 @@ interface LocalBridgeState {
   callerInputRefusals: Map<string, { error: string; message: string }>;
 }
 
-const LOCAL_BRIDGE_KEY = Symbol.for("easy.flowdown.runtime.local-bridge");
+const LOCAL_BRIDGE_KEY = Symbol.for("player-one.flowdown.runtime.local-bridge");
 
 function bridgeState(): LocalBridgeState {
   return resolveGlobalSingleton<LocalBridgeState>(LOCAL_BRIDGE_KEY, () => ({

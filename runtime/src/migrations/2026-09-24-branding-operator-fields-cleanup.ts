@@ -44,11 +44,11 @@ import fs from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { brandingFile } from "../branding/paths.js";
 import { LEGACY_USER_AVATAR_FILE } from "../branding/spec.js";
-import { resolveEasyStateDir } from "../canon/paths.js";
+import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { hasLegacyOperatorSiteSettingsSync, removeLegacyOperatorSiteSettingsSync } from "../platform/site-settings.js";
 import { OPERATOR_CARD_FROM_BRANDING_ID } from "./2026-09-23-operator-card-from-branding.js";
-import { easyMigrationMarkerKey } from "./marker-key.js";
-import type { EasyMigration } from "./types.js";
+import { playerOneMigrationMarkerKey } from "./marker-key.js";
+import type { PlayerOneMigration } from "./types.js";
 
 export const BRANDING_OPERATOR_FIELDS_CLEANUP_ID = "2026-09-24-branding-operator-fields-cleanup";
 
@@ -65,8 +65,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 function whyNotYet(db: DatabaseSync, nowMs: number): string | undefined {
   const row = db
-    .prepare("SELECT value FROM easy_meta WHERE key = ?")
-    .get(easyMigrationMarkerKey(OPERATOR_CARD_FROM_BRANDING_ID)) as { value?: unknown } | undefined;
+    .prepare("SELECT value FROM player_one_meta WHERE key = ?")
+    .get(playerOneMigrationMarkerKey(OPERATOR_CARD_FROM_BRANDING_ID)) as { value?: unknown } | undefined;
   if (!row) {
     return `waits for ${OPERATOR_CARD_FROM_BRANDING_ID}, which has not run on this install yet and still has to read these fields`;
   }
@@ -92,8 +92,8 @@ function whyNotYet(db: DatabaseSync, nowMs: number): string | undefined {
 
 export function createBrandingOperatorFieldsCleanupMigration(
   deps: { stateDir?: () => string; now?: () => number } = {},
-): EasyMigration {
-  const stateDir = () => (deps.stateDir ?? resolveEasyStateDir)();
+): PlayerOneMigration {
+  const stateDir = () => (deps.stateDir ?? resolvePlayerOneStateDir)();
   const now = () => (deps.now ?? Date.now)();
   const oldAvatarFile = () => brandingFile(stateDir(), LEGACY_USER_AVATAR_FILE);
   return {
@@ -121,4 +121,4 @@ export function createBrandingOperatorFieldsCleanupMigration(
   };
 }
 
-export const migration: EasyMigration = createBrandingOperatorFieldsCleanupMigration();
+export const migration: PlayerOneMigration = createBrandingOperatorFieldsCleanupMigration();

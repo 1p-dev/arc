@@ -32,7 +32,7 @@ import {
 let home: string;
 let configHome: string;
 let workspaceDir: string;
-let previousEasyHome: string | undefined;
+let previousPlayerOneHome: string | undefined;
 
 /** `<root>/<name>/SKILL.md`, the only shape the scan counts. */
 function seedSkill(root: string, name: string): void {
@@ -42,16 +42,16 @@ function seedSkill(root: string, name: string): void {
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "flowdown-lint-roots-"));
-  configHome = join(home, ".openclaw");
+  configHome = join(home, ".1p");
   workspaceDir = join(home, "workspace");
   mkdirSync(workspaceDir, { recursive: true });
-  previousEasyHome = process.env.EASY_HOME;
-  process.env.EASY_HOME = home;
+  previousPlayerOneHome = process.env.PLAYER_ONE_HOME;
+  process.env.PLAYER_ONE_HOME = home;
 });
 
 afterEach(() => {
-  if (previousEasyHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousEasyHome;
+  if (previousPlayerOneHome === undefined) delete process.env.PLAYER_ONE_HOME;
+  else process.env.PLAYER_ONE_HOME = previousPlayerOneHome;
   rmSync(home, { recursive: true, force: true });
 });
 

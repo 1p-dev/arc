@@ -1,4 +1,4 @@
-import { buildChannelOutboundSessionRoute, type ChannelOutboundSessionRouteParams } from "easy/plugin-sdk/core";
+import { buildChannelOutboundSessionRoute, type ChannelOutboundSessionRouteParams } from "player-one/plugin-sdk/core";
 
 export function stripZalouserTargetPrefix(raw: string): string {
   return raw

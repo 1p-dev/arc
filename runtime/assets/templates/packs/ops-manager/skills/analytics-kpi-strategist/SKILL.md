@@ -2,7 +2,7 @@
 name: analytics-kpi-strategist
 description: Pick what to measure — controllable input metrics, paired guardrails, and targets that aren't sandbagged.
 parent: ops-core
-metadata: {"easy":{"emoji":"📋","always":false}}
+metadata: {"player-one":{"emoji":"📋","always":false}}
 disable-model-invocation: true
 ---
 

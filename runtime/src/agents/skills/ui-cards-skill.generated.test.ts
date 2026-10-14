@@ -396,7 +396,7 @@ describe("the generated ui-cards skill", () => {
   });
 
   it("checks a stale skill without touching it, and a second write changes nothing", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-ui-cards-skill-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-ui-cards-skill-"));
     tempDirs.push(root);
     fs.mkdirSync(path.join(root, path.dirname(UI_CARDS_SKILL_PROSE_PATH)), { recursive: true });
     fs.copyFileSync(path.join(RUNTIME_ROOT, UI_CARDS_SKILL_PROSE_PATH), path.join(root, UI_CARDS_SKILL_PROSE_PATH));

@@ -4,8 +4,8 @@ import * as path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { registerMemorySystem } from "../../runtime/src/knowledge/memory-systems.js";
 import {
   getGlobalMemoryAccess,
@@ -14,7 +14,7 @@ import {
   setGlobalMemoryAccess,
   setProjectMemoryAccess,
 } from "../../runtime/src/projects/memory-access.js";
-import { createProject } from "easy/plugin-sdk/projects";
+import { createProject } from "player-one/plugin-sdk/projects";
 
 /**
  * The Memory link POLICY layer, pinned before it moves to the runtime.
@@ -55,16 +55,16 @@ function makeAgentPrimary(slug: string, agentId: string): void {
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(tmpdir(), "memory-access-policy-"));
-  setEasyDbPathForTests(path.join(directory, "easy.db"));
+  setPlayerOneDbPathForTests(path.join(directory, "1p.db"));
   setDbPathForTests(path.join(directory, "orchestration.db"));
   registerSpace("shared-kb");
 });
 
 afterEach(() => {
   closeDb();
-  closeEasyDb();
+  closePlayerOneDb();
   setDbPathForTests(null);
-  setEasyDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(directory, { recursive: true, force: true });
 });
 

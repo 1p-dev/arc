@@ -1,4 +1,4 @@
-import * as providerAuth from "easy/plugin-sdk/provider-auth";
+import * as providerAuth from "player-one/plugin-sdk/provider-auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildOpenAICodexImageGenerationProvider } from "./codex-image-generation-provider.js";
 

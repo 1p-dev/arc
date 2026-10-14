@@ -4,13 +4,13 @@ import {
   listNativeCommandSpecsForConfig as listNativeCommandSpecsForConfigImpl,
   parseCommandArgs as parseCommandArgsImpl,
   resolveCommandArgMenu as resolveCommandArgMenuImpl,
-} from "easy/plugin-sdk/command-auth";
+} from "player-one/plugin-sdk/command-auth";
 
-type BuildCommandTextFromArgs = typeof import("easy/plugin-sdk/command-auth").buildCommandTextFromArgs;
-type FindCommandByNativeName = typeof import("easy/plugin-sdk/command-auth").findCommandByNativeName;
-type ListNativeCommandSpecsForConfig = typeof import("easy/plugin-sdk/command-auth").listNativeCommandSpecsForConfig;
-type ParseCommandArgs = typeof import("easy/plugin-sdk/command-auth").parseCommandArgs;
-type ResolveCommandArgMenu = typeof import("easy/plugin-sdk/command-auth").resolveCommandArgMenu;
+type BuildCommandTextFromArgs = typeof import("player-one/plugin-sdk/command-auth").buildCommandTextFromArgs;
+type FindCommandByNativeName = typeof import("player-one/plugin-sdk/command-auth").findCommandByNativeName;
+type ListNativeCommandSpecsForConfig = typeof import("player-one/plugin-sdk/command-auth").listNativeCommandSpecsForConfig;
+type ParseCommandArgs = typeof import("player-one/plugin-sdk/command-auth").parseCommandArgs;
+type ResolveCommandArgMenu = typeof import("player-one/plugin-sdk/command-auth").resolveCommandArgMenu;
 
 export function buildCommandTextFromArgs(
   ...args: Parameters<BuildCommandTextFromArgs>

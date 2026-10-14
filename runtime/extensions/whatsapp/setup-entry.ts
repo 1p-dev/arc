@@ -1,4 +1,4 @@
-import { defineSetupPluginEntry } from "easy/plugin-sdk/core";
+import { defineSetupPluginEntry } from "player-one/plugin-sdk/core";
 import { whatsappSetupPlugin } from "./src/channel.setup.js";
 
 export { whatsappSetupPlugin } from "./src/channel.setup.js";

@@ -1,0 +1,4 @@
+#!/bin/sh
+unset PYTHONPATH PIP_TARGET
+export PYTHONNOUSERSITE=1
+exec /opt/player-one-docs/.venv/bin/markitdown "$@"

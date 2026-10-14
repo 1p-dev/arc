@@ -36,7 +36,7 @@
 
 import { a2aDownloadCaps } from "../../a2a/files/transfer-contract.js";
 import { A2aOutboundBlockedError, createA2aGuardedFetch, type A2aOutboundCaps } from "../../a2a/outbound-fetch.js";
-import { compareEasyVersions } from "../../config/version.js";
+import { comparePlayerOneVersions } from "../../config/version.js";
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
 import {
   LIMITS,
@@ -281,7 +281,7 @@ type PreviewCheck = "space" | "fresh" | "passphrase";
 function blockerMessage(code: PreviewBlocker["code"]): string {
   switch (code) {
     case "too_new":
-      return "This backup is from a newer version of Easy. Update this instance first.";
+      return "This backup is from a newer version of Player One. Update this instance first.";
     case "wont_fit":
       return "This instance has not got room for this backup.";
     case "not_fresh":
@@ -289,7 +289,7 @@ function blockerMessage(code: PreviewBlocker["code"]): string {
     case "passphrase_required":
       return "Enter the backup's passphrase first.";
     case "check_failed":
-      return "Easy could not check that this instance can take this backup. Try again in a moment.";
+      return "Player One could not check that this instance can take this backup. Try again in a moment.";
     default:
       return "This backup cannot be restored here.";
   }
@@ -503,7 +503,7 @@ export class MovePuller {
     const deps = this.ctx.deps();
     const { summary } = listing;
     const blockers: PreviewBlocker[] = [];
-    if ((compareEasyVersions(summary.sourceRuntimeVersion, VERSION) ?? 0) > 0) {
+    if ((comparePlayerOneVersions(summary.sourceRuntimeVersion, VERSION) ?? 0) > 0) {
       blockers.push({
         code: "too_new",
         detail: { sourceRuntimeVersion: summary.sourceRuntimeVersion, runtimeVersion: VERSION },
@@ -1037,6 +1037,6 @@ function refusalMessage(refusal: MoveRefusal): string {
     case "unreachable":
       return "Can't reach the old instance. Check it is running and try again.";
     case "too_new":
-      return "This backup is from a newer version of Easy. Update this instance first.";
+      return "This backup is from a newer version of Player One. Update this instance first.";
   }
 }

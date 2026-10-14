@@ -65,7 +65,7 @@ export function getInlineUserTurnRejection(
 }
 
 export function formatInlineUserTurnRejection(rejection: InlineUserTurnRejection): string {
-  return `Attempted inline text: ${rejection.attemptedBytes} UTF-8 bytes. Limit: ${rejection.limitBytes} bytes. Cut the long text, then paste it into the composer again so Easy adds it as a pasted-text attachment.`;
+  return `Attempted inline text: ${rejection.attemptedBytes} UTF-8 bytes. Limit: ${rejection.limitBytes} bytes. Cut the long text, then paste it into the composer again so Player One adds it as a pasted-text attachment.`;
 }
 
 export function buildInlineUserTurnRejectionDetails(
@@ -121,7 +121,7 @@ export function appendInlineUserTurnRejectionSystemEntry(params: {
       await ensureSessionTranscriptHeader({
         sessionFile: transcriptPath,
         sessionId,
-        easySessionVersion: entry.easySessionVersion,
+        playerOneSessionVersion: entry.playerOneSessionVersion,
       });
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };

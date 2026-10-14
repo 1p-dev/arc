@@ -1,7 +1,7 @@
-import type { EasyConfig } from "../../../config/config.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import type { SessionAcpMeta } from "../../../config/sessions/types.js";
 
-export function createAcpTestConfig(overrides?: Partial<EasyConfig>): EasyConfig {
+export function createAcpTestConfig(overrides?: Partial<PlayerOneConfig>): PlayerOneConfig {
   return {
     acp: {
       enabled: true,
@@ -11,7 +11,7 @@ export function createAcpTestConfig(overrides?: Partial<EasyConfig>): EasyConfig
       },
     },
     ...overrides,
-  } as EasyConfig;
+  } as PlayerOneConfig;
 }
 
 export function createAcpSessionMeta(overrides?: Partial<SessionAcpMeta>): SessionAcpMeta {

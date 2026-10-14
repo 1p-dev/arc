@@ -161,10 +161,10 @@ describe("registerOnboardCommand", () => {
   });
 
   it("forwards --gateway-token-ref-env", async () => {
-    await runCli(["onboard", "--gateway-token-ref-env", "EASY_GATEWAY_TOKEN"]);
+    await runCli(["onboard", "--gateway-token-ref-env", "PLAYER_ONE_GATEWAY_TOKEN"]);
     expect(setupWizardCommandMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        gatewayTokenRefEnv: "EASY_GATEWAY_TOKEN",
+        gatewayTokenRefEnv: "PLAYER_ONE_GATEWAY_TOKEN",
       }),
       runtime,
     );

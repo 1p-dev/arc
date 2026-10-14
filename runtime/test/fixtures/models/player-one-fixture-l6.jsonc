@@ -1,0 +1,111 @@
+// The kind blocks (lane {L6}, 2026-09-24): a provider with no chat models and one block of each other kind, as a
+// voice or embedding provider has. Speech rows with and without fixed voices and speaking instructions, a file and a
+// live transcription row, a realtime voice row, and a text and a multimodal embedding row, each kind's defaults on
+// different rows, and one each of a superseded id, a removed id and a disabled row where a test needs them.
+//
+// Every id here is fake, like the rest of the fixture.
+{
+  "provider": "player-one-fixture-l6",
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "speech": {
+    "models": [
+      {
+        "id": "speech-fast",
+        "name": "Fixture Speech Fast",
+        "otherIds": ["speech-quick"],
+        "defaultFor": ["speech"],
+        "voices": ["voice-a", "voice-b"],
+        "instructions": true,
+        "price": { "textInput": 0.5, "audioOutput": 10 },
+        "tagline": "Fixture low-latency speech",
+      },
+      {
+        "id": "speech-expressive",
+        "name": "Fixture Speech Expressive",
+        // No voice list: its voices come from the account's own library.
+        "defaultFor": ["narration"],
+        "price": { "perMillionCharacters": 100 },
+      },
+      {
+        "id": "speech-classic",
+        "name": "Fixture Speech Classic",
+        "voices": ["voice-a"],
+        "price": { "perMillionCharacters": 15 },
+      },
+    ],
+    "superseded": { "speech-old": "speech-fast" },
+    "removed": [{ "idPattern": "speech-gone" }],
+    "disabled": [
+      {
+        "id": "speech-paused",
+        "name": "Fixture Speech Paused",
+        "price": { "perMillionCharacters": 30 },
+      },
+    ],
+  },
+  "transcription": {
+    "models": [
+      {
+        "id": "transcribe-live",
+        "name": "Fixture Transcribe Live",
+        "defaultFor": ["realtime-transcription"],
+        "realtime": true,
+        "price": { "audioInput": 1, "textOutput": 4 },
+      },
+      {
+        "id": "transcribe-file",
+        "name": "Fixture Transcribe File",
+        "defaultFor": ["transcription"],
+        "realtime": false,
+        "price": { "perMinute": 0.004 },
+      },
+    ],
+    "superseded": { "transcribe-old": "transcribe-file" },
+    "removed": [],
+    "disabled": [],
+  },
+  "realtime": {
+    "models": [
+      {
+        "id": "realtime-talk",
+        "name": "Fixture Realtime Talk",
+        "defaultFor": ["realtime-voice"],
+        "voices": ["voice-a", "voice-c"],
+        "price": { "textInput": 4, "textOutput": 16, "audioInput": 32, "audioOutput": 64 },
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+  "embedding": {
+    "models": [
+      {
+        "id": "embed-text",
+        "name": "Fixture Embed Text",
+        "otherIds": ["embed-text-v1"],
+        "defaultFor": ["embedding"],
+        "input": ["text"],
+        "dimensions": 1024,
+        "maxInputTokens": 8000,
+        "taskTypes": true,
+        "price": { "textInput": 0.02 },
+      },
+      {
+        "id": "embed-multi",
+        "name": "Fixture Embed Multi",
+        "input": ["text", "image", "audio"],
+        "dimensions": 3072,
+        "dimensionOptions": [768, 1536, 3072],
+        "maxInputTokens": 8192,
+        "price": { "textInput": 0.2, "imageInput": 0.45, "audioInput": 6.5 },
+      },
+    ],
+    "superseded": { "embed-old": "embed-text" },
+    "removed": [],
+    "disabled": [],
+  },
+}

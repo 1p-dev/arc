@@ -336,7 +336,7 @@
   // Speech to text (a kind block). Read 2026-09-24 from developers.openai.com/api/docs: the pricing page, each model's
   // page, the transcription and speech-to-text guides, the realtime transcription and VAD guides, the deprecations
   // page and the Realtime reference; the deprecations page, the Realtime client-events reference and the Whisper
-  // migration cookbook read again on 2026-09-30. Easy's live paths (voice-call streaming, and the voice-bot's chained
+  // migration cookbook read again on 2026-09-30. Player One's live paths (voice-call streaming, and the voice-bot's chained
   // OpenAI transcription) stream over the Realtime API's transcription session with server VAD.
   //
   // "we notified developers using whisper-1, gpt-4o-transcribe, gpt-4o-mini-transcribe, and gpt-4o-transcribe-diarize
@@ -396,7 +396,7 @@
       "gpt-4o-transcribe": "gpt-transcribe",
       // Deprecated (26 Feb 2027, see above). "Transcription Cost / minute $0.006" (model page): gpt-transcribe is
       // $0.0045 a minute and newer. whisper-1 alone takes timestamp granularities and the srt, vtt and verbose_json
-      // formats, and translations; Easy uses none of them.
+      // formats, and translations; Player One uses none of them.
       "whisper-1": "gpt-transcribe",
     },
     "removed": [],
@@ -463,7 +463,7 @@
       // Not rows, and why (a row stays only if it
       // serves a purpose the others don't): gpt-realtime-2 is priced as 2.1, which "updates" it; gpt-realtime-1.5
       // (text $4 / $0.40 / $16, audio $32 / $0.40 / $64, 32,000-token context, no reasoning) costs more for audio
-      // than 2.1 mini and does less than 2.1. OpenAI deprecates neither, and nothing in Easy has named either.
+      // than 2.1 mini and does less than 2.1. OpenAI deprecates neither, and nothing in Player One has named either.
     ],
     "superseded": {
       // Deprecated: "Jan 20, 2027 | gpt-realtime | gpt-realtime-2.1" (deprecations page, notice of 2026-07-20). The
@@ -480,12 +480,12 @@
       // of 2025-09-15), and the gpt-4o-realtime family goes to gpt-realtime-2.1 ("Jan 20, 2027 | gpt-4o-realtime |
       // gpt-realtime-2.1", 2026-07-20). It was text $5 / $2.50 / $20, audio $40 / $2.50 / $80, 32,000 tokens of
       // context: 2.1 is cheaper on every rate but text output ($24). It sits here, not at 1.5, because 1.5 is no row.
-      // Easy's own Voice settings named it until 2026-09-24.
+      // Player One's own Voice settings named it until 2026-09-24.
       "gpt-4o-realtime-preview": "gpt-realtime-2.1",
       // Shut down on 7 May 2026 ("2026-05-07 | gpt-4o-mini-realtime-preview | gpt-realtime-mini"), and the
       // gpt-4o-mini-realtime family goes to gpt-realtime-2.1-mini (2026-07-20). It was text $0.60 / $0.30 / $2.40,
       // audio $10 / $0.30 / $20, 16,000 tokens of context: 2.1 mini is the same or cheaper on every rate. One step,
-      // past the deprecated gpt-realtime-mini. Easy's own Voice settings named it until 2026-09-24.
+      // past the deprecated gpt-realtime-mini. Player One's own Voice settings named it until 2026-09-24.
       "gpt-4o-mini-realtime-preview": "gpt-realtime-2.1-mini",
     },
     "removed": [],
@@ -494,7 +494,7 @@
   // Embeddings (a kind block). Read 2026-09-24 from developers.openai.com/api/docs: the pricing
   // page and its model data (batch rates), the embeddings guide and the embeddings reference: "The input must not
   // exceed the max input tokens for the model (8192 tokens for all embedding models)". The text-embedding-3 models
-  // take a `dimensions` parameter (any length up to the default); nothing in Easy sends one, so no row lists options.
+  // take a `dimensions` parameter (any length up to the default); nothing in Player One sends one, so no row lists options.
   // No deprecation entry for any of them.
   "embedding": {
     "models": [

@@ -23,9 +23,9 @@ let pluginGraph: TrackerModule;
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  // The premise guard names a LIVE subpath: easy-tool-visibility died with chunk 23's
+  // The premise guard names a LIVE subpath: player-one-tool-visibility died with chunk 23's
   // cutover, and the aliasing fact it proved is per-loader, not per-seam.
-  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+  expect(aliasMap["player-one/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
     /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
 
